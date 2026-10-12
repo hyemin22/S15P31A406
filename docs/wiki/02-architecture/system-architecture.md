@@ -1,6 +1,6 @@
 # 시스템 아키텍처
 
-> 상태: **설계 중** (아키텍처 설계 기간 2026.10.14 ~ 10.21). 확정된 결정은 [ADR](adr/README.md)에 기록합니다.
+> 상태: **설계 중** (Sprint 1, ~10.16에 확정). 확정된 결정은 [ADR](adr/README.md)에 기록합니다.
 
 ## 1. 전체 개요
 
@@ -100,23 +100,23 @@ flowchart TB
 
 ## 4. 구성 요소
 
-| 구성 요소 | 역할 | 관련 Req. |
-| --- | --- | --- |
-| 배포 플랫폼 Web | Vue 3 포털: 프로젝트, 배포 요청·승인, 이력, 가이드, RAG | 1, 4~8, 11 |
-| 배포 플랫폼 API | Spring Boot(Kotlin): 인증·권한, Workflow, GitLab·Jenkins 연동 | 5~8 |
-| 운영 관리 기능 | 모니터링, 활용도 분석, Lifecycle | 9, 10 |
-| 가드레일 저장소 | AI 규칙 파일, 표준 템플릿, Scaffold, 개발 가이드 | 1~4 |
-| 거버넌스 RAG | GSC 데이터·보안 정책 질의응답 | 11 |
-| GitLab | 소스·가드레일 저장소 | 1, 7 |
-| Jenkins | 검사 → 빌드 → 테스트 → 이미지 Push → 배포 | 4, 7, 13, 14 |
-| Nexus | 라이브러리(의존성) 저장소 | 7 |
-| ECR | 컨테이너 이미지 저장소 | 7 |
-| EKS + ALB | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 | 7 |
-| RDS PostgreSQL | 사용자·프로젝트·배포 설정·이력 저장 | 5~8 |
-| Athena | 사내 Data Lake 조회 (샘플 데이터 연계) | 3 |
-| S3 | 소스 아카이브, 빌드 산출물, 배포 로그 | 8 |
-| Route 53 + ACM | `gscode.kr` DNS, 앱별 서브도메인, HTTPS 인증서 | 7 |
-| Prometheus / Grafana | 메트릭 수집·시각화 | 9 |
+| 구성 요소 | 역할 |
+| --- | --- |
+| 배포 플랫폼 Web | Vue 3 포털: 프로젝트, 배포 요청·승인, 이력, 가이드, RAG |
+| 배포 플랫폼 API | Spring Boot(Kotlin): 인증·권한, Workflow, GitLab·Jenkins 연동 |
+| 운영 관리 기능 | 모니터링, 활용도 분석, Lifecycle |
+| 가드레일 저장소 | AI 규칙 파일, 표준 템플릿, Scaffold, 개발 가이드 |
+| 거버넌스 RAG | GSC 데이터·보안 정책 질의응답 |
+| GitLab | 소스·가드레일 저장소 |
+| Jenkins | 검사 → 빌드 → 테스트 → 이미지 Push → 배포 |
+| Nexus | 라이브러리(의존성) 저장소 |
+| ECR | 컨테이너 이미지 저장소 |
+| EKS + ALB | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 |
+| RDS PostgreSQL | 사용자·프로젝트·배포 설정·이력 저장 |
+| Athena | 사내 Data Lake 조회 (샘플 데이터 연계) |
+| S3 | 소스 아카이브, 빌드 산출물, 배포 로그 |
+| Route 53 + ACM | `gscode.kr` DNS, 앱별 서브도메인, HTTPS 인증서 |
+| Prometheus / Grafana | 메트릭 수집·시각화 |
 
 ## 5. 네트워크·도메인
 

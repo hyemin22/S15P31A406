@@ -67,7 +67,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | --- | --- |
 | [Wiki 홈](docs/wiki/README.md) | 전체 문서 목차 |
 | [프로젝트 개요](docs/wiki/01-project/overview.md) | 배경, 목표, 벤치마킹 |
-| [요구사항](docs/wiki/01-project/requirements.md) | GSC 요구명세서, 기능 정의(Req. 1~15) |
+| [요구사항](docs/wiki/01-project/requirements.md) | GSC 요구명세서, 기능 정의 |
 | [시스템 아키텍처](docs/wiki/02-architecture/system-architecture.md) | 인프라 구성, 배포 흐름 |
 | [개발 컨벤션](docs/wiki/03-conventions/README.md) | Git, 커밋, 코드 스타일 |
 | [팀·일정](docs/wiki/04-team/README.md) | 역할, 일정, 예산, 협업 도구 |
@@ -80,4 +80,15 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 
 ## 일정
 
-2026.10.12 ~ 2026.11.20 (약 6주). 자세한 내용은 [개발 일정](docs/wiki/04-team/schedule.md)을 참고하세요.
+2026.10.12 ~ 2026.11.19 (6주)
+
+| 날짜 | 일정 |
+| --- | --- |
+| 10.16 | 중간 평가 (기획 발표) |
+| 10.22 | 1차 개발 (MVP 완성) |
+| 11.05 | 2차 개발 (기능 완성) |
+| 11.12 | 개발 마감 (QA 완료) |
+| 11.19 | 최종 평가 (발표) |
+
+정기 멘토링은 매주 목요일 10:00이고, 멘토링 후 일지를 작성합니다. 주간 보고는 매주 제출합니다.
+자세한 내용은 [개발 일정](docs/wiki/04-team/schedule.md)을 참고하세요.

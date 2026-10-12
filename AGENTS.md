@@ -13,7 +13,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 | 작업 | 먼저 읽을 문서 |
 | --- | --- |
-| 기능 구현 | [`requirements.md`](docs/wiki/01-project/requirements.md) (Req. ID 확인) |
+| 기능 구현 | [`requirements.md`](docs/wiki/01-project/requirements.md) (어떤 기능에 해당하는지 확인) |
 | 구조·인프라 변경 | [`system-architecture.md`](docs/wiki/02-architecture/system-architecture.md), [`adr/`](docs/wiki/02-architecture/adr/) |
 | 커밋·브랜치·MR | [`git-convention.md`](docs/wiki/03-conventions/git-convention.md) |
 | 코드 작성 | [`code-convention.md`](docs/wiki/03-conventions/code-convention.md) |
@@ -46,7 +46,7 @@ docs/        # 지식 저장소 (wiki) 와 이미지
 
 ## 작업 규칙
 
-1. **요구사항 연결**: 기능 작업은 Req. ID(예: `Req. 6`)와 JIRA 이슈에 연결합니다. 요구사항에 없는 기능을 임의로 추가하지 않습니다.
+1. **요구사항 연결**: 기능 작업은 JIRA 이슈에 연결하고, 어떤 기능(예: 배포 요청과 승인)에 해당하는지 MR에 적습니다. 요구사항에 없는 기능을 임의로 추가하지 않습니다.
 2. **작은 변경**: 한 MR에는 한 가지 목적만 담습니다. 관련 없는 리팩터링·포맷 변경을 섞지 않습니다.
 3. **테스트**: 동작을 바꾸는 코드는 테스트를 함께 작성합니다(Unit → Integration → E2E). 테스트를 실행하지 못했다면 MR에 그 사실을 적습니다.
 4. **문서 동기화**: API, 스키마, 아키텍처, 컨벤션이 바뀌면 같은 MR에서 `docs/wiki/`를 갱신합니다.
@@ -60,11 +60,11 @@ docs/        # 지식 저장소 (wiki) 와 이미지
 - 사내 시스템 주소, 계정, 내부 문서 원문을 코드·문서·AI 프롬프트에 그대로 넣지 않습니다.
 - 개인정보(학번, 연락처 등)를 문서에 적지 않습니다.
 - `kubectl`, `helm`, `terraform apply` 등 공유 인프라를 바꾸는 명령은 사람의 확인을 받은 뒤 실행합니다.
-- `main` 브랜치에 직접 push하거나 force push하지 않습니다.
+- `master` 브랜치에 직접 push하거나 force push하지 않습니다.
 
 ## Git 요약
 
-- 브랜치: `main`(배포) ← `develop`(통합) ← `feat/S15P31A406-123-short-desc`
+- 브랜치: `master`(배포) ← `develop`(통합) ← `feat/S15P31A406-123-short-desc`
 - 커밋: `type(scope): 제목` (예: `feat(backend): 배포 승인 API 추가`)
 - MR 대상은 `develop`이며, 리뷰어 1명 이상의 승인을 받습니다.
 

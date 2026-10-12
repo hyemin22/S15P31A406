@@ -6,7 +6,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 
 ### 01. 프로젝트
 - [프로젝트 개요](01-project/overview.md): 배경, 목표, 벤치마킹, 기대 가치
-- [요구사항](01-project/requirements.md): GSC 요구명세서, 기능 정의(Req. 1~15)
+- [요구사항](01-project/requirements.md): GSC 요구명세서, 기능 정의
 - [화면 기획](01-project/screens.md): Low-Fidelity 프로토타입, 사용자 시나리오
 
 ### 02. 아키텍처
@@ -27,7 +27,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 
 ### 05. 회의록
 - [회의록 목록](05-meetings/README.md)
-- [회의록 템플릿](05-meetings/_template.md)
+- 템플릿: [멘토링 일지](05-meetings/_mentoring-template.md) · [주간 보고](05-meetings/_weekly-report-template.md) · [회의록](05-meetings/_template.md)
 
 ### 기타
 - [용어집](glossary.md)

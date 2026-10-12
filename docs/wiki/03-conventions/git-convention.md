@@ -3,6 +3,7 @@
 ## 브랜치 전략
 
 ```mermaid
+%%{init: {'gitGraph': {'mainBranchName': 'master'}}}%%
 gitGraph
     commit id: "init"
     branch develop
@@ -12,18 +13,18 @@ gitGraph
     commit
     checkout develop
     merge feat/S15P31A406-12-deploy-approval
-    checkout main
+    checkout master
     merge develop tag: "v0.1.0"
 ```
 
 | 브랜치 | 용도 | 보호 |
 | --- | --- | --- |
-| `main` | 배포(발표·시연) 기준 | 직접 push 금지, `develop`에서만 MR |
+| `master` | 배포(발표·시연) 기준 | 직접 push 금지, `develop`에서만 MR |
 | `develop` | 기능 통합 | 직접 push 금지, MR로만 병합 |
 | `feat/<JIRA키>-<설명>` | 기능 개발 | |
 | `fix/<JIRA키>-<설명>` | 버그 수정 | |
 | `refactor/`, `docs/`, `chore/`, `infra/` | 그 밖의 작업 | |
-| `hotfix/<설명>` | `main` 긴급 수정 (`main`, `develop` 양쪽에 병합) | |
+| `hotfix/<설명>` | `master` 긴급 수정 (`master`, `develop` 양쪽에 병합) | |
 
 - 브랜치 이름은 영어 소문자와 `-`만 씁니다. 예: `feat/S15P31A406-12-deploy-approval`
 - JIRA 이슈 키는 실제 프로젝트 키에 맞춰 사용합니다.
@@ -55,7 +56,7 @@ Refs: S15P31A406-12
 
 ## Merge Request
 
-- 대상 브랜치: `develop` (릴리스는 `develop` → `main`)
+- 대상 브랜치: `develop` (릴리스는 `develop` → `master`)
 - [MR 템플릿](../../../.gitlab/merge_request_templates/Default.md)을 채웁니다.
 - 리뷰어 1명 이상의 승인이 필요합니다. 작성자가 직접 병합합니다.
 - 병합 방식: **Squash merge** (기능 브랜치 커밋 정리)
