@@ -1,0 +1,9 @@
+# 컨벤션
+
+| 문서 | 내용 |
+| --- | --- |
+| [Git 컨벤션](git-convention.md) | 브랜치 전략, 커밋 메시지, MR 규칙 |
+| [코드 컨벤션](code-convention.md) | Kotlin, TypeScript/Vue, REST API, DB 규칙 |
+
+컨벤션은 사람과 AI 코딩 에이전트에 똑같이 적용됩니다. 요약본은 루트의 [`AGENTS.md`](../../../AGENTS.md)에 있습니다.
+가능한 규칙은 문서보다 도구(ktlint, ESLint, Prettier, `.editorconfig`)로 강제합니다.

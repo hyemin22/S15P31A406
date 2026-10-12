@@ -1,0 +1,64 @@
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+kubeconfig*
+*.tfvars
+!*.tfvars.example
+
+# Logs
+logs/
+*.log
+
+# Node / Frontend
+node_modules/
+dist/
+coverage/
+.vite/
+*.local
+
+# Gradle / Kotlin / Spring
+.gradle/
+build/
+out/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# Helm
+infra/helm/**/charts/*.tgz
+
+# Python (RAG)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Customer data (개발용 데이터는 커밋 금지)
+data/
+*.csv
+*.parquet
+
+# AI agent local state
+.claude/settings.local.json

@@ -1,0 +1,16 @@
+# ADR (Architecture Decision Records)
+
+되돌리기 어렵거나 팀 전체에 영향을 주는 기술 결정을 기록합니다.
+
+## 작성 방법
+
+1. [`_template.md`](_template.md)를 복사해 `NNNN-짧은-제목.md`로 만듭니다 (예: `0002-gitops-argocd.md`).
+2. 상태를 `제안`으로 두고 MR을 올립니다.
+3. 팀 합의 후 `채택`으로 바꿔 병합합니다. 나중에 결정이 바뀌면 기존 ADR을 지우지 않고 `대체됨(→ NNNN)`으로 표시합니다.
+
+## 목록
+
+| 번호 | 제목 | 상태 |
+| --- | --- | --- |
+| [0001](0001-record-architecture-decisions.md) | 아키텍처 결정을 ADR로 기록한다 | 채택 |
+| [0002](0002-eks-based-deployment.md) | 사용자 앱을 EKS에 컨테이너로 배포한다 | 제안 |
