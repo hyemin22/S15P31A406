@@ -64,8 +64,9 @@ docs/        # 지식 저장소 (wiki) 와 이미지
 
 ## Git 요약
 
-- 브랜치: `master`(배포) ← `develop`(통합) ← `feat/S15P31A406-123-short-desc`
-- 커밋: `type(scope): 제목` (예: `feat(backend): 배포 승인 API 추가`)
+- 브랜치: `master`(배포) ← `develop`(통합) ← `feat/S15P31A406-123/short-desc`
+- 커밋: `type: 한국어 제목` (예: `feat: 배포 승인 API 추가`)
+- Rebase와 `master` force push를 하지 않습니다.
 - MR 대상은 `develop`이며, 리뷰어 1명 이상의 승인을 받습니다.
 
 자세한 내용은 [`git-convention.md`](docs/wiki/03-conventions/git-convention.md)를 참고하세요.

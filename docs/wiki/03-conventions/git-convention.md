@@ -1,6 +1,15 @@
 # Git 컨벤션
 
+> Notion 「Git 컨벤션」 페이지와 맞춰 두었습니다 (2026-10-16 동기화).
+
+## 공통 규칙
+
+- **Rebase를 하지 않습니다.**
+- **`master` 브랜치에 Force Push를 하지 않습니다.**
+
 ## 브랜치 전략
+
+![Git 브랜치 전략](../../assets/conventions/git-branch-strategy.jpg)
 
 ```mermaid
 %%{init: {'gitGraph': {'mainBranchName': 'master'}}}%%
@@ -8,31 +17,37 @@ gitGraph
     commit id: "init"
     branch develop
     commit
-    branch feat/S15P31A406-12-deploy-approval
+    branch feat/S15P31A406-12/deploy-approval
     commit
     commit
     checkout develop
-    merge feat/S15P31A406-12-deploy-approval
+    merge feat/S15P31A406-12/deploy-approval
     checkout master
     merge develop tag: "v0.1.0"
 ```
 
 | 브랜치 | 용도 | 보호 |
 | --- | --- | --- |
-| `master` | 배포(발표·시연) 기준 | 직접 push 금지, `develop`에서만 MR |
-| `develop` | 기능 통합 | 직접 push 금지, MR로만 병합 |
-| `feat/<JIRA키>-<설명>` | 기능 개발 | |
-| `fix/<JIRA키>-<설명>` | 버그 수정 | |
+| `master` | 배포(release) 기준. 배포 시점에만 `develop`에서 병합하고 버전 태그(`vX.X.X`)를 붙입니다. | 직접 push 금지, `develop`에서만 MR |
+| `develop` | 다음 릴리스를 위한 통합 브랜치. `master`로 가기 전 최종 검증 단계 | 직접 push 금지, MR로만 병합 |
+| `feat/<JIRA키>/<설명>` | 기능 개발. `develop`에서 분기하고, 개발이 끝나면 `develop`에 병합 | |
+| `fix/<JIRA키>/<설명>` | 버그 수정 | |
 | `refactor/`, `docs/`, `chore/`, `infra/` | 그 밖의 작업 | |
 | `hotfix/<설명>` | `master` 긴급 수정 (`master`, `develop` 양쪽에 병합) | |
 
-- 브랜치 이름은 영어 소문자와 `-`만 씁니다. 예: `feat/S15P31A406-12-deploy-approval`
-- JIRA 이슈 키는 실제 프로젝트 키에 맞춰 사용합니다.
+- 브랜치 이름의 설명 부분은 영어 소문자와 `-`로 씁니다.
+
+```text
+feat/JIRA-TICKET-ID/new-feature-written-english
+```
+
+- 예: `feat/S15P31A406-12/deploy-approval`
+- JIRA 이슈 키는 실제 프로젝트 키(`S15P31A406-N`)를 사용합니다.
 
 ## 커밋 메시지
 
 ```text
-<type>(<scope>): <제목>
+<type>: <한국어 제목>
 
 <본문: 무엇을, 왜 바꿨는지 (선택)>
 
@@ -50,9 +65,8 @@ Refs: S15P31A406-12
 | `chore` | 빌드, 의존성, 설정 |
 | `infra` | 인프라, CI/CD, 배포 설정 |
 
-- scope 예시: `frontend`, `backend`, `guardrail`, `rag`, `infra`, `docs`
-- 제목은 한국어 50자 이내, 명령문으로 쓰고 마침표를 붙이지 않습니다.
-- 예: `feat(backend): 배포 승인 API 추가`, `infra(jenkins): 이미지 ARM64 빌드 설정`
+- 제목은 한국어로 50자 이내, 명령문으로 쓰고 마침표를 붙이지 않습니다.
+- 예: `feat: 배포 승인 API 추가`, `infra: 이미지 ARM64 빌드 설정`
 
 ## Merge Request
 
