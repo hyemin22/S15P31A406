@@ -1,7 +1,7 @@
 # 복사해서 terraform.tfvars로 저장합니다. terraform.tfvars는 커밋하지 않습니다.
 owner = "your-name"
 
-# 팀원·Jenkins IAM ARN (계정 ID가 들어가므로 커밋하지 않습니다)
+# 팀원(개발자용 계정) IAM ARN (계정 ID가 들어가므로 커밋하지 않습니다)
 cluster_admin_principal_arns = [
   # "arn:aws:iam::<account-id>:user/<name>",
 ]

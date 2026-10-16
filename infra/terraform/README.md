@@ -1,6 +1,8 @@
 # Terraform
 
-GSCode 플랫폼의 AWS 리소스를 코드로 관리합니다. 결정 배경은 [ADR 0003](../../docs/wiki/02-architecture/adr/0003-terraform-iac.md)을 참고합니다.
+GSCode 플랫폼의 **AWS (프로젝트) 계정** 리소스를 코드로 관리합니다. 결정 배경은 [ADR 0003](../../docs/wiki/02-architecture/adr/0003-terraform-iac.md)을, 전체 아키텍처는 [시스템 아키텍처](../../docs/wiki/02-architecture/system-architecture.md#3-인프라-아키텍처)를 참고합니다.
+
+SSAFY 계정의 EC2(Jenkins, ClickHouse, Prometheus, Loki)와 GS칼텍스 계정(S3 비즈니스 데이터, Athena)은 이 코드의 범위가 아닙니다.
 
 - 리전: **us-east-2 (오하이오)**
 - Terraform `>= 1.10`, AWS Provider `~> 6.0`
@@ -15,7 +17,8 @@ infra/terraform/
     ├── network.tf      #   VPC, 서브넷(public/private/database), NAT 1개, S3 Gateway Endpoint
     ├── eks.tf          #   EKS, Node Group(platform/service), 애드온, Pod Identity
     ├── rds.tf          #   RDS PostgreSQL 16 (비밀번호는 Secrets Manager 관리)
-    ├── ecr.tf          #   플랫폼 이미지 저장소 (IMMUTABLE 태그)
+    ├── ecr.tf          #   플랫폼 이미지 저장소, 사용자 앱 저장소 자동 생성 템플릿
+    ├── jenkins.tf      #   Jenkins(SSAFY EC2)의 ECR Push용 IAM 사용자
     ├── s3.tf           #   용도별 S3 버킷 (운영 관리 / 가이드라인 문서), 파드 접근 권한
     └── dns.tf          #   Route 53 호스팅 영역, ACM 와일드카드 인증서
 ```
@@ -29,14 +32,19 @@ infra/terraform/
 | Node Group `platform` | t4g.medium × 1 (최대 2), gp3 50GB | 라벨 `gscode.kr/zone=platform` |
 | Node Group `service` | t4g.medium × 2 (1~3), gp3 50GB | 라벨 `gscode.kr/zone=service` |
 | RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일 |
-| ECR | `gscode/frontend`, `gscode/backend` | 스캔·수명 주기 정책 |
+| ECR 플랫폼 | `gscode/frontend`, `gscode/backend` | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책 |
+| ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
 | S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
 | S3 가이드라인 문서 | `gscode-guides-<account-id>` | 개발 가이드라인 문서, RAG 문서 원본 |
 | Route 53 / ACM | `gscode.kr`, `*.gscode.kr` | DNS 검증 |
-| IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller, 버킷별 S3 접근 | |
+| IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller, 버킷별 S3 접근 | 파드용 서비스 계정 |
+| IAM 사용자 `gscode-jenkins` | ECR Push 권한만 | Jenkins용 서비스 계정. 액세스 키는 Terraform 밖에서 발급 |
 
 ALB는 Terraform이 아니라 **AWS Load Balancer Controller**가 Ingress를 보고 만듭니다.
 컨트롤러 설치(Helm)와 Internal / Internet-facing 선택은 `infra/helm`에서 다룹니다.
+
+앱 배포는 클러스터 안의 **Argo CD**가 합니다. Jenkins는 이미지를 ECR에 Push까지만 하므로 EKS 권한을 받지 않습니다.
+Argo CD 설치도 Helm으로 하며, Terraform은 노드와 권한만 준비합니다.
 
 ## 구성도
 
@@ -46,28 +54,32 @@ ALB는 Terraform이 아니라 **AWS Load Balancer Controller**가 Ingress를 보
 
 ```mermaid
 flowchart TB
-    User([사용자])
-    Dev([팀원 · Jenkins])
+    User([현업자 · 관리자])
+    Dev([팀원<br/>개발자용 계정])
+    subgraph SSAFY["AWS (SSAFY) · EC2 · Terraform 범위 밖"]
+        JK[Jenkins CI]
+        MON[(ClickHouse · Prometheus · Loki)]
+    end
     Gabia[가비아<br/>gscode.kr 등록]
 
     subgraph AWS["AWS · us-east-2 (오하이오)"]
         R53[Route 53<br/>gscode.kr]
         ACM[ACM<br/>*.gscode.kr]
-        ECR[(ECR<br/>gscode/frontend<br/>gscode/backend)]
+        ECR[(ECR<br/>gscode/frontend · gscode/backend<br/>apps/*)]
         S3[(S3<br/>gscode-ops<br/>gscode-guides)]
         SM[Secrets Manager<br/>RDS 마스터 비밀번호]
 
         subgraph VPC["VPC 10.0.0.0/16"]
             ALB[ALB]:::external
             NAT[NAT Gateway]
-            EKS[EKS 클러스터<br/>platform · service 노드 그룹]
+            EKS[EKS 클러스터<br/>platform: 인증 서버 · 운영 관리 · 배포 플랫폼 · Argo CD<br/>service: 사용자 앱]
             RDS[(RDS PostgreSQL 16)]
             S3EP[S3 Gateway Endpoint]
         end
     end
 
     Gabia -. 네임서버 위임 .-> R53
-    User -->|"{앱}.gscode.kr"| R53 --> ALB
+    User -->|"auth · admin · gscode.kr · {앱}.gscode.kr"| R53 --> ALB
     ACM -. HTTPS 인증서 .-> ALB
     ALB --> EKS
     EKS -->|5432| RDS
@@ -75,8 +87,9 @@ flowchart TB
     EKS -->|이미지 Pull| ECR
     EKS --> S3EP --> S3
     EKS -->|외부 아웃바운드| NAT
-    Dev -->|kubectl · Helm| EKS
-    Dev -->|이미지 Push| ECR
+    NAT -->|방문·메트릭·오류 로그| MON
+    Dev -->|Terraform · kubectl| EKS
+    JK -->|"이미지 Push (IAM 사용자 gscode-jenkins)"| ECR
 
     classDef external stroke-dasharray: 5 5
 ```
@@ -145,7 +158,7 @@ flowchart TB
 
     subgraph DP["데이터 플레인 · private 서브넷"]
         subgraph NGP["Node Group: platform"]
-            P1["t4g.medium × 1 (1~2대)<br/>배포 플랫폼 Web/API<br/>운영 관리 기능"]
+            P1["t4g.medium × 1 (1~2대)<br/>인증 서버 · 운영 관리<br/>배포 플랫폼 · Argo CD"]
         end
         subgraph NGS["Node Group: service"]
             S1["t4g.medium × 2 (1~3대)<br/>현업 사용자 앱"]
@@ -358,6 +371,28 @@ kubectl run psql --rm -it --restart=Never --image=postgres:16   --overrides='{"s
 ```
 
 로컬 DB 도구(DBeaver 등)를 쓰려면 같은 방식으로 TCP 프록시 파드(예: `alpine/socat`)를 띄우고 `kubectl port-forward`로 연결합니다. 작업이 끝나면 파드를 지웁니다.
+
+### 6. Jenkins 연동 (SSAFY EC2)
+
+Jenkins는 다른 AWS 계정에 있으므로 IAM 사용자 `gscode-jenkins`의 액세스 키로 ECR에 Push합니다.
+키가 state에 남지 않도록 Terraform으로 만들지 않고, apply 후 직접 발급합니다.
+
+```bash
+aws iam create-access-key --user-name $(terraform output -raw jenkins_iam_user)
+```
+
+- 발급한 키는 Jenkins Credentials(AWS Credentials)에만 저장하고, 화면 출력은 지웁니다.
+- Jenkins 파이프라인에서는 `aws ecr get-login-password | docker login --username AWS --password-stdin $(terraform output -raw ecr_registry)`로 로그인합니다.
+- 사용자 앱 이미지는 `<ecr_registry>/apps/<앱 이름>:<버전>`으로 Push하면 저장소가 자동으로 만들어집니다.
+
+### 7. 운영 데이터 전송 (SSAFY EC2)
+
+서비스 영역의 앱은 방문 데이터·메트릭·오류 로그를 SSAFY EC2의 ClickHouse·Prometheus·Loki로 보냅니다.
+EKS 파드의 아웃바운드는 NAT Gateway 하나를 거치므로, SSAFY EC2 보안 그룹에는 이 공인 IP 하나만 허용하면 됩니다.
+
+```bash
+terraform output nat_public_ips
+```
 
 ## 커밋하지 않는 파일
 

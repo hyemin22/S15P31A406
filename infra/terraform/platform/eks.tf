@@ -1,5 +1,5 @@
 # EKS 클러스터와 Managed Node Group 두 개를 만듭니다.
-# - platform: 배포 플랫폼 Web/API, 운영 관리 기능
+# - platform: 인증 서버, 운영 관리, 배포 플랫폼 Web/API, Argo CD
 # - service : 현업 사용자 앱
 # 워크로드는 nodeSelector(gscode.kr/zone)로 영역을 고릅니다.
 

@@ -42,13 +42,13 @@ variable "kubernetes_version" {
 }
 
 variable "cluster_endpoint_public_access_cidrs" {
-  description = "EKS API 엔드포인트에 접근할 수 있는 CIDR. 팀·Jenkins 출구 IP로 좁힙니다."
+  description = "EKS API 엔드포인트에 접근할 수 있는 CIDR. 팀원 출구 IP로 좁힙니다. (배포는 클러스터 안의 Argo CD가 하므로 Jenkins는 필요 없습니다)"
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }
 
 variable "cluster_admin_principal_arns" {
-  description = "클러스터 관리자 권한을 줄 IAM 사용자·역할 ARN (팀원, Jenkins 등)"
+  description = "클러스터 관리자 권한을 줄 IAM 사용자·역할 ARN (개발자용 계정)"
   type        = list(string)
   default     = []
 }
@@ -115,6 +115,12 @@ variable "ecr_repositories" {
   description = "플랫폼 이미지 저장소 이름. 사용자 앱 저장소는 프로젝트 등록 시 별도로 만듭니다."
   type        = list(string)
   default     = ["gscode/frontend", "gscode/backend"]
+}
+
+variable "app_ecr_prefix" {
+  description = "사용자 앱 이미지 저장소 접두사. <prefix>/<앱 이름> 저장소가 Push 시 자동 생성됩니다."
+  type        = string
+  default     = "apps"
 }
 
 # ---------------------------------------------------------------------------

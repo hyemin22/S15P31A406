@@ -47,3 +47,18 @@ output "s3_role_arns" {
   description = "버킷별 접근 IAM 역할 (Pod Identity로 서비스 계정에 연결됨)"
   value       = { for k, m in module.s3_pod_identity : k => m.iam_role_arn }
 }
+
+output "jenkins_iam_user" {
+  description = "Jenkins ECR Push용 IAM 사용자. 액세스 키는 별도로 발급해 Jenkins Credentials에 저장합니다."
+  value       = aws_iam_user.jenkins.name
+}
+
+output "ecr_registry" {
+  description = "docker login 대상 레지스트리 주소"
+  value       = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
+}
+
+output "nat_public_ips" {
+  description = "EKS 파드가 밖으로 나갈 때 쓰는 공인 IP. SSAFY EC2(ClickHouse·Prometheus·Loki) 보안 그룹에 허용합니다."
+  value       = module.vpc.nat_public_ips
+}
