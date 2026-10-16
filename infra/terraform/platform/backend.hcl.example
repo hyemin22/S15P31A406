@@ -1,0 +1,4 @@
+# 복사해서 backend.hcl로 저장한 뒤 `terraform init -backend-config=backend.hcl`로 사용합니다.
+# 버킷 이름은 bootstrap 스택의 state_bucket 출력값입니다. backend.hcl은 커밋하지 않습니다.
+bucket = "gscode-tfstate-<account-id>"
+region = "us-east-2"

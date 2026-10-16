@@ -45,6 +45,7 @@ out/
 .terraform/
 *.tfstate
 *.tfstate.*
+backend.hcl
 
 # Helm
 infra/helm/**/charts/*.tgz
