@@ -6,7 +6,10 @@
 
 ```text
 .
-├── frontend/            # 배포 포털 · 운영 관리자 화면 (Vue 3 + TypeScript + Vite)
+├── ops/                 # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
+│   ├── frontend/        #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
+│   └── backend/         #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
+├── frontend/            # 배포 포털 (Vue 3 + TypeScript + Vite)
 ├── backend/             # 플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
 ├── guardrail/           # 하네스 가드레일
 │   ├── rules/           #   AI 코딩 도구용 규칙 파일 (AGENTS.md, skills 등)
@@ -17,7 +20,7 @@
 │   ├── helm/            #   플랫폼·앱 공통 Helm 차트
 │   ├── k8s/             #   클러스터 공통 매니페스트
 │   ├── jenkins/         #   Jenkinsfile, 공유 라이브러리
-│   └── terraform/       #   AWS 리소스 (bootstrap: state 버킷, platform: VPC·EKS·RDS 등, ADR 0003)
+│   └── terraform/       #   AWS 리소스 (도입 시)
 ├── samples/             # 가드레일 검증용 샘플 대시보드 3종
 └── docs/                # 지식 저장소
 ```

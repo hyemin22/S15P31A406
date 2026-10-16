@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="ops-backend" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <module name="gscode-ops.main" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="kr.co.gscode.management.OpsApplication" />
+    <option name="WORKING_DIRECTORY" value="file://$MODULE_WORKING_DIR$" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

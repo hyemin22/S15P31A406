@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (Notion 「ERD」 페이지의 `ERD_초안_20261015`와 원본 DDL 기준, 2026-10-16 동기화). 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (Notion 「ERD」 페이지의 `ERD_초안_20261015`와 원본 DDL 기준, 2026-10-16 동기화). 확정되면 각 모듈의 DDL 스크립트가 기준이 됩니다(Flyway는 쓰지 않습니다. 운영 관리 백엔드는 [ops ADR-0001](../../../ops/backend/docs/adr/0001-schema-sql-instead-of-flyway.md) 참고).
 
 ![ERD 초안 (2026-10-15)](../../assets/architecture/erd-draft-20261015.png)
 

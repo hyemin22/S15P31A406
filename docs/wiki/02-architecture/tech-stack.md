@@ -24,14 +24,14 @@
 | --- | --- | --- |
 | 형상관리 | **GitLab** | 소스·가드레일 저장소, 템플릿 저장소 Fork |
 | 라이브러리 저장소 | **Nexus** | 의존성(라이브러리) 관리 |
-| CI/CD | **Jenkins** | CI: 검사·빌드·테스트·이미지 Push (SSAFY EC2) |
+| CI/CD | **Jenkins** | 검사·빌드·테스트·배포 자동화 |
 | 컨테이너 레지스트리 | Amazon ECR | 애플리케이션 이미지 저장 (버전 태그) |
 | 오케스트레이션 | Amazon EKS, Helm | 컨테이너 실행·배포 |
 | 로드밸런서 | Amazon ALB | 서비스 접근, 호스트 기반 라우팅 |
 | 스토리지 | Amazon S3 | 소스 아카이브, 빌드 산출물, 로그, 앱 DB 백업, RAG 문서 원본 |
 | DNS / 인증서 | Route 53, ACM | `gscode.kr`, 와일드카드 인증서 `*.gscode.kr` |
 | OS | Red Hat Linux | 고객사 운영 환경 |
-| GitOps (CD) | Argo CD | EKS 배포. 멘토 권고(10/15)로 도입, 아키텍처 확정안(10/16) 반영 |
+| GitOps (선택) | Argo CD | 멘토 권고(10/15)로 도입 검토 |
 
 ## 품질·보안·모니터링 (오픈소스)
 
@@ -40,9 +40,8 @@
 | Lint | ESLint (TS/Vue), ktlint (Kotlin) | 오류면 실패, 경고는 허용 |
 | 정적 분석 | SonarQube | 선택 기능. 기본 Quality Gate(신규 코드 기준) |
 | 취약점 검사 | Trivy (이미지·의존성) | Critical·High 1건 이상이면 실패, Medium 이하는 경고 |
-| 모니터링 | Prometheus, Grafana | 리소스(CPU/RAM) 사용량, 헬스체크 (SSAFY EC2) |
-| 로그 | Loki | FE/BE 앱 오류 로그 (SSAFY EC2) |
-| 활용도 분석 | ClickHouse | 활성도(DAU/MAU) 집계용 방문 데이터 (SSAFY EC2). 고객 요구 스택 밖이라 ADR 필요 |
+| 모니터링 | Prometheus, Grafana | 리소스 사용량, 헬스체크 |
+| 로그 | Loki | 앱 오류 로그 |
 | 알림 | Microsoft Teams, Outlook | 배포·승인·비활성 알림 |
 
 ## 개발 환경
@@ -55,12 +54,18 @@
 
 ## 버전 (확정 시 기입)
 
+운영 관리 모듈(`ops/`)을 만들면서 아래 버전으로 시작했습니다. 다른 모듈도 같은 버전을 쓰는 것을 기본으로 합니다.
+설치 방법과 라이브러리별 잠긴 버전은 [개발 환경](../03-conventions/dev-environment.md)을 참고합니다.
+
 | 항목 | 버전 |
 | --- | --- |
-| JDK | TBD |
-| Kotlin | TBD |
-| Spring Boot | TBD |
-| Node.js | TBD |
-| Vue | 3.x |
+| JDK | 21 (LTS, Gradle toolchain) |
+| Kotlin | 2.3.21 |
+| Spring Boot | 4.1.1 |
+| Gradle | 9.8.1 (wrapper) |
+| Node.js | 24 LTS |
+| Vue | 3.5 |
+| TypeScript | 6.0 |
+| Vite | 8 |
 | PostgreSQL | 16 |
 | Kubernetes (EKS) | TBD |

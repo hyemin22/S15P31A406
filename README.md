@@ -52,6 +52,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 ├── AGENTS.md            # AI 코딩 에이전트(Codex, Claude Code 등) 작업 규칙
 ├── CLAUDE.md            # Claude Code 진입점 (AGENTS.md 참조)
 ├── README.md
+├── ops/                 # 운영 관리 frontend(Vue 3) · backend(Spring Boot/Kotlin)
 ├── docs/
 │   ├── assets/          # 아키텍처·요구사항·화면 이미지
 │   └── wiki/            # 지식 저장소 (프로젝트, 아키텍처, 컨벤션, 팀, ADR)
