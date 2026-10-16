@@ -79,7 +79,7 @@
 - 필드 이름은 camelCase를 씁니다(예: `deploymentId`, `requestedAt`).
 - ID는 숫자형이며 `{자원}Id` 형태로 씁니다(예: `"projectId": 3`).
 - 일시는 ISO 8601 형식에 한국 시간대 오프셋을 붙입니다(예: `2026-10-13T10:00:00+09:00`). 날짜만 필요하면 `2026-10-12` 형식을 씁니다.
-- 열거형 값은 대문자 스네이크 표기를 씁니다(예: `PENDING_APPROVAL`, `REQUESTER`). 단, 배포 유형 `type`은 URL 경로에 맞춰 소문자(`dev`, `release`, `rollback`)로 씁니다.
+- 열거형 값은 대문자 스네이크 표기를 씁니다(예: `PENDING_APPROVAL`, `DEVELOPER`). 단, 배포 유형 `type`은 URL 경로에 맞춰 소문자(`dev`, `release`, `rollback`)로 씁니다.
 - 값이 없는 필드는 생략하지 않고 `null`로 반환합니다.
 
 ## API 목록
@@ -223,7 +223,7 @@
 | ERR-AUTH-02 | 401 | 토큰이 만료되었습니다. | 플랫폼 토큰 또는 리프레시 토큰이 만료되었습니다. |
 | ERR-AUTH-03 | 401 | 유효하지 않은 토큰입니다. | 폐기되었거나 위조된 토큰입니다. |
 | ERR-USER-01 | 404 | 요청한 사용자를 찾을 수 없습니다. | userId에 해당하는 사용자가 없습니다. |
-| ERR-USER-02 | 400 | 지원하지 않는 역할입니다. | role 값은 REQUESTER, REVIEWER, ADMIN 중 하나여야 합니다. |
+| ERR-USER-02 | 400 | 지원하지 않는 역할입니다. | role 값은 DEVELOPER, REVIEWER, ADMIN 중 하나여야 합니다. |
 | ERR-USER-03 | 404 | 요청한 개인 액세스 토큰을 찾을 수 없습니다. | tokenId에 해당하는 내 토큰이 없습니다. |
 | ERR-PROJ-01 | 404 | 요청한 프로젝트를 찾을 수 없습니다. | projectId에 해당하는 프로젝트가 없습니다. |
 | ERR-PROJ-02 | 409 | 이미 사용 중인 프로젝트 이름입니다. | 프로젝트 이름은 플랫폼 전체에서 중복될 수 없습니다. |
