@@ -17,11 +17,11 @@ gitGraph
     commit id: "init"
     branch develop
     commit
-    branch feat/S15P31A406-12/deploy-approval
+    branch feat/S15P31A406-12-deploy-approval
     commit
     commit
     checkout develop
-    merge feat/S15P31A406-12/deploy-approval
+    merge feat/S15P31A406-12-deploy-approval
     checkout master
     merge develop tag: "v0.1.0"
 ```
@@ -30,18 +30,18 @@ gitGraph
 | --- | --- | --- |
 | `master` | 배포(release) 기준. 배포 시점에만 `develop`에서 병합하고 버전 태그(`vX.X.X`)를 붙입니다. | 직접 push 금지, `develop`에서만 MR |
 | `develop` | 다음 릴리스를 위한 통합 브랜치. `master`로 가기 전 최종 검증 단계 | 직접 push 금지, MR로만 병합 |
-| `feat/<JIRA키>/<설명>` | 기능 개발. `develop`에서 분기하고, 개발이 끝나면 `develop`에 병합 | |
-| `fix/<JIRA키>/<설명>` | 버그 수정 | |
+| `feat/<JIRA키>-<설명>` | 기능 개발. `develop`에서 분기하고, 개발이 끝나면 `develop`에 병합 | |
+| `fix/<JIRA키>-<설명>` | 버그 수정 | |
 | `refactor/`, `docs/`, `chore/`, `infra/` | 그 밖의 작업 | |
 | `hotfix/<설명>` | `master` 긴급 수정 (`master`, `develop` 양쪽에 병합) | |
 
 - 브랜치 이름의 설명 부분은 영어 소문자와 `-`로 씁니다.
 
 ```text
-feat/JIRA-TICKET-ID/new-feature-written-english
+feat/JIRA-TICKET-new-feature-written-english
 ```
 
-- 예: `feat/S15P31A406-12/deploy-approval`
+- 예: `feat/S15P31A406-12-deploy-approval`
 - JIRA 이슈 키는 실제 프로젝트 키(`S15P31A406-N`)를 사용합니다.
 
 ## 커밋 메시지
