@@ -2,12 +2,13 @@
 
 GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용을 이곳에 모읍니다.
 기획·명세·회의록의 원본은 팀 Notion 「GS칼텍스 기업연계 프로젝트」이며, 마지막 동기화는 2026-10-16입니다.
+회의록은 Notion에만 두고, 멘토님 피드백은 [요구사항](01-project/requirements.md#4-멘토링-피드백)과 관련 문서에 반영합니다.
 
 ## 목차
 
 ### 01. 프로젝트
 - [프로젝트 개요](01-project/overview.md): 배경, 목표, 핵심 기능, 벤치마킹, 검증 계획
-- [요구사항](01-project/requirements.md): GSC 요구명세서, 기능 정의 요약, 역할, 멘토링 결정 사항
+- [요구사항](01-project/requirements.md): GSC 요구명세서, 기능 정의 요약, 역할, 멘토링 피드백
 - [기능 명세](01-project/feature-spec.md): 기능 75개(권한·우선순위·스프린트·JIRA), 주요 기준값
 - [화면 기획](01-project/screens.md): GSCode_7 HTML 프로토타입 27개 화면
 
@@ -30,16 +31,12 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [개발 일정](04-team/schedule.md)
 - [예산·인프라 자원](04-team/budget.md)
 
-### 05. 회의록
-- [회의록 목록](05-meetings/README.md): 멘토링·팀 회의 기록
-- 템플릿: [멘토링 일지](05-meetings/_mentoring-template.md) · [주간 보고](05-meetings/_weekly-report-template.md) · [회의록](05-meetings/_template.md)
-
 ### 기타
 - [용어집](glossary.md)
 
 ## 작성 규칙
 
-- 파일 이름은 `kebab-case.md`로 씁니다. 회의록은 `YYYY-MM-DD-주제.md` 형식입니다.
+- 파일 이름은 `kebab-case.md`로 씁니다.
 - 이미지는 `docs/assets/<분류>/`에 두고 상대 경로로 연결합니다.
 - 다이어그램은 가능하면 Mermaid로 작성해 diff로 리뷰할 수 있게 합니다.
 - 문서를 추가하면 이 목차에도 추가합니다.
