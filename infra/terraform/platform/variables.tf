@@ -1,0 +1,134 @@
+variable "region" {
+  description = "AWS 리전 (오하이오)"
+  type        = string
+  default     = "us-east-2"
+}
+
+variable "owner" {
+  description = "리소스 담당자 (Owner 태그)"
+  type        = string
+}
+
+variable "name" {
+  description = "리소스 이름 접두사"
+  type        = string
+  default     = "gscode"
+}
+
+# ---------------------------------------------------------------------------
+# 네트워크
+# ---------------------------------------------------------------------------
+
+variable "vpc_cidr" {
+  description = "VPC CIDR"
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "azs" {
+  description = "사용할 가용 영역 (ALB 요구사항상 2개 이상)"
+  type        = list(string)
+  default     = ["us-east-2a", "us-east-2b"]
+}
+
+# ---------------------------------------------------------------------------
+# EKS
+# ---------------------------------------------------------------------------
+
+variable "kubernetes_version" {
+  description = "EKS Kubernetes 버전 (표준 지원 기간 안의 버전을 사용)"
+  type        = string
+  default     = "1.34"
+}
+
+variable "cluster_endpoint_public_access_cidrs" {
+  description = "EKS API 엔드포인트에 접근할 수 있는 CIDR. 팀·Jenkins 출구 IP로 좁힙니다."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "cluster_admin_principal_arns" {
+  description = "클러스터 관리자 권한을 줄 IAM 사용자·역할 ARN (팀원, Jenkins 등)"
+  type        = list(string)
+  default     = []
+}
+
+variable "node_instance_type" {
+  description = "워커 노드 인스턴스 타입 (ARM64)"
+  type        = string
+  default     = "t4g.medium"
+}
+
+variable "platform_node_count" {
+  description = "플랫폼 운영 영역 노드 수"
+  type = object({
+    min     = number
+    desired = number
+    max     = number
+  })
+  default = { min = 1, desired = 1, max = 2 }
+}
+
+variable "service_node_count" {
+  description = "현업 서비스 영역 노드 수"
+  type = object({
+    min     = number
+    desired = number
+    max     = number
+  })
+  default = { min = 1, desired = 2, max = 3 }
+}
+
+# ---------------------------------------------------------------------------
+# RDS
+# ---------------------------------------------------------------------------
+
+variable "db_instance_class" {
+  description = "RDS 인스턴스 클래스"
+  type        = string
+  default     = "db.t4g.small"
+}
+
+variable "db_allocated_storage" {
+  description = "RDS 스토리지 크기(GB)"
+  type        = number
+  default     = 30
+}
+
+variable "db_name" {
+  description = "플랫폼 기본 데이터베이스 이름"
+  type        = string
+  default     = "gscode"
+}
+
+variable "db_deletion_protection" {
+  description = "RDS 삭제 보호. true면 삭제 시 최종 스냅샷도 남깁니다."
+  type        = bool
+  default     = true
+}
+
+# ---------------------------------------------------------------------------
+# ECR
+# ---------------------------------------------------------------------------
+
+variable "ecr_repositories" {
+  description = "플랫폼 이미지 저장소 이름. 사용자 앱 저장소는 프로젝트 등록 시 별도로 만듭니다."
+  type        = list(string)
+  default     = ["gscode/frontend", "gscode/backend"]
+}
+
+# ---------------------------------------------------------------------------
+# DNS
+# ---------------------------------------------------------------------------
+
+variable "domain_name" {
+  description = "서비스 도메인"
+  type        = string
+  default     = "gscode.kr"
+}
+
+variable "wait_for_certificate_validation" {
+  description = "ACM 인증서 검증 완료까지 기다릴지 여부. 가비아에 네임서버를 위임한 뒤 true로 바꿉니다."
+  type        = bool
+  default     = false
+}

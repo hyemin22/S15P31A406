@@ -17,7 +17,7 @@
 │   ├── helm/            #   플랫폼·앱 공통 Helm 차트
 │   ├── k8s/             #   클러스터 공통 매니페스트
 │   ├── jenkins/         #   Jenkinsfile, 공유 라이브러리
-│   └── terraform/       #   AWS 리소스 (도입 시)
+│   └── terraform/       #   AWS 리소스 (bootstrap: state 버킷, platform: VPC·EKS·RDS 등, ADR 0003)
 ├── samples/             # 가드레일 검증용 샘플 대시보드 3종
 └── docs/                # 지식 저장소
 ```

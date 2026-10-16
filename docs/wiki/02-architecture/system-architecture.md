@@ -166,6 +166,7 @@ flowchart TB
 
 ## 5. 네트워크·도메인
 
+- 리전: `us-east-2` (오하이오). 리소스는 [Terraform](../../../infra/terraform/README.md)으로 관리합니다.
 - 도메인: `gscode.kr` (Route 53 호스팅 영역, ACM 인증서)
 - 공개 배포 주소는 `{프로젝트명}.gscode.kr`, 개발 배포 주소는 `{프로젝트명}-dev.gscode.kr`입니다. 접미사 방식이라 와일드카드 인증서 `*.gscode.kr` 하나로 두 주소를 모두 처리합니다.
 - 하나의 ALB에서 호스트 기반으로 라우팅합니다.
