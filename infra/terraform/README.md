@@ -16,7 +16,7 @@ infra/terraform/
     ├── eks.tf          #   EKS, Node Group(platform/service), 애드온, Pod Identity
     ├── rds.tf          #   RDS PostgreSQL 16 (비밀번호는 Secrets Manager 관리)
     ├── ecr.tf          #   플랫폼 이미지 저장소 (IMMUTABLE 태그)
-    ├── s3.tf           #   아티팩트 버킷 (소스·빌드·로그·백업·RAG 문서)
+    ├── s3.tf           #   용도별 S3 버킷 (운영 관리 / 가이드라인 문서), 파드 접근 권한
     └── dns.tf          #   Route 53 호스팅 영역, ACM 와일드카드 인증서
 ```
 
@@ -30,9 +30,10 @@ infra/terraform/
 | Node Group `service` | t4g.medium × 2 (1~3), gp3 50GB | 라벨 `gscode.kr/zone=service` |
 | RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일 |
 | ECR | `gscode/frontend`, `gscode/backend` | 스캔·수명 주기 정책 |
-| S3 | `gscode-artifacts-<account-id>` | 버전 관리, `logs/` 90일 후 삭제 |
+| S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
+| S3 가이드라인 문서 | `gscode-guides-<account-id>` | 개발 가이드라인 문서, RAG 문서 원본 |
 | Route 53 / ACM | `gscode.kr`, `*.gscode.kr` | DNS 검증 |
-| IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller | |
+| IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller, 버킷별 S3 접근 | |
 
 ALB는 Terraform이 아니라 **AWS Load Balancer Controller**가 Ingress를 보고 만듭니다.
 컨트롤러 설치(Helm)와 Internal / Internet-facing 선택은 `infra/helm`에서 다룹니다.
@@ -53,7 +54,7 @@ flowchart TB
         R53[Route 53<br/>gscode.kr]
         ACM[ACM<br/>*.gscode.kr]
         ECR[(ECR<br/>gscode/frontend<br/>gscode/backend)]
-        S3[(S3<br/>gscode-artifacts)]
+        S3[(S3<br/>gscode-ops<br/>gscode-guides)]
         SM[Secrets Manager<br/>RDS 마스터 비밀번호]
 
         subgraph VPC["VPC 10.0.0.0/16"]
@@ -108,6 +109,8 @@ flowchart TB
         NAT["NAT Gateway (1개)<br/>public 서브넷 a"]
         PRT["private 라우팅 테이블<br/>0.0.0.0/0 → NAT"]
         S3EP["S3 Gateway Endpoint"]
+        DBRT["database 라우팅 테이블<br/>VPC 내부(local) 경로만<br/>IGW · NAT 경로 없음"]
+        DBACL["database NACL<br/>in: private → 5432<br/>out: private ← 1024-65535<br/>그 밖은 모두 거부"]
         DBSG["DB 서브넷 그룹"]
     end
 
@@ -119,13 +122,16 @@ flowchart TB
     PRT --> NAT --> IGW
     PRT --> S3EP --> S3
     DBA & DBB --- DBSG
+    DBA & DBB --> DBRT
+    DBA & DBB -.- DBACL
+    PRIA & PRIB -->|5432만| DBACL
 ```
 
 | 서브넷 | 들어가는 것 | 인터넷 |
 | --- | --- | --- |
 | public | NAT Gateway, (Internet-facing) ALB | Internet Gateway로 직접 |
 | private | EKS 워커 노드, (Internal) ALB | NAT Gateway로 아웃바운드만 |
-| database | RDS | 없음 |
+| database | RDS | **없음.** 전용 라우팅 테이블에 IGW·NAT 경로가 없고, NACL이 private 서브넷의 5432만 허용 |
 
 ### 3. EKS (`eks.tf`)
 
@@ -149,11 +155,14 @@ flowchart TB
     subgraph IAM["IAM 역할 (Pod Identity)"]
         R1["gscode-ebs-csi<br/>→ kube-system/ebs-csi-controller-sa"]
         R2["gscode-aws-lbc<br/>→ kube-system/aws-load-balancer-controller"]
+        R3["gscode-s3-ops<br/>→ gscode/gscode-ops"]
+        R4["gscode-s3-guides<br/>→ gscode/gscode-platform"]
     end
 
     API --- AE
     CP --> NGP & NGS
     R1 -.-> ADDON
+    R3 & R4 -.->|S3 조회·업로드·다운로드| P1
     R2 -.-> LBC["AWS Load Balancer Controller<br/>(Helm으로 설치 예정)"]
     LBC -.->|Ingress를 보고 생성| ALB[ALB]:::external
 
@@ -181,18 +190,60 @@ flowchart LR
         POL["태그 IMMUTABLE · Push 시 스캔<br/>untagged 7일 후 삭제 · 최근 30개 보관"]
     end
 
-    subgraph OBJ["S3: gscode-artifacts-&lt;account-id&gt;"]
-        PFX["source/ · builds/ · logs/ · backups/ · rag/"]
-        S3POL["버전 관리 · SSE · 퍼블릭 차단<br/>logs/ 90일 후 삭제<br/>이전 버전 30일 후 삭제"]
+    subgraph OBJ["S3 (공통: 버전 관리 · SSE · 퍼블릭 차단 · 이전 버전 30일 후 삭제)"]
+        OPS[("gscode-ops-&lt;account-id&gt;<br/>logs/ · backups/ · source/ · builds/<br/>logs/ 90일 후 삭제")]
+        GUI[("gscode-guides-&lt;account-id&gt;<br/>guides/ · rag/")]
     end
 
     NODE -->|5432| SG --> RDS
     RDS -.- SM
     NODE -->|Pull| ECR1 & ECR2
     ECR1 & ECR2 -.- POL
-    NODE -->|Gateway Endpoint| PFX
-    PFX -.- S3POL
+    NODE -->|Gateway Endpoint| OPS & GUI
 ```
+
+#### 파드의 S3 접근
+
+버킷마다 IAM 역할을 하나씩 두고, Pod Identity로 각 파드의 서비스 계정에 연결합니다.
+파드는 자기 용도의 버킷에만 접근하며, 액세스 키를 파드에 넣지 않습니다.
+
+| 버킷 | 용도 | IAM 역할 | 접근하는 파드 (namespace/serviceAccount) |
+| --- | --- | --- | --- |
+| `gscode-ops-<account-id>` | 운영 관리: 배포 로그(`logs/`), 중지 전 앱 DB 백업(`backups/`), 소스 아카이브(`source/`), 빌드 산출물(`builds/`) | `gscode-s3-ops` | 운영 관리 `gscode/gscode-ops` |
+| `gscode-guides-<account-id>` | 배포 플랫폼: 개발 가이드라인 문서(`guides/`), 거버넌스 RAG 문서 원본(`rag/`) | `gscode-s3-guides` | 배포 플랫폼 `gscode/gscode-platform` |
+
+```mermaid
+flowchart LR
+    subgraph NS["namespace: gscode"]
+        O["운영 관리 파드<br/>serviceAccountName: gscode-ops"]
+        P["배포 플랫폼 파드<br/>serviceAccountName: gscode-platform"]
+    end
+    AG["eks-pod-identity-agent<br/>(노드마다 실행)"]
+    RO["IAM 역할 gscode-s3-ops"]
+    RG["IAM 역할 gscode-s3-guides"]
+    BO[("S3: gscode-ops")]
+    BG[("S3: gscode-guides")]
+
+    O & P -->|임시 자격 증명 요청| AG
+    AG -->|AssumeRole| RO & RG
+    O -->|"List · Get · Put"| BO
+    P -->|"List · Get · Put"| BG
+    RO -. 권한 .-> BO
+    RG -. 권한 .-> BG
+```
+
+두 역할의 권한은 같고, 대상 버킷만 다릅니다.
+
+| 권한 | 대상 | 용도 |
+| --- | --- | --- |
+| `s3:ListBucket`, `s3:GetBucketLocation` | 버킷 | 파일 목록 조회 |
+| `s3:GetObject`, `s3:GetObjectVersion` | `버킷/*` | 다운로드 (이전 버전 포함) |
+| `s3:PutObject`, `s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts` | `버킷/*` | 업로드 (대용량 멀티파트 포함) |
+
+- 삭제 권한은 주지 않습니다. 오래된 파일은 수명 주기 정책이 정리합니다.
+- 파드는 위 서비스 계정을 써야 합니다. Helm 차트에서 ServiceAccount를 만들고 Deployment에 `serviceAccountName`을 지정합니다(어노테이션은 필요 없습니다).
+- AWS SDK(Java/Kotlin v2)는 기본 자격 증명 체인으로 Pod Identity를 자동 인식합니다. 버킷 이름은 `terraform output s3_buckets` 값을 환경 변수로 넘깁니다.
+- 네임스페이스·서비스 계정을 바꾸거나 버킷에 접근할 파드를 추가하려면 `s3_bucket_access` 변수를 고칩니다.
 
 ### 5. 도메인·인증서 (`dns.tf`)
 
@@ -267,6 +318,46 @@ terraform apply
 ```bash
 aws eks update-kubeconfig --region us-east-2 --name $(terraform output -raw cluster_name)
 ```
+
+### 5. RDS 접속
+
+RDS는 VPC 밖에서 직접 연결할 수 없습니다. 아래 네 겹으로 막습니다.
+
+| 겹 | 설정 | 위치 |
+| --- | --- | --- |
+| 1 | `publicly_accessible = false`: 퍼블릭 IP·DNS 없음 | `rds.tf` |
+| 2 | database 서브넷 전용 라우팅 테이블: IGW·NAT 경로 없음 (precondition으로 강제) | `network.tf`, `rds.tf` |
+| 3 | database 서브넷 NACL: private 서브넷 → 5432와 그 응답만 허용 | `network.tf` |
+| 4 | 보안 그룹: EKS 노드 보안 그룹 → 5432만 허용, egress 없음 | `rds.tf` |
+
+```mermaid
+flowchart LR
+    X([인터넷 · 로컬 PC]) -. 경로 없음 .-x RDS
+    subgraph VPC
+        subgraph PRI["private 서브넷"]
+            POD["플랫폼 파드"]
+            DBG["임시 psql 파드"]
+        end
+        subgraph DBN["database 서브넷 (NACL)"]
+            RDS[("RDS<br/>SG: node SG → 5432")]
+        end
+    end
+    DEV([개발자]) -->|"kubectl (EKS API)"| DBG
+    POD -->|5432| RDS
+    DBG -->|5432| RDS
+```
+
+개발자가 DB를 직접 봐야 할 때는 클러스터 안에 임시 파드를 띄워 접속합니다. 비밀번호는 Secrets Manager에서 꺼냅니다.
+
+```bash
+# 마스터 비밀번호 조회
+aws secretsmanager get-secret-value --region us-east-2   --secret-id "$(terraform output -raw rds_master_secret_arn)"   --query SecretString --output text
+
+# 클러스터 안에서 psql 실행 (종료하면 파드가 삭제됩니다)
+kubectl run psql --rm -it --restart=Never --image=postgres:16   --overrides='{"spec":{"nodeSelector":{"gscode.kr/zone":"platform"}}}'   -- psql "host=$(terraform output -raw rds_endpoint) dbname=gscode user=gscode_admin sslmode=require"
+```
+
+로컬 DB 도구(DBeaver 등)를 쓰려면 같은 방식으로 TCP 프록시 파드(예: `alpine/socat`)를 띄우고 `kubectl port-forward`로 연결합니다. 작업이 끝나면 파드를 지웁니다.
 
 ## 커밋하지 않는 파일
 

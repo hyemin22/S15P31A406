@@ -24,8 +24,9 @@ output "ecr_repository_urls" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }
 
-output "artifacts_bucket" {
-  value = aws_s3_bucket.artifacts.bucket
+output "s3_buckets" {
+  description = "용도별 S3 버킷 이름 (ops: 운영 관리, guides: 가이드라인 문서)"
+  value       = { for k, b in aws_s3_bucket.this : k => b.bucket }
 }
 
 output "route53_name_servers" {
@@ -40,4 +41,9 @@ output "acm_certificate_arn" {
 
 output "aws_lb_controller_role_arn" {
   value = module.aws_lb_controller_pod_identity.iam_role_arn
+}
+
+output "s3_role_arns" {
+  description = "버킷별 접근 IAM 역할 (Pod Identity로 서비스 계정에 연결됨)"
+  value       = { for k, m in module.s3_pod_identity : k => m.iam_role_arn }
 }

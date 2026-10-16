@@ -118,6 +118,35 @@ variable "ecr_repositories" {
 }
 
 # ---------------------------------------------------------------------------
+# S3
+# ---------------------------------------------------------------------------
+
+variable "s3_bucket_access" {
+  description = "버킷(ops, guides)별로 조회·업로드·다운로드를 허용할 파드의 서비스 계정"
+  type = map(list(object({
+    namespace       = string
+    service_account = string
+  })))
+  default = {
+    # 운영 관리 파드 → 운영 관리 버킷
+    ops = [{
+      namespace       = "gscode"
+      service_account = "gscode-ops"
+    }]
+    # 배포 플랫폼 파드 → 가이드라인 문서 버킷
+    guides = [{
+      namespace       = "gscode"
+      service_account = "gscode-platform"
+    }]
+  }
+
+  validation {
+    condition     = alltrue([for k in keys(var.s3_bucket_access) : contains(["ops", "guides"], k)])
+    error_message = "s3_bucket_access의 키는 ops 또는 guides여야 합니다."
+  }
+}
+
+# ---------------------------------------------------------------------------
 # DNS
 # ---------------------------------------------------------------------------
 

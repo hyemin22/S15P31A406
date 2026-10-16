@@ -158,7 +158,7 @@ flowchart TB
 | EKS + ALB | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 |
 | RDS PostgreSQL | 사용자·프로젝트·배포 설정·이력 저장 ([ERD](erd.md)) |
 | Athena | 사내 Data Lake 조회 (샘플 데이터 연계) |
-| S3 | 소스 아카이브, 빌드 산출물, 배포 로그, 중지 전 앱 DB 백업, RAG 문서 원본 |
+| S3 | 운영 관리 버킷: 배포 로그, 중지 전 앱 DB 백업, 소스 아카이브, 빌드 산출물 / 가이드라인 문서 버킷: 개발 가이드라인 문서, RAG 문서 원본 |
 | Route 53 + ACM | `gscode.kr` DNS, 앱별 서브도메인, HTTPS 인증서 |
 | Prometheus / Grafana | 리소스 사용량·헬스체크 메트릭 수집·시각화 |
 | Loki | 앱 오류 로그 수집 |
