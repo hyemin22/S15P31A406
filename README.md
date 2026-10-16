@@ -55,10 +55,12 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 ├── docs/
 │   ├── assets/          # 아키텍처·요구사항·화면 이미지
 │   └── wiki/            # 지식 저장소 (프로젝트, 아키텍처, 컨벤션, 팀, ADR)
+├── deployment/          # 배포 플랫폼 (frontend: Vue 3, backend: Spring Boot + Kotlin)
+├── infra/               # Terraform (AWS)
 └── .gitlab/             # 이슈·MR 템플릿
 ```
 
-> 애플리케이션 모듈(`frontend/`, `backend/`, `guardrail/`, `infra/` 등)은 설계를 확정한 뒤 추가합니다.
+> 나머지 모듈(`guardrail/`, `rag/`, `samples/` 등)은 설계를 확정한 뒤 추가합니다.
 > 예정된 구조는 [저장소 구조 문서](docs/wiki/02-architecture/repository-structure.md)를 참고하세요.
 
 ## 문서 (Wiki)

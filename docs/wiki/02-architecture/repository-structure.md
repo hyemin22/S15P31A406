@@ -6,8 +6,9 @@
 
 ```text
 .
-├── frontend/            # 배포 포털 · 운영 관리자 화면 (Vue 3 + TypeScript + Vite)
-├── backend/             # 플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
+├── deployment/          # 배포 플랫폼 (표준 사양: 기술 스택 문서 참고)
+│   ├── frontend/        #   배포 포털 · 운영 관리자 화면 (Vue 3 + TypeScript + Vite)
+│   └── backend/         #   플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
 ├── guardrail/           # 하네스 가드레일
 │   ├── rules/           #   AI 코딩 도구용 규칙 파일 (AGENTS.md, skills 등)
 │   ├── templates/       #   표준 프로젝트 템플릿 (Vue 3 + Spring Boot/Kotlin)

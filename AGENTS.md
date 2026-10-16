@@ -21,22 +21,24 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 ## 기술 스택 (고객 요구사항, 임의 변경 금지)
 
-- Frontend: **Vue.js 3 + TypeScript**, Nginx
+- Frontend: **Vue.js 3 + TypeScript**, Nginx (UI: shadcn-vue + Tailwind CSS, [ADR 0004](docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md))
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
 - 인증: **Azure AD / SAML SSO**
 - CI/CD: **GitLab, Nexus, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
 
+버전은 [`tech-stack.md`의 개발 표준 사양](docs/wiki/02-architecture/tech-stack.md#개발-표준-사양-배포-플랫폼)을 따릅니다.
 스택 밖의 언어·프레임워크·주요 라이브러리를 추가하려면 먼저 ADR(`docs/wiki/02-architecture/adr/`)을 작성하고 팀 합의를 받습니다.
 
 ## 저장소 구조
 
-현재는 문서만 있습니다. 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
+`deployment/`(배포 플랫폼)와 `infra/terraform/`이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
 
 ```text
-frontend/    # 배포 포털 · 운영 관리자 화면 (Vue 3 + TS)
-backend/     # 플랫폼 API (Spring Boot + Kotlin)
+deployment/  # 배포 플랫폼
+  frontend/  #   배포 포털 · 운영 관리자 화면 (Vue 3 + TS)
+  backend/   #   플랫폼 API (Spring Boot + Kotlin)
 guardrail/   # 하네스 가드레일: AI 규칙 파일, 표준 템플릿, Scaffold
 rag/         # GSC 거버넌스 RAG
 infra/       # Helm 차트, k8s 매니페스트, Jenkinsfile, IaC

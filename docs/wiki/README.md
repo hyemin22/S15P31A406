@@ -14,7 +14,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 
 ### 02. 아키텍처
 - [시스템 아키텍처](02-architecture/system-architecture.md): 유저 플로우, 인프라 구성, 구성 요소
-- [기술 스택](02-architecture/tech-stack.md): 선정 기술과 용도
+- [기술 스택](02-architecture/tech-stack.md): 선정 기술과 용도, 개발 표준 사양(버전)
 - [API 명세](02-architecture/api-spec.md): 공통 규칙, API 74개, 오류 코드
 - [ERD](02-architecture/erd.md): 테이블 설계 초안
 - [개발 가드레일 설계](02-architecture/guardrail-design.md): 세 칸 원칙, 기획 스킬, 템플릿과 규칙

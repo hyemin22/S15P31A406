@@ -12,7 +12,7 @@
 ## Backend (Kotlin / Spring Boot)
 
 - 포맷·Lint: **ktlint**
-- 패키지는 도메인 단위로 나눕니다: `com.gscode.<domain>.{controller,service,repository,domain,dto}`
+- 패키지는 도메인 단위로 나눕니다: `kr.co.gscode.deployment.<domain>.{controller,service,repository,domain,dto}`
 - 엔티티를 API 응답으로 바로 내보내지 않고 DTO로 변환합니다.
 - `!!` 사용을 피하고 null 가능성은 타입으로 표현합니다.
 - 테스트: JUnit 5 + (Kotest 또는 MockK). 통합 테스트는 Testcontainers(PostgreSQL)를 사용합니다.
@@ -23,6 +23,10 @@
 - `<script setup lang="ts">`와 Composition API를 사용합니다.
 - 컴포넌트 파일 이름은 `PascalCase.vue`, composable 이름은 `useXxx.ts`입니다.
 - `any` 사용을 피하고, API 응답 타입을 정의합니다.
+- UI는 shadcn-vue 컴포넌트(`@/components/ui/...`)를 먼저 쓰고, 없으면 CLI로 추가합니다([ADR 0004](../02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 스타일은 Tailwind 유틸리티 클래스로 쓰고, 색은 `bg-primary`, `text-muted-foreground`처럼 테마 변수 기반 클래스를 씁니다. 색상 값을 직접 쓰지 않습니다.
+  - 클래스를 조건부로 합칠 때는 `cn()`을 씁니다.
+  - 아이콘은 `@lucide/vue`를 씁니다.
 - 테스트: Vitest(단위), Playwright(E2E)
 
 ## REST API
