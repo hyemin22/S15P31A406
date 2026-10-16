@@ -1,62 +1,86 @@
 # 시스템 아키텍처
 
-> 상태: **설계 중** (Sprint 1, ~10.16에 확정). 확정된 결정은 [ADR](adr/README.md)에 기록합니다.
+> 상태: **인프라 아키텍처 확정** (10.16). 확정된 결정은 [ADR](adr/README.md)에 기록합니다.
 
 ## 1. 전체 개요
 
 ![시스템 개요](../../assets/architecture/system-overview.png)
 
-- **현업 사용자**는 AI 코딩 도구와 가드레일로 서비스(대시보드, 업무 앱, RAG 등)를 개발하고 플랫폼에 배포를 요청합니다.
-- **표준 개발·배포 플랫폼**은 `표준 템플릿 → 자동 검증 → 승인 → 배포` 프로세스를 제공합니다.
+| 영역 | 내용 |
+| --- | --- |
+| 사용자 / 개발 | 개발자·현업 사용자(기획·마케팅·영업·인사 등)가 로컬에서 Codex(AI 코드 생성)와 Claude Code(자율 코딩·코드 리뷰)로 프로젝트 템플릿을 받아 개발하고 로컬 검증을 거칩니다. 개발이 끝나면 Git으로 저장(코드 푸시)합니다. |
+| CI/CD 파이프라인 | `GitLab(소스 관리) → Jenkins(빌드·테스트) → 승인(품질 검증) → Amazon ECR(이미지 저장) → EKS 배포(프로젝트 환경)` |
+| AWS 프로젝트 환경 (EKS) | 플랫폼 운영 노드 그룹(인증 서버, 운영 관리, 배포 플랫폼, Argo CD)과 서비스 노드 그룹(App 1 … App N). 프로젝트 데이터는 S3·RDS PostgreSQL, 계정·권한은 IAM |
+| AWS SSAFY 환경 | Jenkins CI, GitLab, 모니터링·분석 서비스(ClickHouse 분석 DB, Prometheus 메트릭 수집, Loki 로그 수집) |
+| 외부 데이터 / GS칼텍스 | S3(비즈니스 데이터) → Athena(데이터 분석) |
+| 운영 / 모니터링 | 모니터링 대시보드(상태·지표), 로그 조회(애플리케이션 로그), 장애 알림(Teams / Outlook), 운영 앱(배포·모니터링), 롤백(장애 대응) |
+
+- 현업 사용자는 AI 코딩 도구와 가드레일로 서비스(대시보드, 업무 앱, RAG 등)를 개발하고, 코드를 푸시해 플랫폼에 배포를 요청합니다.
+- 플랫폼은 `빌드·테스트 → 승인 → 이미지 저장 → 배포 → 운영·모니터링` 과정을 자동화합니다. 인프라 구성은 [3장](#3-인프라-아키텍처)에 자세히 적었습니다.
 
 ## 2. 사용자 흐름
 
-Notion 「유저 플로우」 기준입니다. 레인은 개발자 로컬, 배포 플랫폼(앱 스토어), GitLab, 승인자, CI/CD Pipeline(Jenkins), 운영(운영 관리자 페이지) 여섯 개입니다.
+10.16 갱신본입니다. 레인은 개발자 로컬(Codex / Claude Code), 배포 플랫폼(앱 스토어), GitLab, 승인자(승인자 페이지), CI/CD Pipeline(Jenkins), 운영(운영 관리자 페이지) 여섯 개입니다.
 
 ![유저 플로우](../../assets/architecture/user-flow.png)
 
 ```mermaid
 flowchart LR
-    subgraph Local[개발자 로컬 · Codex / Claude Code]
-        L0[AI 코딩 도구 +<br/>플러그인 설치] --> L1[Codex와 함께 기획] --> L2[프로젝트 생성] --> L3[저장소 클론] --> L4[구현<br/>하네스 로컬 검사]
+    subgraph Local["개발자 로컬 · Codex / Claude Code"]
+        L0["AI 코딩 도구(Codex)<br/>+ 플러그인(기획 스킬) 설치"]
+        DEV(["개발자(현업자)<br/>예: '판매량 대시보드 만들어줘'"])
+        L1["Codex AI와 함께 기획"] --> L2["프로젝트 생성"] --> L3["저장소 클론"] --> L4["구현<br/>하네스로 로컬 검사"]
+        L0 -->|Codex는 수동으로 설치| DEV --> L1
     end
-    subgraph Platform[배포 플랫폼 · 앱 스토어]
-        P1[유사 앱 검색]
-        P2[프로젝트 생성<br/>룰에 따라 템플릿 선택]
-        P3[개발 배포 요청]
-        P4[공개 요청<br/>확인한 버전 지정]
+    subgraph Platform["배포 플랫폼 · 앱 스토어"]
+        P1["유사 앱 검색<br/>키워드, 분류"]
+        P2["프로젝트 생성<br/>룰에 따라 템플릿 선택"]
+        P3["개발 배포 요청"]
+        P4["공개 요청<br/>확인한 버전 지정"]
     end
     subgraph Git[GitLab]
-        G1[보일러플레이트 코드<br/>AGENTS.md] -->|Fork| G2[GitLab 저장소 생성]
+        G1["보일러플레이트 코드<br/>개발 가드레일 AGENTS.md"] -->|GitLab 저장소 Fork| G2["GitLab 저장소 생성"]
     end
-    subgraph Approver[승인자]
-        A1[심사<br/>검사 결과·데이터·공개 범위] --> A2{판정}
+    subgraph Approver["승인자 · 승인자 페이지"]
+        A1["심사<br/>검사 결과 · 데이터 · 공개 범위"] --> A2{판정}
     end
-    subgraph CICD[CI/CD · Jenkins]
-        C1[검사<br/>Lint·보안 스캔·체크리스트] --> C2[빌드] --> C3[테스트] --> C4{통과?}
-        C4 -->|통과| C5[(아티팩트 저장<br/>버전 태그)] --> C6[개발 환경 배포]
-        C7[운영 환경 배포<br/>승인된 아티팩트 그대로]
+    subgraph CICD["CI/CD Pipeline · Jenkins"]
+        C1["검사<br/>Lint · 보안 스캔 · 체크리스트"] --> C2[빌드] --> C3[테스트] --> C4{통과?}
+        C4 -->|통과| C5[("아티팩트 저장<br/>ECR, 필요시 S3 활용")] --> C6["개발 환경 배포"]
+        C7["운영 환경 배포<br/>승인된 아티팩트 그대로"]
     end
-    subgraph Ops[운영 · 운영 관리자]
-        O1[운영 중인 앱] --> O2[모니터링·활용도 수집] --> O3[비활성 감지] --> O4[소유자에게 알림<br/>무응답 시 관리자에게]
-        O4 -->|무응답 7일| O5[중지 → 보관 → 폐기]
+    subgraph Ops["운영 · 운영 관리자 페이지"]
+        O1["운영 중인 앱"] --> O2["모니터링 · 활용도 수집"] --> O3["비활성 감지"] --> O4["소유자에게 알림<br/>무응답 시 관리자에게"]
+        O4 -->|"무응답 (7일)"| O5["중지 → 보관 → 폐기"]
         O4 -.->|연장| O2
     end
     L1 <-->|MCP| P1
     L2 <-->|MCP| P2
     P2 -->|GitLab API| G1
-    L4 -->|버튼 클릭 또는 MCP 호출| P3 --> C1
-    C4 -.->|실패: 사유 전달| L4
+    L4 -->|"버튼 클릭 OR MCP 호출"| P3 --> C1
+    C4 -->|"실패 (사유 전달)"| L4
     C6 -->|개발 환경에서 확인 후| P4 --> A1
     A2 -->|승인| C7 --> O1
-    A2 -.->|보완 요청| L4
-    A2 -->|반려| X([종료 · 사유 기록])
+    A2 -->|보완 요청| L4
+    A2 -->|반려| X(["종료 · 사유 기록"])
+
+    linkStyle 22,27,28 stroke:#e5484d
+    linkStyle 25 stroke:#30a46c
 ```
 
-- **최초 1회**: AI 코딩 도구(Codex)와 플러그인(기획 스킬) 설치, 기획, 프로젝트 생성, 저장소 클론은 앱마다 처음 한 번만 거칩니다. Codex는 사용자가 직접 설치합니다.
-- **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 개발 환경(`{프로젝트명}-dev.gscode.kr`)에 배포됩니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
-- **공개 배포**: 개발 환경에서 확인한 버전을 지정해 요청합니다. 승인되면 승인된 아티팩트를 다시 빌드하지 않고 운영 환경(`{프로젝트명}.gscode.kr`)에 배포하며, 운영 데이터 접근 권한도 함께 부여합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다.
-- **알림**: 심사 결과와 배포 실패는 Teams·Outlook으로 알립니다.
+| 표기 | 의미 |
+| --- | --- |
+| 점선 상자 (원본 그림) | 최초 1회: AI 코딩 도구 설치, 기획, 프로젝트 생성, 저장소 클론, GitLab 저장소 생성 |
+| 실선 상자 | 매번 거치는 단계 |
+| 빨간 화살표 | 되돌아가는 경로 (실패, 보완 요청, 반려) |
+
+- **최초 1회**: AI 코딩 도구(Codex)와 플러그인(기획 스킬) 설치, 기획, 프로젝트 생성, 저장소 클론은 앱마다 처음 한 번만 거칩니다. Codex는 사용자가 직접(수동으로) 설치합니다.
+- **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}-dev.gscode.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
+- **공개 배포**: 개발 환경에서 확인한 버전을 지정해 요청합니다. 승인되면 승인된 아티팩트를 다시 빌드하지 않고 운영 환경(`{프로젝트명}.gscode.kr`)에 배포합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다.
+- **심사 원칙** (승인자 메모):
+  - 사소한 수정·업데이트도 재심사가 필요합니다.
+  - 승인할 때 운영 데이터 접근 권한도 함께 부여합니다.
+  - 심사 결과와 배포 실패는 Teams·Outlook으로 알립니다.
 - **운영**: 모니터링·활용도 수집 → 비활성 감지 → 소유자 알림(무응답 시 관리자) → 7일 무응답 시 중지 → 보관 → 폐기 순서로 처리하고, 연장하면 다시 모니터링합니다.
 - 앱을 고칠 때는 '구현'부터 다시 시작합니다.
 
@@ -64,120 +88,217 @@ flowchart LR
 
 ## 3. 인프라 아키텍처
 
-두 가지 안이 있습니다. 멘토 피드백을 반영한 **안 B를 기준으로 설계를 진행**하고, 차이점은 ADR로 확정합니다.
+> 10.16 팀 확정안입니다. 이전에 검토한 안 A(팀 초안)와 안 B(멘토 제안)는 [아래](#이전-검토안-참고)에 남겨 둡니다.
 
-### 안 A: 팀 초안
+![Architecture Design](../../assets/architecture/architecture-design-20261016.png)
+
+시스템은 네 영역으로 나뉩니다.
+
+| 영역 | 들어 있는 것 | 비고 |
+| --- | --- | --- |
+| 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
+| **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
+| AWS (SSAFY) | EC2 t4g.xlarge(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. |
+| AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
+
+```mermaid
+flowchart LR
+    subgraph Local[로컬 개발 환경]
+        Worker([현업자]) --- Codex[Codex]
+    end
+    Admin([관리자])
+
+    subgraph Domains[도메인]
+        D_AUTH(["auth.gscode.kr"])
+        D_ADMIN(["admin.gscode.kr"])
+        D_MAIN(["gscode.kr"])
+        D_APP(["app1.gscode.kr<br/>app2.gscode.kr"])
+    end
+
+    GitLab[GitLab]
+
+    subgraph PRJ["AWS (프로젝트)"]
+        R53[Route 53<br/>네임서버]
+        ALB[ALB]
+        subgraph EKS[EKS]
+            subgraph NGP["Node Group: 플랫폼 운영 영역"]
+                AUTH[인증 서버]
+                OPS[운영 관리]
+                PLAT[배포 플랫폼]
+                ARGO[Argo CD]
+            end
+            subgraph NGS["Node Group: 서비스 영역"]
+                APPS[App 1 · App 2 · App 3 · App 4 …]
+            end
+        end
+        ECR[(ECR)]
+        S3[(S3)]
+        RDS[(RDS PostgreSQL)]
+        IAM[IAM<br/>개발자용 계정 · 서비스용 계정]
+    end
+
+    subgraph SSAFY["AWS (SSAFY) · EC2 t4g.xlarge"]
+        JK[Jenkins CI]
+        CH[(ClickHouse)]
+        PROM[(Prometheus)]
+        LOKI[(Loki)]
+    end
+
+    subgraph GSC["AWS (GS칼텍스)"]
+        BIZ[(S3 비즈니스 데이터<br/>원유 가격 변동.json<br/>주유소 판매 실적.csv)]
+        ATH[(Athena)]
+    end
+
+    Admin --> D_ADMIN
+    Codex --> D_MAIN & D_APP
+    D_AUTH & D_ADMIN & D_MAIN & D_APP --> R53 --> ALB
+    ALB -->|모든 요청은 인증 서버를 거침| AUTH
+    ALB --> NGP & NGS
+
+    GitLab --> JK -->|이미지 Push| ECR
+    ARGO -.->|배포| NGS
+    ECR -.->|이미지 Pull| EKS
+    PLAT --> RDS & S3
+
+    APPS -->|활성도 DAU/MAU 방문 데이터| CH
+    APPS -->|CPU/RAM 사용량| PROM
+    APPS -->|FE/BE 오류 로그| LOKI
+
+    BIZ -->|"CREATE EXTERNAL TABLE<br/>(S3 Location 지정)"| ATH
+```
+
+### 요청 흐름
+
+1. 관리자는 `admin.gscode.kr`, 현업자는 `gscode.kr`(배포 플랫폼)와 `{앱}.gscode.kr`(배포한 앱)로 접속합니다.
+2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어오고, ALB는 호스트 이름으로 대상 서비스를 고릅니다.
+3. **모든 요청은 인증 서버(`auth.gscode.kr`)를 통해 접속합니다.** 로그인하지 않은 사용자는 인증 서버로 보내지고, 인증 후 원래 주소로 돌아갑니다.
+
+### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
+
+1. GitLab에 코드가 올라오면 SSAFY EC2의 **Jenkins**가 검사·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다.
+2. 플랫폼 운영 영역에서 실행되는 **Argo CD**가 바뀐 배포 정의를 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다.
+3. 공개 배포는 개발 배포에서 확인한 이미지를 다시 빌드하지 않고 그대로 사용합니다.
+
+### 운영 데이터 수집
+
+서비스 영역의 앱은 운영 데이터를 SSAFY EC2로 보냅니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
+
+| 데이터 | 저장소 | 용도 |
+| --- | --- | --- |
+| 활성도(DAU / MAU) 집계를 위한 방문 데이터 | ClickHouse | 활용도 분석, 비활성 앱 감지 |
+| CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
+| FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
+
+### 비즈니스 데이터 (GS칼텍스 계정)
+
+- 원유 가격 변동(JSON), 주유소 판매 실적(CSV) 같은 비즈니스 데이터는 GS칼텍스 계정의 S3에 있습니다.
+- Athena에서 `CREATE EXTERNAL TABLE`로 S3의 특정 Location을 테이블로 만들어 SQL로 조회합니다.
+- 프로젝트 기간에는 내부 데이터에 접근할 수 없으므로 샘플은 오피넷 API(유가 공공 데이터)로 만듭니다(10.15 멘토링).
+
+### IAM
+
+| 계정 | 용도 |
+| --- | --- |
+| 개발자용 계정 | 팀원이 AWS 리소스를 관리합니다 (Terraform, kubectl). |
+| 서비스용 계정 | 파드·Jenkins 등 서비스가 AWS에 접근합니다. 파드는 Pod Identity로 역할을 받습니다. |
+
+### 이전 검토안 (참고)
+
+<details>
+<summary>안 A: 팀 초안 / 안 B: 멘토 제안 / 확정안과 비교</summary>
+
+#### 안 A: 팀 초안
 
 ![팀 초안](../../assets/architecture/infra-team-draft.png)
 
 - AWS 안에 GitLab, Jenkins, ECR, RDS(PostgreSQL)를 모두 둡니다.
-- EKS를 Node Group 두 개로 나눕니다.
-  - **플랫폼 운영 영역**: 운영 관리, 배포 플랫폼
-  - **서비스 영역**: 사용자 앱 (Worker Node 오토스케일링)
+- EKS를 Node Group 두 개(플랫폼 운영 영역, 서비스 영역)로 나눕니다.
 - 외부 사용자는 ALB를 거쳐 서비스에 접근합니다.
 
-### 안 B: 멘토 제안 (기준안)
+#### 안 B: 멘토 제안
 
 ![멘토 제안](../../assets/architecture/infra-mentor.png)
 
-```mermaid
-flowchart TB
-    U[현업 사용자]
-    subgraph Corp[사내망]
-        GL[사내 GitLab]
-        JK[사내 Jenkins]
-    end
-    subgraph AWS[AWS 프로젝트 계정]
-        ALB[Internal ALB]
-        ECR[(Amazon ECR)]
-        RDS[(RDS PostgreSQL)]
-        subgraph EKS[Amazon EKS]
-            subgraph PF[플랫폼 운영 영역]
-                OPS[운영 관리 기능]
-                WEB[배포 플랫폼 Web / API]
-            end
-            subgraph SVC[현업 서비스 영역]
-                A[App A Pod]
-                B[App B Pod]
-                C[App C Pod]
-            end
-        end
-    end
-    U -->|서비스 URL 접속| ALB
-    U --> WEB
-    ALB --> A & B & C
-    WEB --> RDS
-    WEB --> GL
-    WEB --> JK
-    GL --> JK
-    JK -->|이미지 빌드·Push| ECR
-    ECR -.->|이미지 Pull| C
-    JK -->|Helm / kubectl| EKS
-```
+- GitLab·Jenkins는 사내망에 두고, Internal ALB로 사내망에서만 접근합니다.
+- Jenkins에서 Helm / kubectl로 EKS에 배포합니다.
 
-### 안 A와 안 B 비교
+#### 비교
 
-| 항목 | 안 A (팀 초안) | 안 B (멘토 제안) |
-| --- | --- | --- |
-| GitLab / Jenkins 위치 | AWS 내부 | **사내망** (기존 사내 인프라 활용) |
-| ALB | 외부(Internet-facing) | **Internal ALB** (사내망 전용) |
-| 배포 방식 | kubectl로 EKS 조작 | **Jenkins에서 Helm / kubectl** |
-| 플랫폼 ↔ CI 연동 | 플랫폼 → GitLab | 플랫폼 → GitLab, Jenkins 직접 호출 |
-| Node Group | 플랫폼/서비스 분리, 오토스케일링 명시 | 영역 분리 (논리적) |
+| 항목 | 안 A (팀 초안) | 안 B (멘토 제안) | 확정안 (10.16) |
+| --- | --- | --- | --- |
+| GitLab / Jenkins 위치 | AWS 내부 | 사내망 | GitLab, Jenkins는 **SSAFY EC2** (사내망 대체) |
+| 배포 방식 | kubectl | Jenkins에서 Helm / kubectl | **Jenkins(CI) + Argo CD(CD)** |
+| 모니터링 | - | - | SSAFY EC2의 **ClickHouse · Prometheus · Loki** |
+| 인증 | - | - | **인증 서버**(`auth.gscode.kr`)를 모든 요청이 거침 |
+| Node Group | 플랫폼/서비스 분리 | 영역 분리 (논리적) | 플랫폼 운영 영역 / 서비스 영역 |
 
-### 기획 발표 아키텍처 (10.16 중간 평가)
-
-- 사용자의 요청은 **ALB를 거쳐 Amazon EKS**로 들어갑니다.
-- EKS 안에는 배포 요청·승인·대시보드를 제공하는 **GSCode Web/API**와, 현업이 만들어 배포한 **사용자 서비스**가 있습니다.
-- 배포 요청이 생기면 **Jenkins가 CI/CD 파이프라인과 빌드**를 수행하고, 컨테이너 이미지를 **Amazon ECR**에 저장합니다. EKS는 이 이미지를 가져와 사용자 서비스를 배포합니다.
-- 서비스 정보와 배포 이력 등 메타데이터는 **Amazon RDS**에 저장합니다.
-- 현업 사용자는 GSCode만 이용하지만, 내부적으로는 회사의 표준 CI/CD와 클라우드 인프라를 그대로 활용합니다.
+</details>
 
 ### 멘토 피드백 (10.15, 3차 멘토링)
 
 - 기회가 될 때 쿠버네티스를 경험해 보는 것이 좋습니다. 다만 EKS는 쉽지 않아 공부가 많이 필요합니다.
-- EKS에 올릴 때 Argo CD를 고려해 봅니다.
+- EKS에 올릴 때 Argo CD를 고려해 봅니다. → 확정안에 반영했습니다.
 - Athena는 Data Lake용 SQL로 생각하면 됩니다. 현업이 Data Lake 데이터를 직접 가져와 로컬에서 개발하게 해도 되며, Athena 권한 관련 내용은 빼도 됩니다.
 - 내부 데이터에는 접근할 수 없다고 보고, 샘플은 오피넷 API(유가 공공 데이터)로 만듭니다.
 - SSAFY 교보재로 개발하다가 결과물을 보고 GS칼텍스 내부로 이관할 수 있습니다.
 
 ## 4. 구성 요소
 
-| 구성 요소 | 역할 |
-| --- | --- |
-| 배포 플랫폼 Web | Vue 3 포털: 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
-| 배포 플랫폼 API | Spring Boot(Kotlin): 인증·권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
-| MCP 서버 | AI 코딩 도구(Codex·Claude Code)가 개인 액세스 토큰으로 호출하는 도구 제공. 플랫폼 API를 호출합니다. |
-| 운영 관리 기능 | 모니터링, 활용도 분석, Lifecycle |
-| 가드레일 저장소 | AI 규칙 파일, 표준 템플릿, Scaffold, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
-| 거버넌스 RAG | GSC 데이터·보안 정책 질의응답. 문서 원본은 S3, 임베딩은 pgvector |
-| GitLab | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |
-| Jenkins | 검사 → 빌드 → 테스트 → 이미지 Push → 개발 배포. 공개 배포는 승인된 이미지를 그대로 사용 |
-| Nexus | 라이브러리(의존성) 저장소 |
-| ECR | 컨테이너 이미지 저장소 (버전 태그) |
-| EKS + ALB | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 |
-| RDS PostgreSQL | 사용자·프로젝트·배포 설정·이력 저장 ([ERD](erd.md)) |
-| Athena | 사내 Data Lake 조회 (샘플 데이터 연계) |
-| S3 | 소스 아카이브, 빌드 산출물, 배포 로그, 중지 전 앱 DB 백업, RAG 문서 원본 |
-| Route 53 + ACM | `gscode.kr` DNS, 앱별 서브도메인, HTTPS 인증서 |
-| Prometheus / Grafana | 리소스 사용량·헬스체크 메트릭 수집·시각화 |
-| Loki | 앱 오류 로그 수집 |
-| AWS Bedrock | 플랫폼 안의 LLM 기능(AI 코드 검수, RAG). 고객사가 Claude API 제공 예정 |
+| 구성 요소 | 위치 | 역할 |
+| --- | --- | --- |
+| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.kr`). Azure AD / SAML SSO 연계, 플랫폼 JWT 발급 |
+| 배포 플랫폼 Web | EKS 플랫폼 운영 영역 | Vue 3 포털(`gscode.kr`): 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
+| 배포 플랫폼 API | EKS 플랫폼 운영 영역 | Spring Boot(Kotlin): 권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
+| 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.kr`): 모니터링, 활용도 분석, Lifecycle |
+| Argo CD | EKS 플랫폼 운영 영역 | 배포 정의를 클러스터에 반영 (GitOps CD) |
+| 사용자 앱 | EKS 서비스 영역 | 현업이 만들어 배포한 앱 (`{앱}.gscode.kr`) |
+| MCP 서버 | (미정) | AI 코딩 도구(Codex·Claude Code)가 개인 액세스 토큰으로 호출하는 도구 제공. 플랫폼 API를 호출합니다. |
+| 가드레일 저장소 | GitLab | AI 규칙 파일, 표준 템플릿, Scaffold, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
+| 거버넌스 RAG | EKS 플랫폼 운영 영역 | GSC 데이터·보안 정책 질의응답. 문서 원본은 S3, 임베딩은 pgvector |
+| GitLab | 외부 (SSAFY) | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |
+| Jenkins | AWS (SSAFY) EC2 | CI: 검사 → 빌드 → 테스트 → 이미지 Push |
+| Nexus | (미정) | 라이브러리(의존성) 저장소 |
+| ECR | AWS (프로젝트) | 컨테이너 이미지 저장소 (버전 태그) |
+| EKS + ALB | AWS (프로젝트) | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 |
+| Route 53 + ACM | AWS (프로젝트) | `gscode.kr` 네임서버, 서브도메인, HTTPS 인증서 |
+| RDS PostgreSQL | AWS (프로젝트) | 사용자·프로젝트·배포 설정·이력 저장 ([ERD](erd.md)). 외부에서 직접 연결할 수 없습니다. |
+| S3 | AWS (프로젝트) | 운영 관리 버킷: 배포 로그, 중지 전 앱 DB 백업, 소스 아카이브, 빌드 산출물 / 가이드라인 문서 버킷: 개발 가이드라인 문서, RAG 문서 원본 |
+| IAM | AWS (프로젝트) | 개발자용 계정, 서비스용 계정 |
+| ClickHouse | AWS (SSAFY) EC2 | 활성도(DAU / MAU) 집계용 방문 데이터 |
+| Prometheus | AWS (SSAFY) EC2 | CPU / RAM 사용량 메트릭 |
+| Loki | AWS (SSAFY) EC2 | FE / BE 오류 로그 |
+| S3 (비즈니스 데이터) + Athena | AWS (GS칼텍스) | 비즈니스 데이터 원본과 SQL 조회 (External Table) |
+| AWS Bedrock | (미정) | 플랫폼 안의 LLM 기능(AI 코드 검수, RAG). 고객사가 Claude API 제공 예정 |
 
 ## 5. 네트워크·도메인
 
-- 도메인: `gscode.kr` (Route 53 호스팅 영역, ACM 인증서)
-- 공개 배포 주소는 `{프로젝트명}.gscode.kr`, 개발 배포 주소는 `{프로젝트명}-dev.gscode.kr`입니다. 접미사 방식이라 와일드카드 인증서 `*.gscode.kr` 하나로 두 주소를 모두 처리합니다.
-- 하나의 ALB에서 호스트 기반으로 라우팅합니다.
-- 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
+- 리전: `us-east-2` (오하이오). 리소스는 [Terraform](../../../infra/terraform/README.md)으로 관리합니다.
+- 도메인: `gscode.kr` (Route 53 호스팅 영역, ACM 와일드카드 인증서 `*.gscode.kr`)
+
+| 주소 | 대상 |
+| --- | --- |
+| `auth.gscode.kr` | 인증 서버 |
+| `admin.gscode.kr` | 운영 관리 (관리자) |
+| `gscode.kr` | 배포 플랫폼 (현업자) |
+| `{프로젝트명}.gscode.kr` | 공개 배포된 앱 |
+| `{프로젝트명}-dev.gscode.kr` | 개발 배포된 앱 |
+
+- 하나의 ALB에서 호스트 기반으로 라우팅하며, 모든 요청은 인증 서버를 거칩니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
+- 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
+- RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
 
 ## 미결 사항
 
-- [ ] 프로젝트 기간 중 "사내망"을 무엇으로 대체할지 (SSAFY GitLab, 자체 구축 Jenkins 등)
-- [ ] Internal ALB로 갈 경우 시연·E2E 테스트 접근 경로
+- [x] ~~프로젝트 기간 중 "사내망"을 무엇으로 대체할지~~ → GitLab, SSAFY EC2의 Jenkins (10.16)
+- [x] ~~Argo CD 도입 여부~~ → 도입, CD 담당 (10.16)
+- [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
+- [ ] ClickHouse 도입 ADR 작성 (고객 요구 스택 밖 기술)
+- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → ClickHouse·Prometheus·Loki 전송 경로와 보안 그룹
+- [ ] Grafana 등 모니터링 시각화 도구의 위치
+- [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계, ALB와의 연동 방식)
+- [ ] Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
 - [ ] 개발 / 공개 배포의 Namespace 구분 방식
 - [ ] Nexus 운영 위치와 범위
-- [ ] Argo CD 도입 여부 (멘토 권고: 고려)
 - [ ] MCP 서버의 배포 위치와 모듈 구성
