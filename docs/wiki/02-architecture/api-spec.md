@@ -1,0 +1,259 @@
+# API · MCP 명세
+
+> 원본: Notion 「API & MCP 명세서」 (2026-10-13 초안, 2026-10-14 기능 명세서 변경 반영, 2026-10-16 동기화).
+> 유저 플로우와 [기능 명세](../01-project/feature-spec.md)를 기준으로 정리했습니다. API별 요청·응답 예시는 Notion API 페이지에 있으며, 구현 후에는 Swagger(springdoc)가 기준 문서가 됩니다.
+
+## 서버 정보
+
+| 서버 용도 | Base URL | 상태 |
+| --- | --- | --- |
+| 백엔드 (개발) | 미정 | 준비 중 |
+| 백엔드 (운영) | 미정 | 준비 중 |
+| 프론트엔드 (운영) | 미정 | 준비 중 |
+
+## 공통 규칙
+
+- **기본 경로**: `/api/v1`. 아래 표의 URL에는 기본 경로와 쿼리 파라미터를 함께 적었습니다.
+- **인증**: SSO 로그인 후 발급되는 플랫폼 토큰 또는 개인 액세스 토큰을 `Authorization: Bearer` 헤더로 전달합니다. MCP 도구는 개인 액세스 토큰을 사용합니다.
+- **권한**: 모든 API는 서버 공통 인터셉터에서 사용자 역할(현업자·승인자·관리자)을 확인하고, 권한이 없으면 403으로 차단합니다.
+- **접근 권한 표기**: 비로그인 / 로그인(로그인한 모든 사용자) / 소유자(프로젝트 담당 현업자) / 승인자 / 관리자 / 내부(웹훅·배치 등 시스템 간 호출)
+- **중요도**: 기능 명세서 우선순위 상은 `필수`, 중·하는 `선택`으로 표기합니다.
+- **페이징**: 목록 조회 API는 `page`, `size` 쿼리로 페이징하고, 응답은 `{ data, page, totalCount }` 형태로 통일합니다.
+- **응답 형식**: 성공하면 `{ "data": ... }`, 실패하면 `{ "error": { "code", "message", "traceId" } }` 형태로 응답합니다.
+- **오류 코드**: 아래 [오류 코드](#오류-코드)를 따릅니다. 401(ERR-COMMON-02)·403(ERR-COMMON-03)·500(ERR-COMMON-05)은 모든 API에 해당하므로 API별로 따로 적지 않았습니다.
+- **구현 상태**: `API 접근 불가 → Mock 접근 가능 → 테스트 진행 중 → API 접근 가능` 순으로 바꿉니다. 2026-10-16 기준 모든 API는 `API 접근 불가`(또는 미기재) 상태입니다.
+- **MCP**: AI 코딩 도구(Codex·Claude Code)에서 MCP로 호출하는 API는 MCP Tool 열에 도구 이름을 적었습니다. MCP 도구 하나가 여러 API를 이어서 호출할 수 있습니다(예: `create_project` → PROJ-04, REPO-01). 인증·토큰·관리자·승인·웹훅·알림 API는 사람이 화면에서 처리하거나 시스템이 호출하므로 MCP 대상에서 제외했습니다.
+
+## 공통 응답
+
+### 2XX 응답
+
+| 상태 코드 | 사용하는 경우 | 응답 본문 | 해당 API(예) |
+| --- | --- | --- | --- |
+| 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03, OPS-06 |
+| 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, TOKEN-02, REPO-01, REPO-02 |
+| 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, RAG-03 |
+| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | TOKEN-03, RAG-04, HOOK-01, HOOK-02 |
+
+- **단건 응답**: `data`에 객체를 담습니다.
+
+  ```json
+  { "data": { "projectId": 3, "name": "유류 재고 대시보드", "status": "RUNNING", "createdAt": "2026-09-01T10:00:00+09:00" } }
+  ```
+
+- **페이징 목록 응답**: `data` 배열과 함께 `page`(1부터 시작)와 `totalCount`를 최상위에 담습니다. 목록 외의 부가 정보도 같은 위치에 둡니다(예: NOTI-01의 `unreadCount`).
+
+  ```json
+  { "data": [{ "projectId": 3, "name": "유류 재고 대시보드" }], "page": 1, "totalCount": 1 }
+  ```
+
+- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
+- **201 Created**: 상세 조회 경로가 있는 자원은 `Location` 헤더에 그 경로를 담습니다(예: `Location: /api/v1/projects/3`).
+- **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `documentId`)와 현재 상태(`IN_PROGRESS`, `PENDING_APPROVAL`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-04, DEP-06, DEP-07, RAG-02로 확인합니다.
+
+### 오류 응답
+
+모든 오류는 상태 코드와 관계없이 `error` 객체 하나로 응답합니다.
+
+```json
+{ "error": { "code": "ERR-COMMON-01", "message": "잘못된 요청입니다.", "fields": [{ "field": "name", "reason": "필수 값입니다." }] } }
+```
+
+| 필드 | 타입 | 필수 여부 | 설명 |
+| --- | --- | --- | --- |
+| `error.code` | string | 필수 | 오류 코드 목록에 등록된 코드입니다. `ERR-{분류}-{번호}` 형식을 사용합니다. |
+| `error.message` | string | 필수 | 오류 코드 목록의 이름과 같은 문구입니다. |
+| `error.fields` | array | 선택 | 요청 값 검증에 실패했을 때만 포함합니다. 항목마다 `field`와 `reason`을 담습니다. |
+
+사용하는 상태 코드는 400, 401, 403, 404, 409, 415, 500, 501, 502입니다.
+
+### JSON 본문이 아닌 응답
+
+- **리다이렉트(AUTH-01, AUTH-02)**: `302 Found`와 `Location` 헤더로 이동시키고 본문은 없습니다. AUTH-02는 플랫폼 토큰과 리프레시 토큰을 `Set-Cookie` 헤더(HttpOnly)로 전달합니다.
+- **파일 다운로드(GUIDE-05)**: `Content-Type: application/zip`, `Content-Disposition` 헤더와 함께 파일 바이너리를 반환합니다.
+- **실시간 스트림(DEP-07)**: `Content-Type: text/event-stream`으로 연결을 유지하고, 이벤트마다 `event` 줄과 `data` 줄을 보냅니다. `data` 줄에는 래퍼 없이 JSON 객체를 담고, 파이프라인이 끝나면 `complete` 이벤트를 보낸 뒤 연결을 닫습니다.
+- 이 API들도 실패하면 위 오류 응답 형식(JSON)으로 응답합니다.
+
+### 필드 표기 규칙
+
+- 필드 이름은 camelCase를 씁니다(예: `deploymentId`, `requestedAt`).
+- ID는 숫자형이며 `{자원}Id` 형태로 씁니다(예: `"projectId": 3`).
+- 일시는 ISO 8601 형식에 한국 시간대 오프셋을 붙입니다(예: `2026-10-13T10:00:00+09:00`). 날짜만 필요하면 `2026-10-12` 형식을 씁니다.
+- 열거형 값은 대문자 스네이크 표기를 씁니다(예: `PENDING_APPROVAL`, `REQUESTER`). 단, 배포 유형 `type`은 URL 경로에 맞춰 소문자(`dev`, `release`, `rollback`)로 씁니다.
+- 값이 없는 필드는 생략하지 않고 `null`로 반환합니다.
+
+## API 목록
+
+### 인증·사용자
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | SAML SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
+| AUTH-02 | SSO 응답 처리·토큰 발급 | POST | `/api/v1/auth/sso/acs` | 비로그인 | 필수 | | IdP의 SAML 응답을 검증하고, 최초 로그인이면 사용자를 자동 등록한 뒤 플랫폼 토큰을 발급한다. |
+| AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 로그인 | 필수 | | 만료가 가까운 플랫폼 토큰을 갱신해 로그인 상태를 유지한다. |
+| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 로그인 | 필수 | | 플랫폼 토큰을 만료시키고 SSO 세션 로그아웃(SLO)을 함께 수행한다. |
+| USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
+| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role |
+| USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
+| USER-04 | 온보딩 완료 처리 | PATCH | `/api/v1/users/me/onboarding` | 로그인 | 선택 | | 첫 화면 튜토리얼을 마쳤거나 건너뛰었음을 기록한다. 완료 여부는 USER-01 응답에 포함한다. |
+| TOKEN-01 | 개인 액세스 토큰 목록 | GET | `/api/v1/users/me/tokens` | 로그인 | 선택 | | 내 개인 액세스 토큰 목록(이름, 생성일, 만료일, 마지막 사용일)을 조회한다. |
+| TOKEN-02 | 개인 액세스 토큰 발급 | POST | `/api/v1/users/me/tokens` | 로그인 | 선택 | | 유효기간 최대 90일, 1인당 최대 5개. 토큰 값은 발급 응답에서 1회만 반환한다. |
+| TOKEN-03 | 개인 액세스 토큰 폐기 | DELETE | `/api/v1/users/me/tokens/{tokenId}` | 로그인 | 선택 | | 개인 액세스 토큰을 폐기한다. |
+
+### 프로젝트
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&page={}&size={}` | 로그인 | 필수 | | 프로젝트 카드 목록(이름, 분류, 담당 현업자, 상태)을 조회한다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·현재 버전·서비스 주소(`{프로젝트명}.gscode.kr`)를 조회한다. |
+| PROJ-03 | 프로젝트 이름 중복 확인 | GET | `/api/v1/projects/name-check?name={}` | 로그인 | 필수 | `check_project_name` | 이름 형식(영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작)과 중복 여부를 확인한다. |
+| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·설명·분류·데이터 소스·템플릿으로 프로젝트를 등록한다. 이름이 중복되면 409, 현업자 1인당 최대 5개. |
+| PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | | 설명·분류·데이터 소스를 수정한다. |
+| PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
+| PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}` | 로그인 | 선택 | `search_similar_projects` | 키워드·분류로 유사 프로젝트를 검색한다. 기획 스킬(MCP)도 같은 API를 호출한다. |
+| PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | | 내 프로젝트 상태(개발/승인 대기/운영/중지)와 최근 배포 결과를 조회한다. |
+
+### 템플릿·저장소
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TMPL-01 | 템플릿 목록 조회 | GET | `/api/v1/templates` | 로그인 | 필수 | `list_templates` | 표준 프로젝트 템플릿 목록과 설명을 조회한다. |
+| TMPL-02 | 템플릿 상세 조회 | GET | `/api/v1/templates/{templateId}` | 로그인 | 필수 | `get_template` | 저장소 주소, 포함된 AGENTS.md·표준 아키텍처·샘플 코드 요약을 조회한다. |
+| TMPL-03 | 템플릿 추천 | POST | `/api/v1/templates/recommend` | 로그인 | 선택 | `recommend_template` | 기획 결과(데이터 소스, 화면 유형 등)를 받아 규칙에 따라 템플릿을 추천한다. |
+| REPO-01 | 템플릿 저장소 Fork | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_project` | 템플릿 저장소를 GitLab API로 Fork하고 담당 현업자에게 Maintainer 권한을 준다. 최초 1회만 호출한다. |
+| REPO-02 | 기존 저장소 연결 | POST | `/api/v1/projects/{projectId}/repository/link` | 소유자, 관리자 | 필수 | | 이미 있는 GitLab 저장소를 프로젝트에 연결한다. |
+| REPO-03 | 저장소·클론 정보 조회 | GET | `/api/v1/projects/{projectId}/repository` | 로그인 | 선택 | `get_clone_info` | 저장소 주소, 기본 브랜치, 클론 명령을 조회한다. |
+| REPO-04 | 브랜치 목록 조회 | GET | `/api/v1/projects/{projectId}/repository/branches` | 소유자, 관리자 | 필수 | `list_branches` | 배포 요청 시 고를 브랜치와 최근 커밋 목록을 GitLab에서 읽어 온다. |
+
+### 개발 가이드·플러그인
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| GUIDE-01 | 개발 가이드 목록 | GET | `/api/v1/guides` | 로그인 | 필수 | `list_guides` | 개발 가이드 목록(표준 아키텍처, 코딩 규칙, 배포 방법)을 조회한다. |
+| GUIDE-02 | 개발 가이드 상세 | GET | `/api/v1/guides/{guideId}` | 로그인 | 필수 | `get_guide` | 가이드 본문을 조회한다. |
+| GUIDE-03 | 공통 모듈 샘플 코드 목록 | GET | `/api/v1/guides/samples` | 로그인 | 필수 | `list_sample_codes` | SSO 로그인, 공통 UI 컴포넌트, PostgreSQL·Athena 연계 샘플 코드 목록과 저장소 경로를 조회한다. |
+| GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | Codex/Claude Code용 플러그인(기획 스킬, MCP 설정) 목록과 설치 가이드를 조회한다. |
+| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | 플러그인 패키지 파일을 내려받는다. |
+| POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
+| POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
+
+### 배포 요청·CI/CD
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. |
+| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. |
+| DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패) |
+| DEP-04 | 배포 요청 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 요청 정보, 현재 상태, 승인자 의견, 배포 결과 주소를 조회한다. |
+| DEP-05 | 배포 요청 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자 | 선택 | | 승인 전인 배포 요청을 취소한다. |
+| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 검사·빌드·테스트·배포 단계별 상태와 소요 시간을 조회한다. |
+| DEP-07 | 파이프라인 실시간 스트림 | GET | `/api/v1/deployments/{deploymentId}/pipeline/stream` | 로그인 | 필수 | | 단계별 진행 상황을 SSE로 실시간 전송한다. |
+| DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
+| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. |
+| DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs?stage={}` | 로그인 | 필수 | `get_build_logs` | 빌드·테스트·배포 단계별 로그를 조회한다. |
+| DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
+| DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 공개 배포 요청 시 버전 선택에 쓴다. |
+| DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | | 운영 중인 서비스를 최근 5개 정상 버전 중 하나로 되돌린다. body: targetVersion |
+| ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보 값은 마스킹해 반환한다. |
+| ENV-02 | 환경 변수·비밀정보 등록·수정 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보는 암호화해 저장하고 Kubernetes Secret으로 주입한다. body: variables(key, value, secret) |
+
+### 내부 연동
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인 단계 시작·완료·실패 이벤트를 받아 배포 상태를 갱신하고 알림을 보낸다. |
+| HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
+
+### 배포 승인
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
+| --- | --- | --- | --- | --- | --- | --- |
+| APR-01 | 승인 대기 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인 모든 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. |
+| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{deploymentId}` | 승인자 | 필수 | 검사 결과, AI 코드 검수 결과, 사용 데이터, 변경 내역(직전 승인 버전과 비교)을 한 번에 조회한다. |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{deploymentId}/approve` | 승인자 | 필수 | 승인된 이미지로 공개 배포를 시작하고, 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다. |
+| APR-04 | 보완 요청 | POST | `/api/v1/approvals/{deploymentId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
+
+### 운영 관리
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OPS-01 | 전체 서비스 목록 | GET | `/api/v1/admin/services?status={}&ownerId={}&page={}&size={}` | 관리자 | 선택 | | 전체 서비스를 상태·담당 현업자별로 조회한다. |
+| OPS-02 | 서비스 상태 조회 | GET | `/api/v1/services/{projectId}/health` | 소유자, 관리자 | 필수 | `get_service_health` | 헬스체크 결과와 정상/장애 상태를 조회한다. 30초 간격, 3회 연속 실패 시 장애. |
+| OPS-03 | 서비스 리소스 조회 | GET | `/api/v1/services/{projectId}/metrics?range={}` | 소유자, 관리자 | 필수 | | CPU·메모리 사용량 시계열을 조회한다. |
+| OPS-04 | 서비스 오류 조회 | GET | `/api/v1/services/{projectId}/errors?range={}` | 소유자, 관리자 | 필수 | `get_service_errors` | 오류 발생 건수와 최근 오류 로그를 조회한다. |
+| OPS-05 | 서비스 활용도 조회 | GET | `/api/v1/services/{projectId}/usage?range={}` | 소유자, 관리자 | 선택 | | 접속 수, 사용자 수, 마지막 접속일을 조회한다. |
+| OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 중지 전에 서비스 DB를 S3에 백업하고, 운영 데이터 읽기 전용 계정을 회수한다. |
+| OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
+| OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
+| AUDIT-01 | 감사 로그 조회 | GET | `/api/v1/admin/audit-logs?action={}&actorId={}&from={}&to={}&page={}&size={}` | 관리자 | 선택 | | 승인·보완 요청, 역할 변경, 공개 배포, 롤백, 중지·폐기, 비밀정보 변경 기록을 조회한다. 1년 보관, 수정·삭제 불가. |
+
+### 비활성 서비스 정리
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
+| --- | --- | --- | --- | --- | --- | --- |
+| LC-01 | 비활성 서비스 목록 | GET | `/api/v1/admin/services/inactive?page={}&size={}` | 관리자 | 선택 | 비활성 서비스 목록과 알림 발송일, 응답 기한(7일)을 조회한다. |
+| LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 소유자 | 선택 | 비활성 알림을 받은 서비스의 사용 기간을 90일 연장한다. 알림의 연장 링크에서 호출한다. |
+| LC-03 | 서비스 생명주기 전환 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 선택 | 상태를 수동으로 전환한다. body: action(STOP/ARCHIVE/DISPOSE) |
+| LC-04 | 비활성 서비스 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 선택 | 중지·보관 상태의 서비스를 복구한다. 보관 상태면 ECR 이미지로 다시 배포하고 S3 백업으로 DB를 복원한다. |
+
+### 알림 · 거버넌스 RAG
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 비활성 알림)을 조회한다. |
+| NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
+| NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
+| RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |
+| RAG-02 | RAG 문서 목록 | GET | `/api/v1/rag/documents?page={}&size={}` | 관리자 | 선택 | | 등록된 정책·가이드 문서와 임베딩 상태를 조회한다. |
+| RAG-03 | RAG 문서 등록 | POST | `/api/v1/rag/documents` | 관리자 | 선택 | | 문서를 업로드(multipart)해 수집·임베딩을 시작한다. |
+| RAG-04 | RAG 문서 삭제 | DELETE | `/api/v1/rag/documents/{documentId}` | 관리자 | 선택 | | 문서와 임베딩을 삭제한다. |
+
+## 오류 코드
+
+| 코드 | HTTP | 메시지 | 설명 |
+| --- | --- | --- | --- |
+| ERR-COMMON-01 | 400 | 잘못된 요청입니다. | 필수 값이 없거나 형식이 올바르지 않습니다. `error.fields`에 문제가 된 필드를 담습니다. |
+| ERR-COMMON-02 | 401 | 로그인이 필요합니다. | Authorization 헤더가 없거나 토큰을 확인할 수 없습니다. |
+| ERR-COMMON-03 | 403 | 요청한 자원에 대한 접근 권한이 없습니다. | 공통 인터셉터에서 역할이나 프로젝트 소유 여부를 확인해 차단합니다. |
+| ERR-COMMON-04 | 404 | Endpoint가 존재하지 않습니다. | 요청한 URL과 Method에 해당하는 API가 없습니다. |
+| ERR-COMMON-05 | 500 | 알 수 없는 오류가 발생했습니다. | 서버 내부 오류입니다. 응답의 traceId로 서버 로그를 찾습니다. |
+| ERR-COMMON-06 | 501 | 해당 기능은 아직 구현되지 않았습니다. | 명세만 확정되고 구현되지 않은 API를 호출했습니다. |
+| ERR-COMMON-07 | 502 | 외부 시스템 연동에 실패했습니다. | GitLab·Jenkins·ECR/Nexus·IdP 등 외부 시스템 호출이 실패했습니다. |
+| ERR-AUTH-01 | 401 | SSO 인증 응답이 유효하지 않습니다. | SAML 응답의 서명·만료 시간·Audience 검증에 실패했습니다. |
+| ERR-AUTH-02 | 401 | 토큰이 만료되었습니다. | 플랫폼 토큰 또는 리프레시 토큰이 만료되었습니다. |
+| ERR-AUTH-03 | 401 | 유효하지 않은 토큰입니다. | 폐기되었거나 위조된 토큰입니다. |
+| ERR-USER-01 | 404 | 요청한 사용자를 찾을 수 없습니다. | userId에 해당하는 사용자가 없습니다. |
+| ERR-USER-02 | 400 | 지원하지 않는 역할입니다. | role 값은 REQUESTER, APPROVER, ADMIN 중 하나여야 합니다. |
+| ERR-USER-03 | 404 | 요청한 개인 액세스 토큰을 찾을 수 없습니다. | tokenId에 해당하는 내 토큰이 없습니다. |
+| ERR-PROJ-01 | 404 | 요청한 프로젝트를 찾을 수 없습니다. | projectId에 해당하는 프로젝트가 없습니다. |
+| ERR-PROJ-02 | 409 | 이미 사용 중인 프로젝트 이름입니다. | 프로젝트 이름은 플랫폼 전체에서 중복될 수 없습니다. |
+| ERR-PROJ-03 | 404 | 요청한 템플릿을 찾을 수 없습니다. | templateId에 해당하는 템플릿이 없습니다. |
+| ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
+| ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
+| ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | Fork 또는 저장소 연결은 프로젝트당 1회만 가능합니다. |
+| ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
+| ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |
+| ERR-DEP-01 | 404 | 요청한 배포 요청을 찾을 수 없습니다. | deploymentId에 해당하는 배포 요청이 없습니다. |
+| ERR-DEP-02 | 404 | 요청한 브랜치 또는 커밋을 찾을 수 없습니다. | GitLab 저장소에 해당 브랜치나 커밋이 없습니다. |
+| ERR-DEP-03 | 409 | 이미 진행 중인 배포 요청이 있습니다. | 같은 프로젝트·같은 유형의 배포가 끝난 뒤 다시 요청해야 합니다. |
+| ERR-DEP-04 | 404 | 요청한 버전을 찾을 수 없습니다. | 아티팩트 저장소에 해당 버전 태그가 없습니다. |
+| ERR-DEP-05 | 409 | 승인 전인 배포 요청만 취소할 수 있습니다. | 이미 승인·반려·완료된 요청은 취소할 수 없습니다. |
+| ERR-DEP-06 | 400 | 실패한 배포 요청이 아닙니다. | 실패 사유는 상태가 FAILED인 요청에서만 조회할 수 있습니다. |
+| ERR-DEP-07 | 409 | 롤백할 수 없는 상태입니다. | 운영 중인 서비스만, 정상 배포 이력이 있는 버전으로만 롤백할 수 있습니다. |
+| ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청·반려가 이미 처리되었습니다. |
+| ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청과 반려에는 reason이 필요합니다. |
+| ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |
+| ERR-SVC-02 | 400 | 연장 대상이 아닌 서비스입니다. | 비활성 알림을 받지 않았거나 연장 기한이 지났습니다. |
+| ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |
+| ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
+| ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
+| ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더가 없거나 일치하지 않습니다. |
+
+## API로 제공하지 않는 기능
+
+- **하네스 로컬 검사**: 템플릿에 포함된 로컬 스크립트로 실행하므로 플랫폼 API가 없습니다.
+- **AI 코딩 규칙 파일(AGENTS.md)·표준 아키텍처·코딩 규칙**: 템플릿 저장소에 파일로 포함됩니다.
+- **Jenkins 파이프라인, 코드 품질·SonarQube, 보안 검사, 템플릿 형식 검사, AI 코드 검수, 이미지 저장, 개발·공개 배포**: Jenkins 파이프라인 안에서 실행합니다. 결과는 HOOK-01로 플랫폼에 전달하고, 검사 결과는 DEP-08로 조회합니다.
+- **API 권한 검사**: 개별 API가 아니라 공통 인터셉터로 구현합니다.
+- **비활성 서비스 감지, 중지·보관·숨기기 자동 처리, 중지 전 데이터 백업, 폐기 자원 정리, Teams·Outlook 발송**: 스케줄러와 이벤트 처리로 서버 안에서 수행합니다.
+- **MCP 서버 제공**: 별도 MCP 서버가 플랫폼 API를 호출하는 도구를 제공합니다. 도구와 API의 대응은 위 표의 MCP Tool 열을 참고합니다.

@@ -27,15 +27,20 @@
 
 ## REST API
 
+> 전체 규칙과 API 목록은 [API 명세](../02-architecture/api-spec.md)를 따릅니다.
+
 - 리소스는 복수형 명사, `kebab-case`를 씁니다: `GET /api/v1/projects/{projectId}/deployments`
 - 버전은 경로에 둡니다(`/api/v1`).
-- 응답 JSON 필드는 `camelCase`로 씁니다.
-- 오류 응답은 공통 형식을 사용합니다.
+- 인증은 `Authorization: Bearer` 헤더(플랫폼 토큰 또는 개인 액세스 토큰)로 전달합니다.
+- 성공 응답은 `data`로 감쌉니다. 페이징 목록은 `page`(1부터 시작), `size` 쿼리를 받고 `{ "data": [...], "page": 1, "totalCount": 1 }`로 응답합니다.
+- 응답 JSON 필드는 `camelCase`로 씁니다. ID는 숫자형 `{자원}Id`, 일시는 ISO 8601 + `+09:00`, 열거형 값은 대문자 스네이크(`PENDING_APPROVAL`)로 쓰고, 값이 없는 필드는 `null`로 반환합니다.
+- 오류 응답은 `error` 객체 하나로 응답합니다. 오류 코드는 `ERR-{분류}-{번호}` 형식입니다.
 
 ```json
-{ "code": "DEPLOYMENT_NOT_FOUND", "message": "배포 요청을 찾을 수 없습니다.", "traceId": "..." }
+{ "error": { "code": "ERR-DEP-01", "message": "요청한 배포 요청을 찾을 수 없습니다.", "traceId": "9f1c2a7e4b" } }
 ```
 
+- 요청 값 검증에 실패하면 `error.fields`에 `field`와 `reason`을 담습니다.
 - API 문서는 Swagger(springdoc)로 자동 생성합니다.
 
 ## Database (PostgreSQL)
@@ -43,3 +48,4 @@
 - 테이블과 컬럼 이름은 `snake_case`, 테이블은 단수형으로 씁니다(예: `deployment_request`).
 - 모든 테이블에 `id`, `created_at`, `updated_at`을 둡니다.
 - 스키마 변경은 마이그레이션 도구(Flyway 예정)로만 수행합니다.
+- 테이블 설계 초안은 [ERD](../02-architecture/erd.md)에 있습니다.
