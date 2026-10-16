@@ -25,8 +25,8 @@
 | `sso_subject` | VARCHAR(255) | ✔ | | SSO 식별자 (UNIQUE) |
 | `employee_no` | VARCHAR(50) | ✔ | | 사번 (UNIQUE) |
 | `email` | VARCHAR(255) | ✔ | | 이메일(Outlook) |
-| `role` | ENUM('DEVELOPER', 'REVIEWER', 'ADMIN') | ✔ | `DEVELOPER` | 역할. COMMENT에는 `REQUESTER/APPROVER/ADMIN`으로 적혀 있습니다. |
-| `status` | ENUM('ACTIVE', 'INACTIVE') | ✔ | `ACTIVE` | 상태. COMMENT에는 `ACTIVE/INACTIVE/RETIRED`로 적혀 있습니다. |
+| `role` | ENUM('DEVELOPER', 'REVIEWER', 'ADMIN') | ✔ | `DEVELOPER` | 역할. COMMENT에는 `REQUESTER/REVIEWER/ADMIN`으로 적혀 있습니다. |
+| `status` | ENUM('ACTIVE', 'INACTIVE') | ✔ | `ACTIVE` | 상태 |
 | `created_at` | DATETIME | ✔ | `CURRENT_TIMESTAMP` | 가입일시(최초 로그인) |
 | `updated_at` | DATETIME | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
 
@@ -149,7 +149,7 @@
 
 ## 원본 DDL
 
-원본 DDL은 MySQL 문법(`AUTO_INCREMENT`, `ENUM`, `ON UPDATE CURRENT_TIMESTAMP`, `COMMENT`)으로 작성되어 있습니다.
+원본 DDL은 MySQL 문법(`AUTO_INCREMENT`, `ENUM`, `ON UPDATE CURRENT_TIMESTAMP`, `COMMENT`)으로 작성되어 있습니다. MR 리뷰에서 정한 대로 `member` COMMENT의 승인자 코드를 `REVIEWER`로 바꾸고 `RETIRED`를 지웠습니다.
 
 <details>
 <summary>펼쳐 보기</summary>
@@ -204,8 +204,8 @@ CREATE TABLE IF NOT EXISTS `member` (
   `sso_subject` VARCHAR(255) NOT NULL COMMENT 'SSO 식별자',
   `employee_no` VARCHAR(50) NOT NULL COMMENT '사번',
   `email` VARCHAR(255) NOT NULL COMMENT '이메일(Outlook)',
-  `role` ENUM('DEVELOPER', 'REVIEWER', 'ADMIN') NOT NULL DEFAULT 'DEVELOPER' COMMENT '역할(REQUESTER/APPROVER/ADMIN)',
-  `status` ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE' COMMENT '상태(ACTIVE/INACTIVE/RETIRED)',
+  `role` ENUM('DEVELOPER', 'REVIEWER', 'ADMIN') NOT NULL DEFAULT 'DEVELOPER' COMMENT '역할(REQUESTER/REVIEWER/ADMIN)',
+  `status` ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE' COMMENT '상태(ACTIVE/INACTIVE)',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '가입일시(최초 로그인)',
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '수정일시',
   PRIMARY KEY (`member_id`)
