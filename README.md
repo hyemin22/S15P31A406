@@ -58,7 +58,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 └── .gitlab/             # 이슈·MR 템플릿
 ```
 
-> 애플리케이션 모듈(`frontend/`, `backend/`, `guardrail/`, `infra/` 등)은 설계를 확정한 뒤 추가합니다.
+> 애플리케이션 모듈(`frontend/`, `backend/`, `development-guardrail/`, `infra/` 등)은 설계를 확정한 뒤 추가합니다.
 > 예정된 구조는 [저장소 구조 문서](docs/wiki/02-architecture/repository-structure.md)를 참고하세요.
 
 ## 문서 (Wiki)

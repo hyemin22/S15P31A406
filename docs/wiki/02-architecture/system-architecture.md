@@ -149,7 +149,7 @@ flowchart TB
 | 배포 플랫폼 API | Spring Boot(Kotlin): 인증·권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
 | MCP 서버 | AI 코딩 도구(Codex·Claude Code)가 개인 액세스 토큰으로 호출하는 도구 제공. 플랫폼 API를 호출합니다. |
 | 운영 관리 기능 | 모니터링, 활용도 분석, Lifecycle |
-| 가드레일 저장소 | AI 규칙 파일, 표준 템플릿, Scaffold, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
+| 가드레일 저장소 (`development-guardrail/`) | 표준 템플릿(`frontend`, `fullstack`), 정책 원본, AI 규칙 파일·스킬·Hook, 로컬 검사 코드, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
 | 거버넌스 RAG | GSC 데이터·보안 정책 질의응답. 문서 원본은 S3, 임베딩은 pgvector |
 | GitLab | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |
 | Jenkins | 검사 → 빌드 → 테스트 → 이미지 Push → 개발 배포. 공개 배포는 승인된 이미지를 그대로 사용 |
