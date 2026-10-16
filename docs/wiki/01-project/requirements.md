@@ -42,7 +42,7 @@
 | --- | --- |
 | 요구 기술 스택 | Vue.js 3, Nginx, Spring Boot + Kotlin, RESTful API, PostgreSQL 16, AWS Athena, Azure AD / SAML SSO, GitLab / Nexus / Jenkins |
 | 개발 언어 | Frontend: TypeScript / Backend: Kotlin / DB·Data Lake: SQL |
-| 개발 환경 | Frontend: Vue.js 3 + TypeScript + Nginx / Backend: Spring Boot + Kotlin + Embedded Tomcat / Framework: GSC 표준 Framework / DB: PostgreSQL 16 / Data Lake: AWS Athena / 인증·로그인: Azure AD SSO, NETS 7.0, 필요시 SAML / 개발 도구: Visual Studio Code / 모델링: DA# / 형상관리: GitLab / 라이브러리 저장소: Nexus / CI/CD: Jenkins / Server OS: Red Hat Linux / Client: Windows 11 + Chrome·Edge |
+| 개발 환경 | Frontend: Vue.js 3 + TypeScript + Nginx / Backend: Spring Boot + Kotlin + Embedded Tomcat / DB: PostgreSQL 16 / Data Lake: AWS Athena / 인증·로그인: Azure AD SSO, NETS 7.0, 필요시 SAML / 개발 도구: Visual Studio Code / 모델링: DA# / 형상관리: GitLab / 라이브러리 저장소: Nexus / CI/CD: Jenkins / Server OS: Red Hat Linux / Client: Windows 11 + Chrome·Edge |
 | 제공 가능 여부 | 데이터: N (개발용 데이터는 제공 후 폐기) · 소스코드: N · 교보재: N · 포트폴리오 활용: Y |
 
 > 개발용 데이터는 **제공 후 폐기** 조건입니다. 저장소에 커밋하지 않습니다.

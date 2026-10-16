@@ -50,7 +50,7 @@
 | --- | --- |
 | IDE | VS Code, IntelliJ IDEA Ultimate |
 | AI 코딩 도구 | Claude Code, OpenAI Codex (고객사도 두 도구를 모두 사용, 가드레일 비교·검증용) |
-| 고객 개발 환경 | GSC 표준 Framework, DA#, Red Hat Linux, Windows 11 + Chrome·Edge |
+| 고객 개발 환경 | DA#, Red Hat Linux, Windows 11 + Chrome·Edge |
 
 ## 버전 (확정 시 기입)
 
