@@ -12,7 +12,7 @@
 │   ├── templates/            #   프로젝트 생성용 표준 템플릿 (frontend, fullstack)
 │   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
 │   ├── agents/               #   AI 개발 가드레일 (AGENTS.md, CLAUDE.md, skills, hooks)
-│   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build)
+│   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
 │   ├── samples/              #   가드레일 검증용 샘플 앱 (통합 테스트용)
 │   └── tests/                #   가드레일 자체 테스트
 ├── rag/                      # GSC 거버넌스 RAG
@@ -32,7 +32,7 @@
 - 템플릿(`development-guardrail/templates/`)은 사용자가 Fork하는 템플릿 저장소의 원본입니다. 나중에 별도 저장소로 분리할 수 있습니다.
   - [기능 명세](../01-project/feature-spec.md#프로젝트-등록)는 프로젝트 등록 시 GitLab API로 표준 템플릿 저장소를 Fork하도록 정했습니다.
   - 템플릿으로 만든 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#사용자-프로젝트-구조)에 있습니다.
-- 정책 원본(`development-guardrail/policies/`)은 사용자 프로젝트에 복사하지 않고, CI만 이 원본을 기준으로 판정합니다.
+- 정책 원본(`development-guardrail/policies/`)은 사용자 프로젝트에 복사하지 않습니다. Jenkins가 공유 라이브러리로 이 원본을 읽어 판정합니다.
 - `development-guardrail/samples/`는 가드레일이 제대로 동작하는지 확인하는 통합 테스트용이고, 최상위 `samples/`는 템플릿에서 시작해 플랫폼으로 배포하는 샘플 대시보드 3종입니다.
 - 샘플 대시보드는 "외부 사용자가 만든 앱"을 흉내 내므로 플랫폼 코드에 의존하지 않게 합니다.
 - Jenkins 파이프라인은 경로별 변경 감지로 해당 모듈만 빌드합니다.
