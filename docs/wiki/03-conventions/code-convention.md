@@ -47,5 +47,5 @@
 
 - 테이블과 컬럼 이름은 `snake_case`, 테이블은 단수형으로 씁니다(예: `deployment_request`).
 - 모든 테이블에 `id`, `created_at`, `updated_at`을 둡니다.
-- 마이그레이션 도구(Flyway)는 쓰지 않습니다(팀 합의, 2026-10-16). 운영 관리 백엔드의 스키마 관리 방식은 [ops ADR-0001](../../../ops/backend/docs/adr/0001-schema-sql-instead-of-flyway.md)을 따릅니다.
+- 스키마 변경은 마이그레이션 도구를 쓰지 않고 DDL을 수동으로 적용합니다.
 - 테이블 설계 초안은 [ERD](../02-architecture/erd.md)에 있습니다.

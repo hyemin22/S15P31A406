@@ -14,3 +14,4 @@
 | --- | --- | --- |
 | [0001](0001-record-architecture-decisions.md) | 아키텍처 결정을 ADR로 기록한다 | 채택 |
 | [0002](0002-eks-based-deployment.md) | 사용자 앱을 EKS에 컨테이너로 배포한다 | 제안 |
+| [0003](0003-terraform-iac.md) | AWS 인프라를 Terraform으로 관리한다 | 제안 |
