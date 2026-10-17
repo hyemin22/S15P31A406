@@ -42,6 +42,8 @@ npm run build         # 타입 체크(vue-tsc) + 빌드
 ```
 
 UI 컴포넌트는 [shadcn-vue](https://www.shadcn-vue.com/)로 추가합니다. 소스가 `src/components/ui/`에 생깁니다.
+규칙은 [ADR 0004](../docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)와 [개발 환경](../docs/wiki/03-conventions/dev-environment.md)을 따릅니다(폰트는 Pretendard만, `components.json`에 `font`를 두지 않음).
+컴포넌트를 추가한 뒤 `src/assets/main.css`에 외부 URL(Google Fonts 등)이 생기지 않았는지 확인합니다.
 
 ```bash
 npx shadcn-vue@2.8.2 add dialog

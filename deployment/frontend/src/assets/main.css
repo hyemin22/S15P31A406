@@ -1,6 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap');
-
-@import '@fontsource-variable/geist';
+/* 폰트는 npm으로 받은 Pretendard만 씁니다. 외부 CDN·웹 폰트 URL을 쓰지 않습니다. */
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-vue/tailwind.css';
@@ -8,7 +7,9 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: 'Geist Variable', sans-serif;
+  --font-sans: 'Pretendard Variable';
+  --font-mono: 'Pretendard Variable';
+  --font-serif: 'Pretendard Variable';
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
