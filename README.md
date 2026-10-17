@@ -39,7 +39,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | Backend | Kotlin, Spring Boot, RESTful API |
 | Database / Data Lake | PostgreSQL 16, AWS Athena |
 | 인증 / 보안 | Azure AD (Microsoft Entra ID), SAML SSO |
-| CI/CD · 형상관리 | GitLab, Jenkins, Nexus |
+| CI/CD · 형상관리 | GitLab, Jenkins |
 | 인프라 | AWS EKS, ECR, ALB, RDS, S3, Route 53 |
 | 오픈소스 | ESLint, ktlint, SonarQube, Trivy, Prometheus, Grafana, Helm, Swagger(springdoc) |
 

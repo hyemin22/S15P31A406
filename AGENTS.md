@@ -26,7 +26,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
 - 인증: **Azure AD / SAML SSO**
-- CI/CD: **GitLab, Nexus, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
+- CI/CD: **GitLab, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
 
 스택 밖의 언어·프레임워크·주요 라이브러리를 추가하려면 먼저 ADR(`docs/wiki/02-architecture/adr/`)을 작성하고 팀 합의를 받습니다.
 

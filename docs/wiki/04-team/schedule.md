@@ -42,7 +42,7 @@ flowchart LR
 
 | 포함 | 2차 개발로 미룸 |
 | --- | --- |
-| AWS 네트워크·EKS·ALB·도메인·RDS·ECR, Jenkins–GitLab 연동 | Nexus, SSO(Azure AD) |
+| AWS 네트워크·EKS·ALB·도메인·RDS·ECR, Jenkins–GitLab 연동 | SSO(Azure AD) |
 | 플랫폼 FE/BE 기반, 공통 레이아웃, 플랫폼 자동 배포 | 관리자 권한 관리 |
 | 표준 템플릿·AI 규칙 파일 첫 버전, 템플릿 배포 설정 | 공통 모듈 샘플, 템플릿 자동 생성, 개발 가이드 |
 | 프로젝트 등록, 배포 요청·승인·반려 | 배포 이력·로그 화면, 통합 대시보드 |
