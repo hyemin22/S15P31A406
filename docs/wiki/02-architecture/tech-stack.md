@@ -6,12 +6,20 @@
 
 | 영역 | 기술 | 용도 |
 | --- | --- | --- |
-| Frontend | **Vue.js 3**, **TypeScript** | 배포 포털·운영 관리자 화면 |
+| Frontend | **Vue.js 3**, **TypeScript** | 배포 포털, 운영 관리 화면(`ops/frontend`), 가드레일 표준 템플릿 |
+| Frontend 라우팅·상태 | Vue Router, Pinia | 화면 라우팅, 전역 상태 관리 (`ops/frontend`) |
+| UI 컴포넌트 | shadcn-vue (Reka UI) | 모든 프론트엔드의 유일한 UI 컴포넌트 라이브러리. 다른 UI 라이브러리는 쓰지 않습니다 ([ADR 0004](adr/0004-shadcn-vue-ui.md)) |
+| 스타일 | Tailwind CSS v4, tw-animate-css | shadcn-vue 테마(CSS 변수)와 화면 스타일 |
+| 아이콘 | Lucide (`@lucide/vue`) | shadcn-vue 기본 아이콘 |
+| 폰트 | Pretendard (npm `pretendard`) | 유일한 폰트. 폰트 파일을 빌드 결과에 포함하고 외부 CDN을 쓰지 않습니다 |
+| Frontend 빌드 | Vite | 개발 서버(`/api` 요청은 BE로 프록시), 번들링 |
 | Web Server | **Nginx** | 정적 파일 서빙, Reverse Proxy |
 | Backend | **Spring Boot + Kotlin** (Embedded Tomcat) | 플랫폼 API, 업무 로직. Kotlin이 기본이며 진행이 어려우면 Java도 허용(10/7 멘토링) |
 | API | **RESTful API**, Swagger(springdoc) | Frontend–Backend, 외부 시스템 연계 ([API 명세](api-spec.md)) |
 | 실시간 갱신 | SSE | 파이프라인 진행 상황 스트림(DEP-07) |
 | Database | **PostgreSQL 16** (Amazon RDS) | 서비스 데이터 저장 ([ERD](erd.md)) |
+| 데이터 접근 | Spring Data JPA (Hibernate) | 엔티티 매핑. `ddl-auto=validate`로 테이블과 엔티티가 맞는지만 검사 |
+| 스키마 관리 | `schema.sql` (Spring SQL init) | 앱 시작 시 DDL 실행. 마이그레이션 도구는 쓰지 않습니다 ([ops ADR-0001](../../../ops/backend/docs/adr/0001-schema-sql-instead-of-flyway.md)) |
 | Data Lake | **AWS Athena** | 사내 Data Lake 조회·연계 |
 | 인증 | **Azure AD (Microsoft Entra ID) / SAML SSO** | 사용자 인증, 권한 연계. 요구명세서 개발 환경에는 "Azure AD SSO / NETS 7.0 / 필요시 SAML"로 적혀 있습니다. 로그인 후 플랫폼 JWT를 발급합니다. |
 | AI 도구 연동 | MCP 서버, 개인 액세스 토큰 | Codex·Claude Code에서 플랫폼 기능 호출 |
@@ -23,7 +31,6 @@
 | 영역 | 기술 | 용도 |
 | --- | --- | --- |
 | 형상관리 | **GitLab** | 소스·가드레일 저장소, 템플릿 저장소 Fork |
-| 라이브러리 저장소 | **Nexus** | 의존성(라이브러리) 관리 |
 | CI/CD | **Jenkins** | CI: 검사·빌드·테스트·이미지 Push (SSAFY EC2) |
 | 컨테이너 레지스트리 | Amazon ECR | 애플리케이션 이미지 저장 (버전 태그) |
 | 오케스트레이션 | Amazon EKS, Helm | 컨테이너 실행·배포 |
@@ -41,26 +48,45 @@
 | 정적 분석 | SonarQube | 선택 기능. 기본 Quality Gate(신규 코드 기준) |
 | 취약점 검사 | Trivy (이미지·의존성) | Critical·High 1건 이상이면 실패, Medium 이하는 경고 |
 | 모니터링 | Prometheus, Grafana | 리소스(CPU/RAM) 사용량, 헬스체크 (SSAFY EC2) |
+| 메트릭 노출 | Spring Boot Actuator, Micrometer (Prometheus registry) | `health`, `info`, `prometheus` 엔드포인트, Kubernetes probe용 헬스체크 |
 | 로그 | Loki | FE/BE 앱 오류 로그 (SSAFY EC2) |
 | 활용도 분석 | ClickHouse | 활성도(DAU/MAU) 집계용 방문 데이터 (SSAFY EC2). 고객 요구 스택 밖이라 ADR 필요 |
 | 알림 | Microsoft Teams, Outlook | 배포·승인·비활성 알림 |
+
+## 테스트
+
+| 영역 | 기술 | 용도 |
+| --- | --- | --- |
+| Frontend 단위 테스트 | Vitest, @vue/test-utils (jsdom) | 컴포넌트·로직 테스트 |
+| Backend 테스트 | JUnit 5 (kotlin-test-junit5), Spring Boot Test | 단위·통합 테스트 |
+| Backend 통합 테스트 DB | Testcontainers (PostgreSQL) | 실제 PostgreSQL 16 컨테이너로 통합 테스트 |
 
 ## 개발 환경
 
 | 항목 | 내용 |
 | --- | --- |
 | IDE | VS Code, IntelliJ IDEA Ultimate |
+| 로컬 DB | Docker Compose (`spring-boot-docker-compose`): 백엔드 실행 시 `compose.yaml`의 PostgreSQL 16을 자동으로 띄웁니다 (개발 전용 의존성) |
 | AI 코딩 도구 | Claude Code, OpenAI Codex (고객사도 두 도구를 모두 사용, 가드레일 비교·검증용) |
 | 고객 개발 환경 | DA#, Red Hat Linux, Windows 11 + Chrome·Edge |
 
 ## 버전 (확정 시 기입)
 
+운영 관리 모듈(`ops/`)을 만들면서 아래 버전으로 시작했습니다. 다른 모듈도 같은 버전을 쓰는 것을 기본으로 합니다.
+설치 방법과 라이브러리별 잠긴 버전은 [개발 환경](../03-conventions/dev-environment.md)을 참고합니다.
+
 | 항목 | 버전 |
 | --- | --- |
-| JDK | TBD |
-| Kotlin | TBD |
-| Spring Boot | TBD |
-| Node.js | TBD |
-| Vue | 3.x |
+| JDK | 21 (LTS, Gradle toolchain) |
+| Kotlin | 2.3.21 |
+| Spring Boot | 4.1.1 |
+| Gradle | 9.8.1 (wrapper) |
+| Node.js | 24 LTS |
+| Vue | 3.5 |
+| TypeScript | 6.0 |
+| Vite | 8 |
+| shadcn-vue | 2.8 (CLI, `reka-nova` 스타일) |
+| Tailwind CSS | 4.3 |
+| Pretendard | 1.3.9 |
 | PostgreSQL | 16 |
 | Kubernetes (EKS) | TBD |

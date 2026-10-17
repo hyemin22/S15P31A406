@@ -6,7 +6,10 @@
 
 ```text
 .
-├── frontend/                 # 배포 포털 · 운영 관리자 화면 (Vue 3 + TypeScript + Vite)
+├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
+│   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
+│   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
+├── frontend/                 # 배포 포털 (Vue 3 + TypeScript + Vite)
 ├── backend/                  # 플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
 ├── development-guardrail/    # 하네스 가드레일
 │   ├── templates/            #   프로젝트 생성용 표준 템플릿 (frontend, fullstack)

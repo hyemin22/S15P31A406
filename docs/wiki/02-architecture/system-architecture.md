@@ -257,7 +257,6 @@ flowchart LR
 | 거버넌스 RAG | EKS 플랫폼 운영 영역 | GSC 데이터·보안 정책 질의응답. 문서 원본은 S3, 임베딩은 pgvector |
 | GitLab | 외부 (SSAFY) | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |
 | Jenkins | AWS (SSAFY) EC2 | CI: 검사 → 빌드 → 테스트 → 이미지 Push |
-| Nexus | (미정) | 라이브러리(의존성) 저장소 |
 | ECR | AWS (프로젝트) | 컨테이너 이미지 저장소 (버전 태그) |
 | EKS + ALB | AWS (프로젝트) | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 |
 | Route 53 + ACM | AWS (프로젝트) | `gscode.kr` 네임서버, 서브도메인, HTTPS 인증서 |
@@ -300,5 +299,4 @@ flowchart LR
 - [ ] Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
 - [ ] 개발 / 공개 배포의 Namespace 구분 방식
-- [ ] Nexus 운영 위치와 범위
 - [ ] MCP 서버의 배포 위치와 모듈 구성

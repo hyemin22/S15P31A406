@@ -17,25 +17,29 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 | 구조·인프라 변경 | [`system-architecture.md`](docs/wiki/02-architecture/system-architecture.md), [`adr/`](docs/wiki/02-architecture/adr/) |
 | 커밋·브랜치·MR | [`git-convention.md`](docs/wiki/03-conventions/git-convention.md) |
 | 코드 작성 | [`code-convention.md`](docs/wiki/03-conventions/code-convention.md) |
+| 로컬 세팅·버전 맞추기 | [`dev-environment.md`](docs/wiki/03-conventions/dev-environment.md) |
 | 용어가 헷갈릴 때 | [`glossary.md`](docs/wiki/glossary.md) |
 
 ## 기술 스택 (고객 요구사항, 임의 변경 금지)
 
 - Frontend: **Vue.js 3 + TypeScript**, Nginx
+  - UI: 모든 프론트엔드는 **shadcn-vue**(Tailwind CSS v4, Lucide 아이콘)만 씁니다. 다른 UI 라이브러리를 추가하지 않습니다 ([ADR 0004](docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 폰트: npm 패키지로 받은 **Pretendard**만 씁니다. 외부 웹 폰트(CDN) URL을 쓰지 않습니다.
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
 - 인증: **Azure AD / SAML SSO**
-- CI/CD: **GitLab, Nexus, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
+- CI/CD: **GitLab, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
 
 스택 밖의 언어·프레임워크·주요 라이브러리를 추가하려면 먼저 ADR(`docs/wiki/02-architecture/adr/`)을 작성하고 팀 합의를 받습니다.
 
 ## 저장소 구조
 
-현재는 문서만 있습니다. 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
+현재는 문서와 운영 관리 모듈(`ops/`)이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
 
 ```text
-frontend/               # 배포 포털 · 운영 관리자 화면 (Vue 3 + TS)
+ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Spring Boot + Kotlin)
+frontend/               # 배포 포털 (Vue 3 + TS)
 backend/                # 플랫폼 API (Spring Boot + Kotlin)
 development-guardrail/  # 하네스 가드레일: 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
 rag/                    # GSC 거버넌스 RAG

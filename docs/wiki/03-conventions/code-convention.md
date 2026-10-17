@@ -23,6 +23,13 @@
 - `<script setup lang="ts">`와 Composition API를 사용합니다.
 - 컴포넌트 파일 이름은 `PascalCase.vue`, composable 이름은 `useXxx.ts`입니다.
 - `any` 사용을 피하고, API 응답 타입을 정의합니다.
+- UI는 **shadcn-vue**로만 만듭니다 ([ADR 0004](../02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 컴포넌트는 `npx shadcn-vue@latest add <이름>`으로 `src/components/ui/`에 추가하고, `@/components/ui/<이름>`에서 가져옵니다.
+  - Vuetify, Element Plus, PrimeVue, Naive UI, Quasar, Ant Design Vue, Bootstrap 등 다른 UI 라이브러리와 CSS 프레임워크를 추가하지 않습니다.
+  - 필요한 컴포넌트가 shadcn-vue에 없으면 `src/components/`에 shadcn-vue 컴포넌트와 Tailwind CSS로 조합해 만듭니다.
+  - 스타일은 Tailwind CSS 유틸리티 클래스와 테마 CSS 변수(`--primary` 등)로 작성하고, 클래스 병합은 `cn()`(`@/lib/utils`)을 씁니다.
+  - 아이콘은 Lucide(`@lucide/vue`)만 씁니다.
+- 폰트는 **Pretendard**만 씁니다. npm 패키지 `pretendard`의 CSS를 import하고, Google Fonts 등 외부 웹 폰트 URL을 쓰지 않습니다.
 - 테스트: Vitest(단위), Playwright(E2E)
 
 ## REST API

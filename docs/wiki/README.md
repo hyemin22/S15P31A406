@@ -25,6 +25,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [컨벤션 개요](03-conventions/README.md)
 - [Git 컨벤션](03-conventions/git-convention.md): 브랜치, 커밋, MR
 - [코드 컨벤션](03-conventions/code-convention.md): Kotlin, TypeScript/Vue, API
+- [개발 환경](03-conventions/dev-environment.md): Node·npm 버전, 의존성 설치(npm ci), 로컬 세팅
 
 ### 04. 팀
 - [팀 개요](04-team/README.md): 역할 분담, 팀 규칙, 협업 도구

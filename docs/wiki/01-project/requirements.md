@@ -40,9 +40,9 @@
 
 | 구분 | 내용 |
 | --- | --- |
-| 요구 기술 스택 | Vue.js 3, Nginx, Spring Boot + Kotlin, RESTful API, PostgreSQL 16, AWS Athena, Azure AD / SAML SSO, GitLab / Nexus / Jenkins |
+| 요구 기술 스택 | Vue.js 3, Nginx, Spring Boot + Kotlin, RESTful API, PostgreSQL 16, AWS Athena, Azure AD / SAML SSO, GitLab / Jenkins |
 | 개발 언어 | Frontend: TypeScript / Backend: Kotlin / DB·Data Lake: SQL |
-| 개발 환경 | Frontend: Vue.js 3 + TypeScript + Nginx / Backend: Spring Boot + Kotlin + Embedded Tomcat / DB: PostgreSQL 16 / Data Lake: AWS Athena / 인증·로그인: Azure AD SSO, NETS 7.0, 필요시 SAML / 개발 도구: Visual Studio Code / 모델링: DA# / 형상관리: GitLab / 라이브러리 저장소: Nexus / CI/CD: Jenkins / Server OS: Red Hat Linux / Client: Windows 11 + Chrome·Edge |
+| 개발 환경 | Frontend: Vue.js 3 + TypeScript + Nginx / Backend: Spring Boot + Kotlin + Embedded Tomcat / DB: PostgreSQL 16 / Data Lake: AWS Athena / 인증·로그인: Azure AD SSO, NETS 7.0, 필요시 SAML / 개발 도구: Visual Studio Code / 모델링: DA# / 형상관리: GitLab / CI/CD: Jenkins / Server OS: Red Hat Linux / Client: Windows 11 + Chrome·Edge |
 | 제공 가능 여부 | 데이터: N (개발용 데이터는 제공 후 폐기) · 소스코드: N · 교보재: N · 포트폴리오 활용: Y |
 
 > 개발용 데이터는 **제공 후 폐기** 조건입니다. 저장소에 커밋하지 않습니다.
@@ -61,7 +61,7 @@
 | 프로젝트 조회 | 5 | 프로젝트 목록·상세, 서비스 접속(`{프로젝트명}.gscode.kr`), 유사 프로젝트 검색(MCP), 통합 대시보드 |
 | 하네스 가드레일 | 8 | AI 코딩 규칙 파일(AGENTS.md), 하네스 로컬 검사, 공통 모듈 샘플, 개발 가이드, Codex/Claude Code 플러그인(기획 스킬·MCP 설정), AI와 함께 기획, MCP 서버, 가드레일 정책 관리 |
 | 프로젝트 등록 | 6 | 표준 템플릿 조회, 프로젝트 등록(이름 = 서브도메인), GitLab 저장소 연동, 템플릿 저장소 Fork(Maintainer 권한), 클론 안내, 템플릿 자동 선택 |
-| CI/CD 자동 배포 | 12 | Jenkins 빌드, 테스트·Lint·Trivy 보안 검사·템플릿 형식 검사·배포 전 체크리스트, 이미지 ECR 저장(의존성은 Nexus), Helm으로 EKS 개발 배포, 승인된 이미지 그대로 공개 배포, 롤백, AI 코드 검수, SonarQube |
+| CI/CD 자동 배포 | 12 | Jenkins 빌드, 테스트·Lint·Trivy 보안 검사·템플릿 형식 검사·배포 전 체크리스트, 이미지 ECR 저장, Helm으로 EKS 개발 배포, 승인된 이미지 그대로 공개 배포, 롤백, AI 코드 검수, SonarQube |
 | 배포 요청 | 8 | 개발 배포 요청(버튼·MCP), 공개 배포 요청, 진행 상황·실패 사유 조회, 개발 배포 주소(`{프로젝트명}-dev.gscode.kr`), 요청 현황, 환경 변수·비밀정보, 요청 취소 |
 | 배포 승인 | 5 | 승인 대기 목록·상세, 승인(공개 배포 자동 시작), 보완 요청, 운영 데이터 읽기 전용 계정 발급·회수 |
 | 배포 이력 | 2 | 배포 이력, 빌드 로그(90일 보관) |
@@ -120,7 +120,7 @@ Notion 멘토링 기록(1차 10.06, 프로젝트 설명 10.07, 3차 10.15)과 10
 | --- | --- |
 | 10.06 | 외부 인력에게 방화벽을 열어 주는 데 오래 걸리므로, 인프라는 일단 제공받는 것으로 생각합니다. 앱은 하나의 인스턴스 안에서 해결해야 합니다. |
 | 10.06 | 배포 형태는 프론트엔드만 배포하는 경우와 백엔드까지 배포하는 경우를 모두 고려합니다. |
-| 10.07 | GitLab, Jenkins는 열어 줄 예정이고 별도 EC2는 논의 중입니다. 일단 SSAFY EC2 1대와 PostgreSQL 기반으로 진행합니다. Nexus는 사용하지 않을 것 같고, 메인 도메인 하나를 제공합니다. |
+| 10.07 | GitLab, Jenkins는 열어 줄 예정이고 별도 EC2는 논의 중입니다. 일단 SSAFY EC2 1대와 PostgreSQL 기반으로 진행합니다. 메인 도메인 하나를 제공합니다. |
 | 10.15 | SSAFY 교보재(AWS)로 개발하다가 결과물을 보고 GS칼텍스 내부로 이관할 수 있습니다. |
 | 10.06, 10.15 | 사내 LLM은 AWS Bedrock 기반 Claude API를 제공할 예정이며, 플랫폼 안에 붙이는 LLM이라면 써도 됩니다. |
 | 10.15 | Teams·Outlook 테스트용 API를 제공할 예정입니다. Teams는 워크플로 연동으로 바로 알림을 보낼 수 있습니다. |
@@ -141,7 +141,6 @@ Notion 멘토링 기록(1차 10.06, 프로젝트 설명 10.07, 3차 10.15)과 10
 ## 5. 미결 사항
 
 - [ ] 사내망(폐쇄망) 배포 범위와 프로젝트 AWS 계정 간 연동 방식 (→ [시스템 아키텍처](../02-architecture/system-architecture.md#미결-사항))
-- [ ] Nexus의 역할 범위: 기능 명세는 "이미지는 ECR, 의존성은 Nexus"로 적었고, 10.07 멘토링에서는 "Nexus는 사용하지 않을 것 같다"고 했습니다.
 - [x] 개발 / 검증 / 운영 배포 환경 구분 여부 → 개발(확인용) 배포와 공개(운영) 배포 2단계로 정했습니다.
 - [ ] 샘플 대시보드 3종의 유형과 활용 시나리오 (데이터는 오피넷 API로 정함)
 - [ ] 거버넌스 RAG의 문서 범위 (LLM은 AWS Bedrock, 저장소는 pgvector로 정함)

@@ -167,7 +167,7 @@ flowchart LR
 - 결과 카드: 코드 품질(ESLint · ktlint), 보안 검사(Critical·High 0, Medium 경고), 체크리스트(비밀정보 하드코딩 없음 · 헬스체크 주소 · 리소스 한도 · 템플릿 형식), 테스트
 - 경고 항목과 Codex 수정 프롬프트, 빌드 로그(90일 보관)
 
-> 기획 메모: 단계별 실시간 진행 · 이미지 ECR(의존성 Nexus) · 확인용 주소 `{이름}-dev.gscode.kr`
+> 기획 메모: 단계별 실시간 진행 · 이미지 ECR · 확인용 주소 `{이름}-dev.gscode.kr`
 
 ![DEP-02](../../assets/design/prototype/dep-02.png)
 
