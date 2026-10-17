@@ -6,8 +6,8 @@
 
 | 영역 | 기술 | 용도 |
 | --- | --- | --- |
-| Frontend | **Vue.js 3**, **TypeScript** | 배포 포털, 운영 관리 화면(`ops/frontend`), 가드레일 표준 템플릿 |
-| Frontend 라우팅·상태 | Vue Router, Pinia | 화면 라우팅, 전역 상태 관리 (`ops/frontend`) |
+| Frontend | **Vue.js 3**, **TypeScript** | 배포 포털(`deployment/frontend`), 운영 관리 화면(`ops/frontend`), 가드레일 표준 템플릿 |
+| Frontend 라우팅·상태 | Vue Router, Pinia | 화면 라우팅, 전역 상태 관리 (`ops/frontend`, `deployment/frontend`) |
 | UI 컴포넌트 | shadcn-vue (Reka UI) | 모든 프론트엔드의 유일한 UI 컴포넌트 라이브러리. 다른 UI 라이브러리는 쓰지 않습니다 ([ADR 0004](adr/0004-shadcn-vue-ui.md)) |
 | 스타일 | Tailwind CSS v4, tw-animate-css | shadcn-vue 테마(CSS 변수)와 화면 스타일 |
 | 아이콘 | Lucide (`@lucide/vue`) | shadcn-vue 기본 아이콘 |
@@ -72,7 +72,7 @@
 
 ## 버전 (확정 시 기입)
 
-운영 관리 모듈(`ops/`)을 만들면서 아래 버전으로 시작했습니다. 다른 모듈도 같은 버전을 쓰는 것을 기본으로 합니다.
+운영 관리 모듈(`ops/`)을 만들면서 아래 버전으로 시작했습니다. 다른 모듈도 같은 버전을 쓰는 것을 기본으로 하며, 배포 플랫폼(`deployment/`)도 같은 버전을 씁니다.
 설치 방법과 라이브러리별 잠긴 버전은 [개발 환경](../03-conventions/dev-environment.md)을 참고합니다.
 
 | 항목 | 버전 |

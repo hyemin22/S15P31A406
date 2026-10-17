@@ -12,7 +12,7 @@
 ## Backend (Kotlin / Spring Boot)
 
 - 포맷·Lint: **ktlint**
-- 패키지는 도메인 단위로 나눕니다: `com.gscode.<domain>.{controller,service,repository,domain,dto}`
+- 패키지는 도메인 단위로 나눕니다: `kr.co.gscode.<모듈>.<domain>.{controller,service,repository,domain,dto}` (예: 배포 플랫폼 `kr.co.gscode.deployment`, 운영 관리 `kr.co.gscode.management`)
 - 엔티티를 API 응답으로 바로 내보내지 않고 DTO로 변환합니다.
 - `!!` 사용을 피하고 null 가능성은 타입으로 표현합니다.
 - 테스트: JUnit 5 + (Kotest 또는 MockK). 통합 테스트는 Testcontainers(PostgreSQL)를 사용합니다.

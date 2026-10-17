@@ -79,3 +79,9 @@ npm run build       # 타입 체크 + 빌드
 ## Backend (운영 관리 `ops/backend`)
 
 JDK 21, Docker, IntelliJ 실행 설정, 회사 네트워크(TLS 프록시) 대응은 [`ops/backend/README.md`](../../../ops/backend/README.md)를 참고합니다.
+
+## 배포 플랫폼 (`deployment/`)
+
+배포 포털(`deployment/frontend`)과 플랫폼 API(`deployment/backend`)도 위와 같은 버전·규칙을 따릅니다
+(Node 24 + `npm ci`, shadcn-vue + Pretendard, JDK 21 + Gradle wrapper, 로컬 PostgreSQL 16은 Docker Compose).
+실행 방법은 [`deployment/README.md`](../../../deployment/README.md)를 참고합니다.

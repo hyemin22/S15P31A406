@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: deployment
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/deployment}
+    username: ${DB_USERNAME:deployment}
+    password: ${DB_PASSWORD:deployment}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 마이그레이션 도구를 쓰지 않으므로 스키마는 DDL로 수동 관리합니다.
+      ddl-auto: none
+
+server:
+  port: 8080
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus

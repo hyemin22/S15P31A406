@@ -9,8 +9,9 @@
 ├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
 │   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
 │   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
-├── frontend/                 # 배포 포털 (Vue 3 + TypeScript + Vite)
-├── backend/                  # 플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
+├── deployment/               # 배포 플랫폼 — 추가됨
+│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173)
+│   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
 │   ├── templates/            #   프로젝트 생성용 표준 템플릿 (frontend, fullstack)
 │   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
