@@ -37,7 +37,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 ```text
 frontend/               # 배포 포털 · 운영 관리자 화면 (Vue 3 + TS)
 backend/                # 플랫폼 API (Spring Boot + Kotlin)
-development-guardrail/  # 하네스 가드레일: 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
+development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
 rag/                    # GSC 거버넌스 RAG
 infra/                  # Helm 차트, k8s 매니페스트, Jenkinsfile, IaC
 samples/                # 가드레일 검증용 샘플 대시보드 3종
