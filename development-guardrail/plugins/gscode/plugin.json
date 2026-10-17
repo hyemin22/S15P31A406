@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "gscode",
+  "version": "0.1.0",
+  "description": "GSCode 기획·개발 배포 스킬과 플랫폼 MCP 연결",
+  "author": {
+    "name": "GSCode (SSAFY A406)"
+  },
+  "keywords": ["gscode", "guardrail", "planning", "deploy"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "GSCode",
+        "shortDescription": "사내 표준으로 앱을 기획하고 확인용 배포를 요청합니다.",
+        "developerName": "GSCode (SSAFY A406)"
+      }
+    }
+  }
+}
