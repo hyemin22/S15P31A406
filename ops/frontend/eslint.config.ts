@@ -26,6 +26,15 @@ export default defineConfigWithVueTs(
     files: ['src/**/__tests__/*'],
   },
 
+  // shadcn-vue CLI가 생성한 컴포넌트(Button, Card 등)는 한 단어 이름을 그대로 씁니다.
+  {
+    name: 'app/shadcn-vue-ui',
+    files: ['src/components/ui/**/*.vue'],
+    rules: {
+      'vue/multi-word-component-names': 'off',
+    },
+  },
+
   ...pluginOxlint.buildFromOxlintConfigFile('.oxlintrc.json'),
 
   skipFormatting,

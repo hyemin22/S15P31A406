@@ -36,6 +36,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | 영역 | 기술 |
 | --- | --- |
 | Frontend | Vue.js 3, TypeScript, Nginx |
+| UI | shadcn-vue (Tailwind CSS v4, Lucide), 폰트 Pretendard |
 | Backend | Kotlin, Spring Boot, RESTful API |
 | Database / Data Lake | PostgreSQL 16, AWS Athena |
 | 인증 / 보안 | Azure AD (Microsoft Entra ID), SAML SSO |

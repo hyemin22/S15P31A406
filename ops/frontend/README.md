@@ -4,6 +4,7 @@ GSCode 운영 관리 화면(서비스 모니터링, 활용도 분석, 비활성 
 
 - JIRA: S15P31A406-23 운영 관리 프로젝트 만들기
 - 스택: Vue 3, TypeScript, Vite, Vue Router, Pinia
+- UI: shadcn-vue (Reka UI, Tailwind CSS v4, Lucide 아이콘), 폰트 Pretendard (로컬 파일). 다른 UI 라이브러리는 쓰지 않습니다 ([ADR 0004](../../docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md))
 - 품질: ESLint + Oxlint, Prettier, Vitest
 
 ## 요구 환경
@@ -34,12 +35,15 @@ npm run dev          # http://localhost:5173
 
 ```text
 src/
-├── __tests__/   # 단위 테스트
-├── router/      # Vue Router 설정
-├── stores/      # Pinia 스토어 (useXxxStore, 필요할 때 추가)
-├── views/       # 라우트 단위 화면 (PascalCase.vue)
+├── __tests__/      # 단위 테스트
+├── assets/main.css # Pretendard, Tailwind CSS, shadcn-vue 테마(CSS 변수)
+├── components/ui/  # shadcn-vue 컴포넌트 (CLI로 추가: npx shadcn-vue@latest add <이름>)
+├── lib/utils.ts    # cn() 클래스 병합 유틸
+├── router/         # Vue Router 설정
+├── stores/         # Pinia 스토어 (useXxxStore, 필요할 때 추가)
+├── views/          # 라우트 단위 화면 (PascalCase.vue)
 ├── App.vue
-└── main.ts      # Pinia, Router 등록
+└── main.ts         # main.css, Pinia, Router 등록
 ```
 
-공통 레이아웃과 UI 컴포넌트는 S15P31A406-25에서 추가합니다.
+공통 레이아웃은 S15P31A406-25에서 추가합니다.

@@ -26,6 +26,14 @@
 | 프레임워크 | Vue | 3.5.44 |
 | | Vue Router | 5.4.0 |
 | | Pinia | 4.1.0 |
+| UI | shadcn-vue | 2.8.2 |
+| | Reka UI | 2.11.0 |
+| | Tailwind CSS (`@tailwindcss/vite`) | 4.3.3 |
+| | tw-animate-css | 1.4.0 |
+| | class-variance-authority | 0.7.1 |
+| | cn | 0.5.0 |
+| | Lucide (`@lucide/vue`) | 1.59.0 |
+| 폰트 | Pretendard | 1.3.9 |
 | 빌드 | Vite | 8.3.4 |
 | | TypeScript | 6.0.3 |
 | | vue-tsc | 3.3.13 |
@@ -43,6 +51,18 @@ node -v          # v24.x.x 인지 확인 (nvm 사용 시: nvm use)
 npm ci           # package-lock.json 기준으로 설치
 npm run dev      # http://localhost:5173
 ```
+
+### UI 컴포넌트 추가 (shadcn-vue)
+
+```sh
+cd ops/frontend
+npx shadcn-vue@latest add dialog   # src/components/ui/dialog/ 생성
+```
+
+- 생성된 `src/components/ui/` 파일은 커밋합니다. 설정은 `components.json`에 있습니다.
+- `components.json`에 `font`를 넣지 않습니다. 넣으면 CLI가 `src/assets/main.css`에 Google Fonts import를 추가합니다. 컴포넌트를 추가한 뒤 `main.css`에 외부 URL이 생기지 않았는지 확인합니다.
+
+### 개발 서버
 
 - 개발 서버는 `/api` 요청을 운영 관리 백엔드(`http://localhost:8080`)로 프록시합니다.
 - VS Code를 쓰면 `ops/frontend/.vscode/extensions.json`의 추천 확장(Vue Official, ESLint, Prettier, Oxc 등)을 설치합니다.

@@ -23,6 +23,8 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 ## 기술 스택 (고객 요구사항, 임의 변경 금지)
 
 - Frontend: **Vue.js 3 + TypeScript**, Nginx
+  - UI: 모든 프론트엔드는 **shadcn-vue**(Tailwind CSS v4, Lucide 아이콘)만 씁니다. 다른 UI 라이브러리를 추가하지 않습니다 ([ADR 0004](docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 폰트: npm 패키지로 받은 **Pretendard**만 씁니다. 외부 웹 폰트(CDN) URL을 쓰지 않습니다.
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
 - 인증: **Azure AD / SAML SSO**

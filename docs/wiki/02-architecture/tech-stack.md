@@ -6,8 +6,12 @@
 
 | 영역 | 기술 | 용도 |
 | --- | --- | --- |
-| Frontend | **Vue.js 3**, **TypeScript** | 배포 포털·운영 관리자 화면 |
+| Frontend | **Vue.js 3**, **TypeScript** | 배포 포털, 운영 관리 화면(`ops/frontend`), 가드레일 표준 템플릿 |
 | Frontend 라우팅·상태 | Vue Router, Pinia | 화면 라우팅, 전역 상태 관리 (`ops/frontend`) |
+| UI 컴포넌트 | shadcn-vue (Reka UI) | 모든 프론트엔드의 유일한 UI 컴포넌트 라이브러리. 다른 UI 라이브러리는 쓰지 않습니다 ([ADR 0004](adr/0004-shadcn-vue-ui.md)) |
+| 스타일 | Tailwind CSS v4, tw-animate-css | shadcn-vue 테마(CSS 변수)와 화면 스타일 |
+| 아이콘 | Lucide (`@lucide/vue`) | shadcn-vue 기본 아이콘 |
+| 폰트 | Pretendard (npm `pretendard`) | 유일한 폰트. 폰트 파일을 빌드 결과에 포함하고 외부 CDN을 쓰지 않습니다 |
 | Frontend 빌드 | Vite | 개발 서버(`/api` 요청은 BE로 프록시), 번들링 |
 | Web Server | **Nginx** | 정적 파일 서빙, Reverse Proxy |
 | Backend | **Spring Boot + Kotlin** (Embedded Tomcat) | 플랫폼 API, 업무 로직. Kotlin이 기본이며 진행이 어려우면 Java도 허용(10/7 멘토링) |
@@ -81,5 +85,8 @@
 | Vue | 3.5 |
 | TypeScript | 6.0 |
 | Vite | 8 |
+| shadcn-vue | 2.8 (CLI, `reka-nova` 스타일) |
+| Tailwind CSS | 4.3 |
+| Pretendard | 1.3.9 |
 | PostgreSQL | 16 |
 | Kubernetes (EKS) | TBD |
