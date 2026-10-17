@@ -1,0 +1,19 @@
+# 로컬 개발용 PostgreSQL 16 (운영 관리 백엔드)
+# - IntelliJ에서 OpsApplication을 실행하면 Spring Boot가 이 컨테이너를 자동으로 띄웁니다.
+# - 비밀번호는 같은 폴더의 .env(커밋 금지)에서 읽습니다. 키 목록은 .env.example을 참고하세요.
+# - 데이터는 볼륨에 남으므로 앱을 껐다 켜도 유지되고, DataGrip에서 localhost:5432로 볼 수 있습니다.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: gscode-ops-postgres
+    environment:
+      POSTGRES_DB: gscode_ops
+      POSTGRES_USER: gscode
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ops/backend/.env에 POSTGRES_PASSWORD를 설정하세요}
+    ports:
+      - "5432:5432"
+    volumes:
+      - gscode-ops-pgdata:/var/lib/postgresql/data
+
+volumes:
+  gscode-ops-pgdata:

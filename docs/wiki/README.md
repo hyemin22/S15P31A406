@@ -14,10 +14,10 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 
 ### 02. 아키텍처
 - [시스템 아키텍처](02-architecture/system-architecture.md): 유저 플로우, 인프라 구성, 구성 요소
-- [기술 스택](02-architecture/tech-stack.md): 선정 기술과 용도, 개발 표준 사양(버전)
+- [기술 스택](02-architecture/tech-stack.md): 선정 기술과 용도
 - [API 명세](02-architecture/api-spec.md): 공통 규칙, API 74개, 오류 코드
 - [ERD](02-architecture/erd.md): 테이블 설계 초안
-- [개발 가드레일 설계](02-architecture/guardrail-design.md): 세 칸 원칙, 기획 스킬, 템플릿과 규칙
+- [개발 가드레일 설계](02-architecture/guardrail-design.md): 세 칸 원칙, 기획 스킬, 가드레일 저장소·사용자 프로젝트 구조, 정책과 검사
 - [저장소 구조](02-architecture/repository-structure.md): 모노레포 디렉터리 구성 (예정)
 - [ADR](02-architecture/adr/README.md): 아키텍처 결정 기록
 
@@ -25,6 +25,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [컨벤션 개요](03-conventions/README.md)
 - [Git 컨벤션](03-conventions/git-convention.md): 브랜치, 커밋, MR
 - [코드 컨벤션](03-conventions/code-convention.md): Kotlin, TypeScript/Vue, API
+- [개발 환경](03-conventions/dev-environment.md): Node·npm 버전, 의존성 설치(npm ci), 로컬 세팅
 
 ### 04. 팀
 - [팀 개요](04-team/README.md): 역할 분담, 팀 규칙, 협업 도구

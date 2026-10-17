@@ -1,0 +1,82 @@
+# 운영 관리 Backend
+
+GSCode 운영 관리 API(서비스 모니터링, 활용도 분석, 비활성 서비스 Lifecycle 관리)의 백엔드입니다.
+
+- JIRA: S15P31A406-23 운영 관리 프로젝트 만들기
+- 스택: Kotlin 2.3, Spring Boot 4.1, Gradle Kotlin DSL, JDK 21
+- 구성: Spring Web MVC, Data JPA, Validation, Actuator + Prometheus, springdoc-openapi
+- 품질: ktlint (`./gradlew ktlintCheck`, `build`에 포함)
+- 테스트: JUnit 5, Testcontainers(PostgreSQL 16)
+
+## 요구 환경
+
+- JDK: 로컬에 JDK 21이 없으면 Gradle이 자동으로 내려받습니다 (foojay toolchain resolver).
+- Docker: 로컬 DB와 통합 테스트에 필요합니다. Docker가 없으면 통합 테스트는 건너뜁니다.
+
+## 실행
+
+처음 한 번 `.env.example`을 `.env`로 복사하고 `POSTGRES_PASSWORD`를 채웁니다. `.env`는 커밋하지 않습니다.
+
+```sh
+./gradlew bootRun       # compose.yaml의 PostgreSQL 16을 자동으로 띄운 뒤 앱 실행
+```
+
+IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 실행합니다(저장소의 `.run/ops-backend.run.xml`).
+`main` 옆 아이콘으로 자동 생성된 실행 설정은 작업 폴더가 저장소 루트라서 `No Docker Compose file found` 오류가 납니다.
+그 설정을 쓰려면 실행 설정의 **작업 디렉터리**를 `$MODULE_WORKING_DIR$`(= `ops/backend`)로 바꿉니다.
+
+- 테이블은 앱이 시작할 때 `src/main/resources/schema.sql`로 자동으로 만들어집니다(Flyway 미사용). 자세한 규칙은 [코드 컨벤션 §10](docs/conventions/code.md#10-db-스키마)을 봅니다.
+- DB 컨테이너(`gscode-ops-postgres`)는 앱을 꺼도 남아 있고, 데이터는 볼륨에 유지됩니다.
+- DataGrip 등에서는 `localhost:5432`, DB `gscode_ops`, 사용자 `gscode`, 비밀번호는 `.env` 값으로 접속합니다.
+- DB를 완전히 지우려면 `docker compose down -v`를 실행합니다.
+- 외부 DB(RDS 등)에 붙을 때는 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 지정하고 `spring.docker.compose.enabled=false`로 실행합니다.
+
+기본 포트는 `8080`입니다. 바꾸려면 `SERVER_PORT` 환경 변수를 지정합니다.
+환경 변수 키는 [`.env.example`](.env.example)에 있습니다.
+
+| 주소 | 내용 |
+| --- | --- |
+| `/actuator/health` | 헬스체크 (liveness, readiness 그룹 포함) |
+| `/actuator/prometheus` | Prometheus 메트릭 |
+| `/swagger-ui.html` | Swagger UI |
+| `/v3/api-docs` | OpenAPI 문서 |
+
+## 빌드·검사
+
+```sh
+./gradlew build          # 컴파일 + ktlintCheck + 테스트
+./gradlew ktlintFormat   # Kotlin 포맷 자동 수정
+```
+
+## 회사 네트워크에서 다운로드가 막힐 때
+
+TLS 검사 프록시가 있는 PC에서는 Java가 프록시 인증서를 신뢰하지 않아 Gradle 다운로드가
+`PKIX path building failed`로 실패할 수 있습니다. Windows 인증서 저장소를 쓰게 하면 해결됩니다.
+
+```sh
+export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStoreType=Windows-ROOT"
+```
+
+## 디렉터리
+
+| 문서 | 내용 |
+| --- | --- |
+| [아키텍처 개요](docs/architecture/overview.md) | 패키지 구조, 계층 책임, 의존성 원칙 |
+| [코드 컨벤션](docs/conventions/code.md) | Kotlin·DTO·JPA·로깅·테스트·KDoc 규칙 |
+| [API 규칙](docs/conventions/api.md) | 경로, 상태 코드, 접근 권한 표기 |
+| [환경 변수 규칙](docs/conventions/environment.md) | 설정값 위치 기준, `.env`·`application.properties` 역할 |
+| [문서 작성 규칙](docs/conventions/documentation.md) | 어떤 내용을 어느 문서에 쓰는지 |
+| [ERD](docs/erd.md) | 다이어그램과 DDL (PostgreSQL 16) |
+| [ADR](docs/adr/) | 백엔드 전용 기술 결정 |
+
+```text
+src/main/kotlin/kr/co/gscode/management/
+├── OpsApplication.kt
+├── global/config/       # 공통 설정 (OpenAPI 등)
+└── <domain>/            # controller, service, repository, domain, dto
+src/main/resources/
+├── application.properties
+└── schema.sql           # 테이블 DDL (앱 시작 시 실행, ADR-0001)
+```
+
+공통 응답·예외 처리·로깅은 S15P31A406-24에서 추가합니다.

@@ -167,7 +167,7 @@ flowchart LR
 - 결과 카드: 코드 품질(ESLint · ktlint), 보안 검사(Critical·High 0, Medium 경고), 체크리스트(비밀정보 하드코딩 없음 · 헬스체크 주소 · 리소스 한도 · 템플릿 형식), 테스트
 - 경고 항목과 Codex 수정 프롬프트, 빌드 로그(90일 보관)
 
-> 기획 메모: 단계별 실시간 진행 · 이미지 ECR(의존성 Nexus) · 확인용 주소 `{이름}-dev.gscode.kr`
+> 기획 메모: 단계별 실시간 진행 · 이미지 ECR · 확인용 주소 `{이름}-dev.gscode.kr`
 
 ![DEP-02](../../assets/design/prototype/dep-02.png)
 
@@ -253,12 +253,12 @@ flowchart LR
 - **시작하기**: 진행 순서(최초 1회: 플러그인 설치 → AI와 기획 → 프로젝트 등록 → 저장소 클론 / 매번: 구현·로컬 검사 → 확인용 배포 → 공개 요청), 플러그인 설치(`codex plugin install gscode`, `claude plugin install gscode`, 연결 키 발급 후 등록), Codex에서 쓸 수 있는 MCP 기능(유사 프로젝트 검색, 프로젝트 등록, 확인용 배포 요청, 배포 상태·실패 사유 조회, 개발 기준 질의응답)
 - **표준 템플릿**: 모든 템플릿에 SSO 로그인 · 공통 UI 컴포넌트 · AGENTS.md를 포함합니다.
 
-  | 템플릿 | 분류 | 용도 | 구성 | 데이터 |
+  | 템플릿 | 앱 형태 (`type`) | 용도 | 구성 | 데이터 |
   | --- | --- | --- | --- | --- |
-  | Vue 3 대시보드 | 대시보드 | 차트·표 조회 화면 | Vue 3 · Nginx | Athena 조회 샘플 |
-  | Vue 3 + Spring Boot(Kotlin) | 입력·신청 | 입력·저장이 있는 업무 앱 | Vue 3 · Spring Boot(Kotlin) | PostgreSQL 샘플 |
-  | Vue 3 보고서 | 보고서 | 읽기 전용 페이지 | Vue 3 · 정적 페이지 | Athena 조회 샘플 |
-  | 문서 챗봇 | 문서 챗봇 | 사내 문서 질의응답 | Vue 3 · 사내 RAG API | 벡터 저장소 |
+  | Vue 3 | `frontend` | 차트·표 조회 화면, 읽기 전용 페이지 | Vue 3 · Nginx | Athena 조회 샘플 |
+  | Vue 3 + Spring Boot(Kotlin) | `fullstack` | 입력·저장이 있는 업무 앱 | Vue 3 · Spring Boot(Kotlin) | PostgreSQL 샘플 |
+
+  > 프로토타입 이미지는 템플릿 4종(대시보드, 입력·신청, 보고서, 문서 챗봇) 기준입니다. 템플릿을 2종으로 정하면서(10.16, [개발 가드레일 설계](../02-architecture/guardrail-design.md#결정이-바뀐-과정)) 보고서는 `frontend`에 합쳤고, 문서 챗봇은 별도 템플릿으로 두지 않습니다.
 
 - **표준 아키텍처**: 화면(Vue 3 · 공통 UI) → 서버(Spring Boot(Kotlin) · SSO) → 데이터(PostgreSQL · Athena). 개발 `{이름}-dev.gscode.kr`, 운영 `{이름}.gscode.kr`, EKS, 기본 CPU 0.25/0.5 core · 메모리 256/512MiB
 - **코딩 규칙**: 템플릿의 AGENTS.md 예시와 로컬 검사 명령(`npm run gscode:check`, 파이프라인과 같은 기준)

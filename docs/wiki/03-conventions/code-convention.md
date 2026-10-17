@@ -12,7 +12,7 @@
 ## Backend (Kotlin / Spring Boot)
 
 - 포맷·Lint: **ktlint**
-- 패키지는 도메인 단위로 나눕니다: `kr.co.gscode.deployment.<domain>.{controller,service,repository,domain,dto}`
+- 패키지는 도메인 단위로 나눕니다: `kr.co.gscode.<모듈>.<domain>.{controller,service,repository,domain,dto}` (예: 배포 플랫폼 `kr.co.gscode.deployment`, 운영 관리 `kr.co.gscode.management`)
 - 엔티티를 API 응답으로 바로 내보내지 않고 DTO로 변환합니다.
 - `!!` 사용을 피하고 null 가능성은 타입으로 표현합니다.
 - 테스트: JUnit 5 + (Kotest 또는 MockK). 통합 테스트는 Testcontainers(PostgreSQL)를 사용합니다.
@@ -23,10 +23,13 @@
 - `<script setup lang="ts">`와 Composition API를 사용합니다.
 - 컴포넌트 파일 이름은 `PascalCase.vue`, composable 이름은 `useXxx.ts`입니다.
 - `any` 사용을 피하고, API 응답 타입을 정의합니다.
-- UI는 shadcn-vue 컴포넌트(`@/components/ui/...`)를 먼저 쓰고, 없으면 CLI로 추가합니다([ADR 0004](../02-architecture/adr/0004-shadcn-vue-ui.md)).
-  - 스타일은 Tailwind 유틸리티 클래스로 쓰고, 색은 `bg-primary`, `text-muted-foreground`처럼 테마 변수 기반 클래스를 씁니다. 색상 값을 직접 쓰지 않습니다.
-  - 클래스를 조건부로 합칠 때는 `cn()`을 씁니다.
-  - 아이콘은 `@lucide/vue`를 씁니다.
+- UI는 **shadcn-vue**로만 만듭니다 ([ADR 0004](../02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 컴포넌트는 `npx shadcn-vue@latest add <이름>`으로 `src/components/ui/`에 추가하고, `@/components/ui/<이름>`에서 가져옵니다.
+  - Vuetify, Element Plus, PrimeVue, Naive UI, Quasar, Ant Design Vue, Bootstrap 등 다른 UI 라이브러리와 CSS 프레임워크를 추가하지 않습니다.
+  - 필요한 컴포넌트가 shadcn-vue에 없으면 `src/components/`에 shadcn-vue 컴포넌트와 Tailwind CSS로 조합해 만듭니다.
+  - 스타일은 Tailwind CSS 유틸리티 클래스와 테마 CSS 변수(`--primary` 등)로 작성하고, 클래스 병합은 `cn()`(`@/lib/utils`)을 씁니다.
+  - 아이콘은 Lucide(`@lucide/vue`)만 씁니다.
+- 폰트는 **Pretendard**만 씁니다. npm 패키지 `pretendard`의 CSS를 import하고, Google Fonts 등 외부 웹 폰트 URL을 쓰지 않습니다.
 - 테스트: Vitest(단위), Playwright(E2E)
 
 ## REST API
