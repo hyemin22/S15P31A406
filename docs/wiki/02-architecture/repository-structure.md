@@ -6,10 +6,14 @@
 
 ```text
 .
-├── frontend/                 # 배포 포털 · 운영 관리자 화면 (Vue 3 + TypeScript + Vite)
-├── backend/                  # 플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
+├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
+│   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
+│   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
+├── deployment/               # 배포 플랫폼 — 추가됨
+│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173)
+│   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
-│   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일)
+│   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨
 │   ├── templates/            #   프로젝트 생성용 표준 템플릿 (frontend, fullstack)
 │   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
 │   ├── agents/               #   템플릿에 들어갈 AI 규칙 (AGENTS.md, CLAUDE.md, hooks)

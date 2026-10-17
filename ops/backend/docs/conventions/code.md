@@ -1,0 +1,165 @@
+# 백엔드 코드 컨벤션
+
+> 운영 관리 백엔드(Kotlin / Spring Boot)의 코드 작성 규칙입니다.
+> 패키지·계층 구조는 [`../architecture/overview.md`](../architecture/overview.md), API 경로·오류 규칙은 [`api.md`](api.md)를 봅니다.
+> 저장소 공통 규칙은 [팀 코드 컨벤션](../../../../docs/wiki/03-conventions/code-convention.md)이 우선합니다. 단, 기본 패키지는 예외로 `kr.co.gscode.management`를 씁니다([`overview.md`](../architecture/overview.md#1-패키지-구조) 참고).
+
+---
+
+## 1. DTO
+
+- **원칙**: 엔티티를 직접 반환하지 않고 항상 DTO를 씁니다. 요청 DTO와 응답 DTO를 나눕니다.
+- **형태**: `val`만 가진 `data class`로 씁니다. 상태를 바꾸는 DTO는 만들지 않습니다.
+
+### JSON 역직렬화 시 null 처리
+
+- **규칙**: 요청 본문(`@RequestBody`)과 외부 API 응답을 받는 DTO의 필드는 **nullable 타입**으로 선언합니다. 필수 값은 `@field:NotNull`, `@field:NotBlank` 등으로 검증합니다.
+- **이유**: Jackson 3(`tools.jackson`)과 Kotlin 모듈은 non-null 필드가 JSON에서 빠지면 검증 전에 역직렬화 예외(`HttpMessageNotReadableException`)를 던집니다. 그러면 `error.fields`에 어떤 필드가 문제인지 담지 못합니다. nullable로 받고 Bean Validation이 걸러야 `ERR-COMMON-01` + `error.fields`로 응답할 수 있습니다.
+- **기본값으로 누락을 숨기지 않습니다.** 예를 들어 `val enabled: Boolean = false`는 "보내지 않음"과 "false"를 구분하지 못합니다. 생략을 허용하는 값은 판정 메서드로 의미를 드러냅니다.
+
+```kotlin
+data class ServiceStopRequest(
+    @field:NotBlank
+    val reason: String?,
+    val notifyOwner: Boolean?,
+) {
+    fun shouldNotifyOwner(): Boolean = notifyOwner == true
+}
+```
+
+- **검증 애너테이션은 `@field:`를 붙여 대상을 명시합니다.** 생략하면 생성자 파라미터에만 붙어 검증이 동작하지 않을 수 있습니다.
+
+### 데이터 변환
+
+- **요청 DTO → 엔티티**: DTO의 `toEntity()` 메서드.
+- **엔티티 → 응답 DTO**: 응답 DTO의 `companion object`에 `from()` 팩토리 함수.
+- **수정 요청**: DTO를 엔티티로 바꾸지 않고, Service에서 엔티티의 도메인 메서드를 호출해 바꿉니다.
+- **복잡한 변환**: 별도 Mapper 클래스(예: `ServiceUsageMapper`)로 분리합니다. `toDto`, `convert`, `map`처럼 무엇을 바꾸는지 모호한 이름은 쓰지 않습니다.
+
+---
+
+## 2. 엔티티와 JPA
+
+- **기본 생성자**: Kotlin JPA 플러그인(`kotlin("plugin.jpa")`)이 만들어 주므로 직접 쓰지 않습니다.
+- **상태 변경**: 프로퍼티는 `val` 또는 `var ... protected set`으로 두고, `changeXxx()`처럼 의도가 드러나는 도메인 메서드로만 바꿉니다.
+- **`data class` 금지**: 엔티티에 `data class`를 쓰지 않습니다. 자동 생성되는 `equals`·`hashCode`·`toString`이 지연 로딩 프록시와 양방향 연관관계에서 문제를 일으킵니다.
+- **연관관계**: `FetchType.LAZY`를 기본으로 합니다. N+1은 `fetch join` 또는 `@EntityGraph`로 막습니다.
+- **트랜잭션**: Service 클래스에 `@Transactional(readOnly = true)`를 두고, 생성·수정·삭제 메서드에만 `@Transactional`을 붙입니다.
+- **`open-in-view=false`**: 지연 로딩은 트랜잭션 안에서만 동작하므로, 엔티티 → DTO 변환은 Service 안에서 끝냅니다.
+
+---
+
+## 3. Kotlin 스타일
+
+- **포맷·Lint**: ktlint가 기준입니다. `./gradlew ktlintCheck`(빌드에 포함), 자동 수정은 `./gradlew ktlintFormat`.
+- **의존성 주입**: 주 생성자의 `private val`로 받습니다. 필드 주입(`@Autowired lateinit var`)은 테스트 코드에서만 씁니다.
+- **불변 우선**: `val`을 기본으로 하고, 꼭 필요할 때만 `var`를 씁니다.
+- **`!!` 금지**: 값이 없을 수 있으면 타입(`?`)으로 표현합니다. 없으면 안 되는 경우는 `?: throw BusinessException(...)`으로 처리합니다.
+- **`lateinit`**: 프레임워크가 주입하는 테스트 필드 외에는 쓰지 않습니다.
+
+---
+
+## 4. 검증과 예외 처리
+
+- **검증 분리**: 형식 검증은 DTO의 `@Valid` + Bean Validation이, 비즈니스 검증(권한, 중복, 존재 여부, 상태 전이)은 Service가 맡습니다.
+- **Controller에서 `try-catch` 금지**: 예외는 전역 예외 처리(`global.exception`, S15P31A406-24)가 오류 응답으로 바꿉니다.
+- **오류 식별**: HTTP 상태 코드 + 오류 코드(`ERR-{분류}-{번호}`)입니다. 코드 목록은 [API 명세의 오류 코드](../../../../docs/wiki/02-architecture/api-spec.md#오류-코드)가 기준입니다. 새 코드가 필요하면 명세에 먼저 추가합니다.
+- **보안**: 외부 응답에 stack trace와 내부 구현 정보를 담지 않습니다. 자세한 내용은 서버 로그에만 남깁니다.
+
+---
+
+## 5. 로깅
+
+- **로거**: SLF4J를 씁니다. `println`은 쓰지 않습니다.
+
+```kotlin
+class ServiceHealthChecker {
+    private val log = LoggerFactory.getLogger(javaClass)
+}
+```
+
+- **예외 로깅**: 예외 객체를 마지막 인자로 넘겨 stack trace가 남게 합니다.
+
+```kotlin
+log.error("서비스 헬스체크에 실패했습니다. projectId={}", projectId, e)
+```
+
+- **보안**: 토큰(플랫폼 토큰, 개인 액세스 토큰), 비밀번호, SAML 응답 원문, 비밀값은 로그에 남기지 않습니다.
+- **추적**: 오류 응답의 `traceId`로 서버 로그를 찾을 수 있어야 합니다.
+
+---
+
+## 6. 응답 구조
+
+형식의 기준은 [API 명세의 공통 응답](../../../../docs/wiki/02-architecture/api-spec.md#공통-응답)입니다. 구현 클래스는 `kr.co.gscode.management.global.response`에 둡니다(S15P31A406-24).
+
+| 경우 | 형식 |
+| --- | --- |
+| 성공 (단건) | `{ "data": { ... } }` |
+| 성공 (페이징 목록) | `{ "data": [ ... ], "page": 1, "totalCount": 10 }` (`page`는 1부터) |
+| 성공 (페이징하지 않는 목록) | `{ "data": [ ... ] }` |
+| 204 No Content | 본문 없음 (응답 래퍼를 쓰지 않습니다) |
+| 실패 | `{ "error": { "code": "ERR-...", "message": "...", "traceId": "...", "fields": [ ... ] } }` (`fields`는 검증 실패 시만) |
+
+- 필드 이름은 camelCase, ID는 숫자형 `{자원}Id`, 일시는 ISO 8601 + `+09:00`, 열거형은 대문자 스네이크로 씁니다. 값이 없는 필드는 생략하지 않고 `null`로 반환합니다.
+
+---
+
+## 7. 인증과 외부 연동
+
+- **인증**: SAML SSO 로그인 후 발급되는 플랫폼 토큰 또는 개인 액세스 토큰을 `Authorization: Bearer` 헤더로 받습니다.
+- **권한**: 역할은 `DEVELOPER`(현업자), `REVIEWER`(승인자), `ADMIN`(관리자)입니다. 역할·소유 여부 확인은 서버 공통 인터셉터에서 하고, 권한이 없으면 403(`ERR-COMMON-03`)으로 막습니다.
+- 인증·권한의 구현 규칙(토큰 저장, 쿠키 속성, CSRF 등)은 SSO 연동(S15P31A406-28)과 권한 검사(S15P31A406-29)를 구현하면서 이 절에 추가합니다.
+- **외부 연동**: GitLab, Jenkins, Prometheus, IdP 등 외부 호출에는 타임아웃을 지정합니다. 호출이 실패하면 502(`ERR-COMMON-07`)로 응답하고, 원인은 서버 로그에 남깁니다.
+
+---
+
+## 8. 테스트
+
+- **이름**: 백틱 함수명으로 한국어 문장을 씁니다. `@DisplayName`은 쓰지 않습니다.
+
+```kotlin
+@Test
+fun `이미 중지된 서비스를 중지하면 ERR-SVC-01을 반환한다`() { ... }
+```
+
+- **단위**: 테스트 하나는 시나리오 하나만 검증합니다. 같은 대상은 `@Nested`로 묶습니다.
+- **목 객체**: 팀 컨벤션에 따라 MockK를 씁니다. 처음 쓰는 MR에서 의존성을 추가합니다.
+- **통합 테스트**: PostgreSQL이 필요한 테스트는 `TestcontainersConfiguration`을 `@Import`하고 `@Testcontainers(disabledWithoutDocker = true)`를 붙입니다. Docker가 없는 PC에서는 건너뛰고, CI에서는 Docker로 실행합니다.
+- **컨텍스트 공유**: 컨테이너는 Spring 빈이라 **Spring 컨텍스트마다 새로 뜹니다.** 설정 속성·`@Import`·웹 환경 중 하나라도 다르면 컨텍스트가 갈라져 테스트가 느려집니다. 같은 환경을 검증하는 테스트는 이 셋을 똑같이 둡니다. 설정 차이 자체를 검증하는 테스트만 따로 둡니다.
+- **실행**: `./gradlew test`(전체 테스트), `./gradlew build`(컴파일 + ktlint + 테스트). 커밋 전에 `./gradlew build`를 통과시킵니다.
+
+---
+
+## 9. KDoc
+
+- **대상**: `public`·`protected` 함수와 클래스. 단순 프로퍼티, `override`, 테스트 코드는 생략합니다.
+- **태그 순서**: `@param` → `@return` → `@throws`. 설명은 한국어 평서문으로 씁니다.
+
+```kotlin
+/**
+ * 서비스를 중지하고 담당 현업자에게 알린다.
+ *
+ * @param projectId 중지할 서비스의 프로젝트 ID
+ * @param request 중지 사유와 알림 여부
+ * @throws BusinessException 이미 중지된 서비스일 때 (409, ERR-SVC-01)
+ */
+fun stop(projectId: Long, request: ServiceStopRequest) { ... }
+```
+
+---
+
+## 10. DB 스키마
+
+- 팀 합의(2026-10-16)에 따라 **마이그레이션 도구(Flyway)는 쓰지 않습니다.**
+- **방식**: `src/main/resources/schema.sql` + `spring.jpa.hibernate.ddl-auto=validate`
+  - 앱이 시작할 때마다 `schema.sql`이 실행되어 테이블을 만듭니다(`spring.sql.init.mode=always`).
+  - Hibernate는 테이블을 만들지 않고, 엔티티와 테이블이 맞는지만 검사합니다. 다르면 앱이 뜨지 않습니다.
+- **`schema.sql`은 여러 번 실행해도 안전하게 씁니다.**
+  - 테이블·인덱스: `CREATE ... IF NOT EXISTS`
+  - 컬럼 추가: `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+  - 외래키: `DROP CONSTRAINT IF EXISTS` 다음 줄에 `ADD CONSTRAINT` (PostgreSQL은 `ADD CONSTRAINT IF NOT EXISTS`를 지원하지 않습니다)
+  - Spring은 세미콜론(`;`)으로 문장을 나누므로, 문자열 안에 세미콜론을 쓰지 않습니다. `DO $$ ... $$` 블록도 쓰지 않습니다.
+- **이미 있는 테이블의 구조 변경**(컬럼 타입 변경, 이름 변경, 삭제)은 `schema.sql`만으로는 기존 DB에 반영되지 않습니다. 변경 SQL을 MR에 함께 적고 각 DB에 직접 적용합니다. 로컬은 `docker compose down -v`로 DB를 지우고 다시 만들어도 됩니다.
+- 스키마를 바꾸면 같은 MR에서 [ERD](../erd.md)의 그림과 DDL도 갱신합니다.
+- 테이블·컬럼 이름 규칙은 [팀 코드 컨벤션의 Database 절](../../../../docs/wiki/03-conventions/code-convention.md#database-postgresql)을 따릅니다.

@@ -36,10 +36,11 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | 영역 | 기술 |
 | --- | --- |
 | Frontend | Vue.js 3, TypeScript, Nginx |
+| UI | shadcn-vue (Tailwind CSS v4, Lucide), 폰트 Pretendard |
 | Backend | Kotlin, Spring Boot, RESTful API |
 | Database / Data Lake | PostgreSQL 16, AWS Athena |
 | 인증 / 보안 | Azure AD (Microsoft Entra ID), SAML SSO |
-| CI/CD · 형상관리 | GitLab, Jenkins, Nexus |
+| CI/CD · 형상관리 | GitLab, Jenkins |
 | 인프라 | AWS EKS, ECR, ALB, RDS, S3, Route 53 |
 | 오픈소스 | ESLint, ktlint, SonarQube, Trivy, Prometheus, Grafana, Helm, Swagger(springdoc) |
 
@@ -52,13 +53,14 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 ├── AGENTS.md            # AI 코딩 에이전트(Codex, Claude Code 등) 작업 규칙
 ├── CLAUDE.md            # Claude Code 진입점 (AGENTS.md 참조)
 ├── README.md
+├── ops/                 # 운영 관리 frontend(Vue 3) · backend(Spring Boot/Kotlin)
 ├── docs/
 │   ├── assets/          # 아키텍처·요구사항·화면 이미지
 │   └── wiki/            # 지식 저장소 (프로젝트, 아키텍처, 컨벤션, 팀, ADR)
 └── .gitlab/             # 이슈·MR 템플릿
 ```
 
-> 애플리케이션 모듈(`frontend/`, `backend/`, `development-guardrail/`, `infra/` 등)은 설계를 확정한 뒤 추가합니다.
+> 나머지 모듈(`development-guardrail/`, `rag/`, `samples/` 등)은 설계를 확정한 뒤 추가합니다.
 > 예정된 구조는 [저장소 구조 문서](docs/wiki/02-architecture/repository-structure.md)를 참고하세요.
 
 ## 문서 (Wiki)

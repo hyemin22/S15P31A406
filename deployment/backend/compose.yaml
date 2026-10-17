@@ -1,0 +1,10 @@
+# 로컬 개발용 PostgreSQL. bootRun 시 spring-boot-docker-compose가 자동으로 기동합니다.
+services:
+  postgres:
+    image: 'postgres:16-alpine'
+    environment:
+      - 'POSTGRES_DB=deployment'
+      - 'POSTGRES_USER=deployment'
+      - 'POSTGRES_PASSWORD=deployment'
+    ports:
+      - '5432:5432'
