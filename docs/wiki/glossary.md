@@ -23,7 +23,8 @@
 | MCP | Model Context Protocol. AI 코딩 도구가 GSCode 기능(유사 프로젝트 검색, 프로젝트 등록, 개발 배포 요청 등)을 호출하는 통로 |
 | 개인 액세스 토큰 (연결 키) | AI 코딩 도구가 MCP로 플랫폼을 호출할 때 쓰는 개인 토큰. 최대 90일, 1인 최대 5개 |
 | 기획 스킬 (`gscode-plan`) | 현업자의 아이디어를 기획서(`PLAN.md`)와 매니페스트(`gscode.yaml`)로 정리하는 AI 코딩 도구용 스킬 |
-| 배포 스킬 (`gscode-deploy`) | 템플릿 저장소에 들어 있는, 개발 배포 요청과 실패 대응을 돕는 스킬 |
+| 배포 스킬 (`gscode-deploy`) | GSCode 플러그인에 들어 있는, 개발 배포 요청과 실패 대응을 돕는 스킬 |
+| GSCode 플러그인 | Claude Code와 Codex에 설치하는 GSCode 플러그인. 기획 스킬, 배포 스킬, MCP 연결 설정을 묶었고, 원본은 `development-guardrail/plugins/`에 있습니다. 설치 이름은 `gscode@gscode`입니다. |
 | `gscode.yaml` | 앱 저장소의 매니페스트. 앱 형태(`type`), 공개 범위, 사용 데이터, 리소스 한도를 선언하며, 플랫폼이 데이터 권한 부여와 CI 검사의 기준으로 씁니다. 이름, 경로, 빌드 명령은 넣지 않습니다. |
 | 앱 형태 (`frontend` / `fullstack`) | `gscode.yaml`의 `type` 값. 프론트엔드 전용 앱과 프론트엔드 + 백엔드 앱을 구분하며, 프로젝트를 만들 때 골라 템플릿도 이에 따라 정해집니다. 저장이나 서버 쪽 가공이 필요하면 `fullstack`입니다. |
 | 정책 (`policies/`) | 가드레일 규칙(G-01 등)의 원본. 사용자 프로젝트에는 복사하지 않고, Jenkins가 공유 라이브러리로 이 원본을 읽어 판정합니다. |

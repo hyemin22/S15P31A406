@@ -1,0 +1,17 @@
+{
+  "name": "gscode",
+  "plugins": [
+    {
+      "name": "gscode",
+      "source": {
+        "source": "local",
+        "path": "./gscode"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

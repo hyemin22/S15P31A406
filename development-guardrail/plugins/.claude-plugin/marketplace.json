@@ -1,0 +1,14 @@
+{
+  "name": "gscode",
+  "description": "GSCode 사내 플러그인 목록",
+  "owner": {
+    "name": "GSCode (SSAFY A406)"
+  },
+  "plugins": [
+    {
+      "name": "gscode",
+      "source": "./gscode",
+      "description": "GSCode 기획·개발 배포 스킬과 플랫폼 MCP 연결"
+    }
+  ]
+}

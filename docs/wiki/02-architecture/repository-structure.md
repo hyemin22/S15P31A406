@@ -13,9 +13,10 @@
 │   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173)
 │   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
+│   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨
 │   ├── templates/            #   프로젝트 생성용 표준 템플릿 (frontend, fullstack)
 │   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
-│   ├── agents/               #   AI 개발 가드레일 (AGENTS.md, CLAUDE.md, skills, hooks)
+│   ├── agents/               #   템플릿에 들어갈 AI 규칙 (AGENTS.md, CLAUDE.md, hooks)
 │   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
 │   ├── samples/              #   가드레일 검증용 샘플 앱 (통합 테스트용)
 │   └── tests/                #   가드레일 자체 테스트
