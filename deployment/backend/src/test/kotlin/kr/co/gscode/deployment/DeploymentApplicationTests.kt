@@ -1,10 +1,16 @@
 package kr.co.gscode.deployment
 
+import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
-import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider
+import kr.co.gscode.deployment.global.auth.JwtCurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import tools.jackson.databind.json.JsonMapper
@@ -18,19 +24,51 @@ class DeploymentApplicationTests(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val currentMemberProvider: CurrentMemberProvider,
+    @Autowired private val jwtDecoder: JwtDecoder,
 ) {
     @Test
-    fun `test 프로필에서는 헤더로 현재 회원을 찾는다`() {
-        assertIs<HeaderCurrentMemberProvider>(currentMemberProvider)
+    fun `local이 아니면 플랫폼 JWT에서 회원 ID와 역할을 읽는다`() {
+        val provider = assertIs<JwtCurrentMemberProvider>(currentMemberProvider)
+        val jwt = jwtDecoder.decode(TestPlatformJwts.accessToken(42, setOf(PlatformRole.ADMIN)))
+        SecurityContextHolder.getContext().authentication = JwtAuthenticationToken(jwt)
+        try {
+            assertEquals(42, provider.currentMemberId())
+            assertEquals(setOf(PlatformRole.ADMIN), provider.currentPrincipal().roles)
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
+    }
+
+    @Test
+    fun `토큰이 없거나 잘못되면 ERR-COMMON-02 JSON으로 응답한다`() {
+        val forged = TestPlatformJwts.accessToken(1) { audience(listOf("other-service")) }
+        listOf(null, "Bearer not-a-jwt", "Bearer $forged").forEach { authorization ->
+            mockMvc
+                .get("/api/v1/projects/1") { authorization?.let { header(HttpHeaders.AUTHORIZATION, it) } }
+                .andExpect {
+                    status { isUnauthorized() }
+                    header { string(HttpHeaders.WWW_AUTHENTICATE, "Bearer") }
+                    jsonPath("$.error.code") { value("ERR-COMMON-02") }
+                    jsonPath("$.error.message") { value("로그인이 필요합니다.") }
+                }
+        }
+    }
+
+    @Test
+    fun `헬스체크와 API 문서는 토큰 없이 열린다`() {
+        mockMvc.get("/actuator/health").andExpect { status { isOk() } }
+        mockMvc.get("/v3/api-docs").andExpect { status { isOk() } }
     }
 
     @Test
     fun `없는 URL은 ERR-COMMON-04 JSON으로 응답한다`() {
-        mockMvc.get("/api/v1/unknown").andExpect {
-            status { isNotFound() }
-            jsonPath("$.error.code") { value("ERR-COMMON-04") }
-            jsonPath("$.error.message") { value("Endpoint가 존재하지 않습니다.") }
-        }
+        mockMvc
+            .get("/api/v1/unknown") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
+            .andExpect {
+                status { isNotFound() }
+                jsonPath("$.error.code") { value("ERR-COMMON-04") }
+                jsonPath("$.error.message") { value("Endpoint가 존재하지 않습니다.") }
+            }
     }
 
     @Test

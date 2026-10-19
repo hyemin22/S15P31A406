@@ -1,5 +1,10 @@
 # test 프로필 설정. GitLab은 FakeGitLabClient로 바꾸므로 실제로 호출하지 않습니다.
 gscode:
+  auth:
+    # TestPlatformJwts와 같은 값. 공개키 위치는 TestJwtConfiguration이 넣습니다.
+    jwt:
+      issuer: https://auth.test.gscode
+      audience: gscode-platform-test
   gitlab:
     base-url: https://gitlab.example.com
     token: test-token
