@@ -12,7 +12,7 @@
       "type": "string",
       "title": "GSCode MCP 서버 주소",
       "description": "포털 개발 가이드에 적힌 MCP 서버 주소입니다. 바꾸라는 안내가 없으면 기본값을 그대로 둡니다.",
-      "default": "https://gscode.kr/mcp",
+      "default": "https://gscode.co.kr/mcp",
       "required": true
     },
     "access_token": {

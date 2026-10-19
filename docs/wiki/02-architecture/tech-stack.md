@@ -36,7 +36,7 @@
 | 오케스트레이션 | Amazon EKS, Helm | 컨테이너 실행·배포 |
 | 로드밸런서 | Amazon ALB | 서비스 접근, 호스트 기반 라우팅 |
 | 스토리지 | Amazon S3 | 소스 아카이브, 빌드 산출물, 로그, 앱 DB 백업, RAG 문서 원본 |
-| DNS / 인증서 | Route 53, ACM | `gscode.kr`, 와일드카드 인증서 `*.gscode.kr` |
+| DNS / 인증서 | Route 53, ACM | `gscode.co.kr`, 와일드카드 인증서 `*.gscode.co.kr` |
 | OS | Red Hat Linux | 고객사 운영 환경 |
 | GitOps (CD) | Argo CD | EKS 배포. 멘토 권고(10/15)로 도입, 아키텍처 확정안(10/16) 반영 |
 
