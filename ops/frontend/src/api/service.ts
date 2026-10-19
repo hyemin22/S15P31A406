@@ -64,10 +64,10 @@ const DEFAULT_LIMIT: ResourceLimit = {
 
 // 상세 화면에만 쓰는 표본 값 (버전, 서비스 주소)
 const RELEASES: Record<number, { version: string; domain: string }> = {
-  1: { version: 'v3.2.1', domain: 'data-api.gscode.kr' },
-  2: { version: 'v1.2.3', domain: 'ai-portal.gscode.kr' },
-  3: { version: 'v1.4.2', domain: 'lube-sales.gscode.kr' },
-  4: { version: 'v1.0.0', domain: 'weekly-report.gscode.kr' },
+  1: { version: 'v3.2.1', domain: 'data-api.gscode.co.kr' },
+  2: { version: 'v1.2.3', domain: 'ai-portal.gscode.co.kr' },
+  3: { version: 'v1.4.2', domain: 'lube-sales.gscode.co.kr' },
+  4: { version: 'v1.0.0', domain: 'weekly-report.gscode.co.kr' },
 }
 
 const SERVICES: ServiceSummary[] = [

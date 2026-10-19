@@ -20,8 +20,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Card } from '@/components/ui/card'
 import KpiItem from '@/components/common/KpiItem.vue'
+import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -73,10 +73,7 @@ onMounted(async () => {
     </template>
   </PageHeader>
 
-  <Card
-    v-if="overview"
-    class="flex-row flex-wrap gap-0 overflow-hidden rounded-[10px] py-0 shadow-none ring-border"
-  >
+  <KpiStrip v-if="overview">
     <KpiItem
       label="전체 서비스"
       :value="formatNumber(overview.totalCount)"
@@ -108,7 +105,7 @@ onMounted(async () => {
       unit="개"
       :to="{ name: 'inactive-services' }"
     />
-  </Card>
+  </KpiStrip>
 
   <SectionCard title="서비스" body-class="p-0">
     <template #actions>
@@ -138,19 +135,17 @@ onMounted(async () => {
       </div>
     </template>
 
-    <Table class="text-[15px]">
-      <TableHeader class="bg-table-head">
-        <TableRow class="hover:bg-transparent">
-          <TableHead class="px-6 text-[13px] text-muted-foreground">서비스</TableHead>
-          <TableHead class="px-6 text-[13px] text-muted-foreground">부서 · 현업자</TableHead>
-          <TableHead class="px-6 text-[13px] text-muted-foreground">상태</TableHead>
-          <TableHead class="px-6 text-right text-[13px] text-muted-foreground">CPU</TableHead>
-          <TableHead class="px-6 text-right text-[13px] text-muted-foreground">메모리</TableHead>
-          <TableHead class="px-6 text-right text-[13px] text-muted-foreground">5xx(24h)</TableHead>
-          <TableHead class="px-6 text-right text-[13px] text-muted-foreground">일일 접속</TableHead>
-          <TableHead class="px-6 text-right text-[13px] text-muted-foreground">
-            마지막 접속
-          </TableHead>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>서비스</TableHead>
+          <TableHead>부서 · 현업자</TableHead>
+          <TableHead>상태</TableHead>
+          <TableHead class="text-right">CPU</TableHead>
+          <TableHead class="text-right">메모리</TableHead>
+          <TableHead class="text-right">5xx(24h)</TableHead>
+          <TableHead class="text-right">일일 접속</TableHead>
+          <TableHead class="text-right"> 마지막 접속 </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -160,7 +155,7 @@ onMounted(async () => {
           class="cursor-pointer"
           @click="openDetail(service.projectId)"
         >
-          <TableCell class="px-6 py-3">
+          <TableCell>
             <RouterLink
               :to="{ name: 'service-detail', params: { projectId: service.projectId } }"
               class="font-bold hover:underline"
@@ -169,32 +164,28 @@ onMounted(async () => {
               {{ service.name }}
             </RouterLink>
           </TableCell>
-          <TableCell class="px-6 py-3"
-            >{{ service.department }} · {{ service.ownerName }}</TableCell
-          >
-          <TableCell class="px-6 py-3">
+          <TableCell>{{ service.department }} · {{ service.ownerName }}</TableCell>
+          <TableCell>
             <StatusBadge v-if="service.health === 'UNHEALTHY'" tone="danger">장애</StatusBadge>
             <StatusBadge v-else tone="success">정상</StatusBadge>
           </TableCell>
           <TableCell
-            class="px-6 py-3 text-right tabular-nums"
+            class="text-right tabular-nums"
             :class="service.health === 'UNHEALTHY' && 'text-danger'"
           >
             {{ service.cpuPercent }}%
           </TableCell>
-          <TableCell class="px-6 py-3 text-right tabular-nums">
-            {{ service.memoryPercent }}%
-          </TableCell>
+          <TableCell class="text-right tabular-nums"> {{ service.memoryPercent }}% </TableCell>
           <TableCell
-            class="px-6 py-3 text-right tabular-nums"
+            class="text-right tabular-nums"
             :class="service.health === 'UNHEALTHY' && 'font-bold text-danger'"
           >
             {{ formatNumber(service.errorCount24h) }}
           </TableCell>
-          <TableCell class="px-6 py-3 text-right tabular-nums">
+          <TableCell class="text-right tabular-nums">
             {{ formatNumber(service.dailyVisits) }}
           </TableCell>
-          <TableCell class="px-6 py-3 text-right tabular-nums">
+          <TableCell class="text-right tabular-nums">
             {{ service.lastAccessedAt ? formatMonthDay(service.lastAccessedAt) : '-' }}
           </TableCell>
         </TableRow>

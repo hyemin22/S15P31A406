@@ -23,7 +23,7 @@ defineProps<{
       <nav
         v-if="breadcrumbs?.length"
         aria-label="위치"
-        class="flex items-center gap-1.5 text-[13px] leading-5 text-muted-foreground"
+        class="flex items-center gap-1.5 text-caption text-muted-foreground"
       >
         <template v-for="crumb in breadcrumbs" :key="crumb.label">
           <RouterLink :to="crumb.to" class="hover:underline">{{ crumb.label }}</RouterLink>
@@ -31,7 +31,7 @@ defineProps<{
         </template>
         <span class="text-foreground">{{ title }}</span>
       </nav>
-      <h2 class="text-[26px] leading-9 font-bold tracking-[-0.3px]">{{ title }}</h2>
+      <h2 class="text-page-title font-bold tracking-[-0.3px]">{{ title }}</h2>
       <slot name="description" />
     </div>
     <slot name="actions" />

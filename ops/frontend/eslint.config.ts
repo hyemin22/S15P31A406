@@ -35,6 +35,20 @@ export default defineConfigWithVueTs(
     },
   },
 
+  // cn은 글자 크기 토큰을 등록한 @/lib/utils에서만 가져옵니다.
+  // shadcn-vue CLI는 'cn' 패키지를 직접 import하므로, 컴포넌트를 추가하면 여기서 걸립니다.
+  {
+    name: 'app/cn-from-lib-utils',
+    files: ['src/**/*.{vue,ts}'],
+    ignores: ['src/lib/utils.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: [{ name: 'cn', message: "@/lib/utils의 cn을 쓰세요 (글자 크기 토큰 등록)." }] },
+      ],
+    },
+  },
+
   ...pluginOxlint.buildFromOxlintConfigFile('.oxlintrc.json'),
 
   skipFormatting,

@@ -128,7 +128,7 @@ onMounted(async () => {
       "
       @click="selectStage(info.stage)"
     >
-      <span class="text-[13px] leading-5 text-muted-foreground">
+      <span class="text-caption text-muted-foreground">
         {{ info.title }}<template v-if="info.rule"> · {{ info.rule }}</template>
       </span>
       <b class="text-2xl leading-9 font-bold tabular-nums">{{ countOf(info.stage) }}</b>
@@ -137,13 +137,13 @@ onMounted(async () => {
 
   <div class="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
     <SectionCard :title="selectedStageTitle" body-class="p-0">
-      <Table class="text-[15px]">
-        <TableHeader class="bg-table-head">
-          <TableRow class="hover:bg-transparent">
-            <TableHead class="px-6 text-[13px] text-muted-foreground">서비스</TableHead>
-            <TableHead class="px-6 text-[13px] text-muted-foreground">현업자</TableHead>
-            <TableHead class="px-6 text-[13px] text-muted-foreground">상태</TableHead>
-            <TableHead class="px-6"><span class="sr-only">작업</span></TableHead>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>서비스</TableHead>
+            <TableHead>현업자</TableHead>
+            <TableHead>상태</TableHead>
+            <TableHead><span class="sr-only">작업</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -154,17 +154,17 @@ onMounted(async () => {
             class="cursor-pointer"
             @click="selectedProjectId = service.projectId"
           >
-            <TableCell class="px-6 py-3">
+            <TableCell>
               <b class="font-medium">{{ service.name }}</b>
-              <div class="text-[13px] leading-5 text-muted-foreground">{{ describe(service) }}</div>
+              <div class="text-caption text-muted-foreground">{{ describe(service) }}</div>
             </TableCell>
-            <TableCell class="px-6 py-3">{{ service.ownerName }}</TableCell>
-            <TableCell class="px-6 py-3">
+            <TableCell>{{ service.ownerName }}</TableCell>
+            <TableCell>
               <StatusBadge :tone="stageBadge(service).tone">
                 {{ stageBadge(service).label }}
               </StatusBadge>
             </TableCell>
-            <TableCell class="px-6 py-3 text-right">
+            <TableCell class="text-right">
               <!-- 재알림·재시작(LC-04)은 백엔드 API가 생기면 연결합니다. -->
               <Button v-if="service.stage === 'NOTIFIED'" variant="secondary" size="sm" @click.stop>
                 재알림
@@ -214,7 +214,7 @@ onMounted(async () => {
           />
           <div>
             <b class="font-medium">{{ event.title }}</b>
-            <div v-if="event.detail" class="text-[13px] leading-5 text-muted-foreground">
+            <div v-if="event.detail" class="text-caption text-muted-foreground">
               {{ event.detail }}
             </div>
           </div>

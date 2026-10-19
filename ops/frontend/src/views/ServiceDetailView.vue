@@ -15,7 +15,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
   Dialog,
   DialogClose,
@@ -33,6 +32,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import KpiItem from '@/components/common/KpiItem.vue'
+import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -196,9 +196,7 @@ watch(
       </template>
     </PageHeader>
 
-    <Card
-      class="flex-row flex-wrap gap-0 overflow-hidden rounded-[10px] py-0 shadow-none ring-border"
-    >
+    <KpiStrip>
       <KpiItem
         label="상태"
         :value="service.health === 'UNHEALTHY' ? '장애' : '정상'"
@@ -207,7 +205,7 @@ watch(
       <KpiItem label="CPU" :value="String(service.cpuPercent)" unit="%" />
       <KpiItem label="메모리" :value="String(service.memoryPercent)" unit="%" />
       <KpiItem label="사용자 수 · 7일" :value="formatNumber(service.weeklyUsers)" unit="명" />
-    </Card>
+    </KpiStrip>
 
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <SectionCard title="일일 접속 · 최근 7일">

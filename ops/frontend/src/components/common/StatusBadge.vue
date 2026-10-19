@@ -29,10 +29,7 @@ const toneClass = computed(() => TONE_CLASS[props.tone])
 <template>
   <Badge
     :class="
-      cn(
-        'h-[26px] gap-1.5 rounded-md border-0 pr-2.5 pl-2 text-[13px] leading-5 font-medium',
-        toneClass,
-      )
+      cn('h-[26px] gap-1.5 rounded-md border-0 pr-2.5 pl-2 text-caption font-medium', toneClass)
     "
   >
     <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />

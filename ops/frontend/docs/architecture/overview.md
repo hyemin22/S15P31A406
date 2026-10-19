@@ -70,6 +70,8 @@ stores
 | OPS-03 | 비활성 서비스 | 관리자 | LC-01~04 | `/services/inactive` | `InactiveServiceView.vue` |
 
 - 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다.
+- 표본 데이터, 동작하지 않는 버튼, 하드코딩된 선택지는 백엔드 API가 없어서 둔 임시 코드입니다. 새 화면에서 따라 하지 않습니다.
+- 백엔드 API가 생기면 `api/` 함수 본문부터 HTTP 호출로 바꿉니다. 화면 코드는 그대로 둡니다.
 
 ---
 
