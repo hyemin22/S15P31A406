@@ -1,0 +1,86 @@
+package kr.co.gscode.auth.security
+
+import kr.co.gscode.auth.session.config.AuthProperties
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.core.annotation.Order
+import org.springframework.http.HttpMethod
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter
+import org.springframework.security.web.SecurityFilterChain
+import org.springframework.web.cors.CorsConfiguration
+import org.springframework.web.cors.CorsConfigurationSource
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+import org.springframework.web.filter.CorsFilter
+
+@Configuration
+@EnableConfigurationProperties(AuthProperties::class)
+class SecurityConfiguration {
+    @Bean
+    fun corsConfigurationSource(properties: AuthProperties): CorsConfigurationSource {
+        val config =
+            CorsConfiguration().apply {
+                allowedOrigins = properties.allowedOrigins
+                allowedMethods = listOf("GET", "POST", "OPTIONS")
+                allowedHeaders = listOf("Authorization", "Content-Type", "X-CSRF-Protection")
+                allowCredentials = true
+                maxAge = 600
+            }
+        return UrlBasedCorsConfigurationSource().apply { registerCorsConfiguration("/api/**", config) }
+    }
+
+    @Bean
+    @Order(2)
+    fun securityFilterChain(
+        http: HttpSecurity,
+        properties: AuthProperties,
+        errors: SecurityErrors,
+        @Qualifier("corsConfigurationSource") cors: CorsConfigurationSource,
+    ): SecurityFilterChain {
+        val authorities =
+            JwtGrantedAuthoritiesConverter().apply {
+                setAuthoritiesClaimName("roles")
+                setAuthorityPrefix("ROLE_")
+            }
+        val converter = JwtAuthenticationConverter().apply { setJwtGrantedAuthoritiesConverter(authorities) }
+        http
+            .cors { it.configurationSource(cors) }
+            // API는 Bearer만 인증하며, 쿠키 인증 API는 별도 필터로 CSRF를 차단합니다.
+            .csrf { it.disable() }
+            .addFilterAfter(RefreshCsrfFilter(properties, errors), CorsFilter::class.java)
+            .formLogin { it.disable() }
+            .httpBasic { it.disable() }
+            .logout { it.disable() }
+            .requestCache { it.disable() }
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
+            .authorizeHttpRequests {
+                it
+                    .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/auth/sso/login")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/logout")
+                    .permitAll()
+                    .anyRequest()
+                    .authenticated()
+            }.exceptionHandling {
+                it
+                    .authenticationEntryPoint { _, response, _ ->
+                        response.setHeader("WWW-Authenticate", "Bearer")
+                        errors.write(response, 401, "ERR-COMMON-02", "인증이 필요합니다.")
+                    }.accessDeniedHandler { _, response, _ ->
+                        errors.write(response, 403, "ERR-COMMON-03", "접근 권한이 없습니다.")
+                    }
+            }.oauth2ResourceServer {
+                it
+                    .jwt { jwt -> jwt.jwtAuthenticationConverter(converter) }
+                    .authenticationEntryPoint { _, response, _ ->
+                        response.setHeader("WWW-Authenticate", "Bearer error=\"invalid_token\"")
+                        errors.write(response, 401, "ERR-AUTH-03", "유효하지 않은 토큰입니다.")
+                    }
+            }
+        return http.build()
+    }
+}

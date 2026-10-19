@@ -12,6 +12,7 @@ desktop.ini
 *.swp
 
 # Env / secrets
+.local-certs/
 .env
 .env.*
 !.env.example

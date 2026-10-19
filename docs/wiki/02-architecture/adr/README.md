@@ -17,3 +17,5 @@
 | [0003](0003-terraform-iac.md) | AWS 인프라를 Terraform으로 관리한다 | 제안 |
 | [0004](0004-shadcn-vue-ui.md) | 모든 프론트엔드의 UI를 shadcn-vue로 만든다 | 제안 |
 | [0005](0005-static-frontend-s3-cloudfront.md) | 사용자 앱의 프론트엔드를 OCI 아티팩트로 보관하고 S3·CloudFront로 배포한다 | 제안 |
+| [0006](0006-auth-token-session.md) | SAML 로그인 이후 Bearer JWT와 PostgreSQL 리프레시 세션을 사용한다 | 일부 대체됨 → 0007 |
+| [0007](0007-redis-auth-session.md) | Redis 로그인 세션과 서명된 리프레시 토큰 세대를 사용한다 | 제안 |

@@ -66,11 +66,11 @@
 | `error.fields` | array | 선택 | 요청 값 검증에 실패했을 때만 포함합니다. 항목마다 `field`와 `reason`을 담습니다. |
 | `error.traceId` | string | 선택 | 서버 내부 오류(ERR-COMMON-05)일 때만 포함합니다. 같은 값이 서버 로그에 남습니다. |
 
-사용하는 상태 코드는 400, 401, 403, 404, 409, 415, 500, 501, 502입니다.
+사용하는 상태 코드는 400, 401, 403, 404, 409, 415, 500, 501, 502, 503입니다.
 
 ### JSON 본문이 아닌 응답
 
-- **리다이렉트(AUTH-01, AUTH-02)**: `302 Found`와 `Location` 헤더로 이동시키고 본문은 없습니다. AUTH-02는 플랫폼 토큰과 리프레시 토큰을 `Set-Cookie` 헤더(HttpOnly)로 전달합니다.
+- **리다이렉트(AUTH-01, AUTH-02)**: `302 Found`와 `Location` 헤더로 이동시키고 본문은 없습니다. AUTH-02는 리프레시 토큰만 `Set-Cookie`(HttpOnly)로 전달합니다. 프론트는 AUTH-03으로 액세스 토큰을 받아 메모리에 보관하고 `Authorization: Bearer`로 전달합니다. 토큰을 URL에 넣지 않습니다.
 - **파일 다운로드(GUIDE-05)**: `Content-Type: application/zip`, `Content-Disposition` 헤더와 함께 파일 바이너리를 반환합니다.
 - **실시간 스트림(DEP-07)**: `Content-Type: text/event-stream`으로 연결을 유지하고, 이벤트마다 `event` 줄과 `data` 줄을 보냅니다. `data` 줄에는 래퍼 없이 JSON 객체를 담고, 파이프라인이 끝나면 `complete` 이벤트를 보낸 뒤 연결을 닫습니다.
 - 이 API들도 실패하면 위 오류 응답 형식(JSON)으로 응답합니다.
@@ -87,12 +87,26 @@
 
 ### 인증·사용자
 
+#### 인증 서버 구현 계약 (S15P31A406-28)
+
+- `auth/`에서 JWT 발급·검증, Redis 세션·리프레시 세대 회전, SAML 설정 기반 연동을 구현합니다. 실제 Azure AD 검증은 환경 제공 후 후속 이슈 [S15P31A406-141](https://ssafy.atlassian.net/browse/S15P31A406-141)에서 수행합니다.
+- local/dev/prod 모두 SAML 인증을 사용합니다. mock 로그인 API는 제거했습니다. local은 HTTPS 기본이며 SAML 미설정 시 503을 반환합니다. dev/prod는 SAML 설정이 필수입니다. 프론트 HTTPS와 콜백 구현은 [인증 개발 가이드](../03-conventions/auth-sso-development.md)를 따릅니다.
+- 액세스 JWT는 최대 15분, 로그인 세션은 최초 로그인부터 최대 8시간이며 갱신해도 전체 제한을 늘리지 않습니다.
+- 액세스는 token_use=access, 리프레시는 별도 audience와 token_use=refresh를 사용합니다. Redis에 세션별 현재 version을 저장하고 원자적으로 증가시킵니다. 과거 세대 재사용은 세션 삭제로 처리합니다. 회원 테이블 외 인증 테이블은 추가하지 않습니다.
+- AUTH-03은 만료된 액세스 JWT가 아니라 리프레시 쿠키로 인증합니다. 응답은 `{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 900 } }`이며 새 리프레시 쿠키를 함께 설정합니다.
+- AUTH-03·04는 `POST`, 허용 목록과 일치하는 `Origin`, `X-CSRF-Protection: 1`을 요구합니다. 프론트는 `credentials: 'include'`를 사용하며 갱신 요청에 만료된 Bearer 토큰을 붙이지 않습니다.
+- 운영 쿠키는 `__Host-gscode_refresh`, HttpOnly, Secure, SameSite=Strict, Path=/, Domain 미지정입니다. 인증 호스트에 전송되며 refresh/logout에서만 인증에 사용합니다. 같은 HTTPS 사이트의 프론트·인증 서버 구성을 전제로 합니다. local 프로필도 동일한 Secure 쿠키를 사용합니다.
+- AUTH-04의 현재 구현은 플랫폼 세션 폐기와 쿠키 삭제(204)까지입니다. Azure AD SLO는 후속 작업이며, 다른 API 모듈도 세션 유효성 검사를 연동해야 즉시 폐기를 공유합니다.
+- Redis/DB 저장소 장애 시 갱신·로그아웃·SSO 세션 생성은 503/ERR-AUTH-04입니다. 로그아웃 저장 실패를 성공으로 반환하지 않습니다. Bearer 인증은 저장소 검사가 불가능하면 거절합니다.
+- AUTH-01은 SAML 설정이 비활성일 때 503/ERR-AUTH-04를 반환합니다. 등록되지 않은 출처·CSRF 검사 실패는 403/ERR-COMMON-03, 무효·만료·재사용 리프레시와 무효 JWT는 401/ERR-AUTH-03입니다.
+- 사용자·역할 관리 API와 동적 CORS 등록은 이 변경에 포함하지 않습니다. 상세 설정은 [auth/README.md](../../../auth/README.md)를 참고합니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | SAML SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·토큰 발급 | POST | `/api/v1/auth/sso/acs` | 비로그인 | 필수 | | IdP의 SAML 응답을 검증하고, 최초 로그인이면 사용자를 자동 등록한 뒤 플랫폼 토큰을 발급한다. |
-| AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 로그인 | 필수 | | 만료가 가까운 플랫폼 토큰을 갱신해 로그인 상태를 유지한다. |
-| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 로그인 | 필수 | | 플랫폼 토큰을 만료시키고 SSO 세션 로그아웃(SLO)을 함께 수행한다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | POST | `/api/v1/auth/sso/acs` | SAML 응답 검증 | 필수 | | IdP 응답을 검증하고 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 AUTH-03으로 액세스 JWT를 받는다. |
+| AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
+| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
 | USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
@@ -223,6 +237,7 @@
 | ERR-AUTH-01 | 401 | SSO 인증 응답이 유효하지 않습니다. | SAML 응답의 서명·만료 시간·Audience 검증에 실패했습니다. |
 | ERR-AUTH-02 | 401 | 토큰이 만료되었습니다. | 플랫폼 토큰 또는 리프레시 토큰이 만료되었습니다. |
 | ERR-AUTH-03 | 401 | 유효하지 않은 토큰입니다. | 폐기되었거나 위조된 토큰입니다. |
+| ERR-AUTH-04 | 503 | SSO 연동 설정이 준비되지 않았습니다. | SAML 연동이 비활성 상태입니다. |
 | ERR-USER-01 | 404 | 요청한 사용자를 찾을 수 없습니다. | userId에 해당하는 사용자가 없습니다. |
 | ERR-USER-02 | 400 | 지원하지 않는 역할입니다. | role 값은 DEVELOPER, REVIEWER, ADMIN 중 하나여야 합니다. |
 | ERR-USER-03 | 404 | 요청한 개인 액세스 토큰을 찾을 수 없습니다. | tokenId에 해당하는 내 토큰이 없습니다. |
