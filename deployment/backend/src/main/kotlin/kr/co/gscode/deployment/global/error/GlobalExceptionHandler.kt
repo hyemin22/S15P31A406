@@ -21,7 +21,7 @@ class GlobalExceptionHandler {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @ExceptionHandler(BusinessException::class)
-    fun handleBusiness(e: BusinessException): ResponseEntity<ErrorResponse> = respond(e.errorCode)
+    fun handleBusiness(e: BusinessException): ResponseEntity<ErrorResponse> = respond(e.errorCode, e.fields)
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleInvalidBody(e: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> =

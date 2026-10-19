@@ -18,6 +18,9 @@ class Template(
     val id: Long,
     @Column(nullable = false)
     val name: String,
+    /** 템플릿 저장소 주소입니다. 전체 URL과 `group/project` 경로를 모두 씁니다. */
+    @Column(name = "repo_url", nullable = false)
+    val repoUrl: String,
     @Enumerated(EnumType.STRING)
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)

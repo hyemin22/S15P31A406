@@ -2,9 +2,6 @@ package kr.co.gscode.deployment
 
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.annotation.Transactional
@@ -12,9 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /** db/schema.sql이 테스트 DB에 적용되었는지, 등록 기능이 기대는 제약이 동작하는지 확인합니다. */
-@Import(TestcontainersConfiguration::class)
-@SpringBootTest
-@AutoConfigureMockMvc
+@IntegrationTest
 @Transactional
 class SchemaTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
