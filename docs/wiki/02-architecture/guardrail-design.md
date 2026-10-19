@@ -1,7 +1,7 @@
 # 개발 가드레일 설계
 
 > 원본: Notion 「개발 가드레일 설계」 페이지의 첨부 문서 `GSCode 개발 가드레일.html`(2026-10-15 기준)과 「프로젝트 구조」 페이지(2026-10-16 기준). 2026-10-16에 동기화했습니다.
-> 현업이 AI로 앱을 만들 때 회사 기준을 지키게 하는 장치를 어디에, 어떻게 두는지 정리한 문서입니다. 10월 13~14일에 정한 원칙, 기획 스킬, 모의 시험 결과와 10월 16일에 정한 가드레일 저장소·사용자 프로젝트 구조, 10월 17일에 정한 GSCode 플러그인 설계를 담았습니다. **[제안]** 표시는 팀 합의 전입니다.
+> 현업이 AI로 앱을 만들 때 회사 기준을 지키게 하는 장치를 어디에, 어떻게 두는지 정리한 문서입니다. 10월 13~14일에 정한 원칙, 기획 스킬, 모의 시험 결과와 10월 16일에 정한 가드레일 저장소·사용자 프로젝트 구조, 10월 17일에 정한 GSCode 플러그인 설계, 10월 19일에 정한 프론트엔드 정적 배포 방향을 담았습니다. **[제안]** 표시는 팀 합의 전입니다.
 
 ## 요약
 
@@ -9,7 +9,8 @@
 - **결과는 넘기지 않음**: 가드레일에서 배포 플랫폼으로는 저장소(소스와 `gscode.yaml`)만 넘깁니다. 로컬 검사 결과는 넘기지 않고, CI가 같은 검사를 다시 실행합니다. 두 단계는 같은 규칙 ID, 같은 검사 코드, 같은 실패 메시지 형식으로 이어집니다.
 - **정책 원본은 가드레일 저장소에**: 판정에 쓰는 정책은 사용자 저장소에 복사하지 않습니다. Jenkins가 공유 라이브러리로 가드레일 저장소의 원본을 읽습니다.
 - **비밀정보는 commit 전에**: 비밀정보 위반만 commit 전에 막고, 나머지 위반은 경고로 둡니다. 프론트엔드 코드와 `VITE_` 환경 변수에도 비밀정보를 넣지 않습니다.
-- **환경 고정, 템플릿 2종**: 개발 환경은 Vue 3 + TypeScript, Spring Boot + Kotlin, PostgreSQL로 고정합니다. 템플릿은 프론트엔드 전용(`frontend`)과 프론트엔드 + 백엔드(`fullstack`) 두 가지이며, 프로젝트를 만들 때 고르고 `gscode.yaml`의 `type`에 기록합니다.
+- **환경 고정, 템플릿 2종**: 개발 환경은 Vue 3 + TypeScript, Spring Boot + Kotlin, PostgreSQL로 고정합니다. 템플릿은 정적 앱(`type: frontend`)과 FE+BE+DB(`type: fullstack`) 두 가지이며, 프로젝트를 만들 때 고르고 `gscode.yaml`의 `type`에 기록합니다.
+- **프론트엔드는 정적 배포**: 두 템플릿 모두 프론트엔드 빌드 결과물을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest를 S3에 배포해 CloudFront로 제공합니다. 백엔드만 컨테이너로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)).
 - **플러그인으로 전달**: 기획 스킬, 배포 스킬, MCP 연결을 GSCode 플러그인 하나로 묶어 Claude Code와 Codex에 설치합니다. 반드시 지켜야 하는 규칙과 검사는 플러그인이 아니라 템플릿과 CI에 둡니다.
 - **기획 스킬**: 아이디어 정리와 MCP 조사만 합니다. 비슷한 앱이 있는지, 쓸 데이터가 실제로 어디 있는지 찾고, 기술은 다루지 않습니다.
 - **초안 먼저**: 기획서 초안을 먼저 보여 주고, 질문은 한 세션에 6개를 넘기지 않습니다.
@@ -23,7 +24,7 @@
 | 칸 | 위치 | 두는 것 | 강제력 |
 | --- | --- | --- | --- |
 | A | 저장소 밖 (사용자 PC) | GSCode 플러그인(기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`, GSCode MCP 연결 설정), 요청 문장 모음 | 없음 (안내와 절차) |
-| B | 템플릿 저장소 | `AGENTS.md`, `CLAUDE.md`, `PLAN.md`, `gscode.yaml`, 로컬 검사(`npm run gscode:check`), commit 전 Hook, 공통 모듈 | 약함 (조언과 미리 경고) |
+| B | 템플릿 저장소 | `AGENTS.md`, `CLAUDE.md`, `PLAN.md`(프로젝트 생성 후 기획 스킬이 저장), `gscode.yaml`, 로컬 검사(`npm run gscode:check`), commit 전 Hook, 공통 모듈 | 약함 (조언과 미리 경고) |
 | C | CI · 플랫폼 | 린트, Trivy, 비밀정보 검사, 템플릿 형식·매니페스트 검사, 데이터 권한, 승인. 판정 기준은 가드레일 저장소의 `policies/` 원본 | 강함 (최종 판정) |
 
 예를 들어 규칙 G-01 "비밀정보를 코드에 넣지 않는다"는 세 칸에 모두 나옵니다. 통과 여부는 C만 판정하고, A와 B는 사용자가 CI에서 막히기 전에 미리 알게 합니다.
@@ -253,102 +254,123 @@ development-guardrail/
 
 ## 사용자 프로젝트 구조
 
-템플릿으로 만든 사용자 프로젝트는 다음과 같습니다. 프론트엔드 전용 앱도 코드를 `frontend/` 아래에 두므로, 나중에 백엔드가 필요해지면 `backend/`를 추가하고 `type`을 바꾸면 됩니다.
+템플릿으로 만든 사용자 프로젝트는 다음과 같습니다. 정적 앱도 코드를 `frontend/` 아래에 두므로, 나중에 백엔드가 필요해지면 `backend/`를 추가하고 `type`을 바꾸면 됩니다.
 
-### A. 프론트엔드 전용 (`type: frontend`)
+| 앱 형태 | 템플릿 폴더 | `type` | 구성 | 배포 |
+| --- | --- | --- | --- | --- |
+| 정적 앱 | `templates/frontend/` | `frontend` | Vue 빌드 결과물 | S3·CloudFront |
+| FE+BE+DB | `templates/fullstack/` | `fullstack` | 위 프론트엔드 + Spring Boot + DB | 프론트엔드는 S3·CloudFront, 백엔드는 EKS 컨테이너 |
+
+`type`의 정확한 enum 문자열은 플랫폼이 `gscode.yaml`을 읽는 기능을 만들 때 플랫폼과 맞춥니다. 지금은 템플릿 폴더 이름과 같은 `frontend`, `fullstack`을 씁니다.
+
+아래 구조는 프로젝트를 만들고 기획까지 마친 사용자 저장소입니다. 템플릿 자체에 들어 있는 파일 목록은 [`templates/`](../../../development-guardrail/templates/README.md)에 있으며, 다음 파일은 템플릿에 없습니다.
+
+- `PLAN.md`: 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)이 만들어 저장합니다.
+- `AGENTS.md`, `CLAUDE.md`: #33에서 템플릿에 더합니다.
+
+### A. 정적 앱 (`type: frontend`)
 
 ```text
 sales-dashboard/
-├── gscode.yaml           # 앱 형태, 공개 범위, 데이터, 리소스
+├── gscode.yaml           # 앱 형태, 공개 범위, 데이터
 ├── AGENTS.md
 ├── CLAUDE.md
-├── PLAN.md               # 기획 스킬이 만든 기획서
+├── PLAN.md               # 기획 스킬이 만든 기획서 (템플릿에는 없음)
 ├── README.md
 └── frontend/
     ├── src/
     ├── public/
     ├── package.json
     ├── tsconfig.json
-    ├── eslint.config.js
+    ├── eslint.config.ts
     └── vite.config.ts
 ```
 
-배포 과정:
-
-```text
-Vue
-  ↓
-npm build
-  ↓
-dist
-  ↓
-Nginx 컨테이너
-  ↓
-EKS
-```
-
-### B. 프론트엔드 + 백엔드 (`type: fullstack`)
+### B. FE+BE+DB (`type: fullstack`)
 
 ```text
 employee-management/
-├── gscode.yaml
+├── gscode.yaml           # 앱 형태, 공개 범위, 데이터, 백엔드 리소스
 ├── AGENTS.md
 ├── CLAUDE.md
-├── PLAN.md
+├── PLAN.md               # 기획 스킬이 만든 기획서 (템플릿에는 없음)
 ├── README.md
 ├── frontend/
 │   ├── src/
 │   └── package.json
-├── backend/
-│   ├── src/
-│   └── build.gradle.kts
-└── docs/
+└── backend/
+    ├── src/
+    └── build.gradle.kts
 ```
 
-요청 흐름:
+현재 `fullstack` 템플릿은 FE+BE+DB 템플릿의 1차 뼈대입니다. 백엔드에 DB 연결이 없으며, DB 연결은 #36에서 추가합니다. 그 전까지는 완성된 FE+BE+DB 템플릿으로 안내하지 않습니다.
+
+### 배포 과정
+
+두 앱 형태의 프론트엔드는 같은 방식으로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)). 패키징·배포 파이프라인은 #35에서 구현합니다.
+
+```text
+Vue 빌드 (npm run build)
+  ↓
+dist를 OCI 아티팩트로 패키징
+  ↓
+ECR에 보관 (digest로 식별)
+  ↓
+승인된 digest의 아티팩트를 내려받음
+  ↓
+S3에 배포
+  ↓
+CloudFront로 제공
+```
+
+- 확인용 배포와 공개 배포에는 같은 아티팩트를 쓰고, 공개 배포할 때 다시 빌드하지 않습니다.
+- FE+BE+DB 앱의 백엔드는 컨테이너 이미지로 ECR에 올려 EKS에 배포합니다([ADR-0002](adr/0002-eks-based-deployment.md)).
+- 릴리스 기록에는 프론트엔드 아티팩트의 digest와 백엔드 이미지의 digest를 함께 남겨 하나의 릴리스로 연결합니다.
+- 프론트엔드에는 Nginx 설정과 Dockerfile을 두지 않습니다. 이 결정은 사용자 앱에만 적용하며, 플랫폼의 `deployment/`, `ops/` 배포 방식은 바꾸지 않습니다.
+
+### 요청 경로
 
 ```text
 Browser
   ↓
-Frontend
-  ↓
-Backend API
-  ↓
-RDS / Athena / 사내 API
+CloudFront
+  ├─ /*      → S3 (화면, 두 앱 형태 모두)
+  └─ /api/*  → ALB → Spring Boot (FE+BE+DB만) → RDS / Athena / 사내 API
 ```
 
-fullstack 앱을 이미지 하나로 배포할지, Nginx와 Spring Boot 컨테이너 둘로 배포할지는 [미결 사항](#미결-사항)에 있습니다.
+- 화면 코드는 백엔드를 상대 경로 `/api`로만 부릅니다. 로컬에서는 Vite 개발 서버의 프록시가 `/api`를 `http://localhost:8080`으로 넘깁니다.
+- CloudFront 기본 경로에서 S3의 화면을 제공하는 것은 두 앱 형태 모두에 해당합니다.
+- 운영에서 `/api/*`를 CloudFront → ALB → Spring Boot로 넘기는 구성은 **[제안]**이며, #35에서 확정합니다.
+
+### 헬스체크와 서비스 상태 확인
+
+| 구분 | 대상 | 내용 |
+| --- | --- | --- |
+| 헬스체크 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/health`. 템플릿에 테스트가 있습니다. |
+| 서비스 상태 확인 | 두 앱 형태 모두 | 플랫폼이 사용자 서비스 URL에 접근할 수 있는지 검사하고, 운영 화면에 상태를 보여 줍니다. |
+
+- 정적 앱에는 Nginx `/health`나 Actuator를 요구하지 않습니다.
+- 서비스 상태 확인의 검사 경로, 주기, 실패 판정은 운영 담당과 정합니다. 정적 앱에 `health.json` 같은 파일을 둘지는 아직 정하지 않았습니다.
 
 ### 앱 형태를 고르는 기준
 
 | 앱에 필요한 것 | 앱 형태 |
 | --- | --- |
-| 화면에서 데이터를 조회하고 보여 주기만 합니다. 인증키가 필요한 외부 API를 호출하는 경우도 포함합니다. | `frontend` |
-| 입력한 내용을 저장하거나, 서버에서 데이터를 가공·조합해야 합니다. | `fullstack` |
+| 화면에서 데이터를 조회하고 보여 주기만 하며, 비밀키가 필요한 호출이 없습니다. | 정적 앱 (`frontend`) |
+| 입력한 내용을 저장하거나, 서버에서 데이터를 가공·조합하거나, 비밀키가 필요한 외부 API를 호출해야 합니다. | FE+BE+DB (`fullstack`) |
 
 기획 스킬은 "입력한 내용이 남아 있어야 하는가"의 답으로 앱 형태를 추천하고, 사용자가 고릅니다.
 
 ### 프론트엔드 앱의 비밀정보
 
-Vite의 `VITE_` 환경 변수는 빌드할 때 JS 번들에 그대로 들어가므로, 브라우저 개발자 도구로 누구나 볼 수 있습니다. 그래서 "환경 변수를 쓴다"는 규칙만으로는 프론트엔드 앱의 비밀정보를 지킬 수 없고, 프론트엔드 코드와 `VITE_` 환경 변수에는 비밀정보를 넣지 않습니다(10.16 결정, G-01). 샘플 대시보드에 쓸 오피넷 API처럼 인증키가 필요한 외부 API는 다음 둘 중 하나로 호출합니다.
+Vite의 `VITE_` 환경 변수는 빌드할 때 JS 번들에 그대로 들어가므로, 브라우저 개발자 도구로 누구나 볼 수 있습니다. 정적 앱은 S3에 올라간 파일을 그대로 내려주므로, 배포할 때 비밀키를 붙여 줄 서버도 없습니다. 그래서 정적 앱의 코드와 `VITE_` 환경 변수에는 비밀키, 비밀번호, 서버용 토큰을 넣지 않습니다(G-01).
+
+샘플 대시보드에 쓸 오피넷 API처럼 비밀키가 필요한 호출은 다음 가운데 하나가 맡습니다.
 
 | 경우 | 방식 |
 | --- | --- |
-| 키를 붙여 호출하기만 하면 됩니다. | `frontend` 템플릿의 Nginx가 `/api/...` 요청에 키를 붙여 외부 API를 대신 호출합니다. |
-| 저장이나 서버 쪽 가공이 필요합니다. | `fullstack`으로 만들고, 백엔드가 환경 변수로 키를 받아 호출합니다. |
-
-Nginx 방식의 요청 흐름은 다음과 같습니다.
-
-```text
-Browser
-  ↓  /api/opinet/... (키 없음)
-Nginx 컨테이너 (키를 붙임)
-  ↓
-외부 API (오피넷 등)
-```
-
-- 프론트엔드 코드는 같은 도메인의 `/api/...`만 호출하므로, 외부 API 주소와 키가 번들에 들어가지 않습니다.
-- Nginx 설정 템플릿에는 외부 API 주소와 키의 환경 변수 이름(예: `${OPINET_API_KEY}`)만 적습니다. 공식 Nginx 이미지는 컨테이너가 시작될 때 환경 변수를 설정 템플릿에 채워 넣으므로, 키 값은 포털에 등록한 비밀정보(K8s Secret)로만 들어갑니다.
+| 앱에 백엔드가 있습니다. | FE+BE+DB 앱의 백엔드가 환경 변수로 키를 받아 호출합니다. 키 값은 포털 「환경 변수·비밀정보」에 등록합니다. |
+| 여러 앱이 같은 외부 API를 씁니다. | 별도로 합의된 공통 서버가 호출합니다. 공통 서버를 둘지는 아직 정하지 않았습니다. |
 
 ### `gscode.yaml`
 
@@ -356,10 +378,12 @@ Nginx 컨테이너 (키를 붙임)
 
 | 항목 | 내용 | 읽는 쪽 |
 | --- | --- | --- |
-| `type` | `frontend` 또는 `fullstack`. 프로젝트를 만들 때 고릅니다. | CI (구조 검사, 빌드·배포 방식 선택) |
+| `type` | `frontend`(정적 앱) 또는 `fullstack`(FE+BE+DB). 프로젝트를 만들 때 고릅니다. | CI (구조 검사, 빌드·배포 방식 선택) |
 | 공개 범위 | 앱을 볼 수 있는 사용자 범위 | 승인자, 플랫폼 |
 | `data` | 쓰는 데이터 선언. 형식은 [모의 시험](#모의-시험-2026-10-14) 결과를 참고합니다. | 플랫폼 (데이터 권한), CI (선언하지 않은 접근 차단) |
-| `resources` | CPU·메모리 한도. 지우지 않습니다. | 배포 (Helm) |
+| `resources` | FE+BE+DB 앱에만 둡니다. 백엔드 컨테이너의 CPU·메모리 한도이며, 지우지 않습니다. 정적 앱은 실행 컨테이너가 없으므로 이 항목을 생략합니다. 생략 방식과 `resources.cpu` 구조는 플랫폼의 파서·검증 규칙에 맞춥니다. | 배포 (Helm) |
+
+DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원이므로, 이 항목에 넣지 않고 따로 관리합니다. DB 저장공간은 DB 발급 방식(#36)에서, S3 용량·전송량은 배포 설정(#35)에서 정합니다.
 
 다음 값은 넣지 않습니다.
 
@@ -486,7 +510,7 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 - Never hard-code credentials.
 - Secrets must be injected using environment variables.
 - Never put secrets in frontend code or VITE_ variables. They are visible in the browser.
-- Call external APIs that need a key through /api/... so that Nginx adds the key.
+- Call external APIs that need a key from the backend, not from the frontend.
 - Never skip git hooks with --no-verify.
 
 ## Backend
@@ -510,6 +534,8 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 | 로컬 검사 결과를 플랫폼에 넘길지 | 넘기지 않고, CI가 같은 검사를 다시 실행한다. 두 단계는 같은 규칙 ID, 같은 검사 코드, 같은 실패 메시지 형식으로 잇는다. (10.16) | 로컬 결과는 사용자 PC에서 만들어지므로 AI나 사용자가 고칠 수 있습니다. |
 | 정책 파일을 사용자 저장소에도 둘지 | 원본은 가드레일 저장소의 `policies/`에만 두고, Jenkins가 공유 라이브러리로 읽는다. 사용자 저장소에는 AGENTS.md와 검사 사본만 둔다. (10.16) | 사용자 저장소에 있으면 AI가 규칙 파일을 고쳐서 검사를 통과시킬 수 있습니다. |
 | 비밀정보는 환경 변수로 받으면 된다 | 프론트엔드 코드와 `VITE_` 환경 변수에는 넣지 않는다. 키만 필요하면 Nginx가 붙이고, 저장·가공이 필요하면 `fullstack`으로 만든다. (10.16) | `VITE_` 환경 변수는 빌드할 때 번들에 들어가 브라우저에서 보입니다. |
+| 키만 필요하면 Nginx가 붙인다 (10.16) | 비밀키가 필요한 호출은 백엔드 또는 별도로 합의된 공통 서버가 맡는다. (10.19) | 프론트엔드를 S3·CloudFront로 정적 배포하면 키를 붙일 Nginx가 없습니다. |
+| 프론트엔드는 Nginx 컨테이너, `fullstack`은 컨테이너 둘 | 프론트엔드는 `dist`를 OCI 아티팩트로 ECR에 보관하고 승인된 digest를 S3에 배포해 CloudFront로 제공한다. 백엔드만 컨테이너로 배포한다. (10.19, [ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)) | 정적 파일에는 실행 컨테이너가 필요 없고, digest로 확인용 배포와 공개 배포의 결과물을 같게 보장할 수 있습니다. |
 | 검사가 실패하면 commit을 막을지 | 비밀정보 위반만 commit 전에 막고, 나머지는 경고로 둔다. (10.16) | 다른 위반은 CI에서 잡은 뒤 고치면 되지만, push된 비밀정보는 CI가 배포를 막아도 GitLab 이력에 남아 되돌릴 수 없습니다. |
 | `gscode.yaml`에 이름, 경로, 빌드 명령을 넣기 | 앱 형태, 공개 범위, 데이터, 리소스만 넣는다. (10.16) | 빌드 명령을 매니페스트에서 읽으면 테스트를 우회할 수 있고, 경로는 템플릿이, 이름은 플랫폼이 이미 정합니다. |
 | 저장소 최상위 `guardrail/` (`rules/`, `templates/`, `guides/`) | `development-guardrail/` (`templates/`, `policies/`, `agents/`, `checks/`, `samples/`, `tests/`) (10.16) | Notion 「프로젝트 구조」의 구성과 이름에 맞췄습니다. 저장소 최상위 구조는 그대로 둡니다. |
@@ -521,8 +547,8 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 
 Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하지 않은 항목입니다.
 
-- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, Nginx 설정 템플릿, Dockerfile·Helm values([ADR-0002](adr/0002-eks-based-deployment.md)에서 포함하기로 함), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
-- [ ] **fullstack 앱의 DB** **[제안]**: 첫 버전 템플릿에는 DB 의존성을 넣지 않았습니다. 앱마다 공용 RDS(PostgreSQL)에 데이터베이스와 계정을 발급해 환경 변수로 넣는 방식이 정해지면 공통 모듈(#36)에서 추가합니다. SQLite는 기술 스택(PostgreSQL 16) 밖이고, 컨테이너를 다시 띄우면 파일이 사라지므로 쓰지 않습니다.
+- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, 백엔드 Dockerfile·Helm values([ADR-0002](adr/0002-eks-based-deployment.md)에서 포함하기로 함, 프론트엔드는 [ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)에 따라 제외), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
+- [ ] **FE+BE+DB 앱의 DB**: 현재 `fullstack` 템플릿은 DB가 없는 1차 뼈대이며, DB 연결은 #36에서 추가합니다. **[제안]** 작은 앱은 SQLite, 큰 앱은 공유 RDS(PostgreSQL)에 데이터베이스와 계정을 발급하는 방향입니다. 선택 기준, 영속 저장(컨테이너를 다시 띄워도 SQLite 파일이 남게 하는 방법), 앱 사이의 격리, 백업은 #36에서 확정합니다. SQLite를 쓰려면 기술 스택(PostgreSQL 16) 밖이므로 ADR도 필요합니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
 - [ ] **AI 규칙 범위**: AGENTS.md·CLAUDE.md에 넣을 규칙, 공통 정책과의 중복 관리, 만들 스킬의 범위
 - [ ] **Hook·검사 실행 시점**: commit 전 비밀정보 검사는 정했습니다. AI 작업 완료, 특정 파일 수정 후 같은 나머지 시점에 무엇을 실행할지 정해야 합니다.
@@ -530,9 +556,10 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **비밀정보 검사 도구**: 기술 스택에 이미 있는 Trivy의 비밀정보 검사를 쓸지, 사용자 PC에 따로 설치하지 않아도 되는 Node 검사로 만들지
 - [ ] **로컬 검사 사본의 버전**: 정책이 바뀌면 사용자 저장소의 검사 사본이 원본보다 오래되므로, 버전을 맞추거나 알려 주는 방법
 - [ ] **로컬 검사에 테스트 포함 여부**: 기능 명세의 「하네스 로컬 검사」(#37)는 Lint·테스트·체크리스트를 로컬에서 실행한다고 적었습니다.
-- [ ] **헬스체크 경로**: AGENTS.md 예시는 `/actuator/health`, [화면 기획](../01-project/screens.md)은 `/health`입니다. 프론트엔드 전용 앱의 헬스체크도 정해야 합니다. **[제안]** 첫 버전 템플릿의 백엔드는 `/actuator/health`를 씁니다. 프론트엔드 Nginx는 `/health`를 두는 안으로, 템플릿 배포 설정(#35)에서 정합니다.
-- [ ] **fullstack 배포 단위**: Spring Boot가 정적 파일까지 제공하는 이미지 하나로 할지, Nginx와 Spring Boot 컨테이너 둘로 할지. **[제안]** 컨테이너 둘. `frontend` 템플릿의 화면 코드를 그대로 쓸 수 있고, Nginx가 `/api`를 넘기는 구조와 맞습니다. 첫 버전 템플릿의 백엔드 API는 `/api` 접두어를 그대로 가집니다.
-- [ ] **프론트엔드 앱의 비밀정보 전달**: Nginx가 키를 붙이려면 포털에 등록한 비밀정보가 `frontend` 앱 컨테이너에도 환경 변수로 들어가야 합니다. 배포 요청의 「환경 변수·비밀정보」 기능이 이를 지원하는지 확인해야 합니다.
+- [ ] **서비스 상태 확인 방식**: 백엔드 헬스체크는 `/actuator/health`로 정했고, 정적 앱에는 헬스체크 엔드포인트를 요구하지 않습니다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). 플랫폼이 사용자 서비스 URL을 검사할 경로, 주기, 실패 판정은 운영 담당과 정해야 합니다. [화면 기획](../01-project/screens.md)의 `/health`도 이에 맞춰 정리해야 합니다.
+- [ ] **운영 API 경로**: **[제안]** CloudFront `/api/*` → ALB → Spring Boot. 첫 버전 템플릿의 백엔드 API는 `/api` 접두어를 그대로 가집니다. #35에서 확정합니다.
+- [ ] **공통 서버**: 여러 정적 앱이 같은 외부 API(예: 오피넷)를 쓸 때 키를 대신 붙여 호출할 공통 서버를 둘지, 각 앱을 FE+BE+DB로 만들게 할지
+- [ ] **템플릿 이름의 고정 여부**: 프론트엔드 `gscode-app`, 백엔드 `app`, `kr.co.gscode.app`은 현재 기본값입니다. 프로젝트마다 고정할지는 플랫폼·CI 담당과 함께 정합니다.
 - [ ] **`frontend` → `fullstack` 전환 절차**: `type` 변경과 `backend/` 추가를 누가, 어떻게 하는지
 - [ ] **공개 범위 항목**: [기능 명세](../01-project/feature-spec.md)의 기준값은 "로그인한 사내 사용자 모두"라서 `gscode.yaml`에 이 항목을 둘지 정해야 합니다.
 - [ ] **샘플 검증 범위**: `frontend-sample`과 `fullstack-sample`에서 무엇을 증명할지, 규칙을 일부러 어긴 실패 샘플도 만들지

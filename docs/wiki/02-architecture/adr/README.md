@@ -16,3 +16,4 @@
 | [0002](0002-eks-based-deployment.md) | 사용자 앱을 EKS에 컨테이너로 배포한다 | 제안 |
 | [0003](0003-terraform-iac.md) | AWS 인프라를 Terraform으로 관리한다 | 제안 |
 | [0004](0004-shadcn-vue-ui.md) | 모든 프론트엔드의 UI를 shadcn-vue로 만든다 | 제안 |
+| [0005](0005-static-frontend-s3-cloudfront.md) | 사용자 앱의 프론트엔드를 OCI 아티팩트로 보관하고 S3·CloudFront로 배포한다 | 제안 |
