@@ -78,6 +78,18 @@ npx vitest run      # 단위 테스트
 npm run build       # 타입 체크 + 빌드
 ```
 
+## Backend 빌드 (공통)
+
+인증 서버(`auth`), 배포 플랫폼(`deployment/backend`), 운영 관리(`ops/backend`), 공통 모듈(`common/auth-token`)은 저장소 루트의 Gradle 멀티 프로젝트입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)). Gradle wrapper는 루트에 하나만 있습니다.
+
+```sh
+./gradlew build                  # 백엔드 전체: 컴파일 + ktlint + 테스트
+./gradlew :deployment:bootRun    # 모듈 하나 실행 (auth, deployment, ops)
+./gradlew :ops:ktlintFormat      # 모듈 하나 포맷
+```
+
+플러그인 버전, JDK 21, Kotlin 컴파일 옵션, ktlint 버전은 루트 `build.gradle.kts`에서만 바꿉니다.
+
 ## Backend (운영 관리 `ops/backend`)
 
 JDK 21, Docker, IntelliJ 실행 설정, 회사 네트워크(TLS 프록시) 대응은 [`ops/backend/README.md`](../../../ops/backend/README.md)를 참고합니다.

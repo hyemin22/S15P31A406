@@ -112,11 +112,11 @@ npm run build        # vue-tsc 타입 체크 + 프로덕션 빌드
 
 ### 완료 전 검사
 
-`ops/backend`에서 실행합니다.
+저장소 루트에서 실행합니다. 백엔드는 루트 Gradle 멀티 프로젝트입니다([ADR 0008](../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
 ```sh
-./gradlew ktlintFormat   # 포맷 자동 수정
-./gradlew build          # 컴파일 + ktlintCheck + 테스트
+./gradlew :ops:ktlintFormat   # 포맷 자동 수정
+./gradlew :ops:build          # 컴파일 + ktlintCheck + 테스트
 ```
 
 - Docker가 없으면 Testcontainers 통합 테스트는 건너뜁니다. 건너뛰었다면 MR에 적습니다.

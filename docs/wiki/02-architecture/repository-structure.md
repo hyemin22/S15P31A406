@@ -6,6 +6,11 @@
 
 ```text
 .
+├── settings.gradle.kts       # 백엔드 멀티 프로젝트: auth, deployment, ops, auth-token (ADR 0008) — 추가됨
+├── build.gradle.kts          #   플러그인 버전, JDK 21, Kotlin·ktlint·JUnit 공통 설정 — 추가됨
+├── gradlew, gradle/          #   Gradle wrapper (루트 하나) — 추가됨
+├── common/
+│   └── auth-token/           # 플랫폼 JWT 공통 모듈: 역할·클레임·검증·사용자 정보, 테스트용 토큰 발급기 — 추가됨
 ├── auth/                     # 인증 서버: SAML, JWT, Redis 세션 (포트 8082, Dockerfile 포함) — 추가됨
 ├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
 │   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
@@ -30,6 +35,8 @@
 ├── samples/                  # 샘플 대시보드 3종 (요구사항의 프로젝트 검증)
 └── docs/                     # 지식 저장소
 ```
+
+백엔드 모듈은 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew build`로 전체를, `./gradlew :deployment:bootRun`처럼 `:<모듈>:<태스크>`로 모듈 하나를 실행합니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
 
 `development-guardrail/`의 폴더별 역할과 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#가드레일-저장소-구조)에 있습니다.
 

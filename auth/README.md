@@ -65,12 +65,12 @@ dev/prod는 SAML을 활성화해야 기동할 수 있습니다. local/dev/prod �
 
 **인증서 생성, Spring 실행, 프론트 `npm run dev:https`, Azure 등록값과 콜백 구현은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md)를 따릅니다.**
 
-JDK 21·PostgreSQL 16·Redis와 로컬 HTTPS 인증서를 준비한 뒤 `auth/`에서 실행합니다.
+JDK 21·PostgreSQL 16·Redis와 로컬 HTTPS 인증서를 준비한 뒤 저장소 루트에서 실행합니다. 백엔드는 루트 Gradle 멀티 프로젝트입니다([ADR 0008](../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE = 'local'
 # AUTH_DB_URL, AUTH_DB_USERNAME, AUTH_DB_PASSWORD를 실행 환경에 주입
-.\gradlew.bat bootRun
+.\gradlew.bat :auth:bootRun
 ```
 
 주소는 `https://localhost:8082`입니다. 인증서는 기본적으로 저장소 루트 `.local-certs/`에서 읽습니다.
@@ -80,7 +80,7 @@ Spring은 `.env`를 자동으로 읽지 않습니다. 변수 목록은 `.env.exa
 
 ## Docker 실행
 
-저장소 루트에서 `docker build -t gscode-auth:local ./auth`로 빌드합니다.
+저장소 루트에서 `docker build -f auth/Dockerfile -t gscode-auth:local .`로 빌드합니다. 빌드 컨텍스트는 저장소 루트이고, 포함할 파일은 `auth/Dockerfile.dockerignore`가 정합니다.
 Java 21 JDK로 bootJar를 만들고 UID/GID 10001의 JRE 컨테이너로 실행합니다. 테스트는 이미지 빌드 전에 별도로 실행합니다.
 로컬에서는 `.local-certs`의 인증서를 읽기 전용 마운트합니다. DB 환경변수를 설정한 PowerShell에서:
 
@@ -141,7 +141,7 @@ DB·Redis 장애 시 인증·갱신을 우회 허용하지 않습니다. 갱신�
 ## 검증
 
 ```powershell
-.\gradlew.bat build
+.\gradlew.bat :auth:build
 ```
 
 Docker로 PostgreSQL 16과 Redis를 띄우는 Testcontainers 테스트이므로 Docker가 필요합니다.

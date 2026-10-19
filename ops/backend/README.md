@@ -5,7 +5,8 @@ GSCode 운영 관리 API(서비스 모니터링, 활용도 분석, 비활성 서
 - JIRA: S15P31A406-23 운영 관리 프로젝트 만들기
 - 스택: Kotlin 2.3, Spring Boot 4.1, Gradle Kotlin DSL, JDK 21
 - 구성: Spring Web MVC, Data JPA, Validation, Actuator + Prometheus, springdoc-openapi
-- 품질: ktlint (`./gradlew ktlintCheck`, `build`에 포함)
+- 품질: ktlint (`./gradlew :ops:ktlintCheck`, `build`에 포함)
+- 빌드: 저장소 루트의 Gradle 멀티 프로젝트입니다. 명령은 저장소 루트에서 `:ops:` 접두어로 실행합니다([ADR 0008](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 테스트: JUnit 5, Testcontainers(PostgreSQL 16)
 
 ## 요구 환경
@@ -18,7 +19,7 @@ GSCode 운영 관리 API(서비스 모니터링, 활용도 분석, 비활성 서
 처음 한 번 `.env.example`을 `.env`로 복사하고 `POSTGRES_PASSWORD`를 채웁니다. `.env`는 커밋하지 않습니다.
 
 ```sh
-./gradlew bootRun       # compose.yaml의 PostgreSQL 16을 자동으로 띄운 뒤 앱 실행
+./gradlew :ops:bootRun       # 저장소 루트에서. compose.yaml의 PostgreSQL 16을 자동으로 띄운 뒤 앱 실행
 ```
 
 IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 실행합니다(저장소의 `.run/ops-backend.run.xml`).
@@ -41,11 +42,18 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 | `/swagger-ui.html` | Swagger UI |
 | `/v3/api-docs` | OpenAPI 문서 |
 
+## 인증
+
+인증 서버가 발급한 플랫폼 JWT 검증을 연결해 두었습니다(공통 모듈 `common/auth-token`). 권한 규칙은 운영 관리 API를 만들 때 정하므로 지금은 모든 요청을 통과시킵니다.
+
+- `AUTH_JWT_PUBLIC_KEY_LOCATION`(그리고 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`)을 설정하면 `Authorization: Bearer` 토큰을 검증합니다. 유효하면 사용자 정보를 SecurityContext에 두고(`PlatformPrincipal.from(jwt)`로 회원 ID·역할을 읽음), 잘못된 토큰은 401로 막습니다.
+- 설정하지 않으면 토큰을 검증하지 않고 지금처럼 실행됩니다. 키 설명은 `.env.example`에 있습니다.
+
 ## 빌드·검사
 
 ```sh
-./gradlew build          # 컴파일 + ktlintCheck + 테스트
-./gradlew ktlintFormat   # Kotlin 포맷 자동 수정
+./gradlew :ops:build          # 컴파일 + ktlintCheck + 테스트
+./gradlew :ops:ktlintFormat   # Kotlin 포맷 자동 수정
 ```
 
 ## 회사 네트워크에서 다운로드가 막힐 때

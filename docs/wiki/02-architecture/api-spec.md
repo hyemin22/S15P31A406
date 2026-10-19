@@ -97,6 +97,7 @@
 - AUTH-03·04는 `POST`, 허용 목록과 일치하는 `Origin`, `X-CSRF-Protection: 1`을 요구합니다. 프론트는 `credentials: 'include'`를 사용하며 갱신 요청에 만료된 Bearer 토큰을 붙이지 않습니다.
 - 운영 쿠키는 `__Host-gscode_refresh`, HttpOnly, Secure, SameSite=Strict, Path=/, Domain 미지정입니다. 인증 호스트에 전송되며 refresh/logout에서만 인증에 사용합니다. 같은 HTTPS 사이트의 프론트·인증 서버 구성을 전제로 합니다. local 프로필도 동일한 Secure 쿠키를 사용합니다.
 - AUTH-04의 현재 구현은 플랫폼 세션 폐기와 쿠키 삭제(204)까지입니다. Azure AD SLO는 후속 작업이며, 다른 API 모듈도 세션 유효성 검사를 연동해야 즉시 폐기를 공유합니다.
+- 배포 플랫폼·운영 관리 API는 공통 모듈(`common/auth-token`)로 액세스 JWT의 서명·발급자·대상·만료·클레임만 검증하고 Redis 세션은 확인하지 않습니다. 만료·폐기 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
 - Redis/DB 저장소 장애 시 갱신·로그아웃·SSO 세션 생성은 503/ERR-AUTH-04입니다. 로그아웃 저장 실패를 성공으로 반환하지 않습니다. Bearer 인증은 저장소 검사가 불가능하면 거절합니다.
 - AUTH-01은 SAML 설정이 비활성일 때 503/ERR-AUTH-04를 반환합니다. 등록되지 않은 출처·CSRF 검사 실패는 403/ERR-COMMON-03, 무효·만료·재사용 리프레시와 무효 JWT는 401/ERR-AUTH-03입니다.
 - 사용자·역할 관리 API와 동적 CORS 등록은 이 변경에 포함하지 않습니다. 상세 설정은 [auth/README.md](../../../auth/README.md)를 참고합니다.
