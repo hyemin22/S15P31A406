@@ -1,0 +1,100 @@
+package kr.co.gscode.deployment.project.domain
+
+import jakarta.persistence.CascadeType
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.FetchType
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
+import jakarta.persistence.OneToMany
+import jakarta.persistence.Table
+import kr.co.gscode.deployment.datasource.domain.DataSource
+import kr.co.gscode.deployment.member.domain.Member
+import kr.co.gscode.deployment.template.domain.Template
+import org.hibernate.annotations.Generated
+import org.hibernate.annotations.JdbcType
+import org.hibernate.dialect.type.PostgreSQLEnumJdbcType
+import org.hibernate.generator.EventType
+import java.time.OffsetDateTime
+
+/** 앱(프로젝트)입니다. ERD와 테이블 이름은 `app`이고, API에서는 프로젝트라고 부릅니다. */
+@Entity
+@Table(name = "app")
+class App(
+    @Column(nullable = false)
+    val name: String,
+    @Column(nullable = false)
+    val domain: String,
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(nullable = false)
+    val type: AppType,
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(nullable = false)
+    val category: AppCategory,
+    val description: String?,
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "owner_id")
+    val owner: Member,
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "template_id")
+    val template: Template,
+) {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "app_id")
+    var id: Long? = null
+
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(nullable = false)
+    var status: AppStatus = AppStatus.DEVELOPING
+
+    /** 저장소를 연결하기 전에는 비어 있습니다. */
+    @Column(name = "repo_url")
+    var repoUrl: String? = null
+
+    @Column(name = "deploy_image_name")
+    var deployImageName: String? = null
+
+    @Column(name = "develop_image_name")
+    var developImageName: String? = null
+
+    @Column(name = "last_accessed_at")
+    var lastAccessedAt: OffsetDateTime? = null
+
+    @Column(name = "expires_at")
+    var expiresAt: OffsetDateTime? = null
+
+    /** DB 기본값으로 정해지고, 저장한 뒤 다시 읽어 옵니다. */
+    @Generated(event = [EventType.INSERT])
+    @Column(name = "created_at", insertable = false, updatable = false)
+    var createdAt: OffsetDateTime? = null
+
+    /** DB 기본값과 수정 트리거로 정해집니다. */
+    @Generated(event = [EventType.INSERT, EventType.UPDATE])
+    @Column(name = "updated_at", insertable = false, updatable = false)
+    var updatedAt: OffsetDateTime? = null
+
+    @OneToMany(mappedBy = "app", cascade = [CascadeType.ALL], orphanRemoval = true)
+    val dataSources: MutableList<AppDataSource> = mutableListOf()
+
+    /** 등록할 때 고른 데이터 소스입니다. 운영 데이터 권한은 공개 배포 승인 때 따로 부여합니다. */
+    fun addDataSource(dataSource: DataSource) {
+        dataSources.add(AppDataSource(this, dataSource))
+    }
+}
+
+/** 배포 방식과 앱 데이터 저장 방법입니다. 뜻은 docs/wiki/02-architecture/erd.md의 「앱 타입」을 봅니다. */
+enum class AppType { STATIC_WEBSITE, FE_ONLY, FE_BE, FE_BE_DB }
+
+enum class AppCategory { DASHBOARD, ETC }
+
+/** 앱의 생애 단계입니다. 폐기(DISPOSED)된 앱은 이름·도메인 중복 검사와 1인당 개수에서 빠집니다. */
+enum class AppStatus { DEVELOPING, OPERATING, STOPPED, ARCHIVED, DISPOSED }

@@ -1,0 +1,103 @@
+package kr.co.gscode.deployment.project.dto
+
+import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.global.config.ServiceAddressProperties
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.AppCategory
+import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.domain.AppType
+import java.time.OffsetDateTime
+
+/** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
+data class ProjectDetailResponse(
+    val projectId: Long,
+    val name: String,
+    val domain: String,
+    val type: AppType,
+    val category: AppCategory,
+    val description: String?,
+    val status: AppStatus,
+    val owner: Owner,
+    val template: TemplateSummary,
+    val dataSources: List<DataSourceSummary>,
+    val repoUrl: String?,
+    val serviceUrl: String,
+    val devServiceUrl: String,
+    val deployImageName: String?,
+    val developImageName: String?,
+    val createdAt: OffsetDateTime,
+    val updatedAt: OffsetDateTime,
+) {
+    data class Owner(
+        val memberId: Long,
+        val name: String,
+    )
+
+    data class TemplateSummary(
+        val templateId: Long,
+        val name: String,
+    )
+
+    /** `grantedAt`은 운영 데이터 접근 권한을 받기 전까지 null입니다. */
+    data class DataSourceSummary(
+        val dataSourceId: Long,
+        val displayName: String,
+        val target: DataSourceTarget,
+        val grantedAt: OffsetDateTime?,
+    )
+
+    companion object {
+        fun of(
+            app: App,
+            addresses: ServiceAddressProperties,
+        ) = ProjectDetailResponse(
+            projectId = checkNotNull(app.id),
+            name = app.name,
+            domain = app.domain,
+            type = app.type,
+            category = app.category,
+            description = app.description,
+            status = app.status,
+            owner = Owner(app.owner.id, app.owner.name),
+            template = TemplateSummary(app.template.id, app.template.name),
+            dataSources =
+                app.dataSources.map {
+                    DataSourceSummary(it.dataSource.id, it.dataSource.displayName, it.dataSource.target, it.grantedAt)
+                },
+            repoUrl = app.repoUrl,
+            serviceUrl = addresses.serviceUrl(app.domain),
+            devServiceUrl = addresses.devServiceUrl(app.domain),
+            deployImageName = app.deployImageName,
+            developImageName = app.developImageName,
+            createdAt = checkNotNull(app.createdAt),
+            updatedAt = checkNotNull(app.updatedAt),
+        )
+    }
+}
+
+/**
+ * 도메인 사용 가능 여부(PROJ-03)입니다.
+ * 쓸 수 없으면 `reason`에 이유를 담고, 형식이 틀리면 서비스 주소는 null입니다.
+ */
+data class DomainCheckResponse(
+    val domain: String,
+    val available: Boolean,
+    val reason: DomainUnavailableReason?,
+    val serviceUrl: String?,
+    val devServiceUrl: String?,
+) {
+    companion object {
+        fun invalidFormat(domain: String) = DomainCheckResponse(domain, false, DomainUnavailableReason.INVALID_FORMAT, null, null)
+    }
+}
+
+enum class DomainUnavailableReason {
+    /** 영문 소문자·숫자·하이픈 3~30자 규칙을 어겼습니다. */
+    INVALID_FORMAT,
+
+    /** 플랫폼이 쓰는 이름이거나 `-dev`로 끝납니다. */
+    RESERVED,
+
+    /** 폐기되지 않은 다른 프로젝트가 쓰고 있습니다. */
+    DUPLICATED,
+}

@@ -106,9 +106,9 @@
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&page={}&size={}` | 로그인 | 필수 | | 프로젝트 카드 목록(이름, 분류, 담당 현업자, 상태)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·현재 버전·서비스 주소(`{프로젝트명}.gscode.co.kr`)를 조회한다. |
-| PROJ-03 | 프로젝트 이름 중복 확인 | GET | `/api/v1/projects/name-check?name={}` | 로그인 | 필수 | `check_project_name` | 이름 형식(영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작)과 중복 여부를 확인한다. |
-| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·설명·분류·데이터 소스·템플릿으로 프로젝트를 등록한다. 이름이 중복되면 409, 현업자 1인당 최대 5개. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}-dev.gscode.co.kr`)를 조회한다. |
+| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
+| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | | 설명·분류·데이터 소스를 수정한다. |
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
 | PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}` | 로그인 | 선택 | `search_similar_projects` | 키워드·분류로 유사 프로젝트를 검색한다. 기획 스킬(MCP)도 같은 API를 호출한다. |
@@ -227,8 +227,11 @@
 | ERR-USER-02 | 400 | 지원하지 않는 역할입니다. | role 값은 DEVELOPER, REVIEWER, ADMIN 중 하나여야 합니다. |
 | ERR-USER-03 | 404 | 요청한 개인 액세스 토큰을 찾을 수 없습니다. | tokenId에 해당하는 내 토큰이 없습니다. |
 | ERR-PROJ-01 | 404 | 요청한 프로젝트를 찾을 수 없습니다. | projectId에 해당하는 프로젝트가 없습니다. |
-| ERR-PROJ-02 | 409 | 이미 사용 중인 프로젝트 이름입니다. | 프로젝트 이름은 플랫폼 전체에서 중복될 수 없습니다. |
-| ERR-PROJ-03 | 404 | 요청한 템플릿을 찾을 수 없습니다. | templateId에 해당하는 템플릿이 없습니다. |
+| ERR-PROJ-02 | 409 | 이미 사용 중인 프로젝트 이름입니다. | 프로젝트 이름은 폐기되지 않은 프로젝트끼리 중복될 수 없습니다. |
+| ERR-PROJ-03 | 404 | 요청한 템플릿을 찾을 수 없습니다. | templateId에 해당하는 템플릿이 없거나 지원이 끝났습니다(`DEPRECATED`). |
+| ERR-PROJ-04 | 409 | 이미 사용 중인 도메인입니다. | 도메인은 폐기되지 않은 프로젝트끼리 중복될 수 없습니다. |
+| ERR-PROJ-05 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | dataSourceIds 중 없는 데이터 소스가 있습니다. |
+| ERR-PROJ-06 | 409 | 프로젝트는 1인당 최대 5개까지 등록할 수 있습니다. | 폐기되지 않은 내 프로젝트가 이미 5개입니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | Fork 또는 저장소 연결은 프로젝트당 1회만 가능합니다. |

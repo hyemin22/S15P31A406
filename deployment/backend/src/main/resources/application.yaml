@@ -18,6 +18,11 @@ spring:
 server:
   port: 8080
 
+gscode:
+  service:
+    # 사용자 앱 서비스 주소의 기본 도메인. 공개 {domain}.{base-domain}, 개발 {domain}-dev.{base-domain}
+    base-domain: ${SERVICE_BASE_DOMAIN:gscode.co.kr}
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
