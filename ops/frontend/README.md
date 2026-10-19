@@ -50,10 +50,15 @@ src/
 └── main.ts         # main.css, Pinia, Router 등록
 ```
 
-| 경로 | 화면 |
-| --- | --- |
-| `/services` | OPS-01 운영 현황 (`/`는 여기로 이동) |
-| `/services/:projectId` | OPS-02 서비스 상세 |
-| `/services/inactive` | OPS-03 비활성 서비스 |
+화면별 경로와 view는 [아키텍처 개요 §4](docs/architecture/overview.md#4-화면과-api)에 있습니다.
 
-색·크기는 GSCode 디자인(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 쓰고 색상값을 직접 쓰지 않습니다.
+## 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| [ops/AGENTS.md](../AGENTS.md) | AI 에이전트 진입점, 완료 전 검사 명령 (FE·BE 공통) |
+| [아키텍처 개요](docs/architecture/overview.md) | 폴더 구조, 폴더별 책임, 의존 방향, 화면–view 대응 |
+| [코드 컨벤션](docs/conventions/code.md) | 컴포넌트·스타일·상태 관리·TypeScript·테스트 규칙 |
+| [API 연동 규칙](docs/conventions/api.md) | 호출 위치, 응답 타입, 오류 표시, 상태 변경 요청 |
+| [환경 변수 규칙](docs/conventions/environment.md) | `OPS_`·`VITE_` 차이, `.env` 역할 |
+| [문서 작성 규칙](docs/conventions/documentation.md) | 어떤 내용을 어느 문서에 쓰는지 |
