@@ -38,6 +38,14 @@ gscode:
     token: ${GITLAB_TOKEN:}
     # Fork한 앱 저장소를 만들 네임스페이스(그룹 경로). 비우면 토큰 계정의 개인 네임스페이스에 만듭니다.
     fork-namespace: ${GITLAB_FORK_NAMESPACE:}
+  jenkins:
+    # 플랫폼이 파이프라인을 실행할 Jenkins(infra/jenkins). API 토큰은 gscode-platform 계정으로 발급해 Secret 또는 로컬 .env로만 넣습니다.
+    base-url: ${JENKINS_BASE_URL:}
+    username: ${JENKINS_USERNAME:gscode-platform}
+    api-token: ${JENKINS_API_TOKEN:}
+    pipeline-job: ${JENKINS_PIPELINE_JOB:gscode-pipeline}
+    # Jenkins가 웹훅(HOOK-01)을 보낼 때 X-GSCode-Webhook-Token 헤더에 담는 값. 비우면 웹훅을 모두 거절합니다.
+    webhook-token: ${JENKINS_WEBHOOK_TOKEN:}
 
 springdoc:
   swagger-ui:
