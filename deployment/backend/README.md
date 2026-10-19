@@ -23,6 +23,20 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | `/actuator/prometheus` | Prometheus 메트릭 |
 | `/swagger-ui.html` | Swagger UI |
 
+## GitLab 연동
+
+저장소 Fork(REPO-01)·연결(REPO-02)·브랜치 조회(REPO-04)는 GitLab API를 부릅니다. 설정은 환경 변수로 넣습니다.
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `GITLAB_BASE_URL` | GitLab 주소 (예: `https://lab.ssafy.com`) |
+| `GITLAB_TOKEN` | 템플릿 저장소 읽기와 Fork 권한이 있는 토큰(봇 계정 PAT 또는 그룹 토큰) |
+| `GITLAB_FORK_NAMESPACE` | Fork한 앱 저장소를 만들 그룹 경로. 비우면 토큰 계정의 개인 네임스페이스 |
+
+- 로컬에서는 `deployment/backend/.env`(커밋 금지)에 넣으면 앱이 읽습니다. **값이 있는 키만** 적습니다. `DB_URL=`처럼 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
+- 설정이 없으면 GitLab을 부르는 API는 ERR-COMMON-07(502)로 응답합니다. 나머지 API는 그대로 쓸 수 있습니다.
+- 저장소 주소(`app.repo_url`)는 Base URL을 뺀 경로(`group/project`)로 저장합니다. 템플릿 주소(`template.repo_url`)는 전체 URL과 경로를 모두 씁니다.
+
 ## 임시 인증 (local·test 프로필)
 
 인증 서버가 플랫폼 JWT를 발급하기 전까지, local·test 프로필에서는 `X-Member-Id` 헤더의 값을 로그인한 회원 ID로 씁니다.

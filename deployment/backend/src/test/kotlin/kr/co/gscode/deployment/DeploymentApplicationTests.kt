@@ -5,9 +5,6 @@ import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Import
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import tools.jackson.databind.json.JsonMapper
@@ -16,9 +13,7 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-@Import(TestcontainersConfiguration::class)
-@SpringBootTest
-@AutoConfigureMockMvc
+@IntegrationTest
 class DeploymentApplicationTests(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jsonMapper: JsonMapper,

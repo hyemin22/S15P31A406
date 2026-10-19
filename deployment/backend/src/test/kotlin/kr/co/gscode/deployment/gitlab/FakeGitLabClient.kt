@@ -1,0 +1,96 @@
+package kr.co.gscode.deployment.gitlab
+
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import java.time.OffsetDateTime
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+
+/** 통합 테스트용 GitLab입니다. 저장소와 브랜치를 메모리에 두고, Fork 요청을 기록합니다. */
+class FakeGitLabClient : GitLabClient {
+    private val projects = ConcurrentHashMap<String, GitLabProject>()
+    private val branches = ConcurrentHashMap<String, List<GitLabBranch>>()
+    private val nextId = AtomicLong(1000)
+    val forkRequests = CopyOnWriteArrayList<ForkRequest>()
+
+    fun reset() {
+        projects.clear()
+        branches.clear()
+        forkRequests.clear()
+    }
+
+    fun addProject(
+        path: String,
+        branches: List<GitLabBranch> = emptyList(),
+    ): GitLabProject {
+        val project =
+            GitLabProject(
+                id = nextId.incrementAndGet(),
+                pathWithNamespace = path,
+                defaultBranch = branches.firstOrNull { it.isDefault }?.name ?: "main",
+                webUrl = "https://gitlab.example.com/$path",
+                httpUrlToRepo = "https://gitlab.example.com/$path.git",
+            )
+        projects[path.lowercase()] = project
+        this.branches[path.lowercase()] = branches
+        return project
+    }
+
+    override fun findProject(path: String): GitLabProject? = projects[path.lowercase()]
+
+    override fun forkProject(
+        sourceProjectId: Long,
+        name: String,
+        path: String,
+        namespacePath: String?,
+    ): GitLabProject {
+        check(projects.values.any { it.id == sourceProjectId }) { "Fork할 저장소가 없습니다: $sourceProjectId" }
+        val target = "${namespacePath ?: TOKEN_OWNER_NAMESPACE}/$path"
+        if (projects.containsKey(target.lowercase())) throw BusinessException(ErrorCode.REPO_PATH_DUPLICATED)
+        forkRequests.add(ForkRequest(sourceProjectId, name, path, namespacePath))
+        return addProject(target)
+    }
+
+    override fun listBranches(projectPath: String): List<GitLabBranch>? =
+        if (projects.containsKey(projectPath.lowercase())) branches[projectPath.lowercase()].orEmpty() else null
+
+    data class ForkRequest(
+        val sourceProjectId: Long,
+        val name: String,
+        val path: String,
+        val namespacePath: String?,
+    )
+
+    companion object {
+        const val TOKEN_OWNER_NAMESPACE = "platform-bot"
+
+        fun branch(
+            name: String,
+            committedAt: String,
+            isDefault: Boolean = false,
+        ) = GitLabBranch(
+            name = name,
+            isDefault = isDefault,
+            isProtected = isDefault,
+            commit =
+                GitLabCommit(
+                    id = "$name-0123456789abcdef",
+                    shortId = "$name-0123",
+                    title = "$name 최근 커밋",
+                    authorName = "개발자",
+                    committedDate = OffsetDateTime.parse(committedAt),
+                ),
+        )
+    }
+}
+
+@TestConfiguration(proxyBeanMethods = false)
+class FakeGitLabConfiguration {
+    @Bean
+    @Primary
+    fun fakeGitLabClient(): FakeGitLabClient = FakeGitLabClient()
+}

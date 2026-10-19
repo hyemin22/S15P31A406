@@ -135,10 +135,10 @@
 | TMPL-01 | 템플릿 목록 조회 | GET | `/api/v1/templates` | 로그인 | 필수 | `list_templates` | 표준 프로젝트 템플릿 목록과 설명을 조회한다. |
 | TMPL-02 | 템플릿 상세 조회 | GET | `/api/v1/templates/{templateId}` | 로그인 | 필수 | `get_template` | 저장소 주소, 포함된 AGENTS.md·표준 아키텍처·샘플 코드 요약을 조회한다. |
 | TMPL-03 | 템플릿 추천 | POST | `/api/v1/templates/recommend` | 로그인 | 선택 | `recommend_template` | 기획 결과(데이터 소스, 화면 유형 등)를 받아 규칙에 따라 템플릿을 추천한다. |
-| REPO-01 | 템플릿 저장소 Fork | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_project` | 템플릿 저장소를 GitLab API로 Fork하고 담당 현업자에게 Maintainer 권한을 준다. 최초 1회만 호출한다. |
-| REPO-02 | 기존 저장소 연결 | POST | `/api/v1/projects/{projectId}/repository/link` | 소유자, 관리자 | 필수 | | 이미 있는 GitLab 저장소를 프로젝트에 연결한다. |
+| REPO-01 | 템플릿 저장소 Fork | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_project` | 프로젝트 템플릿(`template.repo_url`)의 저장소를 GitLab API로 Fork해 앱 저장소를 만든다. 저장소 경로는 프로젝트 도메인이고, `GITLAB_FORK_NAMESPACE` 그룹(없으면 플랫폼 토큰 계정)에 만든다. 최초 1회만 호출한다. 담당 현업자에게 Maintainer 권한을 주는 것은 회원과 GitLab 계정 연결이 정해진 뒤 구현한다. |
+| REPO-02 | 기존 저장소 연결 | POST | `/api/v1/projects/{projectId}/repository/link` | 소유자, 관리자 | 필수 | | 이미 있는 GitLab 저장소를 프로젝트에 연결한다. `repoUrl`에 전체 URL(`https://{GitLab}/group/project`)이나 `group/project`를 받고, 플랫폼 계정이 읽을 수 있는지 확인한 뒤 경로로 저장한다. |
 | REPO-03 | 저장소·클론 정보 조회 | GET | `/api/v1/projects/{projectId}/repository` | 로그인 | 선택 | `get_clone_info` | 저장소 주소, 기본 브랜치, 클론 명령을 조회한다. |
-| REPO-04 | 브랜치 목록 조회 | GET | `/api/v1/projects/{projectId}/repository/branches` | 소유자, 관리자 | 필수 | `list_branches` | 배포 요청 시 고를 브랜치와 최근 커밋 목록을 GitLab에서 읽어 온다. |
+| REPO-04 | 브랜치 목록 조회 | GET | `/api/v1/projects/{projectId}/repository/branches` | 소유자, 관리자 | 필수 | `list_branches` | 배포 요청 시 고를 브랜치와 각 브랜치의 최근 커밋을 GitLab에서 바로 읽어 온다. 기본 브랜치를 맨 앞에, 나머지는 최근 커밋 순으로 최대 100개를 준다. |
 
 ### 개발 가이드·플러그인
 
@@ -252,6 +252,7 @@
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | Fork 또는 저장소 연결은 프로젝트당 1회만 가능합니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |
+| ERR-REPO-04 | 409 | GitLab에 같은 경로의 저장소가 이미 있습니다. | Fork할 네임스페이스에 프로젝트 도메인과 같은 경로의 저장소가 있습니다. |
 | ERR-DEP-01 | 404 | 요청한 배포 요청을 찾을 수 없습니다. | deploymentId에 해당하는 배포 요청이 없습니다. |
 | ERR-DEP-02 | 404 | 요청한 브랜치 또는 커밋을 찾을 수 없습니다. | GitLab 저장소에 해당 브랜치나 커밋이 없습니다. |
 | ERR-DEP-03 | 409 | 이미 진행 중인 배포 요청이 있습니다. | 같은 프로젝트·같은 유형의 배포가 끝난 뒤 다시 요청해야 합니다. |

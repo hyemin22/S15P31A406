@@ -1,14 +1,11 @@
 package kr.co.gscode.deployment.project
 
-import kr.co.gscode.deployment.TestcontainersConfiguration
+import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider.Companion.MEMBER_ID_HEADER
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -22,9 +19,7 @@ import kotlin.test.assertEquals
  * 같은 요청이 동시에 들어와도 중복 등록과 1인당 개수 초과가 생기지 않는지 확인합니다.
  * 요청마다 트랜잭션을 커밋해야 하므로 테스트 트랜잭션을 쓰지 않고, 끝나면 데이터를 지웁니다.
  */
-@Import(TestcontainersConfiguration::class)
-@SpringBootTest
-@AutoConfigureMockMvc
+@IntegrationTest
 class ProjectConcurrencyTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,

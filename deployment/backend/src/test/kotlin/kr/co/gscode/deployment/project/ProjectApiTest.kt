@@ -1,13 +1,10 @@
 package kr.co.gscode.deployment.project
 
-import kr.co.gscode.deployment.TestcontainersConfiguration
+import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider.Companion.MEMBER_ID_HEADER
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -20,9 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** PROJ-02·03·04 통합 테스트입니다. 테스트마다 트랜잭션을 되돌려 DB를 비웁니다. */
-@Import(TestcontainersConfiguration::class)
-@SpringBootTest
-@AutoConfigureMockMvc
+@IntegrationTest
 @Transactional
 class ProjectApiTest(
     @Autowired private val mockMvc: MockMvc,
