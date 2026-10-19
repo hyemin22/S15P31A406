@@ -36,17 +36,21 @@ npm run dev          # http://localhost:5173
 ```text
 src/
 ├── __tests__/      # 단위 테스트
-├── assets/main.css # Pretendard, Tailwind CSS, shadcn-vue 테마(CSS 변수)
-├── components/ui/  # shadcn-vue 컴포넌트 (CLI로 추가: npx shadcn-vue@latest add <이름>)
-├── lib/utils.ts    # cn() 클래스 병합 유틸
+├── api/            # API 호출 함수와 응답 타입 (백엔드 구현 전까지 표본 데이터 반환)
+├── assets/main.css # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
+├── components/
+│   ├── ui/         # shadcn-vue 컴포넌트 (CLI로 추가: npx shadcn-vue@latest add <이름>)
+│   ├── layout/     # 공통 레이아웃 (헤더, 왼쪽 메뉴)
+│   └── common/     # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목)
+├── lib/            # cn() 클래스 병합, 숫자·날짜 포맷
 ├── router/         # Vue Router 설정
 ├── stores/         # Pinia 스토어 (useXxxStore, 필요할 때 추가)
-├── views/          # 라우트 단위 화면 (PascalCase.vue)
+├── views/          # 라우트 단위 화면 (XxxView.vue)
 ├── App.vue
 └── main.ts         # main.css, Pinia, Router 등록
 ```
 
-공통 레이아웃은 S15P31A406-25에서 추가합니다.
+화면별 경로와 view는 [아키텍처 개요 §4](docs/architecture/overview.md#4-화면과-api)에 있습니다.
 
 ## 문서
 

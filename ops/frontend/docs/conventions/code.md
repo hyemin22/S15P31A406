@@ -29,14 +29,14 @@ const emit = defineEmits<{
 ```
 
 - **양방향 바인딩**은 `defineModel()`을 씁니다. props를 직접 바꾸지 않습니다.
-- **크기**: 템플릿이 한 화면에 들어오지 않을 만큼 길어지면 `components/<feature>/`로 나눕니다. 나눌 때는 재사용보다 이름으로 의미가 드러나는지를 기준으로 합니다.
+- **나누는 기준**: 두 화면 이상에서 쓸 때만 `components/common/`으로 뺍니다. 화면 하나에서만 쓰는 대화상자·차트는 view가 길어지더라도 그 안에 둡니다. 한 곳에서만 쓰는 컴포넌트는 파일과 props만 늘리고 읽을 곳을 흩어 놓기 때문입니다.
 
 ---
 
 ## 2. UI와 스타일
 
 - **shadcn-vue만 씁니다**([ADR 0004](../../../../docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)). 필요한 컴포넌트는 이 디렉터리에서 `npx shadcn-vue@latest add <이름>`으로 추가합니다.
-- **`components/ui/`는 되도록 고치지 않습니다.** 모양을 바꾸려면 사용하는 쪽에서 `class`를 넘기거나 `components/<feature>/`에서 감쌉니다. 꼭 고쳐야 하면 MR에 이유를 적습니다. CLI로 다시 추가하면 수정이 덮어쓰이기 때문입니다.
+- **`components/ui/`는 되도록 고치지 않습니다.** 모양을 바꾸려면 사용하는 쪽에서 `class`를 넘기거나 `components/common/`에서 감쌉니다. 디자인의 버튼 크기 사다리처럼 모든 화면에 적용되는 값만 `components/ui/`에서 직접 고칩니다(현재 `button`의 size). 꼭 고쳐야 하면 MR에 이유를 적습니다. CLI로 다시 추가하면 수정이 덮어쓰이기 때문입니다.
 - **스타일은 Tailwind CSS 유틸리티 클래스로 씁니다.** `<style>` 블록은 Tailwind로 표현할 수 없을 때만 `scoped`로 씁니다.
 - **색은 테마 변수로만 씁니다.** `bg-primary`, `text-muted-foreground`, `border-destructive`처럼 `assets/main.css`의 변수를 쓰고, `bg-[#1a2b3c]`, `text-red-500` 같은 고정 색은 쓰지 않습니다. 다크 모드와 디자인 변경을 한 곳에서 맞추기 위해서입니다.
 - **클래스 병합**은 `cn()`(`@/lib/utils`)을 씁니다. 문자열 이어 붙이기로 조건부 클래스를 만들지 않습니다.

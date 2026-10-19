@@ -8,21 +8,23 @@
 src/
 ├── main.ts              # 앱 생성, main.css·Pinia·Router 등록
 ├── App.vue              # 최상위 컴포넌트 (RouterView)
-├── assets/main.css      # Pretendard, Tailwind CSS, shadcn-vue 테마(CSS 변수)
+├── assets/main.css      # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
 ├── router/              # 라우트 정의
 ├── views/               # 라우트 단위 화면 (XxxView.vue)
 ├── components/
 │   ├── ui/              # shadcn-vue CLI가 생성한 컴포넌트
-│   └── <feature>/       # 화면 여러 곳에서 쓰는 조합 컴포넌트 (필요할 때 만든다)
+│   ├── layout/          # 공통 레이아웃 (헤더, 왼쪽 메뉴)
+│   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목)
 ├── composables/         # useXxx.ts: 화면 로직, 서버 데이터 조회 (필요할 때 만든다)
-├── api/                 # API 호출 함수와 응답 타입 (첫 API 연동 때 만든다)
+├── api/                 # API 호출 함수와 응답 타입 (백엔드 구현 전까지 표본 데이터 반환)
 ├── stores/              # Pinia 스토어 useXxxStore (필요할 때 만든다)
-├── lib/utils.ts         # cn() 등 UI 무관 유틸
+├── lib/                 # cn() 클래스 병합, 숫자·날짜 포맷 등 UI 무관 유틸
 └── __tests__/           # 단위 테스트
 ```
 
 - 폴더는 필요해질 때 만듭니다. 빈 폴더와 빈 파일을 미리 만들지 않습니다.
-- `<feature>` 이름은 영어 단수형 kebab-case로 씁니다(예: `service`, `lifecycle`). 백엔드 도메인 패키지 이름과 맞춥니다.
+- **컴포넌트는 두 화면 이상에서 쓸 때만 `components/common/`으로 뺍니다.** 화면 하나에서만 쓰는 UI(대화상자, 차트 등)는 그 view 안에 둡니다.
+- 한 도메인의 컴포넌트가 여러 개 쌓이면 `components/<feature>/`(영어 단수형 kebab-case, 예: `service`, `lifecycle`)로 묶습니다. 이름은 백엔드 도메인 패키지와 맞춥니다.
 - import는 `@/` 별칭(`src/`)을 씁니다. 상위 폴더로 올라가는 상대 경로(`../../`)는 쓰지 않습니다.
 
 ---
@@ -33,7 +35,8 @@ src/
 | --- | --- | --- |
 | `views/` | 라우트 하나에 대응하는 화면. 데이터를 불러오고 하위 컴포넌트에 넘깁니다. | API를 직접 호출하지 않고 `composables/` 또는 `api/`의 함수를 씁니다. |
 | `components/ui/` | shadcn-vue 기본 컴포넌트 | 운영 관리 도메인을 모릅니다. API·스토어·라우터를 import하지 않습니다. |
-| `components/<feature>/` | shadcn-vue를 조합한 도메인 컴포넌트(예: 서비스 상태 배지) | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다. |
+| `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. |
+| `components/common/` | shadcn-vue를 조합한, 여러 화면에서 쓰는 컴포넌트 | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다. |
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |
 | `stores/` | 여러 화면이 함께 쓰는 클라이언트 상태(예: 로그인 사용자) | 화면 하나에서만 쓰는 상태와 서버 데이터 사본은 두지 않습니다. |
@@ -44,7 +47,7 @@ src/
 ## 3. 의존 방향
 
 ```text
-views → components/<feature> → components/ui
+views → components/layout, components/common → components/ui
   ↓
 composables → api
   ↓
@@ -58,18 +61,20 @@ stores
 
 ## 4. 화면과 API
 
-화면 기획은 [화면 설계](../../../../docs/wiki/01-project/screens.md), API는 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)가 기준입니다. 화면을 구현하면 아래 표의 view 칸을 채웁니다.
+화면 기획은 [화면 설계](../../../../docs/wiki/01-project/screens.md), API는 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)가 기준입니다. 화면을 추가하면 아래 표에 경로와 view를 적습니다. 백엔드 API가 생기기 전까지 `api/`는 디자인 프로토타입과 같은 표본 데이터를 돌려줍니다.
 
-| 화면 ID | 화면 | 권한 | 주요 API | view |
-| --- | --- | --- | --- | --- |
-| OPS-01 | 운영 현황 | 관리자 | OPS-01, OPS-02, OPS-03, OPS-04, OPS-05 | 미구현 |
-| OPS-02 | 서비스 상세 | 관리자 | OPS-02~08 | 미구현 |
-| OPS-03 | 비활성 서비스 | 관리자 | LC-01~04 | 미구현 |
+| 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
+| --- | --- | --- | --- | --- | --- |
+| OPS-01 | 운영 현황 | 관리자 | OPS-01, OPS-02, OPS-03, OPS-04, OPS-05 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
+| OPS-02 | 서비스 상세 | 관리자 | OPS-02~08 | `/services/:projectId` | `ServiceDetailView.vue` |
+| OPS-03 | 비활성 서비스 | 관리자 | LC-01~04 | `/services/inactive` | `InactiveServiceView.vue` |
+
+- 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다.
 
 ---
 
 ## 미결 사항
 
 - 감사 로그(ADM-03, AUDIT-01) 화면을 운영 관리와 배포 플랫폼 중 어디에 둘지 정해지지 않았습니다.
-- 공통 레이아웃(헤더, 메뉴, 상태 띠)의 위치와 구조: S15P31A406-25에서 정합니다.
+- 헤더의 알림·사용자 메뉴: 인증(S15P31A406-28) 구현 때 추가합니다.
 - 로그인·권한에 따른 라우트 처리: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.

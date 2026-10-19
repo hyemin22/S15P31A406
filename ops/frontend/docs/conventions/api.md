@@ -77,4 +77,4 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 
 - **HTTP 클라이언트**: `fetch`를 감싸 쓸지 별도 라이브러리를 쓸지 정하지 않았습니다. 라이브러리를 추가하면 ADR이 필요합니다(루트 AGENTS.md의 기술 스택 규칙).
 - **인증 토큰 전달과 401 처리**: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.
-- **알림(토스트) 컴포넌트**: 공통 레이아웃(S15P31A406-25)과 함께 정합니다.
+- **알림(토스트) 컴포넌트**: 상태 변경 API를 처음 연동할 때 정합니다.
