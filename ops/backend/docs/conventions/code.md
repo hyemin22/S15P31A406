@@ -19,11 +19,11 @@
 
 ```kotlin
 data class ServiceStopRequest(
-    @field:NotBlank
-    val reason: String?,
-    val notifyOwner: Boolean?,
+  @field:NotBlank
+  val reason: String?,
+  val notifyOwner: Boolean?,
 ) {
-    fun shouldNotifyOwner(): Boolean = notifyOwner == true
+  fun shouldNotifyOwner(): Boolean = notifyOwner == true
 }
 ```
 
@@ -74,7 +74,7 @@ data class ServiceStopRequest(
 
 ```kotlin
 class ServiceHealthChecker {
-    private val log = LoggerFactory.getLogger(javaClass)
+  private val log = LoggerFactory.getLogger(javaClass)
 }
 ```
 
@@ -159,7 +159,9 @@ fun stop(projectId: Long, request: ServiceStopRequest) { ... }
   - 테이블·인덱스: `CREATE ... IF NOT EXISTS`
   - 컬럼 추가: `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
   - 외래키: `DROP CONSTRAINT IF EXISTS` 다음 줄에 `ADD CONSTRAINT` (PostgreSQL은 `ADD CONSTRAINT IF NOT EXISTS`를 지원하지 않습니다)
-  - Spring은 세미콜론(`;`)으로 문장을 나누므로, 문자열 안에 세미콜론을 쓰지 않습니다. `DO $$ ... $$` 블록도 쓰지 않습니다.
+  - ENUM 타입: `CREATE TYPE`은 `IF NOT EXISTS`가 없으므로 `DO $$ ... EXCEPTION WHEN duplicate_object THEN NULL; END $$`로 감쌉니다. 값을 추가할 때는 `ALTER TYPE ... ADD VALUE IF NOT EXISTS`를 씁니다.
+  - 트리거: `CREATE OR REPLACE FUNCTION` 다음에 `DROP TRIGGER IF EXISTS`, `CREATE TRIGGER` 순서로 씁니다.
+  - 문장 구분자는 세미콜론이 아니라 `@@`입니다(`spring.sql.init.separator=@@`). 트리거 함수 본문(`$$ ... $$`) 안의 세미콜론을 Spring이 문장 끝으로 오해하지 않게 하기 위해서입니다. 각 문장 뒤에 한 줄로 `@@`를 적고, 문장 안에는 세미콜론을 자유롭게 씁니다.
 - **이미 있는 테이블의 구조 변경**(컬럼 타입 변경, 이름 변경, 삭제)은 `schema.sql`만으로는 기존 DB에 반영되지 않습니다. 변경 SQL을 MR에 함께 적고 각 DB에 직접 적용합니다. 로컬은 `docker compose down -v`로 DB를 지우고 다시 만들어도 됩니다.
-- 스키마를 바꾸면 같은 MR에서 [ERD](../erd.md)의 그림과 DDL도 갱신합니다.
+- 스키마를 바꾸면 같은 MR에서 [ERD](../erd.md)의 DDL도 갱신합니다.
 - 테이블·컬럼 이름 규칙은 [팀 코드 컨벤션의 Database 절](../../../../docs/wiki/03-conventions/code-convention.md#database-postgresql)을 따릅니다.

@@ -51,7 +51,7 @@ class OpsApplicationTests {
     }
 
     @Test
-    fun `앱이 시작하면 schema_sql로 테이블 9개와 외래키 12개가 만들어진다`() {
+    fun `앱이 시작하면 schema_sql로 테이블 8개와 외래키 10개가 만들어진다`() {
         val tables =
             jdbcTemplate.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public' order by table_name",
@@ -65,7 +65,7 @@ class OpsApplicationTests {
             )
 
         assertEquals(EXPECTED_TABLES, tables)
-        assertEquals(12, foreignKeyCount)
+        assertEquals(10, foreignKeyCount)
     }
 
     @Test
@@ -83,8 +83,10 @@ class OpsApplicationTests {
     @Test
     fun `schema_sql을 다시 실행해도 실패하지 않는다`() {
         ResourceDatabasePopulator(ClassPathResource("schema.sql"))
-            .apply { setSqlScriptEncoding("UTF-8") }
-            .execute(dataSource)
+            .apply {
+                setSqlScriptEncoding("UTF-8")
+                setSeparator("@@")
+            }.execute(dataSource)
 
         val foreignKeyCount =
             jdbcTemplate.queryForObject(
@@ -92,7 +94,7 @@ class OpsApplicationTests {
                     "where table_schema = 'public' and constraint_type = 'FOREIGN KEY'",
                 Int::class.java,
             )
-        assertEquals(12, foreignKeyCount)
+        assertEquals(10, foreignKeyCount)
     }
 
     companion object {
@@ -101,7 +103,6 @@ class OpsApplicationTests {
                 "app",
                 "app_data_source",
                 "data_source",
-                "lifecycle_event",
                 "member",
                 "notification",
                 "publish_request",
