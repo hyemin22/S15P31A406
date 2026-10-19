@@ -188,7 +188,7 @@
 
 ## 원본 DDL
 
-ERD 도구에서 내보낸 PostgreSQL 16 DDL입니다. 열거형은 `CREATE TYPE ... AS ENUM`으로 만들고, PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없어서 `updated_at`은 트리거로 갱신합니다. 빈 DB에 한 번 실행하는 스크립트이며, `CREATE TYPE`과 FK 추가는 다시 실행하면 실패합니다.
+ERD 도구에서 내보낸 PostgreSQL 16 DDL입니다. 배포 플랫폼 백엔드는 같은 내용을 [`deployment/backend/src/main/resources/db/schema.sql`](../../../deployment/backend/src/main/resources/db/schema.sql)로 두고 로컬·테스트 DB를 만들 때 실행하므로, 스키마를 바꾸면 두 곳을 함께 고칩니다. 열거형은 `CREATE TYPE ... AS ENUM`으로 만들고, PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없어서 `updated_at`은 트리거로 갱신합니다. 빈 DB에 한 번 실행하는 스크립트이며, `CREATE TYPE`과 FK 추가는 다시 실행하면 실패합니다.
 
 <details>
 <summary>펼쳐 보기</summary>

@@ -53,6 +53,8 @@
 ## Database (PostgreSQL)
 
 - 테이블과 컬럼 이름은 `snake_case`, 테이블은 단수형으로 씁니다(예: `deployment_request`).
-- 모든 테이블에 `id`, `created_at`, `updated_at`을 둡니다.
-- 스키마 변경은 마이그레이션 도구를 쓰지 않고 DDL을 수동으로 적용합니다.
+- PK 이름은 `<테이블>_id`로 씁니다(예: `app_id`). 매핑 테이블은 양쪽 FK를 묶어 PK로 씁니다.
+- 수정되는 테이블에는 `created_at`, `updated_at`(`timestamptz`)을 둡니다. PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없으므로 `updated_at`은 트리거로 갱신합니다.
+- 열거형 값은 PostgreSQL ENUM 타입(`CREATE TYPE ... AS ENUM`)으로 둡니다.
+- 스키마 변경은 마이그레이션 도구를 쓰지 않고 DDL을 수동으로 적용합니다. 배포 플랫폼은 `deployment/backend/src/main/resources/db/schema.sql`을 로컬 DB와 통합 테스트 DB를 만들 때 실행합니다.
 - 테이블 설계 초안은 [ERD](../02-architecture/erd.md)에 있습니다.

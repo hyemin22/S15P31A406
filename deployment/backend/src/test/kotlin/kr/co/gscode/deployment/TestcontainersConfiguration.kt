@@ -5,10 +5,17 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import org.testcontainers.utility.MountableFile
 
 @TestConfiguration(proxyBeanMethods = false)
 class TestcontainersConfiguration {
+    /** 로컬 compose.yaml과 같은 방식으로, 컨테이너를 처음 만들 때 db/schema.sql을 실행합니다. */
     @Bean
     @ServiceConnection
-    fun postgresContainer(): PostgreSQLContainer = PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
+    fun postgresContainer(): PostgreSQLContainer =
+        PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
+            .withCopyFileToContainer(
+                MountableFile.forClasspathResource("db/schema.sql"),
+                "/docker-entrypoint-initdb.d/01-schema.sql",
+            )
 }

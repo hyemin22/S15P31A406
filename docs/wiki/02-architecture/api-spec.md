@@ -38,7 +38,7 @@
 - **단건 응답**: `data`에 객체를 담습니다.
 
   ```json
-  { "data": { "projectId": 3, "name": "유류 재고 대시보드", "status": "RUNNING", "createdAt": "2026-09-01T10:00:00+09:00" } }
+  { "data": { "projectId": 3, "name": "유류 재고 대시보드", "status": "OPERATING", "createdAt": "2026-09-01T10:00:00+09:00" } }
   ```
 
 - **페이징 목록 응답**: `data` 배열과 함께 `page`(1부터 시작)와 `totalCount`를 최상위에 담습니다. 목록 외의 부가 정보도 같은 위치에 둡니다(예: NOTI-01의 `unreadCount`).
@@ -64,6 +64,7 @@
 | `error.code` | string | 필수 | 오류 코드 목록에 등록된 코드입니다. `ERR-{분류}-{번호}` 형식을 사용합니다. |
 | `error.message` | string | 필수 | 오류 코드 목록의 이름과 같은 문구입니다. |
 | `error.fields` | array | 선택 | 요청 값 검증에 실패했을 때만 포함합니다. 항목마다 `field`와 `reason`을 담습니다. |
+| `error.traceId` | string | 선택 | 서버 내부 오류(ERR-COMMON-05)일 때만 포함합니다. 같은 값이 서버 로그에 남습니다. |
 
 사용하는 상태 코드는 400, 401, 403, 404, 409, 415, 500, 501, 502입니다.
 

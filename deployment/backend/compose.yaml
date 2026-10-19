@@ -1,4 +1,5 @@
 # 로컬 개발용 PostgreSQL. bootRun 시 spring-boot-docker-compose가 자동으로 기동합니다.
+# 컨테이너를 처음 만들 때 스키마와 시드를 실행합니다. 스키마를 바꾼 뒤에는 `docker compose down -v`로 DB를 지우고 다시 만듭니다.
 services:
   postgres:
     image: 'postgres:16-alpine'
@@ -8,3 +9,6 @@ services:
       - 'POSTGRES_PASSWORD=deployment'
     ports:
       - '5432:5432'
+    volumes:
+      - './src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro'
+      - './db/local-seed.sql:/docker-entrypoint-initdb.d/02-local-seed.sql:ro'
