@@ -1,0 +1,16 @@
+# GSCode 매니페스트입니다. 플랫폼과 CI가 이 파일을 읽습니다.
+# type과 resources는 지우거나 바꾸지 않습니다.
+
+type: fullstack # frontend | fullstack
+
+# 앱이 쓸 수 있는 CPU·메모리 한도
+resources:
+  cpu:
+    request: 250m
+    limit: 500m
+  memory:
+    request: 256Mi
+    limit: 512Mi
+
+# 쓰는 데이터. 기획 스킬(gscode-plan)이 채웁니다.
+data: []
