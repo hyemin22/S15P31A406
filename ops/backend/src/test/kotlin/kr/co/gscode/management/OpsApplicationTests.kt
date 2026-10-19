@@ -1,13 +1,20 @@
 package kr.co.gscode.management
 
+import kr.co.gscode.common.auth.PlatformPrincipal
+import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.common.auth.TestPlatformJwts
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.core.io.ClassPathResource
+import org.springframework.http.HttpHeaders
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -29,6 +36,9 @@ class OpsApplicationTests {
 
     @Autowired
     lateinit var dataSource: DataSource
+
+    @Autowired
+    lateinit var jwtDecoder: JwtDecoder
 
     @Test
     fun `헬스체크가 UP을 반환한다`() {
@@ -97,7 +107,35 @@ class OpsApplicationTests {
         assertEquals(10, foreignKeyCount)
     }
 
+    @Test
+    fun `플랫폼 JWT에서 회원 ID와 역할을 읽는다`() {
+        val principal = PlatformPrincipal.from(jwtDecoder.decode(TestPlatformJwts.accessToken(42, setOf(PlatformRole.ADMIN))))
+
+        assertEquals(42, principal.memberId)
+        assertEquals(setOf(PlatformRole.ADMIN), principal.roles)
+    }
+
+    @Test
+    fun `권한 규칙을 정하기 전이라 토큰이 없어도 통과하고, 잘못된 토큰은 401이다`() {
+        mockMvc.get("/actuator/health").andExpect { status { isOk() } }
+        mockMvc
+            .get("/actuator/health") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(42)) }
+            .andExpect { status { isOk() } }
+        mockMvc
+            .get("/actuator/health") { header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt") }
+            .andExpect { status { isUnauthorized() } }
+    }
+
     companion object {
+        /** 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT를 검증하게 합니다. */
+        @JvmStatic
+        @DynamicPropertySource
+        fun platformJwt(registry: DynamicPropertyRegistry) {
+            registry.add("gscode.auth.jwt.issuer") { TestPlatformJwts.ISSUER }
+            registry.add("gscode.auth.jwt.audience") { TestPlatformJwts.AUDIENCE }
+            registry.add("gscode.auth.jwt.public-key-location") { TestPlatformJwts.publicKeyLocation }
+        }
+
         private val EXPECTED_TABLES =
             listOf(
                 "app",

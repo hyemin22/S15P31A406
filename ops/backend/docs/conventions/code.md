@@ -51,7 +51,7 @@ data class ServiceStopRequest(
 
 ## 3. Kotlin 스타일
 
-- **포맷·Lint**: ktlint가 기준입니다. `./gradlew ktlintCheck`(빌드에 포함), 자동 수정은 `./gradlew ktlintFormat`.
+- **포맷·Lint**: ktlint가 기준입니다. `./gradlew :ops:ktlintCheck`(빌드에 포함), 자동 수정은 `./gradlew :ops:ktlintFormat`. 저장소 루트에서 실행합니다.
 - **의존성 주입**: 주 생성자의 `private val`로 받습니다. 필드 주입(`@Autowired lateinit var`)은 테스트 코드에서만 씁니다.
 - **불변 우선**: `val`을 기본으로 하고, 꼭 필요할 때만 `var`를 씁니다.
 - **`!!` 금지**: 값이 없을 수 있으면 타입(`?`)으로 표현합니다. 없으면 안 되는 경우는 `?: throw BusinessException(...)`으로 처리합니다.
@@ -127,7 +127,7 @@ fun `이미 중지된 서비스를 중지하면 ERR-SVC-01을 반환한다`() { 
 - **목 객체**: 팀 컨벤션에 따라 MockK를 씁니다. 처음 쓰는 MR에서 의존성을 추가합니다.
 - **통합 테스트**: PostgreSQL이 필요한 테스트는 `TestcontainersConfiguration`을 `@Import`하고 `@Testcontainers(disabledWithoutDocker = true)`를 붙입니다. Docker가 없는 PC에서는 건너뛰고, CI에서는 Docker로 실행합니다.
 - **컨텍스트 공유**: 컨테이너는 Spring 빈이라 **Spring 컨텍스트마다 새로 뜹니다.** 설정 속성·`@Import`·웹 환경 중 하나라도 다르면 컨텍스트가 갈라져 테스트가 느려집니다. 같은 환경을 검증하는 테스트는 이 셋을 똑같이 둡니다. 설정 차이 자체를 검증하는 테스트만 따로 둡니다.
-- **실행**: `./gradlew test`(전체 테스트), `./gradlew build`(컴파일 + ktlint + 테스트). 커밋 전에 `./gradlew build`를 통과시킵니다.
+- **실행**: `./gradlew :ops:test`(전체 테스트), `./gradlew :ops:build`(컴파일 + ktlint + 테스트). 저장소 루트에서 실행하고, 커밋 전에 `./gradlew :ops:build`를 통과시킵니다.
 
 ---
 

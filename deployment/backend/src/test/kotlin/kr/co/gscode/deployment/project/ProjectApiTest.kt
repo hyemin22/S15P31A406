@@ -1,10 +1,11 @@
 package kr.co.gscode.deployment.project
 
+import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
-import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider.Companion.MEMBER_ID_HEADER
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -73,7 +74,7 @@ class ProjectApiTest(
         val projectId = jdbcTemplate.queryForObject("SELECT app_id FROM app WHERE domain = 'oil-stock'", Long::class.java)
 
         mockMvc
-            .get("/api/v1/projects/$projectId") { header(MEMBER_ID_HEADER, memberId) }
+            .get("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.data.projectId") { value(projectId) }
@@ -84,7 +85,7 @@ class ProjectApiTest(
     @Test
     fun `없는 프로젝트는 ERR-PROJ-01로 응답한다`() {
         mockMvc
-            .get("/api/v1/projects/999999") { header(MEMBER_ID_HEADER, memberId) }
+            .get("/api/v1/projects/999999") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
             .andExpect { error(404, "ERR-PROJ-01") }
     }
 
@@ -178,14 +179,14 @@ class ProjectApiTest(
         asMember: Long = memberId,
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/projects") {
-            header(MEMBER_ID_HEADER, asMember)
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(asMember))
             contentType = MediaType.APPLICATION_JSON
             this.content = content
         }
 
     private fun checkDomain(domain: String): ResultActionsDsl =
         mockMvc.get("/api/v1/projects/domain-check") {
-            header(MEMBER_ID_HEADER, memberId)
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
             param("domain", domain)
         }
 

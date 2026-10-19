@@ -1,13 +1,14 @@
 package kr.co.gscode.deployment.project
 
 import jakarta.persistence.EntityManager
+import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
-import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider.Companion.MEMBER_ID_HEADER
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -167,25 +168,27 @@ class ProjectRepoApiTest(
         branches(ownerId).andExpect { error(404, "ERR-REPO-02") }
 
         mockMvc
-            .get("/api/v1/projects/999999/repository/branches") { header(MEMBER_ID_HEADER, ownerId) }
+            .get("/api/v1/projects/999999/repository/branches") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId)) }
             .andExpect { error(404, "ERR-PROJ-01") }
     }
 
     private fun fork(memberId: Long): ResultActionsDsl =
-        mockMvc.post("/api/v1/projects/$projectId/repository/fork") { header(MEMBER_ID_HEADER, memberId) }
+        mockMvc.post("/api/v1/projects/$projectId/repository/fork") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
 
     private fun link(
         memberId: Long,
         repoUrl: String,
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/projects/$projectId/repository/link") {
-            header(MEMBER_ID_HEADER, memberId)
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
             contentType = MediaType.APPLICATION_JSON
             content = """{"repoUrl": "$repoUrl"}"""
         }
 
     private fun branches(memberId: Long): ResultActionsDsl =
-        mockMvc.get("/api/v1/projects/$projectId/repository/branches") { header(MEMBER_ID_HEADER, memberId) }
+        mockMvc.get(
+            "/api/v1/projects/$projectId/repository/branches",
+        ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
 
     private fun MockMvcResultMatchersDsl.error(
         httpStatus: Int,

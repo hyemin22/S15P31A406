@@ -4,13 +4,14 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 
 - 스택: Kotlin 2.3, Spring Boot 4.1, Gradle Kotlin DSL, JDK 21
 - 구성: Spring Web MVC, Data JPA, Validation, Actuator + Prometheus, springdoc-openapi
-- 품질: ktlint (`./gradlew ktlintCheck`, `build`에 포함)
+- 품질: ktlint (`./gradlew :deployment:ktlintCheck`, `build`에 포함)
+- 빌드: 저장소 루트의 Gradle 멀티 프로젝트입니다. 명령은 저장소 루트에서 `:deployment:` 접두어로 실행합니다([ADR 0008](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 테스트: JUnit 5, Testcontainers(PostgreSQL 16). Docker가 필요합니다.
 
 ## 실행
 
 ```sh
-./gradlew bootRun   # compose.yaml의 PostgreSQL 16을 띄운 뒤 local 프로필로 앱 실행
+./gradlew :deployment:bootRun   # 저장소 루트에서. compose.yaml의 PostgreSQL 16을 띄운 뒤 local 프로필로 앱 실행
 ```
 
 - DB 컨테이너를 처음 만들 때 `src/main/resources/db/schema.sql`(스키마)과 `db/local-seed.sql`(개발용 회원·템플릿·데이터 소스)을 실행합니다.
@@ -37,20 +38,36 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 - 설정이 없으면 GitLab을 부르는 API는 ERR-COMMON-07(502)로 응답합니다. 나머지 API는 그대로 쓸 수 있습니다.
 - 저장소 주소(`app.repo_url`)는 Base URL을 뺀 경로(`group/project`)로 저장합니다. 템플릿 주소(`template.repo_url`)는 전체 URL과 경로를 모두 씁니다.
 
-## 임시 인증 (local·test 프로필)
+## 인증
 
-인증 서버가 플랫폼 JWT를 발급하기 전까지, local·test 프로필에서는 `X-Member-Id` 헤더의 값을 로그인한 회원 ID로 씁니다.
+local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).
+
+- 헬스체크·메트릭·API 문서(`/actuator/health`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs`)를 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
+- 서명·발급자·대상·만료·클레임은 공통 모듈(`common/auth-token`)로 확인합니다. Redis 세션은 확인하지 않으며, 로그아웃·만료 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다([ADR 0008](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
+- 요청한 회원은 토큰의 `sub`(회원 ID)이고, 역할·세션 ID도 `JwtCurrentMemberProvider.currentPrincipal()`로 읽을 수 있습니다.
+- 설정은 인증 서버와 같은 환경 변수로 넣습니다. 공개키 위치가 없으면 앱이 시작하지 않습니다.
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `AUTH_JWT_ISSUER` | 인증 서버의 JWT 발급자(`iss`) |
+| `AUTH_JWT_AUDIENCE` | 인증 서버의 JWT 대상(`aud`) |
+| `AUTH_JWT_PUBLIC_KEY_LOCATION` | 인증 서버 서명키의 공개키(X.509 PEM) 위치. 예: `file:/etc/gscode/jwt-public.pem` |
+
+### local 프로필의 임시 인증
+
+Azure 연동 전이라 인증 서버에서 토큰을 받을 수 없으므로, local 프로필은 `X-Member-Id` 헤더의 값을 로그인한 회원 ID로 씁니다.
 
 ```sh
 curl -H "X-Member-Id: 1" http://localhost:8080/api/v1/...
 ```
 
 - 시드의 회원 ID 1은 현업자(`DEVELOPER`), 2는 승인자(`REVIEWER`)입니다.
-- 다른 프로필에서는 이 헤더를 무시하고 모든 요청을 비로그인(ERR-COMMON-02)으로 처리합니다. 운영 환경에서 local·test 프로필을 켜지 않습니다.
+- 누구나 다른 회원으로 행세할 수 있으므로 운영 환경에서 local 프로필을 켜지 않습니다.
+- 통합 테스트는 실행할 때마다 만든 테스트용 RSA 키로 토큰을 만들어 인증합니다(`TestPlatformJwts`).
 
 ## 빌드·검사
 
 ```sh
-./gradlew build          # 컴파일 + ktlintCheck + 테스트
-./gradlew ktlintFormat   # Kotlin 포맷 자동 수정
+./gradlew :deployment:build          # 컴파일 + ktlintCheck + 테스트
+./gradlew :deployment:ktlintFormat   # Kotlin 포맷 자동 수정
 ```

@@ -1,11 +1,12 @@
 package kr.co.gscode.deployment.project
 
+import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
-import kr.co.gscode.deployment.global.auth.HeaderCurrentMemberProvider.Companion.MEMBER_ID_HEADER
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
@@ -79,7 +80,7 @@ class ProjectConcurrencyTest(
                         val response =
                             mockMvc
                                 .post("/api/v1/projects") {
-                                    header(MEMBER_ID_HEADER, memberId)
+                                    header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
                                     contentType = MediaType.APPLICATION_JSON
                                     content = body
                                 }.andReturn()

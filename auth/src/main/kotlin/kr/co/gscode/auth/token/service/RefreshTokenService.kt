@@ -3,6 +3,7 @@ package kr.co.gscode.auth.token.service
 import com.nimbusds.jose.jwk.RSAKey
 import kr.co.gscode.auth.session.repository.LoginSession
 import kr.co.gscode.auth.token.config.JwtProperties
+import kr.co.gscode.common.auth.PlatformClaims
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
@@ -55,9 +56,9 @@ class RefreshTokenService(
                 .issuedAt(now)
                 .expiresAt(session.expiresAt)
                 .id(UUID.randomUUID().toString())
-                .claim("sid", session.id.toString())
+                .claim(PlatformClaims.SESSION_ID, session.id.toString())
                 .claim("version", version)
-                .claim("token_use", "refresh")
+                .claim(PlatformClaims.TOKEN_USE, PlatformClaims.TOKEN_USE_REFRESH)
                 .build()
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims)).tokenValue
     }
@@ -66,7 +67,7 @@ class RefreshTokenService(
         try {
             require(raw.length <= 4096)
             val jwt = decoder.decode(raw)
-            require(jwt.getClaimAsString("token_use") == "refresh")
+            require(jwt.getClaimAsString(PlatformClaims.TOKEN_USE) == PlatformClaims.TOKEN_USE_REFRESH)
             require(jwt.audience == listOf(properties.audience + ":refresh"))
             val now = clock.instant()
             val issued = requireNotNull(jwt.issuedAt)
@@ -75,7 +76,12 @@ class RefreshTokenService(
             val memberId = requireNotNull(jwt.subject?.toLongOrNull()).also { require(it > 0) }
             val version = (jwt.claims["version"] as? Number)?.toString()?.toLongOrNull() ?: throw IllegalArgumentException()
             require(version in 1..MAX_VERSION)
-            return RefreshIdentity(UUID.fromString(requireNotNull(jwt.getClaimAsString("sid"))), memberId, version, expiry)
+            return RefreshIdentity(
+                UUID.fromString(requireNotNull(jwt.getClaimAsString(PlatformClaims.SESSION_ID))),
+                memberId,
+                version,
+                expiry,
+            )
         } catch (ex: JwtException) {
             throw BadCredentialsException("유효하지 않은 리프레시 토큰입니다.", ex)
         } catch (ex: IllegalArgumentException) {

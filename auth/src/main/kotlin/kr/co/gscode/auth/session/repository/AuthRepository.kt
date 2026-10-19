@@ -1,6 +1,6 @@
 package kr.co.gscode.auth.session.repository
 
-import kr.co.gscode.auth.token.domain.PlatformRole
+import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 

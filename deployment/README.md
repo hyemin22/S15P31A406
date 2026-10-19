@@ -16,11 +16,12 @@ AI 코딩 결과물을 검증·승인·배포·운영하는 배포 플랫폼입�
 
 ## Backend
 
+백엔드는 저장소 루트의 Gradle 멀티 프로젝트입니다. 저장소 루트에서 실행합니다.
+
 ```bash
-cd deployment/backend
-./gradlew bootRun     # compose.yaml의 PostgreSQL(localhost:5432)을 자동으로 띄웁니다
-./gradlew build       # ktlint 검사 + 테스트(Testcontainers) + 빌드
-./gradlew ktlintFormat
+./gradlew :deployment:bootRun     # compose.yaml의 PostgreSQL(localhost:5432)을 자동으로 띄웁니다
+./gradlew :deployment:build       # ktlint 검사 + 테스트(Testcontainers) + 빌드
+./gradlew :deployment:ktlintFormat
 ```
 
 - Swagger UI: http://localhost:8080/swagger-ui.html
