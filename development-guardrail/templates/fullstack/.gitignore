@@ -1,0 +1,32 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+
+# 환경 변수·비밀정보 (값은 포털 「환경 변수·비밀정보」에 등록합니다)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# 회사 데이터 파일은 저장소에 올리지 않습니다
+*.csv
+*.xlsx
+*.parquet

@@ -14,7 +14,7 @@
 │   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
 │   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨
-│   ├── templates/            #   프로젝트 생성용 표준 템플릿 (frontend, fullstack)
+│   ├── templates/            #   프로젝트 생성용 표준 템플릿 (정적 앱 frontend, FE+BE+DB fullstack) — 추가됨
 │   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
 │   ├── agents/               #   템플릿에 들어갈 AI 규칙 (AGENTS.md, CLAUDE.md, hooks)
 │   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
@@ -37,7 +37,8 @@
 - 템플릿(`development-guardrail/templates/`)은 사용자가 Fork하는 템플릿 저장소의 원본입니다. 나중에 별도 저장소로 분리할 수 있습니다.
   - [기능 명세](../01-project/feature-spec.md#프로젝트-등록)는 프로젝트 등록 시 GitLab API로 표준 템플릿 저장소를 Fork하도록 정했습니다.
   - 템플릿으로 만든 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#사용자-프로젝트-구조)에 있습니다.
-- `development-guardrail/`에서 내용이 있는 폴더는 `plugins/`뿐입니다. 나머지 하위 폴더에는 역할을 적은 `README.md`만 있습니다.
+  - 사용자 앱의 프론트엔드는 S3·CloudFront로, 백엔드는 EKS 컨테이너로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)). 플랫폼 자체(`deployment/`, `ops/`)의 배포 방식과는 별개입니다.
+- `development-guardrail/`에서 내용이 있는 폴더는 `plugins/`와 `templates/`입니다. 나머지 하위 폴더에는 역할을 적은 `README.md`만 있습니다.
 - 정책 원본(`development-guardrail/policies/`)은 사용자 프로젝트에 복사하지 않습니다. Jenkins가 공유 라이브러리로 이 원본을 읽어 판정합니다.
 - `development-guardrail/samples/`는 가드레일이 제대로 동작하는지 확인하는 통합 테스트용이고, 최상위 `samples/`는 템플릿에서 시작해 플랫폼으로 배포하는 샘플 대시보드 3종입니다.
 - 샘플 대시보드는 "외부 사용자가 만든 앱"을 흉내 내므로 플랫폼 코드에 의존하지 않게 합니다.

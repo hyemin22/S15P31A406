@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: app
+
+server:
+  # 배포 설정이 8080 포트를 기준으로 하므로 바꾸지 않습니다.
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 배포 환경의 헬스체크가 /actuator/health를 확인합니다.
+        include: health
