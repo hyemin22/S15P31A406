@@ -20,15 +20,14 @@
 | API 목록·오류 코드 | [API 명세](../../../../docs/wiki/02-architecture/api-spec.md) | 저장소 공통 |
 | 팀 공통 컨벤션 (Git, 코드, 개발 환경) | [`docs/wiki/03-conventions/`](../../../../docs/wiki/03-conventions/README.md) | 저장소 공통 |
 | 저장소 전체 결정 (예: UI 라이브러리) | [`docs/wiki/02-architecture/adr/`](../../../../docs/wiki/02-architecture/adr/README.md) | 저장소 공통 |
-| 운영 관리 FE·BE 공통 규칙 | [`ops/AGENTS.md`](../../../AGENTS.md) | 운영 관리 |
-| AI 에이전트 진입점, 완료 전 검사 | [`AGENTS.md`](../../AGENTS.md) | 운영 관리 프론트엔드 |
+| AI 에이전트 진입점, FE·BE 공통 규칙, 완료 전 검사 | [`ops/AGENTS.md`](../../../AGENTS.md) | 운영 관리 |
 | 폴더 구조, 의존 방향, 화면–view 대응 | [`architecture/overview.md`](../architecture/overview.md) | 운영 관리 프론트엔드 |
 | 코드·API 연동·환경 변수 규칙 | `conventions/` (이 폴더) | 운영 관리 프론트엔드 |
 | 프론트엔드 전용 결정 | `adr/` (첫 결정이 생길 때 만듦) | 운영 관리 프론트엔드 |
 | 실행 방법, 스크립트, 트러블슈팅 | [프론트엔드 README](../../README.md) | 운영 관리 프론트엔드 |
 
 - **ADR 위치**: 운영 관리 프론트엔드에만 영향을 주면 `docs/adr/`, 배포 포털 등 다른 프론트엔드에도 영향을 주면 저장소 ADR에 씁니다. 처음 만들 때 `docs/adr/README.md`에 목록 표를 함께 둡니다.
-- **`AGENTS.md`**: 문서를 찾아가는 표와 놓치기 쉬운 규칙만 둡니다. 규칙 본문은 `docs/`에 쓰고 링크합니다. `CLAUDE.md`는 `@AGENTS.md` 한 줄만 둡니다.
+- **`ops/AGENTS.md`**: FE·BE가 함께 쓰는 에이전트 진입점 하나입니다. 문서를 찾아가는 표와 놓치기 쉬운 규칙만 두고, 규칙 본문은 `docs/`에 쓰고 링크합니다. 모듈 폴더에 `AGENTS.md`를 따로 만들지 않습니다. `ops/CLAUDE.md`는 `@AGENTS.md` 한 줄만 둡니다.
 
 ---
 
@@ -37,7 +36,7 @@
 MR을 올리기 전에 확인합니다.
 
 - [ ] 새 폴더·화면을 추가했다면 [`architecture/overview.md`](../architecture/overview.md)의 구조와 화면 표를 고쳤는가?
-- [ ] 새 규칙이나 결정을 `docs/`에 적고, 필요하면 `AGENTS.md`의 표에 링크했는가?
+- [ ] 새 규칙이나 결정을 `docs/`에 적고, 필요하면 `ops/AGENTS.md`의 Frontend 표에 링크했는가?
 - [ ] 환경 변수를 추가했다면 `.env.example`에 의미 주석을 적었는가?
 - [ ] 같은 내용을 두 곳에 복사하지 않고 링크했는가?
 - [ ] 해결된 미결 사항을 규칙이나 ADR로 옮기고 지웠는가?
