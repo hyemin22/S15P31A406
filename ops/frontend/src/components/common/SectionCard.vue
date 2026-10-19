@@ -12,12 +12,12 @@ const props = defineProps<{
 </script>
 
 <template>
-  <Card :class="cn('gap-0 rounded-[10px] py-0 shadow-none ring-border', props.class)">
+  <Card :class="cn('gap-0 rounded-xl py-0 text-body shadow-none ring-border', props.class)">
     <header
       v-if="title || $slots.actions"
       class="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4"
     >
-      <h3 class="text-[17px] leading-[26px] font-bold">{{ title }}</h3>
+      <h3 class="text-card-title font-bold">{{ title }}</h3>
       <slot name="actions" />
     </header>
     <div :class="cn('flex flex-col gap-4 p-6', props.bodyClass)">

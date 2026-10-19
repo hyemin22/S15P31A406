@@ -71,7 +71,7 @@ function isActive(item: NavItem): boolean {
         :aria-current="isActive(item) ? 'page' : undefined"
         :class="
           cn(
-            'relative flex h-11 flex-none items-center gap-2 rounded-lg px-3 text-[15px] font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted',
+            'relative flex h-11 flex-none items-center gap-2 rounded-lg px-3 font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted',
             isActive(item) &&
               'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
           )

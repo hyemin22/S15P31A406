@@ -44,8 +44,8 @@ const tag = computed(() => {
     "
     @click="selectable && emit('select')"
   >
-    <span class="text-[13px] leading-5 text-muted-foreground">{{ label }}</span>
-    <b :class="cn('text-[26px] leading-9 font-bold tracking-[-0.3px] tabular-nums', valueClass)">
+    <span class="text-caption text-muted-foreground">{{ label }}</span>
+    <b :class="cn('text-page-title font-bold tabular-nums', valueClass)">
       {{ value
       }}<small v-if="unit" class="ml-0.5 text-sm font-normal text-muted-foreground">{{
         unit
