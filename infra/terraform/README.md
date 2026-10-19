@@ -375,6 +375,7 @@ kubectl run psql --rm -it --restart=Never --image=postgres:16   --overrides='{"s
 ### 6. Jenkins 연동 (SSAFY EC2)
 
 Jenkins는 다른 AWS 계정에 있으므로 IAM 사용자 `gscode-jenkins`의 액세스 키로 ECR에 Push합니다.
+Jenkins 서버 자체는 [Ansible](../ansible/README.md)로 구성합니다.
 키가 state에 남지 않도록 Terraform으로 만들지 않고, apply 후 직접 발급합니다.
 
 ```bash

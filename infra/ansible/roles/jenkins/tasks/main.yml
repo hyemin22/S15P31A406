@@ -1,0 +1,67 @@
+# 저장소의 Jenkins 설정(infra/jenkins)을 서버에 복사하고 Docker Compose로 띄웁니다.
+# 설정 파일이 바뀌면 이미지를 다시 빌드하고 컨테이너를 새로 만듭니다. 빌드 기록은 jenkins_home 볼륨에 남습니다.
+- name: 필수 값 확인
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.vars', item) | length > 0
+    fail_msg: "{{ item }} 값이 없습니다. 인벤토리(hosts.yml)나 Vault(vault.yml)에 넣어 주세요."
+    quiet: true
+  loop:
+    - jenkins_url
+    - jenkins_platform_webhook_url
+    - jenkins_admin_password
+    - jenkins_platform_password
+    - jenkins_platform_webhook_token
+
+- name: Jenkins 폴더 만들기
+  ansible.builtin.file:
+    path: "{{ jenkins_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Jenkins 이미지·Compose 파일 복사
+  ansible.builtin.copy:
+    src: "{{ jenkins_source_dir }}/{{ item }}"
+    dest: "{{ jenkins_dir }}/"
+    owner: root
+    group: root
+    mode: u=rwX,g=rX,o=
+  loop:
+    - Dockerfile
+    - plugins.txt
+    - compose.yaml
+    - casc
+    - jobs
+    - pipelines
+  register: jenkins_files
+
+- name: 환경 변수 파일(.env) 만들기
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ jenkins_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+
+- name: Jenkins 실행
+  community.docker.docker_compose_v2:
+    project_src: "{{ jenkins_dir }}"
+    build: "{{ 'always' if jenkins_files is changed else 'policy' }}"
+    state: present
+
+- name: Jenkins가 뜰 때까지 대기
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ jenkins_port }}/login"
+    status_code: 200
+  register: jenkins_login
+  until: jenkins_login.status == 200
+  retries: 30
+  delay: 5
+
+# JCasC 설정을 못 읽으면 Jenkins가 보안 설정 없이 뜹니다. 익명 요청이 막혔는지 확인합니다.
+- name: 익명 접근이 막혔는지 확인
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ jenkins_port }}/api/json"
+    status_code: 403

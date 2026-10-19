@@ -98,7 +98,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 t4g.xlarge(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. |
+| AWS (SSAFY) | EC2 t4g.xlarge(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -175,7 +175,7 @@ flowchart LR
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
-1. GitLab에 코드가 올라오면 SSAFY EC2의 **Jenkins**가 검사·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다.
+1. 배포 플랫폼이 Jenkins API로 파이프라인을 실행하면 SSAFY EC2의 **Jenkins**가 검사·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
 2. 플랫폼 운영 영역에서 실행되는 **Argo CD**가 바뀐 배포 정의를 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다.
 3. 공개 배포는 개발 배포에서 확인한 이미지를 다시 빌드하지 않고 그대로 사용합니다.
 

@@ -30,7 +30,8 @@
 ├── infra/
 │   ├── helm/                 #   플랫폼·앱 공통 Helm 차트
 │   ├── k8s/                  #   클러스터 공통 매니페스트
-│   ├── jenkins/              #   Jenkinsfile, 공유 라이브러리
+│   ├── jenkins/              #   Jenkins 이미지·JCasC·Job DSL·파이프라인(현재 더미), 공유 라이브러리 — 추가됨
+│   ├── ansible/              #   SSAFY EC2 구성: Docker 설치, Jenkins Docker Compose 기동 (ADR 0009) — 추가됨
 │   └── terraform/            #   AWS 리소스 (bootstrap: state 버킷, platform: VPC·EKS·RDS 등, ADR 0003)
 ├── samples/                  # 샘플 대시보드 3종 (요구사항의 프로젝트 검증)
 └── docs/                     # 지식 저장소

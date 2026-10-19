@@ -1,4 +1,4 @@
-# test 프로필 설정. GitLab은 FakeGitLabClient로 바꾸므로 실제로 호출하지 않습니다.
+# test 프로필 설정. GitLab은 FakeGitLabClient로 바꾸므로 실제로 호출하지 않습니다. Jenkins를 부르는 API는 아직 없습니다.
 gscode:
   auth:
     # TestPlatformJwts와 같은 값. 공개키 위치는 TestJwtConfiguration이 넣습니다.
@@ -9,3 +9,8 @@ gscode:
     base-url: https://gitlab.example.com
     token: test-token
     fork-namespace: gscode-apps
+  jenkins:
+    base-url: https://jenkins.example.com
+    username: gscode-platform
+    api-token: test-api-token
+    webhook-token: test-webhook-token

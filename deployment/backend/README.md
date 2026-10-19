@@ -38,11 +38,27 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 - 설정이 없으면 GitLab을 부르는 API는 ERR-COMMON-07(502)로 응답합니다. 나머지 API는 그대로 쓸 수 있습니다.
 - 저장소 주소(`app.repo_url`)는 Base URL을 뺀 경로(`group/project`)로 저장합니다. 템플릿 주소(`template.repo_url`)는 전체 URL과 경로를 모두 씁니다.
 
+## Jenkins 연동
+
+플랫폼은 SSAFY EC2의 Jenkins(`infra/jenkins`)에서 파이프라인 Job을 실행하고, 끝난 결과를 웹훅(HOOK-01)으로 받습니다. 흐름과 Jenkins 쪽 설정은 [Jenkins README](../../infra/jenkins/README.md)에 있습니다.
+
+- 실행: `JenkinsClient.triggerPipeline(PipelineTriggerRequest(projectId, repoUrl, gitRef))`가 `/job/{job}/buildWithParameters`를 부르고 실행 ID(`requestId`)와 대기열 번호를 돌려줍니다. 지금은 이 클라이언트를 부르는 API가 없고, 배포 요청 API(DEP-01)에서 씁니다.
+- 수신: `POST /api/v1/webhooks/jenkins`는 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증합니다. 토큰이 없거나 다르면 본문을 읽기 전에 ERR-HOOK-01(401)로 응답합니다. 지금은 받은 결과를 로그로만 남깁니다.
+- 설정이 없으면 Jenkins를 부르는 기능은 ERR-COMMON-07(502)로, 웹훅은 ERR-HOOK-01(401)로 응답합니다.
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `JENKINS_BASE_URL` | Jenkins 주소 (예: `http://localhost:8090`) |
+| `JENKINS_USERNAME` | Jenkins API 계정. 기본값 `gscode-platform` |
+| `JENKINS_API_TOKEN` | 위 계정으로 Jenkins에서 발급한 API 토큰 |
+| `JENKINS_PIPELINE_JOB` | 실행할 Job 이름. 기본값 `gscode-pipeline` |
+| `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값 |
+
 ## 인증
 
 local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).
 
-- 헬스체크·메트릭·API 문서(`/actuator/health`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs`)를 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
+- 헬스체크·메트릭·API 문서(`/actuator/health`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs`)와 웹훅(`/api/v1/webhooks/**`, 시크릿 토큰으로 따로 인증)을 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
 - 서명·발급자·대상·만료·클레임은 공통 모듈(`common/auth-token`)로 확인합니다. Redis 세션은 확인하지 않으며, 로그아웃·만료 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다([ADR 0008](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 요청한 회원은 토큰의 `sub`(회원 ID)이고, 역할·세션 ID도 `JwtCurrentMemberProvider.currentPrincipal()`로 읽을 수 있습니다.
 - 설정은 인증 서버와 같은 환경 변수로 넣습니다. 공개키 위치가 없으면 앱이 시작하지 않습니다.

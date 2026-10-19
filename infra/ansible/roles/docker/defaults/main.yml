@@ -1,0 +1,2 @@
+# sudo 없이 docker 명령을 쓸 계정입니다. docker 그룹은 root와 같은 권한이므로 필요한 계정만 넣습니다.
+docker_users: []

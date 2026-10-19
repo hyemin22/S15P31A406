@@ -61,7 +61,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 ├── deployment/               # 배포 플랫폼: frontend(배포 포털, Vue 3) · backend(플랫폼 API, Spring Boot/Kotlin)
 ├── ops/                      # 운영 관리: frontend(Vue 3) · backend(Spring Boot/Kotlin)
 ├── development-guardrail/    # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, 로컬 검사
-├── infra/                    # 인프라 코드 (Terraform)
+├── infra/                    # 인프라 코드 (Terraform, Ansible, Jenkins 설정)
 ├── docs/
 │   ├── assets/               # 아키텍처·요구사항·화면 이미지
 │   └── wiki/                 # 지식 저장소 (프로젝트, 아키텍처, 컨벤션, 팀, ADR)

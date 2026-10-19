@@ -30,4 +30,6 @@ enum class ErrorCode(
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
     REPO_NOT_LINKED(HttpStatus.BAD_REQUEST, "ERR-REPO-03", "아직 연결된 저장소가 없습니다."),
     REPO_PATH_DUPLICATED(HttpStatus.CONFLICT, "ERR-REPO-04", "GitLab에 같은 경로의 저장소가 이미 있습니다."),
+
+    WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 }
