@@ -20,11 +20,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Card } from '@/components/ui/card'
 import KpiItem from '@/components/common/KpiItem.vue'
-import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import ServiceHealthBadge from '@/components/service/ServiceHealthBadge.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 
 // reka-ui Select는 빈 문자열을 값으로 쓸 수 없어 '전체'를 별도 값으로 둡니다.
 const ALL = 'ALL'
@@ -73,7 +73,10 @@ onMounted(async () => {
     </template>
   </PageHeader>
 
-  <KpiStrip v-if="overview">
+  <Card
+    v-if="overview"
+    class="flex-row flex-wrap gap-0 overflow-hidden rounded-[10px] py-0 shadow-none ring-border"
+  >
     <KpiItem
       label="전체 서비스"
       :value="formatNumber(overview.totalCount)"
@@ -105,7 +108,7 @@ onMounted(async () => {
       unit="개"
       :to="{ name: 'inactive-services' }"
     />
-  </KpiStrip>
+  </Card>
 
   <SectionCard title="서비스" body-class="p-0">
     <template #actions>
@@ -169,7 +172,10 @@ onMounted(async () => {
           <TableCell class="px-6 py-3"
             >{{ service.department }} · {{ service.ownerName }}</TableCell
           >
-          <TableCell class="px-6 py-3"><ServiceHealthBadge :health="service.health" /></TableCell>
+          <TableCell class="px-6 py-3">
+            <StatusBadge v-if="service.health === 'UNHEALTHY'" tone="danger">장애</StatusBadge>
+            <StatusBadge v-else tone="success">정상</StatusBadge>
+          </TableCell>
           <TableCell
             class="px-6 py-3 text-right tabular-nums"
             :class="service.health === 'UNHEALTHY' && 'text-danger'"

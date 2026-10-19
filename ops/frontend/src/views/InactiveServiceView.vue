@@ -16,8 +16,8 @@ import {
 } from '@/components/ui/table'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import LifecycleStageBadge from '@/components/lifecycle/LifecycleStageBadge.vue'
-import LifecycleTimeline from '@/components/lifecycle/LifecycleTimeline.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
 interface StageInfo {
   stage: LifecycleStage
@@ -35,6 +35,15 @@ const STAGES: StageInfo[] = [
 ]
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
+
+// 알림 후 3일 동안 응답이 없으면 관리자에게도 알리므로 장애 색으로 올립니다.
+const ADMIN_NOTICE_DAYS = 3
+
+const TIMELINE_DOT_CLASS: Record<LifecycleEvent['state'], string> = {
+  DONE: 'bg-primary',
+  WARNING: 'bg-warning',
+  PENDING: 'bg-card ring-1 ring-inset ring-input',
+}
 
 const services = ref<InactiveService[]>([])
 const selectedStage = ref<LifecycleStage>('NOTIFIED')
@@ -70,6 +79,26 @@ function describe(service: InactiveService): string {
     return `${changedAt} 보관 · 설정·이미지 보존`
   }
   return `마지막 접속 ${formatMonthDay(service.lastAccessedAt)}`
+}
+
+/** 단계와 무응답 일수에 따른 상태 배지 */
+function stageBadge(service: InactiveService): { tone: StatusTone; label: string } {
+  switch (service.stage) {
+    case 'DETECTED':
+      return { tone: 'neutral', label: `${formatMonthDay(service.stageChangedAt)} 감지` }
+    case 'NOTIFIED': {
+      const days = service.noResponseDays ?? 0
+      return days >= ADMIN_NOTICE_DAYS
+        ? { tone: 'danger', label: `무응답 ${days}일 · 관리자 알림` }
+        : { tone: 'warning', label: `알림 ${days}일` }
+    }
+    case 'STOPPED':
+      return { tone: 'neutral', label: '중지' }
+    case 'ARCHIVED':
+      return { tone: 'neutral', label: '보관' }
+    case 'DISPOSED':
+      return { tone: 'neutral', label: '폐기' }
+  }
 }
 
 watch(selectedProjectId, async (projectId) => {
@@ -130,7 +159,11 @@ onMounted(async () => {
               <div class="text-[13px] leading-5 text-muted-foreground">{{ describe(service) }}</div>
             </TableCell>
             <TableCell class="px-6 py-3">{{ service.ownerName }}</TableCell>
-            <TableCell class="px-6 py-3"><LifecycleStageBadge :service="service" /></TableCell>
+            <TableCell class="px-6 py-3">
+              <StatusBadge :tone="stageBadge(service).tone">
+                {{ stageBadge(service).label }}
+              </StatusBadge>
+            </TableCell>
             <TableCell class="px-6 py-3 text-right">
               <!-- 재알림·재시작(LC-04)은 백엔드 API가 생기면 연결합니다. -->
               <Button v-if="service.stage === 'NOTIFIED'" variant="secondary" size="sm" @click.stop>
@@ -154,7 +187,39 @@ onMounted(async () => {
     </SectionCard>
 
     <SectionCard :title="selectedService ? `${selectedService.name} 처리 이력` : '처리 이력'">
-      <LifecycleTimeline v-if="events.length" :events="events" />
+      <ol v-if="events.length" class="flex flex-col">
+        <li
+          v-for="(event, index) in events"
+          :key="event.title"
+          class="relative grid grid-cols-[16px_minmax(0,1fr)] gap-3 pb-4 last:pb-0"
+        >
+          <span
+            :class="
+              cn(
+                'relative z-10 mt-1.5 ml-[3px] size-2.5 rounded-full',
+                TIMELINE_DOT_CLASS[event.state],
+              )
+            "
+            aria-hidden="true"
+          />
+          <span
+            v-if="index < events.length - 1"
+            :class="
+              cn(
+                'absolute top-5 bottom-0 left-[7px] w-0.5',
+                event.state === 'DONE' ? 'bg-primary' : 'bg-border',
+              )
+            "
+            aria-hidden="true"
+          />
+          <div>
+            <b class="font-medium">{{ event.title }}</b>
+            <div v-if="event.detail" class="text-[13px] leading-5 text-muted-foreground">
+              {{ event.detail }}
+            </div>
+          </div>
+        </li>
+      </ol>
       <p v-else class="text-muted-foreground">처리 이력이 없습니다.</p>
     </SectionCard>
   </div>

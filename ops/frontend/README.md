@@ -41,9 +41,7 @@ src/
 ├── components/
 │   ├── ui/         # shadcn-vue 컴포넌트 (CLI로 추가: npx shadcn-vue@latest add <이름>)
 │   ├── layout/     # 공통 레이아웃 (헤더, 왼쪽 메뉴)
-│   ├── common/     # 화면 여러 곳에서 쓰는 조합 컴포넌트 (상태 배지, 요약 띠, 카드)
-│   ├── service/    # 운영 현황·서비스 상세 컴포넌트
-│   └── lifecycle/  # 비활성 서비스 컴포넌트
+│   └── common/     # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목)
 ├── lib/            # cn() 클래스 병합, 숫자·날짜 포맷
 ├── router/         # Vue Router 설정
 ├── stores/         # Pinia 스토어 (useXxxStore, 필요할 때 추가)
