@@ -1,0 +1,26 @@
+# GSCode CI Jenkins. SSAFY EC2에는 Ansible(infra/ansible)이 이 폴더를 복사하고 .env를 만들어 띄웁니다.
+# 로컬에서 확인할 때는 .env.example을 .env로 복사해 값을 채우고 `docker compose up -d --build`로 띄웁니다.
+name: gscode-jenkins
+
+services:
+  jenkins:
+    build: .
+    image: gscode-jenkins:local
+    restart: unless-stopped
+    ports:
+      - '${JENKINS_PORT:-8090}:8080'
+    environment:
+      JENKINS_URL: ${JENKINS_URL:?JENKINS_URL이 필요합니다}
+      JENKINS_ADMIN_ID: ${JENKINS_ADMIN_ID:-admin}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?JENKINS_ADMIN_PASSWORD가 필요합니다}
+      JENKINS_PLATFORM_PASSWORD: ${JENKINS_PLATFORM_PASSWORD:?JENKINS_PLATFORM_PASSWORD가 필요합니다}
+      PLATFORM_WEBHOOK_URL: ${PLATFORM_WEBHOOK_URL:?PLATFORM_WEBHOOK_URL이 필요합니다}
+      PLATFORM_WEBHOOK_TOKEN: ${PLATFORM_WEBHOOK_TOKEN:?PLATFORM_WEBHOOK_TOKEN이 필요합니다}
+    # 로컬에서 호스트의 배포 플랫폼(bootRun)을 웹훅 주소로 쓸 때 필요합니다(Linux Docker).
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      - jenkins_home:/var/jenkins_home
+
+volumes:
+  jenkins_home:
