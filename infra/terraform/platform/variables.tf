@@ -159,7 +159,7 @@ variable "s3_bucket_access" {
 variable "domain_name" {
   description = "서비스 도메인"
   type        = string
-  default     = "gscode.kr"
+  default     = "gscode.co.kr"
 }
 
 variable "wait_for_certificate_validation" {

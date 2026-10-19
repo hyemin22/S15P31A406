@@ -536,7 +536,7 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **공개 범위 항목**: [기능 명세](../01-project/feature-spec.md)의 기준값은 "로그인한 사내 사용자 모두"라서 `gscode.yaml`에 이 항목을 둘지 정해야 합니다.
 - [ ] **샘플 검증 범위**: `frontend-sample`과 `fullstack-sample`에서 무엇을 증명할지, 규칙을 일부러 어긴 실패 샘플도 만들지
 - [ ] **개발 가이드의 원본 위치**: 이전 구조의 `guardrail/guides/`가 새 구조에는 없습니다.
-- [ ] **MCP 서버 주소**: 플러그인의 기본값 `https://gscode.kr/mcp`는 임시입니다. MCP 서버 위치가 정해지면([시스템 아키텍처](system-architecture.md)의 미결 사항) 두 MCP 설정을 함께 바꿉니다.
+- [ ] **MCP 서버 주소**: 플러그인의 기본값 `https://gscode.co.kr/mcp`는 임시입니다. MCP 서버 위치가 정해지면([시스템 아키텍처](system-architecture.md)의 미결 사항) 두 MCP 설정을 함께 바꿉니다.
 - [ ] **Codex 플러그인 확인**: 로컬 폴더 마켓플레이스 추가, 연결 키 입력(`mcp.json`의 `api_key` 인증), 스킬 자동 호출을 실제 Codex에서 확인해야 합니다. 작업한 PC에 Codex가 없어서 시험하지 못했습니다.
 - [ ] **플러그인 배포 방식**: 포털 다운로드(GUIDE-05)와 비공개 GitLab 배포용 저장소 가운데 무엇으로 할지
 

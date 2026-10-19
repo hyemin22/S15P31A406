@@ -1,5 +1,5 @@
-# gscode.kr 호스팅 영역과 와일드카드 인증서(*.gscode.kr).
-# {프로젝트명}.gscode.kr, {프로젝트명}-dev.gscode.kr 모두 인증서 하나로 처리합니다.
+# gscode.co.kr 호스팅 영역과 와일드카드 인증서(*.gscode.co.kr).
+# {프로젝트명}.gscode.co.kr, {프로젝트명}-dev.gscode.co.kr 모두 인증서 하나로 처리합니다.
 #
 # 도메인은 가비아에서 구매했으므로, 처음 apply 후 출력되는 route53_name_servers를
 # 가비아 네임서버로 등록해야 인증서 검증이 끝납니다.

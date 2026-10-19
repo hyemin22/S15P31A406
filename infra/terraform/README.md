@@ -36,7 +36,7 @@ infra/terraform/
 | ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
 | S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
 | S3 가이드라인 문서 | `gscode-guides-<account-id>` | 개발 가이드라인 문서, RAG 문서 원본 |
-| Route 53 / ACM | `gscode.kr`, `*.gscode.kr` | DNS 검증 |
+| Route 53 / ACM | `gscode.co.kr`, `*.gscode.co.kr` | DNS 검증 |
 | IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller, 버킷별 S3 접근 | 파드용 서비스 계정 |
 | IAM 사용자 `gscode-jenkins` | ECR Push 권한만 | Jenkins용 서비스 계정. 액세스 키는 Terraform 밖에서 발급 |
 
@@ -60,11 +60,11 @@ flowchart TB
         JK[Jenkins CI]
         MON[(ClickHouse · Prometheus · Loki)]
     end
-    Gabia[가비아<br/>gscode.kr 등록]
+    Gabia[가비아<br/>gscode.co.kr 등록]
 
     subgraph AWS["AWS · us-east-2 (오하이오)"]
-        R53[Route 53<br/>gscode.kr]
-        ACM[ACM<br/>*.gscode.kr]
+        R53[Route 53<br/>gscode.co.kr]
+        ACM[ACM<br/>*.gscode.co.kr]
         ECR[(ECR<br/>gscode/frontend · gscode/backend<br/>apps/*)]
         S3[(S3<br/>gscode-ops<br/>gscode-guides)]
         SM[Secrets Manager<br/>RDS 마스터 비밀번호]
@@ -79,7 +79,7 @@ flowchart TB
     end
 
     Gabia -. 네임서버 위임 .-> R53
-    User -->|"auth · admin · gscode.kr · {앱}.gscode.kr"| R53 --> ALB
+    User -->|"auth · admin · gscode.co.kr · {앱}.gscode.co.kr"| R53 --> ALB
     ACM -. HTTPS 인증서 .-> ALB
     ALB --> EKS
     EKS -->|5432| RDS
@@ -263,8 +263,8 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant TF as Terraform
-    participant R53 as Route 53 (gscode.kr)
-    participant ACM as ACM (*.gscode.kr, gscode.kr)
+    participant R53 as Route 53 (gscode.co.kr)
+    participant ACM as ACM (*.gscode.co.kr, gscode.co.kr)
     participant G as 가비아
 
     TF->>R53: 호스팅 영역 생성

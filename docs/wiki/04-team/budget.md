@@ -15,13 +15,13 @@
 | NAT 게이트웨이 | VPC NAT Gateway (약 120GB 처리) | 1 | 38.25 | 53,550 | 워커 노드 아웃바운드 |
 | 공인 IP | Public IPv4 | 3 | 10.95 | 15,330 | NAT 1개 + ALB 2개 AZ |
 | 오브젝트 스토리지 | S3 Standard 100GB | 1 | 2.42 | 3,388 | 소스 아카이브, 빌드 산출물, 로그 (Gateway VPC Endpoint 사용) |
-| 네임서버 | Route 53 호스팅 영역 | 1 | 0.50 | 700 | `gscode.kr` DNS, ACM 검증 레코드 |
+| 네임서버 | Route 53 호스팅 영역 | 1 | 0.50 | 700 | `gscode.co.kr` DNS, ACM 검증 레코드 |
 
 ## 기타
 
 | 항목 | 수량 | 원화 | 용도 |
 | --- | --- | --- | --- |
-| 도메인 `gscode.kr` (가비아, 1년) | 1 | 16,500 | 서비스 도메인, HTTPS E2E 테스트 |
+| 도메인 `gscode.co.kr` (가비아, 1년) | 1 | 16,500 | 서비스 도메인, HTTPS E2E 테스트 |
 | ChatGPT Pro (1개월) | 1 | 159,000 | Codex로 AI 에이전트별 가드레일 준수 비교·검증 |
 | IntelliJ IDEA Ultimate 2026.2 (1개월) | 1 | 30,646 | 백엔드 개발, AI 에이전트 디버깅 연동 |
 

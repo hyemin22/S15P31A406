@@ -105,7 +105,7 @@
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&page={}&size={}` | 로그인 | 필수 | | 프로젝트 카드 목록(이름, 분류, 담당 현업자, 상태)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·현재 버전·서비스 주소(`{프로젝트명}.gscode.kr`)를 조회한다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·현재 버전·서비스 주소(`{프로젝트명}.gscode.co.kr`)를 조회한다. |
 | PROJ-03 | 프로젝트 이름 중복 확인 | GET | `/api/v1/projects/name-check?name={}` | 로그인 | 필수 | `check_project_name` | 이름 형식(영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작)과 중복 여부를 확인한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·설명·분류·데이터 소스·템플릿으로 프로젝트를 등록한다. 이름이 중복되면 409, 현업자 1인당 최대 5개. |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | | 설명·분류·데이터 소스를 수정한다. |

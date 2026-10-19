@@ -5,7 +5,7 @@ description: GSCode 프로젝트 저장소(gscode.yaml이 있는 저장소)에�
 
 # GSCode 개발 배포
 
-현업 사용자의 앱을 GSCode 개발 환경(`{프로젝트명}-dev.gscode.kr`)에 배포하고, 실패하면 고치도록 돕는다.
+현업 사용자의 앱을 GSCode 개발 환경(`{프로젝트명}-dev.gscode.co.kr`)에 배포하고, 실패하면 고치도록 돕는다.
 
 ## 반드시 지킬 것
 
