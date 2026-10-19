@@ -1,0 +1,7 @@
+# inventory/group_vars/jenkins/vault.yml로 복사해 값을 채운 뒤 `ansible-vault encrypt`로 암호화합니다(커밋하지 않습니다).
+# Jenkins 관리자(admin) 비밀번호
+vault_jenkins_admin_password: ""
+# 배포 플랫폼용 gscode-platform 계정 비밀번호. API 토큰을 발급할 때 로그인에만 씁니다.
+vault_jenkins_platform_password: ""
+# 배포 플랫폼 웹훅 시크릿 토큰. 배포 플랫폼의 JENKINS_WEBHOOK_TOKEN과 같은 값입니다.
+vault_jenkins_platform_webhook_token: ""

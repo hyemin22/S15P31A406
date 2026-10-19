@@ -1,0 +1,67 @@
+# Docker Engine과 Compose 플러그인을 Docker 공식 apt 저장소로 설치합니다(Ubuntu).
+# EC2에서 이미 다른 컨테이너(ClickHouse 등)가 Docker로 돌고 있을 수 있으므로, Docker가 있으면 설치하거나 지우지 않습니다.
+- name: 지원하는 OS인지 확인
+  ansible.builtin.assert:
+    that: ansible_facts['distribution'] == 'Ubuntu'
+    fail_msg: "이 역할은 Ubuntu만 지원합니다. 현재: {{ ansible_facts['distribution'] }}"
+
+- name: 설치된 Docker 확인
+  ansible.builtin.command: docker --version
+  register: docker_installed
+  changed_when: false
+  failed_when: false
+
+- name: Docker 설치
+  when: docker_installed.rc != 0
+  block:
+    - name: 저장소 등록에 필요한 패키지 설치
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - python3-debian
+        state: present
+        update_cache: true
+
+    - name: APT 키 폴더 만들기
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Docker apt 저장소 등록
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: deb
+        uris: https://download.docker.com/linux/ubuntu
+        suites: "{{ ansible_facts['distribution_release'] }}"
+        components: stable
+        architectures: "{{ {'aarch64': 'arm64', 'x86_64': 'amd64'}[ansible_facts['architecture']] }}"
+        signed_by: https://download.docker.com/linux/ubuntu/gpg
+
+    - name: Docker Engine, Compose 플러그인 설치
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+- name: Docker 서비스 실행
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Compose 플러그인 확인
+  ansible.builtin.command: docker compose version
+  changed_when: false
+
+- name: Docker 그룹에 계정 추가
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"
