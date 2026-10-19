@@ -244,6 +244,8 @@ flowchart LR
 
 ## 4. 구성 요소
 
+인증 서버의 SAML·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·액세스 차단 목록은 Redis에 저장합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 SAML 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
+
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |
 | 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / SAML SSO 연계, 플랫폼 JWT 발급 |
@@ -300,3 +302,8 @@ flowchart LR
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
 - [ ] 개발 / 공개 배포의 Namespace 구분 방식
 - [ ] MCP 서버의 배포 위치와 모듈 구성
+
+### 인증 세션 저장소 변경 (S15P31A406-28)
+
+로그인 세션과 리프레시 세대 및 액세스 차단 목록은 Redis에 저장합니다. 회원은 RDS PostgreSQL에 유지합니다.
+[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 로컬 실행 구성만 추가했으며 공유 EC2/EKS 배치는 인프라 담당자가 별도 적용합니다.

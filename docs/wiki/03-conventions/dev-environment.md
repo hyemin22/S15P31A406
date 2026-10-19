@@ -64,6 +64,8 @@ npx shadcn-vue@latest add dialog   # src/components/ui/dialog/ 생성
 
 ### 개발 서버
 
+- **SSO·로그인 개발은 `npm run dev:https`로 실행합니다.** 인증서 준비, 환경변수, 콜백 처리는 [인증 개발 가이드](auth-sso-development.md)를 먼저 읽습니다. deployment는 HTTPS 5173, ops는 HTTPS 5174를 사용합니다.
+
 - 개발 서버는 `/api` 요청을 운영 관리 백엔드(`http://localhost:8080`)로 프록시합니다.
 - VS Code를 쓰면 `ops/frontend/.vscode/extensions.json`의 추천 확장(Vue Official, ESLint, Prettier, Oxc 등)을 설치합니다.
 

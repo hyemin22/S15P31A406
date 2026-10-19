@@ -6,6 +6,13 @@
 
 ## 영역
 
+### 인증 저장소 (S15P31A406-28)
+
+회원은 기존 `member` 계약을 유지합니다. [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)은 회원 테이블의 PostgreSQL 참고 DDL이며, 기존 DB와 비교 후 수동 적용합니다.
+로그인 세션과 리프레시 세대는 Redis에 저장하므로 `auth_session`·`refresh_token` 테이블을 추가하지 않습니다.
+기존 버전에서 이미 만든 테이블은 자동 삭제하지 않으며, 사용 중인 서비스가 없는지 확인한 뒤 별도로 정리합니다.
+Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 따릅니다.
+
 | 영역 | 테이블 |
 | --- | --- |
 | 회원 | `member`, `notification` |

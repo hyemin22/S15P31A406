@@ -6,6 +6,7 @@
 
 ```text
 .
+├── auth/                     # 인증 서버: SAML, JWT, Redis 세션 (포트 8082, Dockerfile 포함) — 추가됨
 ├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
 │   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
 │   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)

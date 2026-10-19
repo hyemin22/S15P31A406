@@ -34,10 +34,11 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 ## 저장소 구조
 
-현재는 문서, 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`)이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
+현재는 문서, 인증 서버(`auth/`), 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`)이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
 
 ```text
+auth/                   # 인증 서버: SAML 연동, JWT 발급·검증, Redis 로그인 세션
 ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Spring Boot + Kotlin)
 deployment/             # 배포 플랫폼: frontend/ (배포 포털, Vue 3 + TS), backend/ (플랫폼 API, Spring Boot + Kotlin)
 development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사

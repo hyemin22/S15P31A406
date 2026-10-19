@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from 'node:url'
+import { readFileSync } from 'node:fs'
 
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -10,8 +11,9 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 const DEFAULT_OPS_API_TARGET = 'http://localhost:8080'
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'OPS_')
+export default defineConfig(({ mode, command }) => {
+  const env = loadEnv(mode, process.cwd(), ['OPS_', 'LOCAL_TLS_'])
+  const authHttps = command === 'serve' && mode === 'https'
 
   return {
     plugins: [vue(), vueDevTools(), tailwindcss()],
@@ -21,6 +23,20 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
+      // SSO 개발: npm run dev:https. 인증서는 docs/wiki/03-conventions/auth-sso-development.md 참고.
+      host: 'localhost',
+      port: authHttps ? 5174 : 5173,
+      strictPort: authHttps,
+      https: authHttps
+        ? {
+            cert: readFileSync(
+              env.LOCAL_TLS_CERT || new URL('../../.local-certs/localhost.pem', import.meta.url),
+            ),
+            key: readFileSync(
+              env.LOCAL_TLS_KEY || new URL('../../.local-certs/localhost-key.pem', import.meta.url),
+            ),
+          }
+        : undefined,
       proxy: {
         '/api': {
           target: env.OPS_API_TARGET || DEFAULT_OPS_API_TARGET,
