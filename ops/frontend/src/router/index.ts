@@ -1,13 +1,29 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '@/views/HomeView.vue'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import ServiceListView from '@/views/ServiceListView.vue'
+import ServiceDetailView from '@/views/ServiceDetailView.vue'
+import InactiveServiceView from '@/views/InactiveServiceView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
       path: '/',
-      name: 'home',
-      component: HomeView,
+      component: AppLayout,
+      children: [
+        { path: '', redirect: { name: 'service-list' } },
+        // OPS-01 운영 현황
+        { path: 'services', name: 'service-list', component: ServiceListView },
+        // OPS-03 비활성 서비스
+        { path: 'services/inactive', name: 'inactive-services', component: InactiveServiceView },
+        // OPS-02 서비스 상세. 숫자만 받아서 'inactive' 같은 경로와 겹치지 않습니다.
+        {
+          path: 'services/:projectId(\\d+)',
+          name: 'service-detail',
+          component: ServiceDetailView,
+          props: (route) => ({ projectId: Number(route.params.projectId) }),
+        },
+      ],
     },
   ],
 })
