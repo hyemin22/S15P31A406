@@ -31,7 +31,8 @@
 | 영역 | 기술 | 용도 |
 | --- | --- | --- |
 | 형상관리 | **GitLab** | 소스·가드레일 저장소, 템플릿 저장소 Fork |
-| CI/CD | **Jenkins** | CI: 검사·빌드·테스트·이미지 Push (SSAFY EC2) |
+| CI/CD | **Jenkins** | CI: 검사·빌드·테스트·이미지 Push (SSAFY EC2). 설정은 JCasC·Job DSL로 저장소에서 관리 |
+| 서버 구성 | Ansible, Docker Compose | SSAFY EC2에 Docker 설치, Jenkins 기동 ([ADR 0009](adr/0009-ssafy-ec2-ansible-docker-compose.md)) |
 | 컨테이너 레지스트리 | Amazon ECR | 애플리케이션 이미지 저장 (버전 태그) |
 | 오케스트레이션 | Amazon EKS, Helm | 컨테이너 실행·배포 |
 | 로드밸런서 | Amazon ALB | 서비스 접근, 호스트 기반 라우팅 |

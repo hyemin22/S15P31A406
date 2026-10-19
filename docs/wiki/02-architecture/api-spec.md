@@ -177,7 +177,7 @@
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인 단계 시작·완료·실패 이벤트를 받아 배포 상태를 갱신하고 알림을 보낸다. |
+| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인 단계 시작·완료·실패 이벤트를 받아 배포 상태를 갱신하고 알림을 보낸다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다. 현재는 파이프라인 완료 결과만 받아 기록한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 
 ### 배포 승인
@@ -268,7 +268,7 @@
 | ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
-| ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더가 없거나 일치하지 않습니다. |
+| ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능
 
