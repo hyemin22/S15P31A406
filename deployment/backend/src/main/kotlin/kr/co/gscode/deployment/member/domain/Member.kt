@@ -1,0 +1,36 @@
+package kr.co.gscode.deployment.member.domain
+
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import org.hibernate.annotations.JdbcType
+import org.hibernate.dialect.type.PostgreSQLEnumJdbcType
+
+/** 회원입니다. 가입·역할 변경은 인증 서버 작업에서 다루고, 배포 플랫폼은 읽기만 합니다. */
+@Entity
+@Table(name = "member")
+class Member(
+    @Id
+    @Column(name = "member_id")
+    val id: Long,
+    @Column(nullable = false)
+    val name: String,
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(nullable = false)
+    val role: MemberRole,
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(nullable = false)
+    val status: MemberStatus,
+) {
+    val isActive: Boolean
+        get() = status == MemberStatus.ACTIVE
+}
+
+enum class MemberRole { DEVELOPER, REVIEWER, ADMIN }
+
+enum class MemberStatus { ACTIVE, INACTIVE }

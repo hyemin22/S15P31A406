@@ -18,4 +18,11 @@ enum class ErrorCode(
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "ERR-COMMON-05", "알 수 없는 오류가 발생했습니다."),
     NOT_IMPLEMENTED(HttpStatus.NOT_IMPLEMENTED, "ERR-COMMON-06", "해당 기능은 아직 구현되지 않았습니다."),
     EXTERNAL_SYSTEM_ERROR(HttpStatus.BAD_GATEWAY, "ERR-COMMON-07", "외부 시스템 연동에 실패했습니다."),
+
+    PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-01", "요청한 프로젝트를 찾을 수 없습니다."),
+    PROJECT_NAME_DUPLICATED(HttpStatus.CONFLICT, "ERR-PROJ-02", "이미 사용 중인 프로젝트 이름입니다."),
+    TEMPLATE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-03", "요청한 템플릿을 찾을 수 없습니다."),
+    PROJECT_DOMAIN_DUPLICATED(HttpStatus.CONFLICT, "ERR-PROJ-04", "이미 사용 중인 도메인입니다."),
+    DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-05", "요청한 데이터 소스를 찾을 수 없습니다."),
+    PROJECT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "ERR-PROJ-06", "프로젝트는 1인당 최대 5개까지 등록할 수 있습니다."),
 }
