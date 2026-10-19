@@ -20,7 +20,8 @@ dependencyManagement {
 dependencies {
     api("org.springframework.security:spring-security-oauth2-resource-server")
     api("org.springframework.security:spring-security-oauth2-jose")
-    implementation("org.springframework:spring-core")
+    // 배포·운영 모듈이 @Import하는 검증 설정(@ConfigurationProperties)에 씁니다.
+    implementation("org.springframework.boot:spring-boot")
 
     // 다른 모듈의 테스트가 테스트용 RSA 키로 토큰을 만들 때 씁니다.
     testFixturesApi("org.springframework.security:spring-security-oauth2-jose")

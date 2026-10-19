@@ -8,10 +8,10 @@ import kr.co.gscode.auth.session.repository.RedisSessionRepository
 import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.auth.token.config.JwtConfiguration
 import kr.co.gscode.auth.token.config.JwtProperties
-import kr.co.gscode.auth.token.domain.PlatformRole
 import kr.co.gscode.auth.token.service.PlatformTokenService
 import kr.co.gscode.auth.token.service.RefreshIdentity
 import kr.co.gscode.auth.token.service.RefreshTokenService
+import kr.co.gscode.common.auth.PlatformRole
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock

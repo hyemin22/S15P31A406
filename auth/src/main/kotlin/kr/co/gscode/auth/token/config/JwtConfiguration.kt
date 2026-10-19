@@ -4,8 +4,9 @@ import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import kr.co.gscode.auth.session.service.SessionService
-import kr.co.gscode.auth.token.domain.PlatformRole
 import kr.co.gscode.auth.token.service.AccessTokenBlocklist
+import kr.co.gscode.common.auth.PlatformJwt
+import kr.co.gscode.common.auth.PlatformPrincipal
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -13,23 +14,17 @@ import org.springframework.context.annotation.Profile
 import org.springframework.core.io.ResourceLoader
 import org.springframework.dao.DataAccessException
 import org.springframework.security.converter.RsaKeyConverters
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtEncoder
-import org.springframework.security.oauth2.jwt.JwtIssuerValidator
-import org.springframework.security.oauth2.jwt.JwtTimestampValidator
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.time.Clock
-import java.time.Duration
-import java.util.UUID
 
 @Configuration
 @EnableConfigurationProperties(JwtProperties::class)
@@ -72,6 +67,10 @@ class JwtConfiguration {
     @Bean
     fun jwtEncoder(key: RSAKey): JwtEncoder = NimbusJwtEncoder(ImmutableJWKSet(JWKSet(key)))
 
+    /**
+     * 액세스 토큰 디코더입니다. 서명·발급자·만료·클레임 규칙은 공통 모듈([PlatformJwt])과 같고,
+     * 인증 서버는 Redis의 세션 유효성과 폐기 목록을 더 확인해 로그아웃한 토큰을 바로 막습니다.
+     */
     @Bean
     fun jwtDecoder(
         key: RSAKey,
@@ -79,42 +78,22 @@ class JwtConfiguration {
         sessions: SessionService,
         blocklist: AccessTokenBlocklist,
     ): JwtDecoder {
-        val claimsValidator =
+        val sessionValidator =
             OAuth2TokenValidator<Jwt> { jwt ->
-                val roles = jwt.claims["roles"] as? List<*>
-                val sessionId = runCatching { UUID.fromString(jwt.getClaimAsString("sid")) }.getOrNull()
-                val memberId = jwt.subject?.toLongOrNull()
-                val tokenId = runCatching { UUID.fromString(jwt.id) }.getOrNull()
-                val valid =
-                    tokenId != null &&
-                        jwt.getClaimAsString("token_use") == "access" &&
-                        memberId != null &&
-                        memberId > 0 &&
-                        sessionId != null &&
-                        jwt.expiresAt != null &&
-                        jwt.issuedAt != null &&
-                        properties.audience in jwt.audience.orEmpty() &&
-                        !roles.isNullOrEmpty() &&
-                        roles.all { role -> PlatformRole.entries.any { it.name == role } } &&
+                val principal = PlatformPrincipal.fromOrNull(jwt)
+                val active =
+                    principal != null &&
                         try {
-                            sessions.isActive(sessionId, memberId) && !blocklist.contains(tokenId)
+                            sessions.isActive(principal.sessionId, principal.memberId) && !blocklist.contains(principal.tokenId)
                         } catch (_: DataAccessException) {
                             false
                         }
-                if (valid) {
+                if (active) {
                     OAuth2TokenValidatorResult.success()
                 } else {
-                    OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token", "필수 토큰 정보가 유효하지 않습니다.", null))
+                    OAuth2TokenValidatorResult.failure(OAuth2Error("invalid_token", "세션이 유효하지 않습니다.", null))
                 }
             }
-        return NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey()).build().apply {
-            setJwtValidator(
-                DelegatingOAuth2TokenValidator(
-                    JwtTimestampValidator(Duration.ZERO),
-                    JwtIssuerValidator(properties.issuer),
-                    claimsValidator,
-                ),
-            )
-        }
+        return PlatformJwt.decoder(key.toRSAPublicKey(), properties.issuer, properties.audience, sessionValidator)
     }
 }

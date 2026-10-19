@@ -1,7 +1,8 @@
 package kr.co.gscode.auth.token.service
 
 import kr.co.gscode.auth.token.config.JwtProperties
-import kr.co.gscode.auth.token.domain.PlatformRole
+import kr.co.gscode.common.auth.PlatformClaims
+import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
@@ -41,9 +42,9 @@ class PlatformTokenService(
                 .issuedAt(now)
                 .expiresAt(minOf(now.plus(properties.timeToLive), sessionExpiresAt))
                 .id(UUID.randomUUID().toString())
-                .claim("sid", sessionId.toString())
-                .claim("token_use", "access")
-                .claim("roles", roles.map { it.name }.sorted())
+                .claim(PlatformClaims.SESSION_ID, sessionId.toString())
+                .claim(PlatformClaims.TOKEN_USE, PlatformClaims.TOKEN_USE_ACCESS)
+                .claim(PlatformClaims.ROLES, roles.map { it.name }.sorted())
                 .build()
         return encoder
             .encode(

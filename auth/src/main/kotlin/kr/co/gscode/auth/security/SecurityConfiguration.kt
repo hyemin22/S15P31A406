@@ -1,6 +1,7 @@
 package kr.co.gscode.auth.security
 
 import kr.co.gscode.auth.session.config.AuthProperties
+import kr.co.gscode.common.auth.PlatformJwt
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
@@ -9,8 +10,6 @@ import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
@@ -41,12 +40,7 @@ class SecurityConfiguration {
         errors: SecurityErrors,
         @Qualifier("corsConfigurationSource") cors: CorsConfigurationSource,
     ): SecurityFilterChain {
-        val authorities =
-            JwtGrantedAuthoritiesConverter().apply {
-                setAuthoritiesClaimName("roles")
-                setAuthorityPrefix("ROLE_")
-            }
-        val converter = JwtAuthenticationConverter().apply { setJwtGrantedAuthoritiesConverter(authorities) }
+        val converter = PlatformJwt.authenticationConverter()
         http
             .cors { it.configurationSource(cors) }
             // API는 Bearer만 인증하며, 쿠키 인증 API는 별도 필터로 CSRF를 차단합니다.
