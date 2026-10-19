@@ -34,7 +34,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 ## 저장소 구조
 
-현재는 문서, 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
+현재는 문서, 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`)이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
 
 ```text

@@ -521,7 +521,8 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 
 Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하지 않은 항목입니다.
 
-- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, Nginx 설정 템플릿, Dockerfile·Helm values([ADR-0002](adr/0002-eks-based-deployment.md)에서 포함하기로 함), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부
+- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, Nginx 설정 템플릿, Dockerfile·Helm values([ADR-0002](adr/0002-eks-based-deployment.md)에서 포함하기로 함), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
+- [ ] **fullstack 앱의 DB** **[제안]**: 첫 버전 템플릿에는 DB 의존성을 넣지 않았습니다. 앱마다 공용 RDS(PostgreSQL)에 데이터베이스와 계정을 발급해 환경 변수로 넣는 방식이 정해지면 공통 모듈(#36)에서 추가합니다. SQLite는 기술 스택(PostgreSQL 16) 밖이고, 컨테이너를 다시 띄우면 파일이 사라지므로 쓰지 않습니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
 - [ ] **AI 규칙 범위**: AGENTS.md·CLAUDE.md에 넣을 규칙, 공통 정책과의 중복 관리, 만들 스킬의 범위
 - [ ] **Hook·검사 실행 시점**: commit 전 비밀정보 검사는 정했습니다. AI 작업 완료, 특정 파일 수정 후 같은 나머지 시점에 무엇을 실행할지 정해야 합니다.
@@ -529,8 +530,8 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **비밀정보 검사 도구**: 기술 스택에 이미 있는 Trivy의 비밀정보 검사를 쓸지, 사용자 PC에 따로 설치하지 않아도 되는 Node 검사로 만들지
 - [ ] **로컬 검사 사본의 버전**: 정책이 바뀌면 사용자 저장소의 검사 사본이 원본보다 오래되므로, 버전을 맞추거나 알려 주는 방법
 - [ ] **로컬 검사에 테스트 포함 여부**: 기능 명세의 「하네스 로컬 검사」(#37)는 Lint·테스트·체크리스트를 로컬에서 실행한다고 적었습니다.
-- [ ] **헬스체크 경로**: AGENTS.md 예시는 `/actuator/health`, [화면 기획](../01-project/screens.md)은 `/health`입니다. 프론트엔드 전용 앱의 헬스체크도 정해야 합니다.
-- [ ] **fullstack 배포 단위**: Spring Boot가 정적 파일까지 제공하는 이미지 하나로 할지, Nginx와 Spring Boot 컨테이너 둘로 할지
+- [ ] **헬스체크 경로**: AGENTS.md 예시는 `/actuator/health`, [화면 기획](../01-project/screens.md)은 `/health`입니다. 프론트엔드 전용 앱의 헬스체크도 정해야 합니다. **[제안]** 첫 버전 템플릿의 백엔드는 `/actuator/health`를 씁니다. 프론트엔드 Nginx는 `/health`를 두는 안으로, 템플릿 배포 설정(#35)에서 정합니다.
+- [ ] **fullstack 배포 단위**: Spring Boot가 정적 파일까지 제공하는 이미지 하나로 할지, Nginx와 Spring Boot 컨테이너 둘로 할지. **[제안]** 컨테이너 둘. `frontend` 템플릿의 화면 코드를 그대로 쓸 수 있고, Nginx가 `/api`를 넘기는 구조와 맞습니다. 첫 버전 템플릿의 백엔드 API는 `/api` 접두어를 그대로 가집니다.
 - [ ] **프론트엔드 앱의 비밀정보 전달**: Nginx가 키를 붙이려면 포털에 등록한 비밀정보가 `frontend` 앱 컨테이너에도 환경 변수로 들어가야 합니다. 배포 요청의 「환경 변수·비밀정보」 기능이 이를 지원하는지 확인해야 합니다.
 - [ ] **`frontend` → `fullstack` 전환 절차**: `type` 변경과 `backend/` 추가를 누가, 어떻게 하는지
 - [ ] **공개 범위 항목**: [기능 명세](../01-project/feature-spec.md)의 기준값은 "로그인한 사내 사용자 모두"라서 `gscode.yaml`에 이 항목을 둘지 정해야 합니다.
