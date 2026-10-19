@@ -60,4 +60,10 @@ ktlint {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    systemProperty("spring.profiles.active", "test")
+}
+
+// 로컬 실행은 local 프로필로 띄웁니다. SPRING_PROFILES_ACTIVE를 지정하면 그 값을 씁니다.
+tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
+    systemProperty("spring.profiles.active", System.getenv("SPRING_PROFILES_ACTIVE") ?: "local")
 }
