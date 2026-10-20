@@ -16,13 +16,13 @@ description: 이 저장소에서 사용자가 "E2E 환경 내려줘", "로컬 �
 1. **서버를 끈다.** 포트를 쓰는 프로세스를 프로세스 트리째 끝낸다(`bootRun`의 Java와 Vite).
 
    ```sh
-   for p in 8082 8080 8081 5175; do
+   for p in 8082 8080 8081 5173 5174 5175; do
      pid=$(netstat -ano | grep LISTENING | grep ":$p " | awk '{print $5}' | head -1)
      [ -n "$pid" ] && taskkill //PID $pid //F //T > /dev/null && echo "stopped $p"
    done
    ```
 
-   끝낸 뒤 같은 `netstat` 명령으로 네 포트가 비었는지 확인한다.
+   끄기 전에 각 포트의 프로세스가 이 저장소에서 띄운 것인지 명령줄로 확인한다(`powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter 'ProcessId=<PID>').CommandLine"`). 다른 worktree의 프로세스면 끄지 않는다. 끝낸 뒤 포트가 비었는지 다시 확인한다.
 
 2. **인프라를 내린다.** 사용자의 뜻에 맞는 명령 하나만 쓴다.
 

@@ -7,7 +7,7 @@
 | 로그인 | 개발용 Entra 앱의 **실제 Azure SAML** (브라우저에서 직접 로그인) |
 | 저장소 | **실제 GitLab** (테스트용 그룹에 Fork) |
 | 파이프라인 | **로컬 Jenkins**의 더미 파이프라인과 실제 웹훅(HOOK-01) |
-| 화면 | 제품 프론트의 로그인 기능이 들어오기 전이므로 [임시 로그인 페이지](../../../tools/local-login/README.md)로 토큰을 받아 **Swagger UI**에서 API를 호출 |
+| 화면 | **배포 프론트**의 SSO 로그인(S15P31A406-30)으로 화면을 확인하고, 화면이 없는 API는 **Swagger UI**로 호출. 운영 프론트는 로그인 연결 전이라 화면만 확인 |
 | 제외 | EKS 배포·공개 주소 라우팅, 사측 Azure 테넌트, ALB 앞단 세션 검사 |
 
 ## 구성
@@ -20,9 +20,11 @@ compose.yml (저장소 루트)
 
 호스트에서 실행
   ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
-  ├ deployment BE   http://localhost:8080    JWT 검증 (local 프로필을 켜지 않음)
+  ├ deployment BE   http://localhost:8080    JWT 검증 (local이 아닌 프로필로 실행)
   ├ ops BE          http://localhost:8081    JWT 검증
-  └ 임시 로그인 페이지  https://localhost:5175   tools/local-login
+  ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백
+  ├ ops FE          https://localhost:5174   운영 관리 (/api → 8081)
+  └ 임시 로그인 페이지  https://localhost:5175   선택. 프론트 없이 API만 확인할 때 (tools/local-login)
 ```
 
 - 호스트 포트를 15432, 16379로 둔 것은 모듈별 개발용 compose(5432, 6379)와 동시에 띄울 수 있게 하기 위해서입니다.
@@ -95,7 +97,7 @@ AUTH_REDIS_PORT=16379
 AUTH_JWT_PUBLIC_KEY_LOCATION=file:<저장소>/.local-certs/jwt-public.pem
 AUTH_JWT_PRIVATE_KEY_LOCATION=file:<저장소>/.local-certs/jwt-private.pem
 AUTH_ALLOWED_ORIGINS=https://localhost:5173,https://localhost:5174,https://localhost:5175
-AUTH_SUCCESS_URL=https://localhost:5175/callback
+AUTH_SUCCESS_URL=https://localhost:5173/auth/callback
 AUTH_SAML_ENABLED=true
 AUTH_SAML_METADATA_LOCATION=<개발용_앱_메타데이터_URL>
 AUTH_SAML_ENTITY_ID=<개발용_앱_Entity_ID>
@@ -142,6 +144,18 @@ AUTH_JWT_AUDIENCE=gscode-platform-local
 AUTH_JWT_PUBLIC_KEY_LOCATION=file:<저장소>/.local-certs/jwt-public.pem
 ```
 
+로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
+
+프론트 설정 파일(`.env.https.local`, `*.local` 규칙으로 Git에서 제외):
+
+```dotenv
+# deployment/frontend/.env.https.local
+VITE_AUTH_BASE_URL=https://localhost:8082
+
+# ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
+OPS_API_TARGET=http://localhost:8081
+```
+
 인증 서버 local 프로필의 발급자는 `https://localhost:8082`, 대상은 `gscode-platform-local`로 고정입니다. 배포·운영에는 이 두 값을 그대로 넣습니다.
 
 ## 4. 실행
@@ -153,17 +167,26 @@ AUTH_JWT_PUBLIC_KEY_LOCATION=file:<저장소>/.local-certs/jwt-public.pem
 $cfg = (Resolve-Path .env.azure.local.properties).Path.Replace('\', '/')
 .\gradlew.bat :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$cfg"
 
-# 배포 플랫폼 백엔드 (local 프로필을 켜지 않습니다. 켜면 X-Member-Id 임시 인증이 됩니다)
+# 배포 플랫폼 백엔드 (bootRun은 SPRING_PROFILES_ACTIVE가 없으면 local로 실행하므로 다른 프로필을 지정합니다)
 $cfg = (Resolve-Path .env.deployment.local.properties).Path.Replace('\', '/')
-.\gradlew.bat :deployment:bootRun "--args=--spring.config.additional-location=file:$cfg"
+.\gradlew.bat :deployment:bootRun "--args=--spring.profiles.active=e2e --spring.config.additional-location=file:$cfg"
 
 # 운영 관리 백엔드
 $cfg = (Resolve-Path .env.ops.local.properties).Path.Replace('\', '/')
 .\gradlew.bat :ops:bootRun "--args=--spring.config.additional-location=file:$cfg"
 
-# 임시 로그인 페이지
+# 배포 프론트 (https://localhost:5173)
+cd deployment/frontend; npm ci; npm run dev:https
+
+# 운영 프론트 (https://localhost:5174)
+cd ops/frontend; npm ci; npm run dev:https
+
+# 임시 로그인 페이지 (선택, https://localhost:5175)
 cd tools/local-login; npm ci; npm run dev
 ```
+
+- 배포 백엔드를 `local` 프로필로 띄우면 JWT 대신 `X-Member-Id` 임시 인증이 되어 Bearer 요청이 모두 401입니다. 로그의 `The following 1 profile is active`에 `local`이 보이면 다시 띄웁니다. `e2e`는 따로 설정이 없는, local이 아닌 프로필 이름입니다.
+- `dev:https`는 포트를 고정합니다. 다른 worktree의 개발 서버가 5173·5174를 쓰고 있으면 실패하므로 그 서버를 먼저 끕니다.
 
 창을 열어 두지 않고 백그라운드로 띄우려면 Git Bash에서 `nohup`을 씁니다. 로그는 파일로 남깁니다.
 
@@ -177,7 +200,7 @@ nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.co
 | 확인 | 기대 |
 | --- | --- |
 | `https://localhost:8082/actuator/health`, `http://localhost:8080/actuator/health`, `http://localhost:8081/actuator/health` | 모두 200 |
-| `https://localhost:5175` | 인증서 경고 없이 열림 |
+| `https://localhost:5173`, `https://localhost:5174` | 인증서 경고 없이 열림 |
 | `https://localhost:8082/api/v1/auth/sso/login` | Microsoft 로그인 화면으로 이동. 503이면 SAML 값이 없음 |
 | `http://localhost:8080/swagger-ui.html`, `http://localhost:8081/swagger-ui.html` | Authorize 버튼이 보임 |
 
@@ -198,8 +221,14 @@ UPDATE member SET role = 'REVIEWER' WHERE member_id = <내 회원 ID>;
 ```
 
 - 배포 플랫폼은 승인 권한을 DB의 현재 역할로 판단하므로 바로 반영됩니다.
-- 토큰의 `roles`는 발급 당시 역할입니다. 임시 로그인 페이지에서 **토큰 재발급**을 누르면 새 역할이 담긴 토큰을 받습니다. 토큰의 역할로 판단하는 API(인증 서버의 사용자 관리 등)를 확인할 때 재발급합니다.
+- 토큰의 `roles`는 발급 당시 역할입니다. 배포 프론트를 새로고침하면 세션을 복원하며 새 역할이 담긴 토큰을 받습니다. 화면의 메뉴·권한(관리자 화면 등)은 토큰의 역할을 따르므로 역할을 바꾼 뒤 새로고침합니다.
 - 사용자·역할 관리 API(`PATCH /api/v1/users/{userId}/role`)로 바꾸면 대상의 세션이 모두 무효가 됩니다. 그 동작을 확인할 때만 API를 씁니다.
+
+develop의 스키마가 바뀌어 병합하면 이미 만든 E2E DB에는 반영되지 않습니다. 이때는 Postgres 볼륨만 지우고 다시 만듭니다(회원·프로젝트 데이터가 지워지고 다시 로그인하면 새로 등록됩니다).
+
+```sh
+docker compose rm -sf postgres && docker volume rm gscode-local_postgres_data && docker compose up -d --wait postgres
+```
 
 **자기 요청은 승인할 수 없습니다**(ERR-COMMON-03, 403). 공개 요청을 만든 뒤 요청자를 시드 회원 1(로컬 개발자)로 바꾸고 승인합니다.
 
@@ -209,23 +238,25 @@ UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 I
 
 ## 6. 수동 E2E 체크리스트
 
-Swagger UI의 Authorize에 임시 로그인 페이지에서 복사한 토큰을 넣고 진행합니다. "Bearer " 없이 토큰만 넣습니다.
+배포 프론트(https://localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
+Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Network 탭에서 `/api` 요청의 `Authorization` 헤더 값 중 "Bearer " 뒤를 복사합니다. 토큰은 15분마다 바뀌므로 401이 나면 다시 복사합니다.
 
 | # | 단계 | 호출 | 기대 결과 |
 | --- | --- | --- | --- |
-| 1 | 로그인 | 임시 로그인 페이지 → 로그인 | Microsoft 로그인 후 `/callback`으로 돌아와 회원 ID와 `DEVELOPER`가 보임 |
+| 1 | 로그인 | 배포 프론트 `/login` → 로그인 | Microsoft 로그인 후 `/auth/callback`을 거쳐 `/account`에 이름·이메일과 `DEVELOPER`가 보임 |
 | 2 | 인증 확인 | 토큰 없이, 그리고 토큰을 넣고 `GET /api/v1/projects/domain-check?domain=<도메인>` | 토큰 없으면 401, 넣으면 200 |
 | 3 | 프로젝트 등록 | `POST /api/v1/projects` (템플릿·데이터 소스 ID는 시드 값) | 프로젝트 ID 반환 |
 | 4 | 저장소 Fork | `POST /api/v1/projects/{projectId}/repository/fork` | 테스트 그룹에 Fork 생성, `GET .../branches`에 기본 브랜치 |
-| 5 | 개발 배포 | `POST /api/v1/projects/{projectId}/deployments/dev` (`gitRef`) | 배포 ID 반환, Jenkins에 `apps/<도메인>-<ID>` Job 생성 |
+| 5 | 개발 배포 | 화면 `/projects/{projectId}/dev-deploy` 또는 `POST /api/v1/projects/{projectId}/deployments/dev` (`gitRef`) | 배포 ID 반환, Jenkins에 `apps/<도메인>-<ID>` Job 생성 |
 | 6 | 진행 상황 | `GET /api/v1/deployments/{deploymentId}/pipeline` | `QUEUED` → `IN_PROGRESS` → `SUCCEEDED`, 단계별 결과 |
 | 7 | 웹훅 반영 | `GET /api/v1/projects/{projectId}` | `developImageName`이 `dummy/<앱 Job>:<빌드 번호>` |
-| 8 | 공개 요청 | `POST /api/v1/projects/{projectId}/deployments/release` (`imageName`은 7의 값) | 공개 요청 ID 반환, 상태 `PENDING` |
+| 8 | 공개 요청 | 화면 `/projects/{projectId}/publish` 또는 `POST /api/v1/projects/{projectId}/deployments/release` (`imageName`은 7의 값) | 공개 요청 ID 반환, 상태 `PENDING` |
 | 9 | 권한 확인 | `DEVELOPER`인 채로 `POST /api/v1/approvals/{publishRequestId}/approve` | 403 (ERR-COMMON-03) |
-| 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 토큰 재발급 | 임시 로그인 페이지에 `REVIEWER` 표시 |
-| 11 | 승인 | `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 결과 반환, 프로젝트 상태 `OPERATING` |
-| 12 | 운영 관리 | ops Swagger에서 토큰을 넣고 호출 | 잘못된 토큰은 401. 업무 API는 아직 없음 |
-| 13 | 로그아웃 | 임시 로그인 페이지 → 로그아웃 → 토큰 재발급 | 로그아웃 204, 재발급 401 |
+| 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | `/account`에 `REVIEWER` 표시 |
+| 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING` |
+| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/users`, `/admin/data-sources` | 사용자 목록·역할 변경, 데이터 소스 관리 화면 |
+| 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
+| 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
 
 - 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 실패 시나리오(`FAIL_AT_STAGE`)는 플랫폼이 넘기지 않으므로 [Jenkins README](../../../infra/jenkins/README.md)처럼 Jenkins에 직접 실행해 확인합니다.
@@ -235,9 +266,12 @@ Swagger UI의 Authorize에 임시 로그인 페이지에서 복사한 토큰을 
 | 상황 | 원인 | 조치 |
 | --- | --- | --- |
 | 재발급이 401 | 첫 로그인 후 8시간 경과, Redis 재시작, 키 교체, 동시 재발급 | 로그인 버튼을 다시 누름. Microsoft 로그인은 브라우저가 기억하므로 바로 돌아옴 |
+| 배포 API가 Bearer를 붙여도 401 | 배포 백엔드가 `local` 프로필로 실행됨 | `--spring.profiles.active=e2e`를 넣어 다시 띄움 |
 | 배포·운영 API가 401 | 공개키가 인증 서버의 키와 다름, 발급자·대상 불일치 | 세 설정 파일의 키 경로와 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE` 확인 |
-| 재발급이 403 | 임시 로그인 페이지 출처가 허용 목록에 없음 | `AUTH_ALLOWED_ORIGINS`에 `https://localhost:5175` 확인. `127.0.0.1`과 섞지 않음 |
-| 로그인 후 다른 주소로 돌아감 | 콜백 주소가 다른 프론트 | `AUTH_SUCCESS_URL`을 `https://localhost:5175/callback`으로 |
+| 재발급이 403 | 프론트 출처가 허용 목록에 없음 | `AUTH_ALLOWED_ORIGINS`에 5173·5174·5175 확인. `127.0.0.1`과 섞지 않음 |
+| 로그인 후 다른 주소로 돌아감 | 콜백 주소가 다른 프론트 | `AUTH_SUCCESS_URL`을 테스트할 프론트의 콜백으로 바꾸고 인증 서버를 다시 띄움 |
+| 배포 프론트가 "VITE_AUTH_BASE_URL을 설정해 주세요" | 프론트 설정 파일 없음 | `deployment/frontend/.env.https.local` 확인 후 `dev:https` 다시 실행 |
+| 로그인이 자주 풀림 | 배포 프론트와 임시 로그인 페이지를 함께 써서 같은 리프레시 토큰을 동시에 사용 | 둘 중 하나만 사용 |
 | 배포 실행이 502 | GitLab·Jenkins 설정 누락 | 배포 설정 파일의 `GITLAB_*`, `JENKINS_*` 확인 |
 | 파이프라인은 끝났는데 이미지가 기록되지 않음 | 웹훅 토큰 불일치, Jenkins가 호스트에 연결하지 못함 | `.env`의 `PLATFORM_WEBHOOK_TOKEN`과 `JENKINS_WEBHOOK_TOKEN` 확인, 배포 백엔드 로그의 `Jenkins 파이프라인 완료` 확인 |
 | 5432에 다른 Postgres가 뜸 | 설정 파일 없이 배포·운영을 실행해 모듈 compose가 동작 | `spring.docker.compose.enabled=false`가 있는 설정 파일로 실행 |
@@ -247,7 +281,7 @@ Swagger UI의 Authorize에 임시 로그인 페이지에서 복사한 토큰을 
 서버는 창을 닫거나 `Ctrl+C`로 끕니다. 백그라운드로 띄웠다면 포트를 쓰는 프로세스를 끝냅니다(Git Bash).
 
 ```sh
-for p in 8082 8080 8081 5175; do
+for p in 8082 8080 8081 5173 5174 5175; do
   pid=$(netstat -ano | grep LISTENING | grep ":$p " | awk '{print $5}' | head -1)
   [ -n "$pid" ] && taskkill //PID $pid //F //T
 done

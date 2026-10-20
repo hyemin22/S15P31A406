@@ -35,7 +35,7 @@ UPDATE member SET role = 'REVIEWER' WHERE member_id = <회원 ID>;
 ```
 
 - 배포 플랫폼은 승인 권한을 DB의 현재 역할로 판단하므로 바로 반영된다.
-- 토큰의 `roles`는 발급 당시 값이다. 임시 로그인 페이지(https://localhost:5175)에서 **토큰 재발급**을 누르고 Swagger의 Authorize를 새 토큰으로 바꾸라고 안내한다.
+- 토큰의 `roles`는 발급 당시 값이다. 배포 프론트(https://localhost:5173)를 새로고침하면 새 역할이 담긴 토큰을 받는다. 화면 메뉴·권한은 토큰의 역할을 따르므로 새로고침하라고 안내하고, Swagger를 쓰면 새 토큰으로 Authorize를 바꾸라고 안내한다.
 
 공개 요청의 요청자를 시드 회원 1로 교체. 자기 요청은 승인할 수 없어서(ERR-COMMON-03) 승인 전에 한다.
 
