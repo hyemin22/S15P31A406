@@ -123,6 +123,7 @@ log.error("서비스 헬스체크에 실패했습니다. projectId={}", projectI
 
 - **인증**: SAML SSO 로그인 후 발급되는 플랫폼 토큰 또는 개인 액세스 토큰을 `Authorization: Bearer` 헤더로 받습니다.
 - **권한**: 역할은 `DEVELOPER`(현업자), `REVIEWER`(승인자), `ADMIN`(관리자)입니다. 역할·소유 여부 확인은 서버 공통 인터셉터에서 하고, 권한이 없으면 403(`ERR-COMMON-03`)으로 막습니다.
+- **요청한 회원**은 `global/auth`의 `CurrentMemberProvider`로 얻습니다. JWT 공개키(`AUTH_JWT_PUBLIC_KEY_LOCATION`)를 설정하면 토큰의 `sub`를, 설정하지 않은 로컬에서는 `X-Member-Id` 헤더를 씁니다. 헤더 방식은 누구나 다른 회원으로 행세할 수 있으므로 배포 환경에서는 반드시 공개키를 설정합니다.
 - 인증·권한의 구현 규칙(토큰 저장, 쿠키 속성, CSRF 등)은 SSO 연동(S15P31A406-28)과 권한 검사(S15P31A406-29)를 구현하면서 이 절에 추가합니다.
 - **외부 연동**: GitLab, Jenkins, Prometheus, IdP 등 외부 호출에는 타임아웃을 지정합니다. 호출이 실패하면 502(`ERR-COMMON-07`)로 응답하고, 원인은 서버 로그에 남깁니다.
 

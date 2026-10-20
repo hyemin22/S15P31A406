@@ -12,9 +12,10 @@ Base: `kr.co.gscode.management` (도메인 패키지: `kr.co.gscode.management.<
 kr/co/gscode/management/
 ├── OpsApplication.kt
 ├── global/                         # 공통 인프라 (도메인 무관)
+│   ├── auth/                       # CurrentMemberProvider (요청한 회원: 플랫폼 JWT 또는 로컬 X-Member-Id)
 │   ├── config/                     # OpenAPI(Swagger), WebMvc, Security(SSO 연동 시 추가)
-│   ├── exception/                  # BusinessException, ErrorCode, GlobalExceptionHandler (S15P31A406-24)
-│   └── response/                   # ApiResponse, ErrorResponse, PageResponse (S15P31A406-24)
+│   ├── exception/                  # BusinessException, ErrorCode, GlobalExceptionHandler (배포 플랫폼과 같은 형식)
+│   └── response/                   # ApiResponse, ErrorResponse
 └── {domain}/                       # 도메인 패키지 (필요할 때 만든다). 예: service, usage, lifecycle
     ├── controller/                 # 엔드포인트
     ├── service/                    # 비즈니스 로직, 트랜잭션
