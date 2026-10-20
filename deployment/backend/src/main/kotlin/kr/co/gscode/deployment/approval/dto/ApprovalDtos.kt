@@ -14,9 +14,9 @@ data class ReviewRequest(
     val reason: String? = null,
 )
 
-/** 승인자가 판정한 결과입니다. `deploymentId`는 공개 배포 요청 ID입니다. */
+/** 승인자가 판정한 공개 배포 요청입니다. */
 data class ReviewResultResponse(
-    val deploymentId: Long,
+    val publishRequestId: Long,
     val projectId: Long,
     val status: PublishRequestStatus,
     val reviewer: Reviewer,
@@ -32,7 +32,7 @@ data class ReviewResultResponse(
         fun of(request: PublishRequest): ReviewResultResponse {
             val reviewer = checkNotNull(request.reviewer)
             return ReviewResultResponse(
-                deploymentId = checkNotNull(request.id),
+                publishRequestId = checkNotNull(request.id),
                 projectId = checkNotNull(request.app.id),
                 status = request.status,
                 reviewer = Reviewer(reviewer.id, reviewer.name),

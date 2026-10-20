@@ -26,7 +26,7 @@ class ApprovalConcurrencyTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
 ) {
-    private var deploymentId = 0L
+    private var publishRequestId = 0L
 
     @BeforeEach
     fun setUp() {
@@ -40,7 +40,7 @@ class ApprovalConcurrencyTest(
                 VALUES ('동시 승인 앱', 'FE_ONLY', 'ETC', $requesterId, $templateId, 'concurrent-approval') RETURNING app_id
                 """.trimIndent(),
             )
-        deploymentId =
+        publishRequestId =
             queryForId(
                 """
                 INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
@@ -67,7 +67,7 @@ class ApprovalConcurrencyTest(
             jdbcTemplate.queryForObject(
                 "SELECT status::text FROM publish_request WHERE publish_request_id = ?",
                 String::class.java,
-                deploymentId,
+                publishRequestId,
             )
         assertEquals(if (results.first().first == 200) "APPROVED" else "REJECTED", status)
     }
@@ -83,7 +83,7 @@ class ApprovalConcurrencyTest(
                         start.await()
                         val response =
                             mockMvc
-                                .post("/api/v1/approvals/$deploymentId/$action") {
+                                .post("/api/v1/approvals/$publishRequestId/$action") {
                                     header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
                                     contentType = MediaType.APPLICATION_JSON
                                     content = """{"reason": "동시 처리"}"""

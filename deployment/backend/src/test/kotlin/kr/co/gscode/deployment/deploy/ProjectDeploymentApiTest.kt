@@ -87,7 +87,7 @@ class ProjectDeploymentApiTest(
     fun `DEP-02 개발 환경의 이미지로 공개 배포를 요청하면 승인 대기로 저장한다`() {
         release(ownerId, releaseBody(dataSourceIds = "[$dataSourceId, $dataSourceId]")).andExpect {
             status { isAccepted() }
-            jsonPath("$.data.deploymentId") { isNumber() }
+            jsonPath("$.data.publishRequestId") { isNumber() }
             jsonPath("$.data.projectId") { value(projectId) }
             jsonPath("$.data.status") { value("PENDING") }
             jsonPath("$.data.imageName") { value("gscode/oil-stock:12") }

@@ -23,7 +23,7 @@ import org.hibernate.generator.EventType
 import java.time.OffsetDateTime
 
 /**
- * 공개 배포 요청과 그 심사 결과입니다. API에서는 공개 배포 요청의 `deploymentId`가 이 ID입니다.
+ * 공개 배포 요청과 그 심사 결과입니다. API에서는 `publishRequestId`로 부릅니다. 개발 배포의 `deploymentId`(Jenkins 실행 ID)와는 다른 값입니다.
  * 요청은 승인 대기(PENDING)로 시작하고, 승인자가 승인·보완 요청·반려하거나 요청자가 취소하면 끝납니다.
  */
 @Entity

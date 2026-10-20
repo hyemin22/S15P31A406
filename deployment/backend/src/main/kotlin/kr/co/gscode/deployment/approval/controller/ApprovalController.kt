@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/api/v1/approvals/{deploymentId}")
+@RequestMapping("/api/v1/approvals/{publishRequestId}")
 class ApprovalController(
     private val approvalService: ApprovalService,
     private val currentMemberProvider: CurrentMemberProvider,
@@ -22,27 +22,27 @@ class ApprovalController(
     /** APR-03 배포 승인 */
     @PostMapping("/approve")
     fun approve(
-        @PathVariable deploymentId: Long,
+        @PathVariable publishRequestId: Long,
         @Valid @RequestBody(required = false) request: ReviewRequest?,
-    ): ApiResponse<ReviewResultResponse> = decide(deploymentId, ReviewDecision.APPROVE, request)
+    ): ApiResponse<ReviewResultResponse> = decide(publishRequestId, ReviewDecision.APPROVE, request)
 
     /** APR-04 보완 요청 */
     @PostMapping("/request-changes")
     fun requestChanges(
-        @PathVariable deploymentId: Long,
+        @PathVariable publishRequestId: Long,
         @Valid @RequestBody(required = false) request: ReviewRequest?,
-    ): ApiResponse<ReviewResultResponse> = decide(deploymentId, ReviewDecision.REQUEST_CHANGES, request)
+    ): ApiResponse<ReviewResultResponse> = decide(publishRequestId, ReviewDecision.REQUEST_CHANGES, request)
 
     /** APR-05 반려 */
     @PostMapping("/reject")
     fun reject(
-        @PathVariable deploymentId: Long,
+        @PathVariable publishRequestId: Long,
         @Valid @RequestBody(required = false) request: ReviewRequest?,
-    ): ApiResponse<ReviewResultResponse> = decide(deploymentId, ReviewDecision.REJECT, request)
+    ): ApiResponse<ReviewResultResponse> = decide(publishRequestId, ReviewDecision.REJECT, request)
 
     private fun decide(
-        deploymentId: Long,
+        publishRequestId: Long,
         decision: ReviewDecision,
         request: ReviewRequest?,
-    ) = ApiResponse(approvalService.decide(currentMemberProvider.currentMemberId(), deploymentId, decision, request?.reason))
+    ) = ApiResponse(approvalService.decide(currentMemberProvider.currentMemberId(), publishRequestId, decision, request?.reason))
 }

@@ -29,8 +29,8 @@ data class ReleaseDeployRequest(
 
 /** 공개 배포 요청 결과입니다. DEP-02는 202 Accepted로 이 값을 돌려주고, 요청은 승인 대기(PENDING)로 시작합니다. */
 data class ReleaseRequestedResponse(
-    /** 공개 배포 요청 ID입니다. 승인 API(APR-03~05)의 `deploymentId`로 씁니다. */
-    val deploymentId: Long,
+    /** 공개 배포 요청 ID입니다. 승인 API(APR-02~05)의 경로에 그대로 씁니다. */
+    val publishRequestId: Long,
     val projectId: Long,
     val status: PublishRequestStatus,
     val imageName: String,
@@ -40,7 +40,7 @@ data class ReleaseRequestedResponse(
     companion object {
         fun of(request: PublishRequest) =
             ReleaseRequestedResponse(
-                deploymentId = checkNotNull(request.id),
+                publishRequestId = checkNotNull(request.id),
                 projectId = checkNotNull(request.app.id),
                 status = request.status,
                 imageName = request.imageName,
