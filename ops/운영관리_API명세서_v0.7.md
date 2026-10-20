@@ -34,7 +34,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `AppStatus` | `DEVELOPING` `OPERATING` `STOPPED` `ARCHIVED` `DISPOSED` | 저장 상태(0.1) |
 | `AppType` | `STATIC_WEBSITE` `FE_ONLY` `FE_BE` `FE_BE_DB` | 앱 타입(팀 ERD `app.type`, 0.1.1) |
 | `Env` | `DEV` `PROD` | 환경 |
-| `Health` | `STARTING` `HEALTHY` `UNHEALTHY` `UNKNOWN` `NOT_APPLICABLE` | 기동 중 · 정상 · 장애 · 확인 불가 · 해당 없음(배포 없음, `STOPPED` 이후) |
+| `Health` | `STARTING` `HEALTHY` `UNHEALTHY` `UNKNOWN` `NOT_APPLICABLE` | 기동 중 · 정상 · 장애 · 확인 불가 · 해당 없음(배포 없음, `STOPPED` 이후, 헬스체크를 하지 않는 정적 앱) |
 | `Operation` | `STOP` `RESTART` `ARCHIVE` `RESTORE` `DISPOSE` | 비동기 작업 종류 |
 | `OperationStatus` | `IN_PROGRESS` `SUCCEEDED` `FAILED` | 작업 결과 |
 | `Stage` | `ACTIVE` `INACTIVE` `STOPPED` `ARCHIVED` `DISPOSED` | 정리 단계. `ACTIVE`·`INACTIVE`는 가동 상태에서 계산 |
@@ -185,7 +185,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } }
 ```
 
-- 검사 방법은 앱 타입을 따릅니다(기능 명세 9.1.4): 정적 앱은 서비스 주소 접근성, 백엔드가 있는 앱은 `/actuator/health`.
+- 검사 방법은 앱 타입을 따릅니다(기능 명세 9.1.4): 백엔드가 있는 앱은 서비스 주소의 `/actuator/health`를 검사하고, 정적 앱은 검사하지 않아 모든 환경이 `NOT_APPLICABLE`입니다.
 - `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포가 없거나 `STOPPED` 이후인 환경은 `NOT_APPLICABLE`.
 
 ### OPS-03 CPU·메모리
