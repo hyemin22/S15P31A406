@@ -1,0 +1,257 @@
+package kr.co.gscode.deployment.approval
+
+import jakarta.persistence.EntityManager
+import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.deployment.IntegrationTest
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.post
+import org.springframework.transaction.annotation.Transactional
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/** APR-03·04·05 배포 승인·보완 요청·반려 통합 테스트입니다. */
+@IntegrationTest
+@Transactional
+class ApprovalApiTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val jdbcTemplate: JdbcTemplate,
+    @Autowired private val entityManager: EntityManager,
+) {
+    private var requesterId = 0L
+    private var developerId = 0L
+    private var reviewerId = 0L
+    private var adminId = 0L
+    private var templateId = 0L
+    private var projectId = 0L
+    private var deploymentId = 0L
+
+    @BeforeEach
+    fun setUp() {
+        requesterId = insertMember("requester", "DEVELOPER")
+        developerId = insertMember("developer", "DEVELOPER")
+        reviewerId = insertMember("reviewer", "REVIEWER")
+        adminId = insertMember("admin", "ADMIN")
+        templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
+        projectId = insertApp(requesterId, "유류 재고 대시보드", "oil-stock")
+        deploymentId = insertPublishRequest(projectId, requesterId)
+    }
+
+    @Test
+    fun `승인자가 승인하면 APPROVED로 바뀌고 승인자와 처리 일시를 남긴다`() {
+        decide("approve", reviewerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.deploymentId") { value(deploymentId) }
+            jsonPath("$.data.projectId") { value(projectId) }
+            jsonPath("$.data.status") { value("APPROVED") }
+            jsonPath("$.data.reviewer.memberId") { value(reviewerId) }
+            jsonPath("$.data.reviewer.name") { value("reviewer") }
+            jsonPath("$.data.reviewerComment") { value(null) }
+            jsonPath("$.data.closedAt") { isNotEmpty() }
+        }
+
+        val saved = savedRequest()
+        assertEquals("APPROVED", saved["status"])
+        assertEquals(reviewerId, saved["reviewer_id"])
+        assertNull(saved["reviewer_comment"])
+        assertNotNull(saved["closed_at"])
+        assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
+    }
+
+    @Test
+    fun `운영 중인 앱의 업데이트를 승인하면 공개 이미지를 새 버전으로 바꾼다`() {
+        jdbcTemplate.update(
+            "UPDATE app SET status = 'OPERATING', deploy_image_name = 'gscode/oil-stock:0.9.0' WHERE app_id = ?",
+            projectId,
+        )
+
+        decide("approve", reviewerId).andExpect { status { isOk() } }
+
+        assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
+    }
+
+    @Test
+    fun `승인할 때 남긴 의견은 앞뒤 공백을 지우고 저장한다`() {
+        decide("approve", reviewerId, """{"reason": "  확인했습니다.  "}""").andExpect {
+            status { isOk() }
+            jsonPath("$.data.reviewerComment") { value("확인했습니다.") }
+        }
+        assertEquals("확인했습니다.", savedRequest()["reviewer_comment"])
+    }
+
+    @Test
+    fun `관리자도 승인할 수 있다`() {
+        decide("approve", adminId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.reviewer.memberId") { value(adminId) }
+        }
+    }
+
+    @Test
+    fun `보완 요청은 사유와 함께 CHANGE_REQUIRED로 끝낸다`() {
+        decide("request-changes", reviewerId, """{"reason": "사용 데이터 범위를 줄여 주세요."}""").andExpect {
+            status { isOk() }
+            jsonPath("$.data.status") { value("CHANGE_REQUIRED") }
+            jsonPath("$.data.reviewerComment") { value("사용 데이터 범위를 줄여 주세요.") }
+        }
+        assertEquals("CHANGE_REQUIRED", savedRequest()["status"])
+        assertEquals(mapOf("status" to "DEVELOPING", "deploy_image_name" to null), savedApp())
+    }
+
+    @Test
+    fun `반려는 사유와 함께 REJECTED로 끝낸다`() {
+        decide("reject", reviewerId, """{"reason": "사내 보안 정책에 맞지 않습니다."}""").andExpect {
+            status { isOk() }
+            jsonPath("$.data.status") { value("REJECTED") }
+            jsonPath("$.data.reviewerComment") { value("사내 보안 정책에 맞지 않습니다.") }
+        }
+        assertEquals("REJECTED", savedRequest()["status"])
+        assertEquals(mapOf("status" to "DEVELOPING", "deploy_image_name" to null), savedApp())
+    }
+
+    @Test
+    fun `보완 요청과 반려에 사유가 없으면 ERR-APR-02이고 상태를 바꾸지 않는다`() {
+        listOf("request-changes", "reject").forEach { action ->
+            decide(action, reviewerId).andExpect { error(400, "ERR-APR-02") }
+            decide(action, reviewerId, "{}").andExpect { error(400, "ERR-APR-02") }
+            decide(action, reviewerId, """{"reason": "   "}""").andExpect { error(400, "ERR-APR-02") }
+        }
+        assertEquals("PENDING", savedRequest()["status"])
+    }
+
+    @Test
+    fun `의견이 2000자를 넘으면 ERR-COMMON-01이다`() {
+        decide("reject", reviewerId, """{"reason": "${"가".repeat(2001)}"}""").andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("reason") }
+        }
+    }
+
+    @Test
+    fun `승인 권한이 없는 현업자는 처리할 수 없다`() {
+        listOf("approve", "request-changes", "reject").forEach { action ->
+            decide(action, developerId, """{"reason": "사유"}""").andExpect { error(403, "ERR-COMMON-03") }
+        }
+        assertEquals("PENDING", savedRequest()["status"])
+    }
+
+    @Test
+    fun `승인자도 자기 요청은 처리할 수 없다`() {
+        val ownAppId = insertApp(reviewerId, "승인자의 앱", "reviewer-app")
+        val ownRequestId = insertPublishRequest(ownAppId, reviewerId)
+
+        decide("approve", reviewerId, deploymentId = ownRequestId).andExpect { error(403, "ERR-COMMON-03") }
+        decide("approve", adminId, deploymentId = ownRequestId).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `이미 처리된 요청은 다시 처리할 수 없다`() {
+        decide("approve", reviewerId).andExpect { status { isOk() } }
+
+        listOf("approve", "request-changes", "reject").forEach { action ->
+            decide(action, adminId, """{"reason": "다시 처리"}""").andExpect { error(409, "ERR-APR-01") }
+        }
+        assertEquals(reviewerId, savedRequest()["reviewer_id"])
+    }
+
+    @Test
+    fun `취소된 요청은 처리할 수 없다`() {
+        jdbcTemplate.update("UPDATE publish_request SET status = 'CANCELED' WHERE publish_request_id = ?", deploymentId)
+
+        decide("approve", reviewerId).andExpect { error(409, "ERR-APR-01") }
+    }
+
+    @Test
+    fun `없는 요청은 ERR-DEP-01이다`() {
+        decide("approve", reviewerId, deploymentId = 999999).andExpect { error(404, "ERR-DEP-01") }
+    }
+
+    @Test
+    fun `토큰이 없거나 비활성 회원이면 401이다`() {
+        mockMvc.post("/api/v1/approvals/$deploymentId/approve").andExpect { error(401, "ERR-COMMON-02") }
+
+        jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", reviewerId)
+        decide("approve", reviewerId).andExpect { error(401, "ERR-COMMON-02") }
+    }
+
+    private fun decide(
+        action: String,
+        memberId: Long,
+        body: String? = null,
+        deploymentId: Long = this.deploymentId,
+    ): ResultActionsDsl =
+        mockMvc.post("/api/v1/approvals/$deploymentId/$action") {
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+            if (body != null) {
+                contentType = MediaType.APPLICATION_JSON
+                content = body
+            }
+        }
+
+    private fun MockMvcResultMatchersDsl.error(
+        httpStatus: Int,
+        code: String,
+    ) {
+        status { isEqualTo(httpStatus) }
+        jsonPath("$.error.code") { value(code) }
+    }
+
+    /** 요청이 테스트 트랜잭션 안에서 바꾼 값을 DB에 쓴 뒤 읽습니다. */
+    private fun savedRequest(): Map<String, Any?> {
+        entityManager.flush()
+        return jdbcTemplate.queryForMap(
+            "SELECT status::text AS status, reviewer_id, reviewer_comment, closed_at FROM publish_request WHERE publish_request_id = ?",
+            deploymentId,
+        )
+    }
+
+    private fun savedApp(): Map<String, Any?> {
+        entityManager.flush()
+        return jdbcTemplate.queryForMap("SELECT status::text AS status, deploy_image_name FROM app WHERE app_id = ?", projectId)
+    }
+
+    private fun insertApp(
+        ownerId: Long,
+        name: String,
+        domain: String,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain)
+            VALUES ('$name', 'FE_ONLY', 'DASHBOARD', $ownerId, $templateId, '$domain') RETURNING app_id
+            """.trimIndent(),
+        )
+
+    /** 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). */
+    private fun insertPublishRequest(
+        appId: Long,
+        requesterId: Long,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
+            VALUES ($appId, $requesterId, 'gscode/oil-stock:1.0.0', '첫 공개 배포') RETURNING publish_request_id
+            """.trimIndent(),
+        )
+
+    private fun insertMember(
+        name: String,
+        role: String,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO member (name, sso_subject, employee_no, email, role)
+            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id
+            """.trimIndent(),
+        )
+
+    private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+}

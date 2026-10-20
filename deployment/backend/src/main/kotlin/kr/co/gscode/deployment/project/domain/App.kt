@@ -89,6 +89,15 @@ class App(
     fun addDataSource(dataSource: DataSource) {
         dataSources.add(AppDataSource(this, dataSource))
     }
+
+    /**
+     * 공개 배포가 승인되면 심사한 개발 pod를 운영 pod로 승격합니다. 다시 빌드하거나 배포하지 않으므로 승인과 함께 운영 중이 되고,
+     * 인증 서버는 운영 중인 앱을 로그인한 사내 사용자 모두에게 엽니다.
+     */
+    fun publish(imageName: String) {
+        status = AppStatus.OPERATING
+        deployImageName = imageName
+    }
 }
 
 /** 배포 방식과 앱 데이터 저장 방법입니다. 뜻은 docs/wiki/02-architecture/erd.md의 「앱 타입」을 봅니다. */

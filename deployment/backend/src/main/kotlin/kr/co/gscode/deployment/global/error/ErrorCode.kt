@@ -33,5 +33,8 @@ enum class ErrorCode(
 
     DEPLOYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-01", "요청한 배포 요청을 찾을 수 없습니다."),
 
+    APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
+    APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
+
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 }

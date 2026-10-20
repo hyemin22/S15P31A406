@@ -56,6 +56,18 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | `JENKINS_APP_FOLDER` | 앱 Job을 담는 폴더. 기본값 `apps` |
 | `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값 |
 
+## 배포 승인
+
+승인자(`REVIEWER`)와 관리자(`ADMIN`)는 승인 대기 중인 공개 배포 요청을 승인(APR-03)·보완 요청(APR-04)·반려(APR-05)합니다. 규칙은 [API 명세](../../docs/wiki/02-architecture/api-spec.md#승인보완-요청반려-구현-계약-s15p31a406-47)에 있습니다.
+
+```sh
+# local 프로필: 시드의 회원 2(승인자)로 공개 배포 요청 1을 반려
+curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reason": "사용 데이터 범위를 줄여 주세요."}' http://localhost:8080/api/v1/approvals/1/reject
+```
+
+- 요청 행을 잠근 뒤 상태를 확인하므로 같은 요청을 동시에 처리해도 판정은 하나만 남습니다.
+- 승인하면 심사한 개발 pod를 운영 pod로 승격합니다([ADR 0011](../../docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)). 지금은 앱을 `OPERATING`으로 바꾸고 `deploy_image_name`을 기록하는 DB 반영까지 하며, 공개 주소 라우팅 변경은 배포 정의 구조가 정해지면 `ApprovalService.decide`에 연결합니다.
+
 ## 인증
 
 local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).
