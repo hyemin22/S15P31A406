@@ -1,7 +1,7 @@
 # 인증 개발 환경: HTTPS와 Azure SAML
 
 관련 이슈: S15P31A406-28, S15P31A406-141. local/dev/prod 모두 실제 SAML 로그인 코드를 사용합니다.
-로그인 우회 API와 개발용 사용자 자동 생성 코드는 제거했습니다. Azure 등록 전에는 인증 서버의 기동·헬스체크와 자동 테스트만 가능합니다.
+로그인 우회 API와 개발용 사용자 자동 생성 코드는 제거했습니다. 개발용 Entra 앱을 등록하고 개인별 설정을 주입하면 local에서도 실제 MS 계정으로 로그인합니다. 앱 등록 전에는 인증 서버의 기동·헬스체크와 자동 테스트만 가능합니다.
 테스트 소스의 합성 IdP는 자동 테스트 전용이며 실행 애플리케이션에 포함되지 않습니다.
 
 ## 환경별 계약
@@ -53,6 +53,53 @@ $env:SPRING_PROFILES_ACTIVE = 'local'
 - 다른 경로는 `LOCAL_TLS_CERT`, `LOCAL_TLS_KEY`에 Spring 리소스 경로(`file:C:/.../localhost.pem`)로 지정합니다.
 - Spring은 `.env`를 자동 로딩하지 않습니다. IDE·셸 환경변수 또는 Docker `--env-file`을 사용합니다.
 - Azure 정보가 없으면 `AUTH_SAML_ENABLED`를 설정하지 않습니다. 서버는 HTTPS로 기동하지만 로그인은 503이며 토큰을 임의 발급하지 않습니다.
+
+### 개인별 설정 파일로 실행
+
+셸 환경변수 대신 저장소 루트의 `.env.azure.local.properties`에 `AUTH_DB_URL=...`처럼
+위 환경변수 키와 값을 Java properties 형식으로 적을 수도 있습니다. 이 파일은 `.env.*` 규칙으로 Git에서 제외됩니다.
+기존 파일을 덮어쓰지 않으며, 메타데이터 URL·DB 비밀번호·개인 테넌트 설정을 예제 파일에 복사하지 않습니다.
+Windows 파일 경로는 `file:C:/...`처럼 `/`를 사용합니다.
+
+아래 명령은 파일을 자동 탐색하는 것이 아니라 Spring의 추가 설정 파일로 명시적으로 읽습니다.
+셸 환경변수에 같은 키가 이미 있으면 환경변수가 우선하므로 이전 환경의 값이 남아 있는지 확인합니다.
+
+```powershell
+$localConfig = (Resolve-Path .env.azure.local.properties).Path.Replace('\', '/')
+.\gradlew.bat :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$localConfig"
+```
+
+DB와 Redis는 다른 작업과 구분되는 개발 전용 인스턴스를 사용합니다. 포트가 다르면
+`AUTH_DB_URL`, `AUTH_REDIS_PORT`에 실제 포트를 지정합니다. 인증서와 설정 파일은 worktree 사이에 자동 복사되지 않습니다.
+
+개발용 앱 관리자에게 계정 할당을 요청하고, 메타데이터 URL과 앱의 Entity ID를 팀의 승인된 경로로 전달받습니다.
+Azure 테넌트에 없는 계정은 먼저 사용자 등록 또는 게스트 초대가 필요합니다.
+팀원마다 다른 PC의 `localhost`를 사용해도 동일한 ACS 주소와 포트로 실행하면 같은 개발용 앱으로 테스트할 수 있습니다.
+각자의 DB·Redis·HTTPS 인증서는 별도로 준비합니다.
+
+`.env.azure.local.properties`의 최소 설정 예시입니다. `<...>`는 전달받거나 로컬에서 정한 값으로 교체합니다.
+로컬 기본값을 사용할 선택 항목은 생략합니다. `.env.example`의 빈 항목을 전부 복사하면 기본값을 빈 문자열로 덮어쓸 수 있습니다.
+
+```properties
+AUTH_DB_URL=jdbc:postgresql://localhost:5432/<개발용_DB>
+AUTH_DB_USERNAME=<로컬_DB_사용자>
+AUTH_DB_PASSWORD=<로컬_DB_비밀번호>
+AUTH_REDIS_HOST=localhost
+AUTH_REDIS_PORT=6379
+AUTH_SAML_ENABLED=true
+AUTH_SAML_METADATA_LOCATION=<개발용_앱_메타데이터_URL>
+AUTH_SAML_ENTITY_ID=<개발용_앱_Entity_ID>
+AUTH_SAML_SUBJECT_ATTRIBUTE=subject
+AUTH_SAML_NAME_ATTRIBUTE=displayName
+AUTH_SAML_EMAIL_ATTRIBUTE=email
+AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE=employeeNo
+```
+
+위 속성 이름은 아래 개발용 앱의 클레임 예시와 일치해야 합니다.
+인증 서버 기동 후 브라우저에서 `https://localhost:8082/api/v1/auth/sso/login`으로 이동합니다.
+이미 Microsoft 로그인 세션이 있으면 로그인 화면 없이 콜백으로 돌아올 수 있습니다.
+계정 입력부터 확인하려면 시크릿 창에서 시작합니다.
+프론트의 `/auth/callback`과 refresh 호출이 준비돼 있어야 로그인 이후 Access JWT를 받아 업무 화면으로 이어갈 수 있습니다.
 
 ## 3. 프론트 담당자 설정
 
@@ -132,6 +179,27 @@ Azure의 Sign-on URL은 인증 호스트의 `/api/v1/auth/sso/login`입니다. �
 테스트 계정의 앱 접근 권한을 부여하고 이름·이메일·사번이 실제 응답에 포함되는지 확인합니다. 관리자·승인자 역할은 IdP 속성이 아닌 플랫폼 DB에서 관리합니다.
 사측 프로퍼티 파일을 받으면 그 키 이름을 현재 환경변수에 맞게 매핑해야 할 수 있습니다. 파일을 Git에 올리지 않습니다.
 
+### 개발용 앱의 클레임과 MFA
+
+개발용 앱에서 아래처럼 사용자 지정 클레임을 만들었다면 환경변수에는 **실제 SAML Attribute 이름**을 지정합니다.
+사용자 지정 클레임의 namespace를 비워 두었을 때의 예시입니다.
+
+| 환경변수 | Attribute 이름 | Entra 원본 속성 |
+| --- | --- | --- |
+| AUTH_SAML_SUBJECT_ATTRIBUTE | subject | user.objectid |
+| AUTH_SAML_NAME_ATTRIBUTE | displayName | user.displayname |
+| AUTH_SAML_EMAIL_ATTRIBUTE | email | user.mail |
+| AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE | employeeNo | user.objectid (개발 전용 대체값) |
+
+개발 계정에 사번이 없으면 고유 object ID를 사번 대체값으로 사용할 수 있습니다. 운영은 사측의 실제 사번 계약을 따릅니다.
+이름·메일 속성은 비어 있지 않아야 합니다. 누락된 이메일을 UPN으로 임의 대체하거나 이메일로 기존 사용자를 연결하지 않습니다.
+Entra 앱에 할당한 `User`는 앱 접근 역할이며 플랫폼의 DEVELOPER·REVIEWER·ADMIN과 별개입니다.
+
+MFA는 Entra가 로그인 정책에 따라 처리합니다. 우리 서비스에 OTP 입력·검증 API를 추가하지 않습니다.
+MFA가 요구되면 사용자가 Microsoft 화면에서 완료한 뒤 같은 ACS로 돌아옵니다.
+우리 서버는 SAML 응답의 서명과 요청 연결 등을 검증하며, 현재 코드가 특정 MFA 인증 강도를 별도로 강제하는 것은 아닙니다.
+참고: [Microsoft Entra의 SAML 인증](https://learn.microsoft.com/en-us/entra/architecture/auth-saml).
+
 ## 5. 확인 순서와 현재 한계
 
 1. HTTPS 인증 서버와 프론트가 인증서 경고 없이 열리는지 확인합니다.
@@ -139,7 +207,38 @@ Azure의 Sign-on URL은 인증 호스트의 `/api/v1/auth/sso/login`입니다. �
 3. Azure 등록 후 로그인 시작 → MS 인증 → ACS → 프론트 콜백 → refresh → Bearer API를 확인합니다.
 4. 새로고침·토큰 만료·로그아웃·권한별 사용자를 확인합니다.
 
-지금은 Azure 앱을 등록하지 않았으므로 실제 MS 로그인 성공을 검증한 상태가 아닙니다. 합성 IdP 자동 테스트는 별도로 계속 실행합니다.
+실제 MS 로그인 성공 여부는 환경별로 기록합니다. 메타데이터 조회 성공이나 합성 IdP 자동 테스트 통과만으로 실제 로그인이 검증된 것은 아닙니다.
+개발 테넌트에서 성공하더라도 사측 테넌트의 사용자 할당·클레임·서명 정책·네트워크 조건은 별도 검증해야 합니다.
+S15P31A406-141의 검증 기록에는 다음 항목을 남기며 계정 정보·토큰·SAML 응답 원문은 첨부하지 않습니다.
+
+- 검증 대상 환경과 수행 시각, 실제 로그인 완료 여부
+- ACS 성공 후 고정 콜백 복귀 및 Secure·HttpOnly 리프레시 쿠키 설정
+- refresh 성공, 새 토큰의 Bearer 인증 성공, 변조 토큰의 401
+- 추가 refresh 성공, logout의 204, 로그아웃 후 기존 Bearer와 refresh의 401
+- 실패 항목과 아직 수행하지 않은 항목
+
+### 개발용 Azure 로컬 연동 검증 기록 (2026-10-20)
+
+개발용 Entra 앱과 로컬 HTTPS 인증 서버로 실제 SAML 로그인 후 회원·Redis 세션 생성을 확인했습니다.
+Microsoft 로그인 세션이 있는 브라우저는 바로 콜백으로 복귀했고, 시크릿 창에서는 Microsoft 로그인 화면으로 이동했습니다.
+임시 로컬 검증 도구로 아래 상태 코드를 확인했으며 토큰·계정·인증서 원문은 기록하지 않았습니다.
+이 임시 도구는 제품 프론트나 배포 대상에 포함하지 않습니다.
+
+| 확인 항목 | 결과 |
+| --- | --- |
+| 미인증 요청 → 보호된 `/actuator` 경로 | 401 |
+| 로그인 후 Refresh 쿠키로 첫 Access JWT 발급 | 200 |
+| 정상 Bearer로 보호된 `/actuator` 경로 접근 | 200 |
+| 변조한 Bearer로 같은 경로 접근 | 401 |
+| Refresh 회전 및 새 Bearer로 같은 경로 접근 | 각각 200 |
+| 로그아웃 | 204 |
+| 로그아웃 후 기존 Bearer와 Refresh 사용 | 각각 401 |
+
+보호 경로 검사는 임시 로컬 도구가 인증 서버에 Bearer를 전달한 결과입니다.
+배포·운영 모듈의 업무 API 인증 및 제품 프론트의 콜백 구현 완료를 의미하지 않습니다.
+같은 작업에서 `:auth:test :auth:bootJar`가 성공했고 자동 테스트 29개가 통과했습니다.
+사측 테넌트 연동, ALB·Ingress를 거친 HTTPS·쿠키 왕복, 여러 인증 Pod의 SAML 요청 세션 공유는 후속 검증으로 남깁니다.
+
 로컬 신뢰 인증서 설치는 개발자가 직접 수행합니다. 공유 인프라 배포·DNS·인증서 적용은 인프라 담당자 확인 후 진행합니다.
 
 참고: [Spring HTTPS](https://docs.spring.io/spring-boot/how-to/webserver.html), [Vite HTTPS](https://vite.dev/config/server-options), [mkcert](https://github.com/FiloSottile/mkcert).

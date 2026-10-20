@@ -76,7 +76,9 @@ $env:SPRING_PROFILES_ACTIVE = 'local'
 주소는 `https://localhost:8082`입니다. 인증서는 기본적으로 저장소 루트 `.local-certs/`에서 읽습니다.
 local JWT 키는 실행 때 생성되므로 재시작 시 기존 액세스 JWT가 무효가 됩니다.
 Spring은 `.env`를 자동으로 읽지 않습니다. 변수 목록은 `.env.example`에 있고 값은 IDE·셸 환경변수로 전달합니다.
-실제 Azure AD 연동 검증은 S15P31A406-141에서 수행합니다.
+S15P31A406-141에서 개발용 Azure 앱과 로컬 HTTPS 환경의 실제 로그인·토큰 재발급·로그아웃을 검증했습니다.
+팀원별 최소 설정과 검증 결과는 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md)를 참고합니다.
+사측 테넌트와 ALB·Ingress를 거치는 배포 환경 검증은 후속 작업입니다.
 
 ## Docker 실행
 
@@ -148,7 +150,8 @@ Docker로 PostgreSQL 16과 Redis를 띄우는 Testcontainers 테스트이므로 
 JWT 위조·만료·발급자·대상 검증, 회전·재사용·동시 갱신, 로그아웃·회원 비활성화, CORS·CSRF·쿠키를 검사합니다.
 재발급 처리 중 만료는 401로 거절하며 expiresIn은 실제 액세스 JWT의 남은 수명으로 계산합니다. 로그아웃·갱신 경합, 블랙리스트 중복 등록·쓰기 실패도 검사합니다.
 SAML 테스트는 실행 시 임시 키·인증서를 생성한 합성 IdP로 서명된 응답을 ACS에 전송합니다.
-실제 Azure AD 환경에서 로그인·클레임·쿠키 왕복을 검증한 것은 아닙니다.
+이 자동 테스트는 실제 Azure 테스트와 별개입니다. 2026-10-20 개발용 Azure 앱으로 로컬 로그인·필수 클레임·Refresh 쿠키 왕복과 로그아웃 후 토큰 거부를 수동 검증했습니다.
+사측 Azure 앱으로 검증한 것은 아닙니다.
 
 ## Redis 실행과 저장 구조
 
