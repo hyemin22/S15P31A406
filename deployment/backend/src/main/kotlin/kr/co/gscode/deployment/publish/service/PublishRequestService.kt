@@ -12,6 +12,7 @@ import kr.co.gscode.deployment.publish.dto.PublishRequestResponse
 import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.publish.repository.findPreviousApproval
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.repository.findByIdOrNull
@@ -63,8 +64,8 @@ class PublishRequestService(
                 requester = requester,
                 imageName = imageName,
                 changeLog = checkNotNull(request.changeLog).trim(),
-                dataSources = dataSources.toSet(),
             )
+        dataSources.forEach(publishRequest::addDataSource)
         val saved =
             try {
                 publishRequestRepository.saveAndFlush(publishRequest)
@@ -76,7 +77,7 @@ class PublishRequestService(
 
     /** DEP-14 공개 배포 요청 상세. 요청 현황 화면과 MCP가 상태·승인자 의견을 볼 때 씁니다. */
     fun get(publishRequestId: Long): PublishRequestResponse =
-        publishRequestRepository.findByIdOrNull(publishRequestId)?.let { PublishRequestResponse.of(it, addresses) }
+        publishRequestRepository.findByIdOrNull(publishRequestId)?.let(::toResponse)
             ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
 
     /**
@@ -99,8 +100,11 @@ class PublishRequestService(
         if (!request.isPending) throw BusinessException(ErrorCode.PUBLISH_REQUEST_NOT_CANCELABLE)
 
         request.cancel()
-        return PublishRequestResponse.of(request, addresses)
+        return toResponse(request)
     }
+
+    private fun toResponse(request: PublishRequest) =
+        PublishRequestResponse.of(request, publishRequestRepository.findPreviousApproval(request), addresses)
 
     /** 앱 행을 잠가 먼저 막지만, 그래도 승인 대기 요청이 겹치면 DB의 부분 UNIQUE 제약 위반을 409로 바꿉니다. */
     private fun pendingDuplicateError(e: DataIntegrityViolationException): Exception {

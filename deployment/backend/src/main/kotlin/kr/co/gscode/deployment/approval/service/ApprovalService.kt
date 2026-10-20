@@ -1,19 +1,29 @@
 package kr.co.gscode.deployment.approval.service
 
+import kr.co.gscode.deployment.approval.dto.ApprovalDetailResponse
+import kr.co.gscode.deployment.approval.dto.ApprovalSummaryResponse
 import kr.co.gscode.deployment.approval.dto.ReviewResultResponse
+import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.global.error.ErrorResponse
+import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.publish.repository.findPreviousApproval
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
 
 /**
- * 공개 배포 요청을 승인·보완 요청·반려합니다.
+ * 공개 배포 요청을 조회하고 승인·보완 요청·반려합니다.
  * 승인자를 요청마다 지정하지 않고, 승인 권한([REVIEWER_ROLES])이 있는 회원 누구나 처리합니다. 단, 자기 요청은 처리할 수 없습니다.
  */
 @Service
@@ -21,13 +31,56 @@ import org.springframework.transaction.annotation.Transactional
 class ApprovalService(
     private val publishRequestRepository: PublishRequestRepository,
     private val memberRepository: MemberRepository,
+    private val addresses: ServiceAddressProperties,
 ) {
+    /**
+     * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
+     * [statuses]를 비우면 승인 대기(PENDING)만 봅니다.
+     */
+    fun list(
+        memberId: Long,
+        statuses: Set<PublishRequestStatus>,
+        projectId: Long?,
+        requesterId: Long?,
+        page: Int,
+        size: Int,
+    ): PageResponse<ApprovalSummaryResponse> {
+        findReviewer(memberId)
+        val wanted = statuses.ifEmpty { setOf(PublishRequestStatus.PENDING) }
+        val sort =
+            if (wanted == setOf(PublishRequestStatus.PENDING)) {
+                Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("id"))
+            } else {
+                Sort.by(Sort.Order.desc("closedAt").nullsLast(), Sort.Order.desc("id"))
+            }
+        val result = publishRequestRepository.search(wanted, projectId, requesterId, PageRequest.of(page - 1, size, sort))
+        return PageResponse(
+            data = result.content.map { ApprovalSummaryResponse.of(it, publishRequestRepository.findPreviousApproval(it)) },
+            page = page,
+            totalCount = result.totalElements,
+        )
+    }
+
+    /** APR-02 승인 요청 상세. 요청된 데이터 소스와 권한, 신규 여부를 함께 돌려줍니다. */
+    fun get(
+        memberId: Long,
+        publishRequestId: Long,
+    ): ApprovalDetailResponse {
+        findReviewer(memberId)
+        val request =
+            publishRequestRepository.findByIdOrNull(publishRequestId)
+                ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        return ApprovalDetailResponse.of(request, publishRequestRepository.findPreviousApproval(request), addresses)
+    }
+
     /**
      * 승인 대기 중인 요청에 판정을 기록합니다. 요청 행을 잠근 뒤 상태를 확인하므로, 여러 승인자가 동시에 처리해도 하나만 성공하고
      * 나머지는 ERR-APR-01을 받습니다.
      *
      * 승인하면 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록합니다. 앱마다 심사는 하나만 있고 심사 중에는 개발 배포를 할 수 없으므로,
-     * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 운영 주소를 그 pod로 돌리는 라우팅 변경과 운영 데이터 읽기 전용 계정 발급은 아직 하지 않습니다.
+     * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 승인할 때 [excludedDataSourceIds]로 요청된 데이터 소스 일부를 제외할 수 있고(사유 필수),
+     * 앱의 데이터 소스는 승인된 데이터 소스와 같게 맞춥니다.
+     * 운영 주소를 그 pod로 돌리는 라우팅 변경과 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
      */
     @Transactional
     fun decide(
@@ -35,19 +88,31 @@ class ApprovalService(
         publishRequestId: Long,
         decision: ReviewDecision,
         reason: String?,
+        excludedDataSourceIds: Collection<Long> = emptyList(),
     ): ReviewResultResponse {
         val reviewer = findReviewer(memberId)
         val comment = reason?.trim()?.ifEmpty { null }
-        if (decision.requiresReason && comment == null) throw BusinessException(ErrorCode.APPROVAL_REASON_REQUIRED)
+        val excluded = excludedDataSourceIds.toSet()
+        if (excluded.isNotEmpty() && decision != ReviewDecision.APPROVE) {
+            throw invalidExclusion("데이터 소스는 승인할 때만 제외할 수 있습니다.")
+        }
+        if ((decision.requiresReason || excluded.isNotEmpty()) && comment == null) {
+            throw BusinessException(ErrorCode.APPROVAL_REASON_REQUIRED)
+        }
 
         val request =
             publishRequestRepository.findByIdForUpdate(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         if (request.requester.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
+        val requestedIds = request.dataSources.map { it.dataSource.id }.toSet()
+        if (!requestedIds.containsAll(excluded)) throw invalidExclusion("요청에 없는 데이터 소스입니다.")
 
-        request.decide(decision, reviewer, comment)
-        if (decision == ReviewDecision.APPROVE) request.app.publish(request.imageName)
+        val decidedAt = OffsetDateTime.now()
+        request.decide(decision, reviewer, comment, excluded, decidedAt)
+        if (decision == ReviewDecision.APPROVE) {
+            request.app.publish(request.imageName, request.approvedDataSources, decidedAt)
+        }
         return ReviewResultResponse.of(request)
     }
 
@@ -58,6 +123,9 @@ class ApprovalService(
         if (member.role !in REVIEWER_ROLES) throw BusinessException(ErrorCode.FORBIDDEN)
         return member
     }
+
+    private fun invalidExclusion(reason: String) =
+        BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("excludedDataSourceIds", reason)))
 
     private companion object {
         /** 관리자도 플랫폼 안에서 배포를 승인할 수 있습니다(10/06 멘토링). */

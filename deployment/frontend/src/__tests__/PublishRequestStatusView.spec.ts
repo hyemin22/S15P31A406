@@ -23,7 +23,26 @@ const PENDING: PublishRequestDetail = {
   status: 'PENDING',
   imageName: 'gscode/sales-dashboard:1.3.8',
   changeLog: '지역·기간 필터 추가',
-  dataSources: [{ dataSourceId: 1, displayName: '일별 판매 실적', target: 'ATHENA_TABLE' }],
+  dataSources: [
+    {
+      dataSourceId: 1,
+      displayName: '일별 판매 실적',
+      target: 'ATHENA_TABLE',
+      key: 'mart.sales_daily',
+      permissions: ['READ'],
+      isNew: false,
+      excluded: false,
+    },
+    {
+      dataSourceId: 2,
+      displayName: '재고',
+      target: 'SHARED_RDBMS',
+      key: 'ops.stock',
+      permissions: ['READ', 'UPDATE'],
+      isNew: true,
+      excluded: false,
+    },
+  ],
   requester: { memberId: 11, name: '홍길동' },
   reviewer: null,
   reviewerComment: null,
@@ -166,6 +185,31 @@ describe('PublishRequestStatusView', () => {
 
     expect(wrapper.find('[role=alert]').text()).toBe('요청한 자원에 대한 접근 권한이 없습니다.')
     expect(buttonByText(wrapper, '요청 취소').exists()).toBe(true)
+  })
+
+  it('요청한 데이터 소스의 신규·쓰기 권한과 승인자가 제외한 데이터 소스를 보여준다', async () => {
+    const approved: PublishRequestDetail = {
+      ...PENDING,
+      status: 'APPROVED',
+      reviewer: { memberId: 2, name: '김승인' },
+      reviewerComment: '재고 쓰기는 이번에 허용하지 않습니다.',
+      closedAt: '2026-10-13T12:00:00+09:00',
+      dataSources: PENDING.dataSources.map((source) => ({
+        ...source,
+        excluded: source.dataSourceId === 2,
+      })),
+    }
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: approved })),
+    )
+
+    const items = wrapper.findAll('ul[aria-label="요청한 데이터 소스"] li')
+    expect(items).toHaveLength(2)
+    expect(items[0]!.text()).not.toContain('신규')
+    expect(items[0]!.text()).toContain('Athena 테이블 · mart.sales_daily · 읽기')
+    expect(items[1]!.text()).toContain('신규')
+    expect(items[1]!.text()).toContain('쓰기 권한')
+    expect(items[1]!.text()).toContain('제외')
   })
 
   it('없는 요청이면 찾을 수 없다고 알린다', async () => {

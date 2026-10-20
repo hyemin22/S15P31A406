@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.publish.dto
 
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.publish.domain.PublishRequest
@@ -46,7 +47,7 @@ data class ReleaseRequestedResponse(
                 projectId = checkNotNull(request.app.id),
                 status = request.status,
                 imageName = request.imageName,
-                dataSourceIds = request.dataSources.map { checkNotNull(it.id) }.sorted(),
+                dataSourceIds = request.dataSources.map { checkNotNull(it.dataSource.id) }.sorted(),
                 requestedAt = checkNotNull(request.createdAt),
             )
     }
@@ -63,7 +64,7 @@ data class PublishRequestResponse(
     val status: PublishRequestStatus,
     val imageName: String,
     val changeLog: String,
-    val dataSources: List<DataSourceSummary>,
+    val dataSources: List<RequestedDataSourceResponse>,
     val requester: MemberSummary,
     val reviewer: MemberSummary?,
     val reviewerComment: String?,
@@ -74,20 +75,16 @@ data class PublishRequestResponse(
     /** 심사 중인 개발 pod의 확인용 주소입니다. */
     val devServiceUrl: String,
 ) {
-    data class DataSourceSummary(
-        val dataSourceId: Long,
-        val displayName: String,
-        val target: DataSourceTarget,
-    )
-
     data class MemberSummary(
         val memberId: Long,
         val name: String,
     )
 
     companion object {
+        /** [previousApproval]은 같은 앱의 직전 승인 요청입니다. 데이터 소스의 신규 여부를 이 요청과 비교합니다. */
         fun of(
             request: PublishRequest,
+            previousApproval: PublishRequest?,
             addresses: ServiceAddressProperties,
         ) = PublishRequestResponse(
             publishRequestId = checkNotNull(request.id),
@@ -96,10 +93,7 @@ data class PublishRequestResponse(
             status = request.status,
             imageName = request.imageName,
             changeLog = request.changeLog,
-            dataSources =
-                request.dataSources
-                    .map { DataSourceSummary(checkNotNull(it.id), it.displayName, it.target) }
-                    .sortedBy { it.dataSourceId },
+            dataSources = RequestedDataSourceResponse.of(request, previousApproval),
             requester = MemberSummary(request.requester.id, request.requester.name),
             reviewer = request.reviewer?.let { MemberSummary(it.id, it.name) },
             reviewerComment = request.reviewerComment,
@@ -108,5 +102,49 @@ data class PublishRequestResponse(
             serviceUrl = addresses.serviceUrl(request.app.domain),
             devServiceUrl = addresses.devServiceUrl(request.app.domain),
         )
+    }
+}
+
+/**
+ * 공개 요청에서 쓰겠다고 요청한 데이터 소스입니다. 공개 요청 상세(DEP-14)와 승인 상세(APR-02)가 함께 씁니다.
+ * 승인자는 매번 요청된 데이터 소스 전부와 그 권한을 심사합니다. `isNew`는 같은 앱의 직전 승인에서 승인되지 않았던(처음 공개면 모두) 데이터 소스이고,
+ * `excluded`는 승인자가 승인하면서 제외한 데이터 소스입니다.
+ */
+data class RequestedDataSourceResponse(
+    val dataSourceId: Long,
+    val displayName: String,
+    val target: DataSourceTarget,
+    /** 테이블명 또는 버킷 */
+    val key: String?,
+    /** 데이터 소스에 등록된 세부 권한입니다. 쓰기 권한(CREATE·UPDATE·DELETE)이 있으면 화면이 강조합니다. */
+    val permissions: List<DataSourcePermission>,
+    val isNew: Boolean,
+    val excluded: Boolean,
+) {
+    companion object {
+        fun of(
+            request: PublishRequest,
+            previousApproval: PublishRequest?,
+        ): List<RequestedDataSourceResponse> {
+            val previouslyApprovedIds =
+                previousApproval
+                    ?.approvedDataSources
+                    ?.map { it.id }
+                    ?.toSet()
+                    .orEmpty()
+            return request.dataSources
+                .map {
+                    val dataSource = it.dataSource
+                    RequestedDataSourceResponse(
+                        dataSourceId = checkNotNull(dataSource.id),
+                        displayName = dataSource.displayName,
+                        target = dataSource.target,
+                        key = dataSource.key,
+                        permissions = dataSource.permissions,
+                        isNew = dataSource.id !in previouslyApprovedIds,
+                        excluded = it.excluded,
+                    )
+                }.sortedBy { it.dataSourceId }
+        }
     }
 }

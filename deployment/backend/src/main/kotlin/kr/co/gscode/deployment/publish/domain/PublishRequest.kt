@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.publish.domain
 
+import jakarta.persistence.CascadeType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -9,9 +10,8 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
-import jakarta.persistence.JoinTable
-import jakarta.persistence.ManyToMany
 import jakarta.persistence.ManyToOne
+import jakarta.persistence.OneToMany
 import jakarta.persistence.Table
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.member.domain.Member
@@ -40,14 +40,6 @@ class PublishRequest(
     val imageName: String,
     @Column(name = "change_log", nullable = false)
     val changeLog: String,
-    /** 공개 후 쓸 데이터 소스입니다. 승인자가 심사합니다. */
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-        name = "publish_request_data_source",
-        joinColumns = [JoinColumn(name = "publish_request_id")],
-        inverseJoinColumns = [JoinColumn(name = "data_source_id")],
-    )
-    val dataSources: Set<DataSource> = emptySet(),
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -76,17 +68,35 @@ class PublishRequest(
     @Column(name = "closed_at")
     var closedAt: OffsetDateTime? = null
 
+    /** 공개 후 쓰겠다고 요청한 데이터 소스입니다. 승인자가 심사하며, 승인할 때 일부를 제외할 수 있습니다. */
+    @OneToMany(mappedBy = "publishRequest", cascade = [CascadeType.ALL], orphanRemoval = true)
+    val dataSources: MutableList<PublishRequestDataSource> = mutableListOf()
+
+    /** 승인된 데이터 소스입니다. 승인한 요청이면 요청한 것에서 승인자가 제외한 것을 뺀 목록입니다. */
+    val approvedDataSources: List<DataSource>
+        get() = dataSources.filterNot { it.excluded }.map { it.dataSource }
+
+    fun addDataSource(dataSource: DataSource) {
+        dataSources.add(PublishRequestDataSource(this, dataSource))
+    }
+
     val isPending: Boolean
         get() = status == PublishRequestStatus.PENDING
 
-    /** 승인자의 판정을 기록하고 요청을 끝냅니다. 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다. */
+    /**
+     * 승인자의 판정을 기록하고 요청을 끝냅니다. 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다.
+     * 승인할 때는 [excludedDataSourceIds]의 데이터 소스를 승인하지 않은 것으로 표시합니다. 요청한 데이터 소스인지는 호출하는 쪽에서 먼저 확인합니다.
+     */
     fun decide(
         decision: ReviewDecision,
         reviewer: Member,
         comment: String?,
+        excludedDataSourceIds: Set<Long> = emptySet(),
         decidedAt: OffsetDateTime = OffsetDateTime.now(),
     ) {
         check(isPending) { "승인 대기 중인 요청만 판정할 수 있습니다. status=$status" }
+        check(decision == ReviewDecision.APPROVE || excludedDataSourceIds.isEmpty()) { "데이터 소스는 승인할 때만 제외할 수 있습니다." }
+        dataSources.forEach { it.excluded = it.dataSource.id in excludedDataSourceIds }
         status = decision.resultStatus
         this.reviewer = reviewer
         reviewerComment = comment
