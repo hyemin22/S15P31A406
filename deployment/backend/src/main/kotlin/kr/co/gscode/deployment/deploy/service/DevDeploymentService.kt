@@ -1,0 +1,81 @@
+package kr.co.gscode.deployment.deploy.service
+
+import kr.co.gscode.deployment.deploy.domain.DeploymentId
+import kr.co.gscode.deployment.deploy.domain.pipelineJobName
+import kr.co.gscode.deployment.deploy.dto.DeploymentStartedResponse
+import kr.co.gscode.deployment.deploy.dto.PipelineResponse
+import kr.co.gscode.deployment.gitlab.GitLabProperties
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.jenkins.JenkinsClient
+import kr.co.gscode.deployment.jenkins.PipelineStatus
+import kr.co.gscode.deployment.jenkins.PipelineTriggerRequest
+import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.project.repository.AppRepository
+import org.slf4j.LoggerFactory
+import org.springframework.data.repository.findByIdOrNull
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+/**
+ * 개발 배포를 Jenkins 파이프라인으로 실행하고 진행 상황을 읽습니다.
+ * 배포 기록은 DB에 두지 않고 Jenkins 빌드 기록에서 읽습니다. 성공한 빌드의 이미지는 웹훅(HOOK-01)을 받을 때 앱에 기록합니다.
+ */
+@Service
+@Transactional(readOnly = true)
+class DevDeploymentService(
+    private val appRepository: AppRepository,
+    private val memberRepository: MemberRepository,
+    private val jenkinsClient: JenkinsClient,
+    private val gitLab: GitLabProperties,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /**
+     * 개발 배포를 시작합니다. 개발 배포 요청 API(DEP-01, S15P31A406-45)가 브랜치·커밋을 확인한 뒤 부릅니다. 소유자만 할 수 있습니다.
+     * 같은 앱의 배포가 이미 진행 중이면 Jenkins가 앞의 배포가 끝날 때까지 기다렸다가 실행합니다.
+     */
+    fun start(
+        memberId: Long,
+        projectId: Long,
+        gitRef: String,
+    ): DeploymentStartedResponse {
+        require(gitRef.isNotBlank()) { "gitRef가 비어 있습니다." }
+        val app = appRepository.findByIdOrNull(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        if (app.owner.id != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
+        val repoPath = app.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
+
+        val deploymentId = DeploymentId.create(projectId)
+        jenkinsClient.triggerPipeline(
+            PipelineTriggerRequest(
+                appJob = app.pipelineJobName,
+                requestId = deploymentId.value,
+                projectId = projectId,
+                requesterId = memberId,
+                repoUrl = cloneUrl(repoPath),
+                gitRef = gitRef,
+            ),
+        )
+        return DeploymentStartedResponse(deploymentId.value, PipelineStatus.QUEUED)
+    }
+
+    /** DEP-06 파이프라인 진행 상황. 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01입니다. */
+    fun pipeline(deploymentId: String): PipelineResponse {
+        val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        val app = appRepository.findByIdOrNull(id.projectId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        val run = jenkinsClient.findRun(app.pipelineJobName, id.value) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        return PipelineResponse.of(id.value, id.projectId, run)
+    }
+
+    /** `app.repo_url`에는 GitLab 경로(`group/project`)만 저장하므로 Clone 주소를 만들어 넘깁니다. */
+    private fun cloneUrl(repoPath: String): String {
+        if (gitLab.baseUrl.isBlank()) {
+            log.error("GitLab 주소(GITLAB_BASE_URL)가 없어 Clone 주소를 만들 수 없습니다.")
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        }
+        return "${gitLab.baseUrl.trimEnd('/')}/$repoPath.git"
+    }
+}

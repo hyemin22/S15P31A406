@@ -40,18 +40,20 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 
 ## Jenkins 연동
 
-플랫폼은 SSAFY EC2의 Jenkins(`infra/jenkins`)에서 파이프라인 Job을 실행하고, 끝난 결과를 웹훅(HOOK-01)으로 받습니다. 흐름과 Jenkins 쪽 설정은 [Jenkins README](../../infra/jenkins/README.md)에 있습니다.
+플랫폼은 SSAFY EC2의 Jenkins(`infra/jenkins`)에서 개발 배포 파이프라인을 실행하고, 끝난 결과를 웹훅(HOOK-01)으로 받습니다. 배포 기록의 원본은 Jenkins 빌드 기록이며 DB에 배포 기록 테이블을 두지 않습니다([ADR 0010](../../docs/wiki/02-architecture/adr/0010-jenkins-build-record-dispatch-job.md)). 흐름과 Jenkins 쪽 설정은 [Jenkins README](../../infra/jenkins/README.md)에 있습니다.
 
-- 실행: `JenkinsClient.triggerPipeline(PipelineTriggerRequest(projectId, repoUrl, gitRef))`가 `/job/{job}/buildWithParameters`를 부르고 실행 ID(`requestId`)와 대기열 번호를 돌려줍니다. 지금은 이 클라이언트를 부르는 API가 없고, 배포 요청 API(DEP-01)에서 씁니다.
-- 수신: `POST /api/v1/webhooks/jenkins`는 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증합니다. 토큰이 없거나 다르면 본문을 읽기 전에 ERR-HOOK-01(401)로 응답합니다. 지금은 받은 결과를 로그로만 남깁니다.
-- 설정이 없으면 Jenkins를 부르는 기능은 ERR-COMMON-07(502)로, 웹훅은 ERR-HOOK-01(401)로 응답합니다.
+- 실행: `DevDeploymentService.start(memberId, projectId, gitRef)`가 배포 ID(`{프로젝트 ID}-{UUID}`)를 만들고 입구 Job(`gscode-dispatch`)을 실행합니다. 입구 Job이 앱 Job(`apps/{도메인}-{프로젝트 ID}`)을 만들거나 갱신한 뒤 실행합니다. 소유자만 실행할 수 있고, 저장소가 연결되어 있어야 합니다. 이 서비스를 부르는 API는 개발 배포 요청(DEP-01, S15P31A406-45)에서 만듭니다.
+- 진행 상황: `GET /api/v1/deployments/{deploymentId}/pipeline`(DEP-06)이 Jenkins 대기열 → 앱 Job → 입구 Job 순서로 배포를 찾습니다. 배포 상태는 `QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`이고, 단계별 결과는 끝난 빌드의 첨부 파일(`pipeline-result.json`)에서 읽습니다. 실시간 스트림은 없습니다. 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01(404)입니다.
+- 수신: `POST /api/v1/webhooks/jenkins`는 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증합니다. 토큰이 없거나 다르면 본문을 읽기 전에 ERR-HOOK-01(401)로 응답합니다. 성공한 빌드의 이미지를 앱의 개발 배포 이미지(`app.develop_image_name`)로 기록하고, 플랫폼이 실행하지 않은 빌드의 알림은 로그만 남깁니다.
+- 설정이 없으면 Jenkins를 부르는 기능은 ERR-COMMON-07(502)로, 웹훅은 ERR-HOOK-01(401)로 응답합니다. 실행할 때 GitLab 주소(`GITLAB_BASE_URL`)로 Clone 주소를 만들므로 GitLab 주소도 필요합니다.
 
 | 환경 변수 | 내용 |
 | --- | --- |
 | `JENKINS_BASE_URL` | Jenkins 주소 (예: `http://localhost:8090`) |
 | `JENKINS_USERNAME` | Jenkins API 계정. 기본값 `gscode-platform` |
 | `JENKINS_API_TOKEN` | 위 계정으로 Jenkins에서 발급한 API 토큰 |
-| `JENKINS_PIPELINE_JOB` | 실행할 Job 이름. 기본값 `gscode-pipeline` |
+| `JENKINS_DISPATCH_JOB` | 실행할 입구 Job 이름. 기본값 `gscode-dispatch` |
+| `JENKINS_APP_FOLDER` | 앱 Job을 담는 폴더. 기본값 `apps` |
 | `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값 |
 
 ## 인증
