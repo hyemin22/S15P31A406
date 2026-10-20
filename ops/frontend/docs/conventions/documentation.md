@@ -17,7 +17,8 @@
 | 정보 | 위치 | 범위 |
 | --- | --- | --- |
 | 화면 기획, 요구사항 | [`docs/wiki/01-project/`](../../../../docs/wiki/01-project/) | 저장소 공통 |
-| API 목록·오류 코드 | [API 명세](../../../../docs/wiki/02-architecture/api-spec.md) | 저장소 공통 |
+| 운영 관리 동작 규칙 | [기능 명세서](../../../운영관리_기능명세서_v0.7.md) | 운영 관리 |
+| 운영 관리 API 목록·오류 코드 | [API 명세서](../../../운영관리_API명세서_v0.7.md) (팀 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)와 다른 점은 API 명세서의 "팀 문서와 맞출 점") | 운영 관리 |
 | 팀 공통 컨벤션 (Git, 코드, 개발 환경) | [`docs/wiki/03-conventions/`](../../../../docs/wiki/03-conventions/README.md) | 저장소 공통 |
 | 저장소 전체 결정 (예: UI 라이브러리) | [`docs/wiki/02-architecture/adr/`](../../../../docs/wiki/02-architecture/adr/README.md) | 저장소 공통 |
 | AI 에이전트 진입점, FE·BE 공통 규칙, 완료 전 검사 | [`ops/AGENTS.md`](../../../AGENTS.md) | 운영 관리 |

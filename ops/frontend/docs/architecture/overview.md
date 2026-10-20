@@ -61,13 +61,16 @@ stores
 
 ## 4. 화면과 API
 
-화면 기획은 [화면 설계](../../../../docs/wiki/01-project/screens.md), API는 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)가 기준입니다. 화면을 추가하면 아래 표에 경로와 view를 적습니다. 백엔드 API가 생기기 전까지 `api/`는 디자인 프로토타입과 같은 표본 데이터를 돌려줍니다.
+화면 기획은 [화면 설계](../../../../docs/wiki/01-project/screens.md), 화면 동작은 [기능 명세서](../../../운영관리_기능명세서_v0.7.md), API는 [운영 관리 API 명세서](../../../운영관리_API명세서_v0.7.md)가 기준입니다. 화면을 추가하면 아래 표에 경로와 view를 적습니다. 백엔드 API가 생기기 전까지 `api/`는 디자인 프로토타입과 같은 표본 데이터를 돌려줍니다.
 
 | 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
 | --- | --- | --- | --- | --- | --- |
-| OPS-01 | 운영 현황 | 관리자 | OPS-01, OPS-02, OPS-03, OPS-04, OPS-05 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
-| OPS-02 | 서비스 상세 | 관리자 | OPS-02~08 | `/services/:projectId` | `ServiceDetailView.vue` |
-| OPS-03 | 비활성 서비스 | 관리자 | LC-01~04 | `/services/inactive` | `InactiveServiceView.vue` |
+| OPS-01 | 운영 현황 | 관리자, 승인자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
+| OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12 | `/services/:projectId` | `ServiceDetailView.vue` |
+| OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, LC-02, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
+
+- 승인자는 읽기만 합니다. 버튼은 OPS-10의 `allowedActions`로 그리고, 승인자는 이 값이 항상 빈 배열입니다.
+- 현업자의 연장 화면(LC-05, LC-02)을 어느 앱에 둘지는 기능 명세 미결 4입니다(기본값: 배포 포털). 정해지기 전에는 만들지 않습니다.
 
 - 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다.
 - 표본 데이터, 동작하지 않는 버튼, 하드코딩된 선택지는 백엔드 API가 없어서 둔 임시 코드입니다. 새 화면에서 따라 하지 않습니다.
@@ -77,6 +80,5 @@ stores
 
 ## 미결 사항
 
-- 감사 로그(ADM-03, AUDIT-01) 화면을 운영 관리와 배포 플랫폼 중 어디에 둘지 정해지지 않았습니다.
 - 헤더의 알림·사용자 메뉴: 인증(S15P31A406-28) 구현 때 추가합니다.
 - 로그인·권한에 따른 라우트 처리: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.
