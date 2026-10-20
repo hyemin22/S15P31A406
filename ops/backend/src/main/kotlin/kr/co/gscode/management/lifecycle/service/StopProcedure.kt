@@ -59,7 +59,7 @@ class StopProcedure(
     private fun rejectReview(operation: RunningOperation): StepResult {
         if (!appRuntimeRepository.hasPendingReview(operation.appId)) return StepResult.Next
         val reason = listOfNotNull("앱 중지로 자동 반려", operation.reason).joinToString(": ")
-        return call({ StepResult.Fail("심사 반려 요청 실패: ${it.message}") }) {
+        return call(operation, "배포 플랫폼에 심사 반려를 요청하지 못했습니다") {
             deploymentRuntimeClient.rejectReview(operation.appId, reason, operation.actorId)
         }
     }
@@ -67,13 +67,13 @@ class StopProcedure(
     private fun precheck(operation: RunningOperation): StepResult {
         val target = backupTarget(operation)
         if (target == BackupTarget.NONE) return StepResult.Next
-        return call({ StepResult.Fail("백업 사전 점검 실패: ${it.message}") }) { appBackup.precheck(operation.appId, target) }
+        return call(operation, "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다") { appBackup.precheck(operation.appId, target) }
     }
 
     /** 배포가 있는 환경 모두를 중지 안내 화면으로 바꾼다. 일부만 바뀌고 실패하면 바뀐 환경도 되돌린다. */
     private fun stopServing(operation: RunningOperation): StepResult {
         val app = runtime(operation)
-        return call({ resumeServing(app, "서빙 전환 실패: ${it.message}") }) {
+        return call(operation, "배포 플랫폼에 서빙 전환을 요청하지 못했습니다", { resumeServing(app, it) }) {
             app.environments.forEach { deploymentRuntimeClient.switchServing(app.appId, it, ServingMode.STOPPED_NOTICE) }
         }
     }
@@ -81,7 +81,7 @@ class StopProcedure(
     private fun backup(operation: RunningOperation): StepResult {
         val target = backupTarget(operation)
         if (target == BackupTarget.NONE) return StepResult.Next
-        return call({ resumeServing(runtime(operation), "백업 실패: ${it.message}") }) { appBackup.backup(operation, target) }
+        return call(operation, "백업하지 못했습니다", { resumeServing(runtime(operation), it) }) { appBackup.backup(operation, target) }
     }
 
     /**
@@ -97,13 +97,13 @@ class StopProcedure(
     private fun stopExecution(operation: RunningOperation): StepResult {
         val app = runtime(operation)
         if (!app.hasExecution) return StepResult.Next
-        return call({ StepResult.Retry("실행 정지 실패: ${it.message}") }) {
+        return call(operation, "배포 플랫폼에 실행 정지를 요청하지 못했습니다", { StepResult.Retry(it) }) {
             app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = false) }
         }
     }
 
     private fun revokeAccess(operation: RunningOperation): StepResult =
-        call({ StepResult.Retry("데이터 권한 회수 실패: ${it.message}") }) { appRuntimeRepository.revokeDataAccess(operation.appId) }
+        call(operation, "데이터 권한을 회수하지 못했습니다", { StepResult.Retry(it) }) { appRuntimeRepository.revokeDataAccess(operation.appId) }
 
     /** 서빙을 재개하고 작업을 [detail]로 실패로 닫는다. 재개가 실패하면 로그를 남긴다(관리자가 실패 기록을 보고 조치). */
     private fun resumeServing(
@@ -127,15 +127,21 @@ class StopProcedure(
     private fun runtime(operation: RunningOperation): AppRuntime =
         checkNotNull(appRuntimeRepository.find(operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
 
-    /** 외부 호출을 실행하고 성공하면 다음 단계로, 예외가 나면 [onFailure]로 결과를 정한다. */
+    /**
+     * 외부 호출을 실행하고 성공하면 다음 단계로 간다. 예외가 나면 원인을 로그에만 남기고 [failure] 설명으로 [onFailure] 결과를 정한다.
+     * 실패 기록의 설명은 화면(OPS-10)에 그대로 보이므로 예외 메시지(내부 주소, SQL 등)를 넣지 않는다.
+     */
     private inline fun call(
-        onFailure: (Exception) -> StepResult,
+        operation: RunningOperation,
+        failure: String,
+        onFailure: (String) -> StepResult = { StepResult.Fail(it) },
         block: () -> Unit,
     ): StepResult =
         try {
             block()
             StepResult.Next
         } catch (e: Exception) {
-            onFailure(e)
+            log.error("{}. appId={}", failure, operation.appId, e)
+            onFailure(failure)
         }
 }

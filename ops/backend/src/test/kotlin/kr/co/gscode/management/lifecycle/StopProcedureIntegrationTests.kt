@@ -161,6 +161,23 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `실패 설명에는 예외 메시지(내부 정보)를 넣지 않는다`() {
+            val appId = insertApp(type = "FE_BE_DB", prod = true)
+            backup.failing += "backup"
+
+            stop(appId)
+
+            assertEquals(
+                "백업하지 못했습니다",
+                jdbcTemplate.queryForObject(
+                    "SELECT detail FROM lifecycle_event WHERE app_id = ? AND event_type = 'STOP_FAILED'",
+                    String::class.java,
+                    appId,
+                ),
+            )
+        }
+
+        @Test
         fun `사전 점검이 실패하면 서빙을 바꾸지 않고 실패로 닫는다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
             backup.failing += "precheck"
