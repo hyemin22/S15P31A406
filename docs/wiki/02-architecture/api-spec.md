@@ -197,14 +197,14 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 - **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08입니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다.
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우).
-  - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 없는 ID는 ERR-PROJ-05)입니다. 공개 범위와 인증 설정은 받지 않습니다.
+  - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
   - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~05)에 그대로 씁니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
 
 #### 공개 배포 요청 상세·취소 구현 계약 (S15P31A406-111)
 
-- **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [{ "dataSourceId", "displayName", "target" }], "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
+- **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [요청 데이터 소스], "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 요청 데이터 소스의 모양은 아래 [공개 심사의 데이터 소스](#공개-심사의-데이터-소스-구현-계약-s15p31a406-150)를 봅니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
 - **DEP-05**는 본문이 없습니다. 요청자는 승인 대기 중인 요청을 사유 없이 취소할 수 있습니다.
   - 요청자 본인만 취소할 수 있습니다. 다른 현업자와 관리자는 403입니다.
   - 승인 대기(`PENDING`)가 아니면 ERR-DEP-05입니다.
@@ -252,11 +252,31 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 - 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청·반려는 앱을 바꾸지 않습니다.
 - 아직 하지 않는 일: 공개 주소 라우팅 변경과 이전 운영 pod 삭제(배포 정의 구조가 정해지면 연결, 실패하면 승인을 되돌리고 ERR-COMMON-07), 운영 데이터 읽기 전용 계정 발급([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116)).
 
+#### 승인 목록·상세 구현 계약
+
+- APR-01·02는 승인자(`REVIEWER`)와 관리자(`ADMIN`)만 부를 수 있습니다(DB의 현재 역할로 확인, 아니면 403). 요청자는 공개 요청 상세(DEP-14)로 봅니다.
+- **APR-01** 쿼리: `status`(여러 개면 쉼표, 없으면 `PENDING`), `projectId`, `requesterId`(없으면 거르지 않음), `page`(1 이상, 기본 1), `size`(1~100, 기본 20). `PENDING`만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 줍니다. 응답은 `{ "data": [항목], "page", "totalCount" }`이고 항목은 `{ "publishRequestId", "projectId", "projectName", "imageName", "requester": { "memberId", "name" }, "firstRelease", "newDataSourceCount", "status", "requestedAt", "reviewer", "reviewerComment", "closedAt" }`입니다.
+- **APR-02** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "imageName", "changeLog", "requester", "firstRelease", "dataSources": [요청 데이터 소스], "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 없는 요청은 ERR-DEP-01입니다.
+- `firstRelease`는 같은 앱에 앞서 승인된 요청이 없으면 `true`입니다.
+
+#### 공개 심사의 데이터 소스 구현 계약 (S15P31A406-150)
+
+- 현업자는 공개 요청(DEP-02)에서 공개 후 쓸 데이터 소스를 고르고, 승인자는 승인 검토(APR-02)에서 요청된 데이터 소스 **전부와 그 권한**을 매번 심사합니다. 이전에 받은 권한과 비교해 줄여 보여 주지 않습니다.
+- 요청 데이터 소스는 `{ "dataSourceId", "displayName", "target", "key", "permissions", "isNew", "excluded" }`입니다(DEP-14, APR-02 공통).
+  - `permissions`는 데이터 소스에 등록된 세부 권한입니다. 쓰기 권한(`CREATE`·`UPDATE`·`DELETE`)이 있으면 화면이 「쓰기 권한」으로 강조합니다.
+  - `isNew`는 같은 앱의 직전 승인 요청에서 승인되지 않았던 데이터 소스입니다(첫 공개면 모두 `true`). 요청 시점이 아니라 직전 승인과 비교하므로, 끝난 요청을 나중에 봐도 값이 바뀌지 않습니다. APR-01의 `newDataSourceCount`(화면의 「데이터 +n」)는 이 개수입니다.
+  - `excluded`는 승인자가 승인하면서 제외한 데이터 소스입니다. 승인 전이거나 승인하지 않은 요청은 모두 `false`입니다.
+- **APR-03** 본문의 `excludedDataSourceIds`는 승인하지 않을 데이터 소스입니다.
+  - 하나라도 있으면 `reason`이 반드시 있어야 합니다(ERR-APR-02).
+  - 요청에 없는 ID이거나, 보완 요청(APR-04)·반려(APR-05)에 보내면 400 `ERR-COMMON-01`과 `error.fields`(`excludedDataSourceIds`)입니다.
+- 승인하면 앱의 데이터 소스(`app_data_source`)를 승인된 데이터 소스와 같게 맞춥니다. 요청에서 빠졌거나 승인자가 제외한 데이터 소스는 앱에서 지우고, 새로 승인된 데이터 소스는 승인 일시를 `granted_at`에 기록합니다. 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다. 계정 발급과 회수는 S15P31A406-116에서 이 값을 읽어 처리합니다.
+- 업데이트 자동 승인(S15P31A406-112)은 없습니다. 업데이트를 포함한 모든 공개 배포가 승인을 거치므로, 신규 데이터 소스나 쓰기 권한이 있는 요청도 같은 심사를 받습니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| APR-01 | 승인 대기 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인 모든 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. |
-| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 검사 결과, AI 코드 검수 결과, 사용 데이터, 변경 내역(직전 승인 버전과 비교)을 한 번에 조회한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다. |
+| APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
+| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부·제외 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). `excludedDataSourceIds`로 요청된 데이터 소스 일부를 승인하지 않을 수 있고(사유 필수), 앱의 데이터 소스를 승인된 데이터 소스와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason, excludedDataSourceIds |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
 | APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
 
