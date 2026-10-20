@@ -1,0 +1,149 @@
+package kr.co.gscode.management.lifecycle.domain
+
+import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.management.app.domain.AppStatus
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
+
+/**
+ * 앱 하나의 파생 상태(기능 명세서 0.2, 0.3). DB 함수 `ops_app_lifecycle`이 계산한 값을 그대로 담습니다.
+ * 날짜는 모두 KST 날짜입니다.
+ *
+ * @property reviewing 심사 중. 가장 최근 공개 요청이 승인 대기이거나 보완 요청 후 30일 이내
+ * @property inactive 비활성. 가동 상태이고 심사 중이 아니며 감지일이 지남
+ * @property detectedOn 감지일 `D`. 비활성일 때만 값이 있음
+ * @property notifiedOn 유효한 알림일 `N`. 비활성이고 알림 뒤 접속·연장·재시작·복구가 없을 때만 값이 있음
+ * @property respondUntil 응답 기한(`N + 7`). [notifiedOn]과 함께 채워짐
+ * @property adminNotified [notifiedOn] 이후 관리자 알림을 보냈는지
+ * @property autoStopTarget 자동 중지 대상(비활성, 유효한 알림, 응답 기한 지남)
+ * @property autoStopHalted 같은 알림에 대한 자동 중지가 3번 실패해 자동 재시도를 멈췄는지(9.3.7)
+ * @property enteredOn 지금 단계에 들어온 날. 비활성이면 감지일, 중지·보관·폐기면 그 기록의 날짜
+ * @property nextStageOn 다음 단계 예정일. 비활성이면 응답 기한, 중지면 보관 예정일(+30), 보관이면 폐기 예정일(+60), 폐기면 백업 삭제일(+90)
+ * @property backupTarget 중지 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
+ */
+data class LifecycleState(
+    val appId: Long,
+    val status: AppStatus,
+    val reviewing: Boolean,
+    val inactive: Boolean,
+    val detectedOn: LocalDate?,
+    val notifiedOn: LocalDate?,
+    val respondUntil: LocalDate?,
+    val adminNotified: Boolean,
+    val autoStopTarget: Boolean,
+    val autoStopHalted: Boolean,
+    val enteredOn: LocalDate?,
+    val nextStageOn: LocalDate?,
+    val currentOperation: CurrentOperation?,
+    val lastOperation: LastOperation?,
+    val latestBackup: Backup?,
+    val backupTarget: BackupTarget,
+) {
+    /** 정리 단계(API 명세서 `Stage`). */
+    val stage: Stage
+        get() =
+            when (status) {
+                AppStatus.DEVELOPING, AppStatus.OPERATING -> if (inactive) Stage.INACTIVE else Stage.ACTIVE
+                AppStatus.STOPPED -> Stage.STOPPED
+                AppStatus.ARCHIVED -> Stage.ARCHIVED
+                AppStatus.DISPOSED -> Stage.DISPOSED
+            }
+
+    /**
+     * 다음 단계까지 남은 일수를 구한다.
+     *
+     * @param today KST 기준 오늘
+     * @return 남은 일수. 다음 단계 예정일이 없으면 null, 지났으면 음수
+     */
+    fun daysLeft(today: LocalDate): Int? = nextStageOn?.let { ChronoUnit.DAYS.between(today, it).toInt() }
+
+    /**
+     * 요청한 사람이 지금 할 수 있는 동작을 구한다(API 명세서 `allowedActions`). 화면은 이 값으로 버튼을 그린다.
+     * 관리자만 동작할 수 있고, 진행 중인 작업이 있으면 아무 동작도 할 수 없다.
+     *
+     * @param roles 요청한 사람의 역할
+     * @return 상태(기능 명세서 0.1)별로 허용된 동작
+     */
+    fun allowedActions(roles: Set<PlatformRole>): List<AppAction> {
+        if (PlatformRole.ADMIN !in roles || currentOperation != null) return emptyList()
+        return when (status) {
+            AppStatus.DEVELOPING, AppStatus.OPERATING -> listOf(AppAction.STOP, AppAction.EXTEND, AppAction.CHANGE_OWNER)
+            AppStatus.STOPPED -> listOf(AppAction.RESTART, AppAction.ARCHIVE)
+            AppStatus.ARCHIVED -> listOf(AppAction.RESTORE)
+            AppStatus.DISPOSED -> emptyList()
+        }
+    }
+
+    /** 진행 중인 작업. [actorId]가 null이면 시스템(배치)이 시작한 작업입니다. */
+    data class CurrentOperation(
+        val operation: Operation,
+        val startedAt: OffsetDateTime,
+        val actorId: Long?,
+    )
+
+    /** 가장 최근에 끝난 작업. 실패했으면 [failedStep]에 단계(API 명세서 `failedStep` 값), [detail]에 원인이 있습니다. */
+    data class LastOperation(
+        val operation: Operation,
+        val status: OperationStatus,
+        val failedStep: String?,
+        val detail: String?,
+        val finishedAt: OffsetDateTime,
+    )
+
+    /** 가장 최근 중지 전 백업. */
+    data class Backup(
+        val key: String,
+        val createdAt: OffsetDateTime,
+    )
+}
+
+/** 정리 단계(API 명세서 `Stage`). `ACTIVE`·`INACTIVE`는 가동 상태에서 계산합니다. */
+enum class Stage {
+    ACTIVE,
+    INACTIVE,
+    STOPPED,
+    ARCHIVED,
+    DISPOSED,
+}
+
+/** 중지 전 백업 대상(API 명세서 `BackupTarget`, 기능 명세서 9.3.5). */
+enum class BackupTarget {
+    /** 앱 데이터가 없음(`STATIC_WEBSITE`, `FE_ONLY`, 앱 전용 테이블이 없는 `FE_BE`). 백업 단계를 건너뜀 */
+    NONE,
+
+    /** 공용 DB의 앱 전용 테이블(`FE_BE`, `SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) */
+    SHARED_DB_TABLES,
+
+    /** pod 안의 앱 DB(`FE_BE_DB`) */
+    POD_DB,
+}
+
+/**
+ * 정리 단계별 앱 수(운영 현황 요약 OPS-09 카드). 장애 수는 헬스 상태(`app_health`)에서 따로 셉니다.
+ *
+ * @property total 폐기를 뺀 전체
+ * @property running 가동(`DEVELOPING`·`OPERATING`) 중 비활성이 아닌 앱
+ * @property runningReviewing [running] 중 심사 중인 앱
+ * @property inactive 비활성
+ * @property stopped 중지(`STOPPED`)
+ * @property archived 보관(`ARCHIVED`)
+ */
+data class StageCounts(
+    val total: Int,
+    val running: Int,
+    val runningReviewing: Int,
+    val inactive: Int,
+    val stopped: Int,
+    val archived: Int,
+)
+
+/** 앱에 할 수 있는 동작(API 명세서 `Action`). */
+enum class AppAction {
+    STOP,
+    RESTART,
+    ARCHIVE,
+    RESTORE,
+    EXTEND,
+    CHANGE_OWNER,
+}

@@ -127,7 +127,18 @@ VITE_AUTH_BASE_URL=https://localhost:8082
 
 Vite의 `LOCAL_TLS_CERT`, `LOCAL_TLS_KEY` 재정의는 일반 파일 경로(`C:/.../localhost.pem`)를 사용합니다. Spring의 `file:` 접두사를 붙이지 않습니다.
 `VITE_` 값은 브라우저 번들에 노출되므로 인증 서버 주소만 넣고 DB 비밀번호·인증서 개인키·JWT 개인키는 넣지 않습니다.
-프론트 앱은 `VITE_AUTH_BASE_URL`을 아래 예시처럼 읽어 사용해야 합니다. 로그인 화면·콜백 라우트 구현은 프론트 후속 작업입니다.
+S15P31A406-30: 배포 프론트에는 AUTH-01·DS-01 시안 기반의 `/login`·`/auth/callback` 화면이 있습니다.
+루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/users`, 나머지는 `/account`로 이동합니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. Refresh 쿠키로 Access JWT를 받은 뒤
+`GET /api/v1/users/me`를 Bearer로 호출하여 본인 이름·이메일·현재 역할을 표시합니다.
+본인 정보 조회 실패를 로그인 성공으로 표시하지 않습니다. 토큰 원문은 표시·저장하지 않고 메모리에만 둡니다.
+만료 약 30초 전에 자동 갱신하고, 동일 출처의 여러 탭은 Web Locks로 refresh/logout을 직렬화합니다.
+로그아웃은 서버의 204 이후 화면 상태를 지우고 BroadcastChannel로 같은 출처의 탭에 알립니다.
+S15P31A406-31에서 배포 프론트의 세션을 화면·라우터·API가 공유하도록 연결했습니다. 업무 화면은 로그인이 필요하고 `/admin/users`는 ADMIN만 접근합니다. 업무 API는 Bearer를 전달하며 401이면 세션을 비웁니다. 출처가 다른 배포·운영 프론트 간 직렬화는 후속 연결 대상입니다.
+최신 Chrome·Edge의 HTTPS 환경을 사용하며, 네트워크 오류나 인증 실패를 자동 재시도하지 않습니다.
+로그아웃은 플랫폼 세션만 폐기하며 Microsoft SSO 세션을 종료하는 SLO는 구현하지 않았습니다.
+배포 시 `/auth/callback`, `/account`, `/admin/users` 등 프론트 경로를 SPA `index.html`로 연결해야 합니다. 운영 프론트의 로그인 연결은 별도 작업입니다.
+
+다른 프론트 앱에서 연결할 때의 기본 요청 예시는 다음과 같습니다.
 
 ```typescript
 const authBaseUrl = import.meta.env.VITE_AUTH_BASE_URL

@@ -5,29 +5,17 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.context.annotation.Import
 import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpHeaders
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.security.oauth2.jwt.JwtDecoder
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
-import org.testcontainers.junit.jupiter.Testcontainers
 import javax.sql.DataSource
 import kotlin.test.assertEquals
 
-// Docker가 없는 환경에서는 건너뜁니다. CI에서는 Docker로 PostgreSQL 16을 띄워 실행합니다.
-// 같은 Spring 컨텍스트(같은 컨테이너)를 쓰도록 통합 테스트는 이 클래스에 모읍니다.
-@Testcontainers(disabledWithoutDocker = true)
-@Import(TestcontainersConfiguration::class)
-@SpringBootTest
-@AutoConfigureMockMvc
-class OpsApplicationTests {
+class OpsApplicationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var mockMvc: MockMvc
 
@@ -129,15 +117,6 @@ class OpsApplicationTests {
     }
 
     companion object {
-        /** 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT를 검증하게 합니다. */
-        @JvmStatic
-        @DynamicPropertySource
-        fun platformJwt(registry: DynamicPropertyRegistry) {
-            registry.add("gscode.auth.jwt.issuer") { TestPlatformJwts.ISSUER }
-            registry.add("gscode.auth.jwt.audience") { TestPlatformJwts.AUDIENCE }
-            registry.add("gscode.auth.jwt.public-key-location") { TestPlatformJwts.publicKeyLocation }
-        }
-
         private val EXPECTED_TABLES =
             listOf(
                 "app",

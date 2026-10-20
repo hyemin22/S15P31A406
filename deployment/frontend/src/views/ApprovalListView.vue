@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { ApprovalSummary } from '@/api/approval'
 import { getDecidedApprovals, getPendingApprovals } from '@/api/approval'
+import { ApiError } from '@/api/http'
+import { imageVersion } from '@/api/publishRequest'
 import { daysSince, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -31,6 +33,9 @@ const router = useRouter()
 
 const pending = ref<ApprovalSummary[]>([])
 const decided = ref<ApprovalSummary[]>([])
+const loadError = ref('')
+/** 목록을 받기 전에는 「요청이 없습니다」를 보여 주지 않습니다. */
+const loaded = ref(false)
 
 // 검토 화면에서 돌아와도 보던 탭이 남도록 탭을 주소(?tab=decided)에 둡니다.
 const tab = computed<ApprovalTab>({
@@ -40,12 +45,13 @@ const tab = computed<ApprovalTab>({
   },
 })
 
-/** 변경 열의 배지: 최초 배포, 새 데이터 소스 수, 둘 다 아니면 업데이트 */
-function changeLabel(approval: ApprovalSummary): string {
-  if (approval.firstRelease) {
-    return '최초 배포'
+/** 변경 열의 배지: 최초 배포 또는 업데이트, 그리고 직전 승인에 없던 데이터 소스 수 */
+function changeLabels(approval: ApprovalSummary): string[] {
+  const labels = [approval.firstRelease ? '최초 배포' : '업데이트']
+  if (approval.newDataSourceCount > 0) {
+    labels.push(`데이터 +${approval.newDataSourceCount}`)
   }
-  return approval.newDataSourceCount > 0 ? `데이터 +${approval.newDataSourceCount}` : '업데이트'
+  return labels
 }
 
 function reviewLink(approval: ApprovalSummary) {
@@ -53,15 +59,26 @@ function reviewLink(approval: ApprovalSummary) {
 }
 
 onMounted(async () => {
-  ;[pending.value, decided.value] = await Promise.all([
-    getPendingApprovals(),
-    getDecidedApprovals(),
-  ])
+  try {
+    ;[pending.value, decided.value] = await Promise.all([
+      getPendingApprovals(),
+      getDecidedApprovals(),
+    ])
+  } catch (error) {
+    loadError.value =
+      error instanceof ApiError
+        ? error.message
+        : '승인 목록을 불러오지 못했습니다. 다시 시도해 주세요.'
+  } finally {
+    loaded.value = true
+  }
 })
 </script>
 
 <template>
   <PageHeader title="배포 승인" />
+
+  <p v-if="loadError" role="alert" class="text-danger">{{ loadError }}</p>
 
   <Tabs v-model="tab">
     <TabsList variant="line">
@@ -82,7 +99,6 @@ onMounted(async () => {
               <TableHead>앱</TableHead>
               <TableHead>요청자</TableHead>
               <TableHead>변경</TableHead>
-              <TableHead>자동 점검</TableHead>
               <TableHead>대기</TableHead>
               <TableHead><span class="sr-only">작업</span></TableHead>
             </TableRow>
@@ -90,20 +106,22 @@ onMounted(async () => {
           <TableBody>
             <TableRow v-for="approval in pending" :key="approval.publishRequestId">
               <TableCell>
-                <b class="font-bold">{{ approval.appName }}</b>
-                <div class="text-caption text-muted-foreground">{{ approval.version }}</div>
+                <b class="font-bold">{{ approval.projectName }}</b>
+                <div class="text-caption text-muted-foreground">
+                  {{ imageVersion(approval.imageName) }}
+                </div>
               </TableCell>
               <TableCell>{{ approval.requester.name }}</TableCell>
               <TableCell>
-                <StatusBadge tone="info">{{ changeLabel(approval) }}</StatusBadge>
-              </TableCell>
-              <TableCell>
-                <StatusBadge v-if="approval.checkWarningCount === 0" tone="success"
-                  >통과</StatusBadge
-                >
-                <StatusBadge v-else tone="warning"
-                  >참고 {{ approval.checkWarningCount }}</StatusBadge
-                >
+                <div class="flex flex-wrap gap-1">
+                  <StatusBadge
+                    v-for="label in changeLabels(approval)"
+                    :key="label"
+                    :tone="label.startsWith('데이터') ? 'warning' : 'info'"
+                  >
+                    {{ label }}
+                  </StatusBadge>
+                </div>
               </TableCell>
               <TableCell
                 :class="
@@ -121,7 +139,7 @@ onMounted(async () => {
                 </Button>
               </TableCell>
             </TableRow>
-            <TableEmpty v-if="pending.length === 0" :colspan="6">
+            <TableEmpty v-if="loaded && pending.length === 0" :colspan="5">
               승인 대기 중인 요청이 없습니다.
             </TableEmpty>
           </TableBody>
@@ -145,8 +163,10 @@ onMounted(async () => {
           <TableBody>
             <TableRow v-for="approval in decided" :key="approval.publishRequestId">
               <TableCell>
-                <b class="font-bold">{{ approval.appName }}</b>
-                <div class="text-caption text-muted-foreground">{{ approval.version }}</div>
+                <b class="font-bold">{{ approval.projectName }}</b>
+                <div class="text-caption text-muted-foreground">
+                  {{ imageVersion(approval.imageName) }}
+                </div>
               </TableCell>
               <TableCell>{{ approval.requester.name }}</TableCell>
               <TableCell>
@@ -167,7 +187,7 @@ onMounted(async () => {
                 </Button>
               </TableCell>
             </TableRow>
-            <TableEmpty v-if="decided.length === 0" :colspan="6">
+            <TableEmpty v-if="loaded && decided.length === 0" :colspan="6">
               처리한 요청이 없습니다.
             </TableEmpty>
           </TableBody>

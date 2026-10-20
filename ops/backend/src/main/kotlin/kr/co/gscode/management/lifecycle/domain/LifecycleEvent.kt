@@ -48,6 +48,9 @@ class LifecycleEvent(
     /** 응답 기한(KST 날짜)입니다. `OWNER_NOTIFIED`에만 있습니다. */
     @Column(name = "respond_until")
     val respondUntil: LocalDate? = null,
+    /** 실패 단계(API 명세서 `failedStep` 값)입니다. `*_FAILED`에만 있고, 원인 설명은 [detail]에 둡니다. */
+    @Column(name = "failed_step")
+    val failedStep: String? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

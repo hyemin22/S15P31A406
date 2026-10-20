@@ -1,6 +1,7 @@
 // 공개 배포 요청(DEP-02 요청, DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
 
 import type { ApprovalStatus } from './approval'
+import type { DataSourcePermission, DataSourceTarget } from './dataSource'
 import { get, post } from './http'
 
 export interface PublishRequestMember {
@@ -11,7 +12,19 @@ export interface PublishRequestMember {
 export interface PublishRequestDataSource {
   dataSourceId: number
   displayName: string
-  target: 'ATHENA_TABLE' | 'SHARED_RDBMS' | 'OBJECT_STORAGE'
+  target: DataSourceTarget
+}
+
+/**
+ * 공개 요청에서 쓰겠다고 요청한 데이터 소스(DEP-14, APR-02). 승인자는 매번 요청된 데이터 소스 전부와 권한을 심사합니다.
+ * isNew는 같은 앱의 직전 승인에서 승인되지 않았던(처음 공개면 모두) 데이터 소스, excluded는 승인자가 승인하며 제외한 데이터 소스입니다.
+ */
+export interface RequestedDataSource extends PublishRequestDataSource {
+  /** 테이블명 또는 버킷 */
+  key: string | null
+  permissions: DataSourcePermission[]
+  isNew: boolean
+  excluded: boolean
 }
 
 /** 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05). 상태 값은 승인 화면과 같습니다. */
@@ -23,7 +36,7 @@ export interface PublishRequestDetail {
   /** 심사할 이미지(개발 환경에서 확인한 버전) */
   imageName: string
   changeLog: string
-  dataSources: PublishRequestDataSource[]
+  dataSources: RequestedDataSource[]
   requester: PublishRequestMember
   /** 판정 전이거나 취소된 요청이면 null */
   reviewer: PublishRequestMember | null
@@ -42,6 +55,7 @@ export interface ReleaseRequestBody {
   /** 개발 환경에서 확인한 버전. 프로젝트 상세의 developImageName을 그대로 보냅니다. */
   imageName: string
   changeLog: string
+  /** 공개 후 쓸 데이터 소스. 데이터 소스 목록(DS-01)에 있는 것이면 앱에 등록하지 않은 것도 고를 수 있습니다. */
   dataSourceIds: number[]
 }
 

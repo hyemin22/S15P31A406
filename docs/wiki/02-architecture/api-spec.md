@@ -47,7 +47,7 @@
   { "data": [{ "projectId": 3, "name": "유류 재고 대시보드" }], "page": 1, "totalCount": 1 }
   ```
 
-- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
+- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, DS-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
 - **201 Created**: 상세 조회 경로가 있는 자원은 `Location` 헤더에 그 경로를 담습니다(예: `Location: /api/v1/projects/3`).
 - **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `publishRequestId`, `documentId`)와 현재 상태(`QUEUED`, `PENDING`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-06, DEP-14, RAG-02로 확인합니다.
 
@@ -120,6 +120,11 @@
 
 USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET /api/v1/users/{userId}`(USER-05)입니다. 기본 현업 기능은 세 역할 모두, 승인 기능은 REVIEWER·ADMIN, 사용자 관리는 ADMIN에게 허용하며 소유권·본인 승인 제한은 별도로 적용합니다. 요청·응답 필드와 역할 변경의 전체 플랫폼 세션 무효화 정책은 [권한 개발 가이드](../03-conventions/authorization-development.md)에 있습니다. ALB 연동과 다른 모듈의 적용은 후속 작업입니다.
 
+USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회원 ID로 활성 회원을 조회합니다.
+응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "role" } }`이며 `Cache-Control: no-store`를 설정합니다.
+다른 회원 ID를 요청 파라미터로 받아 조회하지 않습니다. 미인증·만료·로그아웃·비활성 회원은 401입니다.
+온보딩 완료 여부와 담당 프로젝트 목록은 아직 포함하지 않습니다.
+
 ### 프로젝트
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
@@ -132,6 +137,25 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
 | PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}` | 로그인 | 선택 | `search_similar_projects` | 키워드·분류로 유사 프로젝트를 검색한다. 기획 스킬(MCP)도 같은 API를 호출한다. |
 | PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | | 내 프로젝트 상태(개발/승인 대기/운영/중지)와 최근 배포 결과를 조회한다. |
+
+### 데이터 소스
+
+#### 데이터 소스 관리 구현 계약 (S15P31A406-149)
+
+- 관리자가 데이터 소스(Athena 테이블, 공용 PostgreSQL, 오브젝트 스토리지)를 등록·수정·삭제하고, 현업자는 프로젝트 등록(PROJ-04)과 공개 요청(DEP-02)에서 이 목록 중에서만 고릅니다. 등록하면 DS-01에 바로 보입니다.
+- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. API로 등록하지 않은 기존 행은 `key`가 `null`일 수 있습니다.
+- **DS-02·03 본문**: `target`(필수), `key`(필수, 255자 이하), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하). 수정도 모든 값을 다시 보냅니다. 앞뒤 공백은 지우고, 빈 설명은 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
+- 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
+- **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
+- 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
+- 변경은 감사 로그([`data_source_history`](erd.md#data_source_history-데이터-소스-변경-이력))에 행위자·변경 후 값·일시와 함께 남깁니다. 바뀐 값이 없는 수정은 남기지 않습니다. 조회는 AUDIT-01에서 만듭니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| DS-01 | 데이터 소스 목록 | GET | `/api/v1/data-sources` | 로그인 | 필수 | | 종류, 표시명 순으로 모두 조회한다(페이징 없음). 프로젝트 등록·공개 요청의 선택 목록이다. |
+| DS-02 | 데이터 소스 등록 | POST | `/api/v1/admin/data-sources` | 관리자 | 필수 | | 데이터 소스를 등록하고 201과 등록한 항목을 응답한다. 상세 조회 API가 없어 `Location` 헤더는 없다. |
+| DS-03 | 데이터 소스 수정 | PUT | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 모든 값을 새 값으로 바꾸고 수정한 항목을 응답한다. 앱이 쓰고 있어도 고칠 수 있다. |
+| DS-04 | 데이터 소스 삭제 | DELETE | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 쓰지 않는 데이터 소스를 삭제한다(204). |
 
 ### 템플릿·저장소
 
@@ -178,14 +202,14 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 - **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08입니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다.
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우).
-  - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 없는 ID는 ERR-PROJ-05)입니다. 공개 범위와 인증 설정은 받지 않습니다.
+  - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
   - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~05)에 그대로 씁니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
 
 #### 공개 배포 요청 상세·취소 구현 계약 (S15P31A406-111)
 
-- **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [{ "dataSourceId", "displayName", "target" }], "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
+- **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [요청 데이터 소스], "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 요청 데이터 소스의 모양은 아래 [공개 심사의 데이터 소스](#공개-심사의-데이터-소스-구현-계약-s15p31a406-150)를 봅니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
 - **DEP-05**는 본문이 없습니다. 요청자는 승인 대기 중인 요청을 사유 없이 취소할 수 있습니다.
   - 요청자 본인만 취소할 수 있습니다. 다른 현업자와 관리자는 403입니다.
   - 승인 대기(`PENDING`)가 아니면 ERR-DEP-05입니다.
@@ -233,11 +257,31 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 - 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청·반려는 앱을 바꾸지 않습니다.
 - 아직 하지 않는 일: 공개 주소 라우팅 변경과 이전 운영 pod 삭제(배포 정의 구조가 정해지면 연결, 실패하면 승인을 되돌리고 ERR-COMMON-07), 운영 데이터 읽기 전용 계정 발급([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116)).
 
+#### 승인 목록·상세 구현 계약
+
+- APR-01·02는 승인자(`REVIEWER`)와 관리자(`ADMIN`)만 부를 수 있습니다(DB의 현재 역할로 확인, 아니면 403). 요청자는 공개 요청 상세(DEP-14)로 봅니다.
+- **APR-01** 쿼리: `status`(여러 개면 쉼표, 없으면 `PENDING`), `projectId`, `requesterId`(없으면 거르지 않음), `page`(1 이상, 기본 1), `size`(1~100, 기본 20). `PENDING`만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 줍니다. 응답은 `{ "data": [항목], "page", "totalCount" }`이고 항목은 `{ "publishRequestId", "projectId", "projectName", "imageName", "requester": { "memberId", "name" }, "firstRelease", "newDataSourceCount", "status", "requestedAt", "reviewer", "reviewerComment", "closedAt" }`입니다.
+- **APR-02** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "imageName", "changeLog", "requester", "firstRelease", "dataSources": [요청 데이터 소스], "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 없는 요청은 ERR-DEP-01입니다.
+- `firstRelease`는 같은 앱에 앞서 승인된 요청이 없으면 `true`입니다.
+
+#### 공개 심사의 데이터 소스 구현 계약 (S15P31A406-150)
+
+- 현업자는 공개 요청(DEP-02)에서 공개 후 쓸 데이터 소스를 고르고, 승인자는 승인 검토(APR-02)에서 요청된 데이터 소스 **전부와 그 권한**을 매번 심사합니다. 이전에 받은 권한과 비교해 줄여 보여 주지 않습니다.
+- 요청 데이터 소스는 `{ "dataSourceId", "displayName", "target", "key", "permissions", "isNew", "excluded" }`입니다(DEP-14, APR-02 공통).
+  - `permissions`는 데이터 소스에 등록된 세부 권한입니다. 쓰기 권한(`CREATE`·`UPDATE`·`DELETE`)이 있으면 화면이 「쓰기 권한」으로 강조합니다.
+  - `isNew`는 같은 앱의 직전 승인 요청에서 승인되지 않았던 데이터 소스입니다(첫 공개면 모두 `true`). 요청 시점이 아니라 직전 승인과 비교하므로, 끝난 요청을 나중에 봐도 값이 바뀌지 않습니다. APR-01의 `newDataSourceCount`(화면의 「데이터 +n」)는 이 개수입니다.
+  - `excluded`는 승인자가 승인하면서 제외한 데이터 소스입니다. 승인 전이거나 승인하지 않은 요청은 모두 `false`입니다.
+- **APR-03** 본문의 `excludedDataSourceIds`는 승인하지 않을 데이터 소스입니다.
+  - 하나라도 있으면 `reason`이 반드시 있어야 합니다(ERR-APR-02).
+  - 요청에 없는 ID이거나, 보완 요청(APR-04)·반려(APR-05)에 보내면 400 `ERR-COMMON-01`과 `error.fields`(`excludedDataSourceIds`)입니다.
+- 승인하면 앱의 데이터 소스(`app_data_source`)를 승인된 데이터 소스와 같게 맞춥니다. 요청에서 빠졌거나 승인자가 제외한 데이터 소스는 앱에서 지우고, 새로 승인된 데이터 소스는 승인 일시를 `granted_at`에 기록합니다. 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다. 계정 발급과 회수는 S15P31A406-116에서 이 값을 읽어 처리합니다.
+- 업데이트 자동 승인(S15P31A406-112)은 없습니다. 업데이트를 포함한 모든 공개 배포가 승인을 거치므로, 신규 데이터 소스나 쓰기 권한이 있는 요청도 같은 심사를 받습니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| APR-01 | 승인 대기 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인 모든 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. |
-| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 검사 결과, AI 코드 검수 결과, 사용 데이터, 변경 내역(직전 승인 버전과 비교)을 한 번에 조회한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다. |
+| APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
+| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부·제외 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). `excludedDataSourceIds`로 요청된 데이터 소스 일부를 승인하지 않을 수 있고(사유 필수), 앱의 데이터 소스를 승인된 데이터 소스와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason, excludedDataSourceIds |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
 | APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
 
@@ -303,6 +347,9 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 | ERR-PROJ-04 | 409 | 이미 사용 중인 도메인입니다. | 도메인은 폐기되지 않은 프로젝트끼리 중복될 수 없습니다. |
 | ERR-PROJ-05 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | dataSourceIds 중 없는 데이터 소스가 있습니다. |
 | ERR-PROJ-06 | 409 | 프로젝트는 1인당 최대 5개까지 등록할 수 있습니다. | 폐기되지 않은 내 프로젝트가 이미 5개입니다. |
+| ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
+| ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
+| ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | Fork 또는 저장소 연결은 프로젝트당 1회만 가능합니다. |

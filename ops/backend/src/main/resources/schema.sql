@@ -484,3 +484,221 @@ ALTER TABLE "app_health" DROP CONSTRAINT IF EXISTS "fk_app_health_app"
 @@
 ALTER TABLE "app_health" ADD CONSTRAINT "fk_app_health_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id")
 @@
+
+-- ============================================================
+-- 운영 관리 전용: 정리 판정 (기능 명세서 0.2, 0.3, 0.7)
+-- lifecycle_event의 실패 단계 열, 그 위에서 동작하는 함수와 수정·삭제 금지 트리거입니다.
+-- ============================================================
+ALTER TABLE "lifecycle_event" ADD COLUMN IF NOT EXISTS "failed_step" varchar(50)
+@@
+COMMENT ON COLUMN "lifecycle_event"."failed_step" IS '실패 단계(*_FAILED만, API의 failedStep 값). 원인 설명은 detail'
+@@
+CREATE OR REPLACE FUNCTION "lifecycle_event_append_only"() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'lifecycle_event는 수정하거나 삭제할 수 없습니다';
+END;
+$$ LANGUAGE plpgsql
+@@
+DROP TRIGGER IF EXISTS "lifecycle_event_append_only" ON "lifecycle_event"
+@@
+CREATE TRIGGER "lifecycle_event_append_only" BEFORE UPDATE OR DELETE ON "lifecycle_event" FOR EACH ROW EXECUTE FUNCTION "lifecycle_event_append_only"()
+@@
+-- 기록 종류 → 작업(STOP·RESTART·ARCHIVE·RESTORE·DISPOSE). 작업이 아닌 기록은 NULL
+CREATE OR REPLACE FUNCTION "ops_lifecycle_operation"("p_type" "lifecycle_event_type") RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN p_type IN ('STOP_STARTED', 'STOPPED', 'STOP_FAILED') THEN 'STOP'
+    WHEN p_type IN ('RESTART_STARTED', 'RESTARTED', 'RESTART_FAILED') THEN 'RESTART'
+    WHEN p_type IN ('ARCHIVE_STARTED', 'ARCHIVED', 'ARCHIVE_FAILED') THEN 'ARCHIVE'
+    WHEN p_type IN ('RESTORE_STARTED', 'RESTORED', 'RESTORE_FAILED') THEN 'RESTORE'
+    WHEN p_type IN ('DISPOSE_STARTED', 'DISPOSED', 'DISPOSE_FAILED') THEN 'DISPOSE'
+  END
+$$
+@@
+-- 기록 종류 → 작업 결과(IN_PROGRESS·SUCCEEDED·FAILED). 작업이 아닌 기록은 NULL
+CREATE OR REPLACE FUNCTION "ops_lifecycle_result"("p_type" "lifecycle_event_type") RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN p_type IN ('STOP_STARTED', 'RESTART_STARTED', 'ARCHIVE_STARTED', 'RESTORE_STARTED', 'DISPOSE_STARTED') THEN 'IN_PROGRESS'
+    WHEN p_type IN ('STOPPED', 'RESTARTED', 'ARCHIVED', 'RESTORED', 'DISPOSED') THEN 'SUCCEEDED'
+    WHEN p_type IN ('STOP_FAILED', 'RESTART_FAILED', 'ARCHIVE_FAILED', 'RESTORE_FAILED', 'DISPOSE_FAILED') THEN 'FAILED'
+  END
+$$
+@@
+-- 작업 결과(성공·*_FAILED)는 시작 기록과 같은 수행자로 남깁니다(자동이면 NULL). 자동 중지 실패 횟수를 이 값으로 셉니다.
+-- 앱에 진행 중인 작업(기능 명세서 0.2 "진행 중 작업"). 없으면 NULL.
+-- 배포 플랫폼도 앱 행을 잠근 트랜잭션에서 이 함수로 개발 배포·공개 심사 요청·공개 승인 거부 여부를 정합니다(9.4.4).
+CREATE OR REPLACE FUNCTION "ops_app_current_operation"("p_app_id" bigint) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN ops_lifecycle_result(e.event_type) = 'IN_PROGRESS' THEN ops_lifecycle_operation(e.event_type) END
+  FROM lifecycle_event e
+  WHERE e.app_id = p_app_id AND ops_lifecycle_operation(e.event_type) IS NOT NULL
+  ORDER BY e.lifecycle_event_id DESC
+  LIMIT 1
+$$
+@@
+-- KST 날짜(기능 명세서 0.5). 정리 판정의 날짜는 모두 이 함수로 자릅니다.
+CREATE OR REPLACE FUNCTION "ops_kst_date"("p_at" timestamptz) RETURNS date
+LANGUAGE sql STABLE AS $$
+  SELECT (p_at AT TIME ZONE 'Asia/Seoul')::date
+$$
+@@
+-- 앱별 파생 상태(기능 명세서 0.2, 0.3). 목록·요약·상세·정리 현황·배치가 모두 이 함수 하나를 씁니다(9.3.1).
+-- p_today는 KST 기준 오늘입니다.
+-- 심사 중은 앱의 가장 최근 공개 요청으로 판정합니다(승인 대기, 또는 보완 요청 후 30일 이내).
+-- 반환 열이 바뀌면 CREATE OR REPLACE가 실패하므로, 지운 뒤 다시 만듭니다(schema.sql 재실행 안전).
+DROP FUNCTION IF EXISTS "ops_app_lifecycle"(date)
+@@
+CREATE FUNCTION "ops_app_lifecycle"("p_today" date)
+RETURNS TABLE (
+  "app_id" bigint,
+  "status" "app_status",
+  "reviewing" boolean,
+  "inactive" boolean,
+  "detected_on" date,
+  "notified_on" date,
+  "respond_until" date,
+  "admin_notified" boolean,
+  "auto_stop_target" boolean,
+  "auto_stop_halted" boolean,
+  "entered_on" date,
+  "next_stage_on" date,
+  "current_operation" text,
+  "current_operation_started_at" timestamptz,
+  "current_operation_actor_id" bigint,
+  "last_operation" text,
+  "last_operation_status" text,
+  "last_operation_failed_step" varchar,
+  "last_operation_detail" text,
+  "last_operation_finished_at" timestamptz,
+  "latest_backup_key" varchar,
+  "latest_backup_at" timestamptz,
+  "backup_target" text
+)
+LANGUAGE sql STABLE AS $$
+  WITH op_event AS (
+    SELECT e.app_id, e.lifecycle_event_id, e.actor_id, e.failed_step, e.detail, e.created_at,
+           ops_lifecycle_operation(e.event_type) AS operation,
+           ops_lifecycle_result(e.event_type) AS result
+    FROM lifecycle_event e
+    WHERE ops_lifecycle_operation(e.event_type) IS NOT NULL
+  ),
+  latest_op AS (
+    SELECT DISTINCT ON (o.app_id) o.* FROM op_event o ORDER BY o.app_id, o.lifecycle_event_id DESC
+  ),
+  latest_done AS (
+    SELECT DISTINCT ON (o.app_id) o.* FROM op_event o WHERE o.result <> 'IN_PROGRESS'
+    ORDER BY o.app_id, o.lifecycle_event_id DESC
+  ),
+  stage_entry AS (
+    SELECT e.app_id,
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'STOPPED')) AS stopped_on,
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED')) AS archived_on,
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED')) AS disposed_on
+    FROM lifecycle_event e
+    GROUP BY e.app_id
+  ),
+  latest_backup AS (
+    SELECT DISTINCT ON (e.app_id) e.app_id, e.backup_key, e.created_at
+    FROM lifecycle_event e
+    WHERE e.event_type = 'STOPPED' AND e.backup_key IS NOT NULL
+    ORDER BY e.app_id, e.lifecycle_event_id DESC
+  ),
+  latest_review AS (
+    SELECT DISTINCT ON (r.app_id) r.app_id, r.status, r.closed_at
+    FROM publish_request r
+    ORDER BY r.app_id, r.created_at DESC, r.publish_request_id DESC
+  ),
+  latest_notice AS (
+    SELECT DISTINCT ON (e.app_id) e.app_id, e.lifecycle_event_id AS notice_id, e.respond_until,
+           ops_kst_date(e.created_at) AS notified_on
+    FROM lifecycle_event e
+    WHERE e.event_type = 'OWNER_NOTIFIED'
+    ORDER BY e.app_id, e.lifecycle_event_id DESC
+  ),
+  -- 가장 최근 알림 뒤에 남은 기록: 알림을 무효로 만드는 기록, 관리자 알림, 자동 중지 실패
+  after_notice AS (
+    SELECT n.app_id,
+           bool_or(x.event_type IN ('EXTENDED', 'RESTARTED', 'RESTORED')) AS reset,
+           bool_or(x.event_type = 'ADMIN_NOTIFIED') AS admin_notified,
+           count(*) FILTER (WHERE x.event_type = 'STOP_FAILED' AND x.actor_id IS NULL) AS auto_stop_failures
+    FROM latest_notice n
+    JOIN lifecycle_event x ON x.app_id = n.app_id AND x.lifecycle_event_id > n.notice_id
+    GROUP BY n.app_id
+  ),
+  base AS (
+    SELECT a.app_id, a.status,
+           COALESCE(r.status = 'PENDING'
+             OR (r.status = 'CHANGE_REQUIRED' AND ops_kst_date(r.closed_at) + 30 >= p_today), false) AS reviewing,
+           ops_kst_date(COALESCE(a.last_accessed_at, a.created_at)) AS base_on,
+           GREATEST(ops_kst_date(COALESCE(a.last_accessed_at, a.created_at)) + 30, ops_kst_date(a.expires_at)) AS detected_on,
+           n.notice_id, n.notified_on, n.respond_until,
+           COALESCE(an.reset, false) AS notice_reset,
+           COALESCE(an.admin_notified, false) AS admin_notified,
+           COALESCE(an.auto_stop_failures, 0) AS auto_stop_failures,
+           -- 중지 전 백업 대상(9.3.5): 앱 자체 DB, 공용 DB의 앱 전용 테이블, 또는 없음
+           CASE
+             WHEN a.type = 'FE_BE_DB' THEN 'POD_DB'
+             WHEN a.type = 'FE_BE' AND EXISTS (
+               SELECT 1 FROM app_data_source ads
+               JOIN data_source ds ON ds.data_source_id = ads.data_source_id
+               WHERE ads.app_id = a.app_id AND ds.target = 'SHARED_RDBMS' AND 'PRIVATE_APP_TABLE' = ANY (ds.permission)
+             ) THEN 'SHARED_DB_TABLES'
+             ELSE 'NONE'
+           END AS backup_target
+    FROM app a
+    LEFT JOIN latest_review r ON r.app_id = a.app_id
+    LEFT JOIN latest_notice n ON n.app_id = a.app_id
+    LEFT JOIN after_notice an ON an.app_id = a.app_id
+  ),
+  judged AS (
+    SELECT b.*,
+           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on <= p_today AS is_inactive
+    FROM base b
+  ),
+  -- 비활성이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
+  noticed AS (
+    SELECT j.*,
+           j.is_inactive AND j.notice_id IS NOT NULL AND j.base_on <= j.notified_on AND NOT j.notice_reset AS notified
+    FROM judged j
+  )
+  SELECT j.app_id,
+         j.status,
+         j.reviewing,
+         j.is_inactive,
+         CASE WHEN j.is_inactive THEN j.detected_on END,
+         CASE WHEN j.notified THEN j.notified_on END,
+         CASE WHEN j.notified THEN j.respond_until END,
+         j.notified AND j.admin_notified,
+         j.notified AND j.respond_until <= p_today,
+         j.notified AND j.auto_stop_failures >= 3,
+         CASE j.status
+           WHEN 'STOPPED' THEN s.stopped_on
+           WHEN 'ARCHIVED' THEN s.archived_on
+           WHEN 'DISPOSED' THEN s.disposed_on
+           ELSE CASE WHEN j.is_inactive THEN j.detected_on END
+         END,
+         CASE j.status
+           WHEN 'STOPPED' THEN s.stopped_on + 30
+           WHEN 'ARCHIVED' THEN s.archived_on + 60
+           WHEN 'DISPOSED' THEN s.disposed_on + 90
+           ELSE CASE WHEN j.notified THEN j.respond_until END
+         END,
+         CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.operation END,
+         CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.created_at END,
+         CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.actor_id END,
+         ld.operation,
+         ld.result,
+         ld.failed_step,
+         ld.detail,
+         ld.created_at,
+         lb.backup_key,
+         lb.created_at,
+         j.backup_target
+  FROM noticed j
+  LEFT JOIN stage_entry s ON s.app_id = j.app_id
+  LEFT JOIN latest_op lo ON lo.app_id = j.app_id
+  LEFT JOIN latest_done ld ON ld.app_id = j.app_id
+  LEFT JOIN latest_backup lb ON lb.app_id = j.app_id
+$$
+@@

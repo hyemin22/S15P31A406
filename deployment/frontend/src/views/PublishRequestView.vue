@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ClockIcon, ExternalLinkIcon } from '@lucide/vue'
+import type { DataSource } from '@/api/dataSource'
+import { listDataSources } from '@/api/dataSource'
 import type { ProjectDetail } from '@/api/project'
 import { getProject } from '@/api/project'
 import { imageVersion, requestRelease } from '@/api/publishRequest'
@@ -12,7 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
+import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 
 const props = defineProps<{
   projectId: number
@@ -27,6 +29,8 @@ const IMAGE_CHANGED = 'ERR-DEP-09'
 const router = useRouter()
 
 const project = ref<ProjectDetail | null>(null)
+/** 고를 수 있는 데이터 소스 전부(DS-01). 관리자가 등록한 것 중에서만 고릅니다. */
+const dataSources = ref<DataSource[]>([])
 const notFound = ref(false)
 const loadError = ref('')
 const changeLog = ref('')
@@ -38,12 +42,19 @@ const errorMessage = ref('')
 /** 이미 공개한 앱이면 업데이트입니다. 업데이트도 처음 공개와 같이 승인을 거칩니다. */
 const isUpdate = computed(() => project.value?.deployImageName != null)
 
-/** 운영 데이터 접근 권한을 아직 받지 않은 데이터 소스. 승인되면 권한이 생깁니다. */
-const newDataSourceCount = computed(
+/** 직전 승인에서 승인되어 운영 데이터 권한을 받은 데이터 소스 */
+const grantedIds = computed(
   () =>
-    project.value?.dataSources.filter(
-      (source) => source.grantedAt === null && dataSourceIds.value.includes(source.dataSourceId),
-    ).length ?? 0,
+    new Set(
+      project.value?.dataSources
+        .filter((source) => source.grantedAt !== null)
+        .map((source) => source.dataSourceId) ?? [],
+    ),
+)
+
+/** 고른 데이터 소스 중 권한을 아직 받지 않은(신규) 것. 승인자가 심사하고, 승인되면 권한이 생깁니다. */
+const newDataSourceCount = computed(
+  () => dataSourceIds.value.filter((id) => !grantedIds.value.has(id)).length,
 )
 
 const approvalNotice = computed(() => {
@@ -64,8 +75,9 @@ async function loadProject() {
 
 async function load() {
   try {
-    await loadProject()
-    // 앱에 등록한 데이터 소스를 모두 쓰는 것으로 시작하고, 쓰지 않는 것은 빼게 합니다.
+    const [, sources] = await Promise.all([loadProject(), listDataSources()])
+    dataSources.value = sources
+    // 앱에 등록한 데이터 소스를 모두 쓰는 것으로 시작하고, 더하거나 뺄 수 있게 합니다.
     dataSourceIds.value = project.value?.dataSources.map((source) => source.dataSourceId) ?? []
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
@@ -185,24 +197,35 @@ onMounted(load)
         </div>
 
         <fieldset class="flex flex-col gap-2">
-          <legend class="mb-2 font-bold">사용 데이터</legend>
-          <p v-if="project.dataSources.length === 0" class="text-muted-foreground">
-            앱에 등록한 데이터 소스가 없습니다.
+          <legend class="mb-1 font-bold">
+            사용 데이터
+            <span class="text-caption font-normal text-muted-foreground">
+              앱에 등록한 데이터 소스가 골라져 있습니다
+            </span>
+          </legend>
+          <p v-if="dataSources.length === 0" class="text-muted-foreground">
+            고를 수 있는 데이터 소스가 없습니다.
           </p>
           <div
-            v-for="source in project.dataSources"
+            v-for="source in dataSources"
             :key="source.dataSourceId"
-            class="flex items-center gap-3"
+            class="flex items-start gap-3"
           >
             <Checkbox
               :id="`data-source-${source.dataSourceId}`"
               :model-value="dataSourceIds.includes(source.dataSourceId)"
+              class="mt-1"
               @update:model-value="toggleDataSource(source.dataSourceId, $event)"
             />
-            <label :for="`data-source-${source.dataSourceId}`" class="cursor-pointer">
-              {{ source.displayName }}
+            <label :for="`data-source-${source.dataSourceId}`" class="min-w-0 cursor-pointer">
+              <DataSourceSummary
+                :data-source="source"
+                :is-new="
+                  dataSourceIds.includes(source.dataSourceId) &&
+                  !grantedIds.has(source.dataSourceId)
+                "
+              />
             </label>
-            <StatusBadge v-if="source.grantedAt === null" tone="warning">신규</StatusBadge>
           </div>
         </fieldset>
 

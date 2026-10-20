@@ -62,7 +62,7 @@ data class ProjectDetailResponse(
             template = TemplateSummary(app.template.id, app.template.name),
             dataSources =
                 app.dataSources.map {
-                    DataSourceSummary(it.dataSource.id, it.dataSource.displayName, it.dataSource.target, it.grantedAt)
+                    DataSourceSummary(checkNotNull(it.dataSource.id), it.dataSource.displayName, it.dataSource.target, it.grantedAt)
                 },
             repoUrl = app.repoUrl,
             serviceUrl = addresses.serviceUrl(app.domain),
