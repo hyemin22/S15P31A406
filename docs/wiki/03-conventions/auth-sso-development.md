@@ -8,7 +8,7 @@
 
 | 환경 | IdP | HTTPS 처리 | JWT 키·DB |
 | --- | --- | --- | --- |
-| local | 개발용 Entra 앱 | Spring과 Vite가 로컬 인증서 사용 | 로컬 DB, 재시작마다 임시 JWT 키 생성 |
+| local | 개발용 Entra 앱 | Spring과 Vite가 로컬 인증서 사용 | 로컬 DB, JWT 키 위치 미지정 시 재시작마다 임시 키 생성 |
 | dev | 개발용 Entra 앱 | ALB/Nginx 등 신뢰된 프록시 | 개발 전용 DB·고정 JWT 키 |
 | prod | 사측 Entra 앱 | ALB/Nginx 등 신뢰된 프록시 | 운영 전용 DB·고정 JWT 키 |
 

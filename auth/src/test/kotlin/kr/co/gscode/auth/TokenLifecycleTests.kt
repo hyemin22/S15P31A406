@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import org.springframework.core.io.DefaultResourceLoader
+import org.springframework.mock.env.MockEnvironment
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
@@ -37,7 +39,7 @@ class TokenLifecycleTests {
         val refresh = mock(RefreshTokenService::class.java)
         val properties = JwtProperties("https://issuer.example.invalid", "test")
         val jwt = JwtConfiguration()
-        val tokens = PlatformTokenService(jwt.jwtEncoder(jwt.localSigningKey()), properties, clock)
+        val tokens = PlatformTokenService(jwt.jwtEncoder(jwt.localSigningKey(properties)), properties, clock)
         `when`(refresh.verify("refresh")).thenReturn(RefreshIdentity(session.id, 1, 1, session.expiresAt))
         `when`(sessions.session(session.id)).thenReturn(session)
         `when`(members.member(1)).thenReturn(Member(1, PlatformRole.DEVELOPER, true))
@@ -68,7 +70,7 @@ class TokenLifecycleTests {
         val refresh = mock(RefreshTokenService::class.java)
         val properties = JwtProperties("https://issuer.example.invalid", "test")
         val jwt = JwtConfiguration()
-        val tokens = PlatformTokenService(jwt.jwtEncoder(jwt.localSigningKey()), properties, clock)
+        val tokens = PlatformTokenService(jwt.jwtEncoder(jwt.localSigningKey(properties)), properties, clock)
         `when`(refresh.verify("refresh")).thenReturn(RefreshIdentity(session.id, 1, 1, session.expiresAt))
         `when`(sessions.session(session.id)).thenReturn(session)
         doAnswer {
@@ -88,6 +90,9 @@ class TokenLifecycleTests {
         assertFailsWith<BadCredentialsException> { service.refresh("refresh") }
     }
 }
+
+private fun JwtConfiguration.localSigningKey(properties: JwtProperties) =
+    signingKey(properties, DefaultResourceLoader(), MockEnvironment().apply { setActiveProfiles("local") })
 
 private class MutableClock(
     private var current: Instant,
