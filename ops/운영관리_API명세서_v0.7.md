@@ -6,6 +6,8 @@
 
 v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
+같은 날 팀 ERD(10/19~20)와 ADR 0010·0011을 다시 대조해 바꾼 점(기능 명세 변경 요약 19~25): 접속 집계 테이블을 없애고 `lifecycleHalted`를 수집 공백일 기준으로, 배포 플랫폼 날짜별 배포 조회 삭제, 반려는 APR-05와 같은 처리의 내부 경로로, 공개 승인(APR-03)도 거부 규칙에 추가, `lastDeployedAt`은 Jenkins 기록 기준.
+
 ## 공통 규칙
 
 | 항목 | 규칙 |
@@ -63,7 +65,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
 - **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{projectId}`는 숫자만 받습니다.
-- **API가 아닌 기능**: 헬스체크(30초), 접속 집계(00:10), 정리 배치(00:30)의 알림·자동 중지·보관·폐기는 리더가 실행하는 내부 작업이라 API가 없습니다. 폐기는 수동 API도 없습니다.
+- **API가 아닌 기능**: 헬스체크(30초)와 정리 배치(00:30: 접속 반영 → 알림·자동 중지·보관·폐기)는 리더가 실행하는 내부 작업이라 API가 없습니다. 폐기는 수동 API도 없습니다.
 
 ## 관측 API
 
@@ -80,13 +82,13 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
   "unhealthy": { "count": 2, "unknown": 1 },
   "inactive": 5,
   "stopped": { "count": 7, "stopped": 4, "archived": 3 },
-  "lifecycleHalted": { "halted": true, "unaggregatedDates": ["2026-10-17", "2026-10-18"] },
+  "lifecycleHalted": { "halted": true, "gapDates": ["2026-10-17", "2026-10-18"] },
   "checkedAt": "2026-10-19T14:02:00+09:00"
 } }
 ```
 
 - `total` = `DISPOSED` 제외 = `running.count` + `inactive` + `stopped.count`. `unhealthy.count`는 가동·비활성 앱 중 앱 단위 헬스가 `UNHEALTHY`인 앱 수, `unhealthy.unknown`은 `UNKNOWN`인 앱 수(`STARTING`·`NOT_APPLICABLE` 제외).
-- `lifecycleHalted.halted`가 `true`면 최근 30일에 미집계일이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5). `false`면 `unaggregatedDates`는 빈 배열.
+- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 ClickHouse에서 계산하고 5분 동안 캐시합니다. `false`면 `gapDates`는 빈 배열이고, ClickHouse 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
 
 ### OPS-01 앱 목록
 
@@ -115,7 +117,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     { "env": "PROD", "health": "UNHEALTHY", "cpuPercent": 91, "memoryPercent": 77 },
     { "env": "DEV", "health": "HEALTHY", "cpuPercent": null, "memoryPercent": null }
   ],
-  "lastAccessedAt": "2026-09-11T23:59:59+09:00",
+  "lastAccessedAt": "2026-09-11T17:42:10+09:00",
   "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null }
 } ], "page": 1, "totalCount": 42 }
 ```
@@ -134,7 +136,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
   "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false },
   "domain": "data-api", "repoUrl": "gscode/data-api",
   "template": { "templateId": 2, "name": "fullstack" },
-  "lastAccessedAt": "2026-09-11T23:59:59+09:00", "expiresAt": null, "createdAt": "2026-08-01T10:00:00+09:00",
+  "lastAccessedAt": "2026-09-11T17:42:10+09:00", "expiresAt": null, "createdAt": "2026-08-01T10:00:00+09:00",
   "environments": [
     { "env": "PROD", "artifact": "data-api:v3.2.1", "health": "NOT_APPLICABLE", "lastHealthyAt": "2026-10-18T09:00:00+09:00", "url": "https://data-api.gscode.co.kr", "lastDeployedAt": "2026-09-30T15:20:00+09:00" }
   ],
@@ -156,7 +158,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `backupTarget`이 `NONE`이면 `latestBackup`은 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
 - `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값입니다. 승인자는 항상 빈 배열이고, 화면은 이 값으로 버튼을 그립니다.
-- `lastDeployedAt`은 배포 플랫폼 DEP-11에서 가져오고, 실패하면 `null`(상세는 200).
+- `lastDeployedAt`은 배포 플랫폼 DEP-11에서 가져옵니다. DEP-11의 원본은 Jenkins 빌드 기록(90일 보관, ADR 0010)이라 Jenkins 장애·조회 실패·90일 경과면 `null`이고 상세는 200입니다.
 
 ### OPS-11 처리 이력
 
@@ -214,11 +216,11 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 `GET /api/v1/services/{projectId}/usage?range=30d` · ClickHouse 접속 이벤트에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
 
 ```json
-{ "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T23:59:59+09:00", "totalVisits": 4210, "totalUsers": 133,
+{ "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T18:03:27+09:00", "totalVisits": 4210, "totalUsers": 133,
   "days": [ { "date": "2026-10-18", "visitCount": 402, "userCount": 61 } ] } }
 ```
 
-- 관리자·승인자 접속과 `userId` 없는 이벤트는 빠집니다(기능 명세 9.2.1). `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
+- 관리자·승인자 접속과 `userId` 없는 이벤트는 빠집니다(기능 명세 9.2.1). 일별 값은 저장하지 않고 조회할 때 계산합니다. `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
 - 오류: 허용값 밖 400 `ERR-COMMON-01`, ClickHouse 실패 502 `ERR-COMMON-07`.
 
 ### OPS-12 담당 현업자 변경
@@ -245,7 +247,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | LC-04 보관 복구 | `ARCHIVED` | 없음 | `OPERATING` 또는 `DEVELOPING` | `ARCHIVED` 유지, `RESTORE_FAILED` |
 
 - 네 API 공통 오류: 전제 상태가 아니거나 진행 중 409 `ERR-SVC-01`, `reason` 누락·500자 초과 400 `ERR-COMMON-01`, 승인자 403 `ERR-COMMON-03`.
-- OPS-06은 심사 중이면 중지 절차 첫 단계에서 배포 플랫폼 반려 API를 호출합니다. 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
+- OPS-06은 심사 중이면 중지 절차 첫 단계에서 배포 플랫폼에 반려를 요청합니다(APR-05와 같은 처리, 내부 경로). 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
 - `failedStep` 값(기능 명세 9.3.6~9.3.12):
 
 | 작업 | 실패 단계 |
@@ -314,7 +316,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```json
 { "data": {
   "projectId": 12, "name": "Legacy API", "status": "OPERATING",
-  "lastAccessedAt": "2026-09-01T23:59:59+09:00", "respondUntil": "2026-10-13", "expiresAt": null,
+  "lastAccessedAt": "2026-09-01T16:20:45+09:00", "respondUntil": "2026-10-13", "expiresAt": null,
   "extendable": false, "blockedReason": "STOPPING",
   "adminContact": "IT운영팀 · Teams 가이드 채널"
 } }
@@ -344,17 +346,18 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | --- | --- | --- | --- |
 | 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용 |
 | 회원 검색 | USER-02 있음 | OPS-12 화면 | 퇴사자 제외 쿼리(`status=ACTIVE`) 추가 |
-| 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용 |
-| 날짜별 개발 배포 앱 | **없음**(DEP-11은 앱별 조회) | 00:10 접속 집계 | `GET /internal/deployments/dev?date=2026-10-18` → `projectId` 목록 |
-| 심사 반려 | **없음**(APR에는 승인·보완 요청만) | 중지 2단계 | `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }` |
-| 서빙 전환 | **없음** | 중지 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌 |
+| 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용. 원본이 Jenkins 빌드 기록이라 실패하면 `null`(ADR 0010) |
+| 심사 반려 | APR-05 있음(승인자 전용, 사유 필수) | 중지 2단계 | 같은 처리를 시스템·관리자가 부르는 내부 경로 `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }`(`actorId`는 시스템이면 `null`, `reviewer_id`에 그대로 기록) |
+| 서빙 전환 | **없음** | 중지 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌. 인증 서버가 맡으면 필요 없음(기능 명세 미결 18) |
 | 실행 정지·재개 | **없음** | 중지 6단계, 재시작 | `PUT /internal/projects/{projectId}/execution` `{ env, replicas }` → 응답에 이전 `replicas` |
 | 런타임 상태 조회 | **없음** | 정합화 | `GET /internal/projects/{projectId}/runtime` → 환경별 `serving`·`replicas` |
 | 자원 제거 | **없음** | 보관 | `DELETE /internal/projects/{projectId}/resources?env=` (컨테이너 실행 자원 또는 S3 정적 파일. 데이터 볼륨·설정은 남김) |
 | 재배포 | **없음** | 복구 | `POST /internal/projects/{projectId}/redeploy` `{ env }` (보존된 이미지·아티팩트·설정으로) |
 | 앱 백업 실행 | **없음** | `FE_BE_DB` 중지 5단계 | `POST /internal/projects/{projectId}/backups` `{ env }` → `{ backupKey }` (미결 13) |
 | 데이터 볼륨·설정 삭제 | **없음** | 폐기 | `DELETE /internal/projects/{projectId}/data-volume`, `DELETE /internal/projects/{projectId}/config` |
-| 배포 거부 규칙 | 없음 | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01·DEP-02를 409 `ERR-SVC-01`로 거부 |
+| 배포 거부 규칙 | 없음(심사 중 개발 배포 거부 `ERR-DEP-08`만 있음) | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01(개발 배포)·DEP-02(공개 심사 요청)·APR-03(공개 승인)을 409 `ERR-SVC-01`로 거부. 승인은 `app.status`를 `OPERATING`으로 바꾸므로 앱 행 잠금 안에서 확인 |
+
+ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위 런타임 제어 API의 `env` 파라미터는 "그 앱의 모든 pod"를 다루는 앱 단위로 바꿉니다(기능 명세 미결 17).
 
 `/internal/**`은 내부 호출 전용이고 ALB 밖에 노출하지 않습니다. 모든 내부 API는 같은 요청을 두 번 받아도 안전해야 합니다(멱등). 호출자 인증 방식은 기능 명세 미결 15입니다.
 
@@ -375,12 +378,14 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 5 | 수동 전환(LC-03) | `ARCHIVE`만 받고 `reason` 필수. 중지는 OPS-06, 폐기는 배치만 | 되돌릴 수 없는 폐기를 사람 손 한 번으로 하지 않음 | 팀 API LC-03 |
 | 6 | 조회 권한 | 승인자는 운영 화면 전체를 읽기 전용으로 봄(OPS-01·09·10·11, LC-01). 담당자는 자기 앱의 헬스·오류(OPS-02·04)만 봄 | 승인자가 심사 때 운영 상태를 참고함. 담당자 권한은 기능 명세 0.6 | 팀 API OPS-01~05 권한 |
 | 7 | 리소스 한도(#121)·감사 로그(#120) | 요구사항 목록에는 선택으로 두고 이번 범위에서 구현하지 않음(501). ops 행위 기록은 `lifecycle_event` | 한도 변경은 GitOps 값 변경이라 배포 플랫폼 소관 | 팀 API OPS-08·AUDIT-01 비고 |
-| 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 10개와 배포 거부 규칙을 배포 플랫폼 명세에 넣음. 반려 API 포함 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 프로젝트 계획서 Req 6도 "승인 또는 반려" | 배포 플랫폼 명세(기능 명세 미결 11) |
+| 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 내부 API 9개(반려 내부 경로, 서빙 전환, 실행 정지·재개, 런타임 조회, 자원 제거, 재배포, 앱 백업, 데이터 볼륨 삭제, 설정 삭제)와 배포 거부 규칙(공개 승인 포함)을 배포 플랫폼 명세에 넣음 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 승인과 ops 중지가 겹치면 중지 중인 앱이 운영 중이 됨 | 배포 플랫폼 명세(기능 명세 미결 11) |
 | 9 | 서비스 간 인증 | ops → 배포 플랫폼 내부 호출은 내부 전용 클라이언트 자격으로 인증하고 ADR로 남김 | ADR 0008은 사용자 JWT만 다룸 | 팀 ADR(기능 명세 미결 15) |
 | 10 | 앱 타입 | ADR 0005를 채택하고 템플릿 `type`을 팀 ERD `app.type`에 대응(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE_DB`) | 앱 타입마다 헬스·백업·자원 제거 방식이 다름. 정적 앱이 S3·CloudFront로 가도 고객 요구 스택의 Nginx(Web Server·Reverse Proxy)는 배포 포털과 운영 관리 프론트 서빙에 써서 충족 | ADR 0005, 템플릿 `gscode.yaml`(기능 명세 미결 16) |
-| 11 | ERD | 팀 ERD와 ops `schema.sql`에 `app.type`, `lifecycle_event`, `app_health`, `usage_aggregation`을 넣음 | 상태 판정과 이력의 근거 테이블 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10) |
+| 11 | ERD | 팀 ERD와 ops `schema.sql`에 ops 전용 테이블 `lifecycle_event`, `app_health`를 넣음. 접속 집계 테이블은 두지 않음 | `lifecycle_event`는 상태 판정·처리 이력, `app_health`는 여러 인스턴스가 헬스를 함께 보기 위함. 접속은 ClickHouse에서 매번 다시 계산. 팀 ERD 10/19판에서 `lifecycle_event`가 빠짐 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10). `app.type` 등 동기화는 S15P31A406-145 |
 | 12 | 부서 정보 | SSO 클레임의 부서를 `member`에 저장 | 목록의 부서 필터와 `owner.department`의 출처가 없음 | 팀 ERD `member`(기능 명세 미결 6) |
 | 13 | 운영 화면 OPS-03 | "재알림" 버튼은 두지 않음. 알림은 배치가 한 번 보내고, 다시 보내려면 연장·재시작으로 주기를 새로 시작 | 알림 주기를 `lifecycle_event` 하나로 판정 | 팀 화면 설계 OPS-03 |
+| 14 | ADR 0011 승격 뒤 개발 주소 | 다음 개발 배포 전까지 비워 둠(`develop_image_name` = `NULL`) | 같은 pod를 개발·공개 두 환경으로 검사·집계하지 않아 헬스·지표·알림이 단순해짐 | ADR 0011 미결(기능 명세 미결 17) |
+| 15 | 중지 안내 화면(COM-04) | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱(`lifecycle_event`의 `STOP_STARTED` 뒤 결과 없음)에 COM-04를 보여 줌. 배포 플랫폼 서빙 전환 API는 두지 않음 | ADR 0011에서 인증 서버가 이미 `app.status`로 공개 주소를 여닫음. 내부 API 하나와 서빙 상태 정합화가 줄어듦 | ADR 0011, 인증 서버(기능 명세 미결 18) |
 
 ### 팀 API 명세 반영 대응표
 
