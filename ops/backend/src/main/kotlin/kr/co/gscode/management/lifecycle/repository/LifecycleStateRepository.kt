@@ -1,0 +1,149 @@
+package kr.co.gscode.management.lifecycle.repository
+
+import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.lifecycle.domain.BackupTarget
+import kr.co.gscode.management.lifecycle.domain.LifecycleState
+import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.domain.OperationStatus
+import kr.co.gscode.management.lifecycle.domain.StageCounts
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import java.sql.ResultSet
+import java.time.LocalDate
+import java.time.OffsetDateTime
+
+/**
+ * 파생 상태 조회와 앱 행 잠금. 판정 규칙은 DB 함수 `ops_app_lifecycle`·`ops_app_current_operation`(schema.sql) 하나에 두고,
+ * 여기서는 호출과 변환만 합니다. 다른 기능이 목록 SQL에서 비활성·심사 중으로 거르거나 정렬할 때도 같은 함수를 조인합니다.
+ *
+ * SQL로 직접 읽으므로, 같은 트랜잭션에서 JPA로 바꾸고 아직 flush하지 않은 값은 보이지 않습니다. 판정 전에 바꾼 값이 있으면 먼저 flush합니다.
+ */
+@Repository
+class LifecycleStateRepository(
+    private val jdbcClient: JdbcClient,
+) {
+    /**
+     * 앱들의 파생 상태를 조회한다.
+     *
+     * @param appIds 조회할 앱 ID
+     * @param today KST 기준 오늘
+     * @return 있는 앱의 파생 상태. 없는 ID는 빠짐
+     */
+    fun findByAppIds(
+        appIds: Collection<Long>,
+        today: LocalDate,
+    ): List<LifecycleState> {
+        if (appIds.isEmpty()) return emptyList()
+        return jdbcClient
+            .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE app_id IN (:appIds)")
+            .param("today", today)
+            .param("appIds", appIds)
+            .query { rs, _ -> rs.toLifecycleState() }
+            .list()
+    }
+
+    /**
+     * 정리 단계별 앱 수를 센다.
+     *
+     * @param today KST 기준 오늘
+     * @return 단계별 앱 수
+     */
+    fun countStages(today: LocalDate): StageCounts =
+        jdbcClient
+            .sql(
+                """
+                SELECT count(*) FILTER (WHERE status <> 'DISPOSED') AS total,
+                       count(*) FILTER (WHERE status IN ('DEVELOPING', 'OPERATING') AND NOT inactive) AS running,
+                       count(*) FILTER (WHERE status IN ('DEVELOPING', 'OPERATING') AND NOT inactive AND reviewing) AS running_reviewing,
+                       count(*) FILTER (WHERE inactive) AS inactive,
+                       count(*) FILTER (WHERE status = 'STOPPED') AS stopped,
+                       count(*) FILTER (WHERE status = 'ARCHIVED') AS archived
+                FROM ops_app_lifecycle(:today)
+                """.trimIndent(),
+            ).param("today", today)
+            .query { rs, _ ->
+                StageCounts(
+                    total = rs.getInt("total"),
+                    running = rs.getInt("running"),
+                    runningReviewing = rs.getInt("running_reviewing"),
+                    inactive = rs.getInt("inactive"),
+                    stopped = rs.getInt("stopped"),
+                    archived = rs.getInt("archived"),
+                )
+            }.single()
+
+    /**
+     * 앱 행을 잠그고(`SELECT … FOR UPDATE`) 상태를 읽는다. 트랜잭션이 끝날 때까지 같은 앱의 다른 쓰기는 기다린다.
+     *
+     * @param appId 잠글 앱 ID
+     * @return 앱 상태. 앱이 없으면 null
+     */
+    fun lockApp(appId: Long): AppStatus? =
+        jdbcClient
+            .sql("SELECT status::text FROM app WHERE app_id = :appId FOR UPDATE")
+            .param("appId", appId)
+            .query(String::class.java)
+            .optional()
+            .map(AppStatus::valueOf)
+            .orElse(null)
+
+    /**
+     * 앱에 진행 중인 작업을 조회한다.
+     *
+     * @param appId 앱 ID
+     * @return 진행 중인 작업. 없으면 null
+     */
+    fun findCurrentOperation(appId: Long): Operation? =
+        jdbcClient
+            .sql("SELECT ops_app_current_operation(:appId)")
+            .param("appId", appId)
+            .query(String::class.java)
+            .optional()
+            .map(Operation::valueOf)
+            .orElse(null)
+
+    private fun ResultSet.toLifecycleState(): LifecycleState =
+        LifecycleState(
+            appId = getLong("app_id"),
+            status = AppStatus.valueOf(getString("status")),
+            reviewing = getBoolean("reviewing"),
+            inactive = getBoolean("inactive"),
+            detectedOn = date("detected_on"),
+            notifiedOn = date("notified_on"),
+            respondUntil = date("respond_until"),
+            adminNotified = getBoolean("admin_notified"),
+            autoStopTarget = getBoolean("auto_stop_target"),
+            autoStopHalted = getBoolean("auto_stop_halted"),
+            enteredOn = date("entered_on"),
+            nextStageOn = date("next_stage_on"),
+            currentOperation =
+                getString("current_operation")?.let {
+                    LifecycleState.CurrentOperation(
+                        operation = Operation.valueOf(it),
+                        startedAt = requireTime("current_operation_started_at"),
+                        actorId = longOrNull("current_operation_actor_id"),
+                    )
+                },
+            lastOperation =
+                getString("last_operation")?.let {
+                    LifecycleState.LastOperation(
+                        operation = Operation.valueOf(it),
+                        status = OperationStatus.valueOf(getString("last_operation_status")),
+                        detail = getString("last_operation_detail"),
+                        finishedAt = requireTime("last_operation_finished_at"),
+                    )
+                },
+            latestBackup =
+                getString("latest_backup_key")?.let {
+                    LifecycleState.Backup(key = it, createdAt = requireTime("latest_backup_at"))
+                },
+            backupTarget = BackupTarget.valueOf(getString("backup_target")),
+        )
+
+    private fun ResultSet.date(column: String): LocalDate? = getObject(column, LocalDate::class.java)
+
+    private fun ResultSet.longOrNull(column: String): Long? = getLong(column).takeUnless { wasNull() }
+
+    private fun ResultSet.requireTime(column: String): OffsetDateTime =
+        checkNotNull(getObject(column, OffsetDateTime::class.java)) { "$column 값이 없습니다" }
+}
