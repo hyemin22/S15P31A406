@@ -1,6 +1,7 @@
 package kr.co.gscode.management.notification
 
 import kr.co.gscode.management.TestcontainersConfiguration
+import kr.co.gscode.management.global.auth.HeaderCurrentMemberProvider
 import kr.co.gscode.management.member.domain.Member
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.domain.MemberStatus
@@ -11,6 +12,7 @@ import kr.co.gscode.management.notification.repository.NotificationRepository
 import kr.co.gscode.management.notification.service.NotificationMessage
 import kr.co.gscode.management.notification.service.NotificationRecipients
 import kr.co.gscode.management.notification.service.NotificationSender
+import org.hamcrest.Matchers
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -18,21 +20,28 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.core.task.SyncTaskExecutor
 import org.springframework.core.task.TaskExecutor
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
+import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// 알림 발송 모듈(기능 명세서 9.4.1)의 통합 테스트입니다.
+// 알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)의 통합 테스트입니다.
 // 외부 채널은 기록용 가짜 채널로, 비동기 실행기는 같은 스레드에서 도는 실행기로 바꿔 결과를 바로 확인합니다.
+// JWT 공개키를 설정하지 않으므로 요청한 회원은 X-Member-Id 헤더로 정합니다(로컬 모드).
 @Testcontainers(disabledWithoutDocker = true)
 @Import(TestcontainersConfiguration::class, NotificationTests.FakeChannelConfiguration::class)
 @SpringBootTest(properties = ["gscode.notification.retry.delay=1ms"])
+@AutoConfigureMockMvc
 class NotificationTests {
     @Autowired
     lateinit var sender: NotificationSender
@@ -48,6 +57,9 @@ class NotificationTests {
 
     @Autowired
     lateinit var transactionTemplate: TransactionTemplate
+
+    @Autowired
+    lateinit var mockMvc: MockMvc
 
     private lateinit var owner: Member
     private lateinit var admin: Member
@@ -134,6 +146,136 @@ class NotificationTests {
         }
     }
 
+    @Nested
+    inner class NotificationApi {
+        @Test
+        fun `NOTI-01은 내 알림을 최신순으로 주고 읽지 않은 수를 함께 준다`() {
+            sender.send(message("첫 번째"), NotificationRecipients(owners = listOf(owner)))
+            sender.send(message("두 번째"), NotificationRecipients(owners = listOf(owner)))
+            sender.send(message("관리자 것"), NotificationRecipients(admins = true))
+
+            mockMvc
+                .get("/api/v1/notifications?page=1&size=1") { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.length()") { value(1) }
+                    jsonPath("$.data[0].title") { value("두 번째") }
+                    jsonPath("$.data[0].checkedAt") { value(null) }
+                    // API 일시는 KST 오프셋으로 응답합니다(spring.jackson.time-zone=Asia/Seoul).
+                    jsonPath("$.data[0].createdAt") { value(Matchers.endsWith("+09:00")) }
+                    jsonPath("$.page") { value(1) }
+                    jsonPath("$.totalCount") { value(2) }
+                    jsonPath("$.unreadCount") { value(2) }
+                }
+        }
+
+        @Test
+        fun `NOTI-02로 읽은 알림은 읽지 않은 목록에서 빠진다`() {
+            val id = requireNotNull(sender.send(message(), NotificationRecipients(owners = listOf(owner))).single().id)
+
+            mockMvc
+                .patch(
+                    "/api/v1/notifications/$id/read",
+                ) { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect { status { isNoContent() } }
+
+            mockMvc
+                .get("/api/v1/notifications?unreadOnly=true") { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect {
+                    jsonPath("$.totalCount") { value(0) }
+                    jsonPath("$.unreadCount") { value(0) }
+                }
+        }
+
+        @Test
+        fun `NOTI-02로 남의 알림을 읽으려 하면 ERR-NOTI-01이다`() {
+            val id = requireNotNull(sender.send(message(), NotificationRecipients(admins = true)).single().id)
+
+            mockMvc
+                .patch("/api/v1/notifications/$id/read") { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect {
+                    status { isNotFound() }
+                    jsonPath("$.error.code") { value("ERR-NOTI-01") }
+                }
+        }
+
+        @Test
+        fun `NOTI-03은 내 알림만 모두 읽음으로 바꾼다`() {
+            sender.send(message(), NotificationRecipients(owners = listOf(owner)))
+            sender.send(message(), NotificationRecipients(owners = listOf(owner)))
+            sender.send(message(), NotificationRecipients(admins = true))
+
+            mockMvc
+                .patch(
+                    "/api/v1/notifications/read-all",
+                ) { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect { status { isNoContent() } }
+
+            assertEquals(0, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(owner.id)))
+            assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
+        }
+
+        @Test
+        fun `NOTI-04는 관리자에게 테스트 알림을 보내고 채널별 결과를 준다`() {
+            mockMvc
+                .post("/api/v1/admin/notifications/test") { header(HEADER, requireNotNull(admin.id)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.notificationId") { isNumber() }
+                    jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
+                    jsonPath("$.data.channels[0].status") { value("SENT") }
+                    jsonPath("$.data.channels[?(@.channel == 'TEAMS')].status") { value("DISABLED") }
+                    jsonPath("$.data.channels[?(@.channel == 'FAKE')].status") { value("SENT") }
+                }
+            assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
+        }
+
+        @Test
+        fun `NOTI-04에서 외부 채널이 실패하면 오류가 아니라 FAILED로 알려 준다`() {
+            fakeChannel.failTimes = Int.MAX_VALUE
+
+            mockMvc
+                .post("/api/v1/admin/notifications/test") { header(HEADER, requireNotNull(admin.id)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.channels[?(@.channel == 'FAKE')].status") { value("FAILED") }
+                    jsonPath("$.data.channels[?(@.channel == 'FAKE')].detail") { value("IllegalStateException") }
+                }
+            assertEquals(1, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `NOTI-04를 관리자가 아닌 사람이 부르면 403이다`() {
+            mockMvc
+                .post("/api/v1/admin/notifications/test") { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                }
+        }
+
+        @Test
+        fun `회원을 알 수 없으면 401이다`() {
+            mockMvc
+                .get("/api/v1/notifications")
+                .andExpect {
+                    status { isUnauthorized() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-02") }
+                }
+        }
+
+        @Test
+        fun `페이지 크기가 100을 넘으면 400이다`() {
+            mockMvc
+                .get("/api/v1/notifications?size=101") { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                    jsonPath("$.error.fields[0].field") { value("size") }
+                }
+        }
+    }
+
     private fun member(
         name: String,
         employeeNo: String,
@@ -172,5 +314,9 @@ class NotificationTests {
         /** 커밋 뒤 외부 발송을 같은 스레드에서 실행해, 요청이 끝나면 결과를 바로 확인할 수 있게 합니다. */
         @Bean(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)
         fun applicationTaskExecutor(): TaskExecutor = SyncTaskExecutor()
+    }
+
+    private companion object {
+        const val HEADER = HeaderCurrentMemberProvider.MEMBER_ID_HEADER
     }
 }
