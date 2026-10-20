@@ -1,7 +1,11 @@
 package kr.co.gscode.management.lifecycle.service
 
+import jakarta.persistence.EntityManager
+import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.lifecycle.domain.LifecycleEvent
+import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
 import kr.co.gscode.management.lifecycle.repository.LifecycleEventRepository
+import kr.co.gscode.management.member.domain.Member
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -15,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class LifecycleEventRecorder(
     private val lifecycleEventRepository: LifecycleEventRepository,
+    private val entityManager: EntityManager,
 ) {
     /**
      * 기록 한 건을 저장한다. 호출한 쪽의 트랜잭션 안에서만 쓸 수 있다.
@@ -24,4 +29,35 @@ class LifecycleEventRecorder(
      */
     @Transactional(propagation = Propagation.MANDATORY)
     fun record(event: LifecycleEvent): LifecycleEvent = lifecycleEventRepository.saveAndFlush(event)
+
+    /**
+     * 앱·수행자 ID로 기록 한 건을 저장한다. 엔티티를 읽지 않고 참조만 건다. 호출한 쪽의 트랜잭션 안에서만 쓸 수 있다.
+     *
+     * @param appId 앱 ID
+     * @param type 기록 종류
+     * @param actorId 수행자 ID. 시스템이면 null
+     * @param detail 사유·원인 등 사람이 읽는 설명
+     * @param failedStep 실패 단계(`*_FAILED`만)
+     * @param backupKey 백업 S3 키(`STOPPED`만)
+     * @return ID와 기록 일시가 채워진 기록
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun record(
+        appId: Long,
+        type: LifecycleEventType,
+        actorId: Long?,
+        detail: String? = null,
+        failedStep: String? = null,
+        backupKey: String? = null,
+    ): LifecycleEvent =
+        record(
+            LifecycleEvent(
+                app = entityManager.getReference(App::class.java, appId),
+                type = type,
+                actor = actorId?.let { entityManager.getReference(Member::class.java, it) },
+                detail = detail,
+                backupKey = backupKey,
+                failedStep = failedStep,
+            ),
+        )
 }

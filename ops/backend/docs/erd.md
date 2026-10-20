@@ -352,6 +352,7 @@ ALTER TABLE "app_health" ADD CONSTRAINT "fk_app_health_app" FOREIGN KEY ("app_id
 | `lifecycle_event_append_only` | 트리거 | `lifecycle_event`의 수정·삭제를 막습니다(추가만) |
 | `ops_kst_date(at)` | 함수 | 시각을 KST 날짜로 자릅니다. 정리 판정의 날짜는 모두 이 함수를 씁니다 |
 | `ops_lifecycle_operation(type)`, `ops_lifecycle_result(type)` | 함수 | 기록 종류를 작업(`STOP` 등)과 결과(`IN_PROGRESS`·`SUCCEEDED`·`FAILED`)로 바꿉니다 |
+| `ops_app_running_operation(app_id)` | 함수 | 앱에 진행 중인 작업의 시작 기록(`*_STARTED` 행). 없으면 빈 결과. 실행기가 이 기록을 가져가 절차를 진행합니다 |
 | `ops_app_current_operation(app_id)` | 함수 | 앱에 진행 중인 작업. 없으면 NULL. 배포 플랫폼도 앱 행을 잠근 뒤 이 함수로 개발 배포·공개 심사 요청·공개 승인을 거절할지 정합니다 |
 | `ops_app_lifecycle(today)` | 함수 | 앱별 파생 상태(심사 중, 비활성, 감지일·알림일·응답 기한, 관리자 알림 여부, 자동 중지 대상·자동 재시도 중단, 단계 진입일·다음 단계 예정일, 진행 중·직전 작업, 최근 백업, 백업 대상). `today`는 KST 날짜. 반환 열이 바뀌어도 다시 실행할 수 있게 지운 뒤 만듭니다 |
 

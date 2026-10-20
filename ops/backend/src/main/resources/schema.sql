@@ -526,15 +526,26 @@ LANGUAGE sql IMMUTABLE AS $$
 $$
 @@
 -- 작업 결과(성공·*_FAILED)는 시작 기록과 같은 수행자로 남깁니다(자동이면 NULL). 자동 중지 실패 횟수를 이 값으로 셉니다.
+-- 앱에 진행 중인 작업의 시작 기록(*_STARTED). 가장 최근 작업 기록이 시작 기록일 때만 한 행, 아니면 없음.
+-- 실행기가 이 기록을 가져가 절차를 진행합니다(기능 명세서 0.7).
+CREATE OR REPLACE FUNCTION "ops_app_running_operation"("p_app_id" bigint) RETURNS SETOF "lifecycle_event"
+LANGUAGE sql STABLE AS $$
+  SELECT l.*
+  FROM (
+    SELECT e.*
+    FROM lifecycle_event e
+    WHERE e.app_id = p_app_id AND ops_lifecycle_operation(e.event_type) IS NOT NULL
+    ORDER BY e.lifecycle_event_id DESC
+    LIMIT 1
+  ) l
+  WHERE ops_lifecycle_result(l.event_type) = 'IN_PROGRESS'
+$$
+@@
 -- 앱에 진행 중인 작업(기능 명세서 0.2 "진행 중 작업"). 없으면 NULL.
 -- 배포 플랫폼도 앱 행을 잠근 트랜잭션에서 이 함수로 개발 배포·공개 심사 요청·공개 승인 거부 여부를 정합니다(9.4.4).
 CREATE OR REPLACE FUNCTION "ops_app_current_operation"("p_app_id" bigint) RETURNS text
 LANGUAGE sql STABLE AS $$
-  SELECT CASE WHEN ops_lifecycle_result(e.event_type) = 'IN_PROGRESS' THEN ops_lifecycle_operation(e.event_type) END
-  FROM lifecycle_event e
-  WHERE e.app_id = p_app_id AND ops_lifecycle_operation(e.event_type) IS NOT NULL
-  ORDER BY e.lifecycle_event_id DESC
-  LIMIT 1
+  SELECT ops_lifecycle_operation(r.event_type) FROM ops_app_running_operation(p_app_id) r
 $$
 @@
 -- KST 날짜(기능 명세서 0.5). 정리 판정의 날짜는 모두 이 함수로 자릅니다.
