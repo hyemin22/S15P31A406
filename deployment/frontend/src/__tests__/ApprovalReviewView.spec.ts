@@ -1,3 +1,13 @@
+// 이 화면 테스트는 인증된 사용자 상태에서 업무 동작을 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { roles: ['ADMIN'] } },
+  }),
+}))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -114,7 +124,10 @@ describe('ApprovalReviewView', () => {
     const fetchMock = stubApi([PENDING])
     const wrapper = await mountReview()
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/approvals/101', { method: 'GET' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/approvals/101',
+      expect.objectContaining({ method: 'GET' }),
+    )
     expect(wrapper.find('h2').text()).toBe('판매량 대시보드 1.3.8')
     expect(wrapper.text()).toContain('지역·기간 필터 추가')
     expect(wrapper.text()).toContain('업데이트')

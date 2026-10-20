@@ -1,3 +1,12 @@
+// 데이터 소스 화면은 인증된 관리자 상태에서 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+  }),
+}))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 
@@ -115,17 +124,21 @@ describe('DataSourceAdminView', () => {
     await buttonInBody('등록').trigger('click')
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/admin/data-sources', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        target: 'OBJECT_STORAGE',
-        key: 'gscode-report',
-        permissions: ['CREATE', 'READ'],
-        displayName: '보고서 파일',
-        description: null,
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.any(Headers),
+        body: JSON.stringify({
+          target: 'OBJECT_STORAGE',
+          key: 'gscode-report',
+          permissions: ['CREATE', 'READ'],
+          displayName: '보고서 파일',
+          description: null,
+        }),
       }),
-    })
+    )
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(wrapper.findAll('tbody tr')[0]!.text()).toContain('보고서 파일')
     expect(document.body.querySelector('#data-source-form')).toBeNull()
@@ -195,17 +208,21 @@ describe('DataSourceAdminView', () => {
     await buttonInBody('저장').trigger('click')
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/admin/data-sources/1', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        target: 'ATHENA_TABLE',
-        key: 'sales.daily_sales',
-        permissions: ['READ'],
-        displayName: '판매 실적',
-        description: '주유소별 일 판매량',
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources/1',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: expect.any(Headers),
+        body: JSON.stringify({
+          target: 'ATHENA_TABLE',
+          key: 'sales.daily_sales',
+          permissions: ['READ'],
+          displayName: '판매 실적',
+          description: '주유소별 일 판매량',
+        }),
       }),
-    })
+    )
     expect(wrapper.findAll('tbody tr')[0]!.text()).toContain('판매 실적')
   })
 
@@ -222,9 +239,13 @@ describe('DataSourceAdminView', () => {
     await buttonInBody('삭제').trigger('click')
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/admin/data-sources/1', {
-      method: 'DELETE',
-    })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources/1',
+      expect.objectContaining({
+        method: 'DELETE',
+      }),
+    )
     expect(inBody('[role="alert"]').text()).toBe('사용 중인 데이터 소스는 삭제할 수 없습니다.')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
   })

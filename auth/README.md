@@ -25,6 +25,7 @@ Azure AD SAML 응답을 검증한 뒤 플랫폼 로그인 세션을 생성합니
 | POST /api/v1/auth/refresh | 리프레시 쿠키 + CSRF 검사 | 액세스 JWT JSON 반환, 리프레시 쿠키 교체 |
 | POST /api/v1/auth/logout | 리프레시 쿠키 + CSRF 검사 | 플랫폼 세션 폐기, 쿠키 삭제, 204 |
 | GET /actuator/health | 없음 | 헬스체크 |
+| GET /api/v1/users/me | Authorization: Bearer | 활성 세션의 본인 회원 ID·이름·이메일·사번·역할 조회, 캐시 금지 |
 | 그 외 API | Authorization: Bearer | JWT + Redis 세션·블랙리스트 검증 |
 
 갱신 응답:

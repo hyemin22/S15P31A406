@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
+import { disposeSession } from '@/auth/runtime'
 
 import type { ApprovalDetail, ApprovalSummary } from '../api/approval'
 import App from '../App.vue'
@@ -79,11 +80,33 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
+const wrappers: VueWrapper[] = []
 beforeEach(() => {
+  disposeSession()
+  vi.stubEnv('VITE_AUTH_BASE_URL', 'https://localhost:8082')
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_name: string, action: () => Promise<void>) => action() },
+  })
+  const token = `h.${btoa(JSON.stringify({ sub: '42', roles: ['ADMIN'], exp: Math.floor(Date.now() / 1000) + 900 }))}.s`
+  // 인증 서버(토큰 갱신·내 정보)와 승인 API(APR-01·02)를 주소로 나눠 응답합니다.
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input) => {
       const url = String(input)
+      if (url.includes('/api/v1/auth/')) {
+        return jsonResponse({ data: { accessToken: token } })
+      }
+      if (url.endsWith('/api/v1/users/me')) {
+        return jsonResponse({
+          data: {
+            memberId: 42,
+            name: '테스트 관리자',
+            email: 'admin@example.invalid',
+            role: 'ADMIN',
+          },
+        })
+      }
       if (url.startsWith('/api/v1/approvals?status=PENDING')) {
         return jsonResponse({ data: PENDING, page: 1, totalCount: PENDING.length })
       }
@@ -94,9 +117,11 @@ beforeEach(() => {
     }),
   )
 })
-
 afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+  disposeSession()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 async function mountAt(path: string) {
@@ -105,16 +130,22 @@ async function mountAt(path: string) {
   const wrapper = mount(App, {
     global: { plugins: [router, createPinia()] },
   })
+  wrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
 
 describe('App', () => {
-  it('홈 경로에 들어오면 배포 승인 화면으로 이동한다', async () => {
+  it('홈 경로에 들어오면 회사 계정 로그인 화면으로 이동한다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 })),
+    )
     const wrapper = await mountAt('/')
 
-    expect(router.currentRoute.value.name).toBe('approval-list')
-    expect(wrapper.find('h2').text()).toBe('배포 승인')
+    expect(router.currentRoute.value.name).toBe('auth')
+    expect(wrapper.find('h1').text()).toBe('개발 · 배포 · 운영 플랫폼')
+    wrapper.unmount()
   })
 
   it('대기 탭은 승인 대기 중인 요청과 데이터 변경 건수를 보여준다', async () => {
