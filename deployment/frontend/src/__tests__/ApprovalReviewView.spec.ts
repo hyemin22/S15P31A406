@@ -1,3 +1,13 @@
+// 이 화면 테스트는 인증된 사용자 상태에서 업무 동작을 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { roles: ['ADMIN'] } },
+  }),
+}))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 

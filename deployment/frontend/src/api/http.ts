@@ -1,5 +1,5 @@
 // 플랫폼 API(/api/v1) 호출. 성공하면 { data }의 data를, 실패하면 { error }를 담은 ApiError를 던집니다.
-// 로그인(플랫폼 토큰을 Bearer로 붙이기)은 프론트 로그인 작업에서 여기에 더합니다.
+import { getSession } from '@/auth/runtime'
 
 const BASE_URL = '/api/v1'
 
@@ -45,14 +45,30 @@ function withBody(method: string, body: unknown): RequestInit {
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, init)
-  if (!response.ok) {
-    throw await toApiError(response)
-  }
-  if (response.status === 204) {
-    return undefined as T
-  }
+  const response = await authorizedFetch(`${BASE_URL}${path}`, init)
+  if (response.status === 204) return undefined as T
   return ((await response.json()) as { data: T }).data
+}
+
+export async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const session = getSession()
+  await session.ensure()
+  const token = session.getAccessToken()
+  if (!token) throw new ApiError(401, 'ERR-AUTH-03', '다시 로그인해 주세요.')
+  const headers = new Headers(init.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  const response = await fetch(url, {
+    ...init,
+    headers,
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(12000)])
+      : AbortSignal.timeout(12000),
+  })
+  if (response.status === 401) session.invalidate()
+  if (!response.ok) throw await toApiError(response)
+  return response
 }
 
 async function toApiError(response: Response): Promise<ApiError> {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import {
   ArrowRight,
   Check,
@@ -10,9 +11,10 @@ import {
   UserRound,
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { createSession } from '@/auth/session'
+import { getSession } from '@/auth/runtime'
 
-const session = createSession(import.meta.env.VITE_AUTH_BASE_URL || '')
+const session = getSession()
+const router = useRouter()
 const { info, busy, error, notice } = session
 const roleLabels: Record<string, string> = {
   DEVELOPER: '현업 개발자',
@@ -23,8 +25,11 @@ const roles = computed(() => info.value?.roles.map((role) => roleLabels[role] ||
 const expiresAt = computed(() =>
   info.value ? new Date(info.value.expiresAt).toLocaleTimeString('ko-KR') : '',
 )
-onMounted(() => void session.restore())
-onUnmounted(() => session.dispose())
+onMounted(() => void session.ensure())
+async function logout() {
+  await session.logout()
+  if (!info.value) await router.replace('/login')
+}
 </script>
 
 <template>
@@ -98,12 +103,7 @@ onUnmounted(() => session.dispose())
           <p class="mt-5 text-xs leading-relaxed text-muted-foreground">
             사용 중에는 인증이 자동으로 갱신됩니다. 최초 로그인 후 최대 8시간까지 유지됩니다.
           </p>
-          <Button
-            variant="outline"
-            class="mt-7 h-11 w-full"
-            :disabled="busy"
-            @click="session.logout"
-          >
+          <Button variant="outline" class="mt-7 h-11 w-full" :disabled="busy" @click="logout">
             <LoaderCircle v-if="busy" class="size-4 animate-spin" aria-hidden="true" /><LogOut
               v-else
               class="size-4"
@@ -113,6 +113,9 @@ onUnmounted(() => session.dispose())
           <p class="mt-3 text-center text-xs text-muted-foreground">
             Microsoft 계정의 로그인 상태는 유지됩니다.
           </p>
+          <Button v-if="info.roles.includes('ADMIN')" as-child class="mt-4 w-full">
+            <RouterLink to="/admin/users">사용자 · 역할 관리</RouterLink>
+          </Button>
         </template>
         <template v-else>
           <Button class="h-14 w-full text-base font-semibold" @click="session.login">

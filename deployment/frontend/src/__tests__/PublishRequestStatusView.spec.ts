@@ -1,3 +1,13 @@
+// 이 화면 테스트는 인증된 사용자 상태에서 업무 동작을 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { roles: ['ADMIN'] } },
+  }),
+}))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -63,7 +73,10 @@ describe('PublishRequestStatusView', () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING }))
     const wrapper = await mountStatus(fetchMock)
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/publish-requests/12', { method: 'GET' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/publish-requests/12',
+      expect.objectContaining({ method: 'GET' }),
+    )
     expect(wrapper.find('h2').text()).toBe('판매량 대시보드')
     expect(wrapper.text()).toContain('버전 1.3.8 · 10.13 11:02')
     expect(wrapper.find('[aria-current=step]').text()).toContain('심사 중')
@@ -157,13 +170,11 @@ describe('PublishRequestStatusView', () => {
 
   it('없는 요청이면 찾을 수 없다고 알린다', async () => {
     const wrapper = await mountStatus(
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(
-          jsonResponse(404, {
-            error: { code: 'ERR-DEP-01', message: '요청한 배포 요청을 찾을 수 없습니다.' },
-          }),
-        ),
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(404, {
+          error: { code: 'ERR-DEP-01', message: '요청한 배포 요청을 찾을 수 없습니다.' },
+        }),
+      ),
     )
 
     expect(wrapper.find('h2').text()).toBe('요청을 찾을 수 없습니다')
