@@ -68,13 +68,15 @@ class PublishRequest(
     @Column(name = "closed_at")
     var closedAt: OffsetDateTime? = null
 
-    /** 공개 후 쓰겠다고 요청한 데이터 소스입니다. 승인자가 심사하며, 승인할 때 일부를 제외할 수 있습니다. */
+    /**
+     * 공개 후 쓰겠다고 요청한 데이터 소스입니다. 승인자는 전부를 심사해 함께 승인하거나, 하나라도 허용할 수 없으면 보완 요청·반려합니다.
+     * 일부만 허용하면 앱이 제대로 동작한다고 기대하기 어려워서 일부만 승인하지 않습니다.
+     */
     @OneToMany(mappedBy = "publishRequest", cascade = [CascadeType.ALL], orphanRemoval = true)
     val dataSources: MutableList<PublishRequestDataSource> = mutableListOf()
 
-    /** 승인된 데이터 소스입니다. 승인한 요청이면 요청한 것에서 승인자가 제외한 것을 뺀 목록입니다. */
-    val approvedDataSources: List<DataSource>
-        get() = dataSources.filterNot { it.excluded }.map { it.dataSource }
+    val requestedDataSources: List<DataSource>
+        get() = dataSources.map { it.dataSource }
 
     fun addDataSource(dataSource: DataSource) {
         dataSources.add(PublishRequestDataSource(this, dataSource))
@@ -83,20 +85,14 @@ class PublishRequest(
     val isPending: Boolean
         get() = status == PublishRequestStatus.PENDING
 
-    /**
-     * 승인자의 판정을 기록하고 요청을 끝냅니다. 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다.
-     * 승인할 때는 [excludedDataSourceIds]의 데이터 소스를 승인하지 않은 것으로 표시합니다. 요청한 데이터 소스인지는 호출하는 쪽에서 먼저 확인합니다.
-     */
+    /** 승인자의 판정을 기록하고 요청을 끝냅니다. 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다. */
     fun decide(
         decision: ReviewDecision,
         reviewer: Member,
         comment: String?,
-        excludedDataSourceIds: Set<Long> = emptySet(),
         decidedAt: OffsetDateTime = OffsetDateTime.now(),
     ) {
         check(isPending) { "승인 대기 중인 요청만 판정할 수 있습니다. status=$status" }
-        check(decision == ReviewDecision.APPROVE || excludedDataSourceIds.isEmpty()) { "데이터 소스는 승인할 때만 제외할 수 있습니다." }
-        dataSources.forEach { it.excluded = it.dataSource.id in excludedDataSourceIds }
         status = decision.resultStatus
         this.reviewer = reviewer
         reviewerComment = comment

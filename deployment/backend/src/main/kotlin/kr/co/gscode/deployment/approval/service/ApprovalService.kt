@@ -6,7 +6,6 @@ import kr.co.gscode.deployment.approval.dto.ReviewResultResponse
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
-import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
@@ -78,8 +77,8 @@ class ApprovalService(
      * 나머지는 ERR-APR-01을 받습니다.
      *
      * 승인하면 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록합니다. 앱마다 심사는 하나만 있고 심사 중에는 개발 배포를 할 수 없으므로,
-     * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 승인할 때 [excludedDataSourceIds]로 요청된 데이터 소스 일부를 제외할 수 있고(사유 필수),
-     * 앱의 데이터 소스는 승인된 데이터 소스와 같게 맞춥니다.
+     * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 요청된 데이터 소스는 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춥니다.
+     * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청·반려합니다.
      * 운영 주소를 그 pod로 돌리는 라우팅 변경과 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
      */
     @Transactional
@@ -88,30 +87,21 @@ class ApprovalService(
         publishRequestId: Long,
         decision: ReviewDecision,
         reason: String?,
-        excludedDataSourceIds: Collection<Long> = emptyList(),
     ): ReviewResultResponse {
         val reviewer = findReviewer(memberId)
         val comment = reason?.trim()?.ifEmpty { null }
-        val excluded = excludedDataSourceIds.toSet()
-        if (excluded.isNotEmpty() && decision != ReviewDecision.APPROVE) {
-            throw invalidExclusion("데이터 소스는 승인할 때만 제외할 수 있습니다.")
-        }
-        if ((decision.requiresReason || excluded.isNotEmpty()) && comment == null) {
-            throw BusinessException(ErrorCode.APPROVAL_REASON_REQUIRED)
-        }
+        if (decision.requiresReason && comment == null) throw BusinessException(ErrorCode.APPROVAL_REASON_REQUIRED)
 
         val request =
             publishRequestRepository.findByIdForUpdate(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         if (request.requester.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
-        val requestedIds = request.dataSources.map { it.dataSource.id }.toSet()
-        if (!requestedIds.containsAll(excluded)) throw invalidExclusion("요청에 없는 데이터 소스입니다.")
 
         val decidedAt = OffsetDateTime.now()
-        request.decide(decision, reviewer, comment, excluded, decidedAt)
+        request.decide(decision, reviewer, comment, decidedAt)
         if (decision == ReviewDecision.APPROVE) {
-            request.app.publish(request.imageName, request.approvedDataSources, decidedAt)
+            request.app.publish(request.imageName, request.requestedDataSources, decidedAt)
         }
         return ReviewResultResponse.of(request)
     }
@@ -123,9 +113,6 @@ class ApprovalService(
         if (member.role !in REVIEWER_ROLES) throw BusinessException(ErrorCode.FORBIDDEN)
         return member
     }
-
-    private fun invalidExclusion(reason: String) =
-        BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("excludedDataSourceIds", reason)))
 
     private companion object {
         /** 관리자도 플랫폼 안에서 배포를 승인할 수 있습니다(10/06 멘토링). */

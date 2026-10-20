@@ -11,13 +11,10 @@ import java.time.OffsetDateTime
 /**
  * 승인(APR-03)·보완 요청(APR-04)·반려(APR-05)의 본문입니다. `reason`은 승인자 의견으로 저장합니다.
  * 보완 요청과 반려는 사유가 반드시 있어야 하고, 승인은 본문 없이 보내도 됩니다.
- * 승인할 때 [excludedDataSourceIds]로 요청된 데이터 소스 일부를 승인하지 않을 수 있고, 그때는 사유가 반드시 있어야 합니다.
  */
 data class ReviewRequest(
     @field:Size(max = 2000, message = "2000자 이하여야 합니다.")
     val reason: String? = null,
-    /** 승인하지 않을 데이터 소스입니다. 요청된 데이터 소스여야 하고, 승인(APR-03)에서만 받습니다. */
-    val excludedDataSourceIds: List<Long> = emptyList(),
 )
 
 /** 승인자가 판정한 공개 배포 요청입니다. */
@@ -89,7 +86,7 @@ data class ApprovalSummaryResponse(
 }
 
 /**
- * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 승인할 때 일부를 제외할 수 있습니다.
+ * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청·반려합니다.
  * 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더합니다.
  */
 data class ApprovalDetailResponse(

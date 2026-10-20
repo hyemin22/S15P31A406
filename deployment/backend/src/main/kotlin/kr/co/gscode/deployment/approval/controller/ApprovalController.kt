@@ -44,7 +44,7 @@ class ApprovalController(
         @PathVariable publishRequestId: Long,
     ): ApiResponse<ApprovalDetailResponse> = ApiResponse(approvalService.get(currentMemberProvider.currentMemberId(), publishRequestId))
 
-    /** APR-03 배포 승인. `excludedDataSourceIds`로 요청된 데이터 소스 일부를 승인하지 않을 수 있습니다(사유 필수). */
+    /** APR-03 배포 승인. 요청된 데이터 소스 전부를 승인합니다. */
     @PostMapping("/{publishRequestId}/approve")
     fun approve(
         @PathVariable publishRequestId: Long,
@@ -75,7 +75,6 @@ class ApprovalController(
             publishRequestId,
             decision,
             request?.reason,
-            request?.excludedDataSourceIds.orEmpty(),
         ),
     )
 }

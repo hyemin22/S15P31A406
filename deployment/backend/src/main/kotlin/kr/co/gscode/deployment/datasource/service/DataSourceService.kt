@@ -1,13 +1,10 @@
 package kr.co.gscode.deployment.datasource.service
 
 import kr.co.gscode.deployment.datasource.domain.DataSource
-import kr.co.gscode.deployment.datasource.domain.DataSourceAction
-import kr.co.gscode.deployment.datasource.domain.DataSourceHistory
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import kr.co.gscode.deployment.datasource.dto.DataSourceRequest
 import kr.co.gscode.deployment.datasource.dto.DataSourceResponse
-import kr.co.gscode.deployment.datasource.repository.DataSourceHistoryRepository
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -19,15 +16,11 @@ import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
-/**
- * 데이터 소스를 관리합니다. 목록은 로그인한 누구나 보고(프로젝트 등록·공개 요청의 선택 목록), 등록·수정·삭제는 관리자만 합니다.
- * 등록·수정·삭제는 [DataSourceHistory]에 변경 이력(감사 로그)을 함께 남깁니다.
- */
+/** 데이터 소스를 관리합니다. 목록은 로그인한 누구나 보고(프로젝트 등록·공개 요청의 선택 목록), 등록·수정·삭제는 관리자만 합니다. */
 @Service
 @Transactional(readOnly = true)
 class DataSourceService(
     private val dataSourceRepository: DataSourceRepository,
-    private val historyRepository: DataSourceHistoryRepository,
     private val memberRepository: MemberRepository,
 ) {
     /** DS-01 데이터 소스 목록. 종류, 표시명 순입니다. */
@@ -50,12 +43,11 @@ class DataSourceService(
             dataSourceRepository.save(
                 DataSource(values.target, values.key, values.permissions, values.displayName, values.description),
             )
-        historyRepository.save(DataSourceHistory.of(DataSourceAction.CREATED, memberId, saved))
         return DataSourceResponse.of(saved)
     }
 
     /**
-     * DS-03 데이터 소스 수정. 모든 값을 새로 받은 값으로 바꿉니다. 바뀐 값이 없으면 이력을 남기지 않습니다.
+     * DS-03 데이터 소스 수정. 모든 값을 새로 받은 값으로 바꿉니다.
      * 앱이 쓰고 있는 데이터 소스도 고칠 수 있습니다.
      */
     @Transactional
@@ -72,10 +64,7 @@ class DataSourceService(
             throw BusinessException(ErrorCode.DATA_SOURCE_KEY_DUPLICATED)
         }
 
-        if (values != Values.of(dataSource)) {
-            dataSource.update(values.target, values.key, values.permissions, values.displayName, values.description)
-            historyRepository.save(DataSourceHistory.of(DataSourceAction.UPDATED, memberId, dataSource))
-        }
+        dataSource.update(values.target, values.key, values.permissions, values.displayName, values.description)
         return DataSourceResponse.of(dataSource)
     }
 
@@ -92,7 +81,6 @@ class DataSourceService(
         val dataSource = findDataSource(dataSourceId)
         if (dataSourceRepository.isInUse(dataSourceId)) throw BusinessException(ErrorCode.DATA_SOURCE_IN_USE)
 
-        historyRepository.save(DataSourceHistory.of(DataSourceAction.DELETED, memberId, dataSource))
         try {
             dataSourceRepository.delete(dataSource)
             dataSourceRepository.flush()
@@ -136,15 +124,6 @@ class DataSourceService(
                     description = request.description?.trim()?.ifEmpty { null },
                 )
             }
-
-            fun of(dataSource: DataSource) =
-                Values(
-                    target = dataSource.target,
-                    key = dataSource.key.orEmpty(),
-                    permissions = dataSource.permissions,
-                    displayName = dataSource.displayName,
-                    description = dataSource.description,
-                )
         }
     }
 }

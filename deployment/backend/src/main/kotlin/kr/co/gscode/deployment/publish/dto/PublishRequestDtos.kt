@@ -107,8 +107,7 @@ data class PublishRequestResponse(
 
 /**
  * 공개 요청에서 쓰겠다고 요청한 데이터 소스입니다. 공개 요청 상세(DEP-14)와 승인 상세(APR-02)가 함께 씁니다.
- * 승인자는 매번 요청된 데이터 소스 전부와 그 권한을 심사합니다. `isNew`는 같은 앱의 직전 승인에서 승인되지 않았던(처음 공개면 모두) 데이터 소스이고,
- * `excluded`는 승인자가 승인하면서 제외한 데이터 소스입니다.
+ * 승인자는 매번 요청된 데이터 소스 전부와 그 권한을 심사합니다. `isNew`는 같은 앱의 직전 승인 요청에 없던(처음 공개면 모두) 데이터 소스입니다.
  */
 data class RequestedDataSourceResponse(
     val dataSourceId: Long,
@@ -119,7 +118,6 @@ data class RequestedDataSourceResponse(
     /** 데이터 소스에 등록된 세부 권한입니다. 쓰기 권한(CREATE·UPDATE·DELETE)이 있으면 화면이 강조합니다. */
     val permissions: List<DataSourcePermission>,
     val isNew: Boolean,
-    val excluded: Boolean,
 ) {
     companion object {
         fun of(
@@ -128,7 +126,7 @@ data class RequestedDataSourceResponse(
         ): List<RequestedDataSourceResponse> {
             val previouslyApprovedIds =
                 previousApproval
-                    ?.approvedDataSources
+                    ?.requestedDataSources
                     ?.map { it.id }
                     ?.toSet()
                     .orEmpty()
@@ -142,7 +140,6 @@ data class RequestedDataSourceResponse(
                         key = dataSource.key,
                         permissions = dataSource.permissions,
                         isNew = dataSource.id !in previouslyApprovedIds,
-                        excluded = it.excluded,
                     )
                 }.sortedBy { it.dataSourceId }
         }

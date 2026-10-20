@@ -26,7 +26,7 @@ class DataSourceConcurrencyTest(
 ) {
     @AfterEach
     fun cleanUp() {
-        listOf("data_source_history", "data_source", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        listOf("data_source", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test

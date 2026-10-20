@@ -12,7 +12,7 @@ import jakarta.persistence.Table
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import java.io.Serializable
 
-/** 공개 요청에서 쓰겠다고 요청한 데이터 소스입니다(N:N 매핑). 승인자가 승인할 때 제외하면 [excluded]가 true입니다. */
+/** 공개 요청에서 쓰겠다고 요청한 데이터 소스입니다(N:N 매핑). 승인하면 요청한 데이터 소스 전부가 앱에 반영됩니다. */
 @Entity
 @Table(name = "publish_request_data_source")
 class PublishRequestDataSource(
@@ -27,10 +27,6 @@ class PublishRequestDataSource(
 ) {
     @EmbeddedId
     var id: PublishRequestDataSourceId = PublishRequestDataSourceId()
-
-    /** 승인자가 승인하면서 제외했는지입니다. 승인 전이거나 승인하지 않은(보완 요청·반려·취소) 요청은 false입니다. */
-    @Column(nullable = false)
-    var excluded: Boolean = false
 }
 
 @Embeddable
