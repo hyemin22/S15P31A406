@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ActivityIcon, ArchiveIcon } from '@lucide/vue'
+import { ActivityIcon, ArchiveIcon, BellIcon } from '@lucide/vue'
 import { cn } from '@/lib/utils'
+import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 
 interface NavItem {
   label: string
@@ -32,6 +34,32 @@ const route = useRoute()
 function isActive(item: NavItem): boolean {
   return typeof route.name === 'string' && item.routeNames.includes(route.name)
 }
+
+// 헤더 알림 배지. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 화면의 갱신 주기와 같음).
+const UNREAD_REFRESH_MS = 30_000
+const MAX_BADGE_COUNT = 99
+const { unreadCount, failed, refreshUnreadCount } = useUnreadNotificationCount()
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+
+const unreadBadge = computed(() => {
+  const count = unreadCount.value
+  if (!count) return null
+  return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count)
+})
+const bellLabel = computed(() => {
+  if (failed.value) return '알림 (읽지 않은 알림 수를 불러오지 못했습니다)'
+  return unreadCount.value ? `알림, 읽지 않은 알림 ${unreadCount.value}개` : '알림'
+})
+
+onMounted(() => {
+  void refreshUnreadCount()
+  refreshTimer = setInterval(() => void refreshUnreadCount(), UNREAD_REFRESH_MS)
+})
+onBeforeUnmount(() => clearInterval(refreshTimer))
+watch(
+  () => route.fullPath,
+  () => void refreshUnreadCount(),
+)
 </script>
 
 <template>
@@ -51,6 +79,21 @@ function isActive(item: NavItem): boolean {
         <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
         <span class="hidden border-l pl-2.5 text-xs text-muted-foreground md:inline">
           운영 관리
+        </span>
+      </RouterLink>
+      <RouterLink
+        :to="{ name: 'notifications' }"
+        :aria-label="bellLabel"
+        :title="bellLabel"
+        class="relative ml-auto grid size-10 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <BellIcon class="size-5" aria-hidden="true" />
+        <span
+          v-if="unreadBadge"
+          class="absolute top-0.5 right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-primary px-1 text-xs leading-none font-bold text-primary-foreground"
+          aria-hidden="true"
+        >
+          {{ unreadBadge }}
         </span>
       </RouterLink>
     </header>
