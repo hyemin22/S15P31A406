@@ -1,0 +1,30 @@
+package kr.co.gscode.management
+
+import kr.co.gscode.common.auth.TestPlatformJwts
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Import
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.testcontainers.junit.jupiter.Testcontainers
+
+/**
+ * PostgreSQL이 필요한 통합 테스트의 공통 설정입니다. 모든 통합 테스트가 이 클래스를 상속해 같은 Spring 컨텍스트(같은 컨테이너)를 씁니다.
+ * Docker가 없는 환경에서는 건너뛰고, CI에서는 Docker로 PostgreSQL 16을 띄워 실행합니다.
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@Import(TestcontainersConfiguration::class)
+@SpringBootTest
+@AutoConfigureMockMvc
+abstract class OpsIntegrationTest {
+    companion object {
+        /** 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT를 검증하게 합니다. */
+        @JvmStatic
+        @DynamicPropertySource
+        fun platformJwt(registry: DynamicPropertyRegistry) {
+            registry.add("gscode.auth.jwt.issuer") { TestPlatformJwts.ISSUER }
+            registry.add("gscode.auth.jwt.audience") { TestPlatformJwts.AUDIENCE }
+            registry.add("gscode.auth.jwt.public-key-location") { TestPlatformJwts.publicKeyLocation }
+        }
+    }
+}
