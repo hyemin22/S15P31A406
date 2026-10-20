@@ -2,7 +2,7 @@
 
 2026-10-20 · [운영 관리 기능 명세서 v0.7](운영관리_기능명세서_v0.7.md) 기준
 
-운영 관리 기능 명세서 v0.7을 구현하는 API 16개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
+운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
 
 v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
@@ -62,6 +62,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자, 승인자 | 9.3.13 | 단계(`stage`)별 조회 |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
 | LC-05 | 연장 화면 조회 | GET | `/api/v1/services/{projectId}/extension` | 담당자, 관리자 | 9.3.4 | 신규. 연장 화면용 |
+| NOTI-01 | 내 알림 목록 | GET | `/api/v1/notifications?unreadOnly=&page=&size=` | 로그인 | 9.4.1 | 팀 명세 그대로. 운영 관리 헤더용 |
+| NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인(자기 알림) | 9.4.1 | 팀 명세 그대로 |
+| NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 9.4.1 | 팀 명세 그대로 |
+| NOTI-04 | 테스트 알림 발송 | POST | `/api/v1/admin/notifications/test` | 관리자 | 9.4.1 | 신규. 채널 연동 확인용 |
 
 - **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
 - **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{projectId}`는 숫자만 받습니다.
@@ -325,6 +329,40 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `blockedReason`: `null`(연장 가능) · `NOT_INACTIVE`(아직 비활성 아님, 담당자 요청일 때만) · `STOPPING`(중지 진행 중) · `STOPPED`(중지됨, 관리자에게 재시작 요청) · `OTHER_OPERATION`(다른 작업 진행 중). `STOPPED`는 `ARCHIVED`·`DISPOSED`도 포함합니다.
 - `adminContact`는 서버 설정값입니다. 사내 주소·계정을 넣지 않습니다.
 
+## 알림 API
+
+플랫폼 알림(`notification`)을 보고 읽음 처리하는 API와, 관리자가 알림 채널 연동을 확인하는 API입니다(기능 명세 9.4.1). NOTI-01~03은 팀 API 명세 그대로이고, 운영 관리 화면 헤더가 운영 관리 백엔드에서 부릅니다. 같은 DB를 쓰므로 배포 포털이 같은 API를 따로 두어도 결과는 같습니다.
+
+### NOTI-01 내 알림 목록
+
+`GET /api/v1/notifications?unreadOnly=&page=&size=` · 로그인한 사람의 알림을 최신순으로. `unreadOnly` 기본 `false`.
+
+```json
+{ "data": [ { "notificationId": 88, "title": "[장애] 매출 대시보드 (PROD)", "content": "헬스체크 3회 연속 실패 …", "url": "/services/12", "createdAt": "2026-10-20T14:02:11+09:00", "checkedAt": null } ], "page": 1, "totalCount": 31, "unreadCount": 3 }
+```
+
+- `unreadCount`는 필터와 상관없이 읽지 않은 알림 수입니다(헤더 배지).
+- `url`은 운영 관리 화면 안의 경로입니다.
+
+### NOTI-02 알림 읽음 처리
+
+`PATCH /api/v1/notifications/{notificationId}/read` → 204. 이미 읽은 알림이면 그대로 204. 내 알림이 아니거나 없으면 404 `ERR-NOTI-01`.
+
+### NOTI-03 알림 전체 읽음
+
+`PATCH /api/v1/notifications/read-all` → 204. 읽지 않은 내 알림을 모두 읽음으로 바꿉니다.
+
+### NOTI-04 테스트 알림 발송
+
+`POST /api/v1/admin/notifications/test` · 관리자. 요청한 관리자에게 테스트 알림을 보내고 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
+
+```json
+{ "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" } ] } }
+```
+
+- `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.
+- Teams 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
+
 ## 오류 코드
 
 | 코드 | HTTP | 쓰는 경우 | 팀 명세 대비 |
@@ -337,6 +375,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `ERR-COMMON-07` | 502 | Prometheus·Loki·ClickHouse 조회 실패, PROJ-06 호출 실패 | 같음 |
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경** |
+| `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
 
 ## 다른 모듈에 필요한 API
 
@@ -399,4 +438,6 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | OPS-07 | `POST /services/{projectId}/restart` | 응답 202 |
 | LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·보관·폐기 단계 포함) |
 | OPS-09~12, LC-05 | 없음 | 신규 |
+| NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
+| NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
 | `ERR-SVC-02` | 400 | 409 |
