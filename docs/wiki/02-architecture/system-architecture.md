@@ -76,7 +76,7 @@ flowchart LR
 
 - **최초 1회**: AI 코딩 도구(Codex)와 플러그인(기획 스킬) 설치, 기획, 프로젝트 생성, 저장소 클론은 앱마다 처음 한 번만 거칩니다. Codex는 사용자가 직접(수동으로) 설치합니다.
 - **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}-dev.gscode.co.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
-- **공개 배포**: 개발 환경에서 확인한 뒤 공개 심사를 요청합니다. 승인되면 심사한 개발 pod를 다시 빌드·배포하지 않고 그대로 운영 pod로 승격해 공개 주소(`{프로젝트명}.gscode.co.kr`)로 서비스합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에 다시 배포하려면 심사를 먼저 취소합니다([ADR 0010](adr/0010-promote-dev-pod-on-approval.md)).
+- **공개 배포**: 개발 환경에서 확인한 뒤 공개 심사를 요청합니다. 승인되면 심사한 개발 pod를 다시 빌드·배포하지 않고 그대로 운영 pod로 승격해 공개 주소(`{프로젝트명}.gscode.co.kr`)로 서비스합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에 다시 배포하려면 심사를 먼저 취소합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 - **심사 원칙** (승인자 메모):
   - 사소한 수정·업데이트도 재심사가 필요합니다.
   - 승인할 때 운영 데이터 접근 권한도 함께 부여합니다.
@@ -175,9 +175,9 @@ flowchart LR
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
-1. 배포 플랫폼이 Jenkins API로 파이프라인을 실행하면 SSAFY EC2의 **Jenkins**가 검사·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
+1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
 2. 플랫폼 운영 영역에서 실행되는 **Argo CD**가 바뀐 배포 정의를 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다.
-3. 공개 배포는 다시 빌드·배포하지 않습니다. 승인되면 배포 플랫폼이 공개 주소의 라우팅을 심사한 개발 pod로 바꾸고 DB에 반영해 그 pod를 운영 pod로 승격하며, 이전 운영 pod는 삭제합니다. 개발 pod와 운영 pod는 함께 떠 있고 주소로 구분합니다([ADR 0010](adr/0010-promote-dev-pod-on-approval.md)).
+3. 공개 배포는 다시 빌드·배포하지 않습니다. 승인되면 배포 플랫폼이 공개 주소의 라우팅을 심사한 개발 pod로 바꾸고 DB에 반영해 그 pod를 운영 pod로 승격하며, 이전 운영 pod는 삭제합니다. 개발 pod와 운영 pod는 함께 떠 있고 주소로 구분합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 
 ### 공개 심사 흐름
 
@@ -312,7 +312,7 @@ flowchart LR
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계, ALB와의 연동 방식)
 - [ ] Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
-- [ ] 개발 / 공개 배포의 Namespace 구분 방식 (개발 pod가 운영 pod로 승격되므로 [ADR 0010](adr/0010-promote-dev-pod-on-approval.md)에 맞춰 다시 정합니다)
+- [ ] 개발 / 공개 배포의 Namespace 구분 방식 (개발 pod가 운영 pod로 승격되므로 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)에 맞춰 다시 정합니다)
 - [ ] MCP 서버의 배포 위치와 모듈 구성
 
 ### 인증 세션 저장소 변경 (S15P31A406-28)

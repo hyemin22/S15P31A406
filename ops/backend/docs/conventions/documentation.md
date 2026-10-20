@@ -16,8 +16,9 @@
 
 | 정보 | 위치 | 범위 |
 | --- | --- | --- |
-| 요구사항, 기능 명세 | `docs/wiki/01-project/` | 저장소 공통 |
-| API 목록·오류 코드 | [`docs/wiki/02-architecture/api-spec.md`](../../../../docs/wiki/02-architecture/api-spec.md) (구현 후에는 Swagger) | 저장소 공통 |
+| 요구사항 | `docs/wiki/01-project/` | 저장소 공통 |
+| 운영 관리 동작 규칙 | [기능 명세서](../../../운영관리_기능명세서_v0.7.md) | 운영 관리 |
+| 운영 관리 API 목록·오류 코드 | [API 명세서](../../../운영관리_API명세서_v0.7.md) (구현 후에는 Swagger. 팀 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)와 다른 점은 API 명세서의 "팀 문서와 맞출 점") | 운영 관리 |
 | DB 설계 설명 | [`docs/wiki/02-architecture/erd.md`](../../../../docs/wiki/02-architecture/erd.md) | 저장소 공통 |
 | 운영 관리 DB 다이어그램·DDL | [`erd.md`](../erd.md) | 운영 관리 백엔드 |
 | 저장소 전체 결정 | [`docs/wiki/02-architecture/adr/`](../../../../docs/wiki/02-architecture/adr/README.md) | 저장소 공통 |
@@ -52,7 +53,7 @@
 - 다이어그램은 Mermaid로 써서 diff로 리뷰할 수 있게 합니다.
 
 ### 4. 기능 명세와 이슈
-- **위치**: 기능 명세는 `docs/wiki/01-project/`, 작업 단위는 JIRA입니다. 백엔드 폴더에 따로 두지 않습니다. 기능은 화면과 백엔드에 함께 걸치기 때문입니다.
+- **위치**: 운영 관리의 기능 명세와 API 명세는 `ops/` 루트(`운영관리_기능명세서_*.md`, `운영관리_API명세서_*.md`), 작업 단위는 JIRA입니다. 백엔드 폴더에 따로 두지 않습니다. 기능은 화면과 백엔드에 함께 걸치기 때문입니다. 팀 `docs/wiki`의 운영 관리 절에는 API 명세서의 "팀 문서와 맞출 점"대로 반영합니다.
 - **경계**: 파일 경로와 코드 조각은 넣지 않습니다. 금방 낡습니다.
 
 ### 5. 용어집 (`docs/wiki/glossary.md`)

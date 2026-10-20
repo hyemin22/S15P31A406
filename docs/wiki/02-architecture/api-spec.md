@@ -49,7 +49,7 @@
 
 - **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
 - **201 Created**: 상세 조회 경로가 있는 자원은 `Location` 헤더에 그 경로를 담습니다(예: `Location: /api/v1/projects/3`).
-- **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `documentId`)와 현재 상태(`IN_PROGRESS`, `PENDING_APPROVAL`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-04, DEP-06, DEP-07, RAG-02로 확인합니다.
+- **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `documentId`)와 현재 상태(`IN_PROGRESS`, `PENDING_APPROVAL`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-04, DEP-06, RAG-02로 확인합니다.
 
 ### 오류 응답
 
@@ -72,7 +72,6 @@
 
 - **리다이렉트(AUTH-01, AUTH-02)**: `302 Found`와 `Location` 헤더로 이동시키고 본문은 없습니다. AUTH-02는 리프레시 토큰만 `Set-Cookie`(HttpOnly)로 전달합니다. 프론트는 AUTH-03으로 액세스 토큰을 받아 메모리에 보관하고 `Authorization: Bearer`로 전달합니다. 토큰을 URL에 넣지 않습니다.
 - **파일 다운로드(GUIDE-05)**: `Content-Type: application/zip`, `Content-Disposition` 헤더와 함께 파일 바이너리를 반환합니다.
-- **실시간 스트림(DEP-07)**: `Content-Type: text/event-stream`으로 연결을 유지하고, 이벤트마다 `event` 줄과 `data` 줄을 보냅니다. `data` 줄에는 래퍼 없이 JSON 객체를 담고, 파이프라인이 끝나면 `complete` 이벤트를 보낸 뒤 연결을 닫습니다.
 - 이 API들도 실패하면 위 오류 응답 형식(JSON)으로 응답합니다.
 
 ### 필드 표기 규칙
@@ -162,11 +161,10 @@
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패) |
 | DEP-04 | 배포 요청 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 요청 정보, 현재 상태, 승인자 의견, 배포 결과 주소를 조회한다. |
 | DEP-05 | 배포 요청 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자 | 선택 | | 승인 전인 배포 요청을 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
-| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 검사·빌드·테스트·배포 단계별 상태와 소요 시간을 조회한다. |
-| DEP-07 | 파이프라인 실시간 스트림 | GET | `/api/v1/deployments/{deploymentId}/pipeline/stream` | 로그인 | 필수 | | 단계별 진행 상황을 SSE로 실시간 전송한다. |
+| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 Jenkins 빌드 기록에서 조회한다. 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
 | DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. |
-| DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs?stage={}` | 로그인 | 필수 | `get_build_logs` | 빌드·테스트·배포 단계별 로그를 조회한다. |
+| DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins에서 읽어 반환한다. 단계별로 나누지 않고, 크기에 상한을 둔다(넘으면 뒷부분만). 진행 중인 로그를 실시간으로 보내지 않는다. |
 | DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
 | DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 공개 배포 요청 시 버전 선택에 쓴다. |
 | DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | | 운영 중인 서비스를 최근 5개 정상 버전 중 하나로 되돌린다. body: targetVersion |
@@ -177,7 +175,7 @@
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인 단계 시작·완료·실패 이벤트를 받아 배포 상태를 갱신하고 알림을 보낸다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다. 현재는 파이프라인 완료 결과만 받아 기록한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
+| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지를 앱의 개발 배포 이미지로 기록하고, 알림을 보낸다(알림은 S15P31A406-78). 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 
 ### 배포 승인
@@ -197,7 +195,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 대기 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인 모든 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{deploymentId}` | 승인자 | 필수 | 검사 결과, AI 코드 검수 결과, 사용 데이터, 변경 내역(직전 승인 버전과 비교)을 한 번에 조회한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{deploymentId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0010](adr/0010-promote-dev-pod-on-approval.md)). 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다. |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{deploymentId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다. |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{deploymentId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
 | APR-05 | 반려 | POST | `/api/v1/approvals/{deploymentId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
 

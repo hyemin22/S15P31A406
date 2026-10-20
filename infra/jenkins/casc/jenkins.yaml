@@ -35,6 +35,12 @@ jenkins:
           - key: "PLATFORM_WEBHOOK_URL"
             value: "${PLATFORM_WEBHOOK_URL}"
 
+security:
+  # 입구 Job(gscode-dispatch)이 jobDsl 단계로 앱 Job을 만들 수 있게 Job DSL 스크립트 승인을 끕니다.
+  # Job 설정은 관리자만 바꿀 수 있고, jobDsl을 쓰는 Job은 저장소에 정의한 gscode-dispatch뿐입니다.
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
 unclassified:
   location:
     # 웹훅에 담는 빌드 주소(BUILD_URL)의 기준입니다.
@@ -51,4 +57,4 @@ credentials:
               secret: "${PLATFORM_WEBHOOK_TOKEN}"
 
 jobs:
-  - file: /opt/gscode/jobs/gscode_pipeline.groovy
+  - file: /opt/gscode/jobs/apps.groovy

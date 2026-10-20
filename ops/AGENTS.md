@@ -11,10 +11,24 @@
 
 모듈별 규칙은 아래 [Frontend](#frontend)와 [Backend](#backend) 절에 있습니다.
 
+## 명세: 기능 명세서와 API 명세서를 함께 봅니다
+
+기능을 만들거나 고칠 때는 아래 두 문서를 **함께** 읽습니다. 한쪽만 보고 구현하지 않습니다.
+
+| 문서 | 무엇을 보나 | 찾는 단위 |
+| --- | --- | --- |
+| [기능 명세서](운영관리_기능명세서_v0.7.md) | 상태 모델, 동작 규칙, 배치, 실패 처리, 알림 | 절 번호(`9.3.6` 등) |
+| [API 명세서](운영관리_API명세서_v0.7.md) | 경로, 권한, 요청·응답 필드, 오류 코드 | API ID(`OPS-06` 등) |
+
+- **순서**: 기능 명세서의 절로 무엇을 해야 하는지 확인하고, API 명세서의 "API 목록"에서 그 절에 대응하는 API를 찾아 요청·응답을 맞춥니다. API가 없는 절(헬스체크, 접속 집계, 00:30 배치)은 기능 명세서만 기준입니다.
+- **두 문서가 다르면** 구현으로 하나를 고르지 않습니다. API 명세서의 "팀 문서와 맞출 점" 표와 기능 명세서의 "미결"에 이미 있는지 보고, 없으면 사람에게 알립니다.
+- **운영 관리 API의 기준은 ops API 명세서**입니다. 팀 [API 명세](../docs/wiki/02-architecture/api-spec.md)와 다른 점은 API 명세서의 "팀 문서와 맞출 점"(협의 사항, 팀 API 명세 반영 대응표)에 있습니다. 구현 후에는 백엔드 Swagger가 기준입니다.
+- **동작이나 API를 바꾸면** 같은 MR에서 두 명세서를 함께 고칩니다. 명세서 버전을 올리면 `ops/` 안의 링크를 모두 고칩니다(`grep -rn "_v0\." ops --include=*.md`로 찾음).
+- **`docs/wiki`와의 관계**: API 경로와 식별자(`projectId`)는 팀 API 명세를 따릅니다. 팀 기능 명세·API 명세(`docs/wiki`)의 운영 관리 절은 아직 ops 명세와 다르고, 반영 전까지는 ops 명세가 기준입니다. 다른 모듈(배포 플랫폼)이 지켜야 할 약속은 문서가 아니라 Jira 이슈로 전달합니다.
+
 ## FE·BE 공통 규칙
 
-- **API 계약의 기준**은 [API 명세](../docs/wiki/02-architecture/api-spec.md)의 운영 관리(OPS-*)와 비활성 서비스 정리(LC-*)입니다. 구현 후에는 백엔드 Swagger가 기준입니다.
-- API 요청·응답 형식을 바꾸면 같은 MR에서 API 명세, 백엔드 DTO·Swagger 설명, 프론트엔드 응답 타입을 함께 고칩니다.
+- API 요청·응답 형식을 바꾸면 같은 MR에서 API 명세서, 백엔드 DTO·Swagger 설명, 프론트엔드 응답 타입을 함께 고칩니다.
 - 화면 목록과 기획은 [화면 설계](../docs/wiki/01-project/screens.md)의 OPS-01~03이 기준입니다.
 - 로컬에서는 FE 개발 서버가 `/api` 요청을 BE(`http://localhost:8080`)로 프록시합니다.
 
@@ -67,7 +81,8 @@
 | --- | --- |
 | 화면·컴포넌트·스토어 추가, 폴더 위치 판단 | [아키텍처 개요](frontend/docs/architecture/overview.md) |
 | 코드 작성 (컴포넌트, 스타일, 상태, 테스트) | [코드 컨벤션](frontend/docs/conventions/code.md) |
-| API 호출, 응답 타입, 오류 표시 | [API 연동 규칙](frontend/docs/conventions/api.md), [API 명세](../docs/wiki/02-architecture/api-spec.md) |
+| 화면 기능 구현 | [기능 명세서](운영관리_기능명세서_v0.7.md)의 해당 절 + [API 명세서](운영관리_API명세서_v0.7.md)의 해당 API |
+| API 호출, 응답 타입, 오류 표시 | [API 연동 규칙](frontend/docs/conventions/api.md), [API 명세서](운영관리_API명세서_v0.7.md) |
 | 환경 변수 추가 | [환경 변수 규칙](frontend/docs/conventions/environment.md) |
 | 문서 추가·수정 | [문서 작성 규칙](frontend/docs/conventions/documentation.md) |
 
@@ -99,7 +114,8 @@ npm run build        # vue-tsc 타입 체크 + 프로덕션 빌드
 | --- | --- |
 | 패키지·계층 추가, 도메인 간 호출 | [아키텍처 개요](backend/docs/architecture/overview.md) |
 | 코드 작성 (DTO, 엔티티, 예외, 로깅, 테스트) | [코드 컨벤션](backend/docs/conventions/code.md) |
-| API 추가·변경 | [API 규칙](backend/docs/conventions/api.md), [API 명세](../docs/wiki/02-architecture/api-spec.md) |
+| 기능 구현(API, 배치, 상태 전이) | [기능 명세서](운영관리_기능명세서_v0.7.md)의 해당 절 + [API 명세서](운영관리_API명세서_v0.7.md)의 해당 API |
+| API 추가·변경 | [API 규칙](backend/docs/conventions/api.md), [API 명세서](운영관리_API명세서_v0.7.md) |
 | 엔티티·테이블 변경 | [코드 컨벤션 §10](backend/docs/conventions/code.md#10-db-스키마), [ERD](backend/docs/erd.md) |
 | 설정값·환경 변수 추가 | [환경 변수 규칙](backend/docs/conventions/environment.md) |
 | 문서 추가·수정 | [문서 작성 규칙](backend/docs/conventions/documentation.md) |
@@ -108,7 +124,7 @@ npm run build        # vue-tsc 타입 체크 + 프로덕션 빌드
 
 - 기본 패키지는 팀 컨벤션(`com.gscode`)과 달리 `kr.co.gscode.management`입니다.
 - Flyway를 쓰지 않습니다. 스키마를 바꾸면 같은 MR에서 `backend/src/main/resources/schema.sql`, `backend/docs/erd.md`의 DDL을 함께 고칩니다([ADR-0001](backend/docs/adr/0001-schema-sql-instead-of-flyway.md)).
-- 새 오류 코드는 코드보다 [API 명세의 오류 코드](../docs/wiki/02-architecture/api-spec.md#오류-코드)에 먼저 추가합니다.
+- 새 오류 코드는 코드보다 [API 명세서의 오류 코드](운영관리_API명세서_v0.7.md#오류-코드)에 먼저 추가하고, 팀 [API 명세의 오류 코드](../docs/wiki/02-architecture/api-spec.md#오류-코드)에도 같은 MR에서 반영합니다.
 
 ### 완료 전 검사
 

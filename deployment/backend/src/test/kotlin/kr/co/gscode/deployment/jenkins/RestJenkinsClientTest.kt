@@ -7,69 +7,190 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.mock.http.client.MockClientHttpRequest
 import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.RequestMatcher
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
-import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withException
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
+import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
 import java.io.IOException
 import java.net.URI
-import java.net.URLDecoder
+import java.time.OffsetDateTime
 import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class RestJenkinsClientTest {
     private val builder = RestClient.builder()
     private val server = MockRestServiceServer.bindTo(builder).build()
-    private val client = RestJenkinsClient(JenkinsProperties(BASE_URL, USERNAME, API_TOKEN, JOB), builder)
-    private val request = PipelineTriggerRequest(3, "https://gitlab.example.com/gscode-apps/oil-stock.git", "main")
+    private val client = RestJenkinsClient(JenkinsProperties(BASE_URL, USERNAME, API_TOKEN, DISPATCH_JOB, APP_FOLDER), builder)
+    private val request =
+        PipelineTriggerRequest(APP_JOB, REQUEST_ID, 3, 7, "https://gitlab.example.com/gscode-apps/oil-stock.git", "main")
 
     @Test
-    fun `API 토큰으로 인증해 파라미터와 함께 파이프라인을 실행하고 대기열 번호를 돌려준다`() {
-        var sentRequestId: String? = null
+    fun `API 토큰으로 인증해 입구 Job을 앱 Job 이름과 파라미터로 실행하고 대기열 번호를 돌려준다`() {
         server
-            .expect(requestTo("$BASE_URL/job/$JOB/buildWithParameters"))
+            .expect(path("/job/$DISPATCH_JOB/buildWithParameters"))
             .andExpect(method(HttpMethod.POST))
             .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
             .andExpect(
                 content().formDataContains(
                     mapOf(
+                        "APP_JOB" to APP_JOB,
+                        "REQUEST_ID" to REQUEST_ID,
                         "PROJECT_ID" to "3",
+                        "REQUESTER_ID" to "7",
                         "REPO_URL" to "https://gitlab.example.com/gscode-apps/oil-stock.git",
                         "GIT_REF" to "main",
                     ),
                 ),
-            ).andExpect { sentRequestId = formValue(it as MockClientHttpRequest, "REQUEST_ID") }
-            .andRespond(withStatus(HttpStatus.CREATED).location(URI.create("$BASE_URL/queue/item/42/")))
+            ).andRespond(withStatus(HttpStatus.CREATED).location(URI.create("$BASE_URL/queue/item/42/")))
 
-        val queued = client.triggerPipeline(request)
-
-        assertEquals(QueuedPipeline(checkNotNull(sentRequestId), 42), queued)
+        assertEquals(QueuedPipeline(REQUEST_ID, 42), client.triggerPipeline(request))
         server.verify()
     }
 
     @Test
-    fun `대기열 주소가 없어도 실행 ID는 돌려준다`() {
-        server.expect(requestTo("$BASE_URL/job/$JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.CREATED))
+    fun `대기열 주소가 없어도 배포 ID는 돌려준다`() {
+        server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.CREATED))
 
         assertNull(client.triggerPipeline(request).queueItemId)
     }
 
     @Test
-    fun `Jenkins 오류나 네트워크 오류는 ERR-COMMON-07이다`() {
-        server.expect(requestTo("$BASE_URL/job/$JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.NOT_FOUND))
-        server.expect(requestTo("$BASE_URL/job/$JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.UNAUTHORIZED))
-        server.expect(requestTo("$BASE_URL/job/$JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR))
-        server.expect(requestTo("$BASE_URL/job/$JOB/buildWithParameters")).andRespond(withException(IOException("연결 실패")))
+    fun `대기열에 있으면 QUEUED다`() {
+        server.expect(path("/queue/api/json")).andRespond(json(queue(REQUEST_ID)))
 
-        repeat(4) { assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.triggerPipeline(request) } }
+        assertEquals(PipelineRun(PipelineStatus.QUEUED), client.findRun(APP_JOB, REQUEST_ID))
+        server.verify()
+    }
+
+    @Test
+    fun `진행 중인 앱 빌드는 IN_PROGRESS이고 첨부 파일을 읽지 않는다`() {
+        server.expect(path("/queue/api/json")).andRespond(json(queue("3-other")))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, null, inProgress = true))))
+
+        val run = checkNotNull(client.findRun(APP_JOB, REQUEST_ID))
+
+        assertEquals(PipelineStatus.IN_PROGRESS, run.status)
+        assertEquals(12, run.buildNumber)
+        assertEquals("main", run.gitRef)
+        assertTrue(OffsetDateTime.parse("2026-10-20T10:00:00+09:00").isEqual(run.startedAt))
+        assertNull(run.durationMs)
+        assertNull(run.report)
+        server.verify()
+    }
+
+    @Test
+    fun `끝난 앱 빌드는 결과와 첨부 파일의 단계별 결과를 돌려준다`() {
+        server.expect(path("/queue/api/json")).andRespond(json(queue()))
+        server
+            .expect(path("$APP_JOB_PATH/api/json"))
+            .andRespond(json(builds("allBuilds", build(13, "SUCCESS", requestId = "3-newer"), build(12, "FAILURE"))))
+        server.expect(path("$APP_JOB_PATH/12/artifact/pipeline-result.json")).andRespond(
+            json(
+                """
+                {
+                  "requestId": "$REQUEST_ID", "result": "FAILURE", "commitSha": "abc1234", "imageName": null,
+                  "stages": [
+                    {"name": "Verify", "status": "SUCCESS", "durationMs": 1000},
+                    {"name": "Build", "status": "FAILURE", "durationMs": 2000},
+                    {"name": "Test", "status": "NOT_RUN", "durationMs": null}
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val run = checkNotNull(client.findRun(APP_JOB, REQUEST_ID))
+
+        assertEquals(PipelineStatus.FAILED, run.status)
+        assertEquals(12, run.buildNumber)
+        assertEquals(9590, run.durationMs)
+        assertEquals(
+            PipelineReport(
+                commitSha = "abc1234",
+                stages =
+                    listOf(
+                        StageReport("Verify", StageStatus.SUCCESS, 1000),
+                        StageReport("Build", StageStatus.FAILURE, 2000),
+                        StageReport("Test", StageStatus.NOT_RUN, null),
+                    ),
+            ),
+            run.report,
+        )
+        server.verify()
+    }
+
+    @Test
+    fun `Jenkins 빌드 결과를 배포 상태로 바꾸고, 첨부 파일이 없으면 단계별 결과를 비워 둔다`() {
+        val expected =
+            mapOf(
+                "SUCCESS" to PipelineStatus.SUCCEEDED,
+                "UNSTABLE" to PipelineStatus.FAILED,
+                "ABORTED" to PipelineStatus.CANCELED,
+            )
+        expected.keys.forEach { result ->
+            server.expect(path("/queue/api/json")).andRespond(json(queue()))
+            server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, result))))
+            server.expect(path("$APP_JOB_PATH/12/artifact/pipeline-result.json")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        }
+
+        expected.forEach { (result, status) ->
+            val run = checkNotNull(client.findRun(APP_JOB, REQUEST_ID))
+
+            assertEquals(status, run.status, result)
+            assertNull(run.report)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `앱 Job이 아직 없으면 입구 Job에서 찾고, 실행 중이면 QUEUED이고 실패했으면 FAILED다`() {
+        val expected = listOf(build(5, null, inProgress = true) to PipelineStatus.QUEUED, build(5, "FAILURE") to PipelineStatus.FAILED)
+        expected.forEach { (dispatchBuild, _) ->
+            server.expect(path("/queue/api/json")).andRespond(json(queue()))
+            server.expect(path("$APP_JOB_PATH/api/json")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+            server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds", dispatchBuild)))
+        }
+
+        expected.forEach { (_, status) ->
+            val run = checkNotNull(client.findRun(APP_JOB, REQUEST_ID))
+
+            assertEquals(status, run.status)
+            assertNull(run.buildNumber)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `어디에도 없으면 null이다`() {
+        server.expect(path("/queue/api/json")).andRespond(json(queue()))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, "SUCCESS", requestId = "3-other"))))
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds")))
+
+        assertNull(client.findRun(APP_JOB, REQUEST_ID))
+        server.verify()
+    }
+
+    @Test
+    fun `Jenkins 오류나 네트워크 오류는 ERR-COMMON-07이다`() {
+        server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.UNAUTHORIZED))
+        server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withException(IOException("연결 실패")))
+        server.expect(path("/queue/api/json")).andRespond(withStatus(HttpStatus.FORBIDDEN))
+        server.expect(path("/queue/api/json")).andRespond(json(queue()))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR))
+
+        repeat(3) { assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.triggerPipeline(request) } }
+        repeat(2) { assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.findRun(APP_JOB, REQUEST_ID) } }
+        server.verify()
     }
 
     @Test
@@ -77,17 +198,37 @@ class RestJenkinsClientTest {
         val unconfigured = RestJenkinsClient(JenkinsProperties())
 
         assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { unconfigured.triggerPipeline(request) }
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { unconfigured.findRun(APP_JOB, REQUEST_ID) }
     }
 
-    private fun formValue(
-        request: MockClientHttpRequest,
-        name: String,
-    ): String? =
-        request.bodyAsString
-            .split('&')
-            .map { it.split('=', limit = 2) }
-            .firstOrNull { it[0] == name }
-            ?.let { URLDecoder.decode(it.getOrElse(1) { "" }, Charsets.UTF_8) }
+    /** 쿼리(tree)는 빼고 경로만 비교합니다. */
+    private fun path(expected: String) = RequestMatcher { assertEquals(expected, it.uri.path) }
+
+    private fun json(body: String) = withSuccess(body, MediaType.APPLICATION_JSON)
+
+    /** Jenkins는 빌드 파라미터를 actions 중 ParametersAction에 담고, 다른 action은 빈 객체로 줍니다. */
+    private fun parameters(requestId: String) =
+        """[{}, {"_class": "hudson.model.ParametersAction", "parameters": [
+             {"name": "REQUEST_ID", "value": "$requestId"}, {"name": "GIT_REF", "value": "main"}, {"name": "DRY_RUN", "value": false}
+           ]}]"""
+
+    private fun queue(vararg requestIds: String) =
+        """{"items": [${requestIds.mapIndexed { i, id -> """{"id": ${i + 1}, "actions": ${parameters(id)}}""" }.joinToString()}]}"""
+
+    private fun builds(
+        field: String,
+        vararg builds: String,
+    ) = """{"_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob", "$field": [${builds.joinToString()}]}"""
+
+    private fun build(
+        number: Int,
+        result: String?,
+        inProgress: Boolean = false,
+        requestId: String = REQUEST_ID,
+    ) = """
+        {"number": $number, "result": ${result?.let { "\"$it\"" }}, "inProgress": $inProgress,
+         "timestamp": 1792458000000, "duration": ${if (inProgress) 0 else 9590}, "actions": ${parameters(requestId)}}
+        """
 
     private fun assertErrorCode(
         expected: ErrorCode,
@@ -100,7 +241,11 @@ class RestJenkinsClientTest {
         const val BASE_URL = "https://jenkins.example.com"
         const val USERNAME = "gscode-platform"
         const val API_TOKEN = "test-api-token"
-        const val JOB = "gscode-pipeline"
+        const val DISPATCH_JOB = "gscode-dispatch"
+        const val APP_FOLDER = "apps"
+        const val APP_JOB = "oil-stock-3"
+        const val APP_JOB_PATH = "/job/$APP_FOLDER/job/$APP_JOB"
+        const val REQUEST_ID = "3-5f0c2a7e4b1d4a8e9a570d7f3c2b9e11"
         val BASIC_AUTH = "Basic " + Base64.getEncoder().encodeToString("$USERNAME:$API_TOKEN".toByteArray())
     }
 }

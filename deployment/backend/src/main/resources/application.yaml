@@ -43,7 +43,9 @@ gscode:
     base-url: ${JENKINS_BASE_URL:}
     username: ${JENKINS_USERNAME:gscode-platform}
     api-token: ${JENKINS_API_TOKEN:}
-    pipeline-job: ${JENKINS_PIPELINE_JOB:gscode-pipeline}
+    # 플랫폼이 실행하는 입구 Job과 앱 Job 폴더(infra/jenkins/jobs/apps.groovy). 입구 Job이 앱 Job을 만들고 실행합니다.
+    dispatch-job: ${JENKINS_DISPATCH_JOB:gscode-dispatch}
+    app-folder: ${JENKINS_APP_FOLDER:apps}
     # Jenkins가 웹훅(HOOK-01)을 보낼 때 X-GSCode-Webhook-Token 헤더에 담는 값. 비우면 웹훅을 모두 거절합니다.
     webhook-token: ${JENKINS_WEBHOOK_TOKEN:}
 

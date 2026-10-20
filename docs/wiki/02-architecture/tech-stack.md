@@ -16,7 +16,6 @@
 | Web Server | **Nginx** | 정적 파일 서빙, Reverse Proxy |
 | Backend | **Spring Boot + Kotlin** (Embedded Tomcat) | 플랫폼 API, 업무 로직. Kotlin이 기본이며 진행이 어려우면 Java도 허용(10/7 멘토링) |
 | API | **RESTful API**, Swagger(springdoc) | Frontend–Backend, 외부 시스템 연계 ([API 명세](api-spec.md)) |
-| 실시간 갱신 | SSE | 파이프라인 진행 상황 스트림(DEP-07) |
 | Database | **PostgreSQL 16** (Amazon RDS) | 서비스 데이터 저장 ([ERD](erd.md)) |
 | 데이터 접근 | Spring Data JPA (Hibernate) | 엔티티 매핑. `ddl-auto=validate`로 테이블과 엔티티가 맞는지만 검사 |
 | 스키마 관리 | `schema.sql` (Spring SQL init) | 앱 시작 시 DDL 실행. 마이그레이션 도구는 쓰지 않습니다 ([ops ADR-0001](../../../ops/backend/docs/adr/0001-schema-sql-instead-of-flyway.md)) |
