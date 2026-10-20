@@ -16,11 +16,12 @@ async function mountAt(path: string) {
 }
 
 describe('App', () => {
-  it('홈 경로에 들어오면 배포 승인 화면으로 이동한다', async () => {
+  it('홈 경로에 들어오면 회사 계정 로그인 화면으로 이동한다', async () => {
     const wrapper = await mountAt('/')
 
-    expect(router.currentRoute.value.name).toBe('approval-list')
-    expect(wrapper.find('h2').text()).toBe('배포 승인')
+    expect(router.currentRoute.value.name).toBe('auth')
+    expect(wrapper.find('h1').text()).toBe('개발 · 배포 · 운영 플랫폼')
+    wrapper.unmount()
   })
 
   it('대기 탭은 승인 대기 중인 요청을 오래 기다린 순서로 보여준다', async () => {
