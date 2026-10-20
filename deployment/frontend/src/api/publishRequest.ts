@@ -17,14 +17,13 @@ export interface PublishRequestDataSource {
 
 /**
  * 공개 요청에서 쓰겠다고 요청한 데이터 소스(DEP-14, APR-02). 승인자는 매번 요청된 데이터 소스 전부와 권한을 심사합니다.
- * isNew는 같은 앱의 직전 승인에서 승인되지 않았던(처음 공개면 모두) 데이터 소스, excluded는 승인자가 승인하며 제외한 데이터 소스입니다.
+ * isNew는 같은 앱의 직전 승인 요청에 없던(처음 공개면 모두) 데이터 소스입니다.
  */
 export interface RequestedDataSource extends PublishRequestDataSource {
   /** 테이블명 또는 버킷 */
   key: string | null
   permissions: DataSourcePermission[]
   isNew: boolean
-  excluded: boolean
 }
 
 /** 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05). 상태 값은 승인 화면과 같습니다. */

@@ -216,11 +216,7 @@ onMounted(load)
             <span v-if="detail.dataSources.length === 0">없음</span>
             <ul v-else class="flex flex-col gap-2" aria-label="요청한 데이터 소스">
               <li v-for="source in detail.dataSources" :key="source.dataSourceId">
-                <DataSourceSummary
-                  :data-source="source"
-                  :is-new="source.isNew"
-                  :excluded="source.excluded"
-                />
+                <DataSourceSummary :data-source="source" :is-new="source.isNew" />
               </li>
             </ul>
           </dd>

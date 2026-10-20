@@ -31,7 +31,6 @@ const PENDING: PublishRequestDetail = {
       key: 'mart.sales_daily',
       permissions: ['READ'],
       isNew: false,
-      excluded: false,
     },
     {
       dataSourceId: 2,
@@ -40,7 +39,6 @@ const PENDING: PublishRequestDetail = {
       key: 'ops.stock',
       permissions: ['READ', 'UPDATE'],
       isNew: true,
-      excluded: false,
     },
   ],
   requester: { memberId: 11, name: '홍길동' },
@@ -187,17 +185,13 @@ describe('PublishRequestStatusView', () => {
     expect(buttonByText(wrapper, '요청 취소').exists()).toBe(true)
   })
 
-  it('요청한 데이터 소스의 신규·쓰기 권한과 승인자가 제외한 데이터 소스를 보여준다', async () => {
+  it('요청한 데이터 소스의 종류·권한과 신규·쓰기 권한을 보여준다', async () => {
     const approved: PublishRequestDetail = {
       ...PENDING,
       status: 'APPROVED',
       reviewer: { memberId: 2, name: '김승인' },
-      reviewerComment: '재고 쓰기는 이번에 허용하지 않습니다.',
+      reviewerComment: '확인했습니다.',
       closedAt: '2026-10-13T12:00:00+09:00',
-      dataSources: PENDING.dataSources.map((source) => ({
-        ...source,
-        excluded: source.dataSourceId === 2,
-      })),
     }
     const wrapper = await mountStatus(
       vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: approved })),
@@ -209,7 +203,6 @@ describe('PublishRequestStatusView', () => {
     expect(items[0]!.text()).toContain('Athena 테이블 · mart.sales_daily · 읽기')
     expect(items[1]!.text()).toContain('신규')
     expect(items[1]!.text()).toContain('쓰기 권한')
-    expect(items[1]!.text()).toContain('제외')
   })
 
   it('없는 요청이면 찾을 수 없다고 알린다', async () => {

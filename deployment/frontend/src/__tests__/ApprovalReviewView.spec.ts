@@ -31,7 +31,6 @@ const PENDING: ApprovalDetail = {
       key: 'mart.sales_daily',
       permissions: ['READ'],
       isNew: false,
-      excluded: false,
     },
     {
       dataSourceId: 2,
@@ -40,7 +39,6 @@ const PENDING: ApprovalDetail = {
       key: 'ops.stock',
       permissions: ['READ', 'UPDATE'],
       isNew: true,
-      excluded: false,
     },
   ],
   status: 'PENDING',
@@ -110,11 +108,6 @@ function buttonByText(wrapper: Awaited<ReturnType<typeof mountReview>>, text: st
   return button
 }
 
-function postBody(fetchMock: ReturnType<typeof stubApi>) {
-  const call = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
-  return JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>
-}
-
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -138,7 +131,6 @@ describe('ApprovalReviewView', () => {
     expect(items[1]!.text()).toContain('신규')
     expect(items[1]!.text()).toContain('쓰기 권한')
     expect(items[1]!.text()).toContain('공용 PostgreSQL · ops.stock · 읽기 · 수정')
-    expect(wrapper.find('#review-data-source-2').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('a[href="https://sales-dashboard-dev.gscode.co.kr"]').exists()).toBe(true)
   })
 
@@ -190,58 +182,6 @@ describe('ApprovalReviewView', () => {
       expect.objectContaining({ body: '{}' }),
     )
     expect(wrapper.text()).toContain('의견 없음')
-  })
-
-  it('데이터 소스를 제외해 승인하려면 의견이 있어야 하고, 제외한 데이터 소스를 함께 보낸다', async () => {
-    const decided = result({ reviewerComment: '재고 쓰기는 허용하지 않습니다.' })
-    const approved: ApprovalDetail = {
-      ...PENDING,
-      ...decided,
-      dataSources: PENDING.dataSources.map((source) => ({
-        ...source,
-        excluded: source.dataSourceId === 2,
-      })),
-    }
-    const fetchMock = stubApi([PENDING, approved], jsonResponse(200, { data: decided }))
-    const wrapper = await mountReview()
-
-    await wrapper.find('#review-data-source-2').trigger('click')
-    expect(wrapper.find('#review-data-source-2').attributes('aria-checked')).toBe('false')
-    expect(wrapper.findAll('ul[aria-label="요청된 데이터 소스"] li')[1]!.text()).toContain('제외')
-    await buttonByText(wrapper, '승인').trigger('click')
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('[role=alert]').text()).toBe(
-      '데이터 소스를 제외하고 승인하려면 의견을 적어야 합니다.',
-    )
-
-    await wrapper.find('textarea').setValue('재고 쓰기는 허용하지 않습니다.')
-    await buttonByText(wrapper, '승인').trigger('click')
-    await flushPromises()
-
-    expect(postBody(fetchMock)).toEqual({
-      reason: '재고 쓰기는 허용하지 않습니다.',
-      excludedDataSourceIds: [2],
-    })
-    // 판정 뒤 다시 불러온 상세의 제외 표시를 보여 줍니다.
-    expect(wrapper.find('#review-data-source-2').exists()).toBe(false)
-    expect(wrapper.findAll('ul[aria-label="요청된 데이터 소스"] li')[1]!.text()).toContain('제외')
-  })
-
-  it('반려할 때는 체크를 풀어 둔 데이터 소스를 보내지 않는다', async () => {
-    const decided = result({ status: 'REJECTED', reviewerComment: '다시 확인해 주세요.' })
-    const fetchMock = stubApi(
-      [PENDING, { ...PENDING, ...decided }],
-      jsonResponse(200, { data: decided }),
-    )
-    const wrapper = await mountReview()
-
-    await wrapper.find('#review-data-source-2').trigger('click')
-    await wrapper.find('textarea').setValue('다시 확인해 주세요.')
-    await buttonByText(wrapper, '반려').trigger('click')
-    await flushPromises()
-
-    expect(postBody(fetchMock)).toEqual({ reason: '다시 확인해 주세요.' })
   })
 
   it('다른 승인자가 먼저 판정했으면(409) 상세를 다시 불러와 그 판정을 보여준다', async () => {
