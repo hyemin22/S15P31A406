@@ -2,27 +2,27 @@
 
 2026-10-20 · [운영 관리 기능 명세서 v0.7](운영관리_기능명세서_v0.7.md) 기준
 
-운영 관리 기능 명세서 v0.7을 구현하는 API 16개입니다. 팀 API 명세의 OPS·LC ID를 이어쓰고, 새 API는 뒤 번호를 붙였습니다. 경로와 식별자는 기능 명세서를 따라 `/admin/apps`·`appId`로 썼고, 팀 명세(`/services`·`projectId`)와 하나로 맞출지는 미결 2입니다.
+운영 관리 기능 명세서 v0.7을 구현하는 API 16개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
 
-v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
+v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
 ## 공통 규칙
 
 | 항목 | 규칙 |
 | --- | --- |
-| 기본 경로 | `/api/v1`. 관리자·승인자 전용은 `/api/v1/admin/apps/**`, 담당자도 쓰는 API는 `/api/v1/apps/{appId}/**` |
+| 기본 경로 | `/api/v1`. 팀 백엔드 API 규칙대로 앱 단위 API는 `/api/v1/services/{projectId}/...`, 관리 화면 전용 조회와 관리 작업은 `/api/v1/admin/services/...`. 같은 경로라도 메서드마다 권한이 다르므로 권한은 아래 목록의 권한 칸을 따름 |
 | 인증 | SSO 후 발급된 플랫폼 JWT(ADR 0008) 또는 개인 액세스 토큰을 `Authorization: Bearer`로 전달. MCP 도구는 개인 액세스 토큰 |
 | 권한 표기 | 관리자(`ADMIN`) · 승인자(`REVIEWER`) · 담당자(그 앱의 `owner_id`) |
 | 성공 응답 | 단건 `{ "data": {…} }`, 페이징 목록 `{ "data": […], "page": 1, "totalCount": 42 }`(`page`는 1부터, `size` 기본 20 · 최대 100) |
 | 오류 응답 | `{ "error": { "code", "message", "traceId", "fields"? } }`. `fields`는 검증 실패에만 |
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
-| 비동기 작업 | 종료·재시작·보관·복구는 `*_STARTED`를 기록하고 곧바로 202. 진행·결과는 OPS-10 상세의 `currentOperation`·`lastOperation`으로 확인 |
+| 비동기 작업 | 중지·재시작·보관·복구는 `*_STARTED`를 기록하고 곧바로 202. 진행·결과는 OPS-10 상세의 `currentOperation`·`lastOperation`으로 확인 |
 | 다른 작업 진행 중 | 같은 앱에 작업이 진행 중이면 모든 쓰기 API가 409 `ERR-SVC-01` |
 
 **202 응답 본문** (OPS-06, OPS-07, LC-03, LC-04 공통)
 
 ```json
-{ "data": { "appId": 12, "operation": "STOP", "status": "IN_PROGRESS", "eventId": 341, "startedAt": "2026-10-19T14:02:11+09:00" } }
+{ "data": { "projectId": 12, "operation": "STOP", "status": "IN_PROGRESS", "eventId": 341, "startedAt": "2026-10-19T14:02:11+09:00" } }
 ```
 
 ### 열거형
@@ -44,26 +44,26 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 | ID | 이름 | Method | URL | 권한 | 기능 명세 | 비고 |
 | --- | --- | --- | --- | --- | --- | --- |
-| OPS-09 | 운영 현황 요약 | GET | `/api/v1/admin/apps/summary` | 관리자, 승인자 | 9.1.1 | 신규 |
-| OPS-01 | 앱 목록 | GET | `/api/v1/admin/apps?status=&type=&reviewing=&inactive=&health=&ownerId=&department=&keyword=&sort=&page=&size=` | 관리자, 승인자 | 9.1.2 | 필터 확장 |
-| OPS-10 | 앱 상세 | GET | `/api/v1/admin/apps/{appId}` | 관리자, 승인자 | 9.1.3 | 신규 |
-| OPS-11 | 처리 이력 | GET | `/api/v1/admin/apps/{appId}/events?page=&size=` | 관리자, 승인자 | 9.1.3 | 신규 |
-| OPS-02 | 헬스 조회 | GET | `/api/v1/apps/{appId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
-| OPS-03 | CPU·메모리 | GET | `/api/v1/admin/apps/{appId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 컨테이너 앱만 |
-| OPS-04 | 오류 | GET | `/api/v1/apps/{appId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
-| OPS-05 | 활용도 | GET | `/api/v1/admin/apps/{appId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | ClickHouse |
-| OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/apps/{appId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
-| OPS-06 | 수동 종료 | POST | `/api/v1/admin/apps/{appId}/stop` | 관리자 | 9.3.11 | 202 |
-| OPS-07 | 재시작 | POST | `/api/v1/admin/apps/{appId}/restart` | 관리자 | 9.3.10 | 202 |
-| LC-03 | 수동 보관 | POST | `/api/v1/admin/apps/{appId}/archive` | 관리자 | 9.3.11 | 202. 기존 "생명주기 전환" 재정의 |
-| LC-04 | 보관 복구 | POST | `/api/v1/admin/apps/{appId}/restore` | 관리자 | 9.3.12 | 202 |
-| LC-01 | 정리 현황 | GET | `/api/v1/admin/apps/lifecycle?stage=&page=&size=` | 관리자, 승인자 | 9.3.13 | 단계 파라미터 추가 |
-| LC-02 | 사용 기간 연장 | POST | `/api/v1/apps/{appId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
-| LC-05 | 연장 화면 조회 | GET | `/api/v1/apps/{appId}/extension` | 담당자, 관리자 | 9.3.4 | 신규. 연장 화면용 |
+| OPS-09 | 운영 현황 요약 | GET | `/api/v1/admin/services/summary` | 관리자, 승인자 | 9.1.1 | 신규 |
+| OPS-01 | 앱 목록 | GET | `/api/v1/admin/services?status=&type=&reviewing=&inactive=&health=&ownerId=&department=&keyword=&sort=&page=&size=` | 관리자, 승인자 | 9.1.2 | 필터 확장 |
+| OPS-10 | 앱 상세 | GET | `/api/v1/admin/services/{projectId}` | 관리자, 승인자 | 9.1.3 | 신규 |
+| OPS-11 | 처리 이력 | GET | `/api/v1/admin/services/{projectId}/events?page=&size=` | 관리자, 승인자 | 9.1.3 | 신규 |
+| OPS-02 | 헬스 조회 | GET | `/api/v1/services/{projectId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
+| OPS-03 | CPU·메모리 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 컨테이너 앱만 |
+| OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
+| OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | ClickHouse |
+| OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
+| OPS-06 | 수동 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
+| OPS-07 | 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | 202 |
+| LC-03 | 수동 보관 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 9.3.11 | 202. 팀 명세의 "생명주기 전환"을 `ARCHIVE`만 받도록 좁힘 |
+| LC-04 | 보관 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 9.3.12 | 202 |
+| LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자, 승인자 | 9.3.13 | 단계(`stage`)별 조회 |
+| LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
+| LC-05 | 연장 화면 조회 | GET | `/api/v1/services/{projectId}/extension` | 담당자, 관리자 | 9.3.4 | 신규. 연장 화면용 |
 
-- **구현하지 않는 팀 명세 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 범위 제외입니다. 호출하면 501 `ERR-COMMON-06`.
-- **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{appId}`는 숫자만 받습니다.
-- **API가 아닌 기능**: 헬스체크(30초), 접속 집계(00:10), 정리 배치(00:30)의 알림·자동 종료·보관·폐기는 리더가 실행하는 내부 작업이라 API가 없습니다. 폐기는 수동 API도 없습니다.
+- **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
+- **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{projectId}`는 숫자만 받습니다.
+- **API가 아닌 기능**: 헬스체크(30초), 접속 집계(00:10), 정리 배치(00:30)의 알림·자동 중지·보관·폐기는 리더가 실행하는 내부 작업이라 API가 없습니다. 폐기는 수동 API도 없습니다.
 
 ## 관측 API
 
@@ -71,7 +71,7 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-09 운영 현황 요약
 
-`GET /api/v1/admin/apps/summary` · 카드 5개의 앱 개수와 자동 정리 중단 여부. 30초마다 호출합니다.
+`GET /api/v1/admin/services/summary` · 카드 5개의 앱 개수와 자동 정리 중단 여부. 30초마다 호출합니다.
 
 ```json
 { "data": {
@@ -86,11 +86,11 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 ```
 
 - `total` = `DISPOSED` 제외 = `running.count` + `inactive` + `stopped.count`. `unhealthy.count`는 가동·비활성 앱 중 앱 단위 헬스가 `UNHEALTHY`인 앱 수, `unhealthy.unknown`은 `UNKNOWN`인 앱 수(`STARTING`·`NOT_APPLICABLE` 제외).
-- `lifecycleHalted.halted`가 `true`면 최근 30일에 미집계일이 있어 현업자 알림·자동 종료를 건너뛰는 중입니다(기능 명세 0.5). `false`면 `unaggregatedDates`는 빈 배열.
+- `lifecycleHalted.halted`가 `true`면 최근 30일에 미집계일이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5). `false`면 `unaggregatedDates`는 빈 배열.
 
 ### OPS-01 앱 목록
 
-`GET /api/v1/admin/apps`
+`GET /api/v1/admin/services`
 
 | 쿼리 | 값 | 기본 |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ```json
 { "data": [ {
-  "appId": 12, "name": "데이터 API", "type": "FE_BE", "status": "OPERATING", "reviewing": false,
+  "projectId": 12, "name": "데이터 API", "type": "FE_BE", "status": "OPERATING", "reviewing": false,
   "inactive": { "detectedOn": "2026-10-12", "notifiedOn": "2026-10-13", "respondUntil": "2026-10-20", "daysLeft": 1 },
   "currentOperation": null,
   "appHealth": "UNHEALTHY",
@@ -126,11 +126,11 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-10 앱 상세
 
-`GET /api/v1/admin/apps/{appId}`
+`GET /api/v1/admin/services/{projectId}`
 
 ```json
 { "data": {
-  "appId": 12, "name": "데이터 API", "type": "FE_BE", "status": "STOPPED", "reviewing": false,
+  "projectId": 12, "name": "데이터 API", "type": "FE_BE", "status": "STOPPED", "reviewing": false,
   "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false },
   "domain": "data-api", "repoUrl": "gscode/data-api",
   "template": { "templateId": 2, "name": "fullstack" },
@@ -160,7 +160,7 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-11 처리 이력
 
-`GET /api/v1/admin/apps/{appId}/events?page=&size=` · 최신순 페이징.
+`GET /api/v1/admin/services/{projectId}/events?page=&size=` · 최신순 페이징.
 
 ```json
 { "data": [ { "eventId": 341, "type": "STOPPED", "actor": { "memberId": 1, "name": "박관리" }, "detail": "사유: 미사용 · 백업 backup/12/20261019003105.dump", "respondUntil": null, "createdAt": "2026-10-19T00:31:12+09:00" } ], "page": 1, "totalCount": 6 }
@@ -170,11 +170,11 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-02 헬스 조회
 
-`GET /api/v1/apps/{appId}/health` · 관리자·승인자·담당자. MCP `get_service_health`가 같은 응답을 씁니다.
+`GET /api/v1/services/{projectId}/health` · 관리자·승인자·담당자. MCP `get_service_health`가 같은 응답을 씁니다.
 
 ```json
 { "data": {
-  "appId": 12, "type": "FE_BE", "appHealth": "UNHEALTHY",
+  "projectId": 12, "type": "FE_BE", "appHealth": "UNHEALTHY",
   "environments": [ { "env": "PROD", "health": "UNHEALTHY", "consecutiveFailures": 4, "lastCheckedAt": "2026-10-19T14:02:00+09:00", "lastHealthyAt": "2026-10-19T13:59:30+09:00", "changedAt": "2026-10-19T14:00:30+09:00", "startingUntil": null } ]
 } }
 ```
@@ -184,7 +184,7 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-03 CPU·메모리
 
-`GET /api/v1/admin/apps/{appId}/metrics?env=PROD&range=24h` · 컨테이너 앱(`FE_ONLY`·`FE_BE`·`FE_BE_DB`)만. `env` 필수(`DEV`·`PROD`), `range`는 `1h`·`24h`·`7d`(기본 `24h`, 점 간격 1분·5분·30분).
+`GET /api/v1/services/{projectId}/metrics?env=PROD&range=24h` · 컨테이너 앱(`FE_ONLY`·`FE_BE`·`FE_BE_DB`)만. `env` 필수(`DEV`·`PROD`), `range`는 `1h`·`24h`·`7d`(기본 `24h`, 점 간격 1분·5분·30분).
 
 ```json
 { "data": { "env": "PROD", "range": "24h", "limits": { "cpuMillicores": 500, "memoryMiB": 512 },
@@ -196,7 +196,7 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-04 오류
 
-`GET /api/v1/apps/{appId}/errors?env=PROD&range=24h` · 관리자·승인자·담당자, 파라미터는 OPS-03과 같음(정적 앱도 조회 가능). MCP `get_service_errors`.
+`GET /api/v1/services/{projectId}/errors?env=PROD&range=24h` · 관리자·승인자·담당자, 파라미터는 OPS-03과 같음(정적 앱도 조회 가능). MCP `get_service_errors`.
 
 ```json
 { "data": { "env": "PROD", "range": "24h", "total5xx": 1356,
@@ -211,7 +211,7 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-05 활용도
 
-`GET /api/v1/admin/apps/{appId}/usage?range=30d` · ClickHouse 접속 이벤트에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
+`GET /api/v1/services/{projectId}/usage?range=30d` · ClickHouse 접속 이벤트에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
 
 ```json
 { "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T23:59:59+09:00", "totalVisits": 4210, "totalUsers": 133,
@@ -223,11 +223,11 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### OPS-12 담당 현업자 변경
 
-`PATCH /api/v1/admin/apps/{appId}/owner` · 관리자. 화면은 후보를 USER-02(`/api/v1/users?keyword=`)로 검색합니다.
+`PATCH /api/v1/admin/services/{projectId}/owner` · 관리자. 화면은 후보를 USER-02(`/api/v1/users?keyword=`)로 검색합니다.
 
 ```json
 요청  { "ownerId": 21 }
-응답  { "data": { "appId": 12, "owner": { "memberId": 21, "name": "김철수", "employeeNo": "B54321", "department": null, "retired": false } } }
+응답  { "data": { "projectId": 12, "owner": { "memberId": 21, "name": "김철수", "employeeNo": "B54321", "department": null, "retired": false } } }
 ```
 
 - 서버는 앱 행 잠금 안에서 상태·진행 중 작업을 확인하고 배포 플랫폼 PROJ-06을 호출한 뒤 `OWNER_CHANGED`를 기록하고 알림을 보냅니다.
@@ -239,53 +239,53 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 | API | 전제 상태 | 본문 | 성공 시 상태 | 실패 시 |
 | --- | --- | --- | --- | --- |
-| OPS-06 수동 종료 | `DEVELOPING`·`OPERATING` | `{ "reason" }` 필수, 1~500자 | `STOPPED` | 상태 유지, `STOP_FAILED` |
+| OPS-06 수동 중지 | `DEVELOPING`·`OPERATING` | `{ "reason" }` 필수, 1~500자 | `STOPPED` | 상태 유지, `STOP_FAILED` |
 | OPS-07 재시작 | `STOPPED` | 없음 | `OPERATING` 또는 `DEVELOPING` | `STOPPED` 유지, `RESTART_FAILED` |
-| LC-03 수동 보관 | `STOPPED` | `{ "reason" }` 필수, 1~500자 | `ARCHIVED` | `STOPPED` 유지, `ARCHIVE_FAILED` |
+| LC-03 수동 보관 | `STOPPED` | `{ "action": "ARCHIVE", "reason" }`, `reason` 필수 1~500자 | `ARCHIVED` | `STOPPED` 유지, `ARCHIVE_FAILED` |
 | LC-04 보관 복구 | `ARCHIVED` | 없음 | `OPERATING` 또는 `DEVELOPING` | `ARCHIVED` 유지, `RESTORE_FAILED` |
 
 - 네 API 공통 오류: 전제 상태가 아니거나 진행 중 409 `ERR-SVC-01`, `reason` 누락·500자 초과 400 `ERR-COMMON-01`, 승인자 403 `ERR-COMMON-03`.
-- OPS-06은 심사 중이면 종료 절차 첫 단계에서 배포 플랫폼 반려 API를 호출합니다. 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
+- OPS-06은 심사 중이면 중지 절차 첫 단계에서 배포 플랫폼 반려 API를 호출합니다. 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
 - `failedStep` 값(기능 명세 9.3.6~9.3.12):
 
 | 작업 | 실패 단계 |
 | --- | --- |
-| 종료 | `REJECT_REVIEW` · `PRECHECK` · `STOP_SERVING` · `BACKUP` · `CONFIRM_TARGET` |
+| 중지 | `REJECT_REVIEW` · `PRECHECK` · `STOP_SERVING` · `BACKUP` · `CONFIRM_TARGET` |
 | 재시작 | `RESUME_EXECUTION` · `STARTUP_TIMEOUT` · `RESUME_SERVING` |
 | 보관 | `DELETE_RESOURCES` |
 | 복구 | `REDEPLOY` · `STARTUP_TIMEOUT` · `RESUME_SERVING` |
 | 폐기 | `DELETE_DATA` · `TAG_BACKUP` |
 
-- 종료의 실행 중지·권한 회수, 재시작·복구의 권한 재부여가 실패하면 `FAILED`가 아니라 `IN_PROGRESS`로 남아 그 단계부터 재시도합니다.
+- 중지 절차의 실행 정지·권한 회수, 재시작·복구의 권한 재부여가 실패하면 `FAILED`가 아니라 `IN_PROGRESS`로 남아 그 단계부터 재시도합니다.
 
-### OPS-06 수동 종료
+### OPS-06 수동 중지
 
-`POST /api/v1/admin/apps/{appId}/stop`
+`POST /api/v1/services/{projectId}/stop`
 
 ```json
-요청  { "reason": "사용 부서 요청으로 종료" }
-응답  202 { "data": { "appId": 12, "operation": "STOP", "status": "IN_PROGRESS", "eventId": 341, "startedAt": "2026-10-19T14:02:11+09:00" } }
+요청  { "reason": "사용 부서 요청으로 중지" }
+응답  202 { "data": { "projectId": 12, "operation": "STOP", "status": "IN_PROGRESS", "eventId": 341, "startedAt": "2026-10-19T14:02:11+09:00" } }
 ```
 
 ### OPS-07 재시작
 
-`POST /api/v1/admin/apps/{appId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 컨테이너 앱은 실행 재개 → 기동 확인 → 서빙 재개, 정적 앱은 서빙 재개 → 접근성 확인입니다. 기동 유예 5분을 포함해 완료까지 최대 약 5분 10초 걸립니다.
+`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 컨테이너 앱은 실행 재개 → 기동 확인 → 서빙 재개, 정적 앱은 서빙 재개 → 접근성 확인입니다. 기동 유예 5분을 포함해 완료까지 최대 약 5분 10초 걸립니다.
 
 ### LC-03 수동 보관
 
-`POST /api/v1/admin/apps/{appId}/archive` · 본문 `{ "reason" }`. 팀 API 명세의 LC-03("서비스 생명주기 전환", body `action: STOP/ARCHIVE/DISPOSE`)을 이 API로 바꿉니다. STOP은 OPS-06, DISPOSE는 수동 API가 없습니다.
+`POST /api/v1/admin/services/{projectId}/lifecycle` · 본문 `{ "action": "ARCHIVE", "reason" }`. 팀 API 명세의 LC-03("서비스 생명주기 전환", `action: STOP/ARCHIVE/DISPOSE`)과 같은 경로이지만 `ARCHIVE`만 받습니다. 중지는 OPS-06을 쓰고, 폐기는 수동 API가 없습니다. `STOP`·`DISPOSE`는 400 `ERR-COMMON-01`.
 
 ### LC-04 보관 복구
 
-`POST /api/v1/admin/apps/{appId}/restore` · 본문 없음. 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다.
+`POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다.
 
 ### LC-01 정리 현황
 
-`GET /api/v1/admin/apps/lifecycle?stage=INACTIVE&page=1&size=20` · `stage`는 `INACTIVE`·`STOPPED`·`ARCHIVED`·`DISPOSED`(기본 `INACTIVE`).
+`GET /api/v1/admin/services/lifecycle?stage=INACTIVE&page=1&size=20` · `stage`는 `INACTIVE`·`STOPPED`·`ARCHIVED`·`DISPOSED`(기본 `INACTIVE`).
 
 ```json
 { "data": [ {
-  "appId": 12, "name": "Legacy API", "type": "FE_BE", "environments": ["PROD"],
+  "projectId": 12, "name": "Legacy API", "type": "FE_BE", "environments": ["PROD"],
   "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false },
   "enteredOn": "2026-10-06", "notifiedOn": "2026-10-06", "nextStageOn": "2026-10-13", "daysLeft": 0,
   "currentOperation": null, "lastOperationFailed": false, "autoStopHalted": false
@@ -298,29 +298,29 @@ v0.6에서 바뀐 점: 앱 타입(`type`) 필드·필터 추가, 정적 앱의 �
 
 ### LC-02 사용 기간 연장
 
-`POST /api/v1/apps/{appId}/extend` · 담당자(자기 앱이 비활성일 때), 관리자(가동 중인 모든 앱). 본문 없음.
+`POST /api/v1/services/{projectId}/extend` · 담당자(자기 앱이 비활성일 때), 관리자(가동 중인 모든 앱). 본문 없음.
 
 ```json
-응답  200 { "data": { "appId": 12, "expiresAt": "2027-01-17T14:02:11+09:00" } }
+응답  200 { "data": { "projectId": 12, "expiresAt": "2027-01-17T14:02:11+09:00" } }
 ```
 
-- 앱 행 잠금 안에서 처리하므로 00:30 배치와 겹쳐도 하나만 성공합니다. 자동 종료가 이미 시작됐으면 409입니다.
+- 앱 행 잠금 안에서 처리하므로 00:30 배치와 겹쳐도 하나만 성공합니다. 자동 중지가 이미 시작됐으면 409입니다.
 - 오류: 가동 상태가 아니거나 진행 중 409 `ERR-SVC-01`, 담당자인데 비활성이 아니면 409 `ERR-SVC-02`, 담당자·관리자가 아니면 403 `ERR-COMMON-03`.
 
 ### LC-05 연장 화면 조회
 
-`GET /api/v1/apps/{appId}/extension` · 담당자·관리자. 알림 링크로 연 화면이 버튼과 안내 문구를 고르는 데 씁니다.
+`GET /api/v1/services/{projectId}/extension` · 담당자·관리자. 알림 링크로 연 화면이 버튼과 안내 문구를 고르는 데 씁니다.
 
 ```json
 { "data": {
-  "appId": 12, "name": "Legacy API", "status": "OPERATING",
+  "projectId": 12, "name": "Legacy API", "status": "OPERATING",
   "lastAccessedAt": "2026-09-01T23:59:59+09:00", "respondUntil": "2026-10-13", "expiresAt": null,
   "extendable": false, "blockedReason": "STOPPING",
   "adminContact": "IT운영팀 · Teams 가이드 채널"
 } }
 ```
 
-- `blockedReason`: `null`(연장 가능) · `NOT_INACTIVE`(아직 비활성 아님, 담당자 요청일 때만) · `STOPPING`(종료 진행 중) · `STOPPED`(종료됨, 관리자에게 재시작 요청) · `OTHER_OPERATION`(다른 작업 진행 중). `STOPPED`는 `ARCHIVED`·`DISPOSED`도 포함합니다.
+- `blockedReason`: `null`(연장 가능) · `NOT_INACTIVE`(아직 비활성 아님, 담당자 요청일 때만) · `STOPPING`(중지 진행 중) · `STOPPED`(중지됨, 관리자에게 재시작 요청) · `OTHER_OPERATION`(다른 작업 진행 중). `STOPPED`는 `ARCHIVED`·`DISPOSED`도 포함합니다.
 - `adminContact`는 서버 설정값입니다. 사내 주소·계정을 넣지 않습니다.
 
 ## 오류 코드
@@ -346,13 +346,13 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 회원 검색 | USER-02 있음 | OPS-12 화면 | 퇴사자 제외 쿼리(`status=ACTIVE`) 추가 |
 | 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용 |
 | 날짜별 개발 배포 앱 | **없음**(DEP-11은 앱별 조회) | 00:10 접속 집계 | `GET /internal/deployments/dev?date=2026-10-18` → `projectId` 목록 |
-| 심사 반려 | **없음**(APR에는 승인·보완 요청만) | 종료 2단계 | `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }` |
-| 서빙 전환 | **없음** | 종료 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌 |
-| 실행 중지·재개 | **없음** | 종료 6단계, 재시작 | `PUT /internal/projects/{projectId}/execution` `{ env, replicas }` → 응답에 이전 `replicas` |
+| 심사 반려 | **없음**(APR에는 승인·보완 요청만) | 중지 2단계 | `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }` |
+| 서빙 전환 | **없음** | 중지 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌 |
+| 실행 정지·재개 | **없음** | 중지 6단계, 재시작 | `PUT /internal/projects/{projectId}/execution` `{ env, replicas }` → 응답에 이전 `replicas` |
 | 런타임 상태 조회 | **없음** | 정합화 | `GET /internal/projects/{projectId}/runtime` → 환경별 `serving`·`replicas` |
 | 자원 제거 | **없음** | 보관 | `DELETE /internal/projects/{projectId}/resources?env=` (컨테이너 실행 자원 또는 S3 정적 파일. 데이터 볼륨·설정은 남김) |
 | 재배포 | **없음** | 복구 | `POST /internal/projects/{projectId}/redeploy` `{ env }` (보존된 이미지·아티팩트·설정으로) |
-| 앱 백업 실행 | **없음** | `FE_BE_DB` 종료 5단계 | `POST /internal/projects/{projectId}/backups` `{ env }` → `{ backupKey }` (미결 13) |
+| 앱 백업 실행 | **없음** | `FE_BE_DB` 중지 5단계 | `POST /internal/projects/{projectId}/backups` `{ env }` → `{ backupKey }` (미결 13) |
 | 데이터 볼륨·설정 삭제 | **없음** | 폐기 | `DELETE /internal/projects/{projectId}/data-volume`, `DELETE /internal/projects/{projectId}/config` |
 | 배포 거부 규칙 | 없음 | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01·DEP-02를 409 `ERR-SVC-01`로 거부 |
 
@@ -360,34 +360,38 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 
 ## 팀 문서와 맞출 점
 
-v0.6에서 찾은 10개 중 6개(404 오류 코드, 활용도 `env`, 집계 성공 기록, 자동 정리 중단 표시, 권한 재부여 실패, 확인 불가 단위)는 기능 명세서 v0.7에 반영했습니다. 남은 것과 새로 생긴 것입니다.
+팀 문서(`docs/wiki`)는 아직 이 명세를 반영하지 않았습니다. 반영 전까지 ops 구현은 이 문서를 따릅니다.
 
-| # | 내용 | 고칠 곳 |
+### 협의 사항
+
+팀 합의가 필요한 것만 모았고, 각 행에는 이 명세가 제안하는 안 하나만 적습니다. 합의되면 "고칠 곳"을 고치고 행을 지웁니다.
+
+| # | 사안 | 제안 | 근거 | 고칠 곳 |
+| --- | --- | --- | --- | --- |
+| 1 | 보관(`ARCHIVED`) 때 데이터 | 데이터(앱 전용 테이블·데이터 볼륨)와 설정·이미지를 남기고 실행 자원만 지움. 데이터는 폐기 때 지움. 보관 복구(LC-04)는 재배포만 하고 백업에서 되살리지 않음 | 복구가 백업 복원 실패에 막히지 않음. 30일 보관 동안의 저장 비용은 작음 | 팀 ERD `ARCHIVED` 설명, 팀 기능 명세 #127, 팀 API LC-04 |
+| 2 | 복구 대상 | 중지(`STOPPED`)는 OPS-07 재시작, 보관(`ARCHIVED`)은 LC-04 복구로 나눔 | 두 상태는 남은 자원이 달라 절차가 다름 | 팀 API LC-04 |
+| 3 | 사용 기간 연장 | 1회에 90일, 횟수 제한 없음. 담당자는 자기 앱이 비활성일 때, 관리자는 언제든 대리 연장(LC-02·LC-05) | 담당자 부재(휴가·퇴사) 때 관리자가 정리를 막을 수 있어야 함 | 팀 API LC-02 권한, 팀 기능 명세 #135 |
+| 4 | 비활성 기준 | 실사용자 접속이 30일 없고 연장 기한도 지난 가동 앱. 관리자·승인자 접속과 헬스체크는 빼고, 심사 중인 앱은 판정에서 뺌(기능 명세 0.2) | 운영자가 확인차 접속해도 비활성이 풀리지 않아야 함 | 팀 용어집 "비활성 서비스" |
+| 5 | 수동 전환(LC-03) | `ARCHIVE`만 받고 `reason` 필수. 중지는 OPS-06, 폐기는 배치만 | 되돌릴 수 없는 폐기를 사람 손 한 번으로 하지 않음 | 팀 API LC-03 |
+| 6 | 조회 권한 | 승인자는 운영 화면 전체를 읽기 전용으로 봄(OPS-01·09·10·11, LC-01). 담당자는 자기 앱의 헬스·오류(OPS-02·04)만 봄 | 승인자가 심사 때 운영 상태를 참고함. 담당자 권한은 기능 명세 0.6 | 팀 API OPS-01~05 권한 |
+| 7 | 리소스 한도(#121)·감사 로그(#120) | 요구사항 목록에는 선택으로 두고 이번 범위에서 구현하지 않음(501). ops 행위 기록은 `lifecycle_event` | 한도 변경은 GitOps 값 변경이라 배포 플랫폼 소관 | 팀 API OPS-08·AUDIT-01 비고 |
+| 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 10개와 배포 거부 규칙을 배포 플랫폼 명세에 넣음. 반려 API 포함 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 프로젝트 계획서 Req 6도 "승인 또는 반려" | 배포 플랫폼 명세(기능 명세 미결 11) |
+| 9 | 서비스 간 인증 | ops → 배포 플랫폼 내부 호출은 내부 전용 클라이언트 자격으로 인증하고 ADR로 남김 | ADR 0008은 사용자 JWT만 다룸 | 팀 ADR(기능 명세 미결 15) |
+| 10 | 앱 타입 | ADR 0005를 채택하고 템플릿 `type`을 팀 ERD `app.type`에 대응(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE_DB`) | 앱 타입마다 헬스·백업·자원 제거 방식이 다름. 정적 앱이 S3·CloudFront로 가도 고객 요구 스택의 Nginx(Web Server·Reverse Proxy)는 배포 포털과 운영 관리 프론트 서빙에 써서 충족 | ADR 0005, 템플릿 `gscode.yaml`(기능 명세 미결 16) |
+| 11 | ERD | 팀 ERD와 ops `schema.sql`에 `app.type`, `lifecycle_event`, `app_health`, `usage_aggregation`을 넣음 | 상태 판정과 이력의 근거 테이블 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10) |
+| 12 | 부서 정보 | SSO 클레임의 부서를 `member`에 저장 | 목록의 부서 필터와 `owner.department`의 출처가 없음 | 팀 ERD `member`(기능 명세 미결 6) |
+| 13 | 운영 화면 OPS-03 | "재알림" 버튼은 두지 않음. 알림은 배치가 한 번 보내고, 다시 보내려면 연장·재시작으로 주기를 새로 시작 | 알림 주기를 `lifecycle_event` 하나로 판정 | 팀 화면 설계 OPS-03 |
+
+### 팀 API 명세 반영 대응표
+
+경로와 ID는 팀 명세와 같습니다. 위 협의와 별개로, 팀 API 명세에 그대로 옮기면 되는 차이입니다.
+
+| ID | 현재 팀 명세 | 반영할 내용 |
 | --- | --- | --- |
-| 1 | 배포 플랫폼에 반려·런타임 제어 등 내부 API 10개가 필요함(위 표) | 배포 플랫폼 명세(기능 명세 미결 11) |
-| 2 | ops 서버가 배포 플랫폼 API를 부를 때의 인증이 없음. ADR 0008은 사용자 JWT만 다룸 | 팀 ADR(기능 명세 미결 15) |
-| 3 | 팀 명세는 OPS-03·OPS-05를 소유자도 쓸 수 있는데, 기능 명세 0.6은 현업자에게 헬스·오류만 허용 | 팀 API 명세 OPS-03·OPS-05 권한 |
-| 4 | 목록의 부서 필터와 `owner.department`는 출처가 없음(`member`에 부서 열 없음). 값은 `null` | 기능 명세 미결 6 |
-| 5 | ops `schema.sql`에 팀 ERD의 `app.type`이 없음. `lifecycle_event`·`app_health`·`usage_aggregation`도 없음 | ops `schema.sql`·`erd.md`(기능 명세 미결 10) |
-| 6 | 팀 ERD의 `ARCHIVED` 설명("설정과 이미지만 남깁니다")이 보관 때 데이터를 남기는 이 명세와 다름 | 팀 ERD(기능 명세 미결 10) |
-| 7 | 템플릿 `gscode.yaml`의 `type`(`frontend`·`fullstack`)과 팀 ERD `app.type` 4개 값의 대응이 없음. ADR 0005는 아직 제안 | 팀(기능 명세 미결 16) |
-
-### 팀 API 명세 수정 대응표
-
-미결 2가 `/admin/apps`로 정해지면 팀 API 명세를 아래처럼 바꿉니다. `/services`로 정해지면 이 문서의 경로와 `appId`를 바꿉니다.
-
-| ID | 현재 팀 명세 | 이 문서 |
-| --- | --- | --- |
-| OPS-01 | `GET /admin/services?status&ownerId&page&size` | `GET /admin/apps` + 필터 7개, `sort` |
-| OPS-02 | `GET /services/{projectId}/health` | `GET /apps/{appId}/health` |
-| OPS-03 | `GET /services/{projectId}/metrics?range` | `GET /admin/apps/{appId}/metrics?env&range`, 소유자 제외, 컨테이너 앱만 |
-| OPS-04 | `GET /services/{projectId}/errors?range` | `GET /apps/{appId}/errors?env&range` |
-| OPS-05 | `GET /services/{projectId}/usage?range` | `GET /admin/apps/{appId}/usage?env&range`, 소유자 제외 |
-| OPS-06 | `POST /services/{projectId}/stop` | `POST /admin/apps/{appId}/stop` + `reason`, 202 |
-| OPS-07 | `POST /services/{projectId}/restart` | `POST /admin/apps/{appId}/restart`, 202 |
-| OPS-08 | `PATCH /admin/services/{projectId}/resources` | 범위 제외(501) |
-| LC-01 | `GET /admin/services/inactive` | `GET /admin/apps/lifecycle?stage` |
-| LC-02 | `POST /services/{projectId}/extend`, 소유자 | `POST /apps/{appId}/extend`, 소유자·관리자 |
-| LC-03 | `POST /admin/services/{projectId}/lifecycle` `action` | `POST /admin/apps/{appId}/archive` + `reason` |
-| LC-04 | `POST /admin/services/{projectId}/restore` | `POST /admin/apps/{appId}/restore`, 202 |
+| OPS-01 | `GET /admin/services?status&ownerId&page&size` | 필터 추가(`type`·`reviewing`·`inactive`·`health`·`department`·`keyword`), `sort` |
+| OPS-03·04·05 | `?range` | `env` 추가. OPS-03은 컨테이너 앱만(정적 앱 400) |
+| OPS-06 | `POST /services/{projectId}/stop`, "서비스 DB를 S3에 백업" | 본문 `reason` 필수, 앱 타입에 따라 백업(데이터 없는 타입은 생략), 응답 202 |
+| OPS-07 | `POST /services/{projectId}/restart` | 응답 202 |
+| LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·보관·폐기 단계 포함) |
 | OPS-09~12, LC-05 | 없음 | 신규 |
+| `ERR-SVC-02` | 400 | 409 |
