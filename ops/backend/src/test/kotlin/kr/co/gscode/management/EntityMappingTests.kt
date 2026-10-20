@@ -144,6 +144,16 @@ class EntityMappingTests {
     }
 
     @Test
+    fun `실패 이벤트는 실패 단계와 원인을 따로 저장한다`() {
+        val app = app("1009", "failed")
+        val event = save(LifecycleEvent(app, LifecycleEventType.STOP_FAILED, detail = "S3 업로드 실패", failedStep = "BACKUP"))
+
+        val found = reload<LifecycleEvent>(event.id)
+        assertEquals("BACKUP", found.failedStep)
+        assertEquals("S3 업로드 실패", found.detail)
+    }
+
+    @Test
     fun `시스템이 남긴 알림 이벤트는 수행자 없이 응답 기한 날짜를 저장한다`() {
         val app = app("1007", "notified")
         val respondUntil = LocalDate.of(2026, 10, 27)

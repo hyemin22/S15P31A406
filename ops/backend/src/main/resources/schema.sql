@@ -487,8 +487,12 @@ ALTER TABLE "app_health" ADD CONSTRAINT "fk_app_health_app" FOREIGN KEY ("app_id
 
 -- ============================================================
 -- 운영 관리 전용: 정리 판정 (기능 명세서 0.2, 0.3, 0.7)
--- lifecycle_event 위에서 동작하는 함수와 수정·삭제 금지 트리거입니다.
+-- lifecycle_event의 실패 단계 열, 그 위에서 동작하는 함수와 수정·삭제 금지 트리거입니다.
 -- ============================================================
+ALTER TABLE "lifecycle_event" ADD COLUMN IF NOT EXISTS "failed_step" varchar(50)
+@@
+COMMENT ON COLUMN "lifecycle_event"."failed_step" IS '실패 단계(*_FAILED만, API의 failedStep 값). 원인 설명은 detail'
+@@
 CREATE OR REPLACE FUNCTION "lifecycle_event_append_only"() RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'lifecycle_event는 수정하거나 삭제할 수 없습니다';
@@ -558,6 +562,7 @@ RETURNS TABLE (
   "current_operation_actor_id" bigint,
   "last_operation" text,
   "last_operation_status" text,
+  "last_operation_failed_step" varchar,
   "last_operation_detail" text,
   "last_operation_finished_at" timestamptz,
   "latest_backup_key" varchar,
@@ -566,7 +571,7 @@ RETURNS TABLE (
 )
 LANGUAGE sql STABLE AS $$
   WITH op_event AS (
-    SELECT e.app_id, e.lifecycle_event_id, e.actor_id, e.detail, e.created_at,
+    SELECT e.app_id, e.lifecycle_event_id, e.actor_id, e.failed_step, e.detail, e.created_at,
            ops_lifecycle_operation(e.event_type) AS operation,
            ops_lifecycle_result(e.event_type) AS result
     FROM lifecycle_event e
@@ -673,6 +678,7 @@ LANGUAGE sql STABLE AS $$
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.actor_id END,
          ld.operation,
          ld.result,
+         ld.failed_step,
          ld.detail,
          ld.created_at,
          lb.backup_key,

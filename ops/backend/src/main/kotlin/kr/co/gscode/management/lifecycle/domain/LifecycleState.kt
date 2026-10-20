@@ -82,10 +82,11 @@ data class LifecycleState(
         val actorId: Long?,
     )
 
-    /** 가장 최근에 끝난 작업. [detail]은 그 결과 기록의 설명이고, 실패했으면 실패 단계와 원인이 들어 있습니다. */
+    /** 가장 최근에 끝난 작업. 실패했으면 [failedStep]에 단계(API 명세서 `failedStep` 값), [detail]에 원인이 있습니다. */
     data class LastOperation(
         val operation: Operation,
         val status: OperationStatus,
+        val failedStep: String?,
         val detail: String?,
         val finishedAt: OffsetDateTime,
     )

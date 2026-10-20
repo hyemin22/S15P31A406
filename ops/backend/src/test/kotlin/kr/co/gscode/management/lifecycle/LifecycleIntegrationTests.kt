@@ -212,14 +212,21 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(2026, 10, 10), respondUntil = LocalDate.of(2026, 10, 17))
             repeat(2) { day ->
                 insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 17 + day))
-                insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 17 + day), detail = "실패 단계: BACKUP")
+                insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 17 + day), failedStep = "BACKUP", detail = "S3 업로드 실패")
             }
             insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 19), actorId = adminId)
-            insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 19), actorId = adminId, detail = "실패 단계: BACKUP")
+            insertEvent(
+                appId,
+                LifecycleEventType.STOP_FAILED,
+                kst(2026, 10, 19),
+                actorId = adminId,
+                failedStep = "BACKUP",
+                detail = "S3 업로드 실패",
+            )
             assertFalse(find(appId).autoStopHalted, "관리자의 수동 중지 실패는 세지 않음")
 
             insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 20))
-            insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 20), detail = "실패 단계: BACKUP")
+            insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 20), failedStep = "BACKUP", detail = "S3 업로드 실패")
             assertTrue(find(appId).autoStopHalted)
         }
     }
@@ -239,17 +246,25 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `실패로 끝난 작업은 진행 중이 아니고 직전 작업에 실패 설명이 남는다`() {
+        fun `실패로 끝난 작업은 진행 중이 아니고 직전 작업에 실패 단계와 원인이 남는다`() {
             val appId = insertApp()
             insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 20), actorId = adminId)
-            insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 20), actorId = adminId, detail = "실패 단계: BACKUP")
+            insertEvent(
+                appId,
+                LifecycleEventType.STOP_FAILED,
+                kst(2026, 10, 20),
+                actorId = adminId,
+                failedStep = "BACKUP",
+                detail = "S3 업로드 실패",
+            )
 
             val state = find(appId)
 
             assertNull(state.currentOperation)
             assertEquals(Operation.STOP, state.lastOperation?.operation)
             assertEquals(OperationStatus.FAILED, state.lastOperation?.status)
-            assertEquals("실패 단계: BACKUP", state.lastOperation?.detail)
+            assertEquals("BACKUP", state.lastOperation?.failedStep)
+            assertEquals("S3 업로드 실패", state.lastOperation?.detail)
         }
 
         @Test
@@ -505,16 +520,18 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         at: OffsetDateTime,
         actorId: Long? = null,
         respondUntil: LocalDate? = null,
+        failedStep: String? = null,
         detail: String? = null,
         backupKey: String? = null,
     ) {
         jdbcTemplate.update(
-            "INSERT INTO lifecycle_event (app_id, event_type, actor_id, respond_until, detail, backup_key, created_at) " +
-                "VALUES (?, ?::lifecycle_event_type, ?, ?, ?, ?, ?)",
+            "INSERT INTO lifecycle_event (app_id, event_type, actor_id, respond_until, failed_step, detail, backup_key, created_at) " +
+                "VALUES (?, ?::lifecycle_event_type, ?, ?, ?, ?, ?, ?)",
             appId,
             type.name,
             actorId,
             respondUntil,
+            failedStep,
             detail,
             backupKey,
             at,

@@ -274,6 +274,7 @@ ALTER TABLE "publish_request_data_source" ADD CONSTRAINT "fk_prds_request" FOREI
 | `app_health` | 앱·환경별 헬스 상태(OPS-02, 목록의 헬스 필터, 요약의 장애 수, 장애 알림 1회) | 헬스체크 배치가 30초마다 갱신합니다. 헬스체크하는 환경에만 행이 있습니다 |
 
 - **백업 키**: 중지 때 만든 백업의 S3 키는 `STOPPED` 이벤트의 `backup_key`에 둡니다. 상세의 "최근 백업"은 그 앱의 마지막 `STOPPED` 이벤트의 `backup_key`입니다.
+- **실패 단계**: `*_FAILED` 이벤트의 실패 단계 이름(API의 `failedStep`, 예: `BACKUP`)은 `failed_step`에, 원인 설명은 `detail`에 둡니다. `failed_step` 열은 아래 "정리 판정 함수" 절의 `ALTER TABLE`로 추가합니다.
 - **`NOT_APPLICABLE`은 저장하지 않습니다**: API의 `Health.NOT_APPLICABLE`(배포 없음, `STOPPED` 이후)은 `app`에서 계산합니다. 그 환경의 `app_health` 행이 없거나 앱이 `STOPPED` 이후면 `NOT_APPLICABLE`로 응답합니다.
 - **조회 인덱스**: `(app_id, created_at)`으로 앱의 최신 이벤트, 진행 중 작업, 단계 진입 시각, 이력 페이징을 처리합니다.
 
@@ -343,7 +344,7 @@ ALTER TABLE "app_health" ADD CONSTRAINT "fk_app_health_app" FOREIGN KEY ("app_id
 
 ## 운영 관리 전용: 정리 판정 함수
 
-`lifecycle_event` 위에서 동작하는 함수와 트리거입니다([기능 명세서](../../운영관리_기능명세서_v0.7.md) 0.2·0.3·0.7). 판정 규칙은 여기 한 곳에만 두고, 목록·요약·상세·정리 현황·배치가 모두 같은 함수를 씁니다(9.3.1).
+`lifecycle_event`의 실패 단계 열과, 그 위에서 동작하는 함수·트리거입니다([기능 명세서](../../운영관리_기능명세서_v0.7.md) 0.2·0.3·0.7). 판정 규칙은 여기 한 곳에만 두고, 목록·요약·상세·정리 현황·배치가 모두 같은 함수를 씁니다(9.3.1).
 
 | 대상 | 종류 | 설명 |
 | --- | --- | --- |
@@ -359,6 +360,8 @@ ALTER TABLE "app_health" ADD CONSTRAINT "fk_app_health_app" FOREIGN KEY ("app_id
 아래 SQL은 `schema.sql`의 같은 부분과 같습니다(구분자만 `;`).
 
 ```sql
+ALTER TABLE "lifecycle_event" ADD COLUMN IF NOT EXISTS "failed_step" varchar(50);
+COMMENT ON COLUMN "lifecycle_event"."failed_step" IS '실패 단계(*_FAILED만, API의 failedStep 값). 원인 설명은 detail';
 CREATE OR REPLACE FUNCTION "lifecycle_event_append_only"() RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'lifecycle_event는 수정하거나 삭제할 수 없습니다';
@@ -421,6 +424,7 @@ RETURNS TABLE (
   "current_operation_actor_id" bigint,
   "last_operation" text,
   "last_operation_status" text,
+  "last_operation_failed_step" varchar,
   "last_operation_detail" text,
   "last_operation_finished_at" timestamptz,
   "latest_backup_key" varchar,
@@ -429,7 +433,7 @@ RETURNS TABLE (
 )
 LANGUAGE sql STABLE AS $$
   WITH op_event AS (
-    SELECT e.app_id, e.lifecycle_event_id, e.actor_id, e.detail, e.created_at,
+    SELECT e.app_id, e.lifecycle_event_id, e.actor_id, e.failed_step, e.detail, e.created_at,
            ops_lifecycle_operation(e.event_type) AS operation,
            ops_lifecycle_result(e.event_type) AS result
     FROM lifecycle_event e
@@ -536,6 +540,7 @@ LANGUAGE sql STABLE AS $$
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.actor_id END,
          ld.operation,
          ld.result,
+         ld.failed_step,
          ld.detail,
          ld.created_at,
          lb.backup_key,

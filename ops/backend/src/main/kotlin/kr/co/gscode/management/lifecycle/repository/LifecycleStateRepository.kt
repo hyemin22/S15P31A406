@@ -129,6 +129,7 @@ class LifecycleStateRepository(
                     LifecycleState.LastOperation(
                         operation = Operation.valueOf(it),
                         status = OperationStatus.valueOf(getString("last_operation_status")),
+                        failedStep = getString("last_operation_failed_step"),
                         detail = getString("last_operation_detail"),
                         finishedAt = requireTime("last_operation_finished_at"),
                     )
