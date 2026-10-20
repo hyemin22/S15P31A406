@@ -14,6 +14,7 @@ kr/co/gscode/management/
 ├── global/                         # 공통 인프라 (도메인 무관)
 │   ├── config/                     # OpenAPI(Swagger), WebMvc, Security(SSO 연동 시 추가)
 │   ├── exception/                  # BusinessException, ErrorCode, GlobalExceptionHandler (S15P31A406-24)
+│   ├── leader/                     # 리더 판단(LeaderElection). 주기 실행은 리더에서만
 │   └── response/                   # ApiResponse, ErrorResponse, PageResponse (S15P31A406-24)
 └── {domain}/                       # 도메인 패키지 (필요할 때 만든다). 예: service, usage, lifecycle
     ├── controller/                 # 엔드포인트
