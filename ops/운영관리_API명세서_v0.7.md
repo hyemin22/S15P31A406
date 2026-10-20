@@ -12,7 +12,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | --- | --- |
 | 기본 경로 | `/api/v1`. 팀 백엔드 API 규칙대로 앱 단위 API는 `/api/v1/services/{projectId}/...`, 관리 화면 전용 조회와 관리 작업은 `/api/v1/admin/services/...`. 같은 경로라도 메서드마다 권한이 다르므로 권한은 아래 목록의 권한 칸을 따름 |
 | 인증 | SSO 후 발급된 플랫폼 JWT(ADR 0008) 또는 개인 액세스 토큰을 `Authorization: Bearer`로 전달. MCP 도구는 개인 액세스 토큰 |
-| 권한 표기 | 관리자(`ADMIN`) · 승인자(`REVIEWER`) · 담당자(그 앱의 `owner_id`) |
+| 권한 표기 | 관리자(`ADMIN`) · 승인자(`REVIEWER`) · 담당자(그 앱의 `owner_id`. 팀 명세의 `소유자`) |
 | 성공 응답 | 단건 `{ "data": {…} }`, 페이징 목록 `{ "data": […], "page": 1, "totalCount": 42 }`(`page`는 1부터, `size` 기본 20 · 최대 100) |
 | 오류 응답 | `{ "error": { "code", "message", "traceId", "fields"? } }`. `fields`는 검증 실패에만 |
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
