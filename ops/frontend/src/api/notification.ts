@@ -1,0 +1,82 @@
+// 알림(NOTI-*) API. 운영 관리 API 명세서의 "알림 API"가 기준입니다.
+import { request, requestNoContent } from '@/api/client'
+
+export interface NotificationItem {
+  notificationId: number
+  title: string
+  content: string
+  /** 운영 관리 화면 안의 경로. 예: '/services/12' */
+  url: string | null
+  createdAt: string | null
+  /** 읽은 일시. 읽지 않았으면 null */
+  checkedAt: string | null
+}
+
+export interface NotificationPage {
+  items: NotificationItem[]
+  page: number
+  totalCount: number
+  /** 필터와 상관없이 읽지 않은 알림 수(헤더 배지) */
+  unreadCount: number
+}
+
+/** 채널 발송 결과. DISABLED는 연동 설정(webhook URL)이 없어 보내지 않은 경우입니다. */
+export type ChannelStatus = 'SENT' | 'FAILED' | 'DISABLED'
+
+export interface ChannelResult {
+  /** 'PLATFORM'(플랫폼 알림), 'TEAMS' */
+  channel: string
+  status: ChannelStatus
+  /** 실패 원인 요약. 예: 'HTTP 400' */
+  detail: string | null
+}
+
+export interface TestNotificationResult {
+  notificationId: number | null
+  channels: ChannelResult[]
+}
+
+interface NotificationPageBody {
+  data: NotificationItem[]
+  page: number
+  totalCount: number
+  unreadCount: number
+}
+
+/** NOTI-01 내 알림 목록 */
+export async function getNotifications(params: {
+  unreadOnly: boolean
+  page: number
+  size: number
+}): Promise<NotificationPage> {
+  const query = new URLSearchParams({
+    unreadOnly: String(params.unreadOnly),
+    page: String(params.page),
+    size: String(params.size),
+  })
+  const body = await request<NotificationPageBody>(`/api/v1/notifications?${query}`)
+  return {
+    items: body.data,
+    page: body.page,
+    totalCount: body.totalCount,
+    unreadCount: body.unreadCount,
+  }
+}
+
+/** NOTI-02 알림 읽음 처리 */
+export function markNotificationRead(notificationId: number): Promise<void> {
+  return requestNoContent(`/api/v1/notifications/${notificationId}/read`, { method: 'PATCH' })
+}
+
+/** NOTI-03 알림 전체 읽음 */
+export function markAllNotificationsRead(): Promise<void> {
+  return requestNoContent('/api/v1/notifications/read-all', { method: 'PATCH' })
+}
+
+/** NOTI-04 테스트 알림 발송(관리자) */
+export async function sendTestNotification(): Promise<TestNotificationResult> {
+  const body = await request<{ data: TestNotificationResult }>('/api/v1/admin/notifications/test', {
+    method: 'POST',
+  })
+  return body.data
+}

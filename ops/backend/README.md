@@ -47,7 +47,19 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 인증 서버가 발급한 플랫폼 JWT 검증을 연결해 두었습니다(공통 모듈 `common/auth-token`). 권한 규칙은 운영 관리 API를 만들 때 정하므로 지금은 모든 요청을 통과시킵니다.
 
 - `AUTH_JWT_PUBLIC_KEY_LOCATION`(그리고 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`)을 설정하면 `Authorization: Bearer` 토큰을 검증합니다. 유효하면 사용자 정보를 SecurityContext에 두고(`PlatformPrincipal.from(jwt)`로 회원 ID·역할을 읽음), 잘못된 토큰은 401로 막습니다.
-- 설정하지 않으면 토큰을 검증하지 않고 지금처럼 실행됩니다. 키 설명은 `.env.example`에 있습니다.
+- 설정하지 않으면 토큰을 검증하지 않는 **로컬 모드**입니다. 요청한 회원은 `X-Member-Id` 헤더 값으로 정합니다. 키 설명은 `.env.example`에 있습니다.
+
+## 알림 확인 (로컬)
+
+알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)를 로컬에서 확인하는 방법입니다.
+
+1. 앱을 한 번 실행해 테이블을 만든 뒤, [`db/local-seed.sql`](db/local-seed.sql)을 DataGrip 등에서 실행합니다. 빈 DB면 관리자가 `member_id` 1입니다.
+2. Teams까지 확인하려면 Teams 채널의 **워크플로 → "웹훅 요청을 받으면 채널에 게시"**로 webhook URL을 만들고, IntelliJ 실행 설정의 환경 변수에 `TEAMS_WEBHOOK_URL`로 넣습니다.
+   - 저장소의 `.run/ops-backend.run.xml`은 커밋되는 파일입니다. URL은 비밀값이라 이 설정에 저장하지 말고, 실행 설정을 복사해 "Store as project file"을 끈 설정에 넣거나 OS 사용자 환경 변수로 둡니다.
+   - 넣지 않으면 Teams는 건너뛰고 플랫폼 알림만 남습니다(테스트 결과에 "설정 안 됨").
+3. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 헤더의 알림 버튼 → **테스트 알림 보내기**를 누릅니다. 채널별 결과가 보이고, 헤더 배지와 알림 목록에 테스트 알림이 생깁니다.
+
+API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더를 붙여 `POST /api/v1/admin/notifications/test`를 부릅니다.
 
 ## 빌드·검사
 

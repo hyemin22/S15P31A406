@@ -1,0 +1,316 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, NETWORK_ERROR_STATUS } from '@/api/client'
+import type {
+  ChannelResult,
+  ChannelStatus,
+  NotificationItem,
+  TestNotificationResult,
+} from '@/api/notification'
+import {
+  getNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  sendTestNotification,
+} from '@/api/notification'
+import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
+import { formatMonthDayTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmpty,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import PageHeader from '@/components/common/PageHeader.vue'
+import SectionCard from '@/components/common/SectionCard.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import type { StatusTone } from '@/components/common/StatusBadge.vue'
+
+const PAGE_SIZE = 20
+
+const CHANNEL_LABEL: Record<string, string> = {
+  PLATFORM: '플랫폼 알림',
+  TEAMS: 'Teams',
+}
+
+const CHANNEL_STATUS: Record<ChannelStatus, { label: string; tone: StatusTone }> = {
+  SENT: { label: '보냄', tone: 'success' },
+  FAILED: { label: '실패', tone: 'danger' },
+  DISABLED: { label: '설정 안 됨', tone: 'neutral' },
+}
+
+const route = useRoute()
+const router = useRouter()
+const { refreshUnreadCount } = useUnreadNotificationCount()
+
+// 필터와 페이지는 새로고침해도 남도록 라우트 쿼리에 둡니다.
+const unreadOnly = computed(() => route.query.unreadOnly === 'true')
+const page = computed(() => {
+  const value = Number(route.query.page)
+  return Number.isInteger(value) && value > 0 ? value : 1
+})
+
+const items = ref<NotificationItem[]>([])
+const totalCount = ref(0)
+const unreadCount = ref(0)
+const loading = ref(false)
+const listError = ref<string | null>(null)
+const markingAll = ref(false)
+
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
+
+const sending = ref(false)
+const testResult = ref<TestNotificationResult | null>(null)
+const testError = ref<string | null>(null)
+
+/** api.md §3의 상태 코드별 안내 문구 */
+function errorMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return '알 수 없는 오류가 발생했습니다.'
+  if (error.status === 401) return '로그인이 필요합니다.'
+  if (error.status === 403) return '권한이 없습니다.'
+  if (error.status === 404) return '알림을 찾을 수 없습니다. 목록을 다시 불러옵니다.'
+  if (error.status === NETWORK_ERROR_STATUS || error.status >= 500) {
+    const trace = error.traceId ? ` (문의 코드: ${error.traceId})` : ''
+    return `잠시 후 다시 시도해 주세요.${trace}`
+  }
+  return error.message
+}
+
+async function loadNotifications() {
+  loading.value = true
+  listError.value = null
+  try {
+    const result = await getNotifications({
+      unreadOnly: unreadOnly.value,
+      page: page.value,
+      size: PAGE_SIZE,
+    })
+    items.value = result.items
+    totalCount.value = result.totalCount
+    unreadCount.value = result.unreadCount
+  } catch (error) {
+    items.value = []
+    totalCount.value = 0
+    listError.value = errorMessage(error)
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(() => route.query, loadNotifications, { immediate: true })
+
+function changeQuery(next: { unreadOnly?: boolean; page?: number }) {
+  void router.push({
+    query: {
+      unreadOnly: String(next.unreadOnly ?? unreadOnly.value),
+      page: String(next.page ?? page.value),
+    },
+  })
+}
+
+async function afterChange() {
+  await loadNotifications()
+  await refreshUnreadCount()
+}
+
+/**
+ * 알림을 읽음으로 바꾸고, 링크가 다른 화면이면 그 화면으로 이동합니다.
+ * 링크가 지금 화면(예: 테스트 알림의 '/notifications')이면 이동이 일어나지 않으므로 목록을 다시 불러옵니다.
+ */
+async function openNotification(item: NotificationItem) {
+  if (item.checkedAt === null) {
+    try {
+      await markNotificationRead(item.notificationId)
+    } catch (error) {
+      listError.value = errorMessage(error)
+    }
+  }
+  if (item.url && item.url !== route.path) {
+    void refreshUnreadCount()
+    await router.push(item.url)
+    return
+  }
+  await afterChange()
+}
+
+async function markAllRead() {
+  markingAll.value = true
+  try {
+    await markAllNotificationsRead()
+  } catch (error) {
+    listError.value = errorMessage(error)
+  } finally {
+    markingAll.value = false
+  }
+  await afterChange()
+}
+
+async function sendTest() {
+  sending.value = true
+  testError.value = null
+  testResult.value = null
+  try {
+    testResult.value = await sendTestNotification()
+    await afterChange()
+  } catch (error) {
+    testError.value =
+      error instanceof ApiError && error.status === 403
+        ? '관리자만 테스트 알림을 보낼 수 있습니다.'
+        : errorMessage(error)
+  } finally {
+    sending.value = false
+  }
+}
+
+function channelLabel(result: ChannelResult): string {
+  return CHANNEL_LABEL[result.channel] ?? result.channel
+}
+
+function channelDetail(result: ChannelResult): string {
+  if (result.status === 'DISABLED') return '연동 설정(webhook URL)이 없어 보내지 않았습니다.'
+  return result.detail ?? ''
+}
+</script>
+
+<template>
+  <PageHeader title="알림">
+    <template #description>
+      <p class="text-caption text-muted-foreground">
+        읽지 않은 알림 {{ unreadCount }}개 · 장애·비활성·중지 같은 운영 알림을 모아 봅니다.
+      </p>
+    </template>
+    <template #actions>
+      <Button variant="outline" :disabled="markingAll || unreadCount === 0" @click="markAllRead">
+        모두 읽음
+      </Button>
+    </template>
+  </PageHeader>
+
+  <SectionCard title="내 알림" body-class="gap-0 p-0">
+    <template #actions>
+      <div class="flex gap-1" role="group" aria-label="알림 필터">
+        <Button
+          size="sm"
+          :variant="unreadOnly ? 'ghost' : 'secondary'"
+          :aria-pressed="!unreadOnly"
+          @click="changeQuery({ unreadOnly: false, page: 1 })"
+        >
+          전체
+        </Button>
+        <Button
+          size="sm"
+          :variant="unreadOnly ? 'secondary' : 'ghost'"
+          :aria-pressed="unreadOnly"
+          @click="changeQuery({ unreadOnly: true, page: 1 })"
+        >
+          읽지 않음
+        </Button>
+      </div>
+    </template>
+
+    <p v-if="listError" role="alert" class="border-b px-6 py-3 text-caption text-danger">
+      {{ listError }}
+    </p>
+
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead class="w-24">상태</TableHead>
+          <TableHead>알림</TableHead>
+          <TableHead class="w-36">받은 시각</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableEmpty v-if="!loading && items.length === 0" :colspan="3">
+          {{ unreadOnly ? '읽지 않은 알림이 없습니다.' : '알림이 없습니다.' }}
+        </TableEmpty>
+        <TableRow v-for="item in items" :key="item.notificationId">
+          <TableCell>
+            <StatusBadge :tone="item.checkedAt === null ? 'info' : 'neutral'">
+              {{ item.checkedAt === null ? '안 읽음' : '읽음' }}
+            </StatusBadge>
+          </TableCell>
+          <TableCell class="whitespace-normal">
+            <button
+              type="button"
+              :class="
+                cn(
+                  'flex w-full flex-col items-start gap-0.5 text-left hover:underline',
+                  item.checkedAt === null ? 'font-bold' : 'text-muted-foreground',
+                )
+              "
+              @click="openNotification(item)"
+            >
+              <span>{{ item.title }}</span>
+              <span class="text-caption font-normal text-muted-foreground">{{ item.content }}</span>
+            </button>
+          </TableCell>
+          <TableCell class="text-muted-foreground">
+            {{ item.createdAt ? formatMonthDayTime(item.createdAt) : '—' }}
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+
+    <div v-if="totalPages > 1" class="flex items-center justify-end gap-2 border-t px-6 py-3">
+      <Button
+        size="sm"
+        variant="outline"
+        :disabled="page <= 1"
+        @click="changeQuery({ page: page - 1 })"
+      >
+        이전
+      </Button>
+      <span class="text-caption text-muted-foreground">{{ page }} / {{ totalPages }}</span>
+      <Button
+        size="sm"
+        variant="outline"
+        :disabled="page >= totalPages"
+        @click="changeQuery({ page: page + 1 })"
+      >
+        다음
+      </Button>
+    </div>
+  </SectionCard>
+
+  <SectionCard title="알림 채널 확인">
+    <template #actions>
+      <Button :disabled="sending" @click="sendTest">
+        {{ sending ? '보내는 중…' : '테스트 알림 보내기' }}
+      </Button>
+    </template>
+    <p class="text-caption text-muted-foreground">
+      나에게 테스트 알림을 보내 플랫폼 알림과 Teams 게시가 되는지 확인합니다. 관리자만 보낼 수
+      있습니다.
+    </p>
+    <p v-if="testError" role="alert" class="text-caption text-danger">{{ testError }}</p>
+    <Table v-if="testResult">
+      <TableHeader>
+        <TableRow>
+          <TableHead class="w-36">채널</TableHead>
+          <TableHead class="w-32">결과</TableHead>
+          <TableHead>내용</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow v-for="result in testResult.channels" :key="result.channel">
+          <TableCell>{{ channelLabel(result) }}</TableCell>
+          <TableCell>
+            <StatusBadge :tone="CHANNEL_STATUS[result.status].tone">
+              {{ CHANNEL_STATUS[result.status].label }}
+            </StatusBadge>
+          </TableCell>
+          <TableCell class="whitespace-normal text-muted-foreground">
+            {{ channelDetail(result) }}
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  </SectionCard>
+</template>

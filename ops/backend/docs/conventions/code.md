@@ -51,7 +51,7 @@ data class ServiceStopRequest(
 
 엔티티는 [ERD](../erd.md)의 테이블마다 하나씩, 도메인 패키지의 `domain/`에 둡니다(`member`, `template`, `datasource`, `app`, `publish`, `notification`, 운영 관리 전용 `lifecycle`, `health`). 배포 플랫폼(`deployment/backend`)과 같은 DB를 쓰므로 매핑 방식도 맞춥니다.
 
-- **쓰는 열만 `var`**: 운영 관리가 직접 바꾸는 열(`app.status`의 정리 단계, `last_accessed_at`, `expires_at`, `app_data_source.granted_at`, `app_health`의 상태 열)만 `var ... protected set`으로 둡니다. 추가만 하는 `lifecycle_event`는 모든 열을 `val`로 두고 `@Immutable`을 붙입니다. 다른 모듈이 관리하는 열(담당자, 배포 산출물, 공개 요청 등)은 `val`로 두고, 바꿀 때는 그 모듈의 API를 부릅니다([기능 명세서](../../../운영관리_기능명세서_v0.7.md) 9.4.4 모듈 경계).
+- **쓰는 열만 `var`**: 운영 관리가 직접 바꾸는 열(`app.status`의 정리 단계, `last_accessed_at`, `expires_at`, `app_data_source.granted_at`, `app_health`의 상태 열, `notification.checked_at`)만 `var ... protected set`으로 둡니다. 추가만 하는 `lifecycle_event`는 모든 열을 `val`로 두고 `@Immutable`을 붙입니다. 다른 모듈이 관리하는 열(담당자, 배포 산출물, 공개 요청 등)은 `val`로 두고, 바꿀 때는 그 모듈의 API를 부릅니다([기능 명세서](../../../운영관리_기능명세서_v0.7.md) 9.4.4 모듈 경계).
 - **ID**: `@GeneratedValue(strategy = GenerationType.IDENTITY)`, 프로퍼티는 `var id: Long? = null` + `protected set`.
 - **ENUM**: PostgreSQL ENUM 타입 컬럼은 `@Enumerated(EnumType.STRING)`과 `@JdbcType(PostgreSQLEnumJdbcType::class)`를 함께 붙입니다. Kotlin enum 이름과 값은 DB 타입과 똑같이 둡니다(`app_status` → `AppStatus`). DB 기본값이 있는 컬럼은 Kotlin에도 같은 기본값을 줍니다.
 - **ENUM 배열**(`data_source.permission`): `List<Enum>`에 `@Enumerated(EnumType.STRING)`, `@JdbcTypeCode(SqlTypes.ARRAY)`, `@ColumnTransformer(write = "?::<타입>[]")`를 붙입니다. Hibernate가 문자열 배열로 보내서, 형 변환이 없으면 저장할 때 PostgreSQL 오류가 납니다.
@@ -123,6 +123,8 @@ log.error("서비스 헬스체크에 실패했습니다. projectId={}", projectI
 
 - **인증**: SAML SSO 로그인 후 발급되는 플랫폼 토큰 또는 개인 액세스 토큰을 `Authorization: Bearer` 헤더로 받습니다.
 - **권한**: 역할은 `DEVELOPER`(현업자), `REVIEWER`(승인자), `ADMIN`(관리자)입니다. 역할·소유 여부 확인은 서버 공통 인터셉터에서 하고, 권한이 없으면 403(`ERR-COMMON-03`)으로 막습니다.
+- **요청한 회원**은 `global/auth`의 `CurrentMemberProvider`로 얻습니다. JWT 공개키(`AUTH_JWT_PUBLIC_KEY_LOCATION`)를 설정하면 토큰의 `sub`를, 설정하지 않은 로컬에서는 `X-Member-Id` 헤더를 씁니다. 헤더 방식은 누구나 다른 회원으로 행세할 수 있으므로 배포 환경에서는 반드시 공개키를 설정합니다.
+- **알림**은 `notification/service/NotificationSender`로만 보냅니다. 호출한 트랜잭션 안에서 플랫폼 알림을 남기고, 외부 채널(Teams)은 커밋 뒤 비동기로 보냅니다. 수신자는 `NotificationRecipients`(담당자, 관리자 포함 여부, 퇴사 담당자를 관리자에게 돌릴지)로 정합니다.
 - 인증·권한의 구현 규칙(토큰 저장, 쿠키 속성, CSRF 등)은 SSO 연동(S15P31A406-28)과 권한 검사(S15P31A406-29)를 구현하면서 이 절에 추가합니다.
 - **외부 연동**: GitLab, Jenkins, Prometheus, IdP 등 외부 호출에는 타임아웃을 지정합니다. 호출이 실패하면 502(`ERR-COMMON-07`)로 응답하고, 원인은 서버 로그에 남깁니다.
 

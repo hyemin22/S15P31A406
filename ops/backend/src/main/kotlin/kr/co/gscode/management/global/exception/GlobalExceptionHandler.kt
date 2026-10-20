@@ -1,0 +1,83 @@
+package kr.co.gscode.management.global.exception
+
+import kr.co.gscode.management.global.response.ErrorResponse
+import org.slf4j.LoggerFactory
+import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.HttpMediaTypeNotSupportedException
+import org.springframework.web.HttpRequestMethodNotSupportedException
+import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.MissingServletRequestParameterException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.HandlerMethodValidationException
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.servlet.NoHandlerFoundException
+import org.springframework.web.servlet.resource.NoResourceFoundException
+import java.util.UUID
+
+/** 모든 예외를 API 명세의 오류 응답 형식(`{ "error": ... }`)으로 바꿉니다. 배포 플랫폼 백엔드와 같은 규칙입니다. */
+@RestControllerAdvice
+class GlobalExceptionHandler {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @ExceptionHandler(BusinessException::class)
+    fun handleBusiness(e: BusinessException): ResponseEntity<ErrorResponse> = respond(e.errorCode, e.fields)
+
+    @ExceptionHandler(MethodArgumentNotValidException::class)
+    fun handleInvalidBody(e: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> =
+        respondInvalid(e.bindingResult.fieldErrors.map { ErrorResponse.FieldError(it.field, it.defaultMessage ?: INVALID_VALUE) })
+
+    @ExceptionHandler(HandlerMethodValidationException::class)
+    fun handleInvalidParameter(e: HandlerMethodValidationException): ResponseEntity<ErrorResponse> =
+        respondInvalid(
+            e.parameterValidationResults.flatMap { result ->
+                val field = result.methodParameter.parameterName ?: UNKNOWN_FIELD
+                result.resolvableErrors.map { ErrorResponse.FieldError(field, it.defaultMessage ?: INVALID_VALUE) }
+            },
+        )
+
+    @ExceptionHandler(MissingServletRequestParameterException::class)
+    fun handleMissingParameter(e: MissingServletRequestParameterException): ResponseEntity<ErrorResponse> =
+        respondInvalid(listOf(ErrorResponse.FieldError(e.parameterName, REQUIRED_VALUE)))
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException::class)
+    fun handleTypeMismatch(e: MethodArgumentTypeMismatchException): ResponseEntity<ErrorResponse> =
+        respondInvalid(listOf(ErrorResponse.FieldError(e.name, INVALID_VALUE)))
+
+    /** 본문이 JSON이 아니거나, 필수 필드가 없거나, 열거형에 없는 값이 들어온 경우입니다. */
+    @ExceptionHandler(HttpMessageNotReadableException::class, HttpMediaTypeNotSupportedException::class)
+    fun handleUnreadableBody(e: Exception): ResponseEntity<ErrorResponse> = respond(ErrorCode.INVALID_REQUEST)
+
+    /** 요청한 URL과 Method에 해당하는 API가 없으면 모두 ERR-COMMON-04로 응답합니다. */
+    @ExceptionHandler(NoResourceFoundException::class, NoHandlerFoundException::class, HttpRequestMethodNotSupportedException::class)
+    fun handleNoEndpoint(e: Exception): ResponseEntity<ErrorResponse> = respond(ErrorCode.ENDPOINT_NOT_FOUND)
+
+    /** 처리하지 못한 예외입니다. 응답의 traceId로 서버 로그를 찾을 수 있게 같은 값을 함께 남깁니다. */
+    @ExceptionHandler(Exception::class)
+    fun handleUnexpected(e: Exception): ResponseEntity<ErrorResponse> {
+        val traceId =
+            UUID
+                .randomUUID()
+                .toString()
+                .replace("-", "")
+                .take(TRACE_ID_LENGTH)
+        log.error("처리하지 못한 예외 traceId={}", traceId, e)
+        return respond(ErrorCode.INTERNAL_ERROR, traceId = traceId)
+    }
+
+    private fun respondInvalid(fields: List<ErrorResponse.FieldError>) = respond(ErrorCode.INVALID_REQUEST, fields)
+
+    private fun respond(
+        errorCode: ErrorCode,
+        fields: List<ErrorResponse.FieldError>? = null,
+        traceId: String? = null,
+    ): ResponseEntity<ErrorResponse> = ResponseEntity.status(errorCode.status).body(ErrorResponse.of(errorCode, fields, traceId))
+
+    private companion object {
+        const val REQUIRED_VALUE = "필수 값입니다."
+        const val INVALID_VALUE = "형식이 올바르지 않습니다."
+        const val UNKNOWN_FIELD = "unknown"
+        const val TRACE_ID_LENGTH = 10
+    }
+}

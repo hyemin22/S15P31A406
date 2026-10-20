@@ -1,0 +1,53 @@
+package kr.co.gscode.management.notification.controller
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import kr.co.gscode.management.global.response.ApiResponse
+import kr.co.gscode.management.notification.dto.NotificationPageResponse
+import kr.co.gscode.management.notification.dto.TestNotificationResponse
+import kr.co.gscode.management.notification.service.NotificationService
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+@Tag(name = "알림", description = "플랫폼 알림 조회·읽음 처리와 채널 연동 확인")
+@RestController
+@RequestMapping("/api/v1")
+class NotificationController(
+    private val notificationService: NotificationService,
+) {
+    @Operation(summary = "NOTI-01 내 알림 목록", description = "권한: 로그인. 최신순. `unreadCount`는 필터와 상관없이 읽지 않은 알림 수입니다.")
+    @GetMapping("/notifications")
+    fun getMyNotifications(
+        @RequestParam(defaultValue = "false") unreadOnly: Boolean,
+        @RequestParam(defaultValue = "1") @Min(1) page: Int,
+        @RequestParam(defaultValue = "20") @Min(1) @Max(100) size: Int,
+    ): NotificationPageResponse = notificationService.getMyNotifications(unreadOnly, page, size)
+
+    @Operation(summary = "NOTI-02 알림 읽음 처리", description = "권한: 로그인(자기 알림). 내 알림이 아니거나 없으면 404 ERR-NOTI-01.")
+    @PatchMapping("/notifications/{notificationId}/read")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun markRead(
+        @PathVariable notificationId: Long,
+    ) = notificationService.markRead(notificationId)
+
+    @Operation(summary = "NOTI-03 알림 전체 읽음", description = "권한: 로그인.")
+    @PatchMapping("/notifications/read-all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun markAllRead() = notificationService.markAllRead()
+
+    @Operation(
+        summary = "NOTI-04 테스트 알림 발송",
+        description = "권한: 관리자. 나에게 플랫폼 알림과 Teams 게시를 보내고 채널별 결과(SENT·FAILED·DISABLED)를 돌려줍니다. 외부 채널은 재시도 없이 한 번 부릅니다.",
+    )
+    @PostMapping("/admin/notifications/test")
+    fun sendTest(): ApiResponse<TestNotificationResponse> = ApiResponse(notificationService.sendTest())
+}

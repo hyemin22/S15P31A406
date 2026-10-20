@@ -14,6 +14,11 @@ export function formatHourMinute(isoDateTime: string): string {
   return isoDateTime.slice(11, 16)
 }
 
+/** ISO 8601 일시에서 'MM.DD HH:mm'을 꺼낸다. */
+export function formatMonthDayTime(isoDateTime: string): string {
+  return `${formatMonthDay(isoDateTime)} ${formatHourMinute(isoDateTime)}`
+}
+
 /** ISO 8601 일시에서 'HH:mm:ss'를 꺼낸다. */
 export function formatTime(isoDateTime: string): string {
   return isoDateTime.slice(11, 19)
