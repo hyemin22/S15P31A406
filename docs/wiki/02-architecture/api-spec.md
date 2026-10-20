@@ -148,7 +148,6 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
 - 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
-- 변경은 감사 로그([`data_source_history`](erd.md#data_source_history-데이터-소스-변경-이력))에 행위자·변경 후 값·일시와 함께 남깁니다. 바뀐 값이 없는 수정은 남기지 않습니다. 조회는 AUDIT-01에서 만듭니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -267,21 +266,18 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 #### 공개 심사의 데이터 소스 구현 계약 (S15P31A406-150)
 
 - 현업자는 공개 요청(DEP-02)에서 공개 후 쓸 데이터 소스를 고르고, 승인자는 승인 검토(APR-02)에서 요청된 데이터 소스 **전부와 그 권한**을 매번 심사합니다. 이전에 받은 권한과 비교해 줄여 보여 주지 않습니다.
-- 요청 데이터 소스는 `{ "dataSourceId", "displayName", "target", "key", "permissions", "isNew", "excluded" }`입니다(DEP-14, APR-02 공통).
+- 요청 데이터 소스는 `{ "dataSourceId", "displayName", "target", "key", "permissions", "isNew" }`입니다(DEP-14, APR-02 공통).
   - `permissions`는 데이터 소스에 등록된 세부 권한입니다. 쓰기 권한(`CREATE`·`UPDATE`·`DELETE`)이 있으면 화면이 「쓰기 권한」으로 강조합니다.
-  - `isNew`는 같은 앱의 직전 승인 요청에서 승인되지 않았던 데이터 소스입니다(첫 공개면 모두 `true`). 요청 시점이 아니라 직전 승인과 비교하므로, 끝난 요청을 나중에 봐도 값이 바뀌지 않습니다. APR-01의 `newDataSourceCount`(화면의 「데이터 +n」)는 이 개수입니다.
-  - `excluded`는 승인자가 승인하면서 제외한 데이터 소스입니다. 승인 전이거나 승인하지 않은 요청은 모두 `false`입니다.
-- **APR-03** 본문의 `excludedDataSourceIds`는 승인하지 않을 데이터 소스입니다.
-  - 하나라도 있으면 `reason`이 반드시 있어야 합니다(ERR-APR-02).
-  - 요청에 없는 ID이거나, 보완 요청(APR-04)·반려(APR-05)에 보내면 400 `ERR-COMMON-01`과 `error.fields`(`excludedDataSourceIds`)입니다.
-- 승인하면 앱의 데이터 소스(`app_data_source`)를 승인된 데이터 소스와 같게 맞춥니다. 요청에서 빠졌거나 승인자가 제외한 데이터 소스는 앱에서 지우고, 새로 승인된 데이터 소스는 승인 일시를 `granted_at`에 기록합니다. 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다. 계정 발급과 회수는 S15P31A406-116에서 이 값을 읽어 처리합니다.
+  - `isNew`는 같은 앱의 직전 승인 요청에 없던 데이터 소스입니다(첫 공개면 모두 `true`). 요청 시점이 아니라 직전 승인과 비교하므로, 끝난 요청을 나중에 봐도 값이 바뀌지 않습니다. APR-01의 `newDataSourceCount`(화면의 「데이터 +n」)는 이 개수입니다.
+- 승인자는 요청된 데이터 소스를 **전부 승인**하거나, 하나라도 허용할 수 없으면 보완 요청(APR-04)·반려(APR-05)합니다. 일부만 허용해서는 앱이 제대로 동작한다고 기대하기 어려워서 일부만 승인하는 기능은 두지 않습니다.
+- 승인하면 앱의 데이터 소스(`app_data_source`)를 요청된 데이터 소스와 같게 맞춥니다. 요청에서 빠진 데이터 소스는 앱에서 지우고, 새로 승인된 데이터 소스는 승인 일시를 `granted_at`에 기록합니다. 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다. 계정 발급과 회수는 S15P31A406-116에서 이 값을 읽어 처리합니다.
 - 업데이트 자동 승인(S15P31A406-112)은 없습니다. 업데이트를 포함한 모든 공개 배포가 승인을 거치므로, 신규 데이터 소스나 쓰기 권한이 있는 요청도 같은 심사를 받습니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
-| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부·제외 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). `excludedDataSourceIds`로 요청된 데이터 소스 일부를 승인하지 않을 수 있고(사유 필수), 앱의 데이터 소스를 승인된 데이터 소스와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason, excludedDataSourceIds |
+| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
 | APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
 
