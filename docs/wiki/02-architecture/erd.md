@@ -40,7 +40,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 값 | 화면 표시 | 뜻 | 들어오는 경우 |
 | --- | --- | --- | --- |
 | `DEVELOPING` | 만드는 중 | 등록 후 공개 배포 전. 개발 배포는 할 수 있습니다. | 프로젝트 등록 |
-| `OPERATING` | 운영 중 | 공개 배포 완료 | 첫 공개 배포 완료, 재시작, 복구 |
+| `OPERATING` | 운영 중 | 공개 배포 완료. 인증 서버는 운영 중인 앱의 공개 주소를 로그인한 사내 사용자 모두에게 엽니다. | 첫 공개 배포 승인(개발 pod를 운영 pod로 승격), 재시작, 복구 |
 | `STOPPED` | 중지 | 서비스를 내렸지만 바로 재시작할 수 있습니다. | 관리자 수동 중지, 비활성 알림 후 7일 무응답 |
 | `ARCHIVED` | 보관 | 설정과 이미지만 남깁니다. 복구할 수 있습니다. | 중지 30일 후 |
 | `DISPOSED` | 폐기 | 마지막 단계. 도메인·데이터 권한·비밀정보를 회수합니다. | 보관 60일 후 |
@@ -100,7 +100,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `status` | `app_status` | ✔ | `DEVELOPING` | 상태 ([앱 상태](#앱-상태)) |
 | `repo_url` | VARCHAR(500) | | | 저장소 위치. Base URL은 생략하고 조직명/프로젝트명만 입력합니다. 저장소를 연결하기 전에는 비어 있습니다. |
 | `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app-dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
-| `deploy_image_name` | VARCHAR(255) | | | 운영 배포 이미지 |
+| `deploy_image_name` | VARCHAR(255) | | | 운영 배포 이미지. 공개 배포를 승인하면 심사한 이미지(`publish_request.image_name`)로 바꿉니다. |
 | `develop_image_name` | VARCHAR(255) | | | 개발 배포 이미지 |
 | `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시 |
 | `expires_at` | TIMESTAMPTZ | | | 사용 기간 만료일(연장 시 갱신) |
@@ -149,7 +149,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `requester_id` | BIGINT | ✔ | | 요청자 ID (FK → `member`) |
 | `image_name` | VARCHAR(255) | ✔ | | 대상 도커 이미지 |
 | `change_log` | TEXT | ✔ | | 버전 설명 |
-| `status` | `publish_request_status` | ✔ | `PENDING` | 상태 |
+| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`인 요청은 하나뿐입니다. 승인·보완 요청·반려·취소로 끝나면 다시 바뀌지 않습니다. |
 | `reviewer_id` | BIGINT | | | 승인자 ID (FK → `member`) |
 | `reviewer_comment` | TEXT | | | 심사 의견 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청일시 |

@@ -23,3 +23,4 @@
 | [0007](0007-redis-auth-session.md) | Redis 로그인 세션과 서명된 리프레시 토큰 세대를 사용한다 | ✅ 채택 |
 | [0008](0008-backend-multi-project-shared-jwt.md) | 백엔드를 루트 멀티 프로젝트로 묶고 플랫폼 JWT 검증 규칙을 공통 모듈로 공유한다 | ✅ 채택 |
 | [0009](0009-ssafy-ec2-ansible-docker-compose.md) | SSAFY EC2를 Ansible로 구성하고 Jenkins를 Docker Compose로 띄운다 | ✅ 채택 |
+| [0010](0010-promote-dev-pod-on-approval.md) | 공개 배포는 심사한 개발 pod를 운영 pod로 승격한다 | 💬 제안 |

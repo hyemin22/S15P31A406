@@ -64,7 +64,7 @@ curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reaso
 ```
 
 - 요청 행을 잠근 뒤 상태를 확인하므로 같은 요청을 동시에 처리해도 판정은 하나만 남습니다.
-- 승인해도 아직 공개 배포를 시작하지 않습니다. 공개 배포 파이프라인이 준비되면 `ApprovalService.decide`에서 시작합니다.
+- 승인하면 심사한 개발 pod를 운영 pod로 승격합니다([ADR 0010](../../docs/wiki/02-architecture/adr/0010-promote-dev-pod-on-approval.md)). 지금은 앱을 `OPERATING`으로 바꾸고 `deploy_image_name`을 기록하는 DB 반영까지 하며, 공개 주소 라우팅 변경은 배포 정의 구조가 정해지면 `ApprovalService.decide`에 연결합니다.
 
 ## 인증
 
