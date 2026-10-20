@@ -3,6 +3,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import ServiceListView from '@/views/ServiceListView.vue'
 import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import InactiveServiceView from '@/views/InactiveServiceView.vue'
+import NotificationView from '@/views/NotificationView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -23,6 +24,8 @@ const router = createRouter({
           component: ServiceDetailView,
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
+        // 내 알림과 알림 채널 확인(NOTI-01~04). 헤더의 알림 버튼으로 들어옵니다.
+        { path: 'notifications', name: 'notifications', component: NotificationView },
       ],
     },
   ],

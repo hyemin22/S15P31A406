@@ -6,6 +6,8 @@
 
 ```text
 .
+├── .claude/skills/           # 저장소 작업용 에이전트 스킬: 로컬 통합 테스트 올리기·내리기·테스트 데이터 — 추가됨
+├── compose.yml               # 로컬 통합 테스트 인프라: PostgreSQL, Redis, Jenkins(include) — 추가됨
 ├── settings.gradle.kts       # 백엔드 멀티 프로젝트: auth, deployment, ops, auth-token (ADR 0008) — 추가됨
 ├── build.gradle.kts          #   플러그인 버전, JDK 21, Kotlin·ktlint·JUnit 공통 설정 — 추가됨
 ├── gradlew, gradle/          #   Gradle wrapper (루트 하나) — 추가됨
@@ -34,10 +36,14 @@
 │   ├── ansible/              #   SSAFY EC2 구성: Docker 설치, Jenkins Docker Compose 기동 (ADR 0009) — 추가됨
 │   └── terraform/            #   AWS 리소스 (bootstrap: state 버킷, platform: VPC·EKS·RDS 등, ADR 0003)
 ├── samples/                  # 샘플 대시보드 3종 (요구사항의 프로젝트 검증)
+├── tools/
+│   └── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
 └── docs/                     # 지식 저장소
 ```
 
 백엔드 모듈은 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew build`로 전체를, `./gradlew :deployment:bootRun`처럼 `:<모듈>:<태스크>`로 모듈 하나를 실행합니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
+
+루트 `compose.yml`과 `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
 
 `development-guardrail/`의 폴더별 역할과 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#가드레일-저장소-구조)에 있습니다.
 

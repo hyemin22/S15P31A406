@@ -22,7 +22,7 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | --- | --- |
 | `/actuator/health` | 헬스체크 |
 | `/actuator/prometheus` | Prometheus 메트릭 |
-| `/swagger-ui.html` | Swagger UI |
+| `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
 
 ## GitLab 연동
 

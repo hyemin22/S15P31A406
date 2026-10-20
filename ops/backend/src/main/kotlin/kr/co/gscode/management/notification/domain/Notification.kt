@@ -25,11 +25,9 @@ class Notification(
     val title: String,
     @Column(nullable = false)
     val content: String,
-    /** 알림을 눌렀을 때 이동할 주소입니다. */
+    /** 알림을 눌렀을 때 이동할 운영 관리 화면 안의 경로입니다(예: `/services/12`). */
     val url: String? = null,
-    /** 수신자가 읽은 일시입니다. 읽음 처리는 배포 포털이 하고, 운영 관리는 바꾸지 않습니다. */
-    @Column(name = "checked_at")
-    val checkedAt: OffsetDateTime? = null,
+    checkedAt: OffsetDateTime? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -37,9 +35,19 @@ class Notification(
     var id: Long? = null
         protected set
 
+    /** 수신자가 읽은 일시입니다. 읽기 전에는 비어 있습니다(NOTI-02·03). */
+    @Column(name = "checked_at")
+    var checkedAt: OffsetDateTime? = checkedAt
+        protected set
+
     /** 발송 일시입니다. DB 기본값으로 정해지고, 저장한 뒤 다시 읽어 옵니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)
     var createdAt: OffsetDateTime? = null
         protected set
+
+    /** 읽음으로 표시합니다. 이미 읽은 알림은 처음 읽은 시각을 유지합니다. */
+    fun markRead(at: OffsetDateTime) {
+        if (checkedAt == null) checkedAt = at
+    }
 }

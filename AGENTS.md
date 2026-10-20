@@ -18,6 +18,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 | 커밋·브랜치·MR | [`git-convention.md`](docs/wiki/03-conventions/git-convention.md) |
 | 코드 작성 | [`code-convention.md`](docs/wiki/03-conventions/code-convention.md) |
 | 로컬 세팅·버전 맞추기 | [`dev-environment.md`](docs/wiki/03-conventions/dev-environment.md) |
+| 인증·배포·운영 함께 띄우기 | [`local-e2e.md`](docs/wiki/03-conventions/local-e2e.md) |
 | 용어가 헷갈릴 때 | [`glossary.md`](docs/wiki/glossary.md) |
 
 ## 기술 스택 (고객 요구사항, 임의 변경 금지)
@@ -34,7 +35,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 ## 저장소 구조
 
-현재는 문서, 인증 서버(`auth/`), 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 백엔드 공통 모듈(`common/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`)이 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
+현재는 문서, 인증 서버(`auth/`), 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 백엔드 공통 모듈(`common/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`), 로컬 통합 테스트 인프라(루트 `compose.yml`)와 임시 로그인 페이지(`tools/local-login/`)가 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
 백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
@@ -47,6 +48,9 @@ development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 �
 rag/                    # GSC 거버넌스 RAG
 infra/                  # Helm 차트, k8s 매니페스트, Jenkins 설정·파이프라인, IaC(Terraform, Ansible)
 samples/                # 가드레일 검증용 샘플 대시보드 3종
+tools/                  # 개발 보조 도구: local-login (로컬 통합 테스트용 임시 로그인 페이지, 배포하지 않음)
+compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins)
+.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data (로컬 통합 테스트 실행)
 docs/                   # 지식 저장소 (wiki) 와 이미지
 ```
 

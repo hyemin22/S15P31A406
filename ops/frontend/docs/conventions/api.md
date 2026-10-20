@@ -5,8 +5,9 @@
 
 ## 1. 호출 위치와 경로
 
-- **API 호출은 `src/api/`에만 둡니다.** view·컴포넌트·스토어는 `api/`의 함수를 부르고, HTTP 호출 코드를 직접 쓰지 않습니다. HTTP 클라이언트가 정해지지 않았으므로(미결 사항), 바뀌어도 `api/`만 고치면 되게 하기 위해서입니다.
-- **파일은 API 명세의 분류를 따릅니다.** 예: 운영 관리(OPS-*)는 `api/service.ts`, 비활성 서비스 정리(LC-*)는 `api/lifecycle.ts`.
+- **API 호출은 `src/api/`에만 둡니다.** view·컴포넌트·스토어는 `api/`의 함수를 부르고, HTTP 호출 코드를 직접 쓰지 않습니다. 호출 방식이 바뀌어도 `api/`만 고치면 되게 하기 위해서입니다.
+- **HTTP 호출은 `api/client.ts`의 `request`·`requestNoContent`로 합니다.** 라이브러리 없이 `fetch`를 감싼 함수이고, 오류 응답을 `ApiError`로 바꿔서 던집니다(§3). HTTP 클라이언트 라이브러리를 추가하려면 ADR이 필요합니다(루트 AGENTS.md의 기술 스택 규칙).
+- **파일은 API 명세의 분류를 따릅니다.** 예: 운영 관리(OPS-*)는 `api/service.ts`, 비활성 서비스 정리(LC-*)는 `api/lifecycle.ts`, 알림(NOTI-*)은 `api/notification.ts`.
 - **함수 하나가 API 하나에 대응합니다.** 함수 위 JSDoc에 API ID를 적습니다.
 
 ```ts
@@ -77,6 +78,5 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 
 ## 미결 사항
 
-- **HTTP 클라이언트**: `fetch`를 감싸 쓸지 별도 라이브러리를 쓸지 정하지 않았습니다. 라이브러리를 추가하면 ADR이 필요합니다(루트 AGENTS.md의 기술 스택 규칙).
-- **인증 토큰 전달과 401 처리**: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.
+- **인증 토큰 전달과 401 처리**: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다. 그전까지 로컬에서는 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
 - **알림(토스트) 컴포넌트**: 상태 변경 API를 처음 연동할 때 정합니다.
