@@ -18,6 +18,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 회원 | `member`, `notification` |
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
+| 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 
 ## 열거형 타입
 
@@ -32,6 +33,9 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` | `publish_request.status` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` | `lifecycle_event.event_type` (운영 관리 전용) |
+| `app_env` | `DEV`, `PROD` | `app_health.env` (운영 관리 전용) |
+| `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
 ### 앱 상태
 
@@ -162,6 +166,42 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `publish_request_id` | BIGINT | ✔ | | 공개 요청 ID (PK, FK → `publish_request`) |
 | `data_source_id` | BIGINT | ✔ | | 사용 데이터 소스 ID (PK, FK → `data_source`) |
 
+## 운영 관리 전용 테이블
+
+운영 관리만 쓰고 기록하는 테이블입니다([운영 관리 기능 명세서](../../../ops/운영관리_기능명세서_v0.7.md) 0.3·0.7·9.1.4). 운영 관리 백엔드의 [`ops/backend/src/main/resources/schema.sql`](../../../ops/backend/src/main/resources/schema.sql)에만 있고, 배포 플랫폼 `schema.sql`과 아래 [원본 DDL](#원본-ddl)에는 넣지 않습니다. DDL은 [운영 관리 ERD](../../../ops/backend/docs/erd.md#운영-관리-전용-테이블)에 있습니다.
+
+### `lifecycle_event` (앱 정리 단계 이벤트)
+
+정리 단계의 진입 시각(중지 `S`·보관 `A`·폐기 `P`), 수행자, 진행 중 작업, 처리 이력의 기준입니다. 행은 추가만 하고 수정·삭제하지 않습니다. 그 앱의 가장 최근 `*_STARTED` 뒤에 같은 작업의 완료·실패 이벤트가 없으면 진행 중입니다. 배포 플랫폼은 진행 중 작업이 있는 앱의 개발 배포·공개 심사 요청·공개 승인을 거부할 때 이 테이블을 읽습니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `lifecycle_event_id` | BIGINT | ✔ | IDENTITY | 이벤트 ID (PK) |
+| `app_id` | BIGINT | ✔ | | 앱 ID (FK → `app`) |
+| `event_type` | `lifecycle_event_type` | ✔ | | 이벤트 종류 |
+| `actor_id` | BIGINT | | | 수행자 회원 ID (FK → `member`). 시스템이 기록하면 비어 있습니다. |
+| `detail` | TEXT | | | 사유·실패 단계·이전/새 담당자 등 |
+| `backup_key` | VARCHAR(500) | | | 중지 때 만든 백업의 S3 키(`STOPPED`만). 상세의 "최근 백업"은 마지막 `STOPPED`의 이 값입니다. |
+| `respond_until` | DATE | | | 응답 기한(`OWNER_NOTIFIED`만, KST 날짜) |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 기록 일시(단계 진입 시각) |
+
+### `app_health` (앱·환경별 헬스 상태)
+
+헬스체크 배치가 30초마다 갱신합니다. 헬스체크하는 환경에만 행이 있습니다. API의 `NOT_APPLICABLE`(배포 없음, `STOPPED` 이후)은 저장하지 않고 `app`에서 계산합니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `app_id` | BIGINT | ✔ | | 앱 ID (PK, FK → `app`) |
+| `env` | `app_env` | ✔ | | 환경 (PK) |
+| `health` | `app_health_status` | ✔ | `STARTING` | 헬스 상태 |
+| `consecutive_failures` | INTEGER | ✔ | `0` | 연속 실패 횟수(3회면 장애) |
+| `consecutive_successes` | INTEGER | ✔ | `0` | 연속 성공 횟수(장애 중 2회면 정상) |
+| `starting_since` | TIMESTAMPTZ | | | 기동 유예(5분) 시작 시각. `STARTING`일 때만 |
+| `last_checked_at` | TIMESTAMPTZ | | | 마지막 검사 일시 |
+| `last_healthy_at` | TIMESTAMPTZ | | | 마지막 정상 일시 |
+| `changed_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 헬스 상태가 바뀐 일시 |
+| `alert_sent` | BOOLEAN | ✔ | `false` | 현재 장애의 알림 발송 여부(같은 장애 1회) |
+
 ## 인덱스와 외래 키
 
 | 종류 | 이름 | 대상 |
@@ -191,6 +231,11 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | FK | `fk_publish_request_reviewer_id` | `publish_request.reviewer_id` → `member.member_id` |
 | FK | `fk_prds_request` | `publish_request_data_source.publish_request_id` → `publish_request.publish_request_id` |
 | FK | `fk_prds_ds` | `publish_request_data_source.data_source_id` → `data_source.data_source_id` |
+| INDEX | `ix_lifecycle_event_app_id_created_at` | `lifecycle_event(app_id, created_at)` (운영 관리 전용) |
+| INDEX | `ix_lifecycle_event_actor_id` | `lifecycle_event(actor_id)` (운영 관리 전용) |
+| FK | `fk_lifecycle_event_app` | `lifecycle_event.app_id` → `app.app_id` (운영 관리 전용) |
+| FK | `fk_lifecycle_event_actor` | `lifecycle_event.actor_id` → `member.member_id` (운영 관리 전용) |
+| FK | `fk_app_health_app` | `app_health.app_id` → `app.app_id` (운영 관리 전용) |
 
 ## 원본 DDL
 
