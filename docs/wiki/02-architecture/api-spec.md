@@ -120,6 +120,11 @@
 
 USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET /api/v1/users/{userId}`(USER-05)입니다. 기본 현업 기능은 세 역할 모두, 승인 기능은 REVIEWER·ADMIN, 사용자 관리는 ADMIN에게 허용하며 소유권·본인 승인 제한은 별도로 적용합니다. 요청·응답 필드와 역할 변경의 전체 플랫폼 세션 무효화 정책은 [권한 개발 가이드](../03-conventions/authorization-development.md)에 있습니다. ALB 연동과 다른 모듈의 적용은 후속 작업입니다.
 
+USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회원 ID로 활성 회원을 조회합니다.
+응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "role" } }`이며 `Cache-Control: no-store`를 설정합니다.
+다른 회원 ID를 요청 파라미터로 받아 조회하지 않습니다. 미인증·만료·로그아웃·비활성 회원은 401입니다.
+온보딩 완료 여부와 담당 프로젝트 목록은 아직 포함하지 않습니다.
+
 ### 프로젝트
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
