@@ -16,7 +16,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 영역 | 테이블 |
 | --- | --- |
 | 회원 | `member`, `notification` |
-| 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
+| 앱 기반 | `app`, `template`, `data_source`, `app_data_source`, `data_source_history` |
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 
@@ -29,6 +29,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` | `app.status` |
 | `data_source_target` | `ATHENA_TABLE`, `SHARED_RDBMS`, `OBJECT_STORAGE` | `data_source.target` |
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
+| `data_source_history_action` | `CREATED`, `UPDATED`, `DELETED` | `data_source_history.action` |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` | `publish_request.status` |
@@ -139,7 +140,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### `data_source` (데이터 소스)
 
-데이터 소스는 관리자만 등록합니다. 그래서 `key`의 NOT NULL과 중복 제약은 DB에 두지 않고 관리자 등록 과정에서 확인합니다.
+데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 NOT NULL과 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -149,6 +150,23 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |
+
+### `data_source_history` (데이터 소스 변경 이력)
+
+데이터 소스 등록·수정·삭제의 감사 로그입니다. 변경할 때마다 행을 추가만 하고 수정·삭제하지 않습니다. 변경 후 값(삭제는 삭제 직전 값)을 모두 남기므로 앞뒤 행을 비교하면 바뀐 내용을 알 수 있습니다. 바뀐 값이 없는 수정은 남기지 않습니다. 데이터 소스를 삭제해도 이력이 남아야 하므로 `data_source_id`에는 외래 키를 두지 않습니다. 감사 로그 조회(AUDIT-01, #120)를 만들 때 이 이력을 함께 보여 줍니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `data_source_history_id` | BIGINT | ✔ | IDENTITY | 이력 ID (PK) |
+| `data_source_id` | BIGINT | ✔ | | 데이터 소스 ID (FK 없음) |
+| `action` | `data_source_history_action` | ✔ | | 변경 종류 |
+| `actor_id` | BIGINT | ✔ | | 변경한 관리자 회원 ID (FK → `member`) |
+| `target` | `data_source_target` | ✔ | | 변경 후 종류 |
+| `key` | VARCHAR(255) | | | 변경 후 테이블명/버킷 |
+| `permission` | `data_source_permission[]` | ✔ | | 변경 후 세부 권한 |
+| `display_name` | VARCHAR(100) | ✔ | | 변경 후 표시명 |
+| `description` | VARCHAR(2000) | | | 변경 후 설명 |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 변경 일시 |
 
 ### `app_data_source` (앱 사용 데이터 소스, N:N)
 
@@ -229,6 +247,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | INDEX | `ix_app_owner_id` | `app(owner_id)` |
 | INDEX | `ix_app_template_id` | `app(template_id)` |
 | INDEX | `ix_app_data_source_data_source_id` | `app_data_source(data_source_id)` |
+| INDEX | `ix_data_source_history_data_source_id` | `data_source_history(data_source_id, created_at)` |
+| INDEX | `ix_data_source_history_actor_id` | `data_source_history(actor_id)` |
 | INDEX | `ix_notification_recipient_id` | `notification(recipient_id)` |
 | INDEX | `ix_publish_request_app_id` | `publish_request(app_id)` |
 | INDEX | `ix_publish_request_requester_id` | `publish_request(requester_id)` |
@@ -239,6 +259,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | FK | `fk_app_template` | `app.template_id` → `template.template_id` |
 | FK | `fk_app_ds_app` | `app_data_source.app_id` → `app.app_id` |
 | FK | `fk_app_ds_ds` | `app_data_source.data_source_id` → `data_source.data_source_id` |
+| FK | `fk_data_source_history_actor` | `data_source_history.actor_id` → `member.member_id` |
 | FK | `fk_noti_recipient` | `notification.recipient_id` → `member.member_id` |
 | FK | `fk_publish_app` | `publish_request.app_id` → `app.app_id` |
 | FK | `fk_publish_requester` | `publish_request.requester_id` → `member.member_id` |
@@ -264,6 +285,7 @@ CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB'
 CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
 CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
 CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
+CREATE TYPE "data_source_history_action" AS ENUM ('CREATED', 'UPDATED', 'DELETED');
 CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
 CREATE TYPE "publish_request_status" AS ENUM ('PENDING', 'APPROVED', 'CHANGE_REQUIRED', 'REJECTED', 'CANCELED');
@@ -347,6 +369,32 @@ COMMENT ON COLUMN "data_source"."key" IS '테이블명/버킷';
 COMMENT ON COLUMN "data_source"."permission" IS '세부 권한';
 COMMENT ON COLUMN "data_source"."display_name" IS '표시명';
 COMMENT ON COLUMN "data_source"."description" IS '설명';
+CREATE TABLE IF NOT EXISTS "data_source_history" (
+  "data_source_history_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  "data_source_id" bigint NOT NULL,
+  "action" "data_source_history_action" NOT NULL,
+  "actor_id" bigint NOT NULL,
+  "target" "data_source_target" NOT NULL,
+  "key" varchar(255),
+  "permission" data_source_permission[] NOT NULL,
+  "display_name" varchar(100) NOT NULL,
+  "description" varchar(2000),
+  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("data_source_history_id")
+);
+COMMENT ON TABLE "data_source_history" IS '데이터 소스 변경 이력(감사 로그). 추가만 하고 수정·삭제하지 않음';
+COMMENT ON COLUMN "data_source_history"."data_source_history_id" IS '이력 ID';
+COMMENT ON COLUMN "data_source_history"."data_source_id" IS '데이터 소스 ID (삭제 후에도 남도록 FK 없음)';
+COMMENT ON COLUMN "data_source_history"."action" IS '변경 종류(CREATED/UPDATED/DELETED)';
+COMMENT ON COLUMN "data_source_history"."actor_id" IS '변경한 관리자 회원 ID';
+COMMENT ON COLUMN "data_source_history"."target" IS '변경 후 데이터 소스 종류 (삭제는 삭제 직전 값)';
+COMMENT ON COLUMN "data_source_history"."key" IS '변경 후 테이블명/버킷';
+COMMENT ON COLUMN "data_source_history"."permission" IS '변경 후 세부 권한';
+COMMENT ON COLUMN "data_source_history"."display_name" IS '변경 후 표시명';
+COMMENT ON COLUMN "data_source_history"."description" IS '변경 후 설명';
+COMMENT ON COLUMN "data_source_history"."created_at" IS '변경 일시';
+CREATE INDEX IF NOT EXISTS "ix_data_source_history_data_source_id" ON "data_source_history" ("data_source_id", "created_at");
+CREATE INDEX IF NOT EXISTS "ix_data_source_history_actor_id" ON "data_source_history" ("actor_id");
 CREATE TABLE IF NOT EXISTS "member" (
   "member_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   "name" varchar(100) NOT NULL,
@@ -477,6 +525,8 @@ ALTER TABLE "app" ADD CONSTRAINT "fk_app_template" FOREIGN KEY ("template_id") R
 ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_ds" FOREIGN KEY ("data_source_id") REFERENCES "data_source" ("data_source_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "data_source_history" ADD CONSTRAINT "fk_data_source_history_actor" FOREIGN KEY ("actor_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "notification" ADD CONSTRAINT "fk_noti_recipient" FOREIGN KEY ("recipient_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다

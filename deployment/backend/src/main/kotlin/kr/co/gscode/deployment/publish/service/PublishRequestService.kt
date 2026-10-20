@@ -109,6 +109,11 @@ class PublishRequestService(
                 .filterIsInstance<ConstraintViolationException>()
                 .firstOrNull()
                 ?.constraintName
-        return if (constraint == "uk_publish_request_app_pending") BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS) else e
+        return when (constraint) {
+            "uk_publish_request_app_pending" -> BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS)
+            // 확인한 뒤 관리자가 고른 데이터 소스를 삭제한 경우입니다.
+            "fk_prds_ds" -> BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+            else -> e
+        }
     }
 }

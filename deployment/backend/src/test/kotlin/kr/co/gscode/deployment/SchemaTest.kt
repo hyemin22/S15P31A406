@@ -27,6 +27,7 @@ class SchemaTest(
                 "app",
                 "app_data_source",
                 "data_source",
+                "data_source_history",
                 "member",
                 "notification",
                 "publish_request",

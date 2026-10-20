@@ -47,7 +47,7 @@
   { "data": [{ "projectId": 3, "name": "유류 재고 대시보드" }], "page": 1, "totalCount": 1 }
   ```
 
-- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
+- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, DS-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
 - **201 Created**: 상세 조회 경로가 있는 자원은 `Location` 헤더에 그 경로를 담습니다(예: `Location: /api/v1/projects/3`).
 - **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `publishRequestId`, `documentId`)와 현재 상태(`QUEUED`, `PENDING`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-06, DEP-14, RAG-02로 확인합니다.
 
@@ -132,6 +132,25 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
 | PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}` | 로그인 | 선택 | `search_similar_projects` | 키워드·분류로 유사 프로젝트를 검색한다. 기획 스킬(MCP)도 같은 API를 호출한다. |
 | PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | | 내 프로젝트 상태(개발/승인 대기/운영/중지)와 최근 배포 결과를 조회한다. |
+
+### 데이터 소스
+
+#### 데이터 소스 관리 구현 계약 (S15P31A406-149)
+
+- 관리자가 데이터 소스(Athena 테이블, 공용 PostgreSQL, 오브젝트 스토리지)를 등록·수정·삭제하고, 현업자는 프로젝트 등록(PROJ-04)과 공개 요청(DEP-02)에서 이 목록 중에서만 고릅니다. 등록하면 DS-01에 바로 보입니다.
+- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. API로 등록하지 않은 기존 행은 `key`가 `null`일 수 있습니다.
+- **DS-02·03 본문**: `target`(필수), `key`(필수, 255자 이하), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하). 수정도 모든 값을 다시 보냅니다. 앞뒤 공백은 지우고, 빈 설명은 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
+- 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
+- **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
+- 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
+- 변경은 감사 로그([`data_source_history`](erd.md#data_source_history-데이터-소스-변경-이력))에 행위자·변경 후 값·일시와 함께 남깁니다. 바뀐 값이 없는 수정은 남기지 않습니다. 조회는 AUDIT-01에서 만듭니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| DS-01 | 데이터 소스 목록 | GET | `/api/v1/data-sources` | 로그인 | 필수 | | 종류, 표시명 순으로 모두 조회한다(페이징 없음). 프로젝트 등록·공개 요청의 선택 목록이다. |
+| DS-02 | 데이터 소스 등록 | POST | `/api/v1/admin/data-sources` | 관리자 | 필수 | | 데이터 소스를 등록하고 201과 등록한 항목을 응답한다. 상세 조회 API가 없어 `Location` 헤더는 없다. |
+| DS-03 | 데이터 소스 수정 | PUT | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 모든 값을 새 값으로 바꾸고 수정한 항목을 응답한다. 앱이 쓰고 있어도 고칠 수 있다. |
+| DS-04 | 데이터 소스 삭제 | DELETE | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 쓰지 않는 데이터 소스를 삭제한다(204). |
 
 ### 템플릿·저장소
 
@@ -303,6 +322,9 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 | ERR-PROJ-04 | 409 | 이미 사용 중인 도메인입니다. | 도메인은 폐기되지 않은 프로젝트끼리 중복될 수 없습니다. |
 | ERR-PROJ-05 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | dataSourceIds 중 없는 데이터 소스가 있습니다. |
 | ERR-PROJ-06 | 409 | 프로젝트는 1인당 최대 5개까지 등록할 수 있습니다. | 폐기되지 않은 내 프로젝트가 이미 5개입니다. |
+| ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
+| ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
+| ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | Fork 또는 저장소 연결은 프로젝트당 1회만 가능합니다. |

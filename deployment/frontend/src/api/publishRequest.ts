@@ -1,6 +1,7 @@
 // 공개 배포 요청(DEP-02 요청, DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
 
 import type { ApprovalStatus } from './approval'
+import type { DataSourceTarget } from './dataSource'
 import { get, post } from './http'
 
 export interface PublishRequestMember {
@@ -11,7 +12,7 @@ export interface PublishRequestMember {
 export interface PublishRequestDataSource {
   dataSourceId: number
   displayName: string
-  target: 'ATHENA_TABLE' | 'SHARED_RDBMS' | 'OBJECT_STORAGE'
+  target: DataSourceTarget
 }
 
 /** 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05). 상태 값은 승인 화면과 같습니다. */

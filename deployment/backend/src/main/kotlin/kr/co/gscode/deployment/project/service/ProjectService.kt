@@ -103,7 +103,10 @@ class ProjectService(
 
     private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
 
-    /** 먼저 확인한 뒤 다른 요청이 같은 이름·도메인을 먼저 저장한 경우, DB의 UNIQUE 제약 위반을 409로 바꿉니다. */
+    /**
+     * 먼저 확인한 뒤 다른 요청이 같은 이름·도메인을 먼저 저장한 경우, DB의 UNIQUE 제약 위반을 409로 바꿉니다.
+     * 그 사이 관리자가 고른 데이터 소스를 삭제했다면 외래 키 위반이 나므로 ERR-PROJ-05로 바꿉니다.
+     */
     private fun duplicateError(e: DataIntegrityViolationException): Exception {
         val constraint =
             generateSequence<Throwable>(e) { it.cause }
@@ -113,6 +116,7 @@ class ProjectService(
         return when (constraint) {
             "uk_app_name" -> BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
             "uk_app_domain" -> BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
+            "fk_app_ds_ds" -> BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
             else -> e
         }
     }
