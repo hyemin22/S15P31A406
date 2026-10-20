@@ -182,12 +182,22 @@
 
 ### 배포 승인
 
+#### 승인·보완 요청·반려 구현 계약 (S15P31A406-47)
+
+- `deploymentId`는 공개 배포 요청 ID(`publish_request.publish_request_id`)입니다.
+- 승인 권한은 승인자(`REVIEWER`)와 관리자(`ADMIN`)에게 있습니다. 요청마다 승인자를 지정하지 않으며, 자기 요청은 처리할 수 없습니다(403).
+- 승인 대기(`PENDING`)인 요청만 처리합니다. 판정에 따라 `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`로 바꾸고 승인자(`reviewer_id`), 의견(`reviewer_comment`), 처리 일시(`closed_at`)를 남깁니다. 이미 처리됐거나 취소된 요청은 ERR-APR-01(409)입니다. 여러 승인자가 동시에 처리해도 하나만 성공합니다.
+- 세 API 모두 본문은 `{ "reason": "..." }`(2000자 이하)이고 의견으로 저장합니다. 보완 요청·반려는 필수(없거나 공백이면 ERR-APR-02), 승인은 본문을 생략할 수 있습니다.
+- 응답은 200 `{ "data": { "deploymentId", "projectId", "status", "reviewer": { "memberId", "name" }, "reviewerComment", "closedAt" } }`입니다.
+- APR-03의 공개 배포 시작과 운영 데이터 읽기 전용 계정 발급은 아직 하지 않습니다. 공개 배포 파이프라인([S15P31A406-55](https://ssafy.atlassian.net/browse/S15P31A406-55))과 운영 데이터 연결([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116))이 준비되면 승인 처리에 연결합니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 대기 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인 모든 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{deploymentId}` | 승인자 | 필수 | 검사 결과, AI 코드 검수 결과, 사용 데이터, 변경 내역(직전 승인 버전과 비교)을 한 번에 조회한다. |
 | APR-03 | 배포 승인 | POST | `/api/v1/approvals/{deploymentId}/approve` | 승인자 | 필수 | 승인된 이미지로 공개 배포를 시작하고, 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다. |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{deploymentId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
+| APR-05 | 반려 | POST | `/api/v1/approvals/{deploymentId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
 
 ### 운영 관리
 
