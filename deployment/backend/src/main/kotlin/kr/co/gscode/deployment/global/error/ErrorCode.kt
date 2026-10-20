@@ -32,6 +32,10 @@ enum class ErrorCode(
     REPO_PATH_DUPLICATED(HttpStatus.CONFLICT, "ERR-REPO-04", "GitLab에 같은 경로의 저장소가 이미 있습니다."),
 
     DEPLOYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-01", "요청한 배포 요청을 찾을 수 없습니다."),
+    GIT_REF_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-02", "요청한 브랜치 또는 커밋을 찾을 수 없습니다."),
+    DEPLOYMENT_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "ERR-DEP-03", "이미 진행 중인 배포 요청이 있습니다."),
+    DEV_DEPLOY_BLOCKED_BY_REVIEW(HttpStatus.CONFLICT, "ERR-DEP-08", "공개 심사 중에는 개발 배포를 할 수 없습니다."),
+    RELEASE_VERSION_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-DEP-09", "개발 환경에 배포된 버전이 아닙니다."),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),

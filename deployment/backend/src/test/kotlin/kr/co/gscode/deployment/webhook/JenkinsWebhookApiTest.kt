@@ -25,11 +25,12 @@ class JenkinsWebhookApiTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val entityManager: EntityManager,
 ) {
+    private var ownerId = 0L
     private var projectId = 0L
 
     @BeforeEach
     fun setUp() {
-        val ownerId =
+        ownerId =
             queryForId(
                 """
                 INSERT INTO member (name, sso_subject, employee_no, email) VALUES ('owner', 'sso-owner', 'EMP-owner', 'owner@example.com')
@@ -60,6 +61,19 @@ class JenkinsWebhookApiTest(
         repeat(2) { send(VALID_TOKEN, completed("SUCCESS")).andExpect { status { isNoContent() } } }
 
         assertEquals("dummy/oil-stock:12", developImageName())
+    }
+
+    @Test
+    fun `공개 심사 중에는 성공한 빌드라도 개발 배포 이미지를 바꾸지 않는다`() {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log) VALUES (?, ?, 'dummy/oil-stock:11', '심사 중')",
+            projectId,
+            ownerId,
+        )
+
+        send(VALID_TOKEN, completed("SUCCESS")).andExpect { status { isNoContent() } }
+
+        assertEquals("dummy/oil-stock:11", developImageName())
     }
 
     @Test

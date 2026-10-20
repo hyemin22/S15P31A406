@@ -32,7 +32,7 @@ class ApprovalApiTest(
     private var adminId = 0L
     private var templateId = 0L
     private var projectId = 0L
-    private var deploymentId = 0L
+    private var publishRequestId = 0L
 
     @BeforeEach
     fun setUp() {
@@ -42,14 +42,14 @@ class ApprovalApiTest(
         adminId = insertMember("admin", "ADMIN")
         templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
         projectId = insertApp(requesterId, "유류 재고 대시보드", "oil-stock")
-        deploymentId = insertPublishRequest(projectId, requesterId)
+        publishRequestId = insertPublishRequest(projectId, requesterId)
     }
 
     @Test
     fun `승인자가 승인하면 APPROVED로 바뀌고 승인자와 처리 일시를 남긴다`() {
         decide("approve", reviewerId).andExpect {
             status { isOk() }
-            jsonPath("$.data.deploymentId") { value(deploymentId) }
+            jsonPath("$.data.publishRequestId") { value(publishRequestId) }
             jsonPath("$.data.projectId") { value(projectId) }
             jsonPath("$.data.status") { value("APPROVED") }
             jsonPath("$.data.reviewer.memberId") { value(reviewerId) }
@@ -148,8 +148,8 @@ class ApprovalApiTest(
         val ownAppId = insertApp(reviewerId, "승인자의 앱", "reviewer-app")
         val ownRequestId = insertPublishRequest(ownAppId, reviewerId)
 
-        decide("approve", reviewerId, deploymentId = ownRequestId).andExpect { error(403, "ERR-COMMON-03") }
-        decide("approve", adminId, deploymentId = ownRequestId).andExpect { status { isOk() } }
+        decide("approve", reviewerId, publishRequestId = ownRequestId).andExpect { error(403, "ERR-COMMON-03") }
+        decide("approve", adminId, publishRequestId = ownRequestId).andExpect { status { isOk() } }
     }
 
     @Test
@@ -164,19 +164,19 @@ class ApprovalApiTest(
 
     @Test
     fun `취소된 요청은 처리할 수 없다`() {
-        jdbcTemplate.update("UPDATE publish_request SET status = 'CANCELED' WHERE publish_request_id = ?", deploymentId)
+        jdbcTemplate.update("UPDATE publish_request SET status = 'CANCELED' WHERE publish_request_id = ?", publishRequestId)
 
         decide("approve", reviewerId).andExpect { error(409, "ERR-APR-01") }
     }
 
     @Test
     fun `없는 요청은 ERR-DEP-01이다`() {
-        decide("approve", reviewerId, deploymentId = 999999).andExpect { error(404, "ERR-DEP-01") }
+        decide("approve", reviewerId, publishRequestId = 999999).andExpect { error(404, "ERR-DEP-01") }
     }
 
     @Test
     fun `토큰이 없거나 비활성 회원이면 401이다`() {
-        mockMvc.post("/api/v1/approvals/$deploymentId/approve").andExpect { error(401, "ERR-COMMON-02") }
+        mockMvc.post("/api/v1/approvals/$publishRequestId/approve").andExpect { error(401, "ERR-COMMON-02") }
 
         jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", reviewerId)
         decide("approve", reviewerId).andExpect { error(401, "ERR-COMMON-02") }
@@ -186,9 +186,9 @@ class ApprovalApiTest(
         action: String,
         memberId: Long,
         body: String? = null,
-        deploymentId: Long = this.deploymentId,
+        publishRequestId: Long = this.publishRequestId,
     ): ResultActionsDsl =
-        mockMvc.post("/api/v1/approvals/$deploymentId/$action") {
+        mockMvc.post("/api/v1/approvals/$publishRequestId/$action") {
             header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
             if (body != null) {
                 contentType = MediaType.APPLICATION_JSON
@@ -209,7 +209,7 @@ class ApprovalApiTest(
         entityManager.flush()
         return jdbcTemplate.queryForMap(
             "SELECT status::text AS status, reviewer_id, reviewer_comment, closed_at FROM publish_request WHERE publish_request_id = ?",
-            deploymentId,
+            publishRequestId,
         )
     }
 

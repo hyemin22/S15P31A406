@@ -32,7 +32,7 @@ class ApprovalService(
     @Transactional
     fun decide(
         memberId: Long,
-        deploymentId: Long,
+        publishRequestId: Long,
         decision: ReviewDecision,
         reason: String?,
     ): ReviewResultResponse {
@@ -41,7 +41,7 @@ class ApprovalService(
         if (decision.requiresReason && comment == null) throw BusinessException(ErrorCode.APPROVAL_REASON_REQUIRED)
 
         val request =
-            publishRequestRepository.findByIdForUpdate(deploymentId)
+            publishRequestRepository.findByIdForUpdate(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         if (request.requester.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)

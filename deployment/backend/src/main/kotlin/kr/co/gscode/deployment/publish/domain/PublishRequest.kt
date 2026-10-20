@@ -9,8 +9,11 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
+import jakarta.persistence.JoinTable
+import jakarta.persistence.ManyToMany
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
+import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.project.domain.App
 import org.hibernate.annotations.Generated
@@ -20,7 +23,7 @@ import org.hibernate.generator.EventType
 import java.time.OffsetDateTime
 
 /**
- * 공개 배포 요청과 그 심사 결과입니다. API에서는 공개 배포 요청의 `deploymentId`가 이 ID입니다.
+ * 공개 배포 요청과 그 심사 결과입니다. API에서는 `publishRequestId`로 부릅니다. 개발 배포의 `deploymentId`(Jenkins 실행 ID)와는 다른 값입니다.
  * 요청은 승인 대기(PENDING)로 시작하고, 승인자가 승인·보완 요청·반려하거나 요청자가 취소하면 끝납니다.
  */
 @Entity
@@ -32,11 +35,19 @@ class PublishRequest(
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "requester_id")
     val requester: Member,
-    /** 승인되면 다시 빌드하지 않고 이 이미지를 그대로 공개 배포합니다. */
+    /** 심사할 이미지입니다. 요청할 때 개발 pod에 떠 있던 이미지이고, 승인되면 그 pod를 그대로 운영 pod로 승격합니다. */
     @Column(name = "image_name", nullable = false)
     val imageName: String,
     @Column(name = "change_log", nullable = false)
     val changeLog: String,
+    /** 공개 후 쓸 데이터 소스입니다. 승인자가 심사합니다. */
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "publish_request_data_source",
+        joinColumns = [JoinColumn(name = "publish_request_id")],
+        inverseJoinColumns = [JoinColumn(name = "data_source_id")],
+    )
+    val dataSources: Set<DataSource> = emptySet(),
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

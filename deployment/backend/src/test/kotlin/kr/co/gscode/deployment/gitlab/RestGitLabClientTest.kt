@@ -129,6 +129,35 @@ class RestGitLabClientTest {
     }
 
     @Test
+    fun `브랜치 이름이나 커밋 SHA로 커밋을 찾는다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/commits/feature%2Flogin"))
+            .andRespond(
+                withSuccess(
+                    """
+                    {
+                      "id": "0123456789abcdef", "short_id": "01234567", "title": "로그인 추가",
+                      "author_name": "개발자", "committed_date": "2026-10-19T10:00:00.000+09:00"
+                    }
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val commit = checkNotNull(client.findCommit("group/app", "feature/login"))
+
+        assertEquals("0123456789abcdef", commit.id)
+        server.verify()
+    }
+
+    @Test
+    fun `없는 브랜치·커밋은 null이다`() {
+        server.expect(requestTo("$API/projects/group%2Fapp/repository/commits/missing")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertNull(client.findCommit("group/app", "missing"))
+    }
+
+    @Test
     fun `없는 저장소의 브랜치는 null이다`() {
         server
             .expect(
