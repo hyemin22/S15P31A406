@@ -40,7 +40,7 @@ export interface ApprovalDetail {
   changeLog: string
   requester: Member
   firstRelease: boolean
-  /** 요청된 데이터 소스 전부. 승인할 때 일부를 제외할 수 있습니다. */
+  /** 요청된 데이터 소스 전부. 승인하면 전부를 허용하고, 하나라도 허용할 수 없으면 보완 요청·반려합니다. */
   dataSources: RequestedDataSource[]
   status: ApprovalStatus
   requestedAt: string
@@ -95,18 +95,13 @@ const DECISION_PATHS: Record<ReviewDecision, string> = {
   REJECT: 'reject',
 }
 
-/**
- * APR-03 승인 · APR-04 보완 요청 · APR-05 반려. reason은 승인자 의견으로 저장합니다(2000자 이하).
- * 승인할 때 excludedDataSourceIds로 요청된 데이터 소스 일부를 승인하지 않을 수 있고, 그때는 reason이 반드시 있어야 합니다.
- */
+/** APR-03 승인 · APR-04 보완 요청 · APR-05 반려. reason은 승인자 의견으로 저장합니다(2000자 이하). */
 export function decide(
   publishRequestId: number,
   decision: ReviewDecision,
   reason?: string,
-  excludedDataSourceIds: number[] = [],
 ): Promise<ReviewResult> {
   return post<ReviewResult>(`/approvals/${publishRequestId}/${DECISION_PATHS[decision]}`, {
     reason,
-    ...(excludedDataSourceIds.length > 0 ? { excludedDataSourceIds } : {}),
   })
 }

@@ -19,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * 승인 목록(APR-01)·상세(APR-02)와 공개 심사의 데이터 소스 확인·제외(S15P31A406-150) 통합 테스트입니다.
+ * 승인 목록(APR-01)·상세(APR-02)와 공개 심사의 데이터 소스 확인(S15P31A406-150) 통합 테스트입니다.
  * 테스트마다 트랜잭션을 되돌려 DB를 비웁니다.
  */
 @IntegrationTest
@@ -68,7 +68,6 @@ class ApprovalDataSourceApiTest(
             jsonPath("$.data.dataSources[0].dataSourceId") { value(salesId) }
             jsonPath("$.data.dataSources[0].key") { value("mart.sales") }
             jsonPath("$.data.dataSources[0].isNew") { value(true) }
-            jsonPath("$.data.dataSources[0].excluded") { value(false) }
             jsonPath("$.data.dataSources[1].target") { value("SHARED_RDBMS") }
             jsonPath("$.data.dataSources[1].permissions[0]") { value("READ") }
             jsonPath("$.data.dataSources[1].permissions[1]") { value("UPDATE") }
@@ -76,45 +75,38 @@ class ApprovalDataSourceApiTest(
     }
 
     @Test
-    fun `제외한 데이터 소스는 승인 후 앱에 반영되지 않고, 승인된 데이터 소스는 권한 부여 일시를 받는다`() {
-        val requestId = insertPublishRequest(projectId, "1.0.0", salesId, stockId, bucketId)
+    fun `승인하면 요청한 데이터 소스 전부가 앱에 반영되고 권한 부여 일시를 받는다`() {
+        // 재고는 프로젝트 등록 때 골랐지만 이번 요청에서 뺐고, 보고서는 요청에서 새로 골랐습니다.
+        val requestId = insertPublishRequest(projectId, "1.0.0", salesId, bucketId)
 
-        decide(requestId, "approve", """{"reason": "재고 테이블 쓰기는 이번에 허용하지 않습니다.", "excludedDataSourceIds": [$stockId]}""")
-            .andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
-            }
+        decide(requestId, "approve").andExpect {
+            status { isOk() }
+            jsonPath("$.data.status") { value("APPROVED") }
+        }
 
         entityManager.flush()
-        val excluded =
-            jdbcTemplate.queryForList(
-                "SELECT data_source_id FROM publish_request_data_source WHERE publish_request_id = ? AND excluded",
-                Long::class.java,
-                requestId,
-            )
-        assertEquals(listOf(stockId), excluded)
         val appSources =
             jdbcTemplate.queryForList(
                 "SELECT data_source_id, granted_at FROM app_data_source WHERE app_id = ? ORDER BY data_source_id",
                 projectId,
             )
-        // 등록 때 골랐어도 승인자가 제외한 재고는 앱에서 빠지고, 요청에서 새로 고른 보고서는 들어옵니다.
         assertEquals(listOf(salesId, bucketId), appSources.map { (it["data_source_id"] as Number).toLong() })
         appSources.forEach { assertNotNull(it["granted_at"]) }
 
-        // 공개 요청 상세(DEP-14)에도 제외 여부가 보입니다.
+        // 공개 요청 상세(DEP-14)에도 요청한 데이터 소스와 신규 여부가 보입니다.
         mockMvc
             .get("/api/v1/publish-requests/$requestId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(requesterId)) }
             .andExpect {
-                jsonPath("$.data.dataSources[?(@.dataSourceId == $stockId)].excluded") { value(true) }
-                jsonPath("$.data.dataSources[?(@.dataSourceId == $salesId)].isNew") { value(true) }
+                jsonPath("$.data.dataSources.length()") { value(2) }
+                jsonPath("$.data.dataSources[?(@.dataSourceId == $bucketId)].isNew") { value(true) }
+                jsonPath("$.data.dataSources[?(@.dataSourceId == $bucketId)].permissions[0]") { value("CREATE") }
             }
     }
 
     @Test
-    fun `다음 요청에서는 직전 승인에서 승인된 데이터 소스만 신규가 아니다`() {
-        val firstId = insertPublishRequest(projectId, "1.0.0", salesId, stockId)
-        decide(firstId, "approve", """{"reason": "재고 제외", "excludedDataSourceIds": [$stockId]}""").andExpect { status { isOk() } }
+    fun `다음 요청에서는 직전 승인 요청에 있던 데이터 소스만 신규가 아니다`() {
+        val firstId = insertPublishRequest(projectId, "1.0.0", salesId)
+        decide(firstId, "approve").andExpect { status { isOk() } }
         val firstGrantedAt = grantedAt(salesId)
 
         val secondId = insertPublishRequest(projectId, "1.1.0", salesId, stockId, bucketId)
@@ -132,27 +124,20 @@ class ApprovalDataSourceApiTest(
     }
 
     @Test
-    fun `데이터 소스를 제외해 승인할 때는 의견이 있어야 한다`() {
-        val requestId = insertPublishRequest(projectId, "1.0.0", salesId, stockId)
+    fun `보완 요청이나 반려는 앱의 데이터 소스를 바꾸지 않는다`() {
+        val requestId = insertPublishRequest(projectId, "1.0.0", bucketId)
 
-        decide(requestId, "approve", """{"excludedDataSourceIds": [$stockId]}""").andExpect { error(400, "ERR-APR-02") }
-        decide(requestId, "approve", """{"reason": "  ", "excludedDataSourceIds": [$stockId]}""").andExpect { error(400, "ERR-APR-02") }
-        assertEquals("PENDING", requestStatus(requestId))
-    }
+        decide(requestId, "request-changes", """{"reason": "보고서 버킷 쓰기 권한은 허용하기 어렵습니다."}""")
+            .andExpect { status { isOk() } }
 
-    @Test
-    fun `요청에 없는 데이터 소스를 제외하거나 승인이 아닌 판정에서 제외하면 400이다`() {
-        val requestId = insertPublishRequest(projectId, "1.0.0", salesId)
-
-        decide(requestId, "approve", """{"reason": "제외", "excludedDataSourceIds": [$bucketId]}""").andExpect {
-            error(400, "ERR-COMMON-01")
-            jsonPath("$.error.fields[0].field") { value("excludedDataSourceIds") }
-        }
-        decide(requestId, "reject", """{"reason": "반려", "excludedDataSourceIds": [$salesId]}""").andExpect {
-            error(400, "ERR-COMMON-01")
-            jsonPath("$.error.fields[0].field") { value("excludedDataSourceIds") }
-        }
-        assertEquals("PENDING", requestStatus(requestId))
+        assertEquals("CHANGE_REQUIRED", requestStatus(requestId))
+        val appSources =
+            jdbcTemplate.queryForList(
+                "SELECT data_source_id FROM app_data_source WHERE app_id = ? AND granted_at IS NULL ORDER BY data_source_id",
+                Long::class.java,
+                projectId,
+            )
+        assertEquals(listOf(salesId, stockId), appSources)
     }
 
     @Test

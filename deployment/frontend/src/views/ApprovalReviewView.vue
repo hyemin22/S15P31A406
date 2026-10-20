@@ -8,7 +8,6 @@ import { ApiError } from '@/api/http'
 import { imageVersion } from '@/api/publishRequest'
 import { formatDateTime } from '@/lib/format'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -32,8 +31,6 @@ const comment = ref('')
 const submitting = ref<ReviewDecision | null>(null)
 const errorMessage = ref('')
 const commentInvalid = ref(false)
-/** 승인하지 않을 데이터 소스. 체크를 풀면 여기에 들어갑니다. */
-const excludedIds = ref<number[]>([])
 
 const isPending = computed(() => detail.value?.status === 'PENDING')
 
@@ -52,13 +49,6 @@ const newDataSourceCount = computed(
   () => detail.value?.dataSources.filter((source) => source.isNew).length ?? 0,
 )
 
-function toggleDataSource(dataSourceId: number, checked: boolean | 'indeterminate') {
-  excludedIds.value =
-    checked === true
-      ? excludedIds.value.filter((id) => id !== dataSourceId)
-      : [...excludedIds.value, dataSourceId]
-}
-
 async function reload(publishRequestId: number) {
   detail.value = (await getApproval(publishRequestId).catch(() => null)) ?? detail.value
 }
@@ -69,15 +59,9 @@ async function submit(decision: ReviewDecision) {
   }
   const publishRequestId = detail.value.publishRequestId
   const reason = comment.value.trim()
-  const excluded = decision === 'APPROVE' ? excludedIds.value : []
   if (decision !== 'APPROVE' && reason === '') {
     commentInvalid.value = true
     errorMessage.value = '보완 요청과 반려는 의견을 적어야 합니다.'
-    return
-  }
-  if (excluded.length > 0 && reason === '') {
-    commentInvalid.value = true
-    errorMessage.value = '데이터 소스를 제외하고 승인하려면 의견을 적어야 합니다.'
     return
   }
 
@@ -85,7 +69,7 @@ async function submit(decision: ReviewDecision) {
   errorMessage.value = ''
   submitting.value = decision
   try {
-    const result = await decide(publishRequestId, decision, reason || undefined, excluded)
+    const result = await decide(publishRequestId, decision, reason || undefined)
     detail.value = {
       ...detail.value,
       status: result.status,
@@ -93,8 +77,6 @@ async function submit(decision: ReviewDecision) {
       reviewerComment: result.reviewerComment,
       closedAt: result.closedAt,
     }
-    // 제외한 데이터 소스가 반영된 상세를 다시 불러옵니다.
-    await reload(publishRequestId)
   } catch (error) {
     if (error instanceof ApiError && error.code === ALREADY_DECIDED) {
       // 다른 승인자가 먼저 판정했습니다. 상세를 다시 불러와 그 판정을 보여 줍니다.
@@ -156,30 +138,12 @@ onMounted(async () => {
           </p>
           <template v-else>
             <p v-if="isPending" class="text-caption text-muted-foreground">
-              요청된 데이터 소스와 권한을 모두 확인합니다. 승인하지 않을 데이터 소스는 체크를 풀고
-              의견에 이유를 적어 주세요.
+              요청된 데이터 소스와 권한을 모두 확인합니다. 하나라도 허용할 수 없으면 승인하지 말고
+              보완 요청이나 반려로 이유를 알려 주세요.
             </p>
             <ul class="flex flex-col gap-3" aria-label="요청된 데이터 소스">
-              <li
-                v-for="source in detail.dataSources"
-                :key="source.dataSourceId"
-                class="flex items-start gap-3"
-              >
-                <Checkbox
-                  v-if="isPending"
-                  :id="`review-data-source-${source.dataSourceId}`"
-                  :model-value="!excludedIds.includes(source.dataSourceId)"
-                  :aria-label="`${source.displayName} 승인`"
-                  class="mt-1"
-                  @update:model-value="toggleDataSource(source.dataSourceId, $event)"
-                />
-                <DataSourceSummary
-                  :data-source="source"
-                  :is-new="source.isNew"
-                  :excluded="
-                    isPending ? excludedIds.includes(source.dataSourceId) : source.excluded
-                  "
-                />
+              <li v-for="source in detail.dataSources" :key="source.dataSourceId">
+                <DataSourceSummary :data-source="source" :is-new="source.isNew" />
               </li>
             </ul>
           </template>

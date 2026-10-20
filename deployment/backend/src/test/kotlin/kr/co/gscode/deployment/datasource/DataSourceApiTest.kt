@@ -220,29 +220,6 @@ class DataSourceApiTest(
         delete(appSourceId).andExpect { error(409, "ERR-DS-03") }
         delete(requestSourceId).andExpect { error(409, "ERR-DS-03") }
         assertEquals(2, count("data_source"))
-        assertEquals(listOf("CREATED"), actions(appSourceId))
-    }
-
-    @Test
-    fun `등록·수정·삭제는 행위자와 변경 후 값을 변경 이력에 남기고, 바뀐 값이 없는 수정은 남기지 않는다`() {
-        val dataSourceId = createAndGetId(body())
-        update(dataSourceId, body(displayName = "판매 실적(일별)")).andExpect { status { isOk() } }
-        update(dataSourceId, body(displayName = " 판매 실적(일별) ")).andExpect { status { isOk() } }
-        delete(dataSourceId).andExpect { status { isNoContent() } }
-
-        assertEquals(listOf("CREATED", "UPDATED", "DELETED"), actions(dataSourceId))
-        val rows =
-            jdbcTemplate.queryForList(
-                """
-                SELECT actor_id, display_name, key, permission::text AS permission FROM data_source_history
-                WHERE data_source_id = ? ORDER BY data_source_history_id
-                """.trimIndent(),
-                dataSourceId,
-            )
-        assertEquals(listOf(adminId, adminId, adminId), rows.map { (it["actor_id"] as Number).toLong() })
-        assertEquals(listOf("일별 판매 실적", "판매 실적(일별)", "판매 실적(일별)"), rows.map { it["display_name"] })
-        assertEquals("sales.daily_sales", rows.last()["key"])
-        assertEquals("{READ}", rows.last()["permission"])
     }
 
     private fun create(
@@ -300,13 +277,6 @@ class DataSourceApiTest(
           "description": ${description?.let { "\"$it\"" } ?: "null"}
         }
         """.trimIndent()
-
-    private fun actions(dataSourceId: Long): List<String?> =
-        jdbcTemplate.queryForList(
-            "SELECT action::text FROM data_source_history WHERE data_source_id = ? ORDER BY data_source_history_id",
-            String::class.java,
-            dataSourceId,
-        )
 
     private fun count(table: String): Int = checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM $table", Int::class.java))
 

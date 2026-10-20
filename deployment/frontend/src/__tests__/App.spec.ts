@@ -61,7 +61,6 @@ const DETAIL: ApprovalDetail = {
       key: 'mart.sales_daily',
       permissions: ['READ'],
       isNew: true,
-      excluded: false,
     },
   ],
   status: 'PENDING',
