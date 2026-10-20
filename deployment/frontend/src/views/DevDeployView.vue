@@ -1,0 +1,209 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { CopyIcon, ExternalLinkIcon, SparklesIcon } from '@lucide/vue'
+import type { Branch, ProjectDetail } from '@/api/project'
+import { getProject, listBranches } from '@/api/project'
+import type { DeploymentStarted } from '@/api/deployment'
+import { requestDevDeploy } from '@/api/deployment'
+import { ApiError } from '@/api/http'
+import { formatDateTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import PageHeader from '@/components/common/PageHeader.vue'
+import SectionCard from '@/components/common/SectionCard.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+
+const props = defineProps<{
+  projectId: number
+}>()
+
+// 고른 브랜치가 그 사이 GitLab에서 지워졌을 때 받는 오류 코드(404)
+const REF_NOT_FOUND = 'ERR-DEP-02'
+
+// 화면 명세(DEP-01)의 「Codex에서 하기」 프롬프트
+const CODEX_PROMPT =
+  'npm run gscode:check로 로컬 검사를 하고, 통과하면 GSCode MCP로 확인용 배포를 요청해 줘. ' +
+  '끝나면 확인용 주소를 알려 주고, 실패하면 원인과 고칠 방법을 먼저 보여 줘.'
+
+const project = ref<ProjectDetail | null>(null)
+const notFound = ref(false)
+const loadError = ref('')
+const branches = ref<Branch[]>([])
+const branchError = ref('')
+const gitRef = ref('')
+const submitting = ref(false)
+const errorMessage = ref('')
+const started = ref<DeploymentStarted | null>(null)
+const copied = ref(false)
+
+const canSubmit = computed(() => gitRef.value !== '' && !submitting.value)
+
+function messageOf(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message : fallback
+}
+
+async function loadBranches() {
+  branchError.value = ''
+  try {
+    branches.value = await listBranches(props.projectId)
+    // 고른 브랜치가 없어졌으면 기본 브랜치(맨 앞)로 돌아갑니다.
+    if (!branches.value.some((branch) => branch.name === gitRef.value)) {
+      gitRef.value = branches.value[0]?.name ?? ''
+    }
+  } catch (error) {
+    branches.value = []
+    gitRef.value = ''
+    branchError.value = messageOf(error, '브랜치를 불러오지 못했습니다. 다시 시도해 주세요.')
+  }
+}
+
+async function load() {
+  try {
+    project.value = await getProject(props.projectId)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      notFound.value = true
+    } else {
+      loadError.value = messageOf(error, '앱을 불러오지 못했습니다. 다시 시도해 주세요.')
+    }
+    return
+  }
+  await loadBranches()
+}
+
+async function submit() {
+  if (!canSubmit.value) {
+    return
+  }
+  errorMessage.value = ''
+  submitting.value = true
+  try {
+    started.value = await requestDevDeploy(props.projectId, gitRef.value)
+  } catch (error) {
+    errorMessage.value = messageOf(error, '확인용 배포를 요청하지 못했습니다. 다시 시도해 주세요.')
+    if (error instanceof ApiError && error.code === REF_NOT_FOUND) {
+      await loadBranches()
+    }
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function copyPrompt() {
+  await navigator.clipboard.writeText(CODEX_PROMPT)
+  copied.value = true
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <template v-if="project">
+    <PageHeader title="확인용 배포">
+      <template #description>
+        <p class="text-caption text-muted-foreground">
+          고른 브랜치를 검사·빌드해 확인용 주소에 올립니다.
+        </p>
+      </template>
+    </PageHeader>
+
+    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <SectionCard v-if="started" title="확인용 배포를 시작했습니다">
+        <div class="flex flex-wrap items-center gap-2">
+          <StatusBadge tone="info">대기 중</StatusBadge>
+          <span class="text-caption text-muted-foreground">{{ gitRef }}</span>
+        </div>
+        <p>
+          검사 › 빌드 › 테스트 › 이미지 저장 › 확인용 배포 순서로 진행합니다. 끝나면 아래 주소에서
+          확인하고 공개 요청을 보낼 수 있습니다.
+        </p>
+        <a
+          :href="project.devServiceUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-1 self-start text-primary hover:underline"
+        >
+          {{ project.devServiceUrl }}
+          <ExternalLinkIcon class="size-3.5" aria-hidden="true" />
+        </a>
+        <p class="text-caption text-muted-foreground">배포 ID {{ started.deploymentId }}</p>
+      </SectionCard>
+
+      <SectionCard v-else body-class="gap-6">
+        <div class="flex flex-col gap-2">
+          <span class="font-bold">앱</span>
+          <p>{{ project.name }}</p>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <span id="branch-label" class="font-bold">브랜치 · 커밋</span>
+          <p v-if="branchError" role="alert" class="text-danger">{{ branchError }}</p>
+          <p v-else-if="branches.length === 0" class="text-muted-foreground">
+            저장소에 브랜치가 없습니다.
+          </p>
+          <RadioGroup v-else v-model="gitRef" aria-labelledby="branch-label">
+            <label
+              v-for="branch in branches"
+              :key="branch.name"
+              :for="`branch-${branch.name}`"
+              :class="
+                cn(
+                  'flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3',
+                  gitRef === branch.name && 'border-primary bg-primary/5',
+                )
+              "
+            >
+              <RadioGroupItem :id="`branch-${branch.name}`" :value="branch.name" class="mt-1" />
+              <span class="flex min-w-0 flex-col">
+                <span class="font-medium">
+                  {{ branch.name }} · {{ branch.lastCommit.shortSha }}
+                  <span v-if="branch.isDefault" class="text-caption text-muted-foreground">
+                    기본
+                  </span>
+                </span>
+                <span class="truncate text-caption text-muted-foreground">
+                  {{ formatDateTime(branch.lastCommit.committedAt) }} ·
+                  {{ branch.lastCommit.title }}
+                </span>
+              </span>
+            </label>
+          </RadioGroup>
+        </div>
+
+        <p v-if="errorMessage" role="alert" class="text-caption text-danger">
+          {{ errorMessage }}
+        </p>
+        <div class="flex justify-end border-t pt-4">
+          <Button size="lg" :disabled="!canSubmit" @click="submit">확인용 배포</Button>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Codex에서 하기">
+        <div class="flex flex-col gap-2 rounded-lg bg-muted p-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex items-center gap-1 text-caption text-muted-foreground">
+              <SparklesIcon class="size-3.5" aria-hidden="true" />
+              Codex에 입력
+            </span>
+            <Button variant="outline" size="sm" @click="copyPrompt">
+              <CopyIcon aria-hidden="true" />
+              {{ copied ? '복사했습니다' : '복사' }}
+            </Button>
+          </div>
+          <p>{{ CODEX_PROMPT }}</p>
+        </div>
+      </SectionCard>
+    </div>
+  </template>
+
+  <template v-else-if="notFound">
+    <PageHeader title="앱을 찾을 수 없습니다" />
+    <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
+  </template>
+
+  <template v-else-if="loadError">
+    <PageHeader title="확인용 배포" />
+    <p role="alert" class="text-danger">{{ loadError }}</p>
+  </template>
+</template>

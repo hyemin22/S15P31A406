@@ -1,0 +1,198 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+import type { Branch, ProjectDetail } from '../api/project'
+import router from '../router'
+import DevDeployView from '../views/DevDeployView.vue'
+
+const PROJECT: ProjectDetail = {
+  projectId: 3,
+  name: '판매량 대시보드',
+  status: 'DEVELOPING',
+  owner: { memberId: 11, name: '홍길동' },
+  dataSources: [],
+  repoUrl: 'gscode/sales-dashboard',
+  serviceUrl: 'https://sales-dashboard.gscode.co.kr',
+  devServiceUrl: 'https://sales-dashboard-dev.gscode.co.kr',
+  deployImageName: null,
+  developImageName: null,
+}
+
+const MAIN: Branch = {
+  name: 'main',
+  isDefault: true,
+  isProtected: true,
+  lastCommit: {
+    sha: 'a3f9c21000000000000000000000000000000000',
+    shortSha: 'a3f9c21',
+    title: '지역 필터 추가',
+    authorName: '홍길동',
+    committedAt: '2026-10-13T10:52:00+09:00',
+  },
+}
+
+const FEATURE: Branch = {
+  name: 'feature/region-filter',
+  isDefault: false,
+  isProtected: false,
+  lastCommit: {
+    sha: '7be01d4000000000000000000000000000000000',
+    shortSha: '7be01d4',
+    title: '지역 필터 시험',
+    authorName: '홍길동',
+    committedAt: '2026-10-12T17:20:00+09:00',
+  },
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function errorResponse(status: number, code: string, message: string): Response {
+  return jsonResponse(status, { error: { code, message } })
+}
+
+/** 조회는 주소마다 정해 둔 응답을, 배포 요청(POST)은 deployResponses를 차례로 돌려줍니다. */
+function fetchFor(options: { project?: Response; branches?: Response[]; deploy?: Response[] }) {
+  const branches = [...(options.branches ?? [jsonResponse(200, { data: [MAIN, FEATURE] })])]
+  const deploy = [...(options.deploy ?? [])]
+  return vi.fn<typeof fetch>(async (input) => {
+    const url = String(input)
+    if (url === '/api/v1/projects/3') {
+      return options.project ?? jsonResponse(200, { data: PROJECT })
+    }
+    if (url === '/api/v1/projects/3/repository/branches') {
+      return branches.length > 1 ? branches.shift()! : branches[0]!
+    }
+    if (url === '/api/v1/projects/3/deployments/dev') {
+      return deploy.shift()!
+    }
+    throw new Error(`예상하지 못한 호출: ${url}`)
+  })
+}
+
+async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
+  vi.stubGlobal('fetch', fetchMock)
+  const wrapper = mount(DevDeployView, {
+    props: { projectId: 3 },
+    global: { plugins: [router] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function deployButton(wrapper: Awaited<ReturnType<typeof mountView>>) {
+  const button = wrapper.findAll('button').find((b) => b.text() === '확인용 배포')
+  if (!button) {
+    throw new Error('확인용 배포 버튼이 없습니다.')
+  }
+  return button
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+describe('DevDeployView', () => {
+  it('앱 이름과 브랜치·최근 커밋을 보여주고 기본 브랜치를 고른 채로 시작한다', async () => {
+    const wrapper = await mountView(fetchFor({}))
+
+    expect(wrapper.find('h2').text()).toBe('확인용 배포')
+    expect(wrapper.text()).toContain('판매량 대시보드')
+    expect(wrapper.text()).toContain('main · a3f9c21')
+    expect(wrapper.text()).toContain('10.13 10:52 · 지역 필터 추가')
+    expect(wrapper.text()).toContain('feature/region-filter · 7be01d4')
+    expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
+  })
+
+  it('고른 브랜치로 확인용 배포를 요청하고 시작했다고 알린다', async () => {
+    const fetchMock = fetchFor({
+      deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
+    })
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.find('#branch-feature\\/region-filter').trigger('click')
+    await deployButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/projects/3/deployments/dev',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ gitRef: 'feature/region-filter' }),
+      }),
+    )
+    expect(wrapper.text()).toContain('확인용 배포를 시작했습니다')
+    expect(wrapper.text()).toContain('배포 ID 3-5f0c2a7e')
+    expect(wrapper.find('a[href="https://sales-dashboard-dev.gscode.co.kr"]').exists()).toBe(true)
+  })
+
+  it('공개 심사 중이라 거절되면(ERR-DEP-08) 서버 메시지를 보여준다', async () => {
+    const wrapper = await mountView(
+      fetchFor({
+        deploy: [errorResponse(409, 'ERR-DEP-08', '공개 심사 중에는 개발 배포를 할 수 없습니다.')],
+      }),
+    )
+
+    await deployButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toBe('공개 심사 중에는 개발 배포를 할 수 없습니다.')
+    expect(deployButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('고른 브랜치가 없어졌으면(ERR-DEP-02) 브랜치를 다시 불러와 기본 브랜치로 돌아간다', async () => {
+    const fetchMock = fetchFor({
+      branches: [jsonResponse(200, { data: [MAIN, FEATURE] }), jsonResponse(200, { data: [MAIN] })],
+      deploy: [errorResponse(404, 'ERR-DEP-02', '요청한 브랜치 또는 커밋을 찾을 수 없습니다.')],
+    })
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.find('#branch-feature\\/region-filter').trigger('click')
+    await deployButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toBe('요청한 브랜치 또는 커밋을 찾을 수 없습니다.')
+    expect(wrapper.text()).not.toContain('feature/region-filter')
+    expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
+  })
+
+  it('저장소를 연결하지 않아 브랜치를 못 읽으면 이유를 보여주고 요청을 막는다', async () => {
+    const wrapper = await mountView(
+      fetchFor({
+        branches: [errorResponse(409, 'ERR-REPO-03', '연결된 저장소가 없습니다.')],
+      }),
+    )
+
+    expect(wrapper.find('[role=alert]').text()).toBe('연결된 저장소가 없습니다.')
+    expect(deployButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('Codex 프롬프트를 복사한다', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const wrapper = await mountView(fetchFor({}))
+
+    const copy = wrapper.findAll('button').find((b) => b.text() === '복사')!
+    await copy.trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('npm run gscode:check'))
+    expect(copy.text()).toBe('복사했습니다')
+  })
+
+  it('없는 앱이면 찾을 수 없다고 알린다', async () => {
+    const wrapper = await mountView(
+      fetchFor({
+        project: errorResponse(404, 'ERR-PROJ-01', '요청한 프로젝트를 찾을 수 없습니다.'),
+      }),
+    )
+
+    expect(wrapper.find('h2').text()).toBe('앱을 찾을 수 없습니다')
+  })
+})
