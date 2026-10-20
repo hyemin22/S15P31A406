@@ -1,6 +1,6 @@
 # 0009. SSAFY EC2를 Ansible로 구성하고 Jenkins를 Docker Compose로 띄운다
 
-- 상태: 제안
+- 상태: 채택
 - 날짜: 2026-10-19
 - 결정자: 팀 OS
 - 관련: CI/CD 자동 배포, S15P31A406-17
