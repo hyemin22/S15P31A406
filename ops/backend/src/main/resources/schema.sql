@@ -537,8 +537,14 @@ LANGUAGE sql STABLE AS $$
   LIMIT 1
 $$
 @@
+-- KST 날짜(기능 명세서 0.5). 정리 판정의 날짜는 모두 이 함수로 자릅니다.
+CREATE OR REPLACE FUNCTION "ops_kst_date"("p_at" timestamptz) RETURNS date
+LANGUAGE sql STABLE AS $$
+  SELECT (p_at AT TIME ZONE 'Asia/Seoul')::date
+$$
+@@
 -- 앱별 파생 상태(기능 명세서 0.2, 0.3). 목록·요약·상세·정리 현황·배치가 모두 이 함수 하나를 씁니다(9.3.1).
--- p_today는 KST 기준 오늘입니다. 날짜 판정은 모두 KST 날짜로 자릅니다(0.5).
+-- p_today는 KST 기준 오늘입니다.
 -- 심사 중은 앱의 가장 최근 공개 요청으로 판정합니다(승인 대기, 또는 보완 요청 후 30일 이내).
 -- 반환 열이 바뀌면 CREATE OR REPLACE가 실패하므로, 지운 뒤 다시 만듭니다(schema.sql 재실행 안전).
 DROP FUNCTION IF EXISTS "ops_app_lifecycle"(date)
@@ -586,9 +592,9 @@ LANGUAGE sql STABLE AS $$
   ),
   stage_entry AS (
     SELECT e.app_id,
-           (max(e.created_at) FILTER (WHERE e.event_type = 'STOPPED') AT TIME ZONE 'Asia/Seoul')::date AS stopped_on,
-           (max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED') AT TIME ZONE 'Asia/Seoul')::date AS archived_on,
-           (max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED') AT TIME ZONE 'Asia/Seoul')::date AS disposed_on
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'STOPPED')) AS stopped_on,
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED')) AS archived_on,
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED')) AS disposed_on
     FROM lifecycle_event e
     GROUP BY e.app_id
   ),
@@ -604,20 +610,32 @@ LANGUAGE sql STABLE AS $$
     ORDER BY r.app_id, r.created_at DESC, r.publish_request_id DESC
   ),
   latest_notice AS (
-    SELECT DISTINCT ON (e.app_id) e.app_id, e.lifecycle_event_id, e.respond_until,
-           (e.created_at AT TIME ZONE 'Asia/Seoul')::date AS notified_on
+    SELECT DISTINCT ON (e.app_id) e.app_id, e.lifecycle_event_id AS notice_id, e.respond_until,
+           ops_kst_date(e.created_at) AS notified_on
     FROM lifecycle_event e
     WHERE e.event_type = 'OWNER_NOTIFIED'
     ORDER BY e.app_id, e.lifecycle_event_id DESC
   ),
+  -- 가장 최근 알림 뒤에 남은 기록: 알림을 무효로 만드는 기록, 관리자 알림, 자동 중지 실패
+  after_notice AS (
+    SELECT n.app_id,
+           bool_or(x.event_type IN ('EXTENDED', 'RESTARTED', 'RESTORED')) AS reset,
+           bool_or(x.event_type = 'ADMIN_NOTIFIED') AS admin_notified,
+           count(*) FILTER (WHERE x.event_type = 'STOP_FAILED' AND x.actor_id IS NULL) AS auto_stop_failures
+    FROM latest_notice n
+    JOIN lifecycle_event x ON x.app_id = n.app_id AND x.lifecycle_event_id > n.notice_id
+    GROUP BY n.app_id
+  ),
   base AS (
     SELECT a.app_id, a.status,
            COALESCE(r.status = 'PENDING'
-             OR (r.status = 'CHANGE_REQUIRED' AND (r.closed_at AT TIME ZONE 'Asia/Seoul')::date + 30 >= p_today), false) AS reviewing,
-           (COALESCE(a.last_accessed_at, a.created_at) AT TIME ZONE 'Asia/Seoul')::date AS base_on,
-           GREATEST((COALESCE(a.last_accessed_at, a.created_at) AT TIME ZONE 'Asia/Seoul')::date + 30,
-                    (a.expires_at AT TIME ZONE 'Asia/Seoul')::date) AS detected_on,
-           n.lifecycle_event_id AS notice_id, n.notified_on, n.respond_until,
+             OR (r.status = 'CHANGE_REQUIRED' AND ops_kst_date(r.closed_at) + 30 >= p_today), false) AS reviewing,
+           ops_kst_date(COALESCE(a.last_accessed_at, a.created_at)) AS base_on,
+           GREATEST(ops_kst_date(COALESCE(a.last_accessed_at, a.created_at)) + 30, ops_kst_date(a.expires_at)) AS detected_on,
+           n.notice_id, n.notified_on, n.respond_until,
+           COALESCE(an.reset, false) AS notice_reset,
+           COALESCE(an.admin_notified, false) AS admin_notified,
+           COALESCE(an.auto_stop_failures, 0) AS auto_stop_failures,
            -- 중지 전 백업 대상(9.3.5): 앱 자체 DB, 공용 DB의 앱 전용 테이블, 또는 없음
            CASE
              WHEN a.type = 'FE_BE_DB' THEN 'POD_DB'
@@ -631,36 +649,29 @@ LANGUAGE sql STABLE AS $$
     FROM app a
     LEFT JOIN latest_review r ON r.app_id = a.app_id
     LEFT JOIN latest_notice n ON n.app_id = a.app_id
+    LEFT JOIN after_notice an ON an.app_id = a.app_id
   ),
   judged AS (
     SELECT b.*,
-           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on <= p_today AS is_inactive,
-           b.notice_id IS NOT NULL
-             AND b.base_on <= b.notified_on
-             AND NOT EXISTS (
-               SELECT 1 FROM lifecycle_event x
-               WHERE x.app_id = b.app_id AND x.lifecycle_event_id > b.notice_id
-                 AND x.event_type IN ('EXTENDED', 'RESTARTED', 'RESTORED')
-             ) AS notice_valid
+           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on <= p_today AS is_inactive
     FROM base b
+  ),
+  -- 비활성이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
+  noticed AS (
+    SELECT j.*,
+           j.is_inactive AND j.notice_id IS NOT NULL AND j.base_on <= j.notified_on AND NOT j.notice_reset AS notified
+    FROM judged j
   )
   SELECT j.app_id,
          j.status,
          j.reviewing,
          j.is_inactive,
          CASE WHEN j.is_inactive THEN j.detected_on END,
-         CASE WHEN j.is_inactive AND j.notice_valid THEN j.notified_on END,
-         CASE WHEN j.is_inactive AND j.notice_valid THEN j.respond_until END,
-         j.is_inactive AND j.notice_valid AND EXISTS (
-           SELECT 1 FROM lifecycle_event x
-           WHERE x.app_id = j.app_id AND x.lifecycle_event_id > j.notice_id AND x.event_type = 'ADMIN_NOTIFIED'
-         ),
-         j.is_inactive AND j.notice_valid AND j.respond_until <= p_today,
-         j.is_inactive AND j.notice_valid AND (
-           SELECT count(*) FROM lifecycle_event x
-           WHERE x.app_id = j.app_id AND x.lifecycle_event_id > j.notice_id
-             AND x.event_type = 'STOP_FAILED' AND x.actor_id IS NULL
-         ) >= 3,
+         CASE WHEN j.notified THEN j.notified_on END,
+         CASE WHEN j.notified THEN j.respond_until END,
+         j.notified AND j.admin_notified,
+         j.notified AND j.respond_until <= p_today,
+         j.notified AND j.auto_stop_failures >= 3,
          CASE j.status
            WHEN 'STOPPED' THEN s.stopped_on
            WHEN 'ARCHIVED' THEN s.archived_on
@@ -671,7 +682,7 @@ LANGUAGE sql STABLE AS $$
            WHEN 'STOPPED' THEN s.stopped_on + 30
            WHEN 'ARCHIVED' THEN s.archived_on + 60
            WHEN 'DISPOSED' THEN s.disposed_on + 90
-           ELSE CASE WHEN j.is_inactive AND j.notice_valid THEN j.respond_until END
+           ELSE CASE WHEN j.notified THEN j.respond_until END
          END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.operation END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.created_at END,
@@ -684,7 +695,7 @@ LANGUAGE sql STABLE AS $$
          lb.backup_key,
          lb.created_at,
          j.backup_target
-  FROM judged j
+  FROM noticed j
   LEFT JOIN stage_entry s ON s.app_id = j.app_id
   LEFT JOIN latest_op lo ON lo.app_id = j.app_id
   LEFT JOIN latest_done ld ON ld.app_id = j.app_id

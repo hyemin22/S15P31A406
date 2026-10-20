@@ -71,55 +71,42 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         ownerId = insertMember("DEVELOPER", "owner")
         adminId = insertMember("ADMIN", "admin")
         templateId =
-            checkNotNull(
-                jdbcTemplate.queryForObject(
-                    "INSERT INTO template (name, repo_url) VALUES ('fullstack', 'gscode/templates/fullstack') RETURNING template_id",
-                    Long::class.java,
-                ),
-            )
+            insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
     }
 
     @Nested
     inner class Inactive {
         @Test
         fun `마지막 접속 후 30일이 지나면 비활성이고 감지일은 접속일 + 30일이다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 9, 15))
-
-            val state = find(appId)
+            val state = find(insertApp(lastAccessedAt = kst(9, 15)))
 
             assertTrue(state.inactive)
             assertEquals(Stage.INACTIVE, state.stage)
-            assertEquals(LocalDate.of(2026, 10, 15), state.detectedOn)
-            assertEquals(LocalDate.of(2026, 10, 15), state.enteredOn)
+            assertEquals(date(10, 15), state.detectedOn)
+            assertEquals(date(10, 15), state.enteredOn)
             assertNull(state.notifiedOn)
             assertNull(state.nextStageOn)
         }
 
         @Test
         fun `접속 기록이 없으면 생성일을 기준으로 판정한다`() {
-            val appId = insertApp(createdAt = kst(2026, 9, 1))
-
-            assertEquals(LocalDate.of(2026, 10, 1), find(appId).detectedOn)
+            assertEquals(date(10, 1), find(insertApp(createdAt = kst(9, 1))).detectedOn)
         }
 
         @Test
         fun `감지일이 오늘이면 비활성이고, 내일이면 아직 아니다`() {
-            assertTrue(find(insertApp(lastAccessedAt = kst(2026, 9, 20))).inactive)
-            assertFalse(find(insertApp(lastAccessedAt = kst(2026, 9, 21))).inactive)
+            assertTrue(find(insertApp(lastAccessedAt = kst(9, 20))).inactive)
+            assertFalse(find(insertApp(lastAccessedAt = kst(9, 21))).inactive)
         }
 
         @Test
         fun `연장한 만료일이 감지일보다 늦으면 비활성이 아니다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 9, 1), expiresAt = kst(2026, 11, 30))
-
-            assertFalse(find(appId).inactive)
+            assertFalse(find(insertApp(lastAccessedAt = kst(9, 1), expiresAt = kst(11, 30))).inactive)
         }
 
         @Test
         fun `중지된 앱은 비활성 판정을 하지 않는다`() {
-            val appId = insertApp(status = AppStatus.STOPPED, lastAccessedAt = kst(2026, 8, 1))
-
-            assertFalse(find(appId).inactive)
+            assertFalse(find(insertApp(status = AppStatus.STOPPED, lastAccessedAt = kst(8, 1))).inactive)
         }
     }
 
@@ -127,8 +114,8 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     inner class Reviewing {
         @Test
         fun `승인 대기 공개 요청이 있으면 심사 중이고 비활성에서 빠진다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 8, 1))
-            insertReview(appId, "PENDING", createdAt = kst(2026, 10, 1))
+            val appId = insertApp(lastAccessedAt = kst(8, 1))
+            insertReview(appId, "PENDING", createdAt = kst(10, 1))
 
             val state = find(appId)
 
@@ -138,10 +125,10 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `보완 요청 후 30일 이내면 심사 중이고, 지나면 아니다`() {
-            val recent = insertApp(lastAccessedAt = kst(2026, 8, 1))
-            insertReview(recent, "CHANGE_REQUIRED", createdAt = kst(2026, 9, 20), closedAt = kst(2026, 9, 20))
-            val old = insertApp(lastAccessedAt = kst(2026, 8, 1))
-            insertReview(old, "CHANGE_REQUIRED", createdAt = kst(2026, 9, 19), closedAt = kst(2026, 9, 19))
+            val recent = insertApp(lastAccessedAt = kst(8, 1))
+            insertReview(recent, "CHANGE_REQUIRED", createdAt = kst(9, 20), closedAt = kst(9, 20))
+            val old = insertApp(lastAccessedAt = kst(8, 1))
+            insertReview(old, "CHANGE_REQUIRED", createdAt = kst(9, 19), closedAt = kst(9, 19))
 
             assertTrue(find(recent).reviewing)
             assertFalse(find(old).reviewing)
@@ -150,9 +137,9 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `가장 최근 요청이 승인이면 그 전의 보완 요청은 보지 않는다`() {
-            val appId = insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(2026, 10, 18))
-            insertReview(appId, "CHANGE_REQUIRED", createdAt = kst(2026, 10, 5), closedAt = kst(2026, 10, 6))
-            insertReview(appId, "APPROVED", createdAt = kst(2026, 10, 10), closedAt = kst(2026, 10, 11))
+            val appId = insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(10, 18))
+            insertReview(appId, "CHANGE_REQUIRED", createdAt = kst(10, 5), closedAt = kst(10, 6))
+            insertReview(appId, "APPROVED", createdAt = kst(10, 10), closedAt = kst(10, 11))
 
             assertFalse(find(appId).reviewing)
         }
@@ -162,22 +149,19 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     inner class OwnerNotice {
         @Test
         fun `알림을 보냈으면 알림일·응답 기한이 채워지고 기한이 오늘이면 자동 중지 대상이다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 9, 1))
-            insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(2026, 10, 13), respondUntil = LocalDate.of(2026, 10, 20))
+            val state = find(notifiedApp())
 
-            val state = find(appId)
-
-            assertEquals(LocalDate.of(2026, 10, 13), state.notifiedOn)
-            assertEquals(LocalDate.of(2026, 10, 20), state.respondUntil)
-            assertEquals(LocalDate.of(2026, 10, 20), state.nextStageOn)
+            assertEquals(date(10, 13), state.notifiedOn)
+            assertEquals(date(10, 20), state.respondUntil)
+            assertEquals(date(10, 20), state.nextStageOn)
             assertEquals(0, state.daysLeft(TODAY))
             assertTrue(state.autoStopTarget)
         }
 
         @Test
         fun `알림 뒤에 접속했으면 그 알림은 무효다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 9, 20))
-            insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(2026, 9, 10), respondUntil = LocalDate.of(2026, 9, 17))
+            val appId = insertApp(lastAccessedAt = kst(9, 20))
+            insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(9, 10), respondUntil = date(9, 17))
 
             val state = find(appId)
 
@@ -189,9 +173,8 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `알림 뒤에 연장·재시작·복구 기록이 있으면 그 알림은 무효다`() {
             for (type in listOf(LifecycleEventType.EXTENDED, LifecycleEventType.RESTARTED, LifecycleEventType.RESTORED)) {
-                val appId = insertApp(lastAccessedAt = kst(2026, 9, 1))
-                insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(2026, 10, 13), respondUntil = LocalDate.of(2026, 10, 20))
-                insertEvent(appId, type, kst(2026, 10, 14), actorId = adminId)
+                val appId = notifiedApp()
+                insertEvent(appId, type, kst(10, 14), actorId = adminId)
 
                 assertNull(find(appId).notifiedOn, "$type 뒤에도 알림이 유효함")
             }
@@ -199,34 +182,21 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `알림 뒤 관리자 알림을 보냈는지 알려 준다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 9, 1))
-            insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(2026, 10, 13), respondUntil = LocalDate.of(2026, 10, 20))
-            insertEvent(appId, LifecycleEventType.ADMIN_NOTIFIED, kst(2026, 10, 16))
+            val appId = notifiedApp()
+            insertEvent(appId, LifecycleEventType.ADMIN_NOTIFIED, kst(10, 16))
 
             assertTrue(find(appId).adminNotified)
         }
 
         @Test
         fun `같은 알림에 대한 자동 중지가 3번 실패하면 자동 재시도를 멈춘다`() {
-            val appId = insertApp(lastAccessedAt = kst(2026, 9, 1))
-            insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(2026, 10, 10), respondUntil = LocalDate.of(2026, 10, 17))
-            repeat(2) { day ->
-                insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 17 + day))
-                insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 17 + day), failedStep = "BACKUP", detail = "S3 업로드 실패")
-            }
-            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 19), actorId = adminId)
-            insertEvent(
-                appId,
-                LifecycleEventType.STOP_FAILED,
-                kst(2026, 10, 19),
-                actorId = adminId,
-                failedStep = "BACKUP",
-                detail = "S3 업로드 실패",
-            )
+            val appId = notifiedApp(notifiedAt = kst(10, 10), respondUntil = date(10, 17))
+            insertStopFailure(appId, kst(10, 17))
+            insertStopFailure(appId, kst(10, 18))
+            insertStopFailure(appId, kst(10, 19), actorId = adminId)
             assertFalse(find(appId).autoStopHalted, "관리자의 수동 중지 실패는 세지 않음")
 
-            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 20))
-            insertEvent(appId, LifecycleEventType.STOP_FAILED, kst(2026, 10, 20), failedStep = "BACKUP", detail = "S3 업로드 실패")
+            insertStopFailure(appId, kst(10, 20))
             assertTrue(find(appId).autoStopHalted)
         }
     }
@@ -236,7 +206,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `시작 기록만 있으면 진행 중이고 관리자도 동작할 수 없다`() {
             val appId = insertApp()
-            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 20), actorId = adminId)
+            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(10, 20), actorId = adminId)
 
             val state = find(appId)
 
@@ -248,15 +218,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `실패로 끝난 작업은 진행 중이 아니고 직전 작업에 실패 단계와 원인이 남는다`() {
             val appId = insertApp()
-            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 20), actorId = adminId)
-            insertEvent(
-                appId,
-                LifecycleEventType.STOP_FAILED,
-                kst(2026, 10, 20),
-                actorId = adminId,
-                failedStep = "BACKUP",
-                detail = "S3 업로드 실패",
-            )
+            insertStopFailure(appId, kst(10, 20), actorId = adminId)
 
             val state = find(appId)
 
@@ -270,14 +232,14 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `중지된 앱은 중지일 + 30일에 보관 예정이고 최근 백업을 알려 준다`() {
             val appId = insertApp(status = AppStatus.STOPPED)
-            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 19))
-            insertEvent(appId, LifecycleEventType.STOPPED, kst(2026, 10, 19), backupKey = "backup/1/20261019003105.dump")
+            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(10, 19))
+            insertEvent(appId, LifecycleEventType.STOPPED, kst(10, 19), backupKey = "backup/1/20261019003105.dump")
 
             val state = find(appId)
 
             assertEquals(Stage.STOPPED, state.stage)
-            assertEquals(LocalDate.of(2026, 10, 19), state.enteredOn)
-            assertEquals(LocalDate.of(2026, 11, 18), state.nextStageOn)
+            assertEquals(date(10, 19), state.enteredOn)
+            assertEquals(date(11, 18), state.nextStageOn)
             assertEquals("backup/1/20261019003105.dump", state.latestBackup?.key)
             assertEquals(OperationStatus.SUCCEEDED, state.lastOperation?.status)
         }
@@ -285,12 +247,12 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `보관은 보관일 + 60일, 폐기는 폐기일 + 90일이 다음 단계다`() {
             val archived = insertApp(status = AppStatus.ARCHIVED)
-            insertEvent(archived, LifecycleEventType.ARCHIVED, kst(2026, 10, 1))
+            insertEvent(archived, LifecycleEventType.ARCHIVED, kst(10, 1))
             val disposed = insertApp(status = AppStatus.DISPOSED)
-            insertEvent(disposed, LifecycleEventType.DISPOSED, kst(2026, 10, 1))
+            insertEvent(disposed, LifecycleEventType.DISPOSED, kst(10, 1))
 
-            assertEquals(LocalDate.of(2026, 11, 30), find(archived).nextStageOn)
-            assertEquals(LocalDate.of(2026, 12, 30), find(disposed).nextStageOn)
+            assertEquals(date(11, 30), find(archived).nextStageOn)
+            assertEquals(date(12, 30), find(disposed).nextStageOn)
         }
 
         @Test
@@ -298,7 +260,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             val appId = insertApp(status = AppStatus.STOPPED)
             insertEvent(appId, LifecycleEventType.STOPPED, OffsetDateTime.of(2026, 10, 19, 15, 30, 0, 0, ZoneOffset.UTC))
 
-            assertEquals(LocalDate.of(2026, 10, 20), find(appId).enteredOn)
+            assertEquals(date(10, 20), find(appId).enteredOn)
         }
 
         @Test
@@ -306,9 +268,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             val first = insertApp()
             val second = insertApp()
 
-            val states = lifecycleStateService.findAll(listOf(first, second, 999), TODAY)
-
-            assertEquals(setOf(first, second), states.keys)
+            assertEquals(setOf(first, second), lifecycleStateService.findAll(listOf(first, second, 999), TODAY).keys)
         }
     }
 
@@ -341,10 +301,9 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     inner class StageCount {
         @Test
         fun `단계별 앱 수를 세고 폐기된 앱은 전체에서 뺀다`() {
-            insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(2026, 10, 18))
-            val reviewing = insertApp(status = AppStatus.DEVELOPING, lastAccessedAt = kst(2026, 8, 1))
-            insertReview(reviewing, "PENDING", createdAt = kst(2026, 10, 15))
-            insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(2026, 8, 1))
+            insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(10, 18))
+            insertReview(insertApp(lastAccessedAt = kst(8, 1)), "PENDING", createdAt = kst(10, 15))
+            insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(8, 1))
             insertApp(status = AppStatus.STOPPED)
             insertApp(status = AppStatus.ARCHIVED)
             insertApp(status = AppStatus.DISPOSED)
@@ -368,7 +327,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `진행 중인 작업이 있으면 그 작업을 알려 준다`() {
             val appId = insertApp(status = AppStatus.OPERATING)
-            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(2026, 10, 20))
+            insertEvent(appId, LifecycleEventType.STOP_STARTED, kst(10, 20))
 
             assertEquals(AppLockResult.Busy(AppStatus.OPERATING, Operation.STOP), inTransaction { appOperationLock.lock(appId) })
         }
@@ -388,11 +347,11 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `배포 플랫폼이 쓰는 진행 중 작업 함수는 마지막 작업 기록만 본다`() {
             val appId = insertApp()
-            insertEvent(appId, LifecycleEventType.RESTART_STARTED, kst(2026, 10, 19))
-            insertEvent(appId, LifecycleEventType.OWNER_CHANGED, kst(2026, 10, 19), actorId = adminId)
+            insertEvent(appId, LifecycleEventType.RESTART_STARTED, kst(10, 19))
+            insertEvent(appId, LifecycleEventType.OWNER_CHANGED, kst(10, 19), actorId = adminId)
             assertEquals("RESTART", currentOperation(appId))
 
-            insertEvent(appId, LifecycleEventType.RESTARTED, kst(2026, 10, 19))
+            insertEvent(appId, LifecycleEventType.RESTARTED, kst(10, 19))
             assertNull(currentOperation(appId))
         }
     }
@@ -421,8 +380,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `기록은 수정하거나 삭제할 수 없다`() {
-            val appId = insertApp()
-            insertEvent(appId, LifecycleEventType.EXTENDED, kst(2026, 10, 20), actorId = adminId)
+            insertEvent(insertApp(), LifecycleEventType.EXTENDED, kst(10, 20), actorId = adminId)
 
             assertFailsWith<DataAccessException> { jdbcTemplate.update("UPDATE lifecycle_event SET detail = '변경'") }
             assertFailsWith<DataAccessException> { jdbcTemplate.update("DELETE FROM lifecycle_event") }
@@ -436,20 +394,22 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
     private fun <T : Any> inTransaction(block: () -> T): T = checkNotNull(transactionTemplate.execute { block() })
 
+    private fun insertReturningId(
+        sql: String,
+        vararg args: Any?,
+    ): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java, *args))
+
     private fun insertMember(
         role: String,
         name: String,
     ): Long =
-        checkNotNull(
-            jdbcTemplate.queryForObject(
-                "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
-                Long::class.java,
-                name,
-                "sso-$name",
-                "E-$name",
-                "$name@example.com",
-                role,
-            ),
+        insertReturningId(
+            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            name,
+            "sso-$name",
+            "E-$name",
+            "$name@example.com",
+            role,
         )
 
     private fun insertApp(
@@ -457,25 +417,42 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         type: String = "FE_BE",
         lastAccessedAt: OffsetDateTime? = null,
         expiresAt: OffsetDateTime? = null,
-        createdAt: OffsetDateTime = kst(2026, 10, 1),
+        createdAt: OffsetDateTime = kst(10, 1),
     ): Long {
         appSeq += 1
-        return checkNotNull(
-            jdbcTemplate.queryForObject(
-                "INSERT INTO app (name, type, category, owner_id, template_id, status, domain, last_accessed_at, expires_at, created_at) " +
-                    "VALUES (?, ?::app_type, 'DASHBOARD', ?, ?, ?::app_status, ?, ?, ?, ?) RETURNING app_id",
-                Long::class.java,
-                "app-$appSeq",
-                type,
-                ownerId,
-                templateId,
-                status.name,
-                "app-$appSeq",
-                lastAccessedAt,
-                expiresAt,
-                createdAt,
-            ),
+        return insertReturningId(
+            "INSERT INTO app (name, type, category, owner_id, template_id, status, domain, last_accessed_at, expires_at, created_at) " +
+                "VALUES (?, ?::app_type, 'DASHBOARD', ?, ?, ?::app_status, ?, ?, ?, ?) RETURNING app_id",
+            "app-$appSeq",
+            type,
+            ownerId,
+            templateId,
+            status.name,
+            "app-$appSeq",
+            lastAccessedAt,
+            expiresAt,
+            createdAt,
         )
+    }
+
+    /** 9/1 이후 접속이 없어 비활성이 되었고, [notifiedAt]에 현업자 알림을 받은 앱. */
+    private fun notifiedApp(
+        notifiedAt: OffsetDateTime = kst(10, 13),
+        respondUntil: LocalDate = date(10, 20),
+    ): Long {
+        val appId = insertApp(lastAccessedAt = kst(9, 1))
+        insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, notifiedAt, respondUntil = respondUntil)
+        return appId
+    }
+
+    /** 백업 단계에서 실패한 중지 작업 한 번. [actorId]가 null이면 자동 중지. */
+    private fun insertStopFailure(
+        appId: Long,
+        at: OffsetDateTime,
+        actorId: Long? = null,
+    ) {
+        insertEvent(appId, LifecycleEventType.STOP_STARTED, at, actorId = actorId)
+        insertEvent(appId, LifecycleEventType.STOP_FAILED, at, actorId = actorId, failedStep = "BACKUP", detail = "S3 업로드 실패")
     }
 
     private fun linkDataSource(
@@ -484,15 +461,12 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         vararg permissions: String,
     ) {
         val dataSourceId =
-            checkNotNull(
-                jdbcTemplate.queryForObject(
-                    "INSERT INTO data_source (target, permission, display_name) " +
-                        "VALUES (?::data_source_target, string_to_array(?, ',')::data_source_permission[], ?) RETURNING data_source_id",
-                    Long::class.java,
-                    target,
-                    permissions.joinToString(","),
-                    "데이터 소스-$appId",
-                ),
+            insertReturningId(
+                "INSERT INTO data_source (target, permission, display_name) " +
+                    "VALUES (?::data_source_target, string_to_array(?, ',')::data_source_permission[], ?) RETURNING data_source_id",
+                target,
+                permissions.joinToString(","),
+                "데이터 소스-$appId",
             )
         jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id) VALUES (?, ?)", appId, dataSourceId)
     }
@@ -538,14 +512,18 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         )
     }
 
+    /** 2026년 KST 오전 10시. */
     private fun kst(
-        year: Int,
         month: Int,
         day: Int,
-    ): OffsetDateTime = OffsetDateTime.of(year, month, day, 10, 0, 0, 0, KST)
+    ): OffsetDateTime = OffsetDateTime.of(2026, month, day, 10, 0, 0, 0, ZoneOffset.ofHours(9))
+
+    private fun date(
+        month: Int,
+        day: Int,
+    ): LocalDate = LocalDate.of(2026, month, day)
 
     private companion object {
-        val KST: ZoneOffset = ZoneOffset.ofHours(9)
         val TODAY: LocalDate = LocalDate.of(2026, 10, 20)
     }
 }

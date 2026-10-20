@@ -84,8 +84,8 @@ class LifecycleStateRepository(
             .param("appId", appId)
             .query(String::class.java)
             .optional()
-            .map(AppStatus::valueOf)
             .orElse(null)
+            ?.let(AppStatus::valueOf)
 
     /**
      * 앱에 진행 중인 작업을 조회한다.
@@ -99,8 +99,8 @@ class LifecycleStateRepository(
             .param("appId", appId)
             .query(String::class.java)
             .optional()
-            .map(Operation::valueOf)
             .orElse(null)
+            ?.let(Operation::valueOf)
 
     private fun ResultSet.toLifecycleState(): LifecycleState =
         LifecycleState(
