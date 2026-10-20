@@ -46,7 +46,7 @@ data class ReleaseRequestedResponse(
                 projectId = checkNotNull(request.app.id),
                 status = request.status,
                 imageName = request.imageName,
-                dataSourceIds = request.dataSources.map { it.id }.sorted(),
+                dataSourceIds = request.dataSources.map { checkNotNull(it.id) }.sorted(),
                 requestedAt = checkNotNull(request.createdAt),
             )
     }
@@ -98,8 +98,8 @@ data class PublishRequestResponse(
             changeLog = request.changeLog,
             dataSources =
                 request.dataSources
-                    .sortedBy { it.id }
-                    .map { DataSourceSummary(it.id, it.displayName, it.target) },
+                    .map { DataSourceSummary(checkNotNull(it.id), it.displayName, it.target) }
+                    .sortedBy { it.dataSourceId },
             requester = MemberSummary(request.requester.id, request.requester.name),
             reviewer = request.reviewer?.let { MemberSummary(it.id, it.name) },
             reviewerComment = request.reviewerComment,
