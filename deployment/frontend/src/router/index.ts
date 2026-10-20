@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
+import DataSourceAdminView from '@/views/DataSourceAdminView.vue'
 import DevDeployView from '@/views/DevDeployView.vue'
 import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
@@ -45,6 +46,8 @@ const router = createRouter({
           component: PublishRequestStatusView,
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
+        // ADM-04 데이터 소스(관리자). 관리자가 아니면 등록·수정·삭제 API가 403을 돌려줍니다.
+        { path: 'admin/data-sources', name: 'data-source-admin', component: DataSourceAdminView },
       ],
     },
   ],

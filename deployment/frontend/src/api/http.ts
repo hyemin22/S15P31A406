@@ -24,17 +24,33 @@ export function get<T>(path: string): Promise<T> {
 }
 
 export function post<T>(path: string, body?: unknown): Promise<T> {
-  return request<T>(path, {
-    method: 'POST',
+  return request<T>(path, withBody('POST', body))
+}
+
+export function put<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, withBody('PUT', body))
+}
+
+/** 삭제는 본문 없이 204로 응답합니다. */
+export function del(path: string): Promise<void> {
+  return request<void>(path, { method: 'DELETE' })
+}
+
+function withBody(method: string, body: unknown): RequestInit {
+  return {
+    method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  }
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, init)
   if (!response.ok) {
     throw await toApiError(response)
+  }
+  if (response.status === 204) {
+    return undefined as T
   }
   return ((await response.json()) as { data: T }).data
 }
