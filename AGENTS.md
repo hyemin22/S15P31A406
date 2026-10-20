@@ -50,6 +50,7 @@ infra/                  # Helm 차트, k8s 매니페스트, Jenkins 설정·파�
 samples/                # 가드레일 검증용 샘플 대시보드 3종
 tools/                  # 개발 보조 도구: local-login (로컬 통합 테스트용 임시 로그인 페이지, 배포하지 않음)
 compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins)
+.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data (로컬 통합 테스트 실행)
 docs/                   # 지식 저장소 (wiki) 와 이미지
 ```
 

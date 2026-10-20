@@ -1,0 +1,54 @@
+---
+name: local-e2e-data
+description: 로컬 E2E 환경(루트 compose의 PostgreSQL)에서 사용자가 "내 역할 승인자로 바꿔줘", "관리자로 바꿔줘", "승인할 수 있게 요청자 바꿔줘", "지금 프로젝트·공개 요청 상태 보여줘"처럼 말할 때 쓴다. 계정 하나로 E2E를 진행하도록 역할을 전환하고, 자기 요청 승인 금지를 피하려고 요청자를 시드 회원으로 바꾸고, 테스트 데이터를 조회한다.
+---
+
+# 로컬 E2E 테스트 데이터
+
+계정 하나로 역할을 바꿔 가며 테스트한다. 배경은 [로컬 통합 테스트 가이드](../../../docs/wiki/03-conventions/local-e2e.md) 5절에 있다.
+
+## 반드시 지킬 것
+
+- **로컬 E2E DB에만 쓴다.** 저장소 루트의 `docker compose exec postgres`로만 접속한다. 개발·운영 DB나 다른 compose 프로젝트에는 실행하지 않는다.
+- **역할을 바꿀 때 `role`만 바꾼다.** `auth_version`을 올리면 그 회원의 세션이 모두 무효가 되어 다시 로그인해야 한다. 세션 무효화를 시험하는 경우에만 사용자·역할 관리 API(`PATCH /api/v1/users/{userId}/role`)를 쓴다.
+- **스키마를 바꾸지 않는다.** `ALTER`, `DROP`, `TRUNCATE`를 쓰지 않는다. 처음 상태로 돌리려면 `local-e2e-down` 스킬로 초기화한다.
+- 바꾸기 전에 대상 행을 조회해 보여 주고, 바꾼 뒤 결과를 다시 조회해 확인한다.
+
+## 접속
+
+```sh
+docker compose exec -T postgres psql -U gscode -d gscode -c "<SQL>"
+```
+
+## 자주 쓰는 작업
+
+회원 확인. 시드 회원 1은 `로컬 개발자`, 2는 `로컬 승인자`이고, 실제 Azure 계정은 처음 로그인할 때 `DEVELOPER`로 등록된다. 사용자의 회원 ID를 모르면 1·2를 뺀 회원 중에서 고르고, 여럿이면 사용자에게 묻는다.
+
+```sql
+SELECT member_id, name, email, role, status FROM member ORDER BY member_id;
+```
+
+역할 전환(`DEVELOPER`, `REVIEWER`, `ADMIN`):
+
+```sql
+UPDATE member SET role = 'REVIEWER' WHERE member_id = <회원 ID>;
+```
+
+- 배포 플랫폼은 승인 권한을 DB의 현재 역할로 판단하므로 바로 반영된다.
+- 토큰의 `roles`는 발급 당시 값이다. 임시 로그인 페이지(https://localhost:5175)에서 **토큰 재발급**을 누르고 Swagger의 Authorize를 새 토큰으로 바꾸라고 안내한다.
+
+공개 요청의 요청자를 시드 회원 1로 교체. 자기 요청은 승인할 수 없어서(ERR-COMMON-03) 승인 전에 한다.
+
+```sql
+SELECT publish_request_id, app_id, requester_id, status FROM publish_request ORDER BY publish_request_id DESC;
+UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 ID> AND status = 'PENDING';
+```
+
+상태 조회:
+
+```sql
+SELECT app_id, name, domain, status, repo_url, develop_image_name, deploy_image_name FROM app ORDER BY app_id;
+SELECT publish_request_id, app_id, requester_id, reviewer_id, status, image_name, closed_at FROM publish_request ORDER BY publish_request_id;
+```
+
+컬럼 이름이 다르다는 오류가 나면 `\d app`처럼 테이블 구조를 먼저 확인하고 고친다.

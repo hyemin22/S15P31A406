@@ -29,10 +29,24 @@ compose.yml (저장소 루트)
 - Postgres는 처음 만들 때 ERD 스키마(`deployment/backend/.../schema.sql`) → 인증 스키마(`auth-schema.sql`) → 시드(`deployment/backend/db/local-seed.sql`) 순서로 초기화합니다. 운영 관리 전용 테이블은 ops 백엔드가 기동할 때 만듭니다.
 - 인증 서버는 고정 JWT 키로 서명하고, 배포·운영은 같은 공개키로 검증합니다. 키가 같아야 배포·운영 API가 로그인 토큰을 받습니다.
 
+## 에이전트로 실행
+
+Claude Code에서는 저장소의 프로젝트 스킬(`.claude/skills/`)로 아래 절차를 대신 실행할 수 있습니다. "E2E 환경 올려줘"처럼 말하거나 `/local-e2e-up`으로 부릅니다.
+
+| 스킬 | 하는 일 |
+| --- | --- |
+| `local-e2e-up` | 인증서·키 확인, `.env`와 서버별 설정 파일 생성, compose 기동, Jenkins 토큰 발급, 서버 실행, 상태 확인. 서버 하나만 다시 띄울 때도 씀 |
+| `local-e2e-down` | 서버 종료, compose 멈춤·삭제·초기화 |
+| `local-e2e-data` | 역할 전환, 승인 전 요청자 교체, 프로젝트·공개 요청 상태 조회 |
+
+Azure와 GitLab 값은 스킬이 묻지 않습니다. 3절의 설정 파일에 직접 넣습니다.
+
 ## 1. 한 번만 준비
 
 1. Docker Desktop, JDK 21, Node 24, [mkcert](https://github.com/FiloSottile/mkcert), OpenSSL(Git for Windows에 포함)을 설치합니다.
+   Windows에서는 PowerShell의 `winget install --id FiloSottile.mkcert -e`로 mkcert를 설치할 수 있습니다.
 2. HTTPS 인증서를 만듭니다. [인증 개발 가이드 1](auth-sso-development.md#1-각-개발-pc의-https-인증서-준비)과 같습니다.
+   `mkcert -install`을 실행하면 Windows 보안 확인 창이 뜨고, 로컬 CA가 Windows와 Java의 신뢰 저장소에 등록됩니다.
 3. JWT 서명 키 쌍을 저장소 루트 `.local-certs/`에 만듭니다. 이 폴더는 Git에서 제외됩니다.
 
    ```sh
@@ -52,7 +66,16 @@ cp .env.example .env    # POSTGRES_PASSWORD, JENKINS_*_PASSWORD, PLATFORM_WEBHOO
 docker compose up -d --build
 ```
 
-- 처음 띄우면 `gscode-platform` 계정의 Jenkins API 토큰을 발급합니다. 방법은 [Jenkins README의 배포 플랫폼 연결](../../../infra/jenkins/README.md#배포-플랫폼-연결)과 같습니다.
+- 처음 띄우면 `gscode-platform` 계정의 Jenkins API 토큰을 발급합니다. 화면에서 발급하는 방법은 [Jenkins README의 배포 플랫폼 연결](../../../infra/jenkins/README.md#배포-플랫폼-연결)에 있고, Git Bash에서는 아래처럼 발급합니다. 출력된 값을 배포 설정 파일의 `JENKINS_API_TOKEN`에 넣습니다.
+
+  ```sh
+  P=$(grep ^JENKINS_PLATFORM_PASSWORD= .env | cut -d= -f2); J=$(mktemp)
+  CRUMB=$(curl -s -c $J -u gscode-platform:$P http://localhost:8090/crumbIssuer/api/json | sed -E 's/.*"crumb":"([^"]+)".*/\1/')
+  curl -s -b $J -u gscode-platform:$P -H "Jenkins-Crumb: $CRUMB" -X POST \
+    http://localhost:8090/me/descriptorByName/jenkins.security.ApiTokenProperty/generateNewToken \
+    --data-urlencode newTokenName=local-e2e | sed -E 's/.*"tokenValue":"([^"]+)".*/\1/'
+  ```
+
 - Jenkins 볼륨을 지우면(`down -v`) 토큰도 사라지므로 다시 발급합니다.
 - DB를 처음 상태로 돌리려면 `docker compose down -v` 후 다시 띄웁니다. 스키마를 바꾼 뒤에도 같습니다.
 
@@ -101,7 +124,10 @@ JENKINS_API_TOKEN=<gscode-platform API 토큰>
 JENKINS_WEBHOOK_TOKEN=<.env의 PLATFORM_WEBHOOK_TOKEN>
 ```
 
-`deployment/backend/.env`가 있으면 그 파일도 읽힙니다. 같은 키를 두 곳에 적지 않습니다.
+- `GITLAB_FORK_NAMESPACE`는 저장소 주소가 아니라 **그룹 경로**입니다. 그룹 페이지가 `https://lab.ssafy.com/my-test-group`이면 `my-test-group`, 하위 그룹이면 `my-test-group/e2e`처럼 씁니다. 비우려면 줄을 지웁니다. 그러면 토큰 계정의 개인 네임스페이스에 Fork합니다.
+- 토큰 계정은 그 그룹에 프로젝트를 만들 수 있어야 하고, 토큰에는 `api` 범위가 필요합니다.
+- Fork 저장소의 이름은 프로젝트 등록 때 넣은 도메인입니다(`<그룹>/<도메인>`). 같은 도메인으로 다시 테스트하면 Fork가 실패할 수 있으므로 테스트마다 도메인을 바꾸거나 이전 Fork를 지웁니다.
+- `deployment/backend/.env`가 있으면 그 파일도 읽힙니다. 같은 키를 두 곳에 적지 않습니다.
 
 `.env.ops.local.properties` (운영 관리 백엔드):
 
@@ -139,10 +165,20 @@ $cfg = (Resolve-Path .env.ops.local.properties).Path.Replace('\', '/')
 cd tools/local-login; npm ci; npm run dev
 ```
 
+창을 열어 두지 않고 백그라운드로 띄우려면 Git Bash에서 `nohup`을 씁니다. 로그는 파일로 남깁니다.
+
+```sh
+R=$(pwd -W); L=/tmp/gscode-e2e; mkdir -p $L
+nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$R/.env.azure.local.properties" > $L/auth.log 2>&1 &
+```
+
+설정 파일을 고치면 그 서버만 끄고 다시 띄웁니다. 끄는 방법은 [8절](#8-종료와-초기화)에 있습니다.
+
 | 확인 | 기대 |
 | --- | --- |
 | `https://localhost:8082/actuator/health`, `http://localhost:8080/actuator/health`, `http://localhost:8081/actuator/health` | 모두 200 |
 | `https://localhost:5175` | 인증서 경고 없이 열림 |
+| `https://localhost:8082/api/v1/auth/sso/login` | Microsoft 로그인 화면으로 이동. 503이면 SAML 값이 없음 |
 | `http://localhost:8080/swagger-ui.html`, `http://localhost:8081/swagger-ui.html` | Authorize 버튼이 보임 |
 
 ## 5. 역할 전환과 테스트 데이터
@@ -206,4 +242,21 @@ Swagger UI의 Authorize에 임시 로그인 페이지에서 복사한 토큰을 
 | 파이프라인은 끝났는데 이미지가 기록되지 않음 | 웹훅 토큰 불일치, Jenkins가 호스트에 연결하지 못함 | `.env`의 `PLATFORM_WEBHOOK_TOKEN`과 `JENKINS_WEBHOOK_TOKEN` 확인, 배포 백엔드 로그의 `Jenkins 파이프라인 완료` 확인 |
 | 5432에 다른 Postgres가 뜸 | 설정 파일 없이 배포·운영을 실행해 모듈 compose가 동작 | `spring.docker.compose.enabled=false`가 있는 설정 파일로 실행 |
 
-테스트가 끝나면 `docker compose down -v`로 정리하고, GitLab 테스트 그룹에 생긴 Fork는 직접 지웁니다.
+## 8. 종료와 초기화
+
+서버는 창을 닫거나 `Ctrl+C`로 끕니다. 백그라운드로 띄웠다면 포트를 쓰는 프로세스를 끝냅니다(Git Bash).
+
+```sh
+for p in 8082 8080 8081 5175; do
+  pid=$(netstat -ano | grep LISTENING | grep ":$p " | awk '{print $5}' | head -1)
+  [ -n "$pid" ] && taskkill //PID $pid //F //T
+done
+```
+
+| 목적 | 명령 | 결과 |
+| --- | --- | --- |
+| 잠깐 멈춤 | `docker compose stop` | 데이터 유지 |
+| 끄기 | `docker compose down` | 컨테이너만 지움, DB·Jenkins 볼륨 유지 |
+| 초기화 | `docker compose down -v` | DB와 Jenkins 볼륨까지 지움. 다음에 Jenkins 토큰을 다시 발급 |
+
+Redis는 영속화하지 않으므로 인프라를 다시 띄우면 다시 로그인합니다. GitLab 테스트 그룹에 생긴 Fork는 직접 지웁니다.

@@ -6,6 +6,7 @@
 
 ```text
 .
+├── .claude/skills/           # 저장소 작업용 에이전트 스킬: 로컬 통합 테스트 올리기·내리기·테스트 데이터 — 추가됨
 ├── compose.yml               # 로컬 통합 테스트 인프라: PostgreSQL, Redis, Jenkins(include) — 추가됨
 ├── settings.gradle.kts       # 백엔드 멀티 프로젝트: auth, deployment, ops, auth-token (ADR 0008) — 추가됨
 ├── build.gradle.kts          #   플러그인 버전, JDK 21, Kotlin·ktlint·JUnit 공통 설정 — 추가됨
