@@ -23,6 +23,22 @@ export function get<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'GET' })
 }
 
+/** 페이징 목록 응답. page는 1부터 시작합니다. */
+export interface Page<T> {
+  data: T[]
+  page: number
+  totalCount: number
+}
+
+/** 페이징 목록은 data 말고도 page와 totalCount를 최상위에 담으므로 본문 전체를 돌려줍니다. */
+export async function getPage<T>(path: string): Promise<Page<T>> {
+  const response = await fetch(`${BASE_URL}${path}`, { method: 'GET' })
+  if (!response.ok) {
+    throw await toApiError(response)
+  }
+  return (await response.json()) as Page<T>
+}
+
 export function post<T>(path: string, body?: unknown): Promise<T> {
   return request<T>(path, withBody('POST', body))
 }

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
+import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -67,11 +68,6 @@ const steps = computed<Step[]>(() => {
       state: request.status === 'APPROVED' ? 'done' : 'todo',
     },
   ]
-})
-
-const dataSourceText = computed(() => {
-  const sources = detail.value?.dataSources ?? []
-  return sources.length === 0 ? '없음' : sources.map((source) => source.displayName).join(', ')
 })
 
 const reviewerOpinion = computed(() => {
@@ -216,7 +212,18 @@ onMounted(load)
           <dt class="border-b py-2.5 text-muted-foreground">변경 내역</dt>
           <dd class="border-b py-2.5 whitespace-pre-line">{{ detail.changeLog }}</dd>
           <dt class="border-b py-2.5 text-muted-foreground">사용 데이터</dt>
-          <dd class="border-b py-2.5">{{ dataSourceText }}</dd>
+          <dd class="border-b py-2.5">
+            <span v-if="detail.dataSources.length === 0">없음</span>
+            <ul v-else class="flex flex-col gap-2" aria-label="요청한 데이터 소스">
+              <li v-for="source in detail.dataSources" :key="source.dataSourceId">
+                <DataSourceSummary
+                  :data-source="source"
+                  :is-new="source.isNew"
+                  :excluded="source.excluded"
+                />
+              </li>
+            </ul>
+          </dd>
           <dt class="py-2.5 text-muted-foreground">
             {{ detail.status === 'APPROVED' ? '공개 주소' : '확인용 주소' }}
           </dt>

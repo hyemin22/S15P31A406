@@ -23,6 +23,13 @@ export const DATA_SOURCE_PERMISSION_LABELS: Record<DataSourcePermission, string>
   PRIVATE_APP_TABLE: '앱 전용 테이블',
 }
 
+/** 쓰기 권한. 데이터 소스에 하나라도 있으면 공개 요청·승인 화면에서 강조합니다. */
+export const WRITE_PERMISSIONS: readonly DataSourcePermission[] = ['CREATE', 'UPDATE', 'DELETE']
+
+export function hasWritePermission(permissions: readonly DataSourcePermission[]): boolean {
+  return permissions.some((permission) => WRITE_PERMISSIONS.includes(permission))
+}
+
 export interface DataSource {
   dataSourceId: number
   target: DataSourceTarget
