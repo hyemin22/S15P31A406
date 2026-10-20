@@ -9,6 +9,12 @@ import kr.co.gscode.management.app.domain.AppType
 import kr.co.gscode.management.datasource.domain.DataSource
 import kr.co.gscode.management.datasource.domain.DataSourcePermission
 import kr.co.gscode.management.datasource.domain.DataSourceTarget
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.health.domain.AppHealth
+import kr.co.gscode.management.health.domain.AppHealthId
+import kr.co.gscode.management.health.domain.AppHealthStatus
+import kr.co.gscode.management.lifecycle.domain.LifecycleEvent
+import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
 import kr.co.gscode.management.member.domain.Member
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.domain.MemberStatus
@@ -26,6 +32,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager
 import org.springframework.context.annotation.Import
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
@@ -119,6 +126,47 @@ class EntityMappingTests {
         val found = reload<Notification>(notification.id)
         assertNotNull(found.createdAt)
         assertNull(found.checkedAt)
+    }
+
+    @Test
+    fun `중지 이벤트를 저장하면 백업 키와 수행자를 다시 읽고 기록 시각이 채워진다`() {
+        val app = app("1006", "stopped")
+        val admin = save(Member("관리자", "sso-admin", "9001", "admin@example.com", role = MemberRole.ADMIN))
+        val key = "backup/1/20261020003105.dump"
+        val event = save(LifecycleEvent(app, LifecycleEventType.STOPPED, admin, "사유: 미사용", backupKey = key))
+
+        val found = reload<LifecycleEvent>(event.id)
+        assertEquals(LifecycleEventType.STOPPED, found.type)
+        assertEquals("9001", found.actor?.employeeNo)
+        assertEquals(key, found.backupKey)
+        assertNull(found.respondUntil)
+        assertNotNull(found.createdAt)
+    }
+
+    @Test
+    fun `시스템이 남긴 알림 이벤트는 수행자 없이 응답 기한 날짜를 저장한다`() {
+        val app = app("1007", "notified")
+        val respondUntil = LocalDate.of(2026, 10, 27)
+        val event = save(LifecycleEvent(app, LifecycleEventType.OWNER_NOTIFIED, respondUntil = respondUntil))
+
+        val found = reload<LifecycleEvent>(event.id)
+        assertNull(found.actor)
+        assertEquals(respondUntil, found.respondUntil)
+    }
+
+    @Test
+    fun `앱 헬스를 앱·환경 복합 키로 조회하고 기동 중 상태로 시작한다`() {
+        val app = app("1008", "health")
+        val startedAt = OffsetDateTime.of(2026, 10, 20, 9, 0, 0, 0, ZoneOffset.ofHours(9))
+        save(AppHealth(app, AppEnv.PROD, startedAt))
+
+        val found = reload<AppHealth>(AppHealthId(requireNotNull(app.id), AppEnv.PROD))
+        assertEquals(AppEnv.PROD, found.env)
+        assertEquals(AppHealthStatus.STARTING, found.health)
+        assertEquals(0, found.consecutiveFailures)
+        assertEquals(startedAt.toInstant(), found.startingSince?.toInstant())
+        assertEquals(startedAt.toInstant(), found.changedAt.toInstant())
+        assertEquals(false, found.alertSent)
     }
 
     private fun <T : Any> save(entity: T): T = requireNotNull(em.persistFlushFind(entity))
