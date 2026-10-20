@@ -30,6 +30,7 @@ class ApprovalApiTest(
     private var developerId = 0L
     private var reviewerId = 0L
     private var adminId = 0L
+    private var templateId = 0L
     private var projectId = 0L
     private var deploymentId = 0L
 
@@ -39,15 +40,9 @@ class ApprovalApiTest(
         developerId = insertMember("developer", "DEVELOPER")
         reviewerId = insertMember("reviewer", "REVIEWER")
         adminId = insertMember("admin", "ADMIN")
-        val templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
-        projectId =
-            queryForId(
-                """
-                INSERT INTO app (name, type, category, owner_id, template_id, domain)
-                VALUES ('유류 재고 대시보드', 'FE_ONLY', 'DASHBOARD', $requesterId, $templateId, 'oil-stock') RETURNING app_id
-                """.trimIndent(),
-            )
-        deploymentId = insertPublishRequest(requesterId)
+        templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
+        projectId = insertApp(requesterId, "유류 재고 대시보드", "oil-stock")
+        deploymentId = insertPublishRequest(projectId, requesterId)
     }
 
     @Test
@@ -150,7 +145,8 @@ class ApprovalApiTest(
 
     @Test
     fun `승인자도 자기 요청은 처리할 수 없다`() {
-        val ownRequestId = insertPublishRequest(reviewerId)
+        val ownAppId = insertApp(reviewerId, "승인자의 앱", "reviewer-app")
+        val ownRequestId = insertPublishRequest(ownAppId, reviewerId)
 
         decide("approve", reviewerId, deploymentId = ownRequestId).andExpect { error(403, "ERR-COMMON-03") }
         decide("approve", adminId, deploymentId = ownRequestId).andExpect { status { isOk() } }
@@ -222,11 +218,27 @@ class ApprovalApiTest(
         return jdbcTemplate.queryForMap("SELECT status::text AS status, deploy_image_name FROM app WHERE app_id = ?", projectId)
     }
 
-    private fun insertPublishRequest(requesterId: Long): Long =
+    private fun insertApp(
+        ownerId: Long,
+        name: String,
+        domain: String,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain)
+            VALUES ('$name', 'FE_ONLY', 'DASHBOARD', $ownerId, $templateId, '$domain') RETURNING app_id
+            """.trimIndent(),
+        )
+
+    /** 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). */
+    private fun insertPublishRequest(
+        appId: Long,
+        requesterId: Long,
+    ): Long =
         queryForId(
             """
             INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-            VALUES ($projectId, $requesterId, 'gscode/oil-stock:1.0.0', '첫 공개 배포') RETURNING publish_request_id
+            VALUES ($appId, $requesterId, 'gscode/oil-stock:1.0.0', '첫 공개 배포') RETURNING publish_request_id
             """.trimIndent(),
         )
 

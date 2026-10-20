@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** db/schema.sql이 테스트 DB에 적용되었는지, 등록 기능이 기대는 제약이 동작하는지 확인합니다. */
+/** db/schema.sql이 테스트 DB에 적용되었는지, 등록·심사 기능이 기대는 제약이 동작하는지 확인합니다. */
 @IntegrationTest
 @Transactional
 class SchemaTest(
@@ -48,6 +48,41 @@ class SchemaTest(
         assertFailsWith<DataIntegrityViolationException> {
             insertApp("다른 앱", "sales", "DEVELOPING", memberId, templateId)
         }
+    }
+
+    @Test
+    fun `앱마다 승인 대기 요청은 하나뿐이고, 끝난 요청은 몇 개든 둘 수 있다`() {
+        val memberId = insertMember()
+        val appId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain)
+                VALUES ('심사 앱', 'FE_ONLY', 'DASHBOARD', $memberId, ${insertTemplate()}, 'review-app') RETURNING app_id
+                """.trimIndent(),
+            )
+        insertPublishRequest(appId, memberId, "REJECTED")
+        insertPublishRequest(appId, memberId, "CANCELED")
+        insertPublishRequest(appId, memberId, "PENDING")
+
+        assertFailsWith<DataIntegrityViolationException> {
+            insertPublishRequest(appId, memberId, "PENDING")
+        }
+    }
+
+    private fun insertPublishRequest(
+        appId: Long,
+        requesterId: Long,
+        status: String,
+    ) {
+        jdbcTemplate.update(
+            """
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status)
+            VALUES (?, ?, 'test/review-app:1.0.0', '테스트', ?::publish_request_status)
+            """.trimIndent(),
+            appId,
+            requesterId,
+            status,
+        )
     }
 
     private fun insertMember(): Long =
