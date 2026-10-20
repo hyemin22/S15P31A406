@@ -10,7 +10,7 @@ import kr.co.gscode.common.auth.PlatformPrincipal
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.context.annotation.Profile
+import org.springframework.core.env.Environment
 import org.springframework.core.io.ResourceLoader
 import org.springframework.dao.DataAccessException
 import org.springframework.security.converter.RsaKeyConverters
@@ -32,24 +32,26 @@ class JwtConfiguration {
     @Bean
     fun clock(): Clock = Clock.systemUTC()
 
+    /**
+     * 액세스·리프레시 JWT 서명 키입니다. 키 위치를 설정하면 그 키를 읽습니다.
+     * local은 키 위치가 없으면 실행할 때마다 새 키를 만듭니다. 배포·운영 서버와 키를 공유하려면 local에서도 키 위치를 설정합니다.
+     */
     @Bean
-    @Profile("local")
-    fun localSigningKey(): RSAKey {
-        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-        return RSAKey
-            .Builder(pair.public as RSAPublicKey)
-            .privateKey(pair.private as RSAPrivateKey)
-            .build()
-    }
-
-    @Bean
-    @Profile("!local")
     fun signingKey(
         properties: JwtProperties,
         resources: ResourceLoader,
+        environment: Environment,
     ): RSAKey {
+        val configured = properties.publicKeyLocation.isNotBlank() || properties.privateKeyLocation.isNotBlank()
+        if (!configured && environment.matchesProfiles("local")) {
+            val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            return RSAKey
+                .Builder(pair.public as RSAPublicKey)
+                .privateKey(pair.private as RSAPrivateKey)
+                .build()
+        }
         require(properties.publicKeyLocation.isNotBlank() && properties.privateKeyLocation.isNotBlank()) {
-            "로컬 외 환경에서는 JWT 공개키·개인키 위치를 설정해야 합니다."
+            "JWT 공개키·개인키 위치를 함께 설정해야 합니다. 로컬 외 환경에서는 필수입니다."
         }
         val publicKey =
             resources.getResource(properties.publicKeyLocation).inputStream.use {

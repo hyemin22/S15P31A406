@@ -3,6 +3,8 @@ package kr.co.gscode.deployment.publish.repository
 import jakarta.persistence.LockModeType
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -17,4 +19,35 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         appId: Long,
         status: PublishRequestStatus,
     ): Boolean
+
+    /** 같은 앱에서 [beforeId]보다 먼저 들어와 승인된 요청 중 가장 최근 것입니다. 데이터 소스의 신규 여부를 이 요청과 비교합니다. */
+    fun findFirstByAppIdAndStatusAndIdLessThanOrderByIdDesc(
+        appId: Long,
+        status: PublishRequestStatus,
+        beforeId: Long,
+    ): PublishRequest?
+
+    /** APR-01 승인 목록. 앱·요청자는 주지 않으면 거르지 않습니다. 정렬은 [pageable]로 정합니다. */
+    @Query(
+        """
+        SELECT p FROM PublishRequest p
+        WHERE p.status IN :statuses
+          AND (:projectId IS NULL OR p.app.id = :projectId)
+          AND (:requesterId IS NULL OR p.requester.id = :requesterId)
+        """,
+    )
+    fun search(
+        statuses: Collection<PublishRequestStatus>,
+        projectId: Long?,
+        requesterId: Long?,
+        pageable: Pageable,
+    ): Page<PublishRequest>
 }
+
+/** [request] 직전에 승인된 같은 앱의 요청입니다. 처음 공개하는 요청이면 null입니다. */
+fun PublishRequestRepository.findPreviousApproval(request: PublishRequest): PublishRequest? =
+    findFirstByAppIdAndStatusAndIdLessThanOrderByIdDesc(
+        checkNotNull(request.app.id),
+        PublishRequestStatus.APPROVED,
+        checkNotNull(request.id),
+    )

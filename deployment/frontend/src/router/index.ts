@@ -1,20 +1,41 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import AuthView from '@/views/AuthView.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
+import DataSourceAdminView from '@/views/DataSourceAdminView.vue'
 import DevDeployView from '@/views/DevDeployView.vue'
 import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
+import UserManagementView from '@/views/UserManagementView.vue'
+import AccessDeniedView from '@/views/AccessDeniedView.vue'
+import { getSession } from '@/auth/runtime'
+import { checkAccess } from '@/auth/guard'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    { path: '/login', name: 'auth', component: AuthView },
+    { path: '/auth/callback', name: 'auth-callback', component: AuthView },
+    { path: '/account', name: 'account', component: AuthView, meta: { requiresAuth: true } },
+    {
+      path: '/forbidden',
+      name: 'forbidden',
+      component: AccessDeniedView,
+      meta: { requiresAuth: true },
+    },
     {
       path: '/',
       component: AppLayout,
+      meta: { requiresAuth: true },
       children: [
-        // 대시보드를 만들기 전까지는 배포 승인을 첫 화면으로 둡니다.
-        { path: '', redirect: { name: 'approval-list' } },
+        { path: '', redirect: { name: 'auth' } },
+        {
+          path: 'admin/users',
+          name: 'user-management',
+          component: UserManagementView,
+          meta: { adminOnly: true },
+        },
         // APV-01 배포 승인
         { path: 'approvals', name: 'approval-list', component: ApprovalListView },
         // APV-02 승인 검토. 숫자만 받습니다.
@@ -45,9 +66,17 @@ const router = createRouter({
           component: PublishRequestStatusView,
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
+        // ADM-04 데이터 소스(관리자). 관리자가 아니면 등록·수정·삭제 API가 403을 돌려줍니다.
+        {
+          path: 'admin/data-sources',
+          name: 'data-source-admin',
+          component: DataSourceAdminView,
+          meta: { adminOnly: true },
+        },
       ],
     },
   ],
 })
 
+router.beforeEach((to) => checkAccess(getSession(), to))
 export default router

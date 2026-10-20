@@ -1,0 +1,303 @@
+package kr.co.gscode.deployment.datasource
+
+import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.deployment.IntegrationTest
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
+import org.springframework.transaction.annotation.Transactional
+import kotlin.test.assertEquals
+
+/** DS-01~04 통합 테스트입니다. 테스트마다 트랜잭션을 되돌려 DB를 비웁니다. */
+@IntegrationTest
+@Transactional
+class DataSourceApiTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val jdbcTemplate: JdbcTemplate,
+) {
+    private var adminId = 0L
+    private var developerId = 0L
+
+    @BeforeEach
+    fun setUp() {
+        adminId = insertMember("admin", "ADMIN")
+        developerId = insertMember("developer", "DEVELOPER")
+    }
+
+    @Test
+    fun `관리자가 등록하면 201과 등록한 값을 응답하고 목록에 바로 보인다`() {
+        create(body(permissions = """["READ", "CREATE", "READ"]""", description = "  ")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.dataSourceId") { isNumber() }
+            jsonPath("$.data.target") { value("ATHENA_TABLE") }
+            jsonPath("$.data.key") { value("sales.daily_sales") }
+            jsonPath("$.data.permissions.length()") { value(2) }
+            jsonPath("$.data.permissions[0]") { value("CREATE") }
+            jsonPath("$.data.permissions[1]") { value("READ") }
+            jsonPath("$.data.displayName") { value("일별 판매 실적") }
+            jsonPath("$.data.description") { value(null) }
+        }
+
+        // 현업자도 프로젝트 등록 화면에서 같은 목록을 봅니다.
+        list(developerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.length()") { value(1) }
+            jsonPath("$.data[0].displayName") { value("일별 판매 실적") }
+            jsonPath("$.data[0].permissions[1]") { value("READ") }
+        }
+    }
+
+    @Test
+    fun `목록은 종류, 표시명 순이다`() {
+        create(body(target = "OBJECT_STORAGE", key = "report-bucket", displayName = "보고서"))
+        create(body(key = "sales.b", displayName = "나 판매"))
+        create(body(key = "sales.a", displayName = "가 판매"))
+
+        list(developerId).andExpect {
+            jsonPath("$.data[0].displayName") { value("가 판매") }
+            jsonPath("$.data[1].displayName") { value("나 판매") }
+            jsonPath("$.data[2].displayName") { value("보고서") }
+        }
+    }
+
+    @Test
+    fun `등록한 데이터 소스는 프로젝트 등록에서 고를 수 있다`() {
+        val dataSourceId = createAndGetId(body())
+        val templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'test/frontend') RETURNING template_id")
+
+        mockMvc
+            .post("/api/v1/projects") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(developerId))
+                contentType = MediaType.APPLICATION_JSON
+                content =
+                    """
+                    {"name": "판매 대시보드", "domain": "sales-board", "type": "FE_ONLY", "category": "DASHBOARD",
+                     "templateId": $templateId, "dataSourceIds": [$dataSourceId]}
+                    """.trimIndent()
+            }.andExpect {
+                status { isCreated() }
+                jsonPath("$.data.dataSources[0].dataSourceId") { value(dataSourceId) }
+            }
+    }
+
+    @Test
+    fun `같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02로 거부한다`() {
+        create(body()).andExpect { status { isCreated() } }
+
+        create(body(key = " SALES.Daily_Sales ", displayName = "다른 이름")).andExpect { error(409, "ERR-DS-02") }
+        // 종류가 다르면 같은 이름을 쓸 수 있습니다.
+        create(body(target = "SHARED_RDBMS")).andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `세부 권한이 비었거나 필수 값이 없으면 400과 문제가 된 필드를 담는다`() {
+        create(body(permissions = "[]")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("permissions") }
+            jsonPath("$.error.fields[0].reason") { value("세부 권한을 하나 이상 골라야 합니다.") }
+        }
+        create(body(permissions = "[null]")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("permissions") }
+        }
+        create("""{"target": "ATHENA_TABLE", "key": " ", "permissions": ["READ"]}""").andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[?(@.field == 'key')].reason") { value("필수 값입니다.") }
+            jsonPath("$.error.fields[?(@.field == 'displayName')].reason") { value("필수 값입니다.") }
+        }
+        create(body(target = "UNKNOWN")).andExpect { error(400, "ERR-COMMON-01") }
+        create(body(permissions = """["WRITE"]""")).andExpect { error(400, "ERR-COMMON-01") }
+        assertEquals(0, count("data_source"))
+    }
+
+    @Test
+    fun `관리자가 아니면 등록·수정·삭제는 403이고 목록은 볼 수 있다`() {
+        val dataSourceId = createAndGetId(body())
+        val reviewerId = insertMember("reviewer", "REVIEWER")
+
+        listOf(developerId, reviewerId).forEach { memberId ->
+            create(body(key = "sales.other"), memberId).andExpect { error(403, "ERR-COMMON-03") }
+            update(dataSourceId, body(displayName = "바꾼 이름"), memberId).andExpect { error(403, "ERR-COMMON-03") }
+            delete(dataSourceId, memberId).andExpect { error(403, "ERR-COMMON-03") }
+        }
+        // 본문이 틀려도 권한부터 막습니다.
+        create("{}", developerId).andExpect { error(403, "ERR-COMMON-03") }
+        list(reviewerId).andExpect { status { isOk() } }
+        assertEquals(1, count("data_source"))
+    }
+
+    @Test
+    fun `토큰의 역할이 관리자여도 DB의 현재 역할이 관리자가 아니면 403이다`() {
+        mockMvc
+            .post("/api/v1/admin/data-sources") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(developerId, setOf(PlatformRole.ADMIN)))
+                contentType = MediaType.APPLICATION_JSON
+                content = body()
+            }.andExpect { error(403, "ERR-COMMON-03") }
+    }
+
+    @Test
+    fun `로그인하지 않으면 목록도 401이다`() {
+        mockMvc.get("/api/v1/data-sources").andExpect { error(401, "ERR-COMMON-02") }
+    }
+
+    @Test
+    fun `관리자가 모든 값을 고칠 수 있고 자기 자신과는 중복으로 보지 않는다`() {
+        val dataSourceId = createAndGetId(body())
+
+        update(
+            dataSourceId,
+            body(target = "SHARED_RDBMS", key = "SALES.DAILY_SALES", permissions = """["PRIVATE_APP_TABLE"]""", description = "설명"),
+        ).andExpect {
+            status { isOk() }
+            jsonPath("$.data.dataSourceId") { value(dataSourceId) }
+            jsonPath("$.data.target") { value("SHARED_RDBMS") }
+            jsonPath("$.data.key") { value("SALES.DAILY_SALES") }
+            jsonPath("$.data.permissions[0]") { value("PRIVATE_APP_TABLE") }
+            jsonPath("$.data.description") { value("설명") }
+        }
+        list(developerId).andExpect { jsonPath("$.data[0].target") { value("SHARED_RDBMS") } }
+    }
+
+    @Test
+    fun `수정한 값이 다른 데이터 소스와 겹치면 ERR-DS-02, 없는 데이터 소스는 ERR-DS-01이다`() {
+        createAndGetId(body())
+        val otherId = createAndGetId(body(key = "sales.other", displayName = "다른 판매"))
+
+        update(otherId, body()).andExpect { error(409, "ERR-DS-02") }
+        update(999999, body(key = "sales.new")).andExpect { error(404, "ERR-DS-01") }
+        delete(999999).andExpect { error(404, "ERR-DS-01") }
+    }
+
+    @Test
+    fun `쓰지 않는 데이터 소스는 삭제하면 204이고 목록에서 빠진다`() {
+        val dataSourceId = createAndGetId(body())
+
+        delete(dataSourceId).andExpect {
+            status { isNoContent() }
+            content { string("") }
+        }
+        list(developerId).andExpect { jsonPath("$.data.length()") { value(0) } }
+    }
+
+    @Test
+    fun `앱이나 공개 요청에서 쓰고 있는 데이터 소스는 ERR-DS-03으로 삭제하지 않는다`() {
+        val appSourceId = createAndGetId(body())
+        val requestSourceId = createAndGetId(body(key = "sales.requested", displayName = "요청 데이터"))
+        val templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'test/frontend') RETURNING template_id")
+        val appId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain)
+                VALUES ('판매 앱', 'FE_ONLY', 'DASHBOARD', $developerId, $templateId, 'sales-app') RETURNING app_id
+                """.trimIndent(),
+            )
+        jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id) VALUES (?, ?)", appId, appSourceId)
+        val publishRequestId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status)
+                VALUES ($appId, $developerId, 'gscode/sales-app:1.0.0', '첫 공개', 'CANCELED') RETURNING publish_request_id
+                """.trimIndent(),
+            )
+        jdbcTemplate.update(
+            "INSERT INTO publish_request_data_source (publish_request_id, data_source_id) VALUES (?, ?)",
+            publishRequestId,
+            requestSourceId,
+        )
+
+        delete(appSourceId).andExpect { error(409, "ERR-DS-03") }
+        delete(requestSourceId).andExpect { error(409, "ERR-DS-03") }
+        assertEquals(2, count("data_source"))
+    }
+
+    private fun create(
+        content: String,
+        asMember: Long = adminId,
+    ): ResultActionsDsl =
+        mockMvc.post("/api/v1/admin/data-sources") {
+            header(HttpHeaders.AUTHORIZATION, bearer(asMember))
+            contentType = MediaType.APPLICATION_JSON
+            this.content = content
+        }
+
+    private fun createAndGetId(content: String): Long {
+        create(content).andExpect { status { isCreated() } }
+        return queryForId("SELECT max(data_source_id) FROM data_source")
+    }
+
+    private fun update(
+        dataSourceId: Long,
+        content: String,
+        asMember: Long = adminId,
+    ): ResultActionsDsl =
+        mockMvc.put("/api/v1/admin/data-sources/$dataSourceId") {
+            header(HttpHeaders.AUTHORIZATION, bearer(asMember))
+            contentType = MediaType.APPLICATION_JSON
+            this.content = content
+        }
+
+    private fun delete(
+        dataSourceId: Long,
+        asMember: Long = adminId,
+    ): ResultActionsDsl = mockMvc.delete("/api/v1/admin/data-sources/$dataSourceId") { header(HttpHeaders.AUTHORIZATION, bearer(asMember)) }
+
+    private fun list(asMember: Long): ResultActionsDsl =
+        mockMvc.get("/api/v1/data-sources") { header(HttpHeaders.AUTHORIZATION, bearer(asMember)) }
+
+    /** 토큰에는 DB와 같은 역할을 담습니다. */
+    private fun bearer(memberId: Long): String {
+        val role = jdbcTemplate.queryForObject("SELECT role::text FROM member WHERE member_id = ?", String::class.java, memberId)
+        return TestPlatformJwts.bearer(memberId, setOf(PlatformRole.valueOf(checkNotNull(role))))
+    }
+
+    private fun body(
+        target: String = "ATHENA_TABLE",
+        key: String = "sales.daily_sales",
+        permissions: String = """["READ"]""",
+        displayName: String = "일별 판매 실적",
+        description: String? = null,
+    ) = """
+        {
+          "target": "$target",
+          "key": "$key",
+          "permissions": $permissions,
+          "displayName": "$displayName",
+          "description": ${description?.let { "\"$it\"" } ?: "null"}
+        }
+        """.trimIndent()
+
+    private fun count(table: String): Int = checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM $table", Int::class.java))
+
+    private fun MockMvcResultMatchersDsl.error(
+        httpStatus: Int,
+        code: String,
+    ) {
+        status { isEqualTo(httpStatus) }
+        jsonPath("$.error.code") { value(code) }
+    }
+
+    private fun insertMember(
+        name: String,
+        role: String,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO member (name, sso_subject, employee_no, email, role)
+            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id
+            """.trimIndent(),
+        )
+
+    private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+}

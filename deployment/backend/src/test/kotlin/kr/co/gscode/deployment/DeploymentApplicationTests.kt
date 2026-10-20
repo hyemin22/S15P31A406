@@ -61,6 +61,18 @@ class DeploymentApplicationTests(
     }
 
     @Test
+    fun `API 문서는 Bearer 인증을 기본으로 표시하고 웹훅만 시크릿 토큰 헤더로 표시한다`() {
+        mockMvc.get("/v3/api-docs").andExpect {
+            status { isOk() }
+            jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
+            jsonPath("$.components.securitySchemes.webhookToken.name") { value("X-GSCode-Webhook-Token") }
+            jsonPath("$.security[0].bearerAuth") { exists() }
+            jsonPath("$.paths['/api/v1/webhooks/jenkins'].post.security[0].webhookToken") { exists() }
+            jsonPath("$.paths['/api/v1/projects/{projectId}'].get.security") { doesNotExist() }
+        }
+    }
+
+    @Test
     fun `없는 URL은 ERR-COMMON-04 JSON으로 응답한다`() {
         mockMvc
             .get("/api/v1/unknown") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }

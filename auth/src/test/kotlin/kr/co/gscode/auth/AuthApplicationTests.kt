@@ -89,6 +89,36 @@ class AuthApplicationTests {
     private fun login() = sessions.login("synthetic-subject", "테스트 사용자", "test@example.invalid", "synthetic-001")
 
     @Test
+    fun `내 정보는 검증된 토큰의 회원만 조회하고 개인정보를 캐시하지 않는다`() {
+        val grant = login()
+        val access = sessions.refresh(grant.token)
+        sessions.login("other-subject", "다른 사용자", "other@example.invalid", "other-001")
+        mvc
+            .get("/api/v1/users/me?memberId=999999") {
+                header("Authorization", "Bearer ${access.accessToken}")
+            }.andExpect {
+                status { isOk() }
+                header { string("Cache-Control", "no-store") }
+                jsonPath("$.data.name") { value("테스트 사용자") }
+                jsonPath("$.data.email") { value("test@example.invalid") }
+                jsonPath("$.data.employeeNo") { value("synthetic-001") }
+                jsonPath("$.data.role") { value("DEVELOPER") }
+                jsonPath("$.data.ssoSubject") { doesNotExist() }
+            }
+    }
+
+    @Test
+    fun `미인증 및 로그아웃한 토큰으로 본인 정보를 조회할 수 없다`() {
+        mvc.get("/api/v1/users/me").andExpect { status { isUnauthorized() } }
+        val access = sessions.refresh(login().token)
+        sessions.logout(access.refresh.token)
+        mvc
+            .get("/api/v1/users/me") {
+                header("Authorization", "Bearer ${access.accessToken}")
+            }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
     fun `로그아웃과 갱신이 경합해도 세션이 되살아나지 않는다`() {
         val initial = login()
         val pair = sessions.refresh(initial.token)

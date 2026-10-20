@@ -1,6 +1,17 @@
+// 이 화면 테스트는 인증된 사용자 상태에서 업무 동작을 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { roles: ['ADMIN'] } },
+  }),
+}))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+import type { DataSource } from '../api/dataSource'
 import type { ProjectDetail } from '../api/project'
 import router from '../router'
 import PublishRequestView from '../views/PublishRequestView.vue'
@@ -26,6 +37,34 @@ const PROJECT: ProjectDetail = {
   developImageName: 'gscode/sales-dashboard:1.3.8',
 }
 
+/** 고를 수 있는 데이터 소스 전부(DS-01). 3은 앱에 등록하지 않았고 쓰기 권한이 있습니다. */
+const DATA_SOURCES: DataSource[] = [
+  {
+    dataSourceId: 1,
+    target: 'ATHENA_TABLE',
+    key: 'mart.sales_daily',
+    permissions: ['READ'],
+    displayName: '일별 판매 실적',
+    description: null,
+  },
+  {
+    dataSourceId: 2,
+    target: 'SHARED_RDBMS',
+    key: 'common.region',
+    permissions: ['READ'],
+    displayName: '지역 코드',
+    description: null,
+  },
+  {
+    dataSourceId: 3,
+    target: 'OBJECT_STORAGE',
+    key: 'report-bucket',
+    permissions: ['CREATE', 'READ'],
+    displayName: '보고서 파일',
+    description: null,
+  },
+]
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -37,11 +76,14 @@ function errorResponse(status: number, code: string, message: string): Response 
   return jsonResponse(status, { error: { code, message } })
 }
 
-/** 응답을 차례로 돌려줍니다. 첫 응답은 프로젝트 상세(PROJ-02)입니다. */
+/** 데이터 소스 목록(DS-01) 말고는 응답을 차례로 돌려줍니다. 첫 응답은 프로젝트 상세(PROJ-02)입니다. */
 function fetchSequence(...responses: Response[]) {
-  const mock = vi.fn<typeof fetch>()
-  responses.forEach((response) => mock.mockResolvedValueOnce(response))
-  return mock
+  const queue = [...responses]
+  return vi.fn<typeof fetch>(async (input) =>
+    String(input) === '/api/v1/data-sources'
+      ? jsonResponse(200, { data: DATA_SOURCES })
+      : (queue.shift() ?? errorResponse(500, 'ERR-COMMON-05', '예상하지 못한 요청')),
+  )
 }
 
 async function mountView(fetchMock: ReturnType<typeof fetchSequence>) {
@@ -79,6 +121,10 @@ describe('PublishRequestView', () => {
     expect(wrapper.find('a[href="https://sales-dashboard-dev.gscode.co.kr"]').exists()).toBe(true)
     expect(wrapper.find('#data-source-1').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('#data-source-2').attributes('aria-checked')).toBe('true')
+    // 앱에 등록하지 않은 데이터 소스도 목록에 있고, 처음에는 고르지 않은 상태입니다.
+    expect(wrapper.find('#data-source-3').attributes('aria-checked')).toBe('false')
+    expect(wrapper.text()).toContain('보고서 파일')
+    expect(wrapper.text()).toContain('쓰기 권한')
     expect(wrapper.text()).toContain('신규')
     expect(wrapper.text()).toContain('운영 중인 앱의 업데이트도 배포 승인을 거친 뒤 공개됩니다.')
     expect(wrapper.text()).toContain('새로 쓰는 데이터 1개')
@@ -134,6 +180,41 @@ describe('PublishRequestView', () => {
     })
   })
 
+  it('앱에 등록하지 않은 데이터 소스를 더하면 신규로 세고 요청에 담는다', async () => {
+    const fetchMock = fetchSequence(
+      jsonResponse(200, { data: PROJECT }),
+      jsonResponse(202, {
+        data: {
+          publishRequestId: 13,
+          projectId: 3,
+          status: 'PENDING',
+          imageName: PROJECT.developImageName,
+          dataSourceIds: [1, 2, 3],
+          requestedAt: '2026-10-13T11:02:00+09:00',
+        },
+      }),
+    )
+    vi.spyOn(router, 'push').mockResolvedValue(undefined)
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.find('#data-source-3').trigger('click')
+    expect(wrapper.text()).toContain('새로 쓰는 데이터 2개')
+    await wrapper.find('textarea').setValue('보고서 내려받기 추가')
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/projects/3/deployments/release',
+      expect.objectContaining({
+        body: JSON.stringify({
+          imageName: 'gscode/sales-dashboard:1.3.8',
+          changeLog: '보고서 내려받기 추가',
+          dataSourceIds: [1, 2, 3],
+        }),
+      }),
+    )
+  })
+
   it('변경 내역이 비어 있으면 보내지 않는다', async () => {
     const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
     const wrapper = await mountView(fetchMock)
@@ -141,7 +222,7 @@ describe('PublishRequestView', () => {
     await wrapper.find('textarea').setValue('   ')
     await submitButton(wrapper).trigger('click')
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(wrapper.find('textarea').attributes('aria-invalid')).toBe('true')
     expect(wrapper.find('[role=alert]').text()).toContain('변경 내역을 적어 주세요.')
   })

@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.publish.domain
 
+import jakarta.persistence.CascadeType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -9,9 +10,8 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
-import jakarta.persistence.JoinTable
-import jakarta.persistence.ManyToMany
 import jakarta.persistence.ManyToOne
+import jakarta.persistence.OneToMany
 import jakarta.persistence.Table
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.member.domain.Member
@@ -40,14 +40,6 @@ class PublishRequest(
     val imageName: String,
     @Column(name = "change_log", nullable = false)
     val changeLog: String,
-    /** 공개 후 쓸 데이터 소스입니다. 승인자가 심사합니다. */
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(
-        name = "publish_request_data_source",
-        joinColumns = [JoinColumn(name = "publish_request_id")],
-        inverseJoinColumns = [JoinColumn(name = "data_source_id")],
-    )
-    val dataSources: Set<DataSource> = emptySet(),
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -75,6 +67,20 @@ class PublishRequest(
 
     @Column(name = "closed_at")
     var closedAt: OffsetDateTime? = null
+
+    /**
+     * 공개 후 쓰겠다고 요청한 데이터 소스입니다. 승인자는 전부를 심사해 함께 승인하거나, 하나라도 허용할 수 없으면 보완 요청·반려합니다.
+     * 일부만 허용하면 앱이 제대로 동작한다고 기대하기 어려워서 일부만 승인하지 않습니다.
+     */
+    @OneToMany(mappedBy = "publishRequest", cascade = [CascadeType.ALL], orphanRemoval = true)
+    val dataSources: MutableList<PublishRequestDataSource> = mutableListOf()
+
+    val requestedDataSources: List<DataSource>
+        get() = dataSources.map { it.dataSource }
+
+    fun addDataSource(dataSource: DataSource) {
+        dataSources.add(PublishRequestDataSource(this, dataSource))
+    }
 
     val isPending: Boolean
         get() = status == PublishRequestStatus.PENDING

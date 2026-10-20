@@ -15,6 +15,7 @@ kr/co/gscode/management/
 │   ├── auth/                       # CurrentMemberProvider (요청한 회원: 플랫폼 JWT 또는 로컬 X-Member-Id)
 │   ├── config/                     # OpenAPI(Swagger), WebMvc, Security(SSO 연동 시 추가)
 │   ├── exception/                  # BusinessException, ErrorCode, GlobalExceptionHandler (배포 플랫폼과 같은 형식)
+│   ├── leader/                     # 리더 판단(LeaderElection). 주기 실행은 리더에서만
 │   └── response/                   # ApiResponse, ErrorResponse
 └── {domain}/                       # 도메인 패키지 (필요할 때 만든다). 예: service, usage, lifecycle
     ├── controller/                 # 엔드포인트

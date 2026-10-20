@@ -58,3 +58,12 @@
 - 열거형 값은 PostgreSQL ENUM 타입(`CREATE TYPE ... AS ENUM`)으로 둡니다.
 - 스키마 변경은 마이그레이션 도구를 쓰지 않고 DDL을 수동으로 적용합니다. 배포 플랫폼은 `deployment/backend/src/main/resources/db/schema.sql`을 로컬 DB와 통합 테스트 DB를 만들 때 실행합니다.
 - 테이블 설계 초안은 [ERD](../02-architecture/erd.md)에 있습니다.
+
+### ERD 변경 공유
+
+ERD는 배포 플랫폼·운영 관리·인증 서버가 함께 쓰는 DB 계약이라, 바뀌면 다른 모듈의 매핑과 이미 만든 DB가 영향을 받습니다. 테이블·컬럼·열거형·인덱스·제약을 더하거나 바꾸거나 지우면 다음을 지킵니다.
+
+1. 같은 MR에서 [`erd.md`](../02-architecture/erd.md)의 표와 원본 DDL, `deployment/backend/src/main/resources/db/schema.sql`을 함께 고칩니다. ERD 그림과 ERD 도구 원본은 함께 맞추거나 담당자에게 요청합니다.
+2. MR 제목 앞에 `[ERD]`를 붙이고, MR 템플릿의 「ERD 변경」에 바뀐 테이블·컬럼과 기존 DB에 적용할 DDL(`ALTER TABLE ...`, `DROP ...`)을 적습니다.
+3. 같은 테이블을 매핑하거나 스키마 사본을 가진 모듈(예: `ops/backend/src/main/resources/schema.sql`)이 있으면 영향과 대응을 MR에 적습니다.
+4. 병합 전에 팀 채널에 MR 링크와 함께 알리고, 병합 뒤에는 개발 DB에 DDL을 적용했는지 확인합니다.

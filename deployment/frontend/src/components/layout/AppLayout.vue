@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ClipboardCheckIcon } from '@lucide/vue'
+import { computed, type Component } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { ClipboardCheckIcon, DatabaseIcon, UsersRound, LogOut, UserRound } from '@lucide/vue'
 import { cn } from '@/lib/utils'
+import { getSession } from '@/auth/runtime'
+import { Button } from '@/components/ui/button'
+import { roleLabels, type UserRole } from '@/api/users'
 
 interface NavItem {
   label: string
@@ -10,19 +13,68 @@ interface NavItem {
   icon: Component
   /** 이 메뉴를 현재 위치로 표시할 라우트 이름 */
   routeNames: string[]
+  roles: string[]
+}
+
+interface NavGroup {
+  label: string
+  items: NavItem[]
 }
 
 // 화면을 만들면서 메뉴를 하나씩 더합니다(대시보드 · 앱 스토어 · 배포관리 · 가이드 · 설정).
-const NAV_ITEMS: NavItem[] = [
+const NAV_GROUPS: NavGroup[] = [
   {
-    label: '배포 승인',
-    to: '/approvals',
-    icon: ClipboardCheckIcon,
-    routeNames: ['approval-list', 'approval-review'],
+    label: '운영',
+    items: [
+      {
+        label: '배포 승인',
+        to: '/approvals',
+        icon: ClipboardCheckIcon,
+        routeNames: ['approval-list', 'approval-review'],
+        roles: ['ADMIN', 'REVIEWER'],
+      },
+    ],
+  },
+  {
+    label: '설정',
+    items: [
+      {
+        label: '사용자 · 역할',
+        to: '/admin/users',
+        icon: UsersRound,
+        routeNames: ['user-management'],
+        roles: ['ADMIN'],
+      },
+      {
+        label: '데이터 소스',
+        to: '/admin/data-sources',
+        icon: DatabaseIcon,
+        routeNames: ['data-source-admin'],
+        roles: ['ADMIN'],
+      },
+    ],
   },
 ]
 
 const route = useRoute()
+const router = useRouter()
+const session = getSession()
+const { info, busy, error } = session
+const navigation = computed(() =>
+  NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) =>
+      item.roles.some((role) => info.value?.roles.includes(role)),
+    ),
+  })).filter((group) => group.items.length > 0),
+)
+const roleName = computed(() =>
+  info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
+)
+async function logout() {
+  await session.logout()
+  if (!info.value) await router.replace('/login')
+}
 
 function isActive(item: NavItem): boolean {
   return typeof route.name === 'string' && item.routeNames.includes(route.name)
@@ -48,47 +100,74 @@ function isActive(item: NavItem): boolean {
           GS칼텍스 개발 플랫폼
         </span>
       </RouterLink>
+      <div class="ml-auto flex min-w-0 items-center gap-3">
+        <RouterLink
+          to="/account"
+          class="flex min-w-0 items-center gap-2 rounded-lg p-1 hover:bg-muted"
+          aria-label="내 정보"
+        >
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"
+            ><UserRound class="size-4"
+          /></span>
+          <span class="hidden min-w-0 text-sm sm:block"
+            ><span class="block truncate font-semibold">{{ info?.name }}</span
+            ><span class="block text-xs text-muted-foreground">{{ roleName }}</span></span
+          >
+        </RouterLink>
+        <Button variant="ghost" size="sm" aria-label="로그아웃" :disabled="busy" @click="logout"
+          ><LogOut aria-hidden="true" /><span class="hidden sm:inline">로그아웃</span></Button
+        >
+      </div>
     </header>
 
     <nav
       aria-label="주 메뉴"
       class="flex gap-0.5 overflow-x-auto border-b bg-sidebar p-2 md:sticky md:top-[59px] md:h-[calc(100vh-59px)] md:flex-col md:self-start md:border-r md:border-b-0 md:px-3 md:pt-3 md:pb-4"
     >
-      <div
-        class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
-      >
-        운영
-      </div>
-      <RouterLink
-        v-for="item in NAV_ITEMS"
-        :key="item.to"
-        :to="item.to"
-        :aria-current="isActive(item) ? 'page' : undefined"
-        :class="
-          cn(
-            'relative flex h-11 flex-none items-center gap-2 rounded-lg px-3 font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted',
-            isActive(item) &&
-              'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
-          )
-        "
-      >
-        <component
-          :is="item.icon"
+      <template v-for="group in navigation" :key="group.label">
+        <div
+          class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
+        >
+          {{ group.label }}
+        </div>
+        <RouterLink
+          v-for="item in group.items"
+          :key="item.to"
+          :to="item.to"
+          :aria-current="isActive(item) ? 'page' : undefined"
           :class="
             cn(
-              'size-5',
-              isActive(item) ? 'text-sidebar-accent-foreground' : 'text-muted-foreground',
+              'relative flex h-11 flex-none items-center gap-2 rounded-lg px-3 font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted',
+              isActive(item) &&
+                'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
             )
           "
-          aria-hidden="true"
-        />
-        {{ item.label }}
-      </RouterLink>
+        >
+          <component
+            :is="item.icon"
+            :class="
+              cn(
+                'size-5',
+                isActive(item) ? 'text-sidebar-accent-foreground' : 'text-muted-foreground',
+              )
+            "
+            aria-hidden="true"
+          />
+          {{ item.label }}
+        </RouterLink>
+      </template>
     </nav>
 
     <main
       class="flex w-full max-w-[1320px] min-w-0 flex-col gap-6 px-4 pt-5 pb-12 md:px-10 md:pt-8 md:pb-16"
     >
+      <p
+        v-if="error"
+        role="alert"
+        class="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive"
+      >
+        {{ error }}
+      </p>
       <RouterView />
     </main>
   </div>

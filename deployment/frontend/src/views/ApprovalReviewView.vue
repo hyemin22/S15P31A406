@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { CheckIcon, ExternalLinkIcon, TriangleAlertIcon } from '@lucide/vue'
+import { ExternalLinkIcon } from '@lucide/vue'
 import type { ApprovalDetail, ReviewDecision } from '@/api/approval'
 import { decide, getApproval } from '@/api/approval'
 import { ApiError } from '@/api/http'
+import { imageVersion } from '@/api/publishRequest'
 import { formatDateTime } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -12,6 +13,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
+import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -39,13 +41,17 @@ const breadcrumbs = computed(() => [
   },
 ])
 
-const dataSourceText = computed(() => {
-  const sources = detail.value?.dataSources ?? []
-  if (sources.length === 0) {
-    return '없음'
-  }
-  return sources.map((source) => (source.isNew ? `${source.name} (신규)` : source.name)).join(', ')
-})
+const title = computed(() =>
+  detail.value ? `${detail.value.projectName} ${imageVersion(detail.value.imageName)}` : '',
+)
+
+const newDataSourceCount = computed(
+  () => detail.value?.dataSources.filter((source) => source.isNew).length ?? 0,
+)
+
+async function reload(publishRequestId: number) {
+  detail.value = (await getApproval(publishRequestId).catch(() => null)) ?? detail.value
+}
 
 async function submit(decision: ReviewDecision) {
   if (!detail.value) {
@@ -74,7 +80,7 @@ async function submit(decision: ReviewDecision) {
   } catch (error) {
     if (error instanceof ApiError && error.code === ALREADY_DECIDED) {
       // 다른 승인자가 먼저 판정했습니다. 상세를 다시 불러와 그 판정을 보여 줍니다.
-      detail.value = (await getApproval(publishRequestId)) ?? detail.value
+      await reload(publishRequestId)
     }
     errorMessage.value =
       error instanceof ApiError ? error.message : '판정을 저장하지 못했습니다. 다시 시도해 주세요.'
@@ -91,7 +97,7 @@ onMounted(async () => {
 
 <template>
   <template v-if="detail">
-    <PageHeader :title="`${detail.appName} ${detail.version}`" :breadcrumbs="breadcrumbs">
+    <PageHeader :title="title" :breadcrumbs="breadcrumbs">
       <template #description>
         <p class="text-caption text-muted-foreground">
           {{ detail.requester.name }} · {{ formatDateTime(detail.requestedAt) }} 요청
@@ -99,7 +105,7 @@ onMounted(async () => {
       </template>
       <template v-if="isPending" #actions>
         <Button as-child variant="secondary" size="lg">
-          <a :href="detail.devUrl" target="_blank" rel="noopener noreferrer">
+          <a :href="detail.devServiceUrl" target="_blank" rel="noopener noreferrer">
             <ExternalLinkIcon aria-hidden="true" />
             확인용 주소 열기
           </a>
@@ -113,8 +119,8 @@ onMounted(async () => {
           <dl class="grid grid-cols-[96px_minmax(0,1fr)]">
             <dt class="border-b py-2.5 text-muted-foreground">변경 내역</dt>
             <dd class="border-b py-2.5 whitespace-pre-line">{{ detail.changeLog }}</dd>
-            <dt class="border-b py-2.5 text-muted-foreground">사용 데이터</dt>
-            <dd class="border-b py-2.5">{{ dataSourceText }}</dd>
+            <dt class="border-b py-2.5 text-muted-foreground">공개</dt>
+            <dd class="border-b py-2.5">{{ detail.firstRelease ? '최초 배포' : '업데이트' }}</dd>
             <!-- 공개 배포는 회사 계정으로 로그인한 사내 사용자 누구나 쓸 수 있습니다(기능 명세). -->
             <dt class="border-b py-2.5 text-muted-foreground">인증</dt>
             <dd class="border-b py-2.5">회사 계정(SSO)</dd>
@@ -123,46 +129,31 @@ onMounted(async () => {
           </dl>
         </SectionCard>
 
-        <SectionCard title="AI 코드 검수">
-          <template #actions>
-            <StatusBadge tone="neutral">참고 · 배포 영향 없음</StatusBadge>
+        <SectionCard title="사용 데이터">
+          <template v-if="newDataSourceCount > 0" #actions>
+            <StatusBadge tone="warning">데이터 +{{ newDataSourceCount }}</StatusBadge>
           </template>
-          <p v-if="detail.aiReviewComments === null" class="text-muted-foreground">
-            AI 코드 검수를 하지 않았습니다.
+          <p v-if="detail.dataSources.length === 0" class="text-muted-foreground">
+            요청한 데이터 소스가 없습니다.
           </p>
-          <p v-else-if="detail.aiReviewComments.length === 0" class="text-muted-foreground">
-            지적 사항이 없습니다.
-          </p>
-          <ul v-else class="flex flex-col gap-2">
-            <li
-              v-for="reviewComment in detail.aiReviewComments"
-              :key="reviewComment"
-              class="flex gap-2"
-            >
-              <TriangleAlertIcon class="mt-1 size-4 shrink-0 text-warning" aria-hidden="true" />
-              {{ reviewComment }}
-            </li>
-          </ul>
+          <template v-else>
+            <p v-if="isPending" class="text-caption text-muted-foreground">
+              요청된 데이터 소스와 권한을 모두 확인합니다. 하나라도 허용할 수 없으면 승인하지 말고
+              보완 요청이나 반려로 이유를 알려 주세요.
+            </p>
+            <ul class="flex flex-col gap-3" aria-label="요청된 데이터 소스">
+              <li v-for="source in detail.dataSources" :key="source.dataSourceId">
+                <DataSourceSummary :data-source="source" :is-new="source.isNew" />
+              </li>
+            </ul>
+          </template>
         </SectionCard>
       </div>
 
       <div class="flex flex-col gap-4">
         <SectionCard title="검사 결과">
-          <ul class="flex flex-col gap-2">
-            <li v-for="check in detail.checks" :key="check.summary" class="flex gap-2">
-              <CheckIcon
-                v-if="check.result === 'PASSED'"
-                class="mt-1 size-4 shrink-0 text-success"
-                aria-label="통과"
-              />
-              <TriangleAlertIcon
-                v-else
-                class="mt-1 size-4 shrink-0 text-warning"
-                aria-label="참고"
-              />
-              {{ check.summary }}
-            </li>
-          </ul>
+          <!-- 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 이 카드에 보여 줍니다. -->
+          <p class="text-muted-foreground">아직 검사 결과를 받지 않았습니다.</p>
         </SectionCard>
 
         <SectionCard v-if="isPending" title="판정" body-class="gap-2">

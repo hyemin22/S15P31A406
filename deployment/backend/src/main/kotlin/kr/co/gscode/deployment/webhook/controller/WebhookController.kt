@@ -1,6 +1,8 @@
 package kr.co.gscode.deployment.webhook.controller
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import jakarta.validation.Valid
+import kr.co.gscode.deployment.global.config.OpenApiConfiguration
 import kr.co.gscode.deployment.webhook.dto.JenkinsWebhookRequest
 import kr.co.gscode.deployment.webhook.service.JenkinsWebhookService
 import org.springframework.http.HttpStatus
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController
 /** 외부 시스템이 호출하는 웹훅입니다. 플랫폼 JWT 대신 시크릿 토큰 헤더로 인증합니다([WebhookTokenInterceptor][kr.co.gscode.deployment.webhook.WebhookTokenInterceptor]). */
 @RestController
 @RequestMapping("/api/v1/webhooks")
+@SecurityRequirement(name = OpenApiConfiguration.WEBHOOK_TOKEN)
 class WebhookController(
     private val jenkinsWebhookService: JenkinsWebhookService,
 ) {

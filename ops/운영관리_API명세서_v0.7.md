@@ -152,7 +152,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     "autoStopHalted": false
   },
   "currentOperation": null,
-  "lastOperation": { "operation": "STOP", "status": "SUCCEEDED", "failedStep": null, "finishedAt": "2026-10-19T00:31:12+09:00" },
+  "lastOperation": { "operation": "STOP", "status": "SUCCEEDED", "failedStep": null, "detail": "사유: 미사용", "finishedAt": "2026-10-19T00:31:12+09:00" },
   "allowedActions": ["RESTART", "ARCHIVE"]
 } }
 ```
@@ -241,7 +241,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ## 정리 API
 
-쓰기 API 4개(OPS-06, OPS-07, LC-03, LC-04)는 요청을 받으면 앱 행 잠금 안에서 전제 상태와 진행 중 작업을 확인하고 `*_STARTED`만 기록한 뒤 202를 돌려줍니다. 서비스 제어는 리더가 배포 플랫폼의 런타임 제어 API로 요청하고, 백업·배포 플랫폼 실패는 HTTP 오류가 아니라 OPS-10의 `lastOperation.status = FAILED`와 `failedStep`으로 나타납니다.
+쓰기 API 4개(OPS-06, OPS-07, LC-03, LC-04)는 요청을 받으면 앱 행 잠금 안에서 전제 상태와 진행 중 작업을 확인하고 `*_STARTED`만 기록한 뒤 202를 돌려줍니다. 서비스 제어는 리더가 배포 플랫폼의 런타임 제어 API로 요청하고, 백업·배포 플랫폼 실패는 HTTP 오류가 아니라 OPS-10의 `lastOperation.status = FAILED`와 `failedStep`(실패 단계), `detail`(원인)로 나타납니다.
 
 | API | 전제 상태 | 본문 | 성공 시 상태 | 실패 시 |
 | --- | --- | --- | --- | --- |
@@ -252,7 +252,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - 네 API 공통 오류: 전제 상태가 아니거나 진행 중 409 `ERR-SVC-01`, `reason` 누락·500자 초과 400 `ERR-COMMON-01`, 승인자 403 `ERR-COMMON-03`.
 - OPS-06은 심사 중이면 중지 절차 첫 단계에서 배포 플랫폼에 반려를 요청합니다(APR-05와 같은 처리, 내부 경로). 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
-- `failedStep` 값(기능 명세 9.3.6~9.3.12):
+- `failedStep` 값(기능 명세 9.3.6~9.3.12). `*_FAILED` 기록의 `failed_step` 열에 두고, 원인 설명은 `detail`에 있습니다. 화면은 단계별 안내 문구를 고를 때 이 값을 씁니다:
 
 | 작업 | 실패 단계 |
 | --- | --- |

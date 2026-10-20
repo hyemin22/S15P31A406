@@ -2,7 +2,7 @@
 
 > 운영 관리 백엔드가 쓰는 DB 스키마입니다(팀 위키 ERD 기준, 배포 플랫폼 `schema.sql`과 같은 DDL). 팀 공통 설계 설명은 [팀 위키 ERD](../../../docs/wiki/02-architecture/erd.md)를 봅니다.
 > 앱이 실제로 실행하는 DDL은 [`src/main/resources/schema.sql`](../src/main/resources/schema.sql)입니다. 아래 DDL과 같은 내용이며, 여러 번 실행해도 안전하도록 ENUM 타입은 `DO` 블록으로 감싸고, 트리거는 `DROP TRIGGER IF EXISTS`를, 외래키는 `DROP CONSTRAINT IF EXISTS`를 앞에 붙였습니다. 문장 구분자는 `@@`입니다([코드 컨벤션 §10](conventions/code.md#10-db-스키마)).
-> 엔티티나 스키마를 바꾸면 같은 MR에서 `schema.sql`, 이 문서의 DDL을 함께 갱신합니다.
+> 엔티티나 스키마를 바꾸면 같은 MR에서 `schema.sql`, 이 문서의 DDL을 함께 갱신합니다. 이 문서에는 테이블·열·제약의 DDL만 두고, 함수·트리거는 목록과 설명만 적습니다(본문은 `schema.sql`이 기준).
 
 ## 테이블 구성
 
@@ -274,6 +274,7 @@ ALTER TABLE "publish_request_data_source" ADD CONSTRAINT "fk_prds_request" FOREI
 | `app_health` | 앱·환경별 헬스 상태(OPS-02, 목록의 헬스 필터, 요약의 장애 수, 장애 알림 1회) | 헬스체크 배치가 30초마다 갱신합니다. 헬스체크하는 환경에만 행이 있습니다 |
 
 - **백업 키**: 중지 때 만든 백업의 S3 키는 `STOPPED` 이벤트의 `backup_key`에 둡니다. 상세의 "최근 백업"은 그 앱의 마지막 `STOPPED` 이벤트의 `backup_key`입니다.
+- **실패 단계**: `*_FAILED` 이벤트의 실패 단계 이름(API의 `failedStep`, 예: `BACKUP`)은 `failed_step`에, 원인 설명은 `detail`에 둡니다. `failed_step` 열은 아래 "정리 판정 함수" 절의 `ALTER TABLE`로 추가합니다.
 - **`NOT_APPLICABLE`은 저장하지 않습니다**: API의 `Health.NOT_APPLICABLE`(배포 없음, `STOPPED` 이후)은 `app`에서 계산합니다. 그 환경의 `app_health` 행이 없거나 앱이 `STOPPED` 이후면 `NOT_APPLICABLE`로 응답합니다.
 - **조회 인덱스**: `(app_id, created_at)`으로 앱의 최신 이벤트, 진행 중 작업, 단계 진입 시각, 이력 페이징을 처리합니다.
 
@@ -339,4 +340,27 @@ COMMENT ON COLUMN "app_health"."alert_sent" IS '현재 장애의 알림 발송 �
 ALTER TABLE "lifecycle_event" ADD CONSTRAINT "fk_lifecycle_event_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
 ALTER TABLE "lifecycle_event" ADD CONSTRAINT "fk_lifecycle_event_actor" FOREIGN KEY ("actor_id") REFERENCES "member" ("member_id");
 ALTER TABLE "app_health" ADD CONSTRAINT "fk_app_health_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
+```
+
+## 운영 관리 전용: 정리 판정 함수
+
+`lifecycle_event` 위에서 동작하는 함수와 트리거입니다([기능 명세서](../../운영관리_기능명세서_v0.7.md) 0.2·0.3·0.5·0.7). 판정 규칙은 이 함수들에만 두고, 목록·요약·상세·정리 현황·배치가 모두 같은 함수를 씁니다(9.3.1). 함수 본문은 [`schema.sql`](../src/main/resources/schema.sql)의 "운영 관리 전용: 정리 판정" 부분이 기준입니다.
+
+| 대상 | 종류 | 설명 |
+| --- | --- | --- |
+| `lifecycle_event.failed_step` | 열 | 실패 단계 이름(API `failedStep`, 예: `BACKUP`). `*_FAILED`에만 있고 원인은 `detail` |
+| `lifecycle_event_append_only` | 트리거 | `lifecycle_event`의 수정·삭제를 막습니다(추가만) |
+| `ops_kst_date(at)` | 함수 | 시각을 KST 날짜로 자릅니다. 정리 판정의 날짜는 모두 이 함수를 씁니다 |
+| `ops_lifecycle_operation(type)`, `ops_lifecycle_result(type)` | 함수 | 기록 종류를 작업(`STOP` 등)과 결과(`IN_PROGRESS`·`SUCCEEDED`·`FAILED`)로 바꿉니다 |
+| `ops_app_running_operation(app_id)` | 함수 | 앱에 진행 중인 작업의 시작 기록(`*_STARTED` 행). 없으면 빈 결과. 실행기가 이 기록을 가져가 절차를 진행합니다 |
+| `ops_app_current_operation(app_id)` | 함수 | 앱에 진행 중인 작업. 없으면 NULL. 배포 플랫폼도 앱 행을 잠근 뒤 이 함수로 개발 배포·공개 심사 요청·공개 승인을 거절할지 정합니다 |
+| `ops_app_lifecycle(today)` | 함수 | 앱별 파생 상태(심사 중, 비활성, 감지일·알림일·응답 기한, 관리자 알림 여부, 자동 중지 대상·자동 재시도 중단, 단계 진입일·다음 단계 예정일, 진행 중·직전 작업, 최근 백업, 백업 대상). `today`는 KST 날짜. 반환 열이 바뀌어도 다시 실행할 수 있게 지운 뒤 만듭니다 |
+
+- 기록 순서는 `lifecycle_event_id`로 정합니다. 한 트랜잭션 안의 기록은 `created_at`이 같기 때문입니다.
+- 작업 결과(성공·`*_FAILED`)는 시작 기록과 같은 수행자로 남깁니다(자동이면 NULL). 자동 중지 실패 횟수를 이 값으로 셉니다.
+- 심사 중은 앱의 **가장 최근** 공개 요청으로 판정합니다(승인 대기, 또는 보완 요청 후 30일 이내).
+
+```sql
+ALTER TABLE "lifecycle_event" ADD COLUMN IF NOT EXISTS "failed_step" varchar(50);
+COMMENT ON COLUMN "lifecycle_event"."failed_step" IS '실패 단계(*_FAILED만, API의 failedStep 값). 원인 설명은 detail';
 ```
