@@ -37,11 +37,11 @@ Claude Code에서는 저장소의 프로젝트 스킬(`.claude/skills/`)로 아�
 
 | 스킬 | 하는 일 |
 | --- | --- |
-| `local-e2e-up` | 인증서·키 확인, `.env`와 서버별 설정 파일 생성, compose 기동, Jenkins 토큰 발급, 서버 실행, 상태 확인. 서버 하나만 다시 띄울 때도 씀 |
+| `local-e2e-up` | 인증서·키 확인, `.env`와 프론트 설정 파일 생성, compose 기동, Jenkins 토큰 발급, 서버 실행, 상태 확인. 서버 하나만 다시 띄울 때도 씀 |
 | `local-e2e-down` | 서버 종료, compose 멈춤·삭제·초기화 |
 | `local-e2e-data` | 역할 전환, 승인 전 요청자 교체, 프로젝트·공개 요청 상태 조회 |
 
-Azure와 GitLab 값은 스킬이 묻지 않습니다. 3절의 설정 파일에 직접 넣습니다.
+Azure와 GitLab 값은 스킬이 묻지 않습니다. 2절대로 `.env`에 직접 넣습니다.
 
 ## 1. 한 번만 준비
 
@@ -61,14 +61,50 @@ Azure와 GitLab 값은 스킬이 묻지 않습니다. 3절의 설정 파일에 �
 
 인증서·키·설정 파일은 worktree 사이에 자동으로 복사되지 않습니다. 새 worktree에서는 다시 만들거나 복사합니다.
 
-## 2. 인프라 기동
+## 2. 설정 파일 (.env 하나)
+
+Docker Compose와 인증·배포·운영 백엔드가 모두 저장소 루트의 `.env` 하나를 읽습니다. 키 목록과 설명은 [`.env.example`](../../../.env.example)에 있습니다.
 
 ```sh
-cp .env.example .env    # POSTGRES_PASSWORD, JENKINS_*_PASSWORD, PLATFORM_WEBHOOK_TOKEN을 채웁니다
+cp .env.example .env
+```
+
+- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`(아무 무작위 값), JWT 키 경로의 `<저장소>`, Azure(`AUTH_SAML_METADATA_LOCATION`, `AUTH_SAML_ENTITY_ID`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
+- **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
+- **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호와 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
+- **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
+- **경로는 `file:C:/...`처럼 `/`를 씁니다.** `<저장소>`는 저장소 루트의 절대 경로입니다.
+
+서버마다 다른 설정(배포 백엔드의 프로필, 운영 백엔드의 포트, 모듈 compose의 개발용 Postgres 끄기)은 파일이 아니라 4절의 실행 명령에 넣습니다.
+
+GitLab 값:
+
+- `GITLAB_FORK_NAMESPACE`는 저장소 주소가 아니라 **그룹 경로**입니다. 그룹 페이지가 `https://lab.ssafy.com/my-test-group`이면 `my-test-group`, 하위 그룹이면 `my-test-group/e2e`처럼 씁니다. 줄을 지우면 토큰 계정의 개인 네임스페이스에 Fork합니다.
+- 토큰 계정은 그 그룹에 프로젝트를 만들 수 있어야 하고, 토큰에는 `api` 범위가 필요합니다.
+- Fork 저장소의 이름은 프로젝트 등록 때 넣은 도메인입니다(`<그룹>/<도메인>`). 같은 도메인으로 다시 테스트하면 Fork가 실패할 수 있으므로 테스트마다 도메인을 바꾸거나 이전 Fork를 지웁니다.
+- `deployment/backend/.env`가 있으면 배포 백엔드가 그 파일도 읽습니다. 같은 키를 두 곳에 적지 않습니다.
+
+로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
+
+프론트는 Vite가 각 프론트 폴더의 파일만 읽으므로 따로 둡니다(`.env.https.local`, `*.local` 규칙으로 Git에서 제외).
+
+```dotenv
+# deployment/frontend/.env.https.local
+VITE_AUTH_BASE_URL=https://localhost:8082
+
+# ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
+OPS_API_TARGET=http://localhost:8081
+```
+
+인증 서버 단독 개발용 `.env.azure.local.properties`([인증 개발 가이드](auth-sso-development.md#개인별-설정-파일로-실행))는 이 환경에서 쓰지 않습니다.
+
+## 3. 인프라 기동
+
+```sh
 docker compose up -d --build
 ```
 
-- 처음 띄우면 `gscode-platform` 계정의 Jenkins API 토큰을 발급합니다. 화면에서 발급하는 방법은 [Jenkins README의 배포 플랫폼 연결](../../../infra/jenkins/README.md#배포-플랫폼-연결)에 있고, Git Bash에서는 아래처럼 발급합니다. 출력된 값을 배포 설정 파일의 `JENKINS_API_TOKEN`에 넣습니다.
+- 처음 띄우면 `gscode-platform` 계정의 Jenkins API 토큰을 발급해 `.env`의 `JENKINS_API_TOKEN`에 넣습니다. 화면에서 발급하는 방법은 [Jenkins README의 배포 플랫폼 연결](../../../infra/jenkins/README.md#배포-플랫폼-연결)에 있고, Git Bash에서는 아래처럼 발급합니다.
 
   ```sh
   P=$(grep ^JENKINS_PLATFORM_PASSWORD= .env | cut -d= -f2); J=$(mktemp)
@@ -81,99 +117,21 @@ docker compose up -d --build
 - Jenkins 볼륨을 지우면(`down -v`) 토큰도 사라지므로 다시 발급합니다.
 - DB를 처음 상태로 돌리려면 `docker compose down -v` 후 다시 띄웁니다. 스키마를 바꾼 뒤에도 같습니다.
 
-## 3. 서버별 설정 파일
-
-저장소 루트에 서버마다 Java properties 파일을 만듭니다. `.env.*` 규칙으로 Git에서 제외됩니다.
-키는 각 서버의 환경 변수 이름을 그대로 씁니다. 값이 있는 키만 적습니다. 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
-경로는 `file:C:/...`처럼 `/`를 씁니다. `<저장소>`는 저장소 루트의 절대 경로입니다.
-
-`.env.azure.local.properties` (인증 서버, [인증 개발 가이드](auth-sso-development.md#개인별-설정-파일로-실행)의 파일에 E2E 키를 더한 것):
-
-```properties
-AUTH_DB_URL=jdbc:postgresql://localhost:15432/gscode
-AUTH_DB_USERNAME=gscode
-AUTH_DB_PASSWORD=<.env의 POSTGRES_PASSWORD>
-AUTH_REDIS_PORT=16379
-AUTH_JWT_PUBLIC_KEY_LOCATION=file:<저장소>/.local-certs/jwt-public.pem
-AUTH_JWT_PRIVATE_KEY_LOCATION=file:<저장소>/.local-certs/jwt-private.pem
-AUTH_ALLOWED_ORIGINS=https://localhost:5173,https://localhost:5174,https://localhost:5175
-AUTH_SUCCESS_URL=https://localhost:5173/auth/callback
-AUTH_SAML_ENABLED=true
-AUTH_SAML_METADATA_LOCATION=<개발용_앱_메타데이터_URL>
-AUTH_SAML_ENTITY_ID=<개발용_앱_Entity_ID>
-AUTH_SAML_SUBJECT_ATTRIBUTE=subject
-AUTH_SAML_NAME_ATTRIBUTE=displayName
-AUTH_SAML_EMAIL_ATTRIBUTE=email
-AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE=employeeNo
-```
-
-`.env.deployment.local.properties` (배포 플랫폼 백엔드):
-
-```properties
-DB_URL=jdbc:postgresql://localhost:15432/gscode
-DB_USERNAME=gscode
-DB_PASSWORD=<.env의 POSTGRES_PASSWORD>
-# 모듈 compose.yaml의 개발용 Postgres를 띄우지 않습니다
-spring.docker.compose.enabled=false
-AUTH_JWT_ISSUER=https://localhost:8082
-AUTH_JWT_AUDIENCE=gscode-platform-local
-AUTH_JWT_PUBLIC_KEY_LOCATION=file:<저장소>/.local-certs/jwt-public.pem
-GITLAB_BASE_URL=https://lab.ssafy.com
-GITLAB_TOKEN=<GitLab 토큰>
-GITLAB_FORK_NAMESPACE=<테스트용 그룹 경로>
-JENKINS_BASE_URL=http://localhost:8090
-JENKINS_API_TOKEN=<gscode-platform API 토큰>
-JENKINS_WEBHOOK_TOKEN=<.env의 PLATFORM_WEBHOOK_TOKEN>
-```
-
-- `GITLAB_FORK_NAMESPACE`는 저장소 주소가 아니라 **그룹 경로**입니다. 그룹 페이지가 `https://lab.ssafy.com/my-test-group`이면 `my-test-group`, 하위 그룹이면 `my-test-group/e2e`처럼 씁니다. 비우려면 줄을 지웁니다. 그러면 토큰 계정의 개인 네임스페이스에 Fork합니다.
-- 토큰 계정은 그 그룹에 프로젝트를 만들 수 있어야 하고, 토큰에는 `api` 범위가 필요합니다.
-- Fork 저장소의 이름은 프로젝트 등록 때 넣은 도메인입니다(`<그룹>/<도메인>`). 같은 도메인으로 다시 테스트하면 Fork가 실패할 수 있으므로 테스트마다 도메인을 바꾸거나 이전 Fork를 지웁니다.
-- `deployment/backend/.env`가 있으면 그 파일도 읽힙니다. 같은 키를 두 곳에 적지 않습니다.
-
-`.env.ops.local.properties` (운영 관리 백엔드):
-
-```properties
-SERVER_PORT=8081
-DB_URL=jdbc:postgresql://localhost:15432/gscode
-DB_USERNAME=gscode
-DB_PASSWORD=<.env의 POSTGRES_PASSWORD>
-spring.docker.compose.enabled=false
-AUTH_JWT_ISSUER=https://localhost:8082
-AUTH_JWT_AUDIENCE=gscode-platform-local
-AUTH_JWT_PUBLIC_KEY_LOCATION=file:<저장소>/.local-certs/jwt-public.pem
-```
-
-로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
-
-프론트 설정 파일(`.env.https.local`, `*.local` 규칙으로 Git에서 제외):
-
-```dotenv
-# deployment/frontend/.env.https.local
-VITE_AUTH_BASE_URL=https://localhost:8082
-
-# ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
-OPS_API_TARGET=http://localhost:8081
-```
-
-인증 서버 local 프로필의 발급자는 `https://localhost:8082`, 대상은 `gscode-platform-local`로 고정입니다. 배포·운영에는 이 두 값을 그대로 넣습니다.
-
 ## 4. 실행
 
 저장소 루트에서 서버마다 PowerShell 창을 따로 엽니다. 세 `bootRun`을 동시에 띄워도 됩니다.
 
 ```powershell
+$cfg = (Resolve-Path .env).Path.Replace('\', '/')
+
 # 인증 서버
-$cfg = (Resolve-Path .env.azure.local.properties).Path.Replace('\', '/')
-.\gradlew.bat :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$cfg"
+.\gradlew.bat :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:${cfg}[.properties]"
 
 # 배포 플랫폼 백엔드 (bootRun은 SPRING_PROFILES_ACTIVE가 없으면 local로 실행하므로 다른 프로필을 지정합니다)
-$cfg = (Resolve-Path .env.deployment.local.properties).Path.Replace('\', '/')
-.\gradlew.bat :deployment:bootRun "--args=--spring.profiles.active=e2e --spring.config.additional-location=file:$cfg"
+.\gradlew.bat :deployment:bootRun "--args=--spring.profiles.active=e2e --spring.docker.compose.enabled=false --spring.config.additional-location=file:${cfg}[.properties]"
 
 # 운영 관리 백엔드
-$cfg = (Resolve-Path .env.ops.local.properties).Path.Replace('\', '/')
-.\gradlew.bat :ops:bootRun "--args=--spring.config.additional-location=file:$cfg"
+.\gradlew.bat :ops:bootRun "--args=--server.port=8081 --spring.docker.compose.enabled=false --spring.config.additional-location=file:${cfg}[.properties]"
 
 # 배포 프론트 (https://localhost:5173)
 cd deployment/frontend; npm ci; npm run dev:https
@@ -185,17 +143,19 @@ cd ops/frontend; npm ci; npm run dev:https
 cd tools/local-login; npm ci; npm run dev
 ```
 
+- `[.properties]`는 확장자가 없는 `.env`를 Java properties로 읽으라는 표시입니다. PowerShell에서는 `$cfg[...]`가 배열 색인으로 해석되지 않도록 `${cfg}`로 씁니다.
 - 배포 백엔드를 `local` 프로필로 띄우면 JWT 대신 `X-Member-Id` 임시 인증이 되어 Bearer 요청이 모두 401입니다. 로그의 `The following 1 profile is active`에 `local`이 보이면 다시 띄웁니다. `e2e`는 따로 설정이 없는, local이 아닌 프로필 이름입니다.
+- `--spring.docker.compose.enabled=false`가 없으면 배포·운영 백엔드가 모듈의 `compose.yaml`로 개발용 Postgres(5432)를 따로 띄웁니다.
 - `dev:https`는 포트를 고정합니다. 다른 worktree의 개발 서버가 5173·5174를 쓰고 있으면 실패하므로 그 서버를 먼저 끕니다.
 
 창을 열어 두지 않고 백그라운드로 띄우려면 Git Bash에서 `nohup`을 씁니다. 로그는 파일로 남깁니다.
 
 ```sh
 R=$(pwd -W); L=/tmp/gscode-e2e; mkdir -p $L
-nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$R/.env.azure.local.properties" > $L/auth.log 2>&1 &
+nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$R/.env[.properties]" > $L/auth.log 2>&1 &
 ```
 
-설정 파일을 고치면 그 서버만 끄고 다시 띄웁니다. 끄는 방법은 [8절](#8-종료와-초기화)에 있습니다.
+`.env`를 고치면 그 값을 쓰는 서버만 끄고 다시 띄웁니다. Compose 값을 고쳤다면 `docker compose up -d`도 다시 실행합니다. 끄는 방법은 [8절](#8-종료와-초기화)에 있습니다.
 
 | 확인 | 기대 |
 | --- | --- |
@@ -267,14 +227,14 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | --- | --- | --- |
 | 재발급이 401 | 첫 로그인 후 8시간 경과, Redis 재시작, 키 교체, 동시 재발급 | 로그인 버튼을 다시 누름. Microsoft 로그인은 브라우저가 기억하므로 바로 돌아옴 |
 | 배포 API가 Bearer를 붙여도 401 | 배포 백엔드가 `local` 프로필로 실행됨 | `--spring.profiles.active=e2e`를 넣어 다시 띄움 |
-| 배포·운영 API가 401 | 공개키가 인증 서버의 키와 다름, 발급자·대상 불일치 | 세 설정 파일의 키 경로와 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE` 확인 |
+| 배포·운영 API가 401 | 공개키가 인증 서버의 키와 다름, 발급자·대상 불일치 | `.env`의 키 경로와 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE` 확인 |
 | 재발급이 403 | 프론트 출처가 허용 목록에 없음 | `AUTH_ALLOWED_ORIGINS`에 5173·5174·5175 확인. `127.0.0.1`과 섞지 않음 |
 | 로그인 후 다른 주소로 돌아감 | 콜백 주소가 다른 프론트 | `AUTH_SUCCESS_URL`을 테스트할 프론트의 콜백으로 바꾸고 인증 서버를 다시 띄움 |
 | 배포 프론트가 "VITE_AUTH_BASE_URL을 설정해 주세요" | 프론트 설정 파일 없음 | `deployment/frontend/.env.https.local` 확인 후 `dev:https` 다시 실행 |
 | 로그인이 자주 풀림 | 배포 프론트와 임시 로그인 페이지를 함께 써서 같은 리프레시 토큰을 동시에 사용 | 둘 중 하나만 사용 |
-| 배포 실행이 502 | GitLab·Jenkins 설정 누락 | 배포 설정 파일의 `GITLAB_*`, `JENKINS_*` 확인 |
-| 파이프라인은 끝났는데 이미지가 기록되지 않음 | 웹훅 토큰 불일치, Jenkins가 호스트에 연결하지 못함 | `.env`의 `PLATFORM_WEBHOOK_TOKEN`과 `JENKINS_WEBHOOK_TOKEN` 확인, 배포 백엔드 로그의 `Jenkins 파이프라인 완료` 확인 |
-| 5432에 다른 Postgres가 뜸 | 설정 파일 없이 배포·운영을 실행해 모듈 compose가 동작 | `spring.docker.compose.enabled=false`가 있는 설정 파일로 실행 |
+| 배포 실행이 502 | GitLab·Jenkins 설정 누락 | `.env`의 `GITLAB_*`, `JENKINS_*` 확인 |
+| 파이프라인은 끝났는데 이미지가 기록되지 않음 | 웹훅 토큰 불일치, Jenkins가 호스트에 연결하지 못함 | `.env`의 `JENKINS_WEBHOOK_TOKEN`이 `${PLATFORM_WEBHOOK_TOKEN}`인지 확인, 배포 백엔드 로그의 `Jenkins 파이프라인 완료` 확인 |
+| 5432에 다른 Postgres가 뜸 | 배포·운영을 실행할 때 모듈 compose가 동작 | 실행 명령에 `--spring.docker.compose.enabled=false` 확인 |
 
 ## 8. 종료와 초기화
 

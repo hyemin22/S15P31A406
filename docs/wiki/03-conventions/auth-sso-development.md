@@ -260,7 +260,7 @@ Redis 환경변수는 AUTH_REDIS_HOST, AUTH_REDIS_PORT, AUTH_REDIS_USERNAME, AUT
 ## 로컬 통합 테스트
 
 배포·운영 백엔드와 함께 띄워 로그인 토큰으로 업무 API를 확인하는 방법은 [로컬 통합 테스트](local-e2e.md)를 따릅니다.
-고정 JWT 키, 공용 DB·Redis 포트, 임시 로그인 페이지(5175)용 허용 출처·콜백 설정이 추가로 필요합니다.
+이때는 `.env.azure.local.properties` 대신 저장소 루트의 `.env` 하나에 인증·배포·운영 설정을 함께 두고, 고정 JWT 키와 공용 DB·Redis 포트를 씁니다.
 
 ## 사용자·역할 관리 연결
 
