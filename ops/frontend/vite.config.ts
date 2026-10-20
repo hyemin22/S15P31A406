@@ -41,6 +41,8 @@ export default defineConfig(({ mode, command }) => {
         '/api': {
           target: env.OPS_API_TARGET || DEFAULT_OPS_API_TARGET,
           changeOrigin: true,
+          // 로컬 모드(백엔드에 JWT 공개키 없음)에서 요청한 회원을 정합니다. 브라우저 번들에는 들어가지 않습니다.
+          headers: env.OPS_DEV_MEMBER_ID ? { 'X-Member-Id': env.OPS_DEV_MEMBER_ID } : undefined,
         },
       },
     },
