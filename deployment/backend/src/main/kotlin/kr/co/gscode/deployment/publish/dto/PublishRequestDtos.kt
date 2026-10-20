@@ -2,6 +2,8 @@ package kr.co.gscode.deployment.publish.dto
 
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import java.time.OffsetDateTime
@@ -47,5 +49,64 @@ data class ReleaseRequestedResponse(
                 dataSourceIds = request.dataSources.map { it.id }.sorted(),
                 requestedAt = checkNotNull(request.createdAt),
             )
+    }
+}
+
+/**
+ * 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05)입니다.
+ * `reviewer`·`reviewerComment`는 승인자가 판정하기 전이나 취소된 요청이면 null이고, `closedAt`은 판정하거나 취소하기 전이면 null입니다.
+ */
+data class PublishRequestResponse(
+    val publishRequestId: Long,
+    val projectId: Long,
+    val projectName: String,
+    val status: PublishRequestStatus,
+    val imageName: String,
+    val changeLog: String,
+    val dataSources: List<DataSourceSummary>,
+    val requester: MemberSummary,
+    val reviewer: MemberSummary?,
+    val reviewerComment: String?,
+    val requestedAt: OffsetDateTime,
+    val closedAt: OffsetDateTime?,
+    /** 승인되면 공개될 주소입니다. */
+    val serviceUrl: String,
+    /** 심사 중인 개발 pod의 확인용 주소입니다. */
+    val devServiceUrl: String,
+) {
+    data class DataSourceSummary(
+        val dataSourceId: Long,
+        val displayName: String,
+        val target: DataSourceTarget,
+    )
+
+    data class MemberSummary(
+        val memberId: Long,
+        val name: String,
+    )
+
+    companion object {
+        fun of(
+            request: PublishRequest,
+            addresses: ServiceAddressProperties,
+        ) = PublishRequestResponse(
+            publishRequestId = checkNotNull(request.id),
+            projectId = checkNotNull(request.app.id),
+            projectName = request.app.name,
+            status = request.status,
+            imageName = request.imageName,
+            changeLog = request.changeLog,
+            dataSources =
+                request.dataSources
+                    .sortedBy { it.id }
+                    .map { DataSourceSummary(it.id, it.displayName, it.target) },
+            requester = MemberSummary(request.requester.id, request.requester.name),
+            reviewer = request.reviewer?.let { MemberSummary(it.id, it.name) },
+            reviewerComment = request.reviewerComment,
+            requestedAt = checkNotNull(request.createdAt),
+            closedAt = request.closedAt,
+            serviceUrl = addresses.serviceUrl(request.app.domain),
+            devServiceUrl = addresses.devServiceUrl(request.app.domain),
+        )
     }
 }
