@@ -1,12 +1,52 @@
 package kr.co.gscode.management.lifecycle.domain
 
-/** 앱마다 한 번에 하나만 진행되는 비동기 작업(API 명세서 `Operation`). */
-enum class Operation {
-    STOP,
-    RESTART,
-    ARCHIVE,
-    RESTORE,
-    DISPOSE,
+import kr.co.gscode.management.app.domain.AppStatus
+import java.time.OffsetDateTime
+
+/**
+ * 앱마다 한 번에 하나만 진행되는 비동기 작업(API 명세서 `Operation`).
+ *
+ * @property started 시작 기록 종류
+ * @property succeeded 성공 기록 종류
+ * @property failed 실패 기록 종류
+ * @property startableFrom 이 작업을 시작할 수 있는 저장 상태(기능 명세서 0.1)
+ */
+enum class Operation(
+    val started: LifecycleEventType,
+    val succeeded: LifecycleEventType,
+    val failed: LifecycleEventType,
+    val startableFrom: Set<AppStatus>,
+) {
+    STOP(
+        LifecycleEventType.STOP_STARTED,
+        LifecycleEventType.STOPPED,
+        LifecycleEventType.STOP_FAILED,
+        setOf(AppStatus.DEVELOPING, AppStatus.OPERATING),
+    ),
+    RESTART(
+        LifecycleEventType.RESTART_STARTED,
+        LifecycleEventType.RESTARTED,
+        LifecycleEventType.RESTART_FAILED,
+        setOf(AppStatus.STOPPED),
+    ),
+    ARCHIVE(
+        LifecycleEventType.ARCHIVE_STARTED,
+        LifecycleEventType.ARCHIVED,
+        LifecycleEventType.ARCHIVE_FAILED,
+        setOf(AppStatus.STOPPED),
+    ),
+    RESTORE(
+        LifecycleEventType.RESTORE_STARTED,
+        LifecycleEventType.RESTORED,
+        LifecycleEventType.RESTORE_FAILED,
+        setOf(AppStatus.ARCHIVED),
+    ),
+    DISPOSE(
+        LifecycleEventType.DISPOSE_STARTED,
+        LifecycleEventType.DISPOSED,
+        LifecycleEventType.DISPOSE_FAILED,
+        setOf(AppStatus.ARCHIVED),
+    ),
 }
 
 /** 작업 결과(API 명세서 `OperationStatus`). */
@@ -15,3 +55,19 @@ enum class OperationStatus {
     SUCCEEDED,
     FAILED,
 }
+
+/**
+ * 진행 중인 작업 한 건. 시작 기록(`*_STARTED`)에서 읽는다.
+ *
+ * @property startedEventId 시작 기록 ID. 같은 앱의 작업이라도 이 값이 다르면 다른 작업이다
+ * @property actorId 시작한 관리자. 자동이면 null이고, 결과 기록도 같은 값으로 남긴다
+ * @property reason 시작 기록의 사유
+ */
+data class RunningOperation(
+    val appId: Long,
+    val operation: Operation,
+    val startedEventId: Long,
+    val actorId: Long?,
+    val reason: String?,
+    val startedAt: OffsetDateTime,
+)

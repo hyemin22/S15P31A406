@@ -2,9 +2,11 @@ package kr.co.gscode.management.lifecycle.repository
 
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
+import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.OperationStatus
+import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.domain.StageCounts
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
@@ -13,7 +15,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * 파생 상태 조회와 앱 행 잠금. 판정 규칙은 DB 함수 `ops_app_lifecycle`·`ops_app_current_operation`(schema.sql) 하나에 두고,
+ * 파생 상태·진행 중 작업 조회와 앱 행 잠금. 판정 규칙은 DB 함수 `ops_app_lifecycle`·`ops_app_running_operation`(schema.sql)에 두고,
  * 여기서는 호출과 변환만 합니다. 다른 기능이 목록 SQL에서 비활성·심사 중으로 거르거나 정렬할 때도 같은 함수를 조인합니다.
  *
  * SQL로 직접 읽으므로, 같은 트랜잭션에서 JPA로 바꾸고 아직 flush하지 않은 값은 보이지 않습니다. 판정 전에 바꾼 값이 있으면 먼저 flush합니다.
@@ -101,6 +103,43 @@ class LifecycleStateRepository(
             .optional()
             .orElse(null)
             ?.let(Operation::valueOf)
+
+    /**
+     * 진행 중인 작업을 모두 조회한다. 먼저 시작한 작업부터 돌려준다.
+     *
+     * @return 앱마다 최대 한 건의 진행 중 작업
+     */
+    fun findRunningOperations(): List<RunningOperation> =
+        jdbcClient
+            .sql("SELECT r.* FROM app a CROSS JOIN LATERAL ops_app_running_operation(a.app_id) r ORDER BY r.lifecycle_event_id")
+            .query { rs, _ -> rs.toRunningOperation() }
+            .list()
+
+    /**
+     * 앱에 진행 중인 작업을 시작 기록과 함께 조회한다.
+     *
+     * @param appId 앱 ID
+     * @return 진행 중인 작업. 없으면 null
+     */
+    fun findRunningOperation(appId: Long): RunningOperation? =
+        jdbcClient
+            .sql("SELECT * FROM ops_app_running_operation(:appId)")
+            .param("appId", appId)
+            .query { rs, _ -> rs.toRunningOperation() }
+            .optional()
+            .orElse(null)
+
+    private fun ResultSet.toRunningOperation(): RunningOperation {
+        val startedType = LifecycleEventType.valueOf(getString("event_type"))
+        return RunningOperation(
+            appId = getLong("app_id"),
+            operation = Operation.entries.single { it.started == startedType },
+            startedEventId = getLong("lifecycle_event_id"),
+            actorId = longOrNull("actor_id"),
+            reason = getString("detail"),
+            startedAt = requireTime("created_at"),
+        )
+    }
 
     private fun ResultSet.toLifecycleState(): LifecycleState =
         LifecycleState(

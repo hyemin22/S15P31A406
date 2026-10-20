@@ -1,9 +1,13 @@
 package kr.co.gscode.management
 
 import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.management.global.leader.LeaderElection
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -13,10 +17,18 @@ import org.testcontainers.junit.jupiter.Testcontainers
  * Docker가 없는 환경에서는 건너뛰고, CI에서는 Docker로 PostgreSQL 16을 띄워 실행합니다.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@Import(TestcontainersConfiguration::class)
+@Import(TestcontainersConfiguration::class, OpsIntegrationTest.NotLeader::class)
 @SpringBootTest
 @AutoConfigureMockMvc
 abstract class OpsIntegrationTest {
+    /** 주기 실행(실행기·배치)이 테스트 데이터를 건드리지 않게 리더가 아닌 것으로 둡니다. 실행기를 검증하는 테스트는 실행기를 직접 만듭니다. */
+    @TestConfiguration(proxyBeanMethods = false)
+    class NotLeader {
+        @Bean
+        @Primary
+        fun notLeader(): LeaderElection = LeaderElection { false }
+    }
+
     companion object {
         /** 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT를 검증하게 합니다. */
         @JvmStatic
