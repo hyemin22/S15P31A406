@@ -8,6 +8,7 @@ data class Member(
     val id: Long,
     val role: PlatformRole,
     val active: Boolean,
+    val authVersion: Long = 1,
 )
 
 @Repository
@@ -31,9 +32,14 @@ class AuthRepository(
         )
         return jdbc
             .query(
-                "SELECT member_id, role, status FROM member WHERE sso_subject = ?",
+                "SELECT member_id, role, status, auth_version FROM member WHERE sso_subject = ?",
                 { rs, _ ->
-                    Member(rs.getLong("member_id"), PlatformRole.valueOf(rs.getString("role")), rs.getString("status") == "ACTIVE")
+                    Member(
+                        rs.getLong("member_id"),
+                        PlatformRole.valueOf(rs.getString("role")),
+                        rs.getString("status") == "ACTIVE",
+                        rs.getLong("auth_version"),
+                    )
                 },
                 subject,
             ).single()
@@ -42,9 +48,14 @@ class AuthRepository(
     fun member(id: Long): Member? =
         jdbc
             .query(
-                "SELECT member_id, role, status FROM member WHERE member_id = ?",
+                "SELECT member_id, role, status, auth_version FROM member WHERE member_id = ?",
                 { rs, _ ->
-                    Member(rs.getLong("member_id"), PlatformRole.valueOf(rs.getString("role")), rs.getString("status") == "ACTIVE")
+                    Member(
+                        rs.getLong("member_id"),
+                        PlatformRole.valueOf(rs.getString("role")),
+                        rs.getString("status") == "ACTIVE",
+                        rs.getLong("auth_version"),
+                    )
                 },
                 id,
             ).singleOrNull()

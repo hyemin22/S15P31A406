@@ -44,7 +44,7 @@ class SessionService(
         val member = requireNotNull(transactions.execute { repository.provision(subject, name, email, employeeNo) })
         if (!member.active) throw BadCredentialsException("Inactive member")
         val now = clock.instant().truncatedTo(ChronoUnit.SECONDS)
-        val session = LoginSession(UUID.randomUUID(), member.id, now.plus(properties.sessionTimeToLive), 1)
+        val session = LoginSession(UUID.randomUUID(), member.id, now.plus(properties.sessionTimeToLive), 1, member.authVersion)
         val grant = RefreshGrant(refreshTokens.issue(session, 1), session.expiresAt)
         sessions.create(session)
         return grant
@@ -56,7 +56,11 @@ class SessionService(
         val now = clock.instant()
         if (session.memberId != identity.memberId || !session.expiresAt.isAfter(now)) invalid()
         val member = repository.member(session.memberId)
-        if (member == null || !member.active || identity.version >= RefreshTokenService.MAX_VERSION) {
+        if (member == null ||
+            !member.active ||
+            member.authVersion != session.authVersion ||
+            identity.version >= RefreshTokenService.MAX_VERSION
+        ) {
             sessions.revoke(session.id)
             invalid()
         }
@@ -83,7 +87,11 @@ class SessionService(
         memberId: Long,
     ): Boolean {
         val session = sessions.session(sessionId) ?: return false
-        return session.memberId == memberId && session.expiresAt.isAfter(clock.instant()) && repository.member(memberId)?.active == true
+        val member = repository.member(memberId) ?: return false
+        return session.memberId == memberId &&
+            session.expiresAt.isAfter(clock.instant()) &&
+            member.active &&
+            member.authVersion == session.authVersion
     }
 
     private fun invalid(): Nothing = throw BadCredentialsException("Invalid refresh token")

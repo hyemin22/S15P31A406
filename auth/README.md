@@ -158,7 +158,7 @@ SAML 테스트는 실행 시 임시 키·인증서를 생성한 합성 IdP로 �
 
 | Redis 키 | 데이터 | 만료 |
 | --- | --- | --- |
-| `auth:session:{sid}` | Hash: memberId, version(최초 1), expiresAt(epoch seconds) | 최초 로그인 + 8시간, EXPIREAT |
+| `auth:session:{sid}` | Hash: memberId, version(회전 세대, 최초 1), authVersion(로그인 당시 회원 인증 버전), expiresAt(epoch seconds) | 최초 로그인 + 8시간, EXPIREAT |
 | `auth:blacklist:{jti}` | 문자열 1 | 해당 액세스 JWT의 남은 수명 |
 
 연결 설정은 AUTH_REDIS_HOST, AUTH_REDIS_PORT(기본 6379), AUTH_REDIS_USERNAME, AUTH_REDIS_PASSWORD, AUTH_REDIS_SSL입니다.
@@ -173,3 +173,9 @@ local만 host가 localhost로 기본 설정됩니다. dev/prod는 반드시 호�
 SAML 로그인 요청의 임시 HttpSession 공유는 이번 Redis 저장과 별개입니다.
 
 저장소 전환 시 기존 무작위 리프레시 쿠키와 token_use 없는 액세스 JWT는 더 이상 사용하지 않습니다. 배포 시 재로그인이 필요합니다.
+
+## 사용자·역할 관리 (S15P31A406-29)
+
+ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorization` 메서드 보안을 제공합니다. 역할 변경은 DB 인증 버전을 증가시켜 해당 회원의 기존 플랫폼 세션을 모두 무효화하고 변경 이력을 같은 트랜잭션으로 저장합니다. 기존 블랙리스트는 유지합니다.
+
+배포 전 스키마 적용 및 재로그인이 필요합니다. API 사용법, 최초 ADMIN 설정, 다른 모듈 적용 범위는 [권한 개발 가이드](../docs/wiki/03-conventions/authorization-development.md)를 참고합니다.

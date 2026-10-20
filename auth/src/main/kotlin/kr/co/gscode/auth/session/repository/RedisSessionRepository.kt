@@ -11,6 +11,7 @@ data class LoginSession(
     val memberId: Long,
     val expiresAt: Instant,
     val version: Long,
+    val authVersion: Long = 1,
 )
 
 @Repository
@@ -21,7 +22,7 @@ class RedisSessionRepository(
         DefaultRedisScript(
             """
             if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
-            redis.call('HSET', KEYS[1], 'memberId', ARGV[1], 'expiresAt', ARGV[2], 'version', '1')
+            redis.call('HSET', KEYS[1], 'memberId', ARGV[1], 'expiresAt', ARGV[2], 'version', '1', 'authVersion', ARGV[3])
             redis.call('EXPIREAT', KEYS[1], ARGV[2])
             return 1
             """.trimIndent(),
@@ -44,7 +45,13 @@ class RedisSessionRepository(
 
     fun create(session: LoginSession) {
         check(
-            redis.execute(createScript, listOf(key(session.id)), session.memberId.toString(), session.expiresAt.epochSecond.toString()) ==
+            redis.execute(
+                createScript,
+                listOf(key(session.id)),
+                session.memberId.toString(),
+                session.expiresAt.epochSecond.toString(),
+                session.authVersion.toString(),
+            ) ==
                 1L,
         )
     }
@@ -57,6 +64,7 @@ class RedisSessionRepository(
             values.getValue("memberId").toLong(),
             Instant.ofEpochSecond(values.getValue("expiresAt").toLong()),
             values.getValue("version").toLong(),
+            values["authVersion"]?.toLongOrNull() ?: return null,
         )
     }
 

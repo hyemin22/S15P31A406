@@ -70,9 +70,23 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `employee_no` | VARCHAR(50) | ✔ | | 사번 (UNIQUE) |
 | `email` | VARCHAR(255) | ✔ | | 이메일(Outlook) |
 | `role` | `member_role` | ✔ | `DEVELOPER` | 역할 |
+| `auth_version` | BIGINT | ✔ | `1` | 역할 변경 시 증가. 로그인 세션의 인증 버전과 비교 |
 | `status` | `member_status` | ✔ | `ACTIVE` | 상태 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
+
+### `member_role_history` (역할 변경 이력, S15P31A406-29)
+
+| 컬럼 | 타입 | NN | 설명 |
+| --- | --- | --- | --- |
+| `member_role_history_id` | BIGINT | ✔ | IDENTITY PK |
+| `actor_id` | BIGINT | ✔ | 변경자, FK → member |
+| `member_id` | BIGINT | ✔ | 대상 회원, FK → member |
+| `previous_role` | member_role | ✔ | 변경 전 역할 |
+| `new_role` | member_role | ✔ | 변경 후 역할, 이전 값과 달라야 함 |
+| `created_at` | TIMESTAMPTZ | ✔ | 변경 시각, 기본 CURRENT_TIMESTAMP |
+
+대상·시각 인덱스를 두고 역할·인증 버전 변경과 같은 트랜잭션에서 추가합니다. 수정·삭제 API는 없습니다. 최초 관리자 지정은 대상 회원을 변경자로 기록합니다. 적용 DDL은 [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql), 운영 절차는 [권한 개발 가이드](../03-conventions/authorization-development.md)를 따릅니다. 기존 auth의 VARCHAR role도 호환하며 신규 스키마는 member_role ENUM을 사용합니다.
 
 ### `notification` (플랫폼 내 알림)
 
@@ -295,6 +309,7 @@ CREATE TABLE IF NOT EXISTS "member" (
   "employee_no" varchar(50) NOT NULL,
   "email" varchar(255) NOT NULL,
   "role" "member_role" NOT NULL DEFAULT 'DEVELOPER',
+  "auth_version" bigint NOT NULL DEFAULT 1 CHECK ("auth_version" > 0),
   "status" "member_status" NOT NULL DEFAULT 'ACTIVE',
   "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,

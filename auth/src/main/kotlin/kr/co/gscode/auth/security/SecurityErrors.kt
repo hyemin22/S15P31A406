@@ -14,14 +14,14 @@ class SecurityErrors(
         status: Int,
         code: String,
         message: String,
+        fields: List<Map<String, String>> = emptyList(),
     ) {
         response.status = status
         response.contentType = "application/json"
         response.characterEncoding = "UTF-8"
         response.setHeader("Cache-Control", "no-store")
-        mapper.writeValue(
-            response.writer,
-            mapOf("error" to mapOf("code" to code, "message" to message, "traceId" to UUID.randomUUID().toString())),
-        )
+        val error = mutableMapOf<String, Any>("code" to code, "message" to message, "traceId" to UUID.randomUUID().toString())
+        if (fields.isNotEmpty()) error["fields"] = fields
+        mapper.writeValue(response.writer, mapOf("error" to error))
     }
 }

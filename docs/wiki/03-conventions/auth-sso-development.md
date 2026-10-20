@@ -146,3 +146,7 @@ Azure의 Sign-on URL은 인증 호스트의 `/api/v1/auth/sso/login`입니다. �
 
 Redis 환경변수는 AUTH_REDIS_HOST, AUTH_REDIS_PORT, AUTH_REDIS_USERNAME, AUTH_REDIS_PASSWORD, AUTH_REDIS_SSL입니다. dev/prod는 호스트를 반드시 지정합니다.
 저장 구조·메모리 한도·장애 복구 정책은 [인증 서버 README](../../../auth/README.md#redis-실행과-저장-구조)를 참고합니다. 기존 토큰 방식에서 전환할 때는 재로그인이 필요합니다.
+
+## 사용자·역할 관리 연결
+
+S15P31A406-29의 역할 정책, 전체 플랫폼 세션 무효화, 최초 관리자 설정과 API 적용 방법은 [권한 개발 가이드](authorization-development.md)를 따릅니다. 인증 서버의 JWT 검증만 구현되었다고 다른 API 모듈의 권한 검사가 자동 적용되는 것은 아닙니다.
