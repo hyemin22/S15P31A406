@@ -175,7 +175,7 @@ flowchart LR
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
-1. 배포 플랫폼이 Jenkins API로 파이프라인을 실행하면 SSAFY EC2의 **Jenkins**가 검사·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
+1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
 2. 플랫폼 운영 영역에서 실행되는 **Argo CD**가 바뀐 배포 정의를 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다.
 3. 공개 배포는 개발 배포에서 확인한 이미지를 다시 빌드하지 않고 그대로 사용합니다.
 
