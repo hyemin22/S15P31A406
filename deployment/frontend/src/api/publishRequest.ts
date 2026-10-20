@@ -1,4 +1,4 @@
-// 공개 배포 요청(DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
+// 공개 배포 요청(DEP-02 요청, DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
 
 import type { ApprovalStatus } from './approval'
 import { get, post } from './http'
@@ -35,6 +35,32 @@ export interface PublishRequestDetail {
   serviceUrl: string
   /** 심사 중인 개발 pod의 확인용 주소 */
   devServiceUrl: string
+}
+
+/** DEP-02 본문. 공개 범위와 인증 설정은 받지 않습니다(로그인한 사내 사용자 모두). */
+export interface ReleaseRequestBody {
+  /** 개발 환경에서 확인한 버전. 프로젝트 상세의 developImageName을 그대로 보냅니다. */
+  imageName: string
+  changeLog: string
+  dataSourceIds: number[]
+}
+
+/** DEP-02 응답. 요청은 승인 대기(PENDING)로 시작합니다. */
+export interface ReleaseRequested {
+  publishRequestId: number
+  projectId: number
+  status: ApprovalStatus
+  imageName: string
+  dataSourceIds: number[]
+  requestedAt: string
+}
+
+/** DEP-02 공개 배포 요청. 업데이트도 항상 승인을 거칩니다. */
+export function requestRelease(
+  projectId: number,
+  body: ReleaseRequestBody,
+): Promise<ReleaseRequested> {
+  return post<ReleaseRequested>(`/projects/${projectId}/deployments/release`, body)
 }
 
 /** DEP-14 공개 배포 요청 상세 */
