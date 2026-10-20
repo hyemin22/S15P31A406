@@ -26,7 +26,8 @@ class ApprovalService(
      * 승인 대기 중인 요청에 판정을 기록합니다. 요청 행을 잠근 뒤 상태를 확인하므로, 여러 승인자가 동시에 처리해도 하나만 성공하고
      * 나머지는 ERR-APR-01을 받습니다.
      *
-     * 승인 뒤 공개 배포 시작과 운영 데이터 읽기 전용 계정 발급은 아직 하지 않습니다. 공개 배포 파이프라인이 준비되면 여기서 시작합니다.
+     * 승인하면 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록합니다. 앱마다 심사는 하나만 있고 심사 중에는 개발 배포를 할 수 없으므로,
+     * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 운영 주소를 그 pod로 돌리는 라우팅 변경과 운영 데이터 읽기 전용 계정 발급은 아직 하지 않습니다.
      */
     @Transactional
     fun decide(
@@ -46,6 +47,7 @@ class ApprovalService(
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
 
         request.decide(decision, reviewer, comment)
+        if (decision == ReviewDecision.APPROVE) request.app.publish(request.imageName)
         return ReviewResultResponse.of(request)
     }
 

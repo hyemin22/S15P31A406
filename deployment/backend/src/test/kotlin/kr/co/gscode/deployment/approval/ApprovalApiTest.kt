@@ -68,6 +68,19 @@ class ApprovalApiTest(
         assertEquals(reviewerId, saved["reviewer_id"])
         assertNull(saved["reviewer_comment"])
         assertNotNull(saved["closed_at"])
+        assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
+    }
+
+    @Test
+    fun `운영 중인 앱의 업데이트를 승인하면 공개 이미지를 새 버전으로 바꾼다`() {
+        jdbcTemplate.update(
+            "UPDATE app SET status = 'OPERATING', deploy_image_name = 'gscode/oil-stock:0.9.0' WHERE app_id = ?",
+            projectId,
+        )
+
+        decide("approve", reviewerId).andExpect { status { isOk() } }
+
+        assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
     }
 
     @Test
@@ -95,6 +108,7 @@ class ApprovalApiTest(
             jsonPath("$.data.reviewerComment") { value("사용 데이터 범위를 줄여 주세요.") }
         }
         assertEquals("CHANGE_REQUIRED", savedRequest()["status"])
+        assertEquals(mapOf("status" to "DEVELOPING", "deploy_image_name" to null), savedApp())
     }
 
     @Test
@@ -105,6 +119,7 @@ class ApprovalApiTest(
             jsonPath("$.data.reviewerComment") { value("사내 보안 정책에 맞지 않습니다.") }
         }
         assertEquals("REJECTED", savedRequest()["status"])
+        assertEquals(mapOf("status" to "DEVELOPING", "deploy_image_name" to null), savedApp())
     }
 
     @Test
@@ -200,6 +215,11 @@ class ApprovalApiTest(
             "SELECT status::text AS status, reviewer_id, reviewer_comment, closed_at FROM publish_request WHERE publish_request_id = ?",
             deploymentId,
         )
+    }
+
+    private fun savedApp(): Map<String, Any?> {
+        entityManager.flush()
+        return jdbcTemplate.queryForMap("SELECT status::text AS status, deploy_image_name FROM app WHERE app_id = ?", projectId)
     }
 
     private fun insertPublishRequest(requesterId: Long): Long =
