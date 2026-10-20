@@ -1,8 +1,18 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { disposeSession } from '@/auth/runtime'
 import AuthView from '../views/AuthView.vue'
 
-afterEach(() => vi.unstubAllGlobals())
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: '/login', component: AuthView }],
+})
+beforeEach(disposeSession)
+afterEach(() => {
+  disposeSession()
+  vi.unstubAllGlobals()
+})
 
 describe('App', () => {
   it('미인증 상태에서 시안의 회사 계정 로그인 버튼을 표시한다', async () => {
@@ -15,7 +25,7 @@ describe('App', () => {
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 })),
     )
-    const wrapper = mount(AuthView)
+    const wrapper = mount(AuthView, { global: { plugins: [router] } })
     await flushPromises()
     expect(wrapper.text()).toContain('개발 · 배포 · 운영 플랫폼')
     expect(wrapper.find('button').text()).toContain('회사 계정으로 로그인')
@@ -58,7 +68,7 @@ describe('App', () => {
         )
         .mockResolvedValueOnce(new Response(null, { status: 204 })),
     )
-    const wrapper = mount(AuthView)
+    const wrapper = mount(AuthView, { global: { plugins: [router] } })
     await flushPromises()
     expect(wrapper.text()).toContain('테스트 사용자')
     expect(wrapper.text()).toContain('test@example.invalid')

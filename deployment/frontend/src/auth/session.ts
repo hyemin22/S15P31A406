@@ -31,6 +31,7 @@ export function createSession(baseUrl: string) {
   const busy = ref(false)
   const error = ref('')
   const notice = ref('')
+  const initialized = ref(false)
   // Access JWT는 메모리에만 보관합니다. Refresh 쿠키는 브라우저가 관리합니다.
   let accessToken: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -131,6 +132,7 @@ export function createSession(baseUrl: string) {
         error.value = cause instanceof Error ? cause.message : '인증 서버에 연결하지 못했습니다.'
       })
       .finally(() => {
+        initialized.value = true
         busy.value = false
         pending = undefined
       })
@@ -171,7 +173,20 @@ export function createSession(baseUrl: string) {
     busy,
     error,
     notice,
+    initialized,
     restore,
+    ensure: async () => {
+      if (pending) return pending
+      if (!initialized.value || (info.value && info.value.expiresAt <= Date.now() + 30000)) {
+        await restore()
+      }
+    },
+    invalidate: () => {
+      clear()
+      initialized.value = true
+      notice.value = '로그인 상태가 변경되었습니다. 다시 로그인해 주세요.'
+      channel?.postMessage('logout')
+    },
     login,
     logout,
     getAccessToken: () => accessToken,
