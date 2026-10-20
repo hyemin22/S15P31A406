@@ -1,0 +1,41 @@
+// 플랫폼 API(/api/v1) 호출. 성공하면 { data }의 data를, 실패하면 { error }를 담은 ApiError를 던집니다.
+// 로그인(플랫폼 토큰을 Bearer로 붙이기)은 프론트 로그인 작업에서 여기에 더합니다.
+
+const BASE_URL = '/api/v1'
+
+/** 서버가 돌려준 오류. code는 ERR-APR-01 같은 오류 코드이고, message는 화면에 그대로 보여 줄 수 있습니다. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+interface ErrorBody {
+  error?: { code?: string; message?: string }
+}
+
+export async function post<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw await toApiError(response)
+  }
+  return ((await response.json()) as { data: T }).data
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  const body = (await response.json().catch(() => ({}))) as ErrorBody
+  return new ApiError(
+    response.status,
+    body.error?.code ?? 'ERR-UNKNOWN',
+    body.error?.message ?? '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  )
+}
