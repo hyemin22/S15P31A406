@@ -82,6 +82,7 @@ class AuthApplicationTests {
     @BeforeEach
     fun clean() {
         requireNotNull(redis.connectionFactory).connection.use { it.serverCommands().flushDb() }
+        jdbc.update("DELETE FROM member_role_history")
         jdbc.update("DELETE FROM member")
     }
 
@@ -369,7 +370,7 @@ class AuthApplicationTests {
         assertNotEquals(initial.token, pair.refresh.token)
         assertEquals(initial.expiresAt, pair.refresh.expiresAt)
         val state = redis.opsForHash<String, String>().entries("auth:session:" + jwt.getClaimAsString("sid"))
-        assertEquals(setOf("memberId", "expiresAt", "version"), state.keys)
+        assertEquals(setOf("memberId", "expiresAt", "version", "authVersion"), state.keys)
         assertEquals("2", state["version"])
         assertEquals(2L, refreshTokens.verify(pair.refresh.token).version)
         assertTrue(redis.getExpire("auth:session:" + jwt.getClaimAsString("sid")) in 1..28800)

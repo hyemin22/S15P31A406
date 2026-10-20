@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.web.SecurityFilterChain
@@ -17,6 +18,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 import org.springframework.web.filter.CorsFilter
 
 @Configuration
+@EnableMethodSecurity
 @EnableConfigurationProperties(AuthProperties::class)
 class SecurityConfiguration {
     @Bean
@@ -24,7 +26,7 @@ class SecurityConfiguration {
         val config =
             CorsConfiguration().apply {
                 allowedOrigins = properties.allowedOrigins
-                allowedMethods = listOf("GET", "POST", "OPTIONS")
+                allowedMethods = listOf("GET", "POST", "PATCH", "OPTIONS")
                 allowedHeaders = listOf("Authorization", "Content-Type", "X-CSRF-Protection")
                 allowCredentials = true
                 maxAge = 600
@@ -57,6 +59,10 @@ class SecurityConfiguration {
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/logout")
                     .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/users", "/api/v1/users/*")
+                    .hasRole("ADMIN")
+                    .requestMatchers(HttpMethod.PATCH, "/api/v1/users/*/role")
+                    .hasRole("ADMIN")
                     .anyRequest()
                     .authenticated()
             }.exceptionHandling {
