@@ -7,7 +7,7 @@
 
 - **API 호출은 `src/api/`에만 둡니다.** view·컴포넌트·스토어는 `api/`의 함수를 부르고, HTTP 호출 코드를 직접 쓰지 않습니다. 호출 방식이 바뀌어도 `api/`만 고치면 되게 하기 위해서입니다.
 - **HTTP 호출은 `api/client.ts`의 `request`·`requestNoContent`로 합니다.** 라이브러리 없이 `fetch`를 감싼 함수이고, 오류 응답을 `ApiError`로 바꿔서 던집니다(§3). HTTP 클라이언트 라이브러리를 추가하려면 ADR이 필요합니다(루트 AGENTS.md의 기술 스택 규칙).
-- **파일은 API 명세의 분류를 따릅니다.** 예: 운영 관리(OPS-*)는 `api/service.ts`, 비활성 서비스 정리(LC-*)는 `api/lifecycle.ts`.
+- **파일은 API 명세의 분류를 따릅니다.** 예: 운영 관리(OPS-*)는 `api/service.ts`, 비활성 서비스 정리(LC-*)는 `api/lifecycle.ts`, 알림(NOTI-*)은 `api/notification.ts`.
 - **함수 하나가 API 하나에 대응합니다.** 함수 위 JSDoc에 API ID를 적습니다.
 
 ```ts

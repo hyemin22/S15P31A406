@@ -35,7 +35,7 @@ src/
 | --- | --- | --- |
 | `views/` | 라우트 하나에 대응하는 화면. 데이터를 불러오고 하위 컴포넌트에 넘깁니다. | API를 직접 호출하지 않고 `composables/` 또는 `api/`의 함수를 씁니다. |
 | `components/ui/` | shadcn-vue 기본 컴포넌트 | 운영 관리 도메인을 모릅니다. API·스토어·라우터를 import하지 않습니다. |
-| `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. |
+| `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. 헤더 알림 배지의 읽지 않은 수만 예외로 `composables/useUnreadNotificationCount`에서 받습니다. |
 | `components/common/` | shadcn-vue를 조합한, 여러 화면에서 쓰는 컴포넌트 | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다. |
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |
@@ -68,6 +68,7 @@ stores
 | OPS-01 | 운영 현황 | 관리자, 승인자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
 | OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12 | `/services/:projectId` | `ServiceDetailView.vue` |
 | OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, LC-02, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
+| — | 알림 | 로그인(테스트 발송은 관리자) | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
 
 - 승인자는 읽기만 합니다. 버튼은 OPS-10의 `allowedActions`로 그리고, 승인자는 이 값이 항상 빈 배열입니다.
 - 현업자의 연장 화면(LC-05, LC-02)을 어느 앱에 둘지는 기능 명세 미결 4입니다(기본값: 배포 포털). 정해지기 전에는 만들지 않습니다.
@@ -80,5 +81,6 @@ stores
 
 ## 미결 사항
 
-- 헤더의 알림·사용자 메뉴: 인증(S15P31A406-28) 구현 때 추가합니다.
+- 헤더의 사용자 메뉴: 인증(S15P31A406-28) 구현 때 추가합니다. 헤더의 알림 버튼은 S15P31A406-153에서 추가했습니다.
+- 알림 화면은 화면 설계(`docs/wiki/01-project/screens.md`)에 화면 ID가 없습니다. 화면 설계에 올릴지 팀과 정합니다.
 - 로그인·권한에 따른 라우트 처리: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.
