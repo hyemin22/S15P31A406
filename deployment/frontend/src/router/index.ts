@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
+import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -19,6 +20,13 @@ const router = createRouter({
           path: 'approvals/:publishRequestId(\\d+)',
           name: 'approval-review',
           component: ApprovalReviewView,
+          props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
+        },
+        // DEP-04 요청 현황(공개 배포 요청). 공개 요청(DEP-03) 화면이 요청한 뒤 이 주소로 보냅니다.
+        {
+          path: 'publish-requests/:publishRequestId(\\d+)',
+          name: 'publish-request-status',
+          component: PublishRequestStatusView,
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
       ],

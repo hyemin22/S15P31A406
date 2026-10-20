@@ -1,0 +1,54 @@
+// 공개 배포 요청(DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
+
+import type { ApprovalStatus } from './approval'
+import { get, post } from './http'
+
+export interface PublishRequestMember {
+  memberId: number
+  name: string
+}
+
+export interface PublishRequestDataSource {
+  dataSourceId: number
+  displayName: string
+  target: 'ATHENA_TABLE' | 'SHARED_RDBMS' | 'OBJECT_STORAGE'
+}
+
+/** 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05). 상태 값은 승인 화면과 같습니다. */
+export interface PublishRequestDetail {
+  publishRequestId: number
+  projectId: number
+  projectName: string
+  status: ApprovalStatus
+  /** 심사할 이미지(개발 환경에서 확인한 버전) */
+  imageName: string
+  changeLog: string
+  dataSources: PublishRequestDataSource[]
+  requester: PublishRequestMember
+  /** 판정 전이거나 취소된 요청이면 null */
+  reviewer: PublishRequestMember | null
+  reviewerComment: string | null
+  requestedAt: string
+  /** 판정하거나 취소하기 전이면 null */
+  closedAt: string | null
+  /** 승인되면 공개될 주소 */
+  serviceUrl: string
+  /** 심사 중인 개발 pod의 확인용 주소 */
+  devServiceUrl: string
+}
+
+/** DEP-14 공개 배포 요청 상세 */
+export function getPublishRequest(publishRequestId: number): Promise<PublishRequestDetail> {
+  return get<PublishRequestDetail>(`/publish-requests/${publishRequestId}`)
+}
+
+/** DEP-05 승인 전인 공개 배포 요청 취소. 요청자만 할 수 있고 사유는 받지 않습니다. */
+export function cancelPublishRequest(publishRequestId: number): Promise<PublishRequestDetail> {
+  return post<PublishRequestDetail>(`/publish-requests/${publishRequestId}/cancel`)
+}
+
+/** 이미지 이름에서 버전(태그)을 꺼냅니다. 태그가 없으면 이미지 이름 그대로 돌려줍니다. */
+export function imageVersion(imageName: string): string {
+  const tagStart = imageName.lastIndexOf(':')
+  return tagStart > imageName.lastIndexOf('/') ? imageName.slice(tagStart + 1) : imageName
+}
