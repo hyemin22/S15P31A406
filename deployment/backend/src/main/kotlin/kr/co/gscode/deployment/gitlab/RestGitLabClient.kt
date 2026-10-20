@@ -89,6 +89,23 @@ class RestGitLabClient(
                 }
         }
 
+    override fun findCommit(
+        projectPath: String,
+        ref: String,
+    ): GitLabCommit? =
+        call {
+            restClient
+                .get()
+                .uri("/projects/{id}/repository/commits/{ref}", projectPath, ref)
+                .exchange { _, response ->
+                    when {
+                        response.statusCode.is2xxSuccessful -> response.bodyTo(GitLabCommit::class.java)
+                        response.statusCode.isNotAccessible() -> null
+                        else -> throw failure("커밋 조회", response.statusCode)
+                    }
+                }
+        }
+
     /** 설정이 없거나 네트워크 오류가 나면 ERR-COMMON-07로 바꿉니다. */
     private fun <T> call(block: () -> T): T {
         if (!properties.isConfigured) {

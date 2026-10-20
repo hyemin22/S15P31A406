@@ -1,10 +1,20 @@
 package kr.co.gscode.deployment.deploy.dto
 
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import kr.co.gscode.deployment.jenkins.PipelineRun
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
 import java.time.OffsetDateTime
+
+/** 개발 배포 요청(DEP-01)입니다. */
+data class DevDeployRequest(
+    /** 빌드할 브랜치 이름이나 커밋 SHA입니다. 브랜치 목록(REPO-04)에서 고릅니다. */
+    @field:NotBlank(message = "필수 값입니다.")
+    @field:Size(max = 255, message = "255자 이하여야 합니다.")
+    val gitRef: String?,
+)
 
 /** 개발 배포를 시작한 결과입니다. DEP-01은 202 Accepted로 이 값을 돌려줍니다. */
 data class DeploymentStartedResponse(

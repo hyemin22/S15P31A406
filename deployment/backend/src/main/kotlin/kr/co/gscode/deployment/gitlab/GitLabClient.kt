@@ -22,6 +22,12 @@ interface GitLabClient {
 
     /** 브랜치와 각 브랜치의 최근 커밋입니다. 저장소가 없거나 접근할 수 없으면 null입니다. */
     fun listBranches(projectPath: String): List<GitLabBranch>?
+
+    /** 브랜치 이름이나 커밋 SHA가 가리키는 커밋입니다. 저장소나 브랜치·커밋이 없거나 접근할 수 없으면 null입니다. */
+    fun findCommit(
+        projectPath: String,
+        ref: String,
+    ): GitLabCommit?
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)

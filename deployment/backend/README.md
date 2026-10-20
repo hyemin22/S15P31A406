@@ -42,9 +42,9 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 
 플랫폼은 SSAFY EC2의 Jenkins(`infra/jenkins`)에서 개발 배포 파이프라인을 실행하고, 끝난 결과를 웹훅(HOOK-01)으로 받습니다. 배포 기록의 원본은 Jenkins 빌드 기록이며 DB에 배포 기록 테이블을 두지 않습니다([ADR 0010](../../docs/wiki/02-architecture/adr/0010-jenkins-build-record-dispatch-job.md)). 흐름과 Jenkins 쪽 설정은 [Jenkins README](../../infra/jenkins/README.md)에 있습니다.
 
-- 실행: `DevDeploymentService.start(memberId, projectId, gitRef)`가 배포 ID(`{프로젝트 ID}-{UUID}`)를 만들고 입구 Job(`gscode-dispatch`)을 실행합니다. 입구 Job이 앱 Job(`apps/{도메인}-{프로젝트 ID}`)을 만들거나 갱신한 뒤 실행합니다. 소유자만 실행할 수 있고, 저장소가 연결되어 있어야 합니다. 이 서비스를 부르는 API는 개발 배포 요청(DEP-01, S15P31A406-45)에서 만듭니다.
+- 실행: `DevDeploymentService.start(memberId, projectId, gitRef)`가 배포 ID(`{프로젝트 ID}-{UUID}`)를 만들고 입구 Job(`gscode-dispatch`)을 실행합니다. 입구 Job이 앱 Job(`apps/{도메인}-{프로젝트 ID}`)을 만들거나 갱신한 뒤 실행합니다. 소유자만 실행할 수 있고, 저장소가 연결되어 있어야 합니다. 개발 배포 요청 API(`POST /api/v1/projects/{projectId}/deployments/dev`, DEP-01)가 부르며, 실행 전에 `gitRef`가 GitLab에 있는지 확인하고 공개 심사 중이면 거절합니다(ERR-DEP-08).
 - 진행 상황: `GET /api/v1/deployments/{deploymentId}/pipeline`(DEP-06)이 Jenkins 대기열 → 앱 Job → 입구 Job 순서로 배포를 찾습니다. 배포 상태는 `QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`이고, 단계별 결과는 끝난 빌드의 첨부 파일(`pipeline-result.json`)에서 읽습니다. 실시간 스트림은 없습니다. 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01(404)입니다.
-- 수신: `POST /api/v1/webhooks/jenkins`는 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증합니다. 토큰이 없거나 다르면 본문을 읽기 전에 ERR-HOOK-01(401)로 응답합니다. 성공한 빌드의 이미지를 앱의 개발 배포 이미지(`app.develop_image_name`)로 기록하고, 플랫폼이 실행하지 않은 빌드의 알림은 로그만 남깁니다.
+- 수신: `POST /api/v1/webhooks/jenkins`는 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증합니다. 토큰이 없거나 다르면 본문을 읽기 전에 ERR-HOOK-01(401)로 응답합니다. 성공한 빌드의 이미지를 앱의 개발 배포 이미지(`app.develop_image_name`)로 기록하고, 플랫폼이 실행하지 않은 빌드의 알림은 로그만 남깁니다. 공개 심사 중이면 심사 대상이 바뀌지 않도록 이미지를 기록하지 않습니다.
 - 설정이 없으면 Jenkins를 부르는 기능은 ERR-COMMON-07(502)로, 웹훅은 ERR-HOOK-01(401)로 응답합니다. 실행할 때 GitLab 주소(`GITLAB_BASE_URL`)로 Clone 주소를 만들므로 GitLab 주소도 필요합니다.
 
 | 환경 변수 | 내용 |
@@ -55,6 +55,18 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | `JENKINS_DISPATCH_JOB` | 실행할 입구 Job 이름. 기본값 `gscode-dispatch` |
 | `JENKINS_APP_FOLDER` | 앱 Job을 담는 폴더. 기본값 `apps` |
 | `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값 |
+
+## 공개 배포 요청
+
+현업자는 개발 환경에서 확인한 버전으로 공개 심사를 요청합니다(`POST /api/v1/projects/{projectId}/deployments/release`, DEP-02). 규칙은 [API 명세](../../docs/wiki/02-architecture/api-spec.md#배포-요청-구현-계약-s15p31a406-45)에 있습니다.
+
+```sh
+# local 프로필: 시드의 회원 1(현업자)이 프로젝트 1의 개발 배포 이미지로 공개 심사를 요청
+curl -X POST -H "X-Member-Id: 1" -H "Content-Type: application/json" -d '{"imageName": "<프로젝트 상세의 developImageName>", "changeLog": "첫 공개", "dataSourceIds": [1]}' http://localhost:8080/api/v1/projects/1/deployments/release
+```
+
+- 앱마다 승인 대기 요청은 하나뿐이고(ERR-DEP-03), 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다(ERR-DEP-09).
+- 승인 대기 중에는 개발 배포를 할 수 없습니다(ERR-DEP-08).
 
 ## 배포 승인
 

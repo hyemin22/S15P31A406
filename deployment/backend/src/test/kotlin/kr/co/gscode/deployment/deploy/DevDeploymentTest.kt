@@ -5,6 +5,8 @@ import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.deploy.service.DevDeploymentService
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
@@ -31,13 +33,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** 개발 배포 실행(DevDeploymentService.start)과 DEP-06 통합 테스트입니다. Jenkins는 [FakeJenkinsClient]로 바꿉니다(test 프로필: GitLab gitlab.example.com). */
+/** 개발 배포 실행(DevDeploymentService.start)과 DEP-06 통합 테스트입니다. Jenkins와 GitLab은 [FakeJenkinsClient]·[FakeGitLabClient]로 바꿉니다(test 프로필: GitLab gitlab.example.com). */
 @IntegrationTest
 @Transactional
 class DevDeploymentTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jenkins: FakeJenkinsClient,
+    @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val devDeploymentService: DevDeploymentService,
     @Autowired private val entityManager: EntityManager,
 ) {
@@ -49,6 +52,14 @@ class DevDeploymentTest(
     @BeforeEach
     fun setUp() {
         jenkins.reset()
+        gitLab.reset()
+        gitLab.addProject(
+            "gscode-apps/oil-stock",
+            listOf(
+                branch("main", "2026-10-19T10:00:00+09:00", isDefault = true),
+                branch("feature/login", "2026-10-20T10:00:00+09:00"),
+            ),
+        )
         ownerId = insertMember("owner", "DEVELOPER")
         otherId = insertMember("other", "DEVELOPER")
         adminId = insertMember("admin", "ADMIN")
@@ -96,6 +107,30 @@ class DevDeploymentTest(
         assertErrorCode(ErrorCode.REPO_NOT_LINKED) { devDeploymentService.start(ownerId, projectId, "main") }
 
         assertTrue(jenkins.triggered.isEmpty())
+    }
+
+    @Test
+    fun `커밋 SHA로도 배포하고, 저장소에 없는 브랜치·커밋이면 ERR-DEP-02다`() {
+        devDeploymentService.start(ownerId, projectId, "feature/login-0123456")
+
+        assertErrorCode(ErrorCode.GIT_REF_NOT_FOUND) { devDeploymentService.start(ownerId, projectId, "missing-branch") }
+        assertEquals(listOf("feature/login-0123456"), jenkins.triggered.map { it.gitRef })
+    }
+
+    @Test
+    fun `공개 심사 중이면 ERR-DEP-08이고 실행하지 않는다`() {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log) VALUES (?, ?, 'gscode/oil-stock:1', '심사 중')",
+            projectId,
+            ownerId,
+        )
+
+        assertErrorCode(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW) { devDeploymentService.start(ownerId, projectId, "main") }
+        assertTrue(jenkins.triggered.isEmpty())
+
+        jdbcTemplate.update("UPDATE publish_request SET status = 'CANCELED' WHERE app_id = ?", projectId)
+        devDeploymentService.start(ownerId, projectId, "main")
+        assertEquals(1, jenkins.triggered.size)
     }
 
     @Test

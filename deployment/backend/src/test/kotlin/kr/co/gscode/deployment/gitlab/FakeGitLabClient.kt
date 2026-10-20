@@ -58,6 +58,16 @@ class FakeGitLabClient : GitLabClient {
     override fun listBranches(projectPath: String): List<GitLabBranch>? =
         if (projects.containsKey(projectPath.lowercase())) branches[projectPath.lowercase()].orEmpty() else null
 
+    /** 브랜치 이름이나 브랜치 최근 커밋의 SHA(전체 또는 앞부분)로 찾습니다. */
+    override fun findCommit(
+        projectPath: String,
+        ref: String,
+    ): GitLabCommit? {
+        val commits = listBranches(projectPath) ?: return null
+        return commits.firstOrNull { it.name == ref }?.commit
+            ?: commits.map { it.commit }.firstOrNull { ref.length >= MIN_SHA_LENGTH && it.id.startsWith(ref) }
+    }
+
     data class ForkRequest(
         val sourceProjectId: Long,
         val name: String,
@@ -67,6 +77,7 @@ class FakeGitLabClient : GitLabClient {
 
     companion object {
         const val TOKEN_OWNER_NAMESPACE = "platform-bot"
+        private const val MIN_SHA_LENGTH = 7
 
         fun branch(
             name: String,

@@ -4,6 +4,7 @@ import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.deploy.domain.pipelineJobName
 import kr.co.gscode.deployment.deploy.dto.DeploymentStartedResponse
 import kr.co.gscode.deployment.deploy.dto.PipelineResponse
+import kr.co.gscode.deployment.gitlab.GitLabClient
 import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -12,6 +13,8 @@ import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.PipelineTriggerRequest
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -26,27 +29,37 @@ import org.springframework.transaction.annotation.Transactional
 class DevDeploymentService(
     private val appRepository: AppRepository,
     private val memberRepository: MemberRepository,
+    private val publishRequestRepository: PublishRequestRepository,
     private val jenkinsClient: JenkinsClient,
+    private val gitLabClient: GitLabClient,
     private val gitLab: GitLabProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * 개발 배포를 시작합니다. 개발 배포 요청 API(DEP-01, S15P31A406-45)가 브랜치·커밋을 확인한 뒤 부릅니다. 소유자만 할 수 있습니다.
+     * DEP-01 개발 배포를 시작합니다. 소유자만 할 수 있고, [gitRef]는 저장소에 있는 브랜치 이름이나 커밋 SHA여야 합니다.
      * 같은 앱의 배포가 이미 진행 중이면 Jenkins가 앞의 배포가 끝날 때까지 기다렸다가 실행합니다.
+     *
+     * 공개 심사 중에는 개발 pod가 심사 대상이므로 바꿀 수 없습니다(ERR-DEP-08). 앱 행을 잠그고 확인해, 공개 배포 요청과 동시에 들어와도
+     * 심사 대상이 바뀌지 않습니다.
      */
+    @Transactional
     fun start(
         memberId: Long,
         projectId: Long,
         gitRef: String,
     ): DeploymentStartedResponse {
         require(gitRef.isNotBlank()) { "gitRef가 비어 있습니다." }
-        val app = appRepository.findByIdOrNull(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val member =
             memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
         if (app.owner.id != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
         val repoPath = app.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+            throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)
+        }
+        gitLabClient.findCommit(repoPath, gitRef) ?: throw BusinessException(ErrorCode.GIT_REF_NOT_FOUND)
 
         val deploymentId = DeploymentId.create(projectId)
         jenkinsClient.triggerPipeline(

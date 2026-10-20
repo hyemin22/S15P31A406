@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.publish.repository
 
 import jakarta.persistence.LockModeType
 import kr.co.gscode.deployment.publish.domain.PublishRequest
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -11,4 +12,9 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM PublishRequest p WHERE p.id = :id")
     fun findByIdForUpdate(id: Long): PublishRequest?
+
+    fun existsByAppIdAndStatus(
+        appId: Long,
+        status: PublishRequestStatus,
+    ): Boolean
 }
