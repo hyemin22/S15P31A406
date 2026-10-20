@@ -18,6 +18,7 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [API 명세](02-architecture/api-spec.md): 공통 규칙, API 74개, 오류 코드
 - [ERD](02-architecture/erd.md): 테이블 설계 초안
 - [개발 가드레일 설계](02-architecture/guardrail-design.md): 세 칸 원칙, 기획 스킬, 가드레일 저장소·사용자 프로젝트 구조, 정책과 검사
+- [스킬 검증 설계](02-architecture/skill-evaluation.md): 트리거·동작·필수 실패 검증 방법, 합격 기준, 실행 규모와 진행 순서
 - [저장소 구조](02-architecture/repository-structure.md): 모노레포 디렉터리 구성 (예정)
 - [ADR](02-architecture/adr/README.md): 아키텍처 결정 기록
 
