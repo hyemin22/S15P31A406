@@ -1,12 +1,14 @@
 package kr.co.gscode.deployment.publish.service
 
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
+import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.dto.PublishRequestResponse
 import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
@@ -27,6 +29,7 @@ class PublishRequestService(
     private val appRepository: AppRepository,
     private val memberRepository: MemberRepository,
     private val dataSourceRepository: DataSourceRepository,
+    private val addresses: ServiceAddressProperties,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
@@ -69,6 +72,34 @@ class PublishRequestService(
                 throw pendingDuplicateError(e)
             }
         return ReleaseRequestedResponse.of(saved)
+    }
+
+    /** DEP-14 공개 배포 요청 상세. 요청 현황 화면과 MCP가 상태·승인자 의견을 볼 때 씁니다. */
+    fun get(publishRequestId: Long): PublishRequestResponse =
+        publishRequestRepository.findByIdOrNull(publishRequestId)?.let { PublishRequestResponse.of(it, addresses) }
+            ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+
+    /**
+     * DEP-05 요청자가 승인 전인 공개 배포 요청을 취소합니다. 사유는 받지 않습니다. 취소하면 승인 대기 목록에서 빠지고 이력에는 취소로 남으며,
+     * 그 앱은 다시 개발 배포를 하거나 새로 공개 요청을 할 수 있습니다.
+     * 요청 행을 잠그고 확인하므로 승인자의 판정(APR-03~05)과 동시에 들어와도 둘 중 하나만 반영됩니다(ERR-DEP-05 또는 ERR-APR-01).
+     */
+    @Transactional
+    fun cancel(
+        memberId: Long,
+        publishRequestId: Long,
+    ): PublishRequestResponse {
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val request =
+            publishRequestRepository.findByIdForUpdate(publishRequestId)
+                ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        if (request.requester.id != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
+        if (!request.isPending) throw BusinessException(ErrorCode.PUBLISH_REQUEST_NOT_CANCELABLE)
+
+        request.cancel()
+        return PublishRequestResponse.of(request, addresses)
     }
 
     /** 앱 행을 잠가 먼저 막지만, 그래도 승인 대기 요청이 겹치면 DB의 부분 UNIQUE 제약 위반을 409로 바꿉니다. */

@@ -26,11 +26,12 @@ class ApprovalConcurrencyTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
 ) {
+    private var requesterId = 0L
     private var publishRequestId = 0L
 
     @BeforeEach
     fun setUp() {
-        val requesterId = insertMember("requester", "DEVELOPER")
+        requesterId = insertMember("requester", "DEVELOPER")
         val templateId =
             queryForId("INSERT INTO template (name, repo_url) VALUES ('concurrency', 'test/concurrency') RETURNING template_id")
         val appId =
@@ -59,7 +60,7 @@ class ApprovalConcurrencyTest(
         val first = insertMember("first-reviewer", "REVIEWER")
         val second = insertMember("second-reviewer", "REVIEWER")
 
-        val results = sendConcurrently(first to "approve", second to "reject")
+        val results = sendConcurrently(first to approval("approve"), second to approval("reject"))
 
         assertEquals(listOf(200, 409), results.map { it.first }.sorted())
         assertEquals("ERR-APR-01", results.single { it.first == 409 }.second)
@@ -72,18 +73,41 @@ class ApprovalConcurrencyTest(
         assertEquals(if (results.first().first == 200) "APPROVED" else "REJECTED", status)
     }
 
+    @Test
+    fun `요청자의 취소와 승인자의 승인이 동시에 들어오면 하나만 반영된다`() {
+        val reviewer = insertMember("reviewer", "REVIEWER")
+
+        val results = sendConcurrently(requesterId to "/api/v1/publish-requests/$publishRequestId/cancel", reviewer to approval("approve"))
+
+        assertEquals(listOf(200, 409), results.map { it.first }.sorted())
+        val status =
+            jdbcTemplate.queryForObject(
+                "SELECT status::text FROM publish_request WHERE publish_request_id = ?",
+                String::class.java,
+                publishRequestId,
+            )
+        val (cancel, approve) = results
+        if (cancel.first == 200) {
+            assertEquals("ERR-APR-01" to "CANCELED", approve.second to status)
+        } else {
+            assertEquals("ERR-DEP-05" to "APPROVED", cancel.second to status)
+        }
+    }
+
+    private fun approval(action: String) = "/api/v1/approvals/$publishRequestId/$action"
+
     /** 요청을 동시에 보내고 (상태 코드, 오류 코드) 목록을 보낸 순서대로 돌려줍니다. */
     private fun sendConcurrently(vararg requests: Pair<Long, String>): List<Pair<Int, String?>> {
         val start = CountDownLatch(1)
         val executor = Executors.newFixedThreadPool(requests.size)
         try {
             val futures =
-                requests.map { (memberId, action) ->
+                requests.map { (memberId, path) ->
                     executor.submit<Pair<Int, String?>> {
                         start.await()
                         val response =
                             mockMvc
-                                .post("/api/v1/approvals/$publishRequestId/$action") {
+                                .post(path) {
                                     header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
                                     contentType = MediaType.APPLICATION_JSON
                                     content = """{"reason": "동시 처리"}"""

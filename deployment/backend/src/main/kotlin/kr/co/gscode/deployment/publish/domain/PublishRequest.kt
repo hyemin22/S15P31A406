@@ -92,6 +92,13 @@ class PublishRequest(
         reviewerComment = comment
         closedAt = decidedAt
     }
+
+    /** 요청자가 승인 전에 요청을 거둬들입니다. 사유는 받지 않고, 승인자 칸은 비워 둡니다. 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다. */
+    fun cancel(canceledAt: OffsetDateTime = OffsetDateTime.now()) {
+        check(isPending) { "승인 대기 중인 요청만 취소할 수 있습니다. status=$status" }
+        status = PublishRequestStatus.CANCELED
+        closedAt = canceledAt
+    }
 }
 
 /** 공개 배포 요청의 상태입니다. PENDING 말고는 모두 끝난 상태라 다시 바뀌지 않습니다. */

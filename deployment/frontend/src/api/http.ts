@@ -19,12 +19,20 @@ interface ErrorBody {
   error?: { code?: string; message?: string }
 }
 
-export async function post<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+export function get<T>(path: string): Promise<T> {
+  return request<T>(path, { method: 'GET' })
+}
+
+export function post<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
     method: 'POST',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, init)
   if (!response.ok) {
     throw await toApiError(response)
   }
