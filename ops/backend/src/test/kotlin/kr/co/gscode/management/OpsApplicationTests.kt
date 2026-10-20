@@ -45,6 +45,8 @@ class OpsApplicationTests : OpsIntegrationTest() {
             .andExpect {
                 status { isOk() }
                 jsonPath("$.info.title") { value("GSCode 운영 관리 API") }
+                jsonPath("$.components.securitySchemes.bearerAuth.scheme") { value("bearer") }
+                jsonPath("$.security[0].bearerAuth") { exists() }
             }
     }
 

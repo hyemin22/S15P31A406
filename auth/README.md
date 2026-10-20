@@ -75,7 +75,8 @@ $env:SPRING_PROFILES_ACTIVE = 'local'
 ```
 
 주소는 `https://localhost:8082`입니다. 인증서는 기본적으로 저장소 루트 `.local-certs/`에서 읽습니다.
-local JWT 키는 실행 때 생성되므로 재시작 시 기존 액세스 JWT가 무효가 됩니다.
+local은 JWT 키 위치를 지정하지 않으면 실행 때 키를 생성하므로 재시작 시 기존 액세스·리프레시 JWT가 무효가 됩니다.
+배포·운영 백엔드가 토큰을 검증해야 하는 로컬 통합 테스트에서는 `AUTH_JWT_PUBLIC_KEY_LOCATION`, `AUTH_JWT_PRIVATE_KEY_LOCATION`으로 고정 키를 지정합니다. 둘 중 하나만 지정하면 기동하지 않습니다.
 Spring은 `.env`를 자동으로 읽지 않습니다. 변수 목록은 `.env.example`에 있고 값은 IDE·셸 환경변수로 전달합니다.
 S15P31A406-141에서 개발용 Azure 앱과 로컬 HTTPS 환경의 실제 로그인·토큰 재발급·로그아웃을 검증했습니다.
 팀원별 최소 설정과 검증 결과는 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md)를 참고합니다.

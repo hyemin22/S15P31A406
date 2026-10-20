@@ -8,7 +8,7 @@
 
 | 환경 | IdP | HTTPS 처리 | JWT 키·DB |
 | --- | --- | --- | --- |
-| local | 개발용 Entra 앱 | Spring과 Vite가 로컬 인증서 사용 | 로컬 DB, 재시작마다 임시 JWT 키 생성 |
+| local | 개발용 Entra 앱 | Spring과 Vite가 로컬 인증서 사용 | 로컬 DB, JWT 키 위치 미지정 시 재시작마다 임시 키 생성 |
 | dev | 개발용 Entra 앱 | ALB/Nginx 등 신뢰된 프록시 | 개발 전용 DB·고정 JWT 키 |
 | prod | 사측 Entra 앱 | ALB/Nginx 등 신뢰된 프록시 | 운영 전용 DB·고정 JWT 키 |
 
@@ -256,6 +256,11 @@ Microsoft 로그인 세션이 있는 브라우저는 바로 콜백으로 복귀�
 
 Redis 환경변수는 AUTH_REDIS_HOST, AUTH_REDIS_PORT, AUTH_REDIS_USERNAME, AUTH_REDIS_PASSWORD, AUTH_REDIS_SSL입니다. dev/prod는 호스트를 반드시 지정합니다.
 저장 구조·메모리 한도·장애 복구 정책은 [인증 서버 README](../../../auth/README.md#redis-실행과-저장-구조)를 참고합니다. 기존 토큰 방식에서 전환할 때는 재로그인이 필요합니다.
+
+## 로컬 통합 테스트
+
+배포·운영 백엔드와 함께 띄워 로그인 토큰으로 업무 API를 확인하는 방법은 [로컬 통합 테스트](local-e2e.md)를 따릅니다.
+이때는 `.env.azure.local.properties` 대신 저장소 루트의 `.env` 하나에 인증·배포·운영 설정을 함께 두고, 고정 JWT 키와 공용 DB·Redis 포트를 씁니다.
 
 ## 사용자·역할 관리 연결
 
