@@ -178,4 +178,5 @@ fun stop(projectId: Long, request: ServiceStopRequest) { ... }
   - 문장 구분자는 세미콜론이 아니라 `@@`입니다(`spring.sql.init.separator=@@`). 트리거 함수 본문(`$$ ... $$`) 안의 세미콜론을 Spring이 문장 끝으로 오해하지 않게 하기 위해서입니다. 각 문장 뒤에 한 줄로 `@@`를 적고, 문장 안에는 세미콜론을 자유롭게 씁니다.
 - **이미 있는 테이블의 구조 변경**(컬럼 타입 변경, 이름 변경, 삭제)은 `schema.sql`만으로는 기존 DB에 반영되지 않습니다. 변경 SQL을 MR에 함께 적고 각 DB에 직접 적용합니다. 로컬은 `docker compose down -v`로 DB를 지우고 다시 만들어도 됩니다.
 - 스키마를 바꾸면 같은 MR에서 [ERD](../erd.md)의 DDL도 갱신합니다.
+- **여러 기능이 같은 판정 규칙을 쓰면 DB 함수로 둡니다.** `schema.sql`에 `CREATE OR REPLACE FUNCTION`으로 두고(재실행 안전), 코드에서는 `JdbcClient`로 호출합니다. 목록 SQL은 함수를 조인해 거르거나 정렬합니다. 예: 정리 판정 `ops_app_lifecycle(today)`, 진행 중 작업 `ops_app_current_operation(app_id)`([ERD](../erd.md#운영-관리-전용-정리-판정-함수)).
 - 테이블·컬럼 이름 규칙은 [팀 코드 컨벤션의 Database 절](../../../../docs/wiki/03-conventions/code-convention.md#database-postgresql)을 따릅니다.
