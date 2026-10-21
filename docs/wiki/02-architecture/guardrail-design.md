@@ -110,18 +110,18 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 마켓플레이스 | `plugins/.claude-plugin/marketplace.json` | `plugins/.agents/plugins/marketplace.json` |
 | 매니페스트 | `plugins/gscode/.claude-plugin/plugin.json` | `plugins/gscode/plugin.json` (Agent Plugins 형식) |
 | MCP 연결 | `plugins/gscode/.mcp.json`. 서버 주소와 연결 키를 `userConfig`로 받습니다. | `plugins/gscode/mcp.json`. 서버 주소는 고정이고, 연결 키는 연결할 때 입력합니다(`api_key` 인증). |
-| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` | 같음 |
+| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` (스킬 설계 담당이 작성 예정) | 같음 |
 
 ### 배포와 설치 [제안]
 
 - **사용자**: 포털 다운로드(GUIDE-05)로 `plugins/` 폴더 묶음을 받아, 그 폴더를 마켓플레이스로 추가해 설치합니다. GitLab 계정이 필요 없고, 다운로드 권한은 포털의 SSO 로그인이 막습니다. 설치 명령은 [플러그인 안내](../../../development-guardrail/plugins/gscode/README.md)에 있습니다.
 - **팀원**: 저장소의 `development-guardrail/plugins`를 바로 마켓플레이스로 추가해 시험합니다. 로컬 폴더로 추가하면 스킬을 고친 내용이 다음 세션부터 바로 반영됩니다.
 - **대안**: 비공개 GitLab 배포용 저장소에 두고 `claude plugin marketplace add <저장소 URL>`로 설치하는 방법도 있습니다. 이 경우 사용자 PC에 GitLab 읽기 권한과 저장된 인증 정보가 있어야 합니다. GS칼텍스로 이관한 뒤에는 관리자가 관리 설정으로 일괄 배포할 수 있습니다.
-- **검증**: `claude plugin validate --strict`로 마켓플레이스와 매니페스트를 검사합니다(10.17 통과). 별도 설정 폴더에 설치해 스킬 2개와 MCP 서버 1개가 불러와지는 것도 확인했습니다. Codex 파일은 아직 실제 Codex에서 시험하지 못했습니다.
+- **검증**: `claude plugin validate --strict`로 마켓플레이스와 매니페스트를 검사합니다(10.17 통과). 별도 설정 폴더에 설치해 스킬 2개와 MCP 서버 1개가 불러와지는 것도 확인했습니다(10.17 초안 스킬 기준, 초안은 10.21에 삭제). Codex 파일은 아직 실제 Codex에서 시험하지 못했습니다.
 
 ## 기획 스킬 `gscode-plan`
 
-현업 사용자가 "주유소별로 매주 판매량을 보고 싶어"처럼 한두 문장을 말하면, 스킬이 기획서 초안을 바로 만들고 꼭 필요한 것만 물어 완성합니다. 사용자가 원하면 프로젝트 생성까지 이어서 합니다. 스킬 원본은 [`plugins/gscode/skills/gscode-plan/SKILL.md`](../../../development-guardrail/plugins/gscode/skills/gscode-plan/SKILL.md)입니다.
+현업 사용자가 "주유소별로 매주 판매량을 보고 싶어"처럼 한두 문장을 말하면, 스킬이 기획서 초안을 바로 만들고 꼭 필요한 것만 물어 완성합니다. 사용자가 원하면 프로젝트 생성까지 이어서 합니다. 스킬 원본은 `plugins/gscode/skills/gscode-plan/SKILL.md`에 두며, 스킬 설계 담당이 작성할 예정입니다.
 
 | 다루는 것 | 다루지 않는 것 |
 | --- | --- |
@@ -244,7 +244,7 @@ development-guardrail/
 
 | 폴더 | 역할 |
 | --- | --- |
-| `plugins/` | 사용자 PC에 설치하는 GSCode 플러그인입니다(A칸). 폴더 전체가 Claude Code·Codex의 마켓플레이스 루트이고, 스킬은 `plugins/gscode/skills/`에 있습니다. 자세한 내용은 [GSCode 플러그인](#gscode-플러그인)에 있습니다. |
+| `plugins/` | 사용자 PC에 설치하는 GSCode 플러그인입니다(A칸). 폴더 전체가 Claude Code·Codex의 마켓플레이스 루트이고, 스킬은 `plugins/gscode/skills/`에 둡니다. 자세한 내용은 [GSCode 플러그인](#gscode-플러그인)에 있습니다. |
 | `templates/` | 사용자가 Fork하는 템플릿 저장소의 원본입니다. 앱 형태마다 하나씩 있습니다. |
 | `policies/` | 규칙의 원본입니다. `common/`은 모든 프로젝트에, `frontend/`와 `backend/`는 해당 코드에 적용합니다. CI는 이 원본으로 판정합니다. |
 | `agents/` | 템플릿에 들어가는 AI 규칙(`AGENTS.md`, `CLAUDE.md`)과 Git Hook의 원본입니다. 템플릿을 만들 때 사용자 프로젝트에 들어갑니다. 스킬은 여기에 두지 않고 플러그인에 둡니다. |
@@ -492,7 +492,7 @@ backend/src/main/kotlin/.../UserService.kt:42
 | --- | --- | --- |
 | `AGENTS.md` | Codex가 읽는 규칙입니다. 공통 진입점이며 50~80줄로 유지합니다. | 사용자 프로젝트 루트 |
 | `CLAUDE.md` | Claude Code가 읽는 규칙입니다. | 사용자 프로젝트 루트 |
-| 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`가 있고, 원본은 `plugins/gscode/skills/`입니다. | 사용자 PC (GSCode 플러그인) |
+| 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 스킬 설계 담당이 작성할 예정입니다. | 사용자 PC (GSCode 플러그인) |
 | `hooks/` | 검증 단계에서 자동으로 실행할 검사입니다. commit 전 비밀정보 검사(Git pre-commit)가 들어갑니다. | 템플릿 (`.githooks/`) |
 
 **[제안]** 두 파일에 같은 규칙을 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용만 더합니다.
