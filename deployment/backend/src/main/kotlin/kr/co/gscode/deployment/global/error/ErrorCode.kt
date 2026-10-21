@@ -38,6 +38,7 @@ enum class ErrorCode(
     PUBLISH_REQUEST_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-05", "승인 전인 배포 요청만 취소할 수 있습니다."),
     DEV_DEPLOY_BLOCKED_BY_REVIEW(HttpStatus.CONFLICT, "ERR-DEP-08", "공개 심사 중에는 개발 배포를 할 수 없습니다."),
     RELEASE_VERSION_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-DEP-09", "개발 환경에 배포된 버전이 아닙니다."),
+    RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),

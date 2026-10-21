@@ -212,4 +212,18 @@ describe('AppDetailView', () => {
     const other = await mountView(fetchFor())
     expect(other.text()).not.toContain('이관 · 삭제')
   })
+
+  it('확인용 버전이 공개된 버전과 같으면 공개 요청 링크를 숨기고, 새 버전이면 보여 준다', async () => {
+    const same = await mountView(fetchFor())
+    expect(same.find('a[href="/projects/3/publish"]').exists()).toBe(false)
+    document.body.innerHTML = ''
+
+    const newer = vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, {
+        data: { ...PROJECT, developImageName: 'gscode/sales-dashboard@sha256:2' },
+      }),
+    )
+    const wrapper = await mountView(newer as unknown as ReturnType<typeof fetchFor>)
+    expect(wrapper.find('a[href="/projects/3/publish"]').text()).toBe('공개 요청')
+  })
 })

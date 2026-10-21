@@ -141,7 +141,12 @@ onMounted(load)
                   확인용 배포
                 </RouterLink>
               </Button>
-              <Button v-if="project.developImageName" as-child>
+              <Button
+                v-if="
+                  project.developImageName && project.developImageName !== project.deployImageName
+                "
+                as-child
+              >
                 <RouterLink :to="{ name: 'publish-request', params: { projectId } }">
                   공개 요청
                 </RouterLink>

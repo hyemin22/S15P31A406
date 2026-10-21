@@ -282,4 +282,16 @@ describe('PublishRequestView', () => {
     expect(wrapper.find('a[href="/projects/3/dev-deploy"]').exists()).toBe(true)
     expect(wrapper.findAll('button').some((b) => b.text() === '요청 보내기')).toBe(false)
   })
+
+  it('확인용 버전이 이미 공개된 버전이면 다시 요청하지 않고 확인용 배포로 안내한다', async () => {
+    const wrapper = await mountView(
+      fetchSequence(
+        jsonResponse(200, { data: { ...PROJECT, developImageName: PROJECT.deployImageName } }),
+      ),
+    )
+
+    expect(wrapper.text()).toContain('이미 공개된 버전입니다')
+    expect(wrapper.find('a[href="/projects/3/dev-deploy"]').exists()).toBe(true)
+    expect(wrapper.findAll('button').some((b) => b.text() === '요청 보내기')).toBe(false)
+  })
 })

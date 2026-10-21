@@ -151,6 +151,21 @@ onMounted(load)
         </Button>
       </SectionCard>
 
+      <SectionCard
+        v-else-if="project.developImageName === project.deployImageName"
+        title="이미 공개된 버전입니다"
+      >
+        <p>
+          확인용 주소에 떠 있는 버전({{ imageVersion(project.developImageName) }})이 지금 공개된
+          버전과 같습니다. 고친 뒤 확인용 배포를 먼저 해 주세요.
+        </p>
+        <Button as-child class="self-start">
+          <RouterLink :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }">
+            확인용 배포하러 가기
+          </RouterLink>
+        </Button>
+      </SectionCard>
+
       <SectionCard v-else body-class="gap-6">
         <div class="flex flex-col gap-2">
           <span class="font-bold">배포할 버전</span>
