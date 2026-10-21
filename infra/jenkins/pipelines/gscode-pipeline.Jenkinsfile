@@ -54,7 +54,11 @@ pipeline {
       steps {
         script {
           runStage('Push Image') {
-            withCredentials([usernamePassword(credentialsId: 'gscode-ecr-push', usernameVariable: 'AWS_ACCESS_KEY_ID', passwordVariable: 'AWS_SECRET_ACCESS_KEY')]) {
+            // gscode-registry-login은 ECR이 아닌 레지스트리(로컬 Harbor)의 계정입니다. 운영(ECR)에서는 비어 있습니다.
+            withCredentials([
+              usernamePassword(credentialsId: 'gscode-ecr-push', usernameVariable: 'AWS_ACCESS_KEY_ID', passwordVariable: 'AWS_SECRET_ACCESS_KEY'),
+              usernamePassword(credentialsId: 'gscode-registry-login', usernameVariable: 'IMAGE_REGISTRY_USERNAME', passwordVariable: 'IMAGE_REGISTRY_PASSWORD'),
+            ]) {
               sh 'bash "$CI_SCRIPTS/push.sh"'
             }
             env.IMAGE_NAME = readFile("${env.CI_STATE}/image-name").trim()

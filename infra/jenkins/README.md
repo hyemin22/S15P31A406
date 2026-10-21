@@ -103,6 +103,7 @@ sequenceDiagram
 - `commitSha`는 Verify 단계에서 받은 커밋입니다. 소스를 받지 못했으면 null입니다.
 - `imageName`은 digest로 고정한 산출물 참조(`<레지스트리>/apps/<앱 Job>@sha256:…`)입니다. 컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트입니다. Push Image 단계까지 가지 못했으면 null입니다. 이미지 저장소를 설정하지 않은 로컬 Jenkins는 레지스트리 자리에 `gscode-local`을 씁니다(올리지 않음).
 - 플랫폼은 성공한 빌드의 `imageName`을 앱의 개발 배포 이미지로 기록합니다. 토큰이 없거나 다르면 ERR-HOOK-01(401)로 응답합니다.
+- 실제 파이프라인(S15P31A406-52)의 `imageName`은 digest로 고정한 산출물 참조(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)입니다. 정적 앱은 ECR의 OCI 아티팩트 참조이고, 같은 빌드에서 S3 digest 경로에도 올립니다. 개발 배포는 플랫폼이 배포 정의 저장소에 커밋하면 Argo CD가 하므로 `Deploy Dev` 단계는 파이프라인에서 빠집니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)).
 
 ## 표준 파이프라인
 
@@ -179,6 +180,15 @@ bash infra/jenkins/tests/ci_test.sh
 | `STATIC_BUCKET` | 정적 앱 파일을 올릴 S3 버킷. `IMAGE_REGISTRY`가 있는데 비어 있으면 정적 앱의 Push Image 단계가 실패합니다 |
 | `ECR_PUSH_ACCESS_KEY_ID`, `ECR_PUSH_SECRET_ACCESS_KEY` | ECR Push·S3 업로드용 IAM 사용자(Terraform `jenkins.tf`) 액세스 키. Credential `gscode-ecr-push`가 됩니다 |
 
+로컬 통합 테스트에서 ECR·S3 대신 Harbor·SeaweedFS에 올릴 때만 쓰는 값입니다([로컬 통합 테스트 3-1절](../../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)). 운영에서는 비워 둡니다.
+
+| 이름 | 내용 |
+| --- | --- |
+| `IMAGE_REGISTRY_USERNAME`, `IMAGE_REGISTRY_PASSWORD` | ECR이 아닌 레지스트리의 계정(Harbor 로봇 계정). Credential `gscode-registry-login`이 됩니다. `IMAGE_REGISTRY`가 `*.dkr.ecr.*.amazonaws.com`이면 쓰지 않고 ECR 로그인을 합니다 |
+| `IMAGE_REGISTRY_INSECURE` | `true`면 HTTP 레지스트리입니다. Docker 엔진은 HTTP 레지스트리에 Push하지 않으므로 BuildKit 컨테이너 빌더(`gscode-insecure-registry`, 처음 한 번 만듦)가 올리고, ORAS에는 `--plain-http`를 붙입니다 |
+| `IMAGE_PLATFORM` | 이미지 아키텍처. 기본 `linux/arm64`(운영 EKS t4g). 로컬 노드가 amd64면 `linux/amd64` |
+| `STATIC_S3_ENDPOINT` | S3 호환 저장소 주소(예: `http://host.docker.internal:18333`). 비우면 AWS S3 |
+
 ## 배포 플랫폼 연결
 
 1. `gscode-platform` 계정으로 Jenkins에 로그인해 **사용자 메뉴 → Security → API Token → Add new Token**으로 토큰을 발급합니다. 토큰은 화면에 한 번만 보입니다.
@@ -215,6 +225,8 @@ docker compose up -d --build    # http://localhost:8090
    RID="1-$(uuidgen | tr -d - | tr A-Z a-z)"
    curl -u gscode-platform:<API 토큰> -X POST "http://localhost:8090/job/gscode-dispatch/buildWithParameters?delay=0sec"      --data-urlencode APP_JOB=<도메인>-1 --data-urlencode REQUEST_ID=$RID --data-urlencode PROJECT_ID=1      --data-urlencode REQUESTER_ID=1 --data-urlencode REPO_URL=https://lab.ssafy.com/group/app.git --data-urlencode GIT_REF=main      --data-urlencode APP_TYPE=FE_BE
    ```
+
+   저장소 루트의 로컬 통합 테스트 환경(루트 `compose.yml`, 배포 프론트·Swagger)에서는 플랫폼의 개발 배포 요청(DEP-01)으로 실행하면 됩니다. Harbor·SeaweedFS에 올리고 로컬 Kubernetes까지 배포하는 순서는 [로컬 통합 테스트 3-1절](../../docs/wiki/03-conventions/local-e2e.md#실제-파이프라인으로-개발-배포부터-승격까지)에 있습니다.
 
 4. 진행 상황을 확인합니다. `QUEUED` → `IN_PROGRESS` → `SUCCEEDED`로 바뀌고, 끝나면 단계별 결과가 채워집니다. 처음 빌드는 Gradle·npm 캐시를 채우느라 몇 분 걸립니다. 플랫폼 로그에는 `Jenkins 파이프라인 완료 requestId=... result=SUCCESS`가 남고, 앱의 개발 배포 이미지(`app.develop_image_name`)가 `gscode-local/apps/<앱 Job>@sha256:…`로 바뀝니다. `IMAGE_REGISTRY`를 비워 두면 이미지는 로컬 Docker에만 만들어집니다.
 
