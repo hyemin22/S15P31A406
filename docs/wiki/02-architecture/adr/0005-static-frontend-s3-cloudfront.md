@@ -1,6 +1,6 @@
 # 0005. 사용자 앱의 프론트엔드를 OCI 아티팩트로 보관하고 S3·CloudFront로 배포한다
 
-- 상태: 일부 대체됨(→ [0013](0015-envoy-gateway-nginx-static-gateway.md))
+- 상태: 일부 대체됨(→ [0015](0015-envoy-gateway-nginx-static-gateway.md))
 - 날짜: 2026-10-19
 - 결정자: 가드레일·배포 담당 (팀 합의 필요)
 - 관련: 표준 템플릿(S15P31A406-34), 템플릿 배포 설정(#35), 공통 모듈(#36), [ADR-0002](0002-eks-based-deployment.md)
