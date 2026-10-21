@@ -36,12 +36,12 @@ npm run dev          # http://localhost:5173
 ```text
 src/
 ├── __tests__/      # 단위 테스트
-├── api/            # API 호출 함수와 응답 타입 (백엔드 구현 전까지 표본 데이터 반환)
+├── api/            # API 호출 함수와 응답 타입 (service.ts는 백엔드 구현 전까지 표본 데이터 반환)
 ├── assets/main.css # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
 ├── components/
 │   ├── ui/         # shadcn-vue 컴포넌트 (CLI로 추가: npx shadcn-vue@latest add <이름>)
 │   ├── layout/     # 공통 레이아웃 (헤더, 왼쪽 메뉴)
-│   └── common/     # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목)
+│   └── common/     # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목, 처리 이력 타임라인)
 ├── lib/            # cn() 클래스 병합, 숫자·날짜 포맷
 ├── router/         # Vue Router 설정
 ├── stores/         # Pinia 스토어 (useXxxStore, 필요할 때 추가)

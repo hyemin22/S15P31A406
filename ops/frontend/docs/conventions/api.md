@@ -7,7 +7,7 @@
 
 - **API 호출은 `src/api/`에만 둡니다.** view·컴포넌트·스토어는 `api/`의 함수를 부르고, HTTP 호출 코드를 직접 쓰지 않습니다. 호출 방식이 바뀌어도 `api/`만 고치면 되게 하기 위해서입니다.
 - **HTTP 호출은 `api/client.ts`의 `request`·`requestNoContent`로 합니다.** 라이브러리 없이 `fetch`를 감싼 함수이고, 오류 응답을 `ApiError`로 바꿔서 던집니다(§3). HTTP 클라이언트 라이브러리를 추가하려면 ADR이 필요합니다(루트 AGENTS.md의 기술 스택 규칙).
-- **파일은 API 명세의 분류를 따릅니다.** 예: 운영 관리(OPS-*)는 `api/service.ts`, 비활성 서비스 정리(LC-*)는 `api/lifecycle.ts`, 알림(NOTI-*)은 `api/notification.ts`.
+- **파일은 API 명세의 분류를 따릅니다.** 예: 운영 관리(OPS-*)는 `api/service.ts`, 비활성 서비스 정리(LC-*)와 정리 작업·처리 이력(OPS-06·07·11, API 명세서의 정리 API)은 `api/lifecycle.ts`, 알림(NOTI-*)은 `api/notification.ts`.
 - **함수 하나가 API 하나에 대응합니다.** 함수 위 JSDoc에 API ID를 적습니다.
 
 ```ts
@@ -65,7 +65,7 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 - 되돌리기 어려운 동작(서비스 중지, 보관)은 shadcn-vue `AlertDialog`로 한 번 더 확인받습니다. 확인 문구에 대상 서비스 이름과 결과(예: 백업 후 중지)를 적습니다.
 - 요청을 보내는 동안 버튼을 비활성화해 같은 요청이 두 번 가지 않게 합니다.
 - 성공하면 결과를 알리고 대상 데이터를 다시 불러옵니다. 응답을 보고 화면 값을 직접 고쳐 맞추지 않습니다.
-- **중지·재시작·보관·복구는 비동기(202)입니다.** 202는 "시작됨"이지 완료가 아닙니다. "진행 중"을 보여 주고, OPS-10의 `currentOperation`이 `null`이 될 때까지 5초 간격으로 다시 불러온 뒤 `lastOperation`으로 성공·실패를 알립니다.
+- **중지·재시작·보관·복구는 비동기(202)입니다.** 202는 "시작됨"이지 완료가 아닙니다. "진행 중"을 보여 주고, OPS-10의 `currentOperation`이 `null`이 될 때까지 5초 간격으로 다시 불러온 뒤 `lastOperation`으로 성공·실패를 알립니다. OPS-10이 생기기 전까지는 처리 이력(OPS-11)의 가장 최근 기록이 `*_STARTED`인 동안 다시 불러오고, 마지막 기록(성공·`*_FAILED`)으로 알립니다(`composables/useLifecycleEvents.ts`).
 
 ---
 
@@ -79,4 +79,4 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 ## 미결 사항
 
 - **인증 토큰 전달과 401 처리**: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다. 그전까지 로컬에서는 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
-- **알림(토스트) 컴포넌트**: 상태 변경 API를 처음 연동할 때 정합니다.
+- **알림(토스트) 컴포넌트**: 아직 정하지 않았습니다. 처음 연동한 상태 변경 API(OPS-06 수동 중지)는 화면 위쪽 문장(`role="status"`, 실패는 `role="alert"`)으로 알립니다. 토스트를 정하면 이 자리를 바꿉니다.
