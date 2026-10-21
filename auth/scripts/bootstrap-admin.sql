@@ -23,4 +23,5 @@ BEGIN
     UPDATE member SET role = 'ADMIN' WHERE member_id = target.member_id;
 END;
 $$;
+SELECT pg_notify('gscode_access_changed', 'members');
 COMMIT;

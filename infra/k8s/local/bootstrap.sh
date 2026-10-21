@@ -263,5 +263,5 @@ log "완료"
 cat <<EOF
 Harbor    $HARBOR_URL (admin / .env의 HARBOR_ADMIN_PASSWORD)
 Argo CD   http://localhost:18085 (admin / kubectl -n argocd get secret argocd-initial-admin-secret)
-앱 주소    http://<도메인>.gscode.localhost, http://<도메인>-dev.gscode.localhost
+앱 주소    http://<도메인>.gscode.localhost, http://<도메인>.dev.gscode.localhost
 EOF

@@ -1,0 +1,40 @@
+# 기존 NetworkPolicy는 허용 규칙이 합쳐집니다. 앱을 외부에 여는 기존 정책·Service가 없어야 합니다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: apps-only-through-envoy
+  namespace: gscode-apps
+spec:
+  podSelector:
+    matchLabels:
+      gscode.io/protected-app: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gscode-gateway
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gscode
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: auth-only-through-envoy
+  namespace: gscode-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: auth
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gscode-gateway
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gscode
+      ports:
+        - { protocol: TCP, port: 8080 }

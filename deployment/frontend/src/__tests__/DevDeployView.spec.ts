@@ -23,7 +23,7 @@ const PROJECT: ProjectDetail = {
   dataSources: [],
   repoUrl: 'gscode/sales-dashboard',
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
-  devServiceUrl: 'https://sales-dashboard-dev.gscode.co.kr',
+  devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: null,
   developImageName: null,
 }
@@ -139,7 +139,7 @@ describe('DevDeployView', () => {
     )
     expect(wrapper.text()).toContain('확인용 배포를 시작했습니다')
     expect(wrapper.text()).toContain('배포 ID 3-5f0c2a7e')
-    expect(wrapper.find('a[href="https://sales-dashboard-dev.gscode.co.kr"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
   })
 
   it('공개 심사 중이라 거절되면(ERR-DEP-08) 서버 메시지를 보여준다', async () => {

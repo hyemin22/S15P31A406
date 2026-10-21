@@ -23,7 +23,7 @@ compose.yml (저장소 루트)
 Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   ├ harbor                 localhost:18084    ECR 대신. 프로젝트 apps(공개), 로봇 계정 robot-gscode
   ├ argo-cd                localhost:18085    배포 정의 저장소를 클러스터에 반영
-  ├ envoy-gateway          localhost:80       모든 앱 요청의 입구. <도메인>.gscode.localhost, <도메인>-dev.gscode.localhost
+  ├ envoy-gateway          localhost:80       모든 앱 요청의 입구. <도메인>.gscode.localhost, <도메인>.dev.gscode.localhost
   └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공
 
 호스트에서 실행
@@ -136,7 +136,7 @@ docker compose up -d --build
 | Amazon EKS | Docker Desktop Kubernetes (컨텍스트 `docker-desktop`) | |
 | Amazon ECR | Harbor (클러스터 안) | 화면 `http://localhost:18084`, 컨테이너·노드·pod는 `host.docker.internal:18084` |
 | Amazon S3 | SeaweedFS (루트 compose) | 호스트 `http://127.0.0.1:18333`, 컨테이너·pod는 `http://host.docker.internal:18333` |
-| ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80번 포트로 열림) | `http://<도메인>.gscode.localhost`, `http://<도메인>-dev.gscode.localhost` |
+| ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80번 포트로 열림) | `http://<도메인>.gscode.localhost`, `http://<도메인>.dev.gscode.localhost` |
 | Argo CD | Argo CD | `http://localhost:18085` |
 
 1. Docker Desktop 설정에서 Kubernetes를 켭니다. 메모리는 Docker Desktop에 8GB 이상을 줍니다(Harbor·Argo CD가 약 2GB를 씁니다).
@@ -202,7 +202,7 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 | 승인 | 승인 뒤 약 4초 만에 공개 주소 200 |
 | 승격 뒤 다시 개발 배포(정적 앱) | 요청부터 성공까지 55초. Push 6초 뒤 `Deploy Dev` 성공, 공개 주소는 이전 release 유지 |
 
-- 프로젝트 상세의 `serviceUrl`, `devServiceUrl`은 아직 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다. 로컬에서는 `http://<도메인>.gscode.localhost`, `http://<도메인>-dev.gscode.localhost`로 엽니다.
+- 프로젝트 상세의 `serviceUrl`, `devServiceUrl`은 아직 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다. 로컬에서는 `http://<도메인>.gscode.localhost`, `http://<도메인>.dev.gscode.localhost`로 엽니다.
 - 처음 빌드는 BuildKit 컨테이너 빌더(`gscode-insecure-registry`)와 빌드 도구 이미지를 받느라 더 걸립니다.
 
 ### 샘플로 배포 확인하기
@@ -241,7 +241,7 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
    docker compose exec -T postgres psql -U gscode -d gscode -c "INSERT INTO app (app_id, name, type, category, owner_id, template_id, domain) VALUES (902, '웹훅 확인 샘플', 'FE_BE', 'ETC', 1, 1, 'sample-api') ON CONFLICT (app_id) DO NOTHING;"
    ```
 
-2. 산출물을 올리고 웹훅을 보냅니다. 플랫폼이 `apps/sample-api-902/`에 커밋하고, 30초 안팎이면 `http://sample-api-dev.gscode.localhost`가 열립니다.
+2. 산출물을 올리고 웹훅을 보냅니다. 플랫폼이 `apps/sample-api-902/`에 커밋하고, 30초 안팎이면 `http://sample-api.dev.gscode.localhost`가 열립니다.
 
    ```sh
    bash infra/k8s/local/publish-sample.sh container --webhook
@@ -385,7 +385,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 5432에 다른 Postgres가 뜸 | 배포·운영을 실행할 때 모듈 compose가 동작 | 실행 명령에 `--spring.docker.compose.enabled=false` 확인 |
 | 앱 pod가 `ImagePullBackOff`, 이벤트에 `registry-mirror:1273` | Kubernetes를 초기화해 노드의 Harbor 설정이 사라짐 | `bash infra/k8s/local/bootstrap.sh`를 다시 실행하고 `bash infra/k8s/local/check-harbor.sh`로 확인([자세히](local-k8s-harbor.md)) |
 | 앱 주소가 열리지 않음 | 80번 포트를 다른 프로그램이 씀, Envoy Gateway가 뜨지 않음 | `netstat -ano \| grep ':80 '` 확인, `kubectl --context docker-desktop -n envoy-gateway-system get pods` |
-| `*.gscode.localhost`를 찾지 못함 | 오래된 브라우저·도구가 `*.localhost`를 풀지 못함 | `curl -H 'Host: <도메인>-dev.gscode.localhost' http://localhost/`처럼 Host 헤더로 확인 |
+| `*.gscode.localhost`를 찾지 못함 | 오래된 브라우저·도구가 `*.localhost`를 풀지 못함 | `curl -H 'Host: <도메인>.dev.gscode.localhost' http://localhost/`처럼 Host 헤더로 확인 |
 | 커밋했는데 앱 주소가 404 | Argo CD가 아직 저장소를 다시 읽지 않음, 루트 Application이 다른 브랜치를 봄 | 1분 기다리거나 Argo CD 화면에서 Refresh. `.env`의 `DEPLOY_REPO_BRANCH`와 `kubectl --context docker-desktop -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.targetRevision}'` 비교 |
 | 루트 Application이 `Unknown`, `repository not found` | Deploy Token이 없거나 만료됨 | 새 Deploy Token을 `.env`에 넣고 `bootstrap.sh` 다시 실행 |
 

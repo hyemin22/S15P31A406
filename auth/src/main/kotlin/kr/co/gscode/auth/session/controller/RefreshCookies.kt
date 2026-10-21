@@ -2,7 +2,9 @@ package kr.co.gscode.auth.session.controller
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import kr.co.gscode.auth.appaccess.controller.BrowserCookies
 import kr.co.gscode.auth.session.config.AuthProperties
+import kr.co.gscode.auth.session.service.BrowserLoginGrant
 import kr.co.gscode.auth.session.service.RefreshGrant
 import org.springframework.http.ResponseCookie
 import org.springframework.security.authentication.BadCredentialsException
@@ -14,6 +16,7 @@ import java.time.Duration
 class RefreshCookies(
     private val properties: AuthProperties,
     private val clock: Clock,
+    private val browsers: BrowserCookies,
 ) {
     private val name get() = if (properties.secureCookie) SECURE_NAME else NAME
 
@@ -34,10 +37,23 @@ class RefreshCookies(
                 Duration.between(clock.instant(), grant.expiresAt).coerceAtLeast(Duration.ZERO),
             ),
         )
+        grant.browserToken?.let { browsers.set(response, it, grant.expiresAt) }
+    }
+
+    fun set(
+        response: HttpServletResponse,
+        grant: BrowserLoginGrant,
+    ) {
+        if (grant.refresh != null) {
+            set(response, grant.refresh)
+        } else {
+            browsers.set(response, grant.browserToken, grant.expiresAt)
+        }
     }
 
     fun clear(response: HttpServletResponse) {
         response.addHeader("Set-Cookie", cookie("", Duration.ZERO))
+        browsers.clear(response)
     }
 
     private fun cookie(

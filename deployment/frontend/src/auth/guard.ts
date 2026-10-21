@@ -12,6 +12,7 @@ export async function checkAccess(
   session: ReturnType<typeof createSession>,
   to: Pick<RouteLocationNormalized, 'name' | 'meta'>,
 ) {
+  if (to.meta.publicError) return true
   await session.ensure()
   if (to.meta.requiresAuth && !session.info.value) return { name: 'auth', replace: true }
   if (!hasRequiredRole(session.info.value?.roles ?? [], to.meta)) {

@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 
 class ServiceDomainRuleTest {
     @ParameterizedTest
-    @ValueSource(strings = ["abc", "oil-stock", "a1b2", "sales-2026", "a23456789012345678901234567890"])
+    @ValueSource(strings = ["abc", "oil-stock", "a1b2", "sales-2026", "oil-dev", "sales-report-dev", "a23456789012345678901234567890"])
     fun `규칙에 맞는 도메인은 쓸 수 있다`(domain: String) {
         assertNull(ServiceDomainRule.check(domain))
     }
@@ -32,8 +32,8 @@ class ServiceDomainRuleTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["auth", "admin", "www", "api", "mcp", "oil-dev", "sales-report-dev"])
-    fun `플랫폼이 쓰는 이름이나 -dev로 끝나는 도메인은 RESERVED다`(domain: String) {
+    @ValueSource(strings = ["auth", "admin", "www", "api", "mcp", "dev"])
+    fun `플랫폼과 개발 주소 영역이 쓰는 이름은 RESERVED다`(domain: String) {
         assertEquals(DomainProblem.RESERVED, ServiceDomainRule.check(domain))
     }
 }

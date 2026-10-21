@@ -1,0 +1,5 @@
+apiVersion: v2
+name: app-access
+description: 앱 주소 라우팅과 GSCode 외부 인증 연결 (S15P31A406-146)
+type: application
+version: 0.1.0

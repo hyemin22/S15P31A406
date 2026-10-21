@@ -1,0 +1,17 @@
+# 앱별 release에서 반드시 설정합니다.
+domain: ""
+baseDomain: gscode.co.kr
+# 비워 두면 https://{baseDomain}으로 복귀합니다. 로컬은 HTTPS 플랫폼 origin을 지정합니다.
+platformOrigin: ""
+backend:
+  name: ""
+  port: 8080
+# development 또는 public. 실제 허용 여부는 인증 서버가 DB로 판정합니다.
+environment: development
+gateway:
+  name: gscode
+  namespace: gscode-gateway
+auth:
+  name: auth
+  namespace: gscode-platform
+  port: 8080

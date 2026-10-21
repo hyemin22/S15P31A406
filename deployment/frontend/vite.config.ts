@@ -1,17 +1,61 @@
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync } from 'node:fs'
 
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
+
+// 개발 서버에서 실제 인증 오류 응답의 정적 HTML을 확인합니다. 운영 빌드에는 경로를 만들지 않습니다.
+function errorPagePreview(): Plugin {
+  return {
+    name: 'gscode-error-page-preview',
+    configureServer(server) {
+      server.middlewares.use('/__error-pages', (request, response, next) => {
+        const match = request.url?.match(
+          /^\/(400|401|403|404|409|429|500|502|503|504)\/?(?:\?.*)?$/,
+        )
+        if (!match) return next()
+        try {
+          const directory = new URL('../../auth/src/main/resources/app-errors/', import.meta.url)
+          const css = readFileSync(new URL('error.css', directory), 'utf8')
+          const page = readFileSync(new URL(match[1] + '.html', directory), 'utf8')
+          response.statusCode = Number(match[1])
+          response.setHeader('Content-Type', 'text/html;charset=UTF-8')
+          response.setHeader('Cache-Control', 'no-store')
+          response.setHeader('Referrer-Policy', 'no-referrer')
+          response.setHeader(
+            'Content-Security-Policy',
+            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          )
+          response.end(
+            page.replace('__GSCODE_ERROR_CSS__', css).replaceAll('__GSCODE_HOME_URL__', '/'),
+          )
+        } catch (error) {
+          next(error)
+        }
+      })
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), 'LOCAL_TLS_')
   const authHttps = command === 'serve' && mode === 'https'
   return {
-    plugins: [vue(), vueDevTools(), tailwindcss()],
+    // 실행 중인 개발 서버의 의존성 캐시를 빌드·테스트 작업이 덮어쓰지 않게 분리합니다.
+    cacheDir: fileURLToPath(
+      new URL(
+        command === 'build'
+          ? './node_modules/.vite-build'
+          : mode === 'test'
+            ? './node_modules/.vite-test'
+            : './node_modules/.vite-dev',
+        import.meta.url,
+      ),
+    ),
+    plugins: [vue(), vueDevTools(), tailwindcss(), errorPagePreview()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

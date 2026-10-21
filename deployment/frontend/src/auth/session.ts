@@ -1,5 +1,8 @@
 import { ref } from 'vue'
 
+const AUTH_CONFIGURATION_ERROR =
+  '인증 서버 연결 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'
+
 export interface LoginInfo {
   memberId: string
   name: string
@@ -32,16 +35,19 @@ export function createSession(baseUrl: string) {
   const error = ref('')
   const notice = ref('')
   const initialized = ref(false)
-  // Access JWT는 메모리에만 보관합니다. Refresh 쿠키는 브라우저가 관리합니다.
+  // Access JWT는 메모리에만 보관합니다. 호스트 전용 브라우저 쿠키는 브라우저가 관리합니다.
   let accessToken: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: Promise<void> | undefined
+  let synchronization: Promise<void> | undefined
   let disposed = false
-  let generation = 0
+  let epoch = 0
+  let checkedAt = 0
   const channel =
     typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('gscode-auth')
 
   function clear() {
+    epoch += 1
     clearTimeout(timer)
     accessToken = null
     info.value = null
@@ -49,25 +55,57 @@ export function createSession(baseUrl: string) {
 
   channel?.addEventListener('message', (event) => {
     if (event.data === 'logout') {
-      generation++
       clear()
       initialized.value = true
       notice.value = '다른 탭에서 로그아웃했습니다.'
     } else if (event.data === 'login') {
-      void synchronizeLogin()
+      synchronizeLogin()
     }
   })
 
-  function endpoint(path: string) {
-    const url = new URL(baseUrl)
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-      throw new Error('HTTPS 인증 서버 주소를 설정해 주세요.')
+  function synchronizeLogin() {
+    const previous = synchronization ?? pending ?? Promise.resolve()
+    const revision = ++epoch
+    clearTimeout(timer)
+    accessToken = null
+    initialized.value = false
+    // 확인 중에는 화면의 사용자 정보를 유지하고, API는 최신 인증 복원을 기다립니다.
+    const next = previous
+      .then(() => {
+        if (!disposed && revision === epoch) return restore(false)
+      })
+      .finally(() => {
+        if (synchronization === next) synchronization = undefined
+      })
+    synchronization = next
+  }
+
+  function authOrigin() {
+    try {
+      const url = new URL(baseUrl)
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+        throw new Error(AUTH_CONFIGURATION_ERROR)
+      }
+      return url.origin
+    } catch {
+      throw new Error(AUTH_CONFIGURATION_ERROR)
     }
-    return `${url.origin}/api/v1/auth/${path}`
+  }
+
+  function endpoint(path: string) {
+    return `${authOrigin()}/api/v1/auth/${path}`
+  }
+
+  async function authRequest(url: string, options: RequestInit) {
+    try {
+      return await fetch(url, options)
+    } catch {
+      throw new Error('인증 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    }
   }
 
   async function post(path: string) {
-    return fetch(endpoint(path), {
+    return authRequest(endpoint(path), {
       method: 'POST',
       credentials: 'include',
       headers: { 'X-CSRF-Protection': '1' },
@@ -84,51 +122,53 @@ export function createSession(baseUrl: string) {
     )
   }
 
-  // 동일 출처의 여러 탭이 하나의 Refresh 쿠키를 동시에 사용하지 않도록 직렬화합니다.
+  // 브라우저 세션은 회전하지 않아 서로 다른 출처의 탭도 안전하게 액세스 토큰을 발급받습니다.
   async function serialize(action: () => Promise<void>) {
-    if (!navigator.locks) throw new Error('최신 Chrome 또는 Edge의 HTTPS 환경에서 접속해 주세요.')
-    await navigator.locks.request('gscode-refresh-cookie', action)
+    if (navigator.locks) await navigator.locks.request('gscode-browser-session', action)
+    else await action()
   }
 
-  async function synchronizeLogin() {
-    const version = ++generation
-    initialized.value = false
-    await pending
-    if (disposed || generation !== version) return
-    // 다른 탭이 보낸 알림에는 재전파하지 않아 갱신 알림이 반복되지 않게 합니다.
-    await restore(false)
-  }
-
-  function restore(broadcastLogin = true): Promise<void> {
+  function restore(notify = true): Promise<void> {
     if (pending) return pending
-    const version = generation
-    const isCurrent = () => !disposed && generation === version
     busy.value = true
     error.value = ''
+    const startedAt = epoch
+    const previousMember = info.value?.memberId
     pending = serialize(async () => {
-      if (!isCurrent()) return
-      const response = await post('refresh')
-      if (!isCurrent()) return
+      if (disposed || startedAt !== epoch) return
+      const response = await post('browser-token')
+      if (disposed || startedAt !== epoch) return
+      checkedAt = Date.now()
       if (response.status === 401) {
         const wasLoggedIn = info.value !== null
         clear()
-        if (wasLoggedIn) notice.value = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
+        if (wasLoggedIn) {
+          notice.value = '로그인이 만료되었습니다. 다시 로그인해 주세요.'
+        }
+        channel?.postMessage('logout')
         return
       }
       if (!response.ok)
         throw new Error('로그인 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.')
       const body = await response.json()
-      if (!isCurrent()) return
+      if (disposed || startedAt !== epoch) return
       if (typeof body.data?.accessToken !== 'string')
         throw new Error('인증 응답을 확인할 수 없습니다.')
       const nextInfo = readInfo(body.data.accessToken)
       if (nextInfo.expiresAt <= Date.now()) throw new Error('로그인이 만료되었습니다.')
-      const profileResponse = await fetch(`${new URL(baseUrl).origin}/api/v1/users/me`, {
+      const profileResponse = await authRequest(`${authOrigin()}/api/v1/users/me`, {
         headers: { Authorization: `Bearer ${body.data.accessToken}` },
         credentials: 'omit',
         cache: 'no-store',
         signal: AbortSignal.timeout(12000),
       })
+      if (disposed || startedAt !== epoch) return
+      if (profileResponse.status === 401) {
+        clear()
+        channel?.postMessage('logout')
+        notice.value = '로그인 상태가 변경되었습니다. 다시 로그인해 주세요.'
+        return
+      }
       if (!profileResponse.ok)
         throw new Error('본인 정보를 불러오지 못했습니다. 다시 로그인해 주세요.')
       const profile = (await profileResponse.json()).data
@@ -139,21 +179,20 @@ export function createSession(baseUrl: string) {
         typeof profile?.role !== 'string'
       )
         throw new Error('본인 정보 응답을 확인할 수 없습니다.')
-      if (!isCurrent()) return
-      const changedLogin = !info.value || info.value.memberId !== nextInfo.memberId
+      if (disposed || startedAt !== epoch) return
       accessToken = body.data.accessToken
       info.value = { ...nextInfo, name: profile.name, email: profile.email, roles: [profile.role] }
       notice.value = ''
       schedule()
-      if (broadcastLogin && changedLogin) channel?.postMessage('login')
+      if (notify && previousMember !== nextInfo.memberId) channel?.postMessage('login')
     })
       .catch((cause: unknown) => {
-        if (!isCurrent()) return
+        if (disposed || startedAt !== epoch) return
         clear()
         error.value = cause instanceof Error ? cause.message : '인증 서버에 연결하지 못했습니다.'
       })
       .finally(() => {
-        if (isCurrent()) initialized.value = true
+        initialized.value = true
         busy.value = false
         pending = undefined
       })
@@ -164,7 +203,7 @@ export function createSession(baseUrl: string) {
     try {
       window.location.assign(endpoint('sso/login'))
     } catch {
-      error.value = 'VITE_AUTH_BASE_URL에 HTTPS 인증 서버 주소를 설정해 주세요.'
+      error.value = AUTH_CONFIGURATION_ERROR
     }
   }
 
@@ -177,9 +216,7 @@ export function createSession(baseUrl: string) {
       await serialize(async () => {
         const response = await post('logout')
         if (response.status !== 204) throw new Error('로그아웃하지 못했습니다. 다시 시도해 주세요.')
-        generation++
         clear()
-        initialized.value = true
         channel?.postMessage('logout')
         notice.value = '안전하게 로그아웃했습니다.'
       })
@@ -191,6 +228,13 @@ export function createSession(baseUrl: string) {
     }
   }
 
+  function recheck() {
+    if (!disposed && document.visibilityState === 'visible' && Date.now() - checkedAt > 30000)
+      void restore()
+  }
+  window.addEventListener('focus', recheck)
+  document.addEventListener('visibilitychange', recheck)
+
   return {
     info,
     busy,
@@ -199,13 +243,13 @@ export function createSession(baseUrl: string) {
     initialized,
     restore,
     ensure: async () => {
+      while (synchronization) await synchronization
       if (pending) await pending
       if (!initialized.value || (info.value && info.value.expiresAt <= Date.now() + 30000)) {
         await restore()
       }
     },
     invalidate: () => {
-      generation++
       clear()
       initialized.value = true
       notice.value = '로그인 상태가 변경되었습니다. 다시 로그인해 주세요.'
@@ -216,9 +260,10 @@ export function createSession(baseUrl: string) {
     getAccessToken: () => accessToken,
     dispose: () => {
       disposed = true
-      generation++
       clear()
       channel?.close()
+      window.removeEventListener('focus', recheck)
+      document.removeEventListener('visibilitychange', recheck)
     },
   }
 }

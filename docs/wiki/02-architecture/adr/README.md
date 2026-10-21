@@ -29,3 +29,4 @@
 | [0013](0013-ci-disposable-build-containers.md) | 표준 파이프라인은 사용자 코드를 단계마다 일회용 컨테이너에서 실행한다 | 💬 제안 |
 | [0014](0014-gitops-deploy-repo-argocd.md) | 배포 정의 저장소에 플랫폼이 커밋하고, Argo CD가 반영한다 | 💬 제안 |
 | [0015](0015-envoy-gateway-nginx-static-gateway.md) | 앱 요청은 Envoy Gateway가 인증 서버로 확인하고, 정적 앱은 Nginx 정적 게이트웨이가 S3에서 제공한다 | 💬 제안 |
+| [0016](0016-app-host-authentication-envoy.md) | 앱 주소는 Envoy 외부 인증과 호스트 전용 브라우저 세션으로 보호한다 | 💬 제안 |

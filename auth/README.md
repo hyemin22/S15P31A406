@@ -21,9 +21,10 @@ Azure AD SAML 응답을 검증한 뒤 플랫폼 로그인 세션을 생성합니
 | 요청 | 인증 | 동작 |
 | --- | --- | --- |
 | GET /api/v1/auth/sso/login | 없음 | SAML 활성 시 /saml2/authenticate/azure로 이동, 미설정 시 503 |
-| POST /api/v1/auth/sso/acs | 서명된 SAML + 시작 요청 세션 | 로그인 후 리프레시 쿠키 설정, 고정된 프론트 콜백으로 302 |
+| POST /api/v1/auth/sso/acs | 서명된 SAML + 시작 요청 세션 | 로그인 후 리프레시·브라우저 쿠키 설정, 플랫폼 콜백 또는 검증된 앱 복귀 흐름으로 302 |
+| POST /api/v1/auth/browser-token | 중앙 브라우저 쿠키 + CSRF 검사 | 회전 없이 액세스 JWT JSON 반환 |
 | POST /api/v1/auth/refresh | 리프레시 쿠키 + CSRF 검사 | 액세스 JWT JSON 반환, 리프레시 쿠키 교체 |
-| POST /api/v1/auth/logout | 리프레시 쿠키 + CSRF 검사 | 플랫폼 세션 폐기, 쿠키 삭제, 204 |
+| POST /api/v1/auth/logout | 브라우저/리프레시 쿠키 + CSRF 검사 | 플랫폼 세션 폐기, 쿠키 삭제, 204 |
 | GET /actuator/health | 없음 | 헬스체크 |
 | GET /api/v1/users/me | Authorization: Bearer | 활성 세션의 본인 회원 ID·이름·이메일·사번·역할 조회, 캐시 금지 |
 | 그 외 API | Authorization: Bearer | JWT + Redis 세션·블랙리스트 검증 |
@@ -35,24 +36,23 @@ Azure AD SAML 응답을 검증한 뒤 플랫폼 로그인 세션을 생성합니
 ```
 
 1. 로그인 버튼은 로그인 시작 URL로 브라우저를 이동시킵니다.
-2. ACS는 토큰을 URL에 넣지 않습니다. 리프레시 쿠키만 설정하고 AUTH_SUCCESS_URL로 이동합니다.
-3. 콜백 화면은 갱신 API를 호출해 액세스 토큰을 메모리에 보관합니다.
+2. ACS는 리프레시·브라우저 쿠키를 설정합니다. 플랫폼 로그인은 AUTH_SUCCESS_URL로, 앱 로그인은 검증한 일회용 인계 코드로 원래 앱에 복귀합니다. 액세스·브라우저 토큰은 URL에 넣지 않습니다.
+3. 콜백 화면은 browser-token API를 호출해 액세스 토큰을 메모리에 보관합니다.
 4. 일반 API에는 Bearer 헤더를 사용합니다. 쿠키의 액세스 토큰은 인증하지 않습니다.
 5. 새로고침 또는 만료 시 갱신을 실행합니다. 갱신 요청에는 오래된 Bearer 헤더를 붙이지 않습니다.
 6. 갱신 실패 시 재시도를 중단하고 로그인 화면으로 이동합니다.
 
 ```typescript
-const response = await fetch(authBaseUrl + '/api/v1/auth/refresh', {
+const response = await fetch(authBaseUrl + '/api/v1/auth/browser-token', {
   method: 'POST',
   credentials: 'include',
   headers: { 'X-CSRF-Protection': '1' },
 })
 ```
 
-Origin은 브라우저가 설정합니다. refresh/logout은 Origin이 없거나 허용 목록과 다르거나 X-CSRF-Protection이 1이 아니면 403입니다.
+Origin은 브라우저가 설정합니다. browser-token/refresh/logout은 Origin이 없거나 허용 목록과 다르거나 X-CSRF-Protection이 1이 아니면 403입니다.
 이 헤더는 비밀값이 아니라 비단순 요청을 만들어 CORS 사전 검사를 강제하는 용도입니다.
-프론트에서 갱신을 직렬화해야 합니다. 여러 탭에서도 한 쿠키를 공유하므로 조정이 필요합니다.
-같은 토큰을 동시에 재사용하거나 응답 유실 뒤 옛 토큰으로 재시도하면 세션이 폐기되어 재로그인이 필요합니다.
+플랫폼 브라우저는 회전하지 않는 호스트 전용 브라우저 세션으로 액세스 토큰을 받으므로 다른 출처의 탭과도 회전 충돌이 없습니다. 기존 Refresh API를 사용하는 클라이언트는 여전히 직렬화해야 하며 옛 세대 재사용 시 세션이 폐기됩니다.
 
 운영 쿠키는 __Host-gscode_refresh, Path=/, HttpOnly, Secure, SameSite=Strict이며 Domain을 지정하지 않습니다. __Host- 제약으로 다른 하위 도메인이 같은 이름의 부모 도메인 쿠키를 심는 것을 방지합니다. 인증 호스트의 모든 경로에 전송되지만 서버는 refresh/logout에서만 인증에 사용합니다.
 운영 프론트와 인증 서버는 같은 HTTPS 사이트의 하위 도메인 구성을 전제로 합니다. 서로 다른 사이트에서 쿠키를 쓰는 구성은 별도 검토가 필요합니다.
@@ -184,3 +184,20 @@ SAML 로그인 요청의 임시 HttpSession 공유는 이번 Redis 저장과 별
 ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorization` 메서드 보안을 제공합니다. DB 역할 UPDATE 후 커밋 전에 Redis epoch를 교체해 해당 회원의 기존 플랫폼 세션을 모두 무효화합니다. 로그인·갱신은 공유 잠금, 역할 변경은 배타 잠금으로 직렬화하며 DB에 인증 버전은 저장하지 않습니다. 역할 변경 이력은 저장하지 않습니다. 기존 블랙리스트는 유지합니다.
 
 배포 전 스키마 적용 및 재로그인이 필요합니다. 기존 인증 버전 컬럼은 [remove-db-auth-version.sql](scripts/remove-db-auth-version.sql)을 수동 적용해 제거합니다. 최초 관리자 지정은 인증 트래픽 차단 상태에서 SQL 실행과 대상 Redis epoch 삭제를 함께 수행해야 합니다. 기존 설치의 역할 변경 이력 테이블은 모든 인증 인스턴스를 새 코드로 전환한 뒤 [remove-role-history.sql](scripts/remove-role-history.sql)을 수동 적용해 삭제합니다. API 사용법, 최초 ADMIN 설정, 다른 모듈 적용 범위는 [권한 개발 가이드](../docs/wiki/03-conventions/authorization-development.md)를 참고합니다.
+
+## 앱 URL 인증 (146번)
+
+도메인별 Redis 우선 권한 검사, 앱 직접 접속과 SSO 복귀, 탭별 일회용 코드와 로그인 세션 폐기를 구현합니다. 앱·회원 캐시가 있으면 요청당 DB 조회는 0회이며, 캐시 미스에서는 앱·회원별 한 번만 조회합니다.
+설정·경로는 [API 명세](../docs/wiki/02-architecture/api-spec.md#앱-url-인증-계약-s15p31a406-146), 배포는 [Gateway 차트](../infra/helm/app-access/README.md), 설계와 정합성 한계는 [ADR 0016](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md)를 참고합니다.
+
+전환 시 중앙 브라우저 쿠키가 없는 기존 로그인은 재로그인이 필요합니다. DB 테이블·컬럼 변경은 없습니다. 앱 인증은 AUTH_APP_ACCESS_ENABLED=true와 Gateway 정책을 함께 적용해야 동작합니다.
+
+검증 명령: 루트에서 ./gradlew :auth:test :auth:ktlintCheck, deployment/frontend에서 npx vitest run 및 npm run build. AppAccessIntegrationTests와 기존 저장소 통합 테스트에는 Docker가 필요합니다. SamlBrowserFlowTests는 저장소를 대체하고 실제 SAML 서명·필터를 검증합니다.
+
+권한 캐시 기본값은 정상 30초·미등록 5초·주기 갱신 10초입니다. 변경 시 무효화와 알림 수신, 유실 시 TTL 보정 및 운영 쓰기 계약은 [ADR 0016의 캐시 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)을 따릅니다. 역할 변경 API는 Redis epoch를 교체해 기존 세션을 즉시 차단합니다. 별도 SQL로 바꾼 회원 상태나 앱 변경의 캐시 반영은 알림·주기 갱신·TTL로 보정하며, 로그아웃은 Redis 로그인 세션을 즉시 폐기합니다. Cache 테스트는 실제 DB 미조회·동시 무효화·커밋/롤백·리스너 재연결을 검증합니다. Redis Lua·PostgreSQL 알림 통합 테스트는 Docker가 필요합니다.
+
+최근 사용 목록은 같은 앱·회원 항목당 30초에 한 번만 기록합니다. 여러 인증 서버의 동시 요청도 Lua에서 합치며, 생략한 기록은 목록 TTL 연장·정리도 수행하지 않습니다. 사용 시각은 갱신 대상 선정용 근삿값이며 권한 캐시 TTL이나 로그인 세션 만료를 연장하지 않습니다.
+
+SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를 다시 발급하지 않습니다. BrowserLoginConcurrencyTests는 기존 Refresh API 회전과 경합해도 쿠키 덮어쓰기나 세션 폐기가 발생하지 않는지 검증합니다. OPTIONS도 명시적으로 권한 검사를 거칩니다.
+
+앱 접근 에러는 공통 Vue 화면에서 생성한 정적 HTML로 응답합니다. 수정 후 deployment/frontend에서 npm run build:error-pages로 인증 서버 리소스도 갱신하며, npm run check:error-pages로 누락을 확인합니다. 로컬 Vue 화면은 /errors/403, 실제 정적 HTTP 응답은 /__error-pages/403에서 확인합니다(프론트 개발 서버 전용). 생성물·문구·검증 계약은 [ADR 0016의 공통 에러 화면 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#공통-에러-화면-146번)을 따릅니다.

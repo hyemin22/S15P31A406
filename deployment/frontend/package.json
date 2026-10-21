@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:https": "vite --mode https",
-    "build": "run-p type-check \"build-only {@}\" --",
+    "build": "run-s build:error-pages \"build:app {@}\" --",
     "preview": "vite preview",
     "test:unit": "vitest",
     "build-only": "vite build",
@@ -14,7 +14,10 @@
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
-    "format": "prettier --write --experimental-cli src/"
+    "format": "prettier --write --experimental-cli src/",
+    "build:error-pages": "node scripts/build-error-pages.mjs",
+    "check:error-pages": "node scripts/build-error-pages.mjs --check",
+    "build:app": "run-p type-check \"build-only {@}\" --"
   },
   "dependencies": {
     "@lucide/vue": "^1.58.0",

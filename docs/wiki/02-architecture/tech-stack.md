@@ -37,7 +37,7 @@
 | 로드밸런서 | Amazon ALB | 서비스 접근, TLS 종료. 모든 요청을 Envoy Gateway로 보냅니다 |
 | 인그레스 | Envoy Gateway (Gateway API) | 호스트 기반 라우팅, 앱 요청마다 인증 서버 확인(외부 인증). ingress-nginx는 2026년 3월 지원 종료로 쓰지 않습니다 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
 | 스토리지 | Amazon S3 | 소스 아카이브, 빌드 산출물, 로그, 앱 DB 백업, RAG 문서 원본, 정적 앱 파일 |
-| DNS / 인증서 | Route 53, ACM | `gscode.co.kr`, 와일드카드 인증서 `*.gscode.co.kr` |
+| DNS / 인증서 | Route 53, ACM | `gscode.co.kr`, 와일드카드 인증서 `*.gscode.co.kr`·`*.dev.gscode.co.kr` |
 | OS | Red Hat Linux | 고객사 운영 환경 |
 | GitOps (CD) | Argo CD | EKS 배포. 멘토 권고(10/15)로 도입, 아키텍처 확정안(10/16) 반영. 배포 정의 저장소를 반영합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 

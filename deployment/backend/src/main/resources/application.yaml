@@ -30,7 +30,7 @@ gscode:
       # 인증 서버 서명키의 공개키(X.509 PEM) 위치. 예: file:/etc/gscode/jwt-public.pem
       public-key-location: ${AUTH_JWT_PUBLIC_KEY_LOCATION:}
   service:
-    # 사용자 앱 서비스 주소의 기본 도메인. 공개 {domain}.{base-domain}, 개발 {domain}-dev.{base-domain}
+    # 사용자 앱 서비스 주소의 기본 도메인. 공개 {domain}.{base-domain}, 개발 {domain}.dev.{base-domain}
     base-domain: ${SERVICE_BASE_DOMAIN:gscode.co.kr}
   gitlab:
     # 플랫폼이 저장소를 Fork·조회할 때 쓰는 GitLab. 토큰은 Kubernetes Secret 또는 로컬 .env로만 넣습니다.

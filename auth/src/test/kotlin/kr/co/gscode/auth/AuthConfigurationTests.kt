@@ -61,7 +61,13 @@ class AuthConfigurationTests {
     fun `운영 쿠키는 Host 접두사 조건을 지키며 중복 쿠키는 거부한다`() {
         val properties = AuthProperties(listOf("https://portal.example.invalid"), "https://portal.example.invalid/auth/callback")
         val now = Instant.parse("2026-01-01T00:00:00Z")
-        val cookies = RefreshCookies(properties, Clock.fixed(now, ZoneOffset.UTC))
+        val cookies =
+            RefreshCookies(
+                properties,
+                Clock.fixed(now, ZoneOffset.UTC),
+                kr.co.gscode.auth.appaccess.controller
+                    .BrowserCookies(Clock.fixed(now, ZoneOffset.UTC)),
+            )
         val response = MockHttpServletResponse()
         cookies.set(response, RefreshGrant("synthetic", now.plusSeconds(100)))
         val header = requireNotNull(response.getHeader("Set-Cookie"))

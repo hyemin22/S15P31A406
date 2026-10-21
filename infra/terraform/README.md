@@ -261,6 +261,8 @@ flowchart LR
 
 ### 5. 도메인·인증서 (`dns.tf`)
 
+ACM 인증서는 기본 도메인, `*.gscode.co.kr`, `*.dev.gscode.co.kr`을 포함합니다. 공개 주소는 `{앱명}.gscode.co.kr`, 개발 주소는 `{앱명}.dev.gscode.co.kr`이며 단일 레벨 와일드카드가 중첩 개발 주소를 포함하지 않으므로 개발 영역의 SAN이 필요합니다. 도메인을 설정으로 바꾸면 같은 규칙을 적용합니다. 인증서 갱신·ALB 연결과 개발 영역 DNS 라우팅은 실제 인프라 적용 시 함께 확인합니다.
+
 ```mermaid
 sequenceDiagram
     participant TF as Terraform

@@ -88,7 +88,7 @@ class PublishRequestApiTest(
             jsonPath("$.data.requestedAt") { isNotEmpty() }
             jsonPath("$.data.closedAt") { value(null) }
             jsonPath("$.data.serviceUrl") { value("https://oil-stock.gscode.co.kr") }
-            jsonPath("$.data.devServiceUrl") { value("https://oil-stock-dev.gscode.co.kr") }
+            jsonPath("$.data.devServiceUrl") { value("https://oil-stock.dev.gscode.co.kr") }
         }
     }
 
