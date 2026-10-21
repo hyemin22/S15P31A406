@@ -39,9 +39,10 @@ class OperationResultRecorder(
     }
 
     /**
-     * 실패 기록을 남긴다. 앱 상태는 바꾸지 않는다.
+     * 실패 기록을 남기고 절차의 실패 처리(알림 등)를 같은 트랜잭션에서 부른다. 앱 상태는 바꾸지 않는다.
      *
      * @param operation 진행 중인 작업
+     * @param procedure 그 작업의 절차
      * @param failedStep 실패한 단계 이름
      * @param detail 원인
      * @return 기록했으면 true, 이미 끝난 작업이면 false
@@ -49,6 +50,7 @@ class OperationResultRecorder(
     @Transactional
     fun fail(
         operation: RunningOperation,
+        procedure: OperationProcedure,
         failedStep: String,
         detail: String,
     ): Boolean {
@@ -60,6 +62,7 @@ class OperationResultRecorder(
             detail = detail,
             failedStep = failedStep,
         )
+        procedure.failed(operation, failedStep, detail)
         return true
     }
 
