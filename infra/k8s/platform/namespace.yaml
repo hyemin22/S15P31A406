@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gscode-gateway
+  labels:
+    # 정적 앱의 HTTPRoute가 이 Namespace의 static-gateway Service를 가리킬 수 있게 Gateway가 받는 Namespace로 둡니다.
+    gscode.co.kr/managed: 'true'

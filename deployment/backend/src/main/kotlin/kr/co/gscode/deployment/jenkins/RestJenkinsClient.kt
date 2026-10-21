@@ -45,6 +45,7 @@ class RestJenkinsClient(
                     add("REQUESTER_ID", request.requesterId.toString())
                     add("REPO_URL", request.repoUrl)
                     add(GIT_REF, request.gitRef)
+                    add("APP_TYPE", request.appType.name)
                 }
             restClient
                 .post()

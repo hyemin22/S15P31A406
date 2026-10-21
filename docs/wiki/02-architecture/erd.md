@@ -57,10 +57,10 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 | 값 | 구성 | 배포 | 앱 데이터 저장 |
 | --- | --- | --- | --- |
-| `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3로 배포 | 없음 |
+| `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3에 올림. Nginx 정적 게이트웨이가 제공 | 없음 |
 | `FE_ONLY` | 프론트엔드 전용 서버(SSR 등) | 컨테이너 이미지를 EKS에 배포 | 없음 |
-| `FE_BE` | 프론트엔드 + 백엔드 | 컨테이너 이미지를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
-| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB | 컨테이너 이미지를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
+| `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
+| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
 
 ## 테이블
 
@@ -76,23 +76,11 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `employee_no` | VARCHAR(50) | ✔ | | 사번 (UNIQUE) |
 | `email` | VARCHAR(255) | ✔ | | 이메일(Outlook) |
 | `role` | `member_role` | ✔ | `DEVELOPER` | 역할 |
-| `auth_version` | BIGINT | ✔ | `1` | 역할 변경 시 증가. 로그인 세션의 인증 버전과 비교 |
 | `status` | `member_status` | ✔ | `ACTIVE` | 상태 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
 
-### `member_role_history` (역할 변경 이력, S15P31A406-29)
-
-| 컬럼 | 타입 | NN | 설명 |
-| --- | --- | --- | --- |
-| `member_role_history_id` | BIGINT | ✔ | IDENTITY PK |
-| `actor_id` | BIGINT | ✔ | 변경자, FK → member |
-| `member_id` | BIGINT | ✔ | 대상 회원, FK → member |
-| `previous_role` | member_role | ✔ | 변경 전 역할 |
-| `new_role` | member_role | ✔ | 변경 후 역할, 이전 값과 달라야 함 |
-| `created_at` | TIMESTAMPTZ | ✔ | 변경 시각, 기본 CURRENT_TIMESTAMP |
-
-대상·시각 인덱스를 두고 역할·인증 버전 변경과 같은 트랜잭션에서 추가합니다. 수정·삭제 API는 없습니다. 최초 관리자 지정은 대상 회원을 변경자로 기록합니다. 적용 DDL은 [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql), 운영 절차는 [권한 개발 가이드](../03-conventions/authorization-development.md)를 따릅니다. 기존 auth의 VARCHAR role도 호환하며 신규 스키마는 member_role ENUM을 사용합니다.
+회원 역할은 현재 값만 저장하며 변경 이력 테이블과 인증 버전 컬럼을 두지 않습니다. 사용자별 세션 폐기 표식(epoch)과 세션·리프레시 상태는 Redis에서 관리합니다. 적용 DDL과 기존 DB 정리 절차는 [권한 개발 가이드](../03-conventions/authorization-development.md)를 따릅니다.
 
 ### `notification` (플랫폼 내 알림)
 
@@ -119,13 +107,15 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `template_id` | BIGINT | ✔ | | 템플릿 ID (FK → `template`) |
 | `status` | `app_status` | ✔ | `DEVELOPING` | 상태 ([앱 상태](#앱-상태)) |
 | `repo_url` | VARCHAR(500) | | | 저장소 위치. Base URL은 생략하고 조직명/프로젝트명만 입력합니다. 저장소를 연결하기 전에는 비어 있습니다. |
-| `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app-dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
+| `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app.dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
 | `deploy_image_name` | VARCHAR(255) | | | 운영 배포 이미지. 공개 배포를 승인하면 심사한 이미지(`publish_request.image_name`)로 바꿉니다. |
 | `develop_image_name` | VARCHAR(255) | | | 개발 배포 이미지 |
 | `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시 |
 | `expires_at` | TIMESTAMPTZ | | | 사용 기간 만료일(연장 시 갱신) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
+
+> 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
 ### `template` (표준 템플릿)
 
@@ -356,7 +346,6 @@ CREATE TABLE IF NOT EXISTS "member" (
   "employee_no" varchar(50) NOT NULL,
   "email" varchar(255) NOT NULL,
   "role" "member_role" NOT NULL DEFAULT 'DEVELOPER',
-  "auth_version" bigint NOT NULL DEFAULT 1 CHECK ("auth_version" > 0),
   "status" "member_status" NOT NULL DEFAULT 'ACTIVE',
   "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,

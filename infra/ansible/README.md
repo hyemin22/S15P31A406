@@ -58,6 +58,11 @@ ansible-playbook jenkins.yml --ask-vault-pass
 | `vault_jenkins_admin_password` | vault.yml | `admin` 비밀번호 |
 | `vault_jenkins_platform_password` | vault.yml | `gscode-platform` 비밀번호 |
 | `vault_jenkins_platform_webhook_token` | vault.yml | 웹훅 시크릿 토큰 |
+| `jenkins_gitlab_base_url` | hosts.yml | 앱 저장소를 받을 GitLab 주소. Clone 토큰은 이 주소 아래 저장소에만 보냅니다 |
+| `jenkins_image_registry` | hosts.yml | 산출물을 올릴 ECR 레지스트리 호스트(`<계정>.dkr.ecr.<리전>.amazonaws.com`) |
+| `jenkins_static_bucket` | hosts.yml | 정적 앱 파일을 올릴 S3 버킷. 비어 있으면 정적 앱의 Push Image 단계가 실패합니다 |
+| `vault_jenkins_gitlab_clone_token` | vault.yml | 앱 저장소 Clone용 GitLab 토큰(`read_repository`) |
+| `vault_jenkins_ecr_push_access_key_id`, `vault_jenkins_ecr_push_secret_access_key` | vault.yml | ECR Push·S3 업로드용 IAM 사용자(Terraform의 `jenkins` 사용자) 액세스 키 |
 | `jenkins_port`, `jenkins_dir`, `jenkins_admin_id` | 역할 기본값 | 8090, `/opt/gscode/jenkins`, `admin` |
 
 ## 확인한 범위

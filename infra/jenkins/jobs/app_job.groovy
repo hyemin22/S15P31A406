@@ -1,7 +1,7 @@
 // 앱 Job(apps/APP_JOB) 정의입니다. 입구 Job(pipelines/dispatch.Jenkinsfile)이 jobDsl 단계로 배포할 때마다 적용합니다.
 // 그래서 앱 Job은 늘 이미지에 들어 있는 지금 Jenkinsfile을 씁니다. APP_JOB은 입구 Job이 형식을 확인한 뒤 넘깁니다.
 pipelineJob("apps/${APP_JOB}") {
-  description('배포 플랫폼이 실행하는 앱의 CI/CD 파이프라인입니다. 지금은 단계만 흉내 내는 더미입니다.')
+  description('배포 플랫폼이 실행하는 앱의 표준 파이프라인입니다(Verify → Build → Test → Push Image).')
   logRotator {
     daysToKeep(90)
   }
@@ -15,7 +15,7 @@ pipelineJob("apps/${APP_JOB}") {
     stringParam('REQUESTER_ID', '', '배포를 요청한 회원 ID')
     stringParam('REPO_URL', '', 'GitLab 저장소 Clone 주소')
     stringParam('GIT_REF', '', '빌드할 브랜치 또는 커밋')
-    stringParam('FAIL_AT_STAGE', '', '확인용: 이 이름의 단계를 실패로 끝냅니다. 비우면 모든 단계가 성공합니다.')
+    stringParam('APP_TYPE', '', '플랫폼에 등록된 앱 타입(STATIC_WEBSITE, FE_BE, FE_BE_DB). 비우면 gscode.yaml의 type을 따릅니다.')
   }
   definition {
     cps {

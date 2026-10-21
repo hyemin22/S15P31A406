@@ -99,7 +99,7 @@ AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE=employeeNo
 인증 서버 기동 후 브라우저에서 `https://localhost:8082/api/v1/auth/sso/login`으로 이동합니다.
 이미 Microsoft 로그인 세션이 있으면 로그인 화면 없이 콜백으로 돌아올 수 있습니다.
 계정 입력부터 확인하려면 시크릿 창에서 시작합니다.
-프론트의 `/auth/callback`과 refresh 호출이 준비돼 있어야 로그인 이후 Access JWT를 받아 업무 화면으로 이어갈 수 있습니다.
+프론트의 `/auth/callback`과 browser-token 호출이 준비돼 있어야 로그인 이후 Access JWT를 받아 업무 화면으로 이어갈 수 있습니다.
 
 ## 3. 프론트 담당자 설정
 
@@ -125,14 +125,16 @@ npm run dev:https
 VITE_AUTH_BASE_URL=https://localhost:8082
 ```
 
+인증 주소가 비었거나 올바른 HTTPS URL이 아니면 로그인 상태 복원·로그인 이동을 중단하고 설정 오류를 안내합니다. 이때 API 요청은 보내지 않습니다. 주소가 유효하지만 인증 서버가 실행 중이 아니면 연결 실패를 안내하며 로그인 성공으로 처리하지 않습니다. HTTP UI 미리보기의 `.env.local`과 HTTPS SSO 실행의 `.env.https.local`은 실행 모드에 맞춰 적용하고, 실제 SSO 검증은 위의 HTTPS 실행 절차를 따릅니다.
+
 Vite의 `LOCAL_TLS_CERT`, `LOCAL_TLS_KEY` 재정의는 일반 파일 경로(`C:/.../localhost.pem`)를 사용합니다. Spring의 `file:` 접두사를 붙이지 않습니다.
 `VITE_` 값은 브라우저 번들에 노출되므로 인증 서버 주소만 넣고 DB 비밀번호·인증서 개인키·JWT 개인키는 넣지 않습니다.
 S15P31A406-30: 배포 프론트에는 AUTH-01·DS-01 시안 기반의 `/login`·`/auth/callback` 화면이 있습니다.
-루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/users`, 나머지는 `/account`로 이동합니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. Refresh 쿠키로 Access JWT를 받은 뒤
+루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/users`, 나머지는 `/account`로 이동합니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. 호스트 전용 브라우저 쿠키로 Access JWT를 받은 뒤
 `GET /api/v1/users/me`를 Bearer로 호출하여 본인 이름·이메일·현재 역할을 표시합니다.
 본인 정보 조회 실패를 로그인 성공으로 표시하지 않습니다. 토큰 원문은 표시·저장하지 않고 메모리에만 둡니다.
-만료 약 30초 전에 자동 갱신하고, 동일 출처의 여러 탭은 Web Locks로 refresh/logout을 직렬화합니다.
-로그아웃은 서버의 204 이후 화면 상태를 지우고 BroadcastChannel로 같은 출처의 탭에 알립니다.
+만료 약 30초 전에 browser-token으로 자동 재발급합니다. 브라우저 쿠키는 회전하지 않으며 출처가 다른 탭끼리도 같은 Refresh 세대를 소모하지 않습니다.
+로그아웃은 서버의 204 이후 화면 상태를 지우고 BroadcastChannel로 같은 출처의 탭에 알립니다. 로그인 변경도 알리며, 늦게 도착한 응답은 세대 번호로 무효화합니다. 다른 출처·앱은 다음 요청에서 세션 폐기를 확인합니다.
 S15P31A406-31에서 배포 프론트의 세션을 화면·라우터·API가 공유하도록 연결했습니다. 업무 화면은 로그인이 필요하고 `/admin/users`는 ADMIN만 접근합니다. 업무 API는 Bearer를 전달하며 401이면 세션을 비웁니다. 출처가 다른 배포·운영 프론트 간 직렬화는 후속 연결 대상입니다.
 최신 Chrome·Edge의 HTTPS 환경을 사용하며, 네트워크 오류나 인증 실패를 자동 재시도하지 않습니다.
 로그아웃은 플랫폼 세션만 폐기하며 Microsoft SSO 세션을 종료하는 SLO는 구현하지 않았습니다.
@@ -146,7 +148,7 @@ const authBaseUrl = import.meta.env.VITE_AUTH_BASE_URL
 window.location.assign(`${authBaseUrl}/api/v1/auth/sso/login`)
 
 // /auth/callback 화면에서 실행
-const response = await fetch(`${authBaseUrl}/api/v1/auth/refresh`, {
+const response = await fetch(`${authBaseUrl}/api/v1/auth/browser-token`, {
   method: 'POST',
   credentials: 'include',
   headers: { 'X-CSRF-Protection': '1' },
@@ -162,8 +164,8 @@ const { data } = await response.json()
 - 리프레시 쿠키: `__Host-gscode_refresh; Secure; HttpOnly; SameSite=Strict; Path=/`.
 - SAML 왕복용 세션 쿠키: `JSESSIONID; Secure; HttpOnly; SameSite=None`. Azure가 ACS에 POST할 때 필요합니다.
 - 프론트와 인증 서버 모두 HTTPS여야 합니다. 쿠키는 포트로 격리되지 않으므로 localhost의 다른 앱도 신뢰할 수 있어야 합니다.
-- refresh/logout은 `credentials: 'include'`와 `X-CSRF-Protection: 1`을 사용하고 만료된 Bearer를 붙이지 않습니다.
-- 토큰 재발급은 탭을 포함해 직렬화합니다. 실패한 리프레시를 무한 재시도하지 않습니다. 같은 세대의 동시 갱신·성공 응답 유실 후 재시도는 세션 폐기로 이어질 수 있습니다.
+- browser-token/refresh/logout은 `credentials: 'include'`와 `X-CSRF-Protection: 1`을 사용하고 만료된 Bearer를 붙이지 않습니다.
+- 브라우저는 browser-token을 사용하고 실패한 발급을 무한 재시도하지 않습니다. 기존 Refresh API 클라이언트는 탭을 포함해 직렬화해야 하며, 같은 세대의 동시 갱신·응답 유실 후 재시도는 세션 폐기로 이어질 수 있습니다.
 - dev/prod도 프론트와 auth가 같은 HTTPS 사이트에 속하도록 주소를 정합니다. 서로 다른 사이트 쿠키는 별도 설계가 필요합니다.
 
 ## 4. Azure 앱 준비 후 채울 항목
@@ -265,3 +267,8 @@ Redis 환경변수는 AUTH_REDIS_HOST, AUTH_REDIS_PORT, AUTH_REDIS_USERNAME, AUT
 ## 사용자·역할 관리 연결
 
 S15P31A406-29의 역할 정책, 전체 플랫폼 세션 무효화, 최초 관리자 설정과 API 적용 방법은 [권한 개발 가이드](authorization-development.md)를 따릅니다. 인증 서버의 JWT 검증만 구현되었다고 다른 API 모듈의 권한 검사가 자동 적용되는 것은 아닙니다.
+
+### 앱 URL로 직접 접속하기 (146번)
+
+앱별 Host 전용 HttpOnly 쿠키와 5분 TTL의 탭별 검증 쿠키·일회용 코드로 중앙 SSO와 연결합니다. 부모 도메인 쿠키와 localStorage 토큰 공유는 사용하지 않습니다.
+[앱 인증 ADR](../02-architecture/adr/0016-app-host-authentication-envoy.md)와 [Gateway 설정](../../../infra/helm/app-access/README.md)을 참고합니다. 새 브라우저 세션 방식으로 전환할 때 기존 사용자는 재로그인해야 합니다.

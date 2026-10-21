@@ -1,0 +1,70 @@
+package kr.co.gscode.management.lifecycle.controller
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import kr.co.gscode.management.global.response.ApiResponse
+import kr.co.gscode.management.global.response.PageResponse
+import kr.co.gscode.management.lifecycle.domain.Stage
+import kr.co.gscode.management.lifecycle.dto.LifecycleEventItem
+import kr.co.gscode.management.lifecycle.dto.LifecycleListItem
+import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
+import kr.co.gscode.management.lifecycle.dto.StopRequest
+import kr.co.gscode.management.lifecycle.service.LifecycleActionService
+import kr.co.gscode.management.lifecycle.service.LifecycleQueryService
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지 등 작업")
+@RestController
+@RequestMapping("/api/v1")
+class LifecycleController(
+    private val lifecycleQueryService: LifecycleQueryService,
+    private val lifecycleActionService: LifecycleActionService,
+) {
+    @Operation(
+        summary = "LC-01 정리 현황",
+        description =
+            "권한: 관리자, 승인자. `stage`는 INACTIVE·STOPPED·ARCHIVED·DISPOSED(기본 INACTIVE). " +
+                "남은 일수 적은 순(알림 전이면 뒤), 폐기는 폐기일 최신순. 비활성인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
+    )
+    @GetMapping("/admin/services/lifecycle")
+    fun list(
+        @RequestParam(defaultValue = "INACTIVE") stage: Stage,
+        @RequestParam(defaultValue = "1") @Min(1) page: Int,
+        @RequestParam(defaultValue = "20") @Min(1) @Max(100) size: Int,
+    ): PageResponse<LifecycleListItem> = lifecycleQueryService.list(stage, page, size)
+
+    @Operation(
+        summary = "OPS-11 처리 이력",
+        description = "권한: 관리자, 승인자. 최신순. 시스템이 남긴 기록은 actor가 null입니다. 앱이 없으면 404 ERR-PROJ-01.",
+    )
+    @GetMapping("/admin/services/{projectId}/events")
+    fun events(
+        @PathVariable projectId: Long,
+        @RequestParam(defaultValue = "1") @Min(1) page: Int,
+        @RequestParam(defaultValue = "20") @Min(1) @Max(100) size: Int,
+    ): PageResponse<LifecycleEventItem> = lifecycleQueryService.events(projectId, page, size)
+
+    @Operation(
+        summary = "OPS-06 수동 중지",
+        description =
+            "권한: 관리자. 중지 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
+                "심사 중이면 자동 반려됩니다. 가동 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+    )
+    @PostMapping("/services/{projectId}/stop")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun stop(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: StopRequest,
+    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.stop(projectId, checkNotNull(request.reason)))
+}

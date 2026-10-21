@@ -1,0 +1,12 @@
+# 정적 게이트웨이가 읽을 S3 주소. 값은 운영 Argo CD Application(gscode-platform)의 kustomize 패치가
+# Terraform 출력(static_bucket_domain)으로 채웁니다(eks/bootstrap.sh). 여기서는 키만 둡니다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: static-gateway-env
+  namespace: gscode-gateway
+data:
+  S3_ORIGIN: ''
+  S3_HOST: ''
+  S3_PATH_PREFIX: ''
+  RESOLVER: kube-dns.kube-system.svc.cluster.local

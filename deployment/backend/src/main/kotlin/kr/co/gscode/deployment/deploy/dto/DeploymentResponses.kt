@@ -6,6 +6,7 @@ import kr.co.gscode.deployment.jenkins.PipelineRun
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
+import kr.co.gscode.deployment.manifest.DevDeployStage
 import java.time.OffsetDateTime
 
 /** 개발 배포 요청(DEP-01)입니다. */
@@ -52,7 +53,29 @@ data class PipelineResponse(
         }
     }
 
+    /**
+     * 개발 배포 단계(Argo CD 반영) 결과를 마지막 단계로 넣고 배포 상태를 그에 맞춥니다. Jenkins의 같은 이름 단계(더미 파이프라인)는 이 결과로 바꿉니다.
+     * 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 성공이지만 개발 배포 단계는 [StageStatus.NOT_RUN]입니다.
+     */
+    fun withDevDeployStage(stage: DevDeployStage): PipelineResponse {
+        val (pipelineStatus, stageStatus) =
+            when (stage) {
+                DevDeployStage.NOT_DEPLOYED -> PipelineStatus.SUCCEEDED to StageStatus.NOT_RUN
+                DevDeployStage.IN_PROGRESS -> PipelineStatus.IN_PROGRESS to StageStatus.IN_PROGRESS
+                DevDeployStage.SUCCEEDED -> PipelineStatus.SUCCEEDED to StageStatus.SUCCESS
+                DevDeployStage.FAILED -> PipelineStatus.FAILED to StageStatus.FAILURE
+            }
+        return copy(
+            status = pipelineStatus,
+            failedStage = failedStage ?: DEV_DEPLOY_STAGE.takeIf { stage == DevDeployStage.FAILED },
+            stages = stages.filterNot { it.name == DEV_DEPLOY_STAGE } + StageResponse(DEV_DEPLOY_STAGE, stageStatus, null),
+        )
+    }
+
     companion object {
+        /** 개발 배포 단계 이름입니다. 파이프라인(Jenkinsfile)의 단계 이름과 같은 형식으로 둡니다. */
+        const val DEV_DEPLOY_STAGE = "Deploy Dev"
+
         fun of(
             deploymentId: String,
             projectId: Long,

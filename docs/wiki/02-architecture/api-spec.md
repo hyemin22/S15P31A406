@@ -104,9 +104,9 @@
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | SAML SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·세션 생성 | POST | `/api/v1/auth/sso/acs` | SAML 응답 검증 | 필수 | | IdP 응답을 검증하고 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 AUTH-03으로 액세스 JWT를 받는다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | POST | `/api/v1/auth/sso/acs` | SAML 응답 검증 | 필수 | | IdP 응답을 검증하고 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
-| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
+| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
 | USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
@@ -130,8 +130,8 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&page={}&size={}` | 로그인 | 필수 | | 프로젝트 카드 목록(이름, 분류, 담당 현업자, 상태)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}-dev.gscode.co.kr`)를 조회한다. |
-| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`)를 조회한다. |
+| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`·`dev`), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | | 설명·분류·데이터 소스를 수정한다. |
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
@@ -225,7 +225,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
-| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 Jenkins 빌드 기록에서 조회한다. 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
+| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
 | DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. |
 | DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins에서 읽어 반환한다. 단계별로 나누지 않고, 크기에 상한을 둔다(넘으면 뒷부분만). 진행 중인 로그를 실시간으로 보내지 않는다. |
@@ -240,7 +240,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지를 앱의 개발 배포 이미지로 기록하고, 알림을 보낸다(알림은 S15P31A406-78). 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
+| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 커밋에 실패하면 ERR-COMMON-07(502)로 응답해 Jenkins가 다시 보내게 한다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 
 ### 배포 승인
@@ -277,7 +277,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
 | APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
 
@@ -293,7 +293,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 중지 전에 서비스 DB를 S3에 백업하고, 운영 데이터 읽기 전용 계정을 회수한다. |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
 | OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
-| AUDIT-01 | 감사 로그 조회 | GET | `/api/v1/admin/audit-logs?action={}&actorId={}&from={}&to={}&page={}&size={}` | 관리자 | 선택 | | 승인·보완 요청, 역할 변경, 공개 배포, 롤백, 중지·폐기, 비밀정보 변경 기록을 조회한다. 1년 보관, 수정·삭제 불가. |
+| AUDIT-01 | 감사 로그 조회 | GET | `/api/v1/admin/audit-logs?action={}&actorId={}&from={}&to={}&page={}&size={}` | 관리자 | 선택 | | 승인·보완 요청, 공개 배포, 롤백, 중지·폐기, 비밀정보 변경 기록을 조회한다. 1년 보관, 수정·삭제 불가. |
 
 ### 비활성 서비스 정리
 
@@ -326,12 +326,12 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ERR-COMMON-04 | 404 | Endpoint가 존재하지 않습니다. | 요청한 URL과 Method에 해당하는 API가 없습니다. |
 | ERR-COMMON-05 | 500 | 알 수 없는 오류가 발생했습니다. | 서버 내부 오류입니다. 응답의 traceId로 서버 로그를 찾습니다. |
 | ERR-COMMON-06 | 501 | 해당 기능은 아직 구현되지 않았습니다. | 명세만 확정되고 구현되지 않은 API를 호출했습니다. |
-| ERR-COMMON-07 | 502 | 외부 시스템 연동에 실패했습니다. | GitLab·Jenkins·ECR·IdP 등 외부 시스템 호출이 실패했습니다. |
+| ERR-COMMON-07 | 502 | 외부 시스템 연동에 실패했습니다. | GitLab·Jenkins·ECR·Argo CD·IdP 등 외부 시스템 호출이 실패했습니다. 배포 정의 저장소 커밋 실패도 포함합니다. |
 | ERR-AUTH-01 | 401 | SSO 인증 응답이 유효하지 않습니다. | SAML 응답의 서명·만료 시간·Audience 검증에 실패했습니다. |
 | ERR-AUTH-02 | 401 | 토큰이 만료되었습니다. | 플랫폼 토큰 또는 리프레시 토큰이 만료되었습니다. |
 | ERR-AUTH-03 | 401 | 유효하지 않은 토큰입니다. | 폐기되었거나 위조된 토큰입니다. |
 | ERR-AUTH-04 | 503 | SSO 연동 설정이 준비되지 않았습니다. | SAML 연동이 비활성 상태입니다. |
-| ERR-COMMON-08 | 503 | 사용자 저장소 작업에 실패했습니다. | DB 작업·트랜잭션 시작 실패 또는 제한 시간 초과입니다. 역할 변경은 잠금 대기 5초·트랜잭션 10초 제한을 적용하며 역할·인증 버전·이력은 함께 롤백합니다. |
+| ERR-COMMON-08 | 503 | 사용자 저장소 작업에 실패했습니다. | DB 작업·트랜잭션 시작 실패 또는 제한 시간 초과입니다. 역할 변경은 잠금 대기 5초·트랜잭션 10초 제한을 적용하며 DB 역할 변경은 롤백합니다. Redis 세션 폐기가 이미 반영된 경우에는 실패 응답이어도 재로그인이 필요할 수 있습니다. |
 | ERR-USER-04 | 403 | 자신의 역할은 변경할 수 없습니다. | 관리자 자기 역할 변경을 금지합니다. |
 | ERR-USER-05 | 409 | 마지막 관리자의 역할은 변경할 수 없습니다. | 활성 ADMIN을 최소 1명 유지합니다. |
 | ERR-USER-01 | 404 | 요청한 사용자를 찾을 수 없습니다. | userId에 해당하는 사용자가 없습니다. |
@@ -378,3 +378,24 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - **API 권한 검사**: 개별 API가 아니라 공통 인터셉터로 구현합니다.
 - **비활성 서비스 감지, 중지·보관·숨기기 자동 처리, 중지 전 데이터 백업, 폐기 자원 정리, Teams·Outlook 발송**: 스케줄러와 이벤트 처리로 서버 안에서 수행합니다.
 - **MCP 서버 제공**: 별도 MCP 서버가 플랫폼 API를 호출하는 도구를 제공합니다. 도구와 API의 대응은 위 표의 MCP Tool 열을 참고합니다.
+
+## 앱 URL 인증 계약 (S15P31A406-146)
+
+| 구분 | 메서드 | 경로 | 인증 및 응답 |
+| --- | --- | --- | --- |
+| 브라우저 액세스 발급 | POST | `/api/v1/auth/browser-token` | 중앙 호스트 브라우저 쿠키 + 허용 Origin + X-CSRF-Protection: 1. 기존 액세스 응답과 같은 JSON, 쿠키 회전 없음 |
+| 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 등록·배포된 앱 확인 후 탭별 검증 쿠키를 설정하고 중앙 인증으로 이동 |
+| 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용. 세션 없으면 SSO 시작, 있으면 권한 확인 후 일회용 코드로 앱 콜백 이동 |
+| 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
+| 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱/회원 캐시로 판정하며 미스 시 DB 조회. X-Forwarded-Host는 신뢰하지 않음 |
+
+- SAML 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
+- 플랫폼 프론트는 브라우저 액세스 발급 API를 사용합니다. 기존 Refresh API의 회전·재사용 탐지는 이전 클라이언트를 위해 유지합니다. SSO가 기존 로그인 세션을 재사용할 때는 Refresh 쿠키를 다시 발급하거나 덮어쓰지 않습니다.
+- 로그아웃은 중앙 브라우저 세션과 Refresh 세션을 폐기하고 두 중앙 쿠키를 지웁니다. 앱 쿠키가 남아 있어도 연결된 세션이 폐기되어 이후 요청은 거절됩니다.
+- 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다.
+- OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
+- 미인증 문서 GET만 로그인으로 이동합니다. API·변경 요청은 401, 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다.
+- 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
+- 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.
+
+앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.

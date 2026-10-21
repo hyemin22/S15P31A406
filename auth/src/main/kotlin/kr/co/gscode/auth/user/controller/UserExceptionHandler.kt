@@ -5,8 +5,7 @@ import kr.co.gscode.auth.security.SecurityErrors
 import kr.co.gscode.auth.user.service.UserException
 import org.springframework.dao.DataAccessException
 import org.springframework.http.converter.HttpMessageNotReadableException
-import org.springframework.transaction.CannotCreateTransactionException
-import org.springframework.transaction.TransactionTimedOutException
+import org.springframework.transaction.TransactionException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
@@ -38,7 +37,7 @@ class UserExceptionHandler(
         errors.write(response, 400, code, "요청 값이 올바르지 않습니다.", listOf(mapOf("field" to exception.name, "reason" to "지원하지 않는 값입니다.")))
     }
 
-    @ExceptionHandler(DataAccessException::class, CannotCreateTransactionException::class, TransactionTimedOutException::class)
+    @ExceptionHandler(DataAccessException::class, TransactionException::class)
     fun unavailable(response: HttpServletResponse) {
         errors.write(response, 503, "ERR-COMMON-08", "사용자 저장소 작업을 처리할 수 없습니다.")
     }

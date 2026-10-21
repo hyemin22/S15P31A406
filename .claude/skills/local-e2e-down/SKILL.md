@@ -33,5 +33,8 @@ description: 이 저장소에서 사용자가 "E2E 환경 내려줘", "로컬 �
    | 초기화 | `docker compose down -v` | DB와 Jenkins 볼륨까지 지움. 다음 기동 때 스키마·시드를 다시 실행하고 Jenkins 토큰을 다시 발급해야 함 |
 
    Redis는 영속화하지 않으므로 어느 경우든 로그인 세션은 사라진다. 다음에 쓸 때 다시 로그인해야 한다.
+   `down -v`는 SeaweedFS 볼륨(정적 앱 파일)도 지운다.
+
+   로컬 Kubernetes(Harbor·Argo CD·Envoy Gateway)는 compose와 따로 남는다. 사용자가 쿠버네티스까지 지우라고 할 때만 [가이드 8절](../../../docs/wiki/03-conventions/local-e2e.md#8-종료와-초기화)의 명령으로 지운다. 지웠다면 `.env`의 `HARBOR_ROBOT_NAME`, `HARBOR_ROBOT_SECRET` 줄도 지워 다음 준비 때 로봇 계정을 다시 만들게 한다.
 
 3. **보고한다.** 끈 서버와 남긴 데이터를 알린다. 초기화했다면 다음 `local-e2e-up` 때 Jenkins 토큰을 다시 발급한다고 알린다. `.env`, 설정 파일, `.local-certs/`는 지우지 않는다.

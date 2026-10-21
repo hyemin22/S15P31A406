@@ -1,0 +1,18 @@
+# 플랫폼 공용 쿠버네티스 리소스(운영 EKS와 로컬 Docker Desktop 공통). 환경별 값은 오버레이(local/ 등)에서 넣습니다.
+# - Gateway: 모든 앱 요청의 입구(Envoy Gateway)
+# - static-gateway: 정적 앱을 S3에서 제공하는 Nginx
+# 오버레이는 static-gateway-env ConfigMap(S3_ORIGIN, S3_HOST, S3_PATH_PREFIX, RESOLVER)을 만들어야 합니다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: gscode-gateway
+
+resources:
+  - namespace.yaml
+  - gateway.yaml
+  - static-gateway/static-gateway.yaml
+
+configMapGenerator:
+  - name: static-gateway-templates
+    files:
+      - static-gateway/default.conf.template

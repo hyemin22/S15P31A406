@@ -7,6 +7,7 @@ import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.OperationStatus
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
+import kr.co.gscode.management.lifecycle.domain.Stage
 import kr.co.gscode.management.lifecycle.domain.StageCounts
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
@@ -42,6 +43,57 @@ class LifecycleStateRepository(
             .param("appIds", appIds)
             .query { rs, _ -> rs.toLifecycleState() }
             .list()
+    }
+
+    /**
+     * 정리 단계에 있는 앱의 파생 상태를 한 페이지 조회한다(정리 현황 LC-01).
+     * 남은 일수 적은 순(다음 단계 예정일이 없으면 뒤)이고, 폐기는 폐기일 최신순이다.
+     *
+     * @param stage 비활성·중지·보관·폐기 중 하나
+     * @param today KST 기준 오늘
+     * @param offset 건너뛸 행 수
+     * @param limit 가져올 행 수
+     * @return 그 단계의 앱 파생 상태
+     */
+    fun findByStage(
+        stage: Stage,
+        today: LocalDate,
+        offset: Int,
+        limit: Int,
+    ): List<LifecycleState> {
+        val order = if (stage == Stage.DISPOSED) "entered_on DESC, app_id DESC" else "next_stage_on ASC NULLS LAST, app_id"
+        return jdbcClient
+            .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE ${stageCondition(stage)} ORDER BY $order LIMIT :limit OFFSET :offset")
+            .param("today", today)
+            .param("stage", stage.name)
+            .param("limit", limit)
+            .param("offset", offset)
+            .query { rs, _ -> rs.toLifecycleState() }
+            .list()
+    }
+
+    /**
+     * 정리 단계에 있는 앱 수를 센다.
+     *
+     * @param stage 비활성·중지·보관·폐기 중 하나
+     * @param today KST 기준 오늘
+     * @return 앱 수
+     */
+    fun countByStage(
+        stage: Stage,
+        today: LocalDate,
+    ): Long =
+        jdbcClient
+            .sql("SELECT count(*) FROM ops_app_lifecycle(:today) WHERE ${stageCondition(stage)}")
+            .param("today", today)
+            .param("stage", stage.name)
+            .query(Long::class.java)
+            .single()
+
+    /** 비활성은 파생 상태로, 중지·보관·폐기는 저장 상태로 고른다. */
+    private fun stageCondition(stage: Stage): String {
+        require(stage != Stage.ACTIVE) { "정리 단계가 아닙니다: $stage" }
+        return if (stage == Stage.INACTIVE) "inactive" else "status::text = :stage"
     }
 
     /**

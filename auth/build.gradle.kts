@@ -25,7 +25,7 @@ dependencies {
     implementation("org.springframework.security:spring-security-saml2-service-provider")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
-    runtimeOnly("org.postgresql:postgresql")
+    implementation("org.postgresql:postgresql")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
@@ -39,4 +39,12 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// 앱 접근 권한 통합 테스트는 배포 플랫폼의 실제 공유 스키마를 사용합니다.
+tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processTestResources") {
+    from(rootProject.file("deployment/backend/src/main/resources/db/schema.sql")) {
+        into("db")
+        rename { "deployment-schema.sql" }
+    }
 }

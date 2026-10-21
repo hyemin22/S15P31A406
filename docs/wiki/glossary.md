@@ -10,10 +10,12 @@
 | Scaffold | 표준 기술 스택과 보안·배포 설정이 반영된 프로젝트 초기 골격 |
 | 현업 사용자 / 현업 개발자 | IT 부서가 아닌 업무 부서(기획, 마케팅, 영업, 인사 등)에서 AI로 서비스를 만드는 사용자 |
 | 전문 개발자 | IT 부서 개발자 |
-| 개발 배포 (확인용 배포) | 승인 없이 개발자가 확인용으로 하는 배포. 주소는 `{프로젝트명}-dev.gscode.co.kr`. 프로토타입 화면에서는 "확인용 배포"로 표기합니다. |
+| 개발 배포 (확인용 배포) | 승인 없이 개발자가 확인용으로 하는 배포. 주소는 `{프로젝트명}.dev.gscode.co.kr`. 프로토타입 화면에서는 "확인용 배포"로 표기합니다. |
 | 공개 배포 | 공개 요청 후 승인을 통과해야 하는 운영 배포. 주소는 `{프로젝트명}.gscode.co.kr`. 다시 배포하지 않고, 심사한 개발 pod를 승인 시점에 운영 pod로 승격합니다([ADR 0011](02-architecture/adr/0011-promote-dev-pod-on-approval.md)). |
 | 공개 요청 / 배포 승인 | 개발 배포에서 확인한 버전을 운영에 올려 달라는 요청과, 승인자가 이를 판정하는 단계. "공개 심사"라고도 합니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에는 개발 배포를 할 수 없습니다. |
 | 승격 | 승인된 개발 pod로 공개 주소의 라우팅을 바꿔 운영 pod로 쓰는 것. 이전 운영 pod는 삭제합니다. |
+| 배포 정의 저장소 | 앱마다 지금 떠 있는 release와 개발·공개 주소가 가리킬 release를 적어 두는 GitLab 저장소(`gscode-deploy-manifests`). 배포 플랫폼만 커밋하고 Argo CD가 클러스터에 반영합니다 ([ADR 0014](02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). |
+| Nginx 정적 게이트웨이 | 모든 정적 앱이 함께 쓰는 Nginx. Envoy Gateway가 인증을 마친 요청을 받아 비공개 S3의 정적 파일을 제공합니다 ([ADR 0015](02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md)). |
 | 보완 요청 / 반려 | 승인자 판정 결과. 보완 요청은 현업자가 구현 단계부터 다시 진행하고, 반려는 사유를 기록하고 요청을 끝냅니다. |
 | 현업자 / 승인자 / 관리자 | 플랫폼 권한 역할. 코드는 `DEVELOPER` / `REVIEWER` / `ADMIN` ([요구사항](01-project/requirements.md#3-역할권한-정의) 참고) |
 | 요청자 | 현업자와 같은 뜻. 배포를 요청하는 사람 |
@@ -27,7 +29,7 @@
 | 배포 스킬 (`gscode-deploy`) | GSCode 플러그인에 들어 있는, 개발 배포 요청과 실패 대응을 돕는 스킬 |
 | GSCode 플러그인 | Claude Code와 Codex에 설치하는 GSCode 플러그인. 기획 스킬, 배포 스킬, MCP 연결 설정을 묶었고, 원본은 `development-guardrail/plugins/`에 있습니다. 설치 이름은 `gscode@gscode`입니다. |
 | `gscode.yaml` | 앱 저장소의 매니페스트. 앱 형태(`type`), 공개 범위, 사용 데이터, 리소스 한도를 선언하며, 플랫폼이 데이터 권한 부여와 CI 검사의 기준으로 씁니다. 이름, 경로, 빌드 명령은 넣지 않습니다. |
-| 앱 형태 (`frontend` / `fullstack`) | `gscode.yaml`의 `type` 값. 정적 앱(`frontend`, Vue 빌드 결과물을 S3·CloudFront로 제공)과 FE+BE+DB 앱(`fullstack`, 정적 프론트엔드 + Spring Boot + DB)을 구분하며, 프로젝트를 만들 때 골라 템플릿도 이에 따라 정해집니다. 저장, 서버 쪽 가공, 비밀키가 필요한 호출이 있으면 `fullstack`입니다. |
+| 앱 형태 (`frontend` / `fullstack`) | `gscode.yaml`의 `type` 값. 정적 앱(`frontend`, Vue 빌드 결과물을 S3에 올려 Nginx 정적 게이트웨이로 제공)과 FE+BE+DB 앱(`fullstack`, Spring Boot가 프론트엔드까지 담은 이미지 하나 + DB)을 구분하며, 프로젝트를 만들 때 골라 템플릿도 이에 따라 정해집니다. 저장, 서버 쪽 가공, 비밀키가 필요한 호출이 있으면 `fullstack`입니다. |
 | 정책 (`policies/`) | 가드레일 규칙(G-01 등)의 원본. 사용자 프로젝트에는 복사하지 않고, Jenkins가 공유 라이브러리로 이 원본을 읽어 판정합니다. |
 | `PLAN.md` | 기획 스킬이 만든 기획서. 구현 단계의 AI와 승인자가 읽습니다. |
 | 하네스 로컬 검사 | 배포 요청 전에 로컬에서 파이프라인과 같은 기준의 검사(구조, Lint, 빌드, 비밀정보)를 실행하는 것. 명령은 `npm run gscode:check`이며, 결과는 플랫폼에 넘기지 않고 CI가 다시 검사합니다. 비밀정보 검사는 commit 전 Hook에서도 실행해 commit을 막습니다. |

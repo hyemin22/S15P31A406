@@ -43,4 +43,26 @@ describe('route access', () => {
     expect(ensure).toHaveBeenCalledTimes(2)
     session.dispose()
   })
+  it.each(['approval-list', 'approval-review'])(
+    '%s는 로그인한 승인자와 관리자만 접근한다',
+    async (name) => {
+      const session = createSession('https://localhost:8082')
+      session.initialized.value = true
+      const target = { name, meta: { requiresAuth: true, reviewOnly: true } }
+      expect(await checkAccess(session, target)).toMatchObject({ name: 'auth' })
+      session.info.value = {
+        memberId: '1',
+        name: '테스트',
+        email: 'test@example.invalid',
+        roles: ['DEVELOPER'],
+        expiresAt: Date.now() + 900000,
+      }
+      expect(await checkAccess(session, target)).toMatchObject({ name: 'forbidden' })
+      for (const role of ['REVIEWER', 'ADMIN']) {
+        session.info.value.roles = [role]
+        expect(await checkAccess(session, target)).toBe(true)
+      }
+      session.dispose()
+    },
+  )
 })

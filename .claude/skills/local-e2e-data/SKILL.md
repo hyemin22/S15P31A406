@@ -10,7 +10,7 @@ description: 로컬 E2E 환경(루트 compose의 PostgreSQL)에서 사용자가 
 ## 반드시 지킬 것
 
 - **로컬 E2E DB에만 쓴다.** 저장소 루트의 `docker compose exec postgres`로만 접속한다. 개발·운영 DB나 다른 compose 프로젝트에는 실행하지 않는다.
-- **역할을 바꿀 때 `role`만 바꾼다.** `auth_version`을 올리면 그 회원의 세션이 모두 무효가 되어 다시 로그인해야 한다. 세션 무효화를 시험하는 경우에만 사용자·역할 관리 API(`PATCH /api/v1/users/{userId}/role`)를 쓴다.
+- **로컬 테스트용 역할 전환은 `role`만 바꾼다.** Redis의 사용자별 폐기 표식(epoch)은 그대로 둔다. 세션 무효화를 시험할 때는 Redis epoch도 교체하는 사용자·역할 관리 API(`PATCH /api/v1/users/{userId}/role`)를 쓰고 다시 로그인한다.
 - **스키마를 바꾸지 않는다.** `ALTER`, `DROP`, `TRUNCATE`를 쓰지 않는다. 처음 상태로 돌리려면 `local-e2e-down` 스킬로 초기화한다.
 - 바꾸기 전에 대상 행을 조회해 보여 주고, 바꾼 뒤 결과를 다시 조회해 확인한다.
 

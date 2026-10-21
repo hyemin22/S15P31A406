@@ -4,10 +4,23 @@
 # - 사용자 앱 이미지: <app_ecr_prefix>/<앱 이름>. Jenkins가 처음 Push할 때 아래 템플릿 설정으로 자동 생성됩니다.
 
 locals {
+  # 규칙은 우선순위가 높은(숫자가 작은) 것부터 적용되고, 한 규칙에 걸린 이미지는 뒤 규칙이 지우지 않습니다.
+  # 승인한 산출물에 release- 태그를 붙이면(ADR 0014) 1번 규칙에 걸리므로, 개발 배포가 30번을 넘어도 운영 중인 이미지가 지워지지 않습니다.
   ecr_lifecycle_policy = jsonencode({
     rules = [
       {
         rulePriority = 1
+        description  = "Keep approved release images"
+        selection = {
+          tagStatus     = "tagged"
+          tagPrefixList = ["release-"]
+          countType     = "imageCountMoreThan"
+          countNumber   = 1000
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
         description  = "Expire untagged images after 7 days"
         selection = {
           tagStatus   = "untagged"
@@ -18,7 +31,7 @@ locals {
         action = { type = "expire" }
       },
       {
-        rulePriority = 2
+        rulePriority = 3
         description  = "Keep the latest 30 images"
         selection = {
           tagStatus   = "any"

@@ -167,3 +167,9 @@ variable "wait_for_certificate_validation" {
   type        = bool
   default     = false
 }
+
+variable "gateway_alb_dns_name" {
+  description = "Gateway Ingress(infra/k8s/eks)로 생긴 ALB의 DNS 이름. 비우면 앱 주소 레코드를 만들지 않습니다."
+  type        = string
+  default     = ""
+}

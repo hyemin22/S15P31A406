@@ -56,6 +56,24 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | `JENKINS_APP_FOLDER` | 앱 Job을 담는 폴더. 기본값 `apps` |
 | `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값 |
 
+## 배포 정의 저장소와 Argo CD
+
+성공한 빌드와 승인을 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 커밋하고, Argo CD가 클러스터에 반영합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). 규칙은 `DeployManifestService`에 있습니다.
+
+- 웹훅(HOOK-01): 개발 배포 이미지를 기록하는 잠금 안에서 `apps/{도메인}-{프로젝트 ID}/`에 `app.yaml`, `releases/{배포 ID}/values.yaml`을 쓰고 `routing.yaml`의 `dev`를 바꿉니다. 커밋에 실패하면 ERR-COMMON-07(502)로 응답하고 기록도 되돌리므로 Jenkins가 다시 보냅니다.
+- 승인(APR-03): `routing.yaml`의 `prod`를 지금 `dev`의 release로 바꿉니다. 그 release가 심사한 이미지가 아니면 ERR-DEP-09(409), 커밋에 실패하면 승인을 되돌리고 ERR-COMMON-07(502)입니다.
+- 두 경우 모두 `dev`·`prod`가 가리키지 않는 release는 같은 커밋에서 지우고, 바뀐 내용이 없으면 커밋하지 않습니다. 커밋한 뒤 Argo CD에 라우팅 Application을 다시 읽으라고 요청합니다.
+- 진행 상황(DEP-06): Jenkins 빌드가 성공하면 마지막 `Deploy Dev` 단계를 Argo CD에서 읽습니다. release를 추가한 커밋 이후의 리비전으로 release·주소 Application이 모두 `Synced`·`Healthy`이면 성공, 그 리비전에서 release가 `Degraded`이거나 커밋 뒤 10분 안에 반영되지 않으면 실패입니다. 주소 Application은 첫 배포에서 release의 Service가 생기기 전까지 잠깐 `Degraded`이므로 시간 초과로만 실패로 봅니다.
+- 저장소 주소가 없으면 커밋하지 않고, Argo CD 설정이 없으면 DEP-06은 Jenkins 결과만 봅니다. digest가 없는 이미지(더미 파이프라인의 `dummy/...`)는 배포 정의에 넣지 않습니다.
+- 커밋은 `GITLAB_TOKEN`으로 하므로 그 계정에 배포 정의 저장소 쓰기 권한이 있어야 합니다.
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `DEPLOY_REPO_URL` | 배포 정의 저장소 Clone 주소. 비우면 커밋하지 않음 |
+| `DEPLOY_REPO_BRANCH` | 이 환경의 브랜치. 기본값 `master`(운영), 로컬은 `e2e/<사용자>` |
+| `ARGOCD_BASE_URL` | Argo CD 주소 (로컬 `http://localhost:18085`) |
+| `ARGOCD_TOKEN` | Application을 읽기만 하는 `gscode-platform` 계정 토큰. 로컬은 `infra/k8s/local/bootstrap.sh`가 발급 |
+
 ## 공개 배포 요청
 
 현업자는 개발 환경에서 확인한 버전으로 공개 심사를 요청합니다(`POST /api/v1/projects/{projectId}/deployments/release`, DEP-02). 규칙은 [API 명세](../../docs/wiki/02-architecture/api-spec.md#배포-요청-구현-계약-s15p31a406-45)에 있습니다.
@@ -78,7 +96,7 @@ curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reaso
 ```
 
 - 요청 행을 잠근 뒤 상태를 확인하므로 같은 요청을 동시에 처리해도 판정은 하나만 남습니다.
-- 승인하면 심사한 개발 pod를 운영 pod로 승격합니다([ADR 0011](../../docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)). 지금은 앱을 `OPERATING`으로 바꾸고 `deploy_image_name`을 기록하는 DB 반영까지 하며, 공개 주소 라우팅 변경은 배포 정의 구조가 정해지면 `ApprovalService.decide`에 연결합니다.
+- 승인하면 심사한 개발 pod를 운영 pod로 승격합니다([ADR 0011](../../docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)). 앱을 `OPERATING`으로 바꾸고 `deploy_image_name`을 기록한 뒤, 배포 정의 저장소에 공개 주소를 바꾸는 커밋을 합니다([배포 정의 저장소와 Argo CD](#배포-정의-저장소와-argo-cd)).
 
 ## 인증
 

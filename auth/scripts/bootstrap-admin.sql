@@ -1,5 +1,6 @@
 -- 최초 ADMIN 지정용 psql 스크립트. 실제 계정·접속 정보는 기록하지 않습니다.
 -- 사용: psql <안전한 접속 설정> -v member_id=<기존 회원 ID> -f bootstrap-admin.sql
+-- 로그인·갱신을 차단한 상태에서 실행하고, 대상 회원의 Redis epoch 키를 삭제한 뒤 다시 허용합니다.
 -- 운영자가 대상 회원을 확인한 후 수동 실행합니다. 애플리케이션에서 자동 실행하지 않습니다.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -19,10 +20,8 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION '활성 상태의 기존 회원을 지정해야 합니다.';
     END IF;
-    UPDATE member SET role = 'ADMIN', auth_version = auth_version + 1 WHERE member_id = target.member_id;
-    -- 부트스트랩은 기존 관리자 호출이 없으므로 대상 회원을 actor로 기록합니다.
-    INSERT INTO member_role_history(actor_id, member_id, previous_role, new_role)
-        VALUES (target.member_id, target.member_id, target.role::text::member_role, 'ADMIN');
+    UPDATE member SET role = 'ADMIN' WHERE member_id = target.member_id;
 END;
 $$;
+SELECT pg_notify('gscode_access_changed', 'members');
 COMMIT;

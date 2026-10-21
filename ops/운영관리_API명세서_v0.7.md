@@ -157,7 +157,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } }
 ```
 
-- `artifact`는 컨테이너 앱이면 이미지, 정적 앱이면 OCI 아티팩트(ADR 0005). `domain`은 앱 도메인 이름이고 `url`은 환경별 전체 주소(DEV는 `-dev`).
+- `artifact`는 컨테이너 앱이면 이미지, 정적 앱이면 OCI 아티팩트(ADR 0005). `domain`은 앱 도메인 이름이고 `url`은 환경별 전체 주소(DEV `{domain}.dev.gscode.co.kr`, PROD `{domain}.gscode.co.kr`).
 - `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`ARCHIVED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 보관 예정일(`S+30`) / 폐기 예정일(`A+60`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
 - `backupTarget`이 `NONE`이면 `latestBackup`은 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
@@ -169,10 +169,12 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 `GET /api/v1/admin/services/{projectId}/events?page=&size=` · 최신순 페이징.
 
 ```json
-{ "data": [ { "eventId": 341, "type": "STOPPED", "actor": { "memberId": 1, "name": "박관리" }, "detail": "사유: 미사용 · 백업 backup/12/20261019003105.dump", "respondUntil": null, "createdAt": "2026-10-19T00:31:12+09:00" } ], "page": 1, "totalCount": 6 }
+{ "data": [ { "eventId": 341, "type": "STOPPED", "actor": { "memberId": 1, "name": "박관리" }, "detail": null, "failedStep": null, "backupKey": "backup/12/20261019003105.dump", "respondUntil": null, "createdAt": "2026-10-19T00:31:12+09:00" } ], "page": 1, "totalCount": 6 }
 ```
 
 - 시스템이 기록한 이벤트는 `actor`가 `null`.
+- `detail`은 사유·원인 같은 사람이 읽는 설명, `failedStep`은 `*_FAILED`의 실패 단계, `backupKey`는 `STOPPED`의 백업 키, `respondUntil`은 `OWNER_NOTIFIED`의 응답 기한입니다. 해당하지 않으면 `null`.
+- 오류: 앱 없음 404 `ERR-PROJ-01`, 관리자·승인자가 아니면 403 `ERR-COMMON-03`.
 
 ### OPS-02 헬스 조회
 
@@ -388,7 +390,7 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용. 원본이 Jenkins 빌드 기록이라 실패하면 `null`(ADR 0010) |
 | 심사 반려 | APR-05 있음(승인자 전용, 사유 필수) | 중지 2단계 | 같은 처리를 시스템·관리자가 부르는 내부 경로 `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }`(`actorId`는 시스템이면 `null`, `reviewer_id`에 그대로 기록) |
 | 서빙 전환 | **없음** | 중지 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌. 인증 서버가 맡으면 필요 없음(기능 명세 미결 18) |
-| 실행 정지·재개 | **없음** | 중지 6단계, 재시작 | `PUT /internal/projects/{projectId}/execution` `{ env, replicas }` → 응답에 이전 `replicas` |
+| 실행 정지·재개 | **없음** | 중지 6단계, 재시작 | `PUT /internal/projects/{projectId}/execution` `{ env, running }`. 정지는 replicas 0, 재개는 배포 설정의 replicas(ops는 이전 값을 기억하지 않음) |
 | 런타임 상태 조회 | **없음** | 정합화 | `GET /internal/projects/{projectId}/runtime` → 환경별 `serving`·`replicas` |
 | 자원 제거 | **없음** | 보관 | `DELETE /internal/projects/{projectId}/resources?env=` (컨테이너 실행 자원 또는 S3 정적 파일. 데이터 볼륨·설정은 남김) |
 | 재배포 | **없음** | 복구 | `POST /internal/projects/{projectId}/redeploy` `{ env }` (보존된 이미지·아티팩트·설정으로) |

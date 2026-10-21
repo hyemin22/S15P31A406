@@ -47,7 +47,7 @@ const PENDING: ApprovalDetail = {
   reviewerComment: null,
   closedAt: null,
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
-  devServiceUrl: 'https://sales-dashboard-dev.gscode.co.kr',
+  devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
 }
 
 function result(overrides: Partial<ReviewResult>): ReviewResult {
@@ -131,7 +131,7 @@ describe('ApprovalReviewView', () => {
     expect(items[1]!.text()).toContain('신규')
     expect(items[1]!.text()).toContain('쓰기 권한')
     expect(items[1]!.text()).toContain('공용 PostgreSQL · ops.stock · 읽기 · 수정')
-    expect(wrapper.find('a[href="https://sales-dashboard-dev.gscode.co.kr"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
   })
 
   it('의견 없이 반려하면 서버에 보내지 않고 의견을 적으라고 알린다', async () => {

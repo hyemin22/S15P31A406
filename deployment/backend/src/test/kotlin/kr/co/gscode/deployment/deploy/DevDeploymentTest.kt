@@ -16,6 +16,7 @@ import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.PipelineTriggerRequest
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
+import kr.co.gscode.deployment.project.domain.AppType
 import org.hamcrest.Matchers.contains
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -91,6 +92,7 @@ class DevDeploymentTest(
                     requesterId = ownerId,
                     repoUrl = "https://gitlab.example.com/gscode-apps/oil-stock.git",
                     gitRef = "feature/login",
+                    appType = AppType.FE_ONLY,
                 ),
             ),
             jenkins.triggered,

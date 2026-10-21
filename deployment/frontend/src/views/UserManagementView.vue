@@ -392,7 +392,7 @@ onBeforeUnmount(() => {
         <AlertDialogTitle>사용자 역할 변경</AlertDialogTitle>
         <AlertDialogDescription
           ><strong class="font-semibold text-foreground">{{ target?.name }}</strong
-          >님에게 부여할 역할을 선택하세요. 변경 내용은 서버에 기록됩니다.</AlertDialogDescription
+          >님에게 부여할 역할을 선택하세요.</AlertDialogDescription
         >
       </AlertDialogHeader>
       <div class="rounded-lg bg-muted px-4 py-3 text-sm">

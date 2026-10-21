@@ -75,7 +75,7 @@ flowchart LR
 | 빨간 화살표 | 되돌아가는 경로 (실패, 보완 요청, 반려) |
 
 - **최초 1회**: AI 코딩 도구(Codex)와 플러그인(기획 스킬) 설치, 기획, 프로젝트 생성, 저장소 클론은 앱마다 처음 한 번만 거칩니다. Codex는 사용자가 직접(수동으로) 설치합니다.
-- **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}-dev.gscode.co.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
+- **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}.dev.gscode.co.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
 - **공개 배포**: 개발 환경에서 확인한 뒤 공개 심사를 요청합니다. 승인되면 심사한 개발 pod를 다시 빌드·배포하지 않고 그대로 운영 pod로 승격해 공개 주소(`{프로젝트명}.gscode.co.kr`)로 서비스합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에 다시 배포하려면 심사를 먼저 취소합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 - **심사 원칙** (승인자 메모):
   - 사소한 수정·업데이트도 재심사가 필요합니다.
@@ -91,6 +91,8 @@ flowchart LR
 > 10.16 팀 확정안입니다. 이전에 검토한 안 A(팀 초안)와 안 B(멘토 제안)는 [아래](#이전-검토안-참고)에 남겨 둡니다.
 
 ![Architecture Design](../../assets/architecture/architecture-design-20261016.png)
+
+> 그림은 10.16 확정안입니다. 그 뒤 정한 인그레스(Envoy Gateway), Nginx 정적 게이트웨이, 배포 정의 저장소는 아래 Mermaid 그림과 [ADR 0014](adr/0014-gitops-deploy-repo-argocd.md), [ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)을 따릅니다.
 
 시스템은 네 영역으로 나뉩니다.
 
@@ -116,6 +118,7 @@ flowchart LR
     end
 
     GitLab[GitLab]
+    DEPLOYREPO[(배포 정의 저장소<br/>gscode-deploy-manifests)]
 
     subgraph PRJ["AWS (프로젝트)"]
         R53[Route 53<br/>네임서버]
@@ -126,6 +129,8 @@ flowchart LR
                 OPS[운영 관리]
                 PLAT[배포 플랫폼]
                 ARGO[Argo CD]
+                ENVOY[Envoy Gateway]
+                SGW[Nginx 정적 게이트웨이]
             end
             subgraph NGS["Node Group: 서비스 영역"]
                 APPS[App 1 · App 2 · App 3 · App 4 …]
@@ -152,10 +157,15 @@ flowchart LR
     Admin --> D_ADMIN
     Codex --> D_MAIN & D_APP
     D_AUTH & D_ADMIN & D_MAIN & D_APP --> R53 --> ALB
-    ALB -->|모든 요청은 인증 서버를 거침| AUTH
-    ALB --> NGP & NGS
+    ALB --> ENVOY
+    ENVOY -.->|앱 요청마다 확인| AUTH
+    ENVOY --> PLAT & OPS & APPS & SGW
+    SGW -->|정적 앱 파일| S3
 
     GitLab --> JK -->|이미지 Push| ECR
+    JK -->|정적 앱 파일| S3
+    PLAT -->|배포 정의 커밋| DEPLOYREPO
+    DEPLOYREPO -.->|동기화| ARGO
     ARGO -.->|배포| NGS
     ECR -.->|이미지 Pull| EKS
     PLAT --> RDS & S3
@@ -170,20 +180,24 @@ flowchart LR
 ### 요청 흐름
 
 1. 관리자는 `admin.gscode.co.kr`, 현업자는 `gscode.co.kr`(배포 플랫폼)와 `{앱}.gscode.co.kr`(배포한 앱)로 접속합니다.
-2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어오고, ALB는 호스트 이름으로 대상 서비스를 고릅니다.
-3. **모든 요청은 인증 서버(`auth.gscode.co.kr`)를 통해 접속합니다.** 로그인하지 않은 사용자는 인증 서버로 보내지고, 인증 후 원래 주소로 돌아갑니다.
+2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어옵니다. ALB는 TLS를 끝내고 모든 요청을 **Envoy Gateway**로 보내며, Envoy Gateway가 호스트 이름으로 대상 서비스를 고릅니다.
+3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다.
+4. 정적 앱(`STATIC_WEBSITE`)은 Nginx 정적 게이트웨이가 비공개 S3에서 파일을 가져와 제공합니다. FE+BE 앱은 Spring Boot가 프론트엔드까지 제공합니다.
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
-1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
-2. 플랫폼 운영 영역에서 실행되는 **Argo CD**가 바뀐 배포 정의를 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다.
+1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 사용자 코드는 Jenkins가 아니라 단계마다 띄우는 일회용 컨테이너에서 빌드·테스트합니다([ADR 0013](adr/0013-ci-disposable-build-containers.md)).
+2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+   - 컨테이너 앱(`FE_ONLY`, `FE_BE`, `FE_BE_DB`)은 이미지 하나를 pod로 띄웁니다.
+   - 정적 앱(`STATIC_WEBSITE`)은 Jenkins가 빌드할 때 S3의 digest 경로에 올려 두고, 배포는 주소가 가리키는 경로만 바꿉니다.
+   - 개발 배포는 Argo CD가 반영을 끝내고 앱이 Healthy가 되어야 성공입니다(DEP-06).
 3. 공개 배포는 다시 빌드·배포하지 않습니다. 승인되면 배포 플랫폼이 공개 주소의 라우팅을 심사한 개발 pod로 바꾸고 DB에 반영해 그 pod를 운영 pod로 승격하며, 이전 운영 pod는 삭제합니다. 개발 pod와 운영 pod는 함께 떠 있고 주소로 구분합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 
 ### 공개 심사 흐름
 
 1. 현업자가 개발 배포를 요청합니다(버튼 또는 MCP, DEP-01).
 2. 배포 플랫폼이 Jenkins 파이프라인을 실행하고, Jenkins가 이미지를 ECR에 올린 뒤 웹훅(HOOK-01)으로 알립니다.
-3. 배포 플랫폼이 그 이미지로 배포 정의(Helm values)를 바꾸면 Argo CD가 새 개발 pod를 띄웁니다.
+3. 배포 플랫폼이 그 이미지로 배포 정의(Helm values)를 바꾸면 Argo CD가 새 개발 pod를 띄웁니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 4. 현업자가 개발 주소에서 확인(E2E 테스트)한 뒤 공개 심사를 요청합니다(DEP-02). 심사 대상은 지금 떠 있는 개발 pod의 이미지입니다.
 5. 승인자가 승인(APR-03)하면 배포 플랫폼이 즉시 공개 주소 라우팅을 그 개발 pod로 바꾸고, 앱을 운영 중(`OPERATING`)으로 바꿉니다. 이전 운영 pod가 있으면 삭제합니다.
 6. 인증 서버는 공개 주소로 들어온 요청에서 앱이 운영 중이면 로그인한 사내 사용자 모두를 들여보냅니다.
@@ -256,7 +270,7 @@ flowchart LR
 
 ## 4. 구성 요소
 
-인증 서버의 SAML·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·액세스 차단 목록은 Redis에 저장합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 SAML 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
+인증 서버의 SAML·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 SAML 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
 
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |
@@ -264,7 +278,10 @@ flowchart LR
 | 배포 플랫폼 Web | EKS 플랫폼 운영 영역 | Vue 3 포털(`gscode.co.kr`): 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
 | 배포 플랫폼 API | EKS 플랫폼 운영 영역 | Spring Boot(Kotlin): 권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
-| Argo CD | EKS 플랫폼 운영 영역 | 배포 정의를 클러스터에 반영 (GitOps CD) |
+| Argo CD | EKS 플랫폼 운영 영역 | 배포 정의 저장소(사용자 앱)와 플랫폼 저장소의 `infra/k8s`(Gateway, 정적 게이트웨이, ALB Ingress)를 클러스터에 반영 (GitOps CD, [ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
+| Envoy Gateway | EKS 플랫폼 운영 영역 | Gateway API 인그레스. 호스트별 라우팅, 앱 요청마다 인증 서버 확인(외부 인증) ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
+| Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
+| 배포 정의 저장소 (`gscode-deploy-manifests`) | GitLab | 앱별 release와 주소가 가리킬 release. 배포 플랫폼만 커밋합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | 사용자 앱 | EKS 서비스 영역 | 현업이 만들어 배포한 앱 (`{앱}.gscode.co.kr`) |
 | MCP 서버 | (미정) | AI 코딩 도구(Codex·Claude Code)가 개인 액세스 토큰으로 호출하는 도구 제공. 플랫폼 API를 호출합니다. |
 | 가드레일 저장소 (`development-guardrail/`) | GitLab | 표준 템플릿(`frontend`, `fullstack`), 정책 원본, AI 규칙 파일·스킬·Hook, 로컬 검사 코드, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
@@ -272,10 +289,10 @@ flowchart LR
 | GitLab | 외부 (SSAFY) | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |
 | Jenkins | AWS (SSAFY) EC2 | CI: 검사 → 빌드 → 테스트 → 이미지 Push |
 | ECR | AWS (프로젝트) | 컨테이너 이미지 저장소 (버전 태그) |
-| EKS + ALB | AWS (프로젝트) | 플랫폼과 사용자 앱 실행, 호스트 기반 라우팅 |
+| EKS + ALB | AWS (프로젝트) | 플랫폼과 사용자 앱 실행. ALB는 TLS를 끝내고 Envoy Gateway로 보냄 |
 | Route 53 + ACM | AWS (프로젝트) | `gscode.co.kr` 네임서버, 서브도메인, HTTPS 인증서 |
 | RDS PostgreSQL | AWS (프로젝트) | 사용자·프로젝트·배포 설정·이력 저장 ([ERD](erd.md)). 외부에서 직접 연결할 수 없습니다. |
-| S3 | AWS (프로젝트) | 운영 관리 버킷: 배포 로그, 중지 전 앱 DB 백업, 소스 아카이브, 빌드 산출물 / 가이드라인 문서 버킷: 개발 가이드라인 문서, RAG 문서 원본 |
+| S3 | AWS (프로젝트) | 운영 관리 버킷: 배포 로그, 중지 전 앱 DB 백업, 소스 아카이브, 빌드 산출물 / 가이드라인 문서 버킷: 개발 가이드라인 문서, RAG 문서 원본 / 정적 앱 버킷: 정적 앱 파일(digest 경로, 비공개) |
 | IAM | AWS (프로젝트) | 개발자용 계정, 서비스용 계정 |
 | ClickHouse | AWS (SSAFY) EC2 | 활성도(DAU / MAU) 집계용 방문 데이터 |
 | Prometheus | AWS (SSAFY) EC2 | CPU / RAM 사용량 메트릭 |
@@ -286,7 +303,7 @@ flowchart LR
 ## 5. 네트워크·도메인
 
 - 리전: `us-east-2` (오하이오). 리소스는 [Terraform](../../../infra/terraform/README.md)으로 관리합니다.
-- 도메인: `gscode.co.kr` (Route 53 호스팅 영역, ACM 와일드카드 인증서 `*.gscode.co.kr`)
+- 도메인: `gscode.co.kr` (Route 53 호스팅 영역, ACM 인증서에 `gscode.co.kr`·`*.gscode.co.kr`·`*.dev.gscode.co.kr` 포함)
 
 | 주소 | 대상 |
 | --- | --- |
@@ -294,9 +311,10 @@ flowchart LR
 | `admin.gscode.co.kr` | 운영 관리 (관리자) |
 | `gscode.co.kr` | 배포 플랫폼 (현업자) |
 | `{프로젝트명}.gscode.co.kr` | 공개 배포된 앱 |
-| `{프로젝트명}-dev.gscode.co.kr` | 개발 배포된 앱 |
+| `{프로젝트명}.dev.gscode.co.kr` | 개발 배포된 앱 |
 
-- 하나의 ALB에서 호스트 기반으로 라우팅하며, 모든 요청은 인증 서버를 거칩니다.
+- 하나의 ALB가 모든 요청을 Envoy Gateway로 보내고, Envoy Gateway가 호스트 기반으로 라우팅합니다. 앱 요청은 인증 서버의 확인을 거칩니다.
+- 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
@@ -309,10 +327,10 @@ flowchart LR
 - [ ] ClickHouse 도입 ADR 작성 (고객 요구 스택 밖 기술)
 - [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → ClickHouse·Prometheus·Loki 전송 경로와 보안 그룹
 - [ ] Grafana 등 모니터링 시각화 도구의 위치
-- [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계, ALB와의 연동 방식)
-- [ ] Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조
+- [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
+- [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
-- [ ] 개발 / 공개 배포의 Namespace 구분 방식 (개발 pod가 운영 pod로 승격되므로 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)에 맞춰 다시 정합니다)
+- [x] ~~개발 / 공개 배포의 Namespace 구분 방식~~ → 앱마다 Namespace 하나에 개발·운영 release를 함께 둡니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] MCP 서버의 배포 위치와 모듈 구성
 
 ### 인증 세션 저장소 변경 (S15P31A406-28)

@@ -16,11 +16,29 @@ services:
       JENKINS_PLATFORM_PASSWORD: ${JENKINS_PLATFORM_PASSWORD:?JENKINS_PLATFORM_PASSWORD가 필요합니다}
       PLATFORM_WEBHOOK_URL: ${PLATFORM_WEBHOOK_URL:?PLATFORM_WEBHOOK_URL이 필요합니다}
       PLATFORM_WEBHOOK_TOKEN: ${PLATFORM_WEBHOOK_TOKEN:?PLATFORM_WEBHOOK_TOKEN이 필요합니다}
+      # 표준 파이프라인(S15P31A406-52)이 쓰는 값입니다. 로컬에서 비워 두면 해당 단계가 실패하거나(Clone) 올리지 않고 끝납니다(Push).
+      GITLAB_BASE_URL: ${GITLAB_BASE_URL:-}
+      GITLAB_CLONE_TOKEN: ${GITLAB_CLONE_TOKEN:-}
+      IMAGE_REGISTRY: ${IMAGE_REGISTRY:-}
+      STATIC_BUCKET: ${STATIC_BUCKET:-}
+      ECR_PUSH_ACCESS_KEY_ID: ${ECR_PUSH_ACCESS_KEY_ID:-}
+      ECR_PUSH_SECRET_ACCESS_KEY: ${ECR_PUSH_SECRET_ACCESS_KEY:-}
+      # 로컬 통합 테스트(Harbor·SeaweedFS)에서만 씁니다(ci/push.sh). 운영에서는 비워 둡니다.
+      IMAGE_REGISTRY_USERNAME: ${IMAGE_REGISTRY_USERNAME:-}
+      IMAGE_REGISTRY_PASSWORD: ${IMAGE_REGISTRY_PASSWORD:-}
+      IMAGE_REGISTRY_INSECURE: ${IMAGE_REGISTRY_INSECURE:-false}
+      IMAGE_PLATFORM: ${IMAGE_PLATFORM:-linux/arm64}
+      STATIC_S3_ENDPOINT: ${STATIC_S3_ENDPOINT:-}
     # 로컬에서 호스트의 배포 플랫폼(bootRun)을 웹훅 주소로 쓸 때 필요합니다(Linux Docker).
     extra_hosts:
       - 'host.docker.internal:host-gateway'
+    # 파이프라인이 호스트의 Docker로 일회용 빌드 컨테이너를 띄우고 이미지를 만듭니다(ADR 0013).
+    # 소켓 그룹 ID는 호스트마다 다릅니다. Docker Desktop은 root(0), Linux는 `getent group docker`의 값입니다.
+    group_add:
+      - '${DOCKER_GID:-0}'
     volumes:
       - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   jenkins_home:

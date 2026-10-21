@@ -1,0 +1,25 @@
+# 로컬 통합(E2E) 테스트에서 ECR을 대신하는 Harbor입니다(harbor/harbor 1.19.4).
+# 호스트의 localhost:18084로 열고, 컨테이너·노드·pod는 host.docker.internal:18084로 접근합니다.
+# externalURL은 토큰 발급 주소(realm)가 되므로, 모든 접근 주체가 같은 이름으로 닿는 host.docker.internal을 씁니다.
+expose:
+  type: loadBalancer
+  tls:
+    enabled: false
+  loadBalancer:
+    name: harbor
+    ports:
+      httpPort: 18084
+
+externalURL: http://host.docker.internal:18084
+
+# 관리자 비밀번호는 bootstrap.sh가 .env의 HARBOR_ADMIN_PASSWORD로 만든 Secret에서 읽습니다.
+existingSecretAdminPassword: harbor-admin
+existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
+
+persistence:
+  enabled: true
+  resourcePolicy: keep
+
+# 로컬에서는 취약점 검사를 하지 않습니다(운영 ECR은 Push 시 스캔).
+trivy:
+  enabled: false

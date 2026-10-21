@@ -11,3 +11,11 @@ jenkins_platform_webhook_url: ""
 jenkins_admin_password: ""
 jenkins_platform_password: ""
 jenkins_platform_webhook_token: ""
+# 표준 파이프라인(S15P31A406-52): 앱 저장소를 받을 GitLab과 산출물을 올릴 ECR·S3입니다.
+jenkins_gitlab_base_url: ""
+jenkins_gitlab_clone_token: ""
+jenkins_image_registry: ""
+jenkins_ecr_push_access_key_id: ""
+jenkins_ecr_push_secret_access_key: ""
+# 정적 앱 버킷은 Terraform에 버킷이 생기면(S15P31A406-147) 넣습니다. 비어 있으면 정적 앱의 Push Image 단계가 실패합니다.
+jenkins_static_bucket: ""

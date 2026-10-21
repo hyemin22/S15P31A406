@@ -95,7 +95,7 @@ enum class DomainUnavailableReason {
     /** 영문 소문자·숫자·하이픈 3~30자 규칙을 어겼습니다. */
     INVALID_FORMAT,
 
-    /** 플랫폼이 쓰는 이름이거나 `-dev`로 끝납니다. */
+    /** 플랫폼 또는 개발 주소 영역이 쓰는 예약어입니다. */
     RESERVED,
 
     /** 폐기되지 않은 다른 프로젝트가 쓰고 있습니다. */

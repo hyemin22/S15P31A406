@@ -8,13 +8,19 @@ data class Member(
     val id: Long,
     val role: PlatformRole,
     val active: Boolean,
-    val authVersion: Long = 1,
 )
 
 @Repository
 class AuthRepository(
     private val jdbc: JdbcTemplate,
 ) {
+    // 역할 변경의 배타 잠금과 충돌합니다. 트랜잭션이 끝날 때까지 로그인·갱신을 보호합니다.
+    fun lockAuthentication() {
+        jdbc.execute("SET LOCAL lock_timeout = '5s'")
+        jdbc.execute("SET LOCAL statement_timeout = '10s'")
+        jdbc.execute("SELECT pg_advisory_xact_lock_shared(290029)")
+    }
+
     fun provision(
         subject: String,
         name: String,
@@ -32,13 +38,12 @@ class AuthRepository(
         )
         return jdbc
             .query(
-                "SELECT member_id, role, status, auth_version FROM member WHERE sso_subject = ?",
+                "SELECT member_id, role, status FROM member WHERE sso_subject = ?",
                 { rs, _ ->
                     Member(
                         rs.getLong("member_id"),
                         PlatformRole.valueOf(rs.getString("role")),
                         rs.getString("status") == "ACTIVE",
-                        rs.getLong("auth_version"),
                     )
                 },
                 subject,
@@ -48,13 +53,12 @@ class AuthRepository(
     fun member(id: Long): Member? =
         jdbc
             .query(
-                "SELECT member_id, role, status, auth_version FROM member WHERE member_id = ?",
+                "SELECT member_id, role, status FROM member WHERE member_id = ?",
                 { rs, _ ->
                     Member(
                         rs.getLong("member_id"),
                         PlatformRole.valueOf(rs.getString("role")),
                         rs.getString("status") == "ACTIVE",
-                        rs.getLong("auth_version"),
                     )
                 },
                 id,

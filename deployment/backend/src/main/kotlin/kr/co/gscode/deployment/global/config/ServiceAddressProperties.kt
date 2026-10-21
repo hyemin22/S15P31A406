@@ -11,5 +11,5 @@ data class ServiceAddressProperties(
     fun serviceUrl(domain: String) = "https://$domain.$baseDomain"
 
     /** 개발(확인용) 배포 주소입니다. */
-    fun devServiceUrl(domain: String) = "https://$domain-dev.$baseDomain"
+    fun devServiceUrl(domain: String) = "https://$domain.dev.$baseDomain"
 }

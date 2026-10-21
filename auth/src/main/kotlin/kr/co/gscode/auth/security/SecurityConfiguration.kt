@@ -57,7 +57,7 @@ class SecurityConfiguration {
                 it
                     .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/auth/sso/login")
                     .permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/logout")
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/browser-token", "/api/v1/auth/logout")
                     .permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/users/me")
                     .authenticated()

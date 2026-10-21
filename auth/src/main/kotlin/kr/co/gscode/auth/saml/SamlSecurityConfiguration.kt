@@ -1,5 +1,10 @@
 package kr.co.gscode.auth.saml
 
+import kr.co.gscode.auth.appaccess.controller.AppAccessErrors
+import kr.co.gscode.auth.appaccess.controller.BrowserCookies
+import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
+import kr.co.gscode.auth.appaccess.service.AppAccessFailure
+import kr.co.gscode.auth.appaccess.service.AppAccessService
 import kr.co.gscode.auth.security.SecurityErrors
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.controller.RefreshCookies
@@ -21,12 +26,14 @@ import org.springframework.security.saml2.provider.service.web.HttpSessionSaml2A
 import org.springframework.security.saml2.provider.service.web.Saml2AuthenticationTokenConverter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.context.NullSecurityContextRepository
+import org.springframework.transaction.TransactionException
 
 @Configuration
 @ConditionalOnProperty(name = ["auth.saml.enabled"], havingValue = "true")
 class SamlSecurityConfiguration {
     @Bean
-    fun authenticationRequestRepository() = HttpSessionSaml2AuthenticationRequestRepository()
+    fun authenticationRequestRepository(flows: AppLoginFlowRepository): HttpSessionSaml2AuthenticationRequestRepository =
+        ConcurrentSamlRequestRepository(flows)
 
     @Bean
     fun relyingPartyRegistrationRepository(properties: SamlProperties): RelyingPartyRegistrationRepository {
@@ -49,7 +56,10 @@ class SamlSecurityConfiguration {
         browser: AuthProperties,
         sessions: SessionService,
         cookies: RefreshCookies,
+        browserCookies: BrowserCookies,
+        appAccess: AppAccessService,
         errors: SecurityErrors,
+        appErrors: AppAccessErrors,
         requests: HttpSessionSaml2AuthenticationRequestRepository,
     ): SecurityFilterChain {
         val converter =
@@ -64,12 +74,15 @@ class SamlSecurityConfiguration {
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED) }
             .securityContext { it.securityContextRepository(NullSecurityContextRepository()) }
             .requestCache { it.disable() }
-            .saml2Login {
+            .addFilterBefore(
+                SamlStartFilter(requests as ConcurrentSamlRequestRepository, browserCookies, appErrors),
+                org.springframework.security.saml2.provider.service.web.Saml2WebSsoAuthenticationRequestFilter::class.java,
+            ).saml2Login {
                 it
                     .relyingPartyRegistrationRepository(registrations)
                     .loginProcessingUrl("/api/v1/auth/sso/acs")
                     .authenticationConverter { request ->
-                        if (request.method != "POST" || requests.loadAuthenticationRequest(request) == null) {
+                        if (request.method != "POST" || (requests as ConcurrentSamlRequestRepository).claim(request) == null) {
                             throw Saml2AuthenticationException(Saml2Error("invalid_response", "시작한 로그인 요청이 없습니다."))
                         }
                         converter.convert(request)
@@ -88,28 +101,49 @@ class SamlSecurityConfiguration {
                                 }
                                 return value
                             }
+                            val httpSession = request.getSession(true)
                             val grant =
-                                sessions.login(
-                                    attribute(properties.subjectAttribute, 255),
-                                    attribute(properties.nameAttribute, 100),
-                                    attribute(properties.emailAttribute, 255),
-                                    attribute(properties.employeeNumberAttribute, 50),
-                                )
-                            request.getSession(false)?.invalidate()
+                                synchronized(httpSession) {
+                                    val existing =
+                                        httpSession.getAttribute(ConcurrentSamlRequestRepository.BROWSER_TOKEN) as? String
+                                            ?: browserCookies.read(request)
+                                    sessions
+                                        .browserLogin(
+                                            attribute(properties.subjectAttribute, 255),
+                                            attribute(properties.nameAttribute, 100),
+                                            attribute(properties.emailAttribute, 255),
+                                            attribute(properties.employeeNumberAttribute, 50),
+                                            existing,
+                                        ).also { httpSession.setAttribute(ConcurrentSamlRequestRepository.BROWSER_TOKEN, it.browserToken) }
+                                }
+                            request.changeSessionId()
                             cookies.set(response, grant)
                             response.setHeader("Cache-Control", "no-store")
-                            // 사용자 입력이나 RelayState를 리다이렉트 주소로 사용하지 않습니다.
-                            response.sendRedirect(browser.successUrl)
+                            val appState = request.getAttribute(ConcurrentSamlRequestRepository.APP_STATE) as? String
+                            // 앱 복귀 주소는 서버가 저장한 일회용 흐름에서만 가져옵니다.
+                            response.sendRedirect(
+                                if (appState ==
+                                    null
+                                ) {
+                                    browser.successUrl
+                                } else {
+                                    appAccess.login(appState, grant.browserToken)
+                                },
+                            )
+                        } catch (failure: AppAccessFailure) {
+                            appErrors.write(response, failure.status)
+                        } catch (_: org.springframework.transaction.TransactionException) {
+                            errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
                         } catch (_: org.springframework.dao.DataAccessException) {
+                            errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
+                        } catch (_: TransactionException) {
                             request.getSession(false)?.invalidate()
                             errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
                         } catch (_: org.springframework.security.core.AuthenticationException) {
-                            request.getSession(false)?.invalidate()
-                            cookies.clear(response)
                             errors.write(response, 401, "ERR-AUTH-01", "SSO 인증 응답이 유효하지 않습니다.")
                         }
                     }.failureHandler { request, response, _ ->
-                        request.getSession(false)?.invalidate()
+                        requests.removeAuthenticationRequest(request, response)
                         errors.write(response, 401, "ERR-AUTH-01", "SSO 인증 응답이 유효하지 않습니다.")
                     }
             }
