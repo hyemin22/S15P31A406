@@ -56,6 +56,8 @@ gscode:
   service:
     # 사용자 앱 서비스 주소의 기본 도메인. 공개 {domain}.{base-domain}, 개발 {domain}.dev.{base-domain}
     base-domain: ${SERVICE_BASE_DOMAIN:gscode.co.kr}
+    # 주소의 scheme. 운영은 https, 로컬 E2E(Envoy Gateway가 80번 포트로 받음)는 http입니다.
+    scheme: ${SERVICE_URL_SCHEME:https}
   gitlab:
     # 플랫폼이 저장소를 Fork·조회할 때 쓰는 GitLab. 토큰은 Kubernetes Secret 또는 로컬 .env로만 넣습니다.
     base-url: ${GITLAB_BASE_URL:}

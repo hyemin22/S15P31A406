@@ -133,6 +133,14 @@ class ProjectDeploymentApiTest(
     }
 
     @Test
+    fun `DEP-02 이미 공개된 이미지와 같으면 ERR-DEP-10이다`() {
+        jdbcTemplate.update("UPDATE app SET deploy_image_name = develop_image_name, status = 'OPERATING' WHERE app_id = ?", projectId)
+        entityManager.clear()
+
+        release(ownerId, releaseBody()).andExpect { error(409, "ERR-DEP-10") }
+    }
+
+    @Test
     fun `DEP-02 소유자만 요청할 수 있고, 없는 데이터 소스나 빈 값은 받지 않는다`() {
         release(otherId, releaseBody()).andExpect { error(403, "ERR-COMMON-03") }
         release(ownerId, releaseBody(dataSourceIds = "[999999]")).andExpect { error(404, "ERR-PROJ-05") }
