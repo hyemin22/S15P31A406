@@ -23,6 +23,12 @@ services:
       STATIC_BUCKET: ${STATIC_BUCKET:-}
       ECR_PUSH_ACCESS_KEY_ID: ${ECR_PUSH_ACCESS_KEY_ID:-}
       ECR_PUSH_SECRET_ACCESS_KEY: ${ECR_PUSH_SECRET_ACCESS_KEY:-}
+      # 로컬 통합 테스트(Harbor·SeaweedFS)에서만 씁니다(ci/push.sh). 운영에서는 비워 둡니다.
+      IMAGE_REGISTRY_USERNAME: ${IMAGE_REGISTRY_USERNAME:-}
+      IMAGE_REGISTRY_PASSWORD: ${IMAGE_REGISTRY_PASSWORD:-}
+      IMAGE_REGISTRY_INSECURE: ${IMAGE_REGISTRY_INSECURE:-false}
+      IMAGE_PLATFORM: ${IMAGE_PLATFORM:-linux/arm64}
+      STATIC_S3_ENDPOINT: ${STATIC_S3_ENDPOINT:-}
     # 로컬에서 호스트의 배포 플랫폼(bootRun)을 웹훅 주소로 쓸 때 필요합니다(Linux Docker).
     extra_hosts:
       - 'host.docker.internal:host-gateway'

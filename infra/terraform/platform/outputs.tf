@@ -58,6 +58,16 @@ output "ecr_registry" {
   value       = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
 }
 
+output "static_bucket" {
+  description = "정적 앱 파일 버킷. Jenkins의 STATIC_BUCKET과 정적 게이트웨이(infra/k8s/eks)에 넣습니다."
+  value       = aws_s3_bucket.static.bucket
+}
+
+output "static_bucket_domain" {
+  description = "정적 게이트웨이가 읽을 버킷 주소(가상 호스트 방식)"
+  value       = aws_s3_bucket.static.bucket_regional_domain_name
+}
+
 output "nat_public_ips" {
   description = "EKS 파드가 밖으로 나갈 때 쓰는 공인 IP. SSAFY EC2(ClickHouse·Prometheus·Loki) 보안 그룹에 허용합니다."
   value       = module.vpc.nat_public_ips

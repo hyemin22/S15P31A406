@@ -44,6 +44,14 @@ jenkins:
           # 정적 앱 파일을 올릴 S3 버킷입니다.
           - key: "STATIC_BUCKET"
             value: "${STATIC_BUCKET:-}"
+          # 로컬 통합 테스트(Harbor·SeaweedFS)에서만 씁니다. 운영(ECR·S3)에서는 비워 둡니다.
+          # HTTP 레지스트리 여부, 이미지 아키텍처(기본 linux/arm64), S3 호환 저장소 주소입니다.
+          - key: "IMAGE_REGISTRY_INSECURE"
+            value: "${IMAGE_REGISTRY_INSECURE:-false}"
+          - key: "IMAGE_PLATFORM"
+            value: "${IMAGE_PLATFORM:-linux/arm64}"
+          - key: "STATIC_S3_ENDPOINT"
+            value: "${STATIC_S3_ENDPOINT:-}"
 
 security:
   # 입구 Job(gscode-dispatch)이 jobDsl 단계로 앱 Job을 만들 수 있게 Job DSL 스크립트 승인을 끕니다.
@@ -76,6 +84,12 @@ credentials:
               description: "ECR Push·정적 앱 S3 업로드용 AWS 액세스 키(IAM 사용자 gscode-*-jenkins)"
               username: "${ECR_PUSH_ACCESS_KEY_ID:-}"
               password: "${ECR_PUSH_SECRET_ACCESS_KEY:-}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "gscode-registry-login"
+              description: "ECR이 아닌 레지스트리(로컬 Harbor) 계정. 운영(ECR)에서는 비워 둡니다"
+              username: "${IMAGE_REGISTRY_USERNAME:-}"
+              password: "${IMAGE_REGISTRY_PASSWORD:-}"
 
 jobs:
   - file: /opt/gscode/jobs/apps.groovy

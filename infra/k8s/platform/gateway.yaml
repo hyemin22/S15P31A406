@@ -1,0 +1,25 @@
+# 모든 앱 요청이 들어오는 Gateway(ADR 0015). ALB가 TLS를 끝내고 HTTP로 넘기므로 리스너는 HTTP 하나입니다.
+# 앱의 HTTPRoute는 배포 정의 저장소의 차트가 앱 Namespace에 만듭니다. 플랫폼이 관리하는 Namespace에서 온 경로만 받습니다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: gscode
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: gscode
+spec:
+  gatewayClassName: gscode
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              gscode.co.kr/managed: 'true'

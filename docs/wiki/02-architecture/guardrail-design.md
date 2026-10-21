@@ -258,8 +258,8 @@ development-guardrail/
 
 | 앱 형태 | 템플릿 폴더 | `type` | 구성 | 배포 |
 | --- | --- | --- | --- | --- |
-| 정적 앱 | `templates/frontend/` | `frontend` | Vue 빌드 결과물 | S3·CloudFront |
-| FE+BE+DB | `templates/fullstack/` | `fullstack` | 위 프론트엔드 + Spring Boot + DB | 프론트엔드는 S3·CloudFront, 백엔드는 EKS 컨테이너 |
+| 정적 앱 | `templates/frontend/` | `frontend` | Vue 빌드 결과물 | S3에 올리고 Nginx 정적 게이트웨이가 제공 |
+| FE+BE+DB | `templates/fullstack/` | `fullstack` | 위 프론트엔드 + Spring Boot + DB | Spring Boot가 프론트엔드까지 담은 이미지 하나를 EKS에 배포 |
 
 `type`의 정확한 enum 문자열은 플랫폼이 `gscode.yaml`을 읽는 기능을 만들 때 플랫폼과 맞춥니다. 지금은 템플릿 폴더 이름과 같은 `frontend`, `fullstack`을 씁니다.
 
@@ -307,40 +307,37 @@ employee-management/
 
 ### 배포 과정
 
-두 앱 형태의 프론트엔드는 같은 방식으로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)). 패키징·배포 파이프라인은 #35에서 구현합니다.
+앱 형태마다 산출물은 하나이고, digest로 버전을 식별합니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md), [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 실제 빌드·Push는 표준 Jenkins 파이프라인(#52), 템플릿의 빌드 설정은 #35에서 구현합니다.
 
 ```text
-Vue 빌드 (npm run build)
-  ↓
-dist를 OCI 아티팩트로 패키징
-  ↓
-ECR에 보관 (digest로 식별)
-  ↓
-승인된 digest의 아티팩트를 내려받음
-  ↓
-S3에 배포
-  ↓
-CloudFront로 제공
+정적 앱 (frontend)                       FE+BE+DB 앱 (fullstack)
+Vue 빌드 (npm run build)                 Vue 빌드 결과물을 Spring Boot 정적 리소스에 포함
+  ↓                                        ↓
+dist를 OCI 아티팩트로 ECR에 보관          컨테이너 이미지 하나(ARM64)를 ECR에 보관
+  + 같은 빌드에서 S3 digest 경로에 올림     ↓
+  ↓                                      배포 정의 저장소 커밋 → Argo CD가 EKS에 pod 배포
+배포 정의 저장소 커밋 → 주소가 그 digest 경로를 가리킴
 ```
 
-- 확인용 배포와 공개 배포에는 같은 아티팩트를 쓰고, 공개 배포할 때 다시 빌드하지 않습니다.
-- FE+BE+DB 앱의 백엔드는 컨테이너 이미지로 ECR에 올려 EKS에 배포합니다([ADR-0002](adr/0002-eks-based-deployment.md)).
-- 릴리스 기록에는 프론트엔드 아티팩트의 digest와 백엔드 이미지의 digest를 함께 남겨 하나의 릴리스로 연결합니다.
-- 프론트엔드에는 Nginx 설정과 Dockerfile을 두지 않습니다. 이 결정은 사용자 앱에만 적용하며, 플랫폼의 `deployment/`, `ops/` 배포 방식은 바꾸지 않습니다.
+- 확인용 배포와 공개 배포에는 같은 산출물을 쓰고, 공개 배포할 때 다시 빌드하지 않습니다. 승인하면 공개 주소가 심사한 산출물을 가리키도록 바꿉니다([ADR-0011](adr/0011-promote-dev-pod-on-approval.md)).
+- FE+BE+DB 앱은 Spring Boot가 화면까지 제공하므로 프론트엔드와 백엔드의 버전이 하나입니다. 컨트롤러에서 페이지를 직접 지정할 수도 있습니다.
+- 사용자 앱에는 Nginx 설정을 두지 않습니다. 정적 앱에는 Dockerfile도 없습니다. 이 결정은 사용자 앱에만 적용하며, 플랫폼의 `deployment/`, `ops/` 배포 방식은 바꾸지 않습니다.
 
 ### 요청 경로
 
 ```text
 Browser
   ↓
-CloudFront
-  ├─ /*      → S3 (화면, 두 앱 형태 모두)
-  └─ /api/*  → ALB → Spring Boot (FE+BE+DB만) → RDS / Athena / 사내 API
+ALB (TLS)
+  ↓
+Envoy Gateway ── 요청마다 인증 서버에 확인 (로그인 안 했으면 SSO, 권한 없으면 403)
+  ├─ 정적 앱      → Nginx 정적 게이트웨이 → S3 (digest 경로, 비공개)
+  └─ FE+BE+DB 앱 → Spring Boot (화면 /*, API /api/*) → RDS / Athena / 사내 API
 ```
 
 - 화면 코드는 백엔드를 상대 경로 `/api`로만 부릅니다. 로컬에서는 Vite 개발 서버의 프록시가 `/api`를 `http://localhost:8080`으로 넘깁니다.
-- CloudFront 기본 경로에서 S3의 화면을 제공하는 것은 두 앱 형태 모두에 해당합니다.
-- 운영에서 `/api/*`를 CloudFront → ALB → Spring Boot로 넘기는 구성은 **[제안]**이며, #35에서 확정합니다.
+- 운영에서는 화면과 API가 같은 호스트의 같은 Spring Boot에서 나오므로 경로를 나눠 라우팅하지 않습니다.
+- 정적 앱의 SPA 경로(예: `/reports/2024`)는 Nginx 정적 게이트웨이가 `index.html`로 돌려줍니다.
 
 ### 헬스체크와 서비스 상태 확인
 
@@ -536,6 +533,7 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 | 비밀정보는 환경 변수로 받으면 된다 | 프론트엔드 코드와 `VITE_` 환경 변수에는 넣지 않는다. 키만 필요하면 Nginx가 붙이고, 저장·가공이 필요하면 `fullstack`으로 만든다. (10.16) | `VITE_` 환경 변수는 빌드할 때 번들에 들어가 브라우저에서 보입니다. |
 | 키만 필요하면 Nginx가 붙인다 (10.16) | 비밀키가 필요한 호출은 백엔드 또는 별도로 합의된 공통 서버가 맡는다. (10.19) | 프론트엔드를 S3·CloudFront로 정적 배포하면 키를 붙일 Nginx가 없습니다. |
 | 프론트엔드는 Nginx 컨테이너, `fullstack`은 컨테이너 둘 | 프론트엔드는 `dist`를 OCI 아티팩트로 ECR에 보관하고 승인된 digest를 S3에 배포해 CloudFront로 제공한다. 백엔드만 컨테이너로 배포한다. (10.19, [ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)) | 정적 파일에는 실행 컨테이너가 필요 없고, digest로 확인용 배포와 공개 배포의 결과물을 같게 보장할 수 있습니다. |
+| 프론트엔드는 S3·CloudFront로 제공하고, `fullstack`은 프론트엔드와 백엔드를 따로 배포 (10.19) | 정적 앱은 S3에 올리고 Envoy Gateway(인증) 뒤의 Nginx 정적 게이트웨이가 제공한다. `fullstack`은 Spring Boot가 프론트엔드까지 담은 이미지 하나로 배포한다. (10.20, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) | CloudFront는 인증 서버를 거치지 않는 경로가 따로 생깁니다. 이미지 하나면 버전이 하나라 승격과 기록이 단순해집니다. |
 | 검사가 실패하면 commit을 막을지 | 비밀정보 위반만 commit 전에 막고, 나머지는 경고로 둔다. (10.16) | 다른 위반은 CI에서 잡은 뒤 고치면 되지만, push된 비밀정보는 CI가 배포를 막아도 GitLab 이력에 남아 되돌릴 수 없습니다. |
 | `gscode.yaml`에 이름, 경로, 빌드 명령을 넣기 | 앱 형태, 공개 범위, 데이터, 리소스만 넣는다. (10.16) | 빌드 명령을 매니페스트에서 읽으면 테스트를 우회할 수 있고, 경로는 템플릿이, 이름은 플랫폼이 이미 정합니다. |
 | 저장소 최상위 `guardrail/` (`rules/`, `templates/`, `guides/`) | `development-guardrail/` (`templates/`, `policies/`, `agents/`, `checks/`, `samples/`, `tests/`) (10.16) | Notion 「프로젝트 구조」의 구성과 이름에 맞췄습니다. 저장소 최상위 구조는 그대로 둡니다. |
@@ -547,7 +545,7 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 
 Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하지 않은 항목입니다.
 
-- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, 백엔드 Dockerfile·Helm values([ADR-0002](adr/0002-eks-based-deployment.md)에서 포함하기로 함, 프론트엔드는 [ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)에 따라 제외), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
+- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, `fullstack`의 Dockerfile(프론트엔드 빌드 결과물을 Spring Boot에 포함, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md). 정적 앱에는 두지 않음). Helm 차트와 values는 템플릿이 아니라 배포 정의 저장소에 둡니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md)), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
 - [ ] **FE+BE+DB 앱의 DB**: 현재 `fullstack` 템플릿은 DB가 없는 1차 뼈대이며, DB 연결은 #36에서 추가합니다. **[제안]** 작은 앱은 SQLite, 큰 앱은 공유 RDS(PostgreSQL)에 데이터베이스와 계정을 발급하는 방향입니다. 선택 기준, 영속 저장(컨테이너를 다시 띄워도 SQLite 파일이 남게 하는 방법), 앱 사이의 격리, 백업은 #36에서 확정합니다. SQLite를 쓰려면 기술 스택(PostgreSQL 16) 밖이므로 ADR도 필요합니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
 - [ ] **AI 규칙 범위**: AGENTS.md·CLAUDE.md에 넣을 규칙, 공통 정책과의 중복 관리, 만들 스킬의 범위
@@ -557,7 +555,7 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **로컬 검사 사본의 버전**: 정책이 바뀌면 사용자 저장소의 검사 사본이 원본보다 오래되므로, 버전을 맞추거나 알려 주는 방법
 - [ ] **로컬 검사에 테스트 포함 여부**: 기능 명세의 「하네스 로컬 검사」(#37)는 Lint·테스트·체크리스트를 로컬에서 실행한다고 적었습니다.
 - [ ] **서비스 상태 확인 방식**: 백엔드 헬스체크는 `/actuator/health`로 정했고, 정적 앱에는 헬스체크 엔드포인트를 요구하지 않습니다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). 플랫폼이 사용자 서비스 URL을 검사할 경로, 주기, 실패 판정은 운영 담당과 정해야 합니다. [화면 기획](../01-project/screens.md)의 `/health`도 이에 맞춰 정리해야 합니다.
-- [ ] **운영 API 경로**: **[제안]** CloudFront `/api/*` → ALB → Spring Boot. 첫 버전 템플릿의 백엔드 API는 `/api` 접두어를 그대로 가집니다. #35에서 확정합니다.
+- [x] ~~**운영 API 경로**~~ → Spring Boot가 화면과 `/api`를 같은 호스트에서 함께 제공하므로 경로를 나누지 않습니다. 백엔드 API는 `/api` 접두어를 그대로 가집니다([ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
 - [ ] **공통 서버**: 여러 정적 앱이 같은 외부 API(예: 오피넷)를 쓸 때 키를 대신 붙여 호출할 공통 서버를 둘지, 각 앱을 FE+BE+DB로 만들게 할지
 - [ ] **템플릿 이름의 고정 여부**: 프론트엔드 `gscode-app`, 백엔드 `app`, `kr.co.gscode.app`은 현재 기본값입니다. 프로젝트마다 고정할지는 플랫폼·CI 담당과 함께 정합니다.
 - [ ] **`frontend` → `fullstack` 전환 절차**: `type` 변경과 `backend/` 추가를 누가, 어떻게 하는지

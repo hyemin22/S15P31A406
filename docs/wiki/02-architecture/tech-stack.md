@@ -13,7 +13,7 @@
 | 아이콘 | Lucide (`@lucide/vue`) | shadcn-vue 기본 아이콘 |
 | 폰트 | Pretendard (npm `pretendard`) | 유일한 폰트. 폰트 파일을 빌드 결과에 포함하고 외부 CDN을 쓰지 않습니다 |
 | Frontend 빌드 | Vite | 개발 서버(`/api` 요청은 BE로 프록시), 번들링 |
-| Web Server | **Nginx** | 정적 파일 서빙, Reverse Proxy |
+| Web Server | **Nginx** | 정적 파일 서빙, Reverse Proxy. 사용자 정적 앱은 Nginx 정적 게이트웨이가 S3에서 제공합니다 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
 | Backend | **Spring Boot + Kotlin** (Embedded Tomcat) | 플랫폼 API, 업무 로직. Kotlin이 기본이며 진행이 어려우면 Java도 허용(10/7 멘토링) |
 | API | **RESTful API**, Swagger(springdoc) | Frontend–Backend, 외부 시스템 연계 ([API 명세](api-spec.md)) |
 | Database | **PostgreSQL 16** (Amazon RDS) | 서비스 데이터 저장 ([ERD](erd.md)) |
@@ -33,12 +33,13 @@
 | CI/CD | **Jenkins** | CI: 검사·빌드·테스트·이미지 Push (SSAFY EC2). 설정은 JCasC·Job DSL로 저장소에서 관리 |
 | 서버 구성 | Ansible, Docker Compose | SSAFY EC2에 Docker 설치, Jenkins 기동 ([ADR 0009](adr/0009-ssafy-ec2-ansible-docker-compose.md)) |
 | 컨테이너 레지스트리 | Amazon ECR | 애플리케이션 이미지 저장 (버전 태그) |
-| 오케스트레이션 | Amazon EKS, Helm | 컨테이너 실행·배포 |
-| 로드밸런서 | Amazon ALB | 서비스 접근, 호스트 기반 라우팅 |
-| 스토리지 | Amazon S3 | 소스 아카이브, 빌드 산출물, 로그, 앱 DB 백업, RAG 문서 원본 |
+| 오케스트레이션 | Amazon EKS, Helm | 컨테이너 실행·배포. 사용자 앱 차트는 배포 정의 저장소(`gscode-deploy-manifests`)에 둡니다 |
+| 로드밸런서 | Amazon ALB | 서비스 접근, TLS 종료. 모든 요청을 Envoy Gateway로 보냅니다 |
+| 인그레스 | Envoy Gateway (Gateway API) | 호스트 기반 라우팅, 앱 요청마다 인증 서버 확인(외부 인증). ingress-nginx는 2026년 3월 지원 종료로 쓰지 않습니다 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
+| 스토리지 | Amazon S3 | 소스 아카이브, 빌드 산출물, 로그, 앱 DB 백업, RAG 문서 원본, 정적 앱 파일 |
 | DNS / 인증서 | Route 53, ACM | `gscode.co.kr`, 와일드카드 인증서 `*.gscode.co.kr` |
 | OS | Red Hat Linux | 고객사 운영 환경 |
-| GitOps (CD) | Argo CD | EKS 배포. 멘토 권고(10/15)로 도입, 아키텍처 확정안(10/16) 반영 |
+| GitOps (CD) | Argo CD | EKS 배포. 멘토 권고(10/15)로 도입, 아키텍처 확정안(10/16) 반영. 배포 정의 저장소를 반영합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 
 ## 품질·보안·모니터링 (오픈소스)
 

@@ -1,6 +1,6 @@
 # 로컬 통합(E2E) 테스트 환경
 
-관련 이슈: S15P31A406-152. 인증·배포·운영 백엔드를 한 PC에서 함께 띄우고, 실제 로그인부터 공개 배포 승인까지 수동으로 확인하는 방법입니다.
+관련 이슈: S15P31A406-152, S15P31A406-147. 인증·배포·운영 백엔드를 한 PC에서 함께 띄우고, 실제 로그인부터 공개 배포 승인까지 수동으로 확인하는 방법입니다.
 
 | 대상 | 이 환경에서 |
 | --- | --- |
@@ -8,7 +8,8 @@
 | 저장소 | **실제 GitLab** (테스트용 그룹에 Fork) |
 | 파이프라인 | **로컬 Jenkins**의 표준 파이프라인(PC의 Docker로 실제 검사·빌드·테스트, 이미지 저장소는 비워 두면 올리지 않음)과 실제 웹훅(HOOK-01) |
 | 화면 | **배포 프론트**의 SSO 로그인(S15P31A406-30)으로 화면을 확인하고, 화면이 없는 API는 **Swagger UI**로 호출. 운영 프론트는 로그인 연결 전이라 화면만 확인 |
-| 제외 | EKS 배포·공개 주소 라우팅, 사측 Azure 테넌트, ALB 앞단 세션 검사 |
+| 배포 실행 환경 | **Docker Desktop Kubernetes**(EKS 대신), **Harbor**(ECR 대신), **SeaweedFS**(S3 대신), Argo CD, Envoy Gateway, Nginx 정적 게이트웨이. [3-1절](#3-1-로컬-kubernetes-배포-실행-환경)로 따로 준비합니다. 플랫폼이 배포 정의 저장소에 커밋하는 기능은 S15P31A406-147에서 만드는 중입니다 |
+| 제외 | ALB(TLS 종료), 사측 Azure 테넌트, Envoy Gateway의 인증 서버 확인(S15P31A406-146 전까지 끔) |
 
 ## 구성
 
@@ -16,7 +17,14 @@
 compose.yml (저장소 루트)
   ├ postgres:16   127.0.0.1:15432   DB gscode 하나를 인증·배포·운영이 함께 씀
   ├ redis:7.4     127.0.0.1:16379   인증 로그인 세션 (영속화하지 않음)
-  └ jenkins       localhost:8090     infra/jenkins (표준 파이프라인, 호스트 Docker 소켓 사용)
+  ├ jenkins       localhost:8090     infra/jenkins (표준 파이프라인, 호스트 Docker 소켓 사용)
+  └ seaweedfs     127.0.0.1:18333    S3 대신. 정적 앱 버킷 gscode-static (쓰기는 키, 읽기는 익명)
+
+Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
+  ├ harbor                 localhost:18084    ECR 대신. 프로젝트 apps(공개), 로봇 계정 robot-gscode
+  ├ argo-cd                localhost:18085    배포 정의 저장소를 클러스터에 반영
+  ├ envoy-gateway          localhost:80       모든 앱 요청의 입구. <도메인>.gscode.localhost, <도메인>-dev.gscode.localhost
+  └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공
 
 호스트에서 실행
   ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
@@ -40,6 +48,8 @@ Claude Code에서는 저장소의 프로젝트 스킬(`.claude/skills/`)로 아�
 | `local-e2e-up` | 인증서·키 확인, `.env`와 프론트 설정 파일 생성, compose 기동, Jenkins 토큰 발급, 서버 실행, 상태 확인. 서버 하나만 다시 띄울 때도 씀 |
 | `local-e2e-down` | 서버 종료, compose 멈춤·삭제·초기화 |
 | `local-e2e-data` | 역할 전환, 승인 전 요청자 교체, 프로젝트·공개 요청 상태 조회 |
+| `local-k8s-harbor-check` | 로컬 Kubernetes 노드가 Harbor 이미지를 직접 받는지 확인하고, 실패하면 원인을 진단해 고침 |
+| `local-e2e-deploy-sample` | 샘플 정적·컨테이너 앱을 로컬 Kubernetes에 개발 배포·승격·삭제하고 주소로 확인 |
 
 Azure와 GitLab 값은 스킬이 묻지 않습니다. 2절대로 `.env`에 직접 넣습니다.
 
@@ -69,7 +79,7 @@ Docker Compose와 인증·배포·운영 백엔드가 모두 저장소 루트의
 cp .env.example .env
 ```
 
-- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`(아무 무작위 값), JWT 키 경로의 `<저장소>`, Azure(`AUTH_SAML_METADATA_LOCATION`, `AUTH_SAML_ENTITY_ID`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
+- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Azure(`AUTH_SAML_METADATA_LOCATION`, `AUTH_SAML_ENTITY_ID`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
 - **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
 - **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호와 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
 - **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
@@ -116,6 +126,144 @@ docker compose up -d --build
 
 - Jenkins 볼륨을 지우면(`down -v`) 토큰도 사라지므로 다시 발급합니다.
 - DB를 처음 상태로 돌리려면 `docker compose down -v` 후 다시 띄웁니다. 스키마를 바꾼 뒤에도 같습니다.
+
+## 3-1. 로컬 Kubernetes (배포 실행 환경)
+
+개발 배포·공개 배포가 실제로 pod와 주소를 만드는지 확인할 때만 준비합니다. 운영의 EKS·ECR·S3 대신 아래를 씁니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md), [ADR 0015](../02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md)).
+
+| 운영 | 로컬 | 주소 |
+| --- | --- | --- |
+| Amazon EKS | Docker Desktop Kubernetes (컨텍스트 `docker-desktop`) | |
+| Amazon ECR | Harbor (클러스터 안) | 화면 `http://localhost:18084`, 컨테이너·노드·pod는 `host.docker.internal:18084` |
+| Amazon S3 | SeaweedFS (루트 compose) | 호스트 `http://127.0.0.1:18333`, 컨테이너·pod는 `http://host.docker.internal:18333` |
+| ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80번 포트로 열림) | `http://<도메인>.gscode.localhost`, `http://<도메인>-dev.gscode.localhost` |
+| Argo CD | Argo CD | `http://localhost:18085` |
+
+1. Docker Desktop 설정에서 Kubernetes를 켭니다. 메모리는 Docker Desktop에 8GB 이상을 줍니다(Harbor·Argo CD가 약 2GB를 씁니다).
+2. 3절대로 루트 compose를 띄워 SeaweedFS와 정적 앱 버킷을 만듭니다.
+3. 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 내 브랜치를 만들고, 로컬 Argo CD가 읽을 Deploy Token을 준비해 `.env`에 넣습니다. 처음 한 번만 합니다.
+   - 브랜치는 `e2e/<사용자>`입니다(예: `e2e/yejun`). `master`에서 만듭니다. `master`는 운영 EKS가 봅니다.
+   - Deploy Token은 저장소의 Settings → Repository → Deploy tokens에서 `read_repository` 범위로 만듭니다. 사람마다 따로 만듭니다.
+   - 플랫폼(지금은 샘플 스크립트)이 커밋할 때는 `GITLAB_TOKEN`을 씁니다. 그 계정에 이 저장소 쓰기 권한이 있어야 합니다.
+
+   ```dotenv
+   DEPLOY_REPO_URL=https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git
+   DEPLOY_REPO_BRANCH=e2e/<사용자>
+   DEPLOY_REPO_READ_USERNAME=<Deploy Token 사용자 이름, gitlab+deploy-token-…>
+   DEPLOY_REPO_READ_TOKEN=<Deploy Token>
+   ```
+
+4. 저장소 루트에서 준비 스크립트를 실행합니다. 여러 번 실행해도 결과가 같고, 처음에는 몇 분 걸립니다.
+
+   ```sh
+   bash infra/k8s/local/bootstrap.sh
+   ```
+
+   - Harbor, Envoy Gateway, Argo CD를 Helm으로 설치합니다. 플랫폼 공용 리소스(`infra/k8s/local` → `infra/k8s/platform`)는 Argo CD Application `gscode-platform`이 플랫폼 저장소의 `PLATFORM_REPO_BRANCH`(기본 `develop`)에서 반영합니다. 손으로 바꾼 것은 몇 초 안에 되돌아갑니다.
+   - 아직 push하지 않은 매니페스트를 시험할 때는 `kubectl --context docker-desktop apply -k infra/k8s/local`로 먼저 확인합니다. Argo CD가 곧 원격 내용으로 되돌리므로, 확인한 뒤 push하고 `PLATFORM_REPO_BRANCH`를 내 브랜치로 바꿔 `bootstrap.sh`를 다시 실행합니다.
+   - Harbor에 사용자 앱 프로젝트 `apps`(공개)와 Push용 로봇 계정을 만들고, 로봇 계정 이름과 비밀값을 `.env`의 `HARBOR_ROBOT_NAME`, `HARBOR_ROBOT_SECRET`에 넣습니다. 비밀값을 지우고 다시 실행하면 계정을 새로 만듭니다.
+   - 노드의 containerd가 Harbor 주소(`host.docker.internal:18084`)만은 Harbor에서 직접 받도록 설정합니다. Docker Desktop의 Kubernetes 노드는 이미지를 내장 미러(`registry-mirror:1273`)로 받는데, 이 미러는 Docker 엔진에 이미 있는 이미지만 줍니다. 그래서 Harbor에만 있는 이미지는 이 설정이 없으면 `ImagePullBackOff`가 됩니다. 확인 과정과 원리는 [로컬 Kubernetes와 Harbor 연결](local-k8s-harbor.md)에 있습니다.
+   - `.env`에 `DEPLOY_REPO_*`가 있으면 Argo CD에 저장소 인증 정보를 넣고, 내 브랜치의 `argocd/` 차트를 가리키는 루트 Application(`gscode-bootstrap`)을 만듭니다. 로컬 도메인(`gscode.localhost`)과 짧은 재조회 간격(30초)은 이때 넣습니다. 값이 없으면 이 단계를 건너뜁니다.
+   - 배포 플랫폼이 Application을 읽을 Argo CD 계정(`gscode-platform`, 사용자 앱 읽기 전용)의 토큰을 발급해 `.env`의 `ARGOCD_BASE_URL`, `ARGOCD_TOKEN`에 넣습니다(없을 때만).
+
+5. pod가 Harbor에서 이미지를 직접 받는지 확인합니다. Harbor에만 있는 새 이미지를 올려 pod로 받아 보고, 끝나면 지웁니다.
+
+   ```sh
+   bash infra/k8s/local/check-harbor.sh
+   ```
+
+- **주소 이름**: `*.localhost`는 브라우저와 curl이 자동으로 127.0.0.1로 보내므로 hosts 파일을 고치지 않습니다. Harbor의 토큰 발급 주소(`externalURL`)는 컨테이너·노드·pod가 모두 같은 이름으로 닿아야 해서 `host.docker.internal`을 씁니다. 호스트에서 `host.docker.internal:18084`는 닿지 않으므로(호스트의 랜 IP로 풀림) 이미지를 올릴 때는 컨테이너 안에서 실행합니다.
+- **Gateway가 받는 경로**: `gscode.co.kr/managed: "true"` 라벨이 있는 Namespace의 HTTPRoute만 받습니다. 정적 앱의 HTTPRoute가 `gscode-gateway`의 `static-gateway` Service를 가리키려면 그 Namespace에 ReferenceGrant가 필요합니다.
+- **인증 서버 확인**: Envoy Gateway의 외부 인증은 인증 서버의 앱 접근 판정 API(S15P31A406-146)가 생길 때까지 붙이지 않습니다. 지금은 로그인 없이 앱 주소에 들어갈 수 있습니다.
+
+| 확인 | 기대 |
+| --- | --- |
+| `curl -s -o /dev/null -w '%{http_code}' http://localhost:18084/api/v2.0/ping` | 200 |
+| `curl -s -o /dev/null -w '%{http_code}' http://localhost:18085/healthz` | 200 |
+| `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
+| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소) |
+| `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
+
+### 실제 파이프라인으로 개발 배포부터 승격까지
+
+Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출물을 Harbor·SeaweedFS에 올리고, 플랫폼과 Argo CD가 로컬 Kubernetes에 배포합니다. 운영과 다른 것은 레지스트리·저장소 주소뿐입니다.
+
+1. `.env`에서 `.env.example`의 "Jenkins 파이프라인(S15P31A406-52)" 묶음 주석을 풉니다(`IMAGE_REGISTRY=host.docker.internal:18084` 등). 레지스트리 계정(`IMAGE_REGISTRY_USERNAME`, `IMAGE_REGISTRY_PASSWORD`)은 `bootstrap.sh`가 Harbor 로봇 계정으로 채웁니다. 이 키들이 생기기 전에 로봇 계정을 만들었다면 `HARBOR_ROBOT_*` 값을 그대로 넣습니다. `GITLAB_CLONE_TOKEN=${GITLAB_TOKEN}`도 있어야 합니다.
+2. Jenkins를 다시 만듭니다(`docker compose up -d --build`). 바뀐 환경 변수는 컨테이너를 다시 만들어야 읽습니다.
+3. 배포 백엔드를 `e2e` 프로필로 띄웁니다(4절). `DEPLOY_REPO_*`, `ARGOCD_*`가 있어야 배포 정의를 커밋하고 DEP-06이 Argo CD를 봅니다.
+4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 템플릿 Fork(REPO-01)는 시드의 템플릿 저장소가 표준 템플릿을 담고 있을 때만 됩니다. 그 전에는 `development-guardrail/templates/fullstack`, `frontend`를 각자의 비공개 저장소에 올리고 연결(REPO-02)합니다.
+5. 프로젝트를 등록(PROJ-01)하고 저장소를 연결한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되면 끝납니다.
+6. 공개 배포 요청(DEP-02)과 승인(APR-03)을 하면 공개 주소가 열립니다.
+
+| 확인 (2026-10-21) | 결과 |
+| --- | --- |
+| 정적 앱 (`frontend` 템플릿) | 요청부터 `Deploy Dev` 성공까지 약 1분 40초(첫 빌드). 개발 주소의 화면·SPA 경로 200 |
+| FE+BE 앱 (`fullstack` 템플릿, `linux/amd64`) | 첫 빌드 약 4분. 개발 주소의 화면과 `/actuator/health` 200 |
+| 승인 | 승인 뒤 약 4초 만에 공개 주소 200 |
+| 승격 뒤 다시 개발 배포(정적 앱) | 요청부터 성공까지 55초. Push 6초 뒤 `Deploy Dev` 성공, 공개 주소는 이전 release 유지 |
+
+- 프로젝트 상세의 `serviceUrl`, `devServiceUrl`은 아직 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다. 로컬에서는 `http://<도메인>.gscode.localhost`, `http://<도메인>-dev.gscode.localhost`로 엽니다.
+- 처음 빌드는 BuildKit 컨테이너 빌더(`gscode-insecure-registry`)와 빌드 도구 이미지를 받느라 더 걸립니다.
+
+### 샘플로 배포 확인하기
+
+Jenkins의 실제 빌드(S15P31A406-52)가 생기기 전에는 샘플 스크립트가 산출물 Push와 웹훅을 대신합니다. 도구(crane, oras, aws-cli)는 컨테이너로 실행합니다. 배포 정의 커밋은 두 가지 방법으로 합니다.
+
+| 방법 | 커밋하는 곳 | 필요한 것 |
+| --- | --- | --- |
+| 플랫폼으로 (`--webhook`) | 배포 백엔드가 웹훅을 받아 커밋하고, 승인 API가 승격 커밋 | 배포 백엔드(4절, `e2e` 프로필), DB의 앱 행, `.env`의 `DEPLOY_REPO_*`, `ARGOCD_*` |
+| 스크립트로 (`--commit`) | 스크립트가 플랫폼 대신 커밋 | 클러스터만. 백엔드 없이 차트·라우팅만 볼 때 |
+
+```sh
+# 스크립트로: 정적 앱(samples/static-site)을 OCI 아티팩트로 Harbor에, 같은 내용을 SeaweedFS digest 경로에 올리고 개발 주소에 배포
+bash infra/k8s/local/publish-sample.sh static --commit
+# 스크립트로: 컨테이너 앱(mendhak/http-https-echo)을 개발·공개 주소에 배포(--promote = 승격)
+bash infra/k8s/local/publish-sample.sh container --commit --promote
+# 앱 삭제 (플랫폼에는 아직 앱 삭제 기능이 없으므로 둘 다 스크립트로 지웁니다)
+bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
+```
+
+| 옵션 | 하는 일 |
+| --- | --- |
+| `--app <도메인>-<프로젝트 ID>` | 앱 이름. 기본은 `sample-static-901`, `sample-api-902` |
+| `--deployment-id <배포 ID>` | 기본은 `<프로젝트 ID>-<무작위 32자>`. 같은 배포 ID로 `--promote`하면 지금 개발 release를 승격 |
+| `--webhook` | 배포 플랫폼(`http://localhost:8080`)에 HOOK-01을 보냄. 플랫폼이 개발 배포 이미지를 기록하고 배포 정의를 커밋 |
+| `--commit` | 플랫폼 대신 `DEPLOY_REPO_BRANCH`에 release를 넣고 개발 주소를 바꿈. 어느 주소도 가리키지 않는 release는 지움 |
+| `--promote` | `--commit`과 함께: 공개 주소도 이 release로 바꿈 |
+
+샘플 컨테이너 이미지(`mendhak/http-https-echo`)는 플랫폼 표준처럼 8080에서 듣고 `/actuator/health`에 200으로 답합니다. 받은 요청을 JSON으로 돌려주므로 응답의 `os.hostname`(pod 이름)으로 어느 release가 답했는지, `headers`로 라우팅이 헤더를 지웠는지 봅니다.
+
+#### 플랫폼으로 개발 배포부터 승격까지
+
+1. 샘플용 앱 행을 넣습니다. 시드의 회원 1(현업자)과 템플릿 1을 씁니다. 도메인은 앱 이름의 앞부분(`sample-api`)과 같아야 합니다.
+
+   ```sh
+   docker compose exec -T postgres psql -U gscode -d gscode -c "INSERT INTO app (app_id, name, type, category, owner_id, template_id, domain) VALUES (902, '웹훅 확인 샘플', 'FE_BE', 'ETC', 1, 1, 'sample-api') ON CONFLICT (app_id) DO NOTHING;"
+   ```
+
+2. 산출물을 올리고 웹훅을 보냅니다. 플랫폼이 `apps/sample-api-902/`에 커밋하고, 30초 안팎이면 `http://sample-api-dev.gscode.localhost`가 열립니다.
+
+   ```sh
+   bash infra/k8s/local/publish-sample.sh container --webhook
+   ```
+
+3. 공개 배포 요청(DEP-02)과 승인(APR-03)을 배포 프론트나 Swagger로 합니다([6절](#6-수동-e2e-체크리스트) 8~11번). `imageName`은 프로젝트 상세의 `developImageName`입니다. 승인하면 플랫폼이 승격을 커밋하고 Argo CD에 다시 읽기를 요청하므로, 몇 초 안에 `http://sample-api.gscode.localhost`가 같은 pod로 답합니다.
+4. 끝나면 앱과 데이터를 지웁니다.
+
+   ```sh
+   bash infra/k8s/local/publish-sample.sh remove --app sample-api-902
+   docker compose exec -T postgres psql -U gscode -d gscode -c "DELETE FROM publish_request WHERE app_id = 902; DELETE FROM app_data_source WHERE app_id = 902; DELETE FROM app WHERE app_id = 902;"
+   ```
+
+- 공개 심사 중(`publish_request`가 `PENDING`)이면 웹훅은 204로 받지만 개발 배포 이미지를 바꾸지 않고 커밋도 하지 않습니다. 배포 백엔드 로그에 `공개 심사 중이라 개발 배포 이미지를 바꾸지 않습니다`가 남습니다.
+- 개발 배포 진행 상황(DEP-06)은 Jenkins 빌드 기록이 있어야 볼 수 있으므로, 웹훅만 보내는 이 방법으로는 확인하지 않습니다. 판정 규칙은 배포 백엔드의 통합 테스트(`DeployManifestFlowTest`)로 확인합니다.
+
+#### 공통
+
+- 스크립트로 커밋하면 개발 주소가 열리기까지 30초~1분쯤 걸립니다. Argo CD가 저장소를 다시 읽을 때 반영되기 때문입니다. 바로 보려면 Argo CD 화면에서 Refresh를 누릅니다. 플랫폼은 커밋한 뒤 다시 읽기를 요청합니다.
+- `apps/<앱>/`을 지워도 `app-<프로젝트 ID>` Namespace는 남습니다(Argo CD가 만든 Namespace는 지우지 않음). 필요하면 `kubectl --context docker-desktop delete namespace app-<프로젝트 ID>`로 지웁니다.
+- 샘플이 올린 Harbor 이미지(`apps/<앱>`)와 SeaweedFS 파일(`gscode-static/<앱>/`)은 지우지 않습니다. 운영처럼 산출물 기록으로 남깁니다.
+- 공개 주소가 바뀔 때 Argo CD가 반영을 마칠 때까지는 이전 pod가 응답할 수 있습니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md#로컬-확인-2026-10-20)).
 
 ## 4. 실행
 
@@ -235,6 +383,11 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 배포 실행이 502 | GitLab·Jenkins 설정 누락 | `.env`의 `GITLAB_*`, `JENKINS_*` 확인 |
 | 파이프라인은 끝났는데 이미지가 기록되지 않음 | 웹훅 토큰 불일치, Jenkins가 호스트에 연결하지 못함 | `.env`의 `JENKINS_WEBHOOK_TOKEN`이 `${PLATFORM_WEBHOOK_TOKEN}`인지 확인, 배포 백엔드 로그의 `Jenkins 파이프라인 완료` 확인 |
 | 5432에 다른 Postgres가 뜸 | 배포·운영을 실행할 때 모듈 compose가 동작 | 실행 명령에 `--spring.docker.compose.enabled=false` 확인 |
+| 앱 pod가 `ImagePullBackOff`, 이벤트에 `registry-mirror:1273` | Kubernetes를 초기화해 노드의 Harbor 설정이 사라짐 | `bash infra/k8s/local/bootstrap.sh`를 다시 실행하고 `bash infra/k8s/local/check-harbor.sh`로 확인([자세히](local-k8s-harbor.md)) |
+| 앱 주소가 열리지 않음 | 80번 포트를 다른 프로그램이 씀, Envoy Gateway가 뜨지 않음 | `netstat -ano \| grep ':80 '` 확인, `kubectl --context docker-desktop -n envoy-gateway-system get pods` |
+| `*.gscode.localhost`를 찾지 못함 | 오래된 브라우저·도구가 `*.localhost`를 풀지 못함 | `curl -H 'Host: <도메인>-dev.gscode.localhost' http://localhost/`처럼 Host 헤더로 확인 |
+| 커밋했는데 앱 주소가 404 | Argo CD가 아직 저장소를 다시 읽지 않음, 루트 Application이 다른 브랜치를 봄 | 1분 기다리거나 Argo CD 화면에서 Refresh. `.env`의 `DEPLOY_REPO_BRANCH`와 `kubectl --context docker-desktop -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.targetRevision}'` 비교 |
+| 루트 Application이 `Unknown`, `repository not found` | Deploy Token이 없거나 만료됨 | 새 Deploy Token을 `.env`에 넣고 `bootstrap.sh` 다시 실행 |
 
 ## 8. 종료와 초기화
 
@@ -254,3 +407,13 @@ done
 | 초기화 | `docker compose down -v` | DB와 Jenkins 볼륨까지 지움. 다음에 Jenkins 토큰을 다시 발급 |
 
 Redis는 영속화하지 않으므로 인프라를 다시 띄우면 다시 로그인합니다. GitLab 테스트 그룹에 생긴 Fork는 직접 지웁니다.
+
+로컬 Kubernetes(3-1절)는 compose와 따로 남습니다. 메모리를 돌려받으려면 Docker Desktop에서 Kubernetes를 끕니다. 다시 켜면 그대로 이어서 씁니다. 지우려면 아래를 실행합니다. Harbor의 이미지 저장 공간(PVC)은 남으므로 완전히 지우려면 `harbor` Namespace까지 지웁니다. 다음에 준비 스크립트를 실행하기 전에 `.env`의 `HARBOR_ROBOT_NAME`, `HARBOR_ROBOT_SECRET` 줄을 지웁니다.
+
+```sh
+kubectl --context docker-desktop delete -k infra/k8s/local
+helm --kube-context docker-desktop uninstall argocd -n argocd
+helm --kube-context docker-desktop uninstall eg -n envoy-gateway-system
+helm --kube-context docker-desktop uninstall harbor -n harbor
+kubectl --context docker-desktop delete namespace harbor argocd envoy-gateway-system
+```

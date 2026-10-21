@@ -1,0 +1,73 @@
+# Kubernetes 매니페스트와 설치 스크립트
+
+사용자 앱이 ECR·S3의 산출물로 EKS에서 뜨는 경로를 설치합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md), [ADR 0015](../../docs/wiki/02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md)).
+사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 [`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests)에 있습니다.
+
+```text
+platform/   운영·로컬 공용: Gateway(Envoy Gateway), Nginx 정적 게이트웨이
+local/      로컬 Docker Desktop Kubernetes: Harbor(ECR 대신), Argo CD, Envoy Gateway 설치와 확인·샘플 배포 스크립트
+eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설치, ALB Ingress, 운영 값
+```
+
+| | 로컬 (`local/bootstrap.sh`) | 운영 (`eks/bootstrap.sh`) |
+| --- | --- | --- |
+| 레지스트리 | Harbor `host.docker.internal:18084` | ECR `<계정>.dkr.ecr.<리전>.amazonaws.com` |
+| 정적 앱 파일 | SeaweedFS(루트 compose) `gscode-static` | S3 `gscode-static-<계정>`, VPC 엔드포인트로만 읽음 |
+| 입구 | Envoy 프록시 LoadBalancer(호스트 80번) | ALB(ACM 인증서로 TLS 종료) → Envoy 프록시 |
+| 주소 | `*.gscode.localhost` | `*.gscode.co.kr` |
+| 배포 정의 브랜치 | `e2e/<사용자>` | `master` |
+| 앱 pod 위치 | 노드 하나 | 서비스 노드 그룹(`gscode.kr/zone=service`) |
+| 플랫폼 리소스를 반영하는 곳 | Argo CD `gscode-platform`: `PLATFORM_REPO_BRANCH`(기본 `develop`)의 `infra/k8s/local` | Argo CD `gscode-platform`: `master`의 `infra/k8s/eks` |
+
+## 누가 무엇을 반영하나
+
+| 리소스 | 반영 | 바꾸는 방법 |
+| --- | --- | --- |
+| 컨트롤러(Envoy Gateway, Argo CD, Load Balancer Controller, 로컬 Harbor) | `bootstrap.sh`가 Helm으로 | 차트 버전·값을 고치고 `bootstrap.sh` 다시 실행 |
+| 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, 운영 ALB Ingress) | Argo CD Application `gscode-platform`이 플랫폼 저장소에서 | 이 폴더의 매니페스트를 MR로 고치면 병합될 때 반영. 손으로 바꾼 것은 몇 초 안에 되돌아감 |
+| 사용자 앱(release, 주소) | Argo CD ApplicationSet이 배포 정의 저장소에서 | 배포 플랫폼이 커밋(사람이 고치지 않음) |
+
+- 환경마다 다른 값(운영의 S3 버킷 주소, ACM 인증서 ARN)은 Git에 두지 않고, `eks/bootstrap.sh`가 만드는 `gscode-platform` Application의 kustomize 패치로 넣습니다. 매니페스트에는 빈 값의 자리만 있습니다(`eks/static-gateway-env.yaml`, `eks/ingress.yaml`).
+- Nginx 정적 게이트웨이의 설정은 모든 정적 앱이 함께 쓰는 고정 설정입니다(`platform/static-gateway/default.conf.template`). 앱별 S3 경로는 HTTPRoute가 헤더로 넘기므로, 앱을 배포할 때 Nginx를 고치지 않습니다. 이미지 태그(`nginxinc/nginx-unprivileged`)는 고정했으므로 보안 패치가 나오면 올립니다.
+
+로컬은 [로컬 통합 테스트 3-1절](../../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)을 따릅니다. 아래는 운영 순서입니다.
+
+## 운영 설치 순서
+
+공유 인프라를 바꾸는 단계(`terraform apply`, `bootstrap.sh --yes`)는 사람이 확인한 뒤 실행합니다.
+
+1. **Terraform** ([infra/terraform](../terraform/README.md)): VPC, EKS, ECR, RDS, 정적 앱 버킷, Jenkins IAM 사용자, Route 53·ACM을 만듭니다. 처음에는 `gateway_alb_dns_name`을 비워 둡니다.
+2. **kubeconfig**: `aws eks update-kubeconfig --name $(terraform output -raw cluster_name) --region us-east-2`
+3. **운영용 Deploy Token**: 배포 정의 저장소에 `read_repository` 범위로 만듭니다(로컬용과 따로).
+4. **EKS 설치**: 바꿀 내용을 먼저 보고, 확인한 뒤 `--yes`로 실행합니다.
+
+   ```sh
+   bash infra/k8s/eks/bootstrap.sh --context <운영 컨텍스트>
+   DEPLOY_REPO_READ_USERNAME=<…> DEPLOY_REPO_READ_TOKEN=<…> PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…>      bash infra/k8s/eks/bootstrap.sh --context <운영 컨텍스트> --yes
+   ```
+
+   - AWS Load Balancer Controller(Terraform이 만든 Pod Identity 역할 사용), Envoy Gateway, Argo CD를 플랫폼 노드 그룹에 설치합니다.
+   - Argo CD Application `gscode-platform`을 만들어 Gateway, Nginx 정적 게이트웨이, ALB Ingress를 플랫폼 저장소의 `master`에서 반영하게 합니다. 플랫폼 저장소의 운영용 Deploy Token(`PLATFORM_REPO_READ_USERNAME`, `PLATFORM_REPO_READ_TOKEN`)이 필요합니다.
+   - 정적 게이트웨이는 Terraform 출력의 버킷 주소(`static_bucket_domain`)를 HTTPS로 읽습니다. ALB는 모든 호스트를 Envoy 프록시(`gscode-gateway` Service)로 보내고, 헬스체크는 Envoy의 준비 확인 포트(`19003/ready`)로 합니다.
+   - Argo CD가 배포 정의 저장소의 `master`를 보게 합니다. 앱 pod는 서비스 노드 그룹에 둡니다.
+5. **DNS**: 출력된 ALB 주소를 `gateway_alb_dns_name`에 넣고 `terraform apply`하면 `*.gscode.co.kr`, `gscode.co.kr` 레코드가 생깁니다.
+6. **Jenkins** ([infra/ansible](../ansible/README.md)): `IMAGE_REGISTRY`에 `terraform output -raw ecr_registry`, `STATIC_BUCKET`에 `terraform output -raw static_bucket`, ECR Push 키에 `gscode-jenkins` IAM 사용자의 액세스 키를 넣습니다. 로컬 전용 값(`IMAGE_REGISTRY_*`, `IMAGE_PLATFORM`, `STATIC_S3_ENDPOINT`)은 비워 둡니다.
+7. **배포 플랫폼**: 플랫폼 백엔드에 `DEPLOY_REPO_URL`, `DEPLOY_REPO_BRANCH=master`, `ARGOCD_BASE_URL`(클러스터 안 `http://argocd-server.argocd`), `ARGOCD_TOKEN`을 넣습니다. 토큰은 Argo CD 관리자로 로그인해 `gscode-platform` 계정에 발급합니다(`argocd account generate-token --account gscode-platform`). 플랫폼 자체의 운영 배포는 별도 작업입니다.
+
+## 확인
+
+| 확인 | 기대 |
+| --- | --- |
+| `kubectl -n gscode-gateway get gateway gscode` | `PROGRAMMED` `True` |
+| `kubectl -n envoy-gateway-system get ingress gscode-gateway` | `ADDRESS`에 ALB 주소 |
+| `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (Envoy가 응답) |
+| `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
+
+## 운영에서 아직 확인하지 못한 것
+
+운영 AWS에는 아직 아무것도 없어 아래는 로컬과 문서로만 확인했습니다. 처음 설치할 때 확인합니다.
+
+- ALB 헬스체크가 Envoy 프록시의 `19003` 포트로 들어오는지(Load Balancer Controller가 보안 그룹 규칙을 함께 여는지)
+- 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`)
+- 정적 게이트웨이의 NetworkPolicy가 동작하려면 VPC CNI의 네트워크 정책 기능을 켜야 합니다(`enableNetworkPolicy`). 켜지 않으면 정책이 무시됩니다.
+- 승인한 이미지에 ECR `release-` 태그를 붙이는 기능은 아직 없습니다. 수명 주기 규칙(최신 30개 보관)은 그 전까지 운영 이미지를 보호하지 못합니다.

@@ -41,3 +41,24 @@ resource "aws_acm_certificate_validation" "wildcard" {
   certificate_arn         = aws_acm_certificate.wildcard.arn
   validation_record_fqdns = [for r in aws_route53_record.acm_validation : r.fqdn]
 }
+
+# 모든 앱·플랫폼 주소(*.gscode.co.kr, gscode.co.kr)를 Gateway의 ALB로 보냅니다(ADR 0015).
+# ALB는 Terraform이 아니라 AWS Load Balancer Controller가 Ingress(infra/k8s/eks)를 보고 만듭니다.
+# 그래서 처음에는 비워 두고, ALB가 생긴 뒤 gateway_alb_dns_name에 그 주소를 넣고 다시 apply합니다.
+data "aws_lb_hosted_zone_id" "alb" {
+  load_balancer_type = "application"
+}
+
+resource "aws_route53_record" "gateway" {
+  for_each = var.gateway_alb_dns_name == "" ? toset([]) : toset(["*.${var.domain_name}", var.domain_name])
+
+  zone_id = aws_route53_zone.main.zone_id
+  name    = each.value
+  type    = "A"
+
+  alias {
+    name                   = var.gateway_alb_dns_name
+    zone_id                = data.aws_lb_hosted_zone_id.alb.id
+    evaluate_target_health = true
+  }
+}
