@@ -1,0 +1,264 @@
+package kr.co.gscode.deployment.manifest
+
+import kr.co.gscode.deployment.argocd.ArgoApplication
+import kr.co.gscode.deployment.argocd.FakeArgoCdClient
+import kr.co.gscode.deployment.deploy.domain.DeploymentId
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.member.domain.Member
+import kr.co.gscode.deployment.member.domain.MemberRole
+import kr.co.gscode.deployment.member.domain.MemberStatus
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.AppCategory
+import kr.co.gscode.deployment.project.domain.AppType
+import kr.co.gscode.deployment.template.domain.Template
+import kr.co.gscode.deployment.template.domain.TemplateStatus
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.time.Clock
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** 배포 정의 커밋 규칙(개발 배포, 승격)과 개발 배포 단계 판정(DEP-06) 단위 테스트입니다. */
+class DeployManifestServiceTest {
+    private val store = FakeDeployManifestStore().apply { enabled = true }
+    private val argoCd = FakeArgoCdClient().apply { enabled = true }
+    private var now: OffsetDateTime = store.now
+    private val clock =
+        object : Clock() {
+            override fun getZone() = ZoneOffset.ofHours(9)
+
+            override fun withZone(zone: java.time.ZoneId?) = this
+
+            override fun instant() = now.toInstant()
+        }
+    private val service = DeployManifestService(store, argoCd, clock)
+
+    private val container = app(3, "oil-stock", AppType.FE_BE)
+    private val static = app(4, "sales", AppType.STATIC_WEBSITE)
+
+    @BeforeEach
+    fun setUp() {
+        store.files.clear()
+        store.commits.clear()
+    }
+
+    @Test
+    fun `컨테이너 앱의 첫 개발 배포는 앱 정의, release, 개발 주소를 커밋 하나로 만든다`() {
+        val id = deploymentId(3, 'a')
+
+        service.deployDev(container, id, image("a"))
+
+        assertEquals(1, store.commits.size)
+        assertEquals("deploy: oil-stock-3 개발 배포 ${id.value}", store.commits.single().message)
+        assertEquals("name: oil-stock-3\ndomain: oil-stock\ntype: FE_BE\nnamespace: app-3\n", store.files["apps/oil-stock-3/app.yaml"])
+        assertEquals(
+            "release: ${id.value}\nnamespace: app-3\nimage: ${image("a")}\n",
+            store.files["apps/oil-stock-3/releases/${id.value}/values.yaml"],
+        )
+        assertEquals("dev:\n  release: ${id.value}\n", store.files["apps/oil-stock-3/routing.yaml"])
+        assertEquals(listOf("oil-stock-3-routing"), argoCd.refreshed)
+    }
+
+    @Test
+    fun `정적 앱은 산출물을 artifact로 적고 개발 주소에 S3 경로를 함께 적는다`() {
+        val id = deploymentId(4, 'b')
+
+        service.deployDev(static, id, image("b", "sales-4"))
+
+        assertEquals(
+            "release: ${id.value}\nnamespace: app-4\nartifact: ${image("b", "sales-4")}\n",
+            store.files["apps/sales-4/releases/${id.value}/values.yaml"],
+        )
+        assertEquals(
+            "dev:\n  release: ${id.value}\n  staticRoot: /sales-4/sha256-${"b".repeat(64)}\n",
+            store.files["apps/sales-4/routing.yaml"],
+        )
+    }
+
+    @Test
+    fun `같은 웹훅이 다시 오면 커밋하지 않는다`() {
+        val id = deploymentId(3, 'a')
+
+        repeat(2) { service.deployDev(container, id, image("a")) }
+
+        assertEquals(1, store.commits.size)
+    }
+
+    @Test
+    fun `다시 개발 배포하면 운영 release는 두고, 어느 주소도 가리키지 않는 이전 개발 release는 지운다`() {
+        val first = deploymentId(3, 'a')
+        val second = deploymentId(3, 'b')
+        val third = deploymentId(3, 'c')
+        service.deployDev(container, first, image("a"))
+        service.promote(container, image("a"))
+
+        service.deployDev(container, second, image("b"))
+        assertEquals(setOf(first.value, second.value), releaseIds(container))
+
+        service.deployDev(container, third, image("c"))
+        assertEquals(setOf(first.value, third.value), releaseIds(container))
+        assertEquals("dev:\n  release: ${third.value}\nprod:\n  release: ${first.value}\n", store.files["apps/oil-stock-3/routing.yaml"])
+    }
+
+    @Test
+    fun `승격하면 공개 주소가 개발 주소의 release를 가리키고 이전 운영 release를 지운다`() {
+        val first = deploymentId(4, 'a')
+        val second = deploymentId(4, 'b')
+        service.deployDev(static, first, image("a", "sales-4"))
+        service.promote(static, image("a", "sales-4"))
+        service.deployDev(static, second, image("b", "sales-4"))
+
+        service.promote(static, image("b", "sales-4"))
+
+        assertEquals("deploy: sales-4 승격 ${second.value}", store.commits.last().message)
+        val root = "/sales-4/sha256-${"b".repeat(64)}"
+        assertEquals(
+            "dev:\n  release: ${second.value}\n  staticRoot: $root\nprod:\n  release: ${second.value}\n  staticRoot: $root\n",
+            store.files["apps/sales-4/routing.yaml"],
+        )
+        assertEquals(setOf(second.value), releaseIds(static))
+    }
+
+    @Test
+    fun `개발 주소의 release가 심사한 산출물이 아니면 ERR-DEP-09이고 커밋하지 않는다`() {
+        service.deployDev(container, deploymentId(3, 'a'), image("a"))
+
+        val error = assertFailsWith<BusinessException> { service.promote(container, image("b")) }
+
+        assertEquals(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED, error.errorCode)
+        assertEquals(1, store.commits.size)
+    }
+
+    @Test
+    fun `개발 배포한 적이 없으면 승격할 수 없다`() {
+        val error = assertFailsWith<BusinessException> { service.promote(container, image("a")) }
+
+        assertEquals(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED, error.errorCode)
+    }
+
+    @Test
+    fun `digest가 없는 산출물이나 저장소 설정이 없으면 아무것도 하지 않는다`() {
+        service.deployDev(container, deploymentId(3, 'a'), "dummy/oil-stock-3:12")
+        service.promote(container, "dummy/oil-stock-3:12")
+        store.enabled = false
+        service.deployDev(container, deploymentId(3, 'a'), image("a"))
+        service.promote(container, image("a"))
+
+        assertTrue(store.commits.isEmpty())
+        assertNull(service.devDeployStage(container, deploymentId(3, 'a')))
+    }
+
+    @Test
+    fun `커밋하지 않은 배포는 NOT_DEPLOYED, 다음 배포로 바뀐 배포는 SUCCEEDED다`() {
+        val first = deploymentId(3, 'a')
+        assertEquals(DevDeployStage.NOT_DEPLOYED, service.devDeployStage(container, first))
+
+        service.deployDev(container, first, image("a"))
+        service.deployDev(container, deploymentId(3, 'b'), image("b"))
+
+        assertEquals(DevDeployStage.SUCCEEDED, service.devDeployStage(container, first))
+    }
+
+    @Test
+    fun `Application이 없거나 이전 커밋 기준으로만 Synced이면 진행 중이다`() {
+        val first = deploymentId(3, 'a')
+        val second = deploymentId(3, 'b')
+        service.deployDev(container, first, image("a"))
+        val firstCommit = checkNotNull(store.head)
+        service.deployDev(container, second, image("b"))
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, second))
+
+        argoCd.applications["oil-stock-3-routing"] = ArgoApplication("Synced", firstCommit, "Healthy")
+        argoCd.applications[releaseApplication(container, second)] = ArgoApplication("Synced", firstCommit, "Healthy")
+
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, second))
+    }
+
+    @Test
+    fun `release와 주소 Application이 그 커밋 이후로 Synced·Healthy이면 성공이다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        val head = checkNotNull(store.head)
+        argoCd.applications["oil-stock-3-routing"] = ArgoApplication("Synced", head, "Healthy")
+        argoCd.applications[releaseApplication(container, id)] = ArgoApplication("Synced", head, "Progressing")
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id))
+
+        argoCd.applications[releaseApplication(container, id)] = ArgoApplication("Synced", head, "Healthy")
+
+        assertEquals(DevDeployStage.SUCCEEDED, service.devDeployStage(container, id))
+    }
+
+    @Test
+    fun `그 커밋 이후에 Degraded이거나 10분 안에 반영되지 않으면 실패다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        val head = checkNotNull(store.head)
+        argoCd.applications[releaseApplication(container, id)] = ArgoApplication("Synced", head, "Degraded")
+        assertEquals(DevDeployStage.FAILED, service.devDeployStage(container, id))
+
+        argoCd.applications.clear()
+        now = store.now.plusMinutes(10)
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id))
+        now = store.now.plusMinutes(10).plusSeconds(1)
+        assertEquals(DevDeployStage.FAILED, service.devDeployStage(container, id))
+    }
+
+    @Test
+    fun `release의 Service가 생기기 전에 주소 Application이 잠깐 Degraded인 것은 실패로 보지 않는다`() {
+        // 로컬 확인 때 본 순서입니다. 주소 Application이 먼저 반영돼 HTTPRoute가 아직 없는 Service를 가리키면 Argo CD는 Degraded라고 합니다.
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        val head = checkNotNull(store.head)
+        argoCd.applications["oil-stock-3-routing"] = ArgoApplication("Synced", head, "Degraded")
+        argoCd.applications[releaseApplication(container, id)] = ArgoApplication("Synced", head, "Progressing")
+
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id))
+
+        now = store.now.plusMinutes(10).plusSeconds(1)
+        assertEquals(DevDeployStage.FAILED, service.devDeployStage(container, id))
+    }
+
+    @Test
+    fun `release Application 이름은 ApplicationSet과 같은 규칙이다`() {
+        // ApplicationSet(gscode-releases)의 `<앱>-r{{ .release | sha256sum | trunc 10 }}`. 로컬 확인 때 만든 이름과 같습니다.
+        val id = DeploymentId.parse("902-97a0d586c96d12260c32f5a8484d5635")!!
+
+        assertEquals("sample-api-902-r5810b25a18", releaseApplication(app(902, "sample-api", AppType.FE_BE), id))
+    }
+
+    private fun releaseIds(app: App): Set<String> =
+        store.files.keys
+            .filter { it.startsWith("apps/${AppDirectory(app).name}/releases/") }
+            .map { it.substringAfter("/releases/").substringBefore('/') }
+            .toSet()
+
+    private fun releaseApplication(
+        app: App,
+        id: DeploymentId,
+    ) = AppDirectory(app).releaseApplication(id.value)
+
+    private fun deploymentId(
+        projectId: Long,
+        fill: Char,
+    ) = DeploymentId.parse("$projectId-${fill.toString().repeat(32)}")!!
+
+    private fun image(
+        digestFill: String,
+        repository: String = "oil-stock-3",
+    ) = "registry.example.com/apps/$repository@sha256:${digestFill.repeat(64)}"
+
+    private fun app(
+        id: Long,
+        domain: String,
+        type: AppType,
+    ): App {
+        val owner = Member(1, "owner", MemberRole.DEVELOPER, MemberStatus.ACTIVE)
+        val template = Template(1, "template", "templates/frontend", TemplateStatus.ACTIVE)
+        return App("앱 $id", domain, type, AppCategory.ETC, null, owner, template).apply { this.id = id }
+    }
+}

@@ -11,6 +11,7 @@ import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.jenkins.JenkinsClient
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.PipelineTriggerRequest
+import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
@@ -33,6 +34,7 @@ class DevDeploymentService(
     private val jenkinsClient: JenkinsClient,
     private val gitLabClient: GitLabClient,
     private val gitLab: GitLabProperties,
+    private val deployManifestService: DeployManifestService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -76,12 +78,18 @@ class DevDeploymentService(
         return DeploymentStartedResponse(deploymentId.value, PipelineStatus.QUEUED)
     }
 
-    /** DEP-06 파이프라인 진행 상황. 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01입니다. */
+    /**
+     * DEP-06 파이프라인 진행 상황. 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01입니다.
+     * Jenkins 빌드가 성공했으면 마지막 개발 배포 단계는 Argo CD가 반영을 마쳤는지로 정합니다([DeployManifestService.devDeployStage]).
+     */
     fun pipeline(deploymentId: String): PipelineResponse {
         val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         val app = appRepository.findByIdOrNull(id.projectId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         val run = jenkinsClient.findRun(app.pipelineJobName, id.value) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
-        return PipelineResponse.of(id.value, id.projectId, run)
+        val response = PipelineResponse.of(id.value, id.projectId, run)
+        if (run.status != PipelineStatus.SUCCEEDED) return response
+        val stage = deployManifestService.devDeployStage(app, id) ?: return response
+        return response.withDevDeployStage(stage)
     }
 
     /** `app.repo_url`에는 GitLab 경로(`group/project`)만 저장하므로 Clone 주소를 만들어 넘깁니다. */

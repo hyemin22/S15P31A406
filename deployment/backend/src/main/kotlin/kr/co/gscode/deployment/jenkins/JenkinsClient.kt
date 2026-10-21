@@ -80,5 +80,8 @@ data class StageReport(
     val durationMs: Long? = null,
 )
 
-/** 단계 결과입니다. 앞 단계가 실패하거나 중단되면 뒤 단계는 [NOT_RUN]입니다. */
-enum class StageStatus { SUCCESS, FAILURE, ABORTED, NOT_RUN }
+/**
+ * 단계 결과입니다. 앞 단계가 실패하거나 중단되면 뒤 단계는 [NOT_RUN]입니다.
+ * [IN_PROGRESS]는 Jenkins가 아니라 플랫폼이 붙이는 개발 배포 단계(Argo CD 반영)가 아직 끝나지 않았을 때만 씁니다.
+ */
+enum class StageStatus { SUCCESS, FAILURE, ABORTED, NOT_RUN, IN_PROGRESS }
