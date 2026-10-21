@@ -278,7 +278,7 @@ flowchart LR
 | 배포 플랫폼 Web | EKS 플랫폼 운영 영역 | Vue 3 포털(`gscode.co.kr`): 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
 | 배포 플랫폼 API | EKS 플랫폼 운영 영역 | Spring Boot(Kotlin): 권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
-| Argo CD | EKS 플랫폼 운영 영역 | 배포 정의 저장소를 클러스터에 반영 (GitOps CD, [ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
+| Argo CD | EKS 플랫폼 운영 영역 | 배포 정의 저장소(사용자 앱)와 플랫폼 저장소의 `infra/k8s`(Gateway, 정적 게이트웨이, ALB Ingress)를 클러스터에 반영 (GitOps CD, [ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | Envoy Gateway | EKS 플랫폼 운영 영역 | Gateway API 인그레스. 호스트별 라우팅, 앱 요청마다 인증 서버 확인(외부 인증) ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
 | Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
 | 배포 정의 저장소 (`gscode-deploy-manifests`) | GitLab | 앱별 release와 주소가 가리킬 release. 배포 플랫폼만 커밋합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
