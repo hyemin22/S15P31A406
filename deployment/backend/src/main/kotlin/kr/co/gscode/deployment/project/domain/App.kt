@@ -26,8 +26,9 @@ import java.time.OffsetDateTime
 @Entity
 @Table(name = "app")
 class App(
+    /** 화면에 보이는 이름입니다. 담당 현업자가 바꿀 수 있고(PROJ-05), 배포에는 [domain]을 씁니다. */
     @Column(nullable = false)
-    val name: String,
+    var name: String,
     @Column(nullable = false)
     val domain: String,
     @Enumerated(EnumType.STRING)
@@ -38,7 +39,7 @@ class App(
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)
     val category: AppCategory,
-    val description: String?,
+    var description: String?,
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id")
     val owner: Member,
@@ -84,6 +85,15 @@ class App(
 
     @OneToMany(mappedBy = "app", cascade = [CascadeType.ALL], orphanRemoval = true)
     val dataSources: MutableList<AppDataSource> = mutableListOf()
+
+    /** 폐기된 앱은 목록·상세·배포 요청·웹훅 어디에서도 다루지 않습니다. */
+    val isDisposed: Boolean
+        get() = status == AppStatus.DISPOSED
+
+    /** 프로젝트 삭제(PROJ-09)로 폐기합니다. 실행 자원은 호출하는 쪽이 먼저 지웁니다. 이름·도메인은 다른 앱이 다시 쓸 수 있습니다. */
+    fun dispose() {
+        status = AppStatus.DISPOSED
+    }
 
     /** 등록할 때 고른 데이터 소스입니다. 운영 데이터 권한은 공개 배포 승인 때 따로 부여합니다. */
     fun addDataSource(dataSource: DataSource) {

@@ -8,6 +8,22 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/deployment}
     username: ${DB_USERNAME:deployment}
     password: ${DB_PASSWORD:deployment}
+  ai:
+    mcp:
+      server:
+        # AI 코딩 도구가 부르는 MCP 서버(ADR 0019). 세션 없이 요청마다 JSON으로 응답합니다(Stateless Streamable HTTP).
+        # 도구는 @McpApi를 단 REST API에서 만들어 등록하므로 Spring AI의 어노테이션 스캔은 끕니다.
+        name: gscode
+        version: 0.1.0
+        protocol: STATELESS
+        type: SYNC
+        annotation-scanner:
+          enabled: false
+        streamable-http:
+          mcp-endpoint: /mcp
+        instructions: >-
+          GSCode 배포 플랫폼의 현업자 기능입니다. 프로젝트 등록 전에는 check_project_name으로 서비스 주소를 확인하고,
+          사용자의 동의 없이 프로젝트를 만들거나 지우거나 이관하지 않습니다. 도구는 플랫폼 API와 같은 권한·검증으로 실행됩니다.
   jpa:
     open-in-view: false
     hibernate:
@@ -54,6 +70,14 @@ gscode:
     repo-url: ${DEPLOY_REPO_URL:}
     # 이 환경의 브랜치. 운영은 master, 로컬은 e2e/<사용자>입니다.
     branch: ${DEPLOY_REPO_BRANCH:master}
+  static-files:
+    # 정적 앱 파일 버킷(ADR 0014·0017). 프로젝트를 삭제할 때 <앱 Job>/ 아래 파일을 지웁니다. 비우면 지우지 않습니다.
+    # 운영은 주소·키를 비워 Pod Identity로 AWS S3에 접근하고, 로컬은 SeaweedFS 주소(http://localhost:18333)와 키를 넣습니다.
+    bucket: ${STATIC_FILES_BUCKET:}
+    endpoint: ${STATIC_FILES_ENDPOINT:}
+    region: ${AWS_REGION:ap-northeast-2}
+    access-key: ${STATIC_FILES_ACCESS_KEY:}
+    secret-key: ${STATIC_FILES_SECRET_KEY:}
   argocd:
     # 개발 배포가 클러스터에 반영됐는지(DEP-06) 읽을 Argo CD. 비우면 진행 상황을 Jenkins 결과만으로 정합니다.
     # 토큰은 Application을 읽을 수만 있는 gscode-platform 계정으로 발급해 Secret 또는 로컬 .env로만 넣습니다.

@@ -65,6 +65,24 @@ class DeployManifestServiceTest {
     }
 
     @Test
+    fun `앱을 삭제하면 그 앱 디렉터리만 커밋 하나로 지우고 다시 불러도 커밋하지 않는다`() {
+        service.deployDev(container, deploymentId(3, 'a'), image("a"))
+        service.deployDev(static, deploymentId(4, 'b'), image("b", "sales-4"))
+        argoCd.refreshed.clear()
+
+        service.removeApp(container)
+
+        assertEquals("deploy: oil-stock-3 앱 삭제", store.commits.last().message)
+        assertTrue(store.files.keys.none { it.startsWith("apps/oil-stock-3/") })
+        assertTrue(store.files.keys.any { it.startsWith("apps/sales-4/") })
+        assertEquals(listOf("oil-stock-3-routing"), argoCd.refreshed)
+
+        val commits = store.commits.size
+        service.removeApp(container)
+        assertEquals(commits, store.commits.size)
+    }
+
+    @Test
     fun `정적 앱은 산출물을 artifact로 적고 개발 주소에 S3 경로를 함께 적는다`() {
         val id = deploymentId(4, 'b')
 

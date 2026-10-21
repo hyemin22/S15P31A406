@@ -70,3 +70,26 @@ resource "aws_s3_bucket_policy" "static" {
 
   depends_on = [aws_s3_bucket_public_access_block.static]
 }
+
+# 프로젝트를 삭제하면 배포 플랫폼(gscode-platform)이 그 앱의 정적 파일(<앱 Job>/ 아래)을 지웁니다(ADR 0017).
+# 서비스 계정 하나에는 Pod Identity 역할을 하나만 연결할 수 있어, 배포 플랫폼이 이미 쓰는 가이드 버킷 역할에 권한을 더합니다.
+# 목록 조회와 삭제만 주고 업로드는 주지 않으므로, 이 버킷에 파일을 올리는 것은 여전히 Jenkins뿐입니다.
+data "aws_iam_policy_document" "platform_static_cleanup" {
+  statement {
+    sid       = "ListStaticBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.static.arn]
+  }
+
+  statement {
+    sid       = "DeleteStaticObjects"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.static.arn}/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "platform_static_cleanup" {
+  name   = "static-cleanup"
+  role   = module.s3_pod_identity["guides"].iam_role_name
+  policy = data.aws_iam_policy_document.platform_static_cleanup.json
+}

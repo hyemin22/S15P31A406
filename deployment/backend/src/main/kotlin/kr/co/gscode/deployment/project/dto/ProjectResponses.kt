@@ -1,6 +1,7 @@
 package kr.co.gscode.deployment.project.dto
 
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
@@ -21,6 +22,9 @@ data class ProjectDetailResponse(
     val template: TemplateSummary,
     val dataSources: List<DataSourceSummary>,
     val repoUrl: String?,
+    /** 저장소 웹 주소와 HTTPS 클론 주소입니다. 저장소가 없으면 null입니다. */
+    val repoWebUrl: String?,
+    val repoCloneUrl: String?,
     val serviceUrl: String,
     val devServiceUrl: String,
     val deployImageName: String?,
@@ -50,6 +54,7 @@ data class ProjectDetailResponse(
         fun of(
             app: App,
             addresses: ServiceAddressProperties,
+            gitLab: GitLabProperties,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -65,6 +70,8 @@ data class ProjectDetailResponse(
                     DataSourceSummary(checkNotNull(it.dataSource.id), it.dataSource.displayName, it.dataSource.target, it.grantedAt)
                 },
             repoUrl = app.repoUrl,
+            repoWebUrl = app.repoUrl?.let(gitLab::webUrl),
+            repoCloneUrl = app.repoUrl?.let(gitLab::cloneUrl),
             serviceUrl = addresses.serviceUrl(app.domain),
             devServiceUrl = addresses.devServiceUrl(app.domain),
             deployImageName = app.deployImageName,
@@ -73,6 +80,47 @@ data class ProjectDetailResponse(
             updatedAt = checkNotNull(app.updatedAt),
         )
     }
+}
+
+/** 프로젝트 목록(PROJ-01)의 카드 한 장입니다. 앱 스토어가 이 값으로 카드를 그립니다. */
+data class ProjectSummaryResponse(
+    val projectId: Long,
+    val name: String,
+    val domain: String,
+    val category: AppCategory,
+    val description: String?,
+    val status: AppStatus,
+    val owner: ProjectDetailResponse.Owner,
+    val serviceUrl: String,
+    val createdAt: OffsetDateTime,
+    val updatedAt: OffsetDateTime,
+) {
+    companion object {
+        fun of(
+            app: App,
+            addresses: ServiceAddressProperties,
+        ) = ProjectSummaryResponse(
+            projectId = checkNotNull(app.id),
+            name = app.name,
+            domain = app.domain,
+            category = app.category,
+            description = app.description,
+            status = app.status,
+            owner = ProjectDetailResponse.Owner(app.owner.id, app.owner.name),
+            serviceUrl = addresses.serviceUrl(app.domain),
+            createdAt = checkNotNull(app.createdAt),
+            updatedAt = checkNotNull(app.updatedAt),
+        )
+    }
+}
+
+/** 프로젝트 목록(PROJ-01)의 정렬입니다. */
+enum class ProjectSort {
+    /** 이름순. 이름이 같으면 먼저 만든 앱이 앞입니다. */
+    NAME,
+
+    /** 최신순. 최근에 만든 앱이 앞입니다. */
+    LATEST,
 }
 
 /**

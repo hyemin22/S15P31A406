@@ -10,18 +10,38 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
-/** 통합 테스트용 GitLab입니다. 저장소와 브랜치를 메모리에 두고, Fork 요청을 기록합니다. */
+/** 통합 테스트용 GitLab입니다. 저장소와 브랜치를 메모리에 두고, Fork·초대·브랜치 보호·이름 변경·삭제 요청을 기록합니다. */
 class FakeGitLabClient : GitLabClient {
     private val projects = ConcurrentHashMap<String, GitLabProject>()
     private val branches = ConcurrentHashMap<String, List<GitLabBranch>>()
     private val nextId = AtomicLong(1000)
     val forkRequests = CopyOnWriteArrayList<ForkRequest>()
+    val invitations = CopyOnWriteArrayList<Invitation>()
+    val protections = CopyOnWriteArrayList<Protection>()
+    val renames = CopyOnWriteArrayList<Pair<String, String>>()
+    val deleted = CopyOnWriteArrayList<String>()
+
+    /** 켜면 회원 초대가 실패합니다(ERR-COMMON-07). */
+    @Volatile
+    var failOnInvite = false
+
+    /** 켜면 저장소 삭제가 실패합니다(ERR-COMMON-07). */
+    @Volatile
+    var failOnDelete = false
 
     fun reset() {
         projects.clear()
         branches.clear()
         forkRequests.clear()
+        invitations.clear()
+        protections.clear()
+        renames.clear()
+        deleted.clear()
+        failOnInvite = false
+        failOnDelete = false
     }
+
+    fun exists(path: String): Boolean = projects.containsKey(path.lowercase())
 
     fun addProject(
         path: String,
@@ -55,6 +75,40 @@ class FakeGitLabClient : GitLabClient {
         return addProject(target)
     }
 
+    override fun inviteMember(
+        projectPath: String,
+        email: String,
+        accessLevel: GitLabAccessLevel,
+    ) {
+        if (failOnInvite) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        check(exists(projectPath)) { "초대할 저장소가 없습니다: $projectPath" }
+        invitations.add(Invitation(projectPath, email, accessLevel))
+    }
+
+    override fun protectBranch(
+        projectPath: String,
+        branch: String,
+        pushLevel: GitLabAccessLevel,
+    ) {
+        check(exists(projectPath)) { "보호할 저장소가 없습니다: $projectPath" }
+        protections.add(Protection(projectPath, branch, pushLevel))
+    }
+
+    override fun renameProject(
+        projectPath: String,
+        name: String,
+    ) {
+        check(exists(projectPath)) { "이름을 바꿀 저장소가 없습니다: $projectPath" }
+        renames.add(projectPath to name)
+    }
+
+    override fun deleteProject(projectPath: String) {
+        if (failOnDelete) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        projects.remove(projectPath.lowercase())
+        branches.remove(projectPath.lowercase())
+        deleted.add(projectPath)
+    }
+
     override fun listBranches(projectPath: String): List<GitLabBranch>? =
         if (projects.containsKey(projectPath.lowercase())) branches[projectPath.lowercase()].orEmpty() else null
 
@@ -67,6 +121,18 @@ class FakeGitLabClient : GitLabClient {
         return commits.firstOrNull { it.name == ref }?.commit
             ?: commits.map { it.commit }.firstOrNull { ref.length >= MIN_SHA_LENGTH && it.id.startsWith(ref) }
     }
+
+    data class Invitation(
+        val projectPath: String,
+        val email: String,
+        val accessLevel: GitLabAccessLevel,
+    )
+
+    data class Protection(
+        val projectPath: String,
+        val branch: String,
+        val pushLevel: GitLabAccessLevel,
+    )
 
     data class ForkRequest(
         val sourceProjectId: Long,

@@ -5,6 +5,8 @@ import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
+import kr.co.gscode.deployment.gitlab.GitLabAccessLevel
+import org.hamcrest.Matchers.matchesPattern
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -19,8 +21,9 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** REPO-01·02·04 통합 테스트입니다. GitLab은 [FakeGitLabClient]로 바꿉니다(test 프로필: base-url gitlab.example.com, fork-namespace gscode-apps). */
+/** REPO-01·04 통합 테스트입니다. 기존 저장소 연결(REPO-02)은 ADR 0018로 없앴습니다. GitLab은 [FakeGitLabClient]로 바꿉니다(test 프로필: base-url gitlab.example.com, fork-namespace gscode-apps). */
 @IntegrationTest
 @Transactional
 class ProjectRepoApiTest(
@@ -56,27 +59,31 @@ class ProjectRepoApiTest(
     }
 
     @Test
-    fun `템플릿 저장소를 프로젝트 도메인 경로로 Fork하고 저장소를 연결한다`() {
+    fun `저장소가 없는 프로젝트는 템플릿을 Fork하고 담당자를 Developer로 초대한 뒤 기본 브랜치를 연다`() {
         fork(ownerId).andExpect {
             status { isCreated() }
             jsonPath("$.data.projectId") { value(projectId) }
-            jsonPath("$.data.repoUrl") { value("gscode-apps/oil-stock") }
-            jsonPath("$.data.webUrl") { value("https://gitlab.example.com/gscode-apps/oil-stock") }
-            jsonPath("$.data.httpCloneUrl") { value("https://gitlab.example.com/gscode-apps/oil-stock.git") }
+            jsonPath("$.data.repoUrl") { value(matchesPattern(REPO_PATH)) }
+            jsonPath("$.data.webUrl") { value(matchesPattern("""https://gitlab\.example\.com/$REPO_PATH""")) }
             jsonPath("$.data.defaultBranch") { value("main") }
         }
 
-        assertEquals(listOf(FakeGitLabClient.ForkRequest(templateProjectId, "oil-stock", "oil-stock", "gscode-apps")), gitLab.forkRequests)
-        assertEquals("gscode-apps/oil-stock", repoUrl())
+        val path = checkNotNull(repoUrl())
+        assertTrue(path.matches(Regex(REPO_PATH)))
+        val request = gitLab.forkRequests.single()
+        assertEquals(templateProjectId, request.sourceProjectId)
+        assertEquals("oil-stock", request.name)
+        assertEquals(path.substringAfter('/'), request.path)
+        assertEquals("gscode-apps", request.namespacePath)
+        assertEquals(listOf(FakeGitLabClient.Invitation(path, "owner@example.com", GitLabAccessLevel.DEVELOPER)), gitLab.invitations)
+        assertEquals(listOf(FakeGitLabClient.Protection(path, "main", GitLabAccessLevel.DEVELOPER)), gitLab.protections)
     }
 
     @Test
-    fun `이미 저장소가 있으면 Fork와 연결 모두 ERR-REPO-01이다`() {
+    fun `이미 저장소가 있으면 ERR-REPO-01이다`() {
         fork(ownerId).andExpect { status { isCreated() } }
 
         fork(ownerId).andExpect { error(409, "ERR-REPO-01") }
-        gitLab.addProject("team/existing-app")
-        link(ownerId, "team/existing-app").andExpect { error(409, "ERR-REPO-01") }
         assertEquals(1, gitLab.forkRequests.size)
     }
 
@@ -95,40 +102,24 @@ class ProjectRepoApiTest(
     }
 
     @Test
-    fun `같은 경로의 저장소가 이미 있으면 ERR-REPO-04이고 연결하지 않는다`() {
-        gitLab.addProject("gscode-apps/oil-stock")
+    fun `초대에 실패하면 만든 저장소를 지우고 502로 응답한다`() {
+        gitLab.failOnInvite = true
 
-        fork(ownerId).andExpect { error(409, "ERR-REPO-04") }
+        fork(ownerId).andExpect { error(502, "ERR-COMMON-07") }
+
+        val forked = "gscode-apps/" + gitLab.forkRequests.single().path
+        assertEquals(listOf(forked), gitLab.deleted)
         assertNull(repoUrl())
     }
 
     @Test
-    fun `기존 저장소는 URL로 연결하고 경로로 저장한다`() {
-        gitLab.addProject("team/existing-app")
-
-        link(ownerId, "https://gitlab.example.com/team/existing-app.git").andExpect {
-            status { isCreated() }
-            jsonPath("$.data.repoUrl") { value("team/existing-app") }
-        }
-        assertEquals("team/existing-app", repoUrl())
-    }
-
-    @Test
-    fun `저장소 연결은 소유자와 관리자가 할 수 있다`() {
-        gitLab.addProject("team/existing-app")
-
-        link(otherId, "team/existing-app").andExpect { error(403, "ERR-COMMON-03") }
-        link(adminId, "team/existing-app").andExpect { status { isCreated() } }
-    }
-
-    @Test
-    fun `다른 GitLab 주소는 400, GitLab에 없는 저장소는 ERR-REPO-02다`() {
-        link(ownerId, "https://github.com/team/app").andExpect {
-            error(400, "ERR-COMMON-01")
-            jsonPath("$.error.fields[0].field") { value("repoUrl") }
-        }
-        link(ownerId, "team/missing").andExpect { error(404, "ERR-REPO-02") }
-        assertNull(repoUrl())
+    fun `기존 저장소 연결 API는 없다`() {
+        mockMvc
+            .post("/api/v1/projects/$projectId/repository/link") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"repoUrl": "team/existing-app"}"""
+            }.andExpect { status { isNotFound() } }
     }
 
     @Test
@@ -141,7 +132,7 @@ class ProjectRepoApiTest(
                 branch("new-feature", "2026-10-18T10:00:00+09:00"),
             ),
         )
-        link(ownerId, "team/existing-app")
+        jdbcTemplate.update("UPDATE app SET repo_url = 'team/existing-app' WHERE app_id = ?", projectId)
 
         branches(ownerId).andExpect {
             status { isOk() }
@@ -175,16 +166,6 @@ class ProjectRepoApiTest(
     private fun fork(memberId: Long): ResultActionsDsl =
         mockMvc.post("/api/v1/projects/$projectId/repository/fork") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
 
-    private fun link(
-        memberId: Long,
-        repoUrl: String,
-    ): ResultActionsDsl =
-        mockMvc.post("/api/v1/projects/$projectId/repository/link") {
-            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
-            contentType = MediaType.APPLICATION_JSON
-            content = """{"repoUrl": "$repoUrl"}"""
-        }
-
     private fun branches(memberId: Long): ResultActionsDsl =
         mockMvc.get(
             "/api/v1/projects/$projectId/repository/branches",
@@ -216,4 +197,9 @@ class ProjectRepoApiTest(
         )
 
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+
+    private companion object {
+        /** `<네임스페이스>/<도메인>-<생성일시 yyyyMMddHHmmss>` */
+        const val REPO_PATH = """gscode-apps/oil-stock-\d{14}"""
+    }
 }

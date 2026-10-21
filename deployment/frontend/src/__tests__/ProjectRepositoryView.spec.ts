@@ -1,0 +1,143 @@
+// 이 화면 테스트는 인증된 사용자 상태에서 업무 동작을 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { memberId: '11', roles: ['DEVELOPER'] } },
+  }),
+}))
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+import type { ProjectDetail, ProjectRepository } from '../api/project'
+import router from '../router'
+import ProjectRepositoryView from '../views/ProjectRepositoryView.vue'
+
+const REPO_PATH = 'gscode-apps/oil-stock-20261021143005'
+
+const PROJECT: ProjectDetail = {
+  projectId: 7,
+  name: '유류 재고',
+  domain: 'oil-stock',
+  type: 'STATIC_WEBSITE',
+  category: 'DASHBOARD',
+  description: null,
+  status: 'DEVELOPING',
+  owner: { memberId: 11, name: '홍길동' },
+  template: { templateId: 1, name: 'frontend' },
+  dataSources: [],
+  repoUrl: REPO_PATH,
+  repoWebUrl: `https://gitlab.example.com/${REPO_PATH}`,
+  repoCloneUrl: `https://gitlab.example.com/${REPO_PATH}.git`,
+  serviceUrl: 'https://oil-stock.gscode.co.kr',
+  devServiceUrl: 'https://oil-stock.dev.gscode.co.kr',
+  deployImageName: null,
+  developImageName: null,
+}
+
+/** 저장소를 프로젝트와 함께 만들기 전에 등록한 프로젝트 */
+const LEGACY: ProjectDetail = { ...PROJECT, repoUrl: null, repoWebUrl: null, repoCloneUrl: null }
+
+const REPOSITORY: ProjectRepository = {
+  projectId: 7,
+  repoUrl: REPO_PATH,
+  webUrl: `https://gitlab.example.com/${REPO_PATH}`,
+  httpCloneUrl: `https://gitlab.example.com/${REPO_PATH}.git`,
+  defaultBranch: 'main',
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function fetchFor(options: { project?: ProjectDetail; fork?: Response }) {
+  return vi.fn<typeof fetch>(async (input) => {
+    const url = String(input)
+    if (url === '/api/v1/projects/7') return jsonResponse(200, { data: options.project ?? PROJECT })
+    if (url === '/api/v1/projects/7/repository/fork') return options.fork!
+    throw new Error(`예상하지 못한 호출: ${url}`)
+  })
+}
+
+async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
+  vi.stubGlobal('fetch', fetchMock)
+  const wrapper = mount(ProjectRepositoryView, {
+    props: { projectId: 7 },
+    global: { plugins: [router] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function button(wrapper: Awaited<ReturnType<typeof mountView>>, text: string) {
+  const found = wrapper.findAll('button').find((b) => b.text().includes(text))
+  if (!found) throw new Error(`${text} 버튼이 없습니다.`)
+  return found
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+describe('ProjectRepositoryView', () => {
+  it('함께 만든 저장소의 클론 주소로 Codex 시작 프롬프트를 보여 준다', async () => {
+    const wrapper = await mountView(fetchFor({}))
+
+    expect(wrapper.find('h2').text()).toBe('Codex로 시작')
+    expect(wrapper.text()).toContain(
+      `https://gitlab.example.com/${REPO_PATH}.git 저장소를 클론하고`,
+    )
+    expect(wrapper.text()).toContain(`git clone https://gitlab.example.com/${REPO_PATH}.git`)
+    expect(wrapper.text()).toContain('GitLab 초대를 수락한 뒤')
+    expect(wrapper.find('a[href="/apps/7"]').text()).toBe('프로젝트로 이동')
+    expect(wrapper.find('a[href="/projects/7/dev-deploy"]').exists()).toBe(false)
+  })
+
+  it('기존 저장소를 연결하는 입력은 없다', async () => {
+    const wrapper = await mountView(fetchFor({ project: LEGACY }))
+
+    expect(wrapper.find('#repo-url').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('이미 저장소가 있으면')
+  })
+
+  it('저장소가 없는 프로젝트는 템플릿으로 저장소를 만들 수 있다', async () => {
+    const fetchMock = fetchFor({ project: LEGACY, fork: jsonResponse(201, { data: REPOSITORY }) })
+    const wrapper = await mountView(fetchMock)
+
+    expect(wrapper.find('h2').text()).toBe('저장소 생성')
+    expect(wrapper.text()).toContain('「frontend」 템플릿')
+    await button(wrapper, '저장소 만들기').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/projects/7/repository/fork',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(wrapper.find('h2').text()).toBe('Codex로 시작')
+    expect(wrapper.text()).toContain(`git clone https://gitlab.example.com/${REPO_PATH}.git`)
+  })
+
+  it('저장소를 만들지 못하면 서버 메시지를 보여 준다', async () => {
+    const wrapper = await mountView(
+      fetchFor({
+        project: LEGACY,
+        fork: jsonResponse(502, {
+          error: { code: 'ERR-COMMON-07', message: '외부 시스템 연동에 실패했습니다.' },
+        }),
+      }),
+    )
+
+    await button(wrapper, '저장소 만들기').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toBe('외부 시스템 연동에 실패했습니다.')
+    expect(wrapper.find('h2').text()).toBe('저장소 생성')
+  })
+})

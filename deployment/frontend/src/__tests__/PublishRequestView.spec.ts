@@ -19,6 +19,11 @@ import PublishRequestView from '../views/PublishRequestView.vue'
 const PROJECT: ProjectDetail = {
   projectId: 3,
   name: '판매량 대시보드',
+  domain: 'sales-dashboard',
+  type: 'STATIC_WEBSITE',
+  category: 'DASHBOARD',
+  description: null,
+  template: { templateId: 1, name: 'frontend' },
   status: 'OPERATING',
   owner: { memberId: 11, name: '홍길동' },
   dataSources: [
@@ -31,6 +36,8 @@ const PROJECT: ProjectDetail = {
     { dataSourceId: 2, displayName: '지역 코드', target: 'SHARED_RDBMS', grantedAt: null },
   ],
   repoUrl: 'gscode/sales-dashboard',
+  repoWebUrl: 'https://gitlab.example.com/gscode/sales-dashboard',
+  repoCloneUrl: 'https://gitlab.example.com/gscode/sales-dashboard.git',
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: 'gscode/sales-dashboard:1.2.0',
