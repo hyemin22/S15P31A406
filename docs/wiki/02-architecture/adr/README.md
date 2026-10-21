@@ -26,3 +26,4 @@
 | [0010](0010-jenkins-build-record-dispatch-job.md) | 개발 배포 기록은 Jenkins 빌드 기록으로 두고, 앱별 Job은 입구 Job이 만든다 | 💬 제안 |
 | [0011](0011-promote-dev-pod-on-approval.md) | 공개 배포는 심사한 개발 pod를 운영 pod로 승격한다 | 💬 제안 |
 | [0012](0012-redis-member-session-revocation.md) | 회원별 세션 폐기 상태를 Redis에서 관리한다 | 💬 제안 |
+| [0013](0013-ci-disposable-build-containers.md) | 표준 파이프라인은 사용자 코드를 단계마다 일회용 컨테이너에서 실행한다 | 💬 제안 |

@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.jenkins
 
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.project.domain.AppType
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
@@ -30,7 +31,7 @@ class RestJenkinsClientTest {
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val client = RestJenkinsClient(JenkinsProperties(BASE_URL, USERNAME, API_TOKEN, DISPATCH_JOB, APP_FOLDER), builder)
     private val request =
-        PipelineTriggerRequest(APP_JOB, REQUEST_ID, 3, 7, "https://gitlab.example.com/gscode-apps/oil-stock.git", "main")
+        PipelineTriggerRequest(APP_JOB, REQUEST_ID, 3, 7, "https://gitlab.example.com/gscode-apps/oil-stock.git", "main", AppType.FE_BE)
 
     @Test
     fun `API 토큰으로 인증해 입구 Job을 앱 Job 이름과 파라미터로 실행하고 대기열 번호를 돌려준다`() {
@@ -48,6 +49,7 @@ class RestJenkinsClientTest {
                         "REQUESTER_ID" to "7",
                         "REPO_URL" to "https://gitlab.example.com/gscode-apps/oil-stock.git",
                         "GIT_REF" to "main",
+                        "APP_TYPE" to "FE_BE",
                     ),
                 ),
             ).andRespond(withStatus(HttpStatus.CREATED).location(URI.create("$BASE_URL/queue/item/42/")))

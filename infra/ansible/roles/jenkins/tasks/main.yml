@@ -11,6 +11,18 @@
     - jenkins_admin_password
     - jenkins_platform_password
     - jenkins_platform_webhook_token
+    - jenkins_gitlab_base_url
+    - jenkins_gitlab_clone_token
+    - jenkins_image_registry
+    - jenkins_ecr_push_access_key_id
+    - jenkins_ecr_push_secret_access_key
+
+# 파이프라인이 호스트 Docker 소켓으로 빌드 컨테이너를 띄웁니다. 컨테이너의 jenkins 사용자를 소켓 그룹에 넣으려고 그룹 ID를 읽습니다.
+- name: Docker 소켓 그룹 ID 확인
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: docker_socket
+  failed_when: not docker_socket.stat.exists
 
 - name: Jenkins 폴더 만들기
   ansible.builtin.file:
@@ -34,6 +46,7 @@
     - casc
     - jobs
     - pipelines
+    - ci
   register: jenkins_files
 
 - name: 환경 변수 파일(.env) 만들기

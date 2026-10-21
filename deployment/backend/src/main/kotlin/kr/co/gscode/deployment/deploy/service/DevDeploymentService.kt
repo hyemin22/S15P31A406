@@ -70,6 +70,7 @@ class DevDeploymentService(
                 requesterId = memberId,
                 repoUrl = cloneUrl(repoPath),
                 gitRef = gitRef,
+                appType = app.type,
             ),
         )
         return DeploymentStartedResponse(deploymentId.value, PipelineStatus.QUEUED)

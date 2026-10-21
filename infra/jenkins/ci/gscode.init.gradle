@@ -1,0 +1,14 @@
+// 표준 파이프라인이 사용자 Gradle 빌드에 붙이는 init 스크립트입니다(ci/lib.sh의 run_gradle).
+// 테스트의 표준 출력은 로그에 남기지 않고, 실패한 테스트만 짧게 보여 줍니다. 출력이 필요하면 현업자가 로컬에서 테스트를 돌립니다.
+// 사용자 빌드 스크립트의 설정보다 나중에 적용되도록 모든 프로젝트를 평가한 뒤에 설정합니다.
+gradle.projectsEvaluated {
+    rootProject.allprojects {
+        tasks.withType(Test).configureEach {
+            testLogging {
+                showStandardStreams = false
+                events('failed')
+                exceptionFormat = 'short'
+            }
+        }
+    }
+}

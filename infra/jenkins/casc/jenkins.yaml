@@ -2,7 +2,8 @@
 # ${...} 값은 컨테이너 환경 변수(compose.yaml, .env)에서 읽습니다.
 jenkins:
   systemMessage: "GSCode CI. 설정은 저장소의 infra/jenkins에서 관리합니다."
-  # 더미 파이프라인은 컨트롤러에서 실행합니다. 실제 빌드를 넣을 때(S15P31A406-52) 에이전트를 따로 둘지 정합니다.
+  # 파이프라인은 컨트롤러에서 돌지만, 사용자 코드는 단계마다 띄우는 일회용 컨테이너에서 실행합니다(ADR 0013).
+  # 빌드 하나가 컨테이너에 CPU 2개·메모리 4GiB까지 쓰므로(ci/lib.sh), 4 vCPU 서버에서 동시에 둘까지 실행합니다.
   numExecutors: 2
   securityRealm:
     local:
@@ -34,6 +35,15 @@ jenkins:
           # 파이프라인이 끝나면 결과를 보낼 배포 플랫폼 웹훅(HOOK-01) 주소입니다.
           - key: "PLATFORM_WEBHOOK_URL"
             value: "${PLATFORM_WEBHOOK_URL}"
+          # 앱 저장소를 받을 GitLab 주소입니다. Clone 토큰은 이 주소 아래 저장소에만 보냅니다.
+          - key: "GITLAB_BASE_URL"
+            value: "${GITLAB_BASE_URL:-}"
+          # 산출물을 올릴 ECR 레지스트리 호스트(<계정>.dkr.ecr.<리전>.amazonaws.com)입니다. 비우면 만들기만 하고 올리지 않습니다(로컬 확인).
+          - key: "IMAGE_REGISTRY"
+            value: "${IMAGE_REGISTRY:-}"
+          # 정적 앱 파일을 올릴 S3 버킷입니다.
+          - key: "STATIC_BUCKET"
+            value: "${STATIC_BUCKET:-}"
 
 security:
   # 입구 Job(gscode-dispatch)이 jobDsl 단계로 앱 Job을 만들 수 있게 Job DSL 스크립트 승인을 끕니다.
@@ -55,6 +65,17 @@ credentials:
               id: "gscode-platform-webhook-token"
               description: "배포 플랫폼 웹훅(HOOK-01) 시크릿 토큰"
               secret: "${PLATFORM_WEBHOOK_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: "gscode-gitlab-clone-token"
+              description: "앱 저장소 Clone용 GitLab 토큰(read_repository)"
+              secret: "${GITLAB_CLONE_TOKEN:-}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "gscode-ecr-push"
+              description: "ECR Push·정적 앱 S3 업로드용 AWS 액세스 키(IAM 사용자 gscode-*-jenkins)"
+              username: "${ECR_PUSH_ACCESS_KEY_ID:-}"
+              password: "${ECR_PUSH_SECRET_ACCESS_KEY:-}"
 
 jobs:
   - file: /opt/gscode/jobs/apps.groovy

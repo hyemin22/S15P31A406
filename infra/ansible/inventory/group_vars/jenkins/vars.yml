@@ -2,3 +2,6 @@
 jenkins_admin_password: "{{ vault_jenkins_admin_password }}"
 jenkins_platform_password: "{{ vault_jenkins_platform_password }}"
 jenkins_platform_webhook_token: "{{ vault_jenkins_platform_webhook_token }}"
+jenkins_gitlab_clone_token: "{{ vault_jenkins_gitlab_clone_token }}"
+jenkins_ecr_push_access_key_id: "{{ vault_jenkins_ecr_push_access_key_id }}"
+jenkins_ecr_push_secret_access_key: "{{ vault_jenkins_ecr_push_secret_access_key }}"

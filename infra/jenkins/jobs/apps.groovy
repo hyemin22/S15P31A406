@@ -17,7 +17,7 @@ pipelineJob('gscode-dispatch') {
     stringParam('REQUESTER_ID', '', '배포를 요청한 회원 ID')
     stringParam('REPO_URL', '', 'GitLab 저장소 Clone 주소')
     stringParam('GIT_REF', '', '빌드할 브랜치 또는 커밋')
-    stringParam('FAIL_AT_STAGE', '', '확인용: 앱 Job에서 이 이름의 단계를 실패로 끝냅니다.')
+    stringParam('APP_TYPE', '', '플랫폼에 등록된 앱 타입(STATIC_WEBSITE, FE_BE, FE_BE_DB)')
   }
   definition {
     cps {

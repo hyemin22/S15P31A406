@@ -11,3 +11,9 @@ all:
           jenkins_url: http://203.0.113.10:8090/
           # 파이프라인이 끝나면 결과를 보낼 배포 플랫폼 웹훅(HOOK-01)
           jenkins_platform_webhook_url: https://gscode.co.kr/api/v1/webhooks/jenkins
+          # 앱 저장소를 받을 GitLab 주소
+          jenkins_gitlab_base_url: https://lab.ssafy.com
+          # 산출물을 올릴 ECR 레지스트리 호스트(terraform output으로 확인)
+          jenkins_image_registry: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com
+          # 정적 앱 파일을 올릴 S3 버킷(S15P31A406-147에서 생성)
+          jenkins_static_bucket: ""
