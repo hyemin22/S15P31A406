@@ -6,7 +6,7 @@
 | --- | --- |
 | 로그인 | 개발용 Entra 앱의 **실제 Azure SAML** (브라우저에서 직접 로그인) |
 | 저장소 | **실제 GitLab** (테스트용 그룹에 Fork) |
-| 파이프라인 | **로컬 Jenkins**의 더미 파이프라인과 실제 웹훅(HOOK-01) |
+| 파이프라인 | **로컬 Jenkins**의 표준 파이프라인(PC의 Docker로 실제 검사·빌드·테스트, 이미지 저장소는 비워 두면 올리지 않음)과 실제 웹훅(HOOK-01) |
 | 화면 | **배포 프론트**의 SSO 로그인(S15P31A406-30)으로 화면을 확인하고, 화면이 없는 API는 **Swagger UI**로 호출. 운영 프론트는 로그인 연결 전이라 화면만 확인 |
 | 제외 | EKS 배포·공개 주소 라우팅, 사측 Azure 테넌트, ALB 앞단 세션 검사 |
 
@@ -16,7 +16,7 @@
 compose.yml (저장소 루트)
   ├ postgres:16   127.0.0.1:15432   DB gscode 하나를 인증·배포·운영이 함께 씀
   ├ redis:7.4     127.0.0.1:16379   인증 로그인 세션 (영속화하지 않음)
-  └ jenkins       localhost:8090     infra/jenkins (더미 파이프라인)
+  └ jenkins       localhost:8090     infra/jenkins (표준 파이프라인, 호스트 Docker 소켓 사용)
 
 호스트에서 실행
   ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
@@ -207,9 +207,9 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 2 | 인증 확인 | 토큰 없이, 그리고 토큰을 넣고 `GET /api/v1/projects/domain-check?domain=<도메인>` | 토큰 없으면 401, 넣으면 200 |
 | 3 | 프로젝트 등록 | `POST /api/v1/projects` (템플릿·데이터 소스 ID는 시드 값) | 프로젝트 ID 반환 |
 | 4 | 저장소 Fork | `POST /api/v1/projects/{projectId}/repository/fork` | 테스트 그룹에 Fork 생성, `GET .../branches`에 기본 브랜치 |
-| 5 | 개발 배포 | 화면 `/projects/{projectId}/dev-deploy` 또는 `POST /api/v1/projects/{projectId}/deployments/dev` (`gitRef`) | 배포 ID 반환, Jenkins에 `apps/<도메인>-<ID>` Job 생성 |
-| 6 | 진행 상황 | `GET /api/v1/deployments/{deploymentId}/pipeline` | `QUEUED` → `IN_PROGRESS` → `SUCCEEDED`, 단계별 결과 |
-| 7 | 웹훅 반영 | `GET /api/v1/projects/{projectId}` | `developImageName`이 `dummy/<앱 Job>:<빌드 번호>` |
+| 5 | 개발 배포 | 화면 `/projects/{projectId}/dev-deploy` 또는 `POST /api/v1/projects/{projectId}/deployments/dev` (`gitRef`) | 배포 ID 반환, Jenkins에 `apps/<도메인>-<ID>` Job 생성. 3에서 앱 타입을 템플릿에 맞게(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`) 등록해야 Verify를 통과합니다 |
+| 6 | 진행 상황 | `GET /api/v1/deployments/{deploymentId}/pipeline` | `QUEUED` → `IN_PROGRESS` → `SUCCEEDED`, 단계별 결과. 처음 빌드는 Gradle·npm 캐시를 채우느라 몇 분 걸림 |
+| 7 | 웹훅 반영 | `GET /api/v1/projects/{projectId}` | `developImageName`이 `gscode-local/apps/<앱 Job>@sha256:…` |
 | 8 | 공개 요청 | 화면 `/projects/{projectId}/publish` 또는 `POST /api/v1/projects/{projectId}/deployments/release` (`imageName`은 7의 값) | 공개 요청 ID 반환, 상태 `PENDING` |
 | 9 | 권한 확인 | `DEVELOPER`인 채로 `POST /api/v1/approvals/{publishRequestId}/approve` | 403 (ERR-COMMON-03) |
 | 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | `/account`에 `REVIEWER` 표시 |
@@ -219,7 +219,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
 
 - 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
-- 실패 시나리오(`FAIL_AT_STAGE`)는 플랫폼이 넘기지 않으므로 [Jenkins README](../../../infra/jenkins/README.md)처럼 Jenkins에 직접 실행해 확인합니다.
+- 실패 시나리오는 Fork한 저장소를 고쳐 확인합니다(예: 실패하는 테스트를 넣으면 Test 단계에서 실패). 방법은 [Jenkins README](../../../infra/jenkins/README.md#로컬에서-확인하기)에 있습니다.
 
 ## 7. 다시 로그인해야 하는 경우와 문제 해결
 

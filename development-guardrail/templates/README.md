@@ -27,12 +27,12 @@ templates/
 | 넣은 것 | 넣지 않은 것 (담당 작업) |
 | --- | --- |
 | 화면 뼈대, 샘플 화면, 단위 테스트 | `AGENTS.md`, `CLAUDE.md` (#33) |
-| 백엔드 뼈대, 샘플 API(`GET /api/v1/samples`), 헬스체크(`/actuator/health`) | 프론트엔드 OCI 패키징·S3 배포, 백엔드 Dockerfile·Helm values, Jenkinsfile (#35) |
+| 백엔드 뼈대, 샘플 API(`GET /api/v1/samples`), 헬스체크(`/actuator/health`) | Helm values (#35). 빌드·테스트 명령, 프론트엔드 OCI 패키징·S3 업로드, 백엔드 Dockerfile은 템플릿에 두지 않고 표준 파이프라인([`infra/jenkins`](../../infra/jenkins/README.md#표준-파이프라인))이 정합니다 |
 | `gscode.yaml` (`type`, `data`, `fullstack`만 `resources`) | DB 연결, SSO, 공통 UI, PostgreSQL·Athena 연계 샘플 (#36) |
 | `.gitignore`, `.gitattributes`, `.editorconfig` | 통합·E2E 테스트, `npm run gscode:check`, commit 전 Hook (#37) |
 
 - 템플릿에는 `PLAN.md`를 넣지 않습니다. `PLAN.md`는 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)이 만들어 저장하는 파일입니다.
-- 프론트엔드에는 Nginx 설정과 Dockerfile을 두지 않습니다. 프론트엔드는 빌드 결과물(`dist`)을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest의 아티팩트를 S3에 올려 CloudFront로 제공합니다. 파이프라인은 #35에서 만듭니다.
+- 프론트엔드에는 Nginx 설정과 Dockerfile을 두지 않습니다. 프론트엔드는 빌드 결과물(`dist`)을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest의 아티팩트를 S3에 올려 CloudFront로 제공합니다. 패키징과 업로드는 표준 파이프라인이 합니다.
 - 백엔드에는 아직 DB 의존성이 없습니다. 지금은 DB와 Docker 없이 실행하고 테스트할 수 있습니다. DB를 붙이는 방식은 #36에서 정합니다.
 - 버전과 설정은 `deployment/` 모듈과 같습니다. 이름과 패키지의 기본값은 프론트엔드 `gscode-app`, 백엔드 `app`, `kr.co.gscode.app`입니다. 이 값을 프로젝트마다 고정할지는 플랫폼·CI 담당과 함께 정합니다.
 

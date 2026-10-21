@@ -1,6 +1,7 @@
 package kr.co.gscode.deployment.jenkins
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import kr.co.gscode.deployment.project.domain.AppType
 import java.time.OffsetDateTime
 
 /**
@@ -32,6 +33,8 @@ data class PipelineTriggerRequest(
     val repoUrl: String,
     /** 빌드할 브랜치 이름 또는 커밋 SHA입니다. */
     val gitRef: String,
+    /** 앱 타입입니다. 파이프라인은 이 값으로 빌드 방식(정적 앱, 컨테이너 앱)을 고르고 저장소의 gscode.yaml과 맞는지 검사합니다. */
+    val appType: AppType,
 )
 
 data class QueuedPipeline(

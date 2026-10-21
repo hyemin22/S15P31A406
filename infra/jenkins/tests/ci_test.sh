@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# 표준 파이프라인 단계 스크립트(infra/jenkins/ci) 중 Docker 없이 확인할 수 있는 부분의 테스트입니다.
+# - verify.sh: 표준 템플릿 구조 검사와 앱 종류 판정
+# - lib.sh의 limit_log: 로그 상한
+# 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash와 git이 있으면 됩니다)
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+CI="$ROOT/infra/jenkins/ci"
+TEMPLATES="$ROOT/development-guardrail/templates"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+passed=0
+failed=0
+
+check() {
+  local name=$1
+  shift
+  if "$@"; then
+    passed=$((passed + 1))
+  else
+    failed=$((failed + 1))
+    echo "실패: $name" >&2
+  fi
+}
+
+# 템플릿을 복사해 커밋한 작업 공간을 만듭니다. 이후 인자는 커밋 전에 실행할 변경입니다.
+make_workspace() {
+  local name=$1 template=$2
+  shift 2
+  local ws="$WORK/$name"
+  mkdir -p "$ws/src"
+  (cd "$TEMPLATES/$template" && tar --exclude=node_modules --exclude=dist --exclude=build --exclude=.gradle -cf - .) | tar -xf - -C "$ws/src"
+  (
+    cd "$ws/src" || exit 1
+    "$@"
+    git init -q
+    git add -A
+    git -c user.name=test -c user.email=test@example.com commit -qm test
+  )
+  echo "$ws"
+}
+
+# verify.sh를 실행하고 출력과 종료 코드를 남깁니다.
+run_verify() {
+  local ws=$1 app_type=$2
+  (
+    cd "$ws" || exit 1
+    CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" APP_TYPE=$app_type \
+      bash "$CI/verify.sh" >"$ws/out.log" 2>&1
+  )
+  echo $? >"$ws/status"
+}
+
+status_is() { [ "$(cat "$1/status")" = "$2" ]; }
+kind_is() { [ "$(cat "$1/.gscode/app-kind" 2>/dev/null)" = "$2" ]; }
+output_has() { grep -q -- "$2" "$1/out.log"; }
+mkdir_state() { mkdir -p "$1/.gscode"; }
+
+ws=$(make_workspace fullstack fullstack true); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "fullstack 템플릿은 FE_BE로 통과하고 컨테이너 앱이다" status_is "$ws" 0
+check "fullstack 템플릿의 산출물은 container" kind_is "$ws" container
+
+ws=$(make_workspace fullstack-db fullstack true); mkdir_state "$ws"; run_verify "$ws" FE_BE_DB
+check "fullstack 템플릿은 FE_BE_DB로도 통과한다" status_is "$ws" 0
+
+ws=$(make_workspace frontend frontend true); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "frontend 템플릿은 STATIC_WEBSITE로 통과한다" status_is "$ws" 0
+check "frontend 템플릿의 산출물은 static" kind_is "$ws" static
+
+ws=$(make_workspace manual frontend true); mkdir_state "$ws"; run_verify "$ws" ''
+check "APP_TYPE이 없으면 gscode.yaml의 type을 따른다" kind_is "$ws" static
+
+ws=$(make_workspace mismatch fullstack true); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "앱 타입과 gscode.yaml이 다르면 실패한다" status_is "$ws" 1
+check "타입 불일치는 G-04와 되돌릴 값을 알려 준다" output_has "$ws" "gscode.yaml의 type을 frontend 로 되돌려 줘"
+check "실패하면 앱 종류를 남기지 않는다" test ! -f "$ws/.gscode/app-kind"
+
+ws=$(make_workspace no-lock frontend rm frontend/package-lock.json); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "package-lock.json이 없으면 실패한다" output_has "$ws" "위치: frontend/package-lock.json"
+
+ws=$(make_workspace no-gradlew fullstack rm backend/gradlew); mkdir_state "$ws"; run_verify "$ws" FE_BE
+check "컨테이너 앱에 gradlew가 없으면 실패한다" output_has "$ws" "위치: backend/gradlew"
+
+ws=$(make_workspace no-manifest frontend rm gscode.yaml); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "gscode.yaml이 없으면 실패한다" output_has "$ws" "GSCode 매니페스트가 없습니다"
+
+ws=$(make_workspace bad-type frontend sed -i 's/^type: frontend/type: react/' gscode.yaml); mkdir_state "$ws"; run_verify "$ws" ''
+check "표준 템플릿 값이 아닌 type은 실패한다" output_has "$ws" "type(react)은 표준 템플릿 값"
+
+ws=$(make_workspace symlink frontend ln -s /etc/passwd frontend/leak); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "심볼릭 링크가 있으면 실패한다" output_has "$ws" "위치: frontend/leak"
+
+ws=$(make_workspace two-violations frontend sh -c 'rm frontend/package.json frontend/package-lock.json'); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
+check "위반을 모두 모아 건수를 알려 준다" output_has "$ws" "위반 2건"
+
+ws=$(make_workspace fe-only frontend true); mkdir_state "$ws"; run_verify "$ws" FE_ONLY
+check "표준 템플릿이 없는 FE_ONLY는 실패한다" output_has "$ws" "지원하지 않는 앱 타입입니다: FE_ONLY"
+
+# limit_log: 앞 1500줄과 끝 500줄만 남기고 생략한 줄 수를 알려 줍니다.
+limited=$(
+  CI_APP_JOB=t CI_BUILD_NAME=t-1 CI_STATE="$WORK" bash -c "source '$CI/lib.sh'; seq 1 3000 | limit_log"
+)
+check "로그는 앞 1500줄 + 생략 안내 + 끝 500줄" test "$(echo "$limited" | wc -l)" -eq 2001
+check "생략한 줄 수를 알려 준다" grep -q "중간 1000줄을 생략" <<<"$limited"
+check "앞부분은 1500번째 줄까지" test "$(echo "$limited" | sed -n 1500p)" = 1500
+check "끝부분은 2501번째 줄부터 마지막 줄까지" test "$(echo "$limited" | sed -n '1502p;2001p' | tr '\n' ' ')" = "2501 3000 "
+
+short=$(CI_APP_JOB=t CI_BUILD_NAME=t-1 CI_STATE="$WORK" bash -c "source '$CI/lib.sh'; seq 1 10 | limit_log")
+check "상한보다 짧은 로그는 그대로 남긴다" test "$short" = "$(seq 1 10)"
+
+long_line=$(CI_APP_JOB=t CI_BUILD_NAME=t-1 CI_STATE="$WORK" bash -c "source '$CI/lib.sh'; head -c 5000 /dev/zero | tr '\\0' a | limit_log")
+check "긴 줄은 1000바이트에서 자른다" grep -q "^a\{1000\} ...(줄이 길어 잘랐습니다)$" <<<"$long_line"
+
+echo "통과 $passed, 실패 $failed"
+[ "$failed" -eq 0 ]

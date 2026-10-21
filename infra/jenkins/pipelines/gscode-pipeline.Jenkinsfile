@@ -1,10 +1,12 @@
-// 앱 Job(apps/<도메인>-<프로젝트 ID>)이 모두 함께 쓰는 표준 파이프라인의 더미 버전입니다.
-// 단계 순서만 흉내 내고 실제 검증·빌드·이미지 Push는 하지 않습니다(표준 파이프라인은 S15P31A406-52).
+// 앱 Job(apps/<도메인>-<프로젝트 ID>)이 모두 함께 쓰는 표준 파이프라인입니다. Verify → Build → Test → Push Image 순서로 실행합니다.
+// 단계의 실제 동작은 ci/ 스크립트에 있습니다. 사용자 코드(빌드 스크립트, 테스트)는 Jenkins가 아니라 단계마다 새로 띄우는 일회용 컨테이너에서 실행합니다(ADR 0013).
+// 빌드·테스트 명령과 로그 수준은 이 파이프라인이 정합니다. 사용자 저장소의 Jenkinsfile, Dockerfile, package.json scripts는 쓰지 않습니다.
+// 개발 배포는 웹훅을 받은 배포 플랫폼과 Argo CD가 하므로 이 파이프라인에는 배포 단계가 없습니다(S15P31A406-147).
 // 끝나면 결과와 관계없이 단계별 결과를 빌드 첨부 파일(pipeline-result.json)로 남기고, 같은 내용을 배포 플랫폼 웹훅(HOOK-01)으로 보냅니다.
-// 배포 플랫폼은 진행 상황(DEP-06)을 이 첨부 파일에서 읽으므로, 필드를 바꾸면 deployment/backend의 PipelineResult도 함께 고칩니다.
+// 배포 플랫폼은 진행 상황(DEP-06)을 이 첨부 파일에서 읽으므로, 필드를 바꾸면 deployment/backend의 PipelineReport도 함께 고칩니다.
 
 // 아래 stage 이름과 같은 순서로 둡니다. 실패로 실행하지 못한 단계는 NOT_RUN으로 남깁니다.
-PIPELINE_STAGES = ['Verify', 'Build', 'Test', 'Push Image', 'Deploy Dev']
+PIPELINE_STAGES = ['Verify', 'Build', 'Test', 'Push Image']
 stageResults = []
 
 pipeline {
@@ -12,44 +14,77 @@ pipeline {
   options {
     timeout(time: 30, unit: 'MINUTES')
   }
+  environment {
+    CI_SCRIPTS = '/opt/gscode/ci'
+    CI_APP_JOB = "${env.JOB_BASE_NAME}"
+    CI_BUILD_NAME = "${env.JOB_BASE_NAME}-${env.BUILD_NUMBER}"
+    // 단계끼리 결과(커밋, 앱 종류, 산출물 참조)를 넘기는 Jenkins 쪽 폴더입니다. 사용자 코드는 이 폴더를 볼 수 없습니다.
+    CI_STATE = "${env.WORKSPACE}/.gscode"
+  }
   stages {
     stage('Verify') {
-      steps { runStage('Verify') { dummyStage('Verify') } }
+      steps {
+        script {
+          runStage('Verify') {
+            env.IMAGE_TAG = imageTag()
+            withCredentials([string(credentialsId: 'gscode-gitlab-clone-token', variable: 'GITLAB_TOKEN')]) {
+              sh 'bash "$CI_SCRIPTS/checkout.sh"'
+            }
+            env.GIT_COMMIT = readFile("${env.CI_STATE}/commit-sha").trim()
+            sh 'bash "$CI_SCRIPTS/verify.sh"'
+          }
+        }
+      }
     }
     stage('Build') {
-      steps { runStage('Build') { dummyStage('Build') } }
+      steps {
+        script {
+          runStage('Build') { sh 'bash "$CI_SCRIPTS/build.sh"' }
+        }
+      }
     }
     stage('Test') {
-      steps { runStage('Test') { dummyStage('Test') } }
+      steps {
+        script {
+          runStage('Test') { sh 'bash "$CI_SCRIPTS/test.sh"' }
+        }
+      }
     }
     stage('Push Image') {
       steps {
         script {
           runStage('Push Image') {
-            dummyStage('Push Image')
-            // 더미 이미지 이름입니다. 실제 ECR 저장소와 태그 규칙은 S15P31A406-52에서 정합니다.
-            env.IMAGE_NAME = "dummy/${env.JOB_BASE_NAME}:${env.BUILD_NUMBER}"
+            withCredentials([usernamePassword(credentialsId: 'gscode-ecr-push', usernameVariable: 'AWS_ACCESS_KEY_ID', passwordVariable: 'AWS_SECRET_ACCESS_KEY')]) {
+              sh 'bash "$CI_SCRIPTS/push.sh"'
+            }
+            env.IMAGE_NAME = readFile("${env.CI_STATE}/image-name").trim()
           }
         }
       }
-    }
-    stage('Deploy Dev') {
-      steps { runStage('Deploy Dev') { dummyStage('Deploy Dev') } }
     }
   }
   post {
     always {
       reportResult()
     }
+    // 중단되어도 이 빌드의 컨테이너와 볼륨을 지웁니다.
+    cleanup {
+      sh 'bash "$CI_SCRIPTS/cleanup.sh"'
+    }
   }
 }
 
-def dummyStage(String name) {
-  echo "[dummy] ${name}: ${params.REPO_URL} @ ${params.GIT_REF}"
-  sleep(time: 1, unit: 'SECONDS')
-  if (params.FAIL_AT_STAGE == name) {
-    error("[dummy] FAIL_AT_STAGE=${name} 이므로 이 단계를 실패로 끝냅니다.")
+// ECR 태그입니다. 배포 플랫폼이 실행한 빌드는 배포 ID, 화면에서 직접 실행한 빌드는 빌드 번호를 씁니다.
+def imageTag() {
+  def requestId = params.REQUEST_ID?.trim()
+  if (!requestId) {
+    return "build-${env.BUILD_NUMBER}"
   }
+  // 배포 ID는 {프로젝트 ID}-{UUID 32자리}입니다. 태그와 볼륨 이름에 쓰므로 형식을 확인합니다.
+  if (!(requestId ==~ /[0-9]+-[0-9a-f]{32}/)) {
+    error("REQUEST_ID 형식이 올바르지 않습니다: ${requestId}")
+  }
+  return requestId
 }
 
 // 단계를 실행하고 결과와 소요 시간을 남깁니다. 중단(타임아웃, 사용자 중단)은 ABORTED로 남깁니다.
@@ -78,8 +113,9 @@ def reportResult() {
     buildUrl   : env.BUILD_URL,
     durationMs : System.currentTimeMillis() - currentBuild.startTimeInMillis,
     gitRef     : params.GIT_REF,
-    // 더미는 저장소를 받지 않으므로 커밋이 없습니다. 실제 Checkout은 S15P31A406-52에서 넣습니다.
+    // 받은 커밋입니다. Verify 단계에서 소스를 받지 못했으면 null입니다.
     commitSha  : env.GIT_COMMIT ?: null,
+    // digest로 고정한 산출물 참조({레지스트리}/apps/{앱 Job}@sha256:…)입니다. Push Image 단계까지 가지 못했으면 null입니다.
     imageName  : env.IMAGE_NAME ?: null,
     stages     : stages,
   ]

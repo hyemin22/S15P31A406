@@ -14,8 +14,14 @@ RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt \
     && test -f /usr/share/jenkins/ref/plugins/matrix-auth.jpi
 
 USER root
+# 파이프라인은 호스트의 Docker로 사용자 코드를 일회용 컨테이너에서 실행하고 이미지를 만듭니다(ADR 0013).
+# Docker 엔진은 넣지 않고 CLI와 buildx 플러그인만 넣습니다. 소켓은 compose.yaml에서 붙입니다.
+COPY --from=docker:29.9.1-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker:29.9.1-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 COPY casc/ /opt/gscode/casc/
 COPY jobs/ /opt/gscode/jobs/
 COPY pipelines/ /opt/gscode/pipelines/
-RUN chmod -R a+rX /opt/gscode
+COPY ci/ /opt/gscode/ci/
+RUN chmod -R a+rX /opt/gscode \
+    && docker --version && docker buildx version
 USER jenkins

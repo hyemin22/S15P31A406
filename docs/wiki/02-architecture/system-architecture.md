@@ -175,7 +175,7 @@ flowchart LR
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
-1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 지금 파이프라인은 단계만 흉내 내는 더미입니다.
+1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 사용자 코드는 Jenkins가 아니라 단계마다 띄우는 일회용 컨테이너에서 빌드·테스트합니다([ADR 0013](adr/0013-ci-disposable-build-containers.md)).
 2. 플랫폼 운영 영역에서 실행되는 **Argo CD**가 바뀐 배포 정의를 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다.
 3. 공개 배포는 다시 빌드·배포하지 않습니다. 승인되면 배포 플랫폼이 공개 주소의 라우팅을 심사한 개발 pod로 바꾸고 DB에 반영해 그 pod를 운영 pod로 승격하며, 이전 운영 pod는 삭제합니다. 개발 pod와 운영 pod는 함께 떠 있고 주소로 구분합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 
