@@ -9,6 +9,21 @@ map $http_x_gscode_static_root $static_root {
     "~^/[a-z0-9][a-z0-9-]{0,62}/sha256-[0-9a-f]{64}$" $http_x_gscode_static_root;
 }
 
+# S3로 넘길 경로는 요청에 들어온 그대로(퍼센트 인코딩 유지)의 경로입니다. 디코딩된 $uri를 넘기면 한글·공백 파일 이름이 400이 됩니다.
+map $request_uri $raw_path {
+    default "/";
+    "~^(?<path>[^?#]*)" $path;
+}
+
+# 인코딩하지 않은 경로를 넘기므로 Nginx의 경로 정리를 거치지 않습니다. 다른 앱의 경로로 나갈 수 있는 모양은 모두 막습니다.
+# 점 세그먼트(. .., 인코딩한 %2e 포함), 인코딩한 슬래시·역슬래시(%2f, %5c), 역슬래시, 겹친 슬래시
+map $raw_path $unsafe_path {
+    default 0;
+    "~*(^|/)(\.|%2e){1,2}(/|$)" 1;
+    "~*(%2f|%5c|\x5c)" 1;
+    "~//" 1;
+}
+
 server {
     listen 8080;
     server_tokens off;
@@ -21,8 +36,12 @@ server {
     proxy_set_header Cookie "";
     proxy_set_header Authorization "";
     proxy_set_header X-GSCode-Static-Root "";
+    # 운영 S3(HTTPS)의 인증서를 확인합니다. 로컬 SeaweedFS(HTTP)에서는 쓰이지 않습니다.
     proxy_ssl_server_name on;
     proxy_ssl_name ${S3_HOST};
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
 
     # S3 응답의 내부 헤더와 쿠키는 사용자에게 보내지 않습니다.
     proxy_ignore_headers Set-Cookie;
@@ -36,8 +55,9 @@ server {
     proxy_hide_header seaweed-x-amz-etag;
     proxy_hide_header seaweed-x-amz-owner;
 
-    # 파일이 없을 때 S3의 오류 본문(XML)을 그대로 보내지 않습니다.
+    # 파일이 없을 때 S3의 오류 본문(XML)을 그대로 보내지 않습니다. SPA 처리(@spa)에서 index.html까지 없을 때도 같습니다.
     proxy_intercept_errors on;
+    recursive_error_pages on;
     error_page 403 404 = @not_found;
 
     location = /healthz {
@@ -46,41 +66,51 @@ server {
         return 200 "ok\n";
     }
 
+    # 정적 파일은 읽기만 합니다. 다른 메서드는 S3로 보내지 않고 여기서 끝냅니다.
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    # 아래 세 location은 경로 헤더가 없거나(static_root) 경로가 다른 앱으로 나갈 수 있는 모양이면(unsafe_path) 404로 끝냅니다.
+    # 서버 단위 if는 location을 고르기 전에 실행돼 /healthz까지 막으므로 location마다 둡니다.
+
     # 해시가 붙은 빌드 결과물(Vite의 assets/)은 오래 캐시합니다. 없으면 404입니다.
     location ^~ /assets/ {
-        limit_except GET { deny all; }
         if ($static_root = "") { return 404; }
-        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$uri;
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        if ($unsafe_path) { return 404; }
+        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$raw_path;
+        add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
     # 확장자가 있는 경로는 파일로 보고, 없으면 404입니다(index.html로 돌리지 않음).
     location ~ \.[A-Za-z0-9]+$ {
-        limit_except GET { deny all; }
         if ($static_root = "") { return 404; }
-        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$uri;
-        add_header Cache-Control "no-cache" always;
+        if ($unsafe_path) { return 404; }
+        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$raw_path;
+        add_header Cache-Control "no-cache";
     }
 
     # 나머지는 SPA 경로입니다. / 는 index.html이고, 파일이 없으면(S3의 403·404) index.html을 200으로 돌려줍니다.
     location / {
-        limit_except GET { deny all; }
         if ($static_root = "") { return 404; }
-        set $object $uri;
-        if ($uri ~ "/$") { set $object "${uri}index.html"; }
+        if ($unsafe_path) { return 404; }
+        set $object $raw_path;
+        if ($raw_path ~ "/$") { set $object "${raw_path}index.html"; }
         proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$object;
         error_page 403 404 = @spa;
-        add_header Cache-Control "no-cache" always;
+        add_header Cache-Control "no-cache";
     }
 
     location @spa {
         proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root/index.html;
-        add_header Cache-Control "no-cache" always;
+        error_page 403 404 = @not_found;
+        add_header Cache-Control "no-cache";
     }
 
     location @not_found {
         types { }
         default_type text/plain;
+        add_header Cache-Control "no-store" always;
         return 404 "Not Found\n";
     }
 }
