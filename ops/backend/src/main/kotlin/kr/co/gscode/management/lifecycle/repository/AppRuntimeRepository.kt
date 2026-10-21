@@ -4,11 +4,13 @@ import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.app.domain.AppType
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
+import kr.co.gscode.management.lifecycle.domain.AppSummary
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.ResultSet
 
 /**
- * 정리 절차가 읽고 쓰는 앱·공개 요청·데이터 권한 행. 운영 관리가 직접 바꿀 수 있는 것은 정리 단계의 `app.status`와
+ * 정리 절차와 정리 화면이 읽고 쓰는 앱·공개 요청·데이터 권한 행. 운영 관리가 직접 바꿀 수 있는 것은 정리 단계의 `app.status`와
  * `app_data_source.granted_at`뿐이다(기능 명세서 9.4.4). 상태는 앱 행 잠금 안에서만 바꾼다.
  */
 @Repository
@@ -23,20 +25,44 @@ class AppRuntimeRepository(
      */
     fun find(appId: Long): AppRuntime? =
         jdbcClient
-            .sql("SELECT type::text, develop_image_name, deploy_image_name FROM app WHERE app_id = :appId")
+            .sql("SELECT app_id, type::text, develop_image_name, deploy_image_name FROM app WHERE app_id = :appId")
             .param("appId", appId)
+            .query { rs, _ -> rs.toRuntime() }
+            .optional()
+            .orElse(null)
+
+    /**
+     * 앱들의 이름·타입·환경·담당자를 조회한다.
+     *
+     * @param appIds 앱 ID
+     * @return 있는 앱의 정보. 없는 ID는 빠짐
+     */
+    fun findSummaries(appIds: Collection<Long>): List<AppSummary> {
+        if (appIds.isEmpty()) return emptyList()
+        return jdbcClient
+            .sql(
+                """
+                SELECT a.app_id, a.name, a.type::text, a.develop_image_name, a.deploy_image_name,
+                       m.member_id, m.name AS owner_name, m.employee_no, m.status::text AS owner_status
+                FROM app a
+                JOIN member m ON m.member_id = a.owner_id
+                WHERE a.app_id IN (:appIds)
+                """.trimIndent(),
+            ).param("appIds", appIds)
             .query { rs, _ ->
-                AppRuntime(
-                    appId = appId,
-                    type = AppType.valueOf(rs.getString("type")),
-                    environments =
-                        setOfNotNull(
-                            AppEnv.DEV.takeIf { rs.getString("develop_image_name") != null },
-                            AppEnv.PROD.takeIf { rs.getString("deploy_image_name") != null },
+                AppSummary(
+                    name = rs.getString("name"),
+                    runtime = rs.toRuntime(),
+                    owner =
+                        AppSummary.Owner(
+                            memberId = rs.getLong("member_id"),
+                            name = rs.getString("owner_name"),
+                            employeeNo = rs.getString("employee_no"),
+                            retired = rs.getString("owner_status") == "INACTIVE",
                         ),
                 )
-            }.optional()
-            .orElse(null)
+            }.list()
+    }
 
     /**
      * 승인 대기 중인 공개 요청이 있는지 확인한다.
@@ -97,4 +123,16 @@ class AppRuntimeRepository(
                 """.trimIndent(),
             ).query { rs, _ -> rs.getLong("app_id") }
             .list()
+
+    /** 배포 산출물이 있는 환경을 앱의 환경으로 본다(기능 명세서 0.4). */
+    private fun ResultSet.toRuntime(): AppRuntime =
+        AppRuntime(
+            appId = getLong("app_id"),
+            type = AppType.valueOf(getString("type")),
+            environments =
+                setOfNotNull(
+                    AppEnv.DEV.takeIf { getString("develop_image_name") != null },
+                    AppEnv.PROD.takeIf { getString("deploy_image_name") != null },
+                ),
+        )
 }

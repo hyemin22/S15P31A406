@@ -1,0 +1,123 @@
+package kr.co.gscode.management.lifecycle.dto
+
+import kr.co.gscode.management.app.domain.AppType
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.lifecycle.domain.AppSummary
+import kr.co.gscode.management.lifecycle.domain.LifecycleEvent
+import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
+import kr.co.gscode.management.lifecycle.domain.LifecycleState
+import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.domain.OperationStatus
+import java.time.LocalDate
+import java.time.OffsetDateTime
+
+/** 정리 현황(LC-01)의 앱 한 건입니다. */
+data class LifecycleListItem(
+    val projectId: Long,
+    val name: String,
+    val type: AppType,
+    val environments: List<AppEnv>,
+    val owner: OwnerResponse,
+    /** 단계 진입일: 감지일 `D` / 중지일 `S` / 보관일 `A` / 폐기일 `P` */
+    val enteredOn: LocalDate?,
+    val notifiedOn: LocalDate?,
+    /** 응답 기한 / `S+30` / `A+60` / `P+90`. 비활성인데 알림 전이면 null("알림 대기") */
+    val nextStageOn: LocalDate?,
+    val daysLeft: Int?,
+    val currentOperation: CurrentOperationResponse?,
+    val lastOperationFailed: Boolean,
+    val autoStopHalted: Boolean,
+) {
+    companion object {
+        fun of(
+            app: AppSummary,
+            state: LifecycleState,
+            currentOperationActor: ActorResponse?,
+            today: LocalDate,
+        ) = LifecycleListItem(
+            projectId = state.appId,
+            name = app.name,
+            type = app.runtime.type,
+            environments = app.runtime.environments.sorted(),
+            owner = OwnerResponse.from(app.owner),
+            enteredOn = state.enteredOn,
+            notifiedOn = state.notifiedOn,
+            nextStageOn = state.nextStageOn,
+            daysLeft = state.daysLeft(today),
+            currentOperation = state.currentOperation?.let { CurrentOperationResponse(it.operation, it.startedAt, currentOperationActor) },
+            lastOperationFailed = state.lastOperation?.status == OperationStatus.FAILED,
+            autoStopHalted = state.autoStopHalted,
+        )
+    }
+}
+
+/**
+ * 담당 현업자입니다.
+ *
+ * @property department 부서. 회원 정보에 부서가 없어 지금은 항상 null입니다(미결 6).
+ */
+data class OwnerResponse(
+    val memberId: Long,
+    val name: String,
+    val employeeNo: String,
+    val department: String?,
+    val retired: Boolean,
+) {
+    companion object {
+        fun from(owner: AppSummary.Owner) = OwnerResponse(owner.memberId, owner.name, owner.employeeNo, null, owner.retired)
+    }
+}
+
+/** 진행 중인 작업입니다. 비동기 작업 뒤 이 값이 null이 될 때까지 다시 조회합니다. */
+data class CurrentOperationResponse(
+    val operation: Operation,
+    val startedAt: OffsetDateTime,
+    val actor: ActorResponse?,
+) {
+    val status = OperationStatus.IN_PROGRESS
+}
+
+/** 작업·기록의 수행자입니다. 시스템이 남긴 기록이면 null입니다. */
+data class ActorResponse(
+    val memberId: Long,
+    val name: String,
+)
+
+/** 처리 이력(OPS-11)의 기록 한 건입니다. */
+data class LifecycleEventItem(
+    val eventId: Long,
+    val type: LifecycleEventType,
+    val actor: ActorResponse?,
+    val detail: String?,
+    /** 실패 단계(`*_FAILED`만) */
+    val failedStep: String?,
+    /** 백업 S3 키(`STOPPED`만) */
+    val backupKey: String?,
+    /** 응답 기한(`OWNER_NOTIFIED`만) */
+    val respondUntil: LocalDate?,
+    val createdAt: OffsetDateTime,
+) {
+    companion object {
+        fun from(event: LifecycleEvent) =
+            LifecycleEventItem(
+                eventId = checkNotNull(event.id),
+                type = event.type,
+                actor = event.actor?.let { ActorResponse(checkNotNull(it.id), it.name) },
+                detail = event.detail,
+                failedStep = event.failedStep,
+                backupKey = event.backupKey,
+                respondUntil = event.respondUntil,
+                createdAt = checkNotNull(event.createdAt),
+            )
+    }
+}
+
+/** 비동기 작업을 시작했다는 202 응답 본문입니다(OPS-06·07, LC-03·04 공통). */
+data class OperationStartedResponse(
+    val projectId: Long,
+    val operation: Operation,
+    val eventId: Long,
+    val startedAt: OffsetDateTime,
+) {
+    val status = OperationStatus.IN_PROGRESS
+}
