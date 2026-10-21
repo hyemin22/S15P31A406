@@ -1,0 +1,26 @@
+# 로컬 통합(E2E) 테스트용 오버레이(Docker Desktop Kubernetes). bootstrap.sh가 적용합니다.
+# 정적 앱 파일은 루트 compose의 SeaweedFS(호스트 127.0.0.1:18333)에서 읽습니다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../platform
+
+configMapGenerator:
+  - name: static-gateway-env
+    namespace: gscode-gateway
+    literals:
+      - S3_ORIGIN=http://host.docker.internal:18333
+      - S3_HOST=host.docker.internal:18333
+      # SeaweedFS는 경로 방식(<주소>/<버킷>/<키>)으로 읽습니다.
+      - S3_PATH_PREFIX=/gscode-static
+      - RESOLVER=kube-dns.kube-system.svc.cluster.local
+
+patches:
+  - target:
+      kind: Deployment
+      name: static-gateway
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1

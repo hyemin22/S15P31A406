@@ -1,6 +1,6 @@
 ---
 name: local-e2e-up
-description: 이 저장소에서 사용자가 "E2E 환경 올려줘", "로컬 통합 테스트 서버 다 띄워줘", "프론트도 띄워줘", "auth 다시 띄워줘", "설정 바꿨으니 재시작해줘"처럼 말할 때 쓴다. 루트 compose(PostgreSQL·Redis·Jenkins)와 인증·배포·운영 백엔드, 배포·운영 프론트를 로컬에 띄우고 상태를 확인한다. 서버 하나만 다시 띄울 때도 쓴다.
+description: 이 저장소에서 사용자가 "E2E 환경 올려줘", "로컬 통합 테스트 서버 다 띄워줘", "프론트도 띄워줘", "auth 다시 띄워줘", "설정 바꿨으니 재시작해줘", "로컬 쿠버네티스도 올려줘"처럼 말할 때 쓴다. 루트 compose(PostgreSQL·Redis·Jenkins·SeaweedFS)와 인증·배포·운영 백엔드, 배포·운영 프론트를 로컬에 띄우고 상태를 확인한다. 배포까지 확인할 때는 Docker Desktop Kubernetes에 Harbor·Argo CD·Envoy Gateway를 준비한다. 서버 하나만 다시 띄울 때도 쓴다.
 ---
 
 # 로컬 E2E 환경 올리기
@@ -51,11 +51,15 @@ test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand
   -e "s/^JENKINS_ADMIN_PASSWORD=\$/JENKINS_ADMIN_PASSWORD=$(openssl rand -hex 16)/" \
   -e "s/^JENKINS_PLATFORM_PASSWORD=\$/JENKINS_PLATFORM_PASSWORD=$(openssl rand -hex 16)/" \
   -e "s/^PLATFORM_WEBHOOK_TOKEN=\$/PLATFORM_WEBHOOK_TOKEN=$(openssl rand -hex 24)/" \
+  -e "s/^S3_ACCESS_KEY=\$/S3_ACCESS_KEY=gscode$(openssl rand -hex 6)/" \
+  -e "s/^S3_SECRET_KEY=\$/S3_SECRET_KEY=$(openssl rand -hex 24)/" \
+  -e "s/^HARBOR_ADMIN_PASSWORD=\$/HARBOR_ADMIN_PASSWORD=$(openssl rand -hex 12)/" \
   -e "s#<저장소>#$R#g" \
   -e 's/^\(AUTH_SAML_ENABLED\|AUTH_SAML_METADATA_LOCATION\|AUTH_SAML_ENTITY_ID\|GITLAB_TOKEN\|GITLAB_FORK_NAMESPACE\)=/#\1=/' \
   .env.example > .env
 ```
 
+- `.env`가 이미 있는데 `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD` 줄이 없으면(이 키들이 생기기 전에 만든 `.env`) 무작위 값으로 줄을 덧붙인다. 이미 있는 줄은 바꾸지 않는다.
 - `AUTH_SUCCESS_URL`은 배포 프론트의 콜백 `https://localhost:5173/auth/callback`이다. 사용자가 임시 로그인 페이지로 테스트하겠다고 하면 `https://localhost:5175/callback`으로 바꾼다.
 - 프론트 설정 파일이 없으면 만든다. `deployment/frontend/.env.https.local`에는 `VITE_AUTH_BASE_URL=https://localhost:8082`, `ops/frontend/.env.https.local`에는 `OPS_API_TARGET=http://localhost:8081`을 넣는다.
 
@@ -80,6 +84,22 @@ if [ "$(curl -s -o /dev/null -w '%{http_code}' -u gscode-platform:$JT http://loc
   sed -i "s/^JENKINS_API_TOKEN=.*/JENKINS_API_TOKEN=$JT/" .env
 fi
 ```
+
+### 3-1. 로컬 Kubernetes (배포까지 확인할 때만)
+
+사용자가 배포·앱 주소까지 확인하겠다고 하거나 "쿠버네티스도"라고 하면 준비한다. 메모리를 약 2GB 더 쓰고 처음에는 몇 분 걸리므로, 요청이 없으면 건너뛰고 보고 때 이런 단계가 있다고만 알린다.
+
+```sh
+kubectl --context docker-desktop get nodes   # 실패하면 Docker Desktop 설정에서 Kubernetes를 켜 달라고 알린다
+bash infra/k8s/local/bootstrap.sh
+```
+
+- 스크립트는 여러 번 실행해도 된다. Harbor 로봇 계정을 만들면 `.env`의 `HARBOR_ROBOT_NAME`, `HARBOR_ROBOT_SECRET`에 넣는다. 이 값을 출력하지 않는다.
+- `.env`에 `DEPLOY_REPO_URL`, `DEPLOY_REPO_BRANCH`, `DEPLOY_REPO_READ_USERNAME`, `DEPLOY_REPO_READ_TOKEN`이 있으면 배포 정의 저장소를 연결하고 루트 Application(`gscode-bootstrap`)을 만든다. 없으면 건너뛰고, 사용자에게 가이드 3-1절 3번(브랜치 `e2e/<사용자>`와 Deploy Token)을 안내한다. Deploy Token을 대화로 요청하지 않는다.
+- 실제 Jenkins 파이프라인으로 Harbor·SeaweedFS까지 확인하려면 `.env`에 `.env.example`의 "Jenkins 파이프라인(S15P31A406-52)" 묶음이 풀려 있어야 한다(`IMAGE_REGISTRY=host.docker.internal:18084` 등). 없으면 사용자에게 알리고, 넣은 뒤 `docker compose up -d --build`로 Jenkins를 다시 만든다. 순서는 가이드 3-1절 "실제 파이프라인으로"를 따른다.
+- 스크립트는 배포 플랫폼이 Application을 읽을 Argo CD 토큰도 발급해 `.env`의 `ARGOCD_BASE_URL`, `ARGOCD_TOKEN`에 넣는다(없을 때만). 배포 백엔드는 이 값과 `DEPLOY_REPO_URL`, `DEPLOY_REPO_BRANCH`가 있으면 웹훅·승인 때 배포 정의를 커밋한다. 배포 백엔드가 이미 떠 있었다면 다시 띄워야 새 값을 읽는다.
+- 다른 컨텍스트(운영 EKS 등)에는 실행하지 않는다. 스크립트는 `docker-desktop` 컨텍스트만 쓴다.
+- 끝나면 `bash infra/k8s/local/check-harbor.sh`로 노드가 Harbor 이미지를 받는지 확인한다. 실패하면 `local-k8s-harbor-check` 스킬의 표대로 고친다.
 
 ### 4. 서버 실행
 
@@ -111,6 +131,7 @@ curl -s -o /dev/null -w "sso/login=%{http_code}\n" https://localhost:8082/api/v1
 ```
 
 - `sso/login`이 503이면 SAML 값이 없는 것이다. 302이면 로그인할 수 있다.
+- 3-1을 했다면 `http://localhost:18084/api/v2.0/ping`(Harbor), `http://localhost:18085/healthz`(Argo CD)가 200이고, `http://nothing.gscode.localhost/`가 404(Envoy Gateway가 응답)인지 확인한다.
 - GitLab 값이 있으면 토큰을 출력하지 않고 `https://lab.ssafy.com/api/v4/user`가 200인지 확인한다.
 
 사용자에게는 서버별 주소와 상태를 표로 알리고, 아직 채워야 할 값(Azure, GitLab)이 있으면 `.env`의 키 이름을 알린다. 로그인은 배포 프론트(https://localhost:5173)에서 시작한다는 점과, 가이드 6절 체크리스트를 안내한다.

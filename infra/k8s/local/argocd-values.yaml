@@ -1,0 +1,27 @@
+# 로컬 통합(E2E) 테스트용 Argo CD(argo/argo-cd 10.10.5).
+# 화면은 http://localhost:18085 입니다. 관리자 비밀번호는 argocd-initial-admin-secret에 있습니다.
+configs:
+  params:
+    # 로컬은 TLS 없이 엽니다.
+    server.insecure: true
+  cm:
+    # 배포 정의 저장소의 변경을 빨리 반영합니다(기본 3분).
+    timeout.reconciliation: 30s
+    # 배포 플랫폼이 개발 배포 반영(DEP-06)을 읽을 때 쓰는 계정. 로그인 없이 API 토큰만 씁니다.
+    accounts.gscode-platform: apiKey
+  rbac:
+    # gscode-platform은 사용자 앱 Application을 읽기만 합니다. 커밋 뒤 다시 읽게 하는 요청(GET ?refresh=normal)도 get 권한으로 됩니다.
+    policy.csv: |
+      p, role:gscode-platform, applications, get, gscode-apps/*, allow
+      g, gscode-platform, role:gscode-platform
+
+server:
+  service:
+    type: LoadBalancer
+    servicePortHttp: 18085
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: false

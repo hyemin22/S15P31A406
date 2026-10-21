@@ -46,11 +46,11 @@ ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Sprin
 deployment/             # 배포 플랫폼: frontend/ (배포 포털, Vue 3 + TS), backend/ (플랫폼 API, Spring Boot + Kotlin)
 development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
 rag/                    # GSC 거버넌스 RAG
-infra/                  # Helm 차트, k8s 매니페스트, Jenkins 설정·파이프라인, IaC(Terraform, Ansible)
+infra/                  # Helm 차트, k8s 매니페스트(k8s/platform 공용, k8s/local 로컬 Kubernetes, k8s/eks 운영 EKS), Jenkins 설정·파이프라인, IaC(Terraform, Ansible)
 samples/                # 가드레일 검증용 샘플 대시보드 3종
 tools/                  # 개발 보조 도구: local-login (로컬 통합 테스트용 임시 로그인 페이지, 배포하지 않음)
-compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins)
-.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data (로컬 통합 테스트 실행)
+compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins, SeaweedFS)
+.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data/deploy-sample, local-k8s-harbor-check (로컬 통합 테스트 실행)
 docs/                   # 지식 저장소 (wiki) 와 이미지
 ```
 
