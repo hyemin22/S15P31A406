@@ -4,7 +4,7 @@ Claude Code와 Codex에서 GSCode 플랫폼을 쓰게 해 주는 플러그인입
 
 | 들어 있는 것 | 하는 일 |
 | --- | --- |
-| 기획 스킬 `gscode-plan` (작성 예정) | 아이디어를 기획서(`PLAN.md`)와 매니페스트(`gscode.yaml`)로 정리하고, 원하면 프로젝트를 만듭니다. |
+| 기획 스킬 `gscode-plan` (MVP, 플랫폼 연동 전 Mock으로만 검증 — [테스트](../../tests/gscode-plan/README.md)) | 아이디어를 기획서(`PLAN.md`)와 매니페스트(`gscode.yaml`)로 정리하고, 원하면 프로젝트를 만듭니다. |
 | 배포 스킬 `gscode-deploy` (작성 예정) | 로컬 검사를 돌리고 개발(확인용) 배포를 요청하며, 실패하면 사유를 받아 고치게 돕습니다. |
 | GSCode MCP 연결 | 비슷한 앱 검색, 프로젝트 생성, 배포 요청 같은 플랫폼 기능을 AI 도구에서 부릅니다. |
 
