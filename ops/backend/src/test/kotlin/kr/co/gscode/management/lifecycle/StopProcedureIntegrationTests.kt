@@ -59,8 +59,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     /** 배포 플랫폼·백업 가짜가 받은 호출을 순서대로 남긴다. */
     private val calls = mutableListOf<String>()
-    private val deployment = RecordingDeployment(calls)
-    private val backup = RecordingBackup(calls)
+
+    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "backup", "serving PROD STOPPED_NOTICE"). */
+    private val failing = mutableSetOf<String>()
+    private val deployment = RecordingDeployment()
+    private val backup = RecordingBackup()
     private var adminId = 0L
     private var ownerId = 0L
     private var templateId = 0L
@@ -83,7 +86,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `서빙을 막고 백업한 뒤 실행을 멈추고 권한을 회수해 STOPPED가 된다`() {
             val appId = insertApp(type = "FE_BE", dev = true, prod = true)
-            linkSharedTable(appId)
+            linkDataSource(appId, "SHARED_RDBMS", "PRIVATE_APP_TABLE") // FE_BE의 백업 대상(공용 DB 앱 전용 테이블)
 
             stop(appId)
 
@@ -100,8 +103,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             )
             assertEquals(AppStatus.STOPPED, status(appId))
             assertFalse(hasGrantedAccess(appId))
-            assertEquals("backup/$appId/1.dump", lastEvent(appId).backupKey)
-            assertEquals("STOPPED" to adminId, lastEvent(appId).let { it.type to it.actorId })
+            assertEquals(Event("STOPPED", adminId, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
         }
 
         @Test
@@ -122,8 +124,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(appId)
 
             assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-            assertEquals("STOPPED", lastEvent(appId).type)
-            assertNull(lastEvent(appId).backupKey)
+            assertEquals(Event("STOPPED", adminId), lastEvent(appId))
         }
 
         @Test
@@ -142,72 +143,56 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
             stop(appId, actorId = null)
 
-            assertEquals("STOPPED" to null, lastEvent(appId).let { it.type to it.actorId })
+            assertEquals(Event("STOPPED", null), lastEvent(appId))
         }
     }
 
+    /** 실패 설명은 단계별 고정 문구다. 가짜가 던지는 예외 메시지("… 실패")는 화면에 보이는 설명에 들어가지 않는다. */
     @Nested
     inner class Fail {
         @Test
         fun `반려 요청이 실패하면 아무것도 바꾸지 않고 실패로 닫는다`() {
             val appId = insertApp(prod = true)
             insertPendingReview(appId)
-            deployment.failing += "reject"
+            failing += "reject"
 
             stop(appId)
 
             assertEquals(emptyList<String>(), calls)
-            assertFailed(appId, "REJECT_REVIEW")
-        }
-
-        @Test
-        fun `실패 설명에는 예외 메시지(내부 정보)를 넣지 않는다`() {
-            val appId = insertApp(type = "FE_BE_DB", prod = true)
-            backup.failing += "backup"
-
-            stop(appId)
-
-            assertEquals(
-                "백업하지 못했습니다",
-                jdbcTemplate.queryForObject(
-                    "SELECT detail FROM lifecycle_event WHERE app_id = ? AND event_type = 'STOP_FAILED'",
-                    String::class.java,
-                    appId,
-                ),
-            )
+            assertFailed(appId, "REJECT_REVIEW", "배포 플랫폼에 심사 반려를 요청하지 못했습니다")
         }
 
         @Test
         fun `사전 점검이 실패하면 서빙을 바꾸지 않고 실패로 닫는다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
-            backup.failing += "precheck"
+            failing += "precheck"
 
             stop(appId)
 
             assertEquals(emptyList<String>(), calls)
-            assertFailed(appId, "PRECHECK")
+            assertFailed(appId, "PRECHECK", "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다")
         }
 
         @Test
         fun `일부 환경만 서빙이 바뀌고 실패하면 모두 되돌린다`() {
             val appId = insertApp(dev = true, prod = true)
-            deployment.failing += "serving PROD STOPPED_NOTICE"
+            failing += "serving PROD STOPPED_NOTICE"
 
             stop(appId)
 
             assertEquals(listOf("serving DEV STOPPED_NOTICE", "serving DEV NORMAL", "serving PROD NORMAL"), calls)
-            assertFailed(appId, "STOP_SERVING")
+            assertFailed(appId, "STOP_SERVING", "배포 플랫폼에 서빙 전환을 요청하지 못했습니다")
         }
 
         @Test
         fun `백업이 실패하면 서빙을 재개하고 실행은 멈추지 않는다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
-            backup.failing += "backup"
+            failing += "backup"
 
             stop(appId)
 
             assertEquals(listOf("precheck POD_DB", "serving PROD STOPPED_NOTICE", "serving PROD NORMAL"), calls)
-            assertFailed(appId, "BACKUP")
+            assertFailed(appId, "BACKUP", "백업하지 못했습니다")
             assertTrue(hasGrantedAccess(appId))
         }
 
@@ -218,7 +203,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(appId, actorId = null)
 
             assertEquals(listOf("serving PROD STOPPED_NOTICE", "serving PROD NORMAL"), calls)
-            assertFailed(appId, "CONFIRM_TARGET", actorId = null)
+            assertFailed(appId, "CONFIRM_TARGET", "자동 중지 대상이 아닙니다(접속·연장·심사 등)", actorId = null)
         }
     }
 
@@ -227,17 +212,17 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `실행 정지가 실패하면 작업을 열어 둔 채 기다리고 새 리더가 백업을 다시 만들지 않고 마친다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
-            deployment.failing += "execution PROD false"
+            failing += "execution PROD false"
             stop(appId)
             assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
             assertEquals(AppStatus.OPERATING, status(appId))
 
-            deployment.failing.clear()
+            failing.clear()
             executor().poll()
 
             assertEquals(1, backup.created)
             assertEquals(AppStatus.STOPPED, status(appId))
-            assertEquals("backup/$appId/1.dump", lastEvent(appId).backupKey)
+            assertEquals(Event("STOPPED", adminId, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
         }
     }
 
@@ -271,18 +256,15 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 배포 플랫폼 가짜. 호출을 "종류 대상 값" 문자열로 남기고, [failing]에 있는 호출은 실패시킨다. */
-    private class RecordingDeployment(
-        private val calls: MutableList<String>,
-    ) : DeploymentRuntimeClient {
-        val failing = mutableSetOf<String>()
+    /** 배포 플랫폼 가짜. 호출을 "종류 대상 값" 문자열로 [calls]에 남긴다. */
+    private inner class RecordingDeployment : DeploymentRuntimeClient {
         val serving = mutableMapOf<Long, Map<AppEnv, ServingMode>>()
 
         override fun rejectReview(
             projectId: Long,
             reason: String,
             actorId: Long?,
-        ) = record("reject", "reject $reason by $actorId")
+        ) = record("reject $reason by $actorId")
 
         override fun switchServing(
             projectId: Long,
@@ -297,49 +279,40 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         ) = record("execution $env $running")
 
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = serving[projectId].orEmpty()
-
-        private fun record(
-            call: String,
-            recorded: String = call,
-        ) {
-            if (call in failing) error("$call 실패")
-            calls += recorded
-        }
     }
 
     /** 백업 가짜. 같은 작업(시작 기록)이면 처음 만든 키를 돌려주고, 새로 만든 횟수를 [created]로 센다. */
-    private class RecordingBackup(
-        private val calls: MutableList<String>,
-    ) : AppBackup {
-        val failing = mutableSetOf<String>()
+    private inner class RecordingBackup : AppBackup {
         var created = 0
         private val keys = mutableMapOf<Long, String>()
 
         override fun precheck(
             appId: Long,
             target: BackupTarget,
-        ) {
-            if ("precheck" in failing) error("S3 쓰기 실패")
-            calls += "precheck $target"
-        }
+        ) = record("precheck $target")
 
         override fun backup(
             operation: RunningOperation,
             target: BackupTarget,
         ): String {
-            if ("backup" in failing) error("덤프 실패")
-            calls += "backup $target"
+            record("backup $target")
             return keys.getOrPut(operation.startedEventId) { "backup/${operation.appId}/${++created}.dump" }
         }
 
         override fun findBackup(operation: RunningOperation): String? = keys[operation.startedEventId]
     }
 
+    private fun record(call: String) {
+        if (failing.any(call::startsWith)) error("$call 실패")
+        calls += call
+    }
+
     private data class Event(
         val type: String,
         val actorId: Long?,
-        val failedStep: String?,
-        val backupKey: String?,
+        val failedStep: String? = null,
+        val detail: String? = null,
+        val backupKey: String? = null,
     )
 
     private fun executor() =
@@ -364,9 +337,10 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     private fun assertFailed(
         appId: Long,
         failedStep: String,
+        detail: String,
         actorId: Long? = adminId,
     ) {
-        assertEquals(Event("STOP_FAILED", actorId, failedStep, null), lastEvent(appId))
+        assertEquals(Event("STOP_FAILED", actorId, failedStep, detail), lastEvent(appId))
         assertNull(lifecycleStateRepository.findRunningOperation(appId))
         assertEquals(AppStatus.OPERATING, status(appId))
     }
@@ -390,16 +364,21 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     /** 앱의 데이터 권한 중 부여된(`granted_at`이 있는) 것이 있는가. */
     private fun hasGrantedAccess(appId: Long): Boolean =
         jdbcTemplate.queryForObject(
-            "SELECT bool_or(granted_at IS NOT NULL) FROM app_data_source WHERE app_id = ?",
+            "SELECT EXISTS (SELECT 1 FROM app_data_source WHERE app_id = ? AND granted_at IS NOT NULL)",
             Boolean::class.java,
             appId,
-        )
-            ?: false
+        ) == true
 
     private fun lastEvent(appId: Long): Event =
         jdbcTemplate.queryForObject(
-            "SELECT event_type::text, actor_id, failed_step, backup_key FROM lifecycle_event WHERE app_id = ? ORDER BY lifecycle_event_id DESC LIMIT 1",
-            { rs, _ -> Event(rs.getString(1), rs.getLong(2).takeUnless { rs.wasNull() }, rs.getString(3), rs.getString(4)) },
+            "SELECT event_type::text, actor_id, failed_step, detail, backup_key FROM lifecycle_event " +
+                "WHERE app_id = ? ORDER BY lifecycle_event_id DESC LIMIT 1",
+            {
+                rs,
+                _,
+                ->
+                Event(rs.getString(1), rs.getLong(2).takeUnless { rs.wasNull() }, rs.getString(3), rs.getString(4), rs.getString(5))
+            },
             appId,
         )
 
@@ -449,9 +428,6 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         linkDataSource(appId, "ATHENA_TABLE", "READ")
         return appId
     }
-
-    /** 공용 DB의 앱 전용 테이블 권한을 연결한다. `FE_BE`의 백업 대상이 된다. */
-    private fun linkSharedTable(appId: Long) = linkDataSource(appId, "SHARED_RDBMS", "PRIVATE_APP_TABLE")
 
     private fun linkDataSource(
         appId: Long,

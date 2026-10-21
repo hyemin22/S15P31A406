@@ -81,14 +81,20 @@ class AppRuntimeRepository(
     }
 
     /**
-     * 중지·보관 상태이고 진행 중 작업이 없는 앱을 조회한다. 서빙 정합화 대상이다.
+     * 중지·보관 상태이고 진행 중 작업이 없으며 배포가 있는 앱을 조회한다. 서빙 정합화 대상이다.
      *
      * @return 앱 ID
      */
     fun findStoppedAppIds(): List<Long> =
         jdbcClient
             .sql(
-                "SELECT app_id FROM app WHERE status IN ('STOPPED', 'ARCHIVED') AND ops_app_current_operation(app_id) IS NULL ORDER BY app_id",
+                """
+                SELECT app_id FROM app
+                WHERE status IN ('STOPPED', 'ARCHIVED')
+                  AND (develop_image_name IS NOT NULL OR deploy_image_name IS NOT NULL)
+                  AND ops_app_current_operation(app_id) IS NULL
+                ORDER BY app_id
+                """.trimIndent(),
             ).query { rs, _ -> rs.getLong("app_id") }
             .list()
 }

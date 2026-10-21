@@ -6,6 +6,7 @@ import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
+import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
@@ -46,7 +47,7 @@ class StopProcedure(
 
     override fun complete(operation: RunningOperation): Completion {
         val backupKey =
-            if (backupTarget(operation) == BackupTarget.NONE) {
+            if (state(operation).backupTarget == BackupTarget.NONE) {
                 null
             } else {
                 checkNotNull(appBackup.findBackup(operation)) { "백업 키가 없습니다. appId=${operation.appId}" }
@@ -65,7 +66,7 @@ class StopProcedure(
     }
 
     private fun precheck(operation: RunningOperation): StepResult {
-        val target = backupTarget(operation)
+        val target = state(operation).backupTarget
         if (target == BackupTarget.NONE) return StepResult.Next
         return call(operation, "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다") { appBackup.precheck(operation.appId, target) }
     }
@@ -79,7 +80,7 @@ class StopProcedure(
     }
 
     private fun backup(operation: RunningOperation): StepResult {
-        val target = backupTarget(operation)
+        val target = state(operation).backupTarget
         if (target == BackupTarget.NONE) return StepResult.Next
         return call(operation, "백업하지 못했습니다", { resumeServing(runtime(operation), it) }) { appBackup.backup(operation, target) }
     }
@@ -90,7 +91,7 @@ class StopProcedure(
      */
     private fun confirmTarget(operation: RunningOperation): StepResult {
         if (operation.actorId != null) return StepResult.Next
-        if (lifecycleStateService.find(operation.appId, LocalDate.now(clock))?.autoStopTarget == true) return StepResult.Next
+        if (state(operation).autoStopTarget) return StepResult.Next
         return resumeServing(runtime(operation), "자동 중지 대상이 아닙니다(접속·연장·심사 등)")
     }
 
@@ -120,9 +121,8 @@ class StopProcedure(
         return StepResult.Fail(detail)
     }
 
-    private fun backupTarget(operation: RunningOperation): BackupTarget =
+    private fun state(operation: RunningOperation): LifecycleState =
         checkNotNull(lifecycleStateService.find(operation.appId, LocalDate.now(clock))) { "앱이 없습니다. appId=${operation.appId}" }
-            .backupTarget
 
     private fun runtime(operation: RunningOperation): AppRuntime =
         checkNotNull(appRuntimeRepository.find(operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
