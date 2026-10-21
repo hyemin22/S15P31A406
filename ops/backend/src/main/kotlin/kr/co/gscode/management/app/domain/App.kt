@@ -28,7 +28,7 @@ import java.time.OffsetDateTime
 class App(
     @Column(nullable = false)
     val name: String,
-    /** 배포 도메인입니다. 주소는 DEV `{domain}-dev.gscode.co.kr`, PROD `{domain}.gscode.co.kr`입니다. */
+    /** 배포 도메인입니다. 주소는 DEV `{domain}.dev.gscode.co.kr`, PROD `{domain}.gscode.co.kr`입니다. */
     @Column(nullable = false)
     val domain: String,
     /** 실행 형태입니다. 헬스체크·지표·백업·중지 방식을 고를 때 씁니다. */

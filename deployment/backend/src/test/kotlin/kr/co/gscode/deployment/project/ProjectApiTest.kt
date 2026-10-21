@@ -59,7 +59,7 @@ class ProjectApiTest(
                 jsonPath("$.data.dataSources[0].grantedAt") { value(null) }
                 jsonPath("$.data.repoUrl") { value(null) }
                 jsonPath("$.data.serviceUrl") { value("https://oil-stock.gscode.co.kr") }
-                jsonPath("$.data.devServiceUrl") { value("https://oil-stock-dev.gscode.co.kr") }
+                jsonPath("$.data.devServiceUrl") { value("https://oil-stock.dev.gscode.co.kr") }
                 jsonPath("$.data.createdAt") { isString() }
             }
         val location = result.andReturn().response.getHeader("Location")
@@ -136,7 +136,7 @@ class ProjectApiTest(
                 jsonPath("$.error.fields[?(@.field == 'name')].reason") { value("필수 값입니다.") }
                 jsonPath("$.error.fields[?(@.field == 'domain')]") { exists() }
             }
-        createProject(body(domain = "oil-dev")).andExpect {
+        createProject(body(domain = "dev")).andExpect {
             error(400, "ERR-COMMON-01")
             jsonPath("$.error.fields[0].field") { value("domain") }
         }

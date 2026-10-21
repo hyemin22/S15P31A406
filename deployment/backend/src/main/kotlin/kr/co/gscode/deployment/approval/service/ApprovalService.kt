@@ -33,6 +33,7 @@ class ApprovalService(
     private val memberRepository: MemberRepository,
     private val addresses: ServiceAddressProperties,
     private val deployManifestService: DeployManifestService,
+    private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -106,6 +107,7 @@ class ApprovalService(
         if (decision == ReviewDecision.APPROVE) {
             request.app.publish(request.imageName, request.requestedDataSources, decidedAt)
             deployManifestService.promote(request.app, request.imageName)
+            accessCache.appsChanged()
         }
         return ReviewResultResponse.of(request)
     }

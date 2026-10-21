@@ -25,6 +25,7 @@ class JenkinsWebhookService(
     private val appRepository: AppRepository,
     private val publishRequestRepository: PublishRequestRepository,
     private val deployManifestService: DeployManifestService,
+    private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -60,5 +61,6 @@ class JenkinsWebhookService(
         }
         app.developImageName = imageName
         deployManifestService.deployDev(app, deploymentId, imageName)
+        accessCache.appsChanged()
     }
 }

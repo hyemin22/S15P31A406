@@ -1,5 +1,7 @@
 package kr.co.gscode.auth
 
+import kr.co.gscode.auth.appaccess.config.AppAccessProperties
+import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.repository.AuthRepository
 import kr.co.gscode.auth.session.repository.LoginSession
@@ -51,6 +53,9 @@ class TokenLifecycleTests {
         val service =
             SessionService(
                 members,
+                mock(kr.co.gscode.auth.accesscache.service.AccessCacheService::class.java),
+                mock(BrowserSessionRepository::class.java),
+                AppAccessProperties(),
                 sessions,
                 tokens,
                 refresh,
@@ -80,6 +85,9 @@ class TokenLifecycleTests {
         val service =
             SessionService(
                 members,
+                mock(kr.co.gscode.auth.accesscache.service.AccessCacheService::class.java),
+                mock(BrowserSessionRepository::class.java),
+                AppAccessProperties(),
                 sessions,
                 tokens,
                 refresh,

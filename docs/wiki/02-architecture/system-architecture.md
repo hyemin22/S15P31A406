@@ -75,7 +75,7 @@ flowchart LR
 | 빨간 화살표 | 되돌아가는 경로 (실패, 보완 요청, 반려) |
 
 - **최초 1회**: AI 코딩 도구(Codex)와 플러그인(기획 스킬) 설치, 기획, 프로젝트 생성, 저장소 클론은 앱마다 처음 한 번만 거칩니다. Codex는 사용자가 직접(수동으로) 설치합니다.
-- **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}-dev.gscode.co.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
+- **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}.dev.gscode.co.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
 - **공개 배포**: 개발 환경에서 확인한 뒤 공개 심사를 요청합니다. 승인되면 심사한 개발 pod를 다시 빌드·배포하지 않고 그대로 운영 pod로 승격해 공개 주소(`{프로젝트명}.gscode.co.kr`)로 서비스합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에 다시 배포하려면 심사를 먼저 취소합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 - **심사 원칙** (승인자 메모):
   - 사소한 수정·업데이트도 재심사가 필요합니다.
@@ -181,7 +181,7 @@ flowchart LR
 
 1. 관리자는 `admin.gscode.co.kr`, 현업자는 `gscode.co.kr`(배포 플랫폼)와 `{앱}.gscode.co.kr`(배포한 앱)로 접속합니다.
 2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어옵니다. ALB는 TLS를 끝내고 모든 요청을 **Envoy Gateway**로 보내며, Envoy Gateway가 호스트 이름으로 대상 서비스를 고릅니다.
-3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
+3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다.
 4. 정적 앱(`STATIC_WEBSITE`)은 Nginx 정적 게이트웨이가 비공개 S3에서 파일을 가져와 제공합니다. FE+BE 앱은 Spring Boot가 프론트엔드까지 제공합니다.
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
@@ -303,7 +303,7 @@ flowchart LR
 ## 5. 네트워크·도메인
 
 - 리전: `us-east-2` (오하이오). 리소스는 [Terraform](../../../infra/terraform/README.md)으로 관리합니다.
-- 도메인: `gscode.co.kr` (Route 53 호스팅 영역, ACM 와일드카드 인증서 `*.gscode.co.kr`)
+- 도메인: `gscode.co.kr` (Route 53 호스팅 영역, ACM 인증서에 `gscode.co.kr`·`*.gscode.co.kr`·`*.dev.gscode.co.kr` 포함)
 
 | 주소 | 대상 |
 | --- | --- |
@@ -311,7 +311,7 @@ flowchart LR
 | `admin.gscode.co.kr` | 운영 관리 (관리자) |
 | `gscode.co.kr` | 배포 플랫폼 (현업자) |
 | `{프로젝트명}.gscode.co.kr` | 공개 배포된 앱 |
-| `{프로젝트명}-dev.gscode.co.kr` | 개발 배포된 앱 |
+| `{프로젝트명}.dev.gscode.co.kr` | 개발 배포된 앱 |
 
 - 하나의 ALB가 모든 요청을 Envoy Gateway로 보내고, Envoy Gateway가 호스트 기반으로 라우팅합니다. 앱 요청은 인증 서버의 확인을 거칩니다.
 - 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.

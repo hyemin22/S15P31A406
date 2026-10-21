@@ -107,7 +107,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `template_id` | BIGINT | ✔ | | 템플릿 ID (FK → `template`) |
 | `status` | `app_status` | ✔ | `DEVELOPING` | 상태 ([앱 상태](#앱-상태)) |
 | `repo_url` | VARCHAR(500) | | | 저장소 위치. Base URL은 생략하고 조직명/프로젝트명만 입력합니다. 저장소를 연결하기 전에는 비어 있습니다. |
-| `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app-dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
+| `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app.dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
 | `deploy_image_name` | VARCHAR(255) | | | 운영 배포 이미지. 공개 배포를 승인하면 심사한 이미지(`publish_request.image_name`)로 바꿉니다. |
 | `develop_image_name` | VARCHAR(255) | | | 개발 배포 이미지 |
 | `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시 |

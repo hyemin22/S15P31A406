@@ -9,12 +9,20 @@ import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
 import UserManagementView from '@/views/UserManagementView.vue'
 import AccessDeniedView from '@/views/AccessDeniedView.vue'
+import ErrorView from '@/views/ErrorView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    {
+      path: '/errors/:status(\\d{3})',
+      name: 'error',
+      component: ErrorView,
+      props: (route) => ({ status: Number(route.params.status) }),
+      meta: { publicError: true },
+    },
     { path: '/login', name: 'auth', component: AuthView },
     { path: '/auth/callback', name: 'auth-callback', component: AuthView },
     { path: '/account', name: 'account', component: AuthView, meta: { requiresAuth: true } },
@@ -80,6 +88,13 @@ const router = createRouter({
           meta: { adminOnly: true },
         },
       ],
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: ErrorView,
+      props: { status: 404 },
+      meta: { publicError: true },
     },
   ],
 })

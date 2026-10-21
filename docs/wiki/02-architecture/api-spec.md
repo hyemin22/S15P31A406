@@ -104,9 +104,9 @@
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | SAML SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·세션 생성 | POST | `/api/v1/auth/sso/acs` | SAML 응답 검증 | 필수 | | IdP 응답을 검증하고 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 AUTH-03으로 액세스 JWT를 받는다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | POST | `/api/v1/auth/sso/acs` | SAML 응답 검증 | 필수 | | IdP 응답을 검증하고 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
-| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
+| AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
 | USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
@@ -130,8 +130,8 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&page={}&size={}` | 로그인 | 필수 | | 프로젝트 카드 목록(이름, 분류, 담당 현업자, 상태)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}-dev.gscode.co.kr`)를 조회한다. |
-| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`)를 조회한다. |
+| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`·`dev`), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | | 설명·분류·데이터 소스를 수정한다. |
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
@@ -378,3 +378,24 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - **API 권한 검사**: 개별 API가 아니라 공통 인터셉터로 구현합니다.
 - **비활성 서비스 감지, 중지·보관·숨기기 자동 처리, 중지 전 데이터 백업, 폐기 자원 정리, Teams·Outlook 발송**: 스케줄러와 이벤트 처리로 서버 안에서 수행합니다.
 - **MCP 서버 제공**: 별도 MCP 서버가 플랫폼 API를 호출하는 도구를 제공합니다. 도구와 API의 대응은 위 표의 MCP Tool 열을 참고합니다.
+
+## 앱 URL 인증 계약 (S15P31A406-146)
+
+| 구분 | 메서드 | 경로 | 인증 및 응답 |
+| --- | --- | --- | --- |
+| 브라우저 액세스 발급 | POST | `/api/v1/auth/browser-token` | 중앙 호스트 브라우저 쿠키 + 허용 Origin + X-CSRF-Protection: 1. 기존 액세스 응답과 같은 JSON, 쿠키 회전 없음 |
+| 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 등록·배포된 앱 확인 후 탭별 검증 쿠키를 설정하고 중앙 인증으로 이동 |
+| 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용. 세션 없으면 SSO 시작, 있으면 권한 확인 후 일회용 코드로 앱 콜백 이동 |
+| 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
+| 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱/회원 캐시로 판정하며 미스 시 DB 조회. X-Forwarded-Host는 신뢰하지 않음 |
+
+- SAML 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
+- 플랫폼 프론트는 브라우저 액세스 발급 API를 사용합니다. 기존 Refresh API의 회전·재사용 탐지는 이전 클라이언트를 위해 유지합니다. SSO가 기존 로그인 세션을 재사용할 때는 Refresh 쿠키를 다시 발급하거나 덮어쓰지 않습니다.
+- 로그아웃은 중앙 브라우저 세션과 Refresh 세션을 폐기하고 두 중앙 쿠키를 지웁니다. 앱 쿠키가 남아 있어도 연결된 세션이 폐기되어 이후 요청은 거절됩니다.
+- 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다.
+- OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
+- 미인증 문서 GET만 로그인으로 이동합니다. API·변경 요청은 401, 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다.
+- 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
+- 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.
+
+앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.

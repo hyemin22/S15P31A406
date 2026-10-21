@@ -29,6 +29,7 @@ class ProjectService(
     private val templateRepository: TemplateRepository,
     private val dataSourceRepository: DataSourceRepository,
     private val addresses: ServiceAddressProperties,
+    private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
 ) {
     fun checkDomain(domain: String): DomainCheckResponse {
         val reason =
@@ -94,6 +95,7 @@ class ProjectService(
             } catch (e: DataIntegrityViolationException) {
                 throw duplicateError(e)
             }
+        accessCache.appsChanged()
         return ProjectDetailResponse.of(saved, addresses)
     }
 

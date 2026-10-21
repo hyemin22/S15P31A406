@@ -1,0 +1,170 @@
+package kr.co.gscode.auth.appaccess.controller
+
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import kr.co.gscode.auth.appaccess.config.AppAccessProperties
+import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
+import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
+import kr.co.gscode.auth.appaccess.service.AppAccessFailure
+import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
+import kr.co.gscode.auth.appaccess.service.AppAccessService
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.dao.DataAccessException
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.transaction.TransactionException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestMethod
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+@RestController
+@ConditionalOnProperty(name = ["auth.app-access.enabled"], havingValue = "true")
+class AppAccessController(
+    private val access: AppAccessService,
+    private val policy: AppAccessPolicy,
+    private val flows: AppLoginFlowRepository,
+    private val cookies: BrowserCookies,
+    private val properties: AppAccessProperties,
+) {
+    /**
+     * Envoy HTTP ext_authz는 path 뒤에 원래 요청 경로를 붙이며 Host·메서드를 유지합니다.
+     * OPTIONS를 명시하지 않으면 MVC가 인증 판정 없이 자동 200을 응답합니다.
+     */
+    @RequestMapping(
+        value = ["/internal/v1/app-access/check", "/internal/v1/app-access/check/**"],
+        method = [
+            RequestMethod.GET,
+            RequestMethod.HEAD,
+            RequestMethod.POST,
+            RequestMethod.PUT,
+            RequestMethod.PATCH,
+            RequestMethod.DELETE,
+            RequestMethod.OPTIONS,
+        ],
+    )
+    fun check(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        val host = host(request)
+        try {
+            val identity = access.authorize(host, cookies.read(request))
+            val origin = request.getHeader("Origin")
+            if ((origin != null && origin != "https://" + host) ||
+                (request.method !in setOf("GET", "HEAD", "OPTIONS") && origin == null)
+            ) {
+                throw AppAccessFailure(403)
+            }
+            // 인증 쿠키와 플랫폼 토큰은 사용자 앱에 넘기지 않습니다. 앱 자체 쿠키는 유지합니다.
+            response.setHeader(
+                "Cookie",
+                request.cookies
+                    .orEmpty()
+                    .filterNot {
+                        it.name.startsWith("__Host-gscode_") ||
+                            it.name == "gscode_refresh"
+                    }.joinToString("; ") { it.name + "=" + it.value },
+            )
+            response.setHeader("Authorization", "")
+            response.setHeader("X-GSCode-Member-Id", identity.memberId.toString())
+            response.status = 200
+        } catch (failure: AppAccessFailure) {
+            if (failure.status != 401 ||
+                request.method != "GET" ||
+                request.getHeader("Sec-Fetch-Mode") != "navigate" ||
+                request.getHeader("Sec-Fetch-Dest") != "document"
+            ) {
+                throw failure
+            }
+            val path =
+                policy.returnPath(
+                    request.requestURI.removePrefix("/internal/v1/app-access/check").ifEmpty { "/" } +
+                        (request.queryString?.let { "?" + it } ?: ""),
+                )
+            response.sendRedirect("https://" + host + "/_gscode/auth/start?returnPath=" + encode(path))
+        }
+    }
+
+    @GetMapping("/_gscode/auth/start")
+    fun start(
+        @RequestParam(defaultValue = "/") returnPath: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        val host = host(request)
+        access.deployed(host)
+        val path = policy.returnPath(returnPath)
+        if (request.cookies.orEmpty().count { it.name.startsWith(BrowserCookies.FLOW_PREFIX) } >= 8) throw AppAccessFailure(429)
+        val verifier = BrowserSessionRepository.randomSecret()
+        val state = flows.create(host, path, verifier)
+        cookies.flow(response, state, verifier)
+        response.sendRedirect(properties.authOrigin + "/api/v1/auth/apps/login?state=" + state)
+    }
+
+    @GetMapping("/api/v1/auth/apps/login")
+    fun login(
+        @RequestParam state: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        if (host(request) != properties.authHost) throw AppAccessFailure(404)
+        val flow = flows.find(state)
+        access.deployed(flow.host)
+        val token = cookies.read(request)
+        val identity = access.central(token)
+        if (identity == null || token == null) {
+            response.sendRedirect("/api/v1/auth/sso/login?appState=" + state)
+            return
+        }
+        response.sendRedirect(access.login(state, token))
+    }
+
+    @GetMapping("/_gscode/auth/callback")
+    fun callback(
+        @RequestParam state: String,
+        @RequestParam code: String,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        if (!BrowserSessionRepository.SECRET.matches(state)) throw AppAccessFailure(400)
+        val verifier = cookies.read(request, BrowserCookies.FLOW_PREFIX + state) ?: throw AppAccessFailure(400)
+        val (token, identity, path) = access.complete(state, code, verifier, host(request))
+        cookies.set(response, token, identity.expiresAt)
+        cookies.clearFlow(response, state)
+        response.sendRedirect("https://" + identity.host + policy.returnPath(path))
+    }
+
+    private fun host(request: HttpServletRequest): String =
+        request.getHeader("Host")?.takeIf { it.isNotBlank() && ':' !in it && ',' !in it } ?: throw AppAccessFailure(404)
+
+    private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
+}
+
+@RestControllerAdvice(assignableTypes = [AppAccessController::class])
+class AppAccessErrors(
+    private val page: AppErrorPage,
+) {
+    @ExceptionHandler(AppAccessFailure::class)
+    fun failure(
+        failure: AppAccessFailure,
+        response: HttpServletResponse,
+    ) = write(response, failure.status)
+
+    @ExceptionHandler(BadCredentialsException::class)
+    fun invalid(response: HttpServletResponse) = write(response, 401)
+
+    @ExceptionHandler(DataAccessException::class, TransactionException::class)
+    fun unavailable(response: HttpServletResponse) = write(response, 503)
+
+    fun write(
+        response: HttpServletResponse,
+        status: Int,
+    ) {
+        page.write(response, status)
+    }
+}

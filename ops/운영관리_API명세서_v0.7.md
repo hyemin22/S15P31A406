@@ -157,7 +157,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } }
 ```
 
-- `artifact`는 컨테이너 앱이면 이미지, 정적 앱이면 OCI 아티팩트(ADR 0005). `domain`은 앱 도메인 이름이고 `url`은 환경별 전체 주소(DEV는 `-dev`).
+- `artifact`는 컨테이너 앱이면 이미지, 정적 앱이면 OCI 아티팩트(ADR 0005). `domain`은 앱 도메인 이름이고 `url`은 환경별 전체 주소(DEV `{domain}.dev.gscode.co.kr`, PROD `{domain}.gscode.co.kr`).
 - `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`ARCHIVED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 보관 예정일(`S+30`) / 폐기 예정일(`A+60`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
 - `backupTarget`이 `NONE`이면 `latestBackup`은 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).

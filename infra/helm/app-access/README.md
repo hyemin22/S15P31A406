@@ -1,0 +1,59 @@
+# 앱 주소 접근 제어
+
+S15P31A406-146. 배포 산출물의 Service 위에 개발 또는 공개 주소와 외부 인증 정책을 붙입니다.
+앱 Deployment·S3 서빙·Argo CD release 생성은 147번에서 연결합니다.
+
+## 사전 조건
+
+- Envoy Gateway 1.9.2와 대응 Gateway API·SecurityPolicy·BackendTrafficPolicy CRD를 사용합니다. HTTP extAuth의 `statusOnError`와 응답 교체의 `source: Local`이 필요합니다.
+- `infra/kubernetes/app-access/`의 Gateway·ReferenceGrant·NetworkPolicy를 운영 환경에 맞게 검토합니다. 공유 인프라 적용은 사람의 확인이 필요합니다.
+- gscode-platform·gscode-apps 네임스페이스에 `gscode.io/app-routing=enabled` 레이블을 설정합니다. 앱 Pod에는 `gscode.io/protected-app=true`, 인증 Pod에는 `app.kubernetes.io/name=auth`가 필요합니다.
+- auth·앱 Service는 ClusterIP이고, gateway 데이터 plane Pod는 gscode-gateway 네임스페이스에 있어야 합니다. 기존의 다른 Ingress·LoadBalancer·허용 NetworkPolicy로 우회할 수 없어야 합니다.
+- 개발 주소는 `{domain}.dev.{baseDomain}`, 공개 주소는 `{domain}.{baseDomain}`입니다. `dev`는 예약어이며 `-dev`로 끝나는 앱 이름은 허용합니다.
+- ALB 인증서는 기본 도메인·`*.{baseDomain}`·`*.dev.{baseDomain}`을 포함해야 합니다. `infra/terraform/platform/dns.tf`의 SAN 설정을 사용하며 실제 인증서 갱신·공유 인프라 적용은 사람 확인 후 수행합니다.
+- ALB가 HTTPS를 종료하고 Host를 보존하여 Gateway의 8080 포트로 보냅니다. ALB HTTP 리스너는 HTTPS로 이동시킵니다. 인증 서버의 백엔드 포트도 실제 Service와 맞춥니다.
+- auth DB 계정에는 기존 member 조회 권한과 app SELECT 권한이 필요합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
+- SAML HttpSession은 기존처럼 서버 메모리에 있으므로 auth 다중 replica에서는 시작·ACS의 세션 고정이 필요합니다.
+
+## 로컬 정적 검증
+
+설치는 하지 않고 다음 명령으로 차트만 검증할 수 있습니다.
+
+```sh
+helm lint infra/helm/app-access --set domain=sales --set backend.name=sales-release
+helm template sales-dev infra/helm/app-access --namespace gscode-apps --set domain=sales --set backend.name=sales-release
+helm template sales-public infra/helm/app-access --namespace gscode-apps --set domain=sales --set backend.name=sales-release --set environment=public
+```
+
+출력은 content HTTPRoute·로그인 GET HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+개발·공개 주소는 각각 별도 release로 생성합니다. content 대상만 바꾸어 승격하며 로그인 경로는 계속 auth를 가리킵니다.
+
+## 인증 장애 화면과 컨테이너 검증
+
+인증 서버의 5xx·연결 실패는 `statusOnError: 503`으로 차단합니다. `source: Local`인 503만 생성된 공통 화면으로 교체하고 권한 거부 403·앱 자체 503은 유지합니다. 화면과 폰트는 ConfigMap에 포함되며 인증 서버·앱·DB·Redis로 추가 요청하지 않습니다.
+
+- 화면 변경 후 deployment/frontend에서 `npm run build:error-pages`를 실행합니다. 인증 서버 리소스와 차트 `files/503.html`을 함께 커밋하며 `npm run check:error-pages`로 일치 여부를 검사합니다.
+- `platformOrigin`은 플랫폼 홈 링크의 HTTPS origin입니다. 비워 두면 `https://{baseDomain}`이며 경로·사용자 정보·쿼리를 허용하지 않습니다.
+- Envoy의 본문 포맷 문자열을 위해 생성한 파일의 `%`는 `%%`입니다. 브라우저 응답에서는 원래 문자로 돌아옵니다.
+
+Node 24·Docker·Helm이 있는 환경에서 저장소 루트에서 실행합니다. 명령이 PATH에 없으면 `DOCKER_BINARY`·`HELM_BINARY`에 실행 파일의 절대 경로를 지정합니다.
+
+```sh
+node --test infra/helm/app-access/tests/verify.mjs
+```
+
+이 테스트는 전용 Envoy 1.39.1 컨테이너를 만들고 종료 시 제거합니다. 렌더링된 정책과 HTML로 인증 허용·403·인증 5xx·인증 연결 실패·앱 자체 503을 검증하며, 공유 Kubernetes 리소스나 기존 컨테이너는 변경하지 않습니다. Gateway 컨트롤러의 CRD 검증·정책 부착은 실제 클러스터 검증 대상으로 남습니다.
+
+## 적용 전 확인
+
+- Gateway·HTTPRoute의 Accepted/ResolvedRefs 및 SecurityPolicy의 Accepted 상태를 확인합니다.
+- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다.
+- 소유자·승인자·관리자·다른 현업자 및 중지·미배포 앱의 개발·공개 주소를 각각 확인합니다.
+- Envoy가 쿠키·Authorization을 인증 서버에만 전달하고 앱에는 정리한 Cookie와 검증한 회원 ID만 전달하는지 확인합니다.
+- DB·Redis 또는 인증 서버를 사용할 수 없을 때 우회하지 않고 5xx가 나오는지 확인합니다.
+- 로그아웃 후 다른 앱·탭의 다음 요청도 거부되는지 확인합니다. 앱 URL의 상태·코드·쿠키는 접근 로그·APM에 수집하지 않습니다.
+- 보호하지 않은 서비스 포트·정적 버킷·기존 Ingress 경로로 직접 접근할 수 없어야 합니다.
+
+실제 클러스터 검증은 이 차트의 정적 검증이나 MockMvc 테스트로 대체하지 않습니다.
+
+참고: [Envoy 외부 인증](https://gateway.envoyproxy.io/docs/tasks/security/ext-auth/), [SecurityPolicy API](https://gateway.envoyproxy.io/docs/api/extension_types/#extauth), [설계 결정](../../../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md).

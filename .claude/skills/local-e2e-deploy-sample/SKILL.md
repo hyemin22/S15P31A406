@@ -59,9 +59,9 @@ description: 이 저장소의 로컬 통합 테스트에서 사용자가 "샘플
 
    | 앱 | 확인 | 기대 |
    | --- | --- | --- |
-   | 정적 | `http://<도메인>-dev.gscode.localhost/`, `/reports/2024` | 200, 샘플 제목(`GSCode 샘플 정적 앱`) |
+   | 정적 | `http://<도메인>.dev.gscode.localhost/`, `/reports/2024` | 200, 샘플 제목(`GSCode 샘플 정적 앱`) |
    | 정적 | `/assets/app-3f9a1c.js`, `/nope.png` | 200, 404 |
-   | 컨테이너 | `http://<도메인>-dev.gscode.localhost/` | 200, JSON의 `os.hostname`이 `<앱>-r<10자>-…` (http-https-echo) |
+   | 컨테이너 | `http://<도메인>.dev.gscode.localhost/` | 200, JSON의 `os.hostname`이 `<앱>-r<10자>-…` (http-https-echo) |
    | 승격 뒤 | `http://<도메인>.gscode.localhost/` | 개발 주소와 같은 `os.hostname` |
    | 공통 | `curl -H 'X-GSCode-Member-Id: 999' <주소>` | 응답 JSON의 `headers`에 이 헤더가 없음(라우팅이 지움) |
    | 삭제 뒤 | 개발·공개 주소 | 404 |

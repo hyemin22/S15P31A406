@@ -16,7 +16,7 @@ class RefreshCsrfFilter(
 ) : OncePerRequestFilter() {
     // MVC와 동일한 경로 해석을 사용해 인코딩된 URL도 검사합니다.
     private val cookieEndpoints =
-        listOf("/api/v1/auth/refresh", "/api/v1/auth/logout").map {
+        listOf("/api/v1/auth/refresh", "/api/v1/auth/browser-token", "/api/v1/auth/logout").map {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, it)
         }
 

@@ -1,5 +1,6 @@
 package kr.co.gscode.auth.user.service
 
+import kr.co.gscode.auth.accesscache.service.AccessCacheService
 import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.auth.user.dto.UserPage
 import kr.co.gscode.auth.user.dto.UserResponse
@@ -16,6 +17,7 @@ import java.util.UUID
 class UserService(
     private val users: UserRepository,
     private val sessions: SessionService,
+    private val cache: AccessCacheService,
 ) {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun list(
@@ -43,7 +45,7 @@ class UserService(
         users.lockRoleChanges()
         // 보안 필터를 통과한 뒤 다른 관리자가 호출자의 권한을 회수했을 수 있습니다.
         val actor = users.find(actorId)
-        if (actor?.role != PlatformRole.ADMIN || !sessions.isActive(sessionId, actorId)) {
+        if (actor?.role != PlatformRole.ADMIN || !sessions.isActiveFresh(sessionId, actorId)) {
             throw UserException(401, "ERR-AUTH-03", "로그인 상태가 변경되었습니다. 다시 로그인해 주세요.")
         }
         if (actorId == userId) throw UserException(403, "ERR-USER-04", "자신의 역할은 변경할 수 없습니다.")
@@ -54,6 +56,7 @@ class UserService(
         }
         users.changeRole(target.userId, role)
         sessions.revokeMember(userId)
+        cache.invalidateMembersAfterCommit()
         return detail(userId)
     }
 }

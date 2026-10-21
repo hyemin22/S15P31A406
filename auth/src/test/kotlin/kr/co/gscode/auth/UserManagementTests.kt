@@ -293,6 +293,9 @@ class UserManagementTests {
         val pair = login("target")
         val id = memberId("target")
         val before = epoch(id)
+        // 권한 검사 캐시를 채워 두고 역할 변경의 epoch SET 실패만 검증합니다.
+        decoder.decode(admin.accessToken)
+        decoder.decode(pair.accessToken)
         assertEquals(0, redisContainer.execInContainer("redis-cli", "ACL", "SETUSER", "default", "-set").exitCode)
         try {
             change(admin.accessToken, id, "REVIEWER").andExpect { status { isServiceUnavailable() } }

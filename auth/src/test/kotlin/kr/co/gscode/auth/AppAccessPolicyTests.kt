@@ -1,0 +1,117 @@
+package kr.co.gscode.auth
+
+import kr.co.gscode.auth.appaccess.config.AppAccessProperties
+import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.service.AppAccessFailure
+import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
+import kr.co.gscode.common.auth.PlatformRole
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class AppAccessPolicyTests {
+    private val policy = AppAccessPolicy(AppAccessProperties())
+    private val app = AppAccess(7, "OPERATING", "dev-image", "public-image")
+
+    @Test
+    fun developmentNamespaceIsDistinctFromAppNamesEndingInDev() {
+        assertEquals("sales", policy.address("sales.dev.gscode.co.kr").domain)
+        assertEquals(true, policy.address("sales.dev.gscode.co.kr").development)
+        assertEquals("sales-dev", policy.address("sales-dev.gscode.co.kr").domain)
+        assertEquals(false, policy.address("sales-dev.gscode.co.kr").development)
+        assertEquals("sales-dev", policy.address("sales-dev.dev.gscode.co.kr").domain)
+        assertEquals(true, policy.address("sales-dev.dev.gscode.co.kr").development)
+        // 접미사가 비슷해도 공개 주소는 개발 권한으로 판단하지 않습니다.
+        policy.authorize(policy.address("sales-dev.gscode.co.kr"), app, 99, PlatformRole.DEVELOPER)
+        assertEquals(
+            403,
+            assertFailsWith<AppAccessFailure> {
+                policy.authorize(policy.address("sales-dev.dev.gscode.co.kr"), app, 99, PlatformRole.DEVELOPER)
+            }.status,
+        )
+    }
+
+    @Test
+    fun configuredBaseDomainUsesTheSameNamespaceRules() {
+        val custom = AppAccessPolicy(AppAccessProperties(baseDomain = "example.invalid", authOrigin = "https://auth.example.invalid"))
+        assertEquals("sales", custom.address("sales.dev.example.invalid").domain)
+        assertEquals(true, custom.address("sales.dev.example.invalid").development)
+        assertEquals(false, custom.address("sales.example.invalid").development)
+        assertFailsWith<AppAccessFailure> { custom.address("nested.sales.dev.example.invalid") }
+        assertFailsWith<AppAccessFailure> { custom.address("sales.dev.gscode.co.kr") }
+    }
+
+    @Test
+    fun developmentRequiresOwnerOrReviewerOrAdminAndPublicAllowsEveryRole() {
+        for (role in PlatformRole.entries) {
+            policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 7, role)
+            policy.authorize(policy.address("sales.gscode.co.kr"), app, 99, role)
+            if (role == PlatformRole.DEVELOPER) {
+                assertEquals(
+                    403,
+                    assertFailsWith<AppAccessFailure> { policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 99, role) }.status,
+                )
+            } else {
+                policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 99, role)
+            }
+        }
+    }
+
+    @Test
+    fun stoppedArchivedDisposedAndMissingArtifactsAreUnavailableEvenToAdmin() {
+        for (host in listOf("sales.gscode.co.kr", "sales.dev.gscode.co.kr")) {
+            for (status in listOf("STOPPED", "ARCHIVED", "DISPOSED", "UNKNOWN")) {
+                assertEquals(
+                    404,
+                    assertFailsWith<AppAccessFailure> {
+                        policy.authorize(policy.address(host), app.copy(status = status), 7, PlatformRole.ADMIN)
+                    }.status,
+                )
+            }
+            assertEquals(
+                404,
+                assertFailsWith<AppAccessFailure> {
+                    policy.deployed(policy.address(host), app.copy(developmentImage = null, publicImage = null))
+                }.status,
+            )
+        }
+        policy.deployed(policy.address("sales.dev.gscode.co.kr"), app.copy(status = "DEVELOPING"))
+        assertFailsWith<AppAccessFailure> { policy.deployed(policy.address("sales.gscode.co.kr"), app.copy(status = "DEVELOPING")) }
+    }
+
+    @Test
+    fun rejectExternalReservedNestedAndAmbiguousHosts() {
+        for (host in listOf(
+            null,
+            "sales.gscode.co.kr.evil.invalid",
+            "nested.sales.dev.gscode.co.kr",
+            "sales.gscode.co.kr:443",
+            "Sales.gscode.co.kr",
+            "sales.gscode.co.kr.",
+            "auth.gscode.co.kr",
+            "dev.gscode.co.kr",
+            "auth.dev.gscode.co.kr",
+            "dev.dev.gscode.co.kr",
+            "a.gscode.co.kr",
+        )) {
+            assertFailsWith<AppAccessFailure>(host) { policy.address(host) }
+        }
+    }
+
+    @Test
+    fun preservePathAndQueryButRejectExternalRedirectsAndAuthenticationLoops() {
+        assertEquals("/dashboard?a=1&b=2", policy.returnPath("/dashboard?a=1&b=2"))
+        for (path in listOf(
+            "https://evil.invalid",
+            "//evil.invalid",
+            "/\\evil.invalid",
+            "/%0d%0aLocation:x",
+            "/_gscode/auth/callback",
+            "/path#fragment",
+            "/bad path",
+            "/bad%",
+        )) {
+            assertFailsWith<AppAccessFailure>(path) { policy.returnPath(path) }
+        }
+    }
+}

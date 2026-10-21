@@ -54,6 +54,6 @@
 ### 미결 사항
 
 - [x] ~~승격 직후 개발 주소가 무엇을 가리킬지와 그때 `app.develop_image_name` 값~~ → 개발 주소도 승격한 release를 계속 가리키고, `app.develop_image_name`은 바뀌지 않습니다([ADR 0014](0014-gitops-deploy-repo-argocd.md)).
-- [ ] 개발 주소 형식: 지금 문서와 코드는 `{프로젝트명}-dev.gscode.co.kr`입니다. `{프로젝트명}.dev.gscode.co.kr`로 바꾸면 와일드카드 인증서 `*.dev.gscode.co.kr`을 따로 발급하고 도메인 예약 규칙(`-dev`)과 주소 생성 코드를 함께 고칩니다.
-- [ ] 개발 주소의 접근 범위: 소유자 외에 심사하는 승인자도 들어갈 수 있어야 합니다.
-- [ ] 인증 서버가 앱의 공개 여부를 읽는 방법(배포 플랫폼 DB 조회 또는 배포 플랫폼 API 호출)
+- [x] 개발 주소는 `{프로젝트명}.dev.gscode.co.kr`, 공개 주소는 `{프로젝트명}.gscode.co.kr`로 정합니다(146번). ACM 인증서에 `*.dev.gscode.co.kr`을 추가하며 `dev`는 예약어입니다. 앱 이름의 `-dev` 접미사는 허용하며 환경 판별에 사용하지 않습니다.
+- [x] 개발 주소는 소유자·REVIEWER·ADMIN에게 허용합니다(146번).
+- [x] 인증 서버는 공유 DB의 앱 도메인·상태·소유자·배포 산출물을 Redis로 캐시해 확인합니다([ADR 0016](0016-app-host-authentication-envoy.md)).

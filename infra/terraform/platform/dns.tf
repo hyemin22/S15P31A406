@@ -1,5 +1,5 @@
-# gscode.co.kr 호스팅 영역과 와일드카드 인증서(*.gscode.co.kr).
-# {프로젝트명}.gscode.co.kr, {프로젝트명}-dev.gscode.co.kr 모두 인증서 하나로 처리합니다.
+# gscode.co.kr 호스팅 영역과 공개·개발 주소용 ACM 인증서.
+# *.gscode.co.kr은 중첩된 개발 주소를 포함하지 않으므로 *.dev.gscode.co.kr을 SAN에 추가합니다.
 #
 # 도메인은 가비아에서 구매했으므로, 처음 apply 후 출력되는 route53_name_servers를
 # 가비아 네임서버로 등록해야 인증서 검증이 끝납니다.
@@ -10,7 +10,7 @@ resource "aws_route53_zone" "main" {
 
 resource "aws_acm_certificate" "wildcard" {
   domain_name               = "*.${var.domain_name}"
-  subject_alternative_names = [var.domain_name]
+  subject_alternative_names = [var.domain_name, "*.dev.${var.domain_name}"]
   validation_method         = "DNS"
 
   lifecycle {
@@ -42,7 +42,7 @@ resource "aws_acm_certificate_validation" "wildcard" {
   validation_record_fqdns = [for r in aws_route53_record.acm_validation : r.fqdn]
 }
 
-# 모든 앱·플랫폼 주소(*.gscode.co.kr, gscode.co.kr)를 Gateway의 ALB로 보냅니다(ADR 0015).
+# 모든 앱·플랫폼 주소(*.gscode.co.kr, *.dev.gscode.co.kr, gscode.co.kr)를 Gateway의 ALB로 보냅니다(ADR 0015).
 # ALB는 Terraform이 아니라 AWS Load Balancer Controller가 Ingress(infra/k8s/eks)를 보고 만듭니다.
 # 그래서 처음에는 비워 두고, ALB가 생긴 뒤 gateway_alb_dns_name에 그 주소를 넣고 다시 apply합니다.
 data "aws_lb_hosted_zone_id" "alb" {
@@ -50,7 +50,7 @@ data "aws_lb_hosted_zone_id" "alb" {
 }
 
 resource "aws_route53_record" "gateway" {
-  for_each = var.gateway_alb_dns_name == "" ? toset([]) : toset(["*.${var.domain_name}", var.domain_name])
+  for_each = var.gateway_alb_dns_name == "" ? toset([]) : toset(["*.${var.domain_name}", "*.dev.${var.domain_name}", var.domain_name])
 
   zone_id = aws_route53_zone.main.zone_id
   name    = each.value

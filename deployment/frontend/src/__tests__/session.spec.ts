@@ -39,8 +39,8 @@ const profile = (memberId = 42) =>
       data: { memberId, name: '테스트 사용자', email: 'test@example.invalid', role: 'DEVELOPER' },
     }),
   )
-function session() {
-  const value = createSession('https://localhost:8082')
+function session(baseUrl = 'https://localhost:8082') {
+  const value = createSession(baseUrl)
   sessions.push(value)
   return value
 }
@@ -71,6 +71,29 @@ afterEach(() => {
 })
 
 describe('SSO session', () => {
+  it.each([
+    '',
+    'not-a-url',
+    'http://localhost:8082',
+    'https://user:password@example.invalid',
+    'https://example.invalid?token=test',
+    'https://example.invalid#fragment',
+  ])('인증 주소가 잘못되면 원시 URL 오류 대신 안내하고 요청하지 않는다: %s', async (baseUrl) => {
+    const value = session(baseUrl)
+    await value.restore()
+    expect(value.error.value).toBe(
+      '인증 서버 연결 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.',
+    )
+    expect(value.info.value).toBeNull()
+    expect(value.initialized.value).toBe(true)
+    expect(value.busy.value).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+    value.login()
+    expect(value.error.value).toBe(
+      '인증 서버 연결 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.',
+    )
+  })
+
   it('동시 복원을 한 번만 요청하고 토큰을 메모리에만 둔다', async () => {
     fetchMock.mockResolvedValueOnce(success()).mockResolvedValueOnce(profile())
     const value = session()
@@ -141,7 +164,7 @@ describe('SSO session', () => {
     await value.restore()
     await value.restore()
     expect(value.info.value).toBeNull()
-    expect(value.error.value).not.toBe('')
+    expect(value.error.value).toBe('인증 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.')
     await vi.advanceTimersByTimeAsync(900000)
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
@@ -176,7 +199,6 @@ describe('SSO session', () => {
       else {
         const peer = new TestBroadcastChannel('gscode-auth')
         peer.postMessage('logout')
-        await vi.waitFor(() => expect(value.notice.value).toContain('다른 탭'))
         peer.close()
       }
       delayed.resolve(profile())
@@ -209,6 +231,7 @@ describe('SSO session', () => {
     const second = session()
     await first.ensure()
     await second.ensure()
+    messages.length = 0
     fetchMock.mockImplementation((url) =>
       Promise.resolve(String(url).endsWith('/me') ? profile() : success()),
     )
@@ -216,7 +239,7 @@ describe('SSO session', () => {
     await vi.waitFor(() => expect(second.info.value?.memberId).toBe('42'))
     await second.ensure()
     expect(second.getAccessToken()).toBeTruthy()
-    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(fetchMock).toHaveBeenCalledTimes(5)
     expect(messages).toEqual(['login'])
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
@@ -240,6 +263,158 @@ describe('SSO session', () => {
     await vi.waitFor(() => expect(value.info.value?.memberId).toBe('42'))
     expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(messages).toEqual(['login'])
+    peer.close()
+  })
+})
+
+describe('탭 간 인증 경합', () => {
+  class TestChannel {
+    static peers = new Set<TestChannel>()
+    static sent: unknown[] = []
+    private listener?: (event: { data: unknown }) => void
+    constructor(_name: string) {
+      TestChannel.peers.add(this)
+    }
+    addEventListener(_type: string, listener: (event: { data: unknown }) => void) {
+      this.listener = listener
+    }
+    postMessage(data: unknown) {
+      TestChannel.sent.push(data)
+      for (const peer of TestChannel.peers) if (peer !== this) peer.listener?.({ data })
+    }
+    close() {
+      TestChannel.peers.delete(this)
+    }
+  }
+
+  beforeEach(() => {
+    TestChannel.peers.clear()
+    TestChannel.sent = []
+    vi.stubGlobal('BroadcastChannel', TestChannel)
+  })
+
+  it('다른 탭의 로그아웃 뒤 도착한 토큰 응답이 인증 상태를 되살리지 않는다', async () => {
+    let respond!: (response: Response) => void
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          respond = resolve
+        }),
+    )
+    const first = session()
+    const second = session()
+    const pending = first.restore()
+    second.invalidate()
+    respond(success())
+    await pending
+    expect(first.getAccessToken()).toBeNull()
+    expect(first.info.value).toBeNull()
+    expect(first.notice.value).toContain('다른 탭')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('로그인 알림은 다른 탭이 서버에서 상태를 복원하게 하며 토큰을 공유하지 않는다', async () => {
+    fetchMock.mockImplementation((url) =>
+      Promise.resolve(String(url).endsWith('/me') ? profile() : success()),
+    )
+    const first = session()
+    const second = session()
+    await first.restore()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(second.info.value?.memberId).toBe('42')
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(TestChannel.sent).toEqual(['login'])
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://localhost:8082/api/v1/auth/browser-token')
+  })
+
+  it('회원 정보 응답이 늦게 도착해도 로그아웃 후 상태를 복원하지 않는다', async () => {
+    let respond!: (response: Response) => void
+    fetchMock.mockResolvedValueOnce(success())
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          respond = resolve
+        }),
+    )
+    const first = session()
+    const second = session()
+    const pending = first.restore()
+    await vi.advanceTimersByTimeAsync(0)
+    second.invalidate()
+    respond(profile())
+    await pending
+    expect(first.info.value).toBeNull()
+    expect(first.getAccessToken()).toBeNull()
+  })
+
+  it('새 탭에서 만료를 확인해도 이미 열린 탭의 인증 상태를 지운다', async () => {
+    fetchMock.mockResolvedValueOnce(success()).mockResolvedValueOnce(profile())
+    const first = session()
+    await first.restore()
+    const second = session()
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    await second.restore()
+    expect(first.getAccessToken()).toBeNull()
+    expect(first.info.value).toBeNull()
+    expect(TestChannel.sent).toContain('logout')
+  })
+
+  it('만료된 탭으로 돌아오면 서버 세션을 다시 확인한다', async () => {
+    fetchMock.mockImplementation((url) =>
+      Promise.resolve(String(url).endsWith('/me') ? profile() : success()),
+    )
+    const value = session()
+    await value.restore()
+    await vi.advanceTimersByTimeAsync(31000)
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(value.info.value).toBeNull()
+    expect(TestChannel.sent).toContain('logout')
+  })
+  it('로그인 알림을 확인하는 동안 화면 정보는 유지하고 API는 새 인증 복원을 기다린다', async () => {
+    fetchMock.mockResolvedValueOnce(success()).mockResolvedValueOnce(profile())
+    const value = session()
+    await value.restore()
+    const delayed = deferredResponse()
+    fetchMock.mockReturnValueOnce(delayed.promise).mockResolvedValueOnce(profile())
+    const peer = new TestChannel('gscode-auth')
+    peer.postMessage('login')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(value.info.value?.memberId).toBe('42')
+    expect(value.getAccessToken()).toBeNull()
+    let completed = false
+    const checking = value.ensure().then(() => {
+      completed = true
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(completed).toBe(false)
+    delayed.resolve(success())
+    await checking
+    expect(value.info.value?.memberId).toBe('42')
+    expect(value.getAccessToken()).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    peer.close()
+  })
+
+  it('로그인 재확인 중 다른 탭에서 로그아웃하면 늦은 응답을 버린다', async () => {
+    fetchMock.mockResolvedValueOnce(success()).mockResolvedValueOnce(profile())
+    const value = session()
+    await value.restore()
+    const delayed = deferredResponse()
+    fetchMock.mockReturnValueOnce(delayed.promise)
+    const peer = new TestChannel('gscode-auth')
+    peer.postMessage('login')
+    await vi.advanceTimersByTimeAsync(0)
+    peer.postMessage('logout')
+    delayed.resolve(success())
+    await value.ensure()
+    expect(value.info.value).toBeNull()
+    expect(value.getAccessToken()).toBeNull()
+    expect(value.notice.value).toContain('다른 탭')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     peer.close()
   })
 })

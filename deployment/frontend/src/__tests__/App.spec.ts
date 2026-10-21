@@ -69,7 +69,7 @@ const DETAIL: ApprovalDetail = {
   reviewerComment: null,
   closedAt: null,
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
-  devServiceUrl: 'https://sales-dashboard-dev.gscode.co.kr',
+  devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
 }
 
 function jsonResponse(body: unknown): Response {
@@ -112,6 +112,7 @@ beforeEach(() => {
       if (url.startsWith('/api/v1/approvals?status=')) {
         return jsonResponse({ data: DECIDED, page: 1, totalCount: DECIDED.length })
       }
+      if (url.includes('/api/v1/users?')) return jsonResponse({ data: [], page: 1, totalCount: 0 })
       return jsonResponse({ data: DETAIL })
     }),
   )
@@ -192,7 +193,7 @@ describe('App', () => {
       }
       const wrapper = await mountAt(path)
       expect(router.currentRoute.value.name).toBe('forbidden')
-      expect(wrapper.text()).toContain('접근 권한이 없습니다')
+      expect(wrapper.text()).toContain('접근 권한이 없어요')
       expect(wrapper.find('tbody').exists()).toBe(false)
     },
   )
@@ -203,5 +204,35 @@ describe('App', () => {
     session.info.value = { ...session.info.value!, roles: ['DEVELOPER'] }
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('forbidden')
+  })
+  it('다른 탭의 로그인 확인 중에도 승인 상세와 작성한 의견을 유지한다', async () => {
+    const peers = new Set<PeerChannel>()
+    class PeerChannel extends EventTarget {
+      constructor(_name: string) {
+        super()
+        peers.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const peer of peers) {
+          if (peer !== this)
+            queueMicrotask(() => peer.dispatchEvent(new MessageEvent('message', { data })))
+        }
+      }
+      close() {
+        peers.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', PeerChannel)
+    const wrapper = await mountAt('/approvals/101')
+    await wrapper.get('#review-comment').setValue('검토 중인 의견')
+    const peer = new PeerChannel('gscode-auth')
+    peer.postMessage('login')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/approvals/101')
+    expect((wrapper.get('#review-comment').element as HTMLTextAreaElement).value).toBe(
+      '검토 중인 의견',
+    )
+    expect(getSession().info.value?.memberId).toBe('42')
+    peer.close()
   })
 })

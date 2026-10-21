@@ -63,7 +63,7 @@ class ApprovalDataSourceApiTest(
             jsonPath("$.data.changeLog") { value("변경 1.0.0") }
             jsonPath("$.data.firstRelease") { value(true) }
             jsonPath("$.data.status") { value("PENDING") }
-            jsonPath("$.data.devServiceUrl") { value("https://oil-stock-dev.gscode.co.kr") }
+            jsonPath("$.data.devServiceUrl") { value("https://oil-stock.dev.gscode.co.kr") }
             jsonPath("$.data.dataSources.length()") { value(2) }
             jsonPath("$.data.dataSources[0].dataSourceId") { value(salesId) }
             jsonPath("$.data.dataSources[0].key") { value("mart.sales") }

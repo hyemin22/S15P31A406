@@ -32,7 +32,7 @@ const PROJECT: ProjectDetail = {
   ],
   repoUrl: 'gscode/sales-dashboard',
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
-  devServiceUrl: 'https://sales-dashboard-dev.gscode.co.kr',
+  devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: 'gscode/sales-dashboard:1.2.0',
   developImageName: 'gscode/sales-dashboard:1.3.8',
 }
@@ -118,7 +118,7 @@ describe('PublishRequestView', () => {
     expect(wrapper.find('h2').text()).toBe('공개 요청')
     expect(wrapper.text()).toContain('1.3.8')
     expect(wrapper.text()).toContain('운영 중 1.2.0')
-    expect(wrapper.find('a[href="https://sales-dashboard-dev.gscode.co.kr"]').exists()).toBe(true)
+    expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
     expect(wrapper.find('#data-source-1').attributes('aria-checked')).toBe('true')
     expect(wrapper.find('#data-source-2').attributes('aria-checked')).toBe('true')
     // 앱에 등록하지 않은 데이터 소스도 목록에 있고, 처음에는 고르지 않은 상태입니다.

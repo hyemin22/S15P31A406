@@ -159,7 +159,7 @@ fi
 
 if [ "$KIND" != remove ]; then
   echo "배포 ID: $DEPLOYMENT_ID"
-  echo "개발 주소: http://$DOMAIN-dev.gscode.localhost"
+  echo "개발 주소: http://$DOMAIN.dev.gscode.localhost"
   [ "$PROMOTE" = true ] && echo "공개 주소: http://$DOMAIN.gscode.localhost"
 fi
 exit 0
