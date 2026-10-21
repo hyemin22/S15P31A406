@@ -77,4 +77,33 @@
 - EKS VPC CNI의 NetworkPolicy 기능을 켜야 합니다.
 - 운영 관리의 정적 앱 접근성 검사는 인증을 거치지 않도록 클러스터 안에서 정적 게이트웨이에 직접 요청하는 방식으로 할 수 있습니다. 운영 담당과 정합니다.
 - 고객 요구 스택의 Nginx는 정적 게이트웨이(정적 파일 서빙, Reverse Proxy)로 충족합니다. Envoy Gateway는 인프라 계층의 인그레스 컨트롤러로 요구 스택 밖에서 골랐습니다. 멘토 확인이 필요합니다.
-- Envoy Gateway가 S3에 직접 연결하는 방식이 검증되면 정적 게이트웨이를 없앨 수 있습니다. 그때는 Nginx 요구사항 충족 근거를 다시 정합니다.
+- Envoy Gateway가 S3에 직접 연결하는 방식은 검증했지만 쓰지 않기로 했습니다(아래 "Envoy 직접 연결 검증").
+
+## Envoy 직접 연결 검증 (2026-10-21)
+
+정적 게이트웨이(Nginx)를 없애고 Envoy Gateway가 S3에 직접 연결할 수 있는지, 같은 정적 파일에 두 방식을 나란히 띄워 같은 요청으로 비교했습니다(로컬 Docker Desktop Kubernetes, SeaweedFS. TLS는 공개 AWS S3 버킷과 badssl.com으로 확인).
+
+| 항목 | Nginx (수정 전) | Envoy 직접 |
+| --- | --- | --- |
+| `/`, SPA 경로, 캐시 헤더, HEAD, Range, 없는 파일 404 | 통과 | 통과 |
+| 경로 조작(`..`, `%2e%2e`, `%2f`, `//`)으로 다른 앱 파일 읽기 | 막힘 | 막힘 |
+| 쿠키·인증 헤더가 S3로 새는지 | 안 샘 | 안 샘 |
+| 한글·공백 파일 이름 | 400 | 200 |
+| POST 등 다른 메서드 | S3의 XML 오류 본문 노출 | 404 |
+| S3 인증서 확인 | 꺼져 있음 | 켜져 있음 |
+| 처리량(작은 파일, 동시 20) | 약 300~370 rps, 평균 52~64ms | 약 1,200~1,300 rps, 평균 15~16ms |
+
+Envoy 직접 연결은 동작하지만 다음 이유로 Nginx를 유지합니다.
+
+- 표준 Gateway API만으로는 안 됩니다. 모든 경로 앞에 S3 경로를 붙이는 표준 필터(`ReplacePrefixMatch`, 앞부분 `/`)를 Envoy Gateway 1.9.2가 슬래시를 빼고 바꿔(`…sha256-<digest>favicon.ico`) 확장 필터 `HTTPRouteFilter`(정규식 치환)가 필요했습니다.
+- Envoy Gateway 확장 API 세 개(`Backend`, `HTTPRouteFilter`, `BackendTrafficPolicy.responseOverride`, 모두 `v1alpha1`)에 기대야 하고, `Backend` API를 켜야 합니다. 버전을 올릴 때 바뀔 수 있고 다른 구현으로 옮기기 어렵습니다.
+- 정적 앱마다 규칙이 8개로 늘어납니다. `ReplacePrefixMatch` 규칙에는 match를 하나만 둘 수 있어 GET과 HEAD를 나눠야 합니다.
+- 아끼는 자원이 작습니다. 정적 게이트웨이 pod 2개(각 약 25MiB, CPU 요청 50m)입니다. 처리량 차이는 사내 앱 규모에서 문제가 되지 않습니다.
+- 고객 요구 스택의 Nginx를 쓰는 곳이 그대로 남습니다.
+
+검증에서 드러난 Nginx의 문제 네 가지는 고쳤습니다(`infra/k8s/platform/static-gateway/default.conf.template`).
+
+- 디코딩된 경로 대신 요청에 들어온 인코딩된 경로를 S3로 넘깁니다. 그래서 한글·공백·`+`가 든 파일 이름이 열립니다. 이 경로는 Nginx의 경로 정리를 거치지 않으므로, 점 세그먼트(`..`, `%2e`), 인코딩한 슬래시·역슬래시, 겹친 슬래시가 든 요청은 404로 막습니다. Envoy를 거치지 않고 직접 보내도 다른 앱 경로로 나가지 않는 것을 확인했습니다.
+- GET·HEAD가 아닌 요청은 S3로 보내지 않고 405로 끝냅니다.
+- S3 인증서를 확인합니다(`proxy_ssl_verify`, 이미지의 CA 묶음). 자체 서명 인증서는 502로 거부하고 AWS S3에는 정상 연결합니다.
+- `index.html`까지 없을 때도 S3 오류 본문 대신 `Not Found`를 주고, 404는 캐시하지 않게(`no-store`) 합니다.
