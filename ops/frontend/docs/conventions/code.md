@@ -46,7 +46,7 @@ const emit = defineEmits<{
   - 표는 `<TableHead>`, `<TableCell>`만 씁니다. 헤더 배경·글자·칸 간격은 `components/ui/table`의 기본 스타일에 있습니다. 화면에서는 정렬(`text-right`)이나 강조 색처럼 그 칸에만 해당하는 클래스만 넘깁니다.
   - 두 화면 이상에서 같은 클래스 묶음이 반복되면 토큰이나 부품으로 올립니다.
   - 글자 크기 토큰을 추가하면 `lib/utils.ts`의 `cn` 설정에도 이름을 등록합니다. 등록하지 않으면 `cn`이 색 클래스로 보고 지웁니다. 그래서 `cn`은 `'cn'` 패키지가 아니라 `@/lib/utils`에서 가져옵니다(ESLint가 막습니다).
-- **`components/ui/`는 모든 화면에 적용되는 디자인 값만 고칩니다.** 현재 `button`의 size(32/40/48px)와 `table`의 기본 스타일이 그렇습니다. 한 화면에만 필요한 모양은 `class`를 넘기거나 `components/common/`에서 감쌉니다. CLI로 다시 추가하면 수정이 덮어쓰이므로, 다시 추가할 때는 diff를 보고 디자인 값을 되살립니다.
+- **`components/ui/`는 모든 화면에 적용되는 디자인 값만 고칩니다.** 현재 `button`의 size(32/40/48px), `table`의 기본 스타일, `textarea`의 글자 크기(`text-body`)와 `cn` 가져오기 위치(`@/lib/utils`)가 그렇습니다. 한 화면에만 필요한 모양은 `class`를 넘기거나 `components/common/`에서 감쌉니다. CLI로 다시 추가하면 수정이 덮어쓰이므로, 다시 추가할 때는 diff를 보고 디자인 값을 되살립니다.
 - **스타일은 Tailwind CSS 유틸리티 클래스로 씁니다.** `<style>` 블록은 Tailwind로 표현할 수 없을 때만 `scoped`로 씁니다.
 - **색은 테마 변수로만 씁니다.** `bg-primary`, `text-muted-foreground`, `border-destructive`처럼 `assets/main.css`의 변수를 쓰고, `bg-[#1a2b3c]`, `text-red-500` 같은 고정 색은 쓰지 않습니다. 다크 모드와 디자인 변경을 한 곳에서 맞추기 위해서입니다.
 - **클래스 병합**은 `cn()`(`@/lib/utils`)을 씁니다. 문자열 이어 붙이기로 조건부 클래스를 만들지 않습니다.
