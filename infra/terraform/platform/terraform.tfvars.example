@@ -14,3 +14,6 @@ cluster_admin_principal_arns = [
 
 # 가비아 네임서버 위임 후 true
 # wait_for_certificate_validation = true
+
+# Gateway Ingress로 ALB가 생긴 뒤 그 DNS 이름을 넣고 다시 apply하면 *.gscode.co.kr 레코드를 만듭니다.
+# gateway_alb_dns_name = "k8s-envoygat-gscodega-0123456789-1234567890.us-east-2.elb.amazonaws.com"

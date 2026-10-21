@@ -36,12 +36,13 @@ infra/terraform/
 | ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
 | S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
 | S3 가이드라인 문서 | `gscode-guides-<account-id>` | 개발 가이드라인 문서, RAG 문서 원본 |
-| Route 53 / ACM | `gscode.co.kr`, `*.gscode.co.kr` | DNS 검증 |
+| S3 정적 앱 | `gscode-static-<account-id>` (`static.tf`) | 정적 앱 빌드 결과(`<앱 Job>/sha256-<digest>/`). 퍼블릭 차단, 읽기는 S3 Gateway VPC 엔드포인트를 거친 요청만, HTTPS만. 버전 관리 없음(경로가 digest라 덮어쓰지 않음) |
+| Route 53 / ACM | `gscode.co.kr`, `*.gscode.co.kr` | DNS 검증. `gateway_alb_dns_name`을 넣으면 두 주소를 Gateway ALB로 보내는 A(alias) 레코드도 만듦 |
 | IAM (Pod Identity) | EBS CSI, AWS Load Balancer Controller, 버킷별 S3 접근 | 파드용 서비스 계정 |
-| IAM 사용자 `gscode-jenkins` | ECR Push 권한만 | Jenkins용 서비스 계정. 액세스 키는 Terraform 밖에서 발급 |
+| IAM 사용자 `gscode-jenkins` | ECR Push, 정적 앱 버킷 업로드(지우기 없음) | Jenkins용 서비스 계정. 액세스 키는 Terraform 밖에서 발급 |
 
 ALB는 Terraform이 아니라 **AWS Load Balancer Controller**가 Ingress를 보고 만듭니다.
-컨트롤러 설치(Helm)와 Internal / Internet-facing 선택은 `infra/helm`에서 다룹니다.
+컨트롤러 설치(Helm)와 Gateway Ingress(Internet-facing)는 [`infra/k8s/eks`](../k8s/README.md)에서 다룹니다. ALB가 생긴 뒤 그 주소를 `gateway_alb_dns_name`에 넣고 다시 apply하면 앱 주소 레코드가 생깁니다.
 
 앱 배포는 클러스터 안의 **Argo CD**가 합니다. Jenkins는 이미지를 ECR에 Push까지만 하므로 EKS 권한을 받지 않습니다.
 Argo CD 설치도 Helm으로 하며, Terraform은 노드와 권한만 준비합니다.
@@ -200,7 +201,7 @@ flowchart LR
     subgraph REG["ECR"]
         ECR1[("gscode/frontend")]
         ECR2[("gscode/backend")]
-        POL["태그 IMMUTABLE · Push 시 스캔<br/>untagged 7일 후 삭제 · 최근 30개 보관"]
+        POL["태그 IMMUTABLE · Push 시 스캔<br/>release- 태그 보존 · untagged 7일 후 삭제 · 최근 30개 보관"]
     end
 
     subgraph OBJ["S3 (공통: 버전 관리 · SSE · 퍼블릭 차단 · 이전 버전 30일 후 삭제)"]
@@ -385,6 +386,7 @@ aws iam create-access-key --user-name $(terraform output -raw jenkins_iam_user)
 - 발급한 키는 Jenkins Credentials(AWS Credentials)에만 저장하고, 화면 출력은 지웁니다.
 - Jenkins 파이프라인에서는 `aws ecr get-login-password | docker login --username AWS --password-stdin $(terraform output -raw ecr_registry)`로 로그인합니다.
 - 사용자 앱 이미지는 `<ecr_registry>/apps/<앱 이름>:<버전>`으로 Push하면 저장소가 자동으로 만들어집니다.
+- 정적 앱 파일은 `terraform output -raw static_bucket` 버킷에 올립니다. Jenkins의 `STATIC_BUCKET`(Ansible `jenkins_static_bucket`)에 이 값을 넣습니다. 표준 파이프라인(`infra/jenkins/ci/push.sh`)이 로그인과 업로드를 맡습니다.
 
 ### 7. 운영 데이터 전송 (SSAFY EC2)
 

@@ -1,0 +1,24 @@
+# 모든 주소(*.gscode.co.kr, gscode.co.kr)의 입구 ALB(ADR 0015). AWS Load Balancer Controller가 이 Ingress를 보고 ALB를 만듭니다.
+# ALB가 ACM 와일드카드 인증서로 TLS를 끝내고, 모든 호스트를 Envoy 프록시(gscode-gateway Service)로 보냅니다. 앱별 주소는 HTTPRoute가 나눕니다.
+# ${ACM_CERTIFICATE_ARN}은 bootstrap.sh가 Terraform 출력(acm_certificate_arn)으로 바꿔 적용합니다.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gscode-gateway
+  namespace: envoy-gateway-system
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/certificate-arn: ${ACM_CERTIFICATE_ARN}
+    # Envoy는 등록되지 않은 호스트에 404를 주므로, 헬스체크는 Envoy의 준비 확인 포트로 합니다.
+    alb.ingress.kubernetes.io/healthcheck-port: '19003'
+    alb.ingress.kubernetes.io/healthcheck-path: /ready
+spec:
+  ingressClassName: alb
+  defaultBackend:
+    service:
+      name: gscode-gateway
+      port:
+        number: 80

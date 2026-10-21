@@ -1,0 +1,18 @@
+# Gateway(gscode)의 Envoy 프록시 설정. Envoy Gateway가 이 값으로 envoy-gateway-system에 프록시를 띄웁니다.
+# ALB가 TLS를 끝내고 Ingress로 들어오므로 Service는 클러스터 안에서만 열고(ClusterIP), 이름을 고정합니다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: gscode
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        name: gscode-gateway
+        type: ClusterIP
+      envoyDeployment:
+        replicas: 2
+        pod:
+          nodeSelector:
+            gscode.kr/zone: platform

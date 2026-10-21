@@ -1,0 +1,6 @@
+# 운영 EKS의 Envoy Gateway 컨트롤러(oci://docker.io/envoyproxy/gateway-helm 1.9.2). 플랫폼 노드 그룹에 둡니다.
+# 프록시 pod의 위치와 Service는 Gateway가 가리키는 EnvoyProxy(envoyproxy.yaml)가 정합니다.
+deployment:
+  pod:
+    nodeSelector:
+      gscode.kr/zone: platform

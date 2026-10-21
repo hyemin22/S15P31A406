@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# 운영 EKS에 사용자 앱 배포 경로를 설치합니다(ADR 0014, 0015). 공유 인프라를 바꾸므로 사람이 확인한 뒤 실행합니다.
+# - AWS Load Balancer Controller, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
+# - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이)와 ALB Ingress를 적용합니다.
+# - Argo CD가 배포 정의 저장소의 master 브랜치를 보게 하는 루트 Application을 만듭니다.
+# 여러 번 실행해도 결과가 같습니다. 순서와 앞뒤 작업(Terraform, DNS)은 infra/k8s/README.md에 있습니다.
+#
+# 사용법: bash infra/k8s/eks/bootstrap.sh --context <kubeconfig 컨텍스트> [--yes]
+#   --yes가 없으면 바꿀 내용을 보여 주고 끝납니다.
+# 필요한 것: kubectl, helm, terraform(infra/terraform/platform의 state를 읽을 수 있는 AWS 자격 증명)
+# 환경 변수: DEPLOY_REPO_URL(기본 gscode-deploy-manifests), DEPLOY_REPO_READ_USERNAME, DEPLOY_REPO_READ_TOKEN(운영용 Deploy Token, read_repository)
+set -euo pipefail
+
+CONTEXT=
+APPLY=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --context) CONTEXT=$2; shift 2 ;;
+    --yes) APPLY=true; shift ;;
+    *) echo "알 수 없는 옵션: $1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$CONTEXT" ] || { echo "--context <운영 EKS 컨텍스트>가 필요합니다." >&2; exit 2; }
+[ "$CONTEXT" != docker-desktop ] || { echo "로컬은 infra/k8s/local/bootstrap.sh를 씁니다." >&2; exit 2; }
+
+LBC_CHART_VERSION=3.6.0
+ENVOY_GATEWAY_CHART_VERSION=1.9.2
+ARGOCD_CHART_VERSION=10.10.5
+DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git}
+DEPLOY_REPO_BRANCH=master
+BASE_DOMAIN=gscode.co.kr
+
+ROOT=$(git rev-parse --show-toplevel)
+DIR="$ROOT/infra/k8s/eks"
+TF="terraform -chdir=$ROOT/infra/terraform/platform"
+K="kubectl --context $CONTEXT"
+H="helm --kube-context $CONTEXT"
+log() { printf '\n==> %s\n' "$*"; }
+
+log "Terraform 출력 읽기"
+CLUSTER_NAME=$($TF output -raw cluster_name)
+VPC_ID=$($TF output -raw vpc_id)
+# 레지스트리 주소(<계정>.dkr.ecr.<리전>.amazonaws.com)에서 리전을 읽습니다.
+REGION=$($TF output -raw ecr_registry)
+REGION=${REGION#*.dkr.ecr.}
+REGION=${REGION%%.*}
+ACM_CERTIFICATE_ARN=$($TF output -raw acm_certificate_arn)
+STATIC_BUCKET_DOMAIN=$($TF output -raw static_bucket_domain)
+CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+
+cat <<EOF
+컨텍스트          $CONTEXT ($CURRENT_CLUSTER)
+클러스터          $CLUSTER_NAME ($REGION, $VPC_ID)
+설치              aws-load-balancer-controller $LBC_CHART_VERSION, Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
+적용              infra/k8s/eks (Gateway, Nginx 정적 게이트웨이 → $STATIC_BUCKET_DOMAIN), ALB Ingress (인증서 $ACM_CERTIFICATE_ARN)
+Argo CD          $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH), 주소 *.$BASE_DOMAIN
+EOF
+if [ "$APPLY" != true ]; then
+  echo
+  echo "위 내용을 확인했으면 --yes를 붙여 다시 실행합니다."
+  exit 0
+fi
+[ -n "${DEPLOY_REPO_READ_TOKEN:-}" ] || { echo "DEPLOY_REPO_READ_USERNAME, DEPLOY_REPO_READ_TOKEN(운영용 Deploy Token)이 필요합니다." >&2; exit 1; }
+
+# --- AWS Load Balancer Controller --------------------------------------------
+# IAM 역할과 서비스 계정 연결(Pod Identity)은 Terraform(eks.tf)이 만들었습니다. 서비스 계정 이름이 같아야 합니다.
+log "AWS Load Balancer Controller 설치"
+$H repo add eks https://aws.github.io/eks-charts --force-update >/dev/null
+$H upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller --version "$LBC_CHART_VERSION" -n kube-system \
+  --set clusterName="$CLUSTER_NAME" --set region="$REGION" --set vpcId="$VPC_ID" \
+  --set serviceAccount.create=true --set serviceAccount.name=aws-load-balancer-controller \
+  --set-string 'nodeSelector.gscode\.kr/zone=platform' --wait --timeout 5m >/dev/null
+
+# --- Envoy Gateway, Argo CD ----------------------------------------------------
+log "Envoy Gateway 설치"
+$H upgrade --install eg oci://docker.io/envoyproxy/gateway-helm --version "$ENVOY_GATEWAY_CHART_VERSION" \
+  -n envoy-gateway-system --create-namespace -f "$DIR/envoy-gateway-values.yaml" --wait --timeout 5m >/dev/null
+
+log "Argo CD 설치"
+$H repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
+$H upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" -n argocd --create-namespace \
+  -f "$DIR/argocd-values.yaml" --wait --timeout 8m >/dev/null
+
+# --- Gateway, 정적 게이트웨이, ALB Ingress ------------------------------------------
+log "Gateway와 정적 게이트웨이 적용"
+$K create namespace gscode-gateway --dry-run=client -o yaml | $K apply -f - >/dev/null
+$K -n gscode-gateway create configmap static-gateway-env \
+  --from-literal=S3_ORIGIN="https://$STATIC_BUCKET_DOMAIN" \
+  --from-literal=S3_HOST="$STATIC_BUCKET_DOMAIN" \
+  --from-literal=S3_PATH_PREFIX= \
+  --from-literal=RESOLVER=kube-dns.kube-system.svc.cluster.local \
+  --dry-run=client -o yaml | $K apply -f - >/dev/null
+$K apply -k "$DIR" >/dev/null
+$K -n gscode-gateway rollout status deploy/static-gateway --timeout=180s >/dev/null
+$K -n gscode-gateway wait gateway/gscode --for=condition=Programmed --timeout=180s >/dev/null
+
+log "ALB Ingress 적용"
+sed "s|\${ACM_CERTIFICATE_ARN}|$ACM_CERTIFICATE_ARN|" "$DIR/ingress.yaml" | $K apply -f - >/dev/null
+ALB=
+for _ in $(seq 1 60); do
+  ALB=$($K -n envoy-gateway-system get ingress gscode-gateway -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null)
+  [ -n "$ALB" ] && break
+  sleep 5
+done
+
+# --- 배포 정의 저장소 ----------------------------------------------------------
+log "배포 정의 저장소 연결 ($DEPLOY_REPO_BRANCH)"
+cat <<EOF | $K apply -f - >/dev/null
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gscode-deploy-manifests
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: $DEPLOY_REPO_URL
+  username: $DEPLOY_REPO_READ_USERNAME
+  password: $DEPLOY_REPO_READ_TOKEN
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gscode-bootstrap
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: $DEPLOY_REPO_URL
+    targetRevision: $DEPLOY_REPO_BRANCH
+    path: argocd
+    helm:
+      valuesObject:
+        repoURL: $DEPLOY_REPO_URL
+        revision: $DEPLOY_REPO_BRANCH
+        requeueAfterSeconds: 60
+        env:
+          baseDomain: $BASE_DOMAIN
+          nodeSelector:
+            gscode.kr/zone: service
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+
+log "완료"
+cat <<EOF
+ALB         ${ALB:-(아직 만들어지는 중. kubectl -n envoy-gateway-system get ingress gscode-gateway로 확인)}
+다음 할 일
+  1. Terraform에 gateway_alb_dns_name = "${ALB:-<ALB DNS 이름>}"을 넣고 apply해 *.$BASE_DOMAIN 레코드를 만듭니다.
+  2. 배포 플랫폼이 쓸 Argo CD 토큰을 발급해 플랫폼 Secret(ARGOCD_TOKEN)에 넣습니다(infra/k8s/README.md).
+EOF
