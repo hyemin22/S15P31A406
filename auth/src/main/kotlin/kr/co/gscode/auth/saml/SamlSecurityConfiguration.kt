@@ -21,6 +21,7 @@ import org.springframework.security.saml2.provider.service.web.HttpSessionSaml2A
 import org.springframework.security.saml2.provider.service.web.Saml2AuthenticationTokenConverter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.context.NullSecurityContextRepository
+import org.springframework.transaction.TransactionException
 
 @Configuration
 @ConditionalOnProperty(name = ["auth.saml.enabled"], havingValue = "true")
@@ -101,6 +102,9 @@ class SamlSecurityConfiguration {
                             // 사용자 입력이나 RelayState를 리다이렉트 주소로 사용하지 않습니다.
                             response.sendRedirect(browser.successUrl)
                         } catch (_: org.springframework.dao.DataAccessException) {
+                            request.getSession(false)?.invalidate()
+                            errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
+                        } catch (_: TransactionException) {
                             request.getSession(false)?.invalidate()
                             errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
                         } catch (_: org.springframework.security.core.AuthenticationException) {

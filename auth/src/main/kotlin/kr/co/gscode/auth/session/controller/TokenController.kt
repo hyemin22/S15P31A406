@@ -6,6 +6,7 @@ import kr.co.gscode.auth.security.SecurityErrors
 import kr.co.gscode.auth.session.service.SessionService
 import org.springframework.dao.DataAccessException
 import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.transaction.TransactionException
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
 
@@ -28,6 +29,9 @@ class TokenController(
             response.setHeader("Pragma", "no-cache")
             mapOf("data" to mapOf("accessToken" to pair.accessToken, "tokenType" to "Bearer", "expiresIn" to pair.expiresIn))
         } catch (_: DataAccessException) {
+            errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
+            null
+        } catch (_: TransactionException) {
             errors.write(response, 503, "ERR-AUTH-04", "인증 저장소를 사용할 수 없습니다.")
             null
         } catch (_: BadCredentialsException) {

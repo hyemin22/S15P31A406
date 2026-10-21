@@ -139,8 +139,7 @@ Redis 세션은 절대 만료에 맞춰 자동 삭제되며 과거 토큰 이력
 배포·운영 API 모듈의 인증 연결, 즉시 폐기 전파, 역할·소유권 검사, 동적 CORS 앱 등록은 후속 작업입니다.
 각 서비스가 서명만 검증하면 이 서버에서의 즉시 폐기 검사를 공유하지 못하므로 전체 플랫폼 로그아웃 완료로 간주하지 않습니다.
 DB·Redis 장애 시 인증·갱신을 우회 허용하지 않습니다. 갱신·로그아웃 저장소 오류는 503이며 실패한 로그아웃을 성공으로 표시하지 않습니다.
-역할을 변경해도 기존 액세스 JWT의 역할은 만료까지 최대 15분 유지됩니다. 재발급 시에는 DB의 현재 역할을 반영합니다.
-역할 변경 시 세션 폐기 또는 기존 JWT 권한 무효화는 사용자·역할 관리 기능의 후속 작업입니다.
+인증 서버는 역할 변경 시 Redis의 사용자별 epoch를 교체해 기존 세션과 액세스 JWT를 즉시 거부합니다. 서명만 검증하는 다른 API 모듈에는 별도의 세션 폐기 검사가 필요합니다.
 
 ## 검증
 
@@ -163,7 +162,8 @@ SAML 테스트는 실행 시 임시 키·인증서를 생성한 합성 IdP로 �
 
 | Redis 키 | 데이터 | 만료 |
 | --- | --- | --- |
-| `auth:session:{sid}` | Hash: memberId, version(회전 세대, 최초 1), authVersion(로그인 당시 회원 인증 버전), expiresAt(epoch seconds) | 최초 로그인 + 8시간, EXPIREAT |
+| `auth:member:{memberId}:epoch` | String: 사용자별 무작위 UUID, 역할 변경 시 교체 | 새 로그인 세션의 절대 만료 이상, 역할 변경 시 최대 8시간 |
+| `auth:session:{sid}` | Hash: memberId, version(회전 세대, 최초 1), epoch(로그인 당시 사용자 폐기 표식), expiresAt(epoch seconds) | 최초 로그인 + 8시간, EXPIREAT |
 | `auth:blacklist:{jti}` | 문자열 1 | 해당 액세스 JWT의 남은 수명 |
 
 연결 설정은 AUTH_REDIS_HOST, AUTH_REDIS_PORT(기본 6379), AUTH_REDIS_USERNAME, AUTH_REDIS_PASSWORD, AUTH_REDIS_SSL입니다.
@@ -181,6 +181,6 @@ SAML 로그인 요청의 임시 HttpSession 공유는 이번 Redis 저장과 별
 
 ## 사용자·역할 관리 (S15P31A406-29)
 
-ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorization` 메서드 보안을 제공합니다. 역할 변경은 DB 인증 버전을 증가시켜 해당 회원의 기존 플랫폼 세션을 모두 무효화하고 변경 이력을 같은 트랜잭션으로 저장합니다. 기존 블랙리스트는 유지합니다.
+ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorization` 메서드 보안을 제공합니다. DB 역할 UPDATE 후 커밋 전에 Redis epoch를 교체해 해당 회원의 기존 플랫폼 세션을 모두 무효화합니다. 로그인·갱신은 공유 잠금, 역할 변경은 배타 잠금으로 직렬화하며 DB에 인증 버전은 저장하지 않습니다. 역할 변경 이력은 저장하지 않습니다. 기존 블랙리스트는 유지합니다.
 
-배포 전 스키마 적용 및 재로그인이 필요합니다. API 사용법, 최초 ADMIN 설정, 다른 모듈 적용 범위는 [권한 개발 가이드](../docs/wiki/03-conventions/authorization-development.md)를 참고합니다.
+배포 전 스키마 적용 및 재로그인이 필요합니다. 기존 인증 버전 컬럼은 [remove-db-auth-version.sql](scripts/remove-db-auth-version.sql)을 수동 적용해 제거합니다. 최초 관리자 지정은 인증 트래픽 차단 상태에서 SQL 실행과 대상 Redis epoch 삭제를 함께 수행해야 합니다. 기존 설치의 역할 변경 이력 테이블은 모든 인증 인스턴스를 새 코드로 전환한 뒤 [remove-role-history.sql](scripts/remove-role-history.sql)을 수동 적용해 삭제합니다. API 사용법, 최초 ADMIN 설정, 다른 모듈 적용 범위는 [권한 개발 가이드](../docs/wiki/03-conventions/authorization-development.md)를 참고합니다.

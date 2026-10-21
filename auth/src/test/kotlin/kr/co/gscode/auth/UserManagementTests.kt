@@ -21,15 +21,19 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.options
 import org.springframework.test.web.servlet.patch
+import org.testcontainers.containers.GenericContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.MountableFile
 import java.nio.file.Path
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 @SpringBootTest(
@@ -55,10 +59,11 @@ class UserManagementTests {
 
     @Autowired lateinit var postgresContainer: PostgreSQLContainer
 
+    @Autowired lateinit var redisContainer: GenericContainer<*>
+
     @BeforeEach
     fun clean() {
         requireNotNull(redis.connectionFactory).connection.use { it.serverCommands().flushDb() }
-        jdbc.update("DELETE FROM member_role_history")
         jdbc.update("DELETE FROM member")
     }
 
@@ -72,12 +77,15 @@ class UserManagementTests {
             jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = ?", Long::class.java, subject),
         )
 
+    private fun epoch(id: Long): String = requireNotNull(redis.opsForValue().get("auth:member:$id:epoch"))
+
     private fun privileged(
         subject: String,
         role: String = "ADMIN",
     ): TokenPair {
         login(subject)
-        jdbc.update("UPDATE member SET role = CAST(? AS member_role), auth_version = auth_version + 1 WHERE sso_subject = ?", role, subject)
+        jdbc.update("UPDATE member SET role = CAST(? AS member_role) WHERE sso_subject = ?", role, subject)
+        sessions.revokeMember(memberId(subject))
         return login(subject)
     }
 
@@ -118,7 +126,7 @@ class UserManagementTests {
                 jsonPath("$.totalCount") { value(1) }
                 jsonPath("$.page") { value(1) }
                 jsonPath("$.data[0].userId") { value(memberId("developer")) }
-                jsonPath("$.data[0].authVersion") { doesNotExist() }
+                jsonPath("$.data[0].epoch") { doesNotExist() }
             }
         mvc
             .get("/api/v1/users/" + memberId("reviewer")) { header("Authorization", "Bearer " + admin.accessToken) }
@@ -134,6 +142,7 @@ class UserManagementTests {
         val admin = privileged("admin")
         val devices = listOf(login("target"), login("target"))
         val id = memberId("target")
+        val previousEpoch = epoch(id)
         change(admin.accessToken, id, "REVIEWER").andExpect {
             status { isOk() }
             jsonPath("$.data.role") { value("REVIEWER") }
@@ -142,20 +151,13 @@ class UserManagementTests {
             assertFailsWith<JwtException> { decoder.decode(pair.accessToken) }
             assertFailsWith<BadCredentialsException> { sessions.refresh(pair.refresh.token) }
         }
-        assertEquals(
-            1,
-            jdbc.queryForObject(
-                "SELECT count(*) FROM member_role_history WHERE actor_id = ? AND member_id = ? AND previous_role = 'DEVELOPER' AND new_role = 'REVIEWER'",
-                Int::class.java,
-                memberId("admin"),
-                id,
-            ),
-        )
+        assertNotEquals(previousEpoch, epoch(id))
         val next = login("target")
+        val nextEpoch = epoch(id)
         assertEquals(listOf("REVIEWER"), decoder.decode(next.accessToken).getClaimAsStringList("roles"))
         change(admin.accessToken, id, "REVIEWER").andExpect { status { isOk() } }
         decoder.decode(next.accessToken)
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM member_role_history", Int::class.java))
+        assertEquals(nextEpoch, epoch(id))
         change(admin.accessToken, id, "DEVELOPER").andExpect { status { isOk() } }
         devices.forEach { assertFailsWith<JwtException> { decoder.decode(it.accessToken) } }
     }
@@ -175,7 +177,6 @@ class UserManagementTests {
                     jsonPath("$.error.code") { value("ERR-COMMON-01") }
                 }
         }
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM member_role_history", Int::class.java))
     }
 
     @Test
@@ -204,7 +205,6 @@ class UserManagementTests {
             assertTrue(results.single { it != 200 } in listOf(401, 403))
         }
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM member WHERE role = 'ADMIN'", Int::class.java))
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM member_role_history", Int::class.java))
     }
 
     @Test
@@ -239,28 +239,131 @@ class UserManagementTests {
     }
 
     @Test
-    fun auditFailureRollsBackRoleAndVersionTogether() {
+    fun roleUpdateFailurePreservesRoleAndSessions() {
         val admin = privileged("admin")
         val pair = login("target")
         val id = memberId("target")
-        jdbc.execute("ALTER TABLE member_role_history ADD CONSTRAINT test_reject_history CHECK (new_role <> 'REVIEWER')")
+        val previousEpoch = epoch(id)
+        jdbc.execute(
+            """CREATE FUNCTION test_reject_role_update() RETURNS trigger LANGUAGE plpgsql AS '
+                BEGIN RAISE EXCEPTION ''역할 갱신 실패''; END;
+            '""",
+        )
+        jdbc.execute(
+            """CREATE TRIGGER test_reject_role_update AFTER UPDATE OF role ON member
+                FOR EACH ROW EXECUTE FUNCTION test_reject_role_update()""",
+        )
         try {
             change(admin.accessToken, id, "REVIEWER").andExpect { status { isServiceUnavailable() } }
             assertEquals("DEVELOPER", jdbc.queryForObject("SELECT role FROM member WHERE member_id = ?", String::class.java, id))
-            assertEquals(1L, jdbc.queryForObject("SELECT auth_version FROM member WHERE member_id = ?", Long::class.java, id))
+            assertEquals(previousEpoch, epoch(id))
             decoder.decode(pair.accessToken)
         } finally {
-            jdbc.execute("ALTER TABLE member_role_history DROP CONSTRAINT test_reject_history")
+            jdbc.execute("DROP TRIGGER test_reject_role_update ON member")
+            jdbc.execute("DROP FUNCTION test_reject_role_update()")
         }
     }
 
     @Test
-    fun legacySessionWithoutAuthVersionRequiresLogin() {
+    fun legacySessionWithoutEpochRequiresLogin() {
         val pair = login("target")
         val jwt = decoder.decode(pair.accessToken)
-        redis.opsForHash<String, String>().delete("auth:session:" + jwt.getClaimAsString("sid"), "authVersion")
+        redis.opsForHash<String, String>().delete("auth:session:" + jwt.getClaimAsString("sid"), "epoch")
         assertFailsWith<JwtException> { decoder.decode(pair.accessToken) }
         assertFailsWith<BadCredentialsException> { sessions.refresh(pair.refresh.token) }
+    }
+
+    @Test
+    fun missingEpochCannotReviveOldSessionsWhenInitializedAgain() {
+        val pair = login("target")
+        val id = memberId("target")
+        val before = epoch(id)
+        redis.delete("auth:member:$id:epoch")
+        assertFailsWith<JwtException> { decoder.decode(pair.accessToken) }
+        val next = login("target")
+        assertNotEquals(before, epoch(id))
+        assertFailsWith<JwtException> { decoder.decode(pair.accessToken) }
+        assertFailsWith<BadCredentialsException> { sessions.refresh(pair.refresh.token) }
+        decoder.decode(next.accessToken)
+    }
+
+    @Test
+    fun redisInvalidationFailureRollsBackRoleChange() {
+        val admin = privileged("admin")
+        val pair = login("target")
+        val id = memberId("target")
+        val before = epoch(id)
+        assertEquals(0, redisContainer.execInContainer("redis-cli", "ACL", "SETUSER", "default", "-set").exitCode)
+        try {
+            change(admin.accessToken, id, "REVIEWER").andExpect { status { isServiceUnavailable() } }
+            assertEquals("DEVELOPER", jdbc.queryForObject("SELECT role FROM member WHERE member_id = ?", String::class.java, id))
+            assertEquals(before, epoch(id))
+            decoder.decode(pair.accessToken)
+        } finally {
+            redisContainer.execInContainer("redis-cli", "ACL", "SETUSER", "default", "+set")
+        }
+    }
+
+    @Test
+    fun commitFailureKeepsSessionsRevokedWithoutChangingRole() {
+        val admin = privileged("admin")
+        val pair = login("target")
+        val id = memberId("target")
+        val before = epoch(id)
+        jdbc.execute(
+            """CREATE FUNCTION test_reject_role_commit() RETURNS trigger LANGUAGE plpgsql AS '
+                BEGIN RAISE EXCEPTION ''역할 커밋 실패''; END;
+            '""",
+        )
+        jdbc.execute(
+            """CREATE CONSTRAINT TRIGGER test_reject_role_commit AFTER UPDATE ON member
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_reject_role_commit()""",
+        )
+        try {
+            change(admin.accessToken, id, "REVIEWER").andExpect { status { isServiceUnavailable() } }
+            assertEquals("DEVELOPER", jdbc.queryForObject("SELECT role FROM member WHERE member_id = ?", String::class.java, id))
+            assertNotEquals(before, epoch(id))
+            assertFailsWith<JwtException> { decoder.decode(pair.accessToken) }
+            assertFailsWith<BadCredentialsException> { sessions.refresh(pair.refresh.token) }
+        } finally {
+            jdbc.execute("DROP TRIGGER test_reject_role_commit ON member")
+            jdbc.execute("DROP FUNCTION test_reject_role_commit()")
+        }
+    }
+
+    @Test
+    fun loginWaitsUntilRoleChangeCommitsBeforeCapturingEpoch() {
+        val pair = login("target")
+        val id = memberId("target")
+        requireNotNull(jdbc.dataSource).connection.use { writer ->
+            writer.autoCommit = false
+            writer.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(290029)") }
+            writer.prepareStatement("UPDATE member SET role = 'REVIEWER' WHERE member_id = ?").use {
+                it.setLong(1, id)
+                it.executeUpdate()
+            }
+            sessions.revokeMember(id)
+            val started = CountDownLatch(1)
+            Executors.newSingleThreadExecutor().use { pool ->
+                val pending =
+                    pool.submit(
+                        Callable {
+                            started.countDown()
+                            login("target")
+                        },
+                    )
+                try {
+                    assertTrue(started.await(2, TimeUnit.SECONDS))
+                    assertFailsWith<TimeoutException> { pending.get(200, TimeUnit.MILLISECONDS) }
+                    writer.commit()
+                    val next = pending.get(5, TimeUnit.SECONDS)
+                    assertEquals(listOf("REVIEWER"), decoder.decode(next.accessToken).getClaimAsStringList("roles"))
+                    assertFailsWith<JwtException> { decoder.decode(pair.accessToken) }
+                } finally {
+                    writer.rollback()
+                }
+            }
+        }
     }
 
     @Test
@@ -297,10 +400,93 @@ class UserManagementTests {
                 "/tmp/bootstrap-admin.sql",
             )
         assertEquals(0, bootstrap().exitCode)
+        // 운영 절차처럼 로그인·갱신 차단 상태에서 대상 Redis epoch를 삭제합니다.
+        redis.delete("auth:member:$id:epoch")
         assertFailsWith<JwtException> { decoder.decode(before.accessToken) }
         assertEquals(listOf("ADMIN"), decoder.decode(login("bootstrap").accessToken).getClaimAsStringList("roles"))
         assertTrue(bootstrap().exitCode != 0)
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM member_role_history WHERE actor_id = member_id", Int::class.java))
+    }
+
+    @Test
+    fun obsoleteHistoryCleanupPreservesMembersAndSessions() {
+        val pair = privileged("cleanup")
+        val id = memberId("cleanup")
+        try {
+            // 이전 설치에 남아 있는 이력과 회원 FK를 재현합니다.
+            jdbc.execute("CREATE TABLE member_role_history (member_id BIGINT REFERENCES member(member_id))")
+            jdbc.update("INSERT INTO member_role_history(member_id) VALUES (?)", id)
+            postgresContainer.copyFileToContainer(
+                MountableFile.forHostPath(Path.of("scripts/remove-role-history.sql").toAbsolutePath()),
+                "/tmp/remove-role-history.sql",
+            )
+            repeat(2) {
+                val result =
+                    postgresContainer.execInContainer(
+                        "psql",
+                        "-U",
+                        postgresContainer.username,
+                        "-d",
+                        postgresContainer.databaseName,
+                        "-f",
+                        "/tmp/remove-role-history.sql",
+                    )
+                assertEquals(0, result.exitCode)
+            }
+            assertEquals(
+                0L,
+                jdbc.queryForObject(
+                    """SELECT count(*) FROM information_schema.tables
+                        WHERE table_schema = current_schema() AND table_name = 'member_role_history'""",
+                    Long::class.java,
+                ),
+            )
+            assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM member WHERE member_id = ?", String::class.java, id))
+            decoder.decode(pair.accessToken)
+        } finally {
+            jdbc.execute("DROP TABLE IF EXISTS member_role_history")
+        }
+    }
+
+    @Test
+    fun obsoleteDbVersionCleanupPreservesMembersAndRedisSessions() {
+        val pair = privileged("version-cleanup")
+        val id = memberId("version-cleanup")
+        val before = epoch(id)
+        try {
+            jdbc.execute("ALTER TABLE member ADD COLUMN auth_version BIGINT NOT NULL DEFAULT 1")
+            postgresContainer.copyFileToContainer(
+                MountableFile.forHostPath(Path.of("scripts/remove-db-auth-version.sql").toAbsolutePath()),
+                "/tmp/remove-db-auth-version.sql",
+            )
+            repeat(2) {
+                val result =
+                    postgresContainer.execInContainer(
+                        "psql",
+                        "-U",
+                        postgresContainer.username,
+                        "-d",
+                        postgresContainer.databaseName,
+                        "-f",
+                        "/tmp/remove-db-auth-version.sql",
+                    )
+                assertEquals(0, result.exitCode)
+            }
+            assertEquals(
+                0L,
+                jdbc.queryForObject(
+                    """SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema()
+                        AND table_name = 'member' AND column_name = 'auth_version'""",
+                    Long::class.java,
+                ),
+            )
+            assertEquals("ADMIN", jdbc.queryForObject("SELECT role FROM member WHERE member_id = ?", String::class.java, id))
+            assertEquals(before, epoch(id))
+            decoder.decode(pair.accessToken)
+            val next = sessions.refresh(pair.refresh.token)
+            decoder.decode(next.accessToken)
+        } finally {
+            jdbc.execute("ALTER TABLE member DROP COLUMN IF EXISTS auth_version")
+        }
     }
 
     @Test
@@ -333,14 +519,15 @@ class UserManagementTests {
     }
 
     @Test
-    fun auditInsertLockTimeoutRollsBackAlreadyUpdatedRoleAndVersion() {
-        assertLockTimeoutRollsBack("LOCK TABLE member_role_history IN ACCESS EXCLUSIVE MODE")
+    fun memberUpdateLockTimeoutLeavesRoleAndSessionsUnchanged() {
+        assertLockTimeoutRollsBack("LOCK TABLE member IN SHARE MODE")
     }
 
     private fun assertLockTimeoutRollsBack(lockSql: String) {
         val admin = privileged("admin")
         val pair = login("target")
         val id = memberId("target")
+        val previousEpoch = epoch(id)
         requireNotNull(jdbc.dataSource).connection.use { blocker ->
             blocker.autoCommit = false
             blocker.createStatement().use { it.execute(lockSql) }
@@ -358,8 +545,7 @@ class UserManagementTests {
             }
         }
         assertEquals("DEVELOPER", jdbc.queryForObject("SELECT role FROM member WHERE member_id = ?", String::class.java, id))
-        assertEquals(1L, jdbc.queryForObject("SELECT auth_version FROM member WHERE member_id = ?", Long::class.java, id))
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM member_role_history", Int::class.java))
+        assertEquals(previousEpoch, epoch(id))
         decoder.decode(pair.accessToken)
         // 잠금 해제 후 정상 변경이 가능하고 풀 커넥션의 트랜잭션이 정리되었는지 확인합니다.
         change(admin.accessToken, id, "REVIEWER").andExpect { status { isOk() } }

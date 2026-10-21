@@ -176,7 +176,7 @@ docker compose exec postgres psql -U gscode -d gscode
 -- 내 회원 ID 확인 (처음 로그인하면 DEVELOPER로 자동 등록됩니다. 1·2는 시드 회원입니다)
 SELECT member_id, name, email, role FROM member ORDER BY member_id;
 
--- 역할 전환: role만 바꿉니다. auth_version을 올리면 세션이 무효가 되어 다시 로그인해야 합니다
+-- 로컬 테스트용 역할 전환: role만 바꾸고 Redis epoch는 유지합니다. 세션 폐기 검증은 역할 변경 API로 합니다
 UPDATE member SET role = 'REVIEWER' WHERE member_id = <내 회원 ID>;
 ```
 
