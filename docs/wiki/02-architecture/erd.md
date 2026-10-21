@@ -57,10 +57,10 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 | 값 | 구성 | 배포 | 앱 데이터 저장 |
 | --- | --- | --- | --- |
-| `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3로 배포 | 없음 |
+| `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3에 올림. Nginx 정적 게이트웨이가 제공 | 없음 |
 | `FE_ONLY` | 프론트엔드 전용 서버(SSR 등) | 컨테이너 이미지를 EKS에 배포 | 없음 |
-| `FE_BE` | 프론트엔드 + 백엔드 | 컨테이너 이미지를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
-| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB | 컨테이너 이미지를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
+| `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
+| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
 
 ## 테이블
 
@@ -114,6 +114,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `expires_at` | TIMESTAMPTZ | | | 사용 기간 만료일(연장 시 갱신) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
+
+> 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
 ### `template` (표준 템플릿)
 

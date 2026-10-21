@@ -18,7 +18,7 @@
 | [0002](0002-eks-based-deployment.md) | 사용자 앱을 EKS에 컨테이너로 배포한다 | ✅ 채택 |
 | [0003](0003-terraform-iac.md) | AWS 인프라를 Terraform으로 관리한다 | ✅ 채택 |
 | [0004](0004-shadcn-vue-ui.md) | 모든 프론트엔드의 UI를 shadcn-vue로 만든다 | ✅ 채택 |
-| [0005](0005-static-frontend-s3-cloudfront.md) | 사용자 앱의 프론트엔드를 OCI 아티팩트로 보관하고 S3·CloudFront로 배포한다 | 💬 제안 |
+| [0005](0005-static-frontend-s3-cloudfront.md) | 사용자 앱의 프론트엔드를 OCI 아티팩트로 보관하고 S3·CloudFront로 배포한다 | 🔄 일부 대체됨 → 0013 |
 | [0006](0006-auth-token-session.md) | SAML 로그인 이후 Bearer JWT와 PostgreSQL 리프레시 세션을 사용한다 | 🔄 일부 대체됨 → 0007 |
 | [0007](0007-redis-auth-session.md) | Redis 로그인 세션과 서명된 리프레시 토큰 세대를 사용한다 | ✅ 채택 (회원별 폐기·생성 순서 보완안: 0012) |
 | [0008](0008-backend-multi-project-shared-jwt.md) | 백엔드를 루트 멀티 프로젝트로 묶고 플랫폼 JWT 검증 규칙을 공통 모듈로 공유한다 | ✅ 채택 |
@@ -27,3 +27,5 @@
 | [0011](0011-promote-dev-pod-on-approval.md) | 공개 배포는 심사한 개발 pod를 운영 pod로 승격한다 | 💬 제안 |
 | [0012](0012-redis-member-session-revocation.md) | 회원별 세션 폐기 상태를 Redis에서 관리한다 | 💬 제안 |
 | [0013](0013-ci-disposable-build-containers.md) | 표준 파이프라인은 사용자 코드를 단계마다 일회용 컨테이너에서 실행한다 | 💬 제안 |
+| [0014](0014-gitops-deploy-repo-argocd.md) | 배포 정의 저장소에 플랫폼이 커밋하고, Argo CD가 반영한다 | 💬 제안 |
+| [0015](0015-envoy-gateway-nginx-static-gateway.md) | 앱 요청은 Envoy Gateway가 인증 서버로 확인하고, 정적 앱은 Nginx 정적 게이트웨이가 S3에서 제공한다 | 💬 제안 |
