@@ -185,6 +185,15 @@ class SessionService(
             sessions.isCurrent(session)
     }
 
+    /**
+     * 브라우저 세션 쿠키로 로그인한 회원을 찾습니다. 토큰을 발급하지 않으므로 MCP 인가 화면처럼 쿠키로 사람만 확인할 때 씁니다.
+     * 끝난 세션, 비활성 회원, 역할이 바뀐 회원의 쿠키는 받지 않습니다.
+     */
+    fun browserMember(rawToken: String?): Long? {
+        val identity = browsers.find(rawToken, appAccess.authHost) ?: return null
+        return activeMember(identity.sessionId, identity.memberId)?.id
+    }
+
     fun revokeMember(memberId: Long) {
         sessions.revokeMember(memberId, properties.sessionTimeToLive)
     }

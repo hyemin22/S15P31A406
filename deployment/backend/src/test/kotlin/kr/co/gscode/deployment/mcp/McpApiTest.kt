@@ -18,6 +18,7 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
+import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.client.RestClient
 import tools.jackson.databind.JsonNode
@@ -67,15 +68,60 @@ class McpApiTest(
     }
 
     @Test
-    fun `토큰이 없으면 401이다`() {
-        val status =
-            client.post().uri(mcpUrl()).contentType(MediaType.APPLICATION_JSON).body(rpc("ping")).exchange {
-                _,
-                r,
-                ->
-                r.statusCode.value()
+    fun `토큰이 없으면 401과 함께 보호 자원 메타데이터 주소를 알린다`() {
+        val (status, challenge) =
+            client.post().uri(mcpUrl()).contentType(MediaType.APPLICATION_JSON).body(rpc("ping")).exchange { _, r ->
+                r.statusCode.value() to r.headers.getFirst(HttpHeaders.WWW_AUTHENTICATE)
             }
         assertEquals(401, status)
+        assertEquals("""Bearer resource_metadata="https://deploy.test.gscode/.well-known/oauth-protected-resource/mcp"""", challenge)
+    }
+
+    @Test
+    fun `보호 자원 메타데이터는 MCP 자원과 인증 서버를 알린다`() {
+        val metadata =
+            jsonMapper.readTree(
+                client
+                    .get()
+                    .uri("http://localhost:$port/.well-known/oauth-protected-resource/mcp")
+                    .retrieve()
+                    .body(String::class.java),
+            )
+
+        assertEquals(MCP_RESOURCE, metadata.path("resource").asString())
+        assertEquals(listOf("https://auth.test.gscode"), metadata.path("authorization_servers").values().map { it.asString() })
+        assertEquals(listOf("mcp"), metadata.path("scopes_supported").values().map { it.asString() })
+        assertFalse(metadata.path("tls_client_certificate_bound_access_tokens").asBoolean())
+    }
+
+    @Test
+    fun `MCP 연결 토큰으로 도구를 부르고, 연결마다 1분 호출 수를 제한한다`() {
+        val connection = "Bearer " + TestPlatformJwts.accessToken(ownerId) { audience(listOf(MCP_RESOURCE)) }
+
+        // 도구는 같은 토큰으로 /api/v1을 부르므로 배포 플랫폼 API도 이 대상의 토큰을 받습니다. 내부 호출은 세지 않습니다.
+        val templates = call("tools/call", """{"name": "list_templates", "arguments": {}}""", bearer = connection).path("result")
+        assertFalse(templates.path("isError").asBoolean(), templates.toString())
+
+        // 테스트 프로필의 한도는 1분에 5번입니다.
+        repeat(4) { assertEquals(200, status(connection)) }
+        // 기본 클라이언트(Apache HttpClient)는 429를 Retry-After만큼 기다렸다 다시 보내므로, 다시 보내지 않는 JDK 클라이언트로 확인합니다.
+        val (limited, retryAfter) =
+            RestClient
+                .builder()
+                .requestFactory(JdkClientHttpRequestFactory())
+                .build()
+                .post()
+                .uri(mcpUrl())
+                .header(HttpHeaders.AUTHORIZATION, connection)
+                .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(rpc("tools/list"))
+                .exchange { _, r -> r.statusCode.value() to r.headers.getFirst(HttpHeaders.RETRY_AFTER) }
+        assertEquals(429, limited)
+        assertTrue(checkNotNull(retryAfter).toInt() in 1..60)
+
+        // 다른 연결은 따로 셉니다.
+        assertEquals(200, status(TestPlatformJwts.bearer(ownerId)))
     }
 
     @Test
@@ -315,17 +361,28 @@ class McpApiTest(
         method: String,
         params: String = "{}",
         asMember: Long = ownerId,
+        bearer: String = TestPlatformJwts.bearer(asMember),
     ): JsonNode =
         client
             .post()
             .uri(mcpUrl())
-            .header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(asMember))
+            .header(HttpHeaders.AUTHORIZATION, bearer)
             .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
             .contentType(MediaType.APPLICATION_JSON)
             .body(rpc(method, params))
             .retrieve()
             .body(String::class.java)
             .let { jsonMapper.readTree(it) }
+
+    private fun status(bearer: String): Int =
+        client
+            .post()
+            .uri(mcpUrl())
+            .header(HttpHeaders.AUTHORIZATION, bearer)
+            .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(rpc("tools/list"))
+            .exchange { _, r -> r.statusCode.value() }
 
     private fun rpc(
         method: String,
@@ -345,6 +402,9 @@ class McpApiTest(
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
 
     private companion object {
+        /** application-test.yaml의 gscode.mcp.resource */
+        const val MCP_RESOURCE = "https://deploy.test.gscode/mcp"
+
         val EXPECTED_TOOLS =
             setOf(
                 "list_projects",

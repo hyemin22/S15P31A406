@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper
  *
  * - 프로토콜은 Spring AI MCP 서버(Stateless Streamable HTTP, `/mcp`)가 처리합니다. 설정은 `spring.ai.mcp.server`에 있습니다.
  * - 도구는 [McpToolRegistry]가 [McpApi]를 단 API에서 만들고, [McpToolExecutor]가 같은 API를 같은 인증으로 부릅니다.
- * - 인증은 다른 API와 같습니다(보안 설정이 `/mcp`도 Bearer 토큰으로 막음). 개인 액세스 토큰(TOKEN-01~03)이 생기면 같은 헤더로 받습니다.
+ * - 인증은 다른 API와 같습니다(보안 설정이 `/mcp`도 Bearer 토큰으로 막음). AI 도구는 브라우저 동의로 받은 MCP 연결 토큰(대상 `gscode.mcp.resource`)을 씁니다([ADR 0020](docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)).
  */
 @Configuration(proxyBeanMethods = false)
 class McpServerConfiguration {

@@ -24,6 +24,7 @@ class SchemaTest(
 
         assertEquals(
             listOf(
+                "agent_client_connection",
                 "app",
                 "app_data_source",
                 "data_source",

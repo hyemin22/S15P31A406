@@ -2,6 +2,7 @@
 import { computed, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
+  BotIcon,
   ClipboardCheckIcon,
   DatabaseIcon,
   LayoutDashboardIcon,
@@ -76,6 +77,13 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: '설정',
     items: [
+      {
+        label: 'AI 도구 연결',
+        to: '/settings/ai-connections',
+        icon: BotIcon,
+        routeNames: ['ai-connections'],
+        roles: ALL_ROLES,
+      },
       {
         label: '사용자 · 역할',
         to: '/admin/users',

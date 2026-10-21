@@ -38,7 +38,7 @@
 
 - 리소스는 복수형 명사, `kebab-case`를 씁니다: `GET /api/v1/projects/{projectId}/deployments`
 - 버전은 경로에 둡니다(`/api/v1`).
-- 인증은 `Authorization: Bearer` 헤더(플랫폼 토큰 또는 개인 액세스 토큰)로 전달합니다.
+- 인증은 `Authorization: Bearer` 헤더(플랫폼 토큰)로 전달합니다. MCP 도구의 토큰은 브라우저 동의(OAuth 2.1)로 받습니다([API 명세](../02-architecture/api-spec.md#mcp-인증)).
 - 성공 응답은 `data`로 감쌉니다. 페이징 목록은 `page`(1부터 시작), `size` 쿼리를 받고 `{ "data": [...], "page": 1, "totalCount": 1 }`로 응답합니다.
 - 응답 JSON 필드는 `camelCase`로 씁니다. ID는 숫자형 `{자원}Id`, 일시는 ISO 8601 + `+09:00`, 열거형 값은 대문자 스네이크(`PENDING_APPROVAL`)로 쓰고, 값이 없는 필드는 `null`로 반환합니다.
 - 오류 응답은 `error` 객체 하나로 응답합니다. 오류 코드는 `ERR-{분류}-{번호}` 형식입니다.

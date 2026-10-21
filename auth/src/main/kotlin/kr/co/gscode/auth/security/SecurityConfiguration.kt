@@ -26,7 +26,7 @@ class SecurityConfiguration {
         val config =
             CorsConfiguration().apply {
                 allowedOrigins = properties.allowedOrigins
-                allowedMethods = listOf("GET", "POST", "PATCH", "OPTIONS")
+                allowedMethods = listOf("GET", "POST", "PATCH", "DELETE", "OPTIONS")
                 allowedHeaders = listOf("Authorization", "Content-Type", "X-CSRF-Protection")
                 allowCredentials = true
                 maxAge = 600

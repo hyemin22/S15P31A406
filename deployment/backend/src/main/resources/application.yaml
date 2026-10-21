@@ -43,8 +43,16 @@ gscode:
     jwt:
       issuer: ${AUTH_JWT_ISSUER:}
       audience: ${AUTH_JWT_AUDIENCE:}
+      # AI 도구의 MCP 연결 토큰(ADR 0020)은 대상이 MCP 자원 주소이므로 그 대상도 받습니다. 인증 서버·운영 관리는 받지 않습니다.
+      additional-audiences: ${MCP_RESOURCE_URL:}
       # 인증 서버 서명키의 공개키(X.509 PEM) 위치. 예: file:/etc/gscode/jwt-public.pem
       public-key-location: ${AUTH_JWT_PUBLIC_KEY_LOCATION:}
+  mcp:
+    # MCP 자원 주소(<배포 플랫폼 주소>/mcp, ADR 0020). 연결 토큰의 대상이자 보호 자원 메타데이터의 resource입니다.
+    # 인증 서버의 MCP_RESOURCE_URL과 같은 값을 넣습니다. 비우면 요청 주소로 만듭니다.
+    resource: ${MCP_RESOURCE_URL:}
+    # 연결(sid)마다 1분에 부를 수 있는 /mcp 요청 수(기능 명세 「MCP 호출 제한」)
+    requests-per-minute: 30
   service:
     # 사용자 앱 서비스 주소의 기본 도메인. 공개 {domain}.{base-domain}, 개발 {domain}.dev.{base-domain}
     base-domain: ${SERVICE_BASE_DOMAIN:gscode.co.kr}
