@@ -96,7 +96,7 @@ class OperationExecutor(
                     return
                 }
                 is StepResult.Fail -> {
-                    operationResultRecorder.fail(operation, step.name, result.detail)
+                    operationResultRecorder.fail(operation, procedure, step.name, result.detail)
                     break
                 }
             }

@@ -24,6 +24,19 @@ interface OperationProcedure {
      * @return 성공 기록에 남길 값
      */
     fun complete(operation: RunningOperation): Completion
+
+    /**
+     * 작업이 실패로 닫힐 때, 실패 기록을 남긴 트랜잭션 안에서 부른다(앱 행 잠금 유지). 실패 알림처럼 기록과 함께 커밋할 일을 한다.
+     *
+     * @param operation 실패한 작업
+     * @param failedStep 실패한 단계 이름
+     * @param detail 원인
+     */
+    fun failed(
+        operation: RunningOperation,
+        failedStep: String,
+        detail: String,
+    ) = Unit
 }
 
 /**

@@ -1,5 +1,7 @@
 package kr.co.gscode.management.lifecycle.service
 
+import jakarta.persistence.EntityManager
+import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
@@ -10,6 +12,10 @@ import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
+import kr.co.gscode.management.member.domain.Member
+import kr.co.gscode.management.notification.service.NotificationMessage
+import kr.co.gscode.management.notification.service.NotificationRecipients
+import kr.co.gscode.management.notification.service.NotificationSender
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Clock
@@ -20,7 +26,7 @@ import java.time.LocalDate
  *
  * 서빙을 먼저 막아 사용자 요청과 쓰기를 멈춘 뒤 백업하고 실행을 멈춘다. 서빙을 막은 뒤 실패로 끝나면 서빙을 재개해 앱을 원래대로 둔다.
  * 실행 정지·권한 회수는 서빙이 이미 막혔고 백업도 있으므로, 실패하면 작업을 열어 둔 채 재시도한다.
- * 중지 알림(9단계)은 알림 발송 모듈이 생기면 붙인다.
+ * 알림(9단계)은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보내므로 기록이 롤백되면 알림도 남지 않는다.
  */
 @Component
 class StopProcedure(
@@ -28,6 +34,8 @@ class StopProcedure(
     private val appBackup: AppBackup,
     private val appRuntimeRepository: AppRuntimeRepository,
     private val lifecycleStateService: LifecycleStateService,
+    private val notificationSender: NotificationSender,
+    private val entityManager: EntityManager,
     private val clock: Clock,
 ) : OperationProcedure {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -53,8 +61,55 @@ class StopProcedure(
                 checkNotNull(appBackup.findBackup(operation)) { "백업 키가 없습니다. appId=${operation.appId}" }
             }
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.STOPPED)
+        notifyStopped(operation)
         return Completion(backupKey = backupKey)
     }
+
+    /**
+     * 실패 알림(9.3.6): 관리자에게 실패 단계와 원인을 보낸다.
+     * 같은 알림에 대한 자동 중지가 이번으로 3번 실패했으면 자동 재시도가 멈추므로 "수동 조치 필요"로 보낸다(9.3.7).
+     */
+    override fun failed(
+        operation: RunningOperation,
+        failedStep: String,
+        detail: String,
+    ) {
+        val app = app(operation)
+        val halted = operation.actorId == null && state(operation).autoStopHalted
+        val title = NotificationMessage.title("중지 실패", app.name) + if (halted) " — 수동 조치 필요" else ""
+        val content =
+            buildString {
+                append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail")
+                if (halted) append("\n같은 알림에 대한 자동 중지가 3번 실패해 자동 재시도를 멈췄습니다. 수동으로 중지하거나 사용 기간을 연장하세요.")
+            }
+        notificationSender.send(NotificationMessage(title, content, detailUrl(operation)), NotificationRecipients(admins = true))
+    }
+
+    /** 중지 알림: 자동 중지는 담당자와 관리자(9.3.7), 수동 중지는 담당자만(9.3.11). 퇴사한 담당자 몫은 관리자에게 간다. */
+    private fun notifyStopped(operation: RunningOperation) {
+        val app = app(operation)
+        val actor = operation.actorId?.let { checkNotNull(entityManager.find(Member::class.java, it)) }
+        val cause =
+            if (actor == null) {
+                "사용 확인에 응답이 없어 자동으로 중지했습니다.\n사유: 무응답"
+            } else {
+                "관리자가 중지했습니다.\n중지한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
+            }
+        val archiveOn = LocalDate.now(clock).plusDays(ARCHIVE_AFTER_DAYS)
+        notificationSender.send(
+            NotificationMessage(
+                NotificationMessage.title("중지", app.name),
+                "$cause\n보관 예정일: $archiveOn\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                detailUrl(operation),
+            ),
+            NotificationRecipients(owners = listOf(app.owner), admins = actor == null),
+        )
+    }
+
+    private fun app(operation: RunningOperation): App =
+        checkNotNull(entityManager.find(App::class.java, operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
+
+    private fun detailUrl(operation: RunningOperation) = "/services/${operation.appId}"
 
     /** 심사 중(승인 대기)이면 반려를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 반려됐으면 건너뛴다. */
     private fun rejectReview(operation: RunningOperation): StepResult {
@@ -144,4 +199,18 @@ class StopProcedure(
             log.error("{}. appId={}", failure, operation.appId, e)
             onFailure(failure)
         }
+
+    private companion object {
+        /** 중지가 끝난 뒤 보관까지의 날 수(기능 명세서 9.3.8, `S + 30`) */
+        const val ARCHIVE_AFTER_DAYS = 30L
+
+        val FAILED_STEP_LABEL =
+            mapOf(
+                "REJECT_REVIEW" to "심사 반려",
+                "PRECHECK" to "사전 점검",
+                "STOP_SERVING" to "서빙 전환",
+                "BACKUP" to "백업",
+                "CONFIRM_TARGET" to "자동 중지 대상 확인",
+            )
+    }
 }
