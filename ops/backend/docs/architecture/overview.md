@@ -21,6 +21,7 @@ kr/co/gscode/management/
     ├── controller/                 # 엔드포인트
     ├── service/                    # 비즈니스 로직, 트랜잭션
     ├── repository/                 # Spring Data JPA
+    ├── client/                     # 다른 모듈 API 호출 (필요할 때)
     ├── domain/                     # JPA 엔티티, 도메인 열거형
     ├── dto/                        # Request/Response DTO
     └── channel/                    # 외부 시스템 연동 어댑터 (예: notification/channel의 Teams webhook)

@@ -1,0 +1,63 @@
+package kr.co.gscode.management.lifecycle.client
+
+import kr.co.gscode.management.health.domain.AppEnv
+
+/**
+ * 배포 플랫폼의 런타임 제어 내부 API(API 명세서 "다른 모듈에 필요한 API", 기능 명세서 9.4.4).
+ * 사용자 앱은 Argo CD가 배포하므로 운영 관리는 클러스터 자원을 직접 바꾸지 않고 이 API로 요청한다.
+ * 모든 요청은 같은 요청을 두 번 보내도 안전해야 하고(멱등), 실패하면 예외를 던진다.
+ */
+interface DeploymentRuntimeClient {
+    /**
+     * 승인 대기 중인 공개 요청을 반려한다(APR-05와 같은 처리의 내부 경로).
+     *
+     * @param projectId 앱 ID
+     * @param reason 반려 의견
+     * @param actorId 반려자. 시스템이면 null
+     */
+    fun rejectReview(
+        projectId: Long,
+        reason: String,
+        actorId: Long?,
+    )
+
+    /**
+     * 환경의 서빙을 바꾼다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     * @param mode 정상 서빙 또는 중지 안내 화면
+     */
+    fun switchServing(
+        projectId: Long,
+        env: AppEnv,
+        mode: ServingMode,
+    )
+
+    /**
+     * 환경의 실행을 멈추거나 재개한다. 멈추면 replicas 0, 재개하면 배포 설정의 replicas로 돌린다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     * @param running 재개면 true, 정지면 false
+     */
+    fun setExecution(
+        projectId: Long,
+        env: AppEnv,
+        running: Boolean,
+    )
+
+    /**
+     * 환경별 서빙 상태를 조회한다.
+     *
+     * @param projectId 앱 ID
+     * @return 배포가 있는 환경의 서빙 상태
+     */
+    fun servingOf(projectId: Long): Map<AppEnv, ServingMode>
+}
+
+/** 서빙 상태. `STOPPED_NOTICE`면 주소가 중지 안내 화면(COM-04)을 보여 준다. */
+enum class ServingMode {
+    NORMAL,
+    STOPPED_NOTICE,
+}
