@@ -1,91 +1,171 @@
-// 비활성 서비스 정리(LC-*) API.
-// 백엔드 API가 아직 없어서, 디자인 프로토타입과 같은 표본 데이터를 돌려줍니다.
+// 비활성 서비스 정리(LC-*)와 정리 작업·이력(OPS-06, OPS-11) API. 운영 관리 API 명세서가 기준입니다.
+import { request } from '@/api/client'
 
-/** 비활성 서비스 처리 단계. 감지 → 현업자 알림 → 중지 → 보관 → 폐기 순서로 진행합니다. */
-export type LifecycleStage = 'DETECTED' | 'NOTIFIED' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
+/** 정리 단계. 비활성은 파생 상태, 나머지는 저장 상태입니다(LC-01 `stage`). */
+export type CleanupStage = 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 
-export interface InactiveService {
+export type AppType = 'STATIC_WEBSITE' | 'FE_ONLY' | 'FE_BE' | 'FE_BE_DB'
+
+export type Env = 'DEV' | 'PROD'
+
+export type Operation = 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'DISPOSE'
+
+/** 정리 기록 종류(기능 명세서 0.3). `*_STARTED` 뒤에 결과가 없으면 진행 중입니다. */
+export type LifecycleEventType =
+  | 'OWNER_NOTIFIED'
+  | 'ADMIN_NOTIFIED'
+  | 'EXTENDED'
+  | 'OWNER_CHANGED'
+  | 'STOP_STARTED'
+  | 'STOPPED'
+  | 'STOP_FAILED'
+  | 'RESTART_STARTED'
+  | 'RESTARTED'
+  | 'RESTART_FAILED'
+  | 'ARCHIVE_STARTED'
+  | 'ARCHIVED'
+  | 'ARCHIVE_FAILED'
+  | 'RESTORE_STARTED'
+  | 'RESTORED'
+  | 'RESTORE_FAILED'
+  | 'DISPOSE_STARTED'
+  | 'DISPOSED'
+  | 'DISPOSE_FAILED'
+
+/** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12) */
+export type FailedStep =
+  | 'REJECT_REVIEW'
+  | 'PRECHECK'
+  | 'STOP_SERVING'
+  | 'BACKUP'
+  | 'CONFIRM_TARGET'
+  | 'RESUME_EXECUTION'
+  | 'STARTUP_TIMEOUT'
+  | 'RESUME_SERVING'
+  | 'DELETE_RESOURCES'
+  | 'REDEPLOY'
+  | 'DELETE_DATA'
+  | 'TAG_BACKUP'
+
+export interface Actor {
+  memberId: number
+  name: string
+}
+
+export interface Owner {
+  memberId: number
+  name: string
+  employeeNo: string
+  /** 회원 정보에 부서가 없어 지금은 항상 null입니다(기능 명세서 미결 6). */
+  department: string | null
+  retired: boolean
+}
+
+export interface CurrentOperation {
+  operation: Operation
+  status: 'IN_PROGRESS'
+  startedAt: string
+  /** 시스템(배치)이 시작했으면 null */
+  actor: Actor | null
+}
+
+/** LC-01 정리 현황의 앱 한 건 */
+export interface CleanupItem {
   projectId: number
   name: string
-  ownerName: string
-  stage: LifecycleStage
-  lastAccessedAt: string
-  /** 현업자 알림 후 응답이 없던 일수. 알림 단계에서만 값이 있습니다. */
-  noResponseDays: number | null
-  /** 단계에 들어간 일시 (감지일, 중지일, 보관일 등) */
-  stageChangedAt: string
+  type: AppType
+  environments: Env[]
+  owner: Owner
+  /** 단계 진입일: 감지일 / 중지일 / 보관일 / 폐기일 (YYYY-MM-DD) */
+  enteredOn: string | null
+  /** 현업자 알림일. 비활성이고 알림을 보낸 앱만 */
+  notifiedOn: string | null
+  /** 응답 기한 / 보관 예정일 / 폐기 예정일 / 백업 삭제일. 비활성인데 알림 전이면 null("알림 대기") */
+  nextStageOn: string | null
+  daysLeft: number | null
+  currentOperation: CurrentOperation | null
+  lastOperationFailed: boolean
+  autoStopHalted: boolean
 }
 
+/** OPS-11 처리 이력의 기록 한 건 */
 export interface LifecycleEvent {
-  title: string
-  detail: string
-  /** 끝난 단계, 주의가 필요한 다음 단계, 아직 오지 않은 단계 */
-  state: 'DONE' | 'WARNING' | 'PENDING'
+  eventId: number
+  type: LifecycleEventType
+  /** 시스템이 남긴 기록이면 null */
+  actor: Actor | null
+  /** 사유·원인 등 사람이 읽는 설명 */
+  detail: string | null
+  /** 실패 단계(`*_FAILED`만) */
+  failedStep: FailedStep | null
+  /** 백업 S3 키(`STOPPED`만) */
+  backupKey: string | null
+  /** 응답 기한(`OWNER_NOTIFIED`만) */
+  respondUntil: string | null
+  createdAt: string
 }
 
-const INACTIVE_SERVICES: InactiveService[] = [
-  {
-    projectId: 11,
-    name: 'Legacy API',
-    ownerName: '박민수',
-    stage: 'NOTIFIED',
-    lastAccessedAt: '2026-09-01T09:00:00+09:00',
-    noResponseDays: 5,
-    stageChangedAt: '2026-10-06T09:00:00+09:00',
-  },
-  {
-    projectId: 4,
-    name: '주간 실적 보고',
-    ownerName: '홍길동',
-    stage: 'NOTIFIED',
-    lastAccessedAt: '2026-09-13T17:30:00+09:00',
-    noResponseDays: 1,
-    stageChangedAt: '2026-10-12T09:00:00+09:00',
-  },
-  {
-    projectId: 12,
-    name: '3분기 보고서',
-    ownerName: '최지연',
-    stage: 'DETECTED',
-    lastAccessedAt: '2026-09-12T15:00:00+09:00',
-    noResponseDays: null,
-    stageChangedAt: '2026-10-13T00:00:00+09:00',
-  },
-  {
-    projectId: 13,
-    name: '구 재고 조회',
-    ownerName: '정우진',
-    stage: 'STOPPED',
-    lastAccessedAt: '2026-08-20T10:00:00+09:00',
-    noResponseDays: null,
-    stageChangedAt: '2026-10-05T00:00:00+09:00',
-  },
-  {
-    projectId: 14,
-    name: '2024 행사 신청',
-    ownerName: '이영희',
-    stage: 'ARCHIVED',
-    lastAccessedAt: '2026-07-01T10:00:00+09:00',
-    noResponseDays: null,
-    stageChangedAt: '2026-09-01T00:00:00+09:00',
-  },
-]
-
-/** LC-01 비활성 서비스 목록 */
-export async function getInactiveServices(): Promise<InactiveService[]> {
-  return INACTIVE_SERVICES.map((service) => ({ ...service }))
+/** OPS-06 등 비동기 작업의 202 응답 */
+export interface OperationStarted {
+  projectId: number
+  operation: Operation
+  status: 'IN_PROGRESS'
+  eventId: number
+  startedAt: string
 }
 
-/** 서비스 하나의 비활성 처리 이력 */
-export async function getLifecycleEvents(projectId: number): Promise<LifecycleEvent[]> {
-  if (projectId !== 11) {
-    return []
-  }
-  return [
-    { title: '감지', detail: '10.06 · 30일 미접속', state: 'DONE' },
-    { title: '현업자 알림', detail: '10.06 · Teams', state: 'DONE' },
-    { title: '관리자 알림', detail: '10.09 · 3일 무응답', state: 'DONE' },
-    { title: 'S3 백업 후 중지 예정', detail: '10.13 · 7일 무응답', state: 'WARNING' },
-    { title: '보관 (30일 후) · 폐기 (60일 후)', detail: '', state: 'PENDING' },
-  ]
+export interface PageResult<T> {
+  items: T[]
+  page: number
+  totalCount: number
+}
+
+interface PageBody<T> {
+  data: T[]
+  page: number
+  totalCount: number
+}
+
+function toPageResult<T>(body: PageBody<T>): PageResult<T> {
+  return { items: body.data, page: body.page, totalCount: body.totalCount }
+}
+
+/** LC-01 정리 현황. 남은 일수 적은 순(알림 전이면 뒤), 폐기는 최신순입니다. */
+export async function getCleanupList(params: {
+  stage: CleanupStage
+  page: number
+  size: number
+}): Promise<PageResult<CleanupItem>> {
+  const query = new URLSearchParams({
+    stage: params.stage,
+    page: String(params.page),
+    size: String(params.size),
+  })
+  return toPageResult(
+    await request<PageBody<CleanupItem>>(`/api/v1/admin/services/lifecycle?${query}`),
+  )
+}
+
+/** OPS-11 처리 이력(최신순) */
+export async function getLifecycleEvents(params: {
+  projectId: number
+  page: number
+  size: number
+}): Promise<PageResult<LifecycleEvent>> {
+  const query = new URLSearchParams({ page: String(params.page), size: String(params.size) })
+  return toPageResult(
+    await request<PageBody<LifecycleEvent>>(
+      `/api/v1/admin/services/${params.projectId}/events?${query}`,
+    ),
+  )
+}
+
+/** OPS-06 수동 중지. 202는 "시작됨"이고, 진행·결과는 처리 이력으로 확인합니다. */
+export async function stopService(projectId: number, reason: string): Promise<OperationStarted> {
+  const body = await request<{ data: OperationStarted }>(`/api/v1/services/${projectId}/stop`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  })
+  return body.data
 }
