@@ -10,7 +10,7 @@ plugins/                         # 마켓플레이스 루트
 │   └── marketplace.json         # Codex 목록
 └── gscode/                      # 플러그인 본체
     ├── .claude-plugin/
-    │   └── plugin.json          # Claude Code 매니페스트 (연결 키 입력 포함)
+    │   └── plugin.json          # Claude Code 매니페스트 (MCP 서버 주소 입력)
     ├── plugin.json              # Codex 매니페스트 (Agent Plugins 형식)
     ├── .mcp.json                # Claude Code용 MCP 연결
     ├── mcp.json                 # Codex용 MCP 연결

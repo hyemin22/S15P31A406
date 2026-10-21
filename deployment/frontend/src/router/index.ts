@@ -14,6 +14,8 @@ import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
 import UserManagementView from '@/views/UserManagementView.vue'
 import AccessDeniedView from '@/views/AccessDeniedView.vue'
+import AiConnectionsView from '@/views/AiConnectionsView.vue'
+import OAuthConsentView from '@/views/OAuthConsentView.vue'
 import ErrorView from '@/views/ErrorView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
@@ -31,6 +33,13 @@ const router = createRouter({
     { path: '/login', name: 'auth', component: AuthView },
     { path: '/auth/callback', name: 'auth-callback', component: AuthView },
     { path: '/account', name: 'account', component: AuthView, meta: { requiresAuth: true } },
+    // AI 도구 연결 동의(ADR 0020). 인증 서버가 인가 요청을 확인한 뒤 보냅니다. 메뉴 없이 한 장으로 보여 줍니다.
+    {
+      path: '/oauth/consent',
+      name: 'oauth-consent',
+      component: OAuthConsentView,
+      meta: { requiresAuth: true },
+    },
     {
       path: '/forbidden',
       name: 'forbidden',
@@ -111,6 +120,8 @@ const router = createRouter({
           component: PublishRequestStatusView,
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
+        // SET-01 내 설정 > AI 도구 연결(ADR 0020)
+        { path: 'settings/ai-connections', name: 'ai-connections', component: AiConnectionsView },
         // ADM-04 데이터 소스(관리자). 관리자가 아니면 등록·수정·삭제 API가 403을 돌려줍니다.
         {
           path: 'admin/data-sources',

@@ -15,6 +15,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder
 data class PlatformJwtVerifierProperties(
     val issuer: String = "",
     val audience: String = "",
+    /** [audience] 밖에 더 받을 토큰 대상입니다. 배포 플랫폼만 MCP 연결 토큰의 대상(`MCP_RESOURCE_URL`)을 넣습니다(ADR 0020). */
+    val additionalAudiences: List<String> = emptyList(),
     /** 인증 서버 서명키의 공개키(X.509 PEM) 위치입니다. 예: `file:/etc/gscode/jwt-public.pem` */
     val publicKeyLocation: String = "",
 )
@@ -35,6 +37,11 @@ class PlatformJwtVerifierConfiguration {
             "JWT 공개키 위치(gscode.auth.jwt.public-key-location, AUTH_JWT_PUBLIC_KEY_LOCATION)를 설정해야 합니다."
         }
         val publicKey = PlatformJwt.readPublicKey(resources.getResource(properties.publicKeyLocation).inputStream)
-        return PlatformJwt.decoder(publicKey, properties.issuer, properties.audience)
+        return PlatformJwt.decoder(
+            publicKey,
+            properties.issuer,
+            properties.audience,
+            additionalAudiences = properties.additionalAudiences,
+        )
     }
 }

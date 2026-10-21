@@ -347,7 +347,13 @@ UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 I
 ## 6. 수동 E2E 체크리스트
 
 배포 프론트(https://localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
-로컬 MCP(`http://localhost:8080/mcp`)는 Claude Code에 `claude mcp add --transport http gscode-local http://localhost:8080/mcp --header "Authorization: Bearer <토큰>"`으로 연결합니다. 토큰은 아래 Swagger와 같은 방법으로 복사하고, 15분마다 바뀌므로 401이 나면 다시 넣습니다. 개인 액세스 토큰이 생기면 그 키를 씁니다.
+로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블을 먼저 만듭니다([`auth-schema.sql`](../../../auth/src/main/resources/db/auth-schema.sql) 끝의 「AI 코딩 도구의 MCP 연결」 부분은 다시 실행해도 됩니다).
+
+```sh
+claude mcp add --transport http gscode-local http://localhost:8080/mcp
+```
+
+Claude Code에서 `/mcp` → `gscode-local` → Authenticate를 고르면 브라우저가 열립니다. 로그인하지 않았으면 포털 로그인을 거쳐 「AI 도구 연결」 동의 화면이 나오고, 동의하면 Claude Code가 토큰을 받아 스스로 갱신합니다. 연결된 도구는 포털 「설정 > AI 도구 연결」에서 보고 끊을 수 있습니다. Codex는 `codex mcp add gscode-local --url http://localhost:8080/mcp` 뒤 `codex mcp login gscode-local`로 연결합니다.
 
 Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Network 탭에서 `/api` 요청의 `Authorization` 헤더 값 중 "Bearer " 뒤를 복사합니다. 토큰은 15분마다 바뀌므로 401이 나면 다시 복사합니다.
 

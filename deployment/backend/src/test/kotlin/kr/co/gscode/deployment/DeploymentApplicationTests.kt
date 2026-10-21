@@ -47,7 +47,13 @@ class DeploymentApplicationTests(
                 .get("/api/v1/projects/1") { authorization?.let { header(HttpHeaders.AUTHORIZATION, it) } }
                 .andExpect {
                     status { isUnauthorized() }
-                    header { string(HttpHeaders.WWW_AUTHENTICATE, "Bearer") }
+                    // AI 도구가 인가 서버를 찾도록 보호 자원 메타데이터 주소를 함께 알립니다(ADR 0020).
+                    header {
+                        string(
+                            HttpHeaders.WWW_AUTHENTICATE,
+                            "Bearer resource_metadata=\"https://deploy.test.gscode/.well-known/oauth-protected-resource/mcp\"",
+                        )
+                    }
                     jsonPath("$.error.code") { value("ERR-COMMON-02") }
                     jsonPath("$.error.message") { value("로그인이 필요합니다.") }
                 }

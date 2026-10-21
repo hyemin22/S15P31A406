@@ -3,15 +3,7 @@
   "mcpServers": {
     "gscode": {
       "type": "streamable-http",
-      "url": "https://gscode.co.kr/mcp",
-      "extensions": {
-        "com.openai": {
-          "auth": {
-            "type": "api_key",
-            "headerScheme": "bearer"
-          }
-        }
-      }
+      "url": "https://gscode.co.kr/mcp"
     }
   }
 }

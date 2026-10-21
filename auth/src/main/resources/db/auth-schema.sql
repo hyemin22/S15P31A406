@@ -27,3 +27,20 @@ END;
 DROP TRIGGER IF EXISTS auth_member_updated_at ON member;
 CREATE TRIGGER auth_member_updated_at BEFORE UPDATE ON member
 FOR EACH ROW EXECUTE FUNCTION auth_member_updated_at();
+
+-- AI 코딩 도구의 MCP 연결(ADR 0020). 연결만 DB에 두고, 도구 등록·진행 중인 인가·리프레시 토큰 버전은 Redis에 둡니다.
+-- 연결 ID(UUID)는 액세스 토큰의 sid이고, 7일 넘게 토큰을 갱신하지 않은 연결은 인증 서버가 지웁니다.
+DO 'BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = ''ai_tool'' AND typnamespace = current_schema()::regnamespace) THEN
+        CREATE TYPE ai_tool AS ENUM (''CODEX'', ''CLAUDE_CODE'', ''ETC'');
+    END IF;
+END';
+CREATE TABLE IF NOT EXISTS agent_client_connection (
+    agent_client_connection_id UUID PRIMARY KEY,
+    member_id BIGINT NOT NULL CONSTRAINT fk_agent_client_connection_member REFERENCES member (member_id),
+    tool ai_tool NOT NULL,
+    client_id VARCHAR(100) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_client_connection_member_id ON agent_client_connection (member_id);

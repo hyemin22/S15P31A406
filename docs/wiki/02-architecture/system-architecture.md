@@ -274,7 +274,7 @@ flowchart LR
 
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |
-| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / SAML SSO 연계, 플랫폼 JWT 발급 |
+| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / SAML SSO 연계, 플랫폼 JWT 발급. MCP 연결의 OAuth 2.1 인가 서버(브라우저 동의, AI 도구 연결 관리) ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
 | 배포 플랫폼 Web | EKS 플랫폼 운영 영역 | Vue 3 포털(`gscode.co.kr`): 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
 | 배포 플랫폼 API | EKS 플랫폼 운영 영역 | Spring Boot(Kotlin): 권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
@@ -283,7 +283,7 @@ flowchart LR
 | Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
 | 배포 정의 저장소 (`gscode-deploy-manifests`) | GitLab | 앱별 release와 주소가 가리킬 release. 배포 플랫폼만 커밋합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | 사용자 앱 | EKS 서비스 영역 | 현업이 만들어 배포한 앱 (`{앱}.gscode.co.kr`) |
-| MCP 서버 | 배포 백엔드 `/mcp` | AI 코딩 도구(Codex·Claude Code)가 Bearer 토큰으로 호출하는 도구 제공. 현업자 API마다 도구가 하나씩 있고, 도구는 같은 API를 호출합니다 ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)) |
+| MCP 서버 | 배포 백엔드 `/mcp` | AI 코딩 도구(Codex·Claude Code)가 Bearer 토큰으로 호출하는 도구 제공. 현업자 API마다 도구가 하나씩 있고, 도구는 같은 API를 호출합니다 ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)). 토큰은 도구가 인증 서버에서 브라우저 동의로 받고, MCP 대상 토큰은 배포 백엔드만 받습니다 ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
 | 가드레일 저장소 (`development-guardrail/`) | GitLab | 표준 템플릿(`frontend`, `fullstack`), 정책 원본, AI 규칙 파일·스킬·Hook, 로컬 검사 코드, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
 | 거버넌스 RAG | EKS 플랫폼 운영 영역 | GSC 데이터·보안 정책 질의응답. 문서 원본은 S3, 임베딩은 pgvector |
 | GitLab | 외부 (SSAFY) | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |

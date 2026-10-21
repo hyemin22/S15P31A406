@@ -75,6 +75,23 @@ class PlatformJwtTest {
     }
 
     @Test
+    fun `더 받을 대상을 넣으면 그 대상의 토큰도 받고, 넣지 않은 디코더는 거부한다`() {
+        val mcpToken = TestPlatformJwts.accessToken(7) { audience(listOf(MCP_RESOURCE)) }
+        val withMcp =
+            PlatformJwt.decoder(
+                TestPlatformJwts.publicKey,
+                TestPlatformJwts.ISSUER,
+                TestPlatformJwts.AUDIENCE,
+                additionalAudiences = listOf(MCP_RESOURCE, ""),
+            )
+
+        assertEquals(listOf(MCP_RESOURCE), withMcp.decode(mcpToken).audience)
+        assertEquals(7, PlatformPrincipal.from(withMcp.decode(TestPlatformJwts.accessToken(7))).memberId)
+        assertFailsWith<JwtException> { decoder.decode(mcpToken) }
+        assertFailsWith<JwtException> { withMcp.decode(TestPlatformJwts.accessToken(7) { audience(listOf("")) }) }
+    }
+
+    @Test
     fun `다른 키로 서명한 토큰은 거부한다`() {
         val otherKey =
             KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().let {
@@ -121,5 +138,9 @@ class PlatformJwtTest {
                     .encodeToString(shortKey.encoded) +
                 "\n-----END PUBLIC KEY-----\n"
         assertFailsWith<IllegalArgumentException> { PlatformJwt.readPublicKey(pem.byteInputStream()) }
+    }
+
+    private companion object {
+        const val MCP_RESOURCE = "https://deploy.example.com/mcp"
     }
 }

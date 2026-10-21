@@ -66,7 +66,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 
 | 단계 | 칸 | 하는 일 | MCP 도구·스킬 |
 | --- | --- | --- | --- |
-| 1. 설치·연결 (처음 한 번) | A | 포털에서 연결 키를 발급받고 GSCode 플러그인을 설치한 뒤, 플러그인 설정에 연결 키를 넣습니다. | GSCode 플러그인 |
+| 1. 설치·연결 (처음 한 번) | A | GSCode 플러그인을 설치하고, 처음 플랫폼 기능을 쓸 때 열리는 브라우저 동의 화면에서 AI 도구 연결에 동의합니다. | GSCode 플러그인 |
 | 2. 기획 (처음 한 번) | A | 아이디어를 정리하고 비슷한 앱과 쓸 데이터를 조사합니다. | `gscode-plan`, `search_similar_projects`, `search_data_catalog` |
 | 3. 프로젝트 생성 (처음 한 번) | A | 이름과 앱 형태를 확인하고, 동의를 받아 만들고, 저장소를 내려받습니다. | `check_project_name`, `create_project`, `get_clone_info` |
 | 4. 구현 | B | AI가 `PLAN.md`와 `AGENTS.md`를 읽고 코드를 씁니다. | |
@@ -85,7 +85,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | --- | --- |
 | 요구사항 | [기능 명세](../01-project/feature-spec.md)의 「AI 코딩 플러그인 제공」(S15P31A406-107)이 필수 기능이고, 멘토링(10.07, 10.15)에서도 플러그인 스킬로 기획하는 흐름이 맞다는 답을 받았습니다. |
 | 한 번에 설치 | 비개발자가 스킬 폴더 복사와 MCP 등록을 따로 하지 않습니다. |
-| 연결 키 보관 | Claude Code는 연결 키를 플러그인 설정 화면에서 받아 안전한 저장소에 보관합니다. 키를 대화창이나 설정 파일에 직접 쓰지 않습니다. |
+| 연결 | 플러그인에는 서버 주소만 들어 있습니다. AI 도구가 브라우저 동의(OAuth 2.1)로 토큰을 받아 스스로 보관·갱신하므로, 사용자가 키나 토큰을 다루지 않습니다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). |
 | 업데이트 | 기획 절차를 고치면 버전을 올려 내려보냅니다. 모의 시험에서 이미 검색 횟수 제한을 고쳤듯이 절차는 계속 바뀝니다. |
 | 이름 충돌 없음 | 플러그인의 스킬은 `gscode:` 접두어로 묶여, 사용자가 가진 다른 스킬과 겹치지 않습니다. |
 
@@ -93,13 +93,13 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 
 | # | 시나리오 | 사용자가 하는 일 | 플러그인이 하는 일 | 쓰는 구성 요소 |
 | --- | --- | --- | --- | --- |
-| S1 | 처음 설치 | 포털에서 연결 키를 발급받고, 플러그인을 내려받아 설치합니다. | 플러그인 설정에서 MCP 서버 주소와 연결 키를 받아 GSCode MCP에 연결합니다. | 매니페스트의 `userConfig`, MCP 설정 |
+| S1 | 처음 설치 | 플러그인을 내려받아 설치하고, 브라우저가 열리면 포털 동의 화면에서 동의합니다. | MCP 서버 주소로 GSCode MCP에 연결합니다. 인증이 필요하면 AI 도구가 브라우저 동의를 엽니다(Claude Code는 `/mcp`에서 인증, Codex는 `codex mcp login gscode`). | 매니페스트의 `userConfig`(서버 주소), MCP 설정 |
 | S2 | 기획과 프로젝트 생성 | "주유소별로 매주 판매량을 보는 대시보드가 있었으면 좋겠어요"라고 말합니다. | 비슷한 앱과 데이터를 조사해 기획서 초안을 보여 주고, 확인을 받아 프로젝트를 만들고 저장소를 내려받습니다. | `gscode-plan`, `search_similar_projects`, `check_project_name`, `create_project`, `get_clone_info` |
 | S3 | 구현 | "지역 필터를 추가해 줘"처럼 기능을 요청합니다. | 맡지 않습니다. AI는 템플릿의 `AGENTS.md`와 `PLAN.md`를 따르고, commit 전 Hook이 비밀정보를 막습니다. | (템플릿) |
 | S4 | 확인용 배포 | "배포해 줘"라고 말합니다. | 로컬 검사를 돌리고, 동의를 받아 push한 뒤 개발 배포를 요청하고 진행 상황을 알려 줍니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
 | S5 | 배포 실패 대응 | "배포가 왜 실패했어?"라고 묻습니다. | 실패한 단계, 규칙 ID, 위치를 사용자의 말로 설명하고, 동의를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `get_failure_reason`, `get_build_logs` |
 | S6 | 공개 요청 | 포털에서 공개 범위와 데이터를 확인하고 요청합니다. | 공개 요청은 하지 않고, 포털 화면만 안내합니다. | (포털) |
-| S7 | 연결 키 만료, 플러그인 업데이트 | 포털 알림을 보고 새 키를 발급하거나 새 버전을 받습니다. | GSCode 도구가 인증 오류로 실패하면, 결과를 지어내지 않고 연결 키를 확인하라고 안내합니다. | 플러그인 설정, `claude plugin update` |
+| S7 | 연결 정리, 플러그인 업데이트 | 7일 동안 쓰지 않아 연결이 정리되면 브라우저 동의를 다시 하고, 새 버전을 받습니다. | GSCode 도구가 인증 오류로 실패하면, 결과를 지어내지 않고 다시 연결(브라우저 동의)하라고 안내합니다. | MCP 인증, `claude plugin update` |
 
 ### 구조
 
@@ -109,7 +109,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | --- | --- | --- |
 | 마켓플레이스 | `plugins/.claude-plugin/marketplace.json` | `plugins/.agents/plugins/marketplace.json` |
 | 매니페스트 | `plugins/gscode/.claude-plugin/plugin.json` | `plugins/gscode/plugin.json` (Agent Plugins 형식) |
-| MCP 연결 | `plugins/gscode/.mcp.json`. 서버 주소와 연결 키를 `userConfig`로 받습니다. | `plugins/gscode/mcp.json`. 서버 주소는 고정이고, 연결 키는 연결할 때 입력합니다(`api_key` 인증). |
+| MCP 연결 | `plugins/gscode/.mcp.json`. 서버 주소만 `userConfig`로 받고, 인증은 브라우저 동의(OAuth)로 합니다. | `plugins/gscode/mcp.json`. 서버 주소는 고정이고, `codex mcp login gscode`로 브라우저 동의를 합니다. |
 | 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` (스킬 설계 담당이 작성 예정) | 같음 |
 
 ### 배포와 설치 [제안]
@@ -537,7 +537,7 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 | 검사가 실패하면 commit을 막을지 | 비밀정보 위반만 commit 전에 막고, 나머지는 경고로 둔다. (10.16) | 다른 위반은 CI에서 잡은 뒤 고치면 되지만, push된 비밀정보는 CI가 배포를 막아도 GitLab 이력에 남아 되돌릴 수 없습니다. |
 | `gscode.yaml`에 이름, 경로, 빌드 명령을 넣기 | 앱 형태, 공개 범위, 데이터, 리소스만 넣는다. (10.16) | 빌드 명령을 매니페스트에서 읽으면 테스트를 우회할 수 있고, 경로는 템플릿이, 이름은 플랫폼이 이미 정합니다. |
 | 저장소 최상위 `guardrail/` (`rules/`, `templates/`, `guides/`) | `development-guardrail/` (`templates/`, `policies/`, `agents/`, `checks/`, `samples/`, `tests/`) (10.16) | Notion 「프로젝트 구조」의 구성과 이름에 맞췄습니다. 저장소 최상위 구조는 그대로 둡니다. |
-| P0는 스킬 폴더로 설치하고, P1에서 플러그인으로 포장 | 처음부터 GSCode 플러그인으로 만든다. (10.17) | 기능 명세가 플러그인을 필수로 정했고, 한 번에 설치, 연결 키 보관, 업데이트가 비개발자에게 필요합니다. 스킬 파일은 같으므로 다시 만들 부분이 없습니다. |
+| P0는 스킬 폴더로 설치하고, P1에서 플러그인으로 포장 | 처음부터 GSCode 플러그인으로 만든다. (10.17) | 기능 명세가 플러그인을 필수로 정했고, 한 번에 설치, 연결 키 보관(이후 브라우저 동의로 바뀜, [ADR 0020](adr/0020-mcp-oauth-browser-consent.md)), 업데이트가 비개발자에게 필요합니다. 스킬 파일은 같으므로 다시 만들 부분이 없습니다. |
 | 배포 스킬 `gscode-deploy`를 템플릿에 넣기 | 플러그인에 넣는다. (10.17) | MCP 연결 없이는 동작하지 않는 스킬이라 MCP 연결과 함께 설치되어야 합니다. |
 | 스킬을 `agents/skills/` 또는 `planning/`(Notion)에 두기 | `plugins/gscode/skills/`에 둔다. (10.17) | Claude Code와 Codex 플러그인이 모두 스킬을 `skills/<이름>/SKILL.md`에서 찾습니다. |
 
@@ -563,7 +563,7 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **샘플 검증 범위**: `frontend-sample`과 `fullstack-sample`에서 무엇을 증명할지, 규칙을 일부러 어긴 실패 샘플도 만들지
 - [ ] **개발 가이드의 원본 위치**: 이전 구조의 `guardrail/guides/`가 새 구조에는 없습니다.
 - [ ] **MCP 서버 주소**: MCP 서버는 배포 백엔드의 `/mcp`로 정했습니다([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)). 플러그인의 기본값 `https://gscode.co.kr/mcp`는 운영 주소(배포 포털의 공개 주소)가 정해지면 두 MCP 설정을 함께 바꿉니다. 도구 이름은 [API 명세](api-spec.md)의 MCP Tool 열을 따릅니다.
-- [ ] **Codex 플러그인 확인**: 로컬 폴더 마켓플레이스 추가, 연결 키 입력(`mcp.json`의 `api_key` 인증), 스킬 자동 호출을 실제 Codex에서 확인해야 합니다. 작업한 PC에 Codex가 없어서 시험하지 못했습니다.
+- [ ] **Codex 플러그인 확인**: 로컬 폴더 마켓플레이스 추가, 브라우저 동의 연결(`codex mcp login gscode`), 스킬 자동 호출을 실제 Codex에서 확인해야 합니다. 작업한 PC에 Codex가 없어서 시험하지 못했습니다.
 - [ ] **플러그인 배포 방식**: 포털 다운로드(GUIDE-05)와 비공개 GitLab 배포용 저장소 가운데 무엇으로 할지
 
 ## 남은 일과 요청할 것
