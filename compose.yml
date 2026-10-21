@@ -19,7 +19,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
     ports:
       - '127.0.0.1:${POSTGRES_PORT:-15432}:5432'
-    # 운영처럼 한 DB를 함께 씁니다. 처음 만들 때 ERD 스키마 → 인증 스키마(auth_version 등 추가) → 시드 순서로 실행합니다.
+    # 운영처럼 한 DB를 함께 씁니다. 처음 만들 때 ERD 스키마 → 인증 스키마(회원 설정·수정시각 트리거) → 시드 순서로 실행합니다.
     # 운영 관리 전용 테이블은 ops 백엔드가 기동할 때 schema.sql로 만듭니다.
     volumes:
       - './deployment/backend/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro'

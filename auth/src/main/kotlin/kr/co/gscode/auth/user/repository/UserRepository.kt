@@ -80,25 +80,16 @@ class UserRepository(
         )
 
     fun changeRole(
-        actorId: Long,
-        target: UserResponse,
+        userId: Long,
         role: PlatformRole,
     ) {
         check(
             jdbc.update(
-                "UPDATE member SET role = ?, auth_version = auth_version + 1 WHERE member_id = ?",
+                "UPDATE member SET role = ? WHERE member_id = ?",
                 SqlParameterValue(Types.OTHER, role.name),
-                target.userId,
+                userId,
             ) ==
                 1,
-        )
-        jdbc.update(
-            """INSERT INTO member_role_history (actor_id, member_id, previous_role, new_role)
-                VALUES (?, ?, ?, ?)""",
-            actorId,
-            target.userId,
-            SqlParameterValue(Types.OTHER, target.role.name),
-            SqlParameterValue(Types.OTHER, role.name),
         )
     }
 }

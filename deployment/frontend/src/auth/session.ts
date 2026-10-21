@@ -37,6 +37,7 @@ export function createSession(baseUrl: string) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: Promise<void> | undefined
   let disposed = false
+  let generation = 0
   const channel =
     typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('gscode-auth')
 
@@ -48,8 +49,12 @@ export function createSession(baseUrl: string) {
 
   channel?.addEventListener('message', (event) => {
     if (event.data === 'logout') {
+      generation++
       clear()
+      initialized.value = true
       notice.value = '다른 탭에서 로그아웃했습니다.'
+    } else if (event.data === 'login') {
+      void synchronizeLogin()
     }
   })
 
@@ -85,13 +90,25 @@ export function createSession(baseUrl: string) {
     await navigator.locks.request('gscode-refresh-cookie', action)
   }
 
-  function restore(): Promise<void> {
+  async function synchronizeLogin() {
+    const version = ++generation
+    initialized.value = false
+    await pending
+    if (disposed || generation !== version) return
+    // 다른 탭이 보낸 알림에는 재전파하지 않아 갱신 알림이 반복되지 않게 합니다.
+    await restore(false)
+  }
+
+  function restore(broadcastLogin = true): Promise<void> {
     if (pending) return pending
+    const version = generation
+    const isCurrent = () => !disposed && generation === version
     busy.value = true
     error.value = ''
     pending = serialize(async () => {
-      if (disposed) return
+      if (!isCurrent()) return
       const response = await post('refresh')
+      if (!isCurrent()) return
       if (response.status === 401) {
         const wasLoggedIn = info.value !== null
         clear()
@@ -101,6 +118,7 @@ export function createSession(baseUrl: string) {
       if (!response.ok)
         throw new Error('로그인 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.')
       const body = await response.json()
+      if (!isCurrent()) return
       if (typeof body.data?.accessToken !== 'string')
         throw new Error('인증 응답을 확인할 수 없습니다.')
       const nextInfo = readInfo(body.data.accessToken)
@@ -121,18 +139,21 @@ export function createSession(baseUrl: string) {
         typeof profile?.role !== 'string'
       )
         throw new Error('본인 정보 응답을 확인할 수 없습니다.')
-      if (disposed) return
+      if (!isCurrent()) return
+      const changedLogin = !info.value || info.value.memberId !== nextInfo.memberId
       accessToken = body.data.accessToken
       info.value = { ...nextInfo, name: profile.name, email: profile.email, roles: [profile.role] }
       notice.value = ''
       schedule()
+      if (broadcastLogin && changedLogin) channel?.postMessage('login')
     })
       .catch((cause: unknown) => {
+        if (!isCurrent()) return
         clear()
         error.value = cause instanceof Error ? cause.message : '인증 서버에 연결하지 못했습니다.'
       })
       .finally(() => {
-        initialized.value = true
+        if (isCurrent()) initialized.value = true
         busy.value = false
         pending = undefined
       })
@@ -156,7 +177,9 @@ export function createSession(baseUrl: string) {
       await serialize(async () => {
         const response = await post('logout')
         if (response.status !== 204) throw new Error('로그아웃하지 못했습니다. 다시 시도해 주세요.')
+        generation++
         clear()
+        initialized.value = true
         channel?.postMessage('logout')
         notice.value = '안전하게 로그아웃했습니다.'
       })
@@ -176,12 +199,13 @@ export function createSession(baseUrl: string) {
     initialized,
     restore,
     ensure: async () => {
-      if (pending) return pending
+      if (pending) await pending
       if (!initialized.value || (info.value && info.value.expiresAt <= Date.now() + 30000)) {
         await restore()
       }
     },
     invalidate: () => {
+      generation++
       clear()
       initialized.value = true
       notice.value = '로그인 상태가 변경되었습니다. 다시 로그인해 주세요.'
@@ -192,6 +216,7 @@ export function createSession(baseUrl: string) {
     getAccessToken: () => accessToken,
     dispose: () => {
       disposed = true
+      generation++
       clear()
       channel?.close()
     },

@@ -19,7 +19,6 @@ import org.mockito.Mockito.`when`
 import org.springframework.core.io.DefaultResourceLoader
 import org.springframework.mock.env.MockEnvironment
 import org.springframework.security.authentication.BadCredentialsException
-import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -42,6 +41,7 @@ class TokenLifecycleTests {
         val tokens = PlatformTokenService(jwt.jwtEncoder(jwt.localSigningKey(properties)), properties, clock)
         `when`(refresh.verify("refresh")).thenReturn(RefreshIdentity(session.id, 1, 1, session.expiresAt))
         `when`(sessions.session(session.id)).thenReturn(session)
+        `when`(sessions.isCurrent(session)).thenReturn(true)
         `when`(members.member(1)).thenReturn(Member(1, PlatformRole.DEVELOPER, true))
         doAnswer {
             clock.advance(Duration.ofSeconds(5))
@@ -52,7 +52,6 @@ class TokenLifecycleTests {
             SessionService(
                 members,
                 sessions,
-                mock(TransactionTemplate::class.java),
                 tokens,
                 refresh,
                 AuthProperties(listOf("https://front.example.invalid"), "https://front.example.invalid/callback"),
@@ -73,6 +72,7 @@ class TokenLifecycleTests {
         val tokens = PlatformTokenService(jwt.jwtEncoder(jwt.localSigningKey(properties)), properties, clock)
         `when`(refresh.verify("refresh")).thenReturn(RefreshIdentity(session.id, 1, 1, session.expiresAt))
         `when`(sessions.session(session.id)).thenReturn(session)
+        `when`(sessions.isCurrent(session)).thenReturn(true)
         doAnswer {
             clock.advance(Duration.ofSeconds(2))
             Member(1, PlatformRole.DEVELOPER, true)
@@ -81,7 +81,6 @@ class TokenLifecycleTests {
             SessionService(
                 members,
                 sessions,
-                mock(TransactionTemplate::class.java),
                 tokens,
                 refresh,
                 AuthProperties(listOf("https://front.example.invalid"), "https://front.example.invalid/callback"),

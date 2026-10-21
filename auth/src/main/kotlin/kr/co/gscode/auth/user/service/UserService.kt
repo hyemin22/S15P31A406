@@ -52,7 +52,8 @@ class UserService(
         if (target.role == PlatformRole.ADMIN && target.status == "ACTIVE" && users.activeAdminCount() <= 1) {
             throw UserException(409, "ERR-USER-05", "마지막 관리자의 역할은 변경할 수 없습니다.")
         }
-        users.changeRole(actorId, target, role)
+        users.changeRole(target.userId, role)
+        sessions.revokeMember(userId)
         return detail(userId)
     }
 }

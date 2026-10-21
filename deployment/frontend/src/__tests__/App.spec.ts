@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { disposeSession } from '@/auth/runtime'
+import { disposeSession, getSession } from '@/auth/runtime'
 
 import type { ApprovalDetail, ApprovalSummary } from '../api/approval'
 import App from '../App.vue'
@@ -177,5 +177,31 @@ describe('App', () => {
     expect(wrapper.find('h2').text()).toBe('판매량 대시보드 1.3.8')
     expect(wrapper.text()).toContain('일별 판매 실적')
     expect(wrapper.text()).toContain('신규')
+  })
+  it.each(['/approvals', '/approvals/101'])(
+    '개발자는 %s 주소를 직접 입력해도 접근할 수 없다',
+    async (path) => {
+      const session = getSession()
+      session.initialized.value = true
+      session.info.value = {
+        memberId: '42',
+        name: '테스트 현업자',
+        email: 'developer@example.invalid',
+        roles: ['DEVELOPER'],
+        expiresAt: Date.now() + 900000,
+      }
+      const wrapper = await mountAt(path)
+      expect(router.currentRoute.value.name).toBe('forbidden')
+      expect(wrapper.text()).toContain('접근 권한이 없습니다')
+      expect(wrapper.find('tbody').exists()).toBe(false)
+    },
+  )
+
+  it('승인 화면 이용 중 역할이 현업자로 바뀌면 접근 제한 화면으로 이동한다', async () => {
+    await mountAt('/approvals')
+    const session = getSession()
+    session.info.value = { ...session.info.value!, roles: ['DEVELOPER'] }
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('forbidden')
   })
 })

@@ -8,7 +8,7 @@ import kr.co.gscode.auth.token.service.PlatformTokenService
 import kr.co.gscode.auth.token.service.RefreshTokenService
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
-import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -29,36 +29,40 @@ data class TokenPair(
 class SessionService(
     private val repository: AuthRepository,
     private val sessions: RedisSessionRepository,
-    private val transactions: TransactionTemplate,
     private val tokens: PlatformTokenService,
     private val refreshTokens: RefreshTokenService,
     private val properties: AuthProperties,
     private val clock: Clock,
 ) {
+    @Transactional(timeout = 10)
     fun login(
         subject: String,
         name: String,
         email: String,
         employeeNo: String,
     ): RefreshGrant {
-        val member = requireNotNull(transactions.execute { repository.provision(subject, name, email, employeeNo) })
+        repository.lockAuthentication()
+        val member = repository.provision(subject, name, email, employeeNo)
         if (!member.active) throw BadCredentialsException("Inactive member")
         val now = clock.instant().truncatedTo(ChronoUnit.SECONDS)
-        val session = LoginSession(UUID.randomUUID(), member.id, now.plus(properties.sessionTimeToLive), 1, member.authVersion)
+        val expiresAt = now.plus(properties.sessionTimeToLive)
+        val session = LoginSession(UUID.randomUUID(), member.id, expiresAt, 1, sessions.currentEpoch(member.id, expiresAt))
         val grant = RefreshGrant(refreshTokens.issue(session, 1), session.expiresAt)
         sessions.create(session)
         return grant
     }
 
+    @Transactional(timeout = 10)
     fun refresh(rawToken: String): TokenPair {
         val identity = refreshTokens.verify(rawToken)
+        repository.lockAuthentication()
         val session = sessions.session(identity.sessionId) ?: invalid()
         val now = clock.instant()
         if (session.memberId != identity.memberId || !session.expiresAt.isAfter(now)) invalid()
         val member = repository.member(session.memberId)
         if (member == null ||
             !member.active ||
-            member.authVersion != session.authVersion ||
+            !sessions.isCurrent(session) ||
             identity.version >= RefreshTokenService.MAX_VERSION
         ) {
             sessions.revoke(session.id)
@@ -91,7 +95,11 @@ class SessionService(
         return session.memberId == memberId &&
             session.expiresAt.isAfter(clock.instant()) &&
             member.active &&
-            member.authVersion == session.authVersion
+            sessions.isCurrent(session)
+    }
+
+    fun revokeMember(memberId: Long) {
+        sessions.revokeMember(memberId, properties.sessionTimeToLive)
     }
 
     private fun invalid(): Nothing = throw BadCredentialsException("Invalid refresh token")

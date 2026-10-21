@@ -37,12 +37,18 @@ const router = createRouter({
           meta: { adminOnly: true },
         },
         // APV-01 배포 승인
-        { path: 'approvals', name: 'approval-list', component: ApprovalListView },
+        {
+          path: 'approvals',
+          name: 'approval-list',
+          component: ApprovalListView,
+          meta: { reviewOnly: true },
+        },
         // APV-02 승인 검토. 숫자만 받습니다.
         {
           path: 'approvals/:publishRequestId(\\d+)',
           name: 'approval-review',
           component: ApprovalReviewView,
+          meta: { reviewOnly: true },
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
         // DEP-01 확인용 배포(개발 배포 요청). 앱 목록이 아직 없어 앱마다 주소를 둡니다.
