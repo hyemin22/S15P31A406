@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 운영 EKS에 사용자 앱 배포 경로를 설치합니다(ADR 0014, 0015). 공유 인프라를 바꾸므로 사람이 확인한 뒤 실행합니다.
 # - AWS Load Balancer Controller, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
-# - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이)와 ALB Ingress를 적용합니다.
+# - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, ALB Ingress)는 Argo CD가 플랫폼 저장소의 master에서 반영하게 합니다.
 # - Argo CD가 배포 정의 저장소의 master 브랜치를 보게 하는 루트 Application을 만듭니다.
 # 여러 번 실행해도 결과가 같습니다. 순서와 앞뒤 작업(Terraform, DNS)은 infra/k8s/README.md에 있습니다.
 #
@@ -9,6 +9,7 @@
 #   --yes가 없으면 바꿀 내용을 보여 주고 끝납니다.
 # 필요한 것: kubectl, helm, terraform(infra/terraform/platform의 state를 읽을 수 있는 AWS 자격 증명)
 # 환경 변수: DEPLOY_REPO_URL(기본 gscode-deploy-manifests), DEPLOY_REPO_READ_USERNAME, DEPLOY_REPO_READ_TOKEN(운영용 Deploy Token, read_repository)
+#           PLATFORM_REPO_READ_USERNAME, PLATFORM_REPO_READ_TOKEN(플랫폼 저장소의 운영용 Deploy Token, read_repository)
 set -euo pipefail
 
 CONTEXT=
@@ -28,6 +29,8 @@ ENVOY_GATEWAY_CHART_VERSION=1.9.2
 ARGOCD_CHART_VERSION=10.10.5
 DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git}
 DEPLOY_REPO_BRANCH=master
+PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
+PLATFORM_REPO_BRANCH=master
 BASE_DOMAIN=gscode.co.kr
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -52,8 +55,9 @@ cat <<EOF
 컨텍스트          $CONTEXT ($CURRENT_CLUSTER)
 클러스터          $CLUSTER_NAME ($REGION, $VPC_ID)
 설치              aws-load-balancer-controller $LBC_CHART_VERSION, Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
-적용              infra/k8s/eks (Gateway, Nginx 정적 게이트웨이 → $STATIC_BUCKET_DOMAIN), ALB Ingress (인증서 $ACM_CERTIFICATE_ARN)
-Argo CD          $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH), 주소 *.$BASE_DOMAIN
+플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
+                  (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
+사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
 EOF
 if [ "$APPLY" != true ]; then
   echo
@@ -61,6 +65,7 @@ if [ "$APPLY" != true ]; then
   exit 0
 fi
 [ -n "${DEPLOY_REPO_READ_TOKEN:-}" ] || { echo "DEPLOY_REPO_READ_USERNAME, DEPLOY_REPO_READ_TOKEN(운영용 Deploy Token)이 필요합니다." >&2; exit 1; }
+[ -n "${PLATFORM_REPO_READ_TOKEN:-}" ] || { echo "PLATFORM_REPO_READ_USERNAME, PLATFORM_REPO_READ_TOKEN(플랫폼 저장소의 운영용 Deploy Token)이 필요합니다." >&2; exit 1; }
 
 # --- AWS Load Balancer Controller --------------------------------------------
 # IAM 역할과 서비스 계정 연결(Pod Identity)은 Terraform(eks.tf)이 만들었습니다. 서비스 계정 이름이 같아야 합니다.
@@ -81,21 +86,67 @@ $H repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
 $H upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" -n argocd --create-namespace \
   -f "$DIR/argocd-values.yaml" --wait --timeout 8m >/dev/null
 
-# --- Gateway, 정적 게이트웨이, ALB Ingress ------------------------------------------
-log "Gateway와 정적 게이트웨이 적용"
-$K create namespace gscode-gateway --dry-run=client -o yaml | $K apply -f - >/dev/null
-$K -n gscode-gateway create configmap static-gateway-env \
-  --from-literal=S3_ORIGIN="https://$STATIC_BUCKET_DOMAIN" \
-  --from-literal=S3_HOST="$STATIC_BUCKET_DOMAIN" \
-  --from-literal=S3_PATH_PREFIX= \
-  --from-literal=RESOLVER=kube-dns.kube-system.svc.cluster.local \
-  --dry-run=client -o yaml | $K apply -f - >/dev/null
-$K apply -k "$DIR" >/dev/null
-$K -n gscode-gateway rollout status deploy/static-gateway --timeout=180s >/dev/null
-$K -n gscode-gateway wait gateway/gscode --for=condition=Programmed --timeout=180s >/dev/null
+# --- 플랫폼 리소스(Gateway, 정적 게이트웨이, ALB Ingress) --------------------------------
+# Argo CD가 플랫폼 저장소의 infra/k8s/eks를 반영합니다. 매니페스트를 고치면 MR이 master에 병합될 때 반영됩니다.
+# 환경 값(S3 주소, ACM 인증서)은 Git에 두지 않고 이 Application의 kustomize 패치로 넣습니다.
+log "플랫폼 리소스를 Argo CD로 반영 ($PLATFORM_REPO_BRANCH)"
+cat <<EOF | $K apply -f - >/dev/null
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gscode-platform-repo
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: $PLATFORM_REPO_URL
+  username: $PLATFORM_REPO_READ_USERNAME
+  password: $PLATFORM_REPO_READ_TOKEN
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gscode-platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: $PLATFORM_REPO_URL
+    targetRevision: $PLATFORM_REPO_BRANCH
+    path: infra/k8s/eks
+    kustomize:
+      patches:
+        - target:
+            kind: ConfigMap
+            name: static-gateway-env
+          patch: |-
+            - op: replace
+              path: /data/S3_ORIGIN
+              value: https://$STATIC_BUCKET_DOMAIN
+            - op: replace
+              path: /data/S3_HOST
+              value: $STATIC_BUCKET_DOMAIN
+        - target:
+            kind: Ingress
+            name: gscode-gateway
+          patch: |-
+            - op: replace
+              path: /metadata/annotations/alb.ingress.kubernetes.io~1certificate-arn
+              value: $ACM_CERTIFICATE_ARN
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+for _ in $(seq 1 60); do
+  [ "$($K -n argocd get application gscode-platform -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null)" = Synced/Healthy ] && break
+  sleep 5
+done
+echo "플랫폼 Application: $($K -n argocd get application gscode-platform -o jsonpath='{.status.sync.status}/{.status.health.status}')"
 
-log "ALB Ingress 적용"
-sed "s|\${ACM_CERTIFICATE_ARN}|$ACM_CERTIFICATE_ARN|" "$DIR/ingress.yaml" | $K apply -f - >/dev/null
 ALB=
 for _ in $(seq 1 60); do
   ALB=$($K -n envoy-gateway-system get ingress gscode-gateway -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null)

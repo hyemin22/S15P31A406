@@ -1,13 +1,15 @@
-# 운영 EKS 오버레이. bootstrap.sh가 적용합니다(공유 인프라라 사람의 확인을 받은 뒤 실행).
+# 운영 EKS 오버레이. Argo CD Application(gscode-platform)이 플랫폼 저장소의 master에서 반영합니다(eks/bootstrap.sh가 등록).
 # - Envoy 프록시와 정적 게이트웨이를 플랫폼 노드 그룹(gscode.kr/zone=platform)에 둡니다.
 # - Envoy 프록시 Service 이름을 gscode-gateway로 고정해 ALB Ingress(ingress.yaml)가 가리킵니다.
-# - 정적 게이트웨이의 S3 주소(static-gateway-env ConfigMap)는 Terraform 출력(static_bucket_domain)으로 bootstrap.sh가 만듭니다.
+# - 환경 값(정적 게이트웨이의 S3 주소, ALB의 ACM 인증서)은 Git에 두지 않고 Application의 kustomize 패치로 넣습니다.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
   - ../platform
   - envoyproxy.yaml
+  - static-gateway-env.yaml
+  - ingress.yaml
 
 patches:
   - target:

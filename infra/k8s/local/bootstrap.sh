@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 로컬 통합(E2E) 테스트용 Docker Desktop Kubernetes를 준비합니다. 여러 번 실행해도 결과가 같습니다.
-# - Harbor(ECR 대신), Envoy Gateway, Argo CD를 Helm으로 설치하고, 플랫폼 공용 리소스(infra/k8s/local)를 적용합니다.
+# - Harbor(ECR 대신), Envoy Gateway, Argo CD를 Helm으로 설치하고, 플랫폼 공용 리소스(infra/k8s/local)는 Argo CD가 플랫폼 저장소에서 반영하게 합니다.
 # - 노드가 Harbor 이미지를 Docker Desktop 내장 미러 대신 Harbor에서 직접 받도록 containerd 설정을 넣습니다.
 # - Harbor에 사용자 앱 프로젝트(apps)와 Push용 로봇 계정을 만들고, 로봇 계정 값을 .env에 넣습니다(없을 때만).
 # 저장소 루트에서 실행합니다: bash infra/k8s/local/bootstrap.sh
@@ -142,8 +142,61 @@ if [ -z "$(env_value ARGOCD_TOKEN)" ]; then
 fi
 
 # --- 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이) ---------------------------------
-log "Gateway와 정적 게이트웨이 적용"
-$K apply -k "$DIR" >/dev/null
+# Argo CD가 플랫폼 저장소의 infra/k8s/local을 반영합니다(운영 EKS와 같은 방식). Argo CD는 원격 브랜치만 보므로,
+# 아직 push하지 않은 매니페스트를 시험할 때는 kubectl apply -k infra/k8s/local로 먼저 확인합니다(Argo CD가 다음 동기화에서 원격 내용으로 되돌림).
+# 저장소 읽기는 전용 Deploy Token(PLATFORM_REPO_READ_*)이 있으면 그것을, 없으면 GITLAB_TOKEN을 씁니다.
+PLATFORM_REPO_URL=$(env_value PLATFORM_REPO_URL); PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
+PLATFORM_REPO_BRANCH=$(env_value PLATFORM_REPO_BRANCH); PLATFORM_REPO_BRANCH=${PLATFORM_REPO_BRANCH:-develop}
+PLATFORM_REPO_READ_USERNAME=$(env_value PLATFORM_REPO_READ_USERNAME)
+PLATFORM_REPO_READ_TOKEN=$(env_value PLATFORM_REPO_READ_TOKEN)
+if [ -z "$PLATFORM_REPO_READ_TOKEN" ]; then
+  PLATFORM_REPO_READ_USERNAME=oauth2
+  PLATFORM_REPO_READ_TOKEN=$(env_value GITLAB_TOKEN)
+fi
+if [ -n "$PLATFORM_REPO_READ_TOKEN" ]; then
+  log "Gateway와 정적 게이트웨이를 Argo CD로 반영 ($PLATFORM_REPO_BRANCH)"
+  cat <<EOF | $K apply -f - >/dev/null
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gscode-platform-repo
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: $PLATFORM_REPO_URL
+  username: $PLATFORM_REPO_READ_USERNAME
+  password: $PLATFORM_REPO_READ_TOKEN
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gscode-platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: $PLATFORM_REPO_URL
+    targetRevision: $PLATFORM_REPO_BRANCH
+    path: infra/k8s/local
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+  for _ in $(seq 1 60); do
+    [ "$($K -n argocd get application gscode-platform -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null)" = Synced/Healthy ] && break
+    sleep 3
+  done
+  echo "플랫폼 Application: $($K -n argocd get application gscode-platform -o jsonpath='{.status.sync.status}/{.status.health.status}')"
+else
+  # GitLab 토큰이 없으면 Argo CD가 저장소를 읽을 수 없으므로 직접 적용합니다.
+  log "Gateway와 정적 게이트웨이 적용 (GitLab 토큰이 없어 직접 적용)"
+  $K apply -k "$DIR" >/dev/null
+fi
 $K -n gscode-gateway rollout status deploy/static-gateway --timeout=120s >/dev/null
 $K -n gscode-gateway wait gateway/gscode --for=condition=Programmed --timeout=120s >/dev/null
 
