@@ -20,7 +20,7 @@ export async function checkAccess(
   }
   if ((to.name === 'auth' || to.name === 'auth-callback') && session.info.value) {
     return {
-      name: session.info.value.roles.includes('ADMIN') ? 'user-management' : 'account',
+      name: session.info.value.roles.includes('ADMIN') ? 'user-management' : 'dashboard',
       replace: true,
     }
   }

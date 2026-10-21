@@ -100,7 +100,7 @@ DB와 Redis를 하나의 분산 트랜잭션으로 묶지 않습니다. Redis �
 배포 프론트 `deployment/frontend`의 `/admin/users`에서 실제 인증 서버 API를 호출합니다.
 HTTPS 로컬 실행과 `VITE_AUTH_BASE_URL` 설정은 [SSO 개발 가이드](auth-sso-development.md)를 따릅니다.
 
-- 로그인 완료 후 ADMIN은 사용자 관리로, 나머지 역할은 `/account` 본인 정보 화면으로 이동합니다. `/auth/callback`은 로그인 복원 후 이동하는 중간 경로입니다.
+- 로그인 완료 후 ADMIN은 사용자 관리로, 나머지 역할은 `/dashboard` 대시보드로 이동합니다. 본인 정보 화면(`/account`)은 헤더의 이름을 눌러 엽니다. `/auth/callback`은 로그인 복원 후 이동하는 중간 경로입니다.
 - 공유 세션이 Refresh 쿠키로 로그인을 복원합니다. Access JWT는 메모리에만 보관하고 업무 API에는 Bearer로 전달합니다. 미인증 사용자는 로그인 화면으로, 관리자 화면(`/admin/users`, `/admin/data-sources`)에 접근한 일반 사용자는 접근 제한 화면으로 이동합니다. 승인 목록·상세(`/approvals`, `/approvals/:publishRequestId`)는 REVIEWER·ADMIN만 접근하며 DEVELOPER는 주소를 직접 입력해도 접근 제한 화면으로 이동합니다. 화면 이용 중 역할이 바뀌면 동일한 제한을 다시 적용합니다.
 - 이름·사번 검색, 역할 필터, 10명 단위 페이지 이동, 다시 불러오기를 지원합니다. 이메일·사번·역할·활성 상태·등록일은 실제 API 값을 표시합니다. API에 없는 부서와 마지막 로그인 시각은 임의 생성하지 않습니다.
 - 역할 변경은 대상 계정과 변경 전후 역할을 확인한 뒤 적용합니다. 기존 로그인 종료를 안내하며 자신의 역할 변경은 비활성화합니다. 서버에서도 자기 변경·마지막 관리자 보호를 검증합니다.

@@ -20,6 +20,32 @@ interface GitLabClient {
         namespacePath: String?,
     ): GitLabProject
 
+    /**
+     * 이메일 주소로 저장소에 회원을 초대합니다. GitLab 계정이 있으면 바로 회원이 되고, 없으면 초대 메일이 갑니다.
+     * 이미 회원이거나 초대한 주소면 그대로 둡니다.
+     */
+    fun inviteMember(
+        projectPath: String,
+        email: String,
+        accessLevel: GitLabAccessLevel,
+    )
+
+    /** 브랜치를 [pushLevel] 이상이 push·merge할 수 있고 force push는 막도록 보호합니다. 이미 보호 중이면 이 설정으로 바꿉니다. */
+    fun protectBranch(
+        projectPath: String,
+        branch: String,
+        pushLevel: GitLabAccessLevel,
+    )
+
+    /** 저장소 표시 이름을 바꿉니다. 경로(주소)는 바꾸지 않습니다. */
+    fun renameProject(
+        projectPath: String,
+        name: String,
+    )
+
+    /** 저장소를 지웁니다. 이미 없으면 그대로 둡니다. */
+    fun deleteProject(projectPath: String)
+
     /** 브랜치와 각 브랜치의 최근 커밋입니다. 저장소가 없거나 접근할 수 없으면 null입니다. */
     fun listBranches(projectPath: String): List<GitLabBranch>?
 
@@ -28,6 +54,14 @@ interface GitLabClient {
         projectPath: String,
         ref: String,
     ): GitLabCommit?
+}
+
+/** GitLab 저장소 권한 단계입니다. [value]는 API의 access_level 값입니다. */
+enum class GitLabAccessLevel(
+    val value: Int,
+) {
+    DEVELOPER(30),
+    MAINTAINER(40),
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)

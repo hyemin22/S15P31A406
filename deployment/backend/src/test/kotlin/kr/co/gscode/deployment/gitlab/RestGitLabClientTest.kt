@@ -167,6 +167,69 @@ class RestGitLabClientTest {
         assertNull(client.listBranches("group/missing"))
     }
 
+    @Test
+    fun `이메일로 Developer 권한 초대를 보내고, 이미 회원이면 성공으로 본다`() {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/invitations"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(content().json("""{"email": "owner@example.com", "access_level": 30}""", true))
+            .andRespond(created("""{"status": "success"}"""))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/invitations"))
+            .andRespond(created("""{"status": "error", "message": {"owner@example.com": "Already a member"}}"""))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/invitations"))
+            .andRespond(created("""{"status": "error", "message": {"owner@example.com": "Invite email is invalid"}}"""))
+
+        repeat(2) { client.inviteMember("gscode-apps/oil-stock-1", "owner@example.com", GitLabAccessLevel.DEVELOPER) }
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("gscode-apps/oil-stock-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `기본 브랜치 보호를 지운 뒤 Developer도 push·merge하고 force push는 막도록 다시 만든다`() {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches/main"))
+            .andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(
+                content().json(
+                    """{"name": "main", "push_access_level": 30, "merge_access_level": 30, "allow_force_push": false}""",
+                    true,
+                ),
+            ).andRespond(created("""{"name": "main"}"""))
+
+        client.protectBranch("gscode-apps/oil-stock-1", "main", GitLabAccessLevel.DEVELOPER)
+
+        server.verify()
+    }
+
+    @Test
+    fun `저장소 이름만 바꾸고, 저장소를 지울 때 이미 없으면 성공으로 본다`() {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1"))
+            .andExpect(method(HttpMethod.PUT))
+            .andExpect(content().json("""{"name": "oil-admin"}""", true))
+            .andRespond(withSuccess(projectJson(43, "gscode-apps/oil-stock-1"), MediaType.APPLICATION_JSON))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1"))
+            .andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(HttpStatus.ACCEPTED))
+        server.expect(requestTo("$API/projects/gscode-apps%2Fgone")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(requestTo("$API/projects/gscode-apps%2Fdenied")).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        client.renameProject("gscode-apps/oil-stock-1", "oil-admin")
+        client.deleteProject("gscode-apps/oil-stock-1")
+        client.deleteProject("gscode-apps/gone")
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.deleteProject("gscode-apps/denied") }
+        server.verify()
+    }
+
     private fun assertErrorCode(
         expected: ErrorCode,
         block: () -> Unit,

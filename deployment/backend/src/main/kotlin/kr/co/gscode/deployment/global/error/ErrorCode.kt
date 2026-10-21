@@ -25,6 +25,7 @@ enum class ErrorCode(
     PROJECT_DOMAIN_DUPLICATED(HttpStatus.CONFLICT, "ERR-PROJ-04", "이미 사용 중인 도메인입니다."),
     DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-05", "요청한 데이터 소스를 찾을 수 없습니다."),
     PROJECT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "ERR-PROJ-06", "프로젝트는 1인당 최대 5개까지 등록할 수 있습니다."),
+    PROJECT_UNDER_REVIEW(HttpStatus.CONFLICT, "ERR-PROJ-07", "승인 대기 중인 공개 요청이 있어 삭제하거나 이관할 수 없습니다. 요청을 먼저 취소해 주세요."),
 
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),

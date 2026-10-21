@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.datasource
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -25,6 +26,7 @@ import kotlin.test.assertEquals
 class DataSourceApiTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
+    @Autowired private val gitLab: FakeGitLabClient,
 ) {
     private var adminId = 0L
     private var developerId = 0L
@@ -75,6 +77,8 @@ class DataSourceApiTest(
     fun `등록한 데이터 소스는 프로젝트 등록에서 고를 수 있다`() {
         val dataSourceId = createAndGetId(body())
         val templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'test/frontend') RETURNING template_id")
+        gitLab.reset()
+        gitLab.addProject("test/frontend")
 
         mockMvc
             .post("/api/v1/projects") {

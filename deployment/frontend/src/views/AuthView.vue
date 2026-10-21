@@ -113,7 +113,15 @@ async function logout() {
           <p class="mt-3 text-center text-xs text-muted-foreground">
             Microsoft 계정의 로그인 상태는 유지됩니다.
           </p>
-          <Button v-if="info.roles.includes('ADMIN')" as-child class="mt-4 w-full">
+          <Button as-child class="mt-4 w-full">
+            <RouterLink to="/dashboard">대시보드로 가기</RouterLink>
+          </Button>
+          <Button
+            v-if="info.roles.includes('ADMIN')"
+            as-child
+            variant="outline"
+            class="mt-2 w-full"
+          >
             <RouterLink to="/admin/users">사용자 · 역할 관리</RouterLink>
           </Button>
         </template>

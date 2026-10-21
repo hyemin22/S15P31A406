@@ -283,7 +283,7 @@ flowchart LR
 | Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
 | 배포 정의 저장소 (`gscode-deploy-manifests`) | GitLab | 앱별 release와 주소가 가리킬 release. 배포 플랫폼만 커밋합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | 사용자 앱 | EKS 서비스 영역 | 현업이 만들어 배포한 앱 (`{앱}.gscode.co.kr`) |
-| MCP 서버 | (미정) | AI 코딩 도구(Codex·Claude Code)가 개인 액세스 토큰으로 호출하는 도구 제공. 플랫폼 API를 호출합니다. |
+| MCP 서버 | 배포 백엔드 `/mcp` | AI 코딩 도구(Codex·Claude Code)가 Bearer 토큰으로 호출하는 도구 제공. 현업자 API마다 도구가 하나씩 있고, 도구는 같은 API를 호출합니다 ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)) |
 | 가드레일 저장소 (`development-guardrail/`) | GitLab | 표준 템플릿(`frontend`, `fullstack`), 정책 원본, AI 규칙 파일·스킬·Hook, 로컬 검사 코드, 개발 가이드 ([개발 가드레일 설계](guardrail-design.md)) |
 | 거버넌스 RAG | EKS 플랫폼 운영 영역 | GSC 데이터·보안 정책 질의응답. 문서 원본은 S3, 임베딩은 pgvector |
 | GitLab | 외부 (SSAFY) | 소스·가드레일 저장소. 프로젝트 등록 시 템플릿 저장소를 Fork |
@@ -331,7 +331,7 @@ flowchart LR
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
 - [x] ~~개발 / 공개 배포의 Namespace 구분 방식~~ → 앱마다 Namespace 하나에 개발·운영 release를 함께 둡니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
-- [ ] MCP 서버의 배포 위치와 모듈 구성
+- [x] MCP 서버의 배포 위치와 모듈 구성: 배포 백엔드의 `/mcp` ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md))
 
 ### 인증 세션 저장소 변경 (S15P31A406-28)
 

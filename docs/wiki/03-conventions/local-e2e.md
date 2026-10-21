@@ -191,8 +191,8 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 1. `.env`에서 `.env.example`의 "Jenkins 파이프라인(S15P31A406-52)" 묶음 주석을 풉니다(`IMAGE_REGISTRY=host.docker.internal:18084` 등). 레지스트리 계정(`IMAGE_REGISTRY_USERNAME`, `IMAGE_REGISTRY_PASSWORD`)은 `bootstrap.sh`가 Harbor 로봇 계정으로 채웁니다. 이 키들이 생기기 전에 로봇 계정을 만들었다면 `HARBOR_ROBOT_*` 값을 그대로 넣습니다. `GITLAB_CLONE_TOKEN=${GITLAB_TOKEN}`도 있어야 합니다.
 2. Jenkins를 다시 만듭니다(`docker compose up -d --build`). 바뀐 환경 변수는 컨테이너를 다시 만들어야 읽습니다.
 3. 배포 백엔드를 `e2e` 프로필로 띄웁니다(4절). `DEPLOY_REPO_*`, `ARGOCD_*`가 있어야 배포 정의를 커밋하고 DEP-06이 Argo CD를 봅니다.
-4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 템플릿 Fork(REPO-01)는 시드의 템플릿 저장소가 표준 템플릿을 담고 있을 때만 됩니다. 그 전에는 `development-guardrail/templates/fullstack`, `frontend`를 각자의 비공개 저장소에 올리고 연결(REPO-02)합니다.
-5. 프로젝트를 등록(PROJ-01)하고 저장소를 연결한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되면 끝납니다.
+4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 프로젝트를 등록하면 시드의 템플릿 저장소를 Fork하므로(ADR 0018), 시드의 템플릿 저장소가 표준 템플릿을 담고 있어야 Verify를 통과합니다. 기존 저장소 연결(REPO-02)은 없앴으므로, 다른 템플릿을 시험하려면 `template` 테이블의 `repo_url`을 그 저장소로 바꿉니다.
+5. 프로젝트를 등록(PROJ-04, 저장소가 함께 만들어짐)한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되면 끝납니다.
 6. 공개 배포 요청(DEP-02)과 승인(APR-03)을 하면 공개 주소가 열립니다.
 
 | 확인 (2026-10-21) | 결과 |
@@ -219,7 +219,7 @@ Jenkins의 실제 빌드(S15P31A406-52)가 생기기 전에는 샘플 스크립�
 bash infra/k8s/local/publish-sample.sh static --commit
 # 스크립트로: 컨테이너 앱(mendhak/http-https-echo)을 개발·공개 주소에 배포(--promote = 승격)
 bash infra/k8s/local/publish-sample.sh container --commit --promote
-# 앱 삭제 (플랫폼에는 아직 앱 삭제 기능이 없으므로 둘 다 스크립트로 지웁니다)
+# 스크립트로 올린 샘플 앱 삭제. 플랫폼으로 만든 앱은 앱 상세의 「앱 삭제」(PROJ-09)로 지웁니다
 bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 ```
 
@@ -347,23 +347,27 @@ UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 I
 ## 6. 수동 E2E 체크리스트
 
 배포 프론트(https://localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
+로컬 MCP(`http://localhost:8080/mcp`)는 Claude Code에 `claude mcp add --transport http gscode-local http://localhost:8080/mcp --header "Authorization: Bearer <토큰>"`으로 연결합니다. 토큰은 아래 Swagger와 같은 방법으로 복사하고, 15분마다 바뀌므로 401이 나면 다시 넣습니다. 개인 액세스 토큰이 생기면 그 키를 씁니다.
+
 Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Network 탭에서 `/api` 요청의 `Authorization` 헤더 값 중 "Bearer " 뒤를 복사합니다. 토큰은 15분마다 바뀌므로 401이 나면 다시 복사합니다.
 
 | # | 단계 | 호출 | 기대 결과 |
 | --- | --- | --- | --- |
-| 1 | 로그인 | 배포 프론트 `/login` → 로그인 | Microsoft 로그인 후 `/auth/callback`을 거쳐 `/account`에 이름·이메일과 `DEVELOPER`가 보임 |
+| 1 | 로그인 | 배포 프론트 `/login` → 로그인 | Microsoft 로그인 후 `/auth/callback`을 거쳐 `/dashboard`로 이동하고, 헤더에 이름과 `현업자`가 보임 |
 | 2 | 인증 확인 | 토큰 없이, 그리고 토큰을 넣고 `GET /api/v1/projects/domain-check?domain=<도메인>` | 토큰 없으면 401, 넣으면 200 |
-| 3 | 프로젝트 등록 | `POST /api/v1/projects` (템플릿·데이터 소스 ID는 시드 값) | 프로젝트 ID 반환 |
-| 4 | 저장소 Fork | `POST /api/v1/projects/{projectId}/repository/fork` | 테스트 그룹에 Fork 생성, `GET .../branches`에 기본 브랜치 |
+| 3 | 프로젝트 등록 | Claude Code에서 로컬 MCP를 연결하고(아래) 기획 스킬 또는 `create_project` 도구로 등록. 대시보드의 「새 앱 만들기」는 안내 창만 엶 | `GITLAB_FORK_NAMESPACE`에 `<도메인>-<생성일시>` 저장소가 생기고, 내 회사 메일로 Developer 초대가 옴. 대시보드에 앱이 보임 |
+| 4 | 저장소 권한 | GitLab에서 초대를 수락하고 저장소 설정 확인 | 내 권한이 Developer, 기본 브랜치에 Developer push·merge 허용, force push 막힘 |
 | 5 | 개발 배포 | 화면 `/projects/{projectId}/dev-deploy` 또는 `POST /api/v1/projects/{projectId}/deployments/dev` (`gitRef`) | 배포 ID 반환, Jenkins에 `apps/<도메인>-<ID>` Job 생성. 3에서 앱 타입을 템플릿에 맞게(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`) 등록해야 Verify를 통과합니다 |
 | 6 | 진행 상황 | `GET /api/v1/deployments/{deploymentId}/pipeline` | `QUEUED` → `IN_PROGRESS` → `SUCCEEDED`, 단계별 결과. 처음 빌드는 Gradle·npm 캐시를 채우느라 몇 분 걸림 |
 | 7 | 웹훅 반영 | `GET /api/v1/projects/{projectId}` | `developImageName`이 `gscode-local/apps/<앱 Job>@sha256:…` |
 | 8 | 공개 요청 | 화면 `/projects/{projectId}/publish` 또는 `POST /api/v1/projects/{projectId}/deployments/release` (`imageName`은 7의 값) | 공개 요청 ID 반환, 상태 `PENDING` |
 | 9 | 권한 확인 | `DEVELOPER`인 채로 `POST /api/v1/approvals/{publishRequestId}/approve` | 403 (ERR-COMMON-03) |
-| 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | `/account`에 `REVIEWER` 표시 |
-| 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING` |
+| 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | 헤더와 `/account`에 `승인자` 표시 |
+| 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING`. 앱 스토어(`/apps`)에 카드가 보임 |
 | 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/users`, `/admin/data-sources` | 사용자 목록·역할 변경, 데이터 소스 관리 화면 |
 | 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
+| 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
+| 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 지워짐. `app-{프로젝트 ID}` Namespace는 남음 |
 | 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
 
 - 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).

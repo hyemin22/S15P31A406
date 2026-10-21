@@ -3,8 +3,13 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import AuthView from '@/views/AuthView.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
+import AppDetailView from '@/views/AppDetailView.vue'
+import AppStoreView from '@/views/AppStoreView.vue'
+import DashboardView from '@/views/DashboardView.vue'
 import DataSourceAdminView from '@/views/DataSourceAdminView.vue'
 import DevDeployView from '@/views/DevDeployView.vue'
+import ProjectRepositoryView from '@/views/ProjectRepositoryView.vue'
+import ProjectTransferView from '@/views/ProjectTransferView.vue'
 import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
 import UserManagementView from '@/views/UserManagementView.vue'
@@ -38,6 +43,25 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: '', redirect: { name: 'auth' } },
+        // HOME 대시보드. 내가 담당한 앱과 다음 할 일
+        { path: 'dashboard', name: 'dashboard', component: DashboardView },
+        // STORE-01 앱 스토어. 운영 중인 앱만 보여 줍니다.
+        { path: 'apps', name: 'app-store', component: AppStoreView },
+        // STORE-02 앱 상세
+        {
+          path: 'apps/:projectId(\\d+)',
+          name: 'app-detail',
+          component: AppDetailView,
+          props: (route) => ({ projectId: Number(route.params.projectId) }),
+        },
+        // PRJ-02 새 앱 만들기는 포털에 두지 않고 Codex · Claude Code의 기획 스킬(MCP create_project)로 합니다.
+        // PRJ-02b 저장소와 Codex 시작 안내. 저장소 없이 등록된 예전 프로젝트는 여기서 저장소를 만듭니다.
+        {
+          path: 'projects/:projectId(\\d+)/repository',
+          name: 'project-repository',
+          component: ProjectRepositoryView,
+          props: (route) => ({ projectId: Number(route.params.projectId) }),
+        },
         {
           path: 'admin/users',
           name: 'user-management',
@@ -59,7 +83,14 @@ const router = createRouter({
           meta: { reviewOnly: true },
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
-        // DEP-01 확인용 배포(개발 배포 요청). 앱 목록이 아직 없어 앱마다 주소를 둡니다.
+        // PROJ-10 프로젝트 이관. 저장소만 두고 새 이름·서비스 주소·배포 방식의 프로젝트로 옮깁니다.
+        {
+          path: 'projects/:projectId(\\d+)/transfer',
+          name: 'project-transfer',
+          component: ProjectTransferView,
+          props: (route) => ({ projectId: Number(route.params.projectId) }),
+        },
+        // DEP-01 확인용 배포(개발 배포 요청). 대시보드와 앱 상세에서 앱마다 들어옵니다.
         {
           path: 'projects/:projectId(\\d+)/dev-deploy',
           name: 'dev-deploy',

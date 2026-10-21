@@ -11,6 +11,7 @@ import kr.co.gscode.deployment.approval.service.ApprovalService
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.global.response.PageResponse
+import kr.co.gscode.deployment.mcp.McpExcluded
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import org.springframework.web.bind.annotation.GetMapping
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
+@McpExcluded("승인자·관리자 전용 API입니다(APR-01~05). 현업자는 부를 수 없고, 본인 요청은 승인할 수 없습니다.")
 @RestController
 @RequestMapping("/api/v1/approvals")
 class ApprovalController(

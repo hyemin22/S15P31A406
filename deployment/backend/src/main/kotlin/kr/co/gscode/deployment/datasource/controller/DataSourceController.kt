@@ -6,6 +6,8 @@ import kr.co.gscode.deployment.datasource.dto.DataSourceResponse
 import kr.co.gscode.deployment.datasource.service.DataSourceService
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
+import kr.co.gscode.deployment.mcp.McpApi
+import kr.co.gscode.deployment.mcp.McpExcluded
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -24,6 +26,12 @@ class DataSourceController(
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /** DS-01 데이터 소스 목록. 프로젝트 등록·공개 요청 화면의 선택 목록입니다. */
+    @McpApi(
+        name = "list_data_sources",
+        apiId = "DS-01",
+        description = "관리자가 등록한 데이터 소스(Athena 테이블, 공용 PostgreSQL, 오브젝트 스토리지)와 세부 권한을 봅니다. 공개 요청에서 쓸 데이터를 고를 때 씁니다.",
+        readOnly = true,
+    )
     @GetMapping
     fun list(): ApiResponse<List<DataSourceResponse>> {
         currentMemberProvider.currentMemberId()
@@ -32,6 +40,7 @@ class DataSourceController(
 }
 
 /** 관리자 전용 데이터 소스 관리입니다. local이 아닌 환경은 보안 설정에서도 관리자 경로를 관리자에게만 엽니다. */
+@McpExcluded("관리자 전용 API입니다(DS-02~04). 현업자는 부를 수 없습니다.")
 @RestController
 @RequestMapping("/api/v1/admin/data-sources")
 class AdminDataSourceController(
