@@ -185,6 +185,7 @@ flowchart TB
 
 - 노드: AL2023 ARM64 AMI, 루트 볼륨 gp3 50GB(암호화)
 - 노드 라벨 `gscode.kr/zone=platform` / `gscode.kr/zone=service`로 워크로드를 나눕니다.
+- API 엔드포인트는 `cluster_endpoint_public_access_cidrs`에 넣은 IP에서만 받습니다. 팀원 IP를 더하는 방법과 이유는 [AWS 인프라 구축 매뉴얼 14절](../../docs/wiki/03-conventions/aws-infra-setup.md#14-ip-접근-제한)에 있습니다.
 
 ### 4. 데이터·이미지·파일 (`rds.tf`, `ecr.tf`, `s3.tf`)
 

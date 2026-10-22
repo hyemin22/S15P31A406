@@ -7,6 +7,8 @@
 | [개발 환경](dev-environment.md) | 팀 공통 버전(Node, npm 등), 의존성 설치 방법, 로컬 세팅 |
 | [로컬 통합 테스트](local-e2e.md) | 인증·배포·운영을 함께 띄워 실제 로그인부터 배포 승인까지 확인하는 방법 |
 | [로컬 Kubernetes와 Harbor 연결](local-k8s-harbor.md) | Docker Desktop Kubernetes가 Harbor 이미지를 받게 한 방법, 실험 기록, 확인 스크립트 |
+| [AWS 인프라 구축 매뉴얼](aws-infra-setup.md) | Terraform으로 AWS 계정 자원을 만들고 EKS 배포 경로·Jenkins·배포 플랫폼 연결까지 하는 순서, 단계별 키와 값 |
+| [AWS 인프라 첫 설치 트러블슈팅 기록](aws-infra-troubleshooting.md) | 첫 운영 설치에서 막힌 곳(EKS 매니페스트, 노드 pod 한도, Docker와 ufw, Ansible 등)의 원인과 조치 |
 
 컨벤션은 사람과 AI 코딩 에이전트에 똑같이 적용됩니다. 요약본은 루트의 [`AGENTS.md`](../../../AGENTS.md)에 있습니다.
 가능한 규칙은 문서보다 도구(ktlint, ESLint, Prettier, `.editorconfig`)로 강제합니다.
