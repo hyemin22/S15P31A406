@@ -206,19 +206,19 @@
 
 **\*\*목적:\*\*** 프로젝트 또는 신규 기획에 적용되는 **\*\*승인된 정책 목록\*\***&#xC744; 조회한다.
 
+실제 도구는 API RULE-01(\`get_rules\`)·RULE-02(\`get_rule\`)에서 만들어지며, 입력·응답 필드 이름은 API 명세(\`docs/wiki/02-architecture/api-spec.md\` 「개발 규칙 조회 구현 계약」)의 camelCase(\`projectType\`, \`policySetVersion\` 등)를 따른다. 이 문서의 snake_case 이름은 Mock 기준이다.
+
 
 
 **\*\*입력(제안)\*\***
 
-\- \`project_id\` (조건부 필수): 등록된 프로젝트에서 사용.
-
-\- \`project_type\` (조건부 필수): 아직 프로젝트 ID가 없는 신규 기획에서 사용.
+\- \`project_type\` (필수): \`frontend\` 또는 \`fullstack\`. 기획 중에는 기획 스킬이 정한 앱 형태를, 프로젝트를 만든 뒤에는 \`gscode.yaml\`의 \`type\`을 넣는다.
 
 \- \`policy_set_version\` (선택): 서버가 허용하는 정책 세트 버전의 명시적 조회 요청.
 
 
 
-\`project_id\` 또는 \`project_type\` 중 적어도 하나가 필요하다. 기존 프로젝트에서 둘 다 전달되면 중앙에 등록된 유형이 기준이며 불일치는 오류로 처리한다.
+\`project_id\`는 받지 않는다. 기획 중에는 프로젝트 ID가 없고, 프로젝트를 만든 뒤에도 사용자 저장소에는 ID가 아니라 앱 형태(\`gscode.yaml\`의 \`type\`)만 있기 때문이다.
 
 
 
@@ -240,7 +240,7 @@
 
 
 
-**\*\*오류:\*\*** \`FORBIDDEN\`, \`UNAVAILABLE\`, \`VERSION_UNSUPPORTED\`, \`PROJECT_TYPE_MISMATCH\`.
+**\*\*오류:\*\*** \`FORBIDDEN\`, \`UNAVAILABLE\`, \`VERSION_UNSUPPORTED\`.
 
 
 
@@ -285,6 +285,8 @@
 \- AI는 \`text\`를 인용할 수 있지만, \`summary\`를 정확한 원문으로 꾸며 인용해서는 안 된다.
 
 \- \`auto_fix_allowed\`는 AI 행동 지침이며 실제 정책 준수는 Validator와 CI에서 강제한다.
+
+\- 규칙 문장, 이유, 지키는 예시, 고치는 방법만 반환하고 **\*\*탐지 방법(정규식, 검사 대상 파일, 기준값)은 반환하지 않는다\*\***. 목표는 검사 통과가 아니라 표준 준수이며, 탐지 방법을 알면 AI가 검사를 피하는 코드를 쓸 수 있기 때문이다.
 
 
 
