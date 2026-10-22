@@ -39,6 +39,13 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         log.warn("[가짜 배포 플랫폼] 실행 정지·재개를 요청했지만 실제로 바꾸지 않습니다. projectId={}, env={}, running={}", projectId, env, running)
     }
 
+    override fun deleteResources(
+        projectId: Long,
+        env: AppEnv,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 자원 제거를 요청했지만 실제로 지우지 않습니다. projectId={}, env={}", projectId, env)
+    }
+
     override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> =
         serving.filterKeys { it.first == projectId }.mapKeys { it.key.second }
 }
