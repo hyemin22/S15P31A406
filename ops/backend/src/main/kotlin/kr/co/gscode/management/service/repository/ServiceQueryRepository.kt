@@ -1,0 +1,166 @@
+package kr.co.gscode.management.service.repository
+
+import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.app.domain.AppType
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.health.domain.HealthState
+import kr.co.gscode.management.service.domain.HealthCounts
+import kr.co.gscode.management.service.domain.ServiceFilter
+import kr.co.gscode.management.service.domain.ServiceRow
+import kr.co.gscode.management.service.domain.ServiceSort
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import java.sql.ResultSet
+import java.time.LocalDate
+import java.time.OffsetDateTime
+
+/**
+ * 운영 현황 요약(OPS-09)과 앱 목록(OPS-01)의 조회입니다(기능 명세서 9.1.1·9.1.2).
+ * 비활성·심사 중은 정리(B)의 DB 함수 `ops_app_lifecycle`로, 앱 단위 헬스는 `ops_app_health`로 SQL에서 거르고 셉니다.
+ * 그래서 카드 숫자와 같은 조건의 목록 건수가 일치합니다.
+ */
+@Repository
+class ServiceQueryRepository(
+    private val jdbcClient: JdbcClient,
+) {
+    /**
+     * 가동·비활성 앱 중 앱 단위 헬스가 장애·확인 불가인 앱 수를 센다(장애 카드).
+     *
+     * @return 장애·확인 불가 앱 수
+     */
+    fun countHealth(): HealthCounts =
+        jdbcClient
+            .sql(
+                """
+                SELECT count(*) FILTER (WHERE h.app_health = 'UNHEALTHY') AS unhealthy,
+                       count(*) FILTER (WHERE h.app_health = 'UNKNOWN') AS unknown
+                FROM (SELECT ops_app_health(app_id) AS app_health FROM app WHERE status IN ('DEVELOPING', 'OPERATING')) h
+                """.trimIndent(),
+            ).query { rs, _ -> HealthCounts(rs.getInt("unhealthy"), rs.getInt("unknown")) }
+            .single()
+
+    /**
+     * 필터에 맞는 앱을 한 페이지 조회한다.
+     *
+     * @param today KST 기준 오늘(비활성 판정)
+     * @param offset 건너뛸 행 수
+     * @param limit 가져올 행 수
+     * @return 정렬한 앱 행
+     */
+    fun findPage(
+        filter: ServiceFilter,
+        today: LocalDate,
+        offset: Int,
+        limit: Int,
+    ): List<ServiceRow> {
+        val (where, params) = whereOf(filter)
+        return jdbcClient
+            .sql(
+                """
+                $BASE
+                SELECT b.*, m.member_id, m.name AS owner_name, m.employee_no, m.status::text AS owner_status
+                FROM base b
+                JOIN member m ON m.member_id = b.owner_id
+                WHERE $where
+                ORDER BY ${orderOf(filter.sort)}
+                LIMIT :limit OFFSET :offset
+                """.trimIndent(),
+            ).params(params + mapOf("today" to today, "limit" to limit, "offset" to offset))
+            .query { rs, _ -> rs.toRow() }
+            .list()
+    }
+
+    /**
+     * 필터에 맞는 앱 수를 센다.
+     *
+     * @param today KST 기준 오늘(비활성 판정)
+     * @return 앱 수
+     */
+    fun count(
+        filter: ServiceFilter,
+        today: LocalDate,
+    ): Long {
+        val (where, params) = whereOf(filter)
+        return jdbcClient
+            .sql("$BASE SELECT count(*) FROM base b WHERE $where")
+            .params(params + mapOf("today" to today))
+            .query(Long::class.java)
+            .single()
+    }
+
+    private fun whereOf(filter: ServiceFilter): Pair<String, Map<String, Any>> {
+        val conditions = mutableListOf<String>()
+        val params = mutableMapOf<String, Any>()
+        if (filter.statuses == null) {
+            conditions += "b.status <> 'DISPOSED'"
+        } else {
+            conditions += "b.status IN (:statuses)"
+            params["statuses"] = filter.statuses.map { it.name }
+        }
+        filter.types?.let {
+            conditions += "b.type IN (:types)"
+            params["types"] = it.map(AppType::name)
+        }
+        filter.reviewing?.let { conditions += if (it) "b.reviewing" else "NOT b.reviewing" }
+        filter.inactive?.let { conditions += if (it) "b.inactive" else "NOT b.inactive" }
+        filter.health?.let {
+            conditions += "b.app_health = :health"
+            params["health"] = it.name
+        }
+        filter.ownerId?.let {
+            conditions += "b.owner_id = :ownerId"
+            params["ownerId"] = it
+        }
+        filter.keyword?.takeIf { it.isNotBlank() }?.let {
+            conditions += "strpos(lower(b.name), lower(:keyword)) > 0"
+            params["keyword"] = it.trim()
+        }
+        return conditions.joinToString(" AND ") to params
+    }
+
+    private fun orderOf(sort: ServiceSort): String =
+        when (sort) {
+            ServiceSort.LAST_ACCESSED_AT -> "b.last_accessed_at ASC NULLS FIRST, b.app_id"
+            ServiceSort.NAME -> "b.name, b.app_id"
+        }
+
+    private fun ResultSet.toRow(): ServiceRow =
+        ServiceRow(
+            appId = getLong("app_id"),
+            name = getString("name"),
+            type = AppType.valueOf(getString("type")),
+            status = AppStatus.valueOf(getString("status")),
+            environments =
+                listOfNotNull(
+                    AppEnv.PROD.takeIf { getString("deploy_image_name") != null },
+                    AppEnv.DEV.takeIf {
+                        getString("develop_image_name") !=
+                            null
+                    },
+                ),
+            lastAccessedAt = getObject("last_accessed_at", OffsetDateTime::class.java),
+            owner =
+                ServiceRow.Owner(
+                    memberId = getLong("member_id"),
+                    name = getString("owner_name"),
+                    employeeNo = getString("employee_no"),
+                    retired = getString("owner_status") == "INACTIVE",
+                ),
+            appHealth = HealthState.valueOf(getString("app_health")),
+            healthChecked = getBoolean("health_checked"),
+        )
+
+    private companion object {
+        /** 앱마다 파생 상태와 앱 단위 헬스를 붙인 기본 행. 필터는 이 행 위에서 겁니다. */
+        val BASE =
+            """
+            WITH base AS (
+              SELECT a.app_id, a.name, a.type::text AS type, a.status::text AS status, a.develop_image_name, a.deploy_image_name,
+                     a.last_accessed_at, a.owner_id, l.reviewing, l.inactive,
+                     ops_app_health(a.app_id) AS app_health, ops_app_health_checked(a.app_id) AS health_checked
+              FROM ops_app_lifecycle(:today) l
+              JOIN app a ON a.app_id = l.app_id
+            )
+            """.trimIndent()
+    }
+}
