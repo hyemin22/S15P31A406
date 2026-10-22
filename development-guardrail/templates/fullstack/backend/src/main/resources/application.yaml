@@ -18,3 +18,9 @@ management:
       # 헬스체크 응답에는 상태(UP/DOWN)만 담습니다.
       show-details: never
       show-components: never
+  metrics:
+    tags:
+      # 앱 주소로 수집하면 요청마다 다른 pod가 응답하므로, pod별로 나눠 합칠 수 있게 pod 이름을 붙입니다.
+      # 쿠버네티스가 HOSTNAME에 pod 이름을 넣고, HOSTNAME이 없는 로컬에서는 local입니다.
+      # 공통 태그는 pod 하나만 둡니다(가드레일 규칙 G-06).
+      pod: ${HOSTNAME:local}

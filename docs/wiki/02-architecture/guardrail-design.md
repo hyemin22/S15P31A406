@@ -348,7 +348,8 @@ Envoy Gateway ── 요청마다 인증 서버에 확인 (로그인 안 했으�
 | 정적 앱 | 정적 앱 (`type: frontend`) | 헬스체크와 지표 수집을 하지 않습니다(S15P31A406-173, 10.21 결정). |
 
 - 운영 관리의 헬스체크와 Prometheus는 앱 주소의 `/actuator/health`, `/actuator/prometheus`를 서비스 토큰으로 부릅니다. 그래서 두 경로를 지우거나 바꾸면 운영 화면에 상태와 지표가 나오지 않습니다(G-06).
-- 운영 화면은 `http_server_requests_seconds_count`(TPS, 평균 응답 시간), `process_cpu_usage`, `system_cpu_count`(CPU), `jvm_memory_used_bytes`(메모리) 같은 Micrometer 기본 지표 이름과 공통 태그(`management.metrics.tags`)로 앱을 구분해 계산합니다. 지표 이름이나 공통 태그를 바꾸면 값이 비거나 다른 앱과 섞이므로 바꾸지 않습니다(G-06).
+- 운영 화면은 `http_server_requests_seconds_count`(TPS, 평균 응답 시간), `process_cpu_usage`, `system_cpu_count`(CPU), `jvm_memory_used_bytes`(메모리) 같은 Micrometer 기본 지표 이름으로 계산합니다. 지표 이름을 바꾸거나 지표를 끄면 값이 비므로 바꾸지 않습니다(G-06).
+- 앱 주소로 수집하면 레플리카가 여럿일 때 요청마다 다른 pod가 응답해 누적값이 섞입니다. 그래서 모든 지표에 pod 이름을 공통 태그로 붙여(`management.metrics.tags.pod: ${HOSTNAME:local}`) pod별로 나눠 합칩니다. 쿠버네티스가 `HOSTNAME`에 pod 이름을 넣고, `HOSTNAME`이 없는 로컬(Windows 등)에서는 `local`이 됩니다. 공통 태그는 모든 지표에 붙어 지표 수를 늘리므로 `pod` 하나만 둡니다(G-06). 직접 만든 지표의 태그는 제한하지 않습니다.
 - 헬스체크 응답에는 상태(`UP`/`DOWN`)만 담고, 세부 항목(`show-details`, `show-components`)은 보여 주지 않습니다.
 - `fullstack` 템플릿은 `micrometer-registry-prometheus`를 의존성으로 두고, `application.yaml`에서 `health`와 `prometheus` 두 Actuator 엔드포인트만 엽니다. 템플릿 테스트(`HealthCheckTest`, `MetricsTest`)가 두 경로의 응답, 운영 화면이 쓰는 지표 4종, 다른 Actuator 엔드포인트가 닫혀 있는지를 확인합니다.
 - 정적 앱에는 Nginx `/health`, `health.json` 같은 파일, Actuator를 요구하지 않습니다.
@@ -417,7 +418,7 @@ DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원�
 | G-03 | common | 로그인을 직접 만들지 않고 게이트웨이나 공통 모듈을 쓴다. | 인증 게이트웨이 |
 | G-04 | common | 표준 디렉터리 구조와 보호 파일을 바꾸지 않고, 표준 밖의 언어나 프레임워크를 들이지 않는다(프론트엔드 TypeScript, 백엔드 Kotlin). | CI 템플릿 형식 검사 |
 | G-05 | common | 테스트를 통과하고, 테스트를 지우거나 건너뛰게 만들지 않는다. | CI 테스트, 무결성 검사 |
-| G-06 | backend | 헬스체크 `/actuator/health`와 지표 `/actuator/prometheus`를 제공한다. 두 경로를 지우거나 바꾸지 않고, 지표 이름과 공통 태그(`management.metrics.tags`)를 바꾸지 않는다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). | CI 체크리스트 |
+| G-06 | backend | 운영 관리가 쓰는 헬스체크·지표 설정을 유지한다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). ① `/actuator/health`와 `/actuator/prometheus`를 지우거나 경로를 바꾸지 않는다. ② 헬스체크 응답에는 상태 값만 담고, 두 경로 외의 Actuator 엔드포인트는 열지 않는다. ③ 지표 이름을 바꾸거나 운영 화면이 쓰는 지표를 끄지 않는다. ④ 공통 태그(`management.metrics.tags`)는 `pod` 하나만 두고, 지우거나 다른 공통 태그를 더하지 않는다. | CI 체크리스트 (앱을 띄워 두 경로 응답, 지표 4종, `pod` 태그 확인), 설정 파일 정적 검사(④) |
 | G-07 | common | Critical·High 취약점이 있는 의존성을 쓰지 않는다. | Trivy |
 | G-08 | frontend, backend | Lint를 통과한다. | ESLint, ktlint |
 | G-09 | frontend | API 주소를 코드에 하드코딩하지 않는다. | 판정 방법 미정 |
@@ -517,7 +518,9 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 ## Backend
 - All APIs must follow REST conventions.
 - Provide /actuator/health and /actuator/prometheus. Never remove them or change their paths.
-- Never rename metrics or change common metric tags (management.metrics.tags).
+- Health responses show status only. Do not expose other actuator endpoints.
+- Never rename or disable metrics.
+- Keep management.metrics.tags.pod as the only common tag. Do not remove it or add other common tags.
 
 ## Database
 - Database credentials must not be committed.
@@ -546,6 +549,7 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 | 배포 스킬 `gscode-deploy`를 템플릿에 넣기 | 플러그인에 넣는다. (10.17) | MCP 연결 없이는 동작하지 않는 스킬이라 MCP 연결과 함께 설치되어야 합니다. |
 | 스킬을 `agents/skills/` 또는 `planning/`(Notion)에 두기 | `plugins/gscode/skills/`에 둔다. (10.17) | Claude Code와 Codex 플러그인이 모두 스킬을 `skills/<이름>/SKILL.md`에서 찾습니다. |
 | G-06은 헬스체크 엔드포인트만 요구 | `/actuator/prometheus`도 요구하고, 두 경로와 지표 이름, 공통 태그를 바꾸지 못하게 한다. (10.22) | 운영 관리의 헬스체크와 Prometheus가 두 경로를 서비스 토큰으로 부르고, 운영 화면이 이 지표로 TPS, 응답 시간, CPU, 메모리를 보여 주기로 했습니다. |
+| 공통 태그는 정하지 않고 바꾸지만 못하게 한다 (10.22) | 공통 태그를 `pod` 하나로 정하고, 지우거나 다른 공통 태그를 더하지 못하게 한다. G-06을 네 항목으로 나눠 적는다. (10.22, S15P31A406-188) | 앱 주소로 수집하면 요청마다 다른 pod가 응답해 숫자가 섞이므로 pod별로 나눠 합쳐야 합니다. 공통 태그는 모든 지표에 붙어 지표 수를 늘립니다. |
 
 ## 미결 사항
 

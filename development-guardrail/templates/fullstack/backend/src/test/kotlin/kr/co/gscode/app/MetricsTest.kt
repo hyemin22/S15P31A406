@@ -10,7 +10,8 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 
 // 테스트는 기본으로 지표 내보내기를 끄므로 @AutoConfigureMetrics로 켭니다.
-@SpringBootTest
+// 쿠버네티스가 넣는 pod 이름 대신 HOSTNAME=test-pod로 띄웁니다.
+@SpringBootTest(properties = ["HOSTNAME=test-pod"])
 @AutoConfigureMockMvc
 @AutoConfigureMetrics
 class MetricsTest(
@@ -31,6 +32,16 @@ class MetricsTest(
                     string(containsString("system_cpu_count"))
                     string(containsString("jvm_memory_used_bytes"))
                 }
+            }
+    }
+
+    @Test
+    fun `모든 지표에 pod 이름 태그를 붙인다`() {
+        mockMvc
+            .get("/actuator/prometheus")
+            .andExpect {
+                status { isOk() }
+                content { string(containsString("process_cpu_usage{pod=\"test-pod\"}")) }
             }
     }
 }
