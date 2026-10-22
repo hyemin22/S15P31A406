@@ -8,10 +8,17 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.time.Duration
 
-/** 백엔드의 `/actuator/health`를 불러 정상인지 확인합니다(기능 명세서 9.1.4, 템플릿 규칙 G-06). */
+/**
+ * 백엔드의 `/actuator/health`를 불러 정상인지 확인합니다(기능 명세서 9.1.4, 템플릿 규칙 G-06).
+ * 헬스체크 토큰이 있으면 `Authorization: Bearer`로 붙여, 앱 URL 인증을 이 경로만 통과합니다(S15P31A406-173).
+ */
 @Component
-class ActuatorHealthProbe {
+class ActuatorHealthProbe(
+    properties: HealthCheckProperties,
+) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    private val token = properties.checkToken.trim()
 
     private val restClient =
         RestClient
@@ -33,6 +40,7 @@ class ActuatorHealthProbe {
             restClient
                 .get()
                 .uri(URI.create(url))
+                .headers { if (token.isNotEmpty()) it.setBearerAuth(token) }
                 .retrieve()
                 .body(Map::class.java)
                 ?.get("status") == "UP"
