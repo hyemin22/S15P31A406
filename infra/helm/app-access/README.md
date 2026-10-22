@@ -3,6 +3,8 @@
 S15P31A406-146. 배포 산출물의 Service 위에 개발 또는 공개 주소와 외부 인증 정책을 붙입니다.
 앱 Deployment·S3 서빙·Argo CD release 생성은 147번에서 연결합니다.
 
+S15P31A406-173에서는 Authorization을 외부 인증 서버에 전달합니다. 로그인 쿠키가 없는 모니터링 호출은 호출자별 서비스 토큰으로 정확한 `GET /actuator/health` 또는 `GET /actuator/prometheus`만 허용하며 쿼리·다른 메서드는 차단합니다. 개발·공개 주소에 같은 정책을 적용하고 인증 없는 actuator 라우트를 추가하지 않습니다. 앱으로는 정리된 Cookie·Authorization·회원 ID를 전달합니다. 토큰 생성 주체와 Secret 주입·교체는 [인증 서버 README](../../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
+
 ## 사전 조건
 
 - Envoy Gateway 1.9.2와 대응 Gateway API·SecurityPolicy·BackendTrafficPolicy CRD를 사용합니다. HTTP extAuth의 `statusOnError`와 응답 교체의 `source: Local`이 필요합니다.
@@ -42,7 +44,7 @@ Node 24·Docker·Helm이 있는 환경에서 저장소 루트에서 실행합니
 node --test infra/helm/app-access/tests/verify.mjs
 ```
 
-이 테스트는 전용 Envoy 1.39.1 컨테이너를 만들고 종료 시 제거합니다. 렌더링된 정책과 HTML로 인증 허용·403·인증 5xx·인증 연결 실패·앱 자체 503을 검증하며, 공유 Kubernetes 리소스나 기존 컨테이너는 변경하지 않습니다. Gateway 컨트롤러의 CRD 검증·정책 부착은 실제 클러스터 검증 대상으로 남습니다.
+이 테스트는 전용 Envoy 1.39.1 컨테이너를 만들고 종료 시 제거합니다. 개발·공개 정책의 Authorization 전달·정리 설정과 실제 프록시의 헤더 덮어쓰기, 인증 허용·403·인증 5xx·인증 연결 실패·앱 자체 503을 검증하며, 공유 Kubernetes 리소스나 기존 컨테이너는 변경하지 않습니다. 토큰별 경로·메서드 검증은 인증 서버의 AppServiceTokenTests와 AppAccessIntegrationTests에서 수행합니다. Gateway 컨트롤러의 CRD 검증·정책 부착은 실제 클러스터 검증 대상으로 남습니다.
 
 ## 적용 전 확인
 

@@ -16,9 +16,9 @@ const docker = process.env.DOCKER_BINARY || 'docker'
 const image = 'envoyproxy/envoy:distroless-v1.39.1'
 const command = (binary, args) =>
   execFileSync(binary, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, windowsHide: true })
-const render = (origin) =>
+const render = (origin, environment = 'development') =>
   command(helm, ['template', 'verification', chart, '--set', 'domain=sales', '--set', 'backend.name=app',
-    '--set-string', 'platformOrigin=' + origin])
+    '--set-string', 'platformOrigin=' + origin, '--set', 'environment=' + environment])
 const document = (yaml, kind) => {
   const result = yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ' + kind + '\n'))
   assert.ok(result, kind + ' 리소스가 필요합니다')
@@ -32,6 +32,14 @@ const setting = (yaml, name) => {
 // 정해진 차트 출력에서 필요한 값만 읽습니다. 임의 YAML 파서를 구현하지 않습니다.
 function configuration(yaml, port) {
   const security = document(yaml, 'SecurityPolicy')
+  const headers = (name) => setting(security, name).slice(1, -1).split(',').map((value) => value.trim())
+  const requestHeaders = headers('headersToExtAuth')
+  const backendHeaders = headers('headersToBackend')
+  assert.match(security, /name: verification-content/)
+  assert.ok(requestHeaders.includes('Authorization'), '서비스 토큰은 인증 서버에 전달해야 합니다')
+  for (const name of ['Cookie', 'Authorization', 'X-GSCode-Member-Id']) {
+    assert.ok(backendHeaders.includes(name), name + '은 인증 서버의 정리된 값으로 덮어써야 합니다')
+  }
   const policy = document(yaml, 'BackendTrafficPolicy')
   const configMap = document(yaml, 'ConfigMap')
   assert.equal(setting(security, 'failOpen'), 'false')
@@ -45,7 +53,7 @@ function configuration(yaml, port) {
   assert.ok(bodyBlock, '자체 포함 503 HTML이 필요합니다')
   const body = bodyBlock.split('\n').map((line) => line.replace(/^    /, '')).join('\n').trim()
   assert.ok(!body.includes('__GSCODE_'), '생성물 placeholder가 남아 있습니다')
-  const headers = [...policy.matchAll(/- name: ([A-Za-z-]+)\r?\n\s+value: (.+)/g)]
+  const responseHeaders = [...policy.matchAll(/- name: ([A-Za-z-]+)\r?\n\s+value: (.+)/g)]
     .map(([, key, value]) => ({
       header: { key, value: value.startsWith('"') ? JSON.parse(value) : value },
       append_action: 'OVERWRITE_IF_EXISTS_OR_ADD',
@@ -75,7 +83,7 @@ function configuration(yaml, port) {
             response_headers_to_add: [
               { header: { key: 'Content-Type', value: setting(policy, 'contentType') },
                 append_action: 'OVERWRITE_IF_EXISTS_OR_ADD' },
-              ...headers,
+              ...responseHeaders,
             ],
           },
         } },
@@ -91,6 +99,12 @@ function configuration(yaml, port) {
       http_service: {
         server_uri: { uri: 'http://host.docker.internal:' + port, cluster: 'auth', timeout: setting(security, 'timeout') },
         path_prefix: '/internal/v1/app-access/check',
+        authorization_request: {
+          allowed_headers: { patterns: requestHeaders.map((exact) => ({ exact, ignore_case: true })) },
+        },
+        authorization_response: {
+          allowed_upstream_headers: { patterns: backendHeaders.map((exact) => ({ exact, ignore_case: true })) },
+        },
       },
     },
   }
@@ -126,12 +140,23 @@ function configuration(yaml, port) {
 
 test('인증 장애는 공통 503, 권한 거부와 앱 자체 오류는 원래 응답을 유지한다', async (t) => {
   let mode = 'allow'
+  let receivedAuthHeaders
+  let receivedAppHeaders
+  let appRequests = 0
   const server = http.createServer((request, response) => {
     if (request.url.startsWith('/internal/v1/app-access/check')) {
+      receivedAuthHeaders = request.headers
       if (mode === 'disconnect') return request.socket.destroy()
-      response.statusCode = mode === 'deny' ? 403 : mode === 'auth-error' ? 503 : 200
+      if (mode === 'service') {
+        response.setHeader('Authorization', '')
+        response.setHeader('Cookie', 'preference=dark')
+        response.setHeader('X-GSCode-Member-Id', '')
+      }
+      response.statusCode = mode === 'unauthenticated' ? 401 : mode === 'deny' ? 403 : mode === 'auth-error' ? 503 : 200
       response.end(mode === 'deny' ? 'permission-denied' : 'auth-response')
     } else {
+      receivedAppHeaders = request.headers
+      appRequests++
       response.statusCode = mode === 'app-error' ? 503 : 200
       response.end(mode === 'app-error' ? 'application-maintenance' : 'application-ok')
     }
@@ -143,6 +168,13 @@ test('인증 장애는 공통 503, 권한 거부와 앱 자체 오류는 원래 
   let created = false
   try {
     const yaml = render('https://platform.example.invalid')
+    for (const environment of ['development', 'public']) {
+      const rendered = render('https://platform.example.invalid', environment)
+      const hostname = environment === 'development' ? 'sales.dev.gscode.co.kr' : 'sales.gscode.co.kr'
+      assert.ok(rendered.includes('hostnames: ["' + hostname + '"]'))
+      assert.ok(!rendered.includes('value: /actuator'), 'actuator도 content 외부 인증을 거쳐야 합니다')
+      configuration(rendered, server.address().port)
+    }
     assert.match(document(render(''), 'ConfigMap'), /https:\/\/gscode.co.kr\//)
     await writeFile(configFile, JSON.stringify(configuration(yaml, server.address().port)))
     command(docker, ['create', '--name', name, '-p', '127.0.0.1::8080',
@@ -163,6 +195,30 @@ test('인증 장애는 공통 503, 권한 거부와 앱 자체 오류는 원래 
     if (!ready) throw new Error('Envoy 시작 실패: ' + command(docker, ['logs', name]))
     await t.test('정상 인증은 앱에 전달한다', async () => {
       assert.equal(await (await fetch(url)).text(), 'application-ok')
+    })
+    await t.test('서비스 토큰은 인증 서버에 전달하고 앱에는 정리된 자격 증명만 전달한다', async () => {
+      mode = 'service'
+      const response = await fetch(url + 'actuator/health', { headers: {
+        Authorization: 'Bearer synthetic-service-token',
+        Cookie: '__Host-gscode_refresh=synthetic-refresh; preference=dark',
+        'X-GSCode-Member-Id': '999',
+      } })
+      assert.equal(response.status, 200)
+      assert.equal(receivedAuthHeaders.authorization, 'Bearer synthetic-service-token')
+      assert.match(receivedAuthHeaders.cookie, /__Host-gscode_refresh=synthetic-refresh/)
+      assert.ok(!receivedAppHeaders.authorization)
+      assert.equal(receivedAppHeaders.cookie, 'preference=dark')
+      assert.ok(!receivedAppHeaders['x-gscode-member-id'])
+    })
+    await t.test('인증 서버의 서비스 인증 거부는 앱에 전달하지 않고 401을 유지한다', async () => {
+      mode = 'unauthenticated'
+      const before = appRequests
+      for (const path of ['actuator/health', 'actuator/prometheus']) {
+        const response = await fetch(url + path, { redirect: 'manual' })
+        assert.equal(response.status, 401)
+        assert.equal(response.headers.get('location'), null)
+      }
+      assert.equal(appRequests, before)
     })
     for (const failure of ['auth-error', 'disconnect']) {
       await t.test(failure + '는 인증 서버 없이 공통 503 화면을 응답한다', async () => {
