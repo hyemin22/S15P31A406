@@ -25,8 +25,10 @@ import java.time.OffsetDateTime
 /**
  * 재시작 절차(기능 명세서 9.3.10). 중지된(`STOPPED`) 앱의 실행을 다시 켜고, 기동을 확인한 뒤 서빙을 재개한다.
  *
- * 서빙은 기동을 확인할 때까지 중지 안내 화면으로 둔다. 실행 재개·기동 확인·서빙 재개가 실패하면 실행을 다시 멈추고 서빙을 중지 안내 화면으로 두어
- * `STOPPED`인 앱을 원래대로 둔다. 권한 재부여는 앱이 이미 서빙 중이므로 실패하면 작업을 열어 둔 채 재시도한다.
+ * 서빙은 기동을 확인할 때까지 중지 안내 화면으로 둔다. 실행 재개·기동 확인·서빙 재개가 실패하면 [rollback]으로 중지 상태(중지 안내 화면, 실행 정지,
+ * 권한 회수)로 되돌려 `STOPPED`인 앱을 원래대로 둔다. 리더가 바뀌면 처음 단계부터 다시 실행하므로, 서빙 재개·권한 재부여가 끝난 뒤에 기동 확인이
+ * 실패할 수도 있다. 그래서 되돌리기는 어느 단계에서 실패했든 모두 되돌린다(모두 멱등).
+ * 권한 재부여는 앱이 이미 서빙 중이므로 실패하면 작업을 열어 둔 채 재시도한다.
  * 알림은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보낸다.
  */
 @Component
@@ -93,12 +95,12 @@ class RestartProcedure(
         )
     }
 
-    /** 배포가 있는 환경 모두의 실행을 재개하고, 헬스체크하는 앱이면 헬스를 기동 중으로 바꾼다. 일부만 재개되고 실패하면 다시 멈춘다. */
+    /** 배포가 있는 환경 모두의 실행을 재개하고, 헬스체크하는 앱이면 헬스를 기동 중으로 바꾼다. 일부만 재개되고 실패하면 되돌린다. */
     private fun resumeExecution(operation: RunningOperation): StepResult {
         val app = runtime(operation)
         if (!app.hasExecution) return StepResult.Next
         val result =
-            log.callStep(operation, "배포 플랫폼에 실행 재개를 요청하지 못했습니다", { stopExecution(app, it) }) {
+            log.callStep(operation, "배포 플랫폼에 실행 재개를 요청하지 못했습니다", { rollback(app, it) }) {
                 app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = true) }
             }
         if (result != StepResult.Next || !app.hasHealthCheck) return result
@@ -119,15 +121,15 @@ class RestartProcedure(
         if (health == AppHealthStatus.HEALTHY) return StepResult.Next
         val expired = !OffsetDateTime.now(clock).isBefore(operation.startedAt.plus(STARTUP_DEADLINE))
         if (health == AppHealthStatus.UNHEALTHY || expired) {
-            return stopExecution(app, "기동 유예 5분 안에 ${env.name} 환경이 정상이 되지 않았습니다")
+            return rollback(app, "기동 유예 5분 안에 ${env.name} 환경이 정상이 되지 않았습니다")
         }
         return StepResult.Retry("${env.name} 환경의 기동을 기다립니다", STARTUP_CHECK_INTERVAL)
     }
 
-    /** 배포가 있는 환경 모두의 서빙을 재개한다. 실패하면 모든 환경을 중지 안내 화면으로 되돌리고 실행을 다시 멈춘다. */
+    /** 배포가 있는 환경 모두의 서빙을 재개한다. 실패하면 되돌린다. */
     private fun resumeServing(operation: RunningOperation): StepResult {
         val app = runtime(operation)
-        return log.callStep(operation, "배포 플랫폼에 서빙 재개를 요청하지 못했습니다", { stopServing(app, it) }) {
+        return log.callStep(operation, "배포 플랫폼에 서빙 재개를 요청하지 못했습니다", { rollback(app, it) }) {
             app.environments.forEach { deploymentRuntimeClient.switchServing(app.appId, it, ServingMode.NORMAL) }
         }
     }
@@ -137,8 +139,11 @@ class RestartProcedure(
             appRuntimeRepository.grantDataAccess(operation.appId)
         }
 
-    /** 서빙을 중지 안내 화면으로 되돌리고 실행을 멈춘 뒤 작업을 [detail]로 실패로 닫는다. */
-    private fun stopServing(
+    /**
+     * 중지 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 모든 환경을 중지 안내 화면으로 바꾸고, 실행을 멈추고, 다시 부여했을 수 있는 권한을 회수한다.
+     * 배포 플랫폼 호출이 실패하면 로그를 남기고 나머지를 계속한다(관리자가 실패 기록을 보고 조치). 권한 회수는 DB 갱신이라 실패하면 예외로 재시도된다.
+     */
+    private fun rollback(
         app: AppRuntime,
         detail: String,
     ): StepResult {
@@ -149,14 +154,6 @@ class RestartProcedure(
                 log.error("재시작 실패 뒤 중지 안내 화면으로 되돌리지 못했습니다. appId={}, env={}", app.appId, env, e)
             }
         }
-        return stopExecution(app, detail)
-    }
-
-    /** 실행을 다시 멈추고 작업을 [detail]로 실패로 닫는다. 멈추지 못하면 로그를 남긴다(관리자가 실패 기록을 보고 조치). */
-    private fun stopExecution(
-        app: AppRuntime,
-        detail: String,
-    ): StepResult {
         if (app.hasExecution) {
             for (env in app.environments) {
                 try {
@@ -166,6 +163,7 @@ class RestartProcedure(
                 }
             }
         }
+        appRuntimeRepository.revokeDataAccess(app.appId)
         return StepResult.Fail(detail)
     }
 

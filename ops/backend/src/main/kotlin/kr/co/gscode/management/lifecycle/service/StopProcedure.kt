@@ -120,9 +120,10 @@ class StopProcedure(
         }
     }
 
+    /** 백업 대상이 있으면 대상 접속과 S3 쓰기를 확인한다. 이 작업의 백업이 이미 있으면(처음 단계부터 다시 실행) 건너뛴다. */
     private fun precheck(operation: RunningOperation): StepResult {
         val target = state(operation).backupTarget
-        if (target == BackupTarget.NONE) return StepResult.Next
+        if (target == BackupTarget.NONE || appBackup.findBackup(operation) != null) return StepResult.Next
         return log.callStep(operation, "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다") { appBackup.precheck(operation.appId, target) }
     }
 
@@ -134,9 +135,13 @@ class StopProcedure(
         }
     }
 
+    /**
+     * 백업한다. 이 작업의 백업이 이미 있으면 건너뛴다. 리더가 바뀌어 처음 단계부터 다시 실행할 때, 실행을 멈춘 뒤의 pod에서 다시 덤프하거나
+     * 다시 실패해 서빙을 재개하지 않게 한다.
+     */
     private fun backup(operation: RunningOperation): StepResult {
         val target = state(operation).backupTarget
-        if (target == BackupTarget.NONE) return StepResult.Next
+        if (target == BackupTarget.NONE || appBackup.findBackup(operation) != null) return StepResult.Next
         return log.callStep(operation, "백업하지 못했습니다", { resumeServing(runtime(operation), it) }) { appBackup.backup(operation, target) }
     }
 

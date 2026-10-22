@@ -19,6 +19,8 @@ import java.util.concurrent.TimeUnit
  * - 재시도(`StepResult.Retry`)한 작업은 대기 시간이 지난 뒤 그 단계부터 다시 실행한다. 진행 위치는 메모리에만 두므로,
  *   리더가 바뀌면 새 리더가 처음 단계부터 다시 실행한다(정합화). 그래서 각 단계는 다시 실행해도 안전해야 한다.
  * - 단계에서 예상하지 못한 예외가 나면 작업을 열어 둔 채 기본 대기 시간 뒤 그 단계부터 다시 실행한다. 어디까지 바뀌었는지 모르는 채 실패로 닫지 않는다.
+ * - 실패 기록(`*_FAILED`와 실패 알림)을 남기다 예외가 나면, 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 남긴다.
+ *   되돌리기처럼 실패한 단계가 이미 한 일을 반복하지 않기 위해서다.
  * - 절차가 없는 작업은 건드리지 않는다.
  */
 @Component
@@ -56,7 +58,7 @@ class OperationExecutor(
             if (!running.add(operation.startedEventId)) continue
             taskExecutor.execute {
                 try {
-                    run(operation, procedure, retry?.step ?: 0)
+                    run(operation, procedure, retry)
                 } catch (e: Exception) {
                     log.error("작업을 진행하지 못했습니다. 다음 확인 때 다시 실행합니다. appId={}, operation={}", operation.appId, operation.operation, e)
                 } finally {
@@ -69,19 +71,23 @@ class OperationExecutor(
     private fun run(
         operation: RunningOperation,
         procedure: OperationProcedure,
-        from: Int,
+        retry: Retry?,
     ) {
         // 가져온 뒤 다른 실행이 끝냈을 수 있다. 끝난 작업의 단계를 다시 돌리지 않는다.
         if (lifecycleStateRepository.findRunningOperation(operation.appId)?.startedEventId != operation.startedEventId) return
         // 배포 플랫폼에서 삭제된 앱이면 단계를 실행하지 않고 실패로 닫는다.
         if (operationResultRecorder.closeIfDeleted(operation)) return
+        if (retry?.failure != null) {
+            closeFailed(operation, procedure, retry.step, retry.failure)
+            return
+        }
         val complete =
             OperationStep(COMPLETE) {
                 operationResultRecorder.succeed(it, procedure)
                 StepResult.Next
             }
         val steps = procedure.steps + complete
-        for (index in from until steps.size) {
+        for (index in (retry?.step ?: 0) until steps.size) {
             if (!leaderElection.isLeader()) return
             val step = steps[index]
             when (val result = attempt(operation, step)) {
@@ -98,12 +104,34 @@ class OperationExecutor(
                     return
                 }
                 is StepResult.Fail -> {
-                    operationResultRecorder.fail(operation, procedure, step.name, result.detail)
-                    break
+                    closeFailed(operation, procedure, index, Failure(step.name, result.detail))
+                    return
                 }
             }
         }
         retries.remove(operation.startedEventId)
+    }
+
+    /** 실패 기록을 남긴다. 기록하다 예외가 나면 [index] 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 시도한다. */
+    private fun closeFailed(
+        operation: RunningOperation,
+        procedure: OperationProcedure,
+        index: Int,
+        failure: Failure,
+    ) {
+        try {
+            operationResultRecorder.fail(operation, procedure, failure.step, failure.detail)
+            retries.remove(operation.startedEventId)
+        } catch (e: Exception) {
+            log.error(
+                "작업 실패를 기록하지 못했습니다. 기록만 나중에 다시 남깁니다. appId={}, operation={}, step={}",
+                operation.appId,
+                operation.operation,
+                failure.step,
+                e,
+            )
+            retries[operation.startedEventId] = Retry(index, clock.instant().plus(StepResult.DEFAULT_RETRY_DELAY), failure)
+        }
     }
 
     private fun attempt(
@@ -117,9 +145,17 @@ class OperationExecutor(
             StepResult.Retry("예외: ${e.message}")
         }
 
+    /** 다시 실행할 단계와 시각. [failure]가 있으면 단계는 이미 실패로 끝났고 실패 기록만 다시 남긴다. */
     private data class Retry(
         val step: Int,
         val at: Instant,
+        val failure: Failure? = null,
+    )
+
+    /** 남기지 못한 실패 기록(실패 단계와 원인). */
+    private data class Failure(
+        val step: String,
+        val detail: String,
     )
 
     private companion object {

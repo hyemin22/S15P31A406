@@ -175,6 +175,25 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `실패 기록에서 오류가 나면 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 남긴다`() {
+            val appId = startStop()
+            val fail = StepResult.Fail("S3 업로드 실패")
+            val procedure = FakeStop("PRECHECK", "BACKUP", results = mapOf("BACKUP" to listOf(fail)), failedThrowsOnce = true)
+            val executor = executor(procedure)
+
+            executor.poll()
+            executor.poll()
+            assertEquals(listOf("STOP_STARTED"), events(appId).map { it.type })
+
+            clock.advance(StepResult.DEFAULT_RETRY_DELAY)
+            executor.poll()
+
+            assertEquals(listOf("PRECHECK", "BACKUP"), procedure.calls)
+            assertEquals(Event("STOP_FAILED", adminId, failedStep = "BACKUP", detail = "S3 업로드 실패"), events(appId).last())
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        }
+
+        @Test
         fun `리더가 아니면 실행하지 않는다`() {
             val appId = startStop()
             val procedure = FakeStop("PRECHECK")
@@ -264,13 +283,14 @@ class OperationIntegrationTests : OpsIntegrationTest() {
 
     /**
      * 가짜 중지 절차. 단계마다 [results]에 적힌 결과를 차례로 돌려주고, 다 쓰면 다음 단계로 간다.
-     * 마무리는 앱을 `STOPPED`로 바꾸고 백업 키를 돌려준다.
+     * 마무리는 앱을 `STOPPED`로 바꾸고 백업 키를 돌려준다. [failedThrowsOnce]면 처음 실패 처리에서 예외를 던져 실패 기록을 롤백시킨다.
      */
     private inner class FakeStop(
         vararg stepNames: String,
         results: Map<String, List<StepResult>> = emptyMap(),
         private val throwOnce: String? = null,
         private val onStep: (RunningOperation) -> Unit = {},
+        private var failedThrowsOnce: Boolean = false,
     ) : OperationProcedure {
         val calls = mutableListOf<String>()
         private val remaining = results.mapValues { ArrayDeque(it.value) }
@@ -295,6 +315,17 @@ class OperationIntegrationTests : OpsIntegrationTest() {
             calls += "complete"
             jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", operation.appId)
             return Completion(backupKey = "backup/${operation.appId}/20261020100000.dump")
+        }
+
+        override fun failed(
+            operation: RunningOperation,
+            failedStep: String,
+            detail: String,
+        ) {
+            if (failedThrowsOnce) {
+                failedThrowsOnce = false
+                error("실패 알림 저장 실패")
+            }
         }
     }
 

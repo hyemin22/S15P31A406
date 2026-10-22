@@ -58,7 +58,7 @@ class LifecycleStateRepository(
     fun findByStage(
         stage: Stage,
         today: LocalDate,
-        offset: Int,
+        offset: Long,
         limit: Int,
     ): List<LifecycleState> {
         val order = if (stage == Stage.DISPOSED) "entered_on DESC, app_id DESC" else "next_stage_on ASC NULLS LAST, app_id"
