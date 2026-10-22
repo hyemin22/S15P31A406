@@ -1,5 +1,6 @@
 package kr.co.gscode.management.lifecycle
 
+import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
@@ -17,6 +18,7 @@ import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
 import kr.co.gscode.management.lifecycle.service.ServingReconciler
 import kr.co.gscode.management.lifecycle.service.StopProcedure
+import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -54,6 +56,12 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     @Autowired
     lateinit var operationResultRecorder: OperationResultRecorder
+
+    @Autowired
+    lateinit var notificationSender: NotificationSender
+
+    @Autowired
+    lateinit var entityManager: EntityManager
 
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
@@ -226,6 +234,77 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    /** 중지 결과 알림(9.3.6 9단계, 9.3.7, 9.3.11). 알림은 결과 기록과 같은 트랜잭션에 남습니다. */
+    @Nested
+    inner class Notify {
+        @Test
+        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·보관 예정일을 알린다`() {
+            val appId = insertApp(prod = true)
+
+            stop(appId)
+
+            assertEquals(
+                listOf(
+                    Notice(
+                        ownerId,
+                        "[중지] app-1",
+                        "관리자가 중지했습니다.\n중지한 관리자: admin\n사유: 미사용\n보관 예정일: 2026-11-19\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                    ),
+                ),
+                notices(),
+            )
+        }
+
+        @Test
+        fun `자동 중지가 끝나면 담당자와 관리자에게 무응답 중지를 알린다`() {
+            autoStopTarget()
+
+            stop(1, actorId = null)
+
+            assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
+            assertTrue(notices().all { it.title == "[중지] app-1" && it.content.contains("사유: 무응답") })
+        }
+
+        @Test
+        fun `중지가 실패하면 관리자에게만 실패 단계와 원인을 알린다`() {
+            val appId = insertApp(type = "FE_BE_DB", prod = true)
+            failing += "backup"
+
+            stop(appId)
+
+            assertEquals(
+                listOf(Notice(adminId, "[중지 실패] app-1", "실패 단계: 백업\n원인: 백업하지 못했습니다")),
+                notices(),
+            )
+        }
+
+        @Test
+        fun `같은 알림에 대한 자동 중지가 세 번째 실패하면 수동 조치 필요로 알린다`() {
+            val appId = autoStopTarget()
+            repeat(2) {
+                insertEvent(appId, "STOP_STARTED")
+                insertEvent(appId, "STOP_FAILED")
+            }
+            failing += "serving PROD STOPPED_NOTICE"
+
+            stop(appId, actorId = null)
+
+            val notice = notices().single()
+            assertEquals("[중지 실패] app-1 — 수동 조치 필요", notice.title)
+            assertTrue(notice.content.contains("자동 재시도를 멈췄습니다"))
+        }
+
+        @Test
+        fun `실행 정지를 재시도하는 동안에는 알리지 않는다`() {
+            val appId = insertApp(prod = true)
+            failing += "execution PROD false"
+
+            stop(appId)
+
+            assertEquals(emptyList<Notice>(), notices())
+        }
+    }
+
     @Nested
     inner class ServingReconcile {
         @Test
@@ -320,7 +399,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             { true },
             lifecycleStateRepository,
             operationResultRecorder,
-            listOf(StopProcedure(deployment, backup, appRuntimeRepository, lifecycleStateService, clock)),
+            listOf(
+                StopProcedure(deployment, backup, appRuntimeRepository, lifecycleStateService, notificationSender, entityManager, clock),
+            ),
             { it.run() },
             clock,
         )
@@ -343,6 +424,32 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         assertEquals(Event("STOP_FAILED", actorId, failedStep, detail), lastEvent(appId))
         assertNull(lifecycleStateRepository.findRunningOperation(appId))
         assertEquals(AppStatus.OPERATING, status(appId))
+    }
+
+    private data class Notice(
+        val recipientId: Long,
+        val title: String,
+        val content: String,
+    )
+
+    private fun notices(): List<Notice> =
+        jdbcTemplate.query(
+            "SELECT recipient_id, title, content FROM notification ORDER BY notification_id",
+            { rs, _ -> Notice(rs.getLong(1), rs.getString(2), rs.getString(3)) },
+        )
+
+    /** 자동 중지 결과 기록(수행자 없음)을 10/14에 남긴다. 10/13 알림 뒤라 그 알림에 대한 실패로 센다. */
+    private fun insertEvent(
+        appId: Long,
+        type: String,
+    ) {
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event (app_id, event_type, failed_step, created_at) VALUES (?, ?::lifecycle_event_type, ?, ?)",
+            appId,
+            type,
+            if (type == "STOP_FAILED") "BACKUP" else null,
+            kst(10, 14),
+        )
     }
 
     /** 9/1 이후 접속이 없어 비활성이 되었고, 10/13 알림의 응답 기한(10/20)이 오늘이라 자동 중지 대상인 앱. */

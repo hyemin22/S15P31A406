@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.webhook.service
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.webhook.dto.JenkinsWebhookRequest

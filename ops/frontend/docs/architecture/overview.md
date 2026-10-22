@@ -14,9 +14,9 @@ src/
 ├── components/
 │   ├── ui/              # shadcn-vue CLI가 생성한 컴포넌트
 │   ├── layout/          # 공통 레이아웃 (헤더, 왼쪽 메뉴)
-│   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목)
+│   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목, 처리 이력 타임라인)
 ├── composables/         # useXxx.ts: 화면 로직, 서버 데이터 조회 (필요할 때 만든다)
-├── api/                 # API 호출 함수와 응답 타입 (백엔드 구현 전까지 표본 데이터 반환)
+├── api/                 # API 호출 함수와 응답 타입 (service.ts는 백엔드 구현 전까지 표본 데이터 반환)
 ├── stores/              # Pinia 스토어 useXxxStore (필요할 때 만든다)
 ├── lib/                 # cn() 클래스 병합, 숫자·날짜 포맷 등 UI 무관 유틸
 └── __tests__/           # 단위 테스트
@@ -61,13 +61,13 @@ stores
 
 ## 4. 화면과 API
 
-화면 기획은 [화면 설계](../../../../docs/wiki/01-project/screens.md), 화면 동작은 [기능 명세서](../../../운영관리_기능명세서_v0.7.md), API는 [운영 관리 API 명세서](../../../운영관리_API명세서_v0.7.md)가 기준입니다. 화면을 추가하면 아래 표에 경로와 view를 적습니다. 백엔드 API가 생기기 전까지 `api/`는 디자인 프로토타입과 같은 표본 데이터를 돌려줍니다.
+화면 기획은 [화면 설계](../../../../docs/wiki/01-project/screens.md), 화면 동작은 [기능 명세서](../../../운영관리_기능명세서_v0.7.md), API는 [운영 관리 API 명세서](../../../운영관리_API명세서_v0.7.md)가 기준입니다. 화면을 추가하면 아래 표에 경로와 view를 적습니다. `api/service.ts`(OPS-01·09·10 등)는 백엔드 API가 생기기 전까지 디자인 프로토타입과 같은 표본 데이터를 돌려주고, `api/lifecycle.ts`·`api/notification.ts`는 실제 API를 부릅니다.
 
 | 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | 운영 현황 | 관리자, 승인자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
 | OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12 | `/services/:projectId` | `ServiceDetailView.vue` |
-| OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, LC-02, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
+| OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
 | — | 알림 | 로그인(테스트 발송은 관리자) | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
 
 - 승인자는 읽기만 합니다. 버튼은 OPS-10의 `allowedActions`로 그리고, 승인자는 이 값이 항상 빈 배열입니다.

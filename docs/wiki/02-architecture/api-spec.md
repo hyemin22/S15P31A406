@@ -14,7 +14,7 @@
 ## 공통 규칙
 
 - **기본 경로**: `/api/v1`. 아래 표의 URL에는 기본 경로와 쿼리 파라미터를 함께 적었습니다.
-- **인증**: SSO 로그인 후 발급되는 플랫폼 토큰 또는 개인 액세스 토큰을 `Authorization: Bearer` 헤더로 전달합니다. MCP 도구는 개인 액세스 토큰을 사용합니다.
+- **인증**: SSO 로그인 후 발급되는 플랫폼 토큰을 `Authorization: Bearer` 헤더로 전달합니다. MCP 도구도 같은 헤더를 쓰며, 토큰은 AI 도구가 브라우저 동의(OAuth 2.1)로 받습니다(아래 [MCP 인증](#mcp-인증)).
 - **권한**: 모든 API는 서버 공통 인터셉터에서 사용자 역할(현업자·승인자·관리자)을 확인하고, 권한이 없으면 403으로 차단합니다.
 - **접근 권한 표기**: 비로그인 / 로그인(로그인한 모든 사용자) / 소유자(프로젝트 담당 현업자) / 승인자 / 관리자 / 내부(웹훅·배치 등 시스템 간 호출)
 - **중요도**: 기능 명세서 우선순위 상은 `필수`, 중·하는 `선택`으로 표기합니다.
@@ -22,7 +22,49 @@
 - **응답 형식**: 성공하면 `{ "data": ... }`, 실패하면 `{ "error": { "code", "message", "traceId" } }` 형태로 응답합니다.
 - **오류 코드**: 아래 [오류 코드](#오류-코드)를 따릅니다. 401(ERR-COMMON-02)·403(ERR-COMMON-03)·500(ERR-COMMON-05)은 모든 API에 해당하므로 API별로 따로 적지 않았습니다.
 - **구현 상태**: `API 접근 불가 → Mock 접근 가능 → 테스트 진행 중 → API 접근 가능` 순으로 바꿉니다. 2026-10-16 기준 모든 API는 `API 접근 불가`(또는 미기재) 상태입니다.
-- **MCP**: AI 코딩 도구(Codex·Claude Code)에서 MCP로 호출하는 API는 MCP Tool 열에 도구 이름을 적었습니다. MCP 도구 하나가 여러 API를 이어서 호출할 수 있습니다(예: `create_project` → PROJ-04, REPO-01). 인증·토큰·관리자·승인·웹훅·알림 API는 사람이 화면에서 처리하거나 시스템이 호출하므로 MCP 대상에서 제외했습니다.
+- **MCP**: 아래 [API/MCP 공통 노출 규칙](#apimcp-공통-노출-규칙)을 따릅니다. MCP Tool 열의 이름이 도구 이름의 원본이고, 코드(`@McpApi`)와 테스트가 이 열에 맞춥니다.
+
+### API/MCP 공통 노출 규칙
+
+배포 플랫폼(`deployment/backend`)에서 현업자가 부를 수 있는 API는 모두 MCP 도구로도 엽니다([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)).
+
+- **MCP 서버**: 배포 백엔드의 `/mcp`(Spring AI MCP 서버, Stateless Streamable HTTP)입니다. 인증은 API와 같은 `Authorization: Bearer`이고, 토큰은 [MCP 인증](#mcp-인증)으로 받습니다.
+- **새 API를 만들면** 컨트롤러 메서드에 `@McpApi(name, apiId, description)`을 달고, 이 문서의 해당 행 MCP Tool 칸에 같은 이름을 적습니다. 조회만 하면 `readOnly = true`, 되돌릴 수 없게 지우거나 닫으면 `destructive = true`를 줍니다.
+- **현업자가 부를 수 없는 API**(관리자·승인자 전용, 웹훅 같은 내부 연동)는 `@McpExcluded(reason)`을 메서드나 컨트롤러에 달고 MCP Tool 칸을 비웁니다.
+- **도구 이름**은 영문 소문자와 밑줄로, 동사로 시작합니다(`list_`, `get_`, `create_`, `update_`, `delete_`, `request_`, `cancel_`, `check_` …). 이름을 바꾸면 기획·배포 스킬도 함께 고칩니다.
+- **도구 입력**은 경로 변수, 쿼리 파라미터, 요청 본문 필드를 최상위로 펼친 것입니다. 필수 여부는 경로 변수, `required` 쿼리 파라미터, 본문의 `@NotBlank`·`@NotNull`·`@NotEmpty`로 정해지고, 설명은 `@Schema(description)`을 씁니다.
+- **도구 실행**은 같은 API를 같은 토큰으로 부르므로 권한·검증·오류 코드가 API와 같습니다. API 오류는 도구 오류(`isError: true`)에 `ERR-... 메시지`로 담깁니다.
+- **확인**: `McpCoverageTest`가 `/api/v1/` API마다 `@McpApi` 또는 `@McpExcluded`가 있는지, 도구 이름이 이 문서의 MCP Tool 칸과 같은지 확인합니다. 하나라도 어긋나면 빌드가 실패합니다.
+- 인증 서버(`auth/`, USER·CONN)와 운영 관리(`ops/`) API는 각 모듈에서 따로 정합니다.
+
+### MCP 인증
+
+Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP 토큰을 받습니다. 사용자는 토큰을 복사하거나 붙여 넣지 않습니다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)).
+
+1. 토큰 없이 `/mcp`를 부르면 401과 `WWW-Authenticate: Bearer resource_metadata="<배포 플랫폼 주소>/.well-known/oauth-protected-resource/mcp"`를 받습니다.
+2. 도구는 보호 자원 메타데이터(RFC 9728: `resource`=`<배포 플랫폼 주소>/mcp`, `authorization_servers`=[인증 서버], `scopes_supported`=[`mcp`])와 인증 서버 메타데이터를 읽고, 동적 클라이언트 등록(RFC 7591)으로 자신을 등록합니다. 공개 클라이언트(`token_endpoint_auth_method`=`none`)만 받고, 리다이렉트 주소는 루프백 http(`localhost`, `127.0.0.1`, `[::1]`)만 최대 5개입니다.
+3. 도구가 브라우저로 인가 요청을 엽니다. 인가 코드 + PKCE(S256)만 받고 `resource`는 MCP 자원이어야 합니다. 인증 서버는 브라우저 세션 쿠키(`__Host-gscode_browser`)로 로그인한 사용자를 알아보고, 로그인 전이면 포털 `/login?continue=<인가 주소>`로 보냅니다. 포털은 SSO 로그인 뒤 그 주소로 돌아갑니다(인증 서버의 `/oauth2/authorize` 주소만, 10분 동안 sessionStorage에 보관).
+4. 인증 서버가 포털 동의 화면 `/oauth/consent?client_id&scope&state`로 보냅니다. 동의하면 포털이 `client_id`, `state`, `scope`를 인증 서버 `/oauth2/authorize`로 form POST하고, 거절하면 `scope` 없이 보내 도구가 `access_denied`를 받습니다.
+5. 도구는 localhost 콜백으로 받은 코드를 PKCE와 함께 `/oauth2/token`에서 바꿉니다.
+   - 액세스 토큰: 플랫폼 JWT(RS256, 15분, `sub`=회원 ID, `roles`, `sid`=연결 ID, `aud`=`<배포 플랫폼 주소>/mcp`)
+   - 리프레시 토큰: 불투명 값. 쓸 때마다 새 값으로 바뀌고 이전 값은 못 씁니다. 7일 안에 쓰면 계속 유효합니다.
+6. MCP 대상(`aud`) 토큰은 배포 백엔드만 받습니다(`/mcp`와 도구가 내부에서 부르는 `/api/v1`). 인증 서버와 운영 관리는 거절합니다.
+7. `/mcp`는 연결(`sid`)마다 분당 30회까지 받습니다. 넘으면 429와 `Retry-After`, JSON-RPC 오류 코드 `-32000`으로 응답합니다(pod별로 셉니다).
+8. 리프레시 토큰은 연결 ID와 버전을 담은 JWT이고, 지금 버전만 쓸 수 있습니다(버전은 Redis). 쓰고 버린 토큰을 다시 쓰면 토큰이 새 나간 것으로 보고 연결을 끊습니다.
+9. 인증 서버가 한 시간마다 7일 동안 토큰을 갱신하지 않은 연결을 지웁니다. 도구 등록(7일)과 끝나지 않은 인가 요청(10분)은 Redis 수명으로 사라집니다. 역할이 바뀌면 그 회원의 연결을 모두 끊고, 비활성 회원에게는 토큰을 발급하지 않습니다.
+
+| 경로 | 서버 | 설명 |
+| --- | --- | --- |
+| `/.well-known/oauth-protected-resource/mcp` | 배포 백엔드 | 보호 자원 메타데이터(RFC 9728) |
+| `/.well-known/oauth-authorization-server` | 인증 서버 | 인가 서버 메타데이터(RFC 8414) |
+| `/oauth2/register` | 인증 서버 | 동적 클라이언트 등록(RFC 7591) |
+| `/oauth2/authorize` | 인증 서버 | 인가 요청, 동의 결과 받기 |
+| `/oauth2/token` | 인증 서버 | 코드·리프레시 토큰 교환 |
+| `/oauth2/jwks` | 인증 서버 | 토큰 서명 공개 키 |
+
+- 위 OAuth 경로는 `{ "data": ... }` 형식이 아니라 OAuth 표준 형식으로 응답합니다.
+- 도구가 등록할 때 밝히는 이름(`client_name`)은 스스로 정한 값이라 확인할 수 없습니다. 동의 화면은 Claude Code·Codex가 아니면 「확인되지 않은 앱」으로 표시합니다. Client ID Metadata Documents는 아직 지원하지 않습니다.
+- DB에는 연결(`agent_client_connection`: 연결 ID, 회원, 도구, `client_id`, 연결·마지막 갱신 일시)만 둡니다([ERD](erd.md#ai-도구-연결-테이블)). 도구 등록·진행 중인 인가·토큰 버전은 Redis에 두고, 동의는 저장하지 않아 새로 연결할 때마다 동의 화면을 거칩니다.
 
 ## 공통 응답
 
@@ -31,9 +73,9 @@
 | 상태 코드 | 사용하는 경우 | 응답 본문 | 해당 API(예) |
 | --- | --- | --- | --- |
 | 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03, OPS-06 |
-| 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, TOKEN-02, REPO-01, REPO-02 |
+| 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01 |
 | 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, RAG-03 |
-| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | TOKEN-03, RAG-04, HOOK-01, HOOK-02 |
+| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02 |
 
 - **단건 응답**: `data`에 객체를 담습니다.
 
@@ -47,7 +89,7 @@
   { "data": [{ "projectId": 3, "name": "유류 재고 대시보드" }], "page": 1, "totalCount": 1 }
   ```
 
-- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(TOKEN-01, PROJ-07, TMPL-01, DS-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
+- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(CONN-01, PROJ-07, TMPL-01, DS-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
 - **201 Created**: 상세 조회 경로가 있는 자원은 `Location` 헤더에 그 경로를 담습니다(예: `Location: /api/v1/projects/3`).
 - **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `publishRequestId`, `documentId`)와 현재 상태(`QUEUED`, `PENDING`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-06, DEP-14, RAG-02로 확인합니다.
 
@@ -66,7 +108,7 @@
 | `error.fields` | array | 선택 | 요청 값 검증에 실패했을 때만 포함합니다. 항목마다 `field`와 `reason`을 담습니다. |
 | `error.traceId` | string | 선택 | 서버 내부 오류(ERR-COMMON-05)일 때만 포함합니다. 같은 값이 서버 로그에 남습니다. |
 
-사용하는 상태 코드는 400, 401, 403, 404, 409, 415, 500, 501, 502, 503입니다.
+사용하는 상태 코드는 400, 401, 403, 404, 409, 415, 500, 501, 502, 503입니다. `/mcp` 호출 제한에만 429를 씁니다([MCP 인증](#mcp-인증)).
 
 ### JSON 본문이 아닌 응답
 
@@ -112,9 +154,12 @@
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
 | USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태를 조회한다. |
 | USER-04 | 온보딩 완료 처리 | PATCH | `/api/v1/users/me/onboarding` | 로그인 | 선택 | | 첫 화면 튜토리얼을 마쳤거나 건너뛰었음을 기록한다. 완료 여부는 USER-01 응답에 포함한다. |
-| TOKEN-01 | 개인 액세스 토큰 목록 | GET | `/api/v1/users/me/tokens` | 로그인 | 선택 | | 내 개인 액세스 토큰 목록(이름, 생성일, 만료일, 마지막 사용일)을 조회한다. |
-| TOKEN-02 | 개인 액세스 토큰 발급 | POST | `/api/v1/users/me/tokens` | 로그인 | 선택 | | 유효기간 최대 90일, 1인당 최대 5개. 토큰 값은 발급 응답에서 1회만 반환한다. |
-| TOKEN-03 | 개인 액세스 토큰 폐기 | DELETE | `/api/v1/users/me/tokens/{tokenId}` | 로그인 | 선택 | | 개인 액세스 토큰을 폐기한다. |
+| ~~TOKEN-01~~ | ~~개인 액세스 토큰 목록~~ | ~~GET~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). AI 도구는 브라우저 동의로 연결하고, 연결 목록은 CONN-01로 본다. |
+| ~~TOKEN-02~~ | ~~개인 액세스 토큰 발급~~ | ~~POST~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 사용자가 토큰을 발급하지 않는다. |
+| ~~TOKEN-03~~ | ~~개인 액세스 토큰 폐기~~ | ~~DELETE~~ | ~~`/api/v1/users/me/tokens/{tokenId}`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 연결 해제는 CONN-02를 쓴다. |
+| CONN-01 | AI 도구 연결 목록 | GET | `/api/v1/users/me/ai-connections` | 로그인 | 선택 | | 내 AI 도구 연결 목록을 조회한다. 응답: `{ data: [{ connectionId, tool, clientId, connectedAt, lastUsedAt, expiresAt }] }`. `tool`은 `CODEX`, `CLAUDE_CODE`, `ETC`, `clientId`는 에이전트 식별자, `lastUsedAt`은 마지막 토큰 갱신 일시, `expiresAt`은 이때까지 쓰지 않으면 정리되는 일시다. |
+| CONN-02 | AI 도구 연결 해제 | DELETE | `/api/v1/users/me/ai-connections/{connectionId}` | 로그인 | 선택 | | 내 연결을 끊는다(204). 없으면 404/ERR-AUTH-05. |
+| CONN-03 | 동의 화면 도구 정보 | GET | `/api/v1/oauth/clients/{clientId}` | 로그인 | 선택 | | 동의 화면에 보일 도구 정보를 조회한다. 응답: `{ data: { clientId, clientName, tool, redirectUris } }`. `clientName`은 도구가 등록할 때 스스로 적은 이름이다. 등록되지 않았으면 404/ERR-AUTH-06. |
 
 ### 사용자·역할 관리 구현 (S15P31A406-29)
 
@@ -127,16 +172,28 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 ### 프로젝트
 
+#### 프로젝트 목록·내 대시보드 구현 계약 (S15P31A406-155)
+
+- **PROJ-01**은 앱 스토어(STORE-01)의 목록입니다. `keyword`는 이름·도메인·설명에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `category`는 하나, `status`는 쉼표로 여러 개를 받습니다. `status`를 주지 않으면 폐기되지 않은 앱 전부를 보고, 폐기(`DISPOSED`)된 앱은 어떤 경우에도 보여 주지 않습니다. 앱 스토어 화면은 `status=OPERATING`으로 부릅니다.
+- `sort`는 `NAME`(기본, 이름순)과 `LATEST`(최근에 만든 순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
+- PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt" }`입니다.
+- **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
+- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
+- `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
+- 최근 개발 배포 결과는 DB에 없고 Jenkins에서 읽어야 해서 PROJ-08에 넣지 않았습니다. 배포 결과는 DEP-06에서 봅니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&page={}&size={}` | 로그인 | 필수 | | 프로젝트 카드 목록(이름, 분류, 담당 현업자, 상태)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`)를 조회한다. |
-| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`·`dev`), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
-| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. |
-| PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | | 설명·분류·데이터 소스를 수정한다. |
+| PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태)을 조회한다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`)를 조회한다. |
+| PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
+| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 이름은 도메인) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
+| PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `update_project` | 이름·설명을 수정하고 PROJ-02와 같은 본문으로 응답한다. body: `name`(필수, 100자 이하), `description`(선택, 2000자 이하, 비우면 지움). 이름이 폐기되지 않은 다른 프로젝트와 겹치면 ERR-PROJ-02(409). 도메인은 서비스 주소라 바꿀 수 없고, 사용 데이터는 공개 요청(DEP-02)마다 고른다. |
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
 | PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}` | 로그인 | 선택 | `search_similar_projects` | 키워드·분류로 유사 프로젝트를 검색한다. 기획 스킬(MCP)도 같은 API를 호출한다. |
-| PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | | 내 프로젝트 상태(개발/승인 대기/운영/중지)와 최근 배포 결과를 조회한다. |
+| PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | `get_my_dashboard` | 내 프로젝트의 진행 단계(개발/승인 대기/운영/중지)별 개수와 앱마다 저장소 연결·개발 배포 여부, 최근 공개 요청을 조회한다. |
+| PROJ-09 | 프로젝트 삭제 | DELETE | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `delete_project` | 개발·운영 pod와 주소(배포 정의 저장소의 앱 디렉터리), 정적 앱 파일(정적 앱 버킷의 `<도메인>-<프로젝트 ID>/`), GitLab 저장소를 지우고 앱을 폐기(`DISPOSED`)한다(204, [ADR 0017](adr/0017-platform-deletes-static-files-with-aws-sdk.md)). 폐기한 앱은 목록·상세·배포 요청·웹훅에서 없는 앱(ERR-PROJ-01)으로 보고, 이름·도메인은 다시 쓸 수 있다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409). 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 앱은 그대로이므로 다시 요청하면 남은 것부터 지운다. 저장소를 남기려면 이관(PROJ-10)한다. Namespace·이미지·앱 데이터는 지우지 않는다(폐기 자원 정리 S15P31A406-123). 실행 자원 제거(저장소 제외)는 ops 보관 절차가 요청할 `DELETE /internal/projects/{projectId}/resources`와 같은 서비스(`AppResourceService`)이며, 내부 API는 호출자 인증이 정해진 뒤 연다. |
+| PROJ-10 | 프로젝트 이관 | POST | `/api/v1/projects/{projectId}/transfer` | 소유자, 관리자 | 선택 | `transfer_project` | GitLab 저장소만 그대로 두고 새 프로젝트로 옮긴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). body는 PROJ-04와 같고 `dataSourceIds`는 받지 않는다(`name`, `domain`, `type`, `category`, `description`, `templateId`). 템플릿은 새 프로젝트의 배포 방식이다. 이전 프로젝트를 폐기해 이름·도메인을 비운 뒤 겹치는지 확인하므로 이전 이름·도메인을 그대로 쓸 수 있다. 담당 현업자는 그대로이고, 저장소 경로는 바꾸지 않고 이름만 새 도메인으로 바꾼다. 이전 프로젝트의 개발·운영 pod와 정적 앱 파일을 지운다. 201과 `Location`, 새 프로젝트의 PROJ-02 본문으로 응답한다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07, 저장소가 없으면 ERR-REPO-03, 중간에 실패하면 ERR-COMMON-07이고 DB는 되돌린다. |
 
 ### 데이터 소스
 
@@ -151,7 +208,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DS-01 | 데이터 소스 목록 | GET | `/api/v1/data-sources` | 로그인 | 필수 | | 종류, 표시명 순으로 모두 조회한다(페이징 없음). 프로젝트 등록·공개 요청의 선택 목록이다. |
+| DS-01 | 데이터 소스 목록 | GET | `/api/v1/data-sources` | 로그인 | 필수 | `list_data_sources` | 종류, 표시명 순으로 모두 조회한다(페이징 없음). 프로젝트 등록·공개 요청의 선택 목록이다. |
 | DS-02 | 데이터 소스 등록 | POST | `/api/v1/admin/data-sources` | 관리자 | 필수 | | 데이터 소스를 등록하고 201과 등록한 항목을 응답한다. 상세 조회 API가 없어 `Location` 헤더는 없다. |
 | DS-03 | 데이터 소스 수정 | PUT | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 모든 값을 새 값으로 바꾸고 수정한 항목을 응답한다. 앱이 쓰고 있어도 고칠 수 있다. |
 | DS-04 | 데이터 소스 삭제 | DELETE | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 쓰지 않는 데이터 소스를 삭제한다(204). |
@@ -160,11 +217,11 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TMPL-01 | 템플릿 목록 조회 | GET | `/api/v1/templates` | 로그인 | 필수 | `list_templates` | 표준 프로젝트 템플릿 목록과 설명을 조회한다. |
+| TMPL-01 | 템플릿 목록 조회 | GET | `/api/v1/templates` | 로그인 | 필수 | `list_templates` | 지원 중인(`ACTIVE`) 표준 템플릿을 등록 순으로 조회한다(페이징 없음). 항목은 `{ "templateId", "name", "description" }`이고 `name`은 `gscode.yaml`의 `type`(`frontend`, `fullstack`)과 같다. 저장소 주소는 TMPL-02에서 준다. |
 | TMPL-02 | 템플릿 상세 조회 | GET | `/api/v1/templates/{templateId}` | 로그인 | 필수 | `get_template` | 저장소 주소, 포함된 AGENTS.md·표준 아키텍처·샘플 코드 요약을 조회한다. |
 | TMPL-03 | 템플릿 추천 | POST | `/api/v1/templates/recommend` | 로그인 | 선택 | `recommend_template` | 기획 결과(데이터 소스, 화면 유형 등)를 받아 규칙에 따라 템플릿을 추천한다. |
-| REPO-01 | 템플릿 저장소 Fork | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_project` | 프로젝트 템플릿(`template.repo_url`)의 저장소를 GitLab API로 Fork해 앱 저장소를 만든다. 저장소 경로는 프로젝트 도메인이고, `GITLAB_FORK_NAMESPACE` 그룹(없으면 플랫폼 토큰 계정)에 만든다. 최초 1회만 호출한다. 담당 현업자에게 Maintainer 권한을 주는 것은 회원과 GitLab 계정 연결이 정해진 뒤 구현한다. |
-| REPO-02 | 기존 저장소 연결 | POST | `/api/v1/projects/{projectId}/repository/link` | 소유자, 관리자 | 필수 | | 이미 있는 GitLab 저장소를 프로젝트에 연결한다. `repoUrl`에 전체 URL(`https://{GitLab}/group/project`)이나 `group/project`를 받고, 플랫폼 계정이 읽을 수 있는지 확인한 뒤 경로로 저장한다. |
+| REPO-01 | 저장소 만들기 | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_repository` | 저장소 없이 등록된 예전 프로젝트에 PROJ-04와 같은 방식으로 저장소를 만든다(템플릿 Fork, 회사 메일로 Developer 초대, 기본 브랜치 보호). 새 프로젝트는 등록할 때 저장소가 함께 만들어진다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
+| ~~REPO-02~~ | ~~기존 저장소 연결~~ | ~~POST~~ | ~~`/api/v1/projects/{projectId}/repository/link`~~ | | | | 없앴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). 저장소는 플랫폼이 만들고, 다른 프로젝트로 옮기려면 프로젝트 이관(PROJ-10)을 쓴다. |
 | REPO-03 | 저장소·클론 정보 조회 | GET | `/api/v1/projects/{projectId}/repository` | 로그인 | 선택 | `get_clone_info` | 저장소 주소, 기본 브랜치, 클론 명령을 조회한다. |
 | REPO-04 | 브랜치 목록 조회 | GET | `/api/v1/projects/{projectId}/repository/branches` | 소유자, 관리자 | 필수 | `list_branches` | 배포 요청 시 고를 브랜치와 각 브랜치의 최근 커밋을 GitLab에서 바로 읽어 온다. 기본 브랜치를 맨 앞에, 나머지는 최근 커밋 순으로 최대 100개를 준다. |
 
@@ -200,7 +257,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 두 API 모두 소유자만 요청할 수 있고, 끝까지 기다리지 않으므로 202 Accepted로 응답합니다. 공개 심사 규칙은 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)을 따릅니다.
 - **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08입니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다.
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
-  - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우).
+  - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같으면 바뀐 것이 없으므로 ERR-DEP-10입니다(승인 직후 다시 확인용 배포를 하지 않은 경우).
   - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
   - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~05)에 그대로 씁니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
@@ -224,7 +281,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). body: imageName, changeLog, dataSourceIds |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
-| DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
+| DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
 | DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
 | DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. |
@@ -331,24 +388,27 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ERR-AUTH-02 | 401 | 토큰이 만료되었습니다. | 플랫폼 토큰 또는 리프레시 토큰이 만료되었습니다. |
 | ERR-AUTH-03 | 401 | 유효하지 않은 토큰입니다. | 폐기되었거나 위조된 토큰입니다. |
 | ERR-AUTH-04 | 503 | SSO 연동 설정이 준비되지 않았습니다. | SAML 연동이 비활성 상태입니다. |
+| ERR-AUTH-05 | 404 | 연결을 찾을 수 없습니다. | connectionId에 해당하는 내 AI 도구 연결이 없습니다(CONN-02). |
+| ERR-AUTH-06 | 404 | 등록되지 않은 도구입니다. | clientId에 해당하는 클라이언트 등록이 없습니다(CONN-03). |
 | ERR-COMMON-08 | 503 | 사용자 저장소 작업에 실패했습니다. | DB 작업·트랜잭션 시작 실패 또는 제한 시간 초과입니다. 역할 변경은 잠금 대기 5초·트랜잭션 10초 제한을 적용하며 DB 역할 변경은 롤백합니다. Redis 세션 폐기가 이미 반영된 경우에는 실패 응답이어도 재로그인이 필요할 수 있습니다. |
 | ERR-USER-04 | 403 | 자신의 역할은 변경할 수 없습니다. | 관리자 자기 역할 변경을 금지합니다. |
 | ERR-USER-05 | 409 | 마지막 관리자의 역할은 변경할 수 없습니다. | 활성 ADMIN을 최소 1명 유지합니다. |
 | ERR-USER-01 | 404 | 요청한 사용자를 찾을 수 없습니다. | userId에 해당하는 사용자가 없습니다. |
 | ERR-USER-02 | 400 | 지원하지 않는 역할입니다. | role 값은 DEVELOPER, REVIEWER, ADMIN 중 하나여야 합니다. |
-| ERR-USER-03 | 404 | 요청한 개인 액세스 토큰을 찾을 수 없습니다. | tokenId에 해당하는 내 토큰이 없습니다. |
+| ~~ERR-USER-03~~ | ~~404~~ | ~~요청한 개인 액세스 토큰을 찾을 수 없습니다.~~ | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 연결 해제는 ERR-AUTH-05를 쓴다. |
 | ERR-PROJ-01 | 404 | 요청한 프로젝트를 찾을 수 없습니다. | projectId에 해당하는 프로젝트가 없습니다. |
 | ERR-PROJ-02 | 409 | 이미 사용 중인 프로젝트 이름입니다. | 프로젝트 이름은 폐기되지 않은 프로젝트끼리 중복될 수 없습니다. |
 | ERR-PROJ-03 | 404 | 요청한 템플릿을 찾을 수 없습니다. | templateId에 해당하는 템플릿이 없거나 지원이 끝났습니다(`DEPRECATED`). |
 | ERR-PROJ-04 | 409 | 이미 사용 중인 도메인입니다. | 도메인은 폐기되지 않은 프로젝트끼리 중복될 수 없습니다. |
 | ERR-PROJ-05 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | dataSourceIds 중 없는 데이터 소스가 있습니다. |
 | ERR-PROJ-06 | 409 | 프로젝트는 1인당 최대 5개까지 등록할 수 있습니다. | 폐기되지 않은 내 프로젝트가 이미 5개입니다. |
+| ERR-PROJ-07 | 409 | 승인 대기 중인 공개 요청이 있어 삭제하거나 이관할 수 없습니다. 요청을 먼저 취소해 주세요. | 승인과 삭제·이관이 엇갈리지 않도록 공개 요청(DEP-05)을 먼저 취소합니다. |
 | ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
 | ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
-| ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | Fork 또는 저장소 연결은 프로젝트당 1회만 가능합니다. |
+| ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |
 | ERR-REPO-04 | 409 | GitLab에 같은 경로의 저장소가 이미 있습니다. | Fork할 네임스페이스에 프로젝트 도메인과 같은 경로의 저장소가 있습니다. |
@@ -361,6 +421,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ERR-DEP-07 | 409 | 롤백할 수 없는 상태입니다. | 운영 중인 서비스만, 정상 배포 이력이 있는 버전으로만 롤백할 수 있습니다. |
 | ERR-DEP-08 | 409 | 공개 심사 중에는 개발 배포를 할 수 없습니다. | 승인 대기 중인 공개 심사를 취소(DEP-05)한 뒤 다시 요청해야 합니다. |
 | ERR-DEP-09 | 409 | 개발 환경에 배포된 버전이 아닙니다. | 공개 배포는 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다. 프로젝트 상세에서 개발 배포 이미지를 다시 확인합니다. |
+| ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청·반려가 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청과 반려에는 reason이 필요합니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |
@@ -377,7 +438,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - **Jenkins 파이프라인, 코드 품질·SonarQube, 보안 검사, 템플릿 형식 검사, AI 코드 검수, 이미지 저장, 개발·공개 배포**: Jenkins 파이프라인 안에서 실행합니다. 결과는 HOOK-01로 플랫폼에 전달하고, 검사 결과는 DEP-08로 조회합니다.
 - **API 권한 검사**: 개별 API가 아니라 공통 인터셉터로 구현합니다.
 - **비활성 서비스 감지, 중지·보관·숨기기 자동 처리, 중지 전 데이터 백업, 폐기 자원 정리, Teams·Outlook 발송**: 스케줄러와 이벤트 처리로 서버 안에서 수행합니다.
-- **MCP 서버 제공**: 별도 MCP 서버가 플랫폼 API를 호출하는 도구를 제공합니다. 도구와 API의 대응은 위 표의 MCP Tool 열을 참고합니다.
+- **MCP 서버 제공**: 배포 백엔드의 `/mcp`가 위 표의 MCP Tool 열에 적은 도구를 제공하고, 도구는 같은 API를 부릅니다([ADR 0019](adr/0019-mcp-tools-from-rest-api.md), [API/MCP 공통 노출 규칙](#apimcp-공통-노출-규칙)).
 
 ## 앱 URL 인증 계약 (S15P31A406-146)
 

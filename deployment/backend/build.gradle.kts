@@ -17,6 +17,14 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
+    // 프로젝트를 삭제할 때 정적 앱 파일(S3)을 지웁니다(ADR 0017). 비동기 클라이언트는 쓰지 않으므로 Netty는 뺍니다.
+    // AI 코딩 도구가 부르는 MCP 서버(/mcp, ADR 0019). 도구는 REST API에서 만들어 코드로 등록합니다.
+    implementation(platform("org.springframework.ai:spring-ai-bom:2.0.1"))
+    implementation("org.springframework.ai:spring-ai-starter-mcp-server-webmvc")
+    implementation(platform("software.amazon.awssdk:bom:2.57.1"))
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly("org.postgresql:postgresql")

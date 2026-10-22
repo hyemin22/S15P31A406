@@ -1,0 +1,147 @@
+package kr.co.gscode.management.health.service
+
+import jakarta.persistence.EntityManager
+import kr.co.gscode.management.app.domain.App
+import kr.co.gscode.management.app.repository.AppRepository
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.health.domain.AppHealth
+import kr.co.gscode.management.health.domain.AppHealthId
+import kr.co.gscode.management.health.domain.AppHealthStatus
+import kr.co.gscode.management.health.domain.HealthAlert
+import kr.co.gscode.management.health.domain.HealthCheckTarget
+import kr.co.gscode.management.health.repository.AppHealthRepository
+import kr.co.gscode.management.notification.service.NotificationMessage
+import kr.co.gscode.management.notification.service.NotificationRecipients
+import kr.co.gscode.management.notification.service.NotificationSender
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * 앱·환경별 헬스 상태(`app_health`)를 바꾸고 읽습니다(기능 명세서 9.1.4, 9.1.5).
+ * 헬스체크 결과를 남기고 장애·복구 알림을 같은 트랜잭션에서 보내므로, 알림 발송 여부(`alert_sent`)와 플랫폼 알림이 함께 커밋됩니다.
+ * 리더가 바뀌어도 같은 장애 알림이 두 번 가지 않습니다. 재시작·복구(정리)는 [markStarting]과 [healthOf]로 기동을 확인합니다.
+ */
+@Service
+@Transactional(readOnly = true)
+class AppHealthService(
+    private val appRepository: AppRepository,
+    private val appHealthRepository: AppHealthRepository,
+    private val notificationSender: NotificationSender,
+    private val entityManager: EntityManager,
+    private val clock: Clock,
+) {
+    /**
+     * 헬스체크 결과 하나를 남긴다. 처음 검사하는 환경(첫 배포)은 기동 중으로 시작한다.
+     * 재시작·복구 작업 중이면 상태만 남기고 장애·복구 알림은 보내지 않는다. 결과는 그 작업의 알림으로 알린다.
+     *
+     * @param target 검사한 앱 환경
+     * @param url 검사 주소. 알림에 넣는다.
+     * @param success 검사가 성공했는지
+     * @param at 검사한 시각
+     */
+    @Transactional
+    fun record(
+        target: HealthCheckTarget,
+        url: String,
+        success: Boolean,
+        at: OffsetDateTime,
+    ) {
+        val app = appRepository.findById(target.appId).orElse(null) ?: return
+        val alert = lockOrCreate(target.appId, target.env, at) { app }.recordCheck(success, at) ?: return
+        if (target.operationInProgress) return
+        notificationSender.send(message(app, target, url, alert, at), recipients(app, target.env))
+    }
+
+    /**
+     * 환경을 기동 중으로 바꾼다. 재시작·복구가 실행을 다시 켠 뒤 부른다.
+     * 이후 헬스체크가 첫 성공에 정상으로, 기동 유예(5분)가 지나도 성공이 없으면 장애로 바꾼다.
+     *
+     * @param appId 앱 ID
+     * @param env 다시 켠 환경
+     */
+    @Transactional
+    fun markStarting(
+        appId: Long,
+        env: AppEnv,
+    ) {
+        val now = OffsetDateTime.now(clock)
+        lockOrCreate(appId, env, now) { appRepository.getReferenceById(appId) }.markStarting(now)
+    }
+
+    /**
+     * 환경의 헬스 상태를 조회한다.
+     *
+     * @param appId 앱 ID
+     * @param env 환경
+     * @return 저장된 헬스 상태. 한 번도 검사하지 않았으면 null
+     */
+    fun healthOf(
+        appId: Long,
+        env: AppEnv,
+    ): AppHealthStatus? = appHealthRepository.findById(AppHealthId(appId, env)).orElse(null)?.health
+
+    /** 헬스 행을 잠그고 읽는다. 없으면(첫 검사) [at]부터 기동 중인 행을 만든다. */
+    private fun lockOrCreate(
+        appId: Long,
+        env: AppEnv,
+        at: OffsetDateTime,
+        app: () -> App,
+    ): AppHealth =
+        appHealthRepository.findWithLockById(AppHealthId(appId, env))
+            ?: AppHealth(app(), env, at).also(entityManager::persist)
+
+    private fun message(
+        app: App,
+        target: HealthCheckTarget,
+        url: String,
+        alert: HealthAlert,
+        at: OffsetDateTime,
+    ): NotificationMessage =
+        when (alert) {
+            is HealthAlert.Unhealthy ->
+                NotificationMessage(
+                    NotificationMessage.title("장애", app.name, target.env.name),
+                    "검사 주소 $url · 감지 ${format(at)} · 마지막 정상 ${alert.lastHealthyAt?.let(::format) ?: "없음"}",
+                    "/services/${target.appId}",
+                )
+            is HealthAlert.Recovered ->
+                NotificationMessage(
+                    NotificationMessage.title("복구", app.name, target.env.name),
+                    "검사 주소 $url · 복구 ${format(at)} · 장애 지속 ${durationText(alert.unhealthySince, at)}",
+                    "/services/${target.appId}",
+                )
+        }
+
+    // PROD는 담당자와 모든 관리자, DEV는 담당자만 받습니다. 퇴사한 담당자의 DEV 알림은 관리자에게 돌리지 않습니다(9.1.5).
+    private fun recipients(
+        app: App,
+        env: AppEnv,
+    ): NotificationRecipients =
+        if (env == AppEnv.PROD) {
+            NotificationRecipients(listOf(app.owner), admins = true)
+        } else {
+            NotificationRecipients(listOf(app.owner), redirectInactiveOwnersToAdmins = false)
+        }
+
+    private fun format(at: OffsetDateTime): String = at.atZoneSameInstant(clock.zone).format(TIME_FORMAT)
+
+    private fun durationText(
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ): String {
+        val minutes = Duration.between(from, to).toMinutes()
+        return when {
+            minutes < 1 -> "1분 미만"
+            minutes < 60 -> "${minutes}분"
+            else -> "${minutes / 60}시간 ${minutes % 60}분"
+        }
+    }
+
+    private companion object {
+        val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    }
+}

@@ -86,8 +86,19 @@ export function cancelPublishRequest(publishRequestId: number): Promise<PublishR
   return post<PublishRequestDetail>(`/publish-requests/${publishRequestId}/cancel`)
 }
 
-/** 이미지 이름에서 버전(태그)을 꺼냅니다. 태그가 없으면 이미지 이름 그대로 돌려줍니다. */
+/** digest로 가리킨 이미지는 앞 12자리만 보여 줍니다. 64자 전체는 화면을 넘치고, 12자리면 구분하기에 충분합니다. */
+const DIGEST_DISPLAY_LENGTH = 12
+
+/**
+ * 이미지 이름에서 버전을 꺼냅니다. 파이프라인이 올린 이미지는 `<저장소>@sha256:<digest>`이므로 `sha256:<앞 12자리>`를,
+ * 태그로 가리키면 태그를, 둘 다 없으면 이미지 이름 그대로 돌려줍니다.
+ */
 export function imageVersion(imageName: string): string {
+  const digestStart = imageName.indexOf('@sha256:')
+  if (digestStart >= 0) {
+    const digest = imageName.slice(digestStart + '@sha256:'.length)
+    return `sha256:${digest.slice(0, DIGEST_DISPLAY_LENGTH)}`
+  }
   const tagStart = imageName.lastIndexOf(':')
   return tagStart > imageName.lastIndexOf('/') ? imageName.slice(tagStart + 1) : imageName
 }

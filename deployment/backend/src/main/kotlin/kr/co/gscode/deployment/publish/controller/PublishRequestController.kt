@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.publish.controller
 
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
+import kr.co.gscode.deployment.mcp.McpApi
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse
 import kr.co.gscode.deployment.publish.service.PublishRequestService
 import org.springframework.web.bind.annotation.GetMapping
@@ -18,6 +19,12 @@ class PublishRequestController(
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /** DEP-14 공개 배포 요청 상세 */
+    @McpApi(
+        name = "get_publish_request",
+        apiId = "DEP-14",
+        description = "공개 요청의 상태(승인 대기, 승인, 보완 요청, 반려, 취소), 변경 내역, 사용 데이터, 승인자 의견을 봅니다.",
+        readOnly = true,
+    )
     @GetMapping
     fun get(
         @PathVariable publishRequestId: Long,
@@ -27,6 +34,7 @@ class PublishRequestController(
     }
 
     /** DEP-05 공개 배포 요청 취소 */
+    @McpApi(name = "cancel_publish_request", apiId = "DEP-05", description = "내가 보낸 승인 대기 중인 공개 요청을 취소합니다. 심사 중에 다시 확인용 배포를 하려면 먼저 취소합니다.")
     @PostMapping("/cancel")
     fun cancel(
         @PathVariable publishRequestId: Long,

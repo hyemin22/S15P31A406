@@ -1,0 +1,1260 @@
+{
+  "version": 2,
+  "note": "gscode-plan 대화형 기획의 기본 질문 순서와 문구. Agent는 이 문구를 기본값으로 쓰고, 요청 주제가 다르면 선택지 문구를 요청 업무에 맞게 바꿀 수 있지만 field와 value 체계는 유지한다. value는 PLAN 초안과 contracts/planning-ui.md 필드에 기록하는 값이며 사용자에게 보여주지 않는다. when이 맞지 않거나 field가 이미 기록된 질문(요청에서 알 수 있는 값, 앞선 답에서 따라 나온 값)은 묻지 않는다. option.implies는 그 선택에서 따라 나오는 값으로, 묻지 않고 기록한다('+값'은 목록에 추가). other는 직접 입력을 기록하는 방법이다. preview 단계는 HTML 화면 미리보기 한 장(scripts/preview.ps1)을 만들거나 같은 파일을 갱신한다. createFixes는 프로젝트 생성 요청이 입력값 검증에서 거절됐을 때만 쓰는 보완 질문이다(references/create-validation.md). 기획 질문 순서(steps)에는 들어가지 않는다.",
+  "stages": [
+    {
+      "id": "similar",
+      "name": "기존 앱 확인"
+    },
+    {
+      "id": "features",
+      "name": "기능 선택"
+    },
+    {
+      "id": "design",
+      "name": "디자인 선택"
+    },
+    {
+      "id": "data",
+      "name": "자료와 이용 범위"
+    },
+    {
+      "id": "review",
+      "name": "기획 확인"
+    },
+    {
+      "id": "create",
+      "name": "프로젝트 만들기"
+    }
+  ],
+  "messages": {
+    "previewOpened": {
+      "features": "화면 미리보기에 기능 예시를 열어 두었어요. 수치는 모두 샘플이에요. 보이지 않으면 직접 입력에 '안 보여요'라고 적어 주세요.",
+      "design": "화면 미리보기에 시안 세 가지를 열어 두었어요. 수치는 모두 샘플이에요. 보이지 않으면 직접 입력에 '안 보여요'라고 적어 주세요.",
+      "final": "화면 미리보기를 고르신 디자인으로 바꿔 두었어요."
+    },
+    "previewFallback": "화면 미리보기를 클릭해 디자인을 확인해주세요.",
+    "previewLinkLabel": "화면 미리보기",
+    "similarNone": "비슷한 회사 앱은 찾지 못해 새 앱으로 기획해요.",
+    "dataAccessNeeded": "회사 자료를 연결하기 전에 사용 권한을 확인해야 해요.",
+    "dataWriteNeeded": "자료를 입력하거나 고치려면 수정 권한도 따로 확인해야 해요.",
+    "dataLookup": {
+      "found": "회사 자료 중 '{names}' 자료를 후보로 찾았어요. 실제 연결은 사용 권한을 확인한 뒤에 해요.",
+      "approved": "회사 자료 중 '{names}' 자료를 쓸 수 있는 것으로 확인했어요.",
+      "none": "요청하신 회사 자료를 목록에서 찾지 못했어요. 어떤 자료를 쓸지는 회사 확인을 거쳐 정해요.",
+      "forbidden": "지금은 회사 자료 목록을 볼 권한이 없어서, 사용 권한 확인이 필요해요.",
+      "unavailable": "회사 자료 목록은 지금 확인하지 못해서, 사용 권한은 나중에 다시 확인해요."
+    },
+    "scopeLimitsComparison": "이 범위에서는 부서별 비교에 볼 수 있는 자료만 나와요. 필요하면 기획 확인에서 고칠 수 있어요.",
+    "sampleDataDeferred": "회사 자료는 사용 권한이 확인된 뒤에 연결하고, 그 전까지는 샘플 자료로 만들어요.",
+    "creationCheckNeeded": "프로젝트를 지금 만들 수 있는지는 회사 확인이 필요해요.",
+    "scopeUndecided": "자료 이용 대상을 정하면 프로젝트 만들기를 이어서 할 수 있어요.",
+    "platformChecks": "프로젝트를 만들 때 필요한 회사 확인은 GSCode가 따로 챙겨요.",
+    "mockNote": "_테스트 환경이에요. 실제 회사 자료나 프로젝트는 쓰지 않아요._",
+    "create": {
+      "creating": {
+        "title": "프로젝트를 만드는 중이에요",
+        "body": "회사 개발 플랫폼이 요청을 받았어요. 아직 개발 공간이 준비된 것은 아니에요.",
+        "next": "준비 상태를 확인해서 알려 드릴게요."
+      },
+      "ready": {
+        "title": "프로젝트가 준비됐어요",
+        "body": "회사 개발 플랫폼에서 개발 공간을 준비했어요.",
+        "next": "다음으로 개발을 시작할 수 있어요. 원하시면 \"개발 시작해 줘\"라고 말씀해 주세요."
+      },
+      "failed": {
+        "title": "프로젝트를 만들지 못했어요",
+        "body": "회사 개발 플랫폼에서 생성이 실패했어요. 같은 요청을 다시 보내거나 다른 방법으로 만들지 않고, 플랫폼 담당자 확인이 필요해요.",
+        "next": "실패 내용은 담당자에게 전달할 수 있게 정리해 두었어요."
+      },
+      "stillCreating": {
+        "title": "아직 만드는 중이에요",
+        "body": "회사 개발 플랫폼이 프로젝트를 준비하고 있어요. 같은 요청을 다시 보내지 않고 기다릴게요.",
+        "next": "잠시 뒤 \"상태 확인해 줘\"라고 말씀해 주세요."
+      },
+      "statusUnknown": {
+        "title": "준비 상태를 확인하지 못했어요",
+        "body": "만들기 요청은 들어갔지만 지금 상태를 불러오지 못했어요. 중복으로 만들어지지 않도록 다시 요청하지 않을게요.",
+        "next": "잠시 뒤 \"상태 확인해 줘\"라고 말씀해 주세요."
+      },
+      "stopped": {
+        "title": "프로젝트를 아직 만들지 못했어요",
+        "body": "회사 플랫폼이 요청 내용 일부를 받지 않았어요. 기획 내용은 그대로 두었어요.",
+        "next": "확인되면 \"프로젝트 만들어 줘\"라고 말씀해 주세요. 기획은 처음부터 다시 하지 않아요."
+      },
+      "declined": {
+        "title": "프로젝트는 만들지 않았어요",
+        "body": "바뀐 내용은 기획서에 남겨 두었어요.",
+        "next": "만들 준비가 되면 \"프로젝트 만들어 줘\"라고 말씀해 주세요."
+      },
+      "stopReasons": {
+        "name_rule_unconfirmed": "앱 이름에 쓸 수 있는 글자 규칙을 회사 플랫폼에 확인해야 해요.",
+        "visibility_values_unknown": "지금 고를 수 있는 공개 범위를 회사 플랫폼에 확인해야 해요.",
+        "plan_rule_unconfirmed": "기획서를 보내는 방식을 회사 플랫폼에 확인해야 해요.",
+        "too_many_attempts": "여러 번 고쳐 보냈지만 받지 않아서, 회사 플랫폼 담당자 확인이 필요해요.",
+        "default": "회사 플랫폼 담당자 확인이 필요해요."
+      }
+    }
+  },
+  "steps": [
+    {
+      "type": "question",
+      "id": "similar_app",
+      "stage": "similar",
+      "field": "similar_app_decision",
+      "when": {
+        "fact": "similar_apps",
+        "equals": "found"
+      },
+      "title": "비슷한 앱이 이미 있어요. 어떻게 할까요?",
+      "explain": "회사에서 이미 쓰고 있는 앱 중 요청과 비슷한 것을 찾았어요. 그대로 쓰면 새로 만들 필요가 없어요.",
+      "header": "기존 앱",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "새 앱 만들기",
+          "value": "new",
+          "description": "기존 앱과 별도로 새 앱을 기획합니다."
+        },
+        {
+          "label": "기존 앱 그대로 사용",
+          "value": "reuse",
+          "description": "새로 만들지 않고 기존 앱 이용 방법을 안내받습니다."
+        },
+        {
+          "label": "기존 앱 확인 후 결정",
+          "value": "review",
+          "description": "기존 앱을 먼저 살펴본 뒤 다시 정합니다."
+        },
+        {
+          "label": "기존 앱 확장 문의",
+          "value": "extend",
+          "description": "기존 앱에 기능을 더할 수 있는지 담당 부서 확인이 필요합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "similar_retry",
+      "stage": "similar",
+      "field": "similar_check",
+      "when": {
+        "fact": "similar_apps",
+        "equals": "unavailable"
+      },
+      "title": "비슷한 앱이 있는지 지금은 확인하지 못했어요. 어떻게 할까요?",
+      "explain": "회사 앱 목록을 잠시 불러오지 못했어요. 확인하지 못한 상태는 기획서에 '확인 미완료'로 남깁니다.",
+      "header": "기존 앱",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "다시 확인하기",
+          "value": "retry",
+          "description": "앱 목록을 한 번 더 불러옵니다."
+        },
+        {
+          "label": "새 앱 기획 계속하기",
+          "value": "continue",
+          "description": "확인 미완료로 기록하고 다음 단계로 넘어갑니다."
+        }
+      ]
+    },
+    {
+      "type": "preview",
+      "id": "feature_examples",
+      "stage": "features",
+      "previewStage": "features",
+      "features": "all"
+    },
+    {
+      "type": "question",
+      "id": "features",
+      "stage": "features",
+      "field": "features",
+      "title": "어떤 화면이 필요할까요?",
+      "explain": "대시보드에 넣을 기능을 골라 주세요. 여러 개를 고를 수 있어요.",
+      "header": "기능",
+      "multiSelect": true,
+      "options": [
+        {
+          "label": "월별 추이 그래프",
+          "value": "trend",
+          "description": "기간별 실적 변화를 꺾은선 그래프로 봅니다."
+        },
+        {
+          "label": "부서별 비교 그래프",
+          "value": "departments",
+          "description": "부서·팀별 실적을 막대그래프로 비교합니다."
+        },
+        {
+          "label": "핵심 수치 카드",
+          "value": "kpi",
+          "description": "총실적, 목표 달성률 같은 주요 숫자를 카드로 요약합니다."
+        },
+        {
+          "label": "상세 내역 표",
+          "value": "table",
+          "description": "월별·부서별 값을 표로 자세히 봅니다."
+        }
+      ]
+    },
+    {
+      "type": "preview",
+      "id": "layouts",
+      "stage": "design",
+      "previewStage": "design",
+      "features": "selected"
+    },
+    {
+      "type": "question",
+      "id": "design",
+      "stage": "design",
+      "field": "design_choice",
+      "otherField": "preview_change_request",
+      "title": "어떤 디자인이 좋을까요?",
+      "explain": "화면 미리보기의 시안 중 하나를 골라 주세요. 바꾸고 싶은 점은 직접 입력으로 적어 주세요.",
+      "header": "디자인",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "A. 한 화면형",
+          "value": "one-screen",
+          "description": "요약 카드, 그래프, 표를 한 화면에서 위에서 아래로 봅니다."
+        },
+        {
+          "label": "B. 탭 분리형",
+          "value": "tabs",
+          "description": "탭을 눌러 한 번에 한 화면씩 봅니다. 작은 화면에서도 보기 쉽습니다."
+        },
+        {
+          "label": "C. 분석형",
+          "value": "analysis",
+          "description": "왼쪽 필터로 조건을 바꿔 가며 그래프와 표를 함께 봅니다."
+        }
+      ],
+      "afterAnswer": {
+        "previewStage": "final"
+      }
+    },
+    {
+      "type": "question",
+      "id": "data_sources",
+      "stage": "data",
+      "field": "data_sources_requested",
+      "title": "어떤 자료를 사용할까요?",
+      "explain": "화면에 보여 줄 자료가 어디에 있는지 골라 주세요. 여러 개를 고를 수 있어요.",
+      "header": "자료",
+      "multiSelect": true,
+      "afterAnswer": {
+        "lookup": "search_data_sources",
+        "when": {
+          "field": "data_sources_requested",
+          "includes": "internal"
+        }
+      },
+      "options": [
+        {
+          "label": "회사 내부 자료",
+          "value": "internal",
+          "description": "사내 시스템의 자료를 씁니다. 실제 사용은 별도 승인이 필요해요."
+        },
+        {
+          "label": "가지고 있는 Excel·CSV",
+          "value": "file",
+          "description": "직접 가진 파일을 바탕으로 합니다."
+        },
+        {
+          "label": "외부 공개 자료",
+          "value": "public_api",
+          "description": "외부에 공개된 자료를 가져옵니다."
+        },
+        {
+          "label": "자료 없이 화면만",
+          "value": "none",
+          "description": "자료 연결 없이 화면만 먼저 만듭니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "data_subject",
+      "stage": "data",
+      "field": "data_subject",
+      "when": {
+        "field": "data_sources_requested",
+        "includesAny": [
+          "internal",
+          "file"
+        ]
+      },
+      "title": "어떤 업무 자료를 보여 줄까요?",
+      "explain": "화면에 담을 업무 자료를 골라 주세요. 목록에 없으면 직접 입력으로 적어 주세요.",
+      "header": "업무 자료",
+      "multiSelect": true,
+      "other": {
+        "value": "other"
+      },
+      "options": [
+        {
+          "label": "매출 실적",
+          "value": "sales",
+          "description": "부서·기간별 매출 금액 자료입니다."
+        },
+        {
+          "label": "계약·수주",
+          "value": "contracts",
+          "description": "계약 건과 수주 금액 자료입니다."
+        },
+        {
+          "label": "목표·계획",
+          "value": "targets",
+          "description": "부서별 목표치와 계획 자료입니다."
+        },
+        {
+          "label": "고객·거래처",
+          "value": "customers",
+          "description": "고객사와 거래처별 거래 자료입니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "sales_basis",
+      "stage": "data",
+      "field": "sales_basis",
+      "when": {
+        "all": [
+          {
+            "field": "data_sources_requested",
+            "includesAny": [
+              "internal",
+              "file"
+            ]
+          },
+          {
+            "field": "data_subject",
+            "includesAny": [
+              "sales",
+              "contracts"
+            ]
+          }
+        ]
+      },
+      "title": "실적은 어느 시점을 기준으로 셀까요?",
+      "explain": "같은 거래도 기준에 따라 들어가는 달이 달라져요. 회사에서 보고할 때 쓰는 기준을 골라 주세요.",
+      "header": "실적 기준",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "매출 확정 기준",
+          "value": "recognized",
+          "description": "세금계산서·전표로 매출이 확정된 시점에 셉니다."
+        },
+        {
+          "label": "계약 체결 기준",
+          "value": "contracted",
+          "description": "계약을 맺은 시점에 셉니다."
+        },
+        {
+          "label": "입금 완료 기준",
+          "value": "paid",
+          "description": "대금이 들어온 시점에 셉니다."
+        },
+        {
+          "label": "아직 모르겠어요",
+          "value": "undecided",
+          "description": "개발을 시작하기 전에 담당 부서와 함께 정합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "metrics",
+      "stage": "data",
+      "field": "metrics",
+      "when": {
+        "field": "data_sources_requested",
+        "includesAny": [
+          "internal",
+          "file"
+        ]
+      },
+      "title": "어떤 숫자를 보여 줄까요?",
+      "explain": "그래프와 카드에 보여 줄 숫자를 골라 주세요. 여러 개를 고를 수 있어요.",
+      "header": "보여 줄 숫자",
+      "multiSelect": true,
+      "other": {
+        "value": "other"
+      },
+      "options": [
+        {
+          "label": "매출액",
+          "value": "amount",
+          "description": "기간·부서별 금액 합계입니다."
+        },
+        {
+          "label": "목표 대비 달성률",
+          "value": "achievement",
+          "description": "목표치와 비교한 비율입니다. 목표치 자료가 필요해요."
+        },
+        {
+          "label": "건수",
+          "value": "count",
+          "description": "계약·거래 건수입니다."
+        },
+        {
+          "label": "전월·전년 대비 증감",
+          "value": "growth",
+          "description": "이전 기간과 비교한 변화입니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "target_source",
+      "stage": "data",
+      "field": "target_source",
+      "when": {
+        "all": [
+          {
+            "field": "metrics",
+            "includes": "achievement"
+          },
+          {
+            "not": {
+              "field": "data_subject",
+              "includes": "targets"
+            }
+          }
+        ]
+      },
+      "title": "목표치는 어디에 있나요?",
+      "explain": "달성률을 계산하려면 부서별 목표치가 필요해요.",
+      "header": "목표치",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "회사 시스템에 있어요",
+          "value": "company",
+          "description": "회사 내부 자료에서 함께 가져옵니다.",
+          "implies": {
+            "data_subject": "+targets",
+            "data_sources_requested": "+internal"
+          }
+        },
+        {
+          "label": "엑셀로 가지고 있어요",
+          "value": "file",
+          "description": "가지고 있는 파일의 목표치를 씁니다.",
+          "implies": {
+            "data_sources_requested": "+file",
+            "source_roles": "fill_gap"
+          }
+        },
+        {
+          "label": "앱에서 직접 입력",
+          "value": "app_input",
+          "description": "담당자가 앱 화면에서 목표치를 입력합니다.",
+          "implies": {
+            "data_operation": "write_requested",
+            "edit_target": "+targets"
+          }
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "breakdown",
+      "stage": "data",
+      "field": "breakdown",
+      "when": {
+        "all": [
+          {
+            "field": "features",
+            "includes": "departments"
+          },
+          {
+            "field": "data_sources_requested",
+            "includesAny": [
+              "internal",
+              "file"
+            ]
+          }
+        ]
+      },
+      "title": "부서별 비교는 어느 단위까지 나눠 볼까요?",
+      "explain": "나누는 단위에 따라 필요한 자료와 승인 범위가 달라져요.",
+      "header": "비교 단위",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "본부·부서",
+          "value": "department",
+          "description": "부서 단위 합계를 비교합니다."
+        },
+        {
+          "label": "팀",
+          "value": "team",
+          "description": "부서 아래 팀 단위까지 나눠 봅니다."
+        },
+        {
+          "label": "담당자 개인",
+          "value": "person",
+          "description": "사람별 실적이 보여서 더 엄격한 승인이 필요할 수 있어요."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "file_usage",
+      "stage": "data",
+      "field": "file_usage",
+      "when": {
+        "field": "data_sources_requested",
+        "includes": "file"
+      },
+      "title": "엑셀·CSV 파일은 어떻게 쓰나요?",
+      "explain": "개발할 때 한 번 참고하는지, 완성된 앱에서도 파일을 다루는지에 따라 만드는 방법이 달라져요.",
+      "header": "파일 사용",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "개발할 때 참고용",
+          "value": "planning_only",
+          "description": "파일을 한 번 전달해 화면과 항목을 맞추는 데만 씁니다."
+        },
+        {
+          "label": "앱에서 사용자가 올리기",
+          "value": "runtime_upload",
+          "description": "완성된 앱에서 필요할 때마다 사용자가 파일을 올려 봅니다."
+        },
+        {
+          "label": "주기적으로 새 파일 반영",
+          "value": "periodic_refresh",
+          "description": "매달처럼 정해진 때에 새 파일로 자료를 바꿔 넣습니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "file_uploader",
+      "stage": "data",
+      "field": "file_uploader",
+      "when": {
+        "field": "file_usage",
+        "in": [
+          "runtime_upload",
+          "periodic_refresh"
+        ]
+      },
+      "title": "파일은 누가 올리나요?",
+      "explain": "파일을 올리는 사람에게만 올리기 기능을 보여 줘요.",
+      "header": "올리는 사람",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "나만",
+          "value": "self",
+          "description": "기획한 사람 한 명만 올립니다."
+        },
+        {
+          "label": "부서 담당자",
+          "value": "department_staff",
+          "description": "각 부서의 정해진 담당자가 올립니다."
+        },
+        {
+          "label": "앱을 쓰는 누구나",
+          "value": "anyone",
+          "description": "앱을 쓰는 사람이면 누구나 올릴 수 있습니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "source_roles",
+      "stage": "data",
+      "field": "source_roles",
+      "when": {
+        "all": [
+          {
+            "field": "data_sources_requested",
+            "includes": "internal"
+          },
+          {
+            "field": "file_usage",
+            "in": [
+              "runtime_upload",
+              "periodic_refresh"
+            ]
+          }
+        ]
+      },
+      "title": "회사 자료와 파일은 각각 어디에 쓰나요?",
+      "explain": "두 자료를 어떻게 이어 붙일지 정해 주세요.",
+      "header": "자료 연결",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "파일로 빠진 값 채우기",
+          "value": "fill_gap",
+          "description": "회사 자료에 없는 값(예: 목표치)을 파일로 더합니다."
+        },
+        {
+          "label": "파일이 회사 자료를 대신",
+          "value": "replace",
+          "description": "회사 자료 연결 전까지 파일 자료로 봅니다."
+        },
+        {
+          "label": "둘을 나란히 비교",
+          "value": "compare",
+          "description": "회사 자료와 파일 자료를 따로 놓고 비교합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "public_subject",
+      "stage": "data",
+      "field": "public_subject",
+      "when": {
+        "field": "data_sources_requested",
+        "includes": "public_api"
+      },
+      "title": "어떤 외부 자료가 필요할까요?",
+      "explain": "함께 볼 외부 자료나 지표를 골라 주세요. 목록에 없으면 직접 입력으로 적어 주세요.",
+      "header": "외부 자료",
+      "multiSelect": true,
+      "other": {
+        "value": "other"
+      },
+      "options": [
+        {
+          "label": "경제 지표",
+          "value": "economy",
+          "description": "환율, 물가, 금리 같은 지표입니다."
+        },
+        {
+          "label": "업계·시장 통계",
+          "value": "market",
+          "description": "업종별 시장 규모와 동향입니다."
+        },
+        {
+          "label": "날씨·지역 정보",
+          "value": "weather",
+          "description": "지역별 날씨와 생활 정보입니다."
+        },
+        {
+          "label": "공공기관 통계",
+          "value": "public_stats",
+          "description": "통계청 같은 공공기관이 공개한 통계입니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "public_source",
+      "stage": "data",
+      "field": "public_source",
+      "when": {
+        "field": "data_sources_requested",
+        "includes": "public_api"
+      },
+      "title": "외부 자료를 가져올 곳이 정해져 있나요?",
+      "explain": "정해진 기관이나 사이트가 있으면 직접 입력으로 이름을 적어 주세요.",
+      "header": "자료 출처",
+      "multiSelect": false,
+      "other": {
+        "value": "specified"
+      },
+      "options": [
+        {
+          "label": "알맞은 곳을 추천해 주세요",
+          "value": "recommend",
+          "description": "공개된 곳 중 믿을 만한 출처를 골라 기획서에 적어 둡니다."
+        },
+        {
+          "label": "아직 모르겠어요",
+          "value": "undecided",
+          "description": "개발을 시작하기 전에 함께 정합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "public_link",
+      "stage": "data",
+      "field": "public_link",
+      "when": {
+        "all": [
+          {
+            "field": "data_sources_requested",
+            "includes": "public_api"
+          },
+          {
+            "field": "data_sources_requested",
+            "includesAny": [
+              "internal",
+              "file"
+            ]
+          }
+        ]
+      },
+      "title": "외부 자료는 회사 자료와 어떻게 함께 볼까요?",
+      "explain": "외부 자료를 회사 자료 옆에 둘지, 계산에 쓸지 정해 주세요.",
+      "header": "함께 보기",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "같은 그래프에 겹쳐 보기",
+          "value": "overlay",
+          "description": "회사 실적과 외부 지표를 한 그래프에서 비교합니다."
+        },
+        {
+          "label": "따로 참고용으로 보기",
+          "value": "side",
+          "description": "외부 자료를 별도 카드나 그래프로 옆에 둡니다."
+        },
+        {
+          "label": "회사 자료 계산에 반영",
+          "value": "calc",
+          "description": "예를 들어 환율로 해외 매출을 원화로 바꿉니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "period",
+      "stage": "data",
+      "field": "period",
+      "when": {
+        "any": [
+          {
+            "field": "data_sources_requested",
+            "includesAny": [
+              "internal",
+              "public_api"
+            ]
+          },
+          {
+            "field": "file_usage",
+            "in": [
+              "runtime_upload",
+              "periodic_refresh"
+            ]
+          }
+        ]
+      },
+      "title": "얼마 동안의 자료를 볼까요?",
+      "explain": "화면에서 거슬러 볼 수 있는 기간이에요.",
+      "header": "기간",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "올해",
+          "value": "this_year",
+          "description": "올해 1월부터 지금까지 봅니다."
+        },
+        {
+          "label": "최근 1년",
+          "value": "last_12_months",
+          "description": "지난 12개월을 봅니다."
+        },
+        {
+          "label": "최근 3년",
+          "value": "last_3_years",
+          "description": "3년 동안의 흐름을 봅니다."
+        },
+        {
+          "label": "쌓인 자료 전체",
+          "value": "all",
+          "description": "남아 있는 모든 기간을 봅니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "refresh",
+      "stage": "data",
+      "field": "refresh",
+      "when": {
+        "any": [
+          {
+            "field": "data_sources_requested",
+            "includesAny": [
+              "internal",
+              "public_api"
+            ]
+          },
+          {
+            "field": "file_usage",
+            "equals": "periodic_refresh"
+          }
+        ]
+      },
+      "title": "자료는 얼마나 자주 새로 반영돼야 하나요?",
+      "explain": "자주 반영할수록 최신 숫자를 볼 수 있지만 준비할 것이 늘어나요.",
+      "header": "반영 주기",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "하루 한 번",
+          "value": "daily",
+          "description": "매일 전날까지의 자료로 바뀝니다."
+        },
+        {
+          "label": "월 마감 후 한 번",
+          "value": "monthly",
+          "description": "달이 마감되면 한 번 바뀝니다."
+        },
+        {
+          "label": "거의 실시간",
+          "value": "realtime",
+          "description": "자료가 바뀌면 바로 반영합니다."
+        },
+        {
+          "label": "아직 모르겠어요",
+          "value": "undecided",
+          "description": "개발을 시작하기 전에 함께 정합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "data_operation",
+      "stage": "data",
+      "field": "data_operation",
+      "when": {
+        "field": "data_sources_requested",
+        "hasOtherThan": "none"
+      },
+      "title": "보기만 하나요, 수정도 필요한가요?",
+      "explain": "앱에서 자료를 보기만 할지, 입력하거나 고치기도 할지 알려 주세요.",
+      "header": "자료 사용",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "보기만 해요",
+          "value": "read_only",
+          "description": "앱에서는 자료를 조회만 합니다."
+        },
+        {
+          "label": "입력·수정도 필요해요",
+          "value": "write_requested",
+          "description": "목표치 입력, 실적 수정 같은 변경 기능이 필요합니다. 별도 수정 승인이 필요해요."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "edit_target",
+      "stage": "data",
+      "field": "edit_target",
+      "when": {
+        "field": "data_operation",
+        "equals": "write_requested"
+      },
+      "title": "무엇을 입력하거나 고치나요?",
+      "explain": "앱에서 바꿀 수 있어야 하는 것을 골라 주세요. 여러 개를 고를 수 있어요.",
+      "header": "수정 대상",
+      "multiSelect": true,
+      "other": {
+        "value": "other"
+      },
+      "options": [
+        {
+          "label": "목표치 입력",
+          "value": "targets",
+          "description": "부서별 목표 금액을 입력합니다."
+        },
+        {
+          "label": "실적 보정",
+          "value": "corrections",
+          "description": "잘못 잡힌 실적을 고칩니다."
+        },
+        {
+          "label": "메모·코멘트",
+          "value": "notes",
+          "description": "숫자에 설명을 덧붙입니다."
+        },
+        {
+          "label": "새 건 등록",
+          "value": "new_records",
+          "description": "계약이나 거래를 새로 입력합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "edit_who",
+      "stage": "data",
+      "field": "edit_who",
+      "when": {
+        "field": "data_operation",
+        "equals": "write_requested"
+      },
+      "title": "누가 입력하거나 고칠 수 있나요?",
+      "explain": "고칠 수 있는 사람에게만 입력 화면을 보여 줘요. 실제 수정 권한은 회사 승인 절차에서 정해져요.",
+      "header": "수정하는 사람",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "나만",
+          "value": "self",
+          "description": "기획한 사람 한 명만 고칩니다."
+        },
+        {
+          "label": "각 부서 담당자",
+          "value": "department_staff",
+          "description": "부서마다 정해진 담당자가 자기 부서 것만 고칩니다."
+        },
+        {
+          "label": "지정된 관리자",
+          "value": "admins",
+          "description": "정해진 관리자 몇 명만 고칩니다."
+        },
+        {
+          "label": "앱을 쓰는 누구나",
+          "value": "anyone",
+          "description": "앱을 쓰는 사람이면 누구나 고칠 수 있습니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "data_scope",
+      "stage": "data",
+      "field": "data_scope_requested",
+      "when": {
+        "field": "data_sources_requested",
+        "hasOtherThan": "none"
+      },
+      "title": "누가 어느 범위까지 볼 수 있어야 하나요?",
+      "explain": "원하는 범위로 승인을 요청해요. 실제 범위는 회사 승인 절차에서 정해지고, 정하기 어려우면 직접 입력에 '모르겠어요'라고 적어 주세요.",
+      "header": "이용 범위",
+      "multiSelect": false,
+      "other": {
+        "value": "designated_users",
+        "noteField": "scope_designated_note",
+        "implies": {
+          "scope_designated": "+other"
+        },
+        "map": [
+          {
+            "match": "모르",
+            "value": "undecided"
+          }
+        ]
+      },
+      "extraLabels": {
+        "undecided": "아직 정하지 않음"
+      },
+      "options": [
+        {
+          "label": "본인 자료만",
+          "value": "self",
+          "description": "각자 자기 실적만 봅니다."
+        },
+        {
+          "label": "소속 부서",
+          "value": "own_department",
+          "description": "각자 자기 부서 자료까지 봅니다."
+        },
+        {
+          "label": "전체 부서",
+          "value": "all_departments",
+          "description": "모든 부서 자료를 함께 봅니다. 더 넓은 승인이 필요해요."
+        },
+        {
+          "label": "지정된 사람만",
+          "value": "designated_users",
+          "description": "정해진 사람만 앱에서 전체 자료를 봅니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "scope_designated",
+      "stage": "data",
+      "field": "scope_designated",
+      "when": {
+        "field": "data_scope_requested",
+        "equals": "designated_users"
+      },
+      "title": "어떤 분들이 볼 수 있어야 하나요?",
+      "explain": "볼 수 있는 사람을 골라 주세요. 특정 부서나 사람이 있으면 직접 입력으로 적어 주세요.",
+      "header": "볼 수 있는 분",
+      "multiSelect": true,
+      "other": {
+        "value": "other"
+      },
+      "options": [
+        {
+          "label": "팀장 이상 관리자",
+          "value": "managers",
+          "description": "팀장과 그 위 관리자가 봅니다."
+        },
+        {
+          "label": "경영진·임원",
+          "value": "executives",
+          "description": "경영진과 임원이 봅니다."
+        },
+        {
+          "label": "영업 지원 담당자",
+          "value": "sales_ops",
+          "description": "실적을 관리하는 지원 부서 담당자가 봅니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "project_name",
+      "stage": "review",
+      "field": "project_display_name",
+      "dynamicOptions": true,
+      "title": "앱 이름을 무엇으로 할까요?",
+      "explain": "화면에 보일 이름이에요. 한국어로 지어도 괜찮고, 원하는 이름은 직접 입력으로 적어 주세요.",
+      "header": "앱 이름",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "{suggested_name}",
+          "value": "{suggested_name}",
+          "description": "요청 내용을 바탕으로 추천한 이름입니다."
+        },
+        {
+          "label": "{alternative_name}",
+          "value": "{alternative_name}",
+          "description": "다른 추천 이름입니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "plan_confirm",
+      "stage": "review",
+      "field": "plan_confirmed",
+      "title": "이 내용으로 기획을 확정할까요?",
+      "explain": "아래 내용이 맞는지 확인해 주세요. 기획을 확정해도 프로젝트는 만들어지지 않아요.",
+      "header": "기획 확인",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "이대로 확정",
+          "value": "confirmed",
+          "description": "기획서를 정리합니다. 프로젝트는 만들지 않습니다."
+        },
+        {
+          "label": "고칠 부분이 있어요",
+          "value": "revise",
+          "description": "고칠 항목을 고르면 그 부분만 다시 묻습니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "revise_target",
+      "stage": "review",
+      "field": "revise_target",
+      "when": {
+        "field": "plan_confirmed",
+        "equals": "revise"
+      },
+      "title": "어느 부분을 고칠까요?",
+      "explain": "고를 항목만 다시 묻고, 나머지 선택은 그대로 둡니다.",
+      "header": "고칠 부분",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "기능",
+          "value": "features",
+          "description": "넣을 화면 기능을 다시 고릅니다. 디자인 시안도 다시 보여 드려요."
+        },
+        {
+          "label": "디자인",
+          "value": "design_choice",
+          "description": "디자인 시안을 다시 고릅니다."
+        },
+        {
+          "label": "자료와 이용 범위",
+          "value": "data_sources_requested",
+          "description": "자료, 수정 여부, 이용 범위를 다시 정합니다."
+        },
+        {
+          "label": "앱 이름",
+          "value": "project_display_name",
+          "description": "앱 이름을 다시 정합니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "visibility",
+      "stage": "create",
+      "field": "visibility",
+      "when": {
+        "fact": "platform_ready",
+        "equals": true
+      },
+      "dynamicOptions": true,
+      "title": "완성된 앱을 누가 열어 볼 수 있게 할까요?",
+      "explain": "회사 플랫폼이 허용한 공개 범위 중에서만 고를 수 있어요. 자료를 볼 수 있는 범위는 앞에서 정한 대로 따로 승인됩니다.",
+      "header": "공개 범위",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "{allowed_visibility_label_1}",
+          "value": "{allowed_visibility_value_1}",
+          "description": "플랫폼이 허용한 공개 범위입니다."
+        },
+        {
+          "label": "{allowed_visibility_label_2}",
+          "value": "{allowed_visibility_value_2}",
+          "description": "플랫폼이 허용한 공개 범위입니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "create_approval",
+      "stage": "create",
+      "field": "creation_approved",
+      "when": {
+        "fact": "platform_ready",
+        "equals": true
+      },
+      "title": "이 기획으로 프로젝트를 만들까요?",
+      "explain": "만들기를 고르시면 회사 개발 플랫폼에 프로젝트 생성을 요청해요. 준비가 끝나면 알려 드릴게요.",
+      "header": "만들기",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "지금 만들기",
+          "value": "approved",
+          "description": "확정한 기획 그대로 프로젝트 생성을 요청합니다."
+        },
+        {
+          "label": "아직 만들지 않기",
+          "value": "declined",
+          "description": "기획서만 남기고 나중에 만듭니다."
+        }
+      ]
+    }
+  ],
+  "resets": {
+    "features": [
+      "features",
+      "design_choice",
+      "preview_change_request",
+      "breakdown"
+    ],
+    "design_choice": [
+      "design_choice",
+      "preview_change_request"
+    ],
+    "data_sources_requested": [
+      "data_sources_requested",
+      "data_sources_requested_note",
+      "data_subject",
+      "data_subject_note",
+      "sales_basis",
+      "metrics",
+      "metrics_note",
+      "target_source",
+      "breakdown",
+      "file_usage",
+      "file_uploader",
+      "source_roles",
+      "public_subject",
+      "public_subject_note",
+      "public_source",
+      "public_source_note",
+      "public_link",
+      "period",
+      "refresh",
+      "data_operation",
+      "edit_target",
+      "edit_target_note",
+      "edit_who",
+      "data_scope_requested",
+      "data_scope_requested_note",
+      "scope_designated",
+      "scope_designated_note"
+    ],
+    "project_display_name": [
+      "project_display_name"
+    ]
+  },
+  "createFixes": [
+    {
+      "type": "question",
+      "id": "fix_name",
+      "stage": "create",
+      "field": "fix_name",
+      "dynamicOptions": true,
+      "title": "앱 이름을 조금 바꿔 볼까요?",
+      "explain": "회사 플랫폼이 지금 이름을 받지 않았어요. 다른 기획 내용은 그대로 두고 이름만 바꿔요.",
+      "header": "앱 이름",
+      "multiSelect": false,
+      "other": {
+        "value": "custom"
+      },
+      "options": [
+        {
+          "label": "{suggested_name}",
+          "value": "{suggested_name}",
+          "description": "플랫폼 조건에 맞춰 추천한 이름입니다."
+        },
+        {
+          "label": "{alternative_name}",
+          "value": "{alternative_name}",
+          "description": "다른 추천 이름입니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "fix_visibility",
+      "stage": "create",
+      "field": "fix_visibility",
+      "dynamicOptions": true,
+      "title": "완성된 앱을 누가 열어 볼 수 있게 할까요?",
+      "explain": "고르신 공개 범위를 회사 플랫폼이 지금은 받지 않아요. 허용된 범위 중에서 다시 골라 주세요.",
+      "header": "공개 범위",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "{allowed_visibility_label}",
+          "value": "{allowed_visibility_value}",
+          "description": "지금 플랫폼이 허용한 공개 범위입니다."
+        },
+        {
+          "label": "아직 만들지 않기",
+          "value": "stop",
+          "description": "기획서만 남기고 나중에 만듭니다."
+        }
+      ]
+    },
+    {
+      "type": "question",
+      "id": "create_reapproval",
+      "stage": "create",
+      "field": "creation_reapproved",
+      "title": "바뀐 내용으로 프로젝트를 만들까요?",
+      "explain": "처음 승인하신 내용에서 아래만 바뀌었어요. 나머지 기획은 그대로예요.",
+      "header": "다시 확인",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "바뀐 내용으로 만들기",
+          "value": "approved",
+          "description": "바뀐 내용 그대로 다시 생성을 요청합니다."
+        },
+        {
+          "label": "아직 만들지 않기",
+          "value": "declined",
+          "description": "기획서만 남기고 나중에 만듭니다."
+        }
+      ]
+    }
+  ]
+}

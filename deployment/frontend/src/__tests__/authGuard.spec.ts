@@ -20,7 +20,7 @@ describe('route access', () => {
     expect(await checkAccess(session, target)).toBe(true)
     session.dispose()
   })
-  it('관리자 콜백은 관리 화면으로 replace하며 일반 계정은 내 정보로 보낸다', async () => {
+  it('관리자 콜백은 관리 화면으로 replace하며 일반 계정은 대시보드로 보낸다', async () => {
     const session = createSession('https://localhost:8082')
     session.initialized.value = true
     session.info.value = {
@@ -37,7 +37,7 @@ describe('route access', () => {
     })
     session.info.value.roles = ['DEVELOPER']
     expect(await checkAccess(session, { name: 'auth', meta: {} })).toEqual({
-      name: 'account',
+      name: 'dashboard',
       replace: true,
     })
     expect(ensure).toHaveBeenCalledTimes(2)

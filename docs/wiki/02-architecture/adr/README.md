@@ -30,3 +30,7 @@
 | [0014](0014-gitops-deploy-repo-argocd.md) | 배포 정의 저장소에 플랫폼이 커밋하고, Argo CD가 반영한다 | 💬 제안 |
 | [0015](0015-envoy-gateway-nginx-static-gateway.md) | 앱 요청은 Envoy Gateway가 인증 서버로 확인하고, 정적 앱은 Nginx 정적 게이트웨이가 S3에서 제공한다 | 💬 제안 |
 | [0016](0016-app-host-authentication-envoy.md) | 앱 주소는 Envoy 외부 인증과 호스트 전용 브라우저 세션으로 보호한다 | 💬 제안 |
+| [0017](0017-platform-deletes-static-files-with-aws-sdk.md) | 프로젝트를 삭제하면 배포 플랫폼이 AWS SDK로 정적 앱 파일을 지운다 | 💬 제안 |
+| [0018](0018-platform-owned-gitlab-repository.md) | 프로젝트 저장소는 플랫폼이 만들고 소유하며, 현업자는 Developer로 초대한다 | ✅ 채택 |
+| [0019](0019-mcp-tools-from-rest-api.md) | 현업자 API는 모두 MCP 도구로도 열고, 도구는 REST API에서 만든다 | 💬 제안 |
+| [0020](0020-mcp-oauth-browser-consent.md) | MCP 연결은 브라우저 동의(OAuth 2.1)로 하고, 사용자가 토큰을 다루지 않게 한다 | 💬 제안 |

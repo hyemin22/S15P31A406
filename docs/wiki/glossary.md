@@ -24,7 +24,7 @@
 | 비활성 서비스 | 30일 연속 접속이 없는 서비스(헬스체크·관리자 접속 제외) |
 | 거버넌스 RAG | GSC 데이터·보안 정책 문서 기반 질의응답 기능 |
 | MCP | Model Context Protocol. AI 코딩 도구가 GSCode 기능(유사 프로젝트 검색, 프로젝트 등록, 개발 배포 요청 등)을 호출하는 통로 |
-| 개인 액세스 토큰 (연결 키) | AI 코딩 도구가 MCP로 플랫폼을 호출할 때 쓰는 개인 토큰. 최대 90일, 1인 최대 5개 |
+| AI 도구 연결 | AI 코딩 도구(Codex·Claude Code)가 MCP로 플랫폼을 부를 수 있게 사용자가 브라우저에서 동의한 연결. 토큰은 도구가 보관·갱신하며 사용자는 다루지 않습니다. 7일 동안 쓰지 않으면 정리되고, 포털 「내 설정 > AI 도구 연결」에서 끊을 수 있습니다([ADR 0020](02-architecture/adr/0020-mcp-oauth-browser-consent.md)). 이전의 개인 액세스 토큰(연결 키)을 대신합니다. |
 | 기획 스킬 (`gscode-plan`) | 현업자의 아이디어를 기획서(`PLAN.md`)와 매니페스트(`gscode.yaml`)로 정리하는 AI 코딩 도구용 스킬 |
 | 배포 스킬 (`gscode-deploy`) | GSCode 플러그인에 들어 있는, 개발 배포 요청과 실패 대응을 돕는 스킬 |
 | GSCode 플러그인 | Claude Code와 Codex에 설치하는 GSCode 플러그인. 기획 스킬, 배포 스킬, MCP 연결 설정을 묶었고, 원본은 `development-guardrail/plugins/`에 있습니다. 설치 이름은 `gscode@gscode`입니다. |

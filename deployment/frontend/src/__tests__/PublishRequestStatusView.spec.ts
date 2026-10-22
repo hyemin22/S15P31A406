@@ -222,5 +222,10 @@ describe('imageVersion', () => {
   it('이미지 태그를 버전으로 쓴다', () => {
     expect(imageVersion('gscode/sales-dashboard:1.3.8')).toBe('1.3.8')
     expect(imageVersion('registry.example.com:5000/app')).toBe('registry.example.com:5000/app')
+    expect(
+      imageVersion(
+        'host.docker.internal:18084/apps/e2e-oil-3@sha256:391574412cc74c420be5fbf59ac753cbf4a73c04cf333e719227fce3a81298d6',
+      ),
+    ).toBe('sha256:391574412cc7')
   })
 })

@@ -40,6 +40,10 @@ export function post<T>(path: string, body?: unknown): Promise<T> {
   return request<T>(path, withBody('POST', body))
 }
 
+export function patch<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, withBody('PATCH', body))
+}
+
 export function put<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, withBody('PUT', body))
 }

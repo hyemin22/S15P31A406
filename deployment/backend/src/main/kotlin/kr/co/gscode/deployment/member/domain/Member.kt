@@ -26,6 +26,9 @@ class Member(
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)
     val status: MemberStatus,
+    /** 회사 메일 주소입니다. 프로젝트 저장소에 이 주소로 초대합니다(ADR 0018). */
+    @Column(nullable = false)
+    val email: String = "",
 ) {
     val isActive: Boolean
         get() = status == MemberStatus.ACTIVE

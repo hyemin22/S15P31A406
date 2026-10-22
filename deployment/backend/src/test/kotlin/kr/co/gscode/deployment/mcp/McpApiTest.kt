@@ -1,0 +1,429 @@
+package kr.co.gscode.deployment.mcp
+
+import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.deployment.TestJwtConfiguration
+import kr.co.gscode.deployment.TestcontainersConfiguration
+import kr.co.gscode.deployment.argocd.FakeArgoCdConfiguration
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.gitlab.FakeGitLabConfiguration
+import kr.co.gscode.deployment.jenkins.FakeJenkinsConfiguration
+import kr.co.gscode.deployment.manifest.FakeDeployManifestConfiguration
+import kr.co.gscode.deployment.staticfile.FakeStaticFileConfiguration
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.http.client.JdkClientHttpRequestFactory
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.web.client.RestClient
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * MCP 서버(`/mcp`) 통합 테스트입니다. 도구가 같은 API를 HTTP로 부르는지 보려고 실제 포트로 띄웁니다.
+ * GitLab·Jenkins 등은 다른 통합 테스트와 같은 가짜를 쓰고, 끝나면 데이터를 지웁니다.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(
+    TestcontainersConfiguration::class,
+    TestJwtConfiguration::class,
+    FakeGitLabConfiguration::class,
+    FakeJenkinsConfiguration::class,
+    FakeDeployManifestConfiguration::class,
+    FakeArgoCdConfiguration::class,
+    FakeStaticFileConfiguration::class,
+)
+class McpApiTest(
+    @LocalServerPort private val port: Int,
+    @Autowired private val jdbcTemplate: JdbcTemplate,
+    @Autowired private val jsonMapper: JsonMapper,
+    @Autowired private val gitLab: FakeGitLabClient,
+) {
+    private val client = RestClient.create()
+    private var ownerId = 0L
+    private var otherId = 0L
+    private var templateId = 0L
+
+    @BeforeEach
+    fun setUp() {
+        gitLab.reset()
+        gitLab.addProject("templates/frontend")
+        ownerId = insertMember("owner")
+        otherId = insertMember("other")
+        templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
+    }
+
+    @AfterEach
+    fun cleanUp() {
+        gitLab.reset()
+        listOf("publish_request", "app_data_source", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+    }
+
+    @Test
+    fun `토큰이 없으면 401과 함께 보호 자원 메타데이터 주소를 알린다`() {
+        val (status, challenge) =
+            client.post().uri(mcpUrl()).contentType(MediaType.APPLICATION_JSON).body(rpc("ping")).exchange { _, r ->
+                r.statusCode.value() to r.headers.getFirst(HttpHeaders.WWW_AUTHENTICATE)
+            }
+        assertEquals(401, status)
+        assertEquals("""Bearer resource_metadata="https://deploy.test.gscode/.well-known/oauth-protected-resource/mcp"""", challenge)
+    }
+
+    @Test
+    fun `보호 자원 메타데이터는 MCP 자원과 인증 서버를 알린다`() {
+        val metadata =
+            jsonMapper.readTree(
+                client
+                    .get()
+                    .uri("http://localhost:$port/.well-known/oauth-protected-resource/mcp")
+                    .retrieve()
+                    .body(String::class.java),
+            )
+
+        assertEquals(MCP_RESOURCE, metadata.path("resource").asString())
+        assertEquals(listOf("https://auth.test.gscode"), metadata.path("authorization_servers").values().map { it.asString() })
+        assertEquals(listOf("mcp"), metadata.path("scopes_supported").values().map { it.asString() })
+        assertFalse(metadata.path("tls_client_certificate_bound_access_tokens").asBoolean())
+    }
+
+    @Test
+    fun `MCP 연결 토큰으로 도구를 부르고, 연결마다 1분 호출 수를 제한한다`() {
+        val connection = "Bearer " + TestPlatformJwts.accessToken(ownerId) { audience(listOf(MCP_RESOURCE)) }
+
+        // 도구는 같은 토큰으로 /api/v1을 부르므로 배포 플랫폼 API도 이 대상의 토큰을 받습니다. 내부 호출은 세지 않습니다.
+        val templates = call("tools/call", """{"name": "list_templates", "arguments": {}}""", bearer = connection).path("result")
+        assertFalse(templates.path("isError").asBoolean(), templates.toString())
+
+        // 테스트 프로필의 한도는 1분에 5번입니다.
+        repeat(4) { assertEquals(200, status(connection)) }
+        // 기본 클라이언트(Apache HttpClient)는 429를 Retry-After만큼 기다렸다 다시 보내므로, 다시 보내지 않는 JDK 클라이언트로 확인합니다.
+        val (limited, retryAfter) =
+            RestClient
+                .builder()
+                .requestFactory(JdkClientHttpRequestFactory())
+                .build()
+                .post()
+                .uri(mcpUrl())
+                .header(HttpHeaders.AUTHORIZATION, connection)
+                .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(rpc("tools/list"))
+                .exchange { _, r -> r.statusCode.value() to r.headers.getFirst(HttpHeaders.RETRY_AFTER) }
+        assertEquals(429, limited)
+        assertTrue(checkNotNull(retryAfter).toInt() in 1..60)
+
+        // 다른 연결은 따로 셉니다.
+        assertEquals(200, status(TestPlatformJwts.bearer(ownerId)))
+    }
+
+    @Test
+    fun `초기화하면 요청한 프로토콜 버전과 서버 정보를 돌려주고 알림은 202로 받는다`() {
+        val result =
+            call("initialize", """{"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}""")
+        assertEquals("2025-03-26", result.path("result").path("protocolVersion").asString())
+        assertEquals(
+            "gscode",
+            result
+                .path("result")
+                .path("serverInfo")
+                .path("name")
+                .asString(),
+        )
+        assertFalse(
+            result
+                .path("result")
+                .path("capabilities")
+                .path("tools")
+                .isMissingNode,
+        )
+
+        val status =
+            client
+                .post()
+                .uri(mcpUrl())
+                .header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
+                .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""{"jsonrpc": "2.0", "method": "notifications/initialized"}""")
+                .exchange { _, r -> r.statusCode.value() }
+        assertEquals(202, status)
+    }
+
+    @Test
+    fun `현업자 API를 도구로 보여 주고 관리자·승인자 API는 보여 주지 않는다`() {
+        val tools = call("tools/list").path("result").path("tools").values()
+        val names = tools.map { it.path("name").asString() }.toSet()
+
+        assertEquals(EXPECTED_TOOLS, names)
+        val create = tools.single { it.path("name").asString() == "create_project" }
+        val schema = create.path("inputSchema")
+        assertEquals(
+            setOf("name", "domain", "type", "category", "templateId"),
+            schema
+                .path("required")
+                .values()
+                .map { it.asString() }
+                .toSet(),
+        )
+        assertEquals(
+            "integer",
+            schema
+                .path("properties")
+                .path("templateId")
+                .path("type")
+                .asString(),
+        )
+        assertEquals(
+            listOf("DASHBOARD", "ETC"),
+            schema
+                .path("properties")
+                .path("category")
+                .path("enum")
+                .values()
+                .map { it.asString() },
+        )
+        assertEquals(
+            "array",
+            schema
+                .path("properties")
+                .path("dataSourceIds")
+                .path("type")
+                .asString(),
+        )
+        val list = tools.single { it.path("name").asString() == "list_projects" }
+        assertEquals(
+            "array",
+            list
+                .path("inputSchema")
+                .path("properties")
+                .path("status")
+                .path("type")
+                .asString(),
+        )
+        assertTrue(list.path("annotations").path("readOnlyHint").asBoolean())
+        assertTrue(
+            tools
+                .single { it.path("name").asString() == "delete_project" }
+                .path("annotations")
+                .path("destructiveHint")
+                .asBoolean(),
+        )
+    }
+
+    @Test
+    fun `도구는 같은 API를 같은 권한으로 부른다`() {
+        val check = tool("check_project_name", """{"domain": "oil-stock"}""")
+        assertFalse(check.path("isError").asBoolean())
+        assertTrue(
+            check
+                .path("structuredContent")
+                .path("data")
+                .path("available")
+                .asBoolean(),
+        )
+
+        val created =
+            tool(
+                "create_project",
+                """{"name": "유류 재고", "domain": "oil-stock", "type": "STATIC_WEBSITE", "category": "DASHBOARD", "templateId": $templateId}""",
+            )
+        assertFalse(created.path("isError").asBoolean(), created.toString())
+        val projectId =
+            created
+                .path("structuredContent")
+                .path("data")
+                .path("projectId")
+                .asLong()
+        assertTrue(
+            created
+                .path("content")
+                .values()
+                .first()
+                .path("text")
+                .asString()
+                .contains("oil-stock"),
+        )
+
+        val listed = tool("list_projects", """{"keyword": "유류", "status": ["DEVELOPING", "OPERATING"]}""")
+        assertEquals(
+            projectId,
+            listed
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .single()
+                .path("projectId")
+                .asLong(),
+        )
+
+        tool("update_project", """{"projectId": $projectId, "name": "유류 재고 현황", "description": "재고"}""")
+        assertEquals(
+            "유류 재고 현황",
+            tool("get_project", """{"projectId": $projectId}""")
+                .path("structuredContent")
+                .path("data")
+                .path("name")
+                .asString(),
+        )
+
+        // 다른 회원의 프로젝트는 API와 똑같이 403입니다.
+        val forbidden = tool("update_project", """{"projectId": $projectId, "name": "남의 앱"}""", asMember = otherId)
+        assertTrue(forbidden.path("isError").asBoolean())
+        assertTrue(
+            forbidden
+                .path("content")
+                .values()
+                .first()
+                .path("text")
+                .asString()
+                .startsWith("ERR-COMMON-03"),
+        )
+    }
+
+    @Test
+    fun `API 오류와 잘못된 입력은 도구 오류로, 모르는 도구와 메서드는 JSON-RPC 오류로 알린다`() {
+        val notFound = tool("get_project", """{"projectId": 999999}""")
+        assertTrue(notFound.path("isError").asBoolean())
+        assertTrue(
+            notFound
+                .path("content")
+                .values()
+                .first()
+                .path("text")
+                .asString()
+                .startsWith("ERR-PROJ-01"),
+        )
+
+        assertTrue(
+            tool("get_project", "{}")
+                .path("content")
+                .values()
+                .first()
+                .path("text")
+                .asString()
+                .contains("projectId"),
+        )
+        assertTrue(tool("get_project", """{"projectId": 1, "extra": 1}""").path("isError").asBoolean())
+
+        assertEquals(
+            -32602,
+            call("tools/call", """{"name": "approve_publish_request", "arguments": {}}""").path("error").path("code").asInt(),
+        )
+
+        // SDK는 모르는 메서드에 500을 주는데, 본문에 예외·스택 트레이스를 싣지 않고 JSON-RPC 내부 오류 하나로 바꿉니다.
+        val (status, body) =
+            client
+                .post()
+                .uri(mcpUrl())
+                .header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
+                .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(rpc("unknown/method"))
+                .exchange { _, r -> r.statusCode.value() to r.bodyTo(String::class.java).orEmpty() }
+        assertEquals(500, status)
+        assertEquals(
+            -32603,
+            jsonMapper
+                .readTree(body)
+                .path("error")
+                .path("code")
+                .asInt(),
+        )
+        assertFalse(body.contains("stackTrace"))
+    }
+
+    @Test
+    fun `서버가 먼저 보내는 스트림은 열지 않는다`() {
+        val status =
+            client
+                .get()
+                .uri(mcpUrl())
+                .header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
+                .exchange { _, r -> r.statusCode.value() }
+        assertEquals(405, status)
+    }
+
+    private fun tool(
+        name: String,
+        arguments: String,
+        asMember: Long = ownerId,
+    ): JsonNode = call("tools/call", """{"name": "$name", "arguments": $arguments}""", asMember).path("result")
+
+    private fun call(
+        method: String,
+        params: String = "{}",
+        asMember: Long = ownerId,
+        bearer: String = TestPlatformJwts.bearer(asMember),
+    ): JsonNode =
+        client
+            .post()
+            .uri(mcpUrl())
+            .header(HttpHeaders.AUTHORIZATION, bearer)
+            .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(rpc(method, params))
+            .retrieve()
+            .body(String::class.java)
+            .let { jsonMapper.readTree(it) }
+
+    private fun status(bearer: String): Int =
+        client
+            .post()
+            .uri(mcpUrl())
+            .header(HttpHeaders.AUTHORIZATION, bearer)
+            .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(rpc("tools/list"))
+            .exchange { _, r -> r.statusCode.value() }
+
+    private fun rpc(
+        method: String,
+        params: String = "{}",
+    ) = """{"jsonrpc": "2.0", "id": 1, "method": "$method", "params": $params}"""
+
+    private fun mcpUrl() = "http://localhost:$port/mcp"
+
+    private fun insertMember(name: String): Long =
+        queryForId(
+            """
+            INSERT INTO member (name, sso_subject, employee_no, email)
+            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com') RETURNING member_id
+            """.trimIndent(),
+        )
+
+    private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+
+    private companion object {
+        /** application-test.yaml의 gscode.mcp.resource */
+        const val MCP_RESOURCE = "https://deploy.test.gscode/mcp"
+
+        val EXPECTED_TOOLS =
+            setOf(
+                "list_projects",
+                "check_project_name",
+                "create_project",
+                "get_project",
+                "update_project",
+                "transfer_project",
+                "delete_project",
+                "get_my_dashboard",
+                "create_repository",
+                "list_branches",
+                "list_templates",
+                "list_data_sources",
+                "request_dev_deploy",
+                "request_release_deploy",
+                "get_pipeline_status",
+                "get_publish_request",
+                "cancel_publish_request",
+            )
+    }
+}

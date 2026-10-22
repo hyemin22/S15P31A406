@@ -38,7 +38,7 @@
 
 - 리소스는 복수형 명사, `kebab-case`를 씁니다: `GET /api/v1/projects/{projectId}/deployments`
 - 버전은 경로에 둡니다(`/api/v1`).
-- 인증은 `Authorization: Bearer` 헤더(플랫폼 토큰 또는 개인 액세스 토큰)로 전달합니다.
+- 인증은 `Authorization: Bearer` 헤더(플랫폼 토큰)로 전달합니다. MCP 도구의 토큰은 브라우저 동의(OAuth 2.1)로 받습니다([API 명세](../02-architecture/api-spec.md#mcp-인증)).
 - 성공 응답은 `data`로 감쌉니다. 페이징 목록은 `page`(1부터 시작), `size` 쿼리를 받고 `{ "data": [...], "page": 1, "totalCount": 1 }`로 응답합니다.
 - 응답 JSON 필드는 `camelCase`로 씁니다. ID는 숫자형 `{자원}Id`, 일시는 ISO 8601 + `+09:00`, 열거형 값은 대문자 스네이크(`PENDING_APPROVAL`)로 쓰고, 값이 없는 필드는 `null`로 반환합니다.
 - 오류 응답은 `error` 객체 하나로 응답합니다. 오류 코드는 `ERR-{분류}-{번호}` 형식입니다.
@@ -49,6 +49,7 @@
 
 - 요청 값 검증에 실패하면 `error.fields`에 `field`와 `reason`을 담습니다.
 - API 문서는 Swagger(springdoc)로 자동 생성합니다.
+- 배포 플랫폼의 새 API는 MCP 도구로도 엽니다. 현업자가 부를 수 있으면 컨트롤러 메서드에 `@McpApi`를, 아니면 `@McpExcluded(reason)`을 달고 [API 명세](../02-architecture/api-spec.md)의 MCP Tool 칸을 함께 고칩니다. 자세한 규칙은 [API/MCP 공통 노출 규칙](../02-architecture/api-spec.md#apimcp-공통-노출-규칙)에 있고, `McpCoverageTest`가 확인합니다.
 
 ## Database (PostgreSQL)
 

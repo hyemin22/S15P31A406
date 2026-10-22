@@ -60,6 +60,7 @@ docs/                   # 지식 저장소 (wiki) 와 이미지
 2. **작은 변경**: 한 MR에는 한 가지 목적만 담습니다. 관련 없는 리팩터링·포맷 변경을 섞지 않습니다.
 3. **테스트**: 동작을 바꾸는 코드는 테스트를 함께 작성합니다(Unit → Integration → E2E). 테스트를 실행하지 못했다면 MR에 그 사실을 적습니다.
 4. **문서 동기화**: API, 스키마, 아키텍처, 컨벤션이 바뀌면 같은 MR에서 `docs/wiki/`를 갱신합니다.
+   - **API/MCP 공통 노출**: 배포 플랫폼에 API를 추가하거나 바꾸면, 현업자가 부를 수 있는 API는 `@McpApi`로 MCP 도구로도 열고 아니면 `@McpExcluded`로 이유를 적습니다. API 명세의 MCP Tool 칸도 같은 MR에서 고칩니다([규칙](docs/wiki/02-architecture/api-spec.md#apimcp-공통-노출-규칙), [ADR 0019](docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)).
 5. **결정 기록**: 되돌리기 어려운 기술 결정은 ADR로 남깁니다.
 6. **언어**: 문서·커밋 메시지·MR 설명은 한국어, 코드 식별자는 영어로 씁니다.
 7. **ERD 변경 공유**: 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 [`erd.md`](docs/wiki/02-architecture/erd.md)와 `schema.sql`을 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문 「ERD 변경」에 바뀐 내용과 기존 DB에 적용할 DDL을 적은 뒤 병합 전에 팀에 알립니다. AI 에이전트는 ERD를 바꾸게 되면 작업을 마칠 때 사람에게 이 사실을 먼저 알립니다. 절차는 [코드 컨벤션](docs/wiki/03-conventions/code-convention.md#database-postgresql)에 있습니다.

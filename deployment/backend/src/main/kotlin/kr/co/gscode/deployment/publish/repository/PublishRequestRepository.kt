@@ -27,6 +27,9 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         beforeId: Long,
     ): PublishRequest?
 
+    /** 앱의 가장 최근 공개 배포 요청입니다. 대시보드(PROJ-08)가 앱의 진행 단계를 정할 때 씁니다. */
+    fun findFirstByAppIdOrderByIdDesc(appId: Long): PublishRequest?
+
     /** APR-01 승인 목록. 앱·요청자는 주지 않으면 거르지 않습니다. 정렬은 [pageable]로 정합니다. */
     @Query(
         """

@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { ClipboardCheckIcon, DatabaseIcon, UsersRound, LogOut, UserRound } from '@lucide/vue'
+import {
+  BotIcon,
+  ClipboardCheckIcon,
+  DatabaseIcon,
+  LayoutDashboardIcon,
+  StoreIcon,
+  UsersRound,
+  LogOut,
+  UserRound,
+} from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
@@ -17,12 +26,42 @@ interface NavItem {
 }
 
 interface NavGroup {
+  /** 비우면 그룹 제목 없이 맨 위에 둡니다. */
   label: string
   items: NavItem[]
 }
 
+const ALL_ROLES = ['DEVELOPER', 'REVIEWER', 'ADMIN']
+
 // 화면을 만들면서 메뉴를 하나씩 더합니다(대시보드 · 앱 스토어 · 배포관리 · 가이드 · 설정).
 const NAV_GROUPS: NavGroup[] = [
+  {
+    label: '',
+    items: [
+      {
+        label: '대시보드',
+        to: '/dashboard',
+        icon: LayoutDashboardIcon,
+        // 배포관리 메뉴가 생기기 전까지 대시보드에서 들어가는 앱 만들기·배포 화면도 대시보드로 표시합니다.
+        routeNames: [
+          'dashboard',
+          'project-repository',
+          'project-transfer',
+          'dev-deploy',
+          'publish-request',
+          'publish-request-status',
+        ],
+        roles: ALL_ROLES,
+      },
+      {
+        label: '앱 스토어',
+        to: '/apps',
+        icon: StoreIcon,
+        routeNames: ['app-store', 'app-detail'],
+        roles: ALL_ROLES,
+      },
+    ],
+  },
   {
     label: '운영',
     items: [
@@ -38,6 +77,13 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: '설정',
     items: [
+      {
+        label: 'AI 도구 연결',
+        to: '/settings/ai-connections',
+        icon: BotIcon,
+        routeNames: ['ai-connections'],
+        roles: ALL_ROLES,
+      },
       {
         label: '사용자 · 역할',
         to: '/admin/users',
@@ -126,6 +172,7 @@ function isActive(item: NavItem): boolean {
     >
       <template v-for="group in navigation" :key="group.label">
         <div
+          v-if="group.label"
           class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
         >
           {{ group.label }}

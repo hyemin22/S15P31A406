@@ -131,6 +131,18 @@ class DeployManifestService(
         }
     }
 
+    /**
+     * 앱 디렉터리(`apps/<도메인>-<프로젝트 ID>/`)를 통째로 지웁니다. Argo CD가 release·routing Application을 지우면서(prune) 개발·운영 pod와
+     * 주소(HTTPRoute)도 사라지고, 두 주소 모두 404가 됩니다. 이미 지웠으면 커밋하지 않으므로 다시 불러도 안전합니다.
+     * Argo CD는 자기가 만든 Namespace(`app-<프로젝트 ID>`)를 지우지 않으므로 Namespace는 남습니다(ADR 0014).
+     */
+    fun removeApp(app: App) {
+        if (!store.isEnabled) return
+        val directory = AppDirectory(app)
+        val changes = store.listFiles(directory.path).map { path -> FileChange(path, null, store.read(path)) }
+        commitIfChanged(directory, "deploy: ${directory.name} 앱 삭제", changes)
+    }
+
     /** 개발·공개 주소가 가리키지 않는 release의 파일을 지웁니다. */
     private fun unreferencedReleases(
         directory: AppDirectory,

@@ -21,6 +21,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
+| AI 도구 연결(인증 서버) | `agent_client_connection` ([AI 도구 연결 테이블](#ai-도구-연결-테이블)) |
 
 ## 열거형 타입
 
@@ -35,6 +36,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` | `publish_request.status` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
+| `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_health.env` (운영 관리 전용) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
@@ -208,6 +210,33 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `changed_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 헬스 상태가 바뀐 일시 |
 | `alert_sent` | BOOLEAN | ✔ | `false` | 현재 장애의 알림 발송 여부(같은 장애 1회) |
 
+## AI 도구 연결 테이블
+
+Codex·Claude Code가 브라우저 동의로 MCP에 연결하면 인증 서버가 연결 하나를 남깁니다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)).
+인증 서버만 읽고 쓰며, 배포 플랫폼 `schema.sql`과 인증 서버 [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)에 같은 DDL이 있습니다. 운영 관리 `schema.sql`에는 넣지 않습니다.
+
+DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니다.
+
+- 도구 등록(동적 등록으로 받은 `client_id`, 도구가 적은 이름, 루프백 리디렉션 주소): 쓰지 않으면 7일 뒤 사라집니다.
+- 동의를 기다리거나 코드 교환을 기다리는 인가 요청: 10분(인가 코드는 5분). `state`와 인가 코드는 해시를 키로 씁니다.
+- 리프레시 토큰 버전: 연결마다 하나. 리프레시 토큰(JWT)에 연결 ID와 버전이 들어 있고, 지금 버전만 쓸 수 있습니다. 쓰고 버린 버전을 다시 쓰면 연결을 끊습니다.
+
+동의는 따로 저장하지 않습니다. 연결이 곧 동의이고, 새로 연결할 때마다 동의 화면을 거칩니다.
+
+### `agent_client_connection` (AI 도구 연결)
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `agent_client_connection_id` | UUID | ✔ | | 연결 ID (PK). 액세스 토큰의 `sid`. 공통 JWT 검증이 `sid`를 UUID로 요구하고, DB에 넣기 전(인가 요청 단계)에 정해지므로 IDENTITY가 아닌 UUID입니다. |
+| `member_id` | BIGINT | ✔ | | 회원 ID (FK → `member`) |
+| `tool` | `ai_tool` | ✔ | | 도구. 도구가 등록할 때 적은 이름으로 정하고(흉내 낼 수 있음), 목록에 없으면 `ETC` |
+| `client_id` | VARCHAR(100) | ✔ | | 에이전트 식별자(OAuth `client_id`, `mcp-<UUID>`). 도구가 처음 연결할 때 등록해 받고 그 PC에서 다시 씁니다. |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 연결일시 |
+| `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 마지막 토큰 갱신 일시. 인증 서버가 갱신할 때 직접 씁니다. |
+
+- 같은 도구로 여러 연결을 가질 수 있습니다(PC마다 하나).
+- 7일 넘게 갱신하지 않은 연결은 인증 서버의 정리 배치(1시간마다)가 지웁니다. 역할이 바뀐 회원의 연결은 모두 지우고, 비활성 회원은 토큰을 갱신할 수 없습니다.
+
 ## 인덱스와 외래 키
 
 | 종류 | 이름 | 대상 |
@@ -242,6 +271,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | FK | `fk_lifecycle_event_app` | `lifecycle_event.app_id` → `app.app_id` (운영 관리 전용) |
 | FK | `fk_lifecycle_event_actor` | `lifecycle_event.actor_id` → `member.member_id` (운영 관리 전용) |
 | FK | `fk_app_health_app` | `app_health.app_id` → `app.app_id` (운영 관리 전용) |
+| INDEX | `ix_agent_client_connection_member_id` | `agent_client_connection(member_id)` (AI 도구 연결, 내 연결 목록·역할 변경 시 해제) |
+| FK | `fk_agent_client_connection_member` | `agent_client_connection.member_id` → `member.member_id` |
 
 ## 원본 DDL
 
@@ -251,6 +282,7 @@ ERD 도구에서 내보낸 PostgreSQL 16 DDL입니다. 배포 플랫폼 백엔�
 <summary>펼쳐 보기</summary>
 
 ```sql
+CREATE TYPE "ai_tool" AS ENUM ('CODEX', 'CLAUDE_CODE', 'ETC');
 CREATE TYPE "data_source_permission" AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELETE', 'PRIVATE_APP_TABLE');
 CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB');
 CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
@@ -260,6 +292,23 @@ CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
 CREATE TYPE "publish_request_status" AS ENUM ('PENDING', 'APPROVED', 'CHANGE_REQUIRED', 'REJECTED', 'CANCELED');
 CREATE TYPE "template_status" AS ENUM ('ACTIVE', 'DEPRECATED');
+CREATE TABLE IF NOT EXISTS "agent_client_connection" (
+  "agent_client_connection_id" uuid NOT NULL,
+  "member_id" bigint NOT NULL,
+  "tool" "ai_tool" NOT NULL,
+  "client_id" varchar(100) NOT NULL,
+  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("agent_client_connection_id")
+);
+COMMENT ON TABLE "agent_client_connection" IS 'AI 도구 연결. 액세스 토큰의 sid가 이 ID. 토큰 버전은 Redis에 두고, 7일 동안 갱신하지 않은 연결은 지운다';
+COMMENT ON COLUMN "agent_client_connection"."agent_client_connection_id" IS '연결 ID(액세스 토큰의 sid)';
+COMMENT ON COLUMN "agent_client_connection"."member_id" IS '회원 ID';
+COMMENT ON COLUMN "agent_client_connection"."tool" IS '도구(CODEX/CLAUDE_CODE/ETC)';
+COMMENT ON COLUMN "agent_client_connection"."client_id" IS '에이전트 식별자(OAuth client_id). 도구가 처음 연결할 때 등록해 받고 그 PC에서 다시 쓴다';
+COMMENT ON COLUMN "agent_client_connection"."created_at" IS '연결일시';
+COMMENT ON COLUMN "agent_client_connection"."updated_at" IS '수정일시(마지막 토큰 갱신). 7일 지나면 정리 배치가 지운다';
+CREATE INDEX IF NOT EXISTS "ix_agent_client_connection_member_id" ON "agent_client_connection" ("member_id");
 CREATE TABLE IF NOT EXISTS "app" (
   "app_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   "name" varchar(100) NOT NULL,
@@ -460,6 +509,8 @@ END
 $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS "template_on_update" ON "template";
 CREATE TRIGGER "template_on_update" BEFORE UPDATE ON "template" FOR EACH ROW EXECUTE FUNCTION "template_on_update"();
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "agent_client_connection" ADD CONSTRAINT "fk_agent_client_connection_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app" ADD CONSTRAINT "fk_app_owner" FOREIGN KEY ("owner_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다

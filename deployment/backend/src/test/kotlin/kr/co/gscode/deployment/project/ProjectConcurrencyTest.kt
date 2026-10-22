@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.project
 
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -25,12 +26,15 @@ class ProjectConcurrencyTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
+    @Autowired private val gitLab: FakeGitLabClient,
 ) {
     private var templateId = 0L
 
     @BeforeEach
     fun setUp() {
         templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('concurrency', 'test/concurrency') RETURNING template_id")
+        gitLab.reset()
+        gitLab.addProject("test/concurrency")
     }
 
     @AfterEach

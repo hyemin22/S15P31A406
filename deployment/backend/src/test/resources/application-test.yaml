@@ -5,6 +5,10 @@ gscode:
     jwt:
       issuer: https://auth.test.gscode
       audience: gscode-platform-test
+      additional-audiences: https://deploy.test.gscode/mcp
+  mcp:
+    resource: https://deploy.test.gscode/mcp
+    requests-per-minute: 5
   gitlab:
     base-url: https://gitlab.example.com
     token: test-token

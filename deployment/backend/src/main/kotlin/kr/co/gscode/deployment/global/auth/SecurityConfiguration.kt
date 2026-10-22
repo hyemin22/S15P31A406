@@ -1,11 +1,14 @@
 package kr.co.gscode.deployment.global.auth
 
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import kr.co.gscode.common.auth.PlatformJwt
 import kr.co.gscode.common.auth.PlatformJwtVerifierConfiguration
+import kr.co.gscode.common.auth.PlatformJwtVerifierProperties
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
+import kr.co.gscode.deployment.mcp.McpResourceProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
@@ -21,6 +24,9 @@ import tools.jackson.databind.json.JsonMapper
  * local이 아닌 환경의 인증입니다. [PUBLIC_PATHS]를 뺀 모든 요청은 인증 서버가 발급한 플랫폼 JWT(`Authorization: Bearer`)가 있어야 하고,
  * 관리자 API([ADMIN_PATH])는 토큰의 역할이 관리자여야 합니다. 요청 본문을 검증하기 전에 막으므로 관리자가 아니면 항상 403입니다.
  * 서명·클레임만 확인하고, 로그아웃·만료 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다.
+ *
+ * AI 도구의 MCP 연결 토큰(대상 `gscode.mcp.resource`)도 같은 방식으로 받습니다([ADR 0020](docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)).
+ * 401에는 보호 자원 메타데이터 주소를 붙이고, 메타데이터(`/.well-known/oauth-protected-resource/mcp`)는 인증 서버를 인가 서버로 알립니다.
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("!local")
@@ -30,8 +36,10 @@ class JwtSecurityConfiguration {
     fun securityFilterChain(
         http: HttpSecurity,
         jsonMapper: JsonMapper,
+        jwt: PlatformJwtVerifierProperties,
+        mcp: McpResourceProperties,
     ): SecurityFilterChain {
-        val errors = SecurityErrorWriter(jsonMapper)
+        val errors = SecurityErrorWriter(jsonMapper, mcp)
         return http
             .commonSettings()
             .authorizeHttpRequests {
@@ -43,12 +51,22 @@ class JwtSecurityConfiguration {
                     .anyRequest()
                     .authenticated()
             }.oauth2ResourceServer {
-                it.jwt { jwt -> jwt.jwtAuthenticationConverter(PlatformJwt.authenticationConverter()) }
-                it.authenticationEntryPoint { _, response, _ -> errors.write(response, ErrorCode.UNAUTHORIZED) }
+                it.jwt { decoder -> decoder.jwtAuthenticationConverter(PlatformJwt.authenticationConverter()) }
+                it.authenticationEntryPoint { request, response, _ -> errors.write(request, response, ErrorCode.UNAUTHORIZED) }
+                it.protectedResourceMetadata { metadata ->
+                    metadata.protectedResourceMetadataCustomizer { builder ->
+                        if (mcp.resource.isNotBlank()) builder.resource(mcp.resource)
+                        builder
+                            .authorizationServer(jwt.issuer)
+                            .scope(McpResourceProperties.SCOPE)
+                            .resourceName("GSCode 배포 플랫폼")
+                            .tlsClientCertificateBoundAccessTokens(false)
+                    }
+                }
             }.exceptionHandling {
                 it
-                    .authenticationEntryPoint { _, response, _ -> errors.write(response, ErrorCode.UNAUTHORIZED) }
-                    .accessDeniedHandler { _, response, _ -> errors.write(response, ErrorCode.FORBIDDEN) }
+                    .authenticationEntryPoint { request, response, _ -> errors.write(request, response, ErrorCode.UNAUTHORIZED) }
+                    .accessDeniedHandler { request, response, _ -> errors.write(request, response, ErrorCode.FORBIDDEN) }
             }.build()
     }
 
@@ -97,13 +115,17 @@ private fun HttpSecurity.commonSettings(): HttpSecurity =
 /** 보안 필터에서 막힌 요청도 API 명세의 오류 형식(`{ "error": ... }`)으로 응답합니다. */
 private class SecurityErrorWriter(
     private val jsonMapper: JsonMapper,
+    private val mcp: McpResourceProperties,
 ) {
     fun write(
+        request: HttpServletRequest,
         response: HttpServletResponse,
         errorCode: ErrorCode,
     ) {
         response.status = errorCode.status.value()
-        if (errorCode == ErrorCode.UNAUTHORIZED) response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+        if (errorCode == ErrorCode.UNAUTHORIZED) {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer resource_metadata=\"${mcp.metadataUrl(request)}\"")
+        }
         response.contentType = MediaType.APPLICATION_JSON_VALUE
         response.characterEncoding = Charsets.UTF_8.name()
         response.writer.write(jsonMapper.writeValueAsString(ErrorResponse.of(errorCode)))

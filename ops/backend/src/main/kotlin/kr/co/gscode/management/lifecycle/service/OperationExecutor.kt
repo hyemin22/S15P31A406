@@ -73,6 +73,8 @@ class OperationExecutor(
     ) {
         // 가져온 뒤 다른 실행이 끝냈을 수 있다. 끝난 작업의 단계를 다시 돌리지 않는다.
         if (lifecycleStateRepository.findRunningOperation(operation.appId)?.startedEventId != operation.startedEventId) return
+        // 배포 플랫폼에서 삭제된 앱이면 단계를 실행하지 않고 실패로 닫는다.
+        if (operationResultRecorder.closeIfDeleted(operation)) return
         val complete =
             OperationStep(COMPLETE) {
                 operationResultRecorder.succeed(it, procedure)
@@ -96,7 +98,7 @@ class OperationExecutor(
                     return
                 }
                 is StepResult.Fail -> {
-                    operationResultRecorder.fail(operation, step.name, result.detail)
+                    operationResultRecorder.fail(operation, procedure, step.name, result.detail)
                     break
                 }
             }

@@ -1,0 +1,20 @@
+{
+  "name": "gscode-mcp-apps-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:ui": "vite build",
+    "start:mcp": "node mock/apps-sdk-server.mjs",
+    "planning:status": "node mock/planning-control.mjs status",
+    "planning:stop": "node mock/planning-control.mjs stop"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "zod": "^3.0.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "vite-plugin-singlefile": "^2.0.0"
+  }
+}

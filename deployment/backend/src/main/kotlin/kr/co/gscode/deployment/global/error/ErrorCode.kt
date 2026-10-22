@@ -25,6 +25,7 @@ enum class ErrorCode(
     PROJECT_DOMAIN_DUPLICATED(HttpStatus.CONFLICT, "ERR-PROJ-04", "이미 사용 중인 도메인입니다."),
     DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-05", "요청한 데이터 소스를 찾을 수 없습니다."),
     PROJECT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "ERR-PROJ-06", "프로젝트는 1인당 최대 5개까지 등록할 수 있습니다."),
+    PROJECT_UNDER_REVIEW(HttpStatus.CONFLICT, "ERR-PROJ-07", "승인 대기 중인 공개 요청이 있어 삭제하거나 이관할 수 없습니다. 요청을 먼저 취소해 주세요."),
 
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
@@ -37,6 +38,7 @@ enum class ErrorCode(
     PUBLISH_REQUEST_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-05", "승인 전인 배포 요청만 취소할 수 있습니다."),
     DEV_DEPLOY_BLOCKED_BY_REVIEW(HttpStatus.CONFLICT, "ERR-DEP-08", "공개 심사 중에는 개발 배포를 할 수 없습니다."),
     RELEASE_VERSION_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-DEP-09", "개발 환경에 배포된 버전이 아닙니다."),
+    RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),

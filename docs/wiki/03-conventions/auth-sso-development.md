@@ -130,7 +130,7 @@ VITE_AUTH_BASE_URL=https://localhost:8082
 Vite의 `LOCAL_TLS_CERT`, `LOCAL_TLS_KEY` 재정의는 일반 파일 경로(`C:/.../localhost.pem`)를 사용합니다. Spring의 `file:` 접두사를 붙이지 않습니다.
 `VITE_` 값은 브라우저 번들에 노출되므로 인증 서버 주소만 넣고 DB 비밀번호·인증서 개인키·JWT 개인키는 넣지 않습니다.
 S15P31A406-30: 배포 프론트에는 AUTH-01·DS-01 시안 기반의 `/login`·`/auth/callback` 화면이 있습니다.
-루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/users`, 나머지는 `/account`로 이동합니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. 호스트 전용 브라우저 쿠키로 Access JWT를 받은 뒤
+루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/users`, 나머지는 `/dashboard`(대시보드)로 이동합니다. 본인 정보는 헤더의 이름을 눌러 `/account`에서 봅니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. 호스트 전용 브라우저 쿠키로 Access JWT를 받은 뒤
 `GET /api/v1/users/me`를 Bearer로 호출하여 본인 이름·이메일·현재 역할을 표시합니다.
 본인 정보 조회 실패를 로그인 성공으로 표시하지 않습니다. 토큰 원문은 표시·저장하지 않고 메모리에만 둡니다.
 만료 약 30초 전에 browser-token으로 자동 재발급합니다. 브라우저 쿠키는 회전하지 않으며 출처가 다른 탭끼리도 같은 Refresh 세대를 소모하지 않습니다.

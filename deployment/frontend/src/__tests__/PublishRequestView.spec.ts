@@ -19,6 +19,11 @@ import PublishRequestView from '../views/PublishRequestView.vue'
 const PROJECT: ProjectDetail = {
   projectId: 3,
   name: '판매량 대시보드',
+  domain: 'sales-dashboard',
+  type: 'STATIC_WEBSITE',
+  category: 'DASHBOARD',
+  description: null,
+  template: { templateId: 1, name: 'frontend' },
   status: 'OPERATING',
   owner: { memberId: 11, name: '홍길동' },
   dataSources: [
@@ -31,6 +36,8 @@ const PROJECT: ProjectDetail = {
     { dataSourceId: 2, displayName: '지역 코드', target: 'SHARED_RDBMS', grantedAt: null },
   ],
   repoUrl: 'gscode/sales-dashboard',
+  repoWebUrl: 'https://gitlab.example.com/gscode/sales-dashboard',
+  repoCloneUrl: 'https://gitlab.example.com/gscode/sales-dashboard.git',
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: 'gscode/sales-dashboard:1.2.0',
@@ -272,6 +279,18 @@ describe('PublishRequestView', () => {
     )
 
     expect(wrapper.text()).toContain('공개할 버전이 없습니다')
+    expect(wrapper.find('a[href="/projects/3/dev-deploy"]').exists()).toBe(true)
+    expect(wrapper.findAll('button').some((b) => b.text() === '요청 보내기')).toBe(false)
+  })
+
+  it('확인용 버전이 이미 공개된 버전이면 다시 요청하지 않고 확인용 배포로 안내한다', async () => {
+    const wrapper = await mountView(
+      fetchSequence(
+        jsonResponse(200, { data: { ...PROJECT, developImageName: PROJECT.deployImageName } }),
+      ),
+    )
+
+    expect(wrapper.text()).toContain('이미 공개된 버전입니다')
     expect(wrapper.find('a[href="/projects/3/dev-deploy"]').exists()).toBe(true)
     expect(wrapper.findAll('button').some((b) => b.text() === '요청 보내기')).toBe(false)
   })

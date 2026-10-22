@@ -1,6 +1,7 @@
 package kr.co.gscode.auth.user.service
 
 import kr.co.gscode.auth.accesscache.service.AccessCacheService
+import kr.co.gscode.auth.mcp.McpConnectionService
 import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.auth.user.dto.UserPage
 import kr.co.gscode.auth.user.dto.UserResponse
@@ -17,6 +18,7 @@ import java.util.UUID
 class UserService(
     private val users: UserRepository,
     private val sessions: SessionService,
+    private val mcpConnections: McpConnectionService,
     private val cache: AccessCacheService,
 ) {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -56,6 +58,8 @@ class UserService(
         }
         users.changeRole(target.userId, role)
         sessions.revokeMember(userId)
+        // AI 도구(MCP) 연결도 끊어 다음 토큰부터 새 역할로 다시 동의받게 합니다(ADR 0020).
+        mcpConnections.disconnectAll(userId)
         cache.invalidateMembersAfterCommit()
         return detail(userId)
     }

@@ -85,3 +85,17 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 export async function requestNoContent(path: string, init: RequestInit = {}): Promise<void> {
   await send(path, init)
 }
+
+/** api.md §3의 상태 코드별 안내 문구. 404 문구는 대상에 따라 다르므로 호출하는 쪽이 정합니다. */
+export function errorMessage(error: unknown, notFound = '대상을 찾을 수 없습니다.'): string {
+  if (!(error instanceof ApiError)) return '알 수 없는 오류가 발생했습니다.'
+  if (error.status === 401) return '로그인이 필요합니다.'
+  if (error.status === 403) return '권한이 없습니다.'
+  if (error.status === 404) return notFound
+  if (error.status === 501) return '준비 중인 기능입니다.'
+  if (error.status === NETWORK_ERROR_STATUS || error.status >= 500) {
+    const trace = error.traceId ? ` (문의 코드: ${error.traceId})` : ''
+    return `잠시 후 다시 시도해 주세요.${trace}`
+  }
+  return error.message
+}
