@@ -2,7 +2,7 @@
 
 2026-10-20 · [운영 관리 기능 명세서 v0.7](운영관리_기능명세서_v0.7.md) 기준
 
-운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
+운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개, 다른 시스템이 부르는 내부 API 1개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
 
 v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
@@ -371,6 +371,26 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.
 - Teams 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
+
+## 내부 API
+
+다른 시스템이 부르는 운영 관리 API입니다. 화면·MCP에서는 부르지 않고, 위의 공통 규칙(인증, `data` 감싸기)을 따르지 않습니다.
+
+### 지표 수집 대상 목록
+
+`GET /internal/v1/metrics/targets` · Prometheus(`http_sd_configs`)가 부릅니다. 기능 명세 9.1.4·9.4.2, S15P31A406-178.
+
+```json
+[ { "targets": ["sales.dev.gscode.co.kr"], "labels": { "app_id": "12", "app": "sales", "env": "DEV" } },
+  { "targets": ["sales.gscode.co.kr"], "labels": { "app_id": "12", "app": "sales", "env": "PROD" } } ]
+```
+
+- Prometheus `http_sd` 형식이라 `data`로 감싸지 않습니다. 앱의 환경마다 묶음 하나이고, 앱 ID·환경 순입니다.
+- 대상은 헬스체크(9.1.4)와 같습니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)의 배포가 있는 환경 중, 가동 중이고 진행 중 작업이 없거나 재시작·복구 작업 중인 앱입니다.
+- `targets`는 서비스 주소(0.4)의 호스트이고 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. `https`와 수집 경로(`/actuator/prometheus`)는 Prometheus job 설정에서 정합니다.
+- 라벨은 `app_id`(앱 ID, OPS-03 조회에 씀), `app`(도메인), `env`(`DEV`·`PROD`)이고, Prometheus 규칙대로 값은 모두 문자열입니다.
+- 인증은 `Authorization: Bearer <지표 수집 토큰>`입니다. 인증 서버가 발급한 계측 전용 JWT(RS256, `iss` = `AUTH_JWT_ISSUER`, `aud` `gscode-ops-metrics`, `scope` `metrics:targets:read`, `token_use` `instrumentation`)이고, 운영 관리에 등록한 토큰(`METRICS_TARGETS_TOKEN`)과 같아야 합니다. 교체한 이전 토큰은 만료 전이어도 거절합니다.
+- 토큰 없음, 서명·발급자·클레임이 다름, 만료, 등록 토큰과 다름은 모두 본문 없는 401입니다. 플랫폼 JWT로는 이 API를 부를 수 없고, 지표 수집 토큰으로 다른 운영 관리 API를 부를 수도 없습니다.
 
 ## 오류 코드
 
