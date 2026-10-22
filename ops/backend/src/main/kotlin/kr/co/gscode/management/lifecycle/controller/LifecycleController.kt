@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Min
 import kr.co.gscode.management.global.response.ApiResponse
 import kr.co.gscode.management.global.response.PageResponse
 import kr.co.gscode.management.lifecycle.domain.Stage
+import kr.co.gscode.management.lifecycle.dto.LifecycleActionRequest
 import kr.co.gscode.management.lifecycle.dto.LifecycleEventItem
 import kr.co.gscode.management.lifecycle.dto.LifecycleListItem
 import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작 등 작업")
+@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작·보관 등 작업")
 @RestController
 @RequestMapping("/api/v1")
 class LifecycleController(
@@ -79,4 +80,18 @@ class LifecycleController(
     fun restart(
         @PathVariable projectId: Long,
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restart(projectId))
+
+    @Operation(
+        summary = "LC-03 수동 보관",
+        description =
+            "권한: 관리자. 중지된 앱의 보관 시작을 기록하고 202로 응답합니다. 실행 자원을 비우고 데이터·설정·이미지는 폐기 전까지 남깁니다. " +
+                "action은 ARCHIVE만 받습니다(STOP·DISPOSE 등은 400 ERR-COMMON-01). " +
+                "중지(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+    )
+    @PostMapping("/admin/services/{projectId}/lifecycle")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun archive(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: LifecycleActionRequest,
+    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.archive(projectId, checkNotNull(request.reason)))
 }

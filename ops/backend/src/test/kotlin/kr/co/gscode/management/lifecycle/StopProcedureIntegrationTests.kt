@@ -357,6 +357,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             running: Boolean,
         ) = record("execution $env $running")
 
+        override fun deleteResources(
+            projectId: Long,
+            env: AppEnv,
+        ) = record("delete $env")
+
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = serving[projectId].orEmpty()
     }
 

@@ -34,6 +34,18 @@ class LifecycleActionService(
      */
     fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null)
 
+    /**
+     * 중지된 앱의 수동 보관을 시작합니다(LC-03, 기능 명세서 9.3.11). 보관 절차는 자동 보관(9.3.8)과 같습니다.
+     *
+     * @param reason 보관 사유
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun archive(
+        projectId: Long,
+        reason: String,
+    ): OperationStartedResponse = start(projectId, Operation.ARCHIVE, reason)
+
     private fun start(
         projectId: Long,
         operation: Operation,

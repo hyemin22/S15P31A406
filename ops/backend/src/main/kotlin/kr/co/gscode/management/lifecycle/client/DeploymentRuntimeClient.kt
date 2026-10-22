@@ -48,6 +48,18 @@ interface DeploymentRuntimeClient {
     )
 
     /**
+     * 환경의 실행 자원을 지운다(보관). 컨테이너 앱은 실행 자원, 정적 앱은 S3의 정적 파일을 지우고, 데이터 볼륨·설정·이미지는 남긴다.
+     * 이미 없으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     */
+    fun deleteResources(
+        projectId: Long,
+        env: AppEnv,
+    )
+
+    /**
      * 환경별 서빙 상태를 조회한다.
      *
      * @param projectId 앱 ID
