@@ -14,5 +14,22 @@ enum class HealthState {
     companion object {
         /** 저장된 헬스 상태를 API 값으로 바꿉니다. */
         fun of(status: AppHealthStatus): HealthState = valueOf(status.name)
+
+        /**
+         * 배포가 있는 환경 하나의 헬스를 구합니다(기능 명세서 0.4·9.1.4).
+         *
+         * @param stored 저장된 헬스 행. 배포 직후 첫 검사 전이면 없습니다.
+         * @param checked 앱이 지금 헬스체크 대상인지(`ops_app_health_checked`)
+         * @return 대상이 아니면 `NOT_APPLICABLE`, 첫 검사 전이면 `STARTING`, 그 밖에는 저장된 헬스
+         */
+        fun of(
+            stored: AppHealth?,
+            checked: Boolean,
+        ): HealthState =
+            when {
+                !checked -> NOT_APPLICABLE
+                stored == null -> STARTING
+                else -> of(stored.health)
+            }
     }
 }

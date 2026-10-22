@@ -747,3 +747,30 @@ LANGUAGE sql STABLE AS $$
   LEFT JOIN latest_backup lb ON lb.app_id = j.app_id
 $$
 @@
+-- 헬스체크 대상인지(기능 명세서 9.1.4). 백엔드가 있는 앱이고, 가동 중이면서 진행 중 작업이 없거나 재시작·복구 작업 중이면 대상입니다.
+-- 헬스체크·헬스 조회(OPS-02)·목록·요약이 모두 이 함수를 씁니다. 배포가 있는 환경인지는 따로 봅니다.
+CREATE OR REPLACE FUNCTION "ops_app_health_checked"("p_app_id" bigint) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT a.type IN ('FE_BE', 'FE_BE_DB')
+         AND COALESCE((a.status IN ('DEVELOPING', 'OPERATING') AND o.operation IS NULL) OR o.operation IN ('RESTART', 'RESTORE'), false)
+  FROM app a
+  CROSS JOIN LATERAL (SELECT ops_app_current_operation(a.app_id) AS operation) o
+  WHERE a.app_id = p_app_id
+$$
+@@
+-- 앱 단위 헬스(기능 명세서 0.4, API Health). 헬스체크 대상이 아니거나 배포가 없으면 NOT_APPLICABLE,
+-- 대상이면 PROD가 있으면 PROD, 없으면 DEV의 헬스이고, 첫 검사 전(행 없음)이면 STARTING입니다.
+CREATE OR REPLACE FUNCTION "ops_app_health"("p_app_id" bigint) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT CASE
+           WHEN NOT ops_app_health_checked(a.app_id) THEN 'NOT_APPLICABLE'
+           WHEN a.deploy_image_name IS NOT NULL THEN
+             COALESCE((SELECT h.health::text FROM app_health h WHERE h.app_id = a.app_id AND h.env = 'PROD'), 'STARTING')
+           WHEN a.develop_image_name IS NOT NULL THEN
+             COALESCE((SELECT h.health::text FROM app_health h WHERE h.app_id = a.app_id AND h.env = 'DEV'), 'STARTING')
+           ELSE 'NOT_APPLICABLE'
+         END
+  FROM app a
+  WHERE a.app_id = p_app_id
+$$
+@@
