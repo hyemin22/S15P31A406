@@ -265,6 +265,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 폐기 | `DELETE_DATA` · `TAG_BACKUP` |
 
 - 중지 절차의 실행 정지·권한 회수, 재시작·복구의 권한 재부여가 실패하면 `FAILED`가 아니라 `IN_PROGRESS`로 남아 그 단계부터 재시도합니다.
+- 배포 플랫폼에서 앱이 삭제·이관(PROJ-09·10)되어 닫힌 작업은 `FAILED`이고 `failedStep`이 `null`입니다(원인은 `detail`).
 
 ### OPS-06 수동 중지
 
