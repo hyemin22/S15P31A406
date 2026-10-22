@@ -1,0 +1,83 @@
+package kr.co.gscode.deployment.datasource.domain
+
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import org.hibernate.annotations.ColumnTransformer
+import org.hibernate.annotations.JdbcType
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.dialect.type.PostgreSQLEnumJdbcType
+import org.hibernate.type.SqlTypes
+
+/**
+ * 데이터 소스입니다. 관리자가 등록·수정·삭제하고, 프로젝트 등록과 공개 요청은 이 목록에서 고르기만 합니다.
+ * `key`의 필수 여부와 같은 종류 안의 중복은 DB 제약이 없어서 등록·수정 과정에서 확인합니다.
+ */
+@Entity
+@Table(name = "data_source")
+class DataSource(
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(nullable = false)
+    var target: DataSourceTarget,
+    /** 테이블명(Athena·공용 PostgreSQL) 또는 버킷(오브젝트 스토리지)입니다. DB는 비어 있어도 받지만 API로는 반드시 받습니다. */
+    @Column(name = "key")
+    var key: String?,
+    permissions: Collection<DataSourcePermission>,
+    @Column(name = "display_name", nullable = false)
+    var displayName: String,
+    var description: String?,
+) {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "data_source_id")
+    var id: Long? = null
+
+    /**
+     * 세부 권한입니다. 컬럼은 PostgreSQL 열거형 배열(`data_source_permission[]`)이라 문자열 배열로 읽고 쓸 때 형을 바꿉니다.
+     * 하나 이상이어야 합니다(`ck_data_source_permission`).
+     */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @ColumnTransformer(read = "permission::text[]", write = "?::data_source_permission[]")
+    @Column(name = "permission", nullable = false)
+    private var permissionNames: Array<String> = toNames(permissions)
+
+    /** 열거형 선언 순서로 정렬해 돌려줍니다. */
+    var permissions: List<DataSourcePermission>
+        get() = permissionNames.map(DataSourcePermission::valueOf).sorted()
+        set(value) {
+            permissionNames = toNames(value)
+        }
+
+    /** 관리자가 고친 값으로 바꿉니다. 값 검증과 중복 확인은 호출하는 쪽에서 먼저 합니다. */
+    fun update(
+        target: DataSourceTarget,
+        key: String,
+        permissions: Collection<DataSourcePermission>,
+        displayName: String,
+        description: String?,
+    ) {
+        this.target = target
+        this.key = key
+        this.permissions = permissions.toList()
+        this.displayName = displayName
+        this.description = description
+    }
+
+    private companion object {
+        fun toNames(permissions: Collection<DataSourcePermission>): Array<String> {
+            require(permissions.isNotEmpty()) { "세부 권한은 하나 이상이어야 합니다." }
+            return permissions.toSortedSet().map { it.name }.toTypedArray()
+        }
+    }
+}
+
+enum class DataSourceTarget { ATHENA_TABLE, SHARED_RDBMS, OBJECT_STORAGE }
+
+/** 데이터 소스의 세부 권한입니다. `PRIVATE_APP_TABLE`은 공용 PostgreSQL에 앱 전용 테이블을 만들어 쓰는 권한입니다. */
+enum class DataSourcePermission { CREATE, READ, UPDATE, DELETE, PRIVATE_APP_TABLE }

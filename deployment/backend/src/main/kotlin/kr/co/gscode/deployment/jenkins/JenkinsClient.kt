@@ -1,0 +1,87 @@
+package kr.co.gscode.deployment.jenkins
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import kr.co.gscode.deployment.project.domain.AppType
+import java.time.OffsetDateTime
+
+/**
+ * 배포 플랫폼이 쓰는 Jenkins API입니다. 호출에 실패하면 ERR-COMMON-07(502)을 던집니다.
+ * 배포 기록은 Jenkins 빌드 기록이 원본입니다. 플랫폼은 배포 ID([PipelineTriggerRequest.requestId])를 빌드 파라미터로 넘기고, 그 값으로 다시 찾습니다.
+ */
+interface JenkinsClient {
+    /**
+     * 입구 Job(gscode-dispatch)을 실행 대기열에 넣습니다. 입구 Job이 앱 Job([PipelineTriggerRequest.appJob])을 만들거나 갱신한 뒤 실행합니다.
+     * 파이프라인이 끝나면 Jenkins가 웹훅(HOOK-01)으로 배포 ID와 결과를 보냅니다.
+     */
+    fun triggerPipeline(request: PipelineTriggerRequest): QueuedPipeline
+
+    /** 배포 ID로 실행을 찾습니다. 대기열, 앱 Job의 빌드, 입구 Job의 빌드 순서로 찾고, 어디에도 없으면 null입니다. */
+    fun findRun(
+        appJob: String,
+        requestId: String,
+    ): PipelineRun?
+}
+
+data class PipelineTriggerRequest(
+    /** apps 폴더 안의 앱 Job 이름입니다. */
+    val appJob: String,
+    /** 이 실행을 가리키는 배포 ID입니다. Jenkins가 웹훅으로 그대로 돌려줍니다. */
+    val requestId: String,
+    val projectId: Long,
+    val requesterId: Long,
+    /** GitLab 저장소 Clone 주소입니다. */
+    val repoUrl: String,
+    /** 빌드할 브랜치 이름 또는 커밋 SHA입니다. */
+    val gitRef: String,
+    /** 앱 타입입니다. 파이프라인은 이 값으로 빌드 방식(정적 앱, 컨테이너 앱)을 고르고 저장소의 gscode.yaml과 맞는지 검사합니다. */
+    val appType: AppType,
+)
+
+data class QueuedPipeline(
+    val requestId: String,
+    /** Jenkins 대기열 항목 번호입니다. 응답에 대기열 주소가 없으면 null입니다. */
+    val queueItemId: Long?,
+)
+
+/** Jenkins에서 찾은 실행 한 건입니다. 앱 Job이 빌드를 시작하기 전에는 빌드 정보가 비어 있습니다. */
+data class PipelineRun(
+    val status: PipelineStatus,
+    val buildNumber: Int? = null,
+    val startedAt: OffsetDateTime? = null,
+    val durationMs: Long? = null,
+    /** 빌드 파라미터 GIT_REF입니다. */
+    val gitRef: String? = null,
+    /** 끝난 빌드의 첨부 파일(pipeline-result.json)입니다. 진행 중이거나 첨부 파일이 없으면 null입니다. */
+    val report: PipelineReport? = null,
+)
+
+/**
+ * 배포 상태입니다. 입구 Job과 앱 Job의 대기·실행·결과를 합쳐 하나로 봅니다.
+ * 앱 Job이 빌드를 시작하기 전(대기열, 입구 Job 실행 중)은 [QUEUED]입니다.
+ */
+enum class PipelineStatus { QUEUED, IN_PROGRESS, SUCCEEDED, FAILED, CANCELED }
+
+/**
+ * 파이프라인이 끝날 때 남기는 결과(빌드 첨부 파일 pipeline-result.json)입니다.
+ * 필드는 infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile의 reportResult()와 맞춥니다.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class PipelineReport(
+    val commitSha: String? = null,
+    val imageName: String? = null,
+    val stages: List<StageReport> = emptyList(),
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class StageReport(
+    val name: String,
+    val status: StageStatus,
+    /** 실행하지 않은 단계(NOT_RUN)는 null입니다. */
+    val durationMs: Long? = null,
+)
+
+/**
+ * 단계 결과입니다. 앞 단계가 실패하거나 중단되면 뒤 단계는 [NOT_RUN]입니다.
+ * [IN_PROGRESS]는 Jenkins가 아니라 플랫폼이 붙이는 개발 배포 단계(Argo CD 반영)가 아직 끝나지 않았을 때만 씁니다.
+ */
+enum class StageStatus { SUCCESS, FAILURE, ABORTED, NOT_RUN, IN_PROGRESS }

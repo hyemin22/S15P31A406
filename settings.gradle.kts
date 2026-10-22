@@ -1,0 +1,13 @@
+plugins {
+    // 로컬에 JDK 21이 없으면 toolchain을 자동으로 내려받습니다.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
+rootProject.name = "gscode"
+
+// 백엔드 모듈을 한 빌드로 묶습니다. 저장소 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다.
+include("auth-token", "auth", "deployment", "ops")
+
+project(":auth-token").projectDir = file("common/auth-token")
+project(":deployment").projectDir = file("deployment/backend")
+project(":ops").projectDir = file("ops/backend")

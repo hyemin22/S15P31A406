@@ -17,31 +17,41 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 | 구조·인프라 변경 | [`system-architecture.md`](docs/wiki/02-architecture/system-architecture.md), [`adr/`](docs/wiki/02-architecture/adr/) |
 | 커밋·브랜치·MR | [`git-convention.md`](docs/wiki/03-conventions/git-convention.md) |
 | 코드 작성 | [`code-convention.md`](docs/wiki/03-conventions/code-convention.md) |
+| 로컬 세팅·버전 맞추기 | [`dev-environment.md`](docs/wiki/03-conventions/dev-environment.md) |
+| 인증·배포·운영 함께 띄우기 | [`local-e2e.md`](docs/wiki/03-conventions/local-e2e.md) |
 | 용어가 헷갈릴 때 | [`glossary.md`](docs/wiki/glossary.md) |
 
 ## 기술 스택 (고객 요구사항, 임의 변경 금지)
 
 - Frontend: **Vue.js 3 + TypeScript**, Nginx
+  - UI: 모든 프론트엔드는 **shadcn-vue**(Tailwind CSS v4, Lucide 아이콘)만 씁니다. 다른 UI 라이브러리를 추가하지 않습니다 ([ADR 0004](docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 폰트: npm 패키지로 받은 **Pretendard**만 씁니다. 외부 웹 폰트(CDN) URL을 쓰지 않습니다.
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
 - 인증: **Azure AD / SAML SSO**
-- CI/CD: **GitLab, Nexus, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
+- CI/CD: **GitLab, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
 
 스택 밖의 언어·프레임워크·주요 라이브러리를 추가하려면 먼저 ADR(`docs/wiki/02-architecture/adr/`)을 작성하고 팀 합의를 받습니다.
 
 ## 저장소 구조
 
-현재는 문서만 있습니다. 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
+현재는 문서, 인증 서버(`auth/`), 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 백엔드 공통 모듈(`common/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`), 로컬 통합 테스트 인프라(루트 `compose.yml`)와 임시 로그인 페이지(`tools/local-login/`)가 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
+백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
 ```text
-frontend/    # 배포 포털 · 운영 관리자 화면 (Vue 3 + TS)
-backend/     # 플랫폼 API (Spring Boot + Kotlin)
-guardrail/   # 하네스 가드레일: AI 규칙 파일, 표준 템플릿, Scaffold
-rag/         # GSC 거버넌스 RAG
-infra/       # Helm 차트, k8s 매니페스트, Jenkinsfile, IaC
-samples/     # 가드레일 검증용 샘플 대시보드 3종
-docs/        # 지식 저장소 (wiki) 와 이미지
+auth/                   # 인증 서버: SAML 연동, JWT 발급·검증, Redis 로그인 세션
+common/                 # 백엔드 공통 모듈: auth-token (플랫폼 JWT 역할·클레임·검증, 배포·운영이 함께 씀)
+ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Spring Boot + Kotlin)
+deployment/             # 배포 플랫폼: frontend/ (배포 포털, Vue 3 + TS), backend/ (플랫폼 API, Spring Boot + Kotlin)
+development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
+rag/                    # GSC 거버넌스 RAG
+infra/                  # Helm 차트, k8s 매니페스트(k8s/platform 공용, k8s/local 로컬 Kubernetes, k8s/eks 운영 EKS), Jenkins 설정·파이프라인, IaC(Terraform, Ansible)
+samples/                # 가드레일 검증용 샘플 대시보드 3종
+tools/                  # 개발 보조 도구: local-login (로컬 통합 테스트용 임시 로그인 페이지, 배포하지 않음)
+compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins, SeaweedFS)
+.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data/deploy-sample, local-k8s-harbor-check (로컬 통합 테스트 실행)
+docs/                   # 지식 저장소 (wiki) 와 이미지
 ```
 
 ## 작업 규칙
@@ -50,8 +60,10 @@ docs/        # 지식 저장소 (wiki) 와 이미지
 2. **작은 변경**: 한 MR에는 한 가지 목적만 담습니다. 관련 없는 리팩터링·포맷 변경을 섞지 않습니다.
 3. **테스트**: 동작을 바꾸는 코드는 테스트를 함께 작성합니다(Unit → Integration → E2E). 테스트를 실행하지 못했다면 MR에 그 사실을 적습니다.
 4. **문서 동기화**: API, 스키마, 아키텍처, 컨벤션이 바뀌면 같은 MR에서 `docs/wiki/`를 갱신합니다.
+   - **API/MCP 공통 노출**: 배포 플랫폼에 API를 추가하거나 바꾸면, 현업자가 부를 수 있는 API는 `@McpApi`로 MCP 도구로도 열고 아니면 `@McpExcluded`로 이유를 적습니다. API 명세의 MCP Tool 칸도 같은 MR에서 고칩니다([규칙](docs/wiki/02-architecture/api-spec.md#apimcp-공통-노출-규칙), [ADR 0019](docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)).
 5. **결정 기록**: 되돌리기 어려운 기술 결정은 ADR로 남깁니다.
 6. **언어**: 문서·커밋 메시지·MR 설명은 한국어, 코드 식별자는 영어로 씁니다.
+7. **ERD 변경 공유**: 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 [`erd.md`](docs/wiki/02-architecture/erd.md)와 `schema.sql`을 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문 「ERD 변경」에 바뀐 내용과 기존 DB에 적용할 DDL을 적은 뒤 병합 전에 팀에 알립니다. AI 에이전트는 ERD를 바꾸게 되면 작업을 마칠 때 사람에게 이 사실을 먼저 알립니다. 절차는 [코드 컨벤션](docs/wiki/03-conventions/code-convention.md#database-postgresql)에 있습니다.
 
 ## 보안 규칙 (반드시 지킴)
 
@@ -65,7 +77,8 @@ docs/        # 지식 저장소 (wiki) 와 이미지
 ## Git 요약
 
 - 브랜치: `master`(배포) ← `develop`(통합) ← `feat/S15P31A406-123-short-desc`
-- 커밋: `type(scope): 제목` (예: `feat(backend): 배포 승인 API 추가`)
+- 커밋: `type: 한국어 제목` (예: `feat: 배포 승인 API 추가`)
+- Rebase와 `master` force push를 하지 않습니다.
 - MR 대상은 `develop`이며, 리뷰어 1명 이상의 승인을 받습니다.
 
 자세한 내용은 [`git-convention.md`](docs/wiki/03-conventions/git-convention.md)를 참고하세요.

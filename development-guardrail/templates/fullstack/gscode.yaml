@@ -1,0 +1,18 @@
+# GSCode 매니페스트입니다. 플랫폼과 CI가 이 파일을 읽습니다.
+# type과 resources는 지우거나 바꾸지 않습니다.
+
+type: fullstack # frontend(정적 앱) | fullstack(FE+BE+DB)
+
+# 백엔드(Spring Boot) 컨테이너에 적용하는 CPU·메모리 한도입니다.
+# 프론트엔드는 S3·CloudFront로 제공하므로 이 한도와 관계가 없습니다.
+# DB 저장공간은 이 항목에 넣지 않고, DB를 발급하는 방식(#36)에서 따로 정합니다.
+resources:
+  cpu:
+    request: 250m
+    limit: 500m
+  memory:
+    request: 256Mi
+    limit: 512Mi
+
+# 쓰는 데이터. 기획 스킬(gscode-plan)이 채웁니다.
+data: []

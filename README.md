@@ -36,10 +36,11 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | 영역 | 기술 |
 | --- | --- |
 | Frontend | Vue.js 3, TypeScript, Nginx |
+| UI | shadcn-vue (Tailwind CSS v4, Lucide), 폰트 Pretendard |
 | Backend | Kotlin, Spring Boot, RESTful API |
 | Database / Data Lake | PostgreSQL 16, AWS Athena |
 | 인증 / 보안 | Azure AD (Microsoft Entra ID), SAML SSO |
-| CI/CD · 형상관리 | GitLab, Jenkins, Nexus |
+| CI/CD · 형상관리 | GitLab, Jenkins |
 | 인프라 | AWS EKS, ECR, ALB, RDS, S3, Route 53 |
 | 오픈소스 | ESLint, ktlint, SonarQube, Trivy, Prometheus, Grafana, Helm, Swagger(springdoc) |
 
@@ -49,17 +50,39 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 
 ```text
 .
-├── AGENTS.md            # AI 코딩 에이전트(Codex, Claude Code 등) 작업 규칙
-├── CLAUDE.md            # Claude Code 진입점 (AGENTS.md 참조)
+├── AGENTS.md                 # AI 코딩 에이전트(Codex, Claude Code 등) 작업 규칙
 ├── README.md
+├── settings.gradle.kts       # 백엔드 Gradle 멀티 프로젝트 (auth, deployment, ops, auth-token)
+├── build.gradle.kts          # 백엔드 공통 빌드 설정 (플러그인 버전, JDK 21, Kotlin, ktlint)
+├── gradlew, gradle/          # Gradle wrapper
+├── auth/                     # 인증 서버: SAML SSO, 플랫폼 JWT 발급, Redis 로그인 세션 (Spring Boot/Kotlin)
+├── common/
+│   └── auth-token/           # 백엔드 공통 모듈: 플랫폼 JWT 역할·클레임·검증
+├── deployment/               # 배포 플랫폼: frontend(배포 포털, Vue 3) · backend(플랫폼 API, Spring Boot/Kotlin)
+├── ops/                      # 운영 관리: frontend(Vue 3) · backend(Spring Boot/Kotlin)
+├── development-guardrail/    # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, 로컬 검사
+├── infra/                    # 인프라 코드 (Terraform, Ansible, Jenkins 설정)
 ├── docs/
-│   ├── assets/          # 아키텍처·요구사항·화면 이미지
-│   └── wiki/            # 지식 저장소 (프로젝트, 아키텍처, 컨벤션, 회의록, ADR)
-└── .gitlab/             # 이슈·MR 템플릿
+│   ├── assets/               # 아키텍처·요구사항·화면 이미지
+│   └── wiki/                 # 지식 저장소 (프로젝트, 아키텍처, 컨벤션, 팀, ADR)
+├── .gitlab/                  # 이슈·MR 템플릿
+└── .run/                     # IntelliJ 실행 설정
 ```
 
-> 애플리케이션 모듈(`frontend/`, `backend/`, `guardrail/`, `infra/` 등)은 설계를 확정한 뒤 추가합니다.
+> 나머지 모듈(`rag/`, `samples/` 등)은 설계를 확정한 뒤 추가합니다.
 > 예정된 구조는 [저장소 구조 문서](docs/wiki/02-architecture/repository-structure.md)를 참고하세요.
+
+## 빌드와 실행
+
+백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`)는 저장소 루트의 Gradle 멀티 프로젝트입니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)). 명령은 저장소 루트에서 실행합니다.
+
+```sh
+./gradlew build                  # 백엔드 전체: 컴파일 + ktlint + 테스트 (Testcontainers라 Docker 필요)
+./gradlew :deployment:bootRun    # 모듈 하나 실행 (auth, deployment, ops)
+./gradlew :ops:ktlintFormat      # 모듈 하나 포맷
+```
+
+프론트엔드(`deployment/frontend`, `ops/frontend`)는 각 폴더에서 npm으로 실행합니다. 모듈별 실행 방법과 환경 변수는 각 모듈의 README를, 버전과 로컬 세팅은 [개발 환경 문서](docs/wiki/03-conventions/dev-environment.md)를 참고하세요.
 
 ## 문서 (Wiki)
 

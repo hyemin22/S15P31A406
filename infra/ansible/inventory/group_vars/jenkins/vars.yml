@@ -1,0 +1,7 @@
+# 비밀값은 같은 폴더의 vault.yml(ansible-vault로 암호화, 커밋하지 않음)에서 읽습니다. 키 목록은 inventory/vault.example.yml에 있습니다.
+jenkins_admin_password: "{{ vault_jenkins_admin_password }}"
+jenkins_platform_password: "{{ vault_jenkins_platform_password }}"
+jenkins_platform_webhook_token: "{{ vault_jenkins_platform_webhook_token }}"
+jenkins_gitlab_clone_token: "{{ vault_jenkins_gitlab_clone_token }}"
+jenkins_ecr_push_access_key_id: "{{ vault_jenkins_ecr_push_access_key_id }}"
+jenkins_ecr_push_secret_access_key: "{{ vault_jenkins_ecr_push_secret_access_key }}"

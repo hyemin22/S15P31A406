@@ -12,6 +12,7 @@ desktop.ini
 *.swp
 
 # Env / secrets
+.local-certs/
 .env
 .env.*
 !.env.example
@@ -45,6 +46,12 @@ out/
 .terraform/
 *.tfstate
 *.tfstate.*
+backend.hcl
+
+# Ansible (인벤토리 주소와 Vault 비밀값은 커밋 금지)
+infra/ansible/inventory/hosts.yml
+infra/ansible/inventory/group_vars/*/vault.yml
+infra/ansible/.collections/
 
 # Helm
 infra/helm/**/charts/*.tgz

@@ -1,0 +1,184 @@
+package kr.co.gscode.deployment.manifest
+
+import kr.co.gscode.deployment.argocd.ArgoCdClient
+import kr.co.gscode.deployment.deploy.domain.DeploymentId
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.project.domain.App
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.Duration
+import java.time.OffsetDateTime
+
+/**
+ * 배포 정의 저장소에 개발 배포와 승격을 커밋하고, Argo CD가 그 커밋을 클러스터에 반영했는지 읽습니다([ADR 0014](docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)).
+ *
+ * - 앱마다 `apps/<도메인>-<프로젝트 ID>/`에 앱 정의(`app.yaml`), 주소(`routing.yaml`), release(`releases/<배포 ID>/values.yaml`)를 둡니다.
+ * - 개발 주소(dev)와 공개 주소(prod)가 가리키지 않는 release는 같은 커밋에서 지웁니다. 앱마다 release는 최대 2개입니다.
+ * - 바뀐 내용이 없으면 커밋하지 않으므로 같은 웹훅이 다시 와도 결과가 같습니다.
+ * - 저장소 설정이 없으면 아무것도 하지 않습니다. digest가 없는 산출물(더미 파이프라인)도 배포 정의에 넣지 않습니다.
+ *
+ * 같은 앱의 커밋은 호출하는 쪽이 앱 행을 잠가 차례로 실행합니다. 커밋에 실패하면 ERR-COMMON-07(502)을 던지고, 호출하는 쪽의 트랜잭션이 되돌려집니다.
+ */
+@Service
+class DeployManifestService(
+    private val store: DeployManifestStore,
+    private val argoCd: ArgoCdClient,
+    private val clock: Clock = Clock.systemDefaultZone(),
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /** 웹훅(HOOK-01)으로 받은 성공한 빌드를 개발 주소에 배포합니다. release를 추가하고 개발 주소가 그 release를 가리키게 합니다. */
+    fun deployDev(
+        app: App,
+        deploymentId: DeploymentId,
+        imageName: String,
+    ) {
+        if (!store.isEnabled) return
+        val artifact =
+            Artifact.parse(imageName) ?: run {
+                log.warn("digest가 없는 산출물이라 배포 정의에 넣지 않습니다. projectId={} imageName={}", app.id, imageName)
+                return
+            }
+        val directory = AppDirectory(app)
+        val release = deploymentId.value
+        val routingText = store.read(directory.routingFile)
+        val routing =
+            Routing
+                .parse(
+                    routingText,
+                ).copy(dev = RouteTarget(release, directory.staticRoot(artifact).takeIf { app.type.isStatic }))
+        val releaseManifest =
+            if (app.type.isStatic) {
+                ReleaseManifest(release, directory.namespace, artifact = artifact.reference)
+            } else {
+                ReleaseManifest(release, directory.namespace, image = artifact.reference)
+            }
+
+        val changes =
+            listOf(
+                FileChange(directory.appFile, AppManifest.of(app, directory).render(), store.read(directory.appFile)),
+                FileChange(directory.releaseFile(release), releaseManifest.render(), store.read(directory.releaseFile(release))),
+                FileChange(directory.routingFile, routing.render(), routingText),
+            ) + unreferencedReleases(directory, routing)
+        commitIfChanged(directory, "deploy: ${directory.name} 개발 배포 $release", changes)
+    }
+
+    /**
+     * 공개 배포 승인(APR-03) 때 지금 개발 주소의 release를 공개 주소로 승격합니다. 다시 빌드·배포하지 않습니다([ADR 0011](docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)).
+     * 개발 주소의 release가 심사한 산출물([imageName])이 아니면 ERR-DEP-09(409)입니다.
+     */
+    fun promote(
+        app: App,
+        imageName: String,
+    ) {
+        if (!store.isEnabled) return
+        if (Artifact.parse(imageName) == null) {
+            log.warn("digest가 없는 산출물이라 배포 정의를 승격하지 않습니다. projectId={} imageName={}", app.id, imageName)
+            return
+        }
+        val directory = AppDirectory(app)
+        val routingText = store.read(directory.routingFile)
+        val current = Routing.parse(routingText)
+        val dev = current.dev ?: throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
+        val devRelease = ReleaseManifest.parse(store.read(directory.releaseFile(dev.release)))
+        if (devRelease?.reference != imageName) {
+            log.warn("개발 주소의 release가 심사한 산출물이 아닙니다. projectId={} release={} imageName={}", app.id, dev.release, imageName)
+            throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
+        }
+        val routing = current.copy(prod = dev)
+        val changes = listOf(FileChange(directory.routingFile, routing.render(), routingText)) + unreferencedReleases(directory, routing)
+        commitIfChanged(directory, "deploy: ${directory.name} 승격 ${dev.release}", changes)
+    }
+
+    /**
+     * 개발 배포 단계(DEP-06의 `Deploy Dev`) 결과입니다. 저장소나 Argo CD 설정이 없으면 null이고, 그때는 Jenkins 결과만 봅니다.
+     *
+     * release를 추가한 커밋 이후의 리비전으로 release와 주소 Application이 모두 Synced·Healthy이면 성공입니다. Argo CD는 이전 커밋 기준으로도
+     * Synced라고 하므로 리비전을 함께 봅니다. 그 리비전에서 release Application이 Degraded이거나 커밋 뒤 [SYNC_TIMEOUT] 안에 성공하지 못하면 실패입니다.
+     * 주소 Application은 release의 Service가 생기기 전까지 잠깐 Degraded이므로(HTTPRoute가 가리킬 Service가 아직 없음), 바로 실패로 보지 않고
+     * 시간 초과로만 실패로 봅니다.
+     */
+    fun devDeployStage(
+        app: App,
+        deploymentId: DeploymentId,
+    ): DevDeployStage? {
+        if (!store.isEnabled || !argoCd.isEnabled) return null
+        val directory = AppDirectory(app)
+        val release = deploymentId.value
+        // 웹훅이 커밋하지 않은 배포(공개 심사 중에 끝난 빌드, digest 없는 산출물)입니다.
+        val created = store.findCreatingCommit(directory.releaseFile(release)) ?: return DevDeployStage.NOT_DEPLOYED
+        // 다음 개발 배포로 바뀌어 release가 지워졌으면 지금 상태를 볼 수 없으므로, 커밋까지 됐던 것으로 성공이라고 봅니다.
+        if (release !in Routing.parse(store.read(directory.routingFile)).releases) return DevDeployStage.SUCCEEDED
+
+        val states =
+            listOf(directory.releaseApplication(release) to true, directory.routingApplication to false).map { (name, isRelease) ->
+                val application = argoCd.findApplication(name)
+                val reflected = application?.syncRevision?.let { store.isAncestor(created.sha, it) } == true
+                when {
+                    application == null || !reflected -> DevDeployStage.IN_PROGRESS
+                    application.isDegraded && isRelease -> DevDeployStage.FAILED
+                    application.isSynced && application.isHealthy -> DevDeployStage.SUCCEEDED
+                    else -> DevDeployStage.IN_PROGRESS
+                }
+            }
+        return when {
+            DevDeployStage.FAILED in states -> DevDeployStage.FAILED
+            states.all { it == DevDeployStage.SUCCEEDED } -> DevDeployStage.SUCCEEDED
+            Duration.between(created.committedAt, OffsetDateTime.now(clock)) > SYNC_TIMEOUT -> DevDeployStage.FAILED
+            else -> DevDeployStage.IN_PROGRESS
+        }
+    }
+
+    /**
+     * 앱 디렉터리(`apps/<도메인>-<프로젝트 ID>/`)를 통째로 지웁니다. Argo CD가 release·routing Application을 지우면서(prune) 개발·운영 pod와
+     * 주소(HTTPRoute)도 사라지고, 두 주소 모두 404가 됩니다. 이미 지웠으면 커밋하지 않으므로 다시 불러도 안전합니다.
+     * Argo CD는 자기가 만든 Namespace(`app-<프로젝트 ID>`)를 지우지 않으므로 Namespace는 남습니다(ADR 0014).
+     */
+    fun removeApp(app: App) {
+        if (!store.isEnabled) return
+        val directory = AppDirectory(app)
+        val changes = store.listFiles(directory.path).map { path -> FileChange(path, null, store.read(path)) }
+        commitIfChanged(directory, "deploy: ${directory.name} 앱 삭제", changes)
+    }
+
+    /** 개발·공개 주소가 가리키지 않는 release의 파일을 지웁니다. */
+    private fun unreferencedReleases(
+        directory: AppDirectory,
+        routing: Routing,
+    ): List<FileChange> =
+        store
+            .listFiles(directory.releasesPath)
+            .filter { path -> path.removePrefix("${directory.releasesPath}/").substringBefore('/') !in routing.releases }
+            .map { path -> FileChange(path, null, store.read(path)) }
+
+    private fun commitIfChanged(
+        directory: AppDirectory,
+        message: String,
+        changes: List<FileChange>,
+    ) {
+        if (changes.all { it.isNoop }) {
+            log.info("배포 정의가 이미 같아 커밋하지 않습니다. app={}", directory.name)
+            return
+        }
+        val commit = store.commit(message, changes)
+        log.info("배포 정의를 커밋했습니다. app={} commit={} message={}", directory.name, commit.sha, message)
+        // 기다리지 않고 바로 다시 읽게 합니다. 새 release Application은 ApplicationSet이 저장소를 다시 읽을 때 생깁니다.
+        argoCd.refresh(directory.routingApplication)
+    }
+
+    companion object {
+        /** 커밋 뒤 이 시간 안에 반영되지 않으면 개발 배포를 실패로 봅니다. */
+        val SYNC_TIMEOUT: Duration = Duration.ofMinutes(10)
+    }
+}
+
+/** 개발 배포 단계(Argo CD 반영)의 결과입니다. */
+enum class DevDeployStage {
+    /** 배포 정의를 커밋하지 않았습니다. */
+    NOT_DEPLOYED,
+    IN_PROGRESS,
+    SUCCEEDED,
+    FAILED,
+}

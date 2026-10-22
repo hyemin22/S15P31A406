@@ -1,0 +1,148 @@
+package kr.co.gscode.deployment.project.controller
+
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
+import kr.co.gscode.deployment.global.response.ApiResponse
+import kr.co.gscode.deployment.global.response.PageResponse
+import kr.co.gscode.deployment.mcp.McpApi
+import kr.co.gscode.deployment.project.domain.AppCategory
+import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.dto.CreateProjectRequest
+import kr.co.gscode.deployment.project.dto.DomainCheckResponse
+import kr.co.gscode.deployment.project.dto.ProjectDetailResponse
+import kr.co.gscode.deployment.project.dto.ProjectSort
+import kr.co.gscode.deployment.project.dto.ProjectSummaryResponse
+import kr.co.gscode.deployment.project.dto.TransferProjectRequest
+import kr.co.gscode.deployment.project.dto.UpdateProjectRequest
+import kr.co.gscode.deployment.project.service.ProjectService
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+import java.net.URI
+
+@RestController
+@RequestMapping("/api/v1/projects")
+class ProjectController(
+    private val projectService: ProjectService,
+    private val currentMemberProvider: CurrentMemberProvider,
+) {
+    /** PROJ-01 프로젝트 목록. `status`는 여러 개를 쉼표로 줄 수 있고, 주지 않으면 폐기되지 않은 앱 전부를 봅니다. */
+    @McpApi(
+        name = "list_projects",
+        apiId = "PROJ-01",
+        description = "플랫폼의 프로젝트(앱)를 이름·설명·도메인 검색어, 분류, 상태로 찾습니다. 앱 스토어처럼 공개된 앱만 보려면 status에 OPERATING을 넣습니다.",
+        readOnly = true,
+    )
+    @GetMapping
+    fun list(
+        @RequestParam(required = false) keyword: String?,
+        @RequestParam(required = false) category: AppCategory?,
+        @RequestParam(required = false) status: Set<AppStatus>?,
+        @RequestParam(defaultValue = "NAME") sort: ProjectSort,
+        @RequestParam(defaultValue = "1") @Min(1, message = "1 이상이어야 합니다.") page: Int,
+        @RequestParam(defaultValue = "20") @Min(1, message = "1 이상이어야 합니다.") @Max(100, message = "100 이하여야 합니다.") size: Int,
+    ): PageResponse<ProjectSummaryResponse> {
+        currentMemberProvider.currentMemberId()
+        return projectService.list(keyword, category, status.orEmpty(), sort, page, size)
+    }
+
+    /** PROJ-03 도메인 사용 가능 여부 확인 */
+    @McpApi(
+        name = "check_project_name",
+        apiId = "PROJ-03",
+        description = "서비스 주소(도메인, 예: oil-stock → oil-stock.gscode.co.kr)를 새 프로젝트에 쓸 수 있는지 확인합니다. 프로젝트를 만들기 전에 반드시 확인합니다.",
+        readOnly = true,
+    )
+    @GetMapping("/domain-check")
+    fun checkDomain(
+        @RequestParam domain: String,
+    ): ApiResponse<DomainCheckResponse> {
+        currentMemberProvider.currentMemberId()
+        return ApiResponse(projectService.checkDomain(domain))
+    }
+
+    /** PROJ-04 프로젝트 등록 */
+    @McpApi(
+        name = "create_project",
+        apiId = "PROJ-04",
+        description =
+            "새 프로젝트를 등록하고 표준 템플릿으로 GitLab 저장소를 만든 뒤 요청자를 회사 메일로 Developer 초대합니다. " +
+                "type은 템플릿에 맞춰 frontend면 STATIC_WEBSITE, fullstack이면 FE_BE입니다. 사용자의 동의를 받은 뒤에만 부릅니다.",
+    )
+    @PostMapping
+    fun create(
+        @Valid @RequestBody request: CreateProjectRequest,
+    ): ResponseEntity<ApiResponse<ProjectDetailResponse>> {
+        val project = projectService.create(currentMemberProvider.currentMemberId(), request)
+        return ResponseEntity
+            .created(URI.create("/api/v1/projects/${project.projectId}"))
+            .body(ApiResponse(project))
+    }
+
+    /** PROJ-02 프로젝트 상세 조회 */
+    @McpApi(
+        name = "get_project",
+        apiId = "PROJ-02",
+        description = "프로젝트의 상태, 담당 현업자, 템플릿, 사용 데이터, 저장소·클론 주소, 서비스·확인용 주소, 배포 이미지를 봅니다.",
+        readOnly = true,
+    )
+    @GetMapping("/{projectId}")
+    fun get(
+        @PathVariable projectId: Long,
+    ): ApiResponse<ProjectDetailResponse> {
+        currentMemberProvider.currentMemberId()
+        return ApiResponse(projectService.get(projectId))
+    }
+
+    /** PROJ-05 프로젝트 수정(이름·설명) */
+    @McpApi(name = "update_project", apiId = "PROJ-05", description = "내 프로젝트의 이름과 설명을 바꿉니다. 설명을 비우면 지웁니다. 서비스 주소는 바꿀 수 없습니다(이관을 씁니다).")
+    @PatchMapping("/{projectId}")
+    fun update(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: UpdateProjectRequest,
+    ): ApiResponse<ProjectDetailResponse> = ApiResponse(projectService.update(currentMemberProvider.currentMemberId(), projectId, request))
+
+    /** PROJ-10 프로젝트 이관. 저장소만 두고 새 프로젝트로 옮기며, 201과 새 프로젝트 상세로 응답합니다. */
+    @McpApi(
+        name = "transfer_project",
+        apiId = "PROJ-10",
+        description =
+            "GitLab 저장소만 그대로 두고 이름·설명·분류·서비스 주소·템플릿(배포 방식)을 새로 정한 프로젝트로 옮깁니다. " +
+                "이전 프로젝트의 확인용·서비스 주소는 닫히고 폐기됩니다. 사용자의 동의를 받은 뒤에만 부릅니다.",
+        destructive = true,
+    )
+    @PostMapping("/{projectId}/transfer")
+    fun transfer(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: TransferProjectRequest,
+    ): ResponseEntity<ApiResponse<ProjectDetailResponse>> {
+        val project = projectService.transfer(currentMemberProvider.currentMemberId(), projectId, request)
+        return ResponseEntity
+            .created(URI.create("/api/v1/projects/${project.projectId}"))
+            .body(ApiResponse(project))
+    }
+
+    /** PROJ-09 프로젝트 삭제. 개발·운영 pod, 정적 앱 파일, GitLab 저장소를 지우고 앱을 폐기합니다. */
+    @McpApi(
+        name = "delete_project",
+        apiId = "PROJ-09",
+        description = "내 프로젝트를 지웁니다. 실행 중인 앱, 화면 파일, GitLab 저장소가 모두 지워지며 되돌릴 수 없습니다. 사용자가 분명히 원할 때만 부릅니다.",
+        destructive = true,
+    )
+    @DeleteMapping("/{projectId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(
+        @PathVariable projectId: Long,
+    ) = projectService.delete(currentMemberProvider.currentMemberId(), projectId)
+}

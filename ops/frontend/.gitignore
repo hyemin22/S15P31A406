@@ -1,0 +1,6 @@
+# 공통 항목(node_modules, dist, coverage, .vscode 등)은 저장소 루트 .gitignore가 처리합니다.
+npm-debug.log*
+*.tsbuildinfo
+.eslintcache
+__screenshots__/
+*.timestamp-*-*.mjs

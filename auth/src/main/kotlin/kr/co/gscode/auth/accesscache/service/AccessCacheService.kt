@@ -1,0 +1,138 @@
+package kr.co.gscode.auth.accesscache.service
+
+import kr.co.gscode.auth.accesscache.config.AccessCacheProperties
+import kr.co.gscode.auth.accesscache.repository.AccessCacheKind
+import kr.co.gscode.auth.accesscache.repository.RedisAccessCacheStore
+import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
+import kr.co.gscode.auth.session.repository.AuthRepository
+import kr.co.gscode.auth.session.repository.Member
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataAccessResourceFailureException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.util.UUID
+
+@Service
+class AccessCacheService(
+    private val store: RedisAccessCacheStore,
+    private val apps: AppAccessRepository,
+    private val members: AuthRepository,
+    private val properties: AccessCacheProperties,
+    transactions: PlatformTransactionManager,
+    private val json: ObjectMapper,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val reads =
+        TransactionTemplate(transactions).apply {
+            isReadOnly = true
+            timeout = 3
+            propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+        }
+
+    fun app(domain: String): AppAccess? = lookup(AccessCacheKind.APPS, domain, AppAccess::class.java, false) { apps.find(domain) }
+
+    fun member(id: Long): Member? = lookup(AccessCacheKind.MEMBERS, id.toString(), Member::class.java, false) { members.member(id) }
+
+    fun invalidateApps() = store.invalidate(AccessCacheKind.APPS)
+
+    fun invalidateMembers() = store.invalidate(AccessCacheKind.MEMBERS)
+
+    fun invalidateMember(id: Long) = store.invalidateMember(id)
+
+    fun invalidateMembersAfterCommit() = invalidateAfterCommit { invalidateMembers() }
+
+    fun invalidateMemberAfterCommit(id: Long) = invalidateAfterCommit { invalidateMember(id) }
+
+    private fun invalidateAfterCommit(action: () -> Unit) {
+        check(
+            org.springframework.transaction.support.TransactionSynchronizationManager
+                .isSynchronizationActive(),
+        )
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            object : org.springframework.transaction.support.TransactionSynchronization {
+                override fun afterCommit() {
+                    try {
+                        action()
+                    } catch (_: RuntimeException) {
+                        // DB 커밋은 이미 끝났으므로 롤백 성공으로 오인시키지 않고 TTL 보정을 남깁니다.
+                        log.error("회원 역할은 변경됐지만 접근 캐시 무효화에 실패했습니다. TTL 이내에 보정됩니다.")
+                    }
+                }
+            },
+        )
+    }
+
+    fun refreshHotEntries() {
+        if (!store.beginRefreshCycle(properties.refreshInterval)) return
+        for (kind in AccessCacheKind.entries) {
+            for (key in store.hotKeys(kind, clock.millis())) {
+                try {
+                    when (kind) {
+                        AccessCacheKind.APPS -> lookup(kind, key, AppAccess::class.java, true) { apps.find(key) }
+                        AccessCacheKind.MEMBERS ->
+                            key.toLongOrNull()?.let { id ->
+                                lookup(kind, key, Member::class.java, true) { members.member(id) }
+                            }
+                    }
+                } catch (_: RuntimeException) {
+                    // 실패 시 TTL을 연장하지 않고 다음 요청이나 주기 갱신에서 다시 읽습니다.
+                    log.warn("접근 권한 캐시 주기 갱신 실패 kind={}", kind)
+                }
+            }
+        }
+    }
+
+    private fun <T : Any> lookup(
+        kind: AccessCacheKind,
+        key: String,
+        type: Class<T>,
+        refresh: Boolean,
+        load: () -> T?,
+    ): T? {
+        if (!properties.enabled) return reads.execute { load() }
+        val deadline = System.nanoTime() + 250_000_000
+        do {
+            val entry = store.read(kind, key, clock.millis(), !refresh)
+            if (!refresh && entry.value != null) return decode(entry.value, type)
+            val token = UUID.randomUUID().toString()
+            if (store.lock(kind, key, token)) {
+                try {
+                    val current = store.read(kind, key, clock.millis(), !refresh)
+                    if (!refresh && current.value != null) return decode(current.value, type)
+                    // 트랜잭션은 미스/갱신에만 시작하고, DB 커밋이 끝난 뒤에 캐시에 넣습니다.
+                    val value = reads.execute { load() }
+                    val encoded = value?.let { json.writeValueAsString(it) } ?: MISSING
+                    val ttl = if (value == null) properties.negativeTimeToLive else properties.timeToLive
+                    if (store.write(kind, key, current.generation, token, encoded, ttl)) return value
+                    // 조회 중 무효화되었으면 결과를 버리고 새 세대로 다시 조회합니다.
+                } finally {
+                    store.unlock(kind, key, token)
+                }
+            } else if (refresh) {
+                return null
+            }
+            try {
+                Thread.sleep(10)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw DataAccessResourceFailureException("접근 권한 캐시 조회가 중단되었습니다.", interrupted)
+            }
+        } while (System.nanoTime() < deadline)
+        throw DataAccessResourceFailureException("접근 권한 캐시를 갱신 중입니다. 다시 시도해 주세요.")
+    }
+
+    private fun <T : Any> decode(
+        value: String,
+        type: Class<T>,
+    ): T? = if (value == MISSING) null else json.readValue(value, type)
+
+    private companion object {
+        const val MISSING = "__missing__"
+    }
+}

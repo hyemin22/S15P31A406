@@ -1,0 +1,90 @@
+package kr.co.gscode.auth.appaccess.service
+
+import kr.co.gscode.auth.appaccess.config.AppAccessProperties
+import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.common.auth.PlatformRole
+import org.springframework.stereotype.Component
+import java.net.URI
+
+data class AppAddress(
+    val host: String,
+    val domain: String,
+    val development: Boolean,
+)
+
+@Component
+class AppAccessPolicy(
+    private val properties: AppAccessProperties,
+) {
+    fun address(host: String?): AppAddress {
+        if (host == null || host.length > 253 || host != host.lowercase() || host.endsWith('.')) throw AppAccessFailure(404)
+        val suffix = "." + properties.baseDomain
+        if (!host.endsWith(suffix)) throw AppAccessFailure(404)
+        val label = host.removeSuffix(suffix)
+        val development = label.endsWith(".dev")
+        val domain = if (development) label.removeSuffix(".dev") else label
+        if (!domain.matches(Regex("[a-z][a-z0-9-]{1,28}[a-z0-9]")) ||
+            domain in setOf("auth", "admin", "www", "api", "mcp", "dev")
+        ) {
+            throw AppAccessFailure(404)
+        }
+        return AppAddress(host, domain, development)
+    }
+
+    fun deployed(
+        address: AppAddress,
+        app: AppAccess,
+    ) {
+        val visible =
+            if (address.development) {
+                app.status in setOf("DEVELOPING", "OPERATING") && !app.developmentImage.isNullOrBlank()
+            } else {
+                app.status == "OPERATING" && !app.publicImage.isNullOrBlank()
+            }
+        if (!visible) throw AppAccessFailure(404)
+    }
+
+    fun authorize(
+        address: AppAddress,
+        app: AppAccess,
+        memberId: Long,
+        role: PlatformRole,
+    ) {
+        deployed(address, app)
+        if (address.development &&
+            app.ownerId != memberId &&
+            role !in setOf(PlatformRole.REVIEWER, PlatformRole.ADMIN)
+        ) {
+            throw AppAccessFailure(403)
+        }
+    }
+
+    fun returnPath(path: String): String {
+        if (path.length > 4096 ||
+            !path.startsWith('/') ||
+            path.startsWith("//") ||
+            path.any { it.isISOControl() || it == '\\' } ||
+            Regex("%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)", RegexOption.IGNORE_CASE).containsMatchIn(path)
+        ) {
+            throw AppAccessFailure(400)
+        }
+        val uri =
+            try {
+                URI(path)
+            } catch (_: java.net.URISyntaxException) {
+                throw AppAccessFailure(400)
+            }
+        if (uri.isAbsolute ||
+            uri.rawAuthority != null ||
+            uri.rawFragment != null ||
+            uri.rawPath.startsWith("/_gscode/")
+        ) {
+            throw AppAccessFailure(400)
+        }
+        return path
+    }
+}
+
+class AppAccessFailure(
+    val status: Int,
+) : RuntimeException()

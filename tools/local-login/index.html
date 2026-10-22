@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GSCode 로컬 로그인 (테스트 전용)</title>
+  </head>
+  <body>
+    <main>
+      <h1>GSCode 로컬 로그인</h1>
+      <p class="notice">
+        로컬 통합 테스트 전용 도구입니다. 제품 프론트가 아니며 배포하지 않습니다.
+        재발급은 한 번에 하나씩만 누르고, 같은 브라우저에서 다른 프론트의 로그인과 동시에 쓰지 않습니다.
+      </p>
+
+      <section class="actions">
+        <button id="login" type="button">로그인</button>
+        <button id="refresh" type="button">토큰 재발급</button>
+        <button id="logout" type="button">로그아웃</button>
+      </section>
+      <p id="message" role="status"></p>
+
+      <section id="token" hidden>
+        <h2>액세스 토큰</h2>
+        <dl>
+          <dt>회원 ID</dt>
+          <dd id="member-id"></dd>
+          <dt>역할</dt>
+          <dd id="roles"></dd>
+          <dt>세션 ID</dt>
+          <dd id="session-id"></dd>
+          <dt>만료</dt>
+          <dd id="expires"></dd>
+        </dl>
+        <button id="copy" type="button">토큰 복사</button>
+        <p class="hint">Swagger UI의 Authorize에 붙여 넣습니다. "Bearer " 없이 토큰만 넣습니다.</p>
+      </section>
+
+      <section>
+        <h2>Swagger UI</h2>
+        <ul>
+          <li><a id="deployment-swagger" target="_blank" rel="noopener">배포 플랫폼 API</a></li>
+          <li><a id="ops-swagger" target="_blank" rel="noopener">운영 관리 API</a></li>
+        </ul>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

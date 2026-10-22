@@ -1,0 +1,95 @@
+# Jenkins 설정(JCasC)입니다. 시작할 때마다 이 파일로 덮어쓰므로, 화면에서 바꾼 설정은 재시작하면 되돌아갑니다.
+# ${...} 값은 컨테이너 환경 변수(compose.yaml, .env)에서 읽습니다.
+jenkins:
+  systemMessage: "GSCode CI. 설정은 저장소의 infra/jenkins에서 관리합니다."
+  # 파이프라인은 컨트롤러에서 돌지만, 사용자 코드는 단계마다 띄우는 일회용 컨테이너에서 실행합니다(ADR 0013).
+  # 빌드 하나가 컨테이너에 CPU 2개·메모리 4GiB까지 쓰므로(ci/lib.sh), 4 vCPU 서버에서 동시에 둘까지 실행합니다.
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          name: "GSCode Admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+        # 배포 플랫폼이 Jenkins API를 호출할 때 쓰는 계정입니다. API 토큰은 이 계정으로 로그인해 발급합니다.
+        - id: "gscode-platform"
+          name: "GSCode Platform"
+          password: "${JENKINS_PLATFORM_PASSWORD}"
+  authorizationStrategy:
+    globalMatrix:
+      entries:
+        - user:
+            name: "${JENKINS_ADMIN_ID}"
+            permissions:
+              - "Overall/Administer"
+        - user:
+            name: "gscode-platform"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+              - "Job/Build"
+  globalNodeProperties:
+    - envVars:
+        env:
+          # 파이프라인이 끝나면 결과를 보낼 배포 플랫폼 웹훅(HOOK-01) 주소입니다.
+          - key: "PLATFORM_WEBHOOK_URL"
+            value: "${PLATFORM_WEBHOOK_URL}"
+          # 앱 저장소를 받을 GitLab 주소입니다. Clone 토큰은 이 주소 아래 저장소에만 보냅니다.
+          - key: "GITLAB_BASE_URL"
+            value: "${GITLAB_BASE_URL:-}"
+          # 산출물을 올릴 ECR 레지스트리 호스트(<계정>.dkr.ecr.<리전>.amazonaws.com)입니다. 비우면 만들기만 하고 올리지 않습니다(로컬 확인).
+          - key: "IMAGE_REGISTRY"
+            value: "${IMAGE_REGISTRY:-}"
+          # 정적 앱 파일을 올릴 S3 버킷입니다.
+          - key: "STATIC_BUCKET"
+            value: "${STATIC_BUCKET:-}"
+          # 로컬 통합 테스트(Harbor·SeaweedFS)에서만 씁니다. 운영(ECR·S3)에서는 비워 둡니다.
+          # HTTP 레지스트리 여부, 이미지 아키텍처(기본 linux/arm64), S3 호환 저장소 주소입니다.
+          - key: "IMAGE_REGISTRY_INSECURE"
+            value: "${IMAGE_REGISTRY_INSECURE:-false}"
+          - key: "IMAGE_PLATFORM"
+            value: "${IMAGE_PLATFORM:-linux/arm64}"
+          - key: "STATIC_S3_ENDPOINT"
+            value: "${STATIC_S3_ENDPOINT:-}"
+
+security:
+  # 입구 Job(gscode-dispatch)이 jobDsl 단계로 앱 Job을 만들 수 있게 Job DSL 스크립트 승인을 끕니다.
+  # Job 설정은 관리자만 바꿀 수 있고, jobDsl을 쓰는 Job은 저장소에 정의한 gscode-dispatch뿐입니다.
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
+unclassified:
+  location:
+    # 웹훅에 담는 빌드 주소(BUILD_URL)의 기준입니다.
+    url: "${JENKINS_URL}"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: "gscode-platform-webhook-token"
+              description: "배포 플랫폼 웹훅(HOOK-01) 시크릿 토큰"
+              secret: "${PLATFORM_WEBHOOK_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: "gscode-gitlab-clone-token"
+              description: "앱 저장소 Clone용 GitLab 토큰(read_repository)"
+              secret: "${GITLAB_CLONE_TOKEN:-}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "gscode-ecr-push"
+              description: "ECR Push·정적 앱 S3 업로드용 AWS 액세스 키(IAM 사용자 gscode-*-jenkins)"
+              username: "${ECR_PUSH_ACCESS_KEY_ID:-}"
+              password: "${ECR_PUSH_SECRET_ACCESS_KEY:-}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "gscode-registry-login"
+              description: "ECR이 아닌 레지스트리(로컬 Harbor) 계정. 운영(ECR)에서는 비워 둡니다"
+              username: "${IMAGE_REGISTRY_USERNAME:-}"
+              password: "${IMAGE_REGISTRY_PASSWORD:-}"
+
+jobs:
+  - file: /opt/gscode/jobs/apps.groovy

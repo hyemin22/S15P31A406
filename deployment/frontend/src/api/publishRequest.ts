@@ -1,0 +1,104 @@
+// 공개 배포 요청(DEP-02 요청, DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
+
+import type { ApprovalStatus } from './approval'
+import type { DataSourcePermission, DataSourceTarget } from './dataSource'
+import { get, post } from './http'
+
+export interface PublishRequestMember {
+  memberId: number
+  name: string
+}
+
+export interface PublishRequestDataSource {
+  dataSourceId: number
+  displayName: string
+  target: DataSourceTarget
+}
+
+/**
+ * 공개 요청에서 쓰겠다고 요청한 데이터 소스(DEP-14, APR-02). 승인자는 매번 요청된 데이터 소스 전부와 권한을 심사합니다.
+ * isNew는 같은 앱의 직전 승인 요청에 없던(처음 공개면 모두) 데이터 소스입니다.
+ */
+export interface RequestedDataSource extends PublishRequestDataSource {
+  /** 테이블명 또는 버킷 */
+  key: string | null
+  permissions: DataSourcePermission[]
+  isNew: boolean
+}
+
+/** 공개 배포 요청 상세(DEP-14)이자 취소 결과(DEP-05). 상태 값은 승인 화면과 같습니다. */
+export interface PublishRequestDetail {
+  publishRequestId: number
+  projectId: number
+  projectName: string
+  status: ApprovalStatus
+  /** 심사할 이미지(개발 환경에서 확인한 버전) */
+  imageName: string
+  changeLog: string
+  dataSources: RequestedDataSource[]
+  requester: PublishRequestMember
+  /** 판정 전이거나 취소된 요청이면 null */
+  reviewer: PublishRequestMember | null
+  reviewerComment: string | null
+  requestedAt: string
+  /** 판정하거나 취소하기 전이면 null */
+  closedAt: string | null
+  /** 승인되면 공개될 주소 */
+  serviceUrl: string
+  /** 심사 중인 개발 pod의 확인용 주소 */
+  devServiceUrl: string
+}
+
+/** DEP-02 본문. 공개 범위와 인증 설정은 받지 않습니다(로그인한 사내 사용자 모두). */
+export interface ReleaseRequestBody {
+  /** 개발 환경에서 확인한 버전. 프로젝트 상세의 developImageName을 그대로 보냅니다. */
+  imageName: string
+  changeLog: string
+  /** 공개 후 쓸 데이터 소스. 데이터 소스 목록(DS-01)에 있는 것이면 앱에 등록하지 않은 것도 고를 수 있습니다. */
+  dataSourceIds: number[]
+}
+
+/** DEP-02 응답. 요청은 승인 대기(PENDING)로 시작합니다. */
+export interface ReleaseRequested {
+  publishRequestId: number
+  projectId: number
+  status: ApprovalStatus
+  imageName: string
+  dataSourceIds: number[]
+  requestedAt: string
+}
+
+/** DEP-02 공개 배포 요청. 업데이트도 항상 승인을 거칩니다. */
+export function requestRelease(
+  projectId: number,
+  body: ReleaseRequestBody,
+): Promise<ReleaseRequested> {
+  return post<ReleaseRequested>(`/projects/${projectId}/deployments/release`, body)
+}
+
+/** DEP-14 공개 배포 요청 상세 */
+export function getPublishRequest(publishRequestId: number): Promise<PublishRequestDetail> {
+  return get<PublishRequestDetail>(`/publish-requests/${publishRequestId}`)
+}
+
+/** DEP-05 승인 전인 공개 배포 요청 취소. 요청자만 할 수 있고 사유는 받지 않습니다. */
+export function cancelPublishRequest(publishRequestId: number): Promise<PublishRequestDetail> {
+  return post<PublishRequestDetail>(`/publish-requests/${publishRequestId}/cancel`)
+}
+
+/** digest로 가리킨 이미지는 앞 12자리만 보여 줍니다. 64자 전체는 화면을 넘치고, 12자리면 구분하기에 충분합니다. */
+const DIGEST_DISPLAY_LENGTH = 12
+
+/**
+ * 이미지 이름에서 버전을 꺼냅니다. 파이프라인이 올린 이미지는 `<저장소>@sha256:<digest>`이므로 `sha256:<앞 12자리>`를,
+ * 태그로 가리키면 태그를, 둘 다 없으면 이미지 이름 그대로 돌려줍니다.
+ */
+export function imageVersion(imageName: string): string {
+  const digestStart = imageName.indexOf('@sha256:')
+  if (digestStart >= 0) {
+    const digest = imageName.slice(digestStart + '@sha256:'.length)
+    return `sha256:${digest.slice(0, DIGEST_DISPLAY_LENGTH)}`
+  }
+  const tagStart = imageName.lastIndexOf(':')
+  return tagStart > imageName.lastIndexOf('/') ? imageName.slice(tagStart + 1) : imageName
+}

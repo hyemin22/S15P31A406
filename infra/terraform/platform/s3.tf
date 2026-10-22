@@ -1,0 +1,135 @@
+# 용도별 S3 버킷 두 개를 만듭니다.
+# - ops   : 운영 관리. 배포 로그(logs/), 중지 전 앱 DB 백업(backups/), 소스 아카이브(source/), 빌드 산출물(builds/)
+# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/)
+# 모든 버킷은 버전 관리, 서버 측 암호화, 퍼블릭 차단을 켭니다.
+
+locals {
+  s3_buckets = {
+    ops = {
+      # 로그는 90일 뒤 삭제합니다.
+      expire_prefixes = { "logs/" = 90 }
+    }
+    guides = {
+      expire_prefixes = {}
+    }
+  }
+}
+
+resource "aws_s3_bucket" "this" {
+  for_each = local.s3_buckets
+
+  bucket = "${local.name}-${each.key}-${local.account_id}"
+}
+
+resource "aws_s3_bucket_versioning" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  dynamic "rule" {
+    for_each = local.s3_buckets[each.key].expire_prefixes
+
+    content {
+      id     = "expire-${trimsuffix(rule.key, "/")}"
+      status = "Enabled"
+
+      filter {
+        prefix = rule.key
+      }
+
+      expiration {
+        days = rule.value
+      }
+    }
+  }
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 파드 접근 권한 (Pod Identity)
+# 버킷마다 IAM 역할을 하나씩 두고, s3_bucket_access에 적은 서비스 계정에 연결합니다.
+# 목록 조회, 업로드, 다운로드만 허용하고 삭제 권한은 주지 않습니다.
+# 예외로 배포 플랫폼 역할(guides)에는 정적 앱 버킷의 삭제 권한을 더합니다(static.tf, ADR 0017).
+# 오래된 파일은 수명 주기 정책이 정리합니다.
+# ---------------------------------------------------------------------------
+
+module "s3_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "~> 2.0"
+
+  for_each = aws_s3_bucket.this
+
+  name = "${local.name}-s3-${each.key}"
+
+  attach_custom_policy      = true
+  custom_policy_description = "List, upload and download objects in ${each.value.bucket}"
+  policy_statements = [
+    {
+      sid       = "ListBucket"
+      actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
+      resources = [each.value.arn]
+    },
+    {
+      sid = "ReadWriteObjects"
+      actions = [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts",
+      ]
+      resources = ["${each.value.arn}/*"]
+    },
+  ]
+
+  associations = {
+    for sa in lookup(var.s3_bucket_access, each.key, []) : "${sa.namespace}-${sa.service_account}" => {
+      cluster_name    = module.eks.cluster_name
+      namespace       = sa.namespace
+      service_account = sa.service_account
+    }
+  }
+}

@@ -1,0 +1,19 @@
+# 복사해서 terraform.tfvars로 저장합니다. terraform.tfvars는 커밋하지 않습니다.
+owner = "your-name"
+
+# 팀원(개발자용 계정) IAM ARN (계정 ID가 들어가므로 커밋하지 않습니다)
+cluster_admin_principal_arns = [
+  # "arn:aws:iam::<account-id>:user/<name>",
+]
+
+# EKS API 접근 허용 CIDR
+# cluster_endpoint_public_access_cidrs = ["<team-egress-ip>/32"]
+
+# 개발 초기에 재생성이 잦으면 꺼 둘 수 있습니다.
+# db_deletion_protection = false
+
+# 가비아 네임서버 위임 후 true
+# wait_for_certificate_validation = true
+
+# Gateway Ingress로 ALB가 생긴 뒤 그 DNS 이름을 넣고 다시 apply하면 *.gscode.co.kr 레코드를 만듭니다.
+# gateway_alb_dns_name = "k8s-envoygat-gscodega-0123456789-1234567890.us-east-2.elb.amazonaws.com"

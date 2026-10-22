@@ -1,0 +1,95 @@
+# Nginx 정적 게이트웨이(ADR 0015). S3 주소는 환경별 오버레이가 만드는 static-gateway-env ConfigMap에서 받습니다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: static-gateway
+  labels:
+    app.kubernetes.io/name: static-gateway
+    app.kubernetes.io/part-of: gscode
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: static-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: static-gateway
+        app.kubernetes.io/part-of: gscode
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.30.6-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: static-gateway-env
+          volumeMounts:
+            - name: templates
+              mountPath: /etc/nginx/templates
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ['ALL']
+      volumes:
+        - name: templates
+          configMap:
+            name: static-gateway-templates
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: static-gateway
+  labels:
+    app.kubernetes.io/name: static-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: static-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Envoy Gateway의 프록시 pod에서 오는 요청만 받습니다. 인증을 거치지 않고 게이트웨이로 바로 들어오는 경로를 막습니다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: static-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: static-gateway
+  policyTypes: ['Ingress']
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: proxy
+      ports:
+        - port: http

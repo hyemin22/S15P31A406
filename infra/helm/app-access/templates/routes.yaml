@@ -1,0 +1,66 @@
+{{- $domain := required "domain이 필요합니다" .Values.domain -}}
+{{- if not (regexMatch "^[a-z][a-z0-9-]{1,28}[a-z0-9]$" $domain) -}}{{ fail "domain 형식이 올바르지 않습니다" }}{{- end -}}
+{{- if has $domain (list "auth" "admin" "www" "api" "mcp" "dev") -}}{{ fail "예약된 domain입니다" }}{{- end -}}
+{{- if not (has .Values.environment (list "development" "public")) -}}{{ fail "environment는 development 또는 public입니다" }}{{- end -}}
+{{- $host := printf "%s.%s" $domain .Values.baseDomain -}}
+{{- if eq .Values.environment "development" -}}{{- $host = printf "%s.dev.%s" $domain .Values.baseDomain -}}{{- end -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-content
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: apps
+  hostnames: [{{ $host | quote }}]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - name: {{ required "backend.name이 필요합니다" .Values.backend.name }}
+          port: {{ .Values.backend.port }}
+---
+# 콜백만 외부 인증을 생략합니다. 사용자 앱으로 전달하지 않습니다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-login
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: apps
+  hostnames: [{{ $host | quote }}]
+  rules:
+    - matches:
+        - path: { type: Exact, value: /_gscode/auth/start }
+          method: GET
+        - path: { type: Exact, value: /_gscode/auth/callback }
+          method: GET
+      backendRefs:
+        - name: {{ .Values.auth.name }}
+          namespace: {{ .Values.auth.namespace }}
+          port: {{ .Values.auth.port }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: {{ .Release.Name }}-authorization
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Release.Name }}-content
+  extAuth:
+    failOpen: false
+    statusOnError: 503
+    timeout: 5s
+    headersToExtAuth: [Cookie, Origin, Sec-Fetch-Mode, Sec-Fetch-Dest]
+    http:
+      path: /internal/v1/app-access/check
+      backendRefs:
+        - name: {{ .Values.auth.name }}
+          namespace: {{ .Values.auth.namespace }}
+          port: {{ .Values.auth.port }}
+      headersToBackend: [Cookie, Authorization, X-GSCode-Member-Id]

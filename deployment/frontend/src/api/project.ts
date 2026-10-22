@@ -1,0 +1,231 @@
+// 프로젝트(PROJ-01 목록, PROJ-02 상세, PROJ-03 도메인 확인, PROJ-04 등록, PROJ-05 수정, PROJ-08 내 대시보드, PROJ-09 삭제, PROJ-10 이관)와
+// 저장소(REPO-01 Fork, REPO-04 브랜치 목록) API. 백엔드가 구현되어 있어 바로 호출합니다.
+// 저장소는 플랫폼이 프로젝트와 함께 만들고(ADR 0018), 다른 저장소를 연결하지 않습니다. 저장소를 옮기려면 이관합니다.
+
+import type { ApprovalStatus } from './approval'
+import type { PublishRequestDataSource } from './publishRequest'
+import { del, get, getPage, patch, post, type Page } from './http'
+
+export type AppStatus = 'DEVELOPING' | 'OPERATING' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
+
+/** 앱 분류. 앱 스토어의 분류 칩과 같습니다. */
+export type AppCategory = 'DASHBOARD' | 'ETC'
+
+/** 배포 방식. 표준 템플릿에 따라 정해집니다(templateAppType). */
+export type AppType = 'STATIC_WEBSITE' | 'FE_ONLY' | 'FE_BE' | 'FE_BE_DB'
+
+/** 화면에 보일 분류 이름. 선택지 순서도 이 순서입니다. */
+export const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
+  DASHBOARD: '대시보드',
+  ETC: '기타',
+}
+
+/** 프로젝트에 등록한 데이터 소스. 운영 데이터 접근 권한을 받기 전이면 grantedAt이 null입니다. */
+export interface ProjectDataSource extends PublishRequestDataSource {
+  grantedAt: string | null
+}
+
+/** PROJ-02 프로젝트 상세(PROJ-04 등록 결과도 같음) */
+export interface ProjectDetail {
+  projectId: number
+  name: string
+  /** 서비스 주소의 앞부분 */
+  domain: string
+  type: AppType
+  category: AppCategory
+  description: string | null
+  status: AppStatus
+  owner: { memberId: number; name: string }
+  template: { templateId: number; name: string }
+  dataSources: ProjectDataSource[]
+  /** GitLab 저장소 경로(group/project). 저장소가 없으면 null */
+  repoUrl: string | null
+  /** 저장소 웹 주소와 HTTPS 클론 주소. 저장소가 없으면 null */
+  repoWebUrl: string | null
+  repoCloneUrl: string | null
+  serviceUrl: string
+  devServiceUrl: string
+  /** 지금 운영 중인 이미지. 공개한 적이 없으면 null */
+  deployImageName: string | null
+  /** 지금 개발 환경에 떠 있는 이미지. 공개 배포 요청은 이 값을 그대로 보냅니다. */
+  developImageName: string | null
+}
+
+/** PROJ-01 프로젝트 목록의 카드 한 장 */
+export interface ProjectSummary {
+  projectId: number
+  name: string
+  domain: string
+  category: AppCategory
+  description: string | null
+  status: AppStatus
+  owner: { memberId: number; name: string }
+  serviceUrl: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type ProjectSort = 'NAME' | 'LATEST'
+
+export interface ProjectListQuery {
+  keyword?: string
+  category?: AppCategory
+  status?: AppStatus[]
+  sort?: ProjectSort
+  page?: number
+  size?: number
+}
+
+/** PROJ-03 도메인을 쓸 수 없는 이유 */
+export type DomainUnavailableReason = 'INVALID_FORMAT' | 'RESERVED' | 'DUPLICATED'
+
+export interface DomainCheck {
+  domain: string
+  available: boolean
+  reason: DomainUnavailableReason | null
+  /** 형식이 틀리면 null */
+  serviceUrl: string | null
+  devServiceUrl: string | null
+}
+
+/** PROJ-04 등록 본문. 포털은 등록하지 않고(기획 스킬이 MCP create_project로 등록) 이관 본문의 바탕으로만 씁니다. */
+export interface CreateProjectBody {
+  name: string
+  domain: string
+  type: AppType
+  category: AppCategory
+  description: string | null
+  templateId: number
+  dataSourceIds: number[]
+}
+
+/** PROJ-10 이관 본문. 등록과 같지만 사용 데이터는 받지 않습니다. 템플릿은 새 프로젝트의 배포 방식을 정합니다. */
+export type TransferProjectBody = Omit<CreateProjectBody, 'dataSourceIds'>
+
+/** PROJ-05 수정 본문. 도메인(서비스 주소)은 바꿀 수 없고, 설명을 null로 보내면 지웁니다. */
+export interface UpdateProjectBody {
+  name: string
+  description: string | null
+}
+
+/** PROJ-08 앱의 진행 단계. 운영 중인 앱도 업데이트를 요청하면 PENDING_REVIEW입니다. */
+export type AppStage = 'DEVELOPING' | 'PENDING_REVIEW' | 'OPERATING' | 'STOPPED'
+
+export interface DashboardProject {
+  projectId: number
+  name: string
+  domain: string
+  category: AppCategory
+  status: AppStatus
+  stage: AppStage
+  repoUrl: string | null
+  /** 개발 환경에 배포된 이미지가 있으면 true. 있어야 공개 요청을 보낼 수 있습니다. */
+  devDeployed: boolean
+  serviceUrl: string
+  devServiceUrl: string
+  latestPublishRequest: {
+    publishRequestId: number
+    status: ApprovalStatus
+    createdAt: string
+    closedAt: string | null
+  } | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** PROJ-08 내 대시보드. summary의 단계별 개수를 더하면 total입니다. */
+export interface Dashboard {
+  summary: {
+    total: number
+    developing: number
+    pendingReview: number
+    operating: number
+    stopped: number
+  }
+  projects: DashboardProject[]
+}
+
+/** REPO-01 만든 저장소. repoUrl은 GitLab 주소를 뺀 경로(group/project)입니다. */
+export interface ProjectRepository {
+  projectId: number
+  repoUrl: string
+  webUrl: string
+  httpCloneUrl: string
+  defaultBranch: string | null
+}
+
+/** REPO-04 브랜치와 그 브랜치의 최근 커밋 */
+export interface Branch {
+  name: string
+  isDefault: boolean
+  isProtected: boolean
+  lastCommit: {
+    sha: string
+    shortSha: string
+    title: string
+    authorName: string
+    committedAt: string
+  }
+}
+
+/** PROJ-01 프로젝트 목록. status를 주지 않으면 폐기되지 않은 앱 전부입니다. */
+export function listProjects(query: ProjectListQuery = {}): Promise<Page<ProjectSummary>> {
+  const params = new URLSearchParams()
+  if (query.keyword?.trim()) params.set('keyword', query.keyword.trim())
+  if (query.category) params.set('category', query.category)
+  if (query.status?.length) params.set('status', query.status.join(','))
+  if (query.sort) params.set('sort', query.sort)
+  if (query.page) params.set('page', String(query.page))
+  if (query.size) params.set('size', String(query.size))
+  const search = params.toString()
+  return getPage<ProjectSummary>(`/projects${search ? `?${search}` : ''}`)
+}
+
+/** PROJ-02 프로젝트 상세 */
+export function getProject(projectId: number): Promise<ProjectDetail> {
+  return get<ProjectDetail>(`/projects/${projectId}`)
+}
+
+/** PROJ-03 도메인 사용 가능 여부. 쓸 수 없어도 200으로 이유를 알려 줍니다. */
+export function checkDomain(domain: string): Promise<DomainCheck> {
+  return get<DomainCheck>(`/projects/domain-check?domain=${encodeURIComponent(domain)}`)
+}
+
+/** PROJ-05 이름·설명 수정. 담당 현업자와 관리자만 할 수 있고, 이름이 겹치면 ERR-PROJ-02(409)입니다. */
+export function updateProject(projectId: number, body: UpdateProjectBody): Promise<ProjectDetail> {
+  return patch<ProjectDetail>(`/projects/${projectId}`, body)
+}
+
+/**
+ * PROJ-09 프로젝트 삭제. 개발·운영 pod, 정적 앱 파일, GitLab 저장소를 지우고 앱을 폐기합니다(204). 저장소를 남기려면 이관합니다.
+ * 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409), 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 다시 요청하면 됩니다.
+ */
+export function deleteProject(projectId: number): Promise<void> {
+  return del(`/projects/${projectId}`)
+}
+
+/**
+ * PROJ-10 프로젝트 이관. 저장소만 두고 새 프로젝트로 옮기고(201), 이전 프로젝트의 pod·정적 파일을 지운 뒤 폐기합니다.
+ * 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409)입니다.
+ */
+export function transferProject(
+  projectId: number,
+  body: TransferProjectBody,
+): Promise<ProjectDetail> {
+  return post<ProjectDetail>(`/projects/${projectId}/transfer`, body)
+}
+
+/** PROJ-08 내 대시보드 */
+export function getDashboard(): Promise<Dashboard> {
+  return get<Dashboard>('/dashboard/me')
+}
+
+/** REPO-01 저장소가 없는 프로젝트(저장소를 함께 만들기 전에 등록한 프로젝트)에 저장소를 만듭니다. */
+export function forkRepository(projectId: number): Promise<ProjectRepository> {
+  return post<ProjectRepository>(`/projects/${projectId}/repository/fork`)
+}
+
+/** REPO-04 브랜치 목록. 기본 브랜치가 맨 앞, 나머지는 최근 커밋 순입니다. */
+export function listBranches(projectId: number): Promise<Branch[]> {
+  return get<Branch[]>(`/projects/${projectId}/repository/branches`)
+}

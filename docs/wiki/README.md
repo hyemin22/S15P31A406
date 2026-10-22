@@ -1,17 +1,24 @@
 # GSCode Wiki
 
 GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용을 이곳에 모읍니다.
+기획·명세·회의록의 원본은 팀 Notion 「GS칼텍스 기업연계 프로젝트」이며, 마지막 동기화는 2026-10-16입니다.
+회의록은 Notion에만 두고, 멘토님 피드백은 [요구사항](01-project/requirements.md#4-멘토링-피드백)과 관련 문서에 반영합니다.
 
 ## 목차
 
 ### 01. 프로젝트
-- [프로젝트 개요](01-project/overview.md): 배경, 목표, 벤치마킹, 기대 가치
-- [요구사항](01-project/requirements.md): GSC 요구명세서, 기능 정의
-- [화면 기획](01-project/screens.md): Low-Fidelity 프로토타입, 사용자 시나리오
+- [프로젝트 개요](01-project/overview.md): 배경, 목표, 핵심 기능, 벤치마킹, 검증 계획
+- [요구사항](01-project/requirements.md): GSC 요구명세서, 기능 정의 요약, 역할, 멘토링 피드백
+- [기능 명세](01-project/feature-spec.md): 기능 75개(권한·우선순위·스프린트·JIRA), 주요 기준값
+- [화면 기획](01-project/screens.md): GSCode_7 HTML 프로토타입 27개 화면
 
 ### 02. 아키텍처
-- [시스템 아키텍처](02-architecture/system-architecture.md): 인프라 구성, 배포·사용자 흐름
+- [시스템 아키텍처](02-architecture/system-architecture.md): 유저 플로우, 인프라 구성, 구성 요소
 - [기술 스택](02-architecture/tech-stack.md): 선정 기술과 용도
+- [API 명세](02-architecture/api-spec.md): 공통 규칙, API 74개, 오류 코드
+- [ERD](02-architecture/erd.md): 테이블 설계 초안
+- [개발 가드레일 설계](02-architecture/guardrail-design.md): 세 칸 원칙, 기획 스킬, 가드레일 저장소·사용자 프로젝트 구조, 정책과 검사
+- [스킬 검증 설계](02-architecture/skill-evaluation.md): 트리거·동작·필수 실패 검증 방법, 합격 기준, 실행 규모와 진행 순서
 - [저장소 구조](02-architecture/repository-structure.md): 모노레포 디렉터리 구성 (예정)
 - [ADR](02-architecture/adr/README.md): 아키텍처 결정 기록
 
@@ -19,22 +26,19 @@ GSCode 팀의 지식 저장소입니다. 결정, 설계, 규칙, 회의 내용�
 - [컨벤션 개요](03-conventions/README.md)
 - [Git 컨벤션](03-conventions/git-convention.md): 브랜치, 커밋, MR
 - [코드 컨벤션](03-conventions/code-convention.md): Kotlin, TypeScript/Vue, API
+- [개발 환경](03-conventions/dev-environment.md): Node·npm 버전, 의존성 설치(npm ci), 로컬 세팅
 
 ### 04. 팀
-- [팀 개요](04-team/README.md): 역할 분담, 협업 도구
+- [팀 개요](04-team/README.md): 역할 분담, 팀 규칙, 협업 도구
 - [개발 일정](04-team/schedule.md)
 - [예산·인프라 자원](04-team/budget.md)
-
-### 05. 회의록
-- [회의록 목록](05-meetings/README.md)
-- 템플릿: [멘토링 일지](05-meetings/_mentoring-template.md) · [주간 보고](05-meetings/_weekly-report-template.md) · [회의록](05-meetings/_template.md)
 
 ### 기타
 - [용어집](glossary.md)
 
 ## 작성 규칙
 
-- 파일 이름은 `kebab-case.md`로 씁니다. 회의록은 `YYYY-MM-DD-주제.md` 형식입니다.
+- 파일 이름은 `kebab-case.md`로 씁니다.
 - 이미지는 `docs/assets/<분류>/`에 두고 상대 경로로 연결합니다.
 - 다이어그램은 가능하면 Mermaid로 작성해 diff로 리뷰할 수 있게 합니다.
 - 문서를 추가하면 이 목차에도 추가합니다.

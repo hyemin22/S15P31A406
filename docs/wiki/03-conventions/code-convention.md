@@ -12,7 +12,7 @@
 ## Backend (Kotlin / Spring Boot)
 
 - 포맷·Lint: **ktlint**
-- 패키지는 도메인 단위로 나눕니다: `com.gscode.<domain>.{controller,service,repository,domain,dto}`
+- 패키지는 도메인 단위로 나눕니다: `kr.co.gscode.<모듈>.<domain>.{controller,service,repository,domain,dto}` (예: 배포 플랫폼 `kr.co.gscode.deployment`, 운영 관리 `kr.co.gscode.management`)
 - 엔티티를 API 응답으로 바로 내보내지 않고 DTO로 변환합니다.
 - `!!` 사용을 피하고 null 가능성은 타입으로 표현합니다.
 - 테스트: JUnit 5 + (Kotest 또는 MockK). 통합 테스트는 Testcontainers(PostgreSQL)를 사용합니다.
@@ -23,23 +23,48 @@
 - `<script setup lang="ts">`와 Composition API를 사용합니다.
 - 컴포넌트 파일 이름은 `PascalCase.vue`, composable 이름은 `useXxx.ts`입니다.
 - `any` 사용을 피하고, API 응답 타입을 정의합니다.
+- UI는 **shadcn-vue**로만 만듭니다 ([ADR 0004](../02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - 컴포넌트는 `npx shadcn-vue@latest add <이름>`으로 `src/components/ui/`에 추가하고, `@/components/ui/<이름>`에서 가져옵니다.
+  - Vuetify, Element Plus, PrimeVue, Naive UI, Quasar, Ant Design Vue, Bootstrap 등 다른 UI 라이브러리와 CSS 프레임워크를 추가하지 않습니다.
+  - 필요한 컴포넌트가 shadcn-vue에 없으면 `src/components/`에 shadcn-vue 컴포넌트와 Tailwind CSS로 조합해 만듭니다.
+  - 스타일은 Tailwind CSS 유틸리티 클래스와 테마 CSS 변수(`--primary` 등)로 작성하고, 클래스 병합은 `cn()`(`@/lib/utils`)을 씁니다.
+  - 아이콘은 Lucide(`@lucide/vue`)만 씁니다.
+- 폰트는 **Pretendard**만 씁니다. npm 패키지 `pretendard`의 CSS를 import하고, Google Fonts 등 외부 웹 폰트 URL을 쓰지 않습니다.
 - 테스트: Vitest(단위), Playwright(E2E)
 
 ## REST API
 
+> 전체 규칙과 API 목록은 [API 명세](../02-architecture/api-spec.md)를 따릅니다.
+
 - 리소스는 복수형 명사, `kebab-case`를 씁니다: `GET /api/v1/projects/{projectId}/deployments`
 - 버전은 경로에 둡니다(`/api/v1`).
-- 응답 JSON 필드는 `camelCase`로 씁니다.
-- 오류 응답은 공통 형식을 사용합니다.
+- 인증은 `Authorization: Bearer` 헤더(플랫폼 토큰)로 전달합니다. MCP 도구의 토큰은 브라우저 동의(OAuth 2.1)로 받습니다([API 명세](../02-architecture/api-spec.md#mcp-인증)).
+- 성공 응답은 `data`로 감쌉니다. 페이징 목록은 `page`(1부터 시작), `size` 쿼리를 받고 `{ "data": [...], "page": 1, "totalCount": 1 }`로 응답합니다.
+- 응답 JSON 필드는 `camelCase`로 씁니다. ID는 숫자형 `{자원}Id`, 일시는 ISO 8601 + `+09:00`, 열거형 값은 대문자 스네이크(`PENDING_APPROVAL`)로 쓰고, 값이 없는 필드는 `null`로 반환합니다.
+- 오류 응답은 `error` 객체 하나로 응답합니다. 오류 코드는 `ERR-{분류}-{번호}` 형식입니다.
 
 ```json
-{ "code": "DEPLOYMENT_NOT_FOUND", "message": "배포 요청을 찾을 수 없습니다.", "traceId": "..." }
+{ "error": { "code": "ERR-DEP-01", "message": "요청한 배포 요청을 찾을 수 없습니다.", "traceId": "9f1c2a7e4b" } }
 ```
 
+- 요청 값 검증에 실패하면 `error.fields`에 `field`와 `reason`을 담습니다.
 - API 문서는 Swagger(springdoc)로 자동 생성합니다.
+- 배포 플랫폼의 새 API는 MCP 도구로도 엽니다. 현업자가 부를 수 있으면 컨트롤러 메서드에 `@McpApi`를, 아니면 `@McpExcluded(reason)`을 달고 [API 명세](../02-architecture/api-spec.md)의 MCP Tool 칸을 함께 고칩니다. 자세한 규칙은 [API/MCP 공통 노출 규칙](../02-architecture/api-spec.md#apimcp-공통-노출-규칙)에 있고, `McpCoverageTest`가 확인합니다.
 
 ## Database (PostgreSQL)
 
 - 테이블과 컬럼 이름은 `snake_case`, 테이블은 단수형으로 씁니다(예: `deployment_request`).
-- 모든 테이블에 `id`, `created_at`, `updated_at`을 둡니다.
-- 스키마 변경은 마이그레이션 도구(Flyway 예정)로만 수행합니다.
+- PK 이름은 `<테이블>_id`로 씁니다(예: `app_id`). 매핑 테이블은 양쪽 FK를 묶어 PK로 씁니다.
+- 수정되는 테이블에는 `created_at`, `updated_at`(`timestamptz`)을 둡니다. PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없으므로 `updated_at`은 트리거로 갱신합니다.
+- 열거형 값은 PostgreSQL ENUM 타입(`CREATE TYPE ... AS ENUM`)으로 둡니다.
+- 스키마 변경은 마이그레이션 도구를 쓰지 않고 DDL을 수동으로 적용합니다. 배포 플랫폼은 `deployment/backend/src/main/resources/db/schema.sql`을 로컬 DB와 통합 테스트 DB를 만들 때 실행합니다.
+- 테이블 설계 초안은 [ERD](../02-architecture/erd.md)에 있습니다.
+
+### ERD 변경 공유
+
+ERD는 배포 플랫폼·운영 관리·인증 서버가 함께 쓰는 DB 계약이라, 바뀌면 다른 모듈의 매핑과 이미 만든 DB가 영향을 받습니다. 테이블·컬럼·열거형·인덱스·제약을 더하거나 바꾸거나 지우면 다음을 지킵니다.
+
+1. 같은 MR에서 [`erd.md`](../02-architecture/erd.md)의 표와 원본 DDL, `deployment/backend/src/main/resources/db/schema.sql`을 함께 고칩니다. ERD 그림과 ERD 도구 원본은 함께 맞추거나 담당자에게 요청합니다.
+2. MR 제목 앞에 `[ERD]`를 붙이고, MR 템플릿의 「ERD 변경」에 바뀐 테이블·컬럼과 기존 DB에 적용할 DDL(`ALTER TABLE ...`, `DROP ...`)을 적습니다.
+3. 같은 테이블을 매핑하거나 스키마 사본을 가진 모듈(예: `ops/backend/src/main/resources/schema.sql`)이 있으면 영향과 대응을 MR에 적습니다.
+4. 병합 전에 팀 채널에 MR 링크와 함께 알리고, 병합 뒤에는 개발 DB에 DDL을 적용했는지 확인합니다.

@@ -1,0 +1,116 @@
+# Nginx 정적 게이트웨이(ADR 0015). 모든 정적 앱이 함께 쓰며, 앱마다 설정을 두지 않습니다.
+# Envoy Gateway가 인증을 마친 요청에 X-GSCode-Static-Root: /<앱>/sha256-<digest> 헤더를 덮어써 넣고,
+# 이 서버는 S3의 <버킷>/<앱>/sha256-<digest>/ 아래 파일을 가져와 돌려줍니다.
+# ${S3_ORIGIN}, ${S3_HOST}, ${S3_PATH_PREFIX}, ${RESOLVER}는 컨테이너가 시작할 때 환경 변수로 채웁니다(nginx 이미지의 templates 기능).
+
+# 형식이 맞는 헤더만 받습니다. 맞지 않으면 빈 값이 되어 404로 끝납니다.
+map $http_x_gscode_static_root $static_root {
+    default "";
+    "~^/[a-z0-9][a-z0-9-]{0,62}/sha256-[0-9a-f]{64}$" $http_x_gscode_static_root;
+}
+
+# S3로 넘길 경로는 요청에 들어온 그대로(퍼센트 인코딩 유지)의 경로입니다. 디코딩된 $uri를 넘기면 한글·공백 파일 이름이 400이 됩니다.
+map $request_uri $raw_path {
+    default "/";
+    "~^(?<path>[^?#]*)" $path;
+}
+
+# 인코딩하지 않은 경로를 넘기므로 Nginx의 경로 정리를 거치지 않습니다. 다른 앱의 경로로 나갈 수 있는 모양은 모두 막습니다.
+# 점 세그먼트(. .., 인코딩한 %2e 포함), 인코딩한 슬래시·역슬래시(%2f, %5c), 역슬래시, 겹친 슬래시
+map $raw_path $unsafe_path {
+    default 0;
+    "~*(^|/)(\.|%2e){1,2}(/|$)" 1;
+    "~*(%2f|%5c|\x5c)" 1;
+    "~//" 1;
+}
+
+server {
+    listen 8080;
+    server_tokens off;
+
+    # S3 주소의 IP가 바뀌어도 따라가도록 요청 때 이름을 풉니다.
+    resolver ${RESOLVER} valid=30s ipv6=off;
+
+    # S3로 보내는 요청에는 사용자 쿠키·인증 헤더·경로 헤더를 넘기지 않습니다.
+    proxy_set_header Host ${S3_HOST};
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_set_header X-GSCode-Static-Root "";
+    # 운영 S3(HTTPS)의 인증서를 확인합니다. 로컬 SeaweedFS(HTTP)에서는 쓰이지 않습니다.
+    proxy_ssl_server_name on;
+    proxy_ssl_name ${S3_HOST};
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+    # S3 응답의 내부 헤더와 쿠키는 사용자에게 보내지 않습니다.
+    proxy_ignore_headers Set-Cookie;
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header x-amz-id-2;
+    proxy_hide_header x-amz-request-id;
+    proxy_hide_header x-amz-version-id;
+    proxy_hide_header x-amz-server-side-encryption;
+    proxy_hide_header x-amz-expiration;
+    # 로컬 SeaweedFS가 붙이는 헤더입니다.
+    proxy_hide_header seaweed-x-amz-etag;
+    proxy_hide_header seaweed-x-amz-owner;
+
+    # 파일이 없을 때 S3의 오류 본문(XML)을 그대로 보내지 않습니다. SPA 처리(@spa)에서 index.html까지 없을 때도 같습니다.
+    proxy_intercept_errors on;
+    recursive_error_pages on;
+    error_page 403 404 = @not_found;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # 정적 파일은 읽기만 합니다. 다른 메서드는 S3로 보내지 않고 여기서 끝냅니다.
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    # 아래 세 location은 경로 헤더가 없거나(static_root) 경로가 다른 앱으로 나갈 수 있는 모양이면(unsafe_path) 404로 끝냅니다.
+    # 서버 단위 if는 location을 고르기 전에 실행돼 /healthz까지 막으므로 location마다 둡니다.
+
+    # 해시가 붙은 빌드 결과물(Vite의 assets/)은 오래 캐시합니다. 없으면 404입니다.
+    location ^~ /assets/ {
+        if ($static_root = "") { return 404; }
+        if ($unsafe_path) { return 404; }
+        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$raw_path;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # 확장자가 있는 경로는 파일로 보고, 없으면 404입니다(index.html로 돌리지 않음).
+    location ~ \.[A-Za-z0-9]+$ {
+        if ($static_root = "") { return 404; }
+        if ($unsafe_path) { return 404; }
+        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$raw_path;
+        add_header Cache-Control "no-cache";
+    }
+
+    # 나머지는 SPA 경로입니다. / 는 index.html이고, 파일이 없으면(S3의 403·404) index.html을 200으로 돌려줍니다.
+    location / {
+        if ($static_root = "") { return 404; }
+        if ($unsafe_path) { return 404; }
+        set $object $raw_path;
+        if ($raw_path ~ "/$") { set $object "${raw_path}index.html"; }
+        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root$object;
+        error_page 403 404 = @spa;
+        add_header Cache-Control "no-cache";
+    }
+
+    location @spa {
+        proxy_pass ${S3_ORIGIN}${S3_PATH_PREFIX}$static_root/index.html;
+        error_page 403 404 = @not_found;
+        add_header Cache-Control "no-cache";
+    }
+
+    location @not_found {
+        types { }
+        default_type text/plain;
+        add_header Cache-Control "no-store" always;
+        return 404 "Not Found\n";
+    }
+}

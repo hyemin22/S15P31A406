@@ -1,0 +1,257 @@
+package kr.co.gscode.deployment.gitlab
+
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import org.junit.jupiter.api.Test
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.match.MockRestRequestMatchers.content
+import org.springframework.test.web.client.match.MockRestRequestMatchers.header
+import org.springframework.test.web.client.match.MockRestRequestMatchers.method
+import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withException
+import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
+import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
+import org.springframework.web.client.RestClient
+import java.io.IOException
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RestGitLabClientTest {
+    private val builder = RestClient.builder()
+    private val server = MockRestServiceServer.bindTo(builder).build()
+    private val client = RestGitLabClient(GitLabProperties(BASE_URL, TOKEN, ""), builder)
+
+    @Test
+    fun `경로를 인코딩해 저장소를 조회하고 토큰을 헤더로 보낸다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fsub%2Fapp"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header("PRIVATE-TOKEN", TOKEN))
+            .andRespond(withSuccess(projectJson(7, "group/sub/app"), MediaType.APPLICATION_JSON))
+
+        val project = client.findProject("group/sub/app")
+
+        assertEquals(GitLabProject(7, "group/sub/app", "main", "$BASE_URL/group/sub/app", "$BASE_URL/group/sub/app.git"), project)
+        server.verify()
+    }
+
+    @Test
+    fun `없거나 권한이 없는 저장소는 null이다`() {
+        server.expect(requestTo("$API/projects/group%2Fmissing")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(requestTo("$API/projects/group%2Fprivate")).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        assertNull(client.findProject("group/missing"))
+        assertNull(client.findProject("group/private"))
+    }
+
+    @Test
+    fun `GitLab 오류나 네트워크 오류는 ERR-COMMON-07이다`() {
+        server.expect(requestTo("$API/projects/group%2Fapp")).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR))
+        server.expect(requestTo("$API/projects/group%2Fapp")).andRespond(withStatus(HttpStatus.UNAUTHORIZED))
+        server.expect(requestTo("$API/projects/group%2Fapp")).andRespond(withException(IOException("연결 실패")))
+
+        repeat(3) { assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.findProject("group/app") } }
+    }
+
+    @Test
+    fun `설정이 없으면 호출하지 않고 ERR-COMMON-07이다`() {
+        val unconfigured = RestGitLabClient(GitLabProperties("", "", ""))
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { unconfigured.findProject("group/app") }
+    }
+
+    @Test
+    fun `이름·경로·네임스페이스를 담아 Fork한다`() {
+        server
+            .expect(requestTo("$API/projects/42/fork"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(content().json("""{"name": "oil-stock", "path": "oil-stock", "namespace_path": "gscode-apps"}""", true))
+            .andRespond(
+                withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(projectJson(43, "gscode-apps/oil-stock")),
+            )
+
+        val fork = client.forkProject(42, "oil-stock", "oil-stock", "gscode-apps")
+
+        assertEquals("gscode-apps/oil-stock", fork.pathWithNamespace)
+        server.verify()
+    }
+
+    @Test
+    fun `네임스페이스가 없으면 namespace_path를 보내지 않는다`() {
+        server
+            .expect(requestTo("$API/projects/42/fork"))
+            .andExpect(content().json("""{"name": "oil-stock", "path": "oil-stock"}""", true))
+            .andRespond(created(projectJson(43, "bot/oil-stock")))
+
+        client.forkProject(42, "oil-stock", "oil-stock", null)
+
+        server.verify()
+    }
+
+    @Test
+    fun `같은 경로의 저장소가 있어 Fork가 409이면 ERR-REPO-04다`() {
+        server.expect(requestTo("$API/projects/42/fork")).andRespond(withStatus(HttpStatus.CONFLICT))
+
+        assertErrorCode(ErrorCode.REPO_PATH_DUPLICATED) { client.forkProject(42, "oil-stock", "oil-stock", null) }
+    }
+
+    @Test
+    fun `브랜치와 최근 커밋을 읽는다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/branches?per_page=100"))
+            .andRespond(
+                withSuccess(
+                    """
+                    [{
+                      "name": "main", "default": true, "protected": true, "merged": false,
+                      "commit": {
+                        "id": "0123456789abcdef", "short_id": "01234567", "title": "첫 커밋",
+                        "author_name": "개발자", "committed_date": "2026-10-19T10:00:00.000+09:00"
+                      }
+                    }]
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val branch = checkNotNull(client.listBranches("group/app")).single()
+
+        assertEquals("main", branch.name)
+        assertTrue(branch.isDefault && branch.isProtected)
+        assertEquals(GitLabCommit("0123456789abcdef", "01234567", "첫 커밋", "개발자", branch.commit.committedDate), branch.commit)
+        assertTrue(branch.commit.committedDate.isEqual(OffsetDateTime.parse("2026-10-19T10:00:00+09:00")))
+    }
+
+    @Test
+    fun `브랜치 이름이나 커밋 SHA로 커밋을 찾는다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/commits/feature%2Flogin"))
+            .andRespond(
+                withSuccess(
+                    """
+                    {
+                      "id": "0123456789abcdef", "short_id": "01234567", "title": "로그인 추가",
+                      "author_name": "개발자", "committed_date": "2026-10-19T10:00:00.000+09:00"
+                    }
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val commit = checkNotNull(client.findCommit("group/app", "feature/login"))
+
+        assertEquals("0123456789abcdef", commit.id)
+        server.verify()
+    }
+
+    @Test
+    fun `없는 브랜치·커밋은 null이다`() {
+        server.expect(requestTo("$API/projects/group%2Fapp/repository/commits/missing")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertNull(client.findCommit("group/app", "missing"))
+    }
+
+    @Test
+    fun `없는 저장소의 브랜치는 null이다`() {
+        server
+            .expect(
+                requestTo("$API/projects/group%2Fmissing/repository/branches?per_page=100"),
+            ).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertNull(client.listBranches("group/missing"))
+    }
+
+    @Test
+    fun `이메일로 Developer 권한 초대를 보내고, 이미 회원이면 성공으로 본다`() {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/invitations"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(content().json("""{"email": "owner@example.com", "access_level": 30}""", true))
+            .andRespond(created("""{"status": "success"}"""))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/invitations"))
+            .andRespond(created("""{"status": "error", "message": {"owner@example.com": "Already a member"}}"""))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/invitations"))
+            .andRespond(created("""{"status": "error", "message": {"owner@example.com": "Invite email is invalid"}}"""))
+
+        repeat(2) { client.inviteMember("gscode-apps/oil-stock-1", "owner@example.com", GitLabAccessLevel.DEVELOPER) }
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("gscode-apps/oil-stock-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `기본 브랜치 보호를 지운 뒤 Developer도 push·merge하고 force push는 막도록 다시 만든다`() {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches/main"))
+            .andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(
+                content().json(
+                    """{"name": "main", "push_access_level": 30, "merge_access_level": 30, "allow_force_push": false}""",
+                    true,
+                ),
+            ).andRespond(created("""{"name": "main"}"""))
+
+        client.protectBranch("gscode-apps/oil-stock-1", "main", GitLabAccessLevel.DEVELOPER)
+
+        server.verify()
+    }
+
+    @Test
+    fun `저장소 이름만 바꾸고, 저장소를 지울 때 이미 없으면 성공으로 본다`() {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1"))
+            .andExpect(method(HttpMethod.PUT))
+            .andExpect(content().json("""{"name": "oil-admin"}""", true))
+            .andRespond(withSuccess(projectJson(43, "gscode-apps/oil-stock-1"), MediaType.APPLICATION_JSON))
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1"))
+            .andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(HttpStatus.ACCEPTED))
+        server.expect(requestTo("$API/projects/gscode-apps%2Fgone")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(requestTo("$API/projects/gscode-apps%2Fdenied")).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        client.renameProject("gscode-apps/oil-stock-1", "oil-admin")
+        client.deleteProject("gscode-apps/oil-stock-1")
+        client.deleteProject("gscode-apps/gone")
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.deleteProject("gscode-apps/denied") }
+        server.verify()
+    }
+
+    private fun assertErrorCode(
+        expected: ErrorCode,
+        block: () -> Unit,
+    ) {
+        assertEquals(expected, assertFailsWith<BusinessException> { block() }.errorCode)
+    }
+
+    private fun created(json: String) = withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(json)
+
+    private fun projectJson(
+        id: Long,
+        path: String,
+    ) = """
+        {
+          "id": $id, "name": "app", "path_with_namespace": "$path", "default_branch": "main",
+          "web_url": "$BASE_URL/$path", "http_url_to_repo": "$BASE_URL/$path.git", "visibility": "private"
+        }
+        """.trimIndent()
+
+    private companion object {
+        const val BASE_URL = "https://gitlab.example.com"
+        const val API = "$BASE_URL/api/v4"
+        const val TOKEN = "test-token"
+    }
+}

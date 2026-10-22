@@ -1,0 +1,318 @@
+package kr.co.gscode.deployment.project.service
+
+import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
+import kr.co.gscode.deployment.gitlab.GitLabClient
+import kr.co.gscode.deployment.gitlab.GitLabProperties
+import kr.co.gscode.deployment.global.config.ServiceAddressProperties
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.global.response.PageResponse
+import kr.co.gscode.deployment.member.domain.MemberRole
+import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.AppCategory
+import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.domain.DomainProblem
+import kr.co.gscode.deployment.project.domain.ServiceDomainRule
+import kr.co.gscode.deployment.project.dto.CreateProjectRequest
+import kr.co.gscode.deployment.project.dto.DashboardProject
+import kr.co.gscode.deployment.project.dto.DashboardResponse
+import kr.co.gscode.deployment.project.dto.DomainCheckResponse
+import kr.co.gscode.deployment.project.dto.DomainUnavailableReason
+import kr.co.gscode.deployment.project.dto.ProjectDetailResponse
+import kr.co.gscode.deployment.project.dto.ProjectSort
+import kr.co.gscode.deployment.project.dto.ProjectSummaryResponse
+import kr.co.gscode.deployment.project.dto.TransferProjectRequest
+import kr.co.gscode.deployment.project.dto.UpdateProjectRequest
+import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.project.repository.findByIdForUpdate
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.template.repository.TemplateRepository
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
+import org.springframework.data.repository.findByIdOrNull
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+@Service
+@Transactional(readOnly = true)
+class ProjectService(
+    private val appRepository: AppRepository,
+    private val memberRepository: MemberRepository,
+    private val templateRepository: TemplateRepository,
+    private val dataSourceRepository: DataSourceRepository,
+    private val publishRequestRepository: PublishRequestRepository,
+    private val appResourceService: AppResourceService,
+    private val repositoryProvisioner: RepositoryProvisioner,
+    private val gitLabClient: GitLabClient,
+    private val gitLab: GitLabProperties,
+    private val addresses: ServiceAddressProperties,
+    private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
+) {
+    /**
+     * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
+     * [statuses]를 비우면 폐기되지 않은 앱 전부를 보고, 폐기(DISPOSED)된 앱은 어떤 경우에도 보여 주지 않습니다.
+     */
+    fun list(
+        keyword: String?,
+        category: AppCategory?,
+        statuses: Set<AppStatus>,
+        sort: ProjectSort,
+        page: Int,
+        size: Int,
+    ): PageResponse<ProjectSummaryResponse> {
+        val wanted = statuses.ifEmpty { AppStatus.entries.toSet() } - AppStatus.DISPOSED
+        if (wanted.isEmpty()) return PageResponse(emptyList(), page, 0)
+        val order =
+            when (sort) {
+                ProjectSort.NAME -> Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"))
+                ProjectSort.LATEST -> Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
+            }
+        val result =
+            appRepository.search(
+                statuses = wanted,
+                categories = category?.let(::setOf) ?: AppCategory.entries.toSet(),
+                pattern = likePattern(keyword),
+                pageable = PageRequest.of(page - 1, size, order),
+            )
+        return PageResponse(
+            data = result.content.map { ProjectSummaryResponse.of(it, addresses) },
+            page = page,
+            totalCount = result.totalElements,
+        )
+    }
+
+    /** PROJ-08 내 대시보드. 내가 담당한 폐기되지 않은 앱(최대 5개)과 앱마다 가장 최근 공개 배포 요청을 함께 봅니다. */
+    fun dashboard(memberId: Long): DashboardResponse =
+        DashboardResponse.of(
+            appRepository
+                .findAllByOwnerIdAndStatusNotOrderByCreatedAtDescIdDesc(memberId, AppStatus.DISPOSED)
+                .map { DashboardProject.of(it, publishRequestRepository.findFirstByAppIdOrderByIdDesc(checkNotNull(it.id)), addresses) },
+        )
+
+    fun checkDomain(domain: String): DomainCheckResponse {
+        val reason =
+            when (ServiceDomainRule.check(domain)) {
+                DomainProblem.INVALID_FORMAT -> return DomainCheckResponse.invalidFormat(domain)
+                DomainProblem.RESERVED -> DomainUnavailableReason.RESERVED
+                null -> DomainUnavailableReason.DUPLICATED.takeIf { isDomainInUse(domain) }
+            }
+        return DomainCheckResponse(
+            domain = domain,
+            available = reason == null,
+            reason = reason,
+            serviceUrl = addresses.serviceUrl(domain),
+            devServiceUrl = addresses.devServiceUrl(domain),
+        )
+    }
+
+    /**
+     * 프로젝트를 등록하고 GitLab 저장소를 만듭니다(ADR 0018). 요청 형식은 컨트롤러에서 검증을 마친 상태입니다.
+     * 회원 행을 잠근 뒤 개수를 세므로, 같은 회원이 동시에 등록해도 1인당 제한을 넘지 않습니다.
+     * 이름·도메인을 먼저 저장해 확인한 뒤 저장소를 만들고, 저장소를 만들지 못하면 등록도 되돌립니다.
+     */
+    @Transactional
+    fun create(
+        memberId: Long,
+        request: CreateProjectRequest,
+    ): ProjectDetailResponse {
+        val owner =
+            memberRepository.findByIdForUpdate(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val template =
+            templateRepository.findByIdOrNull(checkNotNull(request.templateId))?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.TEMPLATE_NOT_FOUND)
+        val dataSourceIds = request.dataSourceIds.distinct()
+        val dataSources = dataSourceRepository.findAllById(dataSourceIds)
+        if (dataSources.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+
+        if (appRepository.countByOwnerIdAndStatusNot(owner.id, AppStatus.DISPOSED) >= MAX_PROJECTS_PER_OWNER) {
+            throw BusinessException(ErrorCode.PROJECT_LIMIT_EXCEEDED)
+        }
+        val name = checkNotNull(request.name).trim()
+        val domain = checkNotNull(request.domain)
+        if (appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+            throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
+        }
+        if (isDomainInUse(domain)) {
+            throw BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
+        }
+
+        val app =
+            App(
+                name = name,
+                domain = domain,
+                type = checkNotNull(request.type),
+                category = checkNotNull(request.category),
+                description = request.description,
+                owner = owner,
+                template = template,
+            )
+        dataSources.forEach(app::addDataSource)
+        val saved =
+            try {
+                appRepository.saveAndFlush(app)
+            } catch (e: DataIntegrityViolationException) {
+                throw duplicateError(e)
+            }
+        saved.repoUrl = repositoryProvisioner.provision(saved).pathWithNamespace
+        accessCache.appsChanged()
+        return detail(saved)
+    }
+
+    fun get(projectId: Long): ProjectDetailResponse =
+        appRepository.findByIdOrNull(projectId)?.takeUnless { it.isDisposed }?.let(::detail)
+            ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+
+    /**
+     * PROJ-05 프로젝트 수정. 담당 현업자와 관리자가 이름·설명을 바꿉니다. 도메인은 서비스 주소라 바꾸지 않습니다.
+     * 이름이 폐기되지 않은 다른 앱과 겹치면 ERR-PROJ-02이고, 앱 행을 잠가 같은 앱을 동시에 고쳐도 하나씩 반영합니다.
+     */
+    @Transactional
+    fun update(
+        memberId: Long,
+        projectId: Long,
+        request: UpdateProjectRequest,
+    ): ProjectDetailResponse {
+        val app = lockForOwnerOrAdmin(memberId, projectId)
+        val name = checkNotNull(request.name).trim()
+        if (name != app.name && appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+            throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
+        }
+        app.name = name
+        app.description = request.description?.trim()?.ifEmpty { null }
+        val saved =
+            try {
+                appRepository.saveAndFlush(app)
+            } catch (e: DataIntegrityViolationException) {
+                throw duplicateError(e)
+            }
+        return detail(saved)
+    }
+
+    /**
+     * PROJ-09 프로젝트 삭제. 담당 현업자와 관리자가 앱을 폐기(DISPOSED)합니다. 실행 자원(개발·운영 pod, 정적 앱 파일)과 GitLab 저장소를 먼저 지우고,
+     * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
+     * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
+     * 승인 대기 중인 공개 요청이 있으면 승인과 엇갈리지 않도록 ERR-PROJ-07(409)로 거절합니다. 요청자가 먼저 취소합니다.
+     */
+    @Transactional
+    fun delete(
+        memberId: Long,
+        projectId: Long,
+    ) {
+        val app = lockForOwnerOrAdmin(memberId, projectId)
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+            throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
+        }
+        appResourceService.removeResources(app)
+        app.repoUrl?.let(gitLabClient::deleteProject)
+        app.dispose()
+        accessCache.appsChanged()
+    }
+
+    /**
+     * PROJ-10 프로젝트 이관. 저장소만 그대로 두고 새 프로젝트로 옮깁니다. 이름·설명·분류·도메인·템플릿(배포 방식)을 새로 정할 수 있고,
+     * 담당 현업자는 그대로입니다. 도메인을 바꾸는 유일한 방법입니다.
+     *
+     * 1. 이전 앱을 폐기해 이름·도메인을 비운 뒤 새 이름·도메인이 겹치는지 확인합니다(이전 앱의 이름·도메인은 그대로 다시 쓸 수 있음).
+     * 2. 새 앱을 만들고 같은 저장소를 연결합니다. 저장소 주소는 바꾸지 않고, 저장소 이름만 새 도메인으로 바꿉니다.
+     * 3. 이전 앱의 실행 자원(개발·운영 pod, 정적 앱 파일)을 지웁니다. 공개된 앱이었다면 새 앱을 다시 공개할 때까지 서비스가 닫힙니다.
+     *
+     * 중간에 실패하면 ERR-COMMON-07(502)과 함께 DB를 되돌리므로 다시 요청하면 됩니다. 사용 데이터는 새 앱의 공개 요청에서 다시 고릅니다.
+     */
+    @Transactional
+    fun transfer(
+        memberId: Long,
+        projectId: Long,
+        request: TransferProjectRequest,
+    ): ProjectDetailResponse {
+        val source = lockForOwnerOrAdmin(memberId, projectId)
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+            throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
+        }
+        val repoUrl = source.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
+        val template =
+            templateRepository.findByIdOrNull(checkNotNull(request.templateId))?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.TEMPLATE_NOT_FOUND)
+
+        source.dispose()
+        appRepository.flush()
+        val name = checkNotNull(request.name).trim()
+        val domain = checkNotNull(request.domain)
+        if (appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+            throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
+        }
+        if (isDomainInUse(domain)) throw BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
+
+        val target =
+            App(
+                name = name,
+                domain = domain,
+                type = checkNotNull(request.type),
+                category = checkNotNull(request.category),
+                description = request.description?.trim()?.ifEmpty { null },
+                owner = source.owner,
+                template = template,
+            ).apply { this.repoUrl = repoUrl }
+        val saved =
+            try {
+                appRepository.saveAndFlush(target)
+            } catch (e: DataIntegrityViolationException) {
+                throw duplicateError(e)
+            }
+        if (domain != source.domain) gitLabClient.renameProject(repoUrl, domain)
+        appResourceService.removeResources(source)
+        accessCache.appsChanged()
+        return detail(saved)
+    }
+
+    /** 폐기되지 않은 앱 행을 잠그고, 담당 현업자나 관리자인지 확인합니다. */
+    private fun lockForOwnerOrAdmin(
+        memberId: Long,
+        projectId: Long,
+    ): App {
+        val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        if (app.owner.id != member.id && member.role != MemberRole.ADMIN) throw BusinessException(ErrorCode.FORBIDDEN)
+        return app
+    }
+
+    private fun detail(app: App) = ProjectDetailResponse.of(app, addresses, gitLab)
+
+    private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
+
+    /**
+     * 먼저 확인한 뒤 다른 요청이 같은 이름·도메인을 먼저 저장한 경우, DB의 UNIQUE 제약 위반을 409로 바꿉니다.
+     * 그 사이 관리자가 고른 데이터 소스를 삭제했다면 외래 키 위반이 나므로 ERR-PROJ-05로 바꿉니다.
+     */
+    private fun duplicateError(e: DataIntegrityViolationException): Exception {
+        val constraint =
+            generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<ConstraintViolationException>()
+                .firstOrNull()
+                ?.constraintName
+        return when (constraint) {
+            "uk_app_name" -> BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
+            "uk_app_domain" -> BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
+            "fk_app_ds_ds" -> BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+            else -> e
+        }
+    }
+
+    /** 검색어를 LIKE 패턴으로 바꿉니다. `%`·`_`도 글자 그대로 찾도록 `!`로 이스케이프합니다. 검색어가 없으면 모두 맞습니다. */
+    private fun likePattern(keyword: String?): String {
+        val trimmed = keyword?.trim()?.lowercase().orEmpty()
+        if (trimmed.isEmpty()) return "%"
+        return "%" + trimmed.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    }
+
+    private companion object {
+        const val MAX_PROJECTS_PER_OWNER = 5
+    }
+}

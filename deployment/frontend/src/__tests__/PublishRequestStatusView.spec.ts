@@ -1,0 +1,231 @@
+// 이 화면 테스트는 인증된 사용자 상태에서 업무 동작을 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { roles: ['ADMIN'] } },
+  }),
+}))
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+import type { PublishRequestDetail } from '../api/publishRequest'
+import { imageVersion } from '../api/publishRequest'
+import router from '../router'
+import PublishRequestStatusView from '../views/PublishRequestStatusView.vue'
+
+const PENDING: PublishRequestDetail = {
+  publishRequestId: 12,
+  projectId: 3,
+  projectName: '판매량 대시보드',
+  status: 'PENDING',
+  imageName: 'gscode/sales-dashboard:1.3.8',
+  changeLog: '지역·기간 필터 추가',
+  dataSources: [
+    {
+      dataSourceId: 1,
+      displayName: '일별 판매 실적',
+      target: 'ATHENA_TABLE',
+      key: 'mart.sales_daily',
+      permissions: ['READ'],
+      isNew: false,
+    },
+    {
+      dataSourceId: 2,
+      displayName: '재고',
+      target: 'SHARED_RDBMS',
+      key: 'ops.stock',
+      permissions: ['READ', 'UPDATE'],
+      isNew: true,
+    },
+  ],
+  requester: { memberId: 11, name: '홍길동' },
+  reviewer: null,
+  reviewerComment: null,
+  requestedAt: '2026-10-13T11:02:00+09:00',
+  closedAt: null,
+  serviceUrl: 'https://sales-dashboard.gscode.co.kr',
+  devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
+}
+
+const CANCELED: PublishRequestDetail = {
+  ...PENDING,
+  status: 'CANCELED',
+  closedAt: '2026-10-13T12:30:00+09:00',
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+async function mountStatus(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
+  vi.stubGlobal('fetch', fetchMock)
+  const wrapper = mount(PublishRequestStatusView, {
+    props: { publishRequestId: 12 },
+    global: { plugins: [router] },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function buttonByText(wrapper: Awaited<ReturnType<typeof mountStatus>>, text: string) {
+  const button = wrapper.findAll('button').find((b) => b.text() === text)
+  if (!button) {
+    throw new Error(`${text} 버튼이 없습니다.`)
+  }
+  return button
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('PublishRequestStatusView', () => {
+  it('승인 대기 중인 요청은 심사 중 단계와 확인용 주소, 요청 취소 버튼을 보여준다', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING }))
+    const wrapper = await mountStatus(fetchMock)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/publish-requests/12',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(wrapper.find('h2').text()).toBe('판매량 대시보드')
+    expect(wrapper.text()).toContain('버전 1.3.8 · 10.13 11:02')
+    expect(wrapper.find('[aria-current=step]').text()).toContain('심사 중')
+    expect(wrapper.text()).toContain('일별 판매 실적')
+    expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('아직 없습니다.')
+    expect(buttonByText(wrapper, '요청 취소').exists()).toBe(true)
+  })
+
+  it('요청 취소는 한 번 더 확인한 뒤 보내고, 취소된 결과를 보여준다', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(200, { data: PENDING }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: CANCELED }))
+    const wrapper = await mountStatus(fetchMock)
+
+    await buttonByText(wrapper, '요청 취소').trigger('click')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await buttonByText(wrapper, '취소하기').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/publish-requests/12/cancel',
+      expect.objectContaining({ method: 'POST', body: undefined }),
+    )
+    const review = wrapper.findAll('ol li')[1]!
+    expect(review.text()).toContain('요청 취소')
+    expect(review.text()).toContain('10.13 12:30')
+    expect(wrapper.text()).toContain('요청을 취소해 심사하지 않았습니다.')
+    expect(wrapper.findAll('button')).toHaveLength(0)
+  })
+
+  it('돌아가기를 누르면 취소하지 않는다', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING }))
+    const wrapper = await mountStatus(fetchMock)
+
+    await buttonByText(wrapper, '요청 취소').trigger('click')
+    await buttonByText(wrapper, '돌아가기').trigger('click')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(buttonByText(wrapper, '요청 취소').exists()).toBe(true)
+  })
+
+  it('승인자가 먼저 판정했으면(ERR-DEP-05) 다시 불러와 판정 결과를 보여준다', async () => {
+    const approved: PublishRequestDetail = {
+      ...PENDING,
+      status: 'APPROVED',
+      reviewer: { memberId: 2, name: '김승인' },
+      reviewerComment: '확인했습니다.',
+      closedAt: '2026-10-13T12:00:00+09:00',
+    }
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(200, { data: PENDING }))
+      .mockResolvedValueOnce(
+        jsonResponse(409, {
+          error: { code: 'ERR-DEP-05', message: '승인 전인 배포 요청만 취소할 수 있습니다.' },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { data: approved }))
+    const wrapper = await mountStatus(fetchMock)
+
+    await buttonByText(wrapper, '요청 취소').trigger('click')
+    await buttonByText(wrapper, '취소하기').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=status]').text()).toBe('승인 전인 배포 요청만 취소할 수 있습니다.')
+    expect(wrapper.text()).toContain('확인했습니다.')
+    expect(wrapper.find('a[href="https://sales-dashboard.gscode.co.kr"]').exists()).toBe(true)
+    expect(wrapper.findAll('button')).toHaveLength(0)
+  })
+
+  it('그 밖의 오류는 메시지를 보여주고 요청 취소 버튼을 남긴다', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(200, { data: PENDING }))
+      .mockResolvedValueOnce(
+        jsonResponse(403, {
+          error: { code: 'ERR-COMMON-03', message: '요청한 자원에 대한 접근 권한이 없습니다.' },
+        }),
+      )
+    const wrapper = await mountStatus(fetchMock)
+
+    await buttonByText(wrapper, '요청 취소').trigger('click')
+    await buttonByText(wrapper, '취소하기').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toBe('요청한 자원에 대한 접근 권한이 없습니다.')
+    expect(buttonByText(wrapper, '요청 취소').exists()).toBe(true)
+  })
+
+  it('요청한 데이터 소스의 종류·권한과 신규·쓰기 권한을 보여준다', async () => {
+    const approved: PublishRequestDetail = {
+      ...PENDING,
+      status: 'APPROVED',
+      reviewer: { memberId: 2, name: '김승인' },
+      reviewerComment: '확인했습니다.',
+      closedAt: '2026-10-13T12:00:00+09:00',
+    }
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: approved })),
+    )
+
+    const items = wrapper.findAll('ul[aria-label="요청한 데이터 소스"] li')
+    expect(items).toHaveLength(2)
+    expect(items[0]!.text()).not.toContain('신규')
+    expect(items[0]!.text()).toContain('Athena 테이블 · mart.sales_daily · 읽기')
+    expect(items[1]!.text()).toContain('신규')
+    expect(items[1]!.text()).toContain('쓰기 권한')
+  })
+
+  it('없는 요청이면 찾을 수 없다고 알린다', async () => {
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(404, {
+          error: { code: 'ERR-DEP-01', message: '요청한 배포 요청을 찾을 수 없습니다.' },
+        }),
+      ),
+    )
+
+    expect(wrapper.find('h2').text()).toBe('요청을 찾을 수 없습니다')
+  })
+})
+
+describe('imageVersion', () => {
+  it('이미지 태그를 버전으로 쓴다', () => {
+    expect(imageVersion('gscode/sales-dashboard:1.3.8')).toBe('1.3.8')
+    expect(imageVersion('registry.example.com:5000/app')).toBe('registry.example.com:5000/app')
+    expect(
+      imageVersion(
+        'host.docker.internal:18084/apps/e2e-oil-3@sha256:391574412cc74c420be5fbf59ac753cbf4a73c04cf333e719227fce3a81298d6',
+      ),
+    ).toBe('sha256:391574412cc7')
+  })
+})

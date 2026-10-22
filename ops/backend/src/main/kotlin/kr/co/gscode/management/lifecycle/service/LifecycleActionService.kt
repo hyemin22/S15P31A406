@@ -1,0 +1,35 @@
+package kr.co.gscode.management.lifecycle.service
+
+import kr.co.gscode.management.global.exception.BusinessException
+import kr.co.gscode.management.global.exception.ErrorCode
+import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
+import kr.co.gscode.management.member.domain.MemberRole
+import kr.co.gscode.management.member.service.CurrentMemberService
+import org.springframework.stereotype.Service
+
+/** 관리자가 시작하는 정리 작업입니다. 시작 기록만 남기고 202로 응답하며, 절차는 리더의 [OperationExecutor]가 진행합니다. */
+@Service
+class LifecycleActionService(
+    private val currentMemberService: CurrentMemberService,
+    private val operationStarter: OperationStarter,
+) {
+    /**
+     * 수동 중지를 시작합니다(OPS-06, 기능 명세서 9.3.11). 심사 중이면 중지 절차에서 자동 반려됩니다.
+     *
+     * @param reason 중지 사유
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 가동 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun stop(
+        projectId: Long,
+        reason: String,
+    ): OperationStartedResponse {
+        val admin = currentMemberService.requireRole(MemberRole.ADMIN)
+        return when (val result = operationStarter.start(projectId, Operation.STOP, admin.id, reason)) {
+            is StartResult.Started -> OperationStartedResponse(projectId, Operation.STOP, result.eventId, result.startedAt)
+            is StartResult.Busy, is StartResult.NotStartable -> throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
+            StartResult.NotFound -> throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        }
+    }
+}

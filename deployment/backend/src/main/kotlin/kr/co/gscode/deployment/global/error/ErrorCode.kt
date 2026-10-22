@@ -1,0 +1,51 @@
+package kr.co.gscode.deployment.global.error
+
+import org.springframework.http.HttpStatus
+
+/**
+ * API 명세의 오류 코드 목록입니다(docs/wiki/02-architecture/api-spec.md#오류-코드).
+ * 메시지는 명세의 이름과 같은 문구를 씁니다. 기능을 구현하면서 해당 분류의 코드를 추가합니다.
+ */
+enum class ErrorCode(
+    val status: HttpStatus,
+    val code: String,
+    val message: String,
+) {
+    INVALID_REQUEST(HttpStatus.BAD_REQUEST, "ERR-COMMON-01", "잘못된 요청입니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-COMMON-02", "로그인이 필요합니다."),
+    FORBIDDEN(HttpStatus.FORBIDDEN, "ERR-COMMON-03", "요청한 자원에 대한 접근 권한이 없습니다."),
+    ENDPOINT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-COMMON-04", "Endpoint가 존재하지 않습니다."),
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "ERR-COMMON-05", "알 수 없는 오류가 발생했습니다."),
+    NOT_IMPLEMENTED(HttpStatus.NOT_IMPLEMENTED, "ERR-COMMON-06", "해당 기능은 아직 구현되지 않았습니다."),
+    EXTERNAL_SYSTEM_ERROR(HttpStatus.BAD_GATEWAY, "ERR-COMMON-07", "외부 시스템 연동에 실패했습니다."),
+
+    PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-01", "요청한 프로젝트를 찾을 수 없습니다."),
+    PROJECT_NAME_DUPLICATED(HttpStatus.CONFLICT, "ERR-PROJ-02", "이미 사용 중인 프로젝트 이름입니다."),
+    TEMPLATE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-03", "요청한 템플릿을 찾을 수 없습니다."),
+    PROJECT_DOMAIN_DUPLICATED(HttpStatus.CONFLICT, "ERR-PROJ-04", "이미 사용 중인 도메인입니다."),
+    DATA_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-05", "요청한 데이터 소스를 찾을 수 없습니다."),
+    PROJECT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "ERR-PROJ-06", "프로젝트는 1인당 최대 5개까지 등록할 수 있습니다."),
+    PROJECT_UNDER_REVIEW(HttpStatus.CONFLICT, "ERR-PROJ-07", "승인 대기 중인 공개 요청이 있어 삭제하거나 이관할 수 없습니다. 요청을 먼저 취소해 주세요."),
+
+    REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
+    REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
+    REPO_NOT_LINKED(HttpStatus.BAD_REQUEST, "ERR-REPO-03", "아직 연결된 저장소가 없습니다."),
+    REPO_PATH_DUPLICATED(HttpStatus.CONFLICT, "ERR-REPO-04", "GitLab에 같은 경로의 저장소가 이미 있습니다."),
+
+    DEPLOYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-01", "요청한 배포 요청을 찾을 수 없습니다."),
+    GIT_REF_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-02", "요청한 브랜치 또는 커밋을 찾을 수 없습니다."),
+    DEPLOYMENT_ALREADY_IN_PROGRESS(HttpStatus.CONFLICT, "ERR-DEP-03", "이미 진행 중인 배포 요청이 있습니다."),
+    PUBLISH_REQUEST_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-05", "승인 전인 배포 요청만 취소할 수 있습니다."),
+    DEV_DEPLOY_BLOCKED_BY_REVIEW(HttpStatus.CONFLICT, "ERR-DEP-08", "공개 심사 중에는 개발 배포를 할 수 없습니다."),
+    RELEASE_VERSION_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-DEP-09", "개발 환경에 배포된 버전이 아닙니다."),
+    RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
+
+    APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
+    APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
+
+    DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),
+    DATA_SOURCE_KEY_DUPLICATED(HttpStatus.CONFLICT, "ERR-DS-02", "같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다."),
+    DATA_SOURCE_IN_USE(HttpStatus.CONFLICT, "ERR-DS-03", "사용 중인 데이터 소스는 삭제할 수 없습니다."),
+
+    WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
+}

@@ -1,0 +1,105 @@
+spring:
+  application:
+    name: deployment
+  config:
+    # 로컬에서는 같은 폴더의 .env(커밋 금지)에 GITLAB_TOKEN 같은 값을 넣을 수 있습니다.
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/deployment}
+    username: ${DB_USERNAME:deployment}
+    password: ${DB_PASSWORD:deployment}
+  ai:
+    mcp:
+      server:
+        # AI 코딩 도구가 부르는 MCP 서버(ADR 0019). 세션 없이 요청마다 JSON으로 응답합니다(Stateless Streamable HTTP).
+        # 도구는 @McpApi를 단 REST API에서 만들어 등록하므로 Spring AI의 어노테이션 스캔은 끕니다.
+        name: gscode
+        version: 0.1.0
+        protocol: STATELESS
+        type: SYNC
+        annotation-scanner:
+          enabled: false
+        streamable-http:
+          mcp-endpoint: /mcp
+        instructions: >-
+          GSCode 배포 플랫폼의 현업자 기능입니다. 프로젝트 등록 전에는 check_project_name으로 서비스 주소를 확인하고,
+          사용자의 동의 없이 프로젝트를 만들거나 지우거나 이관하지 않습니다. 도구는 플랫폼 API와 같은 권한·검증으로 실행됩니다.
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 마이그레이션 도구를 쓰지 않으므로 스키마는 db/schema.sql로 수동 관리합니다.
+      # Hibernate는 테이블을 만들지 않고, 엔티티와 테이블이 맞는지만 검사합니다.
+      ddl-auto: validate
+  jackson:
+    # API 일시는 한국 시간대 오프셋(+09:00)으로 응답합니다.
+    time-zone: Asia/Seoul
+
+server:
+  port: 8080
+
+gscode:
+  auth:
+    # 인증 서버가 발급한 플랫폼 JWT 검증(local 프로필 제외). 인증 서버와 같은 환경 변수를 씁니다.
+    jwt:
+      issuer: ${AUTH_JWT_ISSUER:}
+      audience: ${AUTH_JWT_AUDIENCE:}
+      # AI 도구의 MCP 연결 토큰(ADR 0020)은 대상이 MCP 자원 주소이므로 그 대상도 받습니다. 인증 서버·운영 관리는 받지 않습니다.
+      additional-audiences: ${MCP_RESOURCE_URL:}
+      # 인증 서버 서명키의 공개키(X.509 PEM) 위치. 예: file:/etc/gscode/jwt-public.pem
+      public-key-location: ${AUTH_JWT_PUBLIC_KEY_LOCATION:}
+  mcp:
+    # MCP 자원 주소(<배포 플랫폼 주소>/mcp, ADR 0020). 연결 토큰의 대상이자 보호 자원 메타데이터의 resource입니다.
+    # 인증 서버의 MCP_RESOURCE_URL과 같은 값을 넣습니다. 비우면 요청 주소로 만듭니다.
+    resource: ${MCP_RESOURCE_URL:}
+    # 연결(sid)마다 1분에 부를 수 있는 /mcp 요청 수(기능 명세 「MCP 호출 제한」)
+    requests-per-minute: 30
+  service:
+    # 사용자 앱 서비스 주소의 기본 도메인. 공개 {domain}.{base-domain}, 개발 {domain}.dev.{base-domain}
+    base-domain: ${SERVICE_BASE_DOMAIN:gscode.co.kr}
+    # 주소의 scheme. 운영은 https, 로컬 E2E(Envoy Gateway가 80번 포트로 받음)는 http입니다.
+    scheme: ${SERVICE_URL_SCHEME:https}
+  gitlab:
+    # 플랫폼이 저장소를 Fork·조회할 때 쓰는 GitLab. 토큰은 Kubernetes Secret 또는 로컬 .env로만 넣습니다.
+    base-url: ${GITLAB_BASE_URL:}
+    token: ${GITLAB_TOKEN:}
+    # Fork한 앱 저장소를 만들 네임스페이스(그룹 경로). 비우면 토큰 계정의 개인 네임스페이스에 만듭니다.
+    fork-namespace: ${GITLAB_FORK_NAMESPACE:}
+  jenkins:
+    # 플랫폼이 파이프라인을 실행할 Jenkins(infra/jenkins). API 토큰은 gscode-platform 계정으로 발급해 Secret 또는 로컬 .env로만 넣습니다.
+    base-url: ${JENKINS_BASE_URL:}
+    username: ${JENKINS_USERNAME:gscode-platform}
+    api-token: ${JENKINS_API_TOKEN:}
+    # 플랫폼이 실행하는 입구 Job과 앱 Job 폴더(infra/jenkins/jobs/apps.groovy). 입구 Job이 앱 Job을 만들고 실행합니다.
+    dispatch-job: ${JENKINS_DISPATCH_JOB:gscode-dispatch}
+    app-folder: ${JENKINS_APP_FOLDER:apps}
+    # Jenkins가 웹훅(HOOK-01)을 보낼 때 X-GSCode-Webhook-Token 헤더에 담는 값. 비우면 웹훅을 모두 거절합니다.
+    webhook-token: ${JENKINS_WEBHOOK_TOKEN:}
+  deploy-manifests:
+    # 배포 정의 저장소(gscode-deploy-manifests, ADR 0014). 성공한 빌드와 승인을 여기에 커밋하고 Argo CD가 클러스터에 반영합니다.
+    # 비우면 커밋하지 않습니다. 커밋은 GITLAB_TOKEN으로 하므로 그 계정에 쓰기 권한이 있어야 합니다.
+    repo-url: ${DEPLOY_REPO_URL:}
+    # 이 환경의 브랜치. 운영은 master, 로컬은 e2e/<사용자>입니다.
+    branch: ${DEPLOY_REPO_BRANCH:master}
+  static-files:
+    # 정적 앱 파일 버킷(ADR 0014·0017). 프로젝트를 삭제할 때 <앱 Job>/ 아래 파일을 지웁니다. 비우면 지우지 않습니다.
+    # 운영은 주소·키를 비워 Pod Identity로 AWS S3에 접근하고, 로컬은 SeaweedFS 주소(http://localhost:18333)와 키를 넣습니다.
+    bucket: ${STATIC_FILES_BUCKET:}
+    endpoint: ${STATIC_FILES_ENDPOINT:}
+    region: ${AWS_REGION:ap-northeast-2}
+    access-key: ${STATIC_FILES_ACCESS_KEY:}
+    secret-key: ${STATIC_FILES_SECRET_KEY:}
+  argocd:
+    # 개발 배포가 클러스터에 반영됐는지(DEP-06) 읽을 Argo CD. 비우면 진행 상황을 Jenkins 결과만으로 정합니다.
+    # 토큰은 Application을 읽을 수만 있는 gscode-platform 계정으로 발급해 Secret 또는 로컬 .env로만 넣습니다.
+    base-url: ${ARGOCD_BASE_URL:}
+    token: ${ARGOCD_TOKEN:}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus

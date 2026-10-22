@@ -1,0 +1,12 @@
+# inventory/group_vars/jenkins/vault.yml로 복사해 값을 채운 뒤 `ansible-vault encrypt`로 암호화합니다(커밋하지 않습니다).
+# Jenkins 관리자(admin) 비밀번호
+vault_jenkins_admin_password: ""
+# 배포 플랫폼용 gscode-platform 계정 비밀번호. API 토큰을 발급할 때 로그인에만 씁니다.
+vault_jenkins_platform_password: ""
+# 배포 플랫폼 웹훅 시크릿 토큰. 배포 플랫폼의 JENKINS_WEBHOOK_TOKEN과 같은 값입니다.
+vault_jenkins_platform_webhook_token: ""
+# 앱 저장소를 받을 GitLab 토큰(read_repository). 사용자 앱 저장소를 모두 읽을 수 있는 그룹 토큰을 씁니다.
+vault_jenkins_gitlab_clone_token: ""
+# ECR Push·정적 앱 S3 업로드용 IAM 사용자(Terraform의 <이름>-jenkins) 액세스 키
+vault_jenkins_ecr_push_access_key_id: ""
+vault_jenkins_ecr_push_secret_access_key: ""

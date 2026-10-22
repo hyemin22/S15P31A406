@@ -1,0 +1,406 @@
+package kr.co.gscode.management.lifecycle
+
+import kr.co.gscode.management.OpsIntegrationTest
+import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.global.leader.LeaderElection
+import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
+import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.domain.RunningOperation
+import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
+import kr.co.gscode.management.lifecycle.service.Completion
+import kr.co.gscode.management.lifecycle.service.OperationExecutor
+import kr.co.gscode.management.lifecycle.service.OperationProcedure
+import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
+import kr.co.gscode.management.lifecycle.service.OperationStarter
+import kr.co.gscode.management.lifecycle.service.OperationStep
+import kr.co.gscode.management.lifecycle.service.StartResult
+import kr.co.gscode.management.lifecycle.service.StepResult
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.util.concurrent.Executor
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+
+/** 작업 시작과 실행기(기능 명세서 0.7)를 실제 PostgreSQL과 가짜 절차로 검증합니다. 실행기는 테스트마다 직접 만들어 동기로 실행합니다. */
+class OperationIntegrationTests : OpsIntegrationTest() {
+    @Autowired
+    lateinit var jdbcTemplate: JdbcTemplate
+
+    @Autowired
+    lateinit var operationStarter: OperationStarter
+
+    @Autowired
+    lateinit var lifecycleStateRepository: LifecycleStateRepository
+
+    @Autowired
+    lateinit var operationResultRecorder: OperationResultRecorder
+
+    private val clock = MutableClock(Instant.parse("2026-10-20T01:00:00Z"))
+    private var adminId = 0L
+    private var ownerId = 0L
+    private var templateId = 0L
+
+    @BeforeEach
+    fun setUp() {
+        jdbcTemplate.execute("TRUNCATE lifecycle_event, app, template, member RESTART IDENTITY CASCADE")
+        adminId = insertMember("ADMIN", "admin")
+        ownerId = insertMember("DEVELOPER", "owner")
+        templateId =
+            insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
+    }
+
+    @Nested
+    inner class Start {
+        @Test
+        fun `가동 중인 앱의 중지를 시작하면 수행자와 사유를 남기고 진행 중이 된다`() {
+            val appId = insertApp(AppStatus.OPERATING)
+
+            val result = operationStarter.start(appId, Operation.STOP, adminId, "사용 부서 요청")
+
+            assertIs<StartResult.Started>(result)
+            assertEquals(listOf(Event("STOP_STARTED", adminId, detail = "사용 부서 요청")), events(appId))
+            assertEquals(result.eventId, lifecycleStateRepository.findRunningOperation(appId)?.startedEventId)
+        }
+
+        @Test
+        fun `진행 중인 작업이 있으면 시작하지 않는다`() {
+            val appId = insertApp(AppStatus.OPERATING)
+            operationStarter.start(appId, Operation.STOP, adminId, "첫 요청")
+
+            assertEquals(StartResult.Busy(Operation.STOP), operationStarter.start(appId, Operation.STOP, adminId, "두 번째 요청"))
+        }
+
+        @Test
+        fun `전제 상태가 아니면 시작하지 않는다`() {
+            val appId = insertApp(AppStatus.OPERATING)
+
+            assertEquals(StartResult.NotStartable(AppStatus.OPERATING), operationStarter.start(appId, Operation.RESTART, adminId, null))
+        }
+
+        @Test
+        fun `앱이 없으면 NotFound다`() {
+            assertEquals(StartResult.NotFound, operationStarter.start(999, Operation.STOP, adminId, "없는 앱"))
+        }
+
+        @Test
+        fun `작업과 기록 종류의 대응이 DB 판정 함수와 같다`() {
+            for (operation in Operation.entries) {
+                assertEquals(listOf(operation.name, "IN_PROGRESS"), classify(operation.started))
+                assertEquals(listOf(operation.name, "SUCCEEDED"), classify(operation.succeeded))
+                assertEquals(listOf(operation.name, "FAILED"), classify(operation.failed))
+            }
+        }
+    }
+
+    @Nested
+    inner class Execute {
+        @Test
+        fun `단계를 차례로 실행하고 마무리한 뒤 시작한 사람으로 성공을 기록한다`() {
+            val appId = startStop()
+            val procedure = FakeStop("PRECHECK", "BACKUP")
+
+            executor(procedure).poll()
+
+            assertEquals(listOf("PRECHECK", "BACKUP", "complete"), procedure.calls)
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(
+                listOf(
+                    Event("STOP_STARTED", adminId, detail = "미사용"),
+                    Event("STOPPED", adminId, backupKey = "backup/$appId/20261020100000.dump"),
+                ),
+                events(appId),
+            )
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        }
+
+        @Test
+        fun `단계가 실패하면 그 단계 이름과 원인을 남기고 다음 단계는 실행하지 않는다`() {
+            val appId = startStop()
+            val procedure =
+                FakeStop(
+                    "PRECHECK",
+                    "BACKUP",
+                    "STOP_EXECUTION",
+                    results =
+                        mapOf(
+                            "BACKUP" to listOf(StepResult.Fail("S3 업로드 실패")),
+                        ),
+                )
+
+            executor(procedure).poll()
+
+            assertEquals(listOf("PRECHECK", "BACKUP"), procedure.calls)
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(Event("STOP_FAILED", adminId, failedStep = "BACKUP", detail = "S3 업로드 실패"), events(appId).last())
+        }
+
+        @Test
+        fun `재시도하면 작업을 열어 둔 채 대기 시간이 지난 뒤 그 단계부터 다시 실행한다`() {
+            val appId = startStop()
+            val retry = StepResult.Retry("배포 플랫폼 응답 없음", Duration.ofSeconds(30))
+            val procedure = FakeStop("PRECHECK", "STOP_EXECUTION", results = mapOf("STOP_EXECUTION" to listOf(retry)))
+            val executor = executor(procedure)
+
+            executor.poll()
+            executor.poll()
+            assertEquals(listOf("PRECHECK", "STOP_EXECUTION"), procedure.calls)
+            assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            clock.advance(Duration.ofSeconds(30))
+            executor.poll()
+            assertEquals(listOf("PRECHECK", "STOP_EXECUTION", "STOP_EXECUTION", "complete"), procedure.calls)
+            assertEquals("STOPPED", events(appId).last().type)
+        }
+
+        @Test
+        fun `단계에서 예외가 나면 실패로 닫지 않고 기본 대기 시간 뒤 다시 실행한다`() {
+            val appId = startStop()
+            val procedure = FakeStop("PRECHECK", throwOnce = "PRECHECK")
+            val executor = executor(procedure)
+
+            executor.poll()
+            assertEquals(listOf("STOP_STARTED"), events(appId).map { it.type })
+
+            clock.advance(StepResult.DEFAULT_RETRY_DELAY)
+            executor.poll()
+            assertEquals(listOf("STOP_STARTED", "STOPPED"), events(appId).map { it.type })
+        }
+
+        @Test
+        fun `리더가 아니면 실행하지 않는다`() {
+            val appId = startStop()
+            val procedure = FakeStop("PRECHECK")
+
+            executor(procedure, leader = { false }).poll()
+
+            assertEquals(emptyList<String>(), procedure.calls)
+            assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+        }
+
+        @Test
+        fun `절차가 없는 작업은 건드리지 않는다`() {
+            val appId = insertApp(AppStatus.STOPPED)
+            operationStarter.start(appId, Operation.RESTART, adminId, null)
+
+            executor(FakeStop("PRECHECK")).poll()
+
+            assertEquals(listOf("RESTART_STARTED"), events(appId).map { it.type })
+        }
+    }
+
+    @Nested
+    inner class Reconcile {
+        @Test
+        fun `리더가 바뀌면 새 리더가 남은 작업을 처음 단계부터 이어서 진행한다`() {
+            val appId = startStop()
+            val retry = StepResult.Retry("배포 플랫폼 응답 없음")
+            val procedure = FakeStop("PRECHECK", "STOP_EXECUTION", results = mapOf("STOP_EXECUTION" to listOf(retry)))
+            executor(procedure).poll()
+
+            executor(procedure).poll()
+
+            assertEquals(listOf("PRECHECK", "STOP_EXECUTION", "PRECHECK", "STOP_EXECUTION", "complete"), procedure.calls)
+            assertEquals("STOPPED", events(appId).last().type)
+        }
+
+        @Test
+        fun `다른 인스턴스가 이미 끝낸 작업은 결과를 다시 남기지 않는다`() {
+            val appId = startStop()
+            val procedure =
+                FakeStop("PRECHECK", onStep = { operation -> insertEvent(operation.appId, LifecycleEventType.STOPPED, operation.actorId) })
+
+            executor(procedure).poll()
+
+            assertEquals(listOf("PRECHECK"), procedure.calls)
+            assertEquals(listOf("STOP_STARTED", "STOPPED"), events(appId).map { it.type })
+        }
+
+        @Test
+        fun `가져오기 전에 앱이 삭제됐으면 단계를 실행하지 않고 실패로 닫는다`() {
+            val appId = startStop()
+            dispose(appId)
+            val procedure = FakeStop("PRECHECK")
+
+            executor(procedure).poll()
+
+            assertEquals(emptyList<String>(), procedure.calls)
+            assertEquals(Event("STOP_FAILED", adminId, detail = DELETED_DETAIL), events(appId).last())
+            assertEquals(AppStatus.DISPOSED, status(appId))
+        }
+
+        @Test
+        fun `단계 도중 앱이 삭제되면 마무리하지 않고 삭제된 앱을 되살리지 않는다`() {
+            val appId = startStop()
+            val procedure = FakeStop("PRECHECK", onStep = { dispose(it.appId) })
+
+            executor(procedure).poll()
+
+            assertEquals(listOf("PRECHECK"), procedure.calls)
+            assertEquals(Event("STOP_FAILED", adminId, detail = DELETED_DETAIL), events(appId).last())
+            assertEquals(AppStatus.DISPOSED, status(appId))
+        }
+
+        @Test
+        fun `가져간 뒤 실행 전에 끝난 작업은 단계를 다시 실행하지 않는다`() {
+            val appId = startStop()
+            val procedure = FakeStop("PRECHECK")
+            val queued = mutableListOf<Runnable>()
+            executor(procedure, taskExecutor = { queued += it }).poll()
+            insertEvent(appId, LifecycleEventType.STOPPED, adminId)
+
+            queued.forEach { it.run() }
+
+            assertEquals(emptyList<String>(), procedure.calls)
+        }
+    }
+
+    /**
+     * 가짜 중지 절차. 단계마다 [results]에 적힌 결과를 차례로 돌려주고, 다 쓰면 다음 단계로 간다.
+     * 마무리는 앱을 `STOPPED`로 바꾸고 백업 키를 돌려준다.
+     */
+    private inner class FakeStop(
+        vararg stepNames: String,
+        results: Map<String, List<StepResult>> = emptyMap(),
+        private val throwOnce: String? = null,
+        private val onStep: (RunningOperation) -> Unit = {},
+    ) : OperationProcedure {
+        val calls = mutableListOf<String>()
+        private val remaining = results.mapValues { ArrayDeque(it.value) }
+        private var thrown = false
+
+        override val operation = Operation.STOP
+
+        override val steps =
+            stepNames.map { name ->
+                OperationStep(name) { running ->
+                    calls += name
+                    onStep(running)
+                    if (name == throwOnce && !thrown) {
+                        thrown = true
+                        error("연결 끊김")
+                    }
+                    remaining[name]?.removeFirstOrNull() ?: StepResult.Next
+                }
+            }
+
+        override fun complete(operation: RunningOperation): Completion {
+            calls += "complete"
+            jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", operation.appId)
+            return Completion(backupKey = "backup/${operation.appId}/20261020100000.dump")
+        }
+    }
+
+    private class MutableClock(
+        private var now: Instant,
+    ) : Clock() {
+        fun advance(duration: Duration) {
+            now = now.plus(duration)
+        }
+
+        override fun instant(): Instant = now
+
+        override fun getZone(): ZoneId = ZoneId.of("Asia/Seoul")
+
+        override fun withZone(zone: ZoneId): Clock = this
+    }
+
+    private data class Event(
+        val type: String,
+        val actorId: Long?,
+        val failedStep: String? = null,
+        val detail: String? = null,
+        val backupKey: String? = null,
+    )
+
+    private fun executor(
+        vararg procedures: OperationProcedure,
+        leader: LeaderElection = LeaderElection { true },
+        taskExecutor: Executor = Executor { it.run() },
+    ) = OperationExecutor(leader, lifecycleStateRepository, operationResultRecorder, procedures.toList(), taskExecutor, clock)
+
+    /** 배포 플랫폼의 프로젝트 삭제(PROJ-09)처럼 앱을 바로 폐기 상태로 바꾼다. */
+    private fun dispose(appId: Long) {
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED' WHERE app_id = ?", appId)
+    }
+
+    /** 운영 중인 앱에 관리자가 사유 "미사용"으로 중지를 시작한 상태. */
+    private fun startStop(): Long {
+        val appId = insertApp(AppStatus.OPERATING)
+        operationStarter.start(appId, Operation.STOP, adminId, "미사용")
+        return appId
+    }
+
+    private fun status(appId: Long): AppStatus =
+        AppStatus.valueOf(
+            checkNotNull(jdbcTemplate.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, appId)),
+        )
+
+    private fun events(appId: Long): List<Event> =
+        jdbcTemplate.query(
+            "SELECT event_type::text, actor_id, failed_step, detail, backup_key FROM lifecycle_event WHERE app_id = ? ORDER BY lifecycle_event_id",
+            { rs, _ ->
+                Event(rs.getString(1), rs.getLong(2).takeUnless { rs.wasNull() }, rs.getString(3), rs.getString(4), rs.getString(5))
+            },
+            appId,
+        )
+
+    private fun classify(type: LifecycleEventType): List<String?> =
+        jdbcTemplate.queryForObject(
+            "SELECT ops_lifecycle_operation(?::lifecycle_event_type), ops_lifecycle_result(?::lifecycle_event_type)",
+            { rs, _ -> listOf(rs.getString(1), rs.getString(2)) },
+            type.name,
+            type.name,
+        )
+
+    private fun insertReturningId(
+        sql: String,
+        vararg args: Any?,
+    ): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java, *args))
+
+    private fun insertMember(
+        role: String,
+        name: String,
+    ): Long =
+        insertReturningId(
+            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            name,
+            "sso-$name",
+            "E-$name",
+            "$name@example.com",
+            role,
+        )
+
+    private fun insertApp(status: AppStatus): Long =
+        insertReturningId(
+            "INSERT INTO app (name, type, category, owner_id, template_id, status, domain) " +
+                "VALUES ('app', 'FE_BE', 'DASHBOARD', ?, ?, ?::app_status, 'app') RETURNING app_id",
+            ownerId,
+            templateId,
+            status.name,
+        )
+
+    private fun insertEvent(
+        appId: Long,
+        type: LifecycleEventType,
+        actorId: Long?,
+    ) {
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event (app_id, event_type, actor_id) VALUES (?, ?::lifecycle_event_type, ?)",
+            appId,
+            type.name,
+            actorId,
+        )
+    }
+
+    private companion object {
+        const val DELETED_DETAIL = "앱이 배포 플랫폼에서 삭제되어 작업을 마치지 않았습니다"
+    }
+}

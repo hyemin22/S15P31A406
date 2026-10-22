@@ -1,0 +1,151 @@
+package kr.co.gscode.deployment.project.dto
+
+import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.gitlab.GitLabProperties
+import kr.co.gscode.deployment.global.config.ServiceAddressProperties
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.AppCategory
+import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.domain.AppType
+import java.time.OffsetDateTime
+
+/** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
+data class ProjectDetailResponse(
+    val projectId: Long,
+    val name: String,
+    val domain: String,
+    val type: AppType,
+    val category: AppCategory,
+    val description: String?,
+    val status: AppStatus,
+    val owner: Owner,
+    val template: TemplateSummary,
+    val dataSources: List<DataSourceSummary>,
+    val repoUrl: String?,
+    /** 저장소 웹 주소와 HTTPS 클론 주소입니다. 저장소가 없으면 null입니다. */
+    val repoWebUrl: String?,
+    val repoCloneUrl: String?,
+    val serviceUrl: String,
+    val devServiceUrl: String,
+    val deployImageName: String?,
+    val developImageName: String?,
+    val createdAt: OffsetDateTime,
+    val updatedAt: OffsetDateTime,
+) {
+    data class Owner(
+        val memberId: Long,
+        val name: String,
+    )
+
+    data class TemplateSummary(
+        val templateId: Long,
+        val name: String,
+    )
+
+    /** `grantedAt`은 운영 데이터 접근 권한을 받기 전까지 null입니다. */
+    data class DataSourceSummary(
+        val dataSourceId: Long,
+        val displayName: String,
+        val target: DataSourceTarget,
+        val grantedAt: OffsetDateTime?,
+    )
+
+    companion object {
+        fun of(
+            app: App,
+            addresses: ServiceAddressProperties,
+            gitLab: GitLabProperties,
+        ) = ProjectDetailResponse(
+            projectId = checkNotNull(app.id),
+            name = app.name,
+            domain = app.domain,
+            type = app.type,
+            category = app.category,
+            description = app.description,
+            status = app.status,
+            owner = Owner(app.owner.id, app.owner.name),
+            template = TemplateSummary(app.template.id, app.template.name),
+            dataSources =
+                app.dataSources.map {
+                    DataSourceSummary(checkNotNull(it.dataSource.id), it.dataSource.displayName, it.dataSource.target, it.grantedAt)
+                },
+            repoUrl = app.repoUrl,
+            repoWebUrl = app.repoUrl?.let(gitLab::webUrl),
+            repoCloneUrl = app.repoUrl?.let(gitLab::cloneUrl),
+            serviceUrl = addresses.serviceUrl(app.domain),
+            devServiceUrl = addresses.devServiceUrl(app.domain),
+            deployImageName = app.deployImageName,
+            developImageName = app.developImageName,
+            createdAt = checkNotNull(app.createdAt),
+            updatedAt = checkNotNull(app.updatedAt),
+        )
+    }
+}
+
+/** 프로젝트 목록(PROJ-01)의 카드 한 장입니다. 앱 스토어가 이 값으로 카드를 그립니다. */
+data class ProjectSummaryResponse(
+    val projectId: Long,
+    val name: String,
+    val domain: String,
+    val category: AppCategory,
+    val description: String?,
+    val status: AppStatus,
+    val owner: ProjectDetailResponse.Owner,
+    val serviceUrl: String,
+    val createdAt: OffsetDateTime,
+    val updatedAt: OffsetDateTime,
+) {
+    companion object {
+        fun of(
+            app: App,
+            addresses: ServiceAddressProperties,
+        ) = ProjectSummaryResponse(
+            projectId = checkNotNull(app.id),
+            name = app.name,
+            domain = app.domain,
+            category = app.category,
+            description = app.description,
+            status = app.status,
+            owner = ProjectDetailResponse.Owner(app.owner.id, app.owner.name),
+            serviceUrl = addresses.serviceUrl(app.domain),
+            createdAt = checkNotNull(app.createdAt),
+            updatedAt = checkNotNull(app.updatedAt),
+        )
+    }
+}
+
+/** 프로젝트 목록(PROJ-01)의 정렬입니다. */
+enum class ProjectSort {
+    /** 이름순. 이름이 같으면 먼저 만든 앱이 앞입니다. */
+    NAME,
+
+    /** 최신순. 최근에 만든 앱이 앞입니다. */
+    LATEST,
+}
+
+/**
+ * 도메인 사용 가능 여부(PROJ-03)입니다.
+ * 쓸 수 없으면 `reason`에 이유를 담고, 형식이 틀리면 서비스 주소는 null입니다.
+ */
+data class DomainCheckResponse(
+    val domain: String,
+    val available: Boolean,
+    val reason: DomainUnavailableReason?,
+    val serviceUrl: String?,
+    val devServiceUrl: String?,
+) {
+    companion object {
+        fun invalidFormat(domain: String) = DomainCheckResponse(domain, false, DomainUnavailableReason.INVALID_FORMAT, null, null)
+    }
+}
+
+enum class DomainUnavailableReason {
+    /** 영문 소문자·숫자·하이픈 3~30자 규칙을 어겼습니다. */
+    INVALID_FORMAT,
+
+    /** 플랫폼 또는 개발 주소 영역이 쓰는 예약어입니다. */
+    RESERVED,
+
+    /** 폐기되지 않은 다른 프로젝트가 쓰고 있습니다. */
+    DUPLICATED,
+}

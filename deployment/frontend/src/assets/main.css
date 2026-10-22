@@ -1,0 +1,227 @@
+/* 폰트는 npm으로 받은 Pretendard만 씁니다. 외부 CDN·웹 폰트 URL을 쓰지 않습니다. */
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn-vue/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+/* 색은 GSCode 디자인(GS칼텍스 테마)의 토큰을 shadcn-vue 변수 이름에 맞춰 둡니다.
+   화면 코드는 bg-primary, text-success처럼 아래 이름만 쓰고, 색상값을 직접 쓰지 않습니다. */
+@theme inline {
+  --font-sans: 'Pretendard Variable';
+  --font-mono: 'Pretendard Variable';
+  --font-serif: 'Pretendard Variable';
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  /* 상태: 옅은 배경(-soft) + 진한 글자(-soft-foreground) 한 쌍으로 씁니다. */
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-foreground: var(--success-soft-foreground);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-foreground: var(--warning-soft-foreground);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-foreground: var(--danger-soft-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-info-soft-foreground: var(--info-soft-foreground);
+  /* 제이드 그린: 현재 위치(메뉴, 탭, 진행 중 단계) */
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-table-head: var(--table-head);
+  --color-code: var(--code);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-muted: var(--code-muted);
+  --color-code-error: var(--code-error);
+  /* 글자 크기: 본문 15, 보조 13, 카드 제목 17, 화면 제목·요약 숫자 26 (px) */
+  --text-body: 15px;
+  --text-body--line-height: 24px;
+  --text-caption: 13px;
+  --text-caption--line-height: 20px;
+  --text-card-title: 17px;
+  --text-card-title--line-height: 26px;
+  --text-page-title: 26px;
+  --text-page-title--line-height: 36px;
+  --text-page-title--letter-spacing: -0.3px;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+}
+
+:root {
+  --background: #f6f5f2;
+  --foreground: #1f2124;
+  --card: #ffffff;
+  --card-foreground: #1f2124;
+  --popover: #ffffff;
+  --popover-foreground: #1f2124;
+  --primary: #005eb8;
+  --primary-foreground: #ffffff;
+  --secondary: #eeece8;
+  --secondary-foreground: #1f2124;
+  --muted: #eeece8;
+  --muted-foreground: #63666a;
+  --accent: #eeece8;
+  --accent-foreground: #1f2124;
+  --destructive: #cf4520;
+  --border: #e6e3de;
+  --input: #cbc6bf;
+  --ring: #005eb8;
+  --success: #00a651;
+  --success-soft: #ddf3e5;
+  --success-soft-foreground: #005a2d;
+  --warning: #f2a900;
+  --warning-soft: #fff1c7;
+  --warning-soft-foreground: #6b4b00;
+  --danger: #b03a1a;
+  --danger-soft: #fbe6df;
+  --danger-soft-foreground: #8c2e14;
+  --info-soft: #ddf1f0;
+  --info-soft-foreground: #00636a;
+  --brand: #008c95;
+  --brand-soft: #ddf1f0;
+  --brand-foreground: #007078;
+  --table-head: #faf9f7;
+  --code: #14171b;
+  --code-foreground: #e3e4e6;
+  --code-muted: #959595;
+  --code-error: #ffb3b2;
+  /* GS 심볼 그라디언트: 헤더 아래 띠 */
+  --gs-gradient: linear-gradient(
+    90deg,
+    #cf4520,
+    #f2a900 22%,
+    #8dc63f 42%,
+    #008c95 62%,
+    #5ba3d9 80%,
+    #005eb8
+  );
+  --chart-1: #005eb8;
+  --chart-2: #008c95;
+  --chart-3: #00a651;
+  --chart-4: #f2a900;
+  --chart-5: #cf4520;
+  --radius: 0.5rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #4a4d51;
+  --sidebar-primary: #008c95;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ddf1f0;
+  --sidebar-accent-foreground: #007078;
+  --sidebar-border: #e6e3de;
+  --sidebar-ring: #005eb8;
+}
+
+.dark {
+  --background: #141516;
+  --foreground: #f2f1ef;
+  --card: #202224;
+  --card-foreground: #f2f1ef;
+  --popover: #202224;
+  --popover-foreground: #f2f1ef;
+  --primary: #6aa6e8;
+  --primary-foreground: #061a30;
+  --secondary: #2a2b2d;
+  --secondary-foreground: #f2f1ef;
+  --muted: #2a2b2d;
+  --muted-foreground: #a09d99;
+  --accent: #2a2b2d;
+  --accent-foreground: #f2f1ef;
+  --destructive: #e8693f;
+  --border: #2f3033;
+  --input: #403f3d;
+  --ring: #6aa6e8;
+  --success: #3cc57a;
+  --success-soft: #0f2e1c;
+  --success-soft-foreground: #a0e7be;
+  --warning: #f2a900;
+  --warning-soft: #3a2c05;
+  --warning-soft-foreground: #f9d97f;
+  --danger: #f59a7a;
+  --danger-soft: #3b1a10;
+  --danger-soft-foreground: #f9bda6;
+  --info-soft: #0e2f2d;
+  --info-soft-foreground: #6cd0c9;
+  --brand: #3bb8b0;
+  --brand-soft: #0e2f2d;
+  --brand-foreground: #6cd0c9;
+  --table-head: #1c1d1f;
+  --code: #0b0c0e;
+  --code-foreground: #e3e4e6;
+  --code-muted: #959595;
+  --code-error: #ffb3b2;
+  --gs-gradient: linear-gradient(
+    90deg,
+    #e8693f,
+    #f2a900 22%,
+    #8dc63f 42%,
+    #3bb8b0 62%,
+    #7db6e6 80%,
+    #6aa6e8
+  );
+  --chart-1: #6aa6e8;
+  --chart-2: #3bb8b0;
+  --chart-3: #3cc57a;
+  --chart-4: #f2a900;
+  --chart-5: #e8693f;
+  --sidebar: #191a1c;
+  --sidebar-foreground: #c7c5c1;
+  --sidebar-primary: #3bb8b0;
+  --sidebar-primary-foreground: #052a2e;
+  --sidebar-accent: #0e2f2d;
+  --sidebar-accent-foreground: #6cd0c9;
+  --sidebar-border: #2f3033;
+  --sidebar-ring: #6aa6e8;
+}
+
+/* 헤더 아래 3px GS 그라디언트 띠 */
+@utility border-gs-gradient {
+  border-bottom: 3px solid transparent;
+  border-image: var(--gs-gradient) 1;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    @apply font-sans;
+    @apply text-body;
+    letter-spacing: -0.1px;
+    -webkit-font-smoothing: antialiased;
+  }
+}

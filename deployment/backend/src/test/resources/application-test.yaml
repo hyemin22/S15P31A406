@@ -1,0 +1,20 @@
+# test 프로필 설정. GitLab과 Jenkins는 FakeGitLabClient, FakeJenkinsClient로 바꾸므로 실제로 호출하지 않습니다.
+gscode:
+  auth:
+    # TestPlatformJwts와 같은 값. 공개키 위치는 TestJwtConfiguration이 넣습니다.
+    jwt:
+      issuer: https://auth.test.gscode
+      audience: gscode-platform-test
+      additional-audiences: https://deploy.test.gscode/mcp
+  mcp:
+    resource: https://deploy.test.gscode/mcp
+    requests-per-minute: 5
+  gitlab:
+    base-url: https://gitlab.example.com
+    token: test-token
+    fork-namespace: gscode-apps
+  jenkins:
+    base-url: https://jenkins.example.com
+    username: gscode-platform
+    api-token: test-api-token
+    webhook-token: test-webhook-token

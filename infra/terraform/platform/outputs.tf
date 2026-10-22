@@ -1,0 +1,74 @@
+output "vpc_id" {
+  value = module.vpc.vpc_id
+}
+
+output "cluster_name" {
+  description = "aws eks update-kubeconfig --name <cluster_name> 으로 kubeconfig를 받습니다."
+  value       = module.eks.cluster_name
+}
+
+output "cluster_endpoint" {
+  value = module.eks.cluster_endpoint
+}
+
+output "rds_endpoint" {
+  value = aws_db_instance.main.address
+}
+
+output "rds_master_secret_arn" {
+  description = "RDS 마스터 비밀번호가 저장된 Secrets Manager ARN"
+  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+}
+
+output "ecr_repository_urls" {
+  value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
+}
+
+output "s3_buckets" {
+  description = "용도별 S3 버킷 이름 (ops: 운영 관리, guides: 가이드라인 문서)"
+  value       = { for k, b in aws_s3_bucket.this : k => b.bucket }
+}
+
+output "route53_name_servers" {
+  description = "가비아에 등록할 네임서버"
+  value       = aws_route53_zone.main.name_servers
+}
+
+output "acm_certificate_arn" {
+  description = "ALB Ingress의 alb.ingress.kubernetes.io/certificate-arn 값"
+  value       = aws_acm_certificate.wildcard.arn
+}
+
+output "aws_lb_controller_role_arn" {
+  value = module.aws_lb_controller_pod_identity.iam_role_arn
+}
+
+output "s3_role_arns" {
+  description = "버킷별 접근 IAM 역할 (Pod Identity로 서비스 계정에 연결됨)"
+  value       = { for k, m in module.s3_pod_identity : k => m.iam_role_arn }
+}
+
+output "jenkins_iam_user" {
+  description = "Jenkins ECR Push용 IAM 사용자. 액세스 키는 별도로 발급해 Jenkins Credentials에 저장합니다."
+  value       = aws_iam_user.jenkins.name
+}
+
+output "ecr_registry" {
+  description = "docker login 대상 레지스트리 주소"
+  value       = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
+}
+
+output "static_bucket" {
+  description = "정적 앱 파일 버킷. Jenkins의 STATIC_BUCKET과 정적 게이트웨이(infra/k8s/eks)에 넣습니다."
+  value       = aws_s3_bucket.static.bucket
+}
+
+output "static_bucket_domain" {
+  description = "정적 게이트웨이가 읽을 버킷 주소(가상 호스트 방식)"
+  value       = aws_s3_bucket.static.bucket_regional_domain_name
+}
+
+output "nat_public_ips" {
+  description = "EKS 파드가 밖으로 나갈 때 쓰는 공인 IP. SSAFY EC2(ClickHouse·Prometheus·Loki) 보안 그룹에 허용합니다."
+  value       = module.vpc.nat_public_ips
+}

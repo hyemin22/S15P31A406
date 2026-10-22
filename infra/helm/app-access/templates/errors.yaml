@@ -1,0 +1,46 @@
+{{- $origin := default (printf "https://%s" .Values.baseDomain) .Values.platformOrigin -}}
+{{- $page := required "npm run build:error-pages로 Gateway 503 화면을 생성해야 합니다" (.Files.Get "files/503.html") -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-auth-error-page
+data:
+  response.body: |-
+{{ $page | replace "__GSCODE_HOME_URL__" (printf "%s/" $origin | html) | nindent 4 }}
+---
+# 인증 서비스의 5xx·연결 장애는 extAuth의 statusOnError로 503이 됩니다.
+# 프록시가 만든 503만 교체하므로 앱이 직접 반환한 503 응답은 유지합니다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}-auth-errors
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Release.Name }}-content
+  responseOverride:
+    - source: Local
+      match:
+        statusCodes:
+          - type: Value
+            value: 503
+      response:
+        statusCode: 503
+        contentType: text/html; charset=UTF-8
+        body:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: {{ .Release.Name }}-auth-error-page
+        header:
+          set:
+            - name: Cache-Control
+              value: no-store
+            - name: Referrer-Policy
+              value: no-referrer
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

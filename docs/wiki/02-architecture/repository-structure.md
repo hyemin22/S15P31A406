@@ -6,24 +6,59 @@
 
 ```text
 .
-├── frontend/            # 배포 포털 · 운영 관리자 화면 (Vue 3 + TypeScript + Vite)
-├── backend/             # 플랫폼 API (Spring Boot + Kotlin, Gradle Kotlin DSL)
-├── guardrail/           # 하네스 가드레일
-│   ├── rules/           #   AI 코딩 도구용 규칙 파일 (AGENTS.md, skills 등)
-│   ├── templates/       #   표준 프로젝트 템플릿 (Vue 3 + Spring Boot/Kotlin)
-│   └── guides/          #   개발 가이드
-├── rag/                 # GSC 거버넌스 RAG
+├── .claude/skills/           # 저장소 작업용 에이전트 스킬: 로컬 통합 테스트 올리기·내리기·테스트 데이터·샘플 배포, Harbor 연결 확인 — 추가됨
+├── compose.yml               # 로컬 통합 테스트 인프라: PostgreSQL, Redis, Jenkins(include), SeaweedFS(S3 대신) — 추가됨
+├── settings.gradle.kts       # 백엔드 멀티 프로젝트: auth, deployment, ops, auth-token (ADR 0008) — 추가됨
+├── build.gradle.kts          #   플러그인 버전, JDK 21, Kotlin·ktlint·JUnit 공통 설정 — 추가됨
+├── gradlew, gradle/          #   Gradle wrapper (루트 하나) — 추가됨
+├── common/
+│   └── auth-token/           # 플랫폼 JWT 공통 모듈: 역할·클레임·검증·사용자 정보, 테스트용 토큰 발급기 — 추가됨
+├── auth/                     # 인증 서버: SAML, JWT, Redis 세션 (포트 8082, Dockerfile 포함) — 추가됨
+├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
+│   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
+│   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
+├── deployment/               # 배포 플랫폼 — 추가됨
+│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173)
+│   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
+├── development-guardrail/    # 하네스 가드레일
+│   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨
+│   ├── templates/            #   프로젝트 생성용 표준 템플릿 (정적 앱 frontend, FE+BE+DB fullstack) — 추가됨
+│   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
+│   ├── agents/               #   템플릿에 들어갈 AI 규칙 (AGENTS.md, CLAUDE.md, hooks)
+│   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
+│   ├── samples/              #   가드레일 검증용 샘플 앱 (통합 테스트용)
+│   └── tests/                #   가드레일 자체 테스트
+├── rag/                      # GSC 거버넌스 RAG
 ├── infra/
-│   ├── helm/            #   플랫폼·앱 공통 Helm 차트
-│   ├── k8s/             #   클러스터 공통 매니페스트
-│   ├── jenkins/         #   Jenkinsfile, 공유 라이브러리
-│   └── terraform/       #   AWS 리소스 (도입 시)
-├── samples/             # 가드레일 검증용 샘플 대시보드 3종
-└── docs/                # 지식 저장소
+│   ├── helm/                 #   플랫폼·앱 공통 Helm 차트
+│   ├── k8s/                  #   클러스터 매니페스트 — 추가됨
+│   │   ├── platform/         #     운영·로컬 공용: Gateway(Envoy Gateway), Nginx 정적 게이트웨이 (ADR 0015)
+│   │   ├── local/            #     로컬 Docker Desktop Kubernetes: 준비·확인·샘플 배포 스크립트, Harbor·Argo CD 값
+│   │   └── eks/              #     운영 EKS: Load Balancer Controller·Envoy Gateway·Argo CD 설치, ALB Ingress (infra/k8s/README.md)
+│   ├── jenkins/              #   Jenkins 이미지·JCasC·Job DSL·파이프라인(현재 더미), 공유 라이브러리 — 추가됨
+│   ├── ansible/              #   SSAFY EC2 구성: Docker 설치, Jenkins Docker Compose 기동 (ADR 0009) — 추가됨
+│   └── terraform/            #   AWS 리소스 (bootstrap: state 버킷, platform: VPC·EKS·RDS 등, ADR 0003)
+├── samples/                  # 샘플 대시보드 3종 (요구사항의 프로젝트 검증)
+├── tools/
+│   └── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
+└── docs/                     # 지식 저장소
 ```
+
+백엔드 모듈은 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew build`로 전체를, `./gradlew :deployment:bootRun`처럼 `:<모듈>:<태스크>`로 모듈 하나를 실행합니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
+
+루트 `compose.yml`, `infra/k8s/local/`, `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
+사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+
+`development-guardrail/`의 폴더별 역할과 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#가드레일-저장소-구조)에 있습니다.
 
 ## 고려 사항
 
-- 가드레일 템플릿(`guardrail/templates`)은 사용자가 클론하는 대상입니다. 나중에 별도 저장소로 분리할 수 있습니다.
+- 템플릿(`development-guardrail/templates/`)은 사용자가 Fork하는 템플릿 저장소의 원본입니다. 나중에 별도 저장소로 분리할 수 있습니다.
+  - [기능 명세](../01-project/feature-spec.md#프로젝트-등록)는 프로젝트 등록 시 GitLab API로 표준 템플릿 저장소를 Fork하도록 정했습니다.
+  - 템플릿으로 만든 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#사용자-프로젝트-구조)에 있습니다.
+  - 사용자 앱의 프론트엔드는 S3·CloudFront로, 백엔드는 EKS 컨테이너로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)). 플랫폼 자체(`deployment/`, `ops/`)의 배포 방식과는 별개입니다.
+- `development-guardrail/`에서 내용이 있는 폴더는 `plugins/`와 `templates/`입니다. 나머지 하위 폴더에는 역할을 적은 `README.md`만 있습니다.
+- 정책 원본(`development-guardrail/policies/`)은 사용자 프로젝트에 복사하지 않습니다. Jenkins가 공유 라이브러리로 이 원본을 읽어 판정합니다.
+- `development-guardrail/samples/`는 가드레일이 제대로 동작하는지 확인하는 통합 테스트용이고, 최상위 `samples/`는 템플릿에서 시작해 플랫폼으로 배포하는 샘플 대시보드 3종입니다.
 - 샘플 대시보드는 "외부 사용자가 만든 앱"을 흉내 내므로 플랫폼 코드에 의존하지 않게 합니다.
 - Jenkins 파이프라인은 경로별 변경 감지로 해당 모듈만 빌드합니다.

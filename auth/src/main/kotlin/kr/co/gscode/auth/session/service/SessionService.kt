@@ -1,0 +1,202 @@
+package kr.co.gscode.auth.session.service
+
+import kr.co.gscode.auth.accesscache.service.AccessCacheService
+import kr.co.gscode.auth.appaccess.config.AppAccessProperties
+import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
+import kr.co.gscode.auth.session.config.AuthProperties
+import kr.co.gscode.auth.session.repository.AuthRepository
+import kr.co.gscode.auth.session.repository.LoginSession
+import kr.co.gscode.auth.session.repository.RedisSessionRepository
+import kr.co.gscode.auth.token.service.PlatformTokenService
+import kr.co.gscode.auth.token.service.RefreshTokenService
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+data class RefreshGrant(
+    val token: String,
+    val expiresAt: Instant,
+    val browserToken: String? = null,
+)
+
+data class BrowserLoginGrant(
+    val browserToken: String,
+    val expiresAt: Instant,
+    val refresh: RefreshGrant? = null,
+)
+
+data class BrowserAccessGrant(
+    val accessToken: String,
+    val expiresIn: Long,
+)
+
+data class TokenPair(
+    val accessToken: String,
+    val expiresIn: Long,
+    val refresh: RefreshGrant,
+)
+
+@Service
+class SessionService(
+    private val repository: AuthRepository,
+    private val cache: AccessCacheService,
+    private val browsers: BrowserSessionRepository,
+    private val appAccess: AppAccessProperties,
+    private val sessions: RedisSessionRepository,
+    private val tokens: PlatformTokenService,
+    private val refreshTokens: RefreshTokenService,
+    private val properties: AuthProperties,
+    private val clock: Clock,
+) {
+    @Transactional(timeout = 10)
+    fun login(
+        subject: String,
+        name: String,
+        email: String,
+        employeeNo: String,
+    ): RefreshGrant = createGrant(provisionMember(subject, name, email, employeeNo).id)
+
+    @Transactional(timeout = 10)
+    fun browserLogin(
+        subject: String,
+        name: String,
+        email: String,
+        employeeNo: String,
+        existingBrowserToken: String?,
+    ): BrowserLoginGrant {
+        val member = provisionMember(subject, name, email, employeeNo)
+        val previous = browsers.find(existingBrowserToken, appAccess.authHost)
+        if (previous != null) {
+            val session = sessions.session(previous.sessionId)
+            if (session != null &&
+                previous.memberId == member.id &&
+                session.memberId == member.id &&
+                sessions.isCurrent(session) &&
+                session.expiresAt.isAfter(clock.instant())
+            ) {
+                // 재사용하는 SSO 응답은 회전 중인 Refresh 쿠키를 다시 발급하거나 덮어쓰지 않습니다.
+                return BrowserLoginGrant(requireNotNull(existingBrowserToken), session.expiresAt)
+            }
+            sessions.revoke(previous.sessionId)
+        }
+        val grant = createGrant(member.id)
+        return BrowserLoginGrant(requireNotNull(grant.browserToken), grant.expiresAt, grant)
+    }
+
+    private fun provisionMember(
+        subject: String,
+        name: String,
+        email: String,
+        employeeNo: String,
+    ): kr.co.gscode.auth.session.repository.Member {
+        repository.lockAuthentication()
+        val member = repository.provision(subject, name, email, employeeNo)
+        cache.invalidateMemberAfterCommit(member.id)
+        if (!member.active) throw BadCredentialsException("Inactive member")
+        return member
+    }
+
+    private fun createGrant(memberId: Long): RefreshGrant {
+        val now = clock.instant().truncatedTo(ChronoUnit.SECONDS)
+        val expiresAt = now.plus(properties.sessionTimeToLive)
+        val session = LoginSession(UUID.randomUUID(), memberId, expiresAt, 1, sessions.currentEpoch(memberId, expiresAt))
+        val grant = RefreshGrant(refreshTokens.issue(session, 1), session.expiresAt)
+        sessions.create(session)
+        return grant.copy(browserToken = browsers.create(session, appAccess.authHost))
+    }
+
+    @Transactional(timeout = 10)
+    fun refresh(rawToken: String): TokenPair {
+        val identity = refreshTokens.verify(rawToken)
+        repository.lockAuthentication()
+        val session = sessions.session(identity.sessionId) ?: invalid()
+        val now = clock.instant()
+        if (session.memberId != identity.memberId || !session.expiresAt.isAfter(now)) invalid()
+        val member = repository.member(session.memberId)
+        if (member == null ||
+            !member.active ||
+            !sessions.isCurrent(session) ||
+            identity.version >= RefreshTokenService.MAX_VERSION
+        ) {
+            sessions.revoke(session.id)
+            invalid()
+        }
+        // 서명 실패가 현재 토큰을 소모하지 않도록 발급을 준비한 뒤 원자적으로 회전합니다.
+        val access = tokens.issue(member.id, setOf(member.role), session.id, session.expiresAt)
+        val next = RefreshGrant(refreshTokens.issue(session, identity.version + 1), session.expiresAt)
+        val completedAt = clock.instant()
+        val accessExpiresAt = requireNotNull(access.expiresAt)
+        if (!accessExpiresAt.isAfter(completedAt) || !identity.expiresAt.isAfter(completedAt)) invalid()
+        if (sessions.rotate(session, identity.version, completedAt) != identity.version + 1) invalid()
+        val remaining = accessExpiresAt.epochSecond - clock.instant().epochSecond
+        if (remaining <= 0) invalid()
+        return TokenPair(access.tokenValue, remaining, next)
+    }
+
+    fun browserAccess(rawToken: String?): BrowserAccessGrant {
+        val identity = browsers.find(rawToken, appAccess.authHost) ?: invalid()
+        val member = activeMember(identity.sessionId, identity.memberId) ?: invalid()
+        val access = tokens.issue(member.id, setOf(member.role), identity.sessionId, identity.expiresAt)
+        val remaining = requireNotNull(access.expiresAt).epochSecond - clock.instant().epochSecond
+        if (remaining <= 0) invalid()
+        return BrowserAccessGrant(access.tokenValue, remaining)
+    }
+
+    fun logoutBrowser(rawToken: String?) {
+        val identity = browsers.find(rawToken, appAccess.authHost) ?: return
+        sessions.revoke(identity.sessionId)
+    }
+
+    fun logout(rawToken: String) {
+        val identity = refreshTokens.verify(rawToken)
+        val session = sessions.session(identity.sessionId) ?: return
+        if (session.memberId == identity.memberId) sessions.revoke(session.id)
+    }
+
+    fun isActive(
+        sessionId: UUID,
+        memberId: Long,
+    ): Boolean = activeMember(sessionId, memberId) != null
+
+    fun activeMember(
+        sessionId: UUID,
+        memberId: Long,
+    ): kr.co.gscode.auth.session.repository.Member? {
+        val session = sessions.session(sessionId) ?: return null
+        if (session.memberId != memberId || !session.expiresAt.isAfter(clock.instant())) return null
+        if (!sessions.isCurrent(session)) return null
+        return cache.member(memberId)?.takeIf { it.id == memberId && it.active }
+    }
+
+    /** 역할 변경 같은 쓰기 작업은 캐시를 사용하지 않고 현재 DB 권한을 확인합니다. */
+    fun isActiveFresh(
+        sessionId: UUID,
+        memberId: Long,
+    ): Boolean {
+        val session = sessions.session(sessionId) ?: return false
+        val member = repository.member(memberId) ?: return false
+        return session.memberId == memberId &&
+            session.expiresAt.isAfter(clock.instant()) &&
+            member.active &&
+            sessions.isCurrent(session)
+    }
+
+    /**
+     * 브라우저 세션 쿠키로 로그인한 회원을 찾습니다. 토큰을 발급하지 않으므로 MCP 인가 화면처럼 쿠키로 사람만 확인할 때 씁니다.
+     * 끝난 세션, 비활성 회원, 역할이 바뀐 회원의 쿠키는 받지 않습니다.
+     */
+    fun browserMember(rawToken: String?): Long? {
+        val identity = browsers.find(rawToken, appAccess.authHost) ?: return null
+        return activeMember(identity.sessionId, identity.memberId)?.id
+    }
+
+    fun revokeMember(memberId: Long) {
+        sessions.revokeMember(memberId, properties.sessionTimeToLive)
+    }
+
+    private fun invalid(): Nothing = throw BadCredentialsException("Invalid refresh token")
+}

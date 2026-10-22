@@ -1,0 +1,8 @@
+# SSAFY EC2에 Docker를 설치하고 GSCode CI Jenkins(infra/jenkins)를 Docker Compose로 띄웁니다.
+# 실행: ansible-playbook jenkins.yml --ask-vault-pass (README 참고)
+- name: GSCode CI Jenkins
+  hosts: jenkins
+  become: true
+  roles:
+    - docker
+    - jenkins
