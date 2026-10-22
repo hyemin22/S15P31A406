@@ -24,6 +24,8 @@ import org.springframework.security.saml2.provider.service.registration.RelyingP
 import org.springframework.security.saml2.provider.service.web.DefaultRelyingPartyRegistrationResolver
 import org.springframework.security.saml2.provider.service.web.HttpSessionSaml2AuthenticationRequestRepository
 import org.springframework.security.saml2.provider.service.web.Saml2AuthenticationTokenConverter
+import org.springframework.security.saml2.provider.service.web.authentication.OpenSaml5AuthenticationRequestResolver
+import org.springframework.security.saml2.provider.service.web.authentication.Saml2AuthenticationRequestResolver
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.context.NullSecurityContextRepository
 import org.springframework.transaction.TransactionException
@@ -47,6 +49,16 @@ class SamlSecurityConfiguration {
         return InMemoryRelyingPartyRegistrationRepository(registration)
     }
 
+    /** 플랫폼에서 로그아웃해도 IdP 세션은 남으므로, ForceAuthn으로 로그인할 때마다 IdP가 계정을 다시 확인하게 합니다. */
+    @Bean
+    fun authenticationRequestResolver(
+        registrations: RelyingPartyRegistrationRepository,
+        properties: SamlProperties,
+    ): Saml2AuthenticationRequestResolver =
+        OpenSaml5AuthenticationRequestResolver(registrations).apply {
+            setAuthnRequestCustomizer { it.authnRequest.isForceAuthn = properties.forceAuthn }
+        }
+
     @Bean
     @Order(1)
     fun samlFilterChain(
@@ -61,6 +73,7 @@ class SamlSecurityConfiguration {
         errors: SecurityErrors,
         appErrors: AppAccessErrors,
         requests: HttpSessionSaml2AuthenticationRequestRepository,
+        requestResolver: Saml2AuthenticationRequestResolver,
     ): SecurityFilterChain {
         val converter =
             Saml2AuthenticationTokenConverter(DefaultRelyingPartyRegistrationResolver(registrations)).apply {
@@ -80,6 +93,7 @@ class SamlSecurityConfiguration {
             ).saml2Login {
                 it
                     .relyingPartyRegistrationRepository(registrations)
+                    .authenticationRequestResolver(requestResolver)
                     .loginProcessingUrl("/api/v1/auth/sso/acs")
                     .authenticationConverter { request ->
                         if (request.method != "POST" || (requests as ConcurrentSamlRequestRepository).claim(request) == null) {
