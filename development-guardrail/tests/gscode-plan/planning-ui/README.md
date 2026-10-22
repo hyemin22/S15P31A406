@@ -1,0 +1,3 @@
+# GSCode Interactive Planning UI (local prototype)
+
+Open `index.html` in Chrome/Edge. No dependencies, HTTP server, network connection, or external assets. Interactive HTML prototype with feature preview tiles, combined dashboard with functioning month/department selectors, similar-app choice gate, data and operation choices, policy acknowledgement, and downloadable JSON + PLAN.md. Every result is mock data. There is **no create_project call** and no real authentication or API integration. Selecting other designs signals a needed preview regeneration; it does not auto-generate the new design. The UI is not automatically embedded in Claude/Codex chats; client-supported integration needs implementation and validation.
