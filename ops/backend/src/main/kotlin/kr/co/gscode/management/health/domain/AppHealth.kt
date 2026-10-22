@@ -121,6 +121,10 @@ class AppHealth(
         }
     }
 
+    /** 기동 유예(5분)가 끝나는 시각입니다. 기동 중일 때만 있습니다(API 명세서 OPS-02 `startingUntil`). */
+    val startingUntil: OffsetDateTime?
+        get() = if (health == AppHealthStatus.STARTING) (startingSince ?: changedAt).plus(STARTING_GRACE) else null
+
     /**
      * 재시작·복구로 다시 켜진 환경을 기동 중으로 되돌립니다(기능 명세서 9.1.4). 연속 횟수와 알림 여부를 지우고 기동 유예를 새로 시작합니다.
      *
