@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository
  *
  * - 중지 작업 중에는 서빙을 막는 동안의 실패가 장애로 보이지 않게 검사하지 않습니다.
  * - 재시작·복구 작업 중에는 저장 상태가 `STOPPED`·`ARCHIVED`여도 기동을 확인해야 하므로 검사합니다.
- * - 진행 중 작업은 정리(B)와 같은 DB 함수 `ops_app_current_operation`으로 판단합니다.
+ * - 대상 규칙은 DB 함수 `ops_app_health_checked`에 두고, 헬스 조회(OPS-02)·목록·요약도 같은 함수를 씁니다.
  */
 @Repository
 class HealthCheckTargetRepository(
@@ -26,16 +26,10 @@ class HealthCheckTargetRepository(
         jdbcClient
             .sql(
                 """
-                SELECT a.app_id, a.domain, e.env, o.operation IS NOT NULL AS operation_in_progress
+                SELECT a.app_id, a.domain, e.env, ops_app_current_operation(a.app_id) IS NOT NULL AS operation_in_progress
                 FROM app a
-                CROSS JOIN LATERAL (SELECT ops_app_current_operation(a.app_id) AS operation) o
                 CROSS JOIN LATERAL (VALUES ('DEV', a.develop_image_name), ('PROD', a.deploy_image_name)) AS e (env, artifact)
-                WHERE a.type IN ('FE_BE', 'FE_BE_DB')
-                  AND e.artifact IS NOT NULL
-                  AND (
-                    (a.status IN ('DEVELOPING', 'OPERATING') AND o.operation IS NULL)
-                    OR o.operation IN ('RESTART', 'RESTORE')
-                  )
+                WHERE e.artifact IS NOT NULL AND ops_app_health_checked(a.app_id)
                 ORDER BY a.app_id, e.env
                 """.trimIndent(),
             ).query { rs, _ ->

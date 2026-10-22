@@ -51,7 +51,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `앱이 시작하면 schema_sql로 테이블 10개와 외래키 13개가 만들어진다`() {
+    fun `앱이 시작하면 schema_sql로 테이블 11개와 외래키 14개가 만들어진다`() {
         val tables =
             jdbcTemplate.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public' order by table_name",
@@ -65,7 +65,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
             )
 
         assertEquals(EXPECTED_TABLES, tables)
-        assertEquals(13, foreignKeyCount)
+        assertEquals(14, foreignKeyCount)
     }
 
     @Test
@@ -94,7 +94,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
                     "where table_schema = 'public' and constraint_type = 'FOREIGN KEY'",
                 Int::class.java,
             )
-        assertEquals(13, foreignKeyCount)
+        assertEquals(14, foreignKeyCount)
     }
 
     @Test
@@ -119,6 +119,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
     companion object {
         private val EXPECTED_TABLES =
             listOf(
+                "agent_client_connection",
                 "app",
                 "app_data_source",
                 "app_health",

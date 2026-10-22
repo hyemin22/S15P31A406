@@ -92,7 +92,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `total` = `DISPOSED` 제외 = `running.count` + `inactive` + `stopped.count`. `unhealthy.count`는 가동·비활성 앱 중 앱 단위 헬스가 `UNHEALTHY`인 앱 수, `unhealthy.unknown`은 `UNKNOWN`인 앱 수(`STARTING`·`NOT_APPLICABLE` 제외).
-- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 ClickHouse에서 계산하고 5분 동안 캐시합니다. `false`면 `gapDates`는 빈 배열이고, ClickHouse 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
+- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 ClickHouse에서 계산하고 5분 동안 캐시합니다(캐시는 ClickHouse 연동 때 붙임. 연동 전에는 접속 데이터가 없어 항상 `true`이고 30일이 모두 공백일). `false`면 `gapDates`는 빈 배열이고, ClickHouse 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
 
 ### OPS-01 앱 목록
 
@@ -122,12 +122,14 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     { "env": "DEV", "health": "HEALTHY", "cpuPercent": null, "memoryPercent": null }
   ],
   "lastAccessedAt": "2026-09-11T17:42:10+09:00",
-  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null }
+  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false }
 } ], "page": 1, "totalCount": 42 }
 ```
 
 - `inactive`는 비활성이 아니면 `null`. 알림 전이면 `notifiedOn`·`respondUntil`·`daysLeft`가 `null`(화면에 "알림 대기").
-- `cpuPercent`·`memoryPercent`는 5분 평균의 상한 대비 %. 정적 앱(`STATIC_WEBSITE`)·메트릭 실패·`STOPPED` 이후는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. Prometheus가 실패해도 목록은 200입니다.
+- `cpuPercent`·`memoryPercent`는 5분 평균의 상한 대비 %. 정적 앱(`STATIC_WEBSITE`)·메트릭 실패·`STOPPED` 이후는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. Prometheus가 실패해도 목록은 200입니다. 성능 지표(S15P31A406-179)가 들어오기 전까지는 항상 `null`입니다.
+- `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, 환경별 `health`와 앱 단위 `appHealth`·`health` 필터는 OPS-02와 같은 규칙(DB 함수 `ops_app_health_checked`·`ops_app_health`)입니다.
+- `department`는 부서 정보 출처가 정해지기 전(미결 6)이라 항상 `null`이고, `department`로 거르면 빈 목록입니다.
 - 오류: 허용값 밖 쿼리 400 `ERR-COMMON-01`.
 
 ### OPS-10 앱 상세
@@ -162,7 +164,8 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `backupTarget`이 `NONE`이면 `latestBackup`은 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
 - `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값입니다. 승인자는 항상 빈 배열이고, 화면은 이 값으로 버튼을 그립니다.
-- `lastDeployedAt`은 배포 플랫폼 DEP-11에서 가져옵니다. DEP-11의 원본은 Jenkins 빌드 기록(90일 보관, ADR 0010)이라 Jenkins 장애·조회 실패·90일 경과면 `null`이고 상세는 200입니다.
+- `lastDeployedAt`은 배포 플랫폼 DEP-11에서 가져옵니다. DEP-11의 원본은 Jenkins 빌드 기록(90일 보관, ADR 0010)이라 Jenkins 장애·조회 실패·90일 경과면 `null`이고 상세는 200입니다. 배포 플랫폼 연동 전(미결 15)에는 항상 `null`입니다.
+- `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, `url`의 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. 앱이 없으면 404 `ERR-PROJ-01`.
 
 ### OPS-11 처리 이력
 
