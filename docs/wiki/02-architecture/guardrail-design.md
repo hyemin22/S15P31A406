@@ -343,11 +343,15 @@ Envoy Gateway ── 요청마다 인증 서버에 확인 (로그인 안 했으�
 
 | 구분 | 대상 | 내용 |
 | --- | --- | --- |
-| 헬스체크 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/health`. 템플릿에 테스트가 있습니다. |
-| 서비스 상태 확인 | 두 앱 형태 모두 | 플랫폼이 사용자 서비스 URL에 접근할 수 있는지 검사하고, 운영 화면에 상태를 보여 줍니다. |
+| 헬스체크 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/health`. 운영 관리가 30초마다 부르고, 3회 연속 실패하면 장애로 봅니다([기능 명세](../01-project/feature-spec.md)의 주요 기준값). 템플릿에 테스트가 있습니다. |
+| 지표 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/prometheus`. 운영 관리 화면이 이 지표로 TPS, 평균 응답 시간, CPU, 메모리를 보여 줍니다. 템플릿에 테스트가 있습니다. |
+| 정적 앱 | 정적 앱 (`type: frontend`) | 헬스체크와 지표 수집을 하지 않습니다(S15P31A406-173, 10.21 결정). |
 
-- 정적 앱에는 Nginx `/health`나 Actuator를 요구하지 않습니다.
-- 서비스 상태 확인의 검사 경로, 주기, 실패 판정은 운영 담당과 정합니다. 정적 앱에 `health.json` 같은 파일을 둘지는 아직 정하지 않았습니다.
+- 운영 관리의 헬스체크와 Prometheus는 앱 주소의 `/actuator/health`, `/actuator/prometheus`를 서비스 토큰으로 부릅니다. 그래서 두 경로를 지우거나 바꾸면 운영 화면에 상태와 지표가 나오지 않습니다(G-06).
+- 운영 화면은 `http_server_requests_seconds_count`(TPS, 평균 응답 시간), `process_cpu_usage`, `system_cpu_count`(CPU), `jvm_memory_used_bytes`(메모리) 같은 Micrometer 기본 지표 이름과 공통 태그(`management.metrics.tags`)로 앱을 구분해 계산합니다. 지표 이름이나 공통 태그를 바꾸면 값이 비거나 다른 앱과 섞이므로 바꾸지 않습니다(G-06).
+- 헬스체크 응답에는 상태(`UP`/`DOWN`)만 담고, 세부 항목(`show-details`, `show-components`)은 보여 주지 않습니다.
+- `fullstack` 템플릿은 `micrometer-registry-prometheus`를 의존성으로 두고, `application.yaml`에서 `health`와 `prometheus` 두 Actuator 엔드포인트만 엽니다. 템플릿 테스트(`HealthCheckTest`, `MetricsTest`)가 두 경로의 응답, 운영 화면이 쓰는 지표 4종, 다른 Actuator 엔드포인트가 닫혀 있는지를 확인합니다.
+- 정적 앱에는 Nginx `/health`, `health.json` 같은 파일, Actuator를 요구하지 않습니다.
 
 ### 앱 형태를 고르는 기준
 
@@ -413,7 +417,7 @@ DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원�
 | G-03 | common | 로그인을 직접 만들지 않고 게이트웨이나 공통 모듈을 쓴다. | 인증 게이트웨이 |
 | G-04 | common | 표준 디렉터리 구조와 보호 파일을 바꾸지 않고, 표준 밖의 언어나 프레임워크를 들이지 않는다(프론트엔드 TypeScript, 백엔드 Kotlin). | CI 템플릿 형식 검사 |
 | G-05 | common | 테스트를 통과하고, 테스트를 지우거나 건너뛰게 만들지 않는다. | CI 테스트, 무결성 검사 |
-| G-06 | backend | 지정된 헬스체크 엔드포인트를 제공한다. | CI 체크리스트 |
+| G-06 | backend | 헬스체크 `/actuator/health`와 지표 `/actuator/prometheus`를 제공한다. 두 경로를 지우거나 바꾸지 않고, 지표 이름과 공통 태그(`management.metrics.tags`)를 바꾸지 않는다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). | CI 체크리스트 |
 | G-07 | common | Critical·High 취약점이 있는 의존성을 쓰지 않는다. | Trivy |
 | G-08 | frontend, backend | Lint를 통과한다. | ESLint, ktlint |
 | G-09 | frontend | API 주소를 코드에 하드코딩하지 않는다. | 판정 방법 미정 |
@@ -512,7 +516,8 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 
 ## Backend
 - All APIs must follow REST conventions.
-- Provide /actuator/health endpoint.
+- Provide /actuator/health and /actuator/prometheus. Never remove them or change their paths.
+- Never rename metrics or change common metric tags (management.metrics.tags).
 
 ## Database
 - Database credentials must not be committed.
@@ -540,6 +545,7 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 | P0는 스킬 폴더로 설치하고, P1에서 플러그인으로 포장 | 처음부터 GSCode 플러그인으로 만든다. (10.17) | 기능 명세가 플러그인을 필수로 정했고, 한 번에 설치, 연결 키 보관(이후 브라우저 동의로 바뀜, [ADR 0020](adr/0020-mcp-oauth-browser-consent.md)), 업데이트가 비개발자에게 필요합니다. 스킬 파일은 같으므로 다시 만들 부분이 없습니다. |
 | 배포 스킬 `gscode-deploy`를 템플릿에 넣기 | 플러그인에 넣는다. (10.17) | MCP 연결 없이는 동작하지 않는 스킬이라 MCP 연결과 함께 설치되어야 합니다. |
 | 스킬을 `agents/skills/` 또는 `planning/`(Notion)에 두기 | `plugins/gscode/skills/`에 둔다. (10.17) | Claude Code와 Codex 플러그인이 모두 스킬을 `skills/<이름>/SKILL.md`에서 찾습니다. |
+| G-06은 헬스체크 엔드포인트만 요구 | `/actuator/prometheus`도 요구하고, 두 경로와 지표 이름, 공통 태그를 바꾸지 못하게 한다. (10.22) | 운영 관리의 헬스체크와 Prometheus가 두 경로를 서비스 토큰으로 부르고, 운영 화면이 이 지표로 TPS, 응답 시간, CPU, 메모리를 보여 주기로 했습니다. |
 
 ## 미결 사항
 
@@ -554,7 +560,7 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **비밀정보 검사 도구**: 기술 스택에 이미 있는 Trivy의 비밀정보 검사를 쓸지, 사용자 PC에 따로 설치하지 않아도 되는 Node 검사로 만들지
 - [ ] **로컬 검사 사본의 버전**: 정책이 바뀌면 사용자 저장소의 검사 사본이 원본보다 오래되므로, 버전을 맞추거나 알려 주는 방법
 - [ ] **로컬 검사에 테스트 포함 여부**: 기능 명세의 「하네스 로컬 검사」(#37)는 Lint·테스트·체크리스트를 로컬에서 실행한다고 적었습니다.
-- [ ] **서비스 상태 확인 방식**: 백엔드 헬스체크는 `/actuator/health`로 정했고, 정적 앱에는 헬스체크 엔드포인트를 요구하지 않습니다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). 플랫폼이 사용자 서비스 URL을 검사할 경로, 주기, 실패 판정은 운영 담당과 정해야 합니다. [화면 기획](../01-project/screens.md)의 `/health`도 이에 맞춰 정리해야 합니다.
+- [x] ~~**서비스 상태 확인 방식**~~ → FE+BE+DB 앱만 운영 관리가 앱 주소의 `/actuator/health`를 서비스 토큰으로 30초마다 부르고, 3회 연속 실패하면 장애로 봅니다. 지표도 같은 방식으로 `/actuator/prometheus`에서 수집하고, 정적 앱은 헬스체크와 지표 수집을 하지 않습니다(S15P31A406-173, [헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)).
 - [x] ~~**운영 API 경로**~~ → Spring Boot가 화면과 `/api`를 같은 호스트에서 함께 제공하므로 경로를 나누지 않습니다. 백엔드 API는 `/api` 접두어를 그대로 가집니다([ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
 - [ ] **공통 서버**: 여러 정적 앱이 같은 외부 API(예: 오피넷)를 쓸 때 키를 대신 붙여 호출할 공통 서버를 둘지, 각 앱을 FE+BE+DB로 만들게 할지
 - [ ] **템플릿 이름의 고정 여부**: 프론트엔드 `gscode-app`, 백엔드 `app`, `kr.co.gscode.app`은 현재 기본값입니다. 프로젝트마다 고정할지는 플랫폼·CI 담당과 함께 정합니다.
