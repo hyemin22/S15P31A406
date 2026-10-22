@@ -224,6 +224,31 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `가져오기 전에 앱이 삭제됐으면 단계를 실행하지 않고 실패로 닫는다`() {
+            val appId = startStop()
+            dispose(appId)
+            val procedure = FakeStop("PRECHECK")
+
+            executor(procedure).poll()
+
+            assertEquals(emptyList<String>(), procedure.calls)
+            assertEquals(Event("STOP_FAILED", adminId, detail = DELETED_DETAIL), events(appId).last())
+            assertEquals(AppStatus.DISPOSED, status(appId))
+        }
+
+        @Test
+        fun `단계 도중 앱이 삭제되면 마무리하지 않고 삭제된 앱을 되살리지 않는다`() {
+            val appId = startStop()
+            val procedure = FakeStop("PRECHECK", onStep = { dispose(it.appId) })
+
+            executor(procedure).poll()
+
+            assertEquals(listOf("PRECHECK"), procedure.calls)
+            assertEquals(Event("STOP_FAILED", adminId, detail = DELETED_DETAIL), events(appId).last())
+            assertEquals(AppStatus.DISPOSED, status(appId))
+        }
+
+        @Test
         fun `가져간 뒤 실행 전에 끝난 작업은 단계를 다시 실행하지 않는다`() {
             val appId = startStop()
             val procedure = FakeStop("PRECHECK")
@@ -301,6 +326,11 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         taskExecutor: Executor = Executor { it.run() },
     ) = OperationExecutor(leader, lifecycleStateRepository, operationResultRecorder, procedures.toList(), taskExecutor, clock)
 
+    /** 배포 플랫폼의 프로젝트 삭제(PROJ-09)처럼 앱을 바로 폐기 상태로 바꾼다. */
+    private fun dispose(appId: Long) {
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED' WHERE app_id = ?", appId)
+    }
+
     /** 운영 중인 앱에 관리자가 사유 "미사용"으로 중지를 시작한 상태. */
     private fun startStop(): Long {
         val appId = insertApp(AppStatus.OPERATING)
@@ -368,5 +398,9 @@ class OperationIntegrationTests : OpsIntegrationTest() {
             type.name,
             actorId,
         )
+    }
+
+    private companion object {
+        const val DELETED_DETAIL = "앱이 배포 플랫폼에서 삭제되어 작업을 마치지 않았습니다"
     }
 }
