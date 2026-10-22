@@ -188,7 +188,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - 검사 방법은 앱 타입을 따릅니다(기능 명세 9.1.4): 백엔드가 있는 앱은 서비스 주소의 `/actuator/health`를 검사하고, 정적 앱은 검사하지 않아 모든 환경이 `NOT_APPLICABLE`입니다.
-- `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포가 없거나 `STOPPED` 이후인 환경은 `NOT_APPLICABLE`.
+- `environments`는 배포가 있는 환경만 PROD, DEV 순으로 줍니다. `appHealth`는 PROD가 있으면 PROD, 없으면 DEV의 헬스이고, 배포가 없으면 `environments`가 빈 배열이고 `NOT_APPLICABLE`입니다(기능 명세 0.4).
+- 헬스체크 대상이 아닌 환경은 `NOT_APPLICABLE`입니다: 정적 앱, 중지 작업 중, `STOPPED` 이후(재시작·복구 작업 중이면 검사하므로 저장된 헬스). 이때도 `lastHealthyAt` 등 마지막 기록은 그대로 줍니다.
+- `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포 직후 첫 검사(최대 30초) 전이면 `STARTING`이고 시각 값은 모두 `null`입니다.
+- 오류: 회원을 알 수 없으면 401 `ERR-COMMON-02`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
 
 ### OPS-03 CPU·메모리
 
