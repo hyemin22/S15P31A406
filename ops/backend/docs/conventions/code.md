@@ -125,7 +125,7 @@ log.error("서비스 헬스체크에 실패했습니다. projectId={}", projectI
 - **권한**: 역할은 `DEVELOPER`(현업자), `REVIEWER`(승인자), `ADMIN`(관리자)입니다. 역할·소유 여부 확인은 서버 공통 인터셉터에서 하고, 권한이 없으면 403(`ERR-COMMON-03`)으로 막습니다.
 - **요청한 회원**은 `global/auth`의 `CurrentMemberProvider`로 얻습니다. JWT 공개키(`AUTH_JWT_PUBLIC_KEY_LOCATION`)를 설정하면 토큰의 `sub`를, 설정하지 않은 로컬에서는 `X-Member-Id` 헤더를 씁니다. 헤더 방식은 누구나 다른 회원으로 행세할 수 있으므로 배포 환경에서는 반드시 공개키를 설정합니다.
 - **알림**은 `notification/service/NotificationSender`로만 보냅니다. 호출한 트랜잭션 안에서 플랫폼 알림을 남기고, 외부 채널(Teams)은 커밋 뒤 비동기로 보냅니다. 수신자는 `NotificationRecipients`(담당자, 관리자 포함 여부, 퇴사 담당자를 관리자에게 돌릴지)로 정합니다.
-- **헬스 상태**(`app_health`)는 `health/service/AppHealthService`로만 바꾸고 읽습니다. 헬스체크 결과는 30초 주기 실행기가 `record`로 남기고, 재시작·복구는 실행을 다시 켠 뒤 `markStarting`으로 기동 중으로 바꾸고 `healthOf`로 기동을 확인합니다. 검사 주소는 `HEALTH_DEV_URL`·`HEALTH_PROD_URL`(`{domain}`을 앱 도메인으로 바꿈)로 정합니다.
+- **헬스 상태**(`app_health`)는 `health/service/AppHealthService`로만 바꾸고 읽습니다. 헬스체크 결과는 30초 주기 실행기가 `record`로 남기고, 재시작·복구는 실행을 다시 켠 뒤 `markStarting`으로 기동 중으로 바꾸고 `healthOf`로 기동을 확인합니다. 검사 주소는 `HEALTH_DEV_URL`·`HEALTH_PROD_URL`(`{domain}`을 앱 도메인으로 바꿈)로 정하고, 앱 URL 인증을 통과하는 헬스체크 토큰은 `HEALTH_CHECK_TOKEN`(비밀값)으로 넣습니다.
 - 인증·권한의 구현 규칙(토큰 저장, 쿠키 속성, CSRF 등)은 SSO 연동(S15P31A406-28)과 권한 검사(S15P31A406-29)를 구현하면서 이 절에 추가합니다.
 - **외부 연동**: GitLab, Jenkins, Prometheus, IdP 등 외부 호출에는 타임아웃을 지정합니다. 호출이 실패하면 502(`ERR-COMMON-07`)로 응답하고, 원인은 서버 로그에 남깁니다.
 
