@@ -13,7 +13,7 @@
 [ADR 0009](0009-ssafy-ec2-ansible-docker-compose.md)는 더미 파이프라인을 컨트롤러에서 돌리면서 "실제 빌드를 넣을 때 에이전트 분리와 이미지 빌드 방식(Docker 소켓 공유 여부)을 다시 정한다"고 남겨 두었습니다. 정해야 할 것은 다음과 같습니다.
 
 - 사용자 코드가 Jenkins Credential(웹훅 토큰, GitLab Clone 토큰, ECR 키)과 다른 앱의 소스·빌드에 닿지 않게 하는 방법
-- 컨테이너 이미지를 만드는 방법. Jenkins는 SSAFY EC2(t4g.xlarge, ARM64) 한 대에서 ClickHouse·Prometheus·Loki와 함께 돌고, EKS 노드도 ARM64입니다.
+- 컨테이너 이미지를 만드는 방법. Jenkins는 SSAFY EC2(x86_64) 한 대에서 ClickHouse·Prometheus·Loki와 함께 돌고, EKS 노드는 ARM64(t4g)입니다.
 
 ## 검토한 선택지
 

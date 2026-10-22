@@ -38,7 +38,7 @@ variable "azs" {
 variable "kubernetes_version" {
   description = "EKS Kubernetes 버전 (표준 지원 기간 안의 버전을 사용)"
   type        = string
-  default     = "1.34"
+  default     = "1.36"
 }
 
 variable "cluster_endpoint_public_access_cidrs" {

@@ -1,0 +1,146 @@
+# AWS 인프라 첫 설치 트러블슈팅 기록
+
+관련 이슈: S15P31A406-15. 프로젝트 AWS 계정에 운영 인프라를 처음 올리면서(2026-10-22) 막힌 곳과 원인, 조치, 다음 설치 때 피하는 방법을 기록합니다.
+설치 순서는 [AWS 인프라 구축 매뉴얼](aws-infra-setup.md)에 있습니다. 매뉴얼의 단계 번호를 그대로 씁니다.
+
+## 요약
+
+| # | 단계 | 증상 | 원인 | 조치 |
+| --- | --- | --- | --- | --- |
+| [1](#1-kubectl과-eks-버전-차이) | 4 | 팀 kubectl이 EKS 기본 버전과 맞지 않음 | Terraform 기본값 1.34, kubectl 1.36 | 기본값 1.36 |
+| [2](#2-kr-도메인-위임이-늦게-보임) | 5 | 가비아에서 바꿨는데 공용 DNS가 실패 | `.kr` 레지스트리 반영 대기 | 레지스트리를 직접 조회해 확인 |
+| [3](#3-argo-cd가-플랫폼-매니페스트를-찾지-못함) | 7 | `gscode-platform` 경로 없음 | 플랫폼 저장소 `master`에 `infra/k8s/eks`가 없음 | 첫 릴리스 병합(!63) |
+| [4](#4-envoyproxy-namespace-누락으로-동기화-전체-거부) | 7 | `gscode-platform` `OutOfSync/Missing` | EnvoyProxy에 namespace 없음 | hotfix(!70, !71) |
+| [5](#5-bootstrapsh가-alb를-기다리다-종료) | 7 | 스크립트가 `exit 1`, 배포 정의 저장소 연결을 건너뜀 | `set -e`에서 Ingress 조회 실패 | `\|\| true` (hotfix 같은 MR) |
+| [6](#6-platform-노드-pod-17개-한도) | 7 | platform 노드 17/17 | `t4g.medium`의 pod 한도(ENI·IP) | 노드 그룹 2대(CLI) |
+| [7](#7-노드-수를-tfvars로-바꿔도-그대로) | 7 | `desired`를 바꿔 apply해도 노드 수 그대로 | EKS 모듈의 `ignore_changes` | CLI·콘솔로 변경 |
+| [8](#8-wsl에서-ansible-설정을-못-읽음) | 9 | 인벤토리·컬렉션 경로를 못 찾음 | `/mnt/c`가 누구나 쓸 수 있는 폴더 | 리눅스 홈에서 실행 |
+| [9](#9-ufw를-켜도-jenkins-포트가-열림) | 9 | ufw는 22만 허용인데 8090이 열릴 상황 | Docker가 iptables를 직접 고침 | `DOCKER-USER` 체인으로 제한 |
+| [10](#10-새-서버에서---check가-중간에-멈춤) | 9 | `--check`가 Docker 설치를 건너뛰고 실패 | 확인 명령·저장소 등록이 check에서 실행되지 않음 | check 전용 처리 |
+| [11](#11-문서와-다른-ssafy-ec2-아키텍처) | 9 | 문서는 aarch64, 실제는 x86_64 | 문서 오류 | 문서 수정, 빌드 영향 없음 |
+| [12](#12-그-밖에) | 1~9 | 도구 PATH, Lens, 토큰 역할, MR 기본값, plan 파일 | | 아래 참고 |
+
+## 1. kubectl과 EKS 버전 차이
+
+- **증상:** Terraform 기본 `kubernetes_version`이 1.34였고, 팀 PC의 kubectl은 1.36(Docker Desktop 포함)이었습니다.
+- **원인:** kubectl은 클러스터와 마이너 버전 ±1까지만 지원합니다. 1.34 클러스터에 1.36 kubectl은 지원 범위 밖입니다.
+- **조치:** `variables.tf` 기본값을 1.36으로 올렸습니다. 당시 EKS 표준 지원 버전은 1.34~1.37이었습니다.
+- **다음에는:** 설치 전에 `kubectl version --client`와 `aws eks describe-cluster-versions`로 맞는 버전을 고릅니다.
+
+## 2. `.kr` 도메인 위임이 늦게 보임
+
+- **증상:** 가비아에서 네임서버를 Route 53으로 바꾼 직후에도 `nslookup -type=NS gscode.co.kr 8.8.8.8`이 실패했습니다. 바꾸기 전에는 가비아 네임서버가 이 도메인 질의를 `REFUSED`로 거부하고 있었습니다.
+- **원인:** 가비아의 변경이 `.kr` 레지스트리에 반영되기까지 시간이 걸립니다. 이번에는 약 3분이었고, 그 뒤 공용 DNS에도 바로 보였습니다.
+- **조치:** 레지스트리 서버에 직접 물어 반영 여부를 봤습니다. 반영되자 ACM 인증서가 몇 분 안에 `ISSUED`가 됐습니다. 검증 레코드는 4단계에서 이미 만들어 두었기 때문입니다.
+
+  ```sh
+  nslookup -norecurse -type=NS gscode.co.kr b.dns.kr   # awsdns가 보이면 레지스트리 반영됨
+  ```
+
+- **다음에는:** 4단계 apply 중 Route 53 호스팅 영역이 먼저 생기므로, 그때 네임서버를 받아 가비아 작업을 미리 시작하면 기다리는 시간이 줄어듭니다.
+
+## 3. Argo CD가 플랫폼 매니페스트를 찾지 못함
+
+- **증상:** 7단계 전에 확인해 보니 플랫폼 저장소의 `master`에 `infra/k8s/eks`, `infra/k8s/platform`이 없었습니다. `master`에는 초기 문서 커밋 2개만 있었습니다.
+- **원인:** `bootstrap.sh`는 Argo CD가 두 저장소의 **`master`** 를 보도록 등록합니다. 그동안의 작업은 모두 `develop`에만 병합돼 있었습니다.
+- **조치:** `develop`을 `master`에 처음 병합했습니다(!63, squash 없이 병합 커밋으로).
+- **다음에는:** 운영에 반영할 매니페스트를 고치면 `master`까지 병합해야 클러스터에 들어갑니다. `develop`에만 병합해서는 운영에 반영되지 않습니다.
+
+## 4. EnvoyProxy namespace 누락으로 동기화 전체 거부
+
+- **증상:** `gscode-platform`이 `OutOfSync/Missing`이었고, 리소스가 하나도 만들어지지 않았습니다.
+
+  ```text
+  InvalidSpecError: Namespace for gscode gateway.envoyproxy.io/v1alpha1, Kind=EnvoyProxy is missing.
+  ```
+
+- **원인:** `infra/k8s/eks/envoyproxy.yaml`에 `metadata.namespace`가 없었습니다. EnvoyProxy는 namespace에 속하는 리소스이고, Gateway(`gscode-gateway`)는 같은 namespace의 EnvoyProxy만 참조합니다. 이 kustomization은 `namespace:`를 상위(`platform`)에만 두어서 오버레이에 직접 넣은 리소스에는 적용되지 않았습니다. Argo CD는 리소스 하나라도 spec이 잘못되면 **전체 동기화를 거부합니다.** 로컬 오버레이에는 EnvoyProxy가 없어서 로컬 E2E에서는 드러나지 않았습니다.
+- **조치:** `namespace: gscode-gateway`를 넣었습니다. `master`와 `develop`에 hotfix로 병합했습니다(!70, !71). 병합한 뒤 Argo CD를 새로고침(`argocd.argoproj.io/refresh=hard`)하자 1분 안에 `Synced/Healthy`가 됐습니다.
+- **다음에는:** 운영 오버레이를 고치면 병합하기 전에 렌더링 결과를 클러스터 API에 서버 dry-run 합니다. namespace가 아직 없으면 그 리소스는 `NotFound`가 나므로, 이미 있는 namespace로 바꿔서 확인합니다.
+
+  ```sh
+  kubectl kustomize infra/k8s/eks > /tmp/eks.yaml
+  sed 's/namespace: gscode-gateway/namespace: default/' /tmp/eks.yaml | kubectl --context <EKS> apply --dry-run=server -f -
+  ```
+
+## 5. bootstrap.sh가 ALB를 기다리다 종료
+
+- **증상:** `bootstrap.sh --yes`가 「플랫폼 Application: OutOfSync/Missing」을 찍은 뒤 `exit 1`로 끝났습니다. 그 뒤의 배포 정의 저장소 연결(`gscode-bootstrap`)이 실행되지 않았습니다.
+- **원인:** 스크립트는 `set -euo pipefail`로 돕니다. ALB 주소를 기다리는 루프의 `ALB=$(kubectl get ingress …)`가 Ingress가 없어 실패하자, 대입문 전체가 실패로 처리돼 루프 첫 회에 스크립트가 끝났습니다. 4번 때문에 Ingress가 없었지만, ALB가 늦게 생기기만 해도 같은 일이 생깁니다.
+- **조치:** 그 조회에 `|| true`를 붙였습니다(!70, !71). 고친 스크립트로 다시 실행해 나머지를 마쳤습니다. 이 스크립트는 여러 번 실행해도 결과가 같습니다.
+- **다음에는:** `set -e` 스크립트에서 "아직 없을 수 있는" 리소스를 기다릴 때는 조회 실패를 허용합니다.
+
+## 6. platform 노드 pod 17개 한도
+
+- **증상:** 7단계를 마친 뒤 platform 노드의 pod가 17/17이었습니다(예상은 15개). 지금 떠 있는 pod는 괜찮지만, 롤링 업데이트나 재생성 때 새 pod가 들어갈 자리가 없습니다.
+- **원인:** VPC CNI는 노드의 ENI·IP 수로 pod 수를 정합니다. `t4g.medium`은 17개이고, CPU·메모리보다 이 한도에 먼저 닿습니다. platform 노드에는 시스템 pod, Load Balancer Controller 2개, Envoy Gateway, Envoy 프록시 2개, Argo CD, 정적 게이트웨이 2개가 모입니다.
+- **조치:** platform 노드 그룹을 `desired 2`로 늘렸습니다. 7번처럼 CLI로 바꿨습니다.
+- **다음에는:** 노드 자동 확장(Cluster Autoscaler)과 VPC CNI prefix delegation(노드당 pod 수 확대)을 별도 작업으로 붙입니다. 그 전에 `Pending` pod의 이유가 `Too many pods`이면 노드를 늘립니다.
+
+## 7. 노드 수를 tfvars로 바꿔도 그대로
+
+- **증상:** 노드 수는 `terraform.tfvars`의 `*_node_count.desired`로 바꾸는 것으로 알고 있었습니다(매뉴얼 초안).
+- **원인:** `terraform-aws-modules/eks` 21.x는 노드 그룹을 만든 뒤 `scaling_config[0].desired_size`를 `ignore_changes`로 무시합니다. 자동 확장 도구와 값을 두고 다투지 않으려는 설계입니다. 값을 바꿔 apply해도 plan에 나오지 않습니다.
+- **조치:** 매뉴얼 13절을 CLI·콘솔로 바꾸는 방법으로 고쳤습니다. 이렇게 바꾼 값은 다음 apply 때 되돌아가지 않습니다.
+
+  ```sh
+  aws eks update-nodegroup-config --cluster-name gscode --nodegroup-name <노드 그룹> \
+    --scaling-config minSize=1,maxSize=2,desiredSize=2
+  ```
+
+## 8. WSL에서 Ansible 설정을 못 읽음
+
+- **증상:** 저장소(`/mnt/c/...`)에서 Ansible을 돌리면 경고와 함께 `CONFIG_FILE() = None`이 나왔습니다. `ansible.cfg`의 인벤토리·컬렉션 경로가 적용되지 않았습니다.
+
+  ```text
+  [WARNING]: Ansible is being run in a world writable directory (...), ignoring it as an ansible.cfg source.
+  ```
+
+- **원인:** Ansible은 보안상 누구나 쓸 수 있는 폴더의 `ansible.cfg`를 읽지 않습니다. WSL의 `/mnt/c`는 기본으로 그렇게 마운트됩니다. `ANSIBLE_CONFIG`로 지정해도 마찬가지였습니다. 같은 이유로 `/mnt/c` 아래 SSH 키는 권한이 넓어 ssh가 거부합니다. WSL Ubuntu에는 `python3-venv`도 없어서, 가상 환경을 만들려면 sudo가 필요했습니다(`uv tool install ansible-core`로는 sudo 없이 설치됩니다).
+- **조치:** `infra/ansible`, `infra/jenkins`를 리눅스 홈(`~/gscode-infra/`)으로 복사해 팀 리눅스 서버에서 실행했습니다. `vault.yml` 원본은 그쪽에만 두고, PC의 평문 사본은 지웠습니다.
+- **다음에는:** Ansible은 리눅스 홈에서 실행합니다(Ansible README, 매뉴얼 9절).
+
+## 9. ufw를 켜도 Jenkins 포트가 열림
+
+- **증상:** SSAFY EC2의 ufw는 `deny (incoming)`에 22번만 허용합니다. 그런데 Jenkins를 Docker로 띄우면(`8090:8080`) 8090은 ufw와 상관없이 열립니다. 막히는지는 SSAFY 쪽 AWS 보안 그룹에만 달려 있고, 그 설정은 우리가 볼 수 없습니다.
+- **원인:** Docker는 게시한 포트를 iptables의 `nat`(DNAT)와 `FORWARD` 체인에 직접 넣습니다. ufw는 `INPUT` 체인에서 걸러서, 컨테이너로 가는 트래픽은 ufw를 거치지 않습니다.
+- **조치:** Docker가 남겨 두고 먼저 거치게 하는 `DOCKER-USER` 체인에서 거르도록 `jenkins` 역할을 고쳤습니다.
+  - DNAT 뒤라 목적지 포트가 컨테이너 포트(8080)로 바뀌어 있습니다. 그래서 `-m conntrack --ctorigdstport 8090 --ctdir ORIGINAL`로 원래 포트를 맞춥니다.
+  - 외부 인터페이스(`ens5`)로 들어온 요청만 거릅니다. 서버 안에서 `127.0.0.1:8090`으로 부르는 요청은 막지 않습니다.
+  - 재부팅하면 iptables 규칙이 사라지므로, systemd 서비스(`gscode-jenkins-firewall`, `PartOf=docker.service`)가 Docker가 시작될 때마다 다시 넣습니다.
+- **확인:**
+  - 허용한 IP에서 `/login` 200, 허용하지 않은 IP에서 시간 초과.
+  - EKS 임시 pod에서 나가는 IP가 NAT IP와 같고 `/login` 200.
+  - 허용 주소를 더하는 방법은 [매뉴얼 14절](aws-infra-setup.md#14-ip-접근-제한)에 있습니다.
+
+## 10. 새 서버에서 `--check`가 중간에 멈춤
+
+- **증상:** Docker가 없는 새 서버에 `ansible-playbook --check --diff`를 돌리니 다음처럼 진행됐습니다.
+  1. Docker 설치 단계가 모두 `skipping`이었습니다.
+  2. 「Docker 서비스 실행」이 `Could not find the requested service docker`로 실패했습니다.
+  3. 고친 뒤에는 「Docker Engine 설치」가 `No package matching 'docker-ce'`로 실패했습니다.
+- **원인:**
+  - `command` 모듈은 `--check`에서 실행되지 않습니다. 그래서 `docker --version` 결과(rc)가 없어 설치 블록 조건이 거짓이 됐습니다.
+  - `--check`에서는 앞 단계의 apt 저장소 등록도 실제로 일어나지 않아 패키지를 찾지 못합니다.
+- **조치:**
+  - 읽기만 하는 확인 명령에 `check_mode: false`를 넣었습니다.
+  - Docker가 없는 서버를 `--check`로 돌릴 때만 설치·서비스 실패를 무시하게 했습니다(`ignore_errors: "{{ ansible_check_mode }}"`).
+  - 이제 새 서버에서도 Docker 저장소 등록, 접근 제한 스크립트·서비스 diff까지 보입니다. 「Docker 소켓 그룹 ID 확인」에서 멈추는 것은 정상입니다. 실제 실행 결과는 바뀌지 않습니다.
+
+## 11. 문서와 다른 SSAFY EC2 아키텍처
+
+- **증상:** 문서(ADR 0009·0013, 시스템 아키텍처)에는 SSAFY EC2가 `t4g.xlarge, aarch64`로 적혀 있었습니다. 실제는 Ubuntu 24.04 **x86_64**(4 vCPU, 16GiB)입니다.
+- **영향:** 없습니다. EKS 노드는 ARM64(t4g)지만, 파이프라인이 `docker buildx build --platform linux/arm64`로 빌드하고 표준 Dockerfile에 `RUN`이 없어 에뮬레이션 없이 ARM64 이미지가 만들어집니다(ADR 0013).
+- **조치:** 문서를 실제 값으로 고쳤습니다.
+
+## 12. 그 밖에
+
+| 증상 | 원인 | 조치 |
+| --- | --- | --- |
+| `winget install --id HashiCorp.Terraform`이 패키지를 못 찾음 | winget ID는 대소문자를 구분합니다 | `Hashicorp.Terraform` |
+| 설치 직후 Git Bash에서 `terraform`, `aws`를 못 찾음 | 열려 있던 셸에는 PATH가 반영되지 않습니다 | 셸을 새로 열거나 `export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Microsoft/WinGet/Links:/c/Program Files/Amazon/AWSCLIV2"` |
+| Lens에서 `executable aws not found` | AWS CLI를 설치하기 전에 켠 Lens는 바뀐 PATH를 모릅니다 | Lens를 완전히 종료한 뒤 다시 켬. kubeconfig는 `aws eks update-kubeconfig --profile gscode --alias gscode-eks`로 만들어 프로필이 들어가게 함 |
+| GitLab 토큰 화면에 역할(role) 선택이 있음 | Deploy Token이 아니라 Project·Group Access Token 화면입니다 | 어느 쪽이든 읽기 전용이면 역할 **Reporter**, 권한 `read_repository`. Developer는 push 권한까지 생깁니다 |
+| 릴리스 MR이 `develop`을 지울 뻔함 | 이 GitLab 프로젝트는 「병합 후 원본 브랜치 삭제」가 기본으로 켜져 있습니다 | MR을 만든 뒤 API로 `remove_source_branch=false`. 릴리스·hotfix MR은 squash도 끕니다 |
+| plan 파일(`*.tfplan`)이 `git status`에 보임 | `.gitignore`에 없었습니다 | apply 뒤 지우고, `.gitignore`에 `*.tfplan`을 더했습니다 |
+| hotfix 브랜치를 두 MR(`master`, `develop`)이 같이 씀 | 먼저 병합한 MR이 브랜치를 지우면 두 번째 MR이 깨집니다 | 두 MR 모두 원본 브랜치 삭제를 끄고, 둘 다 병합한 뒤 브랜치를 지움 |

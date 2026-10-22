@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 t4g.xlarge(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
+| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -142,7 +142,7 @@ flowchart LR
         IAM[IAM<br/>개발자용 계정 · 서비스용 계정]
     end
 
-    subgraph SSAFY["AWS (SSAFY) · EC2 t4g.xlarge"]
+    subgraph SSAFY["AWS (SSAFY) · EC2 x86_64"]
         JK[Jenkins CI]
         CH[(ClickHouse)]
         PROM[(Prometheus)]

@@ -46,6 +46,7 @@ out/
 .terraform/
 *.tfstate
 *.tfstate.*
+*.tfplan
 backend.hcl
 
 # Ansible (인벤토리 주소와 Vault 비밀값은 커밋 금지)

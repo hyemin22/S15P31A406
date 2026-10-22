@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# 재부팅·Docker 재시작 뒤에도 Jenkins 포트 접근 제한(DOCKER-USER)을 다시 넣습니다.
+[Unit]
+Description=GSCode Jenkins port access control
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/gscode-jenkins-firewall
+
+[Install]
+WantedBy=docker.service

@@ -1,0 +1,415 @@
+# AWS 인프라 구축 매뉴얼
+
+프로젝트 AWS 계정에 GSCode 운영 인프라를 처음부터 올리는 순서입니다. Terraform으로 계정 자원(VPC, EKS, RDS, ECR, S3, Route 53, ACM)을 만들고, EKS에 사용자 앱 배포 경로(Load Balancer Controller, Envoy Gateway, Argo CD)를 설치한 뒤, Jenkins와 배포 플랫폼을 연결하기까지를 다룹니다.
+
+각 단계의 세부 설명은 원본 문서에 있습니다. 이 문서는 그 문서들을 실행 순서대로 엮고, 단계마다 필요한 키·값과 확인 방법을 붙였습니다.
+
+| 원본 | 다루는 것 |
+| --- | --- |
+| [infra/terraform](../../../infra/terraform/README.md) | AWS 계정 자원, 출력값, RDS 접속, 비용 |
+| [infra/k8s](../../../infra/k8s/README.md) | EKS 배포 경로 설치, 확인 |
+| [infra/ansible](../../../infra/ansible/README.md), [infra/jenkins](../../../infra/jenkins/README.md) | SSAFY EC2의 Jenkins |
+| [ADR 0003](../02-architecture/adr/0003-terraform-iac.md), [0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md), [0015](../02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md), [0016](../02-architecture/adr/0016-app-host-authentication-envoy.md) | Terraform, GitOps 배포, Gateway, 앱 주소 결정 |
+
+> **공유 인프라를 바꾸는 명령(`terraform apply`, `bootstrap.sh --yes`, `ansible-playbook`)은 팀원 확인을 받은 뒤 실행합니다**(AGENTS.md 보안 규칙). 이 매뉴얼의 단계마다 먼저 바뀔 내용을 보는 명령(`plan`, `--check`, `--yes` 없는 실행)이 있습니다.
+
+## 범위
+
+| 포함 | 포함하지 않음 |
+| --- | --- |
+| 프로젝트 AWS 계정(us-east-2): VPC, EKS, RDS, ECR, S3, Route 53, ACM, IAM | 플랫폼 앱(인증·배포·운영) 자체의 운영 배포. 별도 작업입니다 |
+| EKS: Load Balancer Controller, Envoy Gateway, Argo CD, Gateway·정적 게이트웨이·ALB Ingress | GS칼텍스 계정(비즈니스 데이터 S3, Athena) |
+| SSAFY EC2의 Jenkins(이미지·정적 파일 Push) | SSAFY EC2의 ClickHouse·Prometheus·Loki |
+
+## 0. 전체 흐름
+
+| 단계 | 하는 일 | 바꾸는 곳 | 필요한 키·값 |
+| --- | --- | --- | --- |
+| [1](#1-준비) | 도구 설치, 계정·권한 확인 | 내 PC | |
+| [2](#2-aws-자격-증명) | AWS 자격 증명 프로필 | 내 PC | **AWS 액세스 키** |
+| [3](#3-terraform-state-버킷-bootstrap) | Terraform state 버킷 | AWS | |
+| [4](#4-플랫폼-인프라-platform) | VPC·EKS·RDS·ECR·S3·Route 53·ACM | AWS | 관리자 IAM ARN, 팀 출구 IP |
+| [5](#5-도메인-위임과-인증서-검증) | 가비아 네임서버 위임, 인증서 검증 | 가비아, AWS | **가비아 계정** |
+| [6](#6-kubeconfig) | 클러스터 접속 | 내 PC | |
+| [7](#7-eks-배포-경로-설치) | Load Balancer Controller·Envoy Gateway·Argo CD | EKS | **Deploy Token 2개** |
+| [8](#8-앱-주소-dns) | `*.gscode.co.kr`, `*.dev.gscode.co.kr` → ALB | AWS | ALB 주소 |
+| [9](#9-jenkins-ssafy-ec2) | Jenkins 구성, ECR Push 키 | SSAFY EC2 | **Jenkins IAM 액세스 키**, Jenkins 비밀값 |
+| [10](#10-배포-플랫폼-연결-값) | 배포 플랫폼이 쓸 값 정리 | 배포 플랫폼 설정 | **Argo CD 토큰**, Jenkins API 토큰 |
+| [11](#11-확인) | 전체 확인 | | |
+| [14](#14-ip-접근-제한) | 팀원 IP 더하기(EKS API, Jenkins) | AWS, SSAFY EC2 | 팀원 공인 IP |
+
+## 1. 준비
+
+### 도구
+
+| 도구 | 버전 | 쓰는 단계 |
+| --- | --- | --- |
+| Terraform | 1.10 이상 (`required_version >= 1.10`) | 3, 4, 5, 7, 8 |
+| AWS CLI | v2 | 2, 6, 9 |
+| kubectl | EKS 버전(기본 1.36)과 ±1 | 6, 7, 11 |
+| Helm | 3.x 이상(4.x에서도 동작) | 7 |
+| Git, Bash | Windows는 Git Bash | 7(`bootstrap.sh`) |
+| ansible-core | 2.17 이상, 컬렉션 `community.docker` 4.x. Windows는 WSL | 9 |
+
+Windows는 PowerShell에서 winget으로 설치합니다(ID는 대소문자를 구분합니다). 설치 직후 열려 있던 Git Bash에는 PATH가 반영되지 않으므로 새로 열거나 아래처럼 더합니다.
+
+```powershell
+winget install --id Hashicorp.Terraform -e
+winget install --id Amazon.AWSCLI -e
+```
+
+```sh
+export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Microsoft/WinGet/Links:/c/Program Files/Amazon/AWSCLIV2"
+```
+
+로컬에 Terraform이 없으면 공식 이미지로도 실행할 수 있습니다. 문법 확인만 할 때는 아래처럼 state에 접근하지 않고 돌립니다.
+
+```sh
+cd infra/terraform/platform
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/work" -w /work -e TF_DATA_DIR=/tmp/tfdata --entrypoint sh \
+  hashicorp/terraform:1.10 -c "terraform init -backend=false -input=false >/dev/null && terraform validate"
+```
+
+### 계정과 권한
+
+| 무엇 | 필요한 권한 | 누가 |
+| --- | --- | --- |
+| 프로젝트 AWS 계정 | 아래 자원을 만들고 지울 수 있는 권한. IAM 역할·사용자를 만들므로 PowerUser로는 부족하고 사실상 관리자 권한이 필요합니다 | 인프라 담당 |
+| 가비아 | `gscode.co.kr` 네임서버 변경 | 도메인 소유자 |
+| GitLab | 배포 정의 저장소(`gscode-deploy-manifests`)와 플랫폼 저장소(`S15P31A406`)에 Deploy Token을 만들 수 있는 권한(Maintainer) | 저장소 관리자 |
+| SSAFY EC2 | SSH 키, 보안 그룹 변경 | 인프라 담당 |
+
+Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway Endpoint), EKS(노드 그룹, 애드온, Pod Identity, KMS·CloudWatch Logs), IAM, RDS, Secrets Manager(RDS 비밀번호), ECR, S3, Route 53, ACM.
+
+### 키와 값 한눈에 보기
+
+| 이름 | 비밀 | 언제 생기나 | 보관하는 곳 |
+| --- | --- | --- | --- |
+| AWS 액세스 키(프로젝트 계정) | ✔ | 시작 전에 받음 | 내 PC의 AWS CLI 프로필 |
+| `owner`, 관리자 IAM ARN, 팀 출구 IP | | 시작 전에 정함 | `terraform.tfvars`(커밋 금지) |
+| state 버킷 이름 | | 3단계 출력 | `backend.hcl`(커밋 금지) |
+| RDS 마스터 비밀번호 | ✔ | 4단계에 자동 생성 | Secrets Manager(조회만) |
+| 배포 정의 저장소 운영용 Deploy Token | ✔ | 7단계 전에 만듦 | 7단계 실행할 때 환경 변수로만 |
+| 플랫폼 저장소 운영용 Deploy Token | ✔ | 7단계 전에 만듦 | 7단계 실행할 때 환경 변수로만 |
+| ALB 주소 | | 7단계 출력 | `terraform.tfvars` |
+| Jenkins IAM 사용자 액세스 키 | ✔ | 9단계에 발급 | Ansible vault(암호화) |
+| Jenkins admin·플랫폼 계정 비밀번호, 웹훅 토큰, Clone용 GitLab 토큰 | ✔ | 9단계 전에 정함 | Ansible vault(암호화) |
+| Jenkins API 토큰 | ✔ | 9단계 뒤 발급 | 배포 플랫폼 비밀 설정 |
+| Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | 배포 플랫폼 비밀 설정 |
+
+- 비밀값은 저장소·대화창·이슈에 붙여 넣지 않습니다. 명령으로 발급하면 화면 출력은 지웁니다.
+- `terraform.tfvars`, `backend.hcl`, `*.tfstate`, `.terraform/`, Ansible `hosts.yml`·`vault.yml`은 `.gitignore`에 있습니다. `.terraform.lock.hcl`은 커밋합니다.
+
+## 2. AWS 자격 증명
+
+```sh
+aws configure --profile gscode          # 액세스 키 ID, 비밀 액세스 키, 리전 us-east-2
+export AWS_PROFILE=gscode
+aws sts get-caller-identity             # 계정 ID와 내 IAM ARN 확인
+```
+
+`aws sts get-caller-identity`의 `Account`는 3·4단계의 버킷 이름에, `Arn`은 4단계의 `cluster_admin_principal_arns`에 씁니다. SSO나 역할 전환을 쓰면 `aws configure sso`로 프로필을 만들고 같은 `AWS_PROFILE`을 씁니다.
+
+## 3. Terraform state 버킷 (bootstrap)
+
+계정마다 처음 한 번만 합니다. 이 스택의 state는 로컬에만 있고, 버킷은 `prevent_destroy`로 지워지지 않습니다.
+
+```sh
+cd infra/terraform/bootstrap
+cp terraform.tfvars.example terraform.tfvars   # owner 입력
+terraform init
+terraform plan
+terraform apply                                # 팀원 확인 뒤
+terraform output state_bucket                  # gscode-tfstate-<계정 ID>
+```
+
+## 4. 플랫폼 인프라 (platform)
+
+```sh
+cd infra/terraform/platform
+cp backend.hcl.example backend.hcl             # bucket = "<3단계 state_bucket>"
+cp terraform.tfvars.example terraform.tfvars
+terraform init -backend-config=backend.hcl
+```
+
+`terraform.tfvars`에 넣는 값:
+
+| 변수 | 값 | 비고 |
+| --- | --- | --- |
+| `owner` | 담당자 이름 | 모든 자원의 `Owner` 태그 |
+| `cluster_admin_principal_arns` | 팀원 IAM ARN 목록 | EKS 관리자. apply한 사람은 넣지 않아도 관리자입니다(`enable_cluster_creator_admin_permissions`) |
+| `cluster_endpoint_public_access_cidrs` | 팀 출구 IP(`<IP>/32`) | **비우면 `0.0.0.0/0`**으로 EKS API가 열립니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한) |
+| `wait_for_certificate_validation` | 처음에는 넣지 않음(`false`) | 5단계에서 `true` |
+| `gateway_alb_dns_name` | 처음에는 넣지 않음 | 8단계에서 넣음 |
+
+나머지(리전 `us-east-2`, 노드 `t4g.medium`, RDS `db.t4g.small`, 도메인 `gscode.co.kr` 등)는 [`variables.tf`](../../../infra/terraform/platform/variables.tf)의 기본값을 씁니다.
+
+```sh
+terraform plan -out plan.tfplan     # 팀원과 함께 검토
+terraform apply plan.tfplan         # 팀원 확인 뒤. EKS·RDS를 만드느라 오래 걸립니다
+```
+
+plan에서 볼 것:
+
+- 만드는 자원만 있고 바꾸거나 지우는 것(`~`, `-`)이 없는지(처음 apply).
+- `aws_acm_certificate`의 SAN에 `gscode.co.kr`, `*.dev.gscode.co.kr`이 있는지. 개발 주소(`<도메인>.dev.gscode.co.kr`)는 `*.gscode.co.kr`로 덮이지 않습니다.
+- EKS 엔드포인트 허용 CIDR이 팀 출구 IP인지.
+
+apply 뒤 출력값은 다음 단계에서 계속 씁니다(`terraform output`).
+
+| 출력 | 쓰는 곳 |
+| --- | --- |
+| `cluster_name` | 6단계 kubeconfig |
+| `route53_name_servers` | 5단계 가비아 |
+| `ecr_registry`, `static_bucket` | 9단계 Jenkins |
+| `static_bucket_domain`, `acm_certificate_arn`, `vpc_id` | 7단계 `bootstrap.sh`가 직접 읽음 |
+| `jenkins_iam_user` | 9단계 액세스 키 발급 |
+| `nat_public_ips` | 9단계 SSAFY EC2 보안 그룹 |
+| `rds_endpoint`, `rds_master_secret_arn` | 플랫폼 앱 DB 접속(별도 작업) |
+
+## 5. 도메인 위임과 인증서 검증
+
+1. `terraform output route53_name_servers`의 네임서버 4개를 가비아 도메인 관리의 네임서버로 등록합니다.
+2. 전파를 확인합니다. 먼저 `.kr` 레지스트리가 바뀐 위임을 내주는지 보고, 그다음 공용 DNS를 봅니다. 가비아에서 바꾼 값이 레지스트리에 반영되기까지 몇 분에서 몇 시간 걸립니다.
+
+   ```sh
+   nslookup -norecurse -type=NS gscode.co.kr b.dns.kr   # awsdns 네임서버가 보이면 레지스트리 반영됨
+   nslookup -type=NS gscode.co.kr 8.8.8.8               # Route 53 네임서버가 보이면 전파됨
+   ```
+
+3. `terraform.tfvars`에 `wait_for_certificate_validation = true`를 넣고 다시 plan·apply합니다. 인증서가 `ISSUED`가 될 때까지 기다립니다.
+
+   ```sh
+   aws acm describe-certificate --certificate-arn "$(terraform output -raw acm_certificate_arn)" \
+     --query Certificate.Status --output text   # ISSUED
+   ```
+
+## 6. kubeconfig
+
+```sh
+aws eks update-kubeconfig --region us-east-2 --name "$(terraform output -raw cluster_name)"
+kubectl config current-context        # 7단계의 --context에 넣을 이름
+kubectl get nodes -L gscode.kr/zone   # platform 1대, service 2대가 Ready
+```
+
+## 7. EKS 배포 경로 설치
+
+### Deploy Token 만들기
+
+Argo CD가 두 저장소를 읽을 **운영용** Deploy Token을 만듭니다. 로컬용과 따로 만듭니다.
+
+| 저장소 | 위치 | 범위 | 넣는 환경 변수 |
+| --- | --- | --- | --- |
+| 배포 정의 저장소(`gscode-deploy-manifests`) | Settings → Repository → Deploy tokens | `read_repository` | `DEPLOY_REPO_READ_USERNAME`, `DEPLOY_REPO_READ_TOKEN` |
+| 플랫폼 저장소(`S15P31A406`) | 같은 곳 | `read_repository` | `PLATFORM_REPO_READ_USERNAME`, `PLATFORM_REPO_READ_TOKEN` |
+
+Argo CD는 두 저장소의 **`master`**를 봅니다. 운영 전에 `develop`의 플랫폼 매니페스트(`infra/k8s/platform`, `infra/k8s/eks`)와 배포 정의 저장소의 차트가 `master`에 병합돼 있어야 합니다.
+
+### 설치
+
+[`infra/k8s/eks/bootstrap.sh`](../../../infra/k8s/eks/bootstrap.sh)는 `--yes` 없이 실행하면 설치할 내용(클러스터, 차트 버전, S3 주소, 인증서)만 보여 주고 끝납니다. 저장소 루트에서 실행합니다. Terraform state를 읽으므로 2단계의 AWS 프로필이 필요합니다.
+
+```sh
+bash infra/k8s/eks/bootstrap.sh --context <6단계 컨텍스트>              # 바뀔 내용 확인
+DEPLOY_REPO_READ_USERNAME=<…> DEPLOY_REPO_READ_TOKEN=<…> \
+PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
+  bash infra/k8s/eks/bootstrap.sh --context <6단계 컨텍스트> --yes      # 팀원 확인 뒤
+```
+
+| 하는 일 | 결과 |
+| --- | --- |
+| AWS Load Balancer Controller(Terraform이 만든 Pod Identity 역할) | `kube-system`, 플랫폼 노드 |
+| Envoy Gateway, Argo CD | `envoy-gateway-system`, `argocd`, 플랫폼 노드 |
+| Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN은 kustomize 패치로 넣음 |
+| ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
+| 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹 |
+
+여러 번 실행해도 결과가 같습니다. 차트 버전·값을 바꾸면 다시 실행합니다.
+
+## 8. 앱 주소 DNS
+
+7단계가 출력한 ALB 주소를 `terraform.tfvars`에 넣고 다시 plan·apply합니다.
+
+```hcl
+gateway_alb_dns_name = "k8s-envoygat-gscodega-….us-east-2.elb.amazonaws.com"
+```
+
+```sh
+kubectl -n envoy-gateway-system get ingress gscode-gateway   # ADDRESS가 위 값과 같은지
+terraform plan -out plan.tfplan && terraform apply plan.tfplan
+```
+
+`*.gscode.co.kr`, `*.dev.gscode.co.kr`, `gscode.co.kr`의 A(alias) 레코드가 ALB를 가리킵니다.
+
+## 9. Jenkins (SSAFY EC2)
+
+Jenkins는 다른 AWS 계정(SSAFY)의 EC2에 있으므로, Terraform이 만든 IAM 사용자 `gscode-jenkins`의 액세스 키로 ECR에 Push하고 정적 앱 버킷에 올립니다. 키가 state에 남지 않도록 Terraform 밖에서 발급합니다.
+
+```sh
+aws iam create-access-key --user-name "$(terraform -chdir=infra/terraform/platform output -raw jenkins_iam_user)"
+# 출력된 AccessKeyId, SecretAccessKey는 바로 vault.yml에 넣고 화면 기록은 지웁니다
+```
+
+[Ansible](../../../infra/ansible/README.md)로 Jenkins를 구성합니다. 리눅스(WSL, 팀 서버 등)의 홈 폴더 아래에서 실행합니다. WSL의 `/mnt/c` 아래에서는 Ansible이 `ansible.cfg`를 무시하므로 `infra/ansible`, `infra/jenkins`를 홈으로 복사해 씁니다. `vault.yml`의 원본은 실행하는 리눅스 쪽에만 둡니다.
+
+| 파일 | 값 |
+| --- | --- |
+| `inventory/hosts.yml` | 서버 주소·SSH 키, `jenkins_url`, `jenkins_platform_webhook_url`(배포 플랫폼 HOOK-01 주소), `jenkins_gitlab_base_url`, `jenkins_image_registry` = `terraform output -raw ecr_registry`, `jenkins_static_bucket` = `terraform output -raw static_bucket` |
+| `inventory/group_vars/jenkins/vault.yml`(암호화) | `vault_jenkins_admin_password`, `vault_jenkins_platform_password`, `vault_jenkins_platform_webhook_token`(`openssl rand -hex 32`), `vault_jenkins_gitlab_clone_token`(사용자 앱 저장소를 읽는 그룹 토큰, `read_repository`), `vault_jenkins_ecr_push_access_key_id`, `vault_jenkins_ecr_push_secret_access_key` |
+
+```sh
+cd infra/ansible
+ansible-galaxy collection install -r requirements.yml
+cp inventory/hosts.example.yml inventory/hosts.yml
+cp inventory/vault.example.yml inventory/group_vars/jenkins/vault.yml
+ansible-vault encrypt inventory/group_vars/jenkins/vault.yml
+ansible-playbook jenkins.yml --check --diff --ask-vault-pass   # 바뀔 내용 확인
+ansible-playbook jenkins.yml --ask-vault-pass                  # 팀원 확인 뒤
+```
+
+- 로컬 전용 값(`IMAGE_REGISTRY_USERNAME`, `IMAGE_REGISTRY_PASSWORD`, `IMAGE_PLATFORM`, `STATIC_S3_ENDPOINT`)은 비워 둡니다. 운영은 ECR 로그인과 S3를 씁니다.
+- Jenkins 포트(기본 8090)는 `hosts.yml`의 `jenkins_allowed_cidrs`에서만 받습니다. EKS NAT 공인 IP(`terraform output nat_public_ips`)는 꼭 넣습니다. 플랫폼 파드는 NAT를 거쳐 Jenkins를 부릅니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한)에 있습니다.
+- 처음 띄운 뒤 `gscode-platform` 계정으로 로그인해 API 토큰을 발급합니다([Jenkins README](../../../infra/jenkins/README.md#배포-플랫폼-연결)).
+
+## 10. 배포 플랫폼 연결 값
+
+플랫폼 앱의 운영 배포는 별도 작업입니다. 그때 배포 백엔드에 넣을 인프라 쪽 값을 여기서 모아 둡니다. 아래 토큰(Argo CD, Jenkins API)은 넣을 Secret이 생기는 그 작업에서 발급합니다. 미리 발급하면 따로 보관할 곳이 필요합니다.
+
+Argo CD 토큰은 설치값(`argocd-values.yaml`)에 미리 만든 읽기 전용 계정 `gscode-platform`에 발급합니다. 로컬 `bootstrap.sh`와 같은 방법(관리자 세션 → 계정 토큰 API)이라 Argo CD CLI가 없어도 됩니다. 운영 Argo CD 서버는 TLS로만 받으므로 443 포트로 연결합니다.
+
+```sh
+kubectl -n argocd port-forward svc/argocd-server 18085:443 &
+PASS=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)
+SESSION=$(curl -sk -H 'Content-Type: application/json' -X POST https://localhost:18085/api/v1/session \
+  -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" | sed -nE 's/.*"token":"([^"]+)".*/\1/p')
+curl -sk -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' \
+  -X POST https://localhost:18085/api/v1/account/gscode-platform/token -d '{"id":"platform"}'
+# 응답의 token을 배포 플랫폼 비밀 설정에만 넣습니다. 끝나면 port-forward를 끕니다(kill %1)
+```
+
+- 첫 관리자 비밀번호는 토큰을 발급한 뒤 바꾸고, `argocd-initial-admin-secret`은 지웁니다.
+
+| 배포 백엔드 환경 변수 | 값 |
+| --- | --- |
+| `DEPLOY_REPO_URL` | 배포 정의 저장소 주소 |
+| `DEPLOY_REPO_BRANCH` | `master` |
+| `ARGOCD_BASE_URL` | `http://argocd-server.argocd`(클러스터 안) |
+| `ARGOCD_TOKEN` | 위에서 발급한 토큰 |
+| `JENKINS_BASE_URL`, `JENKINS_USERNAME`, `JENKINS_API_TOKEN` | Jenkins 주소, `gscode-platform`, 9단계에서 발급한 토큰 |
+| `JENKINS_WEBHOOK_TOKEN` | Jenkins의 웹훅 토큰과 같은 값 |
+| `STATIC_FILES_BUCKET` | `terraform output -raw static_bucket`. 주소·키는 비워 Pod Identity를 씁니다 |
+| `SERVICE_BASE_DOMAIN`, `SERVICE_URL_SCHEME` | 넣지 않음(기본값 `gscode.co.kr`, `https`) |
+| `MCP_RESOURCE_URL` | `https://<배포 플랫폼 주소>/mcp`. ALB 뒤에서는 요청 주소가 달라지므로 꼭 넣습니다(ADR 0020) |
+
+## 11. 확인
+
+| 확인 | 기대 |
+| --- | --- |
+| `kubectl get nodes -L gscode.kr/zone` | `platform`, `service` 노드가 `Ready` |
+| `kubectl -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
+| `kubectl -n envoy-gateway-system get ingress gscode-gateway` | `ADDRESS`에 ALB 주소 |
+| `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
+| `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (Envoy가 응답, 인증서 오류 없음) |
+| `curl -s -o /dev/null -w '%{http_code}' https://nothing.dev.gscode.co.kr/` | 404 (개발 주소 인증서·DNS 확인) |
+| Jenkins `http://<SSAFY EC2>:8090` 익명 접근 | 403 |
+| 허용하지 않은 IP에서 Jenkins `/login` | 시간 초과(접근 제한, [14절](#14-ip-접근-제한)) |
+| 플랫폼 파드에서 Jenkins 호출(아래 임시 pod) | 나가는 IP가 `nat_public_ips`와 같고 `/login` 200 |
+
+```sh
+kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --command -- sh -c \
+  'curl -s https://checkip.amazonaws.com; curl -s -o /dev/null -w "%{http_code}\n" http://<SSAFY EC2>:8090/login'
+```
+
+### 운영에서 아직 확인하지 못한 것
+
+운영 AWS에 올린 적이 없어 로컬과 문서로만 확인한 것입니다. 처음 설치할 때 함께 봅니다.
+
+2026-10-22 첫 설치(S15P31A406-15)에서 위 표를 모두 확인했습니다. ALB 헬스체크는 Envoy 프록시의 `19003` 포트(`/ready`)로 들어와 두 대상이 `healthy`였고, `*.gscode.co.kr`·`*.dev.gscode.co.kr`은 인증서 오류 없이 404, HTTP는 HTTPS로 301이었습니다. platform 노드 한 대가 pod 17개 한도에 닿아 노드 그룹을 2대로 늘렸습니다([13절](#13-비용-줄이기와-정리)). 아래는 아직 남은 것입니다.
+
+- 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
+- 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
+- ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지에 `release-` 태그를 붙이는 기능은 아직 없습니다.
+- 표준 템플릿 저장소에 템플릿이 있는지. 시드가 가리키는 팀 템플릿 저장소에 README만 있으면 프로젝트를 만들어도 첫 배포의 Verify에서 실패합니다([로컬 통합 테스트 3-1절](local-e2e.md#실제-파이프라인으로-개발-배포부터-승격까지)).
+
+## 12. 문제 해결
+
+첫 설치(2026-10-22)에서 실제로 막힌 곳과 원인·조치는 [AWS 인프라 첫 설치 트러블슈팅 기록](aws-infra-troubleshooting.md)에 자세히 있습니다.
+
+| 증상 | 원인 | 조치 |
+| --- | --- | --- |
+| 5단계 apply가 끝나지 않음 | 네임서버 위임이 아직 전파되지 않음 | `nslookup -type=NS`로 확인. 위임 전에는 `wait_for_certificate_validation`을 넣지 않음 |
+| `bootstrap.sh`가 Terraform 출력을 못 읽음 | AWS 프로필이 없거나 `backend.hcl`로 init하지 않음 | `AWS_PROFILE` 확인, `terraform -chdir=infra/terraform/platform init -backend-config=backend.hcl` |
+| Ingress에 `ADDRESS`가 생기지 않음 | Load Balancer Controller 권한·서브넷 태그 | `kubectl -n kube-system logs deploy/aws-load-balancer-controller` |
+| 앱 주소가 인증서 오류 | ACM 인증서가 `ISSUED` 전이거나 ALB에 인증서 ARN이 없음 | 5단계 확인, `gscode-platform` Application의 Ingress 어노테이션 확인 |
+| 개발 주소만 404 | 배포 정의 저장소 차트가 예전 형식(`<도메인>-dev`) | 배포 정의 저장소 `master`의 `devSuffix`가 `.dev`인지 확인 |
+| Argo CD Application이 `Unknown`(저장소 인증 실패) | Deploy Token이 없거나 만료됨 | 토큰을 다시 만들어 `bootstrap.sh --yes`를 다시 실행 |
+| `kubectl`·Lens가 `i/o timeout` | 내 IP가 EKS API 허용 목록에 없음 | [14절](#14-ip-접근-제한)에서 IP를 더함 |
+| Jenkins 화면이 열리지 않음(시간 초과) | 내 IP가 `jenkins_allowed_cidrs`에 없음 | [14절](#14-ip-접근-제한)에서 IP를 더함 |
+| Jenkins Push Image 실패 | ECR 키·레지스트리·버킷 값 오류 | vault의 키, `jenkins_image_registry`, `jenkins_static_bucket` 확인 |
+
+## 13. 비용 줄이기와 정리
+
+- 쓰지 않는 기간에는 노드 수를 줄입니다. EKS 모듈은 노드 그룹을 만든 뒤 `desired_size` 변경을 무시하므로(`ignore_changes`), `terraform.tfvars`의 `desired`를 바꿔 apply해도 노드 수는 그대로입니다. AWS CLI나 콘솔(EKS → 컴퓨팅 → 노드 그룹 → 편집)에서 바꿉니다. `min`·`max` 범위 안에서만 바꿀 수 있습니다.
+
+  ```sh
+  aws eks list-nodegroups --cluster-name gscode       # platform-…, service-…
+  aws eks update-nodegroup-config --cluster-name gscode --nodegroup-name <노드 그룹> \
+    --scaling-config minSize=1,maxSize=3,desiredSize=1
+  ```
+
+- `t4g.medium` 노드 한 대는 pod를 17개까지 받습니다(VPC CNI의 ENI·IP 수). CPU·메모리보다 이 한도에 먼저 닿으므로, `Pending` pod의 이유가 `Too many pods`이면 노드를 늘립니다.
+- EKS 컨트롤 플레인과 NAT Gateway는 노드를 줄여도 과금됩니다. 오래 쓰지 않으면 `terraform destroy`를 팀과 논의합니다. RDS는 `db_deletion_protection = false`로 먼저 바꿔 apply해야 지울 수 있고, 삭제 보호가 켜져 있으면 최종 스냅샷을 남깁니다.
+- `destroy` 전에 클러스터 안에서 만든 ALB를 먼저 지웁니다(Argo CD의 `gscode-platform` Application 또는 Ingress 삭제). Terraform 밖에서 생긴 ALB가 남아 있으면 VPC 삭제가 막힙니다.
+- 3단계의 state 버킷은 `prevent_destroy`라 남습니다.
+
+## 14. IP 접근 제한
+
+관리용 입구 두 곳은 정해 둔 IP에서만 받습니다. 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins 화면을 열려면 그 사람의 공인 IP를 아래 두 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
+
+허용 목록에는 팀원 개인 IP가 들어가므로 저장소에 올리지 않습니다. 두 목록 모두 Git에서 제외한 파일(`terraform.tfvars`, `hosts.yml`)에만 있고, 지금 적용된 값은 아래 「현재 목록 보기」 명령으로 확인합니다.
+
+| 무엇을 | 왜 제한하나 | 누가 접근하나 | 설정 위치 | 반영 |
+| --- | --- | --- | --- | --- |
+| **EKS API 서버** (공개 엔드포인트) | 클러스터 전체를 바꿀 수 있는 관리 API입니다. IAM 인증이 있어도 인터넷 전체에 열어 둘 이유가 없습니다 | 인프라 담당·팀원의 `kubectl`, Lens, Helm, `bootstrap.sh`(7단계), Terraform의 Kubernetes 접근 | Terraform `cluster_endpoint_public_access_cidrs` (`infra/terraform/platform/terraform.tfvars`) | `terraform plan` → `apply` |
+| **Jenkins** (SSAFY EC2 8090 포트) | 빌드를 실행하고 ECR·S3 키를 가진 서버입니다. 익명 요청은 막혀 있지만(403) 로그인 화면까지 인터넷에 둘 필요가 없습니다 | 배포 플랫폼(EKS 파드가 **NAT 공인 IP**로 Jenkins API 호출), Jenkins 화면을 보는 팀원 | Ansible `jenkins_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook jenkins.yml` |
+
+### EKS API에 IP 더하기
+
+`terraform.tfvars`는 apply를 실행하는 사람의 PC에만 있습니다. 목록을 **통째로** 바꾸는 값이므로, 지금 적용된 목록을 먼저 읽고 새 IP를 덧붙입니다. 다른 사람이 가진 `terraform.tfvars`로 apply하면 그 사람 목록으로 덮어씁니다.
+
+```sh
+aws eks describe-cluster --name gscode --query 'cluster.resourcesVpcConfig.publicAccessCidrs'   # 현재 목록 보기
+# terraform.tfvars
+# cluster_endpoint_public_access_cidrs = ["<기존 IP>/32", "<새 팀원 IP>/32"]
+terraform -chdir=infra/terraform/platform plan    # EKS 클러스터 1건 변경(in-place)만 있는지 확인
+terraform -chdir=infra/terraform/platform apply   # 팀원 확인 뒤. 반영에 몇 분 걸립니다
+```
+
+- 목록에 없는 곳에서 `kubectl`을 쓰면 오류 없이 시간 초과(`i/o timeout`)가 납니다.
+- IP를 더해도 EKS 권한은 따로입니다. 새 팀원의 IAM 사용자를 클러스터 관리자로 넣으려면 `cluster_admin_principal_arns`에도 ARN을 더합니다.
+- 클러스터 안(Argo CD, Load Balancer Controller)과 노드는 이 목록과 상관없이 동작합니다.
+
+### Jenkins에 IP 더하기
+
+`hosts.yml`은 Ansible을 실행하는 리눅스(지금은 인프라 담당의 라즈베리파이)의 `~/gscode-infra/infra/ansible/inventory/`에 있습니다.
+
+```sh
+ssh <Ansible을 실행하는 서버>
+sudo iptables -S GSCODE-JENKINS                                   # (EC2에서) 현재 목록 보기
+cd ~/gscode-infra/infra/ansible
+nano inventory/hosts.yml                                          # jenkins_allowed_cidrs에 "<새 팀원 IP>/32" 추가
+ansible-playbook jenkins.yml --check --diff --ask-vault-pass      # 접근 제한 스크립트만 바뀌는지 확인
+ansible-playbook jenkins.yml --ask-vault-pass                     # 팀원 확인 뒤. Jenkins는 다시 시작하지 않습니다
+```
+
+- **EKS NAT 공인 IP(`terraform output nat_public_ips`)는 빼지 않습니다.** 빠지면 배포 플랫폼이 Jenkins에 빌드를 요청하지 못합니다. NAT Gateway를 다시 만들면(VPC 재생성, `destroy` 뒤 재설치) IP가 바뀌므로 이 목록도 고칩니다.
+- 막히는 원리와 서버에 생기는 파일은 [Ansible README](../../../infra/ansible/README.md#jenkins-포트-접근-제한)에 있습니다. EC2의 ufw는 22번만 열려 있지만, Docker가 연 포트는 ufw를 거치지 않으므로 이 목록이 실제로 막는 곳입니다.
+
+### 제한하지 않는 곳
+
+| 무엇 | 이유 |
+| --- | --- |
+| ALB(`*.gscode.co.kr`, `*.dev.gscode.co.kr`) | 현업 사용자가 쓰는 앱 주소입니다. 접근은 IP가 아니라 앱 접근 인증(SSO, ADR 0016)으로 막습니다 |
+| RDS | 공인 IP가 없고(`publicly_accessible = false`) 인터넷 경로가 없는 database 서브넷에 있으며, EKS 노드 보안 그룹의 5432만 받습니다. IP를 더해 여는 방식이 아니라, 클러스터 안의 파드를 거쳐 접속합니다 |
+| 정적 앱 S3 버킷 | 퍼블릭 접근을 막고, 버킷 정책으로 VPC 엔드포인트를 거친 읽기만 허용합니다. Jenkins는 IAM 키로 올립니다 |
+| SSAFY EC2 SSH(22) | SSAFY가 지급한 서버의 기본 설정(ufw 22 허용)을 그대로 씁니다. 키 파일로만 접속합니다 |
