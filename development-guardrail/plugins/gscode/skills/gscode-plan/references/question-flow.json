@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "note": "gscode-plan 대화형 기획의 기본 질문 순서와 문구. Agent는 이 문구를 기본값으로 쓰고, 요청 주제가 다르면 선택지 문구를 요청 업무에 맞게 바꿀 수 있지만 field와 value 체계는 유지한다. value는 PLAN 초안과 contracts/planning-ui.md 필드에 기록하는 값이며 사용자에게 보여주지 않는다. when이 맞지 않거나 field가 이미 기록된 질문(요청에서 알 수 있는 값, 앞선 답에서 따라 나온 값)은 묻지 않는다. option.implies는 그 선택에서 따라 나오는 값으로, 묻지 않고 기록한다('+값'은 목록에 추가). other는 직접 입력을 기록하는 방법이다. autoDecide는 묻지 않고 AI가 정하는 값이다. preview 단계는 HTML 화면 미리보기 한 장(scripts/preview.ps1)을 만들거나 같은 파일을 갱신한다. createFixes는 프로젝트 생성 요청이 입력값 검증에서 거절됐을 때만 쓰는 보완 질문이다(references/create-validation.md). 기획 질문 순서(steps)에는 들어가지 않는다.",
+  "version": 2,
+  "note": "gscode-plan 대화형 기획의 기본 질문 순서와 문구. Agent는 질문 제목·설명·선택지(라벨, 설명, 개수, 순서)를 이 파일 그대로 쓴다. 선택지를 새로 만들거나 빼거나 합치지 않는다. 요청 주제가 영업 실적이 아닐 때만 라벨 문구를 그 업무에 맞게 바꿀 수 있고, 개수·순서·value는 유지한다. value는 PLAN 초안과 development-guardrail/tests/gscode-plan/contracts/planning-ui.md 필드에 기록하는 값이며 사용자에게 보여주지 않는다. when이 맞지 않거나 field가 이미 기록된 질문(요청에서 알 수 있는 값, 앞선 답에서 따라 나온 값)은 묻지 않는다. option.implies는 그 선택에서 따라 나오는 값으로, 묻지 않고 기록한다('+값'은 목록에 추가). other는 직접 입력을 기록하는 방법이다. preview 단계는 HTML 화면 미리보기 한 장(scripts/preview.ps1)을 만들거나 같은 파일을 갱신한다. autoDecide는 묻지 않고 AI가 규칙대로 정하는 값이다(요청에서 알 수 있으면 그 값이 먼저). data_sources는 요청에서 짐작한 자료를 확인하는 질문이라 dynamicOptions처럼 제목의 자료 문구만 채운다. createFixes는 프로젝트 생성 요청이 입력값 검증에서 거절됐을 때만 쓰는 보완 질문이다(references/create-validation.md). 기획 질문 순서(steps)에는 들어가지 않는다. control 질문(진행 결정)에 직접 입력이 오면 그 뜻이 선택지 중 하나로 분명할 때만 그 선택지로 기록하고, 아니면 controlUnclear로 다시 묻는다. 그 밖의 질문에 직접 입력한 내용은 그 글 그대로 값으로 기록한다.",
   "stages": [
     {
       "id": "similar",
@@ -40,34 +40,17 @@
     "dataWriteNeeded": "자료를 입력하거나 고치려면 수정 권한도 따로 확인해야 해요.",
     "dataLookup": {
       "found": "회사 자료 중 '{names}' 자료를 후보로 찾았어요. 실제 연결은 사용 권한을 확인한 뒤에 해요.",
-      "approved": "회사 자료 중 '{names}' 자료를 쓸 수 있는 것으로 확인했어요.",
       "none": "요청하신 회사 자료를 목록에서 찾지 못했어요. 어떤 자료를 쓸지는 회사 확인을 거쳐 정해요.",
       "forbidden": "지금은 회사 자료 목록을 볼 권한이 없어서, 사용 권한 확인이 필요해요.",
       "unavailable": "회사 자료 목록은 지금 확인하지 못해서, 사용 권한은 나중에 다시 확인해요."
     },
     "sampleDataDeferred": "회사 자료는 사용 권한이 확인된 뒤에 연결하고, 그 전까지는 샘플 자료로 만들어요.",
-    "creationCheckNeeded": "프로젝트를 지금 만들 수 있는지는 회사 확인이 필요해요.",
     "platformChecks": "프로젝트를 만들 때 필요한 회사 확인은 GSCode가 따로 챙겨요.",
     "create": {
-      "creating": {
-        "title": "프로젝트를 만드는 중이에요",
-        "body": "회사 개발 플랫폼이 요청을 받았어요. 개발 공간은 아직 준비 중이에요.",
-        "next": "사내 메일로 GitLab 초대가 갔어요. 메일에서 초대를 수락해 주세요. 준비가 끝나면 그 개발 공간에서 바로 이어서 개발할 수 있어요."
-      },
-      "ready": {
-        "title": "프로젝트가 준비됐어요",
-        "body": "회사 개발 플랫폼에서 개발 공간을 준비했어요.",
-        "next": "사내 메일로 온 GitLab 초대를 수락해 주세요. 수락하신 뒤 \"개발 시작해 줘\"라고 말씀해 주세요."
-      },
       "failed": {
         "title": "프로젝트를 만들지 못했어요",
         "body": "회사 개발 플랫폼에서 생성이 실패했어요. 같은 요청을 다시 보내거나 다른 방법으로 만들지 않고, 플랫폼 담당자 확인이 필요해요.",
         "next": "실패 내용은 담당자에게 전달할 수 있게 정리해 두었어요."
-      },
-      "statusUnknown": {
-        "title": "준비 상태를 확인하지 못했어요",
-        "body": "만들기 요청은 들어갔지만 지금 상태를 불러오지 못했어요. 중복으로 만들어지지 않도록 다시 요청하지 않을게요.",
-        "next": "사내 메일로 GitLab 초대가 오면 수락해 주세요. 잠시 뒤 \"상태 확인해 줘\"라고 말씀하셔도 돼요."
       },
       "stopped": {
         "title": "프로젝트를 아직 만들지 못했어요",
@@ -75,19 +58,57 @@
         "next": "확인되면 \"프로젝트 만들어 줘\"라고 말씀해 주세요. 기획은 처음부터 다시 하지 않아요."
       },
       "declined": {
-        "title": "기획서만 저장했어요",
-        "body": "프로젝트는 아직 만들지 않았어요.",
+        "title": "프로젝트는 만들지 않았어요",
+        "body": "바뀐 내용은 기획서에 남겨 두었어요.",
         "next": "만들 준비가 되면 \"프로젝트 만들어 줘\"라고 말씀해 주세요."
       },
       "stopReasons": {
         "name_rule_unconfirmed": "앱 이름에 쓸 수 있는 글자 규칙을 회사 플랫폼에 확인해야 해요.",
-        "plan_rule_unconfirmed": "기획서를 보내는 방식을 회사 플랫폼에 확인해야 해요.",
+        "platform_owned": "앱 기본 틀 설정을 회사 플랫폼에 확인해야 해요.",
+        "project_limit": "이미 만든 프로젝트가 5개라 더 만들 수 없어요. 쓰지 않는 프로젝트를 정리한 뒤 다시 말씀해 주세요.",
+        "auth": "회사 플랫폼 연결이 끊겼어요. 다시 로그인한 뒤 말씀해 주세요.",
+        "platform_error": "회사 개발 플랫폼에서 저장소를 만들지 못했어요. 만들어진 것은 없어서 잠시 뒤 다시 요청할 수 있어요.",
+        "address_unavailable": "쓸 수 있는 서비스 주소를 찾지 못했어요. 회사 플랫폼 담당자 확인이 필요해요.",
         "too_many_attempts": "여러 번 고쳐 보냈지만 받지 않아서, 회사 플랫폼 담당자 확인이 필요해요.",
-        "default": "회사 플랫폼 담당자 확인이 필요해요.",
-        "visibility_rejected": "전체 공개로 만드는 설정을 회사 플랫폼에 확인해야 해요."
+        "default": "회사 플랫폼 담당자 확인이 필요해요."
+      },
+      "requestUnknown": {
+        "title": "요청이 전달됐는지 확인하지 못했어요",
+        "body": "회사 개발 플랫폼의 응답을 받지 못했어요. 중복으로 만들어지지 않도록 같은 요청을 다시 보내지 않았어요.",
+        "next": "잠시 뒤 \"상태 확인해 줘\"라고 말씀해 주세요. 담당자가 요청 여부를 확인할 수 있게 정리해 두었어요."
+      },
+      "creating": {
+        "title": "프로젝트를 만드는 중이에요",
+        "body": "회사 개발 플랫폼이 요청을 받았어요. 개발 공간은 아직 준비 중이에요.",
+        "next": "회사 이메일로 GitLab 초대 메일이 오면 수락해 주세요. 수락하셨다면 알려주세요."
+      },
+      "created": {
+        "title": "프로젝트가 생성됐어요!",
+        "body": "회사 이메일로 발송된 GitLab 초대 메일을 확인하고 초대를 수락해 주세요.",
+        "next": "수락하셨다면 알려주세요. 이어서 개발을 진행할게요."
+      },
+      "inviteNotYet": {
+        "title": "아직 프로젝트에 들어갈 수 없어요",
+        "body": "GitLab 초대가 아직 수락되지 않은 것 같아요. 회사 이메일의 초대 메일에서 수락해 주세요.",
+        "next": "수락하셨다면 다시 알려주세요."
+      },
+      "inviteAccepted": {
+        "title": "프로젝트에 들어갈 수 있어요",
+        "body": "초대 수락을 확인했어요.",
+        "next": "이어서 개발을 진행할게요."
       }
     },
-    "gitlabInvite": "사내 메일로 GitLab 초대가 갔어요. 메일에서 초대를 수락해 주세요."
+    "textChoiceHint": {
+      "single": "번호로 답해 주세요. 목록에 없으면 원하는 내용을 그대로 적어 주세요.",
+      "multi": "번호로 답해 주세요. 여러 개면 \"1, 3\"처럼 적고, 목록에 없으면 원하는 내용을 그대로 적어 주세요."
+    },
+    "previewFile": {
+      "created": "화면 미리보기 파일을 만들었어요. 아래 파일을 웹 브라우저로 열어 확인해 주세요. 수치는 모두 샘플이에요.",
+      "updated": "같은 미리보기 파일을 새로 고쳐 두었어요. 열어 둔 화면을 새로 고침해 주세요."
+    },
+    "appVisibilityFixed": "완성된 앱은 로그인한 사내 직원 모두가 쓸 수 있게 배포돼요.",
+    "dataConnectPending": "회사 자료는 사용 권한이 확인된 뒤에 연결해요. 그 전까지 어떻게 개발할지는 회사 플랫폼 확인을 따라요.",
+    "controlUnclear": "입력하신 내용을 선택지 중 어느 것으로 볼지 확실하지 않아요. 번호나 선택지로 한 번 더 골라 주세요."
   },
   "steps": [
     {
@@ -124,33 +145,8 @@
           "value": "extend",
           "description": "기존 앱에 기능을 더할 수 있는지 담당 부서 확인이 필요합니다."
         }
-      ]
-    },
-    {
-      "type": "question",
-      "id": "similar_retry",
-      "stage": "similar",
-      "field": "similar_check",
-      "when": {
-        "fact": "similar_apps",
-        "equals": "unavailable"
-      },
-      "title": "비슷한 앱이 있는지 지금은 확인하지 못했어요. 어떻게 할까요?",
-      "explain": "회사 앱 목록을 잠시 불러오지 못했어요. 확인하지 못한 상태는 기획서에 '확인 미완료'로 남깁니다.",
-      "header": "기존 앱",
-      "multiSelect": false,
-      "options": [
-        {
-          "label": "다시 확인하기",
-          "value": "retry",
-          "description": "앱 목록을 한 번 더 불러옵니다."
-        },
-        {
-          "label": "새 앱 기획 계속하기",
-          "value": "continue",
-          "description": "확인 미완료로 기록하고 다음 단계로 넘어갑니다."
-        }
-      ]
+      ],
+      "control": true
     },
     {
       "type": "preview",
@@ -249,7 +245,7 @@
         "reinterpret": true
       },
       "afterAnswer": {
-        "lookup": "search_data_sources",
+        "lookup": "list_data_sources",
         "when": {
           "field": "data_sources_requested",
           "includes": "internal"
@@ -267,7 +263,7 @@
           "description": "자료 연결 없이 샘플 숫자로 화면만 만듭니다."
         }
       ],
-      "guessNote": "자료 종류(internal·file·public_api), 업무 주제(data_subject: sales·contracts·targets·customers·other), 외부 자료(public_subject: economy·market·weather·public_stats·other)를 요청에서 함께 짐작해 한 문장으로 묻는다. 예: '사내 매출 데이터를', '사내 매출 데이터에 날씨 공공 데이터를 함께', '가지고 있는 엑셀 자료를'. 직접 입력이면 그 내용으로 다시 해석하고, 그래도 모호하면 fallback으로 묻는다.",
+      "guessNote": "자료 종류(internal·file·public_api), 업무 주제(data_subject: sales·contracts·targets·customers), 외부 자료(public_subject: economy·market·weather·public_stats)를 요청에서 함께 짐작해 한 문장으로 묻는다. 예: '사내 매출 데이터를', '사내 매출 데이터에 날씨 공공 데이터를 함께', '가지고 있는 엑셀 자료를'. 직접 입력이면 그 내용으로 다시 해석하고, 그래도 모호하면 fallback으로 묻는다.",
       "fallback": {
         "when": "요청만으로 자료를 짐작할 수 없을 때만",
         "title": "어떤 자료를 사용할까요?",
@@ -384,12 +380,8 @@
       "id": "plan_confirm",
       "stage": "review",
       "field": "plan_confirmed",
-      "when": {
-        "fact": "platform_ready",
-        "equals": true
-      },
       "title": "이 내용으로 확정하고 프로젝트를 만들까요?",
-      "explain": "아래 내용이 맞으면 기획서를 저장하고 바로 회사 개발 플랫폼에 프로젝트 생성을 요청해요. '자동'이라고 표시된 값도 바꿀 수 있어요.",
+      "explain": "아래 내용이 맞으면 기획서를 저장하고 바로 회사 개발 플랫폼에 프로젝트 생성을 요청해요. '자동'이라고 표시된 값도 바꿀 수 있어요. 만들 수 있는지는 회사 플랫폼이 마지막으로 확인해요.",
       "header": "확정·만들기",
       "multiSelect": false,
       "options": [
@@ -414,7 +406,8 @@
             "creation_approved": "declined"
           }
         }
-      ]
+      ],
+      "control": true
     },
     {
       "type": "question",
@@ -451,10 +444,7 @@
           "description": "앱 이름을 다시 정합니다."
         }
       ],
-      "other": {
-        "value": "auto_value",
-        "noteField": "revise_note"
-      }
+      "control": true
     }
   ],
   "resets": {
@@ -493,9 +483,6 @@
       "explain": "회사 플랫폼이 지금 이름을 받지 않았어요. 다른 기획 내용은 그대로 두고 이름만 바꿔요.",
       "header": "앱 이름",
       "multiSelect": false,
-      "other": {
-        "value": "custom"
-      },
       "options": [
         {
           "label": "{suggested_name}",
@@ -529,21 +516,37 @@
           "value": "declined",
           "description": "기획서만 남기고 나중에 만듭니다."
         }
-      ]
+      ],
+      "control": true
     }
   ],
+  "createRequest": {
+    "note": "실제 배포 플랫폼 create_project 계약(S15P31A406 develop cd0ae80, development-guardrail/tests/gscode-plan/contracts/mcp-tools.md). 공개 범위·기획서 본문·멱등 키 필드는 없다(보내면 스키마 오류). 값은 지어내지 않고 플랫폼 도구로 정한다.",
+    "required": [
+      "name",
+      "domain",
+      "type",
+      "category",
+      "templateId"
+    ],
+    "optional": [
+      "description",
+      "dataSourceIds"
+    ],
+    "typeByTemplate": {
+      "frontend": "STATIC_WEBSITE",
+      "fullstack": "FE_BE"
+    },
+    "domainRule": "^[a-z][a-z0-9-]{1,28}[a-z0-9]$, www·api·auth·admin·mcp·dev 제외. check_project_name으로 확인한 사용 가능 값만 보낸다.",
+    "descriptionMax": 2000
+  },
   "autoDecide": {
-    "note": "묻지 않고 AI가 정하는 값. PLAN에 값과 근거를 '자동'으로 기록하고, 확정 요약표에 '자동'으로 표시한다. 사용자가 고칠 부분에서 직접 입력하면 그 값으로 바꾼다. 리셋된 뒤에는 다시 계산한다.",
+    "note": "묻지 않고 AI가 정하는 값. 요청에서 알 수 있으면 그 값을 쓰고(요청에서 확인), 아니면 아래 규칙으로 정한다. PLAN에 값과 근거를 '자동'으로 기록하고, 확정 요약표에 '자동'으로 표시한다. 사용자가 고칠 부분에서 직접 입력하면 그 값으로 바꾼다. 리셋된 뒤에는 다시 계산한다.",
     "fields": [
       {
         "field": "data_scope_requested",
         "value": "all_departments",
         "rule": "항상 전체 공개(전체 부서). 묻지 않는다. 요청 범위일 뿐 실제 접근 권한이 아니다."
-      },
-      {
-        "field": "visibility",
-        "value": "{company_wide}",
-        "rule": "앱 공개 범위는 항상 전체 공개. 실제 값은 배포 플랫폼 계약의 전체 공개 값을 쓴다."
       },
       {
         "field": "edit_who",
@@ -560,7 +563,7 @@
       },
       {
         "field": "target_source",
-        "rule": "달성률이 필요할 때만. 사내 자료 목록에 목표 자료가 있으면 company(data_subject에 +targets), 없으면 app_input(입력 질문에서 '목표치 입력'을 미리 고름). 사용자가 엑셀로 있다고 하면 file(source_roles=fill_gap)."
+        "rule": "달성률이 필요할 때만. list_data_sources 결과에 목표 자료가 있으면 company(data_subject에 +targets), 없으면 app_input(입력 질문에서 '목표치 입력'을 미리 고름). 사용자가 엑셀로 있다고 하면 file(source_roles=fill_gap)."
       },
       {
         "field": "metrics",

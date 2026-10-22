@@ -1,0 +1,6 @@
+interface:
+  display_name: "GSCode 기획"
+  short_description: "선택형 질문으로 업무 앱·대시보드를 기획하고 PLAN을 정리합니다"
+  default_prompt: "$gscode-plan 으로 영업 실적을 한눈에 보는 대시보드를 기획하고 싶어요."
+policy:
+  allow_implicit_invocation: true

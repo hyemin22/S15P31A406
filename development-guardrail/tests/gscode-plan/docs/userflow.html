@@ -222,7 +222,7 @@ tr:last-child td { border-bottom: 0; }
           <line class="e" x1="450" y1="132" x2="450" y2="168" marker-end="url(#arw)"/>
           <rect class="auto" x="330" y="168" width="240" height="44" rx="6"/>
           <text class="t1" x="450" y="186" text-anchor="middle">비슷한 사내 앱 조회</text>
-          <text class="t2" x="450" y="203" text-anchor="middle">search_similar_apps</text>
+          <text class="t2" x="450" y="203" text-anchor="middle">list_projects</text>
           <line class="e" x1="450" y1="212" x2="450" y2="232" marker-end="url(#arw)"/>
           <polygon class="dia" points="450,232 520,262 450,292 380,262"/>
           <text class="t1" x="450" y="266" text-anchor="middle">조회 결과</text>
@@ -231,12 +231,10 @@ tr:last-child td { border-bottom: 0; }
           <line class="e" x1="380" y1="262" x2="230" y2="262" marker-end="url(#arw)"/>
           <text class="elab" x="305" y="254" text-anchor="middle">조회 장애·권한 없음</text>
           <rect class="q" x="30" y="236" width="200" height="52" rx="8"/>
-          <text class="t1" x="130" y="258" text-anchor="middle">지금 확인 못 했어요</text>
-          <text class="t2" x="130" y="276" text-anchor="middle">similar_retry</text>
-          <path class="e loop" d="M130,236 V190 H330" marker-end="url(#arw)"/>
-          <text class="elab" x="142" y="183">다시 확인하기</text>
+          <text class="t1" x="130" y="258" text-anchor="middle">묻지 않고 계속</text>
+          <text class="t2" x="130" y="276" text-anchor="middle">검토 미완료로 기록</text>
           <path class="e" d="M130,288 V372 H446" marker-end="url(#arw)"/>
-          <text class="elab strong" x="142" y="322">새 앱 기획 계속</text>
+          <text class="elab strong" x="142" y="322">새 앱으로 기획</text>
           <text class="note" x="142" y="337">PLAN에 ‘검토 미완료’ 기록</text>
 
           <!-- right: 유사 앱 있음 -->
@@ -299,7 +297,7 @@ tr:last-child td { border-bottom: 0; }
           <text class="elab" x="700" y="626" text-anchor="middle">회사 내부 자료로 확인되면 즉시</text>
           <rect class="auto" x="910" y="612" width="160" height="62" rx="6"/>
           <text class="t1" x="990" y="630" text-anchor="middle" style="font-size:12px">사내 자료 목록 조회</text>
-          <text class="t2" x="990" y="646" text-anchor="middle">search_data_sources</text>
+          <text class="t2" x="990" y="646" text-anchor="middle">list_data_sources</text>
           <text class="note" x="990" y="663" text-anchor="middle">후보·0건·권한 없음·실패 구분</text>
           <line class="e" x1="450" y1="672" x2="450" y2="700" marker-end="url(#arw)"/>
           <rect class="grp" x="330" y="700" width="240" height="76" rx="8"/>
@@ -316,8 +314,8 @@ tr:last-child td { border-bottom: 0; }
 
           <!-- ===== 5 기획 확정과 생성 승인 ===== -->
           <rect class="auto" x="330" y="820" width="240" height="44" rx="6"/>
-          <text class="t1" x="450" y="838" text-anchor="middle">앱 구성 판단 · 정책 조회</text>
-          <text class="t2" x="450" y="855" text-anchor="middle">frontend|fullstack → get_rules</text>
+          <text class="t1" x="450" y="838" text-anchor="middle">앱 구성 판단 · 생성 값 준비</text>
+          <text class="t2" x="450" y="855" text-anchor="middle">list_templates · check_project_name</text>
           <line class="e" x1="450" y1="864" x2="450" y2="890" marker-end="url(#arw)"/>
           <rect class="q" x="330" y="890" width="240" height="52" rx="8"/>
           <text class="t1" x="450" y="912" text-anchor="middle">앱 이름을 무엇으로 할까요?</text>
@@ -325,8 +323,8 @@ tr:last-child td { border-bottom: 0; }
           <line class="e" x1="450" y1="942" x2="450" y2="970" marker-end="url(#arw)"/>
           <polygon class="dia" points="450,970 530,1004 450,1038 370,1004"/>
           <text class="t1" x="450" y="1008" text-anchor="middle">생성 조건 충족?</text>
-          <text class="note" x="546" y="988">정책 조회 성공 · 실재 template_id</text>
-          <text class="note" x="546" y="1004">자료 접근 승인 또는 샘플 자료 개발 허용</text>
+          <text class="note" x="546" y="988">템플릿 번호 · 사용 가능한 주소 확보</text>
+          <text class="note" x="546" y="1004">자료 미승인·조회 실패는 막지 않음</text>
           <text class="note" x="546" y="1020">필수 선택 완료</text>
           <line class="e" x1="370" y1="1004" x2="230" y2="1004" marker-end="url(#arw)"/>
           <text class="elab" x="300" y="996" text-anchor="middle">미충족·확인 불가</text>
@@ -382,25 +380,25 @@ tr:last-child td { border-bottom: 0; }
           <text class="note" x="765" y="1240" text-anchor="middle">새 키로 보냄 · 보완 포함 최대 3회</text>
           <line class="e" x1="450" y1="1230" x2="450" y2="1262" marker-end="url(#arw)"/>
           <rect class="auto" x="330" y="1262" width="240" height="44" rx="6"/>
-          <text class="t1" x="450" y="1280" text-anchor="middle">생성 상태 확인 · 1회</text>
-          <text class="t2" x="450" y="1297" text-anchor="middle">get_project_creation_status</text>
-          <text class="note" x="586" y="1280">반복 조회하지 않음.</text>
+          <text class="t1" x="450" y="1280" text-anchor="middle">저장소 주소 확인 · 1회</text>
+          <text class="t2" x="450" y="1297" text-anchor="middle">get_project</text>
+          <text class="note" x="586" y="1280">주소가 없을 때만 다시 읽음.</text>
           <text class="note" x="586" y="1295">초대 메일은 생성 호출 때 발송</text>
           <line class="e" x1="330" y1="1284" x2="230" y2="1284" marker-end="url(#arw)"/>
-          <text class="elab strong" x="280" y="1276" text-anchor="middle">FAILED</text>
+          <text class="elab strong" x="280" y="1276" text-anchor="middle">생성 실패</text>
           <rect class="stop" x="30" y="1262" width="200" height="44" rx="12"/>
           <text class="t1" x="130" y="1280" text-anchor="middle" style="font-size:12px">실패 사유 안내</text>
           <text class="note" x="130" y="1296" text-anchor="middle">재생성·GitLab 직접 생성 안 함</text>
           <line class="e" x1="450" y1="1306" x2="450" y2="1344" marker-end="url(#arw)"/>
-          <text class="elab strong" x="460" y="1330">READY · CREATING</text>
+          <text class="elab strong" x="460" y="1330">생성됨 · 만드는 중</text>
           <rect class="ok" x="330" y="1344" width="240" height="64" rx="14"/>
           <text class="t1" x="450" y="1366" text-anchor="middle">GitLab 초대 수락 안내</text>
-          <text class="note" x="450" y="1383" text-anchor="middle">READY: 준비됐어요, 메일의 초대를 수락</text>
-          <text class="note" x="450" y="1398" text-anchor="middle">CREATING: 만드는 중, 초대 오면 수락</text>
+          <text class="note" x="450" y="1383" text-anchor="middle">생성됨: 회사 메일의 초대를 수락</text>
+          <text class="note" x="450" y="1398" text-anchor="middle">만드는 중: 초대 오면 수락</text>
           <line class="e" x1="450" y1="1408" x2="450" y2="1436" marker-end="url(#arw)"/>
           <rect class="start" x="330" y="1436" width="240" height="40" rx="20"/>
-          <text class="start-t" x="450" y="1461" text-anchor="middle">사내 메일에서 초대 수락</text>
-          <text class="note" x="586" y="1452">수락 후 저장소 접근,</text>
+          <text class="start-t" x="450" y="1461" text-anchor="middle">회사 메일에서 초대 수락</text>
+          <text class="note" x="586" y="1452">수락 확인(git ls-remote) 후</text>
           <text class="note" x="586" y="1467">개발 단계로 넘어감</text>
         </svg>
       </div>
