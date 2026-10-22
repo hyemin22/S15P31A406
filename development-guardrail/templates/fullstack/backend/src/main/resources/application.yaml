@@ -10,5 +10,11 @@ management:
   endpoints:
     web:
       exposure:
-        # 배포 환경의 헬스체크가 /actuator/health를 확인합니다.
-        include: health
+        # 운영 관리 헬스체크가 /actuator/health를, Prometheus가 /actuator/prometheus를 부릅니다.
+        # 두 경로를 지우거나 바꾸지 않습니다(가드레일 규칙 G-06).
+        include: health,prometheus
+  endpoint:
+    health:
+      # 헬스체크 응답에는 상태(UP/DOWN)만 담습니다.
+      show-details: never
+      show-components: never

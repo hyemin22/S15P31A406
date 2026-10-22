@@ -276,7 +276,7 @@ flowchart LR
   ## 반드시 지킬 것
   - 템플릿의 폴더 구조와 공통 컴포넌트를 유지한다.
   - 비밀번호·API 키·토큰을 코드에 쓰지 않는다. 환경 변수를 쓴다.
-  - /health 헬스체크 주소를 유지한다.
+  - 백엔드가 있는 앱은 /actuator/health 헬스체크 주소와 /actuator/prometheus 지표 주소를 유지한다.
   - gscode.yaml 의 resources 한도를 지우지 않는다.
   - 개인정보는 마스킹해서 표시한다.
 
