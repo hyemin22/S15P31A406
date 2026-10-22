@@ -24,10 +24,24 @@ class LifecycleActionService(
     fun stop(
         projectId: Long,
         reason: String,
+    ): OperationStartedResponse = start(projectId, Operation.STOP, reason)
+
+    /**
+     * 중지된 앱의 재시작을 시작합니다(OPS-07, 기능 명세서 9.3.10).
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null)
+
+    private fun start(
+        projectId: Long,
+        operation: Operation,
+        reason: String?,
     ): OperationStartedResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
-        return when (val result = operationStarter.start(projectId, Operation.STOP, admin.id, reason)) {
-            is StartResult.Started -> OperationStartedResponse(projectId, Operation.STOP, result.eventId, result.startedAt)
+        return when (val result = operationStarter.start(projectId, operation, admin.id, reason)) {
+            is StartResult.Started -> OperationStartedResponse(projectId, operation, result.eventId, result.startedAt)
             is StartResult.Busy, is StartResult.NotStartable -> throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
             StartResult.NotFound -> throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         }

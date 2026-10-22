@@ -22,7 +22,7 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 
 /**
- * 정리 API(LC-01 정리 현황, OPS-11 처리 이력, OPS-06 수동 중지)를 실제 PostgreSQL과 플랫폼 JWT로 검증합니다.
+ * 정리 API(LC-01 정리 현황, OPS-11 처리 이력, OPS-06 수동 중지, OPS-07 재시작)를 실제 PostgreSQL과 플랫폼 JWT로 검증합니다.
  * 판정은 실제 오늘(KST)로 하므로 데이터는 오늘을 기준으로 상대 날짜로 넣습니다.
  */
 class LifecycleApiTests : OpsIntegrationTest() {
@@ -280,6 +280,68 @@ class LifecycleApiTests : OpsIntegrationTest() {
             val appId = insertApp(status = "OPERATING")
             mockMvc
                 .post("/api/v1/services/$appId/stop") { stopBody(reviewerId, "사유") }
+                .andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                }
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
+        }
+    }
+
+    @Nested
+    inner class Restart {
+        @Test
+        fun `관리자가 중지된 앱을 재시작하면 202로 시작을 알리고 시작 기록을 남긴다`() {
+            val appId = insertApp(status = "STOPPED")
+
+            mockMvc
+                .post("/api/v1/services/$appId/restart") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    status { isAccepted() }
+                    jsonPath("$.data.projectId") { value(appId) }
+                    jsonPath("$.data.operation") { value("RESTART") }
+                    jsonPath("$.data.status") { value("IN_PROGRESS") }
+                    jsonPath("$.data.eventId") { exists() }
+                    jsonPath("$.data.startedAt") { exists() }
+                }
+            assertEquals(
+                "RESTART_STARTED" to adminId,
+                jdbcTemplate.queryForObject(
+                    "SELECT event_type::text, actor_id FROM lifecycle_event WHERE app_id = ?",
+                    { rs, _ -> rs.getString(1) to rs.getLong(2) },
+                    appId,
+                ),
+            )
+        }
+
+        @Test
+        fun `중지 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01이다`() {
+            val operating = insertApp(status = "OPERATING")
+            val archived = insertApp(status = "ARCHIVED")
+            val running = insertApp(status = "STOPPED")
+            insertEvent(running, "RESTART_STARTED", today, actorId = adminId)
+
+            for (appId in listOf(operating, archived, running)) {
+                mockMvc
+                    .post("/api/v1/services/$appId/restart") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                    .andExpect {
+                        status { isConflict() }
+                        jsonPath("$.error.code") { value("ERR-SVC-01") }
+                    }
+            }
+        }
+
+        @Test
+        fun `앱이 없으면 404, 승인자는 403이다`() {
+            mockMvc
+                .post("/api/v1/services/999/restart") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    status { isNotFound() }
+                    jsonPath("$.error.code") { value("ERR-PROJ-01") }
+                }
+            val appId = insertApp(status = "STOPPED")
+            mockMvc
+                .post("/api/v1/services/$appId/restart") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
                 .andExpect {
                     status { isForbidden() }
                     jsonPath("$.error.code") { value("ERR-COMMON-03") }
