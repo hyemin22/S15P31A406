@@ -91,14 +91,33 @@ class AppRuntimeRepository(
     }
 
     /**
-     * 회수했던 데이터 권한을 다시 부여한 것으로 기록한다. 비어 있는 `granted_at`만 지금 시각으로 채운다(9.3.10).
+     * 회수했던 데이터 권한을 다시 부여한 것으로 기록한다(9.3.10). 가장 최근 승인된 공개 요청의 데이터 소스 중 `granted_at`이 빈 것만 지금 시각으로 채운다.
+     *
+     * `granted_at`이 비어 있는 행에는 중지 때 회수한 것과, 공개 승인 전이라 아직 권한을 받지 않은 것(등록만 한 데이터 소스)이 섞여 있다.
+     * 배포 플랫폼은 공개 승인 때 앱의 데이터 소스를 승인된 요청의 것과 같게 맞추고 권한을 주므로, 승인된 요청에 든 것만 회수됐던 권한이다.
+     * 공개 승인을 받은 적이 없는 앱은 다시 부여할 권한이 없다.
      *
      * @param appId 앱 ID
      */
     fun grantDataAccess(appId: Long) {
         jdbcClient
-            .sql("UPDATE app_data_source SET granted_at = now() WHERE app_id = :appId AND granted_at IS NULL")
-            .param("appId", appId)
+            .sql(
+                """
+                UPDATE app_data_source SET granted_at = now()
+                WHERE app_id = :appId
+                  AND granted_at IS NULL
+                  AND data_source_id IN (
+                    SELECT prds.data_source_id
+                    FROM publish_request_data_source prds
+                    WHERE prds.publish_request_id = (
+                      SELECT publish_request_id FROM publish_request
+                      WHERE app_id = :appId AND status = 'APPROVED'
+                      ORDER BY publish_request_id DESC
+                      LIMIT 1
+                    )
+                  )
+                """.trimIndent(),
+            ).param("appId", appId)
             .update()
     }
 

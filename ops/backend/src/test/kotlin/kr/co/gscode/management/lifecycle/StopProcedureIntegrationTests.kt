@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -62,6 +63,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     @Autowired
     lateinit var entityManager: EntityManager
+
+    @Autowired
+    lateinit var transactionTemplate: TransactionTemplate
 
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
@@ -218,7 +222,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Retry {
         @Test
-        fun `실행 정지가 실패하면 작업을 열어 둔 채 기다리고 새 리더가 백업을 다시 만들지 않고 마친다`() {
+        fun `실행 정지가 실패하면 작업을 열어 둔 채 기다리고 새 리더가 사전 점검·백업을 다시 하지 않고 마친다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
             failing += "execution PROD false"
             stop(appId)
@@ -229,6 +233,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             executor().poll()
 
             assertEquals(1, backup.created)
+            assertEquals(1, calls.count { it.startsWith("precheck") })
+            assertEquals(1, calls.count { it.startsWith("backup") })
             assertEquals(AppStatus.STOPPED, status(appId))
             assertEquals(Event("STOPPED", adminId, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
         }
@@ -314,7 +320,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             deployment.serving[stopped] = mapOf(AppEnv.DEV to ServingMode.STOPPED_NOTICE, AppEnv.PROD to ServingMode.NORMAL)
             deployment.serving[operating] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
 
-            ServingReconciler({ true }, deployment, appRuntimeRepository).check()
+            reconciler().check()
 
             assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
         }
@@ -324,7 +330,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             val restarting = insertApp(status = AppStatus.STOPPED, prod = true)
             operationStarter.start(restarting, Operation.RESTART, adminId, null)
             deployment.serving[restarting] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            val reconciler = ServingReconciler({ true }, deployment, appRuntimeRepository)
+            val reconciler = reconciler()
             reconciler.check()
             val later = insertApp(status = AppStatus.STOPPED, prod = true)
             deployment.serving[later] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
@@ -333,11 +339,29 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(emptyList<String>(), calls)
         }
+
+        @Test
+        fun `대상 목록을 읽은 뒤 재시작이 시작된 앱은 서빙을 되돌리지 않는다`() {
+            val first = insertApp(status = AppStatus.STOPPED, prod = true)
+            val restarting = insertApp(status = AppStatus.STOPPED, prod = true)
+            deployment.serving[first] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
+            deployment.serving[restarting] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
+            // 첫 앱을 확인하는 사이 관리자가 두 번째 앱의 재시작을 시작했고, 재시작이 서빙을 재개했다.
+            deployment.onServingOf[first] = { operationStarter.start(restarting, Operation.RESTART, adminId, null) }
+
+            reconciler().check()
+
+            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(restarting)?.operation)
+        }
     }
 
     /** 배포 플랫폼 가짜. 호출을 "종류 대상 값" 문자열로 [calls]에 남긴다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
         val serving = mutableMapOf<Long, Map<AppEnv, ServingMode>>()
+
+        /** 서빙 상태를 조회할 때 한 번 실행할 일(앱 ID별). 조회하는 사이에 일어난 일을 흉내 낸다. */
+        val onServingOf = mutableMapOf<Long, () -> Unit>()
 
         override fun rejectReview(
             projectId: Long,
@@ -362,7 +386,10 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             env: AppEnv,
         ) = record("delete $env")
 
-        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = serving[projectId].orEmpty()
+        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> {
+            onServingOf.remove(projectId)?.invoke()
+            return serving[projectId].orEmpty()
+        }
     }
 
     /** 백업 가짜. 같은 작업(시작 기록)이면 처음 만든 키를 돌려주고, 새로 만든 횟수를 [created]로 센다. */
@@ -398,6 +425,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         val detail: String? = null,
         val backupKey: String? = null,
     )
+
+    private fun reconciler() = ServingReconciler({ true }, deployment, appRuntimeRepository, lifecycleStateRepository, transactionTemplate)
 
     private fun executor() =
         OperationExecutor(

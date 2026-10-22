@@ -149,6 +149,19 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `page가 아주 커도 OFFSET이 넘치지 않고 빈 페이지를 준다`() {
+            insertApp(status = "STOPPED")
+
+            mockMvc
+                .get("/api/v1/admin/services/lifecycle?stage=STOPPED&page=${Int.MAX_VALUE}&size=100") {
+                    header(HttpHeaders.AUTHORIZATION, bearer(adminId))
+                }.andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.length()") { value(0) }
+                }
+        }
+
+        @Test
         fun `정리 단계가 아닌 값이면 400이다`() {
             for (stage in listOf("ACTIVE", "UNKNOWN")) {
                 mockMvc

@@ -172,28 +172,56 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `배포가 없는 앱은 런타임 제어 없이 권한만 다시 부여하고 DEVELOPING이 된다`() {
-            val appId = insertApp()
+        fun `배포가 없는 앱은 런타임 제어 없이 DEVELOPING이 되고, 공개 승인 전이라 권한을 부여하지 않는다`() {
+            val appId = insertApp(approved = false)
 
             restart(appId)
 
             assertEquals(emptyList<String>(), calls)
             assertEquals(AppStatus.DEVELOPING, status(appId))
-            assertTrue(hasGrantedAccess(appId))
+            assertFalse(hasGrantedAccess(appId))
+        }
+
+        @Test
+        fun `가장 최근 승인된 공개 요청의 데이터 소스만 다시 부여하고 등록만 한 데이터 소스는 두지 않는다`() {
+            val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
+            val unapproved = insertDataSource(appId)
+
+            restart(appId)
+
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(1, grantedCount(appId))
+            assertNull(
+                jdbcTemplate.queryForObject(
+                    "SELECT granted_at FROM app_data_source WHERE app_id = ? AND data_source_id = ?",
+                    java.time.OffsetDateTime::class.java,
+                    appId,
+                    unapproved,
+                ),
+            )
         }
     }
 
-    /** 실패하면 실행을 다시 멈추고 서빙은 중지 안내 화면으로 두어 STOPPED를 유지한다. 실패 설명은 단계별 고정 문구다. */
+    /** 실패하면 어느 단계든 중지 안내 화면·실행 정지·권한 회수로 되돌려 STOPPED를 유지한다. 실패 설명은 단계별 고정 문구다. */
     @Nested
     inner class Fail {
         @Test
-        fun `일부 환경만 실행이 재개되고 실패하면 모두 다시 멈춘다`() {
+        fun `일부 환경만 실행이 재개되고 실패하면 모두 되돌린다`() {
             val appId = insertApp(dev = true, prod = true)
             failing += "execution PROD true"
 
             restart(appId)
 
-            assertEquals(listOf("execution DEV true", "execution DEV false", "execution PROD false"), calls)
+            assertEquals(
+                listOf(
+                    "execution DEV true",
+                    "serving DEV STOPPED_NOTICE",
+                    "serving PROD STOPPED_NOTICE",
+                    "execution DEV false",
+                    "execution PROD false",
+                ),
+                calls,
+            )
             assertFailed(appId, "RESUME_EXECUTION", "배포 플랫폼에 실행 재개를 요청하지 못했습니다")
         }
 
@@ -205,8 +233,26 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             setHealth(appId, AppEnv.PROD, "UNHEALTHY")
             pollAfter(Duration.ofSeconds(20))
 
-            assertEquals(listOf("execution PROD true", "execution PROD false"), calls)
+            assertEquals(listOf("execution PROD true", "serving PROD STOPPED_NOTICE", "execution PROD false"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
+        fun `서빙 재개·권한 재부여 뒤 처음 단계부터 다시 실행해 기한을 넘기면 서빙과 권한까지 되돌린다`() {
+            val appId = insertApp(prod = true)
+            // 서빙 재개와 권한 재부여까지 끝난 재시작이 10분 전에 시작됐고, 리더가 바뀌어 처음 단계부터 다시 실행한다.
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event (app_id, event_type, actor_id, created_at) VALUES (?, 'RESTART_STARTED', ?, now() - interval '10 minutes')",
+                appId,
+                adminId,
+            )
+            jdbcTemplate.update("UPDATE app_data_source SET granted_at = now() WHERE app_id = ?", appId)
+
+            executor.poll()
+
+            assertEquals(listOf("execution PROD true", "serving PROD STOPPED_NOTICE", "execution PROD false"), calls)
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertFalse(hasGrantedAccess(appId))
         }
 
         @Test
@@ -434,11 +480,12 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             role,
         )
 
-    /** 중지된 앱을 만들고, 중지 때 회수된(`granted_at`이 빈) 데이터 권한 하나를 연결한다. */
+    /** 중지된 앱을 만들고, 중지 때 회수된(`granted_at`이 빈) 데이터 권한 하나를 연결한다. [approved]면 그 데이터 소스로 승인된 공개 요청을 남긴다. */
     private fun insertApp(
         type: String = "FE_BE",
         dev: Boolean = false,
         prod: Boolean = false,
+        approved: Boolean = true,
     ): Long {
         appSeq += 1
         val name = "app-$appSeq"
@@ -454,13 +501,42 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 if (dev) "img:dev" else null,
                 if (prod) "img:prod" else null,
             )
+        val dataSourceId = insertDataSource(appId)
+        if (approved) {
+            val requestId =
+                insertReturningId(
+                    "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status) " +
+                        "VALUES (?, ?, 'img', '변경', 'APPROVED') RETURNING publish_request_id",
+                    appId,
+                    ownerId,
+                )
+            jdbcTemplate.update(
+                "INSERT INTO publish_request_data_source (publish_request_id, data_source_id) VALUES (?, ?)",
+                requestId,
+                dataSourceId,
+            )
+        }
+        return appId
+    }
+
+    /** 데이터 소스를 만들어 권한이 없는(`granted_at`이 빈) 상태로 앱에 연결한다. 중지 때 회수됐거나 공개 승인 전인 상태다. */
+    private fun insertDataSource(appId: Long): Long {
         val dataSourceId =
             insertReturningId(
                 "INSERT INTO data_source (target, permission, display_name) " +
                     "VALUES ('ATHENA_TABLE', ARRAY['READ']::data_source_permission[], ?) RETURNING data_source_id",
-                "ATHENA_TABLE-$appId",
+                "ATHENA_TABLE-$appId-${System.nanoTime()}",
             )
         jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id, granted_at) VALUES (?, ?, NULL)", appId, dataSourceId)
-        return appId
+        return dataSourceId
     }
+
+    private fun grantedCount(appId: Long): Int =
+        checkNotNull(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM app_data_source WHERE app_id = ? AND granted_at IS NOT NULL",
+                Int::class.java,
+                appId,
+            ),
+        )
 }

@@ -52,7 +52,7 @@ class LifecycleQueryService(
             )
         }
         val today = LocalDate.now(clock)
-        val states = lifecycleStateRepository.findByStage(stage, today, (page - 1) * size, size)
+        val states = lifecycleStateRepository.findByStage(stage, today, (page - 1).toLong() * size, size)
         val apps = appRuntimeRepository.findSummaries(states.map { it.appId }).associateBy { it.runtime.appId }
         val actors =
             memberRepository
