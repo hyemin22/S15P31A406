@@ -149,7 +149,7 @@ echo "플랫폼 Application: $($K -n argocd get application gscode-platform -o j
 
 ALB=
 for _ in $(seq 1 60); do
-  ALB=$($K -n envoy-gateway-system get ingress gscode-gateway -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null)
+  ALB=$($K -n envoy-gateway-system get ingress gscode-gateway -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)
   [ -n "$ALB" ] && break
   sleep 5
 done

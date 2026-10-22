@@ -4,6 +4,7 @@ apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:
   name: gscode
+  namespace: gscode-gateway
 spec:
   provider:
     type: Kubernetes
