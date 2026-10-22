@@ -2,28 +2,28 @@
 
 `gscode-plan`이 사용자의 생성 승인 뒤 `create_project`를 호출하고, 플랫폼이 입력값 검증에서 요청을 거절했을 때 따르는 규칙이다. 배포 플랫폼은 `create_project` 입력을 Spring Validation으로 검증한다고 확인됐지만, **오류 응답 형식은 아직 계약되지 않았다**(PROVISIONAL, 확인 목록은 `contracts/create-project-validation.md`). 아래에 적은 응답 모양은 처리 설계를 위한 후보일 뿐 실제 API 규격이 아니다.
 
-구현 기준: `mock/create-validation.mjs`(오류 해석·필드별 처리 결정), `mock/plan-conversation.mjs`의 `runCreation`(보완·재승인·재요청·상태 조회), 질문과 문구는 `question-flow.json`의 `createFixes`, `messages.create`.
+질문과 문구는 `question-flow.json`의 `createFixes`, `messages.create`를 쓴다.
 
 ## 1. `create_project` 입력 (contracts/mcp-tools.md 3.5)
 
 | 입력 | 값을 정하는 쪽 | 승인 범위 | 호출 전 확인 |
 | --- | --- | --- | --- |
 | `name` | 사용자(앱 이름, 한국어 허용) | 포함 | 비어 있지 않음, 한 줄 |
-| `visibility` | 사용자가 플랫폼 허용값 중에서 고름 | 포함 | 서버가 준 허용값 중 하나 |
+| `visibility` | 고정(전체 공개, 묻지 않음) | 제외(고정값) | 계약상 전체 공개 값 |
 | `plan` | 사용자가 확정한 기획(PLAN 본문) | 포함(업무 결정 전체) | 기획 확정 완료, 생성 기록은 넣지 않음 |
 | `project_type` | AI 판단(`frontend`/`fullstack`) | **앱 구성의 의미만** 포함, 표기는 기술 사항 | 3절 판단 근거가 PLAN에 있음 |
 | `template_id` | 플랫폼 | 제외 | 서버가 준 값만 |
 | `idempotency_key` | AI | 제외 | 같은 입력 → 같은 키, 다른 입력 → 다른 키 |
 
-생성 승인 조건은 SKILL.md 7절이다. 기획 확정 ≠ 생성 승인 ≠ 실제 자료 접근 승인이며, 사용자가 별도 질문에서 `지금 만들기`를 고르기 전에는 호출하지 않는다.
+생성 승인 조건은 SKILL.md 7절이다. 기획 확정과 생성 승인은 `plan_confirm` 한 질문으로 받고, 실제 자료 접근 승인과는 별개다. 사용자가 `이대로 만들기`를 고르기 전에는 호출하지 않는다.
 
 ## 2. 승인 범위
 
-생성 승인을 받을 때 그 순간의 **승인 범위**를 기록한다: 앱 이름, 공개 범위, 앱 구성(의미), 자료 연결 계획(승인됨/샘플 자료로 먼저), 기획의 업무 결정 전체. 매번 `create_project`를 보내기 직전에 현재 값과 비교한다.
+생성 승인을 받을 때 그 순간의 **승인 범위**를 기록한다: 앱 이름, 앱 구성(의미), 자료 연결 계획(승인됨/샘플 자료로 먼저), 기획의 업무 결정 전체. 매번 `create_project`를 보내기 직전에 현재 값과 비교한다.
 
 - 같으면 그대로 보낸다. 기술 사항(키 형식, 템플릿, 앱 구성 표기)만 바뀐 것은 범위 안이다.
 - 다르면 보내지 않고 `create_reapproval`로 **바뀐 것만** 보여 주며 다시 승인받는다. 거절하면 만들지 않고 바뀐 내용은 기획서에 남긴다.
-- 보완 질문에 사용자가 직접 답했더라도(예: 공개 범위를 다시 고름) 승인 범위가 바뀌었으면 재승인을 받는다. 보완 답이 곧 생성 승인은 아니다.
+- 보완 질문에 사용자가 직접 답했더라도(예: 앱 이름을 다시 고름) 승인 범위가 바뀌었으면 재승인을 받는다. 보완 답이 곧 생성 승인은 아니다.
 
 ## 3. 거절 응답 해석 (후보 형식, 확정 아님)
 
@@ -31,7 +31,7 @@
 
 | 후보 | 모양 | 비고 |
 | --- | --- | --- |
-| A | `error.details[]`: `field`, `constraint`, (선택) `allowed_values`, `max`, `pattern`, `format` | Mock 기본값 |
+| A | `error.details[]`: `field`, `constraint`, (선택) `allowed_values`, `max`, `pattern`, `format` | 기본 후보 |
 | B | 최상위 `errors[]`: `field`, `code`, `defaultMessage`, `rejectedValue` | Spring BindingResult와 비슷한 모양, 필드명이 camelCase일 수 있음 |
 
 - 필드명은 계약 입력 이름과 그 camelCase 표기만 대응한다(`projectType` → `project_type` 등). 모르는 필드는 추측해 맞추지 않는다.
@@ -51,8 +51,7 @@
 | `project_type` | 대응표 미확정 | 멈춤 | 없음 | - |
 | `name` | 비어 있음, 길이 | 조건에 맞는 이름 두 개를 추천 | `fix_name` | 예 |
 | `name` | 형식(글자 규칙) | 멈춤. 한국어 이름을 임의로 영문 변환하지 않는다 | 없음 | - |
-| `visibility` | 허용되지 않은 값 + 허용값과 그 쉬운 이름을 알 때 | 허용값 중에서 다시 고르게 한다 | `fix_visibility` | 예 |
-| `visibility` | 허용값을 모름 | 멈춤 | 없음 | - |
+| `visibility` | 모든 문제 | 멈춤. 전체 공개는 고정값이라 고르게 하지 않는다 | 없음 | - |
 | `plan` | 모든 문제 | 멈춤. 승인된 기획을 몰래 줄이거나 고치지 않는다 | 없음 | - |
 | `template_id` | 모든 문제 | 멈춤(플랫폼 소유 값) | 없음 | - |
 | 그 밖 | 계약에 없는 필드 | 멈춤 | 없음 | - |
@@ -70,9 +69,9 @@
 
 ## 6. 접수 뒤 상태
 
-- `CREATING`은 요청 접수일 뿐이다. `get_project_creation_status`를 최대 3번 조회한다.
-- `READY`이고 실제 `repo_url`이 있을 때만 준비됐다고 말한다. Mock 주소(`*.example.invalid`)는 Clone하지 않는다.
-- `FAILED`, 상태 조회 실패, 조회 횟수를 넘긴 `CREATING`: 다시 만들지 않는다. GitLab에 직접 저장소를 만들어 우회하지 않는다.
+- `CREATING`은 요청 접수일 뿐이다. `get_project_creation_status`는 **한 번만** 조회한다.
+- `READY`이고 실제 `repo_url`이 있을 때만 준비됐다고 말한다. `READY`와 `CREATING` 모두 사내 메일로 온 GitLab 초대를 수락하라고 안내한다. 이 Skill은 Clone하지 않는다.
+- `FAILED`, 상태 조회 실패: 다시 만들지 않는다. GitLab에 직접 저장소를 만들어 우회하지 않는다.
 - `IDEMPOTENCY_CONFLICT`, `FORBIDDEN`, `UNAVAILABLE` 같은 검증 외 오류는 보완 대상이 아니다. 멈추고 알린다.
 
 ## 7. 사용자에게 하는 말
@@ -83,6 +82,5 @@
 | --- | --- |
 | 기술 보완만 했음 | 따로 말하지 않는다(결과 메시지만) |
 | 이름이 길거나 비어 있음 | "회사 플랫폼이 지금 이름을 받지 않았어요." + 이름 추천 질문 |
-| 공개 범위가 허용되지 않음 | "고르신 공개 범위를 회사 플랫폼이 지금은 받지 않아요." + 다시 고르기 |
 | 재승인 | "처음 승인하신 내용에서 아래만 바뀌었어요." + 바뀐 항목만 |
 | 멈춤 | "회사 플랫폼이 요청 내용 일부를 받지 않았어요. 기획 내용은 그대로 두었어요." + 쉬운 이유 한 줄 |
