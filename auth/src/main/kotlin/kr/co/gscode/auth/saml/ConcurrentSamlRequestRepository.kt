@@ -6,6 +6,7 @@ import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import org.springframework.security.saml2.provider.service.authentication.AbstractSaml2AuthenticationRequest
 import org.springframework.security.saml2.provider.service.web.HttpSessionSaml2AuthenticationRequestRepository
 import java.io.Serializable
+import java.time.Duration
 import java.time.Instant
 
 /** RelayState마다 요청을 보관해 다른 탭의 인증 요청을 덮어쓰지 않습니다. */
@@ -45,7 +46,7 @@ class ConcurrentSamlRequestRepository(
                     .AppAccessFailure(429)
             }
             entries[requireNotNull(authenticationRequest.relayState)] =
-                Pending(authenticationRequest, appState, Instant.now().plusSeconds(300))
+                Pending(authenticationRequest, appState, Instant.now().plus(PENDING_TTL))
             session.setAttribute(KEY, entries)
         }
     }
@@ -99,6 +100,8 @@ class ConcurrentSamlRequestRepository(
     }
 
     companion object {
+        /** ForceAuthn으로 Azure에서 암호·MFA를 다시 입력하는 시간까지 기다립니다. HTTP 세션 타임아웃(10분)과 맞춥니다. */
+        private val PENDING_TTL: Duration = Duration.ofMinutes(10)
         private const val KEY = "gscode.saml.requests"
         private const val CLAIMED = "gscode.saml.claimed"
         const val APP_STATE = "gscode.saml.app-state"

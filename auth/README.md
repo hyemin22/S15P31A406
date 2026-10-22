@@ -119,10 +119,13 @@ HTTPS는 ALB/Nginx에서 종료하고 앱 포트는 프록시에서만 접근하
   ACS URL은 HTTPS의 /api/v1/auth/sso/acs입니다. Azure AD Reply URL에 같은 주소를 등록합니다.
 - 사용자 속성: AUTH_SAML_SUBJECT_ATTRIBUTE, AUTH_SAML_NAME_ATTRIBUTE, AUTH_SAML_EMAIL_ATTRIBUTE,
   AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE를 사측 속성 이름에 맞춥니다. 고유 subject를 사용하며 이름·이메일로 기존 회원을 연결하지 않습니다.
+- AUTH_SAML_FORCE_AUTHN(기본 true)은 SAML 요청에 ForceAuthn을 넣어 로그인할 때마다 Azure AD가 계정을 다시 확인하게 합니다.
+  플랫폼에서 로그아웃해도 Azure AD 세션은 남으므로, 끄면 다시 로그인할 때 직전 계정으로 바로 통과합니다.
 - Azure AD 메타데이터는 시작할 때 읽습니다. 검증 인증서 교체 시 설정 갱신과 재시작이 필요합니다.
 - 현재 AuthnRequest 서명과 Assertion 암호화용 SP 키는 구성하지 않습니다. 사측에서 요구하면 별도 설정을 추가해야 합니다.
 - HTTPS 종료 프록시를 쓴다면 신뢰할 프록시와 외부 주소 설정을 확인합니다. 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
-- SAML 요청 연결용 JSESSIONID는 모든 환경에서 SameSite=None; Secure; HttpOnly, 타임아웃 5분입니다.
+- SAML 요청 연결용 JSESSIONID는 모든 환경에서 SameSite=None; Secure; HttpOnly, 타임아웃 10분입니다.
+  ForceAuthn으로 Azure AD에서 암호·MFA를 다시 입력하는 시간을 고려해, 진행 중인 SAML 요청과 앱 로그인 흐름도 10분 보관합니다.
   Azure AD의 cross-site POST에서 필요한 쿠키이며, 리프레시 쿠키와 목적이 다릅니다.
   로컬 HTTP 설정으로 실제 Azure AD 왕복을 검증하지 말고 HTTPS 테스트 환경을 사용합니다.
 - SAML 요청은 임시 HttpSession에 저장합니다. 현재 단일 인증 인스턴스를 전제로 하며,
@@ -136,6 +139,7 @@ auth_session과 refresh_token 테이블은 추가하지 않습니다. 기존 설
 Redis 세션은 절대 만료에 맞춰 자동 삭제되며 과거 토큰 이력을 저장하지 않습니다.
 
 이 서버의 로그아웃은 플랫폼 세션만 폐기합니다. Azure AD SLO는 아직 구현하지 않았습니다.
+대신 SAML 요청의 ForceAuthn으로, 로그아웃한 뒤 다시 로그인할 때 Azure AD가 계정을 다시 확인합니다(S15P31A406-187).
 배포·운영 API 모듈의 인증 연결, 즉시 폐기 전파, 역할·소유권 검사, 동적 CORS 앱 등록은 후속 작업입니다.
 각 서비스가 서명만 검증하면 이 서버에서의 즉시 폐기 검사를 공유하지 못하므로 전체 플랫폼 로그아웃 완료로 간주하지 않습니다.
 DB·Redis 장애 시 인증·갱신을 우회 허용하지 않습니다. 갱신·로그아웃 저장소 오류는 503이며 실패한 로그아웃을 성공으로 표시하지 않습니다.
