@@ -3,6 +3,7 @@ package kr.co.gscode.management
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.management.global.auth.TestMetricsTargetsTokens
 import kr.co.gscode.management.global.leader.LeaderElection
+import kr.co.gscode.management.metrics.FakePrometheus
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -31,7 +32,10 @@ abstract class OpsIntegrationTest {
     }
 
     companion object {
-        /** 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT와 지표 수집 토큰을 검증하게 합니다. */
+        /**
+         * 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT와 지표 수집 토큰을 검증하게 합니다.
+         * 성능 지표는 가짜 Prometheus([FakePrometheus])에서 조회합니다.
+         */
         @JvmStatic
         @DynamicPropertySource
         fun platformJwt(registry: DynamicPropertyRegistry) {
@@ -39,6 +43,7 @@ abstract class OpsIntegrationTest {
             registry.add("gscode.auth.jwt.audience") { TestPlatformJwts.AUDIENCE }
             registry.add("gscode.auth.jwt.public-key-location") { TestPlatformJwts.publicKeyLocation }
             registry.add("gscode.metrics.targets-token") { TestMetricsTargetsTokens.registered }
+            registry.add("gscode.prometheus.url") { FakePrometheus.url }
         }
     }
 }

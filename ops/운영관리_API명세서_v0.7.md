@@ -51,7 +51,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-10 | 앱 상세 | GET | `/api/v1/admin/services/{projectId}` | 관리자, 승인자 | 9.1.3 | 신규 |
 | OPS-11 | 처리 이력 | GET | `/api/v1/admin/services/{projectId}/events?page=&size=` | 관리자, 승인자 | 9.1.3 | 신규 |
 | OPS-02 | 헬스 조회 | GET | `/api/v1/services/{projectId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
-| OPS-03 | CPU·메모리 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 컨테이너 앱만 |
+| OPS-03 | 성능 지표 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 백엔드가 있는 앱만 |
 | OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
 | OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | ClickHouse |
 | OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
@@ -196,17 +196,24 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포 직후 첫 검사(최대 30초) 전이면 `STARTING`이고 시각 값은 모두 `null`입니다.
 - 오류: 회원을 알 수 없으면 401 `ERR-COMMON-02`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
 
-### OPS-03 CPU·메모리
+### OPS-03 성능 지표
 
-`GET /api/v1/services/{projectId}/metrics?env=PROD&range=24h` · 컨테이너 앱(`FE_ONLY`·`FE_BE`·`FE_BE_DB`)만. `env` 필수(`DEV`·`PROD`), `range`는 `1h`·`24h`·`7d`(기본 `24h`, 점 간격 1분·5분·30분).
+`GET /api/v1/services/{projectId}/metrics?env=PROD&range=24h` · 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만. `env` 필수(`DEV`·`PROD`), `range`는 `1h`·`24h`·`7d`(기본 `24h`, 점 간격 1분·5분·30분).
 
 ```json
-{ "data": { "env": "PROD", "range": "24h", "limits": { "cpuMillicores": 500, "memoryMiB": 512 },
-  "points": [ { "at": "2026-10-19T13:55:00+09:00", "cpuMillicores": 455, "memoryMiB": 394 }, { "at": "2026-10-19T14:00:00+09:00", "cpuMillicores": null, "memoryMiB": null } ] } }
+{ "data": { "env": "PROD", "range": "24h", "limits": null,
+  "points": [ { "at": "2026-10-19T13:55:00+09:00", "requestsPerSecond": 12.4, "avgResponseMs": 85.3, "cpuMillicores": 610, "memoryMiB": 700 },
+              { "at": "2026-10-19T14:00:00+09:00", "requestsPerSecond": null, "avgResponseMs": null, "cpuMillicores": null, "memoryMiB": null } ],
+  "pods": [ { "pod": "sales-7d9f-abc", "points": [ { "at": "2026-10-19T13:55:00+09:00", "requestsPerSecond": 6.1, "avgResponseMs": 80.2, "cpuMillicores": 300, "memoryMiB": 350 } ] } ] } }
 ```
 
-- 데이터 없는 구간은 `null`. `STOPPED` 이후는 과거 구간만 있고 `limits`는 `null`.
-- 오류: 정적 앱·앱에 없는 환경·허용값 밖 400 `ERR-COMMON-01`, Prometheus 실패 502 `ERR-COMMON-07`.
+- 지표는 Prometheus가 앱 주소에서 수집한 Spring Boot 기본 지표입니다(질의는 기능 명세 9.1.6).
+- `pods`는 pod별 값(pod 이름 순)이고, `points`는 pod 값을 더한 앱 합계입니다. 앱 합계의 `avgResponseMs`는 전체 요청 기준(응답 시간 합 ÷ 요청 수 합)입니다. 지표에 pod 태그가 없는 앱이면 `pod`가 `null`인 항목 하나입니다.
+- `requestsPerSecond`(TPS)와 `avgResponseMs`(평균 응답 시간)는 `/actuator` 요청을 뺍니다. 요청이 없으면 `avgResponseMs`는 `null`입니다.
+- `cpuMillicores`는 CPU 사용량(millicore), `memoryMiB`는 JVM 메모리 사용량입니다.
+- 데이터 없는 구간은 `null`. `STOPPED` 이후는 과거 구간만 있습니다.
+- `limits`(`{ cpuMillicores, memoryMiB }`)는 pod 하나의 상한이라 `pods`의 값과 비교합니다. 배포 플랫폼에서 상한을 받을 방법이 정해지기 전까지 `null`입니다.
+- 오류: 백엔드가 없는 앱·배포가 없는 환경·허용값 밖 400 `ERR-COMMON-01`, Prometheus 실패 502 `ERR-COMMON-07`.
 
 ### OPS-04 오류
 
@@ -396,7 +403,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 | 코드 | HTTP | 쓰는 경우 | 팀 명세 대비 |
 | --- | --- | --- | --- |
-| `ERR-COMMON-01` | 400 | 필수 값 누락, 형식 오류, 허용값 밖 쿼리, 담당 변경 대상 오류, 정적 앱의 CPU·메모리 조회 | 같음 |
+| `ERR-COMMON-01` | 400 | 필수 값 누락, 형식 오류, 허용값 밖 쿼리, 담당 변경 대상 오류, 백엔드가 없는 앱의 성능 지표 조회 | 같음 |
 | `ERR-COMMON-02` | 401 | 미로그인, 토큰 확인 불가 | 같음 |
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
@@ -462,7 +469,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | ID | 현재 팀 명세 | 반영할 내용 |
 | --- | --- | --- |
 | OPS-01 | `GET /admin/services?status&ownerId&page&size` | 필터 추가(`type`·`reviewing`·`inactive`·`health`·`department`·`keyword`), `sort` |
-| OPS-03·04·05 | `?range` | `env` 추가. OPS-03은 컨테이너 앱만(정적 앱 400) |
+| OPS-03·04·05 | `?range` | `env` 추가. OPS-03은 백엔드가 있는 앱만(그 외 400) |
 | OPS-06 | `POST /services/{projectId}/stop`, "서비스 DB를 S3에 백업" | 본문 `reason` 필수, 앱 타입에 따라 백업(데이터 없는 타입은 생략), 응답 202 |
 | OPS-07 | `POST /services/{projectId}/restart` | 응답 202 |
 | LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·보관·폐기 단계 포함) |
