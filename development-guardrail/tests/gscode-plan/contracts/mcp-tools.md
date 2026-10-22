@@ -84,6 +84,6 @@
 1. 운영·개발 MCP 주소 확정(현재 운영 기본값만 있고 개발 서버 없음).
 2. `search_similar_projects`·`search_data_catalog`·`get_clone_info` 구현 여부(지금은 `list_projects`, `list_data_sources`, `get_project`로 대신).
 3. 데이터 소스 권한: `create_project`의 `dataSourceIds`로 연결하면 곧 사용 허가인지, 승인 절차가 따로 있는지. 스킬은 지금 이 값을 보내지 않고 PLAN에 후보만 적는다.
-4. 회사 개발 규칙 조회 도구 계획.
+4. 회사 개발 규칙 조회 도구 계획. → API 명세 RULE-01(`get_rules`)·RULE-02(`get_rule`)와 규칙 파일(`development-guardrail/policies/`)은 S15P31A406-170에서 정했고, 구현은 S15P31A406-169에서 한다. 구현되기 전까지 스킬은 이 도구를 부르지 않는다.
 5. `api-spec.md:189`의 예약어 설명(`-dev`로 끝남)과 코드(`dev` 단어 하나만 예약)의 차이.
 6. 생성 응답을 받지 못했을 때 접수 여부를 확인하는 공식 방법(지금은 `list_projects`로 주소를 찾아 확인).

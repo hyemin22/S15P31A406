@@ -236,6 +236,37 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | 플러그인 패키지 파일을 내려받는다. |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
+| RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 현재 개발 규칙(G-01~)의 목록과 요약, 규칙 묶음 버전을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
+| RULE-02 | 개발 규칙 상세 | GET | `/api/v1/rules/{ruleId}?policySetVersion={}` | 로그인 | 필수 | `get_rule` | 규칙 하나의 원문, 지키는 예시와 어기는 예시, 고치는 방법을 조회한다. |
+
+#### 개발 규칙 조회 구현 계약 (S15P31A406-170)
+
+규칙의 원본은 가드레일 저장소의 `development-guardrail/policies/`입니다. 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다. 배포 백엔드가 원본을 어디에 올려 두고 읽는지(S3 등)와 새 규칙 묶음을 적용하는 방법은 구현(S15P31A406-169)에서 정하며, 이 계약은 저장 위치와 관계없이 같습니다.
+
+- **규칙 묶음 버전 `policySetVersion`**: 중앙에 올린 규칙 묶음의 이름(예: `policy-v1.2`)입니다. RULE-01은 지금 적용 중인 묶음을 돌려주고, RULE-02는 RULE-01이 준 버전으로 조회합니다. 이전 버전도 조회할 수 있어야 하므로 올린 묶음은 지우지 않습니다. 배포를 요청하면 Jenkins도 같은 버전으로 판정합니다.
+- **`projectType`**: `frontend` 또는 `fullstack`입니다. 사용자 저장소의 `gscode.yaml` `type`과 같은 값이라 대문자 열거형 규칙의 예외입니다. 기획 중에는 프로젝트 ID가 없고, 프로젝트를 만든 뒤에도 사용자 저장소에는 `type`만 있으므로 `projectId`는 받지 않습니다. 값이 없거나 다르면 ERR-COMMON-01입니다.
+- **탐지 방법은 주지 않습니다.** 응답에는 규칙 문장, 이유, 예시, 고치는 방법만 담고, 검사가 위반을 찾는 방법(정규식, 검사 대상 파일, 기준값)은 담지 않습니다. 탐지 방법을 알면 AI가 검사를 피하는 코드를 쓸 수 있기 때문입니다.
+- **조회 실패는 빈 목록이 아닙니다.** 규칙 묶음을 읽지 못하면 빈 `rules`를 돌려주지 않고 ERR-RULE-03(503)으로 응답합니다. AI는 이것을 "규칙 없음"으로 해석하지 않고, 사용자에게 규칙을 불러오지 못했다고 알립니다.
+
+RULE-01 응답 (`data`):
+
+| 필드 | 설명 |
+| --- | --- |
+| `policySetId` | 규칙 묶음 이름. 규칙 묶음이 하나뿐이라 `gscode`로 고정 |
+| `policySetVersion` | 지금 적용 중인 규칙 묶음 버전 |
+| `rules[]` | `ruleId`, `ruleVersion`, `title`, `severity`(`BLOCK`/`WARN`/`INFO`), `appTypes[]`, `summary`. `ruleId` 순서로 준다. |
+
+RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `policySetVersion`을 생략하면 지금 적용 중인 버전으로 조회합니다.
+
+| 필드 | 규칙 파일에서 가져오는 곳 |
+| --- | --- |
+| `policySetId`, `policySetVersion` | 조회한 규칙 묶음 |
+| `text` | `## 규칙`, `## 이유` 절 (Markdown) |
+| `examples.valid`, `examples.invalid` | `## 지키는 예시`, `## 어기는 예시` 절 (Markdown) |
+| `remediation.message` | `## 고치는 방법` 절 (Markdown) |
+| `remediation.autoFixAllowed` | 머리말 `auto_fix_allowed`. AI가 사용자에게 묻지 않고 고쳐도 되는지 |
+
+오류: 없는 규칙은 ERR-RULE-01, 없는 규칙 묶음 버전은 ERR-RULE-02, 규칙 묶음을 읽지 못하면 ERR-RULE-03입니다.
 
 ### 배포 요청·CI/CD
 
@@ -408,6 +439,9 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
+| ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 그 규칙 묶음에 없습니다(RULE-02). |
+| ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | policySetVersion에 해당하는 규칙 묶음이 없습니다(RULE-02). |
+| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙 묶음을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |
