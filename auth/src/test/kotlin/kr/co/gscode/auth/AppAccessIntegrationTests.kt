@@ -47,6 +47,15 @@ import kotlin.test.assertTrue
 @AutoConfigureMockMvc
 @Import(AppAccessTestConfiguration::class)
 class AppAccessIntegrationTests {
+    companion object {
+        @JvmStatic
+        @org.springframework.test.context.DynamicPropertySource
+        fun instrumentationProperties(registry: org.springframework.test.context.DynamicPropertyRegistry) {
+            registry.add("auth.app-access.service-tokens.health-check") { InstrumentationTestTokens.health }
+            registry.add("auth.app-access.service-tokens.prometheus") { InstrumentationTestTokens.prometheus }
+        }
+    }
+
     @Autowired lateinit var cache: kr.co.gscode.auth.accesscache.service.AccessCacheService
 
     @Autowired lateinit var sessions: SessionService
@@ -143,6 +152,61 @@ class AppAccessIntegrationTests {
                 .response
         val header = response.getHeaders("Set-Cookie").first { it.startsWith(BrowserCookies.NAME + "=") }
         return Cookie(BrowserCookies.NAME, header.substringAfter('=').substringBefore(';'))
+    }
+
+    @Test
+    fun serviceTokensUseConfiguredSecretsAndRemoveCredentialsOnBothHosts() {
+        for (appHost in listOf(host, "sales.gscode.co.kr")) {
+            for ((path, token) in listOf(
+                "/actuator/health" to InstrumentationTestTokens.health,
+                "/actuator/prometheus" to InstrumentationTestTokens.prometheus,
+            )) {
+                mvc
+                    .get("/internal/v1/app-access/check" + path) {
+                        header("Host", appHost)
+                        header("Authorization", "Bearer " + token)
+                        header("X-GSCode-Member-Id", "999")
+                        cookie(Cookie("__Host-gscode_refresh", "synthetic-refresh"), Cookie("preference", "dark"))
+                    }.andExpect {
+                        status { isOk() }
+                        header {
+                            string("Authorization", "")
+                            string("Cookie", "preference=dark")
+                            string("X-GSCode-Member-Id", "")
+                        }
+                    }
+                mvc
+                    .get("/internal/v1/app-access/check" + path) {
+                        header("Host", appHost)
+                    }.andExpect { status { isUnauthorized() } }
+            }
+        }
+    }
+
+    @Test
+    fun serviceTokensCannotAuthorizeStoppedMissingOrUndeployedApps() {
+        val token = "Bearer " + InstrumentationTestTokens.health
+        mvc
+            .get("/internal/v1/app-access/check/actuator/health") {
+                header("Host", "unknown.gscode.co.kr")
+                header("Authorization", token)
+            }.andExpect { status { isNotFound() } }
+        jdbc.update("UPDATE app SET status = 'STOPPED' WHERE domain = 'sales'")
+        cache.invalidateApps()
+        for (appHost in listOf(host, "sales.gscode.co.kr")) {
+            mvc
+                .get("/internal/v1/app-access/check/actuator/health") {
+                    header("Host", appHost)
+                    header("Authorization", token)
+                }.andExpect { status { isNotFound() } }
+        }
+        jdbc.update("UPDATE app SET status = 'OPERATING', develop_image_name = NULL, deploy_image_name = NULL WHERE domain = 'sales'")
+        cache.invalidateApps()
+        mvc
+            .get("/internal/v1/app-access/check/actuator/health") {
+                header("Host", host)
+                header("Authorization", token)
+            }.andExpect { status { isNotFound() } }
     }
 
     @Test
@@ -461,6 +525,10 @@ class AppAccessIntegrationTests {
 
 @TestConfiguration(proxyBeanMethods = false)
 class AppAccessTestConfiguration {
+    @Bean
+    @org.springframework.context.annotation.Primary
+    fun instrumentationTestSigningKey() = InstrumentationTestTokens.key
+
     @Bean
     @ServiceConnection(name = "redis")
     fun redisContainer() = GenericContainer("redis:7.4-alpine").withExposedPorts(6379)

@@ -445,6 +445,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | 구분 | 메서드 | 경로 | 인증 및 응답 |
 | --- | --- | --- | --- |
 | 브라우저 액세스 발급 | POST | `/api/v1/auth/browser-token` | 중앙 호스트 브라우저 쿠키 + 허용 Origin + X-CSRF-Protection: 1. 기존 액세스 응답과 같은 JSON, 쿠키 회전 없음 |
+| 계측 JWT 발급 | POST | `/api/v1/auth/service-tokens` | 유효한 ADMIN 플랫폼 Bearer 전용. 본문 `{ "purpose": "HEALTH_CHECK" }` (`PROMETHEUS`, `METRICS_TARGETS`도 지원). 201 `{ "data": { "accessToken", "tokenType", "purpose", "audience", "scope", "expiresAt" } }`, no-store. 무인증·계측 JWT 401, 다른 역할 403, 잘못된 본문 400(ERR-COMMON-01). 기본 만료 90일, 최대 365일, 재발급 후 Secret 수동 교체 |
 | 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 등록·배포된 앱 확인 후 탭별 검증 쿠키를 설정하고 중앙 인증으로 이동 |
 | 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용. 세션 없으면 SSO 시작, 있으면 권한 확인 후 일회용 코드로 앱 콜백 이동 |
 | 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
@@ -455,6 +456,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 로그아웃은 중앙 브라우저 세션과 Refresh 세션을 폐기하고 두 중앙 쿠키를 지웁니다. 앱 쿠키가 남아 있어도 연결된 세션이 폐기되어 이후 요청은 거절됩니다.
 - 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다.
 - OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
+- 서비스 호출(S15P31A406-173)은 로그인 쿠키가 없을 때만 인증 서버가 서명한 계측 JWT로 정확한 `GET /actuator/health` 또는 `GET /actuator/prometheus`를 허용합니다. RS256·iss·exp·iat·jti·`token_use=instrumentation`과 용도별 단일 aud·scope·sub, 현재 Secret의 JWT 일치를 함께 검증합니다. 쿼리(빈 쿼리 포함)·다른 경로·메서드·다른 용도 JWT는 401입니다. 개발·공개 주소의 앱 배포 확인(없으면 404)은 유지합니다. Authorization과 GSCode 인증 쿠키를 정리하고 회원 ID는 빈 값으로 덮어씁니다. Bearer 실패는 로그인으로 이동시키지 않습니다. 운영 관리의 `GET /internal/v1/metrics/targets`에는 별도 대상·용도의 JWT를 발급합니다. 클레임 표와 공통 검증 연결은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md), [인증 서버 README](../../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
 - 미인증 문서 GET만 로그인으로 이동합니다. API·변경 요청은 401, 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다.
 - 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
 - 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.

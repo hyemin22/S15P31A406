@@ -65,6 +65,8 @@ class SecurityConfiguration {
                     .hasRole("ADMIN")
                     .requestMatchers(HttpMethod.PATCH, "/api/v1/users/*/role")
                     .hasRole("ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/service-tokens")
+                    .hasRole("ADMIN")
                     .anyRequest()
                     .authenticated()
             }.exceptionHandling {
