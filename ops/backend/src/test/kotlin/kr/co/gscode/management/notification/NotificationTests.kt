@@ -37,10 +37,10 @@ import kotlin.test.assertTrue
 
 // 알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)의 통합 테스트입니다.
 // 외부 채널은 기록용 가짜 채널로, 비동기 실행기는 같은 스레드에서 도는 실행기로 바꿔 결과를 바로 확인합니다.
-// JWT 공개키를 설정하지 않으므로 요청한 회원은 X-Member-Id 헤더로 정합니다(로컬 모드).
+// JWT 공개키를 설정하지 않고 로컬 모드를 명시하므로 요청한 회원은 X-Member-Id 헤더로 정합니다.
 @Testcontainers(disabledWithoutDocker = true)
 @Import(TestcontainersConfiguration::class, NotificationTests.FakeChannelConfiguration::class)
-@SpringBootTest(properties = ["gscode.notification.retry.delay=1ms"])
+@SpringBootTest(properties = ["gscode.notification.retry.delay=1ms", "gscode.auth.local-header-auth=true"])
 @AutoConfigureMockMvc
 class NotificationTests {
     @Autowired
