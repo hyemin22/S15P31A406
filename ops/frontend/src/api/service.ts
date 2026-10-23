@@ -1,5 +1,5 @@
 // 운영 관리 관측 API(OPS-*). 운영 관리 API 명세서가 기준입니다.
-// 오류(OPS-04)와 활용도(OPS-05)는 백엔드 API가 생기면 추가합니다.
+// 활용도(OPS-05)는 백엔드 API가 생기면 추가합니다.
 import { request } from '@/api/client'
 import type {
   AppType,
@@ -215,6 +215,23 @@ export interface ServiceMetrics {
   pods: { pod: string | null; points: MetricsPoint[] }[]
 }
 
+/** 오류 로그의 출처 */
+export type ErrorLogSource = 'FE' | 'BE'
+
+/** OPS-04 오류. 건수와 로그 중 한쪽만 실패하면 실패한 쪽을 비우고 warnings로 알립니다. */
+export interface ServiceErrors {
+  env: Env
+  range: MetricsRange
+  /** 기간 안의 5xx 건수. 백엔드가 없는 앱이거나 건수 조회가 실패하면 null */
+  total5xx: number | null
+  /** 점 간격마다의 5xx 건수(오래된 순). 백엔드가 없는 앱이거나 건수 조회가 실패하면 빈 목록 */
+  points: { at: string; count: number }[]
+  /** 최근 오류 로그(최신순 최대 50건) */
+  recentErrors: { at: string; source: ErrorLogSource; message: string }[]
+  /** 실패한 쪽(5xx 건수·오류 로그)과 안내 */
+  warnings: { source: 'COUNTS' | 'LOGS'; message: string }[]
+}
+
 /** OPS-10 앱 상세 */
 export async function getServiceDetail(projectId: number): Promise<ServiceDetail> {
   const body = await request<{ data: ServiceDetail }>(`/api/v1/admin/services/${projectId}`)
@@ -236,6 +253,19 @@ export async function getServiceMetrics(
   const params = new URLSearchParams({ env, range })
   const body = await request<{ data: ServiceMetrics }>(
     `/api/v1/services/${projectId}/metrics?${params}`,
+  )
+  return body.data
+}
+
+/** OPS-04 오류(5xx 건수 추이와 최근 오류 로그) */
+export async function getServiceErrors(
+  projectId: number,
+  env: Env,
+  range: MetricsRange,
+): Promise<ServiceErrors> {
+  const params = new URLSearchParams({ env, range })
+  const body = await request<{ data: ServiceErrors }>(
+    `/api/v1/services/${projectId}/errors?${params}`,
   )
   return body.data
 }
