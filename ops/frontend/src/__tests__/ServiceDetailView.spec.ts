@@ -8,15 +8,18 @@ import { getLifecycleEvents, stopService, type LifecycleEvent } from '@/api/life
 import type * as serviceApi from '@/api/service'
 import {
   getServiceDetail,
+  getServiceErrors,
   getServiceHealth,
   getServiceMetrics,
   type ServiceDetail,
+  type ServiceErrors,
   type ServiceHealth,
   type ServiceMetrics,
 } from '@/api/service'
 
 vi.mock('@/api/service', () => ({
   getServiceDetail: vi.fn<typeof serviceApi.getServiceDetail>(),
+  getServiceErrors: vi.fn<typeof serviceApi.getServiceErrors>(),
   getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(),
   getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(),
 }))
@@ -123,6 +126,25 @@ const METRICS: ServiceMetrics = {
   ],
 }
 
+const ERRORS: ServiceErrors = {
+  env: 'PROD',
+  range: '24h',
+  total5xx: 1356,
+  points: [
+    { at: '2026-10-19T13:50:00+09:00', count: 12 },
+    { at: '2026-10-19T13:55:00+09:00', count: 42 },
+  ],
+  recentErrors: [
+    {
+      at: '2026-10-19T13:59:52+09:00',
+      source: 'BE',
+      message: 'GET /api/v1/sales upstream timeout',
+    },
+    { at: '2026-10-19T13:58:10+09:00', source: 'FE', message: 'TypeError: data is undefined' },
+  ],
+  warnings: [],
+}
+
 const STARTED: LifecycleEvent = {
   eventId: 1,
   type: 'STOP_STARTED',
@@ -160,6 +182,14 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
   )
 }
 
+/** reka-ui 탭은 마우스를 누를 때(mousedown) 바뀝니다. */
+async function openTab(wrapper: Awaited<ReturnType<typeof mountView>>, name: string) {
+  const trigger = wrapper.findAll('[role="tab"]').find((tab) => tab.text() === name)
+  if (!trigger) throw new Error(`${name} 탭이 없습니다`)
+  await trigger.trigger('mousedown')
+  await flushPromises()
+}
+
 async function openStopDialog() {
   buttonByText('서비스 중지')?.click()
   await flushPromises()
@@ -180,6 +210,7 @@ beforeEach(() => {
   vi.mocked(getServiceDetail).mockResolvedValue(DETAIL)
   vi.mocked(getServiceHealth).mockResolvedValue(HEALTH)
   vi.mocked(getServiceMetrics).mockResolvedValue(METRICS)
+  vi.mocked(getServiceErrors).mockResolvedValue(ERRORS)
   vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
 })
 
@@ -332,6 +363,69 @@ describe('ServiceDetailView 리소스 탭', () => {
 
     expect(wrapper.text()).not.toContain('리소스')
     expect(getServiceMetrics).not.toHaveBeenCalled()
+  })
+})
+
+describe('ServiceDetailView 오류 탭', () => {
+  it('오류 탭을 열면 그때 오류를 불러와 5xx 합계·그래프와 최근 오류 로그를 보여준다', async () => {
+    const wrapper = await mountView()
+    expect(getServiceErrors).not.toHaveBeenCalled()
+
+    await openTab(wrapper, '오류')
+
+    expect(getServiceErrors).toHaveBeenCalledWith(12, 'PROD', '24h')
+    expect(wrapper.text()).toContain('1,356건')
+    expect(wrapper.find('svg[aria-label^="5xx 건수 그래프"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('GET /api/v1/sales upstream timeout')
+    expect(wrapper.text()).toContain('TypeError: data is undefined')
+  })
+
+  it('리소스 탭에서 고른 환경과 기간으로 오류를 불러온다', async () => {
+    const wrapper = await mountView()
+    buttonByText('7일')?.click()
+    buttonByText('DEV')?.click()
+    await flushPromises()
+
+    await openTab(wrapper, '오류')
+
+    expect(getServiceErrors).toHaveBeenLastCalledWith(12, 'DEV', '7d')
+  })
+
+  it('백엔드가 없는 앱은 오류 탭부터 보여주고 5xx 건수는 해당 없음으로 둔다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, type: 'STATIC_WEBSITE' })
+    vi.mocked(getServiceErrors).mockResolvedValue({ ...ERRORS, total5xx: null, points: [] })
+    const wrapper = await mountView()
+
+    expect(getServiceErrors).toHaveBeenCalledWith(12, 'PROD', '24h')
+    expect(wrapper.text()).toContain('해당 없음')
+    expect(wrapper.text()).toContain('TypeError: data is undefined')
+  })
+
+  it('5xx 건수만 실패하면 건수 자리에 안내하고 로그는 보여준다', async () => {
+    vi.mocked(getServiceErrors).mockResolvedValue({
+      ...ERRORS,
+      total5xx: null,
+      points: [],
+      warnings: [{ source: 'COUNTS', message: '5xx 건수를 가져오지 못했습니다.' }],
+    })
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '오류')
+
+    expect(wrapper.text()).toContain('5xx 건수를 가져오지 못했습니다.')
+    expect(wrapper.text()).toContain('GET /api/v1/sales upstream timeout')
+  })
+
+  it('오류 조회가 실패하면(502) 다시 시도 안내와 문의 코드를 보여준다', async () => {
+    vi.mocked(getServiceErrors).mockRejectedValue(
+      new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류', 'trace-9'),
+    )
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '오류')
+
+    expect(wrapper.text()).toContain('잠시 후 다시 시도해 주세요.')
+    expect(wrapper.text()).toContain('trace-9')
   })
 })
 
