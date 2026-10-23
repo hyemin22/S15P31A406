@@ -338,7 +338,7 @@ const history = useLifecycleEvents(computed(() => props.projectId))
 // 상태와 할 수 있는 동작이 바뀌었으므로 상세도 다시 불러옵니다.
 watch(history.inProgress, (now, before) => {
   if (!before || now) return
-  const latest = history.events.value[0]
+  const latest = history.latestOperationEvent.value
   for (const info of Object.values(ACTIONS)) {
     if (info.done && latest?.type === info.done.type) {
       notice.value = { text: info.done.text, failed: false }
@@ -392,12 +392,14 @@ async function submitAction(action: LifecycleAction) {
       error instanceof ApiError ? error.fields.find((f) => f.field === 'reason') : undefined
     if (field) {
       reasonError.value = field.reason
+    } else if (error instanceof ApiError && error.status === 409) {
+      // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 다시 불러옵니다(api.md §3).
+      // 다시 불러오면 버튼(allowedActions)이 사라질 수 있으므로 대화상자를 닫고 안내를 화면 위쪽에 둡니다.
+      dialogAction.value = null
+      notice.value = { text: errorMessage(error, '서비스를 찾을 수 없습니다.'), failed: true }
+      await Promise.all([history.reload(), load()])
     } else {
       actionError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
-      // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 다시 불러옵니다(api.md §3).
-      if (error instanceof ApiError && error.status === 409) {
-        await Promise.all([history.reload(), load()])
-      }
     }
   } finally {
     submitting.value = false

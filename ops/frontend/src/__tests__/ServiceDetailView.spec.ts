@@ -688,3 +688,46 @@ describe('ServiceDetailView 사용 기간 연장', () => {
     expect(document.body.textContent).toContain('현재 상태에서 수행할 수 없는 작업입니다.')
   })
 })
+
+describe('ServiceDetailView 작업 진행 판단과 거절', () => {
+  it('진행 중에 담당 변경 기록이 맨 위에 와도 작업이 끝날 때까지 다시 불러오고 결과를 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('OWNER_CHANGED', 3), event('STOP_STARTED', 2)],
+        page: 1,
+        totalCount: 2,
+      })
+      const wrapper = await mountView()
+      expect(wrapper.text()).toContain('작업 진행 중')
+
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('STOPPED', 4), event('OWNER_CHANGED', 3), event('STOP_STARTED', 2)],
+        page: 1,
+        totalCount: 3,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').text()).toBe('중지를 마쳤습니다.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('다른 작업이 먼저 시작됐으면(409) 대화상자를 닫고 화면 위쪽에 이유를 알린다', async () => {
+    vi.mocked(stopService).mockRejectedValue(
+      new ApiError(409, 'ERR-SVC-01', '현재 상태에서 수행할 수 없는 작업입니다.'),
+    )
+    const wrapper = await mountView()
+    await openStopDialog()
+    await typeReason('사용 부서 요청')
+
+    buttonByText('중지')?.click()
+    await flushPromises()
+
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(wrapper.find('[role="alert"]').text()).toBe('현재 상태에서 수행할 수 없는 작업입니다.')
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
+  })
+})
