@@ -2,6 +2,7 @@ package kr.co.gscode.management.service.controller
 
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import kr.co.gscode.management.app.domain.AppStatus
@@ -14,21 +15,27 @@ import kr.co.gscode.management.global.response.PageResponse
 import kr.co.gscode.management.health.domain.HealthState
 import kr.co.gscode.management.service.domain.ServiceFilter
 import kr.co.gscode.management.service.domain.ServiceSort
+import kr.co.gscode.management.service.dto.ChangeOwnerRequest
+import kr.co.gscode.management.service.dto.ChangeOwnerResponse
 import kr.co.gscode.management.service.dto.ServiceDetailResponse
 import kr.co.gscode.management.service.dto.ServiceListItem
 import kr.co.gscode.management.service.dto.ServiceSummaryResponse
+import kr.co.gscode.management.service.service.ServiceOwnerService
 import kr.co.gscode.management.service.service.ServiceQueryService
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "운영 현황", description = "운영 현황 요약, 앱 목록, 앱 상세")
+@Tag(name = "운영 현황", description = "운영 현황 요약, 앱 목록, 앱 상세, 담당 현업자 변경")
 @RestController
 @RequestMapping("/api/v1/admin/services")
 class ServiceController(
     private val serviceQueryService: ServiceQueryService,
+    private val serviceOwnerService: ServiceOwnerService,
 ) {
     @Operation(
         summary = "OPS-09 운영 현황 요약",
@@ -88,4 +95,17 @@ class ServiceController(
     fun detail(
         @PathVariable projectId: Long,
     ): ApiResponse<ServiceDetailResponse> = ApiResponse(serviceQueryService.detail(projectId))
+
+    @Operation(
+        summary = "OPS-12 담당 현업자 변경",
+        description =
+            "권한: 관리자. 가동 상태(DEVELOPING·OPERATING)이고 진행 중 작업이 없는 앱만 바꿉니다. 배포 플랫폼 PROJ-06으로 담당자를 바꾸고 " +
+                "OWNER_CHANGED를 기록한 뒤 이전·새 담당자에게 알립니다. 없는 회원·퇴사자·지금 담당자는 400 ERR-COMMON-01(fields: ownerId), " +
+                "중지 이후·진행 중 작업은 409 ERR-SVC-01, PROJ-06 실패는 502 ERR-COMMON-07(담당자는 그대로), 앱이 없으면 404 ERR-PROJ-01.",
+    )
+    @PatchMapping("/{projectId}/owner")
+    fun changeOwner(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: ChangeOwnerRequest,
+    ): ApiResponse<ChangeOwnerResponse> = ApiResponse(serviceOwnerService.changeOwner(projectId, checkNotNull(request.ownerId)))
 }
