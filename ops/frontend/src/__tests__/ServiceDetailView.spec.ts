@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client'
 import type * as lifecycleApi from '@/api/lifecycle'
 import {
   archiveService,
+  extendService,
   getLifecycleEvents,
   restartService,
   restoreService,
@@ -38,6 +39,7 @@ vi.mock('@/api/lifecycle', () => ({
   restartService: vi.fn<typeof lifecycleApi.restartService>(),
   archiveService: vi.fn<typeof lifecycleApi.archiveService>(),
   restoreService: vi.fn<typeof lifecycleApi.restoreService>(),
+  extendService: vi.fn<typeof lifecycleApi.extendService>(),
 }))
 
 const DETAIL: ServiceDetail = {
@@ -649,5 +651,40 @@ describe('ServiceDetailView 재시작·보관·복구', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('ServiceDetailView 사용 기간 연장', () => {
+  const EXTENDABLE: ServiceDetail = { ...DETAIL, allowedActions: ['EXTEND', 'STOP'] }
+
+  it('확인을 받고 연장한 뒤 결과를 알리고 상세를 다시 불러온다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(EXTENDABLE)
+    vi.mocked(extendService).mockResolvedValue({
+      projectId: 12,
+      expiresAt: '2027-01-21T15:00:00+09:00',
+    })
+    const wrapper = await mountView()
+    await openDialog('사용 기간 연장')
+
+    expect(document.querySelector('#action-reason')).toBeNull()
+    buttonByText('연장')?.click()
+    await flushPromises()
+
+    expect(extendService).toHaveBeenCalledWith(12)
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="status"]').text()).toBe('사용 기간을 90일 연장했습니다.')
+  })
+
+  it('중지가 이미 시작됐으면(409) 서버 메시지를 보여준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(EXTENDABLE)
+    vi.mocked(extendService).mockRejectedValue(
+      new ApiError(409, 'ERR-SVC-01', '현재 상태에서 수행할 수 없는 작업입니다.'),
+    )
+    await mountView()
+    await openDialog('사용 기간 연장')
+    buttonByText('연장')?.click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('현재 상태에서 수행할 수 없는 작업입니다.')
   })
 })

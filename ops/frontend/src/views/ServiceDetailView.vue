@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { AppType, Env, LifecycleEventType, Operation, OperationStarted } from '@/api/lifecycle'
+import type { AppType, Env, LifecycleEventType, Operation } from '@/api/lifecycle'
 import type {
   AppAction,
   AppStatus,
@@ -22,7 +22,13 @@ import {
   getServiceMetrics,
 } from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
-import { archiveService, restartService, restoreService, stopService } from '@/api/lifecycle'
+import {
+  archiveService,
+  extendService,
+  restartService,
+  restoreService,
+  stopService,
+} from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
   formatDate,
@@ -218,11 +224,12 @@ const lastFailure = computed(() => {
   return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
 })
 
-// 정리 작업(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
-// 중지·보관은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구는 확인만 받습니다.
-type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE'>
+// 정리 작업(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
+// 중지·보관은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구·연장은 확인만 받습니다.
+// 연장은 바로 끝나는 요청(200)이라 결과 기록(done·failed)을 기다리지 않습니다.
+type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'EXTEND'>
 
-const ACTION_ORDER: LifecycleAction[] = ['RESTART', 'RESTORE', 'ARCHIVE', 'STOP']
+const ACTION_ORDER: LifecycleAction[] = ['RESTART', 'RESTORE', 'ARCHIVE', 'EXTEND', 'STOP']
 
 const ACTIONS: Record<
   LifecycleAction,
@@ -236,10 +243,11 @@ const ACTIONS: Record<
     /** 사유 칸 이름. null이면 사유를 받지 않습니다. */
     reasonLabel: string | null
     placeholder: string
-    start: (projectId: number, reason: string) => Promise<OperationStarted>
+    start: (projectId: number, reason: string) => Promise<unknown>
     started: string
-    done: { type: LifecycleEventType; text: string }
-    failed: { type: LifecycleEventType; text: string }
+    /** 비동기 작업(202)의 결과 기록. 바로 끝나는 요청이면 없습니다. */
+    done?: { type: LifecycleEventType; text: string }
+    failed?: { type: LifecycleEventType; text: string }
   }
 > = {
   STOP: {
@@ -298,6 +306,18 @@ const ACTIONS: Record<
     done: { type: 'RESTORED', text: '복구를 마쳤습니다.' },
     failed: { type: 'RESTORE_FAILED', text: '복구하지 못했습니다.' },
   },
+  EXTEND: {
+    button: '사용 기간 연장',
+    title: '사용 기간 연장',
+    submit: '연장',
+    destructive: false,
+    description:
+      '의 사용 기한을 지금부터 90일 뒤로 바꿉니다. 비활성이면 풀리고, 담당자에게 연장 완료 알림이 갑니다.',
+    reasonLabel: null,
+    placeholder: '',
+    start: (projectId) => extendService(projectId),
+    started: '사용 기간을 90일 연장했습니다.',
+  },
 }
 
 const REASON_MAX_LENGTH = 500
@@ -320,8 +340,10 @@ watch(history.inProgress, (now, before) => {
   if (!before || now) return
   const latest = history.events.value[0]
   for (const info of Object.values(ACTIONS)) {
-    if (latest?.type === info.done.type) notice.value = { text: info.done.text, failed: false }
-    if (latest?.type === info.failed.type) {
+    if (info.done && latest?.type === info.done.type) {
+      notice.value = { text: info.done.text, failed: false }
+    }
+    if (info.failed && latest?.type === info.failed.type) {
       notice.value = {
         text: `${info.failed.text} 처리 이력에서 실패 단계를 확인하세요.`,
         failed: true,
@@ -361,7 +383,7 @@ async function submitAction(action: LifecycleAction) {
     await info.start(props.projectId, reason)
     dialogAction.value = null
     notice.value = {
-      text: `${info.started} 진행 상황은 처리 이력에서 확인하세요.`,
+      text: info.done ? `${info.started} 진행 상황은 처리 이력에서 확인하세요.` : info.started,
       failed: false,
     }
     await Promise.all([history.reload(), load()])
