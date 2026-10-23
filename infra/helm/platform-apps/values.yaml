@@ -37,6 +37,12 @@ global:
   deployRepo:
     url: https://lab.ssafy.com/gscode/gscode-deploy-manifests.git
     branch: master
+  # Azure 엔터프라이즈 앱이 보내는 SAML 속성 이름(로컬 .env와 같은 앱). 메타데이터·식별자는 Parameter Store에서 읽습니다.
+  saml:
+    subjectAttribute: subject
+    nameAttribute: displayName
+    emailAttribute: email
+    employeeNumberAttribute: employeeNo
   gitlab:
     baseUrl: https://lab.ssafy.com
     forkNamespace: gscode

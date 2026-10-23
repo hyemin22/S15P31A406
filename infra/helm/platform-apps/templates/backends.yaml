@@ -13,6 +13,10 @@
       "AUTH_SUCCESS_URL" (printf "%s/auth/callback" $portal)
       "AUTH_PUBLIC_ORIGIN" (printf "https://%s" $g.hosts.auth)
       "AUTH_SAML_ACS_URL" (printf "https://%s/api/v1/auth/sso/acs" $g.hosts.auth)
+      "AUTH_SAML_SUBJECT_ATTRIBUTE" $g.saml.subjectAttribute
+      "AUTH_SAML_NAME_ATTRIBUTE" $g.saml.nameAttribute
+      "AUTH_SAML_EMAIL_ATTRIBUTE" $g.saml.emailAttribute
+      "AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE" $g.saml.employeeNumberAttribute
       "AUTH_REDIS_HOST" "redis"
       "AUTH_MCP_ENABLED" "true"
       "MCP_RESOURCE_URL" (printf "%s/mcp" $portal)
