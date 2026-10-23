@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ServiceDetail } from '@/api/service'
-import { getServiceDetail } from '@/api/service'
+import type { AppType, Env, Operation } from '@/api/lifecycle'
+import type {
+  AppStatus,
+  EnvironmentDetail,
+  EnvironmentHealth,
+  Health,
+  LifecycleBox,
+  ServiceDetail,
+  Stage,
+} from '@/api/service'
+import { getServiceDetail, getServiceHealth } from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
 import { stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
+import { formatDate, formatHourMinute, formatMonthDay, formatMonthDayTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,7 +31,7 @@ import { Textarea } from '@/components/ui/textarea'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
+import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
 
 const props = defineProps<{
   projectId: number
@@ -28,26 +39,166 @@ const props = defineProps<{
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 
+const TYPE_LABEL: Record<AppType, string> = {
+  STATIC_WEBSITE: '정적 웹',
+  FE_ONLY: '프론트엔드',
+  FE_BE: '프론트엔드 + 백엔드',
+  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
+}
+
+const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
+  DEVELOPING: { label: '개발 중', tone: 'info' },
+  OPERATING: { label: '운영 중', tone: 'success' },
+  STOPPED: { label: '중지', tone: 'neutral' },
+  ARCHIVED: { label: '보관', tone: 'neutral' },
+  DISPOSED: { label: '폐기', tone: 'neutral' },
+}
+
+const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
+  HEALTHY: { label: '정상', tone: 'success' },
+  UNHEALTHY: { label: '장애', tone: 'danger' },
+  STARTING: { label: '기동 중', tone: 'info' },
+  UNKNOWN: { label: '확인 불가', tone: 'warning' },
+  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
+}
+
+const OPERATION_LABEL: Record<Operation, string> = {
+  STOP: '중지',
+  RESTART: '재시작',
+  ARCHIVE: '보관',
+  RESTORE: '복구',
+  DISPOSE: '폐기',
+}
+
+// 정리 박스(기능 명세서 9.1.3). 가동 중(ACTIVE)이면 박스를 그리지 않습니다.
+const STAGE_INFO: Record<
+  Exclude<Stage, 'ACTIVE'>,
+  { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
+> = {
+  INACTIVE: { label: '비활성', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
+  STOPPED: { label: '중지', tone: 'neutral', enteredOn: '중지일', nextStageOn: '보관 예정일' },
+  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '폐기 예정일' },
+  DISPOSED: { label: '폐기', tone: 'neutral', enteredOn: '폐기일', nextStageOn: '백업 삭제일' },
+}
+
 const service = ref<ServiceDetail | null>(null)
 const loadError = ref<string | null>(null)
+const healthByEnv = ref<Partial<Record<Env, EnvironmentHealth>>>({})
+const healthError = ref<string | null>(null)
+
+// 헬스체크와 성능 지표는 백엔드가 있는 앱만 합니다(기능 명세서 9.1.4, 9.1.6).
+const hasBackend = computed(
+  () => service.value?.type === 'FE_BE' || service.value?.type === 'FE_BE_DB',
+)
 
 // 앱을 바꾸는 사이 늦게 온 이전 앱의 응답이 화면을 덮지 않게 마지막 요청만 반영합니다.
 let loadSeq = 0
 
-/** 상세(OPS-10)를 불러옵니다. */
+/** 상세(OPS-10)와 헬스(OPS-02)를 함께 불러옵니다. 헬스가 실패해도 상세는 보여 줍니다. */
 async function load() {
   const seq = ++loadSeq
-  try {
-    const detail = await getServiceDetail(props.projectId)
-    if (seq !== loadSeq) return
-    service.value = detail
+  const [detail, health] = await Promise.allSettled([
+    getServiceDetail(props.projectId),
+    getServiceHealth(props.projectId),
+  ])
+  if (seq !== loadSeq) return
+  if (detail.status === 'fulfilled') {
+    service.value = detail.value
     loadError.value = null
-  } catch (error) {
-    if (seq !== loadSeq) return
+  } else {
     service.value = null
-    loadError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+    loadError.value = errorMessage(detail.reason, '서비스를 찾을 수 없습니다.')
+  }
+  if (health.status === 'fulfilled') {
+    healthByEnv.value = Object.fromEntries(health.value.environments.map((env) => [env.env, env]))
+    healthError.value = null
+  } else {
+    healthByEnv.value = {}
+    healthError.value = errorMessage(health.reason, '서비스를 찾을 수 없습니다.')
   }
 }
+
+function timeText(value: string | null): string {
+  return value ? formatMonthDayTime(value) : '—'
+}
+
+function healthText(env: EnvironmentDetail): string {
+  const label = HEALTH_INFO[env.health].label
+  const health = healthByEnv.value[env.env]
+  if (env.health === 'UNHEALTHY' && health && health.consecutiveFailures > 0) {
+    return `${label} · 연속 실패 ${health.consecutiveFailures}회`
+  }
+  if (env.health === 'STARTING' && health?.startingUntil) {
+    return `${label} · ${formatHourMinute(health.startingUntil)}까지 유예`
+  }
+  return label
+}
+
+const infoItems = computed(() => {
+  const detail = service.value
+  if (!detail) return []
+  return [
+    { label: '도메인', value: detail.domain, mono: true },
+    { label: 'GitLab 저장소', value: detail.repoUrl ?? '—', mono: true },
+    { label: '템플릿', value: detail.template.name, mono: false },
+    {
+      label: '마지막 접속',
+      value: detail.lastAccessedAt ? formatMonthDayTime(detail.lastAccessedAt) : '접속 없음',
+      mono: false,
+    },
+    {
+      label: '사용 기한',
+      value: detail.expiresAt ? formatDate(detail.expiresAt) : '—',
+      mono: false,
+    },
+    { label: '생성일', value: detail.createdAt ? formatDate(detail.createdAt) : '—', mono: false },
+  ]
+})
+
+function daysText(daysLeft: number | null): string {
+  if (daysLeft === null) return ''
+  return daysLeft >= 0 ? ` (D-${daysLeft})` : ` (${-daysLeft}일 지남)`
+}
+
+function backupText(box: LifecycleBox): string {
+  if (box.backupTarget === 'NONE') return '백업 없음'
+  return box.latestBackup ? formatMonthDayTime(box.latestBackup.createdAt) : '—'
+}
+
+const lifecycleRows = computed(() => {
+  const box = service.value?.lifecycle
+  if (!box || box.stage === 'ACTIVE') return []
+  const info = STAGE_INFO[box.stage]
+  const rows = [
+    { label: info.enteredOn, value: box.enteredOn ? formatMonthDay(box.enteredOn) : '—' },
+  ]
+  if (box.stage === 'INACTIVE') {
+    rows.push({
+      label: '현업자 알림',
+      value: box.notifiedOn ? formatMonthDay(box.notifiedOn) : '알림 대기',
+    })
+  }
+  rows.push({
+    label: info.nextStageOn,
+    value: box.nextStageOn ? `${formatMonthDay(box.nextStageOn)}${daysText(box.daysLeft)}` : '—',
+  })
+  if (box.stage !== 'INACTIVE') rows.push({ label: '최근 백업', value: backupText(box) })
+  return rows
+})
+
+const stageInfo = computed(() => {
+  const stage = service.value?.lifecycle.stage
+  return stage && stage !== 'ACTIVE' ? STAGE_INFO[stage] : null
+})
+
+// 실패한 작업은 HTTP 오류가 아니라 lastOperation으로 남습니다(API 명세서 정리 API).
+const lastFailure = computed(() => {
+  const detail = service.value
+  const last = detail?.lastOperation
+  if (!detail || detail.currentOperation || last?.status !== 'FAILED') return null
+  const detailText = last.detail ? ` 원인: ${last.detail}` : ''
+  return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
+})
 
 // 서비스 중지(OPS-06). 사유는 필수이고 500자까지입니다(기능 명세서 9.3.11).
 // 버튼은 allowedActions에 STOP이 있을 때만 그립니다(api.md §4).
@@ -141,6 +292,21 @@ watch(
 <template>
   <template v-if="service">
     <PageHeader :title="service.name" :breadcrumbs="BREADCRUMBS">
+      <template #description>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-caption text-muted-foreground">{{ TYPE_LABEL[service.type] }}</span>
+          <StatusBadge :tone="STATUS_INFO[service.status].tone">
+            {{ STATUS_INFO[service.status].label }}
+          </StatusBadge>
+          <StatusBadge v-if="service.reviewing" tone="warning">심사 중</StatusBadge>
+          <StatusBadge v-if="service.lifecycle.stage === 'INACTIVE'" tone="warning">
+            비활성
+          </StatusBadge>
+          <StatusBadge v-if="service.currentOperation" tone="info">
+            {{ OPERATION_LABEL[service.currentOperation.operation] }} 진행 중
+          </StatusBadge>
+        </div>
+      </template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-2">
           <AlertDialog
@@ -212,6 +378,81 @@ watch(
     >
       {{ notice.text }}
     </p>
+    <p
+      v-if="lastFailure"
+      class="rounded-lg bg-danger-soft px-4 py-3 text-danger-soft-foreground"
+      role="status"
+    >
+      {{ lastFailure }}
+    </p>
+
+    <SectionCard>
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+        <div class="flex flex-col gap-0.5">
+          <dt class="text-caption text-muted-foreground">담당자</dt>
+          <dd class="flex items-center gap-1.5">
+            {{ service.owner.name }} · {{ service.owner.employeeNo }}
+            <StatusBadge v-if="service.owner.retired" tone="neutral">퇴사</StatusBadge>
+          </dd>
+        </div>
+        <div v-for="item in infoItems" :key="item.label" class="flex flex-col gap-0.5">
+          <dt class="text-caption text-muted-foreground">{{ item.label }}</dt>
+          <dd :class="cn('break-all', item.mono && 'font-mono text-caption')">{{ item.value }}</dd>
+        </div>
+      </dl>
+    </SectionCard>
+
+    <div v-if="service.environments.length > 0" class="grid gap-4 md:grid-cols-2">
+      <SectionCard v-for="env in service.environments" :key="env.env" :title="env.env">
+        <template #actions>
+          <StatusBadge :tone="HEALTH_INFO[env.health].tone">{{ healthText(env) }}</StatusBadge>
+        </template>
+        <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
+          <dt class="text-muted-foreground">산출물</dt>
+          <dd class="font-mono text-caption break-all">{{ env.artifact }}</dd>
+          <template v-if="hasBackend">
+            <dt class="text-muted-foreground">마지막 정상</dt>
+            <dd class="tabular-nums">{{ timeText(env.lastHealthyAt) }}</dd>
+            <dt class="text-muted-foreground">마지막 검사</dt>
+            <dd class="tabular-nums">
+              {{ timeText(healthByEnv[env.env]?.lastCheckedAt ?? null) }}
+            </dd>
+          </template>
+          <dt class="text-muted-foreground">주소</dt>
+          <dd class="break-all">
+            <a
+              :href="env.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-primary hover:underline"
+            >
+              {{ env.url }}
+            </a>
+          </dd>
+          <dt class="text-muted-foreground">마지막 배포</dt>
+          <dd class="tabular-nums">{{ timeText(env.lastDeployedAt) }}</dd>
+        </dl>
+      </SectionCard>
+    </div>
+    <p v-else class="text-muted-foreground">배포된 환경이 없습니다.</p>
+    <p v-if="healthError" class="text-caption text-danger" role="alert">
+      헬스 정보를 불러오지 못했습니다. {{ healthError }}
+    </p>
+
+    <SectionCard v-if="stageInfo" title="정리 상태">
+      <template #actions>
+        <StatusBadge :tone="stageInfo.tone">{{ stageInfo.label }}</StatusBadge>
+      </template>
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+        <div v-for="row in lifecycleRows" :key="row.label" class="flex flex-col gap-0.5">
+          <dt class="text-caption text-muted-foreground">{{ row.label }}</dt>
+          <dd class="tabular-nums">{{ row.value }}</dd>
+        </div>
+      </dl>
+      <p v-if="service.lifecycle.autoStopHalted" class="text-caption text-muted-foreground">
+        자동 정리 중단 중이라 현업자 알림과 자동 중지를 건너뜁니다.
+      </p>
+    </SectionCard>
 
     <SectionCard title="처리 이력">
       <template v-if="history.inProgress.value" #actions>
