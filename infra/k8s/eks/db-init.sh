@@ -8,6 +8,8 @@
 #
 # 사용법: bash infra/k8s/eks/db-init.sh --context <EKS 컨텍스트> [--seed <SQL 파일>] [--yes]
 set -euo pipefail
+# Git Bash가 /gscode/prod/... 같은 Parameter Store 이름을 Windows 경로로 바꾸지 않게 합니다.
+export MSYS_NO_PATHCONV=1
 
 CONTEXT=
 SEED=
