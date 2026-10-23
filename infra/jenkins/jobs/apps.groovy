@@ -11,6 +11,7 @@ pipelineJob('gscode-dispatch') {
     daysToKeep(7)
   }
   parameters {
+    stringParam('POLICY_REF', '', '배포 요청 시점의 규칙 묶음 버전. 앱 Job에 그대로 넘깁니다.')
     stringParam('APP_JOB', '', '앱 Job 이름(apps 폴더 안). 배포 플랫폼이 도메인과 프로젝트 ID로 만듭니다.')
     stringParam('REQUEST_ID', '', '배포 플랫폼이 만든 배포 ID입니다. 앱 Job과 웹훅으로 그대로 넘깁니다.')
     stringParam('PROJECT_ID', '', '프로젝트(앱) ID')

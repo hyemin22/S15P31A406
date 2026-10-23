@@ -39,4 +39,12 @@ interface AppBackup {
      * @return 백업 S3 키. 없으면 null
      */
     fun findBackup(operation: RunningOperation): String?
+
+    /**
+     * 폐기한 앱의 백업 객체(`backup/{projectId}/`) 모두에 태그 `disposed=true`를 단다(9.3.9). S3 수명 주기가 태그 기준 90일 뒤 지운다.
+     * 이미 태그가 있거나 백업이 없으면 그대로 성공한다.
+     *
+     * @param appId 앱 ID
+     */
+    fun tagDisposed(appId: Long)
 }

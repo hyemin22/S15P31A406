@@ -17,3 +17,11 @@ all:
           jenkins_image_registry: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com
           # 정적 앱 파일을 올릴 S3 버킷(S15P31A406-147에서 생성)
           jenkins_static_bucket: ""
+          # Jenkins 포트를 열어 줄 주소(IPv4 CIDR). EKS NAT 공인 IP(terraform output nat_public_ips)와 팀원 IP입니다.
+          jenkins_allowed_cidrs:
+            - 198.51.100.20/32
+            - 203.0.113.0/24
+    # 플랫폼 저장소 전용 GitLab Runner(gitlab-runner.yml). Jenkins와 같은 서버이므로 호스트 이름만 다시 적습니다.
+    gitlab_runner:
+      hosts:
+        ssafy-ec2:

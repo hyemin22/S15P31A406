@@ -7,7 +7,7 @@
 
 ## 배경
 
-Jenkins는 SSAFY 계정의 EC2(t4g.xlarge, aarch64) 한 대에서 ClickHouse·Prometheus·Loki와 함께 돌립니다([시스템 아키텍처](../system-architecture.md#3-인프라-아키텍처)).
+Jenkins는 SSAFY 계정의 EC2(x86_64, 4 vCPU·16GiB) 한 대에서 ClickHouse·Prometheus·Loki와 함께 돌립니다([시스템 아키텍처](../system-architecture.md#3-인프라-아키텍처)).
 이 서버는 Terraform 범위 밖이라([ADR 0003](0003-terraform-iac.md)) 지금까지는 손으로 구성해야 했습니다.
 손으로 설치하면 플러그인·계정·권한·Job 설정이 기록에 남지 않고, 서버를 다시 만들거나 GS칼텍스 내부로 옮길 때 재현하기 어렵습니다.
 Jenkins 화면에서 바꾼 설정은 리뷰도 거치지 않습니다.

@@ -6,6 +6,11 @@
 # 빌드 로그는 사용자에게 보여 주므로 저장소 주소와 GitLab 주소를 남기지 않습니다.
 source "$(dirname "$0")/lib.sh"
 
+# 환경 변수나 주소 검증에서 실패해도 이전 검사 결과를 현재 실패로 보고하지 않습니다.
+mkdir -p "$CI_STATE"
+: >"$CI_STATE/failures.jsonl"
+: >"$CI_STATE/policy-ref"
+
 : "${REPO_URL:?REPO_URL이 필요합니다}"
 : "${GIT_REF:?GIT_REF가 필요합니다}"
 : "${GITLAB_BASE_URL:?Jenkins에 GITLAB_BASE_URL이 설정되지 않았습니다}"

@@ -60,16 +60,23 @@ class AppHealthService(
      * 환경을 기동 중으로 바꾼다. 재시작·복구가 실행을 다시 켠 뒤 부른다.
      * 이후 헬스체크가 첫 성공에 정상으로, 기동 유예(5분)가 지나도 성공이 없으면 장애로 바꾼다.
      *
+     * [unlessChangedSince]가 있으면 그 시각 이후에 상태가 바뀐 환경은 그대로 둔다. 리더가 바뀌어 작업을 처음 단계부터 다시 실행할 때,
+     * 이미 기동 중이거나 정상이 된 환경을 다시 기동 중으로 되돌리지 않기 위해서다.
+     *
      * @param appId 앱 ID
      * @param env 다시 켠 환경
+     * @param unlessChangedSince 작업 시작 시각. null이면 항상 기동 중으로 바꾼다
      */
     @Transactional
     fun markStarting(
         appId: Long,
         env: AppEnv,
+        unlessChangedSince: OffsetDateTime? = null,
     ) {
         val now = OffsetDateTime.now(clock)
-        lockOrCreate(appId, env, now) { appRepository.getReferenceById(appId) }.markStarting(now)
+        val health = lockOrCreate(appId, env, now) { appRepository.getReferenceById(appId) }
+        if (unlessChangedSince != null && !health.changedAt.isBefore(unlessChangedSince)) return
+        health.markStarting(now)
     }
 
     /**

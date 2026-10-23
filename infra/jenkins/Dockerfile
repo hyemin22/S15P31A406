@@ -14,6 +14,7 @@ RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt \
     && test -f /usr/share/jenkins/ref/plugins/matrix-auth.jpi
 
 USER root
+RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
 # 파이프라인은 호스트의 Docker로 사용자 코드를 일회용 컨테이너에서 실행하고 이미지를 만듭니다(ADR 0013).
 # Docker 엔진은 넣지 않고 CLI와 buildx 플러그인만 넣습니다. 소켓은 compose.yaml에서 붙입니다.
 COPY --from=docker:29.9.1-cli /usr/local/bin/docker /usr/local/bin/docker

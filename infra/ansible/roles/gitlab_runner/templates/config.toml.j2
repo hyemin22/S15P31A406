@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+concurrent = {{ gitlab_runner_concurrent }}
+check_interval = 0
+shutdown_timeout = 0
+
+[session_server]
+  session_timeout = 1800
+
+[[runners]]
+  name = "{{ gitlab_runner_name }}"
+  url = "{{ gitlab_runner_url }}"
+  token = "{{ gitlab_runner_token }}"
+  executor = "docker"
+  [runners.docker]
+    image = "{{ gitlab_runner_default_image }}"
+    privileged = false
+    # Testcontainers가 띄운 PostgreSQL·Redis에 localhost로 붙도록 job 컨테이너가 호스트 네트워크를 씁니다.
+    # 기본 브리지에서는 호스트 주소(172.17.0.1)로 가는 요청을 ufw(INPUT 기본 거부)가 막습니다.
+    network_mode = "host"
+    # 호스트 Docker 소켓을 넘겨 Testcontainers와 이미지 빌드(docker buildx)를 씁니다. 이 Runner는 플랫폼 저장소 전용입니다.
+    volumes = ["/var/run/docker.sock:/var/run/docker.sock", "/cache"]
+    shm_size = 0

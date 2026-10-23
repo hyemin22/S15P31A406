@@ -37,7 +37,7 @@ Jenkins는 산출물을 ECR에 올리는 데까지만 하고 클러스터를 직
 
 ### 배포 정의 저장소
 
-[`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests)를 따로 둡니다. 커밋은 배포 플랫폼만 GitLab API로 합니다.
+[`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)를 따로 둡니다. 커밋은 배포 플랫폼만 GitLab API로 합니다.
 
 ```text
 gscode-deploy-manifests/

@@ -1,6 +1,8 @@
 package kr.co.gscode.auth
 
 import jakarta.servlet.http.Cookie
+import kr.co.gscode.auth.saml.SamlProperties
+import kr.co.gscode.auth.saml.SamlSecurityConfiguration
 import kr.co.gscode.auth.session.controller.RefreshCookies
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -8,7 +10,11 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpSession
+import org.springframework.security.saml2.provider.service.authentication.AbstractSaml2AuthenticationRequest
+import org.springframework.security.saml2.provider.service.authentication.Saml2RedirectAuthenticationRequest
+import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository
 import org.springframework.security.saml2.provider.service.web.HttpSessionSaml2AuthenticationRequestRepository
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -16,6 +22,10 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.zip.Inflater
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @SpringBootTest(
@@ -32,6 +42,10 @@ class SamlLoginTests {
     @Autowired lateinit var mvc: MockMvc
 
     @Autowired lateinit var requests: HttpSessionSaml2AuthenticationRequestRepository
+
+    @Autowired lateinit var registrations: RelyingPartyRegistrationRepository
+
+    @Autowired lateinit var properties: SamlProperties
 
     private fun start(): Pair<MockHttpSession, String> {
         val result = mvc.get("/saml2/authenticate/azure").andExpect { status { is3xxRedirection() } }.andReturn()
@@ -112,6 +126,35 @@ class SamlLoginTests {
                 contentType = MediaType.APPLICATION_FORM_URLENCODED
                 param("SAMLResponse", encoded)
             }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `SAML 요청에 ForceAuthn을 넣어 IdP가 계정을 다시 확인하게 한다`() {
+        val result = mvc.get("/saml2/authenticate/azure").andExpect { status { is3xxRedirection() } }.andReturn()
+        val request = requireNotNull(requests.loadAuthenticationRequest(result.request))
+        assertTrue(decode(request).contains("ForceAuthn=\"true\""))
+    }
+
+    @Test
+    fun `ForceAuthn을 끄면 SAML 요청에서 뺀다`() {
+        val resolver =
+            SamlSecurityConfiguration().authenticationRequestResolver(registrations, properties.copy(forceAuthn = false))
+        val request =
+            requireNotNull(
+                resolver.resolve<AbstractSaml2AuthenticationRequest>(MockHttpServletRequest("GET", "/saml2/authenticate/azure")),
+            )
+        assertFalse(decode(request).contains("ForceAuthn=\"true\""))
+    }
+
+    /** Redirect 바인딩은 DEFLATE로 압축한 뒤 Base64로, POST 바인딩은 Base64로만 인코딩합니다. */
+    private fun decode(request: AbstractSaml2AuthenticationRequest): String {
+        val bytes = Base64.getDecoder().decode(request.samlRequest)
+        if (request !is Saml2RedirectAuthenticationRequest) return bytes.decodeToString()
+        val inflater = Inflater(true).apply { setInput(bytes) }
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(1024)
+        while (!inflater.finished()) out.write(buffer, 0, inflater.inflate(buffer))
+        return out.toString(Charsets.UTF_8)
     }
 
     companion object {

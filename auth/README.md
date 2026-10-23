@@ -86,6 +86,7 @@ S15P31A406-141에서 개발용 Azure 앱과 로컬 HTTPS 환경의 실제 로그
 
 저장소 루트에서 `docker build -f auth/Dockerfile -t gscode-auth:local .`로 빌드합니다. 빌드 컨텍스트는 저장소 루트이고, 포함할 파일은 `auth/Dockerfile.dockerignore`가 정합니다.
 Java 21 JDK로 bootJar를 만들고 UID/GID 10001의 JRE 컨테이너로 실행합니다. 테스트는 이미지 빌드 전에 별도로 실행합니다.
+운영 노드(EKS t4g)는 arm64이므로 `docker buildx build --platform linux/arm64 -f auth/Dockerfile .`로 만듭니다. 빌드 단계는 빌드 머신 아키텍처로 돌고 실행 단계에는 `RUN`이 없어 x86 머신에서도 에뮬레이션 없이 빌드됩니다(ADR 0023). 배포·운영의 백엔드·프론트 Dockerfile도 같은 방식입니다.
 로컬에서는 `.local-certs`의 인증서를 읽기 전용 마운트합니다. DB 환경변수를 설정한 PowerShell에서:
 
 ```powershell
@@ -119,10 +120,13 @@ HTTPS는 ALB/Nginx에서 종료하고 앱 포트는 프록시에서만 접근하
   ACS URL은 HTTPS의 /api/v1/auth/sso/acs입니다. Azure AD Reply URL에 같은 주소를 등록합니다.
 - 사용자 속성: AUTH_SAML_SUBJECT_ATTRIBUTE, AUTH_SAML_NAME_ATTRIBUTE, AUTH_SAML_EMAIL_ATTRIBUTE,
   AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE를 사측 속성 이름에 맞춥니다. 고유 subject를 사용하며 이름·이메일로 기존 회원을 연결하지 않습니다.
+- AUTH_SAML_FORCE_AUTHN(기본 true)은 SAML 요청에 ForceAuthn을 넣어 로그인할 때마다 Azure AD가 계정을 다시 확인하게 합니다.
+  플랫폼에서 로그아웃해도 Azure AD 세션은 남으므로, 끄면 다시 로그인할 때 직전 계정으로 바로 통과합니다.
 - Azure AD 메타데이터는 시작할 때 읽습니다. 검증 인증서 교체 시 설정 갱신과 재시작이 필요합니다.
 - 현재 AuthnRequest 서명과 Assertion 암호화용 SP 키는 구성하지 않습니다. 사측에서 요구하면 별도 설정을 추가해야 합니다.
 - HTTPS 종료 프록시를 쓴다면 신뢰할 프록시와 외부 주소 설정을 확인합니다. 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
-- SAML 요청 연결용 JSESSIONID는 모든 환경에서 SameSite=None; Secure; HttpOnly, 타임아웃 5분입니다.
+- SAML 요청 연결용 JSESSIONID는 모든 환경에서 SameSite=None; Secure; HttpOnly, 타임아웃 10분입니다.
+  ForceAuthn으로 Azure AD에서 암호·MFA를 다시 입력하는 시간을 고려해, 진행 중인 SAML 요청과 앱 로그인 흐름도 10분 보관합니다.
   Azure AD의 cross-site POST에서 필요한 쿠키이며, 리프레시 쿠키와 목적이 다릅니다.
   로컬 HTTP 설정으로 실제 Azure AD 왕복을 검증하지 말고 HTTPS 테스트 환경을 사용합니다.
 - SAML 요청은 임시 HttpSession에 저장합니다. 현재 단일 인증 인스턴스를 전제로 하며,
@@ -136,6 +140,7 @@ auth_session과 refresh_token 테이블은 추가하지 않습니다. 기존 설
 Redis 세션은 절대 만료에 맞춰 자동 삭제되며 과거 토큰 이력을 저장하지 않습니다.
 
 이 서버의 로그아웃은 플랫폼 세션만 폐기합니다. Azure AD SLO는 아직 구현하지 않았습니다.
+대신 SAML 요청의 ForceAuthn으로, 로그아웃한 뒤 다시 로그인할 때 Azure AD가 계정을 다시 확인합니다(S15P31A406-187).
 배포·운영 API 모듈의 인증 연결, 즉시 폐기 전파, 역할·소유권 검사, 동적 CORS 앱 등록은 후속 작업입니다.
 각 서비스가 서명만 검증하면 이 서버에서의 즉시 폐기 검사를 공유하지 못하므로 전체 플랫폼 로그아웃 완료로 간주하지 않습니다.
 DB·Redis 장애 시 인증·갱신을 우회 허용하지 않습니다. 갱신·로그아웃 저장소 오류는 503이며 실패한 로그아웃을 성공으로 표시하지 않습니다.
@@ -201,3 +206,95 @@ ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorizati
 SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를 다시 발급하지 않습니다. BrowserLoginConcurrencyTests는 기존 Refresh API 회전과 경합해도 쿠키 덮어쓰기나 세션 폐기가 발생하지 않는지 검증합니다. OPTIONS도 명시적으로 권한 검사를 거칩니다.
 
 앱 접근 에러는 공통 Vue 화면에서 생성한 정적 HTML로 응답합니다. 수정 후 deployment/frontend에서 npm run build:error-pages로 인증 서버 리소스도 갱신하며, npm run check:error-pages로 누락을 확인합니다. 로컬 Vue 화면은 /errors/403, 실제 정적 HTTP 응답은 /__error-pages/403에서 확인합니다(프론트 개발 서버 전용). 생성물·문구·검증 계약은 [ADR 0016의 공통 에러 화면 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#공통-에러-화면-146번)을 따릅니다.
+
+## 앱 모니터링 서비스 토큰 (173번)
+
+인증 서버가 기존 RSA 서명 키로 발급한 **RS256 계측 전용 JWT**를 사용합니다. `token_use=instrumentation`으로 사용자 로그인 JWT와 구분하며 사용자 역할·로그인 세션은 넣지 않습니다. [ADR 0021](../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)에 계약을 기록합니다.
+
+### 만료와 용도
+
+기본 유효기간은 **90일**이며 `AUTH_INSTRUMENTATION_TOKEN_TTL`로 1초 이상 365일 이하에서 설정합니다. 자동 갱신·리프레시 API는 제공하지 않습니다. 만료 전에 인증 담당이 재발급해 Secret을 교체합니다. `iss`는 기존 `AUTH_JWT_ISSUER`이며 `iat`·`exp`·무작위 UUID `jti`가 필수입니다.
+
+| purpose | 검증 경로(GET) | aud | scope | sub |
+| --- | --- | --- | --- | --- |
+| `HEALTH_CHECK` | 앱 `/actuator/health` | `gscode-app-access` | `app:health:read` | `ops-health-check` |
+| `PROMETHEUS` | 앱 `/actuator/prometheus` | `gscode-app-access` | `app:metrics:read` | `prometheus-scrape` |
+| `METRICS_TARGETS` | 운영 관리 `/internal/v1/metrics/targets` | `gscode-ops-metrics` | `metrics:targets:read` | `prometheus-discovery` |
+
+각 JWT는 위 한 가지 용도만 갖습니다. 검증자는 RS256 서명·iss·exp·iat·정확한 단일 aud·scope·sub·token_use·jti를 검사합니다. 현재 Secret의 JWT와도 SHA-256 고정 길이 해시를 상수 시간 비교하므로, Secret 교체 후 이전 JWT는 만료 전에도 거절됩니다. 시계 오차를 허용하지 않으므로 서버 시각을 동기화합니다.
+
+앱 호출은 개발·공개 주소에 `Authorization: Bearer <JWT>`를 붙입니다. 로그인 쿠키가 없을 때만 서비스 인증을 사용합니다. 쿼리(빈 쿼리 포함)·끝 슬래시·하위 경로·다른 메서드·용도가 다른 JWT는 401입니다. 미등록·미배포·중지 앱은 404, 저장소 장애는 503입니다. 앱으로는 Authorization·GSCode 인증 쿠키·위조한 회원 ID를 전달하지 않습니다.
+
+### 관리자 발급 API와 파일 저장
+
+`POST /api/v1/auth/service-tokens`는 **유효한 ADMIN 플랫폼 액세스 JWT**만 허용합니다. 무인증·계측 JWT는 401, DEVELOPER·REVIEWER는 403입니다. 본문은 `{ "purpose": "HEALTH_CHECK" }`처럼 purpose만 받습니다. 201 응답의 `data`에는 `accessToken`·`tokenType`·`purpose`·`audience`·`scope`·`expiresAt`가 있습니다. 응답은 캐시하지 않습니다. 발급 API의 요청·응답 본문과 Authorization은 프록시·APM·콘솔 로그에 수집하지 않습니다.
+
+ADMIN 로그인으로 얻은 액세스 JWT를 접근 제한 파일에 저장한 뒤 Node 24로 아래 도구를 실행합니다. 로컬 HTTPS도 신뢰한 CA를 사용하며 TLS 검증을 끄지 않습니다. 예시 경로는 저장소 밖의 접근 제한 디렉터리를 먼저 준비합니다.
+
+```sh
+node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose HEALTH_CHECK --output /secure/gscode/health-check.token
+node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose PROMETHEUS --output /secure/gscode/prometheus.token
+node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose METRICS_TARGETS --output /secure/gscode/metrics-targets.token
+```
+
+도구는 관리자 파일의 CR·LF를 제거하고 네트워크·HTTP·응답 검증이 성공한 뒤에만 JWT를 **개행 없이** 파일에 씁니다. 실패하면 파일을 만들지 않고 종료 코드 1로 끝내며 기존 파일은 덮어쓰지 않습니다. 토큰을 화면·명령 인자에 출력하지 않습니다. POSIX 파일 권한은 0600이며 Windows에서는 상위 디렉터리 ACL로 제한합니다. 발급 성공 뒤에도 다음 Secret 주입과 검증자 재시작까지 완료해야 새 토큰을 사용할 수 있습니다.
+
+### Secret 주입과 전달
+
+| purpose | Secret 이름 / 키 | 검증자 설정 | 호출자 |
+| --- | --- | --- | --- |
+| HEALTH_CHECK | `gscode-app-access-health-v1` / `token` | 인증 서버 `AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN` | 운영 관리 `HEALTH_CHECK_TOKEN` |
+| PROMETHEUS | `gscode-app-access-prometheus-v1` / `token` | 인증 서버 `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | Prometheus 수집 job의 credentials_file |
+| METRICS_TARGETS | `gscode-metrics-targets-v1` / `token` | 운영 관리 `METRICS_TARGETS_TOKEN` (운영 담당 연결) | Prometheus http_sd_configs의 credentials_file |
+
+대상 context·네임스페이스를 확인하고 사람이 승인한 뒤 Secret을 생성합니다. 토큰이 담긴 YAML이나 값을 채팅·문서·Git에 남기지 않습니다.
+
+```sh
+kubectl -n gscode-platform create secret generic gscode-app-access-health-v1 --from-file=token=/secure/gscode/health-check.token
+kubectl -n gscode-platform create secret generic gscode-app-access-prometheus-v1 --from-file=token=/secure/gscode/prometheus.token
+kubectl -n gscode-platform create secret generic gscode-metrics-targets-v1 --from-file=token=/secure/gscode/metrics-targets.token
+```
+
+인증 서버 Deployment의 컨테이너 env에는 다음 참조를 추가합니다. 인증 서버 Deployment는 실제 배포 환경에서 관리하므로 app-access 차트가 생성하지 않습니다.
+
+```yaml
+env:
+  - name: AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: gscode-app-access-health-v1
+        key: token
+  - name: AUTH_APP_ACCESS_PROMETHEUS_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: gscode-app-access-prometheus-v1
+        key: token
+```
+
+인증 서버와 운영 관리는 `gscode-platform`의 같은 헬스체크 Secret을 참조하는 구성을 기준으로 합니다. 운영 관리의 `HEALTH_CHECK_TOKEN`은 `gscode-app-access-health-v1/token`을, 목록 API의 `METRICS_TARGETS_TOKEN`은 `gscode-metrics-targets-v1/token`을 참조합니다. 네임스페이스가 다르면 같은 비밀정보 원본에서 각각 주입하도록 배포 구성을 맞춥니다. 담당자에게는 네임스페이스·Secret 이름·키만 공유합니다.
+
+Prometheus의 수집 job은 수집 JWT만, http_sd_configs는 목록 조회 JWT만 사용합니다. 클러스터 밖 Prometheus의 구체적인 Secret 파일 연동은 수집 설정 담당이 연결합니다. 사용자 앱에는 토큰을 주입하지 않습니다. 초기 생성 파일과 관리자 JWT 파일은 배포 후 비밀정보 관리 절차에 따라 정리합니다.
+
+SSAFY EC2에서도 Node 24·인증 서버 HTTPS 접근·ADMIN 액세스 JWT 파일이 있으면 같은 발급 도구를 실행해 로컬 파일로 바로 받을 수 있습니다. 인증 서버 개인키나 Kubernetes Secret 읽기 권한은 필요하지 않습니다. 다만 현재 도구는 서버 측 Secret 자동 등록을 수행하지 않습니다. EC2에서 받은 **동일 JWT**를 승인된 Secret 배포 경로로 검증자에 주입해야 하며, 같은 purpose를 다시 발급하면 jti가 달라 기존 JWT와 일치하지 않습니다. 토큰을 채팅·문서로 옮기지 않고 파일과 Secret 배포 경로로 전달합니다. Prometheus 실행 계정이 파일을 읽을 수 있도록 소유자·권한도 맞춥니다.
+
+### 운영 관리의 목록 API 검증 연결
+
+공통 모듈 `auth-token`의 `InstrumentationJwt`를 사용합니다. 사용자 API용 `PlatformJwt`는 계측 JWT를 거절하므로 목록 API에 별도의 검증을 연결합니다.
+
+```kotlin
+val decoder = InstrumentationJwt.decoder(publicKey, issuer, InstrumentationPurpose.METRICS_TARGETS)
+InstrumentationJwt.authenticate(decoder, bearerToken, metricsTargetsToken)
+```
+
+`publicKey`·`issuer`는 기존 `AUTH_JWT_PUBLIC_KEY_LOCATION`·`AUTH_JWT_ISSUER`에 대응하고 `metricsTargetsToken`은 운영 관리 Secret 설정값입니다. 이 호출이 서명·만료·용도 클레임·현재 Secret 일치를 함께 검사하므로 만료 시각 비교를 별도 구현하지 않습니다. 인증 실패는 401로 처리하고 GET 목록 API에만 연결합니다. 목록 API와 운영 관리 헤더 연결은 운영 담당 작업이며 이 MR에서 구현하지 않습니다.
+
+### 교체와 폐기
+
+1. 만료 전에 인증 담당이 해당 purpose의 새 JWT를 발급하고 새 버전 Secret(v2)을 만듭니다. 다른 purpose의 Secret은 유지하고 담당자에게 새 참조 정보만 공유합니다.
+2. 해당 검사·수집과 알림을 조율해 잠시 중지합니다. 검증자는 현재 토큰 하나만 받으므로 교체 시점 사이에 401이 발생할 수 있습니다.
+3. 검증자와 호출자의 Secret 참조를 새 버전으로 바꾸고 재시작 또는 reload합니다. 환경변수는 Secret 변경만으로 실행 중 프로세스에 반영되지 않습니다.
+4. 새 토큰의 정확한 경로는 통과하고 이전 토큰·용도 교차 사용·잘못된 메서드·쿼리는 401인지 확인합니다. 미배포 앱은 새 토큰으로도 404여야 합니다. 검사·수집·알림을 재개한 뒤 이전 Secret과 파일을 폐기합니다.
+
+유출된 토큰으로 롤백하지 않습니다. RSA 서명 키를 바꾸면 세 용도의 JWT도 모두 재발급·교체합니다. 빈 토큰 설정은 해당 서비스 인증을 끄며, CR·LF나 잘못된 compact JWT 형식은 설정 단계에서 거절합니다.
+
+검증 명령: `./gradlew :auth-token:test :auth:test :auth:ktlintCheck :ops:build`, `node --test auth/scripts/tests/issue-instrumentation-token.test.mjs`, `node --test infra/helm/app-access/tests/verify.mjs`.

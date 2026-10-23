@@ -16,9 +16,11 @@ enum class ErrorCode(
     FORBIDDEN(HttpStatus.FORBIDDEN, "ERR-COMMON-03", "요청한 자원에 대한 접근 권한이 없습니다."),
     ENDPOINT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-COMMON-04", "Endpoint가 존재하지 않습니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "ERR-COMMON-05", "알 수 없는 오류가 발생했습니다."),
+    EXTERNAL_SYSTEM_FAILED(HttpStatus.BAD_GATEWAY, "ERR-COMMON-07", "외부 시스템 연동에 실패했습니다."),
 
     NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-NOTI-01", "요청한 알림을 찾을 수 없습니다."),
 
     PROJECT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PROJ-01", "요청한 프로젝트를 찾을 수 없습니다."),
     INVALID_SERVICE_STATE(HttpStatus.CONFLICT, "ERR-SVC-01", "현재 상태에서 수행할 수 없는 작업입니다."),
+    NOT_EXTENDABLE(HttpStatus.CONFLICT, "ERR-SVC-02", "연장 대상이 아닌 서비스입니다."),
 }

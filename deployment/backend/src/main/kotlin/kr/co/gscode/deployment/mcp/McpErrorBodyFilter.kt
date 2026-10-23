@@ -8,6 +8,8 @@ import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.util.ContentCachingResponseWrapper
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 
 /**
  * MCP SDK는 처리하지 못한 요청(모르는 메서드 등)에 500과 함께 예외 객체를 스택 트레이스까지 본문에 씁니다.
@@ -16,6 +18,8 @@ import org.springframework.web.util.ContentCachingResponseWrapper
 @Component
 class McpErrorBodyFilter(
     private val properties: McpServerStreamableHttpProperties,
+    private val mapper: JsonMapper,
+    private val responses: McpResponsePolicy,
 ) : OncePerRequestFilter() {
     override fun shouldNotFilter(request: HttpServletRequest): Boolean = request.requestURI != properties.mcpEndpoint
 
@@ -34,6 +38,43 @@ class McpErrorBodyFilter(
                 wrapper.characterEncoding = Charsets.UTF_8.name()
                 wrapper.writer.write(INTERNAL_ERROR_BODY)
                 wrapper.writer.flush()
+            } else if (wrapper.status == 200) {
+                // SDK 자체의 입력 스키마 검증 오류도 업무 API 오류와 같은 힌트 형식으로 맞춥니다.
+                val rpc = runCatching { mapper.readTree(wrapper.contentAsByteArray) }.getOrNull() as? ObjectNode
+                val result = rpc?.path("result")
+                if (result?.path("isError")?.asBoolean() == true &&
+                    result
+                        .path("structuredContent")
+                        .path("error")
+                        .path("hint")
+                        .isMissingNode
+                ) {
+                    val message =
+                        result
+                            .path("content")
+                            .values()
+                            .firstOrNull()
+                            ?.path("text")
+                            ?.asString()
+                            .orEmpty()
+                    val error =
+                        responses.error(
+                            "ERR-COMMON-01",
+                            message.ifBlank { "도구 입력이 올바르지 않습니다." },
+                            "도구 입력 스키마의 필수 값과 허용 필드를 확인해 수정하세요.",
+                            false,
+                        )
+                    val replacement = mapper.createObjectNode().put("isError", true)
+                    replacement
+                        .putArray("content")
+                        .addObject()
+                        .put("type", "text")
+                        .put("text", error.text)
+                    replacement.set("structuredContent", error.structured)
+                    rpc.set("result", replacement)
+                    wrapper.resetBuffer()
+                    wrapper.outputStream.write(mapper.writeValueAsBytes(rpc))
+                }
             }
             wrapper.copyBodyToResponse()
         }

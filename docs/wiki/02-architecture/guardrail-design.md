@@ -7,11 +7,11 @@
 
 - **강제는 CI가**: 규칙은 CI와 플랫폼이 강제합니다. AGENTS.md, 스킬, Hook은 CI에 가기 전에 미리 알려 주는 역할만 합니다.
 - **결과는 넘기지 않음**: 가드레일에서 배포 플랫폼으로는 저장소(소스와 `gscode.yaml`)만 넘깁니다. 로컬 검사 결과는 넘기지 않고, CI가 같은 검사를 다시 실행합니다. 두 단계는 같은 규칙 ID, 같은 검사 코드, 같은 실패 메시지 형식으로 이어집니다.
-- **정책 원본은 가드레일 저장소에**: 판정에 쓰는 정책은 사용자 저장소에 복사하지 않습니다. Jenkins가 공유 라이브러리로 가드레일 저장소의 원본을 읽습니다.
+- **정책 원본은 가드레일 저장소에**: 판정에 쓰는 정책은 사용자 저장소에 복사하지 않습니다. Jenkins가 공유 라이브러리로 가드레일 저장소의 원본을 읽고, AI는 MCP 도구 `get_rules`로 같은 버전의 규칙을 받습니다. AI에게는 규칙을 주고, 검사가 위반을 찾는 방법은 주지 않습니다.
 - **비밀정보는 commit 전에**: 비밀정보 위반만 commit 전에 막고, 나머지 위반은 경고로 둡니다. 프론트엔드 코드와 `VITE_` 환경 변수에도 비밀정보를 넣지 않습니다.
 - **환경 고정, 템플릿 2종**: 개발 환경은 Vue 3 + TypeScript, Spring Boot + Kotlin, PostgreSQL로 고정합니다. 템플릿은 정적 앱(`type: frontend`)과 FE+BE+DB(`type: fullstack`) 두 가지이며, 프로젝트를 만들 때 고르고 `gscode.yaml`의 `type`에 기록합니다.
 - **프론트엔드는 정적 배포**: 두 템플릿 모두 프론트엔드 빌드 결과물을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest를 S3에 배포해 CloudFront로 제공합니다. 백엔드만 컨테이너로 배포합니다([ADR-0005](adr/0005-static-frontend-s3-cloudfront.md)).
-- **플러그인으로 전달**: 기획 스킬, 배포 스킬, MCP 연결을 GSCode 플러그인 하나로 묶어 Claude Code와 Codex에 설치합니다. 반드시 지켜야 하는 규칙과 검사는 플러그인이 아니라 템플릿과 CI에 둡니다.
+- **플러그인으로 전달**: 기획 스킬, 배포 스킬, MCP 연결을 GSCode 플러그인 하나로 묶어 Claude Code와 Codex에 설치합니다. 규칙은 플러그인이나 템플릿에 복사하지 않고 중앙에 두며, 강제는 CI가 합니다.
 - **기획 스킬**: 아이디어 정리와 MCP 조사만 합니다. 비슷한 앱이 있는지, 쓸 데이터가 실제로 어디 있는지 찾고, 기술은 다루지 않습니다.
 - **초안 먼저**: 기획서 초안을 먼저 보여 주고, 질문은 한 세션에 6개를 넘기지 않습니다.
 - **시험 통과**: 시험용 MCP 서버로 5턴 모의 시험을 끝까지 통과했습니다. 지어낸 표 이름이 없었고, 확인 없이 프로젝트를 만들지 않았습니다.
@@ -24,16 +24,16 @@
 | 칸 | 위치 | 두는 것 | 강제력 |
 | --- | --- | --- | --- |
 | A | 저장소 밖 (사용자 PC) | GSCode 플러그인(기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`, GSCode MCP 연결 설정), 요청 문장 모음 | 없음 (안내와 절차) |
-| B | 템플릿 저장소 | `AGENTS.md`, `CLAUDE.md`, `PLAN.md`(프로젝트 생성 후 기획 스킬이 저장), `gscode.yaml`, 로컬 검사(`npm run gscode:check`), commit 전 Hook, 공통 모듈 | 약함 (조언과 미리 경고) |
+| B | 템플릿 저장소 | `AGENTS.md`·`CLAUDE.md`(`get_rules` 호출 안내), `PLAN.md`(프로젝트 생성 후 기획 스킬이 저장), `gscode.yaml`, 로컬 검사(`npm run gscode:check`, 공개 도구만), commit 전 Hook, 공통 모듈 | 약함 (조언과 미리 경고) |
 | C | CI · 플랫폼 | 린트, Trivy, 비밀정보 검사, 템플릿 형식·매니페스트 검사, 데이터 권한, 승인. 판정 기준은 가드레일 저장소의 `policies/` 원본 | 강함 (최종 판정) |
 
 예를 들어 규칙 G-01 "비밀정보를 코드에 넣지 않는다"는 세 칸에 모두 나옵니다. 통과 여부는 C만 판정하고, A와 B는 사용자가 CI에서 막히기 전에 미리 알게 합니다.
 
 - **A · 기획 스킬**: 사용자가 API 키를 알려 주면 파일에 적지 않고 포털의 비밀정보 메뉴를 안내합니다.
-- **B · AGENTS.md · commit 전 검사**: 코드에 비밀번호처럼 보이는 값이 있으면 commit을 막습니다. 사용자가 Hook을 건너뛸 수 있으므로 최종 판정은 여전히 C가 합니다.
+- **B · `get_rules` · commit 전 검사**: AI는 코드를 쓰기 전에 `get_rules`로 G-01을 받아 비밀정보를 환경 변수로 받게 짭니다. 코드에 비밀번호처럼 보이는 값이 있으면 commit을 막습니다. 사용자가 Hook을 건너뛸 수 있으므로 최종 판정은 여전히 C가 합니다.
 - **C · CI 비밀정보 검사**: 코드에 남아 있으면 배포를 막고, AI에게 붙여 넣을 수정 요청을 돌려줍니다.
 
-규칙을 플러그인에만 넣지 않는 이유도 여기에 있습니다. 사용자가 플러그인을 설치하지 않거나 끄면 그 규칙은 사라집니다.
+규칙을 지키게 하는 일을 플러그인이나 AI에 맡기지 않는 이유도 여기에 있습니다. 사용자가 플러그인을 설치하지 않거나 끄면 AI는 규칙을 받지 못합니다. 이때 AI는 규칙을 불러오지 못했다고 사용자에게 알리고, 규칙 위반은 C가 막습니다(10.22 결정).
 
 ## 가드레일 장치 네 가지
 
@@ -69,15 +69,15 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 1. 설치·연결 (처음 한 번) | A | GSCode 플러그인을 설치하고, 처음 플랫폼 기능을 쓸 때 열리는 브라우저 동의 화면에서 AI 도구 연결에 동의합니다. | GSCode 플러그인 |
 | 2. 기획 (처음 한 번) | A | 아이디어를 정리하고 비슷한 앱과 쓸 데이터를 조사합니다. | `gscode-plan`, `search_similar_projects`, `search_data_catalog` |
 | 3. 프로젝트 생성 (처음 한 번) | A | 이름과 앱 형태를 확인하고, 동의를 받아 만들고, 저장소를 내려받습니다. | `check_project_name`, `create_project`, `get_clone_info` |
-| 4. 구현 | B | AI가 `PLAN.md`와 `AGENTS.md`를 읽고 코드를 씁니다. | |
-| 5. 로컬 검사 | B | CI와 같은 검사를 `npm run gscode:check`로 먼저 돌려 보고 고칩니다. | |
-| 6. 개발 배포 | A·B | 배포를 요청하고, 실패하면 사유를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `request_dev_deploy`, `get_failure_reason` |
+| 4. 구현 | B | AI가 `PLAN.md`를 읽고, `AGENTS.md`의 안내대로 `get_rules`로 규칙을 받아 코드를 씁니다. | `get_rules`, `get_rule` |
+| 5. 로컬 검사 | B | Lint·빌드처럼 동작이 공개된 검사를 `npm run gscode:check`로 먼저 돌려 보고 고칩니다. | |
+| 6. 개발 배포 | A·B | 배포를 요청하고, 실패하면 사유를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
 | 7. CI 검사 | C | 린트, 테스트, 보안, 형식 검사로 통과 여부를 판정합니다. | |
-| 8. 공개 요청·승인 | C | 사람이 포털에서 공개 범위와 데이터를 확인하고 요청합니다. 승인자가 판정합니다. | |
+| 8. 공개 요청·승인 | A·C | 배포 스킬이 바뀐 내용과 사용 데이터를 정리해 동의를 받아 요청합니다. 포털에서 직접 요청해도 됩니다. 승인자가 판정합니다. | `gscode-deploy`, `request_release_deploy`, `get_publish_request` |
 
 ## GSCode 플러그인
 
-사용자 PC에 설치하는 것은 GSCode 플러그인 하나입니다(10.17 결정). 기획 스킬, 배포 스킬, MCP 연결 설정을 묶었고, 원본은 [`development-guardrail/plugins/`](../../../development-guardrail/plugins/README.md)에 있습니다. 플러그인은 A칸이라 아무것도 강제하지 않습니다. 반드시 지켜야 하는 규칙은 템플릿(AGENTS.md, commit 전 Hook)과 CI에 둡니다. 사용자가 플러그인을 끄더라도 규칙은 남아야 하기 때문입니다.
+사용자 PC에 설치하는 것은 GSCode 플러그인 하나입니다(10.17 결정). 기획 스킬, 배포 스킬, MCP 연결 설정을 묶었고, 원본은 [`development-guardrail/plugins/`](../../../development-guardrail/plugins/README.md)에 있습니다. 플러그인은 A칸이라 아무것도 강제하지 않습니다. 규칙의 원본은 가드레일 저장소의 `policies/`에 두고, AI는 MCP 도구 `get_rules`로 받습니다. 플러그인을 끄거나 MCP에 연결되지 않으면 AI는 규칙을 불러오지 못했다고 알리고, 규칙을 지키게 하는 것은 CI입니다(10.22 결정).
 
 ### 왜 플러그인인가
 
@@ -95,10 +95,10 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | --- | --- | --- | --- | --- |
 | S1 | 처음 설치 | 플러그인을 내려받아 설치하고, 브라우저가 열리면 포털 동의 화면에서 동의합니다. | MCP 서버 주소로 GSCode MCP에 연결합니다. 인증이 필요하면 AI 도구가 브라우저 동의를 엽니다(Claude Code는 `/mcp`에서 인증, Codex는 `codex mcp login gscode`). | 매니페스트의 `userConfig`(서버 주소), MCP 설정 |
 | S2 | 기획과 프로젝트 생성 | "주유소별로 매주 판매량을 보는 대시보드가 있었으면 좋겠어요"라고 말합니다. | 비슷한 앱과 데이터를 조사해 기획서 초안을 보여 주고, 확인을 받아 프로젝트를 만들고 저장소를 내려받습니다. | `gscode-plan`, `search_similar_projects`, `check_project_name`, `create_project`, `get_clone_info` |
-| S3 | 구현 | "지역 필터를 추가해 줘"처럼 기능을 요청합니다. | 맡지 않습니다. AI는 템플릿의 `AGENTS.md`와 `PLAN.md`를 따르고, commit 전 Hook이 비밀정보를 막습니다. | (템플릿) |
-| S4 | 확인용 배포 | "배포해 줘"라고 말합니다. | 로컬 검사를 돌리고, 동의를 받아 push한 뒤 개발 배포를 요청하고 진행 상황을 알려 줍니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
-| S5 | 배포 실패 대응 | "배포가 왜 실패했어?"라고 묻습니다. | 실패한 단계, 규칙 ID, 위치를 사용자의 말로 설명하고, 동의를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `get_failure_reason`, `get_build_logs` |
-| S6 | 공개 요청 | 포털에서 공개 범위와 데이터를 확인하고 요청합니다. | 공개 요청은 하지 않고, 포털 화면만 안내합니다. | (포털) |
+| S3 | 구현 | "지역 필터를 추가해 줘"처럼 기능을 요청합니다. | 기능 요청은 맡지 않습니다. AI는 `PLAN.md`를 따르고, 템플릿 `AGENTS.md`의 안내대로 코드를 쓰기 전에 `get_rules`로 규칙을 받습니다. commit 전 Hook이 비밀정보를 막습니다. | `get_rules`, `get_rule`, (템플릿) |
+| S4 | 확인용 배포 | "배포해 줘"라고 말합니다. | 로컬 검사를 돌리고, 동의를 받아 commit·push한 뒤 그 커밋으로 개발 배포를 요청하고 끝날 때까지 진행 상황을 알려 줍니다. `.env`와 데이터 파일은 올리지 않습니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
+| S5 | 배포 실패 대응 | "배포가 왜 실패했어?"라고 묻습니다. | 실패한 단계, 규칙 ID, 위치를 사용자의 말로 설명하고, 동의를 받아 고친 뒤 다시 요청합니다. 구조화된 실패 사유와 적용 규칙 버전으로 원인을 확인하고, 정보가 없으면 같은 단계를 로컬에서 재현합니다. 전체 로그 조회는 구현 전입니다. | `gscode-deploy`, `get_pipeline_status`, `get_failure_reason`, `get_rule`·`get_rules`, `get_build_logs`(구현 전) |
+| S6 | 공개 요청 | "운영에 올려 줘"라고 말합니다. | 확인용 배포를 마친 버전인지 확인하고, 바뀐 내용과 사용 데이터를 정리해 보여 준 뒤 동의를 받아 공개 요청을 보냅니다. "승인됐어?"라고 물으면 심사 상태와 승인자 의견을 알려 줍니다. 포털에서 직접 요청할 수도 있습니다(10.23). | `gscode-deploy`, `request_release_deploy`, `get_publish_request` |
 | S7 | 연결 정리, 플러그인 업데이트 | 7일 동안 쓰지 않아 연결이 정리되면 브라우저 동의를 다시 하고, 새 버전을 받습니다. | GSCode 도구가 인증 오류로 실패하면, 결과를 지어내지 않고 다시 연결(브라우저 동의)하라고 안내합니다. | MCP 인증, `claude plugin update` |
 
 ### 구조
@@ -110,7 +110,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 마켓플레이스 | `plugins/.claude-plugin/marketplace.json` | `plugins/.agents/plugins/marketplace.json` |
 | 매니페스트 | `plugins/gscode/.claude-plugin/plugin.json` | `plugins/gscode/plugin.json` (Agent Plugins 형식) |
 | MCP 연결 | `plugins/gscode/.mcp.json`. 서버 주소만 `userConfig`로 받고, 인증은 브라우저 동의(OAuth)로 합니다. | `plugins/gscode/mcp.json`. 서버 주소는 고정이고, `codex mcp login gscode`로 브라우저 동의를 합니다. |
-| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` (스킬 설계 담당이 작성 예정) | 같음 |
+| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` | 같음 |
 
 ### 배포와 설치 [제안]
 
@@ -246,9 +246,9 @@ development-guardrail/
 | --- | --- |
 | `plugins/` | 사용자 PC에 설치하는 GSCode 플러그인입니다(A칸). 폴더 전체가 Claude Code·Codex의 마켓플레이스 루트이고, 스킬은 `plugins/gscode/skills/`에 둡니다. 자세한 내용은 [GSCode 플러그인](#gscode-플러그인)에 있습니다. |
 | `templates/` | 사용자가 Fork하는 템플릿 저장소의 원본입니다. 앱 형태마다 하나씩 있습니다. |
-| `policies/` | 규칙의 원본입니다. `common/`은 모든 프로젝트에, `frontend/`와 `backend/`는 해당 코드에 적용합니다. CI는 이 원본으로 판정합니다. |
-| `agents/` | 템플릿에 들어가는 AI 규칙(`AGENTS.md`, `CLAUDE.md`)과 Git Hook의 원본입니다. 템플릿을 만들 때 사용자 프로젝트에 들어갑니다. 스킬은 여기에 두지 않고 플러그인에 둡니다. |
-| `checks/` | 개발 단계 검사 코드입니다. 템플릿에 복사되어 로컬에서 실행되고, Jenkins는 공유 라이브러리로 이 원본을 가져와 실행합니다. |
+| `policies/` | 규칙의 원본입니다. `common/`은 모든 프로젝트에, `frontend/`와 `backend/`는 해당 코드에 적용합니다. CI는 이 원본으로 판정하고, AI는 `get_rules`로 같은 규칙을 받습니다. 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다. |
+| `agents/` | 템플릿에 들어가는 `AGENTS.md`, `CLAUDE.md`와 Git Hook의 원본입니다. `AGENTS.md`에는 규칙 문장을 넣지 않고 `get_rules` 호출 안내만 둡니다. 스킬은 여기에 두지 않고 플러그인에 둡니다. |
+| `checks/` | 개발 단계 검사 코드입니다. Jenkins가 공유 라이브러리로 원본을 가져와 실행합니다. `structure/`·`secret/`처럼 플랫폼이 만든 탐지 코드는 템플릿에 넣지 않고, `lint/`·`build/`처럼 공개 도구를 돌리는 부분만 템플릿의 로컬 검사에 들어갑니다. |
 | `samples/` | 가드레일이 제대로 동작하는지 확인하는 통합 테스트용 앱입니다. 요구사항의 샘플 대시보드 3종(저장소 최상위 `samples/`)과는 다릅니다. |
 | `tests/` | 가드레일 자체의 테스트입니다. |
 
@@ -343,11 +343,16 @@ Envoy Gateway ── 요청마다 인증 서버에 확인 (로그인 안 했으�
 
 | 구분 | 대상 | 내용 |
 | --- | --- | --- |
-| 헬스체크 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/health`. 템플릿에 테스트가 있습니다. |
-| 서비스 상태 확인 | 두 앱 형태 모두 | 플랫폼이 사용자 서비스 URL에 접근할 수 있는지 검사하고, 운영 화면에 상태를 보여 줍니다. |
+| 헬스체크 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/health`. 운영 관리가 30초마다 부르고, 3회 연속 실패하면 장애로 봅니다([기능 명세](../01-project/feature-spec.md)의 주요 기준값). 템플릿에 테스트가 있습니다. |
+| 지표 | FE+BE+DB 앱의 백엔드 | Spring Boot `/actuator/prometheus`. 운영 관리 화면이 이 지표로 TPS, 평균 응답 시간, CPU, 메모리를 보여 줍니다. 템플릿에 테스트가 있습니다. |
+| 정적 앱 | 정적 앱 (`type: frontend`) | 헬스체크와 지표 수집을 하지 않습니다(S15P31A406-173, 10.21 결정). |
 
-- 정적 앱에는 Nginx `/health`나 Actuator를 요구하지 않습니다.
-- 서비스 상태 확인의 검사 경로, 주기, 실패 판정은 운영 담당과 정합니다. 정적 앱에 `health.json` 같은 파일을 둘지는 아직 정하지 않았습니다.
+- 운영 관리의 헬스체크와 Prometheus는 앱 주소의 `/actuator/health`, `/actuator/prometheus`를 서비스 토큰으로 부릅니다. 그래서 두 경로를 지우거나 바꾸면 운영 화면에 상태와 지표가 나오지 않습니다(G-06).
+- 운영 화면은 `http_server_requests_seconds_count`(TPS, 평균 응답 시간), `process_cpu_usage`, `system_cpu_count`(CPU), `jvm_memory_used_bytes`(메모리) 같은 Micrometer 기본 지표 이름으로 계산합니다. 지표 이름을 바꾸거나 지표를 끄면 값이 비므로 바꾸지 않습니다(G-06).
+- 앱 주소로 수집하면 레플리카가 여럿일 때 요청마다 다른 pod가 응답해 누적값이 섞입니다. 그래서 모든 지표에 pod 이름을 공통 태그로 붙여(`management.metrics.tags.pod: ${HOSTNAME:local}`) pod별로 나눠 합칩니다. 쿠버네티스가 `HOSTNAME`에 pod 이름을 넣고, `HOSTNAME`이 없는 로컬(Windows 등)에서는 `local`이 됩니다. 공통 태그는 모든 지표에 붙어 지표 수를 늘리므로 `pod` 하나만 둡니다(G-06). 직접 만든 지표의 태그는 제한하지 않습니다.
+- 헬스체크 응답에는 상태(`UP`/`DOWN`)만 담고, 세부 항목(`show-details`, `show-components`)은 보여 주지 않습니다.
+- `fullstack` 템플릿은 `micrometer-registry-prometheus`를 의존성으로 두고, `application.yaml`에서 `health`와 `prometheus` 두 Actuator 엔드포인트만 엽니다. 템플릿 테스트(`HealthCheckTest`, `MetricsTest`)가 두 경로의 응답, 운영 화면이 쓰는 지표 4종, 다른 Actuator 엔드포인트가 닫혀 있는지를 확인합니다.
+- 정적 앱에는 Nginx `/health`, `health.json` 같은 파일, Actuator를 요구하지 않습니다.
 
 ### 앱 형태를 고르는 기준
 
@@ -390,19 +395,23 @@ DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원�
 
 ## 정책과 규칙
 
-규칙 대부분은 [기능 명세](../01-project/feature-spec.md)의 CI 항목에 이미 있습니다. 가드레일 작업은 여기에 ID를 붙이고, AGENTS.md 문장, 검사, CI 실패 메시지가 같은 ID를 쓰게 연결하는 일입니다.
+규칙 대부분은 [기능 명세](../01-project/feature-spec.md)의 CI 항목에 이미 있습니다. 가드레일 작업은 여기에 ID를 붙이고, `get_rules`가 주는 규칙, 검사, CI 실패 메시지가 같은 ID를 쓰게 연결하는 일입니다.
 
 ### 정책을 두는 곳
 
-판정에 쓰는 정책의 원본은 가드레일 저장소의 `policies/`에만 두고, 사용자 프로젝트에는 복사하지 않습니다(10.16 결정). `policies/`가 템플릿을 통해 사용자 저장소에 들어가면, AI가 규칙 파일을 고쳐서 검사를 통과시킬 수 있기 때문입니다. Jenkins는 공유 라이브러리로 가드레일 저장소의 원본(`policies/`, `checks/`)을 가져와 판정합니다. 사용자 프로젝트에는 규칙을 문장으로 옮긴 `AGENTS.md`와 로컬 검사 사본만 들어갑니다.
+판정에 쓰는 정책의 원본은 가드레일 저장소의 `policies/`에만 두고, 사용자 프로젝트에는 복사하지 않습니다(10.16 결정). `policies/`가 템플릿을 통해 사용자 저장소에 들어가면, AI가 규칙 파일을 고쳐서 검사를 통과시킬 수 있기 때문입니다. Jenkins는 공유 라이브러리로 가드레일 저장소의 원본(`policies/`, `checks/`)을 가져와 판정합니다.
+
+AI도 사용자 저장소의 사본이 아니라 원본에서 규칙을 받습니다(10.22 결정, S15P31A406-170). 배포 백엔드가 원본을 규칙 묶음 단위로 받아 API RULE-01·02로 돌려주고, 이 API가 MCP 도구 `get_rules`·`get_rule`이 됩니다([API 명세](api-spec.md#개발-규칙-조회-구현-계약-s15p31a406-170)). 배포를 요청하면 Jenkins도 같은 규칙 묶음 버전으로 판정하므로, AI가 본 규칙과 판정에 쓴 규칙이 어긋나지 않습니다. S15P31A406-169에서 원본의 버전별 묶음을 비공개 S3 호환 저장소(로컬은 SeaweedFS)에 게시하고 배포 백엔드가 읽도록 구현했습니다. 새 버전은 대응하는 CI 검사기를 먼저 배포한 뒤 현재 버전 포인터를 전환합니다([로컬 검증과 게시 절차](../03-conventions/local-e2e.md)).
 
 | 위치 | 내용 | 읽는 쪽 | 사용자나 AI가 고치면 |
 | --- | --- | --- | --- |
-| `development-guardrail/policies/` | 규칙 원본 (ID, 차단 등급, 체크리스트 항목) | Jenkins (공유 라이브러리) | 사용자 저장소 밖에 있어서 고칠 수 없습니다. |
-| 사용자 프로젝트의 `AGENTS.md` | 규칙을 AI가 읽을 문장으로 옮긴 것 (ID 포함) | AI (개발하는 동안 계속) | CI 템플릿 형식 검사(G-04)가 보호 파일 변경으로 잡습니다. |
-| 사용자 프로젝트의 로컬 검사 | `checks/`의 사본 | 사용자, AI (commit 전, 배포 요청 전) | 로컬 결과만 달라지고 CI 판정은 그대로입니다. |
+| `development-guardrail/policies/` | 규칙 원본 (ID, 차단 등급, 적용 앱 형태, 규칙 문장, 이유, 예시, 고치는 방법) | Jenkins (공유 라이브러리), 배포 백엔드 (RULE-01·02 → AI) | 사용자 저장소 밖에 있어서 고칠 수 없습니다. |
+| 사용자 프로젝트의 `AGENTS.md` | 코드를 쓰기 전에 `get_rules`를 부르라는 안내. 규칙 문장은 넣지 않습니다. | AI | CI 템플릿 형식 검사(G-04)가 보호 파일 변경으로 잡습니다. |
+| 사용자 프로젝트의 로컬 검사 | Lint·빌드처럼 동작이 공개된 도구 검사 | 사용자, AI (배포 요청 전) | 로컬 결과만 달라지고 CI 판정은 그대로입니다. |
 
-따라서 AI는 검사할 때만이 아니라 개발하는 동안 AGENTS.md로 규칙을 계속 보고, 최종 판정은 Jenkins가 원본으로 합니다. 관리자가 정책을 바꾸면 다음 배포부터 새 정책이 적용됩니다(기능 명세 「가드레일 정책 관리」).
+**규칙은 주고, 탐지 방법은 주지 않습니다**(10.22 결정). AI에게는 규칙 문장, 이유, 지키는 예시, 고치는 방법을 줍니다. 검사가 위반을 찾는 방법(정규식, 검사 대상 파일, 기준값)은 `policies/`에도 `get_rules` 응답에도 넣지 않고 `checks/`에만 둡니다. 목표는 검사 통과가 아니라 표준 준수이며, 탐지 방법을 알면 AI가 검사를 피하는 코드를 쓸 수 있기 때문입니다. 같은 이유로 플랫폼이 만든 탐지 코드(`checks/`의 `structure/`·`secret/`)는 템플릿에 넣지 않습니다.
+
+따라서 AI는 개발하는 동안 `get_rules`로 규칙을 보고, 최종 판정은 Jenkins가 원본으로 합니다. 규칙을 바꾸면 다음 배포부터 새 규칙이 적용됩니다(기능 명세 「가드레일 정책 관리」).
 
 ### 폴더별 규칙 [제안]
 
@@ -413,7 +422,7 @@ DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원�
 | G-03 | common | 로그인을 직접 만들지 않고 게이트웨이나 공통 모듈을 쓴다. | 인증 게이트웨이 |
 | G-04 | common | 표준 디렉터리 구조와 보호 파일을 바꾸지 않고, 표준 밖의 언어나 프레임워크를 들이지 않는다(프론트엔드 TypeScript, 백엔드 Kotlin). | CI 템플릿 형식 검사 |
 | G-05 | common | 테스트를 통과하고, 테스트를 지우거나 건너뛰게 만들지 않는다. | CI 테스트, 무결성 검사 |
-| G-06 | backend | 지정된 헬스체크 엔드포인트를 제공한다. | CI 체크리스트 |
+| G-06 | backend | 운영 관리가 쓰는 헬스체크·지표 설정을 유지한다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). ① `/actuator/health`와 `/actuator/prometheus`를 지우거나 경로를 바꾸지 않는다. ② 헬스체크 응답에는 상태 값만 담고, 두 경로 외의 Actuator 엔드포인트는 열지 않는다. ③ 지표 이름을 바꾸거나 운영 화면이 쓰는 지표를 끄지 않는다. ④ 공통 태그(`management.metrics.tags`)는 `pod` 하나만 두고, 지우거나 다른 공통 태그를 더하지 않는다. | CI 체크리스트 (앱을 띄워 두 경로 응답, 지표 4종, `pod` 태그 확인), 설정 파일 정적 검사(④) |
 | G-07 | common | Critical·High 취약점이 있는 의존성을 쓰지 않는다. | Trivy |
 | G-08 | frontend, backend | Lint를 통과한다. | ESLint, ktlint |
 | G-09 | frontend | API 주소를 코드에 하드코딩하지 않는다. | 판정 방법 미정 |
@@ -441,7 +450,7 @@ AI에게 이렇게 요청하세요:
 | `build/` | 실제로 컴파일·빌드되는지 확인합니다. |
 | `secret/` | 코드와 설정 파일에 비밀번호, API 키처럼 보이는 값이 있는지 확인합니다. commit 전 Hook에서도 실행합니다. |
 
-로컬에서는 템플릿에 들어 있는 검사를 다음 명령으로 실행합니다. **[제안]** 모든 앱에 Vue 프론트엔드가 있어서 Node는 항상 설치되어 있으므로, 검사 코드를 Node로 만들면 별도 도구 없이 Windows와 Jenkins(Linux)에서 같은 코드가 동작합니다.
+`structure/`·`secret/`처럼 플랫폼이 만든 탐지 코드는 Jenkins만 실행하고 템플릿에 넣지 않습니다(10.22 결정). 템플릿의 로컬 검사에는 `lint/`·`build/`처럼 동작이 이미 공개된 도구 검사만 두고, 다음 명령으로 실행합니다. **[제안]** 모든 앱에 Vue 프론트엔드가 있어서 Node는 항상 설치되어 있으므로, 검사 진입점을 Node로 만들면 별도 도구 없이 Windows와 Jenkins(Linux)에서 같은 코드가 동작합니다.
 
 ```text
 npm run gscode:check
@@ -465,14 +474,14 @@ backend/src/main/kotlin/.../UserService.kt:42
 
 로컬 검사 결과는 플랫폼에 넘기지 않습니다(10.16 결정). `"status": "PASS"` 같은 결과 파일은 사용자 PC에서 만들어지므로 AI나 사용자가 쉽게 고칠 수 있기 때문입니다. 그래서 배포할 때 CI는 개발 단계 검사를 반드시 다시 실행하고, 두 단계는 결과 파일 대신 다음 세 가지로 이어집니다.
 
-- **같은 규칙 ID**: AGENTS.md 문장, 검사, 실패 메시지가 모두 G-01 같은 ID를 씁니다.
-- **같은 검사 코드**: 로컬의 `npm run gscode:check`와 Jenkins가 같은 진입점을 호출합니다. 로컬은 템플릿에 들어 있는 사본을, Jenkins는 가드레일 저장소의 원본을 실행하므로, 사용자 저장소의 사본이 바뀌어도 CI 판정은 달라지지 않습니다.
+- **같은 규칙 ID**: `get_rules`가 주는 규칙, 검사, 실패 메시지가 모두 G-01 같은 ID를 씁니다.
+- **같은 공개 도구**: 로컬의 `npm run gscode:check`가 돌리는 Lint·빌드는 Jenkins도 같은 설정으로 돌립니다. Jenkins는 여기에 `checks/`의 검사를 더 실행합니다. 로컬에는 공개 도구만 있으므로, 규칙 묶음이 바뀌어도 사용자 저장소의 검사를 새 버전으로 맞출 필요가 없습니다.
 - **같은 실패 메시지 형식**: 로컬에서도 CI와 같은 형식으로 출력해서, 어느 단계에서 막혀도 AI에게 같은 방식으로 수정을 요청할 수 있습니다.
 
 | 단계 | 검사 | 실패하면 |
 | --- | --- | --- |
-| commit 전 (Git pre-commit Hook) | 비밀정보 | commit을 막습니다. |
-| 배포 요청 전 (로컬, `npm run gscode:check`) | 표준 구조, Lint, 프론트엔드 빌드, 백엔드 컴파일·빌드, 비밀정보 | 경고를 출력합니다. 결과는 플랫폼에 넘기지 않습니다. |
+| commit 전 (Git pre-commit Hook) | 비밀정보 (공개 도구로 할지는 미결 「비밀정보 검사 도구」에서 정함) | commit을 막습니다. |
+| 배포 요청 전 (로컬, `npm run gscode:check`) | Lint, 프론트엔드 빌드, 백엔드 컴파일·빌드 | 경고를 출력합니다. 결과는 플랫폼에 넘기지 않습니다. |
 | 배포 시 (CI) | 개발 단계 검사 전체 재실행, 테스트, 비밀정보 검사, 보안 검사(Trivy: 의존성·이미지 취약점), 템플릿 형식 검사, 배포 전 체크리스트 | 배포를 막습니다(최종 판정). |
 
 ### commit 전 비밀정보 검사
@@ -487,35 +496,24 @@ backend/src/main/kotlin/.../UserService.kt:42
 
 | 파일·폴더 | 내용 | 들어가는 곳 |
 | --- | --- | --- |
-| `AGENTS.md` | Codex가 읽는 규칙입니다. 공통 진입점이며 50~80줄로 유지합니다. | 사용자 프로젝트 루트 |
-| `CLAUDE.md` | Claude Code가 읽는 규칙입니다. | 사용자 프로젝트 루트 |
-| 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 스킬 설계 담당이 작성할 예정입니다. | 사용자 PC (GSCode 플러그인) |
+| `AGENTS.md` | Codex가 읽는 안내입니다. 규칙 문장은 넣지 않고, 코드를 쓰기 전에 `get_rules`를 부르라는 안내와 MCP에 연결되지 않았을 때 할 일만 둡니다(10.22 결정). | 사용자 프로젝트 루트 |
+| `CLAUDE.md` | Claude Code가 읽는 안내입니다. | 사용자 프로젝트 루트 |
+| 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 있습니다. | 사용자 PC (GSCode 플러그인) |
 | `hooks/` | 검증 단계에서 자동으로 실행할 검사입니다. commit 전 비밀정보 검사(Git pre-commit)가 들어갑니다. | 템플릿 (`.githooks/`) |
 
 **[제안]** 두 파일에 같은 규칙을 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용만 더합니다.
 
-AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프론트엔드 비밀정보와 Hook 규칙을 더했습니다.
+AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크 등)은 `policies/`의 G-01~G-10으로 옮겼습니다. 사용자 저장소에 규칙을 복사하면 원본과 어긋나기 때문입니다.
 
 ```markdown
-# GSCode Development Rules
+# GSCode Development Guide
 
-## Architecture
-- Frontend code must be placed under /frontend.
-- Backend code must be placed under /backend.
-
-## Security
-- Never hard-code credentials.
-- Secrets must be injected using environment variables.
-- Never put secrets in frontend code or VITE_ variables. They are visible in the browser.
-- Call external APIs that need a key from the backend, not from the frontend.
-- Never skip git hooks with --no-verify.
-
-## Backend
-- All APIs must follow REST conventions.
-- Provide /actuator/health endpoint.
-
-## Database
-- Database credentials must not be committed.
+- Before writing or changing code, call the GSCode MCP tool `get_rules` with this app's
+  `type` from gscode.yaml, and follow every rule it returns. Call `get_rule` when you
+  need the exact text, examples, or how to fix a rule.
+- If GSCode MCP is not connected or `get_rules` fails, tell the user that the company
+  rules could not be loaded. Do not assume there are no rules.
+- Read PLAN.md for what to build.
 ```
 
 ## 결정이 바뀐 과정
@@ -539,7 +537,11 @@ AGENTS.md 예시 (하드코딩 금지, API 작성 규칙). Notion 예시에 프�
 | 저장소 최상위 `guardrail/` (`rules/`, `templates/`, `guides/`) | `development-guardrail/` (`templates/`, `policies/`, `agents/`, `checks/`, `samples/`, `tests/`) (10.16) | Notion 「프로젝트 구조」의 구성과 이름에 맞췄습니다. 저장소 최상위 구조는 그대로 둡니다. |
 | P0는 스킬 폴더로 설치하고, P1에서 플러그인으로 포장 | 처음부터 GSCode 플러그인으로 만든다. (10.17) | 기능 명세가 플러그인을 필수로 정했고, 한 번에 설치, 연결 키 보관(이후 브라우저 동의로 바뀜, [ADR 0020](adr/0020-mcp-oauth-browser-consent.md)), 업데이트가 비개발자에게 필요합니다. 스킬 파일은 같으므로 다시 만들 부분이 없습니다. |
 | 배포 스킬 `gscode-deploy`를 템플릿에 넣기 | 플러그인에 넣는다. (10.17) | MCP 연결 없이는 동작하지 않는 스킬이라 MCP 연결과 함께 설치되어야 합니다. |
+| 공개 요청은 포털에서만 하고, 배포 스킬은 포털 화면만 안내한다 | 배포 스킬이 바뀐 내용과 사용 데이터를 정리해 동의를 받아 MCP로 요청한다. 포털 요청도 그대로 둔다. (10.23) | 공개 요청 API가 MCP 도구(`request_release_deploy`)로 이미 열려 있고, 비개발자가 대화를 멈추고 포털로 옮겨 가지 않아도 됩니다. 승인자 심사는 그대로라 통제는 줄지 않습니다. |
 | 스킬을 `agents/skills/` 또는 `planning/`(Notion)에 두기 | `plugins/gscode/skills/`에 둔다. (10.17) | Claude Code와 Codex 플러그인이 모두 스킬을 `skills/<이름>/SKILL.md`에서 찾습니다. |
+| G-06은 헬스체크 엔드포인트만 요구 | `/actuator/prometheus`도 요구하고, 두 경로와 지표 이름, 공통 태그를 바꾸지 못하게 한다. (10.22) | 운영 관리의 헬스체크와 Prometheus가 두 경로를 서비스 토큰으로 부르고, 운영 화면이 이 지표로 TPS, 응답 시간, CPU, 메모리를 보여 주기로 했습니다. |
+| 사용자 저장소의 `AGENTS.md`에 규칙 문장을 옮기고 검사 사본을 둔다 (10.16) | 규칙 원본은 `policies/`에만 두고 AI는 `get_rules`로 받는다. `AGENTS.md`에는 호출 안내만, 로컬 검사는 공개 도구만 둔다. 규칙은 주고 탐지 방법은 주지 않는다. (10.22, S15P31A406-170) | 사본은 원본과 버전이 어긋납니다. 탐지 코드가 사용자 저장소에 있으면 AI가 검사를 피하는 법을 알게 됩니다. 목표는 검사 통과가 아니라 표준 준수입니다. |
+| 공통 태그는 정하지 않고 바꾸지만 못하게 한다 (10.22) | 공통 태그를 `pod` 하나로 정하고, 지우거나 다른 공통 태그를 더하지 못하게 한다. G-06을 네 항목으로 나눠 적는다. (10.22, S15P31A406-188) | 앱 주소로 수집하면 요청마다 다른 pod가 응답해 숫자가 섞이므로 pod별로 나눠 합쳐야 합니다. 공통 태그는 모든 지표에 붙어 지표 수를 늘립니다. |
 
 ## 미결 사항
 
@@ -548,13 +550,13 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, `fullstack`의 Dockerfile(프론트엔드 빌드 결과물을 Spring Boot에 포함, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md). 정적 앱에는 두지 않음). Helm 차트와 values는 템플릿이 아니라 배포 정의 저장소에 둡니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md)), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
 - [ ] **FE+BE+DB 앱의 DB**: 현재 `fullstack` 템플릿은 DB가 없는 1차 뼈대이며, DB 연결은 #36에서 추가합니다. **[제안]** 작은 앱은 SQLite, 큰 앱은 공유 RDS(PostgreSQL)에 데이터베이스와 계정을 발급하는 방향입니다. 선택 기준, 영속 저장(컨테이너를 다시 띄워도 SQLite 파일이 남게 하는 방법), 앱 사이의 격리, 백업은 #36에서 확정합니다. SQLite를 쓰려면 기술 스택(PostgreSQL 16) 밖이므로 ADR도 필요합니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
-- [ ] **AI 규칙 범위**: AGENTS.md·CLAUDE.md에 넣을 규칙, 공통 정책과의 중복 관리, 만들 스킬의 범위
+- [x] ~~**AI 규칙 범위**~~ → `AGENTS.md`·`CLAUDE.md`에는 규칙을 넣지 않고 `get_rules` 호출 안내만 둡니다. 규칙은 `policies/`의 G-01~G-10이 원본입니다(10.22, S15P31A406-170). 만들 스킬의 범위는 [스킬 검증 설계](skill-evaluation.md)를 따릅니다.
 - [ ] **Hook·검사 실행 시점**: commit 전 비밀정보 검사는 정했습니다. AI 작업 완료, 특정 파일 수정 후 같은 나머지 시점에 무엇을 실행할지 정해야 합니다.
 - [ ] **자동 수정 범위**: 실패 시 commit 차단은 비밀정보로 한정하고 출력 형식도 정했습니다. 포맷처럼 자동으로 고칠 수 있는 항목(`eslint --fix`, `ktlint -F`)을 자동으로 고칠지 정해야 합니다.
-- [ ] **비밀정보 검사 도구**: 기술 스택에 이미 있는 Trivy의 비밀정보 검사를 쓸지, 사용자 PC에 따로 설치하지 않아도 되는 Node 검사로 만들지
-- [ ] **로컬 검사 사본의 버전**: 정책이 바뀌면 사용자 저장소의 검사 사본이 원본보다 오래되므로, 버전을 맞추거나 알려 주는 방법
+- [ ] **비밀정보 검사 도구**: 기술 스택에 이미 있는 Trivy의 비밀정보 검사를 쓸지, 사용자 PC에 따로 설치하지 않아도 되는 Node 검사로 만들지. commit 전 Hook은 사용자 저장소에 들어가므로, 직접 만든 검사로 하면 탐지 방법이 드러납니다(10.22 「규칙은 주고 탐지 방법은 주지 않는다」).
+- [x] ~~**로컬 검사 사본의 버전**~~ → 템플릿에는 공개 도구 검사(Lint·빌드)만 두고 `checks/`는 Jenkins만 실행하므로, 사용자 저장소의 검사를 규칙 묶음 버전에 맞출 필요가 없습니다(10.22, S15P31A406-170).
 - [ ] **로컬 검사에 테스트 포함 여부**: 기능 명세의 「하네스 로컬 검사」(#37)는 Lint·테스트·체크리스트를 로컬에서 실행한다고 적었습니다.
-- [ ] **서비스 상태 확인 방식**: 백엔드 헬스체크는 `/actuator/health`로 정했고, 정적 앱에는 헬스체크 엔드포인트를 요구하지 않습니다([헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)). 플랫폼이 사용자 서비스 URL을 검사할 경로, 주기, 실패 판정은 운영 담당과 정해야 합니다. [화면 기획](../01-project/screens.md)의 `/health`도 이에 맞춰 정리해야 합니다.
+- [x] ~~**서비스 상태 확인 방식**~~ → FE+BE+DB 앱만 운영 관리가 앱 주소의 `/actuator/health`를 서비스 토큰으로 30초마다 부르고, 3회 연속 실패하면 장애로 봅니다. 지표도 같은 방식으로 `/actuator/prometheus`에서 수집하고, 정적 앱은 헬스체크와 지표 수집을 하지 않습니다(S15P31A406-173, [헬스체크와 서비스 상태 확인](#헬스체크와-서비스-상태-확인)).
 - [x] ~~**운영 API 경로**~~ → Spring Boot가 화면과 `/api`를 같은 호스트에서 함께 제공하므로 경로를 나누지 않습니다. 백엔드 API는 `/api` 접두어를 그대로 가집니다([ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
 - [ ] **공통 서버**: 여러 정적 앱이 같은 외부 API(예: 오피넷)를 쓸 때 키를 대신 붙여 호출할 공통 서버를 둘지, 각 앱을 FE+BE+DB로 만들게 할지
 - [ ] **템플릿 이름의 고정 여부**: 프론트엔드 `gscode-app`, 백엔드 `app`, `kr.co.gscode.app`은 현재 기본값입니다. 프로젝트마다 고정할지는 플랫폼·CI 담당과 함께 정합니다.
@@ -573,7 +575,6 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - `search_data_catalog`(가칭) 추가. 없으면 회사 데이터는 모두 `[확인 필요]`로 남습니다.
 - 유사 앱 검색에 데이터 조건 추가
 - MCP 도구를 10개 안팎으로 줄이기
-- 공개 요청은 포털에서만 하도록 맞추기
 - `gscode.yaml` 스키마를 기획 스킬과 맞추기
 
 **3차 멘토링(10/15) 질문**

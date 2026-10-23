@@ -48,6 +48,44 @@ interface DeploymentRuntimeClient {
     )
 
     /**
+     * 환경의 실행 자원을 지운다(보관). 컨테이너 앱은 실행 자원, 정적 앱은 S3의 정적 파일을 지우고, 데이터 볼륨·설정·이미지는 남긴다.
+     * 이미 없으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     */
+    fun deleteResources(
+        projectId: Long,
+        env: AppEnv,
+    )
+
+    /**
+     * 보존된 이미지·아티팩트·설정으로 환경의 실행 자원을 다시 만든다(보관 복구). 정적 앱은 아티팩트를 S3에 다시 배포한다.
+     * 실행 자원은 배포 설정의 replicas로 뜨고, 서빙은 바꾸지 않는다. 이미 있으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     */
+    fun redeploy(
+        projectId: Long,
+        env: AppEnv,
+    )
+
+    /**
+     * `FE_BE_DB` 앱의 DB 볼륨을 지운다(폐기). 이미 없으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun deleteDataVolume(projectId: Long)
+
+    /**
+     * 앱 설정·비밀정보를 지운다(폐기). 이미 없으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun deleteConfig(projectId: Long)
+
+    /**
      * 환경별 서빙 상태를 조회한다.
      *
      * @param projectId 앱 ID

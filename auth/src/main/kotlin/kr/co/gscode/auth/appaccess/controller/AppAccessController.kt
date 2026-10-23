@@ -52,8 +52,22 @@ class AppAccessController(
         response: HttpServletResponse,
     ) {
         val host = host(request)
+        val authorization = request.getHeader("Authorization")
         try {
-            val identity = access.authorize(host, cookies.read(request))
+            val browserToken = cookies.read(request)
+            val identity =
+                if (browserToken == null && authorization != null) {
+                    access.authorizeService(
+                        host,
+                        authorization.takeIf { request.getHeaders("Authorization").toList().size == 1 },
+                        request.method,
+                        request.requestURI.removePrefix("/internal/v1/app-access/check"),
+                        request.queryString,
+                    )
+                    null
+                } else {
+                    access.authorize(host, browserToken)
+                }
             val origin = request.getHeader("Origin")
             if ((origin != null && origin != "https://" + host) ||
                 (request.method !in setOf("GET", "HEAD", "OPTIONS") && origin == null)
@@ -71,10 +85,11 @@ class AppAccessController(
                     }.joinToString("; ") { it.name + "=" + it.value },
             )
             response.setHeader("Authorization", "")
-            response.setHeader("X-GSCode-Member-Id", identity.memberId.toString())
+            response.setHeader("X-GSCode-Member-Id", identity?.memberId?.toString() ?: "")
             response.status = 200
         } catch (failure: AppAccessFailure) {
             if (failure.status != 401 ||
+                authorization != null ||
                 request.method != "GET" ||
                 request.getHeader("Sec-Fetch-Mode") != "navigate" ||
                 request.getHeader("Sec-Fetch-Dest") != "document"

@@ -3,6 +3,11 @@ export function formatNumber(value: number): string {
   return value.toLocaleString('ko-KR')
 }
 
+/** ISO 8601 일시나 날짜에서 'YYYY.MM.DD'를 꺼낸다. */
+export function formatDate(isoDateTime: string): string {
+  return isoDateTime.slice(0, 10).split('-').join('.')
+}
+
 /** ISO 8601 일시에서 'MM.DD'를 꺼낸다. 시간대 변환 없이 서버가 준 날짜(+09:00)를 그대로 쓴다. */
 export function formatMonthDay(isoDateTime: string): string {
   const [, month, day] = isoDateTime.slice(0, 10).split('-')

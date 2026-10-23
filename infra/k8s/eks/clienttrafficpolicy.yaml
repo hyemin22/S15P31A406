@@ -1,0 +1,16 @@
+# ALB가 TLS를 끝내고 Envoy로 HTTP를 넘기므로, Envoy가 X-Forwarded-Proto를 http로 덮어쓰지 않게 ALB를 신뢰하는 프록시 한 단계로 둡니다.
+# 덮어쓰면 앱(인증 서버 SAML 등)이 https 주소 대신 http://<호스트>:443 주소를 만들어 로그인이 깨집니다.
+# 같은 설정으로 X-Forwarded-For의 오른쪽 첫 주소(ALB가 붙인 실제 사용자 IP)를 클라이언트 IP로 씁니다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: gscode-behind-alb
+  namespace: gscode-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gscode
+  clientIPDetection:
+    xForwardedFor:
+      numTrustedHops: 1

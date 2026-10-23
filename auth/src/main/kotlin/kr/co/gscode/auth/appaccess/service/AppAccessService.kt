@@ -6,6 +6,7 @@ import kr.co.gscode.auth.appaccess.repository.AppAccess
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
+import kr.co.gscode.auth.instrumentation.AppInstrumentationTokens
 import kr.co.gscode.auth.session.service.SessionService
 import org.springframework.stereotype.Service
 
@@ -17,6 +18,7 @@ class AppAccessService(
     private val sessions: SessionService,
     private val properties: AppAccessProperties,
     private val flows: AppLoginFlowRepository,
+    private val instrumentation: AppInstrumentationTokens,
 ) {
     fun deployed(host: String): AppAddress {
         val address = policy.address(host)
@@ -33,6 +35,18 @@ class AppAccessService(
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
         authorizeIdentity(address, app, identity)
         return identity
+    }
+
+    fun authorizeService(
+        host: String,
+        authorization: String?,
+        method: String,
+        path: String,
+        query: String?,
+    ) {
+        // 서비스 토큰도 미등록·미배포·중지된 앱을 통과시키지 않습니다.
+        deployed(host)
+        instrumentation.authorize(authorization, method, path, query)
     }
 
     fun central(token: String?): BrowserIdentity? =

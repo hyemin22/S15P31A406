@@ -1,7 +1,12 @@
 package kr.co.gscode.auth
 
+import com.jayway.jsonpath.JsonPath
+import com.nimbusds.jose.jwk.RSAKey
 import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.auth.session.service.TokenPair
+import kr.co.gscode.auth.token.config.JwtProperties
+import kr.co.gscode.common.auth.InstrumentationJwt
+import kr.co.gscode.common.auth.InstrumentationPurpose
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -21,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.options
 import org.springframework.test.web.servlet.patch
+import org.springframework.test.web.servlet.post
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.MountableFile
@@ -47,6 +53,53 @@ import kotlin.test.assertTrue
 @AutoConfigureMockMvc
 @Import(AuthTestConfiguration::class)
 class UserManagementTests {
+    @Autowired lateinit var instrumentationSigningKey: RSAKey
+
+    @Autowired lateinit var jwtProperties: JwtProperties
+
+    @Test
+    fun instrumentationTokensAreIssuedOnlyToAdminsAndCannotAuthenticateAsUsers() {
+        val endpoint = "/api/v1/auth/service-tokens"
+
+        fun issue(
+            token: String?,
+            purpose: String,
+        ) = mvc.post(endpoint) {
+            if (token != null) header("Authorization", "Bearer " + token)
+            contentType = MediaType.APPLICATION_JSON
+            content = "{\"purpose\":\"$purpose\"}"
+        }
+
+        issue(null, "HEALTH_CHECK").andExpect { status { isUnauthorized() } }
+        for (role in listOf("DEVELOPER", "REVIEWER")) {
+            val pair = if (role == "DEVELOPER") login("issuer-developer") else privileged("issuer-reviewer", role)
+            issue(pair.accessToken, "HEALTH_CHECK").andExpect { status { isForbidden() } }
+        }
+        val admin = privileged("issuer-admin")
+        for (purpose in InstrumentationPurpose.entries) {
+            val response =
+                issue(admin.accessToken, purpose.name)
+                    .andExpect {
+                        status { isCreated() }
+                        header { string("Cache-Control", "no-store") }
+                        jsonPath("$.data.tokenType") { value("Bearer") }
+                    }.andReturn()
+                    .response
+            val value = JsonPath.read<String>(response.contentAsString, "$.data.accessToken")
+            val decoded =
+                InstrumentationJwt
+                    .decoder(
+                        instrumentationSigningKey.toRSAPublicKey(),
+                        jwtProperties.issuer,
+                        purpose,
+                    ).decode(value)
+            assertEquals(purpose.scope, decoded.getClaimAsString("scope"))
+            assertFailsWith<JwtException> { decoder.decode(value) }
+            issue(value, "HEALTH_CHECK").andExpect { status { isUnauthorized() } }
+        }
+        issue(admin.accessToken, "UNKNOWN").andExpect { status { isBadRequest() } }
+    }
+
     @Autowired lateinit var mvc: MockMvc
 
     @Autowired lateinit var jdbc: JdbcTemplate

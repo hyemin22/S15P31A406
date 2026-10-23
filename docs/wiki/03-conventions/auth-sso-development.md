@@ -97,7 +97,8 @@ AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE=employeeNo
 
 위 속성 이름은 아래 개발용 앱의 클레임 예시와 일치해야 합니다.
 인증 서버 기동 후 브라우저에서 `https://localhost:8082/api/v1/auth/sso/login`으로 이동합니다.
-이미 Microsoft 로그인 세션이 있으면 로그인 화면 없이 콜백으로 돌아올 수 있습니다.
+SAML 요청에 ForceAuthn을 넣으므로, Microsoft 로그인 세션이 있어도 Azure가 계정을 다시 확인한 뒤 콜백으로 돌아옵니다.
+세션만으로 바로 통과시키려면 `AUTH_SAML_FORCE_AUTHN=false`로 끕니다.
 계정 입력부터 확인하려면 시크릿 창에서 시작합니다.
 프론트의 `/auth/callback`과 browser-token 호출이 준비돼 있어야 로그인 이후 Access JWT를 받아 업무 화면으로 이어갈 수 있습니다.
 
@@ -182,6 +183,7 @@ const { data } = await response.json()
 | AUTH_SAML_NAME_ATTRIBUTE | 이름 Attribute 이름 |
 | AUTH_SAML_EMAIL_ATTRIBUTE | 이메일 Attribute 이름 |
 | AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE | 사번 Attribute 이름; 개발 사용자는 합성 사번 준비 |
+| AUTH_SAML_FORCE_AUTHN | 생략하면 true(로그인마다 Azure가 계정 재확인); Azure 세션으로 바로 통과시키려면 false |
 | AUTH_ALLOWED_ORIGINS / AUTH_SUCCESS_URL | 정확한 HTTPS 프론트 출처 목록 / 고정 콜백 주소 |
 | AUTH_JWT_ISSUER / AUTH_JWT_AUDIENCE | 환경별 발급자 / 대상 |
 | AUTH_JWT_PUBLIC_KEY_LOCATION / AUTH_JWT_PRIVATE_KEY_LOCATION | dev/prod의 X.509 공개키 / PKCS#8 개인키 리소스 경로 |

@@ -28,7 +28,7 @@ class AppLoginFlowRepository(
             """
             if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
             redis.call('HSET', KEYS[1], 'host', ARGV[1], 'path', ARGV[2], 'verifier', ARGV[3])
-            redis.call('EXPIRE', KEYS[1], 300)
+            redis.call('EXPIRE', KEYS[1], 600)
             return 1
             """.trimIndent(),
             Long::class.java,

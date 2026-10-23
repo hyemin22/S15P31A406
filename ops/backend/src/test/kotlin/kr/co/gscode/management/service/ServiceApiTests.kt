@@ -1,0 +1,314 @@
+package kr.co.gscode.management.service
+
+import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.management.OpsIntegrationTest
+import org.hamcrest.Matchers.contains
+import org.hamcrest.Matchers.empty
+import org.hamcrest.Matchers.nullValue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+/**
+ * 운영 현황 요약(OPS-09)·앱 목록(OPS-01)·앱 상세(OPS-10)를 실제 PostgreSQL과 플랫폼 JWT로 검증합니다(기능 명세서 9.1.1~9.1.3).
+ * 비활성 판정은 실제 오늘(KST)로 하므로 마지막 접속은 오늘 기준 상대 날짜로 넣습니다.
+ */
+class ServiceApiTests : OpsIntegrationTest() {
+    @Autowired
+    lateinit var mockMvc: MockMvc
+
+    @Autowired
+    lateinit var jdbcTemplate: JdbcTemplate
+
+    private val today = LocalDate.now(ZoneId.of("Asia/Seoul"))
+    private var adminId = 0L
+    private var reviewerId = 0L
+    private var ownerId = 0L
+    private var otherOwnerId = 0L
+    private var templateId = 0L
+
+    @BeforeEach
+    fun setUp() {
+        jdbcTemplate.execute(
+            "TRUNCATE app_health, lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, " +
+                "notification, app, template, member RESTART IDENTITY CASCADE",
+        )
+        adminId = insertMember("ADMIN", "관리자")
+        reviewerId = insertMember("REVIEWER", "승인자")
+        ownerId = insertMember("DEVELOPER", "담당자")
+        otherOwnerId = insertMember("DEVELOPER", "다른담당자")
+        templateId =
+            insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
+    }
+
+    @Nested
+    inner class Summary {
+        @Test
+        fun `카드 숫자를 상태·비활성·심사 중·헬스로 센다`() {
+            healthyApp("healthy")
+            insertHealth(insertApp("down"), "PROD", "UNHEALTHY")
+            insertHealth(insertApp("unknown"), "PROD", "UNKNOWN")
+            insertPublishRequest(healthyApp("reviewing"))
+            insertHealth(insertApp("idle", lastAccessedDaysAgo = 40), "PROD", "UNHEALTHY")
+            insertApp("stopped", status = "STOPPED")
+            insertApp("archived", status = "ARCHIVED")
+            insertApp("disposed", status = "DISPOSED")
+
+            get("/api/v1/admin/services/summary", adminId).andExpect {
+                status { isOk() }
+                jsonPath("$.data.total") { value(7) }
+                jsonPath("$.data.running.count") { value(4) }
+                jsonPath("$.data.running.reviewing") { value(1) }
+                jsonPath("$.data.unhealthy.count") { value(2) }
+                jsonPath("$.data.unhealthy.unknown") { value(1) }
+                jsonPath("$.data.inactive") { value(1) }
+                jsonPath("$.data.stopped.count") { value(2) }
+                jsonPath("$.data.stopped.archived") { value(1) }
+                jsonPath("$.data.lifecycleHalted.halted") { value(true) }
+                jsonPath("$.data.lifecycleHalted.gapDates.length()") { value(30) }
+            }
+        }
+
+        @Test
+        fun `가동 카드 숫자와 같은 조건의 목록 건수가 같다`() {
+            healthyApp("a")
+            healthyApp("b")
+            insertApp("idle", lastAccessedDaysAgo = 40)
+            insertApp("stopped", status = "STOPPED")
+
+            get("/api/v1/admin/services/summary", adminId).andExpect { jsonPath("$.data.running.count") { value(2) } }
+            get("/api/v1/admin/services?status=DEVELOPING,OPERATING&inactive=false", adminId).andExpect {
+                jsonPath("$.totalCount") { value(2) }
+            }
+        }
+
+        @Test
+        fun `현업자는 403이다`() {
+            get("/api/v1/admin/services/summary", ownerId).andExpect { status { isForbidden() } }
+        }
+    }
+
+    @Nested
+    inner class List {
+        @Test
+        fun `기본은 폐기를 빼고 마지막 접속이 오래된 순이며 접속 기록이 없으면 맨 앞이다`() {
+            val recent = insertApp("recent", lastAccessedDaysAgo = 1)
+            val older = insertApp("older", lastAccessedDaysAgo = 5)
+            val never = insertApp("never", lastAccessedDaysAgo = null)
+            insertApp("disposed", status = "DISPOSED")
+
+            get("/api/v1/admin/services", adminId).andExpect {
+                jsonPath("$.totalCount") { value(3) }
+                jsonPath("$.data[*].projectId") { value(contains(never.toInt(), older.toInt(), recent.toInt())) }
+            }
+        }
+
+        @Test
+        fun `행에 비활성 정보와 환경별 헬스, 담당자를 담는다`() {
+            val appId = insertApp("idle", lastAccessedDaysAgo = 40, dev = true)
+            insertHealth(appId, "PROD", "UNHEALTHY")
+
+            get("/api/v1/admin/services", adminId).andExpect {
+                jsonPath("$.data[0].appHealth") { value("UNHEALTHY") }
+                jsonPath("$.data[0].inactive.detectedOn") { isNotEmpty() }
+                jsonPath("$.data[0].inactive.notifiedOn") { value(nullValue()) }
+                jsonPath("$.data[0].environments[0].env") { value("PROD") }
+                jsonPath("$.data[0].environments[0].health") { value("UNHEALTHY") }
+                jsonPath("$.data[0].environments[0].cpuPercent") { value(nullValue()) }
+                jsonPath("$.data[0].environments[1].env") { value("DEV") }
+                jsonPath("$.data[0].environments[1].health") { value("STARTING") }
+                jsonPath("$.data[0].owner.name") { value("담당자") }
+                jsonPath("$.data[0].currentOperation") { value(nullValue()) }
+            }
+        }
+
+        @Test
+        fun `헬스·타입·키워드·담당자·심사 중·비활성으로 거른다`() {
+            val down = insertApp("down-api")
+            insertHealth(down, "PROD", "UNHEALTHY")
+            val static = insertApp("site", type = "STATIC_WEBSITE")
+            val others = insertApp("others", owner = otherOwnerId)
+            val reviewing = healthyApp("review")
+            insertPublishRequest(reviewing)
+            val idle = insertApp("idle", lastAccessedDaysAgo = 40)
+
+            get("/api/v1/admin/services?health=UNHEALTHY", adminId).ids(down)
+            get("/api/v1/admin/services?type=STATIC_WEBSITE", adminId).ids(static)
+            get("/api/v1/admin/services?keyword=DOWN", adminId).ids(down)
+            get("/api/v1/admin/services?ownerId=$otherOwnerId", adminId).ids(others)
+            get("/api/v1/admin/services?reviewing=true", adminId).ids(reviewing)
+            get("/api/v1/admin/services?inactive=true", adminId).ids(idle)
+        }
+
+        @Test
+        fun `이름순 정렬과 페이지를 지원한다`() {
+            insertApp("b-app")
+            val first = insertApp("a-app")
+
+            get("/api/v1/admin/services?sort=name&page=1&size=1", adminId)
+                .andExpect { jsonPath("$.totalCount") { value(2) } }
+                .ids(first)
+        }
+
+        @Test
+        fun `모르는 정렬 값은 400이고 부서로 거르면 빈 목록이다`() {
+            insertApp("app")
+
+            get("/api/v1/admin/services?sort=cpu", adminId).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.error.code") { value("ERR-COMMON-01") }
+            }
+            get("/api/v1/admin/services?department=영업팀", adminId).andExpect {
+                jsonPath("$.data") { value(empty<Any>()) }
+                jsonPath("$.totalCount") { value(0) }
+            }
+        }
+    }
+
+    @Nested
+    inner class Detail {
+        @Test
+        fun `상단 정보와 환경 패널, 정리 박스, 관리자 동작을 준다`() {
+            val appId = insertApp("sales", dev = true)
+            insertHealth(appId, "PROD", "HEALTHY")
+
+            get("/api/v1/admin/services/$appId", adminId).andExpect {
+                status { isOk() }
+                jsonPath("$.data.name") { value("앱-sales") }
+                jsonPath("$.data.domain") { value("sales") }
+                jsonPath("$.data.template.name") { value("fullstack") }
+                jsonPath("$.data.owner.retired") { value(false) }
+                jsonPath("$.data.environments[0].env") { value("PROD") }
+                jsonPath("$.data.environments[0].artifact") { value("sales:v1") }
+                jsonPath("$.data.environments[0].health") { value("HEALTHY") }
+                jsonPath("$.data.environments[0].url") { value("https://sales.gscode.co.kr") }
+                jsonPath("$.data.environments[0].lastDeployedAt") { value(nullValue()) }
+                jsonPath("$.data.environments[1].url") { value("https://sales.dev.gscode.co.kr") }
+                jsonPath("$.data.lifecycle.stage") { value("ACTIVE") }
+                jsonPath("$.data.currentOperation") { value(nullValue()) }
+                jsonPath("$.data.allowedActions") { value(contains("STOP", "EXTEND", "CHANGE_OWNER")) }
+            }
+        }
+
+        @Test
+        fun `승인자에게는 동작이 없다`() {
+            val appId = insertApp("sales")
+
+            get("/api/v1/admin/services/$appId", reviewerId).andExpect { jsonPath("$.data.allowedActions") { value(empty<Any>()) } }
+        }
+
+        @Test
+        fun `중지 작업 중이면 진행 중 작업과 시작한 사람을 주고 동작을 잠근다`() {
+            val appId = insertApp("sales")
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event (app_id, event_type, actor_id, detail) VALUES (?, 'STOP_STARTED', ?, '미사용')",
+                appId,
+                adminId,
+            )
+
+            get("/api/v1/admin/services/$appId", adminId).andExpect {
+                jsonPath("$.data.currentOperation.operation") { value("STOP") }
+                jsonPath("$.data.currentOperation.status") { value("IN_PROGRESS") }
+                jsonPath("$.data.currentOperation.actor.name") { value("관리자") }
+                jsonPath("$.data.environments[0].health") { value("NOT_APPLICABLE") }
+                jsonPath("$.data.allowedActions") { value(empty<Any>()) }
+            }
+        }
+
+        @Test
+        fun `앱이 없으면 ERR-PROJ-01이다`() {
+            get("/api/v1/admin/services/999", adminId).andExpect {
+                status { isNotFound() }
+                jsonPath("$.error.code") { value("ERR-PROJ-01") }
+            }
+        }
+    }
+
+    private fun get(
+        path: String,
+        memberId: Long,
+    ) = mockMvc.get(path) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId, setOf(PlatformRole.ADMIN))) }
+
+    private fun ResultActionsDsl.ids(vararg appIds: Long) {
+        andExpect { jsonPath("$.data[*].projectId") { value(contains(*appIds.map(Long::toInt).toTypedArray())) } }
+    }
+
+    /** 운영 중이고 PROD가 정상인 앱 */
+    private fun healthyApp(domain: String): Long = insertApp(domain).also { insertHealth(it, "PROD", "HEALTHY") }
+
+    private fun insertReturningId(
+        sql: String,
+        vararg args: Any?,
+    ): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java, *args))
+
+    private fun insertMember(
+        role: String,
+        name: String,
+    ): Long =
+        insertReturningId(
+            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            name,
+            "sso-$name",
+            "E-$name",
+            "$name@example.com",
+            role,
+        )
+
+    private fun insertApp(
+        domain: String,
+        status: String = "OPERATING",
+        type: String = "FE_BE_DB",
+        lastAccessedDaysAgo: Long? = 1,
+        dev: Boolean = false,
+        owner: Long = ownerId,
+    ): Long =
+        insertReturningId(
+            "INSERT INTO app (name, type, category, owner_id, template_id, status, domain, develop_image_name, deploy_image_name, " +
+                "last_accessed_at, created_at) VALUES (?, ?::app_type, 'DASHBOARD', ?, ?, ?::app_status, ?, ?, ?, ?, ?) RETURNING app_id",
+            "앱-$domain",
+            type,
+            owner,
+            templateId,
+            status,
+            domain,
+            if (dev) "$domain:dev" else null,
+            "$domain:v1",
+            lastAccessedDaysAgo?.let { kst(today.minusDays(it)) },
+            kst(today.minusDays(100)),
+        )
+
+    private fun insertHealth(
+        appId: Long,
+        env: String,
+        health: String,
+    ) {
+        jdbcTemplate.update(
+            "INSERT INTO app_health (app_id, env, health, last_checked_at, last_healthy_at, changed_at) " +
+                "VALUES (?, ?::app_env, ?::app_health_status, now(), now(), now())",
+            appId,
+            env,
+            health,
+        )
+    }
+
+    private fun insertPublishRequest(appId: Long) {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, created_at) " +
+                "VALUES (?, ?, 'img', '변경', 'PENDING'::publish_request_status, now())",
+            appId,
+            ownerId,
+        )
+    }
+
+    private fun kst(date: LocalDate): OffsetDateTime = date.atStartOfDay(ZoneId.of("Asia/Seoul")).toOffsetDateTime()
+}

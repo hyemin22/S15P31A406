@@ -15,9 +15,14 @@ output "rds_endpoint" {
   value = aws_db_instance.main.address
 }
 
-output "rds_master_secret_arn" {
-  description = "RDS 마스터 비밀번호가 저장된 Secrets Manager ARN"
-  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+output "rds_master_password_parameter" {
+  description = "RDS 마스터 비밀번호가 저장된 Parameter Store 이름(SecureString)"
+  value       = aws_ssm_parameter.rds_master_password.name
+}
+
+output "ssm_prefix" {
+  description = "운영 앱 비밀값 Parameter Store 경로(External Secrets가 읽음)"
+  value       = local.ssm_prefix
 }
 
 output "ecr_repository_urls" {

@@ -18,6 +18,15 @@ class AppHealthTest {
     @Nested
     inner class Starting {
         @Test
+        fun `기동 중이면 기동 유예가 끝나는 시각을 주고 정상이 되면 없다`() {
+            val appHealth = starting()
+
+            assertEquals(start.plusMinutes(5), appHealth.startingUntil)
+            appHealth.recordCheck(true, start.plusSeconds(30))
+            assertNull(appHealth.startingUntil)
+        }
+
+        @Test
         fun `기동 중에 처음 성공하면 정상이 되고 알림은 없다`() {
             val appHealth = starting()
 

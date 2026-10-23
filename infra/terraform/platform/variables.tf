@@ -38,7 +38,7 @@ variable "azs" {
 variable "kubernetes_version" {
   description = "EKS Kubernetes 버전 (표준 지원 기간 안의 버전을 사용)"
   type        = string
-  default     = "1.34"
+  default     = "1.36"
 }
 
 variable "cluster_endpoint_public_access_cidrs" {
@@ -59,6 +59,8 @@ variable "node_instance_type" {
   default     = "t4g.medium"
 }
 
+# 노드 수는 Cluster Autoscaler가 min~max 안에서 정합니다(ADR 0022). desired는 노드 그룹을 처음 만들 때만 쓰이고,
+# 그 뒤에는 EKS 모듈이 변경을 무시합니다(ignore_changes). min·max를 바꾸면 apply로 반영됩니다.
 variable "platform_node_count" {
   description = "플랫폼 운영 영역 노드 수"
   type = object({
@@ -66,7 +68,7 @@ variable "platform_node_count" {
     desired = number
     max     = number
   })
-  default = { min = 1, desired = 1, max = 2 }
+  default = { min = 1, desired = 1, max = 3 }
 }
 
 variable "service_node_count" {
@@ -76,7 +78,7 @@ variable "service_node_count" {
     desired = number
     max     = number
   })
-  default = { min = 1, desired = 2, max = 3 }
+  default = { min = 1, desired = 1, max = 3 }
 }
 
 # ---------------------------------------------------------------------------
@@ -114,7 +116,13 @@ variable "db_deletion_protection" {
 variable "ecr_repositories" {
   description = "플랫폼 이미지 저장소 이름. 사용자 앱 저장소는 프로젝트 등록 시 별도로 만듭니다."
   type        = list(string)
-  default     = ["gscode/frontend", "gscode/backend"]
+  default = [
+    "gscode/auth",
+    "gscode/deployment-backend",
+    "gscode/deployment-frontend",
+    "gscode/ops-backend",
+    "gscode/ops-frontend",
+  ]
 }
 
 variable "app_ecr_prefix" {

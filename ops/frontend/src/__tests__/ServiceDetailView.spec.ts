@@ -4,42 +4,158 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import { ApiError } from '@/api/client'
 import type * as lifecycleApi from '@/api/lifecycle'
-import { getLifecycleEvents, stopService, type LifecycleEvent } from '@/api/lifecycle'
+import {
+  archiveService,
+  extendService,
+  getLifecycleEvents,
+  restartService,
+  restoreService,
+  stopService,
+  type LifecycleEvent,
+  type OperationStarted,
+} from '@/api/lifecycle'
 import type * as serviceApi from '@/api/service'
-import { getServiceDetail, type ServiceDetail } from '@/api/service'
+import {
+  getServiceDetail,
+  getServiceErrors,
+  getServiceHealth,
+  getServiceMetrics,
+  type ServiceDetail,
+  type ServiceErrors,
+  type ServiceHealth,
+  type ServiceMetrics,
+} from '@/api/service'
 
 vi.mock('@/api/service', () => ({
   getServiceDetail: vi.fn<typeof serviceApi.getServiceDetail>(),
+  getServiceErrors: vi.fn<typeof serviceApi.getServiceErrors>(),
+  getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(),
+  getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(),
 }))
 
 vi.mock('@/api/lifecycle', () => ({
   getLifecycleEvents: vi.fn<typeof lifecycleApi.getLifecycleEvents>(),
   stopService: vi.fn<typeof lifecycleApi.stopService>(),
+  restartService: vi.fn<typeof lifecycleApi.restartService>(),
+  archiveService: vi.fn<typeof lifecycleApi.archiveService>(),
+  restoreService: vi.fn<typeof lifecycleApi.restoreService>(),
+  extendService: vi.fn<typeof lifecycleApi.extendService>(),
 }))
 
 const DETAIL: ServiceDetail = {
   projectId: 12,
   name: '데이터 API',
-  department: '법인영업팀',
-  ownerName: '박민수',
-  health: 'HEALTHY',
-  cpuPercent: 10,
-  memoryPercent: 20,
-  errorCount24h: 0,
-  dailyVisits: 5,
-  lastAccessedAt: null,
-  version: 'v1.0.0',
-  domain: 'data-api.gscode.co.kr',
-  weeklyUsers: 3,
-  dailyVisitsLast7Days: [],
-  recentErrors: [],
-  resourceLimit: {
-    cpuRequest: 0.25,
-    cpuLimit: 0.5,
-    memoryRequestMib: 256,
-    memoryLimitMib: 512,
-    replicas: 1,
+  type: 'FE_BE',
+  status: 'OPERATING',
+  reviewing: false,
+  owner: { memberId: 7, name: '박민수', employeeNo: 'A12345', department: null, retired: false },
+  domain: 'data-api',
+  repoUrl: 'gscode/data-api',
+  template: { templateId: 2, name: 'fullstack' },
+  lastAccessedAt: '2026-10-18T17:42:10+09:00',
+  expiresAt: null,
+  createdAt: '2026-08-01T10:00:00+09:00',
+  environments: [
+    {
+      env: 'PROD',
+      artifact: 'data-api:v3.2.1',
+      health: 'UNHEALTHY',
+      lastHealthyAt: '2026-10-19T13:59:30+09:00',
+      url: 'https://data-api.gscode.co.kr',
+      lastDeployedAt: null,
+    },
+    {
+      env: 'DEV',
+      artifact: 'data-api:v3.3.0',
+      health: 'HEALTHY',
+      lastHealthyAt: '2026-10-19T14:02:00+09:00',
+      url: 'https://data-api.dev.gscode.co.kr',
+      lastDeployedAt: null,
+    },
+  ],
+  lifecycle: {
+    stage: 'ACTIVE',
+    enteredOn: null,
+    nextStageOn: null,
+    daysLeft: null,
+    notifiedOn: null,
+    respondUntil: null,
+    backupTarget: 'SHARED_DB_TABLES',
+    latestBackup: null,
+    autoStopHalted: false,
   },
+  currentOperation: null,
+  lastOperation: null,
+  allowedActions: ['STOP'],
+}
+
+const HEALTH: ServiceHealth = {
+  projectId: 12,
+  type: 'FE_BE',
+  appHealth: 'UNHEALTHY',
+  environments: [
+    {
+      env: 'PROD',
+      health: 'UNHEALTHY',
+      consecutiveFailures: 4,
+      lastCheckedAt: '2026-10-19T14:02:00+09:00',
+      lastHealthyAt: '2026-10-19T13:59:30+09:00',
+      changedAt: '2026-10-19T14:00:30+09:00',
+      startingUntil: null,
+    },
+  ],
+}
+
+const METRICS: ServiceMetrics = {
+  env: 'PROD',
+  range: '24h',
+  limits: null,
+  points: [
+    {
+      at: '2026-10-19T13:50:00+09:00',
+      requestsPerSecond: 10,
+      avgResponseMs: 80,
+      cpuMillicores: 500,
+      memoryMiB: 650,
+    },
+    {
+      at: '2026-10-19T13:55:00+09:00',
+      requestsPerSecond: 12.4,
+      avgResponseMs: 85.3,
+      cpuMillicores: 610,
+      memoryMiB: 700,
+    },
+    {
+      at: '2026-10-19T14:00:00+09:00',
+      requestsPerSecond: null,
+      avgResponseMs: null,
+      cpuMillicores: null,
+      memoryMiB: null,
+    },
+  ],
+  pods: [
+    { pod: 'sales-abc', points: [] },
+    { pod: 'sales-xyz', points: [] },
+  ],
+}
+
+const ERRORS: ServiceErrors = {
+  env: 'PROD',
+  range: '24h',
+  total5xx: 1356,
+  points: [
+    { at: '2026-10-19T13:50:00+09:00', count: 12 },
+    { at: '2026-10-19T13:55:00+09:00', count: 42 },
+  ],
+  recentErrors: [
+    {
+      at: '2026-10-19T13:59:52+09:00',
+      source: 'BE',
+      message: 'GET /api/v1/sales upstream timeout',
+    },
+    { at: '2026-10-19T13:58:10+09:00', source: 'FE', message: 'TypeError: data is undefined' },
+  ],
+  warnings: [],
 }
 
 const STARTED: LifecycleEvent = {
@@ -79,13 +195,25 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
   )
 }
 
-async function openStopDialog() {
-  buttonByText('서비스 중지')?.click()
+/** reka-ui 탭은 마우스를 누를 때(mousedown) 바뀝니다. */
+async function openTab(wrapper: Awaited<ReturnType<typeof mountView>>, name: string) {
+  const trigger = wrapper.findAll('[role="tab"]').find((tab) => tab.text() === name)
+  if (!trigger) throw new Error(`${name} 탭이 없습니다`)
+  await trigger.trigger('mousedown')
   await flushPromises()
 }
 
+async function openDialog(button: string) {
+  buttonByText(button)?.click()
+  await flushPromises()
+}
+
+async function openStopDialog() {
+  await openDialog('서비스 중지')
+}
+
 async function typeReason(reason: string) {
-  const textarea = document.querySelector<HTMLTextAreaElement>('#stop-reason')
+  const textarea = document.querySelector<HTMLTextAreaElement>('#action-reason')
   if (!textarea) throw new Error('사유 입력칸이 없습니다')
   textarea.value = reason
   textarea.dispatchEvent(new Event('input'))
@@ -94,11 +222,244 @@ async function typeReason(reason: string) {
 
 enableAutoUnmount(afterEach)
 
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(getServiceDetail).mockResolvedValue(DETAIL)
+  vi.mocked(getServiceHealth).mockResolvedValue(HEALTH)
+  vi.mocked(getServiceMetrics).mockResolvedValue(METRICS)
+  vi.mocked(getServiceErrors).mockResolvedValue(ERRORS)
+  vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
+})
+
+describe('ServiceDetailView 상세 정보', () => {
+  it('앱 타입·상태 배지와 담당자·저장소·템플릿·생성일을 보여준다', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.find('h2').text()).toBe('데이터 API')
+    expect(wrapper.text()).toContain('프론트엔드 + 백엔드')
+    expect(wrapper.text()).toContain('운영 중')
+    expect(wrapper.text()).toContain('박민수 · A12345')
+    expect(wrapper.text()).toContain('gscode/data-api')
+    expect(wrapper.text()).toContain('fullstack')
+    expect(wrapper.text()).toContain('2026.08.01')
+  })
+
+  it('환경마다 산출물·헬스·연속 실패·주소를 보여준다', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('data-api:v3.2.1')
+    expect(wrapper.text()).toContain('장애 · 연속 실패 4회')
+    expect(wrapper.text()).toContain('data-api:v3.3.0')
+    expect(wrapper.find('a[href="https://data-api.gscode.co.kr"]').exists()).toBe(true)
+  })
+
+  it('헬스 조회가 실패해도 상세는 보여주고 안내를 덧붙인다', async () => {
+    vi.mocked(getServiceHealth).mockRejectedValue(new ApiError(500, 'ERR-COMMON-05', '오류'))
+    const wrapper = await mountView()
+
+    expect(wrapper.find('h2').text()).toBe('데이터 API')
+    expect(wrapper.text()).toContain('헬스 정보를 불러오지 못했습니다.')
+  })
+
+  it('없는 서비스면 찾을 수 없다고 안내한다', async () => {
+    vi.mocked(getServiceDetail).mockRejectedValue(new ApiError(404, 'ERR-PROJ-01', '없음'))
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('서비스를 찾을 수 없습니다.')
+  })
+
+  it('가동 중이면 정리 상태를 보여주지 않는다', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).not.toContain('정리 상태')
+  })
+
+  it('비활성이면 감지일·현업자 알림·응답 기한과 남은 일수를 보여준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      lifecycle: {
+        ...DETAIL.lifecycle,
+        stage: 'INACTIVE',
+        enteredOn: '2026-10-12',
+        notifiedOn: '2026-10-13',
+        nextStageOn: '2026-10-20',
+        respondUntil: '2026-10-20',
+        daysLeft: 1,
+      },
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('정리 상태')
+    expect(wrapper.text()).toContain('감지일')
+    expect(wrapper.text()).toContain('10.13')
+    expect(wrapper.text()).toContain('10.20 (D-1)')
+  })
+
+  it('백업 대상이 없는 앱이 중지되면 보관 예정일과 백업 없음을 보여준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      status: 'STOPPED',
+      allowedActions: ['RESTART', 'ARCHIVE'],
+      lifecycle: {
+        ...DETAIL.lifecycle,
+        stage: 'STOPPED',
+        enteredOn: '2026-10-19',
+        nextStageOn: '2026-11-18',
+        daysLeft: 30,
+        backupTarget: 'NONE',
+      },
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('보관 예정일')
+    expect(wrapper.text()).toContain('11.18 (D-30)')
+    expect(wrapper.text()).toContain('백업 없음')
+  })
+
+  it('마지막 작업이 실패했으면 원인을 안내한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      lastOperation: {
+        operation: 'STOP',
+        status: 'FAILED',
+        failedStep: 'BACKUP',
+        detail: '백업 저장소 응답 없음',
+        finishedAt: '2026-10-19T00:31:12+09:00',
+      },
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('중지에 실패했습니다. 원인: 백업 저장소 응답 없음')
+  })
+})
+
+describe('ServiceDetailView 리소스 탭', () => {
+  it('첫 환경의 24시간 지표를 불러와 지표마다 최근 값을 보여준다', async () => {
+    const wrapper = await mountView()
+
+    expect(getServiceMetrics).toHaveBeenCalledWith(12, 'PROD', '24h')
+    expect(wrapper.text()).toContain('12.4')
+    expect(wrapper.text()).toContain('85 ms')
+    expect(wrapper.text()).toContain('610m')
+    expect(wrapper.text()).toContain('700 MiB')
+    expect(wrapper.findAll('svg[role="img"]')).toHaveLength(4)
+  })
+
+  it('pod가 둘 이상이면 앱 합계와 pod별 범례를 보여준다', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('앱 합계')
+    expect(wrapper.text()).toContain('sales-abc')
+    expect(wrapper.text()).toContain('sales-xyz')
+  })
+
+  it('기간과 환경을 바꾸면 그 조건으로 다시 불러온다', async () => {
+    await mountView()
+
+    buttonByText('7일')?.click()
+    await flushPromises()
+    buttonByText('DEV')?.click()
+    await flushPromises()
+
+    expect(getServiceMetrics).toHaveBeenCalledWith(12, 'PROD', '7d')
+    expect(getServiceMetrics).toHaveBeenLastCalledWith(12, 'DEV', '7d')
+  })
+
+  it('지표 조회가 실패하면 다시 시도하라고 안내한다', async () => {
+    vi.mocked(getServiceMetrics).mockRejectedValue(
+      new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류', 'trace-1'),
+    )
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('trace-1')
+  })
+
+  it('백엔드가 없는 앱이면 리소스 탭이 없고 지표를 부르지 않는다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, type: 'STATIC_WEBSITE' })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).not.toContain('리소스')
+    expect(getServiceMetrics).not.toHaveBeenCalled()
+  })
+})
+
+describe('ServiceDetailView 오류 탭', () => {
+  it('오류 탭을 열면 그때 오류를 불러와 5xx 합계·그래프와 최근 오류 로그를 보여준다', async () => {
+    const wrapper = await mountView()
+    expect(getServiceErrors).not.toHaveBeenCalled()
+
+    await openTab(wrapper, '오류')
+
+    expect(getServiceErrors).toHaveBeenCalledWith(12, 'PROD', '24h')
+    expect(wrapper.text()).toContain('1,356건')
+    expect(wrapper.find('svg[aria-label^="5xx 건수 그래프"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('GET /api/v1/sales upstream timeout')
+    expect(wrapper.text()).toContain('TypeError: data is undefined')
+  })
+
+  it('리소스 탭에서 고른 환경과 기간으로 오류를 불러온다', async () => {
+    const wrapper = await mountView()
+    buttonByText('7일')?.click()
+    buttonByText('DEV')?.click()
+    await flushPromises()
+
+    await openTab(wrapper, '오류')
+
+    expect(getServiceErrors).toHaveBeenLastCalledWith(12, 'DEV', '7d')
+  })
+
+  it('백엔드가 없는 앱은 오류 탭부터 보여주고 5xx 건수는 해당 없음으로 둔다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, type: 'STATIC_WEBSITE' })
+    vi.mocked(getServiceErrors).mockResolvedValue({ ...ERRORS, total5xx: null, points: [] })
+    const wrapper = await mountView()
+
+    expect(getServiceErrors).toHaveBeenCalledWith(12, 'PROD', '24h')
+    expect(wrapper.text()).toContain('해당 없음')
+    expect(wrapper.text()).toContain('TypeError: data is undefined')
+  })
+
+  it('5xx 건수만 실패하면 건수 자리에 안내하고 로그는 보여준다', async () => {
+    vi.mocked(getServiceErrors).mockResolvedValue({
+      ...ERRORS,
+      total5xx: null,
+      points: [],
+      warnings: [{ source: 'COUNTS', message: '5xx 건수를 가져오지 못했습니다.' }],
+    })
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '오류')
+
+    expect(wrapper.text()).toContain('5xx 건수를 가져오지 못했습니다.')
+    expect(wrapper.text()).toContain('GET /api/v1/sales upstream timeout')
+  })
+
+  it('오류 조회가 실패하면(502) 다시 시도 안내와 문의 코드를 보여준다', async () => {
+    vi.mocked(getServiceErrors).mockRejectedValue(
+      new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류', 'trace-9'),
+    )
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '오류')
+
+    expect(wrapper.text()).toContain('잠시 후 다시 시도해 주세요.')
+    expect(wrapper.text()).toContain('trace-9')
+  })
+})
+
 describe('ServiceDetailView 서비스 중지', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(getServiceDetail).mockResolvedValue(DETAIL)
-    vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
+  it('할 수 있는 동작에 중지가 없으면 중지 버튼을 그리지 않는다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, allowedActions: [] })
+    await mountView()
+
+    expect(buttonByText('서비스 중지')).toBeUndefined()
+  })
+
+  it('심사 중인 앱만 자동 반려를 안내한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, reviewing: true })
+    await mountView()
+    await openStopDialog()
+
+    expect(document.body.textContent).toContain('진행 중인 공개 심사는 자동 반려됩니다.')
   })
 
   it('사유 없이 중지하면 입력 안내를 보여주고 요청하지 않는다', async () => {
@@ -112,7 +473,7 @@ describe('ServiceDetailView 서비스 중지', () => {
     expect(stopService).not.toHaveBeenCalled()
   })
 
-  it('사유와 함께 중지하면 요청하고 처리 이력을 다시 불러온다', async () => {
+  it('사유와 함께 중지하면 요청하고 처리 이력과 상세를 다시 불러온다', async () => {
     vi.mocked(stopService).mockResolvedValue({
       projectId: 12,
       operation: 'STOP',
@@ -129,6 +490,7 @@ describe('ServiceDetailView 서비스 중지', () => {
     await flushPromises()
 
     expect(stopService).toHaveBeenCalledWith(12, '사용 부서 요청')
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('중지를 시작했습니다.')
     expect(wrapper.text()).toContain('작업 진행 중')
     expect(buttonByText('서비스 중지')?.disabled).toBe(true)
@@ -161,8 +523,211 @@ describe('ServiceDetailView 서비스 중지', () => {
     buttonByText('중지')?.click()
     await flushPromises()
 
-    expect(document.querySelector('#stop-reason-error')?.textContent).toContain(
+    expect(document.querySelector('#action-reason-error')?.textContent).toContain(
       '크기가 0에서 500 사이여야 합니다',
     )
+  })
+})
+
+function started(projectId: number, operation: OperationStarted['operation']): OperationStarted {
+  return {
+    projectId,
+    operation,
+    status: 'IN_PROGRESS',
+    eventId: 2,
+    startedAt: '2026-10-19T14:02:11+09:00',
+  }
+}
+
+function event(type: LifecycleEvent['type'], eventId: number): LifecycleEvent {
+  return { ...STARTED, eventId, type, detail: null }
+}
+
+describe('ServiceDetailView 재시작·보관·복구', () => {
+  const STOPPED_DETAIL: ServiceDetail = {
+    ...DETAIL,
+    status: 'STOPPED',
+    allowedActions: ['RESTART', 'ARCHIVE'],
+  }
+
+  it('할 수 있는 동작에 있는 버튼만 그린다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+    await mountView()
+
+    expect(buttonByText('서비스 재시작')).toBeDefined()
+    expect(buttonByText('서비스 보관')).toBeDefined()
+    expect(buttonByText('서비스 중지')).toBeUndefined()
+    expect(buttonByText('서비스 복구')).toBeUndefined()
+  })
+
+  it('재시작은 사유 없이 확인만 받고 요청한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+    vi.mocked(restartService).mockResolvedValue(started(12, 'RESTART'))
+    const wrapper = await mountView()
+    await openDialog('서비스 재시작')
+
+    expect(document.querySelector('#action-reason')).toBeNull()
+    buttonByText('재시작')?.click()
+    await flushPromises()
+
+    expect(restartService).toHaveBeenCalledWith(12)
+    expect(wrapper.text()).toContain('재시작을 요청했습니다.')
+  })
+
+  it('보관은 사유가 없으면 요청하지 않고, 사유와 함께 요청한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+    vi.mocked(archiveService).mockResolvedValue(started(12, 'ARCHIVE'))
+    await mountView()
+    await openDialog('서비스 보관')
+
+    buttonByText('보관')?.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('보관 사유를 입력하세요.')
+    expect(archiveService).not.toHaveBeenCalled()
+
+    await typeReason('사용 종료 확인')
+    buttonByText('보관')?.click()
+    await flushPromises()
+    expect(archiveService).toHaveBeenCalledWith(12, '사용 종료 확인')
+  })
+
+  it('보관된 앱은 복구를 요청하고, 작업이 끝나면 결과를 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getServiceDetail).mockResolvedValue({
+        ...DETAIL,
+        status: 'ARCHIVED',
+        allowedActions: ['RESTORE'],
+      })
+      vi.mocked(restoreService).mockResolvedValue(started(12, 'RESTORE'))
+      const wrapper = await mountView()
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('RESTORE_STARTED', 2)],
+        page: 1,
+        totalCount: 1,
+      })
+      await openDialog('서비스 복구')
+      buttonByText('복구')?.click()
+      await flushPromises()
+
+      expect(restoreService).toHaveBeenCalledWith(12)
+      expect(wrapper.text()).toContain('복구를 시작했습니다.')
+
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('RESTORED', 3), event('RESTORE_STARTED', 2)],
+        page: 1,
+        totalCount: 2,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('복구를 마쳤습니다.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('재시작이 실패하면 실패 단계를 확인하라고 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('RESTART_STARTED', 2)],
+        page: 1,
+        totalCount: 1,
+      })
+      const wrapper = await mountView()
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('RESTART_FAILED', 3), event('RESTART_STARTED', 2)],
+        page: 1,
+        totalCount: 2,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').text()).toBe(
+        '재시작하지 못했습니다. 처리 이력에서 실패 단계를 확인하세요.',
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('ServiceDetailView 사용 기간 연장', () => {
+  const EXTENDABLE: ServiceDetail = { ...DETAIL, allowedActions: ['EXTEND', 'STOP'] }
+
+  it('확인을 받고 연장한 뒤 결과를 알리고 상세를 다시 불러온다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(EXTENDABLE)
+    vi.mocked(extendService).mockResolvedValue({
+      projectId: 12,
+      expiresAt: '2027-01-21T15:00:00+09:00',
+    })
+    const wrapper = await mountView()
+    await openDialog('사용 기간 연장')
+
+    expect(document.querySelector('#action-reason')).toBeNull()
+    buttonByText('연장')?.click()
+    await flushPromises()
+
+    expect(extendService).toHaveBeenCalledWith(12)
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="status"]').text()).toBe('사용 기간을 90일 연장했습니다.')
+  })
+
+  it('중지가 이미 시작됐으면(409) 서버 메시지를 보여준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(EXTENDABLE)
+    vi.mocked(extendService).mockRejectedValue(
+      new ApiError(409, 'ERR-SVC-01', '현재 상태에서 수행할 수 없는 작업입니다.'),
+    )
+    await mountView()
+    await openDialog('사용 기간 연장')
+    buttonByText('연장')?.click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('현재 상태에서 수행할 수 없는 작업입니다.')
+  })
+})
+
+describe('ServiceDetailView 작업 진행 판단과 거절', () => {
+  it('진행 중에 담당 변경 기록이 맨 위에 와도 작업이 끝날 때까지 다시 불러오고 결과를 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('OWNER_CHANGED', 3), event('STOP_STARTED', 2)],
+        page: 1,
+        totalCount: 2,
+      })
+      const wrapper = await mountView()
+      expect(wrapper.text()).toContain('작업 진행 중')
+
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('STOPPED', 4), event('OWNER_CHANGED', 3), event('STOP_STARTED', 2)],
+        page: 1,
+        totalCount: 3,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').text()).toBe('중지를 마쳤습니다.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('다른 작업이 먼저 시작됐으면(409) 대화상자를 닫고 화면 위쪽에 이유를 알린다', async () => {
+    vi.mocked(stopService).mockRejectedValue(
+      new ApiError(409, 'ERR-SVC-01', '현재 상태에서 수행할 수 없는 작업입니다.'),
+    )
+    const wrapper = await mountView()
+    await openStopDialog()
+    await typeReason('사용 부서 요청')
+
+    buttonByText('중지')?.click()
+    await flushPromises()
+
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(wrapper.find('[role="alert"]').text()).toBe('현재 상태에서 수행할 수 없는 작업입니다.')
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
   })
 })

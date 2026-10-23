@@ -176,11 +176,11 @@ describe('DashboardView', () => {
       .trigger('click')
     await flushPromises()
 
-    expect(document.body.textContent).toContain('새 앱은 Codex · Claude Code에서 만듭니다')
-    expect(document.body.textContent).toContain('claude plugin install gscode@gscode')
+    expect(document.body.textContent).toContain('AI와 대화하며 새 앱을 기획하세요')
+    expect(document.body.textContent).toContain('설치 폴더 주소')
     expect(document.querySelector('a[href="/projects/new"]')).toBeNull()
-    const copy = [...document.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === '복사',
+    const copy = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="기획 시작 문구 복사"]',
     )!
     copy.click()
     await flushPromises()

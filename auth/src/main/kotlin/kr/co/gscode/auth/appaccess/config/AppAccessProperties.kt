@@ -10,6 +10,7 @@ data class AppAccessProperties(
     val enabled: Boolean = false,
     val baseDomain: String = "gscode.co.kr",
     val authOrigin: String = "https://auth.gscode.co.kr",
+    val serviceTokens: AppServiceTokenProperties = AppServiceTokenProperties(),
 ) {
     init {
         require(baseDomain.length <= 220)
@@ -26,3 +27,16 @@ data class AppAccessProperties(
 @Configuration
 @EnableConfigurationProperties(AppAccessProperties::class)
 class AppAccessConfiguration
+
+// data class의 자동 toString에 비밀값이 포함되지 않도록 일반 클래스로 둡니다.
+class AppServiceTokenProperties(
+    val healthCheck: String = "",
+    val prometheus: String = "",
+) {
+    init {
+        val format = Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
+        require(healthCheck.isEmpty() || format.matches(healthCheck)) { "헬스체크 토큰은 공백·개행 없는 계측 JWT여야 합니다." }
+        require(prometheus.isEmpty() || format.matches(prometheus)) { "Prometheus 토큰은 공백·개행 없는 계측 JWT여야 합니다." }
+        require(healthCheck.isEmpty() || healthCheck != prometheus) { "호출자별 서비스 토큰은 달라야 합니다." }
+    }
+}

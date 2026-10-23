@@ -175,6 +175,50 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `실패 기록에서 오류가 나면 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 남긴다`() {
+            val appId = startStop()
+            val fail = StepResult.Fail("S3 업로드 실패")
+            val procedure = FakeStop("PRECHECK", "BACKUP", results = mapOf("BACKUP" to listOf(fail)), failedThrowsOnce = true)
+            val executor = executor(procedure)
+
+            executor.poll()
+            executor.poll()
+            assertEquals(listOf("STOP_STARTED"), events(appId).map { it.type })
+
+            clock.advance(StepResult.DEFAULT_RETRY_DELAY)
+            executor.poll()
+
+            assertEquals(listOf("PRECHECK", "BACKUP"), procedure.calls)
+            assertEquals(Event("STOP_FAILED", adminId, failedStep = "BACKUP", detail = "S3 업로드 실패"), events(appId).last())
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        }
+
+        @Test
+        fun `시작한 지 30분이 지나도 재시도 중이면 관리자에게 작업 지연을 한 번만 알린다`() {
+            val appId = startStop()
+            val retry = StepResult.Retry("배포 플랫폼 응답 없음", Duration.ofMinutes(1))
+            val procedure = FakeStop("STOP_EXECUTION", results = mapOf("STOP_EXECUTION" to List(5) { retry }))
+            val executor = executor(procedure)
+            val startedAt = checkNotNull(lifecycleStateRepository.findRunningOperation(appId)).startedAt.toInstant()
+            clock.advance(Duration.between(clock.instant(), startedAt.plus(Duration.ofMinutes(29))))
+
+            executor.poll()
+            assertEquals(emptyList(), notices())
+            repeat(2) {
+                clock.advance(Duration.ofMinutes(2))
+                executor.poll()
+            }
+
+            assertEquals(3, procedure.calls.size)
+            assertEquals(listOf(adminId to "[작업 지연] app"), notices().map { it.first to it.second })
+            assertEquals(
+                "중지 작업이 STOP_EXECUTION 단계를 계속 다시 시도하고 있습니다.\n마지막 원인: 배포 플랫폼 응답 없음\n" +
+                    "끝날 때까지 이 앱의 다른 작업·연장·담당 변경은 거절됩니다. 배포 플랫폼 상태와 서버 로그를 확인하세요.",
+                notices().single().third,
+            )
+        }
+
+        @Test
         fun `리더가 아니면 실행하지 않는다`() {
             val appId = startStop()
             val procedure = FakeStop("PRECHECK")
@@ -249,6 +293,19 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `단계 도중 앱이 삭제되고 단계가 실패하면 실패 단계와 실패 알림 없이 삭제로 닫는다`() {
+            val appId = startStop()
+            val fail = StepResult.Fail("배포 플랫폼에 서빙 전환을 요청하지 못했습니다")
+            val procedure = FakeStop("STOP_SERVING", results = mapOf("STOP_SERVING" to listOf(fail)), onStep = { dispose(it.appId) })
+
+            executor(procedure).poll()
+
+            assertEquals(Event("STOP_FAILED", adminId, detail = DELETED_DETAIL), events(appId).last())
+            assertEquals(0, procedure.failedCalls)
+            assertEquals(AppStatus.DISPOSED, status(appId))
+        }
+
+        @Test
         fun `가져간 뒤 실행 전에 끝난 작업은 단계를 다시 실행하지 않는다`() {
             val appId = startStop()
             val procedure = FakeStop("PRECHECK")
@@ -264,15 +321,17 @@ class OperationIntegrationTests : OpsIntegrationTest() {
 
     /**
      * 가짜 중지 절차. 단계마다 [results]에 적힌 결과를 차례로 돌려주고, 다 쓰면 다음 단계로 간다.
-     * 마무리는 앱을 `STOPPED`로 바꾸고 백업 키를 돌려준다.
+     * 마무리는 앱을 `STOPPED`로 바꾸고 백업 키를 돌려준다. [failedThrowsOnce]면 처음 실패 처리에서 예외를 던져 실패 기록을 롤백시킨다.
      */
     private inner class FakeStop(
         vararg stepNames: String,
         results: Map<String, List<StepResult>> = emptyMap(),
         private val throwOnce: String? = null,
         private val onStep: (RunningOperation) -> Unit = {},
+        private var failedThrowsOnce: Boolean = false,
     ) : OperationProcedure {
         val calls = mutableListOf<String>()
+        var failedCalls = 0
         private val remaining = results.mapValues { ArrayDeque(it.value) }
         private var thrown = false
 
@@ -295,6 +354,18 @@ class OperationIntegrationTests : OpsIntegrationTest() {
             calls += "complete"
             jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", operation.appId)
             return Completion(backupKey = "backup/${operation.appId}/20261020100000.dump")
+        }
+
+        override fun failed(
+            operation: RunningOperation,
+            failedStep: String,
+            detail: String,
+        ) {
+            failedCalls++
+            if (failedThrowsOnce) {
+                failedThrowsOnce = false
+                error("실패 알림 저장 실패")
+            }
         }
     }
 
@@ -337,6 +408,12 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         operationStarter.start(appId, Operation.STOP, adminId, "미사용")
         return appId
     }
+
+    /** 받는 회원 ID, 제목, 내용. 저장 순서대로. */
+    private fun notices(): List<Triple<Long, String, String>> =
+        jdbcTemplate.query("SELECT recipient_id, title, content FROM notification ORDER BY notification_id") { rs, _ ->
+            Triple(rs.getLong(1), rs.getString(2), rs.getString(3))
+        }
 
     private fun status(appId: Long): AppStatus =
         AppStatus.valueOf(

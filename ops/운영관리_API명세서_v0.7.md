@@ -2,9 +2,9 @@
 
 2026-10-20 · [운영 관리 기능 명세서 v0.7](운영관리_기능명세서_v0.7.md) 기준
 
-운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
+운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개, 다른 시스템이 부르는 내부 API 1개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
 
-v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
+v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 PostgreSQL 접속 기록 테이블로(10/23, 처음엔 ClickHouse), 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
 같은 날 팀 ERD(10/19~20)와 ADR 0010·0011을 다시 대조해 바꾼 점(기능 명세 변경 요약 19~25): 접속 집계 테이블을 없애고 `lifecycleHalted`를 수집 공백일 기준으로, 배포 플랫폼 날짜별 배포 조회 삭제, 반려는 APR-05와 같은 처리의 내부 경로로, 공개 승인(APR-03)도 거부 규칙에 추가, `lastDeployedAt`은 Jenkins 기록 기준.
 
@@ -51,9 +51,9 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-10 | 앱 상세 | GET | `/api/v1/admin/services/{projectId}` | 관리자, 승인자 | 9.1.3 | 신규 |
 | OPS-11 | 처리 이력 | GET | `/api/v1/admin/services/{projectId}/events?page=&size=` | 관리자, 승인자 | 9.1.3 | 신규 |
 | OPS-02 | 헬스 조회 | GET | `/api/v1/services/{projectId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
-| OPS-03 | CPU·메모리 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 컨테이너 앱만 |
+| OPS-03 | 성능 지표 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 백엔드가 있는 앱만 |
 | OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
-| OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | ClickHouse |
+| OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | 접속 기록 테이블(PostgreSQL) |
 | OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
 | OPS-06 | 수동 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
 | OPS-07 | 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | 202 |
@@ -92,7 +92,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `total` = `DISPOSED` 제외 = `running.count` + `inactive` + `stopped.count`. `unhealthy.count`는 가동·비활성 앱 중 앱 단위 헬스가 `UNHEALTHY`인 앱 수, `unhealthy.unknown`은 `UNKNOWN`인 앱 수(`STARTING`·`NOT_APPLICABLE` 제외).
-- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 ClickHouse에서 계산하고 5분 동안 캐시합니다. `false`면 `gapDates`는 빈 배열이고, ClickHouse 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
+- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산합니다(접속 반영 연동 S15P31A406-190 전에는 접속 데이터가 없어 항상 `true`이고 30일이 모두 공백일). `false`면 `gapDates`는 빈 배열이고, 공백일 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
 
 ### OPS-01 앱 목록
 
@@ -122,12 +122,14 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     { "env": "DEV", "health": "HEALTHY", "cpuPercent": null, "memoryPercent": null }
   ],
   "lastAccessedAt": "2026-09-11T17:42:10+09:00",
-  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null }
+  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false }
 } ], "page": 1, "totalCount": 42 }
 ```
 
 - `inactive`는 비활성이 아니면 `null`. 알림 전이면 `notifiedOn`·`respondUntil`·`daysLeft`가 `null`(화면에 "알림 대기").
-- `cpuPercent`·`memoryPercent`는 5분 평균의 상한 대비 %. 정적 앱(`STATIC_WEBSITE`)·메트릭 실패·`STOPPED` 이후는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. Prometheus가 실패해도 목록은 200입니다.
+- `cpuPercent`·`memoryPercent`는 5분 평균의 상한 대비 %. 정적 앱(`STATIC_WEBSITE`)·메트릭 실패·`STOPPED` 이후는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. Prometheus가 실패해도 목록은 200입니다. 성능 지표(S15P31A406-179)가 들어오기 전까지는 항상 `null`입니다.
+- `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, 환경별 `health`와 앱 단위 `appHealth`·`health` 필터는 OPS-02와 같은 규칙(DB 함수 `ops_app_health_checked`·`ops_app_health`)입니다.
+- `department`는 부서 정보 출처가 정해지기 전(미결 6)이라 항상 `null`이고, `department`로 거르면 빈 목록입니다.
 - 오류: 허용값 밖 쿼리 400 `ERR-COMMON-01`.
 
 ### OPS-10 앱 상세
@@ -162,7 +164,8 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `backupTarget`이 `NONE`이면 `latestBackup`은 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
 - `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값입니다. 승인자는 항상 빈 배열이고, 화면은 이 값으로 버튼을 그립니다.
-- `lastDeployedAt`은 배포 플랫폼 DEP-11에서 가져옵니다. DEP-11의 원본은 Jenkins 빌드 기록(90일 보관, ADR 0010)이라 Jenkins 장애·조회 실패·90일 경과면 `null`이고 상세는 200입니다.
+- `lastDeployedAt`은 배포 플랫폼 DEP-11에서 가져옵니다. DEP-11의 원본은 Jenkins 빌드 기록(90일 보관, ADR 0010)이라 Jenkins 장애·조회 실패·90일 경과면 `null`이고 상세는 200입니다. 배포 플랫폼 연동 전(미결 15)에는 항상 `null`입니다.
+- `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, `url`의 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. 앱이 없으면 404 `ERR-PROJ-01`.
 
 ### OPS-11 처리 이력
 
@@ -188,19 +191,29 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - 검사 방법은 앱 타입을 따릅니다(기능 명세 9.1.4): 백엔드가 있는 앱은 서비스 주소의 `/actuator/health`를 검사하고, 정적 앱은 검사하지 않아 모든 환경이 `NOT_APPLICABLE`입니다.
-- `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포가 없거나 `STOPPED` 이후인 환경은 `NOT_APPLICABLE`.
+- `environments`는 배포가 있는 환경만 PROD, DEV 순으로 줍니다. `appHealth`는 PROD가 있으면 PROD, 없으면 DEV의 헬스이고, 배포가 없으면 `environments`가 빈 배열이고 `NOT_APPLICABLE`입니다(기능 명세 0.4).
+- 헬스체크 대상이 아닌 환경은 `NOT_APPLICABLE`입니다: 정적 앱, 중지 작업 중, `STOPPED` 이후(재시작·복구 작업 중이면 검사하므로 저장된 헬스). 이때도 `lastHealthyAt` 등 마지막 기록은 그대로 줍니다.
+- `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포 직후 첫 검사(최대 30초) 전이면 `STARTING`이고 시각 값은 모두 `null`입니다.
+- 오류: 회원을 알 수 없으면 401 `ERR-COMMON-02`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
 
-### OPS-03 CPU·메모리
+### OPS-03 성능 지표
 
-`GET /api/v1/services/{projectId}/metrics?env=PROD&range=24h` · 컨테이너 앱(`FE_ONLY`·`FE_BE`·`FE_BE_DB`)만. `env` 필수(`DEV`·`PROD`), `range`는 `1h`·`24h`·`7d`(기본 `24h`, 점 간격 1분·5분·30분).
+`GET /api/v1/services/{projectId}/metrics?env=PROD&range=24h` · 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만. `env` 필수(`DEV`·`PROD`), `range`는 `1h`·`24h`·`7d`(기본 `24h`, 점 간격 1분·5분·30분).
 
 ```json
-{ "data": { "env": "PROD", "range": "24h", "limits": { "cpuMillicores": 500, "memoryMiB": 512 },
-  "points": [ { "at": "2026-10-19T13:55:00+09:00", "cpuMillicores": 455, "memoryMiB": 394 }, { "at": "2026-10-19T14:00:00+09:00", "cpuMillicores": null, "memoryMiB": null } ] } }
+{ "data": { "env": "PROD", "range": "24h", "limits": null,
+  "points": [ { "at": "2026-10-19T13:55:00+09:00", "requestsPerSecond": 12.4, "avgResponseMs": 85.3, "cpuMillicores": 610, "memoryMiB": 700 },
+              { "at": "2026-10-19T14:00:00+09:00", "requestsPerSecond": null, "avgResponseMs": null, "cpuMillicores": null, "memoryMiB": null } ],
+  "pods": [ { "pod": "sales-7d9f-abc", "points": [ { "at": "2026-10-19T13:55:00+09:00", "requestsPerSecond": 6.1, "avgResponseMs": 80.2, "cpuMillicores": 300, "memoryMiB": 350 } ] } ] } }
 ```
 
-- 데이터 없는 구간은 `null`. `STOPPED` 이후는 과거 구간만 있고 `limits`는 `null`.
-- 오류: 정적 앱·앱에 없는 환경·허용값 밖 400 `ERR-COMMON-01`, Prometheus 실패 502 `ERR-COMMON-07`.
+- 지표는 Prometheus가 앱 주소에서 수집한 Spring Boot 기본 지표입니다(질의는 기능 명세 9.1.6).
+- `pods`는 pod별 값(pod 이름 순)이고, `points`는 pod 값을 더한 앱 합계입니다. 앱 합계의 `avgResponseMs`는 전체 요청 기준(응답 시간 합 ÷ 요청 수 합)입니다. 지표에 pod 태그가 없는 앱이면 `pod`가 `null`인 항목 하나입니다.
+- `requestsPerSecond`(TPS)와 `avgResponseMs`(평균 응답 시간)는 `/actuator` 요청을 뺍니다. 요청이 없으면 `avgResponseMs`는 `null`입니다.
+- `cpuMillicores`는 CPU 사용량(millicore), `memoryMiB`는 JVM 메모리 사용량입니다.
+- 데이터 없는 구간은 `null`. `STOPPED` 이후는 과거 구간만 있습니다.
+- `limits`(`{ cpuMillicores, memoryMiB }`)는 pod 하나의 상한이라 `pods`의 값과 비교합니다. 배포 플랫폼에서 상한을 받을 방법이 정해지기 전까지 `null`입니다.
+- 오류: 백엔드가 없는 앱·배포가 없는 환경·허용값 밖 400 `ERR-COMMON-01`, Prometheus 실패 502 `ERR-COMMON-07`.
 
 ### OPS-04 오류
 
@@ -213,21 +226,24 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
   "warnings": [] } }
 ```
 
-- `total5xx`·`points`는 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 Prometheus에서 셉니다. 그 외 타입은 `total5xx: null`, `points: []`.
-- `recentErrors`는 Loki의 FE·BE 오류 로그 최신 50건, `source`는 `FE`·`BE`.
-- 건수(Prometheus)와 로그(Loki) 중 한쪽만 실패하면 200에 `warnings: [{ "source": "COUNTS" | "LOGS", "message" }]`, 실패한 쪽은 빈 값. 둘 다 실패하면 502 `ERR-COMMON-07`.
+- `points`는 점 간격마다의 5xx 건수(오래된 순)이고 `total5xx`는 그 합입니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 Prometheus의 요청 지표에서 세고(`/actuator` 요청 제외, 질의는 기능 명세 9.1.7), 5xx가 없던 구간은 0입니다. 그 외 타입은 `total5xx: null`, `points: []`.
+- `recentErrors`는 Loki의 FE·BE 오류 로그 최신 50건(최신순), `source`는 `FE`·`BE`. 로그 라벨은 미결 7이 정해지기 전까지 가정한 값입니다(기능 명세 9.1.7).
+- 건수(Prometheus)와 로그(Loki) 중 한쪽만 실패하면 200에 `warnings: [{ "source": "COUNTS" | "LOGS", "message" }]`, 실패한 쪽은 빈 값(건수는 `total5xx: null`·`points: []`, 로그는 `[]`). 조회한 쪽이 모두 실패하면 502 `ERR-COMMON-07`이고, 정적 앱은 로그만 조회하므로 로그가 실패하면 502입니다.
+- Prometheus·Loki 주소를 설정하지 않으면(로컬) 부르지 않고 빈 값(5xx 0건, 로그 없음)으로 답합니다.
+- 오류: 배포가 없는 환경·허용값 밖 400 `ERR-COMMON-01`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
 
 ### OPS-05 활용도
 
-`GET /api/v1/services/{projectId}/usage?range=30d` · ClickHouse 접속 이벤트에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
+`GET /api/v1/services/{projectId}/usage?range=30d` · 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
 
 ```json
-{ "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T18:03:27+09:00", "totalVisits": 4210, "totalUsers": 133,
-  "days": [ { "date": "2026-10-18", "visitCount": 402, "userCount": 61 } ] } }
+{ "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T18:03:27+09:00", "totalUsers": 133,
+  "days": [ { "date": "2026-10-18", "userCount": 61 } ] } }
 ```
 
-- 관리자·승인자 접속과 `userId` 없는 이벤트는 빠집니다(기능 명세 9.2.1). 일별 값은 저장하지 않고 조회할 때 계산합니다. `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
-- 오류: 허용값 밖 400 `ERR-COMMON-01`, ClickHouse 실패 502 `ERR-COMMON-07`.
+- 관리자·승인자의 접속은 빠집니다(`member.role`로 거름, 기능 명세 9.2.1). 일별 값은 조회할 때 계산합니다. `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
+- 방문(요청) 수는 저장하지 않으므로 `totalVisits`·`visitCount`는 없습니다(10/23 팀 결정).
+- 오류: 허용값 밖 400 `ERR-COMMON-01`.
 
 ### OPS-12 담당 현업자 변경
 
@@ -238,8 +254,12 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 응답  { "data": { "projectId": 12, "owner": { "memberId": 21, "name": "김철수", "employeeNo": "B54321", "department": null, "retired": false } } }
 ```
 
-- 서버는 앱 행 잠금 안에서 상태·진행 중 작업을 확인하고 배포 플랫폼 PROJ-06을 호출한 뒤 `OWNER_CHANGED`를 기록하고 알림을 보냅니다.
-- 오류: 현재 담당자와 같거나 퇴사자·없는 회원이면 400 `ERR-COMMON-01`(`fields: [{ "field": "ownerId", "reason" }]`), `STOPPED` 이후이거나 진행 중 409 `ERR-SVC-01`, PROJ-06 실패 502 `ERR-COMMON-07`(담당자는 바뀌지 않음).
+- 서버는 앱 행을 두 번 잠급니다(기능 명세 9.1.8). 배포 플랫폼도 앱 행을 잠그고 담당자를 바꾸므로, 잠근 채 PROJ-06을 부르면 서로를 기다리기 때문입니다.
+  1. 잠금 안에서 상태·진행 중 작업·새 담당자를 확인하고 잠금을 풉니다.
+  2. 잠금 없이 PROJ-06을 부릅니다.
+  3. 다시 잠그고 `OWNER_CHANGED`(수행자는 관리자, `detail`은 "이전 → 새 담당자")를 기록한 뒤 이전·새 담당자에게 `[담당 변경]`을 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
+- 서비스 간 인증(미결 15)이 정해지기 전까지 PROJ-06은 가짜 클라이언트로 부르고, 실제 담당자는 바뀌지 않습니다.
+- 오류: 관리자가 아니면 403 `ERR-COMMON-03`, 현재 담당자와 같거나 퇴사자·없는 회원이면 400 `ERR-COMMON-01`(`fields: [{ "field": "ownerId", "reason" }]`), `STOPPED` 이후이거나 진행 중 409 `ERR-SVC-01`, PROJ-06 실패 502 `ERR-COMMON-07`(담당자는 바뀌지 않고 기록·알림도 없음), 앱이 없으면 404 `ERR-PROJ-01`.
 
 ## 정리 API
 
@@ -278,7 +298,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-07 재시작
 
-`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 컨테이너 앱은 실행 재개 → 기동 확인 → 서빙 재개, 정적 앱은 서빙 재개 → 접근성 확인입니다. 기동 유예 5분을 포함해 완료까지 최대 약 5분 10초 걸립니다.
+`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 기동 확인 → 서빙 재개, `FE_ONLY`는 실행 재개 → 서빙 재개, 정적 앱은 서빙 재개만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 기동 기한은 시작 기록부터 5분 30초라 완료까지 최대 약 5분 40초 걸립니다.
 
 ### LC-03 수동 보관
 
@@ -286,7 +306,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### LC-04 보관 복구
 
-`POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다.
+`POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 응답은 공통 202(`"operation": "RESTORE"`). 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다. 재배포 → 기동 확인 → 서빙 재개 → 권한 재부여 순서이고, 헬스체크하지 않는 타입(정적 앱, `FE_ONLY`)은 기동 확인이 없습니다(기능 명세 9.3.12). 기동 기한은 재시작과 같이 시작 기록부터 5분 30초입니다. 실패하면 단계와 관계없이 보관 상태(중지 안내 화면, 자원 제거, 권한 회수)로 되돌리고 `ARCHIVED`를 유지합니다.
 
 ### LC-01 정리 현황
 
@@ -314,6 +334,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - 앱 행 잠금 안에서 처리하므로 00:30 배치와 겹쳐도 하나만 성공합니다. 자동 중지가 이미 시작됐으면 409입니다.
+- 비동기 작업이 아니라 바로 끝납니다. `EXTENDED`의 `detail`은 "사용 기한 {새 기한 날짜}"입니다. 운영 관리 상세에서는 `allowedActions`에 `EXTEND`가 있는 관리자에게 "사용 기간 연장" 버튼을 보여 줍니다.
 - 오류: 가동 상태가 아니거나 진행 중 409 `ERR-SVC-01`, 담당자인데 비활성이 아니면 409 `ERR-SVC-02`, 담당자·관리자가 아니면 403 `ERR-COMMON-03`.
 
 ### LC-05 연장 화면 조회
@@ -330,7 +351,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `blockedReason`: `null`(연장 가능) · `NOT_INACTIVE`(아직 비활성 아님, 담당자 요청일 때만) · `STOPPING`(중지 진행 중) · `STOPPED`(중지됨, 관리자에게 재시작 요청) · `OTHER_OPERATION`(다른 작업 진행 중). `STOPPED`는 `ARCHIVED`·`DISPOSED`도 포함합니다.
-- `adminContact`는 서버 설정값입니다. 사내 주소·계정을 넣지 않습니다.
+- `adminContact`는 서버 설정값(`OPS_ADMIN_CONTACT`)입니다. 사내 주소·계정을 넣지 않고, 비어 있으면 "플랫폼 관리자"입니다.
 
 ## 알림 API
 
@@ -359,25 +380,50 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 `POST /api/v1/admin/notifications/test` · 관리자. 요청한 관리자에게 테스트 알림을 보내고 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
 
+| 쿼리 | 필수 | 설명 |
+| --- | --- | --- |
+| `channel` | 아니요 | `PLATFORM` · `TEAMS` · `OUTLOOK`. 주면 그 채널 하나만 보내고 `channels`도 그 채널 하나입니다. `PLATFORM`은 플랫폼 알림만 남기고, `TEAMS`·`OUTLOOK`은 플랫폼 알림 없이 그 외부 채널만 부릅니다(`notificationId`는 `null`). 생략하면 플랫폼 알림과 모든 외부 채널. 다른 값은 400 `ERR-COMMON-01` |
+
 ```json
-{ "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" } ] } }
+{ "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" }, { "channel": "OUTLOOK", "status": "SENT", "detail": null } ] } }
 ```
 
+- `channel`: `PLATFORM`(플랫폼 알림) · `TEAMS` · `OUTLOOK`(기능 명세서 9.4.1).
 - `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.
-- Teams 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
+- Teams·Outlook 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
+
+## 내부 API
+
+다른 시스템이 부르는 운영 관리 API입니다. 화면·MCP에서는 부르지 않고, 위의 공통 규칙(인증, `data` 감싸기)을 따르지 않습니다.
+
+### 지표 수집 대상 목록
+
+`GET /internal/v1/metrics/targets` · Prometheus(`http_sd_configs`)가 부릅니다. 기능 명세 9.1.4·9.4.2, S15P31A406-178.
+
+```json
+[ { "targets": ["sales.dev.gscode.co.kr"], "labels": { "app_id": "12", "app": "sales", "env": "DEV" } },
+  { "targets": ["sales.gscode.co.kr"], "labels": { "app_id": "12", "app": "sales", "env": "PROD" } } ]
+```
+
+- Prometheus `http_sd` 형식이라 `data`로 감싸지 않습니다. 앱의 환경마다 묶음 하나이고, 앱 ID·환경 순입니다.
+- 대상은 헬스체크(9.1.4)와 같습니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)의 배포가 있는 환경 중, 가동 중이고 진행 중 작업이 없거나 재시작·복구 작업 중인 앱입니다.
+- `targets`는 서비스 주소(0.4)의 호스트이고 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. `https`와 수집 경로(`/actuator/prometheus`)는 Prometheus job 설정에서 정합니다.
+- 라벨은 `app_id`(앱 ID, OPS-03 조회에 씀), `app`(도메인), `env`(`DEV`·`PROD`)이고, Prometheus 규칙대로 값은 모두 문자열입니다.
+- 인증은 `Authorization: Bearer <지표 수집 토큰>`입니다. 인증 서버가 발급한 계측 전용 JWT(용도 `METRICS_TARGETS`. RS256, `iss` = `AUTH_JWT_ISSUER`, `aud`는 `gscode-ops-metrics` 하나, `scope`는 정확히 `metrics:targets:read`, `sub` `prometheus-discovery`, `token_use` `instrumentation`)이고, 인증 서버와 같은 공통 검증 코드(`InstrumentationJwt`)로 검증하며, 운영 관리에 등록한 토큰(`METRICS_TARGETS_TOKEN`)과 같아야 합니다. 교체한 이전 토큰은 만료 전이어도 거절합니다.
+- 토큰 없음, 서명·발급자·클레임이 다름, 만료, 등록 토큰과 다름은 모두 본문 없는 401입니다. 플랫폼 JWT로는 이 API를 부를 수 없고, 지표 수집 토큰으로 다른 운영 관리 API를 부를 수도 없습니다.
 
 ## 오류 코드
 
 | 코드 | HTTP | 쓰는 경우 | 팀 명세 대비 |
 | --- | --- | --- | --- |
-| `ERR-COMMON-01` | 400 | 필수 값 누락, 형식 오류, 허용값 밖 쿼리, 담당 변경 대상 오류, 정적 앱의 CPU·메모리 조회 | 같음 |
+| `ERR-COMMON-01` | 400 | 필수 값 누락, 형식 오류, 허용값 밖 쿼리, 담당 변경 대상 오류, 백엔드가 없는 앱의 성능 지표 조회 | 같음 |
 | `ERR-COMMON-02` | 401 | 미로그인, 토큰 확인 불가 | 같음 |
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
 | `ERR-COMMON-06` | 501 | OPS-08, AUDIT-01 호출 | 같음 |
-| `ERR-COMMON-07` | 502 | Prometheus·Loki·ClickHouse 조회 실패, PROJ-06 호출 실패 | 같음 |
+| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패 | 같음 |
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
-| `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경** |
+| `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
 
 ## 다른 모듈에 필요한 API
@@ -386,7 +432,7 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 
 | 필요한 기능 | 팀 명세 | 쓰는 곳 | 제안 |
 | --- | --- | --- | --- |
-| 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용 |
+| 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용. 운영 관리는 PROJ-06을 부르는 동안 앱 행 잠금을 잡지 않으므로, PROJ-06은 다른 쓰기처럼 앱 행을 잠그고 바꾸면 됨(기능 명세 9.1.8) |
 | 회원 검색 | USER-02 있음 | OPS-12 화면 | 퇴사자 제외 쿼리(`status=ACTIVE`) 추가 |
 | 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용. 원본이 Jenkins 빌드 기록이라 실패하면 `null`(ADR 0010) |
 | 심사 반려 | APR-05 있음(승인자 전용, 사유 필수) | 중지 2단계 | 같은 처리를 시스템·관리자가 부르는 내부 경로 `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }`(`actorId`는 시스템이면 `null`, `reviewer_id`에 그대로 기록) |
@@ -423,7 +469,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 내부 API 9개(반려 내부 경로, 서빙 전환, 실행 정지·재개, 런타임 조회, 자원 제거, 재배포, 앱 백업, 데이터 볼륨 삭제, 설정 삭제)와 배포 거부 규칙(공개 승인 포함)을 배포 플랫폼 명세에 넣음 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 승인과 ops 중지가 겹치면 중지 중인 앱이 운영 중이 됨 | 배포 플랫폼 명세(기능 명세 미결 11) |
 | 9 | 서비스 간 인증 | ops → 배포 플랫폼 내부 호출은 내부 전용 클라이언트 자격으로 인증하고 ADR로 남김 | ADR 0008은 사용자 JWT만 다룸 | 팀 ADR(기능 명세 미결 15) |
 | 10 | 앱 타입 | ADR 0005를 채택하고 템플릿 `type`을 팀 ERD `app.type`에 대응(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE_DB`) | 앱 타입마다 헬스·백업·자원 제거 방식이 다름. 정적 앱이 S3·CloudFront로 가도 고객 요구 스택의 Nginx(Web Server·Reverse Proxy)는 배포 포털과 운영 관리 프론트 서빙에 써서 충족 | ADR 0005, 템플릿 `gscode.yaml`(기능 명세 미결 16) |
-| 11 | ERD | 팀 ERD와 ops `schema.sql`에 ops 전용 테이블 `lifecycle_event`, `app_health`를 넣음. 접속 집계 테이블은 두지 않음 | `lifecycle_event`는 상태 판정·처리 이력, `app_health`는 여러 인스턴스가 헬스를 함께 보기 위함. 접속은 ClickHouse에서 매번 다시 계산. 팀 ERD 10/19판에서 `lifecycle_event`가 빠짐 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10). `app.type` 등 동기화는 S15P31A406-145 |
+| 11 | ERD | 팀 ERD와 ops `schema.sql`에 ops 전용 테이블 `lifecycle_event`, `app_health`를 넣음. 접속 집계 테이블은 두지 않음 | `lifecycle_event`는 상태 판정·처리 이력, `app_health`는 여러 인스턴스가 헬스를 함께 보기 위함. 접속은 팀 공통 접속 기록 테이블(`app_daily_access`, 10/23)에서 매번 다시 계산. 팀 ERD 10/19판에서 `lifecycle_event`가 빠짐 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10). `app.type` 등 동기화는 S15P31A406-145 |
 | 12 | 부서 정보 | SSO 클레임의 부서를 `member`에 저장 | 목록의 부서 필터와 `owner.department`의 출처가 없음 | 팀 ERD `member`(기능 명세 미결 6) |
 | 13 | 운영 화면 OPS-03 | "재알림" 버튼은 두지 않음. 알림은 배치가 한 번 보내고, 다시 보내려면 연장·재시작으로 주기를 새로 시작 | 알림 주기를 `lifecycle_event` 하나로 판정 | 팀 화면 설계 OPS-03 |
 | 14 | ADR 0011 승격 뒤 개발 주소 | 다음 개발 배포 전까지 비워 둠(`develop_image_name` = `NULL`) | 같은 pod를 개발·공개 두 환경으로 검사·집계하지 않아 헬스·지표·알림이 단순해짐 | ADR 0011 미결(기능 명세 미결 17) |
@@ -436,11 +482,11 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | ID | 현재 팀 명세 | 반영할 내용 |
 | --- | --- | --- |
 | OPS-01 | `GET /admin/services?status&ownerId&page&size` | 필터 추가(`type`·`reviewing`·`inactive`·`health`·`department`·`keyword`), `sort` |
-| OPS-03·04·05 | `?range` | `env` 추가. OPS-03은 컨테이너 앱만(정적 앱 400) |
+| OPS-03·04·05 | `?range` | `env` 추가. OPS-03은 백엔드가 있는 앱만(그 외 400) |
 | OPS-06 | `POST /services/{projectId}/stop`, "서비스 DB를 S3에 백업" | 본문 `reason` 필수, 앱 타입에 따라 백업(데이터 없는 타입은 생략), 응답 202 |
 | OPS-07 | `POST /services/{projectId}/restart` | 응답 202 |
 | LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·보관·폐기 단계 포함) |
 | OPS-09~12, LC-05 | 없음 | 신규 |
 | NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
-| `ERR-SVC-02` | 400 | 409 |
+| `ERR-SVC-02` | 400 | 409(반영함, S15P31A406-213) |

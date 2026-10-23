@@ -6,6 +6,21 @@ plugins {
     id("io.spring.dependency-management")
 }
 
+springBoot {
+    mainClass.set("kr.co.gscode.deployment.DeploymentApplicationKt")
+}
+
+tasks.register<JavaExec>("publishRules") {
+    group = "application"
+    description = "검토된 규칙 묶음을 S3 또는 로컬 SeaweedFS에 올립니다. -PpolicyVersion 필수"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("kr.co.gscode.deployment.rules.RulePublisher")
+    workingDir = rootProject.projectDir
+    doFirst {
+        args(providers.gradleProperty("policyVersion").get(), rootProject.file("development-guardrail/policies").absolutePath)
+    }
+}
+
 dependencies {
     implementation(project(":auth-token"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")

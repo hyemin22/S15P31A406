@@ -16,6 +16,42 @@
     - jenkins_image_registry
     - jenkins_ecr_push_access_key_id
     - jenkins_ecr_push_secret_access_key
+    - jenkins_allowed_cidrs
+
+- name: 허용 주소 형식 확인
+  ansible.builtin.assert:
+    that: item is match('^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$')
+    fail_msg: "jenkins_allowed_cidrs의 {{ item }}이 IPv4 CIDR(예: 203.0.113.10/32)이 아닙니다."
+    quiet: true
+  loop: "{{ jenkins_allowed_cidrs }}"
+
+# Docker가 게시한 포트는 ufw를 거치지 않습니다. Jenkins를 띄우기 전에 DOCKER-USER 체인으로 허용 주소만 받게 합니다.
+- name: Jenkins 포트 접근 제한 스크립트
+  ansible.builtin.template:
+    src: firewall.sh.j2
+    dest: /usr/local/sbin/gscode-jenkins-firewall
+    owner: root
+    group: root
+    mode: "0750"
+  register: jenkins_firewall_script
+
+- name: Jenkins 포트 접근 제한 서비스
+  ansible.builtin.template:
+    src: firewall.service.j2
+    dest: /etc/systemd/system/gscode-jenkins-firewall.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: jenkins_firewall_unit
+
+- name: Jenkins 포트 접근 제한 적용
+  ansible.builtin.systemd_service:
+    name: gscode-jenkins-firewall
+    enabled: true
+    daemon_reload: "{{ jenkins_firewall_unit is changed }}"
+    state: "{{ 'restarted' if (jenkins_firewall_script is changed or jenkins_firewall_unit is changed) else 'started' }}"
+  # 처음 --check로 돌리면 서비스 파일이 아직 없습니다.
+  ignore_errors: "{{ ansible_check_mode }}"
 
 # 파이프라인이 호스트 Docker 소켓으로 빌드 컨테이너를 띄웁니다. 컨테이너의 jenkins 사용자를 소켓 그룹에 넣으려고 그룹 ID를 읽습니다.
 - name: Docker 소켓 그룹 ID 확인
@@ -78,3 +114,9 @@
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ jenkins_port }}/api/json"
     status_code: 403
+
+- name: Jenkins 포트 접근 제한이 들어갔는지 확인
+  ansible.builtin.command: >-
+    iptables -C DOCKER-USER -i {{ jenkins_public_interface }} -p tcp -m conntrack
+    --ctorigdstport {{ jenkins_port }} --ctdir ORIGINAL -j GSCODE-JENKINS
+  changed_when: false

@@ -1,0 +1,626 @@
+package kr.co.gscode.management.lifecycle
+
+import jakarta.persistence.EntityManager
+import kr.co.gscode.management.OpsIntegrationTest
+import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.health.service.AppHealthService
+import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.client.ServingMode
+import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
+import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
+import kr.co.gscode.management.lifecycle.service.OperationExecutor
+import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
+import kr.co.gscode.management.lifecycle.service.OperationStarter
+import kr.co.gscode.management.lifecycle.service.RestartProcedure
+import kr.co.gscode.management.lifecycle.service.StartupCheck
+import kr.co.gscode.management.notification.service.NotificationSender
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * 재시작 절차(기능 명세서 9.3.10)를 실제 PostgreSQL과 가짜 배포 플랫폼으로 검증합니다.
+ * 헬스체크 결과는 `app_health`에 직접 넣고, 시계는 시작 기록(DB 시각)과 같은 지금에서 시작해 테스트가 앞으로 돌립니다.
+ * 실행기는 테스트마다 하나 만들어 재시도 대기를 기억하게 하고, 동기로 실행합니다.
+ */
+class RestartProcedureIntegrationTests : OpsIntegrationTest() {
+    @Autowired
+    lateinit var jdbcTemplate: JdbcTemplate
+
+    @Autowired
+    lateinit var operationStarter: OperationStarter
+
+    @Autowired
+    lateinit var lifecycleStateRepository: LifecycleStateRepository
+
+    @Autowired
+    lateinit var appRuntimeRepository: AppRuntimeRepository
+
+    @Autowired
+    lateinit var appHealthService: AppHealthService
+
+    @Autowired
+    lateinit var operationResultRecorder: OperationResultRecorder
+
+    @Autowired
+    lateinit var notificationSender: NotificationSender
+
+    @Autowired
+    lateinit var entityManager: EntityManager
+
+    @Autowired
+    lateinit var jdbcClient: JdbcClient
+
+    private val clock = MutableClock(Instant.now())
+
+    /** 배포 플랫폼 가짜가 받은 호출을 순서대로 남긴다. */
+    private val calls = mutableListOf<String>()
+
+    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "execution PROD true"). */
+    private val failing = mutableSetOf<String>()
+    private lateinit var executor: OperationExecutor
+    private var adminId = 0L
+    private var ownerId = 0L
+    private var templateId = 0L
+    private var appSeq = 0
+
+    @BeforeEach
+    fun setUp() {
+        jdbcTemplate.execute(
+            "TRUNCATE lifecycle_event, app_health, notification, publish_request_data_source, publish_request, app_data_source, " +
+                "data_source, app, template, member RESTART IDENTITY CASCADE",
+        )
+        adminId = insertMember("ADMIN", "admin")
+        ownerId = insertMember("DEVELOPER", "owner")
+        templateId =
+            insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
+        executor =
+            OperationExecutor(
+                { true },
+                lifecycleStateRepository,
+                operationResultRecorder,
+                listOf(
+                    RestartProcedure(
+                        RecordingDeployment(),
+                        StartupCheck(appHealthService, clock),
+                        appRuntimeRepository,
+                        notificationSender,
+                        entityManager,
+                        clock,
+                    ),
+                ),
+                { it.run() },
+                clock,
+            )
+    }
+
+    @Nested
+    inner class Succeed {
+        @Test
+        fun `실행을 재개하고 기준 환경이 정상이 되면 서빙을 재개하고 권한을 다시 부여해 OPERATING이 된다`() {
+            val appId = insertApp(dev = true, prod = true)
+
+            restart(appId)
+            assertEquals(listOf("execution DEV true", "execution PROD true"), calls)
+            assertEquals(AppStatus.STOPPED, status(appId))
+
+            // 기준이 아닌 DEV가 장애여도 기준 환경(PROD)이 정상이면 성공이다.
+            setHealth(appId, AppEnv.DEV, "UNHEALTHY")
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            pollAfter(Duration.ofSeconds(20))
+
+            assertEquals(
+                listOf("execution DEV true", "execution PROD true", "serving DEV NORMAL", "serving PROD NORMAL"),
+                calls,
+            )
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertTrue(hasGrantedAccess(appId))
+            assertEquals(LocalDate.now(clock).plusDays(30), expiresOn(appId))
+            assertEquals(Event("RESTARTED", adminId), lastEvent(appId))
+        }
+
+        @Test
+        fun `운영 배포가 없으면 DEV로 기동을 확인하고 DEVELOPING이 된다`() {
+            val appId = insertApp(dev = true)
+
+            restart(appId)
+            setHealth(appId, AppEnv.DEV, "HEALTHY")
+            pollAfter(Duration.ofSeconds(20))
+
+            assertEquals(AppStatus.DEVELOPING, status(appId))
+        }
+
+        @Test
+        fun `중지 전의 정상 기록이 남아 있어도 기동 중으로 바꾼 뒤 다시 확인한다`() {
+            val appId = insertApp(prod = true)
+            jdbcTemplate.update("INSERT INTO app_health (app_id, env, health) VALUES (?, 'PROD', 'HEALTHY')", appId)
+
+            restart(appId)
+
+            assertEquals(listOf("execution PROD true"), calls)
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+        }
+
+        @Test
+        fun `정적 앱은 실행 재개와 기동 확인 없이 서빙만 재개한다`() {
+            val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
+
+            restart(appId)
+
+            assertEquals(listOf("serving PROD NORMAL"), calls)
+            assertEquals(AppStatus.OPERATING, status(appId))
+        }
+
+        @Test
+        fun `헬스체크하지 않는 FE_ONLY는 실행을 재개하고 기동 확인 없이 서빙을 재개한다`() {
+            val appId = insertApp(type = "FE_ONLY", prod = true)
+
+            restart(appId)
+
+            assertEquals(listOf("execution PROD true", "serving PROD NORMAL"), calls)
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM app_health", Int::class.java))
+        }
+
+        @Test
+        fun `배포가 없는 앱은 런타임 제어 없이 DEVELOPING이 되고, 공개 승인 전이라 권한을 부여하지 않는다`() {
+            val appId = insertApp(approved = false)
+
+            restart(appId)
+
+            assertEquals(emptyList<String>(), calls)
+            assertEquals(AppStatus.DEVELOPING, status(appId))
+            assertFalse(hasGrantedAccess(appId))
+        }
+
+        @Test
+        fun `가장 최근 승인된 공개 요청의 데이터 소스만 다시 부여하고 등록만 한 데이터 소스는 두지 않는다`() {
+            val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
+            val unapproved = insertDataSource(appId)
+
+            restart(appId)
+
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(1, grantedCount(appId))
+            assertNull(
+                jdbcTemplate.queryForObject(
+                    "SELECT granted_at FROM app_data_source WHERE app_id = ? AND data_source_id = ?",
+                    java.time.OffsetDateTime::class.java,
+                    appId,
+                    unapproved,
+                ),
+            )
+        }
+    }
+
+    /** 리더가 바뀌어 처음 단계부터 다시 실행할 때(0.7 정합화) */
+    @Nested
+    inner class Rerun {
+        @Test
+        fun `기한이 지났어도 이번 작업에서 이미 정상이 된 환경은 기동 중으로 되돌리지 않고 마친다`() {
+            val appId = insertApp(prod = true)
+            // 10분 전에 시작한 재시작이 기동을 확인하고 권한 재부여를 재시도하던 중 리더가 바뀌었다.
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event (app_id, event_type, actor_id, created_at) VALUES (?, 'RESTART_STARTED', ?, now() - interval '10 minutes')",
+                appId,
+                adminId,
+            )
+            jdbcTemplate.update(
+                "INSERT INTO app_health (app_id, env, health, changed_at) VALUES (?, 'PROD', 'HEALTHY', now() - interval '3 minutes')",
+                appId,
+            )
+
+            executor.poll()
+
+            assertEquals(listOf("execution PROD true", "serving PROD NORMAL"), calls)
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(Event("RESTARTED", adminId), lastEvent(appId))
+        }
+    }
+
+    /** 실패하면 어느 단계든 중지 안내 화면·실행 정지·권한 회수로 되돌려 STOPPED를 유지한다. 실패 설명은 단계별 고정 문구다. */
+    @Nested
+    inner class Fail {
+        @Test
+        fun `일부 환경만 실행이 재개되고 실패하면 모두 되돌린다`() {
+            val appId = insertApp(dev = true, prod = true)
+            failing += "execution PROD true"
+
+            restart(appId)
+
+            assertEquals(
+                listOf(
+                    "execution DEV true",
+                    "serving DEV STOPPED_NOTICE",
+                    "serving PROD STOPPED_NOTICE",
+                    "execution DEV false",
+                    "execution PROD false",
+                ),
+                calls,
+            )
+            assertFailed(appId, "RESUME_EXECUTION", "배포 플랫폼에 실행 재개를 요청하지 못했습니다")
+        }
+
+        @Test
+        fun `기준 환경이 장애가 되면 실행을 다시 멈추고 서빙은 재개하지 않는다`() {
+            val appId = insertApp(prod = true)
+
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "UNHEALTHY")
+            pollAfter(Duration.ofSeconds(20))
+
+            assertEquals(listOf("execution PROD true", "serving PROD STOPPED_NOTICE", "execution PROD false"), calls)
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
+        fun `서빙 재개·권한 재부여 뒤 처음 단계부터 다시 실행해 기한을 넘기면 서빙과 권한까지 되돌린다`() {
+            val appId = insertApp(prod = true)
+            // 서빙 재개와 권한 재부여까지 끝난 재시작이 10분 전에 시작됐고, 리더가 바뀌어 처음 단계부터 다시 실행한다.
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event (app_id, event_type, actor_id, created_at) VALUES (?, 'RESTART_STARTED', ?, now() - interval '10 minutes')",
+                appId,
+                adminId,
+            )
+            jdbcTemplate.update("UPDATE app_data_source SET granted_at = now() WHERE app_id = ?", appId)
+
+            executor.poll()
+
+            assertEquals(listOf("execution PROD true", "serving PROD STOPPED_NOTICE", "execution PROD false"), calls)
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+            assertFalse(hasGrantedAccess(appId))
+        }
+
+        @Test
+        fun `시작 기록부터 5분 30초가 지나도 기동 중이면 실패로 닫는다`() {
+            val appId = insertApp(prod = true)
+
+            restart(appId)
+            pollAfter(Duration.ofMinutes(5))
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+            pollAfter(Duration.ofSeconds(40))
+
+            assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
+        }
+
+        @Test
+        fun `서빙 재개가 실패하면 모든 환경을 중지 안내 화면으로 되돌리고 실행을 멈춘다`() {
+            val appId = insertApp(dev = true, prod = true)
+            failing += "serving PROD NORMAL"
+
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            pollAfter(Duration.ofSeconds(20))
+
+            assertEquals(
+                listOf(
+                    "execution DEV true",
+                    "execution PROD true",
+                    "serving DEV NORMAL",
+                    "serving DEV STOPPED_NOTICE",
+                    "serving PROD STOPPED_NOTICE",
+                    "execution DEV false",
+                    "execution PROD false",
+                ),
+                calls,
+            )
+            assertFailed(appId, "RESUME_SERVING", "배포 플랫폼에 서빙 재개를 요청하지 못했습니다")
+            assertFalse(hasGrantedAccess(appId))
+        }
+
+        @Test
+        fun `실패 처리 중 권한 회수가 실패해도 단계를 다시 실행하지 않고 실패 기록만 다시 남긴다`() {
+            val appId = insertApp(prod = true)
+            var revokeFailures = 1
+            val flakyRepository =
+                object : AppRuntimeRepository(jdbcClient) {
+                    override fun revokeDataAccess(appId: Long) {
+                        if (revokeFailures-- > 0) error("DB 연결 끊김")
+                        super.revokeDataAccess(appId)
+                    }
+                }
+            val flakyExecutor =
+                OperationExecutor(
+                    { true },
+                    lifecycleStateRepository,
+                    operationResultRecorder,
+                    listOf(
+                        RestartProcedure(
+                            RecordingDeployment(),
+                            StartupCheck(appHealthService, clock),
+                            flakyRepository,
+                            notificationSender,
+                            entityManager,
+                            clock,
+                        ),
+                    ),
+                    { it.run() },
+                    clock,
+                )
+            failing += "serving PROD NORMAL"
+            operationStarter.start(appId, Operation.RESTART, adminId, null)
+            flakyExecutor.poll()
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            clock.now = clock.now.plusSeconds(20)
+            flakyExecutor.poll()
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            clock.now = clock.now.plus(Duration.ofMinutes(1))
+            flakyExecutor.poll()
+
+            assertEquals(listOf("execution PROD true", "serving PROD STOPPED_NOTICE", "execution PROD false"), calls)
+            assertFailed(appId, "RESUME_SERVING", "배포 플랫폼에 서빙 재개를 요청하지 못했습니다")
+            assertFalse(hasGrantedAccess(appId))
+        }
+    }
+
+    /** 재시작 결과 알림(9.3.10, 9.4.1). 성공·실패 모두 담당자와 관리자가 받는다. */
+    @Nested
+    inner class Notify {
+        @Test
+        fun `재시작이 끝나면 담당자와 관리자에게 재시작한 관리자와 사용 기한을 알린다`() {
+            val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
+
+            restart(appId)
+
+            assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
+            assertEquals(
+                "관리자가 재시작했습니다.\n재시작한 관리자: admin\n사용 기한: ${LocalDate.now(clock).plusDays(30)}",
+                notices().first().content,
+            )
+            assertTrue(notices().all { it.title == "[재시작] app-1" })
+        }
+
+        @Test
+        fun `재시작이 실패하면 담당자와 관리자에게 실패 단계와 원인을 알린다`() {
+            val appId = insertApp(prod = true)
+            failing += "execution PROD true"
+
+            restart(appId)
+
+            assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
+            assertTrue(
+                notices().all {
+                    it.title == "[재시작 실패] app-1" &&
+                        it.content == "실패 단계: 실행 재개\n원인: 배포 플랫폼에 실행 재개를 요청하지 못했습니다\n앱은 중지 상태로 남아 있습니다."
+                },
+            )
+        }
+
+        @Test
+        fun `기동을 기다리는 동안에는 알리지 않는다`() {
+            val appId = insertApp(prod = true)
+
+            restart(appId)
+
+            assertEquals(emptyList<Notice>(), notices())
+        }
+    }
+
+    /** 배포 플랫폼 가짜. 호출을 "종류 환경 값" 문자열로 [calls]에 남긴다. 재시작은 반려·서빙 조회를 쓰지 않는다. */
+    private inner class RecordingDeployment : DeploymentRuntimeClient {
+        override fun rejectReview(
+            projectId: Long,
+            reason: String,
+            actorId: Long?,
+        ) = error("재시작은 반려를 요청하지 않습니다")
+
+        override fun switchServing(
+            projectId: Long,
+            env: AppEnv,
+            mode: ServingMode,
+        ) = record("serving $env $mode")
+
+        override fun setExecution(
+            projectId: Long,
+            env: AppEnv,
+            running: Boolean,
+        ) = record("execution $env $running")
+
+        override fun deleteResources(
+            projectId: Long,
+            env: AppEnv,
+        ) = record("delete $env")
+
+        override fun redeploy(
+            projectId: Long,
+            env: AppEnv,
+        ) = record("redeploy $env")
+
+        override fun deleteDataVolume(projectId: Long) = error("재시작은 데이터 볼륨을 지우지 않습니다")
+
+        override fun deleteConfig(projectId: Long) = error("재시작은 앱 설정을 지우지 않습니다")
+
+        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
+    }
+
+    /** 테스트가 앞으로 돌리는 시계. 실행기의 재시도 대기와 절차의 기동 기한이 이 시계를 쓴다. */
+    private class MutableClock(
+        var now: Instant,
+    ) : Clock() {
+        override fun getZone(): ZoneId = ZoneId.of("Asia/Seoul")
+
+        override fun withZone(zone: ZoneId): Clock = this
+
+        override fun instant(): Instant = now
+    }
+
+    private fun record(call: String) {
+        if (failing.any(call::startsWith)) error("$call 실패")
+        calls += call
+    }
+
+    /** 관리자가 재시작을 시작하고 실행기를 한 번 돌린다. */
+    private fun restart(appId: Long) {
+        operationStarter.start(appId, Operation.RESTART, adminId, null)
+        executor.poll()
+    }
+
+    /** 시계를 [elapsed]만큼 돌린 뒤 실행기를 한 번 돌린다. 재시도 대기(15초)가 지나야 기다리던 단계를 다시 실행한다. */
+    private fun pollAfter(elapsed: Duration) {
+        clock.now = clock.now.plus(elapsed)
+        executor.poll()
+    }
+
+    private fun setHealth(
+        appId: Long,
+        env: AppEnv,
+        health: String,
+    ) {
+        jdbcTemplate.update(
+            "UPDATE app_health SET health = ?::app_health_status WHERE app_id = ? AND env = ?::app_env",
+            health,
+            appId,
+            env.name,
+        )
+    }
+
+    private data class Event(
+        val type: String,
+        val actorId: Long?,
+        val failedStep: String? = null,
+        val detail: String? = null,
+    )
+
+    private fun assertFailed(
+        appId: Long,
+        failedStep: String,
+        detail: String,
+    ) {
+        assertEquals(Event("RESTART_FAILED", adminId, failedStep, detail), lastEvent(appId))
+        assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        assertEquals(AppStatus.STOPPED, status(appId))
+    }
+
+    private data class Notice(
+        val recipientId: Long,
+        val title: String,
+        val content: String,
+    )
+
+    private fun notices(): List<Notice> =
+        jdbcTemplate.query(
+            "SELECT recipient_id, title, content FROM notification ORDER BY notification_id",
+            { rs, _ -> Notice(rs.getLong(1), rs.getString(2), rs.getString(3)) },
+        )
+
+    private fun status(appId: Long): AppStatus =
+        AppStatus.valueOf(
+            checkNotNull(jdbcTemplate.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, appId)),
+        )
+
+    private fun expiresOn(appId: Long): LocalDate? =
+        jdbcTemplate.queryForObject(
+            "SELECT (expires_at AT TIME ZONE 'Asia/Seoul')::date FROM app WHERE app_id = ?",
+            LocalDate::class.java,
+            appId,
+        )
+
+    /** 앱의 데이터 권한 중 부여된(`granted_at`이 있는) 것이 있는가. */
+    private fun hasGrantedAccess(appId: Long): Boolean =
+        jdbcTemplate.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM app_data_source WHERE app_id = ? AND granted_at IS NOT NULL)",
+            Boolean::class.java,
+            appId,
+        ) == true
+
+    private fun lastEvent(appId: Long): Event =
+        jdbcTemplate.queryForObject(
+            "SELECT event_type::text, actor_id, failed_step, detail FROM lifecycle_event " +
+                "WHERE app_id = ? ORDER BY lifecycle_event_id DESC LIMIT 1",
+            { rs, _ -> Event(rs.getString(1), rs.getLong(2).takeUnless { rs.wasNull() }, rs.getString(3), rs.getString(4)) },
+            appId,
+        )
+
+    private fun insertReturningId(
+        sql: String,
+        vararg args: Any?,
+    ): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java, *args))
+
+    private fun insertMember(
+        role: String,
+        name: String,
+    ): Long =
+        insertReturningId(
+            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            name,
+            "sso-$name",
+            "E-$name",
+            "$name@example.com",
+            role,
+        )
+
+    /** 중지된 앱을 만들고, 중지 때 회수된(`granted_at`이 빈) 데이터 권한 하나를 연결한다. [approved]면 그 데이터 소스로 승인된 공개 요청을 남긴다. */
+    private fun insertApp(
+        type: String = "FE_BE",
+        dev: Boolean = false,
+        prod: Boolean = false,
+        approved: Boolean = true,
+    ): Long {
+        appSeq += 1
+        val name = "app-$appSeq"
+        val appId =
+            insertReturningId(
+                "INSERT INTO app (name, type, category, owner_id, template_id, status, domain, develop_image_name, deploy_image_name) " +
+                    "VALUES (?, ?::app_type, 'DASHBOARD', ?, ?, 'STOPPED', ?, ?, ?) RETURNING app_id",
+                name,
+                type,
+                ownerId,
+                templateId,
+                name,
+                if (dev) "img:dev" else null,
+                if (prod) "img:prod" else null,
+            )
+        val dataSourceId = insertDataSource(appId)
+        if (approved) {
+            val requestId =
+                insertReturningId(
+                    "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status) " +
+                        "VALUES (?, ?, 'img', '변경', 'APPROVED') RETURNING publish_request_id",
+                    appId,
+                    ownerId,
+                )
+            jdbcTemplate.update(
+                "INSERT INTO publish_request_data_source (publish_request_id, data_source_id) VALUES (?, ?)",
+                requestId,
+                dataSourceId,
+            )
+        }
+        return appId
+    }
+
+    /** 데이터 소스를 만들어 권한이 없는(`granted_at`이 빈) 상태로 앱에 연결한다. 중지 때 회수됐거나 공개 승인 전인 상태다. */
+    private fun insertDataSource(appId: Long): Long {
+        val dataSourceId =
+            insertReturningId(
+                "INSERT INTO data_source (target, permission, display_name) " +
+                    "VALUES ('ATHENA_TABLE', ARRAY['READ']::data_source_permission[], ?) RETURNING data_source_id",
+                "ATHENA_TABLE-$appId-${System.nanoTime()}",
+            )
+        jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id, granted_at) VALUES (?, ?, NULL)", appId, dataSourceId)
+        return dataSourceId
+    }
+
+    private fun grantedCount(appId: Long): Int =
+        checkNotNull(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM app_data_source WHERE app_id = ? AND granted_at IS NOT NULL",
+                Int::class.java,
+                appId,
+            ),
+        )
+}

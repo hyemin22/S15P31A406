@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { HistoryIcon } from '@lucide/vue'
 import type { AppType, CleanupItem, CleanupStage, Operation } from '@/api/lifecycle'
 import { errorMessage } from '@/api/client'
 import { getCleanupList } from '@/api/lifecycle'
@@ -124,12 +125,16 @@ async function loadCounts() {
   const results = await Promise.allSettled(
     STAGES.map((stage) => getCleanupList({ stage, page: 1, size: 1 })),
   )
-  counts.value = Object.fromEntries(
-    STAGES.flatMap((stage, index) => {
-      const result = results[index]
-      return result?.status === 'fulfilled' ? [[stage, result.value.totalCount]] : []
-    }),
-  )
+  // 실패한 단계는 이전 값을 그대로 둡니다.
+  counts.value = {
+    ...counts.value,
+    ...Object.fromEntries(
+      STAGES.flatMap((stage, index) => {
+        const result = results[index]
+        return result?.status === 'fulfilled' ? [[stage, result.value.totalCount]] : []
+      }),
+    ),
+  }
 }
 
 async function loadList() {
@@ -145,7 +150,10 @@ async function loadList() {
     items.value = result.items
     totalCount.value = result.totalCount
     counts.value = { ...counts.value, [stage]: result.totalCount }
-    selectedProjectId.value = result.items[0]?.projectId ?? null
+    // 다시 불러와도 고른 앱이 목록에 남아 있으면 그대로 둡니다.
+    if (!result.items.some((item) => item.projectId === selectedProjectId.value)) {
+      selectedProjectId.value = result.items[0]?.projectId ?? null
+    }
   } catch (error) {
     if (seq !== listSeq) return
     totalCount.value = 0
@@ -158,6 +166,13 @@ async function loadList() {
 
 watch([selectedStage, page], loadList, { immediate: true })
 loadCounts()
+
+// 고른 앱의 작업이 끝나면 단계가 바뀌었을 수 있으므로 목록과 개수를 다시 불러옵니다.
+watch(history.inProgress, (now, before) => {
+  if (!before || now) return
+  loadList()
+  loadCounts()
+})
 </script>
 
 <template>
@@ -184,7 +199,8 @@ loadCounts()
     </button>
   </div>
 
-  <div class="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+  <!-- 표가 가로로 넘치지 않을 만큼(표 칸 740px 안팎) 넓을 때만 처리 이력을 옆에 둡니다. 그보다 좁으면 아래에 둡니다. -->
+  <div class="grid gap-4 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
     <SectionCard :title="stageInfo.title" body-class="p-0">
       <p v-if="listError" class="p-6 text-danger" role="alert">{{ listError }}</p>
       <Table v-else>
@@ -203,7 +219,7 @@ loadCounts()
             v-for="item in items"
             :key="item.projectId"
             :data-state="item.projectId === selectedProjectId ? 'selected' : undefined"
-            class="cursor-pointer"
+            class="cursor-pointer data-[state=selected]:bg-primary/5"
             @click="selectedProjectId = item.projectId"
           >
             <TableCell>
@@ -265,11 +281,12 @@ loadCounts()
               <!-- 행 클릭은 마우스용이고, 키보드로도 고를 수 있게 버튼을 둡니다(code.md §2). -->
               <Button
                 variant="secondary"
-                size="sm"
+                size="icon-sm"
                 :aria-label="`${item.name} 처리 이력 보기`"
+                title="처리 이력"
                 @click.stop="selectedProjectId = item.projectId"
               >
-                이력
+                <HistoryIcon aria-hidden="true" />
               </Button>
             </TableCell>
           </TableRow>

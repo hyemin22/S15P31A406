@@ -8,10 +8,11 @@ import kr.co.gscode.management.lifecycle.domain.AppSummary
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
+import java.time.OffsetDateTime
 
 /**
- * 정리 절차와 정리 화면이 읽고 쓰는 앱·공개 요청·데이터 권한 행. 운영 관리가 직접 바꿀 수 있는 것은 정리 단계의 `app.status`와
- * `app_data_source.granted_at`뿐이다(기능 명세서 9.4.4). 상태는 앱 행 잠금 안에서만 바꾼다.
+ * 정리 절차와 정리 화면이 읽고 쓰는 앱·공개 요청·데이터 권한 행. 운영 관리가 직접 바꿀 수 있는 것은 정리 단계의 `app.status`,
+ * `app.expires_at`, `app_data_source.granted_at`뿐이다(기능 명세서 9.4.4). 상태는 앱 행 잠금 안에서만 바꾼다.
  */
 @Repository
 class AppRuntimeRepository(
@@ -85,6 +86,54 @@ class AppRuntimeRepository(
     fun revokeDataAccess(appId: Long) {
         jdbcClient
             .sql("UPDATE app_data_source SET granted_at = NULL WHERE app_id = :appId AND granted_at IS NOT NULL")
+            .param("appId", appId)
+            .update()
+    }
+
+    /**
+     * 회수했던 데이터 권한을 다시 부여한 것으로 기록한다(9.3.10). 가장 최근 승인된 공개 요청의 데이터 소스 중 `granted_at`이 빈 것만 지금 시각으로 채운다.
+     *
+     * `granted_at`이 비어 있는 행에는 중지 때 회수한 것과, 공개 승인 전이라 아직 권한을 받지 않은 것(등록만 한 데이터 소스)이 섞여 있다.
+     * 배포 플랫폼은 공개 승인 때 앱의 데이터 소스를 승인된 요청의 것과 같게 맞추고 권한을 주므로, 승인된 요청에 든 것만 회수됐던 권한이다.
+     * 공개 승인을 받은 적이 없는 앱은 다시 부여할 권한이 없다.
+     *
+     * @param appId 앱 ID
+     */
+    fun grantDataAccess(appId: Long) {
+        jdbcClient
+            .sql(
+                """
+                UPDATE app_data_source SET granted_at = now()
+                WHERE app_id = :appId
+                  AND granted_at IS NULL
+                  AND data_source_id IN (
+                    SELECT prds.data_source_id
+                    FROM publish_request_data_source prds
+                    WHERE prds.publish_request_id = (
+                      SELECT publish_request_id FROM publish_request
+                      WHERE app_id = :appId AND status = 'APPROVED'
+                      ORDER BY publish_request_id DESC
+                      LIMIT 1
+                    )
+                  )
+                """.trimIndent(),
+            ).param("appId", appId)
+            .update()
+    }
+
+    /**
+     * 사용 기한(`expires_at`)을 바꾼다. 앱 행을 잠근 트랜잭션 안에서만 부른다.
+     *
+     * @param appId 앱 ID
+     * @param expiresAt 새 사용 기한
+     */
+    fun updateExpiresAt(
+        appId: Long,
+        expiresAt: OffsetDateTime,
+    ) {
+        jdbcClient
+            .sql("UPDATE app SET expires_at = :expiresAt WHERE app_id = :appId")
+            .param("expiresAt", expiresAt)
             .param("appId", appId)
             .update()
     }

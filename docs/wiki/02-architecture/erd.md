@@ -22,6 +22,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection` ([AI 도구 연결 테이블](#ai-도구-연결-테이블)) |
+| 접속 기록(인증 서버가 쓰고 운영 관리가 읽음) | `app_daily_access` ([접속 기록 테이블](#접속-기록-테이블)) |
 
 ## 열거형 타입
 
@@ -38,7 +39,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` | `lifecycle_event.event_type` (운영 관리 전용) |
-| `app_env` | `DEV`, `PROD` | `app_health.env` (운영 관리 전용) |
+| `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
 ### 앱 상태
@@ -237,6 +238,30 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 - 같은 도구로 여러 연결을 가질 수 있습니다(PC마다 하나).
 - 7일 넘게 갱신하지 않은 연결은 인증 서버의 정리 배치(1시간마다)가 지웁니다. 역할이 바뀐 회원의 연결은 모두 지우고, 비활성 회원은 토큰을 갱신할 수 없습니다.
 
+## 접속 기록 테이블
+
+사용자 앱의 일별 접속(DAU)을 남기는 테이블입니다(S15P31A406-189). ClickHouse를 쓰지 않기로 해서(10/22) PostgreSQL에 둡니다.
+인증 서버가 쓰고, 운영 관리가 읽어 마지막 접속(비활성 앱 감지)·수집 공백일·활용도(DAU·MAU)를 계산하고 오래된 행을 지웁니다. 배포 플랫폼 `schema.sql`, 아래 [원본 DDL](#원본-ddl), 운영 관리 `schema.sql`에 같은 DDL이 있습니다.
+
+### `app_daily_access` (앱 일별 접속 기록)
+
+(앱, 환경, 회원, KST 날짜)마다 한 행입니다. 요청마다 쌓지 않고, 같은 날 다시 접속하면 `last_accessed_at`만 더 큰 값으로 바꿉니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `app_id` | BIGINT | ✔ | | 앱 ID (PK, FK → `app`) |
+| `env` | `app_env` | ✔ | | 환경 (PK) |
+| `access_date` | DATE | ✔ | | 접속 날짜, KST (PK) |
+| `member_id` | BIGINT | ✔ | | 접속한 회원 ID (PK, FK → `member`) |
+| `last_accessed_at` | TIMESTAMPTZ | ✔ | | 그날 마지막 접속 일시. 5분 간격으로 기록하므로 실제보다 최대 5분 이를 수 있습니다. |
+
+기록 계약(10/23, 인증 서버·운영 관리 합의):
+
+- **접속의 기준**: 인증 서버가 허용한 문서 요청(`GET` + `Sec-Fetch-Mode=navigate` + `Sec-Fetch-Dest=document`)입니다. 계측 토큰 요청(헬스체크·지표 수집), 거절한 요청, API·정적 파일 요청은 넣지 않습니다. 앱 응답 결과(500 등)와 SPA 안의 화면 이동은 따지지 않습니다.
+- **쓰기**: 인증 서버가 Redis로 (앱, 환경, 회원, KST 날짜)마다 5분에 한 번만 `INSERT … ON CONFLICT (app_id, env, access_date, member_id) DO UPDATE SET last_accessed_at = GREATEST(app_daily_access.last_accessed_at, EXCLUDED.last_accessed_at)`로 씁니다. 기록이 실패해도 인증은 막지 않습니다.
+- **읽기**: 운영 관리만 조회합니다. 관리자·승인자의 접속은 조회할 때 `member.role`로 뺍니다. 화면에는 사용자 수만 보여 줍니다.
+- **보관**: 100일이 지난 행(`access_date`가 KST 오늘보다 100일 넘게 이전)은 운영 관리 정리 배치(매일 00:30)가 지웁니다. 활용도 조회는 최대 90일입니다.
+
 ## 인덱스와 외래 키
 
 | 종류 | 이름 | 대상 |
@@ -249,6 +274,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | CHECK | `ck_data_source_permission` | `data_source.permission`이 하나 이상 |
 | INDEX | `ix_app_owner_id` | `app(owner_id)` |
 | INDEX | `ix_app_template_id` | `app(template_id)` |
+| INDEX | `ix_app_daily_access_access_date` | `app_daily_access(access_date)`. 기간 조회와 오래된 행 삭제 |
 | INDEX | `ix_app_data_source_data_source_id` | `app_data_source(data_source_id)` |
 | INDEX | `ix_notification_recipient_id` | `notification(recipient_id)` |
 | INDEX | `ix_publish_request_app_id` | `publish_request(app_id)` |
@@ -258,6 +284,8 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | INDEX | `ix_publish_request_data_source_data_source_id` | `publish_request_data_source(data_source_id)` |
 | FK | `fk_app_owner` | `app.owner_id` → `member.member_id` |
 | FK | `fk_app_template` | `app.template_id` → `template.template_id` |
+| FK | `fk_app_daily_access_app` | `app_daily_access.app_id` → `app.app_id` |
+| FK | `fk_app_daily_access_member` | `app_daily_access.member_id` → `member.member_id` |
 | FK | `fk_app_ds_app` | `app_data_source.app_id` → `app.app_id` |
 | FK | `fk_app_ds_ds` | `app_data_source.data_source_id` → `data_source.data_source_id` |
 | FK | `fk_noti_recipient` | `notification.recipient_id` → `member.member_id` |
@@ -287,6 +315,7 @@ CREATE TYPE "data_source_permission" AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELET
 CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB');
 CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
 CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
+CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
 CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
 CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
@@ -360,6 +389,21 @@ END
 $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS "app_on_update" ON "app";
 CREATE TRIGGER "app_on_update" BEFORE UPDATE ON "app" FOR EACH ROW EXECUTE FUNCTION "app_on_update"();
+CREATE TABLE IF NOT EXISTS "app_daily_access" (
+  "app_id" bigint NOT NULL,
+  "env" "app_env" NOT NULL,
+  "member_id" bigint NOT NULL,
+  "access_date" date NOT NULL,
+  "last_accessed_at" timestamptz NOT NULL,
+  PRIMARY KEY ("app_id", "env", "access_date", "member_id")
+);
+COMMENT ON TABLE "app_daily_access" IS '앱 일별 접속 기록. (앱, 환경, 회원, KST 날짜)마다 한 행. 인증 서버가 허용한 문서 요청을 5분 간격으로 UPSERT하고, 100일 지난 행은 운영 관리 정리 배치가 지운다';
+COMMENT ON COLUMN "app_daily_access"."app_id" IS '앱 ID';
+COMMENT ON COLUMN "app_daily_access"."env" IS '환경(DEV/PROD)';
+COMMENT ON COLUMN "app_daily_access"."member_id" IS '접속한 회원 ID';
+COMMENT ON COLUMN "app_daily_access"."access_date" IS '접속 날짜(KST)';
+COMMENT ON COLUMN "app_daily_access"."last_accessed_at" IS '그날 마지막 접속 일시. 5분 간격으로 기록해 실제보다 최대 5분 이를 수 있다';
+CREATE INDEX IF NOT EXISTS "ix_app_daily_access_access_date" ON "app_daily_access" ("access_date");
 CREATE TABLE IF NOT EXISTS "app_data_source" (
   "app_id" bigint NOT NULL,
   "data_source_id" bigint NOT NULL,
@@ -515,6 +559,10 @@ ALTER TABLE "agent_client_connection" ADD CONSTRAINT "fk_agent_client_connection
 ALTER TABLE "app" ADD CONSTRAINT "fk_app_owner" FOREIGN KEY ("owner_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app" ADD CONSTRAINT "fk_app_template" FOREIGN KEY ("template_id") REFERENCES "template" ("template_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다

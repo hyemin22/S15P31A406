@@ -2,6 +2,7 @@ package kr.co.gscode.management.lifecycle.service
 
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
+import org.slf4j.Logger
 import java.time.Duration
 
 /**
@@ -70,6 +71,24 @@ sealed interface StepResult {
         val DEFAULT_RETRY_DELAY: Duration = Duration.ofMinutes(1)
     }
 }
+
+/**
+ * 단계 안의 외부 호출을 실행하고 성공하면 다음 단계로 간다. 예외가 나면 원인을 로그에만 남기고 [failure] 설명으로 [onFailure] 결과를 정한다.
+ * 실패 기록의 설명은 화면(OPS-10)에 그대로 보이므로 예외 메시지(내부 주소, SQL 등)를 넣지 않는다.
+ */
+internal inline fun Logger.callStep(
+    operation: RunningOperation,
+    failure: String,
+    onFailure: (String) -> StepResult = { StepResult.Fail(it) },
+    block: () -> Unit,
+): StepResult =
+    try {
+        block()
+        StepResult.Next
+    } catch (e: Exception) {
+        error("{}. appId={}", failure, operation.appId, e)
+        onFailure(failure)
+    }
 
 /**
  * 성공 기록에 남길 값.

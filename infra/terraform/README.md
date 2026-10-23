@@ -16,7 +16,8 @@ infra/terraform/
 └── platform/           # 플랫폼 인프라 (S3 원격 state)
     ├── network.tf      #   VPC, 서브넷(public/private/database), NAT 1개, S3 Gateway Endpoint
     ├── eks.tf          #   EKS, Node Group(platform/service), 애드온, Pod Identity
-    ├── rds.tf          #   RDS PostgreSQL 16 (비밀번호는 Secrets Manager 관리)
+    ├── rds.tf          #   RDS PostgreSQL 16 (마스터 비밀번호는 write-only, Parameter Store에 저장)
+    ├── secrets.tf      #   운영 앱 비밀값(Parameter Store), External Secrets Pod Identity
     ├── ecr.tf          #   플랫폼 이미지 저장소, 사용자 앱 저장소 자동 생성 템플릿
     ├── jenkins.tf      #   Jenkins(SSAFY EC2)의 ECR Push용 IAM 사용자
     ├── s3.tf           #   용도별 S3 버킷 (운영 관리 / 가이드라인 문서), 파드 접근 권한
@@ -29,8 +30,8 @@ infra/terraform/
 | --- | --- | --- |
 | VPC | 2개 AZ, public / private / database 서브넷 | NAT Gateway 1개 (비용 절감) |
 | EKS | 클러스터 1개 | API 엔드포인트 public, 허용 CIDR로 제한 |
-| Node Group `platform` | t4g.medium × 1 (최대 2), gp3 50GB | 라벨 `gscode.kr/zone=platform` |
-| Node Group `service` | t4g.medium × 2 (1~3), gp3 50GB | 라벨 `gscode.kr/zone=service` |
+| Node Group `platform` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=platform` |
+| Node Group `service` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=service` |
 | RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일 |
 | ECR 플랫폼 | `gscode/frontend`, `gscode/backend` | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책 |
 | ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
@@ -66,9 +67,9 @@ flowchart TB
     subgraph AWS["AWS · us-east-2 (오하이오)"]
         R53[Route 53<br/>gscode.co.kr]
         ACM[ACM<br/>*.gscode.co.kr]
-        ECR[(ECR<br/>gscode/frontend · gscode/backend<br/>apps/*)]
+        ECR[(ECR<br/>gscode/auth · deployment-* · ops-*<br/>apps/*)]
         S3[(S3<br/>gscode-ops<br/>gscode-guides)]
-        SM[Secrets Manager<br/>RDS 마스터 비밀번호]
+        SM[SSM Parameter Store<br/>/gscode/prod 비밀값]
 
         subgraph VPC["VPC 10.0.0.0/16"]
             ALB[ALB]:::external
@@ -159,10 +160,10 @@ flowchart TB
 
     subgraph DP["데이터 플레인 · private 서브넷"]
         subgraph NGP["Node Group: platform"]
-            P1["t4g.medium × 1 (1~2대)<br/>인증 서버 · 운영 관리<br/>배포 플랫폼 · Argo CD"]
+            P1["t4g.medium 1~3대 (자동 확장)<br/>인증 서버 · 운영 관리<br/>배포 플랫폼 · Argo CD"]
         end
         subgraph NGS["Node Group: service"]
-            S1["t4g.medium × 2 (1~3대)<br/>현업 사용자 앱"]
+            S1["t4g.medium 1~3대 (자동 확장)<br/>현업 사용자 앱"]
         end
     end
 
@@ -185,6 +186,7 @@ flowchart TB
 
 - 노드: AL2023 ARM64 AMI, 루트 볼륨 gp3 50GB(암호화)
 - 노드 라벨 `gscode.kr/zone=platform` / `gscode.kr/zone=service`로 워크로드를 나눕니다.
+- API 엔드포인트는 `cluster_endpoint_public_access_cidrs`에 넣은 IP에서만 받습니다. 팀원 IP를 더하는 방법과 이유는 [AWS 인프라 구축 매뉴얼 14절](../../docs/wiki/03-conventions/aws-infra-setup.md#14-ip-접근-제한)에 있습니다.
 
 ### 4. 데이터·이미지·파일 (`rds.tf`, `ecr.tf`, `s3.tf`)
 
@@ -195,7 +197,7 @@ flowchart LR
     subgraph DB["RDS"]
         SG["Security Group gscode-rds<br/>inbound 5432 ← node SG만"]
         RDS[("PostgreSQL 16 · db.t4g.small<br/>gp3 30GB · 암호화<br/>Single-AZ · 백업 7일<br/>DB: gscode / 사용자: gscode_admin")]
-        SM["Secrets Manager<br/>마스터 비밀번호 (자동 관리)"]
+        SM["Parameter Store<br/>마스터·gscode_app 비밀번호"]
     end
 
     subgraph REG["ECR"]
@@ -363,14 +365,18 @@ flowchart LR
     DBG -->|5432| RDS
 ```
 
-개발자가 DB를 직접 봐야 할 때는 클러스터 안에 임시 파드를 띄워 접속합니다. 비밀번호는 Secrets Manager에서 꺼냅니다.
+개발자가 DB를 직접 봐야 할 때는 클러스터 안에 임시 파드를 띄워 접속합니다. 비밀번호는 SSM Parameter Store(`secrets.tf`)에 있습니다.
+
+- 앱 전용 계정 `gscode_app`(테이블 소유자): `/gscode/prod/db/app-password`. `gscode` Namespace의 Secret `db-app`에도 있으므로, 평소 조회는 이 계정으로 합니다.
+- 마스터 계정 `gscode_admin`: `/gscode/prod/rds/master-password`(`terraform output -raw rds_master_password_parameter`). 계정·권한·스키마 작업에만 씁니다.
 
 ```bash
-# 마스터 비밀번호 조회
-aws secretsmanager get-secret-value --region us-east-2   --secret-id "$(terraform output -raw rds_master_secret_arn)"   --query SecretString --output text
-
-# 클러스터 안에서 psql 실행 (종료하면 파드가 삭제됩니다)
-kubectl run psql --rm -it --restart=Never --image=postgres:16   --overrides='{"spec":{"nodeSelector":{"gscode.kr/zone":"platform"}}}'   -- psql "host=$(terraform output -raw rds_endpoint) dbname=gscode user=gscode_admin sslmode=require"
+# gscode_app으로 psql 실행 (종료하면 파드가 삭제됩니다). 비밀번호는 Secret에서 바로 읽어 화면에 나오지 않습니다.
+kubectl -n gscode run psql --rm -it --restart=Never --image=postgres:16-alpine --overrides='{
+  "spec": {"nodeSelector": {"gscode.kr/zone": "platform"}, "containers": [{
+    "name": "psql", "image": "postgres:16-alpine", "stdin": true, "tty": true,
+    "command": ["psql", "host=<rds_endpoint> dbname=gscode user=gscode_app sslmode=require"],
+    "env": [{"name": "PGPASSWORD", "valueFrom": {"secretKeyRef": {"name": "db-app", "key": "password"}}}]}]}}'
 ```
 
 로컬 DB 도구(DBeaver 등)를 쓰려면 같은 방식으로 TCP 프록시 파드(예: `alpine/socat`)를 띄우고 `kubectl port-forward`로 연결합니다. 작업이 끝나면 파드를 지웁니다.

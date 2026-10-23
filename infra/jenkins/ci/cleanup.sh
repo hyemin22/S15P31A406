@@ -10,4 +10,10 @@ if [ -n "$containers" ]; then
   docker rm -f $containers >/dev/null 2>&1
 fi
 docker volume rm -f "$BUILD_VOLUME" >/dev/null 2>&1
+# 보고서는 이미 빌드 첨부 파일로 보관했습니다. 현재 빌드의 상태 폴더만 정리합니다.
+if [[ ${BUILD_NUMBER:-} =~ ^[0-9]+$ ]] &&
+  [ -n "${WORKSPACE:-}" ] &&
+  [ "$CI_STATE" = "${WORKSPACE%/}/.gscode/$BUILD_NUMBER" ]; then
+  rm -rf -- "$CI_STATE"
+fi
 exit 0

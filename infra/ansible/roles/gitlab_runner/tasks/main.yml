@@ -1,0 +1,53 @@
+# 프로젝트 Runner를 Docker Compose로 띄웁니다. Runner는 GitLab에서 먼저 만들고(태그 gscode-platform), 받은 인증 토큰을 Vault에 넣습니다.
+# 새 방식(GitLab 16+)의 인증 토큰은 config.toml에 그대로 넣으면 되므로 register 명령을 쓰지 않습니다.
+- name: 필수 값 확인
+  ansible.builtin.assert:
+    that:
+      - gitlab_runner_token | length > 0
+      - gitlab_runner_token is match('^glrt-')
+    fail_msg: "gitlab_runner_token(Vault의 vault_gitlab_runner_token)에 GitLab에서 만든 Runner 인증 토큰(glrt-...)을 넣어 주세요."
+    quiet: true
+
+- name: Runner 폴더 만들기
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ gitlab_runner_dir }}"
+    - "{{ gitlab_runner_dir }}/config"
+
+# Runner는 config.toml이 바뀌면 스스로 다시 읽으므로 컨테이너를 다시 만들 필요가 없습니다.
+- name: Runner 설정(config.toml)
+  ansible.builtin.template:
+    src: config.toml.j2
+    dest: "{{ gitlab_runner_dir }}/config/config.toml"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+
+- name: Compose 파일
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ gitlab_runner_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Runner 실행
+  community.docker.docker_compose_v2:
+    project_src: "{{ gitlab_runner_dir }}"
+    state: present
+    pull: missing
+
+- name: Runner가 GitLab에 연결됐는지 확인
+  ansible.builtin.command: docker compose -f {{ gitlab_runner_dir }}/compose.yaml exec -T gitlab-runner gitlab-runner verify
+  register: gitlab_runner_verify
+  changed_when: false
+  failed_when: "'is valid' not in (gitlab_runner_verify.stdout + gitlab_runner_verify.stderr)"
+  retries: 6
+  delay: 5
+  until: "'is valid' in (gitlab_runner_verify.stdout + gitlab_runner_verify.stderr)"

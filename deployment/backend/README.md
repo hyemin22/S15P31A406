@@ -58,7 +58,7 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 
 ## 배포 정의 저장소와 Argo CD
 
-성공한 빌드와 승인을 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 커밋하고, Argo CD가 클러스터에 반영합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). 규칙은 `DeployManifestService`에 있습니다.
+성공한 빌드와 승인을 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests))에 커밋하고, Argo CD가 클러스터에 반영합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). 규칙은 `DeployManifestService`에 있습니다.
 
 - 웹훅(HOOK-01): 개발 배포 이미지를 기록하는 잠금 안에서 `apps/{도메인}-{프로젝트 ID}/`에 `app.yaml`, `releases/{배포 ID}/values.yaml`을 쓰고 `routing.yaml`의 `dev`를 바꿉니다. 커밋에 실패하면 ERR-COMMON-07(502)로 응답하고 기록도 되돌리므로 Jenkins가 다시 보냅니다.
 - 승인(APR-03): `routing.yaml`의 `prod`를 지금 `dev`의 release로 바꿉니다. 그 release가 심사한 이미지가 아니면 ERR-DEP-09(409), 커밋에 실패하면 승인을 되돌리고 ERR-COMMON-07(502)입니다.

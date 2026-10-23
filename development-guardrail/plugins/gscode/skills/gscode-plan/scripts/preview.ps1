@@ -12,6 +12,7 @@
 #   features: kpi | trend | departments | table (shown in the given order)   designs: one-screen | tabs | analysis
 #   -Note <text>   change request shown on the page ('' clears it)
 #   -Spec <file>   UTF-8 JSON merged over the current text and sample data (title, kpis, trend.chart = line|bar, accent, ...)
+#                  custom = [names] adds one panel per feature the user typed in (shown after the chosen features)
 #   -OutDir <dir>  parent directory for a new page; default is the system temp directory
 # A new page goes into a NEW folder named gscode-preview-<random>/preview.html.
 #
@@ -198,6 +199,9 @@ function Feature([string]$f, [bool]$narrow = $false, [bool]$wide = $false) {
     'table' { Panel $S.table.title (DetailTable) }
   }
 }
+# Features the user typed in themselves: a labelled placeholder panel each, so the request is visible on the page.
+function CustomNames { @($S.custom | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
+function CustomPanel([string]$name) { Panel $name ('<div class="custom-box">' + (Esc $S.text.customNote) + '</div>') }
 # The selected features in order; the two graphs share one row at the place of the first of them.
 function FeatureFlow {
   $charts = @($feats | Where-Object { $_ -in 'trend', 'departments' })
@@ -211,6 +215,7 @@ function FeatureFlow {
       $blocks += '<div class="' + $cls + '">' + (Feature $charts[0]) + (Feature $charts[1]) + '</div>'
     } else { $blocks += Feature $f $false $true }
   }
+  foreach ($c in CustomNames) { $blocks += CustomPanel $c }
   '<div class="stack">' + ($blocks -join '') + '</div>'
 }
 function AppHead([string[]]$chips) {
@@ -221,12 +226,15 @@ function Layout([string]$d) {
     'one-screen' { (AppHead @($S.text.periodChip, $S.text.groupChip)) + (FeatureFlow) }
     'tabs' {
       $radios = ''; $labels = ''; $panels = ''
-      for ($i = 0; $i -lt $feats.Count; $i++) {
+      $custom = @(CustomNames); $n = $feats.Count + $custom.Count
+      for ($i = 0; $i -lt $n; $i++) {
+        $isCustom = $i -ge $feats.Count
+        $tabName = if ($isCustom) { $custom[$i - $feats.Count] } else { $S.tabNames.($feats[$i]) }
         $radios += '<input type="radio" class="tab-radio r' + $i + '" name="gscode-tabs" id="gscode-tab-' + $i + '"' + $(if ($i -eq 0) { ' checked' } else { '' }) + '>'
-        $labels += '<label class="l' + $i + '" for="gscode-tab-' + $i + '">' + (Esc $S.tabNames.($feats[$i])) + '</label>'
-        $panels += '<div class="tabpanel p' + $i + '">' + (Feature $feats[$i] $false $true) + '</div>'
+        $labels += '<label class="l' + $i + '" for="gscode-tab-' + $i + '">' + (Esc $tabName) + '</label>'
+        $panels += '<div class="tabpanel p' + $i + '">' + $(if ($isCustom) { CustomPanel $tabName } else { Feature $feats[$i] $false $true }) + '</div>'
       }
-      $hint = if ($feats.Count -gt 1) { '<p class="tab-hint">' + (Esc $S.text.tabHint) + '</p>' } else { '' }
+      $hint = if ($n -gt 1) { '<p class="tab-hint">' + (Esc $S.text.tabHint) + '</p>' } else { '' }
       (AppHead @($S.text.periodChip)) + $radios + '<div class="tabbar">' + $labels + '</div>' + $hint + '<div class="tabpanels">' + $panels + '</div>'
     }
     'analysis' {

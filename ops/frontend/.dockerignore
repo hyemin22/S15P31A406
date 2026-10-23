@@ -1,0 +1,10 @@
+# 빌드 컨텍스트에서 뺄 파일입니다. 의존성은 이미지 안에서 npm ci로 받습니다.
+node_modules
+dist
+coverage
+.vite
+.eslintcache
+**/.env*
+!.env.example
+**/*.pem
+**/*.key

@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional
  * 운영 관리의 모든 알림이 거치는 발송 모듈입니다(기능 명세서 9.4.1). 관측(A)과 정리(B)가 함께 씁니다.
  *
  * 플랫폼 알림(`notification` 행)은 호출한 쪽 트랜잭션 안에서 저장하므로, 이벤트 기록과 함께 커밋되고 함께 롤백됩니다.
- * 외부 채널(Teams)은 커밋된 뒤에만 비동기로 보냅니다.
+ * 외부 채널(Teams·Outlook)은 커밋된 뒤에만 비동기로 보냅니다.
  */
 @Service
 class NotificationSender(
@@ -41,8 +41,11 @@ class NotificationSender(
     ): List<Notification> {
         val saved = record(message, recipients)
         if (saved.isNotEmpty()) {
+            val recipients = saved.map { it.recipient }
             eventPublisher.publishEvent(
-                NotificationSentEvent(ExternalMessage(message.title, message.content, message.url, saved.map { it.recipient.name })),
+                NotificationSentEvent(
+                    ExternalMessage(message.title, message.content, message.url, recipients.map { it.name }, recipients.map { it.email }),
+                ),
             )
         }
         return saved

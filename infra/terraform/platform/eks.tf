@@ -9,6 +9,22 @@ locals {
     ami_type       = "AL2023_ARM_64_STANDARD"
     instance_types = [var.node_instance_type]
 
+    # vpc-cni prefix delegation(ADR 0022)에 맞춰 노드당 pod 수를 110(관리형 노드 그룹 상한)으로 둡니다.
+    # 관리형 노드 그룹은 노드 그룹을 만들거나 시작 템플릿이 바뀔 때만 max pods를 다시 정하므로, 애드온 설정만 바꾸면
+    # 새로 뜨는 노드도 17개 그대로였습니다. 이 값이 바뀌면 시작 템플릿 새 버전으로 노드가 차례로 교체됩니다.
+    cloudinit_pre_nodeadm = [{
+      content_type = "application/node.eks.aws"
+      content      = <<-EOT
+        ---
+        apiVersion: node.eks.aws/v1alpha1
+        kind: NodeConfig
+        spec:
+          kubelet:
+            config:
+              maxPods: 110
+      EOT
+    }]
+
     block_device_mappings = {
       xvda = {
         device_name = "/dev/xvda"
@@ -33,6 +49,18 @@ module "eks" {
   endpoint_public_access       = true
   endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
 
+  # 제어 평면 로그(CloudWatch Logs)는 끕니다. 모듈 기본값(api·audit·authenticator, 90일)은 하루 약 1.5GB가 쌓여
+  # 수집 요금만 월 20달러가 넘었습니다. 조사할 때만 잠시 켭니다: enabled_log_types에 필요한 종류(예: ["audit"])를 넣고
+  # create_cloudwatch_log_group = true로 함께 바꿔야 보관 기간(7일)이 적용됩니다. 그렇지 않으면 EKS가 만료 없는 로그 그룹을 만듭니다.
+  enabled_log_types                      = []
+  create_cloudwatch_log_group            = false
+  cloudwatch_log_group_retention_in_days = 7
+
+  # Kubernetes API 데이터 암호화는 EKS 기본값(AWS 소유 키, 추가 비용 없음, 1.28 이상)을 씁니다.
+  # 모듈 기본값은 고객 관리 KMS 키(월 1달러)를 따로 만드는데, 한 번 붙이면 클러스터를 다시 만들어야만 뗄 수 있습니다.
+  create_kms_key    = false
+  encryption_config = null
+
   enable_cluster_creator_admin_permissions = true
 
   access_entries = {
@@ -52,8 +80,16 @@ module "eks" {
   addons = {
     coredns    = {}
     kube-proxy = {}
+    # prefix delegation: 노드 ENI에 IP 하나가 아니라 /28 묶음을 붙여, t4g.medium 한 대가 받는 pod 수를 17개에서 110개로 늘립니다(ADR 0022).
+    # 노드의 max pods는 관리형 노드 그룹이 노드를 만들 때 정하므로, 켠 뒤에 생긴 노드부터 적용됩니다.
     vpc-cni = {
       before_compute = true
+      configuration_values = jsonencode({
+        env = {
+          ENABLE_PREFIX_DELEGATION = "true"
+          WARM_PREFIX_TARGET       = "1"
+        }
+      })
     }
     eks-pod-identity-agent = {
       before_compute = true
@@ -105,6 +141,26 @@ module "ebs_csi_pod_identity" {
 
 # AWS Load Balancer Controller 자체는 Helm으로 설치합니다 (infra/helm 예정).
 # 여기서는 컨트롤러가 쓸 IAM 역할과 서비스 계정 연결만 만듭니다.
+# Cluster Autoscaler(bootstrap.sh가 Helm으로 설치)가 노드 그룹의 Auto Scaling 그룹 크기를 바꿀 역할입니다(ADR 0022).
+# 이 클러스터 태그가 붙은 Auto Scaling 그룹만 바꿀 수 있습니다.
+module "cluster_autoscaler_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "~> 2.0"
+
+  name = "${local.name}-cluster-autoscaler"
+
+  attach_cluster_autoscaler_policy = true
+  cluster_autoscaler_cluster_names = [module.eks.cluster_name]
+
+  associations = {
+    this = {
+      cluster_name    = module.eks.cluster_name
+      namespace       = "kube-system"
+      service_account = "cluster-autoscaler"
+    }
+  }
+}
+
 module "aws_lb_controller_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.0"

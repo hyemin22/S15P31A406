@@ -10,6 +10,7 @@ pipelineJob("apps/${APP_JOB}") {
     disableConcurrentBuilds()
   }
   parameters {
+    stringParam('POLICY_REF', '', '플랫폼이 고정한 규칙 묶음 버전. 지원하는 버전의 검사 구현만 실행합니다.')
     stringParam('REQUEST_ID', '', '배포 플랫폼이 만든 배포 ID입니다. 웹훅으로 그대로 돌려줍니다.')
     stringParam('PROJECT_ID', '', '프로젝트(앱) ID')
     stringParam('REQUESTER_ID', '', '배포를 요청한 회원 ID')

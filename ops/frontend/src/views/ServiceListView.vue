@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
-import type { HealthStatus, ServiceOverview, ServiceSummary } from '@/api/service'
-import { getServiceOverview, getServices } from '@/api/service'
-import { formatHourMinute, formatMonthDay, formatNumber } from '@/lib/format'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useIntervalFn } from '@vueuse/core'
+import type { AppType, Operation } from '@/api/lifecycle'
+import type {
+  AppStatus,
+  Health,
+  InactiveInfo,
+  OverviewSummary,
+  ServiceListItem,
+  ServiceListQuery,
+} from '@/api/service'
+import { getOverviewSummary, getServiceList } from '@/api/service'
+import { errorMessage } from '@/api/client'
+import { formatMonthDay, formatMonthDayTime, formatNumber } from '@/lib/format'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -24,175 +36,430 @@ import KpiItem from '@/components/common/KpiItem.vue'
 import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
+import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
 
+// 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
+const REFRESH_MS = 30_000
+const PAGE_SIZE = 20
+// 공백일이 많으면 앞의 몇 개만 보여 주고 나머지는 개수로 줄입니다.
+const GAP_DATES_SHOWN = 5
+// 남은 일수가 이 값 이하면 강조합니다(기능 명세서 9.3.13).
+const URGENT_DAYS = 3
 // reka-ui Select는 빈 문자열을 값으로 쓸 수 없어 '전체'를 별도 값으로 둡니다.
 const ALL = 'ALL'
 
+const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
+const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
+const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
+
+const TYPE_LABEL: Record<AppType, string> = {
+  STATIC_WEBSITE: '정적 웹',
+  FE_ONLY: '프론트엔드',
+  FE_BE: '프론트엔드 + 백엔드',
+  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
+}
+
+const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
+  DEVELOPING: { label: '개발 중', tone: 'info' },
+  OPERATING: { label: '운영 중', tone: 'success' },
+  STOPPED: { label: '중지', tone: 'neutral' },
+  ARCHIVED: { label: '보관', tone: 'neutral' },
+  DISPOSED: { label: '폐기', tone: 'neutral' },
+}
+
+const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
+  HEALTHY: { label: '정상', tone: 'success' },
+  UNHEALTHY: { label: '장애', tone: 'danger' },
+  STARTING: { label: '기동 중', tone: 'info' },
+  UNKNOWN: { label: '확인 불가', tone: 'warning' },
+  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
+}
+
+const OPERATION_LABEL: Record<Operation, string> = {
+  STOP: '중지',
+  RESTART: '재시작',
+  ARCHIVE: '보관',
+  RESTORE: '복구',
+  DISPOSE: '폐기',
+}
+
+// 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·비활성·헬스 쿼리만 씁니다(기능 명세서 9.1.1).
+type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'INACTIVE' | 'STOPPED'
+type CardQueryKey = 'status' | 'inactive' | 'health'
+const CARD_QUERY_KEYS: CardQueryKey[] = ['status', 'inactive', 'health']
+const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
+  ALL: {},
+  RUNNING: { status: 'DEVELOPING,OPERATING', inactive: 'false' },
+  UNHEALTHY: { health: 'UNHEALTHY' },
+  INACTIVE: { inactive: 'true' },
+  STOPPED: { status: 'STOPPED,ARCHIVED' },
+}
+const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'INACTIVE', 'STOPPED']
+
+const route = useRoute()
 const router = useRouter()
-const services = ref<ServiceSummary[]>([])
-const overview = ref<ServiceOverview | null>(null)
-const healthFilter = ref<HealthStatus | null>(null)
-const departmentFilter = ref(ALL)
-const ownerFilter = ref(ALL)
 
-const departments = computed(() => [...new Set(services.value.map((s) => s.department))])
-const owners = computed(() => [...new Set(services.value.map((s) => s.ownerName))])
+function queryText(key: string): string {
+  const value = route.query[key]
+  return typeof value === 'string' ? value : ''
+}
 
-const filteredServices = computed(() =>
-  services.value.filter(
-    (service) =>
-      (!healthFilter.value || service.health === healthFilter.value) &&
-      (departmentFilter.value === ALL || service.department === departmentFilter.value) &&
-      (ownerFilter.value === ALL || service.ownerName === ownerFilter.value),
-  ),
+function pick<T extends string>(allowed: readonly T[], value: string): T | undefined {
+  return allowed.find((item) => item === value)
+}
+
+function pickAll<T extends string>(allowed: readonly T[], value: string): T[] {
+  return value.split(',').flatMap((item) => {
+    const found = pick(allowed, item)
+    return found ? [found] : []
+  })
+}
+
+const listQuery = computed<ServiceListQuery>(() => {
+  const inactive = queryText('inactive')
+  return {
+    status: pickAll(APP_STATUSES, queryText('status')),
+    types: pickAll(APP_TYPES, queryText('type')),
+    reviewing: queryText('reviewing') === 'true',
+    inactive: inactive === 'true' ? true : inactive === 'false' ? false : null,
+    health: pick(HEALTHS, queryText('health')) ?? null,
+    keyword: queryText('keyword'),
+    sort: queryText('sort') === 'name' ? 'name' : 'lastAccessedAt',
+    page: Math.max(1, Math.floor(Number(queryText('page'))) || 1),
+    size: PAGE_SIZE,
+  }
+})
+
+const activeCard = computed<Card | null>(
+  () =>
+    CARDS.find((card) =>
+      CARD_QUERY_KEYS.every((key) => queryText(key) === (CARD_QUERY[card][key] ?? '')),
+    ) ?? null,
 )
 
-function selectHealth(health: HealthStatus | null) {
-  healthFilter.value = health
+/** 쿼리를 바꾸고 첫 페이지로 갑니다. 값이 비면 그 쿼리를 지웁니다. */
+function updateQuery(changes: Record<string, string | undefined>) {
+  const next: Record<string, string> = {}
+  for (const [key, value] of Object.entries({ ...route.query, ...changes, page: undefined })) {
+    if (typeof value === 'string' && value !== '') next[key] = value
+  }
+  router.replace({ query: next })
+}
+
+function selectCard(card: Card) {
+  updateQuery({ status: undefined, inactive: undefined, health: undefined, ...CARD_QUERY[card] })
+}
+
+function goToPage(page: number) {
+  router.replace({ query: { ...route.query, page: String(page) } })
+}
+
+const typeFilter = computed({
+  get: (): string => listQuery.value.types[0] ?? ALL,
+  set: (value: string) => updateQuery({ type: value === ALL ? undefined : value }),
+})
+const healthFilter = computed({
+  get: (): string => listQuery.value.health ?? ALL,
+  set: (value: string) => updateQuery({ health: value === ALL ? undefined : value }),
+})
+const sort = computed({
+  get: (): string => listQuery.value.sort,
+  set: (value: string) => updateQuery({ sort: value === 'name' ? 'name' : undefined }),
+})
+const keyword = ref(listQuery.value.keyword)
+watch(
+  () => listQuery.value.keyword,
+  (value) => (keyword.value = value),
+)
+
+function search() {
+  updateQuery({ keyword: keyword.value.trim() || undefined })
+}
+
+function toggleReviewing() {
+  updateQuery({ reviewing: listQuery.value.reviewing ? undefined : 'true' })
+}
+
+const summary = ref<OverviewSummary | null>(null)
+const summaryError = ref<string | null>(null)
+const items = ref<ServiceListItem[]>([])
+const totalCount = ref(0)
+const listError = ref<string | null>(null)
+const pageCount = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
+
+const gapDatesText = computed(() => {
+  const dates = summary.value?.lifecycleHalted.gapDates ?? []
+  const shown = dates.slice(0, GAP_DATES_SHOWN).map(formatMonthDay).join(', ')
+  return dates.length > GAP_DATES_SHOWN ? `${shown} 외 ${dates.length - GAP_DATES_SHOWN}일` : shown
+})
+
+function inactiveText(inactive: InactiveInfo): string {
+  if (inactive.daysLeft === null) return '비활성 · 알림 대기'
+  if (inactive.daysLeft >= 0) return `비활성 D-${inactive.daysLeft}`
+  return `비활성 · 기한 ${-inactive.daysLeft}일 지남`
+}
+
+function inactiveTone(inactive: InactiveInfo): StatusTone {
+  return inactive.daysLeft !== null && inactive.daysLeft <= URGENT_DAYS ? 'danger' : 'warning'
+}
+
+function percent(value: number | null): string {
+  return value === null ? '—' : `${value}%`
 }
 
 function openDetail(projectId: number) {
   router.push({ name: 'service-detail', params: { projectId } })
 }
 
-onMounted(async () => {
-  const [serviceList, summary] = await Promise.all([getServices(), getServiceOverview()])
-  services.value = serviceList
-  overview.value = summary
-})
+async function loadSummary() {
+  try {
+    summary.value = await getOverviewSummary()
+    summaryError.value = null
+  } catch (error) {
+    summaryError.value = errorMessage(error)
+  }
+}
+
+// 조건을 빠르게 바꿀 때 늦게 온 이전 응답이 목록을 덮지 않게 마지막 요청만 반영합니다.
+let listSeq = 0
+
+async function loadList() {
+  const seq = ++listSeq
+  try {
+    const result = await getServiceList(listQuery.value)
+    if (seq !== listSeq) return
+    items.value = result.items
+    totalCount.value = result.totalCount
+    listError.value = null
+  } catch (error) {
+    if (seq !== listSeq) return
+    items.value = []
+    totalCount.value = 0
+    listError.value = errorMessage(error)
+  }
+}
+
+watch(listQuery, loadList, { immediate: true })
+loadSummary()
+useIntervalFn(() => {
+  loadSummary()
+  loadList()
+}, REFRESH_MS)
 </script>
 
 <template>
   <PageHeader title="운영 현황">
     <template #actions>
-      <span v-if="overview" class="text-xs text-muted-foreground">
-        헬스체크 30초 간격 · {{ formatMonthDay(overview.checkedAt) }}
-        {{ formatHourMinute(overview.checkedAt) }}
+      <span v-if="summary" class="text-xs text-muted-foreground">
+        30초마다 갱신 · {{ formatMonthDayTime(summary.checkedAt) }}
       </span>
     </template>
   </PageHeader>
 
-  <KpiStrip v-if="overview">
+  <p
+    v-if="summary?.lifecycleHalted.halted"
+    class="rounded-lg bg-warning-soft px-4 py-3 text-warning-soft-foreground"
+    role="status"
+  >
+    <b>자동 정리 중단</b> · 최근 30일에 접속 기록이 없는 날이 있어 현업자 알림과 자동 중지를
+    건너뛰고 있습니다. 공백일: {{ gapDatesText }}
+  </p>
+  <p v-if="summaryError" class="text-danger" role="alert">{{ summaryError }}</p>
+
+  <KpiStrip v-if="summary">
     <KpiItem
-      label="전체 서비스"
-      :value="formatNumber(overview.totalCount)"
+      label="전체"
+      :value="formatNumber(summary.total)"
       unit="개"
       selectable
-      :active="healthFilter === null"
-      @select="selectHealth(null)"
+      :active="activeCard === 'ALL'"
+      @select="selectCard('ALL')"
     />
     <KpiItem
-      label="정상"
-      :value="formatNumber(overview.healthyCount)"
+      label="가동"
+      :value="formatNumber(summary.running.count)"
       unit="개"
+      :detail="`심사 중 ${formatNumber(summary.running.reviewing)}`"
       selectable
-      :active="healthFilter === 'HEALTHY'"
-      @select="selectHealth('HEALTHY')"
+      :active="activeCard === 'RUNNING'"
+      @select="selectCard('RUNNING')"
     />
     <KpiItem
       label="장애"
-      :value="formatNumber(overview.unhealthyCount)"
+      :value="formatNumber(summary.unhealthy.count)"
       unit="개"
-      value-class="text-danger"
+      :detail="`확인 불가 ${formatNumber(summary.unhealthy.unknown)}`"
+      :value-class="summary.unhealthy.count > 0 ? 'text-danger' : undefined"
       selectable
-      :active="healthFilter === 'UNHEALTHY'"
-      @select="selectHealth('UNHEALTHY')"
+      :active="activeCard === 'UNHEALTHY'"
+      @select="selectCard('UNHEALTHY')"
     />
     <KpiItem
       label="비활성"
-      :value="formatNumber(overview.inactiveCount)"
+      :value="formatNumber(summary.inactive)"
       unit="개"
-      :to="{ name: 'inactive-services' }"
+      selectable
+      :active="activeCard === 'INACTIVE'"
+      @select="selectCard('INACTIVE')"
+    />
+    <KpiItem
+      label="중지"
+      :value="formatNumber(summary.stopped.count)"
+      unit="개"
+      :detail="`중지 ${formatNumber(summary.stopped.stopped)} · 보관 ${formatNumber(summary.stopped.archived)}`"
+      selectable
+      :active="activeCard === 'STOPPED'"
+      @select="selectCard('STOPPED')"
     />
   </KpiStrip>
 
   <SectionCard title="서비스" body-class="p-0">
     <template #actions>
       <div class="flex flex-wrap items-center gap-2">
-        <Select v-model="departmentFilter">
-          <SelectTrigger class="h-9 bg-card" aria-label="부서">
+        <form class="flex items-center gap-2" role="search" @submit.prevent="search">
+          <Input v-model="keyword" class="h-9 w-48 bg-card" aria-label="서비스 이름 검색" />
+          <Button type="submit" variant="secondary" size="sm">검색</Button>
+        </form>
+        <Select v-model="typeFilter">
+          <SelectTrigger class="h-9 bg-card" aria-label="앱 타입">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem :value="ALL">전체 부서</SelectItem>
-            <SelectItem v-for="department in departments" :key="department" :value="department">
-              {{ department }}
+            <SelectItem :value="ALL">전체 타입</SelectItem>
+            <SelectItem v-for="type in APP_TYPES" :key="type" :value="type">
+              {{ TYPE_LABEL[type] }}
             </SelectItem>
           </SelectContent>
         </Select>
-        <Select v-model="ownerFilter">
-          <SelectTrigger class="h-9 bg-card" aria-label="현업자">
+        <Select v-model="healthFilter">
+          <SelectTrigger class="h-9 bg-card" aria-label="헬스">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem :value="ALL">전체 현업자</SelectItem>
-            <SelectItem v-for="owner in owners" :key="owner" :value="owner">
-              {{ owner }}
+            <SelectItem :value="ALL">전체 헬스</SelectItem>
+            <SelectItem v-for="health in HEALTHS" :key="health" :value="health">
+              {{ HEALTH_INFO[health].label }}
             </SelectItem>
           </SelectContent>
         </Select>
+        <Select v-model="sort">
+          <SelectTrigger class="h-9 bg-card" aria-label="정렬">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="lastAccessedAt">마지막 접속 오래된 순</SelectItem>
+            <SelectItem value="name">이름순</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button
+          variant="secondary"
+          size="sm"
+          :aria-pressed="listQuery.reviewing"
+          :class="listQuery.reviewing && 'ring-2 ring-brand'"
+          @click="toggleReviewing"
+        >
+          심사 중만
+        </Button>
       </div>
     </template>
+
+    <p v-if="listError" class="px-6 pt-4 text-danger" role="alert">{{ listError }}</p>
 
     <Table>
       <TableHeader>
         <TableRow>
           <TableHead>서비스</TableHead>
-          <TableHead>부서 · 현업자</TableHead>
           <TableHead>상태</TableHead>
-          <TableHead class="text-right">CPU</TableHead>
-          <TableHead class="text-right">메모리</TableHead>
-          <TableHead class="text-right">5xx(24h)</TableHead>
-          <TableHead class="text-right">일일 접속</TableHead>
-          <TableHead class="text-right"> 마지막 접속 </TableHead>
+          <TableHead>환경별 헬스 · CPU · 메모리</TableHead>
+          <TableHead class="text-right">마지막 접속</TableHead>
+          <TableHead>담당자</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         <TableRow
-          v-for="service in filteredServices"
-          :key="service.projectId"
+          v-for="item in items"
+          :key="item.projectId"
           class="cursor-pointer"
-          @click="openDetail(service.projectId)"
+          @click="openDetail(item.projectId)"
         >
           <TableCell>
-            <RouterLink
-              :to="{ name: 'service-detail', params: { projectId: service.projectId } }"
-              class="font-bold hover:underline"
-              @click.stop
-            >
-              {{ service.name }}
-            </RouterLink>
+            <div class="flex flex-col">
+              <RouterLink
+                :to="{ name: 'service-detail', params: { projectId: item.projectId } }"
+                class="font-bold hover:underline"
+                @click.stop
+              >
+                {{ item.name }}
+              </RouterLink>
+              <span class="text-caption text-muted-foreground">{{ TYPE_LABEL[item.type] }}</span>
+            </div>
           </TableCell>
-          <TableCell>{{ service.department }} · {{ service.ownerName }}</TableCell>
           <TableCell>
-            <StatusBadge v-if="service.health === 'UNHEALTHY'" tone="danger">장애</StatusBadge>
-            <StatusBadge v-else tone="success">정상</StatusBadge>
+            <div class="flex flex-wrap gap-1.5">
+              <StatusBadge :tone="STATUS_INFO[item.status].tone">
+                {{ STATUS_INFO[item.status].label }}
+              </StatusBadge>
+              <StatusBadge v-if="item.reviewing" tone="warning">심사 중</StatusBadge>
+              <StatusBadge v-if="item.inactive" :tone="inactiveTone(item.inactive)">
+                {{ inactiveText(item.inactive) }}
+              </StatusBadge>
+              <StatusBadge v-if="item.currentOperation" tone="info">
+                {{ OPERATION_LABEL[item.currentOperation.operation] }} 진행 중
+              </StatusBadge>
+            </div>
           </TableCell>
-          <TableCell
-            class="text-right tabular-nums"
-            :class="service.health === 'UNHEALTHY' && 'text-danger'"
-          >
-            {{ service.cpuPercent }}%
-          </TableCell>
-          <TableCell class="text-right tabular-nums"> {{ service.memoryPercent }}% </TableCell>
-          <TableCell
-            class="text-right tabular-nums"
-            :class="service.health === 'UNHEALTHY' && 'font-bold text-danger'"
-          >
-            {{ formatNumber(service.errorCount24h) }}
+          <TableCell>
+            <div v-if="item.environments.length > 0" class="flex flex-col gap-1">
+              <div v-for="env in item.environments" :key="env.env" class="flex items-center gap-2">
+                <span class="w-10 font-mono text-caption">{{ env.env }}</span>
+                <StatusBadge :tone="HEALTH_INFO[env.health].tone">
+                  {{ HEALTH_INFO[env.health].label }}
+                </StatusBadge>
+                <span
+                  v-if="item.type !== 'STATIC_WEBSITE'"
+                  class="text-caption text-muted-foreground tabular-nums"
+                >
+                  CPU {{ percent(env.cpuPercent) }} · 메모리 {{ percent(env.memoryPercent) }}
+                </span>
+              </div>
+            </div>
+            <span v-else class="text-caption text-muted-foreground">배포 없음</span>
           </TableCell>
           <TableCell class="text-right tabular-nums">
-            {{ formatNumber(service.dailyVisits) }}
+            {{ item.lastAccessedAt ? formatMonthDay(item.lastAccessedAt) : '접속 없음' }}
           </TableCell>
-          <TableCell class="text-right tabular-nums">
-            {{ service.lastAccessedAt ? formatMonthDay(service.lastAccessedAt) : '-' }}
+          <TableCell>
+            <span>{{ item.owner.name }} · {{ item.owner.employeeNo }}</span>
+            <StatusBadge v-if="item.owner.retired" tone="neutral" class="ml-1.5">퇴사</StatusBadge>
           </TableCell>
         </TableRow>
-        <TableEmpty v-if="filteredServices.length === 0" :colspan="8">
+        <TableEmpty v-if="items.length === 0 && !listError" :colspan="5">
           조건에 맞는 서비스가 없습니다.
         </TableEmpty>
       </TableBody>
     </Table>
+
+    <div
+      v-if="pageCount > 1 || listQuery.page > 1"
+      class="flex items-center justify-end gap-2 border-t px-6 py-3 text-caption"
+    >
+      <Button
+        variant="secondary"
+        size="sm"
+        :disabled="listQuery.page <= 1"
+        @click="goToPage(listQuery.page - 1)"
+      >
+        이전
+      </Button>
+      <span class="tabular-nums">{{ listQuery.page }} / {{ pageCount }}</span>
+      <Button
+        variant="secondary"
+        size="sm"
+        :disabled="listQuery.page >= pageCount"
+        @click="goToPage(listQuery.page + 1)"
+      >
+        다음
+      </Button>
+    </div>
   </SectionCard>
 </template>

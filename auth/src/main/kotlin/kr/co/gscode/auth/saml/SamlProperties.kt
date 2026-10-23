@@ -13,6 +13,8 @@ data class SamlProperties(
     val nameAttribute: String = "",
     val emailAttribute: String = "",
     val employeeNumberAttribute: String = "",
+    /** 로그인할 때마다 IdP가 계정을 다시 확인하게 합니다. 끄면 IdP에 남은 세션으로 바로 로그인합니다. */
+    val forceAuthn: Boolean = true,
 ) {
     init {
         if (enabled) {
