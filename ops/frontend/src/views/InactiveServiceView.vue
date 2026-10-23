@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { HistoryIcon } from '@lucide/vue'
 import type { AppType, CleanupItem, CleanupStage, Operation } from '@/api/lifecycle'
 import { errorMessage } from '@/api/client'
 import { getCleanupList } from '@/api/lifecycle'
@@ -184,7 +185,8 @@ loadCounts()
     </button>
   </div>
 
-  <div class="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+  <!-- 표가 가로로 넘치지 않을 만큼(표 칸 740px 안팎) 넓을 때만 처리 이력을 옆에 둡니다. 그보다 좁으면 아래에 둡니다. -->
+  <div class="grid gap-4 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
     <SectionCard :title="stageInfo.title" body-class="p-0">
       <p v-if="listError" class="p-6 text-danger" role="alert">{{ listError }}</p>
       <Table v-else>
@@ -203,7 +205,7 @@ loadCounts()
             v-for="item in items"
             :key="item.projectId"
             :data-state="item.projectId === selectedProjectId ? 'selected' : undefined"
-            class="cursor-pointer"
+            class="cursor-pointer data-[state=selected]:bg-primary/5"
             @click="selectedProjectId = item.projectId"
           >
             <TableCell>
@@ -265,11 +267,12 @@ loadCounts()
               <!-- 행 클릭은 마우스용이고, 키보드로도 고를 수 있게 버튼을 둡니다(code.md §2). -->
               <Button
                 variant="secondary"
-                size="sm"
+                size="icon-sm"
                 :aria-label="`${item.name} 처리 이력 보기`"
+                title="처리 이력"
                 @click.stop="selectedProjectId = item.projectId"
               >
-                이력
+                <HistoryIcon aria-hidden="true" />
               </Button>
             </TableCell>
           </TableRow>
