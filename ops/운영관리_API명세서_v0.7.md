@@ -396,7 +396,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - 대상은 헬스체크(9.1.4)와 같습니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)의 배포가 있는 환경 중, 가동 중이고 진행 중 작업이 없거나 재시작·복구 작업 중인 앱입니다.
 - `targets`는 서비스 주소(0.4)의 호스트이고 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. `https`와 수집 경로(`/actuator/prometheus`)는 Prometheus job 설정에서 정합니다.
 - 라벨은 `app_id`(앱 ID, OPS-03 조회에 씀), `app`(도메인), `env`(`DEV`·`PROD`)이고, Prometheus 규칙대로 값은 모두 문자열입니다.
-- 인증은 `Authorization: Bearer <지표 수집 토큰>`입니다. 인증 서버가 발급한 계측 전용 JWT(RS256, `iss` = `AUTH_JWT_ISSUER`, `aud` `gscode-ops-metrics`, `scope` `metrics:targets:read`, `token_use` `instrumentation`)이고, 운영 관리에 등록한 토큰(`METRICS_TARGETS_TOKEN`)과 같아야 합니다. 교체한 이전 토큰은 만료 전이어도 거절합니다.
+- 인증은 `Authorization: Bearer <지표 수집 토큰>`입니다. 인증 서버가 발급한 계측 전용 JWT(용도 `METRICS_TARGETS`. RS256, `iss` = `AUTH_JWT_ISSUER`, `aud`는 `gscode-ops-metrics` 하나, `scope`는 정확히 `metrics:targets:read`, `sub` `prometheus-discovery`, `token_use` `instrumentation`)이고, 인증 서버와 같은 공통 검증 코드(`InstrumentationJwt`)로 검증하며, 운영 관리에 등록한 토큰(`METRICS_TARGETS_TOKEN`)과 같아야 합니다. 교체한 이전 토큰은 만료 전이어도 거절합니다.
 - 토큰 없음, 서명·발급자·클레임이 다름, 만료, 등록 토큰과 다름은 모두 본문 없는 401입니다. 플랫폼 JWT로는 이 API를 부를 수 없고, 지표 수집 토큰으로 다른 운영 관리 API를 부를 수도 없습니다.
 
 ## 오류 코드
