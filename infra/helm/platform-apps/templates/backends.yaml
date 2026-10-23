@@ -1,0 +1,116 @@
+# 인증 서버, 배포 플랫폼 API, 운영 관리 API. 세 백엔드는 같은 DB(앱 전용 계정 gscode_app)와 같은 JWT 공개키를 씁니다.
+{{- $g := .Values.global }}
+{{- $portal := printf "https://%s" $g.hosts.portal }}
+{{- $backends := list
+  (dict
+    "name" "auth" "image" .Values.images.auth "port" 8082 "serviceAccount" "gscode-auth" "envSecret" "auth-env" "privateKey" true
+    "env" (dict
+      "SPRING_PROFILES_ACTIVE" "prod"
+      "AUTH_DB_URL" (include "platform-apps.jdbcUrl" .)
+      "AUTH_DB_USERNAME" $g.db.username
+      "AUTH_JWT_PRIVATE_KEY_LOCATION" "file:/etc/gscode/jwt-private/jwt-private.pem"
+      "AUTH_ALLOWED_ORIGINS" (printf "%s,https://%s" $portal $g.hosts.admin)
+      "AUTH_SUCCESS_URL" (printf "%s/auth/callback" $portal)
+      "AUTH_PUBLIC_ORIGIN" (printf "https://%s" $g.hosts.auth)
+      "AUTH_SAML_ACS_URL" (printf "https://%s/api/v1/auth/sso/acs" $g.hosts.auth)
+      "AUTH_REDIS_HOST" "redis"
+      "AUTH_MCP_ENABLED" "true"
+      "MCP_RESOURCE_URL" (printf "%s/mcp" $portal)
+      "AUTH_MCP_PORTAL_URL" $portal)
+    "dbPasswordEnv" "AUTH_DB_PASSWORD")
+  (dict
+    "name" "deployment-backend" "image" .Values.images.deploymentBackend "port" 8080 "serviceAccount" "gscode-platform" "envSecret" "deployment-env" "privateKey" false
+    "env" (dict
+      "DB_URL" (include "platform-apps.jdbcUrl" .)
+      "DB_USERNAME" $g.db.username
+      "MCP_RESOURCE_URL" (printf "%s/mcp" $portal)
+      "MCP_PORTAL_URL" $portal
+      "GITLAB_BASE_URL" $g.gitlab.baseUrl
+      "GITLAB_FORK_NAMESPACE" $g.gitlab.forkNamespace
+      "DEPLOY_REPO_URL" $g.deployRepo.url
+      "DEPLOY_REPO_BRANCH" $g.deployRepo.branch
+      "ARGOCD_BASE_URL" "http://argocd-server.argocd"
+      "AWS_REGION" $g.aws.region
+      "STATIC_FILES_BUCKET" $g.aws.staticBucket
+      "RULES_BUCKET" $g.aws.guidesBucket)
+    "dbPasswordEnv" "DB_PASSWORD")
+  (dict
+    "name" "ops-backend" "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" "ops-env" "privateKey" false
+    "env" (dict
+      "DB_URL" (include "platform-apps.jdbcUrl" .)
+      "DB_USERNAME" $g.db.username
+      "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin))
+    "dbPasswordEnv" "DB_PASSWORD")
+}}
+{{- range $backends }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .serviceAccount }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ .name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ .name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ .name }}}
+    spec:
+      serviceAccountName: {{ .serviceAccount }}
+      nodeSelector:
+        {{- toYaml $g.nodeSelector | nindent 8 }}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+      containers:
+        - name: app
+          image: {{ include "platform-apps.image" (list $ .image) }}
+          ports: [{name: http, containerPort: {{ .port }}}]
+          env:
+            - {name: SERVER_PORT, value: "{{ .port }}"}
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=75"}
+            - {name: AUTH_JWT_ISSUER, value: {{ $g.jwt.issuer | quote }}}
+            - {name: AUTH_JWT_AUDIENCE, value: {{ $g.jwt.audience | quote }}}
+            - {name: AUTH_JWT_PUBLIC_KEY_LOCATION, value: "file:/etc/gscode/jwt/jwt-public.pem"}
+            {{- range $k, $v := .env }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+            - name: {{ .dbPasswordEnv }}
+              valueFrom: {secretKeyRef: {name: db-app, key: password}}
+          envFrom:
+            - secretRef: {name: {{ .envSecret }}}
+          {{- include "platform-apps.backendProbes" $ | nindent 10 }}
+          resources:
+            {{- toYaml $.Values.resources.backend | nindent 12 }}
+          securityContext: {allowPrivilegeEscalation: false}
+          volumeMounts:
+            - {name: jwt-public, mountPath: /etc/gscode/jwt, readOnly: true}
+            {{- if .privateKey }}
+            - {name: jwt-private, mountPath: /etc/gscode/jwt-private, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: jwt-public
+          secret: {secretName: jwt-public}
+        {{- if .privateKey }}
+        - name: jwt-private
+          secret: {secretName: jwt-private, defaultMode: 0400}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: {{ .name }}}
+  ports: [{name: http, port: {{ .port }}, targetPort: http}]
+{{- end }}

@@ -1,0 +1,50 @@
+# 배포 포털(현업자)과 운영 관리(관리자) 화면. 비루트 Nginx가 정적 파일만 줍니다(/api는 HTTPRoute가 백엔드로 보냄).
+{{- $g := .Values.global }}
+{{- $frontends := list
+  (dict "name" "deployment-frontend" "image" .Values.images.deploymentFrontend)
+  (dict "name" "ops-frontend" "image" .Values.images.opsFrontend)
+}}
+{{- range $frontends }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ .name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ .name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ .name }}}
+    spec:
+      nodeSelector:
+        {{- toYaml $g.nodeSelector | nindent 8 }}
+      securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101}
+      containers:
+        - name: web
+          image: {{ include "platform-apps.image" (list $ .image) }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources:
+            {{- toYaml $.Values.resources.frontend | nindent 12 }}
+          securityContext: {allowPrivilegeEscalation: false}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: {{ .name }}}
+  ports: [{name: http, port: 8080, targetPort: http}]
+{{- end }}

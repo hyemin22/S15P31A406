@@ -4,6 +4,9 @@ global:
     gscode.kr/zone: platform
 
 configs:
+  params:
+    # Argo CD 서버를 클러스터 안에서 HTTP로 받습니다. 밖으로 열지 않고, 배포 플랫폼이 http://argocd-server.argocd로 부릅니다.
+    server.insecure: true
   cm:
     # 배포 플랫폼이 개발 배포 반영(DEP-06)을 읽을 때 쓰는 계정. 로그인 없이 API 토큰만 씁니다.
     accounts.gscode-platform: apiKey

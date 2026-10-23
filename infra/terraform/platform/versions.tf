@@ -6,6 +6,15 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    # 비밀값을 임시(ephemeral) 값으로 만들어 write-only 인자로 넘깁니다(secrets.tf). state에 남지 않습니다.
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.1"
+    }
   }
 
   # 버킷 이름은 backend.hcl로 넘깁니다 (backend.hcl.example 참고).
