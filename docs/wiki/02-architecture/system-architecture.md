@@ -11,7 +11,7 @@
 | 사용자 / 개발 | 개발자·현업 사용자(기획·마케팅·영업·인사 등)가 로컬에서 Codex(AI 코드 생성)와 Claude Code(자율 코딩·코드 리뷰)로 프로젝트 템플릿을 받아 개발하고 로컬 검증을 거칩니다. 개발이 끝나면 Git으로 저장(코드 푸시)합니다. |
 | CI/CD 파이프라인 | `GitLab(소스 관리) → Jenkins(빌드·테스트) → 승인(품질 검증) → Amazon ECR(이미지 저장) → EKS 배포(프로젝트 환경)` |
 | AWS 프로젝트 환경 (EKS) | 플랫폼 운영 노드 그룹(인증 서버, 운영 관리, 배포 플랫폼, Argo CD)과 서비스 노드 그룹(App 1 … App N). 프로젝트 데이터는 S3·RDS PostgreSQL, 계정·권한은 IAM |
-| AWS SSAFY 환경 | Jenkins CI, GitLab, 모니터링·분석 서비스(ClickHouse 분석 DB, Prometheus 메트릭 수집, Loki 로그 수집) |
+| AWS SSAFY 환경 | Jenkins CI, GitLab, 모니터링 서비스(Prometheus 메트릭 수집, Loki 로그 수집) |
 | 외부 데이터 / GS칼텍스 | S3(비즈니스 데이터) → Athena(데이터 분석) |
 | 운영 / 모니터링 | 모니터링 대시보드(상태·지표), 로그 조회(애플리케이션 로그), 장애 알림(Teams / Outlook), 운영 앱(배포·모니터링), 롤백(장애 대응) |
 
@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
+| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -144,7 +144,6 @@ flowchart LR
 
     subgraph SSAFY["AWS (SSAFY) · EC2 x86_64"]
         JK[Jenkins CI]
-        CH[(ClickHouse)]
         PROM[(Prometheus)]
         LOKI[(Loki)]
     end
@@ -170,7 +169,7 @@ flowchart LR
     ECR -.->|이미지 Pull| EKS
     PLAT --> RDS & S3
 
-    APPS -->|활성도 DAU/MAU 방문 데이터| CH
+    AUTH -->|접속 기록 DAU/MAU| RDS
     APPS -->|CPU/RAM 사용량| PROM
     APPS -->|FE/BE 오류 로그| LOKI
 
@@ -207,11 +206,11 @@ flowchart LR
 
 ### 운영 데이터 수집
 
-서비스 영역의 앱은 운영 데이터를 SSAFY EC2로 보냅니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
+서비스 영역의 앱은 메트릭과 오류 로그를 SSAFY EC2로 보내고, 접속은 인증 서버가 RDS PostgreSQL의 접속 기록 테이블에 남깁니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
 
 | 데이터 | 저장소 | 용도 |
 | --- | --- | --- |
-| 활성도(DAU / MAU) 집계를 위한 방문 데이터 | ClickHouse | 활용도 분석, 비활성 앱 감지 |
+| 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
 
@@ -254,7 +253,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | GitLab / Jenkins 위치 | AWS 내부 | 사내망 | GitLab, Jenkins는 **SSAFY EC2** (사내망 대체) |
 | 배포 방식 | kubectl | Jenkins에서 Helm / kubectl | **Jenkins(CI) + Argo CD(CD)** |
-| 모니터링 | - | - | SSAFY EC2의 **ClickHouse · Prometheus · Loki** |
+| 모니터링 | - | - | SSAFY EC2의 **Prometheus · Loki**, 접속 기록은 RDS PostgreSQL |
 | 인증 | - | - | **인증 서버**(`auth.gscode.co.kr`)를 모든 요청이 거침 |
 | Node Group | 플랫폼/서비스 분리 | 영역 분리 (논리적) | 플랫폼 운영 영역 / 서비스 영역 |
 
@@ -291,10 +290,9 @@ flowchart LR
 | ECR | AWS (프로젝트) | 컨테이너 이미지 저장소 (버전 태그) |
 | EKS + ALB | AWS (프로젝트) | 플랫폼과 사용자 앱 실행. ALB는 TLS를 끝내고 Envoy Gateway로 보냄 |
 | Route 53 + ACM | AWS (프로젝트) | `gscode.co.kr` 네임서버, 서브도메인, HTTPS 인증서 |
-| RDS PostgreSQL | AWS (프로젝트) | 사용자·프로젝트·배포 설정·이력 저장 ([ERD](erd.md)). 외부에서 직접 연결할 수 없습니다. |
+| RDS PostgreSQL | AWS (프로젝트) | 사용자·프로젝트·배포 설정·이력, 앱 접속 기록(DAU / MAU) 저장 ([ERD](erd.md)). 외부에서 직접 연결할 수 없습니다. |
 | S3 | AWS (프로젝트) | 운영 관리 버킷: 배포 로그, 중지 전 앱 DB 백업, 소스 아카이브, 빌드 산출물 / 가이드라인 문서 버킷: 개발 가이드라인 문서, RAG 문서 원본 / 정적 앱 버킷: 정적 앱 파일(digest 경로, 비공개) |
 | IAM | AWS (프로젝트) | 개발자용 계정, 서비스용 계정 |
-| ClickHouse | AWS (SSAFY) EC2 | 활성도(DAU / MAU) 집계용 방문 데이터 |
 | Prometheus | AWS (SSAFY) EC2 | CPU / RAM 사용량 메트릭 |
 | Loki | AWS (SSAFY) EC2 | FE / BE 오류 로그 |
 | S3 (비즈니스 데이터) + Athena | AWS (GS칼텍스) | 비즈니스 데이터 원본과 SQL 조회 (External Table) |
@@ -324,8 +322,8 @@ flowchart LR
 - [x] ~~프로젝트 기간 중 "사내망"을 무엇으로 대체할지~~ → GitLab, SSAFY EC2의 Jenkins (10.16)
 - [x] ~~Argo CD 도입 여부~~ → 도입, CD 담당 (10.16)
 - [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
-- [ ] ClickHouse 도입 ADR 작성 (고객 요구 스택 밖 기술)
-- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → ClickHouse·Prometheus·Loki 전송 경로와 보안 그룹
+- [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
+- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus·Loki 전송 경로와 보안 그룹
 - [ ] Grafana 등 모니터링 시각화 도구의 위치
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
