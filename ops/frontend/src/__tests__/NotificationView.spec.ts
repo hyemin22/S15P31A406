@@ -113,6 +113,7 @@ describe('NotificationView', () => {
       channels: [
         { channel: 'PLATFORM', status: 'SENT', detail: null },
         { channel: 'TEAMS', status: 'DISABLED', detail: null },
+        { channel: 'OUTLOOK', status: 'SENT', detail: null },
       ],
     })
     const { wrapper } = await mountView()
@@ -123,6 +124,7 @@ describe('NotificationView', () => {
     expect(wrapper.text()).toContain('플랫폼 알림')
     expect(wrapper.text()).toContain('보냄')
     expect(wrapper.text()).toContain('설정 안 됨')
+    expect(wrapper.text()).toContain('Outlook')
     expect(wrapper.text()).toContain('연동 설정(webhook URL)이 없어 보내지 않았습니다.')
   })
 
