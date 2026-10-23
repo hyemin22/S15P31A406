@@ -72,6 +72,20 @@ interface DeploymentRuntimeClient {
     )
 
     /**
+     * `FE_BE_DB` 앱의 DB 볼륨을 지운다(폐기). 이미 없으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun deleteDataVolume(projectId: Long)
+
+    /**
+     * 앱 설정·비밀정보를 지운다(폐기). 이미 없으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun deleteConfig(projectId: Long)
+
+    /**
      * 환경별 서빙 상태를 조회한다.
      *
      * @param projectId 앱 ID

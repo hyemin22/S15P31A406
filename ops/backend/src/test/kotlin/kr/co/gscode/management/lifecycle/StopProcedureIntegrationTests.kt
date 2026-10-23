@@ -391,6 +391,10 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             env: AppEnv,
         ) = record("redeploy $env")
 
+        override fun deleteDataVolume(projectId: Long) = error("중지는 데이터 볼륨을 지우지 않습니다")
+
+        override fun deleteConfig(projectId: Long) = error("중지는 앱 설정을 지우지 않습니다")
+
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> {
             onServingOf.remove(projectId)?.invoke()
             return serving[projectId].orEmpty()
@@ -416,6 +420,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         override fun findBackup(operation: RunningOperation): String? = keys[operation.startedEventId]
+
+        override fun tagDisposed(appId: Long) = error("중지는 백업에 폐기 태그를 달지 않습니다")
     }
 
     private fun record(call: String) {

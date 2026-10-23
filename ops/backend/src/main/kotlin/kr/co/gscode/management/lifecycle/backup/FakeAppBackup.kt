@@ -36,6 +36,10 @@ class FakeAppBackup(
 
     override fun findBackup(operation: RunningOperation): String? = backups[operation.startedEventId]
 
+    override fun tagDisposed(appId: Long) {
+        log.warn("[가짜 백업] 백업에 폐기 태그를 달지 않습니다. appId={}", appId)
+    }
+
     private companion object {
         val KEY_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
     }
