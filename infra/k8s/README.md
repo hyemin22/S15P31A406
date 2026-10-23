@@ -1,7 +1,7 @@
 # Kubernetes 매니페스트와 설치 스크립트
 
 사용자 앱이 ECR·S3의 산출물로 EKS에서 뜨는 경로를 설치합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md), [ADR 0015](../../docs/wiki/02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md)).
-사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 [`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests)에 있습니다.
+사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 [`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)에 있습니다.
 
 ```text
 platform/   운영·로컬 공용: Gateway(Envoy Gateway), Nginx 정적 게이트웨이

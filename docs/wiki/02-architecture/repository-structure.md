@@ -48,7 +48,7 @@
 백엔드 모듈은 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew build`로 전체를, `./gradlew :deployment:bootRun`처럼 `:<모듈>:<태스크>`로 모듈 하나를 실행합니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
 
 루트 `compose.yml`, `infra/k8s/local/`, `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
-사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
 `development-guardrail/`의 폴더별 역할과 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#가드레일-저장소-구조)에 있습니다.
 

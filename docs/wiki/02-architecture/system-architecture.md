@@ -186,7 +186,7 @@ flowchart LR
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
 1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 사용자 코드는 Jenkins가 아니라 단계마다 띄우는 일회용 컨테이너에서 빌드·테스트합니다([ADR 0013](adr/0013-ci-disposable-build-containers.md)).
-2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
    - 컨테이너 앱(`FE_ONLY`, `FE_BE`, `FE_BE_DB`)은 이미지 하나를 pod로 띄웁니다.
    - 정적 앱(`STATIC_WEBSITE`)은 Jenkins가 빌드할 때 S3의 digest 경로에 올려 두고, 배포는 주소가 가리키는 경로만 바꿉니다.
    - 개발 배포는 Argo CD가 반영을 끝내고 앱이 Healthy가 되어야 성공입니다(DEP-06).

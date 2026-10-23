@@ -330,7 +330,6 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
 - 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
 - ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지에 `release-` 태그를 붙이는 기능은 아직 없습니다.
-- 표준 템플릿 저장소에 템플릿이 있는지. 시드가 가리키는 팀 템플릿 저장소에 README만 있으면 프로젝트를 만들어도 첫 배포의 Verify에서 실패합니다([로컬 통합 테스트 3-1절](local-e2e.md#실제-파이프라인으로-개발-배포부터-승격까지)).
 
 ## 12. 문제 해결
 

@@ -35,7 +35,7 @@ global:
     issuer: https://auth.gscode.co.kr
     audience: gscode-platform
   deployRepo:
-    url: https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git
+    url: https://lab.ssafy.com/gscode/gscode-deploy-manifests.git
     branch: master
   gitlab:
     baseUrl: https://lab.ssafy.com
