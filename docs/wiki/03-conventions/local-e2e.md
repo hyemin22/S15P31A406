@@ -192,7 +192,8 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 2. Jenkins를 다시 만듭니다(`docker compose up -d --build`). 바뀐 환경 변수는 컨테이너를 다시 만들어야 읽습니다.
 3. 배포 백엔드를 `e2e` 프로필로 띄웁니다(4절). `DEPLOY_REPO_*`, `ARGOCD_*`가 있어야 배포 정의를 커밋하고 DEP-06이 Argo CD를 봅니다.
 4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 프로젝트를 등록하면 시드의 템플릿 저장소를 Fork하므로(ADR 0018), 시드의 템플릿 저장소가 표준 템플릿을 담고 있어야 Verify를 통과합니다. 기존 저장소 연결(REPO-02)은 없앴으므로, 다른 템플릿을 시험하려면 `template` 테이블의 `repo_url`을 그 저장소로 바꿉니다.
-   - 시드(`deployment/backend/db/local-seed.sql`)가 가리키는 팀 템플릿 저장소에는 아직 README만 있습니다(2026-10-22). 그대로 Fork하면 빌드할 앱이 없어 Verify에서 실패하므로, [`development-guardrail/templates/frontend`](../../../development-guardrail/templates/frontend)·[`fullstack`](../../../development-guardrail/templates/fullstack)의 내용을 각각 루트에 둔 저장소를 내 네임스페이스에 만들고 `repo_url`을 바꿉니다.
+   - 시드(`deployment/backend/db/local-seed.sql`)는 `frontend`를 `gscode/template-dashboard`, `fullstack`을 `gscode/template-fullstack`으로 가리킵니다. 두 저장소는 `master`에 병합된 [`development-guardrail/templates`](../../../development-guardrail/templates/README.md#템플릿-저장소)를 플랫폼 CI가 올린 사본입니다. 첫 동기화 전에는 README만 있어 Verify에서 실패하므로, 그동안은 템플릿 폴더의 내용을 루트에 둔 저장소를 내 네임스페이스에 만들고 `repo_url`을 바꿉니다.
+   - 시드는 DB 컨테이너를 처음 만들 때만 실행됩니다. 이미 만든 DB는 `template` 테이블의 `repo_url`을 직접 바꿉니다.
    - 템플릿 저장소와 `GITLAB_FORK_NAMESPACE`가 같은 네임스페이스여도 Fork됩니다(저장소 경로가 `<도메인>-<생성일시>`로 다르므로).
 5. 프로젝트를 등록(PROJ-04, 저장소가 함께 만들어짐)한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되고, 전체 상태가 `SUCCEEDED`가 되면 끝납니다.
 6. 공개 배포 요청(DEP-02)과 승인(APR-03)을 하면 공개 주소가 열립니다.
