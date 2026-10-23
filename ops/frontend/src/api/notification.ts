@@ -24,7 +24,7 @@ export interface NotificationPage {
 export type ChannelStatus = 'SENT' | 'FAILED' | 'DISABLED'
 
 export interface ChannelResult {
-  /** 'PLATFORM'(플랫폼 알림), 'TEAMS' */
+  /** 'PLATFORM'(플랫폼 알림), 'TEAMS', 'OUTLOOK' */
   channel: string
   status: ChannelStatus
   /** 실패 원인 요약. 예: 'HTTP 400' */
@@ -73,10 +73,19 @@ export function markAllNotificationsRead(): Promise<void> {
   return requestNoContent('/api/v1/notifications/read-all', { method: 'PATCH' })
 }
 
-/** NOTI-04 테스트 알림 발송(관리자) */
-export async function sendTestNotification(): Promise<TestNotificationResult> {
-  const body = await request<{ data: TestNotificationResult }>('/api/v1/admin/notifications/test', {
-    method: 'POST',
-  })
+/** 테스트 알림을 하나만 골라 보낼 수 있는 채널 */
+export type TestChannel = 'PLATFORM' | 'TEAMS' | 'OUTLOOK'
+
+/**
+ * NOTI-04 테스트 알림 발송(관리자)
+ *
+ * @param channel 이 채널에만 보냅니다. Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 생략하면 플랫폼 알림과 모든 외부 채널
+ */
+export async function sendTestNotification(channel?: TestChannel): Promise<TestNotificationResult> {
+  const query = channel ? `?${new URLSearchParams({ channel })}` : ''
+  const body = await request<{ data: TestNotificationResult }>(
+    `/api/v1/admin/notifications/test${query}`,
+    { method: 'POST' },
+  )
   return body.data
 }

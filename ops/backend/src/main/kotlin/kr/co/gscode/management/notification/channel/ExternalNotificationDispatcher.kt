@@ -44,9 +44,16 @@ class ExternalNotificationDispatcher(
         executor.execute { enabled.forEach { sendWithRetry(it, event.message) } }
     }
 
-    /** 결과를 바로 돌려주기 위해 재시도 없이 한 번 보냅니다(NOTI-04 테스트 알림). */
-    fun sendOnce(message: ExternalMessage): List<ChannelResult> =
-        channels.map { channel ->
+    /**
+     * 결과를 바로 돌려주기 위해 재시도 없이 한 번 보냅니다(NOTI-04 테스트 알림).
+     *
+     * @param only 이 이름([ExternalNotificationChannel.name])의 채널에만 보냅니다. null이면 모든 외부 채널에 보냅니다.
+     */
+    fun sendOnce(
+        message: ExternalMessage,
+        only: String? = null,
+    ): List<ChannelResult> =
+        channels.filter { only == null || it.name == only }.map { channel ->
             if (!channel.enabled) return@map ChannelResult(channel.name, ChannelStatus.DISABLED, null)
             try {
                 channel.send(message)

@@ -38,7 +38,7 @@ class TeamsWorkflowChannelTest {
 
     @Test
     fun `Adaptive Card로 제목·내용·받는 사람과 운영 관리 링크를 보낸다`() {
-        channel().send(ExternalMessage("[장애] 매출 대시보드 (PROD)", "헬스체크 3회 연속 실패", "/services/12", listOf("홍길동", "관리자")))
+        channel().send(ExternalMessage("[장애] 매출 대시보드 (PROD)", "헬스체크 3회 연속 실패", "/services/12", listOf("홍길동", "관리자"), emptyList()))
 
         assertTrue(receivedBody.contains("\"contentType\":\"application/vnd.microsoft.card.adaptive\""))
         assertTrue(receivedBody.contains("\"type\":\"AdaptiveCard\""))
@@ -49,14 +49,14 @@ class TeamsWorkflowChannelTest {
 
     @Test
     fun `webhook URL의 인코딩된 쿼리를 다시 인코딩하지 않는다`() {
-        channel().send(ExternalMessage("제목", "내용", null, emptyList()))
+        channel().send(ExternalMessage("제목", "내용", null, emptyList(), emptyList()))
 
         assertEquals(SIGNED_QUERY, receivedQuery)
     }
 
     @Test
     fun `링크가 없으면 열기 버튼을 달지 않는다`() {
-        channel().send(ExternalMessage("제목", "내용", null, emptyList()))
+        channel().send(ExternalMessage("제목", "내용", null, emptyList(), emptyList()))
 
         assertFalse(receivedBody.contains("Action.OpenUrl"))
     }
@@ -65,7 +65,7 @@ class TeamsWorkflowChannelTest {
     fun `webhook이 오류로 응답하면 예외를 던진다`() {
         responseStatus = 400
 
-        assertFailsWith<RestClientResponseException> { channel().send(ExternalMessage("제목", "내용", null, emptyList())) }
+        assertFailsWith<RestClientResponseException> { channel().send(ExternalMessage("제목", "내용", null, emptyList(), emptyList())) }
     }
 
     @Test

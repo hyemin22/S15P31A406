@@ -34,7 +34,7 @@
 | [7](#7-eks-배포-경로-설치) | Load Balancer Controller·Cluster Autoscaler·Envoy Gateway·Argo CD | EKS | **Deploy Token 2개** |
 | [8](#8-앱-주소-dns) | `*.gscode.co.kr`, `*.dev.gscode.co.kr` → ALB | AWS | ALB 주소 |
 | [9](#9-jenkins-ssafy-ec2) | Jenkins 구성, ECR Push 키 | SSAFY EC2 | **Jenkins IAM 액세스 키**, Jenkins 비밀값 |
-| [10](#10-배포-플랫폼-연결-값) | 배포 플랫폼이 쓸 값 정리 | 배포 플랫폼 설정 | **Argo CD 토큰**, Jenkins API 토큰 |
+| [10](#10-플랫폼-앱-운영-배포) | 인증·배포·운영 앱, 비밀값(Parameter Store), DB 준비 | AWS, EKS, RDS | **GitLab 그룹 토큰**, Jenkins 토큰, SAML 값, Argo CD 토큰 |
 | [11](#11-확인) | 전체 확인 | | |
 | [14](#14-ip-접근-제한) | 팀원 IP 더하기(EKS API, Jenkins) | AWS, SSAFY EC2 | 팀원 공인 IP |
 
@@ -79,7 +79,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/work" -w /work -e TF_DATA_DIR=
 | GitLab | 배포 정의 저장소(`gscode-deploy-manifests`)와 플랫폼 저장소(`S15P31A406`)에 Deploy Token을 만들 수 있는 권한(Maintainer) | 저장소 관리자 |
 | SSAFY EC2 | SSH 키, 보안 그룹 변경 | 인프라 담당 |
 
-Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway Endpoint), EKS(노드 그룹, 애드온, Pod Identity), IAM, RDS, Secrets Manager(RDS 비밀번호, Parameter Store로 옮길 예정), ECR, S3, Route 53, ACM. EKS의 Kubernetes API 데이터 암호화는 EKS 기본값(AWS 소유 키)을 쓰고, 제어 평면 로그는 끕니다(비용, [트러블슈팅 16·17번](aws-infra-troubleshooting.md#16-eks-제어-평면-로그-요금)).
+Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway Endpoint), EKS(노드 그룹, 애드온, Pod Identity), IAM, RDS, SSM Parameter Store(운영 비밀값), ECR, S3, Route 53, ACM. EKS의 Kubernetes API 데이터 암호화는 EKS 기본값(AWS 소유 키)을 쓰고, 제어 평면 로그는 끕니다(비용, [트러블슈팅 16·17번](aws-infra-troubleshooting.md#16-eks-제어-평면-로그-요금)).
 
 ### 키와 값 한눈에 보기
 
@@ -88,14 +88,14 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | AWS 액세스 키(프로젝트 계정) | ✔ | 시작 전에 받음 | 내 PC의 AWS CLI 프로필 |
 | `owner`, 관리자 IAM ARN, 팀 출구 IP | | 시작 전에 정함 | `terraform.tfvars`(커밋 금지) |
 | state 버킷 이름 | | 3단계 출력 | `backend.hcl`(커밋 금지) |
-| RDS 마스터 비밀번호 | ✔ | 4단계에 자동 생성 | Secrets Manager(조회만) |
+| RDS 마스터 비밀번호, `gscode_app` 비밀번호, JWT 키 | ✔ | Terraform이 만듦(state에 남지 않음) | Parameter Store `/gscode/prod/...` |
 | 배포 정의 저장소 운영용 Deploy Token | ✔ | 7단계 전에 만듦 | 7단계 실행할 때 환경 변수로만 |
 | 플랫폼 저장소 운영용 Deploy Token | ✔ | 7단계 전에 만듦 | 7단계 실행할 때 환경 변수로만 |
 | ALB 주소 | | 7단계 출력 | `terraform.tfvars` |
 | Jenkins IAM 사용자 액세스 키 | ✔ | 9단계에 발급 | Ansible vault(암호화) |
 | Jenkins admin·플랫폼 계정 비밀번호, 웹훅 토큰, Clone용 GitLab 토큰 | ✔ | 9단계 전에 정함 | Ansible vault(암호화) |
-| Jenkins API 토큰 | ✔ | 9단계 뒤 발급 | 배포 플랫폼 비밀 설정 |
-| Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | 배포 플랫폼 비밀 설정 |
+| Jenkins API 토큰, 웹훅 토큰, GitLab 그룹 토큰, SAML 값 | ✔ | 10단계 전에 발급 | Parameter Store `/gscode/prod/...`(10-1) |
+| Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
 
 - 비밀값은 저장소·대화창·이슈에 붙여 넣지 않습니다. 명령으로 발급하면 화면 출력은 지웁니다.
 - `terraform.tfvars`, `backend.hcl`, `*.tfstate`, `.terraform/`, Ansible `hosts.yml`·`vault.yml`은 `.gitignore`에 있습니다. `.terraform.lock.hcl`은 커밋합니다.
@@ -165,7 +165,7 @@ apply 뒤 출력값은 다음 단계에서 계속 씁니다(`terraform output`).
 | `static_bucket_domain`, `acm_certificate_arn`, `vpc_id` | 7단계 `bootstrap.sh`가 직접 읽음 |
 | `jenkins_iam_user` | 9단계 액세스 키 발급 |
 | `nat_public_ips` | 9단계 SSAFY EC2 보안 그룹 |
-| `rds_endpoint`, `rds_master_secret_arn` | 플랫폼 앱 DB 접속(별도 작업) |
+| `rds_endpoint`, `rds_master_password_parameter`, `ssm_prefix` | 10단계 플랫폼 앱(DB 주소, 비밀값 경로) |
 
 ## 5. 도메인 위임과 인증서 검증
 
@@ -272,35 +272,118 @@ ansible-playbook jenkins.yml --ask-vault-pass                  # 팀원 확인 �
 - Jenkins 포트(기본 8090)는 `hosts.yml`의 `jenkins_allowed_cidrs`에서만 받습니다. EKS NAT 공인 IP(`terraform output nat_public_ips`)는 꼭 넣습니다. 플랫폼 파드는 NAT를 거쳐 Jenkins를 부릅니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한)에 있습니다.
 - 처음 띄운 뒤 `gscode-platform` 계정으로 로그인해 API 토큰을 발급합니다([Jenkins README](../../../infra/jenkins/README.md#배포-플랫폼-연결)).
 
-## 10. 배포 플랫폼 연결 값
+## 10. 플랫폼 앱 운영 배포
 
-플랫폼 앱의 운영 배포는 별도 작업입니다. 그때 배포 백엔드에 넣을 인프라 쪽 값을 여기서 모아 둡니다. 아래 토큰(Argo CD, Jenkins API)은 넣을 Secret이 생기는 그 작업에서 발급합니다. 미리 발급하면 따로 보관할 곳이 필요합니다.
+인증 서버, 배포 플랫폼(API·포털), 운영 관리(API·화면)를 EKS에 올립니다(S15P31A406-26, [ADR 0023](../02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)).
 
-Argo CD 토큰은 설치값(`argocd-values.yaml`)에 미리 만든 읽기 전용 계정 `gscode-platform`에 발급합니다. 로컬 `bootstrap.sh`와 같은 방법(관리자 세션 → 계정 토큰 API)이라 Argo CD CLI가 없어도 됩니다. 운영 Argo CD 서버는 TLS로만 받으므로 443 포트로 연결합니다.
+| 주소 | 경로 → 대상 |
+| --- | --- |
+| `gscode.co.kr` | `/api`, `/mcp`, `/.well-known` → 배포 API, 나머지 → 배포 포털 |
+| `auth.gscode.co.kr` | 전부 → 인증 서버 |
+| `admin.gscode.co.kr` | `/api` → 운영 관리 API, 나머지 → 운영 관리 화면 |
+
+구성은 다음과 같습니다.
+
+- 차트 [`infra/helm/platform-apps`](../../../infra/helm/platform-apps)
+  - 앱 5개, 클러스터 안 Redis(인증 세션, 저장 안 함), ExternalSecret, HTTPRoute.
+  - 플랫폼 노드에 두고, 백엔드는 요청량 640Mi/100m입니다.
+- Argo CD Application `gscode-platform-apps`(`bootstrap.sh`가 만듦)
+  - 차트는 플랫폼 저장소에서, 이미지 태그는 배포 정의 저장소의 `platform/values.yaml`에서 읽습니다.
+  - ECR·RDS·버킷 주소는 Terraform 출력으로 넣습니다.
+- 비밀값은 **SSM Parameter Store**(`/gscode/prod/...`, SecureString)에 둡니다.
+  - External Secrets Operator가 Pod Identity로 읽어 Secret으로 만듭니다.
+  - Secrets Manager는 쓰지 않습니다(비용, ADR 0023).
+- 앱은 RDS 마스터 계정이 아니라 **앱 전용 계정 `gscode_app`**(테이블 소유자)을 씁니다.
+
+### 10-1. 비밀값 넣기
+
+Terraform(`secrets.tf`)이 파라미터를 만듭니다.
+
+- **Terraform이 만드는 값**: 임시(ephemeral) 값과 write-only 인자로 넣어 state에 남지 않습니다.
+  - RDS 마스터 비밀번호, `gscode_app` 비밀번호, JWT 개인키·공개키
+- **사람이 넣는 값**: Terraform은 자리(`CHANGE_ME`)만 만들고 값은 덮어쓰지 않습니다. 아래처럼 직접 넣습니다. 값이 화면과 셸 기록에 남지 않습니다.
 
 ```sh
-kubectl -n argocd port-forward svc/argocd-server 18085:443 &
-PASS=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)
-SESSION=$(curl -sk -H 'Content-Type: application/json' -X POST https://localhost:18085/api/v1/session \
-  -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" | sed -nE 's/.*"token":"([^"]+)".*/\1/p')
-curl -sk -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' \
-  -X POST https://localhost:18085/api/v1/account/gscode-platform/token -d '{"id":"platform"}'
-# 응답의 token을 배포 플랫폼 비밀 설정에만 넣습니다. 끝나면 port-forward를 끕니다(kill %1)
+read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --overwrite \
+  --type SecureString --name /gscode/prod/<경로> --value "$V" --query Version --output text; unset V
 ```
 
-- 첫 관리자 비밀번호는 토큰을 발급한 뒤 바꾸고, `argocd-initial-admin-secret`은 지웁니다.
-
-| 배포 백엔드 환경 변수 | 값 |
+| 경로 | 값 |
 | --- | --- |
-| `DEPLOY_REPO_URL` | 배포 정의 저장소 주소 |
-| `DEPLOY_REPO_BRANCH` | `master` |
-| `ARGOCD_BASE_URL` | `http://argocd-server.argocd`(클러스터 안) |
-| `ARGOCD_TOKEN` | 위에서 발급한 토큰 |
-| `JENKINS_BASE_URL`, `JENKINS_USERNAME`, `JENKINS_API_TOKEN` | Jenkins 주소, `gscode-platform`, 9단계에서 발급한 토큰 |
-| `JENKINS_WEBHOOK_TOKEN` | Jenkins의 웹훅 토큰과 같은 값 |
-| `STATIC_FILES_BUCKET` | `terraform output -raw static_bucket`. 주소·키는 비워 Pod Identity를 씁니다 |
-| `SERVICE_BASE_DOMAIN`, `SERVICE_URL_SCHEME` | 넣지 않음(기본값 `gscode.co.kr`, `https`) |
-| `MCP_RESOURCE_URL` | `https://<배포 플랫폼 주소>/mcp`. ALB 뒤에서는 요청 주소가 달라지므로 꼭 넣습니다(ADR 0020) |
+| `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
+| `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
+| `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다 |
+| `deployment/jenkins-base-url` | `http://<SSAFY EC2>:8090` |
+| `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |
+| `deployment/jenkins-webhook-token` | Ansible vault의 `vault_jenkins_platform_webhook_token`과 같은 값 |
+| `deployment/argocd-token` | 아래 10-3에서 발급 |
+
+- 앱 접근 인증·지표 수집용 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상)은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 모니터링을 붙일 때 발급해 더합니다. 비어 있으면 그 기능만 꺼집니다.
+- SAML 속성 이름(`subject`, `displayName`, `email`, `employeeNo`)은 차트 값(`global.saml`)에 있습니다.
+
+### 10-2. DB 준비 (한 번)
+
+[`infra/k8s/eks/db-init.sh`](../../../infra/k8s/eks/db-init.sh)를 실행합니다. 클러스터 안 임시 pod에서 다음을 처리합니다.
+
+1. `gscode_app` 계정을 만듭니다. 이미 있으면 비밀번호만 Parameter Store 값으로 맞춥니다.
+2. 배포·인증 스키마를 그 계정 소유로 적용합니다. `app` 테이블이 있으면 건너뜁니다.
+3. 운영 초기 데이터([`prod-seed.sql`](../../../deployment/backend/db/prod-seed.sql): 표준 템플릿 `gscode/template-dashboard`·`template-fullstack`, 데이터 소스)를 넣습니다.
+
+비밀번호는 임시 Secret으로만 넘기고 바로 지웁니다. 운영 관리 테이블은 운영 관리 앱이 시작할 때 만듭니다.
+
+```sh
+bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/prod-seed.sql          # 바뀔 내용 확인
+bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/prod-seed.sql --yes    # 팀원 확인 뒤
+```
+
+### 10-3. 배포와 Argo CD 토큰
+
+1. 첫 이미지를 ECR에 올리고(`gscode/<앱>:<커밋 앞 8자리>`), 배포 정의 저장소의 `platform/values.yaml`에 태그를 적습니다. 이후에는 `master` 파이프라인이 합니다(10-4).
+2. `bootstrap.sh --yes`를 다시 실행합니다. External Secrets 설치, ClusterSecretStore, `gscode-platform-apps`가 생깁니다.
+   - 차트를 병합하기 전에 기능 브랜치로 먼저 확인하려면 `PLATFORM_APPS_REVISION=<브랜치>`를 붙입니다.
+   - 확인이 끝나면 기본값(`master`)으로 다시 실행합니다.
+3. Argo CD 토큰을 발급해 Parameter Store에 바로 넣습니다. 운영 Argo CD 서버는 클러스터 안에서 HTTP로 받습니다(`server.insecure`).
+
+   ```sh
+   kubectl -n argocd port-forward svc/argocd-server 18086:80 &
+   PASS=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)
+   SESSION=$(curl -s -H 'Content-Type: application/json' -X POST http://localhost:18086/api/v1/session \
+     -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" | sed -nE 's/.*"token":"([^"]+)".*/\1/p')
+   TOK=$(curl -s -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' \
+     -X POST http://localhost:18086/api/v1/account/gscode-platform/token -d '{"id":"platform-prod"}' | sed -nE 's/.*"token":"([^"]+)".*/\1/p')
+   MSYS_NO_PATHCONV=1 aws ssm put-parameter --overwrite --type SecureString --name /gscode/prod/deployment/argocd-token --value "$TOK"
+   unset PASS SESSION TOK; kill %1
+   ```
+
+4. Parameter Store 값을 바꾼 뒤에는 Secret이 갱신되고(1시간마다, 바로 하려면 ExternalSecret에 `force-sync` 주석) 앱을 다시 시작해야 새 값을 씁니다.
+
+   ```sh
+   kubectl -n gscode annotate externalsecret deployment-env force-sync=$(date +%s) --overwrite
+   kubectl -n gscode rollout restart deploy/deployment-backend
+   ```
+
+- 첫 로그인한 회원은 `DEVELOPER`입니다. 관리자·승인자는 DB에서 `member.role`을 바꾸고, 그 사람이 다시 로그인하면 반영됩니다.
+- 운영 관리 API는 가짜 구현이 남아 있어 기동하지 않으므로(`FakeImplementationGuard`) `replicas.opsBackend: 0`입니다. 실제 구현이 들어오면 1로 올립니다.
+- ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
+
+### 10-4. master 병합 때 자동 배포
+
+플랫폼 저장소 `master`에 병합되면 `.gitlab-ci.yml`이 다음을 합니다(S15P31A406-223).
+
+1. **verify**: 바뀐 모듈의 린트·테스트(MR과 같음)
+2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE).
+3. **deploy**: 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). Argo CD가 몇 분 안에 반영합니다.
+
+Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `master`에서만 보임)는 다음과 같습니다.
+
+| 변수 | 값 | 마스킹 |
+| --- | --- | --- |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM 사용자 `gscode-platform-ci`(Terraform `platform-ci.tf`, 플랫폼 이미지 저장소 Push만)의 액세스 키. `aws iam create-access-key`로 발급해 변수에만 둡니다 | ✔ |
+| `ECR_REGISTRY` | `terraform output -raw ecr_registry` | |
+| `DEPLOY_REPO_TOKEN` | 배포 정의 저장소의 Project Access Token `gscode-platform-ci`(Maintainer, `write_repository`). `master` 보호 브랜치에 push할 수 있어야 합니다 | ✔ |
+
+- 되돌리기: 배포 정의 저장소에서 `platform/values.yaml`의 태그를 이전 값으로 커밋하면 Argo CD가 그 이미지로 돌아갑니다.
+- 전체를 다시 배포하려면 `master`에서 파이프라인을 수동 실행합니다(Build → Pipelines → Run pipeline). 이미 있는 이미지는 다시 만들지 않습니다.
 
 ## 11. 확인
 
@@ -330,7 +413,6 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 - 정적 게이트웨이가 VPC 엔드포인트를 거쳐 버킷을 읽는지(버킷 정책의 `aws:SourceVpce`).
 - 정적 게이트웨이의 NetworkPolicy는 VPC CNI의 네트워크 정책 기능(`enableNetworkPolicy`)을 켜야 동작합니다.
 - ECR 수명 주기 규칙(최신 30개 보관)이 운영 중인 이미지를 지우지 않는지. 승인한 이미지에 `release-` 태그를 붙이는 기능은 아직 없습니다.
-- 표준 템플릿 저장소에 템플릿이 있는지. 시드가 가리키는 팀 템플릿 저장소에 README만 있으면 프로젝트를 만들어도 첫 배포의 Verify에서 실패합니다([로컬 통합 테스트 3-1절](local-e2e.md#실제-파이프라인으로-개발-배포부터-승격까지)).
 
 ## 12. 문제 해결
 

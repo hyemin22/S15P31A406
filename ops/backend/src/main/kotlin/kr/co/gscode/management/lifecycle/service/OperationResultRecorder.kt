@@ -1,9 +1,14 @@
 package kr.co.gscode.management.lifecycle.service
 
+import jakarta.persistence.EntityManager
+import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
+import kr.co.gscode.management.notification.service.NotificationMessage
+import kr.co.gscode.management.notification.service.NotificationRecipients
+import kr.co.gscode.management.notification.service.NotificationSender
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -18,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional
 class OperationResultRecorder(
     private val lifecycleStateRepository: LifecycleStateRepository,
     private val lifecycleEventRecorder: LifecycleEventRecorder,
+    private val notificationSender: NotificationSender,
+    private val entityManager: EntityManager,
 ) {
     /**
      * 절차를 마무리하고 성공 기록을 남긴다.
@@ -63,6 +70,7 @@ class OperationResultRecorder(
 
     /**
      * 실패 기록을 남기고 절차의 실패 처리(알림 등)를 같은 트랜잭션에서 부른다. 앱 상태는 바꾸지 않는다.
+     * 단계를 실행하는 동안 앱이 삭제됐으면 실패 단계와 알림 없이 삭제로 닫는다([closeIfDeleted]와 같음).
      *
      * @param operation 진행 중인 작업
      * @param procedure 그 작업의 절차
@@ -77,7 +85,11 @@ class OperationResultRecorder(
         failedStep: String,
         detail: String,
     ): Boolean {
-        lockIfStillRunning(operation) ?: return false
+        val status = lockIfStillRunning(operation) ?: return false
+        if (isDeleted(operation, status)) {
+            recordDeleted(operation)
+            return true
+        }
         lifecycleEventRecorder.record(
             operation.appId,
             operation.operation.failed,
@@ -87,6 +99,33 @@ class OperationResultRecorder(
         )
         procedure.failed(operation, failedStep, detail)
         return true
+    }
+
+    /**
+     * 작업이 오래 재시도만 하고 있다고 관리자에게 알린다(기능 명세서 0.7). 재시도로 끝나는 단계는 상한이 없으므로, 사람이 원인을 보게 한다.
+     * 이미 끝난 작업이면 보내지 않는다.
+     *
+     * @param operation 진행 중인 작업
+     * @param step 다시 시도하는 단계
+     * @param reason 마지막 재시도 이유
+     */
+    @Transactional
+    fun notifyDelayed(
+        operation: RunningOperation,
+        step: String,
+        reason: String,
+    ) {
+        if (lifecycleStateRepository.findRunningOperation(operation.appId)?.startedEventId != operation.startedEventId) return
+        val app = checkNotNull(entityManager.find(App::class.java, operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
+        notificationSender.send(
+            NotificationMessage(
+                NotificationMessage.title("작업 지연", app.name),
+                "${OPERATION_LABEL[operation.operation]} 작업이 $step 단계를 계속 다시 시도하고 있습니다.\n마지막 원인: $reason\n" +
+                    "끝날 때까지 이 앱의 다른 작업·연장·담당 변경은 거절됩니다. 배포 플랫폼 상태와 서버 로그를 확인하세요.",
+                "/services/${operation.appId}",
+            ),
+            NotificationRecipients(admins = true),
+        )
     }
 
     /** 앱 행을 잠그고, 그 작업이 아직 진행 중이면 앱 상태를 돌려준다. 이미 끝났으면 null. */
@@ -113,5 +152,14 @@ class OperationResultRecorder(
 
     private companion object {
         const val DELETED_DETAIL = "앱이 배포 플랫폼에서 삭제되어 작업을 마치지 않았습니다"
+
+        val OPERATION_LABEL =
+            mapOf(
+                Operation.STOP to "중지",
+                Operation.RESTART to "재시작",
+                Operation.ARCHIVE to "보관",
+                Operation.RESTORE to "복구",
+                Operation.DISPOSE to "폐기",
+            )
     }
 }

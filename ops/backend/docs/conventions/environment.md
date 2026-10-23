@@ -27,6 +27,7 @@
 
 - 로컬에서 `bootRun`이나 IntelliJ로 실행하면 `spring-boot-docker-compose`가 `compose.yaml`의 컨테이너에서 DB 접속 정보를 가져오므로, DB 값을 따로 넣지 않아도 됩니다.
 - 외부 DB에 붙거나 다른 값을 바꾸려면 IntelliJ 실행 설정의 **환경 변수** 칸이나 셸 환경 변수로 넣습니다.
+- IntelliJ로 `OpsApplication`을 실행할 때는 `OPS_LOCAL_AUTH=true`도 넣습니다. JWT 공개키가 없으면 로컬 모드를 명시해야 기동합니다(`bootRun`은 기본으로 켬).
 
 ---
 

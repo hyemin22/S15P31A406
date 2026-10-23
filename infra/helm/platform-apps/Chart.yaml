@@ -1,0 +1,5 @@
+apiVersion: v2
+name: platform-apps
+description: GSCode 플랫폼 앱(인증·배포·운영 백엔드와 화면) 운영 배포 (S15P31A406-26, ADR 0023)
+type: application
+version: 0.1.0
