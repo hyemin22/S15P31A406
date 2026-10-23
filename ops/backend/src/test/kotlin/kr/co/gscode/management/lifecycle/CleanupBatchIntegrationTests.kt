@@ -72,7 +72,21 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     private var templateId = 0L
     private var appSeq = 0
 
+    /** 접속 반영을 부른 횟수. 배치가 실행된 횟수와 같다. */
+    private var syncCount = 0
+
     private enum class Access { OK, GAP, FAIL }
+
+    /** 테스트가 옮기는 시계 */
+    private class MovableClock(
+        var now: Instant,
+    ) : Clock() {
+        override fun getZone(): ZoneId = ZoneId.of("Asia/Seoul")
+
+        override fun withZone(zone: ZoneId): Clock = this
+
+        override fun instant(): Instant = now
+    }
 
     @BeforeEach
     fun setUp() {
@@ -95,7 +109,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
             batch().run(today)
 
-            assertEquals(listOf(Event(inactive, "OWNER_NOTIFIED", null, LocalDate.of(2026, 10, 27))), events())
+            assertEquals(listOf(Event(inactive, "OWNER_NOTIFIED", "수신: 담당자 owner(E-owner)", LocalDate.of(2026, 10, 27))), events())
             assertEquals(listOf(Notice(ownerId, "[사용 확인] app-1")), notices())
             assertEquals(
                 "app-1이(가) 30일간 사용되지 않았습니다.\n마지막 접속: 2026-09-10\n응답 기한: 2026-10-27\n" +
@@ -111,7 +125,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
             batch().run(today)
 
-            assertEquals(listOf(Event(appId, "OWNER_NOTIFIED", "담당자 퇴사, 담당 변경 또는 연장 필요", LocalDate.of(2026, 10, 27))), events())
+            assertEquals(listOf(Event(appId, "OWNER_NOTIFIED", "수신: 관리자(담당자 퇴사, 담당 변경 또는 연장 필요)", LocalDate.of(2026, 10, 27))), events())
             assertEquals(listOf(Notice(adminId, "[사용 확인] app-1")), notices())
         }
 
@@ -197,6 +211,28 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    /** 00:30에 놓친 배치를 그날 따라잡는다(0.5). 10분마다 확인하고 하루에 한 번만 실행한다. */
+    @Nested
+    inner class Schedule {
+        @Test
+        fun `00시 30분 전에는 실행하지 않고, 지나면 처음 확인 때 한 번만 실행한다`() {
+            val clock = MovableClock(Instant.parse("2026-10-19T15:20:00Z"))
+            val batch = batch(clock)
+
+            batch.runDaily()
+            assertEquals(0, syncCount)
+
+            clock.now = Instant.parse("2026-10-20T03:10:00Z")
+            batch.runDaily()
+            batch.runDaily()
+            assertEquals(1, syncCount)
+
+            clock.now = Instant.parse("2026-10-20T15:30:00Z")
+            batch.runDaily()
+            assertEquals(2, syncCount)
+        }
+    }
+
     @Nested
     inner class ArchiveAndDispose {
         @Test
@@ -252,7 +288,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         )
     }
 
-    private fun batch() =
+    private fun batch(clock: Clock = this.clock) =
         CleanupBatch(
             { true },
             AccessSyncService(FakeAccess(), appRepository, notificationSender, transactionTemplate),
@@ -275,6 +311,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             from: LocalDate,
             to: LocalDate,
         ): Map<Long, OffsetDateTime> {
+            syncCount++
             if (access == Access.FAIL) error("접속 기록 조회 실패")
             return emptyMap()
         }

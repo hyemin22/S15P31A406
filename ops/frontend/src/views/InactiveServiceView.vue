@@ -125,12 +125,16 @@ async function loadCounts() {
   const results = await Promise.allSettled(
     STAGES.map((stage) => getCleanupList({ stage, page: 1, size: 1 })),
   )
-  counts.value = Object.fromEntries(
-    STAGES.flatMap((stage, index) => {
-      const result = results[index]
-      return result?.status === 'fulfilled' ? [[stage, result.value.totalCount]] : []
-    }),
-  )
+  // 실패한 단계는 이전 값을 그대로 둡니다.
+  counts.value = {
+    ...counts.value,
+    ...Object.fromEntries(
+      STAGES.flatMap((stage, index) => {
+        const result = results[index]
+        return result?.status === 'fulfilled' ? [[stage, result.value.totalCount]] : []
+      }),
+    ),
+  }
 }
 
 async function loadList() {
@@ -146,7 +150,10 @@ async function loadList() {
     items.value = result.items
     totalCount.value = result.totalCount
     counts.value = { ...counts.value, [stage]: result.totalCount }
-    selectedProjectId.value = result.items[0]?.projectId ?? null
+    // 다시 불러와도 고른 앱이 목록에 남아 있으면 그대로 둡니다.
+    if (!result.items.some((item) => item.projectId === selectedProjectId.value)) {
+      selectedProjectId.value = result.items[0]?.projectId ?? null
+    }
   } catch (error) {
     if (seq !== listSeq) return
     totalCount.value = 0
@@ -159,6 +166,13 @@ async function loadList() {
 
 watch([selectedStage, page], loadList, { immediate: true })
 loadCounts()
+
+// 고른 앱의 작업이 끝나면 단계가 바뀌었을 수 있으므로 목록과 개수를 다시 불러옵니다.
+watch(history.inProgress, (now, before) => {
+  if (!before || now) return
+  loadList()
+  loadCounts()
+})
 </script>
 
 <template>

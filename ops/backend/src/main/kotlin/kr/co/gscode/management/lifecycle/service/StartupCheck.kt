@@ -20,12 +20,17 @@ class StartupCheck(
 ) {
     /**
      * 배포가 있는 환경의 헬스를 기동 중으로 바꾼다. 중지 전의 헬스 값이 남아 있으므로, 바꿔야 이후의 헬스체크 결과로 기동을 판단할 수 있다.
+     * 작업이 시작된 뒤 이미 바뀐 환경(리더가 바뀌어 처음 단계부터 다시 실행할 때)은 그대로 둔다. 정상이 된 환경을 되돌리면 기한이 지난 경우 바로 실패하기 때문이다.
      *
      * @param app 다시 켠 앱
+     * @param operation 진행 중인 재시작·복구
      */
-    fun markStarting(app: AppRuntime) {
+    fun markStarting(
+        app: AppRuntime,
+        operation: RunningOperation,
+    ) {
         if (!app.hasHealthCheck) return
-        app.environments.forEach { appHealthService.markStarting(app.appId, it) }
+        app.environments.forEach { appHealthService.markStarting(app.appId, it, unlessChangedSince = operation.startedAt) }
     }
 
     /**

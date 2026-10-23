@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit
  * - 단계에서 예상하지 못한 예외가 나면 작업을 열어 둔 채 기본 대기 시간 뒤 그 단계부터 다시 실행한다. 어디까지 바뀌었는지 모르는 채 실패로 닫지 않는다.
  * - 실패 기록(`*_FAILED`와 실패 알림)을 남기다 예외가 나면, 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 남긴다.
  *   되돌리기처럼 실패한 단계가 이미 한 일을 반복하지 않기 위해서다.
+ * - 재시도는 상한이 없다. 시작한 지 30분이 지나도 재시도 중이면 관리자에게 `[작업 지연]`을 한 번 보낸다.
  * - 절차가 없는 작업은 건드리지 않는다.
  */
 @Component
@@ -41,6 +43,9 @@ class OperationExecutor(
     /** 지금 이 인스턴스에서 실행 중인 작업의 시작 기록 ID. */
     private val running = ConcurrentHashMap.newKeySet<Long>()
 
+    /** 오래 재시도한다고 관리자에게 이미 알린 작업의 시작 기록 ID. 리더가 바뀌면 다시 한 번 알릴 수 있다. */
+    private val delayAlerted = ConcurrentHashMap.newKeySet<Long>()
+
     /** 진행 중 작업을 가져가 실행한다. 리더가 아니면 재시도 대기 목록을 비우고 아무것도 하지 않는다. */
     @Scheduled(fixedDelay = 5, timeUnit = TimeUnit.SECONDS)
     fun poll() {
@@ -49,7 +54,9 @@ class OperationExecutor(
             return
         }
         val operations = lifecycleStateRepository.findRunningOperations()
-        retries.keys.retainAll(operations.map { it.startedEventId }.toSet())
+        val runningIds = operations.map { it.startedEventId }.toSet()
+        retries.keys.retainAll(runningIds)
+        delayAlerted.retainAll(runningIds)
         val now = clock.instant()
         for (operation in operations) {
             val procedure = procedures[operation.operation] ?: continue
@@ -101,6 +108,7 @@ class OperationExecutor(
                         result.reason,
                     )
                     retries[operation.startedEventId] = Retry(index, clock.instant().plus(result.after))
+                    alertIfDelayed(operation, step.name, result.reason)
                     return
                 }
                 is StepResult.Fail -> {
@@ -134,6 +142,22 @@ class OperationExecutor(
         }
     }
 
+    /** 시작한 지 [DELAY_ALERT_AFTER]가 지나도 재시도 중이면 관리자에게 한 번 알린다. 알림이 실패해도 작업 진행에는 영향이 없다. */
+    private fun alertIfDelayed(
+        operation: RunningOperation,
+        step: String,
+        reason: String,
+    ) {
+        val elapsed = Duration.between(operation.startedAt.toInstant(), clock.instant())
+        if (elapsed < DELAY_ALERT_AFTER || !delayAlerted.add(operation.startedEventId)) return
+        try {
+            operationResultRecorder.notifyDelayed(operation, step, reason)
+        } catch (e: Exception) {
+            delayAlerted.remove(operation.startedEventId)
+            log.error("작업 지연 알림을 보내지 못했습니다. appId={}, operation={}", operation.appId, operation.operation, e)
+        }
+    }
+
     private fun attempt(
         operation: RunningOperation,
         step: OperationStep,
@@ -161,5 +185,8 @@ class OperationExecutor(
     private companion object {
         /** 모든 단계가 끝난 뒤 성공 기록을 남기는 마지막 단계. 실패로 닫지 않으므로 `failed_step`에는 나오지 않는다. */
         const val COMPLETE = "COMPLETE"
+
+        /** 이만큼 재시도해도 끝나지 않으면 관리자에게 알린다. */
+        val DELAY_ALERT_AFTER: Duration = Duration.ofMinutes(30)
     }
 }
