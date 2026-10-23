@@ -381,11 +381,12 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 `POST /api/v1/admin/notifications/test` · 관리자. 요청한 관리자에게 테스트 알림을 보내고 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
 
 ```json
-{ "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" } ] } }
+{ "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" }, { "channel": "OUTLOOK", "status": "SENT", "detail": null } ] } }
 ```
 
+- `channel`: `PLATFORM`(플랫폼 알림) · `TEAMS` · `OUTLOOK`(기능 명세서 9.4.1).
 - `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.
-- Teams 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
+- Teams·Outlook 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
 
 ## 내부 API
 
