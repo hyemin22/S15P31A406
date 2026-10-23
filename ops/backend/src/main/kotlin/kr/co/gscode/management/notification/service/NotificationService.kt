@@ -12,6 +12,7 @@ import kr.co.gscode.management.notification.channel.ExternalMessage
 import kr.co.gscode.management.notification.channel.ExternalNotificationDispatcher
 import kr.co.gscode.management.notification.dto.NotificationItem
 import kr.co.gscode.management.notification.dto.NotificationPageResponse
+import kr.co.gscode.management.notification.dto.TestChannel
 import kr.co.gscode.management.notification.dto.TestNotificationResponse
 import kr.co.gscode.management.notification.repository.NotificationRepository
 import org.springframework.data.domain.PageRequest
@@ -80,26 +81,30 @@ class NotificationService(
     /**
      * 요청한 관리자에게 테스트 알림을 보내고 채널별 결과를 돌려줍니다(NOTI-04).
      * 플랫폼 알림을 먼저 커밋한 뒤 외부 채널을 재시도 없이 한 번 부르므로, 트랜잭션 밖에서 실행합니다.
+     * 채널을 고르면 그 채널 하나만 보냅니다. Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다.
      *
+     * @param channel 하나만 보낼 채널. null이면 플랫폼 알림과 모든 외부 채널
      * @throws BusinessException 회원이 없을 때 (401, ERR-COMMON-02), 활동 중인 관리자가 아닐 때 (403, ERR-COMMON-03)
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    fun sendTest(): TestNotificationResponse {
+    fun sendTest(channel: TestChannel? = null): TestNotificationResponse {
         val member =
             memberRepository.findById(currentMemberProvider.currentMemberId()).orElse(null)
                 ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
         if (member.role != MemberRole.ADMIN || member.status != MemberStatus.ACTIVE) throw BusinessException(ErrorCode.FORBIDDEN)
 
         val message = NotificationMessage(TEST_TITLE, "운영 관리 알림 채널 연동을 확인하는 테스트 알림입니다. 보낸 사람: ${member.name}", TEST_URL)
+        val external = ExternalMessage(message.title, message.content, message.url, listOf(member.name), listOf(member.email))
+        val externalOnly = channel?.takeIf { it != TestChannel.PLATFORM }
+        if (externalOnly != null) return TestNotificationResponse(null, dispatcher.sendOnce(external, externalOnly.name))
+
         val saved = notificationSender.record(message, NotificationRecipients(owners = listOf(member)))
-        val platform = ChannelResult(PLATFORM_CHANNEL, if (saved.isEmpty()) ChannelStatus.FAILED else ChannelStatus.SENT, null)
-        val external =
-            dispatcher.sendOnce(ExternalMessage(message.title, message.content, message.url, listOf(member.name), listOf(member.email)))
-        return TestNotificationResponse(saved.firstOrNull()?.id, listOf(platform) + external)
+        val platform = ChannelResult(TestChannel.PLATFORM.name, if (saved.isEmpty()) ChannelStatus.FAILED else ChannelStatus.SENT, null)
+        val externals = if (channel == TestChannel.PLATFORM) emptyList() else dispatcher.sendOnce(external)
+        return TestNotificationResponse(saved.firstOrNull()?.id, listOf(platform) + externals)
     }
 
     private companion object {
-        const val PLATFORM_CHANNEL = "PLATFORM"
         const val TEST_TITLE = "[테스트] 알림 발송 확인"
         const val TEST_URL = "/notifications"
     }
