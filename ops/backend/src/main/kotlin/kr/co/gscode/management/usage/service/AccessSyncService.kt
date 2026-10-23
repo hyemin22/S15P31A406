@@ -13,7 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.time.LocalDate
 
 /**
- * 접속 반영과 수집 공백일(기능 명세서 9.2.1). 정리(B)의 00:30 배치가 첫 단계로 [sync]를 부르고,
+ * 접속 반영과 수집 공백일, 오래된 접속 기록 삭제(기능 명세서 9.2.1). 정리(B)의 00:30 배치가 첫 단계로 [sync]를, 마지막 단계로 [deleteExpired]를 부르고,
  * 운영 현황 요약(OPS-09)이 [gapDates]로 자동 정리 중단 여부를 보여 줍니다. 일별 결과는 저장하지 않고 매번 접속 기록 테이블에서 최근 30일을 다시 봅니다.
  */
 @Service
@@ -59,6 +59,21 @@ class AccessSyncService(
             .toList()
     }
 
+    /**
+     * 접속 날짜가 오늘보다 100일 넘게 이전인 접속 기록을 지운다.
+     * 실패해도 예외를 던지지 않고 로그만 남긴다. 다음 날 배치가 다시 지운다.
+     *
+     * @param today KST 기준 오늘
+     */
+    fun deleteExpired(today: LocalDate) {
+        try {
+            val deleted = appDailyAccessRepository.deleteBefore(today.minusDays(RETENTION_DAYS))
+            log.info("100일 지난 접속 기록을 지웠습니다. today={}, deleted={}", today, deleted)
+        } catch (e: Exception) {
+            log.error("100일 지난 접속 기록을 지우지 못했습니다. 다음 날 다시 지웁니다. today={}", today, e)
+        }
+    }
+
     private fun notifyFailure(today: LocalDate) {
         try {
             notificationSender.send(
@@ -80,6 +95,9 @@ class AccessSyncService(
     private companion object {
         /** 접속을 보는 기간(일). 오늘을 빼고 그 전 30일입니다. */
         const val WINDOW_DAYS = 30L
+
+        /** 접속 기록을 남겨 두는 기간(일, 9.2.0). 활용도 조회는 최대 90일입니다. */
+        const val RETENTION_DAYS = 100L
         const val FAILURE_TITLE = "[접속 반영 실패]"
         val RUNNING_STATUSES = listOf(AppStatus.DEVELOPING, AppStatus.OPERATING)
     }

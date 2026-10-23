@@ -62,4 +62,16 @@ class AppDailyAccessRepository(
             .param("to", to)
             .query { rs, _ -> rs.getObject("access_date", LocalDate::class.java) }
             .set()
+
+    /**
+     * 접속 날짜가 [before]보다 이전인 행을 지운다.
+     *
+     * @param before 이 날짜부터는 남김
+     * @return 지운 행 수
+     */
+    fun deleteBefore(before: LocalDate): Int =
+        jdbcClient
+            .sql("DELETE FROM app_daily_access WHERE access_date < :before")
+            .param("before", before)
+            .update()
 }
