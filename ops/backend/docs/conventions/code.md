@@ -133,6 +133,7 @@ log.error("서비스 헬스체크에 실패했습니다. projectId={}", projectI
 - **담당 현업자 변경**(OPS-12)은 `service/service/ServiceOwnerService`로만 합니다. 담당자 열은 배포 플랫폼 것이라 `service/client/DeploymentProjectClient`(PROJ-06)로 바꾸고, 배포 플랫폼도 앱 행을 잠그므로 잠금을 두 번 잡습니다(확인 후 풂 → PROJ-06 → 다시 잠그고 기록·알림). PROJ-06이 생기기 전에는 `FakeDeploymentProjectClient`가 로그만 남깁니다.
 - **접속 반영**은 `usage/service/AccessSyncService`로만 합니다. 정리 배치(00:30)가 첫 단계로 `sync(today)`를 부르고, 결과의 `autoCleanupAllowed`가 false면(실패 또는 수집 공백일) 현업자 알림·자동 중지를 건너뜁니다. 실패 알림은 `sync`가 보냅니다. 접속 기록 테이블 연동(S15P31A406-190) 전에는 `FakeAccessEventClient`가 접속 데이터 없음으로 답해 자동 정리를 멈춥니다.
 - **정리 배치**(00:30)는 `lifecycle/service/CleanupBatch`로만 합니다. 리더만 실행하고 접속 반영 → 현업자 알림 → 관리자 알림 → 자동 중지 → 보관 → 폐기 순서입니다. 대상은 `LifecycleStateRepository.findUndisposed`로 한 번 고르고, 알림은 앱 행을 잠근 뒤 다시 확인해 기록과 함께 남깁니다. 중지·보관·폐기는 `OperationStarter`로 시작 기록만 남기고 실행기가 진행합니다. 한 앱이 실패해도 나머지는 계속하고, 같은 날 다시 실행해도 중복되지 않습니다. 100일 지난 접속 기록 삭제(기능 명세서 9.2.1)는 접속 기록 테이블 연동(S15P31A406-190) 때 마지막 단계로 붙입니다.
+- **가짜 구현**: 실제 연동이 생기기 전의 대체 구현(`Fake*`)에는 `global/fake/FakeImplementation`(실제 구현을 만들 작업)을 붙입니다. `FakeImplementationGuard`가 기동할 때 확인해, 플랫폼 JWT를 검증하는 환경에서는 `OPS_ALLOW_FAKES=true`가 없으면 기동하지 않고 로컬 모드는 경고만 남깁니다. 가짜는 외부 시스템을 바꾸지 않고 성공한 것처럼 기록하므로, 표시 없이 가짜를 추가하지 않습니다.
 - 인증·권한의 구현 규칙(토큰 저장, 쿠키 속성, CSRF 등)은 SSO 연동(S15P31A406-28)과 권한 검사(S15P31A406-29)를 구현하면서 이 절에 추가합니다.
 - **외부 연동**: GitLab, Jenkins, Prometheus, IdP 등 외부 호출에는 타임아웃을 지정합니다. 호출이 실패하면 502(`ERR-COMMON-07`)로 응답하고, 원인은 서버 로그에 남깁니다.
 
