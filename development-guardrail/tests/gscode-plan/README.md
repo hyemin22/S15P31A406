@@ -44,7 +44,7 @@ claude plugin install gscode@gscode
 | 답하기 | 선택 또는 직접 입력 | 번호(`2`, `1, 3`), 라벨, 직접 입력 | 선택 또는 직접 입력 | 번호, 라벨, 직접 입력 |
 | 미리보기 | 앱 안 Preview, 같은 탭 갱신 | 앱 내 브라우저 탭 하나를 다시 불러옴 (안 되면 링크) | 왼쪽과 같음 | 파일 위치 한 줄 안내 |
 
-HTML 미리보기는 Windows PowerShell 스크립트로 시스템 임시 폴더에 만들고, 기획이 끝나면 지운다. PowerShell이 없는 환경(macOS·Linux)에서는 미리보기 없이 글로 설명한다.
+HTML 미리보기는 Windows PowerShell 스크립트로 세션 작업 폴더 안에 만든다. Claude Desktop은 작업 폴더 밖 파일을 열지 못한다. 기획이 끝나도 남겨 두고, 사용자가 지우라고 할 때만 지운다. PowerShell이 없는 환경(macOS·Linux)에서는 미리보기 없이 글로 설명한다.
 
 ## 알려진 제약
 - 남은 플랫폼 확인 사항은 `contracts/mcp-tools.md` 7절에 있다(운영·개발 주소, 데이터 소스 연결의 권한 의미, 규칙 조회 도구 등).
