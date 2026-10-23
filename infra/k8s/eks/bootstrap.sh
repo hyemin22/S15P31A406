@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 운영 EKS에 사용자 앱 배포 경로를 설치합니다(ADR 0014, 0015). 공유 인프라를 바꾸므로 사람이 확인한 뒤 실행합니다.
-# - AWS Load Balancer Controller, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
+# - AWS Load Balancer Controller, Cluster Autoscaler, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
 # - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, ALB Ingress)는 Argo CD가 플랫폼 저장소의 master에서 반영하게 합니다.
 # - Argo CD가 배포 정의 저장소의 master 브랜치를 보게 하는 루트 Application을 만듭니다.
 # 여러 번 실행해도 결과가 같습니다. 순서와 앞뒤 작업(Terraform, DNS)은 infra/k8s/README.md에 있습니다.
@@ -25,6 +25,9 @@ done
 [ "$CONTEXT" != docker-desktop ] || { echo "로컬은 infra/k8s/local/bootstrap.sh를 씁니다." >&2; exit 2; }
 
 LBC_CHART_VERSION=3.6.0
+# Cluster Autoscaler는 Kubernetes 마이너 버전과 같은 이미지를 씁니다(EKS 1.36 → v1.36.x).
+CA_CHART_VERSION=9.59.0
+CA_IMAGE_TAG=v1.36.1
 ENVOY_GATEWAY_CHART_VERSION=1.9.2
 ARGOCD_CHART_VERSION=10.10.5
 DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git}
@@ -54,7 +57,7 @@ CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.ser
 cat <<EOF
 컨텍스트          $CONTEXT ($CURRENT_CLUSTER)
 클러스터          $CLUSTER_NAME ($REGION, $VPC_ID)
-설치              aws-load-balancer-controller $LBC_CHART_VERSION, Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
+설치              aws-load-balancer-controller $LBC_CHART_VERSION, cluster-autoscaler $CA_CHART_VERSION($CA_IMAGE_TAG), Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
 플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
                   (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
@@ -69,11 +72,29 @@ fi
 
 # --- AWS Load Balancer Controller --------------------------------------------
 # IAM 역할과 서비스 계정 연결(Pod Identity)은 Terraform(eks.tf)이 만들었습니다. 서비스 계정 이름이 같아야 합니다.
+# keepTLSSecret: 차트 기본값(false)은 업그레이드마다 웹훅 인증서를 새로 만들지만 컨트롤러 pod는 다시 뜨지 않아,
+# 다시 실행하면 웹훅 CA와 pod가 쓰는 인증서가 어긋나 Service·Ingress 생성이 x509 오류로 막힙니다. 기존 인증서를 그대로 씁니다.
+# PodDisruptionBudget: Cluster Autoscaler는 PDB 없는 kube-system pod가 있는 노드를 줄이지 않으므로(skip-nodes-with-system-pods) 하나씩 옮기게 둡니다.
 log "AWS Load Balancer Controller 설치"
 $H repo add eks https://aws.github.io/eks-charts --force-update >/dev/null
 $H upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller --version "$LBC_CHART_VERSION" -n kube-system \
   --set clusterName="$CLUSTER_NAME" --set region="$REGION" --set vpcId="$VPC_ID" \
   --set serviceAccount.create=true --set serviceAccount.name=aws-load-balancer-controller \
+  --set keepTLSSecret=true --set podDisruptionBudget.maxUnavailable=1 \
+  --set-string 'nodeSelector.gscode\.kr/zone=platform' --wait --timeout 5m >/dev/null
+
+# --- Cluster Autoscaler ---------------------------------------------------------
+# 노드 그룹(Auto Scaling 그룹)을 min~max 안에서 늘리고 줄입니다(ADR 0022). IAM 역할과 서비스 계정 연결은 Terraform(eks.tf)이 만들었습니다.
+# 관리형 노드 그룹의 Auto Scaling 그룹에는 자동 탐지 태그(k8s.io/cluster-autoscaler/<클러스터>)가 붙어 있습니다.
+# emptyDir을 쓰는 pod(Argo CD 등)가 있어도 노드를 줄일 수 있게 skip-nodes-with-local-storage=false로 둡니다.
+log "Cluster Autoscaler 설치"
+$H repo add autoscaler https://kubernetes.github.io/autoscaler --force-update >/dev/null
+$H upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler --version "$CA_CHART_VERSION" -n kube-system \
+  --set cloudProvider=aws --set awsRegion="$REGION" --set autoDiscovery.clusterName="$CLUSTER_NAME" \
+  --set image.tag="$CA_IMAGE_TAG" \
+  --set rbac.serviceAccount.create=true --set rbac.serviceAccount.name=cluster-autoscaler \
+  --set extraArgs.expander=least-waste --set extraArgs.balance-similar-node-groups=false \
+  --set extraArgs.skip-nodes-with-local-storage=false --set extraArgs.scale-down-unneeded-time=10m \
   --set-string 'nodeSelector.gscode\.kr/zone=platform' --wait --timeout 5m >/dev/null
 
 # --- Envoy Gateway, Argo CD ----------------------------------------------------

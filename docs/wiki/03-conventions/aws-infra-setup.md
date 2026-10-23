@@ -31,7 +31,7 @@
 | [4](#4-플랫폼-인프라-platform) | VPC·EKS·RDS·ECR·S3·Route 53·ACM | AWS | 관리자 IAM ARN, 팀 출구 IP |
 | [5](#5-도메인-위임과-인증서-검증) | 가비아 네임서버 위임, 인증서 검증 | 가비아, AWS | **가비아 계정** |
 | [6](#6-kubeconfig) | 클러스터 접속 | 내 PC | |
-| [7](#7-eks-배포-경로-설치) | Load Balancer Controller·Envoy Gateway·Argo CD | EKS | **Deploy Token 2개** |
+| [7](#7-eks-배포-경로-설치) | Load Balancer Controller·Cluster Autoscaler·Envoy Gateway·Argo CD | EKS | **Deploy Token 2개** |
 | [8](#8-앱-주소-dns) | `*.gscode.co.kr`, `*.dev.gscode.co.kr` → ALB | AWS | ALB 주소 |
 | [9](#9-jenkins-ssafy-ec2) | Jenkins 구성, ECR Push 키 | SSAFY EC2 | **Jenkins IAM 액세스 키**, Jenkins 비밀값 |
 | [10](#10-배포-플랫폼-연결-값) | 배포 플랫폼이 쓸 값 정리 | 배포 플랫폼 설정 | **Argo CD 토큰**, Jenkins API 토큰 |
@@ -219,6 +219,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | 하는 일 | 결과 |
 | --- | --- |
 | AWS Load Balancer Controller(Terraform이 만든 Pod Identity 역할) | `kube-system`, 플랫폼 노드 |
+| Cluster Autoscaler(Terraform이 만든 Pod Identity 역할, [ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)) | `kube-system`, 플랫폼 노드. 두 노드 그룹을 `min`~`max` 안에서 늘리고 줄임 |
 | Envoy Gateway, Argo CD | `envoy-gateway-system`, `argocd`, 플랫폼 노드 |
 | Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN은 kustomize 패치로 넣음 |
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
@@ -349,7 +350,9 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 ## 13. 비용 줄이기와 정리
 
-- 쓰지 않는 기간에는 노드 수를 줄입니다. EKS 모듈은 노드 그룹을 만든 뒤 `desired_size` 변경을 무시하므로(`ignore_changes`), `terraform.tfvars`의 `desired`를 바꿔 apply해도 노드 수는 그대로입니다. AWS CLI나 콘솔(EKS → 컴퓨팅 → 노드 그룹 → 편집)에서 바꿉니다. `min`·`max` 범위 안에서만 바꿀 수 있습니다.
+- 노드 수는 Cluster Autoscaler가 정합니다([ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)). pod가 `Pending`이면 그 노드 그룹을 늘리고, 10분 동안 필요 없는 노드는 지워 `min`까지 줄입니다. 범위는 `terraform.tfvars`의 `platform_node_count`, `service_node_count`의 `min`·`max`로 바꾸고 apply합니다.
+- `desired`는 노드 그룹을 처음 만들 때만 쓰입니다. EKS 모듈이 그 뒤 변경을 무시하므로(`ignore_changes`) tfvars로는 노드 수가 바뀌지 않습니다. 당장 손으로 바꿔야 하면 AWS CLI나 콘솔(EKS → 컴퓨팅 → 노드 그룹 → 편집)에서 `min`·`max` 안에서 바꿉니다. Cluster Autoscaler가 다시 필요한 만큼으로 맞춥니다.
+- 지금 상태는 `kubectl -n kube-system get cm cluster-autoscaler-status -o jsonpath='{.data.status}'`로 봅니다.
 
   ```sh
   aws eks list-nodegroups --cluster-name gscode       # platform-…, service-…
@@ -357,7 +360,13 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
     --scaling-config minSize=1,maxSize=3,desiredSize=1
   ```
 
-- `t4g.medium` 노드 한 대는 pod를 17개까지 받습니다(VPC CNI의 ENI·IP 수). CPU·메모리보다 이 한도에 먼저 닿으므로, `Pending` pod의 이유가 `Too many pods`이면 노드를 늘립니다.
+- 노드 한 대는 pod를 110개까지 받습니다(VPC CNI prefix delegation과 시작 템플릿의 `maxPods`, ADR 0022). `kubectl get nodes -o custom-columns=NAME:.metadata.name,PODS:.status.allocatable.pods`로 확인합니다. 17이 나오면 prefix delegation을 켜기 전 시작 템플릿으로 뜬 노드입니다.
+- 시작 템플릿을 바꾸는 apply(노드 설정 변경)는 노드 그룹의 노드를 차례로 교체합니다. 그동안 노드 수를 두고 엇갈리지 않게 Cluster Autoscaler를 잠시 멈춥니다.
+
+  ```sh
+  kubectl -n kube-system scale deploy/cluster-autoscaler-aws-cluster-autoscaler --replicas=0   # apply 전
+  kubectl -n kube-system scale deploy/cluster-autoscaler-aws-cluster-autoscaler --replicas=1   # 노드 교체가 끝난 뒤
+  ```
 - EKS 컨트롤 플레인과 NAT Gateway는 노드를 줄여도 과금됩니다. 오래 쓰지 않으면 `terraform destroy`를 팀과 논의합니다. RDS는 `db_deletion_protection = false`로 먼저 바꿔 apply해야 지울 수 있고, 삭제 보호가 켜져 있으면 최종 스냅샷을 남깁니다.
 - `destroy` 전에 클러스터 안에서 만든 ALB를 먼저 지웁니다(Argo CD의 `gscode-platform` Application 또는 Ingress 삭제). Terraform 밖에서 생긴 ALB가 남아 있으면 VPC 삭제가 막힙니다.
 - 3단계의 state 버킷은 `prevent_destroy`라 남습니다.
