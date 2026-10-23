@@ -63,7 +63,7 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
    - 메일 칸은 **식(fx)**으로 채웁니다. 받는 사람 `triggerBody()?['to']`, 제목 `triggerBody()?['subject']`, 본문 `triggerBody()?['body']`(편집기를 `</>`로 바꾼 뒤). 칸에 직접 타이핑하면 글자로 들어가므로, 작업의 "코드 보기"에서 값이 `@`로 시작하는지 확인합니다.
    - 운영 관리는 `{"to": "a@example.com;b@example.com", "subject": "[종류] 앱", "body": "<p>…</p>"}`를 보내고, 메일은 흐름의 Outlook 연결 계정이 보냅니다.
    - 테스트 알림은 요청한 관리자의 `member.email`로 갑니다. 로컬 시드 관리자는 `ops-admin@example.com`이므로 받아 볼 주소로 바꿔 둡니다.
-4. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 헤더의 알림 버튼 → **테스트 알림 보내기**를 누릅니다. 채널별 결과가 보이고, 헤더 배지와 알림 목록에 테스트 알림이 생깁니다.
+4. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 헤더의 알림 버튼 → 맨 아래 "알림 채널 확인"의 **전체 알림 보내기**를 누릅니다(채널마다 "…만 보내기"로 따로 보낼 수도 있습니다). 채널별 결과가 보이고, 헤더 배지와 알림 목록에 테스트 알림이 생깁니다.
 
 API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더를 붙여 `POST /api/v1/admin/notifications/test`를 부릅니다.
 

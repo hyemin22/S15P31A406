@@ -380,6 +380,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 `POST /api/v1/admin/notifications/test` · 관리자. 요청한 관리자에게 테스트 알림을 보내고 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
 
+| 쿼리 | 필수 | 설명 |
+| --- | --- | --- |
+| `channel` | 아니요 | `PLATFORM` · `TEAMS` · `OUTLOOK`. 주면 그 채널 하나만 보내고 `channels`도 그 채널 하나입니다. `PLATFORM`은 플랫폼 알림만 남기고, `TEAMS`·`OUTLOOK`은 플랫폼 알림 없이 그 외부 채널만 부릅니다(`notificationId`는 `null`). 생략하면 플랫폼 알림과 모든 외부 채널. 다른 값은 400 `ERR-COMMON-01` |
+
 ```json
 { "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" }, { "channel": "OUTLOOK", "status": "SENT", "detail": null } ] } }
 ```
