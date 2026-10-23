@@ -5,10 +5,12 @@ import { RouterLink } from 'vue-router'
 import { cn } from '@/lib/utils'
 
 // 요약 띠의 칸 하나. to가 있으면 링크, selectable이면 필터 버튼, 둘 다 없으면 값만 보여 준다.
+// detail은 값 아래에 붙이는 보조 숫자다(예: 심사 중 3).
 const props = defineProps<{
   label: string
   value: string
   unit?: string
+  detail?: string
   to?: RouteLocationRaw
   selectable?: boolean
   active?: boolean
@@ -51,5 +53,6 @@ const tag = computed(() => {
         unit
       }}</small>
     </b>
+    <span v-if="detail" class="text-caption text-muted-foreground tabular-nums">{{ detail }}</span>
   </component>
 </template>
