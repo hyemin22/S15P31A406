@@ -1,0 +1,89 @@
+# 플랫폼 앱 운영 배포 값입니다. Argo CD Application(gscode-platform-apps, infra/k8s/eks/bootstrap.sh)이 이 차트를 반영합니다.
+# - 환경마다 다른 값(ECR 주소, RDS 주소, 버킷)은 bootstrap.sh가 Terraform 출력으로 helm 파라미터를 넣습니다.
+# - 이미지 태그는 배포 정의 저장소의 platform/values.yaml이 넣습니다. master 파이프라인이 그 파일에 커밋합니다(ADR 0023).
+# - 비밀값은 Git에 두지 않습니다. External Secrets가 Parameter Store(ssmPrefix 아래)에서 읽어 Secret을 만듭니다.
+
+global:
+  # <계정>.dkr.ecr.<리전>.amazonaws.com (bootstrap.sh)
+  imageRegistry: ""
+  # 플랫폼 앱은 플랫폼 노드 그룹에 둡니다.
+  nodeSelector:
+    gscode.kr/zone: platform
+  hosts:
+    portal: gscode.co.kr
+    auth: auth.gscode.co.kr
+    admin: admin.gscode.co.kr
+  gateway:
+    name: gscode
+    namespace: gscode-gateway
+  # External Secrets의 ClusterSecretStore(bootstrap.sh가 만듦)와 Parameter Store 경로(Terraform secrets.tf)
+  secretStore: gscode-parameter-store
+  ssmPrefix: /gscode/prod
+  # External Secrets가 Parameter Store 값을 다시 읽는 간격. 값을 바꾼 뒤 앱은 다시 시작해야 새 값을 씁니다.
+  secretRefreshInterval: 1h
+  db:
+    # RDS 주소(bootstrap.sh). 세 백엔드가 같은 DB를 앱 전용 계정으로 씁니다.
+    host: ""
+    name: gscode
+    username: gscode_app
+  aws:
+    region: us-east-2
+    # 정적 앱 버킷(배포 플랫폼이 프로젝트를 지울 때 파일 정리), 가이드라인·규칙 버킷(bootstrap.sh)
+    staticBucket: ""
+    guidesBucket: ""
+  jwt:
+    issuer: https://auth.gscode.co.kr
+    audience: gscode-platform
+  deployRepo:
+    url: https://lab.ssafy.com/gscode/gscode-deploy-manifests.git
+    branch: master
+  # Azure 엔터프라이즈 앱이 보내는 SAML 속성 이름(로컬 .env와 같은 앱). 메타데이터·식별자는 Parameter Store에서 읽습니다.
+  saml:
+    subjectAttribute: subject
+    nameAttribute: displayName
+    emailAttribute: email
+    employeeNumberAttribute: employeeNo
+  gitlab:
+    baseUrl: https://lab.ssafy.com
+    forkNamespace: gscode
+
+images:
+  auth:
+    repository: gscode/auth
+    tag: ""
+  deploymentBackend:
+    repository: gscode/deployment-backend
+    tag: ""
+  deploymentFrontend:
+    repository: gscode/deployment-frontend
+    tag: ""
+  opsBackend:
+    repository: gscode/ops-backend
+    tag: ""
+  opsFrontend:
+    repository: gscode/ops-frontend
+    tag: ""
+
+# 앱별 pod 수. 운영 관리 API는 가짜 구현(앱 백업, 공용 DB 관리 계정, 배포 플랫폼 런타임 제어 등)이 남아 있어
+# 플랫폼 JWT를 검증하는 환경에서는 기동하지 않으므로(FakeImplementationGuard) 실제 구현이 들어올 때까지 0으로 둡니다.
+replicas:
+  auth: 1
+  deploymentBackend: 1
+  deploymentFrontend: 1
+  opsBackend: 0
+  opsFrontend: 1
+
+# Cluster Autoscaler가 노드를 늘릴지 판단하는 요청량입니다(ADR 0022). JVM은 메모리 한도의 75%를 힙으로 씁니다.
+resources:
+  backend:
+    requests: {cpu: 100m, memory: 640Mi}
+    limits: {memory: 1Gi}
+  frontend:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+  redis:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 192Mi}
+
+redis:
+  image: redis:7.4-alpine

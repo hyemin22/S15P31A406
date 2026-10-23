@@ -186,7 +186,7 @@ flowchart LR
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
 1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 사용자 코드는 Jenkins가 아니라 단계마다 띄우는 일회용 컨테이너에서 빌드·테스트합니다([ADR 0013](adr/0013-ci-disposable-build-containers.md)).
-2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
    - 컨테이너 앱(`FE_ONLY`, `FE_BE`, `FE_BE_DB`)은 이미지 하나를 pod로 띄웁니다.
    - 정적 앱(`STATIC_WEBSITE`)은 Jenkins가 빌드할 때 S3의 digest 경로에 올려 두고, 배포는 주소가 가리키는 경로만 바꿉니다.
    - 개발 배포는 Argo CD가 반영을 끝내고 앱이 Healthy가 되어야 성공입니다(DEP-06).
@@ -316,6 +316,9 @@ flowchart LR
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
+- 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.
+- 플랫폼 앱 비밀값은 SSM Parameter Store(`/gscode/prod/...`)에 두고 External Secrets Operator가 Secret으로 동기화합니다. 앱은 RDS 마스터 계정 대신 앱 전용 계정(`gscode_app`)을 씁니다([ADR 0023](adr/0023-platform-ci-gitlab-runner-gitops.md)).
+- 인증 서버의 Redis는 클러스터 안 pod(저장하지 않음)입니다. pod가 다시 뜨면 로그인 세션이 사라져 다시 로그인합니다.
 
 ## 미결 사항
 
@@ -334,4 +337,4 @@ flowchart LR
 ### 인증 세션 저장소 변경 (S15P31A406-28)
 
 로그인 세션과 리프레시 세대 및 액세스 차단 목록은 Redis에 저장합니다. 회원은 RDS PostgreSQL에 유지합니다.
-[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 로컬 실행 구성만 추가했으며 공유 EC2/EKS 배치는 인프라 담당자가 별도 적용합니다.
+[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 운영은 EKS 안 Redis pod(플랫폼 앱 차트)로 배치했습니다(S15P31A406-26).

@@ -116,7 +116,13 @@ variable "db_deletion_protection" {
 variable "ecr_repositories" {
   description = "플랫폼 이미지 저장소 이름. 사용자 앱 저장소는 프로젝트 등록 시 별도로 만듭니다."
   type        = list(string)
-  default     = ["gscode/frontend", "gscode/backend"]
+  default = [
+    "gscode/auth",
+    "gscode/deployment-backend",
+    "gscode/deployment-frontend",
+    "gscode/ops-backend",
+    "gscode/ops-frontend",
+  ]
 }
 
 variable "app_ecr_prefix" {

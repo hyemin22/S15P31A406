@@ -141,13 +141,13 @@ docker compose up -d --build
 
 1. Docker Desktop 설정에서 Kubernetes를 켭니다. 메모리는 Docker Desktop에 8GB 이상을 줍니다(Harbor·Argo CD가 약 2GB를 씁니다).
 2. 3절대로 루트 compose를 띄워 SeaweedFS와 정적 앱 버킷을 만듭니다.
-3. 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 내 브랜치를 만들고, 로컬 Argo CD가 읽을 Deploy Token을 준비해 `.env`에 넣습니다. 처음 한 번만 합니다.
+3. 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests))에 내 브랜치를 만들고, 로컬 Argo CD가 읽을 Deploy Token을 준비해 `.env`에 넣습니다. 처음 한 번만 합니다.
    - 브랜치는 `e2e/<사용자>`입니다(예: `e2e/yejun`). `master`에서 만듭니다. `master`는 운영 EKS가 봅니다.
    - Deploy Token은 저장소의 Settings → Repository → Deploy tokens에서 `read_repository` 범위로 만듭니다. 사람마다 따로 만듭니다.
    - 플랫폼(지금은 샘플 스크립트)이 커밋할 때는 `GITLAB_TOKEN`을 씁니다. 그 계정에 이 저장소 쓰기 권한이 있어야 합니다.
 
    ```dotenv
-   DEPLOY_REPO_URL=https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git
+   DEPLOY_REPO_URL=https://lab.ssafy.com/gscode/gscode-deploy-manifests.git
    DEPLOY_REPO_BRANCH=e2e/<사용자>
    DEPLOY_REPO_READ_USERNAME=<Deploy Token 사용자 이름, gitlab+deploy-token-…>
    DEPLOY_REPO_READ_TOKEN=<Deploy Token>
@@ -192,7 +192,7 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 2. Jenkins를 다시 만듭니다(`docker compose up -d --build`). 바뀐 환경 변수는 컨테이너를 다시 만들어야 읽습니다.
 3. 배포 백엔드를 `e2e` 프로필로 띄웁니다(4절). `DEPLOY_REPO_*`, `ARGOCD_*`가 있어야 배포 정의를 커밋하고 DEP-06이 Argo CD를 봅니다.
 4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 프로젝트를 등록하면 시드의 템플릿 저장소를 Fork하므로(ADR 0018), 시드의 템플릿 저장소가 표준 템플릿을 담고 있어야 Verify를 통과합니다. 기존 저장소 연결(REPO-02)은 없앴으므로, 다른 템플릿을 시험하려면 `template` 테이블의 `repo_url`을 그 저장소로 바꿉니다.
-   - 시드(`deployment/backend/db/local-seed.sql`)가 가리키는 팀 템플릿 저장소에는 아직 README만 있습니다(2026-10-22). 그대로 Fork하면 빌드할 앱이 없어 Verify에서 실패하므로, [`development-guardrail/templates/frontend`](../../../development-guardrail/templates/frontend)·[`fullstack`](../../../development-guardrail/templates/fullstack)의 내용을 각각 루트에 둔 저장소를 내 네임스페이스에 만들고 `repo_url`을 바꿉니다.
+   - 시드(`deployment/backend/db/local-seed.sql`)는 표준 템플릿이 들어 있는 `gscode` 그룹의 `template-dashboard`(frontend), `template-fullstack`(fullstack)을 가리킵니다(2026-10-23). 템플릿을 고친 내 저장소로 시험하려면 `template` 테이블의 `repo_url`을 바꿉니다.
    - 템플릿 저장소와 `GITLAB_FORK_NAMESPACE`가 같은 네임스페이스여도 Fork됩니다(저장소 경로가 `<도메인>-<생성일시>`로 다르므로).
 5. 프로젝트를 등록(PROJ-04, 저장소가 함께 만들어짐)한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되고, 전체 상태가 `SUCCEEDED`가 되면 끝납니다.
 6. 공개 배포 요청(DEP-02)과 승인(APR-03)을 하면 공개 주소가 열립니다.

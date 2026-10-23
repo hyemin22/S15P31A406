@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 운영 EKS에 사용자 앱 배포 경로를 설치합니다(ADR 0014, 0015). 공유 인프라를 바꾸므로 사람이 확인한 뒤 실행합니다.
-# - AWS Load Balancer Controller, Cluster Autoscaler, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
+# - AWS Load Balancer Controller, Cluster Autoscaler, External Secrets, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
 # - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, ALB Ingress)는 Argo CD가 플랫폼 저장소의 master에서 반영하게 합니다.
 # - Argo CD가 배포 정의 저장소의 master 브랜치를 보게 하는 루트 Application을 만듭니다.
 # 여러 번 실행해도 결과가 같습니다. 순서와 앞뒤 작업(Terraform, DNS)은 infra/k8s/README.md에 있습니다.
@@ -28,12 +28,15 @@ LBC_CHART_VERSION=3.6.0
 # Cluster Autoscaler는 Kubernetes 마이너 버전과 같은 이미지를 씁니다(EKS 1.36 → v1.36.x).
 CA_CHART_VERSION=9.59.0
 CA_IMAGE_TAG=v1.36.1
+ESO_CHART_VERSION=2.13.0
 ENVOY_GATEWAY_CHART_VERSION=1.9.2
 ARGOCD_CHART_VERSION=10.10.5
-DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/yejun614/gscode-deploy-manifests.git}
+DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/gscode/gscode-deploy-manifests.git}
 DEPLOY_REPO_BRANCH=master
 PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
 PLATFORM_REPO_BRANCH=master
+# 플랫폼 앱 차트(infra/helm/platform-apps)를 읽을 브랜치. 차트를 병합하기 전에 기능 브랜치로 먼저 확인할 때만 바꿉니다.
+PLATFORM_APPS_REVISION=${PLATFORM_APPS_REVISION:-$PLATFORM_REPO_BRANCH}
 BASE_DOMAIN=gscode.co.kr
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -52,6 +55,11 @@ REGION=${REGION#*.dkr.ecr.}
 REGION=${REGION%%.*}
 ACM_CERTIFICATE_ARN=$($TF output -raw acm_certificate_arn)
 STATIC_BUCKET_DOMAIN=$($TF output -raw static_bucket_domain)
+ECR_REGISTRY=$($TF output -raw ecr_registry)
+RDS_HOST=$($TF output -raw rds_endpoint)
+STATIC_BUCKET=$($TF output -raw static_bucket)
+GUIDES_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"guides" *: *"([^"]+)".*/\1/p')
+SSM_PREFIX=$($TF output -raw ssm_prefix)
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
 cat <<EOF
@@ -61,6 +69,8 @@ cat <<EOF
 플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
                   (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
+플랫폼 앱          Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_APPS_REVISION)의 infra/helm/platform-apps를 반영
+                  (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
 EOF
 if [ "$APPLY" != true ]; then
   echo
@@ -96,6 +106,31 @@ $H upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler --version 
   --set extraArgs.expander=least-waste --set extraArgs.balance-similar-node-groups=false \
   --set extraArgs.skip-nodes-with-local-storage=false --set extraArgs.scale-down-unneeded-time=10m \
   --set-string 'nodeSelector.gscode\.kr/zone=platform' --wait --timeout 5m >/dev/null
+
+# --- External Secrets -------------------------------------------------------------
+# 플랫폼 앱 비밀값을 Parameter Store에서 읽어 Secret으로 만듭니다(ADR 0023). IAM 역할과 서비스 계정 연결은 Terraform(secrets.tf)이 만들었습니다.
+log "External Secrets 설치"
+$H repo add external-secrets https://charts.external-secrets.io --force-update >/dev/null
+$H upgrade --install external-secrets external-secrets/external-secrets --version "$ESO_CHART_VERSION" \
+  -n external-secrets --create-namespace --set installCRDs=true \
+  --set serviceAccount.name=external-secrets \
+  --set-string 'nodeSelector.gscode\.kr/zone=platform' \
+  --set-string 'webhook.nodeSelector.gscode\.kr/zone=platform' \
+  --set-string 'certController.nodeSelector.gscode\.kr/zone=platform' \
+  --set podDisruptionBudget.enabled=true --set webhook.podDisruptionBudget.enabled=true \
+  --set certController.podDisruptionBudget.enabled=true --wait --timeout 5m >/dev/null
+# 인증 정보를 적지 않으면 컨트롤러의 AWS 자격 증명(Pod Identity)을 씁니다.
+cat <<EOF | $K apply -f - >/dev/null
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: gscode-parameter-store
+spec:
+  provider:
+    aws:
+      service: ParameterStore
+      region: $REGION
+EOF
 
 # --- Envoy Gateway, Argo CD ----------------------------------------------------
 log "Envoy Gateway 설치"
@@ -174,6 +209,51 @@ for _ in $(seq 1 60); do
   [ -n "$ALB" ] && break
   sleep 5
 done
+
+# --- 플랫폼 앱(인증·배포·운영) ---------------------------------------------------
+# 차트는 플랫폼 저장소(infra/helm/platform-apps), 이미지 태그는 배포 정의 저장소(platform/values.yaml)에서 읽습니다.
+# master 파이프라인이 태그를 배포 정의 저장소에 커밋하면 Argo CD가 반영합니다(ADR 0023). 환경 값은 Terraform 출력으로 넣습니다.
+# 배포 정의 저장소 연결(아래 Secret)이 있어야 값을 읽으므로, 처음 실행에서는 그 연결이 생긴 뒤 동기화됩니다.
+log "플랫폼 앱 반영 ($PLATFORM_APPS_REVISION)"
+cat <<EOF | $K apply -f - >/dev/null
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gscode-platform-apps
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: $PLATFORM_REPO_URL
+      targetRevision: $PLATFORM_APPS_REVISION
+      path: infra/helm/platform-apps
+      helm:
+        valueFiles:
+          - \$values/platform/values.yaml
+        parameters:
+          - {name: global.imageRegistry, value: "$ECR_REGISTRY"}
+          - {name: global.db.host, value: "$RDS_HOST"}
+          - {name: global.aws.region, value: "$REGION"}
+          - {name: global.aws.staticBucket, value: "$STATIC_BUCKET"}
+          - {name: global.aws.guidesBucket, value: "$GUIDES_BUCKET"}
+          - {name: global.ssmPrefix, value: "$SSM_PREFIX"}
+    - repoURL: $DEPLOY_REPO_URL
+      targetRevision: $DEPLOY_REPO_BRANCH
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gscode
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    # Gateway는 이 라벨이 있는 Namespace의 HTTPRoute만 받습니다(infra/k8s/platform/gateway.yaml).
+    managedNamespaceMetadata:
+      labels:
+        gscode.co.kr/managed: "true"
+EOF
 
 # --- 배포 정의 저장소 ----------------------------------------------------------
 log "배포 정의 저장소 연결 ($DEPLOY_REPO_BRANCH)"
