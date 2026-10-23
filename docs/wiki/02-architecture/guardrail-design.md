@@ -71,9 +71,9 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 3. 프로젝트 생성 (처음 한 번) | A | 이름과 앱 형태를 확인하고, 동의를 받아 만들고, 저장소를 내려받습니다. | `check_project_name`, `create_project`, `get_clone_info` |
 | 4. 구현 | B | AI가 `PLAN.md`를 읽고, `AGENTS.md`의 안내대로 `get_rules`로 규칙을 받아 코드를 씁니다. | `get_rules`, `get_rule` |
 | 5. 로컬 검사 | B | Lint·빌드처럼 동작이 공개된 검사를 `npm run gscode:check`로 먼저 돌려 보고 고칩니다. | |
-| 6. 개발 배포 | A·B | 배포를 요청하고, 실패하면 사유를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `request_dev_deploy`, `get_failure_reason` |
+| 6. 개발 배포 | A·B | 배포를 요청하고, 실패하면 사유를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
 | 7. CI 검사 | C | 린트, 테스트, 보안, 형식 검사로 통과 여부를 판정합니다. | |
-| 8. 공개 요청·승인 | C | 사람이 포털에서 공개 범위와 데이터를 확인하고 요청합니다. 승인자가 판정합니다. | |
+| 8. 공개 요청·승인 | A·C | 배포 스킬이 바뀐 내용과 사용 데이터를 정리해 동의를 받아 요청합니다. 포털에서 직접 요청해도 됩니다. 승인자가 판정합니다. | `gscode-deploy`, `request_release_deploy`, `get_publish_request` |
 
 ## GSCode 플러그인
 
@@ -96,9 +96,9 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | S1 | 처음 설치 | 플러그인을 내려받아 설치하고, 브라우저가 열리면 포털 동의 화면에서 동의합니다. | MCP 서버 주소로 GSCode MCP에 연결합니다. 인증이 필요하면 AI 도구가 브라우저 동의를 엽니다(Claude Code는 `/mcp`에서 인증, Codex는 `codex mcp login gscode`). | 매니페스트의 `userConfig`(서버 주소), MCP 설정 |
 | S2 | 기획과 프로젝트 생성 | "주유소별로 매주 판매량을 보는 대시보드가 있었으면 좋겠어요"라고 말합니다. | 비슷한 앱과 데이터를 조사해 기획서 초안을 보여 주고, 확인을 받아 프로젝트를 만들고 저장소를 내려받습니다. | `gscode-plan`, `search_similar_projects`, `check_project_name`, `create_project`, `get_clone_info` |
 | S3 | 구현 | "지역 필터를 추가해 줘"처럼 기능을 요청합니다. | 기능 요청은 맡지 않습니다. AI는 `PLAN.md`를 따르고, 템플릿 `AGENTS.md`의 안내대로 코드를 쓰기 전에 `get_rules`로 규칙을 받습니다. commit 전 Hook이 비밀정보를 막습니다. | `get_rules`, `get_rule`, (템플릿) |
-| S4 | 확인용 배포 | "배포해 줘"라고 말합니다. | 로컬 검사를 돌리고, 동의를 받아 push한 뒤 개발 배포를 요청하고 진행 상황을 알려 줍니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
-| S5 | 배포 실패 대응 | "배포가 왜 실패했어?"라고 묻습니다. | 실패한 단계, 규칙 ID, 위치를 사용자의 말로 설명하고, 동의를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `get_failure_reason`, `get_build_logs` |
-| S6 | 공개 요청 | 포털에서 공개 범위와 데이터를 확인하고 요청합니다. | 공개 요청은 하지 않고, 포털 화면만 안내합니다. | (포털) |
+| S4 | 확인용 배포 | "배포해 줘"라고 말합니다. | 로컬 검사를 돌리고, 동의를 받아 commit·push한 뒤 그 커밋으로 개발 배포를 요청하고 끝날 때까지 진행 상황을 알려 줍니다. `.env`와 데이터 파일은 올리지 않습니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
+| S5 | 배포 실패 대응 | "배포가 왜 실패했어?"라고 묻습니다. | 실패한 단계, 규칙 ID, 위치를 사용자의 말로 설명하고, 동의를 받아 고친 뒤 다시 요청합니다. 실패 사유·로그 조회 도구가 생기기 전에는 실패한 단계만 받고, 그 단계를 로컬에서 같은 명령으로 재현해 원인을 찾습니다. | `gscode-deploy`, `get_pipeline_status`, `get_failure_reason`·`get_build_logs`(구현 전) |
+| S6 | 공개 요청 | "운영에 올려 줘"라고 말합니다. | 확인용 배포를 마친 버전인지 확인하고, 바뀐 내용과 사용 데이터를 정리해 보여 준 뒤 동의를 받아 공개 요청을 보냅니다. "승인됐어?"라고 물으면 심사 상태와 승인자 의견을 알려 줍니다. 포털에서 직접 요청할 수도 있습니다(10.23). | `gscode-deploy`, `request_release_deploy`, `get_publish_request` |
 | S7 | 연결 정리, 플러그인 업데이트 | 7일 동안 쓰지 않아 연결이 정리되면 브라우저 동의를 다시 하고, 새 버전을 받습니다. | GSCode 도구가 인증 오류로 실패하면, 결과를 지어내지 않고 다시 연결(브라우저 동의)하라고 안내합니다. | MCP 인증, `claude plugin update` |
 
 ### 구조
@@ -110,7 +110,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 마켓플레이스 | `plugins/.claude-plugin/marketplace.json` | `plugins/.agents/plugins/marketplace.json` |
 | 매니페스트 | `plugins/gscode/.claude-plugin/plugin.json` | `plugins/gscode/plugin.json` (Agent Plugins 형식) |
 | MCP 연결 | `plugins/gscode/.mcp.json`. 서버 주소만 `userConfig`로 받고, 인증은 브라우저 동의(OAuth)로 합니다. | `plugins/gscode/mcp.json`. 서버 주소는 고정이고, `codex mcp login gscode`로 브라우저 동의를 합니다. |
-| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` (스킬 설계 담당이 작성 예정) | 같음 |
+| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` | 같음 |
 
 ### 배포와 설치 [제안]
 
@@ -498,7 +498,7 @@ backend/src/main/kotlin/.../UserService.kt:42
 | --- | --- | --- |
 | `AGENTS.md` | Codex가 읽는 안내입니다. 규칙 문장은 넣지 않고, 코드를 쓰기 전에 `get_rules`를 부르라는 안내와 MCP에 연결되지 않았을 때 할 일만 둡니다(10.22 결정). | 사용자 프로젝트 루트 |
 | `CLAUDE.md` | Claude Code가 읽는 안내입니다. | 사용자 프로젝트 루트 |
-| 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 스킬 설계 담당이 작성할 예정입니다. | 사용자 PC (GSCode 플러그인) |
+| 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 있습니다. | 사용자 PC (GSCode 플러그인) |
 | `hooks/` | 검증 단계에서 자동으로 실행할 검사입니다. commit 전 비밀정보 검사(Git pre-commit)가 들어갑니다. | 템플릿 (`.githooks/`) |
 
 **[제안]** 두 파일에 같은 규칙을 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용만 더합니다.
@@ -537,6 +537,7 @@ AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크 등)은 `policies/`�
 | 저장소 최상위 `guardrail/` (`rules/`, `templates/`, `guides/`) | `development-guardrail/` (`templates/`, `policies/`, `agents/`, `checks/`, `samples/`, `tests/`) (10.16) | Notion 「프로젝트 구조」의 구성과 이름에 맞췄습니다. 저장소 최상위 구조는 그대로 둡니다. |
 | P0는 스킬 폴더로 설치하고, P1에서 플러그인으로 포장 | 처음부터 GSCode 플러그인으로 만든다. (10.17) | 기능 명세가 플러그인을 필수로 정했고, 한 번에 설치, 연결 키 보관(이후 브라우저 동의로 바뀜, [ADR 0020](adr/0020-mcp-oauth-browser-consent.md)), 업데이트가 비개발자에게 필요합니다. 스킬 파일은 같으므로 다시 만들 부분이 없습니다. |
 | 배포 스킬 `gscode-deploy`를 템플릿에 넣기 | 플러그인에 넣는다. (10.17) | MCP 연결 없이는 동작하지 않는 스킬이라 MCP 연결과 함께 설치되어야 합니다. |
+| 공개 요청은 포털에서만 하고, 배포 스킬은 포털 화면만 안내한다 | 배포 스킬이 바뀐 내용과 사용 데이터를 정리해 동의를 받아 MCP로 요청한다. 포털 요청도 그대로 둔다. (10.23) | 공개 요청 API가 MCP 도구(`request_release_deploy`)로 이미 열려 있고, 비개발자가 대화를 멈추고 포털로 옮겨 가지 않아도 됩니다. 승인자 심사는 그대로라 통제는 줄지 않습니다. |
 | 스킬을 `agents/skills/` 또는 `planning/`(Notion)에 두기 | `plugins/gscode/skills/`에 둔다. (10.17) | Claude Code와 Codex 플러그인이 모두 스킬을 `skills/<이름>/SKILL.md`에서 찾습니다. |
 | G-06은 헬스체크 엔드포인트만 요구 | `/actuator/prometheus`도 요구하고, 두 경로와 지표 이름, 공통 태그를 바꾸지 못하게 한다. (10.22) | 운영 관리의 헬스체크와 Prometheus가 두 경로를 서비스 토큰으로 부르고, 운영 화면이 이 지표로 TPS, 응답 시간, CPU, 메모리를 보여 주기로 했습니다. |
 | 사용자 저장소의 `AGENTS.md`에 규칙 문장을 옮기고 검사 사본을 둔다 (10.16) | 규칙 원본은 `policies/`에만 두고 AI는 `get_rules`로 받는다. `AGENTS.md`에는 호출 안내만, 로컬 검사는 공개 도구만 둔다. 규칙은 주고 탐지 방법은 주지 않는다. (10.22, S15P31A406-170) | 사본은 원본과 버전이 어긋납니다. 탐지 코드가 사용자 저장소에 있으면 AI가 검사를 피하는 법을 알게 됩니다. 목표는 검사 통과가 아니라 표준 준수입니다. |
@@ -574,7 +575,6 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - `search_data_catalog`(가칭) 추가. 없으면 회사 데이터는 모두 `[확인 필요]`로 남습니다.
 - 유사 앱 검색에 데이터 조건 추가
 - MCP 도구를 10개 안팎으로 줄이기
-- 공개 요청은 포털에서만 하도록 맞추기
 - `gscode.yaml` 스키마를 기획 스킬과 맞추기
 
 **3차 멘토링(10/15) 질문**

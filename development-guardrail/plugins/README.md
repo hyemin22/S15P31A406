@@ -15,9 +15,9 @@ plugins/                         # 마켓플레이스 루트
     ├── .mcp.json                # Claude Code용 MCP 연결
     ├── mcp.json                 # Codex용 MCP 연결
     ├── README.md                # 사용자 설치 안내
-    └── skills/                  # 스킬 설계 담당이 작성 예정
+    └── skills/
         ├── gscode-plan/         # 기획 스킬과 기획서·매니페스트 양식
-        └── gscode-deploy/       # 개발 배포 스킬
+        └── gscode-deploy/       # 확인용 배포·실패 대응·공개 요청 스킬
 ```
 
 ## 로컬에서 시험하기
