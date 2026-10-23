@@ -9,6 +9,7 @@ CREATE TYPE "data_source_permission" AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELET
 CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB');
 CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
 CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
+CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
 CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
 CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
@@ -82,6 +83,21 @@ END
 $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS "app_on_update" ON "app";
 CREATE TRIGGER "app_on_update" BEFORE UPDATE ON "app" FOR EACH ROW EXECUTE FUNCTION "app_on_update"();
+CREATE TABLE IF NOT EXISTS "app_daily_access" (
+  "app_id" bigint NOT NULL,
+  "env" "app_env" NOT NULL,
+  "member_id" bigint NOT NULL,
+  "access_date" date NOT NULL,
+  "last_accessed_at" timestamptz NOT NULL,
+  PRIMARY KEY ("app_id", "env", "access_date", "member_id")
+);
+COMMENT ON TABLE "app_daily_access" IS '앱 일별 접속 기록. (앱, 환경, 회원, KST 날짜)마다 한 행. 인증 서버가 허용한 문서 요청을 5분 간격으로 UPSERT하고, 100일 지난 행은 운영 관리 정리 배치가 지운다';
+COMMENT ON COLUMN "app_daily_access"."app_id" IS '앱 ID';
+COMMENT ON COLUMN "app_daily_access"."env" IS '환경(DEV/PROD)';
+COMMENT ON COLUMN "app_daily_access"."member_id" IS '접속한 회원 ID';
+COMMENT ON COLUMN "app_daily_access"."access_date" IS '접속 날짜(KST)';
+COMMENT ON COLUMN "app_daily_access"."last_accessed_at" IS '그날 마지막 접속 일시. 5분 간격으로 기록해 실제보다 최대 5분 이를 수 있다';
+CREATE INDEX IF NOT EXISTS "ix_app_daily_access_access_date" ON "app_daily_access" ("access_date");
 CREATE TABLE IF NOT EXISTS "app_data_source" (
   "app_id" bigint NOT NULL,
   "data_source_id" bigint NOT NULL,
@@ -237,6 +253,10 @@ ALTER TABLE "agent_client_connection" ADD CONSTRAINT "fk_agent_client_connection
 ALTER TABLE "app" ADD CONSTRAINT "fk_app_owner" FOREIGN KEY ("owner_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app" ADD CONSTRAINT "fk_app_template" FOREIGN KEY ("template_id") REFERENCES "template" ("template_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다

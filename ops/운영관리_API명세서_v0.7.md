@@ -4,7 +4,7 @@
 
 운영 관리 기능 명세서 v0.7을 구현하는 API 16개와 알림 API 4개, 다른 시스템이 부르는 내부 API 1개입니다. 팀 API 명세의 OPS·LC ID와 **경로를 그대로 이어쓰고**(앱 식별자는 `projectId` = `app.app_id`), 새 API는 뒤 번호를 붙여 팀 백엔드 API 규칙대로 `/admin/services/...` 아래에 두었습니다.
 
-v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 ClickHouse로, 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
+v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`projectId`)로 통일, 앱 타입(`type`) 필드·필터 추가, 정적 앱의 리소스·5xx는 "해당 없음", 접속 데이터 출처를 PostgreSQL 접속 기록 테이블로(10/23, 처음엔 ClickHouse), 실패 단계 값 변경, 배포 플랫폼의 런타임 제어 API 추가, v0.6 "맞출 점" 중 기능 명세서에 반영된 6개 정리.
 
 같은 날 팀 ERD(10/19~20)와 ADR 0010·0011을 다시 대조해 바꾼 점(기능 명세 변경 요약 19~25): 접속 집계 테이블을 없애고 `lifecycleHalted`를 수집 공백일 기준으로, 배포 플랫폼 날짜별 배포 조회 삭제, 반려는 APR-05와 같은 처리의 내부 경로로, 공개 승인(APR-03)도 거부 규칙에 추가, `lastDeployedAt`은 Jenkins 기록 기준.
 
@@ -53,7 +53,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-02 | 헬스 조회 | GET | `/api/v1/services/{projectId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
 | OPS-03 | 성능 지표 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 백엔드가 있는 앱만 |
 | OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
-| OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | ClickHouse |
+| OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | 접속 기록 테이블(PostgreSQL) |
 | OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
 | OPS-06 | 수동 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
 | OPS-07 | 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | 202 |
@@ -92,7 +92,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `total` = `DISPOSED` 제외 = `running.count` + `inactive` + `stopped.count`. `unhealthy.count`는 가동·비활성 앱 중 앱 단위 헬스가 `UNHEALTHY`인 앱 수, `unhealthy.unknown`은 `UNKNOWN`인 앱 수(`STARTING`·`NOT_APPLICABLE` 제외).
-- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 ClickHouse에서 계산하고 5분 동안 캐시합니다(캐시는 ClickHouse 연동 때 붙임. 연동 전에는 접속 데이터가 없어 항상 `true`이고 30일이 모두 공백일). `false`면 `gapDates`는 빈 배열이고, ClickHouse 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
+- `lifecycleHalted.halted`가 `true`면 최근 30일에 수집 공백일(플랫폼 전체 접속 0건인 날)이 있어 현업자 알림·자동 중지를 건너뛰는 중입니다(기능 명세 0.5, 9.2.1). 공백일은 조회할 때 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산합니다(접속 반영 연동 S15P31A406-190 전에는 접속 데이터가 없어 항상 `true`이고 30일이 모두 공백일). `false`면 `gapDates`는 빈 배열이고, 공백일 조회가 실패하면 `halted`·`gapDates`가 `null`(요약은 200). 그날 접속 반영이 실패한 사실은 관리자 알림으로만 알립니다.
 
 ### OPS-01 앱 목록
 
@@ -234,15 +234,16 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-05 활용도
 
-`GET /api/v1/services/{projectId}/usage?range=30d` · ClickHouse 접속 이벤트에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
+`GET /api/v1/services/{projectId}/usage?range=30d` · 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
 
 ```json
-{ "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T18:03:27+09:00", "totalVisits": 4210, "totalUsers": 133,
-  "days": [ { "date": "2026-10-18", "visitCount": 402, "userCount": 61 } ] } }
+{ "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T18:03:27+09:00", "totalUsers": 133,
+  "days": [ { "date": "2026-10-18", "userCount": 61 } ] } }
 ```
 
-- 관리자·승인자 접속과 `userId` 없는 이벤트는 빠집니다(기능 명세 9.2.1). 일별 값은 저장하지 않고 조회할 때 계산합니다. `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
-- 오류: 허용값 밖 400 `ERR-COMMON-01`, ClickHouse 실패 502 `ERR-COMMON-07`.
+- 관리자·승인자의 접속은 빠집니다(`member.role`로 거름, 기능 명세 9.2.1). 일별 값은 조회할 때 계산합니다. `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
+- 방문(요청) 수는 저장하지 않으므로 `totalVisits`·`visitCount`는 없습니다(10/23 팀 결정).
+- 오류: 허용값 밖 400 `ERR-COMMON-01`.
 
 ### OPS-12 담당 현업자 변경
 
@@ -415,7 +416,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
 | `ERR-COMMON-06` | 501 | OPS-08, AUDIT-01 호출 | 같음 |
-| `ERR-COMMON-07` | 502 | Prometheus·Loki·ClickHouse 조회 실패, PROJ-06 호출 실패 | 같음 |
+| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패 | 같음 |
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
@@ -463,7 +464,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 내부 API 9개(반려 내부 경로, 서빙 전환, 실행 정지·재개, 런타임 조회, 자원 제거, 재배포, 앱 백업, 데이터 볼륨 삭제, 설정 삭제)와 배포 거부 규칙(공개 승인 포함)을 배포 플랫폼 명세에 넣음 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 승인과 ops 중지가 겹치면 중지 중인 앱이 운영 중이 됨 | 배포 플랫폼 명세(기능 명세 미결 11) |
 | 9 | 서비스 간 인증 | ops → 배포 플랫폼 내부 호출은 내부 전용 클라이언트 자격으로 인증하고 ADR로 남김 | ADR 0008은 사용자 JWT만 다룸 | 팀 ADR(기능 명세 미결 15) |
 | 10 | 앱 타입 | ADR 0005를 채택하고 템플릿 `type`을 팀 ERD `app.type`에 대응(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE_DB`) | 앱 타입마다 헬스·백업·자원 제거 방식이 다름. 정적 앱이 S3·CloudFront로 가도 고객 요구 스택의 Nginx(Web Server·Reverse Proxy)는 배포 포털과 운영 관리 프론트 서빙에 써서 충족 | ADR 0005, 템플릿 `gscode.yaml`(기능 명세 미결 16) |
-| 11 | ERD | 팀 ERD와 ops `schema.sql`에 ops 전용 테이블 `lifecycle_event`, `app_health`를 넣음. 접속 집계 테이블은 두지 않음 | `lifecycle_event`는 상태 판정·처리 이력, `app_health`는 여러 인스턴스가 헬스를 함께 보기 위함. 접속은 ClickHouse에서 매번 다시 계산. 팀 ERD 10/19판에서 `lifecycle_event`가 빠짐 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10). `app.type` 등 동기화는 S15P31A406-145 |
+| 11 | ERD | 팀 ERD와 ops `schema.sql`에 ops 전용 테이블 `lifecycle_event`, `app_health`를 넣음. 접속 집계 테이블은 두지 않음 | `lifecycle_event`는 상태 판정·처리 이력, `app_health`는 여러 인스턴스가 헬스를 함께 보기 위함. 접속은 팀 공통 접속 기록 테이블(`app_daily_access`, 10/23)에서 매번 다시 계산. 팀 ERD 10/19판에서 `lifecycle_event`가 빠짐 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10). `app.type` 등 동기화는 S15P31A406-145 |
 | 12 | 부서 정보 | SSO 클레임의 부서를 `member`에 저장 | 목록의 부서 필터와 `owner.department`의 출처가 없음 | 팀 ERD `member`(기능 명세 미결 6) |
 | 13 | 운영 화면 OPS-03 | "재알림" 버튼은 두지 않음. 알림은 배치가 한 번 보내고, 다시 보내려면 연장·재시작으로 주기를 새로 시작 | 알림 주기를 `lifecycle_event` 하나로 판정 | 팀 화면 설계 OPS-03 |
 | 14 | ADR 0011 승격 뒤 개발 주소 | 다음 개발 배포 전까지 비워 둠(`develop_image_name` = `NULL`) | 같은 pod를 개발·공개 두 환경으로 검사·집계하지 않아 헬스·지표·알림이 단순해짐 | ADR 0011 미결(기능 명세 미결 17) |

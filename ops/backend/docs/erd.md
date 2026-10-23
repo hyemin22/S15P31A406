@@ -13,6 +13,7 @@
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([아래 절](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection`. 운영 관리는 쓰지 않고 같은 DB라 스키마만 맞춥니다([팀 ERD](../../../docs/wiki/02-architecture/erd.md#ai-도구-연결-테이블)) |
+| 접속 기록(인증 서버가 씀) | `app_daily_access`. 운영 관리가 읽어 접속 반영·수집 공백일·활용도를 계산하고, 정리 배치가 100일 지난 행을 지웁니다([팀 ERD](../../../docs/wiki/02-architecture/erd.md#접속-기록-테이블)) |
 
 | ENUM 타입 | 값 |
 | --- | --- |
@@ -27,7 +28,7 @@
 | `template_status` | `ACTIVE`, `DEPRECATED` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` (`agent_client_connection.tool`) |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` (운영 관리 전용) |
-| `app_env` | `DEV`, `PROD` (운영 관리 전용) |
+| `app_env` | `DEV`, `PROD` (`app_daily_access.env`, `app_health.env`) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` (운영 관리 전용) |
 
 ## DDL (PostgreSQL 16)
@@ -40,6 +41,7 @@ CREATE TYPE "data_source_permission" AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELET
 CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB');
 CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
 CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
+CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
 CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
 CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
@@ -113,6 +115,21 @@ END
 $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS "app_on_update" ON "app";
 CREATE TRIGGER "app_on_update" BEFORE UPDATE ON "app" FOR EACH ROW EXECUTE FUNCTION "app_on_update"();
+CREATE TABLE IF NOT EXISTS "app_daily_access" (
+  "app_id" bigint NOT NULL,
+  "env" "app_env" NOT NULL,
+  "member_id" bigint NOT NULL,
+  "access_date" date NOT NULL,
+  "last_accessed_at" timestamptz NOT NULL,
+  PRIMARY KEY ("app_id", "env", "access_date", "member_id")
+);
+COMMENT ON TABLE "app_daily_access" IS '앱 일별 접속 기록. (앱, 환경, 회원, KST 날짜)마다 한 행. 인증 서버가 허용한 문서 요청을 5분 간격으로 UPSERT하고, 100일 지난 행은 운영 관리 정리 배치가 지운다';
+COMMENT ON COLUMN "app_daily_access"."app_id" IS '앱 ID';
+COMMENT ON COLUMN "app_daily_access"."env" IS '환경(DEV/PROD)';
+COMMENT ON COLUMN "app_daily_access"."member_id" IS '접속한 회원 ID';
+COMMENT ON COLUMN "app_daily_access"."access_date" IS '접속 날짜(KST)';
+COMMENT ON COLUMN "app_daily_access"."last_accessed_at" IS '그날 마지막 접속 일시. 5분 간격으로 기록해 실제보다 최대 5분 이를 수 있다';
+CREATE INDEX IF NOT EXISTS "ix_app_daily_access_access_date" ON "app_daily_access" ("access_date");
 CREATE TABLE IF NOT EXISTS "app_data_source" (
   "app_id" bigint NOT NULL,
   "data_source_id" bigint NOT NULL,
@@ -268,6 +285,10 @@ ALTER TABLE "app" ADD CONSTRAINT "fk_app_owner" FOREIGN KEY ("owner_id") REFEREN
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app" ADD CONSTRAINT "fk_app_template" FOREIGN KEY ("template_id") REFERENCES "template" ("template_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
+ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
+-- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
 -- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
 ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_ds" FOREIGN KEY ("data_source_id") REFERENCES "data_source" ("data_source_id");
@@ -307,7 +328,6 @@ CREATE TYPE "lifecycle_event_type" AS ENUM (
   'ARCHIVE_STARTED', 'ARCHIVED', 'ARCHIVE_FAILED',
   'RESTORE_STARTED', 'RESTORED', 'RESTORE_FAILED',
   'DISPOSE_STARTED', 'DISPOSED', 'DISPOSE_FAILED');
-CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
 CREATE TYPE "app_health_status" AS ENUM ('STARTING', 'HEALTHY', 'UNHEALTHY', 'UNKNOWN');
 
 CREATE TABLE IF NOT EXISTS "lifecycle_event" (
