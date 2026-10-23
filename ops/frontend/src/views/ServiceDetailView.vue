@@ -1,11 +1,30 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ServiceDetail } from '@/api/service'
-import { getServiceDetail } from '@/api/service'
+import type { AppType, Env, Operation } from '@/api/lifecycle'
+import type {
+  AppStatus,
+  EnvironmentDetail,
+  EnvironmentHealth,
+  Health,
+  LifecycleBox,
+  MetricsPoint,
+  MetricsRange,
+  ServiceDetail,
+  ServiceMetrics,
+  Stage,
+} from '@/api/service'
+import { getServiceDetail, getServiceHealth, getServiceMetrics } from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
 import { stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
-import { formatMonthDay, formatNumber, formatTime } from '@/lib/format'
+import {
+  formatDate,
+  formatHourMinute,
+  formatMonthDay,
+  formatMonthDayTime,
+  formatNumber,
+} from '@/lib/format'
+import { cn } from '@/lib/utils'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -17,29 +36,12 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import KpiItem from '@/components/common/KpiItem.vue'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
-import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
+import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
 
 const props = defineProps<{
   projectId: number
@@ -47,23 +49,169 @@ const props = defineProps<{
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 
-// 담당 현업자 변경과 리소스 한도(OPS-08)의 선택지.
-// 백엔드 API가 아직 없어서 두 대화상자의 확인 버튼은 창만 닫습니다.
-const OWNER_CANDIDATES = ['김철수 · 리테일영업팀', '이영희 · 물류팀', '최지연 · 인사팀']
-const CPU_LIMITS = ['0.5 core (기본)', '1 core', '2 core']
-const MEMORY_LIMITS = ['512MiB (기본)', '1GiB', '2GiB']
-const REPLICAS = ['1 (기본)', '2']
+const TYPE_LABEL: Record<AppType, string> = {
+  STATIC_WEBSITE: '정적 웹',
+  FE_ONLY: '프론트엔드',
+  FE_BE: '프론트엔드 + 백엔드',
+  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
+}
+
+const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
+  DEVELOPING: { label: '개발 중', tone: 'info' },
+  OPERATING: { label: '운영 중', tone: 'success' },
+  STOPPED: { label: '중지', tone: 'neutral' },
+  ARCHIVED: { label: '보관', tone: 'neutral' },
+  DISPOSED: { label: '폐기', tone: 'neutral' },
+}
+
+const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
+  HEALTHY: { label: '정상', tone: 'success' },
+  UNHEALTHY: { label: '장애', tone: 'danger' },
+  STARTING: { label: '기동 중', tone: 'info' },
+  UNKNOWN: { label: '확인 불가', tone: 'warning' },
+  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
+}
+
+const OPERATION_LABEL: Record<Operation, string> = {
+  STOP: '중지',
+  RESTART: '재시작',
+  ARCHIVE: '보관',
+  RESTORE: '복구',
+  DISPOSE: '폐기',
+}
+
+// 정리 박스(기능 명세서 9.1.3). 가동 중(ACTIVE)이면 박스를 그리지 않습니다.
+const STAGE_INFO: Record<
+  Exclude<Stage, 'ACTIVE'>,
+  { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
+> = {
+  INACTIVE: { label: '비활성', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
+  STOPPED: { label: '중지', tone: 'neutral', enteredOn: '중지일', nextStageOn: '보관 예정일' },
+  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '폐기 예정일' },
+  DISPOSED: { label: '폐기', tone: 'neutral', enteredOn: '폐기일', nextStageOn: '백업 삭제일' },
+}
 
 const service = ref<ServiceDetail | null>(null)
-const loaded = ref(false)
-const owner = ref(OWNER_CANDIDATES[0])
-const cpuLimit = ref(CPU_LIMITS[0])
-const memoryLimit = ref(MEMORY_LIMITS[0])
-const replicas = ref(REPLICAS[0])
+const loadError = ref<string | null>(null)
+const healthByEnv = ref<Partial<Record<Env, EnvironmentHealth>>>({})
+const healthError = ref<string | null>(null)
+
+// 헬스체크와 성능 지표는 백엔드가 있는 앱만 합니다(기능 명세서 9.1.4, 9.1.6).
+const hasBackend = computed(
+  () => service.value?.type === 'FE_BE' || service.value?.type === 'FE_BE_DB',
+)
+
+// 앱을 바꾸는 사이 늦게 온 이전 앱의 응답이 화면을 덮지 않게 마지막 요청만 반영합니다.
+let loadSeq = 0
+
+/** 상세(OPS-10)와 헬스(OPS-02)를 함께 불러옵니다. 헬스가 실패해도 상세는 보여 줍니다. */
+async function load() {
+  const seq = ++loadSeq
+  const [detail, health] = await Promise.allSettled([
+    getServiceDetail(props.projectId),
+    getServiceHealth(props.projectId),
+  ])
+  if (seq !== loadSeq) return
+  if (detail.status === 'fulfilled') {
+    service.value = detail.value
+    loadError.value = null
+  } else {
+    service.value = null
+    loadError.value = errorMessage(detail.reason, '서비스를 찾을 수 없습니다.')
+  }
+  if (health.status === 'fulfilled') {
+    healthByEnv.value = Object.fromEntries(health.value.environments.map((env) => [env.env, env]))
+    healthError.value = null
+  } else {
+    healthByEnv.value = {}
+    healthError.value = errorMessage(health.reason, '서비스를 찾을 수 없습니다.')
+  }
+}
+
+function timeText(value: string | null): string {
+  return value ? formatMonthDayTime(value) : '—'
+}
+
+function healthText(env: EnvironmentDetail): string {
+  const label = HEALTH_INFO[env.health].label
+  const health = healthByEnv.value[env.env]
+  if (env.health === 'UNHEALTHY' && health && health.consecutiveFailures > 0) {
+    return `${label} · 연속 실패 ${health.consecutiveFailures}회`
+  }
+  if (env.health === 'STARTING' && health?.startingUntil) {
+    return `${label} · ${formatHourMinute(health.startingUntil)}까지 유예`
+  }
+  return label
+}
+
+const infoItems = computed(() => {
+  const detail = service.value
+  if (!detail) return []
+  return [
+    { label: '도메인', value: detail.domain, mono: true },
+    { label: 'GitLab 저장소', value: detail.repoUrl ?? '—', mono: true },
+    { label: '템플릿', value: detail.template.name, mono: false },
+    {
+      label: '마지막 접속',
+      value: detail.lastAccessedAt ? formatMonthDayTime(detail.lastAccessedAt) : '접속 없음',
+      mono: false,
+    },
+    {
+      label: '사용 기한',
+      value: detail.expiresAt ? formatDate(detail.expiresAt) : '—',
+      mono: false,
+    },
+    { label: '생성일', value: detail.createdAt ? formatDate(detail.createdAt) : '—', mono: false },
+  ]
+})
+
+function daysText(daysLeft: number | null): string {
+  if (daysLeft === null) return ''
+  return daysLeft >= 0 ? ` (D-${daysLeft})` : ` (${-daysLeft}일 지남)`
+}
+
+function backupText(box: LifecycleBox): string {
+  if (box.backupTarget === 'NONE') return '백업 없음'
+  return box.latestBackup ? formatMonthDayTime(box.latestBackup.createdAt) : '—'
+}
+
+const lifecycleRows = computed(() => {
+  const box = service.value?.lifecycle
+  if (!box || box.stage === 'ACTIVE') return []
+  const info = STAGE_INFO[box.stage]
+  const rows = [
+    { label: info.enteredOn, value: box.enteredOn ? formatMonthDay(box.enteredOn) : '—' },
+  ]
+  if (box.stage === 'INACTIVE') {
+    rows.push({
+      label: '현업자 알림',
+      value: box.notifiedOn ? formatMonthDay(box.notifiedOn) : '알림 대기',
+    })
+  }
+  rows.push({
+    label: info.nextStageOn,
+    value: box.nextStageOn ? `${formatMonthDay(box.nextStageOn)}${daysText(box.daysLeft)}` : '—',
+  })
+  if (box.stage !== 'INACTIVE') rows.push({ label: '최근 백업', value: backupText(box) })
+  return rows
+})
+
+const stageInfo = computed(() => {
+  const stage = service.value?.lifecycle.stage
+  return stage && stage !== 'ACTIVE' ? STAGE_INFO[stage] : null
+})
+
+// 실패한 작업은 HTTP 오류가 아니라 lastOperation으로 남습니다(API 명세서 정리 API).
+const lastFailure = computed(() => {
+  const detail = service.value
+  const last = detail?.lastOperation
+  if (!detail || detail.currentOperation || last?.status !== 'FAILED') return null
+  const detailText = last.detail ? ` 원인: ${last.detail}` : ''
+  return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
+})
 
 // 서비스 중지(OPS-06). 사유는 필수이고 500자까지입니다(기능 명세서 9.3.11).
-// TODO(OPS-10): 상세 API가 생기면 버튼을 allowedActions로 그리고(관리자·상태별), 자동 반려 안내는
-// reviewing일 때만 보여 줍니다(api.md §4). 지금은 상세가 표본 데이터라 항상 보여 주고 서버가 403·409로 막습니다.
+// 버튼은 allowedActions에 STOP이 있을 때만 그립니다(api.md §4).
 const REASON_MAX_LENGTH = 500
 const stopOpen = ref(false)
 const stopReason = ref('')
@@ -75,6 +223,7 @@ const notice = ref<{ text: string; failed: boolean } | null>(null)
 const history = useLifecycleEvents(computed(() => props.projectId))
 
 // 202는 "시작됨"이므로, 진행 중이던 작업이 끝나면 처리 이력의 마지막 기록으로 결과를 알립니다(api.md §4).
+// 상태와 할 수 있는 동작이 바뀌었으므로 상세도 다시 불러옵니다.
 watch(history.inProgress, (now, before) => {
   if (!before || now) return
   const latest = history.events.value[0]
@@ -85,6 +234,7 @@ watch(history.inProgress, (now, before) => {
       failed: true,
     }
   }
+  load()
 })
 
 function openStopDialog(open: boolean) {
@@ -119,7 +269,7 @@ async function submitStop() {
       text: '중지를 시작했습니다. 진행 상황은 처리 이력에서 확인하세요.',
       failed: false,
     }
-    await history.reload()
+    await Promise.all([history.reload(), load()])
   } catch (error) {
     const field =
       error instanceof ApiError ? error.fields.find((f) => f.field === 'reason') : undefined
@@ -127,34 +277,158 @@ async function submitStop() {
       stopReasonError.value = field.reason
     } else {
       stopError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
-      // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 이력을 다시 불러옵니다(api.md §3).
-      if (error instanceof ApiError && error.status === 409) await history.reload()
+      // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 다시 불러옵니다(api.md §3).
+      if (error instanceof ApiError && error.status === 409) {
+        await Promise.all([history.reload(), load()])
+      }
     }
   } finally {
     stopping.value = false
   }
 }
 
-const resourceText = computed(() => {
-  if (!service.value) {
-    return ''
+// 성능 지표(OPS-03). 기능 명세서 9.1.6: 합계와 pod별 선, 데이터 없는 구간은 끊고, 상한은 점선입니다.
+const RANGES: MetricsRange[] = ['1h', '24h', '7d']
+const RANGE_LABEL: Record<MetricsRange, string> = { '1h': '1시간', '24h': '24시간', '7d': '7일' }
+type MetricKey = Exclude<keyof MetricsPoint, 'at'>
+const METRIC_CHARTS: { key: MetricKey; label: string; unit: string; digits: number }[] = [
+  { key: 'requestsPerSecond', label: 'TPS', unit: '', digits: 1 },
+  { key: 'avgResponseMs', label: '평균 응답 시간', unit: ' ms', digits: 0 },
+  { key: 'cpuMillicores', label: 'CPU', unit: 'm', digits: 0 },
+  { key: 'memoryMiB', label: '메모리', unit: ' MiB', digits: 0 },
+]
+// 첫 색은 앱 합계, 나머지는 pod별로 돌려 씁니다. 이웃한 pod가 비슷한 색(청록·초록)이 되지 않게 순서를 섞었습니다.
+const TOTAL_COLOR = { stroke: 'stroke-chart-1', swatch: 'bg-chart-1' }
+const POD_COLORS = [
+  { stroke: 'stroke-chart-2', swatch: 'bg-chart-2' },
+  { stroke: 'stroke-chart-4', swatch: 'bg-chart-4' },
+  { stroke: 'stroke-chart-3', swatch: 'bg-chart-3' },
+  { stroke: 'stroke-chart-5', swatch: 'bg-chart-5' },
+]
+const CHART_WIDTH = 300
+const CHART_HEIGHT = 100
+
+const metricsEnv = ref<Env | null>(null)
+const metricsRange = ref<MetricsRange>('24h')
+const metrics = ref<ServiceMetrics | null>(null)
+const metricsError = ref<string | null>(null)
+
+// 고른 환경이 없거나 사라졌으면 첫 환경(PROD가 있으면 PROD)을 고릅니다.
+watch(service, (detail) => {
+  const envs = detail?.environments.map((env) => env.env) ?? []
+  if (metricsEnv.value === null || !envs.includes(metricsEnv.value)) {
+    metricsEnv.value = envs[0] ?? null
   }
-  const limit = service.value.resourceLimit
-  return `CPU ${limit.cpuRequest} / ${limit.cpuLimit} · 메모리 ${limit.memoryRequestMib} / ${limit.memoryLimitMib}MiB · 복제 ${limit.replicas}`
 })
 
-// 가장 큰 값을 막대 높이 100%로 잡습니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
-const maxVisitCount = computed(() =>
-  Math.max(1, ...(service.value?.dailyVisitsLast7Days.map((visit) => visit.count) ?? [])),
-)
+let metricsSeq = 0
+
+async function loadMetrics() {
+  const seq = ++metricsSeq
+  const env = metricsEnv.value
+  if (!hasBackend.value || env === null) {
+    metrics.value = null
+    return
+  }
+  try {
+    const data = await getServiceMetrics(props.projectId, env, metricsRange.value)
+    if (seq !== metricsSeq) return
+    metrics.value = data
+    metricsError.value = null
+  } catch (error) {
+    if (seq !== metricsSeq) return
+    metrics.value = null
+    metricsError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+  }
+}
+
+watch([() => service.value?.projectId, hasBackend, metricsEnv, metricsRange], loadMetrics)
+
+// pod가 하나뿐이면 합계와 같은 선이라 합계만 그립니다.
+const series = computed(() => {
+  const data = metrics.value
+  if (!data) return []
+  const total = { name: '앱 합계', points: data.points, ...TOTAL_COLOR }
+  if (data.pods.length < 2) return [total]
+  const pods = data.pods.map((pod, index) => ({
+    name: pod.pod ?? 'pod',
+    points: pod.points,
+    ...(POD_COLORS[index % POD_COLORS.length] ?? TOTAL_COLOR),
+  }))
+  return [total, ...pods]
+})
+
+function formatMetric(value: number, digits: number, unit: string): string {
+  return `${formatNumber(Number(value.toFixed(digits)))}${unit}`
+}
+
+/** 값이 없는 점에서 선을 끊습니다. 앞뒤가 빈 점 하나는 길이 0인 선이라 둥근 끝으로 점처럼 보입니다. */
+function linePath(values: (number | null)[], top: number): string {
+  const step = values.length > 1 ? CHART_WIDTH / (values.length - 1) : 0
+  const parts: string[] = []
+  let drawing = false
+  values.forEach((value, index) => {
+    if (value === null) {
+      drawing = false
+      return
+    }
+    const x = (index * step).toFixed(1)
+    const y = (CHART_HEIGHT - (value / top) * CHART_HEIGHT).toFixed(1)
+    parts.push(drawing ? `L${x} ${y}` : `M${x} ${y} L${x} ${y}`)
+    drawing = true
+  })
+  return parts.join(' ')
+}
+
+const charts = computed(() => {
+  const data = metrics.value
+  if (!data) return []
+  return METRIC_CHARTS.map(({ key, label, unit, digits }) => {
+    const lines = series.value.map((line) => ({
+      ...line,
+      values: line.points.map((point) => point[key]),
+    }))
+    // 상한은 pod 하나 기준이라 CPU·메모리에만 있습니다(기능 명세서 9.1.6).
+    const limit =
+      key === 'cpuMillicores' || key === 'memoryMiB' ? (data.limits?.[key] ?? null) : null
+    const values = lines.flatMap((line) => line.values).filter((value) => value !== null)
+    const peak = Math.max(limit ?? 0, ...values)
+    // 가장 큰 값이 그래프 위 끝에 붙지 않게 10% 여유를 둡니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
+    const top = peak > 0 ? peak * 1.1 : 1
+    const latest = data.points.map((point) => point[key]).filter((value) => value !== null)
+    const current = latest[latest.length - 1]
+    return {
+      key,
+      label,
+      empty: values.length === 0,
+      current: current === undefined ? '—' : formatMetric(current, digits, unit),
+      peak: formatMetric(peak, digits, unit),
+      limitY: limit === null ? null : CHART_HEIGHT - (limit / top) * CHART_HEIGHT,
+      lines: lines.map((line) => ({
+        name: line.name,
+        stroke: line.stroke,
+        d: linePath(line.values, top),
+      })),
+    }
+  })
+})
+
+const timeRange = computed(() => {
+  const points = metrics.value?.points ?? []
+  const first = points[0]
+  const last = points[points.length - 1]
+  return first && last
+    ? { from: formatMonthDayTime(first.at), to: formatMonthDayTime(last.at) }
+    : null
+})
 
 watch(
   () => props.projectId,
-  async (projectId) => {
-    loaded.value = false
+  () => {
+    service.value = null
+    loadError.value = null
     notice.value = null
-    service.value = await getServiceDetail(projectId)
-    loaded.value = true
+    load()
   },
   { immediate: true },
 )
@@ -164,99 +438,34 @@ watch(
   <template v-if="service">
     <PageHeader :title="service.name" :breadcrumbs="BREADCRUMBS">
       <template #description>
-        <span class="text-xs text-muted-foreground">
-          {{ service.department }} · {{ service.ownerName }} · {{ service.version }} ·
-          <span class="font-mono">{{ service.domain }}</span>
-        </span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-caption text-muted-foreground">{{ TYPE_LABEL[service.type] }}</span>
+          <StatusBadge :tone="STATUS_INFO[service.status].tone">
+            {{ STATUS_INFO[service.status].label }}
+          </StatusBadge>
+          <StatusBadge v-if="service.reviewing" tone="warning">심사 중</StatusBadge>
+          <StatusBadge v-if="service.lifecycle.stage === 'INACTIVE'" tone="warning">
+            비활성
+          </StatusBadge>
+          <StatusBadge v-if="service.currentOperation" tone="info">
+            {{ OPERATION_LABEL[service.currentOperation.operation] }} 진행 중
+          </StatusBadge>
+        </div>
       </template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-2">
-          <Dialog>
-            <DialogTrigger as-child>
-              <Button variant="secondary" size="lg">담당 현업자 변경</Button>
-            </DialogTrigger>
-            <DialogContent class="gap-5 sm:max-w-[500px]">
-              <DialogHeader>
-                <DialogTitle class="text-lg font-bold">담당 현업자 변경</DialogTitle>
-              </DialogHeader>
-              <div class="flex flex-col gap-1.5">
-                <label for="owner" class="font-medium">새 담당 현업자</label>
-                <Select v-model="owner">
-                  <SelectTrigger id="owner" class="h-11 w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem
-                      v-for="candidate in OWNER_CANDIDATES"
-                      :key="candidate"
-                      :value="candidate"
-                    >
-                      {{ candidate }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <DialogFooter>
-                <DialogClose as-child><Button variant="secondary">취소</Button></DialogClose>
-                <DialogClose as-child><Button>변경</Button></DialogClose>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <Dialog>
-            <DialogTrigger as-child>
-              <Button variant="secondary" size="lg">리소스 한도</Button>
-            </DialogTrigger>
-            <DialogContent class="gap-5 sm:max-w-[500px]">
-              <DialogHeader>
-                <DialogTitle class="text-lg font-bold">리소스 한도</DialogTitle>
-              </DialogHeader>
-              <div class="flex flex-col gap-1.5">
-                <label for="cpu-limit" class="font-medium">CPU 상한</label>
-                <Select v-model="cpuLimit">
-                  <SelectTrigger id="cpu-limit" class="h-11 w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="option in CPU_LIMITS" :key="option" :value="option">
-                      {{ option }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div class="flex flex-col gap-1.5">
-                <label for="memory-limit" class="font-medium">메모리 상한</label>
-                <Select v-model="memoryLimit">
-                  <SelectTrigger id="memory-limit" class="h-11 w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="option in MEMORY_LIMITS" :key="option" :value="option">
-                      {{ option }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div class="flex flex-col gap-1.5">
-                <label for="replicas" class="font-medium">복제 수</label>
-                <Select v-model="replicas">
-                  <SelectTrigger id="replicas" class="h-11 w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="option in REPLICAS" :key="option" :value="option">
-                      {{ option }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <DialogFooter>
-                <DialogClose as-child><Button variant="secondary">취소</Button></DialogClose>
-                <DialogClose as-child><Button>저장</Button></DialogClose>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <AlertDialog :open="stopOpen" @update:open="openStopDialog">
+          <AlertDialog
+            v-if="service.allowedActions.includes('STOP')"
+            :open="stopOpen"
+            @update:open="openStopDialog"
+          >
             <AlertDialogTrigger as-child>
               <Button
                 variant="destructive"
                 size="lg"
-                :disabled="history.inProgress.value || stopping"
+                :disabled="
+                  history.inProgress.value || stopping || service.currentOperation !== null
+                "
               >
                 서비스 중지
               </Button>
@@ -266,8 +475,8 @@ watch(
                 <AlertDialogTitle class="text-lg font-bold">서비스 중지</AlertDialogTitle>
                 <AlertDialogDescription>
                   {{ service.name }}을(를) 중지합니다. 주소를 중지 안내 화면으로 바꾸고, 앱 타입에
-                  따라 데이터를 백업한 뒤 실행을 멈춥니다. 진행 중인 공개 심사가 있으면 자동
-                  반려됩니다.
+                  따라 데이터를 백업한 뒤 실행을 멈춥니다.
+                  <span v-if="service.reviewing">진행 중인 공개 심사는 자동 반려됩니다.</span>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div class="flex flex-col gap-1.5">
@@ -314,61 +523,195 @@ watch(
     >
       {{ notice.text }}
     </p>
+    <p
+      v-if="lastFailure"
+      class="rounded-lg bg-danger-soft px-4 py-3 text-danger-soft-foreground"
+      role="status"
+    >
+      {{ lastFailure }}
+    </p>
 
-    <KpiStrip>
-      <KpiItem
-        label="상태"
-        :value="service.health === 'UNHEALTHY' ? '장애' : '정상'"
-        :value-class="service.health === 'UNHEALTHY' ? 'text-danger' : 'text-success'"
-      />
-      <KpiItem label="CPU" :value="String(service.cpuPercent)" unit="%" />
-      <KpiItem label="메모리" :value="String(service.memoryPercent)" unit="%" />
-      <KpiItem label="사용자 수 · 7일" :value="formatNumber(service.weeklyUsers)" unit="명" />
-    </KpiStrip>
-
-    <div class="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <SectionCard title="일일 접속 · 최근 7일">
-        <div class="flex h-[180px] items-end gap-3 pt-2" role="img" aria-label="최근 7일 일일 접속">
-          <div
-            v-for="visit in service.dailyVisitsLast7Days"
-            :key="visit.date"
-            class="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
-          >
-            <em class="text-xs leading-[18px] font-medium not-italic tabular-nums">
-              {{ formatNumber(visit.count) }}
-            </em>
-            <i
-              class="block w-full max-w-12 rounded-t bg-primary"
-              :style="{ height: `${(visit.count / maxVisitCount) * 100}%` }"
-            />
-            <span class="text-xs leading-[18px] text-muted-foreground">
-              {{ formatMonthDay(visit.date) }}
-            </span>
-          </div>
+    <SectionCard>
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+        <div class="flex flex-col gap-0.5">
+          <dt class="text-caption text-muted-foreground">담당자</dt>
+          <dd class="flex items-center gap-1.5">
+            {{ service.owner.name }} · {{ service.owner.employeeNo }}
+            <StatusBadge v-if="service.owner.retired" tone="neutral">퇴사</StatusBadge>
+          </dd>
         </div>
-      </SectionCard>
+        <div v-for="item in infoItems" :key="item.label" class="flex flex-col gap-0.5">
+          <dt class="text-caption text-muted-foreground">{{ item.label }}</dt>
+          <dd :class="cn('break-all', item.mono && 'font-mono text-caption')">{{ item.value }}</dd>
+        </div>
+      </dl>
+    </SectionCard>
 
-      <SectionCard title="최근 오류">
+    <div v-if="service.environments.length > 0" class="grid gap-4 md:grid-cols-2">
+      <SectionCard v-for="env in service.environments" :key="env.env" :title="env.env">
         <template #actions>
-          <StatusBadge :tone="service.errorCount24h > 0 ? 'danger' : 'neutral'">
-            5xx {{ formatNumber(service.errorCount24h) }}건 · 24h
-          </StatusBadge>
+          <StatusBadge :tone="HEALTH_INFO[env.health].tone">{{ healthText(env) }}</StatusBadge>
         </template>
-        <div
-          class="overflow-x-auto rounded-lg bg-code px-4 py-3 font-mono text-xs leading-[18px] text-code-foreground"
-        >
-          <div v-for="error in service.recentErrors" :key="error.occurredAt">
-            <span class="mr-3 text-code-muted">{{ formatTime(error.occurredAt) }}</span>
-            <span class="text-code-error">{{ error.status }}</span>
-            {{ error.message }}
-          </div>
-        </div>
-        <dl class="grid grid-cols-[max-content_minmax(0,1fr)]">
-          <dt class="pr-6 text-muted-foreground">리소스</dt>
-          <dd class="font-mono text-xs leading-[22px]">{{ resourceText }}</dd>
+        <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
+          <dt class="text-muted-foreground">산출물</dt>
+          <dd class="font-mono text-caption break-all">{{ env.artifact }}</dd>
+          <template v-if="hasBackend">
+            <dt class="text-muted-foreground">마지막 정상</dt>
+            <dd class="tabular-nums">{{ timeText(env.lastHealthyAt) }}</dd>
+            <dt class="text-muted-foreground">마지막 검사</dt>
+            <dd class="tabular-nums">
+              {{ timeText(healthByEnv[env.env]?.lastCheckedAt ?? null) }}
+            </dd>
+          </template>
+          <dt class="text-muted-foreground">주소</dt>
+          <dd class="break-all">
+            <a
+              :href="env.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-primary hover:underline"
+            >
+              {{ env.url }}
+            </a>
+          </dd>
+          <dt class="text-muted-foreground">마지막 배포</dt>
+          <dd class="tabular-nums">{{ timeText(env.lastDeployedAt) }}</dd>
         </dl>
       </SectionCard>
     </div>
+    <p v-else class="text-muted-foreground">배포된 환경이 없습니다.</p>
+    <p v-if="healthError" class="text-caption text-danger" role="alert">
+      헬스 정보를 불러오지 못했습니다. {{ healthError }}
+    </p>
+
+    <SectionCard v-if="stageInfo" title="정리 상태">
+      <template #actions>
+        <StatusBadge :tone="stageInfo.tone">{{ stageInfo.label }}</StatusBadge>
+      </template>
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+        <div v-for="row in lifecycleRows" :key="row.label" class="flex flex-col gap-0.5">
+          <dt class="text-caption text-muted-foreground">{{ row.label }}</dt>
+          <dd class="tabular-nums">{{ row.value }}</dd>
+        </div>
+      </dl>
+      <p v-if="service.lifecycle.autoStopHalted" class="text-caption text-muted-foreground">
+        자동 정리 중단 중이라 현업자 알림과 자동 중지를 건너뜁니다.
+      </p>
+    </SectionCard>
+
+    <SectionCard>
+      <Tabs :key="service.projectId" :default-value="hasBackend ? 'resource' : 'errors'">
+        <TabsList>
+          <TabsTrigger v-if="hasBackend" value="resource">리소스</TabsTrigger>
+          <TabsTrigger value="errors">오류</TabsTrigger>
+          <TabsTrigger value="usage">활용도</TabsTrigger>
+        </TabsList>
+
+        <TabsContent v-if="hasBackend" value="resource" class="flex flex-col gap-4 pt-2 text-body">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex gap-1.5" role="group" aria-label="환경">
+              <Button
+                v-for="env in service.environments"
+                :key="env.env"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="metricsEnv === env.env"
+                :class="metricsEnv === env.env && 'ring-2 ring-brand'"
+                @click="metricsEnv = env.env"
+              >
+                {{ env.env }}
+              </Button>
+            </div>
+            <div class="flex gap-1.5" role="group" aria-label="기간">
+              <Button
+                v-for="range in RANGES"
+                :key="range"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="metricsRange === range"
+                :class="metricsRange === range && 'ring-2 ring-brand'"
+                @click="metricsRange = range"
+              >
+                {{ RANGE_LABEL[range] }}
+              </Button>
+            </div>
+          </div>
+
+          <p v-if="metricsError" class="text-danger" role="alert">{{ metricsError }}</p>
+          <template v-else-if="metrics">
+            <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
+              <li v-for="line in series" :key="line.name" class="flex items-center gap-1.5">
+                <span :class="cn('h-0.5 w-4', line.swatch)" aria-hidden="true" />
+                {{ line.name }}
+              </li>
+            </ul>
+            <div class="grid gap-4 md:grid-cols-2">
+              <figure
+                v-for="chart in charts"
+                :key="chart.key"
+                class="flex flex-col gap-2 rounded-lg border p-4"
+              >
+                <figcaption class="flex items-baseline justify-between">
+                  <span class="text-caption text-muted-foreground">{{ chart.label }}</span>
+                  <span class="font-bold tabular-nums">{{ chart.current }}</span>
+                </figcaption>
+                <p
+                  v-if="chart.empty"
+                  class="flex h-28 items-center justify-center text-caption text-muted-foreground"
+                >
+                  이 기간에 수집된 지표가 없습니다.
+                </p>
+                <svg
+                  v-else
+                  :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                  preserveAspectRatio="none"
+                  class="h-28 w-full overflow-visible"
+                  role="img"
+                  :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 최대 ${chart.peak}`"
+                >
+                  <line
+                    v-if="chart.limitY !== null"
+                    x1="0"
+                    :x2="CHART_WIDTH"
+                    :y1="chart.limitY"
+                    :y2="chart.limitY"
+                    class="stroke-danger"
+                    stroke-dasharray="4 4"
+                    vector-effect="non-scaling-stroke"
+                  />
+                  <path
+                    v-for="line in chart.lines"
+                    :key="line.name"
+                    :d="line.d"
+                    fill="none"
+                    :class="line.stroke"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+                <div
+                  v-if="timeRange"
+                  class="flex justify-between text-caption text-muted-foreground tabular-nums"
+                >
+                  <span>{{ timeRange.from }}</span>
+                  <span>최대 {{ chart.peak }}</span>
+                  <span>{{ timeRange.to }}</span>
+                </div>
+              </figure>
+            </div>
+          </template>
+        </TabsContent>
+
+        <TabsContent value="errors" class="pt-2 text-body text-muted-foreground">
+          준비 중인 기능입니다. 오류 조회(OPS-04)가 생기면 5xx 추이와 최근 오류 로그를 보여 줍니다.
+        </TabsContent>
+        <TabsContent value="usage" class="pt-2 text-body text-muted-foreground">
+          준비 중인 기능입니다. 활용도 조회(OPS-05)가 생기면 일별 접속과 사용자 수를 보여 줍니다.
+        </TabsContent>
+      </Tabs>
+    </SectionCard>
 
     <SectionCard title="처리 이력">
       <template v-if="history.inProgress.value" #actions>
@@ -382,5 +725,5 @@ watch(
     </SectionCard>
   </template>
 
-  <p v-else-if="loaded" class="text-muted-foreground">서비스를 찾을 수 없습니다.</p>
+  <p v-else-if="loadError" class="text-danger" role="alert">{{ loadError }}</p>
 </template>

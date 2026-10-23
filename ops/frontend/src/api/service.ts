@@ -1,8 +1,15 @@
 // 운영 관리 관측 API(OPS-*). 운영 관리 API 명세서가 기준입니다.
-// 운영 현황(OPS-09·01)은 실제 API를 부릅니다. 서비스 상세(OPS-10·02~05)는 아직 디자인 프로토타입의 표본 데이터이고,
-// 상세 화면을 연결할 때(S15P31A406-186) 함수 본문을 HTTP 호출로 바꿉니다.
+// 오류(OPS-04)와 활용도(OPS-05)는 백엔드 API가 생기면 추가합니다.
 import { request } from '@/api/client'
-import type { AppType, CurrentOperation, Env, Owner, PageResult } from '@/api/lifecycle'
+import type {
+  AppType,
+  CurrentOperation,
+  Env,
+  FailedStep,
+  Operation,
+  Owner,
+  PageResult,
+} from '@/api/lifecycle'
 
 /** 저장 상태(API 명세서 `AppStatus`) */
 export type AppStatus = 'DEVELOPING' | 'OPERATING' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
@@ -98,157 +105,137 @@ export async function getServiceList(
   return { items: body.data, page: body.page, totalCount: body.totalCount }
 }
 
-// 아래는 서비스 상세 화면이 아직 쓰는 표본 데이터입니다.
+/** 정리 단계(API 명세서 `Stage`). `ACTIVE`·`INACTIVE`는 가동 상태에서 계산합니다. */
+export type Stage = 'ACTIVE' | 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 
-/** 헬스체크 판정. 3회 연속 실패하면 UNHEALTHY입니다. */
-export type HealthStatus = 'HEALTHY' | 'UNHEALTHY'
+/** 백업 대상(기능 명세서 9.3.5). `NONE`이면 백업이 없습니다. */
+export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB'
 
-export interface ServiceSummary {
+/** 요청한 사람이 지금 할 수 있는 동작. 승인자는 항상 빈 배열입니다. */
+export type AppAction = 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'EXTEND' | 'CHANGE_OWNER'
+
+/** OPS-10 상세의 환경 패널 하나 */
+export interface EnvironmentDetail {
+  env: Env
+  /** 배포 산출물(컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트) */
+  artifact: string
+  health: Health
+  lastHealthyAt: string | null
+  url: string
+  /** 배포 플랫폼 연동 전(미결 15)에는 항상 null */
+  lastDeployedAt: string | null
+}
+
+/** OPS-10 상세의 정리 박스 */
+export interface LifecycleBox {
+  stage: Stage
+  /** 단계 진입일(비활성이면 감지일) */
+  enteredOn: string | null
+  /** 응답 기한 / 보관 예정일 / 폐기 예정일 / 백업 삭제일. 가동 중이거나 알림 전이면 null */
+  nextStageOn: string | null
+  daysLeft: number | null
+  notifiedOn: string | null
+  respondUntil: string | null
+  backupTarget: BackupTarget
+  latestBackup: { key: string; createdAt: string } | null
+  autoStopHalted: boolean
+}
+
+/** 가장 최근에 끝난 작업. 실패했으면 failedStep에 단계, detail에 원인이 있습니다. */
+export interface LastOperation {
+  operation: Operation
+  status: 'SUCCEEDED' | 'FAILED'
+  failedStep: FailedStep | null
+  detail: string | null
+  finishedAt: string
+}
+
+/** OPS-10 앱 상세 */
+export interface ServiceDetail {
   projectId: number
   name: string
-  department: string
-  ownerName: string
-  health: HealthStatus
-  cpuPercent: number
-  memoryPercent: number
-  errorCount24h: number
-  dailyVisits: number
-  lastAccessedAt: string | null
-}
-
-export interface DailyVisit {
-  date: string
-  count: number
-}
-
-export interface ServiceError {
-  occurredAt: string
-  status: number
-  message: string
-}
-
-export interface ResourceLimit {
-  cpuRequest: number
-  cpuLimit: number
-  memoryRequestMib: number
-  memoryLimitMib: number
-  replicas: number
-}
-
-export interface ServiceDetail extends ServiceSummary {
-  version: string
+  type: AppType
+  status: AppStatus
+  reviewing: boolean
+  owner: Owner
   domain: string
-  weeklyUsers: number
-  dailyVisitsLast7Days: DailyVisit[]
-  recentErrors: ServiceError[]
-  resourceLimit: ResourceLimit
+  repoUrl: string | null
+  template: { templateId: number; name: string }
+  lastAccessedAt: string | null
+  expiresAt: string | null
+  createdAt: string | null
+  /** 배포가 있는 환경만, PROD·DEV 순서 */
+  environments: EnvironmentDetail[]
+  lifecycle: LifecycleBox
+  currentOperation: CurrentOperation | null
+  lastOperation: LastOperation | null
+  allowedActions: AppAction[]
 }
 
-const DEFAULT_LIMIT: ResourceLimit = {
-  cpuRequest: 0.25,
-  cpuLimit: 0.5,
-  memoryRequestMib: 256,
-  memoryLimitMib: 512,
-  replicas: 1,
+/** OPS-02 환경 하나의 헬스 */
+export interface EnvironmentHealth {
+  env: Env
+  health: Health
+  consecutiveFailures: number
+  lastCheckedAt: string | null
+  lastHealthyAt: string | null
+  changedAt: string | null
+  /** 기동 중일 때 기동 유예(5분)가 끝나는 시각 */
+  startingUntil: string | null
 }
 
-// 상세 화면에만 쓰는 표본 값 (버전, 서비스 주소)
-const RELEASES: Record<number, { version: string; domain: string }> = {
-  1: { version: 'v3.2.1', domain: 'data-api.gscode.co.kr' },
-  2: { version: 'v1.2.3', domain: 'ai-portal.gscode.co.kr' },
-  3: { version: 'v1.4.2', domain: 'lube-sales.gscode.co.kr' },
-  4: { version: 'v1.0.0', domain: 'weekly-report.gscode.co.kr' },
+/** OPS-02 헬스 조회 */
+export interface ServiceHealth {
+  projectId: number
+  type: AppType
+  appHealth: Health
+  environments: EnvironmentHealth[]
 }
 
-const SERVICES: ServiceSummary[] = [
-  {
-    projectId: 1,
-    name: '데이터 API',
-    department: '법인영업팀',
-    ownerName: '박민수',
-    health: 'UNHEALTHY',
-    cpuPercent: 91,
-    memoryPercent: 77,
-    errorCount24h: 1356,
-    dailyVisits: 402,
-    lastAccessedAt: '2026-10-13T11:19:00+09:00',
-  },
-  {
-    projectId: 2,
-    name: 'AI 포털',
-    department: '영업기획팀',
-    ownerName: '홍길동',
-    health: 'HEALTHY',
-    cpuPercent: 38,
-    memoryPercent: 54,
-    errorCount24h: 3,
-    dailyVisits: 1245,
-    lastAccessedAt: '2026-10-13T11:02:00+09:00',
-  },
-  {
-    projectId: 3,
-    name: '윤활유 판매 실적 보드',
-    department: '윤활유사업팀',
-    ownerName: '이영희',
-    health: 'HEALTHY',
-    cpuPercent: 21,
-    memoryPercent: 40,
-    errorCount24h: 0,
-    dailyVisits: 312,
-    lastAccessedAt: '2026-10-13T10:48:00+09:00',
-  },
-  {
-    projectId: 4,
-    name: '주간 실적 보고',
-    department: '영업기획팀',
-    ownerName: '홍길동',
-    health: 'HEALTHY',
-    cpuPercent: 2,
-    memoryPercent: 18,
-    errorCount24h: 0,
-    dailyVisits: 0,
-    lastAccessedAt: '2026-09-13T17:30:00+09:00',
-  },
-]
+/** OPS-03 조회 범위. 점 간격은 1분·5분·30분입니다. */
+export type MetricsRange = '1h' | '24h' | '7d'
 
-/** OPS-02~05 서비스 상세 (상태, 리소스, 오류, 활용도). 없는 서비스면 null입니다. */
-export async function getServiceDetail(projectId: number): Promise<ServiceDetail | null> {
-  const summary = SERVICES.find((service) => service.projectId === projectId)
-  const release = RELEASES[projectId]
-  if (!summary || !release) {
-    return null
-  }
+/** 한 시각의 성능 지표. 데이터가 없는 구간은 null입니다. */
+export interface MetricsPoint {
+  at: string
+  requestsPerSecond: number | null
+  avgResponseMs: number | null
+  cpuMillicores: number | null
+  memoryMiB: number | null
+}
 
-  return {
-    ...summary,
-    ...release,
-    weeklyUsers: 402,
-    dailyVisitsLast7Days: [
-      { date: '2026-10-07', count: 380 },
-      { date: '2026-10-08', count: 402 },
-      { date: '2026-10-09', count: 395 },
-      { date: '2026-10-10', count: 410 },
-      { date: '2026-10-11', count: 120 },
-      { date: '2026-10-12', count: 98 },
-      { date: '2026-10-13', count: 402 },
-    ],
-    recentErrors: [
-      {
-        occurredAt: '2026-10-13T11:19:52+09:00',
-        status: 503,
-        message: 'GET /api/v1/sales upstream timeout',
-      },
-      {
-        occurredAt: '2026-10-13T11:19:48+09:00',
-        status: 500,
-        message: 'GET /api/v1/sales NullPointerException',
-      },
-      {
-        occurredAt: '2026-10-13T11:19:31+09:00',
-        status: 503,
-        message: 'GET /health 3회 연속 실패',
-      },
-    ],
-    resourceLimit: { ...DEFAULT_LIMIT },
-  }
+/** OPS-03 성능 지표. points는 pod 값을 더한 앱 합계이고, pods의 점은 points와 같은 시각입니다. */
+export interface ServiceMetrics {
+  env: Env
+  range: MetricsRange
+  /** pod 하나의 상한. 배포 플랫폼 연동 전에는 null */
+  limits: { cpuMillicores: number; memoryMiB: number } | null
+  points: MetricsPoint[]
+  /** pod 이름 순. 지표에 pod 태그가 없으면 pod가 null인 항목 하나 */
+  pods: { pod: string | null; points: MetricsPoint[] }[]
+}
+
+/** OPS-10 앱 상세 */
+export async function getServiceDetail(projectId: number): Promise<ServiceDetail> {
+  const body = await request<{ data: ServiceDetail }>(`/api/v1/admin/services/${projectId}`)
+  return body.data
+}
+
+/** OPS-02 헬스 조회 */
+export async function getServiceHealth(projectId: number): Promise<ServiceHealth> {
+  const body = await request<{ data: ServiceHealth }>(`/api/v1/services/${projectId}/health`)
+  return body.data
+}
+
+/** OPS-03 성능 지표. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 부릅니다. */
+export async function getServiceMetrics(
+  projectId: number,
+  env: Env,
+  range: MetricsRange,
+): Promise<ServiceMetrics> {
+  const params = new URLSearchParams({ env, range })
+  const body = await request<{ data: ServiceMetrics }>(
+    `/api/v1/services/${projectId}/metrics?${params}`,
+  )
+  return body.data
 }

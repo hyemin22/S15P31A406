@@ -6,7 +6,7 @@ import App from '../App.vue'
 import router from '../router'
 import type * as serviceApi from '@/api/service'
 
-// 운영 현황은 실제 API를 부르므로 응답을 바꿔 둡니다. 서비스 상세는 아직 표본 데이터를 그대로 씁니다.
+// 운영 현황과 서비스 상세는 실제 API를 부르므로 응답을 바꿔 둡니다.
 vi.mock('@/api/service', async (importOriginal) => ({
   ...(await importOriginal<typeof serviceApi>()),
   getOverviewSummary: vi.fn<typeof serviceApi.getOverviewSummary>(async () => ({
@@ -22,6 +22,57 @@ vi.mock('@/api/service', async (importOriginal) => ({
     items: [],
     page: 1,
     totalCount: 0,
+  })),
+  getServiceDetail: vi.fn<typeof serviceApi.getServiceDetail>(async () => ({
+    projectId: 1,
+    name: '데이터 API',
+    type: 'FE_BE',
+    status: 'OPERATING',
+    reviewing: false,
+    owner: { memberId: 7, name: '박민수', employeeNo: 'A12345', department: null, retired: false },
+    domain: 'data-api',
+    repoUrl: null,
+    template: { templateId: 2, name: 'fullstack' },
+    lastAccessedAt: null,
+    expiresAt: null,
+    createdAt: null,
+    environments: [
+      {
+        env: 'PROD',
+        artifact: 'data-api:v1',
+        health: 'UNHEALTHY',
+        lastHealthyAt: null,
+        url: 'https://data-api.gscode.co.kr',
+        lastDeployedAt: null,
+      },
+    ],
+    lifecycle: {
+      stage: 'ACTIVE',
+      enteredOn: null,
+      nextStageOn: null,
+      daysLeft: null,
+      notifiedOn: null,
+      respondUntil: null,
+      backupTarget: 'SHARED_DB_TABLES',
+      latestBackup: null,
+      autoStopHalted: false,
+    },
+    currentOperation: null,
+    lastOperation: null,
+    allowedActions: [],
+  })),
+  getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(async () => ({
+    projectId: 1,
+    type: 'FE_BE',
+    appHealth: 'UNHEALTHY',
+    environments: [],
+  })),
+  getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(async () => ({
+    env: 'PROD',
+    range: '24h',
+    limits: null,
+    points: [],
+    pods: [],
   })),
 }))
 
