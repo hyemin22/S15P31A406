@@ -82,6 +82,7 @@ class NotificationTests {
             assertEquals(setOf(owner.id, admin.id), notificationRepository.findAll().map { it.recipient.id }.toSet())
             assertEquals(1, fakeChannel.sent.size)
             assertEquals(listOf("담당자", "관리자"), fakeChannel.sent.single().recipientNames)
+            assertEquals(listOf("m1001@example.com", "m9001@example.com"), fakeChannel.sent.single().recipientEmails)
         }
 
         @Test
@@ -225,6 +226,7 @@ class NotificationTests {
                     jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
                     jsonPath("$.data.channels[0].status") { value("SENT") }
                     jsonPath("$.data.channels[?(@.channel == 'TEAMS')].status") { value("DISABLED") }
+                    jsonPath("$.data.channels[?(@.channel == 'OUTLOOK')].status") { value("DISABLED") }
                     jsonPath("$.data.channels[?(@.channel == 'FAKE')].status") { value("SENT") }
                 }
             assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
@@ -242,6 +244,46 @@ class NotificationTests {
                     jsonPath("$.data.channels[?(@.channel == 'FAKE')].detail") { value("IllegalStateException") }
                 }
             assertEquals(1, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `NOTI-04에 채널을 주면 플랫폼 알림 없이 그 채널만 부른다`() {
+            mockMvc
+                .post("/api/v1/admin/notifications/test?channel=OUTLOOK") { header(HEADER, requireNotNull(admin.id)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.notificationId") { value(null) }
+                    jsonPath("$.data.channels.length()") { value(1) }
+                    jsonPath("$.data.channels[0].channel") { value("OUTLOOK") }
+                    jsonPath("$.data.channels[0].status") { value("DISABLED") }
+                }
+            assertEquals(0, notificationRepository.count())
+            assertEquals(0, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `NOTI-04에 PLATFORM을 주면 플랫폼 알림만 남기고 외부 채널은 부르지 않는다`() {
+            mockMvc
+                .post("/api/v1/admin/notifications/test?channel=PLATFORM") { header(HEADER, requireNotNull(admin.id)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.notificationId") { isNumber() }
+                    jsonPath("$.data.channels.length()") { value(1) }
+                    jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
+                    jsonPath("$.data.channels[0].status") { value("SENT") }
+                }
+            assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
+            assertEquals(0, fakeChannel.attempts)
+        }
+
+        @Test
+        fun `NOTI-04의 채널 값이 잘못되면 400이다`() {
+            mockMvc
+                .post("/api/v1/admin/notifications/test?channel=SLACK") { header(HEADER, requireNotNull(admin.id)) }
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                }
         }
 
         @Test

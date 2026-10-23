@@ -1,12 +1,6 @@
 package kr.co.gscode.management.notification.channel
 
-import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
-import org.springframework.web.client.RestClient
-import java.net.URI
-import java.net.http.HttpClient
-import java.time.Duration
 
 /**
  * Teams 워크플로(Power Automate) webhook으로 운영 채널에 Adaptive Card를 게시합니다.
@@ -18,31 +12,12 @@ class TeamsWorkflowChannel(
 ) : ExternalNotificationChannel {
     override val name = "TEAMS"
 
+    private val webhook = WorkflowWebhook(properties.teams.webhookUrl)
+
     override val enabled: Boolean
-        get() = webhookUrl.isNotEmpty()
+        get() = webhook.configured
 
-    private val webhookUrl = properties.teams.webhookUrl.trim()
-
-    private val restClient =
-        RestClient
-            .builder()
-            .requestFactory(
-                JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build()).apply {
-                    setReadTimeout(READ_TIMEOUT)
-                },
-            ).build()
-
-    override fun send(message: ExternalMessage) {
-        check(enabled) { "Teams webhook URL이 설정되지 않았습니다." }
-        restClient
-            .post()
-            // URL의 서명(`sig`)과 인코딩된 경로(`%2F`)를 그대로 보내야 하므로 템플릿으로 다시 인코딩하지 않습니다.
-            .uri(URI.create(webhookUrl))
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(card(message))
-            .retrieve()
-            .toBodilessEntity()
-    }
+    override fun send(message: ExternalMessage) = webhook.post(card(message))
 
     /** 워크플로 webhook이 받는 메시지 형식입니다. 본문은 Adaptive Card 하나입니다. */
     internal fun card(message: ExternalMessage): Map<String, Any?> {
@@ -55,7 +30,7 @@ class TeamsWorkflowChannel(
                     add(mapOf("type" to "TextBlock", "text" to "받는 사람: $names", "isSubtle" to true, "size" to "Small", "wrap" to true))
                 }
             }
-        val link = linkOf(message.url)
+        val link = properties.absoluteLink(message.url)
         val content =
             buildMap {
                 put("\$schema", "http://adaptivecards.io/schemas/adaptive-card.json")
@@ -71,16 +46,7 @@ class TeamsWorkflowChannel(
         )
     }
 
-    private fun linkOf(url: String?): String? {
-        if (url.isNullOrBlank()) return null
-        if (url.startsWith("http://") || url.startsWith("https://")) return url
-        val base = properties.webBaseUrl.trimEnd('/')
-        return if (base.isEmpty()) null else base + url
-    }
-
     private companion object {
-        val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(5)
-        val READ_TIMEOUT: Duration = Duration.ofSeconds(10)
         const val CARD_VERSION = "1.4"
     }
 }
