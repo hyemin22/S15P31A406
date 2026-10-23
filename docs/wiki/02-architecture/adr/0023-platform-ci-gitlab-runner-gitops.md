@@ -37,7 +37,7 @@
 ## 영향
 
 - Runner는 호스트 Docker 소켓을 job 컨테이너에 넘기고(Testcontainers, 이미지 빌드), job 컨테이너는 호스트 네트워크를 씁니다. 사실상 서버의 root 권한이므로 **이 Runner는 플랫폼 저장소 전용**으로 두고, 포크·외부 MR의 파이프라인은 돌리지 않습니다.
-- Runner를 만들고 인증 토큰을 Vault에 넣는 일, ECR Push 키와 배포 정의 저장소 쓰기 토큰을 GitLab CI/CD 변수(보호·마스킹)에 넣는 일은 사람이 합니다.
+- Runner 인증 토큰은 Vault에, ECR Push 키(IAM `gscode-platform-ci`, 플랫폼 저장소 Push만)와 배포 정의 저장소 쓰기 토큰(프로젝트 토큰, `write_repository`)은 GitLab CI/CD 변수(보호·마스킹)에 둡니다. 보호 변수라 `master` 파이프라인에서만 보입니다(구현: S15P31A406-223, `.gitlab-ci.yml`의 release·deploy 단계).
 - 같은 서버에서 Jenkins와 Runner가 함께 돌므로, 동시 job 수(`concurrent`)를 서버 메모리에 맞춰 둡니다.
 - **비밀값은 쓰는 곳에 따라 나눕니다.** 파이프라인이 쓰는 값(ECR Push 키, 배포 정의 저장소 쓰기 토큰)은 GitLab CI/CD 변수(보호·마스킹)에 두고, 운영 앱이 쓰는 값은 Git과 Runner를 거치지 않게 AWS에 둡니다.
 - 운영 앱 비밀값은 **SSM Parameter Store(SecureString, `/gscode/prod/<앱>/<키>`)** 에 두고, External Secrets Operator가 Pod Identity로 읽어 클러스터 Secret으로 동기화합니다(플랫폼 앱 차트와 함께 다룹니다).

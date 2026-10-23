@@ -338,7 +338,7 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 
 ### 10-3. 배포와 Argo CD 토큰
 
-1. 첫 이미지를 ECR에 올리고(`gscode/<앱>:<커밋 앞 8자리>`), 배포 정의 저장소의 `platform/values.yaml`에 태그를 적습니다. 이후에는 `master` 파이프라인이 합니다.
+1. 첫 이미지를 ECR에 올리고(`gscode/<앱>:<커밋 앞 8자리>`), 배포 정의 저장소의 `platform/values.yaml`에 태그를 적습니다. 이후에는 `master` 파이프라인이 합니다(10-4).
 2. `bootstrap.sh --yes`를 다시 실행합니다. External Secrets 설치, ClusterSecretStore, `gscode-platform-apps`가 생깁니다.
    - 차트를 병합하기 전에 기능 브랜치로 먼저 확인하려면 `PLATFORM_APPS_REVISION=<브랜치>`를 붙입니다.
    - 확인이 끝나면 기본값(`master`)으로 다시 실행합니다.
@@ -365,6 +365,25 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 - 첫 로그인한 회원은 `DEVELOPER`입니다. 관리자·승인자는 DB에서 `member.role`을 바꾸고, 그 사람이 다시 로그인하면 반영됩니다.
 - 운영 관리 API는 가짜 구현이 남아 있어 기동하지 않으므로(`FakeImplementationGuard`) `replicas.opsBackend: 0`입니다. 실제 구현이 들어오면 1로 올립니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
+
+### 10-4. master 병합 때 자동 배포
+
+플랫폼 저장소 `master`에 병합되면 `.gitlab-ci.yml`이 다음을 합니다(S15P31A406-223).
+
+1. **verify**: 바뀐 모듈의 린트·테스트(MR과 같음)
+2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE).
+3. **deploy**: 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). Argo CD가 몇 분 안에 반영합니다.
+
+Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `master`에서만 보임)는 다음과 같습니다.
+
+| 변수 | 값 | 마스킹 |
+| --- | --- | --- |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM 사용자 `gscode-platform-ci`(Terraform `platform-ci.tf`, 플랫폼 이미지 저장소 Push만)의 액세스 키. `aws iam create-access-key`로 발급해 변수에만 둡니다 | ✔ |
+| `ECR_REGISTRY` | `terraform output -raw ecr_registry` | |
+| `DEPLOY_REPO_TOKEN` | 배포 정의 저장소의 Project Access Token `gscode-platform-ci`(Maintainer, `write_repository`). `master` 보호 브랜치에 push할 수 있어야 합니다 | ✔ |
+
+- 되돌리기: 배포 정의 저장소에서 `platform/values.yaml`의 태그를 이전 값으로 커밋하면 Argo CD가 그 이미지로 돌아갑니다.
+- 전체를 다시 배포하려면 `master`에서 파이프라인을 수동 실행합니다(Build → Pipelines → Run pipeline). 이미 있는 이미지는 다시 만들지 않습니다.
 
 ## 11. 확인
 
