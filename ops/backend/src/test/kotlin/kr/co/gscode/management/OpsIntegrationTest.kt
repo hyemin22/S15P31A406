@@ -46,6 +46,8 @@ abstract class OpsIntegrationTest {
             registry.add("gscode.metrics.targets-token") { TestMetricsTargetsTokens.registered }
             registry.add("gscode.prometheus.url") { FakePrometheus.url }
             registry.add("gscode.loki.url") { FakeLoki.url }
+            // JWT를 검증하는 환경이라 가짜 구현(@FakeImplementation)을 명시해서 켭니다.
+            registry.add("gscode.fakes.allowed") { "true" }
         }
     }
 }

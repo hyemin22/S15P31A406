@@ -1,5 +1,6 @@
 package kr.co.gscode.management.usage.client
 
+import kr.co.gscode.management.global.fake.FakeImplementation
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.LocalDate
@@ -11,6 +12,7 @@ import java.time.OffsetDateTime
  * 실제 클라이언트를 만들면 지웁니다.
  */
 @Component
+@FakeImplementation("S15P31A406-190 접속 기록 테이블")
 class FakeAccessEventClient : AccessEventClient {
     private val log = LoggerFactory.getLogger(javaClass)
 
