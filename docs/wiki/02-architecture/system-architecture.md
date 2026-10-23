@@ -316,6 +316,9 @@ flowchart LR
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
+- 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.
+- 플랫폼 앱 비밀값은 SSM Parameter Store(`/gscode/prod/...`)에 두고 External Secrets Operator가 Secret으로 동기화합니다. 앱은 RDS 마스터 계정 대신 앱 전용 계정(`gscode_app`)을 씁니다([ADR 0023](adr/0023-platform-ci-gitlab-runner-gitops.md)).
+- 인증 서버의 Redis는 클러스터 안 pod(저장하지 않음)입니다. pod가 다시 뜨면 로그인 세션이 사라져 다시 로그인합니다.
 
 ## 미결 사항
 
@@ -334,4 +337,4 @@ flowchart LR
 ### 인증 세션 저장소 변경 (S15P31A406-28)
 
 로그인 세션과 리프레시 세대 및 액세스 차단 목록은 Redis에 저장합니다. 회원은 RDS PostgreSQL에 유지합니다.
-[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 로컬 실행 구성만 추가했으며 공유 EC2/EKS 배치는 인프라 담당자가 별도 적용합니다.
+[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 운영은 EKS 안 Redis pod(플랫폼 앱 차트)로 배치했습니다(S15P31A406-26).
