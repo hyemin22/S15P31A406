@@ -233,6 +233,10 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
             env: AppEnv,
         ) = error("보관은 재배포하지 않습니다")
 
+        override fun deleteDataVolume(projectId: Long) = error("보관은 데이터 볼륨을 지우지 않습니다")
+
+        override fun deleteConfig(projectId: Long) = error("보관은 앱 설정을 지우지 않습니다")
+
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }
 
