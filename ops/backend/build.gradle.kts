@@ -36,6 +36,11 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// bootRun은 로컬 개발용이라 공개키가 없으면 로컬 모드(X-Member-Id)로 뜨게 합니다. 배포 이미지(java -jar)에는 적용되지 않습니다.
+tasks.bootRun {
+    environment("OPS_LOCAL_AUTH", System.getenv("OPS_LOCAL_AUTH") ?: "true")
+}
+
 allOpen {
     annotation("jakarta.persistence.Entity")
     annotation("jakarta.persistence.MappedSuperclass")
