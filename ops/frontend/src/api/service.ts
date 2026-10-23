@@ -116,14 +116,6 @@ export interface ServiceSummary {
   lastAccessedAt: string | null
 }
 
-export interface ServiceOverview {
-  totalCount: number
-  healthyCount: number
-  unhealthyCount: number
-  inactiveCount: number
-  checkedAt: string
-}
-
 export interface DailyVisit {
   date: string
   count: number
@@ -218,22 +210,6 @@ const SERVICES: ServiceSummary[] = [
     lastAccessedAt: '2026-09-13T17:30:00+09:00',
   },
 ]
-
-/** OPS-01 전체 서비스 목록 */
-export async function getServices(): Promise<ServiceSummary[]> {
-  return SERVICES.map((service) => ({ ...service }))
-}
-
-/** OPS-01 운영 현황 요약 */
-export async function getServiceOverview(): Promise<ServiceOverview> {
-  return {
-    totalCount: 20,
-    healthyCount: 19,
-    unhealthyCount: 1,
-    inactiveCount: 3,
-    checkedAt: '2026-10-13T11:20:00+09:00',
-  }
-}
 
 /** OPS-02~05 서비스 상세 (상태, 리소스, 오류, 활용도). 없는 서비스면 null입니다. */
 export async function getServiceDetail(projectId: number): Promise<ServiceDetail | null> {
