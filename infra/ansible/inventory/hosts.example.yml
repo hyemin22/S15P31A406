@@ -21,3 +21,7 @@ all:
           jenkins_allowed_cidrs:
             - 198.51.100.20/32
             - 203.0.113.0/24
+    # 플랫폼 저장소 전용 GitLab Runner(gitlab-runner.yml). Jenkins와 같은 서버이므로 호스트 이름만 다시 적습니다.
+    gitlab_runner:
+      hosts:
+        ssafy-ec2:

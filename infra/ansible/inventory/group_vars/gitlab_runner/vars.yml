@@ -1,0 +1,2 @@
+# 비밀값은 같은 폴더의 vault.yml(ansible-vault로 암호화, 커밋하지 않음)에서 읽습니다. 키 목록은 inventory/vault.example.yml에 있습니다.
+gitlab_runner_token: "{{ vault_gitlab_runner_token }}"

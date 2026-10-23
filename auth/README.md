@@ -86,6 +86,7 @@ S15P31A406-141에서 개발용 Azure 앱과 로컬 HTTPS 환경의 실제 로그
 
 저장소 루트에서 `docker build -f auth/Dockerfile -t gscode-auth:local .`로 빌드합니다. 빌드 컨텍스트는 저장소 루트이고, 포함할 파일은 `auth/Dockerfile.dockerignore`가 정합니다.
 Java 21 JDK로 bootJar를 만들고 UID/GID 10001의 JRE 컨테이너로 실행합니다. 테스트는 이미지 빌드 전에 별도로 실행합니다.
+운영 노드(EKS t4g)는 arm64이므로 `docker buildx build --platform linux/arm64 -f auth/Dockerfile .`로 만듭니다. 빌드 단계는 빌드 머신 아키텍처로 돌고 실행 단계에는 `RUN`이 없어 x86 머신에서도 에뮬레이션 없이 빌드됩니다(ADR 0023). 배포·운영의 백엔드·프론트 Dockerfile도 같은 방식입니다.
 로컬에서는 `.local-certs`의 인증서를 읽기 전용 마운트합니다. DB 환경변수를 설정한 PowerShell에서:
 
 ```powershell
