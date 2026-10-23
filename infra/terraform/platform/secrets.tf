@@ -19,16 +19,6 @@ locals {
     "deployment/jenkins-webhook-token" = "Jenkins 웹훅 토큰(Ansible vault의 vault_jenkins_platform_webhook_token과 같은 값)"
     "deployment/argocd-token"          = "Argo CD gscode-platform 계정 토큰(읽기 전용)"
   }
-
-  # Terraform이 만드는 무작위 토큰. 앱끼리 같은 값을 써야 하는 것은 한 곳에 둡니다.
-  generated_tokens = {
-    # 운영 관리가 사용자 앱 헬스 체크를 부를 때 인증 서버(앱 접근 인증)가 통과시키는 토큰
-    "shared/health-check-token" = 1
-    # Prometheus가 사용자 앱 지표를 긁을 때 인증 서버가 통과시키는 토큰
-    "shared/prometheus-token" = 1
-    # Prometheus가 운영 관리의 수집 대상 API(/internal/v1/metrics/targets)를 부를 때 쓰는 토큰
-    "ops/metrics-targets-token" = 1
-  }
 }
 
 # --- RDS 비밀번호 -------------------------------------------------------------
@@ -83,22 +73,8 @@ resource "aws_ssm_parameter" "jwt_public_key" {
   value_wo_version = 1
 }
 
-# --- 무작위 토큰 ----------------------------------------------------------------
-ephemeral "random_password" "token" {
-  for_each = local.generated_tokens
-
-  length  = 48
-  special = false
-}
-
-resource "aws_ssm_parameter" "generated" {
-  for_each = local.generated_tokens
-
-  name             = "${local.ssm_prefix}/${each.key}"
-  type             = "SecureString"
-  value_wo         = ephemeral.random_password.token[each.key].result
-  value_wo_version = each.value
-}
+# 앱 접근 인증·지표 수집용 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상)은 인증 서버가 발급하는 계측 JWT라서
+# Terraform이 만들 수 없습니다(ADR 0021). 모니터링을 붙일 때 인증 서버로 발급해 사람이 넣는 값으로 더합니다.
 
 # --- 사람이 넣는 값 -------------------------------------------------------------
 resource "aws_ssm_parameter" "manual" {

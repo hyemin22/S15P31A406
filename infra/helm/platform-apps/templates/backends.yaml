@@ -35,7 +35,7 @@
       "RULES_BUCKET" $g.aws.guidesBucket)
     "dbPasswordEnv" "DB_PASSWORD")
   (dict
-    "name" "ops-backend" "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" "ops-env" "privateKey" false
+    "name" "ops-backend" "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" "" "privateKey" false
     "env" (dict
       "DB_URL" (include "platform-apps.jdbcUrl" .)
       "DB_USERNAME" $g.db.username
@@ -85,8 +85,10 @@ spec:
             {{- end }}
             - name: {{ .dbPasswordEnv }}
               valueFrom: {secretKeyRef: {name: db-app, key: password}}
+          {{- if .envSecret }}
           envFrom:
             - secretRef: {name: {{ .envSecret }}}
+          {{- end }}
           {{- include "platform-apps.backendProbes" $ | nindent 10 }}
           resources:
             {{- toYaml $.Values.resources.backend | nindent 12 }}
