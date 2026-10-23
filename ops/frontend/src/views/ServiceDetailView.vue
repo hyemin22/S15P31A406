@@ -29,11 +29,28 @@ const props = defineProps<{
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 
 const service = ref<ServiceDetail | null>(null)
-const loaded = ref(false)
+const loadError = ref<string | null>(null)
+
+// 앱을 바꾸는 사이 늦게 온 이전 앱의 응답이 화면을 덮지 않게 마지막 요청만 반영합니다.
+let loadSeq = 0
+
+/** 상세(OPS-10)를 불러옵니다. */
+async function load() {
+  const seq = ++loadSeq
+  try {
+    const detail = await getServiceDetail(props.projectId)
+    if (seq !== loadSeq) return
+    service.value = detail
+    loadError.value = null
+  } catch (error) {
+    if (seq !== loadSeq) return
+    service.value = null
+    loadError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+  }
+}
 
 // 서비스 중지(OPS-06). 사유는 필수이고 500자까지입니다(기능 명세서 9.3.11).
-// TODO(OPS-10): 상세 API가 생기면 버튼을 allowedActions로 그리고(관리자·상태별), 자동 반려 안내는
-// reviewing일 때만 보여 줍니다(api.md §4). 지금은 상세가 표본 데이터라 항상 보여 주고 서버가 403·409로 막습니다.
+// 버튼은 allowedActions에 STOP이 있을 때만 그립니다(api.md §4).
 const REASON_MAX_LENGTH = 500
 const stopOpen = ref(false)
 const stopReason = ref('')
@@ -45,6 +62,7 @@ const notice = ref<{ text: string; failed: boolean } | null>(null)
 const history = useLifecycleEvents(computed(() => props.projectId))
 
 // 202는 "시작됨"이므로, 진행 중이던 작업이 끝나면 처리 이력의 마지막 기록으로 결과를 알립니다(api.md §4).
+// 상태와 할 수 있는 동작이 바뀌었으므로 상세도 다시 불러옵니다.
 watch(history.inProgress, (now, before) => {
   if (!before || now) return
   const latest = history.events.value[0]
@@ -55,6 +73,7 @@ watch(history.inProgress, (now, before) => {
       failed: true,
     }
   }
+  load()
 })
 
 function openStopDialog(open: boolean) {
@@ -89,7 +108,7 @@ async function submitStop() {
       text: '중지를 시작했습니다. 진행 상황은 처리 이력에서 확인하세요.',
       failed: false,
     }
-    await history.reload()
+    await Promise.all([history.reload(), load()])
   } catch (error) {
     const field =
       error instanceof ApiError ? error.fields.find((f) => f.field === 'reason') : undefined
@@ -97,8 +116,10 @@ async function submitStop() {
       stopReasonError.value = field.reason
     } else {
       stopError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
-      // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 이력을 다시 불러옵니다(api.md §3).
-      if (error instanceof ApiError && error.status === 409) await history.reload()
+      // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 다시 불러옵니다(api.md §3).
+      if (error instanceof ApiError && error.status === 409) {
+        await Promise.all([history.reload(), load()])
+      }
     }
   } finally {
     stopping.value = false
@@ -107,11 +128,11 @@ async function submitStop() {
 
 watch(
   () => props.projectId,
-  async (projectId) => {
-    loaded.value = false
+  () => {
+    service.value = null
+    loadError.value = null
     notice.value = null
-    service.value = await getServiceDetail(projectId)
-    loaded.value = true
+    load()
   },
   { immediate: true },
 )
@@ -120,20 +141,20 @@ watch(
 <template>
   <template v-if="service">
     <PageHeader :title="service.name" :breadcrumbs="BREADCRUMBS">
-      <template #description>
-        <span class="text-xs text-muted-foreground">
-          {{ service.department }} · {{ service.ownerName }} · {{ service.version }} ·
-          <span class="font-mono">{{ service.domain }}</span>
-        </span>
-      </template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-2">
-          <AlertDialog :open="stopOpen" @update:open="openStopDialog">
+          <AlertDialog
+            v-if="service.allowedActions.includes('STOP')"
+            :open="stopOpen"
+            @update:open="openStopDialog"
+          >
             <AlertDialogTrigger as-child>
               <Button
                 variant="destructive"
                 size="lg"
-                :disabled="history.inProgress.value || stopping"
+                :disabled="
+                  history.inProgress.value || stopping || service.currentOperation !== null
+                "
               >
                 서비스 중지
               </Button>
@@ -143,8 +164,8 @@ watch(
                 <AlertDialogTitle class="text-lg font-bold">서비스 중지</AlertDialogTitle>
                 <AlertDialogDescription>
                   {{ service.name }}을(를) 중지합니다. 주소를 중지 안내 화면으로 바꾸고, 앱 타입에
-                  따라 데이터를 백업한 뒤 실행을 멈춥니다. 진행 중인 공개 심사가 있으면 자동
-                  반려됩니다.
+                  따라 데이터를 백업한 뒤 실행을 멈춥니다.
+                  <span v-if="service.reviewing">진행 중인 공개 심사는 자동 반려됩니다.</span>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div class="flex flex-col gap-1.5">
@@ -204,5 +225,5 @@ watch(
     </SectionCard>
   </template>
 
-  <p v-else-if="loaded" class="text-muted-foreground">서비스를 찾을 수 없습니다.</p>
+  <p v-else-if="loadError" class="text-danger" role="alert">{{ loadError }}</p>
 </template>
