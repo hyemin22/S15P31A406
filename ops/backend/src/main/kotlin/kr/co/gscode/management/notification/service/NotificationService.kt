@@ -93,7 +93,8 @@ class NotificationService(
         val message = NotificationMessage(TEST_TITLE, "운영 관리 알림 채널 연동을 확인하는 테스트 알림입니다. 보낸 사람: ${member.name}", TEST_URL)
         val saved = notificationSender.record(message, NotificationRecipients(owners = listOf(member)))
         val platform = ChannelResult(PLATFORM_CHANNEL, if (saved.isEmpty()) ChannelStatus.FAILED else ChannelStatus.SENT, null)
-        val external = dispatcher.sendOnce(ExternalMessage(message.title, message.content, message.url, listOf(member.name)))
+        val external =
+            dispatcher.sendOnce(ExternalMessage(message.title, message.content, message.url, listOf(member.name), listOf(member.email)))
         return TestNotificationResponse(saved.firstOrNull()?.id, listOf(platform) + external)
     }
 
