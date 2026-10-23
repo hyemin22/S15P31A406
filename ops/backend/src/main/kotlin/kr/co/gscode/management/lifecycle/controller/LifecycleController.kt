@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작·보관 등 작업")
+@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작·보관·복구 등 작업")
 @RestController
 @RequestMapping("/api/v1")
 class LifecycleController(
@@ -94,4 +94,16 @@ class LifecycleController(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: LifecycleActionRequest,
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.archive(projectId, checkNotNull(request.reason)))
+
+    @Operation(
+        summary = "LC-04 보관 복구",
+        description =
+            "권한: 관리자. 보관된 앱의 복구 시작을 기록하고 202로 응답합니다. 보존된 산출물·설정으로 재배포하고 기동을 확인한 뒤 서빙을 재개합니다. " +
+                "진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. 보관(ARCHIVED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+    )
+    @PostMapping("/admin/services/{projectId}/restore")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun restore(
+        @PathVariable projectId: Long,
+    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restore(projectId))
 }

@@ -228,6 +228,11 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
             calls += call
         }
 
+        override fun redeploy(
+            projectId: Long,
+            env: AppEnv,
+        ) = error("보관은 재배포하지 않습니다")
+
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }
 

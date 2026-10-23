@@ -14,6 +14,7 @@ import kr.co.gscode.management.lifecycle.service.OperationExecutor
 import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
 import kr.co.gscode.management.lifecycle.service.RestartProcedure
+import kr.co.gscode.management.lifecycle.service.StartupCheck
 import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -91,7 +92,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 listOf(
                     RestartProcedure(
                         RecordingDeployment(),
-                        appHealthService,
+                        StartupCheck(appHealthService, clock),
                         appRuntimeRepository,
                         notificationSender,
                         entityManager,
@@ -360,6 +361,11 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             projectId: Long,
             env: AppEnv,
         ) = record("delete $env")
+
+        override fun redeploy(
+            projectId: Long,
+            env: AppEnv,
+        ) = record("redeploy $env")
 
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }
