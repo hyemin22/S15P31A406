@@ -1,6 +1,104 @@
-// 운영 관리(OPS-*) API.
-// 백엔드 API가 아직 없어서, 디자인 프로토타입과 같은 표본 데이터를 돌려줍니다.
-// API를 구현하면 함수 본문만 HTTP 호출로 바꾸고 화면 코드는 그대로 둡니다.
+// 운영 관리 관측 API(OPS-*). 운영 관리 API 명세서가 기준입니다.
+// 운영 현황(OPS-09·01)은 실제 API를 부릅니다. 서비스 상세(OPS-10·02~05)는 아직 디자인 프로토타입의 표본 데이터이고,
+// 상세 화면을 연결할 때(S15P31A406-186) 함수 본문을 HTTP 호출로 바꿉니다.
+import { request } from '@/api/client'
+import type { AppType, CurrentOperation, Env, Owner, PageResult } from '@/api/lifecycle'
+
+/** 저장 상태(API 명세서 `AppStatus`) */
+export type AppStatus = 'DEVELOPING' | 'OPERATING' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
+
+/** 헬스(API 명세서 `Health`). 해당 없음은 배포 없음, `STOPPED` 이후, 헬스체크를 하지 않는 정적 앱입니다. */
+export type Health = 'STARTING' | 'HEALTHY' | 'UNHEALTHY' | 'UNKNOWN' | 'NOT_APPLICABLE'
+
+/** OPS-09 운영 현황 요약. 카드 숫자는 모두 앱 개수입니다. */
+export interface OverviewSummary {
+  /** 폐기를 뺀 전체 = 가동 + 비활성 + 중지 */
+  total: number
+  running: { count: number; reviewing: number }
+  unhealthy: { count: number; unknown: number }
+  inactive: number
+  stopped: { count: number; stopped: number; archived: number }
+  /** 수집 공백일이 있어 현업자 알림·자동 중지를 건너뛰는 중인지. 공백일 조회가 실패하면 둘 다 null */
+  lifecycleHalted: { halted: boolean | null; gapDates: string[] | null }
+  checkedAt: string
+}
+
+/** 비활성 정보. 알림 전이면 notifiedOn·respondUntil·daysLeft가 null("알림 대기")입니다. */
+export interface InactiveInfo {
+  detectedOn: string | null
+  notifiedOn: string | null
+  respondUntil: string | null
+  daysLeft: number | null
+}
+
+/** 목록 행의 환경 하나. CPU·메모리는 상한 대비 %이고, 정적 앱·메트릭 실패·`STOPPED` 이후는 null입니다. */
+export interface EnvironmentSummary {
+  env: Env
+  health: Health
+  cpuPercent: number | null
+  memoryPercent: number | null
+}
+
+/** OPS-01 앱 목록의 한 행(앱 하나) */
+export interface ServiceListItem {
+  projectId: number
+  name: string
+  type: AppType
+  status: AppStatus
+  reviewing: boolean
+  inactive: InactiveInfo | null
+  currentOperation: CurrentOperation | null
+  appHealth: Health
+  /** 배포가 있는 환경만, PROD·DEV 순서 */
+  environments: EnvironmentSummary[]
+  lastAccessedAt: string | null
+  owner: Owner
+}
+
+export type ServiceSort = 'lastAccessedAt' | 'name'
+
+/** OPS-01 목록 조건. 빈 값은 조건을 걸지 않습니다. */
+export interface ServiceListQuery {
+  status: AppStatus[]
+  types: AppType[]
+  reviewing: boolean
+  /** true면 비활성만, false면 비활성 제외 */
+  inactive: boolean | null
+  health: Health | null
+  keyword: string
+  sort: ServiceSort
+  page: number
+  size: number
+}
+
+/** OPS-09 운영 현황 요약 */
+export async function getOverviewSummary(): Promise<OverviewSummary> {
+  const body = await request<{ data: OverviewSummary }>('/api/v1/admin/services/summary')
+  return body.data
+}
+
+/** OPS-01 앱 목록 */
+export async function getServiceList(
+  query: ServiceListQuery,
+): Promise<PageResult<ServiceListItem>> {
+  const params = new URLSearchParams({
+    sort: query.sort,
+    page: String(query.page),
+    size: String(query.size),
+  })
+  if (query.status.length > 0) params.set('status', query.status.join(','))
+  if (query.types.length > 0) params.set('type', query.types.join(','))
+  if (query.reviewing) params.set('reviewing', 'true')
+  if (query.inactive !== null) params.set('inactive', String(query.inactive))
+  if (query.health) params.set('health', query.health)
+  if (query.keyword) params.set('keyword', query.keyword)
+  const body = await request<{ data: ServiceListItem[]; page: number; totalCount: number }>(
+    `/api/v1/admin/services?${params}`,
+  )
+  return { items: body.data, page: body.page, totalCount: body.totalCount }
+}
+
+// 아래는 서비스 상세 화면이 아직 쓰는 표본 데이터입니다.
 
 /** 헬스체크 판정. 3회 연속 실패하면 UNHEALTHY입니다. */
 export type HealthStatus = 'HEALTHY' | 'UNHEALTHY'
@@ -16,14 +114,6 @@ export interface ServiceSummary {
   errorCount24h: number
   dailyVisits: number
   lastAccessedAt: string | null
-}
-
-export interface ServiceOverview {
-  totalCount: number
-  healthyCount: number
-  unhealthyCount: number
-  inactiveCount: number
-  checkedAt: string
 }
 
 export interface DailyVisit {
@@ -120,22 +210,6 @@ const SERVICES: ServiceSummary[] = [
     lastAccessedAt: '2026-09-13T17:30:00+09:00',
   },
 ]
-
-/** OPS-01 전체 서비스 목록 */
-export async function getServices(): Promise<ServiceSummary[]> {
-  return SERVICES.map((service) => ({ ...service }))
-}
-
-/** OPS-01 운영 현황 요약 */
-export async function getServiceOverview(): Promise<ServiceOverview> {
-  return {
-    totalCount: 20,
-    healthyCount: 19,
-    unhealthyCount: 1,
-    inactiveCount: 3,
-    checkedAt: '2026-10-13T11:20:00+09:00',
-  }
-}
 
 /** OPS-02~05 서비스 상세 (상태, 리소스, 오류, 활용도). 없는 서비스면 null입니다. */
 export async function getServiceDetail(projectId: number): Promise<ServiceDetail | null> {
