@@ -49,7 +49,7 @@ templates/
 - `master`에 병합할 때 템플릿 폴더나 `sync-template.sh`가 바뀌었으면 플랫폼 CI의 `sync-templates` job([`.gitlab-ci.yml`](../../.gitlab-ci.yml))이 그때 `master`의 끝 커밋 내용을 템플릿 저장소의 기본 브랜치에 스냅샷 커밋(`chore: 표준 템플릿 동기화 (S15P31A406@<커밋>)`)으로 올립니다. 바뀐 내용이 없으면 커밋하지 않습니다.
 - 템플릿 저장소에는 직접 커밋하지 않습니다. 직접 고친 내용은 다음 동기화 때 덮어씁니다. 고칠 것은 이 폴더에서 고쳐 `develop` → `master`로 병합합니다.
 - `develop`에만 병합된 변경은 템플릿 저장소에 반영되지 않습니다. 이미 만든 사용자 프로젝트는 Fork한 시점의 사본이라 동기화해도 바뀌지 않습니다.
-- job이 쓰는 CI/CD 변수 `TEMPLATE_SYNC_TOKEN`(보호·마스킹)은 사람이 넣습니다. `gscode` 그룹 또는 두 템플릿 저장소의 Access Token이며, 템플릿 저장소의 보호 브랜치에 push할 수 있어야 합니다(Maintainer, `write_repository`).
+- job이 쓰는 CI/CD 변수 `TEMPLATE_SYNC_TOKEN`(보호·마스킹)은 사람이 넣습니다. `gscode` 그룹 Access Token이며, 템플릿 저장소의 보호 브랜치에 push할 수 있어야 합니다(Maintainer, `write_repository`).
 - 스크립트 테스트: `python -m unittest discover -s development-guardrail/tests/templates`
 
 ## 고칠 때
