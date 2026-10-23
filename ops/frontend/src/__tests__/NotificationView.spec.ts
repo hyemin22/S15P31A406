@@ -118,7 +118,7 @@ describe('NotificationView', () => {
     })
     const { wrapper } = await mountView()
 
-    await findButton(wrapper, '테스트 알림 보내기')?.trigger('click')
+    await findButton(wrapper, '전체 알림 보내기')?.trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('플랫폼 알림')
@@ -128,13 +128,56 @@ describe('NotificationView', () => {
     expect(wrapper.text()).toContain('연동 설정(webhook URL)이 없어 보내지 않았습니다.')
   })
 
+  it('알림 채널 표는 보내기 전에도 채널을 모두 보여준다', async () => {
+    const { wrapper } = await mountView()
+
+    expect(wrapper.text()).toContain('플랫폼 알림')
+    expect(findButton(wrapper, '플랫폼 알림만 보내기')).toBeDefined()
+    expect(findButton(wrapper, 'Teams만 보내기')).toBeDefined()
+    expect(findButton(wrapper, 'Outlook만 보내기')).toBeDefined()
+    expect(wrapper.text()).toContain('보내기 전')
+  })
+
+  it('Outlook만 보내면 그 채널 결과만 바꾸고 알림 목록은 다시 불러오지 않는다', async () => {
+    vi.mocked(sendTestNotification).mockResolvedValue({
+      notificationId: null,
+      channels: [{ channel: 'OUTLOOK', status: 'FAILED', detail: 'HTTP 400' }],
+    })
+    const { wrapper } = await mountView()
+    vi.mocked(getNotifications).mockClear()
+
+    await findButton(wrapper, 'Outlook만 보내기')?.trigger('click')
+    await flushPromises()
+
+    expect(sendTestNotification).toHaveBeenLastCalledWith('OUTLOOK')
+    expect(wrapper.text()).toContain('HTTP 400')
+    expect(wrapper.text()).toContain('보내기 전')
+    expect(getNotifications).not.toHaveBeenCalled()
+  })
+
+  it('플랫폼 알림만 보내면 새 알림이 생기므로 알림 목록을 다시 불러온다', async () => {
+    vi.mocked(sendTestNotification).mockResolvedValue({
+      notificationId: 4,
+      channels: [{ channel: 'PLATFORM', status: 'SENT', detail: null }],
+    })
+    const { wrapper } = await mountView()
+    vi.mocked(getNotifications).mockClear()
+
+    await findButton(wrapper, '플랫폼 알림만 보내기')?.trigger('click')
+    await flushPromises()
+
+    expect(sendTestNotification).toHaveBeenLastCalledWith('PLATFORM')
+    expect(wrapper.text()).toContain('보냄')
+    expect(getNotifications).toHaveBeenCalled()
+  })
+
   it('관리자가 아니면 테스트 알림을 보낼 수 없다고 안내한다', async () => {
     vi.mocked(sendTestNotification).mockRejectedValue(
       new ApiError(403, 'ERR-COMMON-03', '요청한 자원에 대한 접근 권한이 없습니다.'),
     )
     const { wrapper } = await mountView()
 
-    await findButton(wrapper, '테스트 알림 보내기')?.trigger('click')
+    await findButton(wrapper, '전체 알림 보내기')?.trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('관리자만 테스트 알림을 보낼 수 있습니다.')
