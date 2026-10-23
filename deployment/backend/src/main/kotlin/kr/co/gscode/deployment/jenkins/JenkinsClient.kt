@@ -35,6 +35,8 @@ data class PipelineTriggerRequest(
     val gitRef: String,
     /** 앱 타입입니다. 파이프라인은 이 값으로 빌드 방식(정적 앱, 컨테이너 앱)을 고르고 저장소의 gscode.yaml과 맞는지 검사합니다. */
     val appType: AppType,
+    /** S3 규칙 묶음과 같은 판정 버전입니다. */
+    val policyRef: String = "",
 )
 
 data class QueuedPipeline(
@@ -70,6 +72,23 @@ data class PipelineReport(
     val commitSha: String? = null,
     val imageName: String? = null,
     val stages: List<StageReport> = emptyList(),
+    val policyRef: String? = null,
+    val failures: List<PipelineFailure> = emptyList(),
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class PipelineFailure(
+    val ruleId: String? = null,
+    val title: String,
+    val location: FailureLocation? = null,
+    val detail: String? = null,
+    val fixRequest: String? = null,
+    val secretExposed: Boolean = false,
+)
+
+data class FailureLocation(
+    val path: String,
+    val line: Int? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)

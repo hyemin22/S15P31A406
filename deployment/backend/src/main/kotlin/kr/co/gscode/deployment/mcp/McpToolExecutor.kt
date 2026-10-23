@@ -26,6 +26,7 @@ class McpToolExecutor(
     @Value("\${gscode.mcp.api-base-url:}") private val apiBaseUrl: String,
     restClientBuilder: RestClient.Builder = RestClient.builder(),
 ) {
+    private val responses = McpResponsePolicy(jsonMapper)
     private val log = LoggerFactory.getLogger(javaClass)
     private val restClient =
         restClientBuilder
@@ -42,9 +43,23 @@ class McpToolExecutor(
         forwardedHeaders: Map<String, String>,
     ): McpToolResult {
         val missing = tool.inputs.filter { it.required && arguments.path(it.name).isMissingOrNull() }.map { it.name }
-        if (missing.isNotEmpty()) return McpToolResult.error("필수 입력이 없습니다: ${missing.joinToString()}")
+        if (missing.isNotEmpty()) {
+            return responses.error(
+                "ERR-COMMON-01",
+                "필수 입력이 없습니다: ${missing.joinToString()}",
+                "도구 입력 스키마의 필수 값을 채워 다시 요청하세요.",
+                false,
+            )
+        }
         val unknown = arguments.propertyNames().filter { name -> tool.inputs.none { it.name == name } }
-        if (unknown.isNotEmpty()) return McpToolResult.error("알 수 없는 입력입니다: ${unknown.joinToString()}")
+        if (unknown.isNotEmpty()) {
+            return responses.error(
+                "ERR-COMMON-01",
+                "알 수 없는 입력입니다: ${unknown.joinToString()}",
+                "도구 입력 스키마에 없는 필드를 빼세요.",
+                false,
+            )
+        }
 
         val uri = baseUrl() + path(tool, arguments) + query(tool, arguments)
         val body = body(tool, arguments)
@@ -57,11 +72,11 @@ class McpToolExecutor(
                 .accept(MediaType.APPLICATION_JSON)
                 .exchange { _, response ->
                     val text = response.bodyTo(String::class.java).orEmpty()
-                    toResult(response.statusCode.value(), text)
+                    toResult(response.statusCode.value(), text, tool, arguments)
                 }
         } catch (e: RestClientException) {
-            log.error("MCP 도구가 API를 부르지 못했습니다. tool={}", tool.name, e)
-            McpToolResult.error("플랫폼 API를 부르지 못했습니다. 잠시 후 다시 시도해 주세요.")
+            log.warn("MCP API 통신 실패. tool={} exception={}", tool.name, e.javaClass.simpleName)
+            responses.error("ERR-COMMON-07", "플랫폼 API 응답을 확인하지 못했습니다.", failureHint(tool), tool.annotation.readOnly, portalUrl(arguments))
         }
     }
 
@@ -69,16 +84,45 @@ class McpToolExecutor(
     private fun toResult(
         status: Int,
         text: String,
+        tool: McpToolDefinition,
+        arguments: JsonNode,
     ): McpToolResult {
         val json = text.takeIf { it.isNotBlank() }?.let { runCatching { jsonMapper.readTree(it) }.getOrNull() }
         if (status >= 400) {
             val error = json?.path("error")
-            val code = error?.path("code")?.asString("")?.ifBlank { null }
+            val originalCode = error?.path("code")?.asString("")?.ifBlank { null }
+            val code = if (status == 501 || originalCode == "ERR-COMMON-04") "ERR-MCP-02" else originalCode ?: "ERR-COMMON-05"
             val message = error?.path("message")?.asString("")?.ifBlank { null } ?: "요청을 처리하지 못했습니다(HTTP $status)."
-            return McpToolResult(isError = true, text = listOfNotNull(code, message).joinToString(" "), structured = json)
+            val hint =
+                when (status) {
+                    401 -> "AI 도구 연결을 다시 로그인한 뒤 요청하세요."
+                    403 -> "현재 사용자의 권한과 프로젝트 담당자를 확인하세요. 포털에서도 같은 권한이 필요합니다."
+                    400 -> "입력값과 도구 스키마를 확인해 잘못된 값을 수정하세요."
+                    else -> failureHint(tool)
+                }
+            return responses.error(
+                code,
+                message,
+                hint,
+                tool.annotation.readOnly && status >= 500 && code != "ERR-MCP-02",
+                portalUrl(arguments),
+                fields = error?.path("fields"),
+            )
         }
         if (json == null) return McpToolResult(isError = false, text = "완료했습니다.", structured = null)
-        return McpToolResult(isError = false, text = jsonMapper.writeValueAsString(json), structured = json)
+        return responses.success(json)
+    }
+
+    private fun failureHint(tool: McpToolDefinition): String =
+        if (tool.annotation.readOnly) {
+            "잠시 후 조회하거나 포털에서 상태를 확인하세요. 규칙 조회 실패를 규칙 없음으로 해석하지 마세요."
+        } else {
+            "자동으로 재요청하지 마세요. get_my_dashboard와 get_project로 처리 여부를 먼저 확인하고, 공개 요청이 있으면 get_publish_request로 조회하세요. 확인 후 포털의 해당 앱에서 이어서 진행하세요."
+        }
+
+    private fun portalUrl(arguments: JsonNode): String {
+        val portal = environment.getProperty("gscode.mcp.portal-url", "https://localhost:5173").trimEnd('/')
+        return if (arguments.path("projectId").isIntegralNumber) "$portal/apps/${arguments.path("projectId").asLong()}" else "$portal/"
     }
 
     private fun baseUrl(): String =

@@ -19,7 +19,9 @@
 
 ## 2. 플랫폼 실패 메시지 읽기
 
-CI의 검사 실패 메시지는 아래 모양이다(로그나 실패 사유에 들어 있다).
+`get_failure_reason`의 `failures[]`에서 `ruleId`, `title`, `location`, `fixRequest`, `secretExposed`를 읽는다. `policySetVersion`이 있으면 같은 버전의 `get_rule`로 상세를 확인한다. `truncated`면 전체 위반을 다 봤다고 말하지 않는다. `secretExposed`면 원문을 다시 적지 않고 SKILL.md 4.4를 따른다.
+
+CI 로그의 검사 실패 메시지는 아래 모양이다. 전체 로그를 조회하는 도구는 아직 없으며, 구조화된 실패 응답을 우선 쓴다.
 
 ```text
 [G-04] gscode.yaml의 type(fullstack)이 플랫폼에 등록된 앱 타입(STATIC_WEBSITE)과 다릅니다.

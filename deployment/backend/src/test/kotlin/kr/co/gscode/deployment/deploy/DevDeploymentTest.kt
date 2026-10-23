@@ -93,6 +93,7 @@ class DevDeploymentTest(
                     repoUrl = "https://gitlab.example.com/gscode-apps/oil-stock.git",
                     gitRef = "feature/login",
                     appType = AppType.FE_ONLY,
+                    policyRef = "policy-test",
                 ),
             ),
             jenkins.triggered,

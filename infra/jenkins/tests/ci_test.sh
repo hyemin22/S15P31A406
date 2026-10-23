@@ -2,7 +2,7 @@
 # 표준 파이프라인 단계 스크립트(infra/jenkins/ci) 중 Docker 없이 확인할 수 있는 부분의 테스트입니다.
 # - verify.sh: 표준 템플릿 구조 검사와 앱 종류 판정
 # - lib.sh의 limit_log: 로그 상한
-# 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash와 git이 있으면 됩니다)
+# 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash·git·jq가 필요합니다)
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -43,10 +43,10 @@ make_workspace() {
 
 # verify.sh를 실행하고 출력과 종료 코드를 남깁니다.
 run_verify() {
-  local ws=$1 app_type=$2
+  local ws=$1 app_type=$2 policy_ref=${3-policy-v1.0}
   (
     cd "$ws" || exit 1
-    CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" APP_TYPE=$app_type \
+    CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" APP_TYPE=$app_type POLICY_REF="$policy_ref" \
       bash "$CI/verify.sh" >"$ws/out.log" 2>&1
   )
   echo $? >"$ws/status"
@@ -74,6 +74,7 @@ check "APP_TYPE이 없으면 gscode.yaml의 type을 따른다" kind_is "$ws" sta
 ws=$(make_workspace mismatch fullstack true); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
 check "앱 타입과 gscode.yaml이 다르면 실패한다" status_is "$ws" 1
 check "타입 불일치는 G-04와 되돌릴 값을 알려 준다" output_has "$ws" "gscode.yaml의 type을 frontend 로 되돌려 줘"
+check "구조화 실패는 규칙과 위치를 JSON으로 남긴다" jq -e -s '.[0].ruleId == "G-04" and .[0].location.path == "gscode.yaml" and .[0].secretExposed == false' "$ws/.gscode/failures.jsonl"
 check "실패하면 앱 종류를 남기지 않는다" test ! -f "$ws/.gscode/app-kind"
 
 ws=$(make_workspace no-lock frontend rm frontend/package-lock.json); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE
@@ -96,6 +97,55 @@ check "위반을 모두 모아 건수를 알려 준다" output_has "$ws" "위반
 
 ws=$(make_workspace fe-only frontend true); mkdir_state "$ws"; run_verify "$ws" FE_ONLY
 check "표준 템플릿이 없는 FE_ONLY는 실패한다" output_has "$ws" "지원하지 않는 앱 타입입니다: FE_ONLY"
+
+# 규칙 버전은 실제 검사 구현에 대응해야 하며 이전 적용 버전을 재사용하지 않습니다.
+ws=$(make_workspace policy-version frontend true); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE policy-v1.0
+check "선택한 검사 구현의 규칙 버전을 남긴다" test "$(cat "$ws/.gscode/policy-ref")" = policy-v1.0
+run_verify "$ws" STATIC_WEBSITE policy-does-not-exist
+check "지원하지 않는 규칙 버전은 거절한다" status_is "$ws" 1
+check "지원하지 않는 버전을 안내한다" output_has "$ws" "지원하지 않는 규칙 묶음 버전"
+check "미지원 버전 실패에 이전 적용 버전을 남기지 않는다" test ! -s "$ws/.gscode/policy-ref"
+run_verify "$ws" STATIC_WEBSITE ''
+check "규칙 버전 누락은 거절한다" status_is "$ws" 1
+check "규칙 버전 누락을 안내한다" output_has "$ws" "POLICY_REF"
+
+# 소스를 받기 전 검증 실패도 이전 빌드의 규칙 위반을 가져오지 않습니다. 네트워크는 호출하지 않습니다.
+run_rejected_checkout() {
+  local ws=$1 repo_url=$2 git_ref=$3 token=$4
+  (
+    cd "$ws" || exit 1
+    CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-2 CI_STATE="$ws/.gscode" \
+      REPO_URL="$repo_url" GIT_REF="$git_ref" GITLAB_BASE_URL=https://gitlab.example.com GITLAB_TOKEN="$token" \
+      bash "$CI/checkout.sh" >"$ws/out.log" 2>&1
+  )
+  echo $? >"$ws/status"
+}
+for reason in missing-token invalid-url invalid-ref; do
+  ws=$(make_workspace "$reason" frontend true); mkdir_state "$ws"
+  printf '%s\n' '{"ruleId":"G-04","title":"previous failure"}' >"$ws/.gscode/failures.jsonl"
+  printf 'policy-v1.0\n' >"$ws/.gscode/policy-ref"
+  case "$reason" in
+    missing-token) run_rejected_checkout "$ws" https://gitlab.example.com/team/app.git main '' ;;
+    invalid-url) run_rejected_checkout "$ws" https://untrusted.example.com/app.git main dummy ;;
+    invalid-ref) run_rejected_checkout "$ws" https://gitlab.example.com/team/app.git '--invalid' dummy ;;
+  esac
+  check "$reason 소스 받기 전 검증 실패" status_is "$ws" 1
+  check "$reason 실패에 이전 규칙 위반을 남기지 않는다" test ! -s "$ws/.gscode/failures.jsonl"
+  check "$reason 실패에 이전 검사 버전을 남기지 않는다" test ! -s "$ws/.gscode/policy-ref"
+done
+
+# 정리는 현재 빌드 상태만 대상으로 합니다. Docker 호출은 스텁으로 막습니다.
+mkdir -p "$WORK/bin"
+printf '#!/usr/bin/env sh\nexit 0\n' >"$WORK/bin/docker"
+chmod +x "$WORK/bin/docker"
+ws="$WORK/cleanup-state"
+mkdir -p "$ws/.gscode/1" "$ws/.gscode/2" "$ws/unexpected"
+printf 'old failure\n' >"$ws/.gscode/1/failures.jsonl"
+PATH="$WORK/bin:$PATH" CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-2 CI_STATE="$ws/.gscode/2" WORKSPACE="$ws" BUILD_NUMBER=2 bash "$CI/cleanup.sh"
+check "현재 빌드 상태 폴더만 정리한다" test ! -d "$ws/.gscode/2"
+check "다른 빌드 상태는 정리하지 않는다" test -f "$ws/.gscode/1/failures.jsonl"
+PATH="$WORK/bin:$PATH" CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-2 CI_STATE="$ws/unexpected" WORKSPACE="$ws" BUILD_NUMBER=2 bash "$CI/cleanup.sh"
+check "빌드 상태 경로가 아니면 삭제하지 않는다" test -d "$ws/unexpected"
 
 # limit_log: 앞 1500줄과 끝 500줄만 남기고 생략한 줄 수를 알려 줍니다.
 limited=$(

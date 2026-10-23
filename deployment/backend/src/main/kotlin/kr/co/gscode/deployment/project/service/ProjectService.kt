@@ -93,6 +93,27 @@ class ProjectService(
                 .map { DashboardProject.of(it, publishRequestRepository.findFirstByAppIdOrderByIdDesc(checkNotNull(it.id)), addresses) },
         )
 
+    /** PROJ-07은 기존 이름·설명·도메인 검색을 재사용하며, 같은 데이터 소스를 쓰는 앱으로 좁힐 수 있습니다. */
+    fun similar(
+        keyword: String?,
+        category: AppCategory?,
+        dataSourceId: Long?,
+        limit: Int,
+    ): kr.co.gscode.deployment.project.dto.SimilarProjectsResponse {
+        val result =
+            appRepository.search(
+                statuses = AppStatus.entries.toSet() - AppStatus.DISPOSED,
+                categories = category?.let(::setOf) ?: AppCategory.entries.toSet(),
+                pattern = likePattern(keyword),
+                pageable = PageRequest.of(0, limit + 1, Sort.by("name", "id")),
+                dataSourceId = dataSourceId,
+            )
+        return kr.co.gscode.deployment.project.dto.SimilarProjectsResponse(
+            result.content.take(limit).map { ProjectSummaryResponse.of(it, addresses) },
+            result.totalElements > limit,
+        )
+    }
+
     fun checkDomain(domain: String): DomainCheckResponse {
         val reason =
             when (ServiceDomainRule.check(domain)) {

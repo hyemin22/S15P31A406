@@ -61,7 +61,7 @@ def backend_sources():
 
 def mcp_tools():
     """백엔드의 `@McpApi`에서 도구 이름과 API ID를 읽습니다."""
-    pattern = r'@McpApi\(\s*name\s*=\s*"([^"]+)",\s*apiId\s*=\s*"([^"]+)"'
+    pattern = r'@McpApi\(\s*name\s*=\s*"([^"]+)",(?:(?!@McpApi).)*?apiId\s*=\s*"([^"]+)"'
     return dict(re.findall(pattern, backend_sources(), re.S))
 
 
@@ -191,7 +191,11 @@ class LocalCheckTest(unittest.TestCase):
 
     def test_기본_구조_검사_파일을_안다(self):
         # Verify 실패를 재현할 때 commit됐는지 보는 파일입니다. 탐지 규칙 자체는 옮기지 않습니다.
-        for path in re.findall(r"require_file (\S+)", read(CI_SCRIPTS / "verify.sh")):
+        policy = CI_SCRIPTS / "policies" / "policy-v1.0.sh"
+        self.assertIn('policy-v1.0)', read(CI_SCRIPTS / "verify.sh"))
+        required = re.findall(r"require_file (\S+)", read(policy))
+        self.assertTrue(required, "선택된 정책의 필수 파일 검사가 없습니다.")
+        for path in required:
             # 백엔드 파일은 `backend/` 아래라고 한 번 적고 `gradlew`, `gradle/wrapper/`처럼 줄여 씁니다.
             short = path.removeprefix("backend/")
             candidates = {path, short, short.rsplit("/", 1)[0] + "/"}

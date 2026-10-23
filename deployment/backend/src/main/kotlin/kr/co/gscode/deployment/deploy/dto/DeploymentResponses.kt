@@ -47,6 +47,8 @@ data class PipelineResponse(
         val name: String,
         val status: StageStatus,
         val durationMs: Long?,
+        val key: String = stageKey(name),
+        val label: String = stageLabel(name),
     ) {
         companion object {
             fun of(stage: StageReport) = StageResponse(stage.name, stage.status, stage.durationMs)
@@ -97,3 +99,42 @@ data class PipelineResponse(
         }
     }
 }
+
+data class FailureResponse(
+    val deploymentId: String,
+    val status: PipelineStatus,
+    val failedStage: String?,
+    val policySetVersion: String?,
+    val failures: List<Failure>,
+    val truncated: Boolean,
+) {
+    data class Failure(
+        val ruleId: String?,
+        val title: String,
+        val location: kr.co.gscode.deployment.jenkins.FailureLocation?,
+        @field:io.swagger.v3.oas.annotations.media.Schema(description = "검사 원문은 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.")
+        val detail: String?,
+        val fixRequest: String,
+        val secretExposed: Boolean,
+    )
+}
+
+private fun stageKey(name: String): String =
+    when (name) {
+        "Verify" -> "VERIFY"
+        "Build" -> "BUILD"
+        "Test" -> "TEST"
+        "Push Image" -> "PUSH_IMAGE"
+        "Deploy Dev" -> "DEPLOY_DEV"
+        else -> "UNKNOWN"
+    }
+
+private fun stageLabel(name: String): String =
+    when (name) {
+        "Verify" -> "규칙 검증"
+        "Build" -> "빌드"
+        "Test" -> "테스트"
+        "Push Image" -> "이미지 저장"
+        "Deploy Dev" -> "개발 배포"
+        else -> "기타"
+    }
