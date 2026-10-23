@@ -46,6 +46,14 @@ class LifecycleActionService(
         reason: String,
     ): OperationStartedResponse = start(projectId, Operation.ARCHIVE, reason)
 
+    /**
+     * 보관된 앱의 복구를 시작합니다(LC-04, 기능 명세서 9.3.12).
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 보관(`ARCHIVED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun restore(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTORE, reason = null)
+
     private fun start(
         projectId: Long,
         operation: Operation,

@@ -386,6 +386,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             env: AppEnv,
         ) = record("delete $env")
 
+        override fun redeploy(
+            projectId: Long,
+            env: AppEnv,
+        ) = record("redeploy $env")
+
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> {
             onServingOf.remove(projectId)?.invoke()
             return serving[projectId].orEmpty()

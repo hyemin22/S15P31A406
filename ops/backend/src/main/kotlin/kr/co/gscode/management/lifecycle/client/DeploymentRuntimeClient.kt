@@ -60,6 +60,18 @@ interface DeploymentRuntimeClient {
     )
 
     /**
+     * 보존된 이미지·아티팩트·설정으로 환경의 실행 자원을 다시 만든다(보관 복구). 정적 앱은 아티팩트를 S3에 다시 배포한다.
+     * 실행 자원은 배포 설정의 replicas로 뜨고, 서빙은 바꾸지 않는다. 이미 있으면 그대로 성공한다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     */
+    fun redeploy(
+        projectId: Long,
+        env: AppEnv,
+    )
+
+    /**
      * 환경별 서빙 상태를 조회한다.
      *
      * @param projectId 앱 ID

@@ -4,8 +4,6 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
-import kr.co.gscode.management.health.domain.AppHealthStatus
-import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
@@ -19,7 +17,6 @@ import kr.co.gscode.management.notification.service.NotificationSender
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.time.Clock
-import java.time.Duration
 import java.time.OffsetDateTime
 
 /**
@@ -34,7 +31,7 @@ import java.time.OffsetDateTime
 @Component
 class RestartProcedure(
     private val deploymentRuntimeClient: DeploymentRuntimeClient,
-    private val appHealthService: AppHealthService,
+    private val startupCheck: StartupCheck,
     private val appRuntimeRepository: AppRuntimeRepository,
     private val notificationSender: NotificationSender,
     private val entityManager: EntityManager,
@@ -103,27 +100,15 @@ class RestartProcedure(
             log.callStep(operation, "배포 플랫폼에 실행 재개를 요청하지 못했습니다", { rollback(app, it) }) {
                 app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = true) }
             }
-        if (result != StepResult.Next || !app.hasHealthCheck) return result
-        // 중지 전의 헬스 값이 남아 있으므로, 기동 중으로 바꿔야 이후의 헬스체크 결과로 기동을 판단할 수 있다.
-        app.environments.forEach { appHealthService.markStarting(app.appId, it) }
+        if (result != StepResult.Next) return result
+        startupCheck.markStarting(app)
         return StepResult.Next
     }
 
-    /**
-     * 기준 환경(PROD, 없으면 DEV)이 정상이 될 때까지 기다린다. 헬스가 장애로 바뀌거나 시작 기록부터 [STARTUP_DEADLINE]이 지나면 실패로 닫는다.
-     * 기한을 시작 기록부터 세므로, 리더가 바뀌어 처음 단계부터 다시 실행해도 기한은 늘어나지 않는다.
-     */
+    /** 기준 환경이 정상이 될 때까지 기다린다([StartupCheck]). 기동하지 못하면 되돌린다. */
     private fun awaitStartup(operation: RunningOperation): StepResult {
         val app = runtime(operation)
-        val env = app.baseEnv
-        if (!app.hasHealthCheck || env == null) return StepResult.Next
-        val health = appHealthService.healthOf(app.appId, env)
-        if (health == AppHealthStatus.HEALTHY) return StepResult.Next
-        val expired = !OffsetDateTime.now(clock).isBefore(operation.startedAt.plus(STARTUP_DEADLINE))
-        if (health == AppHealthStatus.UNHEALTHY || expired) {
-            return rollback(app, "기동 유예 5분 안에 ${env.name} 환경이 정상이 되지 않았습니다")
-        }
-        return StepResult.Retry("${env.name} 환경의 기동을 기다립니다", STARTUP_CHECK_INTERVAL)
+        return startupCheck.await(app, operation) { rollback(app, it) }
     }
 
     /** 배포가 있는 환경 모두의 서빙을 재개한다. 실패하면 되돌린다. */
@@ -178,12 +163,6 @@ class RestartProcedure(
     private companion object {
         /** 재시작 뒤 사용 기한(기능 명세서 9.3.10, 지금 + 30일) */
         const val EXPIRES_AFTER_DAYS = 30L
-
-        /** 기동 기한. 기동 유예 5분(9.1.4)에 헬스체크 한 주기(30초)를 더해, 유예가 끝난 뒤의 검사 결과까지 기다린다. */
-        val STARTUP_DEADLINE: Duration = Duration.ofMinutes(5).plusSeconds(30)
-
-        /** 기동을 다시 확인하는 간격. 헬스체크 주기(30초)의 절반이다. */
-        val STARTUP_CHECK_INTERVAL: Duration = Duration.ofSeconds(15)
 
         val FAILED_STEP_LABEL =
             mapOf(

@@ -46,6 +46,13 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         log.warn("[가짜 배포 플랫폼] 자원 제거를 요청했지만 실제로 지우지 않습니다. projectId={}, env={}", projectId, env)
     }
 
+    override fun redeploy(
+        projectId: Long,
+        env: AppEnv,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 재배포를 요청했지만 실제로 만들지 않습니다. projectId={}, env={}", projectId, env)
+    }
+
     override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> =
         serving.filterKeys { it.first == projectId }.mapKeys { it.key.second }
 }
