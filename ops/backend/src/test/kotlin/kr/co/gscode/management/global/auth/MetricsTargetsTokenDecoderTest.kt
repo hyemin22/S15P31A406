@@ -1,5 +1,6 @@
 package kr.co.gscode.management.global.auth
 
+import kr.co.gscode.common.auth.InstrumentationPurpose
 import kr.co.gscode.common.auth.PlatformClaims
 import kr.co.gscode.common.auth.PlatformJwtVerifierProperties
 import kr.co.gscode.common.auth.TestPlatformJwts
@@ -10,20 +11,16 @@ import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** 지표 수집 토큰 검증 규칙(S15P31A406-178)을 확인합니다. 등록 토큰은 검사할 토큰과 같게 두어 서명·클레임 검사까지 가게 합니다. */
+/**
+ * 지표 수집 토큰 검증(S15P31A406-178·196)이 공통 검증 코드(`InstrumentationJwt`, 용도 `METRICS_TARGETS`) 규칙대로인지 확인합니다.
+ * 등록 토큰은 검사할 토큰과 같게 두어 서명·클레임 검사까지 가게 합니다.
+ */
 class MetricsTargetsTokenDecoderTest {
     @Test
     fun `등록한 계측 토큰을 받는다`() {
         val token = TestMetricsTargetsTokens.token()
 
-        assertEquals("prometheus", decoder(token).decode(token).subject)
-    }
-
-    @Test
-    fun `scope가 목록이어도 받는다`() {
-        val token = TestMetricsTargetsTokens.token { claim("scope", listOf("app:metrics:read", MetricsTargetsTokenDecoder.SCOPE)) }
-
-        assertEquals("prometheus", decoder(token).decode(token).subject)
+        assertEquals(InstrumentationPurpose.METRICS_TARGETS.subject, decoder(token).decode(token).subject)
     }
 
     @Test
@@ -34,12 +31,15 @@ class MetricsTargetsTokenDecoderTest {
     }
 
     @Test
-    fun `aud·scope·token_use·발급자가 다르면 거절한다`() {
+    fun `aud·scope·sub·token_use·발급자가 용도와 다르면 거절한다`() {
         val tokens =
             mapOf(
                 "aud" to TestMetricsTargetsTokens.token { audience(listOf("gscode-app-access")) },
+                "aud 여러 개" to TestMetricsTargetsTokens.token { audience(listOf("gscode-ops-metrics", "gscode-app-access")) },
                 "scope" to TestMetricsTargetsTokens.token { claim("scope", "app:metrics:read") },
+                "scope 목록" to TestMetricsTargetsTokens.token { claim("scope", listOf("metrics:targets:read")) },
                 "scope 없음" to TestMetricsTargetsTokens.token { claims { it.remove("scope") } },
+                "sub" to TestMetricsTargetsTokens.token { subject(InstrumentationPurpose.PROMETHEUS.subject) },
                 "token_use" to TestMetricsTargetsTokens.token { claim(PlatformClaims.TOKEN_USE, PlatformClaims.TOKEN_USE_ACCESS) },
                 "발급자" to TestMetricsTargetsTokens.token { issuer("https://other.test.gscode") },
             )
