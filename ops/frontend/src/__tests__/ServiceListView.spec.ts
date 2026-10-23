@@ -1,0 +1,255 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import ServiceListView from '@/views/ServiceListView.vue'
+import { ApiError } from '@/api/client'
+import type * as serviceApi from '@/api/service'
+import {
+  getOverviewSummary,
+  getServiceList,
+  type OverviewSummary,
+  type ServiceListItem,
+} from '@/api/service'
+
+vi.mock('@/api/service', () => ({
+  getOverviewSummary: vi.fn<typeof serviceApi.getOverviewSummary>(),
+  getServiceList: vi.fn<typeof serviceApi.getServiceList>(),
+}))
+
+const SUMMARY: OverviewSummary = {
+  total: 42,
+  running: { count: 30, reviewing: 3 },
+  unhealthy: { count: 2, unknown: 1 },
+  inactive: 5,
+  stopped: { count: 7, stopped: 4, archived: 3 },
+  lifecycleHalted: { halted: false, gapDates: [] },
+  checkedAt: '2026-10-19T14:02:00+09:00',
+}
+
+const OWNER = {
+  memberId: 7,
+  name: '박민수',
+  employeeNo: 'A12345',
+  department: null,
+  retired: false,
+}
+
+const DATA_API: ServiceListItem = {
+  projectId: 12,
+  name: '데이터 API',
+  type: 'FE_BE',
+  status: 'OPERATING',
+  reviewing: true,
+  inactive: {
+    detectedOn: '2026-10-12',
+    notifiedOn: '2026-10-13',
+    respondUntil: '2026-10-20',
+    daysLeft: 1,
+  },
+  currentOperation: {
+    operation: 'STOP',
+    status: 'IN_PROGRESS',
+    startedAt: '2026-10-19T14:02:11+09:00',
+    actor: null,
+  },
+  appHealth: 'UNHEALTHY',
+  environments: [
+    { env: 'PROD', health: 'UNHEALTHY', cpuPercent: 91, memoryPercent: 77 },
+    { env: 'DEV', health: 'HEALTHY', cpuPercent: null, memoryPercent: null },
+  ],
+  lastAccessedAt: '2026-09-11T17:42:10+09:00',
+  owner: OWNER,
+}
+
+const NOTICE_PAGE: ServiceListItem = {
+  ...DATA_API,
+  projectId: 13,
+  name: '공지 페이지',
+  type: 'STATIC_WEBSITE',
+  reviewing: false,
+  inactive: null,
+  currentOperation: null,
+  appHealth: 'NOT_APPLICABLE',
+  environments: [{ env: 'PROD', health: 'NOT_APPLICABLE', cpuPercent: null, memoryPercent: null }],
+  lastAccessedAt: null,
+  owner: { ...OWNER, memberId: 8, name: '이영희', employeeNo: 'B12345', retired: true },
+}
+
+async function mountView(path = '/services') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/services', name: 'service-list', component: ServiceListView },
+      { path: '/services/:projectId', name: 'service-detail', component: ServiceListView },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(ServiceListView, { global: { plugins: [router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+function card(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'], label: string) {
+  return wrapper.findAll('button[aria-pressed]').find((button) => button.text().startsWith(label))
+}
+
+enableAutoUnmount(afterEach)
+
+describe('ServiceListView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getOverviewSummary).mockResolvedValue(SUMMARY)
+    vi.mocked(getServiceList).mockResolvedValue({
+      items: [DATA_API, NOTICE_PAGE],
+      page: 1,
+      totalCount: 2,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('요약 카드 다섯 개와 함께 심사 중·확인 불가·중지와 보관 수를 보여준다', async () => {
+    const { wrapper } = await mountView()
+
+    expect(card(wrapper, '전체')?.text()).toContain('42')
+    expect(card(wrapper, '전체')?.attributes('aria-pressed')).toBe('true')
+    expect(card(wrapper, '가동')?.text()).toContain('심사 중 3')
+    expect(card(wrapper, '장애')?.text()).toContain('확인 불가 1')
+    expect(card(wrapper, '비활성')?.text()).toContain('5')
+    expect(card(wrapper, '중지')?.text()).toContain('중지 4 · 보관 3')
+  })
+
+  it('자동 정리가 중단되면 공백일과 함께 안내한다', async () => {
+    const gapDates = ['01', '02', '03', '04', '05', '06', '07'].map((day) => `2026-10-${day}`)
+    vi.mocked(getOverviewSummary).mockResolvedValue({
+      ...SUMMARY,
+      lifecycleHalted: { halted: true, gapDates },
+    })
+
+    const { wrapper } = await mountView()
+
+    const notice = wrapper.find('[role="status"]')
+    expect(notice.text()).toContain('자동 정리 중단')
+    expect(notice.text()).toContain('10.01, 10.02, 10.03, 10.04, 10.05 외 2일')
+  })
+
+  it('목록 행에 상태 배지와 환경별 헬스·CPU·메모리, 담당자를 보여준다', async () => {
+    const { wrapper } = await mountView()
+
+    const row = wrapper.findAll('tbody tr')[0]
+    expect(row?.text()).toContain('데이터 API')
+    expect(row?.text()).toContain('프론트엔드 + 백엔드')
+    expect(row?.text()).toContain('운영 중')
+    expect(row?.text()).toContain('심사 중')
+    expect(row?.text()).toContain('비활성 D-1')
+    expect(row?.text()).toContain('중지 진행 중')
+    expect(row?.text()).toContain('CPU 91% · 메모리 77%')
+    expect(row?.text()).toContain('CPU — · 메모리 —')
+    expect(row?.text()).toContain('09.11')
+    expect(row?.text()).toContain('박민수 · A12345')
+  })
+
+  it('정적 앱은 CPU·메모리 없이 해당 없음으로, 퇴사한 담당자는 배지로 보여준다', async () => {
+    const { wrapper } = await mountView()
+
+    const row = wrapper.findAll('tbody tr')[1]
+    expect(row?.text()).toContain('해당 없음')
+    expect(row?.text()).not.toContain('CPU')
+    expect(row?.text()).toContain('접속 없음')
+    expect(row?.text()).toContain('퇴사')
+  })
+
+  it('카드를 누르면 쿼리를 바꾸고 그 조건으로 목록을 다시 불러온다', async () => {
+    const { wrapper, router } = await mountView()
+
+    await card(wrapper, '장애')?.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ health: 'UNHEALTHY' })
+    expect(getServiceList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ health: 'UNHEALTHY', status: [], inactive: null, page: 1 }),
+    )
+
+    await card(wrapper, '가동')?.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({
+      status: 'DEVELOPING,OPERATING',
+      inactive: 'false',
+    })
+    expect(getServiceList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        health: null,
+        status: ['DEVELOPING', 'OPERATING'],
+        inactive: false,
+      }),
+    )
+  })
+
+  it('쿼리로 들어오면 그 조건과 페이지로 목록을 불러오고 맞는 카드를 표시한다', async () => {
+    const { wrapper } = await mountView(
+      '/services?status=STOPPED,ARCHIVED&keyword=판매&sort=name&page=2',
+    )
+
+    expect(getServiceList).toHaveBeenCalledWith({
+      status: ['STOPPED', 'ARCHIVED'],
+      types: [],
+      reviewing: false,
+      inactive: null,
+      health: null,
+      keyword: '판매',
+      sort: 'name',
+      page: 2,
+      size: 20,
+    })
+    expect(card(wrapper, '중지')?.attributes('aria-pressed')).toBe('true')
+  })
+
+  it('검색하면 검색어를 쿼리에 넣고 첫 페이지부터 다시 불러온다', async () => {
+    const { wrapper, router } = await mountView('/services?page=3')
+
+    await wrapper.find('input[aria-label="서비스 이름 검색"]').setValue(' 데이터 ')
+    await wrapper.find('form[role="search"]').trigger('submit')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ keyword: '데이터' })
+    expect(getServiceList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: '데이터', page: 1 }),
+    )
+  })
+
+  it('심사 중만 버튼을 누르면 심사 중인 앱만 불러온다', async () => {
+    const { wrapper, router } = await mountView()
+
+    await card(wrapper, '심사 중만')?.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ reviewing: 'true' })
+    expect(getServiceList).toHaveBeenLastCalledWith(expect.objectContaining({ reviewing: true }))
+  })
+
+  it('목록을 불러오지 못하면 안내를 보여준다', async () => {
+    vi.mocked(getServiceList).mockRejectedValue(
+      new ApiError(403, 'ERR-COMMON-03', '요청한 자원에 대한 접근 권한이 없습니다.'),
+    )
+
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('[role="alert"]').text()).toBe('권한이 없습니다.')
+    expect(wrapper.text()).not.toContain('조건에 맞는 서비스가 없습니다.')
+  })
+
+  it('30초마다 요약과 목록을 다시 불러온다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await mountView()
+    expect(getOverviewSummary).toHaveBeenCalledTimes(1)
+    expect(getServiceList).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(30_000)
+    await flushPromises()
+
+    expect(getOverviewSummary).toHaveBeenCalledTimes(2)
+    expect(getServiceList).toHaveBeenCalledTimes(2)
+  })
+})
