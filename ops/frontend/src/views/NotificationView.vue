@@ -6,7 +6,7 @@ import type {
   ChannelResult,
   ChannelStatus,
   NotificationItem,
-  TestNotificationResult,
+  TestChannel,
 } from '@/api/notification'
 import {
   getNotifications,
@@ -46,6 +46,9 @@ const CHANNEL_STATUS: Record<ChannelStatus, { label: string; tone: StatusTone }>
   DISABLED: { label: '설정 안 됨', tone: 'neutral' },
 }
 
+// 알림 채널 확인 표의 줄입니다. 보내기 전에도 모두 보여 주고, 채널마다 따로 보낼 수 있습니다.
+const TEST_CHANNELS: TestChannel[] = ['PLATFORM', 'TEAMS', 'OUTLOOK']
+
 const route = useRoute()
 const router = useRouter()
 const { refreshUnreadCount } = useUnreadNotificationCount()
@@ -66,9 +69,15 @@ const markingAll = ref(false)
 
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
 
-const sending = ref(false)
-const testResult = ref<TestNotificationResult | null>(null)
+/** 보내는 중인 범위. 'ALL'은 전체 보내기, 채널 이름은 그 채널만 보내기입니다. */
+const sending = ref<'ALL' | TestChannel | null>(null)
+/** 채널별 마지막 테스트 결과. 아직 보내지 않은 채널은 없습니다. */
+const testResults = ref<Record<string, ChannelResult>>({})
 const testError = ref<string | null>(null)
+
+const testRows = computed(() =>
+  TEST_CHANNELS.map((channel) => ({ channel, result: testResults.value[channel] ?? null })),
+)
 
 /** api.md §3의 상태 코드별 안내 문구 */
 function errorMessage(error: unknown): string {
@@ -152,25 +161,26 @@ async function markAllRead() {
   await afterChange()
 }
 
-async function sendTest() {
-  sending.value = true
+async function sendTest(channel?: TestChannel) {
+  sending.value = channel ?? 'ALL'
   testError.value = null
-  testResult.value = null
   try {
-    testResult.value = await sendTestNotification()
-    await afterChange()
+    const result = await sendTestNotification(channel)
+    for (const each of result.channels) testResults.value[each.channel] = each
+    // 플랫폼 알림을 남긴 경우(전체·플랫폼만)에만 목록과 배지를 다시 불러옵니다.
+    if (!channel || channel === 'PLATFORM') await afterChange()
   } catch (error) {
     testError.value =
       error instanceof ApiError && error.status === 403
         ? '관리자만 테스트 알림을 보낼 수 있습니다.'
         : errorMessage(error)
   } finally {
-    sending.value = false
+    sending.value = null
   }
 }
 
-function channelLabel(result: ChannelResult): string {
-  return CHANNEL_LABEL[result.channel] ?? result.channel
+function channelLabel(channel: string): string {
+  return CHANNEL_LABEL[channel] ?? channel
 }
 
 function channelDetail(result: ChannelResult): string {
@@ -282,33 +292,46 @@ function channelDetail(result: ChannelResult): string {
 
   <SectionCard title="알림 채널 확인">
     <template #actions>
-      <Button :disabled="sending" @click="sendTest">
-        {{ sending ? '보내는 중…' : '테스트 알림 보내기' }}
+      <Button :disabled="sending !== null" @click="sendTest()">
+        {{ sending === 'ALL' ? '보내는 중…' : '전체 알림 보내기' }}
       </Button>
     </template>
     <p class="text-caption text-muted-foreground">
-      나에게 테스트 알림을 보내 플랫폼 알림, Teams 게시, Outlook 메일이 되는지 확인합니다. 관리자만
-      보낼 수 있습니다.
+      나에게 테스트 알림을 보내 플랫폼 알림, Teams 게시, Outlook 메일이 되는지 확인합니다. 채널마다
+      따로 보낼 수 있고, Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 관리자만 보낼 수
+      있습니다.
     </p>
     <p v-if="testError" role="alert" class="text-caption text-danger">{{ testError }}</p>
-    <Table v-if="testResult">
+    <Table>
       <TableHeader>
         <TableRow>
           <TableHead class="w-36">채널</TableHead>
           <TableHead class="w-32">결과</TableHead>
           <TableHead>내용</TableHead>
+          <TableHead class="w-40 text-right">따로 보내기</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        <TableRow v-for="result in testResult.channels" :key="result.channel">
-          <TableCell>{{ channelLabel(result) }}</TableCell>
+        <TableRow v-for="row in testRows" :key="row.channel">
+          <TableCell>{{ channelLabel(row.channel) }}</TableCell>
           <TableCell>
-            <StatusBadge :tone="CHANNEL_STATUS[result.status].tone">
-              {{ CHANNEL_STATUS[result.status].label }}
+            <StatusBadge v-if="row.result" :tone="CHANNEL_STATUS[row.result.status].tone">
+              {{ CHANNEL_STATUS[row.result.status].label }}
             </StatusBadge>
+            <span v-else class="text-muted-foreground">보내기 전</span>
           </TableCell>
           <TableCell class="whitespace-normal text-muted-foreground">
-            {{ channelDetail(result) }}
+            {{ row.result ? channelDetail(row.result) : '' }}
+          </TableCell>
+          <TableCell class="text-right">
+            <Button
+              variant="outline"
+              size="sm"
+              :disabled="sending !== null"
+              @click="sendTest(row.channel)"
+            >
+              {{ sending === row.channel ? '보내는 중…' : `${channelLabel(row.channel)}만 보내기` }}
+            </Button>
           </TableCell>
         </TableRow>
       </TableBody>
