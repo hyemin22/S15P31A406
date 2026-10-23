@@ -1,4 +1,4 @@
-// 비활성 서비스 정리(LC-*)와 정리 작업·이력(OPS-06, OPS-11) API. 운영 관리 API 명세서가 기준입니다.
+// 비활성 서비스 정리(LC-*)와 정리 작업·이력(OPS-06, OPS-07, OPS-11) API. 운영 관리 API 명세서가 기준입니다.
 import { request } from '@/api/client'
 
 /** 정리 단계. 비활성은 파생 상태, 나머지는 저장 상태입니다(LC-01 `stage`). */
@@ -160,12 +160,40 @@ export async function getLifecycleEvents(params: {
   )
 }
 
-/** OPS-06 수동 중지. 202는 "시작됨"이고, 진행·결과는 처리 이력으로 확인합니다. */
-export async function stopService(projectId: number, reason: string): Promise<OperationStarted> {
-  const body = await request<{ data: OperationStarted }>(`/api/v1/services/${projectId}/stop`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reason }),
-  })
+/** 비동기 작업을 시작합니다. 202는 "시작됨"이고, 진행·결과는 처리 이력으로 확인합니다. */
+async function startOperation(path: string, payload?: object): Promise<OperationStarted> {
+  const body = await request<{ data: OperationStarted }>(
+    path,
+    payload === undefined
+      ? { method: 'POST' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+  )
   return body.data
+}
+
+/** OPS-06 수동 중지 */
+export function stopService(projectId: number, reason: string): Promise<OperationStarted> {
+  return startOperation(`/api/v1/services/${projectId}/stop`, { reason })
+}
+
+/** OPS-07 재시작(`STOPPED` → 가동) */
+export function restartService(projectId: number): Promise<OperationStarted> {
+  return startOperation(`/api/v1/services/${projectId}/restart`)
+}
+
+/** LC-03 수동 보관(`STOPPED` → `ARCHIVED`). 팀 명세의 생명주기 전환 경로이고 `ARCHIVE`만 받습니다. */
+export function archiveService(projectId: number, reason: string): Promise<OperationStarted> {
+  return startOperation(`/api/v1/admin/services/${projectId}/lifecycle`, {
+    action: 'ARCHIVE',
+    reason,
+  })
+}
+
+/** LC-04 보관 복구(`ARCHIVED` → 가동) */
+export function restoreService(projectId: number): Promise<OperationStarted> {
+  return startOperation(`/api/v1/admin/services/${projectId}/restore`)
 }
