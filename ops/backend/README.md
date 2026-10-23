@@ -57,7 +57,13 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 2. Teams까지 확인하려면 Teams 채널의 **워크플로 → "웹훅 요청을 받으면 채널에 게시"**로 webhook URL을 만들고, IntelliJ 실행 설정의 환경 변수에 `TEAMS_WEBHOOK_URL`로 넣습니다.
    - 저장소의 `.run/ops-backend.run.xml`은 커밋되는 파일입니다. URL은 비밀값이라 이 설정에 저장하지 말고, 실행 설정을 복사해 "Store as project file"을 끈 설정에 넣거나 OS 사용자 환경 변수로 둡니다.
    - 넣지 않으면 Teams는 건너뛰고 플랫폼 알림만 남습니다(테스트 결과에 "설정 안 됨").
-3. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 헤더의 알림 버튼 → **테스트 알림 보내기**를 누릅니다. 채널별 결과가 보이고, 헤더 배지와 알림 목록에 테스트 알림이 생깁니다.
+3. Outlook까지 확인하려면 Power Automate에서 메일 흐름을 만들고, 그 webhook URL을 Teams와 같은 방식으로 `OUTLOOK_WEBHOOK_URL`에 넣습니다.
+   - 흐름: 트리거 **"Teams 웹후크 요청이 수신된 경우"** → 작업 **"메일 보내기(V2)"**(Office 365 Outlook). 저장하면 트리거에 URL이 나옵니다.
+   - 트리거의 "누가 흐름을 트리거할 수 있나요?"는 **모든 사용자**로 둡니다. "내 테넌트의 모든 사용자"면 OAuth 토큰이 필요해 `DirectApiAuthorizationRequired`로 거절됩니다. 설정을 바꾸면 URL도 바뀌므로 다시 복사합니다.
+   - 메일 칸은 **식(fx)**으로 채웁니다. 받는 사람 `triggerBody()?['to']`, 제목 `triggerBody()?['subject']`, 본문 `triggerBody()?['body']`(편집기를 `</>`로 바꾼 뒤). 칸에 직접 타이핑하면 글자로 들어가므로, 작업의 "코드 보기"에서 값이 `@`로 시작하는지 확인합니다.
+   - 운영 관리는 `{"to": "a@example.com;b@example.com", "subject": "[종류] 앱", "body": "<p>…</p>"}`를 보내고, 메일은 흐름의 Outlook 연결 계정이 보냅니다.
+   - 테스트 알림은 요청한 관리자의 `member.email`로 갑니다. 로컬 시드 관리자는 `ops-admin@example.com`이므로 받아 볼 주소로 바꿔 둡니다.
+4. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 헤더의 알림 버튼 → **테스트 알림 보내기**를 누릅니다. 채널별 결과가 보이고, 헤더 배지와 알림 목록에 테스트 알림이 생깁니다.
 
 API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더를 붙여 `POST /api/v1/admin/notifications/test`를 부릅니다.
 

@@ -24,7 +24,7 @@ kr/co/gscode/management/
     ├── client/                     # 다른 모듈 API 호출 (필요할 때)
     ├── domain/                     # JPA 엔티티, 도메인 열거형
     ├── dto/                        # Request/Response DTO
-    └── channel/                    # 외부 시스템 연동 어댑터 (예: notification/channel의 Teams webhook)
+    └── channel/                    # 외부 시스템 연동 어댑터 (예: notification/channel의 Teams·Outlook webhook)
 ```
 
 - 도메인 이름은 영어 단수형 소문자로 씁니다(예: `service`, `usage`).
