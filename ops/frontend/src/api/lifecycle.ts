@@ -193,6 +193,21 @@ export function archiveService(projectId: number, reason: string): Promise<Opera
   })
 }
 
+/** LC-02 사용 기간 연장의 200 응답 */
+export interface Extended {
+  projectId: number
+  /** 새 사용 기한(지금 + 90일) */
+  expiresAt: string
+}
+
+/** LC-02 사용 기간 연장. 비동기 작업이 아니라 바로 끝납니다(200). 관리자는 가동 중인 모든 앱을 연장할 수 있습니다. */
+export async function extendService(projectId: number): Promise<Extended> {
+  const body = await request<{ data: Extended }>(`/api/v1/services/${projectId}/extend`, {
+    method: 'POST',
+  })
+  return body.data
+}
+
 /** LC-04 보관 복구(`ARCHIVED` → 가동) */
 export function restoreService(projectId: number): Promise<OperationStarted> {
   return startOperation(`/api/v1/admin/services/${projectId}/restore`)
