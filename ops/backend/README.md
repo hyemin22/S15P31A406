@@ -47,7 +47,7 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 인증 서버가 발급한 플랫폼 JWT 검증을 연결해 두었습니다(공통 모듈 `common/auth-token`). Spring Security는 모든 요청을 통과시키고, 역할은 API마다 서비스에서 회원 테이블 값으로 확인합니다(`CurrentMemberService.requireRole`, 권한은 API 명세서 목록의 권한 칸).
 
 - `AUTH_JWT_PUBLIC_KEY_LOCATION`(그리고 `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`)을 설정하면 `Authorization: Bearer` 토큰을 검증합니다. 유효하면 사용자 정보를 SecurityContext에 두고(`PlatformPrincipal.from(jwt)`로 회원 ID·역할을 읽음), 잘못된 토큰은 401로 막습니다.
-- 설정하지 않으면 토큰을 검증하지 않는 **로컬 모드**입니다. 요청한 회원은 `X-Member-Id` 헤더 값으로 정합니다. 키 설명은 `.env.example`에 있습니다.
+- 설정하지 않으면 토큰을 검증하지 않는 **로컬 모드**입니다. 요청한 회원은 `X-Member-Id` 헤더 값으로 정합니다. 로컬 모드는 `OPS_LOCAL_AUTH=true`로 명시해야 켜지고, 명시하지 않으면 기동하지 않습니다(배포 환경에서 공개키 설정이 빠졌을 때 누구나 관리자로 행세하지 못하게). `./gradlew :ops:bootRun`은 로컬 개발용이라 기본으로 켜고, IntelliJ로 `OpsApplication`을 실행할 때는 실행 설정의 환경 변수에 넣습니다. 키 설명은 `.env.example`에 있습니다.
 
 ## 알림 확인 (로컬)
 
