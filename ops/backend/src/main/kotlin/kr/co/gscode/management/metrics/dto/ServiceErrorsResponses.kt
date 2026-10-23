@@ -1,0 +1,43 @@
+package kr.co.gscode.management.metrics.dto
+
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.metrics.domain.ErrorDataSource
+import kr.co.gscode.management.metrics.domain.ErrorLogSource
+import java.time.OffsetDateTime
+
+/**
+ * 오류(OPS-04).
+ *
+ * @property range 조회 범위(`1h`·`24h`·`7d`)
+ * @property total5xx 기간 안의 5xx 건수. 백엔드가 없는 앱이거나 건수 조회가 실패하면 null
+ * @property points 점 간격마다의 5xx 건수. 오래된 순이고, 백엔드가 없는 앱이거나 건수 조회가 실패하면 빈 목록
+ * @property recentErrors 최근 오류 로그. 최신순 최대 50건이고, 로그 조회가 실패하면 빈 목록
+ * @property warnings 건수와 로그 중 한쪽만 실패했을 때 실패한 쪽과 안내
+ */
+data class ServiceErrorsResponse(
+    val env: AppEnv,
+    val range: String,
+    val total5xx: Long?,
+    val points: List<ErrorCountPointResponse>,
+    val recentErrors: List<ErrorLogResponse>,
+    val warnings: List<ErrorsWarningResponse>,
+)
+
+/** 한 점 간격 동안의 5xx 건수입니다. */
+data class ErrorCountPointResponse(
+    val at: OffsetDateTime,
+    val count: Long,
+)
+
+/** 오류 로그 한 줄입니다. */
+data class ErrorLogResponse(
+    val at: OffsetDateTime,
+    val source: ErrorLogSource,
+    val message: String,
+)
+
+/** 실패한 쪽과 안내입니다. */
+data class ErrorsWarningResponse(
+    val source: ErrorDataSource,
+    val message: String,
+)
