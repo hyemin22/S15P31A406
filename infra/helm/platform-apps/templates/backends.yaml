@@ -3,7 +3,7 @@
 {{- $portal := printf "https://%s" $g.hosts.portal }}
 {{- $backends := list
   (dict
-    "name" "auth" "image" .Values.images.auth "port" 8082 "serviceAccount" "gscode-auth" "envSecret" "auth-env" "privateKey" true
+    "name" "auth" "replicas" .Values.replicas.auth "image" .Values.images.auth "port" 8082 "serviceAccount" "gscode-auth" "envSecret" "auth-env" "privateKey" true
     "env" (dict
       "SPRING_PROFILES_ACTIVE" "prod"
       "AUTH_DB_URL" (include "platform-apps.jdbcUrl" .)
@@ -23,7 +23,7 @@
       "AUTH_MCP_PORTAL_URL" $portal)
     "dbPasswordEnv" "AUTH_DB_PASSWORD")
   (dict
-    "name" "deployment-backend" "image" .Values.images.deploymentBackend "port" 8080 "serviceAccount" "gscode-platform" "envSecret" "deployment-env" "privateKey" false
+    "name" "deployment-backend" "replicas" .Values.replicas.deploymentBackend "image" .Values.images.deploymentBackend "port" 8080 "serviceAccount" "gscode-platform" "envSecret" "deployment-env" "privateKey" false
     "env" (dict
       "DB_URL" (include "platform-apps.jdbcUrl" .)
       "DB_USERNAME" $g.db.username
@@ -39,7 +39,7 @@
       "RULES_BUCKET" $g.aws.guidesBucket)
     "dbPasswordEnv" "DB_PASSWORD")
   (dict
-    "name" "ops-backend" "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" "" "privateKey" false
+    "name" "ops-backend" "replicas" .Values.replicas.opsBackend "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" "" "privateKey" false
     "env" (dict
       "DB_URL" (include "platform-apps.jdbcUrl" .)
       "DB_USERNAME" $g.db.username
@@ -63,7 +63,7 @@ metadata:
     {{- include "platform-apps.labels" $ | nindent 4 }}
     app.kubernetes.io/name: {{ .name }}
 spec:
-  replicas: 1
+  replicas: {{ .replicas }}
   selector:
     matchLabels: {app.kubernetes.io/name: {{ .name }}}
   template:

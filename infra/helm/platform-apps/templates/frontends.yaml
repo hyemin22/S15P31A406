@@ -1,8 +1,8 @@
 # 배포 포털(현업자)과 운영 관리(관리자) 화면. 비루트 Nginx가 정적 파일만 줍니다(/api는 HTTPRoute가 백엔드로 보냄).
 {{- $g := .Values.global }}
 {{- $frontends := list
-  (dict "name" "deployment-frontend" "image" .Values.images.deploymentFrontend)
-  (dict "name" "ops-frontend" "image" .Values.images.opsFrontend)
+  (dict "name" "deployment-frontend" "replicas" .Values.replicas.deploymentFrontend "image" .Values.images.deploymentFrontend)
+  (dict "name" "ops-frontend" "replicas" .Values.replicas.opsFrontend "image" .Values.images.opsFrontend)
 }}
 {{- range $frontends }}
 ---
@@ -14,7 +14,7 @@ metadata:
     {{- include "platform-apps.labels" $ | nindent 4 }}
     app.kubernetes.io/name: {{ .name }}
 spec:
-  replicas: 1
+  replicas: {{ .replicas }}
   selector:
     matchLabels: {app.kubernetes.io/name: {{ .name }}}
   template:

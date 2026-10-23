@@ -64,6 +64,15 @@ images:
     repository: gscode/ops-frontend
     tag: ""
 
+# 앱별 pod 수. 운영 관리 API는 가짜 구현(앱 백업, 공용 DB 관리 계정, 배포 플랫폼 런타임 제어 등)이 남아 있어
+# 플랫폼 JWT를 검증하는 환경에서는 기동하지 않으므로(FakeImplementationGuard) 실제 구현이 들어올 때까지 0으로 둡니다.
+replicas:
+  auth: 1
+  deploymentBackend: 1
+  deploymentFrontend: 1
+  opsBackend: 0
+  opsFrontend: 1
+
 # Cluster Autoscaler가 노드를 늘릴지 판단하는 요청량입니다(ADR 0022). JVM은 메모리 한도의 75%를 힙으로 씁니다.
 resources:
   backend:
