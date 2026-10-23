@@ -46,6 +46,19 @@ class LifecycleStateRepository(
     }
 
     /**
+     * 폐기되지 않은 앱 모두의 파생 상태를 조회한다. 00:30 정리 배치가 단계별 대상을 고를 때 쓴다.
+     *
+     * @param today KST 기준 오늘
+     * @return 앱 ID 순서의 파생 상태
+     */
+    fun findUndisposed(today: LocalDate): List<LifecycleState> =
+        jdbcClient
+            .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE status <> 'DISPOSED' ORDER BY app_id")
+            .param("today", today)
+            .query { rs, _ -> rs.toLifecycleState() }
+            .list()
+
+    /**
      * 정리 단계에 있는 앱의 파생 상태를 한 페이지 조회한다(정리 현황 LC-01).
      * 남은 일수 적은 순(다음 단계 예정일이 없으면 뒤)이고, 폐기는 폐기일 최신순이다.
      *
