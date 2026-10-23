@@ -7,14 +7,23 @@ import type {
   EnvironmentHealth,
   Health,
   LifecycleBox,
+  MetricsPoint,
+  MetricsRange,
   ServiceDetail,
+  ServiceMetrics,
   Stage,
 } from '@/api/service'
-import { getServiceDetail, getServiceHealth } from '@/api/service'
+import { getServiceDetail, getServiceHealth, getServiceMetrics } from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
 import { stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
-import { formatDate, formatHourMinute, formatMonthDay, formatMonthDayTime } from '@/lib/format'
+import {
+  formatDate,
+  formatHourMinute,
+  formatMonthDay,
+  formatMonthDayTime,
+  formatNumber,
+} from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -27,6 +36,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -277,6 +287,141 @@ async function submitStop() {
   }
 }
 
+// 성능 지표(OPS-03). 기능 명세서 9.1.6: 합계와 pod별 선, 데이터 없는 구간은 끊고, 상한은 점선입니다.
+const RANGES: MetricsRange[] = ['1h', '24h', '7d']
+const RANGE_LABEL: Record<MetricsRange, string> = { '1h': '1시간', '24h': '24시간', '7d': '7일' }
+type MetricKey = Exclude<keyof MetricsPoint, 'at'>
+const METRIC_CHARTS: { key: MetricKey; label: string; unit: string; digits: number }[] = [
+  { key: 'requestsPerSecond', label: 'TPS', unit: '', digits: 1 },
+  { key: 'avgResponseMs', label: '평균 응답 시간', unit: ' ms', digits: 0 },
+  { key: 'cpuMillicores', label: 'CPU', unit: 'm', digits: 0 },
+  { key: 'memoryMiB', label: '메모리', unit: ' MiB', digits: 0 },
+]
+// 첫 색은 앱 합계, 나머지는 pod별로 돌려 씁니다. 이웃한 pod가 비슷한 색(청록·초록)이 되지 않게 순서를 섞었습니다.
+const TOTAL_COLOR = { stroke: 'stroke-chart-1', swatch: 'bg-chart-1' }
+const POD_COLORS = [
+  { stroke: 'stroke-chart-2', swatch: 'bg-chart-2' },
+  { stroke: 'stroke-chart-4', swatch: 'bg-chart-4' },
+  { stroke: 'stroke-chart-3', swatch: 'bg-chart-3' },
+  { stroke: 'stroke-chart-5', swatch: 'bg-chart-5' },
+]
+const CHART_WIDTH = 300
+const CHART_HEIGHT = 100
+
+const metricsEnv = ref<Env | null>(null)
+const metricsRange = ref<MetricsRange>('24h')
+const metrics = ref<ServiceMetrics | null>(null)
+const metricsError = ref<string | null>(null)
+
+// 고른 환경이 없거나 사라졌으면 첫 환경(PROD가 있으면 PROD)을 고릅니다.
+watch(service, (detail) => {
+  const envs = detail?.environments.map((env) => env.env) ?? []
+  if (metricsEnv.value === null || !envs.includes(metricsEnv.value)) {
+    metricsEnv.value = envs[0] ?? null
+  }
+})
+
+let metricsSeq = 0
+
+async function loadMetrics() {
+  const seq = ++metricsSeq
+  const env = metricsEnv.value
+  if (!hasBackend.value || env === null) {
+    metrics.value = null
+    return
+  }
+  try {
+    const data = await getServiceMetrics(props.projectId, env, metricsRange.value)
+    if (seq !== metricsSeq) return
+    metrics.value = data
+    metricsError.value = null
+  } catch (error) {
+    if (seq !== metricsSeq) return
+    metrics.value = null
+    metricsError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+  }
+}
+
+watch([() => service.value?.projectId, hasBackend, metricsEnv, metricsRange], loadMetrics)
+
+// pod가 하나뿐이면 합계와 같은 선이라 합계만 그립니다.
+const series = computed(() => {
+  const data = metrics.value
+  if (!data) return []
+  const total = { name: '앱 합계', points: data.points, ...TOTAL_COLOR }
+  if (data.pods.length < 2) return [total]
+  const pods = data.pods.map((pod, index) => ({
+    name: pod.pod ?? 'pod',
+    points: pod.points,
+    ...(POD_COLORS[index % POD_COLORS.length] ?? TOTAL_COLOR),
+  }))
+  return [total, ...pods]
+})
+
+function formatMetric(value: number, digits: number, unit: string): string {
+  return `${formatNumber(Number(value.toFixed(digits)))}${unit}`
+}
+
+/** 값이 없는 점에서 선을 끊습니다. 앞뒤가 빈 점 하나는 길이 0인 선이라 둥근 끝으로 점처럼 보입니다. */
+function linePath(values: (number | null)[], top: number): string {
+  const step = values.length > 1 ? CHART_WIDTH / (values.length - 1) : 0
+  const parts: string[] = []
+  let drawing = false
+  values.forEach((value, index) => {
+    if (value === null) {
+      drawing = false
+      return
+    }
+    const x = (index * step).toFixed(1)
+    const y = (CHART_HEIGHT - (value / top) * CHART_HEIGHT).toFixed(1)
+    parts.push(drawing ? `L${x} ${y}` : `M${x} ${y} L${x} ${y}`)
+    drawing = true
+  })
+  return parts.join(' ')
+}
+
+const charts = computed(() => {
+  const data = metrics.value
+  if (!data) return []
+  return METRIC_CHARTS.map(({ key, label, unit, digits }) => {
+    const lines = series.value.map((line) => ({
+      ...line,
+      values: line.points.map((point) => point[key]),
+    }))
+    // 상한은 pod 하나 기준이라 CPU·메모리에만 있습니다(기능 명세서 9.1.6).
+    const limit =
+      key === 'cpuMillicores' || key === 'memoryMiB' ? (data.limits?.[key] ?? null) : null
+    const values = lines.flatMap((line) => line.values).filter((value) => value !== null)
+    const peak = Math.max(limit ?? 0, ...values)
+    // 가장 큰 값이 그래프 위 끝에 붙지 않게 10% 여유를 둡니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
+    const top = peak > 0 ? peak * 1.1 : 1
+    const latest = data.points.map((point) => point[key]).filter((value) => value !== null)
+    const current = latest[latest.length - 1]
+    return {
+      key,
+      label,
+      empty: values.length === 0,
+      current: current === undefined ? '—' : formatMetric(current, digits, unit),
+      peak: formatMetric(peak, digits, unit),
+      limitY: limit === null ? null : CHART_HEIGHT - (limit / top) * CHART_HEIGHT,
+      lines: lines.map((line) => ({
+        name: line.name,
+        stroke: line.stroke,
+        d: linePath(line.values, top),
+      })),
+    }
+  })
+})
+
+const timeRange = computed(() => {
+  const points = metrics.value?.points ?? []
+  const first = points[0]
+  const last = points[points.length - 1]
+  return first && last
+    ? { from: formatMonthDayTime(first.at), to: formatMonthDayTime(last.at) }
+    : null
+})
+
 watch(
   () => props.projectId,
   () => {
@@ -452,6 +597,120 @@ watch(
       <p v-if="service.lifecycle.autoStopHalted" class="text-caption text-muted-foreground">
         자동 정리 중단 중이라 현업자 알림과 자동 중지를 건너뜁니다.
       </p>
+    </SectionCard>
+
+    <SectionCard>
+      <Tabs :key="service.projectId" :default-value="hasBackend ? 'resource' : 'errors'">
+        <TabsList>
+          <TabsTrigger v-if="hasBackend" value="resource">리소스</TabsTrigger>
+          <TabsTrigger value="errors">오류</TabsTrigger>
+          <TabsTrigger value="usage">활용도</TabsTrigger>
+        </TabsList>
+
+        <TabsContent v-if="hasBackend" value="resource" class="flex flex-col gap-4 pt-2 text-body">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex gap-1.5" role="group" aria-label="환경">
+              <Button
+                v-for="env in service.environments"
+                :key="env.env"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="metricsEnv === env.env"
+                :class="metricsEnv === env.env && 'ring-2 ring-brand'"
+                @click="metricsEnv = env.env"
+              >
+                {{ env.env }}
+              </Button>
+            </div>
+            <div class="flex gap-1.5" role="group" aria-label="기간">
+              <Button
+                v-for="range in RANGES"
+                :key="range"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="metricsRange === range"
+                :class="metricsRange === range && 'ring-2 ring-brand'"
+                @click="metricsRange = range"
+              >
+                {{ RANGE_LABEL[range] }}
+              </Button>
+            </div>
+          </div>
+
+          <p v-if="metricsError" class="text-danger" role="alert">{{ metricsError }}</p>
+          <template v-else-if="metrics">
+            <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
+              <li v-for="line in series" :key="line.name" class="flex items-center gap-1.5">
+                <span :class="cn('h-0.5 w-4', line.swatch)" aria-hidden="true" />
+                {{ line.name }}
+              </li>
+            </ul>
+            <div class="grid gap-4 md:grid-cols-2">
+              <figure
+                v-for="chart in charts"
+                :key="chart.key"
+                class="flex flex-col gap-2 rounded-lg border p-4"
+              >
+                <figcaption class="flex items-baseline justify-between">
+                  <span class="text-caption text-muted-foreground">{{ chart.label }}</span>
+                  <span class="font-bold tabular-nums">{{ chart.current }}</span>
+                </figcaption>
+                <p
+                  v-if="chart.empty"
+                  class="flex h-28 items-center justify-center text-caption text-muted-foreground"
+                >
+                  이 기간에 수집된 지표가 없습니다.
+                </p>
+                <svg
+                  v-else
+                  :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                  preserveAspectRatio="none"
+                  class="h-28 w-full overflow-visible"
+                  role="img"
+                  :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 최대 ${chart.peak}`"
+                >
+                  <line
+                    v-if="chart.limitY !== null"
+                    x1="0"
+                    :x2="CHART_WIDTH"
+                    :y1="chart.limitY"
+                    :y2="chart.limitY"
+                    class="stroke-danger"
+                    stroke-dasharray="4 4"
+                    vector-effect="non-scaling-stroke"
+                  />
+                  <path
+                    v-for="line in chart.lines"
+                    :key="line.name"
+                    :d="line.d"
+                    fill="none"
+                    :class="line.stroke"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+                <div
+                  v-if="timeRange"
+                  class="flex justify-between text-caption text-muted-foreground tabular-nums"
+                >
+                  <span>{{ timeRange.from }}</span>
+                  <span>최대 {{ chart.peak }}</span>
+                  <span>{{ timeRange.to }}</span>
+                </div>
+              </figure>
+            </div>
+          </template>
+        </TabsContent>
+
+        <TabsContent value="errors" class="pt-2 text-body text-muted-foreground">
+          준비 중인 기능입니다. 오류 조회(OPS-04)가 생기면 5xx 추이와 최근 오류 로그를 보여 줍니다.
+        </TabsContent>
+        <TabsContent value="usage" class="pt-2 text-body text-muted-foreground">
+          준비 중인 기능입니다. 활용도 조회(OPS-05)가 생기면 일별 접속과 사용자 수를 보여 줍니다.
+        </TabsContent>
+      </Tabs>
     </SectionCard>
 
     <SectionCard title="처리 이력">
