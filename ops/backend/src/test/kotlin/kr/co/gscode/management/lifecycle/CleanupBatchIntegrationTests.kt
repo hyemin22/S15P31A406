@@ -8,15 +8,15 @@ import kr.co.gscode.management.lifecycle.service.AppOperationLock
 import kr.co.gscode.management.lifecycle.service.CleanupBatch
 import kr.co.gscode.management.lifecycle.service.LifecycleEventRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
-import kr.co.gscode.management.member.repository.MemberRepository
 import kr.co.gscode.management.notification.service.NotificationSender
-import kr.co.gscode.management.usage.client.AccessEventClient
+import kr.co.gscode.management.usage.repository.AppDailyAccessRepository
 import kr.co.gscode.management.usage.service.AccessSyncService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Instant
@@ -28,7 +28,7 @@ import kotlin.test.assertEquals
 
 /**
  * 00:30 정리 배치(기능 명세서 0.5, 9.3.2·9.3.3·9.3.7~9.3.9)를 실제 PostgreSQL로 검증합니다.
- * 오늘은 2026-10-20(KST)로 고정하고, 접속 반영은 접속 이벤트 가짜로 성공·실패·수집 공백을 정합니다.
+ * 오늘은 2026-10-20(KST)로 고정하고, 접속 반영은 접속 기록 조회 가짜로 성공·실패·수집 공백을 정합니다.
  * 배치는 작업의 시작 기록만 남기므로 실행기는 돌리지 않습니다.
  */
 class CleanupBatchIntegrationTests : OpsIntegrationTest() {
@@ -60,7 +60,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     lateinit var appRepository: AppRepository
 
     @Autowired
-    lateinit var memberRepository: MemberRepository
+    lateinit var jdbcClient: JdbcClient
 
     private val today = LocalDate.of(2026, 10, 20)
     private val clock = Clock.fixed(Instant.parse("2026-10-19T15:30:00Z"), ZoneId.of("Asia/Seoul"))
@@ -231,10 +231,31 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    @Test
+    fun `마지막 단계로 100일 지난 접속 기록을 지운다`() {
+        val appId = insertApp()
+        listOf(100L, 101L).forEach {
+            jdbcTemplate.update(
+                "INSERT INTO app_daily_access (app_id, env, member_id, access_date, last_accessed_at) VALUES (?, 'DEV', ?, ?, ?)",
+                appId,
+                ownerId,
+                today.minusDays(it),
+                kst(today.minusDays(it)),
+            )
+        }
+
+        batch().run(today)
+
+        assertEquals(
+            listOf(today.minusDays(100)),
+            jdbcTemplate.query("SELECT access_date FROM app_daily_access") { rs, _ -> rs.getObject(1, LocalDate::class.java) },
+        )
+    }
+
     private fun batch() =
         CleanupBatch(
             { true },
-            AccessSyncService(FakeAccess(), appRepository, memberRepository, notificationSender, transactionTemplate),
+            AccessSyncService(FakeAccess(), appRepository, notificationSender, transactionTemplate),
             lifecycleStateRepository,
             appOperationLock,
             lifecycleEventRecorder,
@@ -245,26 +266,27 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             clock,
         )
 
-    /** 접속 이벤트 가짜. 접속 갱신은 없고, [access]에 따라 매일 접속이 있거나(정상) 없거나(공백) 실패한다. */
-    private inner class FakeAccess : AccessEventClient {
-        override fun lastAccessByApp(
+    /**
+     * 접속 기록 조회 가짜. 접속 갱신은 없고, [access]에 따라 매일 접속이 있거나(정상) 없거나(공백) 실패한다.
+     * 오래된 접속 기록 삭제는 실제 테이블에서 한다.
+     */
+    private inner class FakeAccess : AppDailyAccessRepository(jdbcClient) {
+        override fun findLastAccessByApp(
             from: LocalDate,
             to: LocalDate,
-            excludedMemberIds: Set<Long>,
         ): Map<Long, OffsetDateTime> {
-            if (access == Access.FAIL) error("ClickHouse 실패")
+            if (access == Access.FAIL) error("접속 기록 조회 실패")
             return emptyMap()
         }
 
-        override fun dailyVisitCounts(
+        override fun findAccessDates(
             from: LocalDate,
             to: LocalDate,
-            excludedMemberIds: Set<Long>,
-        ): Map<LocalDate, Long> =
+        ): Set<LocalDate> =
             if (access == Access.GAP) {
-                emptyMap()
+                emptySet()
             } else {
-                generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.associateWith { 1L }
+                generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toSet()
             }
     }
 

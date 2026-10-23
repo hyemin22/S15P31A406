@@ -29,6 +29,7 @@ import java.time.LocalDate
  * 4. 자동 중지(9.3.7)
  * 5. 보관(9.3.8)
  * 6. 폐기(9.3.9)
+ * 7. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
  *
  * 접속 반영이 실패했거나 최근 30일에 수집 공백일이 있으면 현업자 알림과 자동 중지는 건너뛴다(관리자 알림·보관·폐기는 진행).
  * 대상은 시작할 때 한 번 고르고, 알림은 앱 행을 잠근 뒤 다시 확인해 기록과 알림을 한 트랜잭션으로 남긴다.
@@ -77,6 +78,7 @@ class CleanupBatch(
         }
         states.filter { it.status == AppStatus.STOPPED && it.nextStageReached(today) }.forEach { start(it, Operation.ARCHIVE) }
         states.filter { it.status == AppStatus.ARCHIVED && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
+        accessSyncService.deleteExpired(today)
     }
 
     /**

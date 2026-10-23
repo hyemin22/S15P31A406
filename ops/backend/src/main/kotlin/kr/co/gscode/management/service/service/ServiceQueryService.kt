@@ -153,7 +153,7 @@ class ServiceQueryService(
         )
     }
 
-    // 공백일 조회(ClickHouse)가 실패해도 요약은 응답하고, 그 부분만 null로 둡니다(API 명세서 OPS-09).
+    // 공백일 조회(접속 기록 테이블)가 실패해도 요약은 응답하고, 그 부분만 null로 둡니다(API 명세서 OPS-09).
     private fun lifecycleHalted(today: LocalDate): ServiceSummaryResponse.LifecycleHalted =
         try {
             val gapDates = accessSyncService.gapDates(today)
