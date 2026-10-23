@@ -50,7 +50,7 @@ data class ServiceSummaryResponse(
 
     /**
      * 자동 정리 중단 여부입니다. 최근 30일에 수집 공백일이 있으면 [halted]가 true입니다.
-     * 공백일 조회(ClickHouse)가 실패하면 둘 다 null이고 요약은 그대로 응답합니다.
+     * 공백일 조회(접속 기록 테이블)가 실패하면 둘 다 null이고 요약은 그대로 응답합니다.
      */
     data class LifecycleHalted(
         val halted: Boolean?,
