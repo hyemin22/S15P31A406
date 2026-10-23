@@ -79,7 +79,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/work" -w /work -e TF_DATA_DIR=
 | GitLab | 배포 정의 저장소(`gscode-deploy-manifests`)와 플랫폼 저장소(`S15P31A406`)에 Deploy Token을 만들 수 있는 권한(Maintainer) | 저장소 관리자 |
 | SSAFY EC2 | SSH 키, 보안 그룹 변경 | 인프라 담당 |
 
-Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway Endpoint), EKS(노드 그룹, 애드온, Pod Identity, KMS·CloudWatch Logs), IAM, RDS, Secrets Manager(RDS 비밀번호), ECR, S3, Route 53, ACM.
+Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway Endpoint), EKS(노드 그룹, 애드온, Pod Identity), IAM, RDS, Secrets Manager(RDS 비밀번호, Parameter Store로 옮길 예정), ECR, S3, Route 53, ACM. EKS의 Kubernetes API 데이터 암호화는 EKS 기본값(AWS 소유 키)을 쓰고, 제어 평면 로그는 끕니다(비용, [트러블슈팅 16·17번](aws-infra-troubleshooting.md#16-eks-제어-평면-로그-요금)).
 
 ### 키와 값 한눈에 보기
 

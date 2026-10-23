@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+services:
+  gitlab-runner:
+    image: {{ gitlab_runner_image }}
+    restart: unless-stopped
+    volumes:
+      - ./config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock

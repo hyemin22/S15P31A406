@@ -22,6 +22,8 @@
 | [13](#13-bootstrapsh를-다시-실행하면-service-생성이-막힘) | 7 | `bootstrap.sh` 재실행 뒤 Service 생성이 x509 오류 | LBC 차트가 업그레이드마다 웹훅 인증서를 새로 만듦 | `keepTLSSecret=true` |
 | [14](#14-prefix-delegation을-켜도-새-노드가-pod-17개) | 노드 확장 | prefix delegation을 켠 뒤 새로 뜬 노드도 pod 17개 | max pods는 시작 템플릿에 정해짐 | 시작 템플릿에 `maxPods: 110`, 노드 교체 |
 | [15](#15-cluster-autoscaler가-platform-노드를-줄이지-않음) | 노드 확장 | 한가한 platform 노드가 줄지 않음 | PDB 없는 kube-system pod(LBC) | LBC에 PDB |
+| [16](#16-eks-제어-평면-로그-요금) | 비용 | CloudWatch Logs 수집량이 하루 약 1.5GB | EKS 모듈 기본 로그 종류(api·audit·authenticator) | 제어 평면 로그 끔, 조사할 때만 켬 |
+| [17](#17-고객-관리-kms-키를-없애려면-클러스터를-다시-만들어야-함) | 비용 | EKS 모듈이 만든 고객 관리 KMS 키(월 1달러) | 한 번 붙인 암호화 키는 뗄 수 없고, 클러스터 교체는 같은 이름 때문에 실패 | 클러스터만 먼저 지우고 다시 만듦 |
 
 ## 1. kubectl과 EKS 버전 차이
 
@@ -181,3 +183,31 @@
 - **원인:** Cluster Autoscaler는 기본값(`skip-nodes-with-system-pods=true`)에서 PodDisruptionBudget(PDB)이 없는 `kube-system` pod가 있는 노드를 줄이지 않습니다. 두 노드에 AWS Load Balancer Controller pod(2개)가 하나씩 있었고, 이 차트는 기본으로 PDB를 만들지 않습니다(coredns, ebs-csi, Cluster Autoscaler에는 있음).
 - **조치:** `bootstrap.sh`의 Load Balancer Controller 설치에 `podDisruptionBudget.maxUnavailable=1`을 넣었습니다(한 번에 하나씩만 옮김). 다시 실행하고 약 11분 뒤 Cluster Autoscaler가 platform 노드 한 대를 비우고 지웠습니다. 옮기는 동안 ALB 대상은 하나가 `draining`, 나머지는 `healthy`였고 앱 주소는 계속 응답했습니다.
 - **다음에는:** `kube-system`에 새 컨트롤러를 넣으면 PDB가 있는지 봅니다(`kubectl get pdb -n kube-system`). 노드가 줄지 않으면 Cluster Autoscaler 로그에서 `unremovable`을 찾습니다.
+
+## 16. EKS 제어 평면 로그 요금
+
+- **증상:** 비용을 다시 계산하다 CloudWatch 로그 그룹 `/aws/eks/<클러스터>/cluster`의 수집량(`IncomingBytes`)이 12시간에 약 0.8GB, 하루 약 1.5GB인 것을 봤습니다. 수집 요금(GB당 0.50 USD)만 월 약 22 USD로, 신청 예산에 없던 금액입니다.
+- **원인:** Terraform EKS 모듈의 기본값이 제어 평면 로그 `api`, `audit`, `authenticator`를 켜고 90일 보관합니다. 감사 로그(`audit`)는 컨트롤러·노드의 모든 API 요청을 남깁니다. 로그 스트림의 저장 크기(`storedBytes`)는 압축·지연 반영돼 실제 수집량보다 훨씬 작게 보입니다.
+- **조치:** 먼저 `authenticator`만 남기고 7일 보관으로 줄였다가, 비용을 0으로 하려고 모두 껐습니다(`enabled_log_types = []`, `create_cloudwatch_log_group = false`, 로그 그룹 삭제). apply는 클러스터 설정과 로그 그룹만 바꿨고, 애드온 버전은 그대로였습니다(plan에 애드온이 "known after apply"로 보였지만 이미 최신 버전이었음).
+- **다시 켤 때:** `enabled_log_types`에 필요한 종류를 넣고 `create_cloudwatch_log_group = true`로 **함께** 바꿉니다. 로그 종류만 켜면 EKS가 만료 없는 로그 그룹을 스스로 만들어 계속 쌓입니다.
+- **S3·Loki로 보내면?** 제어 평면 로그는 CloudWatch Logs로만 나오고, 요금 대부분이 CloudWatch 수집 요금이라 다른 곳으로 옮겨 저장해도 줄지 않습니다. pod·노드 로그와 Kubernetes 이벤트는 노드의 수집기로 SSAFY EC2의 Loki에 바로 보낼 수 있어 CloudWatch 요금이 없습니다(별도 작업).
+- **다음에는:** 요금은 저장 크기가 아니라 `IncomingBytes`로 봅니다. 감사 로그가 필요한 조사 때만 `audit`을 잠시 더하고 끝나면 뺍니다.
+
+  ```sh
+  aws cloudwatch get-metric-statistics --namespace AWS/Logs --metric-name IncomingBytes \
+    --dimensions Name=LogGroupName,Value=/aws/eks/gscode/cluster \
+    --start-time <시작> --end-time <끝> --period 86400 --statistics Sum
+  ```
+
+## 17. 고객 관리 KMS 키를 없애려면 클러스터를 다시 만들어야 함
+
+- **배경:** Terraform EKS 모듈 기본값(`create_kms_key = true`)이 Kubernetes API 데이터 암호화용 고객 관리 KMS 키를 만들어 월 1 USD(신청 예산에 없음)가 붙었습니다. EKS 1.28 이상은 AWS 소유 키로 모든 API 데이터를 무료로 기본 암호화하므로 이 키는 필요 없었습니다.
+- **떼어낼 수 없음:** 클러스터에 붙인 키를 끄거나 지우면 API 서버가 부팅하지 못하고 클러스터가 복구할 수 없게 망가집니다([EKS 문서](https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html)). Terraform에서 `create_kms_key = false`, `encryption_config = null`로 바꾸면 클러스터 교체(replace) plan이 나옵니다. 서비스를 열기 전이라 클러스터를 다시 만들었습니다(2026-10-23).
+- **교체가 실패한 이유:** 모듈이 클러스터에 `create_before_destroy`를 걸어 새 클러스터를 먼저 만들려 했고, 같은 이름(`gscode`)이라 `ResourceInUseException: Cluster already exists`로 실패했습니다. 실패하기 전에 옛 클러스터의 애드온·OIDC·접근 항목은 이미 지워졌습니다.
+- **조치:**
+  1. ALB를 먼저 정리했습니다. `gscode-platform` Application과 Ingress를 지워 Load Balancer Controller가 ALB·대상 그룹·보안 그룹을 지우게 했습니다. 클러스터가 먼저 사라지면 이것들이 주인 없이 남습니다.
+  2. `terraform destroy -target='module.eks.aws_eks_cluster.this[0]'`로 클러스터와 딸린 것(노드 그룹, 시작 템플릿, Pod Identity 연결)만 지웠습니다(14개).
+  3. 전체 `terraform apply`로 새 클러스터를 만들었습니다(22개 생성, KMS 키 삭제 대기). 새 클러스터는 `encryptionConfig`가 없고(AWS 소유 키), 노드는 처음부터 pod 110개였습니다.
+  4. kubeconfig를 다시 받고(`--alias gscode-eks`), `bootstrap.sh --yes`로 배포 경로를 다시 설치한 뒤 새 ALB 주소로 DNS를 apply했습니다.
+- **KMS 키:** 삭제 대기(`PendingDeletion`, 30일) 동안에는 요금이 없습니다([KMS 요금](https://aws.amazon.com/kms/pricing/)).
+- **다음에는:** 클러스터를 새로 만들 때 처음부터 `create_kms_key = false`, `encryption_config = null`입니다(`eks.tf`). 이름이 같은 클러스터를 교체해야 하면 위 순서(ALB 정리 → 클러스터만 destroy → apply)를 따릅니다.

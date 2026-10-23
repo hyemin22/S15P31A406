@@ -1,0 +1,159 @@
+# GSCode 플랫폼 CI (S15P31A406-26, ADR 0023)
+# - MR과 develop: 바뀐 모듈만 린트·테스트·빌드로 검증합니다. 배포하지 않습니다.
+# - master: 검증한 뒤 이미지를 ECR에 올리고 배포 정의 저장소에 버전을 커밋합니다(자동 배포 단계에서 추가).
+# Runner는 SSAFY EC2의 프로젝트 전용 Runner(태그 gscode-platform)입니다. infra/ansible의 gitlab_runner 역할이 구성합니다.
+# 테스트는 Testcontainers로 PostgreSQL·Redis를 띄우므로 Runner가 호스트 Docker 소켓을 job 컨테이너에 넘겨 줍니다.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master"
+    # 기능 브랜치 push는 MR 파이프라인으로만 돌려 같은 검증을 두 번 하지 않습니다.
+
+stages:
+  - verify
+
+default:
+  tags: [gscode-platform]
+  interruptible: true
+
+variables:
+  GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  npm_config_cache: $CI_PROJECT_DIR/.npm
+
+# --- 백엔드: 컴파일, ktlint, 테스트(./gradlew :<모듈>:build) ------------------------------
+.gradle:
+  stage: verify
+  image: eclipse-temurin:21-jdk-jammy
+  before_script:
+    # 저장소의 gradlew에는 실행 권한이 없습니다(Windows 팀원 환경).
+    - chmod +x gradlew
+  cache:
+    key: gradle
+    paths:
+      - .gradle-home/caches/
+      - .gradle-home/wrapper/
+  artifacts:
+    when: always
+    expire_in: 7 days
+    reports:
+      junit: "**/build/test-results/test/TEST-*.xml"
+
+.backend-shared-changes: &backend-shared-changes
+  - common/**/*
+  - build.gradle.kts
+  - settings.gradle.kts
+  - gradle/**/*
+  - gradlew
+  - .gitlab-ci.yml
+
+auth:
+  extends: .gradle
+  script:
+    - ./gradlew :auth-token:test :auth:build
+  rules:
+    - changes:
+        paths: [auth/**/*]
+    - changes:
+        paths: *backend-shared-changes
+
+deployment-backend:
+  extends: .gradle
+  script:
+    - ./gradlew :deployment:build
+  rules:
+    - changes:
+        paths: [deployment/backend/**/*]
+    - changes:
+        paths: *backend-shared-changes
+
+ops-backend:
+  extends: .gradle
+  script:
+    - ./gradlew :ops:build
+  rules:
+    - changes:
+        paths: [ops/backend/**/*]
+    - changes:
+        paths: *backend-shared-changes
+
+# --- 프론트엔드: 린트(고치지 않고 검사만), 타입 검사, 단위 테스트, 빌드 ---------------------
+.node:
+  stage: verify
+  image: node:24-alpine
+  cache:
+    key: npm
+    paths:
+      - .npm/
+
+deployment-frontend:
+  extends: .node
+  script:
+    - cd deployment/frontend
+    - npm ci --no-audit --no-fund
+    - npx oxlint .
+    - npx eslint .
+    - npm run check:error-pages
+    - npm run type-check
+    - npx vitest run
+    - npm run build-only
+  rules:
+    - changes:
+        paths: [deployment/frontend/**/*, auth/src/main/resources/app-errors/**/*, .gitlab-ci.yml]
+
+ops-frontend:
+  extends: .node
+  script:
+    - cd ops/frontend
+    - npm ci --no-audit --no-fund
+    - npx oxlint .
+    - npx eslint .
+    - npm run type-check
+    - npx vitest run
+    - npm run build-only
+  rules:
+    - changes:
+        paths: [ops/frontend/**/*, .gitlab-ci.yml]
+
+# --- 이미지: Dockerfile을 고친 MR에서 운영 아키텍처(arm64)로 빌드되는지만 봅니다(올리지 않음) ----
+.image:
+  stage: verify
+  image: docker:29-cli
+  script:
+    - docker buildx build --platform linux/arm64 -f "$DOCKERFILE" "$CONTEXT"
+
+image-auth:
+  extends: .image
+  variables: {DOCKERFILE: auth/Dockerfile, CONTEXT: .}
+  rules:
+    - changes:
+        paths: [auth/Dockerfile*, .gitlab-ci.yml]
+
+image-deployment-backend:
+  extends: .image
+  variables: {DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
+  rules:
+    - changes:
+        paths: [deployment/backend/Dockerfile*, .gitlab-ci.yml]
+
+image-ops-backend:
+  extends: .image
+  variables: {DOCKERFILE: ops/backend/Dockerfile, CONTEXT: .}
+  rules:
+    - changes:
+        paths: [ops/backend/Dockerfile*, .gitlab-ci.yml]
+
+image-deployment-frontend:
+  extends: .image
+  variables: {DOCKERFILE: deployment/frontend/Dockerfile, CONTEXT: deployment/frontend}
+  rules:
+    - changes:
+        paths: [deployment/frontend/Dockerfile, deployment/frontend/nginx.conf, deployment/frontend/.dockerignore, .gitlab-ci.yml]
+
+image-ops-frontend:
+  extends: .image
+  variables: {DOCKERFILE: ops/frontend/Dockerfile, CONTEXT: ops/frontend}
+  rules:
+    - changes:
+        paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore, .gitlab-ci.yml]

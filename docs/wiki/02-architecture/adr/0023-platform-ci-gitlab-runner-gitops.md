@@ -1,0 +1,46 @@
+# 0023. 플랫폼 자체의 CI/CD는 GitLab CI(SSAFY EC2 Runner)로 하고, 운영 반영은 배포 정의 저장소 커밋(GitOps)으로 한다
+
+- 상태: 제안
+- 날짜: 2026-10-23
+- 결정자: 정예준
+- 관련: 플랫폼 자체를 자동 배포하기, S15P31A406-26, [ADR 0009](0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0014](0014-gitops-deploy-repo-argocd.md)
+
+## 배경
+
+배포 플랫폼은 현업자의 앱을 Jenkins 표준 파이프라인으로 검사·빌드하고 Argo CD로 배포합니다. 그런데 플랫폼 자체(인증 서버, 배포 플랫폼, 운영 관리의 백엔드·프론트 5개)에는 CI도 배포 경로도 없었습니다. 병합할 때 린트·테스트를 돌리는 곳이 없고, 운영에 올리려면 사람이 이미지를 만들어야 했습니다.
+
+팀이 정한 방식은 다음과 같습니다.
+
+- `develop`에 병합할 때는 린트·테스트 같은 **검증만** 합니다.
+- `master`에 병합할 때는 **운영으로 자동 배포**합니다.
+- 실행 환경은 SSAFY EC2(x86_64)에 두고, 운영 노드는 EKS arm64(t4g)입니다.
+
+## 검토한 선택지
+
+1. **GitLab CI + SSAFY EC2 프로젝트 Runner**
+   - 장점: 저장소 안의 `.gitlab-ci.yml` 하나로 MR·브랜치 파이프라인, 결과 표시, 병합 조건까지 GitLab이 다룹니다. 플랫폼 코드와 파이프라인 정의가 같은 MR로 리뷰됩니다.
+   - 단점: Jenkins와 별도로 Runner 하나를 운영합니다.
+2. **Jenkins에 플랫폼용 Job 추가**
+   - 장점: CI 서버가 하나입니다.
+   - 단점: Jenkins는 현업자 앱용 표준 파이프라인을 일회용 컨테이너로 돌리도록 설계돼 있습니다(ADR 0013). 플랫폼 Job을 섞으면 권한(ECR 저장소, 배포 정의 커밋)과 설정이 섞이고, MR 결과를 GitLab에 돌려주는 연동을 따로 만들어야 합니다.
+3. **운영 반영을 Runner가 직접(Helm·kubectl)**
+   - 장점: 단순합니다.
+   - 단점: Runner에 클러스터 관리 권한과 EKS API 접근(SSAFY EC2 IP 허용)을 줘야 합니다. 배포 이력과 되돌리기가 Git에 남지 않습니다.
+
+## 결정
+
+- 플랫폼 자체의 CI/CD는 **GitLab CI**로 하고, Runner는 **SSAFY EC2에 Ansible로 띄운 프로젝트 전용 Runner**(Docker executor, 태그 `gscode-platform`)를 씁니다. 현업자 앱의 CI는 지금처럼 Jenkins가 맡습니다.
+- MR과 `develop`: 바뀐 모듈만 컴파일·ktlint·테스트(Testcontainers), 프론트 린트·타입 검사·단위 테스트·빌드를 돌립니다. Dockerfile을 고친 MR은 arm64 이미지가 빌드되는지도 봅니다.
+- `master`: 검증한 뒤 이미지를 커밋 SHA 태그로 ECR에 올리고, **배포 정의 저장소의 플랫폼 앱 값에 이미지 태그를 커밋**합니다. Argo CD가 그 커밋을 반영합니다(ADR 0014와 같은 GitOps). Runner에는 클러스터 접근 권한을 주지 않습니다.
+- 이미지는 x86 Runner에서 arm64로 만듭니다. 빌드 단계는 빌드 머신 아키텍처(`--platform=$BUILDPLATFORM`)로 돌리고, 실행 단계에는 `RUN`을 두지 않아 에뮬레이션이 필요 없습니다.
+
+## 영향
+
+- Runner는 호스트 Docker 소켓을 job 컨테이너에 넘기고(Testcontainers, 이미지 빌드), job 컨테이너는 호스트 네트워크를 씁니다. 사실상 서버의 root 권한이므로 **이 Runner는 플랫폼 저장소 전용**으로 두고, 포크·외부 MR의 파이프라인은 돌리지 않습니다.
+- Runner를 만들고 인증 토큰을 Vault에 넣는 일, ECR Push 키와 배포 정의 저장소 쓰기 토큰을 GitLab CI/CD 변수(보호·마스킹)에 넣는 일은 사람이 합니다.
+- 같은 서버에서 Jenkins와 Runner가 함께 돌므로, 동시 job 수(`concurrent`)를 서버 메모리에 맞춰 둡니다.
+- **비밀값은 쓰는 곳에 따라 나눕니다.** 파이프라인이 쓰는 값(ECR Push 키, 배포 정의 저장소 쓰기 토큰)은 GitLab CI/CD 변수(보호·마스킹)에 두고, 운영 앱이 쓰는 값은 Git과 Runner를 거치지 않게 AWS에 둡니다.
+- 운영 앱 비밀값은 **SSM Parameter Store(SecureString, `/gscode/prod/<앱>/<키>`)** 에 두고, External Secrets Operator가 Pod Identity로 읽어 클러스터 Secret으로 동기화합니다(플랫폼 앱 차트와 함께 다룹니다).
+  - Secrets Manager도 검토했지만, 비밀값마다 월 0.40 USD를 내고 쓰지 않는 기능(자동 교체, 리전 복제, 계정 간 공유)에 비용을 냅니다. 우리 값은 20개 안팎, 각 4KB 미만이라 Parameter Store Standard(무료, 기본 KMS 키 `aws/ssm` 무료)로 충분합니다.
+  - GitLab CI/CD 변수로 앱 비밀값까지 관리하면 파이프라인이 클러스터에 Secret을 만들어야 해서 Runner에 클러스터 권한이 필요하므로 쓰지 않습니다.
+- **앱은 RDS 마스터 계정을 쓰지 않습니다.** 세 백엔드는 앱 전용 계정 `gscode_app`(테이블 소유자, 자동 교체 없음)을 함께 쓰고, 마스터 계정 `gscode_admin`은 사람이 스키마 적용·사고 대응에만 씁니다. RDS가 관리하던 마스터 비밀번호(Secrets Manager, 7일마다 자동 교체)는 앱이 쓰면 교체 때마다 새 연결이 실패하므로, 마스터 비밀번호도 Terraform write-only 인자(`password_wo`)로 정해 state에 남기지 않고 Parameter Store에 둡니다.

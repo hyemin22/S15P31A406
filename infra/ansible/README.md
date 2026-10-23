@@ -1,6 +1,6 @@
 # Ansible
 
-SSAFY EC2(Terraform 범위 밖)를 구성합니다. 지금은 Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)를 Docker Compose로 띄웁니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md)에 있습니다.
+SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인)와 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`)를 Docker Compose로 띄웁니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
 
 > 플레이북은 공유 서버를 바꿉니다. **팀원 확인을 받은 뒤** 실행합니다(AGENTS.md 보안 규칙).
 
@@ -15,13 +15,16 @@ infra/ansible/
 ├── ansible.cfg
 ├── requirements.yml                 # community.docker 컬렉션
 ├── jenkins.yml                      # 플레이북: docker → jenkins 역할
+├── gitlab-runner.yml                # 플레이북: docker → gitlab_runner 역할
 ├── inventory/
 │   ├── hosts.example.yml            # 대상 서버와 Jenkins 주소 (hosts.yml로 복사, 커밋 금지)
 │   ├── vault.example.yml            # 비밀값 키 목록 (group_vars/jenkins/vault.yml로 복사·암호화, 커밋 금지)
-│   └── group_vars/jenkins/vars.yml  # Vault 값을 역할 변수로 연결
+│   ├── group_vars/jenkins/vars.yml  # Vault 값을 역할 변수로 연결
+│   └── group_vars/gitlab_runner/vars.yml
 └── roles/
     ├── docker/                      # Docker 공식 apt 저장소로 Docker Engine·Compose 플러그인 설치
-    └── jenkins/                     # infra/jenkins를 /opt/gscode/jenkins로 복사, .env 생성, compose up
+    ├── jenkins/                     # infra/jenkins를 /opt/gscode/jenkins로 복사, .env 생성, compose up
+    └── gitlab_runner/               # /opt/gscode/gitlab-runner에 config.toml(0600)·compose, Runner 실행·연결 확인
 ```
 
 ## 하는 일
@@ -30,6 +33,8 @@ infra/ansible/
 | --- | --- |
 | `docker` | Docker가 **없을 때만** 공식 저장소를 등록해 설치합니다. 이미 있으면(다른 컨테이너가 돌고 있을 수 있음) 건드리지 않고, Compose 플러그인이 있는지만 확인합니다. `docker_users`에 넣은 계정을 docker 그룹에 넣습니다 |
 | `jenkins` | 필수 값을 확인하고, Jenkins 포트 접근 제한을 넣고, `infra/jenkins`의 Dockerfile·설정을 복사하고, `.env`(0600)를 만든 뒤 `docker compose up`을 실행합니다. 설정 파일이 바뀌었을 때만 이미지를 다시 빌드합니다. 마지막에 Jenkins가 응답하는지, 익명 요청이 막혔는지(403), 접근 제한이 들어갔는지 확인합니다 |
+
+| `gitlab_runner` | GitLab에서 만든 프로젝트 Runner의 인증 토큰(`glrt-…`)으로 `config.toml`(0600)을 만들고 Runner 컨테이너를 띄운 뒤 `gitlab-runner verify`로 연결을 확인합니다. Runner는 `config.toml`이 바뀌면 스스로 다시 읽습니다 |
 
 다시 실행해도 바뀐 것이 없으면 아무것도 바꾸지 않습니다.
 
@@ -78,6 +83,24 @@ Docker가 게시한 포트(`8090:8080`)는 Docker가 iptables를 직접 고쳐 *
 ```sh
 sudo iptables -S GSCODE-JENKINS      # 허용 주소와 마지막 DROP
 ```
+
+## GitLab Runner
+
+플랫폼 저장소(`.gitlab-ci.yml`)의 파이프라인을 돌리는 프로젝트 전용 Runner입니다. 현업자 앱 빌드는 Jenkins가 맡습니다.
+
+1. GitLab 프로젝트 Settings → CI/CD → Runners → **New project runner**로 Runner를 만듭니다. 태그 `gscode-platform`, 「Run untagged jobs」 끔, 「Protected」 끔(MR 파이프라인도 돌려야 함).
+2. 받은 인증 토큰을 `inventory/group_vars/gitlab_runner/vault.yml`에 `vault_gitlab_runner_token`으로 넣고 `ansible-vault encrypt`합니다(Jenkins vault와 다른 파일, 같은 비밀번호를 써도 됩니다).
+3. `hosts.yml`에 `gitlab_runner` 그룹이 있는지 봅니다(`hosts.example.yml` 참고).
+4. `ansible-playbook gitlab-runner.yml --check --diff --ask-vault-pass` → `ansible-playbook gitlab-runner.yml --ask-vault-pass`
+
+| 설정 | 값 | 이유 |
+| --- | --- | --- |
+| executor | Docker | job마다 깨끗한 컨테이너 |
+| `volumes` | 호스트 `/var/run/docker.sock` | 백엔드 테스트의 Testcontainers(PostgreSQL·Redis), 이미지 빌드(`docker buildx`) |
+| `network_mode` | `host` | Testcontainers가 띄운 컨테이너에 `localhost`로 붙습니다. 기본 브리지에서 호스트 주소(172.17.0.1)로 가는 요청은 ufw(INPUT 기본 거부)가 막습니다 |
+| `concurrent` | 2 | Jenkins와 같은 서버(16GiB)를 씁니다 |
+
+Docker 소켓과 호스트 네트워크를 쓰는 job은 사실상 서버의 root 권한을 가집니다. 이 Runner는 플랫폼 저장소 전용으로만 두고, 다른 프로젝트나 포크의 파이프라인에 열지 않습니다.
 
 ## 확인한 범위
 
