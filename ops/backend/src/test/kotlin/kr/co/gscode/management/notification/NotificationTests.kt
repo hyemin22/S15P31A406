@@ -82,6 +82,7 @@ class NotificationTests {
             assertEquals(setOf(owner.id, admin.id), notificationRepository.findAll().map { it.recipient.id }.toSet())
             assertEquals(1, fakeChannel.sent.size)
             assertEquals(listOf("담당자", "관리자"), fakeChannel.sent.single().recipientNames)
+            assertEquals(listOf("m1001@example.com", "m9001@example.com"), fakeChannel.sent.single().recipientEmails)
         }
 
         @Test
@@ -225,6 +226,7 @@ class NotificationTests {
                     jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
                     jsonPath("$.data.channels[0].status") { value("SENT") }
                     jsonPath("$.data.channels[?(@.channel == 'TEAMS')].status") { value("DISABLED") }
+                    jsonPath("$.data.channels[?(@.channel == 'OUTLOOK')].status") { value("DISABLED") }
                     jsonPath("$.data.channels[?(@.channel == 'FAKE')].status") { value("SENT") }
                 }
             assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
