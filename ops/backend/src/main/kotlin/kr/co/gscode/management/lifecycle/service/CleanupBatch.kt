@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 /**
  * 00:30 정리 배치(기능 명세서 0.5). 리더만 실행하고, 다음 순서로 진행한다.
@@ -29,11 +31,13 @@ import java.time.LocalDate
  * 4. 자동 중지(9.3.7)
  * 5. 보관(9.3.8)
  * 6. 폐기(9.3.9)
+ * 7. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
  *
  * 접속 반영이 실패했거나 최근 30일에 수집 공백일이 있으면 현업자 알림과 자동 중지는 건너뛴다(관리자 알림·보관·폐기는 진행).
  * 대상은 시작할 때 한 번 고르고, 알림은 앱 행을 잠근 뒤 다시 확인해 기록과 알림을 한 트랜잭션으로 남긴다.
  * 중지·보관·폐기는 시작 기록만 남기고 [OperationExecutor]가 진행한다. 한 앱이 실패해도 나머지 앱은 계속한다.
  * 같은 날 다시 실행해도 알림은 유효한 알림이 있으면, 작업은 진행 중이거나 상태가 바뀌었으면 건너뛰므로 중복되지 않는다.
+ * 그래서 00:30에 리더가 없었거나 서버가 꺼져 있었으면 그날 나중에 따라잡는다([runDaily]).
  */
 @Component
 class CleanupBatch(
@@ -50,11 +54,22 @@ class CleanupBatch(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    /** 매일 00:30(KST)에 리더만 실행한다. */
-    @Scheduled(cron = "0 30 0 * * *", zone = "Asia/Seoul")
+    /** 이 인스턴스가 정리 배치를 마지막으로 실행한 날(KST). 메모리에만 두므로 리더가 바뀌면 새 리더가 그날 한 번 더 실행할 수 있다. */
+    @Volatile
+    private var lastRunDate: LocalDate? = null
+
+    /**
+     * 10분마다 확인해, 리더이고 00:30(KST)이 지났는데 오늘 아직 실행하지 않았으면 실행한다.
+     * 00:30에 리더가 아니었거나(배포 교체 중) 서버가 꺼져 있었어도 그날 안에 따라잡는다.
+     */
+    @Scheduled(cron = "0 */10 * * * *", zone = "Asia/Seoul")
     fun runDaily() {
         if (!leaderElection.isLeader()) return
-        run(LocalDate.now(clock))
+        val now = LocalDateTime.now(clock)
+        val today = now.toLocalDate()
+        if (now.toLocalTime().isBefore(START_TIME) || lastRunDate == today) return
+        lastRunDate = today
+        run(today)
     }
 
     /**
@@ -73,10 +88,11 @@ class CleanupBatch(
         }
         states.filter { it.adminNotificationDue(today) }.forEach { each(it, "관리자 알림") { notifyAdmins(it.appId, today) } }
         if (access.autoCleanupAllowed) {
-            states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { start(it, Operation.STOP, AUTO_STOP_REASON) }
+            states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중지") { startAutoStop(it.appId, today) } }
         }
         states.filter { it.status == AppStatus.STOPPED && it.nextStageReached(today) }.forEach { start(it, Operation.ARCHIVE) }
         states.filter { it.status == AppStatus.ARCHIVED && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
+        accessSyncService.deleteExpired(today)
     }
 
     /**
@@ -97,7 +113,13 @@ class CleanupBatch(
                 LifecycleEvent(
                     app = app,
                     type = LifecycleEventType.OWNER_NOTIFIED,
-                    detail = if (ownerRetired) "담당자 퇴사, 담당 변경 또는 연장 필요" else null,
+                    // 수신자를 남긴다(0.3). 담당자가 퇴사했으면 알림은 관리자에게 간다.
+                    detail =
+                        if (ownerRetired) {
+                            "수신: 관리자(담당자 퇴사, 담당 변경 또는 연장 필요)"
+                        } else {
+                            "수신: 담당자 ${app.owner.name}(${app.owner.employeeNo})"
+                        },
                     respondUntil = respondUntil,
                 ),
             )
@@ -140,6 +162,22 @@ class CleanupBatch(
                 ),
                 NotificationRecipients(admins = true),
             )
+        }
+    }
+
+    /**
+     * 자동 중지(9.3.7): 앱 행을 잠근 뒤 아직 자동 중지 대상인지 다시 확인하고 시작한다.
+     * 대상을 고른 뒤 연장·접속·공개 심사 요청이 생겼으면 시작하지 않는다(심사를 자동 반려하지 않게).
+     */
+    private fun startAutoStop(
+        appId: Long,
+        today: LocalDate,
+    ) {
+        transactionTemplate.executeWithoutResult {
+            val state = lockAndFind(appId, today) ?: return@executeWithoutResult
+            if (!state.autoStopTarget || state.autoStopHalted) return@executeWithoutResult
+            val result = operationStarter.start(appId, Operation.STOP, actorId = null, reason = AUTO_STOP_REASON)
+            if (result !is StartResult.Started) log.info("정리 배치가 자동 중지를 시작하지 않았습니다. appId={}, result={}", appId, result)
         }
     }
 
@@ -198,6 +236,9 @@ class CleanupBatch(
 
         /** 현업자 알림 뒤 관리자에게 알리기까지의 날 수(9.3.3) */
         const val ADMIN_NOTIFY_AFTER_DAYS = 3L
+
+        /** 정리 배치를 시작하는 시각(기능 명세서 0.5, KST) */
+        val START_TIME: LocalTime = LocalTime.of(0, 30)
 
         /** 자동 중지 사유(9.3.7) */
         const val AUTO_STOP_REASON = "무응답"

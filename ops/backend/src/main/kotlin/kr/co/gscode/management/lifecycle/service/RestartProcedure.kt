@@ -65,6 +65,8 @@ class RestartProcedure(
         failedStep: String,
         detail: String,
     ) {
+        // 되돌리기 중 다시 부여했을 수 있는 권한을 회수한다. 실패 기록과 같은 트랜잭션이라, 실패하면 단계를 다시 실행하지 않고 기록만 다시 시도한다.
+        appRuntimeRepository.revokeDataAccess(operation.appId)
         val app = app(operation)
         notificationSender.send(
             NotificationMessage(
@@ -101,7 +103,7 @@ class RestartProcedure(
                 app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = true) }
             }
         if (result != StepResult.Next) return result
-        startupCheck.markStarting(app)
+        startupCheck.markStarting(app, operation)
         return StepResult.Next
     }
 
@@ -125,8 +127,8 @@ class RestartProcedure(
         }
 
     /**
-     * 중지 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 모든 환경을 중지 안내 화면으로 바꾸고, 실행을 멈추고, 다시 부여했을 수 있는 권한을 회수한다.
-     * 배포 플랫폼 호출이 실패하면 로그를 남기고 나머지를 계속한다(관리자가 실패 기록을 보고 조치). 권한 회수는 DB 갱신이라 실패하면 예외로 재시도된다.
+     * 중지 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 모든 환경을 중지 안내 화면으로 바꾸고, 실행을 멈추고.
+     * 배포 플랫폼 호출이 실패하면 로그를 남기고 나머지를 계속한다(관리자가 실패 기록을 보고 조치). 다시 부여했을 수 있는 권한은 [failed]가 회수한다.
      */
     private fun rollback(
         app: AppRuntime,
@@ -148,7 +150,6 @@ class RestartProcedure(
                 }
             }
         }
-        appRuntimeRepository.revokeDataAccess(app.appId)
         return StepResult.Fail(detail)
     }
 
