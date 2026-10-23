@@ -9,6 +9,7 @@ import kr.co.gscode.management.usage.service.AccessSyncService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertDoesNotThrow
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -21,8 +22,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * 접속 반영과 수집 공백일(기능 명세서 9.2.1)을 실제 PostgreSQL의 접속 기록 테이블로 검증합니다.
- * 조회 실패는 실패하는 저장소를 넣어 서비스를 직접 만들어 검증합니다.
+ * 접속 반영과 수집 공백일, 오래된 접속 기록 삭제(기능 명세서 9.2.1)를 실제 PostgreSQL의 접속 기록 테이블로 검증합니다.
+ * 조회·삭제 실패는 실패하는 저장소를 넣어 서비스를 직접 만들어 검증합니다.
  */
 class AccessSyncIntegrationTests : OpsIntegrationTest() {
     @Autowired
@@ -159,6 +160,29 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    @Nested
+    inner class DeleteExpired {
+        @Test
+        fun `접속 날짜가 오늘보다 100일 넘게 이전인 기록만 지운다`() {
+            val appId = insertApp("app", lastAccessedAt = null)
+            listOf(100L, 101L, 200L).forEach { insertAccess(appId, kst(today.minusDays(it))) }
+
+            accessSyncService.deleteExpired(today)
+
+            assertEquals(listOf(today.minusDays(100)), accessDates())
+        }
+
+        @Test
+        fun `삭제에 실패해도 예외를 던지지 않는다`() {
+            val failing =
+                object : AppDailyAccessRepository(jdbcClient) {
+                    override fun deleteBefore(before: LocalDate): Int = error("DB 연결 실패")
+                }
+
+            assertDoesNotThrow { serviceWith(failing).deleteExpired(today) }
+        }
+    }
+
     private fun serviceWith(repository: AppDailyAccessRepository) =
         AccessSyncService(repository, appRepository, notificationSender, transactionTemplate)
 
@@ -182,6 +206,11 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
             at,
         )
     }
+
+    private fun accessDates(): List<LocalDate> =
+        jdbcTemplate.query("SELECT access_date FROM app_daily_access ORDER BY access_date") { rs, _ ->
+            rs.getObject(1, LocalDate::class.java)
+        }
 
     private fun lastAccessedAt(appId: Long): OffsetDateTime? =
         jdbcTemplate.queryForObject("SELECT last_accessed_at FROM app WHERE app_id = ?", OffsetDateTime::class.java, appId)

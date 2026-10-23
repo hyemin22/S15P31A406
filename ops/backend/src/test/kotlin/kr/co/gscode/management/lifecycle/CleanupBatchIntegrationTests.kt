@@ -231,6 +231,27 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    @Test
+    fun `마지막 단계로 100일 지난 접속 기록을 지운다`() {
+        val appId = insertApp()
+        listOf(100L, 101L).forEach {
+            jdbcTemplate.update(
+                "INSERT INTO app_daily_access (app_id, env, member_id, access_date, last_accessed_at) VALUES (?, 'DEV', ?, ?, ?)",
+                appId,
+                ownerId,
+                today.minusDays(it),
+                kst(today.minusDays(it)),
+            )
+        }
+
+        batch().run(today)
+
+        assertEquals(
+            listOf(today.minusDays(100)),
+            jdbcTemplate.query("SELECT access_date FROM app_daily_access") { rs, _ -> rs.getObject(1, LocalDate::class.java) },
+        )
+    }
+
     private fun batch() =
         CleanupBatch(
             { true },
@@ -247,6 +268,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
     /**
      * 접속 기록 조회 가짜. 접속 갱신은 없고, [access]에 따라 매일 접속이 있거나(정상) 없거나(공백) 실패한다.
+     * 오래된 접속 기록 삭제는 실제 테이블에서 한다.
      */
     private inner class FakeAccess : AppDailyAccessRepository(jdbcClient) {
         override fun findLastAccessByApp(
