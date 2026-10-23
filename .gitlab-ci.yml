@@ -3,6 +3,7 @@
 #   앱 소스·빌드 설정이 바뀐 모듈만 린트·테스트를 돌리고, Dockerfile·README·문서만 바뀌면 테스트를 돌리지 않습니다.
 #   이 파일(.gitlab-ci.yml)만 바뀐 경우에도 전체를 돌리지 않습니다. 전체 검증이 필요하면 파이프라인을 수동으로 실행합니다.
 # - master: 검증한 뒤 이미지를 ECR에 올리고 배포 정의 저장소에 버전을 커밋합니다(자동 배포 단계에서 추가).
+#   표준 템플릿(development-guardrail/templates)이 바뀌었으면 현업자가 Fork하는 템플릿 저장소에 동기화합니다.
 # Runner는 SSAFY EC2의 프로젝트 전용 Runner(태그 gscode-platform)입니다. infra/ansible의 gitlab_runner 역할이 구성합니다.
 # 테스트는 Testcontainers로 PostgreSQL·Redis를 띄우므로 Runner가 호스트 Docker 소켓을 job 컨테이너에 넘겨 줍니다.
 
@@ -16,6 +17,7 @@ workflow:
 
 stages:
   - verify
+  - sync
 
 default:
   tags: [gscode-platform]
@@ -166,3 +168,33 @@ image-ops-frontend:
   rules:
     - changes:
         paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore]
+
+# --- 템플릿 저장소 동기화: master의 표준 템플릿을 현업자가 Fork하는 저장소에 스냅샷 커밋으로 올립니다 ----
+# frontend → gscode/template-dashboard, fullstack → gscode/template-fullstack. 스크립트는 sync-template.sh에 있습니다.
+# 쓰기 토큰은 사람이 CI/CD 변수 TEMPLATE_SYNC_TOKEN(보호·마스킹)에 넣습니다. gscode 그룹 Access Token이며,
+# 템플릿 저장소의 보호 브랜치에 push할 수 있어야 합니다(Maintainer, write_repository).
+sync-templates:
+  stage: sync
+  image: alpine:3.22
+  # 템플릿은 위 모듈 검증의 대상이 아니므로 검증 job을 기다리지 않습니다.
+  needs: []
+  # 올리는 도중에 취소되지 않게 하고, 동기화는 한 번에 하나씩만 돌립니다.
+  interruptible: false
+  resource_group: template-sync
+  variables:
+    GIT_DEPTH: "1"
+  before_script:
+    - apk add --no-cache git
+  script:
+    - '[ -n "${TEMPLATE_SYNC_TOKEN:-}" ] || { echo "CI/CD 변수 TEMPLATE_SYNC_TOKEN이 없습니다."; exit 1; }'
+    # 파이프라인이 늦게 돌아도 오래된 템플릿으로 덮어쓰지 않도록 지금 master의 끝 커밋을 올립니다.
+    - git fetch --quiet --depth 1 origin "$CI_COMMIT_BRANCH"
+    - export SOURCE_REV=FETCH_HEAD
+    - sh development-guardrail/templates/sync-template.sh frontend "https://oauth2:${TEMPLATE_SYNC_TOKEN}@${CI_SERVER_HOST}/gscode/template-dashboard.git"
+    - sh development-guardrail/templates/sync-template.sh fullstack "https://oauth2:${TEMPLATE_SYNC_TOKEN}@${CI_SERVER_HOST}/gscode/template-fullstack.git"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths:
+          - development-guardrail/templates/*/**/*
+          - development-guardrail/templates/sync-template.sh
