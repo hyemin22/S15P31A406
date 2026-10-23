@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { AppType, Env, Operation } from '@/api/lifecycle'
+import type { AppType, Env, LifecycleEventType, Operation, OperationStarted } from '@/api/lifecycle'
 import type {
+  AppAction,
   AppStatus,
   EnvironmentDetail,
   EnvironmentHealth,
@@ -21,7 +22,7 @@ import {
   getServiceMetrics,
 } from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
-import { stopService } from '@/api/lifecycle'
+import { archiveService, restartService, restoreService, stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
   formatDate,
@@ -217,15 +218,99 @@ const lastFailure = computed(() => {
   return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
 })
 
-// 서비스 중지(OPS-06). 사유는 필수이고 500자까지입니다(기능 명세서 9.3.11).
-// 버튼은 allowedActions에 STOP이 있을 때만 그립니다(api.md §4).
+// 정리 작업(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
+// 중지·보관은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구는 확인만 받습니다.
+type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE'>
+
+const ACTION_ORDER: LifecycleAction[] = ['RESTART', 'RESTORE', 'ARCHIVE', 'STOP']
+
+const ACTIONS: Record<
+  LifecycleAction,
+  {
+    button: string
+    title: string
+    submit: string
+    destructive: boolean
+    /** 확인 문구. 앞에 서비스 이름이 붙습니다. */
+    description: string
+    /** 사유 칸 이름. null이면 사유를 받지 않습니다. */
+    reasonLabel: string | null
+    placeholder: string
+    start: (projectId: number, reason: string) => Promise<OperationStarted>
+    started: string
+    done: { type: LifecycleEventType; text: string }
+    failed: { type: LifecycleEventType; text: string }
+  }
+> = {
+  STOP: {
+    button: '서비스 중지',
+    title: '서비스 중지',
+    submit: '중지',
+    destructive: true,
+    description:
+      '을(를) 중지합니다. 주소를 중지 안내 화면으로 바꾸고, 앱 타입에 따라 데이터를 백업한 뒤 실행을 멈춥니다.',
+    reasonLabel: '중지 사유',
+    placeholder: '예: 사용 부서 요청으로 중지',
+    start: stopService,
+    started: '중지를 시작했습니다.',
+    done: { type: 'STOPPED', text: '중지를 마쳤습니다.' },
+    failed: { type: 'STOP_FAILED', text: '중지하지 못했습니다.' },
+  },
+  RESTART: {
+    button: '서비스 재시작',
+    title: '서비스 재시작',
+    submit: '재시작',
+    destructive: false,
+    description:
+      '을(를) 다시 켭니다. 실행을 재개하고 기동을 확인한 뒤 주소를 다시 엽니다. 기동 확인까지 최대 약 6분 걸립니다.',
+    reasonLabel: null,
+    placeholder: '',
+    start: (projectId) => restartService(projectId),
+    started: '재시작을 요청했습니다.',
+    done: { type: 'RESTARTED', text: '재시작을 마쳤습니다.' },
+    failed: { type: 'RESTART_FAILED', text: '재시작하지 못했습니다.' },
+  },
+  ARCHIVE: {
+    button: '서비스 보관',
+    title: '서비스 보관',
+    submit: '보관',
+    destructive: true,
+    description:
+      '을(를) 보관합니다. 실행 자원(정적 앱은 정적 파일)을 지우고, 데이터·설정·백업은 폐기 전까지 남깁니다. 다시 쓰려면 복구해야 합니다.',
+    reasonLabel: '보관 사유',
+    placeholder: '예: 사용 종료 확인',
+    start: archiveService,
+    started: '보관을 시작했습니다.',
+    done: { type: 'ARCHIVED', text: '보관을 마쳤습니다.' },
+    failed: { type: 'ARCHIVE_FAILED', text: '보관하지 못했습니다.' },
+  },
+  RESTORE: {
+    button: '서비스 복구',
+    title: '서비스 복구',
+    submit: '복구',
+    destructive: false,
+    description:
+      '을(를) 복구합니다. 보존된 산출물로 다시 배포하고 기동을 확인한 뒤 주소를 다시 엽니다. 데이터는 보관 때 지우지 않았으므로 백업에서 되살리지 않습니다.',
+    reasonLabel: null,
+    placeholder: '',
+    start: (projectId) => restoreService(projectId),
+    started: '복구를 시작했습니다.',
+    done: { type: 'RESTORED', text: '복구를 마쳤습니다.' },
+    failed: { type: 'RESTORE_FAILED', text: '복구하지 못했습니다.' },
+  },
+}
+
 const REASON_MAX_LENGTH = 500
-const stopOpen = ref(false)
-const stopReason = ref('')
-const stopReasonError = ref<string | null>(null)
-const stopError = ref<string | null>(null)
-const stopping = ref(false)
+const dialogAction = ref<LifecycleAction | null>(null)
+const actionReason = ref('')
+const reasonError = ref<string | null>(null)
+const actionError = ref<string | null>(null)
+const submitting = ref(false)
 const notice = ref<{ text: string; failed: boolean } | null>(null)
+
+const visibleActions = computed(() =>
+  ACTION_ORDER.filter((action) => service.value?.allowedActions.includes(action)),
+)
 
 const history = useLifecycleEvents(computed(() => props.projectId))
 
@@ -234,46 +319,49 @@ const history = useLifecycleEvents(computed(() => props.projectId))
 watch(history.inProgress, (now, before) => {
   if (!before || now) return
   const latest = history.events.value[0]
-  if (latest?.type === 'STOPPED') notice.value = { text: '중지를 마쳤습니다.', failed: false }
-  if (latest?.type === 'STOP_FAILED') {
-    notice.value = {
-      text: '중지하지 못했습니다. 처리 이력에서 실패 단계를 확인하세요.',
-      failed: true,
+  for (const info of Object.values(ACTIONS)) {
+    if (latest?.type === info.done.type) notice.value = { text: info.done.text, failed: false }
+    if (latest?.type === info.failed.type) {
+      notice.value = {
+        text: `${info.failed.text} 처리 이력에서 실패 단계를 확인하세요.`,
+        failed: true,
+      }
     }
   }
   load()
 })
 
-function openStopDialog(open: boolean) {
+function setDialog(action: LifecycleAction, open: boolean) {
   // 요청 중에는 닫지 않습니다. 닫히면 실패를 볼 수 없고, 다시 열어 같은 요청을 보낼 수 있습니다.
-  if (!open && stopping.value) return
-  stopOpen.value = open
+  if (!open && submitting.value) return
+  dialogAction.value = open ? action : null
   if (open) {
-    stopReason.value = ''
-    stopReasonError.value = null
-    stopError.value = null
+    actionReason.value = ''
+    reasonError.value = null
+    actionError.value = null
   }
 }
 
-async function submitStop() {
-  const reason = stopReason.value.trim()
-  if (!reason) {
-    stopReasonError.value = '중지 사유를 입력하세요.'
+async function submitAction(action: LifecycleAction) {
+  const info = ACTIONS[action]
+  const reason = actionReason.value.trim()
+  if (info.reasonLabel && !reason) {
+    reasonError.value = `${info.reasonLabel}를 입력하세요.`
     return
   }
-  if (reason.length > REASON_MAX_LENGTH) {
-    stopReasonError.value = `중지 사유는 ${REASON_MAX_LENGTH}자까지 쓸 수 있습니다.`
+  if (info.reasonLabel && reason.length > REASON_MAX_LENGTH) {
+    reasonError.value = `${info.reasonLabel}는 ${REASON_MAX_LENGTH}자까지 쓸 수 있습니다.`
     return
   }
-  stopping.value = true
-  stopReasonError.value = null
-  stopError.value = null
+  submitting.value = true
+  reasonError.value = null
+  actionError.value = null
   notice.value = null
   try {
-    await stopService(props.projectId, reason)
-    stopOpen.value = false
+    await info.start(props.projectId, reason)
+    dialogAction.value = null
     notice.value = {
-      text: '중지를 시작했습니다. 진행 상황은 처리 이력에서 확인하세요.',
+      text: `${info.started} 진행 상황은 처리 이력에서 확인하세요.`,
       failed: false,
     }
     await Promise.all([history.reload(), load()])
@@ -281,16 +369,16 @@ async function submitStop() {
     const field =
       error instanceof ApiError ? error.fields.find((f) => f.field === 'reason') : undefined
     if (field) {
-      stopReasonError.value = field.reason
+      reasonError.value = field.reason
     } else {
-      stopError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+      actionError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
       // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 다시 불러옵니다(api.md §3).
       if (error instanceof ApiError && error.status === 409) {
         await Promise.all([history.reload(), load()])
       }
     }
   } finally {
-    stopping.value = false
+    submitting.value = false
   }
 }
 
@@ -520,59 +608,71 @@ watch(
       <template #actions>
         <div class="flex flex-wrap items-center gap-2">
           <AlertDialog
-            v-if="service.allowedActions.includes('STOP')"
-            :open="stopOpen"
-            @update:open="openStopDialog"
+            v-for="action in visibleActions"
+            :key="action"
+            :open="dialogAction === action"
+            @update:open="(open: boolean) => setDialog(action, open)"
           >
             <AlertDialogTrigger as-child>
               <Button
-                variant="destructive"
+                :variant="ACTIONS[action].destructive ? 'destructive' : 'default'"
                 size="lg"
                 :disabled="
-                  history.inProgress.value || stopping || service.currentOperation !== null
+                  history.inProgress.value || submitting || service.currentOperation !== null
                 "
               >
-                서비스 중지
+                {{ ACTIONS[action].button }}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent class="sm:max-w-[500px]">
               <AlertDialogHeader>
-                <AlertDialogTitle class="text-lg font-bold">서비스 중지</AlertDialogTitle>
+                <AlertDialogTitle class="text-lg font-bold">
+                  {{ ACTIONS[action].title }}
+                </AlertDialogTitle>
                 <AlertDialogDescription>
-                  {{ service.name }}을(를) 중지합니다. 주소를 중지 안내 화면으로 바꾸고, 앱 타입에
-                  따라 데이터를 백업한 뒤 실행을 멈춥니다.
-                  <span v-if="service.reviewing">진행 중인 공개 심사는 자동 반려됩니다.</span>
+                  {{ service.name }}{{ ACTIONS[action].description }}
+                  <span v-if="action === 'STOP' && service.reviewing">
+                    진행 중인 공개 심사는 자동 반려됩니다.
+                  </span>
                 </AlertDialogDescription>
               </AlertDialogHeader>
-              <div class="flex flex-col gap-1.5">
-                <label for="stop-reason" class="font-medium">중지 사유</label>
+              <div v-if="ACTIONS[action].reasonLabel" class="flex flex-col gap-1.5">
+                <label for="action-reason" class="font-medium">
+                  {{ ACTIONS[action].reasonLabel }}
+                </label>
                 <Textarea
-                  id="stop-reason"
-                  v-model="stopReason"
+                  id="action-reason"
+                  v-model="actionReason"
                   :maxlength="REASON_MAX_LENGTH"
-                  :aria-invalid="stopReasonError ? true : undefined"
+                  :aria-invalid="reasonError ? true : undefined"
                   :aria-describedby="
-                    stopReasonError ? 'stop-reason-help stop-reason-error' : 'stop-reason-help'
+                    reasonError ? 'action-reason-help action-reason-error' : 'action-reason-help'
                   "
-                  placeholder="예: 사용 부서 요청으로 중지"
+                  :placeholder="ACTIONS[action].placeholder"
                 />
-                <p id="stop-reason-help" class="text-caption text-muted-foreground">
-                  {{ stopReason.length }} / {{ REASON_MAX_LENGTH }}자
+                <p id="action-reason-help" class="text-caption text-muted-foreground">
+                  {{ actionReason.length }} / {{ REASON_MAX_LENGTH }}자
                 </p>
                 <p
-                  v-if="stopReasonError"
-                  id="stop-reason-error"
+                  v-if="reasonError"
+                  id="action-reason-error"
                   class="text-caption text-danger"
                   role="alert"
                 >
-                  {{ stopReasonError }}
+                  {{ reasonError }}
                 </p>
               </div>
-              <p v-if="stopError" class="text-danger" role="alert">{{ stopError }}</p>
+              <p v-if="actionError" class="text-danger" role="alert">{{ actionError }}</p>
               <AlertDialogFooter>
-                <AlertDialogCancel variant="secondary" :disabled="stopping">취소</AlertDialogCancel>
-                <Button variant="destructive" :disabled="stopping" @click="submitStop">
-                  {{ stopping ? '요청 중…' : '중지' }}
+                <AlertDialogCancel variant="secondary" :disabled="submitting">
+                  취소
+                </AlertDialogCancel>
+                <Button
+                  :variant="ACTIONS[action].destructive ? 'destructive' : 'default'"
+                  :disabled="submitting"
+                  @click="submitAction(action)"
+                >
+                  {{ submitting ? '요청 중…' : ACTIONS[action].submit }}
                 </Button>
               </AlertDialogFooter>
             </AlertDialogContent>
