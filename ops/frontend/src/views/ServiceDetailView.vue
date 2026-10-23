@@ -10,10 +10,16 @@ import type {
   MetricsPoint,
   MetricsRange,
   ServiceDetail,
+  ServiceErrors,
   ServiceMetrics,
   Stage,
 } from '@/api/service'
-import { getServiceDetail, getServiceHealth, getServiceMetrics } from '@/api/service'
+import {
+  getServiceDetail,
+  getServiceErrors,
+  getServiceHealth,
+  getServiceMetrics,
+} from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
 import { stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
@@ -23,6 +29,7 @@ import {
   formatMonthDay,
   formatMonthDayTime,
   formatNumber,
+  formatTime,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -96,7 +103,7 @@ const loadError = ref<string | null>(null)
 const healthByEnv = ref<Partial<Record<Env, EnvironmentHealth>>>({})
 const healthError = ref<string | null>(null)
 
-// 헬스체크와 성능 지표는 백엔드가 있는 앱만 합니다(기능 명세서 9.1.4, 9.1.6).
+// 헬스체크·성능 지표·5xx 건수는 백엔드가 있는 앱만 합니다(기능 명세서 9.1.4, 9.1.6, 9.1.7).
 const hasBackend = computed(
   () => service.value?.type === 'FE_BE' || service.value?.type === 'FE_BE_DB',
 )
@@ -287,9 +294,26 @@ async function submitStop() {
   }
 }
 
-// 성능 지표(OPS-03). 기능 명세서 9.1.6: 합계와 pod별 선, 데이터 없는 구간은 끊고, 상한은 점선입니다.
+// 리소스·오류 탭(OPS-03·04)은 같은 환경과 기간을 고릅니다.
 const RANGES: MetricsRange[] = ['1h', '24h', '7d']
 const RANGE_LABEL: Record<MetricsRange, string> = { '1h': '1시간', '24h': '24시간', '7d': '7일' }
+const tab = ref('resource')
+const selectedEnv = ref<Env | null>(null)
+const selectedRange = ref<MetricsRange>('24h')
+
+// 앱이 바뀌면 백엔드가 있는 앱은 리소스 탭, 없는 앱은 오류 탭부터 보여 줍니다.
+// 고른 환경이 없거나 사라졌으면 첫 환경(PROD가 있으면 PROD)을 고릅니다.
+watch(service, (detail, before) => {
+  if (detail && detail.projectId !== before?.projectId) {
+    tab.value = hasBackend.value ? 'resource' : 'errors'
+  }
+  const envs = detail?.environments.map((env) => env.env) ?? []
+  if (selectedEnv.value === null || !envs.includes(selectedEnv.value)) {
+    selectedEnv.value = envs[0] ?? null
+  }
+})
+
+// 성능 지표(OPS-03). 기능 명세서 9.1.6: 합계와 pod별 선, 데이터 없는 구간은 끊고, 상한은 점선입니다.
 type MetricKey = Exclude<keyof MetricsPoint, 'at'>
 const METRIC_CHARTS: { key: MetricKey; label: string; unit: string; digits: number }[] = [
   { key: 'requestsPerSecond', label: 'TPS', unit: '', digits: 1 },
@@ -308,30 +332,20 @@ const POD_COLORS = [
 const CHART_WIDTH = 300
 const CHART_HEIGHT = 100
 
-const metricsEnv = ref<Env | null>(null)
-const metricsRange = ref<MetricsRange>('24h')
 const metrics = ref<ServiceMetrics | null>(null)
 const metricsError = ref<string | null>(null)
-
-// 고른 환경이 없거나 사라졌으면 첫 환경(PROD가 있으면 PROD)을 고릅니다.
-watch(service, (detail) => {
-  const envs = detail?.environments.map((env) => env.env) ?? []
-  if (metricsEnv.value === null || !envs.includes(metricsEnv.value)) {
-    metricsEnv.value = envs[0] ?? null
-  }
-})
 
 let metricsSeq = 0
 
 async function loadMetrics() {
   const seq = ++metricsSeq
-  const env = metricsEnv.value
+  const env = selectedEnv.value
   if (!hasBackend.value || env === null) {
     metrics.value = null
     return
   }
   try {
-    const data = await getServiceMetrics(props.projectId, env, metricsRange.value)
+    const data = await getServiceMetrics(props.projectId, env, selectedRange.value)
     if (seq !== metricsSeq) return
     metrics.value = data
     metricsError.value = null
@@ -342,7 +356,7 @@ async function loadMetrics() {
   }
 }
 
-watch([() => service.value?.projectId, hasBackend, metricsEnv, metricsRange], loadMetrics)
+watch([() => service.value?.projectId, hasBackend, selectedEnv, selectedRange], loadMetrics)
 
 // pod가 하나뿐이면 합계와 같은 선이라 합계만 그립니다.
 const series = computed(() => {
@@ -420,6 +434,57 @@ const timeRange = computed(() => {
   return first && last
     ? { from: formatMonthDayTime(first.at), to: formatMonthDayTime(last.at) }
     : null
+})
+
+// 오류(OPS-04, 기능 명세서 9.1.7). 오류 탭을 열었을 때만 불러옵니다.
+const errors = ref<ServiceErrors | null>(null)
+const errorsError = ref<string | null>(null)
+
+let errorsSeq = 0
+
+async function loadErrors() {
+  const seq = ++errorsSeq
+  const env = selectedEnv.value
+  if (tab.value !== 'errors') return
+  if (env === null) {
+    errors.value = null
+    return
+  }
+  try {
+    const data = await getServiceErrors(props.projectId, env, selectedRange.value)
+    if (seq !== errorsSeq) return
+    errors.value = data
+    errorsError.value = null
+  } catch (error) {
+    if (seq !== errorsSeq) return
+    errors.value = null
+    errorsError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+  }
+}
+
+watch([() => service.value?.projectId, tab, selectedEnv, selectedRange], loadErrors)
+
+// 한쪽만 실패하면 그 영역에 안내합니다(api.md §3).
+const countsWarning = computed(
+  () => errors.value?.warnings.find((warning) => warning.source === 'COUNTS')?.message ?? null,
+)
+const logsWarning = computed(
+  () => errors.value?.warnings.find((warning) => warning.source === 'LOGS')?.message ?? null,
+)
+
+const errorCounts = computed(() => {
+  const points = errors.value?.points ?? []
+  const first = points[0]
+  const last = points[points.length - 1]
+  if (!first || !last) return null
+  const counts = points.map((point) => point.count)
+  const peak = Math.max(...counts)
+  return {
+    d: linePath(counts, peak > 0 ? peak * 1.1 : 1),
+    peak: formatNumber(peak),
+    from: formatMonthDayTime(first.at),
+    to: formatMonthDayTime(last.at),
+  }
 })
 
 watch(
@@ -600,43 +665,46 @@ watch(
     </SectionCard>
 
     <SectionCard>
-      <Tabs :key="service.projectId" :default-value="hasBackend ? 'resource' : 'errors'">
+      <Tabs v-model="tab">
         <TabsList>
           <TabsTrigger v-if="hasBackend" value="resource">리소스</TabsTrigger>
           <TabsTrigger value="errors">오류</TabsTrigger>
           <TabsTrigger value="usage">활용도</TabsTrigger>
         </TabsList>
 
-        <TabsContent v-if="hasBackend" value="resource" class="flex flex-col gap-4 pt-2 text-body">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex gap-1.5" role="group" aria-label="환경">
-              <Button
-                v-for="env in service.environments"
-                :key="env.env"
-                variant="secondary"
-                size="sm"
-                :aria-pressed="metricsEnv === env.env"
-                :class="metricsEnv === env.env && 'ring-2 ring-brand'"
-                @click="metricsEnv = env.env"
-              >
-                {{ env.env }}
-              </Button>
-            </div>
-            <div class="flex gap-1.5" role="group" aria-label="기간">
-              <Button
-                v-for="range in RANGES"
-                :key="range"
-                variant="secondary"
-                size="sm"
-                :aria-pressed="metricsRange === range"
-                :class="metricsRange === range && 'ring-2 ring-brand'"
-                @click="metricsRange = range"
-              >
-                {{ RANGE_LABEL[range] }}
-              </Button>
-            </div>
+        <div
+          v-if="tab !== 'usage' && service.environments.length > 0"
+          class="flex flex-wrap items-center justify-between gap-2 pt-2"
+        >
+          <div class="flex gap-1.5" role="group" aria-label="환경">
+            <Button
+              v-for="env in service.environments"
+              :key="env.env"
+              variant="secondary"
+              size="sm"
+              :aria-pressed="selectedEnv === env.env"
+              :class="selectedEnv === env.env && 'ring-2 ring-brand'"
+              @click="selectedEnv = env.env"
+            >
+              {{ env.env }}
+            </Button>
           </div>
+          <div class="flex gap-1.5" role="group" aria-label="기간">
+            <Button
+              v-for="range in RANGES"
+              :key="range"
+              variant="secondary"
+              size="sm"
+              :aria-pressed="selectedRange === range"
+              :class="selectedRange === range && 'ring-2 ring-brand'"
+              @click="selectedRange = range"
+            >
+              {{ RANGE_LABEL[range] }}
+            </Button>
+          </div>
+        </div>
 
+        <TabsContent v-if="hasBackend" value="resource" class="flex flex-col gap-4 pt-2 text-body">
           <p v-if="metricsError" class="text-danger" role="alert">{{ metricsError }}</p>
           <template v-else-if="metrics">
             <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
@@ -704,8 +772,79 @@ watch(
           </template>
         </TabsContent>
 
-        <TabsContent value="errors" class="pt-2 text-body text-muted-foreground">
-          준비 중인 기능입니다. 오류 조회(OPS-04)가 생기면 5xx 추이와 최근 오류 로그를 보여 줍니다.
+        <TabsContent value="errors" class="flex flex-col gap-4 pt-2 text-body">
+          <p v-if="errorsError" class="text-danger" role="alert">{{ errorsError }}</p>
+          <template v-else-if="errors">
+            <figure class="flex flex-col gap-2 rounded-lg border p-4">
+              <figcaption class="flex items-baseline justify-between">
+                <span class="text-caption text-muted-foreground">5xx 건수</span>
+                <span class="font-bold tabular-nums">
+                  {{ errors.total5xx === null ? '—' : `${formatNumber(errors.total5xx)}건` }}
+                </span>
+              </figcaption>
+              <p v-if="!hasBackend" class="text-caption text-muted-foreground">
+                해당 없음. 5xx 건수는 백엔드가 있는 앱만 셉니다.
+              </p>
+              <p v-else-if="countsWarning" class="text-caption text-danger" role="alert">
+                {{ countsWarning }}
+              </p>
+              <template v-else-if="errorCounts">
+                <svg
+                  :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                  preserveAspectRatio="none"
+                  class="h-28 w-full overflow-visible"
+                  role="img"
+                  :aria-label="`5xx 건수 그래프, 최대 ${errorCounts.peak}건`"
+                >
+                  <path
+                    :d="errorCounts.d"
+                    fill="none"
+                    class="stroke-danger"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+                <div class="flex justify-between text-caption text-muted-foreground tabular-nums">
+                  <span>{{ errorCounts.from }}</span>
+                  <span>최대 {{ errorCounts.peak }}건</span>
+                  <span>{{ errorCounts.to }}</span>
+                </div>
+              </template>
+            </figure>
+
+            <section class="flex flex-col gap-2" aria-labelledby="recent-errors-title">
+              <h4 id="recent-errors-title" class="text-caption text-muted-foreground">
+                최근 오류 로그 · 최신 50건
+              </h4>
+              <p v-if="logsWarning" class="text-caption text-danger" role="alert">
+                {{ logsWarning }}
+              </p>
+              <p
+                v-else-if="errors.recentErrors.length === 0"
+                class="text-caption text-muted-foreground"
+              >
+                이 기간에 오류 로그가 없습니다.
+              </p>
+              <ol
+                v-else
+                class="max-h-80 overflow-y-auto rounded-lg bg-code px-4 py-3 font-mono text-caption text-code-foreground"
+              >
+                <li
+                  v-for="(log, index) in errors.recentErrors"
+                  :key="`${log.at}-${index}`"
+                  class="break-all"
+                >
+                  <span class="mr-3 text-code-muted tabular-nums">
+                    {{ formatMonthDay(log.at) }} {{ formatTime(log.at) }}
+                  </span>
+                  <span class="mr-3 text-code-error">{{ log.source }}</span>
+                  {{ log.message }}
+                </li>
+              </ol>
+            </section>
+          </template>
         </TabsContent>
         <TabsContent value="usage" class="pt-2 text-body text-muted-foreground">
           준비 중인 기능입니다. 활용도 조회(OPS-05)가 생기면 일별 접속과 사용자 수를 보여 줍니다.
