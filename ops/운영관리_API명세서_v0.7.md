@@ -253,8 +253,12 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 응답  { "data": { "projectId": 12, "owner": { "memberId": 21, "name": "김철수", "employeeNo": "B54321", "department": null, "retired": false } } }
 ```
 
-- 서버는 앱 행 잠금 안에서 상태·진행 중 작업을 확인하고 배포 플랫폼 PROJ-06을 호출한 뒤 `OWNER_CHANGED`를 기록하고 알림을 보냅니다.
-- 오류: 현재 담당자와 같거나 퇴사자·없는 회원이면 400 `ERR-COMMON-01`(`fields: [{ "field": "ownerId", "reason" }]`), `STOPPED` 이후이거나 진행 중 409 `ERR-SVC-01`, PROJ-06 실패 502 `ERR-COMMON-07`(담당자는 바뀌지 않음).
+- 서버는 앱 행을 두 번 잠급니다(기능 명세 9.1.8). 배포 플랫폼도 앱 행을 잠그고 담당자를 바꾸므로, 잠근 채 PROJ-06을 부르면 서로를 기다리기 때문입니다.
+  1. 잠금 안에서 상태·진행 중 작업·새 담당자를 확인하고 잠금을 풉니다.
+  2. 잠금 없이 PROJ-06을 부릅니다.
+  3. 다시 잠그고 `OWNER_CHANGED`(수행자는 관리자, `detail`은 "이전 → 새 담당자")를 기록한 뒤 이전·새 담당자에게 `[담당 변경]`을 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
+- 서비스 간 인증(미결 15)이 정해지기 전까지 PROJ-06은 가짜 클라이언트로 부르고, 실제 담당자는 바뀌지 않습니다.
+- 오류: 관리자가 아니면 403 `ERR-COMMON-03`, 현재 담당자와 같거나 퇴사자·없는 회원이면 400 `ERR-COMMON-01`(`fields: [{ "field": "ownerId", "reason" }]`), `STOPPED` 이후이거나 진행 중 409 `ERR-SVC-01`, PROJ-06 실패 502 `ERR-COMMON-07`(담당자는 바뀌지 않고 기록·알림도 없음), 앱이 없으면 404 `ERR-PROJ-01`.
 
 ## 정리 API
 
@@ -421,7 +425,7 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 
 | 필요한 기능 | 팀 명세 | 쓰는 곳 | 제안 |
 | --- | --- | --- | --- |
-| 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용 |
+| 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용. 운영 관리는 PROJ-06을 부르는 동안 앱 행 잠금을 잡지 않으므로, PROJ-06은 다른 쓰기처럼 앱 행을 잠그고 바꾸면 됨(기능 명세 9.1.8) |
 | 회원 검색 | USER-02 있음 | OPS-12 화면 | 퇴사자 제외 쿼리(`status=ACTIVE`) 추가 |
 | 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용. 원본이 Jenkins 빌드 기록이라 실패하면 `null`(ADR 0010) |
 | 심사 반려 | APR-05 있음(승인자 전용, 사유 필수) | 중지 2단계 | 같은 처리를 시스템·관리자가 부르는 내부 경로 `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }`(`actorId`는 시스템이면 `null`, `reviewer_id`에 그대로 기록) |
