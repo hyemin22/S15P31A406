@@ -19,6 +19,9 @@
 | [10](#10-새-서버에서---check가-중간에-멈춤) | 9 | `--check`가 Docker 설치를 건너뛰고 실패 | 확인 명령·저장소 등록이 check에서 실행되지 않음 | check 전용 처리 |
 | [11](#11-문서와-다른-ssafy-ec2-아키텍처) | 9 | 문서는 aarch64, 실제는 x86_64 | 문서 오류 | 문서 수정, 빌드 영향 없음 |
 | [12](#12-그-밖에) | 1~9 | 도구 PATH, Lens, 토큰 역할, MR 기본값, plan 파일 | | 아래 참고 |
+| [13](#13-bootstrapsh를-다시-실행하면-service-생성이-막힘) | 7 | `bootstrap.sh` 재실행 뒤 Service 생성이 x509 오류 | LBC 차트가 업그레이드마다 웹훅 인증서를 새로 만듦 | `keepTLSSecret=true` |
+| [14](#14-prefix-delegation을-켜도-새-노드가-pod-17개) | 노드 확장 | prefix delegation을 켠 뒤 새로 뜬 노드도 pod 17개 | max pods는 시작 템플릿에 정해짐 | 시작 템플릿에 `maxPods: 110`, 노드 교체 |
+| [15](#15-cluster-autoscaler가-platform-노드를-줄이지-않음) | 노드 확장 | 한가한 platform 노드가 줄지 않음 | PDB 없는 kube-system pod(LBC) | LBC에 PDB |
 
 ## 1. kubectl과 EKS 버전 차이
 
@@ -75,13 +78,13 @@
 - **증상:** 7단계를 마친 뒤 platform 노드의 pod가 17/17이었습니다(예상은 15개). 지금 떠 있는 pod는 괜찮지만, 롤링 업데이트나 재생성 때 새 pod가 들어갈 자리가 없습니다.
 - **원인:** VPC CNI는 노드의 ENI·IP 수로 pod 수를 정합니다. `t4g.medium`은 17개이고, CPU·메모리보다 이 한도에 먼저 닿습니다. platform 노드에는 시스템 pod, Load Balancer Controller 2개, Envoy Gateway, Envoy 프록시 2개, Argo CD, 정적 게이트웨이 2개가 모입니다.
 - **조치:** platform 노드 그룹을 `desired 2`로 늘렸습니다. 7번처럼 CLI로 바꿨습니다.
-- **다음에는:** 노드 자동 확장(Cluster Autoscaler)과 VPC CNI prefix delegation(노드당 pod 수 확대)을 별도 작업으로 붙입니다. 그 전에 `Pending` pod의 이유가 `Too many pods`이면 노드를 늘립니다.
+- **다음에는:** Cluster Autoscaler와 VPC CNI prefix delegation을 붙였습니다([ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md), S15P31A406-193). 이제 노드당 pod는 110개이고, 자리가 모자라면 노드가 자동으로 늘어납니다. 붙이는 과정은 [14번](#14-prefix-delegation을-켜도-새-노드가-pod-17개)에 있습니다.
 
 ## 7. 노드 수를 tfvars로 바꿔도 그대로
 
 - **증상:** 노드 수는 `terraform.tfvars`의 `*_node_count.desired`로 바꾸는 것으로 알고 있었습니다(매뉴얼 초안).
 - **원인:** `terraform-aws-modules/eks` 21.x는 노드 그룹을 만든 뒤 `scaling_config[0].desired_size`를 `ignore_changes`로 무시합니다. 자동 확장 도구와 값을 두고 다투지 않으려는 설계입니다. 값을 바꿔 apply해도 plan에 나오지 않습니다.
-- **조치:** 매뉴얼 13절을 CLI·콘솔로 바꾸는 방법으로 고쳤습니다. 이렇게 바꾼 값은 다음 apply 때 되돌아가지 않습니다.
+- **조치:** 매뉴얼 13절을 CLI·콘솔로 바꾸는 방법으로 고쳤습니다. 이렇게 바꾼 값은 다음 apply 때 되돌아가지 않습니다. 지금은 Cluster Autoscaler가 노드 수를 정하므로 손으로 바꿀 일이 거의 없습니다.
 
   ```sh
   aws eks update-nodegroup-config --cluster-name gscode --nodegroup-name <노드 그룹> \
@@ -144,3 +147,37 @@
 | 릴리스 MR이 `develop`을 지울 뻔함 | 이 GitLab 프로젝트는 「병합 후 원본 브랜치 삭제」가 기본으로 켜져 있습니다 | MR을 만든 뒤 API로 `remove_source_branch=false`. 릴리스·hotfix MR은 squash도 끕니다 |
 | plan 파일(`*.tfplan`)이 `git status`에 보임 | `.gitignore`에 없었습니다 | apply 뒤 지우고, `.gitignore`에 `*.tfplan`을 더했습니다 |
 | hotfix 브랜치를 두 MR(`master`, `develop`)이 같이 씀 | 먼저 병합한 MR이 브랜치를 지우면 두 번째 MR이 깨집니다 | 두 MR 모두 원본 브랜치 삭제를 끄고, 둘 다 병합한 뒤 브랜치를 지움 |
+
+## 13. bootstrap.sh를 다시 실행하면 Service 생성이 막힘
+
+- **증상:** Cluster Autoscaler를 넣고 `bootstrap.sh --yes`를 다시 실행하자, Cluster Autoscaler의 Service를 만들다 실패했습니다. 이 상태에서는 클러스터에 새 Service·Ingress를 만들면 모두 같은 오류가 납니다(승인한 앱의 Service도).
+
+  ```text
+  failed calling webhook "mservice.elbv2.k8s.aws": ... tls: failed to verify certificate:
+  x509: certificate signed by unknown authority (... "aws-load-balancer-controller-ca")
+  ```
+
+- **원인:** AWS Load Balancer Controller 차트의 기본값 `keepTLSSecret: false`는 `helm upgrade`마다 웹훅용 CA·인증서를 새로 만들어 Secret과 웹훅 설정(caBundle)을 바꿉니다. 그런데 컨트롤러 pod는 다시 뜨지 않아 처음 인증서로 계속 응답합니다. 웹훅의 CA와 pod의 인증서가 어긋난 것입니다. 첫 설치 날 `bootstrap.sh`를 두 번째로 실행한 때부터 어긋나 있었고, 앱이 없어 드러나지 않았습니다.
+- **확인:** Secret의 `ca.crt`와 웹훅 caBundle은 같았고(`openssl verify` 통과), pod 시작 시각이 첫 설치 때였습니다.
+- **조치:** 컨트롤러를 재시작해(`kubectl -n kube-system rollout restart deploy/aws-load-balancer-controller`) 바로 풀었습니다. `bootstrap.sh`에 `--set keepTLSSecret=true`를 넣어 다시 실행해도 인증서를 그대로 쓰게 했습니다. 다시 실행한 뒤에도 Service 서버 dry-run이 통과했습니다.
+- **다음에는:** `bootstrap.sh`를 다시 실행한 뒤에는 웹훅이 동작하는지 봅니다.
+
+  ```sh
+  kubectl --context <EKS> -n default create service clusterip webhook-probe --tcp=80 \
+    --dry-run=server     # service/webhook-probe created (server dry run)
+  ```
+
+## 14. prefix delegation을 켜도 새 노드가 pod 17개
+
+- **증상:** vpc-cni 애드온에 `ENABLE_PREFIX_DELEGATION=true`를 넣고(aws-node 재시작 확인) Cluster Autoscaler로 노드를 새로 띄웠는데, 새 노드의 `allocatable.pods`도 17이었습니다.
+- **원인:** 관리형 노드 그룹은 max pods를 **노드 그룹을 만들거나 시작 템플릿이 바뀔 때** 계산해 노드의 user data에 넣습니다. 노드가 부팅할 때 다시 계산하지 않으므로, 애드온 설정만 바꾸면 그 뒤에 뜨는 노드도 옛 값으로 부팅합니다. AWS 문서의 "관리형 노드 그룹은 max pods를 자동으로 계산한다"는 노드 그룹을 만들 때 이야기입니다.
+- **조치:** 노드 그룹 공통 설정(`eks.tf`)의 nodeadm `NodeConfig`에 `kubelet.config.maxPods: 110`(관리형 노드 그룹 상한)을 넣었습니다. 시작 템플릿 새 버전이 생기고 노드 그룹이 노드를 차례로 교체합니다. 교체하는 동안 Cluster Autoscaler를 0개로 줄여 노드 수를 두고 엇갈리지 않게 했습니다.
+- **함께 확인한 것:** Cluster Autoscaler는 `Pending` pod를 보고 노드 그룹을 `2 → 3`으로 늘렸습니다(`TriggeredScaleUp`). 확장 자체는 처음부터 동작했습니다.
+- **다음에는:** 노드 설정을 바꾼 뒤에는 새 노드의 `allocatable.pods`를 확인합니다. 클러스터를 새로 만들 때는 처음부터 이 설정으로 노드 그룹이 만들어집니다.
+
+## 15. Cluster Autoscaler가 platform 노드를 줄이지 않음
+
+- **증상:** 노드 교체 뒤 platform 노드가 2대였고, 한 대는 요청 기준 CPU 17%·메모리 20%로 한가했습니다. 30분이 지나도 줄지 않았고, 로그는 `ignoring 2 nodes unremovable`, 상태는 `scaleDown: NoCandidates`였습니다.
+- **원인:** Cluster Autoscaler는 기본값(`skip-nodes-with-system-pods=true`)에서 PodDisruptionBudget(PDB)이 없는 `kube-system` pod가 있는 노드를 줄이지 않습니다. 두 노드에 AWS Load Balancer Controller pod(2개)가 하나씩 있었고, 이 차트는 기본으로 PDB를 만들지 않습니다(coredns, ebs-csi, Cluster Autoscaler에는 있음).
+- **조치:** `bootstrap.sh`의 Load Balancer Controller 설치에 `podDisruptionBudget.maxUnavailable=1`을 넣었습니다(한 번에 하나씩만 옮김). 다시 실행하고 약 11분 뒤 Cluster Autoscaler가 platform 노드 한 대를 비우고 지웠습니다. 옮기는 동안 ALB 대상은 하나가 `draining`, 나머지는 `healthy`였고 앱 주소는 계속 응답했습니다.
+- **다음에는:** `kube-system`에 새 컨트롤러를 넣으면 PDB가 있는지 봅니다(`kubectl get pdb -n kube-system`). 노드가 줄지 않으면 Cluster Autoscaler 로그에서 `unremovable`을 찾습니다.

@@ -29,8 +29,8 @@ infra/terraform/
 | --- | --- | --- |
 | VPC | 2개 AZ, public / private / database 서브넷 | NAT Gateway 1개 (비용 절감) |
 | EKS | 클러스터 1개 | API 엔드포인트 public, 허용 CIDR로 제한 |
-| Node Group `platform` | t4g.medium × 1 (최대 2), gp3 50GB | 라벨 `gscode.kr/zone=platform` |
-| Node Group `service` | t4g.medium × 2 (1~3), gp3 50GB | 라벨 `gscode.kr/zone=service` |
+| Node Group `platform` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=platform` |
+| Node Group `service` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=service` |
 | RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일 |
 | ECR 플랫폼 | `gscode/frontend`, `gscode/backend` | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책 |
 | ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
@@ -159,10 +159,10 @@ flowchart TB
 
     subgraph DP["데이터 플레인 · private 서브넷"]
         subgraph NGP["Node Group: platform"]
-            P1["t4g.medium × 1 (1~2대)<br/>인증 서버 · 운영 관리<br/>배포 플랫폼 · Argo CD"]
+            P1["t4g.medium 1~3대 (자동 확장)<br/>인증 서버 · 운영 관리<br/>배포 플랫폼 · Argo CD"]
         end
         subgraph NGS["Node Group: service"]
-            S1["t4g.medium × 2 (1~3대)<br/>현업 사용자 앱"]
+            S1["t4g.medium 1~3대 (자동 확장)<br/>현업 사용자 앱"]
         end
     end
 

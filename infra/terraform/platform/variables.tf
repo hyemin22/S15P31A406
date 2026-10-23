@@ -59,6 +59,8 @@ variable "node_instance_type" {
   default     = "t4g.medium"
 }
 
+# 노드 수는 Cluster Autoscaler가 min~max 안에서 정합니다(ADR 0022). desired는 노드 그룹을 처음 만들 때만 쓰이고,
+# 그 뒤에는 EKS 모듈이 변경을 무시합니다(ignore_changes). min·max를 바꾸면 apply로 반영됩니다.
 variable "platform_node_count" {
   description = "플랫폼 운영 영역 노드 수"
   type = object({
@@ -66,7 +68,7 @@ variable "platform_node_count" {
     desired = number
     max     = number
   })
-  default = { min = 1, desired = 1, max = 2 }
+  default = { min = 1, desired = 1, max = 3 }
 }
 
 variable "service_node_count" {
@@ -76,7 +78,7 @@ variable "service_node_count" {
     desired = number
     max     = number
   })
-  default = { min = 1, desired = 2, max = 3 }
+  default = { min = 1, desired = 1, max = 3 }
 }
 
 # ---------------------------------------------------------------------------
