@@ -24,7 +24,7 @@ export interface NotificationPage {
 export type ChannelStatus = 'SENT' | 'FAILED' | 'DISABLED'
 
 export interface ChannelResult {
-  /** 'PLATFORM'(플랫폼 알림), 'TEAMS' */
+  /** 'PLATFORM'(플랫폼 알림), 'TEAMS', 'OUTLOOK' */
   channel: string
   status: ChannelStatus
   /** 실패 원인 요약. 예: 'HTTP 400' */

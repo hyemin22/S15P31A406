@@ -37,6 +37,7 @@ const PAGE_SIZE = 20
 const CHANNEL_LABEL: Record<string, string> = {
   PLATFORM: '플랫폼 알림',
   TEAMS: 'Teams',
+  OUTLOOK: 'Outlook',
 }
 
 const CHANNEL_STATUS: Record<ChannelStatus, { label: string; tone: StatusTone }> = {
@@ -286,8 +287,8 @@ function channelDetail(result: ChannelResult): string {
       </Button>
     </template>
     <p class="text-caption text-muted-foreground">
-      나에게 테스트 알림을 보내 플랫폼 알림과 Teams 게시가 되는지 확인합니다. 관리자만 보낼 수
-      있습니다.
+      나에게 테스트 알림을 보내 플랫폼 알림, Teams 게시, Outlook 메일이 되는지 확인합니다. 관리자만
+      보낼 수 있습니다.
     </p>
     <p v-if="testError" role="alert" class="text-caption text-danger">{{ testError }}</p>
     <Table v-if="testResult">
