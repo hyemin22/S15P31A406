@@ -36,7 +36,7 @@ npm run dev          # http://localhost:5173
 ```text
 src/
 ├── __tests__/      # 단위 테스트
-├── api/            # API 호출 함수와 응답 타입 (service.ts는 백엔드 구현 전까지 표본 데이터 반환)
+├── api/            # API 호출 함수와 응답 타입
 ├── assets/main.css # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
 ├── components/
 │   ├── ui/         # shadcn-vue 컴포넌트 (CLI로 추가: npx shadcn-vue@latest add <이름>)
