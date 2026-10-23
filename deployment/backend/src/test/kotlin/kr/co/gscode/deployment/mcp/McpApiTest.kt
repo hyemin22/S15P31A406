@@ -18,7 +18,6 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.client.RestClient
 import tools.jackson.databind.JsonNode
@@ -40,6 +39,7 @@ import kotlin.test.assertTrue
     FakeDeployManifestConfiguration::class,
     FakeArgoCdConfiguration::class,
     FakeStaticFileConfiguration::class,
+    kr.co.gscode.deployment.rules.FakeRuleConfiguration::class,
 )
 class McpApiTest(
     @LocalServerPort private val port: Int,
@@ -103,22 +103,34 @@ class McpApiTest(
         assertFalse(templates.path("isError").asBoolean(), templates.toString())
 
         // 테스트 프로필의 한도는 1분에 5번입니다.
-        repeat(4) { assertEquals(200, status(connection)) }
+        repeat(4) {
+            assertFalse(
+                call(
+                    "tools/call",
+                    """{"name":"list_templates","arguments":{}}""",
+                    bearer = connection,
+                ).path("result").path("isError").asBoolean(),
+            )
+        }
         // 기본 클라이언트(Apache HttpClient)는 429를 Retry-After만큼 기다렸다 다시 보내므로, 다시 보내지 않는 JDK 클라이언트로 확인합니다.
-        val (limited, retryAfter) =
-            RestClient
-                .builder()
-                .requestFactory(JdkClientHttpRequestFactory())
-                .build()
-                .post()
-                .uri(mcpUrl())
-                .header(HttpHeaders.AUTHORIZATION, connection)
-                .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(rpc("tools/list"))
-                .exchange { _, r -> r.statusCode.value() to r.headers.getFirst(HttpHeaders.RETRY_AFTER) }
-        assertEquals(429, limited)
-        assertTrue(checkNotNull(retryAfter).toInt() in 1..60)
+        val limited = call("tools/call", """{"name":"list_templates","arguments":{}}""", bearer = connection).path("result")
+        assertTrue(limited.path("isError").asBoolean())
+        assertEquals(
+            "ERR-MCP-01",
+            limited
+                .path("structuredContent")
+                .path("error")
+                .path("code")
+                .asString(),
+        )
+        assertTrue(
+            limited
+                .path("structuredContent")
+                .path("error")
+                .path("retryAfterSeconds")
+                .asInt() in 1..60,
+        )
+        assertEquals(200, status(connection))
 
         // 다른 연결은 따로 셉니다.
         assertEquals(200, status(TestPlatformJwts.bearer(ownerId)))
@@ -211,9 +223,17 @@ class McpApiTest(
         assertTrue(list.path("annotations").path("readOnlyHint").asBoolean())
         assertTrue(
             tools
-                .single { it.path("name").asString() == "delete_project" }
+                .single { it.path("name").asString() == "request_dev_deploy" }
                 .path("annotations")
                 .path("destructiveHint")
+                .asBoolean(),
+        )
+        assertTrue(
+            tools
+                .single {
+                    it.path("name").asString() == "request_release_deploy"
+                }.path("_meta")
+                .path("anthropic/requiresUserInteraction")
                 .asBoolean(),
         )
     }
@@ -312,6 +332,14 @@ class McpApiTest(
                 .contains("projectId"),
         )
         assertTrue(tool("get_project", """{"projectId": 1, "extra": 1}""").path("isError").asBoolean())
+        assertTrue(
+            tool("get_project", "{}")
+                .path("structuredContent")
+                .path("error")
+                .path("hint")
+                .asString()
+                .isNotBlank(),
+        )
 
         assertEquals(
             -32602,
@@ -349,6 +377,30 @@ class McpApiTest(
                 .header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
                 .exchange { _, r -> r.statusCode.value() }
         assertEquals(405, status)
+    }
+
+    @Test
+    fun `실제 MCP 호출로 규칙 요약과 같은 버전의 원문을 읽는다`() {
+        val rules = tool("get_rules", """{"projectType":"frontend"}""")
+        assertFalse(rules.path("isError").asBoolean(), rules.toString())
+        val version =
+            rules
+                .path("structuredContent")
+                .path("data")
+                .path("policySetVersion")
+                .asString()
+        assertEquals("policy-test", version)
+        val rule = tool("get_rule", """{"ruleId":"G-01","policySetVersion":"$version"}""")
+        assertFalse(rule.path("isError").asBoolean(), rule.toString())
+        assertTrue(
+            rule
+                .path("structuredContent")
+                .path("data")
+                .path("remediation")
+                .path("message")
+                .asString()
+                .isNotBlank(),
+        )
     }
 
     private fun tool(
@@ -412,8 +464,6 @@ class McpApiTest(
                 "create_project",
                 "get_project",
                 "update_project",
-                "transfer_project",
-                "delete_project",
                 "get_my_dashboard",
                 "create_repository",
                 "list_branches",
@@ -424,6 +474,10 @@ class McpApiTest(
                 "get_pipeline_status",
                 "get_publish_request",
                 "cancel_publish_request",
+                "get_rules",
+                "get_rule",
+                "search_similar_projects",
+                "get_failure_reason",
             )
     }
 }

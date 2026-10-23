@@ -41,7 +41,7 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
 
 ## 에이전트로 실행
 
-Claude Code에서는 저장소의 프로젝트 스킬(`.claude/skills/`)로 아래 절차를 대신 실행할 수 있습니다. "E2E 환경 올려줘"처럼 말하거나 `/local-e2e-up`으로 부릅니다.
+Claude Code는 `.claude/skills/`, Codex는 `.agents/skills/`의 프로젝트 스킬로 아래 절차를 대신 실행할 수 있습니다. Codex에서는 `$local-e2e-up`처럼 요청합니다. "E2E 환경 올려줘"처럼 말하거나 `/local-e2e-up`으로 부릅니다.
 
 | 스킬 | 하는 일 |
 | --- | --- |
@@ -278,6 +278,28 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 - 샘플이 올린 Harbor 이미지(`apps/<앱>`)와 SeaweedFS 파일(`gscode-static/<앱>/`)은 지우지 않습니다. 운영처럼 산출물 기록으로 남깁니다.
 - 공개 주소가 바뀔 때 Argo CD가 반영을 마칠 때까지는 이전 pod가 응답할 수 있습니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md#로컬-확인-2026-10-20)).
 
+## 3-2. 개발 규칙 저장소 (SeaweedFS, S15P31A406-169)
+
+기존 SeaweedFS를 재사용하고, 규칙은 익명 읽기를 허용한 정적 앱 버킷과 분리합니다. `.env`에 아래 값을 넣습니다. 기존 S3 키를 참조하므로 비밀값을 복사해 문서나 대화에 넣지 않습니다.
+
+```dotenv
+RULES_BUCKET=gscode-rules
+RULES_ENDPOINT=http://localhost:18333
+RULES_ACCESS_KEY=${S3_ACCESS_KEY}
+RULES_SECRET_KEY=${S3_SECRET_KEY}
+MCP_PORTAL_URL=https://localhost:5173
+```
+
+```powershell
+.\gradlew.bat :deployment:publishRules "-PpolicyVersion=policy-v1.0"
+```
+
+플랫폼 담당자가 검토된 Git 규칙을 올립니다. 작업은 private 버킷 생성(없을 때만), 버전별 파일·manifest 업로드, current.json 교체 순서입니다. 같은 버전은 덮어쓰지 않고 이전 버전은 남깁니다. 업로드가 중간에 실패하면 현재 버전은 유지되며 새 버전 이름으로 다시 올립니다. 포인터가 가리키는 이전 버전으로 current.json을 되돌리면 롤백할 수 있습니다. 백엔드는 5초 안에 새 포인터를 읽습니다.
+
+백엔드를 위 `.env`를 읽도록 실행한 뒤 로그인해 `GET /api/v1/rules?projectType=frontend`와 `GET /api/v1/rules/G-01?policySetVersion=policy-v1.0`을 확인합니다. MCP 도구는 get_rules/get_rule이며 camelCase 입력을 씁니다. frontend에는 백엔드 전용 G-06·G-10이 없고 fullstack에는 있습니다. 저장소 장애는 빈 목록이 아니라 ERR-RULE-03입니다.
+
+개발 배포는 규칙 묶음을 읽을 수 있어야 시작되며 Jenkins에 POLICY_REF가 전달됩니다. 현재 Jenkins는 `policy-v1.0`에 대응하는 검사 구현만 지원하며, 누락·미지원 버전은 실패합니다. 새 규칙 묶음을 현재 버전으로 올리기 전에 같은 버전의 검사 구현을 Jenkins 이미지에 배포해야 합니다. 테스트는 `./gradlew :deployment:test`에서 임시 PostgreSQL·SeaweedFS 컨테이너로 검증하며 기존 로컬 DB·볼륨은 수정하지 않습니다.
+
 ## 4. 실행
 
 저장소 루트에서 서버마다 PowerShell 창을 따로 엽니다. 세 `bootRun`을 동시에 띄워도 됩니다.
@@ -367,6 +389,30 @@ claude mcp add --transport http gscode-local http://localhost:8080/mcp
 ```
 
 Claude Code에서 `/mcp` → `gscode-local` → Authenticate를 고르면 브라우저가 열립니다. 로그인하지 않았으면 포털 로그인을 거쳐 「AI 도구 연결」 동의 화면이 나오고, 동의하면 Claude Code가 토큰을 받아 스스로 갱신합니다. 연결된 도구는 포털 「설정 > AI 도구 연결」에서 보고 끊을 수 있습니다. Codex는 `codex mcp add gscode-local --url http://localhost:8080/mcp` 뒤 `codex mcp login gscode-local`로 연결합니다.
+
+Codex에서 인증 서버의 OAuth 메타데이터 조회가 실패하지만 같은 주소가 브라우저나 curl에서는 200이면 로컬 CA 신뢰 설정도 확인합니다. Codex가 별도 CA 묶음을 쓰면 Windows에 등록한 mkcert 인증서를 자동으로 읽지 않을 수 있습니다. [공식 CA 설정](https://learn.chatgpt.com/docs/auth#custom-ca-bundles)에 따라 기존 CA 묶음에 로컬 공개 루트 CA를 더해 지정합니다. 인증서 검증은 끄지 않습니다.
+
+아래는 Windows에서 기본 mkcert 경로를 사용하는 예입니다. 같은 PowerShell 창에서 로그인한 뒤 Codex를 실행해야 환경 변수가 적용됩니다. 실행 중인 Codex에서 새 대화만 열어서는 새 환경 변수가 반영되지 않습니다.
+
+```powershell
+$caBundlePath = Join-Path $env:TEMP 'gscode-codex-ca.pem'
+$caContents = ''
+if ($env:SSL_CERT_FILE -and (Test-Path -LiteralPath $env:SSL_CERT_FILE)) {
+    $caContents = [System.IO.File]::ReadAllText($env:SSL_CERT_FILE)
+}
+$localCaPath = Join-Path $env:LOCALAPPDATA 'mkcert\rootCA.pem'
+$localCaContents = [System.IO.File]::ReadAllText($localCaPath)
+[System.IO.File]::WriteAllText($caBundlePath, $caContents + [Environment]::NewLine + $localCaContents, (New-Object System.Text.UTF8Encoding($false)))
+$env:CODEX_CA_CERTIFICATE = $caBundlePath
+codex mcp login gscode-local
+codex
+```
+
+확인(2026-10-23, S15P31A406-169): 로컬 OAuth 로그인 후 Codex 진단 인터페이스로 실제 MCP 도구 19개를 불러왔습니다. `search_similar_projects(keyword=매출)`은 정상 응답·0건, `get_rules(projectType=fullstack)`은 `policy-v1.0` 규칙 10개, 같은 버전의 `get_rule(ruleId=G-01)`은 본문·예시·수정 안내를 반환했습니다. 이 확인에서는 프로젝트를 생성하지 않았으며, 실제 실패 배포를 대상으로 한 `get_failure_reason` 검증은 별도로 남아 있습니다.
+
+플러그인의 기본 MCP 주소는 운영용입니다. 로컬 검증에서는 위에서 등록한 `gscode-local` 도구가 실제로 호출되는지 확인합니다. 스킬 설치와 MCP 인증 완료는 별도이며, 도구가 없을 때 파일을 읽은 결과를 MCP 응답으로 보지 않습니다.
+
+기획 스킬은 "프로젝트 생성 없이 기획만 저장"을 요청해도 미정인 기능·디자인·자료를 질문한 뒤 저장해야 합니다. 질문 도중 같은 시작 문구를 다시 보내도 확인된 답을 유지하고 첫 미완료 질문부터 이어져야 하며 `create_project`는 호출하지 않습니다. 추천 항목을 임의로 선택해 첫 응답에서 저장하고 끝나면 실패입니다. 재진입과 명시적인 즉시 초안 저장의 구분은 [기획 회귀 시나리오](../../../development-guardrail/tests/gscode-plan/tests/agent-planning-ux.md#기획만-저장재진입-회귀-시나리오)로 실제 AI 대화에서 확인합니다.
 
 Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Network 탭에서 `/api` 요청의 `Authorization` 헤더 값 중 "Bearer " 뒤를 복사합니다. 토큰은 15분마다 바뀌므로 401이 나면 다시 복사합니다.
 

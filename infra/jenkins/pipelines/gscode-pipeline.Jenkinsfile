@@ -19,7 +19,7 @@ pipeline {
     CI_APP_JOB = "${env.JOB_BASE_NAME}"
     CI_BUILD_NAME = "${env.JOB_BASE_NAME}-${env.BUILD_NUMBER}"
     // 단계끼리 결과(커밋, 앱 종류, 산출물 참조)를 넘기는 Jenkins 쪽 폴더입니다. 사용자 코드는 이 폴더를 볼 수 없습니다.
-    CI_STATE = "${env.WORKSPACE}/.gscode"
+    CI_STATE = "${env.WORKSPACE}/.gscode/${env.BUILD_NUMBER}"
   }
   stages {
     stage('Verify') {
@@ -108,7 +108,12 @@ def runStage(String name, Closure body) {
 def reportResult() {
   def ran = stageResults.collect { it.name }
   def stages = stageResults + PIPELINE_STAGES.findAll { !ran.contains(it) }.collect { [name: it, status: 'NOT_RUN', durationMs: null] }
+  def failures = fileExists("${env.CI_STATE}/failures.jsonl")
+    ? readFile("${env.CI_STATE}/failures.jsonl").readLines().findAll { it.trim() }.collect { new groovy.json.JsonSlurperClassic().parseText(it) }
+    : []
+  def appliedPolicy = fileExists("${env.CI_STATE}/policy-ref") ? readFile("${env.CI_STATE}/policy-ref").trim() : null
   def result = [
+    policyRef  : appliedPolicy ?: null,
     requestId  : params.REQUEST_ID?.trim() ?: null,
     projectId  : params.PROJECT_ID?.trim() ? params.PROJECT_ID.toLong() : null,
     requesterId: params.REQUESTER_ID?.trim() ? params.REQUESTER_ID.toLong() : null,
@@ -122,6 +127,10 @@ def reportResult() {
     // digest로 고정한 산출물 참조({레지스트리}/apps/{앱 Job}@sha256:…)입니다. Push Image 단계까지 가지 못했으면 null입니다.
     imageName  : env.IMAGE_NAME ?: null,
     stages     : stages,
+    // 검사 스크립트가 Jenkins 전용 CI_STATE에 남긴 구조화 결과만 읽습니다. 사용자 빌드 볼륨은 읽지 않습니다.
+    failures   : failures ?: stageResults.findAll { it.status in ['FAILURE', 'ABORTED'] }.collect {
+          [ruleId: null, title: "${it.name} 단계 실패", location: null, detail: null, secretExposed: false]
+        },
   ]
   writeFile(file: 'pipeline-result.json', text: groovy.json.JsonOutput.toJson(result))
   archiveArtifacts(artifacts: 'pipeline-result.json')

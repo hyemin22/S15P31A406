@@ -62,6 +62,21 @@ class McpCoverageTest(
         )
     }
 
+    @Test
+    fun `삭제와 이관은 제외하고 공개 요청은 호출마다 사용자 확인을 표시한다`() {
+        assertTrue(registry.tools.none { it.name in setOf("delete_project", "transfer_project") })
+        assertTrue(
+            registry.tools
+                .single { it.name == "request_release_deploy" }
+                .annotation.requiresUserInteraction,
+        )
+        assertTrue(
+            registry.tools
+                .single { it.name == "request_dev_deploy" }
+                .annotation.destructive,
+        )
+    }
+
     /** API 명세 표에서 `ID → MCP Tool` 칸을 읽습니다. 표마다 머리글에서 MCP Tool 칸의 위치를 찾습니다. */
     private fun apiSpecMcpTools(): Map<String, String> {
         val lines = Files.readAllLines(Path.of("../../docs/wiki/02-architecture/api-spec.md"))

@@ -48,4 +48,8 @@ enum class ErrorCode(
     DATA_SOURCE_IN_USE(HttpStatus.CONFLICT, "ERR-DS-03", "사용 중인 데이터 소스는 삭제할 수 없습니다."),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
+
+    RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-01", "요청한 개발 규칙을 찾을 수 없습니다."),
+    RULE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-02", "요청한 규칙 묶음 버전을 찾을 수 없습니다."),
+    RULE_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-03", "개발 규칙을 불러올 수 없습니다."),
 }

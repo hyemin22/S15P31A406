@@ -27,5 +27,6 @@ import org.springframework.context.annotation.Import
     FakeDeployManifestConfiguration::class,
     FakeArgoCdConfiguration::class,
     FakeStaticFileConfiguration::class,
+    kr.co.gscode.deployment.rules.FakeRuleConfiguration::class,
 )
 annotation class IntegrationTest

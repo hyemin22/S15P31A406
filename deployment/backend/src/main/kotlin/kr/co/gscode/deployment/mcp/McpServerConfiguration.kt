@@ -4,10 +4,13 @@ import io.modelcontextprotocol.common.McpTransportContext
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification
 import io.modelcontextprotocol.spec.McpSchema
+import kr.co.gscode.common.auth.PlatformClaims
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties
 import org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -36,7 +39,16 @@ class McpServerConfiguration {
                 McpTransportContext.create(
                     McpToolExecutor.FORWARDED_HEADERS
                         .mapNotNull { header -> request.headers().firstHeader(header)?.let { header to it } }
-                        .toMap(),
+                        .toMap() +
+                        mapOf(
+                            "gscode.connectionId" to
+                                (
+                                    (SecurityContextHolder.getContext().authentication as? JwtAuthenticationToken)?.token?.getClaimAsString(
+                                        PlatformClaims.SESSION_ID,
+                                    )
+                                        ?: "local"
+                                ),
+                        ),
                 )
             }.build()
 
@@ -46,6 +58,8 @@ class McpServerConfiguration {
         registry: McpToolRegistry,
         executor: McpToolExecutor,
         jsonMapper: JsonMapper,
+        limiter: McpRateLimiter,
+        responses: McpResponsePolicy,
     ): List<SyncToolSpecification> {
         val mcpJsonMapper = JacksonMcpJsonMapper(jsonMapper)
         return registry.tools.map { tool ->
@@ -55,7 +69,8 @@ class McpServerConfiguration {
                     McpSchema.Tool
                         .builder()
                         .name(tool.name)
-                        .description("${tool.annotation.description} (${tool.annotation.apiId})")
+                        .description("${tool.annotation.description} (${tool.annotation.apiId})".take(4096))
+                        .meta(mapOf("anthropic/requiresUserInteraction" to tool.annotation.requiresUserInteraction))
                         .inputSchema(mcpJsonMapper, jsonMapper.writeValueAsString(tool.inputSchema))
                         .annotations(
                             McpSchema.ToolAnnotations
@@ -70,7 +85,19 @@ class McpServerConfiguration {
                         McpToolExecutor.FORWARDED_HEADERS
                             .mapNotNull { header -> (context.get(header) as? String)?.let { header to it } }
                             .toMap()
-                    val outcome = executor.call(tool, jsonMapper.valueToTree(request.arguments().orEmpty()), headers)
+                    val retryAfter = limiter.retryAfter(context.get("gscode.connectionId") as? String ?: "local")
+                    val outcome =
+                        if (retryAfter != null) {
+                            responses.error(
+                                "ERR-MCP-01",
+                                "MCP 도구 호출 한도를 넘었습니다.",
+                                "$retryAfter 초 후 다시 요청하세요.",
+                                true,
+                                retryAfterSeconds = retryAfter,
+                            )
+                        } else {
+                            executor.call(tool, jsonMapper.valueToTree(request.arguments().orEmpty()), headers)
+                        }
                     McpSchema.CallToolResult
                         .builder()
                         .addTextContent(outcome.text)

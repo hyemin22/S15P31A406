@@ -45,6 +45,7 @@ interface AppRepository : JpaRepository<App, Long> {
         SELECT a FROM App a
         WHERE a.status IN :statuses
           AND a.category IN :categories
+          AND (:dataSourceId IS NULL OR EXISTS (SELECT d FROM AppDataSource d WHERE d.app = a AND d.dataSource.id = :dataSourceId))
           AND (LOWER(a.name) LIKE :pattern ESCAPE '!'
                OR a.domain LIKE :pattern ESCAPE '!'
                OR LOWER(COALESCE(a.description, '')) LIKE :pattern ESCAPE '!')
@@ -55,6 +56,7 @@ interface AppRepository : JpaRepository<App, Long> {
         categories: Collection<AppCategory>,
         pattern: String,
         pageable: Pageable,
+        dataSourceId: Long? = null,
     ): Page<App>
 
     /** PROJ-08 내 대시보드. 최근에 만든 앱부터 보여 줍니다. */

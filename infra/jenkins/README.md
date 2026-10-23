@@ -145,6 +145,8 @@ Docker 없이 확인할 수 있는 부분(Verify의 구조 검사와 앱 종류 
 
 ```sh
 bash infra/jenkins/tests/ci_test.sh
+# Groovy가 있는 환경에서 실제 Jenkinsfile의 환경 설정·결과 수집 회귀 검증
+groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
 ```
 
 ### 빌드 도구 버전
@@ -245,3 +247,11 @@ docker compose up -d --build    # http://localhost:8090
 docker run --rm --entrypoint sh gscode-jenkins:local -c \
   'cd /usr/share/jenkins/ref/plugins && for p in *.jpi; do unzip -p $p META-INF/MANIFEST.MF | grep -E "^(Short-Name|Plugin-Version)"; done'
 ```
+
+## MCP 실패 사유와 규칙 버전 (S15P31A406-169)
+
+플랫폼은 개발 배포 요청 시 현재 규칙 묶음 버전을 `POLICY_REF`로 보냅니다. 입구 Job은 앱 Job에 그대로 전달하고 `ci/verify.sh`는 버전별 검사 구현을 선택합니다. 현재는 `ci/policies/policy-v1.0.sh`만 지원하며 버전 누락·미지원 버전은 실패합니다. 선택된 버전은 `CI_STATE/policy-ref`에 기록하고 결과 파일의 `policyRef`는 이 값을 사용합니다. 검사 구현을 선택하지 못하면 `policyRef`는 null입니다. 새 규칙 묶음을 발행할 때는 먼저 같은 버전의 검사 구현과 선택 목록을 Jenkins 이미지에 배포한 뒤 S3의 현재 포인터를 갱신합니다. 현재 v1.0 검사는 기존 최소 템플릿 구조 검사이며, 전체 정책 검사 추가는 각 담당 작업에서 진행합니다.
+
+`CI_STATE`는 `<workspace>/.gscode/<빌드 번호>`로 빌드마다 분리합니다. 소스를 받기 전 검증 실패도 실패 결과와 적용 버전 파일을 비우고, 보고서를 보관한 뒤 현재 빌드의 상태 폴더만 정리합니다. Verify는 Jenkins 전용 `CI_STATE/failures.jsonl`에 ruleId·title·location·detail·fixRequest·secretExposed를 남깁니다. 사용자 빌드 컨테이너는 이 경로를 마운트하지 않습니다. 파이프라인은 이 결과를 `pipeline-result.json.failures`에 포함하고, 구조화 결과가 없거나 비어 있는 단계 실패는 단계 이름만 남깁니다. API DEP-09가 이 정보를 읽고 플랫폼의 수정 안내를 생성합니다. G-01 상세 원문은 AI에게 보내지 않습니다.
+
+Jenkins 이미지에는 JSON 문자열을 안전하게 이스케이프하는 jq를 포함합니다. 기존 Jenkins에 적용할 때는 이미지를 다시 빌드합니다.
