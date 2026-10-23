@@ -2,36 +2,37 @@ package kr.co.gscode.management.usage
 
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.repository.AppRepository
-import kr.co.gscode.management.member.repository.MemberRepository
 import kr.co.gscode.management.notification.service.NotificationSender
-import kr.co.gscode.management.usage.client.AccessEventClient
 import kr.co.gscode.management.usage.domain.AccessSyncResult
+import kr.co.gscode.management.usage.repository.AppDailyAccessRepository
 import kr.co.gscode.management.usage.service.AccessSyncService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * 접속 반영과 수집 공백일(기능 명세서 9.2.1)을 실제 PostgreSQL과 가짜 접속 이벤트로 검증합니다.
- * 서비스는 테스트마다 가짜 접속 이벤트 클라이언트를 넣어 직접 만듭니다.
+ * 접속 반영과 수집 공백일(기능 명세서 9.2.1)을 실제 PostgreSQL의 접속 기록 테이블로 검증합니다.
+ * 조회 실패는 실패하는 저장소를 넣어 서비스를 직접 만들어 검증합니다.
  */
 class AccessSyncIntegrationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var jdbcTemplate: JdbcTemplate
 
     @Autowired
-    lateinit var appRepository: AppRepository
+    lateinit var jdbcClient: JdbcClient
 
     @Autowired
-    lateinit var memberRepository: MemberRepository
+    lateinit var appRepository: AppRepository
 
     @Autowired
     lateinit var notificationSender: NotificationSender
@@ -40,7 +41,7 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
     lateinit var transactionTemplate: TransactionTemplate
 
     @Autowired
-    lateinit var beanService: AccessSyncService
+    lateinit var accessSyncService: AccessSyncService
 
     private val today = LocalDate.parse("2026-10-22")
     private val yesterdayNoon = OffsetDateTime.parse("2026-10-21T12:00:00+09:00")
@@ -51,7 +52,9 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
 
     @BeforeEach
     fun setUp() {
-        jdbcTemplate.execute("TRUNCATE app_health, lifecycle_event, notification, app, template, member RESTART IDENTITY CASCADE")
+        jdbcTemplate.execute(
+            "TRUNCATE app_health, lifecycle_event, notification, app_daily_access, app, template, member RESTART IDENTITY CASCADE",
+        )
         adminId = insertMember("ADMIN", "admin")
         reviewerId = insertMember("REVIEWER", "reviewer")
         ownerId = insertMember("DEVELOPER", "owner")
@@ -67,9 +70,9 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
             val older = insertApp("older", lastAccessedAt = yesterdayNoon.minusDays(3))
             val newer = insertApp("newer", lastAccessedAt = yesterdayNoon.plusHours(1))
             val stopped = insertApp("stopped", status = "STOPPED", lastAccessedAt = null)
-            val client = StubClient(lastAccess = listOf(never, older, newer, stopped).associateWith { yesterdayNoon })
+            listOf(never, older, newer, stopped).forEach { insertAccess(it, yesterdayNoon) }
 
-            val result = service(client).sync(today)
+            val result = accessSyncService.sync(today)
 
             assertTrue(result.success)
             assertEquals(yesterdayNoon.toInstant(), lastAccessedAt(never)?.toInstant())
@@ -79,37 +82,76 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `오늘을 빼고 그 전 30일을 보고 관리자와 승인자는 접속에서 뺀다`() {
-            val client = StubClient()
+        fun `오늘을 빼고 그 전 30일에서 DEV·PROD를 합쳐 가장 늦은 접속을 쓴다`() {
+            val appId = insertApp("app", lastAccessedAt = null)
+            insertAccess(appId, yesterdayNoon.minusDays(1), env = "DEV")
+            insertAccess(appId, yesterdayNoon, env = "PROD")
+            insertAccess(appId, OffsetDateTime.parse("2026-10-22T00:10:00+09:00"))
+            val outside = insertApp("outside", lastAccessedAt = null)
+            insertAccess(outside, kst(today.minusDays(31)))
 
-            service(client).sync(today)
+            accessSyncService.sync(today)
 
-            assertEquals(LocalDate.parse("2026-09-22") to LocalDate.parse("2026-10-21"), client.range)
-            assertEquals(setOf(adminId, reviewerId), client.excluded)
+            assertEquals(yesterdayNoon.toInstant(), lastAccessedAt(appId)?.toInstant())
+            assertEquals(null, lastAccessedAt(outside))
         }
 
         @Test
-        fun `접속이 0인 날을 수집 공백일로 돌려주고 자동 정리를 멈춘다`() {
-            val visits = allDays().associateWith { 5L } - LocalDate.parse("2026-10-17") - LocalDate.parse("2026-10-18")
-            val result = service(StubClient(dailyVisits = visits)).sync(today)
+        fun `관리자와 승인자의 접속은 접속으로 보지 않는다`() {
+            val appId = insertApp("app", lastAccessedAt = null)
+            insertAccess(appId, yesterdayNoon.minusDays(2))
+            insertAccess(appId, yesterdayNoon, memberId = adminId)
+            insertAccess(appId, yesterdayNoon, memberId = reviewerId)
 
-            assertEquals(listOf(LocalDate.parse("2026-10-17"), LocalDate.parse("2026-10-18")), result.gapDates)
+            accessSyncService.sync(today)
+
+            assertEquals(yesterdayNoon.minusDays(2).toInstant(), lastAccessedAt(appId)?.toInstant())
+        }
+
+        @Test
+        fun `사용자 접속이 없는 날을 수집 공백일로 돌려주고 자동 정리를 멈춘다`() {
+            val appId = insertApp("app", lastAccessedAt = null)
+            val gapDays = listOf(LocalDate.parse("2026-10-17"), LocalDate.parse("2026-10-18"))
+            (allDays() - gapDays.toSet()).forEach { insertAccess(appId, kst(it)) }
+            insertAccess(appId, kst(gapDays[1]), memberId = adminId)
+
+            val result = accessSyncService.sync(today)
+
+            assertEquals(gapDays, result.gapDates)
             assertFalse(result.autoCleanupAllowed)
         }
 
         @Test
         fun `공백일이 없으면 자동 정리를 진행한다`() {
-            val result = service(StubClient(dailyVisits = allDays().associateWith { 5L })).sync(today)
+            val appId = insertApp("app", lastAccessedAt = null)
+            allDays().forEach { insertAccess(appId, kst(it)) }
+
+            val result = accessSyncService.sync(today)
 
             assertEquals(AccessSyncResult(success = true, gapDates = emptyList()), result)
             assertTrue(result.autoCleanupAllowed)
         }
 
         @Test
-        fun `조회에 실패하면 예외 없이 실패를 돌려주고 관리자에게 알린다`() {
-            val appId = insertApp("app", lastAccessedAt = null)
+        fun `접속 기록이 하나도 없으면 30일이 모두 공백일이라 자동 정리를 멈춘다`() {
+            val result = accessSyncService.sync(today)
 
-            val result = service(StubClient(lastAccess = mapOf(appId to yesterdayNoon), failOnDaily = true)).sync(today)
+            assertTrue(result.success)
+            assertEquals(30, result.gapDates.size)
+            assertFalse(result.autoCleanupAllowed)
+        }
+
+        @Test
+        fun `조회에 실패하면 예외 없이 실패를 돌려주고 관리자에게 알린다`() {
+            val failing =
+                object : AppDailyAccessRepository(jdbcClient) {
+                    override fun findAccessDates(
+                        from: LocalDate,
+                        to: LocalDate,
+                    ): Set<LocalDate> = error("DB 연결 실패")
+                }
+
+            val result = serviceWith(failing).sync(today)
 
             assertEquals(AccessSyncResult(success = false, gapDates = emptyList()), result)
             assertFalse(result.autoCleanupAllowed)
@@ -117,47 +159,28 @@ class AccessSyncIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    @Test
-    fun `수집 경로가 생기기 전 가짜 클라이언트로는 30일이 모두 공백일이라 자동 정리를 멈춘다`() {
-        val result = beanService.sync(today)
-
-        assertTrue(result.success)
-        assertEquals(30, result.gapDates.size)
-        assertFalse(result.autoCleanupAllowed)
-    }
-
-    private fun service(client: AccessEventClient) =
-        AccessSyncService(client, appRepository, memberRepository, notificationSender, transactionTemplate)
+    private fun serviceWith(repository: AppDailyAccessRepository) =
+        AccessSyncService(repository, appRepository, notificationSender, transactionTemplate)
 
     private fun allDays(): List<LocalDate> = (1L..30L).map { today.minusDays(it) }
 
-    /** 정해 둔 값을 돌려주고, 받은 조회 범위와 제외 회원을 기억하는 가짜 클라이언트 */
-    private class StubClient(
-        private val lastAccess: Map<Long, OffsetDateTime> = emptyMap(),
-        private val dailyVisits: Map<LocalDate, Long> = emptyMap(),
-        private val failOnDaily: Boolean = false,
-    ) : AccessEventClient {
-        var range: Pair<LocalDate, LocalDate>? = null
-        var excluded: Set<Long> = emptySet()
+    private fun kst(date: LocalDate): OffsetDateTime = date.atTime(10, 0).atOffset(ZoneOffset.ofHours(9))
 
-        override fun lastAccessByApp(
-            from: LocalDate,
-            to: LocalDate,
-            excludedMemberIds: Set<Long>,
-        ): Map<Long, OffsetDateTime> {
-            range = from to to
-            excluded = excludedMemberIds
-            return lastAccess
-        }
-
-        override fun dailyVisitCounts(
-            from: LocalDate,
-            to: LocalDate,
-            excludedMemberIds: Set<Long>,
-        ): Map<LocalDate, Long> {
-            check(!failOnDaily) { "ClickHouse 연결 실패" }
-            return dailyVisits
-        }
+    /** 접속 기록을 남긴다. [at]은 KST 시각이고 그 날짜가 접속 날짜다. */
+    private fun insertAccess(
+        appId: Long,
+        at: OffsetDateTime,
+        memberId: Long = ownerId,
+        env: String = "DEV",
+    ) {
+        jdbcTemplate.update(
+            "INSERT INTO app_daily_access (app_id, env, member_id, access_date, last_accessed_at) VALUES (?, ?::app_env, ?, ?, ?)",
+            appId,
+            env,
+            memberId,
+            at.toLocalDate(),
+            at,
+        )
     }
 
     private fun lastAccessedAt(appId: Long): OffsetDateTime? =
