@@ -67,6 +67,45 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 
 API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더를 붙여 `POST /api/v1/admin/notifications/test`를 부릅니다.
 
+## 공용 PostgreSQL 백업 (#126)
+
+`OPS_BACKUP_MODE=shared-db`이면 중지 절차가 실제 `SharedDatabaseAppBackup`을 사용합니다. 기본 `fake`는 기존 로컬 동작을 유지합니다. 플랫폼 API·스키마 변경은 없습니다.
+
+- 대상은 앱의 `app_data_source`에 연결된 `SHARED_RDBMS` 중 `PRIVATE_APP_TABLE` 권한이 있는 데이터 소스입니다. `granted_at`이 비어 있어도 재실행 때 조회합니다.
+- `data_source.key`는 `table` 또는 `schema.table`로 받습니다. 스키마를 생략하면 `public`입니다. 식별자는 영문자·밑줄로 시작하는 영문자·숫자·밑줄·`$`(각 63자 이하)만 허용합니다. 따옴표·공백·와일드카드·패턴은 실패 처리합니다. 실제 제공 데이터의 명명 규약은 배포 전에 확인해야 합니다.
+- PostgreSQL 16의 `pg_dump --format=custom --table-and-children`으로 명시한 테이블과 자식·파티션만 덤프합니다. 다른 공유 데이터 소스는 포함하지 않습니다. `--strict-names`로 없는 대상은 실패하며, 전체 DB 백업으로 대체하지 않습니다.
+- 사전 점검은 대상의 스키마 덤프·검증과 S3 임시 객체 쓰기·삭제입니다. 본 백업은 파일 크기와 `pg_restore --list`를 확인한 후에만 S3로 전송하고, 저장된 크기도 확인합니다. 도구 실행은 기본 5분 제한이며, 실패해도 임시 덤프를 삭제합니다.
+- 파일 키의 시각은 중지 **시작 기록의 KST 시각**입니다. S3 객체의 `started-event-id` 메타데이터와 조건부 쓰기(`If-None-Match: *`)로 같은 작업의 재실행은 기존 백업을 사용합니다. 같은 초에 시작한 다른 작업과 키가 충돌하면 기존 백업을 덮어쓰지 않고 실패합니다. 객체 조회의 권한·통신 오류도 백업 없음으로 취급하지 않습니다.
+- 폐기 시 해당 앱의 모든 백업에 기존 태그를 보존하며 `disposed=true`를 설정합니다. 이 구현은 S3 수명 주기 정책을 생성하거나 삭제 시점을 예약하지 않습니다.
+- `POD_DB`는 배포 플랫폼의 앱 백업 실행 API가 필요하므로 실제 모드에서는 명시적으로 실패합니다. 공용 DB 테이블 삭제는 아래의 별도 모드로 선택합니다. 배포 플랫폼 런타임 제어는 기존 가짜 구현이 남아 있습니다.
+
+실행 환경에 PostgreSQL 16 클라이언트 도구를 설치하고 `OPS_BACKUP_DB_*`, `OPS_BACKUP_S3_BUCKET`을 넣습니다. 도구가 PATH에 없으면 `OPS_BACKUP_PG_DUMP`, `OPS_BACKUP_PG_RESTORE`에 절대 경로를 지정합니다. DB 비밀번호는 명령줄에 넣지 않고 자식 프로세스의 `PGPASSWORD`로만 전달합니다. 환경 변수의 전체 설명은 [`.env.example`](.env.example)에 있습니다.
+
+AWS에서는 `OPS_BACKUP_KMS_KEY_ID`가 필수이고 SSE-KMS를 요청합니다. AWS SDK는 배포 플랫폼과 같은 버전(`2.57.1`)을 사용하고 기본 자격 증명 체인(Pod Identity·환경변수·프로필)으로 인증합니다. 로컬 SeaweedFS 등은 `OPS_BACKUP_S3_ENDPOINT`를 지정해 경로 방식으로 접근하며 KMS 키를 생략할 수 있습니다. 버킷 생성, IAM·KMS·보관 정책 적용, 운영 계정 검증은 별도 연동 작업입니다. 사전 점검용 `backup/.checks/`에도 쓰기·삭제 권한이 필요합니다.
+
+### 공용 DB 앱 전용 테이블 삭제
+
+`OPS_SHARED_TABLES_MODE=jdbc`를 명시하면 폐기의 `DELETE_DATA` 단계에서 `JdbcSharedAppTables`가 실제 테이블을 삭제합니다. 기본 `fake`는 로그만 남깁니다. 백업 모드(`OPS_BACKUP_MODE`)와 독립적이므로 백업만 실제 모드로 바꿔도 삭제가 활성화되지는 않습니다. 삭제 대상 DB·계정·SSL 설정은 `OPS_BACKUP_DB_*`를 사용하며, 플랫폼 메타데이터용 DataSource와 별도 JDBC 연결을 엽니다. 비밀번호는 URL에 포함하지 않습니다.
+
+- 대상은 백업과 같은 앱 전용 데이터 소스입니다. 이미 없는 테이블과 대상이 없는 앱은 성공하며 메타데이터 행은 지우지 않습니다.
+- 삭제 대상에 배타 잠금을 잡고 자식·파티션을 조회합니다. 대상이나 그 자식이 다른 앱의 공용 DB 데이터 소스로 등록돼 있으면, 권한 종류·`granted_at`·데이터 소스 ID가 달라도 전체 삭제를 거절합니다. `public.table`과 `table`은 같은 테이블로 비교합니다.
+- 모든 대상은 한 트랜잭션의 `DROP TABLE IF EXISTS … RESTRICT` 한 문장으로 지웁니다. 같은 앱의 테이블 사이 외래키는 함께 처리하고, 대상 밖의 뷰·외래키 의존성이나 권한·잠금 오류가 있으면 롤백합니다. `CASCADE`로 외부 객체를 지우지 않습니다.
+- 삭제는 테이블·스키마 소유자 또는 해당 권한을 갖춘 관리 계정이 필요합니다. 잠금 대기는 최대 10초, 각 SQL 실행은 백업과 같은 기본 제한 시간 5분을 적용합니다. 실패는 기존 폐기 절차의 `DISPOSE_FAILED` / `DELETE_DATA`로 기록되며 다음 실행에서 다시 시도합니다.
+- 다른 앱 참조 검사는 등록된 `data_source`·`app_data_source`에 근거합니다. 실제 대상 DB·계정 권한, 데이터 소스 등록의 정확성 및 배포 플랫폼과의 동시 변경 계약은 운영 연결 전에 검증해야 합니다. 이 변경은 플랫폼 ERD·스키마나 런타임 제어 API를 바꾸지 않습니다.
+
+### Docker 없이 로컬 백업·삭제 테스트
+
+PostgreSQL 16 서버·클라이언트 도구가 있으면 아래 명령으로 임시 DB를 만들고, 실제 덤프 → 로컬 HTTP S3 대역 → 덤프 복원과 앱 전용 테이블 삭제까지 검증합니다. 삭제 테스트는 앱 데이터용 별도 임시 DB를 사용합니다. S3 대역은 SDK의 HTTP 요청·본문·메타데이터·태그를 확인하며, 실제 AWS/SeaweedFS 호환성 검증을 대신하지 않습니다. 테스트 DB는 loopback에서만 열고 종료 시 서버와 데이터를 정리합니다. 운영 DB 환경 변수는 사용하지 않습니다.
+
+```sh
+# macOS의 Homebrew 기본 설치 위치를 기본값으로 사용합니다.
+bash ops/backend/tools/test-shared-db-backup.sh
+# 다른 설치 위치(Linux 포함)에서는 bin 경로를 지정합니다.
+OPS_BACKUP_TEST_PG_BIN=/path/to/postgresql16/bin bash ops/backend/tools/test-shared-db-backup.sh
+```
+
+기본 테스트 포트는 `55439`이며 `OPS_BACKUP_TEST_PORT`로 바꿀 수 있습니다. 일반 `:ops:test`에서도 S3 HTTP·설정 전환·식별자·프로세스 실패 테스트는 실행됩니다. 임시 PostgreSQL을 사용하는 테스트는 위 스크립트의 환경 변수가 없으면 건너뜁니다. 기존 Testcontainers 통합 테스트는 Docker가 필요합니다.
+
 ## 빌드·검사
 
 ```sh
