@@ -127,6 +127,18 @@ python3 ops/backend/tools/check-backup-test-results.py
 python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
 ```
 
+## 서빙 정합화 실패 재시도
+
+리더가 될 때 중지·보관 앱을 조회하고, 서빙 조회·전환에 실패한 앱만 다음 10초 확인 주기에 다시 처리합니다. 성공한 앱은 대기에서 제외하며, 재시도마다 앱 행 잠금 안에서 상태·진행 중 작업을 다시 확인합니다. 삭제·가동 전환·재시작·복구가 확인되면 서빙을 바꾸지 않고 제외합니다. 리더를 잃으면 대기 목록을 비우고 다음 선출 때 현재 대상을 다시 조회합니다.
+
+로컬 검증은 실제 PostgreSQL(Testcontainers)과 기록용 배포 플랫폼 가짜로 진행합니다. Docker만 있으면 배포 플랫폼 API나 공유 인프라 없이 실패·복구와 재시작·복구 경합을 검증할 수 있습니다.
+
+```sh
+bash gradlew :ops:test --tests '*StopProcedureIntegrationTests*'
+```
+
+Docker가 없으면 이 통합 테스트는 건너뜁니다. API·스키마·환경 변수 변경은 없습니다.
+
 ## 빌드·검사
 
 ```sh
