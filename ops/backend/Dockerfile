@@ -13,17 +13,25 @@ COPY auth/build.gradle.kts auth/
 COPY deployment/backend/build.gradle.kts deployment/backend/
 COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
-RUN sed -i 's/$//' gradlew && chmod +x gradlew
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/
 COPY ops/backend/src/main/ ops/backend/src/main/
 # 테스트(Testcontainers)는 CI의 검증 단계에서 따로 돌립니다.
 RUN --mount=type=cache,target=/root/.gradle ./gradlew :ops:bootJar --no-daemon     && find ops/backend/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /workspace/app.jar \;
 
-FROM eclipse-temurin:21-jre-jammy AS runtime
+# 두 공식 이미지 모두 TARGETPLATFORM으로 선택합니다. PostgreSQL 클라이언트와 그 공유 라이브러리를 함께 유지합니다.
+FROM eclipse-temurin:21-jre-jammy AS jre
+FROM postgres:16-bookworm AS runtime
+COPY --from=jre /opt/java/openjdk /opt/java/openjdk
+ENV JAVA_HOME=/opt/java/openjdk
+ENV PATH="/opt/java/openjdk/bin:${PATH}"
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /workspace/app.jar /app/app.jar
 # 계정을 만들지 않고 숫자 UID로 실행합니다(실행 단계에 RUN을 두지 않기 위해).
 USER 10001:10001
 ENV HOME=/tmp SERVER_ADDRESS=0.0.0.0 SERVER_PORT=8080
 EXPOSE 8080
+# PostgreSQL 이미지의 서버 시작 명령과 SIGINT를 상속하지 않습니다. 외부 공용 DB에 연결하는 Java 앱만 실행합니다.
+STOPSIGNAL SIGTERM
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+CMD []

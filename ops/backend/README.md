@@ -106,6 +106,27 @@ OPS_BACKUP_TEST_PG_BIN=/path/to/postgresql16/bin bash ops/backend/tools/test-sha
 
 기본 테스트 포트는 `55439`이며 `OPS_BACKUP_TEST_PORT`로 바꿀 수 있습니다. 일반 `:ops:test`에서도 S3 HTTP·설정 전환·식별자·프로세스 실패 테스트는 실행됩니다. 임시 PostgreSQL을 사용하는 테스트는 위 스크립트의 환경 변수가 없으면 건너뜁니다. 기존 Testcontainers 통합 테스트는 Docker가 필요합니다.
 
+## 실행 이미지와 CI 백업 검증
+
+`Dockerfile`의 실행 단계는 공식 `postgres:16-bookworm` 이미지에 Temurin JRE 21을 복사합니다. PostgreSQL 16의 `pg_dump`·`pg_restore`와 공유 라이브러리를 함께 포함하며 PATH에서 바로 실행합니다. UID `10001`과 Java 엔트리포인트를 유지하고 PostgreSQL 서버 시작 명령은 사용하지 않습니다. 중지 신호는 Spring Boot가 처리하는 `SIGTERM`입니다. 대상 아키텍처의 공식 이미지 파일만 복사하므로 x86 Runner에서 arm64 이미지를 만들 때 대상 실행 단계의 에뮬레이션이 필요하지 않습니다.
+
+GitLab CI의 `ops-backup-tests`는 기존 `ops-backend` 빌드와 별도로 실행됩니다.
+
+- Ubuntu Noble JDK 21 잡에 PostgreSQL 16 서버·클라이언트와 Python 3을 준비합니다. 패키지 서비스 자동 시작은 막고 테스트 스크립트의 임시 서버만 사용합니다.
+- root인 CI 사용자는 Gradle을 실행하고, `initdb`·`pg_ctl`만 `postgres` 계정으로 실행합니다. 로컬 일반 사용자는 기존 방식으로 실행합니다.
+- Runner의 host 네트워크에서 테스트 포트가 겹치지 않도록 이 잡은 `resource_group`으로 직렬 실행합니다.
+- 로컬과 같은 백업·삭제 테스트를 실행한 뒤 `check-backup-test-results.py`가 PostgreSQL 테스트 15개 이상의 보고서 존재와 skip·실패 없음을 확인합니다. 일반 빌드에서 해당 테스트가 건너뛰어져도 전용 잡에서는 건너뛰면 실패합니다.
+- 백엔드 소스·빌드·Dockerfile·도구, 공통 백엔드 설정 또는 CI 정의 변경 시 실행합니다. JUnit 결과는 기존 CI 규칙대로 7일 보관합니다.
+- `image-ops-backend`는 arm64 이미지 빌드에 더해 Runner 아키텍처 이미지에서 UID·Java 엔트리포인트·두 PostgreSQL 도구의 16 버전·Java 실행을 확인합니다.
+
+로컬에서 보고서 누락 검사까지 실행하려면 다음 순서로 실행합니다. 일반 `:ops:build`는 테스트 보고서를 다시 쓰므로 보고서 검사는 전용 스크립트 바로 뒤에 실행합니다.
+
+```sh
+bash ops/backend/tools/test-shared-db-backup.sh
+python3 ops/backend/tools/check-backup-test-results.py
+python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
+```
+
 ## 빌드·검사
 
 ```sh

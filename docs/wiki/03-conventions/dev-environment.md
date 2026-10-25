@@ -94,6 +94,8 @@ npm run build       # 타입 체크 + 빌드
 
 JDK 21, Docker, IntelliJ 실행 설정, 회사 네트워크(TLS 프록시) 대응은 [`ops/backend/README.md`](../../../ops/backend/README.md)를 참고합니다.
 
+공용 DB 백업 실행 이미지에는 PostgreSQL 16 도구가 포함됩니다. 로컬의 백업·삭제 검증은 PostgreSQL 16 서버·클라이언트가 필요하고, CI는 전용 `ops-backup-tests` 잡이 이를 준비해 일반 빌드에서 건너뛰는 DB 테스트의 실행까지 확인합니다. 보고서 누락 검사는 Python 3 표준 라이브러리를 사용합니다([명령과 CI 구성](../../../ops/backend/README.md#실행-이미지와-ci-백업-검증)).
+
 ## 배포 플랫폼 (`deployment/`)
 
 배포 포털(`deployment/frontend`)과 플랫폼 API(`deployment/backend`)도 위와 같은 버전·규칙을 따릅니다

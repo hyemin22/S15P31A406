@@ -33,6 +33,8 @@
 - MR과 `develop`: 바뀐 모듈만 컴파일·ktlint·테스트(Testcontainers), 프론트 린트·타입 검사·단위 테스트·빌드를 돌립니다. Dockerfile을 고친 MR은 arm64 이미지가 빌드되는지도 봅니다.
 - `master`: 검증한 뒤 이미지를 커밋 SHA 태그로 ECR에 올리고, **배포 정의 저장소의 플랫폼 앱 값에 이미지 태그를 커밋**합니다. Argo CD가 그 커밋을 반영합니다(ADR 0014와 같은 GitOps). Runner에는 클러스터 접근 권한을 주지 않습니다.
 - 이미지는 x86 Runner에서 arm64로 만듭니다. 빌드 단계는 빌드 머신 아키텍처(`--platform=$BUILDPLATFORM`)로 돌리고, 실행 단계에는 `RUN`을 두지 않아 에뮬레이션이 필요 없습니다.
+  - 운영 관리 백업 이미지(S15P31A406-224)는 대상 아키텍처의 공식 PostgreSQL 16 이미지에 JRE 21을 복사해 `pg_dump`·`pg_restore`와 라이브러리를 포함합니다. Java만 비루트로 실행하며 DB 서버는 시작하지 않습니다. 이미지 검증 잡은 arm64 빌드와 Runner 아키텍처의 도구 실행 확인을 함께 합니다.
+  - `ops-backup-tests`는 기존 빌드와 별도로 PostgreSQL 16 임시 서버를 띄워 백업·삭제 테스트를 실행하고 JUnit 누락·skip을 실패로 처리합니다. host 네트워크의 고정 포트는 `resource_group`으로 잡을 직렬 실행해 충돌을 막습니다([실행 방법](../../../../ops/backend/README.md#실행-이미지와-ci-백업-검증)).
 
 ## 영향
 
