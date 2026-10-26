@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import type { RouteLocationRaw } from 'vue-router'
 import { ArrowRightLeftIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
-import type { ProjectDetail } from '@/api/project'
+import type { AppType, ProjectDetail } from '@/api/project'
 import { APP_CATEGORY_LABELS, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -20,6 +22,17 @@ const props = defineProps<{
 }>()
 
 const BREADCRUMBS = [{ label: '앱 스토어', to: { name: 'app-store' } }]
+
+/** 버튼 문구에 쓰는 앱 이름. 화면만 있는 앱은 대시보드, 서버가 있는 앱은 웹앱이라 부릅니다. */
+function appKindLabel(type: AppType): string {
+  return type === 'FE_BE' || type === 'FE_BE_DB' ? '웹앱' : '대시보드'
+}
+
+/** 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 누를 수 없는 안내 중 하나입니다. */
+type PrimaryAction =
+  | { kind: 'open'; label: string; href: string }
+  | { kind: 'link'; label: string; to: RouteLocationRaw }
+  | { kind: 'disabled'; label: string }
 
 const router = useRouter()
 const { info } = getSession()
@@ -36,6 +49,36 @@ const canEdit = computed(() => isOwner.value || info.value?.roles.includes('ADMI
 const editOpen = ref(false)
 const deleteOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
+
+// 단계별 버튼 문구. 제목 옆 주 버튼과 「내 앱 관리」가 같은 말을 씁니다.
+const appKind = computed(() => (project.value ? appKindLabel(project.value.type) : ''))
+const devCheckLabel = computed(() => `${appKind.value} 화면을 플랫폼에서 확인하기`)
+const PUBLISH_LABEL = '전체 공개 요청하기'
+
+/** 확인용 버전이 있고 공개된 버전과 달라야 공개를 요청할 수 있습니다. 같으면 서버가 ERR-DEP-10으로 거절합니다. */
+const canRequestPublish = computed(
+  () =>
+    !!project.value?.developImageName &&
+    project.value.developImageName !== project.value.deployImageName,
+)
+
+/** 앱 단계(확인용 배포 › 공개 요청 › 운영)에서 지금 할 일 하나를 제목 옆에 둡니다. */
+const primaryAction = computed<PrimaryAction | null>(() => {
+  const app = project.value
+  if (!app) return null
+  if (app.status === 'OPERATING') {
+    return { kind: 'open', label: `${appKind.value} 접속하기`, href: app.serviceUrl }
+  }
+  // 확인용 배포와 공개 요청은 저장소가 있는 담당 현업자만 합니다(「내 앱 관리」와 같은 조건).
+  if (!isOwner.value || app.status !== 'DEVELOPING' || !app.repoUrl) {
+    return { kind: 'disabled', label: '아직 공개 전입니다' }
+  }
+  const params = { projectId: props.projectId }
+  if (canRequestPublish.value) {
+    return { kind: 'link', label: PUBLISH_LABEL, to: { name: 'publish-request', params } }
+  }
+  return { kind: 'link', label: devCheckLabel.value, to: { name: 'dev-deploy', params } }
+})
 
 // 왼쪽 메뉴에 제작자인지 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어로 둡니다.
 const setOwnerView = inject(APP_OWNER_VIEW_KEY, null)
@@ -75,9 +118,12 @@ onMounted(load)
             :stage="stageOfStatus(project.status)"
             :dev-deployed="project.developImageName !== null"
           />
-          <span class="text-caption text-muted-foreground">
+          <Badge
+            variant="secondary"
+            class="h-[26px] rounded-md border-0 px-2.5 text-caption font-medium"
+          >
             {{ APP_CATEGORY_LABELS[project.category] }}
-          </span>
+          </Badge>
         </div>
       </template>
       <template #actions>
@@ -85,12 +131,16 @@ onMounted(load)
           <Button v-if="canEdit" variant="outline" size="lg" @click="editOpen = true">
             <PencilIcon aria-hidden="true" />수정
           </Button>
-          <Button v-if="isOperating" as-child size="lg">
-            <a :href="project.serviceUrl" target="_blank" rel="noopener noreferrer">
-              서비스 접속<ExternalLinkIcon aria-hidden="true" />
+          <Button v-if="primaryAction?.kind === 'open'" as-child size="lg">
+            <a :href="primaryAction.href" target="_blank" rel="noopener noreferrer">
+              {{ primaryAction.label }}<ExternalLinkIcon aria-hidden="true" />
+              <span class="sr-only">(새 탭에서 열림)</span>
             </a>
           </Button>
-          <Button v-else size="lg" disabled>아직 공개 전입니다</Button>
+          <Button v-else-if="primaryAction?.kind === 'link'" as-child size="lg">
+            <RouterLink :to="primaryAction.to">{{ primaryAction.label }}</RouterLink>
+          </Button>
+          <Button v-else-if="primaryAction" size="lg" disabled>{{ primaryAction.label }}</Button>
         </div>
       </template>
     </PageHeader>
@@ -122,8 +172,6 @@ onMounted(load)
             <dd class="break-all">
               <ExternalLink :href="project.serviceUrl" />
             </dd>
-            <dt class="text-muted-foreground">공개 범위</dt>
-            <dd>사내 전체</dd>
             <dt class="text-muted-foreground">사용 데이터</dt>
             <dd>
               <template v-if="project.dataSources.length">
@@ -156,20 +204,22 @@ onMounted(load)
             <template v-else>
               <Button as-child variant="outline">
                 <RouterLink :to="{ name: 'dev-deploy', params: { projectId } }">
-                  확인용 배포
+                  {{ devCheckLabel }}
                 </RouterLink>
               </Button>
-              <Button
-                v-if="
-                  project.developImageName && project.developImageName !== project.deployImageName
-                "
-                as-child
-              >
+              <Button v-if="canRequestPublish" as-child>
                 <RouterLink :to="{ name: 'publish-request', params: { projectId } }">
-                  공개 요청
+                  {{ PUBLISH_LABEL }}
                 </RouterLink>
               </Button>
             </template>
+            <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
+            <div v-if="isOperating" class="flex items-center gap-2">
+              <Button variant="outline" disabled aria-describedby="unpublish-note">
+                비공개 전환하기
+              </Button>
+              <span id="unpublish-note" class="text-caption text-muted-foreground">준비 중</span>
+            </div>
           </div>
         </SectionCard>
 
