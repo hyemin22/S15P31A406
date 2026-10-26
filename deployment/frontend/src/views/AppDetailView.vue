@@ -3,15 +3,15 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import { ArrowRightLeftIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
-import type { AppType, ProjectDetail } from '@/api/project'
-import { APP_CATEGORY_LABELS, getProject } from '@/api/project'
+import type { ProjectDetail } from '@/api/project'
+import { appKindLabel, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
@@ -20,11 +20,6 @@ import { APP_OWNER_VIEW_KEY } from '@/components/layout/appOwnerView'
 const props = defineProps<{
   projectId: number
 }>()
-
-/** 버튼 문구에 쓰는 앱 이름. 화면만 있는 앱은 대시보드, 서버가 있는 앱은 웹앱이라 부릅니다. */
-function appKindLabel(type: AppType): string {
-  return type === 'FE_BE' || type === 'FE_BE_DB' ? '웹앱' : '대시보드'
-}
 
 /** 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 누를 수 없는 안내 중 하나입니다. */
 type PrimaryAction =
@@ -122,12 +117,7 @@ onMounted(load)
             :stage="stageOfStatus(project.status)"
             :dev-deployed="project.developImageName !== null"
           />
-          <Badge
-            variant="secondary"
-            class="h-[26px] rounded-md border-0 px-2.5 text-caption font-medium"
-          >
-            {{ APP_CATEGORY_LABELS[project.category] }}
-          </Badge>
+          <AppCategoryBadge :category="project.category" />
         </div>
       </template>
       <template #actions>
