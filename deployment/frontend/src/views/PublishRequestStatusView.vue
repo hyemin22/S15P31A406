@@ -37,6 +37,19 @@ const statusMessage = ref('')
 
 const isPending = computed(() => detail.value?.status === 'PENDING')
 
+/** 위치 표시. 공개 요청 화면처럼 대시보드에서 시작하고, 요청을 받은 뒤 앱 이름을 잇습니다. */
+const breadcrumbs = computed(() => [
+  { label: '대시보드', to: { name: 'dashboard' } },
+  ...(detail.value
+    ? [
+        {
+          label: detail.value.projectName,
+          to: { name: 'app-detail', params: { projectId: detail.value.projectId } },
+        },
+      ]
+    : []),
+])
+
 /** 요청 › 배포 승인 › 공개. 보완 요청·반려·취소는 배포 승인 단계에서 멈춥니다. */
 const steps = computed<Step[]>(() => {
   const request = detail.value
@@ -134,10 +147,10 @@ onMounted(load)
 
 <template>
   <template v-if="detail">
-    <PageHeader :title="detail.projectName">
+    <PageHeader title="공개 요청 현황" :breadcrumbs="breadcrumbs">
       <template #description>
         <p class="text-caption text-muted-foreground">
-          공개 요청 · 버전 {{ imageVersion(detail.imageName) }} ·
+          {{ detail.projectName }} · 버전 {{ imageVersion(detail.imageName) }} ·
           {{ formatDateTime(detail.requestedAt) }}
         </p>
       </template>
@@ -253,12 +266,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="요청을 찾을 수 없습니다" />
+    <PageHeader title="요청을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="요청 현황" />
+    <PageHeader title="공개 요청 현황" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>

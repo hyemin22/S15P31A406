@@ -52,7 +52,12 @@ const isOperating = computed(() => project.value?.status === 'OPERATING')
 
 // 단계별 버튼 문구. 제목 옆 주 버튼과 「내 앱 관리」가 같은 말을 씁니다.
 const appKind = computed(() => (project.value ? appKindLabel(project.value.type) : ''))
-const devCheckLabel = computed(() => `${appKind.value} 화면을 플랫폼에서 확인하기`)
+/** 확인용 배포를 한 번이라도 했는지. 단계 배지와 확인용 배포 버튼 문구가 같은 기준을 씁니다. */
+const devDeployed = computed(() => !!project.value?.developImageName)
+/** 확인용 배포 버튼. 한 번 배포한 뒤에는 「다시 배포」로 부릅니다(S15P31A406-246). */
+const devDeployLabel = computed(() =>
+  devDeployed.value ? '다시 배포' : `${appKind.value} 화면을 플랫폼에서 확인하기`,
+)
 const PUBLISH_LABEL = '전체 공개 요청하기'
 
 /** 확인용 버전이 있고 공개된 버전과 달라야 공개를 요청할 수 있습니다. 같으면 서버가 ERR-DEP-10으로 거절합니다. */
@@ -77,7 +82,7 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   if (canRequestPublish.value) {
     return { kind: 'link', label: PUBLISH_LABEL, to: { name: 'publish-request', params } }
   }
-  return { kind: 'link', label: devCheckLabel.value, to: { name: 'dev-deploy', params } }
+  return { kind: 'link', label: devDeployLabel.value, to: { name: 'dev-deploy', params } }
 })
 
 // 왼쪽 메뉴에 제작자인지 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어로 둡니다.
@@ -114,10 +119,7 @@ onMounted(load)
     <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
       <template #description>
         <div class="flex flex-wrap items-center gap-2">
-          <AppStageBadge
-            :stage="stageOfStatus(project.status)"
-            :dev-deployed="project.developImageName !== null"
-          />
+          <AppStageBadge :stage="stageOfStatus(project.status)" :dev-deployed="devDeployed" />
           <AppCategoryBadge :category="project.category" />
         </div>
       </template>
@@ -199,7 +201,7 @@ onMounted(load)
             <template v-else>
               <Button as-child variant="outline">
                 <RouterLink :to="{ name: 'dev-deploy', params: { projectId } }">
-                  {{ devCheckLabel }}
+                  {{ devDeployLabel }}
                 </RouterLink>
               </Button>
               <Button v-if="canRequestPublish" as-child>

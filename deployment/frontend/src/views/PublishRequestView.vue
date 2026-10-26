@@ -57,6 +57,19 @@ const newDataSourceCount = computed(
   () => dataSourceIds.value.filter((id) => !grantedIds.value.has(id)).length,
 )
 
+/** 위치 표시. 확인용 배포 화면처럼 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
+const breadcrumbs = computed(() => [
+  { label: '대시보드', to: { name: 'dashboard' } },
+  ...(project.value
+    ? [
+        {
+          label: project.value.name,
+          to: { name: 'app-detail', params: { projectId: props.projectId } },
+        },
+      ]
+    : []),
+])
+
 const approvalNotice = computed(() => {
   const subject = isUpdate.value ? '운영 중인 앱의 업데이트도' : '처음 공개하는 앱은'
   return `${subject} 배포 승인을 거친 뒤 공개됩니다.`
@@ -133,7 +146,7 @@ onMounted(load)
 
 <template>
   <template v-if="project">
-    <PageHeader title="공개 요청">
+    <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs">
       <template #description>
         <p class="text-caption text-muted-foreground">
           {{ project.name }} · 확인한 버전을 사내 사용자에게 공개하도록 요청합니다.
@@ -298,12 +311,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" />
+    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="공개 요청" />
+    <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>
