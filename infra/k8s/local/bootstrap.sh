@@ -126,6 +126,12 @@ $H upgrade --install eg oci://docker.io/envoyproxy/gateway-helm --version "$ENVO
 
 log "Argo CD 설치"
 $H repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
+# 예전 값(servicePortHttps 기본 443)으로 설치된 argocd-server는 호스트 443을 차지해 Gateway의 HTTPS 443 리스너를 막습니다.
+# 포트만 바꾸면 Docker Desktop이 로드밸런서를 다시 만들지 않아 443이 풀리지 않으므로 Service를 지우고 Helm이 새로 만들게 합니다.
+if $K -n argocd get service argocd-server -o jsonpath='{.spec.ports[*].port}' 2>/dev/null | grep -qw 443; then
+  $K -n argocd delete service argocd-server >/dev/null
+  echo "호스트 443을 쓰던 argocd-server Service를 지웠습니다. 18085·18443으로 다시 만듭니다."
+fi
 $H upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" -n argocd --create-namespace \
   -f "$DIR/argocd-values.yaml" --wait --timeout 8m >/dev/null
 

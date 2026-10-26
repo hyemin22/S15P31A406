@@ -141,7 +141,7 @@ docker compose up -d --build
 | Amazon ECR | Harbor (클러스터 안) | 화면 `http://localhost:18084`, 컨테이너·노드·pod는 `host.docker.internal:18084` |
 | Amazon S3 | SeaweedFS (루트 compose) | 호스트 `http://127.0.0.1:18333`, 컨테이너·pod는 `http://host.docker.internal:18333` |
 | ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80·443번 포트로 열림, 443은 mkcert 인증서) | `https://<도메인>.gscode.localhost`, `https://<도메인>.dev.gscode.localhost` |
-| Argo CD | Argo CD | `http://localhost:18085` |
+| Argo CD | Argo CD (LoadBalancer가 호스트 18085·18443번 포트로 열림, Gateway의 443과 겹치지 않게 함) | `http://localhost:18085` |
 
 1. Docker Desktop 설정에서 Kubernetes를 켭니다. 메모리는 Docker Desktop에 8GB 이상을 줍니다(Harbor·Argo CD가 약 2GB를 씁니다).
 2. 3절대로 루트 compose를 띄워 SeaweedFS와 정적 앱 버킷을 만듭니다.
@@ -502,6 +502,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 5432에 다른 Postgres가 뜸 | 배포·운영을 실행할 때 모듈 compose가 동작 | 실행 명령에 `--spring.docker.compose.enabled=false` 확인 |
 | 앱 pod가 `ImagePullBackOff`, 이벤트에 `registry-mirror:1273` | Kubernetes를 초기화해 노드의 Harbor 설정이 사라짐 | `bash infra/k8s/local/bootstrap.sh`를 다시 실행하고 `bash infra/k8s/local/check-harbor.sh`로 확인([자세히](local-k8s-harbor.md)) |
 | 앱 주소가 열리지 않음 | 80·443번 포트를 다른 프로그램이 씀, Envoy Gateway가 뜨지 않음 | `netstat -ano \| grep -E ':(80\|443) '` 확인, `kubectl --context docker-desktop -n envoy-gateway-system get pods` |
+| https 앱 주소가 TLS 연결에 실패하거나 Envoy Gateway의 `EXTERNAL-IP`가 `<pending>`, http(80)까지 막힘 | 다른 LoadBalancer Service가 호스트 443을 씀. 예전 `argocd-values.yaml`(`servicePortHttps` 기본 443)로 설치한 Argo CD가 대표적이고, 이때 Envoy 로드밸런서 컨테이너를 다시 만들면 443을 열지 못해 80도 열리지 않음 | `kubectl --context docker-desktop get svc -A | grep LoadBalancer`로 443을 연 Service 확인. Argo CD면 `bootstrap.sh`를 다시 실행(443을 연 `argocd-server` Service를 지우고 18443으로 다시 만듦). Service 포트만 바꾸면(`helm upgrade --set`, `kubectl patch`) Docker Desktop이 로드밸런서 컨테이너를 다시 만들지 않아 443이 풀리지 않으므로 Service를 지운 뒤 다시 만들어야 함 |
 | https 앱 주소가 인증서 오류이거나 연결이 거부됨 | `.local-certs/gscode-localhost*.pem`이 없거나 `bootstrap.sh`를 다시 실행하지 않음 | 3-1절의 mkcert 명령으로 만들고 `bootstrap.sh` 다시 실행. `kubectl --context docker-desktop -n gscode-gateway get secret gscode-local-tls` |
 | 앱 주소가 모두 503 | Envoy가 호스트의 인증 서버에 닿지 않음(인증 서버가 꺼짐, mkcert 루트 CA ConfigMap 없음, Backend API 꺼짐) | 인증 서버(8082)를 띄우고 `bootstrap.sh` 다시 실행. `kubectl --context docker-desktop -n gscode-gateway get backend auth -o yaml`의 상태 |
 | 앱 주소가 모두 404·403(로그인 전에도) | 인증 서버를 `AUTH_APP_ACCESS_ENABLED=true` 없이 띄움 | `.env` 확인 후 인증 서버를 다시 띄움 |
