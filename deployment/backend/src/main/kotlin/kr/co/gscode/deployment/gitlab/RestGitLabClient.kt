@@ -87,9 +87,9 @@ class RestGitLabClient(
             .body(mapOf("email" to email, "access_level" to accessLevel.value))
             .exchange { _, response ->
                 if (!response.statusCode.is2xxSuccessful) throw failure("회원 초대", response.statusCode)
-                // GitLab은 초대 결과를 201 본문의 status로 알려 줍니다. 이미 회원이거나 초대한 주소면 오류로 오지만 그대로 둡니다.
+                // GitLab은 초대 결과를 201 본문의 status로 알려 줍니다. 이미 회원·초대했거나 더 높은 권한을 물려받았으면 오류로 오지만 그대로 둡니다.
                 val result = response.bodyTo(InvitationResult::class.java)
-                if (result?.status == "error" && !result.isAlreadyInvited) {
+                if (result?.status == "error" && !result.isAlreadyMember) {
                     log.error("GitLab 회원 초대 실패: {}", result.message)
                     throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
                 }
@@ -215,13 +215,24 @@ class RestGitLabClient(
         val status: String? = null,
         val message: Any? = null,
     ) {
-        /** "Already a member", "Member already invited", "User already exists in source" 같은 사유입니다. */
-        val isAlreadyInvited: Boolean
-            get() = message.toString().contains("already", ignoreCase = true)
+        /**
+         * 초대하지 않아도 요청한 권한 이상을 가진 경우입니다.
+         * - "Already a member", "Member already invited", "User already exists in source"
+         * - "Access level should be greater than or equal to Owner inherited membership from group gscode":
+         *   GitLab `Member#higher_access_level_than_group`이 물려받은 권한이 요청한 권한보다 **높을 때만** 내는 사유입니다.
+         */
+        val isAlreadyMember: Boolean
+            get() =
+                message.toString().let {
+                    it.contains("already", ignoreCase = true) || it.contains(INHERITED_HIGHER_ACCESS, ignoreCase = true)
+                }
     }
 
     private companion object {
         const val TOKEN_HEADER = "PRIVATE-TOKEN"
         const val MAX_BRANCHES = 100
+
+        /** GitLab `Member#higher_access_level_than_group`의 사유 문구 일부입니다. */
+        const val INHERITED_HIGHER_ACCESS = "inherited membership from group"
     }
 }
