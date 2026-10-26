@@ -13,13 +13,16 @@ import type {
   ServiceDetail,
   ServiceErrors,
   ServiceMetrics,
+  ServiceUsage,
   Stage,
+  UsageRange,
 } from '@/api/service'
 import {
   getServiceDetail,
   getServiceErrors,
   getServiceHealth,
   getServiceMetrics,
+  getServiceUsage,
 } from '@/api/service'
 import { ApiError, errorMessage } from '@/api/client'
 import {
@@ -599,6 +602,77 @@ const errorCounts = computed(() => {
   }
 })
 
+// 활용도(OPS-05, 기능 명세서 9.2.2). 환경을 고르지 않으면 DEV·PROD 합산이고, 활용도 탭을 열었을 때만 불러옵니다.
+const USAGE_RANGES: UsageRange[] = ['7d', '30d', '90d']
+const USAGE_RANGE_LABEL: Record<UsageRange, string> = { '7d': '7일', '30d': '30일', '90d': '90일' }
+const usageEnv = ref<Env | null>(null)
+const usageRange = ref<UsageRange>('30d')
+const usage = ref<ServiceUsage | null>(null)
+const usageError = ref<string | null>(null)
+
+const usageEnvOptions = computed(() => [
+  { value: null, label: '전체' },
+  ...(service.value?.environments ?? []).map((env) => ({ value: env.env, label: env.env })),
+])
+
+let usageSeq = 0
+
+async function loadUsage() {
+  const seq = ++usageSeq
+  if (tab.value !== 'usage') return
+  try {
+    const data = await getServiceUsage(props.projectId, usageRange.value, usageEnv.value)
+    if (seq !== usageSeq) return
+    usage.value = data
+    usageError.value = null
+  } catch (error) {
+    if (seq !== usageSeq) return
+    usage.value = null
+    // 활용도는 관리자·승인자만 봅니다(기능 명세서 9.4.2). 담당 현업자도 403입니다.
+    usageError.value =
+      error instanceof ApiError && error.status === 403
+        ? '활용도는 관리자·승인자만 볼 수 있습니다.'
+        : errorMessage(error, '서비스를 찾을 수 없습니다.')
+  }
+}
+
+// 다른 앱으로 옮기면 전체(합산)부터 보여 줍니다.
+watch(
+  () => service.value?.projectId,
+  () => {
+    usageEnv.value = null
+  },
+)
+watch([() => service.value?.projectId, tab, usageEnv, usageRange], loadUsage)
+
+// 일별 막대. 막대 사이에 간격을 두고, 가장 큰 값이 위 끝에 붙지 않게 10% 여유를 둡니다.
+const usageChart = computed(() => {
+  const days = usage.value?.days ?? []
+  const first = days[0]
+  const last = days[days.length - 1]
+  if (!first || !last) return null
+  const peak = Math.max(...days.map((day) => day.userCount))
+  const top = peak > 0 ? peak * 1.1 : 1
+  const slot = CHART_WIDTH / days.length
+  return {
+    empty: peak === 0,
+    peak: formatNumber(peak),
+    from: formatMonthDay(first.date),
+    to: formatMonthDay(last.date),
+    bars: days.map((day, index) => {
+      const height = (day.userCount / top) * CHART_HEIGHT
+      return {
+        date: day.date,
+        label: `${formatMonthDay(day.date)} ${formatNumber(day.userCount)}명`,
+        x: index * slot + slot * 0.15,
+        y: CHART_HEIGHT - height,
+        width: slot * 0.7,
+        height,
+      }
+    }),
+  }
+})
+
 watch(
   () => props.projectId,
   () => {
@@ -970,8 +1044,90 @@ watch(
             </section>
           </template>
         </TabsContent>
-        <TabsContent value="usage" class="pt-2 text-body text-muted-foreground">
-          준비 중인 기능입니다. 활용도 조회(OPS-05)가 생기면 일별 접속과 사용자 수를 보여 줍니다.
+        <TabsContent value="usage" class="flex flex-col gap-4 pt-2 text-body">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex gap-1.5" role="group" aria-label="활용도 환경">
+              <Button
+                v-for="option in usageEnvOptions"
+                :key="option.label"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="usageEnv === option.value"
+                :class="usageEnv === option.value && 'ring-2 ring-brand'"
+                @click="usageEnv = option.value"
+              >
+                {{ option.label }}
+              </Button>
+            </div>
+            <div class="flex gap-1.5" role="group" aria-label="활용도 기간">
+              <Button
+                v-for="range in USAGE_RANGES"
+                :key="range"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="usageRange === range"
+                :class="usageRange === range && 'ring-2 ring-brand'"
+                @click="usageRange = range"
+              >
+                {{ USAGE_RANGE_LABEL[range] }}
+              </Button>
+            </div>
+          </div>
+
+          <p v-if="usageError" class="text-danger" role="alert">{{ usageError }}</p>
+          <template v-else-if="usage && usageChart">
+            <dl class="grid gap-4 sm:grid-cols-2">
+              <div class="flex flex-col gap-1 rounded-lg border p-4">
+                <dt class="text-caption text-muted-foreground">기간 사용자 수</dt>
+                <dd class="font-bold tabular-nums">{{ formatNumber(usage.totalUsers) }}명</dd>
+              </div>
+              <div class="flex flex-col gap-1 rounded-lg border p-4">
+                <dt class="text-caption text-muted-foreground">마지막 접속</dt>
+                <dd class="font-bold tabular-nums">
+                  {{
+                    usage.lastAccessedAt ? formatMonthDayTime(usage.lastAccessedAt) : '접속 없음'
+                  }}
+                </dd>
+              </div>
+            </dl>
+            <figure class="flex flex-col gap-2 rounded-lg border p-4">
+              <figcaption class="flex items-baseline justify-between">
+                <span class="text-caption text-muted-foreground">일별 사용자 수</span>
+                <span class="text-caption text-muted-foreground">관리자·승인자 접속 제외</span>
+              </figcaption>
+              <p
+                v-if="usageChart.empty"
+                class="flex h-28 items-center justify-center text-caption text-muted-foreground"
+              >
+                이 기간에 접속이 없습니다.
+              </p>
+              <svg
+                v-else
+                :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                preserveAspectRatio="none"
+                class="h-28 w-full"
+                role="img"
+                :aria-label="`일별 사용자 수 그래프, 최대 ${usageChart.peak}명`"
+              >
+                <rect
+                  v-for="bar in usageChart.bars"
+                  :key="bar.date"
+                  :x="bar.x"
+                  :y="bar.y"
+                  :width="bar.width"
+                  :height="bar.height"
+                  class="fill-chart-1"
+                >
+                  <title>{{ bar.label }}</title>
+                </rect>
+              </svg>
+              <div class="flex justify-between text-caption text-muted-foreground tabular-nums">
+                <span>{{ usageChart.from }}</span>
+                <span>최대 {{ usageChart.peak }}명</span>
+                <span>{{ usageChart.to }}</span>
+              </div>
+            </figure>
+          </template>
         </TabsContent>
       </Tabs>
     </SectionCard>
