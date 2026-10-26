@@ -26,7 +26,7 @@ function errorPagePreview(): Plugin {
           response.setHeader('Referrer-Policy', 'no-referrer')
           response.setHeader(
             'Content-Security-Policy',
-            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
           )
           response.end(
             page.replace('__GSCODE_ERROR_CSS__', css).replaceAll('__GSCODE_HOME_URL__', '/'),

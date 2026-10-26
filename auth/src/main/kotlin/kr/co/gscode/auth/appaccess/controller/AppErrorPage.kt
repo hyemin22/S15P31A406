@@ -53,7 +53,7 @@ class AppErrorPage(
         response.setHeader("X-Content-Type-Options", "nosniff")
         response.setHeader(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         )
         response.writer.write(customize(requireNotNull(pages[code])).replace("__GSCODE_HOME_URL__", homeUrl))
     }

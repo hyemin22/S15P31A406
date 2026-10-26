@@ -202,7 +202,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
       const hash = createHash('sha256').update(scripts[0]).digest('base64')
       assert.equal(
         response.headers['content-security-policy'],
-        "default-src 'none'; script-src 'sha256-" + hash + "'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'none'; script-src 'sha256-" + hash + "'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       )
       assert.ok(!/url\((?!['"]?data:)/i.test(response.body), '외부 파일을 읽지 않아야 합니다')
     })
