@@ -349,9 +349,9 @@ describe('AppDetailView', () => {
     const wrapper = await mountView(fetchFor())
 
     const unpublish = wrapper.findAll('button').find((b) => b.text() === '비공개 전환하기')!
-    expect(unpublish.attributes('disabled')).toBeDefined()
+    expect(unpublish.attributes('aria-disabled')).toBe('true')
     const noteId = unpublish.attributes('aria-describedby')!
-    expect(wrapper.find(`#${noteId}`).text()).toBe('준비 중')
+    expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('준비 중')
   })
 
   it('위치 표시 첫 항목은 제작자에게 대시보드, 다른 사람에게 앱 스토어로 둔다', async () => {

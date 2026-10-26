@@ -8,6 +8,7 @@ import { appKindLabel, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
+import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -208,12 +209,9 @@ onMounted(load)
               </Button>
             </template>
             <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
-            <div v-if="isOperating" class="flex items-center gap-2">
-              <Button variant="outline" disabled aria-describedby="unpublish-note">
-                비공개 전환하기
-              </Button>
-              <span id="unpublish-note" class="text-caption text-muted-foreground">준비 중</span>
-            </div>
+            <DisabledReasonButton v-if="isOperating" reason="준비 중">
+              비공개 전환하기
+            </DisabledReasonButton>
           </div>
         </SectionCard>
 

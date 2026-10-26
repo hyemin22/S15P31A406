@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge from '@/components/project/AppStageBadge.vue'
 import NewAppGuideDialog from '@/components/project/NewAppGuideDialog.vue'
@@ -21,7 +22,7 @@ const guideOpen = ref(false)
 
 type StageFilter = 'ALL' | Exclude<AppStage, 'STOPPED'>
 
-/** 행 오른쪽 접속 버튼. 공개 주소나 확인용 주소를 새 탭으로 열고, 열 주소가 없으면 누를 수 없게 둡니다. */
+/** 행 오른쪽 접속 버튼. 공개 주소나 확인용 주소를 새 탭으로 열고, 열 주소가 없으면 누를 수 없게 두고 이유를 툴팁으로 보여 줍니다. */
 type AccessAction =
   | { kind: 'open'; label: string; href: string; preview: boolean }
   | { kind: 'disabled'; label: string; reason: string }
@@ -214,22 +215,9 @@ onMounted(load)
                 <span class="sr-only">(새 탭에서 열림)</span>
               </a>
             </Button>
-            <template v-else>
-              <span
-                :id="`access-note-${project.projectId}`"
-                class="text-caption text-muted-foreground"
-              >
-                {{ access.reason }}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled
-                :aria-describedby="`access-note-${project.projectId}`"
-              >
-                {{ access.label }}
-              </Button>
-            </template>
+            <DisabledReasonButton v-else size="sm" :reason="access.reason">
+              {{ access.label }}
+            </DisabledReasonButton>
           </div>
         </li>
       </ul>

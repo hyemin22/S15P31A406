@@ -181,9 +181,11 @@ describe('DashboardView', () => {
       expect(item.find('a[target="_blank"]').exists()).toBe(false)
       const button = item.find('button')
       expect(button.text()).toBe('대시보드 접속하기')
-      expect(button.attributes('disabled')).toBeDefined()
-      const note = item.find(`#${button.attributes('aria-describedby')}`)
+      expect(button.attributes('aria-disabled')).toBe('true')
+      // 이유는 행에 글자로 두지 않고 툴팁과 화면 낭독기용 버튼 설명으로만 전합니다.
+      const note = item.find(`[id="${button.attributes('aria-describedby')}"]`)
       expect(note.text()).toBe('확인용 배포 전입니다')
+      expect(note.classes()).toContain('sr-only')
     }
   })
 
@@ -196,8 +198,11 @@ describe('DashboardView', () => {
 
     const item = row(wrapper, '중지 앱')
     expect(item.find('a[target="_blank"]').exists()).toBe(false)
-    expect(item.find('button').attributes('disabled')).toBeDefined()
-    expect(item.text()).toContain('중지된 앱입니다')
+    const button = item.find('button')
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect(item.find(`[id="${button.attributes('aria-describedby')}"]`).text()).toBe(
+      '중지된 앱입니다',
+    )
   })
 
   it('개수 칸을 누르면 그 상태의 앱만 보여 준다', async () => {
