@@ -139,6 +139,6 @@ server {
         add_header Cache-Control "no-store" always;
         add_header Referrer-Policy "no-referrer" always;
         add_header X-Content-Type-Options "nosniff" always;
-        add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-CCjh6chiEDt3OQLwk1NdBsFzdUzlkbJwz4IXNRY5lAE='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-CCjh6chiEDt3OQLwk1NdBsFzdUzlkbJwz4IXNRY5lAE='; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
     }
 }

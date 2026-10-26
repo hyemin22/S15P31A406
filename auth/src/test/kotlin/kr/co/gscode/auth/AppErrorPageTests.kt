@@ -34,7 +34,8 @@ class AppErrorPageTests {
             assertTrue(body.contains("aria-labelledby=\"error-title\""))
             assertFalse(body.contains("__GSCODE_"))
             assertFalse(body.contains("<script", ignoreCase = true))
-            assertFalse(body.contains("<link", ignoreCase = true))
+            assertTrue(body.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,"))
+            assertTrue(Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(body).all { it.value.contains("href=\"data:") })
             assertFalse(Regex("url\\((?!['\"]?data:)", RegexOption.IGNORE_CASE).containsMatchIn(body))
         }
     }
@@ -48,6 +49,7 @@ class AppErrorPageTests {
         assertTrue(response.contentAsString.contains("플랫폼 홈으로"))
         assertFalse(response.contentAsString.contains("platform.example.invalid/auth/callback"))
         assertTrue(requireNotNull(response.getHeader("Content-Security-Policy")).contains("default-src 'none'"))
+        assertTrue(requireNotNull(response.getHeader("Content-Security-Policy")).contains("img-src data:;"))
     }
 
     @Test
