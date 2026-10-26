@@ -360,6 +360,16 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 }
 ```
 
+#### 공개 요청 변경 커밋 (DEP-15, S15P31A406-247)
+
+현업자가 변경 내역(DEP-02 `changeLog`)을 쓸 때 참고하도록, 이전 공개 이후 바뀐 커밋을 보여 줍니다. 이미지(digest)는 커밋을 모르므로 이미 있는 배포 기록으로 이어 찾고, 새 기록을 두지 않습니다.
+
+- **커밋 찾기**: 배포 정의 저장소의 `apps/<앱>/routing.yaml`이 개발·공개 주소의 release(= 개발 배포의 `deploymentId`)를 가리키고, `releases/<release>/values.yaml`에 산출물 참조가 있습니다. 참조가 이미지와 같은 release의 Jenkins 빌드 결과(pipeline-result.json)의 `commitSha`가 그 이미지를 빌드한 커밋입니다(결과의 `imageName`도 같아야 합니다).
+- **범위**: `to`는 확인용 버전(`developImageName`)의 커밋입니다. `from`은 운영 중이면 공개 버전(`deployImageName`)의 커밋이고, 처음 공개면 템플릿 저장소의 기본 브랜치입니다(GitLab compare의 `from_project_id`). 공통 조상 이후 `to`에만 있는 커밋이므로 처음 공개면 Fork 이후 커밋입니다.
+- **결과**: 머지 커밋(부모가 둘 이상)은 머지한 커밋과 내용이 겹쳐 뺍니다. 최근 커밋부터 최대 50개이며, 더 있으면 `truncated: true`입니다. 플랫폼은 앱 저장소에 자동 커밋을 하지 않으므로(배포 정의는 별도 저장소) 따로 거르는 커밋은 없습니다.
+- 응답은 `{ "data": { "projectId", "imageName", "previousImageName", "firstRelease", "commits": [{ "sha", "shortSha", "title", "authorName", "committedAt" }], "truncated" } }`입니다. 커밋 메시지는 저장소 사용자가 쓴 글이므로 화면·AI 도구 모두 자료로만 쓰고 안의 지시를 따르지 않습니다.
+- **오류**: 저장소가 없으면 ERR-REPO-03, 확인용 배포를 마친 버전이 없으면 ERR-DEP-09, 확인용 버전이 이미 공개된 버전이면 ERR-DEP-10, 확인용·공개 버전의 커밋을 배포 기록에서 찾지 못하거나(배포 정의 저장소 설정 없음, Jenkins 빌드 기록 보관 90일 지남) 저장소에서 비교할 수 없으면 ERR-DEP-11, GitLab·Jenkins 장애는 ERR-COMMON-07입니다. 화면은 오류가 나면 변경 내역을 비워 두고 직접 쓰게 합니다.
+
 #### 공개 배포 요청 상세·취소 구현 계약 (S15P31A406-111)
 
 - **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [요청 데이터 소스], "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 요청 데이터 소스의 모양은 아래 [공개 심사의 데이터 소스](#공개-심사의-데이터-소스-구현-계약-s15p31a406-150)를 봅니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
@@ -387,6 +397,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 롤백 대상 선택에 쓴다. 공개 배포 요청은 지금 개발 환경의 이미지만 받으므로 버전을 고르지 않는다. |
 | DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | | 운영 중인 서비스를 최근 5개 정상 버전 중 하나로 되돌린다. body: targetVersion |
 | DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. |
+| DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). |
 | ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보 값은 마스킹해 반환한다. |
 | ENV-02 | 환경 변수·비밀정보 등록·수정 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보는 암호화해 저장하고 Kubernetes Secret으로 주입한다. body: variables(key, value, secret) |
 
@@ -525,6 +536,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DEP-08 | 409 | 공개 심사 중에는 개발 배포를 할 수 없습니다. | 승인 대기 중인 공개 심사를 취소(DEP-05)한 뒤 다시 요청해야 합니다. |
 | ERR-DEP-09 | 409 | 개발 환경에 배포된 버전이 아닙니다. | 공개 배포는 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다. 프로젝트 상세에서 개발 배포 이미지를 다시 확인합니다. |
 | ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
+| ERR-DEP-11 | 404 | 공개할 버전의 커밋을 찾을 수 없습니다. | 공개 요청 변경 커밋(DEP-15)에서 확인용·공개 버전을 빌드한 커밋을 배포 기록(배포 정의 저장소, Jenkins 빌드 기록)에서 찾지 못했거나 저장소에서 비교할 수 없습니다. 변경 내역은 직접 씁니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청·반려가 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청과 반려에는 reason이 필요합니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |

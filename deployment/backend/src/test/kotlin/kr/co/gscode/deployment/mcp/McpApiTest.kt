@@ -478,6 +478,7 @@ class McpApiTest(
                 "get_rule",
                 "search_similar_projects",
                 "get_failure_reason",
+                "list_release_commits",
             )
     }
 }
