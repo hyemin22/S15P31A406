@@ -2,6 +2,7 @@
 # - MR과 develop: 바뀐 부분만 검증합니다. 배포하지 않습니다.
 #   앱 소스·빌드 설정이 바뀐 모듈만 린트·테스트를 돌립니다. README·문서만 바뀌면 테스트를 돌리지 않습니다.
 #   가드레일(development-guardrail)이 바뀌면 가드레일 자체 테스트(development-guardrail/tests)를 돌립니다.
+#   배포 스킬 계약 테스트가 읽는 배포 플랫폼 백엔드 소스와 Jenkins 파이프라인·CI 스크립트가 바뀌어도 같이 돌립니다.
 #   운영 관리 Dockerfile·도구 변경은 백업 전용 잡도 실행하고, 다른 Dockerfile 변경은 이미지 잡에서 검증합니다.
 #   이 파일(.gitlab-ci.yml)만 바뀌면 백업 전용 잡을 검증하고, 나머지 전체를 돌리지 않습니다. 전체 검증이 필요하면 파이프라인을 수동으로 실행합니다.
 # - master: 검증한 뒤 바뀐 앱의 이미지를 ECR에 올리고(release), 배포 정의 저장소 platform/values.yaml에 태그를 커밋합니다(deploy).
@@ -171,7 +172,13 @@ guardrail-tests:
     - python -m unittest discover -s development-guardrail/tests/templates
   rules:
     - changes:
-        paths: [development-guardrail/**/*]
+        paths:
+          - development-guardrail/**/*
+          # 배포 스킬 계약 테스트가 플랫폼 쪽에서 읽는 파일입니다(MCP 도구·상태 값, 파이프라인 단계·시간 제한, CI 검사 명령).
+          - deployment/backend/src/main/kotlin/**/*
+          - infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
+          - infra/jenkins/ci/{build,test,verify}.sh
+          - infra/jenkins/ci/policies/policy-v1.0.sh
 
 # --- 이미지: Dockerfile을 고친 MR에서 운영 아키텍처(arm64)로 빌드되는지만 봅니다(올리지 않음) ----
 .image:

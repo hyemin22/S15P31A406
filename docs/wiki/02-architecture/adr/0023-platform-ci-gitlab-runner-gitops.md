@@ -31,7 +31,7 @@
 
 - 플랫폼 자체의 CI/CD는 **GitLab CI**로 하고, Runner는 **SSAFY EC2에 Ansible로 띄운 프로젝트 전용 Runner**(Docker executor, 태그 `gscode-platform`)를 씁니다. 현업자 앱의 CI는 지금처럼 Jenkins가 맡습니다.
 - MR과 `develop`: 바뀐 모듈만 컴파일·ktlint·테스트(Testcontainers), 프론트 린트·타입 검사·단위 테스트·빌드를 돌립니다. Dockerfile을 고친 MR은 arm64 이미지가 빌드되는지도 봅니다.
-  - 가드레일(`development-guardrail/`)을 고친 MR은 가드레일 자체 테스트(`development-guardrail/tests/`: 배포 스킬 계약, 규칙 파일 형식, 템플릿 동기화 스크립트)를 Python 표준 라이브러리로 돌립니다(`guardrail-tests`, S15P31A406-248).
+  - 가드레일(`development-guardrail/`)을 고친 MR은 가드레일 자체 테스트(`development-guardrail/tests/`: 배포 스킬 계약, 규칙 파일 형식, 템플릿 동기화 스크립트)를 Python 표준 라이브러리로 돌립니다(`guardrail-tests`, S15P31A406-248). 배포 스킬 계약 테스트가 읽는 배포 플랫폼 백엔드 소스(`deployment/backend/src/main/kotlin/`)와 Jenkins 파이프라인·CI 스크립트(`infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile`, `infra/jenkins/ci/`의 `build.sh`·`test.sh`·`verify.sh`·`policies/policy-v1.0.sh`)만 바뀐 MR에서도 돌려 스킬과 플랫폼의 어긋남을 잡습니다.
 - `master`: 검증한 뒤 이미지를 커밋 SHA 태그로 ECR에 올리고, **배포 정의 저장소의 플랫폼 앱 값에 이미지 태그를 커밋**합니다. Argo CD가 그 커밋을 반영합니다(ADR 0014와 같은 GitOps). Runner에는 클러스터 접근 권한을 주지 않습니다.
 - 이미지는 x86 Runner에서 arm64로 만듭니다. 빌드 단계는 빌드 머신 아키텍처(`--platform=$BUILDPLATFORM`)로 돌리고, 실행 단계에는 `RUN`을 두지 않아 에뮬레이션이 필요 없습니다.
   - 운영 관리 백업 이미지(S15P31A406-224)는 대상 아키텍처의 공식 PostgreSQL 16 이미지에 JRE 21을 복사해 `pg_dump`·`pg_restore`와 라이브러리를 포함합니다. Java만 비루트로 실행하며 DB 서버는 시작하지 않습니다. 이미지 검증 잡은 arm64 빌드와 Runner 아키텍처의 도구 실행 확인을 함께 합니다.
