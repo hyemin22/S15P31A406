@@ -139,7 +139,7 @@ class RedisAccessCacheStore(
     private fun dataKey(
         kind: AccessCacheKind,
         key: String,
-    ) = "auth:{access-cache}:" + kind.value + ":data:" + key
+    ) = "auth:{access-cache}:" + kind.value + ":data:" + (if (kind == AccessCacheKind.APPS) "v2:" else "") + key
 
     private fun lockKey(
         kind: AccessCacheKind,

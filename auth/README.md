@@ -207,6 +207,30 @@ SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를
 
 앱 접근 에러는 공통 Vue 화면에서 생성한 정적 HTML로 응답합니다. 수정 후 deployment/frontend에서 npm run build:error-pages로 인증 서버 리소스도 갱신하며, npm run check:error-pages로 누락을 확인합니다. 로컬 Vue 화면은 /errors/403, 실제 정적 HTTP 응답은 /__error-pages/403에서 확인합니다(프론트 개발 서버 전용). 생성물·문구·검증 계약은 [ADR 0016의 공통 에러 화면 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#공통-에러-화면-146번)을 따릅니다.
 
+## 앱 일별 접속 기록 (189번 후속 구현)
+
+인증·권한·Origin 검사를 모두 통과한 사용자 문서 요청(`GET`, `Sec-Fetch-Mode=navigate`, `Sec-Fetch-Dest=document`)을 공유 PostgreSQL의 `app_daily_access`에 기록합니다. 계측 토큰 요청·거절 요청·API·정적 파일 요청은 제외하며, 앱의 최종 응답 코드와 SPA 내부 이동은 확인하지 않습니다. 앱 ID는 권한 검사에 사용한 앱 캐시, 환경은 검증한 호스트, 회원 ID는 인증 결과에서 가져옵니다. 관리자·승인자도 기록하고 운영 관리가 조회 시 현재 `member.role`로 제외합니다.
+
+- 요청 시각을 큐 제출 전에 캡처하고 `Asia/Seoul`로 `access_date`를 계산합니다. 큐 대기 중 자정이 지나도 날짜가 바뀌지 않습니다.
+- 인증 스레드에서는 큐에 제출만 합니다. 전용 작업자 1개·대기 작업 최대 256개로 제한하며, 큐가 차면 로그를 남기고 기록을 생략합니다. 인증 스레드에서 DB 작업을 대신 수행하지 않습니다.
+- 작업자는 `auth:daily-access:{appId}:{DEV|PROD}:{memberId}:{KST 날짜}`의 Redis 해시에 요청 시각과 키 소유 토큰을 두고, Lua에서 요청 시각 간격이 5분 이상인지 원자적으로 검사합니다. 같은 조합의 첫 요청과 직전 기록 요청에서 5분 이상 지난 요청만 씁니다. 큐 지연이 새 5분 제한을 만들거나 역순 요청이 최신 제한을 덮어쓰지 못하게 합니다. 해시에는 정리용 5분 TTL을 두고, 기록을 생략한 요청은 TTL을 연장하지 않습니다. 자정 이후는 새 키를 사용합니다.
+- 쓰기는 별도 트랜잭션(3초 제한)의 UPSERT이며, `GREATEST(기존 시각, 새 시각)`로 역순 요청이 마지막 접속 시각을 되돌리지 못하게 합니다.
+- DB 쓰기 실패 시 자신의 Redis 제한 키만 비교·삭제해 다음 접속이 재시도하게 합니다. Redis 오류·해제 오류·큐 포화도 로그에 예외 종류만 남기며 토큰·쿠키·회원 정보·URL을 남기지 않습니다. 기록 실패는 이미 허용된 인증 결과를 바꾸지 않습니다. 기존 인증 저장소 장애의 503 정책은 유지합니다.
+- 정상 수집 중 마지막 접속 시각은 실제보다 최대 약 5분 이를 수 있습니다. 기록은 영속 큐가 아니므로 장애·프로세스 종료·큐 포화 때 누락될 수 있습니다. 플랫폼 전체 인정 접속이 0건인 날을 공백일로 보는 운영 관리의 기준은 실제 무접속·수집 장애를 구분하거나 부분 누락을 찾지 못합니다.
+- 보관·삭제는 운영 관리가 담당합니다. 100일 이상 보관하고 00:30 정리 배치에서 오래된 행을 지웁니다. 인증 서버에 삭제 배치를 추가하지 않습니다.
+
+스키마 기준은 [공유 ERD](../docs/wiki/02-architecture/erd.md#접속-기록-테이블)이며, [auth-schema.sql](src/main/resources/db/auth-schema.sql)에도 확정된 `app_env`·테이블·PK·FK·날짜 인덱스와 주석을 반영했습니다. 이 파일은 수동 적용용입니다. 회원 인증만 쓰는 단독 DB에는 공유 `app`을 복제하지 않으며 `app`이 있을 때 접속 기록 테이블을 만듭니다. 앱 URL 인증 환경은 배포 플랫폼의 공유 스키마를 먼저 적용해야 합니다. 이미 189번 DDL을 적용한 DB에는 같은 테이블을 다시 만들지 않습니다. 새 스키마 계약은 추가하지 않습니다.
+
+운영에서 인증 DB 계정을 분리했다면 스키마 적용 계정과 달리 접속 기록의 SELECT·INSERT·UPDATE 권한이 모두 있어야 합니다. `ON CONFLICT`·`GREATEST`가 기존 값을 읽기 때문에 SELECT도 필요합니다. 제한한 스키마·ENUM에는 USAGE도 허용합니다. 아래 `auth_db_role`은 실제 인증 서버 DB 역할로 바꾸고 DBA가 수동 적용합니다. 인증 서버에는 기록 삭제 권한을 주지 않습니다.
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON TABLE app_daily_access TO auth_db_role;
+```
+
+앱 캐시에 `app_id`가 추가되어 앱 데이터 키만 `auth:{access-cache}:apps:data:v2:{domain}`으로 구분합니다. 이전 바이너리의 캐시를 새 모델로 해석하지 않으며, 회원 키·세대·최근 사용 목록과 무효화 계약은 유지합니다. 이전 앱 데이터는 원래 TTL로 만료됩니다.
+
+검증은 루트의 `./gradlew :auth:build`로 수행합니다. 문서 판별·거절/계측 제외·KST 경계·비동기 제출·큐 포화·기록 실패는 단위 테스트, DEV/PROD·Redis 동시 요청/TTL/키 소유권·UPSERT 역순·스키마 재적용은 PostgreSQL 16·Redis Testcontainers 통합 테스트로 확인합니다.
+
 ## 앱 모니터링 서비스 토큰 (173번)
 
 인증 서버가 기존 RSA 서명 키로 발급한 **RS256 서비스 JWT**를 사용합니다. 계측과 ops의 배포 플랫폼 내부 호출을 용도별로 분리합니다. `token_use=instrumentation`으로 사용자 로그인 JWT와 구분하며 사용자 역할·로그인 세션은 넣지 않습니다. [ADR 0021](../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)에 계약을 기록합니다.

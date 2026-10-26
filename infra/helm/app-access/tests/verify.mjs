@@ -24,6 +24,18 @@ const document = (yaml, kind) => {
   assert.ok(result, kind + ' 리소스가 필요합니다')
   return result
 }
+
+test('인증 NetworkPolicy는 Service 포트가 아니라 기본 Pod 수신 포트를 허용한다', async () => {
+  const policy = await readFile(new URL('../../../kubernetes/app-access/network-policy.yaml', import.meta.url), 'utf8')
+  const authPolicy = policy.split(/^---\s*$/m).find((part) => part.includes('name: auth-only-through-envoy'))
+  assert.ok(authPolicy)
+  const production = await readFile(new URL('../../../../auth/src/main/resources/application-prod.properties', import.meta.url), 'utf8')
+  const port = production.match(/^server\.port=(\d+)\r?$/m)?.[1]
+  assert.ok(port)
+  assert.match(authPolicy, new RegExp('protocol: TCP, port: ' + port + '\\s*}'))
+  const dockerfile = await readFile(new URL('../../../../auth/Dockerfile', import.meta.url), 'utf8')
+  assert.match(dockerfile, new RegExp('^EXPOSE ' + port + '\\r?$', 'm'))
+})
 const setting = (yaml, name) => {
   const match = yaml.match(new RegExp('^\\s*(?:- )?' + name + ': (.+)$', 'm'))
   assert.ok(match, name + ' 설정이 필요합니다')
@@ -37,6 +49,9 @@ function configuration(yaml, port) {
   const backendHeaders = headers('headersToBackend')
   assert.match(security, /name: verification-content/)
   assert.ok(requestHeaders.includes('Authorization'), '서비스 토큰은 인증 서버에 전달해야 합니다')
+  for (const name of ['Cookie', 'Origin', 'Sec-Fetch-Mode', 'Sec-Fetch-Dest']) {
+    assert.ok(requestHeaders.includes(name), name + '은 인증·문서 판별을 위해 전달해야 합니다')
+  }
   for (const name of ['Cookie', 'Authorization', 'X-GSCode-Member-Id']) {
     assert.ok(backendHeaders.includes(name), name + '은 인증 서버의 정리된 값으로 덮어써야 합니다')
   }
@@ -141,11 +156,15 @@ function configuration(yaml, port) {
 test('인증 장애는 공통 503, 권한 거부와 앱 자체 오류는 원래 응답을 유지한다', async (t) => {
   let mode = 'allow'
   let receivedAuthHeaders
+  let receivedAuthMethod
+  let receivedAuthPath
   let receivedAppHeaders
   let appRequests = 0
   const server = http.createServer((request, response) => {
     if (request.url.startsWith('/internal/v1/app-access/check')) {
       receivedAuthHeaders = request.headers
+      receivedAuthMethod = request.method
+      receivedAuthPath = request.url
       if (mode === 'disconnect') return request.socket.destroy()
       if (mode === 'service') {
         response.setHeader('Authorization', '')
@@ -195,6 +214,27 @@ test('인증 장애는 공통 503, 권한 거부와 앱 자체 오류는 원래 
     if (!ready) throw new Error('Envoy 시작 실패: ' + command(docker, ['logs', name]))
     await t.test('정상 인증은 앱에 전달한다', async () => {
       assert.equal(await (await fetch(url)).text(), 'application-ok')
+    })
+    await t.test('문서 요청의 메서드·Host·Fetch Metadata를 인증 서버에 전달한다', async () => {
+      const status = await new Promise((resolve, reject) => {
+        // Node fetch가 Sec-Fetch-Mode를 덮어쓰지 않도록 HTTP 클라이언트로 브라우저 헤더를 재현합니다.
+        const request = http.get(url + 'dashboard', { headers: {
+          Host: 'sales.dev.gscode.co.kr',
+          'Sec-Fetch-Mode': 'navigate',
+          'Sec-Fetch-Dest': 'document',
+        } }, (response) => {
+          response.resume()
+          response.on('end', () => resolve(response.statusCode))
+        })
+        request.setTimeout(5000, () => request.destroy(new Error('문서 헤더 검증 시간 초과')))
+        request.on('error', reject)
+      })
+      assert.equal(status, 200)
+      assert.equal(receivedAuthMethod, 'GET')
+      assert.equal(receivedAuthPath, '/internal/v1/app-access/check/dashboard')
+      assert.equal(receivedAuthHeaders.host, 'sales.dev.gscode.co.kr')
+      assert.equal(receivedAuthHeaders['sec-fetch-mode'], 'navigate')
+      assert.equal(receivedAuthHeaders['sec-fetch-dest'], 'document')
     })
     await t.test('서비스 토큰은 인증 서버에 전달하고 앱에는 정리된 자격 증명만 전달한다', async () => {
       mode = 'service'
