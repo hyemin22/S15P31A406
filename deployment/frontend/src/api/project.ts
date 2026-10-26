@@ -54,6 +54,15 @@ export interface ProjectDetail {
   deployImageName: string | null
   /** 지금 개발 환경에 떠 있는 이미지. 공개 배포 요청은 이 값을 그대로 보냅니다. */
   developImageName: string | null
+  /** 승인 대기 중인 공개 요청. 없으면 null입니다. 요청을 취소(DEP-05)하는 것은 요청자만 할 수 있습니다. */
+  pendingPublishRequest: PendingPublishRequest | null
+}
+
+/** PROJ-02 승인 대기 중인 공개 요청의 요약. 앱마다 하나뿐입니다. */
+export interface PendingPublishRequest {
+  publishRequestId: number
+  requesterId: number
+  requestedAt: string
 }
 
 /** PROJ-01 프로젝트 목록의 카드 한 장 */

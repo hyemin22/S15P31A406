@@ -98,6 +98,19 @@ describe('앱 관리', () => {
     expect(wrapper.text()).toContain('1 / 2')
   })
 
+  it('확인용 배포를 마치고 공개 심사 중인 만드는 중 앱은 승인 대기로 보여 준다', async () => {
+    vi.mocked(listAdminProjects).mockResolvedValue({
+      data: [{ ...CHECKING, stage: 'PENDING_REVIEW', devDeployed: true }],
+      page: 1,
+      totalCount: 1,
+    })
+    await render()
+
+    const badge = wrapper.get('tbody tr').findAll('td')[1]!
+    expect(badge.text()).toBe('승인 대기')
+    expect(badge.get('[data-slot=badge]').classes()).toContain('bg-warning-soft')
+  })
+
   it('검색 · 단계 · 분류 · 정렬은 첫 페이지부터 다시 부르고, 페이지를 넘길 수 있다', async () => {
     await render()
 

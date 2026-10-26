@@ -34,6 +34,7 @@ const PROJECT: ProjectDetail = {
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: 'gscode/sales-dashboard@sha256:1',
   developImageName: 'gscode/sales-dashboard@sha256:1',
+  pendingPublishRequest: null,
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -454,6 +455,177 @@ describe('AppDetailView', () => {
     const visitorCrumb = visitor.find('nav[aria-label="위치"] a')
     expect(visitorCrumb.text()).toBe('앱 스토어')
     expect(visitorCrumb.attributes('href')).toBe('/apps')
+  })
+
+  describe('공개 심사 중이면', () => {
+    const UNDER_REVIEW: Partial<ProjectDetail> = {
+      status: 'DEVELOPING',
+      deployImageName: null,
+      pendingPublishRequest: {
+        publishRequestId: 21,
+        requesterId: 11,
+        requestedAt: '2026-10-26T10:00:00+09:00',
+      },
+    }
+
+    /** 앱 조회는 [projects]를 차례로(마지막 값은 계속) 돌려주고, 심사 회수(DEP-05)는 [cancel]을 돌려줍니다. */
+    function reviewFetch(projects: Partial<ProjectDetail>[], cancel?: Response) {
+      const queue = [...projects]
+      return vi.fn<typeof fetch>(async (input, init) => {
+        if (String(input) === '/api/v1/publish-requests/21/cancel' && init?.method === 'POST') {
+          return cancel!
+        }
+        if (String(input) !== '/api/v1/projects/3') throw new Error(`예상하지 못한 호출: ${input}`)
+        const overrides = queue.length > 1 ? queue.shift()! : queue[0]!
+        return jsonResponse(200, { data: { ...PROJECT, ...overrides } })
+      })
+    }
+
+    function withdrawButtons(wrapper: Awaited<ReturnType<typeof mountView>>) {
+      return wrapper.findAll('button').filter((b) => b.text() === '심사 회수')
+    }
+
+    /** 확인 창(body로 순간이동)의 심사 회수 버튼 */
+    function confirmButton(): HTMLButtonElement {
+      const button = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role=alertdialog] button'),
+      ].find((b) => b.textContent?.trim() === '심사 회수')
+      if (!button) throw new Error('확인 창의 심사 회수 버튼이 없습니다.')
+      return button
+    }
+
+    it('단계 배지를 승인 대기로 부르고, 운영 중인 앱의 업데이트 심사도 승인 대기다', async () => {
+      const developing = await mountProject(UNDER_REVIEW)
+      expect(developing.find('[data-slot=badge]').text()).toBe('승인 대기')
+      document.body.innerHTML = ''
+
+      const operating = await mountProject({
+        pendingPublishRequest: UNDER_REVIEW.pendingPublishRequest!,
+      })
+      expect(operating.find('[data-slot=badge]').text()).toBe('승인 대기')
+      document.body.innerHTML = ''
+
+      // 중지된 앱은 요청이 남아 있어도 대시보드처럼 중지로 봅니다.
+      const stopped = await mountProject({
+        status: 'STOPPED',
+        pendingPublishRequest: UNDER_REVIEW.pendingPublishRequest!,
+      })
+      expect(stopped.find('[data-slot=badge]').text()).toBe('중지')
+    })
+
+    it('요청자에게 공개 요청 대신 노란 심사 회수 버튼을 두고, 다시 배포는 이유와 함께 막는다', async () => {
+      const wrapper = await mountProject(UNDER_REVIEW)
+
+      expect(wrapper.find('a[href="/projects/3/publish"]').exists()).toBe(false)
+      expect(wrapper.find('a[href="/projects/3/dev-deploy"]').exists()).toBe(false)
+      const header = headerActions(wrapper)
+      const buttons = withdrawButtons(wrapper)
+      expect(buttons).toHaveLength(2)
+      expect(header.contains(buttons[0]!.element)).toBe(true)
+      for (const button of buttons) {
+        expect(button.attributes('data-variant')).toBe('warning')
+        expect(button.classes()).toContain('bg-warning')
+      }
+
+      const redeploy = wrapper.findAll('button').find((b) => b.text() === '다시 배포')!
+      expect(redeploy.attributes('aria-disabled')).toBe('true')
+      const noteId = redeploy.attributes('aria-describedby')!
+      expect(wrapper.find(`[id="${noteId}"]`).text()).toBe(
+        '공개 심사 중에는 확인용 배포를 할 수 없습니다',
+      )
+    })
+
+    it('심사 회수는 확인 창을 거쳐 요청을 취소하고, 앱을 다시 불러와 공개 요청을 다시 보낼 수 있게 한다', async () => {
+      const fetchMock = reviewFetch(
+        [UNDER_REVIEW, { ...UNDER_REVIEW, pendingPublishRequest: null }],
+        jsonResponse(200, { data: { publishRequestId: 21, status: 'CANCELED' } }),
+      )
+      const wrapper = await mountView(fetchMock)
+
+      await withdrawButtons(wrapper)[0]!.trigger('click')
+      await flushPromises()
+      expect(document.querySelector('[role=alertdialog]')?.textContent).toContain(
+        '공개 심사를 회수할까요?',
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      confirmButton().click()
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/publish-requests/21/cancel',
+        expect.objectContaining({ method: 'POST' }),
+      )
+      expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/projects/3', expect.anything())
+      expect(document.querySelector('[role=alertdialog]')).toBeNull()
+      expect(withdrawButtons(wrapper)).toHaveLength(0)
+      expect(wrapper.find('[data-slot=badge]').text()).toBe('확인용 배포 완료')
+      expect(headerActions(wrapper).querySelector('a[href="/projects/3/publish"]')).not.toBeNull()
+      expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
+    })
+
+    it('회수하지 못하면 확인 창에 서버 이유를 보여 준다', async () => {
+      const fetchMock = reviewFetch(
+        [UNDER_REVIEW],
+        jsonResponse(403, { error: { code: 'ERR-COMMON-03', message: '권한이 없습니다.' } }),
+      )
+      const wrapper = await mountView(fetchMock)
+
+      await withdrawButtons(wrapper)[0]!.trigger('click')
+      await flushPromises()
+      confirmButton().click()
+      await flushPromises()
+
+      expect(document.querySelector('[role=alertdialog] [role=alert]')?.textContent).toBe(
+        '권한이 없습니다.',
+      )
+      // 승인자가 먼저 판정한 경우(ERR-DEP-05)가 아니면 앱을 다시 부르지 않습니다.
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('승인자가 먼저 판정했으면 이유를 보여 주고 앱을 다시 불러온다', async () => {
+      const fetchMock = reviewFetch(
+        [UNDER_REVIEW, { ...UNDER_REVIEW, status: 'OPERATING', pendingPublishRequest: null }],
+        jsonResponse(409, {
+          error: { code: 'ERR-DEP-05', message: '승인 전인 배포 요청만 취소할 수 있습니다.' },
+        }),
+      )
+      const wrapper = await mountView(fetchMock)
+
+      await withdrawButtons(wrapper)[0]!.trigger('click')
+      await flushPromises()
+      confirmButton().click()
+      await flushPromises()
+
+      expect(document.querySelector('[role=alertdialog] [role=alert]')?.textContent).toBe(
+        '승인 전인 배포 요청만 취소할 수 있습니다.',
+      )
+      expect(wrapper.find('[data-slot=badge]').text()).toBe('운영 중')
+    })
+
+    it('요청자가 아니면 심사 회수 버튼을 두지 않는다', async () => {
+      // 담당 현업자지만 요청자가 아닌 경우(제목 옆은 누를 수 없는 안내)
+      const owner = await mountProject({
+        ...UNDER_REVIEW,
+        pendingPublishRequest: { ...UNDER_REVIEW.pendingPublishRequest!, requesterId: 12 },
+      })
+      expect(withdrawButtons(owner)).toHaveLength(0)
+      expect(owner.find('a[href="/projects/3/publish"]').exists()).toBe(false)
+      const notice = [...headerActions(owner).querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() !== '수정',
+      )!
+      expect(notice.textContent?.trim()).toBe('공개 심사 중입니다')
+      expect(notice.disabled).toBe(true)
+      document.body.innerHTML = ''
+
+      for (const roles of [['DEVELOPER'], ['ADMIN']]) {
+        sessionInfo.value = { memberId: '99', roles }
+        const other = await mountProject(UNDER_REVIEW)
+        expect(withdrawButtons(other)).toHaveLength(0)
+        expect(other.find('[data-slot=badge]').text()).toBe('승인 대기')
+        document.body.innerHTML = ''
+      }
+    })
   })
 
   describe('앱 관리 목록에서 들어오면', () => {

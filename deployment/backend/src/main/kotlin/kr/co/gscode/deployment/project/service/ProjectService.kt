@@ -364,7 +364,14 @@ class ProjectService(
         if (member.role != MemberRole.ADMIN) throw BusinessException(ErrorCode.FORBIDDEN)
     }
 
-    private fun detail(app: App) = ProjectDetailResponse.of(app, addresses, gitLab)
+    /** 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 새로 만든 앱은 요청이 없으므로 찾지 않습니다. */
+    private fun detail(app: App) =
+        ProjectDetailResponse.of(
+            app,
+            app.id?.let { publishRequestRepository.findFirstByAppIdAndStatus(it, PublishRequestStatus.PENDING) },
+            addresses,
+            gitLab,
+        )
 
     private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
 

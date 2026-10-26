@@ -39,6 +39,7 @@ const PROJECT: ProjectDetail = {
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: null,
   developImageName: null,
+  pendingPublishRequest: null,
 }
 
 function jsonResponse(status: number, body: unknown): Response {

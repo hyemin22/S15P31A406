@@ -1,8 +1,13 @@
 <script lang="ts">
 import type { AppStage, AppStatus } from '@/api/project'
 
-/** 대시보드 밖(앱 상세 등)에서 앱 상태만 알 때 쓰는 진행 단계. 승인 대기는 공개 요청을 봐야 알 수 있어 여기서는 나오지 않습니다. */
-export function stageOfStatus(status: AppStatus): AppStage {
+/**
+ * 대시보드 밖(앱 상세 등)에서 앱 상태로 정하는 진행 단계. 대시보드(PROJ-08)와 같은 기준으로, 승인 대기 중인 공개 요청이
+ * 있으면([pendingReview]) 승인 대기이고 중지 · 보관된 앱은 요청이 남아 있어도 중지입니다.
+ */
+export function stageOfStatus(status: AppStatus, pendingReview = false): AppStage {
+  if (status === 'STOPPED' || status === 'ARCHIVED') return 'STOPPED'
+  if (pendingReview) return 'PENDING_REVIEW'
   if (status === 'OPERATING') return 'OPERATING'
   if (status === 'DEVELOPING') return 'DEVELOPING'
   return 'STOPPED'

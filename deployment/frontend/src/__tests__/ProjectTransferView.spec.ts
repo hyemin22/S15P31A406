@@ -34,6 +34,7 @@ const SOURCE: ProjectDetail = {
   devServiceUrl: 'https://oil-stock.dev.gscode.co.kr',
   deployImageName: null,
   developImageName: null,
+  pendingPublishRequest: null,
 }
 
 const TEMPLATES: Template[] = [

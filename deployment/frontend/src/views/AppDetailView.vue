@@ -16,6 +16,7 @@ import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
+import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
 import {
   APP_OWNER_VIEW_KEY,
   FROM_ADMIN_APPS,
@@ -26,10 +27,11 @@ const props = defineProps<{
   projectId: number
 }>()
 
-/** 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 누를 수 없는 안내 중 하나입니다. */
+/** 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 공개 심사 회수, 누를 수 없는 안내 중 하나입니다. */
 type PrimaryAction =
   | { kind: 'open'; label: string; href: string }
   | { kind: 'link'; label: string; to: RouteLocationRaw }
+  | { kind: 'withdraw'; label: string }
   | { kind: 'disabled'; label: string }
 
 const router = useRouter()
@@ -60,6 +62,7 @@ const breadcrumbs = computed(() => [
 ])
 const editOpen = ref(false)
 const deleteOpen = ref(false)
+const withdrawOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
 
 // 단계별 버튼 문구. 제목 옆 주 버튼과 「내 앱 관리」가 같은 말을 씁니다.
@@ -71,10 +74,26 @@ const devDeployLabel = computed(() =>
   devDeployed.value ? '다시 배포' : `${appKind.value} 화면을 플랫폼에서 확인하기`,
 )
 const PUBLISH_LABEL = '전체 공개 요청하기'
+const WITHDRAW_LABEL = '심사 회수'
+/** 공개 심사 중에는 확인용 배포를 막습니다. 심사관이 보는 확인용 화면이 바뀌기 때문입니다(서버는 ERR-DEP-08로 거절). */
+const UNDER_REVIEW_REASON = '공개 심사 중에는 확인용 배포를 할 수 없습니다'
 
-/** 확인용 버전이 있고 공개된 버전과 달라야 공개를 요청할 수 있습니다. 같으면 서버가 ERR-DEP-10으로 거절합니다. */
+/** 승인 대기 중인 공개 요청. 있으면 단계 배지가 「승인 대기」입니다. */
+const pendingRequest = computed(() => project.value?.pendingPublishRequest ?? null)
+/** 심사 회수(DEP-05)는 요청자만 할 수 있습니다. */
+const isRequester = computed(
+  () =>
+    pendingRequest.value !== null &&
+    info.value?.memberId === String(pendingRequest.value.requesterId),
+)
+
+/**
+ * 확인용 버전이 있고 공개된 버전과 달라야 공개를 요청할 수 있습니다. 같으면 서버가 ERR-DEP-10으로 거절합니다.
+ * 심사 중인 요청이 있으면 그 요청을 회수해야 새로 요청할 수 있습니다.
+ */
 const canRequestPublish = computed(
   () =>
+    !pendingRequest.value &&
     !!project.value?.developImageName &&
     project.value.developImageName !== project.value.deployImageName,
 )
@@ -95,6 +114,11 @@ const primaryAction = computed<PrimaryAction | null>(() => {
     return { kind: 'disabled', label: '아직 공개 전입니다' }
   }
   const params = { projectId: props.projectId }
+  if (pendingRequest.value) {
+    return isRequester.value
+      ? { kind: 'withdraw', label: WITHDRAW_LABEL }
+      : { kind: 'disabled', label: '공개 심사 중입니다' }
+  }
   if (canRequestPublish.value) {
     return { kind: 'link', label: PUBLISH_LABEL, to: { name: 'publish-request', params } }
   }
@@ -139,7 +163,10 @@ onMounted(load)
     <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
       <template #description>
         <div class="flex flex-wrap items-center gap-2">
-          <AppStageBadge :stage="stageOfStatus(project.status)" :dev-deployed="devDeployed" />
+          <AppStageBadge
+            :stage="stageOfStatus(project.status, !!pendingRequest)"
+            :dev-deployed="devDeployed"
+          />
           <AppCategoryBadge :category="project.category" />
         </div>
       </template>
@@ -157,6 +184,14 @@ onMounted(load)
           <Button v-else-if="primaryAction?.kind === 'link'" as-child size="lg">
             <RouterLink :to="primaryAction.to">{{ primaryAction.label }}</RouterLink>
           </Button>
+          <Button
+            v-else-if="primaryAction?.kind === 'withdraw'"
+            variant="warning"
+            size="lg"
+            @click="withdrawOpen = true"
+          >
+            {{ primaryAction.label }}
+          </Button>
           <Button v-else-if="primaryAction" size="lg" disabled>{{ primaryAction.label }}</Button>
         </div>
       </template>
@@ -173,6 +208,12 @@ onMounted(load)
       v-model:open="deleteOpen"
       :project="project"
       @deleted="onDeleted"
+    />
+    <PublishWithdrawDialog
+      v-if="isOwner"
+      v-model:open="withdrawOpen"
+      :publish-request-id="pendingRequest?.publishRequestId ?? null"
+      @changed="load"
     />
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -220,12 +261,18 @@ onMounted(load)
               </RouterLink>
             </Button>
             <template v-else>
-              <Button as-child variant="outline">
+              <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
+                {{ devDeployLabel }}
+              </DisabledReasonButton>
+              <Button v-else as-child variant="outline">
                 <RouterLink :to="{ name: 'dev-deploy', params: { projectId } }">
                   {{ devDeployLabel }}
                 </RouterLink>
               </Button>
-              <Button v-if="canRequestPublish" as-child>
+              <Button v-if="isRequester" variant="warning" @click="withdrawOpen = true">
+                {{ WITHDRAW_LABEL }}
+              </Button>
+              <Button v-else-if="canRequestPublish" as-child>
                 <RouterLink :to="{ name: 'publish-request', params: { projectId } }">
                   {{ PUBLISH_LABEL }}
                 </RouterLink>

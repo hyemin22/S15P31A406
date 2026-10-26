@@ -10,6 +10,7 @@ import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -20,6 +21,10 @@ const props = defineProps<{
 
 // 고른 브랜치가 그 사이 GitLab에서 지워졌을 때 받는 오류 코드(404)
 const REF_NOT_FOUND = 'ERR-DEP-02'
+// 그 사이 공개 요청을 보내 심사 중일 때 받는 오류 코드(409)
+const UNDER_REVIEW = 'ERR-DEP-08'
+/** 공개 심사 중에는 심사관이 보는 확인용 화면이 바뀌지 않도록 확인용 배포를 막습니다. 앱 상세와 같은 문구입니다. */
+const UNDER_REVIEW_REASON = '공개 심사 중에는 확인용 배포를 할 수 없습니다'
 
 // 화면 명세(DEP-01)의 「Codex에서 하기」 프롬프트
 const CODEX_PROMPT =
@@ -37,7 +42,9 @@ const errorMessage = ref('')
 const started = ref<DeploymentStarted | null>(null)
 const copied = ref(false)
 
-const canSubmit = computed(() => gitRef.value !== '' && !submitting.value)
+/** 승인 대기 중인 공개 요청이 있으면 요청 버튼을 막습니다. */
+const underReview = computed(() => !!project.value?.pendingPublishRequest)
+const canSubmit = computed(() => gitRef.value !== '' && !submitting.value && !underReview.value)
 
 /** 위치 표시. 이 화면은 앱 제작자만 쓰므로 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
 const breadcrumbs = computed(() => [
@@ -85,6 +92,14 @@ async function load() {
   await loadBranches()
 }
 
+async function reloadProject() {
+  try {
+    project.value = await getProject(props.projectId)
+  } catch {
+    // 다시 불러오지 못해도 서버가 보낸 오류 문구는 이미 보여 주고 있습니다.
+  }
+}
+
 async function submit() {
   if (!canSubmit.value) {
     return
@@ -97,6 +112,10 @@ async function submit() {
     errorMessage.value = messageOf(error, '확인용 배포를 요청하지 못했습니다. 다시 시도해 주세요.')
     if (error instanceof ApiError && error.code === REF_NOT_FOUND) {
       await loadBranches()
+    }
+    // 화면을 연 뒤 공개 요청을 보냈으면 앱을 다시 불러와 심사 중 안내로 바꿉니다.
+    if (error instanceof ApiError && error.code === UNDER_REVIEW) {
+      await reloadProject()
     }
   } finally {
     submitting.value = false
@@ -184,11 +203,17 @@ onMounted(load)
           </RadioGroup>
         </div>
 
-        <p v-if="errorMessage" role="alert" class="text-caption text-danger">
+        <p v-if="underReview" role="status" class="text-caption text-muted-foreground">
+          {{ UNDER_REVIEW_REASON }}. 앱 상세에서 심사를 회수하면 다시 배포할 수 있습니다.
+        </p>
+        <p v-else-if="errorMessage" role="alert" class="text-caption text-danger">
           {{ errorMessage }}
         </p>
         <div class="flex justify-end border-t pt-4">
-          <Button size="lg" :disabled="!canSubmit" @click="submit">확인용 배포</Button>
+          <DisabledReasonButton v-if="underReview" :reason="UNDER_REVIEW_REASON" size="lg">
+            확인용 배포
+          </DisabledReasonButton>
+          <Button v-else size="lg" :disabled="!canSubmit" @click="submit">확인용 배포</Button>
         </div>
       </SectionCard>
 
