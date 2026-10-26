@@ -27,6 +27,15 @@ class AppAccessControllerTests {
     private val identity = AuthorizedAppAccess(101, AppAccessEnvironment.DEV, 42)
     private val properties = AppAccessProperties(enabled = true)
     private val policy = AppAccessPolicy(properties)
+    private val errors =
+        AppAccessErrors(
+            kr.co.gscode.auth.appaccess.controller.AppErrorPage(
+                kr.co.gscode.auth.session.config.AuthProperties(
+                    listOf("https://platform.example.invalid"),
+                    "https://platform.example.invalid/auth/callback",
+                ),
+            ),
+        )
     private val mvc =
         MockMvcBuilders
             .standaloneSetup(
@@ -38,16 +47,8 @@ class AppAccessControllerTests {
                     properties,
                     records,
                 ),
-            ).setControllerAdvice(
-                AppAccessErrors(
-                    kr.co.gscode.auth.appaccess.controller.AppErrorPage(
-                        kr.co.gscode.auth.session.config.AuthProperties(
-                            listOf("https://platform.example.invalid"),
-                            "https://platform.example.invalid/auth/callback",
-                        ),
-                    ),
-                ),
-            ).build()
+            ).setControllerAdvice(errors)
+            .build()
     private val host = "sales.dev.gscode.co.kr"
     private val check = "/internal/v1/app-access/check/dashboard?a=1"
 
@@ -186,6 +187,31 @@ class AppAccessControllerTests {
             }.andExpect { status { isServiceUnavailable() } }
         mvc.get(check) { header("X-Forwarded-Host", host) }.andExpect { status { isNotFound() } }
         mvc.get(check) { header("Host", host + ":443") }.andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun localCentralLoginAcceptsOnlyTheHostAuthServerAuthority() {
+        val local = AppAccessProperties(enabled = true, baseDomain = "gscode.localhost", authOrigin = "https://localhost:8082")
+        val localMvc =
+            MockMvcBuilders
+                .standaloneSetup(
+                    AppAccessController(
+                        access,
+                        AppAccessPolicy(local),
+                        mock(AppLoginFlowRepository::class.java),
+                        BrowserCookies(Clock.systemUTC()),
+                        local,
+                        records,
+                    ),
+                ).setControllerAdvice(errors)
+                .build()
+        localMvc
+            .get("/api/v1/auth/apps/login?state=s") { header("Host", "localhost:8082") }
+            .andExpect { status { isFound() } }
+            .andExpect { redirectedUrl("/api/v1/auth/sso/login?appState=s") }
+        for (other in listOf("localhost", "localhost:8083", "auth.gscode.localhost")) {
+            localMvc.get("/api/v1/auth/apps/login?state=s") { header("Host", other) }.andExpect { status { isNotFound() } }
+        }
     }
 
     @org.junit.jupiter.params.ParameterizedTest

@@ -37,3 +37,4 @@
 | [0021](0021-app-monitoring-service-tokens.md) | 계측·내부 호출은 인증 서버가 발급한 전용 JWT로 인증한다 | 💬 제안 |
 | [0022](0022-eks-node-autoscaling.md) | EKS 노드를 Cluster Autoscaler로 늘리고 줄이며, VPC CNI prefix delegation으로 노드당 pod 수를 늘린다 | 💬 제안 |
 | [0023](0023-platform-ci-gitlab-runner-gitops.md) | 플랫폼 자체의 CI/CD는 GitLab CI(SSAFY EC2 Runner)로 하고, 운영 반영은 배포 정의 저장소 커밋(GitOps)으로 한다 | 💬 제안 |
+| [0024](0024-app-shell-iframe.md) | 앱 주소는 플랫폼 머리말을 먼저 띄우고, 앱은 같은 주소의 iframe으로 보여 준다 | 💬 제안 |

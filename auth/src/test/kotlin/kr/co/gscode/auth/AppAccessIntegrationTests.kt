@@ -271,6 +271,87 @@ class AppAccessIntegrationTests {
     }
 
     @Test
+    fun appShellReadsNamesOnlyOnItsOwnHostAndLogoutEndsTheLoginSession() {
+        val cookie = appCookie(owner)
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect {
+                status { isOk() }
+                header { string("Cache-Control", "no-store") }
+                jsonPath("$.appName") { value("sales") }
+                jsonPath("$.memberName") { value("테스트 사용자") }
+                jsonPath("$.role") { value("DEVELOPER") }
+                jsonPath("$.homeUrl") { value("https://localhost:5173/") }
+                jsonPath("$.environment") { value("DEV") }
+                jsonPath("$.memberId") { doesNotExist() }
+            }
+        // 공개 주소의 머리말은 PROD를 받아 Preview 배지를 붙이지 않습니다.
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", "sales.gscode.co.kr")
+                cookie(appCookie(owner, "sales.gscode.co.kr"))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.environment") { value("PROD") }
+            }
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", "sales.gscode.co.kr")
+                cookie(cookie)
+            }.andExpect { status { isUnauthorized() } }
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", host)
+                header("Origin", "https://evil.gscode.co.kr")
+                cookie(cookie)
+            }.andExpect { status { isForbidden() } }
+        // 다른 출처나 Origin 없는 로그아웃은 받지 않습니다.
+        for (origin in listOf(null, "https://sales.gscode.co.kr")) {
+            mvc
+                .post("/_gscode/auth/logout") {
+                    header("Host", host)
+                    origin?.let { header("Origin", it) }
+                    cookie(cookie)
+                }.andExpect { status { isForbidden() } }
+        }
+        mvc
+            .get("/internal/v1/app-access/check/") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isOk() } }
+        val logout =
+            mvc
+                .post("/_gscode/auth/logout") {
+                    header("Host", host)
+                    header("Origin", "https://" + host)
+                    cookie(cookie)
+                }.andExpect { status { isNoContent() } }
+                .andReturn()
+                .response
+        val cleared = assertNotNull(logout.getHeader("Set-Cookie"))
+        assertTrue(cleared.startsWith(BrowserCookies.NAME + "=;") && cleared.contains("Max-Age=0"))
+        mvc
+            .get("/internal/v1/app-access/check/") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isUnauthorized() } }
+        // 같은 로그인 세션이므로 플랫폼 쿠키도 끝납니다.
+        mvc
+            .post("/api/v1/auth/browser-token") {
+                header("Origin", "https://localhost:5173")
+                header("X-CSRF-Protection", "1")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+            }.andExpect { status { isUnauthorized() } }
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
     fun otherDeveloperCannotOpenDevelopmentButCanOpenPublicAndReviewerCanOpenDevelopment() {
         val other = login("other")
         val start = mvc.get("/_gscode/auth/start") { header("Host", host) }.andReturn().response
@@ -353,7 +434,7 @@ class AppAccessIntegrationTests {
 
     @Test
     fun missingDomainIs404AndCookieEndpointsRequireCsrfEvenWhenBrowserIsLoggedIn() {
-        mvc.get("/internal/v1/app-access/check/") { header("Host", "unknown.gscode.co.kr") }.andExpect { status { isNotFound() } }
+        mvc.get("/internal/v1/app-access/check/") { header("Host", "not-an-app.example.invalid") }.andExpect { status { isNotFound() } }
         mvc
             .post("/api/v1/auth/browser-token") {
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
@@ -364,6 +445,46 @@ class AppAccessIntegrationTests {
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
             }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun loggedOutBrowserIsSentToLoginBeforeLearningWhetherAppExistsOrIsStopped() {
+        jdbc.update("UPDATE app SET status = 'STOPPED' WHERE domain = 'sales'")
+        cache.invalidateApps()
+        for (appHost in listOf(host, "unknown.gscode.co.kr", "unknown.dev.gscode.co.kr")) {
+            mvc.get("/internal/v1/app-access/check/") { header("Host", appHost) }.andExpect { status { isUnauthorized() } }
+            mvc
+                .get("/internal/v1/app-access/check/report") {
+                    header("Host", appHost)
+                    header("Sec-Fetch-Mode", "navigate")
+                    header("Sec-Fetch-Dest", "document")
+                }.andExpect {
+                    status { isFound() }
+                    redirectedUrl("https://" + appHost + "/_gscode/auth/start?returnPath=%2Freport")
+                }
+            val start =
+                mvc
+                    .get("/_gscode/auth/start") {
+                        header("Host", appHost)
+                        param("returnPath", "/report")
+                    }.andExpect { status { isFound() } }
+                    .andReturn()
+                    .response
+            val location = URI(assertNotNull(start.redirectedUrl))
+            assertEquals("auth.gscode.co.kr", location.host)
+            // 중앙에서도 로그인하지 않았으면 SSO로 보내고, 로그인한 뒤에야 없는 앱·멈춘 앱의 404를 보여 줍니다.
+            mvc
+                .get(location.rawPath + "?" + location.rawQuery) { header("Host", "auth.gscode.co.kr") }
+                .andExpect {
+                    status { isFound() }
+                    redirectedUrl("/api/v1/auth/sso/login?appState=" + location.rawQuery.substringAfter("state="))
+                }
+            mvc
+                .get(location.rawPath + "?" + location.rawQuery) {
+                    header("Host", "auth.gscode.co.kr")
+                    cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+                }.andExpect { status { isNotFound() } }
+        }
     }
 
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean

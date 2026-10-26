@@ -1,6 +1,8 @@
 import { authorizedFetch } from './http'
+import type { UserRole } from './roles'
 
-export type UserRole = 'DEVELOPER' | 'REVIEWER' | 'ADMIN'
+export { roleLabels, type UserRole } from './roles'
+
 export interface ManagedUser {
   userId: number
   name: string
@@ -15,11 +17,6 @@ export interface UserPage {
   data: ManagedUser[]
   page: number
   totalCount: number
-}
-export const roleLabels: Record<UserRole, string> = {
-  DEVELOPER: '현업자',
-  REVIEWER: '승인자',
-  ADMIN: '관리자',
 }
 export const roleDescriptions: Record<UserRole, string> = {
   DEVELOPER: '프로젝트를 만들고 개발·공개 배포를 요청합니다.',

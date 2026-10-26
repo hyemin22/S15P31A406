@@ -4,6 +4,8 @@ import ServiceListView from '@/views/ServiceListView.vue'
 import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import InactiveServiceView from '@/views/InactiveServiceView.vue'
 import NotificationView from '@/views/NotificationView.vue'
+import { checkLogin } from '@/auth/guard'
+import { getSession } from '@/auth/session'
 import { trackPageTitle } from './title'
 
 const router = createRouter({
@@ -48,5 +50,6 @@ const router = createRouter({
   ],
 })
 
+router.beforeEach(() => checkLogin(getSession()))
 trackPageTitle(router)
 export default router

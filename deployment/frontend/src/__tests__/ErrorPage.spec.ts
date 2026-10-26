@@ -49,16 +49,42 @@ describe('공통 에러 페이지', () => {
     expect(errorStatus('<script>')).toBe(500)
   })
 
-  it('에러 페이지에서는 인증 갱신이나 API를 요청하지 않는다', async () => {
-    const session = { ensure: vi.fn<() => Promise<void>>() } as unknown as ReturnType<
-      typeof createSession
-    >
-    expect(await checkAccess(session, { name: 'error', meta: { publicError: true } })).toBe(true)
-    expect(session.ensure).not.toHaveBeenCalled()
+  it('오류 화면도 로그인하지 않았으면 로그인 화면으로 보낸다', async () => {
+    const session = createSession('https://localhost:8082')
+    session.initialized.value = true
+    const target = { name: 'error', meta: { requiresAuth: true, errorPage: true } }
+    expect(await checkAccess(session, target)).toMatchObject({ name: 'auth' })
+    session.info.value = {
+      memberId: '1',
+      name: '테스트',
+      email: 'test@example.invalid',
+      roles: ['DEVELOPER'],
+      expiresAt: Date.now() + 900000,
+    }
+    const ensure = vi.spyOn(globalThis, 'fetch')
+    expect(await checkAccess(session, target)).toBe(true)
+    expect(ensure).not.toHaveBeenCalled()
+    session.dispose()
   })
 
-  it('실제 403·404 경로를 인증 없이 열 수 있다', async () => {
+  it('실제 403·404 경로는 로그인 전에는 로그인 화면, 로그인 뒤에는 오류 화면을 연다', async () => {
     const router = (await import('@/router')).default
+    const { getSession } = await import('@/auth/runtime')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
+    for (const path of ['/errors/403', '/this-page-does-not-exist']) {
+      await router.push(path)
+      await router.isReady()
+      expect(router.currentRoute.value.name).toBe('auth')
+    }
+    const session = getSession()
+    session.info.value = {
+      memberId: '1',
+      name: '테스트',
+      email: 'test@example.invalid',
+      roles: ['DEVELOPER'],
+      expiresAt: Date.now() + 900000,
+    }
+    session.initialized.value = true
     const api = vi
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('오류 화면은 API 없이 표시해야 합니다.'))

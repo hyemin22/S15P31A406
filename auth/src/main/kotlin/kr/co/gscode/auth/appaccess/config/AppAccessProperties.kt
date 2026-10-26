@@ -16,14 +16,20 @@ data class AppAccessProperties(
         require(baseDomain.length <= 220)
         require(baseDomain.matches(Regex("[a-z0-9]+(?:[.-][a-z0-9]+)+")))
         val uri = URI(authOrigin)
-        require(uri.scheme == "https" && uri.host != null && uri.port == -1)
+        require(uri.scheme == "https" && uri.host != null)
         require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null && uri.rawPath.isNullOrEmpty())
-        require(authOrigin == "https://" + uri.host)
+        // 포트는 로컬의 호스트 인증 서버(https://localhost:8082)만 씁니다. 운영 인증 주소는 ALB 뒤라 포트가 없습니다.
+        val local = uri.host == "localhost"
+        require(authOrigin == "https://" + uri.host + (if (local && uri.port != -1) ":" + uri.port else ""))
         // 브라우저 세션은 꺼져 있어도 authHost를 쓰므로 형식은 늘 검사하고, 주소 일치는 앱 접근 인증을 켤 때만 요구합니다.
-        require(!enabled || uri.host == "auth." + baseDomain)
+        // 로컬(기본 도메인이 .localhost)은 SAML ACS가 등록된 호스트 인증 서버를 그대로 중앙 인증 주소로 씁니다(S15P31A406-253).
+        require(!enabled || uri.host == "auth." + baseDomain || (local && baseDomain.endsWith(".localhost")))
     }
 
     val authHost: String get() = URI(authOrigin).host
+
+    /** 중앙 로그인 경로가 받는 Host 헤더입니다. 로컬은 포트를 포함합니다(localhost:8082). */
+    val authAuthority: String get() = URI(authOrigin).rawAuthority
 }
 
 @Configuration
