@@ -234,7 +234,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-05 활용도
 
-`GET /api/v1/services/{projectId}/usage?range=30d` · 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`). `env`는 선택이고 생략하면 DEV·PROD 합산.
+`GET /api/v1/services/{projectId}/usage?range=30d` · 관리자, 승인자. 접속 기록 테이블(`app_daily_access`, 기능 명세 9.2.0)에서 계산. `range`는 `7d`·`30d`·`90d`(기본 `30d`)이고 오늘(KST)을 포함한 N일입니다. `env`는 선택이고 생략하면 DEV·PROD 합산(같은 날 두 환경에 접속한 사람은 한 명).
 
 ```json
 { "data": { "range": "30d", "env": null, "lastAccessedAt": "2026-10-18T18:03:27+09:00", "totalUsers": 133,
@@ -242,8 +242,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - 관리자·승인자의 접속은 빠집니다(`member.role`로 거름, 기능 명세 9.2.1). 일별 값은 조회할 때 계산합니다. `totalUsers`는 기간 안의 서로 다른 사용자 수로, 일별 `userCount`의 합이 아닙니다.
+- `days`는 기간의 모든 날을 오래된 순으로 담고, 접속이 없는 날은 `userCount: 0`입니다.
+- `lastAccessedAt`은 기간과 상관없이 남아 있는 접속 기록(최대 100일)에서 그 환경의 마지막 접속입니다. 기록이 없으면 `env`를 생략했을 때만 앱의 `last_accessed_at`(접속 반영 배치가 갱신)을 쓰고, 그것도 없으면 `null`입니다.
 - 방문(요청) 수는 저장하지 않으므로 `totalVisits`·`visitCount`는 없습니다(10/23 팀 결정).
-- 오류: 허용값 밖 400 `ERR-COMMON-01`.
+- 오류: 허용값 밖 400 `ERR-COMMON-01`, 현업자(담당자 포함) 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
 
 ### OPS-12 담당 현업자 변경
 
