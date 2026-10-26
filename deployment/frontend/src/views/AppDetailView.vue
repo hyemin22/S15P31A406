@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ArrowRightLeftIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
 import type { ProjectDetail } from '@/api/project'
@@ -7,11 +7,13 @@ import { APP_CATEGORY_LABELS, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
+import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
+import { APP_OWNER_VIEW_KEY } from '@/components/layout/appOwnerView'
 
 const props = defineProps<{
   projectId: number
@@ -34,6 +36,14 @@ const canEdit = computed(() => isOwner.value || info.value?.roles.includes('ADMI
 const editOpen = ref(false)
 const deleteOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
+
+// 왼쪽 메뉴에 제작자인지 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어로 둡니다.
+const setOwnerView = inject(APP_OWNER_VIEW_KEY, null)
+watch(
+  () => (project.value ? isOwner.value : notFound.value || loadError.value ? false : null),
+  (owner) => setOwnerView?.(owner),
+  { immediate: true },
+)
 
 async function load() {
   try {
@@ -109,7 +119,9 @@ onMounted(load)
             <dt class="text-muted-foreground">담당 현업자</dt>
             <dd>{{ project.owner.name }}</dd>
             <dt class="text-muted-foreground">서비스 주소</dt>
-            <dd class="break-all">{{ project.serviceUrl }}</dd>
+            <dd class="break-all">
+              <ExternalLink :href="project.serviceUrl" />
+            </dd>
             <dt class="text-muted-foreground">공개 범위</dt>
             <dd>사내 전체</dd>
             <dt class="text-muted-foreground">사용 데이터</dt>
@@ -125,9 +137,15 @@ onMounted(load)
         <SectionCard v-if="isOwner" title="내 앱 관리">
           <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2">
             <dt class="text-muted-foreground">확인용 주소</dt>
-            <dd class="break-all">{{ project.devServiceUrl }}</dd>
+            <dd class="break-all">
+              <ExternalLink :href="project.devServiceUrl" />
+            </dd>
             <dt class="text-muted-foreground">저장소</dt>
-            <dd class="break-all">{{ project.repoUrl ?? '연결 전' }}</dd>
+            <dd class="break-all">
+              <ExternalLink :href="project.repoWebUrl">{{
+                project.repoUrl ?? '연결 전'
+              }}</ExternalLink>
+            </dd>
           </dl>
           <div class="flex flex-wrap gap-2 border-t pt-4">
             <Button v-if="!project.repoUrl" as-child>

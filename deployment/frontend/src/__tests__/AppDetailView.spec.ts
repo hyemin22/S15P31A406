@@ -226,4 +226,42 @@ describe('AppDetailView', () => {
     const wrapper = await mountView(newer as unknown as ReturnType<typeof fetchFor>)
     expect(wrapper.find('a[href="/projects/3/publish"]').text()).toBe('공개 요청')
   })
+
+  it('서비스 주소 · 확인용 주소 · 저장소를 새 탭 링크로 보여 준다', async () => {
+    const wrapper = await mountView(fetchFor())
+
+    const links = [
+      ['https://sales-dashboard.gscode.co.kr', 'https://sales-dashboard.gscode.co.kr'],
+      ['https://sales-dashboard.dev.gscode.co.kr', 'https://sales-dashboard.dev.gscode.co.kr'],
+      ['https://gitlab.example.com/gscode/sales-dashboard', 'gscode/sales-dashboard'],
+    ]
+    for (const [href, text] of links) {
+      const link = wrapper.find(`dd a[href="${href}"]`)
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toBe('noopener noreferrer')
+      expect(link.text()).toContain(text)
+      expect(link.text()).toContain('새 탭에서 열림')
+    }
+  })
+
+  it('주소가 없거나 http · https 주소가 아니면 링크 없이 글자로 보여 준다', async () => {
+    const wrapper = await mountView(
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, {
+          data: {
+            ...PROJECT,
+            serviceUrl: 'javascript:alert(1)',
+            devServiceUrl: '',
+            repoUrl: null,
+            repoWebUrl: null,
+            repoCloneUrl: null,
+          },
+        }),
+      ),
+    )
+
+    expect(wrapper.findAll('dd a')).toHaveLength(0)
+    expect(wrapper.text()).toContain('javascript:alert(1)')
+    expect(wrapper.text()).toContain('연결 전')
+  })
 })
