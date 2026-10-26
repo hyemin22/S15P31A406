@@ -58,7 +58,8 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 
 ## 배포 계약
 
-- 앱 content HTTPRoute에 SecurityPolicy를 붙입니다. 정확한 두 GET 경로 `/_gscode/auth/start`, `/_gscode/auth/callback`만 별도 HTTPRoute로 인증 서버에 보냅니다.
+- 앱 content HTTPRoute에 SecurityPolicy를 붙입니다. 정확한 두 GET 경로 `/_gscode/auth/start`, `/_gscode/auth/callback`과 플랫폼 머리말의 `GET /_gscode/auth/session`, `POST /_gscode/auth/logout`만 별도 HTTPRoute로 인증 서버에 보냅니다([ADR 0024](0024-app-shell-iframe.md)). 머리말 경로는 인증 서버가 앱 요청과 같은 판정을 다시 하고, 플랫폼 JWT를 내주지 않습니다.
+- content HTTPRoute의 문서 이동 규칙(머리말)도 같은 SecurityPolicy를 거칩니다. 미인증 주소창 이동은 지금처럼 SSO로 가고, iframe 안 문서 요청(`Sec-Fetch-Dest: iframe`)은 미인증이면 401입니다.
 - auth 공개 HTTPRoute에는 인증·사용자·SAML 경로만 엽니다. `/internal/**`을 외부에 열지 않습니다. 외부 요청의 X-Forwarded-Host는 권한 조회에 사용하지 않습니다.
 - 앱과 auth Service는 ClusterIP로 두고 NetworkPolicy로 Envoy 외 직접 접근을 제한합니다. 정책 적용에는 NetworkPolicy 지원 CNI가 필요하며 기존 허용 정책이 합쳐지지 않는지 확인합니다.
 - ALB는 HTTP를 HTTPS로 이동시키고 원래 Host를 보존합니다. Gateway의 경로 정규화 설정과 인증 정책을 우회하는 별도 Ingress가 없어야 합니다.

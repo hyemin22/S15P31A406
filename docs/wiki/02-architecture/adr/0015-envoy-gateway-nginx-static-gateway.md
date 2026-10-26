@@ -51,6 +51,7 @@
   - Envoy Gateway의 `HTTPRouteFilter` `directResponse`는 쓰지 않았습니다. 확장 API(`v1alpha1`)에 기대야 하고, 화면에 폰트를 넣어 약 400KB인데 Envoy 직접 응답 본문의 기본 한도(`max_direct_response_body_size_bytes`, 4KB)를 넘습니다. 화면은 `deployment/frontend`의 오류 화면 생성기(`npm run build:error-pages`)가 `infra/k8s/platform/static-gateway/not-found.html`로 만들고, 플랫폼 홈 주소는 Nginx가 응답할 때 환경 값(`GSCODE_HOME_URL`)으로 넣습니다.
   - 뒤로 가기만 스크립트가 필요하므로 CSP는 `default-src 'none'`에 그 인라인 스크립트의 해시(`script-src 'sha256-…'`)만 더 엽니다. 스크립트가 없거나 이전 페이지가 없으면 버튼이 링크대로 플랫폼 홈으로 갑니다.
   - ConfigMap이 클라이언트 적용의 어노테이션 한도(256KiB)보다 커서 Argo CD가 이 ConfigMap만 서버 측 적용(`ServerSideApply=true`)으로 반영합니다.
+- 앱 주소의 브라우저 문서 이동(`Sec-Fetch-Dest: document`)과 `/_gscode/shell/`은 앱 HTTPRoute의 규칙이 Nginx 정적 게이트웨이의 8082 포트(플랫폼 머리말)로 보내고, 앱은 머리말 안의 iframe으로 같은 주소에서 엽니다([ADR 0024](0024-app-shell-iframe.md), S15P31A406-250).
 - 인증 서버가 응답하지 않으면 요청을 거부합니다. 인증 서버는 pod 2개 이상으로 띄웁니다.
 - 플랫폼 주소(`gscode.co.kr`, `admin.gscode.co.kr`, `auth.gscode.co.kr`)도 같은 Envoy Gateway를 지나지만 외부 인증을 붙이지 않습니다. 플랫폼은 지금처럼 플랫폼 JWT로 인증합니다.
 
@@ -62,6 +63,7 @@
 - S3가 403·404를 주면 `index.html`을 200으로 돌려줘 SPA 경로를 처리합니다.
 - 해시가 붙은 `assets/`는 오래 캐시하고, `index.html`은 캐시하지 않습니다. S3로 보내는 요청에서 쿠키와 `Authorization` 헤더를 빼고, 응답에서 `x-amz-*` 헤더를 지웁니다.
 - 게이트웨이 Service는 클러스터 안에서만 접근할 수 있게 하고, NetworkPolicy로 Envoy Gateway에서 오는 요청만 받습니다.
+- 8082 포트는 앱 주소의 플랫폼 머리말입니다. 배포 포털 이미지의 `/_gscode/shell/`을 `APP_SHELL_ORIGIN`에서 프록시하고, 닿지 않으면 머리말 없이 앱만 띄우는 최소 화면을 줍니다([ADR 0024](0024-app-shell-iframe.md)).
 
 ### S3
 

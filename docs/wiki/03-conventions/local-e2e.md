@@ -24,7 +24,7 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   ├ harbor                 localhost:18084    ECR 대신. 프로젝트 apps(공개), 로봇 계정 robot-gscode
   ├ argo-cd                localhost:18085    배포 정의 저장소를 클러스터에 반영
   ├ envoy-gateway          localhost:80       모든 앱 요청의 입구. <도메인>.gscode.localhost, <도메인>.dev.gscode.localhost
-  └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공
+  └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공, 앱 주소의 플랫폼 머리말(호스트 5176 프록시)
 
 호스트에서 실행
   ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
@@ -32,7 +32,8 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   ├ ops BE          http://localhost:8081    JWT 검증
   ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백
   ├ ops FE          https://localhost:5174   운영 관리 (/api → 8081)
-  └ 임시 로그인 페이지  https://localhost:5175   선택. 프론트 없이 API만 확인할 때 (tools/local-login)
+  ├ 임시 로그인 페이지  https://localhost:5175   선택. 프론트 없이 API만 확인할 때 (tools/local-login)
+  └ 앱 머리말        http://127.0.0.1:5176    선택. 앱 주소의 플랫폼 머리말(deployment/frontend의 npm run dev:app-shell, 3-1절)
 ```
 
 - 호스트 포트를 15432, 16379로 둔 것은 모듈별 개발용 compose(5432, 6379)와 동시에 띄울 수 있게 하기 위해서입니다.
@@ -175,6 +176,9 @@ docker compose up -d --build
 - **주소 이름**: `*.localhost`는 브라우저와 curl이 자동으로 127.0.0.1로 보내므로 hosts 파일을 고치지 않습니다. Harbor의 토큰 발급 주소(`externalURL`)는 컨테이너·노드·pod가 모두 같은 이름으로 닿아야 해서 `host.docker.internal`을 씁니다. 호스트에서 `host.docker.internal:18084`는 닿지 않으므로(호스트의 랜 IP로 풀림) 이미지를 올릴 때는 컨테이너 안에서 실행합니다.
 - **Gateway가 받는 경로**: `gscode.co.kr/managed: "true"` 라벨이 있는 Namespace의 HTTPRoute만 받습니다. 정적 앱의 HTTPRoute가 `gscode-gateway`의 `static-gateway` Service를 가리키려면 그 Namespace에 ReferenceGrant가 필요합니다.
 - **인증 서버 확인**: Envoy Gateway의 외부 인증은 인증 서버의 앱 접근 판정 API(S15P31A406-146)가 생길 때까지 붙이지 않습니다. 지금은 로그인 없이 앱 주소에 들어갈 수 있습니다.
+- **플랫폼 머리말**([ADR 0024](../02-architecture/adr/0024-app-shell-iframe.md)): 브라우저로 앱 주소를 열면 정적 게이트웨이가 머리말을 주고, 앱은 그 아래 같은 주소의 iframe으로 뜹니다. 머리말 파일은 호스트의 개발 서버에서 읽으므로 `deployment/frontend`에서 `npm run dev:app-shell`(`http://127.0.0.1:5176`, 포트 고정)을 띄웁니다. 띄우지 않으면 머리말 없이 앱만 보입니다. 로컬은 외부 인증이 없어 `/_gscode/auth/session`이 앱으로 가므로 머리말의 사용자 영역·앱 이름이 숨겨지고 탭 제목은 `GSCode`입니다. 머리말을 고친 뒤에는 앱 주소를 새로고침합니다(자동 갱신 없음).
+  - 배포 정의 저장소의 `charts/gscode-routing`에 머리말 규칙이 반영되어 있어야 합니다. 내 `e2e/<사용자>` 브랜치에 `master`를 병합합니다. 정적 게이트웨이의 8082 포트는 `gscode-platform`이 `PLATFORM_REPO_BRANCH`에서 반영합니다.
+  - curl은 `Sec-Fetch-*` 헤더를 보내지 않아 지금처럼 앱 응답을 받습니다. 머리말을 curl로 보려면 `-H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate'`를 붙입니다.
 
 | 확인 | 기대 |
 | --- | --- |
@@ -183,6 +187,7 @@ docker compose up -d --build
 | `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
 | `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소). 브라우저로 열면 GSCode 404 안내 화면(플랫폼 소개, 「이전 페이지로」, 「플랫폼 홈으로」 `https://localhost:5173/`)이 보임. 배포 전 앱의 공개·확인용 주소도 같음 |
 | `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
+| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | `<title>GSCode` (배포한 앱의 머리말 문서). 헤더 없이 요청하면 앱 응답. 브라우저로 열면 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘 |
 
 ### 실제 파이프라인으로 개발 배포부터 승격까지
 
@@ -327,6 +332,9 @@ cd ops/frontend; npm ci; npm run dev:https
 
 # 임시 로그인 페이지 (선택, https://localhost:5175)
 cd tools/local-login; npm ci; npm run dev
+
+# 앱 주소의 플랫폼 머리말 (선택, http://127.0.0.1:5176, 3-1절 로컬 Kubernetes에서 앱을 볼 때)
+cd deployment/frontend; npm run dev:app-shell
 ```
 
 - `[.properties]`는 확장자가 없는 `.env`를 Java properties로 읽으라는 표시입니다. PowerShell에서는 `$cfg[...]`가 배열 색인으로 해석되지 않도록 `${cfg}`로 씁니다.
@@ -468,7 +476,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 서버는 창을 닫거나 `Ctrl+C`로 끕니다. 백그라운드로 띄웠다면 포트를 쓰는 프로세스를 끝냅니다(Git Bash).
 
 ```sh
-for p in 8082 8080 8081 5173 5174 5175; do
+for p in 8082 8080 8081 5173 5174 5175 5176; do
   pid=$(netstat -ano | grep LISTENING | grep ":$p " | awk '{print $5}' | head -1)
   [ -n "$pid" ] && taskkill //PID $pid //F //T
 done
