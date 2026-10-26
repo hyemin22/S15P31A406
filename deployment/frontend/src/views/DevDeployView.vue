@@ -39,6 +39,19 @@ const copied = ref(false)
 
 const canSubmit = computed(() => gitRef.value !== '' && !submitting.value)
 
+/** 위치 표시. 이 화면은 앱 제작자만 쓰므로 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
+const breadcrumbs = computed(() => [
+  { label: '대시보드', to: { name: 'dashboard' } },
+  ...(project.value
+    ? [
+        {
+          label: project.value.name,
+          to: { name: 'app-detail', params: { projectId: props.projectId } },
+        },
+      ]
+    : []),
+])
+
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback
 }
@@ -100,7 +113,7 @@ onMounted(load)
 
 <template>
   <template v-if="project">
-    <PageHeader title="확인용 배포">
+    <PageHeader title="확인용 배포" :breadcrumbs="breadcrumbs">
       <template #description>
         <p class="text-caption text-muted-foreground">
           고른 브랜치를 검사·빌드해 확인용 주소에 올립니다.
@@ -198,12 +211,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" />
+    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="확인용 배포" />
+    <PageHeader title="확인용 배포" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>

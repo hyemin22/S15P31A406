@@ -20,6 +20,11 @@ export const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
   ETC: '기타',
 }
 
+/** 버튼 문구에 쓰는 앱 이름. 화면만 있는 앱은 대시보드, 서버가 있는 앱은 웹앱이라 부릅니다. */
+export function appKindLabel(type: AppType): string {
+  return type === 'FE_BE' || type === 'FE_BE_DB' ? '웹앱' : '대시보드'
+}
+
 /** 프로젝트에 등록한 데이터 소스. 운영 데이터 접근 권한을 받기 전이면 grantedAt이 null입니다. */
 export interface ProjectDataSource extends PublishRequestDataSource {
   grantedAt: string | null
@@ -115,6 +120,7 @@ export interface DashboardProject {
   projectId: number
   name: string
   domain: string
+  type: AppType
   category: AppCategory
   status: AppStatus
   stage: AppStage
