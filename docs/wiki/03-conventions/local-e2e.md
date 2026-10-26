@@ -9,7 +9,7 @@
 | 파이프라인 | **로컬 Jenkins**의 표준 파이프라인(PC의 Docker로 실제 검사·빌드·테스트, 이미지 저장소는 비워 두면 올리지 않음)과 실제 웹훅(HOOK-01) |
 | 화면 | **배포 프론트**의 SSO 로그인(S15P31A406-30)으로 화면을 확인하고, 화면이 없는 API는 **Swagger UI**로 호출. 운영 프론트는 로그인 연결 전이라 화면만 확인 |
 | 배포 실행 환경 | **Docker Desktop Kubernetes**(EKS 대신), **Harbor**(ECR 대신), **SeaweedFS**(S3 대신), Argo CD, Envoy Gateway, Nginx 정적 게이트웨이. [3-1절](#3-1-로컬-kubernetes-배포-실행-환경)로 따로 준비합니다. 플랫폼이 배포 정의 저장소에 커밋하는 기능은 S15P31A406-147에서 만드는 중입니다 |
-| 제외 | ALB(TLS 종료), 사측 Azure 테넌트, Envoy Gateway의 인증 서버 확인(S15P31A406-146 전까지 끔) |
+| 제외 | ALB(TLS 종료, 로컬은 Gateway의 HTTPS 443 리스너가 대신), 사측 Azure 테넌트 |
 
 ## 구성
 
@@ -23,7 +23,7 @@ compose.yml (저장소 루트)
 Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   ├ harbor                 localhost:18084    ECR 대신. 프로젝트 apps(공개), 로봇 계정 robot-gscode
   ├ argo-cd                localhost:18085    배포 정의 저장소를 클러스터에 반영
-  ├ envoy-gateway          localhost:80       모든 앱 요청의 입구. <도메인>.gscode.localhost, <도메인>.dev.gscode.localhost
+  ├ envoy-gateway          localhost:80, 443  모든 앱 요청의 입구. <도메인>.gscode.localhost, <도메인>.dev.gscode.localhost (HTTPS는 mkcert)
   └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공, 앱 주소의 플랫폼 머리말(호스트 5176 프록시)
 
 호스트에서 실행
@@ -105,6 +105,9 @@ VITE_AUTH_BASE_URL=https://localhost:8082
 
 # ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
 OPS_API_TARGET=http://localhost:8081
+# 로그인 확인(S15P31A406-253). 로그인하지 않았으면 배포 포털 로그인으로 보냅니다
+VITE_AUTH_BASE_URL=https://localhost:8082
+VITE_PORTAL_URL=https://localhost:5173
 ```
 
 인증 서버 단독 개발용 `.env.azure.local.properties`([인증 개발 가이드](auth-sso-development.md#개인별-설정-파일로-실행))는 이 환경에서 쓰지 않습니다.
@@ -137,7 +140,7 @@ docker compose up -d --build
 | Amazon EKS | Docker Desktop Kubernetes (컨텍스트 `docker-desktop`) | |
 | Amazon ECR | Harbor (클러스터 안) | 화면 `http://localhost:18084`, 컨테이너·노드·pod는 `host.docker.internal:18084` |
 | Amazon S3 | SeaweedFS (루트 compose) | 호스트 `http://127.0.0.1:18333`, 컨테이너·pod는 `http://host.docker.internal:18333` |
-| ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80번 포트로 열림) | `http://<도메인>.gscode.localhost`, `http://<도메인>.dev.gscode.localhost` |
+| ALB + Envoy Gateway | Envoy Gateway (LoadBalancer가 호스트 80·443번 포트로 열림, 443은 mkcert 인증서) | `https://<도메인>.gscode.localhost`, `https://<도메인>.dev.gscode.localhost` |
 | Argo CD | Argo CD | `http://localhost:18085` |
 
 1. Docker Desktop 설정에서 Kubernetes를 켭니다. 메모리는 Docker Desktop에 8GB 이상을 줍니다(Harbor·Argo CD가 약 2GB를 씁니다).
@@ -175,8 +178,39 @@ docker compose up -d --build
 
 - **주소 이름**: `*.localhost`는 브라우저와 curl이 자동으로 127.0.0.1로 보내므로 hosts 파일을 고치지 않습니다. Harbor의 토큰 발급 주소(`externalURL`)는 컨테이너·노드·pod가 모두 같은 이름으로 닿아야 해서 `host.docker.internal`을 씁니다. 호스트에서 `host.docker.internal:18084`는 닿지 않으므로(호스트의 랜 IP로 풀림) 이미지를 올릴 때는 컨테이너 안에서 실행합니다.
 - **Gateway가 받는 경로**: `gscode.co.kr/managed: "true"` 라벨이 있는 Namespace의 HTTPRoute만 받습니다. 정적 앱의 HTTPRoute가 `gscode-gateway`의 `static-gateway` Service를 가리키려면 그 Namespace에 ReferenceGrant가 필요합니다.
-- **인증 서버 확인**: Envoy Gateway의 외부 인증은 인증 서버의 앱 접근 판정 API(S15P31A406-146)가 생길 때까지 붙이지 않습니다. 지금은 로그인 없이 앱 주소에 들어갈 수 있습니다.
-- **플랫폼 머리말**([ADR 0024](../02-architecture/adr/0024-app-shell-iframe.md)): 브라우저로 앱 주소를 열면 정적 게이트웨이가 머리말을 주고, 앱은 그 아래 같은 주소의 iframe으로 뜹니다. 머리말 파일은 호스트의 개발 서버에서 읽으므로 `deployment/frontend`에서 `npm run dev:app-shell`(`http://127.0.0.1:5176`, 포트 고정)을 띄웁니다. 띄우지 않으면 머리말 없이 앱만 보입니다. 로컬은 외부 인증이 없어 `/_gscode/auth/session`이 앱으로 가므로 머리말의 사용자 영역·앱 이름이 숨겨지고 탭 제목은 `GSCode`입니다. 머리말을 고친 뒤에는 앱 주소를 새로고침합니다(자동 갱신 없음).
+- **앱 접근 인증(로그인 확인)**([ADR 0016](../02-architecture/adr/0016-app-host-authentication-envoy.md#로그인하지-않으면-무엇도-보여-주지-않음-s15p31a406-253), S15P31A406-253): 로그인하지 않으면 앱·없는 주소·플랫폼 화면 모두 로그인으로 갑니다. 운영과 같게 켜려면 한 번 아래를 준비합니다.
+  1. 앱 주소용 HTTPS 인증서를 mkcert로 만듭니다(파일은 `.local-certs/`에만 두고 커밋하지 않음). `mkcert -install`은 1절에서 이미 했습니다.
+
+     ```sh
+     mkcert -cert-file .local-certs/gscode-localhost.pem -key-file .local-certs/gscode-localhost-key.pem gscode.localhost "*.gscode.localhost" "*.dev.gscode.localhost"
+     ```
+
+  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 로컬의 중앙 인증 주소는 SAML ACS가 등록된 호스트 인증 서버 그대로입니다(`auth.gscode.localhost`를 쓰지 않음).
+
+     ```dotenv
+     AUTH_APP_ACCESS_ENABLED=true
+     SERVICE_BASE_DOMAIN=gscode.localhost
+     SERVICE_URL_SCHEME=https
+     AUTH_PUBLIC_ORIGIN=https://localhost:8082
+     ```
+
+  3. 운영 관리 프론트의 `ops/frontend/.env.https.local`에 로그인 확인 주소를 더합니다(2절).
+  4. `bash infra/k8s/local/bootstrap.sh`를 다시 실행합니다. Envoy Gateway의 Backend API를 켜고, 인증서 Secret(`gscode-local-tls`)과 mkcert 루트 CA ConfigMap(`gscode-local-ca`, 공개 인증서)을 `gscode-gateway`에 넣고, `.env`의 `AUTH_APP_ACCESS_ENABLED=true`를 보고 배포 정의 저장소의 외부 인증(`env.auth`, 인증 서버는 `gscode-gateway/auth` Backend → `host.docker.internal:8082`)을 켭니다. 로컬 Gateway의 HTTPS 443 리스너와 Backend는 `gscode-platform`이 `PLATFORM_REPO_BRANCH`에서 반영하므로 이 변경이 그 브랜치에 있어야 합니다.
+  5. 배포 정의 저장소의 `charts/gscode-routing`에 외부 인증 규칙(SecurityPolicy·로그인 HTTPRoute·ReferenceGrant)이 있어야 합니다. 내 `e2e/<사용자>` 브랜치에 `master`를 병합합니다.
+  6. 인증 서버(4절)를 다시 띄우고 배포 프론트·운영 프론트를 띄웁니다.
+
+  | 확인 (로그아웃한 브라우저) | 기대 |
+  | --- | --- |
+  | `https://<도메인>.dev.gscode.localhost/` (배포한 앱) | Microsoft 로그인 → 원래 주소로 돌아와 머리말 아래 앱이 보임. 머리말에 이름·역할·로그아웃 |
+  | 같은 앱의 확인용 주소를 다른 현업자(앱 소유자가 아님)로 | 로그인 뒤 403 안내 |
+  | `https://nothing.gscode.localhost/` (없는 주소) | `https://localhost:5173/errors/404`로 이동 → 로그인 화면. 로그인한 뒤 같은 주소는 404 안내 |
+  | 배포했다가 멈춘 앱 주소 | 로그인 화면. 로그인한 뒤 404 |
+  | `https://localhost:5173/아무-경로`, `https://localhost:5174/` | 로그인 화면(운영 관리는 포털 로그인으로 이동) |
+  | `curl -sk -o /dev/null -w '%{http_code}' https://<도메인>.dev.gscode.localhost/` | 401 (쿠키 없는 API 요청) |
+
+  - http(80)로 열어도 로그인은 https로 이동합니다. 앱 쿠키가 `Secure`라 로그인한 뒤에는 https 주소를 씁니다.
+  - 끄려면 `.env`에서 `AUTH_APP_ACCESS_ENABLED=false`로 바꾸고 인증 서버와 `bootstrap.sh`를 다시 실행합니다. 그러면 지금처럼 로그인 없이 앱 주소에 들어갈 수 있고 머리말의 사용자 영역이 숨겨집니다.
+- **플랫폼 머리말**([ADR 0024](../02-architecture/adr/0024-app-shell-iframe.md)): 브라우저로 앱 주소를 열면 정적 게이트웨이가 머리말을 주고, 앱은 그 아래 같은 주소의 iframe으로 뜹니다. 머리말 파일은 호스트의 개발 서버에서 읽으므로 `deployment/frontend`에서 `npm run dev:app-shell`(`http://127.0.0.1:5176`, 포트 고정)을 띄웁니다. 띄우지 않으면 머리말 없이 앱만 보입니다. 앱 접근 인증을 켜면(위) `/_gscode/auth/session`이 인증 서버로 가서 운영처럼 이름·역할·로그아웃이 보입니다. 끈 상태에서는 그 경로가 앱으로 가므로 사용자 영역·앱 이름이 숨겨지고 탭 제목은 `GSCode`입니다. 머리말을 고친 뒤에는 앱 주소를 새로고침합니다(자동 갱신 없음).
   - 배포 정의 저장소의 `charts/gscode-routing`에 머리말 규칙이 반영되어 있어야 합니다. 내 `e2e/<사용자>` 브랜치에 `master`를 병합합니다. 정적 게이트웨이의 8082 포트는 `gscode-platform`이 `PLATFORM_REPO_BRANCH`에서 반영합니다.
   - curl은 `Sec-Fetch-*` 헤더를 보내지 않아 지금처럼 앱 응답을 받습니다. 머리말을 curl로 보려면 `-H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate'`를 붙입니다.
 
@@ -185,9 +219,9 @@ docker compose up -d --build
 | `curl -s -o /dev/null -w '%{http_code}' http://localhost:18084/api/v2.0/ping` | 200 |
 | `curl -s -o /dev/null -w '%{http_code}' http://localhost:18085/healthz` | 200 |
 | `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
-| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소). 브라우저로 열면 GSCode 404 안내 화면(플랫폼 소개, 「이전 페이지로」, 「플랫폼 홈으로」 `https://localhost:5173/`)이 보임. 배포 전 앱의 공개·확인용 주소도 같음 |
+| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소, GSCode 404 안내 화면). 브라우저로 열면 주소창 이동이라 `https://localhost:5173/errors/404`로 가고, 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내. 배포 전 앱의 공개·확인용 주소도 같음 |
 | `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
-| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | `<title>GSCode` (배포한 앱의 머리말 문서). 헤더 없이 요청하면 앱 응답. 브라우저로 열면 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘 |
+| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | 앱 접근 인증을 끈 상태: `<title>GSCode` (배포한 앱의 머리말 문서), 헤더 없이 요청하면 앱 응답. 켠 상태: 쿠키가 없으므로 302(`/_gscode/auth/start`로 이동). 브라우저로 열면 로그인 뒤 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘 |
 
 ### 실제 파이프라인으로 개발 배포부터 승격까지
 
@@ -218,8 +252,8 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 | 이관(`transfer_project`) | 이전 프로젝트 `DISPOSED`, 두 주소 404, 정적 파일 삭제, 저장소 이름만 새 도메인. 새 프로젝트로 다시 확인용 배포 성공 |
 | 삭제(`delete_project`) | `DISPOSED`, Application·pod·주소 정리, 정적 파일 0개, GitLab 저장소 삭제 예약 |
 
-- 프로젝트 상세·승인 화면의 `serviceUrl`, `devServiceUrl`을 로컬 주소로 받으려면 `.env`에 `SERVICE_BASE_DOMAIN=gscode.localhost`, `SERVICE_URL_SCHEME=http`를 넣고 배포 백엔드를 다시 띄웁니다(`.env.example` 참고). 없으면 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다.
-- 인증 서버도 `SERVICE_BASE_DOMAIN`을 읽습니다. 앱 접근 인증(`AUTH_APP_ACCESS_ENABLED=true`)을 켜면 `AUTH_PUBLIC_ORIGIN`이 `https://auth.<SERVICE_BASE_DOMAIN>`과 같아야 인증 서버가 뜹니다(`.env.example`은 `https://auth.gscode.localhost`).
+- 프로젝트 상세·승인 화면의 `serviceUrl`, `devServiceUrl`을 로컬 주소로 받으려면 `.env`에 `SERVICE_BASE_DOMAIN=gscode.localhost`, `SERVICE_URL_SCHEME=https`를 넣고 배포 백엔드를 다시 띄웁니다(`.env.example` 참고). 없으면 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다.
+- 인증 서버도 `SERVICE_BASE_DOMAIN`을 읽습니다. 앱 접근 인증(`AUTH_APP_ACCESS_ENABLED=true`)을 켜면 `AUTH_PUBLIC_ORIGIN`이 `https://auth.<SERVICE_BASE_DOMAIN>`이거나, 기본 도메인이 `.localhost`일 때 호스트 인증 서버 `https://localhost:<포트>`여야 인증 서버가 뜹니다(`.env.example`은 `https://localhost:8082`).
 - 개발 주소는 `<도메인>.dev.<기본 도메인>`입니다(ADR 0016). 배포 정의 저장소의 라우팅 차트가 예전 형식(`<도메인>-dev`)이면 개발 주소가 404이므로, 내 `e2e/<사용자>` 브랜치에 `master`를 병합했는지 확인합니다.
 - SeaweedFS는 앱을 지운 뒤에도 빈 디렉터리 항목(`PRE <앱>/`)을 남깁니다. `s3 ls --recursive`로 객체가 0개인지 봅니다.
 - 처음 빌드는 BuildKit 컨테이너 빌더(`gscode-insecure-registry`)와 빌드 도구 이미지를 받느라 더 걸립니다.
@@ -446,6 +480,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |
 | 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
+| 15 | 로그아웃 상태의 접근 | 로그아웃한 채 앱 주소, 없는 앱 주소, 포털의 없는 경로, 운영 프론트를 엶 | 모두 로그인 화면(404 안내도 보이지 않음). 앱 접근 인증을 켰을 때([3-1절](#3-1-로컬-kubernetes-배포-실행-환경)) |
 
 - 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 실패 시나리오는 Fork한 저장소를 고쳐 확인합니다(예: 실패하는 테스트를 넣으면 Test 단계에서 실패). 방법은 [Jenkins README](../../../infra/jenkins/README.md#로컬에서-확인하기)에 있습니다.
@@ -466,7 +501,12 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 파이프라인은 끝났는데 이미지가 기록되지 않음 | 웹훅 토큰 불일치, Jenkins가 호스트에 연결하지 못함 | `.env`의 `JENKINS_WEBHOOK_TOKEN`이 `${PLATFORM_WEBHOOK_TOKEN}`인지 확인, 배포 백엔드 로그의 `Jenkins 파이프라인 완료` 확인 |
 | 5432에 다른 Postgres가 뜸 | 배포·운영을 실행할 때 모듈 compose가 동작 | 실행 명령에 `--spring.docker.compose.enabled=false` 확인 |
 | 앱 pod가 `ImagePullBackOff`, 이벤트에 `registry-mirror:1273` | Kubernetes를 초기화해 노드의 Harbor 설정이 사라짐 | `bash infra/k8s/local/bootstrap.sh`를 다시 실행하고 `bash infra/k8s/local/check-harbor.sh`로 확인([자세히](local-k8s-harbor.md)) |
-| 앱 주소가 열리지 않음 | 80번 포트를 다른 프로그램이 씀, Envoy Gateway가 뜨지 않음 | `netstat -ano \| grep ':80 '` 확인, `kubectl --context docker-desktop -n envoy-gateway-system get pods` |
+| 앱 주소가 열리지 않음 | 80·443번 포트를 다른 프로그램이 씀, Envoy Gateway가 뜨지 않음 | `netstat -ano \| grep -E ':(80\|443) '` 확인, `kubectl --context docker-desktop -n envoy-gateway-system get pods` |
+| https 앱 주소가 인증서 오류이거나 연결이 거부됨 | `.local-certs/gscode-localhost*.pem`이 없거나 `bootstrap.sh`를 다시 실행하지 않음 | 3-1절의 mkcert 명령으로 만들고 `bootstrap.sh` 다시 실행. `kubectl --context docker-desktop -n gscode-gateway get secret gscode-local-tls` |
+| 앱 주소가 모두 503 | Envoy가 호스트의 인증 서버에 닿지 않음(인증 서버가 꺼짐, mkcert 루트 CA ConfigMap 없음, Backend API 꺼짐) | 인증 서버(8082)를 띄우고 `bootstrap.sh` 다시 실행. `kubectl --context docker-desktop -n gscode-gateway get backend auth -o yaml`의 상태 |
+| 앱 주소가 모두 404·403(로그인 전에도) | 인증 서버를 `AUTH_APP_ACCESS_ENABLED=true` 없이 띄움 | `.env` 확인 후 인증 서버를 다시 띄움 |
+| 로그인 후 중앙 인증 화면에서 404 | 앱이 배포되지 않았거나 멈춤 | 정상. 로그인한 사람에게만 404를 보여 줌 |
+| 운영 프론트가 계속 포털 로그인으로 감 | `ops/frontend/.env.https.local`의 주소가 틀림, 인증 서버의 `AUTH_ALLOWED_ORIGINS`에 5174 없음 | 2절의 값 확인, 인증 서버 다시 띄움 |
 | `*.gscode.localhost`를 찾지 못함 | 오래된 브라우저·도구가 `*.localhost`를 풀지 못함 | `curl -H 'Host: <도메인>.dev.gscode.localhost' http://localhost/`처럼 Host 헤더로 확인 |
 | 커밋했는데 앱 주소가 404 | Argo CD가 아직 저장소를 다시 읽지 않음, 루트 Application이 다른 브랜치를 봄 | 1분 기다리거나 Argo CD 화면에서 Refresh. `.env`의 `DEPLOY_REPO_BRANCH`와 `kubectl --context docker-desktop -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.targetRevision}'` 비교 |
 | 루트 Application이 `Unknown`, `repository not found` | Deploy Token이 없거나 만료됨 | 새 Deploy Token을 `.env`에 넣고 `bootstrap.sh` 다시 실행 |

@@ -2,7 +2,7 @@
 
 - 상태: 제안 (구현 포함, 공유 인프라 적용 전 팀 검토)
 - 날짜: 2026-10-21
-- 관련: S15P31A406-146, S15P31A406-147, ADR 0007·0008·0011
+- 관련: S15P31A406-146, S15P31A406-147, S15P31A406-253, ADR 0007·0008·0011
 
 ## 배경
 
@@ -36,7 +36,7 @@ ACM 인증서에는 기본 도메인·`*.{baseDomain}`과 함께 `*.dev.{baseDom
 
 GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 매핑해 OPTIONS의 MVC 자동 200 응답을 막고 동일한 인증·쿠키/헤더 정리를 수행합니다.
 미인증 문서 GET 이동만 SSO로 보냅니다. API·POST 등은 401로 종료하며 변경 요청을 자동 재전송하지 않습니다.
-인증 후 권한이 없으면 403 안내, 사용할 수 없는 앱은 404, 저장소 장애는 503입니다.
+로그인을 먼저 확인하고, 인증 후 사용할 수 없는 앱은 404, 권한이 없으면 403 안내, 저장소 장애는 503입니다(아래 253번 절).
 쿠키를 사용하는 변경 요청에는 앱과 일치하는 Origin을 요구하고, 다른 Origin이 있는 조회 요청도 거절합니다.
 
 ## 서비스 토큰 예외 (173번)
@@ -65,6 +65,26 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 - ALB는 HTTP를 HTTPS로 이동시키고 원래 Host를 보존합니다. Gateway의 경로 정규화 설정과 인증 정책을 우회하는 별도 Ingress가 없어야 합니다.
 - 기존 SAML HttpSession은 인증 서버 인스턴스에 보관됩니다. 다중 replica에서는 SAML 시작과 ACS를 같은 인스턴스로 보내는 세션 고정이 필요합니다. 서버 재시작 시 진행 중인 SAML은 새로 시작합니다.
 - 차트·정책은 저장소에 작성하며 실제 설치·적용은 사람이 확인한 뒤 수행합니다. 앱 산출물 배포·Argo CD 연동 자체는 147번에서 구현한 배포 정의 저장소를 사용합니다. 별도 배포 정의 저장소의 `gscode-routing` 차트도 개발 호스트 `{domain}.dev.{baseDomain}`과 본 외부 인증 정책을 적용해야 하며, 이 저장소의 차트는 그 계약을 검증하는 기준입니다.
+
+## 로그인하지 않으면 무엇도 보여 주지 않음 (S15P31A406-253)
+
+로그아웃한 상태에서는 어떤 앱·대시보드·플랫폼 화면도, 404 안내조차 보이면 안 된다는 요구에 맞춰 판정 순서와 배포 범위를 바꿨습니다.
+
+- **판정 순서**: 브라우저 요청은 로그인 → 배포 상태 → 권한 순서입니다. 이전에는 배포 상태를 먼저 봐서 로그아웃한 사람도 없는 앱·멈춘 앱 주소에서 404를 봤습니다. 이제 앱 주소 형식(`policy.address`)만 맞으면 로그인 시작(`/_gscode/auth/start`)과 중앙 로그인 연결이 배포 상태를 보지 않고, 로그인한 뒤에 404·403을 보여 줍니다(중앙 인증 호스트에서, 지금의 403과 같은 위치). 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 모두 통과해야 발급합니다. 서비스 토큰은 배포 확인이 먼저입니다(위 173번 절).
+- **없는 주소**: 앱 HTTPRoute가 없는 주소의 브라우저 주소창 이동(`GET` + `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`)은 호스트 없는 `not-found` HTTPRoute가 표준 `RequestRedirect`(302)로 플랫폼 포털의 `/errors/404`에 보냅니다. 포털의 오류 화면은 로그인 필수라 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내가 보입니다. 그 밖의 요청은 정적 게이트웨이의 404 안내 그대로입니다([ADR 0015](0015-envoy-gateway-nginx-static-gateway.md)). 주소창은 포털 주소로 바뀝니다. 원래 주소에서 로그인시키려면 아무 호스트에나 앱 쿠키를 발급해야 해서 고르지 않았습니다.
+- **플랫폼 화면**: 배포 포털의 `/errors/:status`와 알 수 없는 경로도 로그인 필수입니다. 운영 관리는 로그인 연동이 없었는데, 화면을 열 때마다 이 ADR의 `POST /api/v1/auth/browser-token`으로 액세스 JWT를 받아 API에 붙이고, 로그인하지 않았으면 배포 포털의 `/login`으로 보냅니다.
+- **인증 서버 주소의 `/internal`**: 운영 platform-apps의 auth HTTPRoute가 `/` 전체를 열고 있었습니다. `/internal`은 정적 게이트웨이의 404 안내로 보내 위 "배포 계약"대로 바깥에서 닿지 않게 했습니다. Envoy Gateway가 경로를 정규화(점 세그먼트·퍼센트 인코딩·겹친 슬래시)한 뒤 고르므로 인코딩한 경로로도 닿지 않습니다.
+- **운영(EKS)**: 인증 서버를 `AUTH_APP_ACCESS_ENABLED=true`로 띄우고, 루트 Application의 `env.auth`(Service `gscode/auth:8082`)로 배포 정의 저장소의 외부 인증을 켭니다. 배포 정의 저장소 `charts/gscode-routing`은 이 저장소의 기준 차트(`infra/helm/app-access`)와 같은 SecurityPolicy·로그인 HTTPRoute·ReferenceGrant를 만들도록 고쳐야 합니다. 인증 장애 503의 공통 화면(BackendTrafficPolicy)은 차트마다 약 440KB의 HTML을 넣어야 해서 이번에는 옮기지 않았습니다.
+
+### 로컬에서 운영과 같게 켜기
+
+| 운영 | 로컬 | 이유 |
+| --- | --- | --- |
+| ALB가 TLS를 끝냄 | 로컬 Gateway에만 HTTPS 443 리스너(mkcert 인증서 `*.gscode.localhost`, `*.dev.gscode.localhost`) | 인증 서버가 앱 주소를 `https://`로 만들고(리다이렉트·Origin 검사) `__Host-`·`Secure` 쿠키를 씁니다. 인증 서버에 로컬 전용 http 분기를 두지 않습니다 |
+| 중앙 인증 `https://auth.gscode.co.kr` | 호스트 인증 서버 `https://localhost:8082` 그대로 | SAML ACS가 그 주소로 등록되어 있습니다. 기본 도메인이 `.localhost`일 때만 포트가 있는 `https://localhost:<포트>`를 허용하고, 중앙 로그인 연결은 Host를 포트까지 비교합니다 |
+| 인증 서버 Service `gscode/auth:8082` | Envoy Gateway Backend `gscode-gateway/auth` → `host.docker.internal:8082`(TLS, SNI `localhost`, mkcert 루트 CA로 확인) | 인증 서버가 클러스터 밖에 있습니다. Backend API는 로컬 Envoy Gateway 설치 값으로만 켭니다 |
+
+검증: 인증 서버 통합 테스트(로그인 먼저, 없는 앱·멈춘 앱, 로컬 중앙 주소), `infra/k8s/platform/tests/not-found.test.mjs`(Envoy 1.39.1 컨테이너로 주소창 이동 302·그 밖의 요청 404·`/internal` 차단), 포털·운영 관리 단위 테스트, `egctl x translate`(1.9.2)로 로컬 오버레이와 라우팅 차트의 Accepted·ResolvedRefs와 xDS(리다이렉트, 외부 인증 클러스터의 TLS)를 확인했습니다. 실제 클러스터의 SSO 왕복은 적용할 때 확인합니다.
 
 ## 앱·회원 권한 Redis 캐시 (146번)
 

@@ -51,7 +51,7 @@ node --test infra/helm/app-access/tests/verify.mjs
 ## 적용 전 확인
 
 - Gateway·HTTPRoute의 Accepted/ResolvedRefs 및 SecurityPolicy의 Accepted 상태를 확인합니다.
-- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다.
+- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다. 중지·미배포 앱 주소도 로그인하지 않았으면 먼저 로그인으로 가고, 로그인한 뒤에 404를 받아야 합니다(S15P31A406-253).
 - 소유자·승인자·관리자·다른 현업자 및 중지·미배포 앱의 개발·공개 주소를 각각 확인합니다.
 - Envoy가 쿠키·Authorization을 인증 서버에만 전달하고 앱에는 정리한 Cookie와 검증한 회원 ID만 전달하는지 확인합니다.
 - DB·Redis 또는 인증 서버를 사용할 수 없을 때 우회하지 않고 5xx가 나오는지 확인합니다.

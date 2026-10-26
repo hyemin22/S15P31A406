@@ -13,7 +13,7 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | --- | --- | --- |
 | 레지스트리 | Harbor `host.docker.internal:18084` | ECR `<계정>.dkr.ecr.<리전>.amazonaws.com` |
 | 정적 앱 파일 | SeaweedFS(루트 compose) `gscode-static` | S3 `gscode-static-<계정>`, VPC 엔드포인트로만 읽음 |
-| 입구 | Envoy 프록시 LoadBalancer(호스트 80번) | ALB(ACM 인증서로 TLS 종료) → Envoy 프록시 |
+| 입구 | Envoy 프록시 LoadBalancer(호스트 80번, 443번은 mkcert 인증서로 TLS 종료) | ALB(ACM 인증서로 TLS 종료) → Envoy 프록시 |
 | 주소 | `*.gscode.localhost` | `*.gscode.co.kr` |
 | 배포 정의 브랜치 | `e2e/<사용자>` | `master` |
 | 앱 pod 위치 | 노드 하나 | 서비스 노드 그룹(`gscode.kr/zone=service`) |
@@ -28,8 +28,9 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | 사용자 앱(release, 주소) | Argo CD ApplicationSet이 배포 정의 저장소에서 | 배포 플랫폼이 커밋(사람이 고치지 않음) |
 
 - 환경마다 다른 값(운영의 S3 버킷 주소, ACM 인증서 ARN)은 Git에 두지 않고, `eks/bootstrap.sh`가 만드는 `gscode-platform` Application의 kustomize 패치로 넣습니다. 매니페스트에는 빈 값의 자리만 있습니다(`eks/static-gateway-env.yaml`, `eks/ingress.yaml`).
-- 맞는 HTTPRoute가 없는 주소(배포 전 앱, 등록되지 않은 주소)는 `platform/gateway.yaml`의 `not-found` HTTPRoute(호스트 없음)가 정적 게이트웨이 8081 포트로 보내 404 안내 화면을 받습니다. 화면(`platform/static-gateway/not-found.html`)은 `deployment/frontend`의 `npm run build:error-pages`가 만들고, 플랫폼 홈 링크는 `static-gateway-env`의 `GSCODE_HOME_URL`(로컬 `https://localhost:5173/`, 운영 `https://gscode.co.kr/`)입니다. 컨테이너 검증: `node --test infra/k8s/platform/tests/not-found.test.mjs`(Docker, kubectl 필요).
+- 맞는 HTTPRoute가 없는 주소(배포 전 앱, 등록되지 않은 주소)는 `platform/gateway.yaml`의 `not-found` HTTPRoute(호스트 없음)가 받습니다. 브라우저의 주소창 이동은 로그인이 필요한 플랫폼 포털의 `/errors/404`(운영 `https://gscode.co.kr`, 로컬 오버레이 `https://localhost:5173`)로 302 이동하고(S15P31A406-253), 그 밖의 요청은 정적 게이트웨이 8081 포트의 404 안내 화면을 받습니다. 화면(`platform/static-gateway/not-found.html`)은 `deployment/frontend`의 `npm run build:error-pages`가 만들고, 플랫폼 홈 링크는 `static-gateway-env`의 `GSCODE_HOME_URL`(로컬 `https://localhost:5173/`, 운영 `https://gscode.co.kr/`)입니다. 컨테이너 검증: `node --test infra/k8s/platform/tests/not-found.test.mjs`(Docker, kubectl 필요).
 - 앱 주소의 플랫폼 머리말([ADR 0024](../../docs/wiki/02-architecture/adr/0024-app-shell-iframe.md))은 정적 게이트웨이의 8082 포트가 줍니다. 앱 HTTPRoute(배포 정의 저장소 `charts/gscode-routing`)가 브라우저의 문서 이동과 `/_gscode/shell/`을 이 포트로 보내고, Nginx는 머리말 파일을 `static-gateway-env`의 `APP_SHELL_ORIGIN`(운영 배포 포털 Service, 로컬 `http://host.docker.internal:5176`)에서 프록시합니다. 배포 포털에 닿지 않으면 머리말 없이 앱만 띄우는 최소 화면을 줍니다. 컨테이너 검증: `node --test infra/k8s/platform/tests/app-shell.test.mjs`(Docker, kubectl, Helm 필요).
+- 앱 접근 인증([ADR 0016](../../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md)): 앱 HTTPRoute의 외부 인증은 배포 정의 저장소 `charts/gscode-routing`이 루트 Application의 `env.auth`로 붙입니다. 운영은 `eks/bootstrap.sh`가 인증 서버 Service(`gscode/auth:8082`)를 넣고, 로컬은 `local/bootstrap.sh`가 `.env`의 `AUTH_APP_ACCESS_ENABLED=true`일 때 호스트의 인증 서버를 가리키는 Envoy Gateway Backend(`local/auth-backend.yaml`)를 넣습니다. 로컬은 이를 위해 Envoy Gateway의 Backend API를 켜고, Gateway에 HTTPS 443 리스너(인증서 Secret `gscode-local-tls`)를 더하고, mkcert 루트 CA ConfigMap(`gscode-local-ca`)을 넣습니다. 운영 인증 서버 주소의 `/internal`은 platform-apps의 auth HTTPRoute가 정적 게이트웨이 8081의 404 안내로 보냅니다.
 - Nginx 정적 게이트웨이의 설정은 모든 정적 앱이 함께 쓰는 고정 설정입니다(`platform/static-gateway/default.conf.template`). 앱별 S3 경로는 HTTPRoute가 헤더로 넘기므로, 앱을 배포할 때 Nginx를 고치지 않습니다. 이미지 태그(`nginxinc/nginx-unprivileged`)는 고정했으므로 보안 패치가 나오면 올립니다.
 
 로컬은 [로컬 통합 테스트 3-1절](../../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)을 따릅니다. 아래는 운영 순서입니다.
@@ -62,7 +63,8 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | --- | --- |
 | `kubectl -n gscode-gateway get gateway gscode` | `PROGRAMMED` `True` |
 | `kubectl -n envoy-gateway-system get ingress gscode-gateway` | `ADDRESS`에 ALB 주소 |
-| `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (정적 게이트웨이의 404 안내 화면) |
+| `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (정적 게이트웨이의 404 안내 화면). 브라우저로 열면 `https://gscode.co.kr/errors/404`로 이동해 로그인하지 않았으면 로그인 화면 |
+| `curl -s -o /dev/null -w '%{http_code}' https://auth.gscode.co.kr/internal/v1/app-access/check` | 404 (인증 서버로 가지 않음) |
 | `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' https://<도메인>.gscode.co.kr/` | 로그인했으면 머리말 문서(`<title>GSCode`), 아니면 SSO 이동(302) |
 | `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
 

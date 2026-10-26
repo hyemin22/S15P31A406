@@ -180,7 +180,7 @@ flowchart LR
 
 1. 관리자는 `admin.gscode.co.kr`, 현업자는 `gscode.co.kr`(배포 플랫폼)와 `{앱}.gscode.co.kr`(배포한 앱)로 접속합니다.
 2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어옵니다. ALB는 TLS를 끝내고 모든 요청을 **Envoy Gateway**로 보내며, Envoy Gateway가 호스트 이름으로 대상 서비스를 고릅니다.
-3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다.
+3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다. 로그인하지 않은 사람에게는 없는 주소의 404 안내도, 플랫폼 화면도 보여 주지 않고 먼저 로그인으로 보냅니다(S15P31A406-253).
 4. 정적 앱(`STATIC_WEBSITE`)은 Nginx 정적 게이트웨이가 비공개 S3에서 파일을 가져와 제공합니다. FE+BE 앱은 Spring Boot가 프론트엔드까지 제공합니다.
 5. 앱 주소를 주소창으로 열면(새로고침, 앱 안의 top 링크 포함) 플랫폼 머리말(GSCode 로고, 사용자·역할, 로그아웃, 앱 이름 탭 제목, 공통 탭 아이콘)이 먼저 뜨고, 앱은 그 아래 같은 주소의 iframe으로 열립니다. Envoy Gateway가 브라우저의 `Sec-Fetch-Dest: document` 요청만 정적 게이트웨이의 머리말 포트로 보내고, iframe·정적 파일·API·헤더 없는 호출은 앱으로 보냅니다. 앱은 postMessage(`gscode:set-title`)로 탭 제목을 바꿀 수 있습니다([ADR 0024](adr/0024-app-shell-iframe.md)).
 
