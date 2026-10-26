@@ -28,7 +28,9 @@ helm template sales-dev infra/helm/app-access --namespace gscode-apps --set doma
 helm template sales-public infra/helm/app-access --namespace gscode-apps --set domain=sales --set backend.name=sales-release --set environment=public
 ```
 
-출력은 content HTTPRoute·로그인 GET HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+출력은 content HTTPRoute·로그인 HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+
+content HTTPRoute에는 플랫폼 머리말 규칙이 있습니다([ADR 0024](../../../docs/wiki/02-architecture/adr/0024-app-shell-iframe.md)). `GET` + `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`(브라우저의 문서 이동)와 `/_gscode/shell/`은 `shell`(정적 게이트웨이 8082)로, 나머지는 앱으로 갑니다. 앱 응답에는 `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`, `Vary: Sec-Fetch-Dest`가 붙습니다. 로그인 HTTPRoute는 `/_gscode/auth/start`·`callback`(GET)과 머리말의 `/_gscode/auth/session`(GET)·`/_gscode/auth/logout`(POST)만 인증 서버로 보냅니다. 앱 Namespace에서 `gscode-gateway`의 `static-gateway` Service를 가리키므로 ReferenceGrant가 필요합니다(`infra/kubernetes/app-access/reference-grant.yaml`). 배포 정의 저장소의 `charts/gscode-routing`도 같은 규칙을 씁니다. 라우팅 동작은 `node --test infra/k8s/platform/tests/app-shell.test.mjs`가 이 차트를 렌더링해 확인합니다.
 개발·공개 주소는 각각 별도 release로 생성합니다. content 대상만 바꾸어 승격하며 로그인 경로는 계속 auth를 가리킵니다.
 
 ## 인증 장애 화면과 컨테이너 검증
@@ -50,7 +52,7 @@ node --test infra/helm/app-access/tests/verify.mjs
 ## 적용 전 확인
 
 - Gateway·HTTPRoute의 Accepted/ResolvedRefs 및 SecurityPolicy의 Accepted 상태를 확인합니다.
-- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다.
+- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다. 중지·미배포 앱 주소도 로그인하지 않았으면 먼저 로그인으로 가고, 로그인한 뒤에 404를 받아야 합니다(S15P31A406-253).
 - 소유자·승인자·관리자·다른 현업자 및 중지·미배포 앱의 개발·공개 주소를 각각 확인합니다.
 - Envoy가 쿠키·Authorization을 인증 서버에만 전달하고 앱에는 정리한 Cookie와 검증한 회원 ID만 전달하는지 확인합니다.
 - DB·Redis 또는 인증 서버를 사용할 수 없을 때 우회하지 않고 5xx가 나오는지 확인합니다.

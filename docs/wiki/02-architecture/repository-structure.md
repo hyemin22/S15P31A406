@@ -19,7 +19,7 @@
 │   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
 │   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── deployment/               # 배포 플랫폼 — 추가됨
-│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173)
+│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173). 앱 주소의 플랫폼 머리말(src/app-shell, 포트 5176)
 │   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
 │   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨

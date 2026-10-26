@@ -1,6 +1,9 @@
 # 플랫폼 주소(ADR 0015): 같은 Gateway를 쓰되 외부 인증(앱 접근 인증)은 걸지 않습니다. 플랫폼은 자체 JWT로 인증합니다.
 # Gateway는 gscode.co.kr/managed=true 라벨이 있는 Namespace의 경로만 받습니다(Argo CD Application이 붙임).
+# 인증 서버의 /internal/**(앱 접근 판정 등)은 클러스터 안의 Envoy만 부릅니다. 바깥 주소에서는 정적 게이트웨이의 404 안내로 보냅니다(ADR 0016).
+# Envoy가 경로를 정규화(점 세그먼트, 퍼센트 인코딩, 겹친 슬래시)한 뒤 고르므로 인코딩한 경로로도 인증 서버에 닿지 않습니다.
 {{- $g := .Values.global }}
+{{- $notFound := dict "service" "static-gateway" "namespace" $g.gateway.namespace "port" 8081 }}
 {{- $routes := list
   (dict "name" "portal" "host" $g.hosts.portal "rules" (list
     (dict "path" "/api" "service" "deployment-backend" "port" 8080)
@@ -8,6 +11,7 @@
     (dict "path" "/.well-known" "service" "deployment-backend" "port" 8080)
     (dict "path" "/" "service" "deployment-frontend" "port" 8080)))
   (dict "name" "auth" "host" $g.hosts.auth "rules" (list
+    (merge (dict "path" "/internal") $notFound)
     (dict "path" "/" "service" "auth" "port" 8082)))
   (dict "name" "admin" "host" $g.hosts.admin "rules" (list
     (dict "path" "/api" "service" "ops-backend" "port" 8080)
@@ -29,6 +33,24 @@ spec:
   rules:
     {{- range .rules }}
     - matches: [{path: {type: PathPrefix, value: {{ .path | quote }}}}]
-      backendRefs: [{name: {{ .service }}, port: {{ .port }}}]
+      backendRefs: [{name: {{ .service }},{{ with .namespace }} namespace: {{ . }},{{ end }} port: {{ .port }}}]
     {{- end }}
 {{- end }}
+---
+# 위 auth 경로의 /internal 규칙이 Gateway Namespace의 정적 게이트웨이(404 안내, 8081)를 가리키도록 허용합니다.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: {{ .Release.Namespace }}-not-found
+  namespace: {{ $g.gateway.namespace }}
+  labels:
+    {{- include "platform-apps.labels" $ | nindent 4 }}
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: {{ .Release.Namespace }}
+  to:
+    - group: ''
+      kind: Service
+      name: {{ $notFound.service }}

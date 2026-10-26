@@ -291,6 +291,14 @@ spec:
           baseDomain: $BASE_DOMAIN
           nodeSelector:
             gscode.kr/zone: service
+          # 앱 접근 인증(ADR 0016): 앱 요청마다 플랫폼 앱 Namespace(gscode)의 인증 서버에 묻습니다.
+          # 인증 서버는 platform-apps 차트에서 AUTH_APP_ACCESS_ENABLED=true로 뜹니다(S15P31A406-253).
+          auth:
+            enabled: true
+            backendRef:
+              name: auth
+              namespace: gscode
+              port: 8082
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

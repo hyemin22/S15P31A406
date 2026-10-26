@@ -3,12 +3,23 @@ package kr.co.gscode.auth.appaccess.service
 import kr.co.gscode.auth.accesscache.service.AccessCacheService
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.instrumentation.AppInstrumentationTokens
+import kr.co.gscode.auth.session.repository.Member
 import kr.co.gscode.auth.session.service.SessionService
+import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.stereotype.Service
+
+/** 앱 주소의 플랫폼 머리말(ADR 0024)이 보여 줄 앱 이름·로그인 사용자·주소 종류(확인용 DEV, 공개 PROD)입니다. 토큰·회원 ID는 담지 않습니다. */
+data class AppShellProfile(
+    val appName: String,
+    val memberName: String,
+    val role: PlatformRole,
+    val environment: AppAccessEnvironment,
+)
 
 @Service
 class AppAccessService(
@@ -19,6 +30,7 @@ class AppAccessService(
     private val properties: AppAccessProperties,
     private val flows: AppLoginFlowRepository,
     private val instrumentation: AppInstrumentationTokens,
+    private val apps: AppAccessRepository,
 ) {
     fun deployed(host: String): AppAddress {
         val address = policy.address(host)
@@ -26,19 +38,18 @@ class AppAccessService(
         return address
     }
 
+    /**
+     * 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사용자는
+     * 앱이 없거나 멈췄어도 먼저 로그인으로 가고, 404·403은 로그인한 사용자만 봅니다.
+     */
     fun authorize(
         host: String,
         token: String?,
     ): AuthorizedAppAccess {
         val address = policy.address(host)
-        val app = deployedApp(address)
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
-        authorizeIdentity(address, app, identity)
-        return AuthorizedAppAccess(
-            app.appId,
-            if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD,
-            identity.memberId,
-        )
+        val (app, _) = authorizeIdentity(address, identity)
+        return AuthorizedAppAccess(app.appId, environment(address), identity.memberId)
     }
 
     fun authorizeService(
@@ -53,6 +64,27 @@ class AppAccessService(
         instrumentation.authorize(authorization, method, path, query)
     }
 
+    /** 앱 요청과 같은 판정(배포 상태·로그인 세션·권한)을 통과한 사용자만 이름과 역할을 받습니다. */
+    fun shell(
+        host: String,
+        token: String?,
+    ): AppShellProfile {
+        val address = policy.address(host)
+        val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
+        val (_, member) = authorizeIdentity(address, identity)
+        val names = apps.shellNames(address.domain, member.id) ?: throw AppAccessFailure(404)
+        return AppShellProfile(names.appName, names.memberName, member.role, environment(address))
+    }
+
+    /** 앱 주소의 쿠키가 가리키는 로그인 세션을 끝냅니다. 같은 세션의 플랫폼·다른 앱 쿠키도 다음 요청부터 거부됩니다. */
+    fun logout(
+        host: String,
+        token: String?,
+    ) {
+        policy.address(host)
+        sessions.logoutBrowser(token, host)
+    }
+
     fun central(token: String?): BrowserIdentity? =
         browsers.find(token, properties.authHost)?.takeIf { sessions.isActive(it.sessionId, it.memberId) }
 
@@ -62,9 +94,8 @@ class AppAccessService(
     ): String {
         val flow = flows.find(state)
         val address = policy.address(flow.host)
-        val app = deployedApp(address)
         val identity = browsers.find(token, properties.authHost) ?: throw AppAccessFailure(401)
-        authorizeIdentity(address, app, identity)
+        authorizeIdentity(address, identity)
         val code = flows.bind(state, identity)
         return "https://" + flow.host + "/_gscode/auth/callback?state=" + state + "&code=" + code
     }
@@ -77,19 +108,23 @@ class AppAccessService(
     ): Triple<String, BrowserIdentity, String> {
         val completion = flows.consume(state, code, verifier, host)
         val address = policy.address(host)
-        authorizeIdentity(address, deployedApp(address), completion.identity)
+        authorizeIdentity(address, completion.identity)
         return Triple(browsers.create(completion.identity), completion.identity, completion.flow.path)
     }
+
+    private fun environment(address: AppAddress) = if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD
 
     private fun deployedApp(address: AppAddress): AppAccess =
         (cache.app(address.domain) ?: throw AppAccessFailure(404)).also { policy.deployed(address, it) }
 
+    // 로그인 세션을 먼저 확인하고 그다음 앱의 배포 상태와 권한을 봅니다. 앱 쿠키는 이 판정을 모두 통과해야 발급합니다.
     private fun authorizeIdentity(
         address: AppAddress,
-        app: AppAccess,
         identity: BrowserIdentity,
-    ) {
+    ): Pair<AppAccess, Member> {
         val member = sessions.activeMember(identity.sessionId, identity.memberId) ?: throw AppAccessFailure(401)
+        val app = deployedApp(address)
         policy.authorize(address, app, member.id, member.role)
+        return app to member
     }
 }

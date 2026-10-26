@@ -197,6 +197,8 @@ ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorizati
 
 전환 시 중앙 브라우저 쿠키가 없는 기존 로그인은 재로그인이 필요합니다. DB 테이블·컬럼 변경은 없습니다. 앱 인증은 AUTH_APP_ACCESS_ENABLED=true와 Gateway 정책을 함께 적용해야 동작합니다.
 
+브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사람은 없는 앱·멈춘 앱 주소에서도 404 대신 로그인으로 가고, 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 통과해야 발급합니다. `AUTH_PUBLIC_ORIGIN`은 운영에서 `https://auth.<SERVICE_BASE_DOMAIN>`(포트 없음)이고, 로컬(기본 도메인이 `.localhost`)은 SAML ACS가 등록된 호스트 인증 서버 `https://localhost:8082`를 그대로 씁니다. 로컬에서 켜는 순서는 [로컬 통합 테스트 3-1절](../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)에 있습니다.
+
 검증 명령: 루트에서 ./gradlew :auth:test :auth:ktlintCheck, deployment/frontend에서 npx vitest run 및 npm run build. AppAccessIntegrationTests와 기존 저장소 통합 테스트에는 Docker가 필요합니다. SamlBrowserFlowTests는 저장소를 대체하고 실제 SAML 서명·필터를 검증합니다.
 
 권한 캐시 기본값은 정상 30초·미등록 5초·주기 갱신 10초입니다. 변경 시 무효화와 알림 수신, 유실 시 TTL 보정 및 운영 쓰기 계약은 [ADR 0016의 캐시 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)을 따릅니다. 역할 변경 API는 Redis epoch를 교체해 기존 세션을 즉시 차단합니다. 별도 SQL로 바꾼 회원 상태나 앱 변경의 캐시 반영은 알림·주기 갱신·TTL로 보정하며, 로그아웃은 Redis 로그인 세션을 즉시 폐기합니다. Cache 테스트는 실제 DB 미조회·동시 무효화·커밋/롤백·리스너 재연결을 검증합니다. Redis Lua·PostgreSQL 알림 통합 테스트는 Docker가 필요합니다.

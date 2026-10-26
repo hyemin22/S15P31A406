@@ -11,6 +11,11 @@ environment: development
 gateway:
   name: gscode
   namespace: gscode-gateway
+# 플랫폼 머리말(ADR 0024)을 주는 정적 게이트웨이의 머리말 포트(infra/k8s/platform/static-gateway)
+shell:
+  name: static-gateway
+  namespace: gscode-gateway
+  port: 8082
 auth:
   name: auth
   namespace: gscode-platform

@@ -48,11 +48,13 @@
 - 맞는 HTTPRoute가 없는 주소(등록되지 않은 호스트, 배포 전이거나 지운 앱의 공개·확인용 주소)는 404입니다. 빈 화면 대신 GSCode 404 안내 화면(플랫폼 소개, 「이전 페이지로」, 「플랫폼 홈으로」)을 보여 줍니다(S15P31A406-241).
   - 플랫폼 Namespace(`gscode-gateway`)에 호스트를 적지 않은 `not-found` HTTPRoute를 두고 Nginx 정적 게이트웨이의 8081 포트로 보냅니다. 호스트를 적은 HTTPRoute(앱·플랫폼 주소)가 항상 먼저입니다. Envoy Gateway 1.9.2는 호스트마다 virtual host를 만들고 호스트 없는 경로를 `*` virtual host에 두므로(`egctl x translate`로 확인), 배포된 앱 주소의 요청은 이 경로로 오지 않습니다.
   - 안내 화면만 돌려주므로 외부 인증을 붙이지 않고, 쿠키·`Authorization` 헤더를 넘기지 않습니다. 어떤 경로·메서드든 404입니다.
+  - 로그인하지 않은 사람에게는 404 안내도 보여 주지 않습니다(S15P31A406-253). 브라우저의 주소창 이동(`GET` + `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`)은 같은 HTTPRoute의 앞 규칙이 표준 `RequestRedirect`(302)로 플랫폼 포털의 `/errors/404`(운영 `https://gscode.co.kr`, 로컬 `https://localhost:5173`)에 보내고, 포털이 로그인을 먼저 요구합니다. 위 안내 화면은 그 밖의 요청(스크립트·이미지·API, Fetch Metadata가 없는 클라이언트)만 받습니다([ADR 0016](0016-app-host-authentication-envoy.md#로그인하지-않으면-무엇도-보여-주지-않음-s15p31a406-253)).
   - Envoy Gateway의 `HTTPRouteFilter` `directResponse`는 쓰지 않았습니다. 확장 API(`v1alpha1`)에 기대야 하고, 화면에 폰트를 넣어 약 400KB인데 Envoy 직접 응답 본문의 기본 한도(`max_direct_response_body_size_bytes`, 4KB)를 넘습니다. 화면은 `deployment/frontend`의 오류 화면 생성기(`npm run build:error-pages`)가 `infra/k8s/platform/static-gateway/not-found.html`로 만들고, 플랫폼 홈 주소는 Nginx가 응답할 때 환경 값(`GSCODE_HOME_URL`)으로 넣습니다.
   - 뒤로 가기만 스크립트가 필요하므로 CSP는 `default-src 'none'`에 그 인라인 스크립트의 해시(`script-src 'sha256-…'`)만 더 엽니다. 스크립트가 없거나 이전 페이지가 없으면 버튼이 링크대로 플랫폼 홈으로 갑니다.
   - ConfigMap이 클라이언트 적용의 어노테이션 한도(256KiB)보다 커서 Argo CD가 이 ConfigMap만 서버 측 적용(`ServerSideApply=true`)으로 반영합니다.
+- 앱 주소의 브라우저 문서 이동(`Sec-Fetch-Dest: document`)과 `/_gscode/shell/`은 앱 HTTPRoute의 규칙이 Nginx 정적 게이트웨이의 8082 포트(플랫폼 머리말)로 보내고, 앱은 머리말 안의 iframe으로 같은 주소에서 엽니다([ADR 0024](0024-app-shell-iframe.md), S15P31A406-250).
 - 인증 서버가 응답하지 않으면 요청을 거부합니다. 인증 서버는 pod 2개 이상으로 띄웁니다.
-- 플랫폼 주소(`gscode.co.kr`, `admin.gscode.co.kr`, `auth.gscode.co.kr`)도 같은 Envoy Gateway를 지나지만 외부 인증을 붙이지 않습니다. 플랫폼은 지금처럼 플랫폼 JWT로 인증합니다.
+- 플랫폼 주소(`gscode.co.kr`, `admin.gscode.co.kr`, `auth.gscode.co.kr`)도 같은 Envoy Gateway를 지나지만 외부 인증을 붙이지 않습니다. 플랫폼은 지금처럼 플랫폼 JWT로 인증하고, 배포 포털·운영 관리 화면은 로그인하지 않았으면 포털 로그인으로 보냅니다. `auth.gscode.co.kr`의 `/internal`(앱 접근 판정)은 바깥에서 정적 게이트웨이 8081의 404 안내로 보냅니다.
 
 ### Nginx 정적 게이트웨이
 
@@ -62,6 +64,7 @@
 - S3가 403·404를 주면 `index.html`을 200으로 돌려줘 SPA 경로를 처리합니다.
 - 해시가 붙은 `assets/`는 오래 캐시하고, `index.html`은 캐시하지 않습니다. S3로 보내는 요청에서 쿠키와 `Authorization` 헤더를 빼고, 응답에서 `x-amz-*` 헤더를 지웁니다.
 - 게이트웨이 Service는 클러스터 안에서만 접근할 수 있게 하고, NetworkPolicy로 Envoy Gateway에서 오는 요청만 받습니다.
+- 8082 포트는 앱 주소의 플랫폼 머리말입니다. 배포 포털 이미지의 `/_gscode/shell/`을 `APP_SHELL_ORIGIN`에서 프록시하고, 닿지 않으면 머리말 없이 앱만 띄우는 최소 화면을 줍니다([ADR 0024](0024-app-shell-iframe.md)).
 
 ### S3
 
