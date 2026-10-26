@@ -107,6 +107,6 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 - 개발 서버·운영 빌드·테스트·에러 페이지 생성기는 각각 `node_modules/.vite-dev`, `.vite-build`, `.vite-test`, `.vite-error-pages` 캐시를 사용합니다. 생성 작업이나 테스트를 함께 실행해도 개발 서버의 Vue·Pinia 의존성 파일이 바뀌어 `504 Outdated Optimize Dep`가 발생하지 않도록 분리합니다.
 - HTTP ext_authz는 인증 서버의 5xx를 일반 거부 본문으로 전달하지 않습니다. SecurityPolicy의 `statusOnError: 503`으로 장애 상태를 보존하고, content HTTPRoute의 BackendTrafficPolicy가 `source: Local`인 503만 공통 화면으로 교체합니다. 권한 부족 403과 앱이 직접 반환한 503 본문은 유지합니다.
 - 503 화면은 같은 생성기가 `infra/helm/app-access/files/503.html`에도 생성하고 차트의 ConfigMap으로 배포합니다. 프록시가 본문을 보관하므로 인증 서버·DB·Redis가 없어도 표시합니다. Envoy 본문 포맷 문자열의 `%`는 `%%`로 이스케이프하며 플랫폼 홈 링크는 차트의 검증된 HTTPS `platformOrigin`(미지정 시 `https://{baseDomain}`)을 씁니다.
-- Gateway 기본 404 등 모든 오류를 교체한 것은 아닙니다. 실제 Gateway API 정책의 Accepted/ResolvedRefs와 전체 SSO 왕복은 클러스터에서 별도 검증합니다. `infra/helm/app-access/tests/verify.mjs`는 렌더링된 차트 설정으로 독립 Envoy 1.39.1 컨테이너에서 503 상태·본문·보안 헤더·403 유지·앱 자체 503 유지를 검증합니다.
+- 맞는 HTTPRoute가 없는 주소의 Gateway 404는 같은 생성기의 안내 화면으로 바꿨습니다([ADR 0015](0015-envoy-gateway-nginx-static-gateway.md), S15P31A406-241). 그 밖의 Gateway 자체 오류를 모두 교체한 것은 아닙니다. 실제 Gateway API 정책의 Accepted/ResolvedRefs와 전체 SSO 왕복은 클러스터에서 별도 검증합니다. `infra/helm/app-access/tests/verify.mjs`는 렌더링된 차트 설정으로 독립 Envoy 1.39.1 컨테이너에서 503 상태·본문·보안 헤더·403 유지·앱 자체 503 유지를 검증합니다.
 
 렌더링은 [Vue의 정적 HTML 생성 방식](https://vuejs.org/guide/scaling-up/ssr.html#ssr-vs-ssg)을 사용합니다.

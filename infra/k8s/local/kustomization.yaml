@@ -15,6 +15,8 @@ configMapGenerator:
       # SeaweedFS는 경로 방식(<주소>/<버킷>/<키>)으로 읽습니다.
       - S3_PATH_PREFIX=/gscode-static
       - RESOLVER=kube-dns.kube-system.svc.cluster.local
+      # 404 안내 화면의 플랫폼 홈 링크. 로컬 배포 포털(npm run dev:https)입니다.
+      - GSCODE_HOME_URL=https://localhost:5173/
 
 patches:
   - target:
