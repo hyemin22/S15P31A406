@@ -295,6 +295,8 @@ MCP_PORTAL_URL=https://localhost:5173
 .\gradlew.bat :deployment:publishRules "-PpolicyVersion=policy-v1.0"
 ```
 
+SeaweedFS는 버킷마다 볼륨을 7개씩 잡으므로 compose에서 볼륨 수 한도를 100개로 늘려 두었습니다. 이 설정 전에 띄운 환경에서 업로드가 500(`No writable volumes and no free volumes left`)으로 실패하면 `docker compose up -d --wait seaweedfs`로 SeaweedFS 컨테이너만 다시 만듭니다. 데이터 볼륨은 그대로 남습니다.
+
 플랫폼 담당자가 검토된 Git 규칙을 올립니다. 작업은 private 버킷 생성(없을 때만), 버전별 파일·manifest 업로드, current.json 교체 순서입니다. 같은 버전은 덮어쓰지 않고 이전 버전은 남깁니다. 업로드가 중간에 실패하면 현재 버전은 유지되며 새 버전 이름으로 다시 올립니다. 포인터가 가리키는 이전 버전으로 current.json을 되돌리면 롤백할 수 있습니다. 백엔드는 5초 안에 새 포인터를 읽습니다.
 
 백엔드를 위 `.env`를 읽도록 실행한 뒤 로그인해 `GET /api/v1/rules?projectType=frontend`와 `GET /api/v1/rules/G-01?policySetVersion=policy-v1.0`을 확인합니다. MCP 도구는 get_rules/get_rule이며 camelCase 입력을 씁니다. frontend에는 백엔드 전용 G-06·G-10이 없고 fullstack에는 있습니다. 저장소 장애는 빈 목록이 아니라 ERR-RULE-03입니다.

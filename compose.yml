@@ -66,7 +66,9 @@ services:
         (until echo "s3.bucket.list" | weed shell -master=127.0.0.1:9333 2>/dev/null | grep -q "^  $$S3_STATIC_BUCKET\b"; do
            sleep 2; echo "s3.bucket.create -name $$S3_STATIC_BUCKET" | weed shell -master=127.0.0.1:9333 >/dev/null 2>&1
          done; touch /tmp/bucket-ready) &
-        exec weed server -dir=/data -ip.bind=0.0.0.0 -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+        # 버킷마다 컬렉션이 따로 생기고 처음 쓸 때 볼륨을 7개씩 잡습니다. 기본 한도(8개)면 버킷 하나가 다 써서 규칙 버킷에 쓰지 못합니다.
+        # 볼륨 파일은 미리 할당하지 않으므로 한도를 100개로 늘려도 디스크를 더 잡지 않고, 볼륨 크기 한도를 1GB로 줄여 최대 용량을 100GB 안에 둡니다.
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -volume.max=100 -master.volumeSizeLimitMB=1024 -s3 -s3.port=8333 -s3.config=/tmp/s3.json
     ports:
       - '127.0.0.1:${S3_PORT:-18333}:8333'
     volumes:
