@@ -20,10 +20,12 @@ import {
   getServiceErrors,
   getServiceHealth,
   getServiceMetrics,
+  getServiceUsage,
   type ServiceDetail,
   type ServiceErrors,
   type ServiceHealth,
   type ServiceMetrics,
+  type ServiceUsage,
 } from '@/api/service'
 
 vi.mock('@/api/service', () => ({
@@ -31,6 +33,7 @@ vi.mock('@/api/service', () => ({
   getServiceErrors: vi.fn<typeof serviceApi.getServiceErrors>(),
   getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(),
   getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(),
+  getServiceUsage: vi.fn<typeof serviceApi.getServiceUsage>(),
 }))
 
 vi.mock('@/api/lifecycle', () => ({
@@ -158,6 +161,18 @@ const ERRORS: ServiceErrors = {
   warnings: [],
 }
 
+const USAGE: ServiceUsage = {
+  range: '30d',
+  env: null,
+  lastAccessedAt: '2026-10-18T18:03:27+09:00',
+  totalUsers: 133,
+  days: [
+    { date: '2026-10-16', userCount: 12 },
+    { date: '2026-10-17', userCount: 0 },
+    { date: '2026-10-18', userCount: 61 },
+  ],
+}
+
 const STARTED: LifecycleEvent = {
   eventId: 1,
   type: 'STOP_STARTED',
@@ -228,6 +243,7 @@ beforeEach(() => {
   vi.mocked(getServiceHealth).mockResolvedValue(HEALTH)
   vi.mocked(getServiceMetrics).mockResolvedValue(METRICS)
   vi.mocked(getServiceErrors).mockResolvedValue(ERRORS)
+  vi.mocked(getServiceUsage).mockResolvedValue(USAGE)
   vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
 })
 
@@ -443,6 +459,66 @@ describe('ServiceDetailView 오류 탭', () => {
 
     expect(wrapper.text()).toContain('잠시 후 다시 시도해 주세요.')
     expect(wrapper.text()).toContain('trace-9')
+  })
+})
+
+describe('ServiceDetailView 활용도 탭', () => {
+  function buttonIn(wrapper: Awaited<ReturnType<typeof mountView>>, text: string) {
+    return wrapper.findAll('button').find((button) => button.text() === text)
+  }
+
+  it('활용도 탭을 열면 그때 전체 30일 활용도를 불러와 사용자 수·마지막 접속·일별 막대를 보여준다', async () => {
+    const wrapper = await mountView()
+    expect(getServiceUsage).not.toHaveBeenCalled()
+
+    await openTab(wrapper, '활용도')
+
+    expect(getServiceUsage).toHaveBeenCalledWith(12, '30d', null)
+    expect(wrapper.text()).toContain('133명')
+    expect(wrapper.text()).toContain('10.18 18:03')
+    expect(wrapper.text()).toContain('최대 61명')
+    expect(wrapper.findAll('rect')).toHaveLength(3)
+    expect(wrapper.find('rect title').text()).toBe('10.16 12명')
+  })
+
+  it('환경과 기간을 바꾸면 그 조건으로 다시 불러온다', async () => {
+    const wrapper = await mountView()
+    await openTab(wrapper, '활용도')
+
+    await buttonIn(wrapper, 'PROD')?.trigger('click')
+    await flushPromises()
+    await buttonIn(wrapper, '7일')?.trigger('click')
+    await flushPromises()
+
+    expect(getServiceUsage).toHaveBeenCalledWith(12, '30d', 'PROD')
+    expect(getServiceUsage).toHaveBeenLastCalledWith(12, '7d', 'PROD')
+  })
+
+  it('기간에 접속이 없으면 막대 대신 안내를 보여준다', async () => {
+    vi.mocked(getServiceUsage).mockResolvedValue({
+      ...USAGE,
+      lastAccessedAt: null,
+      totalUsers: 0,
+      days: USAGE.days.map((day) => ({ ...day, userCount: 0 })),
+    })
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '활용도')
+
+    expect(wrapper.text()).toContain('이 기간에 접속이 없습니다.')
+    expect(wrapper.text()).toContain('접속 없음')
+    expect(wrapper.findAll('rect')).toHaveLength(0)
+  })
+
+  it('현업자면(403) 관리자·승인자만 볼 수 있다고 안내한다', async () => {
+    vi.mocked(getServiceUsage).mockRejectedValue(
+      new ApiError(403, 'ERR-COMMON-03', '요청한 자원에 대한 접근 권한이 없습니다.'),
+    )
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '활용도')
+
+    expect(wrapper.text()).toContain('활용도는 관리자·승인자만 볼 수 있습니다.')
   })
 })
 
