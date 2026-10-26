@@ -46,7 +46,7 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 | 상태 코드 | 화면 처리 |
 | --- | --- |
 | 400 | `error.fields`가 있으면 해당 입력칸 아래에 `reason`을 보여 줍니다. 없으면 `message`를 알림으로 보여 줍니다. |
-| 401 | 로그인 흐름으로 보냅니다(미결 사항: 인증 구현 때 정합니다). |
+| 401 | 배포 포털의 로그인 화면으로 보냅니다(`api/client.ts`가 처리). |
 | 403 | 권한이 없다는 안내를 보여 줍니다. 화면 전체 접근이 막히면 권한 없음 화면, 동작 하나가 막히면 알림입니다. |
 | 404 | 대상이 없다는 안내를 보여 줍니다. 403과 다른 문구를 씁니다. |
 | 409 | `message`를 보여 주고 대상 데이터를 다시 불러옵니다. 다른 사람이 먼저 상태를 바꿨거나 같은 앱에 다른 작업이 진행 중인 경우입니다. |
@@ -79,5 +79,5 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 
 ## 미결 사항
 
-- **인증 토큰 전달과 401 처리**: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다. 그전까지 로컬에서는 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
+- **인증 토큰 전달과 401 처리**: S15P31A406-253에서 정했습니다. 화면을 열 때마다(`router`의 `checkLogin`) 인증 서버의 중앙 브라우저 세션으로 플랫폼 액세스 JWT를 받아(`POST /api/v1/auth/browser-token`, 배포 포털과 같은 방식) 메모리에만 두고 `api/client.ts`가 `Authorization: Bearer`로 붙입니다. 로그인하지 않았거나 API가 401이면 배포 포털의 `/login`으로 보냅니다. 로그인한 뒤에는 포털 대시보드로 가므로 운영 관리로는 다시 들어옵니다. `VITE_AUTH_BASE_URL`이 없으면(로컬 `npm run dev`) 확인하지 않고 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
 - **알림(토스트) 컴포넌트**: 아직 정하지 않았습니다. 상태 변경 API(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구)는 화면 위쪽 문장(`role="status"`, 실패는 `role="alert"`)으로 알립니다. 토스트를 정하면 이 자리를 바꿉니다.

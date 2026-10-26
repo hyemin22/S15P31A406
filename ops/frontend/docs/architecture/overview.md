@@ -9,6 +9,7 @@ src/
 ├── main.ts              # 앱 생성, main.css·Pinia·Router 등록
 ├── App.vue              # 최상위 컴포넌트 (RouterView)
 ├── assets/main.css      # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
+├── auth/                # 로그인 확인과 액세스 토큰(배포 포털 로그인, S15P31A406-253)
 ├── router/              # 라우트 정의
 ├── views/               # 라우트 단위 화면 (XxxView.vue)
 ├── components/
@@ -40,7 +41,7 @@ src/
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |
 | `stores/` | 여러 화면이 함께 쓰는 클라이언트 상태(예: 로그인 사용자) | 화면 하나에서만 쓰는 상태와 서버 데이터 사본은 두지 않습니다. |
-| `router/` | 경로, 라우트 이름, 화면 매핑 | 권한에 따른 이동 처리는 인증 구현(S15P31A406-28, 29) 때 정합니다. |
+| `router/` | 경로, 라우트 이름, 화면 매핑, 로그인 확인(`auth/guard.ts`) | 역할에 따른 이동 처리는 아직 없습니다. 권한은 API가 403으로 판단합니다. |
 
 ---
 
