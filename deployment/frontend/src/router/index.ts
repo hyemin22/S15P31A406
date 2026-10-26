@@ -19,6 +19,7 @@ import OAuthConsentView from '@/views/OAuthConsentView.vue'
 import ErrorView from '@/views/ErrorView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
+import { trackPageTitle } from './title'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -30,15 +31,25 @@ const router = createRouter({
       props: (route) => ({ status: Number(route.params.status) }),
       meta: { publicError: true },
     },
-    { path: '/login', name: 'auth', component: AuthView },
-    { path: '/auth/callback', name: 'auth-callback', component: AuthView },
-    { path: '/account', name: 'account', component: AuthView, meta: { requiresAuth: true } },
+    { path: '/login', name: 'auth', component: AuthView, meta: { title: '로그인' } },
+    {
+      path: '/auth/callback',
+      name: 'auth-callback',
+      component: AuthView,
+      meta: { title: '로그인' },
+    },
+    {
+      path: '/account',
+      name: 'account',
+      component: AuthView,
+      meta: { requiresAuth: true, title: '내 정보' },
+    },
     // AI 도구 연결 동의(ADR 0020). 인증 서버가 인가 요청을 확인한 뒤 보냅니다. 메뉴 없이 한 장으로 보여 줍니다.
     {
       path: '/oauth/consent',
       name: 'oauth-consent',
       component: OAuthConsentView,
-      meta: { requiresAuth: true },
+      meta: { requiresAuth: true, title: 'AI 도구 연결 동의' },
     },
     {
       path: '/forbidden',
@@ -53,14 +64,20 @@ const router = createRouter({
       children: [
         { path: '', redirect: { name: 'auth' } },
         // HOME 대시보드. 내가 담당한 앱과 다음 할 일
-        { path: 'dashboard', name: 'dashboard', component: DashboardView },
+        {
+          path: 'dashboard',
+          name: 'dashboard',
+          component: DashboardView,
+          meta: { title: '대시보드' },
+        },
         // STORE-01 앱 스토어. 운영 중인 앱만 보여 줍니다.
-        { path: 'apps', name: 'app-store', component: AppStoreView },
+        { path: 'apps', name: 'app-store', component: AppStoreView, meta: { title: '앱 스토어' } },
         // STORE-02 앱 상세
         {
           path: 'apps/:projectId(\\d+)',
           name: 'app-detail',
           component: AppDetailView,
+          meta: { title: '앱 상세' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         // PRJ-02 새 앱 만들기는 포털에 두지 않고 Codex · Claude Code의 기획 스킬(MCP create_project)로 합니다.
@@ -69,27 +86,28 @@ const router = createRouter({
           path: 'projects/:projectId(\\d+)/repository',
           name: 'project-repository',
           component: ProjectRepositoryView,
+          meta: { title: '저장소와 Codex 시작' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         {
           path: 'admin/users',
           name: 'user-management',
           component: UserManagementView,
-          meta: { adminOnly: true },
+          meta: { adminOnly: true, title: '사용자 · 역할' },
         },
         // APV-01 배포 승인
         {
           path: 'approvals',
           name: 'approval-list',
           component: ApprovalListView,
-          meta: { reviewOnly: true },
+          meta: { reviewOnly: true, title: '배포 승인' },
         },
         // APV-02 승인 검토. 숫자만 받습니다.
         {
           path: 'approvals/:publishRequestId(\\d+)',
           name: 'approval-review',
           component: ApprovalReviewView,
-          meta: { reviewOnly: true },
+          meta: { reviewOnly: true, title: '승인 검토' },
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
         // PROJ-10 프로젝트 이관. 저장소만 두고 새 이름·서비스 주소·배포 방식의 프로젝트로 옮깁니다.
@@ -97,6 +115,7 @@ const router = createRouter({
           path: 'projects/:projectId(\\d+)/transfer',
           name: 'project-transfer',
           component: ProjectTransferView,
+          meta: { title: '프로젝트 이관' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         // DEP-01 확인용 배포(개발 배포 요청). 대시보드와 앱 상세에서 앱마다 들어옵니다.
@@ -104,6 +123,7 @@ const router = createRouter({
           path: 'projects/:projectId(\\d+)/dev-deploy',
           name: 'dev-deploy',
           component: DevDeployView,
+          meta: { title: '확인용 배포' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         // DEP-03 공개 요청(공개 배포 요청)
@@ -111,6 +131,7 @@ const router = createRouter({
           path: 'projects/:projectId(\\d+)/publish',
           name: 'publish-request',
           component: PublishRequestView,
+          meta: { title: '공개 요청' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         // DEP-04 요청 현황(공개 배포 요청). 공개 요청(DEP-03) 화면이 요청한 뒤 이 주소로 보냅니다.
@@ -118,16 +139,22 @@ const router = createRouter({
           path: 'publish-requests/:publishRequestId(\\d+)',
           name: 'publish-request-status',
           component: PublishRequestStatusView,
+          meta: { title: '요청 현황' },
           props: (route) => ({ publishRequestId: Number(route.params.publishRequestId) }),
         },
         // SET-01 내 설정 > AI 도구 연결(ADR 0020)
-        { path: 'settings/ai-connections', name: 'ai-connections', component: AiConnectionsView },
+        {
+          path: 'settings/ai-connections',
+          name: 'ai-connections',
+          component: AiConnectionsView,
+          meta: { title: 'AI 도구 연결' },
+        },
         // ADM-04 데이터 소스(관리자). 관리자가 아니면 등록·수정·삭제 API가 403을 돌려줍니다.
         {
           path: 'admin/data-sources',
           name: 'data-source-admin',
           component: DataSourceAdminView,
-          meta: { adminOnly: true },
+          meta: { adminOnly: true, title: '데이터 소스' },
         },
       ],
     },
@@ -142,4 +169,5 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => checkAccess(getSession(), to))
+trackPageTitle(router)
 export default router
