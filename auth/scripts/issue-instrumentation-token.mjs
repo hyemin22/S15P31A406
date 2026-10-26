@@ -2,7 +2,7 @@ import { open, readFile, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const purposes = new Set(['HEALTH_CHECK', 'PROMETHEUS', 'METRICS_TARGETS'])
+const purposes = new Set(['HEALTH_CHECK', 'PROMETHEUS', 'METRICS_TARGETS', 'OPS_DEPLOYMENT_INTERNAL'])
 const compactJwt = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 
 export async function issueToken({ origin, adminTokenFile, purpose, output }, request = fetch) {

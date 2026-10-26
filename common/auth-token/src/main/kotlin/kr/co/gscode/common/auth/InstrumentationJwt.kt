@@ -16,7 +16,7 @@ import java.time.Clock
 import java.time.Duration
 import java.util.UUID
 
-/** 사용자 권한과 분리한 계측 전용 JWT의 단일 용도입니다. */
+/** 사용자 권한과 분리한 계측·내부 호출 서비스 JWT의 단일 용도입니다(ADR 0021). */
 enum class InstrumentationPurpose(
     val audience: String,
     val scope: String,
@@ -25,9 +25,10 @@ enum class InstrumentationPurpose(
     HEALTH_CHECK("gscode-app-access", "app:health:read", "ops-health-check"),
     PROMETHEUS("gscode-app-access", "app:metrics:read", "prometheus-scrape"),
     METRICS_TARGETS("gscode-ops-metrics", "metrics:targets:read", "prometheus-discovery"),
+    OPS_DEPLOYMENT_INTERNAL("gscode-deployment-internal", "deployment:internal", "ops-backend"),
 }
 
-/** 인증 서버와 운영 관리가 함께 쓰는 계측 JWT 검증 계약입니다. */
+/** 인증 서버·운영 관리·배포 플랫폼이 함께 쓰는 서비스 JWT 검증 계약입니다. */
 object InstrumentationJwt {
     const val TOKEN_USE = "instrumentation"
     val MAX_TIME_TO_LIVE: Duration = Duration.ofDays(365)

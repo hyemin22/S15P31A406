@@ -15,6 +15,7 @@
 
 - **기본 경로**: `/api/v1`. 아래 표의 URL에는 기본 경로와 쿼리 파라미터를 함께 적었습니다.
 - **인증**: SSO 로그인 후 발급되는 플랫폼 토큰을 `Authorization: Bearer` 헤더로 전달합니다. MCP 도구도 같은 헤더를 쓰며, 토큰은 AI 도구가 브라우저 동의(OAuth 2.1)로 받습니다(아래 [MCP 인증](#mcp-인증)).
+- **ops 내부 호출 인증**(S15P31A406-173, [ADR 0021](adr/0021-app-monitoring-service-tokens.md)): 배포 플랫폼의 `/internal/**`는 local 이외의 프로필에서 `OPS_DEPLOYMENT_INTERNAL` 서비스 JWT만 받습니다. `aud=gscode-deployment-internal`, `scope=deployment:internal`, `sub=ops-backend`, `token_use=instrumentation`과 서명·발급자·만료·현재 Secret(`OPS_DEPLOYMENT_INTERNAL_TOKEN`) 일치를 검사합니다. 빈 Secret·사용자 JWT·MCP JWT·다른 용도·교체된 이전 토큰은 401(`ERR-COMMON-02`)이며 `WWW-Authenticate: Bearer`로 응답합니다. 이 JWT는 `/api/v1/**`와 `/mcp`를 통과할 수 없습니다. 각 내부 API의 경로·메서드는 기능 작업에서 정하고 외부 ALB·Gateway에 노출하지 않습니다. 현업자용 MCP 도구에서는 제외합니다.
 - **권한**: 모든 API는 서버 공통 인터셉터에서 사용자 역할(현업자·승인자·관리자)을 확인하고, 권한이 없으면 403으로 차단합니다.
 - **접근 권한 표기**: 비로그인 / 로그인(로그인한 모든 사용자) / 소유자(프로젝트 담당 현업자) / 승인자 / 관리자 / 내부(웹훅·배치 등 시스템 간 호출)
 - **중요도**: 기능 명세서 우선순위 상은 `필수`, 중·하는 `선택`으로 표기합니다.
@@ -562,7 +563,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | 구분 | 메서드 | 경로 | 인증 및 응답 |
 | --- | --- | --- | --- |
 | 브라우저 액세스 발급 | POST | `/api/v1/auth/browser-token` | 중앙 호스트 브라우저 쿠키 + 허용 Origin + X-CSRF-Protection: 1. 기존 액세스 응답과 같은 JSON, 쿠키 회전 없음 |
-| 계측 JWT 발급 | POST | `/api/v1/auth/service-tokens` | 유효한 ADMIN 플랫폼 Bearer 전용. 본문 `{ "purpose": "HEALTH_CHECK" }` (`PROMETHEUS`, `METRICS_TARGETS`도 지원). 201 `{ "data": { "accessToken", "tokenType", "purpose", "audience", "scope", "expiresAt" } }`, no-store. 무인증·계측 JWT 401, 다른 역할 403, 잘못된 본문 400(ERR-COMMON-01). 기본 만료 90일, 최대 365일, 재발급 후 Secret 수동 교체 |
+| 서비스 JWT 발급 | POST | `/api/v1/auth/service-tokens` | 유효한 ADMIN 플랫폼 Bearer 전용. 본문 `{ "purpose": "HEALTH_CHECK" }` (`PROMETHEUS`, `METRICS_TARGETS`, `OPS_DEPLOYMENT_INTERNAL`도 지원). 201 `{ "data": { "accessToken", "tokenType", "purpose", "audience", "scope", "expiresAt" } }`, no-store. 무인증·서비스 JWT 401, 다른 역할 403, 잘못된 본문 400(ERR-COMMON-01). 기본 만료 90일, 최대 365일, 재발급 후 Secret 수동 교체 |
 | 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 등록·배포된 앱 확인 후 탭별 검증 쿠키를 설정하고 중앙 인증으로 이동 |
 | 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용. 세션 없으면 SSO 시작, 있으면 권한 확인 후 일회용 코드로 앱 콜백 이동 |
 | 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
