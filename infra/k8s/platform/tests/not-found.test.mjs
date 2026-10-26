@@ -16,6 +16,7 @@ import test from 'node:test'
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const kubectl = process.env.KUBECTL_BINARY || 'kubectl'
 const docker = process.env.DOCKER_BINARY || 'docker'
+const helm = process.env.HELM_BINARY || 'helm'
 // Envoy Gateway 1.9.2의 기본 프록시와 같은 버전, 정적 게이트웨이 Deployment와 같은 이미지입니다.
 const envoyImage = 'envoyproxy/envoy:distroless-v1.39.1'
 const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
@@ -73,6 +74,28 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
   assert.match(route, /- name: static-gateway\n\s+port: 8081/)
   assert.match(route, /remove:\n\s+- Cookie\n\s+- Authorization/)
   assert.ok(!/SecurityPolicy|extAuth/.test(route))
+  // 브라우저의 주소창 이동만 로컬 배포 포털의 404 화면으로 보냅니다(S15P31A406-253). 포털이 로그인을 먼저 요구합니다.
+  const [redirectRule, fallbackRule] = route.split('\n  rules:\n')[1].split(/^  - /m).slice(1)
+  assert.match(redirectRule, /- name: Sec-Fetch-Dest\n\s+value: document\n\s+- name: Sec-Fetch-Mode\n\s+value: navigate\n\s+method: GET/)
+  assert.match(fallbackRule, /backendRefs:\n\s+- name: static-gateway/)
+  const redirect = {
+    host: redirectRule.match(/hostname: (.+)/)?.[1],
+    port: Number(redirectRule.match(/port: (\d+)/)?.[1]),
+    path: redirectRule.match(/replaceFullPath: (.+)/)?.[1],
+    scheme: redirectRule.match(/scheme: (.+)/)?.[1],
+  }
+  assert.deepEqual(redirect, { host: 'localhost', port: 5173, path: '/errors/404', scheme: 'https' })
+  assert.match(redirectRule, /statusCode: 302/)
+  const production = find(command(kubectl, ['kustomize', path.join(root, 'infra/k8s/eks')]), 'HTTPRoute', 'not-found')
+  assert.match(production, /hostname: gscode.co.kr\n/)
+  assert.ok(!/requestRedirect:[\s\S]*port:/.test(production.split('backendRefs')[0]), '운영은 https 기본 포트로 보냅니다')
+  // 인증 서버 주소의 /internal(앱 접근 판정)은 바깥에서 닿지 않고 같은 404 안내를 받습니다(ADR 0016).
+  const platformApps = command(helm, ['template', 'platform', path.join(root, 'infra/helm/platform-apps'), '--namespace', 'gscode',
+    '--set', 'global.imageRegistry=registry.example.invalid', '--set', 'global.db.host=db.example.invalid',
+    ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend'].flatMap((name) => ['--set', 'images.' + name + '.tag=test'])])
+  const authRoute = find(platformApps, 'HTTPRoute', 'auth')
+  assert.match(authRoute, /value: "\/internal"}}]\n\s+backendRefs: \[{name: static-gateway, namespace: gscode-gateway, port: 8081}]\n\s+- matches: \[{path: {type: PathPrefix, value: "\/"}}]\n\s+backendRefs: \[{name: auth, port: 8082}]/)
+  assert.match(find(platformApps, 'ReferenceGrant', 'gscode-not-found'), /namespace: gscode-gateway[\s\S]*namespace: gscode\n[\s\S]*name: static-gateway/)
   const env = find(rendered, 'ConfigMap', 'static-gateway-env')
   const homeUrl = scalar(env, 'GSCODE_HOME_URL')
   assert.equal(homeUrl, 'https://localhost:5173/')
@@ -124,6 +147,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
       }] },
     })
     const removed = [...route.matchAll(/^\s+- (Cookie|Authorization)$/gm)].map((match) => match[1])
+    const exact = (name, value) => ({ name, string_match: { exact: value } })
     const config = {
       static_resources: {
         listeners: [{
@@ -133,11 +157,24 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
             typed_config: {
               '@type': 'type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager',
               stat_prefix: 'test', codec_type: 'AUTO',
+              // Envoy Gateway 1.9.2의 기본 경로 정규화입니다.
+              normalize_path: true, merge_slashes: true, path_with_escaped_slashes_action: 'UNESCAPE_AND_REDIRECT',
               route_config: { name: 'gscode-gateway/gscode/http', ignore_port_in_host_matching: true, virtual_hosts: [
                 { name: 'app', domains: ['fuel-price-dashboard.gscode.localhost'],
                   routes: [{ match: { prefix: '/' }, route: { cluster: 'app' } }] },
+                // platform-apps의 auth HTTPRoute. 인증 서버 자리는 앱 서버가 대신 받습니다.
+                { name: 'auth', domains: ['auth.gscode.localhost'],
+                  routes: [
+                    { match: { path_separated_prefix: '/internal' }, route: { cluster: 'not-found' } },
+                    { match: { prefix: '/' }, route: { cluster: 'app' } },
+                  ] },
                 { name: 'not-found', domains: ['*'],
-                  routes: [{ match: { prefix: '/' }, request_headers_to_remove: removed, route: { cluster: 'not-found' } }] },
+                  routes: [
+                    { match: { prefix: '/', headers: [exact(':method', 'GET'), exact('sec-fetch-dest', 'document'), exact('sec-fetch-mode', 'navigate')] },
+                      redirect: { scheme_redirect: redirect.scheme, host_redirect: redirect.host, port_redirect: redirect.port,
+                        path_redirect: redirect.path, response_code: 'FOUND' } },
+                    { match: { prefix: '/' }, request_headers_to_remove: removed, route: { cluster: 'not-found' } },
+                  ] },
               ] },
               http_filters: [{
                 name: 'envoy.filters.http.router',
@@ -213,6 +250,54 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
       const post = await request(gateway, 'nothing.gscode.localhost', '/api/items', { method: 'POST' })
       assert.equal(post.status, 404)
       assert.ok(post.body === expected, 'POST도 같은 안내 화면을 받아야 합니다')
+    })
+    const navigation = { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' }
+    await t.test('브라우저의 주소창 이동은 404 안내 대신 로그인이 필요한 포털의 404 화면으로 보낸다', async () => {
+      for (const [host, pathname] of [
+        ['nothing.gscode.localhost', '/'],
+        ['not-deployed.dev.gscode.localhost', '/reports/2026'],
+        ['www.gscode.localhost', '/api/items?tab=1'],
+      ]) {
+        const response = await request(gateway, host, pathname, { headers: { ...navigation, Cookie: 'session=synthetic' } })
+        assert.equal(response.status, 302, host + pathname)
+        assert.match(response.headers.location, /^https:\/\/localhost:5173\/errors\/404(\?|$)/)
+        assert.ok(!response.body.includes('GSCode는 '), '로그인 전에는 404 안내 화면을 주지 않습니다')
+      }
+      // 주소창 이동이 아닌 요청(폼 POST, iframe·스크립트, Fetch Metadata 없는 클라이언트)은 지금처럼 안내 화면 404입니다.
+      for (const [method, headers] of [
+        ['POST', navigation],
+        ['GET', { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Mode': 'navigate' }],
+        ['GET', { 'Sec-Fetch-Dest': 'script', 'Sec-Fetch-Mode': 'no-cors' }],
+      ]) {
+        const response = await request(gateway, 'nothing.gscode.localhost', '/', { method, headers })
+        assert.equal(response.status, 404, method + ' ' + JSON.stringify(headers))
+        assert.ok(response.body === expected)
+      }
+      const before = appRequests
+      const deployed = await request(gateway, 'fuel-price-dashboard.gscode.localhost', '/', { headers: navigation })
+      assert.equal(deployed.status, 200, '배포된 앱 주소는 리다이렉트하지 않습니다')
+      assert.equal(appRequests, before + 1)
+    })
+    await t.test('인증 서버 주소의 /internal은 인코딩·겹친 슬래시로도 닿지 않고 404 안내를 받는다', async () => {
+      const before = appRequests
+      for (const pathname of [
+        '/internal/v1/app-access/check',
+        '/internal',
+        '/%69nternal/v1/app-access/check',
+        '//internal/v1/app-access/check',
+        '/api/../internal/v1/app-access/check',
+        '/./internal/v1/app-access/check/',
+      ]) {
+        const response = await request(gateway, 'auth.gscode.localhost', pathname)
+        assert.equal(response.status, 404, pathname)
+        assert.ok(response.body === expected, pathname)
+      }
+      const encodedSlash = await request(gateway, 'auth.gscode.localhost', '/internal%2Fv1/app-access/check')
+      assert.ok([307, 404].includes(encodedSlash.status), '인코딩한 슬래시는 정규화 후 같은 규칙을 탑니다')
+      assert.equal(appRequests, before, '인증 서버로 가지 않아야 합니다')
+      const login = await request(gateway, 'auth.gscode.localhost', '/api/v1/auth/sso/login')
+      assert.equal(login.status, 200)
+      assert.equal(appRequests, before + 1, '그 밖의 경로는 인증 서버로 갑니다')
     })
     await t.test('배포된 앱 주소는 모든 경로를 앱이 응답한다', async () => {
       const before = appRequests

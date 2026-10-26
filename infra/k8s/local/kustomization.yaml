@@ -5,6 +5,7 @@ kind: Kustomization
 
 resources:
   - ../platform
+  - auth-backend.yaml
 
 configMapGenerator:
   - name: static-gateway-env
@@ -28,3 +29,36 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 1
+  # 운영은 ALB가 TLS를 끝내지만 로컬은 ALB가 없습니다. 앱 접근 인증(ADR 0016)의 __Host- 쿠키·https 이동을 운영과 같게 쓰도록
+  # 로컬 Gateway에만 HTTPS 443 리스너를 더합니다(S15P31A406-253). 인증서는 mkcert로 각자 만들고 bootstrap.sh가 Secret으로 넣습니다.
+  - target:
+      kind: Gateway
+      name: gscode
+    patch: |-
+      - op: add
+        path: /spec/listeners/-
+        value:
+          name: https
+          protocol: HTTPS
+          port: 443
+          tls:
+            mode: Terminate
+            certificateRefs:
+              - name: gscode-local-tls
+          allowedRoutes:
+            namespaces:
+              from: Selector
+              selector:
+                matchLabels:
+                  gscode.co.kr/managed: 'true'
+  # 없는 주소의 주소창 이동은 로컬 배포 포털(npm run dev:https)의 404 화면으로 보냅니다.
+  - target:
+      kind: HTTPRoute
+      name: not-found
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/filters/0/requestRedirect/hostname
+        value: localhost
+      - op: add
+        path: /spec/rules/0/filters/0/requestRedirect/port
+        value: 5173
