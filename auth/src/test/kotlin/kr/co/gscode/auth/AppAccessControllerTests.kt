@@ -201,6 +201,7 @@ class AppAccessControllerTests {
                         mock(AppLoginFlowRepository::class.java),
                         BrowserCookies(Clock.systemUTC()),
                         local,
+                        records,
                     ),
                 ).setControllerAdvice(errors)
                 .build()
