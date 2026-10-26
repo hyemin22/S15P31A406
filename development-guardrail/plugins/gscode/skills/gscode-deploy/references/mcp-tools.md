@@ -11,8 +11,8 @@
 | `get_my_dashboard` | PROJ-08 | 없음 | `projects[]`: `projectId`, `name`, `status`, `stage`, `repoUrl`(GitLab 경로), `devDeployed`, `devServiceUrl`, `serviceUrl`, `latestPublishRequest`(`publishRequestId`, `status`) | 아니요 |
 | `get_project` | PROJ-02 | `projectId` | `name`, `type`, `status`, `repoUrl`, `repoCloneUrl`, `devServiceUrl`, `serviceUrl`, `developImageName`, `deployImageName`, `dataSources[]`(`dataSourceId`, `displayName`) | 아니요 |
 | `request_dev_deploy` | DEP-01 | `projectId`, `gitRef`(브랜치 이름 또는 커밋 SHA, 255자 이하) | `deploymentId`, `status`(`QUEUED`) | **예** (동의 뒤) |
-| `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber` | 아니요 |
-| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `policySetVersion`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated` | 아니요 |
+| `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber`, `platformFailure` | 아니요 |
+| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `policySetVersion`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
 | `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `policySetVersion`, `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
 | `get_rule` | RULE-02 | `ruleId`, `policySetVersion`(앞서 받은 버전) | `policySetVersion`, `ruleId`, `text`, `examples`, `remediation` | 아니요 |
 | `list_data_sources` | DS-01 | 없음 | `dataSourceId`, `displayName`, `key`(테이블·버킷 이름), `description`, `permissions` | 아니요 |

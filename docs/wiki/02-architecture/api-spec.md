@@ -317,7 +317,48 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 #### 실패 사유 조회 (DEP-09, S15P31A406-169)
 
-응답 `data`는 deploymentId, status, failedStage, policySetVersion, failures[], truncated입니다. 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV), 한국어 label을 함께 반환합니다.
+응답 `data`는 deploymentId, status, failedStage, policySetVersion, failures[], truncated, platformFailure입니다. 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV/PLATFORM), 한국어 label을 함께 반환합니다.
+
+#### 플랫폼 쪽 실패 구분 (DEP-06·DEP-09, S15P31A406-243)
+
+앱 단계가 모두 끝난 뒤 플랫폼 쪽 처리(결과 알림 웹훅 등)가 실패해 Jenkins가 빌드를 실패로 끝내면, 앱 코드 문제가 아니라고 알립니다. 새 판정 기록을 두지 않고 이미 읽는 Jenkins 빌드 기록과 결과 파일(pipeline-result.json)로 정합니다.
+
+- **판정 기준**: 배포 상태가 `FAILED`이고, 결과 파일이 있고, 결과 파일의 앱 단계(`Verify`, `Build`, `Test`, `Push Image`)가 모두 `SUCCESS`이며 실패·중단된 단계와 실패 항목(`failures`)이 없으면 플랫폼 쪽 실패입니다.
+- 앱 단계가 하나라도 실패·중단됐거나, 결과 파일이 없거나, 단계가 빠져 판정할 수 없거나, 상태가 `CANCELED`면 지금처럼 응답합니다(`platformFailure: false`).
+- **DEP-06**: `platformFailure: true`를 더하고, 마지막 단계로 `Platform`(key `PLATFORM`, label `플랫폼 처리`, `FAILURE`)을 붙이며 `failedStage`를 `Platform`으로 둡니다. 다른 경우 `platformFailure`는 `false`이고 기존 필드의 의미는 그대로입니다.
+- **DEP-09**: 같은 `platformFailure`, `failedStage`를 담고, 실패 항목은 코드 수정 대신 다시 요청·문의를 안내합니다. 빌드 로그 원문은 담지 않습니다.
+
+```json
+{
+  "data": {
+    "deploymentId": "8-1c89172cb3e04138b3022e2fab4605e3",
+    "projectId": 8,
+    "status": "FAILED",
+    "failedStage": "Platform",
+    "platformFailure": true,
+    "stages": [
+      { "name": "Verify", "key": "VERIFY", "label": "규칙 검증", "status": "SUCCESS", "durationMs": 21000 },
+      { "name": "Build", "key": "BUILD", "label": "빌드", "status": "SUCCESS", "durationMs": 48000 },
+      { "name": "Test", "key": "TEST", "label": "테스트", "status": "SUCCESS", "durationMs": 15000 },
+      { "name": "Push Image", "key": "PUSH_IMAGE", "label": "이미지 저장", "status": "SUCCESS", "durationMs": 9000 },
+      { "name": "Platform", "key": "PLATFORM", "label": "플랫폼 처리", "status": "FAILURE", "durationMs": null }
+    ]
+  }
+}
+```
+
+DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실패 항목은 아래와 같습니다.
+
+```json
+{
+  "ruleId": null,
+  "title": "앱 검사·빌드·테스트는 모두 통과했지만, 배포 플랫폼이 결과를 처리하지 못했습니다.",
+  "location": null,
+  "detail": null,
+  "fixRequest": "앱 코드 문제가 아니니 코드를 고치지 마. 잠시 뒤 확인용 배포를 다시 요청하고, 계속 실패하면 플랫폼 관리자에게 문의하라고 안내해 줘.",
+  "secretExposed": false
+}
+```
 
 #### 공개 배포 요청 상세·취소 구현 계약 (S15P31A406-111)
 
@@ -338,9 +379,9 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
-| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
+| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 앱 단계가 모두 성공했는데 빌드가 실패하면 플랫폼 쪽 실패로 보고 `platformFailure: true`, `failedStage: "Platform"`을 준다([플랫폼 쪽 실패 구분](#플랫폼-쪽-실패-구분-dep-06dep-09-s15p31a406-243)). 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
-| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. |
+| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. 플랫폼 쪽 실패(`platformFailure: true`)면 코드 수정 대신 다시 요청하고 계속되면 플랫폼 관리자에게 문의하도록 안내한다. |
 | DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins에서 읽어 반환한다. 단계별로 나누지 않고, 크기에 상한을 둔다(넘으면 뒷부분만). 진행 중인 로그를 실시간으로 보내지 않는다. |
 | DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
 | DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 롤백 대상 선택에 쓴다. 공개 배포 요청은 지금 개발 환경의 이미지만 받으므로 버전을 고르지 않는다. |
