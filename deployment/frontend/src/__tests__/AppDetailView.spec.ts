@@ -354,6 +354,20 @@ describe('AppDetailView', () => {
     expect(wrapper.find(`#${noteId}`).text()).toBe('준비 중')
   })
 
+  it('위치 표시 첫 항목은 제작자에게 대시보드, 다른 사람에게 앱 스토어로 둔다', async () => {
+    const owner = await mountView(fetchFor())
+    const ownerCrumb = owner.find('nav[aria-label="위치"] a')
+    expect(ownerCrumb.text()).toBe('대시보드')
+    expect(ownerCrumb.attributes('href')).toBe('/dashboard')
+    owner.unmount()
+
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const visitor = await mountView(fetchFor())
+    const visitorCrumb = visitor.find('nav[aria-label="위치"] a')
+    expect(visitorCrumb.text()).toBe('앱 스토어')
+    expect(visitorCrumb.attributes('href')).toBe('/apps')
+  })
+
   it('정보에 공개 범위를 두지 않고, 분류를 배지로 보여 준다', async () => {
     const wrapper = await mountView(fetchFor())
 

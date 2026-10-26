@@ -21,8 +21,6 @@ const props = defineProps<{
   projectId: number
 }>()
 
-const BREADCRUMBS = [{ label: '앱 스토어', to: { name: 'app-store' } }]
-
 /** 버튼 문구에 쓰는 앱 이름. 화면만 있는 앱은 대시보드, 서버가 있는 앱은 웹앱이라 부릅니다. */
 function appKindLabel(type: AppType): string {
   return type === 'FE_BE' || type === 'FE_BE_DB' ? '웹앱' : '대시보드'
@@ -46,6 +44,12 @@ const isOwner = computed(
 )
 /** 이름·설명 수정(PROJ-05)과 삭제(PROJ-09)는 담당 현업자와 관리자가 합니다. */
 const canEdit = computed(() => isOwner.value || info.value?.roles.includes('ADMIN') === true)
+/** 위치 표시의 첫 항목. 제작자는 왼쪽 메뉴처럼 대시보드에서, 나머지는 앱 스토어에서 들어온 것으로 봅니다. */
+const breadcrumbs = computed(() => [
+  isOwner.value
+    ? { label: '대시보드', to: { name: 'dashboard' } }
+    : { label: '앱 스토어', to: { name: 'app-store' } },
+])
 const editOpen = ref(false)
 const deleteOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
@@ -111,7 +115,7 @@ onMounted(load)
 
 <template>
   <template v-if="project">
-    <PageHeader :title="project.name" :breadcrumbs="BREADCRUMBS">
+    <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
       <template #description>
         <div class="flex flex-wrap items-center gap-2">
           <AppStageBadge
@@ -244,12 +248,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="BREADCRUMBS" />
+    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="앱 상세" :breadcrumbs="BREADCRUMBS" />
+    <PageHeader title="앱 상세" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>
