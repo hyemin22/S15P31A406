@@ -187,7 +187,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - `sort`는 `NAME`(기본, 이름순)과 `LATEST`(최근에 만든 순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
 - PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt" }`입니다.
 - **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
-- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
+- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
 - `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
 - 최근 개발 배포 결과는 DB에 없고 Jenkins에서 읽어야 해서 PROJ-08에 넣지 않았습니다. 배포 결과는 DEP-06에서 봅니다.
 

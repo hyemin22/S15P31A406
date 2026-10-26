@@ -4,6 +4,7 @@ import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import java.time.OffsetDateTime
@@ -45,6 +46,8 @@ data class DashboardProject(
     val projectId: Long,
     val name: String,
     val domain: String,
+    /** 배포 방식. 화면은 이것으로 앱을 대시보드(화면만 있는 앱)나 웹앱(서버가 있는 앱)으로 부릅니다. */
+    val type: AppType,
     val category: AppCategory,
     val status: AppStatus,
     val stage: AppStage,
@@ -75,6 +78,7 @@ data class DashboardProject(
             projectId = checkNotNull(app.id),
             name = app.name,
             domain = app.domain,
+            type = app.type,
             category = app.category,
             status = app.status,
             stage = AppStage.of(app.status, latest?.status),
