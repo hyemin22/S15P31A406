@@ -340,16 +340,89 @@ describe('AppDetailView', () => {
     ])
   })
 
-  it('담당자가 아니면 공개 전 앱에 누를 수 없는 안내만 둔다', async () => {
-    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+  it('담당자가 저장소 연결 전이면 공개 전 앱에 누를 수 없는 안내를 둔다', async () => {
     const header = headerActions(
-      await mountProject({ status: 'DEVELOPING', deployImageName: null, developImageName: null }),
+      await mountProject({ status: 'DEVELOPING', deployImageName: null, repoUrl: null }),
     )
 
     expect(header.querySelectorAll('a')).toHaveLength(0)
-    const notice = header.querySelector('button')!
+    const notice = [...header.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() !== '수정',
+    )!
     expect(notice.textContent?.trim()).toBe('아직 공개 전입니다')
     expect(notice.disabled).toBe(true)
+  })
+
+  it('담당자가 아니면 공개 전 앱에 제목 옆 버튼을 두지 않고, 운영 중이면 접속 버튼만 둔다', async () => {
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const developing = await mountProject({
+      status: 'DEVELOPING',
+      deployImageName: null,
+      developImageName: null,
+    })
+    expect(headerActions(developing).querySelectorAll('a, button')).toHaveLength(0)
+    document.body.innerHTML = ''
+
+    const operating = headerActions(await mountView(fetchFor()))
+    expect(operating.querySelectorAll('a, button')).toHaveLength(1)
+    expect(operating.querySelector('a')?.textContent).toContain('대시보드 접속하기')
+  })
+
+  it('담당자가 아닌 사람에게는 확인용 주소 · 저장소를 보여 주지 않는다', async () => {
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const wrapper = await mountView(fetchFor())
+
+    expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(false)
+    expect(
+      wrapper.find('a[href="https://gitlab.example.com/gscode/sales-dashboard"]').exists(),
+    ).toBe(false)
+    expect(wrapper.text()).not.toContain('관리 정보')
+  })
+
+  it('담당자가 아닌 관리자에게 관리 정보로 확인용 주소 · 저장소만 보여 주고 제작자 버튼은 두지 않는다', async () => {
+    sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
+    for (const overrides of [
+      {},
+      { status: 'DEVELOPING', deployImageName: null, developImageName: 'gscode/a@sha256:2' },
+      { status: 'DEVELOPING', deployImageName: null, developImageName: null, repoUrl: null },
+    ] as Partial<ProjectDetail>[]) {
+      const wrapper = await mountProject(overrides)
+
+      expect(wrapper.text()).toContain('관리 정보')
+      expect(wrapper.text()).not.toContain('내 앱 관리')
+      const dev = wrapper.find('dd a[href="https://sales-dashboard.dev.gscode.co.kr"]')
+      expect(dev.attributes('target')).toBe('_blank')
+      expect(dev.text()).toContain('새 탭에서 열림')
+      for (const path of ['repository', 'dev-deploy', 'publish']) {
+        expect(wrapper.find(`a[href="/projects/3/${path}"]`).exists()).toBe(false)
+      }
+      expect(wrapper.text()).not.toContain('비공개 전환하기')
+      // 제목 옆에는 관리자 수정 버튼만 둡니다.
+      const header = headerActions(wrapper)
+      expect([...header.querySelectorAll('a, button')].map((el) => el.textContent?.trim())).toEqual(
+        ['수정'],
+      )
+      document.body.innerHTML = ''
+    }
+
+    const repo = (await mountView(fetchFor())).find(
+      'dd a[href="https://gitlab.example.com/gscode/sales-dashboard"]',
+    )
+    expect(repo.attributes('target')).toBe('_blank')
+    expect(repo.text()).toContain('gscode/sales-dashboard')
+  })
+
+  it('확인용 배포를 마친 만드는 중 앱의 단계 배지를 확인용 배포 완료로 부른다', async () => {
+    const devDeployed = await mountProject({ status: 'DEVELOPING', deployImageName: null })
+    expect(devDeployed.find('[data-slot=badge]').text()).toBe('확인용 배포 완료')
+    document.body.innerHTML = ''
+
+    const before = await mountProject({
+      status: 'DEVELOPING',
+      deployImageName: null,
+      developImageName: null,
+    })
+    expect(before.find('[data-slot=badge]').text()).toBe('만드는 중')
   })
 
   it('공개된 앱의 내 앱 관리에 준비 중인 비공개 전환 버튼을 누를 수 없게 둔다', async () => {

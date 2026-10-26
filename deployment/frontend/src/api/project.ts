@@ -159,7 +159,7 @@ export interface AdminProject {
   category: AppCategory
   status: AppStatus
   stage: AppStage
-  /** 개발 환경에 배포된 이미지가 있으면 true. 만드는 중인 앱을 「확인 중」으로 보여 줍니다. */
+  /** 개발 환경에 배포된 이미지가 있으면 true. 만드는 중인 앱을 「확인용 배포 완료」로 보여 줍니다. */
   devDeployed: boolean
   owner: { memberId: number; name: string }
   createdAt: string

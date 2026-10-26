@@ -82,8 +82,8 @@ describe('앱 관리', () => {
       '홍길동',
       '2026.10.20 14:05',
     ])
-    // 확인용 배포를 마친 만드는 중 앱은 대시보드처럼 「확인 중」으로 보여 줍니다.
-    expect(rows[1]!.findAll('td')[1]!.text()).toBe('확인 중')
+    // 확인용 배포를 마친 만드는 중 앱은 대시보드처럼 「확인용 배포 완료」로 보여 줍니다.
+    expect(rows[1]!.findAll('td')[1]!.text()).toBe('확인용 배포 완료')
     expect(rows[0]!.get('a').attributes('href')).toBe('/apps/3')
     expect(wrapper.text()).toContain('1 / 2')
   })

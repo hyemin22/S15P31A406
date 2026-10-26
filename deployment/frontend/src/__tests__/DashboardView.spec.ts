@@ -117,9 +117,9 @@ describe('DashboardView', () => {
 
     const item = row(wrapper, '확인 중 앱')
     const [badges, name] = item.findAll('li > div:first-child > *')
-    expect(badges!.text()).toBe('확인 중대시보드')
+    expect(badges!.text()).toBe('확인용 배포 완료대시보드')
     const [stage, category] = badges!.findAll('[data-slot="badge"]')
-    expect(stage!.text()).toBe('확인 중')
+    expect(stage!.text()).toBe('확인용 배포 완료')
     expect(category!.text()).toBe('대시보드')
     expect(category!.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'h-[26px]']))
     expect(name!.text()).toBe('확인 중 앱')

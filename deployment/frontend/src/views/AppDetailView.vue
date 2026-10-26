@@ -42,11 +42,11 @@ const loadError = ref('')
 const isOwner = computed(
   () => project.value !== null && info.value?.memberId === String(project.value.owner.memberId),
 )
+const isAdmin = info.value?.roles.includes('ADMIN') === true
 /** 이름·설명 수정(PROJ-05)과 삭제(PROJ-09)는 담당 현업자와 관리자가 합니다. */
-const canEdit = computed(() => isOwner.value || info.value?.roles.includes('ADMIN') === true)
+const canEdit = computed(() => isOwner.value || isAdmin)
 /** 관리자가 앱 관리(ADM-05) 목록에서 들어왔는지. 목록이 history state로 알려 줍니다. */
-const fromAdminApps =
-  info.value?.roles.includes('ADMIN') === true && window.history.state?.from === FROM_ADMIN_APPS
+const fromAdminApps = isAdmin && window.history.state?.from === FROM_ADMIN_APPS
 /**
  * 위치 표시의 첫 항목. 앱 관리에서 들어온 관리자는 앱 관리, 제작자는 왼쪽 메뉴처럼 대시보드에서,
  * 나머지는 앱 스토어에서 들어온 것으로 봅니다.
@@ -79,15 +79,19 @@ const canRequestPublish = computed(
     project.value.developImageName !== project.value.deployImageName,
 )
 
-/** 앱 단계(확인용 배포 › 공개 요청 › 운영)에서 지금 할 일 하나를 제목 옆에 둡니다. */
+/**
+ * 앱 단계(확인용 배포 › 공개 요청 › 운영)에서 지금 할 일 하나를 제목 옆에 둡니다.
+ * 제작자가 아닌 관리자는 관리하러 온 사람이라 두지 않고, 다른 사람에게는 운영 중인 앱의 접속 버튼만 둡니다.
+ */
 const primaryAction = computed<PrimaryAction | null>(() => {
   const app = project.value
-  if (!app) return null
+  if (!app || (isAdmin && !isOwner.value)) return null
   if (app.status === 'OPERATING') {
     return { kind: 'open', label: `${appKind.value} 접속하기`, href: app.serviceUrl }
   }
+  if (!isOwner.value) return null
   // 확인용 배포와 공개 요청은 저장소가 있는 담당 현업자만 합니다(「내 앱 관리」와 같은 조건).
-  if (!isOwner.value || app.status !== 'DEVELOPING' || !app.repoUrl) {
+  if (app.status !== 'DEVELOPING' || !app.repoUrl) {
     return { kind: 'disabled', label: '아직 공개 전입니다' }
   }
   const params = { projectId: props.projectId }
@@ -195,7 +199,8 @@ onMounted(load)
           </dl>
         </SectionCard>
 
-        <SectionCard v-if="isOwner" title="내 앱 관리">
+        <!-- 관리자는 제작자가 아니어도 확인용 주소 · 저장소를 봅니다. 배포 버튼은 담당 현업자에게만 둡니다. -->
+        <SectionCard v-if="isOwner || isAdmin" :title="isOwner ? '내 앱 관리' : '관리 정보'">
           <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2">
             <dt class="text-muted-foreground">확인용 주소</dt>
             <dd class="break-all">
@@ -208,7 +213,7 @@ onMounted(load)
               }}</ExternalLink>
             </dd>
           </dl>
-          <div class="flex flex-wrap gap-2 border-t pt-4">
+          <div v-if="isOwner" class="flex flex-wrap gap-2 border-t pt-4">
             <Button v-if="!project.repoUrl" as-child>
               <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
                 저장소 연결

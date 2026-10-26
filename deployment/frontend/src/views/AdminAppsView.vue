@@ -24,7 +24,7 @@ import {
 
 const PAGE_SIZE = 10
 
-// 대시보드 요약과 같은 단계 이름입니다. 만드는 중에는 확인용 배포를 마친 「확인 중」도 들어갑니다.
+// 대시보드 요약과 같은 단계 이름입니다. 만드는 중에는 확인용 배포를 마친 「확인용 배포 완료」도 들어갑니다.
 const STAGE_FILTERS: { value: AppStage | null; label: string }[] = [
   { value: null, label: '전체' },
   { value: 'DEVELOPING', label: '만드는 중' },
