@@ -42,7 +42,7 @@ flowchart LR
         G1["보일러플레이트 코드<br/>개발 가드레일 AGENTS.md"] -->|GitLab 저장소 Fork| G2["GitLab 저장소 생성"]
     end
     subgraph Approver["승인자 · 승인자 페이지"]
-        A1["심사<br/>검사 결과 · 데이터 · 공개 범위"] --> A2{판정}
+        A1["심사<br/>검사 결과 · 데이터"] --> A2{판정}
     end
     subgraph CICD["CI/CD Pipeline · Jenkins"]
         C1["검사<br/>Lint · 보안 스캔 · 체크리스트"] --> C2[빌드] --> C3[테스트] --> C4{통과?}

@@ -79,6 +79,20 @@ async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
   return wrapper
 }
 
+/** 이 프로젝트 값으로 바꿔 화면을 띄웁니다. */
+async function mountProject(overrides: Partial<ProjectDetail>) {
+  return mountView(
+    vi.fn<typeof fetch>(async () =>
+      jsonResponse(200, { data: { ...PROJECT, ...overrides } }),
+    ) as unknown as ReturnType<typeof fetchFor>,
+  )
+}
+
+/** 제목 옆 버튼 묶음(PageHeader의 actions) */
+function headerActions(wrapper: Awaited<ReturnType<typeof mountView>>): HTMLElement {
+  return wrapper.find('h2').element.parentElement!.parentElement!.lastElementChild as HTMLElement
+}
+
 function editButton(wrapper: Awaited<ReturnType<typeof mountView>>) {
   return wrapper.findAll('button').find((b) => b.text() === '수정')
 }
@@ -224,7 +238,7 @@ describe('AppDetailView', () => {
       }),
     )
     const wrapper = await mountView(newer as unknown as ReturnType<typeof fetchFor>)
-    expect(wrapper.find('a[href="/projects/3/publish"]').text()).toBe('공개 요청')
+    expect(wrapper.find('a[href="/projects/3/publish"]').text()).toBe('전체 공개 요청하기')
   })
 
   it('서비스 주소 · 확인용 주소 · 저장소를 새 탭 링크로 보여 준다', async () => {
@@ -263,5 +277,102 @@ describe('AppDetailView', () => {
     expect(wrapper.findAll('dd a')).toHaveLength(0)
     expect(wrapper.text()).toContain('javascript:alert(1)')
     expect(wrapper.text()).toContain('연결 전')
+  })
+
+  it('운영 중이면 제목 옆에 앱 구성에 맞는 접속 버튼을 새 탭 링크로 둔다', async () => {
+    const dashboard = headerActions(await mountView(fetchFor()))
+    const open = dashboard.querySelector<HTMLAnchorElement>(
+      'a[href="https://sales-dashboard.gscode.co.kr"]',
+    )!
+    expect(open.textContent).toContain('대시보드 접속하기')
+    expect(open.textContent).toContain('새 탭에서 열림')
+    expect(open.target).toBe('_blank')
+    expect(open.rel).toBe('noopener noreferrer')
+    document.body.innerHTML = ''
+
+    for (const type of ['FE_BE', 'FE_BE_DB'] as const) {
+      const webApp = headerActions(await mountProject({ type }))
+      expect(webApp.textContent).toContain('웹앱 접속하기')
+      document.body.innerHTML = ''
+    }
+    expect(headerActions(await mountProject({ type: 'FE_ONLY' })).textContent).toContain(
+      '대시보드 접속하기',
+    )
+  })
+
+  it('확인용 배포 전이면 제목 옆과 내 앱 관리에서 플랫폼 확인 화면으로 보낸다', async () => {
+    const wrapper = await mountProject({
+      type: 'FE_BE',
+      status: 'DEVELOPING',
+      deployImageName: null,
+      developImageName: null,
+    })
+
+    const header = headerActions(wrapper).querySelector('a[href="/projects/3/dev-deploy"]')
+    expect(header?.textContent?.trim()).toBe('웹앱 화면을 플랫폼에서 확인하기')
+    const links = wrapper.findAll('a[href="/projects/3/dev-deploy"]')
+    expect(links).toHaveLength(2)
+    expect(links.map((link) => link.text())).toEqual([
+      '웹앱 화면을 플랫폼에서 확인하기',
+      '웹앱 화면을 플랫폼에서 확인하기',
+    ])
+    expect(wrapper.find('a[href="/projects/3/publish"]').exists()).toBe(false)
+  })
+
+  it('확인용 배포를 마쳤고 공개 전이면 제목 옆에 전체 공개 요청 버튼을 둔다', async () => {
+    const wrapper = await mountProject({ status: 'DEVELOPING', deployImageName: null })
+
+    const header = headerActions(wrapper)
+    expect(header.querySelector('a[href="/projects/3/publish"]')?.textContent?.trim()).toBe(
+      '전체 공개 요청하기',
+    )
+    expect(header.querySelector('a[href="/projects/3/dev-deploy"]')).toBeNull()
+    expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe(
+      '대시보드 화면을 플랫폼에서 확인하기',
+    )
+    expect(wrapper.text()).not.toContain('비공개 전환하기')
+  })
+
+  it('담당자가 아니면 공개 전 앱에 누를 수 없는 안내만 둔다', async () => {
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const header = headerActions(
+      await mountProject({ status: 'DEVELOPING', deployImageName: null, developImageName: null }),
+    )
+
+    expect(header.querySelectorAll('a')).toHaveLength(0)
+    const notice = header.querySelector('button')!
+    expect(notice.textContent?.trim()).toBe('아직 공개 전입니다')
+    expect(notice.disabled).toBe(true)
+  })
+
+  it('공개된 앱의 내 앱 관리에 준비 중인 비공개 전환 버튼을 누를 수 없게 둔다', async () => {
+    const wrapper = await mountView(fetchFor())
+
+    const unpublish = wrapper.findAll('button').find((b) => b.text() === '비공개 전환하기')!
+    expect(unpublish.attributes('disabled')).toBeDefined()
+    const noteId = unpublish.attributes('aria-describedby')!
+    expect(wrapper.find(`#${noteId}`).text()).toBe('준비 중')
+  })
+
+  it('위치 표시 첫 항목은 제작자에게 대시보드, 다른 사람에게 앱 스토어로 둔다', async () => {
+    const owner = await mountView(fetchFor())
+    const ownerCrumb = owner.find('nav[aria-label="위치"] a')
+    expect(ownerCrumb.text()).toBe('대시보드')
+    expect(ownerCrumb.attributes('href')).toBe('/dashboard')
+    owner.unmount()
+
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const visitor = await mountView(fetchFor())
+    const visitorCrumb = visitor.find('nav[aria-label="위치"] a')
+    expect(visitorCrumb.text()).toBe('앱 스토어')
+    expect(visitorCrumb.attributes('href')).toBe('/apps')
+  })
+
+  it('정보에 공개 범위를 두지 않고, 분류를 배지로 보여 준다', async () => {
+    const wrapper = await mountView(fetchFor())
+
+    expect(wrapper.findAll('dt').map((dt) => dt.text())).not.toContain('공개 범위')
+    expect(wrapper.text()).not.toContain('사내 전체')
+    expect(wrapper.find('[data-slot=badge][data-variant=secondary]').text()).toBe('대시보드')
   })
 })
