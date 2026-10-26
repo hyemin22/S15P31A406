@@ -127,6 +127,23 @@ describe('DevDeployView', () => {
     expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
   })
 
+  it('제목 위에 대시보드 › 앱 이름 › 확인용 배포 위치를 보여 준다', async () => {
+    const wrapper = await mountView(fetchFor({}))
+
+    const nav = wrapper.find('nav[aria-label="위치"]')
+    expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['대시보드', '/dashboard'],
+      ['판매량 대시보드', '/apps/3'],
+    ])
+    expect(nav.text()).toBe('대시보드판매량 대시보드확인용 배포')
+  })
+
+  it('앱을 받기 전에는 위치 표시를 그리지 않는다', async () => {
+    const wrapper = await mountView(vi.fn<typeof fetch>(() => new Promise<Response>(() => {})))
+
+    expect(wrapper.find('nav[aria-label="위치"]').exists()).toBe(false)
+  })
+
   it('고른 브랜치로 확인용 배포를 요청하고 시작했다고 알린다', async () => {
     const fetchMock = fetchFor({
       deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
