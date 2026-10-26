@@ -8,6 +8,8 @@ export const SET_TITLE_MESSAGE = 'gscode:set-title'
 export const MAX_TITLE_LENGTH = 80
 /** 탭 제목 오른쪽에 늘 붙는 회사 이름입니다. */
 export const TITLE_SUFFIX = ' | GS칼텍스'
+/** 확인용(개발) 주소에서 제목과 회사 이름 사이에 붙는 표시입니다. */
+export const PREVIEW_MARK = ' (Preview)'
 
 export interface ShellSession {
   appName: string
@@ -36,10 +38,18 @@ export function cleanTitle(value: string) {
   return Array.from(title).slice(0, MAX_TITLE_LENGTH).join('')
 }
 
-/** 탭 제목을 `<제목> | GS칼텍스`로 만듭니다. 제목이 없으면 `GSCode`, 이미 `| GS칼텍스`로 끝나면 그대로 둡니다. */
-export function tabTitle(title: string | null | undefined) {
+const COMPANY_SUFFIX = /\|\s*GS칼텍스$/
+const PREVIEW_TEXT = /\(\s*preview\s*\)/i
+
+/**
+ * 탭 제목을 `<제목> | GS칼텍스`로 만듭니다. 제목이 없으면 `GSCode`, 이미 `| GS칼텍스`로 끝나면 그대로 둡니다.
+ * 확인용 주소면 `<제목> (Preview) | GS칼텍스`이고, 제목에 이미 `(Preview)`가 있으면 다시 붙이지 않습니다.
+ */
+export function tabTitle(title: string | null | undefined, preview = false) {
   const base = title || 'GSCode'
-  return /\|\s*GS칼텍스$/.test(base) ? base : base + TITLE_SUFFIX
+  if (!preview) return COMPANY_SUFFIX.test(base) ? base : base + TITLE_SUFFIX
+  const head = base.replace(COMPANY_SUFFIX, '').trim() || 'GSCode'
+  return (PREVIEW_TEXT.test(head) ? head : head + PREVIEW_MARK) + TITLE_SUFFIX
 }
 
 /**

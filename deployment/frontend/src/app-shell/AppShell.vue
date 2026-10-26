@@ -23,11 +23,11 @@ const session = ref<ShellSession | null>(null)
 const requested = ref<string | null>(null)
 const busy = ref(false)
 const error = ref('')
-// 확인용(개발) 주소에서만 Preview 배지를 붙입니다. 인증 서버가 알려 준 주소 종류가 먼저이고, 없으면 호스트 이름으로 봅니다.
+// 확인용(개발) 주소에서만 Preview 배지와 탭 제목의 (Preview)를 붙입니다. 인증 서버가 알려 준 주소 종류가 먼저이고, 없으면 호스트 이름으로 봅니다.
 const preview = computed(() => session.value?.preview ?? isPreviewHost(window.location.hostname))
 
 watchEffect(() => {
-  document.title = tabTitle(requested.value || session.value?.appName)
+  document.title = tabTitle(requested.value || session.value?.appName, preview.value)
 })
 
 function onMessage(event: MessageEvent) {

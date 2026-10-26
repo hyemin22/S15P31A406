@@ -21,6 +21,7 @@ const docker = process.env.DOCKER_BINARY || 'docker'
 const envoyImage = 'envoyproxy/envoy:distroless-v1.39.1'
 const nginxImage = 'nginxinc/nginx-unprivileged:1.30.6-alpine'
 const host = 'fuel-price-dashboard.dev.gscode.localhost'
+const publicHost = 'fuel-price-dashboard.gscode.localhost'
 const command = (binary, args) =>
   execFileSync(binary, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true })
 
@@ -205,7 +206,7 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
               '@type': 'type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager',
               stat_prefix: 'test', codec_type: 'AUTO',
               route_config: { name: 'gscode-gateway/gscode/http', ignore_port_in_host_matching: true, virtual_hosts: [
-                { name: 'app', domains: [host], routes },
+                { name: 'app', domains: [host, publicHost], routes },
               ] },
               http_filters: [{
                 name: 'envoy.filters.http.router',
@@ -323,7 +324,11 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       const hash = createHash('sha256').update(scripts[0]).digest('base64')
       assert.ok(policy.includes("'sha256-" + hash + "'"), 'CSP가 대체 화면의 스크립트 해시를 허용해야 합니다')
       assert.match(response.body, /<iframe id="f" title="앱 화면"><\/iframe>/)
-      assert.match(response.body, /<title>GSCode \| GS칼텍스<\/title>/)
+      // 확인용 주소면 머리말처럼 탭 제목에 (Preview)를 붙이고, 공개 주소는 붙이지 않습니다.
+      assert.match(response.body, /<title>GSCode \(Preview\) \| GS칼텍스<\/title>/)
+      const publicResponse = await request(gateway, '/reports/2026', { headers: { ...navigation, Host: publicHost } })
+      assert.equal(publicResponse.status, 200)
+      assert.match(publicResponse.body, /<title>GSCode \| GS칼텍스<\/title>/)
     })
   } finally {
     for (const args of created) {

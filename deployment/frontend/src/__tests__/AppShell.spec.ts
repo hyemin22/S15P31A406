@@ -1,4 +1,4 @@
-// 앱 주소의 플랫폼 머리말(ADR 0024): iframe 경로, 제목 메시지(같은 출처의 iframe만), 사용자 영역, 로그아웃, 탭 아이콘, Preview 배지
+// 앱 주소의 플랫폼 머리말(ADR 0024): iframe 경로, 제목 메시지(같은 출처의 iframe만), 사용자 영역, 로그아웃, 탭 아이콘, Preview 배지·탭 제목
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -119,6 +119,17 @@ describe('탭 제목', () => {
     expect(tabTitle('월간 보고 | GS칼텍스')).toBe('월간 보고 | GS칼텍스')
     expect(tabTitle('월간 보고 |GS칼텍스')).toBe('월간 보고 |GS칼텍스')
     expect(tabTitle('GS칼텍스')).toBe('GS칼텍스 | GS칼텍스')
+    expect(tabTitle('유가 대시보드', false)).toBe('유가 대시보드 | GS칼텍스')
+  })
+
+  it('확인용 주소면 제목과 | GS칼텍스 사이에 (Preview)를 한 번만 붙인다', () => {
+    expect(tabTitle('유가 대시보드', true)).toBe('유가 대시보드 (Preview) | GS칼텍스')
+    expect(tabTitle('', true)).toBe('GSCode (Preview) | GS칼텍스')
+    expect(tabTitle(null, true)).toBe('GSCode (Preview) | GS칼텍스')
+    expect(tabTitle('월간 보고 | GS칼텍스', true)).toBe('월간 보고 (Preview) | GS칼텍스')
+    expect(tabTitle('월간 보고 (Preview)', true)).toBe('월간 보고 (Preview) | GS칼텍스')
+    expect(tabTitle('월간 보고 (preview) |GS칼텍스', true)).toBe('월간 보고 (preview) | GS칼텍스')
+    expect(tabTitle('| GS칼텍스', true)).toBe('GSCode (Preview) | GS칼텍스')
   })
 })
 
@@ -273,18 +284,37 @@ describe('AppShell', () => {
     wrapper.unmount()
   })
 
-  it('확인용 주소면 앱 이름 오른쪽에 Preview 배지를 붙이고 탭 제목에는 넣지 않는다', async () => {
+  it('확인용 주소면 앱 이름 오른쪽에 Preview 배지를 붙이고 탭 제목에 (Preview)를 넣는다', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async () => json({ ...SESSION, environment: 'DEV' })),
     )
-    const wrapper = mount(AppShell)
+    const wrapper = mount(AppShell, { attachTo: document.body })
     await flushPromises()
     const badge = wrapper.get('[data-testid="preview-badge"]')
     expect(badge.text()).toBe('Preview')
     expect(badge.classes()).toContain('shrink-0')
     expect(wrapper.get('[data-testid="app-name"]').element.nextElementSibling).toBe(badge.element)
-    expect(document.title).toBe('유가 대시보드 | GS칼텍스')
+    expect(document.title).toBe('유가 대시보드 (Preview) | GS칼텍스')
+
+    const frameWindow = (wrapper.get('iframe').element as HTMLIFrameElement).contentWindow
+    const post = (title: string) =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'gscode:set-title', title },
+          origin: ORIGIN,
+          source: frameWindow,
+        }),
+      )
+    post('월간 보고')
+    await flushPromises()
+    expect(document.title).toBe('월간 보고 (Preview) | GS칼텍스')
+    post('월간 보고 (Preview) | GS칼텍스')
+    await flushPromises()
+    expect(document.title).toBe('월간 보고 (Preview) | GS칼텍스')
+    post('')
+    await flushPromises()
+    expect(document.title).toBe('유가 대시보드 (Preview) | GS칼텍스')
     wrapper.unmount()
   })
 
@@ -299,6 +329,7 @@ describe('AppShell', () => {
     // 인증 서버가 알려 준 주소 종류가 호스트 이름보다 먼저입니다.
     expect(wrapper.find('[data-testid="app-name"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="preview-badge"]').exists()).toBe(false)
+    expect(document.title).toBe('유가 대시보드 | GS칼텍스')
     wrapper.unmount()
   })
 
@@ -314,6 +345,7 @@ describe('AppShell', () => {
     const devHost = mount(AppShell)
     await flushPromises()
     expect(devHost.get('[data-testid="preview-badge"]').text()).toBe('Preview')
+    expect(document.title).toBe('GSCode (Preview) | GS칼텍스')
     devHost.unmount()
 
     vi.stubGlobal('location', {
@@ -327,6 +359,7 @@ describe('AppShell', () => {
     const publicHost = mount(AppShell)
     await flushPromises()
     expect(publicHost.find('[data-testid="preview-badge"]').exists()).toBe(false)
+    expect(document.title).toBe('유가 대시보드 | GS칼텍스')
     publicHost.unmount()
   })
 
