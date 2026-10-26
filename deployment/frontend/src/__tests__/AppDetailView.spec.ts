@@ -127,7 +127,15 @@ describe('AppDetailView', () => {
     await editButton(wrapper)!.trigger('click')
     await flushPromises()
     expect(dialogInput<HTMLInputElement>('#edit-name').value).toBe('판매량 대시보드')
-    expect(document.body.textContent).toContain('바꿀 수 없습니다')
+    // 서비스 주소 설명은 라벨 옆이 아니라 값 아래 줄에 둡니다.
+    const serviceUrl = [...document.querySelectorAll('#project-edit-form span.font-bold')].find(
+      (label) => label.textContent?.trim() === '서비스 주소',
+    )!
+    expect([...serviceUrl.parentElement!.children].map((el) => el.textContent?.trim())).toEqual([
+      '서비스 주소',
+      'https://sales-dashboard.gscode.co.kr',
+      '바꿀 수 없습니다',
+    ])
     await setDialogValue('#edit-name', ' 지역 판매량 ')
     await setDialogValue('#edit-description', '  ')
     dialogInput<HTMLFormElement>('#project-edit-form').dispatchEvent(new Event('submit'))
