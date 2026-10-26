@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue'
+import { computed, provide, ref, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   BotIcon,
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
 import { roleLabels, type UserRole } from '@/api/users'
+import { APP_OWNER_VIEW_KEY } from './appOwnerView'
 
 interface NavItem {
   label: string
@@ -22,6 +23,10 @@ interface NavItem {
   icon: Component
   /** 이 메뉴를 현재 위치로 표시할 라우트 이름 */
   routeNames: string[]
+  /** 보는 사람이 그 앱의 제작자일 때만 이 메뉴로 표시할 라우트 이름 */
+  ownerRouteNames?: string[]
+  /** 보는 사람이 그 앱의 제작자가 아닐 때만 이 메뉴로 표시할 라우트 이름 */
+  visitorRouteNames?: string[]
   roles: string[]
 }
 
@@ -51,13 +56,16 @@ const NAV_GROUPS: NavGroup[] = [
           'publish-request',
           'publish-request-status',
         ],
+        // 제작자는 자기 앱 상세를 대시보드에서 관리하는 화면으로 봅니다.
+        ownerRouteNames: ['app-detail'],
         roles: ALL_ROLES,
       },
       {
         label: '앱 스토어',
         to: '/apps',
         icon: StoreIcon,
-        routeNames: ['app-store', 'app-detail'],
+        routeNames: ['app-store'],
+        visitorRouteNames: ['app-detail'],
         roles: ALL_ROLES,
       },
     ],
@@ -114,6 +122,11 @@ const navigation = computed(() =>
     ),
   })).filter((group) => group.items.length > 0),
 )
+/** 앱 상세가 알려 주는 제작자 여부. 앱 상세는 판정 전에 어느 메뉴도 표시하지 않아 잘못 표시했다가 바뀌지 않게 합니다. */
+const appOwner = ref<boolean | null>(null)
+provide(APP_OWNER_VIEW_KEY, (owner) => {
+  appOwner.value = owner
+})
 const roleName = computed(() =>
   info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
 )
@@ -123,7 +136,10 @@ async function logout() {
 }
 
 function isActive(item: NavItem): boolean {
-  return typeof route.name === 'string' && item.routeNames.includes(route.name)
+  if (typeof route.name !== 'string') return false
+  const ownerNames =
+    appOwner.value === null ? [] : appOwner.value ? item.ownerRouteNames : item.visitorRouteNames
+  return item.routeNames.includes(route.name) || (ownerNames ?? []).includes(route.name)
 }
 </script>
 
