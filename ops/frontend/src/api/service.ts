@@ -1,5 +1,4 @@
 // 운영 관리 관측 API(OPS-*). 운영 관리 API 명세서가 기준입니다.
-// 활용도(OPS-05)는 백엔드 API가 생기면 추가합니다.
 import { request } from '@/api/client'
 import type {
   AppType,
@@ -301,5 +300,24 @@ export async function getServiceUsage(
   const body = await request<{ data: ServiceUsage }>(
     `/api/v1/services/${projectId}/usage?${params}`,
   )
+  return body.data
+}
+
+/** OPS-12 담당 현업자 변경 결과 */
+export interface OwnerChanged {
+  projectId: number
+  owner: Owner
+}
+
+/**
+ * OPS-12 담당 현업자 변경(관리자). 배포 플랫폼 연동(S15P31A406-237) 전에는 실제 담당자가 바뀌지 않고
+ * 처리 이력과 알림만 남습니다.
+ */
+export async function changeOwner(projectId: number, ownerId: number): Promise<OwnerChanged> {
+  const body = await request<{ data: OwnerChanged }>(`/api/v1/admin/services/${projectId}/owner`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ownerId }),
+  })
   return body.data
 }
