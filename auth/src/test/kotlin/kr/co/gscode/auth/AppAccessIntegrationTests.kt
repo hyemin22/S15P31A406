@@ -390,7 +390,7 @@ class AppAccessIntegrationTests {
 
     @Test
     fun missingDomainIs404AndCookieEndpointsRequireCsrfEvenWhenBrowserIsLoggedIn() {
-        mvc.get("/internal/v1/app-access/check/") { header("Host", "unknown.gscode.co.kr") }.andExpect { status { isNotFound() } }
+        mvc.get("/internal/v1/app-access/check/") { header("Host", "not-an-app.example.invalid") }.andExpect { status { isNotFound() } }
         mvc
             .post("/api/v1/auth/browser-token") {
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
@@ -401,6 +401,46 @@ class AppAccessIntegrationTests {
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
             }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun loggedOutBrowserIsSentToLoginBeforeLearningWhetherAppExistsOrIsStopped() {
+        jdbc.update("UPDATE app SET status = 'STOPPED' WHERE domain = 'sales'")
+        cache.invalidateApps()
+        for (appHost in listOf(host, "unknown.gscode.co.kr", "unknown.dev.gscode.co.kr")) {
+            mvc.get("/internal/v1/app-access/check/") { header("Host", appHost) }.andExpect { status { isUnauthorized() } }
+            mvc
+                .get("/internal/v1/app-access/check/report") {
+                    header("Host", appHost)
+                    header("Sec-Fetch-Mode", "navigate")
+                    header("Sec-Fetch-Dest", "document")
+                }.andExpect {
+                    status { isFound() }
+                    redirectedUrl("https://" + appHost + "/_gscode/auth/start?returnPath=%2Freport")
+                }
+            val start =
+                mvc
+                    .get("/_gscode/auth/start") {
+                        header("Host", appHost)
+                        param("returnPath", "/report")
+                    }.andExpect { status { isFound() } }
+                    .andReturn()
+                    .response
+            val location = URI(assertNotNull(start.redirectedUrl))
+            assertEquals("auth.gscode.co.kr", location.host)
+            // 중앙에서도 로그인하지 않았으면 SSO로 보내고, 로그인한 뒤에야 없는 앱·멈춘 앱의 404를 보여 줍니다.
+            mvc
+                .get(location.rawPath + "?" + location.rawQuery) { header("Host", "auth.gscode.co.kr") }
+                .andExpect {
+                    status { isFound() }
+                    redirectedUrl("/api/v1/auth/sso/login?appState=" + location.rawQuery.substringAfter("state="))
+                }
+            mvc
+                .get(location.rawPath + "?" + location.rawQuery) {
+                    header("Host", "auth.gscode.co.kr")
+                    cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+                }.andExpect { status { isNotFound() } }
+        }
     }
 
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean

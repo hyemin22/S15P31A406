@@ -112,7 +112,8 @@ class AppAccessController(
         response: HttpServletResponse,
     ) {
         val host = host(request)
-        access.deployed(host)
+        // 배포 상태는 로그인한 뒤에 봅니다. 로그인하지 않은 사용자에게 앱이 있는지·멈췄는지 알려 주지 않습니다(S15P31A406-253).
+        policy.address(host)
         val path = policy.returnPath(returnPath)
         if (request.cookies.orEmpty().count { it.name.startsWith(BrowserCookies.FLOW_PREFIX) } >= 8) throw AppAccessFailure(429)
         val verifier = BrowserSessionRepository.randomSecret()
@@ -127,9 +128,8 @@ class AppAccessController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ) {
-        if (host(request) != properties.authHost) throw AppAccessFailure(404)
-        val flow = flows.find(state)
-        access.deployed(flow.host)
+        if (request.getHeader("Host") != properties.authAuthority) throw AppAccessFailure(404)
+        flows.find(state)
         val token = cookies.read(request)
         val identity = access.central(token)
         if (identity == null || token == null) {
