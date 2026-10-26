@@ -55,6 +55,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
 | OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | 접속 기록 테이블(PostgreSQL) |
 | OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
+| OPS-13 | 회원 검색 | GET | `/api/v1/admin/members?keyword=` | 관리자 | 9.1.8 | 신규. OPS-12 화면의 후보 검색(USER-02 대신) |
 | OPS-06 | 수동 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
 | OPS-07 | 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | 202 |
 | LC-03 | 수동 보관 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 9.3.11 | 202. 팀 명세의 "생명주기 전환"을 `ARCHIVE`만 받도록 좁힘 |
@@ -249,7 +250,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-12 담당 현업자 변경
 
-`PATCH /api/v1/admin/services/{projectId}/owner` · 관리자. 화면은 후보를 USER-02(`/api/v1/users?keyword=`)로 검색합니다.
+`PATCH /api/v1/admin/services/{projectId}/owner` · 관리자. 화면은 후보를 OPS-13(운영 관리 회원 검색)으로 찾습니다. 팀 회원 검색 USER-02는 인증 서버에 있어 운영 관리 화면에서 부르지 못하기 때문입니다(10/23).
 
 ```json
 요청  { "ownerId": 21 }
@@ -262,6 +263,19 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
   3. 다시 잠그고 `OWNER_CHANGED`(수행자는 관리자, `detail`은 "이전 → 새 담당자")를 기록한 뒤 이전·새 담당자에게 `[담당 변경]`을 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
 - 서비스 간 인증(미결 15)이 정해지기 전까지 PROJ-06은 가짜 클라이언트로 부르고, 실제 담당자는 바뀌지 않습니다.
 - 오류: 관리자가 아니면 403 `ERR-COMMON-03`, 현재 담당자와 같거나 퇴사자·없는 회원이면 400 `ERR-COMMON-01`(`fields: [{ "field": "ownerId", "reason" }]`), `STOPPED` 이후이거나 진행 중 409 `ERR-SVC-01`, PROJ-06 실패 502 `ERR-COMMON-07`(담당자는 바뀌지 않고 기록·알림도 없음), 앱이 없으면 404 `ERR-PROJ-01`.
+
+### OPS-13 회원 검색
+
+`GET /api/v1/admin/members?keyword=김` · 관리자. 담당 현업자 변경(OPS-12) 화면이 후보를 찾을 때 씁니다. 운영 관리 회원 테이블에서 찾습니다.
+
+```json
+{ "data": [ { "memberId": 21, "name": "김철수", "employeeNo": "B54321" } ] }
+```
+
+- 이름이나 사번의 일부로 찾습니다. 앞뒤 공백은 무시하고 대소문자를 가리지 않으며, `%`·`_`는 글자 그대로 찾습니다.
+- 퇴사자(`INACTIVE`)는 담당자로 정할 수 없으므로 빠집니다. 역할은 가리지 않습니다.
+- 이름순으로 최대 20명입니다. 더 있으면 검색어를 좁힙니다.
+- 오류: 관리자가 아니면 403 `ERR-COMMON-03`, `keyword`가 없거나 비었으면 400 `ERR-COMMON-01`(`fields: [{ "field": "keyword", "reason" }]`).
 
 ## 정리 API
 
@@ -440,7 +454,7 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 필요한 기능 | 팀 명세 | 쓰는 곳 | 제안 |
 | --- | --- | --- | --- |
 | 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용. 운영 관리는 PROJ-06을 부르는 동안 앱 행 잠금을 잡지 않으므로, PROJ-06은 다른 쓰기처럼 앱 행을 잠그고 바꾸면 됨(기능 명세 9.1.8) |
-| 회원 검색 | USER-02 있음 | OPS-12 화면 | 퇴사자 제외 쿼리(`status=ACTIVE`) 추가 |
+| 회원 검색 | USER-02 있음 | OPS-12 화면 | 쓰지 않음. USER-02는 인증 서버에 있어 운영 관리 화면에서 부르지 못해, 운영 관리 OPS-13(퇴사자 제외)으로 대신함(10/23) |
 | 배포 이력 | DEP-11 있음 | OPS-10 `lastDeployedAt` | 그대로 사용. 원본이 Jenkins 빌드 기록이라 실패하면 `null`(ADR 0010) |
 | 심사 반려 | APR-05 있음(승인자 전용, 사유 필수) | 중지 2단계 | 같은 처리를 시스템·관리자가 부르는 내부 경로 `POST /internal/projects/{projectId}/publish-requests/reject` `{ reason, actorId }`(`actorId`는 시스템이면 `null`, `reviewer_id`에 그대로 기록) |
 | 서빙 전환 | **없음** | 중지 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌. 인증 서버가 맡으면 필요 없음(기능 명세 미결 18) |
@@ -493,7 +507,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | OPS-06 | `POST /services/{projectId}/stop`, "서비스 DB를 S3에 백업" | 본문 `reason` 필수, 앱 타입에 따라 백업(데이터 없는 타입은 생략), 응답 202 |
 | OPS-07 | `POST /services/{projectId}/restart` | 응답 202 |
 | LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·보관·폐기 단계 포함) |
-| OPS-09~12, LC-05 | 없음 | 신규 |
+| OPS-09~13, LC-05 | 없음 | 신규 |
 | NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
 | `ERR-SVC-02` | 400 | 409(반영함, S15P31A406-213) |
