@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ErrorPage from '@/errors/ErrorPage.vue'
-import { errorPages, errorStatus } from '@/errors/error-pages'
+import { errorPages, errorStatus, gatewayNotFoundPage } from '@/errors/error-pages'
 import { checkAccess } from '@/auth/guard'
 import { createSession } from '@/auth/session'
 
@@ -18,6 +18,29 @@ describe('공통 에러 페이지', () => {
       'https://platform.example.invalid/',
     )
     expect(wrapper.get('main').attributes('aria-labelledby')).toBe('error-title')
+    wrapper.unmount()
+  })
+
+  it('Gateway 404 화면은 플랫폼 소개와 뒤로 가기·플랫폼 홈 링크를 보여준다', () => {
+    const wrapper = mount(ErrorPage, {
+      props: { gateway: true, homeUrl: 'https://platform.example.invalid/' },
+    })
+    expect(wrapper.get('h1').text()).toBe(gatewayNotFoundPage.title)
+    expect(wrapper.get('.error-intro').text()).toBe(gatewayNotFoundPage.intro)
+    expect(wrapper.get('.error-numeral').text()).toBe('404')
+    const back = wrapper.get('[data-gscode-back]')
+    expect(back.text()).toContain('이전 페이지로')
+    expect(back.attributes('href')).toBe('https://platform.example.invalid/')
+    expect(wrapper.get('.error-home-button').attributes('href')).toBe(
+      'https://platform.example.invalid/',
+    )
+    wrapper.unmount()
+  })
+
+  it('일반 오류 화면에는 Gateway 전용 소개와 뒤로 가기가 없다', () => {
+    const wrapper = mount(ErrorPage, { props: { status: 404 } })
+    expect(wrapper.find('.error-intro').exists()).toBe(false)
+    expect(wrapper.find('[data-gscode-back]').exists()).toBe(false)
     wrapper.unmount()
   })
 

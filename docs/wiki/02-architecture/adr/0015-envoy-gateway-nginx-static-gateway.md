@@ -45,7 +45,12 @@
 - ALB가 TLS(ACM 와일드카드 인증서)를 끝내고 모든 호스트를 Envoy Gateway로 보냅니다. 앱별 주소는 ALB 규칙이 아니라 HTTPRoute가 나눕니다.
 - 사용자 앱의 HTTPRoute에는 외부 인증 `SecurityPolicy`를 붙입니다. 인증 서버는 요청 헤더(호스트, 경로, 쿠키)만 받아 허용·거부를 답하고, 요청 본문과 응답을 중계하지 않습니다.
 - 허용할 때 인증 서버가 준 사용자 헤더(`X-GSCode-Member-Id` 등)만 앱으로 넘깁니다. 사용자가 보낸 같은 이름의 헤더는 HTTPRoute에서 먼저 지웁니다.
-- 등록되지 않은 호스트는 HTTPRoute가 없으므로 404입니다.
+- 맞는 HTTPRoute가 없는 주소(등록되지 않은 호스트, 배포 전이거나 지운 앱의 공개·확인용 주소)는 404입니다. 빈 화면 대신 GSCode 404 안내 화면(플랫폼 소개, 「이전 페이지로」, 「플랫폼 홈으로」)을 보여 줍니다(S15P31A406-241).
+  - 플랫폼 Namespace(`gscode-gateway`)에 호스트를 적지 않은 `not-found` HTTPRoute를 두고 Nginx 정적 게이트웨이의 8081 포트로 보냅니다. 호스트를 적은 HTTPRoute(앱·플랫폼 주소)가 항상 먼저입니다. Envoy Gateway 1.9.2는 호스트마다 virtual host를 만들고 호스트 없는 경로를 `*` virtual host에 두므로(`egctl x translate`로 확인), 배포된 앱 주소의 요청은 이 경로로 오지 않습니다.
+  - 안내 화면만 돌려주므로 외부 인증을 붙이지 않고, 쿠키·`Authorization` 헤더를 넘기지 않습니다. 어떤 경로·메서드든 404입니다.
+  - Envoy Gateway의 `HTTPRouteFilter` `directResponse`는 쓰지 않았습니다. 확장 API(`v1alpha1`)에 기대야 하고, 화면에 폰트를 넣어 약 400KB인데 Envoy 직접 응답 본문의 기본 한도(`max_direct_response_body_size_bytes`, 4KB)를 넘습니다. 화면은 `deployment/frontend`의 오류 화면 생성기(`npm run build:error-pages`)가 `infra/k8s/platform/static-gateway/not-found.html`로 만들고, 플랫폼 홈 주소는 Nginx가 응답할 때 환경 값(`GSCODE_HOME_URL`)으로 넣습니다.
+  - 뒤로 가기만 스크립트가 필요하므로 CSP는 `default-src 'none'`에 그 인라인 스크립트의 해시(`script-src 'sha256-…'`)만 더 엽니다. 스크립트가 없거나 이전 페이지가 없으면 버튼이 링크대로 플랫폼 홈으로 갑니다.
+  - ConfigMap이 클라이언트 적용의 어노테이션 한도(256KiB)보다 커서 Argo CD가 이 ConfigMap만 서버 측 적용(`ServerSideApply=true`)으로 반영합니다.
 - 인증 서버가 응답하지 않으면 요청을 거부합니다. 인증 서버는 pod 2개 이상으로 띄웁니다.
 - 플랫폼 주소(`gscode.co.kr`, `admin.gscode.co.kr`, `auth.gscode.co.kr`)도 같은 Envoy Gateway를 지나지만 외부 인증을 붙이지 않습니다. 플랫폼은 지금처럼 플랫폼 JWT로 인증합니다.
 

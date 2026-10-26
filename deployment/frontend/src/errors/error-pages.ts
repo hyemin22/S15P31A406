@@ -71,6 +71,16 @@ export const errorPages = {
   },
 } as const
 
+// Gateway에 맞는 경로가 없는 앱 주소(배포 전 앱, 등록되지 않은 주소)의 404 화면입니다. 정적 게이트웨이가 응답합니다.
+export const gatewayNotFoundPage = {
+  ...errorPages[404],
+  title: '존재하지 않거나 아직 접속할 수 없는 페이지예요',
+  intro:
+    'GSCode는 직원이 AI와 함께 만든 업무 앱을 회사 기준에 맞게 확인하고 배포해 함께 쓰는 사내 앱 플랫폼입니다.',
+  description: '주소가 잘못되었거나, 아직 배포되지 않은 앱일 수 있습니다.',
+  hint: '앱을 배포하는 중이라면 배포가 끝난 뒤 다시 접속해 주세요. 다른 앱은 플랫폼에서 찾을 수 있습니다.',
+} as const
+
 export type ErrorStatus = keyof typeof errorPages
 
 export function errorStatus(value: unknown): ErrorStatus {

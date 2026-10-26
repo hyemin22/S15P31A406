@@ -23,3 +23,24 @@ spec:
           selector:
             matchLabels:
               gscode.co.kr/managed: 'true'
+---
+# 맞는 경로가 없는 주소(배포 전 앱의 공개·확인용 주소, 등록되지 않은 주소)는 빈 404 대신 정적 게이트웨이의 안내 화면을 받습니다.
+# 호스트를 적지 않아 모든 호스트에 붙지만, 호스트를 적은 HTTPRoute(앱·플랫폼 주소)가 항상 먼저입니다(Gateway API의 호스트 우선순위).
+# 안내 화면만 돌려주고 앱으로 보내지 않으므로 앱 접근 인증(ADR 0016)을 붙이지 않습니다. 쿠키·인증 헤더는 넘기지 않습니다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: not-found
+spec:
+  parentRefs:
+    - name: gscode
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Cookie, Authorization]
+      backendRefs:
+        - name: static-gateway
+          port: 8081

@@ -1,7 +1,7 @@
 # Nginx 정적 게이트웨이(ADR 0015). 모든 정적 앱이 함께 쓰며, 앱마다 설정을 두지 않습니다.
 # Envoy Gateway가 인증을 마친 요청에 X-GSCode-Static-Root: /<앱>/sha256-<digest> 헤더를 덮어써 넣고,
 # 이 서버는 S3의 <버킷>/<앱>/sha256-<digest>/ 아래 파일을 가져와 돌려줍니다.
-# ${S3_ORIGIN}, ${S3_HOST}, ${S3_PATH_PREFIX}, ${RESOLVER}는 컨테이너가 시작할 때 환경 변수로 채웁니다(nginx 이미지의 templates 기능).
+# ${S3_ORIGIN}, ${S3_HOST}, ${S3_PATH_PREFIX}, ${RESOLVER}, ${GSCODE_HOME_URL}은 컨테이너가 시작할 때 환경 변수로 채웁니다(nginx 이미지의 templates 기능).
 
 # 형식이 맞는 헤더만 받습니다. 맞지 않으면 빈 값이 되어 404로 끝납니다.
 map $http_x_gscode_static_root $static_root {
@@ -112,5 +112,33 @@ server {
         default_type text/plain;
         add_header Cache-Control "no-store" always;
         return 404 "Not Found\n";
+    }
+}
+
+# Gateway에 맞는 경로가 없는 앱 주소(배포 전 앱의 공개·확인용 주소, 등록되지 않은 주소)의 안내 화면입니다.
+# 플랫폼 Namespace의 not-found HTTPRoute(호스트 없음)가 이 포트로 보냅니다. 배포된 앱의 HTTPRoute(정확한 호스트)가 항상 먼저입니다.
+# 화면(not-found.html)은 deployment/frontend의 npm run build:error-pages가 만들고, 아래 script-src 해시도 함께 맞춥니다.
+server {
+    listen 8081;
+    server_tokens off;
+    root /usr/share/nginx/gscode;
+    charset utf-8;
+    etag off;
+
+    # 어떤 경로·메서드든 404로 끝내고 안내 화면을 보여 줍니다(error_page는 GET으로 바꿔 화면을 읽음).
+    error_page 404 /not-found.html;
+    location / {
+        return 404;
+    }
+
+    location = /not-found.html {
+        internal;
+        # 플랫폼 홈 주소는 환경마다 다르므로(로컬 https://localhost:5173/, 운영 https://<기본 도메인>/) 응답할 때 넣습니다.
+        sub_filter '__GSCODE_HOME_URL__' '${GSCODE_HOME_URL}';
+        sub_filter_once off;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-CCjh6chiEDt3OQLwk1NdBsFzdUzlkbJwz4IXNRY5lAE='; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
     }
 }
