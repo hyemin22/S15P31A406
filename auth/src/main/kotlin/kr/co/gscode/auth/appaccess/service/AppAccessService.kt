@@ -13,11 +13,12 @@ import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.stereotype.Service
 
-/** 앱 주소의 플랫폼 머리말(ADR 0024)이 보여 줄 앱 이름과 로그인 사용자입니다. 토큰·회원 ID는 담지 않습니다. */
+/** 앱 주소의 플랫폼 머리말(ADR 0024)이 보여 줄 앱 이름·로그인 사용자·주소 종류(확인용 DEV, 공개 PROD)입니다. 토큰·회원 ID는 담지 않습니다. */
 data class AppShellProfile(
     val appName: String,
     val memberName: String,
     val role: PlatformRole,
+    val environment: AppAccessEnvironment,
 )
 
 @Service
@@ -48,11 +49,7 @@ class AppAccessService(
         val address = policy.address(host)
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
         val (app, _) = authorizeIdentity(address, identity)
-        return AuthorizedAppAccess(
-            app.appId,
-            if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD,
-            identity.memberId,
-        )
+        return AuthorizedAppAccess(app.appId, environment(address), identity.memberId)
     }
 
     fun authorizeService(
@@ -76,7 +73,7 @@ class AppAccessService(
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
         val (_, member) = authorizeIdentity(address, identity)
         val names = apps.shellNames(address.domain, member.id) ?: throw AppAccessFailure(404)
-        return AppShellProfile(names.appName, names.memberName, member.role)
+        return AppShellProfile(names.appName, names.memberName, member.role, environment(address))
     }
 
     /** 앱 주소의 쿠키가 가리키는 로그인 세션을 끝냅니다. 같은 세션의 플랫폼·다른 앱 쿠키도 다음 요청부터 거부됩니다. */
@@ -114,6 +111,8 @@ class AppAccessService(
         authorizeIdentity(address, completion.identity)
         return Triple(browsers.create(completion.identity), completion.identity, completion.flow.path)
     }
+
+    private fun environment(address: AppAddress) = if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD
 
     private fun deployedApp(address: AppAddress): AppAccess =
         (cache.app(address.domain) ?: throw AppAccessFailure(404)).also { policy.deployed(address, it) }

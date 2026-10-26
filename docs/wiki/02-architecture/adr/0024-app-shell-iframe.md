@@ -74,12 +74,13 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 
 | 경로 | 동작 |
 | --- | --- |
-| `GET /_gscode/auth/session` | 앱 요청과 같은 판정(배포 상태·호스트 쿠키·로그인 세션·권한)을 통과하면 `{appName, memberName, role, homeUrl}`. 다른 출처의 `Origin`은 403. `no-store` |
+| `GET /_gscode/auth/session` | 앱 요청과 같은 판정(배포 상태·호스트 쿠키·로그인 세션·권한)을 통과하면 `{appName, memberName, role, homeUrl, environment}`. `environment`는 확인용 주소면 `DEV`, 공개 주소면 `PROD`. 다른 출처의 `Origin`은 403. `no-store` |
 | `POST /_gscode/auth/logout` | `Origin`이 그 앱 주소일 때만. 쿠키가 가리키는 로그인 세션을 끝내고 호스트 쿠키를 지움(204). 같은 로그인 세션의 플랫폼·다른 앱도 다음 요청부터 로그아웃 |
 
 - 응답에는 토큰·회원 ID·이메일을 넣지 않습니다. 이름과 역할은 같은 출처의 앱 코드도 읽을 수 있습니다(회원 ID는 이미 `X-GSCode-Member-Id`로 앱에 감).
 - 앱 이름·회원 이름은 머리말을 열 때(문서 이동마다 한 번)만 DB에서 읽고, 앱·회원 권한 캐시(ADR 0016) 형식은 바꾸지 않습니다.
 - 로그아웃하면 플랫폼 홈(`homeUrl`, 인증 서버의 `AUTH_SUCCESS_URL` origin)으로 이동합니다.
+- 확인용 주소(`<도메인>.dev.<기본 도메인>`)에서 열리면 앱 이름 오른쪽에 「Preview」 배지(shadcn-vue Badge, `warning-soft` 토큰)를 붙입니다. 공개 주소에는 없습니다. 주소 종류는 인증 서버가 주소를 해석한 세션 응답의 `environment`로 정하고, 그 값을 받지 못하면(세션 실패·이전 인증 서버) 호스트 이름의 두 번째 레이블이 예약어 `dev`인지로 정합니다([ADR 0016](0016-app-host-authentication-envoy.md)). 앱 이름이 길어 잘려도 배지는 줄지 않고, 탭 제목에는 넣지 않습니다.
 - 세션을 읽지 못하면(앱 접근 인증이 꺼져 있거나 실패) 사용자 영역과 앱 이름을 숨기고 머리말·앱만 보여 줍니다. 로컬도 앱 접근 인증을 켜면(S15P31A406-253, 로컬 통합 테스트 3-1절) 운영처럼 이름·역할·로그아웃이 보입니다.
 
 ### 탭 제목 (postMessage)

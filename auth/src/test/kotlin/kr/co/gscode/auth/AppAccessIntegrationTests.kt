@@ -284,7 +284,17 @@ class AppAccessIntegrationTests {
                 jsonPath("$.memberName") { value("테스트 사용자") }
                 jsonPath("$.role") { value("DEVELOPER") }
                 jsonPath("$.homeUrl") { value("https://localhost:5173/") }
+                jsonPath("$.environment") { value("DEV") }
                 jsonPath("$.memberId") { doesNotExist() }
+            }
+        // 공개 주소의 머리말은 PROD를 받아 Preview 배지를 붙이지 않습니다.
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", "sales.gscode.co.kr")
+                cookie(appCookie(owner, "sales.gscode.co.kr"))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.environment") { value("PROD") }
             }
         mvc
             .get("/_gscode/auth/session") {

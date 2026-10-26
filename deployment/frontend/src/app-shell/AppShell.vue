@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { LogOut, UserRound } from '@lucide/vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   followFrame,
   frameSource,
+  isPreviewHost,
   loadSession,
   logout as endSession,
   requestedTitle,
@@ -21,6 +23,8 @@ const session = ref<ShellSession | null>(null)
 const requested = ref<string | null>(null)
 const busy = ref(false)
 const error = ref('')
+// 확인용(개발) 주소에서만 Preview 배지를 붙입니다. 인증 서버가 알려 준 주소 종류가 먼저이고, 없으면 호스트 이름으로 봅니다.
+const preview = computed(() => session.value?.preview ?? isPreviewHost(window.location.hostname))
 
 watchEffect(() => {
   document.title = tabTitle(requested.value || session.value?.appName)
@@ -74,12 +78,20 @@ async function logout() {
         </span>
         <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
       </component>
-      <span
-        v-if="session"
-        class="min-w-0 truncate border-l pl-2.5 text-sm font-semibold text-foreground"
-        data-testid="app-name"
-        >{{ session.appName }}</span
-      >
+      <div class="flex min-w-0 items-center gap-2">
+        <span
+          v-if="session"
+          class="min-w-0 truncate border-l pl-2.5 text-sm font-semibold text-foreground"
+          data-testid="app-name"
+          >{{ session.appName }}</span
+        >
+        <Badge
+          v-if="preview"
+          class="shrink-0 bg-warning-soft text-warning-soft-foreground"
+          data-testid="preview-badge"
+          >Preview</Badge
+        >
+      </div>
       <div v-if="session" class="ml-auto flex min-w-0 items-center gap-3">
         <div class="flex min-w-0 items-center gap-2 p-1">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"

@@ -577,7 +577,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 앱 주소 형식만 확인하고(배포 상태는 로그인한 뒤에 봄, S15P31A406-253) 탭별 검증 쿠키를 설정한 뒤 중앙 인증으로 이동 |
 | 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용(Host가 `AUTH_PUBLIC_ORIGIN`의 호스트·포트와 같아야 함). 세션 없으면 SSO 시작, 있으면 배포 상태·권한 확인 후 일회용 코드로 앱 콜백 이동. 사용할 수 없는 앱은 404, 권한 없음은 403 |
 | 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
-| 머리말 세션 조회 | GET | `/_gscode/auth/session` | 앱 호스트 전용, 플랫폼 머리말이 같은 출처로 부름([ADR 0024](adr/0024-app-shell-iframe.md)). 앱 요청과 같은 판정 후 200 `{ "appName", "memberName", "role", "homeUrl" }`, no-store. 토큰·회원 ID 없음. 미로그인 401, 권한 없음·다른 출처 Origin 403, 사용할 수 없는 앱 404. MCP 제외(브라우저 머리말 전용) |
+| 머리말 세션 조회 | GET | `/_gscode/auth/session` | 앱 호스트 전용, 플랫폼 머리말이 같은 출처로 부름([ADR 0024](adr/0024-app-shell-iframe.md)). 앱 요청과 같은 판정 후 200 `{ "appName", "memberName", "role", "homeUrl", "environment" }`(`environment`: 확인용 주소 `DEV`, 공개 주소 `PROD`), no-store. 토큰·회원 ID 없음. 미로그인 401, 권한 없음·다른 출처 Origin 403, 사용할 수 없는 앱 404. MCP 제외(브라우저 머리말 전용) |
 | 머리말 로그아웃 | POST | `/_gscode/auth/logout` | 앱 호스트 전용. Origin이 그 앱 주소일 때만(아니면 403). 앱 쿠키가 가리키는 로그인 세션을 폐기하고 앱 쿠키를 지움, 204. MCP 제외(브라우저 머리말 전용) |
 | 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱/회원 캐시로 판정하며 미스 시 DB 조회. X-Forwarded-Host는 신뢰하지 않음 |
 

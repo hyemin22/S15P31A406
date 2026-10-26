@@ -12,12 +12,16 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
 import java.net.URI
 
-/** 머리말에 보여 줄 값입니다. 같은 출처의 사용자 앱도 읽을 수 있으므로 토큰·회원 ID·이메일을 넣지 않습니다. */
+/**
+ * 머리말에 보여 줄 값입니다. 같은 출처의 사용자 앱도 읽을 수 있으므로 토큰·회원 ID·이메일을 넣지 않습니다.
+ * `environment`는 확인용 주소(`<도메인>.dev.<기본 도메인>`)면 DEV, 공개 주소면 PROD입니다.
+ */
 data class AppShellSession(
     val appName: String,
     val memberName: String,
     val role: String,
     val homeUrl: String,
+    val environment: String,
 )
 
 /**
@@ -39,7 +43,7 @@ class AppShellController(
         // 다른 출처의 페이지가 사용자의 쿠키로 이름을 읽지 못하게 합니다(fetch는 같은 출처면 Origin이 없거나 같음).
         request.getHeader("Origin")?.let { if (it != "https://" + host) throw AppAccessFailure(403) }
         val profile = access.shell(host, cookies.read(request))
-        return AppShellSession(profile.appName, profile.memberName, profile.role.name, homeUrl)
+        return AppShellSession(profile.appName, profile.memberName, profile.role.name, homeUrl, profile.environment.name)
     }
 
     @PostMapping("/_gscode/auth/logout")

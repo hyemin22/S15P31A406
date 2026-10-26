@@ -1,4 +1,4 @@
-// 앱 주소의 플랫폼 머리말(ADR 0024): iframe 경로, 제목 메시지(같은 출처의 iframe만), 사용자 영역, 로그아웃, 탭 아이콘
+// 앱 주소의 플랫폼 머리말(ADR 0024): iframe 경로, 제목 메시지(같은 출처의 iframe만), 사용자 영역, 로그아웃, 탭 아이콘, Preview 배지
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import {
   cleanTitle,
   followFrame,
   frameSource,
+  isPreviewHost,
   loadSession,
   parseSession,
   requestedTitle,
@@ -152,7 +153,11 @@ describe('세션', () => {
       memberName: '김현업',
       roleLabel: '현업자',
       homeUrl: 'https://gscode.co.kr/',
+      preview: null,
     })
+    expect(parseSession({ ...SESSION, environment: 'DEV' })?.preview).toBe(true)
+    expect(parseSession({ ...SESSION, environment: 'PROD' })?.preview).toBe(false)
+    expect(parseSession({ ...SESSION, environment: 'dev' })?.preview).toBeNull()
     expect(parseSession({ ...SESSION, homeUrl: 'javascript:alert(1)' })?.homeUrl).toBeNull()
     expect(parseSession({ ...SESSION, memberName: 3 })).toBeNull()
     expect(parseSession(null)).toBeNull()
@@ -175,6 +180,18 @@ describe('세션', () => {
       '/_gscode/auth/session',
       expect.objectContaining({ credentials: 'same-origin' }),
     )
+  })
+})
+
+describe('isPreviewHost', () => {
+  it('<도메인>.dev.<기본 도메인>만 확인용 주소로 본다', () => {
+    expect(isPreviewHost('sales.dev.gscode.co.kr')).toBe(true)
+    expect(isPreviewHost('fuel-price-dashboard.dev.gscode.localhost')).toBe(true)
+    expect(isPreviewHost('Sales.DEV.gscode.co.kr')).toBe(true)
+    expect(isPreviewHost('sales.gscode.co.kr')).toBe(false)
+    expect(isPreviewHost('sales-dev.gscode.co.kr')).toBe(false)
+    expect(isPreviewHost('dev.gscode.co.kr')).toBe(false)
+    expect(isPreviewHost('localhost')).toBe(false)
   })
 })
 
@@ -254,6 +271,63 @@ describe('AppShell', () => {
     await flushPromises()
     expect(document.title).toBe('유가 대시보드 | GS칼텍스')
     wrapper.unmount()
+  })
+
+  it('확인용 주소면 앱 이름 오른쪽에 Preview 배지를 붙이고 탭 제목에는 넣지 않는다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json({ ...SESSION, environment: 'DEV' })),
+    )
+    const wrapper = mount(AppShell)
+    await flushPromises()
+    const badge = wrapper.get('[data-testid="preview-badge"]')
+    expect(badge.text()).toBe('Preview')
+    expect(badge.classes()).toContain('shrink-0')
+    expect(wrapper.get('[data-testid="app-name"]').element.nextElementSibling).toBe(badge.element)
+    expect(document.title).toBe('유가 대시보드 | GS칼텍스')
+    wrapper.unmount()
+  })
+
+  it('공개 주소면 Preview 배지가 없다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json({ ...SESSION, environment: 'PROD' })),
+    )
+    vi.stubGlobal('location', { ...window.location, hostname: 'sales.dev.gscode.co.kr' })
+    const wrapper = mount(AppShell)
+    await flushPromises()
+    // 인증 서버가 알려 준 주소 종류가 호스트 이름보다 먼저입니다.
+    expect(wrapper.find('[data-testid="app-name"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="preview-badge"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('주소 종류를 받지 못하면 호스트 이름으로 확인용 주소를 판단한다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => new Response('', { status: 404 })),
+    )
+    vi.stubGlobal('location', {
+      ...window.location,
+      hostname: 'fuel-price-dashboard.dev.gscode.localhost',
+    })
+    const devHost = mount(AppShell)
+    await flushPromises()
+    expect(devHost.get('[data-testid="preview-badge"]').text()).toBe('Preview')
+    devHost.unmount()
+
+    vi.stubGlobal('location', {
+      ...window.location,
+      hostname: 'fuel-price-dashboard.gscode.localhost',
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json(SESSION)),
+    )
+    const publicHost = mount(AppShell)
+    await flushPromises()
+    expect(publicHost.find('[data-testid="preview-badge"]').exists()).toBe(false)
+    publicHost.unmount()
   })
 
   it('세션을 읽지 못하면 사용자 영역 없이 앱만 띄운다', async () => {

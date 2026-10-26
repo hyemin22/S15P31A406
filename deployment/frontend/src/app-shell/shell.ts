@@ -14,6 +14,8 @@ export interface ShellSession {
   memberName: string
   roleLabel: string
   homeUrl: string | null
+  /** 확인용(개발) 주소면 true, 공개 주소면 false. 인증 서버가 알려 주지 않으면 null입니다. */
+  preview: boolean | null
 }
 
 /**
@@ -57,6 +59,15 @@ export function requestedTitle(
   return cleanTitle(message.title)
 }
 
+/**
+ * 호스트 이름이 확인용(개발) 주소 `<도메인>.dev.<기본 도메인>`인지 봅니다(ADR 0016, `dev`는 플랫폼 예약어).
+ * 인증 서버가 주소 종류를 알려 주지 않을 때만 씁니다. `sales-dev.<기본 도메인>`은 `sales-dev` 앱의 공개 주소입니다.
+ */
+export function isPreviewHost(hostname: string) {
+  const labels = hostname.toLowerCase().split('.')
+  return labels.length >= 3 && labels[1] === 'dev'
+}
+
 /** 인증 서버의 응답을 확인합니다. 형식이 다르면 null(사용자 영역을 숨김)입니다. */
 export function parseSession(body: unknown): ShellSession | null {
   if (typeof body !== 'object' || body === null) return null
@@ -72,6 +83,7 @@ export function parseSession(body: unknown): ShellSession | null {
     memberName: value.memberName,
     roleLabel: roleLabels[value.role as UserRole] ?? '',
     homeUrl: typeof value.homeUrl === 'string' ? httpsUrl(value.homeUrl) : null,
+    preview: value.environment === 'DEV' ? true : value.environment === 'PROD' ? false : null,
   }
 }
 
