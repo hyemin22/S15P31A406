@@ -44,3 +44,29 @@ CREATE TABLE IF NOT EXISTS agent_client_connection (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ix_agent_client_connection_member_id ON agent_client_connection (member_id);
+
+-- S15P31A406-189 확정 계약의 사본입니다. 앱 URL 인증은 배포 플랫폼의 공유 app 테이블이 전제입니다.
+-- 회원 인증만 테스트하는 단독 DB에는 app을 복제하지 않으며, 공유 app이 있을 때 접속 기록을 만듭니다.
+-- 기존 DB에는 공유 스키마를 먼저 적용한 뒤 이 파일을 수동 실행합니다. 자동 초기화는 켜지 않습니다.
+DO 'BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = ''app_env'' AND typnamespace = current_schema()::regnamespace) THEN
+        CREATE TYPE app_env AS ENUM (''DEV'', ''PROD'');
+    END IF;
+    IF to_regclass(''app'') IS NOT NULL THEN
+        CREATE TABLE IF NOT EXISTS app_daily_access (
+            app_id BIGINT NOT NULL CONSTRAINT fk_app_daily_access_app REFERENCES app (app_id),
+            env app_env NOT NULL,
+            member_id BIGINT NOT NULL CONSTRAINT fk_app_daily_access_member REFERENCES member (member_id),
+            access_date DATE NOT NULL,
+            last_accessed_at TIMESTAMPTZ NOT NULL,
+            PRIMARY KEY (app_id, env, access_date, member_id)
+        );
+        COMMENT ON TABLE app_daily_access IS ''앱 일별 접속 기록. (앱, 환경, 회원, KST 날짜)마다 한 행. 인증 서버가 허용한 문서 요청을 5분 간격으로 UPSERT하고, 100일 지난 행은 운영 관리 정리 배치가 지운다'';
+        COMMENT ON COLUMN app_daily_access.app_id IS ''앱 ID'';
+        COMMENT ON COLUMN app_daily_access.env IS ''환경(DEV/PROD)'';
+        COMMENT ON COLUMN app_daily_access.member_id IS ''접속한 회원 ID'';
+        COMMENT ON COLUMN app_daily_access.access_date IS ''접속 날짜(KST)'';
+        COMMENT ON COLUMN app_daily_access.last_accessed_at IS ''그날 마지막 접속 일시. 5분 간격으로 기록해 실제보다 최대 5분 이를 수 있다'';
+        CREATE INDEX IF NOT EXISTS ix_app_daily_access_access_date ON app_daily_access (access_date);
+    END IF;
+END';

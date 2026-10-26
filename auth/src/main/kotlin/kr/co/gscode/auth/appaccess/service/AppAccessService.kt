@@ -29,12 +29,16 @@ class AppAccessService(
     fun authorize(
         host: String,
         token: String?,
-    ): BrowserIdentity {
+    ): AuthorizedAppAccess {
         val address = policy.address(host)
         val app = deployedApp(address)
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
         authorizeIdentity(address, app, identity)
-        return identity
+        return AuthorizedAppAccess(
+            app.appId,
+            if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD,
+            identity.memberId,
+        )
     }
 
     fun authorizeService(

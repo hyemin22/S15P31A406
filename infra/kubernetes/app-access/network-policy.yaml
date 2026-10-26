@@ -37,4 +37,5 @@ spec:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: gscode
       ports:
-        - { protocol: TCP, port: 8080 }
+        # Service의 port가 아니라 인증 Pod의 실제 수신 포트입니다(auth Dockerfile·dev/prod 기본값).
+        - { protocol: TCP, port: 8082 }
