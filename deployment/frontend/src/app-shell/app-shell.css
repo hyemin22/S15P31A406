@@ -1,0 +1,3 @@
+/* 배포 포털과 같은 테마·폰트(npm Pretendard)를 씁니다. 빌드 루트가 이 폴더라 함께 쓰는 컴포넌트의 클래스를 따로 알려 줍니다. */
+@import '../assets/main.css';
+@source '../components/ui/button';

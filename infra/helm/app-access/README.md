@@ -27,7 +27,9 @@ helm template sales-dev infra/helm/app-access --namespace gscode-apps --set doma
 helm template sales-public infra/helm/app-access --namespace gscode-apps --set domain=sales --set backend.name=sales-release --set environment=public
 ```
 
-출력은 content HTTPRoute·로그인 GET HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+출력은 content HTTPRoute·로그인 HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+
+content HTTPRoute에는 플랫폼 머리말 규칙이 있습니다([ADR 0024](../../../docs/wiki/02-architecture/adr/0024-app-shell-iframe.md)). `GET` + `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`(브라우저의 문서 이동)와 `/_gscode/shell/`은 `shell`(정적 게이트웨이 8082)로, 나머지는 앱으로 갑니다. 앱 응답에는 `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`, `Vary: Sec-Fetch-Dest`가 붙습니다. 로그인 HTTPRoute는 `/_gscode/auth/start`·`callback`(GET)과 머리말의 `/_gscode/auth/session`(GET)·`/_gscode/auth/logout`(POST)만 인증 서버로 보냅니다. 앱 Namespace에서 `gscode-gateway`의 `static-gateway` Service를 가리키므로 ReferenceGrant가 필요합니다(`infra/kubernetes/app-access/reference-grant.yaml`). 배포 정의 저장소의 `charts/gscode-routing`도 같은 규칙을 씁니다. 라우팅 동작은 `node --test infra/k8s/platform/tests/app-shell.test.mjs`가 이 차트를 렌더링해 확인합니다.
 개발·공개 주소는 각각 별도 release로 생성합니다. content 대상만 바꾸어 승격하며 로그인 경로는 계속 auth를 가리킵니다.
 
 ## 인증 장애 화면과 컨테이너 검증

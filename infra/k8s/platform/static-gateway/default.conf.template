@@ -1,7 +1,7 @@
 # Nginx 정적 게이트웨이(ADR 0015). 모든 정적 앱이 함께 쓰며, 앱마다 설정을 두지 않습니다.
 # Envoy Gateway가 인증을 마친 요청에 X-GSCode-Static-Root: /<앱>/sha256-<digest> 헤더를 덮어써 넣고,
 # 이 서버는 S3의 <버킷>/<앱>/sha256-<digest>/ 아래 파일을 가져와 돌려줍니다.
-# ${S3_ORIGIN}, ${S3_HOST}, ${S3_PATH_PREFIX}, ${RESOLVER}, ${GSCODE_HOME_URL}은 컨테이너가 시작할 때 환경 변수로 채웁니다(nginx 이미지의 templates 기능).
+# ${S3_ORIGIN}, ${S3_HOST}, ${S3_PATH_PREFIX}, ${RESOLVER}, ${GSCODE_HOME_URL}, ${APP_SHELL_ORIGIN}은 컨테이너가 시작할 때 환경 변수로 채웁니다(nginx 이미지의 templates 기능).
 
 # 형식이 맞는 헤더만 받습니다. 맞지 않으면 빈 값이 되어 404로 끝납니다.
 map $http_x_gscode_static_root $static_root {
@@ -140,5 +140,65 @@ server {
         add_header Referrer-Policy "no-referrer" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-CCjh6chiEDt3OQLwk1NdBsFzdUzlkbJwz4IXNRY5lAE='; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    }
+}
+
+# 앱 주소의 플랫폼 머리말(ADR 0024). 앱의 HTTPRoute가 두 가지 요청을 이 포트로 보냅니다.
+# - 브라우저의 문서 이동(GET, Sec-Fetch-Dest: document, Sec-Fetch-Mode: navigate): 경로와 상관없이 머리말 문서를 줍니다.
+#   머리말이 같은 경로의 앱을 iframe으로 띄우고, iframe 요청(Sec-Fetch-Dest: iframe)은 HTTPRoute가 앱으로 보냅니다.
+# - /_gscode/shell/ 아래 머리말의 JS·CSS·폰트·아이콘
+# 머리말은 배포 포털 이미지(deployment/frontend의 /_gscode/shell/)에 있고 여기서 프록시합니다(로컬은 npm run dev:app-shell).
+server {
+    listen 8082;
+    server_tokens off;
+    resolver ${RESOLVER} valid=30s ipv6=off;
+
+    # 변수로 넘겨야 요청할 때 이름을 풉니다. 배포 포털이 아직 없어도 Nginx가 시작합니다.
+    set $shell_origin "${APP_SHELL_ORIGIN}";
+
+    # 머리말에는 사용자 쿠키·인증 헤더를 넘기지 않습니다(HTTPRoute도 지움). 배포 포털 응답의 쿠키·헤더는 버리고 아래 헤더를 씁니다.
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_ignore_headers Set-Cookie;
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Cache-Control;
+    proxy_hide_header Content-Security-Policy;
+    proxy_hide_header X-Frame-Options;
+
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    location ^~ /_gscode/shell/ {
+        if ($unsafe_path) { return 404; }
+        proxy_pass $shell_origin$raw_path$is_args$args;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location / {
+        proxy_pass $shell_origin/_gscode/shell/;
+        # 배포 포털에 닿지 않으면 머리말 없이 앱만 띄우는 최소 화면으로 대신합니다. 앱 접속은 막지 않습니다.
+        proxy_intercept_errors on;
+        error_page 404 500 502 503 504 = @shell_unavailable;
+        # 머리말 문서는 같은 URL의 앱 응답과 섞여 캐시되면 안 됩니다(iframe에 머리말이 다시 뜸). 저장하지 않고 Sec-Fetch-*로 나눕니다.
+        # 프레임 안에서는 열리지 않고, 스크립트는 이 호스트의 머리말 경로와 아래 대체 화면의 스크립트(해시)만 씁니다(Host는 Envoy가 앱 주소로 맞춘 값).
+        add_header Cache-Control "no-store" always;
+        add_header Vary "Sec-Fetch-Dest, Sec-Fetch-Mode" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src $http_host/_gscode/shell/ 'sha256-Vnkj82Zu03E3zwn+UkgMrqt58uhzh6WIVYT9wFvLV8E='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" always;
+    }
+
+    location @shell_unavailable {
+        default_type text/html;
+        charset utf-8;
+        add_header Cache-Control "no-store" always;
+        add_header Vary "Sec-Fetch-Dest, Sec-Fetch-Mode" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src $http_host/_gscode/shell/ 'sha256-Vnkj82Zu03E3zwn+UkgMrqt58uhzh6WIVYT9wFvLV8E='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" always;
+        return 200 '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GSCode</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style></head><body><iframe id="f" title="앱 화면"></iframe><script>var f=document.getElementById("f"),p=location.pathname;if(top===self)f.src=location.origin+(p.indexOf("/_gscode/")===0?"/":p+location.search+location.hash)</script></body></html>';
     }
 }

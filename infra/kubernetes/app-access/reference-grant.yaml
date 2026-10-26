@@ -15,3 +15,19 @@ spec:
     - group: ""
       kind: Service
       name: auth
+---
+# 앱 주소의 플랫폼 머리말(ADR 0024): 앱 content HTTPRoute가 정적 게이트웨이의 머리말 포트(8082)를 가리킵니다.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: app-shell
+  namespace: gscode-gateway
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: gscode-apps
+  to:
+    - group: ""
+      kind: Service
+      name: static-gateway

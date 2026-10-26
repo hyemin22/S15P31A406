@@ -9,6 +9,7 @@ import kr.co.gscode.auth.appaccess.controller.AppAccessErrors
 import kr.co.gscode.auth.appaccess.controller.AppErrorPage
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
 import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
@@ -55,7 +56,17 @@ class AppServiceTokenTests {
                 Clock.systemUTC(),
                 configuration,
             )
-        val access = AppAccessService(policy, cache, browsers, sessions, configuration, flows, instrumentation)
+        val access =
+            AppAccessService(
+                policy,
+                cache,
+                browsers,
+                sessions,
+                configuration,
+                flows,
+                instrumentation,
+                mock(AppAccessRepository::class.java),
+            )
         return MockMvcBuilders
             .standaloneSetup(AppAccessController(access, policy, flows, BrowserCookies(Clock.systemUTC()), configuration))
             .setControllerAdvice(

@@ -237,6 +237,77 @@ class AppAccessIntegrationTests {
     }
 
     @Test
+    fun appShellReadsNamesOnlyOnItsOwnHostAndLogoutEndsTheLoginSession() {
+        val cookie = appCookie(owner)
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect {
+                status { isOk() }
+                header { string("Cache-Control", "no-store") }
+                jsonPath("$.appName") { value("sales") }
+                jsonPath("$.memberName") { value("테스트 사용자") }
+                jsonPath("$.role") { value("DEVELOPER") }
+                jsonPath("$.homeUrl") { value("https://localhost:5173/") }
+                jsonPath("$.memberId") { doesNotExist() }
+            }
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", "sales.gscode.co.kr")
+                cookie(cookie)
+            }.andExpect { status { isUnauthorized() } }
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", host)
+                header("Origin", "https://evil.gscode.co.kr")
+                cookie(cookie)
+            }.andExpect { status { isForbidden() } }
+        // 다른 출처나 Origin 없는 로그아웃은 받지 않습니다.
+        for (origin in listOf(null, "https://sales.gscode.co.kr")) {
+            mvc
+                .post("/_gscode/auth/logout") {
+                    header("Host", host)
+                    origin?.let { header("Origin", it) }
+                    cookie(cookie)
+                }.andExpect { status { isForbidden() } }
+        }
+        mvc
+            .get("/internal/v1/app-access/check/") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isOk() } }
+        val logout =
+            mvc
+                .post("/_gscode/auth/logout") {
+                    header("Host", host)
+                    header("Origin", "https://" + host)
+                    cookie(cookie)
+                }.andExpect { status { isNoContent() } }
+                .andReturn()
+                .response
+        val cleared = assertNotNull(logout.getHeader("Set-Cookie"))
+        assertTrue(cleared.startsWith(BrowserCookies.NAME + "=;") && cleared.contains("Max-Age=0"))
+        mvc
+            .get("/internal/v1/app-access/check/") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isUnauthorized() } }
+        // 같은 로그인 세션이므로 플랫폼 쿠키도 끝납니다.
+        mvc
+            .post("/api/v1/auth/browser-token") {
+                header("Origin", "https://localhost:5173")
+                header("X-CSRF-Protection", "1")
+                cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+            }.andExpect { status { isUnauthorized() } }
+        mvc
+            .get("/_gscode/auth/session") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
     fun otherDeveloperCannotOpenDevelopmentButCanOpenPublicAndReviewerCanOpenDevelopment() {
         val other = login("other")
         val start = mvc.get("/_gscode/auth/start") { header("Host", host) }.andReturn().response

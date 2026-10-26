@@ -160,7 +160,7 @@ class AppAccessController(
     private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
 }
 
-@RestControllerAdvice(assignableTypes = [AppAccessController::class])
+@RestControllerAdvice(assignableTypes = [AppAccessController::class, AppShellController::class])
 class AppAccessErrors(
     private val page: AppErrorPage,
 ) {

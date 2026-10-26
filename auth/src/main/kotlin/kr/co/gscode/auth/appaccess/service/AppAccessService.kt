@@ -3,12 +3,22 @@ package kr.co.gscode.auth.appaccess.service
 import kr.co.gscode.auth.accesscache.service.AccessCacheService
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.instrumentation.AppInstrumentationTokens
+import kr.co.gscode.auth.session.repository.Member
 import kr.co.gscode.auth.session.service.SessionService
+import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.stereotype.Service
+
+/** 앱 주소의 플랫폼 머리말(ADR 0024)이 보여 줄 앱 이름과 로그인 사용자입니다. 토큰·회원 ID는 담지 않습니다. */
+data class AppShellProfile(
+    val appName: String,
+    val memberName: String,
+    val role: PlatformRole,
+)
 
 @Service
 class AppAccessService(
@@ -19,6 +29,7 @@ class AppAccessService(
     private val properties: AppAccessProperties,
     private val flows: AppLoginFlowRepository,
     private val instrumentation: AppInstrumentationTokens,
+    private val apps: AppAccessRepository,
 ) {
     fun deployed(host: String): AppAddress {
         val address = policy.address(host)
@@ -47,6 +58,28 @@ class AppAccessService(
         // 서비스 토큰도 미등록·미배포·중지된 앱을 통과시키지 않습니다.
         deployed(host)
         instrumentation.authorize(authorization, method, path, query)
+    }
+
+    /** 앱 요청과 같은 판정(배포 상태·로그인 세션·권한)을 통과한 사용자만 이름과 역할을 받습니다. */
+    fun shell(
+        host: String,
+        token: String?,
+    ): AppShellProfile {
+        val address = policy.address(host)
+        val app = deployedApp(address)
+        val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
+        val member = authorizeIdentity(address, app, identity)
+        val names = apps.shellNames(address.domain, member.id) ?: throw AppAccessFailure(404)
+        return AppShellProfile(names.appName, names.memberName, member.role)
+    }
+
+    /** 앱 주소의 쿠키가 가리키는 로그인 세션을 끝냅니다. 같은 세션의 플랫폼·다른 앱 쿠키도 다음 요청부터 거부됩니다. */
+    fun logout(
+        host: String,
+        token: String?,
+    ) {
+        policy.address(host)
+        sessions.logoutBrowser(token, host)
     }
 
     fun central(token: String?): BrowserIdentity? =
@@ -84,8 +117,9 @@ class AppAccessService(
         address: AppAddress,
         app: AppAccess,
         identity: BrowserIdentity,
-    ) {
+    ): Member {
         val member = sessions.activeMember(identity.sessionId, identity.memberId) ?: throw AppAccessFailure(401)
         policy.authorize(address, app, member.id, member.role)
+        return member
     }
 }

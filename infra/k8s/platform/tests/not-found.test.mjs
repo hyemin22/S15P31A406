@@ -110,7 +110,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
     command(docker, ['run', '-d', '--name', nginx, '--network', network, '-p', '127.0.0.1::8080',
       '-e', 'S3_ORIGIN=' + scalar(env, 'S3_ORIGIN'), '-e', 'S3_HOST=' + scalar(env, 'S3_HOST'),
       '-e', 'S3_PATH_PREFIX=' + scalar(env, 'S3_PATH_PREFIX'), '-e', 'RESOLVER=127.0.0.11',
-      '-e', 'GSCODE_HOME_URL=' + homeUrl,
+      '-e', 'GSCODE_HOME_URL=' + homeUrl, '-e', 'APP_SHELL_ORIGIN=' + scalar(env, 'APP_SHELL_ORIGIN'),
       '--mount', 'type=bind,source=' + path.join(directory, 'templates') + ',target=/etc/nginx/templates,readonly',
       '--mount', 'type=bind,source=' + path.join(directory, 'pages') + ',target=/usr/share/nginx/gscode,readonly',
       nginxImage])

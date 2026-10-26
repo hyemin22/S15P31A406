@@ -17,6 +17,8 @@ configMapGenerator:
       - RESOLVER=kube-dns.kube-system.svc.cluster.local
       # 404 안내 화면의 플랫폼 홈 링크. 로컬 배포 포털(npm run dev:https)입니다.
       - GSCODE_HOME_URL=https://localhost:5173/
+      # 앱 주소의 플랫폼 머리말(ADR 0024). 로컬 배포 포털 폴더에서 npm run dev:app-shell(127.0.0.1:5176)로 띄웁니다.
+      - APP_SHELL_ORIGIN=http://host.docker.internal:5176
 
 patches:
   - target:
