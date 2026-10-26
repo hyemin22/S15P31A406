@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.data.redis.core.StringRedisTemplate
@@ -25,7 +26,11 @@ import org.springframework.test.web.servlet.post
 import org.springframework.web.util.UriComponentsBuilder
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import java.net.URI
 import java.net.URLDecoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
@@ -39,8 +44,10 @@ import kotlin.test.assertTrue
  * MCP 연결용 OAuth 2.1 인가 서버 통합 테스트입니다([ADR 0020](docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)).
  * 도구 등록 → 포털 로그인 쿠키로 인가 요청 → 포털 동의 → PKCE 토큰 발급 → 갱신·해제·정리를 실제 엔드포인트로 확인합니다.
  * DB에는 연결(`agent_client_connection`)만 남고, 등록·진행 중인 인가·토큰 버전은 Redis에 있습니다.
+ * 오류 응답은 서블릿 오류 처리(`/error`)를 거쳐야 하므로, MockMvc가 아닌 실제 서버로 확인합니다.
  */
 @SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         "server.ssl.enabled=false",
         "spring.sql.init.mode=always",
@@ -66,6 +73,10 @@ class McpAuthorizationServerTests {
     @Autowired lateinit var connections: McpConnectionService
 
     @Autowired lateinit var cleanup: McpConnectionCleanup
+
+    @LocalServerPort var port = 0
+
+    private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
 
     private val verifier = "test-verifier-" + "a".repeat(40)
     private val challenge =
@@ -273,6 +284,76 @@ class McpAuthorizationServerTests {
     }
 
     @Test
+    fun `등록이 사라진 도구로 인가를 요청하면 401로 가리지 않고 다시 연결하라고 400으로 안내한다`() {
+        val unknown = "mcp-00000000-0000-0000-0000-000000000000"
+
+        for (cookie in listOf(null, loginCookie())) {
+            val page = browserAuthorize(cookie, clientId = unknown)
+            assertEquals(400, page.statusCode())
+            assertTrue(
+                page
+                    .headers()
+                    .firstValue(HttpHeaders.CONTENT_TYPE)
+                    .orElse("")
+                    .startsWith("text/html"),
+            )
+            assertTrue(page.body().contains("AI 도구를 다시 연결해 주세요"))
+            assertTrue(page.body().contains("Clear authentication"))
+            assertFalse(page.body().contains("client_id"))
+            assertFalse(page.body().contains("OAuth 2.0"))
+        }
+
+        // 브라우저가 아닌 요청에는 다른 API와 같은 오류 형식으로 답하고, 인가 서버의 내부 메시지는 보이지 않습니다.
+        val api = browserAuthorize(cookie = null, clientId = unknown, accept = MediaType.APPLICATION_JSON_VALUE)
+        assertEquals(400, api.statusCode())
+        assertEquals("ERR-COMMON-01", json(api.body())["error"]["code"].asString())
+        assertFalse(api.body().contains("client_id"))
+    }
+
+    @Test
+    fun `등록한 주소와 다른 리디렉션으로 인가를 요청하면 되돌려 보내지 않고 400으로 안내한다`() {
+        val clientId = register()
+
+        val page = browserAuthorize(loginCookie(), clientId = clientId, redirectUri = "http://localhost:9999/other")
+
+        assertEquals(400, page.statusCode())
+        assertTrue(page.body().contains("AI 도구를 다시 연결해 주세요"))
+        assertTrue(page.headers().firstValue(HttpHeaders.LOCATION).isEmpty)
+    }
+
+    @Test
+    fun `실제 서버에서도 로그인하지 않은 인가 요청은 포털 로그인으로 보내고, 로그인이 필요한 API는 401, 다른 오류는 원래 상태 코드다`() {
+        val login = browserAuthorize(cookie = null, clientId = register())
+        assertEquals(302, login.statusCode())
+        assertTrue(
+            login
+                .headers()
+                .firstValue(HttpHeaders.LOCATION)
+                .get()
+                .startsWith("https://localhost:5173/login?continue="),
+        )
+
+        val me = send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port/api/v1/users/me")))
+        assertEquals(401, me.statusCode())
+        assertEquals("ERR-COMMON-02", json(me.body())["error"]["code"].asString())
+
+        // 로그인한 요청의 다른 오류도 오류 처리를 거쳐 원래 상태 코드로 답합니다.
+        val portalToken = sessions.browserAccess(loginCookie().value).accessToken
+        val wrongMethod =
+            http.send(
+                HttpRequest
+                    .newBuilder(URI("http://127.0.0.1:$port/api/v1/users/me"))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer $portalToken")
+                    .PUT(HttpRequest.BodyPublishers.noBody())
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+        assertEquals(405, wrongMethod.statusCode())
+        assertEquals("ERR-COMMON-04", json(wrongMethod.body())["error"]["code"].asString())
+        assertFalse(wrongMethod.body().contains("Exception"))
+    }
+
+    @Test
     fun `7일 넘게 갱신하지 않은 연결과 그 토큰 버전을 정리하고, 역할이 바뀌면 연결을 모두 끊는다`() {
         val clientId = register()
         val cookie = loginCookie()
@@ -381,6 +462,35 @@ class McpAuthorizationServerTests {
             .build()
             .toUri(),
     ) { cookie?.let { cookie(it) } }
+
+    /** 브라우저가 연 것처럼 실제 서버에 인가 요청을 보냅니다. 리디렉션은 따라가지 않습니다. */
+    private fun browserAuthorize(
+        cookie: Cookie?,
+        clientId: String,
+        redirectUri: String = REDIRECT_URI,
+        accept: String = "text/html,application/xhtml+xml,*/*;q=0.8",
+    ): HttpResponse<String> {
+        val uri =
+            UriComponentsBuilder
+                .fromUriString("http://127.0.0.1:$port/oauth2/authorize")
+                .queryParam("response_type", "code")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", redirectUri)
+                .queryParam("state", "client-state")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
+                .encode()
+                .build()
+                .toUri()
+        return send(
+            HttpRequest.newBuilder(uri).header(HttpHeaders.ACCEPT, accept).apply {
+                cookie?.let { header(HttpHeaders.COOKIE, "${it.name}=${it.value}") }
+            },
+        )
+    }
+
+    private fun send(request: HttpRequest.Builder): HttpResponse<String> =
+        http.send(request.GET().build(), HttpResponse.BodyHandlers.ofString())
 
     private fun token(
         grantType: String,
