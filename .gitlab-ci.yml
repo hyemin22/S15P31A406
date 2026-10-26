@@ -124,6 +124,16 @@ ops-backup-tests:
     paths:
       - .npm/
 
+# 실제 AWS·클러스터에 접근하지 않고 JWT 등록 도구와 Secret 생성·주입 차트만 검증합니다(ADR 0021).
+service-token-tools:
+  extends: .node
+  script:
+    - apk add --no-cache helm
+    - node --test auth/scripts/tests/*.test.mjs infra/helm/platform-apps/tests/*.test.mjs
+  rules:
+    - changes:
+        paths: [auth/scripts/**/*, infra/helm/platform-apps/**/*, .gitlab-ci.yml]
+
 deployment-frontend:
   extends: .node
   script:

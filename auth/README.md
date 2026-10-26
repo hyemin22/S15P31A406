@@ -209,17 +209,18 @@ SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를
 
 ## 앱 모니터링 서비스 토큰 (173번)
 
-인증 서버가 기존 RSA 서명 키로 발급한 **RS256 계측 전용 JWT**를 사용합니다. `token_use=instrumentation`으로 사용자 로그인 JWT와 구분하며 사용자 역할·로그인 세션은 넣지 않습니다. [ADR 0021](../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)에 계약을 기록합니다.
+인증 서버가 기존 RSA 서명 키로 발급한 **RS256 서비스 JWT**를 사용합니다. 계측과 ops의 배포 플랫폼 내부 호출을 용도별로 분리합니다. `token_use=instrumentation`으로 사용자 로그인 JWT와 구분하며 사용자 역할·로그인 세션은 넣지 않습니다. [ADR 0021](../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)에 계약을 기록합니다.
 
 ### 만료와 용도
 
 기본 유효기간은 **90일**이며 `AUTH_INSTRUMENTATION_TOKEN_TTL`로 1초 이상 365일 이하에서 설정합니다. 자동 갱신·리프레시 API는 제공하지 않습니다. 만료 전에 인증 담당이 재발급해 Secret을 교체합니다. `iss`는 기존 `AUTH_JWT_ISSUER`이며 `iat`·`exp`·무작위 UUID `jti`가 필수입니다.
 
-| purpose | 검증 경로(GET) | aud | scope | sub |
+| purpose | 검증 경로 | aud | scope | sub |
 | --- | --- | --- | --- | --- |
-| `HEALTH_CHECK` | 앱 `/actuator/health` | `gscode-app-access` | `app:health:read` | `ops-health-check` |
-| `PROMETHEUS` | 앱 `/actuator/prometheus` | `gscode-app-access` | `app:metrics:read` | `prometheus-scrape` |
-| `METRICS_TARGETS` | 운영 관리 `/internal/v1/metrics/targets` | `gscode-ops-metrics` | `metrics:targets:read` | `prometheus-discovery` |
+| `HEALTH_CHECK` | 앱 GET `/actuator/health` | `gscode-app-access` | `app:health:read` | `ops-health-check` |
+| `PROMETHEUS` | 앱 GET `/actuator/prometheus` | `gscode-app-access` | `app:metrics:read` | `prometheus-scrape` |
+| `METRICS_TARGETS` | 운영 관리 GET `/internal/v1/metrics/targets` | `gscode-ops-metrics` | `metrics:targets:read` | `prometheus-discovery` |
+| `OPS_DEPLOYMENT_INTERNAL` | 배포 플랫폼 `/internal/**` (각 API의 메서드·쿼리 허용) | `gscode-deployment-internal` | `deployment:internal` | `ops-backend` |
 
 각 JWT는 위 한 가지 용도만 갖습니다. 검증자는 RS256 서명·iss·exp·iat·정확한 단일 aud·scope·sub·token_use·jti를 검사합니다. 현재 Secret의 JWT와도 SHA-256 고정 길이 해시를 상수 시간 비교하므로, Secret 교체 후 이전 JWT는 만료 전에도 거절됩니다. 시계 오차를 허용하지 않으므로 서버 시각을 동기화합니다.
 
@@ -235,9 +236,48 @@ ADMIN 로그인으로 얻은 액세스 JWT를 접근 제한 파일에 저장한 
 node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose HEALTH_CHECK --output /secure/gscode/health-check.token
 node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose PROMETHEUS --output /secure/gscode/prometheus.token
 node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose METRICS_TARGETS --output /secure/gscode/metrics-targets.token
+node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr --admin-token-file /secure/gscode/admin-access.token --purpose OPS_DEPLOYMENT_INTERNAL --output /secure/gscode/ops-deployment-internal.token
 ```
 
 도구는 관리자 파일의 CR·LF를 제거하고 네트워크·HTTP·응답 검증이 성공한 뒤에만 JWT를 **개행 없이** 파일에 씁니다. 실패하면 파일을 만들지 않고 종료 코드 1로 끝내며 기존 파일은 덮어쓰지 않습니다. 토큰을 화면·명령 인자에 출력하지 않습니다. POSIX 파일 권한은 0600이며 Windows에서는 상위 디렉터리 ACL로 제한합니다. 발급 성공 뒤에도 다음 Secret 주입과 검증자 재시작까지 완료해야 새 토큰을 사용할 수 있습니다.
+
+### ops 내부 호출 Secret 생성
+
+운영에서는 `OPS_DEPLOYMENT_INTERNAL` JWT를 SSM SecureString에 등록하고 플랫폼 차트의 ExternalSecret으로 Secret을 만듭니다(ADR 0023). 이 도구와 차트는 자동 재발급·자동 재시작을 하지 않습니다. 실제 AWS 등록·차트 활성화는 대상 계정·리전·클러스터를 확인하고 사람이 승인한 뒤 수행합니다.
+
+1. 위 발급 명령으로 JWT를 저장합니다. 인증 서버에 새 purpose 지원이 배포되어 있어야 하며, 기존 인증 서버의 공개키 PEM도 파일로 준비합니다. 파일은 저장소 밖의 접근 제한 디렉터리에 둡니다.
+2. Node 24·AWS CLI v2가 있는 관리 환경에서 다음 명령으로 등록합니다. 계정 ID는 실제 적용할 계정으로 바꿉니다. 공개키 파일은 기존 `AUTH_JWT_PUBLIC_KEY_LOCATION`이 가리키는 키와 같습니다.
+
+   ```sh
+   node auth/scripts/publish-ops-internal-token.mjs --token-file /secure/gscode/ops-deployment-internal.token --public-key-file /secure/gscode/jwt-public.pem --issuer https://auth.gscode.co.kr --aws-region us-east-2 --expected-account-id '<AWS_ACCOUNT_ID>'
+   ```
+
+   도구는 RS256 서명·발급자·용도 클레임·유효기간을 먼저 확인하고, `sts get-caller-identity` 결과가 예상 계정과 같을 때만 `/gscode/prod/service-tokens/ops-deployment-internal`을 SecureString으로 만듭니다. AWS CLI에는 원문 대신 임시 파일 경로를 넘기고 성공·실패 모두 임시 파일을 지웁니다. 원본 JWT 파일은 재시도할 수 있도록 보존합니다. 기본적으로 기존 파라미터를 덮어쓰지 않으며, 교체를 승인받은 경우에만 `--replace`를 추가합니다. 필요하면 `--aws-profile <프로필>`·`--ssm-prefix /gscode/<환경>`을 지정합니다. prefix는 차트의 `global.ssmPrefix`와 같아야 합니다. 기존 ESO Pod Identity는 이 prefix 아래를 읽으므로, 운영 기본 경로에는 IAM 변경이 필요하지 않습니다.
+3. 운영 담당자가 플랫폼 앱의 GitOps 값에 다음 설정을 반영합니다. 직접 `helm upgrade`로 적용하지 않고 기존 Argo CD 배포 경로를 사용합니다.
+
+   ```yaml
+   opsDeploymentInternal:
+     enabled: true
+     secretName: gscode-ops-deployment-internal-v1
+   ```
+
+   플랫폼 차트가 ExternalSecret을 만들고 `gscode-parameter-store`에서 JWT를 읽어 `gscode` 네임스페이스의 `gscode-ops-deployment-internal-v1` Secret / `token` 키를 생성합니다. ops와 배포 플랫폼 Deployment에는 같은 Secret의 키가 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 주입됩니다. 기본값 `enabled: false`에서는 Secret 생성과 주입을 하지 않아 발급 전 기존 서버 배포를 막지 않습니다. 활성화 후 Secret을 만들지 못하면 해당 Pod는 누락된 필수 Secret을 기다리므로 SSM 등록을 먼저 완료합니다. ops의 replicas는 이 설정으로 바뀌지 않습니다.
+4. 운영 담당자가 다음 읽기 전용 명령으로 동기화를 확인합니다. Secret 전체 YAML이나 `data`는 출력하지 않습니다.
+
+   ```sh
+   kubectl --context '<운영 컨텍스트>' -n gscode wait --for=condition=Ready externalsecret/gscode-ops-deployment-internal-v1 --timeout=120s
+   kubectl --context '<운영 컨텍스트>' -n gscode get secret gscode-ops-deployment-internal-v1 -o name
+   ```
+
+   이후 필요한 Pod 교체와 실제 API 호출 검증은 운영 담당자가 진행합니다. 교체 후의 토큰은 새 프로세스부터 읽으며, 단순 SSM·Secret 갱신만으로 실행 중인 프로세스의 환경변수가 바뀌지 않습니다. 담당자에게 전달할 참조는 `gscode` / `gscode-ops-deployment-internal-v1` / `token`입니다.
+
+등록 도구에는 해당 SSM 파라미터의 `ssm:PutParameter` 권한이 필요합니다. 기본 KMS 키 `aws/ssm`을 쓰며 Terraform이 토큰을 생성하거나 토큰 값을 state에 넣지 않습니다. AWS CLI의 파일 인자 방식은 [공식 문서](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-parameters-file.html)를 따릅니다.
+
+검증은 외부 계정·클러스터를 바꾸지 않고 실행합니다. AWS 호출은 테스트에서 대체하며, 차트 테스트에는 Helm이 필요합니다(`HELM_BINARY`로 경로 지정 가능).
+
+```sh
+node --test auth/scripts/tests/*.test.mjs infra/helm/platform-apps/tests/*.test.mjs
+```
 
 ### Secret 주입과 전달
 
@@ -246,8 +286,11 @@ node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gsc
 | HEALTH_CHECK | `gscode-app-access-health-v1` / `token` | 인증 서버 `AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN` | 운영 관리 `HEALTH_CHECK_TOKEN` |
 | PROMETHEUS | `gscode-app-access-prometheus-v1` / `token` | 인증 서버 `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | Prometheus 수집 job의 credentials_file |
 | METRICS_TARGETS | `gscode-metrics-targets-v1` / `token` | 운영 관리 `METRICS_TARGETS_TOKEN` (운영 담당 연결) | Prometheus http_sd_configs의 credentials_file |
+| OPS_DEPLOYMENT_INTERNAL | `gscode-ops-deployment-internal-v1` / `token` | 배포 플랫폼 `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 운영 관리 `OPS_DEPLOYMENT_INTERNAL_TOKEN` (실제 클라이언트 연결 시) |
 
-대상 context·네임스페이스를 확인하고 사람이 승인한 뒤 Secret을 생성합니다. 토큰이 담긴 YAML이나 값을 채팅·문서·Git에 남기지 않습니다.
+내부 호출용 Secret은 EKS 플랫폼 앱 네임스페이스 `gscode`에 생성합니다(ADR 0023). 운영 관리와 배포 플랫폼은 **동일한 발급 JWT**를 참조합니다. 인증 서버의 RSA 개인키는 인증 서버만 보관하고, 배포 플랫폼은 기존 공개키로 서명을 확인합니다. 위 이름·키는 생성할 Secret의 계약이며 생성·주입은 사람의 확인 후 수행합니다.
+
+계측용 Secret은 대상 context·네임스페이스를 확인하고 사람이 승인한 뒤 아래처럼 생성합니다. 내부 호출용 Secret은 위 SSM·ExternalSecret 절차를 사용하고 손으로 같은 이름의 Secret을 만들지 않습니다. 토큰이 담긴 YAML이나 값을 채팅·문서·Git에 남기지 않습니다.
 
 ```sh
 kubectl -n gscode-platform create secret generic gscode-app-access-health-v1 --from-file=token=/secure/gscode/health-check.token
@@ -275,7 +318,20 @@ env:
 
 Prometheus의 수집 job은 수집 JWT만, http_sd_configs는 목록 조회 JWT만 사용합니다. 클러스터 밖 Prometheus의 구체적인 Secret 파일 연동은 수집 설정 담당이 연결합니다. 사용자 앱에는 토큰을 주입하지 않습니다. 초기 생성 파일과 관리자 JWT 파일은 배포 후 비밀정보 관리 절차에 따라 정리합니다.
 
-SSAFY EC2에서도 Node 24·인증 서버 HTTPS 접근·ADMIN 액세스 JWT 파일이 있으면 같은 발급 도구를 실행해 로컬 파일로 바로 받을 수 있습니다. 인증 서버 개인키나 Kubernetes Secret 읽기 권한은 필요하지 않습니다. 다만 현재 도구는 서버 측 Secret 자동 등록을 수행하지 않습니다. EC2에서 받은 **동일 JWT**를 승인된 Secret 배포 경로로 검증자에 주입해야 하며, 같은 purpose를 다시 발급하면 jti가 달라 기존 JWT와 일치하지 않습니다. 토큰을 채팅·문서로 옮기지 않고 파일과 Secret 배포 경로로 전달합니다. Prometheus 실행 계정이 파일을 읽을 수 있도록 소유자·권한도 맞춥니다.
+내부 호출은 운영 관리와 배포 플랫폼의 컨테이너 env에 같은 참조를 주입합니다. ops는 이 값을 `Authorization: Bearer <JWT>`로 보내고 배포 플랫폼은 현재 Secret 일치와 공통 JWT 검증을 함께 수행합니다. ops 클라이언트 연결과 각 내부 API 구현은 해당 기능 작업에서 진행합니다.
+
+```yaml
+env:
+  - name: OPS_DEPLOYMENT_INTERNAL_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: gscode-ops-deployment-internal-v1
+        key: token
+```
+
+배포 플랫폼은 local 이외의 프로필에서 `/internal/**`에만 이 JWT를 허용합니다. 일반 사용자·관리자 API와 MCP는 기존 사용자 JWT를 요구하고, 내부 API에서는 사용자·MCP·다른 용도의 서비스 JWT를 모두 거절합니다. 빈 Secret·만료·교체된 이전 토큰도 401입니다. 각 내부 API는 기능 담당자가 구현하고 외부 ALB·Gateway로 노출하지 않습니다.
+
+SSAFY EC2에서도 Node 24·인증 서버 HTTPS 접근·ADMIN 액세스 JWT 파일이 있으면 같은 발급 도구를 실행해 로컬 파일로 바로 받을 수 있습니다. 인증 서버 개인키나 Kubernetes Secret 읽기 권한은 필요하지 않습니다. 발급 도구는 파일 저장까지만 수행하며, 내부 호출 JWT는 별도 등록 도구와 ExternalSecret으로 연결합니다. EC2에서 받은 **동일 JWT**를 승인된 Secret 배포 경로로 검증자에 주입해야 하며, 같은 purpose를 다시 발급하면 jti가 달라 기존 JWT와 일치하지 않습니다. 토큰을 채팅·문서로 옮기지 않고 파일과 Secret 배포 경로로 전달합니다. Prometheus 실행 계정이 파일을 읽을 수 있도록 소유자·권한도 맞춥니다.
 
 ### 운영 관리의 목록 API 검증 연결
 
@@ -295,6 +351,8 @@ InstrumentationJwt.authenticate(decoder, bearerToken, metricsTargetsToken)
 3. 검증자와 호출자의 Secret 참조를 새 버전으로 바꾸고 재시작 또는 reload합니다. 환경변수는 Secret 변경만으로 실행 중 프로세스에 반영되지 않습니다.
 4. 새 토큰의 정확한 경로는 통과하고 이전 토큰·용도 교차 사용·잘못된 메서드·쿼리는 401인지 확인합니다. 미배포 앱은 새 토큰으로도 404여야 합니다. 검사·수집·알림을 재개한 뒤 이전 Secret과 파일을 폐기합니다.
 
-유출된 토큰으로 롤백하지 않습니다. RSA 서명 키를 바꾸면 세 용도의 JWT도 모두 재발급·교체합니다. 빈 토큰 설정은 해당 서비스 인증을 끄며, CR·LF나 잘못된 compact JWT 형식은 설정 단계에서 거절합니다.
+유출된 토큰으로 롤백하지 않습니다. RSA 서명 키를 바꾸면 네 용도의 JWT도 모두 재발급·교체합니다. 빈 토큰 설정은 해당 서비스 인증을 끄며, 계측 토큰의 CR·LF나 잘못된 compact JWT 형식은 설정 단계에서 거절합니다. 내부 호출 JWT는 요청 검증 때 잘못된 형식을 거절합니다.
+
+내부 호출용 JWT 교체는 새 파일 발급 → 등록 도구 `--replace` → ExternalSecret 동기화 확인 → 양쪽 Pod 교체 순서입니다. Secret 이름을 v2로 바꾸려면 GitOps 값의 `opsDeploymentInternal.secretName`을 바꿉니다. 현재 차트가 양쪽 참조를 함께 바꾸며, 기존 운영 절차와 맞춰 수행합니다. 자동 재발급·정기 재시작은 추가하지 않습니다.
 
 검증 명령: `./gradlew :auth-token:test :auth:test :auth:ktlintCheck :ops:build`, `node --test auth/scripts/tests/issue-instrumentation-token.test.mjs`, `node --test infra/helm/app-access/tests/verify.mjs`.
