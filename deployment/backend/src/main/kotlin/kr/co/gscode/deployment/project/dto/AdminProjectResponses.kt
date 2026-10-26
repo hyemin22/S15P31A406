@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.project.dto
 
+import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
@@ -14,9 +15,12 @@ data class AdminProjectResponse(
     val category: AppCategory,
     val status: AppStatus,
     val stage: AppStage,
-    /** 개발 환경에 배포된 이미지가 있는지입니다. 만드는 중인 앱을 「확인 중」으로 보여 줄 때 씁니다. */
+    /** 개발 환경에 배포된 이미지가 있는지입니다. 만드는 중인 앱을 「확인용 배포 완료」로 보여 줄 때 씁니다. */
     val devDeployed: Boolean,
     val owner: ProjectDetailResponse.Owner,
+    /** Base URL을 뺀 GitLab 저장소 경로와 웹 주소입니다. 저장소가 없으면 null입니다. */
+    val repoUrl: String?,
+    val repoWebUrl: String?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 ) {
@@ -24,6 +28,7 @@ data class AdminProjectResponse(
         fun of(
             app: App,
             pendingReview: Boolean,
+            gitLab: GitLabProperties,
         ) = AdminProjectResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -34,6 +39,8 @@ data class AdminProjectResponse(
             stage = AppStage.of(app.status, PublishRequestStatus.PENDING.takeIf { pendingReview }),
             devDeployed = app.developImageName != null,
             owner = ProjectDetailResponse.Owner(app.owner.id, app.owner.name),
+            repoUrl = app.repoUrl,
+            repoWebUrl = app.repoUrl?.let(gitLab::webUrl),
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
         )

@@ -19,6 +19,8 @@ const PENDING: AdminProject = {
   stage: 'PENDING_REVIEW',
   devDeployed: true,
   owner: { memberId: 11, name: '홍길동' },
+  repoUrl: 'gscode-apps/sales-dashboard',
+  repoWebUrl: 'https://gitlab.example.com/gscode-apps/sales-dashboard',
   createdAt: '2026-10-01T09:00:00+09:00',
   updatedAt: '2026-10-20T14:05:00+09:00',
 }
@@ -31,6 +33,8 @@ const CHECKING: AdminProject = {
   status: 'DEVELOPING',
   stage: 'DEVELOPING',
   owner: { memberId: 12, name: '김현업' },
+  repoUrl: null,
+  repoWebUrl: null,
 }
 
 let wrapper: VueWrapper
@@ -59,7 +63,7 @@ async function press(label: string, button: string) {
 }
 
 describe('앱 관리', () => {
-  it('모든 앱을 단계 · 분류 배지, 도메인, 담당 현업자, 최근 변경 시각과 함께 보여 준다', async () => {
+  it('모든 앱을 단계 · 분류 배지, 도메인, 저장소, 담당 현업자, 최근 변경 시각과 함께 보여 준다', async () => {
     await render()
 
     expect(listAdminProjects).toHaveBeenCalledWith({
@@ -79,13 +83,32 @@ describe('앱 관리', () => {
       '승인 대기',
       '대시보드',
       'sales-dashboard',
+      'gscode-apps/sales-dashboard(새 탭에서 열림)',
       '홍길동',
       '2026.10.20 14:05',
     ])
-    // 확인용 배포를 마친 만드는 중 앱은 대시보드처럼 「확인 중」으로 보여 줍니다.
-    expect(rows[1]!.findAll('td')[1]!.text()).toBe('확인 중')
+    // 확인용 배포를 마친 만드는 중 앱은 대시보드처럼 「확인용 배포 완료」로 보여 줍니다.
+    expect(rows[1]!.findAll('td')[1]!.text()).toBe('확인용 배포 완료')
+    // 저장소는 새 탭 링크로 열고, 연결 전이면 글자로 알립니다.
+    const repo = rows[0]!.get('a[href="https://gitlab.example.com/gscode-apps/sales-dashboard"]')
+    expect(repo.attributes('target')).toBe('_blank')
+    expect(repo.attributes('rel')).toBe('noopener noreferrer')
+    expect(rows[1]!.findAll('td')[4]!.text()).toBe('연결 전')
     expect(rows[0]!.get('a').attributes('href')).toBe('/apps/3')
     expect(wrapper.text()).toContain('1 / 2')
+  })
+
+  it('확인용 배포를 마치고 공개 심사 중인 만드는 중 앱은 승인 대기로 보여 준다', async () => {
+    vi.mocked(listAdminProjects).mockResolvedValue({
+      data: [{ ...CHECKING, stage: 'PENDING_REVIEW', devDeployed: true }],
+      page: 1,
+      totalCount: 1,
+    })
+    await render()
+
+    const badge = wrapper.get('tbody tr').findAll('td')[1]!
+    expect(badge.text()).toBe('승인 대기')
+    expect(badge.get('[data-slot=badge]').classes()).toContain('bg-warning-soft')
   })
 
   it('검색 · 단계 · 분류 · 정렬은 첫 페이지부터 다시 부르고, 페이지를 넘길 수 있다', async () => {

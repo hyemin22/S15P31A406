@@ -119,7 +119,7 @@ class ProjectController(
     @McpApi(
         name = "get_project",
         apiId = "PROJ-02",
-        description = "프로젝트의 상태, 담당 현업자, 템플릿, 사용 데이터, 저장소·클론 주소, 서비스·확인용 주소, 배포 이미지를 봅니다.",
+        description = "프로젝트의 상태, 담당 현업자, 템플릿, 사용 데이터, 저장소·클론 주소, 서비스·확인용 주소, 배포 이미지, 승인 대기 중인 공개 요청을 봅니다.",
         readOnly = true,
     )
     @GetMapping("/{projectId}")

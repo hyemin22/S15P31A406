@@ -27,6 +27,12 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         beforeId: Long,
     ): PublishRequest?
 
+    /** 앱의 [status]인 요청 하나입니다. 승인 대기 요청은 앱마다 하나뿐이라 프로젝트 상세(PROJ-02)가 심사 중인 요청을 찾을 때 씁니다. */
+    fun findFirstByAppIdAndStatus(
+        appId: Long,
+        status: PublishRequestStatus,
+    ): PublishRequest?
+
     /** 앱의 가장 최근 공개 배포 요청입니다. 대시보드(PROJ-08)가 앱의 진행 단계를 정할 때 씁니다. */
     fun findFirstByAppIdOrderByIdDesc(appId: Long): PublishRequest?
 

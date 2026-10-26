@@ -91,12 +91,11 @@ async function submit() {
           />
         </div>
 
-        <div class="flex flex-col gap-2">
-          <span class="font-bold">
-            서비스 주소
-            <span class="text-caption font-normal text-muted-foreground">바꿀 수 없습니다</span>
-          </span>
+        <!-- 설명은 라벨 옆이 아니라 값 아래 줄에 둡니다(공개 요청 화면과 같은 규칙). -->
+        <div class="flex flex-col gap-1">
+          <span class="font-bold">서비스 주소</span>
           <p class="text-muted-foreground">{{ project.serviceUrl }}</p>
+          <p class="text-caption text-muted-foreground">바꿀 수 없습니다</p>
         </div>
 
         <div class="flex flex-col gap-2">

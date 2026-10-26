@@ -8,6 +8,7 @@ import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
+import kr.co.gscode.deployment.publish.domain.PublishRequest
 import java.time.OffsetDateTime
 
 /** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
@@ -31,6 +32,8 @@ data class ProjectDetailResponse(
     val devServiceUrl: String,
     val deployImageName: String?,
     val developImageName: String?,
+    /** 승인 대기 중인 공개 배포 요청입니다. 없으면 null입니다. 화면은 이 값으로 「승인 대기」 배지와 심사 회수(DEP-05) 버튼을 정합니다. */
+    val pendingPublishRequest: PendingPublishRequest?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 ) {
@@ -52,9 +55,17 @@ data class ProjectDetailResponse(
         val grantedAt: OffsetDateTime?,
     )
 
+    /** 승인 대기 중인 공개 배포 요청의 요약입니다. 취소(DEP-05)는 요청자([requesterId])만 할 수 있습니다. */
+    data class PendingPublishRequest(
+        val publishRequestId: Long,
+        val requesterId: Long,
+        val requestedAt: OffsetDateTime,
+    )
+
     companion object {
         fun of(
             app: App,
+            pendingRequest: PublishRequest?,
             addresses: ServiceAddressProperties,
             gitLab: GitLabProperties,
         ) = ProjectDetailResponse(
@@ -78,6 +89,10 @@ data class ProjectDetailResponse(
             devServiceUrl = addresses.devServiceUrl(app.domain),
             deployImageName = app.deployImageName,
             developImageName = app.developImageName,
+            pendingPublishRequest =
+                pendingRequest?.let {
+                    PendingPublishRequest(checkNotNull(it.id), it.requester.id, checkNotNull(it.createdAt))
+                },
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
         )
