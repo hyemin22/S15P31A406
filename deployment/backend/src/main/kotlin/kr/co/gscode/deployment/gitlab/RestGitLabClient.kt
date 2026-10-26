@@ -184,6 +184,28 @@ class RestGitLabClient(
                 }
         }
 
+    override fun compareCommits(
+        projectPath: String,
+        from: String,
+        to: String,
+        fromProjectId: Long?,
+    ): List<GitLabCommit>? =
+        call {
+            // straight=false: from과 to의 공통 조상 이후 to에만 있는 커밋입니다(git log from..to와 같음).
+            val query = "from={from}&to={to}&straight=false" + if (fromProjectId != null) "&from_project_id={fromProjectId}" else ""
+            val variables = listOfNotNull<Any>(projectPath, from, to, fromProjectId).toTypedArray()
+            restClient
+                .get()
+                .uri("/projects/{id}/repository/compare?$query", *variables)
+                .exchange { _, response ->
+                    when {
+                        response.statusCode.is2xxSuccessful -> response.bodyTo(CompareResult::class.java)?.commits.orEmpty()
+                        response.statusCode.isNotAccessible() -> null
+                        else -> throw failure("커밋 비교", response.statusCode)
+                    }
+                }
+        }
+
     /** 설정이 없거나 네트워크 오류가 나면 ERR-COMMON-07로 바꿉니다. */
     private fun <T> call(block: () -> T): T {
         if (!properties.isConfigured) {
@@ -208,6 +230,12 @@ class RestGitLabClient(
 
     /** GitLab은 권한이 없는 비공개 저장소에도 404를 주므로, 403과 함께 "찾을 수 없음"으로 봅니다. */
     private fun HttpStatusCode.isNotAccessible() = value() == HttpStatus.NOT_FOUND.value() || value() == HttpStatus.FORBIDDEN.value()
+
+    /** 비교 API의 결과입니다. 변경 파일(diffs)은 읽지 않습니다. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private data class CompareResult(
+        val commits: List<GitLabCommit> = emptyList(),
+    )
 
     /** 초대 API의 결과입니다. 실패하면 [message]에 이메일별 사유가 담깁니다. */
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -44,11 +44,15 @@ class AppAccessService(
     fun authorize(
         host: String,
         token: String?,
-    ): BrowserIdentity {
+    ): AuthorizedAppAccess {
         val address = policy.address(host)
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
-        authorizeIdentity(address, identity)
-        return identity
+        val (app, _) = authorizeIdentity(address, identity)
+        return AuthorizedAppAccess(
+            app.appId,
+            if (address.development) AppAccessEnvironment.DEV else AppAccessEnvironment.PROD,
+            identity.memberId,
+        )
     }
 
     fun authorizeService(
@@ -70,7 +74,7 @@ class AppAccessService(
     ): AppShellProfile {
         val address = policy.address(host)
         val identity = browsers.find(token, host) ?: throw AppAccessFailure(401)
-        val member = authorizeIdentity(address, identity)
+        val (_, member) = authorizeIdentity(address, identity)
         val names = apps.shellNames(address.domain, member.id) ?: throw AppAccessFailure(404)
         return AppShellProfile(names.appName, names.memberName, member.role)
     }
@@ -118,9 +122,10 @@ class AppAccessService(
     private fun authorizeIdentity(
         address: AppAddress,
         identity: BrowserIdentity,
-    ): Member {
+    ): Pair<AppAccess, Member> {
         val member = sessions.activeMember(identity.sessionId, identity.memberId) ?: throw AppAccessFailure(401)
-        policy.authorize(address, deployedApp(address), member.id, member.role)
-        return member
+        val app = deployedApp(address)
+        policy.authorize(address, app, member.id, member.role)
+        return app to member
     }
 }

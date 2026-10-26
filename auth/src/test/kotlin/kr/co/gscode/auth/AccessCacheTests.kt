@@ -41,7 +41,7 @@ class AccessCacheTests {
     private val json = JsonMapper.builder().addModule(KotlinModule.Builder().build()).build()
     private val properties = AccessCacheProperties()
     private val cache = AccessCacheService(store, apps, members, properties, transactions, json, clock)
-    private val app = AppAccess(7, "OPERATING", "dev", "pub")
+    private val app = AppAccess(101, 7, "OPERATING", "dev", "pub")
 
     private fun appKind(): AccessCacheKind = org.mockito.ArgumentMatchers.eq(AccessCacheKind.APPS) ?: AccessCacheKind.APPS
 

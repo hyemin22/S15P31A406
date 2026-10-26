@@ -6,10 +6,12 @@ import kr.co.gscode.auth.appaccess.controller.AppAccessController
 import kr.co.gscode.auth.appaccess.controller.AppAccessErrors
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
-import kr.co.gscode.auth.appaccess.repository.BrowserIdentity
+import kr.co.gscode.auth.appaccess.service.AppAccessEnvironment
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
+import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
+import kr.co.gscode.auth.appaccess.service.AuthorizedAppAccess
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
@@ -18,11 +20,11 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import java.time.Clock
-import java.time.Instant
-import java.util.UUID
 
 class AppAccessControllerTests {
     private val access = mock(AppAccessService::class.java)
+    private val records = mock(AppDailyAccessRecorder::class.java)
+    private val identity = AuthorizedAppAccess(101, AppAccessEnvironment.DEV, 42)
     private val properties = AppAccessProperties(enabled = true)
     private val policy = AppAccessPolicy(properties)
     private val errors =
@@ -43,11 +45,84 @@ class AppAccessControllerTests {
                     mock(AppLoginFlowRepository::class.java),
                     BrowserCookies(Clock.systemUTC()),
                     properties,
+                    records,
                 ),
             ).setControllerAdvice(errors)
             .build()
     private val host = "sales.dev.gscode.co.kr"
     private val check = "/internal/v1/app-access/check/dashboard?a=1"
+
+    @Test
+    fun onlyAuthorizedDocumentNavigationRecordsAccessAfterOriginValidation() {
+        given(access.authorize(host, "browser-token")).willReturn(identity)
+        mvc
+            .get(check) {
+                header("Host", host)
+                cookie(Cookie(BrowserCookies.NAME, "browser-token"))
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "document")
+            }.andExpect { status { isOk() } }
+        org.mockito.Mockito
+            .verify(records)
+            .record(identity)
+    }
+
+    @Test
+    fun apiAssetsFramesHeadMutationsAndDeniedOriginsNeverRecordAccess() {
+        given(access.authorize(host, "browser-token")).willReturn(identity)
+        val requests =
+            listOf(
+                Triple("GET", "cors", "empty"),
+                Triple("GET", "no-cors", "script"),
+                Triple("GET", "navigate", "iframe"),
+                Triple("GET", "", ""),
+                Triple("HEAD", "navigate", "document"),
+                Triple("POST", "navigate", "document"),
+            )
+        for ((method, mode, destination) in requests) {
+            mvc
+                .perform(
+                    org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .request(
+                            org.springframework.http.HttpMethod
+                                .valueOf(method),
+                            check,
+                        ).header("Host", host)
+                        .header("Origin", "https://" + host)
+                        .header("Sec-Fetch-Mode", mode)
+                        .header("Sec-Fetch-Dest", destination)
+                        .cookie(Cookie(BrowserCookies.NAME, "browser-token")),
+                ).andExpect(
+                    org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status()
+                        .isOk,
+                )
+        }
+        mvc
+            .get(check) {
+                header("Host", host)
+                cookie(Cookie(BrowserCookies.NAME, "browser-token"))
+                header("Origin", "https://other.example.invalid")
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "document")
+            }.andExpect { status { isForbidden() } }
+        for (status in listOf(401, 403, 404, 503)) {
+            org.mockito.Mockito
+                .doThrow(AppAccessFailure(status))
+                .`when`(access)
+                .authorize(host, "browser-token")
+            mvc
+                .get(check) {
+                    header("Host", host)
+                    cookie(Cookie(BrowserCookies.NAME, "browser-token"))
+                    header("Sec-Fetch-Mode", "navigate")
+                    header("Sec-Fetch-Dest", "document")
+                }.andExpect {
+                    status { if (status == 401) isFound() else isEqualTo(status) }
+                }
+        }
+        org.mockito.Mockito.verifyNoInteractions(records)
+    }
 
     @Test
     fun onlyDocumentNavigationRedirectsWhileApiAndMutationsNeverReplay() {
@@ -74,7 +149,7 @@ class AppAccessControllerTests {
     fun credentialsNeverReachAppAndIdentityHeadersAreOverwritten() {
         given(
             access.authorize(host, "browser-token"),
-        ).willReturn(BrowserIdentity(UUID.randomUUID(), 42, Instant.now().plusSeconds(120), host))
+        ).willReturn(identity)
         mvc
             .get(check) {
                 header("Host", host)
@@ -163,7 +238,7 @@ class AppAccessControllerTests {
     @Test
     fun authorizedOptionsSanitizesCredentialsAndChecksOrigin() {
         given(access.authorize(host, "browser-token"))
-            .willReturn(BrowserIdentity(UUID.randomUUID(), 42, Instant.now().plusSeconds(120), host))
+            .willReturn(identity)
         mvc
             .perform(
                 org.springframework.test.web.servlet.request.MockMvcRequestBuilders

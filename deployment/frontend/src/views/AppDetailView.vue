@@ -16,7 +16,11 @@ import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
-import { APP_OWNER_VIEW_KEY } from '@/components/layout/appOwnerView'
+import {
+  APP_OWNER_VIEW_KEY,
+  FROM_ADMIN_APPS,
+  type AppDetailViewer,
+} from '@/components/layout/appOwnerView'
 
 const props = defineProps<{
   projectId: number
@@ -40,11 +44,19 @@ const isOwner = computed(
 )
 /** 이름·설명 수정(PROJ-05)과 삭제(PROJ-09)는 담당 현업자와 관리자가 합니다. */
 const canEdit = computed(() => isOwner.value || info.value?.roles.includes('ADMIN') === true)
-/** 위치 표시의 첫 항목. 제작자는 왼쪽 메뉴처럼 대시보드에서, 나머지는 앱 스토어에서 들어온 것으로 봅니다. */
+/** 관리자가 앱 관리(ADM-05) 목록에서 들어왔는지. 목록이 history state로 알려 줍니다. */
+const fromAdminApps =
+  info.value?.roles.includes('ADMIN') === true && window.history.state?.from === FROM_ADMIN_APPS
+/**
+ * 위치 표시의 첫 항목. 앱 관리에서 들어온 관리자는 앱 관리, 제작자는 왼쪽 메뉴처럼 대시보드에서,
+ * 나머지는 앱 스토어에서 들어온 것으로 봅니다.
+ */
 const breadcrumbs = computed(() => [
-  isOwner.value
-    ? { label: '대시보드', to: { name: 'dashboard' } }
-    : { label: '앱 스토어', to: { name: 'app-store' } },
+  fromAdminApps
+    ? { label: '앱 관리', to: { name: 'admin-apps' } }
+    : isOwner.value
+      ? { label: '대시보드', to: { name: 'dashboard' } }
+      : { label: '앱 스토어', to: { name: 'app-store' } },
 ])
 const editOpen = ref(false)
 const deleteOpen = ref(false)
@@ -85,11 +97,15 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   return { kind: 'link', label: devDeployLabel.value, to: { name: 'dev-deploy', params } }
 })
 
-// 왼쪽 메뉴에 제작자인지 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어로 둡니다.
+// 왼쪽 메뉴에 보는 사람의 자리를 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어(앱 관리에서 왔으면 앱 관리)로 둡니다.
 const setOwnerView = inject(APP_OWNER_VIEW_KEY, null)
 watch(
-  () => (project.value ? isOwner.value : notFound.value || loadError.value ? false : null),
-  (owner) => setOwnerView?.(owner),
+  (): AppDetailViewer | null => {
+    if (!project.value && !notFound.value && !loadError.value) return null
+    if (fromAdminApps) return 'admin'
+    return project.value && isOwner.value ? 'owner' : 'visitor'
+  },
+  (viewer) => setOwnerView?.(viewer),
   { immediate: true },
 )
 
@@ -106,9 +122,9 @@ async function load() {
   }
 }
 
-/** 삭제하면 이 주소는 더 이상 없으므로 대시보드로 돌아갑니다. */
+/** 삭제하면 이 주소는 더 이상 없으므로 대시보드(앱 관리에서 왔으면 앱 관리)로 돌아갑니다. */
 async function onDeleted() {
-  await router.replace({ name: 'dashboard' })
+  await router.replace({ name: fromAdminApps ? 'admin-apps' : 'dashboard' })
 }
 
 onMounted(load)

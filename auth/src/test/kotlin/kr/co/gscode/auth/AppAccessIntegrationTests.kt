@@ -2,23 +2,36 @@ package kr.co.gscode.auth
 
 import jakarta.servlet.http.Cookie
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
+import kr.co.gscode.auth.appaccess.repository.AppDailyAccessRepository
+import kr.co.gscode.auth.appaccess.repository.RedisDailyAccessGate
+import kr.co.gscode.auth.appaccess.service.AppAccessEnvironment
+import kr.co.gscode.auth.appaccess.service.AppAccessRecord
+import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
+import kr.co.gscode.auth.appaccess.service.AuthorizedAppAccess
 import kr.co.gscode.auth.session.repository.RedisSessionRepository
 import kr.co.gscode.auth.session.service.RefreshGrant
 import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.common.auth.PlatformPrincipal
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.springframework.core.io.ClassPathResource
+import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.init.ScriptUtils
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
@@ -26,9 +39,17 @@ import org.testcontainers.containers.GenericContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.MountableFile
 import java.net.URI
+import java.sql.Date
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -47,6 +68,17 @@ import kotlin.test.assertTrue
 @AutoConfigureMockMvc
 @Import(AppAccessTestConfiguration::class)
 class AppAccessIntegrationTests {
+    @MockitoSpyBean
+    lateinit var dailyRecords: AppDailyAccessRepository
+
+    @Autowired lateinit var dailyGate: RedisDailyAccessGate
+
+    @Autowired
+    @Qualifier("appAccessRecordExecutor")
+    lateinit var recordExecutor: ThreadPoolTaskExecutor
+
+    private fun finishRecords() = recordExecutor.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+
     companion object {
         @JvmStatic
         @org.springframework.test.context.DynamicPropertySource
@@ -74,7 +106,9 @@ class AppAccessIntegrationTests {
 
     @BeforeEach
     fun prepare() {
+        finishRecords()
         requireNotNull(redis.connectionFactory).connection.use { it.serverCommands().flushDb() }
+        jdbc.update("DELETE FROM app_daily_access")
         jdbc.update("DELETE FROM app")
         jdbc.update("DELETE FROM template")
         jdbc.update("DELETE FROM member")
@@ -584,7 +618,7 @@ class AppAccessIntegrationTests {
         val hotKey = "auth:{access-cache}:apps:hot"
         seedUsageCache(kind, "positive")
         seedUsageCache(kind, "negative", "__missing__")
-        val dataKey = "auth:{access-cache}:apps:data:positive"
+        val dataKey = "auth:{access-cache}:apps:data:v2:positive"
         assertTrue(redis.expire(dataKey, java.time.Duration.ofSeconds(5)))
         val expiryBefore = redis.getExpire(dataKey, java.util.concurrent.TimeUnit.MILLISECONDS)
         val writesBefore = usageWriteCounts()
@@ -632,6 +666,330 @@ class AppAccessIntegrationTests {
                     ?: 0L
             }
         }
+
+    @Test
+    fun allowedDocumentRequestsRecordVerifiedAppMemberAndEnvironmentOnceWithinFiveMinutes() {
+        val cookies = listOf(host to appCookie(owner), "sales.gscode.co.kr" to appCookie(owner, "sales.gscode.co.kr"))
+        Mockito.clearInvocations(dailyRecords)
+        for ((appHost, browserCookie) in cookies) {
+            repeat(3) {
+                mvc
+                    .get("/internal/v1/app-access/check/dashboard") {
+                        header("Host", appHost)
+                        header("Sec-Fetch-Mode", "navigate")
+                        header("Sec-Fetch-Dest", "document")
+                        header("X-GSCode-Member-Id", "999999")
+                        cookie(browserCookie)
+                    }.andExpect { status { isOk() } }
+            }
+            for (path in listOf("/api/data", "/assets/main.js")) {
+                mvc
+                    .get("/internal/v1/app-access/check" + path) {
+                        header("Host", appHost)
+                        cookie(browserCookie)
+                    }.andExpect { status { isOk() } }
+            }
+        }
+        mvc
+            .get("/internal/v1/app-access/check/actuator/health") {
+                header("Host", host)
+                header("Authorization", "Bearer " + InstrumentationTestTokens.health)
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "document")
+            }.andExpect { status { isOk() } }
+        finishRecords()
+        assertEquals(listOf("DEV", "PROD"), jdbc.queryForList("SELECT env::text FROM app_daily_access ORDER BY env", String::class.java))
+        val memberId = jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'owner'", Long::class.java)
+        assertEquals(listOf(memberId, memberId), jdbc.queryForList("SELECT member_id FROM app_daily_access", Long::class.java))
+        val appId = jdbc.queryForObject("SELECT app_id FROM app WHERE domain = 'sales'", Long::class.java)
+        assertEquals(listOf(appId, appId), jdbc.queryForList("SELECT app_id FROM app_daily_access", Long::class.java))
+        Mockito
+            .verify(dailyRecords, Mockito.times(2))
+            .upsert(anyAccessRecord())
+    }
+
+    @Test
+    fun failedRecordingKeepsAuthenticationAllowedAndNextDocumentRequestRetries() {
+        val browserCookie = appCookie(owner)
+        Mockito
+            .doThrow(DataAccessResourceFailureException("unavailable"))
+            .doCallRealMethod()
+            .`when`(dailyRecords)
+            .upsert(anyAccessRecord())
+        repeat(2) { attempt ->
+            mvc
+                .get("/internal/v1/app-access/check/") {
+                    header("Host", host)
+                    header("Sec-Fetch-Mode", "navigate")
+                    header("Sec-Fetch-Dest", "document")
+                    cookie(browserCookie)
+                }.andExpect { status { isOk() } }
+            finishRecords()
+            assertEquals(attempt.toLong(), jdbc.queryForObject("SELECT count(*) FROM app_daily_access", Long::class.java))
+            assertEquals(attempt, redis.keys("auth:daily-access:*").size)
+        }
+    }
+
+    @Test
+    fun redisGateCoordinatesServersForFiveMinutesAndKstMidnightStartsAnotherRow() {
+        val access = verifiedAccess()
+        val start = Instant.parse("2026-10-23T14:54:59Z")
+        val record =
+            kr.co.gscode.auth.appaccess.service
+                .AppAccessRecord(access, start)
+        val servers =
+            (1..2).map {
+                AppDailyAccessRecorder(
+                    dailyRecords,
+                    kr.co.gscode.auth.appaccess.repository
+                        .RedisDailyAccessGate(redis),
+                    Executor { task -> task.run() },
+                    Clock.fixed(start, ZoneOffset.UTC),
+                )
+            }
+        Mockito.clearInvocations(dailyRecords)
+        Executors.newFixedThreadPool(8).use { pool ->
+            val barrier = CyclicBarrier(8)
+            (0..7)
+                .map { index ->
+                    pool.submit(
+                        Callable {
+                            barrier.await(5, TimeUnit.SECONDS)
+                            repeat(8) { servers[index % 2].record(access) }
+                        },
+                    )
+                }.forEach { it.get(5, TimeUnit.SECONDS) }
+        }
+        Mockito
+            .verify(dailyRecords, Mockito.times(1))
+            .upsert(record)
+        val key = dailyGate.key(record)
+        assertTrue(redis.getExpire(key, TimeUnit.MILLISECONDS) in 290_000..300_000)
+
+        fun recordAt(instant: Instant) =
+            kr.co.gscode.auth.appaccess.service
+                .AppDailyAccessRecorder(
+                    dailyRecords,
+                    dailyGate,
+                    Executor { it.run() },
+                    Clock.fixed(instant, ZoneOffset.UTC),
+                ).record(access)
+        recordAt(start.plusMillis(299_999))
+        assertEquals(start, jdbc.queryForObject("SELECT last_accessed_at FROM app_daily_access", OffsetDateTime::class.java)?.toInstant())
+        recordAt(start.plusSeconds(300))
+        assertEquals(
+            start.plusSeconds(300),
+            jdbc.queryForObject("SELECT last_accessed_at FROM app_daily_access", OffsetDateTime::class.java)?.toInstant(),
+        )
+        assertEquals(1L, jdbc.queryForObject("SELECT count(*) FROM app_daily_access", Long::class.java))
+        val nextDay = Instant.parse("2026-10-23T15:00:00Z")
+        recordAt(nextDay)
+        assertEquals(2L, jdbc.queryForObject("SELECT count(*) FROM app_daily_access", Long::class.java))
+        assertEquals(
+            listOf(Date.valueOf("2026-10-23"), Date.valueOf("2026-10-24")),
+            jdbc.queryForList("SELECT access_date FROM app_daily_access ORDER BY access_date", Date::class.java),
+        )
+    }
+
+    @Test
+    fun upsertUsesGreatestForOutOfOrderEventsAndEnvironmentTotalsDeduplicateMembers() {
+        val access = verifiedAccess()
+        val latest = Instant.parse("2026-10-23T12:00:00Z")
+        dailyRecords.upsert(
+            kr.co.gscode.auth.appaccess.service
+                .AppAccessRecord(access, latest),
+        )
+        dailyRecords.upsert(
+            kr.co.gscode.auth.appaccess.service
+                .AppAccessRecord(access, latest.minusSeconds(60)),
+        )
+        assertEquals(
+            latest,
+            jdbc.queryForObject("SELECT last_accessed_at FROM app_daily_access", OffsetDateTime::class.java)?.toInstant(),
+        )
+        dailyRecords.upsert(
+            AppAccessRecord(
+                access.copy(environment = AppAccessEnvironment.PROD),
+                latest,
+            ),
+        )
+        assertEquals(2L, jdbc.queryForObject("SELECT count(*) FROM app_daily_access", Long::class.java))
+        assertEquals(1L, jdbc.queryForObject("SELECT count(DISTINCT member_id) FROM app_daily_access", Long::class.java))
+    }
+
+    @Test
+    fun failedWriterCannotReleaseAnotherServersGateAndSuppressionDoesNotExtendTtl() {
+        val event = AppAccessRecord(verifiedAccess(), Instant.parse("2026-10-23T12:00:00Z"))
+        val secondServer = RedisDailyAccessGate(redis)
+        val key = dailyGate.key(event)
+        assertTrue(dailyGate.acquire(event, "old-writer"))
+        redis.expire(key, Duration.ZERO)
+        assertTrue(secondServer.acquire(event, "new-writer"))
+        dailyGate.release(event, "old-writer")
+        assertEquals("new-writer", redis.opsForHash<String, String>().get(key, "token"))
+        redis.expire(key, Duration.ofSeconds(120))
+        val before = redis.getExpire(key, TimeUnit.MILLISECONDS)
+        assertFalse(dailyGate.acquire(event, "third-writer"))
+        assertTrue(redis.getExpire(key, TimeUnit.MILLISECONDS) in 1..before)
+        secondServer.release(event, "new-writer")
+        assertTrue(dailyGate.acquire(event, "retry-writer"))
+    }
+
+    @Test
+    fun delayedOldRequestDoesNotSuppressARequestThatArrivedFiveMinutesLater() {
+        val access = verifiedAccess()
+        val first = Instant.parse("2026-10-23T12:00:00Z")
+        var delayed: Runnable? = null
+        AppDailyAccessRecorder(dailyRecords, dailyGate, Executor { delayed = it }, Clock.fixed(first, ZoneOffset.UTC))
+            .record(access)
+        val later = first.plusSeconds(301)
+        // 첫 요청이 큐에서 5분 넘게 기다린 뒤, 최신 요청과 연이어 처리되는 상황입니다.
+        assertNotNull(delayed).run()
+        AppDailyAccessRecorder(dailyRecords, dailyGate, Executor { it.run() }, Clock.fixed(later, ZoneOffset.UTC))
+            .record(access)
+        Mockito.clearInvocations(dailyRecords)
+        AppDailyAccessRecorder(dailyRecords, dailyGate, Executor { it.run() }, Clock.fixed(first, ZoneOffset.UTC))
+            .record(access)
+        Mockito.verifyNoInteractions(dailyRecords)
+        assertEquals(
+            later,
+            jdbc.queryForObject("SELECT last_accessed_at FROM app_daily_access", OffsetDateTime::class.java)?.toInstant(),
+        )
+    }
+
+    @Test
+    fun oldAppCachePayloadIsNotReadAsTheNewAppIdModel() {
+        val cookie = appCookie(owner)
+        redis.delete("auth:{access-cache}:apps:data:v2:sales")
+        val kind = kr.co.gscode.auth.accesscache.repository.AccessCacheKind.APPS
+        val generation = cacheStore.read(kind, "sales", System.currentTimeMillis()).generation
+        val legacyKey = "auth:{access-cache}:apps:data:sales"
+        redis.opsForHash<String, String>().putAll(
+            legacyKey,
+            mapOf(
+                "generation" to generation,
+                "value" to "{\"ownerId\":999999,\"status\":\"STOPPED\"}",
+            ),
+        )
+        redis.expire(legacyKey, Duration.ofSeconds(30))
+        Mockito.clearInvocations(appQueries)
+        mvc
+            .get("/internal/v1/app-access/check/") {
+                header("Host", host)
+                cookie(cookie)
+            }.andExpect { status { isOk() } }
+        Mockito.verify(appQueries).find("sales")
+        assertEquals(jdbc.queryForObject("SELECT app_id FROM app WHERE domain = 'sales'", Long::class.java), cache.app("sales")?.appId)
+        assertTrue(redis.hasKey(legacyKey))
+    }
+
+    @Test
+    fun authSchemaAddsConfirmedTableWithForeignKeysAndIndexWhenSharedAppExistsAndIsIdempotent() {
+        dataSource.connection.use { connection ->
+            val statement = connection.createStatement()
+            try {
+                statement.execute("CREATE SCHEMA auth_daily_access_schema_test")
+                statement.execute("SET search_path TO auth_daily_access_schema_test")
+                val script =
+                    org.springframework.core.io
+                        .ClassPathResource("db/auth-schema.sql")
+                ScriptUtils
+                    .executeSqlScript(connection, script)
+                statement.executeQuery("SELECT to_regclass('app_daily_access')").use {
+                    assertTrue(it.next())
+                    kotlin.test.assertNull(it.getString(1))
+                }
+                statement.execute("CREATE TABLE app (app_id BIGINT PRIMARY KEY)")
+                repeat(2) {
+                    ScriptUtils
+                        .executeSqlScript(connection, script)
+                }
+                statement
+                    .executeQuery(
+                        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'app_daily_access'::regclass AND contype IN ('p', 'f')",
+                    ).use {
+                        assertTrue(it.next())
+                        assertEquals(3, it.getInt(1))
+                    }
+                statement.executeQuery("SELECT to_regclass('ix_app_daily_access_access_date')").use {
+                    assertTrue(it.next())
+                    assertNotNull(it.getString(1))
+                }
+                statement.executeQuery("SELECT enumlabel FROM pg_enum WHERE enumtypid = 'app_env'::regtype ORDER BY enumsortorder").use {
+                    val values = mutableListOf<String>()
+                    while (it.next()) values.add(it.getString(1))
+                    assertEquals(listOf("DEV", "PROD"), values)
+                }
+            } finally {
+                statement.execute("SET search_path TO public")
+                statement.execute("DROP SCHEMA IF EXISTS auth_daily_access_schema_test CASCADE")
+                statement.close()
+            }
+        }
+    }
+
+    @Test
+    fun recordingWithRestrictedDatabaseRoleRequiresSelectInsertAndUpdatePrivileges() {
+        val first = AppAccessRecord(verifiedAccess(), Instant.parse("2026-10-23T12:00:00Z"))
+        dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("CREATE ROLE auth_daily_access_writer_test NOLOGIN")
+                try {
+                    statement.execute("GRANT USAGE ON SCHEMA public TO auth_daily_access_writer_test")
+                    statement.execute("GRANT USAGE ON TYPE app_env TO auth_daily_access_writer_test")
+                    val single =
+                        org.springframework.jdbc.datasource
+                            .SingleConnectionDataSource(connection, true)
+                    val writer =
+                        AppDailyAccessRepository(
+                            single,
+                            org.springframework.jdbc.datasource
+                                .DataSourceTransactionManager(single),
+                        )
+
+                    fun denied() {
+                        statement.execute("SET ROLE auth_daily_access_writer_test")
+                        try {
+                            val failure = kotlin.test.assertFailsWith<org.springframework.dao.DataAccessException> { writer.upsert(first) }
+                            assertEquals("42501", (failure.cause as java.sql.SQLException).sqlState)
+                        } finally {
+                            statement.execute("RESET ROLE")
+                        }
+                    }
+                    denied()
+                    statement.execute("GRANT INSERT, UPDATE ON app_daily_access TO auth_daily_access_writer_test")
+                    denied()
+                    statement.execute("GRANT SELECT ON app_daily_access TO auth_daily_access_writer_test")
+                    statement.execute("SET ROLE auth_daily_access_writer_test")
+                    writer.upsert(first)
+                    writer.upsert(first.copy(accessedAt = first.accessedAt.plusSeconds(300)))
+                } finally {
+                    statement.execute("RESET ROLE")
+                    statement.execute("DROP OWNED BY auth_daily_access_writer_test")
+                    statement.execute("DROP ROLE auth_daily_access_writer_test")
+                }
+            }
+        }
+        assertEquals(
+            first.accessedAt.plusSeconds(300),
+            jdbc.queryForObject("SELECT last_accessed_at FROM app_daily_access", OffsetDateTime::class.java)?.toInstant(),
+        )
+    }
+
+    private fun verifiedAccess() =
+        AuthorizedAppAccess(
+            requireNotNull(jdbc.queryForObject("SELECT app_id FROM app WHERE domain = 'sales'", Long::class.java)),
+            AppAccessEnvironment.DEV,
+            requireNotNull(jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'owner'", Long::class.java)),
+        )
+
+    private fun anyAccessRecord(): AppAccessRecord =
+        org.mockito.ArgumentMatchers.any(AppAccessRecord::class.java)
+            ?: AppAccessRecord(
+                kr.co.gscode.auth.appaccess.service
+                    .AuthorizedAppAccess(1, AppAccessEnvironment.DEV, 1),
+                Instant.EPOCH,
+            )
 }
 
 @TestConfiguration(proxyBeanMethods = false)

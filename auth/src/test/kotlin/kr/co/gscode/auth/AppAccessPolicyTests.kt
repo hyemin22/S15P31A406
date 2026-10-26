@@ -11,7 +11,7 @@ import kotlin.test.assertFailsWith
 
 class AppAccessPolicyTests {
     private val policy = AppAccessPolicy(AppAccessProperties())
-    private val app = AppAccess(7, "OPERATING", "dev-image", "public-image")
+    private val app = AppAccess(101, 7, "OPERATING", "dev-image", "public-image")
 
     @Test
     fun developmentNamespaceIsDistinctFromAppNamesEndingInDev() {

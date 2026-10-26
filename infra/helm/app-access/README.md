@@ -14,7 +14,8 @@ S15P31A406-173에서는 Authorization을 외부 인증 서버에 전달합니다
 - 개발 주소는 `{domain}.dev.{baseDomain}`, 공개 주소는 `{domain}.{baseDomain}`입니다. `dev`는 예약어이며 `-dev`로 끝나는 앱 이름은 허용합니다.
 - ALB 인증서는 기본 도메인·`*.{baseDomain}`·`*.dev.{baseDomain}`을 포함해야 합니다. `infra/terraform/platform/dns.tf`의 SAN 설정을 사용하며 실제 인증서 갱신·공유 인프라 적용은 사람 확인 후 수행합니다.
 - ALB가 HTTPS를 종료하고 Host를 보존하여 Gateway의 8080 포트로 보냅니다. ALB HTTP 리스너는 HTTPS로 이동시킵니다. 인증 서버의 백엔드 포트도 실제 Service와 맞춥니다.
-- auth DB 계정에는 기존 member 조회 권한과 app SELECT 권한이 필요합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
+- auth DB 계정에는 기존 member 권한과 app SELECT 권한에 더해 `app_daily_access`의 SELECT·INSERT·UPDATE 권한이 필요합니다. UPSERT가 기존 `last_accessed_at`을 읽으므로 INSERT·UPDATE만으로는 부족합니다. 공유 스키마를 먼저 적용하고 테이블이 있는 동일 DB를 연결합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
+- `auth.port`는 인증 Service의 포트(기본 8080), `NetworkPolicy`의 포트는 인증 Pod의 수신 포트(기본 8082)입니다. Service의 `targetPort`도 Pod 포트로 맞춥니다. `SERVER_PORT`를 바꾸면 NetworkPolicy·Service targetPort도 함께 맞춰야 합니다.
 - SAML HttpSession은 기존처럼 서버 메모리에 있으므로 auth 다중 replica에서는 시작·ACS의 세션 고정이 필요합니다.
 
 ## 로컬 정적 검증

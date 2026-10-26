@@ -5,6 +5,7 @@ import {
   createDataSource,
   DATA_SOURCE_PERMISSION_LABELS,
   DATA_SOURCE_TARGET_LABELS,
+  isDataSourceKeyRequired,
   updateDataSource,
 } from '@/api/dataSource'
 import { ApiError } from '@/api/http'
@@ -53,6 +54,8 @@ const errorMessage = ref('')
 
 const isEdit = computed(() => props.dataSource !== null)
 const keyLabel = computed(() => (target.value === 'OBJECT_STORAGE' ? '버킷' : '테이블명'))
+// 공용 PostgreSQL에 앱 전용 테이블 권한만 주면 테이블명을 비워 둘 수 있습니다.
+const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
 const keyPlaceholder = computed(() =>
   target.value === 'OBJECT_STORAGE' ? '예: gscode-report-bucket' : '예: sales.daily_sales',
 )
@@ -81,7 +84,7 @@ function togglePermission(permission: DataSourcePermission, checked: boolean | '
 
 function validate(): boolean {
   const invalid = new Set<'key' | 'permissions' | 'displayName'>()
-  if (key.value.trim() === '') invalid.add('key')
+  if (keyRequired.value && key.value.trim() === '') invalid.add('key')
   if (permissions.value.length === 0) invalid.add('permissions')
   if (displayName.value.trim() === '') invalid.add('displayName')
   invalidFields.value = invalid
@@ -105,7 +108,7 @@ async function submit() {
   submitting.value = true
   const body = {
     target: target.value,
-    key: key.value.trim(),
+    key: key.value.trim() || null,
     // 서버와 같은 순서로 보냅니다.
     permissions: PERMISSIONS.filter((permission) => permissions.value.includes(permission)),
     displayName: displayName.value.trim(),
@@ -160,15 +163,28 @@ async function submit() {
         </fieldset>
 
         <div class="flex flex-col gap-2">
-          <label for="data-source-key" class="font-bold">{{ keyLabel }}</label>
+          <label for="data-source-key" class="font-bold">
+            {{ keyLabel }}
+            <span v-if="!keyRequired" class="text-caption font-normal text-muted-foreground">
+              선택
+            </span>
+          </label>
           <Input
             id="data-source-key"
             v-model="key"
             :maxlength="KEY_MAX_LENGTH"
             :placeholder="keyPlaceholder"
             :aria-invalid="invalidFields.has('key') || undefined"
+            :aria-describedby="keyRequired ? undefined : 'data-source-key-hint'"
             class="h-10 text-body"
           />
+          <p
+            v-if="!keyRequired"
+            id="data-source-key-hint"
+            class="text-caption text-muted-foreground"
+          >
+            앱 전용 테이블은 앱이 직접 만들므로 테이블명을 비워 둘 수 있습니다.
+          </p>
         </div>
 
         <fieldset class="flex flex-col gap-2">

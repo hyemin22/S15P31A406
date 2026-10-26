@@ -54,6 +54,17 @@ interface GitLabClient {
         projectPath: String,
         ref: String,
     ): GitLabCommit?
+
+    /**
+     * [to]에는 있고 [from]에는 없는 커밋입니다(두 커밋의 공통 조상 이후, GitLab compare). [fromProjectId]를 주면 [from]을 그 저장소(같은 Fork
+     * 관계의 템플릿 저장소 등)에서 찾습니다. 저장소나 커밋이 없거나 접근할 수 없으면 null입니다.
+     */
+    fun compareCommits(
+        projectPath: String,
+        from: String,
+        to: String,
+        fromProjectId: Long? = null,
+    ): List<GitLabCommit>?
 }
 
 /** GitLab 저장소 권한 단계입니다. [value]는 API의 access_level 값입니다. */
@@ -97,4 +108,7 @@ data class GitLabCommit(
     val authorName: String,
     @JsonProperty("committed_date")
     val committedDate: OffsetDateTime,
+    /** 부모 커밋입니다. 둘 이상이면 머지 커밋입니다. */
+    @JsonProperty("parent_ids")
+    val parentIds: List<String> = emptyList(),
 )

@@ -8,6 +8,7 @@ import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
+import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataAccessException
 import org.springframework.security.authentication.BadCredentialsException
@@ -30,6 +31,7 @@ class AppAccessController(
     private val flows: AppLoginFlowRepository,
     private val cookies: BrowserCookies,
     private val properties: AppAccessProperties,
+    private val records: AppDailyAccessRecorder,
 ) {
     /**
      * Envoy HTTP ext_authz는 path 뒤에 원래 요청 경로를 붙이며 Host·메서드를 유지합니다.
@@ -87,6 +89,13 @@ class AppAccessController(
             response.setHeader("Authorization", "")
             response.setHeader("X-GSCode-Member-Id", identity?.memberId?.toString() ?: "")
             response.status = 200
+            if (identity != null &&
+                request.method == "GET" &&
+                request.getHeader("Sec-Fetch-Mode") == "navigate" &&
+                request.getHeader("Sec-Fetch-Dest") == "document"
+            ) {
+                records.record(identity)
+            }
         } catch (failure: AppAccessFailure) {
             if (failure.status != 401 ||
                 authorization != null ||

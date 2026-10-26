@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AuthView from '@/views/AuthView.vue'
+import AdminAppsView from '@/views/AdminAppsView.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
 import AppDetailView from '@/views/AppDetailView.vue'
@@ -88,6 +89,13 @@ const router = createRouter({
           component: ProjectRepositoryView,
           meta: { title: '저장소와 Codex 시작' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
+        },
+        // ADM-05 앱 관리(관리자). 모든 앱을 찾고 앱 상세로 보냅니다. 관리자가 아니면 목록 API가 403을 돌려줍니다.
+        {
+          path: 'admin/apps',
+          name: 'admin-apps',
+          component: AdminAppsView,
+          meta: { adminOnly: true, title: '앱 관리' },
         },
         {
           path: 'admin/users',
