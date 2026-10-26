@@ -241,6 +241,8 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       assert.equal(response.headers['set-cookie'], undefined, '배포 포털의 쿠키를 앱 주소에 두지 않습니다')
       const policy = response.headers['content-security-policy']
       assert.match(policy, /frame-ancestors 'none'/)
+      // 머리말은 탭 아이콘을 data: 주소로 담습니다. 아이콘 요청이 앱 주소의 외부 인증에 막히지 않게 따로 요청하지 않습니다.
+      assert.match(policy, /img-src 'self' data:/)
       assert.match(policy, new RegExp("script-src " + host.replaceAll('.', '\\.') + "/_gscode/shell/ 'sha256-"))
       return policy
     }
@@ -321,6 +323,7 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       const hash = createHash('sha256').update(scripts[0]).digest('base64')
       assert.ok(policy.includes("'sha256-" + hash + "'"), 'CSP가 대체 화면의 스크립트 해시를 허용해야 합니다')
       assert.match(response.body, /<iframe id="f" title="앱 화면"><\/iframe>/)
+      assert.match(response.body, /<title>GSCode \| GS칼텍스<\/title>/)
     })
   } finally {
     for (const args of created) {

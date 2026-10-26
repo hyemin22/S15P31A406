@@ -1,7 +1,10 @@
-// 앱 주소의 플랫폼 머리말(ADR 0024): iframe 경로, 제목 메시지(같은 출처의 iframe만), 사용자 영역, 로그아웃
+// 앱 주소의 플랫폼 머리말(ADR 0024): iframe 경로, 제목 메시지(같은 출처의 iframe만), 사용자 영역, 로그아웃, 탭 아이콘
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+import { faviconTags } from '../../vite.app-shell.config'
 import AppShell from '../app-shell/AppShell.vue'
 import {
   MAX_TITLE_LENGTH,
@@ -11,6 +14,7 @@ import {
   loadSession,
   parseSession,
   requestedTitle,
+  tabTitle,
 } from '../app-shell/shell'
 
 const ORIGIN = window.location.origin
@@ -106,6 +110,41 @@ describe('제목 메시지', () => {
   })
 })
 
+describe('탭 제목', () => {
+  it('제목 오른쪽에 | GS칼텍스를 한 번만 붙이고, 제목이 없으면 GSCode를 쓴다', () => {
+    expect(tabTitle('유가 대시보드')).toBe('유가 대시보드 | GS칼텍스')
+    expect(tabTitle('')).toBe('GSCode | GS칼텍스')
+    expect(tabTitle(null)).toBe('GSCode | GS칼텍스')
+    expect(tabTitle('월간 보고 | GS칼텍스')).toBe('월간 보고 | GS칼텍스')
+    expect(tabTitle('월간 보고 |GS칼텍스')).toBe('월간 보고 |GS칼텍스')
+    expect(tabTitle('GS칼텍스')).toBe('GS칼텍스 | GS칼텍스')
+  })
+})
+
+describe('탭 아이콘', () => {
+  const html = readFileSync(join(import.meta.dirname, '../app-shell/index.html'), 'utf8')
+
+  it('머리말 문서는 아이콘 파일을 따로 요청하지 않는다', () => {
+    expect(html).not.toMatch(/<link[^>]+rel="(icon|apple-touch-icon)"/)
+    expect(html).toContain('<title>GSCode | GS칼텍스</title>')
+  })
+
+  it('개발 서버·빌드가 공통 파비콘을 data: 주소로 넣는다', () => {
+    const svg = readFileSync(join(import.meta.dirname, '../../public/favicon.svg'))
+    expect(faviconTags()).toEqual([
+      {
+        tag: 'link',
+        attrs: {
+          rel: 'icon',
+          type: 'image/svg+xml',
+          href: 'data:image/svg+xml;base64,' + svg.toString('base64'),
+        },
+        injectTo: 'head',
+      },
+    ])
+  })
+})
+
 describe('세션', () => {
   it('형식이 맞는 응답만 쓰고 https가 아닌 홈 주소는 버린다', () => {
     expect(parseSession(SESSION)).toEqual({
@@ -196,21 +235,24 @@ describe('AppShell', () => {
     expect(wrapper.text()).toContain('김현업')
     expect(wrapper.text()).toContain('현업자')
     expect(wrapper.get('a').attributes('href')).toBe('https://gscode.co.kr/')
-    expect(document.title).toBe('유가 대시보드')
+    expect(document.title).toBe('유가 대시보드 | GS칼텍스')
 
     const frameWindow = (iframe.element as HTMLIFrameElement).contentWindow
     const post = (data: unknown, origin = ORIGIN, source: unknown = frameWindow) =>
       window.dispatchEvent(new MessageEvent('message', { data, origin, source: source as Window }))
     post({ type: 'gscode:set-title', title: '월간 보고' })
     await flushPromises()
-    expect(document.title).toBe('월간 보고')
+    expect(document.title).toBe('월간 보고 | GS칼텍스')
     post({ type: 'gscode:set-title', title: '다른 출처' }, 'https://evil.example')
     post({ type: 'gscode:set-title', title: '다른 창' }, ORIGIN, window)
     await flushPromises()
-    expect(document.title).toBe('월간 보고')
+    expect(document.title).toBe('월간 보고 | GS칼텍스')
+    post({ type: 'gscode:set-title', title: '월간 보고 | GS칼텍스' })
+    await flushPromises()
+    expect(document.title).toBe('월간 보고 | GS칼텍스')
     post({ type: 'gscode:set-title', title: '' })
     await flushPromises()
-    expect(document.title).toBe('유가 대시보드')
+    expect(document.title).toBe('유가 대시보드 | GS칼텍스')
     wrapper.unmount()
   })
 
@@ -223,7 +265,7 @@ describe('AppShell', () => {
     await flushPromises()
     expect(wrapper.find('iframe').exists()).toBe(true)
     expect(wrapper.find('[aria-label="로그아웃"]').exists()).toBe(false)
-    expect(document.title).toBe('GSCode')
+    expect(document.title).toBe('GSCode | GS칼텍스')
     wrapper.unmount()
   })
 

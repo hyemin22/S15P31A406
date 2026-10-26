@@ -6,6 +6,8 @@ import { roleLabels, type UserRole } from '@/api/roles'
 export const SET_TITLE_MESSAGE = 'gscode:set-title'
 /** 탭 제목 최대 길이(글자). 넘으면 자릅니다. */
 export const MAX_TITLE_LENGTH = 80
+/** 탭 제목 오른쪽에 늘 붙는 회사 이름입니다. */
+export const TITLE_SUFFIX = ' | GS칼텍스'
 
 export interface ShellSession {
   appName: string
@@ -30,6 +32,12 @@ const UNSAFE_TITLE = /[\p{Cc}‎‏‪-‮⁦-⁩]/gu
 export function cleanTitle(value: string) {
   const title = value.replace(UNSAFE_TITLE, ' ').replace(/\s+/g, ' ').trim()
   return Array.from(title).slice(0, MAX_TITLE_LENGTH).join('')
+}
+
+/** 탭 제목을 `<제목> | GS칼텍스`로 만듭니다. 제목이 없으면 `GSCode`, 이미 `| GS칼텍스`로 끝나면 그대로 둡니다. */
+export function tabTitle(title: string | null | undefined) {
+  const base = title || 'GSCode'
+  return /\|\s*GS칼텍스$/.test(base) ? base : base + TITLE_SUFFIX
 }
 
 /**

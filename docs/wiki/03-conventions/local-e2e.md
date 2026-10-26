@@ -210,7 +210,7 @@ docker compose up -d --build
 
   - http(80)로 열어도 로그인은 https로 이동합니다. 앱 쿠키가 `Secure`라 로그인한 뒤에는 https 주소를 씁니다.
   - 끄려면 `.env`에서 `AUTH_APP_ACCESS_ENABLED=false`로 바꾸고 인증 서버와 `bootstrap.sh`를 다시 실행합니다. 그러면 지금처럼 로그인 없이 앱 주소에 들어갈 수 있고 머리말의 사용자 영역이 숨겨집니다.
-- **플랫폼 머리말**([ADR 0024](../02-architecture/adr/0024-app-shell-iframe.md)): 브라우저로 앱 주소를 열면 정적 게이트웨이가 머리말을 주고, 앱은 그 아래 같은 주소의 iframe으로 뜹니다. 머리말 파일은 호스트의 개발 서버에서 읽으므로 `deployment/frontend`에서 `npm run dev:app-shell`(`http://127.0.0.1:5176`, 포트 고정)을 띄웁니다. 띄우지 않으면 머리말 없이 앱만 보입니다. 앱 접근 인증을 켜면(위) `/_gscode/auth/session`이 인증 서버로 가서 운영처럼 이름·역할·로그아웃이 보입니다. 끈 상태에서는 그 경로가 앱으로 가므로 사용자 영역·앱 이름이 숨겨지고 탭 제목은 `GSCode`입니다. 머리말을 고친 뒤에는 앱 주소를 새로고침합니다(자동 갱신 없음).
+- **플랫폼 머리말**([ADR 0024](../02-architecture/adr/0024-app-shell-iframe.md)): 브라우저로 앱 주소를 열면 정적 게이트웨이가 머리말을 주고, 앱은 그 아래 같은 주소의 iframe으로 뜹니다. 머리말 파일은 호스트의 개발 서버에서 읽으므로 `deployment/frontend`에서 `npm run dev:app-shell`(`http://127.0.0.1:5176`, 포트 고정)을 띄웁니다. 띄우지 않으면 머리말 없이 앱만 보입니다. 앱 접근 인증을 켜면(위) `/_gscode/auth/session`이 인증 서버로 가서 운영처럼 이름·역할·로그아웃이 보입니다. 끈 상태에서는 그 경로가 앱으로 가므로 사용자 영역·앱 이름이 숨겨지고 탭 제목은 `GSCode | GS칼텍스`입니다(켠 상태는 `<앱 이름> | GS칼텍스`). 머리말을 고친 뒤에는 앱 주소를 새로고침합니다(자동 갱신 없음).
   - 배포 정의 저장소의 `charts/gscode-routing`에 머리말 규칙이 반영되어 있어야 합니다. 내 `e2e/<사용자>` 브랜치에 `master`를 병합합니다. 정적 게이트웨이의 8082 포트는 `gscode-platform`이 `PLATFORM_REPO_BRANCH`에서 반영합니다.
   - curl은 `Sec-Fetch-*` 헤더를 보내지 않아 지금처럼 앱 응답을 받습니다. 머리말을 curl로 보려면 `-H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate'`를 붙입니다.
 
@@ -221,7 +221,7 @@ docker compose up -d --build
 | `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
 | `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소, GSCode 404 안내 화면). 브라우저로 열면 주소창 이동이라 `https://localhost:5173/errors/404`로 가고, 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내. 배포 전 앱의 공개·확인용 주소도 같음 |
 | `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
-| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | 앱 접근 인증을 끈 상태: `<title>GSCode` (배포한 앱의 머리말 문서), 헤더 없이 요청하면 앱 응답. 켠 상태: 쿠키가 없으므로 302(`/_gscode/auth/start`로 이동). 브라우저로 열면 로그인 뒤 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘 |
+| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | 앱 접근 인증을 끈 상태: `<title>GSCode \| GS칼텍스` (배포한 앱의 머리말 문서), 헤더 없이 요청하면 앱 응답. 켠 상태: 쿠키가 없으므로 302(`/_gscode/auth/start`로 이동). 브라우저로 열면 로그인 뒤 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘(문서에 `data:`로 들어 있어 개발자 도구 네트워크에 아이콘 요청이 없음) |
 
 ### 실제 파이프라인으로 개발 배포부터 승격까지
 

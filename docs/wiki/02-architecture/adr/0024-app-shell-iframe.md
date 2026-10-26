@@ -66,7 +66,7 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 - iframe 주소는 `location.origin + 경로 + 쿼리 + 해시`입니다. 경로가 `//`로 시작해도 다른 사이트로 나가지 않고, `/_gscode/`로 시작하면 앱 첫 화면(`/`)입니다. 이 화면이 다른 프레임 안에서 열리면 iframe을 만들지 않습니다.
 - iframe 안 앱이 이동하면(새 문서, `pushState`·`replaceState`, 뒤로 가기, 해시) 주소창을 `replaceState`로 같은 경로로 맞춥니다. 새로고침·주소 복사가 같은 화면을 엽니다. 기록은 브라우저가 iframe 기록으로 쌓습니다.
 - `sandbox`는 쓰지 않습니다. 같은 출처에 `allow-scripts`와 `allow-same-origin`을 함께 주면 격리가 되지 않고, 빼면 다운로드·팝업·폼 같은 앱 기능이 깨집니다. 앱을 머리말로부터 격리하지 않는다는 점(같은 출처)은 아래 보안에 적었습니다.
-- 탭 아이콘은 top 문서(머리말)의 것만 쓰이므로 iframe 안 앱의 아이콘은 보이지 않습니다. 머리말은 배포 포털의 `public/favicon.*`(원본 `docs/assets/brand`)를 씁니다.
+- 탭 아이콘은 top 문서(머리말)의 것만 쓰이므로 iframe 안 앱의 아이콘은 보이지 않습니다. 머리말은 배포 포털의 `public/favicon.svg`(원본 `docs/assets/brand`)를 문서에 `data:` 주소로 넣습니다(`vite.app-shell.config.ts`의 `faviconTags`, 개발 서버와 빌드 모두). 브라우저가 아이콘 요청에 로그인 쿠키를 싣지 않으면 앱 주소의 외부 인증이 401로 막으므로 아이콘 파일을 따로 요청하지 않습니다. 오류 화면과 같은 방식이고 CSP는 `img-src 'self' data:`입니다.
 
 ### 사용자 정보와 로그아웃 (인증 서버)
 
@@ -84,8 +84,8 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 
 ### 탭 제목 (postMessage)
 
-- 기본은 앱 이름입니다(세션 응답의 `appName`, 없으면 `GSCode`).
-- 앱은 `window.parent.postMessage({ type: 'gscode:set-title', title: '월간 보고서' }, location.origin)`으로 제목을 바꿉니다. 요청한 제목을 그대로 쓰고, 빈 문자열이면 앱 이름으로 돌아갑니다. 머리말에는 늘 앱 이름이 보입니다.
+- 탭 제목은 `<제목> | GS칼텍스`입니다. 기본 제목은 앱 이름(세션 응답의 `appName`)이고, 앱 이름을 받지 못하면 `GSCode | GS칼텍스`입니다. 이미 `| GS칼텍스`로 끝나면 두 번 붙이지 않습니다. 머리말을 받지 못할 때의 대체 화면도 `GSCode | GS칼텍스`입니다.
+- 앱은 `window.parent.postMessage({ type: 'gscode:set-title', title: '월간 보고서' }, location.origin)`으로 제목을 바꿉니다. 요청한 제목에 ` | GS칼텍스`를 붙여 쓰고(`월간 보고서 | GS칼텍스`), 빈 문자열이면 앱 이름으로 돌아갑니다. 머리말에는 늘 앱 이름이 보입니다.
 - 이 머리말의 iframe(`event.source`)이고 같은 출처(`event.origin`)인 메시지만 받습니다. `title`은 문자열만, 제어 문자·글자 방향 문자를 지우고 공백을 줄인 뒤 80자로 자릅니다. `document.title`에만 넣고 HTML로 해석하지 않습니다.
 - 앱이 새 문서로 이동해도 제목은 유지됩니다. 문서마다 제목을 정하는 앱은 화면을 열 때 다시 보냅니다.
 

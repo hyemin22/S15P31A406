@@ -8,6 +8,7 @@ import {
   loadSession,
   logout as endSession,
   requestedTitle,
+  tabTitle,
   type ShellSession,
 } from './shell'
 
@@ -22,7 +23,7 @@ const busy = ref(false)
 const error = ref('')
 
 watchEffect(() => {
-  document.title = requested.value || session.value?.appName || 'GSCode'
+  document.title = tabTitle(requested.value || session.value?.appName)
 })
 
 function onMessage(event: MessageEvent) {
