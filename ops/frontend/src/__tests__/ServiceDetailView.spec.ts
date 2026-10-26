@@ -14,8 +14,11 @@ import {
   type LifecycleEvent,
   type OperationStarted,
 } from '@/api/lifecycle'
+import type * as memberApi from '@/api/member'
+import { searchMembers } from '@/api/member'
 import type * as serviceApi from '@/api/service'
 import {
+  changeOwner,
   getServiceDetail,
   getServiceErrors,
   getServiceHealth,
@@ -29,11 +32,16 @@ import {
 } from '@/api/service'
 
 vi.mock('@/api/service', () => ({
+  changeOwner: vi.fn<typeof serviceApi.changeOwner>(),
   getServiceDetail: vi.fn<typeof serviceApi.getServiceDetail>(),
   getServiceErrors: vi.fn<typeof serviceApi.getServiceErrors>(),
   getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(),
   getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(),
   getServiceUsage: vi.fn<typeof serviceApi.getServiceUsage>(),
+}))
+
+vi.mock('@/api/member', () => ({
+  searchMembers: vi.fn<typeof memberApi.searchMembers>(),
 }))
 
 vi.mock('@/api/lifecycle', () => ({
@@ -519,6 +527,133 @@ describe('ServiceDetailView 활용도 탭', () => {
     await openTab(wrapper, '활용도')
 
     expect(wrapper.text()).toContain('활용도는 관리자·승인자만 볼 수 있습니다.')
+  })
+})
+
+describe('ServiceDetailView 담당 현업자 변경', () => {
+  const CHANGEABLE: ServiceDetail = { ...DETAIL, allowedActions: ['STOP', 'CHANGE_OWNER'] }
+  const CANDIDATES = [
+    { memberId: 7, name: '박민수', employeeNo: 'A12345' },
+    { memberId: 21, name: '김철수', employeeNo: 'B54321' },
+  ]
+
+  async function searchFor(keyword: string) {
+    buttonByText('담당 현업자 변경')?.click()
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('#owner-keyword')
+    if (!input) throw new Error('검색어 입력칸이 없습니다')
+    input.value = keyword
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    buttonByText('검색')?.click()
+    await flushPromises()
+  }
+
+  function candidate(text: string) {
+    return Array.from(document.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes(text),
+    )
+  }
+
+  beforeEach(() => {
+    vi.mocked(getServiceDetail).mockResolvedValue(CHANGEABLE)
+    vi.mocked(searchMembers).mockResolvedValue(CANDIDATES)
+  })
+
+  it('할 수 있는 동작에 담당 변경이 있을 때만 버튼을 그린다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(DETAIL)
+    await mountView()
+
+    expect(buttonByText('담당 현업자 변경')).toBeUndefined()
+  })
+
+  it('검색한 회원을 고르면 담당자를 바꾸고 결과를 알린 뒤 상세와 이력을 다시 불러온다', async () => {
+    vi.mocked(changeOwner).mockResolvedValue({
+      projectId: 12,
+      owner: {
+        memberId: 21,
+        name: '김철수',
+        employeeNo: 'B54321',
+        department: null,
+        retired: false,
+      },
+    })
+    const wrapper = await mountView()
+    await searchFor('김')
+
+    expect(searchMembers).toHaveBeenCalledWith('김')
+    expect(candidate('박민수 · A12345')?.disabled).toBe(true)
+    expect(candidate('박민수 · A12345')?.textContent).toContain('지금 담당자')
+
+    candidate('김철수 · B54321')?.click()
+    await flushPromises()
+    buttonByText('변경')?.click()
+    await flushPromises()
+
+    expect(changeOwner).toHaveBeenCalledWith(12, 21)
+    expect(wrapper.text()).toContain('새 담당자: 김철수 · B54321')
+    expect(wrapper.text()).toContain('배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고')
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
+    expect(getLifecycleEvents).toHaveBeenCalledTimes(2)
+  })
+
+  it('검색어 없이 검색하면 안내하고 부르지 않는다', async () => {
+    await mountView()
+    await searchFor('  ')
+
+    expect(searchMembers).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('이름이나 사번을 입력하세요.')
+  })
+
+  it('서버가 고를 수 없는 회원이라고 하면(400) 대화상자 안에 이유를 보여준다', async () => {
+    vi.mocked(changeOwner).mockRejectedValue(
+      new ApiError(400, 'ERR-COMMON-01', '잘못된 요청입니다.', null, [
+        { field: 'ownerId', reason: '퇴사한 회원은 담당자로 정할 수 없습니다.' },
+      ]),
+    )
+    await mountView()
+    await searchFor('김')
+    candidate('김철수 · B54321')?.click()
+    await flushPromises()
+
+    buttonByText('변경')?.click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('퇴사한 회원은 담당자로 정할 수 없습니다.')
+    expect(buttonByText('변경')).toBeDefined()
+  })
+
+  it('중지됐거나 다른 작업이 시작됐으면(409) 대화상자를 닫고 화면 위쪽에 이유를 알린다', async () => {
+    vi.mocked(changeOwner).mockRejectedValue(
+      new ApiError(409, 'ERR-SVC-01', '지금 상태에서는 할 수 없는 작업입니다.'),
+    )
+    const wrapper = await mountView()
+    await searchFor('김')
+    candidate('김철수 · B54321')?.click()
+    await flushPromises()
+
+    buttonByText('변경')?.click()
+    await flushPromises()
+
+    expect(buttonByText('변경')).toBeUndefined()
+    expect(wrapper.text()).toContain('지금 상태에서는 할 수 없는 작업입니다.')
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
+  })
+
+  it('배포 플랫폼이 실패하면(502) 담당자를 그대로 두었다고 안내한다', async () => {
+    vi.mocked(changeOwner).mockRejectedValue(
+      new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류', 'trace-7'),
+    )
+    await mountView()
+    await searchFor('김')
+    candidate('김철수 · B54321')?.click()
+    await flushPromises()
+
+    buttonByText('변경')?.click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('담당자를 바꾸지 못해 그대로 두었습니다.')
+    expect(document.body.textContent).toContain('trace-7')
   })
 })
 

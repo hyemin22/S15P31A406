@@ -10,3 +10,5 @@ data:
   S3_HOST: ''
   S3_PATH_PREFIX: ''
   RESOLVER: kube-dns.kube-system.svc.cluster.local
+  # 404 안내 화면의 플랫폼 홈 링크(배포 포털, 기본 도메인). eks/bootstrap.sh의 BASE_DOMAIN과 맞춥니다.
+  GSCODE_HOME_URL: https://gscode.co.kr/

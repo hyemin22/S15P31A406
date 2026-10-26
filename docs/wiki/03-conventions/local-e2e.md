@@ -160,7 +160,7 @@ docker compose up -d --build
    ```
 
    - Harbor, Envoy Gateway, Argo CD를 Helm으로 설치합니다. 플랫폼 공용 리소스(`infra/k8s/local` → `infra/k8s/platform`)는 Argo CD Application `gscode-platform`이 플랫폼 저장소의 `PLATFORM_REPO_BRANCH`(기본 `develop`)에서 반영합니다. 손으로 바꾼 것은 몇 초 안에 되돌아갑니다.
-   - 아직 push하지 않은 매니페스트를 시험할 때는 `kubectl --context docker-desktop apply -k infra/k8s/local`로 먼저 확인합니다. Argo CD가 곧 원격 내용으로 되돌리므로, 확인한 뒤 push하고 `PLATFORM_REPO_BRANCH`를 내 브랜치로 바꿔 `bootstrap.sh`를 다시 실행합니다.
+   - 아직 push하지 않은 매니페스트를 시험할 때는 `kubectl --context docker-desktop apply --server-side --force-conflicts -k infra/k8s/local`로 먼저 확인합니다(404 안내 화면 ConfigMap이 커서 서버 측 적용이 필요합니다). Argo CD가 곧 원격 내용으로 되돌리므로, 확인한 뒤 push하고 `PLATFORM_REPO_BRANCH`를 내 브랜치로 바꿔 `bootstrap.sh`를 다시 실행합니다.
    - Harbor에 사용자 앱 프로젝트 `apps`(공개)와 Push용 로봇 계정을 만들고, 로봇 계정 이름과 비밀값을 `.env`의 `HARBOR_ROBOT_NAME`, `HARBOR_ROBOT_SECRET`에 넣습니다. 비밀값을 지우고 다시 실행하면 계정을 새로 만듭니다.
    - 노드의 containerd가 Harbor 주소(`host.docker.internal:18084`)만은 Harbor에서 직접 받도록 설정합니다. Docker Desktop의 Kubernetes 노드는 이미지를 내장 미러(`registry-mirror:1273`)로 받는데, 이 미러는 Docker 엔진에 이미 있는 이미지만 줍니다. 그래서 Harbor에만 있는 이미지는 이 설정이 없으면 `ImagePullBackOff`가 됩니다. 확인 과정과 원리는 [로컬 Kubernetes와 Harbor 연결](local-k8s-harbor.md)에 있습니다.
    - `.env`에 `DEPLOY_REPO_*`가 있으면 Argo CD에 저장소 인증 정보를 넣고, 내 브랜치의 `argocd/` 차트를 가리키는 루트 Application(`gscode-bootstrap`)을 만듭니다. 로컬 도메인(`gscode.localhost`)과 짧은 재조회 간격(30초)은 이때 넣습니다. 값이 없으면 이 단계를 건너뜁니다.
@@ -181,7 +181,7 @@ docker compose up -d --build
 | `curl -s -o /dev/null -w '%{http_code}' http://localhost:18084/api/v2.0/ping` | 200 |
 | `curl -s -o /dev/null -w '%{http_code}' http://localhost:18085/healthz` | 200 |
 | `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
-| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소) |
+| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소). 브라우저로 열면 GSCode 404 안내 화면(플랫폼 소개, 「이전 페이지로」, 「플랫폼 홈으로」 `https://localhost:5173/`)이 보임. 배포 전 앱의 공개·확인용 주소도 같음 |
 | `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
 
 ### 실제 파이프라인으로 개발 배포부터 승격까지

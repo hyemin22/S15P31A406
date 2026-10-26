@@ -143,7 +143,8 @@ fi
 
 # --- 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이) ---------------------------------
 # Argo CD가 플랫폼 저장소의 infra/k8s/local을 반영합니다(운영 EKS와 같은 방식). Argo CD는 원격 브랜치만 보므로,
-# 아직 push하지 않은 매니페스트를 시험할 때는 kubectl apply -k infra/k8s/local로 먼저 확인합니다(Argo CD가 다음 동기화에서 원격 내용으로 되돌림).
+# 아직 push하지 않은 매니페스트를 시험할 때는 kubectl apply --server-side -k infra/k8s/local로 먼저 확인합니다(Argo CD가 다음 동기화에서 원격 내용으로 되돌림).
+# 404 안내 화면 ConfigMap이 클라이언트 적용의 어노테이션 한도(256KiB)보다 커서 서버 측 적용을 씁니다.
 # 저장소 읽기는 전용 Deploy Token(PLATFORM_REPO_READ_*)이 있으면 그것을, 없으면 GITLAB_TOKEN을 씁니다.
 PLATFORM_REPO_URL=$(env_value PLATFORM_REPO_URL); PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
 PLATFORM_REPO_BRANCH=$(env_value PLATFORM_REPO_BRANCH); PLATFORM_REPO_BRANCH=${PLATFORM_REPO_BRANCH:-develop}
@@ -195,7 +196,7 @@ EOF
 else
   # GitLab 토큰이 없으면 Argo CD가 저장소를 읽을 수 없으므로 직접 적용합니다.
   log "Gateway와 정적 게이트웨이 적용 (GitLab 토큰이 없어 직접 적용)"
-  $K apply -k "$DIR" >/dev/null
+  $K apply --server-side --force-conflicts -k "$DIR" >/dev/null
 fi
 $K -n gscode-gateway rollout status deploy/static-gateway --timeout=120s >/dev/null
 $K -n gscode-gateway wait gateway/gscode --for=condition=Programmed --timeout=120s >/dev/null

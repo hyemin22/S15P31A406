@@ -18,12 +18,14 @@ import type {
   UsageRange,
 } from '@/api/service'
 import {
+  changeOwner,
   getServiceDetail,
   getServiceErrors,
   getServiceHealth,
   getServiceMetrics,
   getServiceUsage,
 } from '@/api/service'
+import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { ApiError, errorMessage } from '@/api/client'
 import {
   archiveService,
@@ -53,6 +55,16 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
@@ -409,6 +421,90 @@ async function submitAction(action: LifecycleAction) {
   }
 }
 
+// 담당 현업자 변경(OPS-12, 기능 명세서 9.1.8). 후보는 회원 검색(OPS-13)으로 찾고, 퇴사자는 검색에서 빠집니다.
+const ownerDialogOpen = ref(false)
+const ownerKeyword = ref('')
+const ownerCandidates = ref<MemberSearchItem[] | null>(null)
+const ownerSearching = ref(false)
+const ownerSearchError = ref<string | null>(null)
+const selectedOwnerId = ref<number | null>(null)
+const ownerError = ref<string | null>(null)
+const ownerSubmitting = ref(false)
+
+const canChangeOwner = computed(
+  () => service.value?.allowedActions.includes('CHANGE_OWNER') ?? false,
+)
+
+function setOwnerDialog(open: boolean) {
+  // 요청 중에는 닫지 않습니다(다른 작업 대화상자와 같은 이유).
+  if (!open && ownerSubmitting.value) return
+  ownerDialogOpen.value = open
+  if (open) {
+    ownerKeyword.value = ''
+    ownerCandidates.value = null
+    ownerSearchError.value = null
+    selectedOwnerId.value = null
+    ownerError.value = null
+  }
+}
+
+async function searchOwners() {
+  const keyword = ownerKeyword.value.trim()
+  if (!keyword) {
+    ownerSearchError.value = '이름이나 사번을 입력하세요.'
+    return
+  }
+  ownerSearching.value = true
+  ownerSearchError.value = null
+  try {
+    ownerCandidates.value = await searchMembers(keyword)
+    selectedOwnerId.value = null
+  } catch (error) {
+    ownerCandidates.value = null
+    ownerSearchError.value = errorMessage(error)
+  } finally {
+    ownerSearching.value = false
+  }
+}
+
+async function submitOwner() {
+  const ownerId = selectedOwnerId.value
+  if (ownerId === null) return
+  ownerSubmitting.value = true
+  ownerError.value = null
+  notice.value = null
+  try {
+    const result = await changeOwner(props.projectId, ownerId)
+    ownerDialogOpen.value = false
+    // 배포 플랫폼 내부 API(S15P31A406-237) 전에는 PROJ-06이 가짜라 상세의 담당자가 그대로이므로 함께 알립니다. 연동되면 뒷문장을 지웁니다.
+    notice.value = {
+      text:
+        `담당 현업자를 바꿨습니다. 새 담당자: ${result.owner.name} · ${result.owner.employeeNo}. ` +
+        '배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고, 처리 이력과 알림만 남습니다.',
+      failed: false,
+    }
+    await Promise.all([history.reload(), load()])
+  } catch (error) {
+    const field =
+      error instanceof ApiError ? error.fields.find((f) => f.field === 'ownerId') : undefined
+    if (field) {
+      ownerError.value = field.reason
+    } else if (error instanceof ApiError && error.status === 409) {
+      // 409: 중지됐거나 다른 작업이 시작됐으므로 다시 불러옵니다. 버튼이 사라질 수 있어 안내를 화면 위쪽에 둡니다.
+      ownerDialogOpen.value = false
+      notice.value = { text: errorMessage(error, '서비스를 찾을 수 없습니다.'), failed: true }
+      await Promise.all([history.reload(), load()])
+    } else if (error instanceof ApiError && error.status === 502) {
+      // 502: 배포 플랫폼이 담당자를 바꾸지 못했고, 운영 관리도 기록·알림을 남기지 않았습니다(API 명세서 OPS-12).
+      ownerError.value = `담당자를 바꾸지 못해 그대로 두었습니다. ${errorMessage(error)}`
+    } else {
+      ownerError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+    }
+  } finally {
+    ownerSubmitting.value = false
+  }
+}
+
 // 리소스·오류 탭(OPS-03·04)은 같은 환경과 기간을 고릅니다.
 const RANGES: MetricsRange[] = ['1h', '24h', '7d']
 const RANGE_LABEL: Record<MetricsRange, string> = { '1h': '1시간', '24h': '24시간', '7d': '7일' }
@@ -705,6 +801,92 @@ watch(
       </template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-2">
+          <Dialog v-if="canChangeOwner" :open="ownerDialogOpen" @update:open="setOwnerDialog">
+            <DialogTrigger as-child>
+              <Button
+                variant="secondary"
+                size="lg"
+                :disabled="
+                  history.inProgress.value || submitting || service.currentOperation !== null
+                "
+              >
+                담당 현업자 변경
+              </Button>
+            </DialogTrigger>
+            <DialogContent class="sm:max-w-[500px]">
+              <DialogHeader>
+                <DialogTitle class="text-lg font-bold">담당 현업자 변경</DialogTitle>
+                <DialogDescription>
+                  {{ service.name }}의 담당 현업자를 바꿉니다. 이전·새 담당자에게 알림이 갑니다.
+                  지금 담당자: {{ service.owner.name }} · {{ service.owner.employeeNo }}
+                </DialogDescription>
+              </DialogHeader>
+              <form class="flex gap-2" @submit.prevent="searchOwners">
+                <Input
+                  id="owner-keyword"
+                  v-model="ownerKeyword"
+                  aria-label="새 담당자 검색어"
+                  placeholder="이름 또는 사번"
+                />
+                <Button type="submit" variant="secondary" :disabled="ownerSearching">
+                  {{ ownerSearching ? '찾는 중…' : '검색' }}
+                </Button>
+              </form>
+              <p v-if="ownerSearchError" class="text-caption text-danger" role="alert">
+                {{ ownerSearchError }}
+              </p>
+              <p
+                v-else-if="ownerCandidates && ownerCandidates.length === 0"
+                class="text-caption text-muted-foreground"
+              >
+                찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
+              </p>
+              <ul
+                v-else-if="ownerCandidates"
+                class="flex max-h-64 flex-col gap-1.5 overflow-y-auto"
+                aria-label="새 담당자 후보"
+              >
+                <li v-for="member in ownerCandidates" :key="member.memberId">
+                  <Button
+                    variant="outline"
+                    :disabled="member.memberId === service.owner.memberId"
+                    :aria-pressed="selectedOwnerId === member.memberId"
+                    :class="
+                      cn(
+                        'h-auto w-full justify-between py-2',
+                        selectedOwnerId === member.memberId && 'ring-2 ring-brand',
+                      )
+                    "
+                    @click="selectedOwnerId = member.memberId"
+                  >
+                    <span>{{ member.name }} · {{ member.employeeNo }}</span>
+                    <span
+                      v-if="member.memberId === service.owner.memberId"
+                      class="text-caption text-muted-foreground"
+                    >
+                      지금 담당자
+                    </span>
+                  </Button>
+                </li>
+              </ul>
+              <p v-if="ownerError" class="text-danger" role="alert">{{ ownerError }}</p>
+              <DialogFooter>
+                <Button
+                  variant="secondary"
+                  :disabled="ownerSubmitting"
+                  @click="setOwnerDialog(false)"
+                >
+                  취소
+                </Button>
+                <Button
+                  :disabled="ownerSubmitting || selectedOwnerId === null"
+                  @click="submitOwner"
+                >
+                  {{ ownerSubmitting ? '요청 중…' : '변경' }}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           <AlertDialog
             v-for="action in visibleActions"
             :key="action"
