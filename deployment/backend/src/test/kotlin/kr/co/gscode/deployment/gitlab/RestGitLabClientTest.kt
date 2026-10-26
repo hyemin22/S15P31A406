@@ -189,6 +189,29 @@ class RestGitLabClientTest {
     }
 
     @Test
+    fun `그룹에서 요청한 권한보다 높은 권한을 물려받아 거부되면 성공으로 본다`() {
+        server
+            .expect(requestTo("$API/projects/gscode%2Ffuel-price-1/invitations"))
+            .andRespond(
+                created(
+                    """
+                    {"status": "error", "message": {"owner@example.com":
+                      "Access level should be greater than or equal to Owner inherited membership from group gscode"}}
+                    """.trimIndent(),
+                ),
+            )
+        server
+            .expect(requestTo("$API/projects/gscode%2Ffuel-price-1/invitations"))
+            .andRespond(created("""{"status": "error", "message": {"owner@example.com": "Access level is not included in the list"}}"""))
+
+        client.inviteMember("gscode/fuel-price-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("gscode/fuel-price-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
     fun `기본 브랜치 보호를 지운 뒤 Developer도 push·merge하고 force push는 막도록 다시 만든다`() {
         server
             .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches/main"))
