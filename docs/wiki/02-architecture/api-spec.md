@@ -191,6 +191,15 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
 - 최근 개발 배포 결과는 DB에 없고 Jenkins에서 읽어야 해서 PROJ-08에 넣지 않았습니다. 배포 결과는 DEP-06에서 봅니다.
 
+#### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
+
+- **PROJ-11**은 배포 포털 「앱 관리」(ADM-05)의 목록입니다. PROJ-01은 승인 대기 단계, 담당 현업자 이름 검색, 최근 변경순 정렬이 없고 MCP로 현업자에게도 열려 있어 바꾸지 않고, 관리자 경로에 따로 둡니다.
+- 담당 현업자와 상관없이 폐기되지 않은 앱을 모두 봅니다. 폐기(`DISPOSED`)된 앱은 상세·수정·삭제를 할 수 없어(ERR-PROJ-01) 보여 주지 않습니다.
+- `keyword`는 이름·도메인·담당 현업자 이름에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `stage`는 PROJ-08과 같은 진행 단계(`DEVELOPING`, `PENDING_REVIEW`, `OPERATING`, `STOPPED`) 하나, `category`는 하나입니다. 승인 대기 요청은 앱마다 하나뿐이고 가장 최근 요청이므로, 승인 대기 요청이 있는지로 단계를 거릅니다.
+- `sort`는 `UPDATED`(기본, 최근 변경순)와 `NAME`(이름순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
+- 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
+- 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). 관리 동작은 새로 두지 않고 앱 상세에서 PROJ-05·09·10을 그대로 씁니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태)을 조회한다. |
@@ -203,6 +212,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | `get_my_dashboard` | 내 프로젝트의 진행 단계(개발/승인 대기/운영/중지)별 개수와 앱마다 저장소 연결·개발 배포 여부, 최근 공개 요청을 조회한다. |
 | PROJ-09 | 프로젝트 삭제 | DELETE | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 |  | 개발·운영 pod와 주소(배포 정의 저장소의 앱 디렉터리), 정적 앱 파일(정적 앱 버킷의 `<도메인>-<프로젝트 ID>/`), GitLab 저장소를 지우고 앱을 폐기(`DISPOSED`)한다(204, [ADR 0017](adr/0017-platform-deletes-static-files-with-aws-sdk.md)). 폐기한 앱은 목록·상세·배포 요청·웹훅에서 없는 앱(ERR-PROJ-01)으로 보고, 이름·도메인은 다시 쓸 수 있다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409). 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 앱은 그대로이므로 다시 요청하면 남은 것부터 지운다. 저장소를 남기려면 이관(PROJ-10)한다. Namespace·이미지·앱 데이터는 지우지 않는다(폐기 자원 정리 S15P31A406-123). 실행 자원 제거(저장소 제외)는 ops 보관 절차가 요청할 `DELETE /internal/projects/{projectId}/resources`와 같은 서비스(`AppResourceService`)이며, 내부 API는 호출자 인증이 정해진 뒤 연다. |
 | PROJ-10 | 프로젝트 이관 | POST | `/api/v1/projects/{projectId}/transfer` | 소유자, 관리자 | 선택 |  | GitLab 저장소만 그대로 두고 새 프로젝트로 옮긴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). body는 PROJ-04와 같고 `dataSourceIds`는 받지 않는다(`name`, `domain`, `type`, `category`, `description`, `templateId`). 템플릿은 새 프로젝트의 배포 방식이다. 이전 프로젝트를 폐기해 이름·도메인을 비운 뒤 겹치는지 확인하므로 이전 이름·도메인을 그대로 쓸 수 있다. 담당 현업자는 그대로이고, 저장소 경로는 바꾸지 않고 이름만 새 도메인으로 바꾼다. 이전 프로젝트의 개발·운영 pod와 정적 앱 파일을 지운다. 201과 `Location`, 새 프로젝트의 PROJ-02 본문으로 응답한다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07, 저장소가 없으면 ERR-REPO-03, 중간에 실패하면 ERR-COMMON-07이고 DB는 되돌린다. |
+| PROJ-11 | 전체 앱 목록(관리자) | GET | `/api/v1/admin/projects?keyword={}&stage={}&category={}&sort={}&page={}&size={}` | 관리자 | 선택 | | 담당 현업자와 상관없이 폐기되지 않은 앱을 진행 단계·분류로 거르고 이름·도메인·담당 현업자 이름으로 찾는다. 최근 변경순(기본)·이름순. 배포 포털 앱 관리(ADM-05)의 목록이다. |
 
 ### 데이터 소스
 

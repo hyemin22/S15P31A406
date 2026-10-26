@@ -9,7 +9,7 @@ vi.mock('@/auth/runtime', () => ({
   }),
 }))
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
@@ -373,6 +373,34 @@ describe('AppDetailView', () => {
     const visitorCrumb = visitor.find('nav[aria-label="위치"] a')
     expect(visitorCrumb.text()).toBe('앱 스토어')
     expect(visitorCrumb.attributes('href')).toBe('/apps')
+  })
+
+  describe('앱 관리 목록에서 들어오면', () => {
+    beforeEach(() => window.history.replaceState({ from: 'admin-apps' }, ''))
+    afterEach(() => window.history.replaceState(null, ''))
+
+    it('관리자에게 위치 표시 첫 항목을 앱 관리로 두고, 지우면 앱 관리로 돌아간다', async () => {
+      sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
+      const replace = vi.spyOn(router, 'replace')
+      const wrapper = await mountView(fetchFor(undefined, new Response(null, { status: 204 })))
+      const crumb = wrapper.find('nav[aria-label="위치"] a')
+      expect(crumb.text()).toBe('앱 관리')
+      expect(crumb.attributes('href')).toBe('/admin/apps')
+      expect(editButton(wrapper)).toBeDefined()
+
+      await openDeleteDialog(wrapper)
+      await setDialogValue('#delete-confirmation', 'sales-dashboard')
+      dialogInput<HTMLFormElement>('#project-delete-form').dispatchEvent(new Event('submit'))
+      await flushPromises()
+      expect(replace).toHaveBeenCalledWith({ name: 'admin-apps' })
+      replace.mockRestore()
+    })
+
+    it('관리자가 아니면 앱 관리로 두지 않는다', async () => {
+      sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+      const wrapper = await mountView(fetchFor())
+      expect(wrapper.find('nav[aria-label="위치"] a').text()).toBe('앱 스토어')
+    })
   })
 
   it('정보에 공개 범위를 두지 않고, 분류를 배지로 보여 준다', async () => {

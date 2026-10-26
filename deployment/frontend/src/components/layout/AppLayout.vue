@@ -6,6 +6,7 @@ import {
   ClipboardCheckIcon,
   DatabaseIcon,
   LayoutDashboardIcon,
+  LayoutGridIcon,
   StoreIcon,
   UsersRound,
   LogOut,
@@ -15,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
 import { roleLabels, type UserRole } from '@/api/users'
-import { APP_OWNER_VIEW_KEY } from './appOwnerView'
+import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 
 interface NavItem {
   label: string
@@ -27,6 +28,8 @@ interface NavItem {
   ownerRouteNames?: string[]
   /** 보는 사람이 그 앱의 제작자가 아닐 때만 이 메뉴로 표시할 라우트 이름 */
   visitorRouteNames?: string[]
+  /** 관리자가 앱 관리 목록에서 들어왔을 때만 이 메뉴로 표시할 라우트 이름 */
+  adminRouteNames?: string[]
   roles: string[]
 }
 
@@ -93,6 +96,14 @@ const NAV_GROUPS: NavGroup[] = [
         roles: ALL_ROLES,
       },
       {
+        label: '앱 관리',
+        to: '/admin/apps',
+        icon: LayoutGridIcon,
+        routeNames: ['admin-apps'],
+        adminRouteNames: ['app-detail'],
+        roles: ['ADMIN'],
+      },
+      {
         label: '사용자 · 역할',
         to: '/admin/users',
         icon: UsersRound,
@@ -122,10 +133,10 @@ const navigation = computed(() =>
     ),
   })).filter((group) => group.items.length > 0),
 )
-/** 앱 상세가 알려 주는 제작자 여부. 앱 상세는 판정 전에 어느 메뉴도 표시하지 않아 잘못 표시했다가 바뀌지 않게 합니다. */
-const appOwner = ref<boolean | null>(null)
-provide(APP_OWNER_VIEW_KEY, (owner) => {
-  appOwner.value = owner
+/** 앱 상세가 알려 주는 보는 사람의 자리. 앱 상세는 판정 전에 어느 메뉴도 표시하지 않아 잘못 표시했다가 바뀌지 않게 합니다. */
+const appViewer = ref<AppDetailViewer | null>(null)
+provide(APP_OWNER_VIEW_KEY, (viewer) => {
+  appViewer.value = viewer
 })
 const roleName = computed(() =>
   info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
@@ -137,9 +148,14 @@ async function logout() {
 
 function isActive(item: NavItem): boolean {
   if (typeof route.name !== 'string') return false
-  const ownerNames =
-    appOwner.value === null ? [] : appOwner.value ? item.ownerRouteNames : item.visitorRouteNames
-  return item.routeNames.includes(route.name) || (ownerNames ?? []).includes(route.name)
+  const viewerNames = appViewer.value
+    ? {
+        owner: item.ownerRouteNames,
+        visitor: item.visitorRouteNames,
+        admin: item.adminRouteNames,
+      }[appViewer.value]
+    : undefined
+  return item.routeNames.includes(route.name) || (viewerNames ?? []).includes(route.name)
 }
 </script>
 
