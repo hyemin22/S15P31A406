@@ -1,6 +1,7 @@
 # tests
 
 가드레일 자체의 테스트입니다. 검사 코드(`checks/`)와 플러그인 매니페스트처럼 가드레일이 제공하는 것을 검증합니다.
+아래 Python 테스트는 `development-guardrail/`이 바뀐 MR과 `develop`에서 플랫폼 CI(`.gitlab-ci.yml`의 `guardrail-tests`)가 돌립니다.
 
 | 폴더 | 내용 |
 | --- | --- |
