@@ -134,13 +134,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### `data_source` (데이터 소스)
 
-데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 NOT NULL과 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
+데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(앱이 공용 DB에 자기 테이블을 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data_source_id` | BIGINT | ✔ | IDENTITY | 데이터 소스 ID (PK) |
 | `target` | `data_source_target` | ✔ | | 데이터 소스 종류 |
-| `key` | VARCHAR(255) | | | 테이블명/버킷 |
+| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 테이블이면 `NULL` |
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |

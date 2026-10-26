@@ -23,6 +23,14 @@ interface DataSourceRepository : JpaRepository<DataSource, Long> {
         id: Long,
     ): Boolean
 
+    /** 테이블명·버킷이 없는 데이터 소스가 있는지 봅니다. 수정할 때는 자기 자신을 뺍니다. */
+    fun existsByTargetAndKeyIsNull(target: DataSourceTarget): Boolean
+
+    fun existsByTargetAndKeyIsNullAndIdNot(
+        target: DataSourceTarget,
+        id: Long,
+    ): Boolean
+
     /** 앱이나 공개 요청(끝난 요청 포함)이 이 데이터 소스를 쓰고 있는지 봅니다. 쓰고 있으면 외래 키 때문에 지울 수도 없습니다. */
     @Query(
         value = """
@@ -35,7 +43,7 @@ interface DataSourceRepository : JpaRepository<DataSource, Long> {
 
     /**
      * 등록·수정을 하나씩 처리하도록 트랜잭션 advisory lock을 겁니다. 중복 확인을 DB 제약 없이 하므로,
-     * 두 관리자가 같은 테이블명을 동시에 등록해도 뒤의 요청은 앞의 요청이 끝난 뒤에 중복을 확인합니다.
+     * 두 관리자가 같은 테이블명(또는 테이블명 없는 앱 전용 테이블)을 동시에 등록해도 뒤의 요청은 앞의 요청이 끝난 뒤에 중복을 확인합니다.
      */
     @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(1490149)", nativeQuery = true)
     fun lockForKeyCheck(): Int

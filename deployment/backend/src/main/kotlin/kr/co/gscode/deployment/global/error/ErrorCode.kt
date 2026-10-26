@@ -47,6 +47,11 @@ enum class ErrorCode(
     DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),
     DATA_SOURCE_KEY_DUPLICATED(HttpStatus.CONFLICT, "ERR-DS-02", "같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다."),
     DATA_SOURCE_IN_USE(HttpStatus.CONFLICT, "ERR-DS-03", "사용 중인 데이터 소스는 삭제할 수 없습니다."),
+    PRIVATE_APP_TABLE_DATA_SOURCE_DUPLICATED(
+        HttpStatus.CONFLICT,
+        "ERR-DS-04",
+        "앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
+    ),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 

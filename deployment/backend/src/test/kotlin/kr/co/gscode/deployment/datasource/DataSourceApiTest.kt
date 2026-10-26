@@ -105,6 +105,65 @@ class DataSourceApiTest(
     }
 
     @Test
+    fun `공용 PostgreSQL에서 앱 전용 테이블 권한만 주면 테이블명 없이 등록하고 null로 저장한다`() {
+        create(body(target = "SHARED_RDBMS", key = "  ", permissions = PRIVATE_APP_TABLE, displayName = "앱 전용 테이블")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.key") { value(null) }
+            jsonPath("$.data.permissions.length()") { value(1) }
+        }
+        create(body(target = "SHARED_RDBMS", key = null, permissions = PRIVATE_APP_TABLE, displayName = "다른 이름")).andExpect {
+            error(409, "ERR-DS-04")
+            jsonPath("$.error.message") { value("앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.") }
+        }
+        // 테이블명을 적은 앱 전용 테이블은 따로 둘 수 있습니다.
+        create(body(target = "SHARED_RDBMS", key = "app_data.orders", permissions = PRIVATE_APP_TABLE)).andExpect {
+            status { isCreated() }
+        }
+
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM data_source WHERE key IS NULL", Int::class.java))
+        list(developerId).andExpect {
+            jsonPath("$.data[?(@.displayName == '앱 전용 테이블')].key") { value(null) }
+        }
+    }
+
+    @Test
+    fun `테이블명 없는 앱 전용 테이블로 고칠 수 있고 이미 있으면 ERR-DS-04다`() {
+        val sharedId = createAndGetId(body(target = "SHARED_RDBMS", key = "app_data.orders", permissions = PRIVATE_APP_TABLE))
+        val otherId = createAndGetId(body(target = "SHARED_RDBMS", key = "app_data.items", permissions = PRIVATE_APP_TABLE))
+
+        update(sharedId, body(target = "SHARED_RDBMS", key = null, permissions = PRIVATE_APP_TABLE)).andExpect {
+            status { isOk() }
+            jsonPath("$.data.key") { value(null) }
+        }
+        // 자기 자신과는 겹친다고 보지 않습니다.
+        update(sharedId, body(target = "SHARED_RDBMS", key = "", permissions = PRIVATE_APP_TABLE, displayName = "바꾼 이름"))
+            .andExpect { status { isOk() } }
+        update(otherId, body(target = "SHARED_RDBMS", key = null, permissions = PRIVATE_APP_TABLE)).andExpect { error(409, "ERR-DS-04") }
+    }
+
+    @Test
+    fun `기존 테이블을 다루는 권한이 있거나 다른 종류면 테이블명·버킷이 없을 때 400이다`() {
+        listOf(
+            body(target = "SHARED_RDBMS", key = null, permissions = """["READ"]"""),
+            body(target = "SHARED_RDBMS", key = " ", permissions = """["READ", "PRIVATE_APP_TABLE"]"""),
+            body(target = "ATHENA_TABLE", key = null, permissions = PRIVATE_APP_TABLE),
+            body(target = "OBJECT_STORAGE", key = "", permissions = """["READ"]"""),
+        ).forEach { content ->
+            create(content).andExpect {
+                error(400, "ERR-COMMON-01")
+                jsonPath("$.error.fields[0].field") { value("key") }
+                jsonPath("$.error.fields[0].reason") { value("필수 값입니다.") }
+            }
+        }
+        val dataSourceId = createAndGetId(body())
+        update(dataSourceId, body(key = null)).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("key") }
+        }
+        assertEquals(1, count("data_source"))
+    }
+
+    @Test
     fun `세부 권한이 비었거나 필수 값이 없으면 400과 문제가 된 필드를 담는다`() {
         create(body(permissions = "[]")).andExpect {
             error(400, "ERR-COMMON-01")
@@ -268,14 +327,14 @@ class DataSourceApiTest(
 
     private fun body(
         target: String = "ATHENA_TABLE",
-        key: String = "sales.daily_sales",
+        key: String? = "sales.daily_sales",
         permissions: String = """["READ"]""",
         displayName: String = "일별 판매 실적",
         description: String? = null,
     ) = """
         {
           "target": "$target",
-          "key": "$key",
+          "key": ${key?.let { "\"$it\"" } ?: "null"},
           "permissions": $permissions,
           "displayName": "$displayName",
           "description": ${description?.let { "\"$it\"" } ?: "null"}
@@ -304,4 +363,8 @@ class DataSourceApiTest(
         )
 
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+
+    private companion object {
+        const val PRIVATE_APP_TABLE = """["PRIVATE_APP_TABLE"]"""
+    }
 }
