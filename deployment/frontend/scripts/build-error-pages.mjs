@@ -92,8 +92,14 @@ function embedFonts(text) {
   return '/* npm Pretendard — ' + license.replaceAll('*/', '* /') + ' */\n' + css.trimEnd() + '\n'
 }
 const css = embedFonts(pages.map((page) => page.body).join(''))
+// 앱과 같은 파비콘(public/favicon.svg, 원본은 docs/assets/brand)을 data: 주소로 넣습니다. CSP는 img-src data:만 더 허용합니다.
+const favicon =
+  'data:image/svg+xml;base64,' +
+  (await readFile(new URL('../public/favicon.svg', import.meta.url))).toString('base64')
 const html = (page, script = '') =>
-  '<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' +
+  '<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="' +
+  favicon +
+  '" type="image/svg+xml"><title>' +
   page.status +
   ' · ' +
   page.title +
