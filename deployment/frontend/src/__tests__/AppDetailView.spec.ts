@@ -319,7 +319,7 @@ describe('AppDetailView', () => {
     expect(wrapper.find('a[href="/projects/3/publish"]').exists()).toBe(false)
   })
 
-  it('확인용 배포를 마쳤고 공개 전이면 제목 옆에 전체 공개 요청 버튼을 둔다', async () => {
+  it('확인용 배포를 마쳤고 공개 전이면 제목 옆에 전체 공개 요청 버튼을 두고, 내 앱 관리에서 다시 배포한다', async () => {
     const wrapper = await mountProject({ status: 'DEVELOPING', deployImageName: null })
 
     const header = headerActions(wrapper)
@@ -327,10 +327,17 @@ describe('AppDetailView', () => {
       '전체 공개 요청하기',
     )
     expect(header.querySelector('a[href="/projects/3/dev-deploy"]')).toBeNull()
-    expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe(
-      '대시보드 화면을 플랫폼에서 확인하기',
-    )
+    expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
+    expect(wrapper.text()).not.toContain('화면을 플랫폼에서 확인하기')
     expect(wrapper.text()).not.toContain('비공개 전환하기')
+  })
+
+  it('공개된 앱의 내 앱 관리에서도 확인용 배포 버튼을 다시 배포로 부른다', async () => {
+    const wrapper = await mountView(fetchFor())
+
+    expect(wrapper.findAll('a[href="/projects/3/dev-deploy"]').map((link) => link.text())).toEqual([
+      '다시 배포',
+    ])
   })
 
   it('담당자가 아니면 공개 전 앱에 누를 수 없는 안내만 둔다', async () => {
