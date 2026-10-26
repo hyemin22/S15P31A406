@@ -26,7 +26,10 @@ class DataSourceService(
     /** DS-01 데이터 소스 목록. 종류, 표시명 순입니다. */
     fun list(): List<DataSourceResponse> = dataSourceRepository.findAllForList().map(DataSourceResponse::of)
 
-    /** DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02입니다. */
+    /**
+     * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02입니다.
+     * 테이블명 없는 공용 PostgreSQL(앱 전용 테이블)은 뜻이 모두 같아서 하나만 두고, 또 등록하면 ERR-DS-04입니다.
+     */
     @Transactional
     fun create(
         memberId: Long,
@@ -35,9 +38,7 @@ class DataSourceService(
         checkAdmin(memberId)
         val values = Values.of(request)
         dataSourceRepository.lockForKeyCheck()
-        if (dataSourceRepository.existsByTargetAndKeyIgnoreCase(values.target, values.key)) {
-            throw BusinessException(ErrorCode.DATA_SOURCE_KEY_DUPLICATED)
-        }
+        checkDuplicated(values, exceptId = null)
 
         val saved =
             dataSourceRepository.save(
@@ -48,7 +49,7 @@ class DataSourceService(
 
     /**
      * DS-03 데이터 소스 수정. 모든 값을 새로 받은 값으로 바꿉니다.
-     * 앱이 쓰고 있는 데이터 소스도 고칠 수 있습니다.
+     * 앱이 쓰고 있는 데이터 소스도 고칠 수 있습니다. 중복 확인은 등록과 같습니다(ERR-DS-02·04).
      */
     @Transactional
     fun update(
@@ -60,9 +61,7 @@ class DataSourceService(
         val values = Values.of(request)
         val dataSource = findDataSource(dataSourceId)
         dataSourceRepository.lockForKeyCheck()
-        if (dataSourceRepository.existsByTargetAndKeyIgnoreCaseAndIdNot(values.target, values.key, dataSourceId)) {
-            throw BusinessException(ErrorCode.DATA_SOURCE_KEY_DUPLICATED)
-        }
+        checkDuplicated(values, exceptId = dataSourceId)
 
         dataSource.update(values.target, values.key, values.permissions, values.displayName, values.description)
         return DataSourceResponse.of(dataSource)
@@ -89,6 +88,31 @@ class DataSourceService(
         }
     }
 
+    /** 같은 종류에 겹치는 데이터 소스가 있으면 거부합니다. 수정이면 [exceptId]로 자기 자신을 뺍니다. */
+    private fun checkDuplicated(
+        values: Values,
+        exceptId: Long?,
+    ) {
+        val key = values.key
+        if (key == null) {
+            val exists =
+                if (exceptId == null) {
+                    dataSourceRepository.existsByTargetAndKeyIsNull(values.target)
+                } else {
+                    dataSourceRepository.existsByTargetAndKeyIsNullAndIdNot(values.target, exceptId)
+                }
+            if (exists) throw BusinessException(ErrorCode.PRIVATE_APP_TABLE_DATA_SOURCE_DUPLICATED)
+        } else {
+            val exists =
+                if (exceptId == null) {
+                    dataSourceRepository.existsByTargetAndKeyIgnoreCase(values.target, key)
+                } else {
+                    dataSourceRepository.existsByTargetAndKeyIgnoreCaseAndIdNot(values.target, key, exceptId)
+                }
+            if (exists) throw BusinessException(ErrorCode.DATA_SOURCE_KEY_DUPLICATED)
+        }
+    }
+
     private fun checkAdmin(memberId: Long) {
         val member =
             memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
@@ -99,10 +123,10 @@ class DataSourceService(
     private fun findDataSource(dataSourceId: Long): DataSource =
         dataSourceRepository.findByIdOrNull(dataSourceId) ?: throw BusinessException(ErrorCode.DATA_SOURCE_NOT_REGISTERED)
 
-    /** 요청 값을 다듬은 결과입니다. 앞뒤 공백을 지우고, 빈 설명은 null로, 세부 권한은 중복 없이 정렬해 둡니다. */
+    /** 요청 값을 다듬은 결과입니다. 앞뒤 공백을 지우고, 빈 테이블명·설명은 null로, 세부 권한은 중복 없이 정렬해 둡니다. */
     private data class Values(
         val target: DataSourceTarget,
-        val key: String,
+        val key: String?,
         val permissions: List<DataSourcePermission>,
         val displayName: String,
         val description: String?,
@@ -118,7 +142,7 @@ class DataSourceService(
                 }
                 return Values(
                     target = checkNotNull(request.target),
-                    key = checkNotNull(request.key).trim(),
+                    key = request.key?.trim()?.ifEmpty { null },
                     permissions = permissions.filterNotNull().distinct().sorted(),
                     displayName = checkNotNull(request.displayName).trim(),
                     description = request.description?.trim()?.ifEmpty { null },
