@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ClockIcon, ExternalLinkIcon } from '@lucide/vue'
+import { CheckIcon, CopyIcon, ExternalLinkIcon, SearchIcon } from '@lucide/vue'
 import type { DataSource } from '@/api/dataSource'
 import { listDataSources } from '@/api/dataSource'
 import type { ProjectDetail } from '@/api/project'
-import { getProject } from '@/api/project'
-import { imageVersion, requestRelease } from '@/api/publishRequest'
+import { appKindLabel, getProject } from '@/api/project'
+import {
+  commitBullets,
+  imageVersion,
+  listReleaseCommits,
+  requestRelease,
+} from '@/api/publishRequest'
 import { ApiError } from '@/api/http'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -34,6 +40,11 @@ const dataSources = ref<DataSource[]>([])
 const notFound = ref(false)
 const loadError = ref('')
 const changeLog = ref('')
+/** 커밋 제목으로 채운 변경 내역. 사용자가 고치지 않았을 때만 다시 채웁니다. */
+const prefilledChangeLog = ref('')
+const changeLogNotice = ref('')
+const promptCopied = ref(false)
+const dataSourceQuery = ref('')
 const dataSourceIds = ref<number[]>([])
 const submitting = ref(false)
 const changeLogInvalid = ref(false)
@@ -41,6 +52,13 @@ const errorMessage = ref('')
 
 /** 이미 공개한 앱이면 업데이트입니다. 업데이트도 처음 공개와 같이 승인을 거칩니다. */
 const isUpdate = computed(() => project.value?.deployImageName != null)
+
+/** 공개를 요청할 수 있는 상태: 확인용 배포를 마쳤고, 그 버전이 아직 공개되지 않았습니다. */
+const canRequest = computed(
+  () =>
+    project.value?.developImageName != null &&
+    project.value.developImageName !== project.value.deployImageName,
+)
 
 /** 직전 승인에서 승인되어 운영 데이터 권한을 받은 데이터 소스 */
 const grantedIds = computed(
@@ -56,6 +74,27 @@ const grantedIds = computed(
 const newDataSourceCount = computed(
   () => dataSourceIds.value.filter((id) => !grantedIds.value.has(id)).length,
 )
+
+/** 이름·설명·테이블명(버킷)에 검색어가 들어간 데이터 소스 */
+const filteredDataSources = computed(() => {
+  const query = dataSourceQuery.value.trim().toLowerCase()
+  if (query === '') {
+    return dataSources.value
+  }
+  return dataSources.value.filter((source) =>
+    [source.displayName, source.description, source.key].some((text) =>
+      text?.toLowerCase().includes(query),
+    ),
+  )
+})
+
+/** 고른 데이터 소스 이름. 목록에 없는(관리자가 지운) 앱 데이터 소스도 이름을 보여 줍니다. */
+const selectedDataSourceNames = computed(() => {
+  const names = new Map<number, string>()
+  project.value?.dataSources.forEach((source) => names.set(source.dataSourceId, source.displayName))
+  dataSources.value.forEach((source) => names.set(source.dataSourceId, source.displayName))
+  return dataSourceIds.value.map((id) => names.get(id) ?? `데이터 소스 ${id}`)
+})
 
 /** 위치 표시. 확인용 배포 화면처럼 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
 const breadcrumbs = computed(() => [
@@ -75,15 +114,67 @@ const approvalNotice = computed(() => {
   return `${subject} 배포 승인을 거친 뒤 공개됩니다.`
 })
 
-function toggleDataSource(dataSourceId: number, checked: boolean | 'indeterminate') {
-  dataSourceIds.value =
-    checked === true
-      ? [...dataSourceIds.value, dataSourceId]
-      : dataSourceIds.value.filter((id) => id !== dataSourceId)
+/**
+ * AI 도구에 붙여 넣을 변경 내역 작성 프롬프트. 배포 스킬(gscode-deploy)의 변경 내용 초안 규칙
+ * (마지막 공개 이후 커밋, 사용자 관점 3~6줄, 2000자, 비밀값·사내 주소·개인정보 금지)과 맞춥니다.
+ */
+const changeLogPrompt = computed(
+  () =>
+    `GSCode 앱 「${project.value?.name ?? ''}」의 공개 요청 화면에 붙여 넣을 변경 내역을 써 줘. ` +
+    '마지막 공개 이후(처음 공개면 처음부터) 커밋을 보고, 무엇이 바뀌었고 사용자가 무엇을 할 수 있게 됐는지 ' +
+    `승인자가 읽기 쉽게 글머리표 3~6줄, ${CHANGE_LOG_MAX_LENGTH}자 이내로 정리해 줘. ` +
+    '비밀값, 사내 시스템 주소, 개인정보는 넣지 마. 공개 요청은 내가 포털에서 보낼 테니 글만 보여 줘.',
+)
+
+function isSelected(dataSourceId: number) {
+  return dataSourceIds.value.includes(dataSourceId)
+}
+
+function toggleDataSource(dataSourceId: number) {
+  dataSourceIds.value = isSelected(dataSourceId)
+    ? dataSourceIds.value.filter((id) => id !== dataSourceId)
+    : [...dataSourceIds.value, dataSourceId]
 }
 
 async function loadProject() {
   project.value = await getProject(props.projectId)
+}
+
+/**
+ * 변경 내역 기본값을 이전 공개 이후 커밋 제목(DEP-15)으로 채웁니다. 사용자가 고친 내용은 덮어쓰지 않고,
+ * 커밋을 찾지 못하면(오류) 비워 두고 직접 쓰게 합니다.
+ */
+async function fillChangeLog() {
+  const imageName = project.value?.developImageName
+  if (!canRequest.value || !imageName) {
+    return
+  }
+  try {
+    const result = await listReleaseCommits(props.projectId)
+    const edited = changeLog.value !== '' && changeLog.value !== prefilledChangeLog.value
+    if (result.imageName !== imageName || result.commits.length === 0 || edited) {
+      return
+    }
+    const { text, truncated } = commitBullets(result.commits, CHANGE_LOG_MAX_LENGTH)
+    changeLog.value = text
+    prefilledChangeLog.value = text
+    const since = result.firstRelease ? '앱을 만든 뒤' : '지난 공개 이후'
+    changeLogNotice.value =
+      truncated || result.truncated
+        ? `${since} 커밋이 많아 최근 커밋 제목만 채웠습니다. 승인자가 읽기 쉽게 고쳐 주세요.`
+        : `${since} 커밋 제목으로 채웠습니다. 승인자가 읽기 쉽게 고쳐 주세요.`
+  } catch {
+    // 기본값일 뿐이므로 알리지 않고 비워 둡니다.
+  }
+}
+
+async function copyChangeLogPrompt() {
+  try {
+    await navigator.clipboard.writeText(changeLogPrompt.value)
+    promptCopied.value = true
+  } catch {
+    promptCopied.value = false
+  }
 }
 
 async function load() {
@@ -99,7 +190,9 @@ async function load() {
       loadError.value =
         error instanceof ApiError ? error.message : '앱을 불러오지 못했습니다. 다시 시도해 주세요.'
     }
+    return
   }
+  await fillChangeLog()
 }
 
 async function submit() {
@@ -133,8 +226,10 @@ async function submit() {
         ? error.message
         : '공개 요청을 보내지 못했습니다. 다시 시도해 주세요.'
     if (error instanceof ApiError && error.code === IMAGE_CHANGED) {
-      // 확인용 버전이 바뀌었으므로 새 버전을 보여 주고 다시 확인하게 합니다.
-      await loadProject().catch(() => undefined)
+      // 확인용 버전이 바뀌었으므로 새 버전을 보여 주고 다시 확인하게 합니다. 고치지 않은 기본값은 새 버전 기준으로 다시 채웁니다.
+      await loadProject()
+        .then(fillChangeLog)
+        .catch(() => undefined)
     }
   } finally {
     submitting.value = false
@@ -154,7 +249,8 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <!-- 승인 진행 단계(요청 › 배포 승인 › 공개)는 요청을 보낸 뒤 요청 현황 화면에서 보여 줍니다. -->
+    <div class="flex max-w-3xl flex-col gap-4">
       <SectionCard v-if="!project.developImageName" title="공개할 버전이 없습니다">
         <p>확인용 배포를 마친 버전만 공개를 요청할 수 있습니다. 확인용 배포를 먼저 해 주세요.</p>
         <Button as-child class="self-start">
@@ -181,131 +277,150 @@ onMounted(load)
 
       <SectionCard v-else body-class="gap-6">
         <div class="flex flex-col gap-2">
-          <span class="font-bold">배포할 버전</span>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span class="rounded-md bg-muted px-2 py-0.5 font-medium">
+          <div class="flex flex-col gap-1">
+            <span class="font-bold">배포할 버전</span>
+            <span class="self-start rounded-md bg-muted px-2 py-0.5 font-medium">
               {{ imageVersion(project.developImageName) }}
             </span>
-            <span class="text-caption text-muted-foreground">
+            <p class="text-caption text-muted-foreground">
               지금 확인용 주소에 떠 있는 버전
               <template v-if="project.deployImageName">
                 · 운영 중 {{ imageVersion(project.deployImageName) }}
               </template>
-            </span>
+            </p>
           </div>
-          <a
-            :href="project.devServiceUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 self-start text-caption text-primary hover:underline"
-          >
-            {{ project.devServiceUrl }}
-            <ExternalLinkIcon class="size-3.5" aria-hidden="true" />
-          </a>
+          <Button as-child variant="outline" class="self-start">
+            <a :href="project.devServiceUrl" target="_blank" rel="noopener noreferrer">
+              {{ appKindLabel(project.type) }} 화면 확인하기<ExternalLinkIcon aria-hidden="true" />
+              <span class="sr-only">(새 탭에서 열림)</span>
+            </a>
+          </Button>
         </div>
 
         <div class="flex flex-col gap-2">
-          <label for="change-log" class="font-bold">
-            변경 내역
-            <span class="text-caption font-normal text-muted-foreground">
-              승인자가 심사할 때 읽습니다
+          <div class="flex flex-wrap items-end justify-between gap-2">
+            <div class="flex flex-col gap-0.5">
+              <label for="change-log" class="font-bold">변경 내역</label>
+              <p id="change-log-help" class="text-caption text-muted-foreground">
+                승인자가 심사할 때 읽습니다.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" @click="copyChangeLogPrompt">
+              <CheckIcon v-if="promptCopied" aria-hidden="true" />
+              <CopyIcon v-else aria-hidden="true" />
+              {{ promptCopied ? '프롬프트를 복사했습니다' : 'AI에게 맡길 프롬프트 복사' }}
+            </Button>
+            <span role="status" class="sr-only">
+              {{ promptCopied ? 'AI 도구에 붙여 넣을 프롬프트를 클립보드에 복사했습니다.' : '' }}
             </span>
-          </label>
+          </div>
           <Textarea
             id="change-log"
             v-model="changeLog"
             :maxlength="CHANGE_LOG_MAX_LENGTH"
             :aria-invalid="changeLogInvalid || undefined"
+            aria-describedby="change-log-help"
             placeholder="예: 지역·기간 필터 추가, 전년 동기 대비 증감률 열 추가"
-            class="min-h-24 text-body"
+            class="min-h-32 text-body"
           />
-          <p class="self-end text-caption text-muted-foreground">
-            {{ changeLog.length }} / {{ CHANGE_LOG_MAX_LENGTH }}
-          </p>
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <p v-if="changeLogNotice" class="text-caption text-muted-foreground">
+              {{ changeLogNotice }}
+            </p>
+            <p class="ml-auto text-caption text-muted-foreground">
+              {{ changeLog.length }} / {{ CHANGE_LOG_MAX_LENGTH }}
+            </p>
+          </div>
         </div>
 
         <fieldset class="flex flex-col gap-2">
-          <legend class="mb-1 font-bold">
-            사용 데이터
-            <span class="text-caption font-normal text-muted-foreground">
-              앱에 등록한 데이터 소스가 골라져 있습니다
-            </span>
-          </legend>
-          <p v-if="dataSources.length === 0" class="text-muted-foreground">
-            고를 수 있는 데이터 소스가 없습니다.
+          <legend class="font-bold">사용 데이터</legend>
+          <p class="text-caption text-muted-foreground">
+            앱에 등록한 데이터 소스가 골라져 있습니다. 「사용」을 눌러 더하거나 뺍니다.
           </p>
-          <div
-            v-for="source in dataSources"
-            :key="source.dataSourceId"
-            class="flex items-start gap-3"
-          >
-            <Checkbox
-              :id="`data-source-${source.dataSourceId}`"
-              :model-value="dataSourceIds.includes(source.dataSourceId)"
-              class="mt-1"
-              @update:model-value="toggleDataSource(source.dataSourceId, $event)"
+          <div class="relative">
+            <SearchIcon
+              class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
             />
-            <label :for="`data-source-${source.dataSourceId}`" class="min-w-0 cursor-pointer">
-              <DataSourceSummary
-                :data-source="source"
-                :is-new="
-                  dataSourceIds.includes(source.dataSourceId) &&
-                  !grantedIds.has(source.dataSourceId)
+            <Input
+              v-model="dataSourceQuery"
+              type="search"
+              aria-label="데이터 소스 찾기"
+              aria-controls="data-source-list"
+              placeholder="이름, 설명, 테이블명으로 찾기"
+              class="h-10 pl-9 text-body"
+            />
+          </div>
+          <ScrollArea class="h-64 rounded-lg border">
+            <ul id="data-source-list" aria-label="데이터 소스 목록" class="divide-y">
+              <li
+                v-for="source in filteredDataSources"
+                :key="source.dataSourceId"
+                :data-selected="isSelected(source.dataSourceId) || undefined"
+                :class="
+                  cn(
+                    'flex items-center gap-3 px-4 py-3',
+                    isSelected(source.dataSourceId) && 'bg-brand-soft',
+                  )
                 "
-              />
-            </label>
+              >
+                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <DataSourceSummary
+                    :data-source="source"
+                    :is-new="
+                      isSelected(source.dataSourceId) && !grantedIds.has(source.dataSourceId)
+                    "
+                  />
+                  <p v-if="source.description" class="text-caption text-muted-foreground">
+                    {{ source.description }}
+                  </p>
+                </div>
+                <Button
+                  :id="`data-source-${source.dataSourceId}`"
+                  size="sm"
+                  :variant="isSelected(source.dataSourceId) ? 'default' : 'outline'"
+                  :aria-pressed="isSelected(source.dataSourceId)"
+                  @click="toggleDataSource(source.dataSourceId)"
+                >
+                  <CheckIcon v-if="isSelected(source.dataSourceId)" aria-hidden="true" />
+                  <span class="sr-only">{{ source.displayName }}</span>
+                  사용
+                </Button>
+              </li>
+            </ul>
+            <p v-if="dataSources.length === 0" class="px-4 py-3 text-muted-foreground">
+              고를 수 있는 데이터 소스가 없습니다.
+            </p>
+            <p v-else-if="filteredDataSources.length === 0" class="px-4 py-3 text-muted-foreground">
+              「{{ dataSourceQuery.trim() }}」에 맞는 데이터 소스가 없습니다.
+            </p>
+          </ScrollArea>
+          <div
+            class="flex flex-col gap-1 rounded-lg bg-muted px-4 py-3"
+            aria-live="polite"
+            data-testid="selected-data-sources"
+          >
+            <p v-if="selectedDataSourceNames.length === 0">사용하는 데이터 없음</p>
+            <p v-else>
+              <span class="font-medium"
+                >사용하는 데이터 {{ selectedDataSourceNames.length }}개</span
+              >
+              · {{ selectedDataSourceNames.join(', ') }}
+            </p>
+            <p v-if="newDataSourceCount > 0" class="text-caption text-muted-foreground">
+              새로 쓰는 데이터 {{ newDataSourceCount }}개는 승인되면 읽기 권한이 생깁니다.
+            </p>
           </div>
         </fieldset>
-
-        <dl class="grid grid-cols-[96px_minmax(0,1fr)] border-t pt-2">
-          <!-- 공개 배포는 회사 계정으로 로그인한 사내 사용자 누구나 쓸 수 있습니다(기능 명세). -->
-          <dt class="py-1.5 text-muted-foreground">인증</dt>
-          <dd class="py-1.5">회사 계정(SSO)</dd>
-          <dt class="py-1.5 text-muted-foreground">공개 범위</dt>
-          <dd class="py-1.5">사내 전체</dd>
-        </dl>
 
         <p v-if="errorMessage" role="alert" class="text-caption text-danger">
           {{ errorMessage }}
         </p>
-        <div class="flex justify-end border-t pt-4">
+        <div class="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
+          <p class="text-caption text-muted-foreground">{{ approvalNotice }}</p>
           <Button size="lg" :disabled="submitting" @click="submit">요청 보내기</Button>
         </div>
-      </SectionCard>
-
-      <SectionCard title="승인">
-        <p
-          class="flex items-start gap-2 rounded-lg bg-warning-soft px-4 py-3 text-warning-soft-foreground"
-        >
-          <ClockIcon class="mt-1 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            {{ approvalNotice }}
-            <template v-if="newDataSourceCount > 0">
-              새로 쓰는 데이터 {{ newDataSourceCount }}개는 승인되면 읽기 권한이 생깁니다.
-            </template>
-          </span>
-        </p>
-        <ol class="flex flex-col gap-3" aria-label="진행 단계">
-          <li
-            v-for="(step, index) in ['요청', '배포 승인', '공개']"
-            :key="step"
-            class="flex items-center gap-3"
-          >
-            <span
-              :class="
-                cn(
-                  'size-2.5 shrink-0 rounded-full',
-                  index === 0 ? 'bg-primary' : 'border border-muted-foreground',
-                )
-              "
-              aria-hidden="true"
-            />
-            <span :class="cn(index === 0 && 'font-bold')">{{ step }}</span>
-            <span v-if="index === 2" class="truncate text-caption text-muted-foreground">
-              {{ project.serviceUrl }}
-            </span>
-          </li>
-        </ol>
       </SectionCard>
     </div>
   </template>
