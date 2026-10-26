@@ -51,6 +51,20 @@ class AppErrorPageTests {
     }
 
     @Test
+    fun customTextReplacesOnlyTheMessageAndIsEscaped() {
+        val response = MockHttpServletResponse()
+        page.write(response, 400, "다시 연결해 주세요", "연결 정보가 <만료>되었습니다.", "/mcp에서 \$1 다시 연결하세요.")
+        val body = response.contentAsString
+        assertEquals(400, response.status)
+        assertTrue(body.contains("<title>400 · 다시 연결해 주세요 | GSCode</title>"))
+        assertTrue(body.contains("<h1 id=\"error-title\">다시 연결해 주세요</h1>"))
+        assertTrue(body.contains("<p class=\"error-description\">연결 정보가 &lt;만료&gt;되었습니다.</p>"))
+        assertTrue(body.contains("<p class=\"error-hint\">/mcp에서 \$1 다시 연결하세요.</p>"))
+        assertFalse(body.contains("로그인 요청이 만료되었거나"))
+        assertTrue(body.contains("플랫폼 홈으로"))
+    }
+
+    @Test
     fun unknownStatusFallsBackToGeneralError() {
         val response = MockHttpServletResponse()
         page.write(response, 999)

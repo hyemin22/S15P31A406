@@ -1,5 +1,6 @@
 package kr.co.gscode.auth.security
 
+import jakarta.servlet.DispatcherType
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.common.auth.PlatformJwt
 import org.springframework.beans.factory.annotation.Qualifier
@@ -55,6 +56,9 @@ class SecurityConfiguration {
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests {
                 it
+                    // 다른 체인이 낸 오류(sendError)를 원래 상태 코드로 응답하도록 오류 처리([ErrorResponseController])는 인증하지 않습니다.
+                    .dispatcherTypeMatchers(DispatcherType.ERROR)
+                    .permitAll()
                     .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/auth/sso/login")
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/browser-token", "/api/v1/auth/logout")
