@@ -18,7 +18,9 @@ data class AppAccessProperties(
         val uri = URI(authOrigin)
         require(uri.scheme == "https" && uri.host != null && uri.port == -1)
         require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null && uri.rawPath.isNullOrEmpty())
-        require(authOrigin == "https://" + uri.host && uri.host == "auth." + baseDomain)
+        require(authOrigin == "https://" + uri.host)
+        // 브라우저 세션은 꺼져 있어도 authHost를 쓰므로 형식은 늘 검사하고, 주소 일치는 앱 접근 인증을 켤 때만 요구합니다.
+        require(!enabled || uri.host == "auth." + baseDomain)
     }
 
     val authHost: String get() = URI(authOrigin).host
