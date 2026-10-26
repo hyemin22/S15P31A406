@@ -66,7 +66,7 @@ stores
 | 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | 운영 현황 | 관리자, 승인자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
-| OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12 | `/services/:projectId` | `ServiceDetailView.vue` |
+| OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
 | OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
 | — | 알림 | 로그인(테스트 발송은 관리자) | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
 
