@@ -4,6 +4,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** 브라우저 탭에 보일 화면 이름입니다. "<화면 이름> | GSCode 배포 포털"로 붙습니다. */
     title?: string
+    /** 오류 화면(ErrorView)입니다. 탭 제목은 오류 화면이 직접 정합니다. */
+    errorPage?: boolean
   }
 }
 
@@ -19,7 +21,7 @@ export function pageTitle(title?: string) {
  */
 export function trackPageTitle(router: Router) {
   router.afterEach((to, _from, failure) => {
-    if (failure || to.meta.publicError) return
+    if (failure || to.meta.errorPage) return
     document.title = pageTitle(to.meta.title)
   })
 }

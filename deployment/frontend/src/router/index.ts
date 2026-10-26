@@ -29,7 +29,7 @@ const router = createRouter({
       name: 'error',
       component: ErrorView,
       props: (route) => ({ status: Number(route.params.status) }),
-      meta: { publicError: true },
+      meta: { requiresAuth: true, errorPage: true },
     },
     { path: '/login', name: 'auth', component: AuthView, meta: { title: '로그인' } },
     {
@@ -163,7 +163,7 @@ const router = createRouter({
       name: 'not-found',
       component: ErrorView,
       props: { status: 404 },
-      meta: { publicError: true },
+      meta: { requiresAuth: true, errorPage: true },
     },
   ],
 })

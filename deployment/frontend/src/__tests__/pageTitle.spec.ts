@@ -13,7 +13,7 @@ describe('page title', () => {
     // 접근 불가(/forbidden)는 오류 화면(ErrorView)을 그대로 보여 주므로 오류 화면 제목을 씁니다.
     const missing = router
       .getRoutes()
-      .filter((route) => route.name && !route.redirect && !route.meta.publicError)
+      .filter((route) => route.name && !route.redirect && !route.meta.errorPage)
       .filter((route) => route.name !== 'forbidden' && !route.meta.title)
       .map((route) => String(route.name))
     expect(missing).toEqual([])
@@ -27,7 +27,7 @@ describe('page title', () => {
       routes: [
         { path: '/approvals', component: screen, meta: { title: '배포 승인' } },
         { path: '/blocked', component: screen, meta: { title: '막힌 화면' } },
-        { path: '/errors/404', component: screen, meta: { publicError: true } },
+        { path: '/errors/404', component: screen, meta: { errorPage: true } },
         { path: '/untitled', component: screen },
       ],
     })
