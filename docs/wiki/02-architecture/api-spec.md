@@ -198,7 +198,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 담당 현업자와 상관없이 폐기되지 않은 앱을 모두 봅니다. 폐기(`DISPOSED`)된 앱은 상세·수정·삭제를 할 수 없어(ERR-PROJ-01) 보여 주지 않습니다.
 - `keyword`는 이름·도메인·담당 현업자 이름에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `stage`는 PROJ-08과 같은 진행 단계(`DEVELOPING`, `PENDING_REVIEW`, `OPERATING`, `STOPPED`) 하나, `category`는 하나입니다. 승인 대기 요청은 앱마다 하나뿐이고 가장 최근 요청이므로, 승인 대기 요청이 있는지로 단계를 거릅니다.
 - `sort`는 `UPDATED`(기본, 최근 변경순)와 `NAME`(이름순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
-- 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
+- 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "repoUrl", "repoWebUrl", "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `repoUrl`·`repoWebUrl`은 PROJ-02와 같은 GitLab 저장소 경로와 웹 주소(저장소가 없으면 `null`, S15P31A406-256)이며, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
 - 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). 관리 동작은 새로 두지 않고 앱 상세에서 PROJ-05·09·10을 그대로 씁니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |

@@ -4,6 +4,7 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import org.hamcrest.Matchers.contains
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -66,6 +67,20 @@ class AdminProjectListApiTest(
             jsonPath("$.data[4].devDeployed") { value(true) }
             jsonPath("$.data[4].owner.memberId") { value(developerId) }
             jsonPath("$.data[4].updatedAt") { exists() }
+        }
+    }
+
+    @Test
+    fun `저장소가 있으면 경로와 웹 주소를, 없으면 null을 준다`() {
+        insertApp("저장소 없음", "app-norepo", developerId)
+        insertApp("저장소 있음", "app-repo", developerId, repoUrl = "gscode-apps/app-repo")
+
+        list("?sort=NAME").andExpect {
+            jsonPath("$.data[*].domain") { value(contains("app-norepo", "app-repo")) }
+            jsonPath("$.data[0].repoUrl") { value(nullValue()) }
+            jsonPath("$.data[0].repoWebUrl") { value(nullValue()) }
+            jsonPath("$.data[1].repoUrl") { value("gscode-apps/app-repo") }
+            jsonPath("$.data[1].repoWebUrl") { value("https://gitlab.example.com/gscode-apps/app-repo") }
         }
     }
 
@@ -179,13 +194,14 @@ class AdminProjectListApiTest(
         status: String = "DEVELOPING",
         description: String? = null,
         developImage: String? = null,
+        repoUrl: String? = null,
     ): Long =
         checkNotNull(
             jdbcTemplate.queryForObject(
                 """
                 INSERT INTO app (name, domain, type, category, status, description, owner_id, template_id, develop_image_name,
-                                 created_at, updated_at)
-                VALUES (?, ?, 'STATIC_WEBSITE', ?::app_category, ?::app_status, ?, ?, ?, ?,
+                                 repo_url, created_at, updated_at)
+                VALUES (?, ?, 'STATIC_WEBSITE', ?::app_category, ?::app_status, ?, ?, ?, ?, ?,
                         now() + (SELECT count(*) FROM app) * interval '1 minute',
                         now() + (SELECT count(*) FROM app) * interval '1 minute')
                 RETURNING app_id
@@ -199,6 +215,7 @@ class AdminProjectListApiTest(
                 ownerId,
                 templateId,
                 developImage,
+                repoUrl,
             ),
         )
 

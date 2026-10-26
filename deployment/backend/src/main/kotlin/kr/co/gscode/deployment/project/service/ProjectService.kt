@@ -131,7 +131,7 @@ class ProjectService(
         val pendingIds =
             if (appIds.isEmpty()) emptySet() else publishRequestRepository.findAppIdsByStatus(appIds, PublishRequestStatus.PENDING).toSet()
         return PageResponse(
-            data = result.content.map { AdminProjectResponse.of(it, it.id in pendingIds) },
+            data = result.content.map { AdminProjectResponse.of(it, it.id in pendingIds, gitLab) },
             page = page,
             totalCount = result.totalElements,
         )

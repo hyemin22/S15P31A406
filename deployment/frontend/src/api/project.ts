@@ -162,6 +162,9 @@ export interface AdminProject {
   /** 개발 환경에 배포된 이미지가 있으면 true. 만드는 중인 앱을 「확인용 배포 완료」로 보여 줍니다. */
   devDeployed: boolean
   owner: { memberId: number; name: string }
+  /** Base URL을 뺀 GitLab 저장소 경로와 웹 주소. 저장소 연결 전이면 null입니다. */
+  repoUrl: string | null
+  repoWebUrl: string | null
   createdAt: string
   updatedAt: string
 }

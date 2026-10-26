@@ -8,6 +8,7 @@ import { ApiError } from '@/api/http'
 import { cn } from '@/lib/utils'
 import { formatHourMinute } from '@/lib/format'
 import { FROM_ADMIN_APPS } from '@/components/layout/appOwnerView'
+import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge from '@/components/project/AppStageBadge.vue'
@@ -263,6 +264,7 @@ onBeforeUnmount(() => {
           <TableHead>단계</TableHead>
           <TableHead>분류</TableHead>
           <TableHead>도메인</TableHead>
+          <TableHead>저장소</TableHead>
           <TableHead>담당 현업자</TableHead>
           <TableHead class="pr-5">최근 변경</TableHead>
         </TableRow>
@@ -289,6 +291,10 @@ onBeforeUnmount(() => {
               app.domain
             }}</span></TableCell
           >
+          <TableCell class="whitespace-nowrap text-caption">
+            <ExternalLink v-if="app.repoUrl" :href="app.repoWebUrl">{{ app.repoUrl }}</ExternalLink>
+            <span v-else class="text-muted-foreground">연결 전</span>
+          </TableCell>
           <TableCell class="whitespace-nowrap">{{ app.owner.name }}</TableCell>
           <TableCell class="pr-5 whitespace-nowrap text-caption text-muted-foreground">{{
             changedAt(app.updatedAt)
