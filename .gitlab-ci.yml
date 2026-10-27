@@ -76,7 +76,8 @@ deployment-backend:
     - ./gradlew :rules:build :notification-webhook:build :deployment:build
   rules:
     - changes:
-        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*]
+        # 규칙 테스트(:rules, 규칙 API)는 Git 규칙 파일(development-guardrail/policies)을 테스트 데이터로 읽습니다.
+        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*, development-guardrail/policies/**/*]
     - changes:
         paths: *backend-shared-changes
 
@@ -86,7 +87,8 @@ ops-backend:
     - ./gradlew :ops:build
   rules:
     - changes:
-        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts, common/db/**/*]
+        # 규칙 관리 API 테스트가 Git 규칙 파일(development-guardrail/policies)을 테스트 데이터로 읽습니다.
+        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts, common/db/**/*, development-guardrail/policies/**/*]
     - changes:
         paths: *backend-shared-changes
 
