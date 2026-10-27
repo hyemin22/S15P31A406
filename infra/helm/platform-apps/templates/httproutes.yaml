@@ -2,10 +2,13 @@
 # Gateway는 gscode.co.kr/managed=true 라벨이 있는 Namespace의 경로만 받습니다(Argo CD Application이 붙임).
 # 인증 서버의 /internal/**(앱 접근 판정 등)은 클러스터 안의 Envoy만 부릅니다. 바깥 주소에서는 정적 게이트웨이의 404 안내로 보냅니다(ADR 0016).
 # Envoy가 경로를 정규화(점 세그먼트, 퍼센트 인코딩, 겹친 슬래시)한 뒤 고르므로 인코딩한 경로로도 인증 서버에 닿지 않습니다.
+# 포털 헤더의 내 알림(NOTI-01~03)은 운영 관리 백엔드가 가지므로 포털 주소의 /api/v1/notifications만 ops-backend로 보냅니다(S15P31A406-266).
+# PathPrefix는 더 긴 경로가 먼저 맞으므로 /api 규칙보다 앞섭니다. ops-backend가 없으면(replicas 0) 503이고 포털은 알림 버튼을 숨깁니다.
 {{- $g := .Values.global }}
 {{- $notFound := dict "service" "static-gateway" "namespace" $g.gateway.namespace "port" 8081 }}
 {{- $routes := list
   (dict "name" "portal" "host" $g.hosts.portal "rules" (list
+    (dict "path" "/api/v1/notifications" "service" "ops-backend" "port" 8080)
     (dict "path" "/api" "service" "deployment-backend" "port" 8080)
     (dict "path" "/mcp" "service" "deployment-backend" "port" 8080)
     (dict "path" "/.well-known" "service" "deployment-backend" "port" 8080)

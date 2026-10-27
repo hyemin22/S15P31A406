@@ -30,7 +30,7 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
   ├ deployment BE   http://localhost:8080    JWT 검증 (local이 아닌 프로필로 실행)
   ├ ops BE          http://localhost:8081    JWT 검증
-  ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백
+  ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백 (/api → 8080, 헤더 알림 /api/v1/notifications → 8081)
   ├ ops FE          https://localhost:5174   운영 관리 (/api → 8081)
   ├ 임시 로그인 페이지  https://localhost:5175   선택. 프론트 없이 API만 확인할 때 (tools/local-login)
   └ 앱 머리말        http://127.0.0.1:5176    선택. 앱 주소의 플랫폼 머리말(deployment/frontend의 npm run dev:app-shell, 3-1절)
