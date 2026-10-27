@@ -1,10 +1,11 @@
-// 프로젝트(PROJ-01 목록, PROJ-02 상세, PROJ-03 도메인 확인, PROJ-04 등록, PROJ-05 수정, PROJ-08 내 대시보드, PROJ-09 삭제, PROJ-10 이관, PROJ-11 관리자 전체 목록)와
+// 프로젝트(PROJ-01 목록, PROJ-02 상세, PROJ-03 도메인 확인, PROJ-04 등록, PROJ-05 수정, PROJ-08 내 대시보드, PROJ-09 삭제, PROJ-10 이관, PROJ-11 관리자 전체 목록,
+// PROJ-13·14 썸네일 올리기·지우기)와
 // 저장소(REPO-01 Fork, REPO-04 브랜치 목록) API. 백엔드가 구현되어 있어 바로 호출합니다.
 // 저장소는 플랫폼이 프로젝트와 함께 만들고(ADR 0018), 다른 저장소를 연결하지 않습니다. 저장소를 옮기려면 이관합니다.
 
 import type { ApprovalStatus } from './approval'
 import type { PublishRequestDataSource } from './publishRequest'
-import { del, get, getPage, patch, post, type Page } from './http'
+import { del, get, getPage, patch, post, putForm, type Page } from './http'
 
 export type AppStatus = 'DEVELOPING' | 'OPERATING' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 
@@ -58,6 +59,8 @@ export interface ProjectDetail {
   pendingPublishRequest: PendingPublishRequest | null
   /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청, 지난 기록은 반려도). 취소한 요청은 넣지 않고, 없으면 null입니다. */
   latestReview: LatestReview | null
+  /** PROJ-12 썸네일 이미지 주소. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 주소가 바뀝니다. */
+  thumbnailUrl: string | null
 }
 
 /** PROJ-02 승인 대기 중인 공개 요청의 요약. 앱마다 하나뿐입니다. */
@@ -90,6 +93,8 @@ export interface ProjectSummary {
   updatedAt: string
   /** 운영에 공개된 가장 최근 버전의 승인 일시. 공개 요청이 승인된 적이 없으면 null입니다. */
   lastPublishedAt: string | null
+  /** PROJ-12 썸네일 이미지 주소. 없으면 null입니다. */
+  thumbnailUrl: string | null
 }
 
 export type ProjectSort = 'NAME' | 'LATEST'
@@ -287,6 +292,26 @@ export function transferProject(
   body: TransferProjectBody,
 ): Promise<ProjectDetail> {
   return post<ProjectDetail>(`/projects/${projectId}/transfer`, body)
+}
+
+/** 썸네일로 올릴 수 있는 이미지 형식과 크기(PROJ-13). 서버도 파일 앞부분으로 다시 확인합니다. */
+export const THUMBNAIL_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024
+
+/**
+ * PROJ-13 썸네일 올리기. 담당 현업자와 관리자만 할 수 있고, 이전 썸네일을 바꿉니다. 응답은 새 썸네일 주소입니다.
+ * PNG · JPG · WebP가 아니면 ERR-PROJ-09(400), 2MB를 넘으면 ERR-PROJ-10(413)입니다.
+ */
+export async function uploadThumbnail(projectId: number, file: File): Promise<string> {
+  const form = new FormData()
+  form.append('file', file)
+  return (await putForm<{ thumbnailUrl: string }>(`/projects/${projectId}/thumbnail`, form))
+    .thumbnailUrl
+}
+
+/** PROJ-14 썸네일 지우기(204). 지우면 화면은 기본 그림을 보여 줍니다. */
+export function deleteThumbnail(projectId: number): Promise<void> {
+  return del(`/projects/${projectId}/thumbnail`)
 }
 
 /** PROJ-08 내 대시보드 */

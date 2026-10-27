@@ -347,6 +347,8 @@ SeaweedFS는 버킷마다 볼륨을 7개씩 잡으므로 compose에서 볼륨 �
 
 이 명령은 빈 버킷에 Git 규칙을 **첫 묶음**으로 올릴 때만 씁니다. 작업은 private 버킷 생성(없을 때만), 버전별 파일·manifest 업로드, current.json 교체 순서이고, 검사 버전은 `-PcheckRef`가 없으면 묶음 버전과 같습니다. 그 뒤의 규칙 변경은 운영 관리 「개발 규칙」 화면(`/rules`)에서 고쳐 발행하고, 되돌리기도 그 화면에서 합니다([ADR 0025](../02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 같은 버전은 덮어쓰지 않고 이전 버전은 남깁니다. 업로드가 중간에 실패하면 현재 버전은 유지됩니다. 배포 백엔드는 5초 안에 새 포인터를 읽습니다.
 
+앱 썸네일(PROJ-12~14, S15P31A406-261)도 이 버킷의 `thumbnails/<프로젝트 ID>/` 아래에 둡니다. 따로 넣을 값은 없고, 버킷이 있어야 올릴 수 있습니다(`publishRules`가 없으면 만듭니다). 이미 있는 로컬 DB에는 [DB 변경 0003](../02-architecture/db-changes/0003-2026-10-27-app-thumbnail.md)의 up SQL을 먼저 실행합니다. 앱 상세 「화면 미리보기」에서 PNG·JPG·WebP(2MB 이하)를 올리면 앱 스토어 카드와 「상세」 창에 보입니다.
+
 공유 `gscode-rules` 버킷에 발행하면 같은 SeaweedFS를 쓰는 다른 worktree의 배포 요청도 새 묶음으로 판정됩니다. 혼자 확인할 때는 `RULES_BUCKET=gscode-rules-<이름>`처럼 다른 버킷을 쓰고, 그 버킷에 `publishRules`로 첫 묶음을 올립니다.
 
 백엔드를 위 `.env`를 읽도록 실행한 뒤 로그인해 `GET /api/v1/rules?projectType=frontend`와 `GET /api/v1/rules/G-01?policySetVersion=policy-v1.0`을 확인합니다. MCP 도구는 get_rules/get_rule이며 camelCase 입력을 씁니다. frontend에는 백엔드 전용 G-06·G-10이 없고 fullstack에는 있습니다. 저장소 장애는 빈 목록이 아니라 ERR-RULE-03이고, 첫 묶음을 올리기 전의 빈 버킷은 ERR-RULE-06(규칙이 아직 준비되지 않음)입니다.

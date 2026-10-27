@@ -1,0 +1,80 @@
+package kr.co.gscode.deployment.thumbnail
+
+import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
+import kr.co.gscode.deployment.global.response.ApiResponse
+import kr.co.gscode.deployment.mcp.McpExcluded
+import org.springframework.http.CacheControl
+import org.springframework.http.ContentDisposition
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RequestPart
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
+import java.time.Duration
+
+/** PROJ-12~14 앱 썸네일 조회·올리기·지우기(S15P31A406-261). 앱 스토어 카드와 앱 상세가 씁니다. */
+@McpExcluded("이미지 파일을 주고받는 포털 화면 전용 API입니다. AI 도구는 PROJ-01·02 응답의 thumbnailUrl로 썸네일이 있는지만 봅니다.")
+@RestController
+@RequestMapping("/api/v1/projects/{projectId}/thumbnail")
+class ThumbnailController(
+    private val thumbnailService: ThumbnailService,
+    private val currentMemberProvider: CurrentMemberProvider,
+) {
+    /**
+     * PROJ-12 썸네일 이미지. 본문은 이미지 그대로입니다. `v`가 지금 썸네일의 버전이면 브라우저가 오래 캐시합니다.
+     * 사용자가 올린 파일이므로 다른 형식으로 해석하지 않게 하고(nosniff), 주소를 문서로 열어도 아무것도 실행하지 않게 합니다(CSP).
+     */
+    @GetMapping
+    fun get(
+        @PathVariable projectId: Long,
+        @RequestParam(required = false) v: String?,
+    ): ResponseEntity<ByteArray> {
+        val content = thumbnailService.get(currentMemberProvider.currentMemberId(), projectId)
+        val cache =
+            if (v == content.version) {
+                CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable()
+            } else {
+                CacheControl.noCache().cachePrivate()
+            }
+        return ResponseEntity
+            .ok()
+            .contentType(MediaType.parseMediaType(content.type.contentType))
+            .cacheControl(cache)
+            .header(
+                HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition
+                    .inline()
+                    .filename("thumbnail.${content.type.extension}")
+                    .build()
+                    .toString(),
+            ).header("X-Content-Type-Options", "nosniff")
+            .header("Content-Security-Policy", "default-src 'none'; sandbox")
+            .body(content.bytes)
+    }
+
+    /** PROJ-13 썸네일 올리기. multipart의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꿉니다. */
+    @PutMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun upload(
+        @PathVariable projectId: Long,
+        @RequestPart("file") file: MultipartFile,
+    ): ApiResponse<ThumbnailResponse> {
+        val memberId = currentMemberProvider.currentMemberId()
+        return ApiResponse(thumbnailService.upload(memberId, projectId, file.bytes))
+    }
+
+    /** PROJ-14 썸네일 지우기. 지우면 화면은 기본 그림을 보여 줍니다. 썸네일이 없어도 204입니다. */
+    @DeleteMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(
+        @PathVariable projectId: Long,
+    ) = thumbnailService.delete(currentMemberProvider.currentMemberId(), projectId)
+}

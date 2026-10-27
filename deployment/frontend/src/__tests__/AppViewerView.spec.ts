@@ -56,6 +56,7 @@ const PREVIEW: ProjectDetail = {
   developImageName: 'registry/apps/sales@sha256:test',
   pendingPublishRequest: null,
   latestReview: null,
+  thumbnailUrl: null,
 }
 const LIVE: ProjectDetail = {
   ...PREVIEW,

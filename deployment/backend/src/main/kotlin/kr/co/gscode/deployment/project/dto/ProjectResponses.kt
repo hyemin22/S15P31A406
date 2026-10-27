@@ -10,6 +10,7 @@ import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.thumbnail.ThumbnailKey
 import java.time.OffsetDateTime
 
 /** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
@@ -39,6 +40,8 @@ data class ProjectDetailResponse(
     val latestReview: LatestReview?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
+    @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 v 값이 바뀝니다.")
+    val thumbnailUrl: String? = null,
 ) {
     data class Owner(
         val memberId: Long,
@@ -114,6 +117,7 @@ data class ProjectDetailResponse(
                 },
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
+            thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
         )
     }
 }
@@ -134,6 +138,8 @@ data class ProjectSummaryResponse(
     val repoUrl: String? = null,
     @field:Schema(description = "운영에 공개된 가장 최근 버전의 승인 일시입니다. 공개 요청이 승인된 적이 없으면 null입니다.")
     val lastPublishedAt: OffsetDateTime? = null,
+    @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다.")
+    val thumbnailUrl: String? = null,
 ) {
     companion object {
         fun of(
@@ -153,6 +159,7 @@ data class ProjectSummaryResponse(
             updatedAt = checkNotNull(app.updatedAt),
             repoUrl = app.repoUrl,
             lastPublishedAt = lastPublishedAt,
+            thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
         )
     }
 }

@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/common/PageHeader.vue'
+import AppThumbnail from '@/components/project/AppThumbnail.vue'
 
 const PAGE_SIZE = 24
 
@@ -179,6 +180,7 @@ onMounted(() => load())
     <ul v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <li v-for="app in apps" :key="app.projectId">
         <article class="flex h-full flex-col gap-3 rounded-xl border bg-card p-5">
+          <AppThumbnail :url="app.thumbnailUrl" :name="app.name" />
           <div class="flex items-start justify-between gap-2">
             <span class="font-bold">{{ app.name }}</span>
             <span
@@ -216,6 +218,7 @@ onMounted(() => load())
           {{ APP_CATEGORY_LABELS[detailApp.category] }}
         </DialogDescription>
       </DialogHeader>
+      <AppThumbnail :url="detailApp.thumbnailUrl" :name="detailApp.name" />
       <dl class="grid grid-cols-[136px_minmax(0,1fr)] gap-y-2 text-caption">
         <dt class="text-muted-foreground">설명</dt>
         <dd class="break-all whitespace-pre-line">
