@@ -52,7 +52,7 @@ class ApprovalConcurrencyTest(
 
     @AfterEach
     fun cleanUp() {
-        listOf("publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        listOf("notification", "publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test

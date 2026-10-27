@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSession, LoginRequiredError } from '@/auth/session'
-import { checkLogin } from '@/auth/guard'
+import { checkAccess } from '@/auth/guard'
 
 const session = vi.hoisted(() => ({
   loginRequired: true,
   accessToken: vi.fn<() => Promise<string>>(),
+  isAdmin: vi.fn<() => boolean>(),
+  portalHome: vi.fn<() => string>(),
   redirectToLogin: vi.fn<() => void>(),
 }))
 vi.mock('@/auth/session', async (importOriginal) => ({
@@ -20,8 +22,10 @@ afterEach(() => {
   session.redirectToLogin.mockReset()
 })
 
-function jwt(expiresAt: number) {
-  const payload = btoa(JSON.stringify({ sub: '1', exp: Math.floor(expiresAt / 1000) }))
+const home = { name: 'service-list' }
+
+function jwt(expiresAt: number, roles: string[] = ['ADMIN']) {
+  const payload = btoa(JSON.stringify({ sub: '1', roles, exp: Math.floor(expiresAt / 1000) }))
   return `header.${payload.replace(/=+$/, '')}.signature`
 }
 
@@ -51,7 +55,7 @@ describe('로그인 확인', () => {
       navigate,
     )
     await expect(target.accessToken()).rejects.toBeInstanceOf(LoginRequiredError)
-    expect(await checkLogin(target)).toBe(false)
+    expect(await checkAccess(target, home)).toBe(false)
     expect(navigate).toHaveBeenCalledWith('https://portal.example.invalid/login')
   })
 
@@ -63,14 +67,45 @@ describe('로그인 확인', () => {
       'https://portal.example.invalid',
       navigate,
     )
-    expect(await checkLogin(target)).toBe(false)
+    expect(await checkAccess(target, home)).toBe(false)
     expect(navigate).toHaveBeenCalledOnce()
   })
 
   it('인증 서버 주소가 없으면(로컬 개발 서버) 로그인을 확인하지 않는다', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch')
-    expect(await checkLogin(createSession('', ''))).toBe(true)
+    expect(await checkAccess(createSession('', ''), home)).toBe(true)
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('관리자 확인', () => {
+  function sessionWith(roles: string[]) {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ data: { accessToken: jwt(Date.now() + 900_000, roles) } }),
+    )
+    return createSession('https://auth.example.invalid', 'https://portal.example.invalid')
+  }
+
+  it('토큰의 역할에 ADMIN이 있으면 화면을 연다', async () => {
+    expect(await checkAccess(sessionWith(['ADMIN']), home)).toBe(true)
+  })
+
+  it.each([[['DEVELOPER']], [['REVIEWER']], [[]]])(
+    '역할이 %j이면 권한 없음 화면으로 보낸다',
+    async (roles) => {
+      const target = sessionWith(roles)
+      expect(await checkAccess(target, home)).toEqual({ name: 'forbidden' })
+      expect(await checkAccess(target, { name: 'forbidden' })).toBe(true)
+    },
+  )
+
+  it('관리자가 권한 없음 화면으로 오면 첫 화면으로 보낸다', async () => {
+    expect(await checkAccess(sessionWith(['ADMIN']), { name: 'forbidden' })).toBe('/')
+  })
+
+  it('권한 없음 화면의 버튼은 배포 포털 첫 화면으로 간다', () => {
+    const target = createSession('https://auth.example.invalid', 'https://portal.example.invalid/x')
+    expect(target.portalHome()).toBe('https://portal.example.invalid/')
   })
 })
 

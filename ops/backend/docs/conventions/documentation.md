@@ -76,8 +76,8 @@
 - Git 브랜치·커밋 규칙은 팀 공통 [Git 컨벤션](../../../../docs/wiki/03-conventions/git-convention.md)을 따릅니다.
 
 ### 9. ERD (`erd.md`)
-- **역할**: 운영 관리 백엔드가 쓰는 DB 스키마(다이어그램 이미지 + DDL). 팀 공통 설계 설명은 [팀 위키 ERD](../../../../docs/wiki/02-architecture/erd.md)에 있습니다.
-- **경계**: 앱이 실행하는 DDL은 `src/main/resources/schema.sql`이 기준입니다. 엔티티나 스키마를 바꾸면 같은 MR에서 `schema.sql`, 그림, `erd.md`의 DDL을 함께 갱신합니다.
+- **역할**: 운영 관리 백엔드가 쓰는 DB 스키마의 요약(다이어그램 이미지, 운영 관리 전용 테이블·함수의 쓰임). 팀 공통 설계 설명은 [팀 위키 ERD](../../../../docs/wiki/02-architecture/erd.md)에 있습니다.
+- **경계**: DDL은 공통 원본 `common/db/schema.sql`이 기준이고 `erd.md`에 옮기지 않습니다. 엔티티나 스키마를 바꾸면 같은 MR에서 원본, [DB 변경 이력](../../../../docs/wiki/02-architecture/db-changes/README.md)의 버전 문서, 그림, `erd.md`를 함께 갱신합니다.
 - 이미지는 `docs/assets/`에 두고 상대 경로로 연결합니다.
 
 ### 10. 코드 주석

@@ -12,17 +12,22 @@ springBoot {
 
 tasks.register<JavaExec>("publishRules") {
     group = "application"
-    description = "검토된 규칙 묶음을 S3 또는 로컬 SeaweedFS에 올립니다. -PpolicyVersion 필수"
+    description = "Git의 규칙을 첫 규칙 묶음으로 S3 또는 로컬 SeaweedFS에 올립니다. -PpolicyVersion 필수, -PcheckRef 선택"
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("kr.co.gscode.deployment.rules.RulePublisher")
     workingDir = rootProject.projectDir
     doFirst {
-        args(providers.gradleProperty("policyVersion").get(), rootProject.file("development-guardrail/policies").absolutePath)
+        args(
+            providers.gradleProperty("policyVersion").get(),
+            rootProject.file("development-guardrail/policies").absolutePath,
+            providers.gradleProperty("checkRef").getOrElse(""),
+        )
     }
 }
 
 dependencies {
     implementation(project(":auth-token"))
+    implementation(project(":rules"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
@@ -69,4 +74,9 @@ tasks.withType<Test> {
 // 로컬 실행은 local 프로필로 띄웁니다. SPRING_PROFILES_ACTIVE를 지정하면 그 값을 씁니다.
 tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
     systemProperty("spring.profiles.active", System.getenv("SPRING_PROFILES_ACTIVE") ?: "local")
+}
+
+// 통합 테스트 DB는 공통 스키마 원본으로 만듭니다(ADR 0026). 테스트 리소스 db/schema.sql로 복사합니다.
+tasks.named<ProcessResources>("processTestResources") {
+    from(rootProject.file("common/db/schema.sql")) { into("db") }
 }

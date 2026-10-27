@@ -35,6 +35,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
+import org.testcontainers.utility.MountableFile
 import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
@@ -51,8 +52,6 @@ import kotlin.test.assertTrue
 @SpringBootTest(
     properties = [
         "server.ssl.enabled=false",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/auth-schema.sql",
     ],
 )
 @ActiveProfiles("local")
@@ -578,9 +577,15 @@ class AuthTestConfiguration {
     @ServiceConnection(name = "redis")
     fun redisContainer() = GenericContainer("redis:7.4-alpine").withExposedPorts(6379)
 
+    // 공통 스키마 원본을 컨테이너를 처음 만들 때 psql로 실행합니다(PostgreSQL 함수 본문을 Spring의 세미콜론 분리 없이 그대로 실행).
     @Bean
     @ServiceConnection
-    fun postgresContainer() = PostgreSQLContainer("postgres:16-alpine")
+    fun postgresContainer() =
+        PostgreSQLContainer("postgres:16-alpine")
+            .withCopyFileToContainer(
+                MountableFile.forClasspathResource("db/schema.sql"),
+                "/docker-entrypoint-initdb.d/01-schema.sql",
+            )
 }
 
 // 운영 애플리케이션에는 테스트용 인증·토큰 발급 엔드포인트를 제공하지 않습니다.

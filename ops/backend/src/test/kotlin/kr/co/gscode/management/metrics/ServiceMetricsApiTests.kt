@@ -4,6 +4,7 @@ import com.jayway.jsonpath.JsonPath
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.management.OpsIntegrationTest
+import kr.co.gscode.management.app.FakeDeploymentPlatform
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -19,7 +20,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** 성능 지표(OPS-03, 기능 명세서 9.1.6)를 실제 PostgreSQL과 가짜 Prometheus([FakePrometheus])로 검증합니다. */
+/** 성능 지표(OPS-03, 기능 명세서 9.1.6)를 실제 PostgreSQL과 가짜 Prometheus([FakePrometheus])·가짜 배포 플랫폼([FakeDeploymentPlatform])으로 검증합니다. */
 class ServiceMetricsApiTests : OpsIntegrationTest() {
     @Autowired
     lateinit var mockMvc: MockMvc
@@ -41,6 +42,31 @@ class ServiceMetricsApiTests : OpsIntegrationTest() {
         templateId =
             insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
         FakePrometheus.reset()
+        FakeDeploymentPlatform.reset()
+    }
+
+    @Test
+    fun `pod 하나의 상한을 배포 플랫폼에서 받고 실패하면 상한만 null이다`() {
+        val appId = insertApp("sales", prod = true)
+        FakeDeploymentPlatform.respond =
+            { 200 to FakeDeploymentPlatform.deployInfo(FakeDeploymentPlatform.project(appId, limits = 500 to 512)) }
+
+        mockMvc
+            .get("/api/v1/services/$appId/metrics?env=PROD&range=1h") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.limits.cpuMillicores") { value(500) }
+                jsonPath("$.data.limits.memoryMiB") { value(512) }
+            }
+        assertEquals("$appId", FakeDeploymentPlatform.requests.single().projectIds)
+
+        FakeDeploymentPlatform.respond = { 500 to """{"error":{"code":"ERR-COMMON-99"}}""" }
+        mockMvc
+            .get("/api/v1/services/$appId/metrics?env=PROD&range=1h") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.limits") { value(nullValue()) }
+            }
     }
 
     @Test

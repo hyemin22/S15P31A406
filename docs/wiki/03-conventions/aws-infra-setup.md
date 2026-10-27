@@ -8,7 +8,7 @@
 | --- | --- |
 | [infra/terraform](../../../infra/terraform/README.md) | AWS 계정 자원, 출력값, RDS 접속, 비용 |
 | [infra/k8s](../../../infra/k8s/README.md) | EKS 배포 경로 설치, 확인 |
-| [infra/ansible](../../../infra/ansible/README.md), [infra/jenkins](../../../infra/jenkins/README.md) | SSAFY EC2의 Jenkins |
+| [infra/ansible](../../../infra/ansible/README.md), [infra/jenkins](../../../infra/jenkins/README.md) | SSAFY EC2의 Jenkins, Prometheus·Loki |
 | [ADR 0003](../02-architecture/adr/0003-terraform-iac.md), [0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md), [0015](../02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md), [0016](../02-architecture/adr/0016-app-host-authentication-envoy.md) | Terraform, GitOps 배포, Gateway, 앱 주소 결정 |
 
 > **공유 인프라를 바꾸는 명령(`terraform apply`, `bootstrap.sh --yes`, `ansible-playbook`)은 팀원 확인을 받은 뒤 실행합니다**(AGENTS.md 보안 규칙). 이 매뉴얼의 단계마다 먼저 바뀔 내용을 보는 명령(`plan`, `--check`, `--yes` 없는 실행)이 있습니다.
@@ -96,6 +96,7 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | Jenkins admin·플랫폼 계정 비밀번호, 웹훅 토큰, Clone용 GitLab 토큰 | ✔ | 9단계 전에 정함 | Ansible vault(암호화) |
 | Jenkins API 토큰, 웹훅 토큰, GitLab 그룹 토큰, SAML 값 | ✔ | 10단계 전에 발급 | Parameter Store `/gscode/prod/...`(10-1) |
 | Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
+| 서비스 토큰(헬스체크·Prometheus·지표 수집 대상·내부 호출), Prometheus·Loki 접속 값, Teams·Outlook 웹훅 | ✔ | 모니터링·알림을 붙일 때 | Parameter Store `/gscode/prod/service-tokens/...`, `/gscode/prod/ops/...`(10-5) |
 
 - 비밀값은 저장소·대화창·이슈에 붙여 넣지 않습니다. 명령으로 발급하면 화면 출력은 지웁니다.
 - `terraform.tfvars`, `backend.hcl`, `*.tfstate`, `.terraform/`, Ansible `hosts.yml`·`vault.yml`은 `.gitignore`에 있습니다. `.terraform.lock.hcl`은 커밋합니다.
@@ -255,7 +256,7 @@ aws iam create-access-key --user-name "$(terraform -chdir=infra/terraform/platfo
 
 | 파일 | 값 |
 | --- | --- |
-| `inventory/hosts.yml` | 서버 주소·SSH 키, `jenkins_url`, `jenkins_platform_webhook_url`(배포 플랫폼 HOOK-01 주소), `jenkins_gitlab_base_url`, `jenkins_image_registry` = `terraform output -raw ecr_registry`, `jenkins_static_bucket` = `terraform output -raw static_bucket` |
+| `inventory/hosts.yml` | 서버 주소·SSH 키, `tls_domain`(서버를 가리키는 도메인, HTTPS 인증서용), `jenkins_url`(`https://<tls_domain>:8090/`), `jenkins_platform_webhook_url`(배포 플랫폼 HOOK-01 주소), `jenkins_gitlab_base_url`, `jenkins_image_registry` = `terraform output -raw ecr_registry`, `jenkins_static_bucket` = `terraform output -raw static_bucket` |
 | `inventory/group_vars/jenkins/vault.yml`(암호화) | `vault_jenkins_admin_password`, `vault_jenkins_platform_password`, `vault_jenkins_platform_webhook_token`(`openssl rand -hex 32`), `vault_jenkins_gitlab_clone_token`(사용자 앱 저장소를 읽는 그룹 토큰, `read_repository`), `vault_jenkins_ecr_push_access_key_id`, `vault_jenkins_ecr_push_secret_access_key` |
 
 ```sh
@@ -269,6 +270,7 @@ ansible-playbook jenkins.yml --ask-vault-pass                  # 팀원 확인 �
 ```
 
 - 로컬 전용 값(`IMAGE_REGISTRY_USERNAME`, `IMAGE_REGISTRY_PASSWORD`, `IMAGE_PLATFORM`, `STATIC_S3_ENDPOINT`)은 비워 둡니다. 운영은 ECR 로그인과 S3를 씁니다.
+- Jenkins는 HTTPS만 받습니다. 플레이북이 certbot으로 `tls_domain`의 Let's Encrypt 인증서를 받으므로, 처음 실행할 때 80 포트가 인터넷에서 닿아야 합니다(받는 동안만 ufw에서 엽니다, [Ansible README](../../../infra/ansible/README.md#https-인증서)).
 - Jenkins 포트(기본 8090)는 `hosts.yml`의 `jenkins_allowed_cidrs`에서만 받습니다. EKS NAT 공인 IP(`terraform output nat_public_ips`)는 꼭 넣습니다. 플랫폼 파드는 NAT를 거쳐 Jenkins를 부릅니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한)에 있습니다.
 - 처음 띄운 뒤 `gscode-platform` 계정으로 로그인해 API 토큰을 발급합니다([Jenkins README](../../../infra/jenkins/README.md#배포-플랫폼-연결)).
 
@@ -313,12 +315,12 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 | `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
 | `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
 | `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다 |
-| `deployment/jenkins-base-url` | `http://<SSAFY EC2>:8090` |
+| `deployment/jenkins-base-url` | `https://<tls_domain>:8090` |
 | `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |
 | `deployment/jenkins-webhook-token` | Ansible vault의 `vault_jenkins_platform_webhook_token`과 같은 값 |
 | `deployment/argocd-token` | 아래 10-3에서 발급 |
 
-- 앱 접근 인증·지표 수집용 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상)은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 모니터링을 붙일 때 발급해 더합니다. 비어 있으면 그 기능만 꺼집니다.
+- 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상, 내부 호출)과 운영 관리의 Prometheus·Loki·알림 값은 Terraform이 자리를 만들지 않습니다. 값을 넣은 뒤 차트에서 하나씩 켭니다(10-5).
 - SAML 속성 이름(`subject`, `displayName`, `email`, `employeeNo`)은 차트 값(`global.saml`)에 있습니다.
 
 ### 10-2. DB 준비 (한 번)
@@ -326,10 +328,10 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 [`infra/k8s/eks/db-init.sh`](../../../infra/k8s/eks/db-init.sh)를 실행합니다. 클러스터 안 임시 pod에서 다음을 처리합니다.
 
 1. `gscode_app` 계정을 만듭니다. 이미 있으면 비밀번호만 Parameter Store 값으로 맞춥니다.
-2. 배포·인증 스키마를 그 계정 소유로 적용합니다. `app` 테이블이 있으면 건너뜁니다.
+2. 공통 스키마 원본([`common/db/schema.sql`](../../../common/db/schema.sql), 인증·배포·운영 관리 전체)을 그 계정 소유로 적용합니다. `app` 테이블이 있으면 건너뜁니다.
 3. 운영 초기 데이터([`prod-seed.sql`](../../../deployment/backend/db/prod-seed.sql): 표준 템플릿 `gscode/template-dashboard`·`template-fullstack`, 데이터 소스)를 넣습니다.
 
-비밀번호는 임시 Secret으로만 넘기고 바로 지웁니다. 운영 관리 테이블은 운영 관리 앱이 시작할 때 만듭니다.
+비밀번호는 임시 Secret으로만 넘기고 바로 지웁니다. 앱은 기동할 때 DDL을 실행하지 않습니다. 이미 있는 DB의 스키마 변경은 [DB 변경 이력](../02-architecture/db-changes/README.md#운영-수동-적용-절차)의 버전 문서 up SQL을 같은 스크립트의 `--seed`로 적용합니다([ADR 0026](../02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 
 ```sh
 bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/prod-seed.sql          # 바뀔 내용 확인
@@ -363,7 +365,13 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
    ```
 
 - 첫 로그인한 회원은 `DEVELOPER`입니다. 관리자·승인자는 DB에서 `member.role`을 바꾸고, 그 사람이 다시 로그인하면 반영됩니다.
-- 운영 관리 API는 가짜 구현이 남아 있어 기동하지 않으므로(`FakeImplementationGuard`) `replicas.opsBackend: 0`입니다. 실제 구현이 들어오면 1로 올립니다.
+- 운영 관리 API는 가짜 구현을 차트 값 `ops.allowFakes: true`(`OPS_ALLOW_FAKES`)로 허용해 `replicas.opsBackend: 1`로 띄웁니다(S15P31A406-269). 허용하지 않으면 `FakeImplementationGuard`가 기동을 막습니다. 실제 구현 전까지 중지·보관·폐기와 담당 변경은 기록만 바뀌고 앱·DB·배포 플랫폼은 그대로입니다. 남은 가짜는 다음과 같고, 모두 실제 구현으로 바뀌면 `ops.allowFakes: false`로 돌립니다.
+  - `FakeDeploymentRuntimeClient`: 배포 플랫폼 런타임 제어(실행 정지·재개, 서빙 전환, 자원·데이터 볼륨·설정 삭제, 재배포, 심사 반려)
+  - `FakeDeploymentProjectClient`: 배포 플랫폼 담당 변경(PROJ-06)
+  - `FakeAppBackup`: 중지 전 앱 DB 백업(`OPS_BACKUP_MODE` 기본 `fake`, 실제는 `shared-db`)
+  - `FakeSharedAppTables`: 폐기 때 공용 DB 앱 전용 테이블 삭제(`OPS_SHARED_TABLES_MODE` 기본 `fake`, 실제는 `jdbc`)
+- 운영 관리 API는 기동할 때 DDL을 실행하지 않습니다(`SQL_INIT_MODE=never`, ADR 0026). 운영 관리 전용 테이블·함수는 [DB 변경 0002](../02-architecture/db-changes/0002-2026-10-27-ops-objects.md)로 RDS에 적용했습니다(2026-10-27).
+- 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)을 켜지 않으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 켜지 않으면 그 기능만 꺼져 있습니다. 켜는 방법은 10-5에 있습니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
 
 ### 10-4. master 병합 때 자동 배포
@@ -385,6 +393,104 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 - 되돌리기: 배포 정의 저장소에서 `platform/values.yaml`의 태그를 이전 값으로 커밋하면 Argo CD가 그 이미지로 돌아갑니다.
 - 전체를 다시 배포하려면 `master`에서 파이프라인을 수동 실행합니다(Build → Pipelines → Run pipeline). 이미 있는 이미지는 다시 만들지 않습니다.
 
+### 10-5. 모니터링·알림 비밀값 켜기
+
+인증 서버·운영 관리·배포 플랫폼 API가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, 알림 웹훅을 Parameter Store에서 읽어 환경 변수로 넣습니다(S15P31A406-271). 차트 값 `secrets.auth.*`·`secrets.ops.*`로 **키마다** 켜고, 내부 호출 토큰은 기존 `opsDeploymentInternal.enabled`로 켭니다.
+
+> **상태**: 운영은 2026-10-27에 모두 켰습니다(SSM 12개 등록, `values.yaml`의 `secrets.auth.*`·`secrets.ops.*`·`opsDeploymentInternal.enabled`를 `true`로). 모니터링 EC2에 `PROMETHEUS`·`METRICS_TARGETS` 토큰 파일 배치도 끝났습니다. 앱 지표 수집 job 켜기(`hosts.yml`의 `monitoring_metrics_targets_url`, [Ansible README 「앱 지표 수집 켜기」](../../../infra/ansible/README.md#앱-지표-수집-켜기))는 아직 하지 않았습니다.
+
+- 켠 키에 Parameter Store 값이 없으면 ExternalSecret이 실패하고, 그 Secret을 읽는 pod가 뜨지 못합니다. 그래서 **등록 → 켜기 → 릴리스** 순서를 지킵니다.
+- 인증 서버 값은 기존 `auth-env`에 더합니다. 운영 관리 값은 하나라도 켜면 `ops-env`를 만들어 `ops-backend`가 읽고, 모두 끄면 `ops-env`를 만들지 않습니다.
+- 내부 호출 토큰은 별도 Secret `gscode-ops-deployment-internal-v1`(`token` 키)을 만들어 운영 관리와 배포 플랫폼에 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 넣습니다.
+
+| 경로(`/gscode/prod/` 아래) | 환경 변수 | 쓰는 곳 | 차트 값 | 값 |
+| --- | --- | --- | --- | --- |
+| `service-tokens/health-check` | `AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN`, `HEALTH_CHECK_TOKEN` | 인증 서버(검증), 운영 관리(헬스체크 호출) | `secrets.auth.healthCheckToken`, `secrets.ops.healthCheckToken` | `HEALTH_CHECK` 용도 계측 JWT |
+| `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
+| `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
+| `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
+| `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
+| `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |
+| `ops/prometheus-password` | `PROMETHEUS_PASSWORD` | 운영 관리 | `secrets.ops.prometheusPassword` | Ansible vault의 `vault_monitoring_query_password` |
+| `ops/loki-url` | `LOKI_URL` | 운영 관리(오류 로그 조회) | `secrets.ops.lokiUrl` | `https://<tls_domain>:3100` |
+| `ops/loki-username` | `LOKI_USERNAME` | 운영 관리 | `secrets.ops.lokiUsername` | 조회 계정 `gscode-ops` |
+| `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
+| `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림) | `secrets.ops.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
+| `ops/outlook-webhook-url` | `OUTLOOK_WEBHOOK_URL` | 운영 관리(Outlook 메일 알림) | `secrets.ops.outlookWebhookUrl` | Power Automate 메일 흐름의 웹훅 URL |
+
+- 서비스 토큰은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 같은 경로 하나를 인증 서버와 운영 관리가 함께 읽으므로 검증하는 쪽과 부르는 쪽 값이 어긋나지 않습니다.
+- Prometheus·Loki 값은 [Ansible README 「Prometheus·Loki」](../../../infra/ansible/README.md#prometheusloki)에서 세운 서버의 값입니다. 서버 주소(`<tls_domain>`)는 문서·저장소에 적지 않습니다.
+
+#### 1) 서비스 토큰 등록
+
+1. ADMIN 액세스 JWT 파일로 발급 도구를 실행해 용도별 토큰 파일을 만듭니다([인증 서버 README](../../../auth/README.md#관리자-발급-api와-파일-저장)). 파일은 저장소 밖의 접근 제한 디렉터리에 둡니다. 도구는 토큰을 화면·명령 인자에 남기지 않습니다.
+
+   ```sh
+   node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr \
+     --admin-token-file /secure/gscode/admin-access.token --purpose HEALTH_CHECK --output /secure/gscode/health-check.token
+   ```
+
+   `PROMETHEUS` → `prometheus.token`, `METRICS_TARGETS` → `metrics-targets.token`, `OPS_DEPLOYMENT_INTERNAL` → `ops-deployment-internal.token`도 같은 방법으로 만듭니다.
+2. 파일 경로를 넘겨 SecureString으로 등록합니다. 값을 명령 인자에 직접 쓰지 않습니다(`file://`은 AWS CLI가 파일 내용을 읽습니다). 이미 있는 값을 바꿀 때만 `--overwrite`를 붙입니다.
+
+   ```sh
+   MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --type SecureString \
+     --name /gscode/prod/service-tokens/health-check --value file:///secure/gscode/health-check.token --query Version --output text
+   ```
+
+   `service-tokens/prometheus`·`service-tokens/metrics-targets`도 같은 방법으로 등록합니다.
+
+   내부 호출 토큰은 `put-parameter` 대신 등록 도구로 넣습니다. 서명·발급자·용도 클레임·유효기간과 AWS 계정을 먼저 확인한 뒤 `service-tokens/ops-deployment-internal`을 만듭니다. 바꿀 때만 `--replace`를 붙입니다([인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)).
+
+   ```sh
+   node auth/scripts/publish-ops-internal-token.mjs --token-file /secure/gscode/ops-deployment-internal.token \
+     --public-key-file /secure/gscode/jwt-public.pem --issuer https://auth.gscode.co.kr --aws-region us-east-2 \
+     --aws-profile gscode --expected-account-id '<AWS_ACCOUNT_ID>'
+   ```
+
+3. `PROMETHEUS`·`METRICS_TARGETS` 토큰은 Prometheus 서버도 씁니다. **한 번 발급한 같은 파일**을 모니터링 서버(SSAFY EC2)의 `/opt/gscode/monitoring/secrets/`에 두고([Ansible README 「앱 지표 수집 켜기」](../../../infra/ansible/README.md#앱-지표-수집-켜기)), 같은 파일로 위처럼 SSM에도 등록합니다. 다시 발급하면 `jti`가 달라 인증 서버·운영 관리의 값과 맞지 않습니다. 토큰 파일은 Ansible·저장소·채팅을 거치지 않습니다.
+4. 등록과 배치가 끝나면 발급 파일을 지웁니다(`shred -u`).
+
+#### 2) 나머지 값 등록
+
+Prometheus·Loki 접속 값과 웹훅 URL은 10-1과 같이 화면·셸 기록에 남지 않게 넣습니다. 처음 만들 때는 `--overwrite`를 빼도 됩니다.
+
+```sh
+read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --overwrite \
+  --type SecureString --name /gscode/prod/ops/<경로> --value "$V" --query Version --output text; unset V
+```
+
+#### 3) 차트에서 켜고 릴리스
+
+1. 등록한 경로를 확인합니다. 값은 출력하지 않습니다.
+
+   ```sh
+   MSYS_NO_PATHCONV=1 aws ssm get-parameters-by-path --profile gscode --path /gscode/prod/service-tokens --query 'Parameters[].Name'
+   MSYS_NO_PATHCONV=1 aws ssm get-parameters-by-path --profile gscode --path /gscode/prod/ops --query 'Parameters[].Name'
+   ```
+
+2. 등록한 키만 [`values.yaml`](../../../infra/helm/platform-apps/values.yaml)의 `secrets`에서 `true`로 바꿔 `master`에 병합합니다(운영은 2026-10-27에 모두 `true`). 내부 호출 토큰은 `opsDeploymentInternal.enabled`를 `true`로 바꿉니다. 예를 들어 헬스체크와 내부 호출만 켤 때는 다음과 같습니다.
+
+   ```yaml
+   secrets:
+     auth:
+       healthCheckToken: true
+     ops:
+       healthCheckToken: true
+   opsDeploymentInternal:
+     enabled: true
+   ```
+
+3. Argo CD(`gscode-platform-apps`)가 반영하면 ExternalSecret이 Secret을 만들고, Deployment가 바뀐 경우(`ops-env`를 처음 만들 때) pod가 새로 뜹니다. 이미 있던 `auth-env`에 키를 더하거나 값을 바꿨을 때는 10-3의 4번처럼 Secret 동기화 뒤 앱을 다시 시작해야 새 값을 씁니다.
+
+   ```sh
+   kubectl -n gscode get externalsecret auth-env ops-env gscode-ops-deployment-internal-v1   # STATUS가 SecretSynced
+   kubectl -n gscode rollout restart deploy/auth deploy/ops-backend deploy/deployment-backend
+   ```
+
+- 토큰을 바꿀 때는 새로 발급한 파일로 SSM(`--overwrite`)과 Prometheus 서버 파일을 함께 바꾸고 앱을 다시 시작합니다. 검증하는 쪽과 부르는 쪽 적용 시점이 다르면 그사이 401이 날 수 있습니다(ADR 0021).
+- 키를 끄면 ExternalSecret에서 빠지고, 운영 관리 값을 모두 끄면 `ops-env`와 `ops-backend`의 `envFrom`이 함께 사라집니다.
+
 ## 11. 확인
 
 | 확인 | 기대 |
@@ -395,13 +501,13 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (Envoy가 응답, 인증서 오류 없음) |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.dev.gscode.co.kr/` | 404 (개발 주소 인증서·DNS 확인) |
-| Jenkins `http://<SSAFY EC2>:8090` 익명 접근 | 403 |
+| Jenkins `https://<tls_domain>:8090` 익명 접근 | 403 |
 | 허용하지 않은 IP에서 Jenkins `/login` | 시간 초과(접근 제한, [14절](#14-ip-접근-제한)) |
 | 플랫폼 파드에서 Jenkins 호출(아래 임시 pod) | 나가는 IP가 `nat_public_ips`와 같고 `/login` 200 |
 
 ```sh
 kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --command -- sh -c \
-  'curl -s https://checkip.amazonaws.com; curl -s -o /dev/null -w "%{http_code}\n" http://<SSAFY EC2>:8090/login'
+  'curl -s https://checkip.amazonaws.com; curl -s -o /dev/null -w "%{http_code}\n" https://<tls_domain>:8090/login'
 ```
 
 ### 운영에서 아직 확인하지 못한 것
@@ -432,6 +538,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 ## 13. 비용 줄이기와 정리
 
+- 자원 상태와 실제 비용(Cost Explorer, 크레딧 적용 전)은 `bash infra/terraform/check-aws.sh`로 읽기만 해서 봅니다. 없애기로 한 자원(제어 평면 로그, Secrets Manager, 고객 관리 KMS 키, 로그 그룹, 붙지 않은 EBS·Elastic IP)이 다시 생기면 `[주의]`로 알려 줍니다. 계획([예산](../04-team/budget.md))과 비교까지 하려면 Claude Code에서 "AWS 상태랑 비용 확인해줘" 또는 `/aws-cost-check`로 부릅니다.
 - 노드 수는 Cluster Autoscaler가 정합니다([ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)). pod가 `Pending`이면 그 노드 그룹을 늘리고, 10분 동안 필요 없는 노드는 지워 `min`까지 줄입니다. 범위는 `terraform.tfvars`의 `platform_node_count`, `service_node_count`의 `min`·`max`로 바꾸고 apply합니다.
 - `desired`는 노드 그룹을 처음 만들 때만 쓰입니다. EKS 모듈이 그 뒤 변경을 무시하므로(`ignore_changes`) tfvars로는 노드 수가 바뀌지 않습니다. 당장 손으로 바꿔야 하면 AWS CLI나 콘솔(EKS → 컴퓨팅 → 노드 그룹 → 편집)에서 `min`·`max` 안에서 바꿉니다. Cluster Autoscaler가 다시 필요한 만큼으로 맞춥니다.
 - 지금 상태는 `kubectl -n kube-system get cm cluster-autoscaler-status -o jsonpath='{.data.status}'`로 봅니다.
@@ -455,14 +562,15 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 ## 14. IP 접근 제한
 
-관리용 입구 두 곳은 정해 둔 IP에서만 받습니다. 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins 화면을 열려면 그 사람의 공인 IP를 아래 두 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
+관리용 입구 세 곳은 정해 둔 IP에서만 받습니다. 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins·Prometheus 화면을 열려면 그 사람의 공인 IP를 아래 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
 
-허용 목록에는 팀원 개인 IP가 들어가므로 저장소에 올리지 않습니다. 두 목록 모두 Git에서 제외한 파일(`terraform.tfvars`, `hosts.yml`)에만 있고, 지금 적용된 값은 아래 「현재 목록 보기」 명령으로 확인합니다.
+허용 목록에는 팀원 개인 IP가 들어가므로 저장소에 올리지 않습니다. 세 목록 모두 Git에서 제외한 파일(`terraform.tfvars`, `hosts.yml`)에만 있고, 지금 적용된 값은 아래 「현재 목록 보기」 명령으로 확인합니다.
 
 | 무엇을 | 왜 제한하나 | 누가 접근하나 | 설정 위치 | 반영 |
 | --- | --- | --- | --- | --- |
 | **EKS API 서버** (공개 엔드포인트) | 클러스터 전체를 바꿀 수 있는 관리 API입니다. IAM 인증이 있어도 인터넷 전체에 열어 둘 이유가 없습니다 | 인프라 담당·팀원의 `kubectl`, Lens, Helm, `bootstrap.sh`(7단계), Terraform의 Kubernetes 접근 | Terraform `cluster_endpoint_public_access_cidrs` (`infra/terraform/platform/terraform.tfvars`) | `terraform plan` → `apply` |
-| **Jenkins** (SSAFY EC2 8090 포트) | 빌드를 실행하고 ECR·S3 키를 가진 서버입니다. 익명 요청은 막혀 있지만(403) 로그인 화면까지 인터넷에 둘 필요가 없습니다 | 배포 플랫폼(EKS 파드가 **NAT 공인 IP**로 Jenkins API 호출), Jenkins 화면을 보는 팀원 | Ansible `jenkins_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook jenkins.yml` |
+| **Jenkins** (SSAFY EC2 8090 포트, HTTPS) | 빌드를 실행하고 ECR·S3 키를 가진 서버입니다. 익명 요청은 막혀 있지만(403) 로그인 화면까지 인터넷에 둘 필요가 없습니다 | 배포 플랫폼(EKS 파드가 **NAT 공인 IP**로 Jenkins API 호출), Jenkins 화면을 보는 팀원 | Ansible `jenkins_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook jenkins.yml` |
+| **Prometheus·Loki** (SSAFY EC2 9090·3100 포트, HTTPS) | 운영 지표와 앱 로그가 모입니다. 기본 인증이 있지만 로그인 화면·API를 인터넷 전체에 둘 필요가 없습니다 | 운영 관리 백엔드(조회)와 EKS 로그 수집기(전송)가 **NAT 공인 IP**로 호출, Prometheus 화면을 보는 팀원 | Ansible `monitoring_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook monitoring.yml` |
 
 ### EKS API에 IP 더하기
 
@@ -496,6 +604,21 @@ ansible-playbook jenkins.yml --ask-vault-pass                     # 팀원 확�
 - **EKS NAT 공인 IP(`terraform output nat_public_ips`)는 빼지 않습니다.** 빠지면 배포 플랫폼이 Jenkins에 빌드를 요청하지 못합니다. NAT Gateway를 다시 만들면(VPC 재생성, `destroy` 뒤 재설치) IP가 바뀌므로 이 목록도 고칩니다.
 - 막히는 원리와 서버에 생기는 파일은 [Ansible README](../../../infra/ansible/README.md#jenkins-포트-접근-제한)에 있습니다. EC2의 ufw는 22번만 열려 있지만, Docker가 연 포트는 ufw를 거치지 않으므로 이 목록이 실제로 막는 곳입니다.
 
+### Prometheus·Loki에 IP 더하기
+
+Jenkins와 같은 `hosts.yml`의 `monitoring_allowed_cidrs`를 고칩니다. 목록이 Jenkins와 따로라서, Jenkins에 IP를 더해도 여기는 열리지 않습니다.
+
+```sh
+sudo iptables -S GSCODE-MONITORING                                # (EC2에서) 현재 목록 보기
+cd ~/gscode-infra/infra/ansible
+nano inventory/hosts.yml                                          # monitoring_allowed_cidrs에 "<새 팀원 IP>/32" 추가
+ansible-playbook monitoring.yml --check --diff --ask-vault-pass   # 접근 제한 스크립트만 바뀌는지 확인
+ansible-playbook monitoring.yml --ask-vault-pass                  # 팀원 확인 뒤. Prometheus·Loki는 다시 시작하지 않습니다
+```
+
+- **EKS NAT 공인 IP는 빼지 않습니다.** 빠지면 운영 관리가 지표·오류를 조회하지 못하고, 로그 수집기가 로그를 보내지 못합니다.
+- 브라우저로 `https://<tls_domain>:9090`에 들어가면 기본 인증 창이 뜹니다. 조회 계정(`gscode-ops`)으로 로그인합니다. 계정과 서버 구성은 [Ansible README](../../../infra/ansible/README.md#prometheusloki)에 있습니다.
+
 ### 제한하지 않는 곳
 
 | 무엇 | 이유 |
@@ -504,3 +627,4 @@ ansible-playbook jenkins.yml --ask-vault-pass                     # 팀원 확�
 | RDS | 공인 IP가 없고(`publicly_accessible = false`) 인터넷 경로가 없는 database 서브넷에 있으며, EKS 노드 보안 그룹의 5432만 받습니다. IP를 더해 여는 방식이 아니라, 클러스터 안의 파드를 거쳐 접속합니다 |
 | 정적 앱 S3 버킷 | 퍼블릭 접근을 막고, 버킷 정책으로 VPC 엔드포인트를 거친 읽기만 허용합니다. Jenkins는 IAM 키로 올립니다 |
 | SSAFY EC2 SSH(22) | SSAFY가 지급한 서버의 기본 설정(ufw 22 허용)을 그대로 씁니다. 키 파일로만 접속합니다 |
+| SSAFY EC2 HTTP(80) | Let's Encrypt가 도메인 소유를 확인하는 곳이라 IP를 정할 수 없습니다. 평소에는 ufw로 닫혀 있고, certbot이 인증서를 받거나 갱신하는 동안만 열립니다 |

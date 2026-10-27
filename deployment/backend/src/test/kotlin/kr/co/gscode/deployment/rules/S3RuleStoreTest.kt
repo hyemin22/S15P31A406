@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.rules
 
+import kr.co.gscode.common.rules.RuleStorageProperties
+import kr.co.gscode.common.rules.S3RuleStore
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait

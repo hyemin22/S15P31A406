@@ -12,6 +12,7 @@ COPY gradle/ gradle/
 COPY deployment/backend/build.gradle.kts deployment/backend/
 COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
+COPY common/rules/build.gradle.kts common/rules/
 COPY auth/build.gradle.kts auth/
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/

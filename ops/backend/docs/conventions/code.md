@@ -129,6 +129,7 @@ log.error("서비스 헬스체크에 실패했습니다. projectId={}", projectI
 - **헬스 상태**(`app_health`)는 `health/service/AppHealthService`로만 바꾸고 읽습니다. 헬스체크 결과는 30초 주기 실행기가 `record`로 남기고, 재시작·복구는 실행을 다시 켠 뒤 `markStarting`으로 기동 중으로 바꾸고 `healthOf`로 기동을 확인합니다. 헬스체크 대상과 앱 단위 헬스 판정은 DB 함수 `ops_app_health_checked`·`ops_app_health`에 두고, 헬스체크·헬스 조회(OPS-02)·앱 목록·요약(OPS-01·09)이 같이 씁니다. 검사 주소는 `HEALTH_DEV_URL`·`HEALTH_PROD_URL`(`{domain}`을 앱 도메인으로 바꿈)로 정하고, 앱 URL 인증을 통과하는 헬스체크 토큰은 `HEALTH_CHECK_TOKEN`(비밀값)으로 넣습니다.
 - **지표 수집 대상 목록**(`GET /internal/v1/metrics/targets`)은 플랫폼 JWT가 아니라 지표 수집 토큰(계측 전용 JWT)으로만 엽니다. `SecurityConfig`가 이 경로의 체인을 먼저 두고, `global/auth/MetricsTargetsTokenDecoder`가 인증 서버와 같은 공통 검증 코드(`common/auth-token`의 `InstrumentationJwt`, 용도 `METRICS_TARGETS`)로 서명·발급자·만료·`aud`·`scope`·`sub`·`token_use`를 확인하고 등록 토큰 `METRICS_TARGETS_TOKEN`과 비교합니다. 검증 규칙을 운영 관리에 따로 두지 않습니다. 이 디코더는 빈으로 두지 않습니다(플랫폼 JWT 디코더와 섞이지 않게). 대상 규칙은 헬스체크와 같아 `HealthCheckTargetRepository`를 씁니다.
 - **성능 지표**(OPS-03)는 `metrics/client/PrometheusClient`로만 Prometheus를 부릅니다. 주소와 기본 인증은 `PROMETHEUS_URL`·`PROMETHEUS_USERNAME`·`PROMETHEUS_PASSWORD`(비밀값)이고, 주소가 없으면 부르지 않고 데이터 없음으로 답합니다. 실패는 502(`ERR-COMMON-07`)입니다. Prometheus를 기다리는 동안 DB 연결을 잡지 않도록 `ServiceMetricsService`에는 트랜잭션을 두지 않습니다. 통합 테스트는 `FakePrometheus`(로컬 HTTP 서버)로 응답을 정합니다.
+- **배포 정보**(마지막 배포 시각·리소스 상한)는 `app/client/DeploymentInfoClient`로만 배포 플랫폼 내부 API(`GET /internal/v1/projects/deploy-info?projectIds=`)에 묻습니다. 여러 앱을 한 번에(최대 100개) 묻고, 주소는 `DEPLOYMENT_BASE_URL`, 토큰은 `OPS_DEPLOYMENT_INTERNAL_TOKEN`(비밀값, ADR 0021)입니다. 둘 중 하나가 없거나 호출이 실패하면 빈 결과를 주고, 쓰는 쪽(OPS-10 `lastDeployedAt`, OPS-03 `limits`)은 그 값만 null로 두고 200으로 답합니다. 앱 상세는 읽기 트랜잭션 안에서 부르므로 타임아웃이 짧습니다(연결 1초·읽기 2초). 통합 테스트는 `FakeDeploymentPlatform`(로컬 HTTP 서버)으로 응답을 정합니다.
 - **오류**(OPS-04)는 5xx 건수를 `PrometheusClient`로, 오류 로그를 `metrics/client/LokiClient`로 가져옵니다. Loki 주소와 기본 인증은 `LOKI_URL`·`LOKI_USERNAME`·`LOKI_PASSWORD`(비밀값)이고, 주소가 없으면 부르지 않고 로그 없음으로 답합니다. 한쪽만 실패하면 `warnings`로 부분 응답하고, 조회한 쪽이 모두 실패하면 502입니다. `ServiceErrorsService`는 권한·앱 확인만 `TransactionTemplate` 안에서 하고 외부 조회 중에는 DB 연결을 잡지 않습니다. 통합 테스트는 `FakePrometheus`·`FakeLoki`로 응답을 정합니다.
 - **담당 현업자 변경**(OPS-12)은 `service/service/ServiceOwnerService`로만 합니다. 담당자 열은 배포 플랫폼 것이라 `service/client/DeploymentProjectClient`(PROJ-06)로 바꾸고, 배포 플랫폼도 앱 행을 잠그므로 잠금을 두 번 잡습니다(확인 후 풂 → PROJ-06 → 다시 잠그고 기록·알림). PROJ-06이 생기기 전에는 `FakeDeploymentProjectClient`가 로그만 남깁니다.
 - **접속 반영**은 `usage/service/AccessSyncService`로만 합니다. 정리 배치(00:30)가 첫 단계로 `sync(today)`를 부르고, 결과의 `autoCleanupAllowed`가 false면(실패 또는 수집 공백일) 현업자 알림·자동 중지를 건너뜁니다. 실패 알림은 `sync`가 보냅니다. 접속 기록 테이블(`app_daily_access`)은 `usage/repository/AppDailyAccessRepository`로만 읽고 지우며, 관리자·승인자는 질의에서 `member.role`로 뺍니다. 활용도 조회(OPS-05)는 `usage/service/ServiceUsageService`가 같은 저장소로 조회할 때 계산하고, 일별 값을 따로 저장하지 않습니다.
@@ -177,17 +178,12 @@ fun stop(projectId: Long, request: ServiceStopRequest) { ... }
 ## 10. DB 스키마
 
 - 팀 합의(2026-10-16)에 따라 **마이그레이션 도구(Flyway)는 쓰지 않습니다.**
-- **방식**: `src/main/resources/schema.sql` + `spring.jpa.hibernate.ddl-auto=validate`
-  - 앱이 시작할 때마다 `schema.sql`이 실행되어 테이블을 만듭니다(`spring.sql.init.mode=always`).
+- **방식**: 인증·배포·운영 관리 공통 스키마 원본 [`common/db/schema.sql`](../../../../common/db/schema.sql) + `spring.jpa.hibernate.ddl-auto=validate`([팀 ADR 0026](../../../../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md))
+  - 앱은 기동할 때 DDL을 실행하지 않습니다(`spring.sql.init.mode=never`). 로컬 compose와 Testcontainers는 DB 컨테이너를 처음 만들 때 원본을 실행합니다(테스트는 Gradle이 원본을 테스트 리소스 `db/schema.sql`로 복사).
   - Hibernate는 테이블을 만들지 않고, 엔티티와 테이블이 맞는지만 검사합니다. 다르면 앱이 뜨지 않습니다.
-- **`schema.sql`은 여러 번 실행해도 안전하게 씁니다.**
-  - 테이블·인덱스: `CREATE ... IF NOT EXISTS`
-  - 컬럼 추가: `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
-  - 외래키: `DROP CONSTRAINT IF EXISTS` 다음 줄에 `ADD CONSTRAINT` (PostgreSQL은 `ADD CONSTRAINT IF NOT EXISTS`를 지원하지 않습니다)
-  - ENUM 타입: `CREATE TYPE`은 `IF NOT EXISTS`가 없으므로 `DO $$ ... EXCEPTION WHEN duplicate_object THEN NULL; END $$`로 감쌉니다. 값을 추가할 때는 `ALTER TYPE ... ADD VALUE IF NOT EXISTS`를 씁니다.
-  - 트리거: `CREATE OR REPLACE FUNCTION` 다음에 `DROP TRIGGER IF EXISTS`, `CREATE TRIGGER` 순서로 씁니다.
-  - 문장 구분자는 세미콜론이 아니라 `@@`입니다(`spring.sql.init.separator=@@`). 트리거 함수 본문(`$$ ... $$`) 안의 세미콜론을 Spring이 문장 끝으로 오해하지 않게 하기 위해서입니다. 각 문장 뒤에 한 줄로 `@@`를 적고, 문장 안에는 세미콜론을 자유롭게 씁니다.
-- **이미 있는 테이블의 구조 변경**(컬럼 타입 변경, 이름 변경, 삭제)은 `schema.sql`만으로는 기존 DB에 반영되지 않습니다. 변경 SQL을 MR에 함께 적고 각 DB에 직접 적용합니다. 로컬은 `docker compose down -v`로 DB를 지우고 다시 만들어도 됩니다.
-- 스키마를 바꾸면 같은 MR에서 [ERD](../erd.md)의 DDL도 갱신합니다.
-- **여러 기능이 같은 판정 규칙을 쓰면 DB 함수로 둡니다.** `schema.sql`에 `CREATE OR REPLACE FUNCTION`으로 두고(반환 열이 여러 개인 함수는 `DROP FUNCTION IF EXISTS` 후 `CREATE`), 코드에서는 `JdbcClient`로 호출합니다. ERD에는 함수 목록과 설명만 적고 본문은 복사하지 않습니다. 목록 SQL은 함수를 조인해 거르거나 정렬합니다. 예: 정리 판정 `ops_app_lifecycle(today)`, 진행 중 작업 `ops_app_current_operation(app_id)`, 헬스 판정 `ops_app_health(app_id)`([ERD](../erd.md#운영-관리-전용-정리-판정-함수)).
+- **스키마를 바꾸면** 같은 MR에서 원본을 고치고, [DB 변경 이력](../../../../docs/wiki/02-architecture/db-changes/README.md)에 버전 문서(이미 있는 DB에 실행할 up SQL, down SQL, 운영 적용 상태)를 더하고, [ERD](../erd.md)와 팀 ERD를 고칩니다.
+  - 원본은 빈 DB에 한 번 실행하는 파일입니다(`CREATE TYPE`, 외래키 `ADD CONSTRAINT`를 그대로 씁니다).
+  - 버전 문서의 up은 가능하면 다시 실행해도 안전하게 씁니다. 테이블·인덱스는 `IF NOT EXISTS`, 컬럼은 `ADD COLUMN IF NOT EXISTS`, 외래키는 `DROP CONSTRAINT IF EXISTS` 다음에 `ADD CONSTRAINT`(PostgreSQL은 `ADD CONSTRAINT IF NOT EXISTS`가 없음), ENUM 타입은 `DO $$ ... EXCEPTION WHEN duplicate_object THEN NULL; END $$`, 값 추가는 `ALTER TYPE ... ADD VALUE IF NOT EXISTS`, 트리거는 `DROP TRIGGER IF EXISTS` 다음에 `CREATE TRIGGER`를 씁니다.
+  - 이미 있는 로컬 DB에는 버전 문서의 up SQL을 직접 실행하거나 `docker compose down -v`로 지우고 다시 만듭니다. 운영 RDS는 사람이 버전 문서의 절차로 적용합니다.
+- **여러 기능이 같은 판정 규칙을 쓰면 DB 함수로 둡니다.** 원본에 `CREATE OR REPLACE FUNCTION`으로 두고(버전 문서의 up에서 반환 열이 바뀌는 함수는 `DROP FUNCTION IF EXISTS` 후 `CREATE`), 코드에서는 `JdbcClient`로 호출합니다. ERD에는 함수 목록과 설명만 적고 본문은 복사하지 않습니다. 목록 SQL은 함수를 조인해 거르거나 정렬합니다. 예: 정리 판정 `ops_app_lifecycle(today)`, 진행 중 작업 `ops_app_current_operation(app_id)`, 헬스 판정 `ops_app_health(app_id)`([ERD](../erd.md#운영-관리-전용-정리-판정-함수)).
 - 테이블·컬럼 이름 규칙은 [팀 코드 컨벤션의 Database 절](../../../../docs/wiki/03-conventions/code-convention.md#database-postgresql)을 따릅니다.

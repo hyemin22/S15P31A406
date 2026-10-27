@@ -1,0 +1,54 @@
+# {{ ansible_managed }}
+# Prometheus·Loki 앞에서 HTTPS와 기본 인증을 맡습니다. 조회 계정(운영 관리)은 조회만, 전송 계정(로그 수집기)은 Loki 전송만 됩니다.
+# 인증서는 certbot 역할이 받은 Let's Encrypt 인증서이고, 갱신되면 certbot hook이 이 Nginx를 다시 읽게 합니다.
+worker_processes 1;
+
+events {
+  worker_connections 512;
+}
+
+http {
+  access_log off;
+  server_tokens off;
+
+  ssl_certificate /etc/letsencrypt/live/{{ tls_domain }}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/{{ tls_domain }}/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_session_cache shared:SSL:1m;
+
+  server {
+    listen 9090 ssl;
+
+    location / {
+      auth_basic "GSCode Prometheus";
+      auth_basic_user_file /etc/nginx/query.htpasswd;
+      limit_except GET {
+        deny all;
+      }
+      proxy_pass http://prometheus:9090;
+    }
+  }
+
+  server {
+    listen 3100 ssl;
+
+    location = /loki/api/v1/push {
+      auth_basic "GSCode Loki";
+      auth_basic_user_file /etc/nginx/push.htpasswd;
+      limit_except POST {
+        deny all;
+      }
+      client_max_body_size 10m;
+      proxy_pass http://loki:3100;
+    }
+
+    location / {
+      auth_basic "GSCode Loki";
+      auth_basic_user_file /etc/nginx/query.htpasswd;
+      limit_except GET {
+        deny all;
+      }
+      proxy_pass http://loki:3100;
+    }
+  }
+}

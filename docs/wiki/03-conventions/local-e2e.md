@@ -30,14 +30,14 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
   ├ deployment BE   http://localhost:8080    JWT 검증 (local이 아닌 프로필로 실행)
   ├ ops BE          http://localhost:8081    JWT 검증
-  ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백
+  ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백 (/api → 8080, 헤더 알림 /api/v1/notifications → 8081)
   ├ ops FE          https://localhost:5174   운영 관리 (/api → 8081)
   ├ 임시 로그인 페이지  https://localhost:5175   선택. 프론트 없이 API만 확인할 때 (tools/local-login)
   └ 앱 머리말        http://127.0.0.1:5176    선택. 앱 주소의 플랫폼 머리말(deployment/frontend의 npm run dev:app-shell, 3-1절)
 ```
 
 - 호스트 포트를 15432, 16379로 둔 것은 모듈별 개발용 compose(5432, 6379)와 동시에 띄울 수 있게 하기 위해서입니다.
-- Postgres는 처음 만들 때 ERD 스키마(`deployment/backend/.../schema.sql`) → 인증 스키마(`auth-schema.sql`) → 시드(`deployment/backend/db/local-seed.sql`) 순서로 초기화합니다. 운영 관리 전용 테이블은 ops 백엔드가 기동할 때 만듭니다.
+- Postgres는 처음 만들 때 공통 스키마 원본(`common/db/schema.sql`, 인증·배포·운영 관리 전체) → 시드(`deployment/backend/db/local-seed.sql`) 순서로 초기화합니다. 앱은 기동할 때 DDL을 실행하지 않으므로, 이미 만든 DB에는 [DB 변경 이력](../02-architecture/db-changes/README.md#로컬개발-db)의 up SQL을 적용하거나 `docker compose down -v`로 다시 만듭니다.
 - 인증 서버는 고정 JWT 키로 서명하고, 배포·운영은 같은 공개키로 검증합니다. 키가 같아야 배포·운영 API가 로그인 토큰을 받습니다.
 
 ## 에이전트로 실행
@@ -102,6 +102,8 @@ GitLab 값:
 ```dotenv
 # deployment/frontend/.env.https.local
 VITE_AUTH_BASE_URL=https://localhost:8082
+# 관리자가 내 정보(/account)에서 고르는 운영 관리 주소(S15P31A406-264)
+VITE_OPS_URL=https://localhost:5174
 
 # ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
 OPS_API_TARGET=http://localhost:8081
@@ -320,7 +322,7 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 
 ## 3-2. 개발 규칙 저장소 (SeaweedFS, S15P31A406-169)
 
-기존 SeaweedFS를 재사용하고, 규칙은 익명 읽기를 허용한 정적 앱 버킷과 분리합니다. `.env`에 아래 값을 넣습니다. 기존 S3 키를 참조하므로 비밀값을 복사해 문서나 대화에 넣지 않습니다.
+기존 SeaweedFS를 재사용하고, 규칙은 익명 읽기를 허용한 정적 앱 버킷과 분리합니다. 배포 백엔드(읽기)와 운영 관리 백엔드(발행, S15P31A406-263)가 같은 `.env` 값을 읽습니다. `.env`에 아래 값을 넣습니다. 기존 S3 키를 참조하므로 비밀값을 복사해 문서나 대화에 넣지 않습니다.
 
 ```dotenv
 RULES_BUCKET=gscode-rules
@@ -336,11 +338,13 @@ MCP_PORTAL_URL=https://localhost:5173
 
 SeaweedFS는 버킷마다 볼륨을 7개씩 잡으므로 compose에서 볼륨 수 한도를 100개로 늘려 두었습니다. 이 설정 전에 띄운 환경에서 업로드가 500(`No writable volumes and no free volumes left`)으로 실패하면 `docker compose up -d --wait seaweedfs`로 SeaweedFS 컨테이너만 다시 만듭니다. 데이터 볼륨은 그대로 남습니다.
 
-플랫폼 담당자가 검토된 Git 규칙을 올립니다. 작업은 private 버킷 생성(없을 때만), 버전별 파일·manifest 업로드, current.json 교체 순서입니다. 같은 버전은 덮어쓰지 않고 이전 버전은 남깁니다. 업로드가 중간에 실패하면 현재 버전은 유지되며 새 버전 이름으로 다시 올립니다. 포인터가 가리키는 이전 버전으로 current.json을 되돌리면 롤백할 수 있습니다. 백엔드는 5초 안에 새 포인터를 읽습니다.
+이 명령은 빈 버킷에 Git 규칙을 **첫 묶음**으로 올릴 때만 씁니다. 작업은 private 버킷 생성(없을 때만), 버전별 파일·manifest 업로드, current.json 교체 순서이고, 검사 버전은 `-PcheckRef`가 없으면 묶음 버전과 같습니다. 그 뒤의 규칙 변경은 운영 관리 「개발 규칙」 화면(`/rules`)에서 고쳐 발행하고, 되돌리기도 그 화면에서 합니다([ADR 0025](../02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 같은 버전은 덮어쓰지 않고 이전 버전은 남깁니다. 업로드가 중간에 실패하면 현재 버전은 유지됩니다. 배포 백엔드는 5초 안에 새 포인터를 읽습니다.
+
+공유 `gscode-rules` 버킷에 발행하면 같은 SeaweedFS를 쓰는 다른 worktree의 배포 요청도 새 묶음으로 판정됩니다. 혼자 확인할 때는 `RULES_BUCKET=gscode-rules-<이름>`처럼 다른 버킷을 쓰고, 그 버킷에 `publishRules`로 첫 묶음을 올립니다.
 
 백엔드를 위 `.env`를 읽도록 실행한 뒤 로그인해 `GET /api/v1/rules?projectType=frontend`와 `GET /api/v1/rules/G-01?policySetVersion=policy-v1.0`을 확인합니다. MCP 도구는 get_rules/get_rule이며 camelCase 입력을 씁니다. frontend에는 백엔드 전용 G-06·G-10이 없고 fullstack에는 있습니다. 저장소 장애는 빈 목록이 아니라 ERR-RULE-03입니다.
 
-개발 배포는 규칙 묶음을 읽을 수 있어야 시작되며 Jenkins에 POLICY_REF가 전달됩니다. 현재 Jenkins는 `policy-v1.0`에 대응하는 검사 구현만 지원하며, 누락·미지원 버전은 실패합니다. 새 규칙 묶음을 현재 버전으로 올리기 전에 같은 버전의 검사 구현을 Jenkins 이미지에 배포해야 합니다. 테스트는 `./gradlew :deployment:test`에서 임시 PostgreSQL·SeaweedFS 컨테이너로 검증하며 기존 로컬 DB·볼륨은 수정하지 않습니다.
+개발 배포는 규칙 묶음을 읽을 수 있어야 시작되며 Jenkins에 POLICY_REF(묶음 버전)와 CHECK_REF(검사 버전)가 전달됩니다. 현재 Jenkins는 검사 버전 `policy-v1.0`의 검사 구현만 지원하며, 누락·미지원 버전은 실패합니다. 운영 관리에서 발행한 묶음은 바탕 묶음의 검사 버전을 그대로 쓰므로 Jenkins를 다시 빌드하지 않아도 됩니다. 단, CHECK_REF를 받는 Job 정의와 `verify.sh`가 들어간 Jenkins 이미지로 다시 띄운 뒤에 발행합니다(이전 이미지는 `policy-v1.1` 같은 묶음 버전으로 검사 구현을 찾다 실패). 테스트는 `./gradlew :deployment:test`에서 임시 PostgreSQL·SeaweedFS 컨테이너로 검증하며 기존 로컬 DB·볼륨은 수정하지 않습니다.
 
 ## 4. 실행
 
@@ -427,7 +431,7 @@ UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 I
 ## 6. 수동 E2E 체크리스트
 
 배포 프론트(https://localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
-로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블을 먼저 만듭니다([`auth-schema.sql`](../../../auth/src/main/resources/db/auth-schema.sql) 끝의 「AI 코딩 도구의 MCP 연결」 부분은 다시 실행해도 됩니다).
+로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블이 없으므로 `docker compose down -v`로 DB를 다시 만듭니다(공통 원본 `common/db/schema.sql`에 있습니다).
 
 ```sh
 claude mcp add --transport http gscode-local http://localhost:8080/mcp
@@ -475,7 +479,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | 헤더와 `/account`에 `승인자` 표시 |
 | 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING`. 앱 스토어(`/apps`)에 카드가 보임 |
 | 11-1 | 같은 버전 재요청 | 승인 직후 확인용 배포 없이 앱 상세·공개 요청 화면을 열거나 `request_release_deploy`를 다시 부름 | 앱 상세에 「공개 요청」이 없고, 공개 요청 화면은 「이미 공개된 버전입니다」. API는 409 ERR-DEP-10 |
-| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/apps`, `/admin/users`, `/admin/data-sources` | 전체 앱 목록(누르면 앱 상세, 위치 표시 「앱 관리」), 사용자 목록·역할 변경, 데이터 소스 관리 화면 |
+| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/apps`, `/admin/data-sources`, 운영 프론트 `https://localhost:5174/users` | 전체 앱 목록(누르면 앱 상세, 위치 표시 「앱 관리」), 데이터 소스 관리 화면, 운영 관리의 사용자 목록·역할 변경(포털 `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동) |
 | 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |

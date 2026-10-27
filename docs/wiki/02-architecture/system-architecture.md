@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
+| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins·Prometheus·Loki는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -313,6 +313,7 @@ flowchart LR
 | `{프로젝트명}.dev.gscode.co.kr` | 개발 배포된 앱 |
 
 - 하나의 ALB가 모든 요청을 Envoy Gateway로 보내고, Envoy Gateway가 호스트 기반으로 라우팅합니다. 앱 요청은 인증 서버의 확인을 거칩니다.
+- 예외로 포털 주소(`gscode.co.kr`)의 `/api/v1/notifications`(헤더의 내 알림, NOTI-01~03)는 운영 관리 백엔드로 보냅니다. 같은 출처라 CORS 없이 포털의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 배포 플랫폼으로 갑니다(S15P31A406-266, `infra/helm/platform-apps/templates/httproutes.yaml`).
 - 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.

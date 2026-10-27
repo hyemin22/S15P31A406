@@ -37,11 +37,11 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 현재는 문서, 인증 서버(`auth/`), 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 백엔드 공통 모듈(`common/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`), 로컬 통합 테스트 인프라(루트 `compose.yml`)와 임시 로그인 페이지(`tools/local-login/`)가 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
-백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
+백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`, `common/rules`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
 ```text
 auth/                   # 인증 서버: SAML 연동, JWT 발급·검증, Redis 로그인 세션
-common/                 # 백엔드 공통 모듈: auth-token (플랫폼 JWT 역할·클레임·검증, 배포·운영이 함께 씀)
+common/                 # 백엔드 공통: auth-token (플랫폼 JWT 역할·클레임·검증), rules (개발 규칙 묶음 형식·검증·S3 저장, ADR 0025), db (인증·배포·운영 관리 공통 DB 스키마 원본 schema.sql, ADR 0026)
 ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Spring Boot + Kotlin)
 deployment/             # 배포 플랫폼: frontend/ (배포 포털, Vue 3 + TS), backend/ (플랫폼 API, Spring Boot + Kotlin)
 development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
@@ -51,7 +51,7 @@ samples/                # 가드레일 검증용 샘플 대시보드 3종
 tools/                  # 개발 보조 도구: local-login (로컬 통합 테스트용 임시 로그인 페이지, 배포하지 않음)
 compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins, SeaweedFS)
 .gitlab-ci.yml          # 플랫폼 자체 CI: MR·develop 검증(린트·테스트·이미지 빌드), master 템플릿 저장소 동기화, SSAFY EC2 Runner (ADR 0023)
-.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data/deploy-sample, local-k8s-harbor-check (로컬 통합 테스트 실행)
+.claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data/deploy-sample, local-k8s-harbor-check (로컬 통합 테스트 실행), aws-cost-check (운영 AWS 상태·비용 점검)
 docs/                   # 지식 저장소 (wiki) 와 이미지
 ```
 
@@ -64,7 +64,7 @@ docs/                   # 지식 저장소 (wiki) 와 이미지
    - **API/MCP 공통 노출**: 배포 플랫폼에 API를 추가하거나 바꾸면, 현업자가 부를 수 있는 API는 `@McpApi`로 MCP 도구로도 열고 아니면 `@McpExcluded`로 이유를 적습니다. API 명세의 MCP Tool 칸도 같은 MR에서 고칩니다([규칙](docs/wiki/02-architecture/api-spec.md#apimcp-공통-노출-규칙), [ADR 0019](docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)).
 5. **결정 기록**: 되돌리기 어려운 기술 결정은 ADR로 남깁니다.
 6. **언어**: 문서·커밋 메시지·MR 설명은 한국어, 코드 식별자는 영어로 씁니다.
-7. **ERD 변경 공유**: 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 [`erd.md`](docs/wiki/02-architecture/erd.md)와 `schema.sql`을 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문 「ERD 변경」에 바뀐 내용과 기존 DB에 적용할 DDL을 적은 뒤 병합 전에 팀에 알립니다. AI 에이전트는 ERD를 바꾸게 되면 작업을 마칠 때 사람에게 이 사실을 먼저 알립니다. 절차는 [코드 컨벤션](docs/wiki/03-conventions/code-convention.md#database-postgresql)에 있습니다.
+7. **ERD 변경 공유**: DB 스키마 원본은 [`common/db/schema.sql`](common/db/schema.sql) 하나이고, 앱은 DDL을 실행하지 않습니다([ADR 0026](docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)). 스키마(테이블·컬럼·열거형·인덱스·제약·함수·트리거)를 바꾸면 같은 MR에서 원본을 고치고, [`db-changes/`](docs/wiki/02-architecture/db-changes/README.md)에 버전 문서(담당자, 무엇이 왜, up·down SQL, 운영 적용 상태)를 더하고, 표가 바뀌면 [`erd.md`](docs/wiki/02-architecture/erd.md)도 고칩니다. 테이블·컬럼·열거형·인덱스·제약이 바뀌면 MR 제목 앞에 `[ERD]`를 붙이고 본문 「ERD 변경」에 바뀐 내용과 버전 문서 링크를 적은 뒤 병합 전에 팀에 알립니다. 운영 RDS에는 사람이 승인을 받아 버전 문서의 up SQL을 수동으로 적용합니다. AI 에이전트는 스키마를 바꾸게 되면 작업을 마칠 때 사람에게 이 사실을 먼저 알립니다. 절차는 [코드 컨벤션](docs/wiki/03-conventions/code-convention.md#database-postgresql)에 있습니다.
 
 ## 보안 규칙 (반드시 지킴)
 

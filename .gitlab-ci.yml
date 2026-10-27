@@ -52,6 +52,7 @@ variables:
     reports:
       junit: "**/build/test-results/test/TEST-*.xml"
 
+# 공통 DB 스키마(common/db)는 이미지에 들어가지 않고 테스트 DB만 만들므로 이 묶음(릴리스도 씀)에 넣지 않고, 세 백엔드 검증 잡에만 따로 적습니다.
 .backend-shared-changes: &backend-shared-changes
   - common/*/src/**/*
   - common/*/build.gradle.kts
@@ -65,17 +66,17 @@ auth:
     - ./gradlew :auth-token:test :auth:build
   rules:
     - changes:
-        paths: [auth/src/**/*, auth/build.gradle.kts]
+        paths: [auth/src/**/*, auth/build.gradle.kts, common/db/**/*]
     - changes:
         paths: *backend-shared-changes
 
 deployment-backend:
   extends: .gradle
   script:
-    - ./gradlew :deployment:build
+    - ./gradlew :rules:build :deployment:build
   rules:
     - changes:
-        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts]
+        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*]
     - changes:
         paths: *backend-shared-changes
 
@@ -85,7 +86,7 @@ ops-backend:
     - ./gradlew :ops:build
   rules:
     - changes:
-        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts]
+        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts, common/db/**/*]
     - changes:
         paths: *backend-shared-changes
 

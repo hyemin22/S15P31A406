@@ -112,7 +112,6 @@ beforeEach(() => {
       if (url.startsWith('/api/v1/approvals?status=')) {
         return jsonResponse({ data: DECIDED, page: 1, totalCount: DECIDED.length })
       }
-      if (url.includes('/api/v1/users?')) return jsonResponse({ data: [], page: 1, totalCount: 0 })
       return jsonResponse({ data: DETAIL })
     }),
   )

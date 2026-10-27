@@ -1,5 +1,8 @@
 package kr.co.gscode.deployment.rules
 
+import kr.co.gscode.common.rules.PolicyManifest
+import kr.co.gscode.common.rules.PolicyPointer
+import kr.co.gscode.common.rules.RuleStore
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary

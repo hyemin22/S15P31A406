@@ -37,8 +37,8 @@ HTTPS 인증서, JWT 서명 키, Azure SAML 응답 검증 인증서는 목적이
 
 ## 2. 인증 서버 시작
 
-JDK 21과 전용 PostgreSQL 16 DB, Redis를 준비합니다. `auth/`에서 `docker compose -f compose.redis.yml up -d`로 로컬 Redis를 띄웁니다. 기본 연결은 localhost:6379입니다. `auth/src/main/resources/db/auth-schema.sql`은 회원 테이블용 수동 초기 DDL입니다. auth_session·refresh_token 테이블은 만들지 않습니다.
-기존 DB에는 먼저 컬럼·제약을 비교하고 필요한 변경만 트랜잭션으로 적용합니다. 이 파일은 재실행 가능한 마이그레이션이 아닙니다.
+JDK 21과 전용 PostgreSQL 16 DB, Redis를 준비합니다. `auth/`에서 `docker compose -f compose.redis.yml up -d`로 로컬 Redis를 띄웁니다. 기본 연결은 localhost:6379입니다. DB는 빈 DB에 공통 스키마 원본 `common/db/schema.sql`을 한 번 실행해 만듭니다(인증·배포·운영 관리 공통, 루트 `compose.yml`이 컨테이너를 처음 만들 때 실행). auth_session·refresh_token 테이블은 만들지 않습니다.
+이미 있는 DB에는 [DB 변경 이력](../02-architecture/db-changes/README.md)의 버전 문서 up SQL을 적용합니다. 원본은 재실행 가능한 마이그레이션이 아닙니다.
 
 저장소 루트에서 DB 환경변수를 설정하고 실행합니다. 실제 비밀번호는 IDE 환경 설정 또는 승인된 비밀정보 전달 경로로 주입합니다.
 
@@ -131,15 +131,15 @@ VITE_AUTH_BASE_URL=https://localhost:8082
 Vite의 `LOCAL_TLS_CERT`, `LOCAL_TLS_KEY` 재정의는 일반 파일 경로(`C:/.../localhost.pem`)를 사용합니다. Spring의 `file:` 접두사를 붙이지 않습니다.
 `VITE_` 값은 브라우저 번들에 노출되므로 인증 서버 주소만 넣고 DB 비밀번호·인증서 개인키·JWT 개인키는 넣지 않습니다.
 S15P31A406-30: 배포 프론트에는 AUTH-01·DS-01 시안 기반의 `/login`·`/auth/callback` 화면이 있습니다.
-루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/users`, 나머지는 `/dashboard`(대시보드)로 이동합니다. 본인 정보는 헤더의 이름을 눌러 `/account`에서 봅니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. 호스트 전용 브라우저 쿠키로 Access JWT를 받은 뒤
+루트(`/`)는 미인증이면 로그인 화면으로, 로그인 상태이면 ADMIN은 `/admin/apps`(앱 관리), 나머지는 `/dashboard`(대시보드)로 이동합니다. 본인 정보는 헤더의 이름을 눌러 `/account`에서 봅니다. `/auth/callback`도 세션 복원 후 같은 경로로 이동합니다. 호스트 전용 브라우저 쿠키로 Access JWT를 받은 뒤
 `GET /api/v1/users/me`를 Bearer로 호출하여 본인 이름·이메일·현재 역할을 표시합니다.
 본인 정보 조회 실패를 로그인 성공으로 표시하지 않습니다. 토큰 원문은 표시·저장하지 않고 메모리에만 둡니다.
 만료 약 30초 전에 browser-token으로 자동 재발급합니다. 브라우저 쿠키는 회전하지 않으며 출처가 다른 탭끼리도 같은 Refresh 세대를 소모하지 않습니다.
 로그아웃은 서버의 204 이후 화면 상태를 지우고 BroadcastChannel로 같은 출처의 탭에 알립니다. 로그인 변경도 알리며, 늦게 도착한 응답은 세대 번호로 무효화합니다. 다른 출처·앱은 다음 요청에서 세션 폐기를 확인합니다.
-S15P31A406-31에서 배포 프론트의 세션을 화면·라우터·API가 공유하도록 연결했습니다. 업무 화면은 로그인이 필요하고 `/admin/users`는 ADMIN만 접근합니다. 업무 API는 Bearer를 전달하며 401이면 세션을 비웁니다. 출처가 다른 배포·운영 프론트 간 직렬화는 후속 연결 대상입니다.
+S15P31A406-31에서 배포 프론트의 세션을 화면·라우터·API가 공유하도록 연결했습니다. 업무 화면은 로그인이 필요하고 `/admin/**`는 ADMIN만 접근합니다. 사용자 · 역할 화면은 운영 관리(`/users`)로 옮겼고, 포털의 `/admin/users`는 `VITE_OPS_URL`의 그 화면으로 보냅니다(S15P31A406-267). 업무 API는 Bearer를 전달하며 401이면 세션을 비웁니다. 출처가 다른 배포·운영 프론트 간 직렬화는 후속 연결 대상입니다.
 최신 Chrome·Edge의 HTTPS 환경을 사용하며, 네트워크 오류나 인증 실패를 자동 재시도하지 않습니다.
 로그아웃은 플랫폼 세션만 폐기하며 Microsoft SSO 세션을 종료하는 SLO는 구현하지 않았습니다.
-배포 시 `/auth/callback`, `/account`, `/admin/users` 등 프론트 경로를 SPA `index.html`로 연결해야 합니다. 운영 프론트의 로그인 연결은 별도 작업입니다.
+배포 시 `/auth/callback`, `/account`, `/admin/apps` 등 프론트 경로를 SPA `index.html`로 연결해야 합니다. 운영 프론트의 로그인 연결은 별도 작업입니다.
 
 다른 프론트 앱에서 연결할 때의 기본 요청 예시는 다음과 같습니다.
 

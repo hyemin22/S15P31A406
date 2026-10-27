@@ -33,6 +33,8 @@ export interface ChannelResult {
 
 export interface TestNotificationResult {
   notificationId: number | null
+  /** 테스트 알림을 받은 회원. 받는 사람을 고르지 않았으면 요청한 관리자 본인입니다. */
+  recipient: { memberId: number; name: string }
   channels: ChannelResult[]
 }
 
@@ -80,9 +82,16 @@ export type TestChannel = 'PLATFORM' | 'TEAMS' | 'OUTLOOK'
  * NOTI-04 테스트 알림 발송(관리자)
  *
  * @param channel 이 채널에만 보냅니다. Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 생략하면 플랫폼 알림과 모든 외부 채널
+ * @param memberId 받는 회원. 생략하면 나에게 보냅니다. 없는 회원·퇴사자는 400(fields: memberId)입니다.
  */
-export async function sendTestNotification(channel?: TestChannel): Promise<TestNotificationResult> {
-  const query = channel ? `?${new URLSearchParams({ channel })}` : ''
+export async function sendTestNotification(
+  channel?: TestChannel,
+  memberId?: number,
+): Promise<TestNotificationResult> {
+  const params = new URLSearchParams()
+  if (channel) params.set('channel', channel)
+  if (memberId !== undefined) params.set('memberId', String(memberId))
+  const query = params.toString() ? `?${params}` : ''
   const body = await request<{ data: TestNotificationResult }>(
     `/api/v1/admin/notifications/test${query}`,
     { method: 'POST' },

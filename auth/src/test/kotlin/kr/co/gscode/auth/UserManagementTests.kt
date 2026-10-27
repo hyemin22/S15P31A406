@@ -13,11 +13,9 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
-import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.jdbc.datasource.init.ScriptUtils
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtException
@@ -45,8 +43,6 @@ import kotlin.test.assertTrue
 @SpringBootTest(
     properties = [
         "server.ssl.enabled=false",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/auth-schema.sql",
     ],
 )
 @ActiveProfiles("local")
@@ -546,12 +542,11 @@ class UserManagementTests {
     }
 
     @Test
-    fun legacyVarcharSchemaRemainsCompatibleAfterIdempotentUpgrade() {
+    fun legacyVarcharRoleColumnRemainsCompatible() {
         jdbc.execute("ALTER TABLE member ALTER COLUMN role DROP DEFAULT")
         jdbc.execute("ALTER TABLE member ALTER COLUMN role TYPE VARCHAR(20) USING role::text")
         jdbc.execute("ALTER TABLE member ALTER COLUMN role SET DEFAULT 'DEVELOPER'")
         try {
-            requireNotNull(jdbc.dataSource).connection.use { ScriptUtils.executeSqlScript(it, ClassPathResource("db/auth-schema.sql")) }
             val admin = privileged("admin")
             val old = login("legacy")
             change(admin.accessToken, memberId("legacy"), "REVIEWER").andExpect { status { isOk() } }

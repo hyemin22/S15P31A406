@@ -48,11 +48,14 @@ class NotificationController(
     @Operation(
         summary = "NOTI-04 테스트 알림 발송",
         description =
-            "권한: 관리자. 나에게 플랫폼 알림과 Teams 게시·Outlook 메일을 보내고 채널별 결과(SENT·FAILED·DISABLED)를 돌려줍니다. " +
+            "권한: 관리자. 플랫폼 알림과 Teams 게시·Outlook 메일을 보내고 받는 사람과 채널별 결과(SENT·FAILED·DISABLED)를 돌려줍니다. " +
+                "`memberId`를 주면 그 회원의 알림함·메일로 보내고(Teams는 본문의 받는 사람 이름만 바뀜), 생략하면 나에게 보냅니다. " +
+                "없는 회원·퇴사자는 400 ERR-COMMON-01(fields: memberId). " +
                 "`channel`(PLATFORM·TEAMS·OUTLOOK)을 주면 그 채널만 보내고, Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 외부 채널은 재시도 없이 한 번 부릅니다.",
     )
     @PostMapping("/admin/notifications/test")
     fun sendTest(
         @RequestParam(required = false) channel: TestChannel?,
-    ): ApiResponse<TestNotificationResponse> = ApiResponse(notificationService.sendTest(channel))
+        @RequestParam(required = false) memberId: Long?,
+    ): ApiResponse<TestNotificationResponse> = ApiResponse(notificationService.sendTest(channel, memberId))
 }

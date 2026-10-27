@@ -38,3 +38,5 @@
 | [0022](0022-eks-node-autoscaling.md) | EKS 노드를 Cluster Autoscaler로 늘리고 줄이며, VPC CNI prefix delegation으로 노드당 pod 수를 늘린다 | 💬 제안 |
 | [0023](0023-platform-ci-gitlab-runner-gitops.md) | 플랫폼 자체의 CI/CD는 GitLab CI(SSAFY EC2 Runner)로 하고, 운영 반영은 배포 정의 저장소 커밋(GitOps)으로 한다 | 💬 제안 |
 | [0024](0024-app-shell-iframe.md) | 앱 주소는 플랫폼 머리말을 먼저 띄우고, 앱은 같은 주소의 iframe으로 보여 준다 | 💬 제안 |
+| [0025](0025-rules-managed-in-ops-check-ref.md) | 개발 규칙의 원본을 운영 관리로 옮기고, Jenkins 검사 버전을 규칙 묶음 버전과 나눈다 | 💬 제안 |
+| [0026](0026-shared-db-schema-source-and-versioned-changes.md) | 공통 DB 스키마 원본을 하나로 두고, 변경은 버전 문서로 운영에 수동 적용한다 | 💬 제안 |

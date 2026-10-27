@@ -9,7 +9,9 @@
 !gradle/wrapper/gradle-wrapper.jar
 !gradle/wrapper/gradle-wrapper.properties
 !common/auth-token/build.gradle.kts
+!common/rules/build.gradle.kts
 !common/auth-token/src/main/**
+!common/rules/src/main/**
 !auth/build.gradle.kts
 !deployment/backend/build.gradle.kts
 !ops/backend/build.gradle.kts

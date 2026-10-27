@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.rules
 
+import kr.co.gscode.common.rules.RuleResponse
+import kr.co.gscode.common.rules.RulesResponse
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.mcp.McpApi

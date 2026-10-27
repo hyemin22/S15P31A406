@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** db/schema.sql이 테스트 DB에 적용되었는지, 등록·심사 기능이 기대는 제약이 동작하는지 확인합니다. */
+/** 공통 스키마 원본(db/schema.sql)이 테스트 DB에 적용되었는지, 등록·심사 기능이 기대는 제약이 동작하는지 확인합니다. */
 @IntegrationTest
 @Transactional
 class SchemaTest(
@@ -28,7 +28,9 @@ class SchemaTest(
                 "app",
                 "app_daily_access",
                 "app_data_source",
+                "app_health",
                 "data_source",
+                "lifecycle_event",
                 "member",
                 "notification",
                 "publish_request",

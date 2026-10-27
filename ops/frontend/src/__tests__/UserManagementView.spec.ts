@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import UserManagementView from '@/views/UserManagementView.vue'
+import { ApiError } from '@/api/client'
+import type * as userApi from '@/api/user'
+import {
+  changeUserRole,
+  getMyMemberId,
+  getUsers,
+  isUserApiAvailable,
+  type ManagedUser,
+} from '@/api/user'
+
+vi.mock('@/api/user', async (importOriginal) => ({
+  ...(await importOriginal<typeof userApi>()),
+  isUserApiAvailable: vi.fn<typeof userApi.isUserApiAvailable>(),
+  getMyMemberId: vi.fn<typeof userApi.getMyMemberId>(),
+  getUsers: vi.fn<typeof userApi.getUsers>(),
+  changeUserRole: vi.fn<typeof userApi.changeUserRole>(),
+}))
+
+const SELF: ManagedUser = {
+  userId: 1,
+  name: '테스트 관리자',
+  email: 'admin@example.invalid',
+  employeeNo: 'TEST-001',
+  role: 'ADMIN',
+  status: 'ACTIVE',
+  createdAt: '2026-01-02T09:00:00+09:00',
+  updatedAt: '2026-01-02T09:00:00+09:00',
+}
+const OTHER: ManagedUser = {
+  ...SELF,
+  userId: 2,
+  name: '테스트 현업자',
+  email: 'developer@example.invalid',
+  employeeNo: 'TEST-002',
+  role: 'DEVELOPER',
+}
+
+async function mountView(path = '/users') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/users', name: 'user-management', component: UserManagementView }],
+  })
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(UserManagementView, {
+    attachTo: document.body,
+    global: { plugins: [router] },
+  })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+/** 대화상자는 body로 옮겨 그려지므로 document에서 찾습니다. */
+function dialog(): HTMLElement | null {
+  return document.querySelector('[role="alertdialog"]')
+}
+
+function buttonIn(root: ParentNode, text: string): HTMLButtonElement {
+  const found = [...root.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes(text),
+  )
+  if (!found) throw new Error(`${text} 버튼이 없습니다.`)
+  return found
+}
+
+async function openChangeFor(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) {
+  await wrapper.get('[aria-label="테스트 현업자 역할 변경"]').trigger('click')
+  await flushPromises()
+  document.querySelector<HTMLButtonElement>('#role-REVIEWER')?.click()
+  await flushPromises()
+}
+
+enableAutoUnmount(afterEach)
+
+describe('UserManagementView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(isUserApiAvailable).mockReturnValue(true)
+    vi.mocked(getMyMemberId).mockResolvedValue(1)
+    vi.mocked(getUsers).mockResolvedValue({ items: [SELF, OTHER], page: 1, totalCount: 12 })
+  })
+
+  it('사용자 목록을 보여 주고 본인 계정의 역할 변경은 막는다', async () => {
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('h2').text()).toBe('사용자 · 역할')
+    expect(wrapper.text()).toContain('테스트 현업자')
+    expect(wrapper.text()).toContain('등록 사용자 12명')
+    expect(wrapper.text()).toContain('2026.01.02')
+    expect(wrapper.text()).toContain('1 / 2')
+    expect(
+      wrapper.get('[aria-label="테스트 관리자 역할 변경"]').attributes('disabled'),
+    ).toBeDefined()
+    expect(wrapper.get('[aria-label="테스트 관리자 역할 변경"]').text()).toBe('본인 계정')
+    expect(
+      wrapper.get('[aria-label="테스트 현업자 역할 변경"]').attributes('disabled'),
+    ).toBeUndefined()
+    expect(getUsers).toHaveBeenCalledWith({ keyword: '', role: null, page: 1, size: 10 })
+  })
+
+  it('검색어·역할 필터·페이지를 라우트 쿼리에 두고 API로 넘긴다', async () => {
+    const { wrapper, router } = await mountView()
+
+    await wrapper.get('input[aria-label="이름 또는 사번 검색"]').setValue(' 테스트 ')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ keyword: '테스트' })
+    expect(getUsers).toHaveBeenLastCalledWith({ keyword: '테스트', role: null, page: 1, size: 10 })
+
+    await buttonIn(wrapper.get('[aria-label="역할 필터"]').element, '관리자').click()
+    await flushPromises()
+    expect(getUsers).toHaveBeenLastCalledWith({
+      keyword: '테스트',
+      role: 'ADMIN',
+      page: 1,
+      size: 10,
+    })
+
+    await buttonIn(wrapper.element, '다음').click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ keyword: '테스트', role: 'ADMIN', page: '2' })
+    expect(getUsers).toHaveBeenLastCalledWith({
+      keyword: '테스트',
+      role: 'ADMIN',
+      page: 2,
+      size: 10,
+    })
+  })
+
+  it('확인 대화상자에서 고른 역할로 바꾸고 결과를 알린 뒤 목록을 다시 불러온다', async () => {
+    vi.mocked(changeUserRole).mockResolvedValue({ ...OTHER, role: 'REVIEWER' })
+    const { wrapper } = await mountView()
+
+    await openChangeFor(wrapper)
+    expect(dialog()?.textContent).toContain('테스트 현업자님에게 부여할 역할을 선택하세요.')
+    expect(dialog()?.textContent).toContain('기존 로그인이 종료됩니다')
+    const callsBefore = vi.mocked(getUsers).mock.calls.length
+    buttonIn(document, '역할 변경 적용').click()
+    await flushPromises()
+
+    expect(changeUserRole).toHaveBeenCalledWith(2, 'REVIEWER')
+    expect(dialog()).toBeNull()
+    expect(wrapper.get('[role="status"]').text()).toContain(
+      '테스트 현업자님의 역할을 ‘승인자’로 변경했습니다.',
+    )
+    expect(vi.mocked(getUsers).mock.calls.length).toBe(callsBefore + 1)
+  })
+
+  it('자기 역할 변경 거절은 대화상자 안에 안내한다', async () => {
+    vi.mocked(changeUserRole).mockRejectedValue(
+      new ApiError(403, 'ERR-USER-04', '자신의 역할은 변경할 수 없습니다.'),
+    )
+    const { wrapper } = await mountView()
+
+    await openChangeFor(wrapper)
+    buttonIn(document, '역할 변경 적용').click()
+    await flushPromises()
+
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+      '자신의 역할은 변경할 수 없습니다.',
+    )
+  })
+
+  it('마지막 관리자 보호(409)는 대화상자를 닫고 위쪽에 알린 뒤 다시 불러온다', async () => {
+    vi.mocked(changeUserRole).mockRejectedValue(
+      new ApiError(409, 'ERR-USER-05', '마지막 관리자의 역할은 변경할 수 없습니다.'),
+    )
+    const { wrapper } = await mountView()
+
+    await openChangeFor(wrapper)
+    const callsBefore = vi.mocked(getUsers).mock.calls.length
+    buttonIn(document, '역할 변경 적용').click()
+    await flushPromises()
+
+    expect(dialog()).toBeNull()
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      '마지막 관리자의 역할은 변경할 수 없습니다.',
+    )
+    expect(vi.mocked(getUsers).mock.calls.length).toBe(callsBefore + 1)
+  })
+
+  it('목록을 불러오지 못하면 오류를 안내한다', async () => {
+    vi.mocked(getUsers).mockRejectedValue(new ApiError(403, 'ERR-AUTH-04', '권한 없음'))
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('권한이 없습니다.')
+    expect(wrapper.text()).not.toContain('아직 등록된 사용자가 없습니다')
+  })
+
+  it('검색 결과가 없으면 빈 목록 안내와 필터 초기화를 보여 준다', async () => {
+    vi.mocked(getUsers).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
+    const { wrapper, router } = await mountView('/users?keyword=없는사람')
+
+    expect(wrapper.text()).toContain('검색 결과가 없습니다.')
+    await buttonIn(wrapper.element, '필터 초기화').click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('인증 서버 주소가 없으면 사용자 API를 부르지 않고 안내한다', async () => {
+    vi.mocked(isUserApiAvailable).mockReturnValue(false)
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('인증 서버 주소')
+    expect(getUsers).not.toHaveBeenCalled()
+    expect(getMyMemberId).not.toHaveBeenCalled()
+  })
+})

@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// 운영 관리 백엔드는 가짜 구현을 OPS_ALLOW_FAKES로 허용해 켭니다(S15P31A406-269). 값이 없으면 FakeImplementationGuard가 기동을 막습니다.
+const chart = fileURLToPath(new URL('../', import.meta.url))
+const helm = process.env.HELM_BINARY || 'helm'
+const render = (...options) => execFileSync(helm, ['template', 'verification', chart, '--namespace', 'gscode',
+  '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid',
+  ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend']
+    .flatMap((name) => ['--set-string', 'images.' + name + '.tag=verification']), ...options], {
+  encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+}).replaceAll('\r\n', '\n')
+const deployment = (yaml, name) => yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: Deployment\n') &&
+  part.includes('\nmetadata:\n  name: ' + name + '\n'))
+const env = (part, key) => part.match(new RegExp('- \{name: ' + key + ', value: "([^"]*)"\}'))?.[1]
+
+test('운영 관리 백엔드는 pod 1개로 뜨고 가짜 구현 허용을 명시한다', () => {
+  const part = deployment(render(), 'ops-backend')
+  assert.ok(part, 'ops-backend Deployment가 필요합니다')
+  assert.match(part, /\n {2}replicas: 1\n/)
+  assert.equal(env(part, 'OPS_ALLOW_FAKES'), 'true')
+  assert.equal(env(part, 'OPS_WEB_BASE_URL'), 'https://admin.gscode.co.kr')
+  assert.equal(env(part, 'SERVICE_BASE_DOMAIN'), 'gscode.co.kr')
+})
+
+test('운영 관리 백엔드는 운영 DB에서 기동할 때 DDL을 실행하지 않는다', () => {
+  // 앱은 schema.sql을 실행하지 않지만(ADR 0026), 기동 때 실행하던 이전 이미지로 되돌려도 운영 RDS의 공유 테이블을 건드리지 않게 막습니다.
+  assert.equal(env(deployment(render(), 'ops-backend'), 'SQL_INIT_MODE'), 'never')
+})
+
+test('가짜 구현 허용을 끄면 false를 넣고, 다른 백엔드에는 넣지 않는다', () => {
+  const yaml = render('--set', 'ops.allowFakes=false')
+  assert.equal(env(deployment(yaml, 'ops-backend'), 'OPS_ALLOW_FAKES'), 'false')
+  for (const name of ['auth', 'deployment-backend']) {
+    assert.equal(env(deployment(yaml, name), 'OPS_ALLOW_FAKES'), undefined)
+  }
+})

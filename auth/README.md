@@ -221,7 +221,7 @@ SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를
 - 정상 수집 중 마지막 접속 시각은 실제보다 최대 약 5분 이를 수 있습니다. 기록은 영속 큐가 아니므로 장애·프로세스 종료·큐 포화 때 누락될 수 있습니다. 플랫폼 전체 인정 접속이 0건인 날을 공백일로 보는 운영 관리의 기준은 실제 무접속·수집 장애를 구분하거나 부분 누락을 찾지 못합니다.
 - 보관·삭제는 운영 관리가 담당합니다. 100일 이상 보관하고 00:30 정리 배치에서 오래된 행을 지웁니다. 인증 서버에 삭제 배치를 추가하지 않습니다.
 
-스키마 기준은 [공유 ERD](../docs/wiki/02-architecture/erd.md#접속-기록-테이블)이며, [auth-schema.sql](src/main/resources/db/auth-schema.sql)에도 확정된 `app_env`·테이블·PK·FK·날짜 인덱스와 주석을 반영했습니다. 이 파일은 수동 적용용입니다. 회원 인증만 쓰는 단독 DB에는 공유 `app`을 복제하지 않으며 `app`이 있을 때 접속 기록 테이블을 만듭니다. 앱 URL 인증 환경은 배포 플랫폼의 공유 스키마를 먼저 적용해야 합니다. 이미 189번 DDL을 적용한 DB에는 같은 테이블을 다시 만들지 않습니다. 새 스키마 계약은 추가하지 않습니다.
+스키마 기준은 [공유 ERD](../docs/wiki/02-architecture/erd.md#접속-기록-테이블)이며, DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../common/db/schema.sql)에 있습니다. 인증 서버에는 스키마 사본을 두지 않고, 통합 테스트도 이 원본으로 DB를 만듭니다. 새 스키마 계약은 추가하지 않습니다.
 
 운영에서 인증 DB 계정을 분리했다면 스키마 적용 계정과 달리 접속 기록의 SELECT·INSERT·UPDATE 권한이 모두 있어야 합니다. `ON CONFLICT`·`GREATEST`가 기존 값을 읽기 때문에 SELECT도 필요합니다. 제한한 스키마·ENUM에는 USAGE도 허용합니다. 아래 `auth_db_role`은 실제 인증 서버 DB 역할로 바꾸고 DBA가 수동 적용합니다. 인증 서버에는 기록 삭제 권한을 주지 않습니다.
 
@@ -315,6 +315,8 @@ node --test auth/scripts/tests/*.test.mjs infra/helm/platform-apps/tests/*.test.
 | OPS_DEPLOYMENT_INTERNAL | `gscode-ops-deployment-internal-v1` / `token` | 배포 플랫폼 `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 운영 관리 `OPS_DEPLOYMENT_INTERNAL_TOKEN` (실제 클라이언트 연결 시) |
 
 내부 호출용 Secret은 EKS 플랫폼 앱 네임스페이스 `gscode`에 생성합니다(ADR 0023). 운영 관리와 배포 플랫폼은 **동일한 발급 JWT**를 참조합니다. 인증 서버의 RSA 개인키는 인증 서버만 보관하고, 배포 플랫폼은 기존 공개키로 서명을 확인합니다. 위 이름·키는 생성할 Secret의 계약이며 생성·주입은 사람의 확인 후 수행합니다.
+
+운영 EKS에서는 계측용 토큰도 Parameter Store `/gscode/prod/service-tokens/health-check`·`prometheus`·`metrics-targets`에 등록하고, 플랫폼 차트의 `secrets.auth.*`·`secrets.ops.*`를 켜서 인증 서버 `auth-env`와 운영 관리 `ops-env`의 키로 주입합니다(S15P31A406-271, [운영 인프라 매뉴얼 10-5](../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)). 같은 경로 하나를 검증자와 호출자가 함께 읽으므로 위 표의 Secret 이름을 따로 만들지 않습니다. 아래 `kubectl` 절차와 env 예시는 플랫폼 차트를 쓰지 않는 환경용입니다.
 
 계측용 Secret은 대상 context·네임스페이스를 확인하고 사람이 승인한 뒤 아래처럼 생성합니다. 내부 호출용 Secret은 위 SSM·ExternalSecret 절차를 사용하고 손으로 같은 이름의 Secret을 만들지 않습니다. 토큰이 담긴 YAML이나 값을 채팅·문서·Git에 남기지 않습니다.
 

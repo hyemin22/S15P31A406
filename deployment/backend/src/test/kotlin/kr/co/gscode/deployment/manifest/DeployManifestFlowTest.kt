@@ -71,7 +71,7 @@ class DeployManifestFlowTest(
         store.reset()
         argoCd.reset()
         jenkins.reset()
-        listOf("publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        listOf("notification", "publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test

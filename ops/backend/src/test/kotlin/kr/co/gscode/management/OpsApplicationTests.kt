@@ -5,14 +5,12 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.core.io.ClassPathResource
+import org.springframework.core.env.Environment
 import org.springframework.http.HttpHeaders
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
-import javax.sql.DataSource
 import kotlin.test.assertEquals
 
 class OpsApplicationTests : OpsIntegrationTest() {
@@ -23,7 +21,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
     lateinit var jdbcTemplate: JdbcTemplate
 
     @Autowired
-    lateinit var dataSource: DataSource
+    lateinit var environment: Environment
 
     @Autowired
     lateinit var jwtDecoder: JwtDecoder
@@ -51,7 +49,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `앱이 시작하면 schema_sql로 테이블 12개와 외래키 16개가 만들어진다`() {
+    fun `공통 스키마 원본으로 테이블 12개와 외래키 16개가 만들어진다`() {
         val tables =
             jdbcTemplate.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public' order by table_name",
@@ -69,7 +67,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `schema_sql의 한국어 주석이 깨지지 않고 저장된다`() {
+    fun `스키마의 한국어 주석이 깨지지 않고 저장된다`() {
         val comment =
             jdbcTemplate.queryForObject(
                 "select col_description('member'::regclass, " +
@@ -81,20 +79,8 @@ class OpsApplicationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `schema_sql을 다시 실행해도 실패하지 않는다`() {
-        ResourceDatabasePopulator(ClassPathResource("schema.sql"))
-            .apply {
-                setSqlScriptEncoding("UTF-8")
-                setSeparator("@@")
-            }.execute(dataSource)
-
-        val foreignKeyCount =
-            jdbcTemplate.queryForObject(
-                "select count(*) from information_schema.table_constraints " +
-                    "where table_schema = 'public' and constraint_type = 'FOREIGN KEY'",
-                Int::class.java,
-            )
-        assertEquals(16, foreignKeyCount)
+    fun `앱은 기동할 때 DDL을 실행하지 않는다`() {
+        assertEquals("never", environment.getProperty("spring.sql.init.mode"))
     }
 
     @Test
