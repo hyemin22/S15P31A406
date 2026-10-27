@@ -720,6 +720,7 @@ async function loadUsage() {
     const data = await getServiceUsage(props.projectId, usageRange.value, usageEnv.value)
     if (seq !== usageSeq) return
     usage.value = data
+    usageHover.value = null
     usageError.value = null
   } catch (error) {
     if (seq !== usageSeq) return
@@ -741,33 +742,78 @@ watch(
 )
 watch([() => service.value?.projectId, tab, usageEnv, usageRange], loadUsage)
 
-// 일별 막대. 막대 사이에 간격을 두고, 가장 큰 값이 위 끝에 붙지 않게 10% 여유를 둡니다.
+// 일별 사용자 수 그래프(S15P31A406-276). 막대·보조선만 SVG로 늘려 그리고, 눈금·날짜·숫자·툴팁은 HTML로 얹어 글자가 찌그러지지 않게 합니다.
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+
+function weekday(date: string): string {
+  return WEEKDAYS[new Date(`${date}T00:00:00`).getDay()] ?? ''
+}
+
+/** 눈금 간격. 0·간격·간격×2 세 눈금이 가장 큰 값을 덮도록 1·2·5 단위에서 가장 작은 값을 고릅니다. */
+function usageStep(peak: number): number {
+  for (let scale = 1; ; scale *= 10) {
+    for (const base of [1, 2, 5]) {
+      if (base * scale * 2 >= peak) return base * scale
+    }
+  }
+}
+
+/** 마우스를 올린 막대의 순서. 그 막대만 진하게 두고 툴팁을 띄웁니다. */
+const usageHover = ref<number | null>(null)
+
 const usageChart = computed(() => {
   const days = usage.value?.days ?? []
-  const first = days[0]
-  const last = days[days.length - 1]
-  if (!first || !last) return null
-  const peak = Math.max(...days.map((day) => day.userCount))
-  const top = peak > 0 ? peak * 1.1 : 1
-  const slot = CHART_WIDTH / days.length
+  if (days.length === 0) return null
+  const counts = days.map((day) => day.userCount)
+  const peak = Math.max(...counts)
+  const peakDay = days[counts.indexOf(peak)]
+  const average = counts.reduce((sum, count) => sum + count, 0) / days.length
+  const step = usageStep(peak)
+  // 그래프 높이에 대한 비율(%)입니다. 맨 위 눈금이 100%입니다.
+  const ratio = (value: number) => (value / (step * 2)) * 100
+  const slot = 100 / days.length
+  // 날짜는 7일이면 매일(요일은 아랫줄), 30일이면 월요일마다, 90일이면 2주마다 적습니다.
+  let mondays = 0
+  const bars = days.map((day, index) => {
+    const label = `${formatMonthDay(day.date)}(${weekday(day.date)})`
+    let tick: string | null = null
+    if (days.length <= 7) {
+      tick = formatMonthDay(day.date)
+    } else if (weekday(day.date) === '월') {
+      if (days.length <= 31 || mondays % 2 === 0) tick = formatMonthDay(day.date)
+      mondays += 1
+    }
+    return {
+      date: day.date,
+      title: `${label} ${formatNumber(day.userCount)}명`,
+      count: `${formatNumber(day.userCount)}명`,
+      zero: day.userCount === 0,
+      left: index * slot,
+      center: index * slot + slot / 2,
+      width: slot,
+      height: ratio(day.userCount),
+      tick,
+      tickWeekday: days.length <= 7 ? `(${weekday(day.date)})` : null,
+    }
+  })
   return {
     empty: peak === 0,
-    peak: formatNumber(peak),
-    from: formatMonthDay(first.date),
-    to: formatMonthDay(last.date),
-    bars: days.map((day, index) => {
-      const height = (day.userCount / top) * CHART_HEIGHT
-      return {
-        date: day.date,
-        label: `${formatMonthDay(day.date)} ${formatNumber(day.userCount)}명`,
-        x: index * slot + slot * 0.15,
-        y: CHART_HEIGHT - height,
-        width: slot * 0.7,
-        height,
-      }
-    }),
+    // 막대가 7개 이하면 막대 위에 숫자를 바로 적습니다. 더 많으면 툴팁으로만 보여 줍니다.
+    showCounts: days.length <= 7,
+    average: average.toFixed(1),
+    averageTop: 100 - ratio(average),
+    peakDay: peakDay ? `${formatMonthDay(peakDay.date)} · ${formatNumber(peak)}명` : '—',
+    ticks: [step * 2, step, 0].map((value) => ({
+      label: `${formatNumber(value)}명`,
+      top: 100 - ratio(value),
+    })),
+    bars,
   }
 })
+
+const hoveredUsageBar = computed(() =>
+  usageHover.value === null ? null : (usageChart.value?.bars[usageHover.value] ?? null),
+)
 
 watch(
   () => props.projectId,
@@ -1258,10 +1304,20 @@ watch(
 
           <p v-if="usageError" class="text-danger" role="alert">{{ usageError }}</p>
           <template v-else-if="usage && usageChart">
-            <dl class="grid gap-4 sm:grid-cols-2">
+            <dl class="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <div class="flex flex-col gap-1 rounded-lg border p-4">
                 <dt class="text-caption text-muted-foreground">기간 사용자 수</dt>
                 <dd class="font-bold tabular-nums">{{ formatNumber(usage.totalUsers) }}명</dd>
+              </div>
+              <div class="flex flex-col gap-1 rounded-lg border p-4">
+                <dt class="text-caption text-muted-foreground">하루 평균</dt>
+                <dd class="font-bold tabular-nums">{{ usageChart.average }}명</dd>
+              </div>
+              <div class="flex flex-col gap-1 rounded-lg border p-4">
+                <dt class="text-caption text-muted-foreground">가장 많은 날</dt>
+                <dd class="font-bold tabular-nums">
+                  {{ usageChart.empty ? '—' : usageChart.peakDay }}
+                </dd>
               </div>
               <div class="flex flex-col gap-1 rounded-lg border p-4">
                 <dt class="text-caption text-muted-foreground">마지막 접속</dt>
@@ -1283,30 +1339,118 @@ watch(
               >
                 이 기간에 접속이 없습니다.
               </p>
-              <svg
-                v-else
-                :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
-                preserveAspectRatio="none"
-                class="h-28 w-full"
-                role="img"
-                :aria-label="`일별 사용자 수 그래프, 최대 ${usageChart.peak}명`"
-              >
-                <rect
-                  v-for="bar in usageChart.bars"
-                  :key="bar.date"
-                  :x="bar.x"
-                  :y="bar.y"
-                  :width="bar.width"
-                  :height="bar.height"
-                  class="fill-chart-1"
-                >
-                  <title>{{ bar.label }}</title>
-                </rect>
-              </svg>
-              <div class="flex justify-between text-caption text-muted-foreground tabular-nums">
-                <span>{{ usageChart.from }}</span>
-                <span>최대 {{ usageChart.peak }}명</span>
-                <span>{{ usageChart.to }}</span>
+              <div v-else class="flex gap-2 text-caption text-muted-foreground tabular-nums">
+                <!-- 왼쪽 눈금 -->
+                <div class="relative h-40 w-10 shrink-0" aria-hidden="true">
+                  <span
+                    v-for="tick in usageChart.ticks"
+                    :key="tick.label"
+                    class="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                    :style="{ top: `${tick.top}%` }"
+                  >
+                    {{ tick.label }}
+                  </span>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="relative h-40" @mouseleave="usageHover = null">
+                    <svg
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      class="absolute inset-0 size-full overflow-visible"
+                      role="img"
+                      :aria-label="`일별 사용자 수 그래프, 하루 평균 ${usageChart.average}명, 가장 많은 날 ${usageChart.peakDay}`"
+                    >
+                      <line
+                        v-for="tick in usageChart.ticks"
+                        :key="tick.label"
+                        x1="0"
+                        x2="100"
+                        :y1="tick.top"
+                        :y2="tick.top"
+                        class="stroke-border"
+                        vector-effect="non-scaling-stroke"
+                      />
+                      <g v-for="(bar, index) in usageChart.bars" :key="bar.date">
+                        <!-- 0명인 날은 비워 두지 않고 바닥에 회색 줄로 표시합니다. -->
+                        <rect
+                          :x="bar.left + bar.width * 0.15"
+                          :width="bar.width * 0.7"
+                          :y="bar.zero ? 98.5 : 100 - bar.height"
+                          :height="bar.zero ? 1.5 : bar.height"
+                          :class="bar.zero ? 'fill-muted-foreground/40' : 'fill-chart-1'"
+                          :opacity="usageHover === null || usageHover === index ? 1 : 0.45"
+                        />
+                        <rect
+                          :x="bar.left"
+                          :width="bar.width"
+                          y="0"
+                          height="100"
+                          fill="transparent"
+                          data-usage-day
+                          @mouseenter="usageHover = index"
+                        >
+                          <title>{{ bar.title }}</title>
+                        </rect>
+                      </g>
+                      <line
+                        x1="0"
+                        x2="100"
+                        :y1="usageChart.averageTop"
+                        :y2="usageChart.averageTop"
+                        class="stroke-muted-foreground"
+                        stroke-dasharray="4 4"
+                        vector-effect="non-scaling-stroke"
+                      />
+                    </svg>
+                    <template v-if="usageChart.showCounts">
+                      <span
+                        v-for="bar in usageChart.bars"
+                        :key="`count-${bar.date}`"
+                        class="pointer-events-none absolute -translate-x-1/2 text-foreground"
+                        :style="{ left: `${bar.center}%`, bottom: `calc(${bar.height}% + 2px)` }"
+                      >
+                        {{ bar.count }}
+                      </span>
+                    </template>
+                    <div
+                      v-if="hoveredUsageBar"
+                      role="tooltip"
+                      class="pointer-events-none absolute z-10 -translate-x-1/2 rounded-md border bg-background px-2 py-1 whitespace-nowrap text-foreground shadow-sm"
+                      :style="{
+                        left: `${Math.min(Math.max(hoveredUsageBar.center, 12), 88)}%`,
+                        bottom: `calc(${hoveredUsageBar.height}% + ${usageChart.showCounts ? 22 : 6}px)`,
+                      }"
+                    >
+                      {{ hoveredUsageBar.title }}
+                    </div>
+                  </div>
+                  <!-- 날짜 -->
+                  <div
+                    :class="cn('relative mt-1', usageChart.showCounts ? 'h-9' : 'h-5')"
+                    aria-hidden="true"
+                    data-usage-ticks
+                  >
+                    <template v-for="bar in usageChart.bars" :key="`tick-${bar.date}`">
+                      <span
+                        v-if="bar.tick"
+                        class="absolute flex -translate-x-1/2 flex-col items-center leading-tight whitespace-nowrap"
+                        :style="{ left: `${bar.center}%` }"
+                      >
+                        <span>{{ bar.tick }}</span>
+                        <span v-if="bar.tickWeekday">{{ bar.tickWeekday }}</span>
+                      </span>
+                    </template>
+                  </div>
+                </div>
+                <!-- 평균 점선의 이름은 막대와 겹치지 않게 오른쪽 바깥에 둡니다. -->
+                <div class="relative h-40 w-16 shrink-0" aria-hidden="true">
+                  <span
+                    class="absolute left-0 -translate-y-1/2 whitespace-nowrap"
+                    :style="{ top: `${usageChart.averageTop}%` }"
+                  >
+                    평균 {{ usageChart.average }}명
+                  </span>
+                </div>
               </div>
             </figure>
           </template>
