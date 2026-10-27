@@ -719,12 +719,12 @@ describe('ServiceDetailView 서비스 중지', () => {
     expect(buttonByText('서비스 중지')).toBeUndefined()
   })
 
-  it('심사 중인 앱만 자동 반려를 안내한다', async () => {
+  it('심사 중인 앱만 심사 요청 자동 취소를 안내한다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, reviewing: true })
     await mountView()
     await openStopDialog()
 
-    expect(document.body.textContent).toContain('진행 중인 공개 심사는 자동 반려됩니다.')
+    expect(document.body.textContent).toContain('진행 중인 공개 심사 요청은 자동 취소됩니다.')
   })
 
   it('사유 없이 중지하면 입력 안내를 보여주고 요청하지 않는다', async () => {

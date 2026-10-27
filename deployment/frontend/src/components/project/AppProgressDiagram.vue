@@ -7,7 +7,7 @@ import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCo
 
 /**
  * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
- * 막힌 단계(확인용 배포 실패, 심사의 보완 요청 · 반려), 비공개로 내려간 운영 단계
+ * 막힌 단계(확인용 배포 실패, 심사의 보완 요청 · 지난 기록의 반려), 비공개로 내려간 운영 단계
  */
 export type ProgressState = 'done' | 'current' | 'running' | 'todo' | 'failed' | 'paused'
 

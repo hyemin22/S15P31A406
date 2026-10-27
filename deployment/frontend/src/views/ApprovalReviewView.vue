@@ -61,7 +61,7 @@ async function submit(decision: ReviewDecision) {
   const reason = comment.value.trim()
   if (decision !== 'APPROVE' && reason === '') {
     commentInvalid.value = true
-    errorMessage.value = '보완 요청과 반려는 의견을 적어야 합니다.'
+    errorMessage.value = '보완 요청은 의견을 적어야 합니다.'
     return
   }
 
@@ -139,7 +139,7 @@ onMounted(async () => {
           <template v-else>
             <p v-if="isPending" class="text-caption text-muted-foreground">
               요청된 데이터 소스와 권한을 모두 확인합니다. 하나라도 허용할 수 없으면 승인하지 말고
-              보완 요청이나 반려로 이유를 알려 주세요.
+              보완 요청으로 이유를 알려 주세요.
             </p>
             <ul class="flex flex-col gap-3" aria-label="요청된 데이터 소스">
               <li v-for="source in detail.dataSources" :key="source.dataSourceId">
@@ -160,7 +160,7 @@ onMounted(async () => {
           <label for="review-comment" class="font-bold">
             의견
             <span class="text-caption font-normal text-muted-foreground">
-              보완 요청·반려 시 필수
+              보완 요청 시 필수
             </span>
           </label>
           <Textarea
@@ -175,14 +175,6 @@ onMounted(async () => {
             {{ errorMessage }}
           </p>
           <div class="flex flex-wrap justify-end gap-2">
-            <Button
-              variant="outline"
-              class="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-              :disabled="submitting !== null"
-              @click="submit('REJECT')"
-            >
-              반려
-            </Button>
             <Button
               variant="secondary"
               :disabled="submitting !== null"

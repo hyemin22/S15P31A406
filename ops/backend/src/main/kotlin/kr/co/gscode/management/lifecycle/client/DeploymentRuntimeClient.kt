@@ -9,13 +9,14 @@ import kr.co.gscode.management.health.domain.AppEnv
  */
 interface DeploymentRuntimeClient {
     /**
-     * 승인 대기 중인 공개 요청을 반려한다(APR-05와 같은 처리의 내부 경로).
+     * 승인 대기 중인 공개 요청을 취소(`CANCELED`)로 끝낸다. 요청자의 심사 회수(DEP-05)와 같은 상태이고, 심사 판정이 아니라
+     * 승인자(`reviewer_id`)는 비운다. 반려(옛 APR-05)는 없앴다(S15P31A406-289).
      *
      * @param projectId 앱 ID
-     * @param reason 반려 의견
-     * @param actorId 반려자. 시스템이면 null
+     * @param reason 취소 사유. 배포 플랫폼이 기록과 요청자 안내에 쓴다
+     * @param actorId 중지를 수행한 관리자. 시스템이면 null
      */
-    fun rejectReview(
+    fun cancelReview(
         projectId: Long,
         reason: String,
         actorId: Long?,

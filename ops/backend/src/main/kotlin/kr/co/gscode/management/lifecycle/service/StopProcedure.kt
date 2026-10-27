@@ -44,7 +44,7 @@ class StopProcedure(
 
     override val steps =
         listOf(
-            OperationStep("REJECT_REVIEW", ::rejectReview),
+            OperationStep("CANCEL_REVIEW", ::cancelReview),
             OperationStep("PRECHECK", ::precheck),
             OperationStep("STOP_SERVING", ::stopServing),
             OperationStep("BACKUP", ::backup),
@@ -111,12 +111,12 @@ class StopProcedure(
 
     private fun detailUrl(operation: RunningOperation) = "/services/${operation.appId}"
 
-    /** 심사 중(승인 대기)이면 반려를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 반려됐으면 건너뛴다. */
-    private fun rejectReview(operation: RunningOperation): StepResult {
+    /** 심사 중(승인 대기)이면 공개 요청 취소를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 끝났으면 건너뛴다. */
+    private fun cancelReview(operation: RunningOperation): StepResult {
         if (!appRuntimeRepository.hasPendingReview(operation.appId)) return StepResult.Next
-        val reason = listOfNotNull("앱 중지로 자동 반려", operation.reason).joinToString(": ")
-        return log.callStep(operation, "배포 플랫폼에 심사 반려를 요청하지 못했습니다") {
-            deploymentRuntimeClient.rejectReview(operation.appId, reason, operation.actorId)
+        val reason = listOfNotNull("앱 중지로 자동 취소", operation.reason).joinToString(": ")
+        return log.callStep(operation, "배포 플랫폼에 심사 취소를 요청하지 못했습니다") {
+            deploymentRuntimeClient.cancelReview(operation.appId, reason, operation.actorId)
         }
     }
 
@@ -193,7 +193,7 @@ class StopProcedure(
 
         val FAILED_STEP_LABEL =
             mapOf(
-                "REJECT_REVIEW" to "심사 반려",
+                "CANCEL_REVIEW" to "심사 취소",
                 "PRECHECK" to "사전 점검",
                 "STOP_SERVING" to "서빙 전환",
                 "BACKUP" to "백업",

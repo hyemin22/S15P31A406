@@ -16,12 +16,12 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     private val log = LoggerFactory.getLogger(javaClass)
     private val serving = ConcurrentHashMap<Pair<Long, AppEnv>, ServingMode>()
 
-    override fun rejectReview(
+    override fun cancelReview(
         projectId: Long,
         reason: String,
         actorId: Long?,
     ) {
-        log.warn("[가짜 배포 플랫폼] 심사 반려를 요청했지만 실제로 반려하지 않습니다. projectId={}", projectId)
+        log.warn("[가짜 배포 플랫폼] 심사 취소를 요청했지만 실제로 취소하지 않습니다. projectId={}", projectId)
     }
 
     override fun switchServing(

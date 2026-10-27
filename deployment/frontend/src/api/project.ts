@@ -60,7 +60,7 @@ export interface ProjectDetail {
   pendingPublishRequest: PendingPublishRequest | null
   /** 최근 확인용 배포의 상태. 진행 단계가 빌드 중 · 반영 중 · 성공 · 실패를 보여 줍니다. 요청한 적이 없으면 null입니다. */
   latestDevDeployment: LatestDevDeployment | null
-  /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청 · 반려). 취소한 요청은 넣지 않고, 없으면 null입니다. */
+  /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청, 지난 기록은 반려도). 취소한 요청은 넣지 않고, 없으면 null입니다. */
   latestReview: LatestReview | null
   /** PROJ-12 썸네일 이미지 주소. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 주소가 바뀝니다. */
   thumbnailUrl: string | null

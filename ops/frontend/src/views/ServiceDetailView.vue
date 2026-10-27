@@ -958,7 +958,7 @@ watch(
                 <AlertDialogDescription>
                   {{ service.name }}{{ ACTIONS[action].description }}
                   <span v-if="action === 'STOP' && service.reviewing">
-                    진행 중인 공개 심사는 자동 반려됩니다.
+                    진행 중인 공개 심사 요청은 자동 취소됩니다.
                   </span>
                 </AlertDialogDescription>
               </AlertDialogHeader>

@@ -94,7 +94,7 @@ function isReturned(request: DashboardProject['latestPublishRequest']): request 
   return request?.status === 'CHANGE_REQUIRED' || request?.status === 'REJECTED'
 }
 
-/** 지난 공개 요청을 돌려받았으면(보완 요청 · 반려) 그 요청. 새로 심사 중이면 null입니다. */
+/** 지난 공개 요청을 돌려받았으면(보완 요청, 없앤 판정인 반려의 지난 기록) 그 요청. 새로 심사 중이면 null입니다. */
 function returnedRequest(project: DashboardProject): ReturnedRequest | null {
   if (project.stage === 'PENDING_REVIEW') return null
   return isReturned(project.latestPublishRequest) ? project.latestPublishRequest : null

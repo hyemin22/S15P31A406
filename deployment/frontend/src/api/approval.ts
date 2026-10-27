@@ -1,14 +1,14 @@
-// 배포 승인(APR-01 목록, APR-02 상세, APR-03~05 판정) API. 백엔드가 구현되어 있어 바로 호출합니다.
+// 배포 승인(APR-01 목록, APR-02 상세, APR-03·04 판정) API. 백엔드가 구현되어 있어 바로 호출합니다.
 // 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 상세에 더합니다.
 
 import { ApiError, get, getPage, post } from './http'
 import type { PublishRequestMember, RequestedDataSource } from './publishRequest'
 
-/** 공개 배포 요청의 상태. PENDING 말고는 끝난 상태입니다. */
+/** 공개 배포 요청의 상태. PENDING 말고는 끝난 상태입니다. 반려(REJECTED)는 없앤 판정이라 지난 기록에만 있습니다. */
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'CHANGE_REQUIRED' | 'REJECTED' | 'CANCELED'
 
-/** 승인자의 판정. 보완 요청과 반려는 사유(의견)가 반드시 있어야 합니다. */
-export type ReviewDecision = 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT'
+/** 승인자의 판정. 승인과 보완 요청 두 가지이고, 보완 요청은 사유(의견)가 반드시 있어야 합니다. */
+export type ReviewDecision = 'APPROVE' | 'REQUEST_CHANGES'
 
 export type Member = PublishRequestMember
 
@@ -40,7 +40,7 @@ export interface ApprovalDetail {
   changeLog: string
   requester: Member
   firstRelease: boolean
-  /** 요청된 데이터 소스 전부. 승인하면 전부를 허용하고, 하나라도 허용할 수 없으면 보완 요청·반려합니다. */
+  /** 요청된 데이터 소스 전부. 승인하면 전부를 허용하고, 하나라도 허용할 수 없으면 보완 요청합니다. */
   dataSources: RequestedDataSource[]
   status: ApprovalStatus
   requestedAt: string
@@ -71,7 +71,7 @@ export async function getPendingApprovals(): Promise<ApprovalSummary[]> {
   return (await getPage<ApprovalSummary>(`/approvals?status=PENDING&size=${LIST_SIZE}`)).data
 }
 
-/** APR-01 처리가 끝난 요청(승인·보완 요청·반려). 최근에 처리한 요청부터 옵니다. */
+/** APR-01 처리가 끝난 요청(승인·보완 요청, 지난 기록의 반려). 최근에 처리한 요청부터 옵니다. */
 export async function getDecidedApprovals(): Promise<ApprovalSummary[]> {
   const statuses = 'APPROVED,CHANGE_REQUIRED,REJECTED'
   return (await getPage<ApprovalSummary>(`/approvals?status=${statuses}&size=${LIST_SIZE}`)).data
@@ -92,10 +92,9 @@ export async function getApproval(publishRequestId: number): Promise<ApprovalDet
 const DECISION_PATHS: Record<ReviewDecision, string> = {
   APPROVE: 'approve',
   REQUEST_CHANGES: 'request-changes',
-  REJECT: 'reject',
 }
 
-/** APR-03 승인 · APR-04 보완 요청 · APR-05 반려. reason은 승인자 의견으로 저장합니다(2000자 이하). */
+/** APR-03 승인 · APR-04 보완 요청. reason은 승인자 의견으로 저장합니다(2000자 이하). */
 export function decide(
   publishRequestId: number,
   decision: ReviewDecision,
