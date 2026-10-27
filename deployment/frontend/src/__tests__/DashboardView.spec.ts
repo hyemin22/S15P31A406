@@ -153,16 +153,16 @@ describe('DashboardView', () => {
     expect(wrapper.find('ul').text()).not.toContain('gscode.co.kr')
   })
 
-  it('공개된 앱은 공개 주소를 새 탭으로 연다', async () => {
+  it('공개된 앱은 포털 본문에서 연다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
-    const open = row(wrapper, '운영 앱').find('a[target="_blank"]')
-    expect(open.attributes('href')).toBe('https://op.gscode.co.kr')
-    expect(open.attributes('rel')).toBe('noopener noreferrer')
-    expect(open.text()).toBe('대시보드 접속하기(새 탭에서 열림)')
+    const open = row(wrapper, '운영 앱').find('a[href*="/view?"]')
+    expect(open.attributes('href')).toBe('/apps/5/view?environment=live')
+    expect(open.attributes('target')).toBeUndefined()
+    expect(open.text()).toBe('대시보드 접속하기')
   })
 
-  it('업데이트 승인 대기 중인 공개 앱도 공개 주소로 연다', async () => {
+  it('업데이트 승인 대기 중인 공개 앱도 운영 버전으로 연다', async () => {
     const wrapper = await mountView(
       dashboardOf([
         project({
@@ -176,20 +176,20 @@ describe('DashboardView', () => {
       ]),
     )
 
-    const open = row(wrapper, '업데이트 대기 앱').find('a[target="_blank"]')
-    expect(open.attributes('href')).toBe('https://update.gscode.co.kr')
-    expect(open.text()).toBe('웹앱 접속하기(새 탭에서 열림)')
+    const open = row(wrapper, '업데이트 대기 앱').find('a[href*="/view?"]')
+    expect(open.attributes('href')).toBe('/apps/1/view?environment=live')
+    expect(open.text()).toBe('웹앱 접속하기')
   })
 
-  it('공개 전이면 확인용 주소를 확인용이라고 밝혀 새 탭으로 연다', async () => {
+  it('공개 전이면 확인용이라고 밝혀 포털 본문에서 연다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
-    const open = row(wrapper, '확인 중 앱').find('a[target="_blank"]')
-    expect(open.attributes('href')).toBe('https://check.dev.gscode.co.kr')
-    expect(open.attributes('rel')).toBe('noopener noreferrer')
-    expect(open.text()).toBe('확인용 웹앱 접속하기(새 탭에서 열림)')
-    expect(row(wrapper, '심사 중 앱').find('a[target="_blank"]').text()).toBe(
-      '확인용 대시보드 접속하기(새 탭에서 열림)',
+    const open = row(wrapper, '확인 중 앱').find('a[href*="/view?"]')
+    expect(open.attributes('href')).toBe('/apps/3/view?environment=preview')
+    expect(open.attributes('target')).toBeUndefined()
+    expect(open.text()).toBe('확인용 웹앱 접속하기')
+    expect(row(wrapper, '심사 중 앱').find('a[href*="/view?"]').text()).toBe(
+      '확인용 대시보드 접속하기',
     )
   })
 

@@ -289,15 +289,13 @@ describe('AppDetailView', () => {
     expect(wrapper.text()).toContain('연결 전')
   })
 
-  it('운영 중이면 제목 옆에 앱 구성에 맞는 접속 버튼을 새 탭 링크로 둔다', async () => {
+  it('운영 중이면 제목 옆 접속 버튼으로 포털 본문에서 연다', async () => {
     const dashboard = headerActions(await mountView(fetchFor()))
     const open = dashboard.querySelector<HTMLAnchorElement>(
-      'a[href="https://sales-dashboard.gscode.co.kr"]',
+      'a[href="/apps/3/view?environment=live"]',
     )!
     expect(open.textContent).toContain('대시보드 접속하기')
-    expect(open.textContent).toContain('새 탭에서 열림')
-    expect(open.target).toBe('_blank')
-    expect(open.rel).toBe('noopener noreferrer')
+    expect(open.target).toBe('')
     document.body.innerHTML = ''
 
     for (const type of ['FE_BE', 'FE_BE_DB'] as const) {

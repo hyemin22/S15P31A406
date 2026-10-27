@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ExternalLinkIcon, SearchIcon } from '@lucide/vue'
+import { SearchIcon } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
+import { appViewRoute } from '@/lib/appFrame'
 import type { AppCategory, ProjectSort, ProjectSummary } from '@/api/project'
 import { APP_CATEGORY_LABELS, listProjects } from '@/api/project'
 import { ApiError } from '@/api/http'
@@ -193,10 +195,9 @@ onMounted(() => load())
               상세<span class="sr-only"> {{ app.name }}</span>
             </Button>
             <Button as-child size="sm">
-              <a :href="app.serviceUrl" target="_blank" rel="noopener noreferrer">
-                열기<ExternalLinkIcon aria-hidden="true" />
-                <span class="sr-only">{{ app.name }} (새 탭에서 열림)</span>
-              </a>
+              <RouterLink :to="appViewRoute(app.projectId, 'live')">
+                열기<span class="sr-only"> {{ app.name }}</span>
+              </RouterLink>
             </Button>
           </div>
         </article>

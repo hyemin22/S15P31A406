@@ -68,13 +68,12 @@ class AppAccessControllerTests {
     }
 
     @Test
-    fun apiAssetsFramesHeadMutationsAndDeniedOriginsNeverRecordAccess() {
+    fun apiAssetsHeadMutationsAndDeniedOriginsNeverRecordAccess() {
         given(access.authorize(host, "browser-token")).willReturn(identity)
         val requests =
             listOf(
                 Triple("GET", "cors", "empty"),
                 Triple("GET", "no-cors", "script"),
-                Triple("GET", "navigate", "iframe"),
                 Triple("GET", "", ""),
                 Triple("HEAD", "navigate", "document"),
                 Triple("POST", "navigate", "document"),
@@ -122,6 +121,21 @@ class AppAccessControllerTests {
                 }
         }
         org.mockito.Mockito.verifyNoInteractions(records)
+    }
+
+    @Test
+    fun authorizedIframeNavigationRecordsAnAppVisitWithoutChangingAccessChecks() {
+        given(access.authorize(host, "browser-token")).willReturn(identity)
+        mvc
+            .get(check) {
+                header("Host", host)
+                cookie(Cookie(BrowserCookies.NAME, "browser-token"))
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "iframe")
+            }.andExpect { status { isOk() } }
+        org.mockito.Mockito
+            .verify(records)
+            .record(identity)
     }
 
     @Test

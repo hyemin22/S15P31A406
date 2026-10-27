@@ -21,6 +21,8 @@ class AppAccessSecurity {
             .securityMatcher("/internal/v1/app-access/**", "/_gscode/auth/**", "/api/v1/auth/apps/**")
             .authorizeHttpRequests { it.anyRequest().permitAll() }
             .csrf { it.disable() }
+            // 오류 HTML은 CSP에서 정확한 포털 출처만 허용합니다. SAMEORIGIN/DENY가 이를 막지 않게 합니다.
+            .headers { headers -> headers.frameOptions { it.disable() } }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .requestCache { it.disable() }
             .addFilterAfter(

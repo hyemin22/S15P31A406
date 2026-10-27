@@ -127,7 +127,7 @@ async function mountAt(path: string) {
   await router.push(path)
   await router.isReady()
   const wrapper = mount(App, {
-    global: { plugins: [router, createPinia()] },
+    global: { plugins: [router, createPinia()], stubs: { AppNavigation: true } },
   })
   wrappers.push(wrapper)
   await flushPromises()

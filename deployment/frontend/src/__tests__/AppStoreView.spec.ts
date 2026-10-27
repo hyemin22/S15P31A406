@@ -81,13 +81,12 @@ describe('AppStoreView', () => {
     push.mockRestore()
   })
 
-  it('열기는 앱의 서비스 주소를 새 탭으로 연다', async () => {
+  it('열기는 앱을 포털 본문에서 연다', async () => {
     const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([APP])))
 
     const open = wrapper.findAll('ul > li a').find((a) => a.text().startsWith('열기'))!
-    expect(open.attributes('href')).toBe('https://sales-dashboard.gscode.co.kr')
-    expect(open.attributes('target')).toBe('_blank')
-    expect(open.attributes('rel')).toBe('noopener noreferrer')
+    expect(open.attributes('href')).toBe('/apps/3/view?environment=live')
+    expect(open.attributes('target')).toBeUndefined()
   })
 
   it('상세는 이름·설명 전문·제작자·마지막 업데이트 일자를 창으로 보여 준다', async () => {
