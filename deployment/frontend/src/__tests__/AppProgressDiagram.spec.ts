@@ -93,6 +93,8 @@ describe('AppProgressDiagram', () => {
     expect(devLink.attributes('rel')).toBe('noopener noreferrer')
     expect(devLink.text()).toContain('열기')
     expect(devLink.find('.sr-only').text()).toBe('확인용 주소 (새 탭에서 열림)')
+    // 버튼 앞에 「확인용 주소」 같은 이름표를 따로 두지 않습니다.
+    expect(devStep.text().replace(devLink.text(), '')).not.toContain('확인용 주소')
     // 좁은 칸에서 여러 줄로 꺾이지 않도록 주소 글자는 쓰지 않습니다.
     expect(devStep.text()).not.toContain('sales-dashboard.dev.gscode.co.kr')
     expect(step(wrapper, '공개 심사').text()).toContain('공개 요청 전')
@@ -160,6 +162,7 @@ describe('AppProgressDiagram', () => {
     const serviceLink = operate.find('a[href="https://sales-dashboard.gscode.co.kr"]')
     expect(serviceLink.text()).toContain('열기')
     expect(serviceLink.find('.sr-only').text()).toBe('서비스 주소 (새 탭에서 열림)')
+    expect(operate.text().replace(serviceLink.text(), '')).not.toContain('서비스 주소')
     expect(operate.text()).not.toContain('sales-dashboard.gscode.co.kr')
     expect(currentStep(wrapper)).toContain('정식 운영')
   })

@@ -18,7 +18,7 @@ export interface ProgressStep {
 }
 
 export interface StepLink {
-  /** 버튼 앞에 붙는 짧은 이름 */
+  /** 화면 읽기 프로그램에 읽어 주는 짧은 이름(화면에는 「열기」만 보입니다) */
   label: string
   href: string
 }
@@ -226,15 +226,18 @@ function lineDone(index: number) {
             <span :class="cn('font-bold', STEP_LABEL[step.state])">{{ step.label }}</span>
             <span class="text-caption text-muted-foreground">{{ step.summary }}</span>
             <!-- 주소 전체를 쓰면 좁은 칸에서 여러 줄로 꺾이므로 작은 「열기」 버튼만 둡니다. -->
-            <span v-if="step.link" class="mt-0.5 flex items-center gap-2 text-caption">
-              <span class="text-muted-foreground">{{ step.link.label }}</span>
-              <Button as-child variant="outline" size="xs">
-                <a :href="step.link.href" target="_blank" rel="noopener noreferrer">
-                  열기<ExternalLinkIcon aria-hidden="true" />
-                  <span class="sr-only">{{ step.link.label }} (새 탭에서 열림)</span>
-                </a>
-              </Button>
-            </span>
+            <Button
+              v-if="step.link"
+              as-child
+              variant="outline"
+              size="xs"
+              class="mt-0.5 self-start @xl:self-center"
+            >
+              <a :href="step.link.href" target="_blank" rel="noopener noreferrer">
+                열기<ExternalLinkIcon aria-hidden="true" />
+                <span class="sr-only">{{ step.link.label }} (새 탭에서 열림)</span>
+              </a>
+            </Button>
             <span
               v-for="note in step.notes"
               :key="note"
