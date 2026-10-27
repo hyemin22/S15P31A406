@@ -18,3 +18,6 @@ gscode:
     username: gscode-platform
     api-token: test-api-token
     webhook-token: test-webhook-token
+  argocd:
+    # Argo CD 웹훅(HOOK-04) 토큰. Argo CD 연동 자체는 FakeArgoCdClient가 테스트마다 켭니다.
+    webhook-token: test-argocd-webhook-token

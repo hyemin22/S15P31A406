@@ -495,6 +495,8 @@ class McpApiTest(
                 "search_similar_projects",
                 "get_failure_reason",
                 "list_release_commits",
+                "get_build_logs",
+                "cancel_dev_deploy",
             )
     }
 }

@@ -53,6 +53,17 @@ class McpResponsePolicyTest {
     }
 
     @Test
+    fun `빌드 로그는 줄일 때 실패 원인이 있는 뒷부분을 남긴다`() {
+        val log = (1..2_000).joinToString("\n") { "step $it" } + "\nERROR: build failed"
+        val result = policy.success(mapper.valueToTree(mapOf("deploymentId" to "3-abc", "log" to log, "truncated" to true)))
+
+        val kept = checkNotNull(result.structured).path("log").asString()
+        assertTrue(kept.startsWith("…"))
+        assertTrue(kept.endsWith("ERROR: build failed"))
+        assertFalse(kept.contains("step 1\n"))
+    }
+
+    @Test
     fun `오류는 다음 행동과 재시도 여부와 포털 주소를 보존한다`() {
         val result = policy.error("ERR-COMMON-07", "응답 불명", "먼저 기존 요청을 조회하세요.", false, "https://portal.example/apps/1")
         val error = checkNotNull(result.structured).path("error")

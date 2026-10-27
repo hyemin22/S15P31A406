@@ -15,6 +15,7 @@
 | [0001](0001-2026-10-27-baseline.md) | 2026-10-27 | 기준선: 운영 RDS 스키마(배포 플랫폼·인증 서버) | 정예준 (yejun614) | ✅ 적용됨(2026-10-23 `db-init.sh`, `app_daily_access`는 2026-10-27 확인) |
 | [0002](0002-2026-10-27-ops-objects.md) | 2026-10-27 | 운영 관리 전용 객체 추가 | 정예준 (yejun614) | ✅ 적용됨(2026-10-27 `db-init.sh --seed`) |
 | [0003](0003-2026-10-27-app-thumbnail.md) | 2026-10-27 | 앱 썸네일 이미지 키 추가(`app.thumbnail_key`) | 정예준 (yejun614) | ✅ 적용됨(2026-10-27 `db-init.sh --seed`) |
+| [0004](0004-2026-10-27-app-develop-deploy-status.md) | 2026-10-27 | 앱의 최근 확인용 배포 상태 추가(`app.develop_deploy_status`, `app.develop_deployment_id`) | 정예준 (yejun614) | 📅 계획(배포 플랫폼 백엔드 릴리스 전) |
 
 ## 작성 규칙
 

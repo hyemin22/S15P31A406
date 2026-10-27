@@ -10,10 +10,28 @@ import java.util.concurrent.CopyOnWriteArrayList
 class FakeJenkinsClient : JenkinsClient {
     val triggered = CopyOnWriteArrayList<PipelineTriggerRequest>()
     private val runs = ConcurrentHashMap<Pair<String, String>, PipelineRun>()
+    private val logs = ConcurrentHashMap<Pair<String, String>, BuildLog>()
+
+    /** 멈춘 실행(앱 Job, 배포 ID)입니다. 멈추면 그 실행의 상태를 취소로 바꿉니다. */
+    val canceled = CopyOnWriteArrayList<Pair<String, String>>()
+
+    /** 받은 최대 바이트 수입니다. */
+    var lastLogMaxBytes: Int? = null
 
     fun reset() {
         triggered.clear()
         runs.clear()
+        logs.clear()
+        canceled.clear()
+        lastLogMaxBytes = null
+    }
+
+    fun putLog(
+        appJob: String,
+        requestId: String,
+        log: BuildLog,
+    ) {
+        logs[appJob to requestId] = log
     }
 
     fun putRun(
@@ -33,6 +51,26 @@ class FakeJenkinsClient : JenkinsClient {
         appJob: String,
         requestId: String,
     ): PipelineRun? = runs[appJob to requestId]
+
+    override fun readLog(
+        appJob: String,
+        requestId: String,
+        maxBytes: Int,
+    ): BuildLog? {
+        lastLogMaxBytes = maxBytes
+        return logs[appJob to requestId]
+    }
+
+    override fun cancelRun(
+        appJob: String,
+        requestId: String,
+    ): Boolean {
+        val run = runs[appJob to requestId] ?: return false
+        if (run.status != PipelineStatus.QUEUED && run.status != PipelineStatus.IN_PROGRESS) return false
+        canceled.add(appJob to requestId)
+        runs[appJob to requestId] = run.copy(status = PipelineStatus.CANCELED)
+        return true
+    }
 }
 
 @TestConfiguration(proxyBeanMethods = false)

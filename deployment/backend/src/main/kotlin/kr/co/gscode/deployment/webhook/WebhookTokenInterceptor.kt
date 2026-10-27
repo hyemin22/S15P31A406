@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.webhook
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import kr.co.gscode.deployment.argocd.ArgoCdProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.jenkins.JenkinsProperties
@@ -42,11 +43,14 @@ class WebhookTokenInterceptor(
     }
 }
 
+/** 보내는 시스템마다 다른 토큰을 씁니다. 한쪽 토큰이 새도 다른 쪽 웹훅은 보낼 수 없습니다. */
 @Configuration(proxyBeanMethods = false)
 class WebhookConfiguration(
     private val jenkins: JenkinsProperties,
+    private val argoCd: ArgoCdProperties,
 ) : WebMvcConfigurer {
     override fun addInterceptors(registry: InterceptorRegistry) {
         registry.addInterceptor(WebhookTokenInterceptor(jenkins.webhookToken)).addPathPatterns("/api/v1/webhooks/jenkins")
+        registry.addInterceptor(WebhookTokenInterceptor(argoCd.webhookToken)).addPathPatterns("/api/v1/webhooks/argocd")
     }
 }
