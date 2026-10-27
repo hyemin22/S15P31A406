@@ -255,7 +255,7 @@ aws iam create-access-key --user-name "$(terraform -chdir=infra/terraform/platfo
 
 | 파일 | 값 |
 | --- | --- |
-| `inventory/hosts.yml` | 서버 주소·SSH 키, `jenkins_url`, `jenkins_platform_webhook_url`(배포 플랫폼 HOOK-01 주소), `jenkins_gitlab_base_url`, `jenkins_image_registry` = `terraform output -raw ecr_registry`, `jenkins_static_bucket` = `terraform output -raw static_bucket` |
+| `inventory/hosts.yml` | 서버 주소·SSH 키, `tls_domain`(서버를 가리키는 도메인, HTTPS 인증서용), `jenkins_url`(`https://<tls_domain>:8090/`), `jenkins_platform_webhook_url`(배포 플랫폼 HOOK-01 주소), `jenkins_gitlab_base_url`, `jenkins_image_registry` = `terraform output -raw ecr_registry`, `jenkins_static_bucket` = `terraform output -raw static_bucket` |
 | `inventory/group_vars/jenkins/vault.yml`(암호화) | `vault_jenkins_admin_password`, `vault_jenkins_platform_password`, `vault_jenkins_platform_webhook_token`(`openssl rand -hex 32`), `vault_jenkins_gitlab_clone_token`(사용자 앱 저장소를 읽는 그룹 토큰, `read_repository`), `vault_jenkins_ecr_push_access_key_id`, `vault_jenkins_ecr_push_secret_access_key` |
 
 ```sh
@@ -269,6 +269,7 @@ ansible-playbook jenkins.yml --ask-vault-pass                  # 팀원 확인 �
 ```
 
 - 로컬 전용 값(`IMAGE_REGISTRY_USERNAME`, `IMAGE_REGISTRY_PASSWORD`, `IMAGE_PLATFORM`, `STATIC_S3_ENDPOINT`)은 비워 둡니다. 운영은 ECR 로그인과 S3를 씁니다.
+- Jenkins는 HTTPS만 받습니다. 플레이북이 certbot으로 `tls_domain`의 Let's Encrypt 인증서를 받으므로, 처음 실행할 때 80 포트가 인터넷에서 닿아야 합니다(받는 동안만 ufw에서 엽니다, [Ansible README](../../../infra/ansible/README.md#https-인증서)).
 - Jenkins 포트(기본 8090)는 `hosts.yml`의 `jenkins_allowed_cidrs`에서만 받습니다. EKS NAT 공인 IP(`terraform output nat_public_ips`)는 꼭 넣습니다. 플랫폼 파드는 NAT를 거쳐 Jenkins를 부릅니다. 팀원 IP를 더하는 방법은 [14절](#14-ip-접근-제한)에 있습니다.
 - 처음 띄운 뒤 `gscode-platform` 계정으로 로그인해 API 토큰을 발급합니다([Jenkins README](../../../infra/jenkins/README.md#배포-플랫폼-연결)).
 
@@ -313,7 +314,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 | `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
 | `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
 | `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다 |
-| `deployment/jenkins-base-url` | `http://<SSAFY EC2>:8090` |
+| `deployment/jenkins-base-url` | `https://<tls_domain>:8090` |
 | `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |
 | `deployment/jenkins-webhook-token` | Ansible vault의 `vault_jenkins_platform_webhook_token`과 같은 값 |
 | `deployment/argocd-token` | 아래 10-3에서 발급 |
@@ -395,13 +396,13 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (Envoy가 응답, 인증서 오류 없음) |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.dev.gscode.co.kr/` | 404 (개발 주소 인증서·DNS 확인) |
-| Jenkins `http://<SSAFY EC2>:8090` 익명 접근 | 403 |
+| Jenkins `https://<tls_domain>:8090` 익명 접근 | 403 |
 | 허용하지 않은 IP에서 Jenkins `/login` | 시간 초과(접근 제한, [14절](#14-ip-접근-제한)) |
 | 플랫폼 파드에서 Jenkins 호출(아래 임시 pod) | 나가는 IP가 `nat_public_ips`와 같고 `/login` 200 |
 
 ```sh
 kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --command -- sh -c \
-  'curl -s https://checkip.amazonaws.com; curl -s -o /dev/null -w "%{http_code}\n" http://<SSAFY EC2>:8090/login'
+  'curl -s https://checkip.amazonaws.com; curl -s -o /dev/null -w "%{http_code}\n" https://<tls_domain>:8090/login'
 ```
 
 ### 운영에서 아직 확인하지 못한 것
@@ -463,7 +464,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 | 무엇을 | 왜 제한하나 | 누가 접근하나 | 설정 위치 | 반영 |
 | --- | --- | --- | --- | --- |
 | **EKS API 서버** (공개 엔드포인트) | 클러스터 전체를 바꿀 수 있는 관리 API입니다. IAM 인증이 있어도 인터넷 전체에 열어 둘 이유가 없습니다 | 인프라 담당·팀원의 `kubectl`, Lens, Helm, `bootstrap.sh`(7단계), Terraform의 Kubernetes 접근 | Terraform `cluster_endpoint_public_access_cidrs` (`infra/terraform/platform/terraform.tfvars`) | `terraform plan` → `apply` |
-| **Jenkins** (SSAFY EC2 8090 포트) | 빌드를 실행하고 ECR·S3 키를 가진 서버입니다. 익명 요청은 막혀 있지만(403) 로그인 화면까지 인터넷에 둘 필요가 없습니다 | 배포 플랫폼(EKS 파드가 **NAT 공인 IP**로 Jenkins API 호출), Jenkins 화면을 보는 팀원 | Ansible `jenkins_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook jenkins.yml` |
+| **Jenkins** (SSAFY EC2 8090 포트, HTTPS) | 빌드를 실행하고 ECR·S3 키를 가진 서버입니다. 익명 요청은 막혀 있지만(403) 로그인 화면까지 인터넷에 둘 필요가 없습니다 | 배포 플랫폼(EKS 파드가 **NAT 공인 IP**로 Jenkins API 호출), Jenkins 화면을 보는 팀원 | Ansible `jenkins_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook jenkins.yml` |
 | **Prometheus·Loki** (SSAFY EC2 9090·3100 포트, HTTPS) | 운영 지표와 앱 로그가 모입니다. 기본 인증이 있지만 로그인 화면·API를 인터넷 전체에 둘 필요가 없습니다 | 운영 관리 백엔드(조회)와 EKS 로그 수집기(전송)가 **NAT 공인 IP**로 호출, Prometheus 화면을 보는 팀원 | Ansible `monitoring_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook monitoring.yml` |
 
 ### EKS API에 IP 더하기

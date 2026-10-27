@@ -1,6 +1,6 @@
 # Ansible
 
-SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인), 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`), 운영 EKS 앱의 지표·로그를 받는 Prometheus·Loki를 Docker Compose로 띄웁니다. Prometheus·Loki 포트(9090, 3100)는 Let's Encrypt 인증서로 HTTPS만 받습니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
+SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인), 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`), 운영 EKS 앱의 지표·로그를 받는 Prometheus·Loki를 Docker Compose로 띄웁니다. 밖에 여는 포트(Jenkins 8090, Prometheus 9090, Loki 3100)는 모두 Let's Encrypt 인증서로 HTTPS만 받습니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
 
 > 플레이북은 공유 서버를 바꿉니다. **팀원 확인을 받은 뒤** 실행합니다(AGENTS.md 보안 규칙).
 
@@ -14,7 +14,7 @@ SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCo
 infra/ansible/
 ├── ansible.cfg
 ├── requirements.yml                 # community.docker 컬렉션
-├── jenkins.yml                      # 플레이북: docker → jenkins 역할
+├── jenkins.yml                      # 플레이북: docker → certbot → jenkins 역할
 ├── gitlab-runner.yml                # 플레이북: docker → gitlab_runner 역할
 ├── monitoring.yml                   # 플레이북: docker → certbot → monitoring 역할(Prometheus·Loki)
 ├── inventory/
@@ -26,7 +26,7 @@ infra/ansible/
 └── roles/
     ├── docker/                      # Docker 공식 apt 저장소로 Docker Engine·Compose 플러그인 설치
     ├── certbot/                     # Let's Encrypt 인증서 발급·자동 갱신, 갱신 뒤 HTTPS 프록시 다시 읽기
-    ├── jenkins/                     # infra/jenkins를 /opt/gscode/jenkins로 복사, .env 생성, compose up
+    ├── jenkins/                     # infra/jenkins를 /opt/gscode/jenkins로 복사, .env 생성, HTTPS 프록시 덧붙임, compose up
     ├── gitlab_runner/               # /opt/gscode/gitlab-runner에 config.toml(0600)·compose, Runner 실행·연결 확인
     └── monitoring/                  # /opt/gscode/monitoring에 Prometheus·Loki·인증 프록시(Nginx), 포트 접근 제한
 ```
@@ -37,7 +37,7 @@ infra/ansible/
 | --- | --- |
 | `docker` | Docker가 **없을 때만** 공식 저장소를 등록해 설치합니다. 이미 있으면(다른 컨테이너가 돌고 있을 수 있음) 건드리지 않고, Compose 플러그인이 있는지만 확인합니다. `docker_users`에 넣은 계정을 docker 그룹에 넣습니다 |
 | `certbot` | certbot을 설치하고 `tls_domain`의 인증서가 **없을 때만** 받습니다. 자동 갱신 타이머를 켜고, 갱신되면 HTTPS 프록시가 새 인증서를 읽게 하는 hook을 넣습니다. 아래 「HTTPS 인증서」를 참고합니다 |
-| `jenkins` | 필수 값을 확인하고, Jenkins 포트 접근 제한을 넣고, `infra/jenkins`의 Dockerfile·설정을 복사하고, `.env`(0600)를 만든 뒤 `docker compose up`을 실행합니다. 설정 파일이 바뀌었을 때만 이미지를 다시 빌드합니다. 마지막에 Jenkins가 응답하는지, 익명 요청이 막혔는지(403), 접근 제한이 들어갔는지 확인합니다 |
+| `jenkins` | 필수 값을 확인하고, Jenkins 포트 접근 제한을 넣고, `infra/jenkins`의 Dockerfile·설정을 복사하고, `.env`(0600)와 HTTPS 프록시 덧붙임 파일을 만든 뒤 `docker compose up`을 실행합니다. 설정 파일이 바뀌었을 때만 이미지를 다시 빌드합니다. 마지막에 Jenkins가 응답하는지, 익명 요청이 막혔는지(403), 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
 | `gitlab_runner` | GitLab에서 만든 프로젝트 Runner의 인증 토큰(`glrt-…`)으로 `config.toml`(0600)을 만들고 Runner 컨테이너를 띄운 뒤 `gitlab-runner verify`로 연결을 확인합니다. Runner는 `config.toml`이 바뀌면 스스로 다시 읽습니다 |
 | `monitoring` | 필수 값을 확인하고, Prometheus·Loki 포트 접근 제한을 넣고, 설정과 기본 인증 계정 파일을 만든 뒤 `docker compose up`을 실행합니다. 설정이 바뀐 서비스만 다시 시작합니다. 마지막에 두 서비스가 응답하는지, 인증 없는 요청이 막혔는지(401), Prometheus 자체 지표(`up`)가 조회되는지, 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
 
@@ -66,7 +66,7 @@ ansible-playbook jenkins.yml --ask-vault-pass
 | --- | --- | --- |
 | `tls_domain` | hosts.yml | HTTPS 인증서 도메인. 서버 공인 IP를 가리켜야 합니다 |
 | `certbot_email` | hosts.yml(선택) | Let's Encrypt 계정 메일. 비우면 메일 없이 등록합니다 |
-| `jenkins_url` | hosts.yml | 사용자가 접속하는 Jenkins 주소 |
+| `jenkins_url` | hosts.yml | 사용자가 접속하는 Jenkins 주소. `https://<tls_domain>:8090/`이 아니면 실행을 멈춥니다 |
 | `jenkins_platform_webhook_url` | hosts.yml | 배포 플랫폼 웹훅(HOOK-01) 주소 |
 | `vault_jenkins_admin_password` | vault.yml | `admin` 비밀번호 |
 | `vault_jenkins_platform_password` | vault.yml | `gscode-platform` 비밀번호 |
@@ -81,10 +81,11 @@ ansible-playbook jenkins.yml --ask-vault-pass
 
 ## HTTPS 인증서
 
-`certbot` 역할이 `tls_domain`의 Let's Encrypt 인증서를 받아 `/etc/letsencrypt/live/<도메인>/`에 둡니다. Prometheus·Loki 앞의 Nginx가 이 폴더를 읽기 전용으로 마운트해 HTTPS를 받습니다. 포트마다 인증서를 따로 받지 않고 하나를 함께 씁니다.
+`certbot` 역할이 `tls_domain`의 Let's Encrypt 인증서를 받아 `/etc/letsencrypt/live/<도메인>/`에 둡니다. Jenkins와 Prometheus·Loki 앞의 Nginx가 이 폴더를 읽기 전용으로 마운트해 HTTPS를 받습니다. 포트마다 인증서를 따로 받지 않고 하나를 함께 씁니다.
 
 - **받는 방식**: HTTP-01(standalone)입니다. Let's Encrypt가 `http://<도메인>/.well-known/acme-challenge/…`로 확인하므로 **80 포트가 인터넷에서 열려 있어야 합니다.** 허용 IP를 정할 수 없어서(Let's Encrypt는 확인 서버 주소를 공개하지 않음), 평소에는 닫아 두고 certbot hook이 받거나 갱신하는 동안만 ufw에서 엽니다(`/usr/local/sbin/gscode-certbot-open-http`, `…-close-http`).
-- **갱신**: apt의 certbot이 설치한 `certbot.timer`가 하루 두 번 확인하고 만료 30일 전부터 갱신합니다. 갱신되면 `/etc/letsencrypt/renewal-hooks/deploy/gscode-reload-proxies`가 라벨 `kr.co.gscode.tls-reload=true`가 붙은 Nginx를 다시 읽게 합니다. 연결은 끊기지 않고 Prometheus·Loki는 다시 시작하지 않습니다.
+- **갱신**: apt의 certbot이 설치한 `certbot.timer`가 하루 두 번 확인하고 만료 30일 전부터 갱신합니다. 갱신되면 `/etc/letsencrypt/renewal-hooks/deploy/gscode-reload-proxies`가 라벨 `kr.co.gscode.tls-reload=true`가 붙은 Nginx를 다시 읽게 합니다. 연결은 끊기지 않고 Jenkins·Prometheus·Loki는 다시 시작하지 않습니다.
+- **Jenkins**: 저장소의 `infra/jenkins/compose.yaml`은 로컬 통합 테스트와 함께 쓰므로 그대로 두고, 서버에만 `compose.override.yaml`을 만들어 Jenkins 포트를 닫고 같은 포트(8090)에서 HTTPS를 받는 Nginx(`tls-proxy`)를 붙입니다. Nginx가 원래 주소(`X-Forwarded-Proto`·`Host`·`Port`)를 넘기므로 Jenkins가 만드는 주소(대기열 `Location`, 리다이렉트)도 `https://<도메인>:8090`입니다.
 
 ```sh
 sudo certbot certificates                          # 인증서 도메인과 만료일
@@ -92,9 +93,36 @@ sudo certbot renew --dry-run                       # 갱신 연습(스테이징 
 systemctl list-timers certbot.timer                # 다음 갱신 확인 시각
 ```
 
+### Jenkins를 HTTP에서 HTTPS로 바꾸기
+
+이미 HTTP로 운영 중인 Jenkins에 처음 적용할 때의 순서입니다. 플레이북을 적용한 순간부터 8090은 HTTPS만 받으므로, 배포 플랫폼이 새 주소로 다시 뜰 때까지 **개발 배포 요청과 진행 상황 조회가 실패합니다**(HTTP로 부르면 400, 플랫폼은 ERR-COMMON-07). 이 시간을 줄이려고 주소를 먼저 바꿔 두고, 플레이북을 적용하자마자 플랫폼을 다시 시작합니다. 중단은 1~3분이며, 배포가 없는 시간에 1~4를 이어서 진행합니다. 이미 돌고 있는 빌드는 계속되고, 끝나면 웹훅(Jenkins → 배포 플랫폼)으로 결과가 들어옵니다.
+
+배포 플랫폼은 Jenkins 주소를 이렇게 받습니다. Parameter Store 값은 External Secrets Operator가 1시간마다 Secret `deployment-env`로 옮기고, Pod는 시작할 때만 Secret을 환경 변수로 읽습니다. 그래서 값을 바꾼 뒤 강제 동기화(바로 옮기기)와 재시작(새 값 읽기)이 모두 필요합니다.
+
+1. Parameter Store `/gscode/prod/deployment/jenkins-base-url`을 `https://<tls_domain>:8090`으로 바꿉니다. 돌고 있는 Pod는 옛 값을 계속 쓰므로 아직 영향이 없습니다. 이 사이에 Pod가 다른 이유로 다시 뜨면 새 값으로 HTTP Jenkins를 불러 실패하므로, 2·3을 바로 이어서 합니다.
+2. `hosts.yml`의 `jenkins_url`을 `https://<tls_domain>:8090/`으로 바꿉니다(`tls_domain`은 Prometheus·Loki를 세울 때 넣은 값, 없으면 지금 넣습니다). `ansible-playbook jenkins.yml --check --diff --ask-vault-pass`로 확인한 뒤 적용합니다. 처음에는 인증서를 받습니다. **이때부터 개발 배포가 실패합니다.**
+3. 바로 Secret을 동기화하고 배포 플랫폼을 다시 시작합니다.
+
+   ```sh
+   kubectl -n gscode annotate externalsecret deployment-env force-sync=$(date +%s) --overwrite
+   kubectl -n gscode get secret deployment-env -o jsonpath='{.data.JENKINS_BASE_URL}' | base64 -d; echo   # https://... 인지 확인
+   kubectl -n gscode rollout restart deploy/deployment-backend
+   kubectl -n gscode rollout status deploy/deployment-backend
+   kubectl -n gscode exec deploy/deployment-backend -- printenv JENKINS_BASE_URL
+   ```
+
+   - `force-sync` 주석 값이 바뀌면 Operator가 Parameter Store를 바로 다시 읽습니다. Secret을 직접 고치면 다음 동기화 때 Parameter Store 값으로 되돌아가므로 원본(Parameter Store)을 고칩니다.
+   - 재시작은 새 Pod가 Ready가 된 뒤 옛 Pod를 내리므로(기본 롤링 업데이트) 포털 API는 끊기지 않습니다. 노드에 Pod 하나가 더 들어갈 자리가 없으면 노드가 늘어날 때까지 몇 분 더 걸립니다.
+   - 두 주석은 Git 매니페스트에 없는 필드라 Argo CD(selfHeal)가 되돌리지 않습니다. Argo CD 화면의 Deployment 「Restart」도 같은 일을 합니다.
+   - Jenkins 주소는 비밀값이 아니라 출력해도 됩니다. 같은 Secret의 토큰 키는 출력하지 않습니다.
+
+4. 포털에서 개발 배포를 한 번 요청해 진행 상황이 보이는지 확인합니다.
+
+API 토큰·웹훅 토큰·허용 IP(EKS NAT 공인 IP)·포트는 그대로라 바꾸지 않습니다. 배포 플랫폼 런타임(Java 21)은 Let's Encrypt 루트(ISRG Root X1·X2)를 기본으로 믿으므로 인증서 설정을 더하지 않습니다.
+
 ## Jenkins 포트 접근 제한
 
-Docker가 게시한 포트(`8090:8080`)는 Docker가 iptables를 직접 고쳐 **ufw 규칙을 거치지 않습니다.** ufw에서 22번만 열어 두어도 Jenkins 포트는 열리므로, `jenkins` 역할이 Docker가 남겨 두는 `DOCKER-USER` 체인에서 거릅니다.
+Docker가 게시한 포트(`8090`)는 Docker가 iptables를 직접 고쳐 **ufw 규칙을 거치지 않습니다.** ufw에서 22번만 열어 두어도 Jenkins 포트는 열리므로, `jenkins` 역할이 Docker가 남겨 두는 `DOCKER-USER` 체인에서 거릅니다.
 
 - `/usr/local/sbin/gscode-jenkins-firewall`이 `GSCODE-JENKINS` 체인을 만들어 `jenkins_allowed_cidrs`만 통과시키고 나머지는 버립니다. 외부 인터페이스(`jenkins_public_interface`, 기본 경로의 인터페이스)로 들어와 원래 목적지 포트(conntrack)가 Jenkins 포트인 요청만 이 체인을 거칩니다. 서버 안에서 `127.0.0.1:8090`으로 부르는 요청은 막지 않습니다.
 - systemd 서비스 `gscode-jenkins-firewall`이 Docker가 시작될 때마다(재부팅 포함) 규칙을 다시 넣습니다.
@@ -187,6 +215,7 @@ Ubuntu 24.04(systemd) 컨테이너를 대상 서버로 써서 플레이북을 �
 
 HTTPS(`certbot` 역할)는 ufw를 켠(22만 허용) 같은 컨테이너에서 확인했습니다. Let's Encrypt는 로컬 컨테이너에 닿지 않으므로 인증서 받기는 건너뛰고, 서버가 믿는 시험용 CA로 만든 인증서를 같은 경로에 두었습니다.
 
-- 다시 실행하면 `changed=0`입니다.
-- 9090·3100이 인증서 이름 검사를 통과하고, 같은 포트로 HTTP를 부르면 400입니다. 허용 목록 밖에서는 두 포트 모두 시간 초과입니다.
-- certbot hook이 80 포트를 열고 닫고, 인증서를 바꾼 뒤 갱신 hook을 실행하면 두 포트 모두 새 인증서로 바뀝니다(컨테이너 재시작 없음). 서버를 다시 시작해도 HTTPS·접근 제한이 그대로입니다.
+- 두 플레이북 모두 다시 실행하면 `changed=0`이고, `jenkins_url`이 `http://`이면 실행을 멈춥니다.
+- 8090·9090·3100이 인증서 이름 검사를 통과하고, 같은 포트로 HTTP를 부르면 400입니다. 허용 목록 밖에서는 세 포트 모두 시간 초과입니다.
+- 배포 플랫폼이 하는 호출(API 토큰 발급, `buildWithParameters` 201, 대기열·Job 조회 200)을 curl과 Java 21 `HttpClient`로 했고, 대기열 `Location`과 리다이렉트가 `https://<도메인>:8090/…`으로 나왔습니다.
+- certbot hook이 80 포트를 열고 닫고, 인증서를 바꾼 뒤 갱신 hook을 실행하면 세 포트 모두 새 인증서로 바뀝니다(컨테이너 재시작 없음). 서버를 다시 시작해도 HTTPS·접근 제한이 그대로입니다.
