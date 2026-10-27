@@ -477,7 +477,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | 헤더와 `/account`에 `승인자` 표시 |
 | 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING`. 앱 스토어(`/apps`)에 카드가 보임 |
 | 11-1 | 같은 버전 재요청 | 승인 직후 확인용 배포 없이 앱 상세·공개 요청 화면을 열거나 `request_release_deploy`를 다시 부름 | 앱 상세에 「공개 요청」이 없고, 공개 요청 화면은 「이미 공개된 버전입니다」. API는 409 ERR-DEP-10 |
-| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/apps`, `/admin/users`, `/admin/data-sources` | 전체 앱 목록(누르면 앱 상세, 위치 표시 「앱 관리」), 사용자 목록·역할 변경, 데이터 소스 관리 화면 |
+| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/apps`, `/admin/data-sources`, 운영 프론트 `https://localhost:5174/users` | 전체 앱 목록(누르면 앱 상세, 위치 표시 「앱 관리」), 데이터 소스 관리 화면, 운영 관리의 사용자 목록·역할 변경(포털 `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동) |
 | 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |

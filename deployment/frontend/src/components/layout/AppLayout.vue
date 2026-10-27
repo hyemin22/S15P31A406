@@ -9,14 +9,13 @@ import {
   LayoutDashboardIcon,
   LayoutGridIcon,
   StoreIcon,
-  UsersRound,
   LogOut,
   UserRound,
 } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
-import { roleLabels, type UserRole } from '@/api/users'
+import { roleLabels, type UserRole } from '@/api/roles'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
 import { useUnreadNotifications } from './unreadNotifications'
@@ -104,13 +103,6 @@ const NAV_GROUPS: NavGroup[] = [
         icon: LayoutGridIcon,
         routeNames: ['admin-apps'],
         adminRouteNames: ['app-detail'],
-        roles: ['ADMIN'],
-      },
-      {
-        label: '사용자 · 역할',
-        to: '/admin/users',
-        icon: UsersRound,
-        routeNames: ['user-management'],
         roles: ['ADMIN'],
       },
       {

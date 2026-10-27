@@ -41,7 +41,7 @@ export async function checkAccess(
       return false
     }
     return {
-      name: session.info.value.roles.includes('ADMIN') ? 'user-management' : 'dashboard',
+      name: session.info.value.roles.includes('ADMIN') ? 'admin-apps' : 'dashboard',
       replace: true,
     }
   }

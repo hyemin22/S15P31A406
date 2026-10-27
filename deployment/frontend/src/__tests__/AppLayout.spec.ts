@@ -192,7 +192,9 @@ describe('AppLayout 주 메뉴', () => {
       const wrapper = await mountAt('/admin/apps')
 
       expect(menus(wrapper)).toContain('앱 관리')
-      expect(menus(wrapper).slice(-3)).toEqual(['앱 관리', '사용자 · 역할', '데이터 소스'])
+      expect(menus(wrapper).slice(-2)).toEqual(['앱 관리', '데이터 소스'])
+      // 사용자 · 역할은 운영 관리로 옮겼습니다(S15P31A406-267).
+      expect(menus(wrapper)).not.toContain('사용자 · 역할')
       expect(currentMenus(wrapper)).toEqual(['앱 관리'])
       expect(document.title).toBe('앱 관리 | GSCode 배포 포털')
       expect(wrapper.find('tbody').text()).toContain('판매량 대시보드')

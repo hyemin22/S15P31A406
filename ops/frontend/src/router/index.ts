@@ -5,6 +5,7 @@ import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import InactiveServiceView from '@/views/InactiveServiceView.vue'
 import NotificationView from '@/views/NotificationView.vue'
 import ForbiddenView from '@/views/ForbiddenView.vue'
+import UserManagementView from '@/views/UserManagementView.vue'
 import { checkAccess, FORBIDDEN_ROUTE } from '@/auth/guard'
 import { getSession } from '@/auth/session'
 import { trackPageTitle } from './title'
@@ -45,6 +46,13 @@ const router = createRouter({
           name: 'notifications',
           component: NotificationView,
           meta: { title: '알림' },
+        },
+        // USER-02·03 사용자 · 역할(배포 포털에서 옮김, S15P31A406-267). API는 인증 서버에 있습니다.
+        {
+          path: 'users',
+          name: 'user-management',
+          component: UserManagementView,
+          meta: { title: '사용자 · 역할' },
         },
       ],
     },
