@@ -136,23 +136,20 @@ test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10�
     [...deploymentBase, ...Object.values(deploymentKeys).map(([env, path]) => [env, '/gscode/prod/' + path])])
 })
 
-test('썸네일 촬영 비밀키는 기본으로 꺼져 있고, 켜면 인증 서버와 배포 플랫폼이 같은 SSM 경로를 읽는다', () => {
-  const deploymentBase = [
-    ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
-    ['JENKINS_BASE_URL', '/gscode/prod/deployment/jenkins-base-url'],
-    ['JENKINS_API_TOKEN', '/gscode/prod/deployment/jenkins-api-token'],
-    ['JENKINS_WEBHOOK_TOKEN', '/gscode/prod/deployment/jenkins-webhook-token'],
-    ['ARGOCD_TOKEN', '/gscode/prod/deployment/argocd-token'],
-  ]
+test('썸네일 촬영 비밀키는 기본으로 꺼져 있고, 켜면 인증 서버와 배포 플랫폼이 웹훅과 함께 같은 SSM 경로를 읽는다', () => {
+  const webhooks = Object.values(deploymentKeys).map(([env, path]) => [env, '/gscode/prod/' + path])
   const off = render()
-  assert.deepEqual(secretData(resource(off, 'ExternalSecret', 'deployment-env')), deploymentBase)
+  assert.deepEqual(secretData(resource(off, 'ExternalSecret', 'deployment-env')), [...deploymentBase, ...webhooks])
   assert.ok(!off.includes('thumbnail-capture-key'))
 
   const yaml = render(...on('auth.thumbnailCaptureKey', 'deployment.thumbnailCaptureKey'))
   const capture = ['THUMBNAIL_CAPTURE_KEY', '/gscode/prod/service-tokens/thumbnail-capture-key']
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).at(-1), capture)
-  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), [...deploymentBase, capture])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), [...deploymentBase, ...webhooks, capture])
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
+
+  const captureOnly = renderFromOff(...on('deployment.thumbnailCaptureKey'))
+  assert.deepEqual(secretData(resource(captureOnly, 'ExternalSecret', 'deployment-env')), [...deploymentBase, capture])
 })
 
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {
