@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createWebHistory } from 'vue-router'
 import NotificationView from '@/views/NotificationView.vue'
 import { ApiError } from '@/api/client'
+import type * as memberApi from '@/api/member'
+import { searchMembers } from '@/api/member'
+import type * as accountApi from '@/auth/account'
+import { loadProfile } from '@/auth/account'
 import type * as notificationApi from '@/api/notification'
 import {
   getNotifications,
@@ -17,6 +21,18 @@ vi.mock('@/api/notification', () => ({
   markAllNotificationsRead: vi.fn<typeof notificationApi.markAllNotificationsRead>(),
   sendTestNotification: vi.fn<typeof notificationApi.sendTestNotification>(),
 }))
+
+vi.mock('@/api/member', () => ({
+  searchMembers: vi.fn<typeof memberApi.searchMembers>(),
+}))
+
+// 로컬 모드처럼 기본은 프로필을 모릅니다(받는 사람 "나"만 보임).
+vi.mock('@/auth/account', () => ({
+  loadProfile: vi.fn<typeof accountApi.loadProfile>().mockResolvedValue(null),
+}))
+
+/** 받는 사람을 고르지 않았을 때 응답의 받는 사람(요청한 관리자 본인)입니다. */
+const ME = { memberId: 1, name: '관리자' }
 
 const PAGE: NotificationPage = {
   items: [
@@ -52,7 +68,10 @@ async function mountView() {
   })
   await router.push('/notifications')
   await router.isReady()
-  const wrapper = mount(NotificationView, { global: { plugins: [router] } })
+  const wrapper = mount(NotificationView, {
+    global: { plugins: [router] },
+    attachTo: document.body,
+  })
   await flushPromises()
   return { wrapper, router }
 }
@@ -60,6 +79,38 @@ async function mountView() {
 function findButton(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'], text: string) {
   return wrapper.findAll('button').find((button) => button.text().includes(text))
 }
+
+/** 받는 사람 대화상자는 body로 옮겨 그려지므로 문서 전체에서 찾습니다. */
+function bodyButton(text: string): HTMLButtonElement | undefined {
+  return Array.from(document.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === text,
+  )
+}
+
+/** 받는 사람 대화상자를 열고 검색합니다. */
+async function searchRecipient(keyword: string) {
+  bodyButton('다른 회원 고르기')?.click()
+  await flushPromises()
+  const input = document.querySelector<HTMLInputElement>('#recipient-keyword')
+  if (!input) throw new Error('검색어 입력칸이 없습니다')
+  input.value = keyword
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+  bodyButton('검색')?.click()
+  await flushPromises()
+}
+
+/** 대화상자에서 후보를 골라 받는 사람으로 정합니다. */
+async function pickRecipient(label: string) {
+  Array.from(document.querySelectorAll('button'))
+    .find((button) => button.textContent?.includes(label))
+    ?.click()
+  await flushPromises()
+  bodyButton('이 회원에게 보내기로')?.click()
+  await flushPromises()
+}
+
+enableAutoUnmount(afterEach)
 
 describe('NotificationView', () => {
   beforeEach(() => {
@@ -126,6 +177,7 @@ describe('NotificationView', () => {
   it('테스트 알림을 보내면 채널별 결과를 한국어로 보여준다', async () => {
     vi.mocked(sendTestNotification).mockResolvedValue({
       notificationId: 3,
+      recipient: ME,
       channels: [
         { channel: 'PLATFORM', status: 'SENT', detail: null },
         { channel: 'TEAMS', status: 'DISABLED', detail: null },
@@ -142,30 +194,35 @@ describe('NotificationView', () => {
     expect(wrapper.text()).toContain('설정 안 됨')
     expect(wrapper.text()).toContain('Outlook')
     expect(wrapper.text()).toContain('연동 설정(webhook URL)이 없어 보내지 않았습니다.')
+    // 보낸 결과에는 누구에게 보냈는지 붙입니다.
+    expect(wrapper.text()).toContain('보냄 · 관리자')
   })
 
-  it('알림 채널 표는 보내기 전에도 채널을 모두 보여준다', async () => {
+  it('알림 채널 표는 보내기 전에도 채널을 모두 보여주고, 받는 사람은 나다', async () => {
     const { wrapper } = await mountView()
 
     expect(wrapper.text()).toContain('플랫폼 알림')
-    expect(findButton(wrapper, '플랫폼 알림만 보내기')).toBeDefined()
-    expect(findButton(wrapper, 'Teams만 보내기')).toBeDefined()
-    expect(findButton(wrapper, 'Outlook만 보내기')).toBeDefined()
+    expect(findButton(wrapper, '플랫폼 알림만')).toBeDefined()
+    expect(findButton(wrapper, 'Teams만')).toBeDefined()
+    expect(findButton(wrapper, 'Outlook만')).toBeDefined()
     expect(wrapper.text()).toContain('보내기 전')
+    expect(findButton(wrapper, '다른 회원 고르기')).toBeDefined()
+    expect(wrapper.text()).not.toContain('이 회원의 알림함·메일로 갑니다')
   })
 
   it('Outlook만 보내면 그 채널 결과만 바꾸고 알림 목록은 다시 불러오지 않는다', async () => {
     vi.mocked(sendTestNotification).mockResolvedValue({
       notificationId: null,
+      recipient: ME,
       channels: [{ channel: 'OUTLOOK', status: 'FAILED', detail: 'HTTP 400' }],
     })
     const { wrapper } = await mountView()
     vi.mocked(getNotifications).mockClear()
 
-    await findButton(wrapper, 'Outlook만 보내기')?.trigger('click')
+    await findButton(wrapper, 'Outlook만')?.trigger('click')
     await flushPromises()
 
-    expect(sendTestNotification).toHaveBeenLastCalledWith('OUTLOOK')
+    expect(sendTestNotification).toHaveBeenLastCalledWith('OUTLOOK', undefined)
     expect(wrapper.text()).toContain('HTTP 400')
     expect(wrapper.text()).toContain('보내기 전')
     expect(getNotifications).not.toHaveBeenCalled()
@@ -174,17 +231,98 @@ describe('NotificationView', () => {
   it('플랫폼 알림만 보내면 새 알림이 생기므로 알림 목록을 다시 불러온다', async () => {
     vi.mocked(sendTestNotification).mockResolvedValue({
       notificationId: 4,
+      recipient: ME,
       channels: [{ channel: 'PLATFORM', status: 'SENT', detail: null }],
     })
     const { wrapper } = await mountView()
     vi.mocked(getNotifications).mockClear()
 
-    await findButton(wrapper, '플랫폼 알림만 보내기')?.trigger('click')
+    await findButton(wrapper, '플랫폼 알림만')?.trigger('click')
     await flushPromises()
 
-    expect(sendTestNotification).toHaveBeenLastCalledWith('PLATFORM')
+    expect(sendTestNotification).toHaveBeenLastCalledWith('PLATFORM', undefined)
     expect(wrapper.text()).toContain('보냄')
     expect(getNotifications).toHaveBeenCalled()
+  })
+
+  it('다른 회원을 찾아 고르면 그 회원에게 보내고, 내 알림 목록은 다시 불러오지 않는다', async () => {
+    vi.mocked(searchMembers).mockResolvedValue([
+      { memberId: 21, name: '김현업', employeeNo: 'E021' },
+    ])
+    vi.mocked(sendTestNotification).mockResolvedValue({
+      notificationId: 5,
+      recipient: { memberId: 21, name: '김현업' },
+      channels: [{ channel: 'PLATFORM', status: 'SENT', detail: null }],
+    })
+    const { wrapper } = await mountView()
+    vi.mocked(getNotifications).mockClear()
+
+    await searchRecipient('김현')
+    expect(searchMembers).toHaveBeenCalledWith('김현')
+    // 후보를 고르기 전에는 정할 수 없습니다.
+    expect(bodyButton('이 회원에게 보내기로')?.disabled).toBe(true)
+    await pickRecipient('김현업 · E021')
+
+    // 대화상자가 닫히고, 받는 사람 줄에 고른 회원과 안내가 보입니다.
+    expect(document.querySelector('[aria-label="받는 사람 후보"]')).toBeNull()
+    expect(wrapper.text()).toContain('김현업 · E021')
+    expect(wrapper.text()).toContain('이 회원의 알림함·메일로 갑니다')
+    expect(findButton(wrapper, '바꾸기')).toBeDefined()
+
+    await findButton(wrapper, '플랫폼 알림만')?.trigger('click')
+    await flushPromises()
+    expect(sendTestNotification).toHaveBeenLastCalledWith('PLATFORM', 21)
+    expect(wrapper.text()).toContain('보냄 · 김현업')
+    expect(getNotifications).not.toHaveBeenCalled()
+
+    // ✕로 나에게 되돌리면 다시 받는 사람 없이 보냅니다.
+    await wrapper.find('[aria-label="받는 사람을 나로 되돌리기"]').trigger('click')
+    expect(wrapper.text()).not.toContain('이 회원의 알림함·메일로 갑니다')
+    await findButton(wrapper, '전체 알림 보내기')?.trigger('click')
+    await flushPromises()
+    expect(sendTestNotification).toHaveBeenLastCalledWith(undefined, undefined)
+  })
+
+  it('보낼 수 없는 회원(퇴사자 등)이면 그 이유를 보여준다', async () => {
+    vi.mocked(searchMembers).mockResolvedValue([
+      { memberId: 22, name: '이퇴사', employeeNo: 'E022' },
+    ])
+    vi.mocked(sendTestNotification).mockRejectedValue(
+      new ApiError(400, 'ERR-COMMON-01', '요청 값이 올바르지 않습니다.', null, [
+        { field: 'memberId', reason: '퇴사한 회원에게는 보낼 수 없습니다.' },
+      ]),
+    )
+    const { wrapper } = await mountView()
+
+    await searchRecipient('이퇴')
+    await pickRecipient('이퇴사 · E022')
+    await findButton(wrapper, '전체 알림 보내기')?.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      '이퇴사에게 보낼 수 없습니다. 퇴사한 회원에게는 보낼 수 없습니다.',
+    )
+  })
+
+  it('로그인해서 내 사번을 알면 받는 사람을 "나 · 사번"으로 보여준다', async () => {
+    vi.mocked(loadProfile).mockResolvedValueOnce({
+      name: '홍길동',
+      role: 'ADMIN',
+      employeeNo: 'A12345',
+    })
+    const { wrapper } = await mountView()
+
+    expect(wrapper.text()).toContain('나 · A12345')
+  })
+
+  it('검색어 없이 찾으면 입력하라고 안내한다', async () => {
+    vi.mocked(searchMembers).mockClear()
+    await mountView()
+
+    await searchRecipient('  ')
+
+    expect(document.body.textContent).toContain('이름이나 사번을 입력하세요.')
+    expect(searchMembers).not.toHaveBeenCalled()
   })
 
   it('관리자가 아니면 테스트 알림을 보낼 수 없다고 안내한다', async () => {

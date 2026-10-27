@@ -406,15 +406,18 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### NOTI-04 테스트 알림 발송
 
-`POST /api/v1/admin/notifications/test` · 관리자. 요청한 관리자에게 테스트 알림을 보내고 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
+`POST /api/v1/admin/notifications/test` · 관리자. 테스트 알림을 보내고 받는 사람과 채널별 결과를 바로 돌려줍니다. 실제 알림과 같은 발송 모듈을 쓰지만, 결과를 응답에 담기 위해 외부 채널을 **재시도 없이 동기로 한 번** 부릅니다.
 
 | 쿼리 | 필수 | 설명 |
 | --- | --- | --- |
 | `channel` | 아니요 | `PLATFORM` · `TEAMS` · `OUTLOOK`. 주면 그 채널 하나만 보내고 `channels`도 그 채널 하나입니다. `PLATFORM`은 플랫폼 알림만 남기고, `TEAMS`·`OUTLOOK`은 플랫폼 알림 없이 그 외부 채널만 부릅니다(`notificationId`는 `null`). 생략하면 플랫폼 알림과 모든 외부 채널. 다른 값은 400 `ERR-COMMON-01` |
+| `memberId` | 아니요 | 받는 회원. 주면 그 회원의 플랫폼 알림함과 메일(`member.email`)로 보내고, Teams는 운영 채널에 본문의 받는 사람 이름만 바뀌어 게시됩니다. 본문에는 보낸 관리자를 남깁니다. 생략하면 요청한 관리자 본인. 없는 회원·퇴사자는 400 `ERR-COMMON-01`(`fields`: `memberId`, 담당 변경 OPS-12와 같은 규칙). 회원은 OPS-13으로 찾습니다(S15P31A406-221) |
 
 ```json
-{ "data": { "notificationId": 90, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" }, { "channel": "OUTLOOK", "status": "SENT", "detail": null } ] } }
+{ "data": { "notificationId": 90, "recipient": { "memberId": 21, "name": "김현업" }, "channels": [ { "channel": "PLATFORM", "status": "SENT", "detail": null }, { "channel": "TEAMS", "status": "FAILED", "detail": "HTTP 400" }, { "channel": "OUTLOOK", "status": "SENT", "detail": null } ] } }
 ```
+
+- `recipient`: 테스트 알림을 받은 회원(`memberId`, `name`). `memberId`를 주지 않았으면 요청한 관리자 본인입니다.
 
 - `channel`: `PLATFORM`(플랫폼 알림) · `TEAMS` · `OUTLOOK`(기능 명세서 9.4.1).
 - `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.

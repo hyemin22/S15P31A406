@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS } from '@/api/client'
+import { searchMembers, type MemberSearchItem } from '@/api/member'
+import { loadProfile } from '@/auth/account'
 import type {
   ChannelResult,
   ChannelStatus,
@@ -17,7 +19,18 @@ import {
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 import { formatMonthDayTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { XIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import {
   Table,
   TableBody,
@@ -74,6 +87,22 @@ const sending = ref<'ALL' | TestChannel | null>(null)
 /** 채널별 마지막 테스트 결과. 아직 보내지 않은 채널은 없습니다. */
 const testResults = ref<Record<string, ChannelResult>>({})
 const testError = ref<string | null>(null)
+/** 마지막 테스트 알림을 받은 회원 이름. 결과 표의 "보냄"에 누구에게 보냈는지 붙입니다. */
+const testRecipientName = ref<string | null>(null)
+
+// 테스트 알림의 받는 사람(NOTI-04 memberId). null이면 나에게 보냅니다.
+// 다른 회원은 대화상자에서 회원 검색(OPS-13)으로 찾고(담당 현업자 변경과 같은 방식), 퇴사자는 나오지 않습니다.
+const recipient = ref<MemberSearchItem | null>(null)
+const recipientDialogOpen = ref(false)
+const recipientKeyword = ref('')
+const recipientCandidates = ref<MemberSearchItem[] | null>(null)
+const recipientSearching = ref(false)
+const recipientSearchError = ref<string | null>(null)
+/** 대화상자에서 고른 회원. "이 회원에게 보내기로"를 눌러야 받는 사람이 됩니다. */
+const pickedRecipientId = ref<number | null>(null)
+/** 내 사번. 받는 사람이 나일 때 "나 · 사번"으로 보여 줍니다. 로컬 모드처럼 모르면 "나"만 보여 줍니다. */
+const myEmployeeNo = ref<string | null>(null)
+void loadProfile().then((profile) => (myEmployeeNo.value = profile?.employeeNo ?? null))
 
 const testRows = computed(() =>
   TEST_CHANNELS.map((channel) => ({ channel, result: testResults.value[channel] ?? null })),
@@ -167,19 +196,64 @@ async function markAllRead() {
   await afterChange()
 }
 
+function setRecipientDialog(open: boolean) {
+  recipientDialogOpen.value = open
+  if (open) {
+    recipientKeyword.value = ''
+    recipientCandidates.value = null
+    recipientSearchError.value = null
+    pickedRecipientId.value = null
+  }
+}
+
+async function searchRecipients() {
+  const keyword = recipientKeyword.value.trim()
+  if (!keyword) {
+    recipientSearchError.value = '이름이나 사번을 입력하세요.'
+    return
+  }
+  recipientSearching.value = true
+  recipientSearchError.value = null
+  try {
+    recipientCandidates.value = await searchMembers(keyword)
+    pickedRecipientId.value = null
+  } catch (error) {
+    recipientCandidates.value = null
+    recipientSearchError.value = errorMessage(error)
+  } finally {
+    recipientSearching.value = false
+  }
+}
+
+function confirmRecipient() {
+  const picked = recipientCandidates.value?.find((m) => m.memberId === pickedRecipientId.value)
+  if (!picked) return
+  recipient.value = picked
+  recipientDialogOpen.value = false
+}
+
 async function sendTest(channel?: TestChannel) {
   sending.value = channel ?? 'ALL'
   testError.value = null
+  const to = recipient.value
   try {
-    const result = await sendTestNotification(channel)
+    const result = await sendTestNotification(channel, to?.memberId)
+    // 받는 사람이 바뀌면 이전 결과는 다른 사람에게 보낸 것이므로 지웁니다.
+    if (testRecipientName.value !== result.recipient.name) testResults.value = {}
+    testRecipientName.value = result.recipient.name
     for (const each of result.channels) testResults.value[each.channel] = each
-    // 플랫폼 알림을 남긴 경우(전체·플랫폼만)에만 목록과 배지를 다시 불러옵니다.
-    if (!channel || channel === 'PLATFORM') await afterChange()
+    // 나에게 플랫폼 알림을 남긴 경우(전체·플랫폼만)에만 목록과 배지를 다시 불러옵니다. 다른 회원의 알림은 내 목록에 없습니다.
+    if (!to && (!channel || channel === 'PLATFORM')) await afterChange()
   } catch (error) {
-    testError.value =
-      error instanceof ApiError && error.status === 403
-        ? '관리자만 테스트 알림을 보낼 수 있습니다.'
-        : errorMessage(error)
+    const field =
+      error instanceof ApiError ? error.fields.find((f) => f.field === 'memberId') : undefined
+    if (field) {
+      testError.value = `${to?.name ?? '받는 사람'}에게 보낼 수 없습니다. ${field.reason}`
+    } else if (error instanceof ApiError && error.status === 403) {
+      testError.value = '관리자만 테스트 알림을 보낼 수 있습니다.'
+    } else {
+      testError.value = errorMessage(error)
+    }
   } finally {
     sending.value = null
   }
@@ -187,6 +261,14 @@ async function sendTest(channel?: TestChannel) {
 
 function channelLabel(channel: string): string {
   return CHANNEL_LABEL[channel] ?? channel
+}
+
+/** 결과 배지 글자. 보냈으면 누구에게 보냈는지 붙입니다. */
+function resultLabel(result: ChannelResult): string {
+  const label = CHANNEL_STATUS[result.status].label
+  return result.status === 'SENT' && testRecipientName.value
+    ? `${label} · ${testRecipientName.value}`
+    : label
 }
 
 function channelDetail(result: ChannelResult): string {
@@ -297,16 +379,105 @@ function channelDetail(result: ChannelResult): string {
   </SectionCard>
 
   <SectionCard title="알림 채널 확인">
-    <template #actions>
-      <Button :disabled="sending !== null" @click="sendTest()">
+    <p class="text-caption text-muted-foreground">
+      테스트 알림으로 플랫폼 알림·Teams·Outlook 연동을 확인합니다. Teams·Outlook만 보내면 플랫폼
+      알림은 남기지 않고, 관리자만 보낼 수 있습니다.
+    </p>
+    <!-- 받는 사람과 전체 보내기를 한 줄에 둬서, 누구에게 가는지 보면서 보냅니다. -->
+    <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2.5">
+      <span class="font-bold">받는 사람</span>
+      <span
+        v-if="recipient"
+        class="inline-flex items-center gap-1 rounded-full border bg-background py-0.5 pr-1 pl-3 font-bold"
+      >
+        {{ recipient.name }} · {{ recipient.employeeNo }}
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-6 rounded-full"
+          aria-label="받는 사람을 나로 되돌리기"
+          :disabled="sending !== null"
+          @click="recipient = null"
+        >
+          <XIcon class="size-3.5" />
+        </Button>
+      </span>
+      <span v-else class="rounded-full border bg-background px-3 py-1 font-bold">
+        {{ myEmployeeNo ? `나 · ${myEmployeeNo}` : '나' }}
+      </span>
+      <Dialog :open="recipientDialogOpen" @update:open="setRecipientDialog">
+        <DialogTrigger as-child>
+          <Button variant="outline" size="sm" :disabled="sending !== null">
+            {{ recipient ? '바꾸기' : '다른 회원 고르기' }}
+          </Button>
+        </DialogTrigger>
+        <DialogContent class="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle class="text-lg font-bold">받는 사람 고르기</DialogTitle>
+            <DialogDescription>
+              고른 회원의 알림함과 메일로 테스트 알림이 갑니다. 퇴사자는 나오지 않습니다.
+            </DialogDescription>
+          </DialogHeader>
+          <form class="flex gap-2" @submit.prevent="searchRecipients">
+            <Input
+              id="recipient-keyword"
+              v-model="recipientKeyword"
+              aria-label="받는 사람 검색어"
+              placeholder="이름 또는 사번"
+            />
+            <Button type="submit" variant="secondary" :disabled="recipientSearching">
+              {{ recipientSearching ? '찾는 중…' : '검색' }}
+            </Button>
+          </form>
+          <p v-if="recipientSearchError" class="text-caption text-danger" role="alert">
+            {{ recipientSearchError }}
+          </p>
+          <p
+            v-else-if="recipientCandidates && recipientCandidates.length === 0"
+            class="text-caption text-muted-foreground"
+          >
+            찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
+          </p>
+          <ul
+            v-else-if="recipientCandidates"
+            class="flex max-h-64 flex-col gap-1.5 overflow-y-auto"
+            aria-label="받는 사람 후보"
+          >
+            <li v-for="member in recipientCandidates" :key="member.memberId">
+              <Button
+                variant="outline"
+                :aria-pressed="pickedRecipientId === member.memberId"
+                :class="
+                  cn(
+                    'h-auto w-full justify-between py-2',
+                    pickedRecipientId === member.memberId && 'ring-2 ring-brand',
+                  )
+                "
+                @click="pickedRecipientId = member.memberId"
+              >
+                <span>{{ member.name }} · {{ member.employeeNo }}</span>
+                <span
+                  v-if="pickedRecipientId === member.memberId"
+                  class="text-caption text-muted-foreground"
+                >
+                  선택됨
+                </span>
+              </Button>
+            </li>
+          </ul>
+          <DialogFooter>
+            <Button variant="secondary" @click="setRecipientDialog(false)">취소</Button>
+            <Button :disabled="pickedRecipientId === null" @click="confirmRecipient">
+              이 회원에게 보내기로
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <StatusBadge v-if="recipient" tone="warning">이 회원의 알림함·메일로 갑니다</StatusBadge>
+      <Button class="ml-auto" :disabled="sending !== null" @click="sendTest()">
         {{ sending === 'ALL' ? '보내는 중…' : '전체 알림 보내기' }}
       </Button>
-    </template>
-    <p class="text-caption text-muted-foreground">
-      나에게 테스트 알림을 보내 플랫폼 알림, Teams 게시, Outlook 메일이 되는지 확인합니다. 채널마다
-      따로 보낼 수 있고, Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 관리자만 보낼 수
-      있습니다.
-    </p>
+    </div>
     <p v-if="testError" role="alert" class="text-caption text-danger">{{ testError }}</p>
     <Table>
       <TableHeader>
@@ -322,7 +493,7 @@ function channelDetail(result: ChannelResult): string {
           <TableCell>{{ channelLabel(row.channel) }}</TableCell>
           <TableCell>
             <StatusBadge v-if="row.result" :tone="CHANNEL_STATUS[row.result.status].tone">
-              {{ CHANNEL_STATUS[row.result.status].label }}
+              {{ resultLabel(row.result) }}
             </StatusBadge>
             <span v-else class="text-muted-foreground">보내기 전</span>
           </TableCell>
@@ -336,7 +507,7 @@ function channelDetail(result: ChannelResult): string {
               :disabled="sending !== null"
               @click="sendTest(row.channel)"
             >
-              {{ sending === row.channel ? '보내는 중…' : `${channelLabel(row.channel)}만 보내기` }}
+              {{ sending === row.channel ? '보내는 중…' : `${channelLabel(row.channel)}만` }}
             </Button>
           </TableCell>
         </TableRow>

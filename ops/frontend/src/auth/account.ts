@@ -13,6 +13,8 @@ export const roleLabels: Record<UserRole, string> = {
 export interface Profile {
   name: string
   role: string
+  /** 사번. 알림 채널 확인의 받는 사람 "나 · 사번"에 씁니다. 응답에 없으면 null입니다. */
+  employeeNo: string | null
 }
 
 function origin(value: string | undefined): string | null {
@@ -64,7 +66,12 @@ export async function loadProfile(
     ) {
       return null
     }
-    return { name: (profile as Profile).name, role: (profile as Profile).role }
+    const employeeNo = (profile as { employeeNo?: unknown }).employeeNo
+    return {
+      name: (profile as Profile).name,
+      role: (profile as Profile).role,
+      employeeNo: typeof employeeNo === 'string' ? employeeNo : null,
+    }
   } catch {
     return null
   }
