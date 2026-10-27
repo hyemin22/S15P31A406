@@ -13,16 +13,19 @@ infra/jenkins/
 ├── compose.yaml                        # 컨테이너 실행 정의. 값은 .env에서 읽습니다
 ├── .env.example                        # 로컬 확인용 환경 변수 예시
 ├── casc/jenkins.yaml                   # JCasC: 계정, 권한, 파이프라인 환경 변수, Credential(웹훅·GitLab·ECR), Job 등록
-├── jobs/apps.groovy                    # Job DSL(시작할 때): apps 폴더와 입구 Job(gscode-dispatch)
+├── jobs/apps.groovy                    # Job DSL(시작할 때): apps 폴더, 입구 Job(gscode-dispatch), 썸네일 촬영 Job(gscode-thumbnail)
 ├── jobs/app_job.groovy                 # Job DSL(배포할 때): 앱 Job(apps/<도메인>-<프로젝트 ID>)
 ├── pipelines/
 │   ├── dispatch.Jenkinsfile            # 입구 Job: 앱 Job을 만들거나 갱신하고 실행
-│   └── gscode-pipeline.Jenkinsfile     # 앱 Job이 모두 함께 쓰는 표준 파이프라인
+│   ├── gscode-pipeline.Jenkinsfile     # 앱 Job이 모두 함께 쓰는 표준 파이프라인
+│   └── thumbnail.Jenkinsfile           # 썸네일 촬영 Job: 확인용 주소의 첫 화면을 찍어 배포 플랫폼에 올림
 ├── ci/                                 # 표준 파이프라인의 단계 스크립트
 │   ├── lib.sh                          # 공통 설정(빌드 도구 이미지, 자원·로그 상한)과 일회용 컨테이너 실행 함수
 │   ├── checkout.sh, verify.sh          # Verify: 소스 받기, 표준 템플릿 구조 검사
 │   ├── build.sh, test.sh, push.sh      # Build, Test, Push Image
 │   ├── cleanup.sh                      # 끝날 때 이 빌드의 컨테이너·볼륨 정리
+│   ├── thumbnail.sh                    # 썸네일 촬영 Job의 동작(입력 검사, 촬영 컨테이너 실행, HOOK-03 업로드)
+│   ├── thumbnail/                      # 촬영 컨테이너(Playwright 공식 이미지 + capture.mjs). 처음 촬영할 때 호스트에서 만듦
 │   ├── app.Dockerfile                  # 컨테이너 앱의 실행 이미지(사용자 저장소의 Dockerfile은 쓰지 않음)
 │   └── gscode.init.gradle              # 테스트 출력 설정을 덮어쓰는 Gradle init 스크립트
 └── tests/ci_test.sh                    # 단계 스크립트 테스트 (이미지에 넣지 않음)
@@ -190,6 +193,7 @@ groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/g
 | `IMAGE_REGISTRY_INSECURE` | `true`면 HTTP 레지스트리입니다. Docker 엔진은 HTTP 레지스트리에 Push하지 않으므로 BuildKit 컨테이너 빌더(`gscode-insecure-registry`, 처음 한 번 만듦)가 올리고, ORAS에는 `--plain-http`를 붙입니다 |
 | `IMAGE_PLATFORM` | 이미지 아키텍처. 기본 `linux/arm64`(운영 EKS t4g). 로컬 노드가 amd64면 `linux/amd64` |
 | `STATIC_S3_ENDPOINT` | S3 호환 저장소 주소(예: `http://host.docker.internal:18333`). 비우면 AWS S3 |
+| `THUMBNAIL_HOST_RESOLVER_RULES` | 썸네일 촬영 Chromium의 호스트 매핑(예: `MAP *.gscode.localhost host.docker.internal`). 컨테이너 안에서 로컬 앱 주소를 호스트의 Envoy Gateway로 찾게 합니다 |
 
 ## 배포 플랫폼 연결
 
@@ -238,6 +242,16 @@ docker compose up -d --build    # http://localhost:8090
 
 5. 실패는 저장소를 고쳐 확인합니다. 예를 들어 `APP_TYPE=STATIC_WEBSITE`로 fullstack 저장소를 실행하면 Verify에서, 실패하는 테스트를 넣으면 Test에서 실패합니다(`FAILED`, `failedStage`, 뒤 단계는 `NOT_RUN`).
 6. 끝나면 `docker compose down -v`로 컨테이너와 볼륨을 지웁니다. 앱 캐시 볼륨은 `docker volume ls -q --filter label=gscode.ci.cache | xargs docker volume rm`으로 지웁니다.
+
+## 썸네일 촬영 Job (S15P31A406-261)
+
+확인용 배포가 끝난 앱의 첫 화면을 찍어 앱 스토어 썸네일로 올립니다. 결정과 보안 분석은 [ADR 0027](../../docs/wiki/02-architecture/adr/0027-thumbnail-capture-token-playwright.md)에 있습니다.
+
+- **누가 실행하나**: 앱 Job이 아니라 배포 플랫폼입니다. HOOK-01을 받은 뒤 Argo CD 반영(DEP-06과 같은 판정)을 확인하면 `POST /job/gscode-thumbnail/buildWithParameters`로 `PROJECT_ID`, `REQUEST_ID`, `TARGET_URL`(확인용 주소), `CAPTURE_TOKEN`(비밀번호 파라미터, 그 앱의 확인용 호스트에서 10분)을 넘깁니다. `gscode-platform` 계정의 기존 Job/Build 권한으로 충분합니다.
+- **무엇을 하나**(`ci/thumbnail.sh`): 입력을 검사하고(확인용 주소 형식만), 촬영 이미지(`gscode-thumbnail:<Dockerfile 해시>`)가 없으면 만든 뒤, 권한 없는 일회용 컨테이너로 1280×800 JPEG를 받아 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/thumbnails`(HOOK-03)에 웹훅 토큰으로 올립니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다.
+- **실패하면**: 촬영 Job만 UNSTABLE입니다. 앱 Job·배포 결과·DEP-06에는 영향이 없습니다.
+- **디스크**: Playwright 이미지가 약 2GB입니다. Dockerfile·`capture.mjs`가 바뀌면 새 태그로 다시 만들고, 이전 이미지는 `docker image prune`으로 지웁니다.
+- **운영 반영**: 새 Job·스크립트는 Jenkins 이미지에 들어가므로 Ansible `jenkins.yml`을 다시 실행해 이미지를 만들고 컨테이너를 새로 띄웁니다(`ci`·`jobs`·`pipelines`가 바뀌면 다시 빌드). 새 비밀값은 Jenkins에 없습니다. Jenkins 호스트에서 확인용 주소(`*.dev.<기본 도메인>`, ALB)로 HTTPS가 나가야 합니다.
 
 ## 플러그인 버전 올리기
 

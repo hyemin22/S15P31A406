@@ -87,7 +87,9 @@ async function remove() {
     <AppThumbnail :url="project.thumbnailUrl" :name="project.name" />
     <template v-if="canEdit">
       <p class="text-caption text-muted-foreground">
-        PNG, JPG, WebP 이미지(2MB 이하)를 올리면 앱 스토어 카드와 앱 상세에 보입니다.
+        PNG, JPG, WebP 이미지(2MB 이하)를 올리면 앱 스토어 카드와 앱 상세에 보입니다. 올리지 않으면
+        확인용 배포 뒤 첫 화면을 자동으로 찍어 쓰고, 직접 올린 이미지는 자동 촬영으로 바뀌지
+        않습니다.
       </p>
       <p v-if="errorMessage" role="alert" class="text-caption text-danger">{{ errorMessage }}</p>
       <div class="flex flex-wrap justify-end gap-2 border-t pt-4">

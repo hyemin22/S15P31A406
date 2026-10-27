@@ -67,7 +67,9 @@ local 프로필의 `X-Member-Id` 임시 인증은 유지합니다. 서비스 토
 | `JENKINS_API_TOKEN` | 위 계정으로 Jenkins에서 발급한 API 토큰 |
 | `JENKINS_DISPATCH_JOB` | 실행할 입구 Job 이름. 기본값 `gscode-dispatch` |
 | `JENKINS_APP_FOLDER` | 앱 Job을 담는 폴더. 기본값 `apps` |
-| `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값 |
+| `JENKINS_WEBHOOK_TOKEN` | 웹훅 시크릿 토큰. Jenkins의 `PLATFORM_WEBHOOK_TOKEN`과 같은 값. 썸네일 촬영 결과(HOOK-03)도 이 토큰으로 받습니다 |
+| `JENKINS_THUMBNAIL_JOB` | 썸네일 촬영 Job. 기본값 `gscode-thumbnail` |
+| `THUMBNAIL_CAPTURE_KEY` | 썸네일 촬영 토큰의 HS256 비밀키(32바이트 이상, 인증 서버와 같은 값, [ADR 0027](../../docs/wiki/02-architecture/adr/0027-thumbnail-capture-token-playwright.md)). 비우면 확인용 배포 뒤 자동 촬영을 요청하지 않습니다 |
 
 ## 배포 정의 저장소와 Argo CD
 

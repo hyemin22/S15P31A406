@@ -71,6 +71,30 @@ class RestJenkinsClientTest {
     }
 
     @Test
+    fun `썸네일 촬영 Job을 프로젝트·배포 ID·확인용 주소·촬영 토큰 파라미터로 실행한다`() {
+        server
+            .expect(path("/job/gscode-thumbnail/buildWithParameters"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            .andExpect(
+                content().formDataContains(
+                    mapOf(
+                        "PROJECT_ID" to "3",
+                        "REQUEST_ID" to REQUEST_ID,
+                        "TARGET_URL" to "https://oil-stock.dev.gscode.co.kr/",
+                        "CAPTURE_TOKEN" to "a.b.c",
+                    ),
+                ),
+            ).andRespond(withStatus(HttpStatus.CREATED))
+
+        client.triggerThumbnailCapture(
+            "gscode-thumbnail",
+            ThumbnailCaptureTrigger(3, REQUEST_ID, "https://oil-stock.dev.gscode.co.kr/", "a.b.c"),
+        )
+        server.verify()
+    }
+
+    @Test
     fun `대기열 주소가 없어도 배포 ID는 돌려준다`() {
         server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.CREATED))
 

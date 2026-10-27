@@ -40,3 +40,4 @@
 | [0024](0024-app-shell-iframe.md) | 앱 주소는 플랫폼 머리말을 먼저 띄우고, 앱은 같은 주소의 iframe으로 보여 준다 | 💬 제안 |
 | [0025](0025-rules-managed-in-ops-check-ref.md) | 개발 규칙의 원본을 운영 관리로 옮기고, Jenkins 검사 버전을 규칙 묶음 버전과 나눈다 | 💬 제안 |
 | [0026](0026-shared-db-schema-source-and-versioned-changes.md) | 공통 DB 스키마 원본을 하나로 두고, 변경은 버전 문서로 운영에 수동 적용한다 | 💬 제안 |
+| [0027](0027-thumbnail-capture-token-playwright.md) | 앱 썸네일 자동 촬영은 배포 플랫폼이 발급한 단기 촬영 토큰과 Jenkins의 Playwright 일회용 컨테이너로 한다 | 💬 제안 |
