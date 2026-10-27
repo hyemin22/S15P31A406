@@ -6,7 +6,10 @@ import AuthView from '../views/AuthView.vue'
 
 const router = createRouter({
   history: createMemoryHistory(),
-  routes: [{ path: '/login', component: AuthView }],
+  routes: [
+    { path: '/login', component: AuthView },
+    { path: '/dashboard', component: { template: '<div />' } },
+  ],
 })
 beforeEach(disposeSession)
 afterEach(() => {
@@ -80,5 +83,70 @@ describe('App', () => {
     expect(wrapper.find('button').text()).toContain('회사 계정으로 로그인')
     wrapper.unmount()
     vi.unstubAllEnvs()
+  })
+  describe('내 정보의 이동할 화면', () => {
+    async function mountAs(roles: string[]) {
+      vi.stubEnv('VITE_AUTH_BASE_URL', 'https://localhost:8082')
+      vi.stubEnv('VITE_OPS_URL', 'https://localhost:5174')
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: { request: (_name: string, action: () => Promise<void>) => action() },
+      })
+      const payload = btoa(
+        JSON.stringify({ sub: '1', roles, exp: Math.floor(Date.now() / 1000) + 900 }),
+      )
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(
+            new Response(JSON.stringify({ data: { accessToken: `h.${payload}.s` } })),
+          )
+          .mockResolvedValueOnce(
+            new Response(
+              JSON.stringify({
+                data: {
+                  memberId: 1,
+                  name: '관리자',
+                  email: 'admin@example.invalid',
+                  role: roles[0],
+                },
+              }),
+            ),
+          ),
+      )
+      const wrapper = mount(AuthView, { global: { plugins: [router] } })
+      await flushPromises()
+      return wrapper
+    }
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('관리자에게 배포 포털과 운영 관리 선택지를 보여 준다', async () => {
+      const wrapper = await mountAs(['ADMIN'])
+      const portal = wrapper.get('[data-testid="go-portal"]')
+      const ops = wrapper.get('[data-testid="go-ops"]')
+      expect(portal.text()).toContain('배포 포털')
+      expect(portal.attributes('href')).toBe('/dashboard')
+      expect(ops.text()).toContain('운영 관리')
+      expect(ops.attributes('href')).toBe('https://localhost:5174')
+      expect(ops.attributes('target')).toBeUndefined()
+      expect(wrapper.find('h2').text()).toBe('이동할 화면')
+      expect(wrapper.text()).not.toContain('사용자 · 역할 관리')
+      wrapper.unmount()
+    })
+
+    it.each([['DEVELOPER'], ['REVIEWER']])(
+      '%s에게는 배포 포털 카드만 제목 없이 보여 준다',
+      async (role) => {
+        const wrapper = await mountAs([role])
+        const portal = wrapper.get('[data-testid="go-portal"]')
+        expect(portal.text()).toContain('배포 포털')
+        expect(portal.attributes('href')).toBe('/dashboard')
+        expect(wrapper.find('[data-testid="go-ops"]').exists()).toBe(false)
+        expect(wrapper.find('h2').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('대시보드로 가기')
+        wrapper.unmount()
+      },
+    )
   })
 })
