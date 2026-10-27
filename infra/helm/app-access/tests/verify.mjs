@@ -15,7 +15,7 @@ const docker = process.env.DOCKER_BINARY || 'docker'
 // Envoy Gateway 1.9.2의 기본 프록시와 같은 버전입니다.
 const image = 'envoyproxy/envoy:distroless-v1.39.1'
 const command = (binary, args) =>
-  execFileSync(binary, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, windowsHide: true })
+  execFileSync(binary, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, windowsHide: true }).replace(/\r\n/g, '\n')
 const render = (origin, environment = 'development') =>
   command(helm, ['template', 'verification', chart, '--set', 'domain=sales', '--set', 'backend.name=app',
     '--set-string', 'platformOrigin=' + origin, '--set', 'environment=' + environment])
@@ -24,6 +24,18 @@ const document = (yaml, kind) => {
   assert.ok(result, kind + ' 리소스가 필요합니다')
   return result
 }
+
+test('앱 콘텐츠는 같은 출처와 지정된 포털에서만 프레임으로 열린다', () => {
+  for (const origin of ['', 'https://localhost:5173']) {
+    const route = document(render(origin), 'HTTPRoute')
+    assert.match(route, /remove: \[X-Frame-Options\]/)
+    assert.ok(route.includes(`frame-ancestors 'self' ${origin || 'https://gscode.co.kr'}`))
+    assert.match(route, /add:\s*\n\s*- \{ name: Content-Security-Policy/)
+  }
+  for (const origin of ['https://*.example.invalid', 'http://portal.example.invalid', 'https://portal.example.invalid/path']) {
+    assert.throws(() => render(origin), /Command failed/)
+  }
+})
 
 test('인증 NetworkPolicy는 Service 포트가 아니라 기본 Pod 수신 포트를 허용한다', async () => {
   const policy = await readFile(new URL('../../../kubernetes/app-access/network-policy.yaml', import.meta.url), 'utf8')

@@ -8,6 +8,7 @@ import {
   frameSource,
   isPreviewHost,
   loadSession,
+  portalReturnUrl,
   logout as endSession,
   requestedTitle,
   tabTitle,
@@ -40,6 +41,10 @@ onMounted(async () => {
   window.addEventListener('message', onMessage)
   if (frame.value) stopFollowing = followFrame(frame.value)
   session.value = await loadSession()
+  if (!framed) {
+    const target = portalReturnUrl(window.location, session.value)
+    if (target) window.location.replace(target)
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)

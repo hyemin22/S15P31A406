@@ -4,6 +4,8 @@ import kr.co.gscode.auth.appaccess.controller.AppErrorPage
 import kr.co.gscode.auth.session.config.AuthProperties
 import org.junit.jupiter.api.Test
 import org.springframework.mock.web.MockHttpServletResponse
+import java.security.MessageDigest
+import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -18,7 +20,7 @@ class AppErrorPageTests {
         )
 
     @Test
-    fun everyErrorKeepsItsHttpStatusAndWorksWithoutScriptsOrExternalAssets() {
+    fun everyErrorKeepsItsHttpStatusAndVisibleMessageWithoutExternalAssets() {
         for (status in listOf(400, 401, 403, 404, 409, 429, 500, 502, 503, 504)) {
             val response = MockHttpServletResponse()
             page.write(response, status)
@@ -33,11 +35,27 @@ class AppErrorPageTests {
             assertTrue(body.contains("data:font/woff2;base64,"))
             assertTrue(body.contains("aria-labelledby=\"error-title\""))
             assertFalse(body.contains("__GSCODE_"))
-            assertFalse(body.contains("<script", ignoreCase = true))
+            assertTrue(body.contains("type:'gscode:app-status',status:$status"))
             assertTrue(body.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,"))
             assertTrue(Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(body).all { it.value.contains("href=\"data:") })
             assertFalse(Regex("url\\((?!['\"]?data:)", RegexOption.IGNORE_CASE).containsMatchIn(body))
         }
+    }
+
+    @Test
+    fun onlyTheConfiguredPortalReceivesStatusAndTheExactScriptHashIsAllowed() {
+        val response = MockHttpServletResponse()
+        page.write(response, 401)
+        val script = Regex("<script>(.*?)</script>").find(response.contentAsString)?.groupValues?.get(1)
+        requireNotNull(script)
+        val hash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(script.toByteArray(Charsets.UTF_8)))
+        val csp = requireNotNull(response.getHeader("Content-Security-Policy"))
+        assertTrue(csp.contains("script-src 'sha256-$hash'"))
+        assertTrue(csp.contains("frame-ancestors 'self' https://platform.example.invalid"))
+        assertTrue(script.contains("window.parent!==window"))
+        assertTrue(script.contains("},'https://platform.example.invalid')"))
+        for (value in listOf("memberId", "accessToken", "Cookie", "Authorization")) assertFalse(script.contains(value))
+        assertFalse(Regex("script-src[^;]*unsafe-inline").containsMatchIn(csp))
     }
 
     @Test

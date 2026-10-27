@@ -1,8 +1,11 @@
 package kr.co.gscode.management.metrics
 
 import com.sun.net.httpserver.HttpServer
+import kr.co.gscode.management.global.exception.BusinessException
+import kr.co.gscode.management.global.exception.ErrorCode
 import kr.co.gscode.management.metrics.client.PrometheusClient
 import kr.co.gscode.management.metrics.client.PrometheusProperties
+import kr.co.gscode.management.metrics.client.PrometheusSample
 import kr.co.gscode.management.metrics.client.PrometheusSeries
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -11,6 +14,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** Prometheus 범위 질의 클라이언트(기능 명세서 9.1.6)를 로컬 HTTP 서버로 확인합니다. */
@@ -58,6 +62,39 @@ class PrometheusClientTest {
 
         assertEquals(listOf(PrometheusSeries(labels = emptyMap(), values = mapOf(START to 1.5))), result)
         assertEquals("Basic " + Base64.getEncoder().encodeToString("ops:secret".toByteArray()), authorization)
+    }
+
+    @Test
+    fun `현재 값 질의는 표본마다 라벨과 값을 주고 NaN은 뺀다`() {
+        FakePrometheus.reset()
+        FakePrometheus.respondInstant = {
+            200 to
+                FakePrometheus.vector(
+                    listOf(
+                        mapOf("app_id" to "7", "env" to "PROD") to "0.25",
+                        mapOf("app_id" to "8", "env" to "PROD") to "NaN",
+                    ),
+                )
+        }
+        val client = PrometheusClient(PrometheusProperties(url = FakePrometheus.url))
+
+        val result = client.query("max by (app_id, env) (up)")
+
+        assertEquals(listOf(PrometheusSample(mapOf("app_id" to "7", "env" to "PROD"), 0.25)), result)
+        assertEquals("max by (app_id, env) (up)", FakePrometheus.instantRequests.single()["query"])
+        FakePrometheus.reset()
+    }
+
+    @Test
+    fun `현재 값 질의가 실패하면 502다`() {
+        FakePrometheus.reset()
+        FakePrometheus.respondInstant = { 500 to """{"status":"error","error":"boom"}""" }
+        val client = PrometheusClient(PrometheusProperties(url = FakePrometheus.url))
+
+        val error = assertFailsWith<BusinessException> { client.query("up") }
+
+        assertEquals(ErrorCode.EXTERNAL_SYSTEM_FAILED, error.errorCode)
+        FakePrometheus.reset()
     }
 
     private companion object {

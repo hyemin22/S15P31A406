@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -84,15 +84,27 @@ const all = (response, name) =>
   response.raw.flatMap((value, index) => (index % 2 === 0 && value.toLowerCase() === name ? [response.raw[index + 1]] : []))
 const navigation = { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'none' }
 
+// 운영 정적 게이트웨이는 머리말 파일을 플랫폼 앱 Namespace의 배포 포털 Service에서 읽습니다(S15P31A406-286).
+// Namespace는 eks/bootstrap.sh가 등록하는 Argo CD Application(gscode-platform-apps)의 destination에서 읽습니다.
+test('운영 오버레이의 APP_SHELL_ORIGIN은 플랫폼 앱 Namespace의 배포 포털 Service를 가리킨다', async () => {
+  const bootstrap = (await readFile(path.join(root, 'infra/k8s/eks/bootstrap.sh'), 'utf8')).replaceAll('\r\n', '\n')
+  const application = bootstrap.split(/^kind: Application$/m).find((part) => /^  name: gscode-platform-apps$/m.test(part))
+  assert.ok(application, 'gscode-platform-apps Application이 필요합니다')
+  const namespace = application.match(/^  destination:\n(?:    .+\n)*?    namespace: (\S+)$/m)?.[1]
+  assert.equal(namespace, 'gscode')
+  const platformApps = command(helm, ['template', 'platform', path.join(root, 'infra/helm/platform-apps'), '--namespace', namespace,
+    '--set', 'global.imageRegistry=registry.example.invalid', '--set', 'global.db.host=db.example.invalid',
+    ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend'].flatMap((name) => ['--set', 'images.' + name + '.tag=test'])])
+  const port = find(platformApps, 'Service', 'deployment-frontend$').match(/ports: \[\{name: http, port: (\d+),/)?.[1]
+  assert.ok(port, '배포 포털 Service의 http 포트가 필요합니다')
+  const env = find(command(kubectl, ['kustomize', path.join(root, 'infra/k8s/eks')]), 'ConfigMap', 'static-gateway-env')
+  assert.equal(scalar(env, 'APP_SHELL_ORIGIN'), 'http://deployment-frontend.' + namespace + '.svc.cluster.local:' + port)
+})
+
 test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응답한다', async (t) => {
   const rendered = command(kubectl, ['kustomize', path.join(root, 'infra/k8s/local')])
   const env = find(rendered, 'ConfigMap', 'static-gateway-env')
   assert.equal(scalar(env, 'APP_SHELL_ORIGIN'), 'http://host.docker.internal:5176')
-  assert.equal(
-    scalar(command(kubectl, ['kustomize', path.join(root, 'infra/k8s/eks')]).split(/^---\s*$/m).find((part) =>
-      part.includes('name: static-gateway-env')), 'APP_SHELL_ORIGIN'),
-    'http://deployment-frontend.gscode-platform.svc.cluster.local:8080',
-  )
   const template = block(find(rendered, 'ConfigMap', 'static-gateway-templates'), 'default.conf.template')
   assert.match(find(rendered, 'Service', 'static-gateway'), /name: app-shell\n\s+port: 8082\n\s+targetPort: app-shell/)
   assert.match(find(rendered, 'Deployment', 'static-gateway'), /containerPort: 8082\n\s+name: app-shell/)

@@ -42,7 +42,13 @@ class S3RuleStoreTest {
             }
             S3RuleStore(properties).use { store ->
                 val service = RuleService(store, JsonMapper.builder().findAndAddModules().build(), properties)
-                assertEquals(10, service.list("fullstack").rules.size)
+                val fullstack = Regex("^app_types: \\[.*fullstack.*]", RegexOption.MULTILINE)
+                val fullstackRules =
+                    fixture.objects
+                        .filterKeys { it.endsWith(".md") }
+                        .values
+                        .count { fullstack.containsMatchIn(it) }
+                assertEquals(fullstackRules, service.list("fullstack").rules.size)
                 assertEquals("G-01", service.get("G-01", "policy-test").ruleId)
                 assertNull(store.read("missing.json"))
                 client.putObject(

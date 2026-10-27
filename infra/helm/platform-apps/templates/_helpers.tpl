@@ -18,7 +18,8 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
 {{/* 켜고 끄는 비밀값: secrets.<앱>.<값 키>가 true인 것만 ExternalSecret data(환경 변수 이름, SSM 경로)로 냅니다.
      SSM에 값이 없으면 ExternalSecret이 실패해 pod가 뜨지 못하므로, 값을 등록한 뒤 켭니다.
      서비스 토큰은 인증 서버가 발급한 계측 JWT이고 인증·운영 관리가 같은 경로를 읽습니다(ADR 0021).
-     인자: (list $ "auth"|"ops"), 결과: JSON 배열 */}}
+     알림 웹훅(Teams·Outlook)은 운영 관리와 배포 플랫폼이 같은 경로를 읽습니다(S15P31A406-275).
+     인자: (list $ "auth"|"deployment"|"ops"), 결과: JSON 배열 */}}
 {{- define "platform-apps.optionalEnvData" -}}
 {{- $root := index . 0 -}}
 {{- $app := index . 1 -}}
@@ -28,6 +29,8 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
     (list "prometheusToken" "AUTH_APP_ACCESS_PROMETHEUS_TOKEN" "service-tokens/prometheus")
     (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
   "deployment" (list
+    (list "teamsWebhookUrl" "TEAMS_WEBHOOK_URL" "ops/teams-webhook-url")
+    (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url")
     (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
   "ops" (list
     (list "healthCheckToken" "HEALTH_CHECK_TOKEN" "service-tokens/health-check")

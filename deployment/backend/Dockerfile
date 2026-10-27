@@ -14,9 +14,11 @@ COPY deployment/backend/build.gradle.kts deployment/backend/
 COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
 COPY common/rules/build.gradle.kts common/rules/
+COPY common/notification-webhook/build.gradle.kts common/notification-webhook/
 RUN sed -i 's/$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/
 COPY common/rules/src/main/ common/rules/src/main/
+COPY common/notification-webhook/src/main/ common/notification-webhook/src/main/
 COPY deployment/backend/src/main/ deployment/backend/src/main/
 # 테스트(Testcontainers)는 CI의 검증 단계에서 따로 돌립니다.
 RUN --mount=type=cache,target=/root/.gradle ./gradlew :deployment:bootJar --no-daemon     && find deployment/backend/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /workspace/app.jar \;

@@ -95,6 +95,12 @@ GitLab 값:
 - Fork 저장소의 이름은 프로젝트 등록 때 넣은 도메인입니다(`<그룹>/<도메인>`). 같은 도메인으로 다시 테스트하면 Fork가 실패할 수 있으므로 테스트마다 도메인을 바꾸거나 이전 Fork를 지웁니다.
 - `deployment/backend/.env`가 있으면 배포 백엔드가 그 파일도 읽습니다. 같은 키를 두 곳에 적지 않습니다.
 
+Teams·Outlook 알림 값(선택):
+
+- `TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`은 운영 백엔드(운영 알림)와 배포 백엔드(공개 심사 결과 알림, S15P31A406-275)가 함께 읽습니다. 비워 두면 두 채널을 건너뛰고 플랫폼 알림만 남습니다.
+- 넣으면 공개 심사를 승인·보완 요청·반려할 때마다 실제 Teams 채널에 게시하고 요청자·담당자 메일 주소로 메일을 보냅니다. 시드 회원의 메일 주소로 실제 메일이 가므로 확인용 흐름 URL과 받아 볼 주소를 씁니다. 만드는 방법은 [운영 관리 README 「알림 확인 (로컬)」](../../../ops/backend/README.md#알림-확인-로컬)에 있습니다.
+- 카드·메일의 「포털에서 열기」 링크는 `MCP_PORTAL_URL`(비우면 `https://localhost:5173`)의 `/apps/{projectId}`입니다.
+
 로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
 
 프론트는 Vite가 각 프론트 폴더의 파일만 읽으므로 따로 둡니다(`.env.https.local`, `*.local` 규칙으로 Git에서 제외).
@@ -234,6 +240,7 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 3. 배포 백엔드를 `e2e` 프로필로 띄웁니다(4절). `DEPLOY_REPO_*`, `ARGOCD_*`가 있어야 배포 정의를 커밋하고 DEP-06이 Argo CD를 봅니다.
 4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 프로젝트를 등록하면 시드의 템플릿 저장소를 Fork하므로(ADR 0018), 시드의 템플릿 저장소가 표준 템플릿을 담고 있어야 Verify를 통과합니다. 기존 저장소 연결(REPO-02)은 없앴으므로, 다른 템플릿을 시험하려면 `template` 테이블의 `repo_url`을 그 저장소로 바꿉니다.
    - 시드(`deployment/backend/db/local-seed.sql`)는 표준 템플릿이 들어 있는 `gscode` 그룹의 `template-dashboard`(frontend), `template-fullstack`(fullstack)을 가리킵니다(2026-10-23). 템플릿을 고친 내 저장소로 시험하려면 `template` 테이블의 `repo_url`을 바꿉니다.
+   - 기존 PostgreSQL 볼륨에서는 develop을 병합하거나 서버를 다시 띄워도 시드가 재실행되지 않습니다. 프로젝트 생성이 `ERR-REPO-02`로 실패하면 `template.repo_url`과 현재 시드를 비교하고, 같은 플랫폼 토큰으로 실제 저장소 접근 여부를 확인합니다. 이전 템플릿 주소인 행만 백업 후 현재 주소로 수정하고 다시 조회합니다. 의도적으로 지정한 테스트 템플릿은 덮어쓰지 않으며 전체 시드를 재실행하거나 DB를 초기화하지 않습니다.
    - 템플릿 저장소와 `GITLAB_FORK_NAMESPACE`가 같은 네임스페이스여도 Fork됩니다(저장소 경로가 `<도메인>-<생성일시>`로 다르므로).
 5. 프로젝트를 등록(PROJ-04, 저장소가 함께 만들어짐)한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되고, 전체 상태가 `SUCCEEDED`가 되면 끝납니다.
 6. 공개 배포 요청(DEP-02)과 승인(APR-03)을 하면 공개 주소가 열립니다.
@@ -548,3 +555,9 @@ helm --kube-context docker-desktop uninstall eg -n envoy-gateway-system
 helm --kube-context docker-desktop uninstall harbor -n harbor
 kubectl --context docker-desktop delete namespace harbor argocd envoy-gateway-system
 ```
+
+### 포털 안에서 배포 앱 확인 (S15P31A406-285)
+
+실제 배포 정의 저장소의 포털 iframe 허용 차트가 로컬 `e2e/<사용자>` 브랜치에 반영되어야 합니다. 루트 Application의 `env.platformOrigin`은 `https://localhost:5173`, 백엔드 `SERVICE_URL_SCHEME`은 `https`로 맞추고, 기존 인증서·로그인 세션을 유지합니다. 사이드바 「배포된 앱」에서 본인의 확인용 앱을 선택해 헤더·사이드바가 남고 본문에서 앱이 동작하는지 확인합니다. 다른 작업의 개발 서버는 종료하지 않습니다.
+
+`localhost`와 `*.gscode.localhost`는 쿠키 기준 서로 다른 사이트입니다. 인증을 끈 로컬 렌더링 검증과 실제 앱 쿠키·SSO 검증을 구분합니다. 운영 인증 E2E는 포털과 앱을 같은 HTTPS 사이트로 준비해야 합니다. 이를 해결하려고 쿠키나 JWT 정책을 완화하지 않습니다.

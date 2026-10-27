@@ -22,6 +22,7 @@ import kr.co.gscode.management.service.dto.ServiceListItem
 import kr.co.gscode.management.service.dto.ServiceSummaryResponse
 import kr.co.gscode.management.service.service.ServiceOwnerService
 import kr.co.gscode.management.service.service.ServiceQueryService
+import kr.co.gscode.management.service.service.ServiceResourceUsageService
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController
 class ServiceController(
     private val serviceQueryService: ServiceQueryService,
     private val serviceOwnerService: ServiceOwnerService,
+    private val serviceResourceUsageService: ServiceResourceUsageService,
 ) {
     @Operation(
         summary = "OPS-09 운영 현황 요약",
@@ -50,7 +52,9 @@ class ServiceController(
         summary = "OPS-01 앱 목록",
         description =
             "권한: 관리자, 승인자. 필터는 AND이고 status·type은 쉼표로 여러 개. 기본은 DISPOSED 제외. " +
-                "sort는 lastAccessedAt(오래된 순, 없으면 맨 앞, 기본) 또는 name. CPU·메모리는 아직 null, 부서는 정보가 없어(미결 6) 주면 빈 목록입니다.",
+                "sort는 lastAccessedAt(오래된 순, 없으면 맨 앞, 기본) 또는 name. 부서는 정보가 없어(미결 6) 주면 빈 목록입니다. " +
+                "환경별 cpuPercent·memoryPercent는 5분 평균의 pod 하나 상한 대비 %이고, 정적 앱·STOPPED 이후·지표나 상한이 없거나 " +
+                "Prometheus·배포 플랫폼 조회가 실패하면 null입니다(목록은 200).",
     )
     @GetMapping
     fun list(
@@ -82,7 +86,8 @@ class ServiceController(
                             listOf(ErrorResponse.FieldError("sort", "lastAccessedAt 또는 name")),
                         ),
             )
-        return serviceQueryService.list(filter, department, page, size)
+        // 사용률은 목록 조회 트랜잭션이 끝난 뒤 채워, 외부 시스템을 기다리는 동안 DB 연결을 잡지 않습니다.
+        return serviceResourceUsageService.fill(serviceQueryService.list(filter, department, page, size))
     }
 
     @Operation(

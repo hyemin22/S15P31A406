@@ -1,13 +1,14 @@
 package kr.co.gscode.management.notification
 
+import kr.co.gscode.common.notification.ExternalMessage
+import kr.co.gscode.common.notification.ExternalNotificationChannel
+import kr.co.gscode.common.notification.NotificationWebhookProperties
 import kr.co.gscode.management.TestcontainersConfiguration
 import kr.co.gscode.management.global.auth.HeaderCurrentMemberProvider
 import kr.co.gscode.management.member.domain.Member
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.domain.MemberStatus
 import kr.co.gscode.management.member.repository.MemberRepository
-import kr.co.gscode.management.notification.channel.ExternalMessage
-import kr.co.gscode.management.notification.channel.ExternalNotificationChannel
 import kr.co.gscode.management.notification.repository.NotificationRepository
 import kr.co.gscode.management.notification.service.NotificationMessage
 import kr.co.gscode.management.notification.service.NotificationRecipients
@@ -60,6 +61,9 @@ class NotificationTests {
 
     @Autowired
     lateinit var mockMvc: MockMvc
+
+    @Autowired
+    lateinit var webhookProperties: NotificationWebhookProperties
 
     private lateinit var owner: Member
     private lateinit var admin: Member
@@ -144,6 +148,12 @@ class NotificationTests {
 
             assertEquals(4, fakeChannel.attempts)
             assertEquals(1, notificationRepository.count())
+        }
+
+        @Test
+        fun `공통 모듈의 Teams·Outlook 링크는 운영 관리 화면을 가리킨다`() {
+            assertEquals("운영 관리에서 열기", webhookProperties.linkLabel)
+            assertEquals("http://localhost:5173/services/1", webhookProperties.absoluteLink("/services/1"))
         }
     }
 

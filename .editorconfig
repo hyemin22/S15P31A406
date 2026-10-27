@@ -16,3 +16,10 @@ trim_trailing_whitespace = false
 
 [Makefile]
 indent_style = tab
+
+# Windows PowerShell 5.1에서 한국어 설치 안내가 깨지지 않도록 합니다.
+[tools/start-launcher/**/*.{ps1,psm1}]
+charset = utf-8-bom
+
+[tools/start-launcher/*.cmd]
+end_of_line = crlf

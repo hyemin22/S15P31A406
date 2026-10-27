@@ -19,6 +19,7 @@
     "lint:eslint": "eslint . --fix --cache",
     "format": "prettier --write --experimental-cli src/",
     "build:error-pages": "node scripts/build-error-pages.mjs",
+    "build:planning-selector": "node scripts/build-planning-selector.mjs",
     "check:error-pages": "node scripts/build-error-pages.mjs --check",
     "build:app": "run-p type-check \"build-only {@}\" --"
   },

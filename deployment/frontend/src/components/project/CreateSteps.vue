@@ -3,7 +3,7 @@ import { CheckIcon } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 
 // 새 앱 만들기(PRJ-02)와 저장소 생성(PRJ-02b)의 진행 단계
-const STEPS = ['기본 정보', '저장소 생성', 'Codex로 시작']
+const STEPS = ['기본 정보', '저장소 생성', '개발 시작']
 
 defineProps<{
   /** 지금 단계(0부터) */

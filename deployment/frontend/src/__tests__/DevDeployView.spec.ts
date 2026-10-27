@@ -183,7 +183,7 @@ describe('DevDeployView', () => {
     )
     expect(wrapper.text()).toContain('확인용 배포를 시작했습니다')
     expect(wrapper.text()).toContain('배포 ID 3-5f0c2a7e')
-    expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
+    expect(wrapper.get('a[href="/apps/3/view?environment=preview"]').text()).toBe('확인용 앱 열기')
   })
 
   it('공개 심사 중이면 이유를 보여 주고 확인용 배포 요청을 막는다', async () => {

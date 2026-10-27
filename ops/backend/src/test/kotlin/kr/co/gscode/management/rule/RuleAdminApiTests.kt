@@ -66,12 +66,12 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             jsonPath("$.data.checkRefs[0]") { value("policy-v1.0") }
             jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.0") }
             jsonPath("$.data.versions[0].checkRef") { value("policy-v1.0") }
-            jsonPath("$.data.versions[0].ruleCount") { value(10) }
+            jsonPath("$.data.versions[0].ruleCount") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.versions[0].current") { value(true) }
         }
         mockMvc.get("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
-            jsonPath("$.data.rules.length()") { value(10) }
+            jsonPath("$.data.rules.length()") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.rules[0].ruleId") { value("G-01") }
             jsonPath("$.data.rules[0].path") { value("common/G-01.md") }
             jsonPath("$.data.rules[0].autoChecked") { value(false) }
@@ -93,16 +93,16 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
             jsonPath("$.data.checkRef") { value("policy-v1.0") }
             jsonPath("$.data.getRules.frontend.policySetId") { value("gscode") }
-            jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == 'G-11')].title") { value("새 규칙") }
+            jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == '$NEW_RULE_ID')].title") { value("새 규칙") }
             jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == 'G-06')]") { isEmpty() }
             jsonPath("$.data.getRules.fullstack.rules[?(@.ruleId == 'G-10')]") { isEmpty() }
-            jsonPath("$.data.rules[?(@.ruleId == 'G-11')].remediation.message") { value("고치는 방법") }
+            jsonPath("$.data.rules[?(@.ruleId == '$NEW_RULE_ID')].remediation.message") { value("고치는 방법") }
             jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
             jsonPath("$.data.autoCheckedRuleIds[1]") { value("G-05") }
             jsonPath("$.data.changes[?(@.ruleId == 'G-01')].type") { value("MODIFIED") }
             jsonPath("$.data.changes[?(@.ruleId == 'G-10')].type") { value("DELETED") }
-            jsonPath("$.data.changes[?(@.ruleId == 'G-11')].type") { value("ADDED") }
-            jsonPath("$.data.warnings[0]") { value(org.hamcrest.Matchers.containsString("G-11는 자동 검사가 없어 AI 안내만")) }
+            jsonPath("$.data.changes[?(@.ruleId == '$NEW_RULE_ID')].type") { value("ADDED") }
+            jsonPath("$.data.warnings[0]") { value(org.hamcrest.Matchers.containsString("${NEW_RULE_ID}는 자동 검사가 없어 AI 안내만")) }
         }
         assertEquals(before, store.objects.toMap())
     }
@@ -129,7 +129,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("version")) }
         }
-        val renamed = draftFiles().map { if (it["path"] == "common/G-01.md") it + ("path" to "common/G-12.md") else it }
+        val renamed = draftFiles().map { if (it["path"] == "common/G-01.md") it + ("path" to "common/$NEW_RULE_ID.md") else it }
         draft("/api/v1/admin/rules/preview", renamed).andExpect {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("파일 이름과 id")) }
@@ -158,7 +158,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         assertEquals(listOf("G-04", "G-05"), manifest.checkedRuleIds)
         assertEquals("policy-v1.0", manifest.basedOn)
         assertEquals(adminId, manifest.publishedBy)
-        assertTrue("frontend/G-11.md" in manifest.files)
+        assertTrue("frontend/$NEW_RULE_ID.md" in manifest.files)
 
         // 바탕 묶음이 지금 적용 중인 묶음이 아니면 다른 관리자의 발행을 덮어쓰지 않습니다.
         draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true)).andExpect {
@@ -247,7 +247,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             status { isOk() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
             jsonPath("$.data.checkRef") { value("policy-v1.0") }
-            jsonPath("$.data.changes.length()") { value(10) }
+            jsonPath("$.data.changes.length()") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.changes[?(@.type != 'ADDED')]") { isEmpty() }
             jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
             jsonPath("$.data.warnings[?(@ =~ /G-04.*/)]") { isEmpty() }
@@ -331,7 +331,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
                         }
                     mapOf("path" to file.path, "source" to source)
                 }
-        return if (newRule) files + mapOf("path" to "frontend/G-11.md", "source" to NEW_RULE) else files
+        return if (newRule) files + mapOf("path" to "frontend/$NEW_RULE_ID.md", "source" to NEW_RULE) else files
     }
 
     private fun draft(
@@ -371,10 +371,13 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         )
 
     private companion object {
+        /** 운영 관리에서 더하는 새 규칙의 id입니다. Git 규칙이 늘어도 겹치지 않습니다. */
+        val NEW_RULE_ID = TestRuleFiles.unusedRuleId()
+
         val NEW_RULE =
             """
             ---
-            id: G-11
+            id: $NEW_RULE_ID
             title: 새 규칙
             version: 1
             severity: WARN

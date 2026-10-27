@@ -5,6 +5,7 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.FakeDeploymentPlatform
+import kr.co.gscode.management.metrics.FakePrometheus
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.nullValue
@@ -21,6 +22,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * 운영 현황 요약(OPS-09)·앱 목록(OPS-01)·앱 상세(OPS-10)를 실제 PostgreSQL과 플랫폼 JWT로 검증합니다(기능 명세서 9.1.1~9.1.3).
@@ -53,6 +55,7 @@ class ServiceApiTests : OpsIntegrationTest() {
         templateId =
             insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
         FakeDeploymentPlatform.reset()
+        FakePrometheus.reset()
     }
 
     @Nested
@@ -176,6 +179,80 @@ class ServiceApiTests : OpsIntegrationTest() {
                 jsonPath("$.data") { value(empty<Any>()) }
                 jsonPath("$.totalCount") { value(0) }
             }
+        }
+
+        @Test
+        fun `가동 중인 백엔드 앱의 CPU·메모리를 pod 하나 상한 대비 백분율로 채우고, 질의는 앱 수와 상관없이 두 번이다`() {
+            val api = insertApp("api", dev = true)
+            val other = insertApp("other")
+            insertApp("site", type = "STATIC_WEBSITE")
+            val stopped = insertApp("stopped", status = "STOPPED")
+            // 묻지 않은 중지된 앱의 상한이 섞여 와도 쓰지 않아야 합니다.
+            FakeDeploymentPlatform.respond = {
+                200 to
+                    FakeDeploymentPlatform.deployInfo(
+                        FakeDeploymentPlatform.project(api, limits = 500 to 512),
+                        FakeDeploymentPlatform.project(stopped, limits = 500 to 512),
+                    )
+            }
+            FakePrometheus.respondInstant = { params ->
+                val samples =
+                    if ("process_cpu_usage" in params.getValue("query")) {
+                        listOf(
+                            mapOf("app_id" to "$api", "env" to "PROD") to "0.45",
+                            mapOf("app_id" to "$api", "env" to "DEV") to "0.05",
+                            mapOf("app_id" to "$stopped", "env" to "PROD") to "0.30",
+                        )
+                    } else {
+                        listOf(mapOf("app_id" to "$api", "env" to "PROD") to "${256L * 1024 * 1024}")
+                    }
+                200 to FakePrometheus.vector(samples)
+            }
+
+            // 이름순: api, other, site, stopped
+            get("/api/v1/admin/services?sort=name", adminId).andExpect {
+                status { isOk() }
+                // 450m ÷ 500m, 256MiB ÷ 512MiB
+                jsonPath("$.data[0].environments[0].env") { value("PROD") }
+                jsonPath("$.data[0].environments[0].cpuPercent") { value(90) }
+                jsonPath("$.data[0].environments[0].memoryPercent") { value(50) }
+                // 지표가 없는 값만 null입니다.
+                jsonPath("$.data[0].environments[1].cpuPercent") { value(10) }
+                jsonPath("$.data[0].environments[1].memoryPercent") { value(nullValue()) }
+                // 상한을 모르는 앱, 정적 앱, 중지된 앱은 null입니다.
+                jsonPath("$.data[1].environments[0].cpuPercent") { value(nullValue()) }
+                jsonPath("$.data[2].environments[0].cpuPercent") { value(nullValue()) }
+                jsonPath("$.data[3].environments[0].cpuPercent") { value(nullValue()) }
+            }
+
+            // 배포 플랫폼에는 가동 중인 백엔드 앱만 한 번에 묻고, Prometheus는 CPU·메모리 두 번만 부릅니다.
+            assertEquals("$api,$other", FakeDeploymentPlatform.requests.single().projectIds)
+            assertEquals(2, FakePrometheus.instantRequests.size)
+            FakePrometheus.instantRequests.forEach { params ->
+                assertTrue("app_id=~\"$api\"" in params.getValue("query"), params.getValue("query"))
+                assertTrue("[5m]" in params.getValue("query"), params.getValue("query"))
+            }
+        }
+
+        @Test
+        fun `상한을 모르면 Prometheus를 부르지 않고, Prometheus가 실패해도 목록은 200이고 사용률만 null이다`() {
+            val api = insertApp("api")
+
+            get("/api/v1/admin/services", adminId).andExpect {
+                jsonPath("$.data[0].environments[0].cpuPercent") { value(nullValue()) }
+            }
+            assertEquals(0, FakePrometheus.instantRequests.size)
+
+            FakeDeploymentPlatform.respond = {
+                200 to FakeDeploymentPlatform.deployInfo(FakeDeploymentPlatform.project(api, limits = 500 to 512))
+            }
+            FakePrometheus.respondInstant = { 500 to """{"status":"error","error":"boom"}""" }
+            get("/api/v1/admin/services", adminId).andExpect {
+                status { isOk() }
+                jsonPath("$.data[0].environments[0].cpuPercent") { value(nullValue()) }
+                jsonPath("$.data[0].environments[0].memoryPercent") { value(nullValue()) }
+            }
+            assertEquals(2, FakePrometheus.instantRequests.size)
         }
     }
 

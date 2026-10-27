@@ -92,7 +92,7 @@ class AppAccessController(
             if (identity != null &&
                 request.method == "GET" &&
                 request.getHeader("Sec-Fetch-Mode") == "navigate" &&
-                request.getHeader("Sec-Fetch-Dest") == "document"
+                request.getHeader("Sec-Fetch-Dest") in setOf("document", "iframe")
             ) {
                 records.record(identity)
             }

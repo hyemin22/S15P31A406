@@ -19,6 +19,7 @@ import { roleLabels, type UserRole } from '@/api/roles'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
 import { useUnreadNotifications } from './unreadNotifications'
+import AppNavigation from './AppNavigation.vue'
 
 interface NavItem {
   label: string
@@ -236,6 +237,7 @@ function isActive(item: NavItem): boolean {
       class="flex gap-0.5 overflow-x-auto border-b bg-sidebar p-2 md:sticky md:top-[59px] md:h-[calc(100vh-59px)] md:flex-col md:self-start md:border-r md:border-b-0 md:px-3 md:pt-3 md:pb-4"
     >
       <template v-for="group in navigation" :key="group.label">
+        <AppNavigation v-if="group.label === '설정'" />
         <div
           v-if="group.label"
           class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
@@ -271,7 +273,14 @@ function isActive(item: NavItem): boolean {
     </nav>
 
     <main
-      class="flex w-full max-w-[1320px] min-w-0 flex-col gap-6 px-4 pt-5 pb-12 md:px-10 md:pt-8 md:pb-16"
+      :class="
+        cn(
+          'flex w-full min-w-0 flex-col',
+          route.meta.appViewer
+            ? 'min-h-[70dvh] md:h-[calc(100dvh-59px)] md:min-h-0'
+            : 'max-w-[1320px] gap-6 px-4 pt-5 pb-12 md:px-10 md:pt-8 md:pb-16',
+        )
+      "
     >
       <p
         v-if="error"

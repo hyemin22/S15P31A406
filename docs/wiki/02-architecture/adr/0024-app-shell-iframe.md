@@ -5,6 +5,8 @@
 - 결정자: 팀 OS
 - 관련: 서비스 접속, S15P31A406-250(에픽 S15P31A406-51), [ADR 0015](0015-envoy-gateway-nginx-static-gateway.md), [ADR 0016](0016-app-host-authentication-envoy.md), [ADR 0014](0014-gitops-deploy-repo-argocd.md), [ADR 0004](0004-shadcn-vue-ui.md)
 
+> S15P31A406-285: 포털에서 여는 기본 경로와 프레임 허용 출처는 [ADR 0028](0028-portal-app-viewer.md)로 보완합니다. 이 문서의 머리말은 앱 주소 직접 접속에 계속 사용합니다.
+
 ## 배경
 
 - 모든 대시보드·앱을 플랫폼 화면 안에서 보여 주기로 했습니다. 위에는 배포 포털과 같은 머리말(GS 로고와 「GSCode」, 사용자 이름·역할, 「로그아웃」, 색 띠)을 두고, 아래 본문에 앱을 iframe으로 띄웁니다. 탭 제목은 플랫폼이 앱 이름으로 정하고, 앱이 원하면 postMessage로 바꿀 수 있습니다. 탭 아이콘은 GSCode 공통 아이콘(S15P31A406-245)으로 고정합니다.
@@ -95,7 +97,7 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 ### 정적 게이트웨이 8082
 
 - 문서 이동은 경로와 상관없이 `APP_SHELL_ORIGIN/_gscode/shell/`(머리말 문서)을, `/_gscode/shell/*`는 같은 경로를 프록시합니다. GET·HEAD만 받고, 경로를 그대로 넘기는 요청은 정적 앱과 같은 검사(점 세그먼트·인코딩한 슬래시·겹친 슬래시는 404)를 합니다.
-- `APP_SHELL_ORIGIN`: 운영 `http://deployment-frontend.gscode-platform.svc.cluster.local:8080`, 로컬 `http://host.docker.internal:5176`(`npm run dev:app-shell`). 변수로 넘겨 요청할 때 이름을 풀므로 배포 포털이 없어도 Nginx는 시작합니다.
+- `APP_SHELL_ORIGIN`: 운영 `http://deployment-frontend.gscode.svc.cluster.local:8080`, 로컬 `http://host.docker.internal:5176`(`npm run dev:app-shell`). 변수로 넘겨 요청할 때 이름을 풀므로 배포 포털이 없어도 Nginx는 시작합니다.
 - 머리말 문서 응답: `Cache-Control: no-store`, `Vary: Sec-Fetch-Dest, Sec-Fetch-Mode`(같은 URL의 앱 응답과 캐시가 섞여 iframe에 머리말이 다시 뜨지 않게), `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'`, 스크립트는 `<호스트>/_gscode/shell/`과 아래 대체 화면 스크립트의 해시만. 배포 포털 응답의 쿠키·캐시·보안 헤더는 버립니다.
 - 배포 포털에 닿지 않으면(404·5xx) 머리말 없이 같은 경로의 앱만 iframe으로 띄우는 최소 화면을 200으로 줍니다. 배포 포털 장애가 모든 앱 접속을 막지 않습니다.
 

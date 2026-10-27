@@ -92,11 +92,31 @@ class RestGitLabClient(
                 if (!response.statusCode.is2xxSuccessful) throw failure("회원 초대", response.statusCode)
                 // GitLab은 초대 결과를 201 본문의 status로 알려 줍니다. 이미 회원·초대했거나 더 높은 권한을 물려받았으면 오류로 오지만 그대로 둡니다.
                 val result = response.bodyTo(InvitationResult::class.java)
-                if (result?.status == "error" && !result.isAlreadyMember) {
+                if (result?.status == "error" &&
+                    !result.isAlreadyMember &&
+                    !(result.isMemberUpdateDenied && isPersonalOwner(projectPath, email))
+                ) {
                     log.error("GitLab 회원 초대 실패: {}", result.message)
                     throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
                 }
             }
+    }
+
+    /** 개인 네임스페이스 Owner 본인을 더 낮은 권한으로 초대하면 GitLab이 회원 변경을 거부합니다. */
+    private fun isPersonalOwner(
+        projectPath: String,
+        email: String,
+    ): Boolean {
+        val user =
+            restClient.get().uri("/user").exchange { _, response ->
+                if (response.statusCode.is2xxSuccessful) response.bodyTo(UserIdentity::class.java) else null
+            } ?: return false
+        if (user.id == null || !email.equals(user.email, ignoreCase = true)) return false
+        val project =
+            restClient.get().uri("/projects/{id}", projectPath).exchange { _, response ->
+                if (response.statusCode.is2xxSuccessful) response.bodyTo(ProjectOwnership::class.java) else null
+            } ?: return false
+        return project.namespace?.kind == "user" && project.owner?.id == user.id
     }
 
     override fun protectBranch(
@@ -283,7 +303,27 @@ class RestGitLabClient(
                 message.toString().let {
                     it.contains("already", ignoreCase = true) || it.contains(INHERITED_HIGHER_ACCESS, ignoreCase = true)
                 }
+
+        val isMemberUpdateDenied: Boolean
+            get() = message.toString().contains("not authorized to update member", ignoreCase = true)
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private data class UserIdentity(
+        val id: Long? = null,
+        val email: String? = null,
+    )
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private data class ProjectOwnership(
+        val owner: UserIdentity? = null,
+        val namespace: ProjectNamespace? = null,
+    )
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private data class ProjectNamespace(
+        val kind: String? = null,
+    )
 
     private companion object {
         const val TOKEN_HEADER = "PRIVATE-TOKEN"
