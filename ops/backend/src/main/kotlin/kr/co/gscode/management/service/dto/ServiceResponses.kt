@@ -89,8 +89,8 @@ data class InactiveResponse(
 /**
  * 목록 행의 환경 하나입니다.
  *
- * @property cpuPercent 5분 평균의 상한 대비 %. 성능 지표(S15P31A406-179)가 들어오기 전까지 null
- * @property memoryPercent 5분 평균의 상한 대비 %. 성능 지표가 들어오기 전까지 null
+ * @property cpuPercent 5분 평균 CPU의 pod 하나 상한 대비 %. 정적 앱·`STOPPED` 이후·지표나 상한이 없거나 조회 실패면 null
+ * @property memoryPercent 5분 평균 JVM 메모리의 pod 하나 상한 대비 %. null 조건은 [cpuPercent]와 같음
  */
 data class EnvironmentSummaryResponse(
     val env: AppEnv,
