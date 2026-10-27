@@ -395,7 +395,9 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 
 ### 10-5. 모니터링·알림 비밀값 켜기
 
-인증 서버·운영 관리·배포 플랫폼 API가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, 알림 웹훅을 Parameter Store에서 읽어 환경 변수로 넣습니다(S15P31A406-271). 차트 값 `secrets.auth.*`·`secrets.ops.*`로 **키마다** 켜고, 내부 호출 토큰은 기존 `opsDeploymentInternal.enabled`로 켭니다. 기본값은 모두 `false`입니다.
+인증 서버·운영 관리·배포 플랫폼 API가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, 알림 웹훅을 Parameter Store에서 읽어 환경 변수로 넣습니다(S15P31A406-271). 차트 값 `secrets.auth.*`·`secrets.ops.*`로 **키마다** 켜고, 내부 호출 토큰은 기존 `opsDeploymentInternal.enabled`로 켭니다.
+
+> **상태**: 운영은 2026-10-27에 모두 켰습니다(SSM 12개 등록, `values.yaml`의 `secrets.auth.*`·`secrets.ops.*`·`opsDeploymentInternal.enabled`를 `true`로). 모니터링 EC2에 `PROMETHEUS`·`METRICS_TARGETS` 토큰 파일 배치도 끝났습니다. 앱 지표 수집 job 켜기(`hosts.yml`의 `monitoring_metrics_targets_url`, [Ansible README 「앱 지표 수집 켜기」](../../../infra/ansible/README.md#앱-지표-수집-켜기))는 아직 하지 않았습니다.
 
 - 켠 키에 Parameter Store 값이 없으면 ExternalSecret이 실패하고, 그 Secret을 읽는 pod가 뜨지 못합니다. 그래서 **등록 → 켜기 → 릴리스** 순서를 지킵니다.
 - 인증 서버 값은 기존 `auth-env`에 더합니다. 운영 관리 값은 하나라도 켜면 `ops-env`를 만들어 `ops-backend`가 읽고, 모두 끄면 `ops-env`를 만들지 않습니다.
@@ -467,7 +469,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
    MSYS_NO_PATHCONV=1 aws ssm get-parameters-by-path --profile gscode --path /gscode/prod/ops --query 'Parameters[].Name'
    ```
 
-2. 등록한 키만 [`values.yaml`](../../../infra/helm/platform-apps/values.yaml)의 `secrets`에서 `true`로 바꿔 `master`에 병합합니다. 내부 호출 토큰은 `opsDeploymentInternal.enabled`를 `true`로 바꿉니다. 예를 들어 헬스체크와 내부 호출만 켤 때는 다음과 같습니다.
+2. 등록한 키만 [`values.yaml`](../../../infra/helm/platform-apps/values.yaml)의 `secrets`에서 `true`로 바꿔 `master`에 병합합니다(운영은 2026-10-27에 모두 `true`). 내부 호출 토큰은 `opsDeploymentInternal.enabled`를 `true`로 바꿉니다. 예를 들어 헬스체크와 내부 호출만 켤 때는 다음과 같습니다.
 
    ```yaml
    secrets:
