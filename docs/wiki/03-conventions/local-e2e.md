@@ -95,6 +95,12 @@ GitLab 값:
 - Fork 저장소의 이름은 프로젝트 등록 때 넣은 도메인입니다(`<그룹>/<도메인>`). 같은 도메인으로 다시 테스트하면 Fork가 실패할 수 있으므로 테스트마다 도메인을 바꾸거나 이전 Fork를 지웁니다.
 - `deployment/backend/.env`가 있으면 배포 백엔드가 그 파일도 읽습니다. 같은 키를 두 곳에 적지 않습니다.
 
+Teams·Outlook 알림 값(선택):
+
+- `TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`은 운영 백엔드(운영 알림)와 배포 백엔드(공개 심사 결과 알림, S15P31A406-275)가 함께 읽습니다. 비워 두면 두 채널을 건너뛰고 플랫폼 알림만 남습니다.
+- 넣으면 공개 심사를 승인·보완 요청·반려할 때마다 실제 Teams 채널에 게시하고 요청자·담당자 메일 주소로 메일을 보냅니다. 시드 회원의 메일 주소로 실제 메일이 가므로 확인용 흐름 URL과 받아 볼 주소를 씁니다. 만드는 방법은 [운영 관리 README 「알림 확인 (로컬)」](../../../ops/backend/README.md#알림-확인-로컬)에 있습니다.
+- 카드·메일의 「포털에서 열기」 링크는 `MCP_PORTAL_URL`(비우면 `https://localhost:5173`)의 `/apps/{projectId}`입니다.
+
 로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
 
 프론트는 Vite가 각 프론트 폴더의 파일만 읽으므로 따로 둡니다(`.env.https.local`, `*.local` 규칙으로 Git에서 제외).

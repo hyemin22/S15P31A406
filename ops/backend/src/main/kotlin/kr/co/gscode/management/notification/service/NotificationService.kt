@@ -1,5 +1,9 @@
 package kr.co.gscode.management.notification.service
 
+import kr.co.gscode.common.notification.ChannelResult
+import kr.co.gscode.common.notification.ChannelStatus
+import kr.co.gscode.common.notification.ExternalMessage
+import kr.co.gscode.common.notification.ExternalNotificationDispatcher
 import kr.co.gscode.management.global.auth.CurrentMemberProvider
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
@@ -8,10 +12,6 @@ import kr.co.gscode.management.member.domain.Member
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.domain.MemberStatus
 import kr.co.gscode.management.member.repository.MemberRepository
-import kr.co.gscode.management.notification.channel.ChannelResult
-import kr.co.gscode.management.notification.channel.ChannelStatus
-import kr.co.gscode.management.notification.channel.ExternalMessage
-import kr.co.gscode.management.notification.channel.ExternalNotificationDispatcher
 import kr.co.gscode.management.notification.dto.NotificationItem
 import kr.co.gscode.management.notification.dto.NotificationPageResponse
 import kr.co.gscode.management.notification.dto.TestChannel

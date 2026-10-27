@@ -1,4 +1,4 @@
-package kr.co.gscode.management.notification.channel
+package kr.co.gscode.common.notification
 
 import org.springframework.http.MediaType
 import org.springframework.http.client.JdkClientHttpRequestFactory

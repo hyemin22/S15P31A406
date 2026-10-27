@@ -19,7 +19,7 @@ class RuleBundlesTest {
     @Test
     fun `Git 규칙 파일은 모두 형식에 맞는다`() {
         val rules = bundles.validate(TestRuleFiles.git(), "policy-v1.0")
-        assertEquals(10, rules.size)
+        assertEquals(TestRuleFiles.git().size, rules.size)
         assertEquals(rules.map { it.ruleId }.sorted(), rules.map { it.ruleId })
     }
 
@@ -29,7 +29,7 @@ class RuleBundlesTest {
         assertRejected("common/G-01.md: 파일 맨 위에 머리말", g01.copy(source = "# 제목\n"))
         assertRejected("빠진 절", g01.copy(source = g01.source.substringBefore("## 고치는 방법")))
         assertRejected("## 탐지 방법", g01.copy(source = "${g01.source}\n## 탐지 방법\n비공개 검사\n"))
-        assertRejected("파일 이름과 id(G-01)가 다릅니다", g01.copy(path = "common/G-11.md"))
+        assertRejected("파일 이름과 id(G-01)가 다릅니다", g01.copy(path = "common/${TestRuleFiles.unusedRuleId()}.md"))
         assertRejected("경로는", g01.copy(path = "secret/G-01.md"))
         assertRejected("KiB", g01.copy(source = g01.source + "가".repeat(RuleBundles.MAX_FILE_BYTES / 3)))
         assertRejected("severity", g01.copy(source = g01.source.replace("severity: BLOCK", "severity: HIGH")))
@@ -57,7 +57,7 @@ class RuleBundlesTest {
         writer.publish(TestRuleFiles.git(), PolicyManifest("policy-v1.0", emptyList(), checkRef = "policy-v1.0"))
         assertEquals("policy-v1.0", bundles.currentVersion())
         val loaded = checkNotNull(bundles.load("policy-v1.0"))
-        assertEquals(10, loaded.rules.size)
+        assertEquals(TestRuleFiles.git().size, loaded.rules.size)
         assertEquals(TestRuleFiles.git().map { it.path }.sorted(), loaded.manifest.files)
         assertEquals(listOf("G-04", "G-05"), loaded.manifest.effectiveCheckedRuleIds(loaded.rules.map { it.ruleId }))
 
@@ -101,7 +101,7 @@ class RuleBundlesTest {
         assertEquals(1L, mapper.readValue(tombstone, PolicyTombstone::class.java).deletedBy)
         assertFailsWith<NoSuchElementException> { writer.delete("policy-v1.0", 1L, deletedAt) }
         assertFailsWith<NoSuchElementException> { writer.activate("policy-v1.0") }
-        assertEquals(10, store.keys("policies/policy-v1.1/").size - 1)
+        assertEquals(TestRuleFiles.git().size, store.keys("policies/policy-v1.1/").size - 1)
     }
 
     @Test
@@ -123,7 +123,7 @@ class RuleBundlesTest {
             RuleBundleWriter(racing, mapper).delete("policy-v1.0", 1L, Instant.parse("2026-10-27T03:00:00Z"))
         }
 
-        assertEquals(10, checkNotNull(bundles.load("policy-v1.0")).rules.size)
+        assertEquals(TestRuleFiles.git().size, checkNotNull(bundles.load("policy-v1.0")).rules.size)
         assertNull(store.read(RuleBundles.tombstoneKey("policy-v1.0")))
     }
 

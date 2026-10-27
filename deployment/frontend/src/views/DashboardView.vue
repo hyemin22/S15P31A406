@@ -82,16 +82,6 @@ function accessAction(project: DashboardProject): AccessAction {
   return { kind: 'disabled', label: `${appKind} 접속하기`, reason: '확인용 배포 전입니다' }
 }
 
-/** 다음 할 일 말고도 늘 할 수 있는 확인용 배포(다시 배포, 운영 중인 앱의 업데이트) */
-function canRedeploy(project: DashboardProject): boolean {
-  return (
-    project.repoUrl !== null &&
-    project.stage !== 'STOPPED' &&
-    project.stage !== 'PENDING_REVIEW' &&
-    (project.devDeployed || project.stage === 'OPERATING')
-  )
-}
-
 type ReturnedRequest = NonNullable<DashboardProject['latestPublishRequest']> & {
   status: 'CHANGE_REQUIRED' | 'REJECTED'
 }
@@ -269,11 +259,6 @@ onMounted(load)
             </p>
           </div>
           <div class="flex items-center gap-2">
-            <Button v-if="canRedeploy(project)" as-child variant="ghost" size="sm">
-              <RouterLink :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }">
-                {{ project.stage === 'OPERATING' ? '업데이트' : '다시 배포' }}
-              </RouterLink>
-            </Button>
             <Button
               v-if="access.kind === 'open'"
               as-child
