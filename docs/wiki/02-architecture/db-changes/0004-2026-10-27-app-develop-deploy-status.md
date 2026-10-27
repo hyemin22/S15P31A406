@@ -76,4 +76,5 @@ FROM pg_enum WHERE enumtypid = 'develop_deploy_status'::regtype;
 
 ## 운영 적용 상태
 
-- **📅 계획**: 확인용 배포 상태 기능(S15P31A406-290)을 넣은 배포 플랫폼 백엔드를 운영에 릴리스하기 **전에** [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `infra/k8s/eks/db-init.sh --seed`(앱 계정 `gscode_app`)로 up과 「적용 후 확인」 쿼리를 실행합니다. 적용하면 이 문서와 목록의 상태를 「✅ 적용됨」으로 고칩니다.
+- **✅ 적용됨**: 2026-10-28, 정예준 (yejun614) 승인으로 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `infra/k8s/eks/db-init.sh --seed`(앱 계정 `gscode_app`)로 up과 「적용 후 확인」 쿼리를 실행했습니다. 확인용 배포 상태 기능(S15P31A406-290)을 넣은 배포 플랫폼 백엔드를 운영에 릴리스하기 전에 적용했습니다.
+- **확인 결과**: `develop_deploy_status` = `USER-DEFINED`(`develop_deploy_status`), `YES` / `develop_deployment_id` = `character varying`, 64, `YES` / 열거형 값 `BUILDING, DEPLOYING, SUCCEEDED, FAILED, CANCELED`.
