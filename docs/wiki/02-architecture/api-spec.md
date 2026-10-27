@@ -222,7 +222,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태, 서비스 주소, 마지막 공개 일시)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`·`REJECTED` 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). 썸네일 주소(`thumbnailUrl`)와 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지(`thumbnailCaptureEnabled`)도 준다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`(반려를 없애기 전 기록은 `REJECTED`도) 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). 썸네일 주소(`thumbnailUrl`)와 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지(`thumbnailCaptureEnabled`)도 준다. |
 | PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 이름은 도메인) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `update_project` | 이름·설명을 수정하고 PROJ-02와 같은 본문으로 응답한다. body: `name`(필수, 100자 이하), `description`(선택, 2000자 이하, 비우면 지움). 이름이 폐기되지 않은 다른 프로젝트와 겹치면 ERR-PROJ-02(409). 도메인은 서비스 주소라 바꿀 수 없고, 사용 데이터는 공개 요청(DEP-02)마다 고른다. |
@@ -340,10 +340,10 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 | ID | 가리키는 것 | 모양 | 원본 | 쓰는 API |
 | --- | --- | --- | --- | --- |
 | `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10 |
-| `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, APR-01~05 |
+| `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, APR-01~04 |
 
 - 공개 배포는 승인 시점에 개발 pod를 승격할 뿐 따로 배포를 실행하지 않으므로([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)) `deploymentId`가 없습니다.
-- 공개 심사를 `app_id`로 가리키지 않습니다. 한 앱에는 심사 기록(반려, 보완 요청, 취소, 업데이트)이 쌓이고, 승인자가 본 요청과 다른 요청이 처리되면 안 되기 때문입니다.
+- 공개 심사를 `app_id`로 가리키지 않습니다. 한 앱에는 심사 기록(보완 요청, 취소, 업데이트, 지난 반려)이 쌓이고, 승인자가 본 요청과 다른 요청이 처리되면 안 되기 때문입니다.
 - 두 종류를 함께 보여 주는 목록(DEP-03, DEP-11)은 항목마다 `type`(`dev`, `release`)을 담고, `dev`는 `deploymentId`, `release`는 `publishRequestId`를 채웁니다(다른 쪽은 `null`).
 
 #### 배포 요청 구현 계약 (S15P31A406-45)
@@ -353,7 +353,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같으면 바뀐 것이 없으므로 ERR-DEP-10입니다(승인 직후 다시 확인용 배포를 하지 않은 경우).
   - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
-  - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~05)에 그대로 씁니다.
+  - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~04)에 그대로 씁니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
 
@@ -453,15 +453,16 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 ### 배포 승인
 
-#### 승인·보완 요청·반려 구현 계약 (S15P31A406-47)
+#### 승인·보완 요청 구현 계약 (S15P31A406-47)
 
 - 경로의 `publishRequestId`는 공개 배포 요청 ID(`publish_request.publish_request_id`)입니다. DEP-02 응답의 값을 그대로 씁니다.
 - 승인 권한은 승인자(`REVIEWER`)와 관리자(`ADMIN`)에게 있습니다. 요청마다 승인자를 지정하지 않으며, 자기 요청은 처리할 수 없습니다(403).
 - 앱마다 승인 대기 요청은 하나뿐이고 심사 중에는 개발 배포를 할 수 없으므로, 승인 시점에 떠 있는 개발 pod가 곧 심사한 이미지입니다.
-- 승인 대기(`PENDING`)인 요청만 처리합니다. 판정에 따라 `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`로 바꾸고 승인자(`reviewer_id`), 의견(`reviewer_comment`), 처리 일시(`closed_at`)를 남깁니다. 이미 처리됐거나 취소된 요청은 ERR-APR-01(409)입니다. 여러 승인자가 동시에 처리해도 하나만 성공합니다.
-- 세 API 모두 본문은 `{ "reason": "..." }`(2000자 이하)이고 의견으로 저장합니다. 보완 요청·반려는 필수(없거나 공백이면 ERR-APR-02), 승인은 본문을 생략할 수 있습니다.
+- 판정은 승인과 보완 요청 두 가지입니다. 반려(옛 APR-05 `POST /api/v1/approvals/{publishRequestId}/reject`)는 사용자 결정으로 없앴고(2026-10-27, S15P31A406-289), 그 경로는 다른 없는 API처럼 ERR-COMMON-04(404)입니다. `publish_request_status`의 `REJECTED`는 지난 기록을 보여 주려고 남겨 두며 새로 만들지 않습니다. 목록(APR-01)·상세(APR-02, DEP-14)·PROJ-02 `latestReview`·PROJ-08은 지난 `REJECTED` 요청을 그대로 돌려줍니다.
+- 승인 대기(`PENDING`)인 요청만 처리합니다. 판정에 따라 `APPROVED`, `CHANGE_REQUIRED`로 바꾸고 승인자(`reviewer_id`), 의견(`reviewer_comment`), 처리 일시(`closed_at`)를 남깁니다. 이미 처리됐거나 취소된 요청은 ERR-APR-01(409)입니다. 여러 승인자가 동시에 처리해도 하나만 성공합니다.
+- 두 API 모두 본문은 `{ "reason": "..." }`(2000자 이하)이고 의견으로 저장합니다. 보완 요청은 필수(없거나 공백이면 ERR-APR-02), 승인은 본문을 생략할 수 있습니다.
 - 응답은 200 `{ "data": { "publishRequestId", "projectId", "status", "reviewer": { "memberId", "name" }, "reviewerComment", "closedAt" } }`입니다.
-- 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청·반려는 앱을 바꾸지 않습니다.
+- 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청은 앱을 바꾸지 않습니다.
 - 아직 하지 않는 일: 공개 주소 라우팅 변경과 이전 운영 pod 삭제(배포 정의 구조가 정해지면 연결, 실패하면 승인을 되돌리고 ERR-COMMON-07), 운영 데이터 읽기 전용 계정 발급([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116)).
 
 #### 승인 목록·상세 구현 계약
@@ -477,7 +478,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 요청 데이터 소스는 `{ "dataSourceId", "displayName", "target", "key", "permissions", "isNew" }`입니다(DEP-14, APR-02 공통).
   - `permissions`는 데이터 소스에 등록된 세부 권한입니다. 쓰기 권한(`CREATE`·`UPDATE`·`DELETE`)이 있으면 화면이 「쓰기 권한」으로 강조합니다.
   - `isNew`는 같은 앱의 직전 승인 요청에 없던 데이터 소스입니다(첫 공개면 모두 `true`). 요청 시점이 아니라 직전 승인과 비교하므로, 끝난 요청을 나중에 봐도 값이 바뀌지 않습니다. APR-01의 `newDataSourceCount`(화면의 「데이터 +n」)는 이 개수입니다.
-- 승인자는 요청된 데이터 소스를 **전부 승인**하거나, 하나라도 허용할 수 없으면 보완 요청(APR-04)·반려(APR-05)합니다. 일부만 허용해서는 앱이 제대로 동작한다고 기대하기 어려워서 일부만 승인하는 기능은 두지 않습니다.
+- 승인자는 요청된 데이터 소스를 **전부 승인**하거나, 하나라도 허용할 수 없으면 보완 요청(APR-04)합니다. 일부만 허용해서는 앱이 제대로 동작한다고 기대하기 어려워서 일부만 승인하는 기능은 두지 않습니다.
 - 승인하면 앱의 데이터 소스(`app_data_source`)를 요청된 데이터 소스와 같게 맞춥니다. 요청에서 빠진 데이터 소스는 앱에서 지우고, 새로 승인된 데이터 소스는 승인 일시를 `granted_at`에 기록합니다. 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다. 계정 발급과 회수는 S15P31A406-116에서 이 값을 읽어 처리합니다.
 - 업데이트 자동 승인(S15P31A406-112)은 없습니다. 업데이트를 포함한 모든 공개 배포가 승인을 거치므로, 신규 데이터 소스나 쓰기 권한이 있는 요청도 같은 심사를 받습니다.
 
@@ -485,9 +486,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03~05는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`·`「{앱}」 반려`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
-| APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. 결과 알림은 APR-03과 같다. body: reason |
+| ~~APR-05~~ | ~~반려~~ | ~~POST~~ | ~~`/api/v1/approvals/{publishRequestId}/reject`~~ | 승인자 | - | 삭제(2026-10-27 사용자 결정, S15P31A406-289). 공개 심사 결과는 승인(APR-03)·보완 요청(APR-04) 두 가지이고, 이 경로는 ERR-COMMON-04(404)다. 지난 반려 기록(`REJECTED`)은 조회 API에 그대로 나온다. |
 
 ### 운영 관리
 
@@ -525,7 +526,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 공개 심사 결과, 비활성 알림)을 조회한다. 공개 심사 결과 알림은 배포 플랫폼이 같은 `notification` 테이블에 남긴다(APR-03~05). NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
+| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 공개 심사 결과, 비활성 알림)을 조회한다. 공개 심사 결과 알림은 배포 플랫폼이 같은 `notification` 테이블에 남긴다(APR-03·04). NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
 | RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |
@@ -539,7 +540,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - Teams는 채널 하나에 Adaptive Card(제목, 내용, 받는 사람 이름, 「열기」 버튼)를 게시하고, Outlook은 받는 사람 모두에게 메일 한 통을 보냅니다. 받는 사람이 없으면(모두 비활성 등) 외부 채널로도 보내지 않습니다.
 - 웹훅 URL(`TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`)이 비어 있으면 그 채널은 조용히 건너뜁니다. 운영은 두 백엔드가 같은 SSM 값을 읽습니다([운영 인프라 매뉴얼 10-5](../03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
 - 운영 관리: 기능 명세서 9.4.1의 알림(장애·복구, 비활성 등)을 모두 두 채널로 보냅니다. 링크는 운영 관리 화면 주소(`OPS_WEB_BASE_URL`) 기준입니다.
-- 배포 플랫폼: 공개 심사 결과(APR-03~05)를 두 채널로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다.
+- 배포 플랫폼: 공개 심사 결과(APR-03·04)를 두 채널로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다.
 
 ## 오류 코드
 
@@ -602,15 +603,15 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DEP-02 | 404 | 요청한 브랜치 또는 커밋을 찾을 수 없습니다. | GitLab 저장소에 해당 브랜치나 커밋이 없습니다. |
 | ERR-DEP-03 | 409 | 이미 진행 중인 배포 요청이 있습니다. | 같은 프로젝트·같은 유형의 배포가 끝난 뒤 다시 요청해야 합니다. 공개 심사는 앱마다 승인 대기 중인 요청이 하나뿐입니다. |
 | ERR-DEP-04 | 404 | 요청한 버전을 찾을 수 없습니다. | 아티팩트 저장소에 해당 버전 태그가 없습니다. |
-| ERR-DEP-05 | 409 | 승인 전인 배포 요청만 취소할 수 있습니다. | 이미 승인·보완 요청·반려됐거나 취소된 요청은 취소할 수 없습니다. |
+| ERR-DEP-05 | 409 | 승인 전인 배포 요청만 취소할 수 있습니다. | 이미 승인·보완 요청(지난 기록은 반려)됐거나 취소된 요청은 취소할 수 없습니다. |
 | ERR-DEP-06 | 400 | 실패한 배포 요청이 아닙니다. | 실패 사유는 상태가 FAILED인 요청에서만 조회할 수 있습니다. |
 | ERR-DEP-07 | 409 | 롤백할 수 없는 상태입니다. | 운영 중인 서비스만, 정상 배포 이력이 있는 버전으로만 롤백할 수 있습니다. |
 | ERR-DEP-08 | 409 | 공개 심사 중에는 개발 배포를 할 수 없습니다. | 승인 대기 중인 공개 심사를 취소(DEP-05)한 뒤 다시 요청해야 합니다. |
 | ERR-DEP-09 | 409 | 개발 환경에 배포된 버전이 아닙니다. | 공개 배포는 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다. 프로젝트 상세에서 개발 배포 이미지를 다시 확인합니다. |
 | ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
 | ERR-DEP-11 | 404 | 공개할 버전의 커밋을 찾을 수 없습니다. | 공개 요청 변경 커밋(DEP-15)에서 확인용·공개 버전을 빌드한 커밋을 배포 기록(배포 정의 저장소, Jenkins 빌드 기록)에서 찾지 못했거나 저장소에서 비교할 수 없습니다. 변경 내역은 직접 씁니다. |
-| ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청·반려가 이미 처리되었습니다. |
-| ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청과 반려에는 reason이 필요합니다. |
+| ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청(지난 기록은 반려)이 이미 처리되었습니다. |
+| ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청에는 reason이 필요합니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |
 | ERR-SVC-02 | 409 | 연장 대상이 아닌 서비스입니다. | 소유자가 연장을 요청했는데 서비스가 비활성이 아닙니다. 중지가 이미 시작됐거나 중지된 서비스는 ERR-SVC-01입니다. |
 | ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |

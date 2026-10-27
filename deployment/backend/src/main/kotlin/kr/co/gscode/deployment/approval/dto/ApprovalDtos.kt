@@ -9,8 +9,8 @@ import kr.co.gscode.deployment.publish.dto.RequestedDataSourceResponse
 import java.time.OffsetDateTime
 
 /**
- * 승인(APR-03)·보완 요청(APR-04)·반려(APR-05)의 본문입니다. `reason`은 승인자 의견으로 저장합니다.
- * 보완 요청과 반려는 사유가 반드시 있어야 하고, 승인은 본문 없이 보내도 됩니다.
+ * 승인(APR-03)·보완 요청(APR-04)의 본문입니다. `reason`은 승인자 의견으로 저장합니다.
+ * 보완 요청은 사유가 반드시 있어야 하고, 승인은 본문 없이 보내도 됩니다.
  */
 data class ReviewRequest(
     @field:Size(max = 2000, message = "2000자 이하여야 합니다.")
@@ -86,7 +86,7 @@ data class ApprovalSummaryResponse(
 }
 
 /**
- * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청·반려합니다.
+ * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청합니다.
  * 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더합니다.
  */
 data class ApprovalDetailResponse(

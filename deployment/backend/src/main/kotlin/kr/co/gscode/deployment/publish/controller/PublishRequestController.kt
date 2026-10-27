@@ -22,7 +22,7 @@ class PublishRequestController(
     @McpApi(
         name = "get_publish_request",
         apiId = "DEP-14",
-        description = "공개 요청의 상태(승인 대기, 승인, 보완 요청, 반려, 취소), 변경 내역, 사용 데이터, 승인자 의견을 봅니다.",
+        description = "공개 요청의 상태(승인 대기, 승인, 보완 요청, 취소. 지난 요청은 반려도 있음), 변경 내역, 사용 데이터, 승인자 의견을 봅니다.",
         readOnly = true,
     )
     @GetMapping

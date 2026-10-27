@@ -103,11 +103,11 @@ curl -X POST -H "X-Member-Id: 1" -H "Content-Type: application/json" -d '{"image
 
 ## 배포 승인
 
-승인자(`REVIEWER`)와 관리자(`ADMIN`)는 승인 대기 중인 공개 배포 요청을 승인(APR-03)·보완 요청(APR-04)·반려(APR-05)합니다. 규칙은 [API 명세](../../docs/wiki/02-architecture/api-spec.md#승인보완-요청반려-구현-계약-s15p31a406-47)에 있습니다.
+승인자(`REVIEWER`)와 관리자(`ADMIN`)는 승인 대기 중인 공개 배포 요청을 승인(APR-03)하거나 보완 요청(APR-04)합니다. 반려(옛 APR-05)는 없앴고(S15P31A406-289), 지난 반려 기록(`REJECTED`)은 조회에만 나옵니다. 규칙은 [API 명세](../../docs/wiki/02-architecture/api-spec.md#승인보완-요청-구현-계약-s15p31a406-47)에 있습니다.
 
 ```sh
-# local 프로필: 시드의 회원 2(승인자)로 공개 배포 요청 1을 반려
-curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reason": "사용 데이터 범위를 줄여 주세요."}' http://localhost:8080/api/v1/approvals/1/reject
+# local 프로필: 시드의 회원 2(승인자)로 공개 배포 요청 1에 보완 요청
+curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reason": "사용 데이터 범위를 줄여 주세요."}' http://localhost:8080/api/v1/approvals/1/request-changes
 ```
 
 - 요청 행을 잠근 뒤 상태를 확인하므로 같은 요청을 동시에 처리해도 판정은 하나만 남습니다.

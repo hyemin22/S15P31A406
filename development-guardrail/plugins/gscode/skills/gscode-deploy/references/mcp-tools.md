@@ -28,7 +28,7 @@
 | 배포 `status` | `QUEUED`(대기), `IN_PROGRESS`(진행 중), `SUCCEEDED`, `FAILED`, `CANCELED` |
 | 단계 `status` | `SUCCESS`, `FAILURE`, `ABORTED`(중단), `NOT_RUN`(실행 안 됨), `IN_PROGRESS` |
 | 단계 이름 | `Verify`, `Build`, `Test`, `Push Image`, `Deploy Dev` (이 순서). 플랫폼 쪽 실패면 마지막에 개발 배포 단계 대신 `Platform` |
-| 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `REJECTED`(반려), `CANCELED` |
+| 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `CANCELED`. 반려를 없애기 전 요청은 `REJECTED`(반려)일 수 있다 |
 | 앱 `type` | `STATIC_WEBSITE` ↔ `gscode.yaml`의 `frontend`, `FE_BE`·`FE_BE_DB` ↔ `fullstack`. `FE_ONLY`는 표준 배포 절차가 지원하지 않는다 |
 | 앱 `status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` |
 

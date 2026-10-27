@@ -8,7 +8,7 @@ const props = defineProps<{
   status: ApprovalStatus
 }>()
 
-// 보완 요청은 다시 요청할 수 있어 주의, 반려는 요청이 끝나므로 실패 색을 씁니다.
+// 보완 요청은 다시 요청할 수 있어 주의, 반려(없앤 판정, 지난 기록만)는 요청이 끝났으므로 실패 색을 씁니다.
 const BADGES: Record<ApprovalStatus, { tone: StatusTone; label: string }> = {
   PENDING: { tone: 'warning', label: '승인 대기' },
   APPROVED: { tone: 'success', label: '승인' },

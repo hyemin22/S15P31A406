@@ -64,7 +64,7 @@ class LifecycleController(
         summary = "OPS-06 수동 중지",
         description =
             "권한: 관리자. 중지 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
-                "심사 중이면 자동 반려됩니다. 가동 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+                "심사 중이면 공개 심사 요청이 자동 취소됩니다. 가동 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
     )
     @PostMapping("/services/{projectId}/stop")
     @ResponseStatus(HttpStatus.ACCEPTED)

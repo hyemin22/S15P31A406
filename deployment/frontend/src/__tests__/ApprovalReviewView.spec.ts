@@ -74,7 +74,7 @@ function errorResponse(status: number, code: string, message: string): Response 
 }
 
 /**
- * 상세(APR-02)는 [details]를 차례로(마지막 것은 계속) 돌려주고, 판정(APR-03~05)은 [decision]을 돌려줍니다.
+ * 상세(APR-02)는 [details]를 차례로(마지막 것은 계속) 돌려주고, 판정(APR-03·04)은 [decision]을 돌려줍니다.
  */
 function stubApi(details: ApprovalDetail[], decision?: Response) {
   const queue = [...details]
@@ -134,14 +134,24 @@ describe('ApprovalReviewView', () => {
     expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
   })
 
-  it('의견 없이 반려하면 서버에 보내지 않고 의견을 적으라고 알린다', async () => {
+  it('판정은 승인과 보완 요청 두 가지이고 반려 버튼은 없다', async () => {
+    stubApi([PENDING])
+    const wrapper = await mountReview()
+
+    const labels = wrapper.findAll('button').map((button) => button.text())
+    expect(labels).toContain('승인')
+    expect(labels).toContain('보완 요청')
+    expect(labels).not.toContain('반려')
+  })
+
+  it('의견 없이 보완 요청하면 서버에 보내지 않고 의견을 적으라고 알린다', async () => {
     const fetchMock = stubApi([PENDING])
     const wrapper = await mountReview()
 
-    await buttonByText(wrapper, '반려').trigger('click')
+    await buttonByText(wrapper, '보완 요청').trigger('click')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('[role=alert]').text()).toBe('보완 요청과 반려는 의견을 적어야 합니다.')
+    expect(wrapper.find('[role=alert]').text()).toBe('보완 요청은 의견을 적어야 합니다.')
     expect(wrapper.find('textarea').attributes('aria-invalid')).toBe('true')
   })
 
@@ -234,6 +244,23 @@ describe('ApprovalReviewView', () => {
     expect(wrapper.text()).toContain('보완 요청')
     expect(wrapper.text()).toContain('차량 번호가 그대로 보입니다.')
     expect(wrapper.text()).not.toContain('확인용 주소 열기')
+  })
+
+  it('지난 반려 기록은 결과에 그대로 「반려」로 보여준다', async () => {
+    stubApi([
+      {
+        ...PENDING,
+        status: 'REJECTED',
+        reviewer: { memberId: 2, name: '김승인' },
+        reviewerComment: '사내 보안 정책에 맞지 않습니다.',
+        closedAt: '2026-10-19T15:00:00+09:00',
+      },
+    ])
+    const wrapper = await mountReview()
+
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).toContain('반려')
+    expect(wrapper.text()).toContain('사내 보안 정책에 맞지 않습니다.')
   })
 
   it('없는 요청이면 찾을 수 없다고 알린다', async () => {

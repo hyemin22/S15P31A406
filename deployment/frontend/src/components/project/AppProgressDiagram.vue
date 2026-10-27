@@ -4,7 +4,7 @@ import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
 
-/** 완료 · 지금 단계 · 아직 안 온 단계, 심사에서 막힌 단계(보완 요청 · 반려), 비공개로 내려간 운영 단계 */
+/** 완료 · 지금 단계 · 아직 안 온 단계, 심사에서 막힌 단계(보완 요청 · 지난 기록의 반려), 비공개로 내려간 운영 단계 */
 export type ProgressState = 'done' | 'current' | 'todo' | 'failed' | 'paused'
 
 export interface ProgressStep {

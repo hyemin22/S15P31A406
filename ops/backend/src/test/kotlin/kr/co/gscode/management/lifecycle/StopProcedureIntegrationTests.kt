@@ -123,13 +123,13 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `승인 대기 중인 공개 요청이 있으면 사유를 붙여 반려를 요청한다`() {
+        fun `승인 대기 중인 공개 요청이 있으면 사유를 붙여 취소를 요청한다`() {
             val appId = insertApp(prod = true)
             insertPendingReview(appId)
 
             stop(appId)
 
-            assertEquals("reject 앱 중지로 자동 반려: 미사용 by $adminId", calls.first())
+            assertEquals("cancel 앱 중지로 자동 취소: 미사용 by $adminId", calls.first())
             assertEquals(AppStatus.STOPPED, status(appId))
         }
 
@@ -167,15 +167,15 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Fail {
         @Test
-        fun `반려 요청이 실패하면 아무것도 바꾸지 않고 실패로 닫는다`() {
+        fun `심사 취소 요청이 실패하면 아무것도 바꾸지 않고 실패로 닫는다`() {
             val appId = insertApp(prod = true)
             insertPendingReview(appId)
-            failing += "reject"
+            failing += "cancel"
 
             stop(appId)
 
             assertEquals(emptyList<String>(), calls)
-            assertFailed(appId, "REJECT_REVIEW", "배포 플랫폼에 심사 반려를 요청하지 못했습니다")
+            assertFailed(appId, "CANCEL_REVIEW", "배포 플랫폼에 심사 취소를 요청하지 못했습니다")
         }
 
         @Test
@@ -518,11 +518,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         /** 서빙 상태를 조회할 때 한 번 실행할 일(앱 ID별). 조회하는 사이에 일어난 일을 흉내 낸다. */
         val onServingOf = mutableMapOf<Long, () -> Unit>()
 
-        override fun rejectReview(
+        override fun cancelReview(
             projectId: Long,
             reason: String,
             actorId: Long?,
-        ) = record("reject $reason by $actorId")
+        ) = record("cancel $reason by $actorId")
 
         override fun switchServing(
             projectId: Long,

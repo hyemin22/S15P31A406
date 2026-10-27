@@ -33,7 +33,7 @@ const EVENT_LABEL: Record<LifecycleEventType, string> = {
 }
 
 const FAILED_STEP_LABEL: Record<FailedStep, string> = {
-  REJECT_REVIEW: '심사 반려',
+  CANCEL_REVIEW: '심사 취소',
   PRECHECK: '사전 점검',
   STOP_SERVING: '서빙 전환',
   BACKUP: '백업',

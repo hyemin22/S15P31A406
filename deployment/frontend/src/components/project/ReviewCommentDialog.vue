@@ -1,7 +1,7 @@
 <script lang="ts">
 /** 창에 보여 주는 공개 심사 판정 */
 export interface ReviewComment {
-  /** 심사 결과(승인, 보완 요청, 반려) */
+  /** 심사 결과(승인, 보완 요청, 지난 기록의 반려) */
   result: string
   /** 판정 일시('MM.DD HH:mm'). 값이 없으면 null입니다. */
   decidedAt: string | null
