@@ -13,6 +13,7 @@ import {
   requestRelease,
 } from '@/api/publishRequest'
 import { ApiError } from '@/api/http'
+import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -97,17 +98,7 @@ const selectedDataSourceNames = computed(() => {
 })
 
 /** 위치 표시. 확인용 배포 화면처럼 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
-const breadcrumbs = computed(() => [
-  { label: '대시보드', to: { name: 'dashboard' } },
-  ...(project.value
-    ? [
-        {
-          label: project.value.name,
-          to: { name: 'app-detail', params: { projectId: props.projectId } },
-        },
-      ]
-    : []),
-])
+const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
 const approvalNotice = computed(() => {
   const subject = isUpdate.value ? '운영 중인 앱의 업데이트도' : '처음 공개하는 앱은'

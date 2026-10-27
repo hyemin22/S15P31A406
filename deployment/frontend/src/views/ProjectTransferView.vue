@@ -7,6 +7,7 @@ import { getProject, transferProject } from '@/api/project'
 import type { Template } from '@/api/template'
 import { listTemplates, templateAppType } from '@/api/template'
 import { ApiError } from '@/api/http'
+import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -34,16 +35,8 @@ const templateId = ref<number | null>(null)
 const submitting = ref(false)
 const errorMessage = ref('')
 
-const breadcrumbs = computed(() =>
-  source.value
-    ? [
-        {
-          label: source.value.name,
-          to: { name: 'app-detail', params: { projectId: props.projectId } },
-        },
-      ]
-    : [],
-)
+/** 위치 표시. 왼쪽 메뉴처럼 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
+const breadcrumbs = computed(() => appSubpageBreadcrumbs(source.value))
 
 const selectedTemplate = computed(
   () => templates.value.find((template) => template.templateId === templateId.value) ?? null,
@@ -181,12 +174,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" />
+    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="프로젝트 이관" />
+    <PageHeader title="프로젝트 이관" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>
