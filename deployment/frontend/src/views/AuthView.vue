@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import {
   ArrowRight,
   Check,
@@ -13,6 +13,7 @@ import {
   UserRound,
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import DestinationCard from '@/components/common/DestinationCard.vue'
 import { getSession } from '@/auth/runtime'
 
 const session = getSession()
@@ -23,11 +24,9 @@ const roleLabels: Record<string, string> = {
   REVIEWER: '승인자',
   ADMIN: '관리자',
 }
-const isAdmin = computed(() => info.value?.roles.includes('ADMIN') === true)
-// 운영 관리 화면은 다른 앱이라 같은 탭에서 주소로 옮겨 갑니다. 비우면 운영 관리 선택지를 숨깁니다.
+// 운영 관리 화면은 다른 앱이라 같은 탭에서 주소로 옮겨 갑니다. 관리자에게만, 주소가 있을 때만 보여 줍니다.
 const opsUrl = import.meta.env.VITE_OPS_URL || ''
-const destinationClass =
-  'group flex items-center gap-3 rounded-lg border bg-card p-4 text-left outline-none transition-colors hover:border-brand hover:bg-brand-soft focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50'
+const showOps = computed(() => info.value?.roles.includes('ADMIN') === true && opsUrl !== '')
 const roles = computed(() => info.value?.roles.map((role) => roleLabels[role] || role).join(', '))
 const expiresAt = computed(() =>
   info.value ? new Date(info.value.expiresAt).toLocaleTimeString('ko-KR') : '',
@@ -120,43 +119,26 @@ async function logout() {
           <p class="mt-3 text-center text-xs text-muted-foreground">
             Microsoft 계정의 로그인 상태는 유지됩니다.
           </p>
-          <nav v-if="isAdmin" class="mt-6" aria-labelledby="destination-title">
-            <h2 id="destination-title" class="mb-3 text-sm font-semibold">이동할 화면</h2>
+          <nav class="mt-6" aria-label="이동할 화면">
+            <h2 v-if="showOps" class="mb-3 text-sm font-semibold">이동할 화면</h2>
             <div class="grid gap-3">
-              <RouterLink to="/dashboard" :class="destinationClass" data-testid="go-portal">
-                <LayoutDashboard class="size-5 shrink-0 text-brand" aria-hidden="true" />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-semibold">배포 포털</span>
-                  <span class="mt-0.5 block text-xs text-muted-foreground"
-                    >앱 개발·배포 요청과 승인</span
-                  >
-                </span>
-                <ArrowRight
-                  class="size-4 shrink-0 text-muted-foreground group-hover:text-brand"
-                  aria-hidden="true"
-                />
-              </RouterLink>
-              <a v-if="opsUrl" :href="opsUrl" :class="destinationClass" data-testid="go-ops">
-                <ServerCog class="size-5 shrink-0 text-brand" aria-hidden="true" />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-semibold">운영 관리</span>
-                  <span class="mt-0.5 block text-xs text-muted-foreground"
-                    >운영 중인 앱의 상태·알림 관리</span
-                  >
-                </span>
-                <ArrowRight
-                  class="size-4 shrink-0 text-muted-foreground group-hover:text-brand"
-                  aria-hidden="true"
-                />
-              </a>
+              <DestinationCard
+                to="/dashboard"
+                :icon="LayoutDashboard"
+                title="배포 포털"
+                description="앱 개발·배포 요청과 승인"
+                data-testid="go-portal"
+              />
+              <DestinationCard
+                v-if="showOps"
+                :href="opsUrl"
+                :icon="ServerCog"
+                title="운영 관리"
+                description="운영 중인 앱의 상태·알림 관리"
+                data-testid="go-ops"
+              />
             </div>
           </nav>
-          <Button v-else as-child class="mt-4 w-full">
-            <RouterLink to="/dashboard">대시보드로 가기</RouterLink>
-          </Button>
-          <Button v-if="isAdmin" as-child variant="outline" class="mt-3 w-full">
-            <RouterLink to="/admin/users">사용자 · 역할 관리</RouterLink>
-          </Button>
         </template>
         <template v-else>
           <Button class="h-14 w-full text-base font-semibold" @click="session.login">

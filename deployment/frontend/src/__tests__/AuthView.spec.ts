@@ -9,7 +9,6 @@ const router = createRouter({
   routes: [
     { path: '/login', component: AuthView },
     { path: '/dashboard', component: { template: '<div />' } },
-    { path: '/admin/users', component: { template: '<div />' } },
   ],
 })
 beforeEach(disposeSession)
@@ -131,16 +130,23 @@ describe('App', () => {
       expect(ops.text()).toContain('운영 관리')
       expect(ops.attributes('href')).toBe('https://localhost:5174')
       expect(ops.attributes('target')).toBeUndefined()
-      expect(wrapper.text()).not.toContain('대시보드로 가기')
+      expect(wrapper.find('h2').text()).toBe('이동할 화면')
+      expect(wrapper.text()).not.toContain('사용자 · 역할 관리')
       wrapper.unmount()
     })
 
-    it('관리자가 아니면 선택지 없이 대시보드 버튼만 보여 준다', async () => {
-      const wrapper = await mountAs(['DEVELOPER'])
-      expect(wrapper.find('[data-testid="go-portal"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="go-ops"]').exists()).toBe(false)
-      expect(wrapper.text()).toContain('대시보드로 가기')
-      wrapper.unmount()
-    })
+    it.each([['DEVELOPER'], ['REVIEWER']])(
+      '%s에게는 배포 포털 카드만 제목 없이 보여 준다',
+      async (role) => {
+        const wrapper = await mountAs([role])
+        const portal = wrapper.get('[data-testid="go-portal"]')
+        expect(portal.text()).toContain('배포 포털')
+        expect(portal.attributes('href')).toBe('/dashboard')
+        expect(wrapper.find('[data-testid="go-ops"]').exists()).toBe(false)
+        expect(wrapper.find('h2').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('대시보드로 가기')
+        wrapper.unmount()
+      },
+    )
   })
 })
