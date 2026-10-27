@@ -432,6 +432,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 ## 13. 비용 줄이기와 정리
 
+- 자원 상태와 실제 비용(Cost Explorer, 크레딧 적용 전)은 `bash infra/terraform/check-aws.sh`로 읽기만 해서 봅니다. 없애기로 한 자원(제어 평면 로그, Secrets Manager, 고객 관리 KMS 키, 로그 그룹, 붙지 않은 EBS·Elastic IP)이 다시 생기면 `[주의]`로 알려 줍니다. 계획([예산](../04-team/budget.md))과 비교까지 하려면 Claude Code에서 "AWS 상태랑 비용 확인해줘" 또는 `/aws-cost-check`로 부릅니다.
 - 노드 수는 Cluster Autoscaler가 정합니다([ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)). pod가 `Pending`이면 그 노드 그룹을 늘리고, 10분 동안 필요 없는 노드는 지워 `min`까지 줄입니다. 범위는 `terraform.tfvars`의 `platform_node_count`, `service_node_count`의 `min`·`max`로 바꾸고 apply합니다.
 - `desired`는 노드 그룹을 처음 만들 때만 쓰입니다. EKS 모듈이 그 뒤 변경을 무시하므로(`ignore_changes`) tfvars로는 노드 수가 바뀌지 않습니다. 당장 손으로 바꿔야 하면 AWS CLI나 콘솔(EKS → 컴퓨팅 → 노드 그룹 → 편집)에서 `min`·`max` 안에서 바꿉니다. Cluster Autoscaler가 다시 필요한 만큼으로 맞춥니다.
 - 지금 상태는 `kubectl -n kube-system get cm cluster-autoscaler-status -o jsonpath='{.data.status}'`로 봅니다.
