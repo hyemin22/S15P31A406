@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import RuleManagementView from '@/views/RuleManagementView.vue'
+import { Select } from '@/components/ui/select'
 import { ApiError } from '@/api/client'
 import type * as ruleApi from '@/api/rule'
 import {
@@ -132,6 +133,32 @@ function buttonByText(text: string) {
   return button
 }
 
+/** 파일 고르기 창에서 고른 것처럼 input에 파일을 넣고 change를 보냅니다. 폴더째 고르면 상대 경로가 붙습니다. */
+async function choose(label: string, files: { path: string; source: string }[]) {
+  const input = document.body.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
+  if (!input) throw new Error(`${label} 입력이 없습니다`)
+  const list = files.map(({ path, source }) => {
+    const file = new File([source], path.split('/').pop() ?? path, { type: 'text/markdown' })
+    Object.defineProperty(file, 'webkitRelativePath', { value: path.includes('/') ? path : '' })
+    return file
+  })
+  Object.defineProperty(input, 'files', { value: list, configurable: true })
+  input.dispatchEvent(new Event('change'))
+  await flushPromises()
+}
+
+async function openUpload(wrapper: Awaited<ReturnType<typeof mountView>>) {
+  await wrapper
+    .findAll('button')
+    .find((b) => b.text() === '규칙 파일 올리기')
+    ?.trigger('click')
+  await flushPromises()
+}
+
+function draftFiles() {
+  return JSON.parse(localStorage.getItem('gscode-ops:rule-draft') ?? 'null')?.files
+}
+
 describe('RuleManagementView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -250,5 +277,83 @@ describe('RuleManagementView', () => {
 
     expect(activateRuleVersion).toHaveBeenCalledWith('policy-v1.0')
     expect(wrapper.text()).toContain('현재 버전을 policy-v1.0으로 바꿨습니다')
+  })
+
+  it('폴더를 자동으로 두면 같은 ID 규칙의 폴더나 common에 넣는다', async () => {
+    const wrapper = await mountView()
+    await openUpload(wrapper)
+
+    await choose('규칙 파일 올리기', [
+      { path: 'G-01.md', source: source('G-01', 2) },
+      { path: 'G-11.md', source: source('G-11') },
+    ])
+
+    expect(draftFiles()).toEqual([
+      { path: 'common/G-01.md', source: source('G-01', 2) },
+      { path: 'common/G-04.md', source: source('G-04') },
+      { path: 'common/G-11.md', source: source('G-11') },
+    ])
+    expect(wrapper.text()).toContain('규칙 파일 2개를 초안에 넣었습니다.')
+    expect(rowOf(wrapper, 'G-11').text()).toContain('새 규칙')
+  })
+
+  it('폴더를 고르면 올린 파일을 모두 그 폴더에 넣고 옮긴 규칙을 목록과 미리보기에 보여 준다', async () => {
+    vi.mocked(previewRuleDraft).mockResolvedValue({ ...PREVIEW, changes: [], warnings: [] })
+    const wrapper = await mountView()
+    await openUpload(wrapper)
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'frontend')
+    await flushPromises()
+
+    await choose('규칙 파일 올리기', [
+      { path: 'G-01.md', source: source('G-01') },
+      { path: 'G-12.md', source: source('G-12') },
+      { path: 'notes.md', source: '메모' },
+    ])
+
+    expect(draftFiles().map((file: { path: string }) => file.path)).toEqual([
+      'common/G-04.md',
+      'frontend/G-01.md',
+      'frontend/G-12.md',
+    ])
+    expect(wrapper.text()).toContain('common/G-01.md → frontend/G-01.md')
+    expect(wrapper.text()).toContain('notes.md: 규칙 ID(G-xx)를 찾을 수 없습니다.')
+    expect(rowOf(wrapper, 'G-01').text()).toContain('common/G-01.md에서 폴더 옮김')
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '미리보기 후 발행')
+      ?.trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('폴더 옮김 common/G-01.md → frontend/G-01.md')
+  })
+
+  it('폴더째 올리면 세 폴더 아래 G-xx.md만 각 폴더에 넣고 건너뛴 파일을 알려 준다', async () => {
+    const wrapper = await mountView()
+    await openUpload(wrapper)
+
+    await choose('규칙 폴더 올리기', [
+      { path: 'policies/README.md', source: '# 규칙' },
+      { path: 'policies/common/G-01.md', source: source('G-01') },
+      { path: 'policies/backend/G-06.md', source: source('G-06') },
+      { path: 'policies/frontend/G-09.md', source: source('G-08') },
+      { path: 'policies/frontend/G-06.md', source: source('G-06') },
+      { path: 'policies/docs/G-20.md', source: source('G-20') },
+    ])
+
+    expect(draftFiles().map((file: { path: string }) => file.path)).toEqual([
+      'backend/G-06.md',
+      'common/G-01.md',
+      'common/G-04.md',
+    ])
+    expect(wrapper.text()).toContain('규칙 파일 2개를 초안에 넣었습니다.')
+    expect(wrapper.text()).toContain('넣지 않은 파일 4개가 있습니다.')
+    expect(wrapper.text()).toContain(
+      'policies/README.md: common·frontend·backend 폴더 아래 G-xx.md가 아닙니다.',
+    )
+    expect(wrapper.text()).toContain(
+      'policies/frontend/G-09.md: 규칙 형식이 아니거나 id가 파일 이름과 다릅니다.',
+    )
+    expect(wrapper.text()).toContain('policies/frontend/G-06.md: G-06가 다른 폴더에도 있습니다.')
+    expect(wrapper.text()).toContain('policies/docs/G-20.md: common·frontend·backend')
   })
 })

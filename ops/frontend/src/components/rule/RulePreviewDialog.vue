@@ -21,6 +21,8 @@ const props = defineProps<{
   preview: RulePreview | null
   publishing: boolean
   canPublish: boolean
+  /** 바탕 묶음과 폴더가 달라진 규칙. 서버의 바뀐 점에는 폴더 이동이 없습니다. */
+  moves: { from: string; to: string }[]
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -79,7 +81,10 @@ function selectAppType(value: string | number) {
                 {{ change.ruleId }} {{ CHANGE[change.type].label }}
               </StatusBadge>
             </li>
-            <li v-if="!preview.changes.length" class="text-muted-foreground">
+            <li v-for="move in moves" :key="move.to">
+              <StatusBadge tone="warning">폴더 옮김 {{ move.from }} → {{ move.to }}</StatusBadge>
+            </li>
+            <li v-if="!preview.changes.length && !moves.length" class="text-muted-foreground">
               규칙은 그대로입니다.
             </li>
           </ul>

@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { PencilIcon, PlusIcon, Trash2Icon, Undo2Icon, UploadIcon } from '@lucide/vue'
+import {
+  FileTextIcon,
+  FolderOpenIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  Undo2Icon,
+  UploadIcon,
+} from '@lucide/vue'
 import { ApiError, errorMessage, type ApiFieldError } from '@/api/client'
 import {
   activateRuleVersion,
@@ -16,7 +24,13 @@ import {
   type RuleVersionItem,
 } from '@/api/rule'
 import { formatDate, formatHourMinute } from '@/lib/format'
-import { parseRuleSource, ruleIdOfPath, type RuleSeverity } from '@/lib/ruleSource'
+import {
+  parseRuleSource,
+  RULE_FOLDERS,
+  ruleIdOfPath,
+  type RuleFolder,
+  type RuleSeverity,
+} from '@/lib/ruleSource'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -34,6 +48,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -66,9 +87,20 @@ const ROW_STATE: Record<Exclude<RowState, 'SAME'>, { label: string; tone: Status
   DELETED: { label: '삭제 예정', tone: 'danger' },
 }
 
+/** 올린 파일을 넣을 폴더. 자동은 같은 ID 규칙의 폴더, 없으면 common입니다. */
+type UploadFolder = 'auto' | RuleFolder
+const UPLOAD_FOLDERS: { value: UploadFolder; label: string; hint: string }[] = [
+  { value: 'auto', label: '자동', hint: '같은 ID 규칙이 있으면 그 폴더, 없으면 common' },
+  { value: 'common', label: 'common', hint: '모든 앱에 적용' },
+  { value: 'frontend', label: 'frontend', hint: '프론트엔드 코드에 적용' },
+  { value: 'backend', label: 'backend', hint: '백엔드 코드에 적용' },
+]
+
 interface DraftRow {
   ruleId: string
   path: string
+  /** 바탕 묶음에서 다른 폴더에 있던 규칙이면 그때의 경로 */
+  movedFrom: string | null
   title: string | null
   severity: RuleSeverity | null
   appTypes: string[]
@@ -96,7 +128,10 @@ const rollbackTarget = ref<RuleVersionItem | null>(null)
 const rollingBack = ref(false)
 const viewing = ref<RuleBundle | null>(null)
 const viewError = ref<string | null>(null)
+const uploadOpen = ref(false)
+const uploadFolder = ref<UploadFolder>('auto')
 const fileInput = ref<HTMLInputElement | null>(null)
+const folderInput = ref<HTMLInputElement | null>(null)
 
 const baseFiles = computed(() => base.value?.rules ?? [])
 const baseById = computed(() => new Map(baseFiles.value.map((rule) => [rule.ruleId, rule])))
@@ -121,6 +156,7 @@ const rows = computed<DraftRow[]>(() => {
     return {
       ruleId,
       path: file.path,
+      movedFrom: before && before.path !== file.path ? before.path : null,
       title: parsed?.title ?? null,
       severity: parsed?.severity ?? null,
       appTypes: parsed?.appTypes ?? [],
@@ -133,6 +169,7 @@ const rows = computed<DraftRow[]>(() => {
     .map((rule): DraftRow => ({
       ruleId: rule.ruleId,
       path: rule.path,
+      movedFrom: null,
       title: rule.title,
       severity: rule.severity,
       appTypes: rule.appTypes,
@@ -143,6 +180,10 @@ const rows = computed<DraftRow[]>(() => {
 })
 
 const changed = computed(() => rows.value.some((row) => row.state !== 'SAME'))
+/** 미리보기의 바뀐 점에는 폴더 이동이 없어서 따로 보여 줍니다. */
+const moves = computed(() =>
+  rows.value.flatMap((row) => (row.movedFrom ? [{ from: row.movedFrom, to: row.path }] : [])),
+)
 const editingFile = computed(
   () => draft.value?.files.find((file) => file.path === editingPath.value) ?? null,
 )
@@ -262,30 +303,107 @@ function discardDraft() {
   void load()
 }
 
-/** .md 파일을 초안에 넣습니다. 같은 ID가 있으면 그 규칙을 바꾸고, 폴더는 같은 ID 규칙의 폴더나 common을 씁니다. */
+function folderOf(path: string): string {
+  return path.split('/')[0] ?? ''
+}
+
+/** 초안에 규칙 파일 하나를 넣습니다. 같은 ID가 있으면 바꾸고, 다른 폴더에 있었으면 옮긴 경로를 돌려줍니다. */
+function putFile(path: string, source: string): string | null {
+  if (!draft.value) return null
+  const id = ruleIdOfPath(path)
+  const before = draft.value.files.find((item) => ruleIdOfPath(item.path) === id)
+  draft.value.files = [
+    ...draft.value.files.filter((item) => ruleIdOfPath(item.path) !== id),
+    { path, source },
+  ].sort((a, b) => a.path.localeCompare(b.path))
+  return before && before.path !== path ? before.path : null
+}
+
+/** 올린 결과를 알립니다. 넣지 않은 파일은 이유와 함께, 폴더를 옮긴 규칙은 어디서 어디로인지 보여 줍니다. */
+function reportUpload(added: number, moved: string[], skipped: ApiFieldError[]) {
+  uploadOpen.value = false
+  const movedText = moved.length ? ` 폴더를 옮긴 규칙: ${moved.join(', ')}` : ''
+  if (added) notice.value = `규칙 파일 ${added}개를 초안에 넣었습니다.${movedText}`
+  if (skipped.length) {
+    draftError.value = `넣지 않은 파일 ${skipped.length}개가 있습니다.`
+    fieldErrors.value = skipped
+  }
+}
+
+/**
+ * 고른 .md 파일을 초안에 넣습니다. 규칙 ID는 머리말 id나 파일 이름(G-xx.md)에서 찾습니다.
+ * 폴더를 고르지 않았으면(자동) 같은 ID 규칙의 폴더나 common에, 골랐으면 모두 그 폴더에 넣습니다.
+ */
 async function uploadFiles(event: Event) {
   clearMessages()
   const input = event.target
   if (!(input instanceof HTMLInputElement) || !input.files || !draft.value) return
-  const skipped: string[] = []
+  const moved: string[] = []
+  const skipped: ApiFieldError[] = []
+  let added = 0
   for (const file of Array.from(input.files)) {
     const source = await file.text()
     const id = source.match(/^id:\s*(G-\d{2})\s*$/m)?.[1] ?? file.name.match(/^(G-\d{2})\.md$/)?.[1]
     if (!id) {
-      skipped.push(file.name)
+      skipped.push({ field: file.name, reason: '규칙 ID(G-xx)를 찾을 수 없습니다.' })
       continue
     }
     const existing = draft.value.files.find((item) => ruleIdOfPath(item.path) === id)
-    const path = existing?.path ?? baseById.value.get(id)?.path ?? `common/${id}.md`
-    draft.value.files = [
-      ...draft.value.files.filter((item) => ruleIdOfPath(item.path) !== id),
-      { path, source },
-    ].sort((a, b) => a.path.localeCompare(b.path))
+    const folder =
+      uploadFolder.value === 'auto'
+        ? folderOf(existing?.path ?? baseById.value.get(id)?.path ?? 'common/')
+        : uploadFolder.value
+    const path = `${folder}/${id}.md`
+    const from = putFile(path, source)
+    if (from) moved.push(`${from} → ${path}`)
+    added += 1
   }
   input.value = ''
-  if (skipped.length) {
-    draftError.value = `규칙 ID(G-xx)를 찾을 수 없어 넣지 않은 파일: ${skipped.join(', ')}`
+  reportUpload(added, moved, skipped)
+}
+
+/**
+ * 고른 폴더(예: development-guardrail/policies) 안의 common·frontend·backend 아래 G-xx.md를 각 폴더로 넣습니다.
+ * 세 폴더 밖의 파일, 규칙 형식이 아니거나 id가 파일 이름과 다른 파일, 같은 ID가 두 번 나온 파일은 넣지 않습니다.
+ */
+async function uploadFolderTree(event: Event) {
+  clearMessages()
+  const input = event.target
+  if (!(input instanceof HTMLInputElement) || !input.files || !draft.value) return
+  const moved: string[] = []
+  const skipped: ApiFieldError[] = []
+  const seen = new Set<string>()
+  let added = 0
+  for (const file of Array.from(input.files)) {
+    const relative = file.webkitRelativePath || file.name
+    const parts = relative.split('/')
+    const folder = RULE_FOLDERS.find((name) => name === parts[parts.length - 2])
+    const name = parts[parts.length - 1] ?? ''
+    if (!folder || !/^G-\d{2}\.md$/.test(name)) {
+      skipped.push({
+        field: relative,
+        reason: 'common·frontend·backend 폴더 아래 G-xx.md가 아닙니다.',
+      })
+      continue
+    }
+    const path = `${folder}/${name}`
+    const source = await file.text()
+    const id = ruleIdOfPath(path)
+    if (parseRuleSource(path, source)?.id !== id) {
+      skipped.push({ field: relative, reason: '규칙 형식이 아니거나 id가 파일 이름과 다릅니다.' })
+      continue
+    }
+    if (seen.has(id)) {
+      skipped.push({ field: relative, reason: `${id}가 다른 폴더에도 있습니다.` })
+      continue
+    }
+    seen.add(id)
+    const from = putFile(path, source)
+    if (from) moved.push(`${from} → ${path}`)
+    added += 1
   }
+  input.value = ''
+  reportUpload(added, moved, skipped)
 }
 
 function showDraftError(error: unknown) {
@@ -437,19 +555,10 @@ async function viewVersion(version: string) {
           <PlusIcon aria-hidden="true" />
           새 규칙
         </Button>
-        <Button variant="outline" @click="fileInput?.click()">
+        <Button variant="outline" @click="uploadOpen = true">
           <UploadIcon aria-hidden="true" />
-          .md 파일 올리기
+          규칙 파일 올리기
         </Button>
-        <input
-          ref="fileInput"
-          type="file"
-          accept=".md,text/markdown"
-          multiple
-          class="hidden"
-          aria-label="규칙 파일 올리기"
-          @change="uploadFiles"
-        />
         <Button variant="secondary" :disabled="!changed" @click="discardDraft">초안 버리기</Button>
         <Button :disabled="!changed || !draftIsCurrent || previewing" @click="openPreview">
           {{ previewing ? '확인 중…' : '미리보기 후 발행' }}
@@ -496,6 +605,9 @@ async function viewVersion(version: string) {
             <span v-if="row.title">{{ row.title }}</span>
             <span v-else class="text-danger">형식 확인 필요</span>
             <span class="block text-caption text-muted-foreground">{{ row.path }}</span>
+            <span v-if="row.movedFrom" class="block text-caption text-warning-soft-foreground">
+              {{ row.movedFrom }}에서 폴더 옮김
+            </span>
           </TableCell>
           <TableCell>
             <StatusBadge v-if="row.severity" :tone="SEVERITY[row.severity].tone">
@@ -551,11 +663,86 @@ async function viewVersion(version: string) {
     @save="saveFile"
   />
 
+  <Dialog v-model:open="uploadOpen">
+    <DialogContent class="sm:max-w-[560px]">
+      <DialogHeader>
+        <DialogTitle class="text-lg font-bold">규칙 파일 올리기</DialogTitle>
+        <DialogDescription>
+          올린 파일은 초안에만 들어갑니다. 같은 ID 규칙이 있으면 그 규칙을 바꿉니다.
+        </DialogDescription>
+      </DialogHeader>
+
+      <section class="flex flex-col gap-2" aria-label=".md 파일 올리기">
+        <h4 class="font-bold">.md 파일 고르기</h4>
+        <div class="flex flex-wrap items-center gap-2">
+          <Select v-model="uploadFolder">
+            <SelectTrigger class="w-40" aria-label="넣을 폴더"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem
+                v-for="folder in UPLOAD_FOLDERS"
+                :key="folder.value"
+                :value="folder.value"
+              >
+                {{ folder.label }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <Button variant="outline" @click="fileInput?.click()">
+            <FileTextIcon aria-hidden="true" />
+            .md 파일 고르기
+          </Button>
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".md,text/markdown"
+            multiple
+            class="hidden"
+            aria-label="규칙 파일 올리기"
+            @change="uploadFiles"
+          />
+        </div>
+        <ul class="text-caption text-muted-foreground">
+          <li v-for="folder in UPLOAD_FOLDERS" :key="folder.value">
+            <strong class="text-foreground">{{ folder.label }}</strong
+            >: {{ folder.hint }}
+          </li>
+        </ul>
+        <p class="text-caption text-muted-foreground">
+          폴더를 고르면 올린 파일을 모두 그 폴더에 넣고, 같은 ID 규칙이 다른 폴더에 있으면 그 폴더로
+          옮깁니다.
+        </p>
+      </section>
+
+      <section class="flex flex-col gap-2" aria-label="폴더째 올리기">
+        <h4 class="font-bold">폴더째 올리기</h4>
+        <p class="text-caption text-muted-foreground">
+          development-guardrail/policies처럼 common·frontend·backend 폴더를 담은 폴더를 고르면 각
+          폴더의 G-xx.md를 그 폴더로 넣습니다. 그 밖의 파일과 형식이 틀린 파일은 건너뛰고 알려
+          드립니다.
+        </p>
+        <Button variant="outline" class="self-start" @click="folderInput?.click()">
+          <FolderOpenIcon aria-hidden="true" />
+          폴더 고르기
+        </Button>
+        <input
+          ref="folderInput"
+          type="file"
+          webkitdirectory
+          multiple
+          class="hidden"
+          aria-label="규칙 폴더 올리기"
+          @change="uploadFolderTree"
+        />
+      </section>
+    </DialogContent>
+  </Dialog>
+
   <RulePreviewDialog
     v-model:open="previewOpen"
     :preview="preview"
     :publishing="publishing"
     :can-publish="draftIsCurrent"
+    :moves="moves"
     @publish="publishConfirmOpen = true"
   />
 
