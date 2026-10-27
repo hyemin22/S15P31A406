@@ -90,10 +90,8 @@ watch(
     >
       <RouterLink to="/" class="flex flex-none items-center gap-2.5 text-foreground">
         <GscLogo class="size-8" />
-        <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
-        <span class="hidden border-l pl-2.5 text-xs text-muted-foreground md:inline">
-          운영 관리
-        </span>
+        <span class="text-[17px] leading-6 font-bold text-primary">운영 관리</span>
+        <span class="hidden border-l pl-2.5 text-xs text-muted-foreground md:inline">GSCode</span>
       </RouterLink>
       <div class="ml-auto flex min-w-0 items-center gap-3">
         <RouterLink
