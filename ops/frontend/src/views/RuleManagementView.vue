@@ -1,0 +1,632 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { PencilIcon, PlusIcon, Trash2Icon, Undo2Icon, UploadIcon } from '@lucide/vue'
+import { ApiError, errorMessage, type ApiFieldError } from '@/api/client'
+import {
+  activateRuleVersion,
+  getRuleBundle,
+  getRuleOverview,
+  previewRuleDraft,
+  publishRuleDraft,
+  type RuleBundle,
+  type RuleDraft,
+  type RuleDraftFile,
+  type RuleOverview,
+  type RulePreview,
+  type RuleVersionItem,
+} from '@/api/rule'
+import { formatDate, formatHourMinute } from '@/lib/format'
+import { parseRuleSource, ruleIdOfPath, type RuleSeverity } from '@/lib/ruleSource'
+import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmpty,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import PageHeader from '@/components/common/PageHeader.vue'
+import SectionCard from '@/components/common/SectionCard.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import type { StatusTone } from '@/components/common/StatusBadge.vue'
+import RuleEditorDialog from '@/components/rule/RuleEditorDialog.vue'
+import RulePreviewDialog from '@/components/rule/RulePreviewDialog.vue'
+
+// 초안은 서버에 저장하지 않고 이 브라우저에만 둡니다(ADR 0025). 새로고침해도 이어서 고칠 수 있게 localStorage에 둡니다.
+const DRAFT_KEY = 'gscode-ops:rule-draft'
+
+const SEVERITY: Record<RuleSeverity, { label: string; tone: StatusTone }> = {
+  BLOCK: { label: '차단', tone: 'danger' },
+  WARN: { label: '경고', tone: 'warning' },
+  INFO: { label: '안내', tone: 'neutral' },
+}
+
+type RowState = 'SAME' | 'ADDED' | 'MODIFIED' | 'DELETED'
+const ROW_STATE: Record<Exclude<RowState, 'SAME'>, { label: string; tone: StatusTone }> = {
+  ADDED: { label: '새 규칙', tone: 'info' },
+  MODIFIED: { label: '바뀜', tone: 'warning' },
+  DELETED: { label: '삭제 예정', tone: 'danger' },
+}
+
+interface DraftRow {
+  ruleId: string
+  path: string
+  title: string | null
+  severity: RuleSeverity | null
+  appTypes: string[]
+  autoChecked: boolean
+  state: RowState
+}
+
+const overview = ref<RuleOverview | null>(null)
+const base = ref<RuleBundle | null>(null)
+const draft = ref<RuleDraft | null>(null)
+const loading = ref(false)
+const loadError = ref<string | null>(null)
+const notice = ref<string | null>(null)
+const draftError = ref<string | null>(null)
+const fieldErrors = ref<ApiFieldError[]>([])
+
+const editorOpen = ref(false)
+const editingPath = ref<string | null>(null)
+const previewOpen = ref(false)
+const preview = ref<RulePreview | null>(null)
+const previewing = ref(false)
+const publishConfirmOpen = ref(false)
+const publishing = ref(false)
+const rollbackTarget = ref<RuleVersionItem | null>(null)
+const rollingBack = ref(false)
+const viewing = ref<RuleBundle | null>(null)
+const viewError = ref<string | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+
+const baseFiles = computed(() => base.value?.rules ?? [])
+const baseById = computed(() => new Map(baseFiles.value.map((rule) => [rule.ruleId, rule])))
+
+/** 초안이 지금 적용 중인 묶음을 바탕으로 했는지. 아니면 발행할 수 없습니다(OPS-17의 409). */
+const draftIsCurrent = computed(
+  () => draft.value !== null && draft.value.baseVersion === overview.value?.currentVersion,
+)
+
+const rows = computed<DraftRow[]>(() => {
+  const files = draft.value?.files ?? []
+  const draftIds = new Set(files.map((file) => ruleIdOfPath(file.path)))
+  const current = files.map((file): DraftRow => {
+    const ruleId = ruleIdOfPath(file.path)
+    const parsed = parseRuleSource(file.path, file.source)
+    const before = baseById.value.get(ruleId)
+    const state: RowState = !before
+      ? 'ADDED'
+      : before.source !== file.source || before.path !== file.path
+        ? 'MODIFIED'
+        : 'SAME'
+    return {
+      ruleId,
+      path: file.path,
+      title: parsed?.title ?? null,
+      severity: parsed?.severity ?? null,
+      appTypes: parsed?.appTypes ?? [],
+      autoChecked: before?.autoChecked ?? false,
+      state,
+    }
+  })
+  const deleted = baseFiles.value
+    .filter((rule) => !draftIds.has(rule.ruleId))
+    .map((rule): DraftRow => ({
+      ruleId: rule.ruleId,
+      path: rule.path,
+      title: rule.title,
+      severity: rule.severity,
+      appTypes: rule.appTypes,
+      autoChecked: rule.autoChecked,
+      state: 'DELETED',
+    }))
+  return [...current, ...deleted].sort((a, b) => a.ruleId.localeCompare(b.ruleId))
+})
+
+const changed = computed(() => rows.value.some((row) => row.state !== 'SAME'))
+const editingFile = computed(
+  () => draft.value?.files.find((file) => file.path === editingPath.value) ?? null,
+)
+const editingBaseVersion = computed(() => {
+  const file = editingFile.value
+  return file ? (baseById.value.get(ruleIdOfPath(file.path))?.ruleVersion ?? null) : null
+})
+const otherIds = computed(() =>
+  (draft.value?.files ?? [])
+    .filter((file) => file.path !== editingPath.value)
+    .map((file) => ruleIdOfPath(file.path)),
+)
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isDraftFile(value: unknown): value is RuleDraftFile {
+  return isRecord(value) && typeof value.path === 'string' && typeof value.source === 'string'
+}
+
+/** 이 브라우저에 남겨 둔 초안. 형식이 다르면(다른 버전의 화면이 남긴 값) 없는 것으로 봅니다. */
+function storedDraft(): RuleDraft | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')
+    if (!isRecord(value) || typeof value.baseVersion !== 'string') return null
+    const files = value.files
+    if (!Array.isArray(files) || !files.every(isDraftFile)) return null
+    return { baseVersion: value.baseVersion, files }
+  } catch {
+    return null
+  }
+}
+
+function freshDraft(bundle: RuleBundle): RuleDraft {
+  return {
+    baseVersion: bundle.policySetVersion,
+    files: bundle.rules.map((rule) => ({ path: rule.path, source: rule.source })),
+  }
+}
+
+watch(
+  draft,
+  (value) => {
+    if (!value || !base.value) return
+    // 바뀐 것이 없으면 저장해 둘 초안도 없습니다.
+    if (changed.value) localStorage.setItem(DRAFT_KEY, JSON.stringify(value))
+    else localStorage.removeItem(DRAFT_KEY)
+  },
+  { deep: true },
+)
+
+async function load() {
+  loading.value = true
+  loadError.value = null
+  try {
+    const result = await getRuleOverview()
+    overview.value = result
+    const stored = storedDraft()
+    // 남겨 둔 초안이 있으면 그 바탕 묶음과 비교해야 바뀐 점을 바르게 보여 줄 수 있습니다.
+    const baseVersion = stored?.baseVersion ?? result.currentVersion
+    try {
+      base.value = await getRuleBundle(baseVersion)
+      draft.value = stored ?? freshDraft(base.value)
+    } catch (error) {
+      if (!stored || !(error instanceof ApiError) || error.status !== 404) throw error
+      localStorage.removeItem(DRAFT_KEY)
+      base.value = await getRuleBundle(result.currentVersion)
+      draft.value = freshDraft(base.value)
+    }
+  } catch (error) {
+    loadError.value = errorMessage(error, '규칙 묶음을 찾을 수 없습니다.')
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+
+function clearMessages() {
+  notice.value = null
+  draftError.value = null
+  fieldErrors.value = []
+}
+
+function openEditor(path: string | null) {
+  clearMessages()
+  editingPath.value = path
+  editorOpen.value = true
+}
+
+function saveFile(file: RuleDraftFile) {
+  if (!draft.value) return
+  const files = draft.value.files.filter(
+    (item) => item.path !== editingPath.value && item.path !== file.path,
+  )
+  draft.value.files = [...files, file].sort((a, b) => a.path.localeCompare(b.path))
+}
+
+function removeFile(path: string) {
+  clearMessages()
+  if (draft.value) draft.value.files = draft.value.files.filter((file) => file.path !== path)
+}
+
+function restoreFile(ruleId: string) {
+  clearMessages()
+  const rule = baseById.value.get(ruleId)
+  if (!draft.value || !rule) return
+  draft.value.files = [...draft.value.files, { path: rule.path, source: rule.source }].sort(
+    (a, b) => a.path.localeCompare(b.path),
+  )
+}
+
+function discardDraft() {
+  clearMessages()
+  localStorage.removeItem(DRAFT_KEY)
+  void load()
+}
+
+/** .md 파일을 초안에 넣습니다. 같은 ID가 있으면 그 규칙을 바꾸고, 폴더는 같은 ID 규칙의 폴더나 common을 씁니다. */
+async function uploadFiles(event: Event) {
+  clearMessages()
+  const input = event.target
+  if (!(input instanceof HTMLInputElement) || !input.files || !draft.value) return
+  const skipped: string[] = []
+  for (const file of Array.from(input.files)) {
+    const source = await file.text()
+    const id = source.match(/^id:\s*(G-\d{2})\s*$/m)?.[1] ?? file.name.match(/^(G-\d{2})\.md$/)?.[1]
+    if (!id) {
+      skipped.push(file.name)
+      continue
+    }
+    const existing = draft.value.files.find((item) => ruleIdOfPath(item.path) === id)
+    const path = existing?.path ?? baseById.value.get(id)?.path ?? `common/${id}.md`
+    draft.value.files = [
+      ...draft.value.files.filter((item) => ruleIdOfPath(item.path) !== id),
+      { path, source },
+    ].sort((a, b) => a.path.localeCompare(b.path))
+  }
+  input.value = ''
+  if (skipped.length) {
+    draftError.value = `규칙 ID(G-xx)를 찾을 수 없어 넣지 않은 파일: ${skipped.join(', ')}`
+  }
+}
+
+function showDraftError(error: unknown) {
+  if (error instanceof ApiError && error.status === 400 && error.fields.length) {
+    fieldErrors.value = error.fields
+    draftError.value = '고칠 곳이 있습니다. 아래 파일을 고친 뒤 다시 미리보기하세요.'
+  } else if (error instanceof ApiError && error.status === 409) {
+    draftError.value =
+      '그사이 다른 관리자가 규칙을 발행하거나 현재 버전을 바꿨습니다. 초안을 버리고 다시 시작하세요.'
+  } else {
+    draftError.value = errorMessage(error, '바탕 규칙 묶음을 찾을 수 없습니다.')
+  }
+}
+
+async function openPreview() {
+  if (!draft.value) return
+  clearMessages()
+  previewing.value = true
+  try {
+    preview.value = await previewRuleDraft(draft.value)
+    previewOpen.value = true
+  } catch (error) {
+    showDraftError(error)
+  } finally {
+    previewing.value = false
+  }
+}
+
+async function publish() {
+  if (!draft.value) return
+  publishing.value = true
+  try {
+    const result = await publishRuleDraft(draft.value)
+    publishConfirmOpen.value = false
+    previewOpen.value = false
+    localStorage.removeItem(DRAFT_KEY)
+    await load()
+    notice.value = `${result.policySetVersion}을 발행했습니다. 다음 배포 요청부터 적용됩니다.`
+  } catch (error) {
+    publishConfirmOpen.value = false
+    previewOpen.value = false
+    showDraftError(error)
+  } finally {
+    publishing.value = false
+  }
+}
+
+async function rollback() {
+  const target = rollbackTarget.value
+  if (!target) return
+  rollingBack.value = true
+  clearMessages()
+  try {
+    await activateRuleVersion(target.policySetVersion)
+    rollbackTarget.value = null
+    await load()
+    notice.value = `현재 버전을 ${target.policySetVersion}으로 바꿨습니다. 다음 배포 요청부터 적용됩니다.`
+  } catch (error) {
+    rollbackTarget.value = null
+    draftError.value = errorMessage(error, '규칙 묶음을 찾을 수 없습니다.')
+  } finally {
+    rollingBack.value = false
+  }
+}
+
+async function viewVersion(version: string) {
+  viewError.value = null
+  try {
+    viewing.value = await getRuleBundle(version)
+  } catch (error) {
+    viewError.value = errorMessage(error, '규칙 묶음을 찾을 수 없습니다.')
+  }
+}
+</script>
+
+<template>
+  <PageHeader title="개발 규칙">
+    <template #description>
+      <p class="text-muted-foreground">
+        AI가 GSCode MCP의 get_rules·get_rule로 받는 규칙 묶음입니다. 발행하면 새 버전이 되고 다음
+        배포 요청부터 적용됩니다.
+      </p>
+    </template>
+  </PageHeader>
+
+  <p v-if="loadError" class="text-danger" role="alert">{{ loadError }}</p>
+  <p v-if="notice" class="text-success" role="status">{{ notice }}</p>
+
+  <SectionCard v-if="overview" title="규칙 묶음 버전">
+    <template #actions>
+      <span class="text-caption text-muted-foreground">
+        지금 적용 중: <strong class="text-foreground">{{ overview.currentVersion }}</strong>
+      </span>
+    </template>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>버전</TableHead>
+          <TableHead>검사 버전</TableHead>
+          <TableHead class="text-right">규칙 수</TableHead>
+          <TableHead>바탕</TableHead>
+          <TableHead>발행</TableHead>
+          <TableHead class="text-right">작업</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow v-for="version in overview.versions" :key="version.policySetVersion">
+          <TableCell class="font-bold">
+            {{ version.policySetVersion }}
+            <StatusBadge v-if="version.current" tone="success" class="ml-2">적용 중</StatusBadge>
+          </TableCell>
+          <TableCell>{{ version.checkRef }}</TableCell>
+          <TableCell class="text-right">{{ version.ruleCount }}</TableCell>
+          <TableCell>{{ version.basedOn ?? 'Git 원본' }}</TableCell>
+          <TableCell>
+            <template v-if="version.publishedAt">
+              {{ formatDate(version.publishedAt) }} {{ formatHourMinute(version.publishedAt) }}
+            </template>
+            <template v-if="version.publishedBy">
+              · {{ version.publishedBy.name ?? `회원 ${version.publishedBy.memberId}` }}
+            </template>
+          </TableCell>
+          <TableCell class="text-right">
+            <div class="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" @click="viewVersion(version.policySetVersion)">
+                보기
+              </Button>
+              <Button
+                v-if="!version.current"
+                variant="outline"
+                size="sm"
+                @click="rollbackTarget = version"
+              >
+                <Undo2Icon aria-hidden="true" />
+                이 버전으로 되돌리기
+              </Button>
+            </div>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+    <p v-if="viewError" class="text-danger" role="alert">{{ viewError }}</p>
+  </SectionCard>
+
+  <SectionCard v-if="draft && base" title="초안">
+    <template #actions>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" @click="openEditor(null)">
+          <PlusIcon aria-hidden="true" />
+          새 규칙
+        </Button>
+        <Button variant="outline" @click="fileInput?.click()">
+          <UploadIcon aria-hidden="true" />
+          .md 파일 올리기
+        </Button>
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".md,text/markdown"
+          multiple
+          class="hidden"
+          aria-label="규칙 파일 올리기"
+          @change="uploadFiles"
+        />
+        <Button variant="secondary" :disabled="!changed" @click="discardDraft">초안 버리기</Button>
+        <Button :disabled="!changed || !draftIsCurrent || previewing" @click="openPreview">
+          {{ previewing ? '확인 중…' : '미리보기 후 발행' }}
+        </Button>
+      </div>
+    </template>
+
+    <p class="text-caption text-muted-foreground">
+      바탕: {{ draft.baseVersion }} · 검사 버전 {{ base.checkRef }}. 고친 내용은 이 브라우저에만
+      저장되고, 발행해야 AI와 배포 검사에 적용됩니다. 새로 추가한 규칙은 Jenkins 자동 검사 없이 AI
+      안내만 합니다.
+    </p>
+    <p v-if="!draftIsCurrent" class="text-danger" role="alert">
+      이 초안의 바탕({{ draft.baseVersion }})이 지금 적용 중인 버전({{
+        overview?.currentVersion
+      }})이 아니라 발행할 수 없습니다. 초안을 버리고 다시 시작하세요.
+    </p>
+    <div v-if="draftError" class="flex flex-col gap-1 text-danger" role="alert">
+      <p>{{ draftError }}</p>
+      <ul v-if="fieldErrors.length" class="list-disc pl-5">
+        <li v-for="field in fieldErrors" :key="field.field + field.reason">
+          {{ field.field }}: {{ field.reason }}
+        </li>
+      </ul>
+    </div>
+
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>ID</TableHead>
+          <TableHead>제목</TableHead>
+          <TableHead>등급</TableHead>
+          <TableHead>적용 앱</TableHead>
+          <TableHead>배포 검사</TableHead>
+          <TableHead>초안</TableHead>
+          <TableHead class="text-right">작업</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableEmpty v-if="!rows.length" :colspan="7">규칙이 없습니다.</TableEmpty>
+        <TableRow v-for="row in rows" :key="row.ruleId">
+          <TableCell class="font-bold">{{ row.ruleId }}</TableCell>
+          <TableCell>
+            <span v-if="row.title">{{ row.title }}</span>
+            <span v-else class="text-danger">형식 확인 필요</span>
+            <span class="block text-caption text-muted-foreground">{{ row.path }}</span>
+          </TableCell>
+          <TableCell>
+            <StatusBadge v-if="row.severity" :tone="SEVERITY[row.severity].tone">
+              {{ SEVERITY[row.severity].label }}
+            </StatusBadge>
+          </TableCell>
+          <TableCell>{{ row.appTypes.join(', ') }}</TableCell>
+          <TableCell>
+            <StatusBadge :tone="row.autoChecked ? 'success' : 'neutral'">
+              {{ row.autoChecked ? '자동 검사' : 'AI 안내만' }}
+            </StatusBadge>
+          </TableCell>
+          <TableCell>
+            <StatusBadge v-if="row.state !== 'SAME'" :tone="ROW_STATE[row.state].tone">
+              {{ ROW_STATE[row.state].label }}
+            </StatusBadge>
+          </TableCell>
+          <TableCell class="text-right">
+            <div v-if="row.state === 'DELETED'" class="flex justify-end">
+              <Button variant="ghost" size="sm" @click="restoreFile(row.ruleId)">되살리기</Button>
+            </div>
+            <div v-else class="flex justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                :aria-label="`${row.ruleId} 고치기`"
+                @click="openEditor(row.path)"
+              >
+                <PencilIcon aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :aria-label="`${row.ruleId} 삭제`"
+                @click="removeFile(row.path)"
+              >
+                <Trash2Icon aria-hidden="true" />
+              </Button>
+            </div>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  </SectionCard>
+
+  <p v-if="loading && !overview" class="text-muted-foreground">불러오는 중…</p>
+
+  <RuleEditorDialog
+    v-model:open="editorOpen"
+    :file="editingFile"
+    :base-version="editingBaseVersion"
+    :other-ids="otherIds"
+    @save="saveFile"
+  />
+
+  <RulePreviewDialog
+    v-model:open="previewOpen"
+    :preview="preview"
+    :publishing="publishing"
+    :can-publish="draftIsCurrent"
+    @publish="publishConfirmOpen = true"
+  />
+
+  <AlertDialog v-model:open="publishConfirmOpen">
+    <AlertDialogContent class="sm:max-w-[500px]">
+      <AlertDialogHeader>
+        <AlertDialogTitle class="text-lg font-bold">규칙 묶음 발행</AlertDialogTitle>
+        <AlertDialogDescription>
+          {{ preview?.policySetVersion }}으로 발행하고 현재 버전으로 바꿉니다. AI는 바로 새 규칙을
+          받고, 다음 배포 요청부터 Jenkins가 검사 버전 {{ preview?.checkRef }}로 판정합니다. 발행한
+          버전은 고치거나 지울 수 없고, 필요하면 이전 버전으로 되돌립니다.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel :disabled="publishing">취소</AlertDialogCancel>
+        <Button :disabled="publishing" @click="publish">
+          {{ publishing ? '발행 중…' : '발행' }}
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+
+  <AlertDialog
+    :open="rollbackTarget !== null"
+    @update:open="(open: boolean) => !open && (rollbackTarget = null)"
+  >
+    <AlertDialogContent class="sm:max-w-[500px]">
+      <AlertDialogHeader>
+        <AlertDialogTitle class="text-lg font-bold">현재 버전 되돌리기</AlertDialogTitle>
+        <AlertDialogDescription>
+          현재 버전을 {{ rollbackTarget?.policySetVersion }}(검사 버전
+          {{ rollbackTarget?.checkRef }})으로 바꿉니다. 새 버전을 만들지 않고, 지금 버전
+          {{ overview?.currentVersion }}도 지우지 않습니다. 작성 중인 초안은 바탕이 달라져 발행할 수
+          없게 됩니다.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel :disabled="rollingBack">취소</AlertDialogCancel>
+        <Button variant="destructive" :disabled="rollingBack" @click="rollback">
+          {{ rollingBack ? '바꾸는 중…' : '되돌리기' }}
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+
+  <Dialog :open="viewing !== null" @update:open="(open: boolean) => !open && (viewing = null)">
+    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[760px]">
+      <DialogHeader>
+        <DialogTitle class="text-lg font-bold">{{ viewing?.policySetVersion }}</DialogTitle>
+        <DialogDescription>
+          검사 버전 {{ viewing?.checkRef }} · 바탕 {{ viewing?.basedOn ?? 'Git 원본' }}
+        </DialogDescription>
+      </DialogHeader>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>ID</TableHead>
+            <TableHead>제목</TableHead>
+            <TableHead>version</TableHead>
+            <TableHead>배포 검사</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow v-for="rule in viewing?.rules ?? []" :key="rule.ruleId">
+            <TableCell class="font-bold">{{ rule.ruleId }}</TableCell>
+            <TableCell>{{ rule.title }}</TableCell>
+            <TableCell>{{ rule.ruleVersion }}</TableCell>
+            <TableCell>{{ rule.autoChecked ? '자동 검사' : 'AI 안내만' }}</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    </DialogContent>
+  </Dialog>
+</template>

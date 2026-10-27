@@ -2,7 +2,7 @@
 import type { Component } from 'vue'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ActivityIcon, ArchiveIcon, BellIcon } from '@lucide/vue'
+import { ActivityIcon, ArchiveIcon, BellIcon, ScrollTextIcon } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 
@@ -26,6 +26,12 @@ const NAV_ITEMS: NavItem[] = [
     to: '/services/inactive',
     icon: ArchiveIcon,
     routeNames: ['inactive-services'],
+  },
+  {
+    label: '개발 규칙',
+    to: '/rules',
+    icon: ScrollTextIcon,
+    routeNames: ['rules'],
   },
 ]
 
