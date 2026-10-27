@@ -45,7 +45,7 @@
 
 | 클라이언트 | 열기 | 갱신 | 열 수 없을 때 |
 | --- | --- | --- | --- |
-| Claude Desktop Code | Browser pane `preview_start`에 file URL (SKILL.md 4절). 세션에 따라 열리지 않을 수 있음 | 같은 탭에 `navigate` | 파일이 있는지 확인한 뒤 클릭 안내 + `[화면 미리보기](작업 폴더 기준 상대 경로)` 링크, 파일 화면에 열기 |
+| Claude Desktop Code | Browser pane `preview_start`에 file URL (SKILL.md 4절, 검증됨) | 같은 탭에 `navigate` | 클릭 안내 + `[화면 미리보기](file URL)` 링크 |
 | Codex 데스크톱 앱 | Browser 플러그인의 앱 내 브라우저(in-app browser)에서 탭 하나를 열어 file URL로 이동하고, 사용자에게 보이게 한다 | 열어 둔 같은 탭을 다시 불러온다. 탭을 새로 만들지 않는다 | 클릭 안내 + `[화면 미리보기](file URL)` 링크 |
 | Codex CLI / 브라우저 도구가 없는 호스트 | 열지 않는다 | 같은 파일만 갱신한다 | 파일 위치 한 줄과 확인 방법(`response-style.md` 6.2) |
 
