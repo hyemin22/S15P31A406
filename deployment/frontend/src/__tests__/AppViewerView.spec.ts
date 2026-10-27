@@ -175,6 +175,23 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.html()).not.toContain('never-forward-this-token')
   })
 
+  it('좁은 화면에서는 배포된 앱을 제목 없이 주 메뉴처럼 가로로 늘어놓는다', async () => {
+    const { wrapper } = await open()
+    const section = wrapper.get('nav section[aria-label="배포된 앱"]')
+    // md 미만: 위 테두리 대신 좌우 구분선, 세로 스크롤 상자 대신 주 메뉴의 가로 스크롤을 따릅니다.
+    expect(section.classes()).toEqual(expect.arrayContaining(['flex', 'border-x', 'md:block']))
+    expect(section.classes()).toEqual(expect.arrayContaining(['md:border-x-0', 'md:border-t']))
+    expect(section.classes()).not.toContain('border-t')
+    expect(section.get('h2').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
+    const list = section.get('a').element.parentElement!
+    expect(list.className).toContain('md:flex-col')
+    expect(list.className).toContain('md:max-h-80')
+    expect(list.classList).not.toContain('flex-col')
+    const link = section.get('a')
+    expect(link.classes()).toEqual(expect.arrayContaining(['h-11', 'shrink-0', 'md:h-auto']))
+    expect(link.get('span').classes()).toEqual(expect.arrayContaining(['max-w-40', 'truncate']))
+  })
+
   it('사이드바 앱을 누르면 포털 안에서 전환하고 운영 주소를 표시한다', async () => {
     const { wrapper, router } = await open()
     await wrapper.get('nav a[href="/apps/10/view?environment=live"]').trigger('click')
@@ -349,6 +366,13 @@ describe('포털 안의 앱 보기', () => {
     const { wrapper } = await open('/apps/10/view?environment=live')
     expect(wrapper.get('nav').text()).toContain('운영 앱')
     expect(wrapper.get('nav').text()).toContain('다시 불러오기')
+    // 좁은 화면의 가로 메뉴에서도 실패 문구와 다시 불러오기를 한 줄로 둡니다.
+    const failed = wrapper
+      .findAll('nav section div')
+      .find((div) => div.text().includes('다시 불러오기'))!
+    expect(failed.classes()).toEqual(
+      expect.arrayContaining(['flex', 'whitespace-nowrap', 'md:block']),
+    )
     expect(wrapper.find('iframe').exists()).toBe(true)
   })
 })
