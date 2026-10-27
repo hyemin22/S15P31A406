@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
-@McpExcluded("승인자·관리자 전용 API입니다(APR-01~05). 현업자는 부를 수 없고, 본인 요청은 승인할 수 없습니다.")
+@McpExcluded("승인자·관리자 전용 API입니다(APR-01~04). 현업자는 부를 수 없고, 본인 요청은 승인할 수 없습니다.")
 @RestController
 @RequestMapping("/api/v1/approvals")
 class ApprovalController(
@@ -59,13 +59,6 @@ class ApprovalController(
         @PathVariable publishRequestId: Long,
         @Valid @RequestBody(required = false) request: ReviewRequest?,
     ): ApiResponse<ReviewResultResponse> = decide(publishRequestId, ReviewDecision.REQUEST_CHANGES, request)
-
-    /** APR-05 반려 */
-    @PostMapping("/{publishRequestId}/reject")
-    fun reject(
-        @PathVariable publishRequestId: Long,
-        @Valid @RequestBody(required = false) request: ReviewRequest?,
-    ): ApiResponse<ReviewResultResponse> = decide(publishRequestId, ReviewDecision.REJECT, request)
 
     private fun decide(
         publishRequestId: Long,

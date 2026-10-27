@@ -21,7 +21,7 @@ import java.time.OffsetDateTime
 
 /**
  * 공개 요청 심사입니다. 운영 관리는 심사 중 여부를 판단할 때 읽기만 합니다.
- * 앱을 중지할 때 진행 중인 심사를 반려하는 것도 배포 플랫폼에 요청합니다(APR-05와 같은 처리).
+ * 앱을 중지할 때 진행 중인 심사를 취소(`CANCELED`)로 끝내는 것도 배포 플랫폼에 요청합니다. 반려(`REJECTED`)는 지난 기록에만 있습니다.
  */
 @Entity
 @Table(name = "publish_request")

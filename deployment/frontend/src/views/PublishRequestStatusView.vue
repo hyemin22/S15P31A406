@@ -50,7 +50,7 @@ const breadcrumbs = computed(() => [
     : []),
 ])
 
-/** 요청 › 배포 승인 › 공개. 보완 요청·반려·취소는 배포 승인 단계에서 멈춥니다. */
+/** 요청 › 배포 승인 › 공개. 보완 요청·취소(지난 기록의 반려도)는 배포 승인 단계에서 멈춥니다. */
 const steps = computed<Step[]>(() => {
   const request = detail.value
   if (!request) {

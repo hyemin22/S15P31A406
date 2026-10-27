@@ -124,7 +124,7 @@ class ApprovalDataSourceApiTest(
     }
 
     @Test
-    fun `보완 요청이나 반려는 앱의 데이터 소스를 바꾸지 않는다`() {
+    fun `보완 요청은 앱의 데이터 소스를 바꾸지 않는다`() {
         val requestId = insertPublishRequest(projectId, "1.0.0", bucketId)
 
         decide(requestId, "request-changes", """{"reason": "보고서 버킷 쓰기 권한은 허용하기 어렵습니다."}""")
@@ -177,21 +177,35 @@ class ApprovalDataSourceApiTest(
 
     @Test
     fun `처리가 끝난 요청은 상태로 골라 최근에 처리한 순서로 본다`() {
+        // 반려는 없앤 판정이지만(S15P31A406-289) 지난 반려 기록은 목록에 그대로 보입니다.
+        val rejectedId = insertPublishRequest(projectId, "0.9.0")
+        jdbcTemplate.update(
+            """
+            UPDATE publish_request SET status = 'REJECTED', reviewer_id = ?, reviewer_comment = '데이터 범위가 넓습니다',
+                closed_at = now() - interval '2 hours'
+            WHERE publish_request_id = ?
+            """.trimIndent(),
+            reviewerId,
+            rejectedId,
+        )
         val approvedId = insertPublishRequest(projectId, "1.0.0", salesId)
         decide(approvedId, "approve").andExpect { status { isOk() } }
-        val rejectedId = insertPublishRequest(projectId, "1.1.0")
-        decide(rejectedId, "reject", """{"reason": "다시 확인해 주세요"}""").andExpect { status { isOk() } }
+        val changeId = insertPublishRequest(projectId, "1.1.0")
+        decide(changeId, "request-changes", """{"reason": "다시 확인해 주세요"}""").andExpect { status { isOk() } }
         insertPublishRequest(projectId, "1.2.0")
         entityManager.flush()
         jdbcTemplate.update("UPDATE publish_request SET closed_at = now() - interval '1 hour' WHERE publish_request_id = ?", approvedId)
 
         approvals("status" to "APPROVED,CHANGE_REQUIRED,REJECTED").andExpect {
-            jsonPath("$.totalCount") { value(2) }
-            jsonPath("$.data[0].publishRequestId") { value(rejectedId) }
-            jsonPath("$.data[0].status") { value("REJECTED") }
+            jsonPath("$.totalCount") { value(3) }
+            jsonPath("$.data[0].publishRequestId") { value(changeId) }
+            jsonPath("$.data[0].status") { value("CHANGE_REQUIRED") }
             jsonPath("$.data[0].reviewer.name") { value("reviewer") }
             jsonPath("$.data[0].reviewerComment") { value("다시 확인해 주세요") }
             jsonPath("$.data[1].publishRequestId") { value(approvedId) }
+            jsonPath("$.data[2].publishRequestId") { value(rejectedId) }
+            jsonPath("$.data[2].status") { value("REJECTED") }
+            jsonPath("$.data[2].reviewerComment") { value("데이터 범위가 넓습니다") }
         }
     }
 

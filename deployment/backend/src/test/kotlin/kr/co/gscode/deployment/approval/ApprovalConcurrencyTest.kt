@@ -56,11 +56,11 @@ class ApprovalConcurrencyTest(
     }
 
     @Test
-    fun `두 승인자가 동시에 승인과 반려를 하면 하나만 성공한다`() {
+    fun `두 승인자가 동시에 승인과 보완 요청을 하면 하나만 성공한다`() {
         val first = insertMember("first-reviewer", "REVIEWER")
         val second = insertMember("second-reviewer", "REVIEWER")
 
-        val results = sendConcurrently(first to approval("approve"), second to approval("reject"))
+        val results = sendConcurrently(first to approval("approve"), second to approval("request-changes"))
 
         assertEquals(listOf(200, 409), results.map { it.first }.sorted())
         assertEquals("ERR-APR-01", results.single { it.first == 409 }.second)
@@ -70,7 +70,7 @@ class ApprovalConcurrencyTest(
                 String::class.java,
                 publishRequestId,
             )
-        assertEquals(if (results.first().first == 200) "APPROVED" else "REJECTED", status)
+        assertEquals(if (results.first().first == 200) "APPROVED" else "CHANGE_REQUIRED", status)
     }
 
     @Test

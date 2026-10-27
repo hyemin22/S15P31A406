@@ -56,7 +56,7 @@ export interface ProjectDetail {
   developImageName: string | null
   /** 승인 대기 중인 공개 요청. 없으면 null입니다. 요청을 취소(DEP-05)하는 것은 요청자만 할 수 있습니다. */
   pendingPublishRequest: PendingPublishRequest | null
-  /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청 · 반려). 취소한 요청은 넣지 않고, 없으면 null입니다. */
+  /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청, 지난 기록은 반려도). 취소한 요청은 넣지 않고, 없으면 null입니다. */
   latestReview: LatestReview | null
 }
 

@@ -35,7 +35,7 @@ data class ProjectDetailResponse(
     val developImageName: String?,
     /** 승인 대기 중인 공개 배포 요청입니다. 없으면 null입니다. 화면은 이 값으로 「승인 대기」 배지와 심사 회수(DEP-05) 버튼을 정합니다. */
     val pendingPublishRequest: PendingPublishRequest?,
-    /** 승인자가 마지막으로 판정한 공개 배포 요청(승인·보완 요청·반려)입니다. 없으면 null입니다. 화면은 진행 단계의 심사 결과로 보여 줍니다. */
+    /** 승인자가 마지막으로 판정한 공개 배포 요청(승인·보완 요청, 지난 기록은 반려도)입니다. 없으면 null입니다. 화면은 진행 단계의 심사 결과로 보여 줍니다. */
     val latestReview: LatestReview?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,

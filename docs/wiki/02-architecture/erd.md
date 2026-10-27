@@ -153,7 +153,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | --- | --- | --- | --- | --- |
 | `app_id` | BIGINT | ✔ | | 앱 ID (PK, FK → `app`) |
 | `data_source_id` | BIGINT | ✔ | | 데이터 소스 ID (PK, FK → `data_source`) |
-| `granted_at` | TIMESTAMPTZ | | | 운영 데이터 접근 권한 부여일시. 프로젝트 등록 때는 비어 있고, 공개 배포 승인으로 권한을 받으면 기록합니다. 승인하면 앱의 행을 승인된 요청의 데이터 소스와 같게 맞추고(요청에 없는 행은 삭제), 이미 받은 일시는 그대로 둡니다. 승인자는 요청된 데이터 소스를 전부 승인하거나 보완 요청·반려하며, 일부만 승인하지 않습니다. |
+| `granted_at` | TIMESTAMPTZ | | | 운영 데이터 접근 권한 부여일시. 프로젝트 등록 때는 비어 있고, 공개 배포 승인으로 권한을 받으면 기록합니다. 승인하면 앱의 행을 승인된 요청의 데이터 소스와 같게 맞추고(요청에 없는 행은 삭제), 이미 받은 일시는 그대로 둡니다. 승인자는 요청된 데이터 소스를 전부 승인하거나 보완 요청하며, 일부만 승인하지 않습니다. |
 
 ### `publish_request` (공개 요청 심사)
 
@@ -164,7 +164,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `requester_id` | BIGINT | ✔ | | 요청자 ID (FK → `member`) |
 | `image_name` | VARCHAR(255) | ✔ | | 대상 도커 이미지 |
 | `change_log` | TEXT | ✔ | | 버전 설명 |
-| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`인 요청은 하나뿐입니다. 승인·보완 요청·반려·취소로 끝나면 다시 바뀌지 않습니다. |
+| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`인 요청은 하나뿐입니다. 승인·보완 요청·취소로 끝나면 다시 바뀌지 않습니다. `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
 | `reviewer_id` | BIGINT | | | 승인자 ID (FK → `member`) |
 | `reviewer_comment` | TEXT | | | 심사 의견 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청일시 |
