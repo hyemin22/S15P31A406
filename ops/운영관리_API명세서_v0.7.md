@@ -63,7 +63,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자, 승인자 | 9.3.13 | 단계(`stage`)별 조회 |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
 | LC-05 | 연장 화면 조회 | GET | `/api/v1/services/{projectId}/extension` | 담당자, 관리자 | 9.3.4 | 신규. 연장 화면용 |
-| NOTI-01 | 내 알림 목록 | GET | `/api/v1/notifications?unreadOnly=&page=&size=` | 로그인 | 9.4.1 | 팀 명세 그대로. 운영 관리 헤더용 |
+| NOTI-01 | 내 알림 목록 | GET | `/api/v1/notifications?unreadOnly=&page=&size=` | 로그인 | 9.4.1 | 팀 명세 그대로. 운영 관리·배포 포털 헤더용 |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인(자기 알림) | 9.4.1 | 팀 명세 그대로 |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 9.4.1 | 팀 명세 그대로 |
 | NOTI-04 | 테스트 알림 발송 | POST | `/api/v1/admin/notifications/test` | 관리자 | 9.4.1 | 신규. 채널 연동 확인용 |
@@ -376,7 +376,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ## 알림 API
 
-플랫폼 알림(`notification`)을 보고 읽음 처리하는 API와, 관리자가 알림 채널 연동을 확인하는 API입니다(기능 명세 9.4.1). NOTI-01~03은 팀 API 명세 그대로이고, 운영 관리 화면 헤더가 운영 관리 백엔드에서 부릅니다. 같은 DB를 쓰므로 배포 포털이 같은 API를 따로 두어도 결과는 같습니다.
+플랫폼 알림(`notification`)을 보고 읽음 처리하는 API와, 관리자가 알림 채널 연동을 확인하는 API입니다(기능 명세 9.4.1). NOTI-01~03은 팀 API 명세 그대로이고, 운영 관리 화면 헤더가 운영 관리 백엔드에서 부릅니다. 배포 포털 헤더도 같은 API를 부릅니다. 포털 주소의 `/api/v1/notifications`를 Gateway(로컬은 포털 개발 서버 프록시)가 운영 관리 백엔드로 보내므로 API를 따로 두지 않습니다(S15P31A406-266).
 
 ### NOTI-01 내 알림 목록
 

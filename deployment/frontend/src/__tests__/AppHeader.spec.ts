@@ -1,0 +1,240 @@
+// 헤더의 사용자 메뉴와 알림 버튼, 알림 화면(S15P31A406-266). 알림은 운영 관리 백엔드가 응답합니다.
+vi.mock('@/auth/runtime', async () => {
+  const { ref } = await import('vue')
+  const session = {
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    logout: vi.fn<() => Promise<void>>(async () => {}),
+    info: ref<Record<string, unknown> | null>(null),
+    busy: ref(false),
+    error: ref(''),
+  }
+  return { getSession: () => session }
+})
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { getSession } from '@/auth/runtime'
+import type { NotificationItem } from '../api/notification'
+import App from '../App.vue'
+import router from '../router'
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function notification(id: number, overrides: Partial<NotificationItem> = {}): NotificationItem {
+  return {
+    notificationId: id,
+    title: `[장애] 판매량 대시보드 ${id}`,
+    content: '검사 주소 https://sales.gscode.co.kr',
+    url: '/services/3',
+    createdAt: '2026-10-27T09:30:00+09:00',
+    checkedAt: null,
+    ...overrides,
+  }
+}
+
+const wrappers: VueWrapper[] = []
+beforeEach(() => {
+  getSession().info.value = {
+    memberId: '11',
+    name: '홍길동',
+    email: 'developer@example.invalid',
+    roles: ['DEVELOPER'],
+    expiresAt: Date.now() + 900000,
+  }
+})
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+  vi.unstubAllGlobals()
+  vi.mocked(getSession().invalidate).mockClear()
+})
+
+/** 알림 API는 notifications로, 나머지 업무 API는 빈 목록으로 답합니다. */
+function stubFetch(notifications: (url: string, init?: RequestInit) => Response) {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const url = String(input)
+    if (url.startsWith('/api/v1/notifications')) return notifications(url, init)
+    return jsonResponse(200, { data: [], page: 1, totalCount: 0 })
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+async function mountAt(path: string) {
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(App, { global: { plugins: [router] } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+function bell(wrapper: VueWrapper) {
+  return wrapper.find('header a[href="/notifications"]')
+}
+
+describe('헤더', () => {
+  it('GSC 로고와 이름·역할, 내 정보 링크, 로그아웃을 보여 준다', async () => {
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    const wrapper = await mountAt('/apps')
+    const header = wrapper.get('header')
+
+    expect(header.find('svg rect[fill="#005eb8"]').exists()).toBe(true)
+    const account = header.get('a[aria-label="내 정보"]')
+    expect(account.attributes('href')).toBe('/account')
+    expect(account.text()).toContain('홍길동')
+    expect(account.text()).toContain('현업자')
+
+    await header.get('button[aria-label="로그아웃"]').trigger('click')
+    expect(getSession().logout).toHaveBeenCalled()
+  })
+
+  it('읽지 않은 알림 수를 알림 버튼에 표시한다', async () => {
+    const fetch = stubFetch(() =>
+      jsonResponse(200, { data: [notification(1)], page: 1, totalCount: 1, unreadCount: 3 }),
+    )
+    const wrapper = await mountAt('/apps')
+
+    expect(bell(wrapper).attributes('aria-label')).toBe('알림, 읽지 않은 알림 3개')
+    expect(bell(wrapper).text()).toBe('3')
+    const [, init] = fetch.mock.calls.find(([url]) =>
+      String(url).startsWith('/api/v1/notifications'),
+    )!
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-access-token')
+  })
+
+  it('100개가 넘으면 99+로 줄여 표시하고, 없으면 배지를 숨긴다', async () => {
+    let unread = 150
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: unread }))
+    const wrapper = await mountAt('/apps')
+    expect(bell(wrapper).text()).toBe('99+')
+
+    unread = 0
+    await router.push('/settings/ai-connections')
+    await flushPromises()
+    expect(bell(wrapper).attributes('aria-label')).toBe('알림')
+    expect(bell(wrapper).text()).toBe('')
+  })
+
+  it.each([
+    ['운영 관리 백엔드가 없음(503)', () => new Response('no healthy upstream', { status: 503 })],
+    ['다른 서버의 응답', () => jsonResponse(200, { data: { projectId: 1 } })],
+    [
+      '토큰 거절(401)',
+      () => jsonResponse(401, { error: { code: 'ERR-COMMON-02', message: '로그인' } }),
+    ],
+  ])('알림 API가 실패하면(%s) 알림 버튼을 숨기고 로그인은 유지한다', async (_, respond) => {
+    stubFetch(respond)
+    const wrapper = await mountAt('/apps')
+
+    expect(bell(wrapper).exists()).toBe(false)
+    expect(wrapper.find('header a[aria-label="내 정보"]').exists()).toBe(true)
+    expect(getSession().invalidate).not.toHaveBeenCalled()
+  })
+
+  it('알림 서버에 연결하지 못해도 알림 버튼만 숨긴다', async () => {
+    stubFetch(() => {
+      throw new TypeError('network')
+    })
+    const wrapper = await mountAt('/apps')
+
+    expect(bell(wrapper).exists()).toBe(false)
+  })
+})
+
+describe('알림 화면', () => {
+  it('내 알림을 보여 주고, 하나를 누르면 읽음으로 바꾼다', async () => {
+    const items = [notification(1), notification(2, { checkedAt: '2026-10-27T10:00:00+09:00' })]
+    const fetch = stubFetch((url, init) => {
+      if (init?.method === 'PATCH') {
+        items[0] = { ...items[0]!, checkedAt: '2026-10-27T11:00:00+09:00' }
+        return new Response(null, { status: 204 })
+      }
+      const unreadCount = items.filter((item) => item.checkedAt === null).length
+      return jsonResponse(200, { data: items, page: 1, totalCount: 2, unreadCount })
+    })
+    const wrapper = await mountAt('/notifications')
+
+    expect(document.title).toBe('알림 | GSCode 배포 포털')
+    expect(wrapper.text()).toContain('읽지 않은 알림 1개')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('안 읽음')
+    expect(rows[0]!.text()).toContain('10.27 09:30')
+
+    await rows[0]!.get('button').trigger('click')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/notifications/1/read',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+    // 운영 관리 경로(/services/3)는 포털 화면이 아니므로 이동하지 않습니다.
+    expect(router.currentRoute.value.name).toBe('notifications')
+    expect(wrapper.text()).toContain('읽지 않은 알림 0개')
+    expect(bell(wrapper).attributes('aria-label')).toBe('알림')
+  })
+
+  it('포털 화면을 가리키는 알림은 누르면 그 화면으로 간다', async () => {
+    stubFetch((url, init) =>
+      init?.method === 'PATCH'
+        ? new Response(null, { status: 204 })
+        : jsonResponse(200, {
+            data: [notification(5, { url: '/apps' })],
+            page: 1,
+            totalCount: 1,
+            unreadCount: 1,
+          }),
+    )
+    const wrapper = await mountAt('/notifications')
+
+    await wrapper.get('tbody tr button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/apps')
+  })
+
+  it('모두 읽음을 누르면 전체 읽음 API를 부른다', async () => {
+    const fetch = stubFetch((url, init) =>
+      init?.method === 'PATCH'
+        ? new Response(null, { status: 204 })
+        : jsonResponse(200, { data: [notification(1)], page: 1, totalCount: 1, unreadCount: 1 }),
+    )
+    const wrapper = await mountAt('/notifications')
+
+    const button = wrapper.findAll('button').find((each) => each.text() === '모두 읽음')!
+    await button.trigger('click')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/notifications/read-all',
+      expect.objectContaining({ method: 'PATCH' }),
+    )
+  })
+
+  it('읽지 않음 필터는 unreadOnly=true로 다시 부른다', async () => {
+    const fetch = stubFetch(() =>
+      jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }),
+    )
+    const wrapper = await mountAt('/notifications')
+
+    const filter = wrapper.findAll('button').find((each) => each.text() === '읽지 않음')!
+    await filter.trigger('click')
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/notifications?unreadOnly=true&page=1&size=20',
+      expect.anything(),
+    )
+    expect(wrapper.text()).toContain('읽지 않은 알림이 없습니다.')
+  })
+
+  it('알림을 불러오지 못하면 안내를 보여 준다', async () => {
+    stubFetch(() => new Response(null, { status: 503 }))
+    const wrapper = await mountAt('/notifications')
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('알림을 불러오지 못했습니다')
+  })
+})

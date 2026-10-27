@@ -485,7 +485,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 비활성 알림)을 조회한다. |
+| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 비활성 알림)을 조회한다. NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
 | RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |

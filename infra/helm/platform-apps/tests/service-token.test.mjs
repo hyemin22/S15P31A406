@@ -52,3 +52,9 @@ test('Secret 버전과 환경별 SSM prefix를 바꿔도 두 백엔드의 참조
     assert.deepEqual(tokenReference(resource(yaml, 'Deployment', name)), ['ops-token-v2', 'token'])
   }
 })
+
+test('포털 주소의 내 알림 경로만 운영 관리 백엔드로 보낸다', () => {
+  const portal = resource(render(), 'HTTPRoute', 'portal')
+  assert.match(portal, /value: "\/api\/v1\/notifications"\}\}\]\n\s+backendRefs: \[\{name: ops-backend, port: 8080\}\]/)
+  assert.match(portal, /value: "\/api"\}\}\]\n\s+backendRefs: \[\{name: deployment-backend, port: 8080\}\]/)
+})

@@ -113,7 +113,11 @@ describe('AppLayout 주 메뉴', () => {
     let respond: (response: Response) => void = () => {}
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>(() => new Promise((resolve) => (respond = resolve))),
+      vi.fn<typeof fetch>((input) =>
+        String(input).startsWith('/api/v1/notifications')
+          ? Promise.resolve(new Response(null, { status: 503 }))
+          : new Promise((resolve) => (respond = resolve)),
+      ),
     )
     const wrapper = await mountAt('/apps/3')
     expect(currentMenus(wrapper)).toEqual([])
