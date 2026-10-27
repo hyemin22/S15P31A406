@@ -75,14 +75,23 @@ watch(
 </script>
 
 <template>
-  <section aria-label="배포된 앱" class="min-w-0 shrink-0 border-t pt-2 md:mt-3">
-    <h2 class="px-3 pt-2 pb-1 text-xs leading-[18px] font-medium text-muted-foreground">
+  <!-- md 미만에서는 주 메뉴가 가로 한 줄이므로 제목을 숨기고 앱을 메뉴 항목처럼 가로로 늘어놓습니다. -->
+  <section
+    aria-label="배포된 앱"
+    class="flex min-w-0 shrink-0 items-center gap-0.5 border-x px-1 md:mt-3 md:block md:border-x-0 md:border-t md:px-0 md:pt-2"
+  >
+    <h2
+      class="hidden px-3 pt-2 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
+    >
       배포된 앱
     </h2>
-    <p v-if="loading && !apps.length" class="px-3 py-2 text-caption text-muted-foreground">
+    <p
+      v-if="loading && !apps.length"
+      class="px-3 py-2 text-caption whitespace-nowrap text-muted-foreground md:whitespace-normal"
+    >
       앱을 불러오는 중…
     </p>
-    <div class="flex max-h-80 flex-col gap-0.5 overflow-y-auto">
+    <div class="flex gap-0.5 md:max-h-80 md:flex-col md:overflow-y-auto">
       <RouterLink
         v-for="app in apps"
         :key="app.projectId"
@@ -90,7 +99,7 @@ watch(
         :aria-current="activeId === app.projectId ? 'page' : undefined"
         :class="
           cn(
-            'flex min-h-10 min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-caption hover:bg-sidebar-accent',
+            'flex h-11 min-h-10 min-w-0 shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-caption whitespace-nowrap hover:bg-sidebar-accent md:h-auto md:shrink md:whitespace-normal',
             activeId === app.projectId
               ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
               : 'text-sidebar-foreground',
@@ -98,7 +107,9 @@ watch(
         "
       >
         <LayoutDashboardIcon class="size-4 shrink-0" aria-hidden="true" />
-        <span class="min-w-0 flex-1 truncate" :title="app.name">{{ app.name }}</span>
+        <span class="max-w-40 min-w-0 flex-1 truncate md:max-w-none" :title="app.name">{{
+          app.name
+        }}</span>
         <span
           v-if="app.environment === 'preview'"
           class="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-[11px] text-warning-soft-foreground"
@@ -108,11 +119,14 @@ watch(
     </div>
     <p
       v-if="!loading && !failed && !apps.length"
-      class="px-3 py-2 text-caption text-muted-foreground"
+      class="px-3 py-2 text-caption whitespace-nowrap text-muted-foreground md:whitespace-normal"
     >
       배포된 앱이 없습니다.
     </p>
-    <div v-if="failed" class="px-3 py-2 text-caption text-muted-foreground">
+    <div
+      v-if="failed"
+      class="flex items-center gap-2 px-3 py-2 text-caption whitespace-nowrap text-muted-foreground md:block md:whitespace-normal"
+    >
       <p>일부 앱 목록을 불러오지 못했어요.</p>
       <Button variant="link" size="sm" class="h-auto px-0" @click="load(true)"
         >다시 불러오기</Button
