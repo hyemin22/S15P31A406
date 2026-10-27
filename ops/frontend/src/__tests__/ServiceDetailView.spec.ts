@@ -475,7 +475,7 @@ describe('ServiceDetailView 활용도 탭', () => {
     return wrapper.findAll('button').find((button) => button.text() === text)
   }
 
-  it('활용도 탭을 열면 그때 전체 30일 활용도를 불러와 사용자 수·마지막 접속·일별 막대를 보여준다', async () => {
+  it('활용도 탭을 열면 그때 전체 30일 활용도를 불러와 사용자 수·평균·가장 많은 날·마지막 접속·일별 막대를 보여준다', async () => {
     const wrapper = await mountView()
     expect(getServiceUsage).not.toHaveBeenCalled()
 
@@ -484,9 +484,63 @@ describe('ServiceDetailView 활용도 탭', () => {
     expect(getServiceUsage).toHaveBeenCalledWith(12, '30d', null)
     expect(wrapper.text()).toContain('133명')
     expect(wrapper.text()).toContain('10.18 18:03')
-    expect(wrapper.text()).toContain('최대 61명')
-    expect(wrapper.findAll('rect')).toHaveLength(3)
-    expect(wrapper.find('rect title').text()).toBe('10.16 12명')
+    // (12 + 0 + 61) ÷ 3일
+    expect(wrapper.text()).toContain('24.3명')
+    expect(wrapper.text()).toContain('10.18 · 61명')
+    expect(wrapper.text()).toContain('평균 24.3명')
+    // 가장 큰 값 61명을 덮는 눈금: 0·50·100명
+    expect(wrapper.text()).toContain('50명')
+    expect(wrapper.text()).toContain('100명')
+    const days = wrapper.findAll('[data-usage-day]')
+    expect(days).toHaveLength(3)
+    expect(days[0]?.find('title').text()).toBe('10.16(금) 12명')
+  })
+
+  it('막대가 7개 이하면 매일 날짜·요일과 막대 위 숫자를 적고, 0명인 날도 바닥에 표시한다', async () => {
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '활용도')
+
+    // 좁은 화면에서도 겹치지 않게 날짜 아래 줄에 요일을 적습니다.
+    const ticks = Array.from(wrapper.find('[data-usage-ticks]').element.children).map((tick) =>
+      Array.from(tick.children).map((line) => line.textContent),
+    )
+    expect(ticks).toEqual([
+      ['10.16', '(금)'],
+      ['10.17', '(토)'],
+      ['10.18', '(일)'],
+    ])
+    expect(wrapper.text()).toContain('12명')
+    expect(wrapper.text()).toContain('0명')
+    // 막대마다 보이는 막대와 마우스를 올리는 칸이 하나씩 있고, 0명인 날도 막대(회색 줄)를 그립니다.
+    expect(wrapper.findAll('rect')).toHaveLength(6)
+  })
+
+  it('막대가 많으면 월요일마다 날짜를 적고, 마우스를 올린 날의 인원을 툴팁으로 보여준다', async () => {
+    // 09.28(월)부터 30일
+    const days = Array.from({ length: 30 }, (_, index) => {
+      const date = new Date(2026, 8, 28 + index)
+      const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+      return { date: iso, userCount: index % 7 }
+    })
+    vi.mocked(getServiceUsage).mockResolvedValue({ ...USAGE, days })
+    const wrapper = await mountView()
+
+    await openTab(wrapper, '활용도')
+
+    const ticks = Array.from(wrapper.find('[data-usage-ticks]').element.children)
+    expect(ticks.map((tick) => tick.textContent?.trim())).toEqual([
+      '09.28',
+      '10.05',
+      '10.12',
+      '10.19',
+      '10.26',
+    ])
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+
+    await wrapper.findAll('[data-usage-day]')[2]?.trigger('mouseenter')
+
+    expect(wrapper.find('[role="tooltip"]').text()).toBe('09.30(수) 2명')
   })
 
   it('환경과 기간을 바꾸면 그 조건으로 다시 불러온다', async () => {
@@ -515,7 +569,7 @@ describe('ServiceDetailView 활용도 탭', () => {
 
     expect(wrapper.text()).toContain('이 기간에 접속이 없습니다.')
     expect(wrapper.text()).toContain('접속 없음')
-    expect(wrapper.findAll('rect')).toHaveLength(0)
+    expect(wrapper.findAll('[data-usage-day]')).toHaveLength(0)
   })
 
   it('현업자면(403) 관리자·승인자만 볼 수 있다고 안내한다', async () => {
