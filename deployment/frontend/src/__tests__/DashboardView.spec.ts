@@ -132,7 +132,19 @@ describe('DashboardView', () => {
     expect(category!.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'h-[26px]']))
     expect(name!.text()).toBe('확인 중 앱')
     expect(name!.attributes('href')).toBe('/apps/3')
-    expect(row(wrapper, '운영 앱').find('a[href="/projects/5/dev-deploy"]').text()).toBe('업데이트')
+  })
+
+  it('행에 다시 배포 · 업데이트 버튼을 두지 않는다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    expect(wrapper.find('a[href$="/dev-deploy"]').exists()).toBe(false)
+    for (const name of ['확인 중 앱', '운영 앱']) {
+      const labels = row(wrapper, name)
+        .findAll('a, button')
+        .map((el) => el.text())
+      expect(labels).not.toContain('업데이트')
+      expect(labels).not.toContain('다시 배포')
+    }
   })
 
   it('행에 서비스 주소를 글자로 보여 주지 않는다', async () => {
