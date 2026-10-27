@@ -1,0 +1,23 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Prometheus({{ monitoring_prometheus_port }})·Loki({{ monitoring_loki_port }}) 포트를 허용한 주소에서만 받습니다.
+# Docker가 게시한 포트는 iptables를 직접 고쳐 ufw를 거치지 않으므로, Docker가 남겨 두는 DOCKER-USER 체인에서 거릅니다.
+# DNAT 뒤라 목적지 포트가 컨테이너 포트로 바뀌므로 conntrack의 원래 포트로 맞춥니다.
+set -eu
+
+CHAIN=GSCODE-MONITORING
+
+iptables -N "$CHAIN" 2>/dev/null || iptables -F "$CHAIN"
+{% for cidr in monitoring_allowed_cidrs %}
+iptables -A "$CHAIN" -s {{ cidr }} -j RETURN
+{% endfor %}
+iptables -A "$CHAIN" -j DROP
+
+# 이전 실행에서 넣은 연결(포트·인터페이스가 달라졌을 수 있음)을 지우고 다시 넣습니다.
+iptables -S DOCKER-USER | grep -- "-j $CHAIN" | sed 's/^-A /-D /' | while read -r rule; do
+  # shellcheck disable=SC2086
+  iptables $rule
+done
+{% for port in [monitoring_prometheus_port, monitoring_loki_port] %}
+iptables -I DOCKER-USER -i {{ monitoring_public_interface }} -p tcp -m conntrack --ctorigdstport {{ port }} --ctdir ORIGINAL -j "$CHAIN"
+{% endfor %}

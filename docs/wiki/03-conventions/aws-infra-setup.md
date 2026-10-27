@@ -8,7 +8,7 @@
 | --- | --- |
 | [infra/terraform](../../../infra/terraform/README.md) | AWS 계정 자원, 출력값, RDS 접속, 비용 |
 | [infra/k8s](../../../infra/k8s/README.md) | EKS 배포 경로 설치, 확인 |
-| [infra/ansible](../../../infra/ansible/README.md), [infra/jenkins](../../../infra/jenkins/README.md) | SSAFY EC2의 Jenkins |
+| [infra/ansible](../../../infra/ansible/README.md), [infra/jenkins](../../../infra/jenkins/README.md) | SSAFY EC2의 Jenkins, Prometheus·Loki |
 | [ADR 0003](../02-architecture/adr/0003-terraform-iac.md), [0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md), [0015](../02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md), [0016](../02-architecture/adr/0016-app-host-authentication-envoy.md) | Terraform, GitOps 배포, Gateway, 앱 주소 결정 |
 
 > **공유 인프라를 바꾸는 명령(`terraform apply`, `bootstrap.sh --yes`, `ansible-playbook`)은 팀원 확인을 받은 뒤 실행합니다**(AGENTS.md 보안 규칙). 이 매뉴얼의 단계마다 먼저 바뀔 내용을 보는 명령(`plan`, `--check`, `--yes` 없는 실행)이 있습니다.
@@ -456,14 +456,15 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 ## 14. IP 접근 제한
 
-관리용 입구 두 곳은 정해 둔 IP에서만 받습니다. 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins 화면을 열려면 그 사람의 공인 IP를 아래 두 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
+관리용 입구 세 곳은 정해 둔 IP에서만 받습니다. 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins·Prometheus 화면을 열려면 그 사람의 공인 IP를 아래 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
 
-허용 목록에는 팀원 개인 IP가 들어가므로 저장소에 올리지 않습니다. 두 목록 모두 Git에서 제외한 파일(`terraform.tfvars`, `hosts.yml`)에만 있고, 지금 적용된 값은 아래 「현재 목록 보기」 명령으로 확인합니다.
+허용 목록에는 팀원 개인 IP가 들어가므로 저장소에 올리지 않습니다. 세 목록 모두 Git에서 제외한 파일(`terraform.tfvars`, `hosts.yml`)에만 있고, 지금 적용된 값은 아래 「현재 목록 보기」 명령으로 확인합니다.
 
 | 무엇을 | 왜 제한하나 | 누가 접근하나 | 설정 위치 | 반영 |
 | --- | --- | --- | --- | --- |
 | **EKS API 서버** (공개 엔드포인트) | 클러스터 전체를 바꿀 수 있는 관리 API입니다. IAM 인증이 있어도 인터넷 전체에 열어 둘 이유가 없습니다 | 인프라 담당·팀원의 `kubectl`, Lens, Helm, `bootstrap.sh`(7단계), Terraform의 Kubernetes 접근 | Terraform `cluster_endpoint_public_access_cidrs` (`infra/terraform/platform/terraform.tfvars`) | `terraform plan` → `apply` |
 | **Jenkins** (SSAFY EC2 8090 포트) | 빌드를 실행하고 ECR·S3 키를 가진 서버입니다. 익명 요청은 막혀 있지만(403) 로그인 화면까지 인터넷에 둘 필요가 없습니다 | 배포 플랫폼(EKS 파드가 **NAT 공인 IP**로 Jenkins API 호출), Jenkins 화면을 보는 팀원 | Ansible `jenkins_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook jenkins.yml` |
+| **Prometheus·Loki** (SSAFY EC2 9090·3100 포트, HTTPS) | 운영 지표와 앱 로그가 모입니다. 기본 인증이 있지만 로그인 화면·API를 인터넷 전체에 둘 필요가 없습니다 | 운영 관리 백엔드(조회)와 EKS 로그 수집기(전송)가 **NAT 공인 IP**로 호출, Prometheus 화면을 보는 팀원 | Ansible `monitoring_allowed_cidrs` (`infra/ansible/inventory/hosts.yml`) | `ansible-playbook monitoring.yml` |
 
 ### EKS API에 IP 더하기
 
@@ -497,6 +498,21 @@ ansible-playbook jenkins.yml --ask-vault-pass                     # 팀원 확�
 - **EKS NAT 공인 IP(`terraform output nat_public_ips`)는 빼지 않습니다.** 빠지면 배포 플랫폼이 Jenkins에 빌드를 요청하지 못합니다. NAT Gateway를 다시 만들면(VPC 재생성, `destroy` 뒤 재설치) IP가 바뀌므로 이 목록도 고칩니다.
 - 막히는 원리와 서버에 생기는 파일은 [Ansible README](../../../infra/ansible/README.md#jenkins-포트-접근-제한)에 있습니다. EC2의 ufw는 22번만 열려 있지만, Docker가 연 포트는 ufw를 거치지 않으므로 이 목록이 실제로 막는 곳입니다.
 
+### Prometheus·Loki에 IP 더하기
+
+Jenkins와 같은 `hosts.yml`의 `monitoring_allowed_cidrs`를 고칩니다. 목록이 Jenkins와 따로라서, Jenkins에 IP를 더해도 여기는 열리지 않습니다.
+
+```sh
+sudo iptables -S GSCODE-MONITORING                                # (EC2에서) 현재 목록 보기
+cd ~/gscode-infra/infra/ansible
+nano inventory/hosts.yml                                          # monitoring_allowed_cidrs에 "<새 팀원 IP>/32" 추가
+ansible-playbook monitoring.yml --check --diff --ask-vault-pass   # 접근 제한 스크립트만 바뀌는지 확인
+ansible-playbook monitoring.yml --ask-vault-pass                  # 팀원 확인 뒤. Prometheus·Loki는 다시 시작하지 않습니다
+```
+
+- **EKS NAT 공인 IP는 빼지 않습니다.** 빠지면 운영 관리가 지표·오류를 조회하지 못하고, 로그 수집기가 로그를 보내지 못합니다.
+- 브라우저로 `https://<tls_domain>:9090`에 들어가면 기본 인증 창이 뜹니다. 조회 계정(`gscode-ops`)으로 로그인합니다. 계정과 서버 구성은 [Ansible README](../../../infra/ansible/README.md#prometheusloki)에 있습니다.
+
 ### 제한하지 않는 곳
 
 | 무엇 | 이유 |
@@ -505,3 +521,4 @@ ansible-playbook jenkins.yml --ask-vault-pass                     # 팀원 확�
 | RDS | 공인 IP가 없고(`publicly_accessible = false`) 인터넷 경로가 없는 database 서브넷에 있으며, EKS 노드 보안 그룹의 5432만 받습니다. IP를 더해 여는 방식이 아니라, 클러스터 안의 파드를 거쳐 접속합니다 |
 | 정적 앱 S3 버킷 | 퍼블릭 접근을 막고, 버킷 정책으로 VPC 엔드포인트를 거친 읽기만 허용합니다. Jenkins는 IAM 키로 올립니다 |
 | SSAFY EC2 SSH(22) | SSAFY가 지급한 서버의 기본 설정(ufw 22 허용)을 그대로 씁니다. 키 파일로만 접속합니다 |
+| SSAFY EC2 HTTP(80) | Let's Encrypt가 도메인 소유를 확인하는 곳이라 IP를 정할 수 없습니다. 평소에는 ufw로 닫혀 있고, certbot이 인증서를 받거나 갱신하는 동안만 열립니다 |

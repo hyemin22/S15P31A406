@@ -1,0 +1,8 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# certbot deploy-hook: 인증서가 갱신되면 HTTPS를 맡은 Nginx 컨테이너가 새 인증서를 읽게 합니다.
+# 대상은 라벨 kr.co.gscode.tls-reload=true가 붙은 컨테이너입니다. 연결은 끊지 않습니다.
+set -eu
+for container in $(docker ps -q --filter label=kr.co.gscode.tls-reload=true); do
+  docker exec "$container" nginx -s reload
+done
