@@ -29,6 +29,8 @@ jenkins:
               - "Overall/Read"
               - "Job/Read"
               - "Job/Build"
+              # 확인용 배포 취소(DEP-16): 대기열 항목을 지우고 실행 중인 빌드를 멈춥니다. Job 설정은 바꿀 수 없습니다.
+              - "Job/Cancel"
   globalNodeProperties:
     - envVars:
         env:

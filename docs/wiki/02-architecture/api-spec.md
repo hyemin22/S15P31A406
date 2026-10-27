@@ -85,7 +85,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03, OPS-06 |
 | 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01 |
 | 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, RAG-03 |
-| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02 |
+| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-04 |
 
 - **단건 응답**: `data`에 객체를 담습니다.
 
@@ -190,9 +190,9 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - `sort`는 `NAME`(기본, 이름순)과 `LATEST`(최근에 만든 순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
 - PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt", "lastPublishedAt", "thumbnailUrl" }`입니다. `thumbnailUrl`은 썸네일 이미지 주소(PROJ-12, 없으면 `null`, S15P31A406-261)입니다. `lastPublishedAt`은 운영에 공개된 가장 최근 버전의 날짜로, 그 앱의 승인(`APPROVED`)된 공개 요청 가운데 가장 늦은 심사 결정 일시(`closedAt`)입니다. 승인된 적이 없으면 `null`이고, 앱 스토어 「상세」 창이 마지막 공개 일자로 보여 줍니다(S15P31A406-277). PROJ-07 항목도 같습니다.
 - **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
-- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
+- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "latestDevDeployment", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`), `latestDevDeployment`는 최근 확인용 배포의 `{ "deploymentId", "status" }`(요청한 적이 없으면 `null`, [확인용 배포 상태](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290))입니다.
 - `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
-- 최근 개발 배포 결과는 DB에 없고 Jenkins에서 읽어야 해서 PROJ-08에 넣지 않았습니다. 배포 결과는 DEP-06에서 봅니다.
+- 최근 확인용 배포는 상태와 배포 ID만 DB에 둔 요약을 그대로 줍니다(Jenkins를 부르지 않음, [ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)). 단계별 결과는 그 배포 ID로 DEP-06에서 봅니다.
 
 #### 앱 썸네일 구현 계약 (S15P31A406-261)
 
@@ -217,7 +217,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태, 서비스 주소, 마지막 공개 일시)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`·`REJECTED` 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`·`REJECTED` 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). 최근 확인용 배포(`latestDevDeployment`: `{ "deploymentId", "status" }`, 요청한 적이 없으면 `null`)로 확인용 배포 칸의 진행 표시를 그리고, 빌드 중·반영 중이면 다시 읽는다([확인용 배포 상태](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 이름은 도메인) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `update_project` | 이름·설명을 수정하고 PROJ-02와 같은 본문으로 응답한다. body: `name`(필수, 100자 이하), `description`(선택, 2000자 이하, 비우면 지움). 이름이 폐기되지 않은 다른 프로젝트와 겹치면 ERR-PROJ-02(409). 도메인은 서비스 주소라 바꿀 수 없고, 사용 데이터는 공개 요청(DEP-02)마다 고른다. |
@@ -333,7 +333,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 | ID | 가리키는 것 | 모양 | 원본 | 쓰는 API |
 | --- | --- | --- | --- | --- |
-| `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10 |
+| `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 앱마다 최근 한 건은 DB `app.develop_deployment_id`([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10, DEP-16, PROJ-02·PROJ-08의 `latestDevDeployment` |
 | `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, APR-01~05 |
 
 - 공개 배포는 승인 시점에 개발 pod를 승격할 뿐 따로 배포를 실행하지 않으므로([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)) `deploymentId`가 없습니다.
@@ -343,13 +343,39 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 #### 배포 요청 구현 계약 (S15P31A406-45)
 
 - 두 API 모두 소유자만 요청할 수 있고, 끝까지 기다리지 않으므로 202 Accepted로 응답합니다. 공개 심사 규칙은 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)을 따릅니다.
-- **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08입니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다.
+- **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08입니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다. 요청을 받으면 앱의 최근 확인용 배포를 이 배포 ID와 `BUILDING`으로 기록합니다(PROJ-02·PROJ-08의 `latestDevDeployment`). Jenkins 실행 요청이 실패하면 기록하지 않습니다.
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같으면 바뀐 것이 없으므로 ERR-DEP-10입니다(승인 직후 다시 확인용 배포를 하지 않은 경우).
   - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
   - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~05)에 그대로 씁니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
+
+#### 확인용 배포 상태·취소·빌드 로그 구현 계약 (S15P31A406-290)
+
+배포 포털이 확인용 배포의 진행 상태를 보여 주도록, 앱마다 최근 확인용 배포 한 건의 상태와 배포 ID를 DB(`app.develop_deploy_status`, `app.develop_deployment_id`)에 둡니다([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md), [DB 변경 0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md)). 배포 이력의 원본은 그대로 Jenkins 빌드 기록입니다.
+
+- **상태**(`latestDevDeployment.status`): `BUILDING`(요청 접수, 빌드 중) → 빌드 실패면 `FAILED`, 중단되면 `CANCELED` / 빌드 성공이면 배포 정의를 커밋하고 `DEPLOYING`(확인용 주소에 반영 중) → Argo CD 반영이 끝나면 `SUCCEEDED`, release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않으면 `FAILED`. 이름은 DEP-06의 배포 상태와 맞춥니다.
+- **화면은 DB만 읽습니다.** PROJ-02·PROJ-08은 Jenkins·Argo CD를 부르지 않습니다. 결과를 알리는 쪽이 상태를 바꿉니다. Jenkins 웹훅(HOOK-01)이 빌드 결과를, Argo CD 웹훅(HOOK-04)이 반영 결과를, 배포 취소(DEP-16)가 취소와 웹훅 누락 바로잡기를 맡습니다. 화면은 빌드 중·반영 중인 동안만 몇 초 간격(3초부터 1.5배씩 늘려 최대 15초)으로 다시 읽고, 화면을 떠나면 멈춥니다.
+- **중복·순서**: 앱 행을 잠그고, 최근 배포 ID가 같고 아직 진행 중일 때만 상태를 바꿉니다. 앞선 배포의 웹훅, 끝난 배포에 늦게 온 알림, 같은 알림의 재전송은 상태를 바꾸지 않습니다. 반영 중에서 빌드 중으로 되돌리지 않습니다.
+- **반영 알림을 받지 않는 경우**: Argo CD 연동(`ARGOCD_BASE_URL`, `ARGOCD_TOKEN`)이나 웹훅 토큰(`ARGOCD_WEBHOOK_TOKEN`)이 없는 환경, 배포 정의를 커밋하지 않은 성공 빌드(배포 정의 저장소 설정 없음, digest 없는 산출물, 공개 심사 중에 끝난 빌드)는 빌드가 성공하면 바로 `SUCCEEDED`입니다(DEP-06의 개발 배포 단계 `NOT_RUN`과 같은 기준).
+- **취소한 배포**: 최근 배포가 `CANCELED`이면, 멈추기 직전에 빌드가 성공해 웹훅이 와도 이미지를 기록하거나 배포하지 않습니다.
+- **DEP-10 빌드 로그**: 응답은 `{ "data": { "deploymentId", "buildNumber", "log", "truncated" } }`입니다.
+  - 앱 Job 빌드의 Jenkins `consoleText`를 읽되 뒷부분 512KiB만 남깁니다(`truncated: true`, 잘린 첫 줄은 버림). 앱 Job이 빌드를 시작하기 전에 끝났으면 입구 Job 빌드의 로그를 줍니다(`buildNumber: null`). 진행 중이면 그때까지의 로그입니다.
+  - 비밀값은 Jenkins가 가린 값(자격 증명 바인딩) 위에, 사용자 코드가 출력했을 수 있는 흔한 형식(GitLab·GitHub·Slack 토큰, AWS 액세스 키 ID, JWT, PEM 개인키, `Authorization` 헤더, 주소 안의 비밀번호, `PASSWORD=`·`token:`처럼 이름 뒤에 붙은 값)을 `****`로 한 번 더 가립니다.
+  - 담당 현업자와 관리자만 봅니다(그 밖은 ERR-COMMON-03). 형식이 틀리거나 Jenkins에 빌드가 없는(대기열에만 있음, 보관 기간 90일 지남) 배포 ID는 ERR-DEP-01입니다.
+  - MCP 도구 `get_build_logs`는 응답 상한(약 9KB)을 넘으면 `log`의 앞부분부터 잘라, 실패 원인이 있는 끝부분을 남깁니다. 실시간 로그(스트리밍·주기적 조회)는 주지 않습니다.
+- **DEP-16 확인용 배포 취소**(사용자 요청으로 추가): 담당 현업자와 관리자가 합니다(그 밖은 ERR-COMMON-03). 앱 행을 잠그고 그 배포의 실제 상태를 한 번 확인합니다.
+  - Jenkins에서 대기 중이거나 빌드 중이면 입구 Job 빌드·대기열 항목·앱 Job 빌드를 멈추고 `CANCELED`로 둡니다.
+  - 이미 끝났으면 멈추지 않습니다. 최근 배포가 `BUILDING`으로 남아 있으면(웹훅을 놓침) Jenkins 결과로 바로잡고, 성공한 빌드는 웹훅처럼 이미지를 기록하고 배포 정의를 커밋합니다.
+  - 최근 배포가 `DEPLOYING`이면 배포 정의를 이미 커밋했으므로 멈추지 않습니다. Argo CD 반영 결과를 한 번 확인해 끝났으면 결과로 바꿔 돌려주고, 아직 반영 중이면 ERR-DEP-12입니다.
+  - 응답은 200 `{ "data": { "deploymentId", "status" } }`이고 `status`는 위 상태 값입니다(최근 배포가 아닌 배포는 Jenkins 결과를 그대로 옮김). 없는 배포는 ERR-DEP-01입니다.
+  - Jenkins 플랫폼 계정에 `Job/Cancel` 권한이 필요합니다([infra/jenkins 계정과 권한](../../../infra/jenkins/README.md#계정과-권한)).
+- **HOOK-04 Argo CD 웹훅**: Argo CD Notifications가 `gscode-apps` 프로젝트 Application이 지금 커밋으로 Synced·Healthy가 되거나 Degraded가 될 때 리비전마다 한 번씩 보냅니다(`infra/k8s/eks/argocd-values.yaml`, 로컬 `infra/k8s/local/argocd-values.yaml`).
+  - 본문은 `{ "application", "project", "revision", "syncStatus", "healthStatus" }`이고 `application`만 필수입니다(빠지면 ERR-COMMON-01).
+  - 플랫폼은 Application 이름(`<도메인>-<프로젝트 ID>-r<해시>`, `<도메인>-<프로젝트 ID>-routing`)으로 앱을 찾아, 최근 배포가 `DEPLOYING`이고 그 배포의 release·주소 Application일 때만 DEP-06과 같은 판정을 Argo CD API로 한 번 실행합니다. 본문의 상태는 로그에만 남깁니다. 그 밖의 알림(플랫폼 Application, 다른 배포)은 204로 받고 넘깁니다.
+  - `X-GSCode-Webhook-Token` 헤더로 인증하되 Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 씁니다(ERR-HOOK-01).
+- **웹훅이 오지 않으면** 상태가 진행 중으로 남습니다. 빌드 중이면 포털의 [취소](DEP-16)가 실제 결과를 확인하고, 반영 중이면 MCP `cancel_dev_deploy`가 반영 결과를 한 번 확인합니다. 다시 배포하면 새 배포로 바뀝니다.
 
 #### 실패 사유 조회 (DEP-09, S15P31A406-169)
 
@@ -428,12 +454,13 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 앱 단계가 모두 성공했는데 빌드가 실패하면 플랫폼 쪽 실패로 보고 `platformFailure: true`, `failedStage: "Platform"`을 준다([플랫폼 쪽 실패 구분](#플랫폼-쪽-실패-구분-dep-06dep-09-s15p31a406-243)). 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
 | DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. 플랫폼 쪽 실패(`platformFailure: true`)면 코드 수정 대신 다시 요청하고 계속되면 플랫폼 관리자에게 문의하도록 안내한다. |
-| DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins에서 읽어 반환한다. 단계별로 나누지 않고, 크기에 상한을 둔다(넘으면 뒷부분만). 진행 중인 로그를 실시간으로 보내지 않는다. |
+| DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins `consoleText`에서 읽어 `{ "deploymentId", "buildNumber", "log", "truncated" }`로 반환한다. 단계별로 나누지 않고, 뒷부분 512KiB만 준다(`truncated`). 흔한 형식의 비밀값을 한 번 더 가린다. 포털은 확인용 배포가 실패하면 [오류] 버튼으로 이 로그를 창에 보여 준다. 진행 중인 로그를 실시간으로 보내지 않는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
 | DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 롤백 대상 선택에 쓴다. 공개 배포 요청은 지금 개발 환경의 이미지만 받으므로 버전을 고르지 않는다. |
 | DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | | 운영 중인 서비스를 최근 5개 정상 버전 중 하나로 되돌린다. body: targetVersion |
 | DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. |
 | DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). |
+| DEP-16 | 확인용 배포 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자, 관리자 | 선택 | `cancel_dev_deploy` | 빌드 중인 확인용 배포의 Jenkins 실행을 멈추고 `CANCELED`로 둔다. 이미 끝났으면 멈추지 않고 실제 결과로 바로잡아 돌려준다(웹훅 누락 복구). 확인용 주소에 반영 중이면 ERR-DEP-12. 응답 `{ "deploymentId", "status" }`. 사용자 요청으로 추가한 기능이다(S15P31A406-290, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보 값은 마스킹해 반환한다. |
 | ENV-02 | 환경 변수·비밀정보 등록·수정 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보는 암호화해 저장하고 Kubernetes Secret으로 주입한다. body: variables(key, value, secret) |
 
@@ -441,8 +468,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 커밋에 실패하면 ERR-COMMON-07(502)로 응답해 Jenkins가 다시 보내게 한다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
+| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 최근 확인용 배포의 상태를 빌드 결과로 바꾼다(실패 `FAILED`, 중단 `CANCELED`, 성공 `DEPLOYING`, 반영 알림을 받지 않으면 `SUCCEEDED`). 커밋에 실패하면 ERR-COMMON-07(502)로 응답해 Jenkins가 다시 보내게 한다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
+| HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). HOOK-03은 썸네일 촬영 결과 수신(S15P31A406-261)이 쓴다. |
 
 ### 배포 승인
 
@@ -599,6 +627,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DEP-09 | 409 | 개발 환경에 배포된 버전이 아닙니다. | 공개 배포는 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다. 프로젝트 상세에서 개발 배포 이미지를 다시 확인합니다. |
 | ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
 | ERR-DEP-11 | 404 | 공개할 버전의 커밋을 찾을 수 없습니다. | 공개 요청 변경 커밋(DEP-15)에서 확인용·공개 버전을 빌드한 커밋을 배포 기록(배포 정의 저장소, Jenkins 빌드 기록)에서 찾지 못했거나 저장소에서 비교할 수 없습니다. 변경 내역은 직접 씁니다. |
+| ERR-DEP-12 | 409 | 이미 확인용 주소에 반영 중이라 취소할 수 없습니다. | 확인용 배포 취소(DEP-16)에서 빌드가 성공해 배포 정의를 이미 커밋했고 Argo CD가 아직 반영 중입니다. 반영 결과(DEP-06)를 기다립니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청·반려가 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청과 반려에는 reason이 필요합니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |

@@ -40,7 +40,11 @@ const opsKeys = {
 const deploymentKeys = {
   teamsWebhookUrl: ['TEAMS_WEBHOOK_URL', 'ops/teams-webhook-url'],
   outlookWebhookUrl: ['OUTLOOK_WEBHOOK_URL', 'ops/outlook-webhook-url'],
+  // Argo CD 반영 결과 웹훅(HOOK-04) 토큰. Argo CD의 argocd-notifications-secret과 같은 SSM 값입니다.
+  argocdWebhookToken: ['ARGOCD_WEBHOOK_TOKEN', 'deployment/argocd-webhook-token'],
 }
+// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다.
+const deploymentOffByDefault = ['argocdWebhookToken']
 // deployment-env에 늘 있는 값입니다.
 const deploymentBase = [
   ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
@@ -120,7 +124,7 @@ test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
 })
 
-test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10개, 배포 플랫폼 웹훅 2개를 모두 읽는다', () => {
+test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10개, 배포 플랫폼 알림 웹훅 2개를 읽는다', () => {
   const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
     ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
@@ -133,7 +137,15 @@ test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10�
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
-    [...deploymentBase, ...Object.values(deploymentKeys).map(([env, path]) => [env, '/gscode/prod/' + path])])
+    [...deploymentBase, ...Object.entries(deploymentKeys).filter(([key]) => !deploymentOffByDefault.includes(key))
+      .map(([, [env, path]]) => [env, '/gscode/prod/' + path])])
+})
+
+test('Argo CD 웹훅 토큰은 기본으로 끄고, 켜면 deployment-env에 ARGOCD_WEBHOOK_TOKEN을 더한다', () => {
+  assert.ok(!render().includes('ARGOCD_WEBHOOK_TOKEN'))
+  const yaml = renderFromOff(...on('deployment.argocdWebhookToken'))
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
+    [...deploymentBase, ['ARGOCD_WEBHOOK_TOKEN', '/gscode/prod/deployment/argocd-webhook-token']])
 })
 
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {

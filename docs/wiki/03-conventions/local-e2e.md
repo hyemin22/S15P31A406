@@ -177,6 +177,7 @@ docker compose up -d --build
    - 노드의 containerd가 Harbor 주소(`host.docker.internal:18084`)만은 Harbor에서 직접 받도록 설정합니다. Docker Desktop의 Kubernetes 노드는 이미지를 내장 미러(`registry-mirror:1273`)로 받는데, 이 미러는 Docker 엔진에 이미 있는 이미지만 줍니다. 그래서 Harbor에만 있는 이미지는 이 설정이 없으면 `ImagePullBackOff`가 됩니다. 확인 과정과 원리는 [로컬 Kubernetes와 Harbor 연결](local-k8s-harbor.md)에 있습니다.
    - `.env`에 `DEPLOY_REPO_*`가 있으면 Argo CD에 저장소 인증 정보를 넣고, 내 브랜치의 `argocd/` 차트를 가리키는 루트 Application(`gscode-bootstrap`)을 만듭니다. 로컬 도메인(`gscode.localhost`)과 짧은 재조회 간격(30초)은 이때 넣습니다. 값이 없으면 이 단계를 건너뜁니다.
    - 배포 플랫폼이 Application을 읽을 Argo CD 계정(`gscode-platform`, 사용자 앱 읽기 전용)의 토큰을 발급해 `.env`의 `ARGOCD_BASE_URL`, `ARGOCD_TOKEN`에 넣습니다(없을 때만).
+   - Argo CD Notifications가 확인용 배포 반영 결과를 배포 백엔드(`http://host.docker.internal:8080/api/v1/webhooks/argocd`, HOOK-04)에 알릴 웹훅 토큰을 만들어 `.env`의 `ARGOCD_WEBHOOK_TOKEN`에 넣고(없을 때만), 같은 값으로 `argocd-notifications-secret`을 만듭니다. 배포 백엔드가 이미 떠 있었다면 다시 띄워야 새 값을 읽습니다. 이 값이 없으면 확인용 배포는 「반영 중」 없이 빌드가 성공하면 바로 성공으로 바뀝니다(S15P31A406-290).
 
 5. pod가 Harbor에서 이미지를 직접 받는지 확인합니다. Harbor에만 있는 새 이미지를 올려 pod로 받아 보고, 끝나면 지웁니다.
 

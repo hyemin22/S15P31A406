@@ -23,7 +23,7 @@
 | [0007](0007-redis-auth-session.md) | Redis 로그인 세션과 서명된 리프레시 토큰 세대를 사용한다 | ✅ 채택 (회원별 폐기·생성 순서 보완안: 0012) |
 | [0008](0008-backend-multi-project-shared-jwt.md) | 백엔드를 루트 멀티 프로젝트로 묶고 플랫폼 JWT 검증 규칙을 공통 모듈로 공유한다 | ✅ 채택 |
 | [0009](0009-ssafy-ec2-ansible-docker-compose.md) | SSAFY EC2를 Ansible로 구성하고 Jenkins를 Docker Compose로 띄운다 | ✅ 채택 |
-| [0010](0010-jenkins-build-record-dispatch-job.md) | 개발 배포 기록은 Jenkins 빌드 기록으로 두고, 앱별 Job은 입구 Job이 만든다 | 💬 제안 |
+| [0010](0010-jenkins-build-record-dispatch-job.md) | 개발 배포 기록은 Jenkins 빌드 기록으로 두고, 앱별 Job은 입구 Job이 만든다 | 💬 제안 (앱별 최근 상태 요약 보완: 0031) |
 | [0011](0011-promote-dev-pod-on-approval.md) | 공개 배포는 심사한 개발 pod를 운영 pod로 승격한다 | 💬 제안 |
 | [0012](0012-redis-member-session-revocation.md) | 회원별 세션 폐기 상태를 Redis에서 관리한다 | 💬 제안 |
 | [0013](0013-ci-disposable-build-containers.md) | 표준 파이프라인은 사용자 코드를 단계마다 일회용 컨테이너에서 실행한다 | 💬 제안 |
@@ -42,3 +42,4 @@
 | [0026](0026-shared-db-schema-source-and-versioned-changes.md) | 공통 DB 스키마 원본을 하나로 두고, 변경은 버전 문서로 운영에 수동 적용한다 | 💬 제안 |
 | [0027](0027-windows-start-launcher.md) | Windows 시작 도우미로 포털에서 선택한 AI 도구를 열고 기획·저장소 다운로드를 잇는다 | 💬 제안 |
 | [0028](0028-portal-app-viewer.md) | 포털의 헤더·사이드바를 유지하며 별도 출처의 배포 앱을 본문에 표시한다 | 💬 제안 |
+| [0031](0031-dev-deploy-status-summary-in-db.md) | 앱마다 최근 확인용 배포 상태만 DB에 두고, 웹훅으로 바꾼다 | 💬 제안 |
