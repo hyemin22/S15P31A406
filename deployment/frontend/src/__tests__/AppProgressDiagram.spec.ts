@@ -83,16 +83,26 @@ describe('AppProgressDiagram', () => {
     expect(step(wrapper, '확인용 배포').text()).toContain('확인용 배포 전')
   })
 
-  it('확인용 배포를 마치면 확인용 주소를 담고 공개 심사가 지금 단계다', () => {
+  it('확인용 배포를 마치면 확인용 주소를 「열기」 버튼으로 담고 공개 심사가 지금 단계다', () => {
     const wrapper = render({})
 
     expect(states(wrapper)).toEqual(['done', 'done', 'current', 'todo'])
-    const devLink = step(wrapper, '확인용 배포').find(
-      'a[href="https://sales-dashboard.dev.gscode.co.kr"]',
-    )
+    const devStep = step(wrapper, '확인용 배포')
+    const devLink = devStep.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]')
     expect(devLink.attributes('target')).toBe('_blank')
+    expect(devLink.attributes('rel')).toBe('noopener noreferrer')
+    expect(devLink.text()).toContain('열기')
+    expect(devLink.find('.sr-only').text()).toBe('확인용 주소 (새 탭에서 열림)')
+    // 좁은 칸에서 여러 줄로 꺾이지 않도록 주소 글자는 쓰지 않습니다.
+    expect(devStep.text()).not.toContain('sales-dashboard.dev.gscode.co.kr')
     expect(step(wrapper, '공개 심사').text()).toContain('공개 요청 전')
     expect(step(wrapper, '정식 운영').text()).toContain('공개 전')
+  })
+
+  it('http · https가 아닌 주소에는 「열기」 버튼을 두지 않는다', () => {
+    const wrapper = render({ devServiceUrl: 'javascript:alert(1)' })
+
+    expect(step(wrapper, '확인용 배포').find('a').exists()).toBe(false)
   })
 
   it('담당 현업자 · 관리자가 아니면 확인용 주소와 승인자 의견을 보여 주지 않는다', () => {
@@ -147,7 +157,10 @@ describe('AppProgressDiagram', () => {
     expect(states(wrapper)).toEqual(['done', 'done', 'done', 'done'])
     const operate = step(wrapper, '정식 운영')
     expect(operate.text()).toContain('운영 중')
-    expect(operate.find('a[href="https://sales-dashboard.gscode.co.kr"]').exists()).toBe(true)
+    const serviceLink = operate.find('a[href="https://sales-dashboard.gscode.co.kr"]')
+    expect(serviceLink.text()).toContain('열기')
+    expect(serviceLink.find('.sr-only').text()).toBe('서비스 주소 (새 탭에서 열림)')
+    expect(operate.text()).not.toContain('sales-dashboard.gscode.co.kr')
     expect(currentStep(wrapper)).toContain('정식 운영')
   })
 

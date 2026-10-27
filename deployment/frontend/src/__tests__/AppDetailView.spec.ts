@@ -669,15 +669,17 @@ describe('AppDetailView', () => {
     const owner = await mountView(fetchFor())
     const titles = owner.findAll('h3').map((h3) => h3.text())
     expect(titles.indexOf('진행 단계')).toBeLessThan(titles.indexOf('소개'))
-    expect(owner.find('ol[aria-label="앱 진행 단계"]').text()).toContain(
-      'https://sales-dashboard.dev.gscode.co.kr',
-    )
+    expect(
+      owner
+        .find('ol[aria-label="앱 진행 단계"] a[href="https://sales-dashboard.dev.gscode.co.kr"]')
+        .exists(),
+    ).toBe(true)
     owner.unmount()
 
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     const visitor = await mountView(fetchFor())
     const diagram = visitor.find('ol[aria-label="앱 진행 단계"]')
     expect(diagram.text()).toContain('운영 중')
-    expect(diagram.text()).not.toContain('https://sales-dashboard.dev.gscode.co.kr')
+    expect(diagram.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(false)
   })
 })

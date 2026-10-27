@@ -11,10 +11,26 @@ export interface ProgressStep {
   state: ProgressState
   /** 단계 아래 한 줄 설명 */
   summary: string
-  /** 새 탭으로 여는 주소(확인용 주소, 서비스 주소) */
-  link: string | null
+  /** 「열기」 버튼으로 새 탭에 여는 주소(확인용 주소, 서비스 주소) */
+  link: StepLink | null
   /** 덧붙이는 글(요청 일시, 승인자 의견) */
   notes: string[]
+}
+
+export interface StepLink {
+  /** 버튼 앞에 붙는 짧은 이름 */
+  label: string
+  href: string
+}
+
+/** http · https 주소만 버튼으로 엽니다. 값이 없거나 다른 형식이면 버튼을 두지 않습니다. */
+function stepLink(label: string, href: string | null | undefined): StepLink | null {
+  if (!href) return null
+  try {
+    return ['http:', 'https:'].includes(new URL(href).protocol) ? { label, href } : null
+  } catch {
+    return null
+  }
 }
 
 const REVIEW_LABELS = { APPROVED: '승인', CHANGE_REQUIRED: '보완 요청', REJECTED: '반려' } as const
@@ -43,7 +59,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     label: '확인용 배포',
     state: devDeployed ? 'done' : hasRepo ? 'current' : 'todo',
     summary: devDeployed ? '확인용 배포 완료' : '확인용 배포 전',
-    link: devDeployed && showPrivate ? project.devServiceUrl : null,
+    link: devDeployed && showPrivate ? stepLink('확인용 주소', project.devServiceUrl) : null,
     notes: [],
   }
   const operate: ProgressStep = {
@@ -98,7 +114,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
   if (project.status === 'OPERATING') {
     operate.state = 'done'
     operate.summary = pending ? '운영 중 · 새 버전 심사 중' : '운영 중'
-    operate.link = project.serviceUrl
+    operate.link = stepLink('서비스 주소', project.serviceUrl)
   }
   return [develop, devDeploy, reviewStep, operate]
 }
@@ -106,9 +122,9 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CheckIcon, EyeOffIcon, XIcon } from '@lucide/vue'
+import { CheckIcon, ExternalLinkIcon, EyeOffIcon, XIcon } from '@lucide/vue'
 import { cn } from '@/lib/utils'
-import ExternalLink from '@/components/common/ExternalLink.vue'
+import { Button } from '@/components/ui/button'
 import SectionCard from '@/components/common/SectionCard.vue'
 
 const props = defineProps<{
@@ -209,8 +225,15 @@ function lineDone(index: number) {
           <div class="flex min-w-0 flex-col gap-0.5 pb-1 @xl:mt-1 @xl:items-center">
             <span :class="cn('font-bold', STEP_LABEL[step.state])">{{ step.label }}</span>
             <span class="text-caption text-muted-foreground">{{ step.summary }}</span>
-            <span v-if="step.link" class="text-caption break-all">
-              <ExternalLink :href="step.link" />
+            <!-- 주소 전체를 쓰면 좁은 칸에서 여러 줄로 꺾이므로 작은 「열기」 버튼만 둡니다. -->
+            <span v-if="step.link" class="mt-0.5 flex items-center gap-2 text-caption">
+              <span class="text-muted-foreground">{{ step.link.label }}</span>
+              <Button as-child variant="outline" size="xs">
+                <a :href="step.link.href" target="_blank" rel="noopener noreferrer">
+                  열기<ExternalLinkIcon aria-hidden="true" />
+                  <span class="sr-only">{{ step.link.label }} (새 탭에서 열림)</span>
+                </a>
+              </Button>
             </span>
             <span
               v-for="note in step.notes"
