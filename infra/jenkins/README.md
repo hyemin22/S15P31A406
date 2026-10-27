@@ -247,8 +247,8 @@ docker compose up -d --build    # http://localhost:8090
 
 확인용 배포가 끝난 앱의 첫 화면을 찍어 앱 스토어 썸네일로 올립니다. 결정과 보안 분석은 [ADR 0029](../../docs/wiki/02-architecture/adr/0029-thumbnail-capture-token-playwright.md)에 있습니다.
 
-- **누가 실행하나**: 앱 Job이 아니라 배포 플랫폼입니다. HOOK-01을 받은 뒤 Argo CD 반영(DEP-06과 같은 판정)을 확인하면 `POST /job/gscode-thumbnail/buildWithParameters`로 `PROJECT_ID`, `REQUEST_ID`, `TARGET_URL`(확인용 주소), `CAPTURE_TOKEN`(비밀번호 파라미터, 그 앱의 확인용 호스트에서 10분)을 넘깁니다. `gscode-platform` 계정의 기존 Job/Build 권한으로 충분합니다.
-- **무엇을 하나**(`ci/thumbnail.sh`): 입력을 검사하고(확인용 주소 형식만), 촬영 이미지(`gscode-thumbnail:<Dockerfile 해시>`)가 없으면 만든 뒤, 권한 없는 일회용 컨테이너로 1280×800 JPEG를 받아 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/thumbnails`(HOOK-03)에 웹훅 토큰으로 올립니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다.
+- **누가 실행하나**: 앱 Job이 아니라 배포 플랫폼입니다. 담당 현업자·관리자가 앱 상세에서 「자동으로 찍기」(PROJ-15)를 누르면 기다리지 않고 바로 실행하고, 그 밖에는 HOOK-01을 받은 뒤 Argo CD 반영(DEP-06과 같은 판정)을 확인하면 `POST /job/gscode-thumbnail/buildWithParameters`로 `PROJECT_ID`, `REQUEST_ID`, `TARGET_URL`(확인용 주소), `CAPTURE_TOKEN`(비밀번호 파라미터, 그 앱의 확인용 호스트에서 10분)을 넘깁니다. `gscode-platform` 계정의 기존 Job/Build 권한으로 충분합니다.
+- **무엇을 하나**(`ci/thumbnail.sh`): 입력을 검사하고(확인용 주소 형식만), 촬영 이미지(`gscode-thumbnail:<Dockerfile 해시>`)가 없으면 만든 뒤, 권한 없는 일회용 컨테이너로 1280×800 JPEG를 받아 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/thumbnails`(HOOK-03)에 웹훅 토큰으로 올립니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다(앱 상세 「자동으로 찍기」(PROJ-15)로 실행한 촬영은 바꿈).
 - **실패하면**: 촬영 Job만 UNSTABLE입니다. 앱 Job·배포 결과·DEP-06에는 영향이 없습니다.
 - **디스크**: Playwright 이미지가 약 2GB입니다. Dockerfile·`capture.mjs`가 바뀌면 새 태그로 다시 만들고, 이전 이미지는 `docker image prune`으로 지웁니다.
 - **운영 반영**: 새 Job·스크립트는 Jenkins 이미지에 들어가므로 Ansible `jenkins.yml`을 다시 실행해 이미지를 만들고 컨테이너를 새로 띄웁니다(`ci`·`jobs`·`pipelines`가 바뀌면 다시 빌드). 새 비밀값은 Jenkins에 없습니다. Jenkins 호스트에서 확인용 주소(`*.dev.<기본 도메인>`, ALB)로 HTTPS가 나가야 합니다.

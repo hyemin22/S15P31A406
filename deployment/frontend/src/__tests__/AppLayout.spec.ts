@@ -45,6 +45,7 @@ const PROJECT: ProjectDetail = {
   latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  thumbnailCaptureEnabled: false,
 }
 
 function jsonResponse(status: number, body: unknown): Response {

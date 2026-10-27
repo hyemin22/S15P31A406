@@ -1,8 +1,21 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowRightLeftIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
+import {
+  AppWindowIcon,
+  ArrowRightLeftIcon,
+  EyeOffIcon,
+  GitForkIcon,
+  HourglassIcon,
+  LockIcon,
+  PencilIcon,
+  RocketIcon,
+  SendIcon,
+  SparklesIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from '@lucide/vue'
 import { appViewRoute } from '@/lib/appFrame'
 import { useStatusPolling } from '@/lib/useStatusPolling'
 import { isDevDeployInProgress } from '@/api/deployment'
@@ -32,12 +45,15 @@ const props = defineProps<{
   projectId: number
 }>()
 
-/** 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 공개 심사 회수, 누를 수 없는 안내 중 하나입니다. */
+/**
+ * 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 공개 심사 회수, 누를 수 없는 안내 중 하나입니다.
+ * 아이콘은 「내 앱 관리」에서 같은 일을 하는 버튼과 맞춥니다.
+ */
 type PrimaryAction =
-  | { kind: 'open'; label: string; href: string }
-  | { kind: 'link'; label: string; to: RouteLocationRaw }
-  | { kind: 'withdraw'; label: string }
-  | { kind: 'disabled'; label: string }
+  | { kind: 'open'; label: string; href: string; icon: Component }
+  | { kind: 'link'; label: string; to: RouteLocationRaw; icon: Component }
+  | { kind: 'withdraw'; label: string; icon: Component }
+  | { kind: 'disabled'; label: string; icon: Component }
 
 const router = useRouter()
 const { info } = getSession()
@@ -111,23 +127,38 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   const app = project.value
   if (!app || (isAdmin && !isOwner.value)) return null
   if (app.status === 'OPERATING') {
-    return { kind: 'open', label: `${appKind.value} 접속하기`, href: app.serviceUrl }
+    return {
+      kind: 'open',
+      label: `${appKind.value} 접속하기`,
+      href: app.serviceUrl,
+      icon: AppWindowIcon,
+    }
   }
   if (!isOwner.value) return null
   // 확인용 배포와 공개 요청은 저장소가 있는 담당 현업자만 합니다(「내 앱 관리」와 같은 조건).
   if (app.status !== 'DEVELOPING' || !app.repoUrl) {
-    return { kind: 'disabled', label: '아직 공개 전입니다' }
+    return { kind: 'disabled', label: '아직 공개 전입니다', icon: LockIcon }
   }
   const params = { projectId: props.projectId }
   if (pendingRequest.value) {
     return isRequester.value
-      ? { kind: 'withdraw', label: WITHDRAW_LABEL }
-      : { kind: 'disabled', label: '공개 심사 중입니다' }
+      ? { kind: 'withdraw', label: WITHDRAW_LABEL, icon: Undo2Icon }
+      : { kind: 'disabled', label: '공개 심사 중입니다', icon: HourglassIcon }
   }
   if (canRequestPublish.value) {
-    return { kind: 'link', label: PUBLISH_LABEL, to: { name: 'publish-request', params } }
+    return {
+      kind: 'link',
+      label: PUBLISH_LABEL,
+      to: { name: 'publish-request', params },
+      icon: SendIcon,
+    }
   }
-  return { kind: 'link', label: devDeployLabel.value, to: { name: 'dev-deploy', params } }
+  return {
+    kind: 'link',
+    label: devDeployLabel.value,
+    to: { name: 'dev-deploy', params },
+    icon: RocketIcon,
+  }
 })
 
 // 왼쪽 메뉴에 보는 사람의 자리를 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어(앱 관리에서 왔으면 앱 관리)로 둡니다.
@@ -198,12 +229,14 @@ onMounted(load)
             <PencilIcon aria-hidden="true" />수정
           </Button>
           <Button v-if="primaryAction?.kind === 'open'" as-child size="lg">
-            <RouterLink :to="appViewRoute(project.projectId, 'live')">{{
-              primaryAction.label
-            }}</RouterLink>
+            <RouterLink :to="appViewRoute(project.projectId, 'live')">
+              <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
+            </RouterLink>
           </Button>
           <Button v-else-if="primaryAction?.kind === 'link'" as-child size="lg">
-            <RouterLink :to="primaryAction.to">{{ primaryAction.label }}</RouterLink>
+            <RouterLink :to="primaryAction.to">
+              <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
+            </RouterLink>
           </Button>
           <Button
             v-else-if="primaryAction?.kind === 'withdraw'"
@@ -211,9 +244,11 @@ onMounted(load)
             size="lg"
             @click="withdrawOpen = true"
           >
-            {{ primaryAction.label }}
+            <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
           </Button>
-          <Button v-else-if="primaryAction" size="lg" disabled>{{ primaryAction.label }}</Button>
+          <Button v-else-if="primaryAction" size="lg" disabled>
+            <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
+          </Button>
         </div>
       </template>
     </PageHeader>
@@ -288,13 +323,13 @@ onMounted(load)
           <div v-if="isOwner" class="flex flex-wrap gap-2 border-t pt-4">
             <Button v-if="!project.repoUrl" as-child>
               <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
-                저장소 연결
+                <GitForkIcon aria-hidden="true" />저장소 연결
               </RouterLink>
             </Button>
             <template v-else>
               <Button as-child variant="outline">
                 <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
-                  Codex에서 개발 이어가기
+                  <SparklesIcon aria-hidden="true" />Codex에서 개발 이어가기
                 </RouterLink>
               </Button>
               <Button as-child variant="outline">
@@ -305,29 +340,29 @@ onMounted(load)
                     query: { client: 'claude' },
                   }"
                 >
-                  Claude Code에서 개발 이어가기
+                  <SparklesIcon aria-hidden="true" />Claude Code에서 개발 이어가기
                 </RouterLink>
               </Button>
               <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
-                {{ devDeployLabel }}
+                <RocketIcon aria-hidden="true" />{{ devDeployLabel }}
               </DisabledReasonButton>
               <Button v-else as-child variant="outline">
                 <RouterLink :to="{ name: 'dev-deploy', params: { projectId } }">
-                  {{ devDeployLabel }}
+                  <RocketIcon aria-hidden="true" />{{ devDeployLabel }}
                 </RouterLink>
               </Button>
               <Button v-if="isRequester" variant="warning" @click="withdrawOpen = true">
-                {{ WITHDRAW_LABEL }}
+                <Undo2Icon aria-hidden="true" />{{ WITHDRAW_LABEL }}
               </Button>
               <Button v-else-if="canRequestPublish" as-child>
                 <RouterLink :to="{ name: 'publish-request', params: { projectId } }">
-                  {{ PUBLISH_LABEL }}
+                  <SendIcon aria-hidden="true" />{{ PUBLISH_LABEL }}
                 </RouterLink>
               </Button>
             </template>
             <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
             <DisabledReasonButton v-if="isOperating" reason="준비 중">
-              비공개 전환하기
+              <EyeOffIcon aria-hidden="true" />비공개 전환하기
             </DisabledReasonButton>
           </div>
         </SectionCard>

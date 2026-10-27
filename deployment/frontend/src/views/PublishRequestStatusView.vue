@@ -5,6 +5,7 @@ import type { PublishRequestDetail } from '@/api/publishRequest'
 import { cancelPublishRequest, getPublishRequest, imageVersion } from '@/api/publishRequest'
 import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
+import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -38,17 +39,11 @@ const statusMessage = ref('')
 const isPending = computed(() => detail.value?.status === 'PENDING')
 
 /** 위치 표시. 공개 요청 화면처럼 대시보드에서 시작하고, 요청을 받은 뒤 앱 이름을 잇습니다. */
-const breadcrumbs = computed(() => [
-  { label: '대시보드', to: { name: 'dashboard' } },
-  ...(detail.value
-    ? [
-        {
-          label: detail.value.projectName,
-          to: { name: 'app-detail', params: { projectId: detail.value.projectId } },
-        },
-      ]
-    : []),
-])
+const breadcrumbs = computed(() =>
+  appSubpageBreadcrumbs(
+    detail.value ? { projectId: detail.value.projectId, name: detail.value.projectName } : null,
+  ),
+)
 
 /** 요청 › 배포 승인 › 공개. 보완 요청·반려·취소는 배포 승인 단계에서 멈춥니다. */
 const steps = computed<Step[]>(() => {

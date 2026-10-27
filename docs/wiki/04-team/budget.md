@@ -31,16 +31,18 @@
 | 암호화 키 | 0 | 없음. EKS 기본 암호화(AWS 소유 키, 무료)를 씀. 모듈 기본값이 만든 고객 관리 KMS 키(월 1.00)는 클러스터를 다시 만들어 없앰(2026-10-23) | 0 | 0 | 0 |
 | EKS 제어 평면 로그 | 0 | 끔(2026-10-23). 조사할 때만 잠시 켬 | 0 | 0 | 0 |
 | 인증 서버 Redis, 플랫폼 CI Runner | 0 | 클러스터 안 Redis pod, SSAFY EC2(기본 지급 서버)의 GitLab Runner | 0 | 0 | 0 |
+| 로그 전송(EKS → SSAFY EC2 Loki) | 0 | Fluent Bit DaemonSet([ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). NAT 처리 GB당 0.045 + 인터넷 전송 GB당 0.09(계정 전체 월 100GB까지 무료). 하루 0.1~0.3GB로 보면 월 3~9GB. **운영 적용 뒤 측정해 고침** | 0.14~0.41 | +0.14~0.41 | +196~574 |
 
 | 합계 | 신청(USD) | 추정(USD) | 차이(USD) | 차이(원) |
 | --- | ---: | ---: | ---: | ---: |
 | 평소(노드 2대) | 287.06 | 231.00 | −56.06 | −78,484 |
 | 최대(노드 6대) | 287.06 | 345.12 | **+58.06** | **+81,284** |
 
-- **신청에 없던 항목으로 늘어나는 금액은 0원**입니다. 비밀값 저장소는 Parameter Store(무료)를 쓰고, 암호화 키와 제어 평면 로그는 없앴습니다. RDS가 만들던 마스터 비밀번호(Secrets Manager 0.40/월)도 Parameter Store로 옮겨 없앴습니다(2026-10-23, S15P31A406-26). 평소에는 노드(2대)와 RDS(단일 AZ)가 신청보다 적게 들어 전체로는 신청 금액 안입니다.
+- **신청에 없던 항목으로 늘어나는 금액은 0원**입니다(측정 전인 로그 전송 제외, 아래). 비밀값 저장소는 Parameter Store(무료)를 쓰고, 암호화 키와 제어 평면 로그는 없앴습니다. RDS가 만들던 마스터 비밀번호(Secrets Manager 0.40/월)도 Parameter Store로 옮겨 없앴습니다(2026-10-23, S15P31A406-26). 평소에는 노드(2대)와 RDS(단일 AZ)가 신청보다 적게 들어 전체로는 신청 금액 안입니다.
 - 노드가 최대(6대)까지 늘어난 달은 월 약 58 USD(81,284원) 초과합니다. 사용자 앱이 많아져 Cluster Autoscaler가 노드를 늘릴 때만 해당하며, 그룹별 `max`(3대)를 넘지 않습니다.
-- **제어 평면 로그를 줄였습니다(2026-10-23).** Terraform EKS 모듈 기본값(api·audit·authenticator, 90일 보관)은 하루 약 1.5GB가 쌓여 수집 요금만 월 약 22 USD(약 31,000원)였습니다(CloudWatch `IncomingBytes`). 제어 평면 로그를 모두 끄고 로그 그룹을 지워 0원으로 만들었습니다. 감사 기록이 필요한 조사 때만 잠시 켭니다(`infra/terraform/platform/eks.tf` 주석). 제어 평면 로그는 CloudWatch Logs로만 나오고 수집 요금이 대부분이라, S3나 Loki로 옮겨 저장해도 줄지 않습니다. pod·노드 로그와 Kubernetes 이벤트는 SSAFY EC2의 Loki로 보내는 방안을 따로 다룹니다.
+- **제어 평면 로그를 줄였습니다(2026-10-23).** Terraform EKS 모듈 기본값(api·audit·authenticator, 90일 보관)은 하루 약 1.5GB가 쌓여 수집 요금만 월 약 22 USD(약 31,000원)였습니다(CloudWatch `IncomingBytes`). 제어 평면 로그를 모두 끄고 로그 그룹을 지워 0원으로 만들었습니다. 감사 기록이 필요한 조사 때만 잠시 켭니다(`infra/terraform/platform/eks.tf` 주석). 제어 평면 로그는 CloudWatch Logs로만 나오고 수집 요금이 대부분이라, S3나 Loki로 옮겨 저장해도 줄지 않습니다. pod 로그는 SSAFY EC2의 Loki로 보냅니다(Fluent Bit, S15P31A406-227).
 - 실제 청구(크레딧 차감 전, Cost Explorer): 2026-10-22 하루(설치 당일, 약 15시간) 7.55 USD. 청구 데이터는 하루 늦게 반영됩니다.
+- **로그 전송(S15P31A406-227)**: 노드마다 Fluent Bit가 로그를 SSAFY EC2의 Loki로 보내 NAT 처리 요금이 늡니다. 위 추정은 아직 재지 않은 값이라 합계에는 넣지 않았습니다. 운영에 켠 뒤 하루 전송량을 재서 고칩니다. 수집기 pod(`kubectl -n logging port-forward ds/fluent-bit 2020` → `/api/v1/metrics/prometheus`의 `fluentbit_output_proc_bytes_total`)나 CloudWatch의 NAT 게이트웨이 `BytesOutToDestination`으로 잽니다. 수집기는 노드마다 CPU 50m·메모리 64Mi를 예약해 기존 노드 안에서 돌고, 노드를 늘리지 않습니다.
 - GitLab CI/CD 변수(파이프라인용 키)는 따로 요금이 없습니다.
 
 ### AWS 크레딧 (2026-10-23 확인)
