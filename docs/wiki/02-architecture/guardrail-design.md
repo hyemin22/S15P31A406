@@ -103,14 +103,14 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 
 ### 구조
 
-두 도구는 매니페스트와 MCP 설정의 위치만 다르고, 스킬은 같은 파일을 씁니다.
+두 도구는 공통 스킬의 업무 규칙과 질문 정의를 함께 씁니다. 매니페스트·MCP 설정은 도구별로 두며, 기획·배포의 `references/clients.md`는 현재 호스트의 `references/clients/claude.md` 또는 `codex.md`만 읽도록 라우팅합니다. 질문 표시·미리보기·인증 복구·개발 인계는 해당 어댑터가 담당합니다. 도구가 없으면 공통 번호형으로 돌아오며 다른 도구의 어댑터로 전환하지 않습니다. Windows 시작 도우미는 선택한 클라이언트의 실행기·MCP·설정과 연결됩니다. Claude 어댑터는 Claude 전용 절차만, Codex 어댑터는 Codex 전용 절차만 사용합니다. Git 검증·PLAN 전달은 공유하고 질문·미리보기·인증 복구는 서로 우회하지 않습니다.
 
 | 구성 요소 | Claude Code | Codex |
 | --- | --- | --- |
 | 마켓플레이스 | `plugins/.claude-plugin/marketplace.json` | `plugins/.agents/plugins/marketplace.json` |
 | 매니페스트 | `plugins/gscode/.claude-plugin/plugin.json` | `plugins/gscode/plugin.json` (Agent Plugins 형식) |
 | MCP 연결 | `plugins/gscode/.mcp.json`. 서버 주소만 `userConfig`로 받고, 인증은 브라우저 동의(OAuth)로 합니다. | `plugins/gscode/mcp.json`. 서버 주소는 고정이고, `codex mcp login gscode`로 브라우저 동의를 합니다. |
-| 스킬 | `plugins/gscode/skills/gscode-plan/`, `plugins/gscode/skills/gscode-deploy/` | 같음 |
+| 스킬 | 공통 업무 규칙 + `references/clients/claude.md` | 공통 업무 규칙 + `references/clients/codex.md` |
 
 ### 배포와 설치 [제안]
 

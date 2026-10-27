@@ -255,12 +255,19 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-01 | 개발 가이드 목록 | GET | `/api/v1/guides` | 로그인 | 필수 | `list_guides` | 개발 가이드 목록(표준 아키텍처, 코딩 규칙, 배포 방법)을 조회한다. |
 | GUIDE-02 | 개발 가이드 상세 | GET | `/api/v1/guides/{guideId}` | 로그인 | 필수 | `get_guide` | 가이드 본문을 조회한다. |
 | GUIDE-03 | 공통 모듈 샘플 코드 목록 | GET | `/api/v1/guides/samples` | 로그인 | 필수 | `list_sample_codes` | SSO 로그인, 공통 UI 컴포넌트, PostgreSQL·Athena 연계 샘플 코드 목록과 저장소 경로를 조회한다. |
-| GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | Codex/Claude Code용 플러그인(기획 스킬, MCP 설정) 목록과 설치 가이드를 조회한다. |
-| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | 플러그인 패키지 파일을 내려받는다. |
+| GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | 시작 도우미의 버전·지원 환경·다운로드 경로. PC 설치 안내용이므로 MCP 제외(S15P31A406-214). |
+| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 Windows 시작 도우미·플러그인 ZIP. 파일 다운로드이므로 MCP 제외(S15P31A406-214). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
 | RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 현재 개발 규칙(G-01~)의 목록과 요약, 규칙 묶음 버전을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
 | RULE-02 | 개발 규칙 상세 | GET | `/api/v1/rules/{ruleId}?policySetVersion={}` | 로그인 | 필수 | `get_rule` | 규칙 하나의 원문, 지키는 예시와 어기는 예시, 고치는 방법을 조회한다. |
+
+#### 시작 도우미 다운로드 구현 계약 (S15P31A406-214)
+
+GUIDE-05의 선택 쿼리는 `client=codex|claude`(기본 codex), `includeDocker=true|false`(기본 false)입니다. client별로 다른 ZIP을 만들고 해당 도구의 CMD만 포함합니다. bundle.json의 client·includeDocker로 설치 대상을 고정하므로 로컬 도구 선택 창은 없습니다. 잘못된 값은 400(ERR-COMMON-01)입니다. 파일별 체크섬과 ZIP 전체 X-Content-SHA256은 각 변형의 실제 내용으로 계산합니다.
+
+
+GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, platforms([WINDOWS_CODEX, WINDOWS_CLAUDE]), downloadPath입니다. GUIDE-05는 application/zip, Content-Disposition: attachment; filename=GSCode-Start-Codex-Windows.zip 또는 GSCode-Start-Claude-Windows.zip, Cache-Control: no-store, X-Content-SHA256(파일 전체 SHA-256)을 반환합니다. 묶음의 bundle.json은 서버가 설정한 MCP·포털·GitLab 주소와 파일별 체크섬을 담습니다. 토큰·계정 비밀값은 포함하지 않습니다. 미등록 pluginId는 ERR-PLUGIN-01(404), 잘못되었거나 준비되지 않은 서버 주소 설정은 ERR-PLUGIN-02(503)입니다. 두 API는 인증이 필요하며 사용자 PC 설치용이므로 @McpExcluded입니다. [설치·실행 계약](../03-conventions/start-launcher.md), [ADR 0027](adr/0027-windows-start-launcher.md)을 따릅니다.
 
 #### 개발 규칙 조회 구현 계약 (S15P31A406-170)
 
@@ -554,6 +561,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-MCP-03 | 도구 오류 | 도구 응답이 너무 큽니다. | 검색 범위·개수를 줄이거나 포털에서 확인합니다. |
 | ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 그 규칙 묶음에 없습니다(RULE-02). |
 | ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | policySetVersion에 해당하는 규칙 묶음이 없습니다(RULE-02). |
+| ERR-PLUGIN-01 | 404 | 요청한 플러그인을 찾을 수 없습니다. | GUIDE-05의 pluginId가 등록되지 않았습니다. |
+| ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 배포용 포털·MCP·GitLab 주소가 없거나 허용되지 않습니다. |
 | ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙 묶음을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14~19)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
 | ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
 | ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
