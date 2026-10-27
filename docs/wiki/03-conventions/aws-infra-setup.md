@@ -327,10 +327,10 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 [`infra/k8s/eks/db-init.sh`](../../../infra/k8s/eks/db-init.sh)를 실행합니다. 클러스터 안 임시 pod에서 다음을 처리합니다.
 
 1. `gscode_app` 계정을 만듭니다. 이미 있으면 비밀번호만 Parameter Store 값으로 맞춥니다.
-2. 배포·인증 스키마를 그 계정 소유로 적용합니다. `app` 테이블이 있으면 건너뜁니다.
+2. 공통 스키마 원본([`common/db/schema.sql`](../../../common/db/schema.sql), 인증·배포·운영 관리 전체)을 그 계정 소유로 적용합니다. `app` 테이블이 있으면 건너뜁니다.
 3. 운영 초기 데이터([`prod-seed.sql`](../../../deployment/backend/db/prod-seed.sql): 표준 템플릿 `gscode/template-dashboard`·`template-fullstack`, 데이터 소스)를 넣습니다.
 
-비밀번호는 임시 Secret으로만 넘기고 바로 지웁니다. 운영 관리 테이블은 운영 관리 앱이 시작할 때 만듭니다.
+비밀번호는 임시 Secret으로만 넘기고 바로 지웁니다. 앱은 기동할 때 DDL을 실행하지 않습니다. 이미 있는 DB의 스키마 변경은 [DB 변경 이력](../02-architecture/db-changes/README.md#운영-수동-적용-절차)의 버전 문서 up SQL을 같은 스크립트의 `--seed`로 적용합니다([ADR 0026](../02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 
 ```sh
 bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/prod-seed.sql          # 바뀔 내용 확인
@@ -369,7 +369,7 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
   - `FakeDeploymentProjectClient`: 배포 플랫폼 담당 변경(PROJ-06)
   - `FakeAppBackup`: 중지 전 앱 DB 백업(`OPS_BACKUP_MODE` 기본 `fake`, 실제는 `shared-db`)
   - `FakeSharedAppTables`: 폐기 때 공용 DB 앱 전용 테이블 삭제(`OPS_SHARED_TABLES_MODE` 기본 `fake`, 실제는 `jdbc`)
-- 운영 관리 API는 시작할 때마다 `schema.sql`을 실행합니다. 공유 테이블(`app`, `member` 등)의 외래키·수정일시 트리거를 지웠다가 같은 정의로 다시 만들어 결과는 바뀌지 않지만, 그동안 그 테이블에 잠깐 잠금이 걸립니다.
+- 운영 관리 API는 기동할 때 DDL을 실행하지 않습니다(`SQL_INIT_MODE=never`, ADR 0026). 운영 관리 전용 테이블·함수는 운영 관리 API를 띄우기 전에 [DB 변경 0002](../02-architecture/db-changes/0002-2026-10-27-ops-objects.md)로 RDS에 먼저 적용합니다.
 - 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)은 아직 넣지 않았습니다. 없으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 비어 있어 그 기능만 꺼져 있습니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
 

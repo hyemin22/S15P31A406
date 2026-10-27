@@ -39,7 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-// 엔티티와 schema.sql이 맞는지(ddl-auto=validate) 확인하고, 저장한 값이 그대로 읽히는지 검사합니다.
+// 엔티티와 공통 스키마 원본(common/db/schema.sql)이 맞는지(ddl-auto=validate) 확인하고, 저장한 값이 그대로 읽히는지 검사합니다.
 // JPA만 띄우는 슬라이스 테스트라 OpsApplicationTests와 컨텍스트(컨테이너)를 따로 씁니다.
 @Testcontainers(disabledWithoutDocker = true)
 @Import(TestcontainersConfiguration::class)

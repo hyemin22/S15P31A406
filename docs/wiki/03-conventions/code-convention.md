@@ -59,14 +59,17 @@
 - PK 이름은 `<테이블>_id`로 씁니다(예: `app_id`). 매핑 테이블은 양쪽 FK를 묶어 PK로 씁니다.
 - 수정되는 테이블에는 `created_at`, `updated_at`(`timestamptz`)을 둡니다. PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없으므로 `updated_at`은 트리거로 갱신합니다.
 - 열거형 값은 PostgreSQL ENUM 타입(`CREATE TYPE ... AS ENUM`)으로 둡니다.
-- 스키마 변경은 마이그레이션 도구를 쓰지 않고 DDL을 수동으로 적용합니다. 배포 플랫폼은 `deployment/backend/src/main/resources/db/schema.sql`을 로컬 DB와 통합 테스트 DB를 만들 때 실행합니다.
-- 테이블 설계 초안은 [ERD](../02-architecture/erd.md)에 있습니다.
+- 스키마 변경은 마이그레이션 도구를 쓰지 않습니다([ADR 0026](../02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)).
+  - **원본 하나**: 인증·배포·운영 관리가 함께 쓰는 DB의 DDL은 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나입니다. 모듈에 스키마 사본을 두지 않습니다. 로컬 compose와 통합 테스트(Testcontainers, Gradle이 테스트 리소스 `db/schema.sql`로 복사)는 DB 컨테이너를 처음 만들 때 이 원본을 실행합니다.
+  - **앱은 DDL을 실행하지 않습니다**: 기동할 때 `spring.sql.init`, Hibernate `ddl-auto=create/update`로 스키마를 만들거나 바꾸지 않습니다(`ddl-auto=validate`만 씀).
+  - **변경은 버전 문서로**: 이미 있는 DB는 [DB 변경 이력](../02-architecture/db-changes/README.md)의 버전 문서(up·down SQL, 이유, 담당자, 운영 적용 상태)로 올립니다. 운영 RDS에는 사람이 승인을 받아 수동으로 적용합니다.
+- 테이블 설계 초안(그림·표)은 [ERD](../02-architecture/erd.md)에 있습니다.
 
 ### ERD 변경 공유
 
-ERD는 배포 플랫폼·운영 관리·인증 서버가 함께 쓰는 DB 계약이라, 바뀌면 다른 모듈의 매핑과 이미 만든 DB가 영향을 받습니다. 테이블·컬럼·열거형·인덱스·제약을 더하거나 바꾸거나 지우면 다음을 지킵니다.
+ERD는 배포 플랫폼·운영 관리·인증 서버가 함께 쓰는 DB 계약이라, 바뀌면 다른 모듈의 매핑과 이미 만든 DB가 영향을 받습니다. 스키마(테이블·컬럼·열거형·인덱스·제약·함수·트리거)를 더하거나 바꾸거나 지우면 다음을 지킵니다.
 
-1. 같은 MR에서 [`erd.md`](../02-architecture/erd.md)의 표와 원본 DDL, `deployment/backend/src/main/resources/db/schema.sql`을 함께 고칩니다. ERD 그림과 ERD 도구 원본은 함께 맞추거나 담당자에게 요청합니다.
-2. MR 제목 앞에 `[ERD]`를 붙이고, MR 템플릿의 「ERD 변경」에 바뀐 테이블·컬럼과 기존 DB에 적용할 DDL(`ALTER TABLE ...`, `DROP ...`)을 적습니다.
-3. 같은 테이블을 매핑하거나 스키마 사본을 가진 모듈(예: `ops/backend/src/main/resources/schema.sql`)이 있으면 영향과 대응을 MR에 적습니다.
-4. 병합 전에 팀 채널에 MR 링크와 함께 알리고, 병합 뒤에는 개발 DB에 DDL을 적용했는지 확인합니다.
+1. 같은 MR에서 `common/db/schema.sql`을 고치고, [DB 변경 이력](../02-architecture/db-changes/README.md)에 다음 순번의 버전 문서를 더하고 목록에 한 줄을 추가합니다. 작성 규칙(파일 이름, 담당자, up·down SQL, 검증)은 그 README를 따릅니다.
+2. 테이블·컬럼·관계가 바뀌면 [`erd.md`](../02-architecture/erd.md)의 표도 고칩니다. ERD 그림과 ERD 도구 원본은 함께 맞추거나 담당자에게 요청합니다.
+3. 테이블·컬럼·열거형·인덱스·제약이 바뀌면 MR 제목 앞에 `[ERD]`를 붙이고, MR 템플릿의 「ERD 변경」에 바뀐 내용과 버전 문서 링크, 영향받는 모듈(같은 테이블을 매핑하는 엔티티·SQL)을 적습니다. 함수·트리거 본문만 바뀌면 `[ERD]`는 붙이지 않아도 되지만 버전 문서는 더합니다.
+4. 병합 전에 팀 채널에 MR 링크와 함께 알리고, 병합 뒤에는 각자 개발 DB에 up SQL을 적용합니다. 운영 RDS 적용은 버전 문서의 운영 적용 상태에 계획을 적고, 적용한 뒤 날짜와 사람을 남깁니다.

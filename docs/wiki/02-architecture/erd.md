@@ -2,7 +2,9 @@
 
 > 상태: **초안** (ERD 도구에서 내보낸 `ERD 초안.sql` 기준, 2026-10-19 동기화). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
-> **ERD를 바꾸면 팀에 알립니다.** 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 이 문서와 `schema.sql`을 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문의 「ERD 변경」에 바뀐 내용과 기존 DB에 적용할 DDL을 적은 뒤, 병합 전에 팀에 알립니다. ERD 그림과 ERD 도구 원본도 함께 맞추거나 담당자에게 요청합니다. 자세한 절차는 [코드 컨벤션](../03-conventions/code-convention.md#database-postgresql)에 있습니다.
+> **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
+>
+> **ERD를 바꾸면 팀에 알립니다.** 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 이 문서, `common/db/schema.sql`, [DB 변경 이력](db-changes/README.md)의 새 버전 문서를 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문의 「ERD 변경」에 바뀐 내용과 버전 문서 링크를 적은 뒤, 병합 전에 팀에 알립니다. ERD 그림과 ERD 도구 원본도 함께 맞추거나 담당자에게 요청합니다. 자세한 절차는 [코드 컨벤션](../03-conventions/code-convention.md#database-postgresql)에 있습니다.
 
 ![ERD 초안 (2026-10-19)](../../assets/architecture/erd-draft-20261019.png)
 
@@ -10,7 +12,7 @@
 
 ### 인증 저장소 (S15P31A406-28)
 
-회원은 기존 `member` 계약을 유지합니다. [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)은 회원·MCP 연결·접속 기록의 PostgreSQL 참고 DDL이며, 기존 DB와 비교 후 수동 적용합니다. 접속 기록은 공유 `app`이 있는 DB에서만 생성하며, 인증 서버에 앱 스키마를 복제하지 않습니다.
+회원은 기존 `member` 계약을 유지합니다. 인증 서버가 쓰는 회원·MCP 연결·접속 기록과 회원 수정일시 트리거(`auth_member_updated_at`)도 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql)에 있습니다. 인증 서버에 따로 스키마 사본을 두지 않습니다.
 로그인 세션과 리프레시 세대는 Redis에 저장하므로 `auth_session`·`refresh_token` 테이블을 추가하지 않습니다.
 기존 버전에서 이미 만든 테이블은 자동 삭제하지 않으며, 사용 중인 서비스가 없는지 확인한 뒤 별도로 정리합니다.
 Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 따릅니다.
@@ -177,7 +179,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ## 운영 관리 전용 테이블
 
-운영 관리만 쓰고 기록하는 테이블입니다([운영 관리 기능 명세서](../../../ops/운영관리_기능명세서_v0.7.md) 0.3·0.7·9.1.4). 운영 관리 백엔드의 [`ops/backend/src/main/resources/schema.sql`](../../../ops/backend/src/main/resources/schema.sql)에만 있고, 배포 플랫폼 `schema.sql`과 아래 [원본 DDL](#원본-ddl)에는 넣지 않습니다. DDL은 [운영 관리 ERD](../../../ops/backend/docs/erd.md#운영-관리-전용-테이블)에 있습니다.
+운영 관리만 쓰고 기록하는 테이블입니다([운영 관리 기능 명세서](../../../ops/운영관리_기능명세서_v0.7.md) 0.3·0.7·9.1.4). 공통 원본 `common/db/schema.sql`의 「운영 관리 전용」 절에 있고, 운영 RDS에는 [DB 변경 0002](db-changes/0002-2026-10-27-ops-objects.md)로 더합니다. 이 테이블 위의 정리 판정 함수는 [운영 관리 ERD](../../../ops/backend/docs/erd.md#운영-관리-전용-정리-판정-함수)에 설명이 있습니다.
 
 ### `lifecycle_event` (앱 정리 단계 이벤트)
 
@@ -214,7 +216,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 ## AI 도구 연결 테이블
 
 Codex·Claude Code가 브라우저 동의로 MCP에 연결하면 인증 서버가 연결 하나를 남깁니다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)).
-인증 서버만 읽고 쓰며, 배포 플랫폼 `schema.sql`과 인증 서버 [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)에 같은 DDL이 있습니다. 운영 관리 `schema.sql`에는 넣지 않습니다.
+인증 서버만 읽고 씁니다.
 
 DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니다.
 
@@ -241,7 +243,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 ## 접속 기록 테이블
 
 사용자 앱의 일별 접속(DAU)을 남기는 테이블입니다(S15P31A406-189). ClickHouse를 쓰지 않기로 해서(10/22) PostgreSQL에 둡니다.
-인증 서버가 쓰고, 운영 관리가 읽어 마지막 접속(비활성 앱 감지)·수집 공백일·활용도(DAU·MAU)를 계산하고 오래된 행을 지웁니다. 배포 플랫폼 `schema.sql`, 아래 [원본 DDL](#원본-ddl), 운영 관리 `schema.sql`에 같은 DDL이 있습니다.
+인증 서버가 쓰고, 운영 관리가 읽어 마지막 접속(비활성 앱 감지)·수집 공백일·활용도(DAU·MAU)를 계산하고 오래된 행을 지웁니다.
 
 ### `app_daily_access` (앱 일별 접속 기록)
 
@@ -262,7 +264,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 - **읽기**: 운영 관리만 조회합니다. 관리자·승인자의 접속은 조회할 때 `member.role`로 뺍니다. 화면에는 사용자 수만 보여 줍니다.
 - **보관**: 100일이 지난 행(`access_date`가 KST 오늘보다 100일 넘게 이전)은 운영 관리 정리 배치(매일 00:30)가 지웁니다. 활용도 조회는 최대 90일입니다.
 
-인증 서버 [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)에도 같은 테이블·PK·FK·인덱스·주석을 반영합니다. 공유 `app`이 있을 때만 생성하며 단독 회원 인증 DB에서는 생략합니다. 요청 시각 캡처·비동기 작업 제한·실패 후 재시도·배포 순서는 [인증 서버 구현 계약](../../../auth/README.md#앱-일별-접속-기록-189번-후속-구현)을 따릅니다. 이 동기화는 189번에서 확정한 ERD를 변경하지 않습니다.
+요청 시각 캡처·비동기 작업 제한·실패 후 재시도·배포 순서는 [인증 서버 구현 계약](../../../auth/README.md#앱-일별-접속-기록-189번-후속-구현)을 따릅니다.
 
 ## 인덱스와 외래 키
 
@@ -306,281 +308,4 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 ## 원본 DDL
 
-ERD 도구에서 내보낸 PostgreSQL 16 DDL입니다. 배포 플랫폼 백엔드는 같은 내용을 [`deployment/backend/src/main/resources/db/schema.sql`](../../../deployment/backend/src/main/resources/db/schema.sql)로 두고 로컬·테스트 DB를 만들 때 실행하므로, 스키마를 바꾸면 두 곳을 함께 고칩니다. 열거형은 `CREATE TYPE ... AS ENUM`으로 만들고, PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없어서 `updated_at`은 트리거로 갱신합니다. 빈 DB에 한 번 실행하는 스크립트이며, `CREATE TYPE`과 FK 추가는 다시 실행하면 실패합니다.
-
-<details>
-<summary>펼쳐 보기</summary>
-
-```sql
-CREATE TYPE "ai_tool" AS ENUM ('CODEX', 'CLAUDE_CODE', 'ETC');
-CREATE TYPE "data_source_permission" AS ENUM ('CREATE', 'READ', 'UPDATE', 'DELETE', 'PRIVATE_APP_TABLE');
-CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB');
-CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
-CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
-CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
-CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
-CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
-CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
-CREATE TYPE "publish_request_status" AS ENUM ('PENDING', 'APPROVED', 'CHANGE_REQUIRED', 'REJECTED', 'CANCELED');
-CREATE TYPE "template_status" AS ENUM ('ACTIVE', 'DEPRECATED');
-CREATE TABLE IF NOT EXISTS "agent_client_connection" (
-  "agent_client_connection_id" uuid NOT NULL,
-  "member_id" bigint NOT NULL,
-  "tool" "ai_tool" NOT NULL,
-  "client_id" varchar(100) NOT NULL,
-  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("agent_client_connection_id")
-);
-COMMENT ON TABLE "agent_client_connection" IS 'AI 도구 연결. 액세스 토큰의 sid가 이 ID. 토큰 버전은 Redis에 두고, 7일 동안 갱신하지 않은 연결은 지운다';
-COMMENT ON COLUMN "agent_client_connection"."agent_client_connection_id" IS '연결 ID(액세스 토큰의 sid)';
-COMMENT ON COLUMN "agent_client_connection"."member_id" IS '회원 ID';
-COMMENT ON COLUMN "agent_client_connection"."tool" IS '도구(CODEX/CLAUDE_CODE/ETC)';
-COMMENT ON COLUMN "agent_client_connection"."client_id" IS '에이전트 식별자(OAuth client_id). 도구가 처음 연결할 때 등록해 받고 그 PC에서 다시 쓴다';
-COMMENT ON COLUMN "agent_client_connection"."created_at" IS '연결일시';
-COMMENT ON COLUMN "agent_client_connection"."updated_at" IS '수정일시(마지막 토큰 갱신). 7일 지나면 정리 배치가 지운다';
-CREATE INDEX IF NOT EXISTS "ix_agent_client_connection_member_id" ON "agent_client_connection" ("member_id");
-CREATE TABLE IF NOT EXISTS "app" (
-  "app_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  "name" varchar(100) NOT NULL,
-  "type" "app_type" NOT NULL,
-  "description" varchar(2000),
-  "category" "app_category" NOT NULL,
-  "owner_id" bigint NOT NULL,
-  "template_id" bigint NOT NULL,
-  "status" "app_status" NOT NULL DEFAULT 'DEVELOPING',
-  "repo_url" varchar(500),
-  "domain" varchar(30) NOT NULL,
-  "deploy_image_name" varchar(255),
-  "develop_image_name" varchar(255),
-  "last_accessed_at" timestamptz,
-  "expires_at" timestamptz,
-  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("app_id")
-);
-COMMENT ON TABLE "app" IS '앱(프로젝트)';
-COMMENT ON COLUMN "app"."app_id" IS '앱 ID';
-COMMENT ON COLUMN "app"."name" IS '앱 이름(중복 불가)';
-COMMENT ON COLUMN "app"."type" IS '앱 타입';
-COMMENT ON COLUMN "app"."description" IS '설명';
-COMMENT ON COLUMN "app"."category" IS '분류';
-COMMENT ON COLUMN "app"."owner_id" IS '소유자 회원 ID';
-COMMENT ON COLUMN "app"."template_id" IS '템플릿 ID';
-COMMENT ON COLUMN "app"."status" IS '상태';
-COMMENT ON COLUMN "app"."repo_url" IS '저장소 위치. Base URL은 생략하고 조직명/프로젝트명만 입력한다.';
-COMMENT ON COLUMN "app"."domain" IS '배포도메인';
-COMMENT ON COLUMN "app"."deploy_image_name" IS '운영 배포 이미지';
-COMMENT ON COLUMN "app"."develop_image_name" IS '개발 배포 이미지';
-COMMENT ON COLUMN "app"."last_accessed_at" IS '마지막 접속일시';
-COMMENT ON COLUMN "app"."expires_at" IS '사용 기간 만료일(연장 시 갱신)';
-COMMENT ON COLUMN "app"."created_at" IS '생성일시';
-COMMENT ON COLUMN "app"."updated_at" IS '수정일시';
-CREATE INDEX IF NOT EXISTS "ix_app_owner_id" ON "app" ("owner_id");
-CREATE INDEX IF NOT EXISTS "ix_app_template_id" ON "app" ("template_id");
-CREATE UNIQUE INDEX IF NOT EXISTS "uk_app_domain" ON "app" ("domain") WHERE STATUS <> 'DISPOSED';
-CREATE UNIQUE INDEX IF NOT EXISTS "uk_app_name" ON "app" ("name") WHERE STATUS <> 'DISPOSED';
--- ON UPDATE 를 대신하는 트리거 함수 (PostgreSQL 에는 컬럼의 ON UPDATE 가 없습니다)
-CREATE OR REPLACE FUNCTION "app_on_update"() RETURNS trigger AS $$
-BEGIN
-  IF NEW IS DISTINCT FROM OLD THEN
-    IF NEW."updated_at" IS NOT DISTINCT FROM OLD."updated_at" THEN NEW."updated_at" := CURRENT_TIMESTAMP; END IF;
-  END IF;
-  RETURN NEW;
-END
-$$ LANGUAGE plpgsql;
-DROP TRIGGER IF EXISTS "app_on_update" ON "app";
-CREATE TRIGGER "app_on_update" BEFORE UPDATE ON "app" FOR EACH ROW EXECUTE FUNCTION "app_on_update"();
-CREATE TABLE IF NOT EXISTS "app_daily_access" (
-  "app_id" bigint NOT NULL,
-  "env" "app_env" NOT NULL,
-  "member_id" bigint NOT NULL,
-  "access_date" date NOT NULL,
-  "last_accessed_at" timestamptz NOT NULL,
-  PRIMARY KEY ("app_id", "env", "access_date", "member_id")
-);
-COMMENT ON TABLE "app_daily_access" IS '앱 일별 접속 기록. (앱, 환경, 회원, KST 날짜)마다 한 행. 인증 서버가 허용한 문서 요청을 5분 간격으로 UPSERT하고, 100일 지난 행은 운영 관리 정리 배치가 지운다';
-COMMENT ON COLUMN "app_daily_access"."app_id" IS '앱 ID';
-COMMENT ON COLUMN "app_daily_access"."env" IS '환경(DEV/PROD)';
-COMMENT ON COLUMN "app_daily_access"."member_id" IS '접속한 회원 ID';
-COMMENT ON COLUMN "app_daily_access"."access_date" IS '접속 날짜(KST)';
-COMMENT ON COLUMN "app_daily_access"."last_accessed_at" IS '그날 마지막 접속 일시. 5분 간격으로 기록해 실제보다 최대 5분 이를 수 있다';
-CREATE INDEX IF NOT EXISTS "ix_app_daily_access_access_date" ON "app_daily_access" ("access_date");
-CREATE TABLE IF NOT EXISTS "app_data_source" (
-  "app_id" bigint NOT NULL,
-  "data_source_id" bigint NOT NULL,
-  "granted_at" timestamptz,
-  PRIMARY KEY ("app_id", "data_source_id")
-);
-COMMENT ON TABLE "app_data_source" IS '앱 사용 데이터 소스';
-COMMENT ON COLUMN "app_data_source"."app_id" IS '앱 ID';
-COMMENT ON COLUMN "app_data_source"."data_source_id" IS '데이터 소스 ID';
-COMMENT ON COLUMN "app_data_source"."granted_at" IS '운영 데이터 접근 권한 부여일시';
-CREATE INDEX IF NOT EXISTS "ix_app_data_source_data_source_id" ON "app_data_source" ("data_source_id");
-CREATE TABLE IF NOT EXISTS "data_source" (
-  "data_source_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  "target" "data_source_target" NOT NULL,
-  "key" varchar(255),
-  "permission" data_source_permission[] NOT NULL,
-  "display_name" varchar(100) NOT NULL,
-  "description" varchar(2000),
-  PRIMARY KEY ("data_source_id"),
-  CONSTRAINT "ck_data_source_permission" CHECK ((cardinality("permission")) > 0)
-);
-COMMENT ON TABLE "data_source" IS '데이터 소스';
-COMMENT ON COLUMN "data_source"."data_source_id" IS '데이터 소스 ID';
-COMMENT ON COLUMN "data_source"."target" IS '데이터 소스';
-COMMENT ON COLUMN "data_source"."key" IS '테이블명/버킷';
-COMMENT ON COLUMN "data_source"."permission" IS '세부 권한';
-COMMENT ON COLUMN "data_source"."display_name" IS '표시명';
-COMMENT ON COLUMN "data_source"."description" IS '설명';
-CREATE TABLE IF NOT EXISTS "member" (
-  "member_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  "name" varchar(100) NOT NULL,
-  "sso_subject" varchar(255) NOT NULL,
-  "employee_no" varchar(50) NOT NULL,
-  "email" varchar(255) NOT NULL,
-  "role" "member_role" NOT NULL DEFAULT 'DEVELOPER',
-  "status" "member_status" NOT NULL DEFAULT 'ACTIVE',
-  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("member_id")
-);
-COMMENT ON TABLE "member" IS '회원';
-COMMENT ON COLUMN "member"."member_id" IS '회원 ID';
-COMMENT ON COLUMN "member"."name" IS '이름';
-COMMENT ON COLUMN "member"."sso_subject" IS 'SSO 식별자';
-COMMENT ON COLUMN "member"."employee_no" IS '사번';
-COMMENT ON COLUMN "member"."email" IS '이메일(Outlook)';
-COMMENT ON COLUMN "member"."role" IS '역할(DEVELOPER/REVIEWER/ADMIN)';
-COMMENT ON COLUMN "member"."status" IS '상태(ACTIVE/INACTIVE)';
-COMMENT ON COLUMN "member"."created_at" IS '생성일시';
-COMMENT ON COLUMN "member"."updated_at" IS '수정일시';
-CREATE UNIQUE INDEX IF NOT EXISTS "uk_member_employee_no" ON "member" ("employee_no");
-CREATE UNIQUE INDEX IF NOT EXISTS "uk_member_sso_subject" ON "member" ("sso_subject");
--- ON UPDATE 를 대신하는 트리거 함수 (PostgreSQL 에는 컬럼의 ON UPDATE 가 없습니다)
-CREATE OR REPLACE FUNCTION "member_on_update"() RETURNS trigger AS $$
-BEGIN
-  IF NEW IS DISTINCT FROM OLD THEN
-    IF NEW."updated_at" IS NOT DISTINCT FROM OLD."updated_at" THEN NEW."updated_at" := CURRENT_TIMESTAMP; END IF;
-  END IF;
-  RETURN NEW;
-END
-$$ LANGUAGE plpgsql;
-DROP TRIGGER IF EXISTS "member_on_update" ON "member";
-CREATE TRIGGER "member_on_update" BEFORE UPDATE ON "member" FOR EACH ROW EXECUTE FUNCTION "member_on_update"();
-CREATE TABLE IF NOT EXISTS "notification" (
-  "notification_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  "recipient_id" bigint NOT NULL,
-  "title" varchar(200) NOT NULL,
-  "content" text NOT NULL,
-  "url" varchar(255),
-  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "checked_at" timestamptz,
-  PRIMARY KEY ("notification_id")
-);
-COMMENT ON TABLE "notification" IS '알림 (플랫폼 내 알림)';
-COMMENT ON COLUMN "notification"."notification_id" IS '알림 ID';
-COMMENT ON COLUMN "notification"."recipient_id" IS '수신 회원 ID';
-COMMENT ON COLUMN "notification"."title" IS '제목';
-COMMENT ON COLUMN "notification"."content" IS '내용';
-COMMENT ON COLUMN "notification"."url" IS '연결 URL';
-COMMENT ON COLUMN "notification"."created_at" IS '발송일시';
-COMMENT ON COLUMN "notification"."checked_at" IS '읽은 일시(플랫폼 내 알림)';
-CREATE INDEX IF NOT EXISTS "ix_notification_recipient_id" ON "notification" ("recipient_id");
-CREATE TABLE IF NOT EXISTS "publish_request" (
-  "publish_request_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  "app_id" bigint NOT NULL,
-  "requester_id" bigint NOT NULL,
-  "image_name" varchar(255) NOT NULL,
-  "change_log" text NOT NULL,
-  "status" "publish_request_status" NOT NULL DEFAULT 'PENDING',
-  "reviewer_id" bigint,
-  "reviewer_comment" text,
-  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "closed_at" timestamptz,
-  PRIMARY KEY ("publish_request_id")
-);
-COMMENT ON TABLE "publish_request" IS '공개 요청 심사';
-COMMENT ON COLUMN "publish_request"."publish_request_id" IS '공개 요청 ID';
-COMMENT ON COLUMN "publish_request"."app_id" IS '앱 ID';
-COMMENT ON COLUMN "publish_request"."requester_id" IS '요청자 ID';
-COMMENT ON COLUMN "publish_request"."image_name" IS '대상 도커 이미지';
-COMMENT ON COLUMN "publish_request"."change_log" IS '버전 설명';
-COMMENT ON COLUMN "publish_request"."status" IS '상태';
-COMMENT ON COLUMN "publish_request"."reviewer_id" IS '승인자 ID';
-COMMENT ON COLUMN "publish_request"."reviewer_comment" IS '심사 의견';
-COMMENT ON COLUMN "publish_request"."created_at" IS '요청일시';
-COMMENT ON COLUMN "publish_request"."closed_at" IS '심사 결정 일시';
-CREATE INDEX IF NOT EXISTS "ix_publish_request_app_id" ON "publish_request" ("app_id");
-CREATE INDEX IF NOT EXISTS "ix_publish_request_requester_id" ON "publish_request" ("requester_id");
-CREATE INDEX IF NOT EXISTS "ix_publish_request_reviewer_id" ON "publish_request" ("reviewer_id");
-CREATE UNIQUE INDEX IF NOT EXISTS "uk_publish_request_app_pending" ON "publish_request" ("app_id") WHERE status='PENDING';
-CREATE TABLE IF NOT EXISTS "publish_request_data_source" (
-  "publish_request_id" bigint NOT NULL,
-  "data_source_id" bigint NOT NULL,
-  PRIMARY KEY ("publish_request_id", "data_source_id")
-);
-COMMENT ON TABLE "publish_request_data_source" IS '공개 요청 심사 - 데이터 소스 (매핑 테이블)';
-COMMENT ON COLUMN "publish_request_data_source"."publish_request_id" IS '공개 요청 ID';
-COMMENT ON COLUMN "publish_request_data_source"."data_source_id" IS '사용 데이터 소스 ID';
-CREATE INDEX IF NOT EXISTS "ix_publish_request_data_source_data_source_id" ON "publish_request_data_source" ("data_source_id");
-CREATE TABLE IF NOT EXISTS "template" (
-  "template_id" bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  "name" varchar(100) NOT NULL,
-  "description" varchar(2000),
-  "repo_url" varchar(500) NOT NULL,
-  "status" "template_status" NOT NULL DEFAULT 'ACTIVE',
-  "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("template_id")
-);
-COMMENT ON TABLE "template" IS '표준 템플릿';
-COMMENT ON COLUMN "template"."template_id" IS '템플릿 ID';
-COMMENT ON COLUMN "template"."name" IS '템플릿명';
-COMMENT ON COLUMN "template"."description" IS '설명';
-COMMENT ON COLUMN "template"."repo_url" IS '템플릿 저장소 URL';
-COMMENT ON COLUMN "template"."status" IS '상태';
-COMMENT ON COLUMN "template"."created_at" IS '생성일시';
-COMMENT ON COLUMN "template"."updated_at" IS '수정일시';
-CREATE UNIQUE INDEX IF NOT EXISTS "uk_template_name" ON "template" ("name");
--- ON UPDATE 를 대신하는 트리거 함수 (PostgreSQL 에는 컬럼의 ON UPDATE 가 없습니다)
-CREATE OR REPLACE FUNCTION "template_on_update"() RETURNS trigger AS $$
-BEGIN
-  IF NEW IS DISTINCT FROM OLD THEN
-    IF NEW."updated_at" IS NOT DISTINCT FROM OLD."updated_at" THEN NEW."updated_at" := CURRENT_TIMESTAMP; END IF;
-  END IF;
-  RETURN NEW;
-END
-$$ LANGUAGE plpgsql;
-DROP TRIGGER IF EXISTS "template_on_update" ON "template";
-CREATE TRIGGER "template_on_update" BEFORE UPDATE ON "template" FOR EACH ROW EXECUTE FUNCTION "template_on_update"();
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "agent_client_connection" ADD CONSTRAINT "fk_agent_client_connection_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "app" ADD CONSTRAINT "fk_app_owner" FOREIGN KEY ("owner_id") REFERENCES "member" ("member_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "app" ADD CONSTRAINT "fk_app_template" FOREIGN KEY ("template_id") REFERENCES "template" ("template_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "app_daily_access" ADD CONSTRAINT "fk_app_daily_access_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "app_data_source" ADD CONSTRAINT "fk_app_ds_ds" FOREIGN KEY ("data_source_id") REFERENCES "data_source" ("data_source_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "notification" ADD CONSTRAINT "fk_noti_recipient" FOREIGN KEY ("recipient_id") REFERENCES "member" ("member_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "publish_request" ADD CONSTRAINT "fk_publish_app" FOREIGN KEY ("app_id") REFERENCES "app" ("app_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "publish_request" ADD CONSTRAINT "fk_publish_request_reviewer_id" FOREIGN KEY ("reviewer_id") REFERENCES "member" ("member_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "publish_request" ADD CONSTRAINT "fk_publish_requester" FOREIGN KEY ("requester_id") REFERENCES "member" ("member_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "publish_request_data_source" ADD CONSTRAINT "fk_prds_ds" FOREIGN KEY ("data_source_id") REFERENCES "data_source" ("data_source_id");
--- 참조 무결성을 위반하는 기존 데이터가 있으면 실패합니다
-ALTER TABLE "publish_request_data_source" ADD CONSTRAINT "fk_prds_request" FOREIGN KEY ("publish_request_id") REFERENCES "publish_request" ("publish_request_id");
-```
-
-</details>
+실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나입니다. ERD 도구에서 내보낸 DDL(공통 테이블)에 인증 서버의 회원 수정일시 트리거와 운영 관리 전용 객체를 더한 것이며, 빈 DB에 한 번 실행합니다(`CREATE TYPE`과 FK 추가는 다시 실행하면 실패합니다). 열거형은 `CREATE TYPE ... AS ENUM`으로 만들고, PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없어서 `updated_at`은 트리거로 갱신합니다. 이미 있는 DB에 적용할 변경 SQL은 [DB 변경 이력](db-changes/README.md)에 있습니다.

@@ -25,6 +25,11 @@ test('운영 관리 백엔드는 pod 1개로 뜨고 가짜 구현 허용을 명�
   assert.equal(env(part, 'SERVICE_BASE_DOMAIN'), 'gscode.co.kr')
 })
 
+test('운영 관리 백엔드는 운영 DB에서 기동할 때 DDL을 실행하지 않는다', () => {
+  // 앱은 schema.sql을 실행하지 않지만(ADR 0026), 기동 때 실행하던 이전 이미지로 되돌려도 운영 RDS의 공유 테이블을 건드리지 않게 막습니다.
+  assert.equal(env(deployment(render(), 'ops-backend'), 'SQL_INIT_MODE'), 'never')
+})
+
 test('가짜 구현 허용을 끄면 false를 넣고, 다른 백엔드에는 넣지 않는다', () => {
   const yaml = render('--set', 'ops.allowFakes=false')
   assert.equal(env(deployment(yaml, 'ops-backend'), 'OPS_ALLOW_FAKES'), 'false')

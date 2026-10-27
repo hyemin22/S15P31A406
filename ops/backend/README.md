@@ -26,7 +26,7 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 `main` 옆 아이콘으로 자동 생성된 실행 설정은 작업 폴더가 저장소 루트라서 `No Docker Compose file found` 오류가 납니다.
 그 설정을 쓰려면 실행 설정의 **작업 디렉터리**를 `$MODULE_WORKING_DIR$`(= `ops/backend`)로 바꿉니다.
 
-- 테이블은 앱이 시작할 때 `src/main/resources/schema.sql`로 자동으로 만들어집니다(Flyway 미사용). 자세한 규칙은 [코드 컨벤션 §10](docs/conventions/code.md#10-db-스키마)을 봅니다.
+- 테이블은 DB 컨테이너를 처음 만들 때 공통 스키마 원본 [`common/db/schema.sql`](../../common/db/schema.sql)로 만들어집니다(Flyway 미사용, 앱은 DDL을 실행하지 않음). 원본이 바뀌면 [DB 변경 이력](../../docs/wiki/02-architecture/db-changes/README.md)의 up SQL을 적용하거나 `docker compose down -v`로 DB를 다시 만듭니다. 자세한 규칙은 [코드 컨벤션 §10](docs/conventions/code.md#10-db-스키마)을 봅니다.
 - DB 컨테이너(`gscode-ops-postgres`)는 앱을 꺼도 남아 있고, 데이터는 볼륨에 유지됩니다.
 - DataGrip 등에서는 `localhost:5432`, DB `gscode_ops`, 사용자 `gscode`, 비밀번호는 `.env` 값으로 접속합니다.
 - DB를 완전히 지우려면 `docker compose down -v`를 실행합니다.
@@ -53,7 +53,7 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 
 알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)를 로컬에서 확인하는 방법입니다.
 
-1. 앱을 한 번 실행해 테이블을 만든 뒤, [`db/local-seed.sql`](db/local-seed.sql)을 DataGrip 등에서 실행합니다. 빈 DB면 관리자가 `member_id` 1입니다.
+1. 앱을 한 번 실행해 DB 컨테이너(테이블 포함)를 만든 뒤, [`db/local-seed.sql`](db/local-seed.sql)을 DataGrip 등에서 실행합니다. 빈 DB면 관리자가 `member_id` 1입니다.
 2. Teams까지 확인하려면 Teams 채널의 **워크플로 → "웹훅 요청을 받으면 채널에 게시"**로 webhook URL을 만들고, IntelliJ 실행 설정의 환경 변수에 `TEAMS_WEBHOOK_URL`로 넣습니다.
    - 저장소의 `.run/ops-backend.run.xml`은 커밋되는 파일입니다. URL은 비밀값이라 이 설정에 저장하지 말고, 실행 설정을 복사해 "Store as project file"을 끈 설정에 넣거나 OS 사용자 환경 변수로 둡니다.
    - 넣지 않으면 Teams는 건너뛰고 플랫폼 알림만 남습니다(테스트 결과에 "설정 안 됨").
@@ -164,7 +164,7 @@ export JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStoreType=Windows-ROOT"
 | [API 규칙](docs/conventions/api.md) | 경로, 상태 코드, 접근 권한 표기 |
 | [환경 변수 규칙](docs/conventions/environment.md) | 설정값 위치 기준, `.env`·`application.properties` 역할 |
 | [문서 작성 규칙](docs/conventions/documentation.md) | 어떤 내용을 어느 문서에 쓰는지 |
-| [ERD](docs/erd.md) | 다이어그램과 DDL (PostgreSQL 16) |
+| [ERD](docs/erd.md) | 다이어그램과 운영 관리 전용 테이블·함수 (DDL은 [`common/db/schema.sql`](../../common/db/schema.sql)) |
 | [ADR](docs/adr/) | 백엔드 전용 기술 결정 |
 
 ```text
@@ -173,8 +173,7 @@ src/main/kotlin/kr/co/gscode/management/
 ├── global/config/       # 공통 설정 (OpenAPI 등)
 └── <domain>/            # controller, service, repository, domain, dto
 src/main/resources/
-├── application.properties
-└── schema.sql           # 테이블 DDL (앱 시작 시 실행, ADR-0001)
+└── application.properties   # DDL은 두지 않음(공통 원본 common/db/schema.sql, 팀 ADR 0026)
 ```
 
 공통 응답·예외 처리·로깅은 S15P31A406-24에서 추가합니다.

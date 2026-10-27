@@ -14,8 +14,8 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 ./gradlew :deployment:bootRun   # 저장소 루트에서. compose.yaml의 PostgreSQL 16을 띄운 뒤 local 프로필로 앱 실행
 ```
 
-- DB 컨테이너를 처음 만들 때 `src/main/resources/db/schema.sql`(스키마)과 `db/local-seed.sql`(개발용 회원·템플릿·데이터 소스)을 실행합니다.
-- 스키마를 바꾼 뒤에는 `docker compose down -v`로 DB를 지우고 다시 실행합니다. 이미 만든 DB에는 스키마 변경이 자동으로 반영되지 않습니다.
+- DB 컨테이너를 처음 만들 때 공통 스키마 원본 [`common/db/schema.sql`](../../common/db/schema.sql)과 `db/local-seed.sql`(개발용 회원·템플릿·데이터 소스)을 실행합니다.
+- 스키마를 바꾼 뒤에는 `docker compose down -v`로 DB를 지우고 다시 실행하거나, 이미 만든 DB에 [DB 변경 이력](../../docs/wiki/02-architecture/db-changes/README.md)의 up SQL을 적용합니다. 이미 만든 DB에는 스키마 변경이 자동으로 반영되지 않습니다.
 - Hibernate는 테이블을 만들지 않고 엔티티와 테이블이 맞는지만 검사합니다(`ddl-auto: validate`).
 
 | 주소 | 내용 |

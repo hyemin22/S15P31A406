@@ -123,7 +123,7 @@ npm run build        # vue-tsc 타입 체크 + 프로덕션 빌드
 ### 놓치기 쉬운 규칙
 
 - 기본 패키지는 팀 컨벤션(`com.gscode`)과 달리 `kr.co.gscode.management`입니다.
-- Flyway를 쓰지 않습니다. 스키마를 바꾸면 같은 MR에서 `backend/src/main/resources/schema.sql`, `backend/docs/erd.md`의 DDL을 함께 고칩니다([ADR-0001](backend/docs/adr/0001-schema-sql-instead-of-flyway.md)).
+- Flyway를 쓰지 않고, 앱은 기동할 때 DDL을 실행하지 않습니다. 스키마를 바꾸면 같은 MR에서 공통 원본 `../common/db/schema.sql`, [DB 변경 이력](../docs/wiki/02-architecture/db-changes/README.md)의 버전 문서, `backend/docs/erd.md`를 함께 고칩니다([팀 ADR 0026](../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 - 새 오류 코드는 코드보다 [API 명세서의 오류 코드](운영관리_API명세서_v0.7.md#오류-코드)에 먼저 추가하고, 팀 [API 명세의 오류 코드](../docs/wiki/02-architecture/api-spec.md#오류-코드)에도 같은 MR에서 반영합니다.
 
 ### 완료 전 검사

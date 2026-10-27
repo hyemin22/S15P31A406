@@ -10,5 +10,5 @@ services:
     ports:
       - '5432:5432'
     volumes:
-      - './src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro'
+      - '../../common/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro'
       - './db/local-seed.sql:/docker-entrypoint-initdb.d/02-local-seed.sql:ro'

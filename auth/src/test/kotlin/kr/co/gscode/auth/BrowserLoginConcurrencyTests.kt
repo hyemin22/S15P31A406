@@ -27,8 +27,6 @@ import kotlin.test.assertTrue
 @SpringBootTest(
     properties = [
         "server.ssl.enabled=false",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/auth-schema.sql",
         "auth.access-cache.maintenance-enabled=false",
     ],
 )
