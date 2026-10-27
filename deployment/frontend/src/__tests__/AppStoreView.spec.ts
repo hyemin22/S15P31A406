@@ -26,6 +26,7 @@ const APP: ProjectSummary = {
   serviceUrl: 'https://sales-dashboard.gscode.co.kr',
   createdAt: '2026-10-01T10:00:00+09:00',
   updatedAt: '2026-10-01T10:00:00+09:00',
+  lastPublishedAt: '2026-10-20T15:30:00+09:00',
 }
 
 function pageResponse(data: ProjectSummary[], totalCount = data.length, page = 1): Response {
@@ -59,12 +60,66 @@ describe('AppStoreView', () => {
     expect(calledUrls(fetchMock)).toEqual([
       '/api/v1/projects?status=OPERATING&sort=NAME&page=1&size=24',
     ])
-    const card = wrapper.find('a[href="/apps/3"]')
+    const card = wrapper.find('ul > li article')
     expect(card.text()).toContain('판매량 대시보드')
     expect(card.text()).toContain('대시보드')
     expect(card.text()).toContain('지역별 판매량을 봅니다.')
     expect(card.text()).toContain('홍길동')
     expect(wrapper.text()).toContain('앱 1개')
+  })
+
+  it('카드를 눌러도 아무 화면으로도 옮기지 않는다', async () => {
+    const push = vi.spyOn(router, 'push')
+    const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([APP])))
+
+    expect(wrapper.find('a[href="/apps/3"]').exists()).toBe(false)
+    await wrapper.find('ul > li article').trigger('click')
+    await flushPromises()
+
+    expect(push).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    push.mockRestore()
+  })
+
+  it('열기는 앱의 서비스 주소를 새 탭으로 연다', async () => {
+    const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([APP])))
+
+    const open = wrapper.findAll('ul > li a').find((a) => a.text().startsWith('열기'))!
+    expect(open.attributes('href')).toBe('https://sales-dashboard.gscode.co.kr')
+    expect(open.attributes('target')).toBe('_blank')
+    expect(open.attributes('rel')).toBe('noopener noreferrer')
+  })
+
+  it('상세는 이름·설명 전문·제작자·마지막 공개 일자를 창으로 보여 준다', async () => {
+    const app = { ...APP, description: '지역별 판매량을 봅니다.\n매일 아침 갱신합니다.' }
+    const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([app])))
+
+    await wrapper
+      .findAll('ul > li button')
+      .find((b) => b.text().startsWith('상세'))!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.querySelector('h2')!.textContent).toBe('판매량 대시보드')
+    expect(dialog.textContent).toContain('지역별 판매량을 봅니다.\n매일 아침 갱신합니다.')
+    expect(dialog.textContent).toContain('홍길동')
+    expect(dialog.textContent).toContain('2026.10.20')
+  })
+
+  it('공개 기록이 없는 앱은 상세에 기록 없음으로 보여 준다', async () => {
+    const app = { ...APP, description: null, lastPublishedAt: null }
+    const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([app])))
+
+    await wrapper
+      .findAll('ul > li button')
+      .find((b) => b.text().startsWith('상세'))!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('설명이 없습니다.')
+    expect(dialog.textContent).toContain('기록 없음')
   })
 
   it('검색어·분류·정렬을 바꾸면 그 조건으로 다시 불러온다', async () => {

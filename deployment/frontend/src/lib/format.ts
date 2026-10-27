@@ -4,6 +4,11 @@ export function formatMonthDay(isoDateTime: string): string {
   return `${month}.${day}`
 }
 
+/** ISO 8601 일시에서 'YYYY.MM.DD'를 꺼낸다. 시간대 변환 없이 서버가 준 날짜(+09:00)를 그대로 쓴다. */
+export function formatDate(isoDateTime: string): string {
+  return isoDateTime.slice(0, 10).replace(/-/g, '.')
+}
+
 /** ISO 8601 일시에서 'HH:mm'을 꺼낸다. */
 export function formatHourMinute(isoDateTime: string): string {
   return isoDateTime.slice(11, 16)

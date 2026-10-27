@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import { SearchIcon, UserRound } from '@lucide/vue'
+import { ExternalLinkIcon, SearchIcon, UserRound } from '@lucide/vue'
 import type { AppCategory, ProjectSort, ProjectSummary } from '@/api/project'
 import { APP_CATEGORY_LABELS, listProjects } from '@/api/project'
 import { ApiError } from '@/api/http'
+import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/common/PageHeader.vue'
 
@@ -39,6 +48,15 @@ const loaded = ref(false)
 const loadError = ref('')
 // 조건을 빨리 바꾸면 늦게 온 이전 응답이 새 결과를 덮지 않게 합니다.
 let generation = 0
+
+/** 「상세」 창에 보여 줄 앱. 창을 닫아도 닫히는 동안 내용이 비지 않게 남겨 둡니다. */
+const detailApp = ref<ProjectSummary | null>(null)
+const detailOpen = ref(false)
+
+function openDetail(app: ProjectSummary) {
+  detailApp.value = app
+  detailOpen.value = true
+}
 
 const hasMore = computed(() => apps.value.length < totalCount.value)
 
@@ -158,10 +176,7 @@ onMounted(() => load())
     </p>
     <ul v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <li v-for="app in apps" :key="app.projectId">
-        <RouterLink
-          :to="{ name: 'app-detail', params: { projectId: app.projectId } }"
-          class="flex h-full flex-col gap-3 rounded-xl border bg-card p-5 hover:border-primary"
-        >
+        <article class="flex h-full flex-col gap-3 rounded-xl border bg-card p-5">
           <div class="flex items-start justify-between gap-2">
             <span class="font-bold">{{ app.name }}</span>
             <span
@@ -176,11 +191,50 @@ onMounted(() => load())
           <span class="flex items-center gap-1.5 text-caption text-muted-foreground">
             <UserRound class="size-3.5" aria-hidden="true" />{{ app.owner.name }}
           </span>
-        </RouterLink>
+          <div class="flex justify-end gap-2">
+            <Button variant="outline" size="sm" @click="openDetail(app)">
+              상세<span class="sr-only"> {{ app.name }}</span>
+            </Button>
+            <Button as-child size="sm">
+              <a :href="app.serviceUrl" target="_blank" rel="noopener noreferrer">
+                열기<ExternalLinkIcon aria-hidden="true" />
+                <span class="sr-only">{{ app.name }} (새 탭에서 열림)</span>
+              </a>
+            </Button>
+          </div>
+        </article>
       </li>
     </ul>
     <div v-if="hasMore" class="flex justify-center">
       <Button variant="outline" :disabled="loading" @click="load(true)">더 보기</Button>
     </div>
   </template>
+
+  <Dialog v-model:open="detailOpen">
+    <DialogContent v-if="detailApp" class="max-h-[85dvh] overflow-y-auto text-body sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle class="text-card-title font-bold">{{ detailApp.name }}</DialogTitle>
+        <DialogDescription class="text-caption">
+          {{ APP_CATEGORY_LABELS[detailApp.category] }}
+        </DialogDescription>
+      </DialogHeader>
+      <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2 text-caption">
+        <dt class="text-muted-foreground">설명</dt>
+        <dd class="break-all whitespace-pre-line">
+          {{ detailApp.description || '설명이 없습니다.' }}
+        </dd>
+        <dt class="text-muted-foreground">제작자</dt>
+        <dd>{{ detailApp.owner.name }}</dd>
+        <dt class="text-muted-foreground">마지막 공개</dt>
+        <dd>
+          {{ detailApp.lastPublishedAt ? formatDate(detailApp.lastPublishedAt) : '기록 없음' }}
+        </dd>
+      </dl>
+      <DialogFooter>
+        <DialogClose as-child>
+          <Button variant="outline">닫기</Button>
+        </DialogClose>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>
