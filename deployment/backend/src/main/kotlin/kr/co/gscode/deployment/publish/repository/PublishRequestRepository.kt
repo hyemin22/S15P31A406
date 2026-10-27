@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import java.time.OffsetDateTime
 
 interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
     /** 요청 행을 잠가, 여러 승인자가 같은 요청을 동시에 처리해도 판정이 하나만 남게 합니다. */
@@ -49,6 +50,19 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         status: PublishRequestStatus,
     ): List<Long>
 
+    /** [appIds] 앱마다 [status]인 요청의 가장 늦은 심사 결정 일시입니다. 프로젝트 목록(PROJ-01)이 마지막 공개 일시를 한 번에 찾을 때 씁니다. */
+    @Query(
+        """
+        SELECT p.app.id AS appId, MAX(p.closedAt) AS closedAt FROM PublishRequest p
+        WHERE p.app.id IN :appIds AND p.status = :status
+        GROUP BY p.app.id
+        """,
+    )
+    fun findLatestClosedAtByStatus(
+        appIds: Collection<Long>,
+        status: PublishRequestStatus,
+    ): List<AppClosedAt>
+
     /** APR-01 승인 목록. 앱·요청자는 주지 않으면 거르지 않습니다. 정렬은 [pageable]로 정합니다. */
     @Query(
         """
@@ -64,6 +78,12 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         requesterId: Long?,
         pageable: Pageable,
     ): Page<PublishRequest>
+}
+
+/** 앱 ID와 그 앱 요청의 심사 결정 일시입니다. */
+interface AppClosedAt {
+    val appId: Long
+    val closedAt: OffsetDateTime?
 }
 
 /** [request] 직전에 승인된 같은 앱의 요청입니다. 처음 공개하는 요청이면 null입니다. */

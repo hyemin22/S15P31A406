@@ -88,6 +88,8 @@ export interface ProjectSummary {
   serviceUrl: string
   createdAt: string
   updatedAt: string
+  /** 운영에 공개된 가장 최근 버전의 승인 일시. 공개 요청이 승인된 적이 없으면 null입니다. */
+  lastPublishedAt: string | null
 }
 
 export type ProjectSort = 'NAME' | 'LATEST'

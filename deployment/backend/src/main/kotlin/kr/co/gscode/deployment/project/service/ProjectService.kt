@@ -82,7 +82,7 @@ class ProjectService(
                 pageable = PageRequest.of(page - 1, size, order),
             )
         return PageResponse(
-            data = result.content.map { ProjectSummaryResponse.of(it, addresses) },
+            data = summaries(result.content),
             page = page,
             totalCount = result.totalElements,
         )
@@ -161,9 +161,23 @@ class ProjectService(
                 dataSourceId = dataSourceId,
             )
         return kr.co.gscode.deployment.project.dto.SimilarProjectsResponse(
-            result.content.take(limit).map { ProjectSummaryResponse.of(it, addresses) },
+            summaries(result.content.take(limit)),
             result.totalElements > limit,
         )
+    }
+
+    /** 목록 카드에 앱마다 마지막으로 공개된(승인된) 일시를 붙입니다. 쪽마다 한 번만 조회합니다. */
+    private fun summaries(apps: List<App>): List<ProjectSummaryResponse> {
+        val appIds = apps.map { checkNotNull(it.id) }
+        val lastPublishedAt =
+            if (appIds.isEmpty()) {
+                emptyMap()
+            } else {
+                publishRequestRepository
+                    .findLatestClosedAtByStatus(appIds, PublishRequestStatus.APPROVED)
+                    .associate { it.appId to it.closedAt }
+            }
+        return apps.map { ProjectSummaryResponse.of(it, addresses, lastPublishedAt[it.id]) }
     }
 
     fun checkDomain(domain: String): DomainCheckResponse {
