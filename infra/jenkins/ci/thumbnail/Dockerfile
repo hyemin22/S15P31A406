@@ -1,4 +1,4 @@
-# 썸네일 촬영 컨테이너입니다(S15P31A406-261, ADR 0027). ci/thumbnail.sh가 Jenkins 호스트에서 처음 한 번 만들고, 촬영할 때마다 새로 띄웁니다.
+# 썸네일 촬영 컨테이너입니다(S15P31A406-261, ADR 0029). ci/thumbnail.sh가 Jenkins 호스트에서 처음 한 번 만들고, 촬영할 때마다 새로 띄웁니다.
 # 브라우저와 그 의존 패키지는 공식 Playwright 이미지에 있고, 같은 버전의 playwright-core만 더합니다. 버전을 올릴 때는 두 곳을 함께 바꿉니다.
 FROM mcr.microsoft.com/playwright:v1.64.1-noble
 

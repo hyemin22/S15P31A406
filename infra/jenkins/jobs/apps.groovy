@@ -29,7 +29,7 @@ pipelineJob('gscode-dispatch') {
   }
 }
 
-// 확인용 배포가 끝난 앱의 첫 화면을 찍어 썸네일로 올리는 Job입니다(S15P31A406-261, ADR 0027).
+// 확인용 배포가 끝난 앱의 첫 화면을 찍어 썸네일로 올리는 Job입니다(S15P31A406-261, ADR 0029).
 // 배포 플랫폼이 Argo CD 반영을 확인한 뒤 실행합니다. 앱 Job과 따로라 촬영이 실패해도 배포 결과·진행 상황(DEP-06)에 영향이 없습니다.
 pipelineJob('gscode-thumbnail') {
   description('배포 플랫폼이 실행하는 썸네일 촬영 Job입니다. 확인용 주소의 첫 화면을 Playwright로 찍어 배포 플랫폼에 올립니다.')

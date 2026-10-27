@@ -81,7 +81,7 @@ secrets:
   auth:
     healthCheckToken: true    # AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN ← service-tokens/health-check
     prometheusToken: true     # AUTH_APP_ACCESS_PROMETHEUS_TOKEN ← service-tokens/prometheus
-    # 썸네일 자동 촬영 토큰(ADR 0027)의 HS256 비밀키. 배포 플랫폼과 같은 경로를 읽습니다. SSM에 등록하기 전이라 꺼 둡니다.
+    # 썸네일 자동 촬영 토큰(ADR 0029)의 HS256 비밀키. 배포 플랫폼과 같은 경로를 읽습니다. SSM에 등록하기 전이라 꺼 둡니다.
     thumbnailCaptureKey: false  # THUMBNAIL_CAPTURE_KEY ← service-tokens/thumbnail-capture-key
   # 배포 플랫폼 deployment-env에 더합니다. 공개 심사 결과의 Teams·Outlook 발송(S15P31A406-275). 운영 관리와 같은 SSM 값을 읽습니다.
   deployment:

@@ -127,7 +127,7 @@ gscode:
       delay: 1m
   thumbnails:
     capture:
-      # 썸네일 자동 촬영(ADR 0027). 촬영 토큰의 HS256 비밀키로, 인증 서버의 THUMBNAIL_CAPTURE_KEY와 같은 값입니다(32바이트 이상).
+      # 썸네일 자동 촬영(ADR 0029). 촬영 토큰의 HS256 비밀키로, 인증 서버의 THUMBNAIL_CAPTURE_KEY와 같은 값입니다(32바이트 이상).
       # 비우면 확인용 배포 뒤 촬영을 요청하지 않습니다. 운영은 SSM service-tokens/thumbnail-capture-key에서 받습니다.
       key: ${THUMBNAIL_CAPTURE_KEY:}
       # 배포 플랫폼이 실행하는 Jenkins 촬영 Job(infra/jenkins/jobs/apps.groovy)입니다.

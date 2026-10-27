@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
 /**
- * 썸네일 자동 촬영 설정입니다([ADR 0027](docs/wiki/02-architecture/adr/0027-thumbnail-capture-token-playwright.md)).
+ * 썸네일 자동 촬영 설정입니다([ADR 0029](docs/wiki/02-architecture/adr/0029-thumbnail-capture-token-playwright.md)).
  * [key]가 없으면 촬영을 요청하지 않습니다. data class의 toString에 비밀키가 나오지 않도록 일반 클래스로 둡니다.
  */
 @ConfigurationProperties("gscode.thumbnails.capture")

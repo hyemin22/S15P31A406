@@ -22,7 +22,7 @@ interface JenkinsClient {
     ): PipelineRun?
 
     /**
-     * 썸네일 촬영 Job([job])을 실행 대기열에 넣습니다(S15P31A406-261, ADR 0027). 촬영 토큰은 Job의 비밀번호 파라미터라 빌드 기록에 남지 않습니다.
+     * 썸네일 촬영 Job([job])을 실행 대기열에 넣습니다(S15P31A406-261, ADR 0029). 촬영 토큰은 Job의 비밀번호 파라미터라 빌드 기록에 남지 않습니다.
      * Job이 찍은 이미지를 썸네일 웹훅(HOOK-03)으로 올립니다.
      */
     fun triggerThumbnailCapture(

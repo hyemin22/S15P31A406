@@ -49,7 +49,7 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 
 ## 썸네일 촬영 토큰 예외 (S15P31A406-261)
 
-앱 썸네일 자동 촬영의 Playwright가 확인용 주소의 첫 화면을 그릴 수 있도록, 로그인 쿠키가 없는 Bearer 요청 중 계측 경로(`/actuator/health`, `/actuator/prometheus`)가 아닌 것은 배포 플랫폼이 서명한 촬영 토큰으로만 판정합니다([ADR 0027](0027-thumbnail-capture-token-playwright.md)).
+앱 썸네일 자동 촬영의 Playwright가 확인용 주소의 첫 화면을 그릴 수 있도록, 로그인 쿠키가 없는 Bearer 요청 중 계측 경로(`/actuator/health`, `/actuator/prometheus`)가 아닌 것은 배포 플랫폼이 서명한 촬영 토큰으로만 판정합니다([ADR 0029](0029-thumbnail-capture-token-playwright.md)).
 
 - 앱 배포 상태 확인을 먼저 하고, **확인용 주소에서만**, **GET·HEAD만**, HS256 서명·발급자·대상·용도·10분 만료가 맞고 토큰의 호스트·앱 ID가 요청과 같을 때 통과합니다. 화면을 그리려면 머리말·정적 파일·조회 API가 필요하므로 경로·쿼리는 제한하지 않습니다.
 - 공개 주소·다른 앱·변경 메서드·잘못된 토큰은 401이고 SSO로 보내지 않습니다. 비밀키(`THUMBNAIL_CAPTURE_KEY`)가 없으면 촬영 토큰을 모두 거절합니다.

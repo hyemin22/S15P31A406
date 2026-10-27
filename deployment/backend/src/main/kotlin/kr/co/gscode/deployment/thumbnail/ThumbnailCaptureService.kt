@@ -36,7 +36,7 @@ enum class CaptureOutcome {
 }
 
 /**
- * 확인용 배포가 끝난 앱의 첫 화면을 Jenkins 촬영 Job(Playwright)에 찍게 합니다(S15P31A406-261, ADR 0027).
+ * 확인용 배포가 끝난 앱의 첫 화면을 Jenkins 촬영 Job(Playwright)에 찍게 합니다(S15P31A406-261, ADR 0029).
  *
  * 1. Jenkins 웹훅(HOOK-01)이 개발 배포를 커밋하면 [requestAfterCommit]이 이 배포를 기억합니다.
  * 2. [ThumbnailCaptureProperties.pollInterval]마다 DEP-06과 같은 판정([DeployManifestService.devDeployStage])으로 Argo CD 반영을 확인합니다.

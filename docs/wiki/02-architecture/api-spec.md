@@ -203,7 +203,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - **PROJ-12 보기 권한**: 운영 중(`OPERATING`)인 앱은 로그인한 사용자 모두, 그 밖의 앱은 담당 현업자·승인자·관리자만 봅니다(확인용 주소를 열 수 있는 사람과 같음). 다른 사람은 ERR-COMMON-03(403)이고 화면은 기본 그림을 보여 줍니다. `v`가 지금 버전이면 `Cache-Control: max-age=31536000, private, immutable`, 아니면 `no-cache, private`입니다. 올린 파일이라 `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`를 붙입니다.
 - **PROJ-13 검사**: 형식은 브라우저가 보낸 Content-Type이 아니라 파일 앞부분(PNG·JPEG·WebP 시그니처)으로 정합니다. SVG·GIF는 받지 않습니다. 한도는 2MB(`spring.servlet.multipart.max-file-size`와 같음)이고, 넘으면 ERR-PROJ-10(413)입니다. 본문이 8MB(`server.tomcat.max-swallow-size`)를 넘으면 응답 없이 연결을 끊습니다. 포털은 보내기 전에 형식·크기를 먼저 확인합니다. 앱 행을 잠가 같은 앱에 동시에 올려도 하나씩 반영합니다.
 - **지우는 시점**: 새 이미지는 키를 기록하기 전에 올리고, 이전 이미지는 커밋한 뒤 지웁니다(실패하면 로그만 남김). 저장소에 올리지 못하면 ERR-COMMON-07(502)이고 이전 썸네일은 그대로입니다. 프로젝트 삭제(PROJ-09)·이관(PROJ-10)으로 앱을 폐기하면 썸네일도 지웁니다(이관한 새 앱으로 옮기지 않음). 가이드 버킷은 버전 관리를 켜 두어 지운 이미지는 이전 버전으로 30일 남습니다.
-- **자동 촬영(2단계)**: 확인용 배포가 Argo CD에 반영되면 배포 플랫폼이 Jenkins 촬영 Job을 실행하고, 결과를 HOOK-03으로 받아 `auto-<UUID>.jpg`로 등록합니다. 직접 올린 썸네일이 있으면 촬영하지 않고 덮어쓰지도 않습니다. 직접 올린 썸네일을 지우면(PROJ-14) 다음 확인용 배포부터 다시 자동 촬영합니다. 촬영 토큰·인증 서버 예외·Playwright 컨테이너는 [ADR 0027](adr/0027-thumbnail-capture-token-playwright.md)을 따릅니다.
+- **자동 촬영(2단계)**: 확인용 배포가 Argo CD에 반영되면 배포 플랫폼이 Jenkins 촬영 Job을 실행하고, 결과를 HOOK-03으로 받아 `auto-<UUID>.jpg`로 등록합니다. 직접 올린 썸네일이 있으면 촬영하지 않고 덮어쓰지도 않습니다. 직접 올린 썸네일을 지우면(PROJ-14) 다음 확인용 배포부터 다시 자동 촬영합니다. 촬영 토큰·인증 서버 예외·Playwright 컨테이너는 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md)을 따릅니다.
 - **MCP**: 이미지 파일을 주고받는 포털 전용 API라 PROJ-12~14는 `@McpExcluded`입니다. AI 도구는 PROJ-01·02의 `thumbnailUrl`로 썸네일이 있는지만 봅니다.
 
 #### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
@@ -444,7 +444,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 커밋에 실패하면 ERR-COMMON-07(502)로 응답해 Jenkins가 다시 보내게 한다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
-| HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나, 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0027](adr/0027-thumbnail-capture-token-playwright.md). |
+| HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나, 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md). |
 
 ### 배포 승인
 

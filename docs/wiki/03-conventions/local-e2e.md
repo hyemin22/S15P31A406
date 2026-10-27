@@ -349,7 +349,7 @@ SeaweedFS는 버킷마다 볼륨을 7개씩 잡으므로 compose에서 볼륨 �
 
 앱 썸네일(PROJ-12~14, S15P31A406-261)도 이 버킷의 `thumbnails/<프로젝트 ID>/` 아래에 둡니다. 따로 넣을 값은 없고, 버킷이 있어야 올릴 수 있습니다(`publishRules`가 없으면 만듭니다). 이미 있는 로컬 DB에는 [DB 변경 0003](../02-architecture/db-changes/0003-2026-10-27-app-thumbnail.md)의 up SQL을 먼저 실행합니다. 앱 상세 「화면 미리보기」에서 PNG·JPG·WebP(2MB 이하)를 올리면 앱 스토어 카드와 「상세」 창에 보입니다.
 
-확인용 배포 뒤 자동 촬영(ADR 0027)까지 보려면 3-1절 환경에서 `.env`에 `THUMBNAIL_CAPTURE_KEY`(32바이트 이상 난수, 인증 서버·배포 백엔드가 함께 읽음)와 `THUMBNAIL_HOST_RESOLVER_RULES=MAP *.gscode.localhost host.docker.internal`(Jenkins 촬영 컨테이너가 호스트의 Envoy Gateway를 찾게 함)을 넣고, 인증·배포 백엔드를 다시 띄우고 Jenkins 컨테이너를 다시 만듭니다(`docker compose up -d --build jenkins`). 처음 촬영할 때 Jenkins 호스트가 Playwright 이미지(약 2GB)를 받습니다. 확인용 배포가 Argo CD에 반영되면 20초 안에 Jenkins `gscode-thumbnail` Job이 돌고, 앱 상세 「화면 미리보기」에 자동 촬영 이미지가 보입니다. 직접 올린 이미지가 있으면 찍지 않습니다.
+확인용 배포 뒤 자동 촬영(ADR 0029)까지 보려면 3-1절 환경에서 `.env`에 `THUMBNAIL_CAPTURE_KEY`(32바이트 이상 난수, 인증 서버·배포 백엔드가 함께 읽음)와 `THUMBNAIL_HOST_RESOLVER_RULES=MAP *.gscode.localhost host.docker.internal`(Jenkins 촬영 컨테이너가 호스트의 Envoy Gateway를 찾게 함)을 넣고, 인증·배포 백엔드를 다시 띄우고 Jenkins 컨테이너를 다시 만듭니다(`docker compose up -d --build jenkins`). 처음 촬영할 때 Jenkins 호스트가 Playwright 이미지(약 2GB)를 받습니다. 확인용 배포가 Argo CD에 반영되면 20초 안에 Jenkins `gscode-thumbnail` Job이 돌고, 앱 상세 「화면 미리보기」에 자동 촬영 이미지가 보입니다. 직접 올린 이미지가 있으면 찍지 않습니다.
 
 공유 `gscode-rules` 버킷에 발행하면 같은 SeaweedFS를 쓰는 다른 worktree의 배포 요청도 새 묶음으로 판정됩니다. 혼자 확인할 때는 `RULES_BUCKET=gscode-rules-<이름>`처럼 다른 버킷을 쓰고, 그 버킷에 `publishRules`로 첫 묶음을 올립니다.
 

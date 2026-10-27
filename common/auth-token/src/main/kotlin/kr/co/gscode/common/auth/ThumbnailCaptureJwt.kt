@@ -24,7 +24,7 @@ data class ThumbnailCaptureClaims(
 class InvalidThumbnailCaptureTokenException : RuntimeException("촬영 토큰이 유효하지 않습니다.")
 
 /**
- * 앱 썸네일 자동 촬영(S15P31A406-261) 토큰입니다([ADR 0027](docs/wiki/02-architecture/adr/0027-thumbnail-capture-token-playwright.md)).
+ * 앱 썸네일 자동 촬영(S15P31A406-261) 토큰입니다([ADR 0029](docs/wiki/02-architecture/adr/0029-thumbnail-capture-token-playwright.md)).
  * 배포 플랫폼이 확인용 배포가 끝난 앱 하나의 확인용 호스트에 대해 10분짜리 토큰을 만들어 Jenkins 촬영 Job에 넘기고,
  * 인증 서버가 앱 주소의 외부 인증에서 그 호스트의 GET·HEAD만 통과시킵니다.
  *

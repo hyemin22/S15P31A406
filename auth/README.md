@@ -211,7 +211,7 @@ SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를
 
 ## 썸네일 촬영 토큰 (S15P31A406-261)
 
-앱 썸네일 자동 촬영의 Playwright가 확인용 주소를 그릴 수 있도록, 배포 플랫폼이 서명한 촬영 토큰(HS256, 10분)을 앱 주소 외부 인증에서 받습니다. 그 앱의 확인용 호스트에서 GET·HEAD만 통과하고, 공개 주소·다른 앱·변경 메서드는 401입니다. 계측 경로(`/actuator/health`·`/actuator/prometheus`)는 계측 JWT만 받습니다([ADR 0016 「썸네일 촬영 토큰 예외」](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#썸네일-촬영-토큰-예외-s15p31a406-261), [ADR 0027](../docs/wiki/02-architecture/adr/0027-thumbnail-capture-token-playwright.md)).
+앱 썸네일 자동 촬영의 Playwright가 확인용 주소를 그릴 수 있도록, 배포 플랫폼이 서명한 촬영 토큰(HS256, 10분)을 앱 주소 외부 인증에서 받습니다. 그 앱의 확인용 호스트에서 GET·HEAD만 통과하고, 공개 주소·다른 앱·변경 메서드는 401입니다. 계측 경로(`/actuator/health`·`/actuator/prometheus`)는 계측 JWT만 받습니다([ADR 0016 「썸네일 촬영 토큰 예외」](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#썸네일-촬영-토큰-예외-s15p31a406-261), [ADR 0029](../docs/wiki/02-architecture/adr/0029-thumbnail-capture-token-playwright.md)).
 
 - 설정: `THUMBNAIL_CAPTURE_KEY`(`auth.app-access.service-tokens.thumbnail-capture-key`). 배포 플랫폼과 같은 32바이트 이상 비밀키이고, 비우면 촬영 토큰을 모두 거절합니다.
 - 운영: SSM `/gscode/prod/service-tokens/thumbnail-capture-key`, 플랫폼 차트 `secrets.auth.thumbnailCaptureKey`(기본 꺼짐).

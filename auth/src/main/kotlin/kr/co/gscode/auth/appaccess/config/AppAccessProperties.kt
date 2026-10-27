@@ -41,7 +41,7 @@ class AppAccessConfiguration
 class AppServiceTokenProperties(
     val healthCheck: String = "",
     val prometheus: String = "",
-    /** 썸네일 촬영 토큰(ADR 0027)의 HS256 비밀키입니다. 배포 플랫폼과 같은 값이며, 비우면 촬영 토큰을 모두 거절합니다. */
+    /** 썸네일 촬영 토큰(ADR 0029)의 HS256 비밀키입니다. 배포 플랫폼과 같은 값이며, 비우면 촬영 토큰을 모두 거절합니다. */
     val thumbnailCaptureKey: String = "",
 ) {
     init {

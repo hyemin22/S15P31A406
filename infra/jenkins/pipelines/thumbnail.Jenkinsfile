@@ -1,4 +1,4 @@
-// 썸네일 촬영 Job(gscode-thumbnail)입니다(S15P31A406-261, ADR 0027).
+// 썸네일 촬영 Job(gscode-thumbnail)입니다(S15P31A406-261, ADR 0029).
 // 배포 플랫폼이 확인용 배포의 Argo CD 반영을 확인한 뒤 실행합니다. 확인용 주소의 첫 화면을 Playwright 일회용 컨테이너로 찍어
 // 썸네일 웹훅(HOOK-03)으로 올립니다. 실제 동작은 ci/thumbnail.sh에 있습니다.
 // 찍지 못하면 이 Job만 UNSTABLE로 끝납니다. 앱 Job과 따로라 배포 결과·진행 상황(DEP-06)은 바뀌지 않습니다.

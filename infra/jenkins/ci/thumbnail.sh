@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 썸네일 촬영 Job(pipelines/thumbnail.Jenkinsfile)의 실제 동작입니다(S15P31A406-261, ADR 0027).
+# 썸네일 촬영 Job(pipelines/thumbnail.Jenkinsfile)의 실제 동작입니다(S15P31A406-261, ADR 0029).
 # 확인용 주소의 첫 화면을 Playwright 일회용 컨테이너로 찍고, 배포 플랫폼 썸네일 웹훅(HOOK-03)으로 올립니다.
 #
 # 파이프라인이 넘기는 환경 변수
