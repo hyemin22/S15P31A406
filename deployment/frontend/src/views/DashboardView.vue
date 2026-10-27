@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ExternalLinkIcon, PlusIcon } from '@lucide/vue'
+import { appViewRoute } from '@/lib/appFrame'
+import { PlusIcon } from '@lucide/vue'
 import type { AppStage, Dashboard, DashboardProject } from '@/api/project'
 import { appKindLabel, getDashboard } from '@/api/project'
 import { getPublishRequest } from '@/api/publishRequest'
@@ -28,7 +29,7 @@ const guideOpen = ref(false)
 
 type StageFilter = 'ALL' | Exclude<AppStage, 'STOPPED'>
 
-/** 행 오른쪽 접속 버튼. 공개 주소나 확인용 주소를 새 탭으로 열고, 열 주소가 없으면 누를 수 없게 두고 이유를 툴팁으로 보여 줍니다. */
+/** 행 오른쪽 접속 버튼. 공개 앱이나 확인용 앱을 포털 본문에서 열고, 열 주소가 없으면 누를 수 없게 두고 이유를 툴팁으로 보여 줍니다. */
 type AccessAction =
   | { kind: 'open'; label: string; href: string; preview: boolean }
   | { kind: 'disabled'; label: string; reason: string }
@@ -265,10 +266,11 @@ onMounted(load)
               :variant="access.preview ? 'outline' : 'default'"
               size="sm"
             >
-              <a :href="access.href" target="_blank" rel="noopener noreferrer">
-                {{ access.label }}<ExternalLinkIcon aria-hidden="true" />
-                <span class="sr-only">(새 탭에서 열림)</span>
-              </a>
+              <RouterLink
+                :to="appViewRoute(project.projectId, access.preview ? 'preview' : 'live')"
+              >
+                {{ access.label }}
+              </RouterLink>
             </Button>
             <DisabledReasonButton v-else size="sm" :reason="access.reason">
               {{ access.label }}

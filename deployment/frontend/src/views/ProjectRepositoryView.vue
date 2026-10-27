@@ -1,18 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { CopyIcon, ExternalLinkIcon, GitForkIcon, SparklesIcon } from '@lucide/vue'
 import type { ProjectDetail } from '@/api/project'
 import { forkRepository, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
+import { clientName, projectLaunchUrl, type LauncherClient } from '@/lib/launcher'
+import { downloadStarter } from '@/api/plugin'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import AiClientSelector from '@/components/project/AiClientSelector.vue'
 import CreateSteps from '@/components/project/CreateSteps.vue'
 
 const props = defineProps<{
   projectId: number
 }>()
+
+const route = useRoute()
+const client = ref<LauncherClient>(route.query.client === 'claude' ? 'claude' : 'codex')
+const toolName = computed(() => clientName(client.value))
+const installerName = computed(() =>
+  client.value === 'claude' ? 'Install-GSCode-Claude.cmd' : 'Install-GSCode-Codex.cmd',
+)
+watch(client, () => {
+  launchRequested.value = false
+})
 
 const BREADCRUMBS = [{ label: '대시보드', to: { name: 'dashboard' } }]
 
@@ -22,6 +36,23 @@ const loadError = ref('')
 const forking = ref(false)
 const errorMessage = ref('')
 const copied = ref(false)
+const launchRequested = ref(false)
+const downloadingStarter = ref(false)
+const includeDocker = ref(false)
+const starterError = ref('')
+
+async function download() {
+  if (downloadingStarter.value) return
+  downloadingStarter.value = true
+  starterError.value = ''
+  try {
+    await downloadStarter(client.value, includeDocker.value)
+  } catch (error) {
+    starterError.value = messageOf(error, '설치 파일을 받지 못했어요. 다시 시도해 주세요.')
+  } finally {
+    downloadingStarter.value = false
+  }
+}
 
 const hasRepository = computed(() => project.value?.repoUrl != null)
 
@@ -81,7 +112,10 @@ onMounted(load)
 
 <template>
   <template v-if="project">
-    <PageHeader :title="hasRepository ? 'Codex로 시작' : '저장소 생성'" :breadcrumbs="BREADCRUMBS">
+    <PageHeader
+      :title="hasRepository ? `${toolName}로 시작` : '저장소 생성'"
+      :breadcrumbs="BREADCRUMBS"
+    >
       <template #description>
         <CreateSteps :current="hasRepository ? 2 : 1" class="mt-2" />
       </template>
@@ -89,23 +123,60 @@ onMounted(load)
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <template v-if="hasRepository">
-        <SectionCard title="Codex에 입력">
+        <SectionCard :title="`${toolName}에서 개발 이어가기`">
+          <AiClientSelector v-model="client" />
           <p>
-            저장소가 준비되었습니다. 회사 메일로 온 GitLab 초대를 수락한 뒤, 아래 내용을 Codex에 한
-            번에 붙여 넣으면 클론부터 로컬 검사까지 진행합니다.
+            GitLab 초대를 수락했다면 아래 버튼을 눌러 주세요. {{ toolName }} 데스크톱 앱에서 준비된
+            문구를 전송하면 앱 정보를 확인하고 저장소를 내려받은 뒤 해당 폴더를 열어 줘요.
           </p>
-          <div class="flex flex-col gap-2 rounded-lg bg-muted p-4">
-            <div class="flex items-center justify-between gap-2">
-              <span class="flex items-center gap-1 text-caption text-muted-foreground">
-                <SparklesIcon class="size-3.5" aria-hidden="true" />시작 프롬프트
-              </span>
-              <Button variant="outline" size="sm" @click="copyPrompt">
-                <CopyIcon aria-hidden="true" />
-                {{ copied ? '복사했습니다' : '복사' }}
-              </Button>
+          <Button as-child size="lg">
+            <a :href="projectLaunchUrl(projectId, client)" @click="launchRequested = true"
+              ><SparklesIcon aria-hidden="true" />{{ toolName }}에서 개발 이어가기</a
+            >
+          </Button>
+          <p v-if="launchRequested" role="status" class="text-caption text-muted-foreground">
+            도우미 실행을 요청했어요. 열기 확인이 나오면 허용해 주세요. 아직 저장소 다운로드가
+            끝났다는 뜻은 아니에요.
+          </p>
+          <details class="rounded-lg border p-3 text-caption">
+            <summary class="cursor-pointer font-medium">도우미가 열리지 않나요?</summary>
+            <p class="my-3">
+              처음 한 번 시작 도우미를 설치해야 해요. 방금 받은 ZIP을 새 폴더에 풀고
+              {{ installerName }}를 실행한 뒤 다시 눌러 주세요.
+            </p>
+            <label class="my-3 flex items-center gap-2">
+              <Checkbox
+                :model-value="includeDocker"
+                @update:model-value="includeDocker = $event === true"
+              />
+              Docker도 함께 준비하기 (앱 로컬 실행용)
+            </label>
+            <Button variant="outline" :disabled="downloadingStarter" @click="download">{{
+              downloadingStarter ? '파일 준비 중' : `${toolName} 설치 파일 다운로드`
+            }}</Button>
+            <p v-if="starterError" role="alert" class="mt-2 text-destructive">{{ starterError }}</p>
+          </details>
+          <details class="rounded-lg border p-3">
+            <summary class="cursor-pointer font-medium">직접 실행할 때 사용할 문구</summary>
+            <div class="mt-3 flex flex-col gap-3">
+              <p>
+                저장소가 준비되었습니다. 회사 메일로 온 GitLab 초대를 수락한 뒤, 아래 내용을
+                {{ toolName }}에 한 번에 붙여 넣으면 클론부터 로컬 검사까지 진행합니다.
+              </p>
+              <div class="flex flex-col gap-2 rounded-lg bg-muted p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="flex items-center gap-1 text-caption text-muted-foreground">
+                    <SparklesIcon class="size-3.5" aria-hidden="true" />시작 프롬프트
+                  </span>
+                  <Button variant="outline" size="sm" @click="copyPrompt">
+                    <CopyIcon aria-hidden="true" />
+                    {{ copied ? '복사했습니다' : '복사' }}
+                  </Button>
+                </div>
+                <p>{{ startPrompt }}</p>
+              </div>
             </div>
-            <p>{{ startPrompt }}</p>
-          </div>
+          </details>
           <details class="rounded-lg border px-4 py-3">
             <summary class="cursor-pointer font-medium">개발자용 상세</summary>
             <dl class="mt-3 grid grid-cols-[96px_minmax(0,1fr)] gap-y-2 text-caption">
@@ -138,7 +209,7 @@ onMounted(load)
 
         <SectionCard title="다음 할 일">
           <ol class="flex list-decimal flex-col gap-2 pl-5">
-            <li>Codex로 구현하고 로컬 검사를 통과합니다.</li>
+            <li>{{ toolName }}로 구현하고 로컬 검사를 통과합니다.</li>
             <li>확인용 배포로 {{ project.devServiceUrl }}에서 직접 써 봅니다.</li>
             <li>공개 요청을 보내고 승인되면 모든 직원이 씁니다.</li>
           </ol>

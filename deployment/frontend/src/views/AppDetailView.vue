@@ -2,7 +2,8 @@
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowRightLeftIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
+import { ArrowRightLeftIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
+import { appViewRoute } from '@/lib/appFrame'
 import type { ProjectDetail } from '@/api/project'
 import { appKindLabel, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
@@ -17,6 +18,7 @@ import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
+import ProjectThumbnailCard from '@/components/project/ProjectThumbnailCard.vue'
 import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
 import {
   APP_OWNER_VIEW_KEY,
@@ -177,10 +179,9 @@ onMounted(load)
             <PencilIcon aria-hidden="true" />수정
           </Button>
           <Button v-if="primaryAction?.kind === 'open'" as-child size="lg">
-            <a :href="primaryAction.href" target="_blank" rel="noopener noreferrer">
-              {{ primaryAction.label }}<ExternalLinkIcon aria-hidden="true" />
-              <span class="sr-only">(새 탭에서 열림)</span>
-            </a>
+            <RouterLink :to="appViewRoute(project.projectId, 'live')">{{
+              primaryAction.label
+            }}</RouterLink>
           </Button>
           <Button v-else-if="primaryAction?.kind === 'link'" as-child size="lg">
             <RouterLink :to="primaryAction.to">{{ primaryAction.label }}</RouterLink>
@@ -221,9 +222,16 @@ onMounted(load)
     <AppProgressDiagram :project="project" :show-private="isOwner || isAdmin" />
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <SectionCard title="소개">
-        <p class="whitespace-pre-line">{{ project.description || '설명이 없습니다.' }}</p>
-      </SectionCard>
+      <div class="flex flex-col gap-4">
+        <SectionCard title="소개">
+          <p class="whitespace-pre-line">{{ project.description || '설명이 없습니다.' }}</p>
+        </SectionCard>
+        <ProjectThumbnailCard
+          :project="project"
+          :can-edit="canEdit"
+          @changed="project = { ...project, thumbnailUrl: $event }"
+        />
+      </div>
 
       <div class="flex flex-col gap-4">
         <SectionCard title="정보">
@@ -265,6 +273,22 @@ onMounted(load)
               </RouterLink>
             </Button>
             <template v-else>
+              <Button as-child variant="outline">
+                <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
+                  Codex에서 개발 이어가기
+                </RouterLink>
+              </Button>
+              <Button as-child variant="outline">
+                <RouterLink
+                  :to="{
+                    name: 'project-repository',
+                    params: { projectId },
+                    query: { client: 'claude' },
+                  }"
+                >
+                  Claude Code에서 개발 이어가기
+                </RouterLink>
+              </Button>
               <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
                 {{ devDeployLabel }}
               </DisabledReasonButton>

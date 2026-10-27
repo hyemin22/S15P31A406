@@ -209,6 +209,13 @@ SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를
 
 앱 접근 에러는 공통 Vue 화면에서 생성한 정적 HTML로 응답합니다. 수정 후 deployment/frontend에서 npm run build:error-pages로 인증 서버 리소스도 갱신하며, npm run check:error-pages로 누락을 확인합니다. 로컬 Vue 화면은 /errors/403, 실제 정적 HTTP 응답은 /__error-pages/403에서 확인합니다(프론트 개발 서버 전용). 생성물·문구·검증 계약은 [ADR 0016의 공통 에러 화면 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#공통-에러-화면-146번)을 따릅니다.
 
+## 썸네일 촬영 토큰 (S15P31A406-261)
+
+앱 썸네일 자동 촬영의 Playwright가 확인용 주소를 그릴 수 있도록, 배포 플랫폼이 서명한 촬영 토큰(HS256, 10분)을 앱 주소 외부 인증에서 받습니다. 그 앱의 확인용 호스트에서 GET·HEAD만 통과하고, 공개 주소·다른 앱·변경 메서드는 401입니다. 계측 경로(`/actuator/health`·`/actuator/prometheus`)는 계측 JWT만 받습니다([ADR 0016 「썸네일 촬영 토큰 예외」](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#썸네일-촬영-토큰-예외-s15p31a406-261), [ADR 0029](../docs/wiki/02-architecture/adr/0029-thumbnail-capture-token-playwright.md)).
+
+- 설정: `THUMBNAIL_CAPTURE_KEY`(`auth.app-access.service-tokens.thumbnail-capture-key`). 배포 플랫폼과 같은 32바이트 이상 비밀키이고, 비우면 촬영 토큰을 모두 거절합니다.
+- 운영: SSM `/gscode/prod/service-tokens/thumbnail-capture-key`, 플랫폼 차트 `secrets.auth.thumbnailCaptureKey`(기본 꺼짐).
+
 ## 앱 일별 접속 기록 (189번 후속 구현)
 
 인증·권한·Origin 검사를 모두 통과한 사용자 문서 요청(`GET`, `Sec-Fetch-Mode=navigate`, `Sec-Fetch-Dest=document`)을 공유 PostgreSQL의 `app_daily_access`에 기록합니다. 계측 토큰 요청·거절 요청·API·정적 파일 요청은 제외하며, 앱의 최종 응답 코드와 SPA 내부 이동은 확인하지 않습니다. 앱 ID는 권한 검사에 사용한 앱 캐시, 환경은 검증한 호스트, 회원 ID는 인증 결과에서 가져옵니다. 관리자·승인자도 기록하고 운영 관리가 조회 시 현재 `member.role`로 제외합니다.

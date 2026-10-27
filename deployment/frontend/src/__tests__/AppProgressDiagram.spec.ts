@@ -26,6 +26,7 @@ const PROJECT: ProjectDetail = {
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
   latestReview: null,
+  thumbnailUrl: null,
 }
 
 const REJECTED: ProjectDetail['latestReview'] = {

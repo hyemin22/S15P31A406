@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { appFrameStatus, appFrameUrl } from '@/lib/appFrame'
+import { portalReturnUrl, type ShellSession } from '@/app-shell/shell'
+import type { ProjectDetail } from '@/api/project'
+
+const session: ShellSession = {
+  appName: '앱',
+  memberName: '사용자',
+  roleLabel: '현업자',
+  homeUrl: 'https://gscode.co.kr/',
+  preview: true,
+}
+describe('앱 프레임 경계', () => {
+  it('스크립트·자격증명·포털과 같은 출처를 앱 주소로 받지 않는다', () => {
+    for (const url of ['javascript:alert(1)', 'https://u:p@a.gscode.co.kr', 'https://gscode.co.kr'])
+      expect(() =>
+        appFrameUrl({ serviceUrl: url } as ProjectDetail, 'live', 'https://gscode.co.kr'),
+      ).toThrow('앱 주소를 확인하지 못했습니다.')
+  })
+  it('현재 앱의 현재 iframe이 보낸 정해진 상태만 받는다', () => {
+    const frame = {} as Window
+    const event = {
+      origin: 'https://app.gscode.co.kr',
+      source: frame,
+      data: { type: 'gscode:app-status', status: 401 },
+    }
+    expect(appFrameStatus(event, frame, event.origin)).toBe(401)
+    expect(appFrameStatus({ ...event, source: {} as Window }, frame, event.origin)).toBeNull()
+    expect(
+      appFrameStatus(
+        { ...event, data: { type: 'gscode:app-status', status: 200 } },
+        frame,
+        event.origin,
+      ),
+    ).toBeNull()
+  })
+  it('로그인한 뒤 정해진 포털 앱 경로로만 돌아간다', () => {
+    const search = '?__gscode_portal=' + encodeURIComponent('/apps/5/view?environment=preview')
+    expect(portalReturnUrl({ hostname: 'sales.dev.gscode.co.kr', search }, session)).toBe(
+      'https://gscode.co.kr/apps/5/view?environment=preview',
+    )
+    expect(portalReturnUrl({ hostname: 'sales.dev.gscode.co.kr', search }, null)).toBeNull()
+    expect(
+      portalReturnUrl(
+        { hostname: 'sales.dev.gscode.co.kr', search },
+        { ...session, homeUrl: 'https://evil.example/' },
+      ),
+    ).toBeNull()
+    for (const path of [
+      'https://evil.example/',
+      '//evil.example/',
+      '/login',
+      '/apps/5/view?environment=preview&redirect=https://evil.example',
+    ])
+      expect(
+        portalReturnUrl(
+          {
+            hostname: 'sales.dev.gscode.co.kr',
+            search: '?__gscode_portal=' + encodeURIComponent(path),
+          },
+          session,
+        ),
+      ).toBeNull()
+  })
+  it('로컬 앱은 설정된 HTTPS localhost 포털에만 돌아간다', () => {
+    const search = '?__gscode_portal=' + encodeURIComponent('/apps/5/view?environment=preview')
+    expect(
+      portalReturnUrl(
+        { hostname: 'sales.dev.gscode.localhost', search },
+        { ...session, homeUrl: 'https://localhost:5173/' },
+      ),
+    ).toBe('https://localhost:5173/apps/5/view?environment=preview')
+    expect(
+      portalReturnUrl(
+        { hostname: 'sales.dev.gscode.co.kr', search },
+        { ...session, homeUrl: 'https://localhost:5173/' },
+      ),
+    ).toBeNull()
+  })
+})

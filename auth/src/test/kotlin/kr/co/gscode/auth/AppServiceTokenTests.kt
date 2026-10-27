@@ -18,6 +18,7 @@ import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
 import kr.co.gscode.auth.instrumentation.AppInstrumentationTokens
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.service.SessionService
+import kr.co.gscode.common.auth.ThumbnailCaptureJwt
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
@@ -38,7 +39,8 @@ import kotlin.test.assertFalse
 class AppServiceTokenTests {
     private val healthToken = InstrumentationTestTokens.health
     private val prometheusToken = InstrumentationTestTokens.prometheus
-    private val properties = AppAccessProperties(serviceTokens = AppServiceTokenProperties(healthToken, prometheusToken))
+    private val captureKey = "c".repeat(48)
+    private val properties = AppAccessProperties(serviceTokens = AppServiceTokenProperties(healthToken, prometheusToken, captureKey))
     private val cache = mock(AccessCacheService::class.java)
     private val browsers = mock(BrowserSessionRepository::class.java)
     private val sessions = mock(SessionService::class.java)
@@ -254,5 +256,80 @@ class AppServiceTokenTests {
         assertFailsWith<IllegalArgumentException> { AppServiceTokenProperties(healthToken, healthToken) }
         assertFalse(properties.toString().contains(healthToken))
         assertFalse(properties.toString().contains(prometheusToken))
+    }
+
+    @Test
+    fun captureTokenOpensAnyPathOfItsDevelopmentHostForReadsOnlyAndStripsCredentials() {
+        val mvc = mvc()
+        val token = ThumbnailCaptureJwt.issue(captureKey, app.appId, "sales.dev.gscode.co.kr")
+        for (target in listOf("", "/", "/assets/index-1.js", "/api/sales?region=seoul", "/_gscode/shell/index.js")) {
+            for (method in listOf(HttpMethod.GET, HttpMethod.HEAD)) {
+                val response =
+                    mvc
+                        .perform(
+                            request(method, URI.create(check + target))
+                                .header("Host", "sales.dev.gscode.co.kr")
+                                .header("Authorization", "Bearer " + token)
+                                .header("Sec-Fetch-Mode", "navigate")
+                                .header("Sec-Fetch-Dest", "document")
+                                .header("X-GSCode-Member-Id", "999"),
+                        ).andExpect(status().isOk)
+                        .andReturn()
+                        .response
+                assertEquals("", response.getHeader("Authorization"))
+                assertEquals("", response.getHeader("X-GSCode-Member-Id"))
+            }
+        }
+        verifyNoInteractions(browsers, sessions, flows, records)
+    }
+
+    @Test
+    fun captureTokenIsRejectedOnPublicHostOtherAppsWritesActuatorAndWithoutKey() {
+        val mvc = mvc()
+        val token = ThumbnailCaptureJwt.issue(captureKey, app.appId, "sales.dev.gscode.co.kr")
+        val otherApp = ThumbnailCaptureJwt.issue(captureKey, app.appId + 1, "sales.dev.gscode.co.kr")
+        val otherHost = ThumbnailCaptureJwt.issue(captureKey, app.appId, "orders.dev.gscode.co.kr")
+        val wrongKey = ThumbnailCaptureJwt.issue("w".repeat(48), app.appId, "sales.dev.gscode.co.kr")
+        val cases =
+            listOf(
+                Triple(HttpMethod.GET, "sales.gscode.co.kr", token),
+                Triple(HttpMethod.GET, "sales.dev.gscode.co.kr", otherApp),
+                Triple(HttpMethod.GET, "sales.dev.gscode.co.kr", otherHost),
+                Triple(HttpMethod.GET, "sales.dev.gscode.co.kr", wrongKey),
+                Triple(HttpMethod.GET, "sales.dev.gscode.co.kr", healthToken),
+                Triple(HttpMethod.POST, "sales.dev.gscode.co.kr", token),
+                Triple(HttpMethod.PUT, "sales.dev.gscode.co.kr", token),
+                Triple(HttpMethod.DELETE, "sales.dev.gscode.co.kr", token),
+                Triple(HttpMethod.OPTIONS, "sales.dev.gscode.co.kr", token),
+            )
+        for ((method, host, bearer) in cases) {
+            mvc
+                .perform(request(method, check + "/").header("Host", host).header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isUnauthorized)
+        }
+        // 계측 경로는 계측 JWT만 받습니다.
+        mvc
+            .perform(
+                request(HttpMethod.GET, check + "/actuator/health")
+                    .header("Host", "sales.dev.gscode.co.kr")
+                    .header("Authorization", "Bearer " + token),
+            ).andExpect(status().isUnauthorized)
+        // 비밀키를 설정하지 않으면 촬영 토큰을 받지 않습니다.
+        mvc(AppAccessProperties(serviceTokens = AppServiceTokenProperties(healthToken, prometheusToken)))
+            .perform(
+                request(HttpMethod.GET, check + "/").header("Host", "sales.dev.gscode.co.kr").header("Authorization", "Bearer " + token),
+            ).andExpect(status().isUnauthorized)
+        // 확인용 배포가 없는 앱은 촬영 토큰이 맞아도 404입니다.
+        given(cache.app("sales")).willReturn(app.copy(developmentImage = null))
+        mvc
+            .perform(
+                request(HttpMethod.GET, check + "/").header("Host", "sales.dev.gscode.co.kr").header("Authorization", "Bearer " + token),
+            ).andExpect(status().isNotFound)
+    }
+
+    @Test
+    fun captureKeyMustBeLongEnoughAndIsNotPrinted() {
+        assertFailsWith<IllegalArgumentException> { AppServiceTokenProperties(thumbnailCaptureKey = "short") }
+        assertFalse(properties.toString().contains(captureKey))
     }
 }

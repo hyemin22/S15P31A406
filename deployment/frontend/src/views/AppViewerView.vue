@@ -1,0 +1,207 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { ExternalLinkIcon, RefreshCwIcon } from '@lucide/vue'
+import { getProject, type ProjectDetail } from '@/api/project'
+import { ApiError } from '@/api/http'
+import { getSession } from '@/auth/runtime'
+import { appFrameStatus, appFrameUrl, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { pageTitle } from '@/router/title'
+
+const props = defineProps<{ projectId: number }>()
+const route = useRoute()
+const session = getSession()
+const project = ref<ProjectDetail | null>(null)
+const source = ref<URL | null>(null)
+const frame = ref<HTMLIFrameElement>()
+const loading = ref(false)
+const frameLoading = ref(false)
+const error = ref('')
+const denied = ref(false)
+const revision = ref(0)
+let generation = 0
+let frameTimer: ReturnType<typeof setTimeout> | undefined
+
+function stopFrameTimer() {
+  clearTimeout(frameTimer)
+  frameTimer = undefined
+}
+function onFrameLoad() {
+  stopFrameTimer()
+  frameLoading.value = false
+}
+const preview = computed(() => route.query.environment === 'preview')
+const attemptKey = computed(
+  () => `gscode:app-login:${props.projectId}:${preview.value ? 'preview' : 'live'}`,
+)
+
+async function load() {
+  const version = ++generation
+  stopFrameTimer()
+  frameLoading.value = false
+  project.value = null
+  source.value = null
+  error.value = ''
+  denied.value = false
+  loading.value = true
+  try {
+    if (!Number.isSafeInteger(props.projectId) || props.projectId <= 0)
+      throw new Error('앱을 찾지 못했습니다.')
+    if (
+      route.query.environment !== undefined &&
+      !['live', 'preview'].includes(String(route.query.environment))
+    )
+      throw new Error('앱 주소를 확인해 주세요.')
+    const result = await getProject(props.projectId)
+    if (version !== generation) return
+    const privileged = session.info.value?.roles.some(
+      (role) => role === 'ADMIN' || role === 'REVIEWER',
+    )
+    const owner = String(result.owner.memberId) === String(session.info.value?.memberId)
+    if (preview.value && !owner && !privileged) {
+      denied.value = true
+      throw new Error('확인용 앱은 담당자와 승인자·관리자만 볼 수 있어요.')
+    }
+    if (
+      preview.value
+        ? !result.developImageName || !['DEVELOPING', 'OPERATING'].includes(result.status)
+        : result.status !== 'OPERATING' || !result.deployImageName
+    )
+      throw new Error('지금은 접속할 수 없는 앱입니다. 배포 상태를 확인해 주세요.')
+    project.value = result
+    source.value = appFrameUrl(result, preview.value ? 'preview' : 'live', window.location.origin)
+    document.title = pageTitle(result.name + (preview.value ? ' (확인용)' : ''))
+    frameLoading.value = true
+    frameTimer = setTimeout(() => {
+      if (version !== generation) return
+      frameLoading.value = false
+      error.value = '앱 연결이 지연되고 있어요. 다시 시도하거나 새 탭에서 열어 확인해 주세요.'
+    }, 20_000)
+  } catch (failure) {
+    if (version !== generation) return
+    error.value =
+      failure instanceof ApiError || failure instanceof Error
+        ? failure.message
+        : '앱을 불러오지 못했습니다.'
+  } finally {
+    if (version === generation) loading.value = false
+  }
+}
+
+function retry() {
+  try {
+    sessionStorage.removeItem(attemptKey.value)
+  } catch {
+    /* 저장소가 막혀도 새로고침은 가능합니다. */
+  }
+  revision.value++
+  void load()
+}
+
+function onMessage(event: MessageEvent) {
+  if (!source.value) return
+  const status = appFrameStatus(event, frame.value?.contentWindow, source.value.origin)
+  if (status === null) return
+  stopFrameTimer()
+  frameLoading.value = false
+  if (status === 401) {
+    // 앱 호스트의 쿠키는 앱 주소에서만 발급합니다. 플랫폼 JWT를 iframe이나 URL로 보내지 않습니다.
+    try {
+      const previous = Number(sessionStorage.getItem(attemptKey.value) || 0)
+      if (Date.now() - previous > 120_000) {
+        sessionStorage.setItem(attemptKey.value, String(Date.now()))
+        const target = new URL(source.value)
+        target.searchParams.set(
+          PORTAL_RETURN_PARAM,
+          `/apps/${props.projectId}/view?environment=${preview.value ? 'preview' : 'live'}`,
+        )
+        window.location.assign(target.href)
+        return
+      }
+    } catch {
+      /* 자동 왕복을 반복하지 않고 직접 열기를 제공합니다. */
+    }
+    error.value = '앱 로그인을 연결하지 못했어요. 새 탭에서 열어 확인하거나 다시 시도해 주세요.'
+  } else {
+    denied.value = status === 403
+    error.value =
+      status === 403
+        ? '이 앱에 접근할 권한이 없어요.'
+        : status === 404
+          ? '앱이 중지되었거나 아직 배포되지 않았어요.'
+          : '앱 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
+  }
+}
+
+onMounted(() => window.addEventListener('message', onMessage))
+onBeforeUnmount(() => {
+  generation++
+  stopFrameTimer()
+  window.removeEventListener('message', onMessage)
+})
+watch(
+  () => [props.projectId, route.query.environment],
+  () => void load(),
+  { immediate: true },
+)
+</script>
+
+<template>
+  <section class="flex min-h-0 flex-1 flex-col" aria-label="앱 화면">
+    <header
+      class="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2 md:px-6"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <h2 class="truncate text-card-title font-semibold">{{ project?.name || '앱 열기' }}</h2>
+        <Badge v-if="preview" class="shrink-0 bg-warning-soft text-warning-soft-foreground"
+          >확인용</Badge
+        >
+      </div>
+      <div class="flex items-center gap-1">
+        <Button v-if="project" variant="ghost" size="sm" as-child
+          ><RouterLink :to="`/apps/${projectId}`">앱 정보</RouterLink></Button
+        >
+        <Button v-if="source && !denied" variant="ghost" size="sm" as-child>
+          <a :href="source.href" target="_blank" rel="noopener noreferrer"
+            ><ExternalLinkIcon aria-hidden="true" />새 탭에서 열기</a
+          >
+        </Button>
+        <Button
+          v-if="project"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="앱 새로고침"
+          @click="retry"
+          ><RefreshCwIcon aria-hidden="true"
+        /></Button>
+      </div>
+    </header>
+    <p v-if="loading" role="status" class="p-6 text-muted-foreground">앱을 불러오는 중…</p>
+    <div v-else-if="error" class="flex flex-col items-start gap-3 p-6">
+      <p role="alert" class="text-danger">{{ error }}</p>
+      <Button variant="outline" @click="retry">다시 시도</Button>
+    </div>
+    <template v-else-if="source">
+      <p
+        v-if="frameLoading"
+        role="status"
+        class="border-b px-4 py-2 text-caption text-muted-foreground"
+      >
+        앱을 여는 중…
+      </p>
+      <iframe
+        :key="`${source.href}:${revision}`"
+        ref="frame"
+        :src="source.href"
+        :title="project?.name"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"
+        referrerpolicy="no-referrer"
+        allowfullscreen
+        class="block min-h-0 w-full flex-1 border-0 bg-background"
+        @load="onFrameLoad"
+      />
+    </template>
+  </section>
+</template>

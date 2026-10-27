@@ -1,5 +1,6 @@
 package kr.co.gscode.auth.appaccess.config
 
+import kr.co.gscode.common.auth.ThumbnailCaptureJwt
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration
@@ -40,11 +41,14 @@ class AppAccessConfiguration
 class AppServiceTokenProperties(
     val healthCheck: String = "",
     val prometheus: String = "",
+    /** 썸네일 촬영 토큰(ADR 0029)의 HS256 비밀키입니다. 배포 플랫폼과 같은 값이며, 비우면 촬영 토큰을 모두 거절합니다. */
+    val thumbnailCaptureKey: String = "",
 ) {
     init {
         val format = Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
         require(healthCheck.isEmpty() || format.matches(healthCheck)) { "헬스체크 토큰은 공백·개행 없는 계측 JWT여야 합니다." }
         require(prometheus.isEmpty() || format.matches(prometheus)) { "Prometheus 토큰은 공백·개행 없는 계측 JWT여야 합니다." }
         require(healthCheck.isEmpty() || healthCheck != prometheus) { "호출자별 서비스 토큰은 달라야 합니다." }
+        if (thumbnailCaptureKey.isNotEmpty()) ThumbnailCaptureJwt.requireValidKey(thumbnailCaptureKey)
     }
 }

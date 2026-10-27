@@ -36,6 +36,7 @@ const PROJECT: ProjectDetail = {
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
   latestReview: null,
+  thumbnailUrl: null,
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -289,15 +290,13 @@ describe('AppDetailView', () => {
     expect(wrapper.text()).toContain('연결 전')
   })
 
-  it('운영 중이면 제목 옆에 앱 구성에 맞는 접속 버튼을 새 탭 링크로 둔다', async () => {
+  it('운영 중이면 제목 옆 접속 버튼으로 포털 본문에서 연다', async () => {
     const dashboard = headerActions(await mountView(fetchFor()))
     const open = dashboard.querySelector<HTMLAnchorElement>(
-      'a[href="https://sales-dashboard.gscode.co.kr"]',
+      'a[href="/apps/3/view?environment=live"]',
     )!
     expect(open.textContent).toContain('대시보드 접속하기')
-    expect(open.textContent).toContain('새 탭에서 열림')
-    expect(open.target).toBe('_blank')
-    expect(open.rel).toBe('noopener noreferrer')
+    expect(open.target).toBe('')
     document.body.innerHTML = ''
 
     for (const type of ['FE_BE', 'FE_BE_DB'] as const) {
@@ -309,6 +308,18 @@ describe('AppDetailView', () => {
       '대시보드 접속하기',
     )
   })
+
+  it.each(['DEVELOPING', 'OPERATING'] as const)(
+    '저장소가 있는 담당자는 %s 앱 상세에서 Codex 개발 안내로 이동할 수 있다',
+    async (status) => {
+      const wrapper = await mountProject({ status })
+
+      const link = wrapper.find('a[href="/projects/3/repository"]')
+      expect(link.text()).toBe('Codex에서 개발 이어가기')
+      expect(router.resolve(link.attributes('href')!).name).toBe('project-repository')
+      wrapper.unmount()
+    },
+  )
 
   it('확인용 배포 전이면 제목 옆과 내 앱 관리에서 플랫폼 확인 화면으로 보낸다', async () => {
     const wrapper = await mountProject({

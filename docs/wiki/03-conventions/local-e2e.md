@@ -240,6 +240,7 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 3. 배포 백엔드를 `e2e` 프로필로 띄웁니다(4절). `DEPLOY_REPO_*`, `ARGOCD_*`가 있어야 배포 정의를 커밋하고 DEP-06이 Argo CD를 봅니다.
 4. 표준 템플릿을 담은 GitLab 저장소를 준비합니다. 프로젝트를 등록하면 시드의 템플릿 저장소를 Fork하므로(ADR 0018), 시드의 템플릿 저장소가 표준 템플릿을 담고 있어야 Verify를 통과합니다. 기존 저장소 연결(REPO-02)은 없앴으므로, 다른 템플릿을 시험하려면 `template` 테이블의 `repo_url`을 그 저장소로 바꿉니다.
    - 시드(`deployment/backend/db/local-seed.sql`)는 표준 템플릿이 들어 있는 `gscode` 그룹의 `template-dashboard`(frontend), `template-fullstack`(fullstack)을 가리킵니다(2026-10-23). 템플릿을 고친 내 저장소로 시험하려면 `template` 테이블의 `repo_url`을 바꿉니다.
+   - 기존 PostgreSQL 볼륨에서는 develop을 병합하거나 서버를 다시 띄워도 시드가 재실행되지 않습니다. 프로젝트 생성이 `ERR-REPO-02`로 실패하면 `template.repo_url`과 현재 시드를 비교하고, 같은 플랫폼 토큰으로 실제 저장소 접근 여부를 확인합니다. 이전 템플릿 주소인 행만 백업 후 현재 주소로 수정하고 다시 조회합니다. 의도적으로 지정한 테스트 템플릿은 덮어쓰지 않으며 전체 시드를 재실행하거나 DB를 초기화하지 않습니다.
    - 템플릿 저장소와 `GITLAB_FORK_NAMESPACE`가 같은 네임스페이스여도 Fork됩니다(저장소 경로가 `<도메인>-<생성일시>`로 다르므로).
 5. 프로젝트를 등록(PROJ-04, 저장소가 함께 만들어짐)한 뒤 개발 배포(DEP-01)를 요청합니다. 진행 상황(DEP-06)은 `Verify → Build → Test → Push Image`가 끝난 뒤 `Deploy Dev`가 `IN_PROGRESS`에서 `SUCCESS`가 되고, 전체 상태가 `SUCCEEDED`가 되면 끝납니다.
 6. 공개 배포 요청(DEP-02)과 승인(APR-03)을 하면 공개 주소가 열립니다.
@@ -345,6 +346,10 @@ MCP_PORTAL_URL=https://localhost:5173
 SeaweedFS는 버킷마다 볼륨을 7개씩 잡으므로 compose에서 볼륨 수 한도를 100개로 늘려 두었습니다. 이 설정 전에 띄운 환경에서 업로드가 500(`No writable volumes and no free volumes left`)으로 실패하면 `docker compose up -d --wait seaweedfs`로 SeaweedFS 컨테이너만 다시 만듭니다. 데이터 볼륨은 그대로 남습니다.
 
 이 명령은 빈 버킷에 Git 규칙을 **첫 묶음**으로 올릴 때만 씁니다. 작업은 private 버킷 생성(없을 때만), 버전별 파일·manifest 업로드, current.json 교체 순서이고, 검사 버전은 `-PcheckRef`가 없으면 묶음 버전과 같습니다. 그 뒤의 규칙 변경은 운영 관리 「개발 규칙」 화면(`/rules`)에서 고쳐 발행하고, 되돌리기도 그 화면에서 합니다([ADR 0025](../02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 같은 버전은 덮어쓰지 않고 이전 버전은 남깁니다. 업로드가 중간에 실패하면 현재 버전은 유지됩니다. 배포 백엔드는 5초 안에 새 포인터를 읽습니다.
+
+앱 썸네일(PROJ-12~14, S15P31A406-261)도 이 버킷의 `thumbnails/<프로젝트 ID>/` 아래에 둡니다. 따로 넣을 값은 없고, 버킷이 있어야 올릴 수 있습니다(`publishRules`가 없으면 만듭니다). 이미 있는 로컬 DB에는 [DB 변경 0003](../02-architecture/db-changes/0003-2026-10-27-app-thumbnail.md)의 up SQL을 먼저 실행합니다. 앱 상세 「화면 미리보기」에서 PNG·JPG·WebP(2MB 이하)를 올리면 앱 스토어 카드와 「상세」 창에 보입니다.
+
+확인용 배포 뒤 자동 촬영(ADR 0029)까지 보려면 3-1절 환경에서 `.env`에 `THUMBNAIL_CAPTURE_KEY`(32바이트 이상 난수, 인증 서버·배포 백엔드가 함께 읽음)와 `THUMBNAIL_HOST_RESOLVER_RULES=MAP *.gscode.localhost host.docker.internal`(Jenkins 촬영 컨테이너가 호스트의 Envoy Gateway를 찾게 함)을 넣고, 인증·배포 백엔드를 다시 띄우고 Jenkins 컨테이너를 다시 만듭니다(`docker compose up -d --build jenkins`). 처음 촬영할 때 Jenkins 호스트가 Playwright 이미지(약 2GB)를 받습니다. 확인용 배포가 Argo CD에 반영되면 20초 안에 Jenkins `gscode-thumbnail` Job이 돌고, 앱 상세 「화면 미리보기」에 자동 촬영 이미지가 보입니다. 직접 올린 이미지가 있으면 찍지 않습니다.
 
 공유 `gscode-rules` 버킷에 발행하면 같은 SeaweedFS를 쓰는 다른 worktree의 배포 요청도 새 묶음으로 판정됩니다. 혼자 확인할 때는 `RULES_BUCKET=gscode-rules-<이름>`처럼 다른 버킷을 쓰고, 그 버킷에 `publishRules`로 첫 묶음을 올립니다.
 
@@ -550,3 +555,9 @@ helm --kube-context docker-desktop uninstall eg -n envoy-gateway-system
 helm --kube-context docker-desktop uninstall harbor -n harbor
 kubectl --context docker-desktop delete namespace harbor argocd envoy-gateway-system
 ```
+
+### 포털 안에서 배포 앱 확인 (S15P31A406-285)
+
+실제 배포 정의 저장소의 포털 iframe 허용 차트가 로컬 `e2e/<사용자>` 브랜치에 반영되어야 합니다. 루트 Application의 `env.platformOrigin`은 `https://localhost:5173`, 백엔드 `SERVICE_URL_SCHEME`은 `https`로 맞추고, 기존 인증서·로그인 세션을 유지합니다. 사이드바 「배포된 앱」에서 본인의 확인용 앱을 선택해 헤더·사이드바가 남고 본문에서 앱이 동작하는지 확인합니다. 다른 작업의 개발 서버는 종료하지 않습니다.
+
+`localhost`와 `*.gscode.localhost`는 쿠키 기준 서로 다른 사이트입니다. 인증을 끈 로컬 렌더링 검증과 실제 앱 쿠키·SSO 검증을 구분합니다. 운영 인증 E2E는 포털과 앱을 같은 HTTPS 사이트로 준비해야 합니다. 이를 해결하려고 쿠키나 JWT 정책을 완화하지 않습니다.

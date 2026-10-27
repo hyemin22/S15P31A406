@@ -5,6 +5,8 @@
 - 결정자: 팀 OS
 - 관련: 서비스 접속, S15P31A406-250(에픽 S15P31A406-51), [ADR 0015](0015-envoy-gateway-nginx-static-gateway.md), [ADR 0016](0016-app-host-authentication-envoy.md), [ADR 0014](0014-gitops-deploy-repo-argocd.md), [ADR 0004](0004-shadcn-vue-ui.md)
 
+> S15P31A406-285: 포털에서 여는 기본 경로와 프레임 허용 출처는 [ADR 0028](0028-portal-app-viewer.md)로 보완합니다. 이 문서의 머리말은 앱 주소 직접 접속에 계속 사용합니다.
+
 ## 배경
 
 - 모든 대시보드·앱을 플랫폼 화면 안에서 보여 주기로 했습니다. 위에는 배포 포털과 같은 머리말(GS 로고와 「GSCode」, 사용자 이름·역할, 「로그아웃」, 색 띠)을 두고, 아래 본문에 앱을 iframe으로 띄웁니다. 탭 제목은 플랫폼이 앱 이름으로 정하고, 앱이 원하면 postMessage로 바꿀 수 있습니다. 탭 아이콘은 GSCode 공통 아이콘(S15P31A406-245)으로 고정합니다.
