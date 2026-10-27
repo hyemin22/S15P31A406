@@ -29,7 +29,7 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      # 마이그레이션 도구를 쓰지 않으므로 스키마는 db/schema.sql로 수동 관리합니다.
+      # 마이그레이션 도구를 쓰지 않으므로 스키마는 공통 원본(common/db/schema.sql)과 버전 문서(docs/wiki/02-architecture/db-changes)로 수동 관리합니다.
       # Hibernate는 테이블을 만들지 않고, 엔티티와 테이블이 맞는지만 검사합니다.
       ddl-auto: validate
   jackson:

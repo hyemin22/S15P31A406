@@ -19,11 +19,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
     ports:
       - '127.0.0.1:${POSTGRES_PORT:-15432}:5432'
-    # 운영처럼 한 DB를 함께 씁니다. 처음 만들 때 ERD 스키마 → 인증 스키마(회원 설정·수정시각 트리거) → 시드 순서로 실행합니다.
-    # 운영 관리 전용 테이블은 ops 백엔드가 기동할 때 schema.sql로 만듭니다.
+    # 운영처럼 한 DB를 함께 씁니다. 처음 만들 때 공통 스키마 원본(인증·배포·운영 관리 전체, ADR 0026) → 시드 순서로 실행합니다.
+    # 앱은 기동할 때 DDL을 실행하지 않습니다. 이미 만든 볼륨에는 docs/wiki/02-architecture/db-changes의 up SQL을 적용합니다.
     volumes:
-      - './deployment/backend/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro'
-      - './auth/src/main/resources/db/auth-schema.sql:/docker-entrypoint-initdb.d/02-auth-schema.sql:ro'
+      - './common/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro'
       - './deployment/backend/db/local-seed.sql:/docker-entrypoint-initdb.d/03-local-seed.sql:ro'
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

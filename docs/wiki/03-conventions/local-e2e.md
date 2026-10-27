@@ -37,7 +37,7 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
 ```
 
 - 호스트 포트를 15432, 16379로 둔 것은 모듈별 개발용 compose(5432, 6379)와 동시에 띄울 수 있게 하기 위해서입니다.
-- Postgres는 처음 만들 때 ERD 스키마(`deployment/backend/.../schema.sql`) → 인증 스키마(`auth-schema.sql`) → 시드(`deployment/backend/db/local-seed.sql`) 순서로 초기화합니다. 운영 관리 전용 테이블은 ops 백엔드가 기동할 때 만듭니다.
+- Postgres는 처음 만들 때 공통 스키마 원본(`common/db/schema.sql`, 인증·배포·운영 관리 전체) → 시드(`deployment/backend/db/local-seed.sql`) 순서로 초기화합니다. 앱은 기동할 때 DDL을 실행하지 않으므로, 이미 만든 DB에는 [DB 변경 이력](../02-architecture/db-changes/README.md#로컬개발-db)의 up SQL을 적용하거나 `docker compose down -v`로 다시 만듭니다.
 - 인증 서버는 고정 JWT 키로 서명하고, 배포·운영은 같은 공개키로 검증합니다. 키가 같아야 배포·운영 API가 로그인 토큰을 받습니다.
 
 ## 에이전트로 실행
@@ -431,7 +431,7 @@ UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 I
 ## 6. 수동 E2E 체크리스트
 
 배포 프론트(https://localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
-로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블을 먼저 만듭니다([`auth-schema.sql`](../../../auth/src/main/resources/db/auth-schema.sql) 끝의 「AI 코딩 도구의 MCP 연결」 부분은 다시 실행해도 됩니다).
+로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블이 없으므로 `docker compose down -v`로 DB를 다시 만듭니다(공통 원본 `common/db/schema.sql`에 있습니다).
 
 ```sh
 claude mcp add --transport http gscode-local http://localhost:8080/mcp

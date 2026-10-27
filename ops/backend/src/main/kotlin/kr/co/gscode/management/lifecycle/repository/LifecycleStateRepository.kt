@@ -16,7 +16,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * 파생 상태·진행 중 작업 조회와 앱 행 잠금. 판정 규칙은 DB 함수 `ops_app_lifecycle`·`ops_app_running_operation`(schema.sql)에 두고,
+ * 파생 상태·진행 중 작업 조회와 앱 행 잠금. 판정 규칙은 DB 함수 `ops_app_lifecycle`·`ops_app_running_operation`(common/db/schema.sql)에 두고,
  * 여기서는 호출과 변환만 합니다. 다른 기능이 목록 SQL에서 비활성·심사 중으로 거르거나 정렬할 때도 같은 함수를 조인합니다.
  *
  * SQL로 직접 읽으므로, 같은 트랜잭션에서 JPA로 바꾸고 아직 flush하지 않은 값은 보이지 않습니다. 판정 전에 바꾼 값이 있으면 먼저 flush합니다.

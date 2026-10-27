@@ -23,11 +23,9 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
-import org.springframework.core.io.ClassPathResource
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.jdbc.datasource.init.ScriptUtils
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.ActiveProfiles
@@ -58,8 +56,6 @@ import kotlin.test.assertTrue
 @SpringBootTest(
     properties = [
         "server.ssl.enabled=false",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/auth-schema.sql",
         "auth.app-access.enabled=true",
         "auth.access-cache.maintenance-enabled=false",
     ],
@@ -894,26 +890,9 @@ class AppAccessIntegrationTests {
     }
 
     @Test
-    fun authSchemaAddsConfirmedTableWithForeignKeysAndIndexWhenSharedAppExistsAndIsIdempotent() {
+    fun sharedSchemaHasConfirmedDailyAccessTableWithForeignKeysAndIndex() {
         dataSource.connection.use { connection ->
-            val statement = connection.createStatement()
-            try {
-                statement.execute("CREATE SCHEMA auth_daily_access_schema_test")
-                statement.execute("SET search_path TO auth_daily_access_schema_test")
-                val script =
-                    org.springframework.core.io
-                        .ClassPathResource("db/auth-schema.sql")
-                ScriptUtils
-                    .executeSqlScript(connection, script)
-                statement.executeQuery("SELECT to_regclass('app_daily_access')").use {
-                    assertTrue(it.next())
-                    kotlin.test.assertNull(it.getString(1))
-                }
-                statement.execute("CREATE TABLE app (app_id BIGINT PRIMARY KEY)")
-                repeat(2) {
-                    ScriptUtils
-                        .executeSqlScript(connection, script)
-                }
+            connection.createStatement().use { statement ->
                 statement
                     .executeQuery(
                         "SELECT count(*) FROM pg_constraint WHERE conrelid = 'app_daily_access'::regclass AND contype IN ('p', 'f')",
@@ -930,10 +909,6 @@ class AppAccessIntegrationTests {
                     while (it.next()) values.add(it.getString(1))
                     assertEquals(listOf("DEV", "PROD"), values)
                 }
-            } finally {
-                statement.execute("SET search_path TO public")
-                statement.execute("DROP SCHEMA IF EXISTS auth_daily_access_schema_test CASCADE")
-                statement.close()
             }
         }
     }
@@ -1018,7 +993,7 @@ class AppAccessTestConfiguration {
     fun postgresContainer() =
         PostgreSQLContainer("postgres:16-alpine")
             .withCopyFileToContainer(
-                MountableFile.forClasspathResource("db/deployment-schema.sql"),
+                MountableFile.forClasspathResource("db/schema.sql"),
                 "/docker-entrypoint-initdb.d/01-schema.sql",
             )
 }

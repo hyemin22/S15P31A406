@@ -1,6 +1,6 @@
 # 0001. 마이그레이션 도구 대신 schema.sql로 테이블을 관리한다
 
-- 상태: 채택
+- 상태: 일부 대체됨(→ [팀 ADR 0026](../../../../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md): 스키마 원본은 `common/db/schema.sql` 하나, 앱은 기동할 때 DDL을 실행하지 않음. Flyway를 쓰지 않는 결정은 유지)
 - 날짜: 2026-10-16
 - 결정자: 팀 OS(Flyway 미사용 합의), 운영 관리 담당(관리 방식 선택)
 - 관련: 운영 관리 기능, S15P31A406-23

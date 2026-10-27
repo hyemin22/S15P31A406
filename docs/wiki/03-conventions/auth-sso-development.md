@@ -37,8 +37,8 @@ HTTPS 인증서, JWT 서명 키, Azure SAML 응답 검증 인증서는 목적이
 
 ## 2. 인증 서버 시작
 
-JDK 21과 전용 PostgreSQL 16 DB, Redis를 준비합니다. `auth/`에서 `docker compose -f compose.redis.yml up -d`로 로컬 Redis를 띄웁니다. 기본 연결은 localhost:6379입니다. `auth/src/main/resources/db/auth-schema.sql`은 회원 테이블용 수동 초기 DDL입니다. auth_session·refresh_token 테이블은 만들지 않습니다.
-기존 DB에는 먼저 컬럼·제약을 비교하고 필요한 변경만 트랜잭션으로 적용합니다. 이 파일은 재실행 가능한 마이그레이션이 아닙니다.
+JDK 21과 전용 PostgreSQL 16 DB, Redis를 준비합니다. `auth/`에서 `docker compose -f compose.redis.yml up -d`로 로컬 Redis를 띄웁니다. 기본 연결은 localhost:6379입니다. DB는 빈 DB에 공통 스키마 원본 `common/db/schema.sql`을 한 번 실행해 만듭니다(인증·배포·운영 관리 공통, 루트 `compose.yml`이 컨테이너를 처음 만들 때 실행). auth_session·refresh_token 테이블은 만들지 않습니다.
+이미 있는 DB에는 [DB 변경 이력](../02-architecture/db-changes/README.md)의 버전 문서 up SQL을 적용합니다. 원본은 재실행 가능한 마이그레이션이 아닙니다.
 
 저장소 루트에서 DB 환경변수를 설정하고 실행합니다. 실제 비밀번호는 IDE 환경 설정 또는 승인된 비밀정보 전달 경로로 주입합니다.
 

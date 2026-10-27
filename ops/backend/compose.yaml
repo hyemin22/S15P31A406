@@ -2,6 +2,8 @@
 # - IntelliJ에서 OpsApplication을 실행하면 Spring Boot가 이 컨테이너를 자동으로 띄웁니다.
 # - 비밀번호는 같은 폴더의 .env(커밋 금지)에서 읽습니다. 키 목록은 .env.example을 참고하세요.
 # - 데이터는 볼륨에 남으므로 앱을 껐다 켜도 유지되고, DataGrip에서 localhost:5432로 볼 수 있습니다.
+# - 컨테이너를 처음 만들 때 공통 스키마 원본(common/db/schema.sql)을 실행합니다. 이미 있는 볼륨에는
+#   docs/wiki/02-architecture/db-changes의 버전 문서 up SQL을 적용하거나 `docker compose down -v`로 지우고 다시 만듭니다.
 services:
   postgres:
     image: postgres:16-alpine
@@ -13,6 +15,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
+      - ../../common/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - gscode-ops-pgdata:/var/lib/postgresql/data
 
 volumes:

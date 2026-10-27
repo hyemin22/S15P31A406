@@ -178,17 +178,12 @@ fun stop(projectId: Long, request: ServiceStopRequest) { ... }
 ## 10. DB 스키마
 
 - 팀 합의(2026-10-16)에 따라 **마이그레이션 도구(Flyway)는 쓰지 않습니다.**
-- **방식**: `src/main/resources/schema.sql` + `spring.jpa.hibernate.ddl-auto=validate`
-  - 앱이 시작할 때마다 `schema.sql`이 실행되어 테이블을 만듭니다(`spring.sql.init.mode=always`).
+- **방식**: 인증·배포·운영 관리 공통 스키마 원본 [`common/db/schema.sql`](../../../../common/db/schema.sql) + `spring.jpa.hibernate.ddl-auto=validate`([팀 ADR 0026](../../../../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md))
+  - 앱은 기동할 때 DDL을 실행하지 않습니다(`spring.sql.init.mode=never`). 로컬 compose와 Testcontainers는 DB 컨테이너를 처음 만들 때 원본을 실행합니다(테스트는 Gradle이 원본을 테스트 리소스 `db/schema.sql`로 복사).
   - Hibernate는 테이블을 만들지 않고, 엔티티와 테이블이 맞는지만 검사합니다. 다르면 앱이 뜨지 않습니다.
-- **`schema.sql`은 여러 번 실행해도 안전하게 씁니다.**
-  - 테이블·인덱스: `CREATE ... IF NOT EXISTS`
-  - 컬럼 추가: `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
-  - 외래키: `DROP CONSTRAINT IF EXISTS` 다음 줄에 `ADD CONSTRAINT` (PostgreSQL은 `ADD CONSTRAINT IF NOT EXISTS`를 지원하지 않습니다)
-  - ENUM 타입: `CREATE TYPE`은 `IF NOT EXISTS`가 없으므로 `DO $$ ... EXCEPTION WHEN duplicate_object THEN NULL; END $$`로 감쌉니다. 값을 추가할 때는 `ALTER TYPE ... ADD VALUE IF NOT EXISTS`를 씁니다.
-  - 트리거: `CREATE OR REPLACE FUNCTION` 다음에 `DROP TRIGGER IF EXISTS`, `CREATE TRIGGER` 순서로 씁니다.
-  - 문장 구분자는 세미콜론이 아니라 `@@`입니다(`spring.sql.init.separator=@@`). 트리거 함수 본문(`$$ ... $$`) 안의 세미콜론을 Spring이 문장 끝으로 오해하지 않게 하기 위해서입니다. 각 문장 뒤에 한 줄로 `@@`를 적고, 문장 안에는 세미콜론을 자유롭게 씁니다.
-- **이미 있는 테이블의 구조 변경**(컬럼 타입 변경, 이름 변경, 삭제)은 `schema.sql`만으로는 기존 DB에 반영되지 않습니다. 변경 SQL을 MR에 함께 적고 각 DB에 직접 적용합니다. 로컬은 `docker compose down -v`로 DB를 지우고 다시 만들어도 됩니다.
-- 스키마를 바꾸면 같은 MR에서 [ERD](../erd.md)의 DDL도 갱신합니다.
-- **여러 기능이 같은 판정 규칙을 쓰면 DB 함수로 둡니다.** `schema.sql`에 `CREATE OR REPLACE FUNCTION`으로 두고(반환 열이 여러 개인 함수는 `DROP FUNCTION IF EXISTS` 후 `CREATE`), 코드에서는 `JdbcClient`로 호출합니다. ERD에는 함수 목록과 설명만 적고 본문은 복사하지 않습니다. 목록 SQL은 함수를 조인해 거르거나 정렬합니다. 예: 정리 판정 `ops_app_lifecycle(today)`, 진행 중 작업 `ops_app_current_operation(app_id)`, 헬스 판정 `ops_app_health(app_id)`([ERD](../erd.md#운영-관리-전용-정리-판정-함수)).
+- **스키마를 바꾸면** 같은 MR에서 원본을 고치고, [DB 변경 이력](../../../../docs/wiki/02-architecture/db-changes/README.md)에 버전 문서(이미 있는 DB에 실행할 up SQL, down SQL, 운영 적용 상태)를 더하고, [ERD](../erd.md)와 팀 ERD를 고칩니다.
+  - 원본은 빈 DB에 한 번 실행하는 파일입니다(`CREATE TYPE`, 외래키 `ADD CONSTRAINT`를 그대로 씁니다).
+  - 버전 문서의 up은 가능하면 다시 실행해도 안전하게 씁니다. 테이블·인덱스는 `IF NOT EXISTS`, 컬럼은 `ADD COLUMN IF NOT EXISTS`, 외래키는 `DROP CONSTRAINT IF EXISTS` 다음에 `ADD CONSTRAINT`(PostgreSQL은 `ADD CONSTRAINT IF NOT EXISTS`가 없음), ENUM 타입은 `DO $$ ... EXCEPTION WHEN duplicate_object THEN NULL; END $$`, 값 추가는 `ALTER TYPE ... ADD VALUE IF NOT EXISTS`, 트리거는 `DROP TRIGGER IF EXISTS` 다음에 `CREATE TRIGGER`를 씁니다.
+  - 이미 있는 로컬 DB에는 버전 문서의 up SQL을 직접 실행하거나 `docker compose down -v`로 지우고 다시 만듭니다. 운영 RDS는 사람이 버전 문서의 절차로 적용합니다.
+- **여러 기능이 같은 판정 규칙을 쓰면 DB 함수로 둡니다.** 원본에 `CREATE OR REPLACE FUNCTION`으로 두고(버전 문서의 up에서 반환 열이 바뀌는 함수는 `DROP FUNCTION IF EXISTS` 후 `CREATE`), 코드에서는 `JdbcClient`로 호출합니다. ERD에는 함수 목록과 설명만 적고 본문은 복사하지 않습니다. 목록 SQL은 함수를 조인해 거르거나 정렬합니다. 예: 정리 판정 `ops_app_lifecycle(today)`, 진행 중 작업 `ops_app_current_operation(app_id)`, 헬스 판정 `ops_app_health(app_id)`([ERD](../erd.md#운영-관리-전용-정리-판정-함수)).
 - 테이블·컬럼 이름 규칙은 [팀 코드 컨벤션의 Database 절](../../../../docs/wiki/03-conventions/code-convention.md#database-postgresql)을 따릅니다.
