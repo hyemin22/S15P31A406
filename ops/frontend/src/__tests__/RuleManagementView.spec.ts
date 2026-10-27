@@ -206,6 +206,51 @@ describe('RuleManagementView', () => {
     expect(rollbacks).toHaveLength(1)
   })
 
+  it('발행된 묶음이 없으면 안내를 보여 주고 바탕 없이 첫 묶음을 발행한다', async () => {
+    vi.mocked(getRuleOverview).mockResolvedValue({
+      currentVersion: null,
+      checkRefs: ['policy-v1.0'],
+      versions: [],
+    })
+    vi.mocked(previewRuleDraft).mockResolvedValue({
+      ...PREVIEW,
+      policySetVersion: 'policy-v1.0',
+      changes: [{ ruleId: 'G-01', type: 'ADDED' }],
+      warnings: [],
+    })
+    vi.mocked(publishRuleDraft).mockResolvedValue({
+      policySetVersion: 'policy-v1.0',
+      checkRef: 'policy-v1.0',
+    })
+    const wrapper = await mountView()
+
+    expect(getRuleBundle).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('지금 적용 중: 없음')
+    expect(wrapper.text()).toContain('아직 발행된 규칙 묶음이 없습니다')
+    expect(wrapper.text()).toContain('첫 규칙 묶음 발행')
+    expect(wrapper.text()).toContain('바탕: 없음(첫 묶음)')
+    expect(wrapper.text()).not.toContain('발행할 수 없습니다')
+
+    await openUpload(wrapper)
+    await choose('규칙 파일 올리기', [{ path: 'G-01.md', source: source('G-01') }])
+    expect(rowOf(wrapper, 'G-01').text()).toContain('새 규칙')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '미리보기 후 발행')
+      ?.trigger('click')
+    await flushPromises()
+    buttonByText('이대로 발행').click()
+    await flushPromises()
+    buttonByText('발행').click()
+    await flushPromises()
+
+    expect(publishRuleDraft).toHaveBeenCalledWith({
+      baseVersion: null,
+      files: [{ path: 'common/G-01.md', source: source('G-01') }],
+    })
+    expect(wrapper.text()).toContain('policy-v1.0을 발행했습니다')
+  })
+
   it('바뀐 것이 없으면 미리보기와 발행을 막는다', async () => {
     const wrapper = await mountView()
 

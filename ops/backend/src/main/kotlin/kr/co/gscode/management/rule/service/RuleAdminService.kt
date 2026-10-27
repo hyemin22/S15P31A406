@@ -55,7 +55,10 @@ class RuleAdminService(
     private val bundles = RuleBundles(store, jsonMapper)
     private val writer = RuleBundleWriter(store, jsonMapper)
 
-    /** OPS-14 현재 버전과 올린 묶음 목록. 묶음 목록(manifest)이 없는, 올리다 멈춘 버전은 빼고 최근 발행 순으로 줍니다. */
+    /**
+     * OPS-14 현재 버전과 올린 묶음 목록. 묶음 목록(manifest)이 없는, 올리다 멈춘 버전은 빼고 최근 발행 순으로 줍니다.
+     * 첫 묶음을 발행하기 전의 빈 저장소(current.json 없음)는 오류가 아니라 현재 버전 null, 묶음 0개입니다.
+     */
     fun overview(): RuleOverviewResponse {
         currentMemberService.requireRole(MemberRole.ADMIN)
         return storageCall {
@@ -144,6 +147,7 @@ class RuleAdminService(
     /**
      * OPS-17 발행. 초안을 새 버전으로 올리고 현재 버전으로 바꿉니다. 다음 배포 요청부터 새 묶음으로 판정합니다.
      * 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 올렸으면 409 ERR-RULE-04입니다.
+     * 현재 버전이 없는 빈 저장소에서는 바탕 없이(baseVersion null) 첫 묶음을 발행합니다.
      */
     fun publish(request: RuleDraftRequest): RuleCurrentResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
@@ -224,11 +228,18 @@ class RuleAdminService(
         val warnings: List<String>,
     )
 
-    /** 초안을 바탕 묶음과 비교해 검증합니다. 형식 오류와 규칙 version을 올리지 않은 변경은 400입니다. */
+    /**
+     * 초안을 바탕 묶음과 비교해 검증합니다. 형식 오류와 규칙 version을 올리지 않은 변경은 400입니다.
+     * 바탕이 없는 첫 묶음은 모든 규칙이 새 규칙이고, 검사 버전을 고르지 않으면 Jenkins가 지원하는 마지막 검사 버전을 씁니다.
+     */
     private fun draft(request: RuleDraftRequest): Draft {
-        if (!RuleBundles.validVersion(request.baseVersion)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
-        val base: RuleBundle = bundles.load(request.baseVersion) ?: throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
-        val checkRef = request.checkRef?.takeIf { it.isNotBlank() } ?: base.manifest.effectiveCheckRef()
+        val base: RuleBundle? =
+            request.baseVersion?.let {
+                if (!RuleBundles.validVersion(it)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
+                bundles.load(it) ?: throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
+            }
+        val baseCheckRef = base?.manifest?.effectiveCheckRef()
+        val checkRef = request.checkRef?.takeIf { it.isNotBlank() } ?: baseCheckRef ?: RuleChecks.checkRefs.last()
         if (!RuleChecks.supports(checkRef)) invalid("checkRef", "Jenkins가 지원하지 않는 검사 버전입니다: $checkRef")
         val version = nextVersion()
         val files = request.files.map { RuleFile(it.path.trim(), it.source.replace("\r\n", "\n")) }
@@ -238,8 +249,8 @@ class RuleAdminService(
             } catch (e: RuleFormatException) {
                 invalid(e.path ?: "files", e.reason)
             }
-        val baseRules = base.rules.associateBy { it.ruleId }
-        val baseSources = base.files.associate { file -> file.path.substringAfterLast('/').removeSuffix(".md") to file.source }
+        val baseRules = base?.rules.orEmpty().associateBy { it.ruleId }
+        val baseSources = base?.files.orEmpty().associate { file -> file.path.substringAfterLast('/').removeSuffix(".md") to file.source }
         val sources = files.associate { it.path.substringAfterLast('/').removeSuffix(".md") to it }
         val changes =
             rules.mapNotNull { rule ->
@@ -253,16 +264,16 @@ class RuleAdminService(
             } + baseRules.keys.filter { it !in sources }.map { RuleChange(it, RuleChangeType.DELETED) }
         val moved =
             files.any { file ->
-                base.files.none { it.path == file.path } &&
+                base?.files.orEmpty().none { it.path == file.path } &&
                     file.path.substringAfterLast('/').removeSuffix(".md") in baseRules
             }
-        if (changes.isEmpty() && !moved && checkRef == base.manifest.effectiveCheckRef()) invalid("files", "바탕 묶음과 바뀐 내용이 없습니다.")
+        if (changes.isEmpty() && !moved && checkRef == baseCheckRef) invalid("files", "바탕 묶음과 바뀐 내용이 없습니다.")
         val checked = RuleChecks.checkedRuleIds(checkRef, rules.map { it.ruleId })
         val warnings =
             changes.sortedBy { it.ruleId }.mapNotNull { change ->
                 val autoChecked = change.ruleId in RuleChecks.checkedRuleIds(checkRef, listOf(change.ruleId))
                 when {
-                    change.type == RuleChangeType.ADDED ->
+                    change.type == RuleChangeType.ADDED && !autoChecked ->
                         "${change.ruleId}는 자동 검사가 없어 AI 안내만 합니다. 배포 검사에 넣으려면 Jenkins 검사 구현을 새 검사 버전으로 배포해야 합니다."
                     change.type == RuleChangeType.DELETED && autoChecked ->
                         "${change.ruleId}를 지워도 검사 버전 $checkRef 가 계속 자동 검사합니다. AI는 이 규칙을 받지 못합니다."
@@ -303,7 +314,7 @@ class RuleAdminService(
         } catch (e: BusinessException) {
             throw e
         } catch (e: Exception) {
-            log.warn("개발 규칙 저장소를 처리하지 못했습니다. exception={}", e.javaClass.simpleName)
+            log.warn("개발 규칙 저장소를 처리하지 못했습니다. exception={} message={}", e.javaClass.simpleName, e.message)
             throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
         }
 

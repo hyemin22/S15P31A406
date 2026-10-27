@@ -230,6 +230,49 @@ class RuleAdminApiTests : OpsIntegrationTest() {
     }
 
     @Test
+    fun `빈 저장소는 묶음 0개로 보여 주고 바탕 없이 첫 묶음을 발행한다`() {
+        store.objects.clear()
+        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.data.currentVersion") { value(null) }
+            jsonPath("$.data.checkRefs[0]") { value("policy-v1.0") }
+            jsonPath("$.data.versions.length()") { value(0) }
+        }
+        // 바탕으로 고른 묶음이 없으면 404, 바탕 없이 보내면 모든 규칙이 새 규칙입니다.
+        draft("/api/v1/admin/rules/preview", draftFiles()).andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("ERR-RULE-02") }
+        }
+        draft("/api/v1/admin/rules/preview", draftFiles(), baseVersion = null).andExpect {
+            status { isOk() }
+            jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.changes.length()") { value(10) }
+            jsonPath("$.data.changes[?(@.type != 'ADDED')]") { isEmpty() }
+            jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
+            jsonPath("$.data.warnings[?(@ =~ /G-04.*/)]") { isEmpty() }
+        }
+        assertTrue(store.objects.isEmpty())
+
+        draft("/api/v1/admin/rules/versions", draftFiles(), baseVersion = null).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+        }
+        assertEquals("policy-v1.0", currentPointer())
+        val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.0")), PolicyManifest::class.java)
+        assertEquals(null, manifest.basedOn)
+        assertEquals(listOf("G-04", "G-05"), manifest.checkedRuleIds)
+        assertEquals(adminId, manifest.publishedBy)
+
+        // 첫 묶음이 생긴 뒤에는 바탕 없는 초안을 발행하지 않습니다.
+        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true), baseVersion = null).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-RULE-04") }
+        }
+    }
+
+    @Test
     fun `관리자가 아니면 모든 규칙 관리 API가 403이고 저장소 장애는 502다`() {
         val reviewer = bearer(reviewerId, PlatformRole.REVIEWER)
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, reviewer) }.andExpect {
@@ -296,11 +339,12 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         files: List<Map<String, String>>,
         checkRef: String? = null,
         authorization: String = bearer(adminId),
+        baseVersion: String? = "policy-v1.0",
     ): ResultActionsDsl =
         mockMvc.post(path) {
             header(HttpHeaders.AUTHORIZATION, authorization)
             contentType = MediaType.APPLICATION_JSON
-            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to "policy-v1.0", "files" to files, "checkRef" to checkRef))
+            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to baseVersion, "files" to files, "checkRef" to checkRef))
         }
 
     private fun bearer(

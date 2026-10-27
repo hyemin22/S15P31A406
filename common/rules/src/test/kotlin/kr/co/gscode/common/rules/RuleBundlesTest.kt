@@ -41,6 +41,18 @@ class RuleBundlesTest {
     }
 
     @Test
+    fun `빈 저장소는 현재 버전이 없고 포인터 형식 오류와 저장소 장애는 예외다`() {
+        assertNull(bundles.currentVersion())
+        assertEquals(emptyList(), store.versionNames())
+
+        store.objects[RuleBundles.CURRENT_KEY] = mapper.writeValueAsString(PolicyPointer("../secret"))
+        assertContains(assertFailsWith<IllegalStateException> { bundles.currentVersion() }.message.orEmpty(), "current.json")
+        store.objects.remove(RuleBundles.CURRENT_KEY)
+        store.unavailable = true
+        assertFailsWith<IllegalStateException> { bundles.currentVersion() }
+    }
+
+    @Test
     fun `발행하면 파일과 목록을 올린 뒤 현재 버전을 바꾸고 같은 버전은 덮어쓰지 않는다`() {
         writer.publish(TestRuleFiles.git(), PolicyManifest("policy-v1.0", emptyList(), checkRef = "policy-v1.0"))
         assertEquals("policy-v1.0", bundles.currentVersion())

@@ -217,26 +217,33 @@ function isDraftFile(value: unknown): value is RuleDraftFile {
 function storedDraft(): RuleDraft | null {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')
-    if (!isRecord(value) || typeof value.baseVersion !== 'string') return null
+    if (!isRecord(value)) return null
+    const baseVersion = value.baseVersion
+    if (typeof baseVersion !== 'string' && baseVersion !== null) return null
     const files = value.files
     if (!Array.isArray(files) || !files.every(isDraftFile)) return null
-    return { baseVersion: value.baseVersion, files }
+    return { baseVersion, files }
   } catch {
     return null
   }
 }
 
-function freshDraft(bundle: RuleBundle): RuleDraft {
+/** 바탕 묶음이 없으면(첫 묶음 발행 전) 빈 초안입니다. */
+function freshDraft(bundle: RuleBundle | null): RuleDraft {
   return {
-    baseVersion: bundle.policySetVersion,
-    files: bundle.rules.map((rule) => ({ path: rule.path, source: rule.source })),
+    baseVersion: bundle?.policySetVersion ?? null,
+    files: bundle?.rules.map((rule) => ({ path: rule.path, source: rule.source })) ?? [],
   }
+}
+
+function bundleOrNull(version: string | null): Promise<RuleBundle | null> {
+  return version ? getRuleBundle(version) : Promise.resolve(null)
 }
 
 watch(
   draft,
   (value) => {
-    if (!value || !base.value) return
+    if (!value) return
     // 바뀐 것이 없으면 저장해 둘 초안도 없습니다.
     if (changed.value) localStorage.setItem(DRAFT_KEY, JSON.stringify(value))
     else localStorage.removeItem(DRAFT_KEY)
@@ -252,14 +259,14 @@ async function load() {
     overview.value = result
     const stored = storedDraft()
     // 남겨 둔 초안이 있으면 그 바탕 묶음과 비교해야 바뀐 점을 바르게 보여 줄 수 있습니다.
-    const baseVersion = stored?.baseVersion ?? result.currentVersion
+    const baseVersion = stored ? stored.baseVersion : result.currentVersion
     try {
-      base.value = await getRuleBundle(baseVersion)
+      base.value = await bundleOrNull(baseVersion)
       draft.value = stored ?? freshDraft(base.value)
     } catch (error) {
       if (!stored || !(error instanceof ApiError) || error.status !== 404) throw error
       localStorage.removeItem(DRAFT_KEY)
-      base.value = await getRuleBundle(result.currentVersion)
+      base.value = await bundleOrNull(result.currentVersion)
       draft.value = freshDraft(base.value)
     }
   } catch (error) {
@@ -576,7 +583,8 @@ async function draftFromVersion(bundle: RuleBundle) {
   <SectionCard v-if="overview" title="규칙 묶음 버전">
     <template #actions>
       <span class="text-caption text-muted-foreground">
-        지금 적용 중: <strong class="text-foreground">{{ overview.currentVersion }}</strong>
+        지금 적용 중:
+        <strong class="text-foreground">{{ overview.currentVersion ?? '없음' }}</strong>
       </span>
     </template>
     <Table>
@@ -591,6 +599,9 @@ async function draftFromVersion(bundle: RuleBundle) {
         </TableRow>
       </TableHeader>
       <TableBody>
+        <TableEmpty v-if="!overview.versions.length" :colspan="6">
+          아직 발행된 규칙 묶음이 없습니다.
+        </TableEmpty>
         <TableRow v-for="version in overview.versions" :key="version.policySetVersion">
           <TableCell class="font-bold">
             {{ version.policySetVersion }}
@@ -626,10 +637,22 @@ async function draftFromVersion(bundle: RuleBundle) {
         </TableRow>
       </TableBody>
     </Table>
+    <div v-if="!overview.currentVersion" class="flex flex-col gap-1" role="status">
+      <p>
+        아직 발행된 규칙 묶음이 없습니다. 그동안 AI는 get_rules로 규칙을 받지 못하고, 개발 배포
+        요청도 받지 않습니다.
+      </p>
+      <p class="text-caption text-muted-foreground">
+        아래 초안에서 새 규칙을 만들거나 「규칙 파일 올리기」로 development-guardrail/policies
+        폴더를 올린 뒤 미리보기 후 발행하면 첫 묶음이 됩니다. 새 환경을 준비할 때 Git 원본을 그대로
+        올리는 방법은 docs/wiki/03-conventions/aws-infra-setup.md의 「첫 규칙 묶음 발행」에
+        있습니다.
+      </p>
+    </div>
     <p v-if="viewError" class="text-danger" role="alert">{{ viewError }}</p>
   </SectionCard>
 
-  <SectionCard v-if="draft && base" title="초안">
+  <SectionCard v-if="draft" title="초안">
     <template #actions>
       <div class="flex flex-wrap gap-2">
         <Button variant="outline" @click="openEditor(null)">
@@ -647,14 +670,18 @@ async function draftFromVersion(bundle: RuleBundle) {
       </div>
     </template>
 
-    <p class="text-caption text-muted-foreground">
+    <p v-if="base" class="text-caption text-muted-foreground">
       바탕: {{ draft.baseVersion }} · 검사 버전 {{ base.checkRef }}. 고친 내용은 이 브라우저에만
       저장되고, 발행해야 AI와 배포 검사에 적용됩니다. 새로 추가한 규칙은 Jenkins 자동 검사 없이 AI
       안내만 합니다.
     </p>
+    <p v-else class="text-caption text-muted-foreground">
+      바탕: 없음(첫 묶음). 고친 내용은 이 브라우저에만 저장되고, 발행해야 AI와 배포 검사에
+      적용됩니다. 검사 버전과 자동 검사 규칙은 미리보기에서 확인합니다.
+    </p>
     <p v-if="!draftIsCurrent" class="text-danger" role="alert">
-      이 초안의 바탕({{ draft.baseVersion }})이 지금 적용 중인 버전({{
-        overview?.currentVersion
+      이 초안의 바탕({{ draft.baseVersion ?? '없음' }})이 지금 적용 중인 버전({{
+        overview?.currentVersion ?? '없음'
       }})이 아니라 발행할 수 없습니다. 초안을 버리고 다시 시작하세요.
     </p>
     <div v-if="draftError" class="flex flex-col gap-1 text-danger" role="alert">
