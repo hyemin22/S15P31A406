@@ -176,9 +176,10 @@ watch(
         :key="item.to"
         :to="item.to"
         :aria-current="isActive(item) ? 'page' : undefined"
+        :title="item.label"
         :class="
           cn(
-            'relative flex h-11 flex-none items-center gap-2 rounded-lg px-3 font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted',
+            'relative flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted sm:w-auto sm:justify-start sm:px-3',
             isActive(item) &&
               'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
           )
@@ -194,7 +195,8 @@ watch(
           "
           aria-hidden="true"
         />
-        {{ item.label }}
+        <!-- 좁은 화면(sm 미만)은 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다. -->
+        <span class="sr-only sm:not-sr-only">{{ item.label }}</span>
       </RouterLink>
     </nav>
 
