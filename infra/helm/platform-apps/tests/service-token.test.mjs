@@ -26,7 +26,7 @@ test('기본값은 내부 호출 Secret 생성과 환경변수 주입을 활성�
   const yaml = render()
   assert.ok(!yaml.includes(secretName))
   assert.ok(!yaml.includes('OPS_DEPLOYMENT_INTERNAL_TOKEN'))
-  assert.match(resource(yaml, 'Deployment', 'ops-backend'), /replicas: 0/)
+  assert.match(resource(yaml, 'Deployment', 'ops-backend'), /replicas: 1/)
 })
 
 test('활성화하면 같은 SSM JWT를 Secret 하나로 만들고 두 백엔드에 같은 키를 주입한다', () => {
@@ -39,7 +39,7 @@ test('활성화하면 같은 SSM JWT를 Secret 하나로 만들고 두 백엔드
     assert.deepEqual(tokenReference(resource(yaml, 'Deployment', name)), [secretName, 'token'])
   }
   assert.equal(tokenReference(resource(yaml, 'Deployment', 'auth')), undefined)
-  assert.match(resource(yaml, 'Deployment', 'ops-backend'), /replicas: 0/)
+  assert.match(resource(yaml, 'Deployment', 'ops-backend'), /replicas: 1/)
   const portal = resource(yaml, 'HTTPRoute', 'portal')
   assert.ok(!portal.includes('/internal'))
 })

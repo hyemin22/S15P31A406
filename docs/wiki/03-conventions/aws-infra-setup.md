@@ -364,7 +364,13 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
    ```
 
 - 첫 로그인한 회원은 `DEVELOPER`입니다. 관리자·승인자는 DB에서 `member.role`을 바꾸고, 그 사람이 다시 로그인하면 반영됩니다.
-- 운영 관리 API는 가짜 구현이 남아 있어 기동하지 않으므로(`FakeImplementationGuard`) `replicas.opsBackend: 0`입니다. 실제 구현이 들어오면 1로 올립니다.
+- 운영 관리 API는 가짜 구현을 차트 값 `ops.allowFakes: true`(`OPS_ALLOW_FAKES`)로 허용해 `replicas.opsBackend: 1`로 띄웁니다(S15P31A406-269). 허용하지 않으면 `FakeImplementationGuard`가 기동을 막습니다. 실제 구현 전까지 중지·보관·폐기와 담당 변경은 기록만 바뀌고 앱·DB·배포 플랫폼은 그대로입니다. 남은 가짜는 다음과 같고, 모두 실제 구현으로 바뀌면 `ops.allowFakes: false`로 돌립니다.
+  - `FakeDeploymentRuntimeClient`: 배포 플랫폼 런타임 제어(실행 정지·재개, 서빙 전환, 자원·데이터 볼륨·설정 삭제, 재배포, 심사 반려)
+  - `FakeDeploymentProjectClient`: 배포 플랫폼 담당 변경(PROJ-06)
+  - `FakeAppBackup`: 중지 전 앱 DB 백업(`OPS_BACKUP_MODE` 기본 `fake`, 실제는 `shared-db`)
+  - `FakeSharedAppTables`: 폐기 때 공용 DB 앱 전용 테이블 삭제(`OPS_SHARED_TABLES_MODE` 기본 `fake`, 실제는 `jdbc`)
+- 운영 관리 API는 시작할 때마다 `schema.sql`을 실행합니다. 공유 테이블(`app`, `member` 등)의 외래키·수정일시 트리거를 지웠다가 같은 정의로 다시 만들어 결과는 바뀌지 않지만, 그동안 그 테이블에 잠깐 잠금이 걸립니다.
+- 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)은 아직 넣지 않았습니다. 없으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 비어 있어 그 기능만 꺼져 있습니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
 
 ### 10-4. master 병합 때 자동 배포

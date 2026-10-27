@@ -71,13 +71,19 @@ opsDeploymentInternal:
   enabled: false
   secretName: gscode-ops-deployment-internal-v1
 
-# 앱별 pod 수. 운영 관리 API는 가짜 구현(앱 백업, 공용 DB 관리 계정, 배포 플랫폼 런타임 제어 등)이 남아 있어
-# 플랫폼 JWT를 검증하는 환경에서는 기동하지 않으므로(FakeImplementationGuard) 실제 구현이 들어올 때까지 0으로 둡니다.
+# 운영 관리 API 설정.
+ops:
+  # 가짜 구현(앱 백업, 공용 DB 앱 테이블 삭제, 배포 플랫폼 런타임 제어·담당 변경)을 켠 채 기동할지(OPS_ALLOW_FAKES, S15P31A406-269).
+  # false면 플랫폼 JWT를 검증하는 환경에서 기동하지 않습니다(FakeImplementationGuard). 실제 구현이 모두 들어오면 false로 바꿉니다.
+  allowFakes: true
+
+# 앱별 pod 수. 운영 관리 API는 가짜 구현을 ops.allowFakes(OPS_ALLOW_FAKES)로 허용해 켭니다.
+# 중지·보관·폐기와 담당 변경은 실제 구현 전까지 기록만 바뀌고 앱·DB·배포 플랫폼은 그대로입니다.
 replicas:
   auth: 1
   deploymentBackend: 1
   deploymentFrontend: 1
-  opsBackend: 0
+  opsBackend: 1
   opsFrontend: 1
 
 # Cluster Autoscaler가 노드를 늘릴지 판단하는 요청량입니다(ADR 0022). JVM은 메모리 한도의 75%를 힙으로 씁니다.
