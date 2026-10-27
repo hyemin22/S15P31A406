@@ -161,7 +161,7 @@ groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/g
 | 계정 | 권한 | 용도 |
 | --- | --- | --- |
 | `admin` (`JENKINS_ADMIN_ID`) | 전체 관리 | 사람이 화면에서 관리 |
-| `gscode-platform` | 읽기, Job 읽기·실행 | 배포 플랫폼의 API 호출 |
+| `gscode-platform` | 읽기, Job 읽기·실행·취소 | 배포 플랫폼의 API 호출. 취소는 확인용 배포 취소(DEP-16)가 대기열 항목을 지우고 빌드를 멈출 때 씁니다 |
 
 익명 사용자는 아무것도 볼 수 없습니다. 가입은 막혀 있습니다.
 

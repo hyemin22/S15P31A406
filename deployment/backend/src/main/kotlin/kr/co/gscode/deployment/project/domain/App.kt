@@ -77,6 +77,21 @@ class App(
     @Column(name = "thumbnail_key")
     var thumbnailKey: String? = null
 
+    /**
+     * 최근 확인용(개발) 배포의 상태입니다. 목록 화면이 앱마다 Jenkins를 부르지 않도록 최근 한 건의 요약만 DB에 둡니다([ADR 0031](docs/wiki/02-architecture/adr/0031-dev-deploy-status-summary-in-db.md)).
+     * 배포 요청(DEP-01)이 [startDevelopDeploy]로 정하고, Jenkins 웹훅(HOOK-01)·Argo CD 웹훅(HOOK-04)·배포 취소(DEP-16)가 [advanceDevelopDeploy]로 바꿉니다.
+     */
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(name = "develop_deploy_status")
+    var developDeployStatus: DevelopDeployStatus? = null
+        protected set
+
+    /** 최근 확인용 배포의 배포 ID([kr.co.gscode.deployment.deploy.domain.DeploymentId])입니다. 요청한 적이 없으면 null입니다. */
+    @Column(name = "develop_deployment_id")
+    var developDeploymentId: String? = null
+        protected set
+
     /** DB 기본값으로 정해지고, 저장한 뒤 다시 읽어 옵니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)
@@ -97,6 +112,27 @@ class App(
     /** 프로젝트 삭제(PROJ-09)로 폐기합니다. 실행 자원은 호출하는 쪽이 먼저 지웁니다. 이름·도메인은 다른 앱이 다시 쓸 수 있습니다. */
     fun dispose() {
         status = AppStatus.DISPOSED
+    }
+
+    /** 확인용 배포를 요청하면 그 배포를 최근 배포로 두고 빌드 중으로 기록합니다. 앞선 배포의 결과는 더 이상 이 앱의 상태를 바꾸지 않습니다. */
+    fun startDevelopDeploy(deploymentId: String) {
+        developDeploymentId = deploymentId
+        developDeployStatus = DevelopDeployStatus.BUILDING
+    }
+
+    /**
+     * 최근 확인용 배포가 [deploymentId]이고 아직 진행 중이면 상태를 [next]로 바꾸고 true를 돌려줍니다.
+     * 앞선 배포의 알림, 이미 끝난 배포에 늦게 온 알림, 거꾸로 가는 변경(반영 중 → 빌드 중)은 무시하므로 알림이 겹치거나 순서가 바뀌어도 결과가 같습니다.
+     */
+    fun advanceDevelopDeploy(
+        deploymentId: String,
+        next: DevelopDeployStatus,
+    ): Boolean {
+        val current = developDeployStatus
+        if (developDeploymentId != deploymentId || current == null || !current.inProgress) return false
+        if (next == current || (current == DevelopDeployStatus.DEPLOYING && next == DevelopDeployStatus.BUILDING)) return false
+        developDeployStatus = next
+        return true
     }
 
     /** 등록할 때 고른 데이터 소스입니다. 운영 데이터 권한은 공개 배포 승인 때 따로 부여합니다. */
@@ -133,6 +169,23 @@ class App(
 enum class AppType { STATIC_WEBSITE, FE_ONLY, FE_BE, FE_BE_DB }
 
 enum class AppCategory { DASHBOARD, ETC }
+
+/**
+ * 최근 확인용(개발) 배포의 상태입니다. 빌드 중 → (빌드 실패) 실패 / (빌드 성공, 배포 정의 커밋) 반영 중 → (Argo CD 반영) 성공·실패로 갑니다.
+ * 빌드 중에 취소하면 취소입니다. 이름은 DEP-06의 배포 상태와 맞춥니다.
+ */
+enum class DevelopDeployStatus {
+    BUILDING,
+    DEPLOYING,
+    SUCCEEDED,
+    FAILED,
+    CANCELED,
+    ;
+
+    /** 아직 끝나지 않은 상태입니다. 화면은 이 동안만 다시 읽습니다. */
+    val inProgress: Boolean
+        get() = this == BUILDING || this == DEPLOYING
+}
 
 /** 앱의 생애 단계입니다. 폐기(DISPOSED)된 앱은 이름·도메인 중복 검사와 1인당 개수에서 빠집니다. */
 enum class AppStatus { DEVELOPING, OPERATING, STOPPED, ARCHIVED, DISPOSED }

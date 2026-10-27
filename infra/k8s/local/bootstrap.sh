@@ -150,6 +150,18 @@ if [ -z "$(env_value ARGOCD_TOKEN)" ]; then
   echo "토큰을 발급해 .env에 넣었습니다."
 fi
 
+# Argo CD Notifications가 배포 플랫폼 웹훅(HOOK-04)에 담을 토큰(argocd-values.yaml의 $gscode-webhook-token).
+# .env에 없으면 새로 만들어 넣고, 배포 백엔드는 같은 값(ARGOCD_WEBHOOK_TOKEN)으로 확인합니다.
+log "Argo CD 반영 알림 웹훅 토큰"
+if [ -z "$(env_value ARGOCD_WEBHOOK_TOKEN)" ]; then
+  sed -i -E '/^ARGOCD_WEBHOOK_TOKEN=/d' "$ENV_FILE"
+  printf 'ARGOCD_WEBHOOK_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$ENV_FILE"
+  echo "토큰을 만들어 .env에 넣었습니다. 배포 백엔드가 떠 있었다면 다시 띄워야 새 값을 읽습니다."
+fi
+$K -n argocd create secret generic argocd-notifications-secret \
+  --from-literal=gscode-webhook-token="$(env_value ARGOCD_WEBHOOK_TOKEN)" --dry-run=client -o yaml \
+  | $K label --local -f - app.kubernetes.io/part-of=argocd -o yaml | $K apply -f - >/dev/null
+
 # --- 앱 주소 HTTPS와 인증 서버 연결 ---------------------------------------------------
 # 운영은 ALB가 TLS를 끝내지만 로컬은 Gateway의 HTTPS 443 리스너(kustomization.yaml)가 끝냅니다. 앱 접근 인증(ADR 0016)의
 # __Host- 쿠키와 https 이동을 운영과 같게 쓰기 위해서입니다. 인증서는 각자 mkcert로 만들고 Git에 넣지 않습니다(local-e2e.md 3-1절).

@@ -35,6 +35,7 @@ const PROJECT: ProjectDetail = {
   deployImageName: 'gscode/sales-dashboard@sha256:1',
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
   thumbnailCaptureEnabled: false,
@@ -716,5 +717,59 @@ describe('AppDetailView', () => {
     const diagram = visitor.find('ol[aria-label="앱 진행 단계"]')
     expect(diagram.text()).toContain('운영 중')
     expect(diagram.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(false)
+  })
+})
+
+describe('AppDetailView 확인용 배포 상태', () => {
+  it('빌드 · 반영 중이면 앱을 다시 읽어 진행 단계를 바꾸고, 끝나면 멈춘다', async () => {
+    vi.useFakeTimers()
+    try {
+      const responses: Partial<ProjectDetail>[] = [
+        { latestDevDeployment: { deploymentId: '3-a', status: 'BUILDING' } },
+        { latestDevDeployment: { deploymentId: '3-a', status: 'DEPLOYING' } },
+        { latestDevDeployment: { deploymentId: '3-a', status: 'SUCCEEDED' } },
+      ]
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, { data: { ...PROJECT, ...responses.shift() } }),
+      )
+      const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
+      const devStep = () =>
+        wrapper
+          .findAll('ol[aria-label="앱 진행 단계"] li')
+          .find((li) => li.text().includes('확인용 배포'))!
+      expect(devStep().text()).toContain('빌드 중')
+
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(devStep().text()).toContain('확인용 주소에 반영 중')
+      // 상태가 바뀌었으니 다시 3초 뒤에 읽습니다.
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(devStep().attributes('data-state')).toBe('done')
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('화면을 떠나면 다시 읽지 않는다', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, {
+          data: { ...PROJECT, latestDevDeployment: { deploymentId: '3-a', status: 'BUILDING' } },
+        }),
+      )
+      const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
+      wrapper.unmount()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

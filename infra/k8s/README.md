@@ -58,6 +58,7 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 5. **DNS**: 출력된 ALB 주소를 `gateway_alb_dns_name`에 넣고 `terraform apply`하면 `*.gscode.co.kr`, `gscode.co.kr` 레코드가 생깁니다.
 6. **Jenkins** ([infra/ansible](../ansible/README.md)): `IMAGE_REGISTRY`에 `terraform output -raw ecr_registry`, `STATIC_BUCKET`에 `terraform output -raw static_bucket`, ECR Push 키에 `gscode-jenkins` IAM 사용자의 액세스 키를 넣습니다. 로컬 전용 값(`IMAGE_REGISTRY_*`, `IMAGE_PLATFORM`, `STATIC_S3_ENDPOINT`)은 비워 둡니다.
 7. **배포 플랫폼**: 플랫폼 백엔드에 `DEPLOY_REPO_URL`, `DEPLOY_REPO_BRANCH=master`, `ARGOCD_BASE_URL`(클러스터 안 `http://argocd-server.argocd`), `ARGOCD_TOKEN`을 넣습니다. 토큰은 Argo CD 관리자로 로그인해 `gscode-platform` 계정에 발급합니다(`argocd account generate-token --account gscode-platform`). 플랫폼 자체의 운영 배포는 별도 작업입니다.
+8. **확인용 배포 반영 알림**(HOOK-04, S15P31A406-290): Argo CD Notifications(`argocd-values.yaml`의 `notifications`)가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 배포 플랫폼(`deployment-backend.gscode:8080/api/v1/webhooks/argocd`)에 알립니다. 웹훅 토큰은 Parameter Store `/gscode/prod/deployment/argocd-webhook-token` 하나를 Argo CD(`eks/argocd-notifications-secret.yaml`, External Secrets)와 배포 플랫폼(platform-apps `secrets.deployment.argocdWebhookToken`)이 함께 읽습니다. 등록과 켜는 순서는 [운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 
 ## 확인
 

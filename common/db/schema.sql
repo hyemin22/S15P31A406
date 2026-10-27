@@ -17,6 +17,7 @@ CREATE TYPE "app_type" AS ENUM ('STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB'
 CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
 CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
 CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
+CREATE TYPE "develop_deploy_status" AS ENUM ('BUILDING', 'DEPLOYING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
 CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
@@ -57,6 +58,8 @@ CREATE TABLE IF NOT EXISTS "app" (
   "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "thumbnail_key" varchar(255),
+  "develop_deploy_status" "develop_deploy_status",
+  "develop_deployment_id" varchar(64),
   PRIMARY KEY ("app_id")
 );
 COMMENT ON TABLE "app" IS '앱(프로젝트)';
@@ -77,6 +80,8 @@ COMMENT ON COLUMN "app"."expires_at" IS '사용 기간 만료일(연장 시 갱�
 COMMENT ON COLUMN "app"."created_at" IS '생성일시';
 COMMENT ON COLUMN "app"."updated_at" IS '수정일시';
 COMMENT ON COLUMN "app"."thumbnail_key" IS '썸네일 이미지 객체 키(thumbnails/<앱 ID>/manual-<UUID>.<확장자> 또는 auto-<UUID>.jpg). 없으면 NULL';
+COMMENT ON COLUMN "app"."develop_deploy_status" IS '최근 확인용(개발) 배포 상태(BUILDING/DEPLOYING/SUCCEEDED/FAILED/CANCELED). 요청한 적이 없으면 NULL. 이력은 Jenkins 빌드 기록';
+COMMENT ON COLUMN "app"."develop_deployment_id" IS '최근 확인용(개발) 배포 ID({앱 ID}-{UUID 32자리}). 요청한 적이 없으면 NULL';
 CREATE INDEX IF NOT EXISTS "ix_app_owner_id" ON "app" ("owner_id");
 CREATE INDEX IF NOT EXISTS "ix_app_template_id" ON "app" ("template_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "uk_app_domain" ON "app" ("domain") WHERE STATUS <> 'DISPOSED';

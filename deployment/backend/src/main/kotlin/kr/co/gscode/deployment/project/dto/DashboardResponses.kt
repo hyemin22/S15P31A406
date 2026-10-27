@@ -41,7 +41,10 @@ data class DashboardResponse(
     }
 }
 
-/** 대시보드의 앱 한 개입니다. 화면은 [stage]로 상태 배지를, [repoUrl]·[devDeployed]·[latestPublishRequest]로 다음 할 일을 정합니다. */
+/**
+ * 대시보드의 앱 한 개입니다. 화면은 [stage]로 상태 배지를, [repoUrl]·[devDeployed]·[latestPublishRequest]로 다음 할 일을,
+ * [latestDevDeployment]로 확인용 배포 진행 표시를 정합니다.
+ */
 data class DashboardProject(
     val projectId: Long,
     val name: String,
@@ -59,6 +62,8 @@ data class DashboardProject(
     val devServiceUrl: String,
     /** 가장 최근 공개 배포 요청. 요청한 적이 없으면 null입니다. */
     val latestPublishRequest: LatestPublishRequest?,
+    /** 최근 확인용 배포입니다. 요청한 적이 없으면 null입니다. 화면은 빌드 중·반영 중인 앱이 있는 동안 다시 읽습니다. */
+    val latestDevDeployment: LatestDevDeployment?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 ) {
@@ -88,6 +93,7 @@ data class DashboardProject(
             devServiceUrl = addresses.devServiceUrl(app.domain),
             latestPublishRequest =
                 latest?.let { LatestPublishRequest(checkNotNull(it.id), it.status, checkNotNull(it.createdAt), it.closedAt) },
+            latestDevDeployment = LatestDevDeployment.of(app),
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
         )

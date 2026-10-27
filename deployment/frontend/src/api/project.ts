@@ -4,6 +4,7 @@
 // 저장소는 플랫폼이 프로젝트와 함께 만들고(ADR 0018), 다른 저장소를 연결하지 않습니다. 저장소를 옮기려면 이관합니다.
 
 import type { ApprovalStatus } from './approval'
+import type { LatestDevDeployment } from './deployment'
 import type { PublishRequestDataSource } from './publishRequest'
 import { del, get, getPage, patch, post, putForm, type Page } from './http'
 
@@ -57,6 +58,8 @@ export interface ProjectDetail {
   developImageName: string | null
   /** 승인 대기 중인 공개 요청. 없으면 null입니다. 요청을 취소(DEP-05)하는 것은 요청자만 할 수 있습니다. */
   pendingPublishRequest: PendingPublishRequest | null
+  /** 최근 확인용 배포의 상태. 진행 단계가 빌드 중 · 반영 중 · 성공 · 실패를 보여 줍니다. 요청한 적이 없으면 null입니다. */
+  latestDevDeployment: LatestDevDeployment | null
   /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청, 지난 기록은 반려도). 취소한 요청은 넣지 않고, 없으면 null입니다. */
   latestReview: LatestReview | null
   /** PROJ-12 썸네일 이미지 주소. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 주소가 바뀝니다. */
@@ -156,6 +159,8 @@ export interface DashboardProject {
   repoUrl: string | null
   /** 개발 환경에 배포된 이미지가 있으면 true. 있어야 공개 요청을 보낼 수 있습니다. */
   devDeployed: boolean
+  /** 최근 확인용 배포의 상태. 요청한 적이 없으면 null입니다. */
+  latestDevDeployment: LatestDevDeployment | null
   serviceUrl: string
   devServiceUrl: string
   latestPublishRequest: {

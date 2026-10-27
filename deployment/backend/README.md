@@ -88,6 +88,7 @@ local 프로필의 `X-Member-Id` 임시 인증은 유지합니다. 서비스 토
 | `DEPLOY_REPO_BRANCH` | 이 환경의 브랜치. 기본값 `master`(운영), 로컬은 `e2e/<사용자>` |
 | `ARGOCD_BASE_URL` | Argo CD 주소 (로컬 `http://localhost:18085`) |
 | `ARGOCD_TOKEN` | Application을 읽기만 하는 `gscode-platform` 계정 토큰. 로컬은 `infra/k8s/local/bootstrap.sh`가 발급 |
+| `ARGOCD_WEBHOOK_TOKEN` | Argo CD Notifications가 반영 결과 웹훅(HOOK-04)에 담는 토큰. Argo CD의 `argocd-notifications-secret`과 같은 값. 비우면 확인용 배포를 빌드 성공으로 끝냄(반영 중 단계 없음). 로컬은 `bootstrap.sh`가 만듦 |
 
 ## 공개 배포 요청
 

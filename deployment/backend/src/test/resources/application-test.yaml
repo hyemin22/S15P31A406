@@ -18,6 +18,9 @@ gscode:
     username: gscode-platform
     api-token: test-api-token
     webhook-token: test-webhook-token
+  argocd:
+    # Argo CD 웹훅(HOOK-04) 토큰. Argo CD 연동 자체는 FakeArgoCdClient가 테스트마다 켭니다.
+    webhook-token: test-argocd-webhook-token
   thumbnails:
     capture:
       # 테스트용 촬영 토큰 비밀키. 테스트는 ThumbnailCaptureService.process를 직접 부르므로 백그라운드 확인은 사실상 돌지 않게 늦춥니다.
