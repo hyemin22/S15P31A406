@@ -7,7 +7,9 @@ import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import org.springframework.web.util.UriBuilder
 import tools.jackson.databind.JsonNode
+import java.net.URI
 import java.net.http.HttpClient
 import java.time.Duration
 import java.time.Instant
@@ -48,32 +50,19 @@ class PrometheusClient(
         step: Duration,
     ): List<PrometheusSeries> {
         val client = restClient ?: return emptyList()
-        val body =
-            try {
-                client
-                    .get()
-                    .uri {
-                        it
-                            .path("/api/v1/query_range")
-                            .queryParam("query", "{query}")
-                            .queryParam("start", start.epochSecond)
-                            .queryParam("end", end.epochSecond)
-                            .queryParam("step", step.seconds)
-                            .build(query)
-                    }.retrieve()
-                    .body(JsonNode::class.java)
-            } catch (e: RestClientException) {
-                log.warn("Prometheus 조회가 실패했습니다. query={}, reason={}", query, e.message)
-                throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+        val result =
+            request(client, query) {
+                it
+                    .path("/api/v1/query_range")
+                    .queryParam("query", "{query}")
+                    .queryParam("start", start.epochSecond)
+                    .queryParam("end", end.epochSecond)
+                    .queryParam("step", step.seconds)
+                    .build(query)
             }
-        if (body?.path("status")?.asString() != "success") {
-            log.warn("Prometheus가 오류로 답했습니다. query={}, error={}", query, body?.path("error")?.asString())
-            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
-        }
-        // JsonNode의 map은 Jackson 멤버 함수라, 목록으로 바꾼 뒤 Kotlin map을 씁니다.
-        return body.path("data").path("result").toList().map { series ->
+        return result.map { series ->
             PrometheusSeries(
-                labels = series.path("metric").properties().associate { (name, value) -> name to value.asString() },
+                labels = labelsOf(series),
                 values =
                     series
                         .path("values")
@@ -85,6 +74,49 @@ class PrometheusClient(
             )
         }
     }
+
+    /**
+     * 지금 시각의 값을 묻는다(`/api/v1/query`). 앱 목록처럼 시계열 없이 현재 값 하나만 필요할 때 씁니다.
+     *
+     * @return 결과 표본. 값이 NaN·무한대인 표본은 빠집니다.
+     * @throws BusinessException 요청이 실패했거나 Prometheus가 오류로 답했을 때 (502, ERR-COMMON-07)
+     */
+    fun query(query: String): List<PrometheusSample> {
+        val client = restClient ?: return emptyList()
+        val result = request(client, query) { it.path("/api/v1/query").queryParam("query", "{query}").build(query) }
+        return result.mapNotNull { sample ->
+            sample.path("value")[1]?.asString()?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { value ->
+                PrometheusSample(labelsOf(sample), value)
+            }
+        }
+    }
+
+    // 성공 응답의 data.result를 돌려줍니다. JsonNode의 map은 Jackson 멤버 함수라, 목록으로 바꿔 Kotlin 함수를 쓰게 합니다.
+    private fun request(
+        client: RestClient,
+        query: String,
+        uri: (UriBuilder) -> URI,
+    ): List<JsonNode> {
+        val body =
+            try {
+                client
+                    .get()
+                    .uri { builder -> uri(builder) }
+                    .retrieve()
+                    .body(JsonNode::class.java)
+            } catch (e: RestClientException) {
+                log.warn("Prometheus 조회가 실패했습니다. query={}, reason={}", query, e.message)
+                throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+            }
+        if (body?.path("status")?.asString() != "success") {
+            log.warn("Prometheus가 오류로 답했습니다. query={}, error={}", query, body?.path("error")?.asString())
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+        }
+        return body.path("data").path("result").toList()
+    }
+
+    private fun labelsOf(series: JsonNode): Map<String, String> =
+        series.path("metric").properties().associate { (name, value) -> name to value.asString() }
 
     private companion object {
         val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(5)
