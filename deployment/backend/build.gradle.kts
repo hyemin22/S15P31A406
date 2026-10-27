@@ -12,17 +12,22 @@ springBoot {
 
 tasks.register<JavaExec>("publishRules") {
     group = "application"
-    description = "검토된 규칙 묶음을 S3 또는 로컬 SeaweedFS에 올립니다. -PpolicyVersion 필수"
+    description = "Git의 규칙을 첫 규칙 묶음으로 S3 또는 로컬 SeaweedFS에 올립니다. -PpolicyVersion 필수, -PcheckRef 선택"
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("kr.co.gscode.deployment.rules.RulePublisher")
     workingDir = rootProject.projectDir
     doFirst {
-        args(providers.gradleProperty("policyVersion").get(), rootProject.file("development-guardrail/policies").absolutePath)
+        args(
+            providers.gradleProperty("policyVersion").get(),
+            rootProject.file("development-guardrail/policies").absolutePath,
+            providers.gradleProperty("checkRef").getOrElse(""),
+        )
     }
 }
 
 dependencies {
     implementation(project(":auth-token"))
+    implementation(project(":rules"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")

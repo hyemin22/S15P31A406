@@ -5,6 +5,7 @@ import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import InactiveServiceView from '@/views/InactiveServiceView.vue'
 import NotificationView from '@/views/NotificationView.vue'
 import ForbiddenView from '@/views/ForbiddenView.vue'
+import RuleManagementView from '@/views/RuleManagementView.vue'
 import UserManagementView from '@/views/UserManagementView.vue'
 import { checkAccess, FORBIDDEN_ROUTE } from '@/auth/guard'
 import { getSession } from '@/auth/session'
@@ -53,6 +54,13 @@ const router = createRouter({
           name: 'user-management',
           component: UserManagementView,
           meta: { title: '사용자 · 역할' },
+        },
+        // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
+        {
+          path: 'rules',
+          name: 'rules',
+          component: RuleManagementView,
+          meta: { title: '개발 규칙' },
         },
       ],
     },

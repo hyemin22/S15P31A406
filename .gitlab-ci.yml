@@ -72,7 +72,7 @@ auth:
 deployment-backend:
   extends: .gradle
   script:
-    - ./gradlew :deployment:build
+    - ./gradlew :rules:build :deployment:build
   rules:
     - changes:
         paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts]

@@ -264,9 +264,9 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 #### 개발 규칙 조회 구현 계약 (S15P31A406-170)
 
-규칙의 원본은 가드레일 저장소의 `development-guardrail/policies/`입니다. 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다. 배포 백엔드가 원본을 어디에 올려 두고 읽는지(S3 등)와 새 규칙 묶음을 적용하는 방법은 구현(S15P31A406-169)에서 정하며, 이 계약은 저장 위치와 관계없이 같습니다.
+규칙의 원본은 운영 관리에서 발행한 규칙 묶음이고, 첫 묶음은 가드레일 저장소의 `development-guardrail/policies/`에서 올렸습니다([ADR 0025](adr/0025-rules-managed-in-ops-check-ref.md)). 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다. 배포 백엔드가 원본을 어디에 올려 두고 읽는지(S3 등)와 새 규칙 묶음을 적용하는 방법은 구현(S15P31A406-169)에서 정하며, 이 계약은 저장 위치와 관계없이 같습니다.
 
-- **규칙 묶음 버전 `policySetVersion`**: 중앙에 올린 규칙 묶음의 이름(예: `policy-v1.2`)입니다. RULE-01은 지금 적용 중인 묶음을 돌려주고, RULE-02는 RULE-01이 준 버전으로 조회합니다. 이전 버전도 조회할 수 있어야 하므로 올린 묶음은 지우지 않습니다. 배포를 요청하면 Jenkins도 같은 버전으로 판정합니다.
+- **규칙 묶음 버전 `policySetVersion`**: 중앙에 올린 규칙 묶음의 이름(예: `policy-v1.2`)입니다. RULE-01은 지금 적용 중인 묶음을 돌려주고, RULE-02는 RULE-01이 준 버전으로 조회합니다. 이전 버전도 조회할 수 있어야 하므로 올린 묶음은 남기고, 관리자가 운영 관리에서 지운 지난 묶음(OPS-19)만 ERR-RULE-02로 찾을 수 없습니다. 배포를 요청하면 Jenkins도 같은 버전으로 판정합니다.
 - **`projectType`**: `frontend` 또는 `fullstack`입니다. 사용자 저장소의 `gscode.yaml` `type`과 같은 값이라 대문자 열거형 규칙의 예외입니다. 기획 중에는 프로젝트 ID가 없고, 프로젝트를 만든 뒤에도 사용자 저장소에는 `type`만 있으므로 `projectId`는 받지 않습니다. 값이 없거나 다르면 ERR-COMMON-01입니다.
 - **탐지 방법은 주지 않습니다.** 응답에는 규칙 문장, 이유, 예시, 고치는 방법만 담고, 검사가 위반을 찾는 방법(정규식, 검사 대상 파일, 기준값)은 담지 않습니다. 탐지 방법을 알면 AI가 검사를 피하는 코드를 쓸 수 있기 때문입니다.
 - **조회 실패는 빈 목록이 아닙니다.** 규칙 묶음을 읽지 못하면 빈 `rules`를 돌려주지 않고 ERR-RULE-03(503)으로 응답합니다. AI는 이것을 "규칙 없음"으로 해석하지 않고, 사용자에게 규칙을 불러오지 못했다고 알립니다.
@@ -293,14 +293,14 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 #### 규칙 묶음 저장·배포 (S15P31A406-169)
 
-원본은 Git, 제공본은 S3 호환 저장소입니다. 로컬은 기존 SeaweedFS의 비공개 `gscode-rules` 버킷을 사용하며 정적 앱 버킷과 분리합니다. RULES_BUCKET·RULES_ENDPOINT·RULES_ACCESS_KEY·RULES_SECRET_KEY로 설정하고, 운영은 endpoint와 키를 비워 AWS 자격 증명 체인을 사용합니다.
+원본은 운영 관리에서 발행한 S3 호환 저장소의 묶음입니다(S15P31A406-263). 로컬은 기존 SeaweedFS의 비공개 `gscode-rules` 버킷을 사용하며 정적 앱 버킷과 분리합니다. 배포 백엔드(읽기)와 운영 관리 백엔드(발행)가 같은 RULES_BUCKET·RULES_ENDPOINT·RULES_ACCESS_KEY·RULES_SECRET_KEY로 설정하고, 운영은 endpoint와 키를 비워 AWS 자격 증명 체인(Pod Identity)을 사용합니다. 형식·검증·저장 코드는 백엔드 공통 모듈 `common/rules`에 있습니다.
 
 - `current.json`: `{ "policySetVersion": "policy-v1.2" }`
-- `policies/<버전>/manifest.json`: `{ "policySetVersion": "policy-v1.2", "files": ["common/G-01.md", "backend/G-06.md"] }`
-- `policies/<버전>/<영역>/<ID>.md`: Git의 규칙 원문. 개별 파일 64 KiB, 최대 100개. 공개 본문 절 외의 내용은 거절합니다.
-- 플랫폼 담당자가 검토된 파일을 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.2`로 업로드합니다. 같은 버전은 덮어쓰지 않으며, 실패한 업로드는 새 버전으로 재시도합니다. 모든 객체를 올린 뒤 마지막에 current.json을 바꿉니다. 이전 묶음은 남깁니다.
+- `policies/<버전>/manifest.json`: `{ "policySetVersion": "policy-v1.2", "files": ["common/G-01.md", "backend/G-06.md"], "checkRef": "policy-v1.0", "checkedRuleIds": ["G-04", "G-05"], "basedOn": "policy-v1.1", "publishedAt": "…", "publishedBy": 1 }`. `checkRef`는 Jenkins 검사 버전이고 없으면(운영 관리 이전 묶음) 묶음 버전과 같습니다. `checkedRuleIds`는 그 검사가 자동으로 확인하는 규칙이고, 나머지는 AI 안내만 합니다.
+- `policies/<버전>/<영역>/<ID>.md`: 규칙 원문. 개별 파일 64 KiB, 최대 100개. 공개 본문 절 외의 내용은 거절합니다.
+- 관리자가 운영 관리에서 발행합니다(운영 관리 API 명세서 OPS-14~19). 버전 이름은 서버가 정하고(`policy-v1.1` 다음 `policy-v1.2`), 같은 버전은 덮어쓰지 않습니다(`If-None-Match`). 모든 객체를 올린 뒤 마지막에 current.json을 바꿉니다. 되돌리기는 새 버전을 만들지 않고 current.json만 지난 버전으로 바꿉니다. 이전 묶음은 남기고, 현재 버전이 아닌 묶음만 관리자가 지울 수 있습니다(지운 버전 이름은 다시 쓰지 않음). 빈 저장소의 첫 묶음만 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 Git에서 올립니다.
 - 현재 포인터는 5초마다 갱신하고 불변 묶음은 최대 16개 캐시합니다. 갱신 중 저장소 장애는 빈 규칙이나 임의 버전으로 대신하지 않습니다.
-- 배포 요청 때 현재 묶음 버전을 POLICY_REF로 Jenkins 입구 Job·앱 Job에 전달합니다. verify.sh가 지원하는 버전에 대응하는 검사 구현을 선택하고, 실제 선택한 버전만 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 버전은 policy-v1.0이며 다른 버전·누락은 검사 전에 실패합니다. 새 묶음을 현재 버전으로 적용하기 전에 해당 버전의 검사 구현을 Jenkins 이미지에 배포해야 합니다.
+- 배포 요청 때 현재 묶음 버전을 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 Jenkins 입구 Job·앱 Job에 전달합니다. verify.sh는 CHECK_REF(없으면 POLICY_REF)에 대응하는 검사 구현을 선택하고, 선택에 성공하면 POLICY_REF를 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 검사 버전은 policy-v1.0이며 다른 버전·누락은 검사 전에 실패합니다. 규칙 문장만 바꾼 묶음은 바탕 묶음의 검사 버전을 그대로 쓰므로 Jenkins 이미지를 다시 배포하지 않아도 됩니다. 새 검사 구현이 필요하면 Jenkins 이미지를 먼저 배포한 뒤 그 검사 버전으로 발행합니다.
 - projectType의 frontend는 STATIC_WEBSITE·FE_ONLY, fullstack은 FE_BE·FE_BE_DB에 대응합니다. 기존 앱 열거형은 변경하지 않습니다. 기획 스킬의 기존 생성값(STATIC_WEBSITE/FE_BE)을 유지합니다.
 
 ### 배포 요청·CI/CD
@@ -475,6 +475,12 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 중지 전에 서비스 DB를 S3에 백업하고, 운영 데이터 읽기 전용 계정을 회수한다. |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
 | OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
+| OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 고를 수 있는 Jenkins 검사 버전, 올린 묶음 목록을 조회한다(S15P31A406-263). |
+| OPS-15 | 개발 규칙 묶음 상세 | GET | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 묶음의 규칙 원문과 자동 검사 여부를 조회한다. |
+| OPS-16 | 개발 규칙 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 선택 | | 초안(남길 규칙 전체)을 검증하고 AI가 받을 get_rules·get_rule 응답, 바뀐 점, 주의할 점을 돌려준다. 저장하지 않는다. body: baseVersion, files[path, source], checkRef |
+| OPS-17 | 개발 규칙 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 선택 | | 초안을 새 불변 버전으로 올리고 현재 버전으로 바꾼다. 바탕 묶음이 지금 버전이 아니면 ERR-RULE-04. body: OPS-16과 같음 |
+| OPS-18 | 개발 규칙 현재 버전 바꾸기 | PUT | `/api/v1/admin/rules/current` | 관리자 | 선택 | | 이미 올린 묶음을 현재 버전으로 다시 가리킨다(되돌리기). 새 버전을 만들지 않는다. body: policySetVersion |
+| OPS-19 | 지난 개발 규칙 묶음 삭제 | DELETE | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 현재 버전이 아닌 묶음을 지운다(204). 지운 버전은 RULE-02에서 ERR-RULE-02. 현재 버전은 ERR-RULE-05 |
 | AUDIT-01 | 감사 로그 조회 | GET | `/api/v1/admin/audit-logs?action={}&actorId={}&from={}&to={}&page={}&size={}` | 관리자 | 선택 | | 승인·보완 요청, 공개 배포, 롤백, 중지·폐기, 비밀정보 변경 기록을 조회한다. 1년 보관, 수정·삭제 불가. |
 
 ### 비활성 서비스 정리
@@ -539,7 +545,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-MCP-03 | 도구 오류 | 도구 응답이 너무 큽니다. | 검색 범위·개수를 줄이거나 포털에서 확인합니다. |
 | ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 그 규칙 묶음에 없습니다(RULE-02). |
 | ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | policySetVersion에 해당하는 규칙 묶음이 없습니다(RULE-02). |
-| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙 묶음을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). |
+| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙 묶음을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14~19)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
+| ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
+| ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |

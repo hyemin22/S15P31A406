@@ -13,8 +13,10 @@ COPY auth/build.gradle.kts auth/
 COPY deployment/backend/build.gradle.kts deployment/backend/
 COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
+COPY common/rules/build.gradle.kts common/rules/
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/
+COPY common/rules/src/main/ common/rules/src/main/
 COPY ops/backend/src/main/ ops/backend/src/main/
 # 테스트(Testcontainers)는 CI의 검증 단계에서 따로 돌립니다.
 RUN --mount=type=cache,target=/root/.gradle ./gradlew :ops:bootJar --no-daemon     && find ops/backend/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /workspace/app.jar \;
