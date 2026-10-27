@@ -158,6 +158,14 @@ class McpContractTest(unittest.TestCase):
         guide = {backticked(row[0])[0] for row in table_rows(section(read(REFERENCES / "failure-guide.md"), "1. 단계별 설명"))}
         self.assertEqual(guide, set(expected), "failure-guide.md의 단계별 설명")
 
+    def test_변경_커밋_개수가_플랫폼과_같다(self):
+        # 스킬은 이 개수를 넘으면 앞선 변경을 커밋 없이 채웁니다(SKILL.md 5.1).
+        service = next(BACKEND.rglob("ReleaseCommitService.kt"))
+        limit = re.search(r"MAX_COMMITS = (\d+)", read(service)).group(1)
+        for path in (SKILL / "SKILL.md", REFERENCES / "mcp-tools.md"):
+            with self.subTest(path.name):
+                self.assertIn(f"최대 {limit}개", read(path))
+
     def test_오류_코드가_플랫폼에_있다(self):
         sources = backend_sources()
         for code in sorted(set(re.findall(r"ERR-[A-Z]+-\d+", self.doc))):

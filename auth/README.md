@@ -316,6 +316,8 @@ node --test auth/scripts/tests/*.test.mjs infra/helm/platform-apps/tests/*.test.
 
 내부 호출용 Secret은 EKS 플랫폼 앱 네임스페이스 `gscode`에 생성합니다(ADR 0023). 운영 관리와 배포 플랫폼은 **동일한 발급 JWT**를 참조합니다. 인증 서버의 RSA 개인키는 인증 서버만 보관하고, 배포 플랫폼은 기존 공개키로 서명을 확인합니다. 위 이름·키는 생성할 Secret의 계약이며 생성·주입은 사람의 확인 후 수행합니다.
 
+운영 EKS에서는 계측용 토큰도 Parameter Store `/gscode/prod/service-tokens/health-check`·`prometheus`·`metrics-targets`에 등록하고, 플랫폼 차트의 `secrets.auth.*`·`secrets.ops.*`를 켜서 인증 서버 `auth-env`와 운영 관리 `ops-env`의 키로 주입합니다(S15P31A406-271, [운영 인프라 매뉴얼 10-5](../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)). 같은 경로 하나를 검증자와 호출자가 함께 읽으므로 위 표의 Secret 이름을 따로 만들지 않습니다. 아래 `kubectl` 절차와 env 예시는 플랫폼 차트를 쓰지 않는 환경용입니다.
+
 계측용 Secret은 대상 context·네임스페이스를 확인하고 사람이 승인한 뒤 아래처럼 생성합니다. 내부 호출용 Secret은 위 SSM·ExternalSecret 절차를 사용하고 손으로 같은 이름의 Secret을 만들지 않습니다. 토큰이 담긴 YAML이나 값을 채팅·문서·Git에 남기지 않습니다.
 
 ```sh

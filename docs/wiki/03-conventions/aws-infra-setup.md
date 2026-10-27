@@ -96,6 +96,7 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | Jenkins admin·플랫폼 계정 비밀번호, 웹훅 토큰, Clone용 GitLab 토큰 | ✔ | 9단계 전에 정함 | Ansible vault(암호화) |
 | Jenkins API 토큰, 웹훅 토큰, GitLab 그룹 토큰, SAML 값 | ✔ | 10단계 전에 발급 | Parameter Store `/gscode/prod/...`(10-1) |
 | Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
+| 서비스 토큰(헬스체크·Prometheus·지표 수집 대상·내부 호출), Prometheus·Loki 접속 값, Teams·Outlook 웹훅 | ✔ | 모니터링·알림을 붙일 때 | Parameter Store `/gscode/prod/service-tokens/...`, `/gscode/prod/ops/...`(10-5) |
 
 - 비밀값은 저장소·대화창·이슈에 붙여 넣지 않습니다. 명령으로 발급하면 화면 출력은 지웁니다.
 - `terraform.tfvars`, `backend.hcl`, `*.tfstate`, `.terraform/`, Ansible `hosts.yml`·`vault.yml`은 `.gitignore`에 있습니다. `.terraform.lock.hcl`은 커밋합니다.
@@ -319,7 +320,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 | `deployment/jenkins-webhook-token` | Ansible vault의 `vault_jenkins_platform_webhook_token`과 같은 값 |
 | `deployment/argocd-token` | 아래 10-3에서 발급 |
 
-- 앱 접근 인증·지표 수집용 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상)은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 모니터링을 붙일 때 발급해 더합니다. 비어 있으면 그 기능만 꺼집니다.
+- 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상, 내부 호출)과 운영 관리의 Prometheus·Loki·알림 값은 Terraform이 자리를 만들지 않습니다. 값을 넣은 뒤 차트에서 하나씩 켭니다(10-5).
 - SAML 속성 이름(`subject`, `displayName`, `email`, `employeeNo`)은 차트 값(`global.saml`)에 있습니다.
 
 ### 10-2. DB 준비 (한 번)
@@ -370,7 +371,7 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
   - `FakeAppBackup`: 중지 전 앱 DB 백업(`OPS_BACKUP_MODE` 기본 `fake`, 실제는 `shared-db`)
   - `FakeSharedAppTables`: 폐기 때 공용 DB 앱 전용 테이블 삭제(`OPS_SHARED_TABLES_MODE` 기본 `fake`, 실제는 `jdbc`)
 - 운영 관리 API는 기동할 때 DDL을 실행하지 않습니다(`SQL_INIT_MODE=never`, ADR 0026). 운영 관리 전용 테이블·함수는 운영 관리 API를 띄우기 전에 [DB 변경 0002](../02-architecture/db-changes/0002-2026-10-27-ops-objects.md)로 RDS에 먼저 적용합니다.
-- 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)은 아직 넣지 않았습니다. 없으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 비어 있어 그 기능만 꺼져 있습니다.
+- 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)을 켜지 않으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 켜지 않으면 그 기능만 꺼져 있습니다. 켜는 방법은 10-5에 있습니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
 
 ### 10-4. master 병합 때 자동 배포
@@ -391,6 +392,102 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 
 - 되돌리기: 배포 정의 저장소에서 `platform/values.yaml`의 태그를 이전 값으로 커밋하면 Argo CD가 그 이미지로 돌아갑니다.
 - 전체를 다시 배포하려면 `master`에서 파이프라인을 수동 실행합니다(Build → Pipelines → Run pipeline). 이미 있는 이미지는 다시 만들지 않습니다.
+
+### 10-5. 모니터링·알림 비밀값 켜기
+
+인증 서버·운영 관리·배포 플랫폼 API가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, 알림 웹훅을 Parameter Store에서 읽어 환경 변수로 넣습니다(S15P31A406-271). 차트 값 `secrets.auth.*`·`secrets.ops.*`로 **키마다** 켜고, 내부 호출 토큰은 기존 `opsDeploymentInternal.enabled`로 켭니다. 기본값은 모두 `false`입니다.
+
+- 켠 키에 Parameter Store 값이 없으면 ExternalSecret이 실패하고, 그 Secret을 읽는 pod가 뜨지 못합니다. 그래서 **등록 → 켜기 → 릴리스** 순서를 지킵니다.
+- 인증 서버 값은 기존 `auth-env`에 더합니다. 운영 관리 값은 하나라도 켜면 `ops-env`를 만들어 `ops-backend`가 읽고, 모두 끄면 `ops-env`를 만들지 않습니다.
+- 내부 호출 토큰은 별도 Secret `gscode-ops-deployment-internal-v1`(`token` 키)을 만들어 운영 관리와 배포 플랫폼에 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 넣습니다.
+
+| 경로(`/gscode/prod/` 아래) | 환경 변수 | 쓰는 곳 | 차트 값 | 값 |
+| --- | --- | --- | --- | --- |
+| `service-tokens/health-check` | `AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN`, `HEALTH_CHECK_TOKEN` | 인증 서버(검증), 운영 관리(헬스체크 호출) | `secrets.auth.healthCheckToken`, `secrets.ops.healthCheckToken` | `HEALTH_CHECK` 용도 계측 JWT |
+| `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
+| `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
+| `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
+| `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
+| `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |
+| `ops/prometheus-password` | `PROMETHEUS_PASSWORD` | 운영 관리 | `secrets.ops.prometheusPassword` | Ansible vault의 `vault_monitoring_query_password` |
+| `ops/loki-url` | `LOKI_URL` | 운영 관리(오류 로그 조회) | `secrets.ops.lokiUrl` | `https://<tls_domain>:3100` |
+| `ops/loki-username` | `LOKI_USERNAME` | 운영 관리 | `secrets.ops.lokiUsername` | 조회 계정 `gscode-ops` |
+| `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
+| `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림) | `secrets.ops.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
+| `ops/outlook-webhook-url` | `OUTLOOK_WEBHOOK_URL` | 운영 관리(Outlook 메일 알림) | `secrets.ops.outlookWebhookUrl` | Power Automate 메일 흐름의 웹훅 URL |
+
+- 서비스 토큰은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 같은 경로 하나를 인증 서버와 운영 관리가 함께 읽으므로 검증하는 쪽과 부르는 쪽 값이 어긋나지 않습니다.
+- Prometheus·Loki 값은 [Ansible README 「Prometheus·Loki」](../../../infra/ansible/README.md#prometheusloki)에서 세운 서버의 값입니다. 서버 주소(`<tls_domain>`)는 문서·저장소에 적지 않습니다.
+
+#### 1) 서비스 토큰 등록
+
+1. ADMIN 액세스 JWT 파일로 발급 도구를 실행해 용도별 토큰 파일을 만듭니다([인증 서버 README](../../../auth/README.md#관리자-발급-api와-파일-저장)). 파일은 저장소 밖의 접근 제한 디렉터리에 둡니다. 도구는 토큰을 화면·명령 인자에 남기지 않습니다.
+
+   ```sh
+   node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gscode.co.kr \
+     --admin-token-file /secure/gscode/admin-access.token --purpose HEALTH_CHECK --output /secure/gscode/health-check.token
+   ```
+
+   `PROMETHEUS` → `prometheus.token`, `METRICS_TARGETS` → `metrics-targets.token`, `OPS_DEPLOYMENT_INTERNAL` → `ops-deployment-internal.token`도 같은 방법으로 만듭니다.
+2. 파일 경로를 넘겨 SecureString으로 등록합니다. 값을 명령 인자에 직접 쓰지 않습니다(`file://`은 AWS CLI가 파일 내용을 읽습니다). 이미 있는 값을 바꿀 때만 `--overwrite`를 붙입니다.
+
+   ```sh
+   MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --type SecureString \
+     --name /gscode/prod/service-tokens/health-check --value file:///secure/gscode/health-check.token --query Version --output text
+   ```
+
+   `service-tokens/prometheus`·`service-tokens/metrics-targets`도 같은 방법으로 등록합니다.
+
+   내부 호출 토큰은 `put-parameter` 대신 등록 도구로 넣습니다. 서명·발급자·용도 클레임·유효기간과 AWS 계정을 먼저 확인한 뒤 `service-tokens/ops-deployment-internal`을 만듭니다. 바꿀 때만 `--replace`를 붙입니다([인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)).
+
+   ```sh
+   node auth/scripts/publish-ops-internal-token.mjs --token-file /secure/gscode/ops-deployment-internal.token \
+     --public-key-file /secure/gscode/jwt-public.pem --issuer https://auth.gscode.co.kr --aws-region us-east-2 \
+     --aws-profile gscode --expected-account-id '<AWS_ACCOUNT_ID>'
+   ```
+
+3. `PROMETHEUS`·`METRICS_TARGETS` 토큰은 Prometheus 서버도 씁니다. **한 번 발급한 같은 파일**을 모니터링 서버(SSAFY EC2)의 `/opt/gscode/monitoring/secrets/`에 두고([Ansible README 「앱 지표 수집 켜기」](../../../infra/ansible/README.md#앱-지표-수집-켜기)), 같은 파일로 위처럼 SSM에도 등록합니다. 다시 발급하면 `jti`가 달라 인증 서버·운영 관리의 값과 맞지 않습니다. 토큰 파일은 Ansible·저장소·채팅을 거치지 않습니다.
+4. 등록과 배치가 끝나면 발급 파일을 지웁니다(`shred -u`).
+
+#### 2) 나머지 값 등록
+
+Prometheus·Loki 접속 값과 웹훅 URL은 10-1과 같이 화면·셸 기록에 남지 않게 넣습니다. 처음 만들 때는 `--overwrite`를 빼도 됩니다.
+
+```sh
+read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --overwrite \
+  --type SecureString --name /gscode/prod/ops/<경로> --value "$V" --query Version --output text; unset V
+```
+
+#### 3) 차트에서 켜고 릴리스
+
+1. 등록한 경로를 확인합니다. 값은 출력하지 않습니다.
+
+   ```sh
+   MSYS_NO_PATHCONV=1 aws ssm get-parameters-by-path --profile gscode --path /gscode/prod/service-tokens --query 'Parameters[].Name'
+   MSYS_NO_PATHCONV=1 aws ssm get-parameters-by-path --profile gscode --path /gscode/prod/ops --query 'Parameters[].Name'
+   ```
+
+2. 등록한 키만 [`values.yaml`](../../../infra/helm/platform-apps/values.yaml)의 `secrets`에서 `true`로 바꿔 `master`에 병합합니다. 내부 호출 토큰은 `opsDeploymentInternal.enabled`를 `true`로 바꿉니다. 예를 들어 헬스체크와 내부 호출만 켤 때는 다음과 같습니다.
+
+   ```yaml
+   secrets:
+     auth:
+       healthCheckToken: true
+     ops:
+       healthCheckToken: true
+   opsDeploymentInternal:
+     enabled: true
+   ```
+
+3. Argo CD(`gscode-platform-apps`)가 반영하면 ExternalSecret이 Secret을 만들고, Deployment가 바뀐 경우(`ops-env`를 처음 만들 때) pod가 새로 뜹니다. 이미 있던 `auth-env`에 키를 더하거나 값을 바꿨을 때는 10-3의 4번처럼 Secret 동기화 뒤 앱을 다시 시작해야 새 값을 씁니다.
+
+   ```sh
+   kubectl -n gscode get externalsecret auth-env ops-env gscode-ops-deployment-internal-v1   # STATUS가 SecretSynced
+   kubectl -n gscode rollout restart deploy/auth deploy/ops-backend deploy/deployment-backend
+   ```
+
+- 토큰을 바꿀 때는 새로 발급한 파일로 SSM(`--overwrite`)과 Prometheus 서버 파일을 함께 바꾸고 앱을 다시 시작합니다. 검증하는 쪽과 부르는 쪽 적용 시점이 다르면 그사이 401이 날 수 있습니다(ADR 0021).
+- 키를 끄면 ExternalSecret에서 빠지고, 운영 관리 값을 모두 끄면 `ops-env`와 `ops-backend`의 `envFrom`이 함께 사라집니다.
 
 ## 11. 확인
 
