@@ -2,6 +2,7 @@
 import type { ProjectDetail } from '@/api/project'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
+import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
 
 /** 완료 · 지금 단계 · 아직 안 온 단계, 심사에서 막힌 단계(보완 요청 · 반려), 비공개로 내려간 운영 단계 */
 export type ProgressState = 'done' | 'current' | 'todo' | 'failed' | 'paused'
@@ -16,15 +17,7 @@ export interface ProgressStep {
   /** 덧붙이는 글(요청 일시) */
   notes: string[]
   /** 「확인」 버튼으로 창을 열어 보여 주는 승인자 의견. 의견이 없거나 볼 수 없으면 null입니다. */
-  review: StepReview | null
-}
-
-export interface StepReview {
-  /** 심사 결과(승인, 보완 요청, 반려) */
-  result: string
-  /** 판정 일시('MM.DD HH:mm'). 값이 없으면 null입니다. */
-  decidedAt: string | null
-  comment: string
+  review: ReviewComment | null
 }
 
 export interface StepLink {
@@ -42,8 +35,6 @@ function stepLink(label: string, href: string | null | undefined): StepLink | nu
     return null
   }
 }
-
-const REVIEW_LABELS = { APPROVED: '승인', CHANGE_REQUIRED: '보완 요청', REJECTED: '반려' } as const
 
 /**
  * 앱 상세의 진행 단계(개발 › 확인용 배포 › 공개 심사 › 정식 운영). 단계 배지(stageOfStatus)와 같은 기준으로,
@@ -167,17 +158,8 @@ import {
 } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
 import SectionCard from '@/components/common/SectionCard.vue'
+import ReviewCommentDialog from '@/components/project/ReviewCommentDialog.vue'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -333,37 +315,14 @@ function lineDone(index: number) {
               <span class="sr-only">보완 요청으로 개발 단계로 돌아갔습니다.</span>
             </template>
             <!-- 의견 전문은 칸을 길게 늘리므로 「확인」 버튼으로 창을 열어 보여 줍니다. -->
-            <Dialog v-if="step.review">
-              <DialogTrigger as-child>
+            <ReviewCommentDialog v-if="step.review" :review="step.review">
+              <template #trigger>
                 <Button variant="outline" size="xs" class="mt-0.5 self-start @xl:self-center">
                   확인<MessageSquareTextIcon aria-hidden="true" />
                   <span class="sr-only">심사 의견</span>
                 </Button>
-              </DialogTrigger>
-              <DialogContent class="max-h-[85dvh] overflow-y-auto text-body sm:max-w-md">
-                <DialogHeader>
-                  <DialogTitle class="text-card-title font-bold">공개 심사 의견</DialogTitle>
-                  <DialogDescription class="text-caption">
-                    승인자가 공개 요청을 심사하며 남긴 의견입니다.
-                  </DialogDescription>
-                </DialogHeader>
-                <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2 text-caption">
-                  <dt class="text-muted-foreground">결과</dt>
-                  <dd>{{ step.review.result }}</dd>
-                  <template v-if="step.review.decidedAt">
-                    <dt class="text-muted-foreground">결정 일시</dt>
-                    <dd>{{ step.review.decidedAt }}</dd>
-                  </template>
-                  <dt class="text-muted-foreground">의견</dt>
-                  <dd class="break-all whitespace-pre-line">{{ step.review.comment }}</dd>
-                </dl>
-                <DialogFooter>
-                  <DialogClose as-child>
-                    <Button variant="outline">닫기</Button>
-                  </DialogClose>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+              </template>
+            </ReviewCommentDialog>
           </div>
         </li>
       </ol>
