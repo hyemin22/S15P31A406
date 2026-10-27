@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.time.Instant
 
 /** 썸네일 이미지 응답입니다. [version]이 요청의 `v`와 같으면 오래 캐시해도 됩니다. */
 class ThumbnailContent(
@@ -43,6 +44,7 @@ class ThumbnailService(
     private val appRepository: AppRepository,
     private val memberRepository: MemberRepository,
     private val store: ThumbnailStore,
+    private val captureProperties: ThumbnailCaptureProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -76,6 +78,7 @@ class ThumbnailService(
 
     /**
      * HOOK-03 자동 촬영 결과를 받습니다. 그 사이 담당 현업자·관리자가 직접 올렸으면 바꾸지 않습니다. 앱이 없거나 다른 앱의 배포 ID면 무시합니다.
+     * 단, 「자동으로 찍기」(PROJ-15)로 요청한 결과([ManualCaptureRequestId])는 요청한 뒤 썸네일이 그대로라면 직접 올린 썸네일도 바꿉니다.
      * 반영했으면 true입니다. Jenkins가 같은 결과를 다시 보내도 이미지만 바뀌므로 안전합니다.
      */
     @Transactional
@@ -83,14 +86,18 @@ class ThumbnailService(
         projectId: Long,
         requestId: String,
         bytes: ByteArray,
+        now: Instant = Instant.now(),
     ): Boolean {
         val type = validate(bytes)
-        if (DeploymentId.parse(requestId)?.projectId != projectId) {
+        val deploymentId = DeploymentId.parse(requestId)
+        if (deploymentId?.projectId != projectId) {
             log.warn("배포 플랫폼이 요청하지 않은 촬영 결과입니다. projectId={} requestId={}", projectId, requestId)
             return false
         }
         val app = appRepository.findByIdForUpdate(projectId) ?: return false
-        if (ThumbnailKey.parse(app.thumbnailKey)?.source == ThumbnailSource.MANUAL) {
+        if (ThumbnailKey.parse(app.thumbnailKey)?.source == ThumbnailSource.MANUAL &&
+            !ManualCaptureRequestId.matches(captureProperties.key, deploymentId, app.thumbnailKey, now)
+        ) {
             log.info("직접 올린 썸네일이 있어 자동 촬영 결과를 쓰지 않습니다. projectId={} requestId={}", projectId, requestId)
             return false
         }

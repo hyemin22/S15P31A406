@@ -57,6 +57,7 @@ const PREVIEW: ProjectDetail = {
   pendingPublishRequest: null,
   latestReview: null,
   thumbnailUrl: null,
+  thumbnailCaptureEnabled: false,
 }
 const LIVE: ProjectDetail = {
   ...PREVIEW,

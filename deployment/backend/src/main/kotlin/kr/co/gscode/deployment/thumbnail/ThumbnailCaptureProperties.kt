@@ -18,11 +18,13 @@ class ThumbnailCaptureProperties(
     val pollInterval: Duration = Duration.ofSeconds(20),
     /** 이 시간 안에 반영되지 않으면 이번 배포는 찍지 않습니다. 개발 배포 시간 초과(DeployManifestService.SYNC_TIMEOUT)와 같습니다. */
     val timeout: Duration = Duration.ofMinutes(10),
+    /** 「자동으로 찍기」(PROJ-15)를 같은 앱에 다시 요청할 수 있을 때까지의 시간입니다. 촬영은 보통 1~2분 걸립니다. */
+    val manualCooldown: Duration = Duration.ofMinutes(1),
 ) {
     init {
         if (key.isNotEmpty()) ThumbnailCaptureJwt.requireValidKey(key)
         require(job.matches(Regex("[A-Za-z0-9._-]+"))) { "촬영 Job 이름이 올바르지 않습니다: $job" }
-        require(!pollInterval.isNegative && !pollInterval.isZero && !timeout.isNegative)
+        require(!pollInterval.isNegative && !pollInterval.isZero && !timeout.isNegative && !manualCooldown.isNegative)
     }
 
     val isEnabled: Boolean
