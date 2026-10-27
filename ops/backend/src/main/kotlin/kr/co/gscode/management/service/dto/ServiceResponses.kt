@@ -134,7 +134,7 @@ data class TemplateResponse(
  *
  * @property artifact 배포 산출물(컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트)
  * @property url 환경별 전체 주소(DEV `{domain}.dev.{기본 도메인}`, PROD `{domain}.{기본 도메인}`)
- * @property lastDeployedAt 마지막 배포 시각(배포 플랫폼 DEP-11). 연동 전이라 지금은 null
+ * @property lastDeployedAt 마지막 배포 시각(배포 플랫폼 내부 API). 배포 플랫폼이 모르거나 호출이 실패하면 null
  */
 data class EnvironmentDetailResponse(
     val env: AppEnv,
