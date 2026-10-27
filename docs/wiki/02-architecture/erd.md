@@ -1,12 +1,12 @@
 # ERD
 
-> 상태: **초안** (ERD 도구에서 내보낸 `ERD 초안.sql` 기준, 2026-10-19 동기화). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
 > **ERD를 바꾸면 팀에 알립니다.** 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 이 문서, `common/db/schema.sql`, [DB 변경 이력](db-changes/README.md)의 새 버전 문서를 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문의 「ERD 변경」에 바뀐 내용과 버전 문서 링크를 적은 뒤, 병합 전에 팀에 알립니다. ERD 그림과 ERD 도구 원본도 함께 맞추거나 담당자에게 요청합니다. 자세한 절차는 [코드 컨벤션](../03-conventions/code-convention.md#database-postgresql)에 있습니다.
 
-![ERD 초안 (2026-10-19)](../../assets/architecture/erd-draft-20261019.png)
+![ERD (2026-10-27)](../../assets/architecture/erd-20261027.png)
 
 ## 영역
 
