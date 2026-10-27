@@ -23,6 +23,7 @@ import java.time.format.DateTimeFormatter
  * 3. 기본 브랜치를 Developer도 push·merge할 수 있게 하고 force push는 막습니다.
  *
  * Fork 뒤 단계가 실패하면 만든 저장소를 지우고 ERR-COMMON-07(502)을 던지므로, 호출하는 쪽의 트랜잭션이 되돌려지면 남는 것이 없습니다.
+ * 지우지 못하면(토큰에 Owner 권한이 없어 403 등) 원래 실패를 그대로 던지고, 남은 저장소 경로를 `[남은 GitLab 저장소]` 로그로 남깁니다.
  */
 @Component
 class RepositoryProvisioner(
@@ -48,7 +49,7 @@ class RepositoryProvisioner(
         } catch (e: RuntimeException) {
             log.error("저장소 준비에 실패해 만든 저장소를 지웁니다. path={}", fork.pathWithNamespace)
             runCatching { gitLabClient.deleteProject(fork.pathWithNamespace) }
-                .onFailure { log.error("만든 저장소를 지우지 못했습니다. 직접 지워 주세요. path={}", fork.pathWithNamespace, it) }
+                .onFailure { log.error("[남은 GitLab 저장소] 만든 저장소를 지우지 못했습니다. 직접 지워 주세요. path={}", fork.pathWithNamespace, it) }
             throw e
         }
         return fork

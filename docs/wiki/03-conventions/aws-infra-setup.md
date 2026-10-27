@@ -314,12 +314,13 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 | --- | --- |
 | `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
 | `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
-| `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다 |
+| `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다. 프로젝트 생성이 중간에 실패하면 만든 저장소를 지우는데, 저장소 삭제는 **Owner**만 할 수 있어 Maintainer 토큰으로는 지우지 못합니다(아래 참고) |
 | `deployment/jenkins-base-url` | `https://<tls_domain>:8090` |
 | `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |
 | `deployment/jenkins-webhook-token` | Ansible vault의 `vault_jenkins_platform_webhook_token`과 같은 값 |
 | `deployment/argocd-token` | 아래 10-3에서 발급 |
 
+- GitLab 토큰이 Maintainer이면 프로젝트 생성 실패 때 만든 저장소가 남습니다. 배포 백엔드 로그에서 `[남은 GitLab 저장소]`를 찾아 `path=`의 저장소를 확인한 뒤 Owner 계정으로 직접 지웁니다. 토큰을 Owner로 만들면 자동으로 지웁니다.
 - 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상, 내부 호출)과 운영 관리의 Prometheus·Loki·알림 값은 Terraform이 자리를 만들지 않습니다. 값을 넣은 뒤 차트에서 하나씩 켭니다(10-5).
 - SAML 속성 이름(`subject`, `displayName`, `email`, `employeeNo`)은 차트 값(`global.saml`)에 있습니다.
 

@@ -11,15 +11,18 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.util.DefaultUriBuilderFactory
+import java.time.Duration
 
 /**
  * GitLab REST API v4 구현입니다. 토큰은 `PRIVATE-TOKEN` 헤더로 보냅니다.
  * [restClientBuilder]는 테스트에서 MockRestServiceServer에 연결한 builder를 넣을 때만 지정합니다.
+ * [pause]는 다시 시도하기 전에 기다리는 함수이며, 테스트에서 실제로 기다리지 않게 바꿀 때만 지정합니다.
  */
 @Component
 class RestGitLabClient(
     private val properties: GitLabProperties,
     restClientBuilder: RestClient.Builder = RestClient.builder(),
+    private val pause: (Duration) -> Unit = { Thread.sleep(it.toMillis()) },
 ) : GitLabClient {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -102,14 +105,37 @@ class RestGitLabClient(
         pushLevel: GitLabAccessLevel,
     ) = call {
         // 보호 설정은 수정 API가 없어서, 지운 뒤(없으면 404) 원하는 설정으로 다시 만듭니다.
-        restClient
-            .delete()
-            .uri("/projects/{id}/protected_branches/{name}", projectPath, branch)
-            .exchange { _, response ->
-                if (!response.statusCode.is2xxSuccessful && response.statusCode.value() != HttpStatus.NOT_FOUND.value()) {
-                    throw failure("브랜치 보호 해제", response.statusCode)
-                }
+        // Fork 직후에는 GitLab이 가져오기를 마치면서 그룹 기본 보호를 따로 만듭니다. 지운 뒤 만들기 전에 그 보호가 생기면 409가 나므로,
+        // 잠시 기다렸다가 다시 지우고 만듭니다. 우리 보호가 먼저 생기면 GitLab은 기본 보호를 만들지 않아 우리 설정이 남습니다.
+        for (attempt in 1..PROTECT_ATTEMPTS) {
+            if (attempt > 1) {
+                log.warn("GitLab 브랜치 보호가 이미 있어(HTTP 409) 지우고 다시 만듭니다. path={}, branch={}, attempt={}", projectPath, branch, attempt)
+                pause(PROTECT_RETRY_INTERVAL)
             }
+            unprotectBranch(projectPath, branch)
+            if (createProtectedBranch(projectPath, branch, pushLevel)) return@call
+        }
+        throw failure("브랜치 보호", HttpStatus.CONFLICT)
+    }
+
+    private fun unprotectBranch(
+        projectPath: String,
+        branch: String,
+    ) = restClient
+        .delete()
+        .uri("/projects/{id}/protected_branches/{name}", projectPath, branch)
+        .exchange { _, response ->
+            if (!response.statusCode.is2xxSuccessful && response.statusCode.value() != HttpStatus.NOT_FOUND.value()) {
+                throw failure("브랜치 보호 해제", response.statusCode)
+            }
+        }
+
+    /** 보호를 만들었으면 true, 같은 이름의 보호가 이미 있어 409이면 false입니다. */
+    private fun createProtectedBranch(
+        projectPath: String,
+        branch: String,
+        pushLevel: GitLabAccessLevel,
+    ): Boolean =
         restClient
             .post()
             .uri("/projects/{id}/protected_branches", projectPath)
@@ -122,9 +148,12 @@ class RestGitLabClient(
                     "allow_force_push" to false,
                 ),
             ).exchange { _, response ->
-                if (!response.statusCode.is2xxSuccessful) throw failure("브랜치 보호", response.statusCode)
+                when {
+                    response.statusCode.is2xxSuccessful -> true
+                    response.statusCode.value() == HttpStatus.CONFLICT.value() -> false
+                    else -> throw failure("브랜치 보호", response.statusCode)
+                }
             }
-    }
 
     override fun renameProject(
         projectPath: String,
@@ -259,6 +288,10 @@ class RestGitLabClient(
     private companion object {
         const val TOKEN_HEADER = "PRIVATE-TOKEN"
         const val MAX_BRANCHES = 100
+
+        /** 브랜치 보호를 만드는 최대 횟수입니다. 409가 계속되면 최대 (횟수 - 1) x 간격(4초)을 기다린 뒤 실패합니다. */
+        const val PROTECT_ATTEMPTS = 5
+        val PROTECT_RETRY_INTERVAL: Duration = Duration.ofSeconds(1)
 
         /** GitLab `Member#higher_access_level_than_group`의 사유 문구 일부입니다. */
         const val INHERITED_HIGHER_ACCESS = "inherited membership from group"

@@ -7,6 +7,7 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.ResponseCreator
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
@@ -16,6 +17,7 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
 import java.io.IOException
+import java.time.Duration
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,7 +27,8 @@ import kotlin.test.assertTrue
 class RestGitLabClientTest {
     private val builder = RestClient.builder()
     private val server = MockRestServiceServer.bindTo(builder).build()
-    private val client = RestGitLabClient(GitLabProperties(BASE_URL, TOKEN, ""), builder)
+    private val pauses = mutableListOf<Duration>()
+    private val client = RestGitLabClient(GitLabProperties(BASE_URL, TOKEN, ""), builder) { pauses.add(it) }
 
     @Test
     fun `경로를 인코딩해 저장소를 조회하고 토큰을 헤더로 보낸다`() {
@@ -291,6 +294,47 @@ class RestGitLabClientTest {
     }
 
     @Test
+    fun `보호를 지운 뒤 GitLab 기본 보호가 먼저 생겨 409이면 다시 지우고 만든다`() {
+        expectUnprotect(HttpStatus.NOT_FOUND)
+        expectProtect(withStatus(HttpStatus.CONFLICT))
+        expectUnprotect(HttpStatus.NO_CONTENT)
+        expectProtect(created("""{"name": "main"}"""))
+
+        client.protectBranch("gscode-apps/oil-stock-1", "main", GitLabAccessLevel.DEVELOPER)
+
+        assertEquals(listOf(Duration.ofSeconds(1)), pauses)
+        server.verify()
+    }
+
+    @Test
+    fun `보호를 만들 때 409가 계속되면 정해진 횟수만 다시 시도하고 ERR-COMMON-07이다`() {
+        repeat(5) {
+            expectUnprotect(HttpStatus.NO_CONTENT)
+            expectProtect(withStatus(HttpStatus.CONFLICT))
+        }
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.protectBranch("gscode-apps/oil-stock-1", "main", GitLabAccessLevel.DEVELOPER)
+        }
+
+        assertEquals(4, pauses.size)
+        server.verify()
+    }
+
+    @Test
+    fun `보호를 만들 때 409가 아닌 오류는 다시 시도하지 않는다`() {
+        expectUnprotect(HttpStatus.NOT_FOUND)
+        expectProtect(withStatus(HttpStatus.FORBIDDEN))
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.protectBranch("gscode-apps/oil-stock-1", "main", GitLabAccessLevel.DEVELOPER)
+        }
+
+        assertTrue(pauses.isEmpty())
+        server.verify()
+    }
+
+    @Test
     fun `저장소 이름만 바꾸고, 저장소를 지울 때 이미 없으면 성공으로 본다`() {
         server
             .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1"))
@@ -316,6 +360,25 @@ class RestGitLabClientTest {
         block: () -> Unit,
     ) {
         assertEquals(expected, assertFailsWith<BusinessException> { block() }.errorCode)
+    }
+
+    private fun expectUnprotect(status: HttpStatus) {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches/main"))
+            .andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(status))
+    }
+
+    private fun expectProtect(response: ResponseCreator) {
+        server
+            .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(
+                content().json(
+                    """{"name": "main", "push_access_level": 30, "merge_access_level": 30, "allow_force_push": false}""",
+                    true,
+                ),
+            ).andRespond(response)
     }
 
     private fun created(json: String) = withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(json)
