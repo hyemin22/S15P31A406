@@ -432,8 +432,12 @@ AI도 사용자 저장소의 사본이 아니라 원본에서 규칙을 받습�
 | G-08 | frontend, backend | Lint를 통과한다. | ESLint, ktlint |
 | G-09 | frontend | API 주소를 코드에 하드코딩하지 않는다. | 판정 방법 미정 |
 | G-10 | backend | 지정된 포트 규칙을 따른다. | 판정 방법 미정 |
+| G-11 | backend | 배포 환경에서 Spring Boot logstash 형식의 JSON 한 줄 로그를 표준 출력에 남기고, 로그에 비밀정보와 개인정보를 넣지 않는다. | 판정 방법 미정 |
+| G-12 | backend | 프론트엔드 오류를 백엔드로 전달해 `source=FE`로 기록하고, 전송량을 제한한다. | 판정 방법 미정 |
 
 G-09와 G-10은 Notion 「프로젝트 구조」의 정책 예시에서 추가했습니다. 프론트엔드가 같은 도메인의 `/api`만 호출하게 하거나 포트를 Dockerfile·Helm(보호 파일)에 고정하는 식으로 템플릿 구조에서 해결하면, 규칙에서 뺄 수 있습니다.
+
+G-11과 G-12는 운영 관리 오류 화면이 Loki에서 사용자 앱의 백엔드·프론트엔드 오류를 찾기 위한 로그 계약입니다. 구조화 JSON은 배포 환경에서만 켜고, 수집기가 앱 번호·환경·레벨·출처 라벨을 붙입니다. 앱은 표준 출력에만 로그를 남기며 Loki 주소나 라벨을 직접 다루지 않습니다.
 
 실패 메시지는 로컬 검사와 CI 모두 다음 형식을 씁니다. 위반한 규칙을 짚어 한 번 되돌려 주는 것만으로 준수율이 90~100%까지 올랐다는 연구(RepoComplianceBench)가 있습니다.
 
@@ -508,7 +512,7 @@ backend/src/main/kotlin/.../UserService.kt:42
 
 **[제안]** 두 파일에 같은 규칙을 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용만 더합니다.
 
-AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크 등)은 `policies/`의 G-01~G-10으로 옮겼습니다. 사용자 저장소에 규칙을 복사하면 원본과 어긋나기 때문입니다.
+AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크, 로그 형식 등)은 `policies/`의 G-01~G-12로 옮겼습니다. 사용자 저장소에 규칙을 복사하면 원본과 어긋나기 때문입니다.
 
 ```markdown
 # GSCode Development Guide
@@ -556,7 +560,7 @@ Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하�
 - [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, `fullstack`의 Dockerfile(프론트엔드 빌드 결과물을 Spring Boot에 포함, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md). 정적 앱에는 두지 않음). Helm 차트와 values는 템플릿이 아니라 배포 정의 저장소에 둡니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md)), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
 - [ ] **FE+BE+DB 앱의 DB**: 현재 `fullstack` 템플릿은 DB가 없는 1차 뼈대이며, DB 연결은 #36에서 추가합니다. **[제안]** 작은 앱은 SQLite, 큰 앱은 공유 RDS(PostgreSQL)에 데이터베이스와 계정을 발급하는 방향입니다. 선택 기준, 영속 저장(컨테이너를 다시 띄워도 SQLite 파일이 남게 하는 방법), 앱 사이의 격리, 백업은 #36에서 확정합니다. SQLite를 쓰려면 기술 스택(PostgreSQL 16) 밖이므로 ADR도 필요합니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
-- [x] ~~**AI 규칙 범위**~~ → `AGENTS.md`·`CLAUDE.md`에는 규칙을 넣지 않고 `get_rules` 호출 안내만 둡니다. 규칙은 `policies/`의 G-01~G-10이 원본입니다(10.22, S15P31A406-170). 만들 스킬의 범위는 [스킬 검증 설계](skill-evaluation.md)를 따릅니다.
+- [x] ~~**AI 규칙 범위**~~ → `AGENTS.md`·`CLAUDE.md`에는 규칙을 넣지 않고 `get_rules` 호출 안내만 둡니다. 규칙은 `policies/`의 G-01~G-12가 원본입니다(10.22, S15P31A406-170). 만들 스킬의 범위는 [스킬 검증 설계](skill-evaluation.md)를 따릅니다.
 - [ ] **Hook·검사 실행 시점**: commit 전 비밀정보 검사는 정했습니다. AI 작업 완료, 특정 파일 수정 후 같은 나머지 시점에 무엇을 실행할지 정해야 합니다.
 - [ ] **자동 수정 범위**: 실패 시 commit 차단은 비밀정보로 한정하고 출력 형식도 정했습니다. 포맷처럼 자동으로 고칠 수 있는 항목(`eslint --fix`, `ktlint -F`)을 자동으로 고칠지 정해야 합니다.
 - [ ] **비밀정보 검사 도구**: 기술 스택에 이미 있는 Trivy의 비밀정보 검사를 쓸지, 사용자 PC에 따로 설치하지 않아도 되는 Node 검사로 만들지. commit 전 Hook은 사용자 저장소에 들어가므로, 직접 만든 검사로 하면 탐지 방법이 드러납니다(10.22 「규칙은 주고 탐지 방법은 주지 않는다」).
