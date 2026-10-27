@@ -94,5 +94,6 @@ Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Be
 
 - 새 도구: Playwright(`mcr.microsoft.com/playwright:v1.64.1-noble`, `playwright-core@1.64.1`)를 CI 촬영 컨테이너에서만 씁니다. 앱·플랫폼 런타임에는 넣지 않습니다. 이미지가 약 2GB라 Jenkins 호스트 디스크를 그만큼 씁니다. 버전을 올릴 때는 Dockerfile의 이미지 태그와 `playwright-core` 버전을 함께 바꿉니다(이미지 이름에 Dockerfile 해시가 붙어 바뀌면 다시 만듦).
 - 운영 반영(사람이 할 일): ① SSM `service-tokens/thumbnail-capture-key` 등록, ② 플랫폼 차트 `secrets.auth.thumbnailCaptureKey`·`secrets.deployment.thumbnailCaptureKey`를 true로 바꾸는 커밋과 릴리스, ③ Ansible `jenkins.yml`로 Jenkins 이미지 다시 만들기(새 Job `gscode-thumbnail`, `ci/thumbnail*`), ④ Jenkins 호스트에서 확인용 주소(ALB)로 나가는 HTTPS가 열려 있는지 확인. 비밀키가 없으면 자동 촬영만 꺼지고 직접 올리기는 그대로입니다.
+- 운영 반영 상태(2026-10-28): ① SSM 등록, ② 차트 켜기 완료. ③ Ansible 재적용과 ④ 확인은 사람이 진행합니다.
 - 첫 화면이 POST API를 부르거나 회원 ID를 요구하면 오류 상태로 찍힐 수 있습니다. 그때는 담당 현업자가 직접 올리면 자동 촬영이 더는 바꾸지 않습니다.
 - 확인용 배포가 몰리면 Jenkins 실행기(2개)를 촬영 Job도 함께 씁니다. 촬영은 보통 수십 초입니다.
