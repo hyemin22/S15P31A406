@@ -94,6 +94,11 @@ watch(
         <span class="border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground">
           운영 관리
         </span>
+        <span
+          class="hidden items-center gap-2.5 text-xs whitespace-nowrap text-muted-foreground md:flex"
+        >
+          <span aria-hidden="true">·</span>GS칼텍스 개발 플랫폼
+        </span>
       </RouterLink>
       <div class="ml-auto flex min-w-0 items-center gap-3">
         <RouterLink

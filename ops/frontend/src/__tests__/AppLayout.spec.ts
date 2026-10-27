@@ -96,6 +96,18 @@ describe('운영 관리 헤더', () => {
     expect(service.classes()).not.toContain('hidden')
   })
 
+  it('「운영 관리」 오른쪽의 「GS칼텍스 개발 플랫폼」 보조 글자는 좁은 화면에서 숨긴다', async () => {
+    stubAuth()
+    const wrapper = await mountLayout()
+    const subtitle = wrapper
+      .get('header a[href="/"]')
+      .findAll('span')
+      .find((span) => span.text().endsWith('GS칼텍스 개발 플랫폼'))!
+
+    expect(subtitle.text()).toBe('·GS칼텍스 개발 플랫폼')
+    expect(subtitle.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex', 'text-xs']))
+  })
+
   it('이름·역할을 보여 주고, 누르면 포털의 내 정보로 간다', async () => {
     const fetch = stubAuth()
     const wrapper = await mountLayout()
