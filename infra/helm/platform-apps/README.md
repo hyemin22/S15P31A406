@@ -8,7 +8,7 @@
 
 ## 운영 관리 DDL 실행 끔
 
-앱은 운영 DB에서 DDL을 실행하지 않습니다([ADR 0026](../../../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)). 운영 관리 API는 더 이상 기동할 때 `schema.sql`을 실행하지 않지만, 실행하던 이전 이미지로 되돌려도 공유 테이블을 건드리지 않게 차트가 `SQL_INIT_MODE=never`를 넣습니다. 운영 관리 전용 테이블·함수는 운영 관리 API를 띄우기 전에 [DB 변경 이력](../../../docs/wiki/02-architecture/db-changes/README.md)의 up SQL로 RDS에 먼저 적용합니다.
+앱은 운영 DB에서 DDL을 실행하지 않습니다([ADR 0026](../../../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)). 운영 관리 API는 더 이상 기동할 때 `schema.sql`을 실행하지 않지만, 실행하던 이전 이미지로 되돌려도 공유 테이블을 건드리지 않게 차트가 `SQL_INIT_MODE=never`를 넣습니다. 운영 관리 전용 테이블·함수는 [DB 변경 이력](../../../docs/wiki/02-architecture/db-changes/README.md)의 0002로 RDS에 적용했습니다(2026-10-27). 스키마가 다시 바뀌면 그 버전의 up SQL을 앱을 띄우기 전에 먼저 적용합니다.
 
 ```yaml
 ops:

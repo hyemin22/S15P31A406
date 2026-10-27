@@ -370,7 +370,7 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
   - `FakeDeploymentProjectClient`: 배포 플랫폼 담당 변경(PROJ-06)
   - `FakeAppBackup`: 중지 전 앱 DB 백업(`OPS_BACKUP_MODE` 기본 `fake`, 실제는 `shared-db`)
   - `FakeSharedAppTables`: 폐기 때 공용 DB 앱 전용 테이블 삭제(`OPS_SHARED_TABLES_MODE` 기본 `fake`, 실제는 `jdbc`)
-- 운영 관리 API는 기동할 때 DDL을 실행하지 않습니다(`SQL_INIT_MODE=never`, ADR 0026). 운영 관리 전용 테이블·함수는 운영 관리 API를 띄우기 전에 [DB 변경 0002](../02-architecture/db-changes/0002-2026-10-27-ops-objects.md)로 RDS에 먼저 적용합니다.
+- 운영 관리 API는 기동할 때 DDL을 실행하지 않습니다(`SQL_INIT_MODE=never`, ADR 0026). 운영 관리 전용 테이블·함수는 [DB 변경 0002](../02-architecture/db-changes/0002-2026-10-27-ops-objects.md)로 RDS에 적용했습니다(2026-10-27).
 - 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)을 켜지 않으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 켜지 않으면 그 기능만 꺼져 있습니다. 켜는 방법은 10-5에 있습니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
 
