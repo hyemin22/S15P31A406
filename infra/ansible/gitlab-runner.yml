@@ -1,0 +1,8 @@
+# SSAFY EC2에 플랫폼 저장소 전용 GitLab Runner를 띄웁니다(ADR 0023). Jenkins와 같은 서버를 씁니다.
+# 실행: ansible-playbook gitlab-runner.yml --ask-vault-pass (README 참고)
+- name: GSCode 플랫폼 GitLab Runner
+  hosts: gitlab_runner
+  become: true
+  roles:
+    - docker
+    - gitlab_runner

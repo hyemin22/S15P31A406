@@ -10,3 +10,15 @@ vault_jenkins_gitlab_clone_token: ""
 # ECR Push·정적 앱 S3 업로드용 IAM 사용자(Terraform의 <이름>-jenkins) 액세스 키
 vault_jenkins_ecr_push_access_key_id: ""
 vault_jenkins_ecr_push_secret_access_key: ""
+
+# --- GitLab Runner(gitlab-runner.yml) -------------------------------------------------
+# 이 키는 inventory/group_vars/gitlab_runner/vault.yml로 따로 복사해 암호화합니다(Jenkins vault와 다른 파일).
+# GitLab 프로젝트 Settings → CI/CD → Runners → New project runner(태그 gscode-platform)로 만든 인증 토큰
+vault_gitlab_runner_token: ""
+
+# --- 모니터링(monitoring.yml) ---------------------------------------------------------
+# 이 키는 inventory/group_vars/monitoring/vault.yml로 따로 복사해 암호화합니다.
+# Prometheus·Loki 조회 계정(gscode-ops) 비밀번호. 운영 관리의 PROMETHEUS_PASSWORD·LOKI_PASSWORD(Parameter Store)에도 같은 값을 넣습니다.
+vault_monitoring_query_password: ""
+# Loki 전송 계정(gscode-log-collector) 비밀번호. EKS 로그 수집기(S15P31A406-227)에 같은 값을 넣습니다. 조회 비밀번호와 다른 값을 씁니다.
+vault_monitoring_push_password: ""

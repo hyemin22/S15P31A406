@@ -1,4 +1,7 @@
 # Nginx 정적 게이트웨이(ADR 0015). S3 주소는 환경별 오버레이가 만드는 static-gateway-env ConfigMap에서 받습니다.
+# 8081(not-found)은 Gateway에 맞는 경로가 없는 앱 주소의 404 안내 화면입니다(gateway.yaml의 not-found HTTPRoute).
+# 8082(app-shell)는 앱 주소의 플랫폼 머리말입니다(ADR 0024). 앱의 HTTPRoute가 문서 이동과 /_gscode/shell/을 보내고,
+# 머리말 파일은 APP_SHELL_ORIGIN(배포 포털)에서 프록시합니다.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,12 +31,19 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: not-found
+              containerPort: 8081
+            - name: app-shell
+              containerPort: 8082
           envFrom:
             - configMapRef:
                 name: static-gateway-env
           volumeMounts:
             - name: templates
               mountPath: /etc/nginx/templates
+              readOnly: true
+            - name: pages
+              mountPath: /usr/share/nginx/gscode
               readOnly: true
           readinessProbe:
             httpGet:
@@ -58,6 +68,9 @@ spec:
         - name: templates
           configMap:
             name: static-gateway-templates
+        - name: pages
+          configMap:
+            name: static-gateway-pages
 ---
 apiVersion: v1
 kind: Service
@@ -72,6 +85,12 @@ spec:
     - name: http
       port: 80
       targetPort: http
+    - name: not-found
+      port: 8081
+      targetPort: not-found
+    - name: app-shell
+      port: 8082
+      targetPort: app-shell
 ---
 # Envoy Gateway의 프록시 pod에서 오는 요청만 받습니다. 인증을 거치지 않고 게이트웨이로 바로 들어오는 경로를 막습니다.
 apiVersion: networking.k8s.io/v1
@@ -93,3 +112,5 @@ spec:
               app.kubernetes.io/component: proxy
       ports:
         - port: http
+        - port: not-found
+        - port: app-shell

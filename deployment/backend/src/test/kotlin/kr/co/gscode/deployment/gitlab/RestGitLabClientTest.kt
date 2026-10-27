@@ -158,6 +158,64 @@ class RestGitLabClientTest {
     }
 
     @Test
+    fun `두 커밋을 비교해 to에만 있는 커밋과 부모를 읽고, 변경 파일은 읽지 않는다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/compare?from=aaa111&to=bbb222&straight=false"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(
+                withSuccess(
+                    """
+                    {
+                      "commit": null,
+                      "commits": [
+                        {
+                          "id": "c1", "short_id": "c1", "title": "필터 추가", "author_name": "개발자",
+                          "committed_date": "2026-10-20T10:00:00.000+09:00", "parent_ids": ["aaa111"]
+                        },
+                        {
+                          "id": "c2", "short_id": "c2", "title": "Merge branch 'feature'", "author_name": "개발자",
+                          "committed_date": "2026-10-21T10:00:00.000+09:00", "parent_ids": ["c1", "f1"]
+                        }
+                      ],
+                      "diffs": [{ "diff": "@@ -1 +1 @@", "new_path": "a.ts" }],
+                      "compare_timeout": false, "compare_same_ref": false
+                    }
+                    """.trimIndent(),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val commits = checkNotNull(client.compareCommits("group/app", "aaa111", "bbb222"))
+
+        assertEquals(listOf("필터 추가", "Merge branch 'feature'"), commits.map { it.title })
+        assertEquals(listOf(listOf("aaa111"), listOf("c1", "f1")), commits.map { it.parentIds })
+        server.verify()
+    }
+
+    @Test
+    fun `다른 저장소(템플릿)의 브랜치와 비교할 때 from_project_id를 보낸다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/compare?from=main&to=bbb222&straight=false&from_project_id=42"))
+            .andRespond(withSuccess("""{"commits": []}""", MediaType.APPLICATION_JSON))
+
+        assertEquals(emptyList(), client.compareCommits("group/app", "main", "bbb222", 42))
+        server.verify()
+    }
+
+    @Test
+    fun `비교할 저장소나 커밋이 없으면 null이고, GitLab 오류는 ERR-COMMON-07이다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/compare?from=gone&to=bbb222&straight=false"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/compare?from=aaa111&to=bbb222&straight=false"))
+            .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR))
+
+        assertNull(client.compareCommits("group/app", "gone", "bbb222"))
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.compareCommits("group/app", "aaa111", "bbb222") }
+    }
+
+    @Test
     fun `없는 저장소의 브랜치는 null이다`() {
         server
             .expect(
@@ -184,6 +242,29 @@ class RestGitLabClientTest {
         repeat(2) { client.inviteMember("gscode-apps/oil-stock-1", "owner@example.com", GitLabAccessLevel.DEVELOPER) }
         assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
             client.inviteMember("gscode-apps/oil-stock-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `그룹에서 요청한 권한보다 높은 권한을 물려받아 거부되면 성공으로 본다`() {
+        server
+            .expect(requestTo("$API/projects/gscode%2Ffuel-price-1/invitations"))
+            .andRespond(
+                created(
+                    """
+                    {"status": "error", "message": {"owner@example.com":
+                      "Access level should be greater than or equal to Owner inherited membership from group gscode"}}
+                    """.trimIndent(),
+                ),
+            )
+        server
+            .expect(requestTo("$API/projects/gscode%2Ffuel-price-1/invitations"))
+            .andRespond(created("""{"status": "error", "message": {"owner@example.com": "Access level is not included in the list"}}"""))
+
+        client.inviteMember("gscode/fuel-price-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("gscode/fuel-price-1", "owner@example.com", GitLabAccessLevel.DEVELOPER)
         }
         server.verify()
     }

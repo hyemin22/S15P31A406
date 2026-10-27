@@ -34,6 +34,8 @@ const SOURCE: ProjectDetail = {
   devServiceUrl: 'https://oil-stock.dev.gscode.co.kr',
   deployImageName: null,
   developImageName: null,
+  pendingPublishRequest: null,
+  latestReview: null,
 }
 
 const TEMPLATES: Template[] = [
@@ -98,6 +100,19 @@ afterEach(() => {
 })
 
 describe('ProjectTransferView', () => {
+  it('입력란 설명은 라벨 옆이 아니라 라벨 아래 줄에 두고 입력란과 잇는다', async () => {
+    const wrapper = await mountView(fetchFor())
+
+    for (const [id, label, help] of [
+      ['app-name', '앱 이름', '앱 스토어와 대시보드에 보이는 이름입니다'],
+      ['app-domain', '서비스 주소', '만든 뒤에는 바꿀 수 없습니다'],
+    ] as const) {
+      expect(wrapper.find(`label[for=${id}]`).text()).toBe(label)
+      expect(wrapper.find(`#${id}-help`).text()).toBe(help)
+      expect(wrapper.find(`#${id}`).attributes('aria-describedby')).toContain(`${id}-help`)
+    }
+  })
+
   it('지금 값으로 채우고, 지금 서비스 주소는 확인하지 않고 그대로 쓸 수 있다', async () => {
     const fetchMock = fetchFor()
     const wrapper = await mountView(fetchMock)

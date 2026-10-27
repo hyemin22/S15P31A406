@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+# 배포 플랫폼 API. 빌드 컨텍스트는 저장소 루트입니다(루트 Gradle 멀티 프로젝트, ADR 0008).
+#   docker buildx build --platform linux/arm64 -f deployment/backend/Dockerfile -t gscode-deployment-backend:local .
+# 운영 노드(EKS t4g)는 arm64입니다. jar는 아키텍처와 상관없으므로 빌드 단계는 빌드하는 머신 아키텍처($BUILDPLATFORM)로 돌리고,
+# 실행 단계에는 RUN을 두지 않아 x86 Runner에서도 에뮬레이션 없이 arm64 이미지를 만듭니다.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk-jammy AS build
+WORKDIR /workspace
+
+COPY gradlew build.gradle.kts settings.gradle.kts ./
+COPY gradle/ gradle/
+# settings.gradle.kts가 포함하는 모듈은 빌드 파일이 있어야 하므로, 소스 없이 빌드 파일만 복사합니다.
+COPY auth/build.gradle.kts auth/
+COPY deployment/backend/build.gradle.kts deployment/backend/
+COPY ops/backend/build.gradle.kts ops/backend/
+COPY common/auth-token/build.gradle.kts common/auth-token/
+COPY common/rules/build.gradle.kts common/rules/
+RUN sed -i 's/$//' gradlew && chmod +x gradlew
+COPY common/auth-token/src/main/ common/auth-token/src/main/
+COPY common/rules/src/main/ common/rules/src/main/
+COPY deployment/backend/src/main/ deployment/backend/src/main/
+# 테스트(Testcontainers)는 CI의 검증 단계에서 따로 돌립니다.
+RUN --mount=type=cache,target=/root/.gradle ./gradlew :deployment:bootJar --no-daemon     && find deployment/backend/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /workspace/app.jar \;
+
+FROM eclipse-temurin:21-jre-jammy AS runtime
+WORKDIR /app
+COPY --from=build --chown=10001:10001 /workspace/app.jar /app/app.jar
+# 계정을 만들지 않고 숫자 UID로 실행합니다(실행 단계에 RUN을 두지 않기 위해).
+USER 10001:10001
+ENV HOME=/tmp SERVER_ADDRESS=0.0.0.0 SERVER_PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

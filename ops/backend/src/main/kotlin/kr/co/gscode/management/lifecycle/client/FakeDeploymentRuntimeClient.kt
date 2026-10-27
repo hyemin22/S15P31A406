@@ -1,5 +1,6 @@
 package kr.co.gscode.management.lifecycle.client
 
+import kr.co.gscode.management.global.fake.FakeImplementation
 import kr.co.gscode.management.health.domain.AppEnv
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -10,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 요청한 서빙 상태를 메모리에 기억해 [servingOf]로 돌려준다. 실제 클라이언트를 만들면 지운다.
  */
 @Component
+@FakeImplementation("배포 플랫폼 런타임 제어 내부 API(기능 명세 미결 11)")
 class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     private val log = LoggerFactory.getLogger(javaClass)
     private val serving = ConcurrentHashMap<Pair<Long, AppEnv>, ServingMode>()
@@ -51,6 +53,14 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         env: AppEnv,
     ) {
         log.warn("[가짜 배포 플랫폼] 재배포를 요청했지만 실제로 만들지 않습니다. projectId={}, env={}", projectId, env)
+    }
+
+    override fun deleteDataVolume(projectId: Long) {
+        log.warn("[가짜 배포 플랫폼] 데이터 볼륨 삭제를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)
+    }
+
+    override fun deleteConfig(projectId: Long) {
+        log.warn("[가짜 배포 플랫폼] 앱 설정 삭제를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)
     }
 
     override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> =

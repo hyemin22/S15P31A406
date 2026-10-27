@@ -1,0 +1,25 @@
+# 빌드 컨텍스트는 저장소 루트입니다(docker build -f deployment/backend/Dockerfile .).
+# BuildKit은 Dockerfile 옆의 이 파일(Dockerfile.dockerignore)을 씁니다. 빌드에 필요한 파일만 포함합니다.
+**
+!gradlew
+!build.gradle.kts
+!settings.gradle.kts
+!gradle/
+!gradle/wrapper/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+!common/auth-token/build.gradle.kts
+!common/rules/build.gradle.kts
+!common/auth-token/src/main/**
+!common/rules/src/main/**
+!auth/build.gradle.kts
+!deployment/backend/build.gradle.kts
+!ops/backend/build.gradle.kts
+!deployment/backend/src/main/**
+**/.env*
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx
+**/*.jks

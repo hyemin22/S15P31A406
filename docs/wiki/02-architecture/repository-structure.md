@@ -6,24 +6,26 @@
 
 ```text
 .
-├── .claude/skills/           # 저장소 작업용 에이전트 스킬: 로컬 통합 테스트 올리기·내리기·테스트 데이터·샘플 배포, Harbor 연결 확인 — 추가됨
+├── .claude/skills/           # 저장소 작업용 에이전트 스킬: 로컬 통합 테스트 올리기·내리기·테스트 데이터·샘플 배포, Harbor 연결 확인, 운영 AWS 상태·비용 점검 — 추가됨
 ├── compose.yml               # 로컬 통합 테스트 인프라: PostgreSQL, Redis, Jenkins(include), SeaweedFS(S3 대신) — 추가됨
-├── settings.gradle.kts       # 백엔드 멀티 프로젝트: auth, deployment, ops, auth-token (ADR 0008) — 추가됨
+├── .gitlab-ci.yml            # 플랫폼 자체 CI: MR·develop에서 바뀐 모듈 검증, Dockerfile 변경 시 arm64 빌드 확인, master에서 표준 템플릿을 템플릿 저장소에 동기화 (ADR 0023) — 추가됨
+├── settings.gradle.kts       # 백엔드 멀티 프로젝트: auth, deployment, ops, auth-token, rules (ADR 0008) — 추가됨
 ├── build.gradle.kts          #   플러그인 버전, JDK 21, Kotlin·ktlint·JUnit 공통 설정 — 추가됨
 ├── gradlew, gradle/          #   Gradle wrapper (루트 하나) — 추가됨
 ├── common/
-│   └── auth-token/           # 플랫폼 JWT 공통 모듈: 역할·클레임·검증·사용자 정보, 테스트용 토큰 발급기 — 추가됨
+│   ├── auth-token/           # 플랫폼 JWT 공통 모듈: 역할·클레임·검증·사용자 정보, 테스트용 토큰 발급기 — 추가됨
+│   └── rules/                # 개발 규칙 묶음 공통 모듈: 규칙 파일 형식·검증, S3 묶음 읽기·발행, 검사 버전 (ADR 0025) — 추가됨
 ├── auth/                     # 인증 서버: SAML, JWT, Redis 세션 (포트 8082, Dockerfile 포함) — 추가됨
 ├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
 │   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)
 │   └── backend/              #   Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── deployment/               # 배포 플랫폼 — 추가됨
-│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173)
+│   ├── frontend/             #   배포 포털: Vue 3 + TypeScript + Vite, shadcn-vue (포트 5173). 앱 주소의 플랫폼 머리말(src/app-shell, 포트 5176)
 │   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
 │   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨
 │   ├── templates/            #   프로젝트 생성용 표준 템플릿 (정적 앱 frontend, FE+BE+DB fullstack) — 추가됨
-│   ├── policies/             #   개발 표준, 검증 규칙의 원본 (common, frontend, backend)
+│   ├── policies/             #   개발 규칙의 첫 묶음 원본 (common, frontend, backend). 이후 원본은 운영 관리 (ADR 0025)
 │   ├── agents/               #   템플릿에 들어갈 AI 규칙 (AGENTS.md, CLAUDE.md, hooks)
 │   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
 │   ├── samples/              #   가드레일 검증용 샘플 앱 (통합 테스트용)
@@ -47,7 +49,7 @@
 백엔드 모듈은 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew build`로 전체를, `./gradlew :deployment:bootRun`처럼 `:<모듈>:<태스크>`로 모듈 하나를 실행합니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
 
 루트 `compose.yml`, `infra/k8s/local/`, `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
-사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
 `development-guardrail/`의 폴더별 역할과 사용자 프로젝트 구조는 [개발 가드레일 설계](guardrail-design.md#가드레일-저장소-구조)에 있습니다.
 

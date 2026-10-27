@@ -14,7 +14,8 @@ S15P31A406-173에서는 Authorization을 외부 인증 서버에 전달합니다
 - 개발 주소는 `{domain}.dev.{baseDomain}`, 공개 주소는 `{domain}.{baseDomain}`입니다. `dev`는 예약어이며 `-dev`로 끝나는 앱 이름은 허용합니다.
 - ALB 인증서는 기본 도메인·`*.{baseDomain}`·`*.dev.{baseDomain}`을 포함해야 합니다. `infra/terraform/platform/dns.tf`의 SAN 설정을 사용하며 실제 인증서 갱신·공유 인프라 적용은 사람 확인 후 수행합니다.
 - ALB가 HTTPS를 종료하고 Host를 보존하여 Gateway의 8080 포트로 보냅니다. ALB HTTP 리스너는 HTTPS로 이동시킵니다. 인증 서버의 백엔드 포트도 실제 Service와 맞춥니다.
-- auth DB 계정에는 기존 member 조회 권한과 app SELECT 권한이 필요합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
+- auth DB 계정에는 기존 member 권한과 app SELECT 권한에 더해 `app_daily_access`의 SELECT·INSERT·UPDATE 권한이 필요합니다. UPSERT가 기존 `last_accessed_at`을 읽으므로 INSERT·UPDATE만으로는 부족합니다. 공유 스키마를 먼저 적용하고 테이블이 있는 동일 DB를 연결합니다. `AUTH_APP_ACCESS_ENABLED=true`, `SERVICE_BASE_DOMAIN`, `AUTH_PUBLIC_ORIGIN`을 맞춥니다. 도메인·authOrigin 설정이 서로 다르면 서버가 시작되지 않습니다.
+- `auth.port`는 인증 Service의 포트(기본 8080), `NetworkPolicy`의 포트는 인증 Pod의 수신 포트(기본 8082)입니다. Service의 `targetPort`도 Pod 포트로 맞춥니다. `SERVER_PORT`를 바꾸면 NetworkPolicy·Service targetPort도 함께 맞춰야 합니다.
 - SAML HttpSession은 기존처럼 서버 메모리에 있으므로 auth 다중 replica에서는 시작·ACS의 세션 고정이 필요합니다.
 
 ## 로컬 정적 검증
@@ -27,7 +28,9 @@ helm template sales-dev infra/helm/app-access --namespace gscode-apps --set doma
 helm template sales-public infra/helm/app-access --namespace gscode-apps --set domain=sales --set backend.name=sales-release --set environment=public
 ```
 
-출력은 content HTTPRoute·로그인 GET HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+출력은 content HTTPRoute·로그인 HTTPRoute·content에만 붙는 SecurityPolicy·503 응답용 BackendTrafficPolicy·HTML ConfigMap입니다.
+
+content HTTPRoute에는 플랫폼 머리말 규칙이 있습니다([ADR 0024](../../../docs/wiki/02-architecture/adr/0024-app-shell-iframe.md)). `GET` + `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`(브라우저의 문서 이동)와 `/_gscode/shell/`은 `shell`(정적 게이트웨이 8082)로, 나머지는 앱으로 갑니다. 앱 응답에는 `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`, `Vary: Sec-Fetch-Dest`가 붙습니다. 로그인 HTTPRoute는 `/_gscode/auth/start`·`callback`(GET)과 머리말의 `/_gscode/auth/session`(GET)·`/_gscode/auth/logout`(POST)만 인증 서버로 보냅니다. 앱 Namespace에서 `gscode-gateway`의 `static-gateway` Service를 가리키므로 ReferenceGrant가 필요합니다(`infra/kubernetes/app-access/reference-grant.yaml`). 배포 정의 저장소의 `charts/gscode-routing`도 같은 규칙을 씁니다. 라우팅 동작은 `node --test infra/k8s/platform/tests/app-shell.test.mjs`가 이 차트를 렌더링해 확인합니다.
 개발·공개 주소는 각각 별도 release로 생성합니다. content 대상만 바꾸어 승격하며 로그인 경로는 계속 auth를 가리킵니다.
 
 ## 인증 장애 화면과 컨테이너 검증
@@ -49,7 +52,7 @@ node --test infra/helm/app-access/tests/verify.mjs
 ## 적용 전 확인
 
 - Gateway·HTTPRoute의 Accepted/ResolvedRefs 및 SecurityPolicy의 Accepted 상태를 확인합니다.
-- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다.
+- 비로그인 문서 요청은 앱 start → 중앙 SSO → 원래 경로로 복귀해야 합니다. API 미인증 요청은 401이어야 합니다. 중지·미배포 앱 주소도 로그인하지 않았으면 먼저 로그인으로 가고, 로그인한 뒤에 404를 받아야 합니다(S15P31A406-253).
 - 소유자·승인자·관리자·다른 현업자 및 중지·미배포 앱의 개발·공개 주소를 각각 확인합니다.
 - Envoy가 쿠키·Authorization을 인증 서버에만 전달하고 앱에는 정리한 Cookie와 검증한 회원 ID만 전달하는지 확인합니다.
 - DB·Redis 또는 인증 서버를 사용할 수 없을 때 우회하지 않고 5xx가 나오는지 확인합니다.

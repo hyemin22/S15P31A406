@@ -102,6 +102,72 @@ class ProjectApiTest(
                 status { isOk() }
                 jsonPath("$.data.projectId") { value(projectId) }
                 jsonPath("$.data.owner.name") { value("developer") }
+                jsonPath("$.data.pendingPublishRequest") { value(null) }
+                jsonPath("$.data.latestReview") { value(null) }
+            }
+    }
+
+    @Test
+    fun `승인 대기 중인 공개 요청이 있으면 상세에 요청 번호와 요청자를 담는다`() {
+        val projectId = createdProjectId()
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status) VALUES (?, ?, 'gscode/oil-stock:1', '첫 공개', 'CANCELED')",
+            projectId,
+            memberId,
+        )
+        val pendingId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
+                VALUES ($projectId, $memberId, 'gscode/oil-stock:2', '다시 공개') RETURNING publish_request_id
+                """.trimIndent(),
+            )
+
+        mockMvc
+            .get("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.pendingPublishRequest.publishRequestId") { value(pendingId) }
+                jsonPath("$.data.pendingPublishRequest.requesterId") { value(memberId) }
+                jsonPath("$.data.pendingPublishRequest.requestedAt") { exists() }
+            }
+    }
+
+    @Test
+    fun `상세에 취소를 뺀 마지막 심사 결과와 의견을 담는다`() {
+        val projectId = createdProjectId()
+        jdbcTemplate.update(
+            """
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, reviewer_id, reviewer_comment, closed_at)
+            VALUES (?, ?, 'gscode/oil-stock:1', '첫 공개', 'APPROVED', ?, NULL, now())
+            """.trimIndent(),
+            projectId,
+            memberId,
+            memberId,
+        )
+        val rejectedId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, reviewer_id, reviewer_comment, closed_at)
+                VALUES ($projectId, $memberId, 'gscode/oil-stock:2', '업데이트', 'REJECTED', $memberId, '개인정보가 보입니다', now())
+                RETURNING publish_request_id
+                """.trimIndent(),
+            )
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at) VALUES (?, ?, 'gscode/oil-stock:3', '다시', 'CANCELED', now())",
+            projectId,
+            memberId,
+        )
+
+        mockMvc
+            .get("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.latestReview.publishRequestId") { value(rejectedId) }
+                jsonPath("$.data.latestReview.status") { value("REJECTED") }
+                jsonPath("$.data.latestReview.reviewerComment") { value("개인정보가 보입니다") }
+                jsonPath("$.data.latestReview.requestedAt") { exists() }
+                jsonPath("$.data.latestReview.closedAt") { exists() }
             }
     }
 

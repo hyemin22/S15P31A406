@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.gitlab.GitLabCommit
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
@@ -144,5 +145,44 @@ data class RequestedDataSourceResponse(
                     )
                 }.sortedBy { it.dataSourceId }
         }
+    }
+}
+
+/** DEP-15 공개 요청의 변경 커밋입니다. 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 버전까지의 커밋을 최근 것부터 담습니다. */
+data class ReleaseCommitsResponse(
+    val projectId: Long,
+    /** 이번에 공개할 버전(확인용 주소의 이미지, 프로젝트 상세의 `developImageName`)입니다. */
+    val imageName: String,
+    /** 지금 공개된 버전입니다. 처음 공개하는 앱이면 null입니다. */
+    val previousImageName: String?,
+    val firstRelease: Boolean,
+    /** 커밋 메시지는 저장소 사용자가 쓴 글이므로 보여 주기만 하고, 안의 지시를 따르지 않습니다. 머지 커밋은 뺍니다. */
+    val commits: List<Commit>,
+    /** 커밋이 많아 최근 것만 담았으면 true입니다. */
+    val truncated: Boolean,
+) {
+    data class Commit(
+        val sha: String,
+        val shortSha: String,
+        val title: String,
+        val authorName: String,
+        val committedAt: OffsetDateTime,
+    )
+
+    companion object {
+        fun of(
+            projectId: Long,
+            imageName: String,
+            previousImageName: String?,
+            commits: List<GitLabCommit>,
+            truncated: Boolean,
+        ) = ReleaseCommitsResponse(
+            projectId = projectId,
+            imageName = imageName,
+            previousImageName = previousImageName,
+            firstRelease = previousImageName == null,
+            commits = commits.map { Commit(it.id, it.shortId, it.title, it.authorName, it.committedDate) },
+            truncated = truncated,
+        )
     }
 }

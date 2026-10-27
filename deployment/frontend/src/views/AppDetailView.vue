@@ -1,23 +1,39 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import type { RouteLocationRaw } from 'vue-router'
 import { ArrowRightLeftIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from '@lucide/vue'
 import type { ProjectDetail } from '@/api/project'
-import { APP_CATEGORY_LABELS, getProject } from '@/api/project'
+import { appKindLabel, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
+import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
+import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
+import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
+import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
+import {
+  APP_OWNER_VIEW_KEY,
+  FROM_ADMIN_APPS,
+  type AppDetailViewer,
+} from '@/components/layout/appOwnerView'
 
 const props = defineProps<{
   projectId: number
 }>()
 
-const BREADCRUMBS = [{ label: '앱 스토어', to: { name: 'app-store' } }]
+/** 제목 옆 주 버튼. 새 탭으로 서비스 열기, 화면 이동, 공개 심사 회수, 누를 수 없는 안내 중 하나입니다. */
+type PrimaryAction =
+  | { kind: 'open'; label: string; href: string }
+  | { kind: 'link'; label: string; to: RouteLocationRaw }
+  | { kind: 'withdraw'; label: string }
+  | { kind: 'disabled'; label: string }
 
 const router = useRouter()
 const { info } = getSession()
@@ -29,11 +45,98 @@ const loadError = ref('')
 const isOwner = computed(
   () => project.value !== null && info.value?.memberId === String(project.value.owner.memberId),
 )
+const isAdmin = info.value?.roles.includes('ADMIN') === true
 /** 이름·설명 수정(PROJ-05)과 삭제(PROJ-09)는 담당 현업자와 관리자가 합니다. */
-const canEdit = computed(() => isOwner.value || info.value?.roles.includes('ADMIN') === true)
+const canEdit = computed(() => isOwner.value || isAdmin)
+/** 관리자가 앱 관리(ADM-05) 목록에서 들어왔는지. 목록이 history state로 알려 줍니다. */
+const fromAdminApps = isAdmin && window.history.state?.from === FROM_ADMIN_APPS
+/**
+ * 위치 표시의 첫 항목. 앱 관리에서 들어온 관리자는 앱 관리, 제작자는 왼쪽 메뉴처럼 대시보드에서,
+ * 나머지는 앱 스토어에서 들어온 것으로 봅니다.
+ */
+const breadcrumbs = computed(() => [
+  fromAdminApps
+    ? { label: '앱 관리', to: { name: 'admin-apps' } }
+    : isOwner.value
+      ? { label: '대시보드', to: { name: 'dashboard' } }
+      : { label: '앱 스토어', to: { name: 'app-store' } },
+])
 const editOpen = ref(false)
 const deleteOpen = ref(false)
+const withdrawOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
+
+// 단계별 버튼 문구. 제목 옆 주 버튼과 「내 앱 관리」가 같은 말을 씁니다.
+const appKind = computed(() => (project.value ? appKindLabel(project.value.type) : ''))
+/** 확인용 배포를 한 번이라도 했는지. 단계 배지와 확인용 배포 버튼 문구가 같은 기준을 씁니다. */
+const devDeployed = computed(() => !!project.value?.developImageName)
+/** 확인용 배포 버튼. 한 번 배포한 뒤에는 「다시 배포」로 부릅니다(S15P31A406-246). */
+const devDeployLabel = computed(() =>
+  devDeployed.value ? '다시 배포' : `${appKind.value} 화면을 플랫폼에서 확인하기`,
+)
+const PUBLISH_LABEL = '전체 공개 요청하기'
+const WITHDRAW_LABEL = '심사 회수'
+/** 공개 심사 중에는 확인용 배포를 막습니다. 심사관이 보는 확인용 화면이 바뀌기 때문입니다(서버는 ERR-DEP-08로 거절). */
+const UNDER_REVIEW_REASON = '공개 심사 중에는 확인용 배포를 할 수 없습니다'
+
+/** 승인 대기 중인 공개 요청. 있으면 단계 배지가 「승인 대기」입니다. */
+const pendingRequest = computed(() => project.value?.pendingPublishRequest ?? null)
+/** 심사 회수(DEP-05)는 요청자만 할 수 있습니다. */
+const isRequester = computed(
+  () =>
+    pendingRequest.value !== null &&
+    info.value?.memberId === String(pendingRequest.value.requesterId),
+)
+
+/**
+ * 확인용 버전이 있고 공개된 버전과 달라야 공개를 요청할 수 있습니다. 같으면 서버가 ERR-DEP-10으로 거절합니다.
+ * 심사 중인 요청이 있으면 그 요청을 회수해야 새로 요청할 수 있습니다.
+ */
+const canRequestPublish = computed(
+  () =>
+    !pendingRequest.value &&
+    !!project.value?.developImageName &&
+    project.value.developImageName !== project.value.deployImageName,
+)
+
+/**
+ * 앱 단계(확인용 배포 › 공개 요청 › 운영)에서 지금 할 일 하나를 제목 옆에 둡니다.
+ * 제작자가 아닌 관리자는 관리하러 온 사람이라 두지 않고, 다른 사람에게는 운영 중인 앱의 접속 버튼만 둡니다.
+ */
+const primaryAction = computed<PrimaryAction | null>(() => {
+  const app = project.value
+  if (!app || (isAdmin && !isOwner.value)) return null
+  if (app.status === 'OPERATING') {
+    return { kind: 'open', label: `${appKind.value} 접속하기`, href: app.serviceUrl }
+  }
+  if (!isOwner.value) return null
+  // 확인용 배포와 공개 요청은 저장소가 있는 담당 현업자만 합니다(「내 앱 관리」와 같은 조건).
+  if (app.status !== 'DEVELOPING' || !app.repoUrl) {
+    return { kind: 'disabled', label: '아직 공개 전입니다' }
+  }
+  const params = { projectId: props.projectId }
+  if (pendingRequest.value) {
+    return isRequester.value
+      ? { kind: 'withdraw', label: WITHDRAW_LABEL }
+      : { kind: 'disabled', label: '공개 심사 중입니다' }
+  }
+  if (canRequestPublish.value) {
+    return { kind: 'link', label: PUBLISH_LABEL, to: { name: 'publish-request', params } }
+  }
+  return { kind: 'link', label: devDeployLabel.value, to: { name: 'dev-deploy', params } }
+})
+
+// 왼쪽 메뉴에 보는 사람의 자리를 알려 줍니다. 받기 전에는 null, 못 받으면 앱 스토어(앱 관리에서 왔으면 앱 관리)로 둡니다.
+const setOwnerView = inject(APP_OWNER_VIEW_KEY, null)
+watch(
+  (): AppDetailViewer | null => {
+    if (!project.value && !notFound.value && !loadError.value) return null
+    if (fromAdminApps) return 'admin'
+    return project.value && isOwner.value ? 'owner' : 'visitor'
+  },
+  (viewer) => setOwnerView?.(viewer),
+  { immediate: true },
+)
 
 async function load() {
   try {
@@ -48,9 +151,9 @@ async function load() {
   }
 }
 
-/** 삭제하면 이 주소는 더 이상 없으므로 대시보드로 돌아갑니다. */
+/** 삭제하면 이 주소는 더 이상 없으므로 대시보드(앱 관리에서 왔으면 앱 관리)로 돌아갑니다. */
 async function onDeleted() {
-  await router.replace({ name: 'dashboard' })
+  await router.replace({ name: fromAdminApps ? 'admin-apps' : 'dashboard' })
 }
 
 onMounted(load)
@@ -58,16 +161,14 @@ onMounted(load)
 
 <template>
   <template v-if="project">
-    <PageHeader :title="project.name" :breadcrumbs="BREADCRUMBS">
+    <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
       <template #description>
         <div class="flex flex-wrap items-center gap-2">
           <AppStageBadge
-            :stage="stageOfStatus(project.status)"
-            :dev-deployed="project.developImageName !== null"
+            :stage="stageOfStatus(project.status, !!pendingRequest)"
+            :dev-deployed="devDeployed"
           />
-          <span class="text-caption text-muted-foreground">
-            {{ APP_CATEGORY_LABELS[project.category] }}
-          </span>
+          <AppCategoryBadge :category="project.category" />
         </div>
       </template>
       <template #actions>
@@ -75,12 +176,24 @@ onMounted(load)
           <Button v-if="canEdit" variant="outline" size="lg" @click="editOpen = true">
             <PencilIcon aria-hidden="true" />수정
           </Button>
-          <Button v-if="isOperating" as-child size="lg">
-            <a :href="project.serviceUrl" target="_blank" rel="noopener noreferrer">
-              서비스 접속<ExternalLinkIcon aria-hidden="true" />
+          <Button v-if="primaryAction?.kind === 'open'" as-child size="lg">
+            <a :href="primaryAction.href" target="_blank" rel="noopener noreferrer">
+              {{ primaryAction.label }}<ExternalLinkIcon aria-hidden="true" />
+              <span class="sr-only">(새 탭에서 열림)</span>
             </a>
           </Button>
-          <Button v-else size="lg" disabled>아직 공개 전입니다</Button>
+          <Button v-else-if="primaryAction?.kind === 'link'" as-child size="lg">
+            <RouterLink :to="primaryAction.to">{{ primaryAction.label }}</RouterLink>
+          </Button>
+          <Button
+            v-else-if="primaryAction?.kind === 'withdraw'"
+            variant="warning"
+            size="lg"
+            @click="withdrawOpen = true"
+          >
+            {{ primaryAction.label }}
+          </Button>
+          <Button v-else-if="primaryAction" size="lg" disabled>{{ primaryAction.label }}</Button>
         </div>
       </template>
     </PageHeader>
@@ -97,6 +210,15 @@ onMounted(load)
       :project="project"
       @deleted="onDeleted"
     />
+    <PublishWithdrawDialog
+      v-if="isOwner"
+      v-model:open="withdrawOpen"
+      :publish-request-id="pendingRequest?.publishRequestId ?? null"
+      @changed="load"
+    />
+
+    <!-- 확인용 주소와 승인자 의견은 「내 앱 관리」 · 「관리 정보」처럼 담당 현업자와 관리자에게만 보여 줍니다. -->
+    <AppProgressDiagram :project="project" :show-private="isOwner || isAdmin" />
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <SectionCard title="소개">
@@ -109,9 +231,9 @@ onMounted(load)
             <dt class="text-muted-foreground">담당 현업자</dt>
             <dd>{{ project.owner.name }}</dd>
             <dt class="text-muted-foreground">서비스 주소</dt>
-            <dd class="break-all">{{ project.serviceUrl }}</dd>
-            <dt class="text-muted-foreground">공개 범위</dt>
-            <dd>사내 전체</dd>
+            <dd class="break-all">
+              <ExternalLink :href="project.serviceUrl" />
+            </dd>
             <dt class="text-muted-foreground">사용 데이터</dt>
             <dd>
               <template v-if="project.dataSources.length">
@@ -122,36 +244,48 @@ onMounted(load)
           </dl>
         </SectionCard>
 
-        <SectionCard v-if="isOwner" title="내 앱 관리">
+        <!-- 관리자는 제작자가 아니어도 확인용 주소 · 저장소를 봅니다. 배포 버튼은 담당 현업자에게만 둡니다. -->
+        <SectionCard v-if="isOwner || isAdmin" :title="isOwner ? '내 앱 관리' : '관리 정보'">
           <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2">
             <dt class="text-muted-foreground">확인용 주소</dt>
-            <dd class="break-all">{{ project.devServiceUrl }}</dd>
+            <dd class="break-all">
+              <ExternalLink :href="project.devServiceUrl" />
+            </dd>
             <dt class="text-muted-foreground">저장소</dt>
-            <dd class="break-all">{{ project.repoUrl ?? '연결 전' }}</dd>
+            <dd class="break-all">
+              <ExternalLink :href="project.repoWebUrl">{{
+                project.repoUrl ?? '연결 전'
+              }}</ExternalLink>
+            </dd>
           </dl>
-          <div class="flex flex-wrap gap-2 border-t pt-4">
+          <div v-if="isOwner" class="flex flex-wrap gap-2 border-t pt-4">
             <Button v-if="!project.repoUrl" as-child>
               <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
                 저장소 연결
               </RouterLink>
             </Button>
             <template v-else>
-              <Button as-child variant="outline">
+              <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
+                {{ devDeployLabel }}
+              </DisabledReasonButton>
+              <Button v-else as-child variant="outline">
                 <RouterLink :to="{ name: 'dev-deploy', params: { projectId } }">
-                  확인용 배포
+                  {{ devDeployLabel }}
                 </RouterLink>
               </Button>
-              <Button
-                v-if="
-                  project.developImageName && project.developImageName !== project.deployImageName
-                "
-                as-child
-              >
+              <Button v-if="isRequester" variant="warning" @click="withdrawOpen = true">
+                {{ WITHDRAW_LABEL }}
+              </Button>
+              <Button v-else-if="canRequestPublish" as-child>
                 <RouterLink :to="{ name: 'publish-request', params: { projectId } }">
-                  공개 요청
+                  {{ PUBLISH_LABEL }}
                 </RouterLink>
               </Button>
             </template>
+            <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
+            <DisabledReasonButton v-if="isOperating" reason="준비 중">
+              비공개 전환하기
+            </DisabledReasonButton>
           </div>
         </SectionCard>
 
@@ -176,12 +310,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="BREADCRUMBS" />
+    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="앱 상세" :breadcrumbs="BREADCRUMBS" />
+    <PageHeader title="앱 상세" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>

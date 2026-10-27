@@ -14,6 +14,9 @@ import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.DomainProblem
 import kr.co.gscode.deployment.project.domain.ServiceDomainRule
+import kr.co.gscode.deployment.project.dto.AdminProjectResponse
+import kr.co.gscode.deployment.project.dto.AdminProjectSort
+import kr.co.gscode.deployment.project.dto.AppStage
 import kr.co.gscode.deployment.project.dto.CreateProjectRequest
 import kr.co.gscode.deployment.project.dto.DashboardProject
 import kr.co.gscode.deployment.project.dto.DashboardResponse
@@ -80,6 +83,55 @@ class ProjectService(
             )
         return PageResponse(
             data = result.content.map { ProjectSummaryResponse.of(it, addresses) },
+            page = page,
+            totalCount = result.totalElements,
+        )
+    }
+
+    /**
+     * PROJ-11 관리자 전체 앱 목록. 담당 현업자와 상관없이 폐기되지 않은 앱을 모두 보고, [keyword]는 이름·도메인·담당 현업자 이름에서 찾습니다.
+     * [stage]는 대시보드(PROJ-08)와 같은 진행 단계로 거릅니다. 폐기(DISPOSED)된 앱은 상세·수정·삭제를 할 수 없어 보여 주지 않습니다.
+     */
+    fun adminList(
+        memberId: Long,
+        keyword: String?,
+        stage: AppStage?,
+        category: AppCategory?,
+        sort: AdminProjectSort,
+        page: Int,
+        size: Int,
+    ): PageResponse<AdminProjectResponse> {
+        checkAdmin(memberId)
+        val live = AppStatus.entries.toSet() - AppStatus.DISPOSED
+        val stopped = setOf(AppStatus.STOPPED, AppStatus.ARCHIVED)
+        // 단계는 앱 상태와 승인 대기 요청으로 정합니다(AppStage.of). 중지·보관은 승인 대기 요청이 있어도 중지입니다.
+        val (statuses, pending) =
+            when (stage) {
+                null -> live to null
+                AppStage.DEVELOPING -> setOf(AppStatus.DEVELOPING) to false
+                AppStage.PENDING_REVIEW -> (live - stopped) to true
+                AppStage.OPERATING -> setOf(AppStatus.OPERATING) to false
+                AppStage.STOPPED -> stopped to null
+            }
+        val order =
+            when (sort) {
+                AdminProjectSort.UPDATED -> Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.desc("id"))
+                AdminProjectSort.NAME -> Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"))
+            }
+        val result =
+            appRepository.searchForAdmin(
+                statuses = statuses,
+                categories = category?.let(::setOf) ?: AppCategory.entries.toSet(),
+                onlyPending = pending == true,
+                excludePending = pending == false,
+                pattern = likePattern(keyword),
+                pageable = PageRequest.of(page - 1, size, order),
+            )
+        val appIds = result.content.map { checkNotNull(it.id) }
+        val pendingIds =
+            if (appIds.isEmpty()) emptySet() else publishRequestRepository.findAppIdsByStatus(appIds, PublishRequestStatus.PENDING).toSet()
+        return PageResponse(
+            data = result.content.map { AdminProjectResponse.of(it, it.id in pendingIds, gitLab) },
             page = page,
             totalCount = result.totalElements,
         )
@@ -304,7 +356,26 @@ class ProjectService(
         return app
     }
 
-    private fun detail(app: App) = ProjectDetailResponse.of(app, addresses, gitLab)
+    /** 관리자 API는 보안 설정이 토큰 역할을 먼저 확인하고, 여기서 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 이것만 확인). */
+    private fun checkAdmin(memberId: Long) {
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        if (member.role != MemberRole.ADMIN) throw BusinessException(ErrorCode.FORBIDDEN)
+    }
+
+    /**
+     * 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 마지막 심사 결과는 판정이 끝난 요청 중 가장 최근 것입니다.
+     * 새로 만든 앱은 요청이 없으므로 찾지 않습니다.
+     */
+    private fun detail(app: App) =
+        ProjectDetailResponse.of(
+            app,
+            app.id?.let { publishRequestRepository.findFirstByAppIdAndStatus(it, PublishRequestStatus.PENDING) },
+            app.id?.let { publishRequestRepository.findFirstByAppIdAndStatusInOrderByIdDesc(it, REVIEWED_STATUSES) },
+            addresses,
+            gitLab,
+        )
 
     private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
 
@@ -335,5 +406,9 @@ class ProjectService(
 
     private companion object {
         const val MAX_PROJECTS_PER_OWNER = 5
+
+        /** 승인자가 판정한 공개 배포 요청의 상태입니다. 취소는 판정이 아니라 빼고 찾습니다. */
+        val REVIEWED_STATUSES =
+            listOf(PublishRequestStatus.APPROVED, PublishRequestStatus.CHANGE_REQUIRED, PublishRequestStatus.REJECTED)
     }
 }

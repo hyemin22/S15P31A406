@@ -1,0 +1,30 @@
+# {{ ansible_managed }}
+global:
+  scrape_interval: {{ monitoring_prometheus_scrape_interval }}
+  evaluation_interval: {{ monitoring_prometheus_scrape_interval }}
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+{% if monitoring_metrics_targets_url | length > 0 %}
+
+  # 사용자 앱 지표(ADR 0021). 대상은 운영 관리 수집 대상 목록 API(http_sd)가 정하고,
+  # 앱 주소의 /actuator/prometheus를 수집 전용 계측 JWT로 부릅니다. 두 토큰은 용도가 달라 서로 바꿔 쓰면 401입니다.
+  - job_name: gscode-apps
+    scheme: https
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/{{ monitoring_prometheus_token_file }}
+    http_sd_configs:
+      - url: {{ monitoring_metrics_targets_url }}
+        refresh_interval: {{ monitoring_metrics_targets_refresh_interval }}
+        authorization:
+          type: Bearer
+          credentials_file: /etc/prometheus/secrets/{{ monitoring_metrics_targets_token_file }}
+{% endif %}

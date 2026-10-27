@@ -26,6 +26,7 @@ class SchemaTest(
             listOf(
                 "agent_client_connection",
                 "app",
+                "app_daily_access",
                 "app_data_source",
                 "data_source",
                 "member",

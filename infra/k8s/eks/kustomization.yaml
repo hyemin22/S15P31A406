@@ -8,6 +8,7 @@ kind: Kustomization
 resources:
   - ../platform
   - envoyproxy.yaml
+  - clienttrafficpolicy.yaml
   - static-gateway-env.yaml
   - ingress.yaml
 

@@ -1,5 +1,4 @@
 // 운영 관리 관측 API(OPS-*). 운영 관리 API 명세서가 기준입니다.
-// 활용도(OPS-05)는 백엔드 API가 생기면 추가합니다.
 import { request } from '@/api/client'
 import type {
   AppType,
@@ -232,6 +231,22 @@ export interface ServiceErrors {
   warnings: { source: 'COUNTS' | 'LOGS'; message: string }[]
 }
 
+/** 활용도 조회 범위. 오늘(KST)을 포함한 일수입니다. */
+export type UsageRange = '7d' | '30d' | '90d'
+
+/** OPS-05 활용도. 관리자·승인자의 접속은 빠져 있습니다. */
+export interface ServiceUsage {
+  range: UsageRange
+  /** 고른 환경. null이면 DEV·PROD 합산 */
+  env: Env | null
+  /** 기간과 상관없는 마지막 접속. 없으면 null */
+  lastAccessedAt: string | null
+  /** 기간 안의 서로 다른 사용자 수(일별 userCount의 합이 아님) */
+  totalUsers: number
+  /** 기간의 모든 날(오래된 순). 접속이 없는 날은 0 */
+  days: { date: string; userCount: number }[]
+}
+
 /** OPS-10 앱 상세 */
 export async function getServiceDetail(projectId: number): Promise<ServiceDetail> {
   const body = await request<{ data: ServiceDetail }>(`/api/v1/admin/services/${projectId}`)
@@ -267,5 +282,42 @@ export async function getServiceErrors(
   const body = await request<{ data: ServiceErrors }>(
     `/api/v1/services/${projectId}/errors?${params}`,
   )
+  return body.data
+}
+
+/**
+ * OPS-05 활용도(관리자·승인자)
+ *
+ * @param env 환경. null이면 DEV·PROD 합산
+ */
+export async function getServiceUsage(
+  projectId: number,
+  range: UsageRange,
+  env: Env | null,
+): Promise<ServiceUsage> {
+  const params = new URLSearchParams({ range })
+  if (env) params.set('env', env)
+  const body = await request<{ data: ServiceUsage }>(
+    `/api/v1/services/${projectId}/usage?${params}`,
+  )
+  return body.data
+}
+
+/** OPS-12 담당 현업자 변경 결과 */
+export interface OwnerChanged {
+  projectId: number
+  owner: Owner
+}
+
+/**
+ * OPS-12 담당 현업자 변경(관리자). 배포 플랫폼 연동(S15P31A406-237) 전에는 실제 담당자가 바뀌지 않고
+ * 처리 이력과 알림만 남습니다.
+ */
+export async function changeOwner(projectId: number, ownerId: number): Promise<OwnerChanged> {
+  const body = await request<{ data: OwnerChanged }>(`/api/v1/admin/services/${projectId}/owner`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ownerId }),
+  })
   return body.data
 }

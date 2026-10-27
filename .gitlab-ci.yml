@@ -1,0 +1,380 @@
+# GSCode 플랫폼 CI (S15P31A406-26, ADR 0023)
+# - MR과 develop: 바뀐 부분만 검증합니다. 배포하지 않습니다.
+#   앱 소스·빌드 설정이 바뀐 모듈만 린트·테스트를 돌립니다. README·문서만 바뀌면 테스트를 돌리지 않습니다.
+#   가드레일(development-guardrail)이 바뀌면 가드레일 자체 테스트(development-guardrail/tests)를 돌립니다.
+#   배포 스킬 계약 테스트가 읽는 배포 플랫폼 백엔드 소스와 Jenkins 파이프라인·CI 스크립트가 바뀌어도 같이 돌립니다.
+#   운영 관리 Dockerfile·도구 변경은 백업 전용 잡도 실행하고, 다른 Dockerfile 변경은 이미지 잡에서 검증합니다.
+#   이 파일(.gitlab-ci.yml)만 바뀌면 백업 전용 잡을 검증하고, 나머지 전체를 돌리지 않습니다. 전체 검증이 필요하면 파이프라인을 수동으로 실행합니다.
+# - master: 검증한 뒤 바뀐 앱의 이미지를 ECR에 올리고(release), 배포 정의 저장소 platform/values.yaml에 태그를 커밋합니다(deploy).
+#   Argo CD(gscode-platform-apps)가 그 커밋을 운영에 반영합니다(S15P31A406-223). Runner에는 클러스터 권한이 없습니다.
+#   표준 템플릿(development-guardrail/templates)이 바뀌었으면 현업자가 Fork하는 템플릿 저장소에 동기화합니다.
+# Runner는 SSAFY EC2의 프로젝트 전용 Runner(태그 gscode-platform)입니다. infra/ansible의 gitlab_runner 역할이 구성합니다.
+# 테스트는 Testcontainers로 PostgreSQL·Redis를 띄우므로 Runner가 호스트 Docker 소켓을 job 컨테이너에 넘겨 줍니다.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master"
+    # 수동 실행(Build → Pipelines → Run pipeline)은 rules:changes가 모두 참이라 전체를 검증합니다.
+    - if: $CI_PIPELINE_SOURCE == "web"
+    # 기능 브랜치 push는 MR 파이프라인으로만 돌려 같은 검증을 두 번 하지 않습니다.
+
+stages:
+  - verify
+  - release
+  - deploy
+  - sync
+
+default:
+  tags: [gscode-platform]
+  interruptible: true
+
+variables:
+  GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  npm_config_cache: $CI_PROJECT_DIR/.npm
+
+# --- 백엔드: 컴파일, ktlint, 테스트(./gradlew :<모듈>:build) ------------------------------
+.gradle:
+  stage: verify
+  image: eclipse-temurin:21-jdk-jammy
+  before_script:
+    # 저장소의 gradlew에는 실행 권한이 없습니다(Windows 팀원 환경).
+    - chmod +x gradlew
+  cache:
+    key: gradle
+    paths:
+      - .gradle-home/caches/
+      - .gradle-home/wrapper/
+  artifacts:
+    when: always
+    expire_in: 7 days
+    reports:
+      junit: "**/build/test-results/test/TEST-*.xml"
+
+.backend-shared-changes: &backend-shared-changes
+  - common/*/src/**/*
+  - common/*/build.gradle.kts
+  - build.gradle.kts
+  - settings.gradle.kts
+  - gradle/**/*
+
+auth:
+  extends: .gradle
+  script:
+    - ./gradlew :auth-token:test :auth:build
+  rules:
+    - changes:
+        paths: [auth/src/**/*, auth/build.gradle.kts]
+    - changes:
+        paths: *backend-shared-changes
+
+deployment-backend:
+  extends: .gradle
+  script:
+    - ./gradlew :rules:build :deployment:build
+  rules:
+    - changes:
+        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts]
+    - changes:
+        paths: *backend-shared-changes
+
+ops-backend:
+  extends: .gradle
+  script:
+    - ./gradlew :ops:build
+  rules:
+    - changes:
+        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts]
+    - changes:
+        paths: *backend-shared-changes
+
+# 공용 DB 백업·삭제의 로컬 PostgreSQL 테스트 15개는 일반 build에서 환경변수가 없으면 건너뜁니다.
+# 별도 잡에서 서버·클라이언트를 준비하고, 기존과 같은 스크립트로 실행한 뒤 JUnit 누락·skip을 검사합니다.
+ops-backup-tests:
+  extends: .gradle
+  image: eclipse-temurin:21-jdk-noble
+  # Runner가 host 네트워크를 쓰므로, 고정 테스트 포트를 쓰는 이 잡은 프로젝트 내에서 하나씩 실행합니다.
+  resource_group: ops-backup-postgres
+  variables:
+    OPS_BACKUP_TEST_PG_BIN: /usr/lib/postgresql/16/bin
+    OPS_BACKUP_TEST_PORT: "55439"
+  before_script:
+    # host 네트워크이므로 패키지 설치가 기본 PostgreSQL 서버를 자동으로 띄우지 않게 합니다.
+    - printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+    - chmod +x /usr/sbin/policy-rc.d
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-16 python3
+  script:
+    - python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
+    - bash ops/backend/tools/test-shared-db-backup.sh
+    - python3 ops/backend/tools/check-backup-test-results.py
+  rules:
+    - changes:
+        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts, ops/backend/Dockerfile, ops/backend/tools/**/*, .gitlab-ci.yml]
+    - changes:
+        paths: *backend-shared-changes
+
+# --- 프론트엔드: 린트(고치지 않고 검사만), 타입 검사, 단위 테스트, 빌드 ---------------------
+.node:
+  stage: verify
+  image: node:24-alpine
+  cache:
+    key: npm
+    paths:
+      - .npm/
+
+# 실제 AWS·클러스터에 접근하지 않고 JWT 등록 도구와 Secret 생성·주입 차트만 검증합니다(ADR 0021).
+service-token-tools:
+  extends: .node
+  script:
+    - apk add --no-cache helm
+    - node --test auth/scripts/tests/*.test.mjs infra/helm/platform-apps/tests/*.test.mjs
+  rules:
+    - changes:
+        paths: [auth/scripts/**/*, infra/helm/platform-apps/**/*, .gitlab-ci.yml]
+
+deployment-frontend:
+  extends: .node
+  script:
+    - cd deployment/frontend
+    - npm ci --no-audit --no-fund
+    - npx oxlint .
+    - npx eslint .
+    - npm run check:error-pages
+    - npm run type-check
+    - npx vitest run
+    - npm run build-only
+  rules:
+    - changes:
+        # 소스·설정 파일만 봅니다(Dockerfile·nginx.conf는 image job이 봅니다).
+        paths:
+          - "deployment/frontend/{src,public,scripts}/**/*"
+          - "deployment/frontend/*.{json,ts,html}"
+          - auth/src/main/resources/app-errors/**/*
+
+ops-frontend:
+  extends: .node
+  script:
+    - cd ops/frontend
+    - npm ci --no-audit --no-fund
+    - npx oxlint .
+    - npx eslint .
+    - npm run type-check
+    - npx vitest run
+    - npm run build-only
+  rules:
+    - changes:
+        paths:
+          - "ops/frontend/{src,public}/**/*"
+          - "ops/frontend/*.{json,ts,html}"
+
+# --- 가드레일: 배포 스킬 계약, 규칙 파일 형식, 템플릿 동기화 스크립트 테스트(Python 표준 라이브러리) ----
+guardrail-tests:
+  stage: verify
+  image: python:3.12-alpine
+  before_script:
+    # 템플릿 동기화 테스트가 임시 git 저장소를 만듭니다.
+    - apk add --no-cache git
+  script:
+    - python -m unittest discover -s development-guardrail/tests/gscode-deploy
+    - python -m unittest discover -s development-guardrail/tests/policies
+    - python -m unittest discover -s development-guardrail/tests/templates
+  rules:
+    - changes:
+        paths:
+          - development-guardrail/**/*
+          # 배포 스킬 계약 테스트가 플랫폼 쪽에서 읽는 파일입니다(MCP 도구·상태 값, 파이프라인 단계·시간 제한, CI 검사 명령).
+          - deployment/backend/src/main/kotlin/**/*
+          - infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
+          - infra/jenkins/ci/{build,test,verify}.sh
+          - infra/jenkins/ci/policies/policy-v1.0.sh
+
+# --- 이미지: Dockerfile을 고친 MR에서 운영 아키텍처(arm64)로 빌드되는지만 봅니다(올리지 않음) ----
+.image:
+  stage: verify
+  image: docker:29-cli
+  script:
+    - docker buildx build --platform linux/arm64 -f "$DOCKERFILE" "$CONTEXT"
+
+image-auth:
+  extends: .image
+  variables: {DOCKERFILE: auth/Dockerfile, CONTEXT: .}
+  rules:
+    - changes:
+        paths: [auth/Dockerfile*]
+
+image-deployment-backend:
+  extends: .image
+  variables: {DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
+  rules:
+    - changes:
+        paths: [deployment/backend/Dockerfile*]
+
+image-ops-backend:
+  extends: .image
+  script:
+    - docker buildx build --platform linux/arm64 -f "$DOCKERFILE" "$CONTEXT"
+    # Runner와 같은 아키텍처로 만든 이미지에서 도구 실행과 공유 라이브러리도 확인합니다.
+    - IMAGE="gscode-ops-backup-check:$CI_JOB_ID"
+    - docker buildx build --load -t "$IMAGE" -f "$DOCKERFILE" "$CONTEXT"
+    - docker image inspect -f '{{json .Config.Entrypoint}}' "$IMAGE" | grep -Fx '["java","-jar","/app/app.jar"]'
+    - docker run --rm --entrypoint /bin/sh "$IMAGE" -c 'test "$(id -u)" = 10001 && pg_dump --version | grep -E "PostgreSQL\) 16\." && pg_restore --version | grep -E "PostgreSQL\) 16\." && java -version'
+  after_script:
+    - docker image rm "gscode-ops-backup-check:$CI_JOB_ID" || true
+  variables: {DOCKERFILE: ops/backend/Dockerfile, CONTEXT: .}
+  rules:
+    - changes:
+        paths: [ops/backend/Dockerfile*]
+
+image-deployment-frontend:
+  extends: .image
+  variables: {DOCKERFILE: deployment/frontend/Dockerfile, CONTEXT: deployment/frontend}
+  rules:
+    - changes:
+        paths: [deployment/frontend/Dockerfile, deployment/frontend/nginx.conf, deployment/frontend/.dockerignore]
+
+image-ops-frontend:
+  extends: .image
+  variables: {DOCKERFILE: ops/frontend/Dockerfile, CONTEXT: ops/frontend}
+  rules:
+    - changes:
+        paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore]
+
+# --- master 자동 배포: 바뀐 앱의 이미지를 ECR에 올리고 배포 정의 저장소에 태그를 커밋합니다(S15P31A406-223) ----
+# 태그는 커밋 앞 8자리(CI_COMMIT_SHORT_SHA)입니다. ECR은 같은 태그를 덮어쓰지 않으므로(IMMUTABLE), 다시 돌리면 이미 있는 이미지는 건너뜁니다.
+# CI/CD 변수(보호·마스킹, master에서만 보임): AWS_ACCESS_KEY_ID·AWS_SECRET_ACCESS_KEY(IAM gscode-platform-ci, 플랫폼 저장소 Push만),
+# ECR_REGISTRY, DEPLOY_REPO_TOKEN(배포 정의 저장소 프로젝트 토큰, write_repository).
+.release:
+  stage: release
+  image: docker:29-cli
+  # Push 도중에 다음 master 파이프라인이 이 job을 취소하지 않게 합니다.
+  interruptible: false
+  variables:
+    AWS_DEFAULT_REGION: us-east-2
+  before_script:
+    - apk add --no-cache aws-cli >/dev/null
+    - aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+  script:
+    - IMAGE="$ECR_REGISTRY/gscode/$APP:$CI_COMMIT_SHORT_SHA"
+    - |
+      if aws ecr describe-images --repository-name "gscode/$APP" --image-ids "imageTag=$CI_COMMIT_SHORT_SHA" >/dev/null 2>&1; then
+        echo "이미 올린 이미지입니다: $IMAGE"
+      else
+        docker buildx build --platform linux/arm64 --provenance=false --sbom=false -f "$DOCKERFILE" -t "$IMAGE" --push "$CONTEXT"
+      fi
+    # 배포 job이 어느 앱의 태그를 바꿀지 알 수 있게 남깁니다(platform/values.yaml의 키 이름).
+    - mkdir -p release && printf '%s' "$CI_COMMIT_SHORT_SHA" > "release/$VALUES_KEY"
+  artifacts:
+    paths: [release/]
+    expire_in: 1 day
+
+release-auth:
+  extends: .release
+  variables: {APP: auth, VALUES_KEY: auth, DOCKERFILE: auth/Dockerfile, CONTEXT: .}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths: [auth/src/**/*, auth/build.gradle.kts, auth/Dockerfile*]
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths: *backend-shared-changes
+
+release-deployment-backend:
+  extends: .release
+  variables: {APP: deployment-backend, VALUES_KEY: deploymentBackend, DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths: [deployment/backend/src/**/*, deployment/backend/build.gradle.kts, deployment/backend/Dockerfile*]
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths: *backend-shared-changes
+
+release-ops-backend:
+  extends: .release
+  variables: {APP: ops-backend, VALUES_KEY: opsBackend, DOCKERFILE: ops/backend/Dockerfile, CONTEXT: .}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths: [ops/backend/src/**/*, ops/backend/build.gradle.kts, ops/backend/Dockerfile*]
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths: *backend-shared-changes
+
+release-deployment-frontend:
+  extends: .release
+  variables: {APP: deployment-frontend, VALUES_KEY: deploymentFrontend, DOCKERFILE: deployment/frontend/Dockerfile, CONTEXT: deployment/frontend}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths:
+          - "deployment/frontend/{src,public}/**/*"
+          - "deployment/frontend/*.{json,ts,html}"
+          - deployment/frontend/Dockerfile
+          - deployment/frontend/nginx.conf
+
+release-ops-frontend:
+  extends: .release
+  variables: {APP: ops-frontend, VALUES_KEY: opsFrontend, DOCKERFILE: ops/frontend/Dockerfile, CONTEXT: ops/frontend}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths:
+          - "ops/frontend/{src,public}/**/*"
+          - "ops/frontend/*.{json,ts,html}"
+          - ops/frontend/Dockerfile
+          - ops/frontend/nginx.conf
+
+deploy-platform:
+  stage: deploy
+  image: alpine:3.22
+  interruptible: false
+  # 태그 커밋은 한 번에 하나씩만 합니다.
+  resource_group: platform-deploy
+  needs:
+    - {job: release-auth, optional: true}
+    - {job: release-deployment-backend, optional: true}
+    - {job: release-ops-backend, optional: true}
+    - {job: release-deployment-frontend, optional: true}
+    - {job: release-ops-frontend, optional: true}
+  variables:
+    GIT_DEPTH: "1"
+  before_script:
+    - apk add --no-cache git >/dev/null
+  script:
+    - '[ -n "$(ls release 2>/dev/null)" ] || { echo "새로 올린 이미지가 없어 배포하지 않습니다."; exit 0; }'
+    - '[ -n "${DEPLOY_REPO_TOKEN:-}" ] || { echo "CI/CD 변수 DEPLOY_REPO_TOKEN이 없습니다."; exit 1; }'
+    - sh infra/k8s/eks/deploy-platform-tags.sh release "https://oauth2:${DEPLOY_REPO_TOKEN}@${CI_SERVER_HOST}/gscode/gscode-deploy-manifests.git"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+
+# --- 템플릿 저장소 동기화: master의 표준 템플릿을 현업자가 Fork하는 저장소에 스냅샷 커밋으로 올립니다 ----
+# frontend → gscode/template-dashboard, fullstack → gscode/template-fullstack. 스크립트는 sync-template.sh에 있습니다.
+# 쓰기 토큰은 사람이 CI/CD 변수 TEMPLATE_SYNC_TOKEN(보호·마스킹)에 넣습니다. gscode 그룹 Access Token이며,
+# 템플릿 저장소의 보호 브랜치에 push할 수 있어야 합니다(Maintainer, write_repository).
+sync-templates:
+  stage: sync
+  image: alpine:3.22
+  # 템플릿은 위 모듈 검증의 대상이 아니므로 검증 job을 기다리지 않습니다.
+  needs: []
+  # 올리는 도중에 취소되지 않게 하고, 동기화는 한 번에 하나씩만 돌립니다.
+  interruptible: false
+  resource_group: template-sync
+  variables:
+    GIT_DEPTH: "1"
+  before_script:
+    - apk add --no-cache git
+  script:
+    - '[ -n "${TEMPLATE_SYNC_TOKEN:-}" ] || { echo "CI/CD 변수 TEMPLATE_SYNC_TOKEN이 없습니다."; exit 1; }'
+    # 파이프라인이 늦게 돌아도 오래된 템플릿으로 덮어쓰지 않도록 지금 master의 끝 커밋을 올립니다.
+    - git fetch --quiet --depth 1 origin "$CI_COMMIT_BRANCH"
+    - export SOURCE_REV=FETCH_HEAD
+    - sh development-guardrail/templates/sync-template.sh frontend "https://oauth2:${TEMPLATE_SYNC_TOKEN}@${CI_SERVER_HOST}/gscode/template-dashboard.git"
+    - sh development-guardrail/templates/sync-template.sh fullstack "https://oauth2:${TEMPLATE_SYNC_TOKEN}@${CI_SERVER_HOST}/gscode/template-fullstack.git"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths:
+          - development-guardrail/templates/*/**/*
+          - development-guardrail/templates/sync-template.sh

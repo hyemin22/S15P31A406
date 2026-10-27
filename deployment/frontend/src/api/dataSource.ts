@@ -30,10 +30,25 @@ export function hasWritePermission(permissions: readonly DataSourcePermission[])
   return permissions.some((permission) => WRITE_PERMISSIONS.includes(permission))
 }
 
+/**
+ * 테이블명·버킷이 있어야 하는지 봅니다(서버의 DataSource.isKeyRequired와 같은 규칙).
+ * 공용 PostgreSQL에서 앱 전용 테이블 권한만 주면 테이블은 앱이 만들므로 비워 둘 수 있습니다.
+ */
+export function isDataSourceKeyRequired(
+  target: DataSourceTarget,
+  permissions: readonly DataSourcePermission[],
+): boolean {
+  return !(
+    target === 'SHARED_RDBMS' &&
+    permissions.length > 0 &&
+    permissions.every((permission) => permission === 'PRIVATE_APP_TABLE')
+  )
+}
+
 export interface DataSource {
   dataSourceId: number
   target: DataSourceTarget
-  /** 테이블명 또는 버킷 */
+  /** 테이블명 또는 버킷. 앱 전용 테이블만 주는 공용 PostgreSQL은 null일 수 있습니다. */
   key: string | null
   /** 세부 권한. 하나 이상이고 위 선택지 순서로 정렬되어 있습니다. */
   permissions: DataSourcePermission[]
@@ -44,7 +59,8 @@ export interface DataSource {
 /** 등록·수정 본문. 수정도 모든 값을 다시 보냅니다. */
 export interface DataSourceBody {
   target: DataSourceTarget
-  key: string
+  /** 비워 둘 수 있으면(isDataSourceKeyRequired가 false) null을 보냅니다. */
+  key: string | null
   permissions: DataSourcePermission[]
   displayName: string
   description: string | null
@@ -55,7 +71,10 @@ export function listDataSources(): Promise<DataSource[]> {
   return get<DataSource[]>('/data-sources')
 }
 
-/** DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02(409)입니다. */
+/**
+ * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02(409),
+ * 테이블명 없는 앱 전용 테이블이 이미 있으면 ERR-DS-04(409)입니다. 수정(DS-03)도 같습니다.
+ */
 export function createDataSource(body: DataSourceBody): Promise<DataSource> {
   return post<DataSource>('/admin/data-sources', body)
 }

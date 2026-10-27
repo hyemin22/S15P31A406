@@ -1,0 +1,13 @@
+# Runner 설정(config.toml)과 Compose 파일을 둘 서버 폴더입니다.
+gitlab_runner_dir: /opt/gscode/gitlab-runner
+# GitLab 서버와 같은 버전대(18.11)를 씁니다. GitLab을 올리면 함께 올립니다.
+gitlab_runner_image: gitlab/gitlab-runner:alpine-v18.11.4
+gitlab_runner_url: https://lab.ssafy.com
+gitlab_runner_name: gscode-platform-ssafy-ec2
+# 동시에 돌릴 job 수입니다. Gradle 테스트는 Testcontainers까지 띄우므로 메모리(16GiB)를 보고 정합니다.
+gitlab_runner_concurrent: 2
+# job 컨테이너의 기본 이미지입니다(.gitlab-ci.yml에서 image를 정하지 않은 job).
+gitlab_runner_default_image: alpine:3.22
+
+# GitLab에서 프로젝트 Runner를 만들 때 받은 인증 토큰(glrt-...)입니다. Vault(vault.yml)에서 넣습니다.
+gitlab_runner_token: ""

@@ -49,6 +49,18 @@ module "eks" {
   endpoint_public_access       = true
   endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
 
+  # 제어 평면 로그(CloudWatch Logs)는 끕니다. 모듈 기본값(api·audit·authenticator, 90일)은 하루 약 1.5GB가 쌓여
+  # 수집 요금만 월 20달러가 넘었습니다. 조사할 때만 잠시 켭니다: enabled_log_types에 필요한 종류(예: ["audit"])를 넣고
+  # create_cloudwatch_log_group = true로 함께 바꿔야 보관 기간(7일)이 적용됩니다. 그렇지 않으면 EKS가 만료 없는 로그 그룹을 만듭니다.
+  enabled_log_types                      = []
+  create_cloudwatch_log_group            = false
+  cloudwatch_log_group_retention_in_days = 7
+
+  # Kubernetes API 데이터 암호화는 EKS 기본값(AWS 소유 키, 추가 비용 없음, 1.28 이상)을 씁니다.
+  # 모듈 기본값은 고객 관리 KMS 키(월 1달러)를 따로 만드는데, 한 번 붙이면 클러스터를 다시 만들어야만 뗄 수 있습니다.
+  create_kms_key    = false
+  encryption_config = null
+
   enable_cluster_creator_admin_permissions = true
 
   access_entries = {

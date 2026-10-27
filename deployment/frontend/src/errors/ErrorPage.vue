@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
+  ArrowLeft,
   ArrowRight,
   CircleHelp,
   Clock3,
@@ -12,15 +13,22 @@ import {
   Unplug,
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { errorPages, errorStatus } from './error-pages'
+import { errorPages, errorStatus, gatewayNotFoundPage } from './error-pages'
 import './error-page.css'
 
-const props = withDefaults(defineProps<{ status?: number; homeUrl?: string }>(), {
-  status: 403,
-  homeUrl: '/',
-})
-const code = computed(() => errorStatus(props.status))
-const page = computed(() => errorPages[code.value])
+// gateway: Gateway에 맞는 경로가 없는 앱 주소의 404 화면. 플랫폼 소개와 뒤로 가기 버튼을 함께 보여 줍니다.
+// 뒤로 가기는 생성기가 넣는 스크립트가 처리하고, 스크립트가 없거나 이전 페이지가 없으면 링크대로 플랫폼 홈으로 갑니다.
+const props = withDefaults(
+  defineProps<{ status?: number; homeUrl?: string; gateway?: boolean }>(),
+  {
+    status: 403,
+    homeUrl: '/',
+    gateway: false,
+  },
+)
+const code = computed(() => (props.gateway ? 404 : errorStatus(props.status)))
+const page = computed(() => (props.gateway ? gatewayNotFoundPage : errorPages[code.value]))
+const intro = computed(() => ('intro' in page.value ? page.value.intro : undefined))
 const illustration = computed(
   () =>
     ({
@@ -49,9 +57,13 @@ const illustration = computed(
       <section class="error-content">
         <div class="error-eyebrow"><span aria-hidden="true" />{{ page.label }}</div>
         <h1 id="error-title">{{ page.title }}</h1>
+        <p v-if="intro" class="error-intro">{{ intro }}</p>
         <p class="error-description">{{ page.description }}</p>
         <p class="error-hint">{{ page.hint }}</p>
         <div class="error-actions">
+          <Button v-if="gateway" as-child variant="outline" size="lg" class="error-back-button">
+            <a :href="homeUrl" data-gscode-back><ArrowLeft aria-hidden="true" />이전 페이지로</a>
+          </Button>
           <Button as-child size="lg" class="error-home-button">
             <a :href="homeUrl"
               ><House aria-hidden="true" />플랫폼 홈으로<ArrowRight aria-hidden="true"

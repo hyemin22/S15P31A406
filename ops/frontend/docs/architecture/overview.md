@@ -9,6 +9,7 @@ src/
 ├── main.ts              # 앱 생성, main.css·Pinia·Router 등록
 ├── App.vue              # 최상위 컴포넌트 (RouterView)
 ├── assets/main.css      # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
+├── auth/                # 로그인 확인과 액세스 토큰(배포 포털 로그인, S15P31A406-253)
 ├── router/              # 라우트 정의
 ├── views/               # 라우트 단위 화면 (XxxView.vue)
 ├── components/
@@ -35,12 +36,12 @@ src/
 | --- | --- | --- |
 | `views/` | 라우트 하나에 대응하는 화면. 데이터를 불러오고 하위 컴포넌트에 넘깁니다. | API를 직접 호출하지 않고 `composables/` 또는 `api/`의 함수를 씁니다. |
 | `components/ui/` | shadcn-vue 기본 컴포넌트 | 운영 관리 도메인을 모릅니다. API·스토어·라우터를 import하지 않습니다. |
-| `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. 헤더 알림 배지의 읽지 않은 수만 예외로 `composables/useUnreadNotificationCount`에서 받습니다. |
+| `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. 헤더 알림 배지의 읽지 않은 수(`composables/useUnreadNotificationCount`)와 사용자 메뉴의 이름·역할·로그아웃(`auth/account.ts`, 인증 서버)만 예외입니다. |
 | `components/common/` | shadcn-vue를 조합한, 여러 화면에서 쓰는 컴포넌트 | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다. |
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |
 | `stores/` | 여러 화면이 함께 쓰는 클라이언트 상태(예: 로그인 사용자) | 화면 하나에서만 쓰는 상태와 서버 데이터 사본은 두지 않습니다. |
-| `router/` | 경로, 라우트 이름, 화면 매핑 | 권한에 따른 이동 처리는 인증 구현(S15P31A406-28, 29) 때 정합니다. |
+| `router/` | 경로, 라우트 이름, 화면 매핑, 로그인·관리자 확인(`auth/guard.ts`) | 관리자가 아니면 권한 없음 화면(`/forbidden`)으로 보냅니다(S15P31A406-262). 화면 검사는 편의이고 권한은 API가 403으로 판단합니다. |
 
 ---
 
@@ -65,22 +66,24 @@ stores
 
 | 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
 | --- | --- | --- | --- | --- | --- |
-| OPS-01 | 운영 현황 | 관리자, 승인자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
-| OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12 | `/services/:projectId` | `ServiceDetailView.vue` |
-| OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
-| — | 알림 | 로그인(테스트 발송은 관리자) | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
+| OPS-01 | 운영 현황 | 관리자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
+| OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
+| OPS-03 | 비활성 서비스 | 관리자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
+| — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
+| — | 권한 없음 | 관리자가 아닌 로그인 회원 | 없음 | `/forbidden` (운영 관리 레이아웃 밖) | `ForbiddenView.vue` |
 
-- 승인자는 읽기만 합니다. 버튼은 OPS-10의 `allowedActions`로 그리고, 승인자는 이 값이 항상 빈 배열입니다.
+- 운영 관리 화면은 관리자만 씁니다(S15P31A406-262). 현업자·승인자는 어느 주소로 들어와도 권한 없음 화면만 보고, 배포 포털로 가는 버튼만 있습니다. 버튼은 OPS-10의 `allowedActions`로 그립니다.
 - 현업자의 연장 화면(LC-05, LC-02)을 어느 앱에 둘지는 기능 명세 미결 4입니다(기본값: 배포 포털). 정해지기 전에는 만들지 않습니다.
 
+- **사용자 · 역할(ADM-01)**: 관리자 · USER-01~03 · `/users` · `UserManagementView.vue`. 배포 포털에서 옮긴 화면입니다(S15P31A406-267). 사용자 API는 운영 관리 백엔드가 아니라 인증 서버에 있어 `api/user.ts`가 인증 서버 주소로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
 - 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
-- 백엔드 API가 아직 없는 기능(서비스 상세의 활용도 탭)은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다.
+- 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다.
 - 백엔드 API가 생기면 `api/` 함수 본문부터 HTTP 호출로 바꿉니다. 화면 코드는 그대로 둡니다.
 
 ---
 
 ## 미결 사항
 
-- 헤더의 사용자 메뉴: 인증(S15P31A406-28) 구현 때 추가합니다. 헤더의 알림 버튼은 S15P31A406-153에서 추가했습니다.
+- 헤더는 배포 포털 헤더와 모양을 맞췄습니다(S15P31A406-266): GSC 로고, 알림 버튼(S15P31A406-153), 이름·역할(누르면 포털 `/account`), 로그아웃(포털과 같은 인증 서버 로그아웃 뒤 포털 로그인으로 이동). 로그인을 확인하지 않는 로컬 모드에서는 사용자 메뉴를 숨깁니다.
 - 알림 화면은 화면 설계(`docs/wiki/01-project/screens.md`)에 화면 ID가 없습니다. 화면 설계에 올릴지 팀과 정합니다.
 - 로그인·권한에 따른 라우트 처리: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.

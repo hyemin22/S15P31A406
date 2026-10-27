@@ -35,6 +35,8 @@ const PROJECT: ProjectDetail = {
   devServiceUrl: 'https://oil-stock.dev.gscode.co.kr',
   deployImageName: null,
   developImageName: null,
+  pendingPublishRequest: null,
+  latestReview: null,
 }
 
 /** 저장소를 프로젝트와 함께 만들기 전에 등록한 프로젝트 */

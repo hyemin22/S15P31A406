@@ -10,6 +10,9 @@ import kr.co.gscode.deployment.mcp.McpApi
 import kr.co.gscode.deployment.mcp.McpExcluded
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.dto.AdminProjectResponse
+import kr.co.gscode.deployment.project.dto.AdminProjectSort
+import kr.co.gscode.deployment.project.dto.AppStage
 import kr.co.gscode.deployment.project.dto.CreateProjectRequest
 import kr.co.gscode.deployment.project.dto.DomainCheckResponse
 import kr.co.gscode.deployment.project.dto.ProjectDetailResponse
@@ -116,7 +119,7 @@ class ProjectController(
     @McpApi(
         name = "get_project",
         apiId = "PROJ-02",
-        description = "프로젝트의 상태, 담당 현업자, 템플릿, 사용 데이터, 저장소·클론 주소, 서비스·확인용 주소, 배포 이미지를 봅니다.",
+        description = "프로젝트의 상태, 담당 현업자, 템플릿, 사용 데이터, 저장소·클론 주소, 서비스·확인용 주소, 배포 이미지, 승인 대기 중인 공개 요청, 마지막 심사 결과를 봅니다.",
         readOnly = true,
     )
     @GetMapping("/{projectId}")
@@ -155,4 +158,28 @@ class ProjectController(
     fun delete(
         @PathVariable projectId: Long,
     ) = projectService.delete(currentMemberProvider.currentMemberId(), projectId)
+}
+
+/**
+ * 관리자 전용 프로젝트 관리입니다(배포 포털 「앱 관리」). local이 아닌 환경은 보안 설정에서도 관리자 경로를 관리자에게만 엽니다.
+ * 수정·삭제·이관은 따로 두지 않고 PROJ-05·09·10을 그대로 씁니다(담당 현업자와 관리자 허용).
+ */
+@McpExcluded("관리자 전용 API입니다(PROJ-11). 현업자는 부를 수 없습니다.")
+@RestController
+@RequestMapping("/api/v1/admin/projects")
+class AdminProjectController(
+    private val projectService: ProjectService,
+    private val currentMemberProvider: CurrentMemberProvider,
+) {
+    /** PROJ-11 전체 앱 목록. 담당 현업자와 상관없이 폐기되지 않은 앱을 진행 단계·분류로 거르고, 이름·도메인·담당 현업자 이름으로 찾습니다. */
+    @GetMapping
+    fun list(
+        @RequestParam(required = false) keyword: String?,
+        @RequestParam(required = false) stage: AppStage?,
+        @RequestParam(required = false) category: AppCategory?,
+        @RequestParam(defaultValue = "UPDATED") sort: AdminProjectSort,
+        @RequestParam(defaultValue = "1") @Min(1, message = "1 이상이어야 합니다.") page: Int,
+        @RequestParam(defaultValue = "20") @Min(1, message = "1 이상이어야 합니다.") @Max(100, message = "100 이하여야 합니다.") size: Int,
+    ): PageResponse<AdminProjectResponse> =
+        projectService.adminList(currentMemberProvider.currentMemberId(), keyword, stage, category, sort, page, size)
 }

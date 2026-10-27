@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 표준 파이프라인 단계 스크립트(infra/jenkins/ci) 중 Docker 없이 확인할 수 있는 부분의 테스트입니다.
-# - verify.sh: 표준 템플릿 구조 검사와 앱 종류 판정
+# - verify.sh: 검사 버전 선택, 표준 템플릿 구조 검사와 앱 종류 판정
 # - lib.sh의 limit_log: 로그 상한
 # 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash·git·jq가 필요합니다)
 set -uo pipefail
@@ -43,10 +43,10 @@ make_workspace() {
 
 # verify.sh를 실행하고 출력과 종료 코드를 남깁니다.
 run_verify() {
-  local ws=$1 app_type=$2 policy_ref=${3-policy-v1.0}
+  local ws=$1 app_type=$2 policy_ref=${3-policy-v1.0} check_ref=${4-}
   (
     cd "$ws" || exit 1
-    CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" APP_TYPE=$app_type POLICY_REF="$policy_ref" \
+    CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" APP_TYPE=$app_type POLICY_REF="$policy_ref" CHECK_REF="$check_ref" \
       bash "$CI/verify.sh" >"$ws/out.log" 2>&1
   )
   echo $? >"$ws/status"
@@ -103,11 +103,21 @@ ws=$(make_workspace policy-version frontend true); mkdir_state "$ws"; run_verify
 check "선택한 검사 구현의 규칙 버전을 남긴다" test "$(cat "$ws/.gscode/policy-ref")" = policy-v1.0
 run_verify "$ws" STATIC_WEBSITE policy-does-not-exist
 check "지원하지 않는 규칙 버전은 거절한다" status_is "$ws" 1
-check "지원하지 않는 버전을 안내한다" output_has "$ws" "지원하지 않는 규칙 묶음 버전"
+check "지원하지 않는 버전을 안내한다" output_has "$ws" "지원하지 않는 검사 버전"
 check "미지원 버전 실패에 이전 적용 버전을 남기지 않는다" test ! -s "$ws/.gscode/policy-ref"
 run_verify "$ws" STATIC_WEBSITE ''
 check "규칙 버전 누락은 거절한다" status_is "$ws" 1
 check "규칙 버전 누락을 안내한다" output_has "$ws" "POLICY_REF"
+run_verify "$ws" STATIC_WEBSITE '' policy-v1.0
+check "검사 버전이 있어도 규칙 묶음 버전이 없으면 거절한다" status_is "$ws" 1
+
+# 운영 관리에서 문장만 바꾼 묶음은 이전 묶음의 검사 버전(CHECK_REF)으로 검사하고, 결과에는 규칙 묶음 버전을 남깁니다(ADR 0025).
+run_verify "$ws" STATIC_WEBSITE policy-v1.3 policy-v1.0
+check "검사 버전으로 검사 구현을 고른다" status_is "$ws" 0
+check "결과에는 규칙 묶음 버전을 남긴다" test "$(cat "$ws/.gscode/policy-ref")" = policy-v1.3
+run_verify "$ws" STATIC_WEBSITE policy-v1.0 policy-v9.9
+check "지원하지 않는 검사 버전은 묶음 버전이 지원 버전이어도 거절한다" status_is "$ws" 1
+check "검사 버전 실패에 규칙 버전을 남기지 않는다" test ! -s "$ws/.gscode/policy-ref"
 
 # 소스를 받기 전 검증 실패도 이전 빌드의 규칙 위반을 가져오지 않습니다. 네트워크는 호출하지 않습니다.
 run_rejected_checkout() {

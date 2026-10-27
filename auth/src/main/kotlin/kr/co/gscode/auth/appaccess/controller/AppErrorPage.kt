@@ -17,6 +17,33 @@ class AppErrorPage(
     fun write(
         response: HttpServletResponse,
         status: Int,
+    ) = write(response, status) { it }
+
+    /**
+     * 같은 화면에 제목과 안내 문구만 바꿔 보여 줍니다. 화면에 넣은 폰트는 기존 화면에 쓰인 글자 범위만 담으므로,
+     * 문구가 그 범위를 벗어난 글자를 쓰면 그 글자만 기본 폰트로 보입니다.
+     */
+    fun write(
+        response: HttpServletResponse,
+        status: Int,
+        title: String,
+        description: String,
+        hint: String,
+    ) = write(response, status) { page ->
+        listOf(
+            Regex("(<title>\\d+ · )[^<]*( \\| GSCode</title>)") to title,
+            Regex("(<h1 id=\"error-title\">)[^<]*(</h1>)") to title,
+            Regex("(<p class=\"error-description\">)[^<]*(</p>)") to description,
+            Regex("(<p class=\"error-hint\">)[^<]*(</p>)") to hint,
+        ).fold(page) { html, (element, text) ->
+            html.replace(element) { it.groupValues[1] + HtmlUtils.htmlEscape(text) + it.groupValues[2] }
+        }
+    }
+
+    private fun write(
+        response: HttpServletResponse,
+        status: Int,
+        customize: (String) -> String,
     ) {
         val code = status.takeIf { it in supported } ?: 500
         response.status = code
@@ -26,9 +53,9 @@ class AppErrorPage(
         response.setHeader("X-Content-Type-Options", "nosniff")
         response.setHeader(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         )
-        response.writer.write(requireNotNull(pages[code]).replace("__GSCODE_HOME_URL__", homeUrl))
+        response.writer.write(customize(requireNotNull(pages[code])).replace("__GSCODE_HOME_URL__", homeUrl))
     }
 
     private companion object {

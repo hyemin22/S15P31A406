@@ -9,10 +9,12 @@ import kr.co.gscode.auth.appaccess.controller.AppAccessErrors
 import kr.co.gscode.auth.appaccess.controller.AppErrorPage
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
 import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.repository.AppAccessRepository
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
+import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
 import kr.co.gscode.auth.instrumentation.AppInstrumentationTokens
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.service.SessionService
@@ -43,7 +45,8 @@ class AppServiceTokenTests {
     private val flows = mock(AppLoginFlowRepository::class.java)
     private val hosts = listOf("sales.dev.gscode.co.kr", "sales.gscode.co.kr")
     private val endpoints = listOf("/actuator/health" to healthToken, "/actuator/prometheus" to prometheusToken)
-    private val app = AppAccess(7, "OPERATING", "dev-image", "public-image")
+    private val app = AppAccess(101, 7, "OPERATING", "dev-image", "public-image")
+    private val records = mock(AppDailyAccessRecorder::class.java)
     private val check = "/internal/v1/app-access/check"
 
     private fun mvc(configuration: AppAccessProperties = properties): MockMvc {
@@ -55,9 +58,19 @@ class AppServiceTokenTests {
                 Clock.systemUTC(),
                 configuration,
             )
-        val access = AppAccessService(policy, cache, browsers, sessions, configuration, flows, instrumentation)
+        val access =
+            AppAccessService(
+                policy,
+                cache,
+                browsers,
+                sessions,
+                configuration,
+                flows,
+                instrumentation,
+                mock(AppAccessRepository::class.java),
+            )
         return MockMvcBuilders
-            .standaloneSetup(AppAccessController(access, policy, flows, BrowserCookies(Clock.systemUTC()), configuration))
+            .standaloneSetup(AppAccessController(access, policy, flows, BrowserCookies(Clock.systemUTC()), configuration, records))
             .setControllerAdvice(
                 AppAccessErrors(
                     AppErrorPage(AuthProperties(listOf("https://portal.example.invalid"), "https://portal.example.invalid/callback")),
@@ -81,6 +94,8 @@ class AppServiceTokenTests {
                             request(HttpMethod.GET, check + path)
                                 .header("Host", host)
                                 .header("Authorization", "Bearer " + token)
+                                .header("Sec-Fetch-Mode", "navigate")
+                                .header("Sec-Fetch-Dest", "document")
                                 .header("X-GSCode-Member-Id", "999")
                                 .cookie(
                                     Cookie("__Host-gscode_refresh", "synthetic-refresh"),
@@ -96,7 +111,7 @@ class AppServiceTokenTests {
                 assertEquals("", response.getHeader("X-GSCode-Member-Id"))
             }
         }
-        verifyNoInteractions(browsers, sessions, flows)
+        verifyNoInteractions(browsers, sessions, flows, records)
     }
 
     @Test

@@ -16,6 +16,7 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 ```
 
 - **경로는 `/api/v1`로 시작하는 상대 경로**로 씁니다. 호스트를 코드에 적지 않습니다. 로컬에서는 Vite 개발 서버가 프록시합니다([`environment.md`](environment.md)).
+- **예외: 인증 서버의 사용자 API(USER-01~03)**는 `api/user.ts`가 `VITE_AUTH_BASE_URL`의 주소로 부릅니다(S15P31A406-267). 운영 관리 백엔드에 없는 API이고, 로그인 토큰(`auth/session.ts`)도 같은 주소에서 받기 때문입니다. 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)가 운영 관리 출처를 허용하므로 프록시·게이트웨이 경로를 따로 두지 않습니다. `VITE_AUTH_BASE_URL`이 없는 로컬 `npm run dev`에서는 사용자 화면이 안내만 보여 줍니다.
 
 ---
 
@@ -46,7 +47,7 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 | 상태 코드 | 화면 처리 |
 | --- | --- |
 | 400 | `error.fields`가 있으면 해당 입력칸 아래에 `reason`을 보여 줍니다. 없으면 `message`를 알림으로 보여 줍니다. |
-| 401 | 로그인 흐름으로 보냅니다(미결 사항: 인증 구현 때 정합니다). |
+| 401 | 배포 포털의 로그인 화면으로 보냅니다(`api/client.ts`가 처리). |
 | 403 | 권한이 없다는 안내를 보여 줍니다. 화면 전체 접근이 막히면 권한 없음 화면, 동작 하나가 막히면 알림입니다. |
 | 404 | 대상이 없다는 안내를 보여 줍니다. 403과 다른 문구를 씁니다. |
 | 409 | `message`를 보여 주고 대상 데이터를 다시 불러옵니다. 다른 사람이 먼저 상태를 바꿨거나 같은 앱에 다른 작업이 진행 중인 경우입니다. |
@@ -65,7 +66,8 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 - 되돌리기 어려운 동작(서비스 중지, 보관)은 shadcn-vue `AlertDialog`로 한 번 더 확인받습니다. 확인 문구에 대상 서비스 이름과 결과(예: 백업 후 중지)를 적습니다. 서비스 상세의 재시작·복구도 사용자 접속에 영향을 주므로 같은 대화상자로 확인만 받습니다(사유 없음).
 - 요청을 보내는 동안 버튼을 비활성화해 같은 요청이 두 번 가지 않게 합니다.
 - 성공하면 결과를 알리고 대상 데이터를 다시 불러옵니다. 응답을 보고 화면 값을 직접 고쳐 맞추지 않습니다.
-- **중지·재시작·보관·복구는 비동기(202)입니다.** 202는 "시작됨"이지 완료가 아닙니다. "진행 중"을 보여 주고, OPS-10의 `currentOperation`이 `null`이 될 때까지 5초 간격으로 다시 불러온 뒤 `lastOperation`으로 성공·실패를 알립니다. OPS-10이 생기기 전까지는 처리 이력(OPS-11)의 가장 최근 기록이 `*_STARTED`인 동안 다시 불러오고, 마지막 기록(성공·`*_FAILED`)으로 알립니다(`composables/useLifecycleEvents.ts`).
+- **중지·재시작·보관·복구는 비동기(202)입니다.** 202는 "시작됨"이지 완료가 아닙니다. "진행 중"을 보여 주고, 처리 이력(OPS-11)의 가장 최근 **작업** 기록이 `*_STARTED`인 동안 5초 간격으로 다시 불러온 뒤, 그 작업의 결과 기록(성공·`*_FAILED`)으로 알리고 상세를 다시 불러옵니다(`composables/useLifecycleEvents.ts`). 담당 변경·연장·알림 기록은 작업 도중에도 남을 수 있어 판단에서 뺍니다. 처리 이력만 있는 화면(비활성 서비스)도 같은 방식을 씁니다.
+- 작업 요청이 409로 거절되면 대화상자를 닫고 이유를 화면 위쪽에 알린 뒤 다시 불러옵니다. 다시 불러오면 `allowedActions`가 바뀌어 대화상자의 버튼이 사라질 수 있기 때문입니다.
 
 ---
 
@@ -78,5 +80,5 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 
 ## 미결 사항
 
-- **인증 토큰 전달과 401 처리**: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다. 그전까지 로컬에서는 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
+- **인증 토큰 전달과 401 처리**: S15P31A406-253에서 정했습니다. 화면을 열 때마다(`router`의 `checkAccess`) 인증 서버의 중앙 브라우저 세션으로 플랫폼 액세스 JWT를 받아(`POST /api/v1/auth/browser-token`, 배포 포털과 같은 방식) 메모리에만 두고 `api/client.ts`가 `Authorization: Bearer`로 붙입니다. 로그인하지 않았거나 API가 401이면 배포 포털의 `/login`으로 보냅니다. 로그인한 뒤에는 포털 대시보드로 가므로 운영 관리로는 다시 들어옵니다. 토큰의 `roles`에 `ADMIN`이 없으면 운영 관리 레이아웃 밖의 권한 없음 화면(`/forbidden`)만 보여 주고 API를 부르지 않습니다(S15P31A406-262). `VITE_AUTH_BASE_URL`이 없으면(로컬 `npm run dev`) 확인하지 않고 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
 - **알림(토스트) 컴포넌트**: 아직 정하지 않았습니다. 상태 변경 API(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구)는 화면 위쪽 문장(`role="status"`, 실패는 `role="alert"`)으로 알립니다. 토스트를 정하면 이 자리를 바꿉니다.

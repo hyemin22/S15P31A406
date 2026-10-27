@@ -87,9 +87,9 @@ class RestGitLabClient(
             .body(mapOf("email" to email, "access_level" to accessLevel.value))
             .exchange { _, response ->
                 if (!response.statusCode.is2xxSuccessful) throw failure("회원 초대", response.statusCode)
-                // GitLab은 초대 결과를 201 본문의 status로 알려 줍니다. 이미 회원이거나 초대한 주소면 오류로 오지만 그대로 둡니다.
+                // GitLab은 초대 결과를 201 본문의 status로 알려 줍니다. 이미 회원·초대했거나 더 높은 권한을 물려받았으면 오류로 오지만 그대로 둡니다.
                 val result = response.bodyTo(InvitationResult::class.java)
-                if (result?.status == "error" && !result.isAlreadyInvited) {
+                if (result?.status == "error" && !result.isAlreadyMember) {
                     log.error("GitLab 회원 초대 실패: {}", result.message)
                     throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
                 }
@@ -184,6 +184,28 @@ class RestGitLabClient(
                 }
         }
 
+    override fun compareCommits(
+        projectPath: String,
+        from: String,
+        to: String,
+        fromProjectId: Long?,
+    ): List<GitLabCommit>? =
+        call {
+            // straight=false: from과 to의 공통 조상 이후 to에만 있는 커밋입니다(git log from..to와 같음).
+            val query = "from={from}&to={to}&straight=false" + if (fromProjectId != null) "&from_project_id={fromProjectId}" else ""
+            val variables = listOfNotNull<Any>(projectPath, from, to, fromProjectId).toTypedArray()
+            restClient
+                .get()
+                .uri("/projects/{id}/repository/compare?$query", *variables)
+                .exchange { _, response ->
+                    when {
+                        response.statusCode.is2xxSuccessful -> response.bodyTo(CompareResult::class.java)?.commits.orEmpty()
+                        response.statusCode.isNotAccessible() -> null
+                        else -> throw failure("커밋 비교", response.statusCode)
+                    }
+                }
+        }
+
     /** 설정이 없거나 네트워크 오류가 나면 ERR-COMMON-07로 바꿉니다. */
     private fun <T> call(block: () -> T): T {
         if (!properties.isConfigured) {
@@ -209,19 +231,36 @@ class RestGitLabClient(
     /** GitLab은 권한이 없는 비공개 저장소에도 404를 주므로, 403과 함께 "찾을 수 없음"으로 봅니다. */
     private fun HttpStatusCode.isNotAccessible() = value() == HttpStatus.NOT_FOUND.value() || value() == HttpStatus.FORBIDDEN.value()
 
+    /** 비교 API의 결과입니다. 변경 파일(diffs)은 읽지 않습니다. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private data class CompareResult(
+        val commits: List<GitLabCommit> = emptyList(),
+    )
+
     /** 초대 API의 결과입니다. 실패하면 [message]에 이메일별 사유가 담깁니다. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     private data class InvitationResult(
         val status: String? = null,
         val message: Any? = null,
     ) {
-        /** "Already a member", "Member already invited", "User already exists in source" 같은 사유입니다. */
-        val isAlreadyInvited: Boolean
-            get() = message.toString().contains("already", ignoreCase = true)
+        /**
+         * 초대하지 않아도 요청한 권한 이상을 가진 경우입니다.
+         * - "Already a member", "Member already invited", "User already exists in source"
+         * - "Access level should be greater than or equal to Owner inherited membership from group gscode":
+         *   GitLab `Member#higher_access_level_than_group`이 물려받은 권한이 요청한 권한보다 **높을 때만** 내는 사유입니다.
+         */
+        val isAlreadyMember: Boolean
+            get() =
+                message.toString().let {
+                    it.contains("already", ignoreCase = true) || it.contains(INHERITED_HIGHER_ACCESS, ignoreCase = true)
+                }
     }
 
     private companion object {
         const val TOKEN_HEADER = "PRIVATE-TOKEN"
         const val MAX_BRANCHES = 100
+
+        /** GitLab `Member#higher_access_level_than_group`의 사유 문구 일부입니다. */
+        const val INHERITED_HIGHER_ACCESS = "inherited membership from group"
     }
 }

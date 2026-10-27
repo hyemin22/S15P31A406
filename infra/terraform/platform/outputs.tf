@@ -15,9 +15,14 @@ output "rds_endpoint" {
   value = aws_db_instance.main.address
 }
 
-output "rds_master_secret_arn" {
-  description = "RDS 마스터 비밀번호가 저장된 Secrets Manager ARN"
-  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+output "rds_master_password_parameter" {
+  description = "RDS 마스터 비밀번호가 저장된 Parameter Store 이름(SecureString)"
+  value       = aws_ssm_parameter.rds_master_password.name
+}
+
+output "ssm_prefix" {
+  description = "운영 앱 비밀값 Parameter Store 경로(External Secrets가 읽음)"
+  value       = local.ssm_prefix
 }
 
 output "ecr_repository_urls" {
@@ -71,4 +76,9 @@ output "static_bucket_domain" {
 output "nat_public_ips" {
   description = "EKS 파드가 밖으로 나갈 때 쓰는 공인 IP. SSAFY EC2(ClickHouse·Prometheus·Loki) 보안 그룹에 허용합니다."
   value       = module.vpc.nat_public_ips
+}
+
+output "platform_ci_iam_user" {
+  description = "플랫폼 저장소 GitLab CI의 ECR Push용 IAM 사용자. 액세스 키는 별도로 발급해 GitLab CI/CD 변수에 둡니다."
+  value       = aws_iam_user.platform_ci.name
 }

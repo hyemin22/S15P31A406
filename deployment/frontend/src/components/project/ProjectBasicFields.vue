@@ -76,29 +76,31 @@ onBeforeUnmount(() => clearTimeout(domainTimer))
 </script>
 
 <template>
+  <!-- 설명은 라벨 옆이 아니라 라벨 아래 줄에 둡니다(공개 요청 화면과 같은 규칙). -->
   <div class="flex flex-col gap-2">
-    <label for="app-name" class="font-bold">
-      앱 이름
-      <span class="text-caption font-normal text-muted-foreground">
+    <div class="flex flex-col gap-0.5">
+      <label for="app-name" class="font-bold">앱 이름</label>
+      <p id="app-name-help" class="text-caption text-muted-foreground">
         앱 스토어와 대시보드에 보이는 이름입니다
-      </span>
-    </label>
+      </p>
+    </div>
     <Input
       id="app-name"
       v-model="name"
       :maxlength="NAME_MAX_LENGTH"
       placeholder="예: 유류 재고 대시보드"
+      aria-describedby="app-name-help"
       class="h-10"
     />
   </div>
 
   <div class="flex flex-col gap-2">
-    <label for="app-domain" class="font-bold">
-      서비스 주소
-      <span class="text-caption font-normal text-muted-foreground">
+    <div class="flex flex-col gap-0.5">
+      <label for="app-domain" class="font-bold">서비스 주소</label>
+      <p id="app-domain-help" class="text-caption text-muted-foreground">
         만든 뒤에는 바꿀 수 없습니다
-      </span>
-    </label>
+      </p>
+    </div>
     <div class="flex items-center gap-2">
       <Input
         id="app-domain"
@@ -108,7 +110,7 @@ onBeforeUnmount(() => clearTimeout(domainTimer))
         spellcheck="false"
         placeholder="oil-stock"
         :aria-invalid="(domainCheck !== null && !domainCheck.available) || undefined"
-        aria-describedby="app-domain-status"
+        aria-describedby="app-domain-help app-domain-status"
         class="h-10 max-w-[280px]"
       />
       <span class="text-muted-foreground">.gscode.co.kr</span>

@@ -16,7 +16,7 @@ import org.hibernate.type.SqlTypes
 
 /**
  * 데이터 소스입니다. 관리자가 등록·수정·삭제하고, 프로젝트 등록과 공개 요청은 이 목록에서 고르기만 합니다.
- * `key`의 필수 여부와 같은 종류 안의 중복은 DB 제약이 없어서 등록·수정 과정에서 확인합니다.
+ * `key`의 필수 여부([isKeyRequired])와 같은 종류 안의 중복은 DB 제약이 없어서 등록·수정 과정에서 확인합니다.
  */
 @Entity
 @Table(name = "data_source")
@@ -25,7 +25,7 @@ class DataSource(
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)
     var target: DataSourceTarget,
-    /** 테이블명(Athena·공용 PostgreSQL) 또는 버킷(오브젝트 스토리지)입니다. DB는 비어 있어도 받지만 API로는 반드시 받습니다. */
+    /** 테이블명(Athena·공용 PostgreSQL) 또는 버킷(오브젝트 스토리지)입니다. 앱 전용 테이블만 주는 공용 PostgreSQL은 비어 있을 수 있습니다. */
     @Column(name = "key")
     var key: String?,
     permissions: Collection<DataSourcePermission>,
@@ -57,7 +57,7 @@ class DataSource(
     /** 관리자가 고친 값으로 바꿉니다. 값 검증과 중복 확인은 호출하는 쪽에서 먼저 합니다. */
     fun update(
         target: DataSourceTarget,
-        key: String,
+        key: String?,
         permissions: Collection<DataSourcePermission>,
         displayName: String,
         description: String?,
@@ -69,8 +69,17 @@ class DataSource(
         this.description = description
     }
 
-    private companion object {
-        fun toNames(permissions: Collection<DataSourcePermission>): Array<String> {
+    companion object {
+        /**
+         * 테이블명·버킷이 있어야 하는지 봅니다. 공용 PostgreSQL에서 앱 전용 테이블 권한만 주면 테이블은 앱이 만들므로
+         * 등록할 때는 테이블명이 없습니다. 기존 테이블을 다루는 권한(생성·읽기·수정·삭제)이 섞이거나 다른 종류면 반드시 있어야 합니다.
+         */
+        fun isKeyRequired(
+            target: DataSourceTarget,
+            permissions: Collection<DataSourcePermission>,
+        ): Boolean = target != DataSourceTarget.SHARED_RDBMS || permissions.toSet() != setOf(DataSourcePermission.PRIVATE_APP_TABLE)
+
+        private fun toNames(permissions: Collection<DataSourcePermission>): Array<String> {
             require(permissions.isNotEmpty()) { "세부 권한은 하나 이상이어야 합니다." }
             return permissions.toSortedSet().map { it.name }.toTypedArray()
         }

@@ -51,7 +51,7 @@
 | 모니터링 | Prometheus, Grafana | 리소스(CPU/RAM) 사용량, 헬스체크 (SSAFY EC2) |
 | 메트릭 노출 | Spring Boot Actuator, Micrometer (Prometheus registry) | `health`, `info`, `prometheus` 엔드포인트, Kubernetes probe용 헬스체크 |
 | 로그 | Loki | FE/BE 앱 오류 로그 (SSAFY EC2) |
-| 활용도 분석 | ClickHouse | 활성도(DAU/MAU) 집계용 방문 데이터 (SSAFY EC2). 고객 요구 스택 밖이라 ADR 필요 |
+| 활용도 분석 | PostgreSQL | 접속 기록(DAU/MAU, `app_daily_access`). 인증 서버가 기록하고 운영 관리가 조회합니다. ClickHouse는 쓰지 않기로 했습니다(10.23, S15P31A406-189) |
 | 알림 | Microsoft Teams, Outlook | 배포·승인·비활성 알림 |
 
 ## 테스트

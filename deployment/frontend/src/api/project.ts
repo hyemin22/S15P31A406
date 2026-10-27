@@ -1,4 +1,4 @@
-// 프로젝트(PROJ-01 목록, PROJ-02 상세, PROJ-03 도메인 확인, PROJ-04 등록, PROJ-05 수정, PROJ-08 내 대시보드, PROJ-09 삭제, PROJ-10 이관)와
+// 프로젝트(PROJ-01 목록, PROJ-02 상세, PROJ-03 도메인 확인, PROJ-04 등록, PROJ-05 수정, PROJ-08 내 대시보드, PROJ-09 삭제, PROJ-10 이관, PROJ-11 관리자 전체 목록)와
 // 저장소(REPO-01 Fork, REPO-04 브랜치 목록) API. 백엔드가 구현되어 있어 바로 호출합니다.
 // 저장소는 플랫폼이 프로젝트와 함께 만들고(ADR 0018), 다른 저장소를 연결하지 않습니다. 저장소를 옮기려면 이관합니다.
 
@@ -18,6 +18,11 @@ export type AppType = 'STATIC_WEBSITE' | 'FE_ONLY' | 'FE_BE' | 'FE_BE_DB'
 export const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
   DASHBOARD: '대시보드',
   ETC: '기타',
+}
+
+/** 버튼 문구에 쓰는 앱 이름. 화면만 있는 앱은 대시보드, 서버가 있는 앱은 웹앱이라 부릅니다. */
+export function appKindLabel(type: AppType): string {
+  return type === 'FE_BE' || type === 'FE_BE_DB' ? '웹앱' : '대시보드'
 }
 
 /** 프로젝트에 등록한 데이터 소스. 운영 데이터 접근 권한을 받기 전이면 grantedAt이 null입니다. */
@@ -49,6 +54,26 @@ export interface ProjectDetail {
   deployImageName: string | null
   /** 지금 개발 환경에 떠 있는 이미지. 공개 배포 요청은 이 값을 그대로 보냅니다. */
   developImageName: string | null
+  /** 승인 대기 중인 공개 요청. 없으면 null입니다. 요청을 취소(DEP-05)하는 것은 요청자만 할 수 있습니다. */
+  pendingPublishRequest: PendingPublishRequest | null
+  /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청 · 반려). 취소한 요청은 넣지 않고, 없으면 null입니다. */
+  latestReview: LatestReview | null
+}
+
+/** PROJ-02 승인 대기 중인 공개 요청의 요약. 앱마다 하나뿐입니다. */
+export interface PendingPublishRequest {
+  publishRequestId: number
+  requesterId: number
+  requestedAt: string
+}
+
+/** PROJ-02 마지막 심사 결과. 앱 상세의 진행 단계가 심사 결과와 승인자 의견을 보여 줍니다. */
+export interface LatestReview {
+  publishRequestId: number
+  status: Exclude<ApprovalStatus, 'PENDING' | 'CANCELED'>
+  reviewerComment: string | null
+  requestedAt: string
+  closedAt: string | null
 }
 
 /** PROJ-01 프로젝트 목록의 카드 한 장 */
@@ -115,6 +140,7 @@ export interface DashboardProject {
   projectId: number
   name: string
   domain: string
+  type: AppType
   category: AppCategory
   status: AppStatus
   stage: AppStage
@@ -143,6 +169,36 @@ export interface Dashboard {
     stopped: number
   }
   projects: DashboardProject[]
+}
+
+/** PROJ-11 관리자 전체 앱 목록의 한 줄. 단계는 대시보드(PROJ-08)와 같은 기준입니다. */
+export interface AdminProject {
+  projectId: number
+  name: string
+  domain: string
+  category: AppCategory
+  status: AppStatus
+  stage: AppStage
+  /** 개발 환경에 배포된 이미지가 있으면 true. 만드는 중인 앱을 「확인용 배포 완료」로 보여 줍니다. */
+  devDeployed: boolean
+  owner: { memberId: number; name: string }
+  /** Base URL을 뺀 GitLab 저장소 경로와 웹 주소. 저장소 연결 전이면 null입니다. */
+  repoUrl: string | null
+  repoWebUrl: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** PROJ-11 정렬. 최근 변경순(기본)과 이름순입니다. */
+export type AdminProjectSort = 'UPDATED' | 'NAME'
+
+export interface AdminProjectListQuery {
+  keyword?: string
+  stage?: AppStage
+  category?: AppCategory
+  sort?: AdminProjectSort
+  page?: number
+  size?: number
 }
 
 /** REPO-01 만든 저장소. repoUrl은 GitLab 주소를 뺀 경로(group/project)입니다. */
@@ -179,6 +235,22 @@ export function listProjects(query: ProjectListQuery = {}): Promise<Page<Project
   if (query.size) params.set('size', String(query.size))
   const search = params.toString()
   return getPage<ProjectSummary>(`/projects${search ? `?${search}` : ''}`)
+}
+
+/**
+ * PROJ-11 관리자 전체 앱 목록. 담당 현업자와 상관없이 폐기되지 않은 앱을 봅니다. 관리자가 아니면 403입니다.
+ * 검색어는 이름 · 도메인 · 담당 현업자 이름에서 찾습니다.
+ */
+export function listAdminProjects(query: AdminProjectListQuery = {}): Promise<Page<AdminProject>> {
+  const params = new URLSearchParams()
+  if (query.keyword?.trim()) params.set('keyword', query.keyword.trim())
+  if (query.stage) params.set('stage', query.stage)
+  if (query.category) params.set('category', query.category)
+  if (query.sort) params.set('sort', query.sort)
+  if (query.page) params.set('page', String(query.page))
+  if (query.size) params.set('size', String(query.size))
+  const search = params.toString()
+  return getPage<AdminProject>(`/admin/projects${search ? `?${search}` : ''}`)
 }
 
 /** PROJ-02 프로젝트 상세 */

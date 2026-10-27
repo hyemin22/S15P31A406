@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 # 빌드 컨텍스트는 저장소 루트입니다: docker build -f auth/Dockerfile -t gscode-auth:local .
-FROM eclipse-temurin:21-jdk-jammy AS build
+# 운영 노드(EKS t4g)는 arm64입니다: docker buildx build --platform linux/arm64 -f auth/Dockerfile .
+# jar는 아키텍처와 상관없으므로 빌드 단계는 빌드하는 머신 아키텍처($BUILDPLATFORM)로 돌리고,
+# 실행 단계에는 RUN을 두지 않아 x86 Runner에서도 에뮬레이션 없이 arm64 이미지를 만듭니다.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk-jammy AS build
 WORKDIR /workspace
 
 COPY gradlew build.gradle.kts settings.gradle.kts ./
@@ -9,6 +12,7 @@ COPY gradle/ gradle/
 COPY deployment/backend/build.gradle.kts deployment/backend/
 COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
+COPY common/rules/build.gradle.kts common/rules/
 COPY auth/build.gradle.kts auth/
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/
@@ -19,9 +23,9 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew :auth:bootJar --no-daemon 
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
 WORKDIR /app
-RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --no-create-home app
 COPY --from=build --chown=10001:10001 /workspace/app.jar /app/app.jar
+# 계정을 만들지 않고 숫자 UID로 실행합니다(실행 단계에 RUN을 두지 않기 위해).
 USER 10001:10001
-ENV SERVER_ADDRESS=0.0.0.0 SERVER_PORT=8082
+ENV HOME=/tmp SERVER_ADDRESS=0.0.0.0 SERVER_PORT=8082
 EXPOSE 8082
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

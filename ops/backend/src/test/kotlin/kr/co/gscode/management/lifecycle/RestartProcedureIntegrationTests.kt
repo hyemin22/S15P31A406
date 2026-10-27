@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -60,6 +61,9 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
     @Autowired
     lateinit var entityManager: EntityManager
+
+    @Autowired
+    lateinit var jdbcClient: JdbcClient
 
     private val clock = MutableClock(Instant.now())
 
@@ -203,6 +207,31 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    /** 리더가 바뀌어 처음 단계부터 다시 실행할 때(0.7 정합화) */
+    @Nested
+    inner class Rerun {
+        @Test
+        fun `기한이 지났어도 이번 작업에서 이미 정상이 된 환경은 기동 중으로 되돌리지 않고 마친다`() {
+            val appId = insertApp(prod = true)
+            // 10분 전에 시작한 재시작이 기동을 확인하고 권한 재부여를 재시도하던 중 리더가 바뀌었다.
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event (app_id, event_type, actor_id, created_at) VALUES (?, 'RESTART_STARTED', ?, now() - interval '10 minutes')",
+                appId,
+                adminId,
+            )
+            jdbcTemplate.update(
+                "INSERT INTO app_health (app_id, env, health, changed_at) VALUES (?, 'PROD', 'HEALTHY', now() - interval '3 minutes')",
+                appId,
+            )
+
+            executor.poll()
+
+            assertEquals(listOf("execution PROD true", "serving PROD NORMAL"), calls)
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(Event("RESTARTED", adminId), lastEvent(appId))
+        }
+    }
+
     /** 실패하면 어느 단계든 중지 안내 화면·실행 정지·권한 회수로 되돌려 STOPPED를 유지한다. 실패 설명은 단계별 고정 문구다. */
     @Nested
     inner class Fail {
@@ -292,6 +321,51 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             assertFailed(appId, "RESUME_SERVING", "배포 플랫폼에 서빙 재개를 요청하지 못했습니다")
             assertFalse(hasGrantedAccess(appId))
         }
+
+        @Test
+        fun `실패 처리 중 권한 회수가 실패해도 단계를 다시 실행하지 않고 실패 기록만 다시 남긴다`() {
+            val appId = insertApp(prod = true)
+            var revokeFailures = 1
+            val flakyRepository =
+                object : AppRuntimeRepository(jdbcClient) {
+                    override fun revokeDataAccess(appId: Long) {
+                        if (revokeFailures-- > 0) error("DB 연결 끊김")
+                        super.revokeDataAccess(appId)
+                    }
+                }
+            val flakyExecutor =
+                OperationExecutor(
+                    { true },
+                    lifecycleStateRepository,
+                    operationResultRecorder,
+                    listOf(
+                        RestartProcedure(
+                            RecordingDeployment(),
+                            StartupCheck(appHealthService, clock),
+                            flakyRepository,
+                            notificationSender,
+                            entityManager,
+                            clock,
+                        ),
+                    ),
+                    { it.run() },
+                    clock,
+                )
+            failing += "serving PROD NORMAL"
+            operationStarter.start(appId, Operation.RESTART, adminId, null)
+            flakyExecutor.poll()
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            clock.now = clock.now.plusSeconds(20)
+            flakyExecutor.poll()
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            clock.now = clock.now.plus(Duration.ofMinutes(1))
+            flakyExecutor.poll()
+
+            assertEquals(listOf("execution PROD true", "serving PROD STOPPED_NOTICE", "execution PROD false"), calls)
+            assertFailed(appId, "RESUME_SERVING", "배포 플랫폼에 서빙 재개를 요청하지 못했습니다")
+            assertFalse(hasGrantedAccess(appId))
+        }
     }
 
     /** 재시작 결과 알림(9.3.10, 9.4.1). 성공·실패 모두 담당자와 관리자가 받는다. */
@@ -366,6 +440,10 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             projectId: Long,
             env: AppEnv,
         ) = record("redeploy $env")
+
+        override fun deleteDataVolume(projectId: Long) = error("재시작은 데이터 볼륨을 지우지 않습니다")
+
+        override fun deleteConfig(projectId: Long) = error("재시작은 앱 설정을 지우지 않습니다")
 
         override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }

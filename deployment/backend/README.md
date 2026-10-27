@@ -24,6 +24,19 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | `/actuator/prometheus` | Prometheus 메트릭 |
 | `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
 
+## 운영 관리 내부 호출 인증
+
+local 이외의 프로필에서 `/internal/**`는 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` 서비스 JWT만 받습니다([ADR 0021](../../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)). 사용자·MCP·계측 JWT와 무인증 요청은 401(`ERR-COMMON-02`)입니다. 이 서비스 JWT로 일반 사용자·관리자 API나 MCP를 호출할 수 없습니다.
+
+- `OPS_DEPLOYMENT_INTERNAL_TOKEN`: ops가 Bearer로 보내는 JWT와 같은 값. `gscode.internal-api.token`에 연결되며 비우면 내부 요청을 모두 거절합니다.
+- `AUTH_JWT_PUBLIC_KEY_LOCATION`, `AUTH_JWT_ISSUER`: 기존 인증 서버 공개키와 발급자. RSA 개인키는 공유하지 않습니다.
+- 검증은 `InstrumentationJwt`를 사용해 서명·만료·용도 클레임과 현재 Secret 일치를 함께 검사합니다. 재발급·Secret 교체 후 검증자를 재시작하면 이전 JWT는 만료 전에도 거절합니다.
+- 생성할 Secret 참조는 `gscode` 네임스페이스의 `gscode-ops-deployment-internal-v1` / `token`이며 ops와 배포 플랫폼에 같은 값을 주입합니다. 발급·주입·교체 절차는 [인증 서버 README](../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
+- JWT 파일은 등록 도구로 SSM SecureString에 넣고, 플랫폼 차트의 `opsDeploymentInternal.enabled=true`로 ExternalSecret 생성과 환경변수 주입을 활성화합니다. 등록 전 기본값 false를 유지합니다. 차트는 자동 재시작이나 ops replicas 변경을 하지 않습니다.
+- 각 내부 API와 ops 클라이언트는 기능 담당자가 연결합니다. PROJ-06 등 `/api/v1/**`를 서비스 JWT로 열지 않고 내부 호출 경로를 정합니다. 내부 경로는 외부 ALB·Gateway에 노출하지 않습니다.
+
+local 프로필의 `X-Member-Id` 임시 인증은 유지합니다. 서비스 토큰 인증 검증은 local 이외의 프로필에서 진행합니다.
+
 ## GitLab 연동
 
 프로젝트 등록(PROJ-04)·저장소 만들기(REPO-01)·삭제(PROJ-09)·이관(PROJ-10)·브랜치 조회(REPO-04)는 GitLab API를 부릅니다(ADR 0018). 설정은 환경 변수로 넣습니다.
@@ -58,7 +71,7 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 
 ## 배포 정의 저장소와 Argo CD
 
-성공한 빌드와 승인을 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 커밋하고, Argo CD가 클러스터에 반영합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). 규칙은 `DeployManifestService`에 있습니다.
+성공한 빌드와 승인을 배포 정의 저장소([`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests))에 커밋하고, Argo CD가 클러스터에 반영합니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). 규칙은 `DeployManifestService`에 있습니다.
 
 - 웹훅(HOOK-01): 개발 배포 이미지를 기록하는 잠금 안에서 `apps/{도메인}-{프로젝트 ID}/`에 `app.yaml`, `releases/{배포 ID}/values.yaml`을 쓰고 `routing.yaml`의 `dev`를 바꿉니다. 커밋에 실패하면 ERR-COMMON-07(502)로 응답하고 기록도 되돌리므로 Jenkins가 다시 보냅니다.
 - 승인(APR-03): `routing.yaml`의 `prod`를 지금 `dev`의 release로 바꿉니다. 그 release가 심사한 이미지가 아니면 ERR-DEP-09(409), 커밋에 실패하면 승인을 되돌리고 ERR-COMMON-07(502)입니다.

@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# 배포 포털(현업자 화면). 빌드 컨텍스트는 이 폴더입니다.
+#   docker buildx build --platform linux/arm64 -t gscode-deployment-frontend:local deployment/frontend
+# 빌드 단계는 빌드하는 머신 아키텍처($BUILDPLATFORM)로 돌리고, 실행 단계(Nginx)는 정적 파일만 복사해 arm64 이미지를 만듭니다.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY . .
+# 브라우저가 인증 서버를 직접 부르므로(로그인·세션) 주소를 빌드할 때 넣습니다. https 주소여야 합니다.
+ARG VITE_AUTH_BASE_URL=https://auth.gscode.co.kr
+# 운영 관리 주소입니다. 관리자가 내 정보 화면에서 고르는 선택지와 운영 관리로 옮긴 예전 주소(/admin/users)의 이동 대상으로 씁니다.
+ARG VITE_OPS_URL=https://admin.gscode.co.kr
+ENV VITE_AUTH_BASE_URL=$VITE_AUTH_BASE_URL VITE_OPS_URL=$VITE_OPS_URL
+# build:error-pages는 인증 서버 소스(auth/)에 오류 화면을 쓰는 단계라 이미지 빌드에서는 앱만 빌드합니다.
+RUN npm run build:app
+
+# 비루트 Nginx(UID 101, 8080 포트)입니다. API(/api)는 Gateway가 백엔드로 보내므로 Nginx는 정적 파일만 줍니다.
+FROM nginxinc/nginx-unprivileged:1.30-alpine AS runtime
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 8080

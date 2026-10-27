@@ -19,6 +19,9 @@ server:
   service:
     type: LoadBalancer
     servicePortHttp: 18085
+    # LoadBalancer는 Service의 모든 포트를 호스트에 엽니다. 기본값 443이면 Envoy Gateway의 HTTPS 443 리스너와 겹쳐
+    # 앱 주소가 열리지 않으므로 다른 포트로 옮깁니다(server.insecure라 화면은 18085만 씁니다).
+    servicePortHttps: 18443
 
 dex:
   enabled: false

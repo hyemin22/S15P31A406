@@ -1,0 +1,21 @@
+# 앱 접근 인증(ADR 0016)의 인증 서버. 로컬은 인증 서버가 클러스터 밖(호스트의 https://localhost:8082, local 프로필)에 있으므로
+# Envoy Gateway Backend로 호스트를 가리킵니다(Backend API는 bootstrap.sh가 Envoy Gateway 설치 값으로 켭니다).
+# 앱의 외부 인증(SecurityPolicy)과 로그인 HTTPRoute가 이 Backend를 씁니다(배포 정의 저장소 env.auth.backendRef, S15P31A406-253).
+# 인증 서버의 mkcert 인증서는 bootstrap.sh가 mkcert 루트 CA로 만든 ConfigMap(gscode-local-ca)으로 확인합니다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: auth
+  namespace: gscode-gateway
+spec:
+  endpoints:
+    - fqdn:
+        hostname: host.docker.internal
+        port: 8082
+  tls:
+    # 인증 서버 인증서는 localhost용입니다. Host 헤더(앱 주소)를 SNI로 쓰지 않게 고정합니다.
+    sni: localhost
+    caCertificateRefs:
+      - group: ''
+        kind: ConfigMap
+        name: gscode-local-ca

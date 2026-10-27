@@ -1,9 +1,12 @@
 # tests
 
 가드레일 자체의 테스트입니다. 검사 코드(`checks/`)와 플러그인 매니페스트처럼 가드레일이 제공하는 것을 검증합니다.
+아래 Python 테스트는 `development-guardrail/`이 바뀐 MR과 `develop`에서 플랫폼 CI(`.gitlab-ci.yml`의 `guardrail-tests`)가 돌립니다.
+배포 스킬 계약 테스트가 읽는 배포 플랫폼 백엔드 소스(`deployment/backend/src/main/kotlin/`)와 Jenkins 파이프라인·CI 스크립트(`infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile`, `infra/jenkins/ci/`의 `build.sh`·`test.sh`·`verify.sh`·`policies/policy-v1.0.sh`)가 바뀌어도 돌립니다. 계약 테스트가 읽는 파일을 바꾸면 `guardrail-tests`의 `rules:changes`도 함께 고칩니다.
 
 | 폴더 | 내용 |
 | --- | --- |
 | [`gscode-plan/`](gscode-plan/README.md) | 기획 스킬 `gscode-plan`의 Mock MCP 서버, 검증 드라이버, 자동 테스트, 계약 초안 (MVP) |
 | [`gscode-deploy/`](gscode-deploy/README.md) | 배포 스킬 `gscode-deploy`의 행동 확인 체크리스트와, 스킬이 적은 MCP 도구·상태 값·검사 명령이 배포 플랫폼·CI와 같은지 보는 계약 테스트입니다. `python -m unittest discover -s development-guardrail/tests/gscode-deploy` |
 | `policies/` | 규칙 파일(`policies/`)의 머리말·본문 절 형식과 탐지 방법을 쓰지 않았는지 확인합니다. `python -m unittest discover -s development-guardrail/tests/policies` |
+| `templates/` | 템플릿 동기화 스크립트(`templates/sync-template.sh`)가 템플릿 폴더를 임시 bare 저장소의 루트에 스냅샷 커밋으로 올리는지 확인합니다. git과 sh가 필요합니다. `python -m unittest discover -s development-guardrail/tests/templates` |

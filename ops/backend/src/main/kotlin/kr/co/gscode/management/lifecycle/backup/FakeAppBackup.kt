@@ -1,17 +1,22 @@
 package kr.co.gscode.management.lifecycle.backup
 
+import kr.co.gscode.management.global.fake.FakeImplementation
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
 import java.time.Clock
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 실제 백업(S15P31A406-126)이 생기기 전까지 쓰는 가짜. 덤프·업로드 없이 키만 만들어 기억한다. 실제 구현을 만들면 지운다.
+ * 기본 로컬 모드의 가짜 백업. 실제 공용 DB 백업은 OPS_BACKUP_MODE=shared-db로 선택한다.
+ * 이 구현은 덤프·업로드 없이 키만 만들어 기억한다.
  */
 @Component
+@ConditionalOnProperty(prefix = "gscode.backup", name = ["mode"], havingValue = "fake", matchIfMissing = true)
+@FakeImplementation("S15P31A406-126 실제 백업")
 class FakeAppBackup(
     private val clock: Clock,
 ) : AppBackup {
@@ -35,6 +40,10 @@ class FakeAppBackup(
         }
 
     override fun findBackup(operation: RunningOperation): String? = backups[operation.startedEventId]
+
+    override fun tagDisposed(appId: Long) {
+        log.warn("[가짜 백업] 백업에 폐기 태그를 달지 않습니다. appId={}", appId)
+    }
 
     private companion object {
         val KEY_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")

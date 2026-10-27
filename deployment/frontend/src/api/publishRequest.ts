@@ -76,6 +76,51 @@ export function requestRelease(
   return post<ReleaseRequested>(`/projects/${projectId}/deployments/release`, body)
 }
 
+/** 공개 요청의 변경 커밋 하나(DEP-15). 커밋 메시지는 저장소 사용자가 쓴 글이라 보여 주기만 합니다. */
+export interface ReleaseCommit {
+  sha: string
+  shortSha: string
+  title: string
+  authorName: string
+  committedAt: string
+}
+
+/** DEP-15 응답. 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 확인용 버전까지의 커밋을 최근 것부터 담습니다. 머지 커밋은 뺍니다. */
+export interface ReleaseCommits {
+  projectId: number
+  /** 이번에 공개할 버전(developImageName) */
+  imageName: string
+  /** 지금 공개된 버전. 처음 공개면 null */
+  previousImageName: string | null
+  firstRelease: boolean
+  commits: ReleaseCommit[]
+  /** 커밋이 많아 최근 것만 담았으면 true */
+  truncated: boolean
+}
+
+/** DEP-15 공개 요청 변경 커밋. 변경 내역의 기본값을 채울 때 씁니다. */
+export function listReleaseCommits(projectId: number): Promise<ReleaseCommits> {
+  return get<ReleaseCommits>(`/projects/${projectId}/deployments/release/commits`)
+}
+
+/** 커밋 제목을 글머리표(`- 제목`)로 잇습니다. [maxLength]를 넘으면 넘기 전 줄까지만 담고 truncated로 알립니다. */
+export function commitBullets(
+  commits: Pick<ReleaseCommit, 'title'>[],
+  maxLength: number,
+): { text: string; truncated: boolean } {
+  let text = ''
+  for (const commit of commits) {
+    const line = `- ${commit.title.trim()}`
+    const next = text === '' ? line : `${text}\n${line}`
+    if (next.length > maxLength) {
+      // 첫 줄부터 넘치면 그 줄을 잘라서라도 담습니다.
+      return { text: text === '' ? line.slice(0, maxLength) : text, truncated: true }
+    }
+    text = next
+  }
+  return { text, truncated: false }
+}
+
 /** DEP-14 공개 배포 요청 상세 */
 export function getPublishRequest(publishRequestId: number): Promise<PublishRequestDetail> {
   return get<PublishRequestDetail>(`/publish-requests/${publishRequestId}`)

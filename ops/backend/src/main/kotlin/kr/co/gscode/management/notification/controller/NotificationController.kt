@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import kr.co.gscode.management.global.response.ApiResponse
 import kr.co.gscode.management.notification.dto.NotificationPageResponse
+import kr.co.gscode.management.notification.dto.TestChannel
 import kr.co.gscode.management.notification.dto.TestNotificationResponse
 import kr.co.gscode.management.notification.service.NotificationService
 import org.springframework.http.HttpStatus
@@ -46,8 +47,12 @@ class NotificationController(
 
     @Operation(
         summary = "NOTI-04 테스트 알림 발송",
-        description = "권한: 관리자. 나에게 플랫폼 알림과 Teams 게시를 보내고 채널별 결과(SENT·FAILED·DISABLED)를 돌려줍니다. 외부 채널은 재시도 없이 한 번 부릅니다.",
+        description =
+            "권한: 관리자. 나에게 플랫폼 알림과 Teams 게시·Outlook 메일을 보내고 채널별 결과(SENT·FAILED·DISABLED)를 돌려줍니다. " +
+                "`channel`(PLATFORM·TEAMS·OUTLOOK)을 주면 그 채널만 보내고, Teams·Outlook만 보내면 플랫폼 알림은 남기지 않습니다. 외부 채널은 재시도 없이 한 번 부릅니다.",
     )
     @PostMapping("/admin/notifications/test")
-    fun sendTest(): ApiResponse<TestNotificationResponse> = ApiResponse(notificationService.sendTest())
+    fun sendTest(
+        @RequestParam(required = false) channel: TestChannel?,
+    ): ApiResponse<TestNotificationResponse> = ApiResponse(notificationService.sendTest(channel))
 }

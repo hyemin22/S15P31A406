@@ -10,12 +10,17 @@ description = "GSCode 운영 관리 백엔드"
 
 dependencies {
     implementation(project(":auth-token"))
+    implementation(project(":rules"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation(platform("software.amazon.awssdk:bom:2.57.1"))
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
@@ -24,6 +29,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation(testFixtures(project(":auth-token")))
+    testImplementation(testFixtures(project(":rules")))
     testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
@@ -34,6 +40,11 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// bootRun은 로컬 개발용이라 공개키가 없으면 로컬 모드(X-Member-Id)로 뜨게 합니다. 배포 이미지(java -jar)에는 적용되지 않습니다.
+tasks.bootRun {
+    environment("OPS_LOCAL_AUTH", System.getenv("OPS_LOCAL_AUTH") ?: "true")
 }
 
 allOpen {

@@ -112,7 +112,6 @@ beforeEach(() => {
       if (url.startsWith('/api/v1/approvals?status=')) {
         return jsonResponse({ data: DECIDED, page: 1, totalCount: DECIDED.length })
       }
-      if (url.includes('/api/v1/users?')) return jsonResponse({ data: [], page: 1, totalCount: 0 })
       return jsonResponse({ data: DETAIL })
     }),
   )
@@ -145,6 +144,7 @@ describe('App', () => {
 
     expect(router.currentRoute.value.name).toBe('auth')
     expect(wrapper.find('h1').text()).toBe('개발 · 배포 · 운영 플랫폼')
+    expect(document.title).toBe('로그인 | GSCode 배포 포털')
     wrapper.unmount()
   })
 
@@ -160,6 +160,7 @@ describe('App', () => {
     expect(rows[1]?.text()).toContain('최초 배포')
     expect(rows[1]?.text()).not.toContain('데이터 +')
     expect(rows[0]?.find('a').attributes('href')).toBe('/approvals/102')
+    expect(document.title).toBe('배포 승인 | GSCode 배포 포털')
   })
 
   it('처리 완료 탭은 판정과 의견을 보여준다', async () => {
@@ -194,6 +195,8 @@ describe('App', () => {
       const wrapper = await mountAt(path)
       expect(router.currentRoute.value.name).toBe('forbidden')
       expect(wrapper.text()).toContain('접근 권한이 없어요')
+      // 접근 불가 화면은 오류 화면 제목 규칙을 따릅니다.
+      expect(document.title).toBe('403 · 접근 권한이 없어요 | GSCode')
       expect(wrapper.find('tbody').exists()).toBe(false)
     },
   )

@@ -16,6 +16,8 @@ export function hasRequiredRole(roles: string[], meta: RouteMeta) {
 /**
  * 라우트 접근을 확인합니다. AI 도구 연결 중 인증 서버가 /login?continue=<인가 주소>로 보내면 그 주소를 기억했다가,
  * 로그인한 뒤 화면 대신 인가 주소로 돌아갑니다(ADR 0020).
+ * 오류 화면(/errors/:status, 알 수 없는 경로의 404)도 로그인해야 보입니다. 없는 앱 주소의 주소창 이동도
+ * 게이트웨이가 /errors/404로 보내므로, 로그인하지 않은 사람은 404 화면 대신 로그인 화면을 봅니다(S15P31A406-253).
  */
 export async function checkAccess(
   session: ReturnType<typeof createSession>,
@@ -23,7 +25,6 @@ export async function checkAccess(
   authBaseUrl: string = import.meta.env.VITE_AUTH_BASE_URL || '',
   navigate: (url: string) => void = (url) => window.location.assign(url),
 ) {
-  if (to.meta.publicError) return true
   if (to.name === 'auth') {
     const next = authorizeContinueUrl(to.query?.continue, authBaseUrl)
     if (next) rememberAuthorizeContinue(next)
@@ -40,7 +41,7 @@ export async function checkAccess(
       return false
     }
     return {
-      name: session.info.value.roles.includes('ADMIN') ? 'user-management' : 'dashboard',
+      name: session.info.value.roles.includes('ADMIN') ? 'admin-apps' : 'dashboard',
       replace: true,
     }
   }

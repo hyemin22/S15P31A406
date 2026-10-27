@@ -53,6 +53,15 @@ test('발급 실패·빈 JWT·CRLF 응답·잘못된 용도는 파일을 만들�
   }
 })
 
+test('운영 관리의 배포 플랫폼 내부 호출용 토큰을 발급해 파일에 저장한다', async (t) => {
+  const options = { ...await fixture(t), purpose: 'OPS_DEPLOYMENT_INTERNAL' }
+  await issueToken(options, async (_url, request) => {
+    assert.deepEqual(JSON.parse(request.body), { purpose: 'OPS_DEPLOYMENT_INTERNAL' })
+    return issued(syntheticJwt, options.purpose)
+  })
+  assert.equal(await readFile(options.output, 'utf8'), syntheticJwt)
+})
+
 test('기존 토큰 파일은 발급 성공·실패 모두 덮어쓰지 않는다', async (t) => {
   const options = await fixture(t)
   await writeFile(options.output, 'existing-token')

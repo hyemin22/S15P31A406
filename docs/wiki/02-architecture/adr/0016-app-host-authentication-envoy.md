@@ -2,7 +2,7 @@
 
 - 상태: 제안 (구현 포함, 공유 인프라 적용 전 팀 검토)
 - 날짜: 2026-10-21
-- 관련: S15P31A406-146, S15P31A406-147, ADR 0007·0008·0011
+- 관련: S15P31A406-146, S15P31A406-147, S15P31A406-253, ADR 0007·0008·0011
 
 ## 배경
 
@@ -36,7 +36,7 @@ ACM 인증서에는 기본 도메인·`*.{baseDomain}`과 함께 `*.dev.{baseDom
 
 GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 매핑해 OPTIONS의 MVC 자동 200 응답을 막고 동일한 인증·쿠키/헤더 정리를 수행합니다.
 미인증 문서 GET 이동만 SSO로 보냅니다. API·POST 등은 401로 종료하며 변경 요청을 자동 재전송하지 않습니다.
-인증 후 권한이 없으면 403 안내, 사용할 수 없는 앱은 404, 저장소 장애는 503입니다.
+로그인을 먼저 확인하고, 인증 후 사용할 수 없는 앱은 404, 권한이 없으면 403 안내, 저장소 장애는 503입니다(아래 253번 절).
 쿠키를 사용하는 변경 요청에는 앱과 일치하는 Origin을 요구하고, 다른 Origin이 있는 조회 요청도 거절합니다.
 
 ## 서비스 토큰 예외 (173번)
@@ -58,12 +58,34 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 
 ## 배포 계약
 
-- 앱 content HTTPRoute에 SecurityPolicy를 붙입니다. 정확한 두 GET 경로 `/_gscode/auth/start`, `/_gscode/auth/callback`만 별도 HTTPRoute로 인증 서버에 보냅니다.
+- 앱 content HTTPRoute에 SecurityPolicy를 붙입니다. 정확한 두 GET 경로 `/_gscode/auth/start`, `/_gscode/auth/callback`과 플랫폼 머리말의 `GET /_gscode/auth/session`, `POST /_gscode/auth/logout`만 별도 HTTPRoute로 인증 서버에 보냅니다([ADR 0024](0024-app-shell-iframe.md)). 머리말 경로는 인증 서버가 앱 요청과 같은 판정을 다시 하고, 플랫폼 JWT를 내주지 않습니다.
+- content HTTPRoute의 문서 이동 규칙(머리말)도 같은 SecurityPolicy를 거칩니다. 미인증 주소창 이동은 지금처럼 SSO로 가고, iframe 안 문서 요청(`Sec-Fetch-Dest: iframe`)은 미인증이면 401입니다.
 - auth 공개 HTTPRoute에는 인증·사용자·SAML 경로만 엽니다. `/internal/**`을 외부에 열지 않습니다. 외부 요청의 X-Forwarded-Host는 권한 조회에 사용하지 않습니다.
 - 앱과 auth Service는 ClusterIP로 두고 NetworkPolicy로 Envoy 외 직접 접근을 제한합니다. 정책 적용에는 NetworkPolicy 지원 CNI가 필요하며 기존 허용 정책이 합쳐지지 않는지 확인합니다.
+- 인증 서버의 Docker·dev/prod 기본 수신 포트는 8082입니다. 인증 Service 포트는 차트의 `auth.port`(기본 8080)로 두되 `targetPort`는 8082로 연결하고, 인증 NetworkPolicy도 Pod 수신 포트 8082를 허용합니다. 수신 포트를 환경 변수로 바꾸면 Service·NetworkPolicy도 함께 맞춥니다.
 - ALB는 HTTP를 HTTPS로 이동시키고 원래 Host를 보존합니다. Gateway의 경로 정규화 설정과 인증 정책을 우회하는 별도 Ingress가 없어야 합니다.
 - 기존 SAML HttpSession은 인증 서버 인스턴스에 보관됩니다. 다중 replica에서는 SAML 시작과 ACS를 같은 인스턴스로 보내는 세션 고정이 필요합니다. 서버 재시작 시 진행 중인 SAML은 새로 시작합니다.
 - 차트·정책은 저장소에 작성하며 실제 설치·적용은 사람이 확인한 뒤 수행합니다. 앱 산출물 배포·Argo CD 연동 자체는 147번에서 구현한 배포 정의 저장소를 사용합니다. 별도 배포 정의 저장소의 `gscode-routing` 차트도 개발 호스트 `{domain}.dev.{baseDomain}`과 본 외부 인증 정책을 적용해야 하며, 이 저장소의 차트는 그 계약을 검증하는 기준입니다.
+
+## 로그인하지 않으면 무엇도 보여 주지 않음 (S15P31A406-253)
+
+로그아웃한 상태에서는 어떤 앱·대시보드·플랫폼 화면도, 404 안내조차 보이면 안 된다는 요구에 맞춰 판정 순서와 배포 범위를 바꿨습니다.
+
+- **판정 순서**: 브라우저 요청은 로그인 → 배포 상태 → 권한 순서입니다. 이전에는 배포 상태를 먼저 봐서 로그아웃한 사람도 없는 앱·멈춘 앱 주소에서 404를 봤습니다. 이제 앱 주소 형식(`policy.address`)만 맞으면 로그인 시작(`/_gscode/auth/start`)과 중앙 로그인 연결이 배포 상태를 보지 않고, 로그인한 뒤에 404·403을 보여 줍니다(중앙 인증 호스트에서, 지금의 403과 같은 위치). 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 모두 통과해야 발급합니다. 서비스 토큰은 배포 확인이 먼저입니다(위 173번 절).
+- **없는 주소**: 앱 HTTPRoute가 없는 주소의 브라우저 주소창 이동(`GET` + `Sec-Fetch-Dest: document` + `Sec-Fetch-Mode: navigate`)은 호스트 없는 `not-found` HTTPRoute가 표준 `RequestRedirect`(302)로 플랫폼 포털의 `/errors/404`에 보냅니다. 포털의 오류 화면은 로그인 필수라 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내가 보입니다. 그 밖의 요청은 정적 게이트웨이의 404 안내 그대로입니다([ADR 0015](0015-envoy-gateway-nginx-static-gateway.md)). 주소창은 포털 주소로 바뀝니다. 원래 주소에서 로그인시키려면 아무 호스트에나 앱 쿠키를 발급해야 해서 고르지 않았습니다.
+- **플랫폼 화면**: 배포 포털의 `/errors/:status`와 알 수 없는 경로도 로그인 필수입니다. 운영 관리는 로그인 연동이 없었는데, 화면을 열 때마다 이 ADR의 `POST /api/v1/auth/browser-token`으로 액세스 JWT를 받아 API에 붙이고, 로그인하지 않았으면 배포 포털의 `/login`으로 보냅니다.
+- **인증 서버 주소의 `/internal`**: 운영 platform-apps의 auth HTTPRoute가 `/` 전체를 열고 있었습니다. `/internal`은 정적 게이트웨이의 404 안내로 보내 위 "배포 계약"대로 바깥에서 닿지 않게 했습니다. Envoy Gateway가 경로를 정규화(점 세그먼트·퍼센트 인코딩·겹친 슬래시)한 뒤 고르므로 인코딩한 경로로도 닿지 않습니다.
+- **운영(EKS)**: 인증 서버를 `AUTH_APP_ACCESS_ENABLED=true`로 띄우고, 루트 Application의 `env.auth`(Service `gscode/auth:8082`)로 배포 정의 저장소의 외부 인증을 켭니다. 배포 정의 저장소 `charts/gscode-routing`은 이 저장소의 기준 차트(`infra/helm/app-access`)와 같은 SecurityPolicy·로그인 HTTPRoute·ReferenceGrant를 만들도록 고쳐야 합니다. 인증 장애 503의 공통 화면(BackendTrafficPolicy)은 차트마다 약 440KB의 HTML을 넣어야 해서 이번에는 옮기지 않았습니다.
+
+### 로컬에서 운영과 같게 켜기
+
+| 운영 | 로컬 | 이유 |
+| --- | --- | --- |
+| ALB가 TLS를 끝냄 | 로컬 Gateway에만 HTTPS 443 리스너(mkcert 인증서 `*.gscode.localhost`, `*.dev.gscode.localhost`) | 인증 서버가 앱 주소를 `https://`로 만들고(리다이렉트·Origin 검사) `__Host-`·`Secure` 쿠키를 씁니다. 인증 서버에 로컬 전용 http 분기를 두지 않습니다 |
+| 중앙 인증 `https://auth.gscode.co.kr` | 호스트 인증 서버 `https://localhost:8082` 그대로 | SAML ACS가 그 주소로 등록되어 있습니다. 기본 도메인이 `.localhost`일 때만 포트가 있는 `https://localhost:<포트>`를 허용하고, 중앙 로그인 연결은 Host를 포트까지 비교합니다 |
+| 인증 서버 Service `gscode/auth:8082` | Envoy Gateway Backend `gscode-gateway/auth` → `host.docker.internal:8082`(TLS, SNI `localhost`, mkcert 루트 CA로 확인) | 인증 서버가 클러스터 밖에 있습니다. Backend API는 로컬 Envoy Gateway 설치 값으로만 켭니다 |
+
+검증: 인증 서버 통합 테스트(로그인 먼저, 없는 앱·멈춘 앱, 로컬 중앙 주소), `infra/k8s/platform/tests/not-found.test.mjs`(Envoy 1.39.1 컨테이너로 주소창 이동 302·그 밖의 요청 404·`/internal` 차단), 포털·운영 관리 단위 테스트, `egctl x translate`(1.9.2)로 로컬 오버레이와 라우팅 차트의 Accepted·ResolvedRefs와 xDS(리다이렉트, 외부 인증 클러스터의 TLS)를 확인했습니다. 실제 클러스터의 SSO 왕복은 적용할 때 확인합니다.
 
 ## 앱·회원 권한 Redis 캐시 (146번)
 
@@ -93,6 +115,14 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 
 [PostgreSQL NOTIFY의 커밋 규칙](https://www.postgresql.org/docs/16/sql-notify.html), [LISTEN 재연결 순서](https://www.postgresql.org/docs/16/sql-listen.html)를 따릅니다.
 
+## 앱 일별 접속 기록 (189번 후속 구현)
+
+189번에서 확정한 공유 `app_daily_access`에 인증 서버가 허용한 사용자 문서 GET(`navigate`·`document`)만 기록합니다. Origin 검사 뒤에 제출하며 계측·거절 요청을 제외합니다. 앱 응답 결과와 SPA 내부 이동은 확인하지 않습니다.
+
+인증 스레드의 권한 캐시 조회 계약은 유지하고, 별도 작업자 1개·대기열 256개의 비동기 작업에서만 기록합니다. Redis Lua에서 요청 시각 간격을 원자적으로 비교해 앱·환경·회원·KST 날짜별 쓰기를 5분에 한 번으로 제한합니다. 요청 시각은 제출 전에 캡처하며 큐 지연이 처리 시점부터 새 제한을 만들지 않습니다. 제한 키는 정리용 5분 TTL을 두고 생략한 요청은 TTL을 연장하지 않습니다. 날짜가 바뀌면 새 키로 기록하고 `GREATEST` UPSERT로 시각 역행을 막습니다. DB 기록 실패는 자신의 제한 키를 해제해 다음 요청이 재시도하게 하며, 기록 실패·큐 포화는 로그를 남기고 인증 결과에 영향을 주지 않습니다. 인증을 위한 기존 DB·Redis 오류는 여전히 503입니다.
+
+앱 캐시의 조회 결과에 `app_id`를 추가하고 앱 데이터 키는 `apps:data:v2:{domain}`을 사용해 이전 캐시와 구분합니다. 공통 세대·무효화와 회원 캐시 키는 유지합니다. 공유 ERD를 변경하지 않고 `auth-schema.sql` 사본을 동기화하며, 100일 이상 보관과 삭제는 운영 관리 00:30 배치가 담당합니다. 상세 오류·누락 한계와 배포 순서는 [인증 서버 README](../../../../auth/README.md#앱-일별-접속-기록-189번-후속-구현)를 따릅니다.
+
 ## 공통 에러 화면 (146번)
 
 앱 접근 오류는 Vue 3·shadcn-vue Button·Lucide·npm Pretendard로 만든 공통 화면을 사용합니다. 400·401·403·404·409·429·500·502·503·504에 따라 코드·아이콘·문구가 바뀝니다. 플랫폼의 권한 부족 화면과 알 수 없는 프론트 경로도 같은 컴포넌트를 씁니다.
@@ -107,6 +137,6 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 - 개발 서버·운영 빌드·테스트·에러 페이지 생성기는 각각 `node_modules/.vite-dev`, `.vite-build`, `.vite-test`, `.vite-error-pages` 캐시를 사용합니다. 생성 작업이나 테스트를 함께 실행해도 개발 서버의 Vue·Pinia 의존성 파일이 바뀌어 `504 Outdated Optimize Dep`가 발생하지 않도록 분리합니다.
 - HTTP ext_authz는 인증 서버의 5xx를 일반 거부 본문으로 전달하지 않습니다. SecurityPolicy의 `statusOnError: 503`으로 장애 상태를 보존하고, content HTTPRoute의 BackendTrafficPolicy가 `source: Local`인 503만 공통 화면으로 교체합니다. 권한 부족 403과 앱이 직접 반환한 503 본문은 유지합니다.
 - 503 화면은 같은 생성기가 `infra/helm/app-access/files/503.html`에도 생성하고 차트의 ConfigMap으로 배포합니다. 프록시가 본문을 보관하므로 인증 서버·DB·Redis가 없어도 표시합니다. Envoy 본문 포맷 문자열의 `%`는 `%%`로 이스케이프하며 플랫폼 홈 링크는 차트의 검증된 HTTPS `platformOrigin`(미지정 시 `https://{baseDomain}`)을 씁니다.
-- Gateway 기본 404 등 모든 오류를 교체한 것은 아닙니다. 실제 Gateway API 정책의 Accepted/ResolvedRefs와 전체 SSO 왕복은 클러스터에서 별도 검증합니다. `infra/helm/app-access/tests/verify.mjs`는 렌더링된 차트 설정으로 독립 Envoy 1.39.1 컨테이너에서 503 상태·본문·보안 헤더·403 유지·앱 자체 503 유지를 검증합니다.
+- 맞는 HTTPRoute가 없는 주소의 Gateway 404는 같은 생성기의 안내 화면으로 바꿨습니다([ADR 0015](0015-envoy-gateway-nginx-static-gateway.md), S15P31A406-241). 그 밖의 Gateway 자체 오류를 모두 교체한 것은 아닙니다. 실제 Gateway API 정책의 Accepted/ResolvedRefs와 전체 SSO 왕복은 클러스터에서 별도 검증합니다. `infra/helm/app-access/tests/verify.mjs`는 렌더링된 차트 설정으로 독립 Envoy 1.39.1 컨테이너에서 503 상태·본문·보안 헤더·403 유지·앱 자체 503 유지를 검증합니다.
 
 렌더링은 [Vue의 정적 HTML 생성 방식](https://vuejs.org/guide/scaling-up/ssr.html#ssr-vs-ssg)을 사용합니다.

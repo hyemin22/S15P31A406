@@ -11,6 +11,7 @@
 
 ```text
 templates/
+├── sync-template.sh      # 템플릿 폴더를 템플릿 저장소에 올리는 스크립트 (CI sync-templates job이 실행)
 ├── frontend/             # 정적 앱 (type: frontend)
 │   ├── gscode.yaml
 │   └── frontend/         # Vue 3 + TypeScript, shadcn-vue
@@ -36,8 +37,24 @@ templates/
 - 백엔드에는 아직 DB 의존성이 없습니다. 지금은 DB와 Docker 없이 실행하고 테스트할 수 있습니다. DB를 붙이는 방식은 #36에서 정합니다.
 - 버전과 설정은 `deployment/` 모듈과 같습니다. 이름과 패키지의 기본값은 프론트엔드 `gscode-app`, 백엔드 `app`, `kr.co.gscode.app`입니다. 이 값을 프로젝트마다 고정할지는 플랫폼·CI 담당과 함께 정합니다.
 
+## 템플릿 저장소
+
+플랫폼은 이 폴더가 아니라 템플릿마다 따로 둔 GitLab 저장소를 Fork합니다(`template.repo_url`, [ADR 0018](../../docs/wiki/02-architecture/adr/0018-platform-owned-gitlab-repository.md)). 그 저장소의 루트는 아래 폴더의 내용과 같습니다.
+
+| 템플릿 | 원본 폴더 | 템플릿 저장소 |
+| --- | --- | --- |
+| `frontend` | `frontend/` | `gscode/template-dashboard` |
+| `fullstack` | `fullstack/` | `gscode/template-fullstack` |
+
+- `master`에 병합할 때 템플릿 폴더나 `sync-template.sh`가 바뀌었으면 플랫폼 CI의 `sync-templates` job([`.gitlab-ci.yml`](../../.gitlab-ci.yml))이 그때 `master`의 끝 커밋 내용을 템플릿 저장소의 기본 브랜치에 스냅샷 커밋(`chore: 표준 템플릿 동기화 (S15P31A406@<커밋>)`)으로 올립니다. 바뀐 내용이 없으면 커밋하지 않습니다.
+- 템플릿 저장소에는 직접 커밋하지 않습니다. 직접 고친 내용은 다음 동기화 때 덮어씁니다. 고칠 것은 이 폴더에서 고쳐 `develop` → `master`로 병합합니다.
+- `develop`에만 병합된 변경은 템플릿 저장소에 반영되지 않습니다. 이미 만든 사용자 프로젝트는 Fork한 시점의 사본이라 동기화해도 바뀌지 않습니다.
+- job이 쓰는 CI/CD 변수 `TEMPLATE_SYNC_TOKEN`(보호·마스킹)은 사람이 넣습니다. `gscode` 그룹 Access Token이며, 템플릿 저장소의 보호 브랜치에 push할 수 있어야 합니다(Maintainer, `write_repository`).
+- 스크립트 테스트: `python -m unittest discover -s development-guardrail/tests/templates`
+
 ## 고칠 때
 
+- 파비콘(`public/favicon.*`, `apple-touch-icon.png`)은 플랫폼과 같은 GSCode 공통 아이콘입니다. 직접 고치지 않고 [`docs/assets/brand`](../../docs/assets/brand/README.md)의 원본으로 다시 만듭니다.
 - `fullstack/frontend/`는 `frontend/frontend/`에 샘플 API 호출(`src/lib/api.ts`, `src/api/`, `HomeView.vue`, 표 컴포넌트, Vite `/api` 프록시)만 더한 것입니다. 공통 부분을 고치면 두 곳을 함께 고칩니다.
 - 각 템플릿은 Fork되면 독립된 저장소가 되므로, 플랫폼 저장소 루트의 설정에 기대지 않습니다.
 - 고친 뒤에는 `templates/`에서 각 템플릿을 확인합니다.

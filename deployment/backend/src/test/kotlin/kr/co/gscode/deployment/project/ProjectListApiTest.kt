@@ -118,6 +118,7 @@ class ProjectListApiTest(
                 jsonPath("$.data.projects[2].latestPublishRequest.publishRequestId") { value(latestOfUpdating) }
                 jsonPath("$.data.projects[2].latestPublishRequest.status") { value("PENDING") }
                 jsonPath("$.data.projects[4].stage") { value("DEVELOPING") }
+                jsonPath("$.data.projects[4].type") { value("STATIC_WEBSITE") }
                 jsonPath("$.data.projects[4].repoUrl") { value("group/app-dev") }
                 jsonPath("$.data.projects[4].devDeployed") { value(false) }
                 jsonPath("$.data.projects[4].latestPublishRequest") { value(null) }

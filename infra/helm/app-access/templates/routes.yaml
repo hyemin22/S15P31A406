@@ -15,13 +15,41 @@ spec:
       sectionName: apps
   hostnames: [{{ $host | quote }}]
   rules:
+    # 플랫폼 머리말(ADR 0024): 브라우저의 문서 이동(주소창, 새로고침, 앱 안의 top·새 탭 링크)만 머리말로 보냅니다.
+    # 머리말이 같은 경로의 앱을 iframe으로 띄우고, iframe 문서(Sec-Fetch-Dest: iframe)·정적 파일·API·헤더 없는 호출은 아래 앱 규칙으로 갑니다.
+    # 같은 경로라도 메서드·헤더 조건이 많은 규칙이 먼저입니다(Gateway API 규칙 우선순위).
     - matches:
         - path: { type: PathPrefix, value: / }
+          method: GET
+          headers:
+            - { name: Sec-Fetch-Dest, value: document }
+            - { name: Sec-Fetch-Mode, value: navigate }
+        - path: { type: PathPrefix, value: /_gscode/shell/ }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Cookie, Authorization, X-GSCode-Member-Id]
+      backendRefs:
+        - name: {{ .Values.shell.name }}
+          namespace: {{ .Values.shell.namespace }}
+          port: {{ .Values.shell.port }}
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      filters:
+        # 앱은 같은 출처의 머리말 안에서만 프레임으로 열립니다(클릭재킹 방지). 앱이 보낸 CSP는 그대로 두고 하나를 더합니다.
+        # 같은 URL이 머리말·앱 두 응답을 가지므로 브라우저 캐시가 섞이지 않게 Vary를 더합니다.
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - { name: X-Frame-Options, value: SAMEORIGIN }
+            add:
+              - { name: Content-Security-Policy, value: "frame-ancestors 'self'" }
+              - { name: Vary, value: Sec-Fetch-Dest }
       backendRefs:
         - name: {{ required "backend.name이 필요합니다" .Values.backend.name }}
           port: {{ .Values.backend.port }}
 ---
-# 콜백만 외부 인증을 생략합니다. 사용자 앱으로 전달하지 않습니다.
+# 로그인 시작·콜백과 머리말의 세션 조회·로그아웃은 외부 인증을 생략하고 인증 서버가 직접 판정합니다. 사용자 앱으로 전달하지 않습니다.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -38,6 +66,10 @@ spec:
           method: GET
         - path: { type: Exact, value: /_gscode/auth/callback }
           method: GET
+        - path: { type: Exact, value: /_gscode/auth/session }
+          method: GET
+        - path: { type: Exact, value: /_gscode/auth/logout }
+          method: POST
       backendRefs:
         - name: {{ .Values.auth.name }}
           namespace: {{ .Values.auth.namespace }}

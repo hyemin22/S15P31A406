@@ -11,7 +11,7 @@
 | 사용자 / 개발 | 개발자·현업 사용자(기획·마케팅·영업·인사 등)가 로컬에서 Codex(AI 코드 생성)와 Claude Code(자율 코딩·코드 리뷰)로 프로젝트 템플릿을 받아 개발하고 로컬 검증을 거칩니다. 개발이 끝나면 Git으로 저장(코드 푸시)합니다. |
 | CI/CD 파이프라인 | `GitLab(소스 관리) → Jenkins(빌드·테스트) → 승인(품질 검증) → Amazon ECR(이미지 저장) → EKS 배포(프로젝트 환경)` |
 | AWS 프로젝트 환경 (EKS) | 플랫폼 운영 노드 그룹(인증 서버, 운영 관리, 배포 플랫폼, Argo CD)과 서비스 노드 그룹(App 1 … App N). 프로젝트 데이터는 S3·RDS PostgreSQL, 계정·권한은 IAM |
-| AWS SSAFY 환경 | Jenkins CI, GitLab, 모니터링·분석 서비스(ClickHouse 분석 DB, Prometheus 메트릭 수집, Loki 로그 수집) |
+| AWS SSAFY 환경 | Jenkins CI, GitLab, 모니터링 서비스(Prometheus 메트릭 수집, Loki 로그 수집) |
 | 외부 데이터 / GS칼텍스 | S3(비즈니스 데이터) → Athena(데이터 분석) |
 | 운영 / 모니터링 | 모니터링 대시보드(상태·지표), 로그 조회(애플리케이션 로그), 장애 알림(Teams / Outlook), 운영 앱(배포·모니터링), 롤백(장애 대응) |
 
@@ -42,7 +42,7 @@ flowchart LR
         G1["보일러플레이트 코드<br/>개발 가드레일 AGENTS.md"] -->|GitLab 저장소 Fork| G2["GitLab 저장소 생성"]
     end
     subgraph Approver["승인자 · 승인자 페이지"]
-        A1["심사<br/>검사 결과 · 데이터 · 공개 범위"] --> A2{판정}
+        A1["심사<br/>검사 결과 · 데이터"] --> A2{판정}
     end
     subgraph CICD["CI/CD Pipeline · Jenkins"]
         C1["검사<br/>Lint · 보안 스캔 · 체크리스트"] --> C2[빌드] --> C3[테스트] --> C4{통과?}
@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, ClickHouse, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
+| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins·Prometheus·Loki는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -144,7 +144,6 @@ flowchart LR
 
     subgraph SSAFY["AWS (SSAFY) · EC2 x86_64"]
         JK[Jenkins CI]
-        CH[(ClickHouse)]
         PROM[(Prometheus)]
         LOKI[(Loki)]
     end
@@ -170,7 +169,7 @@ flowchart LR
     ECR -.->|이미지 Pull| EKS
     PLAT --> RDS & S3
 
-    APPS -->|활성도 DAU/MAU 방문 데이터| CH
+    AUTH -->|접속 기록 DAU/MAU| RDS
     APPS -->|CPU/RAM 사용량| PROM
     APPS -->|FE/BE 오류 로그| LOKI
 
@@ -181,13 +180,14 @@ flowchart LR
 
 1. 관리자는 `admin.gscode.co.kr`, 현업자는 `gscode.co.kr`(배포 플랫폼)와 `{앱}.gscode.co.kr`(배포한 앱)로 접속합니다.
 2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어옵니다. ALB는 TLS를 끝내고 모든 요청을 **Envoy Gateway**로 보내며, Envoy Gateway가 호스트 이름으로 대상 서비스를 고릅니다.
-3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다.
+3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다. 로그인하지 않은 사람에게는 없는 주소의 404 안내도, 플랫폼 화면도 보여 주지 않고 먼저 로그인으로 보냅니다(S15P31A406-253).
 4. 정적 앱(`STATIC_WEBSITE`)은 Nginx 정적 게이트웨이가 비공개 S3에서 파일을 가져와 제공합니다. FE+BE 앱은 Spring Boot가 프론트엔드까지 제공합니다.
+5. 앱 주소를 주소창으로 열면(새로고침, 앱 안의 top 링크 포함) 플랫폼 머리말(GSCode 로고, 사용자·역할, 로그아웃, `<앱 이름> | GS칼텍스` 탭 제목, 공통 탭 아이콘)이 먼저 뜨고, 앱은 그 아래 같은 주소의 iframe으로 열립니다. Envoy Gateway가 브라우저의 `Sec-Fetch-Dest: document` 요청만 정적 게이트웨이의 머리말 포트로 보내고, iframe·정적 파일·API·헤더 없는 호출은 앱으로 보냅니다. 앱은 postMessage(`gscode:set-title`)로 탭 제목을 바꿀 수 있습니다([ADR 0024](adr/0024-app-shell-iframe.md)).
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
 1. 배포 플랫폼이 Jenkins API로 입구 Job을 실행하면 SSAFY EC2의 **Jenkins**가 앱별 Job에서 검증·빌드·테스트를 하고 이미지를 **ECR**에 Push합니다. 끝나면 웹훅(HOOK-01)으로 플랫폼에 결과를 알립니다([Jenkins 연동](../../../infra/jenkins/README.md#연동-흐름)). 배포 기록은 Jenkins 빌드 기록이 원본입니다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 사용자 코드는 Jenkins가 아니라 단계마다 띄우는 일회용 컨테이너에서 빌드·테스트합니다([ADR 0013](adr/0013-ci-disposable-build-containers.md)).
-2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/yejun614/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
+2. 배포 플랫폼이 웹훅을 받으면 **배포 정의 저장소**([`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests))에 release를 추가하고 개발 주소가 그 release를 가리키도록 커밋합니다. 플랫폼 운영 영역의 **Argo CD**가 이 커밋을 보고 서비스 영역에 앱을 배포합니다. Jenkins가 클러스터를 직접 조작하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
    - 컨테이너 앱(`FE_ONLY`, `FE_BE`, `FE_BE_DB`)은 이미지 하나를 pod로 띄웁니다.
    - 정적 앱(`STATIC_WEBSITE`)은 Jenkins가 빌드할 때 S3의 digest 경로에 올려 두고, 배포는 주소가 가리키는 경로만 바꿉니다.
    - 개발 배포는 Argo CD가 반영을 끝내고 앱이 Healthy가 되어야 성공입니다(DEP-06).
@@ -207,11 +207,11 @@ flowchart LR
 
 ### 운영 데이터 수집
 
-서비스 영역의 앱은 운영 데이터를 SSAFY EC2로 보냅니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
+서비스 영역의 앱은 메트릭과 오류 로그를 SSAFY EC2로 보내고, 접속은 인증 서버가 RDS PostgreSQL의 접속 기록 테이블에 남깁니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
 
 | 데이터 | 저장소 | 용도 |
 | --- | --- | --- |
-| 활성도(DAU / MAU) 집계를 위한 방문 데이터 | ClickHouse | 활용도 분석, 비활성 앱 감지 |
+| 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
 
@@ -254,7 +254,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | GitLab / Jenkins 위치 | AWS 내부 | 사내망 | GitLab, Jenkins는 **SSAFY EC2** (사내망 대체) |
 | 배포 방식 | kubectl | Jenkins에서 Helm / kubectl | **Jenkins(CI) + Argo CD(CD)** |
-| 모니터링 | - | - | SSAFY EC2의 **ClickHouse · Prometheus · Loki** |
+| 모니터링 | - | - | SSAFY EC2의 **Prometheus · Loki**, 접속 기록은 RDS PostgreSQL |
 | 인증 | - | - | **인증 서버**(`auth.gscode.co.kr`)를 모든 요청이 거침 |
 | Node Group | 플랫폼/서비스 분리 | 영역 분리 (논리적) | 플랫폼 운영 영역 / 서비스 영역 |
 
@@ -280,7 +280,7 @@ flowchart LR
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
 | Argo CD | EKS 플랫폼 운영 영역 | 배포 정의 저장소(사용자 앱)와 플랫폼 저장소의 `infra/k8s`(Gateway, 정적 게이트웨이, ALB Ingress)를 클러스터에 반영 (GitOps CD, [ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | Envoy Gateway | EKS 플랫폼 운영 영역 | Gateway API 인그레스. 호스트별 라우팅, 앱 요청마다 인증 서버 확인(외부 인증) ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
-| Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
+| Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리, 앱 주소의 플랫폼 머리말 프록시 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [ADR 0024](adr/0024-app-shell-iframe.md)) |
 | 배포 정의 저장소 (`gscode-deploy-manifests`) | GitLab | 앱별 release와 주소가 가리킬 release. 배포 플랫폼만 커밋합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | 사용자 앱 | EKS 서비스 영역 | 현업이 만들어 배포한 앱 (`{앱}.gscode.co.kr`) |
 | MCP 서버 | 배포 백엔드 `/mcp` | AI 코딩 도구(Codex·Claude Code)가 Bearer 토큰으로 호출하는 도구 제공. 현업자 API마다 도구가 하나씩 있고, 도구는 같은 API를 호출합니다 ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)). 토큰은 도구가 인증 서버에서 브라우저 동의로 받고, MCP 대상 토큰은 배포 백엔드만 받습니다 ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
@@ -291,10 +291,9 @@ flowchart LR
 | ECR | AWS (프로젝트) | 컨테이너 이미지 저장소 (버전 태그) |
 | EKS + ALB | AWS (프로젝트) | 플랫폼과 사용자 앱 실행. ALB는 TLS를 끝내고 Envoy Gateway로 보냄 |
 | Route 53 + ACM | AWS (프로젝트) | `gscode.co.kr` 네임서버, 서브도메인, HTTPS 인증서 |
-| RDS PostgreSQL | AWS (프로젝트) | 사용자·프로젝트·배포 설정·이력 저장 ([ERD](erd.md)). 외부에서 직접 연결할 수 없습니다. |
+| RDS PostgreSQL | AWS (프로젝트) | 사용자·프로젝트·배포 설정·이력, 앱 접속 기록(DAU / MAU) 저장 ([ERD](erd.md)). 외부에서 직접 연결할 수 없습니다. |
 | S3 | AWS (프로젝트) | 운영 관리 버킷: 배포 로그, 중지 전 앱 DB 백업, 소스 아카이브, 빌드 산출물 / 가이드라인 문서 버킷: 개발 가이드라인 문서, RAG 문서 원본 / 정적 앱 버킷: 정적 앱 파일(digest 경로, 비공개) |
 | IAM | AWS (프로젝트) | 개발자용 계정, 서비스용 계정 |
-| ClickHouse | AWS (SSAFY) EC2 | 활성도(DAU / MAU) 집계용 방문 데이터 |
 | Prometheus | AWS (SSAFY) EC2 | CPU / RAM 사용량 메트릭 |
 | Loki | AWS (SSAFY) EC2 | FE / BE 오류 로그 |
 | S3 (비즈니스 데이터) + Athena | AWS (GS칼텍스) | 비즈니스 데이터 원본과 SQL 조회 (External Table) |
@@ -314,18 +313,23 @@ flowchart LR
 | `{프로젝트명}.dev.gscode.co.kr` | 개발 배포된 앱 |
 
 - 하나의 ALB가 모든 요청을 Envoy Gateway로 보내고, Envoy Gateway가 호스트 기반으로 라우팅합니다. 앱 요청은 인증 서버의 확인을 거칩니다.
+- 예외로 포털 주소(`gscode.co.kr`)의 `/api/v1/notifications`(헤더의 내 알림, NOTI-01~03)는 운영 관리 백엔드로 보냅니다. 같은 출처라 CORS 없이 포털의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 배포 플랫폼으로 갑니다(S15P31A406-266, `infra/helm/platform-apps/templates/httproutes.yaml`).
 - 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
+- 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.
+- 플랫폼 앱 비밀값은 SSM Parameter Store(`/gscode/prod/...`)에 두고 External Secrets Operator가 Secret으로 동기화합니다. 앱은 RDS 마스터 계정 대신 앱 전용 계정(`gscode_app`)을 씁니다([ADR 0023](adr/0023-platform-ci-gitlab-runner-gitops.md)).
+- ops의 배포 플랫폼 내부 호출 JWT는 `/gscode/prod/service-tokens/ops-deployment-internal` SecureString에서 읽습니다. 플랫폼 앱 차트의 `opsDeploymentInternal.enabled=true`가 ExternalSecret을 만들어 같은 Secret의 `token` 키를 두 백엔드의 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 주입합니다. 인증 서버 발급·등록 도구와 수동 교체 계약은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md)을 따릅니다.
+- 인증 서버의 Redis는 클러스터 안 pod(저장하지 않음)입니다. pod가 다시 뜨면 로그인 세션이 사라져 다시 로그인합니다.
 
 ## 미결 사항
 
 - [x] ~~프로젝트 기간 중 "사내망"을 무엇으로 대체할지~~ → GitLab, SSAFY EC2의 Jenkins (10.16)
 - [x] ~~Argo CD 도입 여부~~ → 도입, CD 담당 (10.16)
 - [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
-- [ ] ClickHouse 도입 ADR 작성 (고객 요구 스택 밖 기술)
-- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → ClickHouse·Prometheus·Loki 전송 경로와 보안 그룹
+- [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
+- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus·Loki 전송 경로와 보안 그룹
 - [ ] Grafana 등 모니터링 시각화 도구의 위치
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
@@ -336,4 +340,4 @@ flowchart LR
 ### 인증 세션 저장소 변경 (S15P31A406-28)
 
 로그인 세션과 리프레시 세대 및 액세스 차단 목록은 Redis에 저장합니다. 회원은 RDS PostgreSQL에 유지합니다.
-[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 로컬 실행 구성만 추가했으며 공유 EC2/EKS 배치는 인프라 담당자가 별도 적용합니다.
+[ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 운영은 EKS 안 Redis pod(플랫폼 앱 차트)로 배치했습니다(S15P31A406-26).

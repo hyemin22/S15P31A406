@@ -1,0 +1,70 @@
+# Let's Encrypt 인증서를 certbot으로 받고 자동 갱신을 켭니다. 인증서는 /etc/letsencrypt/live/<도메인>/에 있고,
+# HTTPS를 받는 Nginx 컨테이너가 읽기 전용으로 마운트해 씁니다.
+# 80 포트는 평소 닫아 두고(ufw), 받거나 갱신하는 동안만 hook으로 엽니다. 갱신하면 라벨이 붙은 Nginx를 다시 읽게 합니다.
+- name: 도메인 확인
+  ansible.builtin.assert:
+    that: tls_domain is match('^([a-z0-9-]+\.)+[a-z]{2,}$')
+    fail_msg: "tls_domain에 인증서를 받을 도메인(예: ci.example.com)을 넣어 주세요. 현재: '{{ tls_domain }}'"
+    quiet: true
+
+- name: certbot 설치
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: certbot_package
+
+- name: 인증서 hook 폴더 만들기
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: 인증서 hook 스크립트
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - { src: open-http.sh.j2, dest: /usr/local/sbin/gscode-certbot-open-http }
+    - { src: close-http.sh.j2, dest: /usr/local/sbin/gscode-certbot-close-http }
+    - { src: reload-proxies.sh.j2, dest: /etc/letsencrypt/renewal-hooks/deploy/gscode-reload-proxies }
+  loop_control:
+    label: "{{ item.dest }}"
+
+# hook 경로는 갱신 설정(/etc/letsencrypt/renewal/<도메인>.conf)에 저장돼 자동 갱신에도 그대로 쓰입니다.
+- name: 인증서 받기
+  ansible.builtin.command:
+    argv: >-
+      {{ ['certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos',
+          '--cert-name', tls_domain, '-d', tls_domain,
+          '--http-01-port', certbot_http_port | string,
+          '--pre-hook', '/usr/local/sbin/gscode-certbot-open-http',
+          '--post-hook', '/usr/local/sbin/gscode-certbot-close-http']
+         + (['-m', certbot_email] if certbot_email | length > 0 else ['--register-unsafely-without-email']) }}
+    creates: "/etc/letsencrypt/live/{{ tls_domain }}/fullchain.pem"
+
+# apt의 certbot 패키지가 하루 두 번 `certbot renew`를 실행하는 타이머를 설치합니다. 만료 30일 전부터 갱신합니다.
+- name: 자동 갱신 타이머 켜기
+  ansible.builtin.systemd_service:
+    name: certbot.timer
+    enabled: true
+    state: started
+  # 새 서버를 --check로 돌리면 certbot이 아직 설치되지 않아 타이머가 없습니다.
+  when: not (ansible_check_mode and certbot_package is changed)
+
+- name: 인증서 만료일 확인
+  ansible.builtin.command: openssl x509 -noout -enddate -in /etc/letsencrypt/live/{{ tls_domain }}/fullchain.pem
+  register: certbot_enddate
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: 인증서 만료일
+  ansible.builtin.debug:
+    msg: "{{ tls_domain }} {{ certbot_enddate.stdout }}"
+  when: not ansible_check_mode

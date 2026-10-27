@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { ExternalLinkIcon, PlusIcon } from '@lucide/vue'
 import type { AppStage, Dashboard, DashboardProject } from '@/api/project'
-import { APP_CATEGORY_LABELS, getDashboard } from '@/api/project'
+import { appKindLabel, getDashboard } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
+import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge from '@/components/project/AppStageBadge.vue'
 import NewAppGuideDialog from '@/components/project/NewAppGuideDialog.vue'
 
@@ -20,13 +22,10 @@ const guideOpen = ref(false)
 
 type StageFilter = 'ALL' | Exclude<AppStage, 'STOPPED'>
 
-interface NextAction {
-  label: string
-  /** 플랫폼 안의 화면 */
-  to?: RouteLocationRaw
-  /** 새 탭으로 여는 서비스 주소 */
-  href?: string
-}
+/** 행 오른쪽 접속 버튼. 공개 주소나 확인용 주소를 새 탭으로 열고, 열 주소가 없으면 누를 수 없게 두고 이유를 툴팁으로 보여 줍니다. */
+type AccessAction =
+  | { kind: 'open'; label: string; href: string; preview: boolean }
+  | { kind: 'disabled'; label: string; reason: string }
 
 const dashboard = ref<Dashboard | null>(null)
 const loadError = ref('')
@@ -43,34 +42,34 @@ const tiles = computed(() => {
 })
 
 const projects = computed(() =>
-  (dashboard.value?.projects ?? []).filter(
-    (project) => filter.value === 'ALL' || project.stage === filter.value,
-  ),
+  (dashboard.value?.projects ?? [])
+    .filter((project) => filter.value === 'ALL' || project.stage === filter.value)
+    .map((project) => ({ project, access: accessAction(project) })),
 )
 
 const limitReached = computed(() => (dashboard.value?.summary.total ?? 0) >= MAX_PROJECTS)
 
-/** 앱 진행 단계(프로젝트 생성 › 구현 › 확인용 배포 › 배포 승인 › 운영)에서 다음에 할 일 */
-function nextAction(project: DashboardProject): NextAction | null {
-  const projectParams = { projectId: project.projectId }
-  if (project.stage === 'STOPPED') return null
-  if (project.stage === 'PENDING_REVIEW' && project.latestPublishRequest) {
+/**
+ * 공개된 앱(운영 중, 업데이트 승인 대기 포함)은 공개 주소를, 아직 공개 전이면 확인용 주소를 엽니다.
+ * 확인용 주소는 공개 주소와 헷갈리지 않게 이름에 「확인용」을 붙이고, 확인용 배포 전이면 누를 수 없습니다.
+ */
+function accessAction(project: DashboardProject): AccessAction {
+  const appKind = appKindLabel(project.type)
+  if (project.status === 'OPERATING') {
+    return { kind: 'open', label: `${appKind} 접속하기`, href: project.serviceUrl, preview: false }
+  }
+  if (project.stage === 'STOPPED') {
+    return { kind: 'disabled', label: `${appKind} 접속하기`, reason: '중지된 앱입니다' }
+  }
+  if (project.devDeployed) {
     return {
-      label: '진행 상황',
-      to: {
-        name: 'publish-request-status',
-        params: { publishRequestId: project.latestPublishRequest.publishRequestId },
-      },
+      kind: 'open',
+      label: `확인용 ${appKind} 접속하기`,
+      href: project.devServiceUrl,
+      preview: true,
     }
   }
-  if (project.stage === 'OPERATING') return { label: '열기', href: project.serviceUrl }
-  if (!project.repoUrl) {
-    return { label: '저장소 연결', to: { name: 'project-repository', params: projectParams } }
-  }
-  if (!project.devDeployed) {
-    return { label: '확인용 배포', to: { name: 'dev-deploy', params: projectParams } }
-  }
-  return { label: '공개 요청', to: { name: 'publish-request', params: projectParams } }
+  return { kind: 'disabled', label: `${appKind} 접속하기`, reason: '확인용 배포 전입니다' }
 }
 
 /** 다음 할 일 말고도 늘 할 수 있는 확인용 배포(다시 배포, 운영 중인 앱의 업데이트) */
@@ -170,26 +169,21 @@ onMounted(load)
       </p>
       <ul v-else class="divide-y">
         <li
-          v-for="project in projects"
+          v-for="{ project, access } in projects"
           :key="project.projectId"
           class="flex flex-wrap items-center gap-x-4 gap-y-3 px-6 py-4"
         >
-          <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-2">
-              <RouterLink
-                :to="{ name: 'app-detail', params: { projectId: project.projectId } }"
-                class="font-bold hover:underline"
-              >
-                {{ project.name }}
-              </RouterLink>
               <AppStageBadge :stage="project.stage" :dev-deployed="project.devDeployed" />
-              <span class="text-caption text-muted-foreground">
-                {{ APP_CATEGORY_LABELS[project.category] }}
-              </span>
+              <AppCategoryBadge :category="project.category" />
             </div>
-            <span class="truncate text-caption text-muted-foreground">
-              {{ project.stage === 'OPERATING' ? project.serviceUrl : project.devServiceUrl }}
-            </span>
+            <RouterLink
+              :to="{ name: 'app-detail', params: { projectId: project.projectId } }"
+              class="self-start font-bold hover:underline"
+            >
+              {{ project.name }}
+            </RouterLink>
             <p v-if="reviewNotice(project)" class="text-caption text-warning-soft-foreground">
               {{ reviewNotice(project) }}
               <RouterLink
@@ -210,19 +204,20 @@ onMounted(load)
                 {{ project.stage === 'OPERATING' ? '업데이트' : '다시 배포' }}
               </RouterLink>
             </Button>
-            <template v-if="nextAction(project)">
-              <Button v-if="nextAction(project)?.href" as-child variant="outline" size="sm">
-                <a :href="nextAction(project)?.href" target="_blank" rel="noopener noreferrer">
-                  {{ nextAction(project)?.label }}
-                  <ExternalLinkIcon aria-hidden="true" />
-                </a>
-              </Button>
-              <Button v-else as-child size="sm">
-                <RouterLink :to="nextAction(project)?.to ?? '/'">
-                  {{ nextAction(project)?.label }}
-                </RouterLink>
-              </Button>
-            </template>
+            <Button
+              v-if="access.kind === 'open'"
+              as-child
+              :variant="access.preview ? 'outline' : 'default'"
+              size="sm"
+            >
+              <a :href="access.href" target="_blank" rel="noopener noreferrer">
+                {{ access.label }}<ExternalLinkIcon aria-hidden="true" />
+                <span class="sr-only">(새 탭에서 열림)</span>
+              </a>
+            </Button>
+            <DisabledReasonButton v-else size="sm" :reason="access.reason">
+              {{ access.label }}
+            </DisabledReasonButton>
           </div>
         </li>
       </ul>

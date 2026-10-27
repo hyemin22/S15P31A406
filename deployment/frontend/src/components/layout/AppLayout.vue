@@ -1,20 +1,24 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
+  BellIcon,
   BotIcon,
   ClipboardCheckIcon,
   DatabaseIcon,
   LayoutDashboardIcon,
+  LayoutGridIcon,
   StoreIcon,
-  UsersRound,
   LogOut,
   UserRound,
 } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
-import { roleLabels, type UserRole } from '@/api/users'
+import { roleLabels, type UserRole } from '@/api/roles'
+import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
+import GscLogo from './GscLogo.vue'
+import { useUnreadNotifications } from './unreadNotifications'
 
 interface NavItem {
   label: string
@@ -22,6 +26,12 @@ interface NavItem {
   icon: Component
   /** 이 메뉴를 현재 위치로 표시할 라우트 이름 */
   routeNames: string[]
+  /** 보는 사람이 그 앱의 제작자일 때만 이 메뉴로 표시할 라우트 이름 */
+  ownerRouteNames?: string[]
+  /** 보는 사람이 그 앱의 제작자가 아닐 때만 이 메뉴로 표시할 라우트 이름 */
+  visitorRouteNames?: string[]
+  /** 관리자가 앱 관리 목록에서 들어왔을 때만 이 메뉴로 표시할 라우트 이름 */
+  adminRouteNames?: string[]
   roles: string[]
 }
 
@@ -51,13 +61,16 @@ const NAV_GROUPS: NavGroup[] = [
           'publish-request',
           'publish-request-status',
         ],
+        // 제작자는 자기 앱 상세를 대시보드에서 관리하는 화면으로 봅니다.
+        ownerRouteNames: ['app-detail'],
         roles: ALL_ROLES,
       },
       {
         label: '앱 스토어',
         to: '/apps',
         icon: StoreIcon,
-        routeNames: ['app-store', 'app-detail'],
+        routeNames: ['app-store'],
+        visitorRouteNames: ['app-detail'],
         roles: ALL_ROLES,
       },
     ],
@@ -85,10 +98,11 @@ const NAV_GROUPS: NavGroup[] = [
         roles: ALL_ROLES,
       },
       {
-        label: '사용자 · 역할',
-        to: '/admin/users',
-        icon: UsersRound,
-        routeNames: ['user-management'],
+        label: '앱 관리',
+        to: '/admin/apps',
+        icon: LayoutGridIcon,
+        routeNames: ['admin-apps'],
+        adminRouteNames: ['app-detail'],
         roles: ['ADMIN'],
       },
       {
@@ -114,16 +128,55 @@ const navigation = computed(() =>
     ),
   })).filter((group) => group.items.length > 0),
 )
+/** 앱 상세가 알려 주는 보는 사람의 자리. 앱 상세는 판정 전에 어느 메뉴도 표시하지 않아 잘못 표시했다가 바뀌지 않게 합니다. */
+const appViewer = ref<AppDetailViewer | null>(null)
+provide(APP_OWNER_VIEW_KEY, (viewer) => {
+  appViewer.value = viewer
+})
 const roleName = computed(() =>
   info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
 )
+// 헤더 알림 버튼. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 관리 헤더와 같음).
+// 알림 API가 실패하면 버튼을 숨기고, 숨긴 동안은 30초 갱신을 건너뛰어 화면을 옮길 때만 다시 확인합니다.
+const UNREAD_REFRESH_MS = 30_000
+const MAX_BADGE_COUNT = 99
+const { unreadCount, available, refreshUnreadCount } = useUnreadNotifications()
+const unreadBadge = computed(() => {
+  const count = unreadCount.value
+  if (!count) return null
+  return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count)
+})
+const bellLabel = computed(() =>
+  unreadCount.value ? `알림, 읽지 않은 알림 ${unreadCount.value}개` : '알림',
+)
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  void refreshUnreadCount()
+  refreshTimer = setInterval(() => {
+    if (available.value) void refreshUnreadCount()
+  }, UNREAD_REFRESH_MS)
+})
+onBeforeUnmount(() => clearInterval(refreshTimer))
+watch(
+  () => route.fullPath,
+  () => void refreshUnreadCount(),
+)
+
 async function logout() {
   await session.logout()
   if (!info.value) await router.replace('/login')
 }
 
 function isActive(item: NavItem): boolean {
-  return typeof route.name === 'string' && item.routeNames.includes(route.name)
+  if (typeof route.name !== 'string') return false
+  const viewerNames = appViewer.value
+    ? {
+        owner: item.ownerRouteNames,
+        visitor: item.visitorRouteNames,
+        admin: item.adminRouteNames,
+      }[appViewer.value]
+    : undefined
+  return item.routeNames.includes(route.name) || (viewerNames ?? []).includes(route.name)
 }
 </script>
 
@@ -135,18 +188,30 @@ function isActive(item: NavItem): boolean {
       class="border-gs-gradient sticky top-0 z-20 col-span-full flex h-14 items-center gap-4 bg-card px-3 md:h-[59px] md:pr-6 md:pl-5"
     >
       <RouterLink to="/" class="flex flex-none items-center gap-2.5 text-foreground">
-        <span
-          class="grid size-8 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground"
-          aria-hidden="true"
-        >
-          GS
-        </span>
+        <GscLogo class="size-8" />
         <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
         <span class="hidden border-l pl-2.5 text-xs text-muted-foreground md:inline">
           GS칼텍스 개발 플랫폼
         </span>
       </RouterLink>
       <div class="ml-auto flex min-w-0 items-center gap-3">
+        <RouterLink
+          v-if="available"
+          :to="{ name: 'notifications' }"
+          :aria-label="bellLabel"
+          :title="bellLabel"
+          :aria-current="route.name === 'notifications' ? 'page' : undefined"
+          class="relative grid size-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <BellIcon class="size-5" aria-hidden="true" />
+          <span
+            v-if="unreadBadge"
+            class="absolute top-0.5 right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-primary px-1 text-xs leading-none font-bold text-primary-foreground"
+            aria-hidden="true"
+          >
+            {{ unreadBadge }}
+          </span>
+        </RouterLink>
         <RouterLink
           to="/account"
           class="flex min-w-0 items-center gap-2 rounded-lg p-1 hover:bg-muted"
