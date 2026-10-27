@@ -195,6 +195,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `backup_key` | VARCHAR(500) | | | 중지 때 만든 백업의 S3 키(`STOPPED`만). 상세의 "최근 백업"은 마지막 `STOPPED`의 이 값입니다. |
 | `respond_until` | DATE | | | 응답 기한(`OWNER_NOTIFIED`만, KST 날짜) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 기록 일시(단계 진입 시각) |
+| `failed_step` | VARCHAR(50) | | | 실패 단계(`*_FAILED`만, API의 `failedStep` 값). 원인 설명은 `detail` |
 
 ### `app_health` (앱·환경별 헬스 상태)
 
