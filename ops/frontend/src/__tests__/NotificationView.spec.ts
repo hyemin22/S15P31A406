@@ -86,6 +86,22 @@ describe('NotificationView', () => {
     expect(router.currentRoute.value.path).toBe('/services/12')
   })
 
+  it('배포 포털 화면을 가리키는 알림은 읽음 처리만 하고 이동하지 않는다', async () => {
+    const unread = PAGE.items[0]
+    if (!unread) throw new Error('표본 알림이 없습니다')
+    vi.mocked(getNotifications).mockResolvedValue({
+      ...PAGE,
+      items: [{ ...unread, title: '「매출 대시보드」 공개 승인', url: '/apps/3' }],
+    })
+    const { wrapper, router } = await mountView()
+
+    await findButton(wrapper, '공개 승인')?.trigger('click')
+    await flushPromises()
+
+    expect(markNotificationRead).toHaveBeenCalledWith(2)
+    expect(router.currentRoute.value.path).toBe('/notifications')
+  })
+
   it('지금 화면을 가리키는 알림을 누르면 읽음 처리 후 목록을 다시 불러온다', async () => {
     const unread = PAGE.items[0]
     if (!unread) throw new Error('표본 알림이 없습니다')
