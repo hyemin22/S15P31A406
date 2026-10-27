@@ -31,7 +31,11 @@ defineProps<{
         </template>
         <span class="text-foreground">{{ title }}</span>
       </nav>
-      <h2 class="text-page-title font-bold tracking-[-0.3px]">{{ title }}</h2>
+      <div class="flex items-center gap-1">
+        <h2 class="text-page-title font-bold tracking-[-0.3px]">{{ title }}</h2>
+        <!-- 제목 바로 옆에 둘 작은 버튼(예: 즐겨찾기 별표) -->
+        <slot name="title-after" />
+      </div>
       <slot name="description" />
     </div>
     <slot name="actions" />

@@ -6,6 +6,8 @@ import { getProject, listProjects, type ProjectDetail } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { appFrameStatus, appFrameUrl, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
+import { useRecentApps } from '@/lib/recentApps'
+import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import AppInfoDialog, { type AppInfo } from '@/components/project/AppInfoDialog.vue'
@@ -14,6 +16,7 @@ import { pageTitle } from '@/router/title'
 const props = defineProps<{ projectId: number }>()
 const route = useRoute()
 const session = getSession()
+const { recordVisit, forgetVisit } = useRecentApps()
 const project = ref<ProjectDetail | null>(null)
 const source = ref<URL | null>(null)
 const frame = ref<HTMLIFrameElement>()
@@ -60,6 +63,8 @@ async function load() {
   error.value = ''
   denied.value = false
   loading.value = true
+  /** 앱 상태로 보아 이 주소로는 더 이상 열 수 없는지(일시적인 통신 오류와 구분) */
+  let unavailable = false
   try {
     if (!Number.isSafeInteger(props.projectId) || props.projectId <= 0)
       throw new Error('앱을 찾지 못했습니다.')
@@ -74,6 +79,7 @@ async function load() {
       (role) => role === 'ADMIN' || role === 'REVIEWER',
     )
     const owner = String(result.owner.memberId) === String(session.info.value?.memberId)
+    unavailable = true
     if (preview.value && !owner && !privileged) {
       denied.value = true
       throw new Error('확인용 앱은 담당자와 승인자·관리자만 볼 수 있어요.')
@@ -84,8 +90,10 @@ async function load() {
         : result.status !== 'OPERATING' || !result.deployImageName
     )
       throw new Error('지금은 접속할 수 없는 앱입니다. 배포 상태를 확인해 주세요.')
+    unavailable = false
     project.value = result
     source.value = appFrameUrl(result, preview.value ? 'preview' : 'live', window.location.origin)
+    remember(result)
     document.title = pageTitle(result.name + (preview.value ? ' (확인용)' : ''))
     frameLoading.value = true
     frameTimer = setTimeout(() => {
@@ -95,6 +103,8 @@ async function load() {
     }, 20_000)
   } catch (failure) {
     if (version !== generation) return
+    // 더 이상 열 수 없는 앱(없음 · 폐기 · 중지, 권한 없음)은 최근 방문에서 뺍니다. 일시적인 오류는 그대로 둡니다.
+    if (unavailable || (failure instanceof ApiError && failure.status === 404)) forget()
     error.value =
       failure instanceof ApiError || failure instanceof Error
         ? failure.message
@@ -102,6 +112,21 @@ async function load() {
   } finally {
     if (version === generation) loading.value = false
   }
+}
+
+/** 최근 방문 기록. 확인용과 운영 앱은 따로 기억합니다. */
+function remember(result: ProjectDetail) {
+  const memberId = session.info.value?.memberId
+  if (memberId)
+    recordVisit(memberId, {
+      projectId: result.projectId,
+      name: result.name,
+      environment: preview.value ? 'preview' : 'live',
+    })
+}
+function forget() {
+  const memberId = session.info.value?.memberId
+  if (memberId) forgetVisit(memberId, props.projectId, preview.value ? 'preview' : 'live')
 }
 
 /** iframe은 그대로 두고 앱 정보 창만 엽니다. */
@@ -158,6 +183,7 @@ function onMessage(event: MessageEvent) {
     error.value = '앱 로그인을 연결하지 못했어요. 새 탭에서 열어 확인하거나 다시 시도해 주세요.'
   } else {
     denied.value = status === 403
+    if (status === 403 || status === 404) forget()
     error.value =
       status === 403
         ? '이 앱에 접근할 권한이 없어요.'
@@ -187,6 +213,12 @@ watch(
     >
       <div class="flex min-w-0 items-center gap-2">
         <h2 class="truncate text-card-title font-semibold">{{ project?.name || '앱 열기' }}</h2>
+        <FavoriteToggle
+          v-if="project && !preview && project.status === 'OPERATING'"
+          :project-id="project.projectId"
+          :name="project.name"
+          :favorite="project.favorite"
+        />
         <Badge v-if="preview" class="shrink-0 bg-warning-soft text-warning-soft-foreground"
           >확인용</Badge
         >

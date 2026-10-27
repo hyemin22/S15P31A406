@@ -37,6 +37,7 @@ const PROJECT: ProjectDetail = {
   latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 

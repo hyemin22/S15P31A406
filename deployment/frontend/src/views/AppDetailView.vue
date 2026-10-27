@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
@@ -214,6 +215,15 @@ onMounted(load)
 <template>
   <template v-if="project">
     <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
+      <!-- 즐겨찾기는 운영 중인 앱만 더할 수 있고, 이미 즐겨찾기한 앱은 중지돼도 뺄 수 있게 둡니다. -->
+      <template v-if="project.status === 'OPERATING' || project.favorite" #title-after>
+        <FavoriteToggle
+          :project-id="project.projectId"
+          :name="project.name"
+          :favorite="project.favorite"
+          size="icon"
+        />
+      </template>
       <template #description>
         <div class="flex flex-wrap items-center gap-2">
           <AppStageBadge

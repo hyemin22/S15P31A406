@@ -38,6 +38,7 @@ const PROJECT: ProjectDetail = {
   latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 
@@ -95,7 +96,7 @@ async function mountProject(overrides: Partial<ProjectDetail>) {
 
 /** 제목 옆 버튼 묶음(PageHeader의 actions) */
 function headerActions(wrapper: Awaited<ReturnType<typeof mountView>>): HTMLElement {
-  return wrapper.find('h2').element.parentElement!.parentElement!.lastElementChild as HTMLElement
+  return wrapper.find('h2').element.closest('div.justify-between')!.lastElementChild as HTMLElement
 }
 
 function editButton(wrapper: Awaited<ReturnType<typeof mountView>>) {

@@ -6,6 +6,7 @@ import {
   BotIcon,
   ClipboardCheckIcon,
   DatabaseIcon,
+  EllipsisIcon,
   LayoutDashboardIcon,
   LayoutGridIcon,
   StoreIcon,
@@ -15,6 +16,12 @@ import {
 import { cn } from '@/lib/utils'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { roleLabels, type UserRole } from '@/api/roles'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
@@ -33,6 +40,8 @@ interface NavItem {
   visitorRouteNames?: string[]
   /** 관리자가 앱 관리 목록에서 들어왔을 때만 이 메뉴로 표시할 라우트 이름 */
   adminRouteNames?: string[]
+  /** md 미만(아이콘만 보이는 가로 메뉴)에서는 「더 보기」 서브 메뉴로 묶습니다. */
+  narrowMore?: boolean
   roles: string[]
 }
 
@@ -104,6 +113,7 @@ const NAV_GROUPS: NavGroup[] = [
         icon: LayoutGridIcon,
         routeNames: ['admin-apps'],
         adminRouteNames: ['app-detail'],
+        narrowMore: true,
         roles: ['ADMIN'],
       },
       {
@@ -111,6 +121,7 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/admin/data-sources',
         icon: DatabaseIcon,
         routeNames: ['data-source-admin'],
+        narrowMore: true,
         roles: ['ADMIN'],
       },
     ],
@@ -129,6 +140,11 @@ const navigation = computed(() =>
     ),
   })).filter((group) => group.items.length > 0),
 )
+// 메뉴가 가장 많은 관리자도 360px 폭에서 가로 스크롤이 생기지 않도록, 덜 쓰는 관리 메뉴는 md 미만에서 「더 보기」로 묶습니다.
+const narrowMoreItems = computed(() =>
+  navigation.value.flatMap((group) => group.items.filter((item) => item.narrowMore)),
+)
+const narrowMoreActive = computed(() => narrowMoreItems.value.some(isActive))
 /** 앱 상세가 알려 주는 보는 사람의 자리. 앱 상세는 판정 전에 어느 메뉴도 표시하지 않아 잘못 표시했다가 바뀌지 않게 합니다. */
 const appViewer = ref<AppDetailViewer | null>(null)
 provide(APP_OWNER_VIEW_KEY, (viewer) => {
@@ -237,7 +253,6 @@ function isActive(item: NavItem): boolean {
       class="flex gap-0.5 overflow-x-auto border-b bg-sidebar p-2 md:sticky md:top-[59px] md:h-[calc(100vh-59px)] md:flex-col md:self-start md:border-r md:border-b-0 md:px-3 md:pt-3 md:pb-4"
     >
       <template v-for="group in navigation" :key="group.label">
-        <AppNavigation v-if="group.label === '설정'" />
         <div
           v-if="group.label"
           class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
@@ -249,9 +264,11 @@ function isActive(item: NavItem): boolean {
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item) ? 'page' : undefined"
+          :title="item.label"
           :class="
             cn(
-              'relative flex h-11 flex-none items-center gap-2 rounded-lg px-3 font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted',
+              'relative flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted md:w-auto md:justify-start md:px-3',
+              item.narrowMore && 'hidden md:flex',
               isActive(item) &&
                 'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
             )
@@ -267,9 +284,49 @@ function isActive(item: NavItem): boolean {
             "
             aria-hidden="true"
           />
-          {{ item.label }}
+          <!-- 가로 메뉴(md 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
+               운영 관리(sm 기준)보다 메뉴가 많아 관리자는 글자를 다 보이려면 약 950px이 필요하므로 md를 기준으로 합니다. -->
+          <span class="sr-only md:not-sr-only">{{ item.label }}</span>
         </RouterLink>
       </template>
+      <DropdownMenu v-if="narrowMoreItems.length">
+        <DropdownMenuTrigger
+          title="더 보기"
+          :class="
+            cn(
+              'flex h-11 w-11 flex-none items-center justify-center rounded-lg text-sidebar-foreground hover:bg-muted data-[state=open]:bg-muted md:hidden',
+              narrowMoreActive &&
+                'bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent',
+            )
+          "
+        >
+          <EllipsisIcon
+            :class="
+              cn(
+                'size-5',
+                narrowMoreActive ? 'text-sidebar-accent-foreground' : 'text-muted-foreground',
+              )
+            "
+            aria-hidden="true"
+          />
+          <span class="sr-only">더 보기</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="w-56 max-w-[calc(100vw-1rem)]" aria-label="더 보기">
+          <DropdownMenuItem
+            v-for="item in narrowMoreItems"
+            :key="item.to"
+            as-child
+            class="min-h-10 text-body"
+          >
+            <RouterLink :to="item.to" :aria-current="isActive(item) ? 'page' : undefined">
+              <component :is="item.icon" aria-hidden="true" />
+              {{ item.label }}
+            </RouterLink>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <!-- 즐겨찾기 · 최근 방문은 모든 메뉴 뒤에 둡니다. -->
+      <AppNavigation />
     </nav>
 
     <main

@@ -28,6 +28,7 @@ const APP: ProjectSummary = {
   updatedAt: '2026-10-01T10:00:00+09:00',
   lastPublishedAt: '2026-10-20T15:30:00+09:00',
   thumbnailUrl: null,
+  favorite: false,
 }
 
 function pageResponse(data: ProjectSummary[], totalCount = data.length, page = 1): Response {

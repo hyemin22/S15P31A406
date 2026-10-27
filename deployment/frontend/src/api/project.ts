@@ -64,6 +64,8 @@ export interface ProjectDetail {
   latestReview: LatestReview | null
   /** PROJ-12 썸네일 이미지 주소. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 주소가 바뀝니다. */
   thumbnailUrl: string | null
+  /** 로그인한 사람이 즐겨찾기(FAV-02)한 앱이면 true. 앱 상세 · 앱 보기의 별표가 처음 상태로 씁니다. */
+  favorite: boolean
   /** 썸네일 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지. 확인용 배포(developImageName)가 없어도 찍을 수 없습니다. */
   thumbnailCaptureEnabled: boolean
 }
@@ -100,6 +102,8 @@ export interface ProjectSummary {
   lastPublishedAt: string | null
   /** PROJ-12 썸네일 이미지 주소. 없으면 null입니다. */
   thumbnailUrl: string | null
+  /** 로그인한 사람이 즐겨찾기(FAV-02)한 앱이면 true. 앱 스토어 카드의 별표가 처음 상태로 씁니다. */
+  favorite: boolean
 }
 
 export type ProjectSort = 'NAME' | 'LATEST'

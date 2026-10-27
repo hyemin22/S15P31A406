@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id` 반영). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite` 반영. 아래 그림에는 아직 `app_favorite`가 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -21,6 +21,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | --- | --- |
 | 회원 | `member`, `notification` |
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
+| 즐겨찾기(배포 플랫폼) | `app_favorite` ([`app_favorite`](#app_favorite-앱-즐겨찾기)) |
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection` ([AI 도구 연결 테이블](#ai-도구-연결-테이블)) |
@@ -171,6 +172,19 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `data_source_id` | BIGINT | ✔ | | 데이터 소스 ID (PK, FK → `data_source`) |
 | `granted_at` | TIMESTAMPTZ | | | 운영 데이터 접근 권한 부여일시. 프로젝트 등록 때는 비어 있고, 공개 배포 승인으로 권한을 받으면 기록합니다. 승인하면 앱의 행을 승인된 요청의 데이터 소스와 같게 맞추고(요청에 없는 행은 삭제), 이미 받은 일시는 그대로 둡니다. 승인자는 요청된 데이터 소스를 전부 승인하거나 보완 요청하며, 일부만 승인하지 않습니다. |
 
+### `app_favorite` (앱 즐겨찾기)
+
+배포 포털 사이드바 「즐겨찾기」와 앱 스토어 · 앱 상세 · 앱 보기의 별표가 씁니다(S15P31A406-294, [0005](db-changes/0005-2026-10-27-app-favorite.md)). (회원, 앱)마다 한 행이고, 배포 플랫폼만 읽고 씁니다. 사이드바 「최근 방문」은 브라우저에만 두어 테이블이 없습니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `member_id` | BIGINT | ✔ | | 즐겨찾기한 회원 ID (PK, FK → `member`, 회원 행을 지우면 함께 지움) |
+| `app_id` | BIGINT | ✔ | | 앱 ID (PK, FK → `app`, 앱 행을 지우면 함께 지움) |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 즐겨찾기한 일시. 다시 추가해도 바꾸지 않습니다. |
+
+- 추가는 `INSERT … ON CONFLICT DO NOTHING`, 해제는 `DELETE`라 여러 번 불러도 결과가 같습니다.
+- 앱은 보통 행을 지우지 않고 상태만 바꾸므로, 운영 중(`OPERATING`)이 아닌 앱의 즐겨찾기는 지우지 않고 API가 목록에서 숨깁니다. 정렬에 쓰는 조회수는 [`app_daily_access`](#app_daily_access-앱-일별-접속-기록)의 운영(`PROD`) 최근 30일 행 수입니다.
+
 ### `publish_request` (공개 요청 심사)
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
@@ -278,7 +292,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 - **접속의 기준**: 인증 서버가 허용한 문서 요청(`GET` + `Sec-Fetch-Mode=navigate` + `Sec-Fetch-Dest=document`)입니다. 계측 토큰 요청(헬스체크·지표 수집), 거절한 요청, API·정적 파일 요청은 넣지 않습니다. 앱 응답 결과(500 등)와 SPA 안의 화면 이동은 따지지 않습니다.
 - **쓰기**: 인증 서버가 Redis로 (앱, 환경, 회원, KST 날짜)마다 5분에 한 번만 `INSERT … ON CONFLICT (app_id, env, access_date, member_id) DO UPDATE SET last_accessed_at = GREATEST(app_daily_access.last_accessed_at, EXCLUDED.last_accessed_at)`로 씁니다. 기록이 실패해도 인증은 막지 않습니다.
-- **읽기**: 운영 관리만 조회합니다. 관리자·승인자의 접속은 조회할 때 `member.role`로 뺍니다. 화면에는 사용자 수만 보여 줍니다.
+- **읽기**: 운영 관리가 활용도·비활성 판정에 조회합니다. 관리자·승인자의 접속은 조회할 때 `member.role`로 뺍니다. 화면에는 사용자 수만 보여 줍니다. 배포 플랫폼은 즐겨찾기 목록(FAV-01)의 정렬에 앱마다 운영(`PROD`) 최근 30일 행 수(조회수)만 셉니다(S15P31A406-294). 회원별 기록은 내보내지 않습니다.
 - **보관**: 100일이 지난 행(`access_date`가 KST 오늘보다 100일 넘게 이전)은 운영 관리 정리 배치(매일 00:30)가 지웁니다. 활용도 조회는 최대 90일입니다.
 
 요청 시각 캡처·비동기 작업 제한·실패 후 재시도·배포 순서는 [인증 서버 구현 계약](../../../auth/README.md#앱-일별-접속-기록-189번-후속-구현)을 따릅니다.
@@ -297,6 +311,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | INDEX | `ix_app_template_id` | `app(template_id)` |
 | INDEX | `ix_app_daily_access_access_date` | `app_daily_access(access_date)`. 기간 조회와 오래된 행 삭제 |
 | INDEX | `ix_app_data_source_data_source_id` | `app_data_source(data_source_id)` |
+| INDEX | `ix_app_favorite_app_id` | `app_favorite(app_id)`. 앱 행을 지울 때 연쇄 삭제 |
 | INDEX | `ix_notification_recipient_id` | `notification(recipient_id)` |
 | INDEX | `ix_publish_request_app_id` | `publish_request(app_id)` |
 | INDEX | `ix_publish_request_requester_id` | `publish_request(requester_id)` |
@@ -307,6 +322,8 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | FK | `fk_app_template` | `app.template_id` → `template.template_id` |
 | FK | `fk_app_daily_access_app` | `app_daily_access.app_id` → `app.app_id` |
 | FK | `fk_app_daily_access_member` | `app_daily_access.member_id` → `member.member_id` |
+| FK | `fk_app_favorite_app` | `app_favorite.app_id` → `app.app_id`, `ON DELETE CASCADE` |
+| FK | `fk_app_favorite_member` | `app_favorite.member_id` → `member.member_id`, `ON DELETE CASCADE` |
 | FK | `fk_app_ds_app` | `app_data_source.app_id` → `app.app_id` |
 | FK | `fk_app_ds_ds` | `app_data_source.data_source_id` → `data_source.data_source_id` |
 | FK | `fk_noti_recipient` | `notification.recipient_id` → `member.member_id` |
