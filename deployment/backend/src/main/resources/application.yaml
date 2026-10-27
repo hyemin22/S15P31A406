@@ -32,12 +32,20 @@ spring:
       # 마이그레이션 도구를 쓰지 않으므로 스키마는 공통 원본(common/db/schema.sql)과 버전 문서(docs/wiki/02-architecture/db-changes)로 수동 관리합니다.
       # Hibernate는 테이블을 만들지 않고, 엔티티와 테이블이 맞는지만 검사합니다.
       ddl-auto: validate
+  servlet:
+    multipart:
+      # 파일을 받는 API는 앱 썸네일 올리기(PROJ-13)뿐입니다. 한 장 2MB(ThumbnailService.MAX_BYTES)까지 받습니다.
+      max-file-size: 2MB
+      max-request-size: 3MB
   jackson:
     # API 일시는 한국 시간대 오프셋(+09:00)으로 응답합니다.
     time-zone: Asia/Seoul
 
 server:
   port: 8080
+  tomcat:
+    # 업로드 한도(3MB)를 넘은 요청도 본문을 끝까지 읽고 ERR-PROJ-10(413)으로 답하게 합니다. 이보다 큰 본문은 응답 없이 연결을 끊습니다.
+    max-swallow-size: 8MB
 
 gscode:
   internal-api:
@@ -96,6 +104,7 @@ gscode:
     secret-key: ${STATIC_FILES_SECRET_KEY:}
   rules:
     # 규칙은 익명 읽기가 가능한 정적 앱 버킷과 분리합니다. 로컬은 SeaweedFS, 운영은 S3입니다.
+    # 앱 썸네일(PROJ-12~14)도 같은 버킷의 thumbnails/ 아래에 둡니다. 비우면 썸네일을 올릴 수 없고 모든 앱이 기본 그림입니다.
     bucket: ${RULES_BUCKET:}
     endpoint: ${RULES_ENDPOINT:}
     region: ${AWS_REGION:ap-northeast-2}

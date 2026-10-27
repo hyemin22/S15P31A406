@@ -43,6 +43,7 @@ const PROJECT: ProjectDetail = {
   developImageName: null,
   pendingPublishRequest: null,
   latestReview: null,
+  thumbnailUrl: null,
 }
 
 function jsonResponse(status: number, body: unknown): Response {

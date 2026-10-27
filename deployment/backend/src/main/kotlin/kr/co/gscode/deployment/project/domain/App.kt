@@ -73,6 +73,10 @@ class App(
     @Column(name = "expires_at")
     var expiresAt: OffsetDateTime? = null
 
+    /** 썸네일 이미지의 객체 키입니다([kr.co.gscode.deployment.thumbnail.ThumbnailKey]). 없으면 화면이 기본 그림을 보여 줍니다. */
+    @Column(name = "thumbnail_key")
+    var thumbnailKey: String? = null
+
     /** DB 기본값으로 정해지고, 저장한 뒤 다시 읽어 옵니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)

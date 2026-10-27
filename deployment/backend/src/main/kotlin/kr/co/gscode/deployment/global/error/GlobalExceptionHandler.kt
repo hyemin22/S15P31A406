@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
+import org.springframework.web.multipart.support.MissingServletRequestPartException
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import java.util.UUID
@@ -47,6 +49,14 @@ class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException::class)
     fun handleTypeMismatch(e: MethodArgumentTypeMismatchException): ResponseEntity<ErrorResponse> =
         respondInvalid(listOf(ErrorResponse.FieldError(e.name, INVALID_VALUE)))
+
+    @ExceptionHandler(MissingServletRequestPartException::class)
+    fun handleMissingPart(e: MissingServletRequestPartException): ResponseEntity<ErrorResponse> =
+        respondInvalid(listOf(ErrorResponse.FieldError(e.requestPartName, REQUIRED_VALUE)))
+
+    /** 올린 파일이 업로드 한도(spring.servlet.multipart)를 넘었습니다. 파일을 받는 API는 썸네일(PROJ-13)뿐입니다. */
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun handleTooLarge(e: MaxUploadSizeExceededException): ResponseEntity<ErrorResponse> = respond(ErrorCode.THUMBNAIL_TOO_LARGE)
 
     /** 본문이 JSON이 아니거나, 필수 필드가 없거나, 열거형에 없는 값이 들어온 경우입니다. */
     @ExceptionHandler(HttpMessageNotReadableException::class, HttpMediaTypeNotSupportedException::class)

@@ -27,6 +27,7 @@ const APP: ProjectSummary = {
   createdAt: '2026-10-01T10:00:00+09:00',
   updatedAt: '2026-10-01T10:00:00+09:00',
   lastPublishedAt: '2026-10-20T15:30:00+09:00',
+  thumbnailUrl: null,
 }
 
 function pageResponse(data: ProjectSummary[], totalCount = data.length, page = 1): Response {
@@ -53,6 +54,37 @@ afterEach(() => {
 })
 
 describe('AppStoreView', () => {
+  it('카드와 「상세」 창 위쪽에 썸네일을, 없으면 기본 그림을 보여 준다', async () => {
+    URL.createObjectURL = () => 'blob:thumb'
+    const withThumbnail = {
+      ...APP,
+      thumbnailUrl: '/api/v1/projects/3/thumbnail?v=manual-1',
+    }
+    const other = { ...APP, projectId: 4, name: '재고 현황' }
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).includes('/thumbnail')
+        ? new Response(new Blob([new Uint8Array([1])], { type: 'image/png' }), { status: 200 })
+        : pageResponse([withThumbnail, other]),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    const cards = wrapper.findAll('ul > li article')
+    expect(cards[0]!.find('[data-testid=app-thumbnail] img').attributes('src')).toBe('blob:thumb')
+    expect(cards[1]!.find('[data-testid=app-thumbnail-placeholder]').exists()).toBe(true)
+    expect(calledUrls(fetchMock)).toContain('/api/v1/projects/3/thumbnail?v=manual-1')
+
+    await cards[0]!
+      .findAll('button')
+      .find((b) => b.text().startsWith('상세'))!
+      .trigger('click')
+    await flushPromises()
+    expect(
+      document.body
+        .querySelector('[role="dialog"] [data-testid=app-thumbnail] img')
+        ?.getAttribute('src'),
+    ).toBe('blob:thumb')
+  })
+
   it('운영 중인 앱을 이름순으로 불러와 제작자 없이 카드로 보여 준다', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => pageResponse([APP]))
     const wrapper = await mountView(fetchMock)

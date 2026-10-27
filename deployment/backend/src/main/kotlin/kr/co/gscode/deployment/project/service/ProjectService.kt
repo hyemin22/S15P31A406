@@ -32,6 +32,7 @@ import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.template.repository.TemplateRepository
+import kr.co.gscode.deployment.thumbnail.ThumbnailService
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
@@ -54,6 +55,7 @@ class ProjectService(
     private val gitLab: GitLabProperties,
     private val addresses: ServiceAddressProperties,
     private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
+    private val thumbnailService: ThumbnailService,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -282,6 +284,7 @@ class ProjectService(
 
     /**
      * PROJ-09 프로젝트 삭제. 담당 현업자와 관리자가 앱을 폐기(DISPOSED)합니다. 실행 자원(개발·운영 pod, 정적 앱 파일)과 GitLab 저장소를 먼저 지우고,
+     * 썸네일은 커밋한 뒤 지웁니다([ThumbnailService.discard]).
      * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
      * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
      * 승인 대기 중인 공개 요청이 있으면 승인과 엇갈리지 않도록 ERR-PROJ-07(409)로 거절합니다. 요청자가 먼저 취소합니다.
@@ -297,6 +300,7 @@ class ProjectService(
         }
         appResourceService.removeResources(app)
         app.repoUrl?.let(gitLabClient::deleteProject)
+        thumbnailService.discard(app)
         app.dispose()
         accessCache.appsChanged()
     }
@@ -307,7 +311,7 @@ class ProjectService(
      *
      * 1. 이전 앱을 폐기해 이름·도메인을 비운 뒤 새 이름·도메인이 겹치는지 확인합니다(이전 앱의 이름·도메인은 그대로 다시 쓸 수 있음).
      * 2. 새 앱을 만들고 같은 저장소를 연결합니다. 저장소 주소는 바꾸지 않고, 저장소 이름만 새 도메인으로 바꿉니다.
-     * 3. 이전 앱의 실행 자원(개발·운영 pod, 정적 앱 파일)을 지웁니다. 공개된 앱이었다면 새 앱을 다시 공개할 때까지 서비스가 닫힙니다.
+     * 3. 이전 앱의 실행 자원(개발·운영 pod, 정적 앱 파일)과 썸네일을 지웁니다. 공개된 앱이었다면 새 앱을 다시 공개할 때까지 서비스가 닫힙니다.
      *
      * 중간에 실패하면 ERR-COMMON-07(502)과 함께 DB를 되돌리므로 다시 요청하면 됩니다. 사용 데이터는 새 앱의 공개 요청에서 다시 고릅니다.
      */
@@ -326,6 +330,8 @@ class ProjectService(
             templateRepository.findByIdOrNull(checkNotNull(request.templateId))?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.TEMPLATE_NOT_FOUND)
 
+        // 썸네일은 앱 ID에 묶여 있어 옮기지 않습니다. 새 앱은 확인용 배포 뒤 자동 촬영되거나 다시 올립니다.
+        thumbnailService.discard(source)
         source.dispose()
         appRepository.flush()
         val name = checkNotNull(request.name).trim()
