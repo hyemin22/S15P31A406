@@ -42,6 +42,12 @@ data class ProjectDetailResponse(
     val updatedAt: OffsetDateTime,
     @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 v 값이 바뀝니다.")
     val thumbnailUrl: String? = null,
+    @field:Schema(
+        description =
+            "썸네일 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지입니다. false면 「자동으로 찍기」를 막습니다. " +
+                "확인용 배포가 없을 때(developImageName이 null)도 찍을 수 없습니다.",
+    )
+    val thumbnailCaptureEnabled: Boolean = false,
 ) {
     data class Owner(
         val memberId: Long,
@@ -86,6 +92,7 @@ data class ProjectDetailResponse(
             latestReview: PublishRequest?,
             addresses: ServiceAddressProperties,
             gitLab: GitLabProperties,
+            thumbnailCaptureEnabled: Boolean = false,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -118,6 +125,7 @@ data class ProjectDetailResponse(
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
+            thumbnailCaptureEnabled = thumbnailCaptureEnabled,
         )
     }
 }
