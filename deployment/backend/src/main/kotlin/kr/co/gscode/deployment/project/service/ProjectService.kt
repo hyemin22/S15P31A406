@@ -33,6 +33,7 @@ import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.template.repository.TemplateRepository
+import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureProperties
 import kr.co.gscode.deployment.thumbnail.ThumbnailService
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
@@ -58,6 +59,7 @@ class ProjectService(
     private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
     private val thumbnailService: ThumbnailService,
     private val favoriteRepository: AppFavoriteRepository,
+    private val thumbnailCapture: ThumbnailCaptureProperties,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -410,6 +412,7 @@ class ProjectService(
         addresses,
         gitLab,
         favorite = app.id?.let { it in favoriteRepository.findFavoriteAppIds(memberId, listOf(it)) } == true,
+        thumbnailCaptureEnabled = thumbnailCapture.isEnabled,
     )
 
     private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)

@@ -46,6 +46,7 @@ const PROJECT: ProjectDetail = {
   latestReview: null,
   thumbnailUrl: null,
   favorite: false,
+  thumbnailCaptureEnabled: false,
 }
 
 /** 고를 수 있는 데이터 소스 전부(DS-01). 3은 앱에 등록하지 않았고 쓰기 권한이 있습니다. */

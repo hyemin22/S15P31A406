@@ -6,20 +6,11 @@ import { appViewRoute } from '@/lib/appFrame'
 import type { AppCategory, ProjectSort, ProjectSummary } from '@/api/project'
 import { APP_CATEGORY_LABELS, listProjects } from '@/api/project'
 import { ApiError } from '@/api/http'
-import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/common/PageHeader.vue'
+import AppInfoDialog from '@/components/project/AppInfoDialog.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 
@@ -216,32 +207,5 @@ onMounted(() => load())
     </div>
   </template>
 
-  <Dialog v-model:open="detailOpen">
-    <DialogContent v-if="detailApp" class="max-h-[85dvh] overflow-y-auto text-body sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle class="text-card-title font-bold">{{ detailApp.name }}</DialogTitle>
-        <DialogDescription class="text-caption">
-          {{ APP_CATEGORY_LABELS[detailApp.category] }}
-        </DialogDescription>
-      </DialogHeader>
-      <AppThumbnail :url="detailApp.thumbnailUrl" :name="detailApp.name" />
-      <dl class="grid grid-cols-[136px_minmax(0,1fr)] gap-y-2 text-caption">
-        <dt class="text-muted-foreground">설명</dt>
-        <dd class="break-all whitespace-pre-line">
-          {{ detailApp.description || '설명이 없습니다.' }}
-        </dd>
-        <dt class="text-muted-foreground">제작자</dt>
-        <dd>{{ detailApp.owner.name }}</dd>
-        <dt class="text-muted-foreground">마지막 업데이트 일자</dt>
-        <dd>
-          {{ detailApp.lastPublishedAt ? formatDate(detailApp.lastPublishedAt) : '기록 없음' }}
-        </dd>
-      </dl>
-      <DialogFooter>
-        <DialogClose as-child>
-          <Button variant="outline">닫기</Button>
-        </DialogClose>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+  <AppInfoDialog v-model:open="detailOpen" :app="detailApp" />
 </template>

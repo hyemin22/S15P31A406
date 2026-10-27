@@ -38,6 +38,7 @@ const PROJECT: ProjectDetail = {
   latestReview: null,
   thumbnailUrl: null,
   favorite: false,
+  thumbnailCaptureEnabled: false,
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -352,6 +353,29 @@ describe('AppDetailView', () => {
     expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
     expect(wrapper.text()).not.toContain('화면을 플랫폼에서 확인하기')
     expect(wrapper.text()).not.toContain('비공개 전환하기')
+  })
+
+  it('제목 옆 주 버튼과 내 앱 관리 버튼은 같은 일에 같은 아이콘을 글자 앞에 둔다', async () => {
+    const wrapper = await mountProject({ status: 'DEVELOPING', deployImageName: null })
+    const iconOf = (element: Element | null | undefined) => {
+      const icon = element?.firstElementChild
+      expect(icon?.tagName.toLowerCase()).toBe('svg')
+      expect(icon?.getAttribute('aria-hidden')).toBe('true')
+      return icon?.getAttribute('class')
+    }
+
+    const [header, manage] = wrapper
+      .findAll('a[href="/projects/3/publish"]')
+      .map((link) => iconOf(link.element))
+    expect(header).toContain('lucide-send')
+    expect(manage).toBe(header)
+    for (const [selector, icon] of [
+      ['a[href="/projects/3/repository"]', 'lucide-sparkles'],
+      ['a[href="/projects/3/repository?client=claude"]', 'lucide-sparkles'],
+      ['a[href="/projects/3/dev-deploy"]', 'lucide-rocket'],
+    ] as const) {
+      expect(iconOf(wrapper.find(selector).element)).toContain(icon)
+    }
   })
 
   it('공개된 앱의 내 앱 관리에서도 확인용 배포 버튼을 다시 배포로 부른다', async () => {

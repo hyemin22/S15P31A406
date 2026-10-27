@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ExternalLinkIcon, RefreshCwIcon } from '@lucide/vue'
-import { getProject, type ProjectDetail } from '@/api/project'
+import { getProject, listProjects, type ProjectDetail } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { appFrameStatus, appFrameUrl, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
@@ -10,6 +10,7 @@ import { useRecentApps } from '@/lib/recentApps'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import AppInfoDialog, { type AppInfo } from '@/components/project/AppInfoDialog.vue'
 import { pageTitle } from '@/router/title'
 
 const props = defineProps<{ projectId: number }>()
@@ -24,7 +25,12 @@ const frameLoading = ref(false)
 const error = ref('')
 const denied = ref(false)
 const revision = ref(0)
+const infoOpen = ref(false)
+/** 운영 앱의 마지막 업데이트 일자. PROJ-02에는 없어서 「앱 정보」를 처음 열 때 PROJ-01에서 찾습니다. */
+const lastPublishedAt = ref<string | null>()
 let generation = 0
+/** 마지막 업데이트 일자를 이미 찾은(찾는 중인) 조회 차례 */
+let infoGeneration = 0
 let frameTimer: ReturnType<typeof setTimeout> | undefined
 
 function stopFrameTimer() {
@@ -36,6 +42,12 @@ function onFrameLoad() {
   frameLoading.value = false
 }
 const preview = computed(() => route.query.environment === 'preview')
+// 확인용 앱은 앱 스토어에 공개된 버전이 아니라서 마지막 업데이트 일자를 빼고 보여 줍니다.
+const appInfo = computed<AppInfo | null>(() =>
+  project.value
+    ? { ...project.value, lastPublishedAt: preview.value ? undefined : lastPublishedAt.value }
+    : null,
+)
 const attemptKey = computed(
   () => `gscode:app-login:${props.projectId}:${preview.value ? 'preview' : 'live'}`,
 )
@@ -46,6 +58,8 @@ async function load() {
   frameLoading.value = false
   project.value = null
   source.value = null
+  infoOpen.value = false
+  lastPublishedAt.value = undefined
   error.value = ''
   denied.value = false
   loading.value = true
@@ -113,6 +127,24 @@ function remember(result: ProjectDetail) {
 function forget() {
   const memberId = session.info.value?.memberId
   if (memberId) forgetVisit(memberId, props.projectId, preview.value ? 'preview' : 'live')
+}
+
+/** iframe은 그대로 두고 앱 정보 창만 엽니다. */
+async function openInfo() {
+  infoOpen.value = true
+  if (preview.value || !project.value || infoGeneration === generation) return
+  const version = (infoGeneration = generation)
+  const { projectId, domain } = project.value
+  try {
+    // 도메인은 앱마다 하나뿐이라 도메인으로 찾으면 결과가 몇 개 되지 않습니다.
+    const result = await listProjects({ keyword: domain, status: ['OPERATING'], size: 50 })
+    if (version !== generation) return
+    const found = result.data.find((app) => app.projectId === projectId)
+    if (found) lastPublishedAt.value = found.lastPublishedAt
+  } catch {
+    // 일자 줄만 빼고 나머지 정보는 보여 줍니다. 다음에 열 때 다시 찾습니다.
+    if (version === generation) infoGeneration = 0
+  }
 }
 
 function retry() {
@@ -192,9 +224,7 @@ watch(
         >
       </div>
       <div class="flex items-center gap-1">
-        <Button v-if="project" variant="ghost" size="sm" as-child
-          ><RouterLink :to="`/apps/${projectId}`">앱 정보</RouterLink></Button
-        >
+        <Button v-if="project" variant="ghost" size="sm" @click="openInfo">앱 정보</Button>
         <Button v-if="source && !denied" variant="ghost" size="sm" as-child>
           <a :href="source.href" target="_blank" rel="noopener noreferrer"
             ><ExternalLinkIcon aria-hidden="true" />새 탭에서 열기</a
@@ -235,5 +265,6 @@ watch(
         @load="onFrameLoad"
       />
     </template>
+    <AppInfoDialog v-model:open="infoOpen" :app="appInfo" />
   </section>
 </template>

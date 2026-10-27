@@ -37,6 +37,7 @@ const PROJECT: ProjectDetail = {
   latestReview: null,
   thumbnailUrl: null,
   favorite: false,
+  thumbnailCaptureEnabled: false,
 }
 
 const UNDER_REVIEW: ProjectDetail = {

@@ -44,6 +44,12 @@ data class ProjectDetailResponse(
     val thumbnailUrl: String? = null,
     @field:Schema(description = "요청한 사람이 이 앱을 즐겨찾기(FAV-02)했으면 true입니다.")
     val favorite: Boolean = false,
+    @field:Schema(
+        description =
+            "썸네일 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지입니다. false면 「자동으로 찍기」를 막습니다. " +
+                "확인용 배포가 없을 때(developImageName이 null)도 찍을 수 없습니다.",
+    )
+    val thumbnailCaptureEnabled: Boolean = false,
 ) {
     data class Owner(
         val memberId: Long,
@@ -89,6 +95,7 @@ data class ProjectDetailResponse(
             addresses: ServiceAddressProperties,
             gitLab: GitLabProperties,
             favorite: Boolean,
+            thumbnailCaptureEnabled: Boolean = false,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -122,6 +129,7 @@ data class ProjectDetailResponse(
             updatedAt = checkNotNull(app.updatedAt),
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
             favorite = favorite,
+            thumbnailCaptureEnabled = thumbnailCaptureEnabled,
         )
     }
 }

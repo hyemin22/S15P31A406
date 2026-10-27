@@ -66,6 +66,7 @@ const PREVIEW: ProjectDetail = {
   latestReview: null,
   thumbnailUrl: null,
   favorite: false,
+  thumbnailCaptureEnabled: false,
 }
 const LIVE: ProjectDetail = {
   ...PREVIEW,
@@ -218,6 +219,63 @@ describe('포털 안의 앱 보기', () => {
     const recent = wrapper.get('section[aria-labelledby="nav-recent-title"]')
     expect(recent.findAll('a').map((link) => link.text())).toEqual(['운영 앱', '매출 비교확인용'])
     expect(wrapper.get('header a').text()).toContain('GSCode')
+  })
+
+  it('「앱 정보」는 화면을 떠나지 않고 창으로 열며 닫아도 앱 화면을 그대로 둔다', async () => {
+    vi.mocked(listProjects).mockResolvedValue({
+      data: [
+        {
+          ...LIVE,
+          description: '지역별 판매량을 봅니다.',
+          createdAt: '',
+          updatedAt: '',
+          lastPublishedAt: '2026-10-20T15:30:00+09:00',
+        },
+      ],
+      page: 1,
+      totalCount: 1,
+    })
+    const { wrapper, router } = await open('/apps/10/view?environment=live')
+    const frame = wrapper.get('iframe').element
+    const button = wrapper.findAll('header button').find((b) => b.text() === '앱 정보')!
+    expect(button.element.tagName).toBe('BUTTON')
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/apps/10/view?environment=live')
+    expect(listProjects).toHaveBeenCalledWith(
+      expect.objectContaining({ keyword: 'live', status: ['OPERATING'] }),
+    )
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.querySelector('h2')!.textContent).toBe('운영 앱')
+    expect(dialog.textContent).toContain('대시보드')
+    expect(dialog.textContent).toContain('제작자')
+    expect(dialog.textContent).toContain('2026.10.20')
+    expect(dialog.querySelector('[data-testid=app-thumbnail]')).not.toBeNull()
+
+    const close = [...dialog.querySelectorAll('button')].find((b) => b.textContent === '닫기')!
+    close.click()
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(wrapper.get('iframe').element).toBe(frame)
+    expect(router.currentRoute.value.fullPath).toBe('/apps/10/view?environment=live')
+  })
+
+  it('확인용 앱의 「앱 정보」는 공개 기록인 마지막 업데이트 일자를 빼고 보여 준다', async () => {
+    const { wrapper } = await open()
+    vi.mocked(listProjects).mockClear()
+    await wrapper
+      .findAll('header button')
+      .find((b) => b.text() === '앱 정보')!
+      .trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.querySelector('h2')!.textContent).toBe('매출 비교')
+    expect(dialog.textContent).toContain('설명이 없습니다.')
+    expect(dialog.textContent).not.toContain('마지막 업데이트 일자')
+    expect(listProjects).not.toHaveBeenCalled()
+    expect(wrapper.find('iframe').exists()).toBe(true)
   })
 
   it('다른 제작자의 확인용 주소나 미배포 운영 주소는 iframe을 만들지 않는다', async () => {
