@@ -1,6 +1,17 @@
-import { afterEach, describe, expect, it } from 'vitest'
+// 확인용 배포 취소 · 빌드 로그 API를 부르는 테스트는 인증된 사용자 상태에서 검증합니다.
+vi.mock('@/auth/runtime', () => ({
+  getSession: () => ({
+    ensure: async () => {},
+    getAccessToken: () => 'test-access-token',
+    invalidate: vi.fn<() => void>(),
+    info: { value: { memberId: '11', roles: ['DEVELOPER'] } },
+  }),
+}))
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
+import type { DevDeployStatus } from '../api/deployment'
 import type { ProjectDetail } from '../api/project'
 import router from '../router'
 import AppProgressDiagram from '../components/project/AppProgressDiagram.vue'
@@ -25,8 +36,10 @@ const PROJECT: ProjectDetail = {
   deployImageName: null,
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 
@@ -43,8 +56,42 @@ let mounted: VueWrapper | undefined
 afterEach(() => {
   mounted?.unmount()
   mounted = undefined
+  vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
+
+const DEPLOYMENT_ID = '3-5f0c2a7e4b1d4a8e9a570d7f3c2b9e11'
+
+function deployment(status: DevDeployStatus): ProjectDetail['latestDevDeployment'] {
+  return { deploymentId: DEPLOYMENT_ID, status }
+}
+
+function jsonResponse(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+/** 확인용 배포 칸에서 [label]을 담은 버튼 */
+function devButton(wrapper: ReturnType<typeof render>, label: string) {
+  return step(wrapper, '확인용 배포')
+    .findAll('button')
+    .find((button) => button.text().includes(label))
+}
+
+/** 확인 창의 「배포 취소」를 누릅니다. */
+async function confirmCancel(wrapper: ReturnType<typeof render>) {
+  await devButton(wrapper, '취소')!.trigger('click')
+  await flushPromises()
+  const dialog = new DOMWrapper(document.body).get('[role="alertdialog"]')
+  await dialog
+    .findAll('button')
+    .find((button) => button.text() === '배포 취소')!
+    .trigger('click')
+  await flushPromises()
+  return dialog
+}
 
 function render(overrides: Partial<ProjectDetail>, showPrivate = true) {
   const wrapper = mount(AppProgressDiagram, {
@@ -336,5 +383,128 @@ describe('AppProgressDiagram', () => {
 
     expect(wrapper.find('ol').classes()).not.toContain('opacity-40')
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+  describe('최근 확인용 배포 상태', () => {
+    it('빌드 중이면 돌아가는 아이콘과 「빌드 중」을 보여 주고 그 칸이 지금 단계다', () => {
+      const wrapper = render({ latestDevDeployment: deployment('BUILDING') })
+
+      expect(states(wrapper)).toEqual(['done', 'running', 'todo', 'todo'])
+      const devStep = step(wrapper, '확인용 배포')
+      expect(devStep.find('[role="status"]').text()).toBe('빌드 중')
+      expect(devStep.find('.animate-spin').exists()).toBe(true)
+      expect(currentStep(wrapper)).toContain('확인용 배포')
+      // 이전 버전은 확인용 주소에 그대로 떠 있으므로 「열기」를 둡니다.
+      expect(devStep.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
+      expect(devButton(wrapper, '취소')).toBeDefined()
+      expect(devButton(wrapper, '오류')).toBeUndefined()
+    })
+
+    it('반영 중이면 돌아가는 아이콘과 「확인용 주소에 반영 중」을 보여 주고 취소 버튼은 없다', () => {
+      const wrapper = render({ latestDevDeployment: deployment('DEPLOYING') })
+
+      expect(states(wrapper)).toEqual(['done', 'running', 'todo', 'todo'])
+      const devStep = step(wrapper, '확인용 배포')
+      expect(devStep.text()).toContain('확인용 주소에 반영 중')
+      expect(devStep.find('.animate-spin').exists()).toBe(true)
+      expect(devButton(wrapper, '취소')).toBeUndefined()
+    })
+
+    it('성공하면 체크와 「열기」를 보여 준다', () => {
+      const wrapper = render({ latestDevDeployment: deployment('SUCCEEDED') })
+
+      expect(states(wrapper)).toEqual(['done', 'done', 'current', 'todo'])
+      const devStep = step(wrapper, '확인용 배포')
+      expect(devStep.text()).toContain('확인용 배포 완료')
+      expect(devStep.find('a').text()).toContain('열기')
+      expect(devButton(wrapper, '오류')).toBeUndefined()
+    })
+
+    it('실패하면 X를 보여 주고 「열기」 자리에 「오류」를 둔다', () => {
+      const wrapper = render({ latestDevDeployment: deployment('FAILED') })
+
+      expect(states(wrapper)).toEqual(['done', 'failed', 'todo', 'todo'])
+      const devStep = step(wrapper, '확인용 배포')
+      expect(devStep.text()).toContain('확인용 배포 실패')
+      expect(devStep.find('a').exists()).toBe(false)
+      expect(devButton(wrapper, '오류')?.find('.sr-only').text()).toBe('빌드 로그 보기')
+      expect(currentStep(wrapper)).toContain('확인용 배포')
+    })
+
+    it('담당 현업자 · 관리자가 아니면 「오류」 · 「취소」를 두지 않는다', () => {
+      const failed = render({ latestDevDeployment: deployment('FAILED') }, false)
+      expect(devButton(failed, '오류')).toBeUndefined()
+      failed.unmount()
+      const building = render({ latestDevDeployment: deployment('BUILDING') }, false)
+      expect(devButton(building, '취소')).toBeUndefined()
+    })
+
+    it('취소했으면 지금 떠 있는 버전 기준으로 두고 「취소됨」을 적는다', () => {
+      const deployed = render({ latestDevDeployment: deployment('CANCELED') })
+      expect(states(deployed)).toEqual(['done', 'done', 'current', 'todo'])
+      expect(step(deployed, '확인용 배포').text()).toContain('확인용 배포 취소됨')
+      deployed.unmount()
+
+      const notDeployed = render({
+        developImageName: null,
+        latestDevDeployment: deployment('CANCELED'),
+      })
+      expect(states(notDeployed)).toEqual(['done', 'current', 'todo', 'todo'])
+    })
+
+    it('「오류」를 누르면 빌드 로그 창을 연다', async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, {
+          data: { deploymentId: DEPLOYMENT_ID, buildNumber: 4, log: 'npm ERR!', truncated: false },
+        }),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = render({ latestDevDeployment: deployment('FAILED') })
+
+      await devButton(wrapper, '오류')!.trigger('click')
+      await flushPromises()
+      expect(String(fetchMock.mock.calls[0]![0])).toBe(`/api/v1/deployments/${DEPLOYMENT_ID}/logs`)
+      const dialog = new DOMWrapper(document.body).get('[role="dialog"]')
+      expect(dialog.text()).toContain('빌드 로그')
+      expect(dialog.get('pre').text()).toBe('npm ERR!')
+    })
+
+    it('「취소」를 누르고 확인하면 배포를 취소하고 다시 불러오게 알린다', async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, { data: { deploymentId: DEPLOYMENT_ID, status: 'CANCELED' } }),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = render({ latestDevDeployment: deployment('BUILDING') })
+
+      await confirmCancel(wrapper)
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const [url, init] = fetchMock.mock.calls[0]!
+      expect(String(url)).toBe(`/api/v1/deployments/${DEPLOYMENT_ID}/cancel`)
+      expect(init?.method).toBe('POST')
+      expect(wrapper.emitted('changed')).toHaveLength(1)
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    })
+
+    it('그 사이 반영 중으로 넘어가 취소할 수 없으면 이유를 보여 주고 다시 불러오게 알린다', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async () =>
+          jsonResponse(409, {
+            error: {
+              code: 'ERR-DEP-12',
+              message: '이미 확인용 주소에 반영 중이라 취소할 수 없습니다.',
+            },
+          }),
+        ),
+      )
+      const wrapper = render({ latestDevDeployment: deployment('BUILDING') })
+
+      const dialog = await confirmCancel(wrapper)
+
+      expect(dialog.get('[role="alert"]').text()).toBe(
+        '이미 확인용 주소에 반영 중이라 취소할 수 없습니다.',
+      )
+      expect(wrapper.emitted('changed')).toHaveLength(1)
+    })
   })
 })

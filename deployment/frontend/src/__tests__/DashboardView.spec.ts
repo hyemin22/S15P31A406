@@ -29,6 +29,7 @@ function project(overrides: Partial<DashboardProject>): DashboardProject {
     serviceUrl: 'https://app.gscode.co.kr',
     devServiceUrl: 'https://app.dev.gscode.co.kr',
     latestPublishRequest: null,
+    latestDevDeployment: null,
     createdAt: '2026-10-20T10:00:00+09:00',
     updatedAt: '2026-10-20T10:00:00+09:00',
     ...overrides,
@@ -351,5 +352,108 @@ describe('DashboardView', () => {
     const create = wrapper.findAll('button').find((b) => b.text() === '새 앱 만들기')!
     expect(create.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('한 사람당 5개까지')
+  })
+  it('최근 확인용 배포 상태를 배지 옆에 아이콘과 글로 보여 준다', async () => {
+    const statuses = ['BUILDING', 'DEPLOYING', 'SUCCEEDED', 'FAILED', 'CANCELED'] as const
+    const wrapper = await mountView(
+      dashboardOf([
+        project({ projectId: 9, name: '배포한 적 없는 앱' }),
+        ...statuses.map((status, index) =>
+          project({
+            projectId: index + 1,
+            name: `${status} 앱`,
+            latestDevDeployment: { deploymentId: `${index + 1}-a`, status },
+          }),
+        ),
+      ]),
+    )
+
+    const indicator = (name: string) => row(wrapper, name).find('[role="status"][data-status]')
+    const label = (name: string) => indicator(name).text().replace(/\s+/g, ' ')
+    expect(indicator('배포한 적 없는 앱').exists()).toBe(false)
+    expect(label('BUILDING 앱')).toBe('확인용 배포: 빌드 중')
+    expect(indicator('BUILDING 앱').find('.animate-spin').exists()).toBe(true)
+    expect(label('DEPLOYING 앱')).toBe('확인용 배포: 반영 중')
+    expect(indicator('DEPLOYING 앱').find('.animate-spin').exists()).toBe(true)
+    expect(label('SUCCEEDED 앱')).toBe('확인용 배포: 배포 성공')
+    expect(label('FAILED 앱')).toBe('확인용 배포: 배포 실패')
+    expect(label('CANCELED 앱')).toBe('확인용 배포: 배포 취소됨')
+    expect(indicator('FAILED 앱').find('.animate-spin').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('빌드 · 반영 중인 앱이 있는 동안만 대시보드를 다시 읽고, 화면을 떠나면 멈춘다', async () => {
+    vi.useFakeTimers()
+    try {
+      const building = dashboardOf([
+        project({
+          name: '배포 중 앱',
+          latestDevDeployment: { deploymentId: '1-a', status: 'BUILDING' },
+        }),
+      ])
+      const done = dashboardOf([
+        project({
+          name: '배포 중 앱',
+          latestDevDeployment: { deploymentId: '1-a', status: 'SUCCEEDED' },
+        }),
+      ])
+      const responses = [building, building, done]
+      const fetchMock = vi.fn<typeof fetch>(async () => json({ data: responses.shift() ?? done }))
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = mount(DashboardView, {
+        global: { plugins: [router] },
+        attachTo: document.body,
+      })
+      await flushPromises()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(4_500)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(row(wrapper, '배포 중 앱').find('[data-status]').attributes('data-status')).toBe(
+        'SUCCEEDED',
+      )
+      // 끝났으니 더 읽지 않습니다.
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('다시 읽다가 실패해도 오류를 띄우지 않고 마지막 목록을 그대로 둔다', async () => {
+    vi.useFakeTimers()
+    try {
+      const building = dashboardOf([
+        project({
+          name: '배포 중 앱',
+          latestDevDeployment: { deploymentId: '1-a', status: 'BUILDING' },
+        }),
+      ])
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(json({ data: building }))
+        .mockResolvedValue(
+          json({ error: { code: 'ERR-COMMON-01', message: '잠시 뒤 다시 시도해 주세요.' } }, 500),
+        )
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = mount(DashboardView, {
+        global: { plugins: [router] },
+        attachTo: document.body,
+      })
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(3_000 + 4_500)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(row(wrapper, '배포 중 앱').text()).toContain('빌드 중')
+      wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

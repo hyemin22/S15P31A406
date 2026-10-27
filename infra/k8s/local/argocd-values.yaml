@@ -27,4 +27,43 @@ dex:
   enabled: false
 
 notifications:
-  enabled: false
+  enabled: true
+  # 로컬은 호스트에서 띄운 배포 백엔드(8080)로 보냅니다. 토큰 Secret은 local/bootstrap.sh가 .env의 ARGOCD_WEBHOOK_TOKEN으로 만듭니다.
+  # 확인용 배포 반영 결과 알림(HOOK-04, S15P31A406-290). 사용자 앱 Application(gscode-apps 프로젝트)이 동기화되어 Healthy가 되거나
+  # Degraded가 되면 배포 플랫폼 웹훅으로 Application 이름을 보냅니다. 플랫폼은 이름으로 앱을 찾아 Argo CD를 다시 읽어 판정하므로,
+  # 본문 상태는 참고용이고 알림이 겹치거나 순서가 바뀌어도 됩니다. 배포 정의 저장소의 커밋(리비전)마다 한 번씩 보냅니다.
+  # 토큰은 argocd-notifications-secret의 gscode-webhook-token입니다(Helm이 만들지 않고 따로 넣음).
+  secret:
+    create: false
+  notifiers:
+    service.webhook.gscode-platform: |
+      url: http://host.docker.internal:8080/api/v1/webhooks/argocd
+      headers:
+        - name: Content-Type
+          value: application/json
+        - name: X-GSCode-Webhook-Token
+          value: $gscode-webhook-token
+  templates:
+    template.gscode-app-state: |
+      webhook:
+        gscode-platform:
+          method: POST
+          body: |
+            {"application": "{{.app.metadata.name}}", "project": "{{.app.spec.project}}", "revision": "{{.app.status.sync.revision}}",
+             "syncStatus": "{{.app.status.sync.status}}", "healthStatus": "{{.app.status.health.status}}"}
+  triggers:
+    trigger.on-gscode-app-state: |
+      - description: 사용자 앱이 지금 커밋으로 동기화되어 Healthy가 됨
+        when: app.spec.project == 'gscode-apps' and app.status.sync.status == 'Synced' and app.status.health.status == 'Healthy'
+        oncePer: app.status.sync.revision
+        send: [gscode-app-state]
+      - description: 사용자 앱이 Degraded가 됨(pod 기동 실패, 배포 기한 초과)
+        when: app.spec.project == 'gscode-apps' and app.status.health.status == 'Degraded'
+        oncePer: app.status.sync.revision
+        send: [gscode-app-state]
+  # 모든 Application에 기본 구독으로 겁니다. 조건이 gscode-apps 프로젝트만 거르므로 플랫폼 Application은 보내지 않습니다.
+  subscriptions:
+    - recipients:
+        - gscode-platform
+      triggers:
+        - on-gscode-app-state

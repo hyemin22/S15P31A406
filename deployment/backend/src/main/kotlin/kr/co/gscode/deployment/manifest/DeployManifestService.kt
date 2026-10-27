@@ -29,17 +29,20 @@ class DeployManifestService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    /** 웹훅(HOOK-01)으로 받은 성공한 빌드를 개발 주소에 배포합니다. release를 추가하고 개발 주소가 그 release를 가리키게 합니다. */
+    /**
+     * 웹훅(HOOK-01)으로 받은 성공한 빌드를 개발 주소에 배포합니다. release를 추가하고 개발 주소가 그 release를 가리키게 합니다.
+     * 배포 정의에 넣었으면(이미 같아 커밋하지 않은 경우 포함) true, 저장소 설정이 없거나 digest가 없어 넣지 않았으면 false입니다.
+     */
     fun deployDev(
         app: App,
         deploymentId: DeploymentId,
         imageName: String,
-    ) {
-        if (!store.isEnabled) return
+    ): Boolean {
+        if (!store.isEnabled) return false
         val artifact =
             Artifact.parse(imageName) ?: run {
                 log.warn("digest가 없는 산출물이라 배포 정의에 넣지 않습니다. projectId={} imageName={}", app.id, imageName)
-                return
+                return false
             }
         val directory = AppDirectory(app)
         val release = deploymentId.value
@@ -63,6 +66,7 @@ class DeployManifestService(
                 FileChange(directory.routingFile, routing.render(), routingText),
             ) + unreferencedReleases(directory, routing)
         commitIfChanged(directory, "deploy: ${directory.name} 개발 배포 $release", changes)
+        return true
     }
 
     /**

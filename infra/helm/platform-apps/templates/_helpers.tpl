@@ -31,6 +31,7 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
   "deployment" (list
     (list "teamsWebhookUrl" "TEAMS_WEBHOOK_URL" "ops/teams-webhook-url")
     (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url")
+    (list "argocdWebhookToken" "ARGOCD_WEBHOOK_TOKEN" "deployment/argocd-webhook-token")
     (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
   "ops" (list
     (list "healthCheckToken" "HEALTH_CHECK_TOKEN" "service-tokens/health-check")

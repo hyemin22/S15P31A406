@@ -58,10 +58,8 @@ class ProjectController(
         @RequestParam(defaultValue = "NAME") sort: ProjectSort,
         @RequestParam(defaultValue = "1") @Min(1, message = "1 이상이어야 합니다.") page: Int,
         @RequestParam(defaultValue = "20") @Min(1, message = "1 이상이어야 합니다.") @Max(100, message = "100 이하여야 합니다.") size: Int,
-    ): PageResponse<ProjectSummaryResponse> {
-        currentMemberProvider.currentMemberId()
-        return projectService.list(keyword, category, status.orEmpty(), sort, page, size)
-    }
+    ): PageResponse<ProjectSummaryResponse> =
+        projectService.list(currentMemberProvider.currentMemberId(), keyword, category, status.orEmpty(), sort, page, size)
 
     /** PROJ-03 도메인 사용 가능 여부 확인 */
     @McpApi(
@@ -79,10 +77,8 @@ class ProjectController(
         @RequestParam(required = false) category: AppCategory?,
         @RequestParam(required = false) @Min(1) dataSourceId: Long?,
         @RequestParam(defaultValue = "10") @Min(1) @Max(20) limit: Int,
-    ): kr.co.gscode.deployment.project.dto.SimilarProjectsResponse {
-        currentMemberProvider.currentMemberId()
-        return projectService.similar(keyword, category, dataSourceId, limit)
-    }
+    ): kr.co.gscode.deployment.project.dto.SimilarProjectsResponse =
+        projectService.similar(currentMemberProvider.currentMemberId(), keyword, category, dataSourceId, limit)
 
     /** PROJ-03 도메인 사용 가능 여부 확인 */
     @McpApi(
@@ -127,10 +123,7 @@ class ProjectController(
     @GetMapping("/{projectId}")
     fun get(
         @PathVariable projectId: Long,
-    ): ApiResponse<ProjectDetailResponse> {
-        currentMemberProvider.currentMemberId()
-        return ApiResponse(projectService.get(projectId))
-    }
+    ): ApiResponse<ProjectDetailResponse> = ApiResponse(projectService.get(currentMemberProvider.currentMemberId(), projectId))
 
     /** PROJ-05 프로젝트 수정(이름·설명) */
     @McpApi(name = "update_project", apiId = "PROJ-05", description = "내 프로젝트의 이름과 설명을 바꿉니다. 설명을 비우면 지웁니다. 서비스 주소는 바꿀 수 없습니다(이관을 씁니다).")

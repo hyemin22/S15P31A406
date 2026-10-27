@@ -34,8 +34,10 @@ const PROJECT: ProjectDetail = {
   deployImageName: null,
   developImageName: null,
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 

@@ -33,6 +33,8 @@ enum class ErrorCode(
     THUMBNAIL_CAPTURE_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-PROJ-12", "확인용 배포가 없어 화면을 찍을 수 없습니다. 먼저 개발 배포를 해 주세요."),
     THUMBNAIL_CAPTURE_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "ERR-PROJ-13", "방금 화면 촬영을 요청했습니다. 잠시 뒤 다시 시도해 주세요."),
 
+    FAVORITE_NOT_OPERATING(HttpStatus.CONFLICT, "ERR-FAV-01", "운영 중인 앱만 즐겨찾기할 수 있습니다."),
+
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
     REPO_NOT_LINKED(HttpStatus.BAD_REQUEST, "ERR-REPO-03", "아직 연결된 저장소가 없습니다."),
@@ -46,6 +48,7 @@ enum class ErrorCode(
     RELEASE_VERSION_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-DEP-09", "개발 환경에 배포된 버전이 아닙니다."),
     RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
     RELEASE_COMMITS_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-11", "공개할 버전의 커밋을 찾을 수 없습니다."),
+    DEV_DEPLOY_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-12", "이미 확인용 주소에 반영 중이라 취소할 수 없습니다."),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),

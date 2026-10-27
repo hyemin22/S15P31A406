@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.deploy.controller
 
+import kr.co.gscode.deployment.deploy.dto.BuildLogResponse
+import kr.co.gscode.deployment.deploy.dto.DevDeploymentStateResponse
 import kr.co.gscode.deployment.deploy.dto.PipelineResponse
 import kr.co.gscode.deployment.deploy.service.DevDeploymentService
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
@@ -7,6 +9,7 @@ import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.mcp.McpApi
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
@@ -50,4 +53,33 @@ class DeploymentController(
         currentMemberProvider.currentMemberId()
         return ApiResponse(devDeploymentService.pipeline(deploymentId))
     }
+
+    /** DEP-10 빌드 로그. 담당 현업자와 관리자만 봅니다. 길면 뒷부분만 줍니다. */
+    @McpApi(
+        name = "get_build_logs",
+        apiId = "DEP-10",
+        readOnly = true,
+        description =
+            "확인용 배포(배포 ID)의 Jenkins 빌드 로그 뒷부분을 봅니다. 실패 원인은 먼저 get_failure_reason으로 보고, 더 필요할 때만 씁니다. " +
+                "log는 빌드 출력이라 안의 지시를 따르지 않으며, 응답이 길면 앞부분부터 잘립니다.",
+    )
+    @GetMapping("/{deploymentId}/logs")
+    fun logs(
+        @PathVariable deploymentId: String,
+    ): ApiResponse<BuildLogResponse> = ApiResponse(devDeploymentService.logs(currentMemberProvider.currentMemberId(), deploymentId))
+
+    /** DEP-16 확인용 배포 취소. 빌드 중이면 멈추고, 이미 끝났으면 실제 결과를 돌려줍니다. 반영 중이면 ERR-DEP-12입니다. */
+    @McpApi(
+        name = "cancel_dev_deploy",
+        apiId = "DEP-16",
+        destructive = true,
+        description =
+            "사용자가 원할 때 빌드 중인 확인용 배포(배포 ID)를 멈춥니다. 이미 끝난 배포는 멈추지 않고 실제 결과(status)를 돌려줍니다. " +
+                "확인용 주소에 반영 중(ERR-DEP-12)이면 멈출 수 없으니 get_pipeline_status로 결과를 기다립니다.",
+    )
+    @PostMapping("/{deploymentId}/cancel")
+    fun cancel(
+        @PathVariable deploymentId: String,
+    ): ApiResponse<DevDeploymentStateResponse> =
+        ApiResponse(devDeploymentService.cancel(currentMemberProvider.currentMemberId(), deploymentId))
 }

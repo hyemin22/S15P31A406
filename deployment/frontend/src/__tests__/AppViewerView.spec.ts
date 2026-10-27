@@ -22,6 +22,12 @@ vi.mock('@/api/project', async (importOriginal) => ({
   listProjects: vi.fn<typeof import('@/api/project').listProjects>(),
 }))
 
+vi.mock('@/api/favorite', () => ({
+  listFavorites: vi.fn<typeof import('@/api/favorite').listFavorites>(),
+  addFavorite: vi.fn<typeof import('@/api/favorite').addFavorite>(),
+  removeFavorite: vi.fn<typeof import('@/api/favorite').removeFavorite>(),
+}))
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -33,6 +39,8 @@ import {
   type ProjectDetail,
   type Dashboard,
 } from '@/api/project'
+import { addFavorite, listFavorites, type FavoriteProject } from '@/api/favorite'
+import { useFavorites } from '@/lib/favorites'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AppViewerView from '@/views/AppViewerView.vue'
 
@@ -55,8 +63,10 @@ const PREVIEW: ProjectDetail = {
   deployImageName: null,
   developImageName: 'registry/apps/sales@sha256:test',
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 const LIVE: ProjectDetail = {
@@ -93,10 +103,25 @@ function dashboard(): Dashboard {
     ],
   }
 }
+const FAVORITE: FavoriteProject = {
+  projectId: 10,
+  name: '운영 앱',
+  domain: 'live',
+  category: 'DASHBOARD',
+  serviceUrl: 'https://live.gscode.co.kr',
+  viewCount: 3,
+  favoritedAt: '2026-10-27T10:00:00+09:00',
+}
 const wrappers: VueWrapper[] = []
 beforeEach(() => {
   vi.clearAllMocks()
   sessionStorage.clear()
+  localStorage.clear()
+  // 모듈에 하나뿐인 즐겨찾기 상태를 테스트마다 비웁니다(다른 사람으로 바꾸면 비움).
+  useFavorites().setFavoriteOwner('reset')
+  useFavorites().setFavoriteOwner(null)
+  vi.mocked(listFavorites).mockResolvedValue({ data: [FAVORITE], page: 1, totalCount: 1 })
+  vi.mocked(addFavorite).mockResolvedValue()
   getSession().info.value = {
     memberId: '11',
     name: '테스트 사용자',
@@ -162,44 +187,38 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.findAll('button').some((button) => button.text() === '다시 시도')).toBe(true)
   })
 
-  it('기존 헤더·사이드바를 유지하고 운영 앱과 내 확인용 앱을 표시한다', async () => {
+  it('기존 헤더·사이드바를 유지하고 메뉴 맨 끝에 즐겨찾기와 최근 방문을 둔다', async () => {
     const { wrapper } = await open()
     expect(wrapper.get('header a').text()).toContain('GSCode')
     const nav = wrapper.get('nav[aria-label="주 메뉴"]')
-    expect(nav.text()).toContain('대시보드')
-    expect(nav.text()).toContain('AI 도구 연결')
-    expect(nav.text()).toMatch(/매출 비교\s*확인용/)
-    expect(nav.text()).toContain('운영 앱')
-    expect(nav.text()).not.toContain('미배포 앱')
+    const text = nav.text()
+    expect(text).toContain('대시보드')
+    expect(text.indexOf('AI 도구 연결')).toBeLessThan(text.indexOf('즐겨찾기'))
+    expect(text.indexOf('즐겨찾기')).toBeLessThan(text.indexOf('최근 방문'))
+    const favorites = nav.get('section[aria-labelledby="nav-favorites-title"]')
+    expect(favorites.text()).toContain('운영 앱')
+    // 지금 연 확인용 앱을 최근 방문에 기록합니다.
+    expect(nav.get('section[aria-labelledby="nav-recent-title"]').text()).toMatch(
+      /매출 비교\s*확인용/,
+    )
     expect(wrapper.get('iframe').attributes('src')).toBe(PREVIEW.devServiceUrl + '/')
     expect(wrapper.get('iframe').attributes('sandbox')).not.toContain('allow-top-navigation')
     expect(wrapper.html()).not.toContain('never-forward-this-token')
   })
 
-  it('좁은 화면에서는 배포된 앱을 제목 없이 주 메뉴처럼 가로로 늘어놓는다', async () => {
-    const { wrapper } = await open()
-    const section = wrapper.get('nav section[aria-label="배포된 앱"]')
-    // md 미만: 위 테두리 대신 좌우 구분선, 세로 스크롤 상자 대신 주 메뉴의 가로 스크롤을 따릅니다.
-    expect(section.classes()).toEqual(expect.arrayContaining(['flex', 'border-x', 'md:block']))
-    expect(section.classes()).toEqual(expect.arrayContaining(['md:border-x-0', 'md:border-t']))
-    expect(section.classes()).not.toContain('border-t')
-    expect(section.get('h2').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
-    const list = section.get('a').element.parentElement!
-    expect(list.className).toContain('md:flex-col')
-    expect(list.className).toContain('md:max-h-80')
-    expect(list.classList).not.toContain('flex-col')
-    const link = section.get('a')
-    expect(link.classes()).toEqual(expect.arrayContaining(['h-11', 'shrink-0', 'md:h-auto']))
-    expect(link.get('span').classes()).toEqual(expect.arrayContaining(['max-w-40', 'truncate']))
-  })
-
-  it('사이드바 앱을 누르면 포털 안에서 전환하고 운영 주소를 표시한다', async () => {
+  it('사이드바 즐겨찾기를 누르면 포털 안에서 전환하고 최근 방문 맨 앞에 둔다', async () => {
     const { wrapper, router } = await open()
-    await wrapper.get('nav a[href="/apps/10/view?environment=live"]').trigger('click')
+    await wrapper
+      .get(
+        'section[aria-labelledby="nav-favorites-title"] a[href="/apps/10/view?environment=live"]',
+      )
+      .trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('app-viewer')
     expect(wrapper.get('iframe').attributes('src')).toBe(LIVE.serviceUrl + '/')
     expect(wrapper.get('nav a[aria-current="page"]').text()).toContain('운영 앱')
+    const recent = wrapper.get('section[aria-labelledby="nav-recent-title"]')
+    expect(recent.findAll('a').map((link) => link.text())).toEqual(['운영 앱', '매출 비교확인용'])
     expect(wrapper.get('header a').text()).toContain('GSCode')
   })
 
@@ -326,54 +345,65 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.get('nav').text()).toContain('대시보드')
   })
 
-  it('공개 앱의 다음 페이지도 사이드바에 표시하고 중지 앱은 제외한다', async () => {
-    vi.mocked(listProjects)
-      .mockResolvedValueOnce({
-        data: [{ ...LIVE, createdAt: '', updatedAt: '', lastPublishedAt: null }],
-        page: 1,
-        totalCount: 101,
-      })
-      .mockResolvedValueOnce({
-        data: [
-          {
-            ...LIVE,
-            projectId: 12,
-            name: '다음 페이지 앱',
-            createdAt: '',
-            updatedAt: '',
-            lastPublishedAt: null,
-          },
-        ],
-        page: 2,
-        totalCount: 101,
-      })
-    const data = dashboard()
-    data.projects.push({
-      ...data.projects[0]!,
-      projectId: 8,
-      name: '중지 앱',
-      status: 'STOPPED',
-      stage: 'STOPPED',
-    })
-    vi.mocked(getDashboard).mockResolvedValue(data)
-    const { wrapper } = await open()
-    expect(wrapper.get('nav').text()).toContain('다음 페이지 앱')
-    expect(wrapper.get('nav').text()).not.toContain('중지 앱')
-    expect(listProjects).toHaveBeenCalledWith(expect.objectContaining({ page: 2 }))
+  it('열 수 없게 된 앱은 최근 방문에서 빼고, 일시적인 오류는 기록을 지우지 않는다', async () => {
+    const { wrapper, router } = await open('/apps/10/view?environment=live')
+    await router.push('/apps/5/view?environment=preview')
+    await flushPromises()
+    const recent = () =>
+      wrapper
+        .get('section[aria-labelledby="nav-recent-title"]')
+        .findAll('a')
+        .map((a) => a.text())
+    expect(recent()).toEqual(['매출 비교확인용', '운영 앱'])
+
+    vi.mocked(getProject).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await router.push('/apps/10/view?environment=live')
+    await flushPromises()
+    expect(recent()).toEqual(['매출 비교확인용', '운영 앱'])
+
+    vi.mocked(getProject).mockResolvedValueOnce({ ...LIVE, status: 'STOPPED' })
+    await router.push('/apps/10/view?environment=live&retry=1')
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('배포 상태')
+    expect(recent()).toEqual(['매출 비교확인용'])
   })
 
-  it('한 목록이 실패해도 다른 목록과 페이지는 유지하고 다시 불러올 수 있다', async () => {
-    vi.mocked(getDashboard).mockRejectedValueOnce(new Error('unavailable'))
+  it('운영 앱 머리줄의 별표로 즐겨찾기에 더하고 사이드바를 다시 받는다', async () => {
+    vi.mocked(listFavorites).mockResolvedValue({ data: [], page: 1, totalCount: 0 })
     const { wrapper } = await open('/apps/10/view?environment=live')
-    expect(wrapper.get('nav').text()).toContain('운영 앱')
-    expect(wrapper.get('nav').text()).toContain('다시 불러오기')
-    // 좁은 화면의 가로 메뉴에서도 실패 문구와 다시 불러오기를 한 줄로 둡니다.
-    const failed = wrapper
-      .findAll('nav section div')
-      .find((div) => div.text().includes('다시 불러오기'))!
-    expect(failed.classes()).toEqual(
-      expect.arrayContaining(['flex', 'whitespace-nowrap', 'md:block']),
+    expect(wrapper.get('nav').text()).toContain('앱 스토어에서 별표를 눌러 더해 보세요.')
+    const star = wrapper.get('main button[aria-label="운영 앱 즐겨찾기에 추가"]')
+    expect(star.attributes('aria-pressed')).toBe('false')
+    vi.mocked(listFavorites).mockResolvedValue({ data: [FAVORITE], page: 1, totalCount: 1 })
+    await star.trigger('click')
+    await flushPromises()
+    expect(addFavorite).toHaveBeenCalledWith(10)
+    expect(
+      wrapper.get('main button[aria-label="운영 앱 즐겨찾기 해제"]').attributes('aria-pressed'),
+    ).toBe('true')
+    expect(wrapper.get('section[aria-labelledby="nav-favorites-title"]').text()).toContain(
+      '운영 앱',
     )
+  })
+
+  it('확인용 앱에는 별표를 두지 않는다', async () => {
+    const { wrapper } = await open()
+    expect(wrapper.find('main button[aria-pressed]').exists()).toBe(false)
+  })
+
+  it('즐겨찾기를 불러오지 못해도 앱과 최근 방문은 그대로 두고 다시 불러올 수 있다', async () => {
+    vi.mocked(listFavorites).mockRejectedValueOnce(new Error('unavailable'))
+    const { wrapper } = await open('/apps/10/view?environment=live')
+    const favorites = wrapper.get('section[aria-labelledby="nav-favorites-title"]')
+    expect(favorites.text()).toContain('즐겨찾기를 불러오지 못했어요.')
+    expect(wrapper.get('section[aria-labelledby="nav-recent-title"]').text()).toContain('운영 앱')
     expect(wrapper.find('iframe').exists()).toBe(true)
+    await favorites
+      .findAll('button')
+      .find((b) => b.text() === '다시 불러오기')!
+      .trigger('click')
+    await flushPromises()
+    expect(favorites.text()).toContain('운영 앱')
+    expect(favorites.text()).not.toContain('불러오지 못했어요')
   })
 })

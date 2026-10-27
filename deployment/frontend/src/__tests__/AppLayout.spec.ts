@@ -42,8 +42,10 @@ const PROJECT: ProjectDetail = {
   deployImageName: null,
   developImageName: null,
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 
@@ -161,6 +163,35 @@ describe('AppLayout 주 메뉴', () => {
     expect(currentMenus(wrapper)).toEqual(['앱 스토어'])
   })
 
+  // S15P31A406-294: 가로 메뉴(md 미만)는 가로 스크롤 대신 아이콘만 보여 준다
+  it('주 메뉴는 md 미만에서 글자를 sr-only로 숨기고 툴팁으로 이름을 알려 준다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => jsonResponse(200, { data: [], page: 1, totalCount: 0 })),
+    )
+    const wrapper = await mountAt('/apps')
+    const links = wrapper.get('nav[aria-label="주 메뉴"]').findAll('a')
+
+    expect(links.map((link) => link.attributes('title'))).toEqual([
+      '대시보드',
+      '앱 스토어',
+      'AI 도구 연결',
+    ])
+    for (const link of links) {
+      expect(link.classes()).toEqual(
+        expect.arrayContaining(['w-11', 'justify-center', 'md:w-auto', 'md:px-3']),
+      )
+      const label = link.get('span')
+      expect(label.text()).toBe(link.attributes('title'))
+      expect(label.classes()).toEqual(['sr-only', 'md:not-sr-only'])
+    }
+    const current = links.find((link) => link.attributes('aria-current') === 'page')!
+    expect(current.text()).toBe('앱 스토어')
+    expect(current.classes()).toContain('bg-sidebar-accent')
+    // 관리 메뉴가 없으면 「더 보기」도 두지 않습니다.
+    expect(wrapper.find('nav button[title="더 보기"]').exists()).toBe(false)
+  })
+
   describe('앱 관리', () => {
     const ADMIN_PROJECT = {
       projectId: 3,
@@ -217,6 +248,38 @@ describe('AppLayout 주 메뉴', () => {
         expect(wrapper.text()).toContain('접근 권한이 없어요')
       },
     )
+
+    it('관리자의 앱 관리 · 데이터 소스는 md 미만에서 「더 보기」 서브 메뉴로 묶고, 현재 위치면 더 보기를 강조한다', async () => {
+      signIn('99', ['ADMIN'])
+      const wrapper = await mountAt('/admin/apps')
+      const nav = wrapper.get('nav[aria-label="주 메뉴"]')
+      for (const label of ['앱 관리', '데이터 소스']) {
+        expect(nav.get(`a[title="${label}"]`).classes()).toEqual(
+          expect.arrayContaining(['hidden', 'md:flex']),
+        )
+      }
+      expect(nav.get('a[title="대시보드"]').classes()).not.toContain('hidden')
+
+      const more = nav.get('button[title="더 보기"]')
+      expect(more.attributes('aria-haspopup')).toBe('menu')
+      expect(more.text()).toBe('더 보기')
+      expect(more.get('span').classes()).toEqual(['sr-only'])
+      expect(more.classes()).toEqual(
+        expect.arrayContaining(['w-11', 'md:hidden', 'bg-sidebar-accent']),
+      )
+
+      await more.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="더 보기"]')!
+      const items = [...menu.querySelectorAll('a[role="menuitem"]')]
+      expect(items.map((item) => item.textContent?.trim())).toEqual(['앱 관리', '데이터 소스'])
+      expect(items.map((item) => item.getAttribute('aria-current'))).toEqual(['page', null])
+
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await router.push('/apps')
+      await flushPromises()
+      expect(nav.get('button[title="더 보기"]').classes()).not.toContain('bg-sidebar-accent')
+    })
 
     it('관리자가 목록에서 앱 상세로 가면 위치 표시와 메뉴 강조를 앱 관리로 둔다', async () => {
       signIn('99', ['ADMIN'])

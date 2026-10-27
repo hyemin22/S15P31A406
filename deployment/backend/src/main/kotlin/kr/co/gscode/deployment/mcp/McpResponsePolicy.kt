@@ -84,7 +84,8 @@ class McpResponsePolicy(
         visit(root)
         strings.maxByOrNull { (parent, key) -> parent.path(key).asString().length }?.let { (parent, key) ->
             val text = parent.path(key).asString()
-            parent.put(key, text.take(text.length / 2) + "…")
+            // 빌드 로그(DEP-10)는 실패 원인이 끝에 있으므로 뒷부분을 남깁니다.
+            parent.put(key, if (key in TAIL_KEYS) "…" + text.takeLast(text.length / 2) else text.take(text.length / 2) + "…")
             return true
         }
         arrays.filter { it.size() > 1 }.maxByOrNull { it.size() }?.let {
@@ -96,5 +97,8 @@ class McpResponsePolicy(
 
     companion object {
         const val MAX_WIRE_BYTES = 9_000
+
+        /** 줄일 때 앞부분을 버리고 뒷부분을 남길 문자열 필드입니다. */
+        private val TAIL_KEYS = setOf("log")
     }
 }

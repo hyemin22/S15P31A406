@@ -8,6 +8,7 @@ import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
+import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.thumbnail.ThumbnailKey
@@ -42,12 +43,16 @@ data class ProjectDetailResponse(
     val updatedAt: OffsetDateTime,
     @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 v 값이 바뀝니다.")
     val thumbnailUrl: String? = null,
+    @field:Schema(description = "요청한 사람이 이 앱을 즐겨찾기(FAV-02)했으면 true입니다.")
+    val favorite: Boolean = false,
     @field:Schema(
         description =
             "썸네일 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지입니다. false면 「자동으로 찍기」를 막습니다. " +
                 "확인용 배포가 없을 때(developImageName이 null)도 찍을 수 없습니다.",
     )
     val thumbnailCaptureEnabled: Boolean = false,
+    /** 최근 확인용 배포입니다. 화면은 상태가 빌드 중·반영 중인 동안 다시 읽습니다. */
+    val latestDevDeployment: LatestDevDeployment? = null,
 ) {
     data class Owner(
         val memberId: Long,
@@ -92,6 +97,7 @@ data class ProjectDetailResponse(
             latestReview: PublishRequest?,
             addresses: ServiceAddressProperties,
             gitLab: GitLabProperties,
+            favorite: Boolean,
             thumbnailCaptureEnabled: Boolean = false,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
@@ -125,8 +131,28 @@ data class ProjectDetailResponse(
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
+            favorite = favorite,
             thumbnailCaptureEnabled = thumbnailCaptureEnabled,
+            latestDevDeployment = LatestDevDeployment.of(app),
         )
+    }
+}
+
+/**
+ * 앱의 최근 확인용(개발) 배포입니다(PROJ-02, PROJ-08). DB에 둔 요약이라 Jenkins를 부르지 않고 읽습니다([ADR 0031](docs/wiki/02-architecture/adr/0031-dev-deploy-status-summary-in-db.md)).
+ * 단계별 결과는 [deploymentId]로 DEP-06, 실패한 빌드의 로그는 DEP-10으로 봅니다.
+ */
+data class LatestDevDeployment(
+    val deploymentId: String,
+    val status: DevelopDeployStatus,
+) {
+    companion object {
+        /** 확인용 배포를 요청한 적이 없으면(이 기능 전에 배포한 앱 포함) null입니다. */
+        fun of(app: App): LatestDevDeployment? {
+            val deploymentId = app.developDeploymentId ?: return null
+            val status = app.developDeployStatus ?: return null
+            return LatestDevDeployment(deploymentId, status)
+        }
     }
 }
 
@@ -148,12 +174,15 @@ data class ProjectSummaryResponse(
     val lastPublishedAt: OffsetDateTime? = null,
     @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다.")
     val thumbnailUrl: String? = null,
+    @field:Schema(description = "요청한 사람이 이 앱을 즐겨찾기(FAV-02)했으면 true입니다.")
+    val favorite: Boolean = false,
 ) {
     companion object {
         fun of(
             app: App,
             addresses: ServiceAddressProperties,
             lastPublishedAt: OffsetDateTime?,
+            favorite: Boolean,
         ) = ProjectSummaryResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -168,6 +197,7 @@ data class ProjectSummaryResponse(
             repoUrl = app.repoUrl,
             lastPublishedAt = lastPublishedAt,
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
+            favorite = favorite,
         )
     }
 }

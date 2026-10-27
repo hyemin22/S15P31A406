@@ -43,8 +43,10 @@ const PROJECT: ProjectDetail = {
   deployImageName: 'gscode/sales-dashboard:1.2.0',
   developImageName: 'gscode/sales-dashboard:1.3.8',
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
   thumbnailCaptureEnabled: false,
 }
 
