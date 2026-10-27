@@ -1,6 +1,6 @@
 # GSCode MCP 공통 계약
 
-도구 이름·입력·응답의 원본은 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)입니다. 이 문서에 별도 도구 목록이나 도구별 스키마를 두지 않습니다. 기존 REST API에서 도구를 생성하는 [ADR 0019](../../../../docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)를 따릅니다. mock MCP 서버는 만들지 않고 실제 서버로 검증합니다.
+도구 이름·입력·응답의 원본은 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)입니다. 이 문서에 별도 도구 목록이나 도구별 스키마를 두지 않습니다. 기존 REST API에서 도구를 생성하는 [ADR 0019](../../../../docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)를 따릅니다. 사람이 보는 행동 확인 체크리스트는 mock 없이 실제 서버로 확인합니다. 반복 실행하는 스킬 검증은 고정 응답(mock)을 쓰고, 그 응답을 이 계약과 API 명세에 맞춥니다([스킬 검증 설계](../../../../docs/wiki/02-architecture/skill-evaluation.md#7-측정과-합격-기준)).
 
 ## 연결과 권한
 
