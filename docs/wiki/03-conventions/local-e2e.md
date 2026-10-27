@@ -102,6 +102,8 @@ GitLab 값:
 ```dotenv
 # deployment/frontend/.env.https.local
 VITE_AUTH_BASE_URL=https://localhost:8082
+# 관리자가 내 정보(/account)에서 고르는 운영 관리 주소(S15P31A406-264)
+VITE_OPS_URL=https://localhost:5174
 
 # ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
 OPS_API_TARGET=http://localhost:8081

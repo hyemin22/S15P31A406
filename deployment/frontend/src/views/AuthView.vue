@@ -5,8 +5,10 @@ import {
   ArrowRight,
   Check,
   Grid2X2,
+  LayoutDashboard,
   LoaderCircle,
   LogOut,
+  ServerCog,
   ShieldCheck,
   UserRound,
 } from '@lucide/vue'
@@ -21,6 +23,11 @@ const roleLabels: Record<string, string> = {
   REVIEWER: '승인자',
   ADMIN: '관리자',
 }
+const isAdmin = computed(() => info.value?.roles.includes('ADMIN') === true)
+// 운영 관리 화면은 다른 앱이라 같은 탭에서 주소로 옮겨 갑니다. 비우면 운영 관리 선택지를 숨깁니다.
+const opsUrl = import.meta.env.VITE_OPS_URL || ''
+const destinationClass =
+  'group flex items-center gap-3 rounded-lg border bg-card p-4 text-left outline-none transition-colors hover:border-brand hover:bg-brand-soft focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50'
 const roles = computed(() => info.value?.roles.map((role) => roleLabels[role] || role).join(', '))
 const expiresAt = computed(() =>
   info.value ? new Date(info.value.expiresAt).toLocaleTimeString('ko-KR') : '',
@@ -113,15 +120,41 @@ async function logout() {
           <p class="mt-3 text-center text-xs text-muted-foreground">
             Microsoft 계정의 로그인 상태는 유지됩니다.
           </p>
-          <Button as-child class="mt-4 w-full">
+          <nav v-if="isAdmin" class="mt-6" aria-labelledby="destination-title">
+            <h2 id="destination-title" class="mb-3 text-sm font-semibold">이동할 화면</h2>
+            <div class="grid gap-3">
+              <RouterLink to="/dashboard" :class="destinationClass" data-testid="go-portal">
+                <LayoutDashboard class="size-5 shrink-0 text-brand" aria-hidden="true" />
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold">배포 포털</span>
+                  <span class="mt-0.5 block text-xs text-muted-foreground"
+                    >앱 개발·배포 요청과 승인</span
+                  >
+                </span>
+                <ArrowRight
+                  class="size-4 shrink-0 text-muted-foreground group-hover:text-brand"
+                  aria-hidden="true"
+                />
+              </RouterLink>
+              <a v-if="opsUrl" :href="opsUrl" :class="destinationClass" data-testid="go-ops">
+                <ServerCog class="size-5 shrink-0 text-brand" aria-hidden="true" />
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold">운영 관리</span>
+                  <span class="mt-0.5 block text-xs text-muted-foreground"
+                    >운영 중인 앱의 상태·알림 관리</span
+                  >
+                </span>
+                <ArrowRight
+                  class="size-4 shrink-0 text-muted-foreground group-hover:text-brand"
+                  aria-hidden="true"
+                />
+              </a>
+            </div>
+          </nav>
+          <Button v-else as-child class="mt-4 w-full">
             <RouterLink to="/dashboard">대시보드로 가기</RouterLink>
           </Button>
-          <Button
-            v-if="info.roles.includes('ADMIN')"
-            as-child
-            variant="outline"
-            class="mt-2 w-full"
-          >
+          <Button v-if="isAdmin" as-child variant="outline" class="mt-3 w-full">
             <RouterLink to="/admin/users">사용자 · 역할 관리</RouterLink>
           </Button>
         </template>
