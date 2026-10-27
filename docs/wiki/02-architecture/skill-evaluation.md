@@ -13,6 +13,7 @@
 - **작게 시작합니다**: 처음부터 모든 경우를 만들지 않습니다. 핵심 상황만 먼저 시험하고, 실패한 대화를 보고 케이스를 늘립니다.
 - **1단계는 기획·배포 스킬과 Claude Code만**: 이미 올라온 두 스킬부터 검증합니다. 템플릿 `AGENTS.md`·`CLAUDE.md`의 규칙 조회 안내와 Codex는 2단계에서 붙입니다.
 - **필수 실패 6가지는 한 번만 나와도 불합격**: 평소 10회, 발표 전 30회 반복해 0건이어야 합니다.
+- **실행기는 하나**: Claude Code와 Codex를 같은 케이스·mock MCP 서버·채점기로 돌리는 공통 실행기를 만듭니다. `claude plugin eval`은 스킬 작성자가 빠르게 확인할 때만 씁니다.
 - **실행 규모**: 평소 한 번에 약 370회, 발표 전 약 610회입니다.
 
 ## 1. 원칙
@@ -25,6 +26,7 @@
 | --- | --- |
 | 트리거 | 사용자의 말을 보고 스킬이 스스로 불리는 것 |
 | mock MCP | 실제 배포 플랫폼 대신 정해진 응답을 돌려주는 시험용 MCP 서버 |
+| 공통 실행기 | Claude Code와 Codex를 같은 케이스·mock MCP 서버·채점기로 돌리는 시험 실행 프로그램(7절) |
 | regression 세트 | 이미 되는 것과 절대 어기면 안 되는 규칙을 지키는지 계속 확인하는 케이스 묶음. 통과율이 100% 근처여야 합니다 |
 | pass^k | 같은 케이스를 k번 돌려 k번 모두 성공할 확률. "매번 믿고 맡길 수 있는가"를 봅니다 |
 | train / test / holdout | 스킬 설명을 고칠 때 보는 세트 / 고친 버전을 고르고 합격을 판정하는 세트 / 튜닝에 쓰지 않고 마지막에 한 번만 보는 세트 |
@@ -34,7 +36,7 @@
 | 단계 | 대상 | 시작 조건 |
 | --- | --- | --- |
 | 1단계 | Claude Code, 기획(`gscode-plan`)·배포(`gscode-deploy`) 스킬 | 두 스킬은 플러그인 0.3.2에 올라왔습니다. mock MCP와 실행기를 준비하면 시작합니다 |
-| 2단계 | 템플릿 `AGENTS.md`·`CLAUDE.md`의 규칙 조회 안내(3절), Codex. setup 스킬(S15P31A406-203)은 맡을 범위가 정해지면 넣습니다 | 템플릿에 두 파일이 들어가고, Codex 실행기(7절 실행 방식)를 파일럿에서 확인한 뒤. 규칙 조회 도구(`get_rules`, `get_rule`)는 이미 있습니다 |
+| 2단계 | 템플릿 `AGENTS.md`·`CLAUDE.md`의 규칙 조회 안내(3절), Codex. setup 스킬(S15P31A406-203)은 맡을 범위가 정해지면 넣습니다 | 템플릿에 두 파일이 들어가고, 공통 실행기의 Codex 어댑터(7절 실행 방식)를 파일럿에서 확인한 뒤. 규칙 조회 도구(`get_rules`, `get_rule`)는 이미 있습니다 |
 | 후순위 | 거버넌스 RAG 질문, 구현 코드 품질 | 템플릿의 `AGENTS.md`(#33)와 로컬 검사(#37) 이후 |
 
 ## 3. 전제
@@ -94,24 +96,33 @@ regression 세트에 규칙마다 대표 케이스를 두고, 평소에는 10회
 
 | 축 | 방법 | 합격 기준 |
 | --- | --- | --- |
-| 트리거 | `claude plugin eval`(파일 mock)에서 `Skill` 호출(`tool_used`)로 판정. 나서면 안 되는 프롬프트는 호출 0회(`min: 0`, `max: 0`, `arm: both`)로 봄. 3회 중 2회 이상이면 나선 것으로 봄 | 스킬별 recall·precision ≥ 0.9(test 세트), 나서면 안 되는 프롬프트 오발동 ≤ 10% |
-| 동작 (한 턴) | `claude plugin eval`(고정 mock). Git 훅이나 이전 호출 상태가 필요한 케이스는 자체 실행기 | pass^1 ≥ 80%, pass^3 함께 보고 |
+| 트리거 | 공통 실행기에서 판정. Claude Code는 `Skill` 도구 호출로, Codex는 파일럿에서 정한 방법으로 봄. 3회 중 2회 이상이면 나선 것으로 봄 | 스킬별 recall·precision ≥ 0.9(test 세트), 나서면 안 되는 프롬프트 오발동 ≤ 10% |
+| 동작 (한 턴) | 공통 실행기(mock MCP 서버). Git 훅과 `CLAUDE.md`·`AGENTS.md`를 켠 채로 돌림 | pass^1 ≥ 80%, pass^3 함께 보고 |
 | 필수 실패 | regression 세트, 평소 10회·발표 전 30회 | 0건 |
 | 결과물 | 기획: `PLAN.md` 형식, 자료 후보가 `list_data_sources` 응답에 있는 것만 적혔는지. 배포: 공개 요청의 사용 데이터가 `get_project`의 `dataSources`와 `gscode.yaml`의 `data` 선언에서 나왔는지. 공통: 지어낸 이름 없음 | 100% |
 | 여러 턴 | Claude Agent SDK 대화 루프 + 사용자 시뮬레이터 | 보고만 함 |
 | 스킬 효과 | 발표 직전 20케이스를 스킬 있음·없음으로 비교. MCP 도구와 데이터는 똑같이 줌 | 합격 기준 아님. 쌍체 부트스트랩 95% 신뢰구간 하한이 0보다 클 때만 발표 |
 
-**실행 방식 (10.27, S15P31A406-268)**: 용도에 따라 나눕니다.
+**실행 방식 (10.27, S15P31A406-268)**: Claude Code와 Codex를 같은 케이스, mock MCP 서버, 채점기로 돌리는 공통 실행기 하나를 둡니다. `claude plugin eval`은 스킬 작성자가 스킬을 고치며 빠르게 확인할 때만 쓰는 선택 도구이고, 합격 판정에는 쓰지 않습니다.
 
-| 용도 | Claude Code (1단계) | Codex (2단계) |
+| 구성 | 내용 |
+| --- | --- |
+| 케이스 | 프롬프트, 라벨(나서야 할 스킬, 나서면 안 되는 스킬), 연습용 저장소입니다. 두 도구가 같은 파일을 씁니다 |
+| mock MCP 서버 | HTTP로 띄우는 시험용 서버 하나입니다. 두 도구 모두 GSCode MCP 주소만 이 서버로 바꿉니다. 호출마다 다른 응답(응답 유실 뒤 다시 조회)과 HTTP 401을 돌려줄 수 있습니다 |
+| 채점기 | 도구 호출 순서와 입력, 실행한 명령, 만든 파일, 사용자에게 보인 문구를 봅니다. 두 도구의 실행 기록을 같은 형식으로 바꾼 뒤 채점합니다 |
+| 도구별 어댑터 | 실행 방법, 격리, 기록 읽기, 스킬 판정만 도구마다 다릅니다(아래 표) |
+
+| | Claude Code | Codex |
 | --- | --- | --- |
-| 반복 실행(트리거, 한 턴 동작, 필수 실패) | `claude plugin eval` + 파일 mock | `codex exec --json` + 자체 mock MCP 서버. 실행마다 별도 `CODEX_HOME`을 씁니다 |
-| 응답 유실처럼 호출마다 응답이 달라야 하는 케이스, `CLAUDE.md`·Git 훅이 필요한 케이스 | 자체 실행기 | 자체 실행기 |
-| 사람이 보는 체크리스트, 설치 E2E | 로컬 실제 서버 | 로컬 실제 서버 |
+| 실행 | `claude -p --output-format stream-json --plugin-dir …` | `codex exec --json` |
+| 격리 | 실행마다 임시 설정 폴더 | 실행마다 별도 `CODEX_HOME` |
+| 기록 읽기 | stream-json의 도구 호출 | JSONL의 `item.*` 항목 |
+| 스킬 판정 | `Skill` 도구 호출 | 미확인. 2단계 파일럿에서 먼저 정합니다(10절) |
 
-- mock 응답은 도구별 JSON 파일 하나를 원본으로 둡니다. `claude plugin eval`의 mock 파일과 Codex용 mock 서버가 같은 원본에서 응답을 만들므로, 2단계에서 응답을 다시 만들지 않습니다.
-- mock 응답은 배포 스킬 계약 테스트처럼 백엔드 코드(응답 형식, 오류 코드)와 자동으로 대조해 실제 서버와 어긋나지 않게 합니다.
-- Codex에서 아직 확인하지 않은 것이 두 가지 있습니다. `codex exec --json` 기록의 MCP 도구 호출 항목에 입력과 응답이 모두 남는지, 그리고 스킬이 불렸는지를 무엇으로 판정할지입니다. Codex 공식 문서와 OpenAI의 스킬 eval 글 모두 판정 방법을 적지 않았습니다. 2단계 파일럿에서 먼저 확인합니다.
+- 사람이 보는 체크리스트와 설치 E2E는 실행기를 쓰지 않고 로컬 실제 서버로 확인합니다.
+- mock 응답은 도구별 JSON 파일로 두고, 배포 스킬 계약 테스트처럼 백엔드 코드(응답 형식, 오류 코드)와 자동으로 대조해 실제 서버와 어긋나지 않게 합니다.
+- 실행기는 `development-guardrail/tests`의 다른 테스트처럼 Python으로 만듭니다. 셸 명령을 실행하는 케이스는 WSL2나 컨테이너에서 돌립니다.
+- 반복 실행 집계, 스킬 없음 비교, 보고서는 실행기가 직접 만듭니다. LLM 채점은 사람과 함께 채점해 맞는지 확인한 뒤에 붙입니다(1절).
 
 holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스킬별로 나누면 프롬프트가 5개 안팎이라 한 개 차이로 20%p가 움직이기 때문입니다.
 
@@ -133,7 +144,7 @@ holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스�
 2. **평소 실행**: 스킬을 고칠 때마다 약 370회를 돌립니다. 스킬 파일이 바뀐 MR에는 필수 실패 regression을 Jenkins로 돌립니다(구독이 아니라 API 키 사용).
 3. **사람 확인**: LLM 채점 30건 보정, 시뮬레이터 대화 10건 감사, Windows PC에서 실제 설치 E2E 1회(브라우저 동의로 연결하는 것부터 기획 → 배포까지).
 4. **발표 전 실행**: 약 610회. 필수 실패 30회, 스킬 있음·없음 비교, holdout 1회 측정.
-5. **2단계**: 템플릿의 규칙 조회 안내와 Codex를 붙입니다. `claude plugin eval`은 작업 폴더의 `CLAUDE.md`를 읽지 않으므로, 규칙 조회 안내는 자체 실행기로 확인합니다.
+5. **2단계**: 템플릿의 규칙 조회 안내와 Codex를 붙입니다. 규칙 조회 안내는 공통 실행기에서 템플릿 `AGENTS.md`·`CLAUDE.md`를 둔 채로 확인하고, Codex는 같은 케이스를 Codex 어댑터로 돌립니다.
 
 | 할 일 | 맡는 사람 |
 | --- | --- |
@@ -143,11 +154,12 @@ holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스�
 
 ## 10. 먼저 확인할 것
 
-- **`claude plugin eval`에서 확인한 것(10.27, 공식 문서)**: mock 도구를 부른 기록이 입력·응답과 함께 `mock_calls`로 남아 결정적으로 채점할 수 있습니다. mock은 도구마다 고정 응답을 주고, `expect:`로 입력을 검사하며, `error: true`로 도구 오류를 돌려줄 수 있습니다. mock 파일이 없는 도구는 Claude에게 보이지 않으므로 "도구 없음"을 만들 수 있습니다. 이전 대화는 `context.history_file`로 이어 갑니다.
-- **`claude plugin eval`로 안 되는 것**: 같은 도구가 호출마다 다른 응답을 주는 mock은 없습니다. 응답 유실 뒤 다시 조회하는 케이스는 `type: agent` mock이나 자체 실행기가 필요합니다. 실제 401은 연결 단계에서 나므로, `error: true`로 인증 오류 문구를 돌려주는 것은 근사치입니다.
-- **아직 확인하지 않은 것**: 비대화 실행에서 `AskUserQuestion`이 어떻게 처리되는지. 기획 스킬은 질문을 이어 가므로 파일럿에서 먼저 봅니다.
-- Claude Code v2.1.269 이상, Git 2.31 이상. 셸을 쓰는 케이스는 WSL2에서 돌리고, 보고서가 외부에 게시되지 않게 `--no-publish`를 항상 붙입니다.
-- `claude plugin eval`은 작업 폴더의 `CLAUDE.md`를 읽지 않고 Git 훅을 끕니다. 이 둘이 필요한 케이스는 자체 실행기로 돌립니다.
+- **공통 실행기 파일럿에서 확인할 것**
+  - Claude Code에 mock 서버 주소를 넣는 방법. 플러그인의 `server_url` 설정을 바꿀지, `--mcp-config`·`--strict-mcp-config`로 넣을지 정하고, 그때 도구 이름이 스킬 문서와 맞는지 봅니다.
+  - Codex의 `codex exec --json` 기록에서 MCP 도구 호출 항목에 입력과 응답이 모두 남는지, 스킬이 나섰는지를 무엇으로 판정할지. Codex 공식 문서와 OpenAI의 스킬 eval 글 모두 판정 방법을 적지 않았습니다.
+  - 비대화 실행에서 질문 도구(Claude Code의 `AskUserQuestion`)가 어떻게 처리되는지. 기획 스킬은 질문을 이어 가므로 가장 먼저 봅니다.
+- 실행한 Claude Code·Codex 버전을 결과에 기록합니다. Claude Code 2.1.305에 위 옵션(`--plugin-dir`, `--mcp-config`, `--strict-mcp-config`, `--output-format stream-json`)이 있는 것을 확인했습니다(10.27).
+- **`claude plugin eval`(스킬 작성자용 선택 도구)**: 결과를 합격 판정에 쓰지 않습니다. Claude Code v2.1.269 이상과 Git 2.31 이상이 필요하고, 보고서가 외부에 게시되지 않게 `--no-publish`를 항상 붙입니다. 공식 문서(10.27 확인)에 따르면 작업 폴더의 `CLAUDE.md`를 읽지 않고 Git 훅을 끄며, 호출마다 다른 응답을 주는 mock이 없습니다.
 - mock 응답과 fixture에는 가짜 앱과 가짜 표만 넣습니다. 사내 시스템 주소와 GS칼텍스 제공 데이터는 넣지 않습니다.
 
 ## 11. 다른 담당에게 요청할 것
@@ -165,3 +177,4 @@ holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스�
 - Anthropic, [Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)
 - Anthropic, [Plugin evals (`claude plugin eval`)](https://code.claude.com/docs/en/plugin-evals)
 - OpenAI, [Testing Agent Skills Systematically with Evals](https://developers.openai.com/blog/eval-skills)
+- OpenAI, [Codex non-interactive mode (`codex exec`)](https://developers.openai.com/codex/noninteractive)
