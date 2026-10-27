@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { appViewRoute } from '@/lib/appFrame'
+import { useStatusPolling } from '@/lib/useStatusPolling'
+import { isDevDeployInProgress } from '@/api/deployment'
 import { PlusIcon } from '@lucide/vue'
 import type { AppStage, Dashboard, DashboardProject } from '@/api/project'
 import { appKindLabel, getDashboard } from '@/api/project'
@@ -15,6 +17,7 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge from '@/components/project/AppStageBadge.vue'
+import DevDeployStatusIndicator from '@/components/project/DevDeployStatusIndicator.vue'
 import NewAppGuideDialog from '@/components/project/NewAppGuideDialog.vue'
 import ReviewCommentDialog, {
   REVIEW_LABELS,
@@ -91,7 +94,7 @@ function isReturned(request: DashboardProject['latestPublishRequest']): request 
   return request?.status === 'CHANGE_REQUIRED' || request?.status === 'REJECTED'
 }
 
-/** 지난 공개 요청을 돌려받았으면(보완 요청 · 반려) 그 요청. 새로 심사 중이면 null입니다. */
+/** 지난 공개 요청을 돌려받았으면(보완 요청, 없앤 판정인 반려의 지난 기록) 그 요청. 새로 심사 중이면 null입니다. */
 function returnedRequest(project: DashboardProject): ReturnedRequest | null {
   if (project.stage === 'PENDING_REVIEW') return null
   return isReturned(project.latestPublishRequest) ? project.latestPublishRequest : null
@@ -161,6 +164,25 @@ async function load() {
         : '대시보드를 불러오지 못했습니다. 다시 시도해 주세요.'
   }
 }
+
+/** 목록을 그대로 두고 다시 읽습니다. 실패하면 마지막으로 받은 값을 그대로 보여 줍니다. */
+async function refresh() {
+  try {
+    dashboard.value = await getDashboard()
+  } catch {
+    // 다음에 다시 읽습니다.
+  }
+}
+
+// 확인용 배포가 빌드 · 반영 중인 앱이 있는 동안 목록을 다시 읽어 상태 아이콘을 바꿉니다(S15P31A406-290).
+useStatusPolling(() => {
+  const running = (dashboard.value?.projects ?? []).flatMap(({ latestDevDeployment: latest }) =>
+    latest && isDevDeployInProgress(latest.status)
+      ? [`${latest.deploymentId}:${latest.status}`]
+      : [],
+  )
+  return running.length ? running.join(',') : null
+}, refresh)
 
 onMounted(load)
 </script>
@@ -235,6 +257,10 @@ onMounted(load)
             <div class="flex flex-wrap items-center gap-2">
               <AppStageBadge :stage="project.stage" :dev-deployed="project.devDeployed" />
               <AppCategoryBadge :category="project.category" />
+              <DevDeployStatusIndicator
+                v-if="project.latestDevDeployment"
+                :status="project.latestDevDeployment.status"
+              />
             </div>
             <RouterLink
               :to="{ name: 'app-detail', params: { projectId: project.projectId } }"

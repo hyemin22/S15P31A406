@@ -31,8 +31,10 @@ import kotlin.math.roundToLong
  *   라벨(`app_id`, `env`)로 고르고, `/actuator` 요청(헬스체크·지표 수집)은 뺍니다.
  * - 점 하나의 건수는 창 안의 초당 5xx 비율에 점 간격을 곱한 값입니다. 앱 주소로 수집하면 pod마다 수집이 띄엄띄엄 들어와서,
  *   성능 지표와 같은 창(점 간격, 최소 2분)을 씁니다.
- * - 최근 오류 로그는 Loki에서 최신 50건을 가져옵니다. 앱 오류 로그를 Loki로 보내는 형식(미결 7)이 정해지기 전까지 로그 라벨을
- *   `app_id`·`env`·`level`·`source`(`FE`·`BE`)로 가정합니다.
+ * - 최근 오류 로그는 Loki에서 최신 50건을 가져옵니다. EKS 로그 수집기(Fluent Bit, ADR 0030)가 붙인 라벨 `app_id`·`level`·`source`
+ *   (`FE`·`BE`)로 고르고, 환경은 그 환경에 배포된 이미지의 digest(구조화 메타데이터 `image_digest`)로 거릅니다. 공개 승인은 개발 pod를
+ *   그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없기 때문입니다. 두 환경이 같은 이미지면 같은 로그가 보이고, 새로 배포하면
+ *   이전 이미지의 로그는 그 환경 조회에서 빠집니다(Loki에는 보관 기간 동안 남음). digest가 없는 이미지 이름이면 앱 전체 로그를 봅니다.
  * - 건수와 로그 중 한쪽만 실패하면 실패한 쪽을 비우고 `warnings`로 알립니다. 조회한 쪽이 모두 실패하면 502입니다.
  * - 권한·앱 확인만 트랜잭션 안에서 하고, Prometheus·Loki를 기다리는 동안은 DB 연결을 잡지 않습니다.
  */
@@ -60,7 +62,7 @@ class ServiceErrorsService(
         env: AppEnv,
         range: MetricsRange,
     ): ServiceErrorsResponse {
-        val type = checkNotNull(transactionTemplate.execute { checkAccess(projectId, env) })
+        val (type, imageName) = checkNotNull(transactionTemplate.execute { checkAccess(projectId, env) })
 
         // 성능 지표와 같은 시각에 점을 찍도록 끝 시각을 점 간격에 맞춥니다.
         val stepSeconds = range.step.seconds
@@ -70,7 +72,7 @@ class ServiceErrorsService(
 
         val hasBackend = type in BACKEND_TYPES
         val points = if (hasBackend) externalOrNull { errorCounts(selector, start, end, range) } else null
-        val logs = externalOrNull { recentErrors(selector, start, end) }
+        val logs = externalOrNull { recentErrors(projectId, imageName, start, end) }
         // 정적 앱은 로그만 조회하므로 로그가 실패하면 502입니다.
         if ((!hasBackend || points == null) && logs == null) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
 
@@ -92,14 +94,14 @@ class ServiceErrorsService(
     private fun checkAccess(
         projectId: Long,
         env: AppEnv,
-    ): AppType {
+    ): Pair<AppType, String> {
         val member = currentMemberService.requireActive()
         val app = appRepository.findById(projectId).orElse(null) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         if (member.role !in VIEWER_ROLES && app.owner.id != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
-        if ((if (env == AppEnv.DEV) app.developImageName else app.deployImageName) == null) {
-            throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("env", "배포가 없는 환경입니다.")))
-        }
-        return app.type
+        val imageName =
+            (if (env == AppEnv.DEV) app.developImageName else app.deployImageName)
+                ?: throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("env", "배포가 없는 환경입니다.")))
+        return app.type to imageName
     }
 
     private fun errorCounts(
@@ -128,15 +130,19 @@ class ServiceErrorsService(
     }
 
     private fun recentErrors(
-        selector: String,
+        projectId: Long,
+        imageName: String,
         start: Instant,
         end: Instant,
-    ): List<ErrorLogResponse> =
-        lokiClient.queryLogs("""{$selector,level="error",source=~"FE|BE"}""", start, end, RECENT_ERRORS_LIMIT).mapNotNull { line ->
+    ): List<ErrorLogResponse> {
+        val imageFilter = IMAGE_DIGEST.find(imageName)?.let { """ | image_digest="${it.groupValues[1]}"""" }.orEmpty()
+        val query = """{app_id="$projectId",level="error",source=~"FE|BE"}$imageFilter"""
+        return lokiClient.queryLogs(query, start, end, RECENT_ERRORS_LIMIT).mapNotNull { line ->
             ErrorLogSource.entries.firstOrNull { it.name == line.labels[SOURCE_LABEL] }?.let { source ->
                 ErrorLogResponse(OffsetDateTime.ofInstant(line.at, clock.zone), source, line.line)
             }
         }
+    }
 
     // 외부 조회 실패(502)만 null로 바꾸고, 그 밖의 예외는 그대로 던집니다.
     private fun <T> externalOrNull(block: () -> T): T? =
@@ -151,6 +157,9 @@ class ServiceErrorsService(
         /** 요청 지표를 내보내는 백엔드가 있는 앱 타입 */
         val BACKEND_TYPES = setOf(AppType.FE_BE, AppType.FE_BE_DB)
         val VIEWER_ROLES = setOf(MemberRole.ADMIN, MemberRole.REVIEWER)
+
+        /** digest로 고정한 이미지 참조(`<저장소>@sha256:<64자>`)의 digest */
+        val IMAGE_DIGEST = Regex("@(sha256:[0-9a-f]{64})$")
 
         const val RECENT_ERRORS_LIMIT = 50
         const val SOURCE_LABEL = "source"

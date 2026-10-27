@@ -5,6 +5,7 @@ import { CopyIcon, ExternalLinkIcon, GitForkIcon, SparklesIcon } from '@lucide/v
 import type { ProjectDetail } from '@/api/project'
 import { forkRepository, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
+import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { clientName, projectLaunchUrl, type LauncherClient } from '@/lib/launcher'
 import { downloadStarter } from '@/api/plugin'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -27,8 +28,6 @@ const installerName = computed(() =>
 watch(client, () => {
   launchRequested.value = false
 })
-
-const BREADCRUMBS = [{ label: '대시보드', to: { name: 'dashboard' } }]
 
 const project = ref<ProjectDetail | null>(null)
 const notFound = ref(false)
@@ -53,6 +52,9 @@ async function download() {
     downloadingStarter.value = false
   }
 }
+
+/** 위치 표시. 확인용 배포 화면처럼 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
+const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
 const hasRepository = computed(() => project.value?.repoUrl != null)
 
@@ -114,7 +116,7 @@ onMounted(load)
   <template v-if="project">
     <PageHeader
       :title="hasRepository ? `${toolName}로 시작` : '저장소 생성'"
-      :breadcrumbs="BREADCRUMBS"
+      :breadcrumbs="breadcrumbs"
     >
       <template #description>
         <CreateSteps :current="hasRepository ? 2 : 1" class="mt-2" />
@@ -243,12 +245,12 @@ onMounted(load)
   </template>
 
   <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="BREADCRUMBS" />
+    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
     <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
   </template>
 
   <template v-else-if="loadError">
-    <PageHeader title="저장소 생성" :breadcrumbs="BREADCRUMBS" />
+    <PageHeader title="저장소 생성" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
 </template>

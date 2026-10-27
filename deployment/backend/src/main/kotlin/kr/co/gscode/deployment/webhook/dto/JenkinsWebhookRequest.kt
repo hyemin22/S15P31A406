@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.webhook.dto
 
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
+import kr.co.gscode.deployment.jenkins.PipelineStatus
 
 /**
  * Jenkins 웹훅(HOOK-01)의 파이프라인 완료 알림입니다. 파이프라인(infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile)은
@@ -28,4 +29,20 @@ data class JenkinsWebhookRequest(
 }
 
 /** Jenkins 빌드 결과(`currentBuild.currentResult`)입니다. */
-enum class PipelineResult { SUCCESS, UNSTABLE, FAILURE, NOT_BUILT, ABORTED }
+enum class PipelineResult {
+    SUCCESS,
+    UNSTABLE,
+    FAILURE,
+    NOT_BUILT,
+    ABORTED,
+    ;
+
+    /** 배포 상태로 바꿉니다. DEP-06(RestJenkinsClient)과 같이 중단·미실행은 취소, 나머지는 실패입니다. */
+    val pipelineStatus: PipelineStatus
+        get() =
+            when (this) {
+                SUCCESS -> PipelineStatus.SUCCEEDED
+                ABORTED, NOT_BUILT -> PipelineStatus.CANCELED
+                UNSTABLE, FAILURE -> PipelineStatus.FAILED
+            }
+}

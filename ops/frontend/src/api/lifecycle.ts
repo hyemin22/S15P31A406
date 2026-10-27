@@ -34,7 +34,7 @@ export type LifecycleEventType =
 
 /** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12) */
 export type FailedStep =
-  | 'REJECT_REVIEW'
+  | 'CANCEL_REVIEW'
   | 'PRECHECK'
   | 'STOP_SERVING'
   | 'BACKUP'

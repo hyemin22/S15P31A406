@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -21,12 +22,16 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import java.time.Duration
 
-/** PROJ-12~14 앱 썸네일 조회·올리기·지우기(S15P31A406-261). 앱 스토어 카드와 앱 상세가 씁니다. */
-@McpExcluded("이미지 파일을 주고받는 포털 화면 전용 API입니다. AI 도구는 PROJ-01·02 응답의 thumbnailUrl로 썸네일이 있는지만 봅니다.")
+/** PROJ-12~15 앱 썸네일 조회·올리기·지우기·자동 촬영 요청(S15P31A406-261·291). 앱 스토어 카드와 앱 상세가 씁니다. */
+@McpExcluded(
+    "이미지 파일을 주고받거나 찍은 이미지를 보고 고르는 포털 화면 전용 API입니다. 확인용 배포 뒤 자동 촬영은 따로 부르지 않아도 됩니다. " +
+        "AI 도구는 PROJ-01·02 응답의 thumbnailUrl로 썸네일이 있는지만 봅니다.",
+)
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/thumbnail")
 class ThumbnailController(
     private val thumbnailService: ThumbnailService,
+    private val thumbnailCaptureService: ThumbnailCaptureService,
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /**
@@ -70,6 +75,17 @@ class ThumbnailController(
         val memberId = currentMemberProvider.currentMemberId()
         return ApiResponse(thumbnailService.upload(memberId, projectId, file.bytes))
     }
+
+    /**
+     * PROJ-15 썸네일 자동 촬영 요청(S15P31A406-291). 지금 확인용 주소의 첫 화면을 찍는 Jenkins Job을 실행하고 202로 바로 응답합니다.
+     * 1~2분 뒤 HOOK-03으로 결과가 오면 직접 올린 썸네일이 있어도 바꿉니다. 화면은 PROJ-02를 몇 번 다시 읽어 바뀐 `thumbnailUrl`을 봅니다.
+     */
+    @PostMapping("/capture")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun capture(
+        @PathVariable projectId: Long,
+    ): ApiResponse<ThumbnailCaptureResponse> =
+        ApiResponse(thumbnailCaptureService.captureNow(currentMemberProvider.currentMemberId(), projectId))
 
     /** PROJ-14 썸네일 지우기. 지우면 화면은 기본 그림을 보여 줍니다. 썸네일이 없어도 204입니다. */
     @DeleteMapping

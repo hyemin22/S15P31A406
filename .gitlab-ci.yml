@@ -137,6 +137,16 @@ service-token-tools:
     - changes:
         paths: [auth/scripts/**/*, infra/helm/platform-apps/**/*, .gitlab-ci.yml]
 
+# 운영 로그 수집기(ADR 0030)의 차트 렌더링·kustomize를 검증합니다. Docker가 필요한 Fluent Bit 실행 검사는 여기서 건너뛰고 로컬에서 돌립니다.
+log-collector:
+  extends: .node
+  script:
+    - apk add --no-cache helm kubectl
+    - node --test infra/k8s/eks/log-collector/tests/*.test.mjs
+  rules:
+    - changes:
+        paths: [infra/k8s/eks/log-collector/**/*, .gitlab-ci.yml]
+
 deployment-frontend:
   extends: .node
   script:

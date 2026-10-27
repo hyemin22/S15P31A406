@@ -137,6 +137,8 @@ gscode:
     # 토큰은 Application을 읽을 수만 있는 gscode-platform 계정으로 발급해 Secret 또는 로컬 .env로만 넣습니다.
     base-url: ${ARGOCD_BASE_URL:}
     token: ${ARGOCD_TOKEN:}
+    # Argo CD Notifications가 반영 결과를 보낼 때(HOOK-04) 쓰는 웹훅 토큰. 비우면 확인용 배포를 빌드 성공으로 끝냅니다(반영 중 단계 없음).
+    webhook-token: ${ARGOCD_WEBHOOK_TOKEN:}
 
 springdoc:
   swagger-ui:

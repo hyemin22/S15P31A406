@@ -9,6 +9,7 @@ import type { DeploymentStarted } from '@/api/deployment'
 import { requestDevDeploy } from '@/api/deployment'
 import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
+import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -49,17 +50,7 @@ const underReview = computed(() => !!project.value?.pendingPublishRequest)
 const canSubmit = computed(() => gitRef.value !== '' && !submitting.value && !underReview.value)
 
 /** 위치 표시. 이 화면은 앱 제작자만 쓰므로 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
-const breadcrumbs = computed(() => [
-  { label: '대시보드', to: { name: 'dashboard' } },
-  ...(project.value
-    ? [
-        {
-          label: project.value.name,
-          to: { name: 'app-detail', params: { projectId: props.projectId } },
-        },
-      ]
-    : []),
-])
+const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback
@@ -152,6 +143,12 @@ onMounted(load)
           검사 › 빌드 › 테스트 › 이미지 저장 › 확인용 배포 순서로 진행합니다. 끝나면 아래 주소에서
           확인하고 공개 요청을 보낼 수 있습니다.
         </p>
+        <RouterLink
+          :to="{ name: 'app-detail', params: { projectId: project.projectId } }"
+          class="inline-flex items-center gap-1 self-start text-primary hover:underline"
+        >
+          앱 상세에서 진행 상황 보기
+        </RouterLink>
         <RouterLink
           :to="appViewRoute(project.projectId, 'preview')"
           class="inline-flex items-center gap-1 self-start text-primary hover:underline"

@@ -35,8 +35,11 @@ const PROJECT: ProjectDetail = {
   deployImageName: 'gscode/sales-dashboard@sha256:1',
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
+  thumbnailCaptureEnabled: false,
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -93,7 +96,7 @@ async function mountProject(overrides: Partial<ProjectDetail>) {
 
 /** 제목 옆 버튼 묶음(PageHeader의 actions) */
 function headerActions(wrapper: Awaited<ReturnType<typeof mountView>>): HTMLElement {
-  return wrapper.find('h2').element.parentElement!.parentElement!.lastElementChild as HTMLElement
+  return wrapper.find('h2').element.closest('div.justify-between')!.lastElementChild as HTMLElement
 }
 
 function editButton(wrapper: Awaited<ReturnType<typeof mountView>>) {
@@ -351,6 +354,29 @@ describe('AppDetailView', () => {
     expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
     expect(wrapper.text()).not.toContain('화면을 플랫폼에서 확인하기')
     expect(wrapper.text()).not.toContain('비공개 전환하기')
+  })
+
+  it('제목 옆 주 버튼과 내 앱 관리 버튼은 같은 일에 같은 아이콘을 글자 앞에 둔다', async () => {
+    const wrapper = await mountProject({ status: 'DEVELOPING', deployImageName: null })
+    const iconOf = (element: Element | null | undefined) => {
+      const icon = element?.firstElementChild
+      expect(icon?.tagName.toLowerCase()).toBe('svg')
+      expect(icon?.getAttribute('aria-hidden')).toBe('true')
+      return icon?.getAttribute('class')
+    }
+
+    const [header, manage] = wrapper
+      .findAll('a[href="/projects/3/publish"]')
+      .map((link) => iconOf(link.element))
+    expect(header).toContain('lucide-send')
+    expect(manage).toBe(header)
+    for (const [selector, icon] of [
+      ['a[href="/projects/3/repository"]', 'lucide-sparkles'],
+      ['a[href="/projects/3/repository?client=claude"]', 'lucide-sparkles'],
+      ['a[href="/projects/3/dev-deploy"]', 'lucide-rocket'],
+    ] as const) {
+      expect(iconOf(wrapper.find(selector).element)).toContain(icon)
+    }
   })
 
   it('공개된 앱의 내 앱 관리에서도 확인용 배포 버튼을 다시 배포로 부른다', async () => {
@@ -692,5 +718,59 @@ describe('AppDetailView', () => {
     const diagram = visitor.find('ol[aria-label="앱 진행 단계"]')
     expect(diagram.text()).toContain('운영 중')
     expect(diagram.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(false)
+  })
+})
+
+describe('AppDetailView 확인용 배포 상태', () => {
+  it('빌드 · 반영 중이면 앱을 다시 읽어 진행 단계를 바꾸고, 끝나면 멈춘다', async () => {
+    vi.useFakeTimers()
+    try {
+      const responses: Partial<ProjectDetail>[] = [
+        { latestDevDeployment: { deploymentId: '3-a', status: 'BUILDING' } },
+        { latestDevDeployment: { deploymentId: '3-a', status: 'DEPLOYING' } },
+        { latestDevDeployment: { deploymentId: '3-a', status: 'SUCCEEDED' } },
+      ]
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, { data: { ...PROJECT, ...responses.shift() } }),
+      )
+      const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
+      const devStep = () =>
+        wrapper
+          .findAll('ol[aria-label="앱 진행 단계"] li')
+          .find((li) => li.text().includes('확인용 배포'))!
+      expect(devStep().text()).toContain('빌드 중')
+
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(devStep().text()).toContain('확인용 주소에 반영 중')
+      // 상태가 바뀌었으니 다시 3초 뒤에 읽습니다.
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(devStep().attributes('data-state')).toBe('done')
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('화면을 떠나면 다시 읽지 않는다', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, {
+          data: { ...PROJECT, latestDevDeployment: { deploymentId: '3-a', status: 'BUILDING' } },
+        }),
+      )
+      const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
+      wrapper.unmount()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

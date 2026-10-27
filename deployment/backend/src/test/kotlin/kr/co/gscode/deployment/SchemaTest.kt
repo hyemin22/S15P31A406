@@ -28,6 +28,7 @@ class SchemaTest(
                 "app",
                 "app_daily_access",
                 "app_data_source",
+                "app_favorite",
                 "app_health",
                 "data_source",
                 "lifecycle_event",

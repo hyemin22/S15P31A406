@@ -168,6 +168,31 @@ describe('운영 관리 헤더', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  // S15P31A406-297: 좁은 화면 주 메뉴는 가로 스크롤 대신 아이콘만 보여 준다
+  it('주 메뉴는 sm 미만에서 글자를 sr-only로 숨기고 툴팁으로 이름을 알려 준다', async () => {
+    stubAuth()
+    const wrapper = await mountLayout()
+    const links = wrapper.get('nav[aria-label="주 메뉴"]').findAll('a')
+
+    expect(links.map((link) => link.attributes('title'))).toEqual([
+      '운영 현황',
+      '비활성 서비스',
+      '사용자 · 역할',
+      '개발 규칙',
+    ])
+    for (const link of links) {
+      expect(link.classes()).toEqual(
+        expect.arrayContaining(['w-11', 'justify-center', 'sm:w-auto', 'sm:px-3']),
+      )
+      const label = link.get('span')
+      expect(label.text()).toBe(link.attributes('title'))
+      expect(label.classes()).toEqual(['sr-only', 'sm:not-sr-only'])
+    }
+    const current = links.find((link) => link.attributes('aria-current') === 'page')!
+    expect(current.text()).toBe('운영 현황')
+    expect(current.classes()).toContain('bg-sidebar-accent')
+  })
+
   it('읽지 않은 알림 수를 알림 버튼에 표시하고, 실패하면 알려 준다', async () => {
     stubAuth()
     getNotifications.mockResolvedValue(page(4))

@@ -411,13 +411,13 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 배포 플랫폼 가짜. 호출을 "종류 환경 값" 문자열로 [calls]에 남긴다. 재시작은 반려·서빙 조회를 쓰지 않는다. */
+    /** 배포 플랫폼 가짜. 호출을 "종류 환경 값" 문자열로 [calls]에 남긴다. 재시작은 심사 취소·서빙 조회를 쓰지 않는다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
-        override fun rejectReview(
+        override fun cancelReview(
             projectId: Long,
             reason: String,
             actorId: Long?,
-        ) = error("재시작은 반려를 요청하지 않습니다")
+        ) = error("재시작은 심사 취소를 요청하지 않습니다")
 
         override fun switchServing(
             projectId: Long,

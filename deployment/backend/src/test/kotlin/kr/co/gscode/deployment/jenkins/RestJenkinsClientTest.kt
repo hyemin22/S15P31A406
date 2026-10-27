@@ -23,6 +23,7 @@ import java.time.OffsetDateTime
 import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -237,6 +238,77 @@ class RestJenkinsClientTest {
 
         assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { unconfigured.triggerPipeline(request) }
         assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { unconfigured.findRun(APP_JOB, REQUEST_ID) }
+    }
+
+    @Test
+    fun `빌드 로그는 앱 Job 빌드의 consoleText를 읽고, 길면 뒷부분만 줄 단위로 남긴다`() {
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, "FAILURE"))))
+        server
+            .expect(path("$APP_JOB_PATH/12/consoleText"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess("첫 줄입니다\n둘째 줄\nERROR: 빌드 실패\n", MediaType.TEXT_PLAIN))
+
+        val log = checkNotNull(client.readLog(APP_JOB, REQUEST_ID, maxBytes = 30))
+
+        assertEquals(BuildLog(12, "ERROR: 빌드 실패\n", truncated = true), log)
+        server.verify()
+    }
+
+    @Test
+    fun `앱 Job 빌드가 없으면 입구 Job 빌드의 로그를 읽고, 어디에도 없으면 null이다`() {
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds", build(5, "FAILURE"))))
+        server.expect(path("/job/$DISPATCH_JOB/5/consoleText")).andRespond(withSuccess("앱 Job을 만들지 못했습니다\n", MediaType.TEXT_PLAIN))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds")))
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds")))
+
+        assertEquals(BuildLog(null, "앱 Job을 만들지 못했습니다\n", truncated = false), client.readLog(APP_JOB, REQUEST_ID, 1024))
+        assertNull(client.readLog(APP_JOB, REQUEST_ID, 1024))
+        server.verify()
+    }
+
+    @Test
+    fun `취소는 실행 중인 입구 Job 빌드, 대기열 항목, 앱 Job 빌드를 멈춘다`() {
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds", build(5, null, inProgress = true))))
+        server.expect(path("/job/$DISPATCH_JOB/5/stop")).andExpect(method(HttpMethod.POST)).andRespond(withStatus(HttpStatus.FOUND))
+        server.expect(path("/queue/api/json")).andRespond(json(queue("3-other", REQUEST_ID)))
+        server
+            .expect(path("/queue/cancelItem"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect { assertEquals("id=2", it.uri.query) }
+            // 일부 Jenkins는 취소한 뒤 없는 주소로 보내 404가 옵니다.
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, null, inProgress = true))))
+        server.expect(path("$APP_JOB_PATH/12/stop")).andExpect(method(HttpMethod.POST)).andRespond(withStatus(HttpStatus.OK))
+
+        assertTrue(client.cancelRun(APP_JOB, REQUEST_ID))
+        server.verify()
+    }
+
+    @Test
+    fun `이미 끝난 실행은 멈추지 않고 false이며, 멈출 권한이 없으면 ERR-COMMON-07이다`() {
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds", build(5, "SUCCESS"))))
+        server.expect(path("/queue/api/json")).andRespond(json(queue()))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, "FAILURE"))))
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds")))
+        server.expect(path("/queue/api/json")).andRespond(json(queue(REQUEST_ID)))
+        server.expect(path("/queue/cancelItem")).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        assertFalse(client.cancelRun(APP_JOB, REQUEST_ID))
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.cancelRun(APP_JOB, REQUEST_ID) }
+        server.verify()
+    }
+
+    @Test
+    fun `로그 뒷부분 읽기는 여러 번에 나눠 받아도 마지막 바이트만 남기고, 짧으면 자르지 않는다`() {
+        val long = (1..200).joinToString("") { "line-$it\n" }
+
+        val (tail, truncated) = LogTail.read(long.byteInputStream(), 25)
+
+        assertTrue(truncated)
+        assertEquals("line-199\nline-200\n", tail)
+        assertEquals("짧은 로그" to false, LogTail.read("짧은 로그".byteInputStream(), 1024))
+        assertEquals("" to false, LogTail.read(ByteArray(0).inputStream(), 8))
     }
 
     /** 쿼리(tree)는 빼고 경로만 비교합니다. */

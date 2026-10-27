@@ -1,0 +1,393 @@
+package kr.co.gscode.deployment.deploy
+
+import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.argocd.ArgoApplication
+import kr.co.gscode.deployment.argocd.FakeArgoCdClient
+import kr.co.gscode.deployment.deploy.domain.DeploymentId
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
+import kr.co.gscode.deployment.jenkins.BuildLog
+import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
+import kr.co.gscode.deployment.jenkins.PipelineReport
+import kr.co.gscode.deployment.jenkins.PipelineRun
+import kr.co.gscode.deployment.jenkins.PipelineStatus
+import kr.co.gscode.deployment.manifest.AppDirectory
+import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
+import java.time.OffsetDateTime
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * 최근 확인용 배포 상태(app.develop_deploy_status) 통합 테스트입니다. 배포 요청(DEP-01) → Jenkins 웹훅(HOOK-01) → Argo CD 웹훅(HOOK-04)으로
+ * 빌드 중 → 반영 중 → 성공·실패가 되는지, 배포 취소(DEP-16)와 빌드 로그(DEP-10)를 봅니다.
+ * 요청마다 커밋된 DB 값을 읽으려고 테스트 트랜잭션을 쓰지 않고, 끝나면 데이터를 지웁니다.
+ */
+@IntegrationTest
+class DevDeployStatusFlowTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val jdbcTemplate: JdbcTemplate,
+    @Autowired private val store: FakeDeployManifestStore,
+    @Autowired private val argoCd: FakeArgoCdClient,
+    @Autowired private val jenkins: FakeJenkinsClient,
+    @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val appRepository: AppRepository,
+) {
+    private var ownerId = 0L
+    private var otherId = 0L
+    private var adminId = 0L
+    private var projectId = 0L
+    private val appJob: String
+        get() = "oil-stock-$projectId"
+
+    @BeforeEach
+    fun setUp() {
+        store.reset()
+        argoCd.reset()
+        jenkins.reset()
+        gitLab.reset()
+        gitLab.addProject("gscode-apps/oil-stock", listOf(branch("main", "2026-10-19T10:00:00+09:00", isDefault = true)))
+        store.enabled = true
+        // 반영 판정은 실제 시계로 커밋 뒤 10분을 재므로, 커밋 시각을 지금으로 둡니다.
+        store.now = OffsetDateTime.now()
+        argoCd.enabled = true
+        ownerId = insertMember("owner", "DEVELOPER")
+        otherId = insertMember("other", "DEVELOPER")
+        adminId = insertMember("admin", "ADMIN")
+        val templateId =
+            queryForId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
+        projectId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain, repo_url)
+                VALUES ('유류 재고 대시보드', 'FE_BE', 'DASHBOARD', $ownerId, $templateId, 'oil-stock', 'gscode-apps/oil-stock')
+                RETURNING app_id
+                """.trimIndent(),
+            )
+    }
+
+    @AfterEach
+    fun cleanUp() {
+        store.reset()
+        argoCd.reset()
+        jenkins.reset()
+        gitLab.reset()
+        listOf("notification", "publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+    }
+
+    @Test
+    fun `확인용 배포를 요청하면 빌드 중으로 기록하고 상세와 대시보드가 최근 배포를 보여 준다`() {
+        assertNull(appColumn("develop_deploy_status::text"))
+        mockMvc.get("/api/v1/projects/$projectId") { auth(ownerId) }.andExpect { jsonPath("$.data.latestDevDeployment") { value(null) } }
+
+        val id = requestDev()
+
+        assertEquals("BUILDING", status())
+        assertEquals(id.value, appColumn("develop_deployment_id"))
+        mockMvc.get("/api/v1/projects/$projectId") { auth(ownerId) }.andExpect {
+            jsonPath("$.data.latestDevDeployment.deploymentId") { value(id.value) }
+            jsonPath("$.data.latestDevDeployment.status") { value("BUILDING") }
+        }
+        mockMvc.get("/api/v1/dashboard/me") { auth(ownerId) }.andExpect {
+            jsonPath("$.data.projects[0].latestDevDeployment.deploymentId") { value(id.value) }
+            jsonPath("$.data.projects[0].latestDevDeployment.status") { value("BUILDING") }
+        }
+        // 화면이 다시 읽어도 Jenkins를 부르지 않습니다.
+        assertTrue(jenkins.canceled.isEmpty())
+    }
+
+    @Test
+    fun `빌드가 실패하면 실패, 중단되면 취소다`() {
+        val failed = requestDev()
+        jenkinsWebhook(failed, "FAILURE").andExpect { status { isNoContent() } }
+        assertEquals("FAILED", status())
+
+        val aborted = requestDev()
+        jenkinsWebhook(aborted, "ABORTED").andExpect { status { isNoContent() } }
+        assertEquals("CANCELED", status())
+    }
+
+    @Test
+    fun `빌드가 성공하면 배포 정의를 커밋하고 반영 중이 되며, Argo CD가 반영을 알리면 성공이다`() {
+        val id = requestDev()
+
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+
+        assertEquals("DEPLOYING", status())
+        assertEquals(image("a"), appColumn("develop_image_name"))
+        assertEquals(1, store.commits.size)
+
+        // 아직 Application이 없거나 반영 전이면 그대로입니다.
+        argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
+        assertEquals("DEPLOYING", status())
+
+        val head = checkNotNull(store.head)
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Healthy")
+        argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
+        assertEquals("DEPLOYING", status(), "주소 Application이 반영되기 전입니다.")
+
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
+        repeat(2) { argoWebhook("$appJob-routing").andExpect { status { isNoContent() } } }
+        assertEquals("SUCCEEDED", status())
+
+        // 끝난 배포에 늦게 온 알림은 상태를 바꾸지 않습니다.
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Degraded")
+        argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
+        assertEquals("SUCCEEDED", status())
+    }
+
+    @Test
+    fun `반영한 release가 Degraded면 실패다`() {
+        val id = requestDev()
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", checkNotNull(store.head), "Degraded")
+
+        argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
+
+        assertEquals("FAILED", status())
+    }
+
+    @Test
+    fun `앞선 배포와 다른 앱의 알림은 최근 배포 상태를 바꾸지 않는다`() {
+        val first = requestDev()
+        val latest = requestDev()
+
+        jenkinsWebhook(first, "FAILURE").andExpect { status { isNoContent() } }
+        assertEquals("BUILDING", status())
+        assertEquals(latest.value, appColumn("develop_deployment_id"))
+
+        jenkinsWebhook(latest, "SUCCESS", image("b")).andExpect { status { isNoContent() } }
+        assertEquals("DEPLOYING", status())
+        val head = checkNotNull(store.head)
+        argoCd.applications[releaseApplication(first)] = ArgoApplication("Synced", head, "Degraded")
+        listOf(releaseApplication(first), "gscode-platform", "oil-stock-${projectId + 1}-routing", "argocd").forEach {
+            argoWebhook(it).andExpect { status { isNoContent() } }
+        }
+        assertEquals("DEPLOYING", status())
+    }
+
+    @Test
+    fun `Argo CD 반영 알림을 받지 않는 환경은 빌드가 성공하면 바로 성공이다`() {
+        argoCd.enabled = false
+        val id = requestDev()
+
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+
+        assertEquals("SUCCEEDED", status())
+    }
+
+    @Test
+    fun `Argo CD 웹훅은 자기 토큰으로만 받고, 필수 값이 빠지면 ERR-COMMON-01이다`() {
+        argoWebhook("$appJob-routing", token = null).andExpect { error(401, "ERR-HOOK-01") }
+        argoWebhook("$appJob-routing", token = "test-webhook-token").andExpect { error(401, "ERR-HOOK-01") }
+        mockMvc
+            .post("/api/v1/webhooks/argocd") {
+                header(WebhookTokenInterceptor.TOKEN_HEADER, ARGOCD_TOKEN)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"healthStatus": "Healthy"}"""
+            }.andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `빌드 중인 배포를 취소하면 Jenkins 실행을 멈추고 취소로 두며, 늦게 온 성공 알림은 반영하지 않는다`() {
+        val id = requestDev()
+        jenkins.putRun(appJob, id.value, PipelineRun(PipelineStatus.IN_PROGRESS, buildNumber = 3))
+
+        cancel(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.deploymentId") { value(id.value) }
+            jsonPath("$.data.status") { value("CANCELED") }
+        }
+
+        assertEquals(listOf(appJob to id.value), jenkins.canceled)
+        assertEquals("CANCELED", status())
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        assertEquals("CANCELED", status())
+        assertNull(appColumn("develop_image_name"))
+        assertEquals(0, store.commits.size)
+    }
+
+    @Test
+    fun `웹훅을 놓친 배포를 취소하면 멈추지 않고 Jenkins 결과로 바로잡는다`() {
+        val failed = requestDev()
+        jenkins.putRun(appJob, failed.value, PipelineRun(PipelineStatus.FAILED, buildNumber = 3))
+
+        cancel(failed, ownerId).andExpect { jsonPath("$.data.status") { value("FAILED") } }
+        assertEquals("FAILED", status())
+
+        val succeeded = requestDev()
+        jenkins.putRun(
+            appJob,
+            succeeded.value,
+            PipelineRun(PipelineStatus.SUCCEEDED, buildNumber = 4, report = PipelineReport(imageName = image("c"))),
+        )
+
+        cancel(succeeded, ownerId).andExpect { jsonPath("$.data.status") { value("DEPLOYING") } }
+        assertEquals("DEPLOYING", status())
+        assertEquals(image("c"), appColumn("develop_image_name"))
+        assertEquals(1, store.commits.size)
+        assertTrue(jenkins.canceled.isEmpty())
+    }
+
+    @Test
+    fun `반영 중인 배포는 취소할 수 없고, 반영이 끝났으면 결과를 돌려준다`() {
+        val id = requestDev()
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+
+        cancel(id, ownerId).andExpect { error(409, "ERR-DEP-12") }
+        assertEquals("DEPLOYING", status())
+
+        val head = checkNotNull(store.head)
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Healthy")
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
+        cancel(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.status") { value("SUCCEEDED") }
+        }
+        assertEquals("SUCCEEDED", status())
+    }
+
+    @Test
+    fun `배포 취소는 담당 현업자와 관리자만 하고, 없는 배포는 ERR-DEP-01이다`() {
+        val id = requestDev()
+        jenkins.putRun(appJob, id.value, PipelineRun(PipelineStatus.QUEUED))
+
+        cancel(id, otherId).andExpect { error(403, "ERR-COMMON-03") }
+        assertEquals("BUILDING", status())
+        cancel(id, adminId).andExpect { jsonPath("$.data.status") { value("CANCELED") } }
+
+        cancel(DeploymentId.create(projectId), ownerId).andExpect { error(404, "ERR-DEP-01") }
+        mockMvc.post("/api/v1/deployments/not-an-id/cancel") { auth(ownerId) }.andExpect { error(404, "ERR-DEP-01") }
+    }
+
+    @Test
+    fun `빌드 로그는 담당 현업자와 관리자가 뒷부분을 비밀값을 가려 본다`() {
+        val id = requestDev()
+        jenkins.putLog(
+            appJob,
+            id.value,
+            BuildLog(7, "npm ERR! 401 glpat-abcdefghijklmnopqrstu\nDB_PASSWORD=hunter22\nnpm ERR! build failed\n", truncated = true),
+        )
+
+        logs(id, ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.deploymentId") { value(id.value) }
+            jsonPath("$.data.buildNumber") { value(7) }
+            jsonPath("$.data.truncated") { value(true) }
+            jsonPath("$.data.log") { value(containsString("npm ERR! build failed")) }
+            jsonPath("$.data.log") { value(containsString("DB_PASSWORD=****")) }
+            jsonPath("$.data.log") { value(not(containsString("glpat-"))) }
+            jsonPath("$.data.log") { value(not(containsString("hunter22"))) }
+        }
+        assertEquals(512 * 1024, jenkins.lastLogMaxBytes)
+        logs(id, adminId).andExpect { status { isOk() } }
+        logs(id, otherId).andExpect { error(403, "ERR-COMMON-03") }
+        logs(DeploymentId.create(projectId), ownerId).andExpect { error(404, "ERR-DEP-01") }
+    }
+
+    private fun requestDev(): DeploymentId {
+        mockMvc
+            .post("/api/v1/projects/$projectId/deployments/dev") {
+                auth(ownerId)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"gitRef": "main"}"""
+            }.andExpect { status { isAccepted() } }
+        return checkNotNull(DeploymentId.parse(checkNotNull(appColumn("develop_deployment_id"))))
+    }
+
+    private fun jenkinsWebhook(
+        id: DeploymentId,
+        result: String,
+        imageName: String? = null,
+    ): ResultActionsDsl =
+        mockMvc.post("/api/v1/webhooks/jenkins") {
+            header(WebhookTokenInterceptor.TOKEN_HEADER, "test-webhook-token")
+            contentType = MediaType.APPLICATION_JSON
+            content =
+                """
+                {"requestId": "${id.value}", "projectId": $projectId, "result": "$result", "buildNumber": 1,
+                 "imageName": ${imageName?.let { "\"$it\"" }}}
+                """.trimIndent()
+        }
+
+    /** Argo CD Notifications 템플릿(argocd-values.yaml)이 보내는 본문과 같은 모양입니다. 플랫폼은 이름만 믿습니다. */
+    private fun argoWebhook(
+        application: String,
+        token: String? = ARGOCD_TOKEN,
+    ): ResultActionsDsl =
+        mockMvc.post("/api/v1/webhooks/argocd") {
+            token?.let { header(WebhookTokenInterceptor.TOKEN_HEADER, it) }
+            contentType = MediaType.APPLICATION_JSON
+            content =
+                """
+                {"application": "$application", "project": "gscode-apps", "revision": "commit-1",
+                 "syncStatus": "Synced", "healthStatus": "Healthy", "operationPhase": "Succeeded"}
+                """.trimIndent()
+        }
+
+    private fun cancel(
+        id: DeploymentId,
+        memberId: Long,
+    ): ResultActionsDsl = mockMvc.post("/api/v1/deployments/${id.value}/cancel") { auth(memberId) }
+
+    private fun logs(
+        id: DeploymentId,
+        memberId: Long,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/deployments/${id.value}/logs") { auth(memberId) }
+
+    private fun org.springframework.test.web.servlet.MockHttpServletRequestDsl.auth(memberId: Long) {
+        header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+    }
+
+    private fun MockMvcResultMatchersDsl.error(
+        httpStatus: Int,
+        code: String,
+    ) {
+        status { isEqualTo(httpStatus) }
+        jsonPath("$.error.code") { value(code) }
+    }
+
+    private fun releaseApplication(id: DeploymentId): String =
+        AppDirectory(checkNotNull(appRepository.findById(projectId).orElse(null))).releaseApplication(id.value)
+
+    private fun image(digestFill: String) = "registry.example.com/apps/oil-stock-$projectId@sha256:${digestFill.repeat(64)}"
+
+    private fun status(): String? = appColumn("develop_deploy_status::text")
+
+    private fun appColumn(column: String): String? =
+        jdbcTemplate.queryForObject("SELECT $column FROM app WHERE app_id = ?", String::class.java, projectId)
+
+    private fun insertMember(
+        name: String,
+        role: String,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO member (name, sso_subject, employee_no, email, role)
+            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id
+            """.trimIndent(),
+        )
+
+    private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+
+    private companion object {
+        const val ARGOCD_TOKEN = "test-argocd-webhook-token"
+    }
+}

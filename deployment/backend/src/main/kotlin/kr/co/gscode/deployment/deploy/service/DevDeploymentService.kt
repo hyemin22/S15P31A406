@@ -1,8 +1,11 @@
 package kr.co.gscode.deployment.deploy.service
 
+import kr.co.gscode.deployment.deploy.domain.BuildLogMasker
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.deploy.domain.pipelineJobName
+import kr.co.gscode.deployment.deploy.dto.BuildLogResponse
 import kr.co.gscode.deployment.deploy.dto.DeploymentStartedResponse
+import kr.co.gscode.deployment.deploy.dto.DevDeploymentStateResponse
 import kr.co.gscode.deployment.deploy.dto.PipelineResponse
 import kr.co.gscode.deployment.gitlab.GitLabClient
 import kr.co.gscode.deployment.gitlab.GitLabProperties
@@ -12,7 +15,10 @@ import kr.co.gscode.deployment.jenkins.JenkinsClient
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.PipelineTriggerRequest
 import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
@@ -25,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional
 /**
  * 개발 배포를 Jenkins 파이프라인으로 실행하고 진행 상황을 읽습니다.
  * 배포 기록은 DB에 두지 않고 Jenkins 빌드 기록에서 읽습니다. 성공한 빌드의 이미지는 웹훅(HOOK-01)을 받을 때 앱에 기록합니다.
+ * 목록 화면을 위해 앱마다 최근 확인용 배포 한 건의 상태만 DB에 둡니다([DevDeployStatusService]).
  */
 @Service
 @Transactional(readOnly = true)
@@ -37,6 +44,7 @@ class DevDeploymentService(
     private val gitLab: GitLabProperties,
     private val deployManifestService: DeployManifestService,
     private val ruleService: kr.co.gscode.deployment.rules.RuleService,
+    private val devDeployStatusService: DevDeployStatusService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -80,6 +88,8 @@ class DevDeploymentService(
                 checkRef = policy.checkRef,
             ),
         )
+        // 실행 요청이 실패하면 예외로 트랜잭션이 되돌려져 상태도 남지 않습니다.
+        app.startDevelopDeploy(deploymentId.value)
         return DeploymentStartedResponse(deploymentId.value, PipelineStatus.QUEUED)
     }
 
@@ -166,6 +176,83 @@ class DevDeploymentService(
         )
     }
 
+    /**
+     * DEP-10 빌드 로그. 담당 현업자와 관리자만 봅니다. Jenkins 빌드 로그의 뒷부분([MAX_LOG_BYTES])을 읽고 흔한 형식의 비밀값을 한 번 더 가립니다
+     * ([BuildLogMasker]). 형식이 틀리거나 Jenkins에 빌드가 없는(대기열에만 있거나 보관 기간이 지난) 배포 ID는 ERR-DEP-01입니다.
+     */
+    fun logs(
+        memberId: Long,
+        deploymentId: String,
+    ): BuildLogResponse {
+        val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        val app =
+            appRepository.findByIdOrNull(id.projectId)?.takeUnless { it.isDisposed }
+                ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        checkOwnerOrAdmin(memberId, app)
+        val buildLog =
+            jenkinsClient.readLog(app.pipelineJobName, id.value, MAX_LOG_BYTES) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        return BuildLogResponse(id.value, buildLog.buildNumber, BuildLogMasker.mask(buildLog.text), buildLog.truncated)
+    }
+
+    /**
+     * DEP-16 확인용 배포 취소. 담당 현업자와 관리자가 합니다. 앱 행을 잠그고 그 배포의 실제 상태를 한 번 확인합니다.
+     * - Jenkins에서 아직 기다리거나 빌드 중이면 멈추고 취소로 기록합니다.
+     * - 이미 끝났으면 멈추지 않고, 최근 배포가 빌드 중으로 남아 있으면(웹훅을 놓침) 실제 결과로 바로잡습니다. 성공한 빌드는 웹훅처럼 개발 주소에 배포합니다.
+     * - 반영 중이면 배포 정의를 이미 커밋했으므로 취소할 수 없습니다(ERR-DEP-12). 그 전에 Argo CD 반영 결과를 한 번 확인해, 끝났으면 결과로 바꿔 돌려줍니다.
+     */
+    @Transactional
+    fun cancel(
+        memberId: Long,
+        deploymentId: String,
+    ): DevDeploymentStateResponse {
+        val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        val app = appRepository.findByIdForUpdate(id.projectId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        checkOwnerOrAdmin(memberId, app)
+        val latest = app.developDeploymentId == id.value
+        if (latest && app.developDeployStatus == DevelopDeployStatus.DEPLOYING) {
+            devDeployStatusService.applyReflection(app, id)
+            if (app.developDeployStatus == DevelopDeployStatus.DEPLOYING) throw BusinessException(ErrorCode.DEV_DEPLOY_NOT_CANCELABLE)
+            return DevDeploymentStateResponse(id.value, checkNotNull(app.developDeployStatus))
+        }
+
+        var run = jenkinsClient.findRun(app.pipelineJobName, id.value) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        if (run.status == PipelineStatus.QUEUED || run.status == PipelineStatus.IN_PROGRESS) {
+            if (jenkinsClient.cancelRun(app.pipelineJobName, id.value)) {
+                log.info("확인용 배포를 취소했습니다. projectId={} deploymentId={} memberId={}", app.id, id, memberId)
+                app.advanceDevelopDeploy(id.value, DevelopDeployStatus.CANCELED)
+                return DevDeploymentStateResponse(id.value, DevelopDeployStatus.CANCELED)
+            }
+            // 확인한 뒤 멈추기 전에 끝났습니다. 끝난 결과를 다시 읽습니다.
+            run = jenkinsClient.findRun(app.pipelineJobName, id.value) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        }
+        if (latest && app.developDeployStatus == DevelopDeployStatus.BUILDING) {
+            log.warn("웹훅을 받지 못한 확인용 배포를 Jenkins 결과로 바로잡습니다. projectId={} deploymentId={} status={}", app.id, id, run.status)
+            devDeployStatusService.applyBuildResult(app, id, run.status, run.report?.imageName)
+        }
+        val status = if (latest) app.developDeployStatus else null
+        return DevDeploymentStateResponse(id.value, status ?: run.status.toDevelopDeployStatus())
+    }
+
+    /** 폐기되지 않은 앱의 담당 현업자이거나 관리자인지 확인합니다. 화면의 버튼과 별개로 API가 다시 확인합니다. */
+    private fun checkOwnerOrAdmin(
+        memberId: Long,
+        app: App,
+    ) {
+        val member =
+            memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
+                ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        if (app.owner.id != member.id && member.role != MemberRole.ADMIN) throw BusinessException(ErrorCode.FORBIDDEN)
+    }
+
+    /** 다른(앞선) 배포는 앱 상태에 없으므로 Jenkins 상태를 그대로 옮깁니다. 반영 단계는 보지 않습니다. */
+    private fun PipelineStatus.toDevelopDeployStatus(): DevelopDeployStatus =
+        when (this) {
+            PipelineStatus.QUEUED, PipelineStatus.IN_PROGRESS -> DevelopDeployStatus.BUILDING
+            PipelineStatus.SUCCEEDED -> DevelopDeployStatus.SUCCEEDED
+            PipelineStatus.FAILED -> DevelopDeployStatus.FAILED
+            PipelineStatus.CANCELED -> DevelopDeployStatus.CANCELED
+        }
+
     /** `app.repo_url`에는 GitLab 경로(`group/project`)만 저장하므로 Clone 주소를 만들어 넘깁니다. */
     private fun cloneUrl(repoPath: String): String {
         if (gitLab.baseUrl.isBlank()) {
@@ -173,5 +260,10 @@ class DevDeploymentService(
             throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
         }
         return "${gitLab.baseUrl.trimEnd('/')}/$repoPath.git"
+    }
+
+    companion object {
+        /** 빌드 로그는 뒷부분 512KiB까지 돌려줍니다. 실패 원인은 대개 로그 끝에 있습니다. */
+        const val MAX_LOG_BYTES = 512 * 1024
     }
 }

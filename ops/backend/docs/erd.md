@@ -13,6 +13,7 @@
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([아래 절](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection`. 운영 관리는 쓰지 않고 같은 DB라 스키마만 맞춥니다([팀 ERD](../../../docs/wiki/02-architecture/erd.md#ai-도구-연결-테이블)) |
+| 즐겨찾기(배포 플랫폼) | `app_favorite`. 운영 관리는 쓰지 않고 같은 DB라 스키마만 맞춥니다. 회원·앱 행을 지우면 함께 지워집니다([팀 ERD](../../../docs/wiki/02-architecture/erd.md#app_favorite-앱-즐겨찾기)) |
 | 접속 기록(인증 서버가 씀) | `app_daily_access`. 운영 관리가 읽어 접속 반영·수집 공백일·활용도를 계산하고, 정리 배치가 100일 지난 행을 지웁니다([팀 ERD](../../../docs/wiki/02-architecture/erd.md#접속-기록-테이블)) |
 
 | ENUM 타입 | 값 |

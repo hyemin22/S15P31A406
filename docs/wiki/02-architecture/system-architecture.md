@@ -62,9 +62,8 @@ flowchart LR
     C6 -->|개발 환경에서 확인 후| P4 --> A1
     A2 -->|승인| C7 --> O1
     A2 -->|보완 요청| L4
-    A2 -->|반려| X(["종료 · 사유 기록"])
 
-    linkStyle 22,27,28 stroke:#e5484d
+    linkStyle 22,27 stroke:#e5484d
     linkStyle 25 stroke:#30a46c
 ```
 
@@ -72,12 +71,12 @@ flowchart LR
 | --- | --- |
 | 점선 상자 (원본 그림) | 최초 1회: AI 코딩 도구 설치, 기획, 프로젝트 생성, 저장소 클론, GitLab 저장소 생성 |
 | 실선 상자 | 매번 거치는 단계 |
-| 빨간 화살표 | 되돌아가는 경로 (실패, 보완 요청, 반려) |
+| 빨간 화살표 | 되돌아가는 경로 (실패, 보완 요청) |
 
 - **최초 1회**: AI 코딩 도구(Codex)와 플러그인(기획 스킬) 설치, 기획, 프로젝트 생성, 저장소 클론은 앱마다 처음 한 번만 거칩니다. Codex는 사용자가 직접(수동으로) 설치합니다.
 - **시작 도우미 보완(S15P31A406-214)**: Windows + Codex는 포털에서 시작 도우미를 받아 최초 실행한 뒤 버튼으로 기획용 폴더의 Codex를 엽니다. 도우미가 플러그인과 전용 MCP 연결을 준비하고, 로그인·연결 동의·GitLab 초대 수락은 사용자가 합니다. 생성 후 실제 Git 접근 확인 뒤 저장소를 내려받고 기획서를 보존해 개발을 잇습니다. 기존 그림의 수동 플러그인 설치·클론 안내를 이 경로로 보완하며, Codex·Git 자체가 없으면 공식 설치 절차를 안내합니다([ADR 0027](adr/0027-windows-start-launcher.md), [설치 절차](../03-conventions/start-launcher.md)).
 - **개발 배포**: 승인 없이 파이프라인이 실행되고, 통과하면 아티팩트를 저장(이미지는 ECR, 필요하면 S3 활용)한 뒤 개발 환경(`{프로젝트명}.dev.gscode.co.kr`)에 배포합니다. 실패하면 사유가 AI 도구로 전달되고 현업자는 구현 단계로 돌아갑니다.
-- **공개 배포**: 개발 환경에서 확인한 뒤 공개 심사를 요청합니다. 승인되면 심사한 개발 pod를 다시 빌드·배포하지 않고 그대로 운영 pod로 승격해 공개 주소(`{프로젝트명}.gscode.co.kr`)로 서비스합니다. 보완 요청이면 구현부터 다시 하고, 반려면 사유를 기록하고 끝납니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에 다시 배포하려면 심사를 먼저 취소합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
+- **공개 배포**: 개발 환경에서 확인한 뒤 공개 심사를 요청합니다. 승인되면 심사한 개발 pod를 다시 빌드·배포하지 않고 그대로 운영 pod로 승격해 공개 주소(`{프로젝트명}.gscode.co.kr`)로 서비스합니다. 보완 요청이면 구현부터 다시 합니다. 심사 결과는 승인·보완 요청 두 가지입니다(반려는 S15P31A406-289에서 없앰). 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에 다시 배포하려면 심사를 먼저 취소합니다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)).
 - **심사 원칙** (승인자 메모):
   - 사소한 수정·업데이트도 재심사가 필요합니다.
   - 승인할 때 운영 데이터 접근 권한도 함께 부여합니다.
@@ -172,7 +171,7 @@ flowchart LR
 
     AUTH -->|접속 기록 DAU/MAU| RDS
     APPS -->|CPU/RAM 사용량| PROM
-    APPS -->|FE/BE 오류 로그| LOKI
+    EKS -.->|컨테이너 로그<br/>Fluent Bit DaemonSet| LOKI
 
     BIZ -->|"CREATE EXTERNAL TABLE<br/>(S3 Location 지정)"| ATH
 ```
@@ -204,17 +203,22 @@ flowchart LR
 6. 인증 서버는 공개 주소로 들어온 요청에서 앱이 운영 중이면 로그인한 사내 사용자 모두를 들여보냅니다.
 
 - 앱마다 승인 대기 중인 심사는 하나뿐입니다. 심사 중에는 개발 배포를 할 수 없고, 소스를 고쳐 다시 배포하려면 심사를 취소(DEP-05)합니다.
-- 보완 요청·반려는 앱과 pod를 바꾸지 않습니다. 업데이트 심사라면 이전 운영 pod가 계속 서비스합니다.
+- 보완 요청은 앱과 pod를 바꾸지 않습니다. 업데이트 심사라면 이전 운영 pod가 계속 서비스합니다.
 
 ### 운영 데이터 수집
 
-서비스 영역의 앱은 메트릭과 오류 로그를 SSAFY EC2로 보내고, 접속은 인증 서버가 RDS PostgreSQL의 접속 기록 테이블에 남깁니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
+서비스 영역의 앱 메트릭과 로그는 SSAFY EC2에 모이고, 접속은 인증 서버가 RDS PostgreSQL의 접속 기록 테이블에 남깁니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
 
 | 데이터 | 저장소 | 용도 |
 | --- | --- | --- |
 | 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
+
+- **로그 수집**([ADR 0030](adr/0030-fluent-bit-log-collector.md)): 앱은 표준 출력에만 로그를 쓰고 Loki를 직접 부르지 않습니다. EKS 노드마다 도는 Fluent Bit(DaemonSet, `logging` 네임스페이스)가 노드의 컨테이너 로그를 읽어 라벨을 붙이고, NAT를 거쳐 SSAFY EC2의 Loki(`:3100`, HTTPS·전송 계정)로 보냅니다. 플랫폼 앱(`gscode`)과 사용자 앱(`app-*`)은 모두, 시스템 네임스페이스는 오류·경고만 보냅니다. Loki는 14일 보관하고 7일 넘은 로그는 거절합니다.
+- **라벨**: 사용자 앱은 `app_id`·`source`(`BE`, 백엔드가 남긴 FE 오류는 `FE`)·`level`, 그 밖은 `namespace`·`app`·`level`입니다(모두 `job="eks"`). pod·컨테이너·노드·이미지 digest는 구조화 메타데이터입니다.
+- **환경 구분**: 공개 승인은 개발 pod를 그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없습니다. 운영 관리 오류 조회(OPS-04)는 그 환경에 배포된 이미지의 digest(`image_digest`)로 로그를 고릅니다. 새로 배포하면 이전 이미지의 로그는 그 환경 조회에서 빠집니다.
+- **브라우저 오류**: 노드 로그에 남지 않아 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(가드레일 G-12)는 후속입니다.
 
 ### 비즈니스 데이터 (GS칼텍스 계정)
 
@@ -330,7 +334,7 @@ flowchart LR
 - [x] ~~Argo CD 도입 여부~~ → 도입, CD 담당 (10.16)
 - [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
 - [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
-- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus·Loki 전송 경로와 보안 그룹
+- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus 전송 경로와 보안 그룹. ~~앱 → Loki~~ → EKS 로그 수집기(Fluent Bit)가 NAT 공인 IP로 보냄, Loki 방화벽은 NAT IP·팀 IP만 허용 ([ADR 0030](adr/0030-fluent-bit-log-collector.md), S15P31A406-205·227)
 - [ ] Grafana 등 모니터링 시각화 도구의 위치
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))

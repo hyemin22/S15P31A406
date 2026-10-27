@@ -1,0 +1,245 @@
+# 운영 EKS 로그 수집기(Fluent Bit DaemonSet)의 차트 값입니다(ADR 0030, S15P31A406-227).
+# 차트는 fluent/fluent-bit 0.58.3(Fluent Bit 5.1.3)이고, Argo CD Application(gscode-log-collector, eks/bootstrap.sh가 등록)이
+# 이 파일을 값으로 씁니다. 노드의 컨테이너 로그를 읽어 라벨을 붙인 뒤 SSAFY EC2의 Loki(S15P31A406-205)로 보냅니다.
+#
+# Loki 스트림 라벨(값이 계속 늘어나는 것은 라벨로 두지 않습니다)
+# - 사용자 앱(app-<프로젝트 ID>): job, app_id, source(BE, 백엔드가 JSON source=FE로 남긴 줄은 FE), level
+# - 그 밖의 네임스페이스(gscode 등): job, namespace, app, level
+# - level은 error | warn | info | debug | trace 중 하나입니다.
+# 구조화 메타데이터: pod, container, node, image_digest(운영 관리 오류 조회가 환경을 고를 때 씀)
+
+image:
+  repository: cr.fluentbit.io/fluent/fluent-bit
+  tag: 5.1.3
+
+testFramework:
+  enabled: false
+
+# 모든 노드(플랫폼·서비스 노드 그룹)에 하나씩 띄웁니다. 노드가 꽉 차도 밀려나지 않게 노드 필수 우선순위를 씁니다.
+tolerations:
+  - operator: Exists
+priorityClassName: system-node-critical
+
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
+
+# 노드당 자원. 사용자 앱 수십 개 규모의 로그 양 기준이며, 파일 버퍼를 쓰므로 메모리는 상한만 둡니다.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# 노드의 로그 파일(root 소유)을 읽으려면 root로 돌아야 합니다. 그 밖의 권한은 모두 뺍니다.
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ['ALL']
+
+# 전송 계정 비밀번호와 Loki 서버 주소는 ExternalSecret(loki-push, 같은 폴더의 externalsecret.yaml)이 만든 Secret에서 읽습니다.
+envFrom:
+  - secretRef:
+      name: loki-push
+
+# /var/log: 컨테이너 로그(/var/log/containers → /var/log/pods). /var/fluent-bit/state: 읽은 위치(DB)와 전송 대기 파일 버퍼.
+# 노드에 남으므로 수집기 pod가 다시 떠도 읽은 곳부터 이어서 보내고, 보내지 못한 로그도 다시 보냅니다.
+daemonSetVolumes:
+  - name: varlog
+    hostPath:
+      path: /var/log
+  - name: state
+    hostPath:
+      path: /var/fluent-bit/state
+      type: DirectoryOrCreate
+daemonSetVolumeMounts:
+  - name: varlog
+    mountPath: /var/log
+    readOnly: true
+  - name: state
+    mountPath: /var/fluent-bit/state
+
+luaScripts:
+  gscode.lua: |
+    -- 컨테이너 로그 한 줄에 Loki 라벨과 구조화 메타데이터를 붙이고, 소음(헬스체크, 시스템 네임스페이스의 정보성 로그)을 버립니다.
+    -- 반환한 레코드의 키 중 라벨·메타데이터는 Loki 출력이 꺼내 쓰고, 남은 log가 Loki 로그 줄이 됩니다.
+
+    local LEVELS = {
+      error = "error", err = "error", fatal = "error", panic = "error", critical = "error", crit = "error",
+      alert = "error", emerg = "error", severe = "error",
+      warn = "warn", warning = "warn",
+      info = "info", notice = "info",
+      debug = "debug", trace = "trace",
+    }
+    local KLOG = { E = "error", F = "error", W = "warn", I = "info" }
+    local TEXT_LEVELS = { "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "FATAL" }
+
+    local function normalize(value)
+      if type(value) ~= "string" then return nil end
+      return LEVELS[string.lower(value)]
+    end
+
+    -- 로그 줄의 앞부분에서 레벨을 찾습니다. JSON 로그(logstash 형식 등)는 kubernetes 필터가 json 키로 풀어 둡니다.
+    local function level_of(json, line)
+      local level = json and normalize(json.level or json.severity or json.lvl)
+      if level then return level end
+      local head = string.sub(line, 1, 160)
+      -- klog(쿠버네티스 구성요소): E1027 12:00:00.000000 ...
+      local klog = string.match(head, "^([EFWI])%d%d%d%d ")
+      if klog then return KLOG[klog] end
+      -- logfmt(level=error), JSON 문자열("level":"ERROR"), Nginx 오류 로그([error])
+      level = normalize(string.match(head, "level=\"?(%a+)"))
+        or normalize(string.match(head, "\"level\"%s*:%s*\"(%a+)\""))
+        or normalize(string.match(head, "%[(%a+)%]"))
+      if level then return level end
+      -- Spring Boot 기본 형식: 2026-10-27T12:00:00.000+09:00 ERROR 1 --- [...]
+      local first, found = nil, nil
+      for _, name in ipairs(TEXT_LEVELS) do
+        local at = string.find(head, " " .. name .. " ", 1, true)
+        if at and (first == nil or at < first) then first, found = at, name end
+      end
+      return normalize(found) or "info"
+    end
+
+    -- 헬스체크·지표 수집 요청 로그. 오류는 남깁니다.
+    local function is_probe(line)
+      return string.find(line, "/actuator/", 1, true) ~= nil
+        or string.find(line, "kube-probe/", 1, true) ~= nil
+        or string.find(line, "ELB-HealthChecker", 1, true) ~= nil
+    end
+
+    local function digest_of(k8s)
+      return string.match(k8s.container_image or "", "(sha256:%x+)")
+        or string.match(k8s.container_hash or "", "(sha256:%x+)")
+    end
+
+    function gscode_labels(tag, timestamp, record)
+      local line = record.log
+      local k8s = record.kubernetes
+      if type(line) ~= "string" or type(k8s) ~= "table" then return -1, 0, 0 end
+      local json = type(record.json) == "table" and record.json or nil
+      local namespace = k8s.namespace_name or ""
+      local level = level_of(json, line)
+      local app_id = string.match(namespace, "^app%-(%d+)$")
+
+      if level ~= "error" and is_probe(line) then return -1, 0, 0 end
+      -- 플랫폼 앱과 사용자 앱은 모두 보내고, 그 밖의 네임스페이스는 오류·경고만 보냅니다.
+      if app_id == nil and namespace ~= "gscode" and level ~= "error" and level ~= "warn" then return -1, 0, 0 end
+
+      local out = {
+        log = line,
+        level = level,
+        pod = k8s.pod_name,
+        container = k8s.container_name,
+        node = k8s.host,
+        image_digest = digest_of(k8s),
+      }
+      if app_id then
+        out.app_id = app_id
+        out.source = (json and json.source == "FE") and "FE" or "BE"
+      else
+        local labels = k8s.labels or {}
+        out.namespace = namespace
+        out.app = labels["app.kubernetes.io/name"] or labels["app"] or labels["k8s-app"] or k8s.container_name
+      end
+      return 2, timestamp, out
+    end
+
+config:
+  service: |
+    [SERVICE]
+        Daemon Off
+        Flush {{ .Values.flush }}
+        Log_Level {{ .Values.logLevel }}
+        Parsers_File /fluent-bit/etc/parsers.conf
+        Parsers_File /fluent-bit/etc/conf/custom_parsers.conf
+        HTTP_Server On
+        HTTP_Listen 0.0.0.0
+        HTTP_Port {{ .Values.metricsPort }}
+        Health_Check On
+        storage.path /var/fluent-bit/state/storage
+        storage.sync normal
+        storage.backlog.mem_limit 16M
+        storage.max_chunks_up 64
+
+  # 수집기 자신의 로그(logging 네임스페이스)는 읽지 않습니다. 긴 줄(예외가 든 JSON 한 줄)도 1MB까지 읽습니다.
+  inputs: |
+    [INPUT]
+        Name tail
+        Tag kube.*
+        Path /var/log/containers/*.log
+        Exclude_Path /var/log/containers/*_logging_*.log
+        multiline.parser cri
+        DB /var/fluent-bit/state/tail.db
+        DB.locking true
+        Buffer_Max_Size 1M
+        Skip_Long_Lines On
+        Mem_Buf_Limit 16MB
+        storage.type filesystem
+        Refresh_Interval 10
+        Rotate_Wait 30
+
+  # 1. Spring Boot 기본 텍스트 형식의 로그와 뒤따르는 예외 스택(여러 줄)을 한 줄로 묶습니다. JSON 한 줄 로그는 그대로 지나갑니다.
+  # 2. pod 정보(네임스페이스, 라벨, 이미지)를 붙이고, JSON 로그는 json 키로 풀어 둡니다(원문 log는 남김).
+  # 3. Lua로 라벨과 메타데이터만 남깁니다.
+  filters: |
+    [FILTER]
+        Name multiline
+        Match kube.*
+        multiline.key_content log
+        multiline.parser spring_text
+        emitter_storage.type filesystem
+        emitter_mem_buf_limit 16M
+
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Kube_Tag_Prefix kube.var.log.containers.
+        Merge_Log On
+        Merge_Log_Key json
+        Keep_Log On
+        Labels On
+        Annotations Off
+        K8S-Logging.Parser Off
+        K8S-Logging.Exclude Off
+        Buffer_Size 0
+
+    [FILTER]
+        Name lua
+        Match kube.*
+        script /fluent-bit/scripts/gscode.lua
+        call gscode_labels
+
+  # Loki 전송(S15P31A406-205): HTTPS, 전송 계정 기본 인증. 보내지 못한 로그는 노드 디스크(1GB까지)에 두고 계속 다시 보냅니다.
+  # 7일보다 오래된 로그는 Loki가 거절합니다.
+  outputs: |
+    [OUTPUT]
+        Name loki
+        Match kube.*
+        Host ${LOKI_HOST}
+        Port 3100
+        URI /loki/api/v1/push
+        tls On
+        tls.verify On
+        http_user gscode-log-collector
+        http_passwd ${LOKI_PASSWORD}
+        labels job=eks
+        label_keys $app_id,$source,$namespace,$app,$level
+        structured_metadata pod=$pod,container=$container,node=$node,image_digest=$image_digest
+        remove_keys app_id,source,namespace,app,level,pod,container,node,image_digest
+        drop_single_key raw
+        line_format json
+        Retry_Limit no_limits
+        storage.total_limit_size 1G
+
+  # 시각으로 시작하는 줄(Spring Boot 기본 형식) 뒤에 오는 예외 줄(…Exception: …, at …, Caused by: …, … n more)을 붙입니다.
+  customParsers: |
+    [MULTILINE_PARSER]
+        Name spring_text
+        Type regex
+        Flush_Timeout 1000
+        Rule "start_state" "/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/" "cont"
+        Rule "cont" "/^(\s+at |\s+\.\.\. \d+ (more|common frames omitted)|\s*Caused by: |\s*Suppressed: |[\w$.]+(Exception|Error|Throwable)(: .*)?$)/" "cont"

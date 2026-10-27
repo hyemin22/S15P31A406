@@ -1,11 +1,15 @@
 <script lang="ts">
 import type { ProjectDetail } from '@/api/project'
+import type { LatestDevDeployment } from '@/api/deployment'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
 
-/** 완료 · 지금 단계 · 아직 안 온 단계, 심사에서 막힌 단계(보완 요청 · 반려), 비공개로 내려간 운영 단계 */
-export type ProgressState = 'done' | 'current' | 'todo' | 'failed' | 'paused'
+/**
+ * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
+ * 막힌 단계(확인용 배포 실패, 심사의 보완 요청 · 지난 기록의 반려), 비공개로 내려간 운영 단계
+ */
+export type ProgressState = 'done' | 'current' | 'running' | 'todo' | 'failed' | 'paused'
 
 export interface ProgressStep {
   label: string
@@ -18,6 +22,11 @@ export interface ProgressStep {
   notes: string[]
   /** 「확인」 버튼으로 창을 열어 보여 주는 승인자 의견. 의견이 없거나 볼 수 없으면 null입니다. */
   review: StepReview | null
+  /**
+   * 확인용 배포 칸의 최근 배포. 담당 현업자 · 관리자에게 빌드 중이면 「취소」, 실패면 「오류」(빌드 로그) 버튼을 둡니다.
+   * 다른 칸이거나 볼 수 없으면 null입니다.
+   */
+  deployment: LatestDevDeployment | null
 }
 
 /** 진행 단계에서 여는 심사 의견과, 창 아래 「공개 요청 자세히 보기」로 가는 공개 요청 ID */
@@ -59,6 +68,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     link: null,
     notes: [],
     review: null,
+    deployment: null,
   }
   const devDeploy: ProgressStep = {
     label: '확인용 배포',
@@ -67,7 +77,34 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     link: devDeployed && showPrivate ? stepLink('확인용 주소', project.devServiceUrl) : null,
     notes: [],
     review: null,
+    deployment: null,
   }
+  // 최근 확인용 배포 상태(S15P31A406-290). 빌드 · 반영 중에도 이전 버전은 확인용 주소에 그대로 떠 있으므로 「열기」를 둡니다.
+  // 실패하면 「열기」 자리에 빌드 로그를 여는 「오류」를 둡니다. 성공 · 취소는 위 기본값(지금 떠 있는 버전 기준)을 따릅니다.
+  const latest = project.latestDevDeployment
+  if (latest) {
+    if (showPrivate) devDeploy.deployment = latest
+    switch (latest.status) {
+      case 'BUILDING':
+        devDeploy.state = 'running'
+        devDeploy.summary = '빌드 중'
+        break
+      case 'DEPLOYING':
+        devDeploy.state = 'running'
+        devDeploy.summary = '확인용 주소에 반영 중'
+        break
+      case 'FAILED':
+        devDeploy.state = 'failed'
+        devDeploy.summary = '확인용 배포 실패'
+        devDeploy.link = null
+        break
+      case 'CANCELED':
+        devDeploy.summary = '확인용 배포 취소됨'
+        break
+    }
+  }
+  /** 새 확인용 배포가 진행 중이거나 실패했으면 그 칸이 지금 할 일입니다. */
+  const devDeployActive = devDeploy.state === 'running' || devDeploy.state === 'failed'
   const operate: ProgressStep = {
     label: '정식 운영',
     state: 'todo',
@@ -75,11 +112,12 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     link: null,
     notes: [],
     review: null,
+    deployment: null,
   }
 
   if (stage === 'STOPPED') {
     // 비공개 · 폐기: 진행도가 확인용 배포 뒤로 밀립니다. 확인용 배포를 한 적이 없어도 그 단계로 봅니다.
-    if (hasRepo) devDeploy.state = devDeployed ? 'done' : 'current'
+    if (hasRepo && !devDeployActive) devDeploy.state = devDeployed ? 'done' : 'current'
     return [
       develop,
       devDeploy,
@@ -90,6 +128,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
         link: null,
         notes: [],
         review: null,
+        deployment: null,
       },
       {
         ...operate,
@@ -106,6 +145,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     link: null,
     notes: [],
     review: null,
+    deployment: null,
   }
   const pending = project.pendingPublishRequest
   if (pending) {
@@ -130,7 +170,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
   } else if (project.status === 'OPERATING') {
     reviewStep.state = 'done'
     reviewStep.summary = '승인'
-  } else if (devDeployed) {
+  } else if (devDeployed && !devDeployActive) {
     reviewStep.state = 'current'
   }
 
@@ -157,12 +197,15 @@ export function sentBackToDevelop(project: ProjectDetail): boolean {
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   CheckIcon,
+  CircleStopIcon,
   ExternalLinkIcon,
   EyeOffIcon,
+  LoaderCircleIcon,
   MessageSquareTextIcon,
+  TriangleAlertIcon,
   Undo2Icon,
   XIcon,
 } from '@lucide/vue'
@@ -170,12 +213,24 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import SectionCard from '@/components/common/SectionCard.vue'
 import ReviewCommentDialog from '@/components/project/ReviewCommentDialog.vue'
+import BuildLogDialog from '@/components/project/BuildLogDialog.vue'
+import DevDeployCancelDialog from '@/components/project/DevDeployCancelDialog.vue'
 
 const props = defineProps<{
   project: ProjectDetail
-  /** 담당 현업자 · 관리자에게만 확인용 주소와 승인자 의견을 보여 줍니다. */
+  /**
+   * 담당 현업자 · 관리자에게만 확인용 주소와 승인자 의견, 확인용 배포의 취소 · 빌드 로그 버튼을 보여 줍니다.
+   * 취소(DEP-16)와 빌드 로그(DEP-10)도 담당 현업자와 관리자만 할 수 있습니다.
+   */
   showPrivate: boolean
 }>()
+
+const emit = defineEmits<{
+  /** 확인용 배포를 취소했거나 상태가 바뀌었으니 앱을 다시 불러옵니다. */
+  changed: []
+}>()
+
+const cancelOpen = ref(false)
 
 const steps = computed(() => progressSteps(props.project, props.showPrivate))
 const disposed = computed(() => props.project.status === 'DISPOSED')
@@ -184,7 +239,7 @@ const sentBack = computed(() => sentBackToDevelop(props.project))
 /** 보조 기술이 읽을 지금 단계. 진행 중인 단계가 없으면(운영 중 · 비공개) 마지막으로 마친 단계입니다. */
 const currentIndex = computed(() => {
   const active = steps.value.findIndex(
-    (step) => step.state === 'current' || step.state === 'failed',
+    (step) => step.state === 'current' || step.state === 'running' || step.state === 'failed',
   )
   if (active >= 0) return active
   return steps.value.map((step) => step.state).lastIndexOf('done')
@@ -193,6 +248,7 @@ const currentIndex = computed(() => {
 const STEP_CIRCLE: Record<ProgressState, string> = {
   done: 'bg-primary text-primary-foreground',
   current: 'border-2 border-primary bg-card text-primary',
+  running: 'border-2 border-primary bg-card text-primary',
   todo: 'border bg-card text-muted-foreground',
   failed: 'bg-danger-soft text-danger-soft-foreground',
   paused: 'border border-dashed bg-muted text-muted-foreground',
@@ -201,6 +257,7 @@ const STEP_CIRCLE: Record<ProgressState, string> = {
 const STEP_LABEL: Record<ProgressState, string> = {
   done: '',
   current: 'text-primary',
+  running: 'text-primary',
   todo: 'text-muted-foreground',
   failed: 'text-danger',
   paused: 'text-muted-foreground',
@@ -289,12 +346,17 @@ function lineDone(index: number) {
           >
             <CheckIcon v-if="step.state === 'done'" class="size-4" />
             <XIcon v-else-if="step.state === 'failed'" class="size-4" />
+            <LoaderCircleIcon v-else-if="step.state === 'running'" class="size-4 animate-spin" />
             <EyeOffIcon v-else-if="step.state === 'paused'" class="size-4" />
             <template v-else>{{ index + 1 }}</template>
           </span>
           <div class="flex min-w-0 flex-col gap-0.5 pb-1 @xl:mt-1 @xl:items-center">
             <span :class="cn('font-bold', STEP_LABEL[step.state])">{{ step.label }}</span>
-            <span class="text-caption text-muted-foreground">{{ step.summary }}</span>
+            <span
+              :role="step.deployment ? 'status' : undefined"
+              class="text-caption text-muted-foreground"
+              >{{ step.summary }}</span
+            >
             <!-- 주소 전체를 쓰면 좁은 칸에서 여러 줄로 꺾이므로 작은 「열기」 버튼만 둡니다. -->
             <Button
               v-if="step.link"
@@ -308,6 +370,38 @@ function lineDone(index: number) {
                 <span class="sr-only">{{ step.link.label }} (새 탭에서 열림)</span>
               </a>
             </Button>
+            <!-- 실패한 확인용 배포는 「열기」 자리에 빌드 로그를 여는 「오류」를 둡니다. -->
+            <BuildLogDialog
+              v-if="step.deployment?.status === 'FAILED'"
+              :deployment-id="step.deployment.deploymentId"
+            >
+              <template #trigger>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  class="mt-0.5 self-start text-danger @xl:self-center"
+                >
+                  오류<TriangleAlertIcon aria-hidden="true" />
+                  <span class="sr-only">빌드 로그 보기</span>
+                </Button>
+              </template>
+            </BuildLogDialog>
+            <template v-if="step.deployment?.status === 'BUILDING'">
+              <Button
+                variant="outline"
+                size="xs"
+                class="mt-0.5 self-start @xl:self-center"
+                @click="cancelOpen = true"
+              >
+                취소<CircleStopIcon aria-hidden="true" />
+                <span class="sr-only">확인용 배포 취소</span>
+              </Button>
+              <DevDeployCancelDialog
+                v-model:open="cancelOpen"
+                :deployment-id="step.deployment.deploymentId"
+                @changed="emit('changed')"
+              />
+            </template>
             <span
               v-for="note in step.notes"
               :key="note"

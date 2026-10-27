@@ -100,9 +100,30 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
         assertTrue("""app_id="$appId",env="PROD",status=~"5..",uri!~"/actuator.*"""" in query, query)
         assertEquals("300", prometheus["step"])
         val loki = FakeLoki.requests.single()
-        assertEquals("""{app_id="$appId",env="PROD",level="error",source=~"FE|BE"}""", loki["query"])
+        assertEquals("""{app_id="$appId",level="error",source=~"FE|BE"} | image_digest="$PROD_DIGEST"""", loki["query"])
         assertEquals("50", loki["limit"])
         assertEquals("backward", loki["direction"])
+    }
+
+    @Test
+    fun `오류 로그는 환경에 배포된 이미지의 digest로 거르고 digest가 없으면 앱 전체를 묻는다`() {
+        val appId = insertApp("sales", dev = true, prod = true)
+        val tagOnly = insertApp("legacy", dev = true, digest = false)
+
+        listOf("$appId/errors?env=DEV", "$appId/errors?env=PROD", "$tagOnly/errors?env=DEV").forEach {
+            mockMvc
+                .get("/api/v1/services/$it") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect { status { isOk() } }
+        }
+
+        assertEquals(
+            listOf(
+                """{app_id="$appId",level="error",source=~"FE|BE"} | image_digest="$DEV_DIGEST"""",
+                """{app_id="$appId",level="error",source=~"FE|BE"} | image_digest="$PROD_DIGEST"""",
+                """{app_id="$tagOnly",level="error",source=~"FE|BE"}""",
+            ),
+            FakeLoki.requests.map { it["query"] },
+        )
     }
 
     @Test
@@ -243,6 +264,7 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
         type: String = "FE_BE_DB",
         dev: Boolean = false,
         prod: Boolean = false,
+        digest: Boolean = true,
     ): Long =
         insertReturningId(
             "INSERT INTO app (name, type, category, owner_id, template_id, status, domain, develop_image_name, deploy_image_name) " +
@@ -252,7 +274,12 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
             ownerId,
             templateId,
             domain,
-            if (dev) "$domain:dev" else null,
-            if (prod) "$domain:v1" else null,
+            if (dev) (if (digest) "registry.example/apps/$domain@$DEV_DIGEST" else "$domain:dev") else null,
+            if (prod) (if (digest) "registry.example/apps/$domain@$PROD_DIGEST" else "$domain:v1") else null,
         )
+
+    private companion object {
+        val DEV_DIGEST = "sha256:" + "d".repeat(64)
+        val PROD_DIGEST = "sha256:" + "a".repeat(64)
+    }
 }

@@ -11,6 +11,7 @@ resources:
   - clienttrafficpolicy.yaml
   - static-gateway-env.yaml
   - ingress.yaml
+  - argocd-notifications-secret.yaml
 
 patches:
   - target:

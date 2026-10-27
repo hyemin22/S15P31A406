@@ -54,7 +54,7 @@ const ROLE_LABEL: Record<UserRole, string> = {
 }
 const ROLE_DESCRIPTION: Record<UserRole, string> = {
   DEVELOPER: '프로젝트를 만들고 개발·공개 배포를 요청합니다.',
-  REVIEWER: '공개 배포 요청을 검토하고 승인·반려합니다.',
+  REVIEWER: '공개 배포 요청을 검토하고 승인하거나 보완을 요청합니다.',
   ADMIN: '플랫폼을 운영하고 사용자와 역할을 관리합니다.',
 }
 const ROLE_BADGE_CLASS: Record<UserRole, string> = {

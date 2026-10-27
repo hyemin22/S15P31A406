@@ -1,4 +1,4 @@
-// 썸네일(PROJ-12~14) 화면 테스트입니다. 인증된 사용자 상태에서 이미지 받기·올리기·지우기를 확인합니다.
+// 썸네일(PROJ-12~15) 화면 테스트입니다. 인증된 사용자 상태에서 이미지 받기·올리기·지우기·자동 촬영 요청을 확인합니다.
 vi.mock('@/auth/runtime', () => ({
   getSession: () => ({
     ensure: async () => {},
@@ -49,6 +49,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
@@ -201,5 +202,140 @@ describe('ProjectThumbnailCard', () => {
     const removed = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
     expect(String(removed[0])).toBe('/api/v1/projects/3/thumbnail')
     expect(wrapper.emitted('changed')).toEqual([[null]])
+  })
+})
+
+describe('ProjectThumbnailCard 자동으로 찍기', () => {
+  const CAPTURABLE = {
+    ...PROJECT,
+    developImageName: 'apps/sales@sha256:1',
+    thumbnailCaptureEnabled: true,
+  } as ProjectDetail
+  const URL_V2 = '/api/v1/projects/3/thumbnail?v=auto-2'
+
+  function captureButton(wrapper: ReturnType<typeof mount>) {
+    return wrapper.find<HTMLButtonElement>('[data-testid=thumbnail-capture]')
+  }
+
+  /** 촬영 요청(PROJ-15)과 상세 다시 읽기(PROJ-02)를 흉내 냅니다. 상세는 [detailUrl]이 돌려주는 썸네일 주소를 씁니다. */
+  function stubCapture(detailUrl: () => string | null) {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST') return jsonResponse(202, { data: { requestId: '3-abc' } })
+      if (url === '/api/v1/projects/3') {
+        return jsonResponse(200, { data: { ...CAPTURABLE, thumbnailUrl: detailUrl() } })
+      }
+      return imageResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return {
+      fetchMock,
+      posts: () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
+      detailReads: () =>
+        fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/projects/3'),
+    }
+  }
+
+  it('촬영 기능이 꺼져 있거나 확인용 배포가 없으면 누를 수 없고 이유를 알린다', async () => {
+    const { fetchMock } = stubCapture(() => URL_V1)
+    const off = mount(ProjectThumbnailCard, {
+      props: { project: { ...CAPTURABLE, thumbnailCaptureEnabled: false }, canEdit: true },
+    })
+    const notDeployed = mount(ProjectThumbnailCard, {
+      props: { project: { ...CAPTURABLE, developImageName: null }, canEdit: true },
+    })
+    await flushPromises()
+
+    for (const [wrapper, reason] of [
+      [off, '화면 자동 촬영이 준비되지 않았습니다.'],
+      [notDeployed, '확인용 배포 뒤에 찍을 수 있습니다.'],
+    ] as const) {
+      const button = wrapper.findAll('button').find((b) => b.text() === '자동으로 찍기')!
+      expect(button.attributes('aria-disabled')).toBe('true')
+      expect(wrapper.text()).toContain(reason)
+      await button.trigger('click')
+    }
+    await flushPromises()
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  })
+
+  it('누르면 한 번만 요청하고, 몇 번 다시 읽어 바뀐 이미지를 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let current: string | null = URL_V1
+    const { posts, detailReads } = stubCapture(() => current)
+    const wrapper = mount(ProjectThumbnailCard, { props: { project: CAPTURABLE, canEdit: true } })
+    await flushPromises()
+
+    await captureButton(wrapper).trigger('click')
+    await captureButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(posts()).toHaveLength(1)
+    expect(String(posts()[0]![0])).toBe('/api/v1/projects/3/thumbnail/capture')
+    expect(wrapper.find('[role=status]').text()).toBe(
+      '촬영을 요청했습니다. 1~2분 뒤 이미지가 바뀝니다.',
+    )
+    expect(captureButton(wrapper).element.disabled).toBe(true)
+    expect(captureButton(wrapper).text()).toBe('촬영하고 있습니다')
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(detailReads()).toHaveLength(1)
+    expect(wrapper.emitted('changed')).toBeUndefined()
+
+    current = URL_V2
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(detailReads()).toHaveLength(2)
+    expect(wrapper.emitted('changed')).toEqual([[URL_V2]])
+    expect(wrapper.find('[role=status]').exists()).toBe(false)
+    expect(captureButton(wrapper).element.disabled).toBe(false)
+  })
+
+  it('정해진 횟수만 다시 읽고 멈춘 뒤 「다시 확인」으로 한 번 더 읽는다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { detailReads } = stubCapture(() => URL_V1)
+    const wrapper = mount(ProjectThumbnailCard, { props: { project: CAPTURABLE, canEdit: true } })
+    await flushPromises()
+
+    await captureButton(wrapper).trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(20_000 * 10)
+
+    expect(detailReads()).toHaveLength(6)
+    expect(wrapper.find('[role=status]').text()).toContain('아직 이미지가 바뀌지 않았습니다.')
+    expect(captureButton(wrapper).element.disabled).toBe(false)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '다시 확인')!
+      .trigger('click')
+    await vi.advanceTimersByTimeAsync(20_000 * 10)
+    expect(detailReads()).toHaveLength(7)
+  })
+
+  it('서버가 거절하면 서버의 이유를 보여 주고 다시 누를 수 있다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (_input, init) =>
+        init?.method === 'POST'
+          ? jsonResponse(429, {
+              error: {
+                code: 'ERR-PROJ-13',
+                message: '방금 화면 촬영을 요청했습니다. 잠시 뒤 다시 시도해 주세요.',
+              },
+            })
+          : imageResponse(),
+      ),
+    )
+    const wrapper = mount(ProjectThumbnailCard, { props: { project: CAPTURABLE, canEdit: true } })
+    await flushPromises()
+
+    await captureButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=alert]').text()).toBe(
+      '방금 화면 촬영을 요청했습니다. 잠시 뒤 다시 시도해 주세요.',
+    )
+    expect(wrapper.find('[role=status]').exists()).toBe(false)
+    expect(captureButton(wrapper).element.disabled).toBe(false)
   })
 })

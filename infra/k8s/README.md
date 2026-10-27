@@ -7,6 +7,7 @@
 platform/   운영·로컬 공용: Gateway(Envoy Gateway), Nginx 정적 게이트웨이
 local/      로컬 Docker Desktop Kubernetes: Harbor(ECR 대신), Argo CD, Envoy Gateway 설치와 확인·샘플 배포 스크립트
 eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설치, ALB Ingress, 운영 값
+  log-collector/  로그 수집기(Fluent Bit DaemonSet → SSAFY EC2 Loki, ADR 0030): 차트 값, Namespace·ExternalSecret, 테스트
 ```
 
 | | 로컬 (`local/bootstrap.sh`) | 운영 (`eks/bootstrap.sh`) |
@@ -26,6 +27,7 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | 컨트롤러(Envoy Gateway, Argo CD, Load Balancer Controller, 로컬 Harbor) | `bootstrap.sh`가 Helm으로 | 차트 버전·값을 고치고 `bootstrap.sh` 다시 실행 |
 | 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, 운영 ALB Ingress) | Argo CD Application `gscode-platform`이 플랫폼 저장소에서 | 이 폴더의 매니페스트를 MR로 고치면 병합될 때 반영. 손으로 바꾼 것은 몇 초 안에 되돌아감 |
 | 사용자 앱(release, 주소) | Argo CD ApplicationSet이 배포 정의 저장소에서 | 배포 플랫폼이 커밋(사람이 고치지 않음) |
+| 운영 로그 수집기(Fluent Bit) | Argo CD Application `gscode-log-collector`가 공식 차트(버전 고정)와 `master`의 `eks/log-collector`에서 | 차트 값·매니페스트를 MR로 고치면 병합될 때 반영. 차트 버전은 `eks/bootstrap.sh`에서 바꾸고 다시 실행. 테스트: `node --test infra/k8s/eks/log-collector/tests/*.test.mjs` |
 
 - 환경마다 다른 값(운영의 S3 버킷 주소, ACM 인증서 ARN)은 Git에 두지 않고, `eks/bootstrap.sh`가 만드는 `gscode-platform` Application의 kustomize 패치로 넣습니다. 매니페스트에는 빈 값의 자리만 있습니다(`eks/static-gateway-env.yaml`, `eks/ingress.yaml`).
 - 맞는 HTTPRoute가 없는 주소(배포 전 앱, 등록되지 않은 주소)는 `platform/gateway.yaml`의 `not-found` HTTPRoute(호스트 없음)가 받습니다. 브라우저의 주소창 이동은 로그인이 필요한 플랫폼 포털의 `/errors/404`(운영 `https://gscode.co.kr`, 로컬 오버레이 `https://localhost:5173`)로 302 이동하고(S15P31A406-253), 그 밖의 요청은 정적 게이트웨이 8081 포트의 404 안내 화면을 받습니다. 화면(`platform/static-gateway/not-found.html`)은 `deployment/frontend`의 `npm run build:error-pages`가 만들고, 플랫폼 홈 링크는 `static-gateway-env`의 `GSCODE_HOME_URL`(로컬 `https://localhost:5173/`, 운영 `https://gscode.co.kr/`)입니다. 컨테이너 검증: `node --test infra/k8s/platform/tests/not-found.test.mjs`(Docker, kubectl 필요).
@@ -56,6 +58,7 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 5. **DNS**: 출력된 ALB 주소를 `gateway_alb_dns_name`에 넣고 `terraform apply`하면 `*.gscode.co.kr`, `gscode.co.kr` 레코드가 생깁니다.
 6. **Jenkins** ([infra/ansible](../ansible/README.md)): `IMAGE_REGISTRY`에 `terraform output -raw ecr_registry`, `STATIC_BUCKET`에 `terraform output -raw static_bucket`, ECR Push 키에 `gscode-jenkins` IAM 사용자의 액세스 키를 넣습니다. 로컬 전용 값(`IMAGE_REGISTRY_*`, `IMAGE_PLATFORM`, `STATIC_S3_ENDPOINT`)은 비워 둡니다.
 7. **배포 플랫폼**: 플랫폼 백엔드에 `DEPLOY_REPO_URL`, `DEPLOY_REPO_BRANCH=master`, `ARGOCD_BASE_URL`(클러스터 안 `http://argocd-server.argocd`), `ARGOCD_TOKEN`을 넣습니다. 토큰은 Argo CD 관리자로 로그인해 `gscode-platform` 계정에 발급합니다(`argocd account generate-token --account gscode-platform`). 플랫폼 자체의 운영 배포는 별도 작업입니다.
+8. **확인용 배포 반영 알림**(HOOK-04, S15P31A406-290): Argo CD Notifications(`argocd-values.yaml`의 `notifications`)가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 배포 플랫폼(`deployment-backend.gscode:8080/api/v1/webhooks/argocd`)에 알립니다. 웹훅 토큰은 Parameter Store `/gscode/prod/deployment/argocd-webhook-token` 하나를 Argo CD(`eks/argocd-notifications-secret.yaml`, External Secrets)와 배포 플랫폼(platform-apps `secrets.deployment.argocdWebhookToken`)이 함께 읽습니다. 등록과 켜는 순서는 [운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 
 ## 확인
 
