@@ -265,6 +265,22 @@ onMounted(load)
               </RouterLink>
             </Button>
             <template v-else>
+              <Button as-child variant="outline">
+                <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
+                  Codex에서 개발 이어가기
+                </RouterLink>
+              </Button>
+              <Button as-child variant="outline">
+                <RouterLink
+                  :to="{
+                    name: 'project-repository',
+                    params: { projectId },
+                    query: { client: 'claude' },
+                  }"
+                >
+                  Claude Code에서 개발 이어가기
+                </RouterLink>
+              </Button>
               <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
                 {{ devDeployLabel }}
               </DisabledReasonButton>

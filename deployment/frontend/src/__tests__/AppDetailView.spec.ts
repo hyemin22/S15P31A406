@@ -310,6 +310,18 @@ describe('AppDetailView', () => {
     )
   })
 
+  it.each(['DEVELOPING', 'OPERATING'] as const)(
+    '저장소가 있는 담당자는 %s 앱 상세에서 Codex 개발 안내로 이동할 수 있다',
+    async (status) => {
+      const wrapper = await mountProject({ status })
+
+      const link = wrapper.find('a[href="/projects/3/repository"]')
+      expect(link.text()).toBe('Codex에서 개발 이어가기')
+      expect(router.resolve(link.attributes('href')!).name).toBe('project-repository')
+      wrapper.unmount()
+    },
+  )
+
   it('확인용 배포 전이면 제목 옆과 내 앱 관리에서 플랫폼 확인 화면으로 보낸다', async () => {
     const wrapper = await mountProject({
       type: 'FE_BE',

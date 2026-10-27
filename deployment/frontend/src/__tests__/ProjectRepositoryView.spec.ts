@@ -102,6 +102,25 @@ describe('ProjectRepositoryView', () => {
     expect(wrapper.find('a[href="/projects/7/dev-deploy"]').exists()).toBe(false)
   })
 
+  it('개발 이어가기는 저장소 주소·토큰 없이 프로젝트 번호만 전달한다', async () => {
+    const wrapper = await mountView(fetchFor({}))
+    const link = wrapper.get('a[href="gscode://project?projectId=7"]')
+    expect(link.text()).toContain('개발 이어가기')
+    await link.trigger('click.prevent')
+    expect(wrapper.get('[role="status"]').text()).toContain('실행을 요청')
+  })
+
+  it('Claude로 개발을 전환하면 별도 실행 URI와 안내를 제공한다', async () => {
+    const wrapper = await mountView(fetchFor({}))
+    await button(wrapper, 'Claude Code').trigger('click')
+    expect(wrapper.get('a[href="gscode://project?projectId=7&client=claude"]').text()).toContain(
+      'Claude Code에서 개발 이어가기',
+    )
+    expect(wrapper.text()).toContain('Install-GSCode-Claude.cmd')
+    expect(wrapper.find('h2').text()).toBe('Claude Code로 시작')
+    await button(wrapper, 'Codex').trigger('click')
+    expect(wrapper.find('a[href="gscode://project?projectId=7"]').exists()).toBe(true)
+  })
   it('기존 저장소를 연결하는 입력은 없다', async () => {
     const wrapper = await mountView(fetchFor({ project: LEGACY }))
 

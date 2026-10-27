@@ -273,6 +273,83 @@ class RestGitLabClientTest {
     }
 
     @Test
+    fun `개인 저장소 Owner 본인의 회원 변경 거절은 실제 소유권 확인 후 성공으로 본다`() {
+        expectMemberUpdateDenied()
+        server.expect(requestTo("$API/user")).andExpect(header("PRIVATE-TOKEN", TOKEN)).andRespond(
+            withSuccess("""{"id": 7, "email": "OWNER@example.com"}""", MediaType.APPLICATION_JSON),
+        )
+        server.expect(requestTo("$API/projects/owner%2Fapp")).andRespond(
+            withSuccess("""{"owner": {"id": 7}, "namespace": {"kind": "user"}}""", MediaType.APPLICATION_JSON),
+        )
+
+        client.inviteMember("owner/app", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+
+        server.verify()
+    }
+
+    @Test
+    fun `회원 변경 거절의 초대 주소가 토큰 소유자와 다르면 성공으로 처리하지 않는다`() {
+        expectMemberUpdateDenied()
+        server.expect(requestTo("$API/user")).andRespond(
+            withSuccess("""{"id": 7, "email": "someone@example.com"}""", MediaType.APPLICATION_JSON),
+        )
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("owner/app", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `토큰 사용자 이메일만 같고 저장소 Owner가 다르면 회원 변경 거절을 유지한다`() {
+        expectMemberUpdateDenied()
+        server.expect(requestTo("$API/user")).andRespond(
+            withSuccess("""{"id": 7, "email": "owner@example.com"}""", MediaType.APPLICATION_JSON),
+        )
+        server.expect(requestTo("$API/projects/owner%2Fapp")).andRespond(
+            withSuccess("""{"owner": {"id": 99}, "namespace": {"kind": "user"}}""", MediaType.APPLICATION_JSON),
+        )
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("owner/app", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `Owner 정보가 같아도 그룹 저장소의 회원 변경 거절은 성공으로 처리하지 않는다`() {
+        expectMemberUpdateDenied()
+        server.expect(requestTo("$API/user")).andRespond(
+            withSuccess("""{"id": 7, "email": "owner@example.com"}""", MediaType.APPLICATION_JSON),
+        )
+        server.expect(requestTo("$API/projects/owner%2Fapp")).andRespond(
+            withSuccess("""{"owner": {"id": 7}, "namespace": {"kind": "group"}}""", MediaType.APPLICATION_JSON),
+        )
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("owner/app", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `Owner 조회가 실패하면 회원 변경 거절을 성공으로 처리하지 않는다`() {
+        expectMemberUpdateDenied()
+        server.expect(requestTo("$API/user")).andRespond(withStatus(HttpStatus.UNAUTHORIZED))
+
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) {
+            client.inviteMember("owner/app", "owner@example.com", GitLabAccessLevel.DEVELOPER)
+        }
+        server.verify()
+    }
+
+    private fun expectMemberUpdateDenied() {
+        server.expect(requestTo("$API/projects/owner%2Fapp/invitations")).andRespond(
+            created("""{"status": "error", "message": {"owner@example.com": "not authorized to update member"}}"""),
+        )
+    }
+
+    @Test
     fun `기본 브랜치 보호를 지운 뒤 Developer도 push·merge하고 force push는 막도록 다시 만든다`() {
         server
             .expect(requestTo("$API/projects/gscode-apps%2Foil-stock-1/protected_branches/main"))

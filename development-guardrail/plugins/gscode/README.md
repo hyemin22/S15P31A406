@@ -8,6 +8,12 @@ Claude Code와 Codex에서 GSCode 플랫폼을 쓰게 해 주는 플러그인입
 | 배포 스킬 `gscode-deploy` (초안 — [확인 목록](../../tests/gscode-deploy/README.md)) | 로컬 검사를 돌리고, 동의를 받아 올린 뒤 확인용 배포를 요청해 결과까지 알려 줍니다. 실패하면 원인을 설명하고 고치게 돕고, "운영에 올려 줘"라고 하면 바뀐 내용과 사용 데이터를 정리해 동의를 받아 공개 요청을 보냅니다. |
 | GSCode MCP 연결 | 비슷한 앱 검색, 프로젝트 생성, 배포 요청 같은 플랫폼 기능을 AI 도구에서 부릅니다. |
 
+## Windows 시작 도우미
+
+포털에서 Codex 또는 Claude Code를 선택하고 시작 도우미 ZIP을 받습니다. 각각 Install-GSCode-Codex.cmd / Install-GSCode-Claude.cmd를 실행하면 없는 AI 앱·CLI·Git을 준비하고 플러그인·MCP를 등록합니다. 포털에서 도구별로 다른 ZIP을 받으며 Docker 준비도 다운로드 전에 선택합니다. 실행 후 도구 선택 창은 없습니다. 로그인·설치·연결 동의는 사용자가 직접 진행합니다. [전체 안내](../../../docs/wiki/03-conventions/start-launcher.md).
+
+Claude 경로는 gscode-start-claude라는 별도 marketplace·MCP와 실행기를 사용하고 Codex를 설치하거나 Codex 인증·설정을 사용하지 않습니다. 아래 직접 설치 방법도 계속 지원합니다.
+
 ## 연결 방식
 
 플러그인에는 서버 주소만 들어 있고 연결 키는 없습니다. 처음 플랫폼 기능을 쓰면 AI 도구가 브라우저를 열고, 배포 포털의 「AI 도구 연결」 화면에서 동의하면 연결됩니다([ADR 0020](../../../docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)). 토큰은 AI 도구가 스스로 보관하고 갱신하므로 복사하거나 붙여 넣지 않습니다.

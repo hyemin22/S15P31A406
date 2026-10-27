@@ -55,6 +55,9 @@ enum class ErrorCode(
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
+    PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),
+    PLUGIN_BUNDLE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-PLUGIN-02", "설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+
     RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-01", "요청한 개발 규칙을 찾을 수 없습니다."),
     RULE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-02", "요청한 규칙 묶음 버전을 찾을 수 없습니다."),
     RULE_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-03", "개발 규칙을 불러올 수 없습니다."),

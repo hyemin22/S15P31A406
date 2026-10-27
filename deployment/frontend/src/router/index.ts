@@ -93,12 +93,12 @@ const router = createRouter({
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         // PRJ-02 새 앱 만들기는 포털에 두지 않고 Codex · Claude Code의 기획 스킬(MCP create_project)로 합니다.
-        // PRJ-02b 저장소와 Codex 시작 안내. 저장소 없이 등록된 예전 프로젝트는 여기서 저장소를 만듭니다.
+        // PRJ-02b 저장소와 개발 시작 안내. 저장소 없이 등록된 예전 프로젝트는 여기서 저장소를 만듭니다.
         {
           path: 'projects/:projectId(\\d+)/repository',
           name: 'project-repository',
           component: ProjectRepositoryView,
-          meta: { title: '저장소와 Codex 시작' },
+          meta: { title: '저장소와 개발 시작' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
         // ADM-05 앱 관리(관리자). 모든 앱을 찾고 앱 상세로 보냅니다. 관리자가 아니면 목록 API가 403을 돌려줍니다.

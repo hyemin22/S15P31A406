@@ -8,8 +8,9 @@
 # Every later call updates THE SAME file in place; arguments left out keep their previous value:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File preview.ps1 -Preview <path> -Stage design -Features trend,departments
 #   powershell -NoProfile -ExecutionPolicy Bypass -File preview.ps1 -Preview <path> -Stage final -Design one-screen
-#   stages: features (feature examples) | design (candidates A, B, C) | final (the chosen design only)
-#   features: kpi | trend | departments | table (shown in the given order)   designs: one-screen | tabs | analysis
+#   -CompareMode switch|all: switch A/B/C (default), or show all for snapshot-only preview panes.
+#   stages: features (feature examples) | design (candidates A, B, C) | final (the chosen app design)
+#   designs: one-screen | tabs | analysis | multi-view; -Layouts one-screen,analysis selects app views.
 #   -Note <text>   change request shown on the page ('' clears it)
 #   -Spec <file>   UTF-8 JSON merged over the current text and sample data (title, kpis, trend.chart = line|bar, accent, ...)
 #                  custom = [names] adds one panel per feature the user typed in (shown after the chosen features)
@@ -22,6 +23,8 @@ param(
   [string]$Stage = '',
   [string]$Features = '',
   [string]$Design = '',
+  [string]$Layouts = '',
+  [ValidateSet('', 'switch', 'all')][string]$CompareMode = '',
   [string]$Note = '',
   [string]$Spec = '',
   [string]$Preview = '',
@@ -74,11 +77,22 @@ if ($Preview) {
   if (-not $m.Success) { Fail 'preview state block not found' }
   $old = $m.Groups[1].Value | ConvertFrom-Json
   $S = $old.spec; $stageV = [string]$old.stage; $feats = @($old.features); $designV = [string]$old.design; $noteV = [string]$old.note
+  $compareV = if ($old.PSObject.Properties['comparison']) { [string]$old.comparison } else { 'switch' }
+  $views = if ($old.PSObject.Properties['designViews']) { @($old.designViews) } else { @() }
   $rev = [int]$old.revision; $path = $file.FullName; $created = $false
 } else {
   $S = Read-JsonFile (Join-Path $assets 'preview-default.json')
+  $compareV = 'switch'
+  $views = @()
   $stageV = 'features'; $feats = $AllFeatures; $designV = ''; $noteV = ''; $rev = 0; $path = $null; $created = $true
 }
+
+# Old preview pages may not have newly added comparison text.
+$defaults = Read-JsonFile (Join-Path $assets 'preview-default.json')
+foreach ($property in $defaults.text.PSObject.Properties) {
+  if (-not $S.text.PSObject.Properties[$property.Name]) { $S.text | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value }
+}
+if ($CompareMode) { $compareV = $CompareMode }
 
 # ---------- apply this call's changes ----------
 if ($Spec) {
@@ -102,11 +116,17 @@ if ($PSBoundParameters.ContainsKey('Stage')) {
 }
 if ($PSBoundParameters.ContainsKey('Design')) {
   $designV = $Design.ToLowerInvariant()
-  if ($designV -and $AllDesigns -notcontains $designV) { Fail "unknown design: $Design" }
+  if ($designV -and $designV -ne 'multi-view' -and $AllDesigns -notcontains $designV) { Fail "unknown design: $Design" }
+  if ($designV -ne 'multi-view') { $views = @() }
+}
+if ($PSBoundParameters.ContainsKey('Layouts')) {
+  $views = @(Split-List $Layouts | Select-Object -Unique)
+  foreach ($view in $views) { if ($AllDesigns -notcontains $view) { Fail "unknown app layout: $view" } }
 }
 if ($PSBoundParameters.ContainsKey('Note')) { $noteV = $Note.Trim() }
 if (-not $feats.Count) { Fail 'select at least one feature' }
 if ($stageV -eq 'final' -and -not $designV) { Fail 'final stage needs -Design' }
+if ($stageV -eq 'final' -and $designV -eq 'multi-view' -and $views.Count -lt 2) { Fail 'multi-view needs at least two -Layouts' }
 $accent = [string]$S.accent
 if ($accent -notmatch '^#[0-9A-Fa-f]{6}$') { $accent = '#2F6FED' }
 $rev += 1
@@ -257,18 +277,36 @@ function Candidate([string]$d, [string]$label) {
 
 # ---------- page ----------
 $caption = switch ($stageV) { 'features' { $S.text.stageFeatures } 'design' { $S.text.stageDesign } 'final' { $S.text.stageFinal } }
+if ($stageV -eq 'final' -and $designV -eq 'multi-view') { $caption = $S.text.stageMultiView }
 $revText = ([string]$S.text.revision).Replace('{n}', [string]$rev).Replace('{time}', $time)
-$body = '<header class="pv-head"><div><span class="badge">' + (Esc $S.text.badge) + '</span><h1>' + (Esc $S.title) + '</h1><p>' + (Esc $caption) + '</p><p class="hint">' + (Esc $S.text.chooseInChat) + '</p></div><span class="rev">' + (Esc $revText) + '</span></header>'
+$pageHint = if ($stageV -eq 'final') { $S.text.reviewInChat } else { $S.text.chooseInChat }
+$body = '<header class="pv-head"><div><span class="badge">' + (Esc $S.text.badge) + '</span><h1>' + (Esc $S.title) + '</h1><p>' + (Esc $caption) + '</p><p class="hint">' + (Esc $pageHint) + '</p></div><span class="rev">' + (Esc $revText) + '</span></header>'
 if ($noteV) { $body += '<p class="note">' + (Esc $S.text.changeRequest) + (Esc $noteV) + '</p>' }
 switch ($stageV) {
   'features' { $body += '<div class="gallery">' + ((@($feats) | ForEach-Object { '<div><h3>' + (Esc $S.featureNames.$_) + '</h3>' + (Feature $_ $true) + '</div>' }) -join '') + '</div>' }
-  'design' { foreach ($d in $AllDesigns) { $body += Candidate $d $S.layouts.$d.name } }
-  'final' { $body += Candidate $designV (([string]$S.text.chosenPrefix) + $S.layouts.$designV.name) }
+  { $_ -eq 'design' -or ($_ -eq 'final' -and $designV -eq 'multi-view') } {
+    # In design these radios compare candidates; in final they demonstrate the selected app navigation.
+    $isAppViews = $stageV -eq 'final'
+    $shown = if ($isAppViews) { @($views) } else { @($AllDesigns) + @('all') }
+    $active = if ($isAppViews) { $views[0] } elseif ($compareV -eq 'all') { 'all' } elseif ($designV -in $AllDesigns) { $designV } else { $AllDesigns[0] }
+    $radios = ''; $labels = ''; $panels = ''
+    foreach ($d in $shown) {
+      $label = if ($d -eq 'all') { $S.text.compareAll } else { $S.layouts.$d.name }
+      $radios += '<input class="design-radio" type="radio" name="gscode-compare" id="gscode-compare-' + $d + '" value="' + $d + '"' + $(if ($d -eq $active) { ' checked' } else { '' }) + '>'
+      $labels += '<label id="gscode-compare-label-' + $d + '" for="gscode-compare-' + $d + '">' + (Esc $label) + '</label>'
+      if ($d -ne 'all') { $panels += '<div class="design-panel" data-design="' + $d + '" role="region" aria-labelledby="gscode-compare-label-' + $d + '">' + (Candidate $d $S.layouts.$d.name) + '</div>' }
+    }
+    $purpose = if ($isAppViews) { 'app-navigation' } else { 'design-comparison' }
+    $legend = if ($isAppViews) { $S.text.appViewsLabel } else { $S.text.compareLabel }
+    $hint = if ($isAppViews) { $S.text.appViewsHint } else { $S.text.compareHint }
+    $body += '<fieldset class="design-compare" data-purpose="' + $purpose + '"><legend>' + (Esc $legend) + '</legend>' + $radios + '<div class="design-switch">' + $labels + '</div><p class="compare-hint">' + (Esc $hint) + '</p><div class="design-panels">' + $panels + '</div></fieldset>'
+  }
+  'final' { if ($designV -ne 'multi-view') { $body += Candidate $designV (([string]$S.text.chosenPrefix) + $S.layouts.$designV.name) } }
 }
 $body += '<p class="sample">' + (Esc $S.sampleNote) + '</p>'
 
-$state = [ordered]@{ version = 1; revision = $rev; updatedAt = $time; stage = $stageV; features = @($feats); design = $designV; note = $noteV; spec = $S }
-$stateJson = (ConvertTo-Json -InputObject $state -Depth 12 -Compress).Replace('<', '<').Replace('>', '>').Replace('&', '&')
+$state = [ordered]@{ version = 1; revision = $rev; updatedAt = $time; stage = $stageV; features = @($feats); design = $designV; designViews = @($views); comparison = $compareV; note = $noteV; spec = $S }
+$stateJson = (ConvertTo-Json -InputObject $state -Depth 12 -Compress).Replace('<', '\u003c').Replace('>', '\u003e').Replace('&', '\u0026')
 $slots = @{ TITLE = (Esc $S.title); ACCENT_STYLE = ('--accent:' + $accent); BODY = $body; STATE = $stateJson }
 $template = [IO.File]::ReadAllText((Join-Path $assets 'preview-template.html'), $Utf8)
 $html = [regex]::Replace($template, '\{\{(TITLE|ACCENT_STYLE|BODY|STATE)\}\}', [Text.RegularExpressions.MatchEvaluator] { param($m) $slots[$m.Groups[1].Value] })

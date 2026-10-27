@@ -25,6 +25,28 @@ tasks.register<JavaExec>("publishRules") {
     }
 }
 
+// 실행 파일·플러그인 원본만 묶습니다. 설정·테스트·생성 파일은 배포 묶음에 들어가지 않습니다.
+val launcherBundle =
+    tasks.register<Zip>("launcherBundle") {
+        archiveFileName.set("gscode-start.zip")
+        destinationDirectory.set(layout.buildDirectory.dir("launcher-bundle"))
+        from(rootProject.file("tools/start-launcher")) {
+            include("windows/*.ps1", "windows/*.psm1", "Install-GSCode*.cmd")
+        }
+        from(rootProject.file("development-guardrail/plugins")) {
+            into("plugins")
+            include("**/*.json", "**/*.md", "**/*.ps1", "**/*.html", "**/*.yaml")
+            include("gscode/skills/gscode-plan/assets/selection-ui/**")
+            exclude("**/__pycache__/**", "**/node_modules/**")
+        }
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
+    }
+
+tasks.processResources {
+    from(launcherBundle) { into("launcher") }
+}
+
 dependencies {
     implementation(project(":auth-token"))
     implementation(project(":rules"))

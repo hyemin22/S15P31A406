@@ -331,26 +331,17 @@ describe('DashboardView', () => {
     )
   })
 
-  it('새 앱 만들기는 포털 화면 대신 Codex · Claude Code의 기획 스킬을 안내한다', async () => {
-    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
+  it('새 앱 만들기는 설치 도우미와 기획 시작을 안내한다', async () => {
     const wrapper = await mountView(dashboardOf([]))
-
     await wrapper
       .findAll('button')
       .find((b) => b.text().includes('새 앱 만들기'))!
       .trigger('click')
     await flushPromises()
-
-    expect(document.body.textContent).toContain('AI와 대화하며 새 앱을 기획하세요')
-    expect(document.body.textContent).toContain('설치 폴더 주소')
+    expect(document.body.textContent).toContain('어떤 앱을 만들고 싶으세요?')
+    expect(document.body.textContent).toContain('Codex 설치 파일 다운로드')
+    expect(document.querySelector('#gscode-plugin-folder')).toBeNull()
     expect(document.querySelector('a[href="/projects/new"]')).toBeNull()
-    const copy = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="기획 시작 문구 복사"]',
-    )!
-    copy.click()
-    await flushPromises()
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('GSCode 기획 스킬'))
   })
 
   it('앱이 5개면 새 앱 만들기를 막는다', async () => {

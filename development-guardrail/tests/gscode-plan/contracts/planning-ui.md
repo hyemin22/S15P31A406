@@ -16,10 +16,12 @@ Claude Code·Codex에서 `gscode-plan` Skill이 대화로 기획할 때 묻는 �
 | --- | --- | --- | --- |
 | `similar_app_decision` | `reuse / new / review / extend / none` | 사용자 | 유사 앱 검색 결과가 있을 때 분기 선택 필수. `review`는 결정 완료 아님 |
 | `features` | `trend / departments / kpi / table` + 직접 입력 | 사용자(추천 기본값) | 1개 이상 |
-| `design_choice` | `one-screen / tabs / analysis` | 사용자 | 필수 |
+| `design_choice` | `one-screen / tabs / analysis / multi-view` | 사용자 | 필수. 실제 앱에 여러 화면을 요청하면 `multi-view` |
+| `design_request` | string? | 사용자 직접 입력 | 실제 앱 구성을 명시한 요청의 원문을 보존 |
+| `design_views` | `one-screen / tabs / analysis` 목록 | 사용자 직접 입력 | `multi-view`일 때 중복 없이 2개 이상. 사용자가 요청한 화면만 포함 |
 | `preview_change_request` | string? | 사용자 | 변경 요청이 있으면 미리보기 갱신 후 디자인 재확인 |
 | `preview_reviewed` | boolean | 사용자 응답 | 디자인 질문에 실제로 답했을 때만 true |
-| `data_sources_requested` | `internal / file / public_api / none` 목록 | AI 짐작 + 사용자 확인 | 필수. 직접 입력이면 다시 해석, 짐작할 수 없으면 자료 종류를 고르게 함 |
+| `data_sources_requested` | `internal / file / public_api / none` 목록 | AI 짐작 + 사용자 확인 | 필수. `none`은 다른 값과 함께 고르지 않음. 직접 입력이면 다시 해석, 짐작할 수 없으면 자료 종류를 고르게 함 |
 | `data_subject` | `sales / contracts / targets / customers` + 직접 입력 | AI 짐작 + 사용자 확인 | 회사 내부 자료 또는 파일일 때 |
 | `public_subject` | `economy / market / weather / public_stats` + 직접 입력 | AI 짐작 + 사용자 확인 | 외부 공개 자료일 때 |
 | `data_input` | `read_only / targets / corrections_notes / file_upload` 목록 | 사용자 | 자료가 있으면 필수. `read_only`는 다른 값과 함께 고르지 않음 |
@@ -62,7 +64,7 @@ Claude Code·Codex에서 `gscode-plan` Skill이 대화로 기획할 때 묻는 �
 ## 6. 화면 미리보기
 - 기능 예시와 디자인 시안은 HTML 템플릿 하나로 만든 샘플 데이터 페이지 **한 장**(`gscode-preview-*/preview.html`, 시스템 임시 폴더)으로 보여 준다. 처음 한 번 만들고 이후에는 같은 파일의 작은 기획 설정(단계·기능·디자인·변경 요청)만 갱신한다. 기획이 끝나면 정리한다.
 - 표시 방법은 클라이언트마다 다르다(`references/clients.md`). 도구 성공 응답은 사용자 화면 표시 확인이 아니다.
-- 미리보기 화면에는 질문·선택 컨트롤이 없다. 수치·차트·표는 샘플이며 하단에 샘플 표시가 들어간다.
+- 디자인 단계에는 A/B/C·모두 보기 비교 전환을 제공한다. 비교 조작만으로 디자인을 확정하거나 앱 기능을 추가하지 않는다. 실제 앱 구성을 명시한 직접 입력은 비교 규칙보다 먼저 적용하며 디자인 답변으로 기록한다. 여러 화면이면 `-Stage final -Design multi-view -Layouts <선택한 구성>`으로 같은 파일을 갱신하고 다음 미완료 질문으로 진행한다. 비교만 요청했거나 아직 답하지 않았으면 디자인 선택(3/5)에 머문다. 기획 확정·다음 단계 이동 컨트롤은 미리보기에 두지 않는다. 정적 스냅샷은 -CompareMode all로 같은 파일을 갱신한다. 수치·차트·표는 샘플이며 하단에 샘플 표시가 들어간다.
 - 유사 앱은 `list_projects`가 돌려준 이름·설명·서비스 주소만 보여 준다. 실제로 확인하지 않은 화면을 실제 앱 화면으로 보여 주지 않는다.
 
 ## 7. 자료 조회와 연결
