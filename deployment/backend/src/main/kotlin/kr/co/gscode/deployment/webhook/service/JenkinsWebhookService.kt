@@ -6,6 +6,7 @@ import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureService
 import kr.co.gscode.deployment.webhook.dto.JenkinsWebhookRequest
 import kr.co.gscode.deployment.webhook.dto.PipelineResult
 import org.slf4j.LoggerFactory
@@ -27,6 +28,7 @@ class JenkinsWebhookService(
     private val publishRequestRepository: PublishRequestRepository,
     private val deployManifestService: DeployManifestService,
     private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
+    private val thumbnailCapture: ThumbnailCaptureService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -63,5 +65,7 @@ class JenkinsWebhookService(
         app.developImageName = imageName
         deployManifestService.deployDev(app, deploymentId, imageName)
         accessCache.appsChanged()
+        // 커밋 뒤 Argo CD 반영을 기다렸다가 확인용 주소의 첫 화면을 썸네일로 찍습니다(직접 올린 썸네일이 없을 때만).
+        thumbnailCapture.requestAfterCommit(projectId, deploymentId, imageName)
     }
 }

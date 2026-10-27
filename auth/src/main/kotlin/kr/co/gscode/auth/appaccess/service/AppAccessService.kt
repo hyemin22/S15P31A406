@@ -60,8 +60,13 @@ class AppAccessService(
         query: String?,
     ) {
         // 서비스 토큰도 미등록·미배포·중지된 앱을 통과시키지 않습니다.
-        deployed(host)
-        instrumentation.authorize(authorization, method, path, query)
+        val address = policy.address(host)
+        val app = deployedApp(address)
+        if (instrumentation.isInstrumentationPath(path)) {
+            instrumentation.authorize(authorization, method, path, query)
+        } else {
+            instrumentation.authorizeCapture(address, app, authorization, method)
+        }
     }
 
     /** 앱 요청과 같은 판정(배포 상태·로그인 세션·권한)을 통과한 사용자만 이름과 역할을 받습니다. */

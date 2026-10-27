@@ -52,6 +52,9 @@ jenkins:
             value: "${IMAGE_PLATFORM:-linux/arm64}"
           - key: "STATIC_S3_ENDPOINT"
             value: "${STATIC_S3_ENDPOINT:-}"
+          # 썸네일 촬영(ci/thumbnail.sh)이 확인용 주소를 찾는 Chromium 호스트 매핑입니다. 로컬(*.gscode.localhost)에서만 씁니다.
+          - key: "THUMBNAIL_HOST_RESOLVER_RULES"
+            value: "${THUMBNAIL_HOST_RESOLVER_RULES:-}"
 
 security:
   # 입구 Job(gscode-dispatch)이 jobDsl 단계로 앱 Job을 만들 수 있게 Job DSL 스크립트 승인을 끕니다.

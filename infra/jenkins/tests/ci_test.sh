@@ -2,6 +2,7 @@
 # 표준 파이프라인 단계 스크립트(infra/jenkins/ci) 중 Docker 없이 확인할 수 있는 부분의 테스트입니다.
 # - verify.sh: 검사 버전 선택, 표준 템플릿 구조 검사와 앱 종류 판정
 # - lib.sh의 limit_log: 로그 상한
+# - thumbnail.sh: 썸네일 촬영 입력 검사, 결과 검사, 업로드(docker·curl은 가짜)
 # 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash·git·jq가 필요합니다)
 set -uo pipefail
 
@@ -171,6 +172,74 @@ check "상한보다 짧은 로그는 그대로 남긴다" test "$short" = "$(seq
 
 long_line=$(CI_APP_JOB=t CI_BUILD_NAME=t-1 CI_STATE="$WORK" bash -c "source '$CI/lib.sh'; head -c 5000 /dev/zero | tr '\\0' a | limit_log")
 check "긴 줄은 1000바이트에서 자른다" grep -q "^a\{1000\} ...(줄이 길어 잘랐습니다)$" <<<"$long_line"
+
+# thumbnail.sh: docker는 촬영 결과(FAKE_SHOT 파일)를 표준 출력으로, curl은 인자를 파일로 남깁니다.
+tbin="$WORK/thumbnail-bin"
+mkdir -p "$tbin"
+cat >"$tbin/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_LOG/docker.args"
+case "$1" in
+  image) exit 0 ;;
+  run) env | grep -q '^CAPTURE_TOKEN=secret-capture-token$' && echo ok >"$FAKE_LOG/token-env"; cat "$FAKE_SHOT" ;;
+esac
+exit 0
+STUB
+cat >"$tbin/curl" <<'STUB'
+#!/usr/bin/env bash
+for arg in "$@"; do echo "$arg"; done >"$FAKE_LOG/curl.args"
+exit "${FAKE_CURL_STATUS:-0}"
+STUB
+chmod +x "$tbin/docker" "$tbin/curl"
+
+run_thumbnail() {
+  local name=$1 target=$2 shot=$3
+  local dir="$WORK/thumbnail-$name"
+  mkdir -p "$dir"
+  (
+    FAKE_LOG="$dir" FAKE_SHOT="$shot" DOCKER="$tbin/docker" CURL="$tbin/curl" \
+      PROJECT_ID=12 REQUEST_ID="12-$(printf 'a%.0s' {1..32})" TARGET_URL="$target" CAPTURE_TOKEN=secret-capture-token \
+      WEBHOOK_TOKEN=secret-webhook-token PLATFORM_WEBHOOK_URL=https://deploy.example.invalid/api/v1/webhooks/jenkins \
+      bash "$CI/thumbnail.sh" >"$dir/out.log" 2>&1
+  )
+  echo $? >"$dir/status"
+  echo "$dir"
+}
+
+jpeg="$WORK/shot.jpg"
+printf '\xff\xd8\xff\xe0fake-jpeg' >"$jpeg"
+png="$WORK/shot.png"
+printf '\x89PNG\r\n\x1a\n' >"$png"
+
+dir=$(run_thumbnail ok https://sales.dev.gscode.co.kr/ "$jpeg")
+check "촬영 성공은 0으로 끝난다" status_is "$dir" 0
+check "촬영 결과를 썸네일 웹훅 주소로 올린다" grep -qx "https://deploy.example.invalid/api/v1/webhooks/thumbnails" "$dir/curl.args"
+check "프로젝트·배포 ID·파일을 함께 보낸다" grep -qx "requestId=12-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$dir/curl.args"
+check "업로드는 PUT이다" grep -qx "PUT" "$dir/curl.args"
+check "촬영 토큰은 환경 변수로만 컨테이너에 넘긴다" test -f "$dir/token-env"
+check "촬영 토큰을 docker 명령 인자에 쓰지 않는다" bash -c "! grep -q secret-capture-token '$dir/docker.args'"
+check "촬영 컨테이너는 권한을 모두 뺀다" grep -q -- "--cap-drop ALL" "$dir/docker.args"
+check "시간 초과에도 지울 수 있게 컨테이너 이름을 붙인다" grep -q -- "--name gscode-thumbnail-12-" "$dir/docker.args"
+check "토큰을 로그에 남기지 않는다" bash -c "! grep -q 'secret-' '$dir/out.log'"
+
+for target in https://sales.gscode.co.kr/ https://evil.example/ "https://sales.dev.gscode.co.kr/path" "file:///etc/passwd"; do
+  dir=$(run_thumbnail "target-$(echo "$target" | tr -c 'a-z' '-')" "$target" "$jpeg")
+  check "확인용 주소가 아니면 거절한다: $target" status_is "$dir" 1
+  check "거절하면 촬영하지 않는다: $target" test ! -f "$dir/docker.args"
+done
+
+dir=$(run_thumbnail png https://sales.dev.gscode.co.kr/ "$png")
+check "JPEG가 아니면 실패한다" status_is "$dir" 1
+check "JPEG가 아니면 올리지 않는다" test ! -f "$dir/curl.args"
+
+empty="$WORK/empty.jpg"
+: >"$empty"
+dir=$(run_thumbnail empty https://sales.dev.gscode.co.kr/ "$empty")
+check "빈 결과는 실패한다" status_is "$dir" 1
+
+dir=$(FAKE_CURL_STATUS=22 run_thumbnail upload-fail http://sales.dev.gscode.localhost/ "$jpeg")
+check "올리지 못하면 실패한다(로컬 http 주소는 받는다)" status_is "$dir" 1
+check "올리지 못한 이유에 주소·토큰을 쓰지 않는다" bash -c "! grep -q 'secret-\|deploy.example' '$dir/out.log'"
 
 echo "통과 $passed, 실패 $failed"
 [ "$failed" -eq 0 ]
