@@ -71,6 +71,27 @@ opsDeploymentInternal:
   enabled: false
   secretName: gscode-ops-deployment-internal-v1
 
+# Parameter Store(<global.ssmPrefix>/<경로>) 값을 환경 변수로 넣을지 키마다 정합니다(S15P31A406-271).
+# 값을 등록하기 전에 켜면 ExternalSecret이 실패해 pod가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다.
+# 경로·만드는 방법은 운영 인프라 매뉴얼 10-1(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
+secrets:
+  # 인증 서버 auth-env에 더합니다. 앱 주소의 /actuator/health·/actuator/prometheus 서비스 토큰 검증(ADR 0021).
+  auth:
+    healthCheckToken: false   # AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN ← service-tokens/health-check
+    prometheusToken: false    # AUTH_APP_ACCESS_PROMETHEUS_TOKEN ← service-tokens/prometheus
+  # 운영 관리 ops-env에 넣습니다. 하나라도 켜면 ops-env를 만들고 ops-backend가 envFrom으로 읽습니다.
+  ops:
+    healthCheckToken: false     # HEALTH_CHECK_TOKEN ← service-tokens/health-check (인증 서버와 같은 값)
+    metricsTargetsToken: false  # METRICS_TARGETS_TOKEN ← service-tokens/metrics-targets (Prometheus 서버 파일과 같은 값)
+    prometheusUrl: false        # PROMETHEUS_URL ← ops/prometheus-url
+    prometheusUsername: false   # PROMETHEUS_USERNAME ← ops/prometheus-username
+    prometheusPassword: false   # PROMETHEUS_PASSWORD ← ops/prometheus-password
+    lokiUrl: false              # LOKI_URL ← ops/loki-url
+    lokiUsername: false         # LOKI_USERNAME ← ops/loki-username
+    lokiPassword: false         # LOKI_PASSWORD ← ops/loki-password
+    teamsWebhookUrl: false      # TEAMS_WEBHOOK_URL ← ops/teams-webhook-url
+    outlookWebhookUrl: false    # OUTLOOK_WEBHOOK_URL ← ops/outlook-webhook-url
+
 # 운영 관리 API 설정.
 ops:
   # 가짜 구현(앱 백업, 공용 DB 앱 테이블 삭제, 배포 플랫폼 런타임 제어·담당 변경)을 켠 채 기동할지(OPS_ALLOW_FAKES, S15P31A406-269).

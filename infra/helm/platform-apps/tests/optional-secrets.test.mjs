@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// 운영 관리·인증 서버 비밀값은 SSM에 등록한 뒤 secrets.<앱>.<키>로 하나씩 켭니다(S15P31A406-271).
+const chart = fileURLToPath(new URL('../', import.meta.url))
+const helm = process.env.HELM_BINARY || 'helm'
+const helmArgs = (...options) => ['template', 'verification', chart, '--namespace', 'gscode',
+  '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid',
+  ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend']
+    .flatMap((name) => ['--set-string', 'images.' + name + '.tag=verification']), ...options]
+const render = (...options) => execFileSync(helm, helmArgs(...options), {
+  encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+}).replaceAll('\r\n', '\n')
+const resource = (yaml, kind, name) => yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ' + kind + '\n') &&
+  part.includes('\nmetadata:\n  name: ' + name + '\n'))
+// ExternalSecret data를 [환경 변수, SSM 경로] 쌍으로 읽습니다.
+const secretData = (part) => [...part.matchAll(/- secretKey: (\S+)\n\s+remoteRef:\n\s+key: (\S+)/g)].map((m) => [m[1], m[2]])
+const envFrom = (part) => [...part.matchAll(/- secretRef: \{name: (\S+)\}/g)].map((m) => m[1])
+const on = (...keys) => keys.flatMap((key) => ['--set', 'secrets.' + key + '=true'])
+
+const opsKeys = {
+  healthCheckToken: ['HEALTH_CHECK_TOKEN', 'service-tokens/health-check'],
+  metricsTargetsToken: ['METRICS_TARGETS_TOKEN', 'service-tokens/metrics-targets'],
+  prometheusUrl: ['PROMETHEUS_URL', 'ops/prometheus-url'],
+  prometheusUsername: ['PROMETHEUS_USERNAME', 'ops/prometheus-username'],
+  prometheusPassword: ['PROMETHEUS_PASSWORD', 'ops/prometheus-password'],
+  lokiUrl: ['LOKI_URL', 'ops/loki-url'],
+  lokiUsername: ['LOKI_USERNAME', 'ops/loki-username'],
+  lokiPassword: ['LOKI_PASSWORD', 'ops/loki-password'],
+  teamsWebhookUrl: ['TEAMS_WEBHOOK_URL', 'ops/teams-webhook-url'],
+  outlookWebhookUrl: ['OUTLOOK_WEBHOOK_URL', 'ops/outlook-webhook-url'],
+}
+
+test('기본값은 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 SAML 값만 읽는다', () => {
+  const yaml = render()
+  assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
+  assert.ok(!yaml.includes('ops-env'))
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
+    ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
+    ['AUTH_SAML_ENTITY_ID', '/gscode/prod/auth/saml-entity-id'],
+  ])
+})
+
+test('운영 관리 비밀값을 하나 켜면 그 키만 담은 ops-env를 만들고 운영 관리만 envFrom으로 읽는다', () => {
+  const yaml = render(...on('ops.teamsWebhookUrl'))
+  const external = resource(yaml, 'ExternalSecret', 'ops-env')
+  assert.ok(external, 'ExternalSecret/ops-env가 필요합니다')
+  assert.match(external, /kind: ClusterSecretStore\n\s+name: gscode-parameter-store/)
+  assert.match(external, /target:\n\s+name: ops-env/)
+  assert.deepEqual(secretData(external), [['TEAMS_WEBHOOK_URL', '/gscode/prod/ops/teams-webhook-url']])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), ['ops-env'])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
+})
+
+test('운영 관리 비밀값을 모두 켜면 환경 변수마다 정해진 SSM 경로를 읽는다', () => {
+  const yaml = render(...on(...Object.keys(opsKeys).map((key) => 'ops.' + key)), '--set-string', 'global.ssmPrefix=/gscode/staging')
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'ops-env')),
+    Object.values(opsKeys).map(([env, path]) => [env, '/gscode/staging/' + path]))
+})
+
+test('인증 서버 서비스 토큰을 켜면 auth-env에 더하고, 운영 관리와 같은 헬스체크 경로를 읽는다', () => {
+  const yaml = render(...on('auth.healthCheckToken', 'auth.prometheusToken', 'ops.healthCheckToken'))
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).slice(2), [
+    ['AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN', '/gscode/prod/service-tokens/health-check'],
+    ['AUTH_APP_ACCESS_PROMETHEUS_TOKEN', '/gscode/prod/service-tokens/prometheus'],
+  ])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'ops-env')),
+    [['HEALTH_CHECK_TOKEN', '/gscode/prod/service-tokens/health-check']])
+})
+
+test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
+  const yaml = render(...on('auth.healthCheckToken'))
+  assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
+})
+
+test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {
+  assert.throws(() => render(...on('ops.slackWebhookUrl')), /secrets\.ops\.slackWebhookUrl는 없는 비밀값입니다/)
+})
