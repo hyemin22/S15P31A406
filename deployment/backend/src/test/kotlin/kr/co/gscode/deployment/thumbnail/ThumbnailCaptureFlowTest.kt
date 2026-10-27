@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.thumbnail
 
+import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.common.auth.ThumbnailCaptureClaims
 import kr.co.gscode.common.auth.ThumbnailCaptureJwt
 import kr.co.gscode.deployment.IntegrationTest
@@ -13,12 +14,15 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.multipart
 import org.springframework.test.web.servlet.post
 import java.time.Instant
@@ -30,6 +34,7 @@ import kotlin.test.assertTrue
 /**
  * 썸네일 자동 촬영(S15P31A406-261 2단계) 통합 테스트입니다. 웹훅(HOOK-01) → Argo CD 반영 확인 → Jenkins 촬영 Job 실행 → 결과 수신(HOOK-03)을 봅니다.
  * 반영 확인은 백그라운드 대신 [ThumbnailCaptureService.process]를 직접 불러 확인합니다(test 프로필의 확인 간격은 1시간).
+ * 「자동으로 찍기」(PROJ-15, S15P31A406-291)의 권한·거절·연속 요청과, 그 결과만 직접 올린 썸네일을 바꾸는지도 봅니다.
  */
 @IntegrationTest
 class ThumbnailCaptureFlowTest(
@@ -43,6 +48,9 @@ class ThumbnailCaptureFlowTest(
     @Autowired private val properties: ThumbnailCaptureProperties,
 ) {
     private var ownerId = 0L
+    private var otherId = 0L
+    private var reviewerId = 0L
+    private var adminId = 0L
     private var projectId = 0L
     private var id = DeploymentId.create(1)
     private val later: Instant
@@ -61,6 +69,9 @@ class ThumbnailCaptureFlowTest(
             queryForId(
                 "INSERT INTO member (name, sso_subject, employee_no, email) VALUES ('owner', 'sso-o', 'EMP-o', 'o@example.com') RETURNING member_id",
             )
+        otherId = insertMember("other", "DEVELOPER")
+        reviewerId = insertMember("reviewer", "REVIEWER")
+        adminId = insertMember("admin", "ADMIN")
         val templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
         projectId =
             queryForId(
@@ -169,6 +180,87 @@ class ThumbnailCaptureFlowTest(
         assertNull(thumbnailKey())
     }
 
+    @Test
+    fun `자동으로 찍기는 반영을 기다리지 않고 지금 확인용 주소로 촬영 Job을 실행한다`() {
+        deployed()
+
+        val requestId = captureNow(ownerId).andExpect { status { isAccepted() } }.requestId()
+
+        val (job, trigger) = jenkins.captures.single()
+        assertEquals("gscode-thumbnail", job)
+        assertEquals(projectId, trigger.projectId)
+        assertEquals(requestId, trigger.requestId)
+        assertTrue(requestId.matches(Regex("$projectId-[0-9a-f]{32}")))
+        assertEquals("https://oil-stock.dev.gscode.co.kr/", trigger.targetUrl)
+        assertEquals(
+            ThumbnailCaptureClaims(projectId, "oil-stock.dev.gscode.co.kr"),
+            ThumbnailCaptureJwt.verify(properties.key, trigger.captureToken),
+        )
+        mockMvc
+            .get("/api/v1/projects/$projectId") { auth(ownerId) }
+            .andExpect { jsonPath("$.data.thumbnailCaptureEnabled") { value(true) } }
+    }
+
+    @Test
+    fun `자동으로 찍기는 담당 현업자와 관리자만 하고 확인용 배포가 없으면 거절한다`() {
+        captureNow(ownerId).andExpect { error(409, "ERR-PROJ-12") }
+
+        deployed()
+        captureNow(otherId).andExpect { error(403, "ERR-COMMON-03") }
+        captureNow(reviewerId).andExpect { error(403, "ERR-COMMON-03") }
+        assertTrue(jenkins.captures.isEmpty())
+
+        captureNow(adminId).andExpect { status { isAccepted() } }
+        assertEquals(1, jenkins.captures.size)
+    }
+
+    @Test
+    fun `자동으로 찍기를 연달아 누르면 한 번만 실행하고, Jenkins를 부르지 못했으면 바로 다시 요청할 수 있다`() {
+        deployed()
+        jenkins.failOnCapture = true
+        captureNow(ownerId).andExpect { error(502, "ERR-COMMON-07") }
+
+        jenkins.failOnCapture = false
+        captureNow(ownerId).andExpect { status { isAccepted() } }
+        captureNow(adminId).andExpect { error(429, "ERR-PROJ-13") }
+
+        assertEquals(1, jenkins.captures.size)
+    }
+
+    @Test
+    fun `자동으로 찍기로 요청한 결과는 직접 올린 썸네일을 바꾼다`() {
+        deployed()
+        jdbcTemplate.update("UPDATE app SET thumbnail_key = ? WHERE app_id = ?", manualKey(), projectId)
+
+        val requestId = captureNow(ownerId).requestId()
+        captured(JPEG, requestId = requestId).andExpect { status { isNoContent() } }
+
+        assertTrue(thumbnailKey()!!.matches(Regex("thumbnails/$projectId/auto-[0-9a-f-]{36}\\.jpg")))
+    }
+
+    @Test
+    fun `요청한 뒤 이미지를 다시 올렸거나 오래된 수동 촬영 결과는 직접 올린 썸네일을 바꾸지 않는다`() {
+        deployed()
+        jdbcTemplate.update("UPDATE app SET thumbnail_key = ? WHERE app_id = ?", manualKey(), projectId)
+        val requestId = captureNow(ownerId).requestId()
+
+        val newer = "thumbnails/$projectId/manual-11111111-1111-1111-1111-111111111111.png"
+        jdbcTemplate.update("UPDATE app SET thumbnail_key = ? WHERE app_id = ?", newer, projectId)
+        captured(JPEG, requestId = requestId).andExpect { status { isNoContent() } }
+        assertEquals(newer, thumbnailKey())
+
+        val stale =
+            ManualCaptureRequestId.issue(
+                properties.key,
+                projectId,
+                newer,
+                Instant.now().minus(ManualCaptureRequestId.VALID_FOR).minusSeconds(60),
+            )
+        captured(JPEG, requestId = stale.value).andExpect { status { isNoContent() } }
+        assertEquals(newer, thumbnailKey())
+        assertTrue(thumbnails.objects.isEmpty())
+    }
+
     private fun reflect() {
         val head = checkNotNull(manifests.head)
         argoCd.applications["oil-stock-$projectId-routing"] = ArgoApplication("Synced", head, "Healthy")
@@ -210,6 +302,40 @@ class ThumbnailCaptureFlowTest(
 
     private fun thumbnailKey(): String? =
         jdbcTemplate.queryForObject("SELECT thumbnail_key FROM app WHERE app_id = ?", String::class.java, projectId)
+
+    /** 개발 배포가 끝나 확인용 주소에 이미지가 떠 있게 합니다. */
+    private fun deployed() {
+        jdbcTemplate.update("UPDATE app SET develop_image_name = ? WHERE app_id = ?", image("a"), projectId)
+    }
+
+    private fun captureNow(memberId: Long): ResultActionsDsl =
+        mockMvc.post(
+            "/api/v1/projects/$projectId/thumbnail/capture",
+        ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+
+    private fun ResultActionsDsl.requestId(): String =
+        andReturn().response.contentAsString.let { Regex("\"requestId\":\"([^\"]+)\"").find(it)!!.groupValues[1] }
+
+    private fun org.springframework.test.web.servlet.MockHttpServletRequestDsl.auth(memberId: Long) {
+        header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+    }
+
+    private fun MockMvcResultMatchersDsl.error(
+        httpStatus: Int,
+        code: String,
+    ) {
+        status { isEqualTo(httpStatus) }
+        jsonPath("$.error.code") { value(code) }
+    }
+
+    private fun insertMember(
+        name: String,
+        role: String,
+    ): Long =
+        queryForId(
+            "INSERT INTO member (name, sso_subject, employee_no, email, role) " +
+                "VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id",
+        )
 
     private fun queryForId(sql: String): Long = jdbcTemplate.queryForObject(sql, Long::class.java)!!
 

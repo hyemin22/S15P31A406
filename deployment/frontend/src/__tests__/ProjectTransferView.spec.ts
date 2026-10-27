@@ -37,6 +37,7 @@ const SOURCE: ProjectDetail = {
   pendingPublishRequest: null,
   latestReview: null,
   thumbnailUrl: null,
+  thumbnailCaptureEnabled: false,
 }
 
 const TEMPLATES: Template[] = [
