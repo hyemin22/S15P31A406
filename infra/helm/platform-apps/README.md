@@ -17,7 +17,7 @@ ops:
 
 ## 모니터링·알림 비밀값
 
-운영 관리와 인증 서버가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, Teams·Outlook 웹훅은 Parameter Store `<global.ssmPrefix>/service-tokens/...`·`<global.ssmPrefix>/ops/...`에서 읽습니다(S15P31A406-271). `secrets.auth.*`·`secrets.ops.*`로 키마다 켜며 기본값은 모두 false입니다. 경로 목록과 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
+운영 관리와 인증 서버가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, Teams·Outlook 웹훅은 Parameter Store `<global.ssmPrefix>/service-tokens/...`·`<global.ssmPrefix>/ops/...`에서 읽습니다(S15P31A406-271). `secrets.auth.*`·`secrets.ops.*`로 키마다 켭니다. 운영 SSM에 모두 등록해(2026-10-27) 차트 기본값은 모두 true입니다. 다른 환경에서 값을 등록하지 않았으면 그 키를 false로 넘깁니다. 경로 목록과 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 
 ```yaml
 secrets:
@@ -33,7 +33,7 @@ secrets:
 
 ## ops 내부 호출 Secret
 
-`opsDeploymentInternal.enabled`의 기본값은 false입니다. 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` JWT를 SSM에 등록한 뒤 운영 담당자가 활성화합니다. 발급·공개키 검증·등록 명령은 [인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)를 따릅니다.
+`opsDeploymentInternal.enabled`는 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` JWT를 SSM에 등록한 뒤 운영 담당자가 활성화합니다. 운영 SSM에 등록해(2026-10-27) 차트 기본값은 true입니다. 발급·공개키 검증·등록 명령은 [인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)를 따릅니다.
 
 ```yaml
 opsDeploymentInternal:

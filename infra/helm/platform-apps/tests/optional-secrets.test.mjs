@@ -19,6 +19,10 @@ const resource = (yaml, kind, name) => yaml.split(/^---\s*$/m).find((part) => pa
 const secretData = (part) => [...part.matchAll(/- secretKey: (\S+)\n\s+remoteRef:\n\s+key: (\S+)/g)].map((m) => [m[1], m[2]])
 const envFrom = (part) => [...part.matchAll(/- secretRef: \{name: (\S+)\}/g)].map((m) => m[1])
 const on = (...keys) => keys.flatMap((key) => ['--set', 'secrets.' + key + '=true'])
+const authKeys = {
+  healthCheckToken: ['AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN', 'service-tokens/health-check'],
+  prometheusToken: ['AUTH_APP_ACCESS_PROMETHEUS_TOKEN', 'service-tokens/prometheus'],
+}
 
 const opsKeys = {
   healthCheckToken: ['HEALTH_CHECK_TOKEN', 'service-tokens/health-check'],
@@ -32,9 +36,13 @@ const opsKeys = {
   teamsWebhookUrl: ['TEAMS_WEBHOOK_URL', 'ops/teams-webhook-url'],
   outlookWebhookUrl: ['OUTLOOK_WEBHOOK_URL', 'ops/outlook-webhook-url'],
 }
+// 운영 기본값은 모두 켜져 있으므로(2026-10-27), 키를 하나씩 켜는 동작은 모두 끈 상태에서 시작해 검사합니다.
+const allOff = [...Object.keys(authKeys).map((key) => 'auth.' + key), ...Object.keys(opsKeys).map((key) => 'ops.' + key)]
+  .flatMap((key) => ['--set', 'secrets.' + key + '=false'])
+const renderFromOff = (...options) => render(...allOff, ...options)
 
-test('기본값은 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 SAML 값만 읽는다', () => {
-  const yaml = render()
+test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 SAML 값만 읽는다', () => {
+  const yaml = renderFromOff()
   assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
   assert.ok(!yaml.includes('ops-env'))
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
@@ -46,7 +54,7 @@ test('기본값은 ops-env를 만들지 않고, 운영 관리에 envFrom이 없�
 })
 
 test('운영 관리 비밀값을 하나 켜면 그 키만 담은 ops-env를 만들고 운영 관리만 envFrom으로 읽는다', () => {
-  const yaml = render(...on('ops.teamsWebhookUrl'))
+  const yaml = renderFromOff(...on('ops.teamsWebhookUrl'))
   const external = resource(yaml, 'ExternalSecret', 'ops-env')
   assert.ok(external, 'ExternalSecret/ops-env가 필요합니다')
   assert.match(external, /kind: ClusterSecretStore\n\s+name: gscode-parameter-store/)
@@ -64,7 +72,7 @@ test('운영 관리 비밀값을 모두 켜면 환경 변수마다 정해진 SSM
 })
 
 test('인증 서버 서비스 토큰을 켜면 auth-env에 더하고, 운영 관리와 같은 헬스체크 경로를 읽는다', () => {
-  const yaml = render(...on('auth.healthCheckToken', 'auth.prometheusToken', 'ops.healthCheckToken'))
+  const yaml = renderFromOff(...on('auth.healthCheckToken', 'auth.prometheusToken', 'ops.healthCheckToken'))
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).slice(2), [
     ['AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN', '/gscode/prod/service-tokens/health-check'],
     ['AUTH_APP_ACCESS_PROMETHEUS_TOKEN', '/gscode/prod/service-tokens/prometheus'],
@@ -74,9 +82,23 @@ test('인증 서버 서비스 토큰을 켜면 auth-env에 더하고, 운영 관
 })
 
 test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
-  const yaml = render(...on('auth.healthCheckToken'))
+  const yaml = renderFromOff(...on('auth.healthCheckToken'))
   assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
+})
+
+test('운영 기본값은 인증 서버 토큰 2개와 운영 관리 비밀값 10개를 모두 읽는다', () => {
+  const yaml = render()
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
+    ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
+    ['AUTH_SAML_ENTITY_ID', '/gscode/prod/auth/saml-entity-id'],
+    ...Object.values(authKeys).map(([env, path]) => [env, '/gscode/prod/' + path]),
+  ])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'ops-env')),
+    Object.values(opsKeys).map(([env, path]) => [env, '/gscode/prod/' + path]))
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), ['ops-env'])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
 })
 
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {
