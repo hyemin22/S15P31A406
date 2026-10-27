@@ -44,6 +44,7 @@ const PROJECT: ProjectDetail = {
   pendingPublishRequest: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
 }
 
 function jsonResponse(status: number, body: unknown): Response {

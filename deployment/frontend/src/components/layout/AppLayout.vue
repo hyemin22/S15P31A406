@@ -237,7 +237,6 @@ function isActive(item: NavItem): boolean {
       class="flex gap-0.5 overflow-x-auto border-b bg-sidebar p-2 md:sticky md:top-[59px] md:h-[calc(100vh-59px)] md:flex-col md:self-start md:border-r md:border-b-0 md:px-3 md:pt-3 md:pb-4"
     >
       <template v-for="group in navigation" :key="group.label">
-        <AppNavigation v-if="group.label === '설정'" />
         <div
           v-if="group.label"
           class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
@@ -270,6 +269,8 @@ function isActive(item: NavItem): boolean {
           {{ item.label }}
         </RouterLink>
       </template>
+      <!-- 즐겨찾기 · 최근 방문은 모든 메뉴 뒤에 둡니다. -->
+      <AppNavigation />
     </nav>
 
     <main

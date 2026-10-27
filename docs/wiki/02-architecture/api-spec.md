@@ -85,7 +85,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03, OPS-06 |
 | 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01 |
 | 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, RAG-03 |
-| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03 |
+| 204 No Content | 삭제, 웹훅 수신, 멱등 추가(PUT) | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03, FAV-02, FAV-03 |
 
 - **단건 응답**: `data`에 객체를 담습니다.
 
@@ -188,7 +188,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 - **PROJ-01**은 앱 스토어(STORE-01)의 목록입니다. `keyword`는 이름·도메인·설명에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `category`는 하나, `status`는 쉼표로 여러 개를 받습니다. `status`를 주지 않으면 폐기되지 않은 앱 전부를 보고, 폐기(`DISPOSED`)된 앱은 어떤 경우에도 보여 주지 않습니다. 앱 스토어 화면은 `status=OPERATING`으로 부릅니다.
 - `sort`는 `NAME`(기본, 이름순)과 `LATEST`(최근에 만든 순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
-- PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt", "lastPublishedAt", "thumbnailUrl" }`입니다. `thumbnailUrl`은 썸네일 이미지 주소(PROJ-12, 없으면 `null`, S15P31A406-261)입니다. `lastPublishedAt`은 운영에 공개된 가장 최근 버전의 날짜로, 그 앱의 승인(`APPROVED`)된 공개 요청 가운데 가장 늦은 심사 결정 일시(`closedAt`)입니다. 승인된 적이 없으면 `null`이고, 앱 스토어 「상세」 창이 마지막 공개 일자로 보여 줍니다(S15P31A406-277). PROJ-07 항목도 같습니다.
+- PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt", "lastPublishedAt", "thumbnailUrl", "favorite" }`입니다. `thumbnailUrl`은 썸네일 이미지 주소(PROJ-12, 없으면 `null`, S15P31A406-261)입니다. `favorite`은 요청한 사람이 즐겨찾기(FAV-02)한 앱이면 `true`입니다(S15P31A406-294). `lastPublishedAt`은 운영에 공개된 가장 최근 버전의 날짜로, 그 앱의 승인(`APPROVED`)된 공개 요청 가운데 가장 늦은 심사 결정 일시(`closedAt`)입니다. 승인된 적이 없으면 `null`이고, 앱 스토어 「상세」 창이 마지막 공개 일자로 보여 줍니다(S15P31A406-277). PROJ-07 항목도 같습니다.
 - **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
 - PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
 - `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
@@ -218,7 +218,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태, 서비스 주소, 마지막 공개 일시)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`·`REJECTED` 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`·`REJECTED` 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). 요청한 사람이 즐겨찾기했는지(`favorite`)도 담아 앱 상세·앱 보기의 별표가 쓴다(S15P31A406-294). |
 | PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 이름은 도메인) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `update_project` | 이름·설명을 수정하고 PROJ-02와 같은 본문으로 응답한다. body: `name`(필수, 100자 이하), `description`(선택, 2000자 이하, 비우면 지움). 이름이 폐기되지 않은 다른 프로젝트와 겹치면 ERR-PROJ-02(409). 도메인은 서비스 주소라 바꿀 수 없고, 사용 데이터는 공개 요청(DEP-02)마다 고른다. |
@@ -231,6 +231,25 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-12 | 앱 썸네일 조회 | GET | `/api/v1/projects/{projectId}/thumbnail?v={}` | 로그인(운영 중이 아닌 앱은 소유자·승인자·관리자) | 선택 | | 썸네일 이미지 파일 자체(`image/png`·`image/jpeg`·`image/webp`)로 응답한다(위 「앱 썸네일 구현 계약」). 썸네일이 없으면 ERR-PROJ-08(404). |
 | PROJ-13 | 앱 썸네일 올리기 | PUT | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | `multipart/form-data`의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꾸고 `{ "data": { "thumbnailUrl" } }`로 응답한다. 형식이 다르면 ERR-PROJ-09(400), 크면 ERR-PROJ-10(413), `file`이 없으면 ERR-COMMON-01. |
 | PROJ-14 | 앱 썸네일 지우기 | DELETE | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | 썸네일을 지운다(204). 없어도 204다. 화면은 기본 그림을 보여 준다. |
+
+### 즐겨찾기
+
+#### 앱 즐겨찾기 구현 계약 (S15P31A406-294)
+
+- **저장**: 회원마다 즐겨찾기한 앱을 `app_favorite`(회원, 앱마다 한 행)에 둡니다([db-changes 0004](db-changes/0004-2026-10-27-app-favorite.md)). 경로에 회원 ID를 받지 않고 토큰의 회원만 다루므로, 다른 사람의 즐겨찾기는 보거나 바꿀 수 없습니다. 회원·앱 행이 지워지면 즐겨찾기도 함께 지워집니다.
+- **조회수**: 인증 서버가 기록하는 `app_daily_access`에서 운영(`PROD`) 환경의 최근 30일(오늘 포함, KST) 행 수를 셉니다. 이 표는 앱·환경·회원·날짜마다 한 행이므로, 「최근 30일 동안 사람이 앱을 연 날의 수」이고 같은 사람이 하루에 여러 번 열어도 1입니다. 확인용(`DEV`) 접속은 세지 않습니다. 운영 관리의 활용도(OPS-05)와 같은 원본입니다.
+- **FAV-01 정렬·검색**: 조회수가 많은 순, 같으면 이름순, 이름도 같으면 프로젝트 ID순입니다. `keyword`는 이름·도메인에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. 페이징은 공통 규칙(`page` 1부터, `size` 기본 20·최대 100)입니다. 항목은 `{ "projectId", "name", "domain", "category", "serviceUrl", "viewCount", "favoritedAt" }`입니다.
+- **운영 중이 아닌 앱**: 운영 중(`OPERATING`)인 앱만 더할 수 있습니다(만드는 중·중지·보관은 ERR-FAV-01, 없거나 폐기된 앱은 ERR-PROJ-01). FAV-01도 지금 운영 중인 앱만 보여 줍니다. 중지·보관된 앱의 즐겨찾기는 지우지 않고 숨겨 두었다가 다시 운영하면 보여 주고, 폐기된 앱은 다시 운영되지 않으므로 계속 숨깁니다(이관한 새 앱으로 옮기지 않음). FAV-03은 앱 상태와 상관없이 지울 수 있습니다.
+- **멱등**: FAV-02는 이미 즐겨찾기한 앱이면 처음 즐겨찾기한 일시를 그대로 두고 204, FAV-03은 즐겨찾기하지 않았거나 없는 앱이어도 204입니다. 화면은 낙관적으로 바꾼 뒤 실패하면 되돌립니다.
+- **목록·상세의 표시**: PROJ-01·02(PROJ-07 항목 포함)에 `favorite`(요청한 사람이 즐겨찾기했는지)을 더했습니다. 앱 스토어 카드와 앱 상세·앱 보기의 별표가 이 값으로 처음 상태를 그립니다.
+- **MCP**: 현업자가 부를 수 있고 되돌릴 수 있는 API라 [API/MCP 공통 노출 규칙](#apimcp-공통-노출-규칙)대로 모두 MCP 도구로 엽니다. AI 도구가 「내 즐겨찾기 앱」을 찾거나 사용자가 부탁하면 더하고 뺄 수 있습니다.
+- **최근 방문**: 배포 포털 사이드바의 「최근 방문」은 서버에 저장하지 않고 브라우저(localStorage)에만 둡니다(화면 정의서 「사이드바: 즐겨찾기 · 최근 방문」). API가 없습니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| FAV-01 | 내 즐겨찾기 목록 | GET | `/api/v1/favorites?keyword={}&page={}&size={}` | 로그인 | 선택 | `list_favorite_projects` | 내가 즐겨찾기한 운영 중인 앱을 최근 30일 조회수(`viewCount`)가 많은 순, 같으면 이름순으로 조회한다. 배포 포털 사이드바 「즐겨찾기」(5개)와 「전체 보기」 창(검색)이 쓴다. |
+| FAV-02 | 즐겨찾기 추가 | PUT | `/api/v1/favorites/{projectId}` | 로그인 | 선택 | `add_favorite_project` | 운영 중인 앱을 내 즐겨찾기에 더한다(204, 멱등). 운영 중이 아니면 ERR-FAV-01(409), 없거나 폐기된 앱이면 ERR-PROJ-01(404). |
+| FAV-03 | 즐겨찾기 해제 | DELETE | `/api/v1/favorites/{projectId}` | 로그인 | 선택 | `remove_favorite_project` | 앱을 내 즐겨찾기에서 뺀다(204, 멱등). 즐겨찾기하지 않았거나 없는 앱이어도 204다. |
 
 ### 데이터 소스
 
@@ -586,6 +605,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
 | ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
 | ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 현재 버전(`current.json`)이 없어 첫 규칙 묶음을 발행하기 전입니다(RULE-01·02, DEP-01). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「현재 버전 없음, 묶음 0개」로 보여 줍니다. |
+| ERR-FAV-01 | 409 | 운영 중인 앱만 즐겨찾기할 수 있습니다. | FAV-02에서 앱이 만드는 중·중지·보관 상태입니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |

@@ -38,6 +38,7 @@ const PROJECT: ProjectDetail = {
   pendingPublishRequest: null,
   latestReview: null,
   thumbnailUrl: null,
+  favorite: false,
 }
 
 /** 저장소를 프로젝트와 함께 만들기 전에 등록한 프로젝트 */

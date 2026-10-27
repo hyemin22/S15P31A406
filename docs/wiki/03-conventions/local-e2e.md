@@ -558,6 +558,6 @@ kubectl --context docker-desktop delete namespace harbor argocd envoy-gateway-sy
 
 ### 포털 안에서 배포 앱 확인 (S15P31A406-285)
 
-실제 배포 정의 저장소의 포털 iframe 허용 차트가 로컬 `e2e/<사용자>` 브랜치에 반영되어야 합니다. 루트 Application의 `env.platformOrigin`은 `https://localhost:5173`, 백엔드 `SERVICE_URL_SCHEME`은 `https`로 맞추고, 기존 인증서·로그인 세션을 유지합니다. 사이드바 「배포된 앱」에서 본인의 확인용 앱을 선택해 헤더·사이드바가 남고 본문에서 앱이 동작하는지 확인합니다. 다른 작업의 개발 서버는 종료하지 않습니다.
+실제 배포 정의 저장소의 포털 iframe 허용 차트가 로컬 `e2e/<사용자>` 브랜치에 반영되어야 합니다. 루트 Application의 `env.platformOrigin`은 `https://localhost:5173`, 백엔드 `SERVICE_URL_SCHEME`은 `https`로 맞추고, 기존 인증서·로그인 세션을 유지합니다. 대시보드나 앱 상세에서 본인의 확인용 앱을 플랫폼에서 열어(한 번 연 앱은 사이드바 「최근 방문」에서 다시 열 수 있음) 헤더·사이드바가 남고 본문에서 앱이 동작하는지 확인합니다. 다른 작업의 개발 서버는 종료하지 않습니다.
 
 `localhost`와 `*.gscode.localhost`는 쿠키 기준 서로 다른 사이트입니다. 인증을 끈 로컬 렌더링 검증과 실제 앱 쿠키·SSO 검증을 구분합니다. 운영 인증 E2E는 포털과 앱을 같은 HTTPS 사이트로 준비해야 합니다. 이를 해결하려고 쿠키나 JWT 정책을 완화하지 않습니다.

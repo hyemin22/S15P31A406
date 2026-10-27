@@ -1,6 +1,7 @@
 package kr.co.gscode.deployment.project.service
 
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
+import kr.co.gscode.deployment.favorite.repository.AppFavoriteRepository
 import kr.co.gscode.deployment.gitlab.GitLabClient
 import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
@@ -56,12 +57,15 @@ class ProjectService(
     private val addresses: ServiceAddressProperties,
     private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
     private val thumbnailService: ThumbnailService,
+    private val favoriteRepository: AppFavoriteRepository,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
      * [statuses]를 비우면 폐기되지 않은 앱 전부를 보고, 폐기(DISPOSED)된 앱은 어떤 경우에도 보여 주지 않습니다.
+     * 카드마다 [memberId]가 즐겨찾기했는지(`favorite`)를 붙입니다.
      */
     fun list(
+        memberId: Long,
         keyword: String?,
         category: AppCategory?,
         statuses: Set<AppStatus>,
@@ -84,7 +88,7 @@ class ProjectService(
                 pageable = PageRequest.of(page - 1, size, order),
             )
         return PageResponse(
-            data = summaries(result.content),
+            data = summaries(memberId, result.content),
             page = page,
             totalCount = result.totalElements,
         )
@@ -149,6 +153,7 @@ class ProjectService(
 
     /** PROJ-07은 기존 이름·설명·도메인 검색을 재사용하며, 같은 데이터 소스를 쓰는 앱으로 좁힐 수 있습니다. */
     fun similar(
+        memberId: Long,
         keyword: String?,
         category: AppCategory?,
         dataSourceId: Long?,
@@ -163,13 +168,16 @@ class ProjectService(
                 dataSourceId = dataSourceId,
             )
         return kr.co.gscode.deployment.project.dto.SimilarProjectsResponse(
-            summaries(result.content.take(limit)),
+            summaries(memberId, result.content.take(limit)),
             result.totalElements > limit,
         )
     }
 
-    /** 목록 카드에 앱마다 마지막으로 공개된(승인된) 일시를 붙입니다. 쪽마다 한 번만 조회합니다. */
-    private fun summaries(apps: List<App>): List<ProjectSummaryResponse> {
+    /** 목록 카드에 앱마다 마지막으로 공개된(승인된) 일시와 [memberId]의 즐겨찾기 여부를 붙입니다. 쪽마다 한 번씩만 조회합니다. */
+    private fun summaries(
+        memberId: Long,
+        apps: List<App>,
+    ): List<ProjectSummaryResponse> {
         val appIds = apps.map { checkNotNull(it.id) }
         val lastPublishedAt =
             if (appIds.isEmpty()) {
@@ -179,7 +187,8 @@ class ProjectService(
                     .findLatestClosedAtByStatus(appIds, PublishRequestStatus.APPROVED)
                     .associate { it.appId to it.closedAt }
             }
-        return apps.map { ProjectSummaryResponse.of(it, addresses, lastPublishedAt[it.id]) }
+        val favorites = favoriteRepository.findFavoriteAppIds(memberId, appIds)
+        return apps.map { ProjectSummaryResponse.of(it, addresses, lastPublishedAt[it.id], it.id in favorites) }
     }
 
     fun checkDomain(domain: String): DomainCheckResponse {
@@ -249,11 +258,14 @@ class ProjectService(
             }
         saved.repoUrl = repositoryProvisioner.provision(saved).pathWithNamespace
         accessCache.appsChanged()
-        return detail(saved)
+        return detail(saved, memberId)
     }
 
-    fun get(projectId: Long): ProjectDetailResponse =
-        appRepository.findByIdOrNull(projectId)?.takeUnless { it.isDisposed }?.let(::detail)
+    fun get(
+        memberId: Long,
+        projectId: Long,
+    ): ProjectDetailResponse =
+        appRepository.findByIdOrNull(projectId)?.takeUnless { it.isDisposed }?.let { detail(it, memberId) }
             ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
 
     /**
@@ -279,7 +291,7 @@ class ProjectService(
             } catch (e: DataIntegrityViolationException) {
                 throw duplicateError(e)
             }
-        return detail(saved)
+        return detail(saved, memberId)
     }
 
     /**
@@ -360,7 +372,7 @@ class ProjectService(
         if (domain != source.domain) gitLabClient.renameProject(repoUrl, domain)
         appResourceService.removeResources(source)
         accessCache.appsChanged()
-        return detail(saved)
+        return detail(saved, memberId)
     }
 
     /** 폐기되지 않은 앱 행을 잠그고, 담당 현업자나 관리자인지 확인합니다. */
@@ -386,16 +398,19 @@ class ProjectService(
 
     /**
      * 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 마지막 심사 결과는 판정이 끝난 요청 중 가장 최근 것입니다.
-     * 새로 만든 앱은 요청이 없으므로 찾지 않습니다.
+     * 새로 만든 앱은 요청이 없으므로 찾지 않습니다. `favorite`는 [memberId]가 즐겨찾기했는지입니다.
      */
-    private fun detail(app: App) =
-        ProjectDetailResponse.of(
-            app,
-            app.id?.let { publishRequestRepository.findFirstByAppIdAndStatus(it, PublishRequestStatus.PENDING) },
-            app.id?.let { publishRequestRepository.findFirstByAppIdAndStatusInOrderByIdDesc(it, REVIEWED_STATUSES) },
-            addresses,
-            gitLab,
-        )
+    private fun detail(
+        app: App,
+        memberId: Long,
+    ) = ProjectDetailResponse.of(
+        app,
+        app.id?.let { publishRequestRepository.findFirstByAppIdAndStatus(it, PublishRequestStatus.PENDING) },
+        app.id?.let { publishRequestRepository.findFirstByAppIdAndStatusInOrderByIdDesc(it, REVIEWED_STATUSES) },
+        addresses,
+        gitLab,
+        favorite = app.id?.let { it in favoriteRepository.findFavoriteAppIds(memberId, listOf(it)) } == true,
+    )
 
     private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
 

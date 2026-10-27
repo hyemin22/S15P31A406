@@ -30,6 +30,8 @@ enum class ErrorCode(
     THUMBNAIL_INVALID_TYPE(HttpStatus.BAD_REQUEST, "ERR-PROJ-09", "썸네일은 PNG, JPG, WebP 이미지만 올릴 수 있습니다."),
     THUMBNAIL_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "ERR-PROJ-10", "썸네일은 2MB 이하여야 합니다."),
 
+    FAVORITE_NOT_OPERATING(HttpStatus.CONFLICT, "ERR-FAV-01", "운영 중인 앱만 즐겨찾기할 수 있습니다."),
+
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
     REPO_NOT_LINKED(HttpStatus.BAD_REQUEST, "ERR-REPO-03", "아직 연결된 저장소가 없습니다."),

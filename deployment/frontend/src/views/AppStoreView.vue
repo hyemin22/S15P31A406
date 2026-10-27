@@ -21,6 +21,7 @@ import {
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
+import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 
 const PAGE_SIZE = 24
 
@@ -182,12 +183,17 @@ onMounted(() => load())
         <article class="flex h-full flex-col gap-3 rounded-xl border bg-card p-5">
           <AppThumbnail :url="app.thumbnailUrl" :name="app.name" />
           <div class="flex items-start justify-between gap-2">
-            <span class="font-bold">{{ app.name }}</span>
-            <span
-              class="shrink-0 rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground"
-            >
-              {{ APP_CATEGORY_LABELS[app.category] }}
-            </span>
+            <span class="min-w-0 font-bold">{{ app.name }}</span>
+            <div class="-my-1 flex shrink-0 items-center gap-1">
+              <span class="rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">
+                {{ APP_CATEGORY_LABELS[app.category] }}
+              </span>
+              <FavoriteToggle
+                :project-id="app.projectId"
+                :name="app.name"
+                :favorite="app.favorite"
+              />
+            </div>
           </div>
           <p class="line-clamp-2 flex-1 text-muted-foreground">
             {{ app.description || '설명이 없습니다.' }}

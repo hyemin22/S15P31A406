@@ -495,6 +495,9 @@ class McpApiTest(
                 "search_similar_projects",
                 "get_failure_reason",
                 "list_release_commits",
+                "list_favorite_projects",
+                "add_favorite_project",
+                "remove_favorite_project",
             )
     }
 }

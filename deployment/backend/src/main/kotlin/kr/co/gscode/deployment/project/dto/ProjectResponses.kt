@@ -42,6 +42,8 @@ data class ProjectDetailResponse(
     val updatedAt: OffsetDateTime,
     @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 v 값이 바뀝니다.")
     val thumbnailUrl: String? = null,
+    @field:Schema(description = "요청한 사람이 이 앱을 즐겨찾기(FAV-02)했으면 true입니다.")
+    val favorite: Boolean = false,
 ) {
     data class Owner(
         val memberId: Long,
@@ -86,6 +88,7 @@ data class ProjectDetailResponse(
             latestReview: PublishRequest?,
             addresses: ServiceAddressProperties,
             gitLab: GitLabProperties,
+            favorite: Boolean,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -118,6 +121,7 @@ data class ProjectDetailResponse(
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
+            favorite = favorite,
         )
     }
 }
@@ -140,12 +144,15 @@ data class ProjectSummaryResponse(
     val lastPublishedAt: OffsetDateTime? = null,
     @field:Schema(description = "썸네일 이미지 주소(PROJ-12)입니다. 없으면 null이고 화면은 기본 그림을 보여 줍니다.")
     val thumbnailUrl: String? = null,
+    @field:Schema(description = "요청한 사람이 이 앱을 즐겨찾기(FAV-02)했으면 true입니다.")
+    val favorite: Boolean = false,
 ) {
     companion object {
         fun of(
             app: App,
             addresses: ServiceAddressProperties,
             lastPublishedAt: OffsetDateTime?,
+            favorite: Boolean,
         ) = ProjectSummaryResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -160,6 +167,7 @@ data class ProjectSummaryResponse(
             repoUrl = app.repoUrl,
             lastPublishedAt = lastPublishedAt,
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
+            favorite = favorite,
         )
     }
 }
