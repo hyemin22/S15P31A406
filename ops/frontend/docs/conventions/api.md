@@ -16,6 +16,7 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 ```
 
 - **경로는 `/api/v1`로 시작하는 상대 경로**로 씁니다. 호스트를 코드에 적지 않습니다. 로컬에서는 Vite 개발 서버가 프록시합니다([`environment.md`](environment.md)).
+- **예외: 인증 서버의 사용자 API(USER-01~03)**는 `api/user.ts`가 `VITE_AUTH_BASE_URL`의 주소로 부릅니다(S15P31A406-267). 운영 관리 백엔드에 없는 API이고, 로그인 토큰(`auth/session.ts`)도 같은 주소에서 받기 때문입니다. 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)가 운영 관리 출처를 허용하므로 프록시·게이트웨이 경로를 따로 두지 않습니다. `VITE_AUTH_BASE_URL`이 없는 로컬 `npm run dev`에서는 사용자 화면이 안내만 보여 줍니다.
 
 ---
 

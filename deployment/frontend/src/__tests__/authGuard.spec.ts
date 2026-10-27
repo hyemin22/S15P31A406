@@ -6,7 +6,7 @@ describe('route access', () => {
   it('미인증 관리 페이지는 로그인으로, 일반 사용자는 접근 불가 화면으로 보낸다', async () => {
     const session = createSession('https://localhost:8082')
     session.initialized.value = true
-    const target = { name: 'user-management', meta: { requiresAuth: true, adminOnly: true } }
+    const target = { name: 'admin-apps', meta: { requiresAuth: true, adminOnly: true } }
     expect(await checkAccess(session, target)).toMatchObject({ name: 'auth' })
     session.info.value = {
       memberId: '1',
@@ -32,7 +32,7 @@ describe('route access', () => {
     }
     const ensure = vi.spyOn(session, 'ensure')
     expect(await checkAccess(session, { name: 'auth-callback', meta: {} })).toEqual({
-      name: 'user-management',
+      name: 'admin-apps',
       replace: true,
     })
     session.info.value.roles = ['DEVELOPER']

@@ -9,7 +9,9 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
 # 브라우저가 인증 서버를 직접 부르므로(로그인·세션) 주소를 빌드할 때 넣습니다. https 주소여야 합니다.
 ARG VITE_AUTH_BASE_URL=https://auth.gscode.co.kr
-ENV VITE_AUTH_BASE_URL=$VITE_AUTH_BASE_URL
+# 운영 관리로 옮긴 예전 주소(/admin/users)를 보낼 운영 관리 주소입니다.
+ARG VITE_OPS_URL=https://admin.gscode.co.kr
+ENV VITE_AUTH_BASE_URL=$VITE_AUTH_BASE_URL VITE_OPS_URL=$VITE_OPS_URL
 # build:error-pages는 인증 서버 소스(auth/)에 오류 화면을 쓰는 단계라 이미지 빌드에서는 앱만 빌드합니다.
 RUN npm run build:app
 

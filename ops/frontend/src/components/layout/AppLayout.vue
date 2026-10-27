@@ -2,7 +2,7 @@
 import type { Component } from 'vue'
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ActivityIcon, ArchiveIcon, BellIcon } from '@lucide/vue'
+import { ActivityIcon, ArchiveIcon, BellIcon, UsersRoundIcon } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 
@@ -27,6 +27,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: ArchiveIcon,
     routeNames: ['inactive-services'],
   },
+  { label: '사용자 · 역할', to: '/users', icon: UsersRoundIcon, routeNames: ['user-management'] },
 ]
 
 const route = useRoute()
