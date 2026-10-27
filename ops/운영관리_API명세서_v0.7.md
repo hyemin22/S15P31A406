@@ -135,7 +135,8 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `inactive`는 비활성이 아니면 `null`. 알림 전이면 `notifiedOn`·`respondUntil`·`daysLeft`가 `null`(화면에 "알림 대기").
-- `cpuPercent`·`memoryPercent`는 5분 평균의 상한 대비 %. 정적 앱(`STATIC_WEBSITE`)·메트릭 실패·`STOPPED` 이후는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. Prometheus가 실패해도 목록은 200입니다. 성능 지표(S15P31A406-179)가 들어오기 전까지는 항상 `null`입니다.
+- `cpuPercent`·`memoryPercent`는 5분 평균의 pod 하나 상한 대비 %(정수)입니다. 메모리는 JVM 메모리 사용량(OPS-03과 같음)이고, 상한은 배포 플랫폼 배포 정보(`deploy-info`)에서 받습니다. 앱 하나는 pod 하나로 돌지만 재배포 중처럼 잠깐 pod가 둘이면 더 높은 pod 값을 씁니다(S15P31A406-207).
+- 정적 앱(`STATIC_WEBSITE`)·`STOPPED` 이후·지표나 상한이 없음·Prometheus나 배포 플랫폼 조회 실패는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. 어느 쪽이 실패해도 목록은 200입니다. 현재 페이지 앱들을 배포 플랫폼 호출 한 번과 Prometheus 현재 값 질의 두 번(CPU·메모리)으로 가져오고, 상한을 하나도 모르면 Prometheus를 부르지 않습니다.
 - `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, 환경별 `health`와 앱 단위 `appHealth`·`health` 필터는 OPS-02와 같은 규칙(DB 함수 `ops_app_health_checked`·`ops_app_health`)입니다.
 - `department`는 부서 정보 출처가 정해지기 전(미결 6)이라 항상 `null`이고, `department`로 거르면 빈 목록입니다.
 - 오류: 허용값 밖 쿼리 400 `ERR-COMMON-01`.
