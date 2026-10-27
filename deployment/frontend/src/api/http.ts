@@ -48,6 +48,16 @@ export function put<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, withBody('PUT', body))
 }
 
+/** 파일을 multipart로 보냅니다. Content-Type(경계 문자열 포함)은 브라우저가 정합니다. */
+export function putForm<T>(path: string, form: FormData): Promise<T> {
+  return request<T>(path, { method: 'PUT', body: form })
+}
+
+/** 본문이 JSON이 아닌 이미지 같은 파일을 받습니다. url은 `/api/v1`부터 쓴 전체 경로입니다. */
+export async function getBlob(url: string): Promise<Blob> {
+  return (await authorizedFetch(url, { method: 'GET' })).blob()
+}
+
 /** 삭제는 본문 없이 204로 응답합니다. */
 export function del(path: string): Promise<void> {
   return request<void>(path, { method: 'DELETE' })

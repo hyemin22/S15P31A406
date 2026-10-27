@@ -36,6 +36,7 @@ const PROJECT: ProjectDetail = {
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
   latestReview: null,
+  thumbnailUrl: null,
 }
 
 function jsonResponse(status: number, body: unknown): Response {

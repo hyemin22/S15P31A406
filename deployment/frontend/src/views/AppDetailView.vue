@@ -17,6 +17,7 @@ import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
+import ProjectThumbnailCard from '@/components/project/ProjectThumbnailCard.vue'
 import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
 import {
   APP_OWNER_VIEW_KEY,
@@ -221,9 +222,16 @@ onMounted(load)
     <AppProgressDiagram :project="project" :show-private="isOwner || isAdmin" />
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <SectionCard title="소개">
-        <p class="whitespace-pre-line">{{ project.description || '설명이 없습니다.' }}</p>
-      </SectionCard>
+      <div class="flex flex-col gap-4">
+        <SectionCard title="소개">
+          <p class="whitespace-pre-line">{{ project.description || '설명이 없습니다.' }}</p>
+        </SectionCard>
+        <ProjectThumbnailCard
+          :project="project"
+          :can-edit="canEdit"
+          @changed="project = { ...project, thumbnailUrl: $event }"
+        />
+      </div>
 
       <div class="flex flex-col gap-4">
         <SectionCard title="정보">

@@ -35,6 +35,7 @@ const PROJECT: ProjectDetail = {
   developImageName: null,
   pendingPublishRequest: null,
   latestReview: null,
+  thumbnailUrl: null,
 }
 
 const UNDER_REVIEW: ProjectDetail = {

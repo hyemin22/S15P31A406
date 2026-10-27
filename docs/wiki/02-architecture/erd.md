@@ -119,6 +119,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `expires_at` | TIMESTAMPTZ | | | 사용 기간 만료일(연장 시 갱신) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
+| `thumbnail_key` | VARCHAR(255) | | | 썸네일 이미지 객체 키. 가이드 버킷의 `thumbnails/<앱 ID>/manual-<UUID>.<png\|jpg\|webp>`(담당 현업자·관리자가 올림) 또는 `auto-<UUID>.jpg`(확인용 배포 뒤 자동 촬영)입니다. 없으면 비어 있고 화면은 기본 그림을 보여 줍니다([0003](db-changes/0003-2026-10-27-app-thumbnail.md)). |
 
 > 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
