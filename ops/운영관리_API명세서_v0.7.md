@@ -15,6 +15,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 기본 경로 | `/api/v1`. 팀 백엔드 API 규칙대로 앱 단위 API는 `/api/v1/services/{projectId}/...`, 관리 화면 전용 조회와 관리 작업은 `/api/v1/admin/services/...`. 같은 경로라도 메서드마다 권한이 다르므로 권한은 아래 목록의 권한 칸을 따름 |
 | 인증 | SSO 후 발급된 플랫폼 JWT(ADR 0008) 또는 개인 액세스 토큰을 `Authorization: Bearer`로 전달. MCP 도구는 개인 액세스 토큰 |
 | 권한 표기 | 관리자(`ADMIN`) · 승인자(`REVIEWER`) · 담당자(그 앱의 `owner_id`. 팀 명세의 `소유자`) |
+| 관리자 전용 | 운영 관리 화면과 `/api/v1/admin` 아래 API는 관리자만 씀(S15P31A406-262). 보안 설정이 토큰 역할 `ADMIN`이 아니면 서비스보다 먼저 403 `ERR-COMMON-03`(토큰이 없으면 401 `ERR-COMMON-02`)으로 막고, 서비스가 DB의 현재 역할을 한 번 더 확인함. 현업자도 부르는 `/api/v1/services/...`(헬스·오류·연장 등), `/api/v1/notifications/...`, `/internal/...`은 아래 권한 칸대로 서비스가 확인함 |
 | 성공 응답 | 단건 `{ "data": {…} }`, 페이징 목록 `{ "data": […], "page": 1, "totalCount": 42 }`(`page`는 1부터, `size` 기본 20 · 최대 100) |
 | 오류 응답 | `{ "error": { "code", "message", "traceId", "fields"? } }`. `fields`는 검증 실패에만 |
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
@@ -46,10 +47,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 | ID | 이름 | Method | URL | 권한 | 기능 명세 | 비고 |
 | --- | --- | --- | --- | --- | --- | --- |
-| OPS-09 | 운영 현황 요약 | GET | `/api/v1/admin/services/summary` | 관리자, 승인자 | 9.1.1 | 신규 |
-| OPS-01 | 앱 목록 | GET | `/api/v1/admin/services?status=&type=&reviewing=&inactive=&health=&ownerId=&department=&keyword=&sort=&page=&size=` | 관리자, 승인자 | 9.1.2 | 필터 확장 |
-| OPS-10 | 앱 상세 | GET | `/api/v1/admin/services/{projectId}` | 관리자, 승인자 | 9.1.3 | 신규 |
-| OPS-11 | 처리 이력 | GET | `/api/v1/admin/services/{projectId}/events?page=&size=` | 관리자, 승인자 | 9.1.3 | 신규 |
+| OPS-09 | 운영 현황 요약 | GET | `/api/v1/admin/services/summary` | 관리자 | 9.1.1 | 신규 |
+| OPS-01 | 앱 목록 | GET | `/api/v1/admin/services?status=&type=&reviewing=&inactive=&health=&ownerId=&department=&keyword=&sort=&page=&size=` | 관리자 | 9.1.2 | 필터 확장 |
+| OPS-10 | 앱 상세 | GET | `/api/v1/admin/services/{projectId}` | 관리자 | 9.1.3 | 신규 |
+| OPS-11 | 처리 이력 | GET | `/api/v1/admin/services/{projectId}/events?page=&size=` | 관리자 | 9.1.3 | 신규 |
 | OPS-02 | 헬스 조회 | GET | `/api/v1/services/{projectId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
 | OPS-03 | 성능 지표 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 백엔드가 있는 앱만 |
 | OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
@@ -60,7 +61,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-07 | 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | 202 |
 | LC-03 | 수동 보관 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 9.3.11 | 202. 팀 명세의 "생명주기 전환"을 `ARCHIVE`만 받도록 좁힘 |
 | LC-04 | 보관 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 9.3.12 | 202 |
-| LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자, 승인자 | 9.3.13 | 단계(`stage`)별 조회 |
+| LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자 | 9.3.13 | 단계(`stage`)별 조회 |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
 | LC-05 | 연장 화면 조회 | GET | `/api/v1/services/{projectId}/extension` | 담당자, 관리자 | 9.3.4 | 신규. 연장 화면용 |
 | NOTI-01 | 내 알림 목록 | GET | `/api/v1/notifications?unreadOnly=&page=&size=` | 로그인 | 9.4.1 | 팀 명세 그대로. 운영 관리 헤더용 |
@@ -485,7 +486,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | 3 | 사용 기간 연장 | 1회에 90일, 횟수 제한 없음. 담당자는 자기 앱이 비활성일 때, 관리자는 언제든 대리 연장(LC-02·LC-05) | 담당자 부재(휴가·퇴사) 때 관리자가 정리를 막을 수 있어야 함 | 팀 API LC-02 권한, 팀 기능 명세 #135 |
 | 4 | 비활성 기준 | 실사용자 접속이 30일 없고 연장 기한도 지난 가동 앱. 관리자·승인자 접속과 헬스체크는 빼고, 심사 중인 앱은 판정에서 뺌(기능 명세 0.2) | 운영자가 확인차 접속해도 비활성이 풀리지 않아야 함 | 팀 용어집 "비활성 서비스" |
 | 5 | 수동 전환(LC-03) | `ARCHIVE`만 받고 `reason` 필수. 중지는 OPS-06, 폐기는 배치만 | 되돌릴 수 없는 폐기를 사람 손 한 번으로 하지 않음 | 팀 API LC-03 |
-| 6 | 조회 권한 | 승인자는 운영 화면 전체를 읽기 전용으로 봄(OPS-01·09·10·11, LC-01). 담당자는 자기 앱의 헬스·오류(OPS-02·04)만 봄 | 승인자가 심사 때 운영 상태를 참고함. 담당자 권한은 기능 명세 0.6 | 팀 API OPS-01~05 권한 |
+| 6 | 조회 권한 | 운영 관리 화면과 관리 조회(OPS-01·09·10·11, LC-01)는 관리자만 봄(S15P31A406-262). 승인자는 앱 단위 조회(OPS-02~05)만, 담당자는 자기 앱의 헬스·오류(OPS-02·04)만 봄 | 운영 플랫폼은 관리자 외에는 쓰지 않음(S15P31A406-262). 담당자 권한은 기능 명세 0.6 | 팀 API OPS-01~05 권한 |
 | 7 | 리소스 한도(#121)·감사 로그(#120) | 요구사항 목록에는 선택으로 두고 이번 범위에서 구현하지 않음(501). ops 행위 기록은 `lifecycle_event` | 한도 변경은 GitOps 값 변경이라 배포 플랫폼 소관 | 팀 API OPS-08·AUDIT-01 비고 |
 | 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 내부 API 9개(반려 내부 경로, 서빙 전환, 실행 정지·재개, 런타임 조회, 자원 제거, 재배포, 앱 백업, 데이터 볼륨 삭제, 설정 삭제)와 배포 거부 규칙(공개 승인 포함)을 배포 플랫폼 명세에 넣음 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 승인과 ops 중지가 겹치면 중지 중인 앱이 운영 중이 됨 | 배포 플랫폼 명세(기능 명세 미결 11) |
 | 9 | 서비스 간 인증 | ops → 배포 플랫폼 내부 호출은 내부 전용 클라이언트 자격으로 인증하고 ADR로 남김 | ADR 0008은 사용자 JWT만 다룸 | 팀 ADR(기능 명세 미결 15) |
