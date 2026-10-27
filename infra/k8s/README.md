@@ -7,6 +7,7 @@
 platform/   운영·로컬 공용: Gateway(Envoy Gateway), Nginx 정적 게이트웨이
 local/      로컬 Docker Desktop Kubernetes: Harbor(ECR 대신), Argo CD, Envoy Gateway 설치와 확인·샘플 배포 스크립트
 eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설치, ALB Ingress, 운영 값
+  log-collector/  로그 수집기(Fluent Bit DaemonSet → SSAFY EC2 Loki, ADR 0030): 차트 값, Namespace·ExternalSecret, 테스트
 ```
 
 | | 로컬 (`local/bootstrap.sh`) | 운영 (`eks/bootstrap.sh`) |
@@ -26,6 +27,7 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | 컨트롤러(Envoy Gateway, Argo CD, Load Balancer Controller, 로컬 Harbor) | `bootstrap.sh`가 Helm으로 | 차트 버전·값을 고치고 `bootstrap.sh` 다시 실행 |
 | 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, 운영 ALB Ingress) | Argo CD Application `gscode-platform`이 플랫폼 저장소에서 | 이 폴더의 매니페스트를 MR로 고치면 병합될 때 반영. 손으로 바꾼 것은 몇 초 안에 되돌아감 |
 | 사용자 앱(release, 주소) | Argo CD ApplicationSet이 배포 정의 저장소에서 | 배포 플랫폼이 커밋(사람이 고치지 않음) |
+| 운영 로그 수집기(Fluent Bit) | Argo CD Application `gscode-log-collector`가 공식 차트(버전 고정)와 `master`의 `eks/log-collector`에서 | 차트 값·매니페스트를 MR로 고치면 병합될 때 반영. 차트 버전은 `eks/bootstrap.sh`에서 바꾸고 다시 실행. 테스트: `node --test infra/k8s/eks/log-collector/tests/*.test.mjs` |
 
 - 환경마다 다른 값(운영의 S3 버킷 주소, ACM 인증서 ARN)은 Git에 두지 않고, `eks/bootstrap.sh`가 만드는 `gscode-platform` Application의 kustomize 패치로 넣습니다. 매니페스트에는 빈 값의 자리만 있습니다(`eks/static-gateway-env.yaml`, `eks/ingress.yaml`).
 - 맞는 HTTPRoute가 없는 주소(배포 전 앱, 등록되지 않은 주소)는 `platform/gateway.yaml`의 `not-found` HTTPRoute(호스트 없음)가 받습니다. 브라우저의 주소창 이동은 로그인이 필요한 플랫폼 포털의 `/errors/404`(운영 `https://gscode.co.kr`, 로컬 오버레이 `https://localhost:5173`)로 302 이동하고(S15P31A406-253), 그 밖의 요청은 정적 게이트웨이 8081 포트의 404 안내 화면을 받습니다. 화면(`platform/static-gateway/not-found.html`)은 `deployment/frontend`의 `npm run build:error-pages`가 만들고, 플랫폼 홈 링크는 `static-gateway-env`의 `GSCODE_HOME_URL`(로컬 `https://localhost:5173/`, 운영 `https://gscode.co.kr/`)입니다. 컨테이너 검증: `node --test infra/k8s/platform/tests/not-found.test.mjs`(Docker, kubectl 필요).

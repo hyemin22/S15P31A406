@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 운영 EKS에 사용자 앱 배포 경로를 설치합니다(ADR 0014, 0015). 공유 인프라를 바꾸므로 사람이 확인한 뒤 실행합니다.
 # - AWS Load Balancer Controller, Cluster Autoscaler, External Secrets, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
+# - 로그 수집기(Fluent Bit)는 Argo CD가 공식 차트와 플랫폼 저장소의 infra/k8s/eks/log-collector로 반영하게 합니다(ADR 0030).
 # - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, ALB Ingress)는 Argo CD가 플랫폼 저장소의 master에서 반영하게 합니다.
 # - Argo CD가 배포 정의 저장소의 master 브랜치를 보게 하는 루트 Application을 만듭니다.
 # 여러 번 실행해도 결과가 같습니다. 순서와 앞뒤 작업(Terraform, DNS)은 infra/k8s/README.md에 있습니다.
@@ -31,6 +32,8 @@ CA_IMAGE_TAG=v1.36.1
 ESO_CHART_VERSION=2.13.0
 ENVOY_GATEWAY_CHART_VERSION=1.9.2
 ARGOCD_CHART_VERSION=10.10.5
+# 로그 수집기(Fluent Bit 5.1.3). 차트 값의 image.tag와 log-collector/tests의 버전도 함께 바꿉니다.
+FLUENT_BIT_CHART_VERSION=0.58.3
 DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/gscode/gscode-deploy-manifests.git}
 DEPLOY_REPO_BRANCH=master
 PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
@@ -71,6 +74,8 @@ cat <<EOF
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
 플랫폼 앱          Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_APPS_REVISION)의 infra/helm/platform-apps를 반영
                   (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
+로그 수집기        Argo CD가 Fluent Bit 차트 $FLUENT_BIT_CHART_VERSION과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/log-collector를 반영
+                  (Loki 주소·전송 비밀번호는 Parameter Store $SSM_PREFIX/ops/loki-url, $SSM_PREFIX/monitoring/loki-push-password)
 EOF
 if [ "$APPLY" != true ]; then
   echo
@@ -253,6 +258,54 @@ spec:
     managedNamespaceMetadata:
       labels:
         gscode.co.kr/managed: "true"
+EOF
+
+# --- 로그 수집기(Fluent Bit) ------------------------------------------------------
+# 노드마다 Fluent Bit가 컨테이너 로그를 읽어 SSAFY EC2의 Loki로 보냅니다(ADR 0030). 차트는 Fluent Bit 공식 Helm 저장소에서 버전을 고정해 받고,
+# 차트 값(values.yaml)과 Namespace·ExternalSecret(kustomize)은 플랫폼 저장소의 infra/k8s/eks/log-collector에서 읽습니다.
+# 전송 값은 Parameter Store의 ops/loki-url(주소)과 monitoring/loki-push-password(전송 계정 비밀번호)입니다.
+log "로그 수집기 반영 (Fluent Bit 차트 $FLUENT_BIT_CHART_VERSION)"
+cat <<EOF | $K apply -f - >/dev/null
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gscode-log-collector
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://fluent.github.io/helm-charts
+      chart: fluent-bit
+      targetRevision: $FLUENT_BIT_CHART_VERSION
+      helm:
+        releaseName: fluent-bit
+        valueFiles:
+          - \$values/infra/k8s/eks/log-collector/values.yaml
+    - repoURL: $PLATFORM_REPO_URL
+      targetRevision: $PLATFORM_REPO_BRANCH
+      path: infra/k8s/eks/log-collector
+      ref: values
+      kustomize:
+        patches:
+          - target:
+              kind: ExternalSecret
+              name: loki-push
+            patch: |-
+              - op: replace
+                path: /spec/data/0/remoteRef/key
+                value: $SSM_PREFIX/ops/loki-url
+              - op: replace
+                path: /spec/data/1/remoteRef/key
+                value: $SSM_PREFIX/monitoring/loki-push-password
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: logging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
 EOF
 
 # --- 배포 정의 저장소 ----------------------------------------------------------

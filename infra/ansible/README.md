@@ -179,7 +179,7 @@ Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 
 | `PROMETHEUS_USERNAME`, `LOKI_USERNAME` | `gscode-ops` |
 | `PROMETHEUS_PASSWORD`, `LOKI_PASSWORD` | `vault_monitoring_query_password`와 같은 값 |
 
-로그 수집기(S15P31A406-227)는 `https://<tls_domain>:3100/loki/api/v1/push`에 `gscode-log-collector`와 `vault_monitoring_push_password`로 보냅니다.
+운영 EKS의 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../../docs/wiki/02-architecture/adr/0030-fluent-bit-log-collector.md), S15P31A406-227)는 `https://<tls_domain>:3100/loki/api/v1/push`에 `gscode-log-collector`와 `vault_monitoring_push_password`로 보냅니다. 같은 비밀번호를 Parameter Store `/gscode/prod/monitoring/loki-push-password`에 넣으면 ExternalSecret이 수집기에 넣습니다. 설치·확인 방법은 [AWS 인프라 구축 매뉴얼 10-7](../../docs/wiki/03-conventions/aws-infra-setup.md#10-7-로그-수집기fluent-bit-켜기)에 있습니다. 비밀번호를 바꾸면 vault와 Parameter Store를 함께 바꿉니다.
 
 ### 앱 지표 수집 켜기
 

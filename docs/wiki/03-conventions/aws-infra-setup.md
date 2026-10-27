@@ -97,6 +97,7 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | Jenkins API 토큰, 웹훅 토큰, GitLab 그룹 토큰, SAML 값 | ✔ | 10단계 전에 발급 | Parameter Store `/gscode/prod/...`(10-1) |
 | Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
 | 서비스 토큰(헬스체크·Prometheus·지표 수집 대상·내부 호출), Prometheus·Loki 접속 값, Teams·Outlook 웹훅 | ✔ | 모니터링·알림을 붙일 때 | Parameter Store `/gscode/prod/service-tokens/...`, `/gscode/prod/ops/...`(10-5) |
+| 로그 수집기의 Loki 전송 비밀번호(`gscode-log-collector`) | ✔ | 로그 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/loki-push-password`(10-7). Ansible vault의 `vault_monitoring_push_password`와 같은 값 |
 
 - 비밀값은 저장소·대화창·이슈에 붙여 넣지 않습니다. 명령으로 발급하면 화면 출력은 지웁니다.
 - `terraform.tfvars`, `backend.hcl`, `*.tfstate`, `.terraform/`, Ansible `hosts.yml`·`vault.yml`은 `.gitignore`에 있습니다. `.terraform.lock.hcl`은 커밋합니다.
@@ -225,6 +226,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN은 kustomize 패치로 넣음 |
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
 | 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹 |
+| Argo CD Application `gscode-log-collector` | 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/log-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-7) |
 
 여러 번 실행해도 결과가 같습니다. 차트 버전·값을 바꾸면 다시 실행합니다.
 
@@ -511,6 +513,47 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 - 운영 관리 「개발 규칙」 화면에서도 첫 묶음을 만들 수 있습니다. 묶음이 없으면 초안이 바탕 없이 시작하고, 「규칙 파일 올리기」의 「폴더째 올리기」로 `development-guardrail/policies`를 올려 미리보기 후 발행하면 `policy-v1.0`이 됩니다.
 - 확인: 운영 관리 「개발 규칙」에 `policy-v1.0`이 「적용 중」으로 보이고, AI 도구의 `get_rules({"projectType":"frontend"})`가 `policySetVersion: policy-v1.0`을 돌려줍니다. 이후 규칙 변경은 운영 관리 화면에서 발행합니다([ADR 0025](../02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)).
 
+### 10-7. 로그 수집기(Fluent Bit) 켜기
+
+노드마다 Fluent Bit가 컨테이너 로그를 읽어 SSAFY EC2의 Loki로 보냅니다([ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md), S15P31A406-227). 7단계 `bootstrap.sh`가 Argo CD Application `gscode-log-collector`를 등록하고, 설정(`infra/k8s/eks/log-collector`)은 `master`에 병합되면 반영됩니다.
+
+> **상태**: 아직 운영에 켜지 않았습니다. 아래 1~3을 하면 켜집니다.
+
+| 경로(`/gscode/prod/` 아래) | Secret `logging/loki-push`의 키 | 값 |
+| --- | --- | --- |
+| `ops/loki-url` (10-5에서 등록) | `LOKI_HOST` (주소에서 호스트만 꺼냄) | `https://<tls_domain>:3100` |
+| `monitoring/loki-push-password` | `LOKI_PASSWORD` | 전송 계정 `gscode-log-collector`의 비밀번호. 라즈베리파이 Ansible vault의 `vault_monitoring_push_password`와 같은 값 |
+
+1. 전송 비밀번호를 SecureString으로 등록합니다. 값은 화면·셸 기록에 남기지 않습니다.
+
+   ```sh
+   read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode      --type SecureString --name /gscode/prod/monitoring/loki-push-password --value "$V" --query Version --output text; unset V
+   ```
+
+2. 이 기능의 MR이 `master`에 병합된 뒤 `bootstrap.sh`를 다시 실행합니다(7단계, 팀원 확인 뒤). `--yes` 없이 먼저 실행해 「로그 수집기」 줄을 확인합니다.
+3. 확인합니다.
+
+   ```sh
+   kubectl -n argocd get application gscode-log-collector          # Synced, Healthy
+   kubectl -n logging get externalsecret loki-push                  # SecretSynced
+   kubectl -n logging get ds fluent-bit                              # DESIRED = READY = 노드 수
+   kubectl -n logging logs ds/fluent-bit | grep -iE 'error|401|403' # 전송 오류가 없어야 함
+   ```
+
+   Loki에서 조회 계정으로 플랫폼 앱 로그가 들어오는지 봅니다(서버 주소는 `ops/loki-url`과 같음).
+
+   ```sh
+   curl -s -u gscode-ops -G https://<tls_domain>:3100/loki/api/v1/query_range      --data-urlencode 'query={namespace="gscode",app="auth"}' --data-urlencode limit=5
+   ```
+
+   `kubectl -n gscode rollout restart deploy/auth` 뒤에도 재시작 전 로그가 조회되면 됩니다. 사용자 앱은 `{app_id="<프로젝트 ID>",level="error"}`로 봅니다.
+
+- 라벨: 사용자 앱은 `job`·`app_id`·`source`·`level`, 그 밖은 `job`·`namespace`·`app`·`level`. `pod`·`container`·`node`·`image_digest`는 구조화 메타데이터입니다. 운영 관리 오류 조회(OPS-04)는 환경을 `image_digest`로 고릅니다.
+- 시스템 네임스페이스(`kube-system`, `argocd`, 게이트웨이 등)는 오류·경고만 보냅니다. 헬스체크·지표 수집 요청 줄은 버립니다.
+- Loki가 멈추면 노드의 `/var/fluent-bit/state`에 1GB까지 쌓아 두고 다시 보냅니다. 7일 넘은 로그는 Loki가 거절합니다.
+- 비밀번호를 바꾸면 SSM 값을 바꾸고, ExternalSecret 동기화(1시간마다, 바로 하려면 `kubectl -n logging annotate externalsecret loki-push force-sync=$(date +%s) --overwrite`) 뒤 `kubectl -n logging rollout restart ds/fluent-bit`로 다시 띄웁니다.
+- 끄려면 Argo CD에서 `gscode-log-collector` Application을 지웁니다(`bootstrap.sh`를 다시 실행하면 또 만듭니다).
+
 ## 11. 확인
 
 | 확인 | 기대 |
@@ -519,6 +562,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 | `kubectl -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
 | `kubectl -n envoy-gateway-system get ingress gscode-gateway` | `ADDRESS`에 ALB 주소 |
 | `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
+| `kubectl -n logging get ds fluent-bit` | 노드마다 하나씩 `READY`(10-7을 한 뒤) |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (Envoy가 응답, 인증서 오류 없음) |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.dev.gscode.co.kr/` | 404 (개발 주소 인증서·DNS 확인) |
 | Jenkins `https://<tls_domain>:8090` 익명 접근 | 403 |
