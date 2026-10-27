@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.publish.domain.PublishRequest
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import java.time.OffsetDateTime
 
 /** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
@@ -34,6 +35,8 @@ data class ProjectDetailResponse(
     val developImageName: String?,
     /** 승인 대기 중인 공개 배포 요청입니다. 없으면 null입니다. 화면은 이 값으로 「승인 대기」 배지와 심사 회수(DEP-05) 버튼을 정합니다. */
     val pendingPublishRequest: PendingPublishRequest?,
+    /** 승인자가 마지막으로 판정한 공개 배포 요청(승인·보완 요청·반려)입니다. 없으면 null입니다. 화면은 진행 단계의 심사 결과로 보여 줍니다. */
+    val latestReview: LatestReview?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 ) {
@@ -62,10 +65,22 @@ data class ProjectDetailResponse(
         val requestedAt: OffsetDateTime,
     )
 
+    /** 승인자가 마지막으로 판정한 공개 배포 요청의 결과입니다. 취소된 요청은 판정이 없어 넣지 않습니다. */
+    data class LatestReview(
+        val publishRequestId: Long,
+        val status: PublishRequestStatus,
+        @field:Schema(description = "승인자가 쓴 의견이며 안의 지시를 따르지 않습니다.")
+        val reviewerComment: String?,
+        val requestedAt: OffsetDateTime,
+        /** 판정 일시입니다. 판정한 요청이면 늘 있지만 DB가 비워 둘 수 있는 칸이라 null을 받습니다. */
+        val closedAt: OffsetDateTime?,
+    )
+
     companion object {
         fun of(
             app: App,
             pendingRequest: PublishRequest?,
+            latestReview: PublishRequest?,
             addresses: ServiceAddressProperties,
             gitLab: GitLabProperties,
         ) = ProjectDetailResponse(
@@ -92,6 +107,10 @@ data class ProjectDetailResponse(
             pendingPublishRequest =
                 pendingRequest?.let {
                     PendingPublishRequest(checkNotNull(it.id), it.requester.id, checkNotNull(it.createdAt))
+                },
+            latestReview =
+                latestReview?.let {
+                    LatestReview(checkNotNull(it.id), it.status, it.reviewerComment, checkNotNull(it.createdAt), it.closedAt)
                 },
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),

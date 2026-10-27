@@ -35,6 +35,7 @@ const PROJECT: ProjectDetail = {
   deployImageName: 'gscode/sales-dashboard@sha256:1',
   developImageName: 'gscode/sales-dashboard@sha256:1',
   pendingPublishRequest: null,
+  latestReview: null,
 }
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -662,5 +663,21 @@ describe('AppDetailView', () => {
     expect(wrapper.findAll('dt').map((dt) => dt.text())).not.toContain('공개 범위')
     expect(wrapper.text()).not.toContain('사내 전체')
     expect(wrapper.find('[data-slot=badge][data-variant=secondary]').text()).toBe('대시보드')
+  })
+
+  it('소개 카드 위에 진행 단계를 두고, 담당자가 아니면 확인용 주소를 빼고 보여 준다', async () => {
+    const owner = await mountView(fetchFor())
+    const titles = owner.findAll('h3').map((h3) => h3.text())
+    expect(titles.indexOf('진행 단계')).toBeLessThan(titles.indexOf('소개'))
+    expect(owner.find('ol[aria-label="앱 진행 단계"]').text()).toContain(
+      'https://sales-dashboard.dev.gscode.co.kr',
+    )
+    owner.unmount()
+
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const visitor = await mountView(fetchFor())
+    const diagram = visitor.find('ol[aria-label="앱 진행 단계"]')
+    expect(diagram.text()).toContain('운영 중')
+    expect(diagram.text()).not.toContain('https://sales-dashboard.dev.gscode.co.kr')
   })
 })

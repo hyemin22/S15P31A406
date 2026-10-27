@@ -56,6 +56,8 @@ export interface ProjectDetail {
   developImageName: string | null
   /** 승인 대기 중인 공개 요청. 없으면 null입니다. 요청을 취소(DEP-05)하는 것은 요청자만 할 수 있습니다. */
   pendingPublishRequest: PendingPublishRequest | null
+  /** 승인자가 마지막으로 판정한 공개 요청(승인 · 보완 요청 · 반려). 취소한 요청은 넣지 않고, 없으면 null입니다. */
+  latestReview: LatestReview | null
 }
 
 /** PROJ-02 승인 대기 중인 공개 요청의 요약. 앱마다 하나뿐입니다. */
@@ -63,6 +65,15 @@ export interface PendingPublishRequest {
   publishRequestId: number
   requesterId: number
   requestedAt: string
+}
+
+/** PROJ-02 마지막 심사 결과. 앱 상세의 진행 단계가 심사 결과와 승인자 의견을 보여 줍니다. */
+export interface LatestReview {
+  publishRequestId: number
+  status: Exclude<ApprovalStatus, 'PENDING' | 'CANCELED'>
+  reviewerComment: string | null
+  requestedAt: string
+  closedAt: string | null
 }
 
 /** PROJ-01 프로젝트 목록의 카드 한 장 */
