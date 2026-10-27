@@ -95,7 +95,7 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 ### 정적 게이트웨이 8082
 
 - 문서 이동은 경로와 상관없이 `APP_SHELL_ORIGIN/_gscode/shell/`(머리말 문서)을, `/_gscode/shell/*`는 같은 경로를 프록시합니다. GET·HEAD만 받고, 경로를 그대로 넘기는 요청은 정적 앱과 같은 검사(점 세그먼트·인코딩한 슬래시·겹친 슬래시는 404)를 합니다.
-- `APP_SHELL_ORIGIN`: 운영 `http://deployment-frontend.gscode-platform.svc.cluster.local:8080`, 로컬 `http://host.docker.internal:5176`(`npm run dev:app-shell`). 변수로 넘겨 요청할 때 이름을 풀므로 배포 포털이 없어도 Nginx는 시작합니다.
+- `APP_SHELL_ORIGIN`: 운영 `http://deployment-frontend.gscode.svc.cluster.local:8080`, 로컬 `http://host.docker.internal:5176`(`npm run dev:app-shell`). 변수로 넘겨 요청할 때 이름을 풀므로 배포 포털이 없어도 Nginx는 시작합니다.
 - 머리말 문서 응답: `Cache-Control: no-store`, `Vary: Sec-Fetch-Dest, Sec-Fetch-Mode`(같은 URL의 앱 응답과 캐시가 섞여 iframe에 머리말이 다시 뜨지 않게), `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'`, 스크립트는 `<호스트>/_gscode/shell/`과 아래 대체 화면 스크립트의 해시만. 배포 포털 응답의 쿠키·캐시·보안 헤더는 버립니다.
 - 배포 포털에 닿지 않으면(404·5xx) 머리말 없이 같은 경로의 앱만 iframe으로 띄우는 최소 화면을 200으로 줍니다. 배포 포털 장애가 모든 앱 접속을 막지 않습니다.
 
