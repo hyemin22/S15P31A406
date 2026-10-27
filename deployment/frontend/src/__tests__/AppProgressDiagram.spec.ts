@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
+import router from '../router'
 import AppProgressDiagram from '../components/project/AppProgressDiagram.vue'
 
 // 저장소를 만들고 확인용 배포까지 마친, 공개 요청 전인 앱
@@ -35,10 +36,38 @@ const REJECTED: ProjectDetail['latestReview'] = {
   closedAt: '2026-10-21T14:30:00+09:00',
 }
 
+let mounted: VueWrapper | undefined
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  document.body.innerHTML = ''
+})
+
 function render(overrides: Partial<ProjectDetail>, showPrivate = true) {
-  return mount(AppProgressDiagram, {
+  const wrapper = mount(AppProgressDiagram, {
     props: { project: { ...PROJECT, ...overrides }, showPrivate },
+    global: { plugins: [router] },
+    attachTo: document.body,
   })
+  mounted = wrapper
+  return wrapper
+}
+
+/** 공개 심사 칸의 「확인」 버튼 */
+function reviewButton(wrapper: ReturnType<typeof render>) {
+  return step(wrapper, '공개 심사')
+    .findAll('button')
+    .find((button) => button.text().includes('확인'))
+}
+
+/** 「확인」 버튼을 눌러 연 심사 의견 창 */
+async function openReview(wrapper: ReturnType<typeof render>) {
+  const button = reviewButton(wrapper)
+  if (!button) throw new Error('「확인」 버튼이 없습니다.')
+  await button.trigger('click')
+  await flushPromises()
+  return new DOMWrapper(document.body).get('[role="dialog"]')
 }
 
 /** 단계별 상태(data-state)를 순서대로 */
@@ -113,6 +142,7 @@ describe('AppProgressDiagram', () => {
     expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('반려')
     expect(wrapper.text()).not.toContain('개인정보가 보입니다')
+    expect(reviewButton(wrapper)).toBeUndefined()
   })
 
   it('심사 중이면 공개 심사가 지금 단계이고 요청 일시를 보여 준다', () => {
@@ -132,14 +162,61 @@ describe('AppProgressDiagram', () => {
     expect(review).not.toContain('반려')
   })
 
-  it('반려되면 공개 심사에 결과 · 판정 일시 · 사유를 보여 준다', () => {
+  it('반려되면 공개 심사에 결과 · 판정 일시와 의견 「확인」 버튼을 둔다', () => {
     const wrapper = render({ latestReview: REJECTED })
 
     expect(states(wrapper)).toEqual(['done', 'done', 'failed', 'todo'])
     const review = step(wrapper, '공개 심사').text()
     expect(review).toContain('반려 · 10.21 14:30')
-    expect(review).toContain('의견: 개인정보가 보입니다')
+    // 의견 전문은 칸에 쓰지 않고 「확인」 버튼으로 창을 열어 봅니다.
+    expect(review).not.toContain('개인정보가 보입니다')
+    const button = reviewButton(wrapper)
+    expect(button?.classes()).toContain('h-6')
+    expect(button?.find('.sr-only').text()).toBe('심사 의견')
+    expect(button?.attributes('aria-haspopup')).toBe('dialog')
     expect(currentStep(wrapper)).toContain('공개 심사')
+  })
+
+  it.each([
+    ['CHANGE_REQUIRED', '보완 요청'],
+    ['REJECTED', '반려'],
+    ['APPROVED', '승인'],
+  ] as const)(
+    '%s 의견은 「확인」을 누르면 창에 결과 · 결정 일시 · 의견 전문을 보여 준다',
+    async (status, result) => {
+      const comment =
+        '원본 데이터를 다운로드 받을 수 있는 기능을 추가해주세요.\n엑셀 형식이면 좋겠습니다.'
+      const wrapper = render({
+        latestReview: { ...REJECTED, status, reviewerComment: comment },
+      })
+
+      const dialog = await openReview(wrapper)
+      expect(dialog.get('h2').text()).toBe('공개 심사 의견')
+      const details = dialog.findAll('dd').map((dd) => dd.text())
+      expect(details).toEqual([result, '10.21 14:30', comment])
+      expect(dialog.findAll('dd')[2]?.classes()).toContain('whitespace-pre-line')
+      // 대시보드에서 연 창과 같이 공개 요청 현황 화면으로 가는 링크를 둡니다.
+      expect(dialog.get('a[href="/publish-requests/7"]').text()).toBe('공개 요청 자세히 보기')
+
+      const close = dialog.findAll('button').find((button) => button.text() === '닫기')
+      await close?.trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    },
+  )
+
+  it('판정 일시가 없으면 창에 결정 일시 줄을 두지 않는다', async () => {
+    const wrapper = render({ latestReview: { ...REJECTED, closedAt: null } })
+
+    const dialog = await openReview(wrapper)
+    expect(dialog.findAll('dt').map((dt) => dt.text())).toEqual(['결과', '의견'])
+  })
+
+  it('승인자 의견이 없으면 「확인」 버튼을 두지 않는다', () => {
+    const wrapper = render({ latestReview: { ...REJECTED, reviewerComment: null } })
+
+    expect(step(wrapper, '공개 심사').text()).toContain('반려 · 10.21 14:30')
+    expect(reviewButton(wrapper)).toBeUndefined()
   })
 
   it('보완 요청도 공개 심사에서 막힌 단계로 그린다', () => {
@@ -147,6 +224,41 @@ describe('AppProgressDiagram', () => {
 
     expect(states(wrapper)[2]).toBe('failed')
     expect(step(wrapper, '공개 심사').text()).toContain('보완 요청')
+  })
+
+  it('보완 요청을 받으면 공개 심사에서 개발로 돌아가는 화살표와 읽기용 문장을 둔다', () => {
+    const wrapper = render({ latestReview: { ...REJECTED, status: 'CHANGE_REQUIRED' } }, false)
+
+    const arrow = wrapper.find('[data-testid="sent-back-arrow"]')
+    expect(arrow.exists()).toBe(true)
+    expect(arrow.attributes('aria-hidden')).toBe('true')
+    expect(arrow.text()).toContain('보완 후 다시 요청')
+    const review = step(wrapper, '공개 심사')
+    expect(review.text()).toContain('개발로 돌아감')
+    expect(review.find('.sr-only').text()).toBe('보완 요청으로 개발 단계로 돌아갔습니다.')
+  })
+
+  it.each([
+    ['반려', { latestReview: REJECTED }],
+    ['승인', { latestReview: { ...REJECTED, status: 'APPROVED' as const } }],
+    ['심사 전', {}],
+    [
+      '보완 요청 뒤 다시 심사 중',
+      {
+        latestReview: { ...REJECTED, status: 'CHANGE_REQUIRED' as const },
+        pendingPublishRequest: {
+          publishRequestId: 8,
+          requesterId: 11,
+          requestedAt: '2026-10-22T10:05:00+09:00',
+        },
+      },
+    ],
+  ])('%s이면 개발로 돌아가는 화살표를 두지 않는다', (_, overrides: Partial<ProjectDetail>) => {
+    const wrapper = render(overrides)
+
+    expect(wrapper.find('[data-testid="sent-back-arrow"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('개발로 돌아감')
+    expect(wrapper.text()).not.toContain('개발 단계로 돌아갔습니다')
   })
 
   it('운영 중이면 모든 단계를 마치고 서비스 주소를 담는다', () => {

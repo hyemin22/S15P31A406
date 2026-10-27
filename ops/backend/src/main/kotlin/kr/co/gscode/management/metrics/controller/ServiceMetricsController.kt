@@ -27,7 +27,8 @@ class ServiceMetricsController(
         description =
             "권한: 관리자, 승인자. 백엔드가 있는 앱(FE_BE·FE_BE_DB)의 배포가 있는 환경만 조회합니다. range는 1h·24h·7d(기본 24h, " +
                 "점 간격 1분·5분·30분). TPS·평균 응답 시간(ms)·CPU(millicore)·JVM 메모리(MiB)이고 데이터 없는 구간은 null, " +
-                "limits는 아직 null입니다. 정적 앱·배포 없는 환경·허용값 밖은 400 ERR-COMMON-01, Prometheus 실패는 502 ERR-COMMON-07.",
+                "limits(pod 하나의 상한)는 배포 플랫폼에서 받으며 설정이 없거나 실패하면 null입니다. " +
+                "정적 앱·배포 없는 환경·허용값 밖은 400 ERR-COMMON-01, Prometheus 실패는 502 ERR-COMMON-07.",
     )
     @GetMapping("/services/{projectId}/metrics")
     fun metrics(

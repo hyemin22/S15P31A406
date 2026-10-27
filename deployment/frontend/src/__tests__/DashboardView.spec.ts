@@ -9,7 +9,7 @@ vi.mock('@/auth/runtime', () => ({
 }))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 
 import type { Dashboard, DashboardProject } from '../api/project'
 import router from '../router'
@@ -81,15 +81,23 @@ function dashboardOf(projects: DashboardProject[]): Dashboard {
   }
 }
 
-async function mountView(dashboard: Dashboard) {
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+/** [responses]에는 대시보드 말고 더 부를 API의 응답을 주소별로 넣습니다. */
+async function mountView(dashboard: Dashboard, responses: Record<string, () => Response> = {}) {
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input) => {
-      if (String(input) !== '/api/v1/dashboard/me') throw new Error(`예상하지 못한 호출: ${input}`)
-      return new Response(JSON.stringify({ data: dashboard }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
+      const url = String(input)
+      if (url === '/api/v1/dashboard/me') return json({ data: dashboard })
+      const respond = responses[url]
+      if (!respond) throw new Error(`예상하지 못한 호출: ${input}`)
+      return respond()
     }),
   )
   const wrapper = mount(DashboardView, { global: { plugins: [router] }, attachTo: document.body })
@@ -215,23 +223,91 @@ describe('DashboardView', () => {
     expect(wrapper.findAll('ul > li').map((li) => li.find('a').text())).toEqual(['심사 중 앱'])
   })
 
-  it('보완 요청을 받은 앱은 이유를 볼 수 있게 알린다', async () => {
-    const wrapper = await mountView(
-      dashboardOf([
+  describe('돌려받은 공개 요청의 의견 보기', () => {
+    const COMMENT = '원본 데이터를 내려받는 기능을 추가해 주세요.\n엑셀 형식이면 좋겠습니다.'
+
+    function returnedApp(status: 'CHANGE_REQUIRED' | 'REJECTED') {
+      return dashboardOf([
         project({
           devDeployed: true,
           latestPublishRequest: {
             publishRequestId: 9,
-            status: 'CHANGE_REQUIRED',
+            status,
             createdAt: '2026-10-19T10:00:00+09:00',
             closedAt: '2026-10-19T12:00:00+09:00',
           },
         }),
-      ]),
+      ])
+    }
+
+    function detail(status: 'CHANGE_REQUIRED' | 'REJECTED') {
+      return () => json({ data: { publishRequestId: 9, status, reviewerComment: COMMENT } })
+    }
+
+    /** 「의견 보기」를 눌러 연 창 */
+    async function openComment(wrapper: Awaited<ReturnType<typeof mountView>>) {
+      const button = wrapper.findAll('button').find((b) => b.text() === '의견 보기')
+      if (!button) throw new Error('「의견 보기」 버튼이 없습니다.')
+      expect(button.attributes('aria-haspopup')).toBe('dialog')
+      await button.trigger('click')
+      return new DOMWrapper(document.body).get('[role="dialog"]')
+    }
+
+    it.each([
+      ['CHANGE_REQUIRED', '보완 요청', '보완 요청을 받았습니다'],
+      ['REJECTED', '반려', '지난 공개 요청이 반려되었습니다'],
+    ] as const)(
+      '%s이면 「의견 보기」로 창을 열어 공개 요청 상세의 의견을 보여 준다',
+      async (status, result, notice) => {
+        const wrapper = await mountView(returnedApp(status), {
+          '/api/v1/publish-requests/9': detail(status),
+        })
+
+        expect(wrapper.text()).toContain(notice)
+        // 의견은 다른 화면으로 옮기지 않고 창으로 봅니다.
+        expect(wrapper.find('a[href="/publish-requests/9"]').exists()).toBe(false)
+
+        const dialog = await openComment(wrapper)
+        expect(dialog.get('[role="status"]').text()).toBe('의견을 불러오는 중입니다.')
+        await flushPromises()
+
+        expect(dialog.get('h2').text()).toBe('공개 심사 의견')
+        const details = dialog.findAll('dd')
+        expect(details.map((dd) => dd.text())).toEqual([result, '10.19 12:00', COMMENT])
+        expect(details[2]?.classes()).toContain('whitespace-pre-line')
+        expect(dialog.get('a[href="/publish-requests/9"]').text()).toBe('공개 요청 자세히 보기')
+      },
     )
 
-    expect(wrapper.text()).toContain('보완 요청을 받았습니다')
-    expect(wrapper.find('a[href="/publish-requests/9"]').text()).toBe('의견 보기')
+    it('의견을 받아 오지 못하면 창에 이유를 알리고 다시 시도할 수 있다', async () => {
+      let fail = true
+      const wrapper = await mountView(returnedApp('CHANGE_REQUIRED'), {
+        '/api/v1/publish-requests/9': () =>
+          fail
+            ? json(
+                { error: { code: 'ERR-COMMON-500', message: '잠시 후 다시 시도해 주세요.' } },
+                500,
+              )
+            : detail('CHANGE_REQUIRED')(),
+      })
+
+      const dialog = await openComment(wrapper)
+      await flushPromises()
+      expect(dialog.get('[role="alert"]').text()).toBe('잠시 후 다시 시도해 주세요.')
+      expect(dialog.find('dl').exists()).toBe(false)
+
+      fail = false
+      await dialog
+        .findAll('button')
+        .find((b) => b.text() === '다시 시도')!
+        .trigger('click')
+      await flushPromises()
+      expect(dialog.findAll('dd').map((dd) => dd.text())).toEqual([
+        '보완 요청',
+        '10.19 12:00',
+        COMMENT,
+      ])
+    })
   })
 
   it('앱이 없으면 새 앱 만들기를 안내한다', async () => {

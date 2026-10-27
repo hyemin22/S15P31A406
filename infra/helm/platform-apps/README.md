@@ -6,14 +6,34 @@
 
 운영 관리 API에는 가짜 구현(배포 플랫폼 런타임 제어·담당 변경, 앱 백업, 공용 DB 앱 테이블 삭제)이 남아 있습니다. `FakeImplementationGuard`는 플랫폼 JWT를 검증하는 환경에서 `OPS_ALLOW_FAKES=true`가 없으면 기동을 막으므로, 차트는 `ops.allowFakes`(기본 true)를 ops 컨테이너의 `OPS_ALLOW_FAKES`로 넣고 `replicas.opsBackend: 1`로 띄웁니다(S15P31A406-269). 실제 구현 전까지 중지·보관·폐기와 담당 변경은 기록만 바뀝니다. 남은 가짜 목록은 [운영 인프라 매뉴얼 10-3](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-3-배포와-argo-cd-토큰)에 있습니다. 가짜가 모두 실제 구현으로 바뀌면 false로 돌립니다.
 
+## 운영 관리 DDL 실행 끔
+
+앱은 운영 DB에서 DDL을 실행하지 않습니다([ADR 0026](../../../docs/wiki/02-architecture/adr/0026-shared-db-schema-source-and-versioned-changes.md)). 운영 관리 API는 더 이상 기동할 때 `schema.sql`을 실행하지 않지만, 실행하던 이전 이미지로 되돌려도 공유 테이블을 건드리지 않게 차트가 `SQL_INIT_MODE=never`를 넣습니다. 운영 관리 전용 테이블·함수는 [DB 변경 이력](../../../docs/wiki/02-architecture/db-changes/README.md)의 0002로 RDS에 적용했습니다(2026-10-27). 스키마가 다시 바뀌면 그 버전의 up SQL을 앱을 띄우기 전에 먼저 적용합니다.
+
 ```yaml
 ops:
   allowFakes: true
 ```
 
+## 모니터링·알림 비밀값
+
+운영 관리와 인증 서버가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, Teams·Outlook 웹훅은 Parameter Store `<global.ssmPrefix>/service-tokens/...`·`<global.ssmPrefix>/ops/...`에서 읽습니다(S15P31A406-271). `secrets.auth.*`·`secrets.ops.*`로 키마다 켭니다. 운영 SSM에 모두 등록해(2026-10-27) 차트 기본값은 모두 true입니다. 다른 환경에서 값을 등록하지 않았으면 그 키를 false로 넘깁니다. 경로 목록과 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
+
+```yaml
+secrets:
+  auth:
+    healthCheckToken: true   # auth-env에 AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN
+  ops:
+    healthCheckToken: true   # ops-env에 HEALTH_CHECK_TOKEN (같은 SSM 경로)
+```
+
+- 인증 서버 키는 기존 `auth-env`에 더합니다. 운영 관리 키는 하나라도 켜면 `ops-env` ExternalSecret을 만들고 `ops-backend`가 `envFrom`으로 읽습니다. 모두 끄면 `ops-env`도 `envFrom`도 없습니다.
+- 켠 키의 SSM 값이 없으면 ExternalSecret이 실패해 pod가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다.
+- 키 이름과 환경 변수·SSM 경로의 짝은 `_helpers.tpl`의 `platform-apps.optionalEnvData`에 있습니다. 없는 키를 켜면 렌더링을 멈춥니다.
+
 ## ops 내부 호출 Secret
 
-`opsDeploymentInternal.enabled`의 기본값은 false입니다. 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` JWT를 SSM에 등록한 뒤 운영 담당자가 활성화합니다. 발급·공개키 검증·등록 명령은 [인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)를 따릅니다.
+`opsDeploymentInternal.enabled`는 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` JWT를 SSM에 등록한 뒤 운영 담당자가 활성화합니다. 운영 SSM에 등록해(2026-10-27) 차트 기본값은 true입니다. 발급·공개키 검증·등록 명령은 [인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)를 따릅니다.
 
 ```yaml
 opsDeploymentInternal:
@@ -33,4 +53,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷을 검사합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷을 검사합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.

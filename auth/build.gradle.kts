@@ -43,10 +43,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// 앱 접근 권한 통합 테스트는 배포 플랫폼의 실제 공유 스키마를 사용합니다.
+// 통합 테스트 DB는 공통 스키마 원본으로 만듭니다(ADR 0026). 테스트 리소스 db/schema.sql로 복사합니다.
 tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processTestResources") {
-    from(rootProject.file("deployment/backend/src/main/resources/db/schema.sql")) {
-        into("db")
-        rename { "deployment-schema.sql" }
-    }
+    from(rootProject.file("common/db/schema.sql")) { into("db") }
 }

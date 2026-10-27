@@ -50,8 +50,6 @@ import kotlin.test.assertTrue
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
         "server.ssl.enabled=false",
-        "spring.sql.init.mode=always",
-        "spring.sql.init.schema-locations=classpath:db/auth-schema.sql",
         "auth.mcp.enabled=true",
         "auth.mcp.cleanup-initial-delay=PT24H",
     ],

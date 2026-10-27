@@ -45,7 +45,9 @@ class ProjectController(
     @McpApi(
         name = "list_projects",
         apiId = "PROJ-01",
-        description = "플랫폼의 프로젝트(앱)를 이름·설명·도메인 검색어, 분류, 상태로 찾습니다. 앱 스토어처럼 공개된 앱만 보려면 status에 OPERATING을 넣습니다.",
+        description =
+            "플랫폼의 프로젝트(앱)를 이름·설명·도메인 검색어, 분류, 상태로 찾습니다. 앱 스토어처럼 공개된 앱만 보려면 status에 OPERATING을 넣습니다. " +
+                "lastPublishedAt은 운영에 공개된 가장 최근 버전의 승인 일시이고, 공개된 적이 없으면 null입니다.",
         readOnly = true,
     )
     @GetMapping

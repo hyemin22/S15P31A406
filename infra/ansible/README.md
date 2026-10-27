@@ -170,7 +170,7 @@ Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 
 1. 비밀번호 두 개를 만들어(각각 `openssl rand -hex 24`) `inventory/group_vars/monitoring/vault.yml`에 넣고 `ansible-vault encrypt`합니다(키는 `vault.example.yml`의 모니터링 부분).
 2. `hosts.yml`에 `tls_domain`(서버 공인 IP를 가리키는 도메인)을 넣고, `monitoring` 그룹을 더하고 `monitoring_allowed_cidrs`에 EKS NAT 공인 IP와 팀원 IP를 넣습니다(`hosts.example.yml` 참고). `monitoring_metrics_targets_url`은 비워 둡니다.
 3. `ansible-playbook monitoring.yml --check --diff --ask-vault-pass` → `ansible-playbook monitoring.yml --ask-vault-pass`
-4. 운영 관리 백엔드에 넘길 값입니다. 비밀번호는 Parameter Store(`/gscode/prod` 아래)에만 넣고, 운영 관리 연결은 S15P31A406-180·228에서 합니다.
+4. 운영 관리 백엔드에 넘길 값입니다. Parameter Store `/gscode/prod/ops/...`에 넣고 플랫폼 차트에서 켭니다([운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
 
 | 운영 관리 설정 | 값 |
 | --- | --- |
@@ -193,7 +193,7 @@ shred -u prometheus.token metrics-targets.token
 ```
 
 - `hosts.yml`의 `monitoring_metrics_targets_url`에 운영 관리 목록 API 주소(`https://admin.gscode.co.kr/internal/v1/metrics/targets`)를 넣고 플레이북을 다시 실행합니다. 파일이 없거나 소유자가 65534가 아니면 실행을 멈춥니다.
-- 같은 용도의 JWT를 인증 서버(`AUTH_APP_ACCESS_PROMETHEUS_TOKEN`)와 운영 관리(`METRICS_TARGETS_TOKEN`)에도 넣어야 합니다. 다시 발급하면 값이 달라지므로, EC2에서 만든 바로 그 파일을 Secret에도 넣습니다.
+- 같은 용도의 JWT를 인증 서버(`AUTH_APP_ACCESS_PROMETHEUS_TOKEN`)와 운영 관리(`METRICS_TARGETS_TOKEN`)에도 넣어야 합니다. 다시 발급하면 값이 달라지므로, 여기 둔 바로 그 파일로 Parameter Store `service-tokens/prometheus`·`service-tokens/metrics-targets`에 등록합니다([운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
 - Prometheus는 요청마다 토큰 파일을 읽으므로, 토큰을 바꿀 때는 파일만 교체하면 됩니다.
 
 ```sh

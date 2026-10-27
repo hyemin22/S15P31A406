@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # 운영 RDS를 처음 한 번 준비합니다(S15P31A406-26, ADR 0023). 공유 DB를 바꾸므로 사람이 확인한 뒤 실행합니다.
 # - 앱 전용 계정 gscode_app을 만들고(이미 있으면 비밀번호만 Parameter Store 값으로 맞춤) 스키마 권한을 줍니다.
-# - 배포 플랫폼 스키마와 인증 스키마를 gscode_app 소유로 적용합니다. app 테이블이 이미 있으면 스키마는 건너뜁니다.
-#   (배포 스키마는 빈 DB에 한 번만 실행할 수 있습니다. 운영 관리 테이블은 운영 관리 앱이 시작할 때 만듭니다.)
-# - --seed <파일>을 주면 같은 계정으로 그 SQL(템플릿·데이터 소스 등 운영 초기 데이터)을 실행합니다.
+# - 공통 스키마 원본(common/db/schema.sql, 인증·배포·운영 관리 전체)을 gscode_app 소유로 적용합니다. app 테이블이 이미 있으면 건너뜁니다.
+#   (원본은 빈 DB에 한 번만 실행할 수 있습니다. 앱은 기동할 때 DDL을 실행하지 않습니다(ADR 0026).)
+# - --seed <파일>을 주면 같은 계정으로 그 SQL을 실행합니다. 운영 초기 데이터(템플릿·데이터 소스 등)나,
+#   이미 있는 DB에 적용할 스키마 버전 문서(docs/wiki/02-architecture/db-changes)의 up SQL을 넣습니다.
 # 클러스터 안 임시 pod(postgres:16-alpine)에서 실행하고, 비밀번호는 임시 Secret으로만 넘긴 뒤 지웁니다. 화면에 출력하지 않습니다.
 #
 # 사용법: bash infra/k8s/eks/db-init.sh --context <EKS 컨텍스트> [--seed <SQL 파일>] [--yes]
@@ -38,8 +39,8 @@ winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else pr
 cat <<EOF
 컨텍스트   $CONTEXT
 DB        $RDS_HOST/$DB_NAME (마스터 gscode_admin → 앱 계정 gscode_app)
-스키마     deployment/backend/src/main/resources/db/schema.sql, auth/src/main/resources/db/auth-schema.sql
-초기 데이터 ${SEED:-(없음)}
+스키마     common/db/schema.sql (app 테이블이 있으면 건너뜀)
+추가 SQL   ${SEED:-(없음)}
 EOF
 if [ "$APPLY" != true ]; then
   echo
@@ -53,8 +54,7 @@ umask 077
 aws ssm get-parameter --name "$SSM_PREFIX/rds/master-password" --with-decryption --query Parameter.Value --output text | tr -d '\r\n' > "$WORK/admin-password"
 aws ssm get-parameter --name "$SSM_PREFIX/db/app-password" --with-decryption --query Parameter.Value --output text | tr -d '\r\n' > "$WORK/app-password"
 
-cp "$ROOT/deployment/backend/src/main/resources/db/schema.sql" "$WORK/10-deployment-schema.sql"
-cp "$ROOT/auth/src/main/resources/db/auth-schema.sql" "$WORK/20-auth-schema.sql"
+cp "$ROOT/common/db/schema.sql" "$WORK/10-schema.sql"
 [ -z "$SEED" ] || cp "$SEED" "$WORK/30-seed.sql"
 cat > "$WORK/init.sh" <<'SH'
 set -eu
@@ -78,13 +78,12 @@ echo "gscode_app 준비됨"
 if [ "$(app -tAc "SELECT to_regclass('public.app') IS NOT NULL")" = t ]; then
   echo "app 테이블이 있어 스키마는 건너뜁니다."
 else
-  app -f /sql/10-deployment-schema.sql
-  app -f /sql/20-auth-schema.sql
+  app -f /sql/10-schema.sql
   echo "스키마 적용됨"
 fi
 if [ -f /sql/30-seed.sql ]; then
   app -f /sql/30-seed.sql
-  echo "초기 데이터 적용됨"
+  echo "추가 SQL 적용됨"
 fi
 app -tAc "SELECT count(*) || '개 테이블(gscode_app 소유)' FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'gscode_app'"
 SH

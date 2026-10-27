@@ -75,3 +75,8 @@ tasks.withType<Test> {
 tasks.withType<org.springframework.boot.gradle.tasks.run.BootRun> {
     systemProperty("spring.profiles.active", System.getenv("SPRING_PROFILES_ACTIVE") ?: "local")
 }
+
+// 통합 테스트 DB는 공통 스키마 원본으로 만듭니다(ADR 0026). 테스트 리소스 db/schema.sql로 복사합니다.
+tasks.named<ProcessResources>("processTestResources") {
+    from(rootProject.file("common/db/schema.sql")) { into("db") }
+}

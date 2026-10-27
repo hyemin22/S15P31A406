@@ -17,6 +17,8 @@ AI가 MCP 도구 `get_rules`·`get_rule`(API RULE-01·02)로 받는 개발 규�
 | `S3RuleStore`, `RuleStorageProperties` | S3·SeaweedFS 저장소(`gscode.rules.*`, 환경 변수 `RULES_*`). 쓰는 앱이 빈으로 등록합니다. |
 | `MemoryRuleStore`, `TestRuleFiles` (testFixtures) | 테스트용 메모리 저장소와 Git 규칙 파일 읽기 |
 
+`S3RuleStore.read`는 없는 객체(404, `NoSuchKey`)만 `null`로 보고, 403 같은 다른 오류는 그대로 던져 권한 문제를 숨기지 않습니다. S3는 요청자에게 버킷의 `s3:ListBucket` 권한이 없으면 없는 객체에 404 대신 403을 주므로, 읽는 역할에는 `s3:prefix` 조건 없는 `ListBucket`이 필요합니다([`s3.tf`](../../infra/terraform/platform/s3.tf)의 `ops_rules_management`). 로컬 SeaweedFS는 이 차이가 드러나지 않습니다.
+
 ## 테스트
 
 ```sh

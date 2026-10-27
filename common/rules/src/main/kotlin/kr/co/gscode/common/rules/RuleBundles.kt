@@ -16,10 +16,13 @@ class RuleBundles(
 ) {
     private val parser = RuleFileParser()
 
-    /** 현재 버전 포인터를 읽습니다. 없거나 형식이 틀리면 예외를 던집니다. */
-    fun currentVersion(): String {
-        val pointer = jsonMapper.readValue(checkNotNull(store.read(CURRENT_KEY)), PolicyPointer::class.java)
-        check(validVersion(pointer.policySetVersion))
+    /**
+     * 현재 버전 포인터를 읽습니다. 포인터가 없으면(첫 묶음을 발행하기 전의 빈 저장소) null입니다.
+     * 포인터의 형식이 틀리면 예외를 던집니다. 권한·네트워크 오류는 저장소 예외 그대로 던집니다.
+     */
+    fun currentVersion(): String? {
+        val pointer = jsonMapper.readValue(store.read(CURRENT_KEY) ?: return null, PolicyPointer::class.java)
+        check(validVersion(pointer.policySetVersion)) { "${CURRENT_KEY}의 버전 형식이 올바르지 않습니다." }
         return pointer.policySetVersion
     }
 

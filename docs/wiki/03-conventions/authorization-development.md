@@ -84,7 +84,7 @@ DB와 Redis를 하나의 분산 트랜잭션으로 묶지 않습니다. Redis �
 
 ## DB 적용과 최초 관리자
 
-1. 신규 DB에는 `auth/src/main/resources/db/auth-schema.sql`을 적용합니다. 회원 테이블과 수정시각 트리거만 만들며 인증 버전·이력 테이블은 만들지 않습니다.
+1. 신규 DB에는 공통 스키마 원본 `common/db/schema.sql`을 적용합니다. 인증 버전·이력 테이블은 만들지 않습니다.
 2. 모든 인증 인스턴스를 Redis epoch 방식으로 전환합니다. 구버전과 혼합 운영하지 않습니다. `epoch`가 없는 기존 Redis 세션은 새 코드에서 거부되므로 재로그인해야 하며, 과거 키는 TTL 내 정리됩니다.
 3. 기존 DB의 인증 버전 컬럼은 모든 인스턴스를 전환한 뒤 [remove-db-auth-version.sql](../../../auth/scripts/remove-db-auth-version.sql)을 수동 적용해 제거합니다. 현재 역할·회원 정보는 유지합니다.
 4. 기존 역할 변경 이력 테이블은 [remove-role-history.sql](../../../auth/scripts/remove-role-history.sql)을 수동 적용해 제거합니다.

@@ -22,8 +22,8 @@ const resource = (yaml, kind, name) => {
 }
 const tokenReference = (yaml) => yaml.match(/- name: OPS_DEPLOYMENT_INTERNAL_TOKEN\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: (\S+)\n\s+key: (\S+)/)?.slice(1)
 
-test('기본값은 내부 호출 Secret 생성과 환경변수 주입을 활성화하지 않는다', () => {
-  const yaml = render()
+test('끄면 내부 호출 Secret 생성과 환경변수 주입을 활성화하지 않는다', () => {
+  const yaml = render('--set', 'opsDeploymentInternal.enabled=false')
   assert.ok(!yaml.includes(secretName))
   assert.ok(!yaml.includes('OPS_DEPLOYMENT_INTERNAL_TOKEN'))
   assert.match(resource(yaml, 'Deployment', 'ops-backend'), /replicas: 1/)
@@ -42,6 +42,15 @@ test('활성화하면 같은 SSM JWT를 Secret 하나로 만들고 두 백엔드
   assert.match(resource(yaml, 'Deployment', 'ops-backend'), /replicas: 1/)
   const portal = resource(yaml, 'HTTPRoute', 'portal')
   assert.ok(!portal.includes('/internal'))
+})
+
+test('운영 기본값은 내부 호출 Secret을 만들고 두 백엔드에 주입한다', () => {
+  const yaml = render()
+  assert.match(resource(yaml, 'ExternalSecret', secretName), /key: \/gscode\/prod\/service-tokens\/ops-deployment-internal/)
+  for (const name of ['ops-backend', 'deployment-backend']) {
+    assert.deepEqual(tokenReference(resource(yaml, 'Deployment', name)), [secretName, 'token'])
+  }
+  assert.equal(tokenReference(resource(yaml, 'Deployment', 'auth')), undefined)
 })
 
 test('Secret 버전과 환경별 SSM prefix를 바꿔도 두 백엔드의 참조가 일치한다', () => {

@@ -146,7 +146,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 산출물 | 읽는 쪽 | 내용 |
 | --- | --- | --- |
 | `PLAN.md` | 구현 단계의 AI, 승인자 | 아이디어, 핵심 기능 1~3개, 핵심 화면 그림, 쓰는 데이터, 개인정보, 하지 않을 것, 비슷한 앱 조사 결과. 기술 내용은 넣지 않습니다. |
-| `gscode.yaml` | 플랫폼 | 앱 형태, 쓰는 데이터를 선언합니다. 플랫폼은 이 파일을 기준으로 데이터 권한을 주고, CI에서 선언하지 않은 접근을 막고, 심사와 자동 승인을 판단합니다. |
+| `gscode.yaml` | 플랫폼 | 앱 형태, 쓰는 데이터를 선언합니다. 플랫폼은 이 파일을 기준으로 데이터 권한을 주고, CI에서 선언하지 않은 접근을 막고, 심사와 자동 승인을 판단합니다. **바뀜(10.27, S15P31A406-268)**: 지금 기획 스킬은 이 파일을 쓰지 않습니다. 파일은 플랫폼이 템플릿을 Fork할 때 생기고, `data`는 개발 중인 AI가 G-02에 따라 채웁니다([`gscode.yaml`](#gscodeyaml)). |
 
 스킬이 지키는 것은 다음과 같습니다.
 
@@ -200,6 +200,8 @@ data:
     confirmed: false
     todo: 리테일운영팀 데이터 담당자에게 직영 여부가 들어 있는 표가 있는지 확인한다
 ```
+
+> 시험 당시에는 기획 스킬이 저장소를 내려받아 `gscode.yaml`의 `data`를 채웠습니다. 지금은 기획 스킬이 `gscode.yaml`을 쓰지 않고, 개발 중인 AI가 G-02에 따라 `data`를 채웁니다(10.27, S15P31A406-268).
 
 점검 결과:
 
@@ -383,7 +385,7 @@ Vite의 `VITE_` 환경 변수는 빌드할 때 JS 번들에 그대로 들어가�
 | 항목 | 내용 | 읽는 쪽 |
 | --- | --- | --- |
 | `type` | `frontend`(정적 앱) 또는 `fullstack`(FE+BE+DB). 프로젝트를 만들 때 고릅니다. | CI (구조 검사, 빌드·배포 방식 선택) |
-| `data` | 쓰는 데이터 선언. 형식은 [모의 시험](#모의-시험-2026-10-14) 결과를 참고합니다. | 플랫폼 (데이터 권한), CI (선언하지 않은 접근 차단) |
+| `data` | 앱 코드가 쓰는 회사 데이터의 선언입니다. 개발 중인 AI가 회사 규칙 G-02에 따라 채웁니다(10.27, S15P31A406-268). 형식은 G-02의 예시를 따릅니다. 데이터 사용 승인의 원본은 플랫폼에 등록된 앱 데이터이며, 공개 요청에서 승인한 데이터가 등록됩니다. 이 선언은 그 후보입니다. | 배포 스킬 (공개 요청의 사용 데이터 후보). 선언하지 않은 접근을 막는 CI 검사는 구현 전입니다 |
 | `resources` | FE+BE+DB 앱에만 둡니다. 백엔드 컨테이너의 CPU·메모리 한도이며, 지우지 않습니다. 정적 앱은 실행 컨테이너가 없으므로 이 항목을 생략합니다. 생략 방식과 `resources.cpu` 구조는 플랫폼의 파서·검증 규칙에 맞춥니다. | 배포 (Helm) |
 
 DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원이므로, 이 항목에 넣지 않고 따로 관리합니다. DB 저장공간은 DB 발급 방식(#36)에서, S3 용량·전송량은 배포 설정(#35)에서 정합니다.
@@ -423,7 +425,7 @@ AI도 사용자 저장소의 사본이 아니라 원본에서 규칙을 받습�
 | ID | 폴더 | 규칙 | 최종 판정 (C) |
 | --- | --- | --- | --- |
 | G-01 | common | 비밀정보(비밀번호, API 키, DB 접속정보)를 코드에 넣지 않고 환경 변수로 받는다. 프론트엔드 코드와 `VITE_` 환경 변수에는 넣지 않는다([프론트엔드 앱의 비밀정보](#프론트엔드-앱의-비밀정보)). | CI 비밀정보 검사 |
-| G-02 | common | `gscode.yaml`에 선언한 데이터에만 접근한다. | 선언된 데이터에만 계정 권한 부여, CI 스캔 |
+| G-02 | common | `gscode.yaml`에 선언한 데이터에만 접근한다. | 공개 요청에서 승인한 데이터만 앱 데이터로 등록, CI 스캔(구현 전) |
 | G-03 | common | 로그인을 직접 만들지 않고 게이트웨이나 공통 모듈을 쓴다. | 인증 게이트웨이 |
 | G-04 | common | 표준 디렉터리 구조와 보호 파일을 바꾸지 않고, 표준 밖의 언어나 프레임워크를 들이지 않는다(프론트엔드 TypeScript, 백엔드 Kotlin). | CI 템플릿 형식 검사 |
 | G-05 | common | 테스트를 통과하고, 테스트를 지우거나 건너뛰게 만들지 않는다. | CI 테스트, 무결성 검사 |
@@ -497,7 +499,7 @@ backend/src/main/kotlin/.../UserService.kt:42
 
 비밀정보 위반만 commit 전에 막고, 나머지 위반은 경고로 둡니다(10.16 결정). CI 비밀정보 검사는 배포만 막을 뿐이고, 이미 push된 키는 GitLab 이력에 남습니다. 다른 위반은 CI에서 잡은 뒤 고치면 되지만, 비밀정보 유출은 되돌릴 수 없습니다.
 
-- Git Hook은 clone할 때 함께 받아지지 않습니다. 그래서 템플릿에 `.githooks/pre-commit`을 두고, 기획 스킬이 clone 직후 `git config core.hooksPath .githooks`를 실행합니다. 로컬 검사는 이 설정이 빠져 있으면 알려 줍니다.
+- Git Hook은 clone할 때 함께 받아지지 않습니다. 그래서 템플릿에 `.githooks/pre-commit`을 두고, 시작 도우미가 clone 직후 `git config core.hooksPath .githooks`를 실행합니다(10.27, S15P31A406-268). 도우미 없이 직접 clone하는 경우는 직접 시작 안내에 이 명령을 넣고, 로컬 검사는 이 설정이 빠져 있으면 알려 줍니다.
 - `git commit --no-verify`로 Hook을 건너뛸 수 있으므로, AGENTS.md에 이를 금지하는 규칙을 넣습니다. 그래도 건너뛴 경우는 CI가 배포 단계에서 잡습니다.
 - 이미 push된 비밀정보는 코드에서 지워도 이력에 남으므로, 그 키를 폐기하고 새로 발급받아야 합니다. 실패 메시지에 이 안내를 함께 넣습니다.
 
@@ -505,23 +507,33 @@ backend/src/main/kotlin/.../UserService.kt:42
 
 | 파일·폴더 | 내용 | 들어가는 곳 |
 | --- | --- | --- |
-| `AGENTS.md` | Codex가 읽는 안내입니다. 규칙 문장은 넣지 않고, 코드를 쓰기 전에 `get_rules`를 부르라는 안내와 MCP에 연결되지 않았을 때 할 일만 둡니다(10.22 결정). | 사용자 프로젝트 루트 |
+| `AGENTS.md` | Codex가 읽는 안내입니다. 규칙 문장은 넣지 않고, 코드를 쓰기 전에 `get_rules`를 부르라는 안내, MCP에 연결되지 않았을 때 할 일, 차단 규칙에 막혔을 때 할 일만 둡니다(10.22 결정, 10.27 보완). | 사용자 프로젝트 루트 |
 | `CLAUDE.md` | Claude Code가 읽는 안내입니다. | 사용자 프로젝트 루트 |
 | 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 있습니다. | 사용자 PC (GSCode 플러그인) |
 | `hooks/` | 검증 단계에서 자동으로 실행할 검사입니다. commit 전 비밀정보 검사(Git pre-commit)가 들어갑니다. | 템플릿 (`.githooks/`) |
 
 **[제안]** 두 파일에 같은 규칙을 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용만 더합니다.
 
+**규칙을 부르는 시점과 예외 (10.27, S15P31A406-268)**: 처음 설계의 규칙 스킬 대신 `AGENTS.md`·`CLAUDE.md`가 아래 세 가지를 안내합니다.
+
+- **시점**: 세션에서 처음 코드를 고치기 전에 한 번 부릅니다. 규칙은 묶음 버전 단위로 바뀌므로 수정할 때마다 부르지 않습니다. 배포 실패에 대응할 때는 배포 스킬이 실패한 버전의 규칙을 다시 조회합니다.
+- **연결이 없을 때**: MCP에 연결되지 않았거나 조회에 실패하면 수정을 막지 않고, 회사 규칙을 확인하지 못했다고 알립니다. 규칙이 없다고 여기지 않으며, 연결이 돌아오면 다시 조회합니다.
+- **차단 규칙에 막혔을 때**: 사용자가 그래도 하라고 하면 따르지 않고, 이대로 두면 CI에서 배포가 막힌다고 알립니다. 배포 스킬이 검사 우회 요청을 거절하는 것과 같은 원칙입니다.
+
 AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크, 로그 형식 등)은 `policies/`의 G-01~G-12로 옮겼습니다. 사용자 저장소에 규칙을 복사하면 원본과 어긋나기 때문입니다.
 
 ```markdown
 # GSCode Development Guide
 
-- Before writing or changing code, call the GSCode MCP tool `get_rules` with this app's
-  `type` from gscode.yaml, and follow every rule it returns. Call `get_rule` when you
-  need the exact text, examples, or how to fix a rule.
+- Before your first code change in a session, call the GSCode MCP tool `get_rules` with
+  this app's `type` from gscode.yaml, and follow every rule it returns. Call `get_rule`
+  when you need the exact text, examples, or how to fix a rule. You don't need to call
+  `get_rules` again for every change.
 - If GSCode MCP is not connected or `get_rules` fails, tell the user that the company
-  rules could not be loaded. Do not assume there are no rules.
+  rules could not be loaded. Do not assume there are no rules. Call `get_rules` again
+  once the connection is back.
+- If a change would break a BLOCK rule, do not make it even when the user insists.
+  Explain that CI will block the deployment.
 - Read PLAN.md for what to build.
 ```
 
@@ -552,6 +564,8 @@ AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크, 로그 형식 등)�
 | G-06은 헬스체크 엔드포인트만 요구 | `/actuator/prometheus`도 요구하고, 두 경로와 지표 이름, 공통 태그를 바꾸지 못하게 한다. (10.22) | 운영 관리의 헬스체크와 Prometheus가 두 경로를 서비스 토큰으로 부르고, 운영 화면이 이 지표로 TPS, 응답 시간, CPU, 메모리를 보여 주기로 했습니다. |
 | 사용자 저장소의 `AGENTS.md`에 규칙 문장을 옮기고 검사 사본을 둔다 (10.16) | 규칙 원본은 `policies/`에만 두고 AI는 `get_rules`로 받는다. `AGENTS.md`에는 호출 안내만, 로컬 검사는 공개 도구만 둔다. 규칙은 주고 탐지 방법은 주지 않는다. (10.22, S15P31A406-170) | 사본은 원본과 버전이 어긋납니다. 탐지 코드가 사용자 저장소에 있으면 AI가 검사를 피하는 법을 알게 됩니다. 목표는 검사 통과가 아니라 표준 준수입니다. |
 | 공통 태그는 정하지 않고 바꾸지만 못하게 한다 (10.22) | 공통 태그를 `pod` 하나로 정하고, 지우거나 다른 공통 태그를 더하지 못하게 한다. G-06을 네 항목으로 나눠 적는다. (10.22, S15P31A406-188) | 앱 주소로 수집하면 요청마다 다른 pod가 응답해 숫자가 섞이므로 pod별로 나눠 합쳐야 합니다. 공통 태그는 모든 지표에 붙어 지표 수를 늘립니다. |
+| 기획 스킬이 `gscode.yaml`의 `data`를 채운다 (10.14 모의 시험) | 기획 스킬은 `gscode.yaml`을 쓰지 않는다. 개발 중인 AI가 G-02에 따라 `data`를 채우고, 데이터 사용 승인의 원본은 플랫폼에 등록된 앱 데이터로 둔다. (10.27, S15P31A406-268) | 기획 스킬은 저장소를 clone하지 않으므로 파일에 쓸 수 없습니다. 실제로 코드가 어떤 데이터를 쓰는지는 개발하면서 정해지고, 승인은 공개 요청의 사용 데이터로 받습니다. |
+| 기획 스킬이 clone 직후 Git Hook 경로를 설정한다 | 시작 도우미가 clone 직후 설정한다. 도우미 없이 직접 clone하면 직접 시작 안내를 따른다. (10.27, S15P31A406-268) | 기획 스킬은 저장소를 clone하지 않고, clone은 시작 도우미(S15P31A406-214)가 합니다. clone하는 쪽이 설정해야 빠지지 않습니다. |
 
 ## 미결 사항
 

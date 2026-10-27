@@ -9,7 +9,7 @@ import org.testcontainers.utility.MountableFile
 
 @TestConfiguration(proxyBeanMethods = false)
 class TestcontainersConfiguration {
-    /** 로컬 compose.yaml과 같은 방식으로, 컨테이너를 처음 만들 때 db/schema.sql을 실행합니다. */
+    /** 로컬 compose.yaml과 같은 방식으로, 컨테이너를 처음 만들 때 공통 스키마 원본(db/schema.sql)을 실행합니다. */
     @Bean
     @ServiceConnection
     fun postgresContainer(): PostgreSQLContainer =

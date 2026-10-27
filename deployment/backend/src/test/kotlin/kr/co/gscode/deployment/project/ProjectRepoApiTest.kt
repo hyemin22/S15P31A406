@@ -113,6 +113,17 @@ class ProjectRepoApiTest(
     }
 
     @Test
+    fun `만든 저장소를 지우지 못해도 원래 실패로 502를 응답한다`() {
+        gitLab.failOnInvite = true
+        gitLab.failOnDelete = true
+
+        fork(ownerId).andExpect { error(502, "ERR-COMMON-07") }
+
+        assertTrue(gitLab.exists("gscode-apps/" + gitLab.forkRequests.single().path))
+        assertNull(repoUrl())
+    }
+
+    @Test
     fun `기존 저장소 연결 API는 없다`() {
         mockMvc
             .post("/api/v1/projects/$projectId/repository/link") {

@@ -1,6 +1,7 @@
 package kr.co.gscode.management.service.service
 
 import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.management.app.client.DeploymentInfoClient
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.repository.AppRepository
 import kr.co.gscode.management.global.exception.BusinessException
@@ -55,6 +56,7 @@ class ServiceQueryService(
     private val appHealthRepository: AppHealthRepository,
     private val memberRepository: MemberRepository,
     private val serviceUrlProperties: ServiceUrlProperties,
+    private val deploymentInfoClient: DeploymentInfoClient,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -205,22 +207,27 @@ class ServiceQueryService(
     }
 
     // PROD가 앱 단위 헬스의 기준 환경이라 먼저 둡니다.
+    // 마지막 배포 시각은 배포 플랫폼에 묻고, 배포가 있는 환경이 없으면 부르지 않습니다. 실패하면 그 값만 null입니다(API 명세서 OPS-10).
     private fun environmentDetails(
         app: App,
         stored: Map<AppEnv, AppHealth>,
         checked: Boolean,
-    ): List<EnvironmentDetailResponse> =
-        listOfNotNull(app.deployImageName?.let { AppEnv.PROD to it }, app.developImageName?.let { AppEnv.DEV to it })
-            .map { (env, artifact) ->
-                EnvironmentDetailResponse(
-                    env = env,
-                    artifact = artifact,
-                    health = HealthState.of(stored[env], checked),
-                    lastHealthyAt = stored[env]?.lastHealthyAt,
-                    url = serviceUrlProperties.urlOf(app.domain, env),
-                    lastDeployedAt = null,
-                )
-            }
+    ): List<EnvironmentDetailResponse> {
+        val environments = listOfNotNull(app.deployImageName?.let { AppEnv.PROD to it }, app.developImageName?.let { AppEnv.DEV to it })
+        val projectId = checkNotNull(app.id)
+        val lastDeployedAt =
+            if (environments.isEmpty()) emptyMap() else deploymentInfoClient.find(listOf(projectId))[projectId]?.lastDeployedAt.orEmpty()
+        return environments.map { (env, artifact) ->
+            EnvironmentDetailResponse(
+                env = env,
+                artifact = artifact,
+                health = HealthState.of(stored[env], checked),
+                lastHealthyAt = stored[env]?.lastHealthyAt,
+                url = serviceUrlProperties.urlOf(app.domain, env),
+                lastDeployedAt = lastDeployedAt[env],
+            )
+        }
+    }
 
     private fun lifecycleBox(
         state: LifecycleState,

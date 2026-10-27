@@ -2,6 +2,7 @@
 import type { ProjectDetail } from '@/api/project'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
+import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
 
 /** 완료 · 지금 단계 · 아직 안 온 단계, 심사에서 막힌 단계(보완 요청 · 반려), 비공개로 내려간 운영 단계 */
 export type ProgressState = 'done' | 'current' | 'todo' | 'failed' | 'paused'
@@ -13,8 +14,15 @@ export interface ProgressStep {
   summary: string
   /** 「열기」 버튼으로 새 탭에 여는 주소(확인용 주소, 서비스 주소) */
   link: StepLink | null
-  /** 덧붙이는 글(요청 일시, 승인자 의견) */
+  /** 덧붙이는 글(요청 일시) */
   notes: string[]
+  /** 「확인」 버튼으로 창을 열어 보여 주는 승인자 의견. 의견이 없거나 볼 수 없으면 null입니다. */
+  review: StepReview | null
+}
+
+/** 진행 단계에서 여는 심사 의견과, 창 아래 「공개 요청 자세히 보기」로 가는 공개 요청 ID */
+export interface StepReview extends ReviewComment {
+  publishRequestId: number
 }
 
 export interface StepLink {
@@ -33,8 +41,6 @@ function stepLink(label: string, href: string | null | undefined): StepLink | nu
   }
 }
 
-const REVIEW_LABELS = { APPROVED: '승인', CHANGE_REQUIRED: '보완 요청', REJECTED: '반려' } as const
-
 /**
  * 앱 상세의 진행 단계(개발 › 확인용 배포 › 공개 심사 › 정식 운영). 단계 배지(stageOfStatus)와 같은 기준으로,
  * 중지 · 보관(비공개)되거나 폐기된 앱은 확인용 배포까지로 돌아가 공개 심사와 정식 운영을 다시 미완료로 둡니다.
@@ -45,8 +51,6 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
   const hasRepo = !!project.repoUrl
   const devDeployed = !!project.developImageName
   const review = project.latestReview
-  const reviewNotes =
-    review && showPrivate && review.reviewerComment ? [`의견: ${review.reviewerComment}`] : []
 
   const develop: ProgressStep = {
     label: '개발',
@@ -54,6 +58,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     summary: hasRepo ? '저장소 연결됨' : '저장소 연결 전',
     link: null,
     notes: [],
+    review: null,
   }
   const devDeploy: ProgressStep = {
     label: '확인용 배포',
@@ -61,6 +66,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     summary: devDeployed ? '확인용 배포 완료' : '확인용 배포 전',
     link: devDeployed && showPrivate ? stepLink('확인용 주소', project.devServiceUrl) : null,
     notes: [],
+    review: null,
   }
   const operate: ProgressStep = {
     label: '정식 운영',
@@ -68,6 +74,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     summary: '공개 전',
     link: null,
     notes: [],
+    review: null,
   }
 
   if (stage === 'STOPPED') {
@@ -76,7 +83,14 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     return [
       develop,
       devDeploy,
-      { label: '공개 심사', state: 'todo', summary: '공개 전', link: null, notes: [] },
+      {
+        label: '공개 심사',
+        state: 'todo',
+        summary: '공개 전',
+        link: null,
+        notes: [],
+        review: null,
+      },
       {
         ...operate,
         state: 'paused',
@@ -91,6 +105,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     summary: '공개 요청 전',
     link: null,
     notes: [],
+    review: null,
   }
   const pending = project.pendingPublishRequest
   if (pending) {
@@ -98,9 +113,17 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     reviewStep.summary = project.status === 'OPERATING' ? '업데이트 심사 중' : '심사 중'
     reviewStep.notes = [`${formatDateTime(pending.requestedAt)} 요청`]
   } else if (review) {
-    const decidedAt = review.closedAt ? ` · ${formatDateTime(review.closedAt)}` : ''
-    reviewStep.summary = `${project.status === 'OPERATING' ? '최근 심사: ' : ''}${REVIEW_LABELS[review.status]}${decidedAt}`
-    reviewStep.notes = reviewNotes
+    const result = REVIEW_LABELS[review.status]
+    const decidedAt = review.closedAt ? formatDateTime(review.closedAt) : null
+    reviewStep.summary = `${project.status === 'OPERATING' ? '최근 심사: ' : ''}${result}${decidedAt ? ` · ${decidedAt}` : ''}`
+    if (showPrivate && review.reviewerComment) {
+      reviewStep.review = {
+        result,
+        decidedAt,
+        comment: review.reviewerComment,
+        publishRequestId: review.publishRequestId,
+      }
+    }
     // 운영 중인 앱은 업데이트가 반려돼도 이미 공개 심사를 지났습니다.
     reviewStep.state =
       project.status === 'OPERATING' || review.status === 'APPROVED' ? 'done' : 'failed'
@@ -118,14 +141,35 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
   }
   return [develop, devDeploy, reviewStep, operate]
 }
+
+/**
+ * 최근 심사에서 보완 요청을 받아 개발 단계로 되돌아갔는지. 반려 · 승인, 새 심사 중이거나 비공개 · 폐기된 앱은 아닙니다.
+ * 진행 단계 위쪽에 공개 심사에서 개발로 돌아가는 화살표를 그립니다.
+ */
+export function sentBackToDevelop(project: ProjectDetail): boolean {
+  const stage = stageOfStatus(project.status, !!project.pendingPublishRequest)
+  return (
+    stage !== 'STOPPED' &&
+    !project.pendingPublishRequest &&
+    project.latestReview?.status === 'CHANGE_REQUIRED'
+  )
+}
 </script>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CheckIcon, ExternalLinkIcon, EyeOffIcon, XIcon } from '@lucide/vue'
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+  EyeOffIcon,
+  MessageSquareTextIcon,
+  Undo2Icon,
+  XIcon,
+} from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import SectionCard from '@/components/common/SectionCard.vue'
+import ReviewCommentDialog from '@/components/project/ReviewCommentDialog.vue'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -135,6 +179,7 @@ const props = defineProps<{
 
 const steps = computed(() => progressSteps(props.project, props.showPrivate))
 const disposed = computed(() => props.project.status === 'DISPOSED')
+const sentBack = computed(() => sentBackToDevelop(props.project))
 
 /** 보조 기술이 읽을 지금 단계. 진행 중인 단계가 없으면(운영 중 · 비공개) 마지막으로 마친 단계입니다. */
 const currentIndex = computed(() => {
@@ -170,6 +215,31 @@ function lineDone(index: number) {
 <template>
   <SectionCard title="진행 단계" class="@container">
     <div class="relative">
+      <!--
+        보완 요청: 넓으면 단계 줄 위쪽에 공개 심사(3번째 칸 가운데, 62.5%)에서 개발(1번째 칸 가운데, 12.5%)로
+        돌아가는 화살표를 그립니다. 좁은 세로 배치에서는 화살표가 설명 글과 버튼을 가로지르므로 공개 심사 칸에 글로 대신합니다.
+      -->
+      <div
+        v-if="sentBack"
+        data-testid="sent-back-arrow"
+        class="relative hidden h-9 text-danger @xl:block"
+        aria-hidden="true"
+      >
+        <span
+          class="absolute top-3 right-[37.5%] bottom-1.5 left-[12.5%] -mx-px rounded-t-lg border-x-2 border-t-2 border-dashed border-current"
+        />
+        <svg
+          viewBox="0 0 10 6"
+          class="absolute bottom-0 left-[12.5%] h-1.5 w-2.5 -translate-x-1/2 fill-current"
+        >
+          <path d="M0 0h10L5 6z" />
+        </svg>
+        <span
+          class="absolute top-3 left-[37.5%] -translate-x-1/2 -translate-y-1/2 bg-card px-1.5 text-caption font-medium"
+        >
+          보완 후 다시 요청
+        </span>
+      </div>
       <ol
         :class="
           cn(
@@ -245,6 +315,28 @@ function lineDone(index: number) {
             >
               {{ note }}
             </span>
+            <template v-if="sentBack && step.label === '공개 심사'">
+              <span
+                class="inline-flex items-center gap-1 text-caption font-medium text-danger @xl:hidden"
+                aria-hidden="true"
+              >
+                <Undo2Icon class="size-3" />개발로 돌아감
+              </span>
+              <span class="sr-only">보완 요청으로 개발 단계로 돌아갔습니다.</span>
+            </template>
+            <!-- 의견 전문은 칸을 길게 늘리므로 「확인」 버튼으로 창을 열어 보여 줍니다. -->
+            <ReviewCommentDialog
+              v-if="step.review"
+              :review="step.review"
+              :publish-request-id="step.review.publishRequestId"
+            >
+              <template #trigger>
+                <Button variant="outline" size="xs" class="mt-0.5 self-start @xl:self-center">
+                  확인<MessageSquareTextIcon aria-hidden="true" />
+                  <span class="sr-only">심사 의견</span>
+                </Button>
+              </template>
+            </ReviewCommentDialog>
           </div>
         </li>
       </ol>

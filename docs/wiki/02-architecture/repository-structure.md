@@ -14,6 +14,7 @@
 ├── gradlew, gradle/          #   Gradle wrapper (루트 하나) — 추가됨
 ├── common/
 │   ├── auth-token/           # 플랫폼 JWT 공통 모듈: 역할·클레임·검증·사용자 정보, 테스트용 토큰 발급기 — 추가됨
+│   ├── db/                   # 공통 DB 스키마 원본 schema.sql: 인증·배포·운영 관리 전체 DDL. Gradle 프로젝트가 아니라 파일만 둠 (ADR 0026) — 추가됨
 │   └── rules/                # 개발 규칙 묶음 공통 모듈: 규칙 파일 형식·검증, S3 묶음 읽기·발행, 검사 버전 (ADR 0025) — 추가됨
 ├── auth/                     # 인증 서버: SAML, JWT, Redis 세션 (포트 8082, Dockerfile 포함) — 추가됨
 ├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
@@ -43,10 +44,12 @@
 ├── samples/                  # 샘플 대시보드 3종 (요구사항의 프로젝트 검증)
 ├── tools/
 │   └── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
-└── docs/                     # 지식 저장소
+└── docs/                     # 지식 저장소 (스키마 변경 이력은 wiki/02-architecture/db-changes/)
 ```
 
 백엔드 모듈은 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew build`로 전체를, `./gradlew :deployment:bootRun`처럼 `:<모듈>:<태스크>`로 모듈 하나를 실행합니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
+
+DB 스키마 원본은 `common/db/schema.sql` 하나입니다. 세 백엔드가 같은 DB를 쓰므로 `common/`에 두고, 로컬 compose·각 모듈의 통합 테스트·운영 `db-init.sh`가 이 파일로 빈 DB를 만듭니다. 이미 있는 DB의 변경은 [DB 변경 이력](db-changes/README.md)의 버전 문서로 적용합니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 
 루트 `compose.yml`, `infra/k8s/local/`, `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
 사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).

@@ -34,8 +34,15 @@ data class NotificationPageResponse(
     val unreadCount: Long,
 )
 
-/** NOTI-04 응답입니다. 플랫폼 알림과 외부 채널마다 결과를 담습니다. */
+/** NOTI-04 응답입니다. 받는 사람과, 플랫폼 알림·외부 채널마다 결과를 담습니다. */
 data class TestNotificationResponse(
     val notificationId: Long?,
+    val recipient: TestRecipient,
     val channels: List<ChannelResult>,
+)
+
+/** 테스트 알림을 받은 회원입니다. 받는 사람을 고르지 않았으면 요청한 관리자 본인입니다. */
+data class TestRecipient(
+    val memberId: Long,
+    val name: String,
 )
