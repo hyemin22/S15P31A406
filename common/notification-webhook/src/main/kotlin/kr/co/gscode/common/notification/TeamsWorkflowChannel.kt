@@ -1,14 +1,11 @@
-package kr.co.gscode.management.notification.channel
-
-import org.springframework.stereotype.Component
+package kr.co.gscode.common.notification
 
 /**
  * Teams 워크플로(Power Automate) webhook으로 운영 채널에 Adaptive Card를 게시합니다.
  * 예전 Incoming Webhook(Office 365 커넥터)은 2026년 5월에 종료되어, "웹훅 요청을 받으면 채널에 게시" 템플릿으로 만든 URL을 씁니다.
  */
-@Component
 class TeamsWorkflowChannel(
-    private val properties: NotificationProperties,
+    private val properties: NotificationWebhookProperties,
 ) : ExternalNotificationChannel {
     override val name = "TEAMS"
 
@@ -37,7 +34,7 @@ class TeamsWorkflowChannel(
                 put("type", "AdaptiveCard")
                 put("version", CARD_VERSION)
                 put("body", body)
-                if (link != null) put("actions", listOf(mapOf("type" to "Action.OpenUrl", "title" to "운영 관리에서 열기", "url" to link)))
+                if (link != null) put("actions", listOf(mapOf("type" to "Action.OpenUrl", "title" to properties.linkLabel, "url" to link)))
             }
         return mapOf(
             "type" to "message",

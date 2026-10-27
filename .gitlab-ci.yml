@@ -73,7 +73,7 @@ auth:
 deployment-backend:
   extends: .gradle
   script:
-    - ./gradlew :rules:build :deployment:build
+    - ./gradlew :rules:build :notification-webhook:build :deployment:build
   rules:
     - changes:
         paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*]

@@ -1,6 +1,6 @@
 package kr.co.gscode.management.notification.dto
 
-import kr.co.gscode.management.notification.channel.ChannelResult
+import kr.co.gscode.common.notification.ChannelResult
 import kr.co.gscode.management.notification.domain.Notification
 import java.time.OffsetDateTime
 

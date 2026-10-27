@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-// 운영 관리·인증 서버 비밀값은 SSM에 등록한 뒤 secrets.<앱>.<키>로 하나씩 켭니다(S15P31A406-271).
+// 운영 관리·인증 서버·배포 플랫폼 비밀값은 SSM에 등록한 뒤 secrets.<앱>.<키>로 하나씩 켭니다(S15P31A406-271, S15P31A406-275).
 const chart = fileURLToPath(new URL('../', import.meta.url))
 const helm = process.env.HELM_BINARY || 'helm'
 const helmArgs = (...options) => ['template', 'verification', chart, '--namespace', 'gscode',
@@ -36,8 +36,22 @@ const opsKeys = {
   teamsWebhookUrl: ['TEAMS_WEBHOOK_URL', 'ops/teams-webhook-url'],
   outlookWebhookUrl: ['OUTLOOK_WEBHOOK_URL', 'ops/outlook-webhook-url'],
 }
+// 배포 플랫폼은 공개 심사 결과를 운영 관리와 같은 Teams·Outlook 웹훅으로 보냅니다(같은 SSM 경로).
+const deploymentKeys = {
+  teamsWebhookUrl: ['TEAMS_WEBHOOK_URL', 'ops/teams-webhook-url'],
+  outlookWebhookUrl: ['OUTLOOK_WEBHOOK_URL', 'ops/outlook-webhook-url'],
+}
+// deployment-env에 늘 있는 값입니다.
+const deploymentBase = [
+  ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
+  ['JENKINS_BASE_URL', '/gscode/prod/deployment/jenkins-base-url'],
+  ['JENKINS_API_TOKEN', '/gscode/prod/deployment/jenkins-api-token'],
+  ['JENKINS_WEBHOOK_TOKEN', '/gscode/prod/deployment/jenkins-webhook-token'],
+  ['ARGOCD_TOKEN', '/gscode/prod/deployment/argocd-token'],
+]
 // 운영 기본값은 모두 켜져 있으므로(2026-10-27), 키를 하나씩 켜는 동작은 모두 끈 상태에서 시작해 검사합니다.
-const allOff = [...Object.keys(authKeys).map((key) => 'auth.' + key), ...Object.keys(opsKeys).map((key) => 'ops.' + key)]
+const allOff = [...Object.keys(authKeys).map((key) => 'auth.' + key), ...Object.keys(opsKeys).map((key) => 'ops.' + key),
+  ...Object.keys(deploymentKeys).map((key) => 'deployment.' + key)]
   .flatMap((key) => ['--set', 'secrets.' + key + '=false'])
 const renderFromOff = (...options) => render(...allOff, ...options)
 
@@ -51,6 +65,7 @@ test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없
     ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
     ['AUTH_SAML_ENTITY_ID', '/gscode/prod/auth/saml-entity-id'],
   ])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), deploymentBase)
 })
 
 test('운영 관리 비밀값을 하나 켜면 그 키만 담은 ops-env를 만들고 운영 관리만 envFrom으로 읽는다', () => {
@@ -81,13 +96,31 @@ test('인증 서버 서비스 토큰을 켜면 auth-env에 더하고, 운영 관
     [['HEALTH_CHECK_TOKEN', '/gscode/prod/service-tokens/health-check']])
 })
 
+test('배포 플랫폼 웹훅을 켜면 deployment-env에 더하고, 운영 관리와 같은 SSM 경로를 읽는다', () => {
+  const yaml = renderFromOff(...on('deployment.teamsWebhookUrl', 'deployment.outlookWebhookUrl'))
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), [
+    ...deploymentBase,
+    ['TEAMS_WEBHOOK_URL', '/gscode/prod/ops/teams-webhook-url'],
+    ['OUTLOOK_WEBHOOK_URL', '/gscode/prod/ops/outlook-webhook-url'],
+  ])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
+  assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
+})
+
+test('배포 플랫폼 웹훅은 하나만 켤 수도 있다', () => {
+  const yaml = renderFromOff(...on('deployment.outlookWebhookUrl'))
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
+    [...deploymentBase, ['OUTLOOK_WEBHOOK_URL', '/gscode/prod/ops/outlook-webhook-url']])
+})
+
 test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
   const yaml = renderFromOff(...on('auth.healthCheckToken'))
   assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
 })
 
-test('운영 기본값은 인증 서버 토큰 2개와 운영 관리 비밀값 10개를 모두 읽는다', () => {
+test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10개, 배포 플랫폼 웹훅 2개를 모두 읽는다', () => {
   const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
     ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
@@ -99,8 +132,11 @@ test('운영 기본값은 인증 서버 토큰 2개와 운영 관리 비밀값 1
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), ['ops-env'])
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
+    [...deploymentBase, ...Object.values(deploymentKeys).map(([env, path]) => [env, '/gscode/prod/' + path])])
 })
 
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {
   assert.throws(() => render(...on('ops.slackWebhookUrl')), /secrets\.ops\.slackWebhookUrl는 없는 비밀값입니다/)
+  assert.throws(() => render(...on('deployment.slackWebhookUrl')), /secrets\.deployment\.slackWebhookUrl는 없는 비밀값입니다/)
 })

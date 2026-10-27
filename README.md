@@ -52,12 +52,13 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 .
 ├── AGENTS.md                 # AI 코딩 에이전트(Codex, Claude Code 등) 작업 규칙
 ├── README.md
-├── settings.gradle.kts       # 백엔드 Gradle 멀티 프로젝트 (auth, deployment, ops, auth-token)
+├── settings.gradle.kts       # 백엔드 Gradle 멀티 프로젝트 (auth, deployment, ops, auth-token, rules, notification-webhook)
 ├── build.gradle.kts          # 백엔드 공통 빌드 설정 (플러그인 버전, JDK 21, Kotlin, ktlint)
 ├── gradlew, gradle/          # Gradle wrapper
 ├── auth/                     # 인증 서버: SAML SSO, 플랫폼 JWT 발급, Redis 로그인 세션 (Spring Boot/Kotlin)
 ├── common/
-│   └── auth-token/           # 백엔드 공통 모듈: 플랫폼 JWT 역할·클레임·검증
+│   ├── auth-token/           # 백엔드 공통 모듈: 플랫폼 JWT 역할·클레임·검증
+│   └── notification-webhook/ # 백엔드 공통 모듈: Teams·Outlook 웹훅 알림 발송
 ├── deployment/               # 배포 플랫폼: frontend(배포 포털, Vue 3) · backend(플랫폼 API, Spring Boot/Kotlin)
 ├── ops/                      # 운영 관리: frontend(Vue 3) · backend(Spring Boot/Kotlin)
 ├── development-guardrail/    # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, 로컬 검사
@@ -74,7 +75,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 
 ## 빌드와 실행
 
-백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`)는 저장소 루트의 Gradle 멀티 프로젝트입니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)). 명령은 저장소 루트에서 실행합니다.
+백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`, `common/rules`, `common/notification-webhook`)는 저장소 루트의 Gradle 멀티 프로젝트입니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)). 명령은 저장소 루트에서 실행합니다.
 
 ```sh
 ./gradlew build                  # 백엔드 전체: 컴파일 + ktlint + 테스트 (Testcontainers라 Docker 필요)

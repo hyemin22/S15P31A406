@@ -51,7 +51,7 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 
 ## 알림 확인 (로컬)
 
-알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)를 로컬에서 확인하는 방법입니다.
+알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)를 로컬에서 확인하는 방법입니다. Teams·Outlook 발송 코드는 배포 플랫폼과 함께 쓰는 공통 모듈 [`common/notification-webhook`](../../common/notification-webhook/README.md)에 있습니다.
 
 1. 앱을 한 번 실행해 DB 컨테이너(테이블 포함)를 만든 뒤, [`db/local-seed.sql`](db/local-seed.sql)을 DataGrip 등에서 실행합니다. 빈 DB면 관리자가 `member_id` 1입니다.
 2. Teams까지 확인하려면 Teams 채널의 **워크플로 → "웹훅 요청을 받으면 채널에 게시"**로 webhook URL을 만들고, IntelliJ 실행 설정의 환경 변수에 `TEAMS_WEBHOOK_URL`로 넣습니다.

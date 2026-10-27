@@ -1,6 +1,5 @@
-package kr.co.gscode.management.notification.channel
+package kr.co.gscode.common.notification
 
-import org.springframework.stereotype.Component
 import org.springframework.web.util.HtmlUtils
 
 /**
@@ -8,9 +7,8 @@ import org.springframework.web.util.HtmlUtils
  * "메일 보내기(V2)"로 이어지고, 받는 사람·제목·본문 칸에 요청의 `to`·`subject`·`body`를 식(`triggerBody()?['to']` 등)으로 넣습니다.
  * 메일은 흐름의 Outlook 연결 계정이 보냅니다. 알림 한 건을 메일 한 통으로 보내고, 받는 사람은 모두 To에 넣습니다.
  */
-@Component
 class OutlookWorkflowChannel(
-    private val properties: NotificationProperties,
+    private val properties: NotificationWebhookProperties,
 ) : ExternalNotificationChannel {
     override val name = "OUTLOOK"
 
@@ -33,6 +31,6 @@ class OutlookWorkflowChannel(
     private fun body(message: ExternalMessage): String {
         val content = "<p>${HtmlUtils.htmlEscape(message.content).replace("\n", "<br>")}</p>"
         val link = properties.absoluteLink(message.url) ?: return content
-        return "$content<p><a href=\"${HtmlUtils.htmlEscape(link)}\">운영 관리에서 열기</a></p>"
+        return "$content<p><a href=\"${HtmlUtils.htmlEscape(link)}\">${HtmlUtils.htmlEscape(properties.linkLabel)}</a></p>"
     }
 }

@@ -1,0 +1,113 @@
+package kr.co.gscode.common.notification
+
+import org.junit.jupiter.api.Test
+import org.springframework.core.task.SyncTaskExecutor
+import org.springframework.core.task.TaskExecutor
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+// 비동기 실행기는 같은 스레드에서 도는 실행기로, 채널은 기록용 가짜 채널로 바꿔 발송·재시도·건너뛰기를 확인합니다.
+// 커밋 뒤에만 보내는지는 쓰는 앱의 통합 테스트(운영 관리 NotificationTests, 배포 플랫폼 ReviewResultWebhookTest)가 확인합니다.
+class ExternalNotificationDispatcherTest {
+    private val properties =
+        NotificationWebhookProperties(retry = NotificationWebhookProperties.Retry(maxRetries = 3, delay = Duration.ofMillis(1)))
+    private val message = ExternalMessage("「매출 대시보드」 공개 승인", "공개 심사가 승인되었습니다.", "/apps/3", listOf("홍길동"), listOf("hong@example.com"))
+
+    @Test
+    fun `켜져 있는 채널마다 한 번씩 보낸다`() {
+        val teams = RecordingChannel("TEAMS")
+        val outlook = RecordingChannel("OUTLOOK")
+
+        dispatcher(teams, outlook).onNotificationSent(NotificationSentEvent(message))
+
+        assertEquals(listOf(message), teams.sent)
+        assertEquals(listOf(message), outlook.sent)
+    }
+
+    @Test
+    fun `두 번 실패하면 재시도해서 세 번째에 보낸다`() {
+        val channel = RecordingChannel("TEAMS", failTimes = 2)
+
+        dispatcher(channel).onNotificationSent(NotificationSentEvent(message))
+
+        assertEquals(3, channel.attempts)
+        assertEquals(listOf(message), channel.sent)
+    }
+
+    @Test
+    fun `재시도를 다 해도 실패하면 로그만 남기고 다른 채널은 보낸다`() {
+        val broken = RecordingChannel("TEAMS", failTimes = Int.MAX_VALUE)
+        val outlook = RecordingChannel("OUTLOOK")
+
+        dispatcher(broken, outlook).onNotificationSent(NotificationSentEvent(message))
+
+        assertEquals(1 + 3, broken.attempts)
+        assertTrue(broken.sent.isEmpty())
+        assertEquals(listOf(message), outlook.sent)
+    }
+
+    @Test
+    fun `webhook URL이 비어 있는 채널은 건너뛰고 켜진 채널이 없으면 실행기에 맡기지 않는다`() {
+        val executor = CountingExecutor()
+        val dispatcher =
+            ExternalNotificationDispatcher(
+                listOf(TeamsWorkflowChannel(properties), OutlookWorkflowChannel(properties)),
+                executor,
+                properties,
+            )
+
+        dispatcher.onNotificationSent(NotificationSentEvent(message))
+
+        assertEquals(0, executor.count)
+    }
+
+    @Test
+    fun `한 번 보내기는 채널마다 결과를 돌려주고 꺼진 채널은 DISABLED다`() {
+        val teams = RecordingChannel("TEAMS", failTimes = Int.MAX_VALUE)
+        val outlook = RecordingChannel("OUTLOOK", enabled = false)
+        val fake = RecordingChannel("FAKE")
+
+        val results = dispatcher(teams, outlook, fake).sendOnce(message)
+
+        assertEquals(
+            listOf(
+                ChannelResult("TEAMS", ChannelStatus.FAILED, "IllegalStateException"),
+                ChannelResult("OUTLOOK", ChannelStatus.DISABLED, null),
+                ChannelResult("FAKE", ChannelStatus.SENT, null),
+            ),
+            results,
+        )
+        assertEquals(1, teams.attempts)
+        assertEquals(listOf(ChannelResult("FAKE", ChannelStatus.SENT, null)), dispatcher(teams, outlook, fake).sendOnce(message, "FAKE"))
+    }
+
+    private fun dispatcher(vararg channels: ExternalNotificationChannel) =
+        ExternalNotificationDispatcher(channels.toList(), SyncTaskExecutor(), properties)
+
+    /** 받은 알림을 기록합니다. [failTimes]만큼 먼저 실패합니다. */
+    private class RecordingChannel(
+        override val name: String,
+        private val failTimes: Int = 0,
+        override val enabled: Boolean = true,
+    ) : ExternalNotificationChannel {
+        val sent = CopyOnWriteArrayList<ExternalMessage>()
+        var attempts = 0
+
+        override fun send(message: ExternalMessage) {
+            attempts++
+            check(attempts > failTimes) { "가짜 채널 실패" }
+            sent += message
+        }
+    }
+
+    private class CountingExecutor : TaskExecutor {
+        var count = 0
+
+        override fun execute(task: Runnable) {
+            count++
+            task.run()
+        }
+    }
+}

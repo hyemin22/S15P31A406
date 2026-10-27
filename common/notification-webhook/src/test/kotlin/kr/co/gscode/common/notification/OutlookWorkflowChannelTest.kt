@@ -1,9 +1,6 @@
-package kr.co.gscode.management.notification
+package kr.co.gscode.common.notification
 
 import com.sun.net.httpserver.HttpServer
-import kr.co.gscode.management.notification.channel.ExternalMessage
-import kr.co.gscode.management.notification.channel.NotificationProperties
-import kr.co.gscode.management.notification.channel.OutlookWorkflowChannel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -75,7 +72,7 @@ class OutlookWorkflowChannelTest {
 
     @Test
     fun `webhook URL이 비어 있으면 꺼진 채널이다`() {
-        assertFalse(OutlookWorkflowChannel(NotificationProperties()).enabled)
+        assertFalse(OutlookWorkflowChannel(NotificationWebhookProperties()).enabled)
     }
 
     private fun received(): JsonNode = JsonMapper.builder().build().readTree(receivedBody)
@@ -83,7 +80,11 @@ class OutlookWorkflowChannelTest {
     private fun channel(): OutlookWorkflowChannel {
         val url = "http://localhost:${server.address.port}/workflows?api-version=1&sig=abc"
         return OutlookWorkflowChannel(
-            NotificationProperties(outlook = NotificationProperties.Outlook(url), webBaseUrl = "http://ops.example.com/"),
+            NotificationWebhookProperties(
+                outlook = NotificationWebhookProperties.Outlook(url),
+                webBaseUrl = "http://ops.example.com/",
+                linkLabel = "운영 관리에서 열기",
+            ),
         )
     }
 }
