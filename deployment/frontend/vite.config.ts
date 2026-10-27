@@ -41,7 +41,7 @@ function errorPagePreview(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
-  const env = loadEnv(mode, process.cwd(), 'LOCAL_TLS_')
+  const env = loadEnv(mode, process.cwd(), ['LOCAL_TLS_', 'OPS_'])
   const authHttps = command === 'serve' && mode === 'https'
   return {
     // 실행 중인 개발 서버의 의존성 캐시를 빌드·테스트 작업이 덮어쓰지 않게 분리합니다.
@@ -77,6 +77,9 @@ export default defineConfig(({ mode, command }) => {
           }
         : undefined,
       proxy: {
+        // 내 알림은 운영 관리 백엔드가 가집니다. 운영은 Gateway가 같은 경로를 ops-backend로 넘깁니다(S15P31A406-266).
+        // 더 긴 경로를 먼저 둡니다. OPS_API_TARGET은 .env 또는 OS 환경 변수로 바꿀 수 있습니다.
+        '/api/v1/notifications': env.OPS_API_TARGET || 'http://localhost:8081',
         // 개발 서버의 /api 요청은 로컬 백엔드로 넘깁니다.
         '/api': 'http://localhost:8080',
       },

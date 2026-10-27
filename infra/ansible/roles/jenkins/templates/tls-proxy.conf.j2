@@ -1,0 +1,39 @@
+# {{ ansible_managed }}
+# Jenkins 앞에서 HTTPS를 맡습니다. 인증서는 certbot 역할이 받은 Let's Encrypt 인증서입니다.
+# Jenkins가 만드는 주소(리다이렉트, 대기열 Location 헤더)가 https://{{ tls_domain }}:{{ jenkins_port }}로 나오도록 원래 주소를 넘깁니다.
+worker_processes 1;
+
+events {
+  worker_connections 512;
+}
+
+http {
+  access_log off;
+  server_tokens off;
+
+  server {
+    listen {{ jenkins_port }} ssl;
+
+    ssl_certificate /etc/letsencrypt/live/{{ tls_domain }}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{{ tls_domain }}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:1m;
+
+    # 빌드 산출물·플러그인 업로드를 막지 않습니다.
+    client_max_body_size 200m;
+
+    location / {
+      proxy_pass http://jenkins:8080;
+      proxy_set_header Host $host:$server_port;
+      proxy_set_header X-Forwarded-Host $host;
+      proxy_set_header X-Forwarded-Port $server_port;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Real-IP $remote_addr;
+      # 콘솔 로그를 흘려 보내고, 긴 요청을 끊지 않습니다.
+      proxy_buffering off;
+      proxy_request_buffering off;
+      proxy_read_timeout 300s;
+    }
+  }
+}

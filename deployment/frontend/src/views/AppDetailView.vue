@@ -13,6 +13,7 @@ import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
+import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
@@ -215,6 +216,9 @@ onMounted(load)
       :publish-request-id="pendingRequest?.publishRequestId ?? null"
       @changed="load"
     />
+
+    <!-- 확인용 주소와 승인자 의견은 「내 앱 관리」 · 「관리 정보」처럼 담당 현업자와 관리자에게만 보여 줍니다. -->
+    <AppProgressDiagram :project="project" :show-private="isOwner || isAdmin" />
 
     <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <SectionCard title="소개">

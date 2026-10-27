@@ -13,14 +13,15 @@ import ProjectRepositoryView from '@/views/ProjectRepositoryView.vue'
 import ProjectTransferView from '@/views/ProjectTransferView.vue'
 import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
-import UserManagementView from '@/views/UserManagementView.vue'
 import AccessDeniedView from '@/views/AccessDeniedView.vue'
 import AiConnectionsView from '@/views/AiConnectionsView.vue'
 import OAuthConsentView from '@/views/OAuthConsentView.vue'
 import ErrorView from '@/views/ErrorView.vue'
+import NotificationView from '@/views/NotificationView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
 import { trackPageTitle } from './title'
+import { moveToOps } from './movedToOps'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -51,6 +52,16 @@ const router = createRouter({
       name: 'oauth-consent',
       component: OAuthConsentView,
       meta: { requiresAuth: true, title: 'AI 도구 연결 동의' },
+    },
+    // 사용자 · 역할은 운영 관리로 옮겼습니다(S15P31A406-267). 예전 주소는 운영 관리의 같은 화면으로 보내고,
+    // 운영 관리 주소(VITE_OPS_URL)가 없으면 없는 화면(404)을 보여 줍니다.
+    {
+      path: '/admin/users',
+      name: 'user-management-moved',
+      component: ErrorView,
+      props: { status: 404 },
+      meta: { requiresAuth: true, errorPage: true },
+      beforeEnter: () => moveToOps('/users'),
     },
     {
       path: '/forbidden',
@@ -96,12 +107,6 @@ const router = createRouter({
           name: 'admin-apps',
           component: AdminAppsView,
           meta: { adminOnly: true, title: '앱 관리' },
-        },
-        {
-          path: 'admin/users',
-          name: 'user-management',
-          component: UserManagementView,
-          meta: { adminOnly: true, title: '사용자 · 역할' },
         },
         // APV-01 배포 승인
         {
@@ -163,6 +168,13 @@ const router = createRouter({
           name: 'data-source-admin',
           component: DataSourceAdminView,
           meta: { adminOnly: true, title: '데이터 소스' },
+        },
+        // 내 알림(NOTI-01~03). 헤더의 알림 버튼으로 들어옵니다. 알림은 운영 관리 백엔드가 가집니다.
+        {
+          path: 'notifications',
+          name: 'notifications',
+          component: NotificationView,
+          meta: { title: '알림' },
         },
       ],
     },

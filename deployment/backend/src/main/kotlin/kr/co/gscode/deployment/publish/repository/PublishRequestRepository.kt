@@ -33,6 +33,12 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         status: PublishRequestStatus,
     ): PublishRequest?
 
+    /** 앱의 [statuses]인 요청 중 가장 최근 것입니다. 프로젝트 상세(PROJ-02)가 마지막 심사 결과를 찾을 때 씁니다. */
+    fun findFirstByAppIdAndStatusInOrderByIdDesc(
+        appId: Long,
+        statuses: Collection<PublishRequestStatus>,
+    ): PublishRequest?
+
     /** 앱의 가장 최근 공개 배포 요청입니다. 대시보드(PROJ-08)가 앱의 진행 단계를 정할 때 씁니다. */
     fun findFirstByAppIdOrderByIdDesc(appId: Long): PublishRequest?
 

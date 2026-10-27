@@ -1,4 +1,4 @@
-# 저장소의 Jenkins 설정(infra/jenkins)을 서버에 복사하고 Docker Compose로 띄웁니다.
+# 저장소의 Jenkins 설정(infra/jenkins)을 서버에 복사하고 Docker Compose로 띄웁니다. 앞에 HTTPS를 맡는 Nginx(tls-proxy)를 둡니다.
 # 설정 파일이 바뀌면 이미지를 다시 빌드하고 컨테이너를 새로 만듭니다. 빌드 기록은 jenkins_home 볼륨에 남습니다.
 - name: 필수 값 확인
   ansible.builtin.assert:
@@ -17,6 +17,13 @@
     - jenkins_ecr_push_access_key_id
     - jenkins_ecr_push_secret_access_key
     - jenkins_allowed_cidrs
+
+# Jenkins는 이 주소로 링크·리다이렉트를 만듭니다. 인증서 도메인·포트와 다르면 배포 플랫폼이 받는 주소가 어긋납니다.
+- name: Jenkins 주소 확인
+  ansible.builtin.assert:
+    that: jenkins_url.rstrip('/') == 'https://' ~ tls_domain ~ ':' ~ jenkins_port
+    fail_msg: "jenkins_url은 https://{{ tls_domain }}:{{ jenkins_port }}/ 이어야 합니다. 현재: {{ jenkins_url }}"
+    quiet: true
 
 - name: 허용 주소 형식 확인
   ansible.builtin.assert:
@@ -94,15 +101,37 @@
     mode: "0600"
   diff: false
 
+- name: HTTPS 프록시 설정(SSAFY EC2 전용 Compose 덧붙임)
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ jenkins_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop:
+    - compose.override.yaml
+    - tls-proxy.conf
+  register: jenkins_proxy_files
+
 - name: Jenkins 실행
   community.docker.docker_compose_v2:
     project_src: "{{ jenkins_dir }}"
     build: "{{ 'always' if jenkins_files is changed else 'policy' }}"
     state: present
 
+# Nginx 설정은 마운트로 읽으므로 Compose는 바뀐 것을 모릅니다. Jenkins는 다시 시작하지 않습니다.
+- name: 설정이 바뀌면 HTTPS 프록시 다시 시작
+  community.docker.docker_compose_v2:
+    project_src: "{{ jenkins_dir }}"
+    state: restarted
+    services: tls-proxy
+  when: jenkins_proxy_files is changed
+
 - name: Jenkins가 뜰 때까지 대기
   ansible.builtin.uri:
-    url: "http://127.0.0.1:{{ jenkins_port }}/login"
+    # 서버 안에서 127.0.0.1로 부르므로 이름 검사는 끄고, 인증서는 마지막 단계에서 도메인으로 따로 확인합니다.
+    validate_certs: false
+    url: "https://127.0.0.1:{{ jenkins_port }}/login"
     status_code: 200
   register: jenkins_login
   until: jenkins_login.status == 200
@@ -112,11 +141,20 @@
 # JCasC 설정을 못 읽으면 Jenkins가 보안 설정 없이 뜹니다. 익명 요청이 막혔는지 확인합니다.
 - name: 익명 접근이 막혔는지 확인
   ansible.builtin.uri:
-    url: "http://127.0.0.1:{{ jenkins_port }}/api/json"
+    validate_certs: false
+    url: "https://127.0.0.1:{{ jenkins_port }}/api/json"
     status_code: 403
 
 - name: Jenkins 포트 접근 제한이 들어갔는지 확인
   ansible.builtin.command: >-
     iptables -C DOCKER-USER -i {{ jenkins_public_interface }} -p tcp -m conntrack
     --ctorigdstport {{ jenkins_port }} --ctdir ORIGINAL -j GSCODE-JENKINS
+  changed_when: false
+
+- name: HTTPS 인증서 확인
+  ansible.builtin.command: >-
+    openssl s_client -connect 127.0.0.1:{{ jenkins_port }} -servername {{ tls_domain }}
+    -verify_hostname {{ tls_domain }} -verify_return_error -brief
+  args:
+    stdin: ""
   changed_when: false

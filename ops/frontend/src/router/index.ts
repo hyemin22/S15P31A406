@@ -4,8 +4,10 @@ import ServiceListView from '@/views/ServiceListView.vue'
 import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import InactiveServiceView from '@/views/InactiveServiceView.vue'
 import NotificationView from '@/views/NotificationView.vue'
+import ForbiddenView from '@/views/ForbiddenView.vue'
 import RuleManagementView from '@/views/RuleManagementView.vue'
-import { checkLogin } from '@/auth/guard'
+import UserManagementView from '@/views/UserManagementView.vue'
+import { checkAccess, FORBIDDEN_ROUTE } from '@/auth/guard'
 import { getSession } from '@/auth/session'
 import { trackPageTitle } from './title'
 
@@ -46,6 +48,13 @@ const router = createRouter({
           component: NotificationView,
           meta: { title: '알림' },
         },
+        // USER-02·03 사용자 · 역할(배포 포털에서 옮김, S15P31A406-267). API는 인증 서버에 있습니다.
+        {
+          path: 'users',
+          name: 'user-management',
+          component: UserManagementView,
+          meta: { title: '사용자 · 역할' },
+        },
         // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
         {
           path: 'rules',
@@ -55,9 +64,16 @@ const router = createRouter({
         },
       ],
     },
+    // 관리자가 아닌 회원의 안내 화면. 운영 관리 레이아웃 밖에 두어 메뉴·데이터를 부르지 않습니다.
+    {
+      path: '/forbidden',
+      name: FORBIDDEN_ROUTE,
+      component: ForbiddenView,
+      meta: { title: '권한 없음' },
+    },
   ],
 })
 
-router.beforeEach(() => checkLogin(getSession()))
+router.beforeEach((to) => checkAccess(getSession(), to))
 trackPageTitle(router)
 export default router

@@ -1,0 +1,8 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# certbot pre-hook: Let's Encrypt가 도메인 소유를 확인하는 동안만 {{ certbot_http_port }} 포트를 엽니다.
+# certbot은 호스트에서 직접 포트를 열므로(Docker가 아님) ufw 규칙을 따릅니다.
+set -eu
+if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+  ufw allow {{ certbot_http_port }}/tcp comment 'certbot HTTP-01'
+fi
