@@ -17,6 +17,7 @@ import AccessDeniedView from '@/views/AccessDeniedView.vue'
 import AiConnectionsView from '@/views/AiConnectionsView.vue'
 import OAuthConsentView from '@/views/OAuthConsentView.vue'
 import ErrorView from '@/views/ErrorView.vue'
+import NotificationView from '@/views/NotificationView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
 import { trackPageTitle } from './title'
@@ -167,6 +168,13 @@ const router = createRouter({
           name: 'data-source-admin',
           component: DataSourceAdminView,
           meta: { adminOnly: true, title: '데이터 소스' },
+        },
+        // 내 알림(NOTI-01~03). 헤더의 알림 버튼으로 들어옵니다. 알림은 운영 관리 백엔드가 가집니다.
+        {
+          path: 'notifications',
+          name: 'notifications',
+          component: NotificationView,
+          meta: { title: '알림' },
         },
       ],
     },
