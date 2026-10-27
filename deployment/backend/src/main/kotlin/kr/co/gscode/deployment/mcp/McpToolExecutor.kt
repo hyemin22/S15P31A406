@@ -93,18 +93,21 @@ class McpToolExecutor(
             val originalCode = error?.path("code")?.asString("")?.ifBlank { null }
             val code = if (status == 501 || originalCode == "ERR-COMMON-04") "ERR-MCP-02" else originalCode ?: "ERR-COMMON-05"
             val message = error?.path("message")?.asString("")?.ifBlank { null } ?: "요청을 처리하지 못했습니다(HTTP $status)."
+            // 첫 규칙 묶음을 발행하기 전이면 다시 불러도 같으므로 관리자 문의로 안내합니다.
+            val notPublished = code == "ERR-RULE-06"
             val hint =
-                when (status) {
-                    401 -> "AI 도구 연결을 다시 로그인한 뒤 요청하세요."
-                    403 -> "현재 사용자의 권한과 프로젝트 담당자를 확인하세요. 포털에서도 같은 권한이 필요합니다."
-                    400 -> "입력값과 도구 스키마를 확인해 잘못된 값을 수정하세요."
+                when {
+                    notPublished -> "관리자가 첫 개발 규칙 묶음을 발행하기 전입니다. 다시 부르지 말고 사용자에게 관리자에게 문의하라고 안내하세요."
+                    status == 401 -> "AI 도구 연결을 다시 로그인한 뒤 요청하세요."
+                    status == 403 -> "현재 사용자의 권한과 프로젝트 담당자를 확인하세요. 포털에서도 같은 권한이 필요합니다."
+                    status == 400 -> "입력값과 도구 스키마를 확인해 잘못된 값을 수정하세요."
                     else -> failureHint(tool)
                 }
             return responses.error(
                 code,
                 message,
                 hint,
-                tool.annotation.readOnly && status >= 500 && code != "ERR-MCP-02",
+                tool.annotation.readOnly && status >= 500 && code != "ERR-MCP-02" && !notPublished,
                 portalUrl(arguments),
                 fields = error?.path("fields"),
             )

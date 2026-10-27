@@ -52,12 +52,13 @@ class RuleService(
         return bundle(version).rules.firstOrNull { it.ruleId == ruleId } ?: throw BusinessException(ErrorCode.RULE_NOT_FOUND)
     }
 
+    /** 지금 적용 중인 묶음 버전입니다. 첫 묶음을 발행하기 전(current.json 없음)은 저장소 장애가 아니라 ERR-RULE-06입니다. */
     @Synchronized
     fun currentVersion(): String =
         storageCall {
             val now = clock.millis()
             current?.takeIf { now - refreshedAt < properties.refreshInterval.toMillis() }?.let { return@storageCall it }
-            val version = reader.currentVersion()
+            val version = reader.currentVersion() ?: throw BusinessException(ErrorCode.RULES_NOT_PUBLISHED)
             bundle(version, active = true)
             current = version
             refreshedAt = now
@@ -66,7 +67,7 @@ class RuleService(
 
     /**
      * 배포 요청 때 현재 묶음 버전을 고정해 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 전달합니다.
-     * 저장소 장애 때 임의 버전으로 진행하지 않습니다.
+     * 저장소 장애 때 임의 버전으로 진행하지 않고, 규칙 묶음이 아직 없으면 ERR-RULE-06으로 요청을 받지 않습니다.
      */
     @Synchronized
     fun currentPolicy(): CurrentPolicy {
@@ -93,7 +94,7 @@ class RuleService(
         } catch (e: BusinessException) {
             throw e
         } catch (e: Exception) {
-            log.warn("개발 규칙 묶음을 읽지 못했습니다. exception={}", e.javaClass.simpleName)
+            log.warn("개발 규칙 묶음을 읽지 못했습니다. exception={} message={}", e.javaClass.simpleName, e.message)
             throw BusinessException(ErrorCode.RULE_STORE_UNAVAILABLE)
         }
 
