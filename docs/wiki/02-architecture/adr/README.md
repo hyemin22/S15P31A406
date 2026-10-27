@@ -43,3 +43,4 @@
 | [0027](0027-windows-start-launcher.md) | Windows 시작 도우미로 포털에서 선택한 AI 도구를 열고 기획·저장소 다운로드를 잇는다 | 💬 제안 |
 | [0028](0028-portal-app-viewer.md) | 포털의 헤더·사이드바를 유지하며 별도 출처의 배포 앱을 본문에 표시한다 | 💬 제안 |
 | [0029](0029-thumbnail-capture-token-playwright.md) | 앱 썸네일 자동 촬영은 배포 플랫폼이 발급한 단기 촬영 토큰과 Jenkins의 Playwright 일회용 컨테이너로 한다 | 💬 제안 |
+| [0030](0030-fluent-bit-log-collector.md) | 운영 EKS의 컨테이너 로그는 노드마다 도는 Fluent Bit가 모아 SSAFY EC2의 Loki로 보내고, 환경은 이미지 digest로 고른다 | 💬 제안 |

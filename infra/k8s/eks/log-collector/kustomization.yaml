@@ -1,0 +1,8 @@
+# 운영 EKS 로그 수집기(ADR 0030)의 Namespace와 비밀값입니다. Fluent Bit 차트(같은 폴더의 values.yaml)와 함께
+# Argo CD Application(gscode-log-collector, eks/bootstrap.sh가 등록)이 반영합니다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - externalsecret.yaml
