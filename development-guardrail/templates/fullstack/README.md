@@ -44,3 +44,9 @@ cd backend && ./gradlew build && cd ..
 - 지표의 공통 태그(`management.metrics.tags`)는 pod 이름(`pod`) 하나만 둡니다. 지우거나 다른 공통 태그를 더하지 않습니다.
 - 화면에서 백엔드를 부를 때는 상대 경로 `/api`만 씁니다. API 주소를 코드에 적지 않습니다.
 - 비밀번호, API 키, 서버용 토큰은 화면 코드와 `VITE_` 환경 변수에 넣지 않습니다. 키가 필요한 외부 API는 백엔드가 환경 변수로 키를 받아 호출합니다. 값은 포털 「환경 변수·비밀정보」에 등록합니다.
+
+## 로그
+
+- 배포된 백엔드는 표준 출력에 Spring Boot logstash 형식의 JSON 한 줄 로그를 남깁니다. 배포 설정이 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 주입하므로, `application.yaml`에 이 값을 넣지 않습니다. 로컬에서는 사람이 읽는 로그 형식을 유지합니다.
+- 로그는 로거로만 남기고 파일을 만들거나 `println`·`printStackTrace()`를 사용하지 않습니다. 메시지에 토큰·비밀번호·연결 문자열과 개인정보를 넣지 않습니다.
+- 프론트엔드 오류 수집을 구현할 때는 `/api/client-errors`로 백엔드에 전달해 `source=FE`로 기록합니다. 자세한 입력 제한·전송량 제한과 로그 형식은 가드레일 규칙 G-11·G-12를 따릅니다.

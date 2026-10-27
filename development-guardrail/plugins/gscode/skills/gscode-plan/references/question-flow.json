@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "note": "gscode-plan 대화형 기획의 기본 질문 순서와 문구. Agent는 질문 제목·설명·선택지(라벨, 설명, 개수, 순서)를 이 파일 그대로 쓴다. 선택지를 새로 만들거나 빼거나 합치지 않는다. 요청 주제가 영업 실적이 아닐 때만 라벨 문구를 그 업무에 맞게 바꿀 수 있고, 개수·순서·value는 유지한다. value는 PLAN 초안과 development-guardrail/tests/gscode-plan/contracts/planning-ui.md 필드에 기록하는 값이며 사용자에게 보여주지 않는다. when이 맞지 않거나 field가 이미 기록된 질문(요청에서 알 수 있는 값, 앞선 답에서 따라 나온 값)은 묻지 않는다. option.implies는 그 선택에서 따라 나오는 값으로, 묻지 않고 기록한다('+값'은 목록에 추가). other는 직접 입력을 기록하는 방법이다. preview 단계는 HTML 화면 미리보기 한 장(scripts/preview.ps1)을 만들거나 같은 파일을 갱신한다. autoDecide는 묻지 않고 AI가 규칙대로 정하는 값이다(요청에서 알 수 있으면 그 값이 먼저). data_sources는 요청에서 짐작한 자료를 확인하는 질문이라 dynamicOptions처럼 제목의 자료 문구만 채운다. createFixes는 프로젝트 생성 요청이 입력값 검증에서 거절됐을 때만 쓰는 보완 질문이다(references/create-validation.md). 기획 질문 순서(steps)에는 들어가지 않는다. control 질문(진행 결정)에 직접 입력이 오면 그 뜻이 선택지 중 하나로 분명할 때만 그 선택지로 기록하고, 아니면 controlUnclear로 다시 묻는다. 그 밖의 질문에 직접 입력한 내용은 그 글 그대로 값으로 기록한다.",
+  "note": "gscode-plan 대화형 기획의 기본 질문 순서와 문구. Agent는 질문 제목·설명·선택지(라벨, 설명, 개수, 순서)를 이 파일 그대로 쓴다. 선택지를 새로 만들거나 빼거나 합치지 않는다. 요청 주제가 영업 실적이 아닐 때만 라벨 문구를 그 업무에 맞게 바꿀 수 있고, 개수·순서·value는 유지한다. value는 PLAN 초안과 development-guardrail/tests/gscode-plan/contracts/planning-ui.md 필드에 기록하는 값이며 사용자에게 보여주지 않는다. when이 맞지 않거나 field가 이미 기록된 질문(요청에서 알 수 있는 값, 앞선 답에서 따라 나온 값)은 묻지 않는다. option.implies는 그 선택에서 따라 나오는 값으로, 묻지 않고 기록한다('+값'은 목록에 추가). other는 직접 입력을 기록하는 방법이다. preview 단계는 HTML 화면 미리보기 한 장(scripts/preview.ps1)을 만들거나 같은 파일을 갱신한다. autoDecide는 묻지 않고 AI가 규칙대로 정하는 화면 표시 세부다(요청에서 알 수 있으면 그 값이 먼저). recommendDefaults는 구현·보안에 영향을 주는 조건으로, AI가 추천만 하고 plan_confirm에서 사용자가 확인하기 전까지 '추천 · 미확정'이다. data_sources는 요청에서 짐작한 자료를 확인하는 질문이라 dynamicOptions처럼 제목의 자료 문구만 채운다. createFixes는 프로젝트 생성 요청이 입력값 검증에서 거절됐을 때만 쓰는 보완 질문이다(references/create-validation.md). 기획 질문 순서(steps)에는 들어가지 않는다. control 질문(진행 결정)에 직접 입력이 오면 그 뜻이 선택지 중 하나로 분명할 때만 그 선택지로 기록하고, 아니면 controlUnclear로 다시 묻는다. 그 밖의 질문에 직접 입력한 내용은 그 글 그대로 값으로 기록한다.",
   "stages": [
     {
       "id": "similar",
@@ -35,6 +35,11 @@
     },
     "previewFallback": "화면 미리보기를 클릭해 디자인을 확인해주세요.",
     "previewLinkLabel": "화면 미리보기",
+    "previewRefresh": "요청하신 대로 화면을 수정했어요. 이미 미리보기가 열려 있다면 새로고침해서 변경된 화면을 확인해 주세요.",
+    "previewKept": "화면 미리보기는 그대로 남겨 두었어요. 더 볼 필요가 없으면 \"미리보기 지워 줘\"라고 말씀해 주세요.",
+    "sourceUnverified": "이 자료는 공식 출처를 아직 확인하지 못했어요. 있다고 단정하지 않고 '확인 필요'로 남겨 둘게요.",
+    "conditionsPending": "'추천'으로 표시한 조건은 아직 정해지지 않았어요. '이대로 만들기'를 고르시면 표에 보이는 값으로 정해요.",
+    "externalAccessRequested": "앱은 사내 전용으로 배포돼요. 외부 공개는 회사 플랫폼 확인이 필요해서 요청으로만 기록해 둘게요.",
     "similarNone": "비슷한 회사 앱은 찾지 못해 새 앱으로 기획해요.",
     "dataAccessNeeded": "회사 자료를 연결하기 전에 사용 권한을 확인해야 해요.",
     "dataWriteNeeded": "자료를 입력하거나 고치려면 수정 권한도 따로 확인해야 해요.",
@@ -106,7 +111,7 @@
       "created": "화면 미리보기 파일을 만들었어요. 아래 파일을 웹 브라우저로 열어 확인해 주세요. 수치는 모두 샘플이에요.",
       "updated": "같은 미리보기 파일을 새로 고쳐 두었어요. 열어 둔 화면을 새로 고침해 주세요."
     },
-    "appVisibilityFixed": "완성된 앱은 로그인한 사내 직원 모두가 쓸 수 있게 배포돼요.",
+    "appVisibilityFixed": "완성된 앱은 사내 전용이에요. 로그인한 사내 직원만 쓸 수 있게 배포돼요.",
     "dataConnectPending": "회사 자료는 사용 권한이 확인된 뒤에 연결해요. 그 전까지 어떻게 개발할지는 회사 플랫폼 확인을 따라요.",
     "controlUnclear": "입력하신 내용을 선택지 중 어느 것으로 볼지 확실하지 않아요. 번호나 선택지로 한 번 더 골라 주세요."
   },
@@ -223,7 +228,46 @@
       ],
       "afterAnswer": {
         "previewStage": "final"
-      }
+      },
+      "changeRequestNote": "직접 입력이 시안 없이 변경만 말하면(예: '막대그래프로 바꿔 줘') 세 시안에 반영해 갱신하고 이 질문만 다시 묻는다(previewRefresh 한 줄 포함). 시안과 변경을 함께 말하면(예: 'A안인데 상세 내역 표를 맨 위로') design_choice에 그 시안을 사용자 답으로 기록하고, 그 시안 하나에 반영해 final로 갱신한 뒤 design_review를 묻는다. 이미 고른 시안이 있으면 A·B·C를 다시 고르게 하지 않는다."
+    },
+    {
+      "type": "question",
+      "id": "design_review",
+      "stage": "design",
+      "field": "design_review",
+      "when": {
+        "fact": "design_change_applied",
+        "equals": true
+      },
+      "title": "바뀐 화면이 괜찮을까요?",
+      "explain": "요청하신 내용을 고르신 디자인에 반영했어요. 화면 미리보기를 확인해 주세요. 더 바꿀 점이 있으면 직접 입력으로 적어 주세요.",
+      "header": "디자인 확인",
+      "multiSelect": false,
+      "other": {
+        "value": "change",
+        "noteField": "preview_change_request",
+        "repeat": true
+      },
+      "options": [
+        {
+          "label": "이대로 좋아요",
+          "value": "approved",
+          "description": "바뀐 화면으로 정하고 자료 확인으로 넘어갑니다.",
+          "implies": {
+            "preview_reviewed": true
+          }
+        },
+        {
+          "label": "변경 전으로 되돌리기",
+          "value": "reverted",
+          "description": "요청 반영 전의 고르신 시안으로 정합니다.",
+          "implies": {
+            "preview_reviewed": true
+          }
+        }
+      ],
+      "note": "고른 시안에 수정 요청을 반영한 뒤에만 묻는다. 메시지에는 previewRefresh 한 줄과 화면 미리보기 링크(열 수 없을 때)를 넣는다. 직접 입력은 추가 수정 요청이다. 반영해 같은 미리보기를 갱신하고 이 질문을 다시 묻는다. 'approved' 또는 'reverted'를 받기 전에는 자료 확인으로 넘어가지 않는다. 'reverted'면 -Note ''와 원래 기능 순서로 갱신하고 변경 요청은 PLAN에 '되돌림'으로 남긴다."
     },
     {
       "type": "question",
@@ -232,7 +276,10 @@
       "field": "data_sources_requested",
       "alsoSets": [
         "data_subject",
-        "public_subject"
+        "public_subject",
+        "requested_metric",
+        "public_source",
+        "source_verification"
       ],
       "guess": true,
       "dynamicOptions": true,
@@ -263,7 +310,44 @@
           "description": "자료 연결 없이 샘플 숫자로 화면만 만듭니다."
         }
       ],
-      "guessNote": "자료 종류(internal·file·public_api), 업무 주제(data_subject: sales·contracts·targets·customers), 외부 자료(public_subject: economy·market·weather·public_stats)를 요청에서 함께 짐작해 한 문장으로 묻는다. 예: '사내 매출 데이터를', '사내 매출 데이터에 날씨 공공 데이터를 함께', '가지고 있는 엑셀 자료를'. 직접 입력이면 그 내용으로 다시 해석하고, 그래도 모호하면 fallback으로 묻는다.",
+      "guessNote": "자료 종류(internal·file·public_api), 업무 주제(data_subject: sales·contracts·targets·customers), 외부 자료(public_subject: economy·market·weather·public_stats)를 요청에서 함께 짐작해 한 문장으로 묻는다. 예: '사내 매출 데이터를', '사내 매출 데이터에 날씨 공공 데이터를 함께', '가지고 있는 엑셀 자료를'. 직접 입력이면 그 내용으로 다시 해석하고, 그래도 모호하면 fallback으로 묻는다. 사용자가 말한 지표 이름은 requested_metric에 글자 그대로 기록하고 제목에도 그 이름을 쓴다. 짐작한 자료가 그 지표를 그대로 담을 때만 이 기본 형태로 묻고, 재는 값이 다른 자료를 제안하려면 meaningCheck 형태로 묻는다.",
+      "meaningCheck": {
+        "when": "요청한 지표(requested_metric)를 그대로 담은 자료를 확인하지 못했고, 재는 값이 다른 자료(alternative_metric)를 제안할 때만. 예: 원유 가격 ↔ 휘발유·경유 판매가격",
+        "title": "요청하신 '{requested_metric}' 대신 '{alternative_metric}' 자료를 써도 될까요?",
+        "explain": "두 자료는 재는 값이 달라요. 아래 차이를 보고 골라 주세요. 다른 자료를 원하시면 직접 입력으로 적어 주세요.",
+        "header": "자료 의미",
+        "multiSelect": false,
+        "field": "data_meaning",
+        "options": [
+          {
+            "label": "요청한 지표로 찾기",
+            "value": "keep_requested",
+            "description": "'{requested_metric}' 자료로 기획하고, 출처를 확인하지 못하면 기획서에 미확정으로 남깁니다."
+          },
+          {
+            "label": "제안한 자료로 바꾸기",
+            "value": "use_alternative",
+            "description": "'{alternative_metric}'로 기획합니다. 화면의 지표 이름도 바뀝니다."
+          },
+          {
+            "label": "자료 없이 화면만",
+            "value": "none",
+            "description": "자료 연결 없이 샘플 숫자로 화면만 만듭니다."
+          }
+        ],
+        "note": "본문에 두 지표가 각각 무엇을 재는지 한두 줄로 쓰고, 제안한 자료의 sourceCard를 보여 준다. use_alternative를 고르기 전에는 제안한 자료를 PLAN·미리보기에 요청 지표처럼 쓰지 않는다. keep_requested면 요청 지표를 담은 출처를 확인한 경우에만 그 출처를 public_source로 기록하고, 아니면 public_source는 미확정, source_verification은 unverified다. 직접 입력이면 그 내용으로 자료를 다시 짐작한다."
+      },
+      "sourceCard": {
+        "when": "외부 공개 자료(public_api)를 추천하거나 확인할 때마다. 자료마다 한 묶음",
+        "items": [
+          "제공기관",
+          "자료 의미(무엇을 재는지)",
+          "주요 제공 항목",
+          "공식 출처 링크",
+          "인증·이용 조건"
+        ],
+        "rule": "실제로 확인한 내용만 쓴다. 세션에 웹 검색·페이지 읽기 도구가 있으면 공식 페이지로 확인하고, 검색어에 사내 자료·사내 이름을 넣지 않는다. 확인하지 못한 칸은 '확인 필요'로 쓰고, 자료 자체를 확인하지 못했으면 messages.sourceUnverified 한 줄을 쓴다. 링크는 공식 페이지를 직접 확인한 주소만 쓴다. PLAN에 각 칸과 source_verification(verified / unverified)을 기록한다."
+      },
       "fallback": {
         "when": "요청만으로 자료를 짐작할 수 없을 때만",
         "title": "어떤 자료를 사용할까요?",
@@ -303,7 +387,7 @@
         "hasOtherThan": "none"
       },
       "title": "앱에서 입력하거나 올릴 게 있나요?",
-      "explain": "앱에서 보기만 할지, 무언가를 입력하거나 파일을 올릴지 알려 주세요. 누가 하는지는 기본값으로 정해 두고, 다르면 직접 입력으로 적어 주세요.",
+      "explain": "앱에서 보기만 할지, 무언가를 입력하거나 파일을 올릴지 알려 주세요. 누가 하는지는 추천값으로 정해 두고 기획 확인에서 한 번에 확인받아요. 다르면 직접 입력으로 적어 주세요.",
       "header": "입력·올리기",
       "multiSelect": true,
       "other": {
@@ -381,16 +465,17 @@
       "stage": "review",
       "field": "plan_confirmed",
       "title": "이 내용으로 확정하고 프로젝트를 만들까요?",
-      "explain": "아래 내용이 맞으면 기획서를 저장하고 바로 회사 개발 플랫폼에 프로젝트 생성을 요청해요. '자동'이라고 표시된 값도 바꿀 수 있어요. 만들 수 있는지는 회사 플랫폼이 마지막으로 확인해요.",
+      "explain": "아래 내용이 맞으면 기획서를 저장하고 바로 회사 개발 플랫폼에 프로젝트 생성을 요청해요. '추천'으로 표시한 조건도 이때 함께 정해져요. '자동'·'추천' 값은 바꿀 수 있어요. 만들 수 있는지는 회사 플랫폼이 마지막으로 확인해요.",
       "header": "확정·만들기",
       "multiSelect": false,
       "options": [
         {
           "label": "이대로 만들기",
           "value": "approved",
-          "description": "기획서를 저장하고 프로젝트 생성을 요청합니다.",
+          "description": "추천 조건까지 표에 보인 값으로 정하고, 기획서를 저장한 뒤 프로젝트 생성을 요청합니다.",
           "implies": {
-            "creation_approved": "approved"
+            "creation_approved": "approved",
+            "recommended_conditions": "user_confirmed"
           }
         },
         {
@@ -401,9 +486,10 @@
         {
           "label": "기획만 저장",
           "value": "save_only",
-          "description": "기획서만 남기고 프로젝트는 나중에 만듭니다.",
+          "description": "기획서만 남기고 프로젝트는 나중에 만듭니다. 추천 조건은 미확정으로 남깁니다.",
           "implies": {
-            "creation_approved": "declined"
+            "creation_approved": "declined",
+            "recommended_conditions": "pending"
           }
         }
       ],
@@ -419,7 +505,7 @@
         "equals": "revise"
       },
       "title": "어느 부분을 고칠까요?",
-      "explain": "고를 항목만 다시 묻고, 나머지 선택은 그대로 둡니다. '자동'으로 정한 값(기간, 실적 기준 등)은 직접 입력으로 바꿀 값을 적어 주세요.",
+      "explain": "고를 항목만 다시 묻고, 나머지 선택은 그대로 둡니다. '자동'·'추천'으로 표시한 값(기간, 갱신 주기, 이용 범위 등)은 직접 입력으로 바꿀 값을 적어 주세요.",
       "header": "고칠 부분",
       "multiSelect": false,
       "options": [
@@ -451,17 +537,22 @@
     "features": [
       "features",
       "design_choice",
-      "preview_change_request"
+      "preview_change_request",
+      "design_review"
     ],
     "design_choice": [
       "design_choice",
-      "preview_change_request"
+      "preview_change_request",
+      "design_review"
     ],
     "data_sources_requested": [
       "data_sources_requested",
       "data_sources_requested_note",
       "data_subject",
       "public_subject",
+      "data_meaning",
+      "public_source",
+      "source_verification",
       "data_input",
       "data_operation",
       "edit_target",
@@ -541,22 +632,8 @@
     "descriptionMax": 2000
   },
   "autoDecide": {
-    "note": "묻지 않고 AI가 정하는 값. 요청에서 알 수 있으면 그 값을 쓰고(요청에서 확인), 아니면 아래 규칙으로 정한다. PLAN에 값과 근거를 '자동'으로 기록하고, 확정 요약표에 '자동'으로 표시한다. 사용자가 고칠 부분에서 직접 입력하면 그 값으로 바꾼다. 리셋된 뒤에는 다시 계산한다.",
+    "note": "묻지 않고 AI가 정하는 화면 표시 세부. 요청에서 알 수 있으면 그 값을 쓰고(요청에서 확인), 아니면 아래 규칙으로 정한다. PLAN에 값과 근거를 '자동'으로 기록하고, 확정 요약표에 '자동'으로 표시한다. 사용자가 고칠 부분에서 직접 입력하면 그 값으로 바꾼다. 리셋된 뒤에는 다시 계산한다. 구현이나 보안에 영향을 주는 조건은 여기에 두지 않고 recommendDefaults에 둔다.",
     "fields": [
-      {
-        "field": "data_scope_requested",
-        "value": "all_departments",
-        "rule": "항상 전체 공개(전체 부서). 묻지 않는다. 요청 범위일 뿐 실제 접근 권한이 아니다."
-      },
-      {
-        "field": "edit_who",
-        "rule": "목표치 입력 → admins, 실적 보정·메모 → department_staff. 둘 다면 항목별로 기록한다."
-      },
-      {
-        "field": "file_uploader",
-        "value": "department_staff",
-        "rule": "엑셀 파일 올리기를 고르면 각 부서 담당자."
-      },
       {
         "field": "file_usage",
         "rule": "엑셀 파일 올리기 → runtime_upload. 엑셀을 말했지만 올리기를 고르지 않으면 planning_only(개발 참고용)."
@@ -567,23 +644,11 @@
       },
       {
         "field": "metrics",
-        "rule": "trend·kpi·table → amount, count, growth. 요청에 목표·달성이 있으면 achievement 추가."
+        "rule": "trend·kpi·table → amount, count, growth. 요청에 목표·달성이 있으면 achievement 추가. 지표 이름은 requested_metric을 그대로 쓴다."
       },
       {
         "field": "breakdown",
-        "rule": "departments 기능이 있으면 department(본부·부서)."
-      },
-      {
-        "field": "period",
-        "rule": "기본 last_12_months. growth가 있으면 last_3_years."
-      },
-      {
-        "field": "refresh",
-        "rule": "internal·public_api → daily. 앱에서 올린 파일 → 올릴 때마다(on_upload)."
-      },
-      {
-        "field": "public_source",
-        "rule": "지표에 맞는 믿을 만한 공공 출처를 AI가 추천해 PLAN에 기록."
+        "rule": "departments 기능이 있으면 department(본부·부서). 요청에 다른 비교 단위(예: 지역)가 있으면 그 단위."
       },
       {
         "field": "public_link",
@@ -592,10 +657,43 @@
       {
         "field": "source_roles",
         "rule": "회사 자료와 올린 파일을 함께 쓰면 fill_gap."
+      }
+    ]
+  },
+  "recommendDefaults": {
+    "note": "구현이나 보안에 영향을 주는 조건. AI가 추천값을 정하지만 확정하지 않는다. PLAN에 값과 근거를 '추천 · 미확정'으로 기록한다. 따로 질문하지 않고 plan_confirm 요약표의 '확인할 조건' 줄에 '(추천)'을 붙여 한 번에 보여 준다(messages.conditionsPending). 사용자가 '이대로 만들기'를 고르면 '사용자 확인'으로 바꾸고, 직접 입력으로 바꾸면 그 값을 '사용자 답'으로 기록한다. '기획만 저장', 중단, 생성 준비 실패로 멈추면 '추천 · 미확정' 그대로 둔다. 요청에서 분명히 알 수 있으면 '요청에서 확인'. 리셋된 뒤에는 다시 계산한다.",
+    "fields": [
+      {
+        "field": "period",
+        "label": "조회 기간",
+        "rule": "추천 last_12_months(최근 1년). 증감 지표가 있으면 last_3_years(최근 3년)."
+      },
+      {
+        "field": "refresh",
+        "label": "반영 주기",
+        "rule": "추천: internal·public_api → daily(하루 한 번). 단, 외부 자료의 실제 갱신 주기를 sourceCard에서 확인했으면 그보다 잦게 추천하지 않는다. 앱에서 올린 파일 → 올릴 때마다(on_upload)."
+      },
+      {
+        "field": "data_scope_requested",
+        "label": "자료 이용 범위",
+        "value": "all_departments",
+        "rule": "추천 '사내 전체 부서'. 사내 사용이 전제이며 '전체 공개'로 쓰지 않는다. 사용자가 외부 공개를 요청하면 그 글 그대로 기록하고 messages.externalAccessRequested 한 줄을 쓴다. 요청 범위일 뿐 실제 접근 권한이 아니다."
+      },
+      {
+        "field": "edit_who",
+        "label": "수정하는 사람",
+        "rule": "추천: 목표치 입력 → admins(관리자), 실적 보정·메모 → department_staff(각 부서 담당자). 둘 다면 항목별로 기록한다. 입력·수정이 있을 때만."
+      },
+      {
+        "field": "file_uploader",
+        "label": "올리는 사람",
+        "value": "department_staff",
+        "rule": "추천: 엑셀 파일 올리기를 고르면 각 부서 담당자."
       },
       {
         "field": "sales_basis",
-        "rule": "업무 주제가 매출·계약이면 recognized(매출 확정 기준). 숫자가 달라지는 값이라 확정 요약표에서 굵게 표시한다.",
+        "label": "실적 기준",
+        "rule": "추천: 업무 주제가 매출·계약이면 recognized(매출 확정 기준). 숫자가 달라지는 값이라 확정 요약표에서 굵게 표시한다.",
         "highlight": true
       }
     ]
