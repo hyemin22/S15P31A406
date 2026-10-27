@@ -7,6 +7,16 @@ import kotlin.test.assertNull
 /** 배포 정의 파일 형식 테스트입니다. 로컬 샘플 스크립트(publish-sample.sh)가 쓴 파일도 같은 결과로 읽어야 합니다. */
 class ManifestFilesTest {
     @Test
+    fun `release·주소 Application 이름에서 프로젝트 ID를 꺼내고, 다른 이름은 null이다`() {
+        assertEquals(3L, AppDirectory.projectIdOf("oil-stock-3-routing"))
+        assertEquals(12L, AppDirectory.projectIdOf("oil-stock-12-r0123456789"))
+        // 도메인에 숫자 묶음이 있어도 접미사 바로 앞의 숫자가 프로젝트 ID입니다.
+        assertEquals(7L, AppDirectory.projectIdOf("sales-2026-7-routing"))
+        listOf("gscode-platform", "gscode-bootstrap", "oil-stock-routing", "oil-stock-3-r012", "oil-stock-0-routing", "Oil-3-routing")
+            .forEach { assertNull(AppDirectory.projectIdOf(it), it) }
+    }
+
+    @Test
     fun `routing을 쓰고 다시 읽으면 같다`() {
         val routing = Routing(RouteTarget("3-a", "/oil-stock-3/sha256-abc"), RouteTarget("3-b"))
 

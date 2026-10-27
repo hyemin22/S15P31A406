@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import java.io.InputStream
 import java.net.URI
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -95,7 +96,9 @@ class RestJenkinsClient(
             findDispatchBuild(requestId)
         }
 
-    private fun isQueued(requestId: String): Boolean =
+    private fun isQueued(requestId: String): Boolean = queuedItems(requestId).isNotEmpty()
+
+    private fun queuedItems(requestId: String): List<QueueItemJson> =
         restClient
             .get()
             .uri("/queue/api/json?tree={tree}", "items[id,actions[parameters[name,value]]]")
@@ -105,28 +108,14 @@ class RestJenkinsClient(
                     .bodyTo(QueueJson::class.java)
                     ?.items
                     .orEmpty()
-                    .any { it.parameter(REQUEST_ID) == requestId }
+                    .filter { it.parameter(REQUEST_ID) == requestId }
             }
 
     private fun findAppBuild(
         appJob: String,
         requestId: String,
     ): PipelineRun? {
-        val build =
-            restClient
-                .get()
-                .uri("/job/{folder}/job/{job}/api/json?tree={tree}", properties.appFolder, appJob, "allBuilds$BUILD_FIELDS")
-                .exchange { _, response ->
-                    when {
-                        response.statusCode.is2xxSuccessful -> response.bodyTo(JobJson::class.java)
-                        // 첫 배포라 입구 Job이 아직 앱 Job을 만들지 않았습니다.
-                        response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> null
-                        else -> throw failure("앱 Job 조회", response.statusCode)
-                    }
-                }?.allBuilds
-                .orEmpty()
-                .firstOrNull { it.parameter(REQUEST_ID) == requestId }
-                ?: return null
+        val build = findAppBuildJson(appJob, requestId) ?: return null
         val status = if (build.inProgress) PipelineStatus.IN_PROGRESS else finishedStatus(build.result)
         return PipelineRun(
             status = status,
@@ -140,23 +129,122 @@ class RestJenkinsClient(
 
     /** 앱 Job을 만들거나 실행하기 전입니다. 입구 Job이 실패했을 때만 실패로 봅니다. */
     private fun findDispatchBuild(requestId: String): PipelineRun? {
-        val build =
-            restClient
-                .get()
-                .uri("/job/{job}/api/json?tree={tree}", properties.dispatchJob, "builds$BUILD_FIELDS")
-                .exchange { _, response ->
-                    if (!response.statusCode.is2xxSuccessful) throw failure("입구 Job 조회", response.statusCode)
-                    response.bodyTo(JobJson::class.java)
-                }?.builds
-                .orEmpty()
-                .firstOrNull { it.parameter(REQUEST_ID) == requestId }
-                ?: return null
+        val build = findDispatchBuildJson(requestId) ?: return null
         val status =
             when {
                 build.inProgress || build.result == SUCCESS -> PipelineStatus.QUEUED
                 else -> finishedStatus(build.result)
             }
         return PipelineRun(status = status, gitRef = build.parameter(GIT_REF))
+    }
+
+    /** 앱 Job에서 배포 ID의 빌드를 찾습니다. */
+    private fun findAppBuildJson(
+        appJob: String,
+        requestId: String,
+    ): BuildJson? =
+        restClient
+            .get()
+            .uri("/job/{folder}/job/{job}/api/json?tree={tree}", properties.appFolder, appJob, "allBuilds$BUILD_FIELDS")
+            .exchange { _, response ->
+                when {
+                    response.statusCode.is2xxSuccessful -> response.bodyTo(JobJson::class.java)
+                    // 첫 배포라 입구 Job이 아직 앱 Job을 만들지 않았습니다.
+                    response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> null
+                    else -> throw failure("앱 Job 조회", response.statusCode)
+                }
+            }?.allBuilds
+            .orEmpty()
+            .firstOrNull { it.parameter(REQUEST_ID) == requestId }
+
+    private fun findDispatchBuildJson(requestId: String): BuildJson? =
+        restClient
+            .get()
+            .uri("/job/{job}/api/json?tree={tree}", properties.dispatchJob, "builds$BUILD_FIELDS")
+            .exchange { _, response ->
+                if (!response.statusCode.is2xxSuccessful) throw failure("입구 Job 조회", response.statusCode)
+                response.bodyTo(JobJson::class.java)
+            }?.builds
+            .orEmpty()
+            .firstOrNull { it.parameter(REQUEST_ID) == requestId }
+
+    override fun readLog(
+        appJob: String,
+        requestId: String,
+        maxBytes: Int,
+    ): BuildLog? =
+        call {
+            val appBuild = findAppBuildJson(appJob, requestId)
+            if (appBuild != null) {
+                return@call consoleTail(
+                    maxBytes,
+                    "/job/{folder}/job/{job}/{number}/consoleText",
+                    properties.appFolder,
+                    appJob,
+                    appBuild.number,
+                )?.let { (text, truncated) -> BuildLog(appBuild.number, text, truncated) }
+            }
+            val dispatch = findDispatchBuildJson(requestId) ?: return@call null
+            consoleTail(maxBytes, "/job/{job}/{number}/consoleText", properties.dispatchJob, dispatch.number)
+                ?.let { (text, truncated) -> BuildLog(null, text, truncated) }
+        }
+
+    /** 로그를 끝까지 받되 마지막 [maxBytes]바이트만 메모리에 둡니다([LogTail]). 빌드가 지워졌으면(보관 기간 지남) null입니다. */
+    private fun consoleTail(
+        maxBytes: Int,
+        uri: String,
+        vararg variables: Any,
+    ): Pair<String, Boolean>? =
+        restClient
+            .get()
+            .uri(uri, *variables)
+            .exchange { _, response ->
+                when {
+                    response.statusCode.is2xxSuccessful -> response.body.use { LogTail.read(it, maxBytes) }
+                    response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> null
+                    else -> throw failure("빌드 로그 조회", response.statusCode)
+                }
+            }
+
+    /**
+     * 입구 Job 빌드 → 대기열 → 앱 Job 빌드 순서로 멈춥니다. 입구 Job이 멈추기 전에 앱 Job을 대기열에 넣었어도 이어서 지웁니다.
+     * 대기열 취소는 Jenkins 버전에 따라 없는 주소로 이동시켜 404가 오기도 하므로, 404가 아닌 4xx와 5xx만 실패로 봅니다.
+     */
+    override fun cancelRun(
+        appJob: String,
+        requestId: String,
+    ): Boolean =
+        call {
+            var canceled = false
+            findDispatchBuildJson(requestId)?.takeIf { it.inProgress }?.let { build ->
+                stop("입구 Job 빌드 중단", "/job/{job}/{number}/stop", properties.dispatchJob, build.number)
+                canceled = true
+            }
+            queuedItems(requestId).mapNotNull { it.id }.forEach { id ->
+                stop("대기열 취소", "/queue/cancelItem?id={id}", id)
+                canceled = true
+            }
+            findAppBuildJson(appJob, requestId)?.takeIf { it.inProgress }?.let { build ->
+                stop("앱 Job 빌드 중단", "/job/{folder}/job/{job}/{number}/stop", properties.appFolder, appJob, build.number)
+                canceled = true
+            }
+            canceled
+        }
+
+    private fun stop(
+        action: String,
+        uri: String,
+        vararg variables: Any,
+    ) {
+        restClient
+            .post()
+            .uri(uri, *variables)
+            .exchange { _, response ->
+                val status = response.statusCode
+                if (status.is5xxServerError || (status.is4xxClientError && status.value() != HttpStatus.NOT_FOUND.value())) {
+                    throw failure(action, status)
+                }
+            }
     }
 
     /** 첨부 파일이 없으면(파이프라인을 시작하기 전에 실패) null입니다. 형식이 틀려도 상태 조회는 되도록 null로 둡니다. */
@@ -228,6 +316,40 @@ class RestJenkinsClient(
     }
 }
 
+/** 긴 빌드 로그의 뒷부분만 읽습니다. 실패 원인은 대개 로그 끝에 있습니다. */
+internal object LogTail {
+    /**
+     * [input]을 끝까지 읽고 마지막 [maxBytes]바이트를 UTF-8 문자열로 돌려줍니다. 두 번째 값은 앞부분을 잘랐는지입니다.
+     * 잘랐으면 첫 줄바꿈까지(잘린 줄과 반쯤 잘린 UTF-8 글자)를 버립니다.
+     */
+    fun read(
+        input: InputStream,
+        maxBytes: Int,
+    ): Pair<String, Boolean> {
+        require(maxBytes > 0) { "maxBytes는 0보다 커야 합니다." }
+        val ring = ByteArray(maxBytes)
+        val buffer = ByteArray(8_192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            var offset = 0
+            while (offset < read) {
+                val position = (total % maxBytes).toInt()
+                val length = minOf(read - offset, maxBytes - position)
+                System.arraycopy(buffer, offset, ring, position, length)
+                offset += length
+                total += length
+            }
+        }
+        if (total <= maxBytes) return String(ring, 0, total.toInt(), Charsets.UTF_8) to false
+        val start = (total % maxBytes).toInt()
+        val text = String(ring.copyOfRange(start, maxBytes) + ring.copyOfRange(0, start), Charsets.UTF_8)
+        val firstLineEnd = text.indexOf('\n')
+        return (if (firstLineEnd >= 0) text.substring(firstLineEnd + 1) else text) to true
+    }
+}
+
 /** Jenkins API 응답 중 쓰는 필드만 받습니다. 빌드 파라미터는 actions 안의 ParametersAction에 있습니다. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class QueueJson(
@@ -236,6 +358,7 @@ internal data class QueueJson(
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class QueueItemJson(
+    val id: Long? = null,
     override val actions: List<ActionJson?> = emptyList(),
 ) : HasParameters
 

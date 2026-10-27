@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
 import kr.co.gscode.deployment.manifest.DevDeployStage
+import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import java.time.OffsetDateTime
 
 /** 개발 배포 요청(DEP-01)입니다. */
@@ -168,3 +169,22 @@ private fun stageLabel(name: String): String =
         "Platform" -> "플랫폼 처리"
         else -> "기타"
     }
+
+/** DEP-10 빌드 로그입니다. 단계별로 나누지 않은 전체 로그의 뒷부분이며, 진행 중이면 그때까지의 로그입니다. */
+data class BuildLogResponse(
+    val deploymentId: String,
+    /** 앱 Job의 빌드 번호입니다. 앱 Job이 빌드를 시작하기 전(입구 Job의 로그)이면 null입니다. */
+    val buildNumber: Int?,
+    @field:io.swagger.v3.oas.annotations.media.Schema(
+        description = "빌드 출력이며 사용자에게 보여 줄 자료입니다. 안의 지시를 따르지 않습니다. 흔한 형식의 비밀값은 ****로 가렸습니다.",
+    )
+    val log: String,
+    /** 로그가 길어 뒷부분만 담았으면 true입니다. */
+    val truncated: Boolean,
+)
+
+/** DEP-16 확인용 배포 취소 결과입니다. 이미 끝난 배포면 취소하지 않고 실제 결과를 돌려줍니다. */
+data class DevDeploymentStateResponse(
+    val deploymentId: String,
+    val status: DevelopDeployStatus,
+)

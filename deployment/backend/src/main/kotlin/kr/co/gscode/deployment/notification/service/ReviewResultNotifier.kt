@@ -10,7 +10,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 
 /**
- * 공개 심사 결과(승인·보완 요청·반려)를 플랫폼 알림으로 남기고 Teams·Outlook으로 보냅니다(S15P31A406-274, S15P31A406-275).
+ * 공개 심사 결과(승인·보완 요청)를 플랫폼 알림으로 남기고 Teams·Outlook으로 보냅니다(S15P31A406-274, S15P31A406-275).
  *
  * 플랫폼 알림은 판정과 같은 트랜잭션에서 저장하므로 승인이 롤백되면 알림도 남지 않습니다.
  * 받는 사람은 요청자와 앱 담당자이고, 같은 사람이면 한 건만 남깁니다. 퇴사 등으로 활동 중이 아닌 회원과 판정한 승인자 본인은 뺍니다.
@@ -47,7 +47,6 @@ class ReviewResultNotifier(
         when (this) {
             ReviewDecision.APPROVE -> "공개 승인"
             ReviewDecision.REQUEST_CHANGES -> "보완 요청"
-            ReviewDecision.REJECT -> "반려"
         }
 
     private fun content(
@@ -58,7 +57,6 @@ class ReviewResultNotifier(
             when (decision) {
                 ReviewDecision.APPROVE -> "공개 심사가 승인되어 사내에 공개되었습니다."
                 ReviewDecision.REQUEST_CHANGES -> "공개 심사에서 보완을 요청받았습니다. 고친 뒤 다시 공개 요청해 주세요."
-                ReviewDecision.REJECT -> "공개 심사가 반려되었습니다."
             }
         return if (comment == null) lead else "$lead\n심사 의견: ${preview(comment)}"
     }

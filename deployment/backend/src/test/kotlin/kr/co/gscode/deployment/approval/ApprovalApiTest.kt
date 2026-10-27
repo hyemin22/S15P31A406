@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** APR-03·04·05 배포 승인·보완 요청·반려 통합 테스트입니다. */
+/** APR-03·04 배포 승인·보완 요청 통합 테스트입니다. 반려(옛 APR-05)는 없앴습니다(S15P31A406-289). */
 @IntegrationTest
 @Transactional
 class ApprovalApiTest(
@@ -107,29 +107,25 @@ class ApprovalApiTest(
     }
 
     @Test
-    fun `반려는 사유와 함께 REJECTED로 끝낸다`() {
-        decide("reject", reviewerId, """{"reason": "사내 보안 정책에 맞지 않습니다."}""").andExpect {
-            status { isOk() }
-            jsonPath("$.data.status") { value("REJECTED") }
-            jsonPath("$.data.reviewerComment") { value("사내 보안 정책에 맞지 않습니다.") }
-        }
-        assertEquals("REJECTED", savedRequest()["status"])
-        assertEquals(mapOf("status" to "DEVELOPING", "deploy_image_name" to null), savedApp())
+    fun `반려 API는 없어서 ERR-COMMON-04이고 요청을 바꾸지 않는다`() {
+        decide("reject", reviewerId, """{"reason": "사내 보안 정책에 맞지 않습니다."}""").andExpect { error(404, "ERR-COMMON-04") }
+
+        assertEquals("PENDING", savedRequest()["status"])
+        assertNull(savedRequest()["reviewer_id"])
+        assertEquals(emptyList<Saved>(), savedNotifications())
     }
 
     @Test
-    fun `보완 요청과 반려에 사유가 없으면 ERR-APR-02이고 상태를 바꾸지 않는다`() {
-        listOf("request-changes", "reject").forEach { action ->
-            decide(action, reviewerId).andExpect { error(400, "ERR-APR-02") }
-            decide(action, reviewerId, "{}").andExpect { error(400, "ERR-APR-02") }
-            decide(action, reviewerId, """{"reason": "   "}""").andExpect { error(400, "ERR-APR-02") }
-        }
+    fun `보완 요청에 사유가 없으면 ERR-APR-02이고 상태를 바꾸지 않는다`() {
+        decide("request-changes", reviewerId).andExpect { error(400, "ERR-APR-02") }
+        decide("request-changes", reviewerId, "{}").andExpect { error(400, "ERR-APR-02") }
+        decide("request-changes", reviewerId, """{"reason": "   "}""").andExpect { error(400, "ERR-APR-02") }
         assertEquals("PENDING", savedRequest()["status"])
     }
 
     @Test
     fun `의견이 2000자를 넘으면 ERR-COMMON-01이다`() {
-        decide("reject", reviewerId, """{"reason": "${"가".repeat(2001)}"}""").andExpect {
+        decide("request-changes", reviewerId, """{"reason": "${"가".repeat(2001)}"}""").andExpect {
             error(400, "ERR-COMMON-01")
             jsonPath("$.error.fields[0].field") { value("reason") }
         }
@@ -137,7 +133,7 @@ class ApprovalApiTest(
 
     @Test
     fun `승인 권한이 없는 현업자는 처리할 수 없다`() {
-        listOf("approve", "request-changes", "reject").forEach { action ->
+        listOf("approve", "request-changes").forEach { action ->
             decide(action, developerId, """{"reason": "사유"}""").andExpect { error(403, "ERR-COMMON-03") }
         }
         assertEquals("PENDING", savedRequest()["status"])
@@ -156,7 +152,7 @@ class ApprovalApiTest(
     fun `이미 처리된 요청은 다시 처리할 수 없다`() {
         decide("approve", reviewerId).andExpect { status { isOk() } }
 
-        listOf("approve", "request-changes", "reject").forEach { action ->
+        listOf("approve", "request-changes").forEach { action ->
             decide(action, adminId, """{"reason": "다시 처리"}""").andExpect { error(409, "ERR-APR-01") }
         }
         assertEquals(reviewerId, savedRequest()["reviewer_id"])
@@ -200,14 +196,13 @@ class ApprovalApiTest(
     }
 
     @Test
-    fun `승인·보완 요청·반려 결과를 요청자와 담당자에게 알린다`() {
+    fun `승인·보완 요청 결과를 요청자와 담당자에게 알린다`() {
         val expected =
             mapOf(
                 "approve" to
                     ("공개 승인" to "공개 심사가 승인되어 사내에 공개되었습니다.\n심사 의견: 의견 approve"),
                 "request-changes" to
                     ("보완 요청" to "공개 심사에서 보완을 요청받았습니다. 고친 뒤 다시 공개 요청해 주세요.\n심사 의견: 의견 request-changes"),
-                "reject" to ("반려" to "공개 심사가 반려되었습니다.\n심사 의견: 의견 reject"),
             )
         expected.forEach { (action, result) ->
             val appId = insertApp(developerId, "앱 $action", "app-$action")
@@ -225,9 +220,12 @@ class ApprovalApiTest(
 
     @Test
     fun `긴 심사 의견은 앞부분만 알린다`() {
-        decide("reject", reviewerId, """{"reason": "${"가".repeat(300)}"}""").andExpect { status { isOk() } }
+        decide("request-changes", reviewerId, """{"reason": "${"가".repeat(300)}"}""").andExpect { status { isOk() } }
 
-        assertEquals("공개 심사가 반려되었습니다.\n심사 의견: ${"가".repeat(200)}…", savedNotifications().single().content)
+        assertEquals(
+            "공개 심사에서 보완을 요청받았습니다. 고친 뒤 다시 공개 요청해 주세요.\n심사 의견: ${"가".repeat(200)}…",
+            savedNotifications().single().content,
+        )
     }
 
     @Test
@@ -246,7 +244,7 @@ class ApprovalApiTest(
 
         decide("approve", reviewerId).andExpect { status { isOk() } }
 
-        assertEquals(emptyList(), savedNotifications())
+        assertEquals(emptyList<Saved>(), savedNotifications())
     }
 
     private fun decide(

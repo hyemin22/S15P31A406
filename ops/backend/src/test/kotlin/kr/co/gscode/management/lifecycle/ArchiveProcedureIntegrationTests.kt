@@ -201,11 +201,11 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
 
     /** 배포 플랫폼 가짜. 호출을 "종류 환경" 문자열로 [calls]에 남긴다. 보관은 자원 제거만 쓴다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
-        override fun rejectReview(
+        override fun cancelReview(
             projectId: Long,
             reason: String,
             actorId: Long?,
-        ) = error("보관은 반려를 요청하지 않습니다")
+        ) = error("보관은 심사 취소를 요청하지 않습니다")
 
         override fun switchServing(
             projectId: Long,

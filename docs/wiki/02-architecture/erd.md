@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-favorite.md) `app_favorite` 반영. 아래 그림에는 아직 `app_favorite`가 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite` 반영. 아래 그림에는 아직 `app_favorite`가 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -34,6 +34,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_type` | `STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB` | `app.type` |
 | `app_category` | `DASHBOARD`, `ETC` | `app.category` |
 | `app_status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` | `app.status` |
+| `develop_deploy_status` | `BUILDING`, `DEPLOYING`, `SUCCEEDED`, `FAILED`, `CANCELED` | `app.develop_deploy_status` ([최근 확인용 배포 상태](#최근-확인용-배포-상태)) |
 | `data_source_target` | `ATHENA_TABLE`, `SHARED_RDBMS`, `OBJECT_STORAGE` | `data_source.target` |
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
@@ -56,6 +57,18 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `STOPPED` | 중지 | 서비스를 내렸지만 바로 재시작할 수 있습니다. | 관리자 수동 중지, 비활성 알림 후 7일 무응답 |
 | `ARCHIVED` | 보관 | 설정과 이미지만 남깁니다. 복구할 수 있습니다. | 중지 30일 후 |
 | `DISPOSED` | 폐기 | 마지막 단계. 도메인·데이터 권한·비밀정보를 회수합니다. | 보관 60일 후 |
+
+### 최근 확인용 배포 상태
+
+`app.develop_deploy_status`에는 앱마다 가장 최근에 요청한 확인용(개발) 배포 한 건의 상태만 둡니다. 배포 이력은 Jenkins 빌드 기록에 있고([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)), 이 요약은 목록 화면이 앱마다 Jenkins를 부르지 않고 진행 표시를 그리기 위한 것입니다([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)). 화면은 이 값만 읽고, 결과를 알리는 쪽(웹훅·취소)이 값을 바꿉니다. 앞선 배포의 알림이나 끝난 배포에 늦게 온 알림은 `develop_deployment_id`가 다르거나 상태가 끝났으므로 값을 바꾸지 않습니다.
+
+| 값 | 화면 표시 | 들어오는 경우 |
+| --- | --- | --- |
+| `BUILDING` | 빌드 중(스피너) | 확인용 배포 요청(DEP-01) |
+| `DEPLOYING` | 확인용 주소에 반영 중(스피너) | 빌드 성공 웹훅(HOOK-01)이 배포 정의를 커밋함. Argo CD 반영 알림을 받지 않는 환경은 이 단계 없이 `SUCCEEDED` |
+| `SUCCEEDED` | 성공(체크) | Argo CD 반영 완료 웹훅(HOOK-04). 공개 심사 중에 끝난 빌드 등 배포 정의를 커밋하지 않은 성공 빌드 |
+| `FAILED` | 실패(X, [오류]로 빌드 로그) | 빌드 실패 웹훅(HOOK-01), release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않음(HOOK-04) |
+| `CANCELED` | 취소됨 | 빌드 중 취소(DEP-16), 빌드 중단(Jenkins `ABORTED`) |
 
 ### 앱 타입
 
@@ -121,6 +134,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
 | `thumbnail_key` | VARCHAR(255) | | | 썸네일 이미지 객체 키. 가이드 버킷의 `thumbnails/<앱 ID>/manual-<UUID>.<png\|jpg\|webp>`(담당 현업자·관리자가 올림) 또는 `auto-<UUID>.jpg`(확인용 배포 뒤 자동 촬영)입니다. 없으면 비어 있고 화면은 기본 그림을 보여 줍니다([0003](db-changes/0003-2026-10-27-app-thumbnail.md)). |
+| `develop_deploy_status` | `develop_deploy_status` | | | 최근 확인용 배포 상태([최근 확인용 배포 상태](#최근-확인용-배포-상태)). 확인용 배포를 요청한 적이 없으면 비어 있습니다([0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md)). |
+| `develop_deployment_id` | VARCHAR(64) | | | 최근 확인용 배포 ID(`{앱 ID}-{UUID 32자리}`). Jenkins 빌드 파라미터 `REQUEST_ID`와 같고, 단계별 결과(DEP-06)·빌드 로그(DEP-10)를 이 값으로 봅니다. |
 
 > 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
@@ -155,7 +170,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | --- | --- | --- | --- | --- |
 | `app_id` | BIGINT | ✔ | | 앱 ID (PK, FK → `app`) |
 | `data_source_id` | BIGINT | ✔ | | 데이터 소스 ID (PK, FK → `data_source`) |
-| `granted_at` | TIMESTAMPTZ | | | 운영 데이터 접근 권한 부여일시. 프로젝트 등록 때는 비어 있고, 공개 배포 승인으로 권한을 받으면 기록합니다. 승인하면 앱의 행을 승인된 요청의 데이터 소스와 같게 맞추고(요청에 없는 행은 삭제), 이미 받은 일시는 그대로 둡니다. 승인자는 요청된 데이터 소스를 전부 승인하거나 보완 요청·반려하며, 일부만 승인하지 않습니다. |
+| `granted_at` | TIMESTAMPTZ | | | 운영 데이터 접근 권한 부여일시. 프로젝트 등록 때는 비어 있고, 공개 배포 승인으로 권한을 받으면 기록합니다. 승인하면 앱의 행을 승인된 요청의 데이터 소스와 같게 맞추고(요청에 없는 행은 삭제), 이미 받은 일시는 그대로 둡니다. 승인자는 요청된 데이터 소스를 전부 승인하거나 보완 요청하며, 일부만 승인하지 않습니다. |
 
 ### `app_favorite` (앱 즐겨찾기)
 
@@ -179,7 +194,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `requester_id` | BIGINT | ✔ | | 요청자 ID (FK → `member`) |
 | `image_name` | VARCHAR(255) | ✔ | | 대상 도커 이미지 |
 | `change_log` | TEXT | ✔ | | 버전 설명 |
-| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`인 요청은 하나뿐입니다. 승인·보완 요청·반려·취소로 끝나면 다시 바뀌지 않습니다. |
+| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`인 요청은 하나뿐입니다. 승인·보완 요청·취소로 끝나면 다시 바뀌지 않습니다. `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
 | `reviewer_id` | BIGINT | | | 승인자 ID (FK → `member`) |
 | `reviewer_comment` | TEXT | | | 심사 의견 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청일시 |

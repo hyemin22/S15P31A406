@@ -13,6 +13,7 @@
 | `request_dev_deploy` | DEP-01 | `projectId`, `gitRef`(브랜치 이름 또는 커밋 SHA, 255자 이하) | `deploymentId`, `status`(`QUEUED`) | **예** (동의 뒤) |
 | `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber`, `platformFailure` | 아니요 |
 | `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `policySetVersion`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
+| `get_build_logs` | DEP-10 | `deploymentId` | `buildNumber`, `log`(빌드 전체 로그의 뒷부분 512KiB, 흔한 비밀값은 가려짐), `truncated` | 아니요 |
 | `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `policySetVersion`, `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
 | `get_rule` | RULE-02 | `ruleId`, `policySetVersion`(앞서 받은 버전) | `policySetVersion`, `ruleId`, `text`, `examples`, `remediation` | 아니요 |
 | `list_data_sources` | DS-01 | 없음 | `dataSourceId`, `displayName`, `key`(테이블·버킷 이름), `description`, `permissions` | 아니요 |
@@ -28,7 +29,7 @@
 | 배포 `status` | `QUEUED`(대기), `IN_PROGRESS`(진행 중), `SUCCEEDED`, `FAILED`, `CANCELED` |
 | 단계 `status` | `SUCCESS`, `FAILURE`, `ABORTED`(중단), `NOT_RUN`(실행 안 됨), `IN_PROGRESS` |
 | 단계 이름 | `Verify`, `Build`, `Test`, `Push Image`, `Deploy Dev` (이 순서). 플랫폼 쪽 실패면 마지막에 개발 배포 단계 대신 `Platform` |
-| 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `REJECTED`(반려), `CANCELED` |
+| 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `CANCELED`. 반려를 없애기 전 요청은 `REJECTED`(반려)일 수 있다 |
 | 앱 `type` | `STATIC_WEBSITE` ↔ `gscode.yaml`의 `frontend`, `FE_BE`·`FE_BE_DB` ↔ `fullstack`. `FE_ONLY`는 표준 배포 절차가 지원하지 않는다 |
 | 앱 `status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` |
 
@@ -44,7 +45,6 @@ API 명세에는 있지만 지금 플랫폼에 구현되지 않은 도구다. **
 
 | 도구 | API | 생기면 쓰는 곳 |
 | --- | --- | --- |
-| `get_build_logs` | DEP-10 | 빌드 전체 로그 (SKILL.md 4.1) |
 | `get_check_results` | DEP-08 | 검사별 결과 |
 | `list_my_deployments` | DEP-03 | 배포 ID를 잃었을 때 최근 배포 찾기 |
 

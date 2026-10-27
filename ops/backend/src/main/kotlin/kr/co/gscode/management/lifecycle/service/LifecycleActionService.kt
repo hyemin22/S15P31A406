@@ -15,7 +15,7 @@ class LifecycleActionService(
     private val operationStarter: OperationStarter,
 ) {
     /**
-     * 수동 중지를 시작합니다(OPS-06, 기능 명세서 9.3.11). 심사 중이면 중지 절차에서 자동 반려됩니다.
+     * 수동 중지를 시작합니다(OPS-06, 기능 명세서 9.3.11). 심사 중이면 중지 절차에서 공개 심사 요청이 자동 취소됩니다.
      *
      * @param reason 중지 사유
      * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),

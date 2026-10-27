@@ -98,7 +98,7 @@ GitLab 값:
 Teams·Outlook 알림 값(선택):
 
 - `TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`은 운영 백엔드(운영 알림)와 배포 백엔드(공개 심사 결과 알림, S15P31A406-275)가 함께 읽습니다. 비워 두면 두 채널을 건너뛰고 플랫폼 알림만 남습니다.
-- 넣으면 공개 심사를 승인·보완 요청·반려할 때마다 실제 Teams 채널에 게시하고 요청자·담당자 메일 주소로 메일을 보냅니다. 시드 회원의 메일 주소로 실제 메일이 가므로 확인용 흐름 URL과 받아 볼 주소를 씁니다. 만드는 방법은 [운영 관리 README 「알림 확인 (로컬)」](../../../ops/backend/README.md#알림-확인-로컬)에 있습니다.
+- 넣으면 공개 심사를 승인·보완 요청할 때마다 실제 Teams 채널에 게시하고 요청자·담당자 메일 주소로 메일을 보냅니다. 시드 회원의 메일 주소로 실제 메일이 가므로 확인용 흐름 URL과 받아 볼 주소를 씁니다. 만드는 방법은 [운영 관리 README 「알림 확인 (로컬)」](../../../ops/backend/README.md#알림-확인-로컬)에 있습니다.
 - 카드·메일의 「포털에서 열기」 링크는 `MCP_PORTAL_URL`(비우면 `https://localhost:5173`)의 `/apps/{projectId}`입니다.
 
 로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
@@ -177,6 +177,7 @@ docker compose up -d --build
    - 노드의 containerd가 Harbor 주소(`host.docker.internal:18084`)만은 Harbor에서 직접 받도록 설정합니다. Docker Desktop의 Kubernetes 노드는 이미지를 내장 미러(`registry-mirror:1273`)로 받는데, 이 미러는 Docker 엔진에 이미 있는 이미지만 줍니다. 그래서 Harbor에만 있는 이미지는 이 설정이 없으면 `ImagePullBackOff`가 됩니다. 확인 과정과 원리는 [로컬 Kubernetes와 Harbor 연결](local-k8s-harbor.md)에 있습니다.
    - `.env`에 `DEPLOY_REPO_*`가 있으면 Argo CD에 저장소 인증 정보를 넣고, 내 브랜치의 `argocd/` 차트를 가리키는 루트 Application(`gscode-bootstrap`)을 만듭니다. 로컬 도메인(`gscode.localhost`)과 짧은 재조회 간격(30초)은 이때 넣습니다. 값이 없으면 이 단계를 건너뜁니다.
    - 배포 플랫폼이 Application을 읽을 Argo CD 계정(`gscode-platform`, 사용자 앱 읽기 전용)의 토큰을 발급해 `.env`의 `ARGOCD_BASE_URL`, `ARGOCD_TOKEN`에 넣습니다(없을 때만).
+   - Argo CD Notifications가 확인용 배포 반영 결과를 배포 백엔드(`http://host.docker.internal:8080/api/v1/webhooks/argocd`, HOOK-04)에 알릴 웹훅 토큰을 만들어 `.env`의 `ARGOCD_WEBHOOK_TOKEN`에 넣고(없을 때만), 같은 값으로 `argocd-notifications-secret`을 만듭니다. 배포 백엔드가 이미 떠 있었다면 다시 띄워야 새 값을 읽습니다. 이 값이 없으면 확인용 배포는 「반영 중」 없이 빌드가 성공하면 바로 성공으로 바뀝니다(S15P31A406-290).
 
 5. pod가 Harbor에서 이미지를 직접 받는지 확인합니다. Harbor에만 있는 새 이미지를 올려 pod로 받아 보고, 끝나면 지웁니다.
 

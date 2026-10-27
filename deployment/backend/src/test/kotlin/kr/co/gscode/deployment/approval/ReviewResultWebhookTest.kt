@@ -65,13 +65,12 @@ class ReviewResultWebhookTest(
     }
 
     @Test
-    fun `승인·보완 요청·반려가 커밋되면 Teams와 Outlook에 같은 제목·내용·포털 링크를 보낸다`() {
+    fun `승인·보완 요청이 커밋되면 Teams와 Outlook에 같은 제목·내용·포털 링크를 보낸다`() {
         val expected =
             mapOf(
                 "approve" to ("공개 승인" to "공개 심사가 승인되어 사내에 공개되었습니다.\n심사 의견: 의견 approve"),
                 "request-changes" to
                     ("보완 요청" to "공개 심사에서 보완을 요청받았습니다. 고친 뒤 다시 공개 요청해 주세요.\n심사 의견: 의견 request-changes"),
-                "reject" to ("반려" to "공개 심사가 반려되었습니다.\n심사 의견: 의견 reject"),
             )
         expected.forEach { (action, result) ->
             received.clear()
@@ -139,12 +138,12 @@ class ReviewResultWebhookTest(
         val appId = insertApp("실패 앱", "webhook-failure")
         val requestId = insertPublishRequest(appId)
 
-        decide("reject", requestId, """{"reason": "사내 보안 정책에 맞지 않습니다."}""")
+        decide("request-changes", requestId, """{"reason": "사용 데이터 범위를 줄여 주세요."}""")
 
         // 채널마다 처음 한 번과 재시도 한 번(max-retries=1)
         assertEquals(listOf(TEAMS_PATH, TEAMS_PATH, OUTLOOK_PATH, OUTLOOK_PATH), received.map { it.path })
         assertEquals(
-            "REJECTED",
+            "CHANGE_REQUIRED",
             jdbcTemplate.queryForObject(
                 "SELECT status::text FROM publish_request WHERE publish_request_id = ?",
                 String::class.java,

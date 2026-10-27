@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 
 /**
- * 공개 배포 요청을 조회하고 승인·보완 요청·반려합니다.
+ * 공개 배포 요청을 조회하고 승인·보완 요청합니다.
  * 승인자를 요청마다 지정하지 않고, 승인 권한([REVIEWER_ROLES])이 있는 회원 누구나 처리합니다. 단, 자기 요청은 처리할 수 없습니다.
  */
 @Service
@@ -83,7 +83,7 @@ class ApprovalService(
      *
      * 승인하면 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록합니다. 앱마다 심사는 하나만 있고 심사 중에는 개발 배포를 할 수 없으므로,
      * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 요청된 데이터 소스는 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춥니다.
-     * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청·반려합니다.
+     * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청합니다.
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
      * ERR-COMMON-07(502)로 응답합니다. 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
      * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).

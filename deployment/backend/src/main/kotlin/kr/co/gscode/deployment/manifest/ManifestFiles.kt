@@ -37,6 +37,19 @@ class AppDirectory(
             .getInstance("SHA-256")
             .digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /** release·주소 Application 이름(`<도메인>-<프로젝트 ID>-r<해시 10자>`, `<도메인>-<프로젝트 ID>-routing`)입니다. 도메인에도 숫자와 하이픈이 들어갈 수 있습니다. */
+        private val APPLICATION_NAME = Regex("^[a-z0-9-]+-([1-9][0-9]{0,18})-(?:r[0-9a-f]{10}|routing)$")
+
+        /** 사용자 앱 Application 이름에서 프로젝트 ID를 꺼냅니다. 형식이 다르면(플랫폼 Application 등) null입니다. */
+        fun projectIdOf(applicationName: String): Long? =
+            APPLICATION_NAME
+                .matchEntire(applicationName)
+                ?.groupValues
+                ?.get(1)
+                ?.toLongOrNull()
+    }
 }
 
 /** digest로 고정한 산출물 참조(`<저장소>@sha256:<64자>`)입니다. 컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트입니다. */

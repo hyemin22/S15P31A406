@@ -22,6 +22,25 @@ interface JenkinsClient {
     ): PipelineRun?
 
     /**
+     * 배포 ID 실행의 빌드 로그(consoleText) 뒷부분을 [maxBytes]바이트까지 읽습니다(DEP-10). 앱 Job의 빌드가 없으면 입구 Job의 빌드 로그를 읽습니다.
+     * 대기열에만 있거나 어디에도 없으면 null입니다. 비밀값은 Jenkins가 가린 그대로이므로, 화면에 보내기 전에 호출하는 쪽이 한 번 더 가립니다.
+     */
+    fun readLog(
+        appJob: String,
+        requestId: String,
+        maxBytes: Int,
+    ): BuildLog?
+
+    /**
+     * 배포 ID의 실행을 멈춥니다(DEP-16). 실행 중인 입구 Job·앱 Job 빌드는 중단하고, 대기열 항목은 지웁니다. 멈춘 것이 있으면 true입니다.
+     * 중단한 앱 Job 빌드도 파이프라인 마지막에 웹훅(HOOK-01)을 결과 ABORTED로 보냅니다.
+     */
+    fun cancelRun(
+        appJob: String,
+        requestId: String,
+    ): Boolean
+
+    /**
      * 썸네일 촬영 Job([job])을 실행 대기열에 넣습니다(S15P31A406-261, ADR 0029). 촬영 토큰은 Job의 비밀번호 파라미터라 빌드 기록에 남지 않습니다.
      * Job이 찍은 이미지를 썸네일 웹훅(HOOK-03)으로 올립니다.
      */
@@ -43,6 +62,14 @@ class ThumbnailCaptureTrigger(
 ) {
     override fun toString() = "ThumbnailCaptureTrigger(projectId=$projectId, requestId=$requestId, targetUrl=$targetUrl)"
 }
+
+/** 빌드 로그입니다. [buildNumber]는 앱 Job의 빌드 번호이고, 입구 Job의 로그면 null입니다. */
+data class BuildLog(
+    val buildNumber: Int?,
+    val text: String,
+    /** 로그가 길어 뒷부분만 담았으면 true입니다. */
+    val truncated: Boolean,
+)
 
 data class PipelineTriggerRequest(
     /** apps 폴더 안의 앱 Job 이름입니다. */

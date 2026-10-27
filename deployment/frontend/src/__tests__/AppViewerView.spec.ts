@@ -63,6 +63,7 @@ const PREVIEW: ProjectDetail = {
   deployImageName: null,
   developImageName: 'registry/apps/sales@sha256:test',
   pendingPublishRequest: null,
+  latestDevDeployment: null,
   latestReview: null,
   thumbnailUrl: null,
   favorite: false,
