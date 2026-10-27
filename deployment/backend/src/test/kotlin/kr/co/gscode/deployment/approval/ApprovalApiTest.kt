@@ -182,6 +182,73 @@ class ApprovalApiTest(
         decide("approve", reviewerId).andExpect { error(401, "ERR-COMMON-02") }
     }
 
+    @Test
+    fun `요청자가 담당자면 심사 결과 알림을 한 건만 남긴다`() {
+        decide("approve", reviewerId).andExpect { status { isOk() } }
+
+        assertEquals(
+            listOf(
+                Saved(
+                    requesterId,
+                    "「유류 재고 대시보드」 공개 승인",
+                    "공개 심사가 승인되어 사내에 공개되었습니다.",
+                    "/apps/$projectId",
+                ),
+            ),
+            savedNotifications(),
+        )
+    }
+
+    @Test
+    fun `승인·보완 요청·반려 결과를 요청자와 담당자에게 알린다`() {
+        val expected =
+            mapOf(
+                "approve" to
+                    ("공개 승인" to "공개 심사가 승인되어 사내에 공개되었습니다.\n심사 의견: 의견 approve"),
+                "request-changes" to
+                    ("보완 요청" to "공개 심사에서 보완을 요청받았습니다. 고친 뒤 다시 공개 요청해 주세요.\n심사 의견: 의견 request-changes"),
+                "reject" to ("반려" to "공개 심사가 반려되었습니다.\n심사 의견: 의견 reject"),
+            )
+        expected.forEach { (action, result) ->
+            val appId = insertApp(developerId, "앱 $action", "app-$action")
+            val requestId = insertPublishRequest(appId, requesterId)
+
+            decide(action, reviewerId, """{"reason": "의견 $action"}""", requestId).andExpect { status { isOk() } }
+
+            val (label, content) = result
+            assertEquals(
+                listOf(requesterId, developerId).map { Saved(it, "「앱 $action」 $label", content, "/apps/$appId") },
+                savedNotifications(appId),
+            )
+        }
+    }
+
+    @Test
+    fun `긴 심사 의견은 앞부분만 알린다`() {
+        decide("reject", reviewerId, """{"reason": "${"가".repeat(300)}"}""").andExpect { status { isOk() } }
+
+        assertEquals("공개 심사가 반려되었습니다.\n심사 의견: ${"가".repeat(200)}…", savedNotifications().single().content)
+    }
+
+    @Test
+    fun `판정한 승인자가 담당자여도 본인에게는 알리지 않는다`() {
+        val adminAppId = insertApp(adminId, "관리자의 앱", "admin-app")
+        val adminAppRequestId = insertPublishRequest(adminAppId, requesterId)
+
+        decide("approve", adminId, publishRequestId = adminAppRequestId).andExpect { status { isOk() } }
+
+        assertEquals(listOf(requesterId), savedNotifications(adminAppId).map { it.recipientId })
+    }
+
+    @Test
+    fun `활동 중이 아닌 요청자에게는 알리지 않는다`() {
+        jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", requesterId)
+
+        decide("approve", reviewerId).andExpect { status { isOk() } }
+
+        assertEquals(emptyList(), savedNotifications())
+    }
+
     private fun decide(
         action: String,
         memberId: Long,
@@ -216,6 +283,23 @@ class ApprovalApiTest(
     private fun savedApp(): Map<String, Any?> {
         entityManager.flush()
         return jdbcTemplate.queryForMap("SELECT status::text AS status, deploy_image_name FROM app WHERE app_id = ?", projectId)
+    }
+
+    private data class Saved(
+        val recipientId: Long,
+        val title: String,
+        val content: String,
+        val url: String?,
+    )
+
+    /** 앱 상세를 가리키는 알림을 받는 사람 순서로 읽습니다. */
+    private fun savedNotifications(appId: Long = projectId): List<Saved> {
+        entityManager.flush()
+        return jdbcTemplate.query(
+            "SELECT recipient_id, title, content, url FROM notification WHERE url = ? ORDER BY recipient_id",
+            { rs, _ -> Saved(rs.getLong("recipient_id"), rs.getString("title"), rs.getString("content"), rs.getString("url")) },
+            "/apps/$appId",
+        )
     }
 
     private fun insertApp(
