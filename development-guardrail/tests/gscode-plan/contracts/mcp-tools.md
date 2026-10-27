@@ -1,6 +1,6 @@
 # GSCode MCP 공통 계약
 
-도구 이름·입력·응답의 원본은 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)입니다. 이 문서에 별도 도구 목록이나 도구별 스키마를 두지 않습니다. 기존 REST API에서 도구를 생성하는 [ADR 0019](../../../../docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)를 따릅니다. mock MCP 서버는 만들지 않고 실제 서버로 검증합니다.
+도구 이름·입력·응답의 원본은 [API 명세](../../../../docs/wiki/02-architecture/api-spec.md)입니다. 이 문서에 별도 도구 목록이나 도구별 스키마를 두지 않습니다. 기존 REST API에서 도구를 생성하는 [ADR 0019](../../../../docs/wiki/02-architecture/adr/0019-mcp-tools-from-rest-api.md)를 따릅니다. 사람이 보는 행동 확인 체크리스트는 mock 없이 실제 서버로 확인합니다. 반복 실행하는 스킬 검증은 고정 응답(mock)을 쓰고, 그 응답을 이 계약과 API 명세에 맞춥니다([스킬 검증 설계](../../../../docs/wiki/02-architecture/skill-evaluation.md#7-측정과-합격-기준)).
 
 ## 연결과 권한
 
@@ -27,7 +27,7 @@
 
 기획 확정 전과 코드 작성 전에 get_rules로 규칙과 policySetVersion을 읽고 보존합니다. 원문을 인용할 때는 같은 버전의 get_rule 결과만 사용합니다. frontend는 기존 STATIC_WEBSITE·FE_ONLY, fullstack은 FE_BE·FE_BE_DB에 대응합니다. 기획 스킬의 생성값은 기존 STATIC_WEBSITE/FE_BE를 유지합니다.
 
-규칙 원본은 Git policies, 제공본은 S3(로컬 SeaweedFS)의 버전별 비공개 묶음입니다. 탐지 코드는 규칙 응답에 포함하지 않습니다.
+규칙 원본은 운영 관리에서 발행하는 S3(로컬 SeaweedFS)의 버전별 비공개 묶음이고, Git `policies/`는 첫 묶음의 원본입니다([ADR 0025](../../../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 탐지 코드는 규칙 응답에 포함하지 않습니다.
 
 ## 검증
 

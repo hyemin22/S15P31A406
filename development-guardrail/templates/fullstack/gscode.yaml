@@ -14,5 +14,5 @@ resources:
     request: 256Mi
     limit: 512Mi
 
-# 쓰는 데이터. 기획 스킬(gscode-plan)이 채웁니다.
+# 앱이 쓰는 회사 데이터입니다. 개발하면서 회사 규칙 G-02에 따라 선언합니다.
 data: []

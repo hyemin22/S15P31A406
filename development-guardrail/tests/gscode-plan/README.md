@@ -19,7 +19,7 @@
 | `development-guardrail/plugins/gscode/skills/gscode-plan/` | Skill 원본: `SKILL.md`, `references/`(질문 흐름·응답 형식·생성 검증 규칙·클라이언트별 표시), `scripts/preview.ps1`, `assets/`, `agents/openai.yaml`(Codex 표시 정보) |
 | `development-guardrail/tests/gscode-plan/contracts/` | 실제 배포 플랫폼 MCP 계약(`mcp-tools.md`)과 기획 필드 계약(`planning-ui.md`) |
 | `development-guardrail/tests/gscode-plan/docs/userflow.html` | 기획 유저 플로우 다이어그램(브라우저로 열기) |
-| `development-guardrail/tests/gscode-plan/tests/` | 실제 Claude 행동을 직접 확인하는 수동 체크리스트(`agent-*.md`) |
+| `development-guardrail/tests/gscode-plan/tests/` | 실제 Claude 행동을 사람이 직접 확인하는 체크리스트(`agent-planning-ux.md`) |
 
 이 README와 `contracts/`, `tests/` 안의 문서에 나오는 `skills/gscode-plan/…` 경로는 위 플러그인 안의 스킬 폴더를 뜻한다.
 
@@ -47,6 +47,6 @@ claude plugin install gscode@gscode
 HTML 미리보기는 Windows PowerShell 스크립트로 시스템 임시 폴더에 만들고, 기획이 끝나면 지운다. PowerShell이 없는 환경(macOS·Linux)에서는 미리보기 없이 글로 설명한다.
 
 ## 알려진 제약
-- 남은 플랫폼 확인 사항은 `contracts/mcp-tools.md` 7절에 있다(운영·개발 주소, 데이터 소스 연결의 권한 의미, 규칙 조회 도구 등).
+- 기획 스킬은 `gscode.yaml`을 쓰지 않는다. 앱이 쓰는 회사 데이터는 개발 중인 AI가 회사 규칙 G-02에 따라 `data`에 선언하고, 데이터 사용 승인의 원본은 플랫폼에 등록된 앱 데이터(`get_project`의 `dataSources`)다(10.27, S15P31A406-268).
 - 자료 승인 상태값과 "미승인 자료를 샘플 자료로 대신해 개발" 정책이 정해지지 않았다.
 - 생성 승인은 Skill 동작 규칙이며 서버가 검증할 수 있는 승인 기록은 없다.

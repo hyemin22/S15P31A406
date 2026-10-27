@@ -6,7 +6,7 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| [`gscode-plan/`](gscode-plan/README.md) | 기획 스킬 `gscode-plan`의 Mock MCP 서버, 검증 드라이버, 자동 테스트, 계약 초안 (MVP) |
+| [`gscode-plan/`](gscode-plan/README.md) | 기획 스킬 `gscode-plan`이 따르는 MCP·기획 필드 계약(`contracts/`), 유저 플로우 다이어그램, 실제 Claude 행동을 사람이 확인하는 체크리스트(`tests/agent-planning-ux.md`)입니다. 자동 테스트는 없습니다. |
 | [`gscode-deploy/`](gscode-deploy/README.md) | 배포 스킬 `gscode-deploy`의 행동 확인 체크리스트와, 스킬이 적은 MCP 도구·상태 값·검사 명령이 배포 플랫폼·CI와 같은지 보는 계약 테스트입니다. `python -m unittest discover -s development-guardrail/tests/gscode-deploy` |
 | `policies/` | 규칙 파일(`policies/`)의 머리말·본문 절 형식과 탐지 방법을 쓰지 않았는지 확인합니다. `python -m unittest discover -s development-guardrail/tests/policies` |
 | `templates/` | 템플릿 동기화 스크립트(`templates/sync-template.sh`)가 템플릿 폴더를 임시 bare 저장소의 루트에 스냅샷 커밋으로 올리는지 확인합니다. git과 sh가 필요합니다. `python -m unittest discover -s development-guardrail/tests/templates` |
