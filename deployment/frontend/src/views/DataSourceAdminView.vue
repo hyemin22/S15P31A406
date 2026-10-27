@@ -6,6 +6,7 @@ import {
   DATA_SOURCE_PERMISSION_LABELS,
   DATA_SOURCE_TARGET_LABELS,
   deleteDataSource,
+  isDataSourceKeyRequired,
   listDataSources,
 } from '@/api/dataSource'
 import { ApiError } from '@/api/http'
@@ -139,7 +140,13 @@ onMounted(load)
             </div>
           </TableCell>
           <TableCell>{{ DATA_SOURCE_TARGET_LABELS[source.target] }}</TableCell>
-          <TableCell class="text-caption">{{ source.key ?? '-' }}</TableCell>
+          <TableCell class="text-caption">
+            <!-- 테이블명 없는 앱 전용 테이블은 앱마다 테이블을 만듭니다. -->
+            {{
+              source.key ??
+              (isDataSourceKeyRequired(source.target, source.permissions) ? '-' : '앱 전용')
+            }}
+          </TableCell>
           <TableCell>
             <div class="flex flex-wrap gap-1">
               <StatusBadge

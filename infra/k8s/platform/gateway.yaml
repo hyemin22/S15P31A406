@@ -23,3 +23,41 @@ spec:
           selector:
             matchLabels:
               gscode.co.kr/managed: 'true'
+---
+# 맞는 경로가 없는 주소(배포 전 앱의 공개·확인용 주소, 등록되지 않은 주소)는 빈 404 대신 GSCode 404 안내를 받습니다.
+# 호스트를 적지 않아 모든 호스트에 붙지만, 호스트를 적은 HTTPRoute(앱·플랫폼 주소)가 항상 먼저입니다(Gateway API의 호스트 우선순위).
+# 로그인하지 않은 사람에게는 404 안내도 보여 주지 않습니다(S15P31A406-253). 브라우저의 주소창 이동은 플랫폼 포털의
+# 404 화면(/errors/404)으로 보내고, 포털이 로그인을 먼저 요구합니다. 운영 포털 주소이며 로컬 오버레이가 바꿉니다.
+# 그 밖의 요청(스크립트·이미지·API, Fetch Metadata가 없는 클라이언트)은 정적 게이트웨이의 안내 화면 404를 받습니다.
+# 앱으로 보내지 않으므로 앱 접근 인증(ADR 0016)을 붙이지 않습니다. 쿠키·인증 헤더는 넘기지 않습니다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: not-found
+spec:
+  parentRefs:
+    - name: gscode
+  rules:
+    # 같은 경로라도 메서드·헤더 조건이 많은 규칙이 먼저입니다(Gateway API 규칙 우선순위).
+    - matches:
+        - path: { type: PathPrefix, value: / }
+          method: GET
+          headers:
+            - { name: Sec-Fetch-Dest, value: document }
+            - { name: Sec-Fetch-Mode, value: navigate }
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            hostname: gscode.co.kr
+            path: { type: ReplaceFullPath, replaceFullPath: /errors/404 }
+            statusCode: 302
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Cookie, Authorization]
+      backendRefs:
+        - name: static-gateway
+          port: 8081

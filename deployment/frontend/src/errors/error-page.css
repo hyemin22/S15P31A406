@@ -82,6 +82,17 @@
   text-wrap: balance;
   word-break: keep-all;
 }
+.error-intro {
+  margin-top: 20px;
+  max-width: 470px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.75;
+  word-break: keep-all;
+}
 .error-description {
   margin-top: 24px;
   color: var(--muted-foreground);
@@ -99,7 +110,15 @@
 }
 .error-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 32px;
+}
+.error-back-button {
+  border-radius: 9px;
+  padding-inline: 19px;
+  font-size: 14px;
+  gap: 9px;
 }
 .error-home-button {
   border-radius: 9px;
@@ -283,11 +302,16 @@
     font-size: 32px;
     letter-spacing: -1.2px;
   }
+  .error-intro,
   .error-description,
   .error-hint {
     max-width: 380px;
     margin-inline: auto;
     font-size: 14px;
+  }
+  .error-intro {
+    font-size: 13px;
+    text-align: left;
   }
   .error-description {
     margin-top: 18px;

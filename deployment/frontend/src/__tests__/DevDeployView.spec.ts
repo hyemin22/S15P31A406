@@ -33,6 +33,17 @@ const PROJECT: ProjectDetail = {
   devServiceUrl: 'https://sales-dashboard.dev.gscode.co.kr',
   deployImageName: null,
   developImageName: null,
+  pendingPublishRequest: null,
+}
+
+const UNDER_REVIEW: ProjectDetail = {
+  ...PROJECT,
+  developImageName: 'gscode/sales-dashboard@sha256:1',
+  pendingPublishRequest: {
+    publishRequestId: 21,
+    requesterId: 11,
+    requestedAt: '2026-10-26T10:00:00+09:00',
+  },
 }
 
 const MAIN: Branch = {
@@ -72,14 +83,21 @@ function errorResponse(status: number, code: string, message: string): Response 
   return jsonResponse(status, { error: { code, message } })
 }
 
-/** 조회는 주소마다 정해 둔 응답을, 배포 요청(POST)은 deployResponses를 차례로 돌려줍니다. */
-function fetchFor(options: { project?: Response; branches?: Response[]; deploy?: Response[] }) {
+/** 조회는 주소마다 정해 둔 응답을, 배포 요청(POST)은 deployResponses를 차례로 돌려줍니다. 앱(projects)은 차례로 돌려줍니다. */
+function fetchFor(options: {
+  project?: Response
+  projects?: ProjectDetail[]
+  branches?: Response[]
+  deploy?: Response[]
+}) {
+  const projects = [...(options.projects ?? [PROJECT])]
   const branches = [...(options.branches ?? [jsonResponse(200, { data: [MAIN, FEATURE] })])]
   const deploy = [...(options.deploy ?? [])]
   return vi.fn<typeof fetch>(async (input) => {
     const url = String(input)
     if (url === '/api/v1/projects/3') {
-      return options.project ?? jsonResponse(200, { data: PROJECT })
+      const project = projects.length > 1 ? projects.shift()! : projects[0]!
+      return options.project ?? jsonResponse(200, { data: project })
     }
     if (url === '/api/v1/projects/3/repository/branches') {
       return branches.length > 1 ? branches.shift()! : branches[0]!
@@ -127,6 +145,23 @@ describe('DevDeployView', () => {
     expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
   })
 
+  it('제목 위에 대시보드 › 앱 이름 › 확인용 배포 위치를 보여 준다', async () => {
+    const wrapper = await mountView(fetchFor({}))
+
+    const nav = wrapper.find('nav[aria-label="위치"]')
+    expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['대시보드', '/dashboard'],
+      ['판매량 대시보드', '/apps/3'],
+    ])
+    expect(nav.text()).toBe('대시보드판매량 대시보드확인용 배포')
+  })
+
+  it('앱을 받기 전에는 위치 표시를 그리지 않는다', async () => {
+    const wrapper = await mountView(vi.fn<typeof fetch>(() => new Promise<Response>(() => {})))
+
+    expect(wrapper.find('nav[aria-label="위치"]').exists()).toBe(false)
+  })
+
   it('고른 브랜치로 확인용 배포를 요청하고 시작했다고 알린다', async () => {
     const fetchMock = fetchFor({
       deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
@@ -149,9 +184,49 @@ describe('DevDeployView', () => {
     expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
   })
 
-  it('공개 심사 중이라 거절되면(ERR-DEP-08) 서버 메시지를 보여준다', async () => {
+  it('공개 심사 중이면 이유를 보여 주고 확인용 배포 요청을 막는다', async () => {
+    const fetchMock = fetchFor({ projects: [UNDER_REVIEW] })
+    const wrapper = await mountView(fetchMock)
+
+    expect(wrapper.find('[role=status]').text()).toBe(
+      '공개 심사 중에는 확인용 배포를 할 수 없습니다. 앱 상세에서 심사를 회수하면 다시 배포할 수 있습니다.',
+    )
+    const button = deployButton(wrapper)
+    expect(button.attributes('aria-disabled')).toBe('true')
+    const noteId = button.attributes('aria-describedby')!
+    expect(wrapper.find(`[id="${noteId}"]`).text()).toBe(
+      '공개 심사 중에는 확인용 배포를 할 수 없습니다',
+    )
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/v1/projects/3/deployments/dev',
+      expect.anything(),
+    )
+  })
+
+  it('화면을 연 뒤 공개 요청을 보내 거절되면(ERR-DEP-08) 앱을 다시 불러와 심사 중이라고 알린다', async () => {
     const wrapper = await mountView(
       fetchFor({
+        projects: [PROJECT, UNDER_REVIEW],
+        deploy: [errorResponse(409, 'ERR-DEP-08', '공개 심사 중에는 개발 배포를 할 수 없습니다.')],
+      }),
+    )
+
+    await deployButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=status]').text()).toContain(
+      '공개 심사 중에는 확인용 배포를 할 수 없습니다',
+    )
+    expect(deployButton(wrapper).attributes('aria-disabled')).toBe('true')
+  })
+
+  it('ERR-DEP-08 뒤 앱을 다시 불러오지 못해도 서버 메시지를 보여준다', async () => {
+    const wrapper = await mountView(
+      fetchFor({
+        project: jsonResponse(200, { data: PROJECT }),
         deploy: [errorResponse(409, 'ERR-DEP-08', '공개 심사 중에는 개발 배포를 할 수 없습니다.')],
       }),
     )
@@ -160,7 +235,6 @@ describe('DevDeployView', () => {
     await flushPromises()
 
     expect(wrapper.find('[role=alert]').text()).toBe('공개 심사 중에는 개발 배포를 할 수 없습니다.')
-    expect(deployButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it('고른 브랜치가 없어졌으면(ERR-DEP-02) 브랜치를 다시 불러와 기본 브랜치로 돌아간다', async () => {

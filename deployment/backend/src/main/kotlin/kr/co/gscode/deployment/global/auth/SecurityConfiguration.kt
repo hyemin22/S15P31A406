@@ -9,10 +9,13 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.mcp.McpResourceProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Profile
+import org.springframework.core.annotation.Order
+import org.springframework.core.io.ResourceLoader
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -21,7 +24,7 @@ import org.springframework.security.web.SecurityFilterChain
 import tools.jackson.databind.json.JsonMapper
 
 /**
- * local이 아닌 환경의 인증입니다. [PUBLIC_PATHS]를 뺀 모든 요청은 인증 서버가 발급한 플랫폼 JWT(`Authorization: Bearer`)가 있어야 하고,
+ * local이 아닌 환경의 인증입니다. `/internal/` 하위는 ops 서비스 JWT로, [PUBLIC_PATHS]를 뺀 나머지는 플랫폼 JWT로 인증합니다.
  * 관리자 API([ADMIN_PATH])는 토큰의 역할이 관리자여야 합니다. 요청 본문을 검증하기 전에 막으므로 관리자가 아니면 항상 403입니다.
  * 서명·클레임만 확인하고, 로그아웃·만료 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다.
  *
@@ -31,7 +34,33 @@ import tools.jackson.databind.json.JsonMapper
 @Configuration(proxyBeanMethods = false)
 @Profile("!local")
 @Import(PlatformJwtVerifierConfiguration::class)
+@EnableConfigurationProperties(DeploymentInternalTokenProperties::class)
 class JwtSecurityConfiguration {
+    @Bean
+    @Order(1)
+    fun internalApiSecurityFilterChain(
+        http: HttpSecurity,
+        jsonMapper: JsonMapper,
+        jwt: PlatformJwtVerifierProperties,
+        properties: DeploymentInternalTokenProperties,
+        resources: ResourceLoader,
+    ): SecurityFilterChain {
+        val decoder = DeploymentInternalTokenDecoder(jwt, properties, resources)
+        val errors = SecurityErrorWriter(jsonMapper)
+        return http
+            .securityMatcher("/internal/**")
+            .commonSettings()
+            .authorizeHttpRequests { it.anyRequest().authenticated() }
+            .oauth2ResourceServer {
+                it.jwt { config -> config.decoder(decoder) }
+                it.authenticationEntryPoint { request, response, _ -> errors.write(request, response, ErrorCode.UNAUTHORIZED) }
+            }.exceptionHandling {
+                it
+                    .authenticationEntryPoint { request, response, _ -> errors.write(request, response, ErrorCode.UNAUTHORIZED) }
+                    .accessDeniedHandler { request, response, _ -> errors.write(request, response, ErrorCode.FORBIDDEN) }
+            }.build()
+    }
+
     @Bean
     fun securityFilterChain(
         http: HttpSecurity,
@@ -115,7 +144,7 @@ private fun HttpSecurity.commonSettings(): HttpSecurity =
 /** 보안 필터에서 막힌 요청도 API 명세의 오류 형식(`{ "error": ... }`)으로 응답합니다. */
 private class SecurityErrorWriter(
     private val jsonMapper: JsonMapper,
-    private val mcp: McpResourceProperties,
+    private val mcp: McpResourceProperties? = null,
 ) {
     fun write(
         request: HttpServletRequest,
@@ -124,7 +153,8 @@ private class SecurityErrorWriter(
     ) {
         response.status = errorCode.status.value()
         if (errorCode == ErrorCode.UNAUTHORIZED) {
-            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer resource_metadata=\"${mcp.metadataUrl(request)}\"")
+            val challenge = mcp?.let { "Bearer resource_metadata=\"${it.metadataUrl(request)}\"" } ?: "Bearer"
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge)
         }
         response.contentType = MediaType.APPLICATION_JSON_VALUE
         response.characterEncoding = Charsets.UTF_8.name()

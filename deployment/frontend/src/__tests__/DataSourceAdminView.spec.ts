@@ -31,6 +31,15 @@ const BUCKET: DataSource = {
   description: null,
 }
 
+const PRIVATE_APP_TABLE: DataSource = {
+  dataSourceId: 3,
+  target: 'SHARED_RDBMS',
+  key: null,
+  permissions: ['PRIVATE_APP_TABLE'],
+  displayName: '앱 전용 테이블',
+  description: null,
+}
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -94,6 +103,122 @@ describe('DataSourceAdminView', () => {
     expect(rows[0]!.text()).toContain('읽기')
     expect(rows[1]!.text()).toContain('오브젝트 스토리지')
     expect(rows[1]!.text()).toContain('생성')
+  })
+
+  it('테이블명 없는 앱 전용 테이블은 「앱 전용」으로 보여 준다', async () => {
+    const wrapper = await mountView(
+      fetchSequence(jsonResponse(200, { data: [PRIVATE_APP_TABLE, { ...BUCKET, key: null }] })),
+    )
+
+    const keyCells = wrapper.findAll('tbody tr').map((row) => row.findAll('td')[2]!.text())
+    expect(keyCells).toEqual(['앱 전용', '-'])
+  })
+
+  it('공용 PostgreSQL에 앱 전용 테이블 권한만 고르면 테이블명을 비워 null로 보낸다', async () => {
+    const fetchMock = fetchSequence(
+      jsonResponse(200, { data: [] }),
+      jsonResponse(201, { data: PRIVATE_APP_TABLE }),
+      jsonResponse(200, { data: [PRIVATE_APP_TABLE] }),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '데이터 소스 등록')!
+      .trigger('click')
+    await flushPromises()
+    await inBody('#data-source-target-SHARED_RDBMS').trigger('click')
+    expect(inBody('label[for="data-source-key"]').text()).toBe('테이블명')
+
+    // 기존 테이블을 읽는 권한이 섞이면 테이블명이 있어야 합니다.
+    await inBody('#data-source-permission-READ').trigger('click')
+    await inBody('#data-source-permission-PRIVATE_APP_TABLE').trigger('click')
+    await inBody('#data-source-display-name').setValue('앱 전용 테이블')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(inBody('#data-source-key').attributes('aria-invalid')).toBe('true')
+
+    await inBody('#data-source-permission-READ').trigger('click')
+    expect(inBody('label[for="data-source-key"]').text()).toMatch(/^테이블명\s+선택$/)
+    expect(inBody('#data-source-key-hint').text()).toContain('비워 둘 수 있습니다')
+    await inBody('#data-source-key').setValue('  ')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          target: 'SHARED_RDBMS',
+          key: null,
+          permissions: ['PRIVATE_APP_TABLE'],
+          displayName: '앱 전용 테이블',
+          description: null,
+        }),
+      }),
+    )
+    expect(wrapper.findAll('tbody tr')[0]!.text()).toContain('앱 전용')
+  })
+
+  it('다른 종류는 앱 전용 테이블 권한만 골라도 테이블명·버킷이 있어야 한다', async () => {
+    const fetchMock = fetchSequence(jsonResponse(200, { data: [] }))
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '데이터 소스 등록')!
+      .trigger('click')
+    await flushPromises()
+    await inBody('#data-source-target-OBJECT_STORAGE').trigger('click')
+    await inBody('#data-source-permission-PRIVATE_APP_TABLE').trigger('click')
+    await inBody('#data-source-display-name').setValue('보고서 파일')
+    expect(inBody('label[for="data-source-key"]').text()).toBe('버킷')
+    expect(document.body.querySelector('#data-source-key-hint')).toBeNull()
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(inBody('#data-source-key').attributes('aria-invalid')).toBe('true')
+  })
+
+  it('테이블명 없는 앱 전용 테이블을 고치면 null로 보내고, 이미 있으면 서버의 안내를 보여 준다', async () => {
+    const fetchMock = fetchSequence(
+      jsonResponse(200, { data: [PRIVATE_APP_TABLE] }),
+      errorResponse(
+        409,
+        'ERR-DS-04',
+        '앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.',
+      ),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.find('button[aria-label="앱 전용 테이블 수정"]').trigger('click')
+    await flushPromises()
+    expect((inBody('#data-source-key').element as HTMLInputElement).value).toBe('')
+    await buttonInBody('저장').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources/3',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          target: 'SHARED_RDBMS',
+          key: null,
+          permissions: ['PRIVATE_APP_TABLE'],
+          displayName: '앱 전용 테이블',
+          description: null,
+        }),
+      }),
+    )
+    expect(inBody('[role="alert"]').text()).toBe(
+      '앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.',
+    )
+    expect(document.body.querySelector('#data-source-form')).not.toBeNull()
   })
 
   it('등록한 데이터 소스가 없으면 안내를 보여 준다', async () => {

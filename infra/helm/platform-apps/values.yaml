@@ -64,6 +64,13 @@ images:
     repository: gscode/ops-frontend
     tag: ""
 
+# 인증 서버가 발급한 JWT를 SSM <global.ssmPrefix>/service-tokens/ops-deployment-internal에 등록한 뒤 켭니다.
+# ExternalSecret이 Secret을 만들고 ops·배포 플랫폼에 같은 token 키를 환경변수로 주입합니다(ADR 0021).
+# 자동 재시작은 하지 않습니다. JWT 교체 후 동기화 확인·Pod 재시작은 운영 담당자가 진행합니다.
+opsDeploymentInternal:
+  enabled: false
+  secretName: gscode-ops-deployment-internal-v1
+
 # 앱별 pod 수. 운영 관리 API는 가짜 구현(앱 백업, 공용 DB 관리 계정, 배포 플랫폼 런타임 제어 등)이 남아 있어
 # 플랫폼 JWT를 검증하는 환경에서는 기동하지 않으므로(FakeImplementationGuard) 실제 구현이 들어올 때까지 0으로 둡니다.
 replicas:

@@ -20,6 +20,7 @@ function project(overrides: Partial<DashboardProject>): DashboardProject {
     projectId: 1,
     name: '앱',
     domain: 'app',
+    type: 'STATIC_WEBSITE',
     category: 'DASHBOARD',
     status: 'DEVELOPING',
     stage: 'DEVELOPING',
@@ -37,7 +38,13 @@ function project(overrides: Partial<DashboardProject>): DashboardProject {
 const PROJECTS: DashboardProject[] = [
   project({ projectId: 1, name: '저장소 없는 앱', repoUrl: null }),
   project({ projectId: 2, name: '배포 전 앱' }),
-  project({ projectId: 3, name: '확인 중 앱', devDeployed: true }),
+  project({
+    projectId: 3,
+    name: '확인 중 앱',
+    type: 'FE_BE_DB',
+    devDeployed: true,
+    devServiceUrl: 'https://check.dev.gscode.co.kr',
+  }),
   project({
     projectId: 4,
     name: '심사 중 앱',
@@ -102,29 +109,100 @@ afterEach(() => {
 })
 
 describe('DashboardView', () => {
-  it('상태별 개수와 앱마다 다음 할 일을 보여 준다', async () => {
+  it('상태별 개수와 앱마다 단계 · 분류 배지를 이름 위에 보여 준다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
     const tiles = wrapper.findAll('[aria-pressed]').map((tile) => tile.text())
     expect(tiles).toEqual(['전체5', '만드는 중3', '승인 대기1', '운영 중1'])
 
-    expect(row(wrapper, '저장소 없는 앱').find('a[href="/projects/1/repository"]').text()).toBe(
-      '저장소 연결',
-    )
-    expect(row(wrapper, '배포 전 앱').find('a[href="/projects/2/dev-deploy"]').text()).toBe(
-      '확인용 배포',
-    )
-    expect(row(wrapper, '확인 중 앱').text()).toContain('확인 중')
-    expect(row(wrapper, '확인 중 앱').find('a[href="/projects/3/publish"]').text()).toBe(
-      '공개 요청',
-    )
-    expect(row(wrapper, '심사 중 앱').find('a[href="/publish-requests/40"]').text()).toBe(
-      '진행 상황',
-    )
-    const open = row(wrapper, '운영 앱').find('a[href="https://op.gscode.co.kr"]')
-    expect(open.text()).toBe('열기')
-    expect(open.attributes('target')).toBe('_blank')
+    const item = row(wrapper, '확인 중 앱')
+    const [badges, name] = item.findAll('li > div:first-child > *')
+    expect(badges!.text()).toBe('확인용 배포 완료대시보드')
+    const [stage, category] = badges!.findAll('[data-slot="badge"]')
+    expect(stage!.text()).toBe('확인용 배포 완료')
+    expect(category!.text()).toBe('대시보드')
+    expect(category!.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'h-[26px]']))
+    expect(name!.text()).toBe('확인 중 앱')
+    expect(name!.attributes('href')).toBe('/apps/3')
     expect(row(wrapper, '운영 앱').find('a[href="/projects/5/dev-deploy"]').text()).toBe('업데이트')
+  })
+
+  it('행에 서비스 주소를 글자로 보여 주지 않는다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    expect(wrapper.find('ul').text()).not.toContain('gscode.co.kr')
+  })
+
+  it('공개된 앱은 공개 주소를 새 탭으로 연다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    const open = row(wrapper, '운영 앱').find('a[target="_blank"]')
+    expect(open.attributes('href')).toBe('https://op.gscode.co.kr')
+    expect(open.attributes('rel')).toBe('noopener noreferrer')
+    expect(open.text()).toBe('대시보드 접속하기(새 탭에서 열림)')
+  })
+
+  it('업데이트 승인 대기 중인 공개 앱도 공개 주소로 연다', async () => {
+    const wrapper = await mountView(
+      dashboardOf([
+        project({
+          name: '업데이트 대기 앱',
+          type: 'FE_BE',
+          status: 'OPERATING',
+          stage: 'PENDING_REVIEW',
+          devDeployed: true,
+          serviceUrl: 'https://update.gscode.co.kr',
+        }),
+      ]),
+    )
+
+    const open = row(wrapper, '업데이트 대기 앱').find('a[target="_blank"]')
+    expect(open.attributes('href')).toBe('https://update.gscode.co.kr')
+    expect(open.text()).toBe('웹앱 접속하기(새 탭에서 열림)')
+  })
+
+  it('공개 전이면 확인용 주소를 확인용이라고 밝혀 새 탭으로 연다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    const open = row(wrapper, '확인 중 앱').find('a[target="_blank"]')
+    expect(open.attributes('href')).toBe('https://check.dev.gscode.co.kr')
+    expect(open.attributes('rel')).toBe('noopener noreferrer')
+    expect(open.text()).toBe('확인용 웹앱 접속하기(새 탭에서 열림)')
+    expect(row(wrapper, '심사 중 앱').find('a[target="_blank"]').text()).toBe(
+      '확인용 대시보드 접속하기(새 탭에서 열림)',
+    )
+  })
+
+  it('확인용 배포 전이면 접속 버튼을 누를 수 없고 이유를 알린다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    for (const name of ['저장소 없는 앱', '배포 전 앱']) {
+      const item = row(wrapper, name)
+      expect(item.find('a[target="_blank"]').exists()).toBe(false)
+      const button = item.find('button')
+      expect(button.text()).toBe('대시보드 접속하기')
+      expect(button.attributes('aria-disabled')).toBe('true')
+      // 이유는 행에 글자로 두지 않고 툴팁과 화면 낭독기용 버튼 설명으로만 전합니다.
+      const note = item.find(`[id="${button.attributes('aria-describedby')}"]`)
+      expect(note.text()).toBe('확인용 배포 전입니다')
+      expect(note.classes()).toContain('sr-only')
+    }
+  })
+
+  it('중지된 앱은 확인용 배포가 있어도 접속 버튼을 누를 수 없다', async () => {
+    const wrapper = await mountView(
+      dashboardOf([
+        project({ name: '중지 앱', status: 'STOPPED', stage: 'STOPPED', devDeployed: true }),
+      ]),
+    )
+
+    const item = row(wrapper, '중지 앱')
+    expect(item.find('a[target="_blank"]').exists()).toBe(false)
+    const button = item.find('button')
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect(item.find(`[id="${button.attributes('aria-describedby')}"]`).text()).toBe(
+      '중지된 앱입니다',
+    )
   })
 
   it('개수 칸을 누르면 그 상태의 앱만 보여 준다', async () => {

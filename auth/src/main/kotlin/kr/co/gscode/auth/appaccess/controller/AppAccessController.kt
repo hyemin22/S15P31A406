@@ -8,6 +8,7 @@ import kr.co.gscode.auth.appaccess.repository.BrowserSessionRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
+import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataAccessException
 import org.springframework.security.authentication.BadCredentialsException
@@ -30,6 +31,7 @@ class AppAccessController(
     private val flows: AppLoginFlowRepository,
     private val cookies: BrowserCookies,
     private val properties: AppAccessProperties,
+    private val records: AppDailyAccessRecorder,
 ) {
     /**
      * Envoy HTTP ext_authz는 path 뒤에 원래 요청 경로를 붙이며 Host·메서드를 유지합니다.
@@ -87,6 +89,13 @@ class AppAccessController(
             response.setHeader("Authorization", "")
             response.setHeader("X-GSCode-Member-Id", identity?.memberId?.toString() ?: "")
             response.status = 200
+            if (identity != null &&
+                request.method == "GET" &&
+                request.getHeader("Sec-Fetch-Mode") == "navigate" &&
+                request.getHeader("Sec-Fetch-Dest") == "document"
+            ) {
+                records.record(identity)
+            }
         } catch (failure: AppAccessFailure) {
             if (failure.status != 401 ||
                 authorization != null ||
@@ -112,7 +121,8 @@ class AppAccessController(
         response: HttpServletResponse,
     ) {
         val host = host(request)
-        access.deployed(host)
+        // 배포 상태는 로그인한 뒤에 봅니다. 로그인하지 않은 사용자에게 앱이 있는지·멈췄는지 알려 주지 않습니다(S15P31A406-253).
+        policy.address(host)
         val path = policy.returnPath(returnPath)
         if (request.cookies.orEmpty().count { it.name.startsWith(BrowserCookies.FLOW_PREFIX) } >= 8) throw AppAccessFailure(429)
         val verifier = BrowserSessionRepository.randomSecret()
@@ -127,9 +137,8 @@ class AppAccessController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ) {
-        if (host(request) != properties.authHost) throw AppAccessFailure(404)
-        val flow = flows.find(state)
-        access.deployed(flow.host)
+        if (request.getHeader("Host") != properties.authAuthority) throw AppAccessFailure(404)
+        flows.find(state)
         val token = cookies.read(request)
         val identity = access.central(token)
         if (identity == null || token == null) {
@@ -160,7 +169,7 @@ class AppAccessController(
     private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
 }
 
-@RestControllerAdvice(assignableTypes = [AppAccessController::class])
+@RestControllerAdvice(assignableTypes = [AppAccessController::class, AppShellController::class])
 class AppAccessErrors(
     private val page: AppErrorPage,
 ) {

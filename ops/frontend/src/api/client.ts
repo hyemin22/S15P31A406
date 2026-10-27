@@ -1,6 +1,8 @@
 // API 호출 공통 처리. HTTP 클라이언트 라이브러리 없이 fetch를 감싸 씁니다(docs/conventions/api.md).
 // 오류 응답 `{ error: { code, message, traceId, fields } }`을 ApiError 하나로 바꿔서 던집니다.
 
+import { getSession, LoginRequiredError } from '@/auth/session'
+
 export interface ApiFieldError {
   field: string
   reason: string
@@ -61,16 +63,33 @@ async function toApiError(response: Response): Promise<ApiError> {
   )
 }
 
+// 로그인을 확인하는 환경이면 플랫폼 액세스 JWT를 붙입니다. 로그인하지 않았으면 로그인 화면으로 보냅니다(api.md §3의 401).
+async function authorization(): Promise<Record<string, string>> {
+  const session = getSession()
+  if (!session.loginRequired) return {}
+  try {
+    return { Authorization: `Bearer ${await session.accessToken()}` }
+  } catch (cause) {
+    if (!(cause instanceof LoginRequiredError)) {
+      throw new ApiError(NETWORK_ERROR_STATUS, null, '인증 서버에 연결하지 못했습니다.')
+    }
+    session.redirectToLogin()
+    throw new ApiError(401, null, '로그인이 필요합니다.')
+  }
+}
+
 async function send(path: string, init: RequestInit): Promise<Response> {
+  const credentials = await authorization()
   let response: Response
   try {
     response = await fetch(path, {
       ...init,
-      headers: { Accept: 'application/json', ...init.headers },
+      headers: { Accept: 'application/json', ...credentials, ...init.headers },
     })
   } catch {
     throw new ApiError(NETWORK_ERROR_STATUS, null, '서버에 연결하지 못했습니다.')
   }
+  if (response.status === 401 && getSession().loginRequired) getSession().redirectToLogin()
   if (!response.ok) throw await toApiError(response)
   return response
 }

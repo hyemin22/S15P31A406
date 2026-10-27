@@ -5,6 +5,7 @@ kind: Kustomization
 
 resources:
   - ../platform
+  - auth-backend.yaml
 
 configMapGenerator:
   - name: static-gateway-env
@@ -15,6 +16,10 @@ configMapGenerator:
       # SeaweedFS는 경로 방식(<주소>/<버킷>/<키>)으로 읽습니다.
       - S3_PATH_PREFIX=/gscode-static
       - RESOLVER=kube-dns.kube-system.svc.cluster.local
+      # 404 안내 화면의 플랫폼 홈 링크. 로컬 배포 포털(npm run dev:https)입니다.
+      - GSCODE_HOME_URL=https://localhost:5173/
+      # 앱 주소의 플랫폼 머리말(ADR 0024). 로컬 배포 포털 폴더에서 npm run dev:app-shell(127.0.0.1:5176)로 띄웁니다.
+      - APP_SHELL_ORIGIN=http://host.docker.internal:5176
 
 patches:
   - target:
@@ -24,3 +29,36 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 1
+  # 운영은 ALB가 TLS를 끝내지만 로컬은 ALB가 없습니다. 앱 접근 인증(ADR 0016)의 __Host- 쿠키·https 이동을 운영과 같게 쓰도록
+  # 로컬 Gateway에만 HTTPS 443 리스너를 더합니다(S15P31A406-253). 인증서는 mkcert로 각자 만들고 bootstrap.sh가 Secret으로 넣습니다.
+  - target:
+      kind: Gateway
+      name: gscode
+    patch: |-
+      - op: add
+        path: /spec/listeners/-
+        value:
+          name: https
+          protocol: HTTPS
+          port: 443
+          tls:
+            mode: Terminate
+            certificateRefs:
+              - name: gscode-local-tls
+          allowedRoutes:
+            namespaces:
+              from: Selector
+              selector:
+                matchLabels:
+                  gscode.co.kr/managed: 'true'
+  # 없는 주소의 주소창 이동은 로컬 배포 포털(npm run dev:https)의 404 화면으로 보냅니다.
+  - target:
+      kind: HTTPRoute
+      name: not-found
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/filters/0/requestRedirect/hostname
+        value: localhost
+      - op: add
+        path: /spec/rules/0/filters/0/requestRedirect/port
+        value: 5173

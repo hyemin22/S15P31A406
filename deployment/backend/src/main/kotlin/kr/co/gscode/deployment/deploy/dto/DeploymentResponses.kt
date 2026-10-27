@@ -39,9 +39,14 @@ data class PipelineResponse(
     val startedAt: OffsetDateTime?,
     /** 끝난 빌드의 전체 소요 시간입니다. */
     val durationMs: Long?,
-    /** 처음으로 실패하거나 중단된 단계입니다. */
+    /** 처음으로 실패하거나 중단된 단계입니다. 플랫폼 쪽 처리에서 실패했으면 [PLATFORM_STAGE]입니다. */
     val failedStage: String?,
     val stages: List<StageResponse>,
+    /**
+     * 앱 단계(검사·빌드·테스트·이미지 저장)는 모두 성공했는데 그 뒤 플랫폼 쪽 처리(결과 알림 등)에서 실패했으면 true입니다.
+     * 앱 코드 문제가 아니므로 코드를 고치지 않고 다시 배포를 요청합니다.
+     */
+    val platformFailure: Boolean = false,
 ) {
     data class StageResponse(
         val name: String,
@@ -78,12 +83,20 @@ data class PipelineResponse(
         /** 개발 배포 단계 이름입니다. 파이프라인(Jenkinsfile)의 단계 이름과 같은 형식으로 둡니다. */
         const val DEV_DEPLOY_STAGE = "Deploy Dev"
 
+        /** 앱 단계가 끝난 뒤 플랫폼 쪽 처리(결과 알림 등)를 가리키는 단계 이름입니다. Jenkinsfile에는 없고 플랫폼이 붙입니다. */
+        const val PLATFORM_STAGE = "Platform"
+
+        /** Jenkinsfile의 PIPELINE_STAGES와 같은 앱 단계입니다. */
+        private val APP_STAGES = listOf("Verify", "Build", "Test", "Push Image")
+
         fun of(
             deploymentId: String,
             projectId: Long,
             run: PipelineRun,
         ): PipelineResponse {
             val stages = run.report?.stages.orEmpty()
+            val failedStage = stages.firstOrNull { it.status == StageStatus.FAILURE || it.status == StageStatus.ABORTED }?.name
+            val platformFailure = failedStage == null && isPlatformFailure(run)
             return PipelineResponse(
                 deploymentId = deploymentId,
                 projectId = projectId,
@@ -93,9 +106,22 @@ data class PipelineResponse(
                 buildNumber = run.buildNumber,
                 startedAt = run.startedAt,
                 durationMs = run.durationMs,
-                failedStage = stages.firstOrNull { it.status == StageStatus.FAILURE || it.status == StageStatus.ABORTED }?.name,
-                stages = stages.map(StageResponse::of),
+                failedStage = if (platformFailure) PLATFORM_STAGE else failedStage,
+                stages =
+                    stages.map(StageResponse::of) +
+                        listOfNotNull(StageResponse(PLATFORM_STAGE, StageStatus.FAILURE, null).takeIf { platformFailure }),
+                platformFailure = platformFailure,
             )
+        }
+
+        /**
+         * Jenkins 빌드는 실패인데 결과 파일에 앱 단계가 모두 성공으로 남았고 실패 항목도 없으면 플랫폼 쪽 실패로 봅니다.
+         * 앱 단계가 끝난 뒤의 처리(결과 알림 웹훅 등)가 빌드를 실패로 끝낸 경우입니다. 결과 파일이 없으면 판정하지 않습니다.
+         */
+        private fun isPlatformFailure(run: PipelineRun): Boolean {
+            val report = run.report ?: return false
+            if (run.status != PipelineStatus.FAILED || report.failures.isNotEmpty()) return false
+            return APP_STAGES.all { name -> report.stages.any { it.name == name && it.status == StageStatus.SUCCESS } }
         }
     }
 }
@@ -107,6 +133,8 @@ data class FailureResponse(
     val policySetVersion: String?,
     val failures: List<Failure>,
     val truncated: Boolean,
+    /** 앱 코드가 아니라 플랫폼 쪽 처리에서 실패했으면 true입니다([PipelineResponse.platformFailure]). */
+    val platformFailure: Boolean = false,
 ) {
     data class Failure(
         val ruleId: String?,
@@ -126,6 +154,7 @@ private fun stageKey(name: String): String =
         "Test" -> "TEST"
         "Push Image" -> "PUSH_IMAGE"
         "Deploy Dev" -> "DEPLOY_DEV"
+        "Platform" -> "PLATFORM"
         else -> "UNKNOWN"
     }
 
@@ -136,5 +165,6 @@ private fun stageLabel(name: String): String =
         "Test" -> "테스트"
         "Push Image" -> "이미지 저장"
         "Deploy Dev" -> "개발 배포"
+        "Platform" -> "플랫폼 처리"
         else -> "기타"
     }

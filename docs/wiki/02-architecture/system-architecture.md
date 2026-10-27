@@ -42,7 +42,7 @@ flowchart LR
         G1["보일러플레이트 코드<br/>개발 가드레일 AGENTS.md"] -->|GitLab 저장소 Fork| G2["GitLab 저장소 생성"]
     end
     subgraph Approver["승인자 · 승인자 페이지"]
-        A1["심사<br/>검사 결과 · 데이터 · 공개 범위"] --> A2{판정}
+        A1["심사<br/>검사 결과 · 데이터"] --> A2{판정}
     end
     subgraph CICD["CI/CD Pipeline · Jenkins"]
         C1["검사<br/>Lint · 보안 스캔 · 체크리스트"] --> C2[빌드] --> C3[테스트] --> C4{통과?}
@@ -180,8 +180,9 @@ flowchart LR
 
 1. 관리자는 `admin.gscode.co.kr`, 현업자는 `gscode.co.kr`(배포 플랫폼)와 `{앱}.gscode.co.kr`(배포한 앱)로 접속합니다.
 2. 모든 도메인은 Route 53 네임서버를 거쳐 하나의 ALB로 들어옵니다. ALB는 TLS를 끝내고 모든 요청을 **Envoy Gateway**로 보내며, Envoy Gateway가 호스트 이름으로 대상 서비스를 고릅니다.
-3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다.
+3. **모든 앱 요청은 인증 서버(`auth.gscode.co.kr`)의 확인을 거칩니다.** Envoy Gateway가 요청마다 인증 서버에 허용 여부를 묻고(외부 인증), 허용된 요청만 앱 pod나 Nginx 정적 게이트웨이로 보냅니다. 로그인하지 않은 사용자는 SSO 로그인으로 보내지고, 인증 후 원래 주소로 돌아갑니다. 권한이 없으면 403 안내 페이지를 봅니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [앱 URL 인증 계약](adr/0016-app-host-authentication-envoy.md)). 미인증 문서 GET만 SSO로 이동하며 API·변경 요청은 401로 종료합니다. 로그인하지 않은 사람에게는 없는 주소의 404 안내도, 플랫폼 화면도 보여 주지 않고 먼저 로그인으로 보냅니다(S15P31A406-253).
 4. 정적 앱(`STATIC_WEBSITE`)은 Nginx 정적 게이트웨이가 비공개 S3에서 파일을 가져와 제공합니다. FE+BE 앱은 Spring Boot가 프론트엔드까지 제공합니다.
+5. 앱 주소를 주소창으로 열면(새로고침, 앱 안의 top 링크 포함) 플랫폼 머리말(GSCode 로고, 사용자·역할, 로그아웃, `<앱 이름> | GS칼텍스` 탭 제목, 공통 탭 아이콘)이 먼저 뜨고, 앱은 그 아래 같은 주소의 iframe으로 열립니다. Envoy Gateway가 브라우저의 `Sec-Fetch-Dest: document` 요청만 정적 게이트웨이의 머리말 포트로 보내고, iframe·정적 파일·API·헤더 없는 호출은 앱으로 보냅니다. 앱은 postMessage(`gscode:set-title`)로 탭 제목을 바꿀 수 있습니다([ADR 0024](adr/0024-app-shell-iframe.md)).
 
 ### 배포 흐름 (CI는 Jenkins, CD는 Argo CD)
 
@@ -279,7 +280,7 @@ flowchart LR
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
 | Argo CD | EKS 플랫폼 운영 영역 | 배포 정의 저장소(사용자 앱)와 플랫폼 저장소의 `infra/k8s`(Gateway, 정적 게이트웨이, ALB Ingress)를 클러스터에 반영 (GitOps CD, [ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | Envoy Gateway | EKS 플랫폼 운영 영역 | Gateway API 인그레스. 호스트별 라우팅, 앱 요청마다 인증 서버 확인(외부 인증) ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
-| Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)) |
+| Nginx 정적 게이트웨이 | EKS 플랫폼 운영 영역 | 모든 정적 앱이 함께 쓰는 Nginx. 비공개 S3의 정적 파일 제공, SPA 경로 처리, 앱 주소의 플랫폼 머리말 프록시 ([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md), [ADR 0024](adr/0024-app-shell-iframe.md)) |
 | 배포 정의 저장소 (`gscode-deploy-manifests`) | GitLab | 앱별 release와 주소가 가리킬 release. 배포 플랫폼만 커밋합니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)) |
 | 사용자 앱 | EKS 서비스 영역 | 현업이 만들어 배포한 앱 (`{앱}.gscode.co.kr`) |
 | MCP 서버 | 배포 백엔드 `/mcp` | AI 코딩 도구(Codex·Claude Code)가 Bearer 토큰으로 호출하는 도구 제공. 현업자 API마다 도구가 하나씩 있고, 도구는 같은 API를 호출합니다 ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)). 토큰은 도구가 인증 서버에서 브라우저 동의로 받고, MCP 대상 토큰은 배포 백엔드만 받습니다 ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
@@ -318,6 +319,7 @@ flowchart LR
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
 - 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.
 - 플랫폼 앱 비밀값은 SSM Parameter Store(`/gscode/prod/...`)에 두고 External Secrets Operator가 Secret으로 동기화합니다. 앱은 RDS 마스터 계정 대신 앱 전용 계정(`gscode_app`)을 씁니다([ADR 0023](adr/0023-platform-ci-gitlab-runner-gitops.md)).
+- ops의 배포 플랫폼 내부 호출 JWT는 `/gscode/prod/service-tokens/ops-deployment-internal` SecureString에서 읽습니다. 플랫폼 앱 차트의 `opsDeploymentInternal.enabled=true`가 ExternalSecret을 만들어 같은 Secret의 `token` 키를 두 백엔드의 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 주입합니다. 인증 서버 발급·등록 도구와 수동 교체 계약은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md)을 따릅니다.
 - 인증 서버의 Redis는 클러스터 안 pod(저장하지 않음)입니다. pod가 다시 뜨면 로그인 세션이 사라져 다시 로그인합니다.
 
 ## 미결 사항

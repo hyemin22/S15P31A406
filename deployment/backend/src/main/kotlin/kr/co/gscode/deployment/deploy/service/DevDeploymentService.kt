@@ -126,7 +126,19 @@ class DevDeploymentService(
                         ruleId == "G-01" && item.secretExposed,
                     )
                 }.ifEmpty {
-                    if (state.status in setOf(PipelineStatus.FAILED, PipelineStatus.CANCELED)) {
+                    if (state.platformFailure) {
+                        // 앱 단계는 모두 성공했으므로 코드 수정이 아니라 다시 요청·문의를 안내합니다.
+                        listOf(
+                            kr.co.gscode.deployment.deploy.dto.FailureResponse.Failure(
+                                null,
+                                "앱 검사·빌드·테스트는 모두 통과했지만, 배포 플랫폼이 결과를 처리하지 못했습니다.",
+                                null,
+                                null,
+                                "앱 코드 문제가 아니니 코드를 고치지 마. 잠시 뒤 확인용 배포를 다시 요청하고, 계속 실패하면 플랫폼 관리자에게 문의하라고 안내해 줘.",
+                                false,
+                            ),
+                        )
+                    } else if (state.status in setOf(PipelineStatus.FAILED, PipelineStatus.CANCELED)) {
                         listOf(
                             kr.co.gscode.deployment.deploy.dto.FailureResponse.Failure(
                                 null,
@@ -148,6 +160,7 @@ class DevDeploymentService(
             run.report?.policyRef,
             failures,
             reported.size > 50,
+            state.platformFailure,
         )
     }
 

@@ -97,7 +97,11 @@ class FailureApiTest(
             ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
             .andExpect {
                 status { isOk() }
+                jsonPath("$.data.platformFailure") { value(false) }
+                jsonPath("$.data.failedStage") { doesNotExist() }
                 jsonPath("$.data.failures.length()") { value(1) }
+                jsonPath("$.data.failures[0].title") { value("파이프라인 단계가 완료되지 않았습니다.") }
+                jsonPath("$.data.failures[0].fixRequest") { value("실패한 단계의 빌드 로그를 확인하고 원인을 수정해 줘.") }
             }
         jenkins.putRun("failure-app-$appId", deploymentId, PipelineRun(PipelineStatus.IN_PROGRESS))
         mvc
@@ -110,5 +114,101 @@ class FailureApiTest(
             }
     }
 
+    @Test
+    fun `앱 단계가 모두 성공했는데 빌드가 실패하면 플랫폼 쪽 실패로 알리고 코드 수정을 요청하지 않는다`() {
+        val deploymentId = DeploymentId.create(appId).value
+        // 앱 단계는 모두 끝났지만 결과 알림(웹훅)에 실패해 Jenkins가 빌드를 FAILURE로 끝낸 경우입니다.
+        jenkins.putRun(
+            "failure-app-$appId",
+            deploymentId,
+            PipelineRun(
+                PipelineStatus.FAILED,
+                buildNumber = 1,
+                report =
+                    PipelineReport(
+                        stages = APP_STAGES.map { StageReport(it, StageStatus.SUCCESS, 1_000) },
+                        policyRef = "policy-v1",
+                    ),
+            ),
+        )
+        mvc
+            .get(
+                "/api/v1/deployments/$deploymentId/pipeline",
+            ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.status") { value("FAILED") }
+                jsonPath("$.data.platformFailure") { value(true) }
+                jsonPath("$.data.failedStage") { value("Platform") }
+                jsonPath("$.data.stages.length()") { value(5) }
+                jsonPath("$.data.stages[3].status") { value("SUCCESS") }
+                jsonPath("$.data.stages[4].key") { value("PLATFORM") }
+                jsonPath("$.data.stages[4].label") { value("플랫폼 처리") }
+                jsonPath("$.data.stages[4].status") { value("FAILURE") }
+            }
+        mvc
+            .get(
+                "/api/v1/deployments/$deploymentId/failure",
+            ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.platformFailure") { value(true) }
+                jsonPath("$.data.failedStage") { value("Platform") }
+                jsonPath("$.data.failures.length()") { value(1) }
+                jsonPath("$.data.failures[0].ruleId") { doesNotExist() }
+                jsonPath("$.data.failures[0].title") { value(org.hamcrest.Matchers.containsString("배포 플랫폼")) }
+                jsonPath("$.data.failures[0].fixRequest") { value(org.hamcrest.Matchers.containsString("앱 코드 문제가 아니")) }
+                jsonPath("$.data.failures[0].fixRequest") { value(org.hamcrest.Matchers.containsString("플랫폼 관리자")) }
+            }
+    }
+
+    @Test
+    fun `앱 단계가 실패하면 플랫폼 쪽 실패로 보지 않고 그 단계를 알린다`() {
+        val deploymentId = DeploymentId.create(appId).value
+        jenkins.putRun(
+            "failure-app-$appId",
+            deploymentId,
+            PipelineRun(
+                PipelineStatus.FAILED,
+                report =
+                    PipelineReport(
+                        stages =
+                            listOf(
+                                StageReport("Verify", StageStatus.SUCCESS, 1_000),
+                                StageReport("Build", StageStatus.SUCCESS, 1_000),
+                                StageReport("Test", StageStatus.FAILURE, 1_000),
+                                StageReport("Push Image", StageStatus.NOT_RUN),
+                            ),
+                        failures = listOf(PipelineFailure(title = "Test 단계 실패")),
+                    ),
+            ),
+        )
+        mvc
+            .get(
+                "/api/v1/deployments/$deploymentId/pipeline",
+            ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.platformFailure") { value(false) }
+                jsonPath("$.data.failedStage") { value("Test") }
+                jsonPath("$.data.stages.length()") { value(4) }
+            }
+        mvc
+            .get(
+                "/api/v1/deployments/$deploymentId/failure",
+            ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.platformFailure") { value(false) }
+                jsonPath("$.data.failedStage") { value("Test") }
+                jsonPath("$.data.failures[0].title") { value("Test 단계 실패") }
+                jsonPath("$.data.failures[0].fixRequest") { value(org.hamcrest.Matchers.containsString("원인을 수정해 줘")) }
+            }
+    }
+
     private fun id(sql: String) = checkNotNull(jdbc.queryForObject(sql, Long::class.java))
+
+    private companion object {
+        val APP_STAGES = listOf("Verify", "Build", "Test", "Push Image")
+    }
 }

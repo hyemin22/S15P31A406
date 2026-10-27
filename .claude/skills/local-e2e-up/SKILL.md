@@ -61,7 +61,8 @@ test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand
 
 - `.env`가 이미 있는데 `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD` 줄이 없으면(이 키들이 생기기 전에 만든 `.env`) 무작위 값으로 줄을 덧붙인다. 이미 있는 줄은 바꾸지 않는다.
 - `AUTH_SUCCESS_URL`은 배포 프론트의 콜백 `https://localhost:5173/auth/callback`이다. 사용자가 임시 로그인 페이지로 테스트하겠다고 하면 `https://localhost:5175/callback`으로 바꾼다.
-- 프론트 설정 파일이 없으면 만든다. `deployment/frontend/.env.https.local`에는 `VITE_AUTH_BASE_URL=https://localhost:8082`, `ops/frontend/.env.https.local`에는 `OPS_API_TARGET=http://localhost:8081`을 넣는다.
+- 프론트 설정 파일이 없으면 만든다. `deployment/frontend/.env.https.local`에는 `VITE_AUTH_BASE_URL=https://localhost:8082`, `ops/frontend/.env.https.local`에는 `OPS_API_TARGET=http://localhost:8081`, `VITE_AUTH_BASE_URL=https://localhost:8082`, `VITE_PORTAL_URL=https://localhost:5173`을 넣는다. 운영 프론트 파일이 이미 있는데 `VITE_AUTH_BASE_URL`·`VITE_PORTAL_URL` 줄이 없으면 덧붙인다(운영 관리 로그인 확인, S15P31A406-253).
+- 로컬 Kubernetes에서 앱 접근 인증을 켤 때(문서 3-1절)는 `.local-certs/gscode-localhost.pem`·`gscode-localhost-key.pem`이 없으면 사용자에게 3-1절의 mkcert 명령을 안내한다. 인증서·키 파일 내용은 읽지 않는다.
 
 ### 3. 인프라
 

@@ -3,6 +3,7 @@
 # - Harbor(ECR 대신), Envoy Gateway, Argo CD를 Helm으로 설치하고, 플랫폼 공용 리소스(infra/k8s/local)는 Argo CD가 플랫폼 저장소에서 반영하게 합니다.
 # - 노드가 Harbor 이미지를 Docker Desktop 내장 미러 대신 Harbor에서 직접 받도록 containerd 설정을 넣습니다.
 # - Harbor에 사용자 앱 프로젝트(apps)와 Push용 로봇 계정을 만들고, 로봇 계정 값을 .env에 넣습니다(없을 때만).
+# - 앱 주소의 HTTPS 인증서(mkcert, .local-certs/gscode-localhost*.pem)와 인증 서버 확인용 mkcert 루트 CA를 클러스터에 넣습니다(S15P31A406-253).
 # 저장소 루트에서 실행합니다: bash infra/k8s/local/bootstrap.sh
 # 루트 compose(SeaweedFS 등)는 local-e2e-up이 따로 띄웁니다. 자세한 내용은 docs/wiki/03-conventions/local-e2e.md를 봅니다.
 set -euo pipefail
@@ -118,11 +119,19 @@ fi
 
 # --- Envoy Gateway, Argo CD -----------------------------------------------
 log "Envoy Gateway 설치"
+# 로컬은 인증 서버가 호스트에 있어 외부 인증이 Envoy Gateway Backend(auth-backend.yaml)로 호스트를 가리킵니다. Backend API를 켭니다.
 $H upgrade --install eg oci://docker.io/envoyproxy/gateway-helm --version "$ENVOY_GATEWAY_CHART_VERSION" \
+  --set config.envoyGateway.extensionApis.enableBackend=true \
   -n envoy-gateway-system --create-namespace --wait --timeout 5m >/dev/null
 
 log "Argo CD 설치"
 $H repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
+# 예전 값(servicePortHttps 기본 443)으로 설치된 argocd-server는 호스트 443을 차지해 Gateway의 HTTPS 443 리스너를 막습니다.
+# 포트만 바꾸면 Docker Desktop이 로드밸런서를 다시 만들지 않아 443이 풀리지 않으므로 Service를 지우고 Helm이 새로 만들게 합니다.
+if $K -n argocd get service argocd-server -o jsonpath='{.spec.ports[*].port}' 2>/dev/null | grep -qw 443; then
+  $K -n argocd delete service argocd-server >/dev/null
+  echo "호스트 443을 쓰던 argocd-server Service를 지웠습니다. 18085·18443으로 다시 만듭니다."
+fi
 $H upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" -n argocd --create-namespace \
   -f "$DIR/argocd-values.yaml" --wait --timeout 8m >/dev/null
 
@@ -141,9 +150,35 @@ if [ -z "$(env_value ARGOCD_TOKEN)" ]; then
   echo "토큰을 발급해 .env에 넣었습니다."
 fi
 
+# --- 앱 주소 HTTPS와 인증 서버 연결 ---------------------------------------------------
+# 운영은 ALB가 TLS를 끝내지만 로컬은 Gateway의 HTTPS 443 리스너(kustomization.yaml)가 끝냅니다. 앱 접근 인증(ADR 0016)의
+# __Host- 쿠키와 https 이동을 운영과 같게 쓰기 위해서입니다. 인증서는 각자 mkcert로 만들고 Git에 넣지 않습니다(local-e2e.md 3-1절).
+# 외부 인증은 호스트의 인증 서버(https://localhost:8082, mkcert 인증서)로 가므로 mkcert 루트 CA로 인증서를 확인합니다.
+log "앱 주소 HTTPS 인증서와 인증 서버 루트 CA"
+$K create namespace gscode-gateway --dry-run=client -o yaml | $K apply -f - >/dev/null
+APP_CERT="$ROOT/.local-certs/gscode-localhost.pem"
+APP_KEY="$ROOT/.local-certs/gscode-localhost-key.pem"
+if [ -f "$APP_CERT" ] && [ -f "$APP_KEY" ]; then
+  $K -n gscode-gateway create secret tls gscode-local-tls --cert="$APP_CERT" --key="$APP_KEY" --dry-run=client -o yaml \
+    | $K apply -f - >/dev/null
+  echo "Secret gscode-local-tls를 넣었습니다."
+else
+  echo "(건너뜀) $APP_CERT 가 없어 https 앱 주소가 열리지 않습니다. local-e2e.md 3-1절의 mkcert 명령으로 만듭니다."
+fi
+if command -v mkcert >/dev/null 2>&1 && [ -f "$(mkcert -CAROOT)/rootCA.pem" ]; then
+  $K -n gscode-gateway create configmap gscode-local-ca --from-file=ca.crt="$(mkcert -CAROOT)/rootCA.pem" --dry-run=client -o yaml \
+    | $K apply -f - >/dev/null
+  echo "ConfigMap gscode-local-ca(mkcert 루트 CA 공개 인증서)를 넣었습니다."
+else
+  echo "(건너뜀) mkcert 루트 CA가 없어 Envoy가 인증 서버에 연결하지 못합니다. mkcert -install을 먼저 실행합니다."
+fi
+APP_ACCESS_ENABLED=$(env_value AUTH_APP_ACCESS_ENABLED)
+[ "$APP_ACCESS_ENABLED" = true ] || APP_ACCESS_ENABLED=false
+
 # --- 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이) ---------------------------------
 # Argo CD가 플랫폼 저장소의 infra/k8s/local을 반영합니다(운영 EKS와 같은 방식). Argo CD는 원격 브랜치만 보므로,
-# 아직 push하지 않은 매니페스트를 시험할 때는 kubectl apply -k infra/k8s/local로 먼저 확인합니다(Argo CD가 다음 동기화에서 원격 내용으로 되돌림).
+# 아직 push하지 않은 매니페스트를 시험할 때는 kubectl apply --server-side -k infra/k8s/local로 먼저 확인합니다(Argo CD가 다음 동기화에서 원격 내용으로 되돌림).
+# 404 안내 화면 ConfigMap이 클라이언트 적용의 어노테이션 한도(256KiB)보다 커서 서버 측 적용을 씁니다.
 # 저장소 읽기는 전용 Deploy Token(PLATFORM_REPO_READ_*)이 있으면 그것을, 없으면 GITLAB_TOKEN을 씁니다.
 PLATFORM_REPO_URL=$(env_value PLATFORM_REPO_URL); PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
 PLATFORM_REPO_BRANCH=$(env_value PLATFORM_REPO_BRANCH); PLATFORM_REPO_BRANCH=${PLATFORM_REPO_BRANCH:-develop}
@@ -195,7 +230,7 @@ EOF
 else
   # GitLab 토큰이 없으면 Argo CD가 저장소를 읽을 수 없으므로 직접 적용합니다.
   log "Gateway와 정적 게이트웨이 적용 (GitLab 토큰이 없어 직접 적용)"
-  $K apply -k "$DIR" >/dev/null
+  $K apply --server-side --force-conflicts -k "$DIR" >/dev/null
 fi
 $K -n gscode-gateway rollout status deploy/static-gateway --timeout=120s >/dev/null
 $K -n gscode-gateway wait gateway/gscode --for=condition=Programmed --timeout=120s >/dev/null
@@ -242,6 +277,14 @@ spec:
         requeueAfterSeconds: 30
         env:
           baseDomain: gscode.localhost
+          # 앱 접근 인증(ADR 0016). .env의 AUTH_APP_ACCESS_ENABLED=true일 때만 켭니다. 인증 서버도 같은 값으로 띄워야 합니다.
+          auth:
+            enabled: $APP_ACCESS_ENABLED
+            backendRef:
+              group: gateway.envoyproxy.io
+              kind: Backend
+              name: auth
+              namespace: gscode-gateway
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
@@ -263,5 +306,5 @@ log "완료"
 cat <<EOF
 Harbor    $HARBOR_URL (admin / .env의 HARBOR_ADMIN_PASSWORD)
 Argo CD   http://localhost:18085 (admin / kubectl -n argocd get secret argocd-initial-admin-secret)
-앱 주소    http://<도메인>.gscode.localhost, http://<도메인>.dev.gscode.localhost
+앱 주소    https://<도메인>.gscode.localhost, https://<도메인>.dev.gscode.localhost (http도 열리지만 로그인은 https로 이동)
 EOF

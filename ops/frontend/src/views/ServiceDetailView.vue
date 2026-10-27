@@ -13,14 +13,19 @@ import type {
   ServiceDetail,
   ServiceErrors,
   ServiceMetrics,
+  ServiceUsage,
   Stage,
+  UsageRange,
 } from '@/api/service'
 import {
+  changeOwner,
   getServiceDetail,
   getServiceErrors,
   getServiceHealth,
   getServiceMetrics,
+  getServiceUsage,
 } from '@/api/service'
+import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { ApiError, errorMessage } from '@/api/client'
 import {
   archiveService,
@@ -50,6 +55,16 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
@@ -406,6 +421,90 @@ async function submitAction(action: LifecycleAction) {
   }
 }
 
+// 담당 현업자 변경(OPS-12, 기능 명세서 9.1.8). 후보는 회원 검색(OPS-13)으로 찾고, 퇴사자는 검색에서 빠집니다.
+const ownerDialogOpen = ref(false)
+const ownerKeyword = ref('')
+const ownerCandidates = ref<MemberSearchItem[] | null>(null)
+const ownerSearching = ref(false)
+const ownerSearchError = ref<string | null>(null)
+const selectedOwnerId = ref<number | null>(null)
+const ownerError = ref<string | null>(null)
+const ownerSubmitting = ref(false)
+
+const canChangeOwner = computed(
+  () => service.value?.allowedActions.includes('CHANGE_OWNER') ?? false,
+)
+
+function setOwnerDialog(open: boolean) {
+  // 요청 중에는 닫지 않습니다(다른 작업 대화상자와 같은 이유).
+  if (!open && ownerSubmitting.value) return
+  ownerDialogOpen.value = open
+  if (open) {
+    ownerKeyword.value = ''
+    ownerCandidates.value = null
+    ownerSearchError.value = null
+    selectedOwnerId.value = null
+    ownerError.value = null
+  }
+}
+
+async function searchOwners() {
+  const keyword = ownerKeyword.value.trim()
+  if (!keyword) {
+    ownerSearchError.value = '이름이나 사번을 입력하세요.'
+    return
+  }
+  ownerSearching.value = true
+  ownerSearchError.value = null
+  try {
+    ownerCandidates.value = await searchMembers(keyword)
+    selectedOwnerId.value = null
+  } catch (error) {
+    ownerCandidates.value = null
+    ownerSearchError.value = errorMessage(error)
+  } finally {
+    ownerSearching.value = false
+  }
+}
+
+async function submitOwner() {
+  const ownerId = selectedOwnerId.value
+  if (ownerId === null) return
+  ownerSubmitting.value = true
+  ownerError.value = null
+  notice.value = null
+  try {
+    const result = await changeOwner(props.projectId, ownerId)
+    ownerDialogOpen.value = false
+    // 배포 플랫폼 내부 API(S15P31A406-237) 전에는 PROJ-06이 가짜라 상세의 담당자가 그대로이므로 함께 알립니다. 연동되면 뒷문장을 지웁니다.
+    notice.value = {
+      text:
+        `담당 현업자를 바꿨습니다. 새 담당자: ${result.owner.name} · ${result.owner.employeeNo}. ` +
+        '배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고, 처리 이력과 알림만 남습니다.',
+      failed: false,
+    }
+    await Promise.all([history.reload(), load()])
+  } catch (error) {
+    const field =
+      error instanceof ApiError ? error.fields.find((f) => f.field === 'ownerId') : undefined
+    if (field) {
+      ownerError.value = field.reason
+    } else if (error instanceof ApiError && error.status === 409) {
+      // 409: 중지됐거나 다른 작업이 시작됐으므로 다시 불러옵니다. 버튼이 사라질 수 있어 안내를 화면 위쪽에 둡니다.
+      ownerDialogOpen.value = false
+      notice.value = { text: errorMessage(error, '서비스를 찾을 수 없습니다.'), failed: true }
+      await Promise.all([history.reload(), load()])
+    } else if (error instanceof ApiError && error.status === 502) {
+      // 502: 배포 플랫폼이 담당자를 바꾸지 못했고, 운영 관리도 기록·알림을 남기지 않았습니다(API 명세서 OPS-12).
+      ownerError.value = `담당자를 바꾸지 못해 그대로 두었습니다. ${errorMessage(error)}`
+    } else {
+      ownerError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+    }
+  } finally {
+    ownerSubmitting.value = false
+  }
+}
+
 // 리소스·오류 탭(OPS-03·04)은 같은 환경과 기간을 고릅니다.
 const RANGES: MetricsRange[] = ['1h', '24h', '7d']
 const RANGE_LABEL: Record<MetricsRange, string> = { '1h': '1시간', '24h': '24시간', '7d': '7일' }
@@ -599,6 +698,77 @@ const errorCounts = computed(() => {
   }
 })
 
+// 활용도(OPS-05, 기능 명세서 9.2.2). 환경을 고르지 않으면 DEV·PROD 합산이고, 활용도 탭을 열었을 때만 불러옵니다.
+const USAGE_RANGES: UsageRange[] = ['7d', '30d', '90d']
+const USAGE_RANGE_LABEL: Record<UsageRange, string> = { '7d': '7일', '30d': '30일', '90d': '90일' }
+const usageEnv = ref<Env | null>(null)
+const usageRange = ref<UsageRange>('30d')
+const usage = ref<ServiceUsage | null>(null)
+const usageError = ref<string | null>(null)
+
+const usageEnvOptions = computed(() => [
+  { value: null, label: '전체' },
+  ...(service.value?.environments ?? []).map((env) => ({ value: env.env, label: env.env })),
+])
+
+let usageSeq = 0
+
+async function loadUsage() {
+  const seq = ++usageSeq
+  if (tab.value !== 'usage') return
+  try {
+    const data = await getServiceUsage(props.projectId, usageRange.value, usageEnv.value)
+    if (seq !== usageSeq) return
+    usage.value = data
+    usageError.value = null
+  } catch (error) {
+    if (seq !== usageSeq) return
+    usage.value = null
+    // 활용도는 관리자·승인자만 봅니다(기능 명세서 9.4.2). 담당 현업자도 403입니다.
+    usageError.value =
+      error instanceof ApiError && error.status === 403
+        ? '활용도는 관리자·승인자만 볼 수 있습니다.'
+        : errorMessage(error, '서비스를 찾을 수 없습니다.')
+  }
+}
+
+// 다른 앱으로 옮기면 전체(합산)부터 보여 줍니다.
+watch(
+  () => service.value?.projectId,
+  () => {
+    usageEnv.value = null
+  },
+)
+watch([() => service.value?.projectId, tab, usageEnv, usageRange], loadUsage)
+
+// 일별 막대. 막대 사이에 간격을 두고, 가장 큰 값이 위 끝에 붙지 않게 10% 여유를 둡니다.
+const usageChart = computed(() => {
+  const days = usage.value?.days ?? []
+  const first = days[0]
+  const last = days[days.length - 1]
+  if (!first || !last) return null
+  const peak = Math.max(...days.map((day) => day.userCount))
+  const top = peak > 0 ? peak * 1.1 : 1
+  const slot = CHART_WIDTH / days.length
+  return {
+    empty: peak === 0,
+    peak: formatNumber(peak),
+    from: formatMonthDay(first.date),
+    to: formatMonthDay(last.date),
+    bars: days.map((day, index) => {
+      const height = (day.userCount / top) * CHART_HEIGHT
+      return {
+        date: day.date,
+        label: `${formatMonthDay(day.date)} ${formatNumber(day.userCount)}명`,
+        x: index * slot + slot * 0.15,
+        y: CHART_HEIGHT - height,
+        width: slot * 0.7,
+        height,
+      }
+    }),
+  }
+})
+
 watch(
   () => props.projectId,
   () => {
@@ -631,6 +801,92 @@ watch(
       </template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-2">
+          <Dialog v-if="canChangeOwner" :open="ownerDialogOpen" @update:open="setOwnerDialog">
+            <DialogTrigger as-child>
+              <Button
+                variant="secondary"
+                size="lg"
+                :disabled="
+                  history.inProgress.value || submitting || service.currentOperation !== null
+                "
+              >
+                담당 현업자 변경
+              </Button>
+            </DialogTrigger>
+            <DialogContent class="sm:max-w-[500px]">
+              <DialogHeader>
+                <DialogTitle class="text-lg font-bold">담당 현업자 변경</DialogTitle>
+                <DialogDescription>
+                  {{ service.name }}의 담당 현업자를 바꿉니다. 이전·새 담당자에게 알림이 갑니다.
+                  지금 담당자: {{ service.owner.name }} · {{ service.owner.employeeNo }}
+                </DialogDescription>
+              </DialogHeader>
+              <form class="flex gap-2" @submit.prevent="searchOwners">
+                <Input
+                  id="owner-keyword"
+                  v-model="ownerKeyword"
+                  aria-label="새 담당자 검색어"
+                  placeholder="이름 또는 사번"
+                />
+                <Button type="submit" variant="secondary" :disabled="ownerSearching">
+                  {{ ownerSearching ? '찾는 중…' : '검색' }}
+                </Button>
+              </form>
+              <p v-if="ownerSearchError" class="text-caption text-danger" role="alert">
+                {{ ownerSearchError }}
+              </p>
+              <p
+                v-else-if="ownerCandidates && ownerCandidates.length === 0"
+                class="text-caption text-muted-foreground"
+              >
+                찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
+              </p>
+              <ul
+                v-else-if="ownerCandidates"
+                class="flex max-h-64 flex-col gap-1.5 overflow-y-auto"
+                aria-label="새 담당자 후보"
+              >
+                <li v-for="member in ownerCandidates" :key="member.memberId">
+                  <Button
+                    variant="outline"
+                    :disabled="member.memberId === service.owner.memberId"
+                    :aria-pressed="selectedOwnerId === member.memberId"
+                    :class="
+                      cn(
+                        'h-auto w-full justify-between py-2',
+                        selectedOwnerId === member.memberId && 'ring-2 ring-brand',
+                      )
+                    "
+                    @click="selectedOwnerId = member.memberId"
+                  >
+                    <span>{{ member.name }} · {{ member.employeeNo }}</span>
+                    <span
+                      v-if="member.memberId === service.owner.memberId"
+                      class="text-caption text-muted-foreground"
+                    >
+                      지금 담당자
+                    </span>
+                  </Button>
+                </li>
+              </ul>
+              <p v-if="ownerError" class="text-danger" role="alert">{{ ownerError }}</p>
+              <DialogFooter>
+                <Button
+                  variant="secondary"
+                  :disabled="ownerSubmitting"
+                  @click="setOwnerDialog(false)"
+                >
+                  취소
+                </Button>
+                <Button
+                  :disabled="ownerSubmitting || selectedOwnerId === null"
+                  @click="submitOwner"
+                >
+                  {{ ownerSubmitting ? '요청 중…' : '변경' }}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           <AlertDialog
             v-for="action in visibleActions"
             :key="action"
@@ -970,8 +1226,90 @@ watch(
             </section>
           </template>
         </TabsContent>
-        <TabsContent value="usage" class="pt-2 text-body text-muted-foreground">
-          준비 중인 기능입니다. 활용도 조회(OPS-05)가 생기면 일별 접속과 사용자 수를 보여 줍니다.
+        <TabsContent value="usage" class="flex flex-col gap-4 pt-2 text-body">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex gap-1.5" role="group" aria-label="활용도 환경">
+              <Button
+                v-for="option in usageEnvOptions"
+                :key="option.label"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="usageEnv === option.value"
+                :class="usageEnv === option.value && 'ring-2 ring-brand'"
+                @click="usageEnv = option.value"
+              >
+                {{ option.label }}
+              </Button>
+            </div>
+            <div class="flex gap-1.5" role="group" aria-label="활용도 기간">
+              <Button
+                v-for="range in USAGE_RANGES"
+                :key="range"
+                variant="secondary"
+                size="sm"
+                :aria-pressed="usageRange === range"
+                :class="usageRange === range && 'ring-2 ring-brand'"
+                @click="usageRange = range"
+              >
+                {{ USAGE_RANGE_LABEL[range] }}
+              </Button>
+            </div>
+          </div>
+
+          <p v-if="usageError" class="text-danger" role="alert">{{ usageError }}</p>
+          <template v-else-if="usage && usageChart">
+            <dl class="grid gap-4 sm:grid-cols-2">
+              <div class="flex flex-col gap-1 rounded-lg border p-4">
+                <dt class="text-caption text-muted-foreground">기간 사용자 수</dt>
+                <dd class="font-bold tabular-nums">{{ formatNumber(usage.totalUsers) }}명</dd>
+              </div>
+              <div class="flex flex-col gap-1 rounded-lg border p-4">
+                <dt class="text-caption text-muted-foreground">마지막 접속</dt>
+                <dd class="font-bold tabular-nums">
+                  {{
+                    usage.lastAccessedAt ? formatMonthDayTime(usage.lastAccessedAt) : '접속 없음'
+                  }}
+                </dd>
+              </div>
+            </dl>
+            <figure class="flex flex-col gap-2 rounded-lg border p-4">
+              <figcaption class="flex items-baseline justify-between">
+                <span class="text-caption text-muted-foreground">일별 사용자 수</span>
+                <span class="text-caption text-muted-foreground">관리자·승인자 접속 제외</span>
+              </figcaption>
+              <p
+                v-if="usageChart.empty"
+                class="flex h-28 items-center justify-center text-caption text-muted-foreground"
+              >
+                이 기간에 접속이 없습니다.
+              </p>
+              <svg
+                v-else
+                :viewBox="`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`"
+                preserveAspectRatio="none"
+                class="h-28 w-full"
+                role="img"
+                :aria-label="`일별 사용자 수 그래프, 최대 ${usageChart.peak}명`"
+              >
+                <rect
+                  v-for="bar in usageChart.bars"
+                  :key="bar.date"
+                  :x="bar.x"
+                  :y="bar.y"
+                  :width="bar.width"
+                  :height="bar.height"
+                  class="fill-chart-1"
+                >
+                  <title>{{ bar.label }}</title>
+                </rect>
+              </svg>
+              <div class="flex justify-between text-caption text-muted-foreground tabular-nums">
+                <span>{{ usageChart.from }}</span>
+                <span>최대 {{ usageChart.peak }}명</span>
+                <span>{{ usageChart.to }}</span>
+              </div>
+            </figure>
+          </template>
         </TabsContent>
       </Tabs>
     </SectionCard>

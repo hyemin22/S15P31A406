@@ -12,6 +12,8 @@
       "AUTH_ALLOWED_ORIGINS" (printf "%s,https://%s" $portal $g.hosts.admin)
       "AUTH_SUCCESS_URL" (printf "%s/auth/callback" $portal)
       "AUTH_PUBLIC_ORIGIN" (printf "https://%s" $g.hosts.auth)
+      "AUTH_APP_ACCESS_ENABLED" "true"
+      "SERVICE_BASE_DOMAIN" $g.hosts.portal
       "AUTH_SAML_ACS_URL" (printf "https://%s/api/v1/auth/sso/acs" $g.hosts.auth)
       "AUTH_SAML_SUBJECT_ATTRIBUTE" $g.saml.subjectAttribute
       "AUTH_SAML_NAME_ATTRIBUTE" $g.saml.nameAttribute
@@ -89,6 +91,13 @@ spec:
             {{- end }}
             - name: {{ .dbPasswordEnv }}
               valueFrom: {secretKeyRef: {name: db-app, key: password}}
+            {{- if and $.Values.opsDeploymentInternal.enabled (has .name (list "ops-backend" "deployment-backend")) }}
+            - name: OPS_DEPLOYMENT_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "opsDeploymentInternal.secretName이 필요합니다" $.Values.opsDeploymentInternal.secretName }}
+                  key: token
+            {{- end }}
           {{- if .envSecret }}
           envFrom:
             - secretRef: {name: {{ .envSecret }}}

@@ -10,7 +10,7 @@
 
 ### 인증 저장소 (S15P31A406-28)
 
-회원은 기존 `member` 계약을 유지합니다. [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)은 회원 테이블의 PostgreSQL 참고 DDL이며, 기존 DB와 비교 후 수동 적용합니다.
+회원은 기존 `member` 계약을 유지합니다. [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)은 회원·MCP 연결·접속 기록의 PostgreSQL 참고 DDL이며, 기존 DB와 비교 후 수동 적용합니다. 접속 기록은 공유 `app`이 있는 DB에서만 생성하며, 인증 서버에 앱 스키마를 복제하지 않습니다.
 로그인 세션과 리프레시 세대는 Redis에 저장하므로 `auth_session`·`refresh_token` 테이블을 추가하지 않습니다.
 기존 버전에서 이미 만든 테이블은 자동 삭제하지 않으며, 사용 중인 서비스가 없는지 확인한 뒤 별도로 정리합니다.
 Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 따릅니다.
@@ -134,13 +134,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### `data_source` (데이터 소스)
 
-데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 NOT NULL과 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
+데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(앱이 공용 DB에 자기 테이블을 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data_source_id` | BIGINT | ✔ | IDENTITY | 데이터 소스 ID (PK) |
 | `target` | `data_source_target` | ✔ | | 데이터 소스 종류 |
-| `key` | VARCHAR(255) | | | 테이블명/버킷 |
+| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 테이블이면 `NULL` |
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |
@@ -261,6 +261,8 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 - **쓰기**: 인증 서버가 Redis로 (앱, 환경, 회원, KST 날짜)마다 5분에 한 번만 `INSERT … ON CONFLICT (app_id, env, access_date, member_id) DO UPDATE SET last_accessed_at = GREATEST(app_daily_access.last_accessed_at, EXCLUDED.last_accessed_at)`로 씁니다. 기록이 실패해도 인증은 막지 않습니다.
 - **읽기**: 운영 관리만 조회합니다. 관리자·승인자의 접속은 조회할 때 `member.role`로 뺍니다. 화면에는 사용자 수만 보여 줍니다.
 - **보관**: 100일이 지난 행(`access_date`가 KST 오늘보다 100일 넘게 이전)은 운영 관리 정리 배치(매일 00:30)가 지웁니다. 활용도 조회는 최대 90일입니다.
+
+인증 서버 [auth-schema.sql](../../../auth/src/main/resources/db/auth-schema.sql)에도 같은 테이블·PK·FK·인덱스·주석을 반영합니다. 공유 `app`이 있을 때만 생성하며 단독 회원 인증 DB에서는 생략합니다. 요청 시각 캡처·비동기 작업 제한·실패 후 재시도·배포 순서는 [인증 서버 구현 계약](../../../auth/README.md#앱-일별-접속-기록-189번-후속-구현)을 따릅니다. 이 동기화는 189번에서 확정한 ERD를 변경하지 않습니다.
 
 ## 인덱스와 외래 키
 

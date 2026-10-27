@@ -21,6 +21,9 @@ class FakeGitLabClient : GitLabClient {
     val renames = CopyOnWriteArrayList<Pair<String, String>>()
     val deleted = CopyOnWriteArrayList<String>()
 
+    /** 커밋 비교(compare) 결과입니다. 넣어 두지 않은 비교는 커밋을 찾지 못한 것(null)으로 봅니다. */
+    val comparisons = ConcurrentHashMap<Comparison, List<GitLabCommit>>()
+
     /** 켜면 회원 초대가 실패합니다(ERR-COMMON-07). */
     @Volatile
     var failOnInvite = false
@@ -28,6 +31,10 @@ class FakeGitLabClient : GitLabClient {
     /** 켜면 저장소 삭제가 실패합니다(ERR-COMMON-07). */
     @Volatile
     var failOnDelete = false
+
+    /** 켜면 커밋 비교가 실패합니다(ERR-COMMON-07). */
+    @Volatile
+    var failOnCompare = false
 
     fun reset() {
         projects.clear()
@@ -37,8 +44,10 @@ class FakeGitLabClient : GitLabClient {
         protections.clear()
         renames.clear()
         deleted.clear()
+        comparisons.clear()
         failOnInvite = false
         failOnDelete = false
+        failOnCompare = false
     }
 
     fun exists(path: String): Boolean = projects.containsKey(path.lowercase())
@@ -121,6 +130,23 @@ class FakeGitLabClient : GitLabClient {
         return commits.firstOrNull { it.name == ref }?.commit
             ?: commits.map { it.commit }.firstOrNull { ref.length >= MIN_SHA_LENGTH && it.id.startsWith(ref) }
     }
+
+    override fun compareCommits(
+        projectPath: String,
+        from: String,
+        to: String,
+        fromProjectId: Long?,
+    ): List<GitLabCommit>? {
+        if (failOnCompare) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        return if (exists(projectPath)) comparisons[Comparison(projectPath, from, to, fromProjectId)] else null
+    }
+
+    data class Comparison(
+        val projectPath: String,
+        val from: String,
+        val to: String,
+        val fromProjectId: Long? = null,
+    )
 
     data class Invitation(
         val projectPath: String,

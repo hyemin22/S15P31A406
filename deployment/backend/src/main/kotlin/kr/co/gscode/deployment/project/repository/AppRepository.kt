@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.EntityGraph
@@ -57,6 +58,33 @@ interface AppRepository : JpaRepository<App, Long> {
         pattern: String,
         pageable: Pageable,
         dataSourceId: Long? = null,
+    ): Page<App>
+
+    /**
+     * PROJ-11 관리자 전체 앱 목록. [pattern]은 이름·도메인·담당 현업자 이름을 소문자로 바꿔 LIKE로 비교합니다([search]와 같은 이스케이프).
+     * [onlyPending]이면 승인 대기 중인 공개 요청이 있는 앱만, [excludePending]이면 없는 앱만 봅니다. 정렬은 [pageable]로 정합니다.
+     */
+    @EntityGraph(attributePaths = ["owner"])
+    @Query(
+        """
+        SELECT a FROM App a JOIN a.owner o
+        WHERE a.status IN :statuses
+          AND a.category IN :categories
+          AND (:onlyPending = FALSE OR EXISTS (SELECT p FROM PublishRequest p WHERE p.app = a AND p.status = :pending))
+          AND (:excludePending = FALSE OR NOT EXISTS (SELECT p FROM PublishRequest p WHERE p.app = a AND p.status = :pending))
+          AND (LOWER(a.name) LIKE :pattern ESCAPE '!'
+               OR a.domain LIKE :pattern ESCAPE '!'
+               OR LOWER(o.name) LIKE :pattern ESCAPE '!')
+        """,
+    )
+    fun searchForAdmin(
+        statuses: Collection<AppStatus>,
+        categories: Collection<AppCategory>,
+        onlyPending: Boolean,
+        excludePending: Boolean,
+        pattern: String,
+        pageable: Pageable,
+        pending: PublishRequestStatus = PublishRequestStatus.PENDING,
     ): Page<App>
 
     /** PROJ-08 내 대시보드. 최근에 만든 앱부터 보여 줍니다. */

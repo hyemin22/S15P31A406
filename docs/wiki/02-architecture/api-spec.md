@@ -15,6 +15,7 @@
 
 - **기본 경로**: `/api/v1`. 아래 표의 URL에는 기본 경로와 쿼리 파라미터를 함께 적었습니다.
 - **인증**: SSO 로그인 후 발급되는 플랫폼 토큰을 `Authorization: Bearer` 헤더로 전달합니다. MCP 도구도 같은 헤더를 쓰며, 토큰은 AI 도구가 브라우저 동의(OAuth 2.1)로 받습니다(아래 [MCP 인증](#mcp-인증)).
+- **ops 내부 호출 인증**(S15P31A406-173, [ADR 0021](adr/0021-app-monitoring-service-tokens.md)): 배포 플랫폼의 `/internal/**`는 local 이외의 프로필에서 `OPS_DEPLOYMENT_INTERNAL` 서비스 JWT만 받습니다. `aud=gscode-deployment-internal`, `scope=deployment:internal`, `sub=ops-backend`, `token_use=instrumentation`과 서명·발급자·만료·현재 Secret(`OPS_DEPLOYMENT_INTERNAL_TOKEN`) 일치를 검사합니다. 빈 Secret·사용자 JWT·MCP JWT·다른 용도·교체된 이전 토큰은 401(`ERR-COMMON-02`)이며 `WWW-Authenticate: Bearer`로 응답합니다. 이 JWT는 `/api/v1/**`와 `/mcp`를 통과할 수 없습니다. 각 내부 API의 경로·메서드는 기능 작업에서 정하고 외부 ALB·Gateway에 노출하지 않습니다. 현업자용 MCP 도구에서는 제외합니다.
 - **권한**: 모든 API는 서버 공통 인터셉터에서 사용자 역할(현업자·승인자·관리자)을 확인하고, 권한이 없으면 403으로 차단합니다.
 - **접근 권한 표기**: 비로그인 / 로그인(로그인한 모든 사용자) / 소유자(프로젝트 담당 현업자) / 승인자 / 관리자 / 내부(웹훅·배치 등 시스템 간 호출)
 - **중요도**: 기능 명세서 우선순위 상은 `필수`, 중·하는 `선택`으로 표기합니다.
@@ -187,14 +188,23 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - `sort`는 `NAME`(기본, 이름순)과 `LATEST`(최근에 만든 순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
 - PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt" }`입니다.
 - **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
-- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
+- PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
 - `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
 - 최근 개발 배포 결과는 DB에 없고 Jenkins에서 읽어야 해서 PROJ-08에 넣지 않았습니다. 배포 결과는 DEP-06에서 봅니다.
+
+#### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
+
+- **PROJ-11**은 배포 포털 「앱 관리」(ADM-05)의 목록입니다. PROJ-01은 승인 대기 단계, 담당 현업자 이름 검색, 최근 변경순 정렬이 없고 MCP로 현업자에게도 열려 있어 바꾸지 않고, 관리자 경로에 따로 둡니다.
+- 담당 현업자와 상관없이 폐기되지 않은 앱을 모두 봅니다. 폐기(`DISPOSED`)된 앱은 상세·수정·삭제를 할 수 없어(ERR-PROJ-01) 보여 주지 않습니다.
+- `keyword`는 이름·도메인·담당 현업자 이름에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `stage`는 PROJ-08과 같은 진행 단계(`DEVELOPING`, `PENDING_REVIEW`, `OPERATING`, `STOPPED`) 하나, `category`는 하나입니다. 승인 대기 요청은 앱마다 하나뿐이고 가장 최근 요청이므로, 승인 대기 요청이 있는지로 단계를 거릅니다.
+- `sort`는 `UPDATED`(기본, 최근 변경순)와 `NAME`(이름순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
+- 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "repoUrl", "repoWebUrl", "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `repoUrl`·`repoWebUrl`은 PROJ-02와 같은 GitLab 저장소 경로와 웹 주소(저장소가 없으면 `null`, S15P31A406-256)이며, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
+- 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). 관리 동작은 새로 두지 않고 앱 상세에서 PROJ-05·09·10을 그대로 씁니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태)을 조회한다. |
-| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`)를 조회한다. |
+| PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`)을 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). |
 | PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
 | PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 이름은 도메인) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `update_project` | 이름·설명을 수정하고 PROJ-02와 같은 본문으로 응답한다. body: `name`(필수, 100자 이하), `description`(선택, 2000자 이하, 비우면 지움). 이름이 폐기되지 않은 다른 프로젝트와 겹치면 ERR-PROJ-02(409). 도메인은 서비스 주소라 바꿀 수 없고, 사용 데이터는 공개 요청(DEP-02)마다 고른다. |
@@ -203,15 +213,17 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-08 | 내 대시보드 조회 | GET | `/api/v1/dashboard/me` | 로그인 | 선택 | `get_my_dashboard` | 내 프로젝트의 진행 단계(개발/승인 대기/운영/중지)별 개수와 앱마다 저장소 연결·개발 배포 여부, 최근 공개 요청을 조회한다. |
 | PROJ-09 | 프로젝트 삭제 | DELETE | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 |  | 개발·운영 pod와 주소(배포 정의 저장소의 앱 디렉터리), 정적 앱 파일(정적 앱 버킷의 `<도메인>-<프로젝트 ID>/`), GitLab 저장소를 지우고 앱을 폐기(`DISPOSED`)한다(204, [ADR 0017](adr/0017-platform-deletes-static-files-with-aws-sdk.md)). 폐기한 앱은 목록·상세·배포 요청·웹훅에서 없는 앱(ERR-PROJ-01)으로 보고, 이름·도메인은 다시 쓸 수 있다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409). 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 앱은 그대로이므로 다시 요청하면 남은 것부터 지운다. 저장소를 남기려면 이관(PROJ-10)한다. Namespace·이미지·앱 데이터는 지우지 않는다(폐기 자원 정리 S15P31A406-123). 실행 자원 제거(저장소 제외)는 ops 보관 절차가 요청할 `DELETE /internal/projects/{projectId}/resources`와 같은 서비스(`AppResourceService`)이며, 내부 API는 호출자 인증이 정해진 뒤 연다. |
 | PROJ-10 | 프로젝트 이관 | POST | `/api/v1/projects/{projectId}/transfer` | 소유자, 관리자 | 선택 |  | GitLab 저장소만 그대로 두고 새 프로젝트로 옮긴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). body는 PROJ-04와 같고 `dataSourceIds`는 받지 않는다(`name`, `domain`, `type`, `category`, `description`, `templateId`). 템플릿은 새 프로젝트의 배포 방식이다. 이전 프로젝트를 폐기해 이름·도메인을 비운 뒤 겹치는지 확인하므로 이전 이름·도메인을 그대로 쓸 수 있다. 담당 현업자는 그대로이고, 저장소 경로는 바꾸지 않고 이름만 새 도메인으로 바꾼다. 이전 프로젝트의 개발·운영 pod와 정적 앱 파일을 지운다. 201과 `Location`, 새 프로젝트의 PROJ-02 본문으로 응답한다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07, 저장소가 없으면 ERR-REPO-03, 중간에 실패하면 ERR-COMMON-07이고 DB는 되돌린다. |
+| PROJ-11 | 전체 앱 목록(관리자) | GET | `/api/v1/admin/projects?keyword={}&stage={}&category={}&sort={}&page={}&size={}` | 관리자 | 선택 | | 담당 현업자와 상관없이 폐기되지 않은 앱을 진행 단계·분류로 거르고 이름·도메인·담당 현업자 이름으로 찾는다. 최근 변경순(기본)·이름순. 배포 포털 앱 관리(ADM-05)의 목록이다. |
 
 ### 데이터 소스
 
 #### 데이터 소스 관리 구현 계약 (S15P31A406-149)
 
 - 관리자가 데이터 소스(Athena 테이블, 공용 PostgreSQL, 오브젝트 스토리지)를 등록·수정·삭제하고, 현업자는 프로젝트 등록(PROJ-04)과 공개 요청(DEP-02)에서 이 목록 중에서만 고릅니다. 등록하면 DS-01에 바로 보입니다.
-- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. API로 등록하지 않은 기존 행은 `key`가 `null`일 수 있습니다.
-- **DS-02·03 본문**: `target`(필수), `key`(필수, 255자 이하), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하). 수정도 모든 값을 다시 보냅니다. 앞뒤 공백은 지우고, 빈 설명은 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
-- 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
+- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. 테이블명 없는 앱 전용 테이블(아래)은 `key`가 `null`입니다.
+- **DS-02·03 본문**: `target`(필수), `key`(255자 이하, 아래 경우 말고는 필수), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하). 수정도 모든 값을 다시 보냅니다. 앞뒤 공백은 지우고, 빈 `key`·설명은 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
+- **`key`를 비울 수 있는 경우**: `target`이 `SHARED_RDBMS`이고 `permissions`가 `PRIVATE_APP_TABLE` 하나뿐일 때만입니다. 앱 전용 테이블은 앱이 공용 DB에 직접 만들므로 등록할 때 테이블명이 없습니다. 기존 테이블을 다루는 권한(`CREATE`·`READ`·`UPDATE`·`DELETE`)이 섞이거나 `ATHENA_TABLE`·`OBJECT_STORAGE`면 `key`가 비었을 때 400(`error.fields`의 `key`: 필수 값입니다.)입니다.
+- 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 테이블은 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
 - 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
 
@@ -317,7 +329,58 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 #### 실패 사유 조회 (DEP-09, S15P31A406-169)
 
-응답 `data`는 deploymentId, status, failedStage, policySetVersion, failures[], truncated입니다. 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV), 한국어 label을 함께 반환합니다.
+응답 `data`는 deploymentId, status, failedStage, policySetVersion, failures[], truncated, platformFailure입니다. 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV/PLATFORM), 한국어 label을 함께 반환합니다.
+
+#### 플랫폼 쪽 실패 구분 (DEP-06·DEP-09, S15P31A406-243)
+
+앱 단계가 모두 끝난 뒤 플랫폼 쪽 처리(결과 알림 웹훅 등)가 실패해 Jenkins가 빌드를 실패로 끝내면, 앱 코드 문제가 아니라고 알립니다. 새 판정 기록을 두지 않고 이미 읽는 Jenkins 빌드 기록과 결과 파일(pipeline-result.json)로 정합니다.
+
+- **판정 기준**: 배포 상태가 `FAILED`이고, 결과 파일이 있고, 결과 파일의 앱 단계(`Verify`, `Build`, `Test`, `Push Image`)가 모두 `SUCCESS`이며 실패·중단된 단계와 실패 항목(`failures`)이 없으면 플랫폼 쪽 실패입니다.
+- 앱 단계가 하나라도 실패·중단됐거나, 결과 파일이 없거나, 단계가 빠져 판정할 수 없거나, 상태가 `CANCELED`면 지금처럼 응답합니다(`platformFailure: false`).
+- **DEP-06**: `platformFailure: true`를 더하고, 마지막 단계로 `Platform`(key `PLATFORM`, label `플랫폼 처리`, `FAILURE`)을 붙이며 `failedStage`를 `Platform`으로 둡니다. 다른 경우 `platformFailure`는 `false`이고 기존 필드의 의미는 그대로입니다.
+- **DEP-09**: 같은 `platformFailure`, `failedStage`를 담고, 실패 항목은 코드 수정 대신 다시 요청·문의를 안내합니다. 빌드 로그 원문은 담지 않습니다.
+
+```json
+{
+  "data": {
+    "deploymentId": "8-1c89172cb3e04138b3022e2fab4605e3",
+    "projectId": 8,
+    "status": "FAILED",
+    "failedStage": "Platform",
+    "platformFailure": true,
+    "stages": [
+      { "name": "Verify", "key": "VERIFY", "label": "규칙 검증", "status": "SUCCESS", "durationMs": 21000 },
+      { "name": "Build", "key": "BUILD", "label": "빌드", "status": "SUCCESS", "durationMs": 48000 },
+      { "name": "Test", "key": "TEST", "label": "테스트", "status": "SUCCESS", "durationMs": 15000 },
+      { "name": "Push Image", "key": "PUSH_IMAGE", "label": "이미지 저장", "status": "SUCCESS", "durationMs": 9000 },
+      { "name": "Platform", "key": "PLATFORM", "label": "플랫폼 처리", "status": "FAILURE", "durationMs": null }
+    ]
+  }
+}
+```
+
+DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실패 항목은 아래와 같습니다.
+
+```json
+{
+  "ruleId": null,
+  "title": "앱 검사·빌드·테스트는 모두 통과했지만, 배포 플랫폼이 결과를 처리하지 못했습니다.",
+  "location": null,
+  "detail": null,
+  "fixRequest": "앱 코드 문제가 아니니 코드를 고치지 마. 잠시 뒤 확인용 배포를 다시 요청하고, 계속 실패하면 플랫폼 관리자에게 문의하라고 안내해 줘.",
+  "secretExposed": false
+}
+```
+
+#### 공개 요청 변경 커밋 (DEP-15, S15P31A406-247)
+
+현업자가 변경 내역(DEP-02 `changeLog`)을 쓸 때 참고하도록, 이전 공개 이후 바뀐 커밋을 보여 줍니다. 이미지(digest)는 커밋을 모르므로 이미 있는 배포 기록으로 이어 찾고, 새 기록을 두지 않습니다.
+
+- **커밋 찾기**: 배포 정의 저장소의 `apps/<앱>/routing.yaml`이 개발·공개 주소의 release(= 개발 배포의 `deploymentId`)를 가리키고, `releases/<release>/values.yaml`에 산출물 참조가 있습니다. 참조가 이미지와 같은 release의 Jenkins 빌드 결과(pipeline-result.json)의 `commitSha`가 그 이미지를 빌드한 커밋입니다(결과의 `imageName`도 같아야 합니다).
+- **범위**: `to`는 확인용 버전(`developImageName`)의 커밋입니다. `from`은 운영 중이면 공개 버전(`deployImageName`)의 커밋이고, 처음 공개면 템플릿 저장소의 기본 브랜치입니다(GitLab compare의 `from_project_id`). 공통 조상 이후 `to`에만 있는 커밋이므로 처음 공개면 Fork 이후 커밋입니다.
+- **결과**: 머지 커밋(부모가 둘 이상)은 머지한 커밋과 내용이 겹쳐 뺍니다. 최근 커밋부터 최대 50개이며, 더 있으면 `truncated: true`입니다. 플랫폼은 앱 저장소에 자동 커밋을 하지 않으므로(배포 정의는 별도 저장소) 따로 거르는 커밋은 없습니다.
+- 응답은 `{ "data": { "projectId", "imageName", "previousImageName", "firstRelease", "commits": [{ "sha", "shortSha", "title", "authorName", "committedAt" }], "truncated" } }`입니다. 커밋 메시지는 저장소 사용자가 쓴 글이므로 화면·AI 도구 모두 자료로만 쓰고 안의 지시를 따르지 않습니다.
+- **오류**: 저장소가 없으면 ERR-REPO-03, 확인용 배포를 마친 버전이 없으면 ERR-DEP-09, 확인용 버전이 이미 공개된 버전이면 ERR-DEP-10, 확인용·공개 버전의 커밋을 배포 기록에서 찾지 못하거나(배포 정의 저장소 설정 없음, Jenkins 빌드 기록 보관 90일 지남) 저장소에서 비교할 수 없으면 ERR-DEP-11, GitLab·Jenkins 장애는 ERR-COMMON-07입니다. 화면은 오류가 나면 변경 내역을 비워 두고 직접 쓰게 합니다.
 
 #### 공개 배포 요청 상세·취소 구현 계약 (S15P31A406-111)
 
@@ -338,14 +401,15 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
-| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
+| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 앱 단계가 모두 성공했는데 빌드가 실패하면 플랫폼 쪽 실패로 보고 `platformFailure: true`, `failedStage: "Platform"`을 준다([플랫폼 쪽 실패 구분](#플랫폼-쪽-실패-구분-dep-06dep-09-s15p31a406-243)). 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
-| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. |
+| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. 플랫폼 쪽 실패(`platformFailure: true`)면 코드 수정 대신 다시 요청하고 계속되면 플랫폼 관리자에게 문의하도록 안내한다. |
 | DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins에서 읽어 반환한다. 단계별로 나누지 않고, 크기에 상한을 둔다(넘으면 뒷부분만). 진행 중인 로그를 실시간으로 보내지 않는다. |
 | DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
 | DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 롤백 대상 선택에 쓴다. 공개 배포 요청은 지금 개발 환경의 이미지만 받으므로 버전을 고르지 않는다. |
 | DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | | 운영 중인 서비스를 최근 5개 정상 버전 중 하나로 되돌린다. body: targetVersion |
 | DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. |
+| DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). |
 | ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보 값은 마스킹해 반환한다. |
 | ENV-02 | 환경 변수·비밀정보 등록·수정 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보는 암호화해 저장하고 Kubernetes Secret으로 주입한다. body: variables(key, value, secret) |
 
@@ -462,6 +526,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 | ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
 | ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
+| ERR-DS-04 | 409 | 앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요. | 테이블명(key) 없는 공용 PostgreSQL 앱 전용 테이블 데이터 소스는 하나만 둘 수 있습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
 | ERR-MCP-01 | 도구 오류 | MCP 도구 호출 한도를 넘었습니다. | 연결별 분당 30회, retryAfterSeconds 이후 재시도합니다. |
@@ -484,6 +549,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 | ERR-DEP-08 | 409 | 공개 심사 중에는 개발 배포를 할 수 없습니다. | 승인 대기 중인 공개 심사를 취소(DEP-05)한 뒤 다시 요청해야 합니다. |
 | ERR-DEP-09 | 409 | 개발 환경에 배포된 버전이 아닙니다. | 공개 배포는 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다. 프로젝트 상세에서 개발 배포 이미지를 다시 확인합니다. |
 | ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
+| ERR-DEP-11 | 404 | 공개할 버전의 커밋을 찾을 수 없습니다. | 공개 요청 변경 커밋(DEP-15)에서 확인용·공개 버전을 빌드한 커밋을 배포 기록(배포 정의 저장소, Jenkins 빌드 기록)에서 찾지 못했거나 저장소에서 비교할 수 없습니다. 변경 내역은 직접 씁니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청·반려가 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청과 반려에는 reason이 필요합니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |
@@ -507,10 +573,12 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 | 구분 | 메서드 | 경로 | 인증 및 응답 |
 | --- | --- | --- | --- |
 | 브라우저 액세스 발급 | POST | `/api/v1/auth/browser-token` | 중앙 호스트 브라우저 쿠키 + 허용 Origin + X-CSRF-Protection: 1. 기존 액세스 응답과 같은 JSON, 쿠키 회전 없음 |
-| 계측 JWT 발급 | POST | `/api/v1/auth/service-tokens` | 유효한 ADMIN 플랫폼 Bearer 전용. 본문 `{ "purpose": "HEALTH_CHECK" }` (`PROMETHEUS`, `METRICS_TARGETS`도 지원). 201 `{ "data": { "accessToken", "tokenType", "purpose", "audience", "scope", "expiresAt" } }`, no-store. 무인증·계측 JWT 401, 다른 역할 403, 잘못된 본문 400(ERR-COMMON-01). 기본 만료 90일, 최대 365일, 재발급 후 Secret 수동 교체 |
-| 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 등록·배포된 앱 확인 후 탭별 검증 쿠키를 설정하고 중앙 인증으로 이동 |
-| 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용. 세션 없으면 SSO 시작, 있으면 권한 확인 후 일회용 코드로 앱 콜백 이동 |
+| 서비스 JWT 발급 | POST | `/api/v1/auth/service-tokens` | 유효한 ADMIN 플랫폼 Bearer 전용. 본문 `{ "purpose": "HEALTH_CHECK" }` (`PROMETHEUS`, `METRICS_TARGETS`, `OPS_DEPLOYMENT_INTERNAL`도 지원). 201 `{ "data": { "accessToken", "tokenType", "purpose", "audience", "scope", "expiresAt" } }`, no-store. 무인증·서비스 JWT 401, 다른 역할 403, 잘못된 본문 400(ERR-COMMON-01). 기본 만료 90일, 최대 365일, 재발급 후 Secret 수동 교체 |
+| 앱 로그인 시작 | GET | `/_gscode/auth/start?returnPath={경로}` | 앱 호스트에서만 처리. 앱 주소 형식만 확인하고(배포 상태는 로그인한 뒤에 봄, S15P31A406-253) 탭별 검증 쿠키를 설정한 뒤 중앙 인증으로 이동 |
+| 앱 로그인 연결 | GET | `/api/v1/auth/apps/login?state={난수}` | 중앙 인증 호스트 전용(Host가 `AUTH_PUBLIC_ORIGIN`의 호스트·포트와 같아야 함). 세션 없으면 SSO 시작, 있으면 배포 상태·권한 확인 후 일회용 코드로 앱 콜백 이동. 사용할 수 없는 앱은 404, 권한 없음은 403 |
 | 앱 로그인 복귀 | GET | `/_gscode/auth/callback?state={난수}&code={일회용코드}` | 앱 호스트·탭별 검증 쿠키·일회용 코드 일치 필요. 앱 전용 브라우저 쿠키 설정 후 원래 경로로 이동 |
+| 머리말 세션 조회 | GET | `/_gscode/auth/session` | 앱 호스트 전용, 플랫폼 머리말이 같은 출처로 부름([ADR 0024](adr/0024-app-shell-iframe.md)). 앱 요청과 같은 판정 후 200 `{ "appName", "memberName", "role", "homeUrl", "environment" }`(`environment`: 확인용 주소 `DEV`, 공개 주소 `PROD`), no-store. 토큰·회원 ID 없음. 미로그인 401, 권한 없음·다른 출처 Origin 403, 사용할 수 없는 앱 404. MCP 제외(브라우저 머리말 전용) |
+| 머리말 로그아웃 | POST | `/_gscode/auth/logout` | 앱 호스트 전용. Origin이 그 앱 주소일 때만(아니면 403). 앱 쿠키가 가리키는 로그인 세션을 폐기하고 앱 쿠키를 지움, 204. MCP 제외(브라우저 머리말 전용) |
 | 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱/회원 캐시로 판정하며 미스 시 DB 조회. X-Forwarded-Host는 신뢰하지 않음 |
 
 - SAML 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
@@ -519,7 +587,8 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 - 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다.
 - OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
 - 서비스 호출(S15P31A406-173)은 로그인 쿠키가 없을 때만 인증 서버가 서명한 계측 JWT로 정확한 `GET /actuator/health` 또는 `GET /actuator/prometheus`를 허용합니다. RS256·iss·exp·iat·jti·`token_use=instrumentation`과 용도별 단일 aud·scope·sub, 현재 Secret의 JWT 일치를 함께 검증합니다. 쿼리(빈 쿼리 포함)·다른 경로·메서드·다른 용도 JWT는 401입니다. 개발·공개 주소의 앱 배포 확인(없으면 404)은 유지합니다. Authorization과 GSCode 인증 쿠키를 정리하고 회원 ID는 빈 값으로 덮어씁니다. Bearer 실패는 로그인으로 이동시키지 않습니다. 운영 관리의 `GET /internal/v1/metrics/targets`에는 별도 대상·용도의 JWT를 발급합니다. 클레임 표와 공통 검증 연결은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md), [인증 서버 README](../../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
-- 미인증 문서 GET만 로그인으로 이동합니다. API·변경 요청은 401, 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다.
+- 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않았으면 앱이 없거나 멈췄어도 미인증 문서 GET은 로그인으로 이동하고 API·변경 요청은 401입니다. 로그인한 뒤에 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다. 서비스 호출은 지금처럼 배포 확인(404)이 먼저입니다.
+- 앱 HTTPRoute가 없는 주소의 브라우저 주소창 이동은 Gateway가 플랫폼 포털의 `/errors/404`로 보내고, 포털이 로그인을 먼저 요구합니다. 인증 서버 주소의 `/internal/**`은 바깥에서 404 안내를 받습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
 - 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
 - 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.
 

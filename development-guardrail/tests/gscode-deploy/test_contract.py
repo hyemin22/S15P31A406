@@ -150,7 +150,9 @@ class McpContractTest(unittest.TestCase):
     def test_단계_이름이_파이프라인과_같다(self):
         stages = re.search(r"PIPELINE_STAGES = \[(.*?)\]", read(JENKINSFILE)).group(1)
         expected = re.findall(r"'([^']+)'", stages)
-        expected.append(re.search(r'DEV_DEPLOY_STAGE = "([^"]+)"', backend_sources()).group(1))
+        # 개발 배포 단계와 플랫폼 쪽 실패 단계는 Jenkinsfile에 없고 배포 플랫폼이 붙입니다.
+        for constant in ("DEV_DEPLOY_STAGE", "PLATFORM_STAGE"):
+            expected.append(re.search(rf'{constant} = "([^"]+)"', backend_sources()).group(1))
         rows = {row[0]: row[1] for row in table_rows(section(self.doc, "1. 쓰는 도구").split("### 상태 값")[1])}
         self.assertEqual(backticked(rows["단계 이름"]), expected)
         guide = {backticked(row[0])[0] for row in table_rows(section(read(REFERENCES / "failure-guide.md"), "1. 단계별 설명"))}

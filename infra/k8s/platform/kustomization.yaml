@@ -1,7 +1,8 @@
 # 플랫폼 공용 쿠버네티스 리소스(운영 EKS와 로컬 Docker Desktop 공통). 환경별 값은 오버레이(local/ 등)에서 넣습니다.
 # - Gateway: 모든 앱 요청의 입구(Envoy Gateway)
-# - static-gateway: 정적 앱을 S3에서 제공하는 Nginx
-# 오버레이는 static-gateway-env ConfigMap(S3_ORIGIN, S3_HOST, S3_PATH_PREFIX, RESOLVER)을 만들어야 합니다.
+# - static-gateway: 정적 앱을 S3에서 제공하는 Nginx. Gateway에 맞는 경로가 없는 앱 주소의 404 안내 화면과
+#   앱 주소의 플랫폼 머리말(ADR 0024, 배포 포털에서 프록시)도 응답합니다.
+# 오버레이는 static-gateway-env ConfigMap(S3_ORIGIN, S3_HOST, S3_PATH_PREFIX, RESOLVER, GSCODE_HOME_URL, APP_SHELL_ORIGIN)을 만들어야 합니다.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -16,3 +17,11 @@ configMapGenerator:
   - name: static-gateway-templates
     files:
       - static-gateway/default.conf.template
+  # 404 안내 화면(npm run build:error-pages로 생성). 폰트를 넣어 크기가 약 400KB이므로,
+  # 클라이언트 적용의 last-applied 어노테이션 한도(256KiB)에 걸리지 않게 Argo CD가 서버 측 적용으로 반영합니다.
+  - name: static-gateway-pages
+    files:
+      - static-gateway/not-found.html
+    options:
+      annotations:
+        argocd.argoproj.io/sync-options: ServerSideApply=true

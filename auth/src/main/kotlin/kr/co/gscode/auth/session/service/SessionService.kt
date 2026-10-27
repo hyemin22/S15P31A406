@@ -146,8 +146,14 @@ class SessionService(
         return BrowserAccessGrant(access.tokenValue, remaining)
     }
 
-    fun logoutBrowser(rawToken: String?) {
-        val identity = browsers.find(rawToken, appAccess.authHost) ?: return
+    fun logoutBrowser(rawToken: String?) = logoutBrowser(rawToken, appAccess.authHost)
+
+    /** 브라우저 쿠키가 가리키는 로그인 세션을 끝냅니다. 앱 주소의 쿠키는 그 앱 호스트([host])로 찾습니다. */
+    fun logoutBrowser(
+        rawToken: String?,
+        host: String,
+    ) {
+        val identity = browsers.find(rawToken, host) ?: return
         sessions.revoke(identity.sessionId)
     }
 

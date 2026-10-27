@@ -10,3 +10,7 @@ data:
   S3_HOST: ''
   S3_PATH_PREFIX: ''
   RESOLVER: kube-dns.kube-system.svc.cluster.local
+  # 404 안내 화면의 플랫폼 홈 링크(배포 포털, 기본 도메인). eks/bootstrap.sh의 BASE_DOMAIN과 맞춥니다.
+  GSCODE_HOME_URL: https://gscode.co.kr/
+  # 앱 주소의 플랫폼 머리말(ADR 0024). 배포 포털 이미지의 /_gscode/shell/을 클러스터 안에서 읽습니다(infra/helm/platform-apps).
+  APP_SHELL_ORIGIN: http://deployment-frontend.gscode-platform.svc.cluster.local:8080
