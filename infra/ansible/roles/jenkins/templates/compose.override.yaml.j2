@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+# SSAFY EC2에서만 쓰는 덧붙임 설정입니다. docker compose가 compose.yaml과 함께 자동으로 읽습니다.
+# Jenkins 포트는 서버 밖에 열지 않고, 같은 포트({{ jenkins_port }})에서 HTTPS를 받는 Nginx(tls-proxy)가 Jenkins로 넘깁니다.
+# 로컬 통합 테스트(루트 compose.yml)는 이 파일이 없어 지금처럼 HTTP로 뜹니다.
+services:
+  jenkins:
+    ports: !reset []
+
+  tls-proxy:
+    image: {{ jenkins_proxy_image }}
+    restart: unless-stopped
+    depends_on:
+      - jenkins
+    # 인증서가 갱신되면 certbot hook이 이 라벨이 붙은 컨테이너를 다시 읽게 합니다.
+    labels:
+      kr.co.gscode.tls-reload: "true"
+    ports:
+      - "{{ jenkins_port }}:{{ jenkins_port }}"
+    volumes:
+      - ./tls-proxy.conf:/etc/nginx/nginx.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro

@@ -41,7 +41,7 @@ src/
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |
 | `stores/` | 여러 화면이 함께 쓰는 클라이언트 상태(예: 로그인 사용자) | 화면 하나에서만 쓰는 상태와 서버 데이터 사본은 두지 않습니다. |
-| `router/` | 경로, 라우트 이름, 화면 매핑, 로그인 확인(`auth/guard.ts`) | 역할에 따른 이동 처리는 아직 없습니다. 권한은 API가 403으로 판단합니다. |
+| `router/` | 경로, 라우트 이름, 화면 매핑, 로그인·관리자 확인(`auth/guard.ts`) | 관리자가 아니면 권한 없음 화면(`/forbidden`)으로 보냅니다(S15P31A406-262). 화면 검사는 편의이고 권한은 API가 403으로 판단합니다. |
 
 ---
 
@@ -66,16 +66,17 @@ stores
 
 | 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
 | --- | --- | --- | --- | --- | --- |
-| OPS-01 | 운영 현황 | 관리자, 승인자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
-| OPS-02 | 서비스 상세 | 관리자, 승인자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
-| OPS-03 | 비활성 서비스 | 관리자, 승인자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
-| — | 알림 | 로그인(테스트 발송은 관리자) | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
+| OPS-01 | 운영 현황 | 관리자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
+| OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
+| OPS-03 | 비활성 서비스 | 관리자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
+| — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
+| — | 권한 없음 | 관리자가 아닌 로그인 회원 | 없음 | `/forbidden` (운영 관리 레이아웃 밖) | `ForbiddenView.vue` |
 
-- 승인자는 읽기만 합니다. 버튼은 OPS-10의 `allowedActions`로 그리고, 승인자는 이 값이 항상 빈 배열입니다.
+- 운영 관리 화면은 관리자만 씁니다(S15P31A406-262). 현업자·승인자는 어느 주소로 들어와도 권한 없음 화면만 보고, 배포 포털로 가는 버튼만 있습니다. 버튼은 OPS-10의 `allowedActions`로 그립니다.
 - 현업자의 연장 화면(LC-05, LC-02)을 어느 앱에 둘지는 기능 명세 미결 4입니다(기본값: 배포 포털). 정해지기 전에는 만들지 않습니다.
 
 - 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
-- 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다(관리자·승인자만, 현업자는 403 안내).
+- 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다.
 - 백엔드 API가 생기면 `api/` 함수 본문부터 HTTP 호출로 바꿉니다. 화면 코드는 그대로 둡니다.
 
 ---
