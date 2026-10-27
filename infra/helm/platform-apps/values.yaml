@@ -81,6 +81,10 @@ secrets:
   auth:
     healthCheckToken: true    # AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN ← service-tokens/health-check
     prometheusToken: true     # AUTH_APP_ACCESS_PROMETHEUS_TOKEN ← service-tokens/prometheus
+  # 배포 플랫폼 deployment-env에 더합니다. 공개 심사 결과의 Teams·Outlook 발송(S15P31A406-275). 운영 관리와 같은 SSM 값을 읽습니다.
+  deployment:
+    teamsWebhookUrl: true       # TEAMS_WEBHOOK_URL ← ops/teams-webhook-url
+    outlookWebhookUrl: true     # OUTLOOK_WEBHOOK_URL ← ops/outlook-webhook-url
   # 운영 관리 ops-env에 넣습니다. 하나라도 켜면 ops-env를 만들고 ops-backend가 envFrom으로 읽습니다.
   ops:
     healthCheckToken: true      # HEALTH_CHECK_TOKEN ← service-tokens/health-check (인증 서버와 같은 값)

@@ -86,7 +86,7 @@ class ApprovalService(
      * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청·반려합니다.
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
      * ERR-COMMON-07(502)로 응답합니다. 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
-     * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남깁니다([ReviewResultNotifier]).
+     * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
      */
     @Transactional
     fun decide(

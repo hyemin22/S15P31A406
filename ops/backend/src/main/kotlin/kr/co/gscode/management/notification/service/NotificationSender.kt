@@ -1,11 +1,11 @@
 package kr.co.gscode.management.notification.service
 
+import kr.co.gscode.common.notification.ExternalMessage
+import kr.co.gscode.common.notification.NotificationSentEvent
 import kr.co.gscode.management.member.domain.Member
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.domain.MemberStatus
 import kr.co.gscode.management.member.repository.MemberRepository
-import kr.co.gscode.management.notification.channel.ExternalMessage
-import kr.co.gscode.management.notification.channel.NotificationSentEvent
 import kr.co.gscode.management.notification.domain.Notification
 import kr.co.gscode.management.notification.repository.NotificationRepository
 import org.slf4j.LoggerFactory

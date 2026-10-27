@@ -1,9 +1,6 @@
-package kr.co.gscode.management.notification
+package kr.co.gscode.common.notification
 
 import com.sun.net.httpserver.HttpServer
-import kr.co.gscode.management.notification.channel.ExternalMessage
-import kr.co.gscode.management.notification.channel.NotificationProperties
-import kr.co.gscode.management.notification.channel.TeamsWorkflowChannel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -70,13 +67,17 @@ class TeamsWorkflowChannelTest {
 
     @Test
     fun `webhook URL이 비어 있으면 꺼진 채널이다`() {
-        assertFalse(TeamsWorkflowChannel(NotificationProperties()).enabled)
+        assertFalse(TeamsWorkflowChannel(NotificationWebhookProperties()).enabled)
     }
 
     private fun channel(): TeamsWorkflowChannel {
         val url = "http://localhost:${server.address.port}/workflows?$SIGNED_QUERY"
         return TeamsWorkflowChannel(
-            NotificationProperties(teams = NotificationProperties.Teams(url), webBaseUrl = "http://ops.example.com/"),
+            NotificationWebhookProperties(
+                teams = NotificationWebhookProperties.Teams(url),
+                webBaseUrl = "http://ops.example.com/",
+                linkLabel = "운영 관리에서 열기",
+            ),
         )
     }
 

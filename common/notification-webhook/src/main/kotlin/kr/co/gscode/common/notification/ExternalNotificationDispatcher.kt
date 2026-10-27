@@ -1,26 +1,23 @@
-package kr.co.gscode.management.notification.channel
+package kr.co.gscode.common.notification
 
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Qualifier
-import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration
 import org.springframework.core.retry.RetryException
 import org.springframework.core.retry.RetryPolicy
 import org.springframework.core.retry.RetryTemplate
 import org.springframework.core.task.TaskExecutor
-import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionalEventListener
 import org.springframework.web.client.RestClientResponseException
 
 /**
- * 외부 채널 발송을 맡습니다(기능 명세서 9.4.1).
+ * 외부 채널 발송을 맡습니다(기능 명세서 9.4.1). 운영 관리와 배포 플랫폼이 [NotificationWebhookConfiguration]으로 등록해 함께 씁니다.
  * 실제 알림은 커밋 뒤 비동기로 보내고 실패하면 재시도합니다. 끝내 실패해도 호출한 쪽 처리와 플랫폼 알림에는 영향이 없습니다.
+ *
+ * @param executor 발송을 맡길 실행기. 앱에서는 Spring Boot의 `applicationTaskExecutor`입니다.
  */
-@Component
 class ExternalNotificationDispatcher(
     private val channels: List<ExternalNotificationChannel>,
-    @param:Qualifier(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)
     private val executor: TaskExecutor,
-    private val properties: NotificationProperties,
+    private val properties: NotificationWebhookProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 

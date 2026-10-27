@@ -28,6 +28,8 @@ tasks.register<JavaExec>("publishRules") {
 dependencies {
     implementation(project(":auth-token"))
     implementation(project(":rules"))
+    // 공개 심사 결과를 Teams·Outlook으로 보냅니다(운영 관리와 함께 쓰는 발송 모듈).
+    implementation(project(":notification-webhook"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
