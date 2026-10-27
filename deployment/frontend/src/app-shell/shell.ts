@@ -1,6 +1,7 @@
 // 앱 주소의 플랫폼 머리말(ADR 0024). 머리말과 iframe 안의 앱은 같은 출처이므로 앱 코드도 이 화면을 읽을 수 있습니다.
 // 그래서 이 화면은 플랫폼 토큰을 갖지 않고, 인증 서버의 앱 접근 경로(/_gscode/auth/*)로 이름·역할만 받습니다.
 import { roleLabels, type UserRole } from '@/api/roles'
+import { PORTAL_RETURN_PARAM } from '@/lib/appFrame'
 
 /** 앱이 머리말에 제목을 바꿔 달라고 보내는 메시지 종류입니다. `{ type: 'gscode:set-title', title: '...' }` */
 export const SET_TITLE_MESSAGE = 'gscode:set-title'
@@ -18,6 +19,37 @@ export interface ShellSession {
   homeUrl: string | null
   /** 확인용(개발) 주소면 true, 공개 주소면 false. 인증 서버가 알려 주지 않으면 null입니다. */
   preview: boolean | null
+}
+
+/** 로그인 뒤에만 포털의 고정 앱 보기 경로로 복귀합니다. 임의 주소·다른 사이트는 받지 않습니다. */
+export function portalReturnUrl(
+  location: Pick<Location, 'hostname' | 'search'>,
+  session: ShellSession | null,
+) {
+  if (!session?.homeUrl) return null
+  const values = new URLSearchParams(location.search).getAll(PORTAL_RETURN_PARAM)
+  if (
+    values.length !== 1 ||
+    !/^\/apps\/[1-9]\d*\/view\?environment=(live|preview)$/.test(values[0] || '')
+  )
+    return null
+  const portal = new URL(session.homeUrl)
+  const labels = location.hostname.split('.')
+  const baseDomain = labels.slice(labels[1] === 'dev' ? 2 : 1).join('.')
+  if (
+    portal.protocol !== 'https:' ||
+    portal.username ||
+    portal.password ||
+    portal.pathname !== '/' ||
+    portal.search ||
+    portal.hash ||
+    !(
+      portal.hostname === baseDomain ||
+      (baseDomain.endsWith('.localhost') && portal.hostname === 'localhost')
+    )
+  )
+    return null
+  return new URL(values[0]!, portal).href
 }
 
 /**

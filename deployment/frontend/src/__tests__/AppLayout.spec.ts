@@ -1,4 +1,6 @@
 // 메뉴 강조는 로그인 회원과 화면이 받은 프로젝트로 정해집니다. 회원 ID는 테스트마다 바꿉니다.
+// 배포 앱 목록·내부 앱 전환은 AppViewerView.spec.ts에서 실제 레이아웃과 함께 확인합니다.
+vi.mock('@/components/layout/AppNavigation.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/auth/runtime', async () => {
   const { ref } = await import('vue')
   const session = {

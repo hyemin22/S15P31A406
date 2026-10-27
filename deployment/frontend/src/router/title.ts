@@ -6,6 +6,8 @@ declare module 'vue-router' {
     title?: string
     /** 오류 화면(ErrorView)입니다. 탭 제목은 오류 화면이 직접 정합니다. */
     errorPage?: boolean
+    /** 배포된 앱을 헤더·사이드바 안에서 표시하는 화면입니다. */
+    appViewer?: boolean
   }
 }
 

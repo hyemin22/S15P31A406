@@ -5,6 +5,7 @@ import AdminAppsView from '@/views/AdminAppsView.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
 import AppDetailView from '@/views/AppDetailView.vue'
+import AppViewerView from '@/views/AppViewerView.vue'
 import AppStoreView from '@/views/AppStoreView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import DataSourceAdminView from '@/views/DataSourceAdminView.vue'
@@ -84,6 +85,13 @@ const router = createRouter({
         },
         // STORE-01 앱 스토어. 운영 중인 앱만 보여 줍니다.
         { path: 'apps', name: 'app-store', component: AppStoreView, meta: { title: '앱 스토어' } },
+        {
+          path: 'apps/:projectId(\\d+)/view',
+          name: 'app-viewer',
+          component: AppViewerView,
+          meta: { title: '앱 보기', appViewer: true },
+          props: (route) => ({ projectId: Number(route.params.projectId) }),
+        },
         // STORE-02 앱 상세
         {
           path: 'apps/:projectId(\\d+)',

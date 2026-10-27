@@ -4,6 +4,7 @@
 {{- if not (has .Values.environment (list "development" "public")) -}}{{ fail "environment는 development 또는 public입니다" }}{{- end -}}
 {{- $host := printf "%s.%s" $domain .Values.baseDomain -}}
 {{- if eq .Values.environment "development" -}}{{- $host = printf "%s.dev.%s" $domain .Values.baseDomain -}}{{- end -}}
+{{- $portalOrigin := .Values.platformOrigin | default (printf "https://%s" .Values.baseDomain) -}}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -36,14 +37,13 @@ spec:
     - matches:
         - path: { type: PathPrefix, value: / }
       filters:
-        # 앱은 같은 출처의 머리말 안에서만 프레임으로 열립니다(클릭재킹 방지). 앱이 보낸 CSP는 그대로 두고 하나를 더합니다.
+        # 앱은 같은 출처의 머리말과 지정한 포털 안에서만 프레임으로 열립니다(클릭재킹 방지). 앱이 보낸 CSP는 그대로 두고 하나를 더합니다.
         # 같은 URL이 머리말·앱 두 응답을 가지므로 브라우저 캐시가 섞이지 않게 Vary를 더합니다.
         - type: ResponseHeaderModifier
           responseHeaderModifier:
-            set:
-              - { name: X-Frame-Options, value: SAMEORIGIN }
+            remove: [X-Frame-Options]
             add:
-              - { name: Content-Security-Policy, value: "frame-ancestors 'self'" }
+              - { name: Content-Security-Policy, value: {{ printf "frame-ancestors 'self' %s" $portalOrigin | quote }} }
               - { name: Vary, value: Sec-Fetch-Dest }
       backendRefs:
         - name: {{ required "backend.name이 필요합니다" .Values.backend.name }}
