@@ -83,15 +83,17 @@ afterEach(() => {
 })
 
 describe('운영 관리 헤더', () => {
-  it('GSC 로고 옆 제목은 좁은 화면에서도 「운영 관리」로 보인다', async () => {
+  it('GSC 로고 옆 GSCode 오른쪽에 「운영 관리」가 좁은 화면에서도 보인다', async () => {
     stubAuth()
     const wrapper = await mountLayout()
     const home = wrapper.get('header a[href="/"]')
 
     expect(home.find('svg rect[fill="#005eb8"]').exists()).toBe(true)
     const title = home.get('span.font-bold')
-    expect(title.text()).toBe('운영 관리')
-    expect(title.classes()).not.toContain('hidden')
+    const service = home.get('span.border-l')
+    expect(title.text()).toBe('GSCode')
+    expect(service.text()).toBe('운영 관리')
+    expect(service.classes()).not.toContain('hidden')
   })
 
   it('이름·역할을 보여 주고, 누르면 포털의 내 정보로 간다', async () => {
