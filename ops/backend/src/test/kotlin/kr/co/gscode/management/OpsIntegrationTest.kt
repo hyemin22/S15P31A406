@@ -1,6 +1,7 @@
 package kr.co.gscode.management
 
 import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.common.rules.MemoryRuleStore
 import kr.co.gscode.management.global.auth.TestMetricsTargetsTokens
 import kr.co.gscode.management.global.leader.LeaderElection
 import kr.co.gscode.management.metrics.FakeLoki
@@ -20,7 +21,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
  * Docker가 없는 환경에서는 건너뛰고, CI에서는 Docker로 PostgreSQL 16을 띄워 실행합니다.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@Import(TestcontainersConfiguration::class, OpsIntegrationTest.NotLeader::class)
+@Import(TestcontainersConfiguration::class, OpsIntegrationTest.NotLeader::class, OpsIntegrationTest.MemoryRules::class)
 @SpringBootTest
 @AutoConfigureMockMvc
 abstract class OpsIntegrationTest {
@@ -30,6 +31,14 @@ abstract class OpsIntegrationTest {
         @Bean
         @Primary
         fun notLeader(): LeaderElection = LeaderElection { false }
+    }
+
+    /** 개발 규칙 저장소(S3) 대신 메모리 저장소를 씁니다. 규칙 관리 테스트가 묶음을 직접 넣고 확인합니다. */
+    @TestConfiguration(proxyBeanMethods = false)
+    class MemoryRules {
+        @Bean
+        @Primary
+        fun memoryRuleStore() = MemoryRuleStore()
     }
 
     companion object {

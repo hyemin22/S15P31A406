@@ -1,18 +1,47 @@
-package kr.co.gscode.deployment.rules
+package kr.co.gscode.common.rules
 
 import org.springframework.boot.context.properties.ConfigurationProperties
-import org.springframework.stereotype.Component
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation
 import software.amazon.awssdk.core.checksums.ResponseChecksumValidation
+import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
+import software.amazon.awssdk.services.s3.model.S3Exception
 import java.net.URI
 import java.time.Duration
+
+/** S3/SeaweedFS 모두 같은 키 형식으로 읽습니다. null은 객체가 없을 때만 반환합니다. */
+interface RuleStore {
+    fun read(key: String): String?
+}
+
+/** 새 규칙 묶음을 올리고 현재 버전을 바꾸는 쪽(운영 관리, 첫 묶음 업로드 도구)이 씁니다. 지우는 기능은 없습니다. */
+interface WritableRuleStore : RuleStore {
+    /** `policies/` 아래 버전 폴더 이름입니다. 묶음 목록이 없는(올리다 멈춘) 폴더도 들어 있습니다. */
+    fun versionNames(): List<String>
+
+    /** 객체가 없을 때만 만듭니다. 이미 있으면 [RuleObjectExistsException]을 던집니다. 묶음은 이렇게 올려 덮어쓰지 않습니다. */
+    fun create(
+        key: String,
+        bytes: ByteArray,
+    )
+
+    /** 객체를 만들거나 덮어씁니다. 현재 버전 포인터(current.json)에만 씁니다. */
+    fun put(
+        key: String,
+        bytes: ByteArray,
+    )
+}
+
+class RuleObjectExistsException(
+    key: String,
+) : IllegalStateException("이미 있는 객체입니다: $key")
 
 @ConfigurationProperties("gscode.rules")
 data class RuleStorageProperties(
@@ -24,15 +53,14 @@ data class RuleStorageProperties(
     val refreshInterval: Duration = Duration.ofSeconds(5),
 )
 
-@Component
 class S3RuleStore(
     private val properties: RuleStorageProperties,
-) : RuleStore,
+) : WritableRuleStore,
     AutoCloseable {
     private val client by lazy { createClient(properties) }
 
     override fun read(key: String): String? {
-        check(properties.bucket.isNotBlank()) { "규칙 저장소가 설정되지 않았습니다." }
+        requireBucket()
         return try {
             client
                 .getObject(
@@ -51,12 +79,59 @@ class S3RuleStore(
         }
     }
 
+    override fun versionNames(): List<String> {
+        requireBucket()
+        return client
+            .listObjectsV2Paginator { it.bucket(properties.bucket).prefix(RuleBundles.POLICIES_PREFIX).delimiter("/") }
+            .commonPrefixes()
+            .map { it.prefix().removePrefix(RuleBundles.POLICIES_PREFIX).removeSuffix("/") }
+            .filter { RuleBundles.validVersion(it) }
+    }
+
+    override fun create(
+        key: String,
+        bytes: ByteArray,
+    ) {
+        try {
+            putObject(key, bytes) { it.ifNoneMatch("*") }
+        } catch (e: S3Exception) {
+            // 412: 이미 있는 객체, 409: 같은 키를 동시에 올리는 중
+            if (e.statusCode() == 412 || e.statusCode() == 409) throw RuleObjectExistsException(key)
+            throw e
+        }
+    }
+
+    override fun put(
+        key: String,
+        bytes: ByteArray,
+    ) = putObject(key, bytes) { it }
+
+    private fun putObject(
+        key: String,
+        bytes: ByteArray,
+        condition: (PutObjectRequest.Builder) -> PutObjectRequest.Builder,
+    ) {
+        requireBucket()
+        client.putObject(
+            condition(
+                PutObjectRequest
+                    .builder()
+                    .bucket(properties.bucket)
+                    .key(key)
+                    .contentType(if (key.endsWith(".json")) "application/json" else "text/markdown; charset=utf-8"),
+            ).build(),
+            RequestBody.fromBytes(bytes),
+        )
+    }
+
+    private fun requireBucket() = check(properties.bucket.isNotBlank()) { "규칙 저장소가 설정되지 않았습니다." }
+
     override fun close() {
         if (properties.bucket.isNotBlank()) client.close()
     }
 
     companion object {
-        const val MAX_FILE_BYTES = 65_536
+        const val MAX_FILE_BYTES = RuleBundles.MAX_FILE_BYTES
 
         fun createClient(properties: RuleStorageProperties): S3Client =
             S3Client

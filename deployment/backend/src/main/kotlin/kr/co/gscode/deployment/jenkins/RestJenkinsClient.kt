@@ -47,6 +47,7 @@ class RestJenkinsClient(
                     add(GIT_REF, request.gitRef)
                     add("APP_TYPE", request.appType.name)
                     add("POLICY_REF", request.policyRef)
+                    add("CHECK_REF", request.checkRef)
                 }
             restClient
                 .post()

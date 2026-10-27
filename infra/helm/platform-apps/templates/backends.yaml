@@ -45,7 +45,9 @@
     "env" (dict
       "DB_URL" (include "platform-apps.jdbcUrl" .)
       "DB_USERNAME" $g.db.username
-      "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin))
+      "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin)
+      "AWS_REGION" $g.aws.region
+      "RULES_BUCKET" $g.aws.guidesBucket)
     "dbPasswordEnv" "DB_PASSWORD")
 }}
 {{- range $backends }}
