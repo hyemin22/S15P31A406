@@ -1,0 +1,9 @@
+# SSAFY EC2에 Prometheus(앱 지표)와 Loki(앱 로그)를 Docker Compose로 띄웁니다. Jenkins와 같은 서버를 씁니다.
+# 실행: ansible-playbook monitoring.yml --ask-vault-pass (README 참고)
+- name: GSCode 모니터링(Prometheus·Loki)
+  hosts: monitoring
+  become: true
+  roles:
+    - docker
+    - certbot
+    - monitoring

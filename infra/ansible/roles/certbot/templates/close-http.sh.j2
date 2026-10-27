@@ -1,0 +1,7 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# certbot post-hook: 인증서를 받거나 갱신한 뒤(실패해도) {{ certbot_http_port }} 포트를 다시 닫습니다.
+set -eu
+if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+  ufw delete allow {{ certbot_http_port }}/tcp || true
+fi
