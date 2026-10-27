@@ -79,5 +79,5 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 
 ## 미결 사항
 
-- **인증 토큰 전달과 401 처리**: S15P31A406-253에서 정했습니다. 화면을 열 때마다(`router`의 `checkLogin`) 인증 서버의 중앙 브라우저 세션으로 플랫폼 액세스 JWT를 받아(`POST /api/v1/auth/browser-token`, 배포 포털과 같은 방식) 메모리에만 두고 `api/client.ts`가 `Authorization: Bearer`로 붙입니다. 로그인하지 않았거나 API가 401이면 배포 포털의 `/login`으로 보냅니다. 로그인한 뒤에는 포털 대시보드로 가므로 운영 관리로는 다시 들어옵니다. `VITE_AUTH_BASE_URL`이 없으면(로컬 `npm run dev`) 확인하지 않고 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
+- **인증 토큰 전달과 401 처리**: S15P31A406-253에서 정했습니다. 화면을 열 때마다(`router`의 `checkAccess`) 인증 서버의 중앙 브라우저 세션으로 플랫폼 액세스 JWT를 받아(`POST /api/v1/auth/browser-token`, 배포 포털과 같은 방식) 메모리에만 두고 `api/client.ts`가 `Authorization: Bearer`로 붙입니다. 로그인하지 않았거나 API가 401이면 배포 포털의 `/login`으로 보냅니다. 로그인한 뒤에는 포털 대시보드로 가므로 운영 관리로는 다시 들어옵니다. 토큰의 `roles`에 `ADMIN`이 없으면 운영 관리 레이아웃 밖의 권한 없음 화면(`/forbidden`)만 보여 주고 API를 부르지 않습니다(S15P31A406-262). `VITE_AUTH_BASE_URL`이 없으면(로컬 `npm run dev`) 확인하지 않고 개발 서버 프록시가 `OPS_DEV_MEMBER_ID`를 `X-Member-Id` 헤더로 붙입니다(`.env.example`).
 - **알림(토스트) 컴포넌트**: 아직 정하지 않았습니다. 상태 변경 API(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구)는 화면 위쪽 문장(`role="status"`, 실패는 `role="alert"`)으로 알립니다. 토스트를 정하면 이 자리를 바꿉니다.
