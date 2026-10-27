@@ -88,7 +88,8 @@ class ServiceController(
     @Operation(
         summary = "OPS-10 앱 상세",
         description =
-            "권한: 관리자, 승인자. 환경 패널은 배포가 있는 환경을 PROD, DEV 순으로 주고, lastDeployedAt은 배포 플랫폼 연동 전이라 null입니다. " +
+            "권한: 관리자, 승인자. 환경 패널은 배포가 있는 환경을 PROD, DEV 순으로 주고, lastDeployedAt은 배포 플랫폼에서 받으며 " +
+                "설정이 없거나 실패하면 null입니다(상세는 200). " +
                 "allowedActions는 상태·진행 중 작업·요청자 역할을 반영하고 승인자는 항상 빈 배열입니다. 앱이 없으면 404 ERR-PROJ-01.",
     )
     @GetMapping("/{projectId}")

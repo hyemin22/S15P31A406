@@ -1,8 +1,10 @@
 package kr.co.gscode.management.service
 
+import com.jayway.jsonpath.JsonPath
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.management.OpsIntegrationTest
+import kr.co.gscode.management.app.FakeDeploymentPlatform
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.nullValue
@@ -18,6 +20,7 @@ import org.springframework.test.web.servlet.get
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlin.test.assertEquals
 
 /**
  * 운영 현황 요약(OPS-09)·앱 목록(OPS-01)·앱 상세(OPS-10)를 실제 PostgreSQL과 플랫폼 JWT로 검증합니다(기능 명세서 9.1.1~9.1.3).
@@ -49,6 +52,7 @@ class ServiceApiTests : OpsIntegrationTest() {
         otherOwnerId = insertMember("DEVELOPER", "다른담당자")
         templateId =
             insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")
+        FakeDeploymentPlatform.reset()
     }
 
     @Nested
@@ -198,6 +202,46 @@ class ServiceApiTests : OpsIntegrationTest() {
                 jsonPath("$.data.currentOperation") { value(nullValue()) }
                 jsonPath("$.data.allowedActions") { value(contains("STOP", "EXTEND", "CHANGE_OWNER")) }
             }
+        }
+
+        @Test
+        fun `마지막 배포 시각을 배포 플랫폼에서 받아 환경별로 넣는다`() {
+            val appId = insertApp("sales", dev = true)
+            FakeDeploymentPlatform.respond = {
+                200 to
+                    FakeDeploymentPlatform.deployInfo(FakeDeploymentPlatform.project(appId, mapOf("PROD" to "2026-10-27T10:00:00+09:00")))
+            }
+
+            val body =
+                get("/api/v1/admin/services/$appId", adminId)
+                    .andExpect {
+                        status { isOk() }
+                        jsonPath("$.data.environments[0].env") { value("PROD") }
+                        // 배포 플랫폼이 모르는 환경은 null입니다.
+                        jsonPath("$.data.environments[1].env") { value("DEV") }
+                        jsonPath("$.data.environments[1].lastDeployedAt") { value(nullValue()) }
+                    }.andReturn()
+                    .response.contentAsString
+
+            assertEquals(
+                OffsetDateTime.parse("2026-10-27T10:00:00+09:00").toInstant(),
+                OffsetDateTime.parse(JsonPath.read<String>(body, "$.data.environments[0].lastDeployedAt")).toInstant(),
+            )
+            val request = FakeDeploymentPlatform.requests.single()
+            assertEquals("$appId", request.projectIds)
+            assertEquals("Bearer ${FakeDeploymentPlatform.TOKEN}", request.authorization)
+        }
+
+        @Test
+        fun `배포 플랫폼이 실패해도 상세는 200이고 마지막 배포 시각만 null이다`() {
+            val appId = insertApp("sales")
+            FakeDeploymentPlatform.respond = { 500 to """{"error":{"code":"ERR-COMMON-99"}}""" }
+
+            get("/api/v1/admin/services/$appId", adminId).andExpect {
+                status { isOk() }
+                jsonPath("$.data.environments[0].lastDeployedAt") { value(nullValue()) }
+            }
+            assertEquals(1, FakeDeploymentPlatform.requests.size)
         }
 
         @Test

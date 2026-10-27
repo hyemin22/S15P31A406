@@ -1,5 +1,6 @@
 package kr.co.gscode.management.metrics.service
 
+import kr.co.gscode.management.app.client.DeploymentInfoClient
 import kr.co.gscode.management.app.domain.AppType
 import kr.co.gscode.management.app.repository.AppRepository
 import kr.co.gscode.management.global.exception.BusinessException
@@ -12,6 +13,7 @@ import kr.co.gscode.management.metrics.client.PrometheusClient
 import kr.co.gscode.management.metrics.domain.MetricsRange
 import kr.co.gscode.management.metrics.dto.MetricsPointResponse
 import kr.co.gscode.management.metrics.dto.PodMetricsResponse
+import kr.co.gscode.management.metrics.dto.ResourceLimitsResponse
 import kr.co.gscode.management.metrics.dto.ServiceMetricsResponse
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -26,13 +28,15 @@ import kotlin.math.roundToLong
  * - 지표는 Prometheus가 앱 주소의 `/actuator/prometheus`에서 수집한 Spring Boot 기본 지표이고, 수집 대상 목록이 붙인 라벨(`app_id`, `env`)로 고릅니다.
  * - pod별 값(`sum by (pod)`)과, 그 값을 더한 앱 합계를 함께 줍니다. 앱 합계의 평균 응답 시간은 전체 요청 기준(응답 시간 합 ÷ 요청 수 합)입니다.
  * - 앱 주소로 수집하면 매번 아무 pod나 응답해서 pod마다 수집이 띄엄띄엄 들어옵니다. 그래서 창 안의 비율(`rate`)·평균(`avg_over_time`)을 씁니다.
- * - Prometheus를 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션을 두지 않습니다.
+ * - pod 하나의 상한(`limits`)은 배포 플랫폼에 묻고, 실패하면 그 값만 null입니다.
+ * - Prometheus·배포 플랫폼을 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션을 두지 않습니다.
  */
 @Service
 class ServiceMetricsService(
     private val currentMemberService: CurrentMemberService,
     private val appRepository: AppRepository,
     private val prometheusClient: PrometheusClient,
+    private val deploymentInfoClient: DeploymentInfoClient,
     private val clock: Clock,
 ) {
     /**
@@ -83,10 +87,11 @@ class ServiceMetricsService(
             )
         val times = generateSequence(start) { it.plus(range.step) }.takeWhile { !it.isAfter(end) }.toList()
         val pods = metrics.pods().sortedWith(nullsLast(naturalOrder()))
+        val limits = deploymentInfoClient.find(listOf(projectId))[projectId]?.limits
         return ServiceMetricsResponse(
             env = env,
             range = range.param,
-            limits = null,
+            limits = limits?.let { ResourceLimitsResponse(it.cpuMillicores, it.memoryMiB) },
             points = times.map { metrics.point(it, pods) },
             pods = pods.map { pod -> PodMetricsResponse(pod, times.map { metrics.point(it, listOf(pod)) }) },
         )
