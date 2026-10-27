@@ -20,4 +20,16 @@ object TestRuleFiles {
                 .map { RuleFile(source.relativize(it).toString().replace('\\', '/'), Files.readString(it)) }
         }
     }
+
+    /** Git 규칙에 아직 없는 다음 규칙 id입니다. 새 규칙을 더하는 테스트가 Git 규칙과 겹치지 않게 씁니다. */
+    fun unusedRuleId(): String {
+        val last =
+            git().maxOf {
+                it.path
+                    .substringAfterLast("/G-")
+                    .removeSuffix(".md")
+                    .toInt()
+            }
+        return "G-%02d".format(last + 1)
+    }
 }

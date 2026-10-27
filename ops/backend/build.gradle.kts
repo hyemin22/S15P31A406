@@ -11,6 +11,7 @@ description = "GSCode 운영 관리 백엔드"
 dependencies {
     implementation(project(":auth-token"))
     implementation(project(":rules"))
+    implementation(project(":notification-webhook"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")

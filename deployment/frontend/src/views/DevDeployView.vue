@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { CopyIcon, ExternalLinkIcon, SparklesIcon } from '@lucide/vue'
+import { CopyIcon, SparklesIcon } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
+import { appViewRoute } from '@/lib/appFrame'
 import type { Branch, ProjectDetail } from '@/api/project'
 import { getProject, listBranches } from '@/api/project'
 import type { DeploymentStarted } from '@/api/deployment'
@@ -150,15 +152,12 @@ onMounted(load)
           검사 › 빌드 › 테스트 › 이미지 저장 › 확인용 배포 순서로 진행합니다. 끝나면 아래 주소에서
           확인하고 공개 요청을 보낼 수 있습니다.
         </p>
-        <a
-          :href="project.devServiceUrl"
-          target="_blank"
-          rel="noopener noreferrer"
+        <RouterLink
+          :to="appViewRoute(project.projectId, 'preview')"
           class="inline-flex items-center gap-1 self-start text-primary hover:underline"
         >
-          {{ project.devServiceUrl }}
-          <ExternalLinkIcon class="size-3.5" aria-hidden="true" />
-        </a>
+          확인용 앱 열기
+        </RouterLink>
         <p class="text-caption text-muted-foreground">배포 ID {{ started.deploymentId }}</p>
       </SectionCard>
 

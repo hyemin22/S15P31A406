@@ -132,7 +132,19 @@ describe('DashboardView', () => {
     expect(category!.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'h-[26px]']))
     expect(name!.text()).toBe('확인 중 앱')
     expect(name!.attributes('href')).toBe('/apps/3')
-    expect(row(wrapper, '운영 앱').find('a[href="/projects/5/dev-deploy"]').text()).toBe('업데이트')
+  })
+
+  it('행에 다시 배포 · 업데이트 버튼을 두지 않는다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    expect(wrapper.find('a[href$="/dev-deploy"]').exists()).toBe(false)
+    for (const name of ['확인 중 앱', '운영 앱']) {
+      const labels = row(wrapper, name)
+        .findAll('a, button')
+        .map((el) => el.text())
+      expect(labels).not.toContain('업데이트')
+      expect(labels).not.toContain('다시 배포')
+    }
   })
 
   it('행에 서비스 주소를 글자로 보여 주지 않는다', async () => {
@@ -141,16 +153,16 @@ describe('DashboardView', () => {
     expect(wrapper.find('ul').text()).not.toContain('gscode.co.kr')
   })
 
-  it('공개된 앱은 공개 주소를 새 탭으로 연다', async () => {
+  it('공개된 앱은 포털 본문에서 연다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
-    const open = row(wrapper, '운영 앱').find('a[target="_blank"]')
-    expect(open.attributes('href')).toBe('https://op.gscode.co.kr')
-    expect(open.attributes('rel')).toBe('noopener noreferrer')
-    expect(open.text()).toBe('대시보드 접속하기(새 탭에서 열림)')
+    const open = row(wrapper, '운영 앱').find('a[href*="/view?"]')
+    expect(open.attributes('href')).toBe('/apps/5/view?environment=live')
+    expect(open.attributes('target')).toBeUndefined()
+    expect(open.text()).toBe('대시보드 접속하기')
   })
 
-  it('업데이트 승인 대기 중인 공개 앱도 공개 주소로 연다', async () => {
+  it('업데이트 승인 대기 중인 공개 앱도 운영 버전으로 연다', async () => {
     const wrapper = await mountView(
       dashboardOf([
         project({
@@ -164,20 +176,20 @@ describe('DashboardView', () => {
       ]),
     )
 
-    const open = row(wrapper, '업데이트 대기 앱').find('a[target="_blank"]')
-    expect(open.attributes('href')).toBe('https://update.gscode.co.kr')
-    expect(open.text()).toBe('웹앱 접속하기(새 탭에서 열림)')
+    const open = row(wrapper, '업데이트 대기 앱').find('a[href*="/view?"]')
+    expect(open.attributes('href')).toBe('/apps/1/view?environment=live')
+    expect(open.text()).toBe('웹앱 접속하기')
   })
 
-  it('공개 전이면 확인용 주소를 확인용이라고 밝혀 새 탭으로 연다', async () => {
+  it('공개 전이면 확인용이라고 밝혀 포털 본문에서 연다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
-    const open = row(wrapper, '확인 중 앱').find('a[target="_blank"]')
-    expect(open.attributes('href')).toBe('https://check.dev.gscode.co.kr')
-    expect(open.attributes('rel')).toBe('noopener noreferrer')
-    expect(open.text()).toBe('확인용 웹앱 접속하기(새 탭에서 열림)')
-    expect(row(wrapper, '심사 중 앱').find('a[target="_blank"]').text()).toBe(
-      '확인용 대시보드 접속하기(새 탭에서 열림)',
+    const open = row(wrapper, '확인 중 앱').find('a[href*="/view?"]')
+    expect(open.attributes('href')).toBe('/apps/3/view?environment=preview')
+    expect(open.attributes('target')).toBeUndefined()
+    expect(open.text()).toBe('확인용 웹앱 접속하기')
+    expect(row(wrapper, '심사 중 앱').find('a[href*="/view?"]').text()).toBe(
+      '확인용 대시보드 접속하기',
     )
   })
 
@@ -319,26 +331,17 @@ describe('DashboardView', () => {
     )
   })
 
-  it('새 앱 만들기는 포털 화면 대신 Codex · Claude Code의 기획 스킬을 안내한다', async () => {
-    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
+  it('새 앱 만들기는 설치 도우미와 기획 시작을 안내한다', async () => {
     const wrapper = await mountView(dashboardOf([]))
-
     await wrapper
       .findAll('button')
       .find((b) => b.text().includes('새 앱 만들기'))!
       .trigger('click')
     await flushPromises()
-
-    expect(document.body.textContent).toContain('AI와 대화하며 새 앱을 기획하세요')
-    expect(document.body.textContent).toContain('설치 폴더 주소')
+    expect(document.body.textContent).toContain('어떤 앱을 만들고 싶으세요?')
+    expect(document.body.textContent).toContain('Codex 설치 파일 다운로드')
+    expect(document.querySelector('#gscode-plugin-folder')).toBeNull()
     expect(document.querySelector('a[href="/projects/new"]')).toBeNull()
-    const copy = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="기획 시작 문구 복사"]',
-    )!
-    copy.click()
-    await flushPromises()
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('GSCode 기획 스킬'))
   })
 
   it('앱이 5개면 새 앱 만들기를 막는다', async () => {

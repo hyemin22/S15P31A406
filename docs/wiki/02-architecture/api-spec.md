@@ -269,12 +269,19 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-01 | 개발 가이드 목록 | GET | `/api/v1/guides` | 로그인 | 필수 | `list_guides` | 개발 가이드 목록(표준 아키텍처, 코딩 규칙, 배포 방법)을 조회한다. |
 | GUIDE-02 | 개발 가이드 상세 | GET | `/api/v1/guides/{guideId}` | 로그인 | 필수 | `get_guide` | 가이드 본문을 조회한다. |
 | GUIDE-03 | 공통 모듈 샘플 코드 목록 | GET | `/api/v1/guides/samples` | 로그인 | 필수 | `list_sample_codes` | SSO 로그인, 공통 UI 컴포넌트, PostgreSQL·Athena 연계 샘플 코드 목록과 저장소 경로를 조회한다. |
-| GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | Codex/Claude Code용 플러그인(기획 스킬, MCP 설정) 목록과 설치 가이드를 조회한다. |
-| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | 플러그인 패키지 파일을 내려받는다. |
+| GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | 시작 도우미의 버전·지원 환경·다운로드 경로. PC 설치 안내용이므로 MCP 제외(S15P31A406-214). |
+| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 Windows 시작 도우미·플러그인 ZIP. 파일 다운로드이므로 MCP 제외(S15P31A406-214). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
 | RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 현재 개발 규칙(G-01~)의 목록과 요약, 규칙 묶음 버전을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
 | RULE-02 | 개발 규칙 상세 | GET | `/api/v1/rules/{ruleId}?policySetVersion={}` | 로그인 | 필수 | `get_rule` | 규칙 하나의 원문, 지키는 예시와 어기는 예시, 고치는 방법을 조회한다. |
+
+#### 시작 도우미 다운로드 구현 계약 (S15P31A406-214)
+
+GUIDE-05의 선택 쿼리는 `client=codex|claude`(기본 codex), `includeDocker=true|false`(기본 false)입니다. client별로 다른 ZIP을 만들고 해당 도구의 CMD만 포함합니다. bundle.json의 client·includeDocker로 설치 대상을 고정하므로 로컬 도구 선택 창은 없습니다. 잘못된 값은 400(ERR-COMMON-01)입니다. 파일별 체크섬과 ZIP 전체 X-Content-SHA256은 각 변형의 실제 내용으로 계산합니다.
+
+
+GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, platforms([WINDOWS_CODEX, WINDOWS_CLAUDE]), downloadPath입니다. GUIDE-05는 application/zip, Content-Disposition: attachment; filename=GSCode-Start-Codex-Windows.zip 또는 GSCode-Start-Claude-Windows.zip, Cache-Control: no-store, X-Content-SHA256(파일 전체 SHA-256)을 반환합니다. 묶음의 bundle.json은 서버가 설정한 MCP·포털·GitLab 주소와 파일별 체크섬을 담습니다. 토큰·계정 비밀값은 포함하지 않습니다. 미등록 pluginId는 ERR-PLUGIN-01(404), 잘못되었거나 준비되지 않은 서버 주소 설정은 ERR-PLUGIN-02(503)입니다. 두 API는 인증이 필요하며 사용자 PC 설치용이므로 @McpExcluded입니다. [설치·실행 계약](../03-conventions/start-launcher.md), [ADR 0027](adr/0027-windows-start-launcher.md)을 따릅니다.
 
 #### 개발 규칙 조회 구현 계약 (S15P31A406-170)
 
@@ -471,7 +478,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03~05는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`·`「{앱}」 반려`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). body: reason |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03~05는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`·`「{앱}」 반려`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
 | APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. 결과 알림은 APR-03과 같다. body: reason |
 
@@ -519,6 +526,14 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | RAG-03 | RAG 문서 등록 | POST | `/api/v1/rag/documents` | 관리자 | 선택 | | 문서를 업로드(multipart)해 수집·임베딩을 시작한다. |
 | RAG-04 | RAG 문서 삭제 | DELETE | `/api/v1/rag/documents/{documentId}` | 관리자 | 선택 | | 문서와 임베딩을 삭제한다. |
 
+외부 채널(Teams·Outlook) 알림은 API가 아니라 서버가 보냅니다. 운영 관리와 배포 플랫폼이 공통 모듈 [`common/notification-webhook`](../../../common/notification-webhook/README.md)을 함께 씁니다.
+
+- 플랫폼 알림(`notification` 행)을 남긴 트랜잭션이 커밋된 뒤 비동기로 보내고, 실패하면 1분 간격으로 3회 재시도합니다. 끝내 실패해도 로그만 남고 플랫폼 알림과 원래 처리(판정 등)는 그대로입니다. 롤백되면 보내지 않습니다.
+- Teams는 채널 하나에 Adaptive Card(제목, 내용, 받는 사람 이름, 「열기」 버튼)를 게시하고, Outlook은 받는 사람 모두에게 메일 한 통을 보냅니다. 받는 사람이 없으면(모두 비활성 등) 외부 채널로도 보내지 않습니다.
+- 웹훅 URL(`TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`)이 비어 있으면 그 채널은 조용히 건너뜁니다. 운영은 두 백엔드가 같은 SSM 값을 읽습니다([운영 인프라 매뉴얼 10-5](../03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
+- 운영 관리: 기능 명세서 9.4.1의 알림(장애·복구, 비활성 등)을 모두 두 채널로 보냅니다. 링크는 운영 관리 화면 주소(`OPS_WEB_BASE_URL`) 기준입니다.
+- 배포 플랫폼: 공개 심사 결과(APR-03~05)를 두 채널로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다.
+
 ## 오류 코드
 
 | 코드 | HTTP | 메시지 | 설명 |
@@ -563,6 +578,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-MCP-03 | 도구 오류 | 도구 응답이 너무 큽니다. | 검색 범위·개수를 줄이거나 포털에서 확인합니다. |
 | ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 그 규칙 묶음에 없습니다(RULE-02). |
 | ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | policySetVersion에 해당하는 규칙 묶음이 없습니다(RULE-02). |
+| ERR-PLUGIN-01 | 404 | 요청한 플러그인을 찾을 수 없습니다. | GUIDE-05의 pluginId가 등록되지 않았습니다. |
+| ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 배포용 포털·MCP·GitLab 주소가 없거나 허용되지 않습니다. |
 | ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙 묶음을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14~19)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
 | ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
 | ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
@@ -620,6 +637,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
 - 서비스 호출(S15P31A406-173)은 로그인 쿠키가 없을 때만 인증 서버가 서명한 계측 JWT로 정확한 `GET /actuator/health` 또는 `GET /actuator/prometheus`를 허용합니다. RS256·iss·exp·iat·jti·`token_use=instrumentation`과 용도별 단일 aud·scope·sub, 현재 Secret의 JWT 일치를 함께 검증합니다. 쿼리(빈 쿼리 포함)·다른 경로·메서드·다른 용도 JWT는 401입니다. 개발·공개 주소의 앱 배포 확인(없으면 404)은 유지합니다. Authorization과 GSCode 인증 쿠키를 정리하고 회원 ID는 빈 값으로 덮어씁니다. Bearer 실패는 로그인으로 이동시키지 않습니다. 운영 관리의 `GET /internal/v1/metrics/targets`에는 별도 대상·용도의 JWT를 발급합니다. 클레임 표와 공통 검증 연결은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md), [인증 서버 README](../../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
 - 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않았으면 앱이 없거나 멈췄어도 미인증 문서 GET은 로그인으로 이동하고 API·변경 요청은 401입니다. 로그인한 뒤에 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다. 서비스 호출은 지금처럼 배포 확인(404)이 먼저입니다.
+- 포털 본문의 iframe(S15P31A406-285)은 기존 앱 호스트 권한 검사를 그대로 거칩니다. 미로그인 iframe은 SSO를 프레임 안에서 열지 않고 401 HTML을 응답합니다. 오류 HTML은 해시로 허용한 고정 스크립트로 정확한 포털 출처에 상태 코드만 알리며, 포털은 현재 앱 출처와 iframe 창을 확인합니다. 인증된 GET/navigate의 iframe 문서도 기존 사용량 집계에 포함합니다. 새 REST/MCP 도구는 추가하지 않습니다([ADR 0028](adr/0028-portal-app-viewer.md)).
 - 앱 HTTPRoute가 없는 주소의 브라우저 주소창 이동은 Gateway가 플랫폼 포털의 `/errors/404`로 보내고, 포털이 로그인을 먼저 요구합니다. 인증 서버 주소의 `/internal/**`은 바깥에서 404 안내를 받습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
 - 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
 - 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.

@@ -6,6 +6,8 @@ import org.springframework.core.io.ClassPathResource
 import org.springframework.stereotype.Component
 import org.springframework.web.util.HtmlUtils
 import java.net.URI
+import java.security.MessageDigest
+import java.util.Base64
 
 /** 공통 Vue 화면을 빌드 시 HTML로 생성하므로 오류 응답에는 API·DB·외부 파일 요청이 필요 없습니다. */
 @Component
@@ -13,6 +15,7 @@ class AppErrorPage(
     properties: AuthProperties,
 ) {
     private val homeUrl = HtmlUtils.htmlEscape(URI(properties.successUrl).resolve("/").toASCIIString())
+    private val portalOrigin = URI(properties.successUrl).let { "${it.scheme}://${it.rawAuthority}" }
 
     fun write(
         response: HttpServletResponse,
@@ -46,6 +49,10 @@ class AppErrorPage(
         customize: (String) -> String,
     ) {
         val code = status.takeIf { it in supported } ?: 500
+        // 포털은 iframe의 응답을 읽을 수 없습니다. 상태만 정해진 포털 출처에 알리며 토큰·URL·사용자 정보는 보내지 않습니다.
+        val script =
+            "if(window.parent!==window){window.parent.postMessage({type:'gscode:app-status',status:$code},'$portalOrigin')}"
+        val scriptHash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(script.toByteArray(Charsets.UTF_8)))
         response.status = code
         response.contentType = "text/html;charset=UTF-8"
         response.setHeader("Cache-Control", "no-store")
@@ -53,9 +60,14 @@ class AppErrorPage(
         response.setHeader("X-Content-Type-Options", "nosniff")
         response.setHeader(
             "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'sha256-$scriptHash'; style-src 'unsafe-inline'; font-src data:; img-src data:; " +
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'self' $portalOrigin",
         )
-        response.writer.write(customize(requireNotNull(pages[code])).replace("__GSCODE_HOME_URL__", homeUrl))
+        response.writer.write(
+            customize(requireNotNull(pages[code]))
+                .replace("__GSCODE_HOME_URL__", homeUrl)
+                .replace("</body>", "<script>$script</script></body>"),
+        )
     }
 
     private companion object {

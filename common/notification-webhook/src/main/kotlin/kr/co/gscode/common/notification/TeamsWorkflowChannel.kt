@@ -1,0 +1,49 @@
+package kr.co.gscode.common.notification
+
+/**
+ * Teams 워크플로(Power Automate) webhook으로 운영 채널에 Adaptive Card를 게시합니다.
+ * 예전 Incoming Webhook(Office 365 커넥터)은 2026년 5월에 종료되어, "웹훅 요청을 받으면 채널에 게시" 템플릿으로 만든 URL을 씁니다.
+ */
+class TeamsWorkflowChannel(
+    private val properties: NotificationWebhookProperties,
+) : ExternalNotificationChannel {
+    override val name = "TEAMS"
+
+    private val webhook = WorkflowWebhook(properties.teams.webhookUrl)
+
+    override val enabled: Boolean
+        get() = webhook.configured
+
+    override fun send(message: ExternalMessage) = webhook.post(card(message))
+
+    /** 워크플로 webhook이 받는 메시지 형식입니다. 본문은 Adaptive Card 하나입니다. */
+    internal fun card(message: ExternalMessage): Map<String, Any?> {
+        val body =
+            buildList {
+                add(mapOf("type" to "TextBlock", "text" to message.title, "weight" to "Bolder", "size" to "Medium", "wrap" to true))
+                add(mapOf("type" to "TextBlock", "text" to message.content, "wrap" to true))
+                if (message.recipientNames.isNotEmpty()) {
+                    val names = message.recipientNames.joinToString(", ")
+                    add(mapOf("type" to "TextBlock", "text" to "받는 사람: $names", "isSubtle" to true, "size" to "Small", "wrap" to true))
+                }
+            }
+        val link = properties.absoluteLink(message.url)
+        val content =
+            buildMap {
+                put("\$schema", "http://adaptivecards.io/schemas/adaptive-card.json")
+                put("type", "AdaptiveCard")
+                put("version", CARD_VERSION)
+                put("body", body)
+                if (link != null) put("actions", listOf(mapOf("type" to "Action.OpenUrl", "title" to properties.linkLabel, "url" to link)))
+            }
+        return mapOf(
+            "type" to "message",
+            "attachments" to
+                listOf(mapOf("contentType" to "application/vnd.microsoft.card.adaptive", "contentUrl" to null, "content" to content)),
+        )
+    }
+
+    private companion object {
+        const val CARD_VERSION = "1.4"
+    }
+}

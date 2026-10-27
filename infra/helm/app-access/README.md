@@ -62,3 +62,7 @@ node --test infra/helm/app-access/tests/verify.mjs
 실제 클러스터 검증은 이 차트의 정적 검증이나 MockMvc 테스트로 대체하지 않습니다.
 
 참고: [Envoy 외부 인증](https://gateway.envoyproxy.io/docs/tasks/security/ext-auth/), [SecurityPolicy API](https://gateway.envoyproxy.io/docs/api/extension_types/#extauth), [설계 결정](../../../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md).
+
+## 포털 본문에서 앱 열기 (S15P31A406-285)
+
+앱 콘텐츠는 같은 출처의 머리말과 정확한 `platformOrigin`에서만 iframe으로 열립니다. 빈 값은 `https://{baseDomain}`이며 로컬은 `https://localhost:5173`을 지정합니다. 콘텐츠 라우트가 X-Frame-Options를 제거하고 frame-ancestors CSP를 **추가**하며, 앱 자체 CSP는 보존합니다. 실제 배포 정의 저장소 `charts/gscode-routing`에도 같은 변경이 필요합니다. 포털 JWT는 앱에 전달하지 않고 기존 앱 호스트 인증을 사용합니다. 운영 인증과 로컬 쿠키의 차이는 [ADR 0028](../../../docs/wiki/02-architecture/adr/0028-portal-app-viewer.md)을 따릅니다.

@@ -1,0 +1,4 @@
+@import '../assets/main.css';
+
+/* 독립 빌드의 root 밖에 있는 shadcn-vue 컴포넌트도 스타일 생성에 포함합니다. */
+@source '../components/ui';

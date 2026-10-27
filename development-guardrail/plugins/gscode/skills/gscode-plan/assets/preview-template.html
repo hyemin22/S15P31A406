@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{TITLE}}</title>
 <!-- GSCode planning preview template. scripts/preview.ps1 fills the {{...}} slots and the state block below.
-     The page is fully static (no script needed): the Claude Desktop preview pane shows local files as snapshots.
+     CSS-only comparison works without JavaScript. Snapshot-only panes can use CompareMode all.
      It only shows the screen. Every choice is made in the Claude chat, so this page asks nothing. -->
 <style>
 :root{--accent:#2F6FED;--accent-soft:#8DB0F5;--accent-tint:rgba(47,111,237,.13);--ink:#111827;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--line:#E5E7EB;--grid:#EEF0F4;--track:#F1F4FA;--page:#F5F7FB;--card:#FFFFFF;--good:#059669;--warn:#D97706;
@@ -20,6 +20,17 @@ body{margin:0;background:var(--page)}
 .hint{font-weight:700;color:var(--ink-2)!important}
 .rev{font-size:12px;color:var(--muted);border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 10px;white-space:nowrap}
 .note{margin:0 0 16px;padding:10px 14px;border-radius:10px;background:#EEF4FF;border:1px solid #C9DAFB;color:#1E3A8A;font-size:14px}
+.design-compare{border:0;padding:0;margin:0;min-width:0}
+.design-compare legend{font-size:15px;font-weight:700;margin-bottom:10px}
+.design-radio{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.design-switch{display:flex;flex-wrap:wrap;gap:8px}
+.design-switch label{cursor:pointer;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 16px;font-size:14px;font-weight:700;color:var(--ink-2)}
+.design-switch label:hover{border-color:var(--accent)}
+#gscode-compare-one-screen:checked~.design-switch [for="gscode-compare-one-screen"],#gscode-compare-tabs:checked~.design-switch [for="gscode-compare-tabs"],#gscode-compare-analysis:checked~.design-switch [for="gscode-compare-analysis"],#gscode-compare-all:checked~.design-switch [for="gscode-compare-all"]{background:var(--accent);color:white;border-color:var(--accent)}
+#gscode-compare-one-screen:focus-visible~.design-switch [for="gscode-compare-one-screen"],#gscode-compare-tabs:focus-visible~.design-switch [for="gscode-compare-tabs"],#gscode-compare-analysis:focus-visible~.design-switch [for="gscode-compare-analysis"],#gscode-compare-all:focus-visible~.design-switch [for="gscode-compare-all"]{outline:2px solid var(--ink);outline-offset:3px}
+.compare-hint{font-size:13px;line-height:1.6;color:var(--muted);margin:10px 0 16px}
+.design-panel{display:none}
+#gscode-compare-one-screen:checked~.design-panels [data-design="one-screen"],#gscode-compare-tabs:checked~.design-panels [data-design="tabs"],#gscode-compare-analysis:checked~.design-panels [data-design="analysis"],#gscode-compare-all:checked~.design-panels .design-panel{display:block}
 .cand{margin-bottom:22px}
 .cand-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 8px}
 .cand-head b{font-size:17px}

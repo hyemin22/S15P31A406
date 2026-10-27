@@ -69,7 +69,7 @@ function stubFetch(notifications: (url: string, init?: RequestInit) => Response)
 async function mountAt(path: string) {
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(App, { global: { plugins: [router] } })
+  const wrapper = mount(App, { global: { plugins: [router], stubs: { AppNavigation: true } } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
