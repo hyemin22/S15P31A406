@@ -37,8 +37,8 @@ defineProps<{
   review: ReviewComment | null
   loading?: boolean
   error?: string
-  /** 있으면 창 아래에 공개 요청 현황 화면으로 가는 링크를 둡니다. */
-  publishRequestId?: number | null
+  /** 창 아래 「공개 요청 자세히 보기」가 여는 공개 요청 현황 화면의 공개 요청 ID */
+  publishRequestId: number
 }>()
 
 const emit = defineEmits<{
@@ -79,7 +79,6 @@ const emit = defineEmits<{
       </dl>
       <DialogFooter class="sm:items-center">
         <RouterLink
-          v-if="publishRequestId"
           :to="{ name: 'publish-request-status', params: { publishRequestId } }"
           class="self-center text-caption text-muted-foreground underline sm:mr-auto"
         >

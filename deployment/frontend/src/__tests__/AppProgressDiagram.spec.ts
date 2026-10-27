@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
+import router from '../router'
 import AppProgressDiagram from '../components/project/AppProgressDiagram.vue'
 
 // 저장소를 만들고 확인용 배포까지 마친, 공개 요청 전인 앱
@@ -46,6 +47,7 @@ afterEach(() => {
 function render(overrides: Partial<ProjectDetail>, showPrivate = true) {
   const wrapper = mount(AppProgressDiagram, {
     props: { project: { ...PROJECT, ...overrides }, showPrivate },
+    global: { plugins: [router] },
     attachTo: document.body,
   })
   mounted = wrapper
@@ -193,6 +195,8 @@ describe('AppProgressDiagram', () => {
       const details = dialog.findAll('dd').map((dd) => dd.text())
       expect(details).toEqual([result, '10.21 14:30', comment])
       expect(dialog.findAll('dd')[2]?.classes()).toContain('whitespace-pre-line')
+      // 대시보드에서 연 창과 같이 공개 요청 현황 화면으로 가는 링크를 둡니다.
+      expect(dialog.get('a[href="/publish-requests/7"]').text()).toBe('공개 요청 자세히 보기')
 
       const close = dialog.findAll('button').find((button) => button.text() === '닫기')
       await close?.trigger('click')

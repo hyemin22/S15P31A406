@@ -17,7 +17,12 @@ export interface ProgressStep {
   /** 덧붙이는 글(요청 일시) */
   notes: string[]
   /** 「확인」 버튼으로 창을 열어 보여 주는 승인자 의견. 의견이 없거나 볼 수 없으면 null입니다. */
-  review: ReviewComment | null
+  review: StepReview | null
+}
+
+/** 진행 단계에서 여는 심사 의견과, 창 아래 「공개 요청 자세히 보기」로 가는 공개 요청 ID */
+export interface StepReview extends ReviewComment {
+  publishRequestId: number
 }
 
 export interface StepLink {
@@ -112,7 +117,12 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     const decidedAt = review.closedAt ? formatDateTime(review.closedAt) : null
     reviewStep.summary = `${project.status === 'OPERATING' ? '최근 심사: ' : ''}${result}${decidedAt ? ` · ${decidedAt}` : ''}`
     if (showPrivate && review.reviewerComment) {
-      reviewStep.review = { result, decidedAt, comment: review.reviewerComment }
+      reviewStep.review = {
+        result,
+        decidedAt,
+        comment: review.reviewerComment,
+        publishRequestId: review.publishRequestId,
+      }
     }
     // 운영 중인 앱은 업데이트가 반려돼도 이미 공개 심사를 지났습니다.
     reviewStep.state =
@@ -315,7 +325,11 @@ function lineDone(index: number) {
               <span class="sr-only">보완 요청으로 개발 단계로 돌아갔습니다.</span>
             </template>
             <!-- 의견 전문은 칸을 길게 늘리므로 「확인」 버튼으로 창을 열어 보여 줍니다. -->
-            <ReviewCommentDialog v-if="step.review" :review="step.review">
+            <ReviewCommentDialog
+              v-if="step.review"
+              :review="step.review"
+              :publish-request-id="step.review.publishRequestId"
+            >
               <template #trigger>
                 <Button variant="outline" size="xs" class="mt-0.5 self-start @xl:self-center">
                   확인<MessageSquareTextIcon aria-hidden="true" />
