@@ -171,7 +171,7 @@ flowchart LR
 
     AUTH -->|접속 기록 DAU/MAU| RDS
     APPS -->|CPU/RAM 사용량| PROM
-    APPS -->|FE/BE 오류 로그| LOKI
+    EKS -.->|컨테이너 로그<br/>Fluent Bit DaemonSet| LOKI
 
     BIZ -->|"CREATE EXTERNAL TABLE<br/>(S3 Location 지정)"| ATH
 ```
@@ -207,13 +207,18 @@ flowchart LR
 
 ### 운영 데이터 수집
 
-서비스 영역의 앱은 메트릭과 오류 로그를 SSAFY EC2로 보내고, 접속은 인증 서버가 RDS PostgreSQL의 접속 기록 테이블에 남깁니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
+서비스 영역의 앱 메트릭과 로그는 SSAFY EC2에 모이고, 접속은 인증 서버가 RDS PostgreSQL의 접속 기록 테이블에 남깁니다. 운영 관리 기능은 이 데이터로 모니터링과 Lifecycle(비활성 감지 → 중지 → 보관 → 폐기)을 처리합니다.
 
 | 데이터 | 저장소 | 용도 |
 | --- | --- | --- |
 | 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
+
+- **로그 수집**([ADR 0030](adr/0030-fluent-bit-log-collector.md)): 앱은 표준 출력에만 로그를 쓰고 Loki를 직접 부르지 않습니다. EKS 노드마다 도는 Fluent Bit(DaemonSet, `logging` 네임스페이스)가 노드의 컨테이너 로그를 읽어 라벨을 붙이고, NAT를 거쳐 SSAFY EC2의 Loki(`:3100`, HTTPS·전송 계정)로 보냅니다. 플랫폼 앱(`gscode`)과 사용자 앱(`app-*`)은 모두, 시스템 네임스페이스는 오류·경고만 보냅니다. Loki는 14일 보관하고 7일 넘은 로그는 거절합니다.
+- **라벨**: 사용자 앱은 `app_id`·`source`(`BE`, 백엔드가 남긴 FE 오류는 `FE`)·`level`, 그 밖은 `namespace`·`app`·`level`입니다(모두 `job="eks"`). pod·컨테이너·노드·이미지 digest는 구조화 메타데이터입니다.
+- **환경 구분**: 공개 승인은 개발 pod를 그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없습니다. 운영 관리 오류 조회(OPS-04)는 그 환경에 배포된 이미지의 digest(`image_digest`)로 로그를 고릅니다. 새로 배포하면 이전 이미지의 로그는 그 환경 조회에서 빠집니다.
+- **브라우저 오류**: 노드 로그에 남지 않아 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(가드레일 G-12)는 후속입니다.
 
 ### 비즈니스 데이터 (GS칼텍스 계정)
 
@@ -329,7 +334,7 @@ flowchart LR
 - [x] ~~Argo CD 도입 여부~~ → 도입, CD 담당 (10.16)
 - [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
 - [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
-- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus·Loki 전송 경로와 보안 그룹
+- [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus 전송 경로와 보안 그룹. ~~앱 → Loki~~ → EKS 로그 수집기(Fluent Bit)가 NAT 공인 IP로 보냄, Loki 방화벽은 NAT IP·팀 IP만 허용 ([ADR 0030](adr/0030-fluent-bit-log-collector.md), S15P31A406-205·227)
 - [ ] Grafana 등 모니터링 시각화 도구의 위치
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
