@@ -153,6 +153,12 @@ onMounted(load)
           확인하고 공개 요청을 보낼 수 있습니다.
         </p>
         <RouterLink
+          :to="{ name: 'app-detail', params: { projectId: project.projectId } }"
+          class="inline-flex items-center gap-1 self-start text-primary hover:underline"
+        >
+          앱 상세에서 진행 상황 보기
+        </RouterLink>
+        <RouterLink
           :to="appViewRoute(project.projectId, 'preview')"
           class="inline-flex items-center gap-1 self-start text-primary hover:underline"
         >
