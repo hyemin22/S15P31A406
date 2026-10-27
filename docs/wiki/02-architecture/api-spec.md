@@ -456,9 +456,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). body: reason |
-| APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. body: reason |
-| APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. body: reason |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03~05는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`·`「{앱}」 반려`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). body: reason |
+| APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
+| APR-05 | 반려 | POST | `/api/v1/approvals/{publishRequestId}/reject` | 승인자 | 필수 | 사유를 기록하고 요청을 끝낸다. 결과 알림은 APR-03과 같다. body: reason |
 
 ### 운영 관리
 
@@ -496,7 +496,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 비활성 알림)을 조회한다. NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
+| NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 공개 심사 결과, 비활성 알림)을 조회한다. 공개 심사 결과 알림은 배포 플랫폼이 같은 `notification` 테이블에 남긴다(APR-03~05). NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
 | RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |

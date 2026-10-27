@@ -11,6 +11,7 @@ import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.notification.service.ReviewResultNotifier
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
@@ -34,6 +35,7 @@ class ApprovalService(
     private val addresses: ServiceAddressProperties,
     private val deployManifestService: DeployManifestService,
     private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
+    private val reviewResultNotifier: ReviewResultNotifier,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -84,6 +86,7 @@ class ApprovalService(
      * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청·반려합니다.
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
      * ERR-COMMON-07(502)로 응답합니다. 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
+     * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남깁니다([ReviewResultNotifier]).
      */
     @Transactional
     fun decide(
@@ -109,6 +112,7 @@ class ApprovalService(
             deployManifestService.promote(request.app, request.imageName)
             accessCache.appsChanged()
         }
+        reviewResultNotifier.notify(request, decision)
         return ReviewResultResponse.of(request)
     }
 

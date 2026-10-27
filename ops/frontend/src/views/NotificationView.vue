@@ -124,14 +124,20 @@ function changeQuery(next: { unreadOnly?: boolean; page?: number }) {
   })
 }
 
+/** 운영 관리 화면 안의 경로인지입니다. 공개 심사 결과 알림은 배포 포털 경로('/apps/3')를 가리킵니다. */
+function isOpsPath(url: string): boolean {
+  return url.startsWith('/') && !url.startsWith('//') && router.resolve(url).matched.length > 0
+}
+
 async function afterChange() {
   await loadNotifications()
   await refreshUnreadCount()
 }
 
 /**
- * 알림을 읽음으로 바꾸고, 링크가 다른 화면이면 그 화면으로 이동합니다.
- * 링크가 지금 화면(예: 테스트 알림의 '/notifications')이면 이동이 일어나지 않으므로 목록을 다시 불러옵니다.
+ * 알림을 읽음으로 바꾸고, 링크가 다른 운영 관리 화면이면 그 화면으로 이동합니다.
+ * 링크가 지금 화면(예: 테스트 알림의 '/notifications')이거나 운영 관리에 없는 화면(예: 배포 포털 앱 상세 '/apps/3')이면
+ * 이동하지 않고 목록을 다시 불러옵니다.
  */
 async function openNotification(item: NotificationItem) {
   if (item.checkedAt === null) {
@@ -141,7 +147,7 @@ async function openNotification(item: NotificationItem) {
       listError.value = errorMessage(error)
     }
   }
-  if (item.url && item.url !== route.path) {
+  if (item.url && item.url !== route.path && isOpsPath(item.url)) {
     void refreshUnreadCount()
     await router.push(item.url)
     return
