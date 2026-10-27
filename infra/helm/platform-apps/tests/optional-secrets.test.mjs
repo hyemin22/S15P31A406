@@ -148,6 +148,23 @@ test('Argo CD 웹훅 토큰은 기본으로 끄고, 켜면 deployment-env에 ARG
     [...deploymentBase, ['ARGOCD_WEBHOOK_TOKEN', '/gscode/prod/deployment/argocd-webhook-token']])
 })
 
+test('썸네일 촬영 비밀키는 기본으로 꺼져 있고, 켜면 인증 서버와 배포 플랫폼이 웹훅과 함께 같은 SSM 경로를 읽는다', () => {
+  const webhooks = Object.entries(deploymentKeys).filter(([key]) => !deploymentOffByDefault.includes(key))
+    .map(([, [env, path]]) => [env, '/gscode/prod/' + path])
+  const off = render()
+  assert.deepEqual(secretData(resource(off, 'ExternalSecret', 'deployment-env')), [...deploymentBase, ...webhooks])
+  assert.ok(!off.includes('thumbnail-capture-key'))
+
+  const yaml = render(...on('auth.thumbnailCaptureKey', 'deployment.thumbnailCaptureKey'))
+  const capture = ['THUMBNAIL_CAPTURE_KEY', '/gscode/prod/service-tokens/thumbnail-capture-key']
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).at(-1), capture)
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), [...deploymentBase, ...webhooks, capture])
+  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
+
+  const captureOnly = renderFromOff(...on('deployment.thumbnailCaptureKey'))
+  assert.deepEqual(secretData(resource(captureOnly, 'ExternalSecret', 'deployment-env')), [...deploymentBase, capture])
+})
+
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {
   assert.throws(() => render(...on('ops.slackWebhookUrl')), /secrets\.ops\.slackWebhookUrl는 없는 비밀값입니다/)
   assert.throws(() => render(...on('deployment.slackWebhookUrl')), /secrets\.deployment\.slackWebhookUrl는 없는 비밀값입니다/)

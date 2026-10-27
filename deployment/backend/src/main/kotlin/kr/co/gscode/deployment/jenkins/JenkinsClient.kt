@@ -39,6 +39,28 @@ interface JenkinsClient {
         appJob: String,
         requestId: String,
     ): Boolean
+
+    /**
+     * 썸네일 촬영 Job([job])을 실행 대기열에 넣습니다(S15P31A406-261, ADR 0029). 촬영 토큰은 Job의 비밀번호 파라미터라 빌드 기록에 남지 않습니다.
+     * Job이 찍은 이미지를 썸네일 웹훅(HOOK-03)으로 올립니다.
+     */
+    fun triggerThumbnailCapture(
+        job: String,
+        request: ThumbnailCaptureTrigger,
+    )
+}
+
+/** 썸네일 촬영 Job의 파라미터입니다. 이름은 infra/jenkins/jobs/apps.groovy의 gscode-thumbnail과 맞춥니다. */
+class ThumbnailCaptureTrigger(
+    val projectId: Long,
+    /** 찍을 확인용 배포의 배포 ID입니다. 웹훅으로 그대로 돌아옵니다. */
+    val requestId: String,
+    /** 확인용 주소(`https://<도메인>.dev.<기본 도메인>/`)입니다. */
+    val targetUrl: String,
+    /** 이 앱의 확인용 호스트에서만 10분 동안 쓸 수 있는 촬영 토큰입니다. 로그에 남기지 않습니다. */
+    val captureToken: String,
+) {
+    override fun toString() = "ThumbnailCaptureTrigger(projectId=$projectId, requestId=$requestId, targetUrl=$targetUrl)"
 }
 
 /** 빌드 로그입니다. [buildNumber]는 앱 Job의 빌드 번호이고, 입구 Job의 로그면 null입니다. */

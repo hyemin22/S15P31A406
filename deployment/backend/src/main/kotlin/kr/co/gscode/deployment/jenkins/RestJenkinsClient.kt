@@ -61,6 +61,27 @@ class RestJenkinsClient(
                 }
         }
 
+    override fun triggerThumbnailCapture(
+        job: String,
+        request: ThumbnailCaptureTrigger,
+    ) = call {
+        val parameters =
+            LinkedMultiValueMap<String, String>().apply {
+                add("PROJECT_ID", request.projectId.toString())
+                add(REQUEST_ID, request.requestId)
+                add("TARGET_URL", request.targetUrl)
+                add("CAPTURE_TOKEN", request.captureToken)
+            }
+        restClient
+            .post()
+            .uri("/job/{job}/buildWithParameters?delay=0sec", job)
+            .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+            .body(parameters)
+            .exchange { _, response ->
+                if (!response.statusCode.is2xxSuccessful) throw failure("썸네일 촬영 실행", response.statusCode)
+            }
+    }
+
     /**
      * 대기열 → 앱 Job → 입구 Job 순서로 찾습니다. 실행은 이 순서로 옮겨 가므로, 조회하는 사이에 다음 단계로 넘어가도 놓치지 않습니다.
      * 입구 Job의 빌드는 7일, 앱 Job의 빌드는 90일 보관합니다.

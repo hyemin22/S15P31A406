@@ -1,4 +1,4 @@
-// 앱 Job을 담는 폴더(apps)와, 배포 플랫폼이 부르는 입구 Job(gscode-dispatch)입니다.
+// 앱 Job을 담는 폴더(apps)와, 배포 플랫폼이 부르는 입구 Job(gscode-dispatch)·썸네일 촬영 Job(gscode-thumbnail)입니다.
 // 배포 플랫폼은 Job을 만들 권한 없이 입구 Job만 실행합니다. 입구 Job이 앱 Job(jobs/app_job.groovy)을 만들거나 갱신한 뒤 실행합니다.
 // 파라미터 이름은 deployment/backend의 RestJenkinsClient와 맞춥니다.
 folder('apps') {
@@ -24,6 +24,34 @@ pipelineJob('gscode-dispatch') {
   definition {
     cps {
       script(new File('/opt/gscode/pipelines/dispatch.Jenkinsfile').getText('UTF-8'))
+      sandbox()
+    }
+  }
+}
+
+// 확인용 배포가 끝난 앱의 첫 화면을 찍어 썸네일로 올리는 Job입니다(S15P31A406-261, ADR 0029).
+// 배포 플랫폼이 Argo CD 반영을 확인한 뒤 실행합니다. 앱 Job과 따로라 촬영이 실패해도 배포 결과·진행 상황(DEP-06)에 영향이 없습니다.
+pipelineJob('gscode-thumbnail') {
+  description('배포 플랫폼이 실행하는 썸네일 촬영 Job입니다. 확인용 주소의 첫 화면을 Playwright로 찍어 배포 플랫폼에 올립니다.')
+  logRotator {
+    daysToKeep(7)
+  }
+  parameters {
+    stringParam('PROJECT_ID', '', '프로젝트(앱) ID')
+    stringParam('REQUEST_ID', '', '찍을 확인용 배포의 배포 ID. 결과와 함께 그대로 돌려줍니다.')
+    stringParam('TARGET_URL', '', '확인용 주소(https://<도메인>.dev.<기본 도메인>/)')
+  }
+  // 촬영 토큰은 비밀번호 파라미터(코어)로 받아 화면·빌드 기록에 보이지 않게 합니다. 토큰은 그 앱의 확인용 호스트에서 10분만 쓸 수 있습니다.
+  configure { project ->
+    project / 'properties' / 'hudson.model.ParametersDefinitionProperty' / 'parameterDefinitions' << 'hudson.model.PasswordParameterDefinition' {
+      name('CAPTURE_TOKEN')
+      description('배포 플랫폼이 만든 촬영 토큰')
+      defaultValue('')
+    }
+  }
+  definition {
+    cps {
+      script(new File('/opt/gscode/pipelines/thumbnail.Jenkinsfile').getText('UTF-8'))
       sandbox()
     }
   }

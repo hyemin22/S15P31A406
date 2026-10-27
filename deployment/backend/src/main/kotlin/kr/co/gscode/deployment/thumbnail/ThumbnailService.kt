@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.thumbnail
 
+import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.member.domain.MemberRole
@@ -71,6 +72,31 @@ class ThumbnailService(
         val type = validate(bytes)
         val app = lockForOwnerOrAdmin(memberId, projectId)
         return ThumbnailResponse(replace(app, ThumbnailKey.create(projectId, ThumbnailSource.MANUAL, type), bytes))
+    }
+
+    /**
+     * HOOK-03 자동 촬영 결과를 받습니다. 그 사이 담당 현업자·관리자가 직접 올렸으면 바꾸지 않습니다. 앱이 없거나 다른 앱의 배포 ID면 무시합니다.
+     * 반영했으면 true입니다. Jenkins가 같은 결과를 다시 보내도 이미지만 바뀌므로 안전합니다.
+     */
+    @Transactional
+    fun saveCaptured(
+        projectId: Long,
+        requestId: String,
+        bytes: ByteArray,
+    ): Boolean {
+        val type = validate(bytes)
+        if (DeploymentId.parse(requestId)?.projectId != projectId) {
+            log.warn("배포 플랫폼이 요청하지 않은 촬영 결과입니다. projectId={} requestId={}", projectId, requestId)
+            return false
+        }
+        val app = appRepository.findByIdForUpdate(projectId) ?: return false
+        if (ThumbnailKey.parse(app.thumbnailKey)?.source == ThumbnailSource.MANUAL) {
+            log.info("직접 올린 썸네일이 있어 자동 촬영 결과를 쓰지 않습니다. projectId={} requestId={}", projectId, requestId)
+            return false
+        }
+        replace(app, ThumbnailKey.create(projectId, ThumbnailSource.AUTO, type), bytes)
+        log.info("자동 촬영한 썸네일을 등록했습니다. projectId={} requestId={}", projectId, requestId)
+        return true
     }
 
     @Transactional

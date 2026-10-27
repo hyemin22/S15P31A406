@@ -29,6 +29,8 @@ services:
       IMAGE_REGISTRY_INSECURE: ${IMAGE_REGISTRY_INSECURE:-false}
       IMAGE_PLATFORM: ${IMAGE_PLATFORM:-linux/arm64}
       STATIC_S3_ENDPOINT: ${STATIC_S3_ENDPOINT:-}
+      # 로컬 통합 테스트에서만 씁니다(ci/thumbnail.sh). 예: MAP *.gscode.localhost host.docker.internal
+      THUMBNAIL_HOST_RESOLVER_RULES: ${THUMBNAIL_HOST_RESOLVER_RULES:-}
     # 로컬에서 호스트의 배포 플랫폼(bootRun)을 웹훅 주소로 쓸 때 필요합니다(Linux Docker).
     extra_hosts:
       - 'host.docker.internal:host-gateway'

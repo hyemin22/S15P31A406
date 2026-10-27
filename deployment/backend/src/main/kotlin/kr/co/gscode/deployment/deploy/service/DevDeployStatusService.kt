@@ -11,6 +11,7 @@ import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -32,6 +33,7 @@ class DevDeployStatusService(
     private val argoCd: ArgoCdClient,
     private val argoCdProperties: ArgoCdProperties,
     private val accessCache: AccessCacheNotifications,
+    private val thumbnailCapture: ThumbnailCaptureService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -82,6 +84,8 @@ class DevDeployStatusService(
         val next = if (committed && notified) DevelopDeployStatus.DEPLOYING else DevelopDeployStatus.SUCCEEDED
         app.advanceDevelopDeploy(id, next)
         accessCache.appsChanged()
+        // 커밋 뒤 Argo CD 반영을 기다렸다가 확인용 주소의 첫 화면을 썸네일로 찍습니다(직접 올린 썸네일이 없을 때만).
+        thumbnailCapture.requestAfterCommit(checkNotNull(app.id), deploymentId, imageName)
     }
 
     /**
