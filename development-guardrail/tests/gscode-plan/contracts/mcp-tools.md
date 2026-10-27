@@ -27,7 +27,7 @@
 
 기획 확정 전과 코드 작성 전에 get_rules로 규칙과 policySetVersion을 읽고 보존합니다. 원문을 인용할 때는 같은 버전의 get_rule 결과만 사용합니다. frontend는 기존 STATIC_WEBSITE·FE_ONLY, fullstack은 FE_BE·FE_BE_DB에 대응합니다. 기획 스킬의 생성값은 기존 STATIC_WEBSITE/FE_BE를 유지합니다.
 
-규칙 원본은 Git policies, 제공본은 S3(로컬 SeaweedFS)의 버전별 비공개 묶음입니다. 탐지 코드는 규칙 응답에 포함하지 않습니다.
+규칙 원본은 운영 관리에서 발행하는 S3(로컬 SeaweedFS)의 버전별 비공개 묶음이고, Git `policies/`는 첫 묶음의 원본입니다([ADR 0025](../../../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 탐지 코드는 규칙 응답에 포함하지 않습니다.
 
 ## 검증
 
