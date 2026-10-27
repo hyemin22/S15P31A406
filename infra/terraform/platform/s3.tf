@@ -1,6 +1,6 @@
 # 용도별 S3 버킷 두 개를 만듭니다.
 # - ops   : 운영 관리. 배포 로그(logs/), 중지 전 앱 DB 백업(backups/), 소스 아카이브(source/), 빌드 산출물(builds/)
-# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/)
+# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙 묶음(current.json, policies/)
 # 모든 버킷은 버전 관리, 서버 측 암호화, 퍼블릭 차단을 켭니다.
 
 locals {
@@ -132,4 +132,42 @@ module "s3_pod_identity" {
       service_account = sa.service_account
     }
   }
+}
+
+# 운영 관리(gscode-ops)가 개발 규칙 묶음을 발행하고 현재 버전을 바꿉니다(ADR 0025). 규칙 묶음은 가이드 버킷의 current.json과 policies/ 아래에 있고,
+# 배포 플랫폼(gscode-platform)은 같은 객체를 읽습니다. 서비스 계정 하나에는 Pod Identity 역할을 하나만 연결할 수 있어,
+# 운영 관리가 이미 쓰는 운영 관리 버킷 역할에 권한을 더합니다. 지난 묶음 지우기(OPS-19)에 policies/ 아래 삭제 권한만 주고, current.json은 지울 수 없습니다.
+data "aws_iam_policy_document" "ops_rules_management" {
+  statement {
+    sid       = "ListRuleVersions"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.this["guides"].arn]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["policies/", "policies/*"]
+    }
+  }
+
+  statement {
+    sid     = "ReadWriteRuleBundles"
+    actions = ["s3:GetObject", "s3:PutObject"]
+    resources = [
+      "${aws_s3_bucket.this["guides"].arn}/current.json",
+      "${aws_s3_bucket.this["guides"].arn}/policies/*",
+    ]
+  }
+
+  statement {
+    sid       = "DeleteOldRuleBundles"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.this["guides"].arn}/policies/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ops_rules_management" {
+  name   = "rules-management"
+  role   = module.s3_pod_identity["ops"].iam_role_name
+  policy = data.aws_iam_policy_document.ops_rules_management.json
 }

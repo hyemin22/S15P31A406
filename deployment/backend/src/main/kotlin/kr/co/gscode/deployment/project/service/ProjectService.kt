@@ -364,11 +364,15 @@ class ProjectService(
         if (member.role != MemberRole.ADMIN) throw BusinessException(ErrorCode.FORBIDDEN)
     }
 
-    /** 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 새로 만든 앱은 요청이 없으므로 찾지 않습니다. */
+    /**
+     * 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 마지막 심사 결과는 판정이 끝난 요청 중 가장 최근 것입니다.
+     * 새로 만든 앱은 요청이 없으므로 찾지 않습니다.
+     */
     private fun detail(app: App) =
         ProjectDetailResponse.of(
             app,
             app.id?.let { publishRequestRepository.findFirstByAppIdAndStatus(it, PublishRequestStatus.PENDING) },
+            app.id?.let { publishRequestRepository.findFirstByAppIdAndStatusInOrderByIdDesc(it, REVIEWED_STATUSES) },
             addresses,
             gitLab,
         )
@@ -402,5 +406,9 @@ class ProjectService(
 
     private companion object {
         const val MAX_PROJECTS_PER_OWNER = 5
+
+        /** 승인자가 판정한 공개 배포 요청의 상태입니다. 취소는 판정이 아니라 빼고 찾습니다. */
+        val REVIEWED_STATUSES =
+            listOf(PublishRequestStatus.APPROVED, PublishRequestStatus.CHANGE_REQUIRED, PublishRequestStatus.REJECTED)
     }
 }

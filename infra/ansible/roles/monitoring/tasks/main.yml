@@ -54,8 +54,14 @@
     enabled: true
     daemon_reload: "{{ monitoring_firewall_unit is changed }}"
     state: "{{ 'restarted' if (monitoring_firewall_script is changed or monitoring_firewall_unit is changed) else 'started' }}"
-  # 처음 --check로 돌리면 서비스 파일이 아직 없습니다.
-  ignore_errors: "{{ ansible_check_mode }}"
+  # --check에서는 서비스 파일이 실제로 바뀌지 않으므로, 새로 만들거나 바꿀 서비스는 건너뜁니다.
+  when: not (ansible_check_mode and monitoring_firewall_unit is changed)
+
+# 처음 설치하는 서버를 --check로 돌리면 아래에서 폴더를 실제로 만들지 않습니다. 그때는 Compose 단계를 건너뜁니다.
+- name: 모니터링 폴더가 있는지 확인
+  ansible.builtin.stat:
+    path: "{{ monitoring_dir }}"
+  register: monitoring_dir_before
 
 - name: 모니터링 폴더 만들기
   ansible.builtin.file:
@@ -172,6 +178,7 @@
     project_src: "{{ monitoring_dir }}"
     state: present
     pull: missing
+  when: not ansible_check_mode or monitoring_dir_before.stat.exists
 
 # 설정 파일은 마운트로 읽으므로 Compose는 바뀐 것을 모릅니다.
 - name: 설정이 바뀐 서비스 다시 시작
@@ -185,7 +192,9 @@
     - { service: proxy, changed: "{{ monitoring_proxy_config is changed or monitoring_htpasswd is changed }}" }
   loop_control:
     label: "{{ item.service }}"
-  when: item.changed | bool
+  when:
+    - item.changed | bool
+    - not ansible_check_mode or monitoring_dir_before.stat.exists
 
 - name: Prometheus가 뜰 때까지 대기
   ansible.builtin.uri:

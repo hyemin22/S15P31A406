@@ -13,6 +13,7 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+  register: certbot_package
 
 - name: 인증서 hook 폴더 만들기
   ansible.builtin.file:
@@ -54,8 +55,8 @@
     name: certbot.timer
     enabled: true
     state: started
-  # 새 서버를 --check로 돌리면 certbot이 아직 설치되지 않았습니다.
-  ignore_errors: "{{ ansible_check_mode }}"
+  # 새 서버를 --check로 돌리면 certbot이 아직 설치되지 않아 타이머가 없습니다.
+  when: not (ansible_check_mode and certbot_package is changed)
 
 - name: 인증서 만료일 확인
   ansible.builtin.command: openssl x509 -noout -enddate -in /etc/letsencrypt/live/{{ tls_domain }}/fullchain.pem

@@ -121,7 +121,7 @@ export interface EnvironmentDetail {
   health: Health
   lastHealthyAt: string | null
   url: string
-  /** 배포 플랫폼 연동 전(미결 15)에는 항상 null */
+  /** 배포 플랫폼에서 받음. 배포 플랫폼이 모르거나 호출이 실패하면 null */
   lastDeployedAt: string | null
 }
 
@@ -207,7 +207,7 @@ export interface MetricsPoint {
 export interface ServiceMetrics {
   env: Env
   range: MetricsRange
-  /** pod 하나의 상한. 배포 플랫폼 연동 전에는 null */
+  /** pod 하나의 상한(배포 플랫폼에서 받음). 배포 설정에 없거나 호출이 실패하면 null */
   limits: { cpuMillicores: number; memoryMiB: number } | null
   points: MetricsPoint[]
   /** pod 이름 순. 지표에 pod 태그가 없으면 pod가 null인 항목 하나 */

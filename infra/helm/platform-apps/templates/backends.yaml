@@ -41,11 +41,15 @@
       "RULES_BUCKET" $g.aws.guidesBucket)
     "dbPasswordEnv" "DB_PASSWORD")
   (dict
-    "name" "ops-backend" "replicas" .Values.replicas.opsBackend "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" "" "privateKey" false
+    "name" "ops-backend" "replicas" .Values.replicas.opsBackend "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" (ternary "ops-env" "" (gt (len (include "platform-apps.optionalEnvData" (list . "ops") | fromJsonArray)) 0)) "privateKey" false
     "env" (dict
       "DB_URL" (include "platform-apps.jdbcUrl" .)
       "DB_USERNAME" $g.db.username
-      "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin))
+      "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin)
+      "OPS_ALLOW_FAKES" (toString .Values.ops.allowFakes)
+      "SERVICE_BASE_DOMAIN" $g.hosts.portal
+      "AWS_REGION" $g.aws.region
+      "RULES_BUCKET" $g.aws.guidesBucket)
     "dbPasswordEnv" "DB_PASSWORD")
 }}
 {{- range $backends }}

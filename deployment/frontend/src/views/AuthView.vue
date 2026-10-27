@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import {
   ArrowRight,
   Check,
   Grid2X2,
+  LayoutDashboard,
   LoaderCircle,
   LogOut,
+  ServerCog,
   ShieldCheck,
   UserRound,
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import DestinationCard from '@/components/common/DestinationCard.vue'
 import { getSession } from '@/auth/runtime'
 
 const session = getSession()
@@ -21,6 +24,9 @@ const roleLabels: Record<string, string> = {
   REVIEWER: '승인자',
   ADMIN: '관리자',
 }
+// 운영 관리 화면은 다른 앱이라 같은 탭에서 주소로 옮겨 갑니다. 관리자에게만, 주소가 있을 때만 보여 줍니다.
+const opsUrl = import.meta.env.VITE_OPS_URL || ''
+const showOps = computed(() => info.value?.roles.includes('ADMIN') === true && opsUrl !== '')
 const roles = computed(() => info.value?.roles.map((role) => roleLabels[role] || role).join(', '))
 const expiresAt = computed(() =>
   info.value ? new Date(info.value.expiresAt).toLocaleTimeString('ko-KR') : '',
@@ -113,17 +119,26 @@ async function logout() {
           <p class="mt-3 text-center text-xs text-muted-foreground">
             Microsoft 계정의 로그인 상태는 유지됩니다.
           </p>
-          <Button as-child class="mt-4 w-full">
-            <RouterLink to="/dashboard">대시보드로 가기</RouterLink>
-          </Button>
-          <Button
-            v-if="info.roles.includes('ADMIN')"
-            as-child
-            variant="outline"
-            class="mt-2 w-full"
-          >
-            <RouterLink to="/admin/users">사용자 · 역할 관리</RouterLink>
-          </Button>
+          <nav class="mt-6" aria-label="이동할 화면">
+            <h2 v-if="showOps" class="mb-3 text-sm font-semibold">이동할 화면</h2>
+            <div class="grid gap-3">
+              <DestinationCard
+                to="/dashboard"
+                :icon="LayoutDashboard"
+                title="배포 포털"
+                description="앱 개발·배포 요청과 승인"
+                data-testid="go-portal"
+              />
+              <DestinationCard
+                v-if="showOps"
+                :href="opsUrl"
+                :icon="ServerCog"
+                title="운영 관리"
+                description="운영 중인 앱의 상태·알림 관리"
+                data-testid="go-ops"
+              />
+            </div>
+          </nav>
         </template>
         <template v-else>
           <Button class="h-14 w-full text-base font-semibold" @click="session.login">

@@ -1,10 +1,14 @@
 package kr.co.gscode.deployment.rules
 
+import kr.co.gscode.common.rules.PolicyManifest
+import kr.co.gscode.common.rules.PolicyPointer
+import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -40,6 +44,29 @@ class RuleServiceTest {
         store.objects["current.json"] = mapper.writeValueAsString(PolicyPointer("policy-next"))
         assertEquals("policy-next", service.currentVersion())
         assertEquals(before, service.get("G-01", "policy-test"))
+    }
+
+    @Test
+    fun `검사 버전이 없는 묶음은 자기 버전으로, 운영 관리가 발행한 묶음은 적힌 검사 버전으로 판정한다`() {
+        assertEquals(CurrentPolicy("policy-test", "policy-test"), service.currentPolicy())
+        val files = store.objects.toMap().filterKeys { it.startsWith("policies/policy-test/") && !it.endsWith("manifest.json") }
+        files.forEach { (key, value) -> store.objects[key.replace("policy-test", "policy-v1.1")] = value }
+        val legacy = mapper.readValue(store.objects.getValue("policies/policy-test/manifest.json"), PolicyManifest::class.java)
+        store.objects["policies/policy-v1.1/manifest.json"] =
+            mapper.writeValueAsString(
+                legacy.copy(
+                    policySetVersion = "policy-v1.1",
+                    checkRef = "policy-v1.0",
+                    checkedRuleIds = listOf("G-04"),
+                    basedOn = "policy-test",
+                    publishedAt = Instant.parse("2026-10-27T00:00:00Z"),
+                    publishedBy = 1,
+                ),
+            )
+        store.objects["current.json"] = mapper.writeValueAsString(PolicyPointer("policy-v1.1"))
+
+        assertEquals(CurrentPolicy("policy-v1.1", "policy-v1.0"), service.currentPolicy())
+        assertEquals("policy-v1.1", service.list("frontend").policySetVersion)
     }
 
     @Test

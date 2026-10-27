@@ -66,6 +66,7 @@ class DevDeploymentService(
         gitLabClient.findCommit(repoPath, gitRef) ?: throw BusinessException(ErrorCode.GIT_REF_NOT_FOUND)
 
         val deploymentId = DeploymentId.create(projectId)
+        val policy = ruleService.currentPolicy()
         jenkinsClient.triggerPipeline(
             PipelineTriggerRequest(
                 appJob = app.pipelineJobName,
@@ -75,7 +76,8 @@ class DevDeploymentService(
                 repoUrl = cloneUrl(repoPath),
                 gitRef = gitRef,
                 appType = app.type,
-                policyRef = ruleService.currentVersion(),
+                policyRef = policy.policySetVersion,
+                checkRef = policy.checkRef,
             ),
         )
         return DeploymentStartedResponse(deploymentId.value, PipelineStatus.QUEUED)

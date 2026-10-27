@@ -1,6 +1,8 @@
 package kr.co.gscode.management
 
 import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.common.rules.MemoryRuleStore
+import kr.co.gscode.management.app.FakeDeploymentPlatform
 import kr.co.gscode.management.global.auth.TestMetricsTargetsTokens
 import kr.co.gscode.management.global.leader.LeaderElection
 import kr.co.gscode.management.metrics.FakeLoki
@@ -20,7 +22,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
  * Docker가 없는 환경에서는 건너뛰고, CI에서는 Docker로 PostgreSQL 16을 띄워 실행합니다.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@Import(TestcontainersConfiguration::class, OpsIntegrationTest.NotLeader::class)
+@Import(TestcontainersConfiguration::class, OpsIntegrationTest.NotLeader::class, OpsIntegrationTest.MemoryRules::class)
 @SpringBootTest
 @AutoConfigureMockMvc
 abstract class OpsIntegrationTest {
@@ -32,10 +34,19 @@ abstract class OpsIntegrationTest {
         fun notLeader(): LeaderElection = LeaderElection { false }
     }
 
+    /** 개발 규칙 저장소(S3) 대신 메모리 저장소를 씁니다. 규칙 관리 테스트가 묶음을 직접 넣고 확인합니다. */
+    @TestConfiguration(proxyBeanMethods = false)
+    class MemoryRules {
+        @Bean
+        @Primary
+        fun memoryRuleStore() = MemoryRuleStore()
+    }
+
     companion object {
         /**
          * 테스트용 RSA 키(실행할 때마다 새로 만든 키)로 플랫폼 JWT와 지표 수집 토큰을 검증하게 합니다.
          * 성능 지표와 5xx 건수는 가짜 Prometheus([FakePrometheus]), 오류 로그는 가짜 Loki([FakeLoki])에서 조회합니다.
+         * 마지막 배포 시각과 리소스 상한은 가짜 배포 플랫폼([FakeDeploymentPlatform])에 묻습니다.
          */
         @JvmStatic
         @DynamicPropertySource
@@ -46,6 +57,8 @@ abstract class OpsIntegrationTest {
             registry.add("gscode.metrics.targets-token") { TestMetricsTargetsTokens.registered }
             registry.add("gscode.prometheus.url") { FakePrometheus.url }
             registry.add("gscode.loki.url") { FakeLoki.url }
+            registry.add("gscode.deployment.url") { FakeDeploymentPlatform.url }
+            registry.add("gscode.deployment.internal-token") { FakeDeploymentPlatform.TOKEN }
             // JWT를 검증하는 환경이라 가짜 구현(@FakeImplementation)을 명시해서 켭니다.
             registry.add("gscode.fakes.allowed") { "true" }
         }

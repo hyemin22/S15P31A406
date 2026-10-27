@@ -10,6 +10,7 @@ description = "GSCode 운영 관리 백엔드"
 
 dependencies {
     implementation(project(":auth-token"))
+    implementation(project(":rules"))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
@@ -28,6 +29,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation(testFixtures(project(":auth-token")))
+    testImplementation(testFixtures(project(":rules")))
     testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")

@@ -1,5 +1,10 @@
 package kr.co.gscode.deployment.rules
 
+import kr.co.gscode.common.rules.RuleBundles
+import kr.co.gscode.common.rules.RuleResponse
+import kr.co.gscode.common.rules.RuleStorageProperties
+import kr.co.gscode.common.rules.RuleStore
+import kr.co.gscode.common.rules.RulesResponse
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import org.slf4j.LoggerFactory
@@ -7,16 +12,22 @@ import org.springframework.stereotype.Service
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 
+/** 배포 요청 때 고정하는 규칙 묶음 버전과, Jenkins가 그 묶음을 판정할 검사 버전입니다. */
+data class CurrentPolicy(
+    val policySetVersion: String,
+    val checkRef: String,
+)
+
 @Service
 class RuleService(
-    private val store: RuleStore,
-    private val jsonMapper: JsonMapper,
+    store: RuleStore,
+    jsonMapper: JsonMapper,
     private val properties: RuleStorageProperties,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val parser = RuleFileParser()
-    private val bundles = linkedMapOf<String, List<RuleResponse>>()
+    private val reader = RuleBundles(store, jsonMapper)
+    private val bundles = linkedMapOf<String, CachedBundle>()
     private var current: String? = null
     private var refreshedAt = Long.MIN_VALUE
 
@@ -24,7 +35,10 @@ class RuleService(
     fun list(projectType: String): RulesResponse {
         if (projectType !in setOf("frontend", "fullstack")) throw BusinessException(ErrorCode.INVALID_REQUEST)
         val version = currentVersion()
-        return RulesResponse(policySetVersion = version, rules = bundle(version).filter { projectType in it.appTypes }.map { it.summary() })
+        return RulesResponse(
+            policySetVersion = version,
+            rules = bundle(version).rules.filter { projectType in it.appTypes }.map { it.summary() },
+        )
     }
 
     @Synchronized
@@ -34,51 +48,43 @@ class RuleService(
     ): RuleResponse {
         if (!ruleId.matches(Regex("G-\\d{2}"))) throw BusinessException(ErrorCode.RULE_NOT_FOUND)
         val version = policySetVersion ?: currentVersion()
-        if (!validVersion(version)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
-        return bundle(version).firstOrNull { it.ruleId == ruleId } ?: throw BusinessException(ErrorCode.RULE_NOT_FOUND)
+        if (!RuleBundles.validVersion(version)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
+        return bundle(version).rules.firstOrNull { it.ruleId == ruleId } ?: throw BusinessException(ErrorCode.RULE_NOT_FOUND)
     }
 
-    /** 배포 요청 때 현재 버전을 고정해 POLICY_REF로 전달합니다. 저장소 장애 때 임의 버전으로 진행하지 않습니다. */
     @Synchronized
     fun currentVersion(): String =
         storageCall {
             val now = clock.millis()
             current?.takeIf { now - refreshedAt < properties.refreshInterval.toMillis() }?.let { return@storageCall it }
-            val pointer = jsonMapper.readValue(checkNotNull(store.read("current.json")), PolicyPointer::class.java)
-            check(validVersion(pointer.policySetVersion))
-            bundle(pointer.policySetVersion, active = true)
-            current = pointer.policySetVersion
+            val version = reader.currentVersion()
+            bundle(version, active = true)
+            current = version
             refreshedAt = now
-            pointer.policySetVersion
+            version
         }
+
+    /**
+     * 배포 요청 때 현재 묶음 버전을 고정해 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 전달합니다.
+     * 저장소 장애 때 임의 버전으로 진행하지 않습니다.
+     */
+    @Synchronized
+    fun currentPolicy(): CurrentPolicy {
+        val version = currentVersion()
+        return CurrentPolicy(version, bundle(version).checkRef)
+    }
 
     private fun bundle(
         version: String,
         active: Boolean = false,
-    ): List<RuleResponse> =
+    ): CachedBundle =
         storageCall {
             bundles[version]?.let { return@storageCall it }
-            val manifestText =
-                store.read("policies/$version/manifest.json")
+            val loaded =
+                reader.load(version)
                     ?: throw BusinessException(if (active) ErrorCode.RULE_STORE_UNAVAILABLE else ErrorCode.RULE_VERSION_NOT_FOUND)
-            val manifest = jsonMapper.readValue(manifestText, PolicyManifest::class.java)
-            check(
-                manifest.policySetVersion == version &&
-                    manifest.files.size in 1..100 &&
-                    manifest.files.distinct().size == manifest.files.size,
-            )
-            val rules =
-                manifest.files
-                    .map { file ->
-                        check(file.matches(Regex("(common|frontend|backend)/G-\\d{2}\\.md")))
-                        val rule = parser.parse(checkNotNull(store.read("policies/$version/$file")), version)
-                        check(file.substringAfterLast('/').removeSuffix(".md") == rule.ruleId)
-                        rule
-                    }.sortedBy { it.ruleId }
-            check(rules.map { it.ruleId }.distinct().size == rules.size)
             if (bundles.size >= 16) bundles.remove(bundles.keys.first())
-            bundles[version] = rules
-            rules
+            CachedBundle(loaded.rules, loaded.manifest.effectiveCheckRef()).also { bundles[version] = it }
         }
 
     private fun <T> storageCall(block: () -> T): T =
@@ -91,7 +97,8 @@ class RuleService(
             throw BusinessException(ErrorCode.RULE_STORE_UNAVAILABLE)
         }
 
-    companion object {
-        fun validVersion(version: String): Boolean = version.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")) && ".." !in version
-    }
+    private class CachedBundle(
+        val rules: List<RuleResponse>,
+        val checkRef: String,
+    )
 }
