@@ -223,6 +223,8 @@ class NotificationTests {
                 .andExpect {
                     status { isOk() }
                     jsonPath("$.data.notificationId") { isNumber() }
+                    jsonPath("$.data.recipient.memberId") { value(requireNotNull(admin.id)) }
+                    jsonPath("$.data.recipient.name") { value("관리자") }
                     jsonPath("$.data.channels[0].channel") { value("PLATFORM") }
                     jsonPath("$.data.channels[0].status") { value("SENT") }
                     jsonPath("$.data.channels[?(@.channel == 'TEAMS')].status") { value("DISABLED") }
@@ -230,6 +232,43 @@ class NotificationTests {
                     jsonPath("$.data.channels[?(@.channel == 'FAKE')].status") { value("SENT") }
                 }
             assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
+        }
+
+        @Test
+        fun `NOTI-04에 받는 사람을 주면 그 회원의 알림함과 메일로 보내고 본문에 보낸 관리자를 남긴다`() {
+            mockMvc
+                .post("/api/v1/admin/notifications/test?memberId=${owner.id}") { header(HEADER, requireNotNull(admin.id)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.recipient.memberId") { value(requireNotNull(owner.id)) }
+                    jsonPath("$.data.recipient.name") { value("담당자") }
+                    jsonPath("$.data.channels[0].status") { value("SENT") }
+                }
+
+            assertEquals(1, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(owner.id)))
+            assertEquals(0, notificationRepository.countByRecipientIdAndCheckedAtIsNull(requireNotNull(admin.id)))
+            val sent = fakeChannel.sent.single()
+            assertEquals(listOf("담당자"), sent.recipientNames)
+            assertEquals(listOf("m1001@example.com"), sent.recipientEmails)
+            assertTrue("보낸 사람: 관리자" in sent.content, sent.content)
+        }
+
+        @Test
+        fun `NOTI-04의 받는 사람이 없는 회원이거나 퇴사자면 400이고 아무것도 보내지 않는다`() {
+            val retired = member("퇴사자", "1002", MemberRole.DEVELOPER, MemberStatus.INACTIVE)
+
+            listOf(999_999L to "없는 회원입니다.", requireNotNull(retired.id) to "퇴사한 회원에게는 보낼 수 없습니다.").forEach { (memberId, reason) ->
+                mockMvc
+                    .post("/api/v1/admin/notifications/test?memberId=$memberId") { header(HEADER, requireNotNull(admin.id)) }
+                    .andExpect {
+                        status { isBadRequest() }
+                        jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                        jsonPath("$.error.fields[0].field") { value("memberId") }
+                        jsonPath("$.error.fields[0].reason") { value(reason) }
+                    }
+            }
+            assertEquals(0, notificationRepository.count())
+            assertEquals(0, fakeChannel.attempts)
         }
 
         @Test
