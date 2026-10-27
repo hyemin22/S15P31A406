@@ -12,6 +12,7 @@ import {
 import { ApiError, errorMessage, type ApiFieldError } from '@/api/client'
 import {
   activateRuleVersion,
+  deleteRuleVersion,
   getRuleBundle,
   getRuleOverview,
   previewRuleDraft,
@@ -70,6 +71,7 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 import RuleEditorDialog from '@/components/rule/RuleEditorDialog.vue'
 import RulePreviewDialog from '@/components/rule/RulePreviewDialog.vue'
+import RuleVersionDialog from '@/components/rule/RuleVersionDialog.vue'
 
 // 초안은 서버에 저장하지 않고 이 브라우저에만 둡니다(ADR 0025). 새로고침해도 이어서 고칠 수 있게 localStorage에 둡니다.
 const DRAFT_KEY = 'gscode-ops:rule-draft'
@@ -124,10 +126,16 @@ const preview = ref<RulePreview | null>(null)
 const previewing = ref(false)
 const publishConfirmOpen = ref(false)
 const publishing = ref(false)
-const rollbackTarget = ref<RuleVersionItem | null>(null)
+const rollbackTarget = ref<Pick<RuleVersionItem, 'policySetVersion' | 'checkRef'> | null>(null)
 const rollingBack = ref(false)
+const deleteTarget = ref<string | null>(null)
+const deleting = ref(false)
 const viewing = ref<RuleBundle | null>(null)
+/** 버전 상세에서 비교할 지금 적용 중인 묶음 */
+const viewingCurrent = ref<RuleBundle | null>(null)
 const viewError = ref<string | null>(null)
+/** 고친 초안이 있을 때 덮어쓸지 묻는, 초안으로 만들 묶음 */
+const draftSource = ref<RuleBundle | null>(null)
 const uploadOpen = ref(false)
 const uploadFolder = ref<UploadFolder>('auto')
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -459,6 +467,7 @@ async function rollback() {
   try {
     await activateRuleVersion(target.policySetVersion)
     rollbackTarget.value = null
+    viewing.value = null
     await load()
     notice.value = `현재 버전을 ${target.policySetVersion}으로 바꿨습니다. 다음 배포 요청부터 적용됩니다.`
   } catch (error) {
@@ -469,11 +478,83 @@ async function rollback() {
   }
 }
 
+/** 지금 적용 중인 묶음. 초안의 바탕이 현재 버전이면 이미 읽은 것을 씁니다. */
+async function currentBundle(): Promise<RuleBundle | null> {
+  const version = overview.value?.currentVersion
+  if (!version) return null
+  return base.value?.policySetVersion === version ? base.value : getRuleBundle(version)
+}
+
 async function viewVersion(version: string) {
   viewError.value = null
   try {
-    viewing.value = await getRuleBundle(version)
+    const bundle = await getRuleBundle(version)
+    viewingCurrent.value = bundle.current ? bundle : await currentBundle()
+    viewing.value = bundle
   } catch (error) {
+    viewError.value = errorMessage(error, '규칙 묶음을 찾을 수 없습니다.')
+  }
+}
+
+async function deleteVersion() {
+  const version = deleteTarget.value
+  if (!version) return
+  deleting.value = true
+  clearMessages()
+  try {
+    await deleteRuleVersion(version)
+    deleteTarget.value = null
+    viewing.value = null
+    overview.value = await getRuleOverview()
+    notice.value = `${version}을 지웠습니다.`
+  } catch (error) {
+    deleteTarget.value = null
+    viewError.value = errorMessage(error, '규칙 묶음을 찾을 수 없습니다.')
+  } finally {
+    deleting.value = false
+  }
+}
+
+/** 고친 초안이 있으면 덮어쓸지 먼저 묻습니다. */
+function requestVersionDraft() {
+  if (!viewing.value) return
+  if (changed.value) draftSource.value = viewing.value
+  else void draftFromVersion(viewing.value)
+}
+
+/**
+ * 고른 묶음의 규칙으로 초안을 새로 만듭니다. 바탕은 지금 적용 중인 묶음이라 고친 뒤 그대로 발행할 수 있습니다.
+ * 현재 버전과 내용이 다른데 version이 같거나 낮은 규칙은 발행 검증(version을 올려야 함)을 통과하도록 현재 version + 1로 올립니다.
+ */
+async function draftFromVersion(bundle: RuleBundle) {
+  clearMessages()
+  try {
+    const current = await currentBundle()
+    if (!current) return
+    const now = new Map(current.rules.map((rule) => [rule.ruleId, rule]))
+    const bumped: string[] = []
+    const files = bundle.rules.map((rule): RuleDraftFile => {
+      const other = now.get(rule.ruleId)
+      if (!other || other.source === rule.source || rule.ruleVersion > other.ruleVersion) {
+        return { path: rule.path, source: rule.source }
+      }
+      const version = other.ruleVersion + 1
+      bumped.push(`${rule.ruleId} → version ${version}`)
+      return {
+        path: rule.path,
+        source: rule.source.replace(/^version:[ \t]*\d+/m, `version: ${version}`),
+      }
+    })
+    base.value = current
+    draft.value = { baseVersion: current.policySetVersion, files }
+    draftSource.value = null
+    viewing.value = null
+    const bumpedText = bumped.length
+      ? ` 현재 버전과 내용이 달라 version을 올린 규칙: ${bumped.join(', ')}`
+      : ''
+    notice.value = `${bundle.policySetVersion}의 규칙으로 초안을 만들었습니다. 바탕은 지금 버전 ${current.policySetVersion}입니다.${bumpedText}`
+  } catch (error) {
+    draftSource.value = null
     viewError.value = errorMessage(error, '규칙 묶음을 찾을 수 없습니다.')
   }
 }
@@ -529,7 +610,7 @@ async function viewVersion(version: string) {
           <TableCell class="text-right">
             <div class="flex justify-end gap-2">
               <Button variant="ghost" size="sm" @click="viewVersion(version.policySetVersion)">
-                보기
+                상세
               </Button>
               <Button
                 v-if="!version.current"
@@ -538,7 +619,7 @@ async function viewVersion(version: string) {
                 @click="rollbackTarget = version"
               >
                 <Undo2Icon aria-hidden="true" />
-                이 버전으로 되돌리기
+                이 버전으로 롤백
               </Button>
             </div>
           </TableCell>
@@ -771,10 +852,12 @@ async function viewVersion(version: string) {
   >
     <AlertDialogContent class="sm:max-w-[500px]">
       <AlertDialogHeader>
-        <AlertDialogTitle class="text-lg font-bold">현재 버전 되돌리기</AlertDialogTitle>
+        <AlertDialogTitle class="text-lg font-bold">이 버전으로 롤백</AlertDialogTitle>
         <AlertDialogDescription>
           현재 버전을 {{ rollbackTarget?.policySetVersion }}(검사 버전
-          {{ rollbackTarget?.checkRef }})으로 바꿉니다. 새 버전을 만들지 않고, 지금 버전
+          {{ rollbackTarget?.checkRef }})으로 바꿉니다. AI는 다음 get_rules·get_rule 조회부터 이
+          버전의 규칙을 받고, 다음 배포 요청부터 Jenkins는 검사 버전
+          {{ rollbackTarget?.checkRef }}로 판정합니다. 새 버전을 만들지 않고, 지금 버전
           {{ overview?.currentVersion }}도 지우지 않습니다. 작성 중인 초안은 바탕이 달라져 발행할 수
           없게 됩니다.
         </AlertDialogDescription>
@@ -782,38 +865,62 @@ async function viewVersion(version: string) {
       <AlertDialogFooter>
         <AlertDialogCancel :disabled="rollingBack">취소</AlertDialogCancel>
         <Button variant="destructive" :disabled="rollingBack" @click="rollback">
-          {{ rollingBack ? '바꾸는 중…' : '되돌리기' }}
+          {{ rollingBack ? '바꾸는 중…' : '롤백' }}
         </Button>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
 
-  <Dialog :open="viewing !== null" @update:open="(open: boolean) => !open && (viewing = null)">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[760px]">
-      <DialogHeader>
-        <DialogTitle class="text-lg font-bold">{{ viewing?.policySetVersion }}</DialogTitle>
-        <DialogDescription>
-          검사 버전 {{ viewing?.checkRef }} · 바탕 {{ viewing?.basedOn ?? 'Git 원본' }}
-        </DialogDescription>
-      </DialogHeader>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>ID</TableHead>
-            <TableHead>제목</TableHead>
-            <TableHead>version</TableHead>
-            <TableHead>배포 검사</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow v-for="rule in viewing?.rules ?? []" :key="rule.ruleId">
-            <TableCell class="font-bold">{{ rule.ruleId }}</TableCell>
-            <TableCell>{{ rule.title }}</TableCell>
-            <TableCell>{{ rule.ruleVersion }}</TableCell>
-            <TableCell>{{ rule.autoChecked ? '자동 검사' : 'AI 안내만' }}</TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </DialogContent>
-  </Dialog>
+  <RuleVersionDialog
+    :open="viewing !== null"
+    :bundle="viewing"
+    :current="viewingCurrent"
+    @update:open="(open: boolean) => !open && (viewing = null)"
+    @rollback="viewing && (rollbackTarget = viewing)"
+    @delete="viewing && (deleteTarget = viewing.policySetVersion)"
+    @draft="requestVersionDraft"
+  />
+
+  <AlertDialog
+    :open="deleteTarget !== null"
+    @update:open="(open: boolean) => !open && (deleteTarget = null)"
+  >
+    <AlertDialogContent class="sm:max-w-[500px]">
+      <AlertDialogHeader>
+        <AlertDialogTitle class="text-lg font-bold">규칙 묶음 버전 삭제</AlertDialogTitle>
+        <AlertDialogDescription>
+          {{ deleteTarget }}의 규칙 파일을 지웁니다. 버전 목록과 롤백에서 사라지고, 지난 배포 결과에
+          남은 이 버전이나 AI가 이 버전을 지정해 get_rule을 부르면 찾을 수 없습니다. 지운 버전
+          이름은 다시 쓰지 않습니다. 현재 적용 중인 버전은 지울 수 없습니다.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel :disabled="deleting">취소</AlertDialogCancel>
+        <Button variant="destructive" :disabled="deleting" @click="deleteVersion">
+          {{ deleting ? '지우는 중…' : '삭제' }}
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+
+  <AlertDialog
+    :open="draftSource !== null"
+    @update:open="(open: boolean) => !open && (draftSource = null)"
+  >
+    <AlertDialogContent class="sm:max-w-[500px]">
+      <AlertDialogHeader>
+        <AlertDialogTitle class="text-lg font-bold">이 버전으로 초안 만들기</AlertDialogTitle>
+        <AlertDialogDescription>
+          지금 초안에 고친 내용이 있습니다. {{ draftSource?.policySetVersion }}의 규칙으로 초안을
+          덮어쓰면 고친 내용은 사라집니다.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>취소</AlertDialogCancel>
+        <Button variant="destructive" @click="draftSource && draftFromVersion(draftSource)">
+          덮어쓰기
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 </template>

@@ -12,6 +12,7 @@ import kr.co.gscode.management.rule.dto.RuleOverviewResponse
 import kr.co.gscode.management.rule.dto.RulePreviewResponse
 import kr.co.gscode.management.rule.service.RuleAdminService
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "개발 규칙", description = "get_rules·get_rule이 돌려주는 개발 규칙 묶음의 조회, 미리보기, 발행, 되돌리기")
+@Tag(name = "개발 규칙", description = "get_rules·get_rule이 돌려주는 개발 규칙 묶음의 조회, 미리보기, 발행, 되돌리기, 지우기")
 @RestController
 @RequestMapping("/api/v1/admin/rules")
 class RuleAdminController(
@@ -74,4 +75,16 @@ class RuleAdminController(
     fun activate(
         @Valid @RequestBody request: RuleActivateRequest,
     ): ApiResponse<RuleCurrentResponse> = ApiResponse(ruleAdminService.activate(request.policySetVersion))
+
+    @Operation(
+        summary = "OPS-19 지난 규칙 묶음 지우기",
+        description =
+            "권한: 관리자. 현재 버전이 아닌 묶음의 파일을 S3에서 지웁니다. 지운 버전은 목록·되돌리기·get_rule(그 버전 지정)에서 찾을 수 없고, " +
+                "버전 이름은 다시 쓰지 않습니다. 현재 버전은 409 ERR-RULE-05, 없는 버전은 404 ERR-RULE-02.",
+    )
+    @DeleteMapping("/versions/{policySetVersion}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(
+        @PathVariable policySetVersion: String,
+    ) = ruleAdminService.delete(policySetVersion)
 }

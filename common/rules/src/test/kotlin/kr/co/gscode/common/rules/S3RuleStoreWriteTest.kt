@@ -8,14 +8,15 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.utility.DockerImageName
 import tools.jackson.databind.json.JsonMapper
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** 로컬 E2E와 같은 SeaweedFS에서 발행·되돌리기와 같은 버전 덮어쓰기 거절(ifNoneMatch)을 확인합니다. 기존 로컬 볼륨은 쓰지 않습니다. */
+/** 로컬 E2E와 같은 SeaweedFS에서 발행·되돌리기·지우기와 같은 버전 덮어쓰기 거절(ifNoneMatch)을 확인합니다. 기존 로컬 볼륨은 쓰지 않습니다. */
 @Testcontainers
 class S3RuleStoreWriteTest {
     @Test
-    fun `SeaweedFS에 묶음을 발행하고 버전 폴더를 나열하며 같은 버전은 덮어쓰지 않는다`() {
+    fun `SeaweedFS에 묶음을 발행하고 버전 폴더를 나열하며 같은 버전은 덮어쓰지 않고 지난 묶음을 지운다`() {
         val properties =
             RuleStorageProperties(
                 bucket = "gscode-rules-write-test",
@@ -39,6 +40,11 @@ class S3RuleStoreWriteTest {
 
             writer.activate("policy-v1.0")
             assertEquals("policy-v1.0", bundles.currentVersion())
+
+            writer.delete("policy-v1.1", 1L, Instant.parse("2026-10-27T03:00:00Z"))
+            assertEquals(listOf(RuleBundles.tombstoneKey("policy-v1.1")), store.keys("policies/policy-v1.1/"))
+            assertEquals(null, bundles.manifest("policy-v1.1"))
+            assertEquals(listOf("policy-v1.0", "policy-v1.1"), store.versionNames().sorted())
         }
     }
 

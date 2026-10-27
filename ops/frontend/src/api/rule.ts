@@ -1,6 +1,6 @@
-// 개발 규칙 관리(OPS-14~18) API. 운영 관리 API 명세서의 "개발 규칙 관리"가 기준입니다.
+// 개발 규칙 관리(OPS-14~19) API. 운영 관리 API 명세서의 "개발 규칙 관리"가 기준입니다.
 // 배포 플랫폼의 get_rules·get_rule(RULE-01·02)이 돌려주는 규칙 묶음을 관리자가 고쳐 발행합니다.
-import { request } from '@/api/client'
+import { request, requestNoContent } from '@/api/client'
 import type { RuleAppType, RuleSeverity } from '@/lib/ruleSource'
 
 export type { RuleAppType, RuleSeverity }
@@ -144,4 +144,11 @@ export async function activateRuleVersion(policySetVersion: string): Promise<Rul
     body: JSON.stringify({ policySetVersion }),
   })
   return body.data
+}
+
+/** OPS-19 현재 버전이 아닌 묶음을 지웁니다(관리자). 현재 버전은 409 ERR-RULE-05입니다. */
+export async function deleteRuleVersion(policySetVersion: string): Promise<void> {
+  await requestNoContent(`${BASE}/versions/${encodeURIComponent(policySetVersion)}`, {
+    method: 'DELETE',
+  })
 }

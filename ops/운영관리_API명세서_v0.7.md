@@ -72,6 +72,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-16 | 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 9.5 | 신규. 저장하지 않음 |
 | OPS-17 | 규칙 묶음 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 9.5 | 신규. 201 |
 | OPS-18 | 현재 버전 바꾸기(되돌리기) | PUT | `/api/v1/admin/rules/current` | 관리자 | 9.5 | 신규 |
+| OPS-19 | 지난 규칙 묶음 지우기 | DELETE | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 9.5 | 신규. 204 |
 
 - **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
 - **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{projectId}`는 숫자만 받습니다.
@@ -466,6 +467,10 @@ id: G-01
 
 `PUT /api/v1/admin/rules/current` · body `{ "policySetVersion": "policy-v1.0" }` → 200 `{ "data": { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0" } }`. 묶음을 끝까지 읽어 검증한 뒤 `current.json`만 바꿉니다. 새 버전을 만들지 않습니다. 없는 버전은 404 `ERR-RULE-02`, Jenkins가 지원하지 않는 검사 버전의 묶음은 400 `ERR-COMMON-01`.
 
+### OPS-19 지난 규칙 묶음 지우기
+
+`DELETE /api/v1/admin/rules/versions/{policySetVersion}` → 204. 현재 버전이 아닌 묶음의 `manifest.json`과 규칙 파일을 지우고 `policies/<버전>/deleted.json`(지운 시각·회원)만 남깁니다. 지운 버전은 OPS-14 목록에서 빠지고, OPS-15·18과 배포 플랫폼 RULE-02(그 버전 지정)에서 찾을 수 없으며(404 `ERR-RULE-02`), 버전 이름은 다시 쓰지 않습니다. 현재 버전은 409 `ERR-RULE-05`, 없는 버전은 404 `ERR-RULE-02`. 묶음 목록을 지운 뒤 그사이 다른 관리자가 이 버전으로 되돌렸으면 목록을 되살리고 409입니다.
+
 ## 내부 API
 
 다른 시스템이 부르는 운영 관리 API입니다. 화면·MCP에서는 부르지 않고, 위의 공통 규칙(인증, `data` 감싸기)을 따르지 않습니다.
@@ -495,9 +500,10 @@ id: G-01
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
 | `ERR-COMMON-06` | 501 | OPS-08, AUDIT-01 호출 | 같음 |
-| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패, 규칙 저장소(S3) 장애(OPS-14~18) | 같음. 배포 플랫폼 RULE-01·02는 같은 장애를 503 `ERR-RULE-03`으로 응답 |
+| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패, 규칙 저장소(S3) 장애(OPS-14~19) | 같음. 배포 플랫폼 RULE-01·02는 같은 장애를 503 `ERR-RULE-03`으로 응답 |
 | `ERR-RULE-02` | 404 | 없는 규칙 묶음 버전(OPS-15~18) | 같음 |
 | `ERR-RULE-04` | 409 | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아님(OPS-17) | 신규(팀 API 명세에 반영함) |
+| `ERR-RULE-05` | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없음(OPS-19) | 신규(팀 API 명세에 반영함) |
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
@@ -565,5 +571,5 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | OPS-09~13, LC-05 | 없음 | 신규 |
 | NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
-| OPS-14~18 | 없음(POLICY-01·02는 체크리스트·차단 등급 등 다른 항목) | 신규, 팀 API 명세 「운영 관리」에 반영함(S15P31A406-263) |
+| OPS-14~19 | 없음(POLICY-01·02는 체크리스트·차단 등급 등 다른 항목) | 신규, 팀 API 명세 「운영 관리」에 반영함(S15P31A406-263) |
 | `ERR-SVC-02` | 400 | 409(반영함, S15P31A406-213) |

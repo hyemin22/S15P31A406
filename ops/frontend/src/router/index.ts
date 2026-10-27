@@ -46,7 +46,7 @@ const router = createRouter({
           component: NotificationView,
           meta: { title: '알림' },
         },
-        // OPS-14~18 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
+        // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
         {
           path: 'rules',
           name: 'rules',

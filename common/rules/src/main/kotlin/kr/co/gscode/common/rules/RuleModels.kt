@@ -51,6 +51,13 @@ data class PolicyPointer(
     val policySetVersion: String,
 )
 
+/** 지운 묶음의 표시(`policies/<버전>/deleted.json`)입니다. 운영 관리에서 지운 회원과 시각을 남깁니다. */
+data class PolicyTombstone(
+    val policySetVersion: String,
+    val deletedAt: Instant,
+    val deletedBy: Long?,
+)
+
 /**
  * 규칙 묶음 하나의 목록(`policies/<버전>/manifest.json`)입니다. 한 번 올리면 바꾸지 않습니다.
  * 운영 관리 이전에 Git에서 올린 묶음에는 [files]와 버전만 있어서, 나머지 필드는 없을 수 있습니다.

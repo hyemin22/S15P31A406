@@ -11,7 +11,7 @@ AI가 MCP 도구 `get_rules`·`get_rule`(API RULE-01·02)로 받는 개발 규�
 | --- | --- |
 | `RuleFileParser` | 규칙 파일([`policies/README.md`](../../development-guardrail/policies/README.md) 형식)을 RULE-02 응답으로 읽습니다. 틀리면 이유를 담은 `RuleFormatException`을 던집니다. |
 | `RuleBundles` | 묶음 검증(경로, 크기, 머리말·절, ID-파일 이름, 중복)과 읽기(`current.json`, `policies/<버전>/manifest.json`, 규칙 원문) |
-| `RuleBundleWriter` | 새 묶음 발행(파일 → 묶음 목록 → `current.json` 순서, 같은 버전은 덮어쓰지 않음)과 현재 버전 바꾸기(되돌리기) |
+| `RuleBundleWriter` | 새 묶음 발행(파일 → 묶음 목록 → `current.json` 순서, 같은 버전은 덮어쓰지 않음), 현재 버전 바꾸기(되돌리기), 지난 묶음 지우기(현재 버전은 거절, `deleted.json`을 남겨 이름을 다시 쓰지 않음) |
 | `RuleChecks` | Jenkins 검사 버전(`CHECK_REF`)별로 자동 검사하는 규칙. `infra/jenkins/ci/verify.sh`의 case와 같아야 하고, 테스트가 확인합니다. |
 | `PolicyManifest` | 묶음 목록. `checkRef`(검사 버전, 없으면 묶음 버전), `checkedRuleIds`, `basedOn`, `publishedAt`, `publishedBy` |
 | `S3RuleStore`, `RuleStorageProperties` | S3·SeaweedFS 저장소(`gscode.rules.*`, 환경 변수 `RULES_*`). 쓰는 앱이 빈으로 등록합니다. |

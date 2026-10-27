@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper
  * - `current.json`: 지금 적용 중인 묶음 버전([PolicyPointer])
  * - `policies/<버전>/manifest.json`: 묶음 목록([PolicyManifest]). 파일을 모두 올린 뒤 마지막에 올립니다.
  * - `policies/<버전>/<common|frontend|backend>/G-xx.md`: 규칙 원문
+ * - `policies/<버전>/deleted.json`: 지운 묶음의 표시([PolicyTombstone]). 묶음 목록과 파일은 없습니다.
  */
 class RuleBundles(
     private val store: RuleStore,
@@ -79,6 +80,9 @@ class RuleBundles(
         val FILE_PATH = Regex("(common|frontend|backend)/G-\\d{2}\\.md")
 
         fun manifestKey(version: String) = "$POLICIES_PREFIX$version/manifest.json"
+
+        /** 지운 묶음의 표시입니다. 이 폴더에는 묶음 목록이 없어 목록에 나오지 않고, 버전 이름은 다시 쓰지 않습니다. */
+        fun tombstoneKey(version: String) = "$POLICIES_PREFIX$version/deleted.json"
 
         fun validVersion(version: String): Boolean = version.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")) && ".." !in version
     }

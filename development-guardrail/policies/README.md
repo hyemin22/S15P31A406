@@ -2,7 +2,7 @@
 
 개발 규칙 G-01~의 **첫 규칙 묶음 원본**입니다. 사용자 프로젝트에는 복사하지 않습니다. AI는 MCP 도구 `get_rules`·`get_rule`(API RULE-01·02)로 규칙을 받고, Jenkins는 같은 묶음 버전으로 판정합니다.
 
-> 규칙의 원본은 운영 관리입니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 관리자가 운영 관리 「개발 규칙」 화면에서 고쳐 새 묶음 버전으로 발행하고, 지난 버전으로 되돌립니다. 이 폴더는 새 환경을 준비할 때 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 첫 묶음을 올릴 때만 씁니다. 발행된 규칙과 이 폴더는 달라질 수 있으며, 이 폴더를 고쳐도 운영 중인 규칙은 바뀌지 않습니다. 운영 관리 편집기도 아래 형식을 그대로 씁니다.
+> 규칙의 원본은 운영 관리입니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 관리자가 운영 관리 「개발 규칙」 화면에서 고쳐 새 묶음 버전으로 발행하고, 지난 버전으로 되돌리거나 지난 버전을 지웁니다. 이 폴더는 새 환경을 준비할 때 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 첫 묶음을 올릴 때만 씁니다. 발행된 규칙과 이 폴더는 달라질 수 있으며, 이 폴더를 고쳐도 운영 중인 규칙은 바뀌지 않습니다. 운영 관리 편집기도 아래 형식을 그대로 씁니다.
 
 ```text
 policies/

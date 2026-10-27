@@ -26,4 +26,5 @@ enum class ErrorCode(
 
     RULE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-02", "요청한 규칙 묶음 버전을 찾을 수 없습니다."),
     RULE_BASE_CHANGED(HttpStatus.CONFLICT, "ERR-RULE-04", "그사이 현재 규칙 묶음이 바뀌었습니다."),
+    RULE_VERSION_IN_USE(HttpStatus.CONFLICT, "ERR-RULE-05", "현재 적용 중인 규칙 묶음은 지울 수 없습니다."),
 }

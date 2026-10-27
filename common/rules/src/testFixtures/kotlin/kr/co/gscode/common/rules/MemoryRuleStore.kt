@@ -37,4 +37,14 @@ class MemoryRuleStore : WritableRuleStore {
         check(!unavailable) { "S3 장애" }
         objects[key] = bytes.toString(Charsets.UTF_8)
     }
+
+    override fun keys(prefix: String): List<String> {
+        check(!unavailable) { "S3 장애" }
+        return objects.keys.filter { it.startsWith(prefix) }
+    }
+
+    override fun delete(key: String) {
+        check(!unavailable) { "S3 장애" }
+        objects.remove(key)
+    }
 }

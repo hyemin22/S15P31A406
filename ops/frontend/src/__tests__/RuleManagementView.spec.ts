@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client'
 import type * as ruleApi from '@/api/rule'
 import {
   activateRuleVersion,
+  deleteRuleVersion,
   getRuleBundle,
   getRuleOverview,
   previewRuleDraft,
@@ -21,6 +22,7 @@ vi.mock('@/api/rule', () => ({
   previewRuleDraft: vi.fn<typeof ruleApi.previewRuleDraft>(),
   publishRuleDraft: vi.fn<typeof ruleApi.publishRuleDraft>(),
   activateRuleVersion: vi.fn<typeof ruleApi.activateRuleVersion>(),
+  deleteRuleVersion: vi.fn<typeof ruleApi.deleteRuleVersion>(),
 }))
 
 function source(id: string, version = 1) {
@@ -100,6 +102,32 @@ const BUNDLE: RuleBundle = {
   ],
 }
 
+/** 지난 묶음: G-01 문장이 다르고(version 같음), G-04가 없고, G-10이 backend에 있습니다. */
+const OLD_BUNDLE: RuleBundle = {
+  policySetVersion: 'policy-v1.0',
+  checkRef: 'policy-v1.0',
+  basedOn: null,
+  publishedAt: null,
+  publishedBy: null,
+  current: false,
+  rules: [
+    {
+      ...BUNDLE.rules[0]!,
+      source: source('G-01').replace('규칙 내용', '옛 규칙 내용'),
+    },
+    {
+      path: 'backend/G-10.md',
+      ruleId: 'G-10',
+      ruleVersion: 1,
+      title: 'G-10 제목',
+      severity: 'BLOCK',
+      appTypes: ['fullstack'],
+      autoChecked: false,
+      source: source('G-10'),
+    },
+  ],
+}
+
 const PREVIEW: RulePreview = {
   policySetVersion: 'policy-v1.2',
   checkRef: 'policy-v1.0',
@@ -174,7 +202,7 @@ describe('RuleManagementView', () => {
     expect(wrapper.text()).toContain('지금 적용 중: policy-v1.1')
     expect(rowOf(wrapper, 'G-01').text()).toContain('AI 안내만')
     expect(rowOf(wrapper, 'G-04').text()).toContain('자동 검사')
-    const rollbacks = wrapper.findAll('button').filter((b) => b.text().includes('되돌리기'))
+    const rollbacks = wrapper.findAll('button').filter((b) => b.text().includes('롤백'))
     expect(rollbacks).toHaveLength(1)
   })
 
@@ -259,7 +287,7 @@ describe('RuleManagementView', () => {
     expect(publish?.attributes('disabled')).toBeDefined()
   })
 
-  it('되돌리기는 확인한 뒤 고른 버전을 현재 버전으로 바꾼다', async () => {
+  it('롤백은 확인한 뒤 고른 버전을 현재 버전으로 바꾼다', async () => {
     vi.mocked(activateRuleVersion).mockResolvedValue({
       policySetVersion: 'policy-v1.0',
       checkRef: 'policy-v1.0',
@@ -268,11 +296,11 @@ describe('RuleManagementView', () => {
 
     await wrapper
       .findAll('button')
-      .find((b) => b.text().includes('이 버전으로 되돌리기'))
+      .find((b) => b.text().includes('이 버전으로 롤백'))
       ?.trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('현재 버전을 policy-v1.0(검사 버전')
-    buttonByText('되돌리기').click()
+    buttonByText('롤백').click()
     await flushPromises()
 
     expect(activateRuleVersion).toHaveBeenCalledWith('policy-v1.0')
@@ -355,5 +383,119 @@ describe('RuleManagementView', () => {
     )
     expect(wrapper.text()).toContain('policies/frontend/G-06.md: G-06가 다른 폴더에도 있습니다.')
     expect(wrapper.text()).toContain('policies/docs/G-20.md: common·frontend·backend')
+  })
+
+  describe('버전 상세', () => {
+    beforeEach(() => {
+      vi.mocked(getRuleBundle).mockImplementation(async (version) =>
+        version === 'policy-v1.0' ? OLD_BUNDLE : BUNDLE,
+      )
+    })
+
+    async function clickDetail(wrapper: Awaited<ReturnType<typeof mountView>>) {
+      const row = wrapper
+        .findAll('tr')
+        .find((tr) => tr.findAll('td')[0]?.text().startsWith('policy-v1.0'))
+      await row
+        ?.findAll('button')
+        .find((b) => b.text() === '상세')
+        ?.trigger('click')
+      await flushPromises()
+    }
+
+    async function openDetail() {
+      const wrapper = await mountView()
+      await clickDetail(wrapper)
+      return wrapper
+    }
+
+    it('규칙 원문과 검사 버전, 현재 버전과 다른 점을 보여 준다', async () => {
+      await openDetail()
+
+      const text = document.body.textContent ?? ''
+      expect(text).toContain('검사 버전 policy-v1.0 · 바탕 Git 원본')
+      expect(text).toContain('현재 버전(policy-v1.1)과 다른 점')
+      expect(text).toContain('G-01 내용 다름(version 1, 현재 1)')
+      expect(text).toContain('G-04 이 버전에 없음')
+      expect(text).toContain('G-10 현재 버전에 없음')
+      expect(text).toContain('옛 규칙 내용')
+    })
+
+    it('상세에서 롤백하면 영향을 알린 뒤 포인터를 바꾼다', async () => {
+      vi.mocked(activateRuleVersion).mockResolvedValue({
+        policySetVersion: 'policy-v1.0',
+        checkRef: 'policy-v1.0',
+      })
+      await openDetail()
+
+      buttonByText('이 버전으로 롤백').click()
+      await flushPromises()
+      expect(document.body.textContent).toContain('AI는 다음 get_rules·get_rule 조회부터')
+      expect(document.body.textContent).toContain(
+        '다음 배포 요청부터 Jenkins는 검사 버전 policy-v1.0로 판정합니다',
+      )
+      buttonByText('롤백').click()
+      await flushPromises()
+
+      expect(activateRuleVersion).toHaveBeenCalledWith('policy-v1.0')
+    })
+
+    it('버전 삭제는 영향을 알린 뒤 지우고, 서버가 거절하면 이유를 보여 준다', async () => {
+      vi.mocked(deleteRuleVersion).mockResolvedValue()
+      const wrapper = await openDetail()
+
+      buttonByText('버전 삭제').click()
+      await flushPromises()
+      expect(document.body.textContent).toContain('get_rule을 부르면 찾을 수 없습니다')
+      buttonByText('삭제').click()
+      await flushPromises()
+
+      expect(deleteRuleVersion).toHaveBeenCalledWith('policy-v1.0')
+      expect(wrapper.text()).toContain('policy-v1.0을 지웠습니다.')
+
+      vi.mocked(deleteRuleVersion).mockRejectedValue(
+        new ApiError(409, 'ERR-RULE-05', '현재 적용 중인 규칙 묶음은 지울 수 없습니다.'),
+      )
+      await clickDetail(wrapper)
+      buttonByText('버전 삭제').click()
+      await flushPromises()
+      buttonByText('삭제').click()
+      await flushPromises()
+      expect(wrapper.text()).toContain('현재 적용 중인 규칙 묶음은 지울 수 없습니다.')
+    })
+
+    it('이 버전으로 초안을 만들면 바탕은 현재 버전으로 두고 내용이 다른 규칙은 version을 올린다', async () => {
+      const wrapper = await openDetail()
+
+      buttonByText('이 버전으로 초안 만들기').click()
+      await flushPromises()
+
+      const stored = JSON.parse(localStorage.getItem('gscode-ops:rule-draft') ?? 'null')
+      expect(stored.baseVersion).toBe('policy-v1.1')
+      expect(stored.files.map((file: { path: string }) => file.path)).toEqual([
+        'common/G-01.md',
+        'backend/G-10.md',
+      ])
+      expect(stored.files[0].source).toContain('version: 2')
+      expect(stored.files[0].source).toContain('옛 규칙 내용')
+      expect(wrapper.text()).toContain('바탕은 지금 버전 policy-v1.1입니다')
+      expect(wrapper.text()).toContain('G-01 → version 2')
+      expect(rowOf(wrapper, 'G-04').text()).toContain('삭제 예정')
+      expect(rowOf(wrapper, 'G-10').text()).toContain('새 규칙')
+    })
+
+    it('고친 초안이 있으면 덮어쓸지 묻는다', async () => {
+      const wrapper = await mountView()
+      await rowOf(wrapper, 'G-04').find('button[aria-label="G-04 삭제"]').trigger('click')
+      await clickDetail(wrapper)
+
+      buttonByText('이 버전으로 초안 만들기').click()
+      await flushPromises()
+      expect(document.body.textContent).toContain('고친 내용은 사라집니다')
+      buttonByText('덮어쓰기').click()
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('policy-v1.0의 규칙으로 초안을 만들었습니다')
+    })
   })
 })

@@ -3,6 +3,7 @@ package kr.co.gscode.common.rules
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
+import java.time.Instant
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -70,6 +71,48 @@ class RuleBundlesTest {
         writer.activate("policy-v1.0")
         assertEquals("policy-v1.0", bundles.currentVersion())
         assertFailsWith<NoSuchElementException> { writer.activate("policy-v9.9") }
+    }
+
+    @Test
+    fun `지난 묶음을 지우면 삭제 표시만 남기고 현재 버전은 지우지 않는다`() {
+        writer.publish(TestRuleFiles.git(), PolicyManifest("policy-v1.0", emptyList(), checkRef = "policy-v1.0"))
+        writer.publish(TestRuleFiles.git(), PolicyManifest("policy-v1.1", emptyList(), checkRef = "policy-v1.0"))
+        val deletedAt = Instant.parse("2026-10-27T03:00:00Z")
+
+        assertFailsWith<RuleVersionInUseException> { writer.delete("policy-v1.1", 1L, deletedAt) }
+        writer.delete("policy-v1.0", 1L, deletedAt)
+
+        assertEquals(listOf(RuleBundles.tombstoneKey("policy-v1.0")), store.keys("policies/policy-v1.0/"))
+        assertNull(bundles.load("policy-v1.0"))
+        assertEquals(listOf("policy-v1.0", "policy-v1.1"), store.versionNames())
+        val tombstone = store.objects.getValue(RuleBundles.tombstoneKey("policy-v1.0"))
+        assertEquals(1L, mapper.readValue(tombstone, PolicyTombstone::class.java).deletedBy)
+        assertFailsWith<NoSuchElementException> { writer.delete("policy-v1.0", 1L, deletedAt) }
+        assertFailsWith<NoSuchElementException> { writer.activate("policy-v1.0") }
+        assertEquals(10, store.keys("policies/policy-v1.1/").size - 1)
+    }
+
+    @Test
+    fun `지우는 사이 현재 버전이 되면 묶음 목록을 되살리고 거절한다`() {
+        writer.publish(TestRuleFiles.git(), PolicyManifest("policy-v1.0", emptyList(), checkRef = "policy-v1.0"))
+        writer.publish(TestRuleFiles.git(), PolicyManifest("policy-v1.1", emptyList(), checkRef = "policy-v1.0"))
+        // 다른 관리자가 묶음 목록을 읽은 직후 되돌리기로 이 버전을 현재 버전으로 바꾼 경우
+        val racing =
+            object : WritableRuleStore by store {
+                override fun delete(key: String) {
+                    store.delete(key)
+                    if (key == RuleBundles.manifestKey("policy-v1.0")) {
+                        store.put(RuleBundles.CURRENT_KEY, mapper.writeValueAsBytes(PolicyPointer("policy-v1.0")))
+                    }
+                }
+            }
+
+        assertFailsWith<RuleVersionInUseException> {
+            RuleBundleWriter(racing, mapper).delete("policy-v1.0", 1L, Instant.parse("2026-10-27T03:00:00Z"))
+        }
+
+        assertEquals(10, checkNotNull(bundles.load("policy-v1.0")).rules.size)
+        assertNull(store.read(RuleBundles.tombstoneKey("policy-v1.0")))
     }
 
     @Test

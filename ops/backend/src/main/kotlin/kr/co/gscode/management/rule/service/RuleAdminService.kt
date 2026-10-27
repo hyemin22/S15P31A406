@@ -10,6 +10,7 @@ import kr.co.gscode.common.rules.RuleFileParser
 import kr.co.gscode.common.rules.RuleFormatException
 import kr.co.gscode.common.rules.RuleObjectExistsException
 import kr.co.gscode.common.rules.RuleResponse
+import kr.co.gscode.common.rules.RuleVersionInUseException
 import kr.co.gscode.common.rules.RulesResponse
 import kr.co.gscode.common.rules.WritableRuleStore
 import kr.co.gscode.management.global.exception.BusinessException
@@ -37,8 +38,9 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 
 /**
- * 개발 규칙 관리(OPS-14~18, 기능 명세서 9.5)입니다. 배포 플랫폼의 get_rules·get_rule(RULE-01·02)이 돌려주는 규칙 묶음의 원본을 관리합니다.
+ * 개발 규칙 관리(OPS-14~19, 기능 명세서 9.5)입니다. 배포 플랫폼의 get_rules·get_rule(RULE-01·02)이 돌려주는 규칙 묶음의 원본을 관리합니다.
  * 묶음은 S3의 불변 버전이고, 발행은 새 버전을 올린 뒤 현재 버전 포인터(current.json)를 바꾸며, 되돌리기는 포인터만 지난 버전으로 바꿉니다.
+ * 현재 버전이 아닌 묶음은 지울 수 있고, 지운 버전 이름은 다시 쓰지 않습니다.
  * 초안은 브라우저에 두고 서버는 초안을 저장하지 않습니다. 모든 API는 관리자만 부를 수 있습니다.
  */
 @Service
@@ -190,6 +192,25 @@ class RuleAdminService(
             val checkRef = checkNotNull(bundles.manifest(version)).effectiveCheckRef()
             log.info("개발 규칙 현재 버전을 바꿨습니다. version={} checkRef={} memberId={}", version, checkRef, admin.id)
             RuleCurrentResponse(version, checkRef)
+        }
+    }
+
+    /**
+     * OPS-19 지난 묶음 지우기. 현재 버전은 409 ERR-RULE-05, 없는 버전은 404 ERR-RULE-02입니다.
+     * 지운 버전은 목록·되돌리기·get_rule(그 버전 지정)에서 찾을 수 없게 됩니다.
+     */
+    fun delete(version: String) {
+        val admin = currentMemberService.requireRole(MemberRole.ADMIN)
+        if (!RuleBundles.validVersion(version)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
+        storageCall {
+            try {
+                writer.delete(version, admin.id, Instant.now(clock))
+            } catch (_: NoSuchElementException) {
+                throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
+            } catch (_: RuleVersionInUseException) {
+                throw BusinessException(ErrorCode.RULE_VERSION_IN_USE)
+            }
+            log.info("개발 규칙 묶음을 지웠습니다. version={} memberId={}", version, admin.id)
         }
     }
 

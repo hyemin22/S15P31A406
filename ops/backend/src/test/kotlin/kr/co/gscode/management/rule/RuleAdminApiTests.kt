@@ -16,6 +16,7 @@ import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
@@ -23,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** 개발 규칙 관리(OPS-14~18, 기능 명세서 9.5)를 메모리 규칙 저장소와 실제 PostgreSQL(회원)로 검증합니다. */
+/** 개발 규칙 관리(OPS-14~19, 기능 명세서 9.5)를 메모리 규칙 저장소와 실제 PostgreSQL(회원)로 검증합니다. */
 class RuleAdminApiTests : OpsIntegrationTest() {
     @Autowired
     lateinit var mockMvc: MockMvc
@@ -196,6 +197,39 @@ class RuleAdminApiTests : OpsIntegrationTest() {
     }
 
     @Test
+    fun `지난 묶음은 지우고 현재 버전은 409로 거절하며 지운 버전 이름은 다시 쓰지 않는다`() {
+        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true)).andExpect { status { isCreated() } }
+
+        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.1") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-RULE-05") }
+        }
+        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            status { isNoContent() }
+        }
+        assertEquals(listOf(RuleBundles.tombstoneKey("policy-v1.0")), store.keys("policies/policy-v1.0/"))
+        assertEquals("policy-v1.1", currentPointer())
+
+        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            jsonPath("$.data.versions.length()") { value(1) }
+            jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.1") }
+        }
+        mockMvc.get("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            status { isNotFound() }
+        }
+        mockMvc
+            .put("/api/v1/admin/rules/current") {
+                header(HttpHeaders.AUTHORIZATION, bearer(adminId))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"policySetVersion":"policy-v1.0"}"""
+            }.andExpect { status { isNotFound() } }
+        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("ERR-RULE-02") }
+        }
+    }
+
+    @Test
     fun `관리자가 아니면 모든 규칙 관리 API가 403이고 저장소 장애는 502다`() {
         val reviewer = bearer(reviewerId, PlatformRole.REVIEWER)
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, reviewer) }.andExpect {
@@ -214,6 +248,10 @@ class RuleAdminApiTests : OpsIntegrationTest() {
                 contentType = MediaType.APPLICATION_JSON
                 content = """{"policySetVersion":"policy-v1.0"}"""
             }.andExpect { status { isForbidden() } }
+        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, reviewer) }.andExpect {
+            status { isForbidden() }
+        }
+        assertTrue(store.objects.containsKey(RuleBundles.manifestKey("policy-v1.0")))
         mockMvc.get("/api/v1/admin/rules").andExpect { status { isUnauthorized() } }
         assertEquals("policy-v1.0", currentPointer())
 

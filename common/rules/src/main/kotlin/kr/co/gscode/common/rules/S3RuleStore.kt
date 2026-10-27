@@ -9,6 +9,7 @@ import software.amazon.awssdk.core.checksums.ResponseChecksumValidation
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
@@ -21,7 +22,7 @@ interface RuleStore {
     fun read(key: String): String?
 }
 
-/** 새 규칙 묶음을 올리고 현재 버전을 바꾸는 쪽(운영 관리, 첫 묶음 업로드 도구)이 씁니다. 지우는 기능은 없습니다. */
+/** 새 규칙 묶음을 올리고 현재 버전을 바꾸고 지난 묶음을 지우는 쪽(운영 관리, 첫 묶음 업로드 도구)이 씁니다. */
 interface WritableRuleStore : RuleStore {
     /** `policies/` 아래 버전 폴더 이름입니다. 묶음 목록이 없는(올리다 멈춘) 폴더도 들어 있습니다. */
     fun versionNames(): List<String>
@@ -32,11 +33,17 @@ interface WritableRuleStore : RuleStore {
         bytes: ByteArray,
     )
 
-    /** 객체를 만들거나 덮어씁니다. 현재 버전 포인터(current.json)에만 씁니다. */
+    /** 객체를 만들거나 덮어씁니다. 현재 버전 포인터(current.json)와 묶음 삭제 표시에만 씁니다. */
     fun put(
         key: String,
         bytes: ByteArray,
     )
+
+    /** [prefix]로 시작하는 객체 키입니다. 지울 묶음의 파일을 찾을 때 씁니다. */
+    fun keys(prefix: String): List<String>
+
+    /** 객체를 지웁니다. 없으면 아무 일도 하지 않습니다. */
+    fun delete(key: String)
 }
 
 class RuleObjectExistsException(
@@ -105,6 +112,25 @@ class S3RuleStore(
         key: String,
         bytes: ByteArray,
     ) = putObject(key, bytes) { it }
+
+    override fun keys(prefix: String): List<String> {
+        requireBucket()
+        return client
+            .listObjectsV2Paginator { it.bucket(properties.bucket).prefix(prefix) }
+            .contents()
+            .map { it.key() }
+    }
+
+    override fun delete(key: String) {
+        requireBucket()
+        client.deleteObject(
+            DeleteObjectRequest
+                .builder()
+                .bucket(properties.bucket)
+                .key(key)
+                .build(),
+        )
+    }
 
     private fun putObject(
         key: String,
