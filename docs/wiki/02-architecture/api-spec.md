@@ -85,7 +85,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03, OPS-06 |
 | 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01 |
 | 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, RAG-03 |
-| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02 |
+| 204 No Content | 삭제, 웹훅 수신 | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03 |
 
 - **단건 응답**: `data`에 객체를 담습니다.
 
@@ -188,11 +188,23 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 - **PROJ-01**은 앱 스토어(STORE-01)의 목록입니다. `keyword`는 이름·도메인·설명에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `category`는 하나, `status`는 쉼표로 여러 개를 받습니다. `status`를 주지 않으면 폐기되지 않은 앱 전부를 보고, 폐기(`DISPOSED`)된 앱은 어떤 경우에도 보여 주지 않습니다. 앱 스토어 화면은 `status=OPERATING`으로 부릅니다.
 - `sort`는 `NAME`(기본, 이름순)과 `LATEST`(최근에 만든 순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
-- PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt", "lastPublishedAt" }`입니다. `lastPublishedAt`은 운영에 공개된 가장 최근 버전의 날짜로, 그 앱의 승인(`APPROVED`)된 공개 요청 가운데 가장 늦은 심사 결정 일시(`closedAt`)입니다. 승인된 적이 없으면 `null`이고, 앱 스토어 「상세」 창이 마지막 공개 일자로 보여 줍니다(S15P31A406-277). PROJ-07 항목도 같습니다.
+- PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt", "lastPublishedAt", "thumbnailUrl" }`입니다. `thumbnailUrl`은 썸네일 이미지 주소(PROJ-12, 없으면 `null`, S15P31A406-261)입니다. `lastPublishedAt`은 운영에 공개된 가장 최근 버전의 날짜로, 그 앱의 승인(`APPROVED`)된 공개 요청 가운데 가장 늦은 심사 결정 일시(`closedAt`)입니다. 승인된 적이 없으면 `null`이고, 앱 스토어 「상세」 창이 마지막 공개 일자로 보여 줍니다(S15P31A406-277). PROJ-07 항목도 같습니다.
 - **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
 - PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`)입니다.
 - `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
 - 최근 개발 배포 결과는 DB에 없고 Jenkins에서 읽어야 해서 PROJ-08에 넣지 않았습니다. 배포 결과는 DEP-06에서 봅니다.
+
+#### 앱 썸네일 구현 계약 (S15P31A406-261)
+
+요구사항에 없던 기능으로, 사용자가 요청해 더했습니다. 앱 스토어 카드 위쪽·「상세」 창과 앱 상세의 「화면 미리보기」에 보여 줍니다.
+
+- **저장**: 이미지는 가이드 버킷(운영 `<이름>-guides-<계정 ID>`, 로컬 SeaweedFS 규칙 버킷, 설정은 `gscode.rules`와 같음)의 `thumbnails/<프로젝트 ID>/` 아래에 두고, 키를 `app.thumbnail_key`에 기록합니다([DB 변경 0003](db-changes/0003-2026-10-27-app-thumbnail.md)). 직접 올린 이미지는 `manual-<UUID>.<png|jpg|webp>`, 확인용 배포 뒤 자동 촬영한 이미지는 `auto-<UUID>.jpg`입니다. 버킷은 비공개이고, 정적 앱 버킷(Jenkins 전용, VPC 엔드포인트 익명 읽기)은 쓰지 않습니다.
+- **목록·상세의 주소**: PROJ-01·02(PROJ-07 항목 포함)에 `thumbnailUrl`(`/api/v1/projects/{projectId}/thumbnail?v=<파일 이름>`, 없으면 `null`)을 더했습니다. 이미지를 바꾸면 `v`가 바뀝니다. 프리사인 URL은 주소만 있으면 누구나 볼 수 있어 쓰지 않고, 배포 포털은 Bearer 토큰으로 받아 `blob:` 주소로 그립니다.
+- **PROJ-12 보기 권한**: 운영 중(`OPERATING`)인 앱은 로그인한 사용자 모두, 그 밖의 앱은 담당 현업자·승인자·관리자만 봅니다(확인용 주소를 열 수 있는 사람과 같음). 다른 사람은 ERR-COMMON-03(403)이고 화면은 기본 그림을 보여 줍니다. `v`가 지금 버전이면 `Cache-Control: max-age=31536000, private, immutable`, 아니면 `no-cache, private`입니다. 올린 파일이라 `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`를 붙입니다.
+- **PROJ-13 검사**: 형식은 브라우저가 보낸 Content-Type이 아니라 파일 앞부분(PNG·JPEG·WebP 시그니처)으로 정합니다. SVG·GIF는 받지 않습니다. 한도는 2MB(`spring.servlet.multipart.max-file-size`와 같음)이고, 넘으면 ERR-PROJ-10(413)입니다. 본문이 8MB(`server.tomcat.max-swallow-size`)를 넘으면 응답 없이 연결을 끊습니다. 포털은 보내기 전에 형식·크기를 먼저 확인합니다. 앱 행을 잠가 같은 앱에 동시에 올려도 하나씩 반영합니다.
+- **지우는 시점**: 새 이미지는 키를 기록하기 전에 올리고, 이전 이미지는 커밋한 뒤 지웁니다(실패하면 로그만 남김). 저장소에 올리지 못하면 ERR-COMMON-07(502)이고 이전 썸네일은 그대로입니다. 프로젝트 삭제(PROJ-09)·이관(PROJ-10)으로 앱을 폐기하면 썸네일도 지웁니다(이관한 새 앱으로 옮기지 않음). 가이드 버킷은 버전 관리를 켜 두어 지운 이미지는 이전 버전으로 30일 남습니다.
+- **자동 촬영(2단계)**: 확인용 배포가 Argo CD에 반영되면 배포 플랫폼이 Jenkins 촬영 Job을 실행하고, 결과를 HOOK-03으로 받아 `auto-<UUID>.jpg`로 등록합니다. 직접 올린 썸네일이 있으면 촬영하지 않고 덮어쓰지도 않습니다. 직접 올린 썸네일을 지우면(PROJ-14) 다음 확인용 배포부터 다시 자동 촬영합니다. 촬영 토큰·인증 서버 예외·Playwright 컨테이너는 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md)을 따릅니다.
+- **MCP**: 이미지 파일을 주고받는 포털 전용 API라 PROJ-12~14는 `@McpExcluded`입니다. AI 도구는 PROJ-01·02의 `thumbnailUrl`로 썸네일이 있는지만 봅니다.
 
 #### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
 
@@ -216,6 +228,9 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-09 | 프로젝트 삭제 | DELETE | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 |  | 개발·운영 pod와 주소(배포 정의 저장소의 앱 디렉터리), 정적 앱 파일(정적 앱 버킷의 `<도메인>-<프로젝트 ID>/`), GitLab 저장소를 지우고 앱을 폐기(`DISPOSED`)한다(204, [ADR 0017](adr/0017-platform-deletes-static-files-with-aws-sdk.md)). 폐기한 앱은 목록·상세·배포 요청·웹훅에서 없는 앱(ERR-PROJ-01)으로 보고, 이름·도메인은 다시 쓸 수 있다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07(409). 자원을 지우다 실패하면 ERR-COMMON-07(502)이고 앱은 그대로이므로 다시 요청하면 남은 것부터 지운다. 저장소를 남기려면 이관(PROJ-10)한다. Namespace·이미지·앱 데이터는 지우지 않는다(폐기 자원 정리 S15P31A406-123). 실행 자원 제거(저장소 제외)는 ops 보관 절차가 요청할 `DELETE /internal/projects/{projectId}/resources`와 같은 서비스(`AppResourceService`)이며, 내부 API는 호출자 인증이 정해진 뒤 연다. |
 | PROJ-10 | 프로젝트 이관 | POST | `/api/v1/projects/{projectId}/transfer` | 소유자, 관리자 | 선택 |  | GitLab 저장소만 그대로 두고 새 프로젝트로 옮긴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). body는 PROJ-04와 같고 `dataSourceIds`는 받지 않는다(`name`, `domain`, `type`, `category`, `description`, `templateId`). 템플릿은 새 프로젝트의 배포 방식이다. 이전 프로젝트를 폐기해 이름·도메인을 비운 뒤 겹치는지 확인하므로 이전 이름·도메인을 그대로 쓸 수 있다. 담당 현업자는 그대로이고, 저장소 경로는 바꾸지 않고 이름만 새 도메인으로 바꾼다. 이전 프로젝트의 개발·운영 pod와 정적 앱 파일을 지운다. 201과 `Location`, 새 프로젝트의 PROJ-02 본문으로 응답한다. 승인 대기 중인 공개 요청이 있으면 ERR-PROJ-07, 저장소가 없으면 ERR-REPO-03, 중간에 실패하면 ERR-COMMON-07이고 DB는 되돌린다. |
 | PROJ-11 | 전체 앱 목록(관리자) | GET | `/api/v1/admin/projects?keyword={}&stage={}&category={}&sort={}&page={}&size={}` | 관리자 | 선택 | | 담당 현업자와 상관없이 폐기되지 않은 앱을 진행 단계·분류로 거르고 이름·도메인·담당 현업자 이름으로 찾는다. 최근 변경순(기본)·이름순. 배포 포털 앱 관리(ADM-05)의 목록이다. |
+| PROJ-12 | 앱 썸네일 조회 | GET | `/api/v1/projects/{projectId}/thumbnail?v={}` | 로그인(운영 중이 아닌 앱은 소유자·승인자·관리자) | 선택 | | 썸네일 이미지 파일 자체(`image/png`·`image/jpeg`·`image/webp`)로 응답한다(위 「앱 썸네일 구현 계약」). 썸네일이 없으면 ERR-PROJ-08(404). |
+| PROJ-13 | 앱 썸네일 올리기 | PUT | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | `multipart/form-data`의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꾸고 `{ "data": { "thumbnailUrl" } }`로 응답한다. 형식이 다르면 ERR-PROJ-09(400), 크면 ERR-PROJ-10(413), `file`이 없으면 ERR-COMMON-01. |
+| PROJ-14 | 앱 썸네일 지우기 | DELETE | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | 썸네일을 지운다(204). 없어도 204다. 화면은 기본 그림을 보여 준다. |
 
 ### 데이터 소스
 
@@ -429,6 +444,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 커밋에 실패하면 ERR-COMMON-07(502)로 응답해 Jenkins가 다시 보내게 한다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
+| HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나, 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md). |
 
 ### 배포 승인
 
@@ -550,6 +566,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-PROJ-05 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | dataSourceIds 중 없는 데이터 소스가 있습니다. |
 | ERR-PROJ-06 | 409 | 프로젝트는 1인당 최대 5개까지 등록할 수 있습니다. | 폐기되지 않은 내 프로젝트가 이미 5개입니다. |
 | ERR-PROJ-07 | 409 | 승인 대기 중인 공개 요청이 있어 삭제하거나 이관할 수 없습니다. 요청을 먼저 취소해 주세요. | 승인과 삭제·이관이 엇갈리지 않도록 공개 요청(DEP-05)을 먼저 취소합니다. |
+| ERR-PROJ-08 | 404 | 등록된 썸네일이 없습니다. | PROJ-12에서 앱에 썸네일이 없거나 이미지 파일이 없습니다. |
+| ERR-PROJ-09 | 400 | 썸네일은 PNG, JPG, WebP 이미지만 올릴 수 있습니다. | PROJ-13에서 파일 앞부분이 PNG·JPEG·WebP가 아닙니다. |
+| ERR-PROJ-10 | 413 | 썸네일은 2MB 이하여야 합니다. | PROJ-13에서 파일이 2MB를 넘습니다. |
 | ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
 | ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |

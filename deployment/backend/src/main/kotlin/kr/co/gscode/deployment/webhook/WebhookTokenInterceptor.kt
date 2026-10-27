@@ -47,6 +47,9 @@ class WebhookConfiguration(
     private val jenkins: JenkinsProperties,
 ) : WebMvcConfigurer {
     override fun addInterceptors(registry: InterceptorRegistry) {
-        registry.addInterceptor(WebhookTokenInterceptor(jenkins.webhookToken)).addPathPatterns("/api/v1/webhooks/jenkins")
+        registry
+            .addInterceptor(
+                WebhookTokenInterceptor(jenkins.webhookToken),
+            ).addPathPatterns("/api/v1/webhooks/jenkins", "/api/v1/webhooks/thumbnails")
     }
 }

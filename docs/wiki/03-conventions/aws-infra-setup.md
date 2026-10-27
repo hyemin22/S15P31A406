@@ -413,6 +413,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
 | `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
 | `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
+| `service-tokens/thumbnail-capture-key` | `THUMBNAIL_CAPTURE_KEY` | 배포 플랫폼(촬영 토큰 서명), 인증 서버(앱 주소에서 검증) | `secrets.deployment.thumbnailCaptureKey`, `secrets.auth.thumbnailCaptureKey` | 썸네일 자동 촬영 토큰의 HS256 비밀키(32바이트 이상, [ADR 0029](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md)). **아직 등록하지 않음**(차트 기본 꺼짐) |
 | `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
 | `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |
 | `ops/prometheus-password` | `PROMETHEUS_PASSWORD` | 운영 관리 | `secrets.ops.prometheusPassword` | Ansible vault의 `vault_monitoring_query_password` |
@@ -443,6 +444,14 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
    ```
 
    `service-tokens/prometheus`·`service-tokens/metrics-targets`도 같은 방법으로 등록합니다.
+
+   썸네일 촬영 비밀키는 JWT가 아니라 난수 비밀키입니다. 저장소 밖에서 만들어 같은 방법으로 등록한 뒤, 차트의 `secrets.auth.thumbnailCaptureKey`·`secrets.deployment.thumbnailCaptureKey`를 함께 켭니다. 바꿀 때는 `--overwrite`로 덮어쓰고 인증 서버·배포 플랫폼 pod를 다시 시작합니다([ADR 0029 보안 분석](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md#보안-분석)).
+
+   ```sh
+   openssl rand -base64 48 | tr -d '\n' > /secure/gscode/thumbnail-capture.key
+   MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode --type SecureString \
+     --name /gscode/prod/service-tokens/thumbnail-capture-key --value file:///secure/gscode/thumbnail-capture.key --query Version --output text
+   ```
 
    내부 호출 토큰은 `put-parameter` 대신 등록 도구로 넣습니다. 서명·발급자·용도 클레임·유효기간과 AWS 계정을 먼저 확인한 뒤 `service-tokens/ops-deployment-internal`을 만듭니다. 바꿀 때만 `--replace`를 붙입니다([인증 서버 README](../../../auth/README.md#ops-내부-호출-secret-생성)).
 

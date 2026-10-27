@@ -26,10 +26,12 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
 {{- $table := dict
   "auth" (list
     (list "healthCheckToken" "AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN" "service-tokens/health-check")
-    (list "prometheusToken" "AUTH_APP_ACCESS_PROMETHEUS_TOKEN" "service-tokens/prometheus"))
+    (list "prometheusToken" "AUTH_APP_ACCESS_PROMETHEUS_TOKEN" "service-tokens/prometheus")
+    (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
   "deployment" (list
     (list "teamsWebhookUrl" "TEAMS_WEBHOOK_URL" "ops/teams-webhook-url")
-    (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url"))
+    (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url")
+    (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
   "ops" (list
     (list "healthCheckToken" "HEALTH_CHECK_TOKEN" "service-tokens/health-check")
     (list "metricsTargetsToken" "METRICS_TARGETS_TOKEN" "service-tokens/metrics-targets")

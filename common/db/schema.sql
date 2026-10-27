@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS "app" (
   "expires_at" timestamptz,
   "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "thumbnail_key" varchar(255),
   PRIMARY KEY ("app_id")
 );
 COMMENT ON TABLE "app" IS '앱(프로젝트)';
@@ -75,6 +76,7 @@ COMMENT ON COLUMN "app"."last_accessed_at" IS '마지막 접속일시';
 COMMENT ON COLUMN "app"."expires_at" IS '사용 기간 만료일(연장 시 갱신)';
 COMMENT ON COLUMN "app"."created_at" IS '생성일시';
 COMMENT ON COLUMN "app"."updated_at" IS '수정일시';
+COMMENT ON COLUMN "app"."thumbnail_key" IS '썸네일 이미지 객체 키(thumbnails/<앱 ID>/manual-<UUID>.<확장자> 또는 auto-<UUID>.jpg). 없으면 NULL';
 CREATE INDEX IF NOT EXISTS "ix_app_owner_id" ON "app" ("owner_id");
 CREATE INDEX IF NOT EXISTS "ix_app_template_id" ON "app" ("template_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "uk_app_domain" ON "app" ("domain") WHERE STATUS <> 'DISPOSED';

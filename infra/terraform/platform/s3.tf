@@ -1,6 +1,6 @@
 # 용도별 S3 버킷 두 개를 만듭니다.
 # - ops   : 운영 관리. 배포 로그(logs/), 중지 전 앱 DB 백업(backups/), 소스 아카이브(source/), 빌드 산출물(builds/)
-# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙 묶음(current.json, policies/)
+# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙 묶음(current.json, policies/), 앱 썸네일(thumbnails/)
 # 모든 버킷은 버전 관리, 서버 측 암호화, 퍼블릭 차단을 켭니다.
 
 locals {
@@ -92,7 +92,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
 # 파드 접근 권한 (Pod Identity)
 # 버킷마다 IAM 역할을 하나씩 두고, s3_bucket_access에 적은 서비스 계정에 연결합니다.
 # 목록 조회, 업로드, 다운로드만 허용하고 삭제 권한은 주지 않습니다.
-# 예외로 배포 플랫폼 역할(guides)에는 정적 앱 버킷의 삭제 권한을 더합니다(static.tf, ADR 0017).
+# 예외로 배포 플랫폼 역할(guides)에는 정적 앱 버킷의 삭제 권한(static.tf, ADR 0017)과 가이드 버킷 thumbnails/ 삭제 권한을 더합니다.
 # 오래된 파일은 수명 주기 정책이 정리합니다.
 # ---------------------------------------------------------------------------
 
@@ -162,6 +162,23 @@ data "aws_iam_policy_document" "ops_rules_management" {
     actions   = ["s3:DeleteObject"]
     resources = ["${aws_s3_bucket.this["guides"].arn}/policies/*"]
   }
+}
+
+# 배포 플랫폼(gscode-platform)이 앱 썸네일(S15P31A406-261)을 가이드 버킷의 thumbnails/ 아래에 둡니다. 올리기·읽기는 위 공통 권한으로 되고,
+# 썸네일을 바꾸거나 지울 때와 프로젝트를 삭제할 때 이전 이미지를 지우는 권한만 thumbnails/ 아래로 더합니다.
+# 버킷 버전 관리 때문에 지운 이미지는 이전 버전으로 30일 남았다가 수명 주기 정책이 지웁니다.
+data "aws_iam_policy_document" "platform_thumbnails" {
+  statement {
+    sid       = "DeleteThumbnails"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.this["guides"].arn}/thumbnails/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "platform_thumbnails" {
+  name   = "thumbnails"
+  role   = module.s3_pod_identity["guides"].iam_role_name
+  policy = data.aws_iam_policy_document.platform_thumbnails.json
 }
 
 resource "aws_iam_role_policy" "ops_rules_management" {
