@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ChevronDownIcon, HistoryIcon, LayoutDashboardIcon, StarIcon } from '@lucide/vue'
+import { HistoryIcon, LayoutDashboardIcon, StarIcon } from '@lucide/vue'
 import { getSession } from '@/auth/runtime'
 import { appViewRoute, type AppEnvironment } from '@/lib/appFrame'
 import { SIDEBAR_FAVORITE_LIMIT, useFavorites } from '@/lib/favorites'
@@ -18,7 +18,7 @@ import {
 import FavoriteAppsDialog from './FavoriteAppsDialog.vue'
 
 // 사이드바 맨 끝의 「즐겨찾기」(서버, 조회수 순 5개 + 전체 보기 창)와 「최근 방문」(이 브라우저, 최근 5개).
-// md 이상은 사이드바에 펼쳐 보이고, md 미만(주 메뉴가 가로 한 줄)은 메뉴 항목 두 개만 두고 누르면 서브 메뉴로 엽니다.
+// md 이상은 사이드바에 펼쳐 보이고, md 미만(주 메뉴가 가로 한 줄)은 아이콘 메뉴 항목 두 개만 두고 누르면 서브 메뉴로 엽니다.
 const route = useRoute()
 const session = getSession()
 const { favorites, totalCount, loading, failed, refreshFavorites, setFavoriteOwner } =
@@ -77,8 +77,9 @@ const linkClass = (active: boolean) =>
       ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
       : 'text-sidebar-foreground',
   )
+// md 미만 가로 메뉴에만 보이며, 주 메뉴 항목처럼 아이콘만 보입니다(글자는 sr-only, 이름은 title 툴팁).
 const menuTriggerClass =
-  'flex h-11 flex-none items-center gap-2 rounded-lg px-3 font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted data-[state=open]:bg-muted md:hidden'
+  'flex h-11 w-11 flex-none items-center justify-center rounded-lg text-sidebar-foreground hover:bg-muted data-[state=open]:bg-muted md:hidden'
 </script>
 
 <template>
@@ -157,9 +158,9 @@ const menuTriggerClass =
 
   <!-- md 미만: 가로 메뉴 끝에 두 메뉴만 두고, 누르면 목록을 서브 메뉴로 엽니다. -->
   <DropdownMenu>
-    <DropdownMenuTrigger :class="menuTriggerClass">
-      <StarIcon class="size-5 text-muted-foreground" aria-hidden="true" />즐겨찾기
-      <ChevronDownIcon class="size-4 text-muted-foreground" aria-hidden="true" />
+    <DropdownMenuTrigger title="즐겨찾기" :class="menuTriggerClass">
+      <StarIcon class="size-5 text-muted-foreground" aria-hidden="true" />
+      <span class="sr-only">즐겨찾기</span>
     </DropdownMenuTrigger>
     <DropdownMenuContent class="w-64 max-w-[calc(100vw-1rem)]" aria-label="즐겨찾기">
       <DropdownMenuItem
@@ -196,9 +197,9 @@ const menuTriggerClass =
   </DropdownMenu>
 
   <DropdownMenu>
-    <DropdownMenuTrigger :class="menuTriggerClass">
-      <HistoryIcon class="size-5 text-muted-foreground" aria-hidden="true" />최근 방문
-      <ChevronDownIcon class="size-4 text-muted-foreground" aria-hidden="true" />
+    <DropdownMenuTrigger title="최근 방문" :class="menuTriggerClass">
+      <HistoryIcon class="size-5 text-muted-foreground" aria-hidden="true" />
+      <span class="sr-only">최근 방문</span>
     </DropdownMenuTrigger>
     <DropdownMenuContent class="w-64 max-w-[calc(100vw-1rem)]" aria-label="최근 방문">
       <DropdownMenuItem

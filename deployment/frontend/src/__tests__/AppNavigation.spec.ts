@@ -164,7 +164,7 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     )
   })
 
-  it('좁은 화면에서는 즐겨찾기 · 최근 방문을 메뉴 항목 두 개로 두고 서브 메뉴로 연다', async () => {
+  it('좁은 화면에서는 즐겨찾기 · 최근 방문을 아이콘 메뉴 항목 두 개로 두고 서브 메뉴로 연다', async () => {
     useRecentApps().recordVisit('11', { projectId: 2, name: '운영 앱', environment: 'live' })
     const { wrapper } = await mountNavigation()
     // 펼친 구역은 md 이상에서만 보이고, 서브 메뉴 버튼은 md 미만에서만 보입니다.
@@ -174,8 +174,13 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     const triggers = wrapper.findAll('button[aria-haspopup="menu"]')
     expect(triggers.map((t) => t.text())).toEqual(['즐겨찾기', '최근 방문'])
     triggers.forEach((trigger) => {
-      expect(trigger.classes()).toContain('md:hidden')
+      expect(trigger.classes()).toEqual(
+        expect.arrayContaining(['md:hidden', 'w-11', 'justify-center']),
+      )
       expect(trigger.attributes('aria-expanded')).toBe('false')
+      // 가로 스크롤이 생기지 않게 아이콘만 보이고, 이름은 화면 읽기 프로그램과 툴팁으로 알려 줍니다.
+      expect(trigger.get('span').classes()).toEqual(['sr-only'])
+      expect(trigger.attributes('title')).toBe(trigger.text())
     })
 
     await triggers[0]!.trigger('keydown', { key: 'Enter' })
