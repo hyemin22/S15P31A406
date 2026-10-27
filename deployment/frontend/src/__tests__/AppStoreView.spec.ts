@@ -53,7 +53,7 @@ afterEach(() => {
 })
 
 describe('AppStoreView', () => {
-  it('운영 중인 앱을 이름순으로 불러와 카드로 보여 준다', async () => {
+  it('운영 중인 앱을 이름순으로 불러와 제작자 없이 카드로 보여 준다', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => pageResponse([APP]))
     const wrapper = await mountView(fetchMock)
 
@@ -64,7 +64,7 @@ describe('AppStoreView', () => {
     expect(card.text()).toContain('판매량 대시보드')
     expect(card.text()).toContain('대시보드')
     expect(card.text()).toContain('지역별 판매량을 봅니다.')
-    expect(card.text()).toContain('홍길동')
+    expect(card.text()).not.toContain('홍길동')
     expect(wrapper.text()).toContain('앱 1개')
   })
 
@@ -90,7 +90,7 @@ describe('AppStoreView', () => {
     expect(open.attributes('rel')).toBe('noopener noreferrer')
   })
 
-  it('상세는 이름·설명 전문·제작자·마지막 공개 일자를 창으로 보여 준다', async () => {
+  it('상세는 이름·설명 전문·제작자·마지막 업데이트 일자를 창으로 보여 준다', async () => {
     const app = { ...APP, description: '지역별 판매량을 봅니다.\n매일 아침 갱신합니다.' }
     const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([app])))
 
@@ -104,6 +104,7 @@ describe('AppStoreView', () => {
     expect(dialog.querySelector('h2')!.textContent).toBe('판매량 대시보드')
     expect(dialog.textContent).toContain('지역별 판매량을 봅니다.\n매일 아침 갱신합니다.')
     expect(dialog.textContent).toContain('홍길동')
+    expect(dialog.textContent).toContain('마지막 업데이트 일자')
     expect(dialog.textContent).toContain('2026.10.20')
   })
 

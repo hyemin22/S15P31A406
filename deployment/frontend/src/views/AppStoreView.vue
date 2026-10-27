@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ExternalLinkIcon, SearchIcon, UserRound } from '@lucide/vue'
+import { ExternalLinkIcon, SearchIcon } from '@lucide/vue'
 import type { AppCategory, ProjectSort, ProjectSummary } from '@/api/project'
 import { APP_CATEGORY_LABELS, listProjects } from '@/api/project'
 import { ApiError } from '@/api/http'
@@ -188,9 +188,6 @@ onMounted(() => load())
           <p class="line-clamp-2 flex-1 text-muted-foreground">
             {{ app.description || '설명이 없습니다.' }}
           </p>
-          <span class="flex items-center gap-1.5 text-caption text-muted-foreground">
-            <UserRound class="size-3.5" aria-hidden="true" />{{ app.owner.name }}
-          </span>
           <div class="flex justify-end gap-2">
             <Button variant="outline" size="sm" @click="openDetail(app)">
               상세<span class="sr-only"> {{ app.name }}</span>
@@ -218,14 +215,14 @@ onMounted(() => load())
           {{ APP_CATEGORY_LABELS[detailApp.category] }}
         </DialogDescription>
       </DialogHeader>
-      <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2 text-caption">
+      <dl class="grid grid-cols-[136px_minmax(0,1fr)] gap-y-2 text-caption">
         <dt class="text-muted-foreground">설명</dt>
         <dd class="break-all whitespace-pre-line">
           {{ detailApp.description || '설명이 없습니다.' }}
         </dd>
         <dt class="text-muted-foreground">제작자</dt>
         <dd>{{ detailApp.owner.name }}</dd>
-        <dt class="text-muted-foreground">마지막 공개</dt>
+        <dt class="text-muted-foreground">마지막 업데이트 일자</dt>
         <dd>
           {{ detailApp.lastPublishedAt ? formatDate(detailApp.lastPublishedAt) : '기록 없음' }}
         </dd>
