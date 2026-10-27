@@ -445,6 +445,7 @@ AI가 받는 개발 규칙 묶음을 관리자가 고쳐 발행하는 API입니�
 ```
 
 - `checkRefs`는 Jenkins가 지원하는 검사 버전입니다. `versions`는 최근 발행 순이고, 올리다 멈춘(묶음 목록이 없는) 버전은 빠집니다. Git에서 올린 첫 묶음은 `basedOn`·`publishedBy`가 없습니다.
+- 첫 묶음을 발행하기 전(`current.json` 없음)은 200 `{ "currentVersion": null, "checkRefs": [...], "versions": [] }`입니다. 오류가 아닙니다(S15P31A406-280).
 
 ### OPS-15 규칙 묶음 상세
 
@@ -463,6 +464,7 @@ id: G-01
 ```
 
 - `files`는 남길 규칙 전체입니다. 빠진 규칙은 삭제입니다. `checkRef`를 비우면 바탕 묶음의 검사 버전을 씁니다.
+- `baseVersion`은 현재 버전이 없을 때(첫 묶음) `null`로 보냅니다. 바탕이 없으면 모든 규칙이 `ADDED`이고, `checkRef`를 비우면 `checkRefs`의 마지막 검사 버전을 씁니다. 발행하면 `basedOn`이 없는 묶음이 됩니다. 현재 버전이 생긴 뒤 `null`로 발행하면 409 `ERR-RULE-04`.
 - 검증은 기능 명세 9.5와 같고, 틀리면 400 `ERR-COMMON-01`(`fields: [{ "field": "common/G-01.md", "reason": "빠진 절이 있습니다: ## 이유" }]`). 검사 버전이 틀리면 `field`는 `checkRef`입니다. 없는 `baseVersion`은 404 `ERR-RULE-02`.
 - OPS-16 응답: `policySetVersion`(지금 발행하면 붙을 버전), `checkRef`, `getRules`(`frontend`·`fullstack`별 RULE-01 응답), `rules[]`(RULE-02 응답), `autoCheckedRuleIds`, `changes[]`(`ruleId`, `type`: `ADDED`·`MODIFIED`·`DELETED`), `warnings[]`. 아무것도 저장하지 않습니다.
 - OPS-17은 201 `{ "data": { "policySetVersion": "policy-v1.2", "checkRef": "policy-v1.0" } }`. 바탕이 지금 적용 중인 묶음이 아니거나 같은 버전을 그사이 다른 관리자가 올렸으면 409 `ERR-RULE-04`.
@@ -504,7 +506,7 @@ id: G-01
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
 | `ERR-COMMON-06` | 501 | OPS-08, AUDIT-01 호출 | 같음 |
-| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패, 규칙 저장소(S3) 장애(OPS-14~19) | 같음. 배포 플랫폼 RULE-01·02는 같은 장애를 503 `ERR-RULE-03`으로 응답 |
+| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패, 규칙 저장소(S3) 장애(OPS-14~19. `current.json`이 없는 첫 묶음 전은 장애가 아님) | 같음. 배포 플랫폼 RULE-01·02는 같은 장애를 503 `ERR-RULE-03`으로, 첫 묶음 전은 503 `ERR-RULE-06`으로 응답 |
 | `ERR-RULE-02` | 404 | 없는 규칙 묶음 버전(OPS-15~18) | 같음 |
 | `ERR-RULE-04` | 409 | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아님(OPS-17) | 신규(팀 API 명세에 반영함) |
 | `ERR-RULE-05` | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없음(OPS-19) | 신규(팀 API 명세에 반영함) |

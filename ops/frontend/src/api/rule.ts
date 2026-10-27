@@ -23,7 +23,8 @@ export interface RuleVersionItem {
 }
 
 export interface RuleOverview {
-  currentVersion: string
+  /** 첫 묶음을 발행하기 전(빈 규칙 저장소)은 null입니다. */
+  currentVersion: string | null
   checkRefs: string[]
   versions: RuleVersionItem[]
 }
@@ -58,7 +59,8 @@ export interface RuleDraftFile {
 }
 
 export interface RuleDraft {
-  baseVersion: string
+  /** 바탕 묶음. 현재 버전이 없을 때 첫 묶음을 만드는 초안만 null입니다. */
+  baseVersion: string | null
   files: RuleDraftFile[]
 }
 

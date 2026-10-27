@@ -24,7 +24,8 @@ class RuleController(
         description =
             "기획을 확정하기 전과 코드를 쓰기 전에 먼저 불러 앱 형태(frontend/fullstack)의 규칙 요약과 버전을 받습니다. " +
                 "원문이 필요하면 같은 policySetVersion으로 get_rule을 부릅니다. " +
-                "조회 실패를 규칙 없음으로 해석하지 않습니다.",
+                "조회 실패를 규칙 없음으로 해석하지 않습니다. " +
+                "ERR-RULE-06은 관리자가 첫 규칙 묶음을 발행하기 전이라는 뜻이니 다시 부르지 말고 관리자에게 문의하라고 안내합니다.",
     )
     @GetMapping
     fun list(

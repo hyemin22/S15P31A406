@@ -58,6 +58,24 @@ class ProjectListApiTest(
     }
 
     @Test
+    fun `프로젝트 목록은 앱마다 가장 최근에 승인된 공개 요청의 결정 일시를 마지막 공개 일시로 보여 준다`() {
+        val updated = insertApp("유류 재고", "oil-stock", ownerId, status = "OPERATING")
+        val fresh = insertApp("출장 신청", "trip-form", ownerId)
+        insertPublishRequest(updated, "APPROVED", closedAt = "2026-10-01T10:00:00+09:00")
+        insertPublishRequest(updated, "APPROVED", closedAt = "2026-10-20T15:30:00+09:00")
+        insertPublishRequest(updated, "REJECTED", closedAt = "2026-10-25T09:00:00+09:00")
+        insertPublishRequest(updated, "PENDING")
+        insertPublishRequest(fresh, "REJECTED", closedAt = "2026-10-21T09:00:00+09:00")
+
+        list("").andExpect {
+            status { isOk() }
+            jsonPath("$.data[*].domain") { value(contains("oil-stock", "trip-form")) }
+            jsonPath("$.data[0].lastPublishedAt") { value("2026-10-20T15:30:00+09:00") }
+            jsonPath("$.data[1].lastPublishedAt") { value(null) }
+        }
+    }
+
+    @Test
     fun `검색어의 퍼센트와 밑줄은 글자 그대로 찾는다`() {
         insertApp("성과 100%", "rate-app", ownerId)
         insertApp("성과 1000", "plain-app", ownerId)
@@ -196,17 +214,19 @@ class ProjectListApiTest(
     private fun insertPublishRequest(
         appId: Long,
         status: String,
+        closedAt: String? = null,
     ): Long =
         checkNotNull(
             jdbcTemplate.queryForObject(
                 """
-                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status)
-                VALUES (?, ?, 'gscode/app:1', '변경', ?::publish_request_status) RETURNING publish_request_id
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at)
+                VALUES (?, ?, 'gscode/app:1', '변경', ?::publish_request_status, ?::timestamptz) RETURNING publish_request_id
                 """.trimIndent(),
                 Long::class.java,
                 appId,
                 ownerId,
                 status,
+                closedAt,
             ),
         )
 

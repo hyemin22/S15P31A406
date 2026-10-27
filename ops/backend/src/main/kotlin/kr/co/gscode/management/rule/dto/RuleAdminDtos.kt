@@ -7,9 +7,12 @@ import kr.co.gscode.common.rules.RuleResponse
 import kr.co.gscode.common.rules.RulesResponse
 import java.time.OffsetDateTime
 
-/** OPS-14 응답입니다. 지금 적용 중인 묶음, 고를 수 있는 검사 버전, 올린 묶음 목록(최근 발행 순)을 담습니다. */
+/**
+ * OPS-14 응답입니다. 지금 적용 중인 묶음, 고를 수 있는 검사 버전, 올린 묶음 목록(최근 발행 순)을 담습니다.
+ * 첫 묶음을 발행하기 전(current.json 없음)은 `currentVersion`이 null입니다.
+ */
 data class RuleOverviewResponse(
-    val currentVersion: String,
+    val currentVersion: String?,
     val checkRefs: List<String>,
     val versions: List<RuleVersionItem>,
 )
@@ -56,12 +59,12 @@ data class RuleFileItem(
 
 /** OPS-16·17 요청입니다. 초안 전체(남길 규칙 모두)를 보냅니다. 빠진 규칙은 삭제입니다. */
 data class RuleDraftRequest(
-    @field:NotBlank
-    val baseVersion: String,
+    /** 바탕 묶음입니다. 현재 버전이 없는 빈 저장소에서 첫 묶음을 만들 때만 null입니다. */
+    val baseVersion: String?,
     @field:NotEmpty
     @field:Valid
     val files: List<RuleDraftFile>,
-    /** 비우면 바탕 묶음의 검사 버전을 그대로 씁니다. */
+    /** 비우면 바탕 묶음의 검사 버전을 그대로 씁니다. 바탕이 없으면 Jenkins가 지원하는 마지막 검사 버전입니다. */
     val checkRef: String? = null,
 )
 

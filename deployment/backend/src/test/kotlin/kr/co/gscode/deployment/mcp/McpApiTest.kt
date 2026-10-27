@@ -29,8 +29,9 @@ import kotlin.test.assertTrue
 /**
  * MCP 서버(`/mcp`) 통합 테스트입니다. 도구가 같은 API를 HTTP로 부르는지 보려고 실제 포트로 띄웁니다.
  * GitLab·Jenkins 등은 다른 통합 테스트와 같은 가짜를 쓰고, 끝나면 데이터를 지웁니다.
+ * 규칙 저장소를 바꾼 뒤 바로 읽도록 현재 규칙 버전은 캐시하지 않습니다.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = ["gscode.rules.refresh-interval=0s"])
 @Import(
     TestcontainersConfiguration::class,
     TestJwtConfiguration::class,
@@ -46,6 +47,7 @@ class McpApiTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val rules: kr.co.gscode.deployment.rules.FakeRuleStore,
 ) {
     private val client = RestClient.create()
     private var ownerId = 0L
@@ -64,6 +66,7 @@ class McpApiTest(
     @AfterEach
     fun cleanUp() {
         gitLab.reset()
+        rules.reset()
         listOf("publish_request", "app_data_source", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
@@ -401,6 +404,18 @@ class McpApiTest(
                 .asString()
                 .isNotBlank(),
         )
+    }
+
+    @Test
+    fun `첫 규칙 묶음을 발행하기 전이면 다시 부르지 말고 관리자에게 문의하라고 알린다`() {
+        rules.objects.clear()
+        val result = tool("get_rules", """{"projectType":"frontend"}""")
+        assertTrue(result.path("isError").asBoolean(), result.toString())
+        val error = result.path("structuredContent").path("error")
+        assertEquals("ERR-RULE-06", error.path("code").asString())
+        assertTrue(error.path("message").asString().contains("관리자에게 문의"))
+        assertTrue(error.path("hint").asString().contains("다시 부르지 말고"))
+        assertFalse(error.path("retryable").asBoolean())
     }
 
     private fun tool(

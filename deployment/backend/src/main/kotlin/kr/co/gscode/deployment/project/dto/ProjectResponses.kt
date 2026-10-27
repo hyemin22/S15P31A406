@@ -132,11 +132,14 @@ data class ProjectSummaryResponse(
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
     val repoUrl: String? = null,
+    @field:Schema(description = "운영에 공개된 가장 최근 버전의 승인 일시입니다. 공개 요청이 승인된 적이 없으면 null입니다.")
+    val lastPublishedAt: OffsetDateTime? = null,
 ) {
     companion object {
         fun of(
             app: App,
             addresses: ServiceAddressProperties,
+            lastPublishedAt: OffsetDateTime?,
         ) = ProjectSummaryResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -149,6 +152,7 @@ data class ProjectSummaryResponse(
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),
             repoUrl = app.repoUrl,
+            lastPublishedAt = lastPublishedAt,
         )
     }
 }

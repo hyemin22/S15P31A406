@@ -80,6 +80,18 @@ class RuleServiceTest {
     }
 
     @Test
+    fun `첫 묶음을 발행하기 전 빈 저장소는 저장소 장애와 다른 오류로 알리고 배포 요청에 쓸 버전도 정하지 않는다`() {
+        store.objects.clear()
+        assertError(ErrorCode.RULES_NOT_PUBLISHED) { service.list("frontend") }
+        assertError(ErrorCode.RULES_NOT_PUBLISHED) { service.get("G-01", null) }
+        assertError(ErrorCode.RULES_NOT_PUBLISHED) { service.currentPolicy() }
+        // 버전을 지정한 조회는 그 묶음이 없다는 뜻입니다.
+        assertError(ErrorCode.RULE_VERSION_NOT_FOUND) { service.get("G-01", "policy-test") }
+        store.objects["current.json"] = mapper.writeValueAsString(PolicyPointer("../secret"))
+        assertError(ErrorCode.RULE_STORE_UNAVAILABLE) { service.list("frontend") }
+    }
+
+    @Test
     fun `현재 묶음의 파일 누락이나 공개하지 않는 절은 저장소 오류다`() {
         store.objects.remove("policies/policy-test/common/G-01.md")
         assertError(ErrorCode.RULE_STORE_UNAVAILABLE) { service.list("frontend") }
