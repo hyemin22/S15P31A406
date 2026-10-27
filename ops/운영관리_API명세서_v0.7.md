@@ -67,6 +67,11 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인(자기 알림) | 9.4.1 | 팀 명세 그대로 |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 9.4.1 | 팀 명세 그대로 |
 | NOTI-04 | 테스트 알림 발송 | POST | `/api/v1/admin/notifications/test` | 관리자 | 9.4.1 | 신규. 채널 연동 확인용 |
+| OPS-14 | 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 9.5 | 신규(S15P31A406-263) |
+| OPS-15 | 규칙 묶음 상세 | GET | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 9.5 | 신규 |
+| OPS-16 | 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 9.5 | 신규. 저장하지 않음 |
+| OPS-17 | 규칙 묶음 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 9.5 | 신규. 201 |
+| OPS-18 | 현재 버전 바꾸기(되돌리기) | PUT | `/api/v1/admin/rules/current` | 관리자 | 9.5 | 신규 |
 
 - **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
 - **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{projectId}`는 숫자만 받습니다.
@@ -413,6 +418,54 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `status`: `SENT` · `FAILED` · `DISABLED`(webhook URL이 설정되지 않음). `detail`은 실패 원인 요약이고 webhook URL 같은 비밀값은 담지 않습니다.
 - Teams·Outlook 실패는 오류 응답이 아니라 200 안의 `FAILED`입니다. 화면이 채널별 결과를 보여 주기 위해서입니다.
 
+## 개발 규칙 API
+
+AI가 받는 개발 규칙 묶음을 관리자가 고쳐 발행하는 API입니다(기능 명세 9.5). 모두 관리자만 부르고, 아니면 403 `ERR-COMMON-03`입니다. 규칙 저장소(S3) 장애는 502 `ERR-COMMON-07`입니다.
+
+### OPS-14 규칙 묶음 목록
+
+`GET /api/v1/admin/rules`
+
+```json
+{ "data": {
+  "currentVersion": "policy-v1.1",
+  "checkRefs": ["policy-v1.0"],
+  "versions": [
+    { "policySetVersion": "policy-v1.1", "checkRef": "policy-v1.0", "basedOn": "policy-v1.0",
+      "publishedAt": "2026-10-27T10:53:57+09:00", "publishedBy": { "memberId": 1, "name": "관리자" },
+      "ruleCount": 11, "current": true },
+    { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0", "basedOn": null,
+      "publishedAt": "2026-10-27T10:52:00+09:00", "publishedBy": null, "ruleCount": 10, "current": false }
+  ] } }
+```
+
+- `checkRefs`는 Jenkins가 지원하는 검사 버전입니다. `versions`는 최근 발행 순이고, 올리다 멈춘(묶음 목록이 없는) 버전은 빠집니다. Git에서 올린 첫 묶음은 `basedOn`·`publishedBy`가 없습니다.
+
+### OPS-15 규칙 묶음 상세
+
+`GET /api/v1/admin/rules/versions/{policySetVersion}`. 응답은 OPS-14 항목의 필드에 `rules[]`(`path`, `ruleId`, `ruleVersion`, `title`, `severity`, `appTypes`, `autoChecked`, `source`)를 더합니다. `source`는 규칙 파일 원문이고 화면은 이것으로 초안을 시작합니다. `autoChecked`가 false면 AI 안내만 합니다. 없는 버전은 404 `ERR-RULE-02`.
+
+### OPS-16 초안 미리보기 · OPS-17 발행
+
+`POST /api/v1/admin/rules/preview`, `POST /api/v1/admin/rules/versions`. 요청은 같습니다.
+
+```json
+{ "baseVersion": "policy-v1.1",
+  "files": [ { "path": "common/G-01.md", "source": "---
+id: G-01
+..." } ],
+  "checkRef": null }
+```
+
+- `files`는 남길 규칙 전체입니다. 빠진 규칙은 삭제입니다. `checkRef`를 비우면 바탕 묶음의 검사 버전을 씁니다.
+- 검증은 기능 명세 9.5와 같고, 틀리면 400 `ERR-COMMON-01`(`fields: [{ "field": "common/G-01.md", "reason": "빠진 절이 있습니다: ## 이유" }]`). 검사 버전이 틀리면 `field`는 `checkRef`입니다. 없는 `baseVersion`은 404 `ERR-RULE-02`.
+- OPS-16 응답: `policySetVersion`(지금 발행하면 붙을 버전), `checkRef`, `getRules`(`frontend`·`fullstack`별 RULE-01 응답), `rules[]`(RULE-02 응답), `autoCheckedRuleIds`, `changes[]`(`ruleId`, `type`: `ADDED`·`MODIFIED`·`DELETED`), `warnings[]`. 아무것도 저장하지 않습니다.
+- OPS-17은 201 `{ "data": { "policySetVersion": "policy-v1.2", "checkRef": "policy-v1.0" } }`. 바탕이 지금 적용 중인 묶음이 아니거나 같은 버전을 그사이 다른 관리자가 올렸으면 409 `ERR-RULE-04`.
+
+### OPS-18 현재 버전 바꾸기(되돌리기)
+
+`PUT /api/v1/admin/rules/current` · body `{ "policySetVersion": "policy-v1.0" }` → 200 `{ "data": { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0" } }`. 묶음을 끝까지 읽어 검증한 뒤 `current.json`만 바꿉니다. 새 버전을 만들지 않습니다. 없는 버전은 404 `ERR-RULE-02`, Jenkins가 지원하지 않는 검사 버전의 묶음은 400 `ERR-COMMON-01`.
+
 ## 내부 API
 
 다른 시스템이 부르는 운영 관리 API입니다. 화면·MCP에서는 부르지 않고, 위의 공통 규칙(인증, `data` 감싸기)을 따르지 않습니다.
@@ -442,7 +495,9 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `ERR-COMMON-03` | 403 | 역할 부족, 담당자 아님, 승인자의 쓰기 요청 | 같음 |
 | `ERR-PROJ-01` | 404 | 앱 없음 | 같음(프로젝트 = 앱) |
 | `ERR-COMMON-06` | 501 | OPS-08, AUDIT-01 호출 | 같음 |
-| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패 | 같음 |
+| `ERR-COMMON-07` | 502 | Prometheus·Loki 조회 실패, PROJ-06 호출 실패, 규칙 저장소(S3) 장애(OPS-14~18) | 같음. 배포 플랫폼 RULE-01·02는 같은 장애를 503 `ERR-RULE-03`으로 응답 |
+| `ERR-RULE-02` | 404 | 없는 규칙 묶음 버전(OPS-15~18) | 같음 |
+| `ERR-RULE-04` | 409 | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아님(OPS-17) | 신규(팀 API 명세에 반영함) |
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
@@ -510,4 +565,5 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | OPS-09~13, LC-05 | 없음 | 신규 |
 | NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
+| OPS-14~18 | 없음(POLICY-01·02는 체크리스트·차단 등급 등 다른 항목) | 신규, 팀 API 명세 「운영 관리」에 반영함(S15P31A406-263) |
 | `ERR-SVC-02` | 400 | 409(반영함, S15P31A406-213) |
