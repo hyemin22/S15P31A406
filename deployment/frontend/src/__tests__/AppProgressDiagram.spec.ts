@@ -27,6 +27,7 @@ const PROJECT: ProjectDetail = {
   pendingPublishRequest: null,
   latestReview: null,
   thumbnailUrl: null,
+  thumbnailCaptureEnabled: false,
 }
 
 const REJECTED: ProjectDetail['latestReview'] = {

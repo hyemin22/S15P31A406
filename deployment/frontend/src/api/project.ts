@@ -61,6 +61,8 @@ export interface ProjectDetail {
   latestReview: LatestReview | null
   /** PROJ-12 썸네일 이미지 주소. 없으면 null이고 화면은 기본 그림을 보여 줍니다. 이미지를 바꾸면 주소가 바뀝니다. */
   thumbnailUrl: string | null
+  /** 썸네일 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지. 확인용 배포(developImageName)가 없어도 찍을 수 없습니다. */
+  thumbnailCaptureEnabled: boolean
 }
 
 /** PROJ-02 승인 대기 중인 공개 요청의 요약. 앱마다 하나뿐입니다. */
@@ -312,6 +314,14 @@ export async function uploadThumbnail(projectId: number, file: File): Promise<st
 /** PROJ-14 썸네일 지우기(204). 지우면 화면은 기본 그림을 보여 줍니다. */
 export function deleteThumbnail(projectId: number): Promise<void> {
   return del(`/projects/${projectId}/thumbnail`)
+}
+
+/**
+ * PROJ-15 썸네일 자동 촬영 요청(202). 지금 확인용 주소의 첫 화면을 찍어 1~2분 뒤 썸네일을 바꿉니다(직접 올린 이미지도 바꿈).
+ * 촬영 기능이 꺼져 있으면 ERR-PROJ-11(503), 확인용 배포가 없으면 ERR-PROJ-12(409), 방금 요청했으면 ERR-PROJ-13(429)입니다.
+ */
+export function captureThumbnail(projectId: number): Promise<{ requestId: string }> {
+  return post<{ requestId: string }>(`/projects/${projectId}/thumbnail/capture`)
 }
 
 /** PROJ-08 내 대시보드 */
