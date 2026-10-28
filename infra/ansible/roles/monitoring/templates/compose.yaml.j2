@@ -1,5 +1,5 @@
 # {{ ansible_managed }}
-# Prometheus·Loki는 Compose 네트워크 안에만 두고, 서버 밖으로는 HTTPS와 기본 인증을 받는 proxy만 엽니다.
+# Prometheus·Loki·Grafana는 Compose 네트워크 안에만 두고, 서버 밖으로는 HTTPS를 맡는 proxy만 엽니다.
 services:
   prometheus:
     image: {{ monitoring_prometheus_image }}
@@ -9,6 +9,8 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time={{ monitoring_prometheus_retention_time }}
       - --storage.tsdb.retention.size={{ monitoring_prometheus_retention_size }}
+      # EKS 지표 수집기(Prometheus Agent)가 보내는 지표를 받습니다(ADR 0032). 밖에서는 proxy가 지표 전송 계정의 POST /api/v1/write만 넘깁니다.
+      - --web.enable-remote-write-receiver
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./secrets:/etc/prometheus/secrets:ro
@@ -23,24 +25,42 @@ services:
       - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki-data:/loki
 
+  # 플랫폼 개발자 전용 화면(S15P31A406-308). Prometheus·Loki를 Compose 네트워크 안 주소로 읽으므로 기본 인증을 거치지 않습니다.
+  # 관리자 계정은 grafana.env(0600)로만 넘기고, 가입·익명 접근을 끕니다.
+  grafana:
+    image: {{ monitoring_grafana_image }}
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - loki
+    env_file:
+      - ./grafana/grafana.env
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+
   proxy:
     image: {{ monitoring_proxy_image }}
     restart: unless-stopped
     depends_on:
       - prometheus
       - loki
+      - grafana
     # 인증서가 갱신되면 certbot hook이 이 라벨이 붙은 컨테이너를 다시 읽게 합니다.
     labels:
       kr.co.gscode.tls-reload: "true"
     ports:
       - "{{ monitoring_prometheus_port }}:9090"
       - "{{ monitoring_loki_port }}:3100"
+      - "{{ monitoring_grafana_port }}:3000"
     volumes:
       - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./proxy/query.htpasswd:/etc/nginx/query.htpasswd:ro
       - ./proxy/push.htpasswd:/etc/nginx/push.htpasswd:ro
+      - ./proxy/metrics-push.htpasswd:/etc/nginx/metrics-push.htpasswd:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
 
 volumes:
   prometheus-data:
   loki-data:
+  grafana-data:

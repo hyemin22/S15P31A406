@@ -6,6 +6,8 @@
 # PathPrefix는 더 긴 경로가 먼저 맞으므로 /api 규칙보다 앞섭니다. ops-backend가 없으면(replicas 0) 503이고 포털은 알림 버튼을 숨깁니다.
 # 반대로 운영 관리의 앱 관리(PROJ-11)·데이터 소스(DS-01~04)는 배포 플랫폼 백엔드가 가지므로 운영 관리 주소의 그 경로만 deployment-backend로 보냅니다
 # (S15P31A406-306). 같은 출처라 CORS가 필요 없고, 배포 플랫폼 백엔드가 같은 플랫폼 JWT로 관리자 여부를 확인합니다. ops-backend에는 이 경로가 없습니다.
+# SSAFY EC2 Prometheus가 앱 지표 수집 대상을 받는 운영 관리 목록 API(METRICS_TARGETS 계측 JWT, ADR 0021)만 /internal 가운데 밖으로 엽니다
+# (S15P31A406-313). 그 밖의 운영 관리 /internal 경로는 이 규칙에 없어 운영 관리 화면으로 갑니다.
 {{- $g := .Values.global }}
 {{- $notFound := dict "service" "static-gateway" "namespace" $g.gateway.namespace "port" 8081 }}
 {{- $routes := list
@@ -22,6 +24,7 @@
     (dict "path" "/api/v1/admin/projects" "service" "deployment-backend" "port" 8080)
     (dict "path" "/api/v1/admin/data-sources" "service" "deployment-backend" "port" 8080)
     (dict "path" "/api/v1/data-sources" "service" "deployment-backend" "port" 8080)
+    (dict "path" "/internal/v1/metrics/targets" "service" "ops-backend" "port" 8080)
     (dict "path" "/api" "service" "ops-backend" "port" 8080)
     (dict "path" "/" "service" "ops-frontend" "port" 8080)))
 }}

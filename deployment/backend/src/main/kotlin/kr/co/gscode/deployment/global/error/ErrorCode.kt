@@ -38,7 +38,7 @@ enum class ErrorCode(
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
     REPO_NOT_LINKED(HttpStatus.BAD_REQUEST, "ERR-REPO-03", "아직 연결된 저장소가 없습니다."),
-    REPO_PATH_DUPLICATED(HttpStatus.CONFLICT, "ERR-REPO-04", "GitLab에 같은 경로의 저장소가 이미 있습니다."),
+    REPO_PATH_DUPLICATED(HttpStatus.CONFLICT, "ERR-REPO-04", "GitLab에 같은 이름이나 경로의 저장소가 이미 있습니다. 잠시 후 다시 시도해 주세요."),
 
     DEPLOYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-01", "요청한 배포 요청을 찾을 수 없습니다."),
     GIT_REF_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-02", "요청한 브랜치 또는 커밋을 찾을 수 없습니다."),

@@ -4,11 +4,14 @@ monitoring_prometheus_image: prom/prometheus:v3.15.1
 monitoring_loki_image: grafana/loki:3.7.9
 # Prometheus·Loki 앞에서 기본 인증을 맡는 프록시입니다. Loki는 자체 인증이 없습니다.
 monitoring_proxy_image: nginx:1.30.6-alpine
+# 플랫폼 개발자가 Prometheus·Loki를 화면에서 보는 Grafana입니다(S15P31A406-308). 데이터는 Docker 볼륨(grafana-data)에 둡니다.
+monitoring_grafana_image: grafana/grafana:13.2.5
 
 # 서버 밖에 여는 HTTPS 포트입니다. 프록시만 열고 Prometheus·Loki 컨테이너는 Compose 네트워크 안에만 둡니다.
 # 인증서 도메인은 certbot 역할의 tls_domain을 씁니다.
 monitoring_prometheus_port: 9090
 monitoring_loki_port: 3100
+monitoring_grafana_port: 3000
 # 이 포트로 들어오는 외부 요청을 받을 인터페이스입니다. 기본 경로의 인터페이스를 씁니다.
 monitoring_public_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
 
@@ -18,9 +21,11 @@ monitoring_prometheus_retention_size: 10GB
 monitoring_prometheus_scrape_interval: 30s
 monitoring_loki_retention_period: 336h
 
-# 기본 인증 계정입니다. 조회 계정은 운영 관리 백엔드(PROMETHEUS_*, LOKI_*)가, 전송 계정은 EKS 로그 수집기(S15P31A406-227)가 씁니다.
+# 기본 인증 계정입니다. 조회 계정은 운영 관리 백엔드(PROMETHEUS_*, LOKI_*)가, 전송 계정은 EKS 로그 수집기(S15P31A406-227)가,
+# 지표 전송 계정은 EKS 지표 수집기(Prometheus Agent의 remote_write, ADR 0032)가 씁니다.
 monitoring_query_username: gscode-ops
 monitoring_push_username: gscode-log-collector
+monitoring_metrics_push_username: gscode-metrics-collector
 
 # 앱 지표 수집(S15P31A406-180)입니다. 운영 관리 수집 대상 목록 API 주소를 넣으면 앱 수집 job이 켜집니다.
 # 비어 있으면 Prometheus·Loki 자체 지표만 수집합니다. 켜기 전에 아래 토큰 파일을 서버에 먼저 둡니다(README 참고).
@@ -36,3 +41,10 @@ monitoring_metrics_targets_token_file: metrics-targets.token
 monitoring_allowed_cidrs: []
 monitoring_query_password: ""
 monitoring_push_password: ""
+monitoring_metrics_push_password: ""
+
+# Grafana는 플랫폼 개발자 전용입니다. 자체 로그인(관리자 계정 하나, 가입·익명 접근 끔)을 쓰고,
+# 포트는 Prometheus·Loki와 다른 허용 목록으로 팀원 IP에서만 받습니다(EKS NAT IP는 넣지 않습니다).
+monitoring_grafana_admin_user: gscode-admin
+monitoring_grafana_allowed_cidrs: []
+monitoring_grafana_admin_password: ""

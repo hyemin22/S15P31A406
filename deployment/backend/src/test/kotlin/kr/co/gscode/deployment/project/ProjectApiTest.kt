@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** PROJ-02·03·04·05 통합 테스트입니다. 테스트마다 트랜잭션을 되돌려 DB를 비웁니다. */
 @IntegrationTest
@@ -85,10 +86,27 @@ class ProjectApiTest(
 
         entityManager.flush()
         val path = checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app WHERE domain = 'oil-stock'", String::class.java))
-        assertEquals("oil-stock", gitLab.forkRequests.single().name)
-        assertEquals(path, "gscode-apps/" + gitLab.forkRequests.single().path)
+        val request = gitLab.forkRequests.single()
+        assertEquals(path, "gscode-apps/" + request.path)
+        assertEquals(request.path, request.name)
+        assertEquals("유류 재고 대시보드", request.description)
         assertEquals(listOf(FakeGitLabClient.Invitation(path, "developer@example.com", GitLabAccessLevel.DEVELOPER)), gitLab.invitations)
         assertEquals(listOf(FakeGitLabClient.Protection(path, "main", GitLabAccessLevel.DEVELOPER)), gitLab.protections)
+    }
+
+    @Test
+    fun `같은 GitLab 그룹에 도메인과 같은 이름의 저장소가 있어도 등록한다`() {
+        // 같은 그룹을 쓰는 다른 환경(로컬 E2E 등)이 이름을 도메인으로 만든 저장소입니다(S15P31A406-310).
+        gitLab.addProject("gscode-apps/oil-stock-20261001090000", name = "oil-stock")
+
+        createProject(body()).andExpect { status { isCreated() } }
+
+        assertTrue(
+            gitLab.forkRequests
+                .single()
+                .name
+                .startsWith("oil-stock-"),
+        )
     }
 
     @Test

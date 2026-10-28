@@ -72,8 +72,9 @@ class ProjectRepoApiTest(
         assertTrue(path.matches(Regex(REPO_PATH)))
         val request = gitLab.forkRequests.single()
         assertEquals(templateProjectId, request.sourceProjectId)
-        assertEquals("oil-stock", request.name)
         assertEquals(path.substringAfter('/'), request.path)
+        assertEquals(request.path, request.name)
+        assertEquals("유류 재고 대시보드", request.description)
         assertEquals("gscode-apps", request.namespacePath)
         assertEquals(listOf(FakeGitLabClient.Invitation(path, "owner@example.com", GitLabAccessLevel.DEVELOPER)), gitLab.invitations)
         assertEquals(listOf(FakeGitLabClient.Protection(path, "main", GitLabAccessLevel.DEVELOPER)), gitLab.protections)
@@ -92,6 +93,27 @@ class ProjectRepoApiTest(
         fork(otherId).andExpect { error(403, "ERR-COMMON-03") }
         fork(adminId).andExpect { error(403, "ERR-COMMON-03") }
         assertEquals(0, gitLab.forkRequests.size)
+    }
+
+    @Test
+    fun `GitLab에 같은 이름이나 경로의 저장소가 있으면 접미사를 붙여 다시 Fork한다`() {
+        gitLab.forkConflicts = 2
+
+        fork(ownerId).andExpect { status { isCreated() } }
+
+        val path = checkNotNull(repoUrl())
+        assertTrue(path.matches(Regex("$REPO_PATH-3")))
+        assertEquals(path.substringAfter('/'), gitLab.forkRequests.single().name)
+    }
+
+    @Test
+    fun `다시 Fork해도 계속 겹치면 ERR-REPO-04이고 저장소를 연결하지 않는다`() {
+        gitLab.forkConflicts = 3
+
+        fork(ownerId).andExpect { error(409, "ERR-REPO-04") }
+
+        assertEquals(0, gitLab.forkRequests.size)
+        assertNull(repoUrl())
     }
 
     @Test

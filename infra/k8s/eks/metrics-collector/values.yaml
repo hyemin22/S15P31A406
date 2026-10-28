@@ -1,0 +1,116 @@
+# 운영 EKS 지표 수집기의 차트 값입니다(ADR 0032, S15P31A406-309).
+# 차트는 prometheus-community/prometheus 29.39.0(Prometheus v3.15.1, 서브차트 kube-state-metrics 8.7.1·v2.20.0)이고,
+# Argo CD Application(gscode-metrics-collector, eks/bootstrap.sh가 등록)이 이 파일을 값으로 씁니다.
+# Prometheus를 Agent 모드(저장·조회 없이 수집과 전송만)로 pod 하나 띄워 kubelet(cAdvisor)과 kube-state-metrics를 30초마다 읽고,
+# SSAFY EC2의 Prometheus로 remote_write합니다. 노드마다 띄우는 node-exporter는 두지 않습니다.
+#
+# Prometheus 설정 파일은 이 값이 아니라 같은 폴더 externalsecret.yaml의 템플릿에 있습니다.
+# Prometheus 설정은 환경 변수를 읽지 못해서, 서버 주소(Parameter Store ops/prometheus-url)를 저장소에 두지 않으려면
+# ExternalSecret이 주소·비밀번호를 채운 설정 파일을 Secret(metrics-agent-config)으로 만들어야 합니다.
+
+# --- Prometheus Agent ---------------------------------------------------------------
+server:
+  fullnameOverride: metrics-agent
+  # kube-state-metrics와 함께 플랫폼 노드 그룹에 둡니다. 플랫폼 노드에는 taint가 없어 toleration이 필요 없습니다.
+  nodeSelector:
+    gscode.kr/zone: platform
+
+  # 차트 기본 인자(TSDB 저장·보관 기간)를 쓰지 않고 Agent 모드로 띄웁니다.
+  # - WAL은 아래 emptyDir에 두고, EC2 Prometheus가 멈췄을 때 2시간까지만 쌓았다가 다시 보냅니다.
+  #   그보다 오래된 샘플은 EC2 Prometheus도 받지 않습니다(이미 지난 블록).
+  # - web.enable-lifecycle: Secret이 바뀌면 설정 다시 읽기 sidecar가 /-/reload를 부릅니다.
+  defaultFlagsOverride:
+    - --agent
+    - --config.file=/etc/config/prometheus.yml
+    - --storage.agent.path=/data
+    - --storage.agent.retention.max-time=2h
+    - --web.enable-lifecycle
+  configFromSecret: metrics-agent-config
+
+  persistentVolume:
+    enabled: false
+  emptyDir:
+    sizeLimit: 1Gi
+
+  # 시계열 1,500개 안팎(ADR 0032 추정)의 수집·전송 기준입니다. 노드 3대(t4g.medium)의 여유 안에서 작게 둡니다.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+  containerSecurityContext:
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ['ALL']
+
+  # 클러스터 안에서 이 pod를 부를 일은 없습니다(자체 지표는 localhost로 읽음).
+  service:
+    enabled: false
+
+# 차트가 만드는 ClusterRole은 Service·Endpoints·ConfigMap·Ingress까지 읽습니다.
+# 이 수집기는 노드 목록과 kubelet 지표만 읽으므로, 그 권한만 있는 ClusterRole을 kustomize(rbac.yaml)로 따로 둡니다.
+rbac:
+  create: false
+serviceAccounts:
+  server:
+    create: true
+    name: metrics-agent
+
+# 설정 Secret이 바뀌면(ExternalSecret이 다시 만들면) Prometheus에 /-/reload를 보냅니다.
+configmapReload:
+  prometheus:
+    enabled: true
+    resources:
+      requests:
+        cpu: 5m
+        memory: 16Mi
+      limits:
+        memory: 32Mi
+    containerSecurityContext:
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ['ALL']
+
+alertmanager:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+
+# --- kube-state-metrics ----------------------------------------------------------------
+# 노드·pod·Deployment 상태를 지표로 냅니다. 대시보드(EKS 인프라)가 쓰는 리소스와 지표만 켜서 RBAC와 전송량을 줄입니다.
+kube-state-metrics:
+  enabled: true
+  fullnameOverride: kube-state-metrics
+  nodeSelector:
+    gscode.kr/zone: platform
+  # 이 수집기가 static_configs로 직접 읽습니다. 다른 Prometheus의 자동 수집 표시는 끕니다.
+  prometheusScrape: false
+  collectors:
+    - nodes
+    - pods
+    - deployments
+  metricAllowlist:
+    - kube_node_info
+    - kube_node_status_condition
+    - kube_node_status_capacity
+    - kube_node_status_allocatable
+    - kube_pod_status_phase
+    - kube_pod_status_ready
+    - kube_pod_container_status_restarts_total
+    - kube_pod_container_status_waiting_reason
+    - kube_pod_container_resource_requests
+    - kube_pod_container_resource_limits
+    - kube_deployment_spec_replicas
+    - kube_deployment_status_replicas_available
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
