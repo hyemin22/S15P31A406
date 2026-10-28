@@ -98,6 +98,7 @@ Terraform이 만드는 AWS 서비스: VPC(서브넷, NAT Gateway, S3 Gateway End
 | Argo CD `gscode-platform` 토큰 | ✔ | 10단계에 발급 | Parameter Store `/gscode/prod/deployment/argocd-token` |
 | 서비스 토큰(헬스체크·Prometheus·지표 수집 대상·내부 호출), Prometheus·Loki 접속 값, Teams·Outlook 웹훅 | ✔ | 모니터링·알림을 붙일 때 | Parameter Store `/gscode/prod/service-tokens/...`, `/gscode/prod/ops/...`(10-5) |
 | 로그 수집기의 Loki 전송 비밀번호(`gscode-log-collector`) | ✔ | 로그 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/loki-push-password`(10-7). Ansible vault의 `vault_monitoring_push_password`와 같은 값 |
+| 지표 수집기의 Prometheus 전송 비밀번호(`gscode-metrics-collector`) | ✔ | 지표 수집기를 켤 때 | Parameter Store `/gscode/prod/monitoring/metrics-push-password`(10-8). Ansible vault의 `vault_monitoring_metrics_push_password`와 같은 값 |
 
 - 비밀값은 저장소·대화창·이슈에 붙여 넣지 않습니다. 명령으로 발급하면 화면 출력은 지웁니다.
 - `terraform.tfvars`, `backend.hcl`, `*.tfstate`, `.terraform/`, Ansible `hosts.yml`·`vault.yml`은 `.gitignore`에 있습니다. `.terraform.lock.hcl`은 커밋합니다.
@@ -227,6 +228,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
 | 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹 |
 | Argo CD Application `gscode-log-collector` | 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/log-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-7) |
+| Argo CD Application `gscode-metrics-collector` | 지표 수집기(Prometheus Agent·kube-state-metrics, [ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/metrics-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-8) |
 
 여러 번 실행해도 결과가 같습니다. 차트 버전·값을 바꾸면 다시 실행합니다.
 
@@ -565,6 +567,48 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 - 비밀번호를 바꾸면 SSM 값을 바꾸고, ExternalSecret 동기화(1시간마다, 바로 하려면 `kubectl -n logging annotate externalsecret loki-push force-sync=$(date +%s) --overwrite`) 뒤 `kubectl -n logging rollout restart ds/fluent-bit`로 다시 띄웁니다.
 - 끄려면 Argo CD에서 `gscode-log-collector` Application을 지웁니다(`bootstrap.sh`를 다시 실행하면 또 만듭니다).
 
+### 10-8. 지표 수집기(Prometheus Agent) 켜기
+
+클러스터 안의 Prometheus Agent(pod 하나)가 노드 kubelet(cAdvisor)과 kube-state-metrics를 30초마다 읽어 SSAFY EC2의 Prometheus로 remote_write합니다([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md), S15P31A406-309). 7단계 `bootstrap.sh`가 Argo CD Application `gscode-metrics-collector`를 등록하고, 설정(`infra/k8s/eks/metrics-collector`)은 `master`에 병합되면 반영됩니다. 보는 곳은 SSAFY EC2 Grafana의 「EKS 인프라」 대시보드입니다.
+
+> **상태**: 아직 운영에 켜지 않았습니다. 아래 1~5를 순서대로 하면 켜집니다. EC2 Prometheus가 받을 준비(3)를 마치기 전에 수집기가 뜨면 401로 계속 다시 보내기만 하고 지표는 남지 않습니다(2시간 넘은 것은 버림).
+
+| 경로(`/gscode/prod/` 아래) | 수집기 설정(Secret `monitoring/metrics-agent-config`)에서 | 값 |
+| --- | --- | --- |
+| `ops/prometheus-url` (10-5에서 등록) | remote_write 주소(`<값>/api/v1/write`) | `https://<tls_domain>:9090` |
+| `monitoring/metrics-push-password` | 전송 계정 `gscode-metrics-collector`의 비밀번호(`password` 키) | 라즈베리파이 Ansible vault의 `vault_monitoring_metrics_push_password`와 같은 값 |
+
+1. 전송 비밀번호를 하나 만들어(`openssl rand -hex 24`, 다른 모니터링 비밀번호와 다른 값) SecureString으로 등록합니다. 값은 화면·셸 기록에 남기지 않습니다.
+
+   ```sh
+   read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gscode      --type SecureString --name /gscode/prod/monitoring/metrics-push-password --value "$V" --query Version --output text; unset V
+   ```
+
+2. 같은 값을 Ansible vault(`inventory/group_vars/monitoring/vault.yml`)의 `vault_monitoring_metrics_push_password`에 넣습니다(`ansible-vault edit`). 이 키가 없으면 플레이북이 멈춥니다.
+3. 팀원 확인을 받은 뒤 `monitoring.yml`을 실행합니다(`--check --diff`로 먼저 봄). Prometheus가 remote_write 수신을 켜고 다시 뜨며, proxy에 지표 전송 계정이 생기고, Grafana에 대시보드 세 개(EKS 인프라·앱 지표·로그)가 들어갑니다. 마지막 확인 단계가 지표 전송 계정으로만 `POST /api/v1/write`가 되는지 봅니다. 방화벽은 그대로(EKS NAT IP가 이미 `monitoring_allowed_cidrs`에 있음)입니다.
+4. 이 기능의 MR이 `master`에 병합된 뒤 `bootstrap.sh`를 다시 실행합니다(7단계, 팀원 확인 뒤). `--yes` 없이 먼저 실행해 「지표 수집기」 줄을 확인합니다.
+5. 확인합니다.
+
+   ```sh
+   kubectl -n argocd get application gscode-metrics-collector              # Synced, Healthy
+   kubectl -n monitoring get externalsecret metrics-agent-config            # SecretSynced
+   kubectl -n monitoring get deploy metrics-agent kube-state-metrics        # 둘 다 1/1
+   kubectl -n monitoring logs deploy/metrics-agent -c prometheus-server | grep -iE 'error|401|x509'   # 전송·수집 오류가 없어야 함
+   ```
+
+   EC2 Prometheus에서 조회 계정으로 노드 수와 수집 대상 상태를 봅니다(서버 주소는 `ops/prometheus-url`과 같음).
+
+   ```sh
+   curl -s -u gscode-ops -G https://<tls_domain>:9090/api/v1/query --data-urlencode 'query=up{cluster="gscode-eks"}'
+   ```
+
+   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수와 노드별 CPU·메모리가 보이는지 봅니다.
+
+- 하루 뒤 「EKS 인프라」의 「최근 하루 전송량」으로 NAT 전송량을 재서 [예산](../04-team/budget.md)을 고칩니다.
+- kubelet 수집이 0이고 로그에 `x509` 오류가 나오면 kubelet 서빙 인증서 문제입니다. 원인을 확인한 뒤 ADR 0032의 「영향」대로 대응합니다. 시간 초과면 노드 보안 그룹이 pod에서 다른 노드의 10250을 막는지 봅니다.
+- 비밀번호를 바꾸면 SSM 값과 vault를 함께 바꾸고 `monitoring.yml`을 실행한 뒤, ExternalSecret 동기화(1시간마다, 바로 하려면 `kubectl -n monitoring annotate externalsecret metrics-agent-config force-sync=$(date +%s) --overwrite`)를 기다립니다. 설정 Secret이 바뀌면 sidecar가 Prometheus에 다시 읽게 하므로 pod를 다시 띄우지 않아도 됩니다.
+- 끄려면 Argo CD에서 `gscode-metrics-collector` Application을 지웁니다(`bootstrap.sh`를 다시 실행하면 또 만듭니다).
+
 ## 11. 확인
 
 | 확인 | 기대 |
@@ -574,6 +618,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 | `kubectl -n envoy-gateway-system get ingress gscode-gateway` | `ADDRESS`에 ALB 주소 |
 | `kubectl -n argocd get application gscode-platform gscode-bootstrap` | 둘 다 `Synced`, `Healthy` |
 | `kubectl -n logging get ds fluent-bit` | 노드마다 하나씩 `READY`(10-7을 한 뒤) |
+| `kubectl -n monitoring get deploy metrics-agent kube-state-metrics` | 둘 다 `1/1`(10-8을 한 뒤) |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.gscode.co.kr/` | 404 (Envoy가 응답, 인증서 오류 없음) |
 | `curl -s -o /dev/null -w '%{http_code}' https://nothing.dev.gscode.co.kr/` | 404 (개발 주소 인증서·DNS 확인) |
 | Jenkins `https://<tls_domain>:8090` 익명 접근 | 403 |
