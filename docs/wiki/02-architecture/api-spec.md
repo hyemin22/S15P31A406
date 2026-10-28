@@ -398,6 +398,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
   - 최근 배포가 `DEPLOYING`이면 배포 정의를 이미 커밋했으므로 멈추지 않습니다. Argo CD 반영 결과를 한 번 확인해 끝났으면 결과로 바꿔 돌려주고, 아직 반영 중이면 ERR-DEP-12입니다.
   - 응답은 200 `{ "data": { "deploymentId", "status" } }`이고 `status`는 위 상태 값입니다(최근 배포가 아닌 배포는 Jenkins 결과를 그대로 옮김). 없는 배포는 ERR-DEP-01입니다.
   - Jenkins 플랫폼 계정에 `Job/Cancel` 권한이 필요합니다([infra/jenkins 계정과 권한](../../../infra/jenkins/README.md#계정과-권한)).
+  - Jenkins는 빌드 중단·대기열 취소 뒤 302로 빌드·대기열 페이지로 보내고, 대기열 취소는 버전에 따라 404를 주기도 합니다. 플랫폼은 Jenkins 호출에서 리다이렉트를 따라가지 않고 2xx·3xx·404를 멈춘 것으로, 그 밖의 4xx·5xx만 실패(ERR-COMMON-07)로 봅니다(S15P31A406-325).
 - **HOOK-04 Argo CD 웹훅**: Argo CD Notifications가 `gscode-apps` 프로젝트 Application이 지금 커밋으로 Synced·Healthy가 되거나 Degraded가 될 때 리비전마다 한 번씩 보냅니다(`infra/k8s/eks/argocd-values.yaml`, 로컬 `infra/k8s/local/argocd-values.yaml`).
   - 본문은 `{ "application", "project", "revision", "syncStatus", "healthStatus" }`이고 `application`만 필수입니다(빠지면 ERR-COMMON-01).
   - 플랫폼은 Application 이름(`<도메인>-<프로젝트 ID>-r<해시>`, `<도메인>-<프로젝트 ID>-routing`)으로 앱을 찾아, 최근 배포가 `DEPLOYING`이고 그 배포의 release·주소 Application일 때만 DEP-06과 같은 판정을 Argo CD API로 한 번 실행합니다. 본문의 상태는 로그에만 남깁니다. 그 밖의 알림(플랫폼 Application, 다른 배포)은 204로 받고 넘깁니다.
