@@ -22,3 +22,5 @@ vault_gitlab_runner_token: ""
 vault_monitoring_query_password: ""
 # Loki 전송 계정(gscode-log-collector) 비밀번호. EKS 로그 수집기(S15P31A406-227)에 같은 값을 넣습니다. 조회 비밀번호와 다른 값을 씁니다.
 vault_monitoring_push_password: ""
+# Grafana 관리자 계정(gscode-admin) 비밀번호(S15P31A406-308). 조회·전송 비밀번호와 다른 20자 이상 값을 씁니다.
+vault_monitoring_grafana_admin_password: ""

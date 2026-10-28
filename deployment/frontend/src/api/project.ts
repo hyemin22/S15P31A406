@@ -189,36 +189,6 @@ export interface Dashboard {
   projects: DashboardProject[]
 }
 
-/** PROJ-11 관리자 전체 앱 목록의 한 줄. 단계는 대시보드(PROJ-08)와 같은 기준입니다. */
-export interface AdminProject {
-  projectId: number
-  name: string
-  domain: string
-  category: AppCategory
-  status: AppStatus
-  stage: AppStage
-  /** 개발 환경에 배포된 이미지가 있으면 true. 만드는 중인 앱을 「확인용 배포 완료」로 보여 줍니다. */
-  devDeployed: boolean
-  owner: { memberId: number; name: string }
-  /** Base URL을 뺀 GitLab 저장소 경로와 웹 주소. 저장소 연결 전이면 null입니다. */
-  repoUrl: string | null
-  repoWebUrl: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-/** PROJ-11 정렬. 최근 변경순(기본)과 이름순입니다. */
-export type AdminProjectSort = 'UPDATED' | 'NAME'
-
-export interface AdminProjectListQuery {
-  keyword?: string
-  stage?: AppStage
-  category?: AppCategory
-  sort?: AdminProjectSort
-  page?: number
-  size?: number
-}
-
 /** REPO-01 만든 저장소. repoUrl은 GitLab 주소를 뺀 경로(group/project)입니다. */
 export interface ProjectRepository {
   projectId: number
@@ -253,22 +223,6 @@ export function listProjects(query: ProjectListQuery = {}): Promise<Page<Project
   if (query.size) params.set('size', String(query.size))
   const search = params.toString()
   return getPage<ProjectSummary>(`/projects${search ? `?${search}` : ''}`)
-}
-
-/**
- * PROJ-11 관리자 전체 앱 목록. 담당 현업자와 상관없이 폐기되지 않은 앱을 봅니다. 관리자가 아니면 403입니다.
- * 검색어는 이름 · 도메인 · 담당 현업자 이름에서 찾습니다.
- */
-export function listAdminProjects(query: AdminProjectListQuery = {}): Promise<Page<AdminProject>> {
-  const params = new URLSearchParams()
-  if (query.keyword?.trim()) params.set('keyword', query.keyword.trim())
-  if (query.stage) params.set('stage', query.stage)
-  if (query.category) params.set('category', query.category)
-  if (query.sort) params.set('sort', query.sort)
-  if (query.page) params.set('page', String(query.page))
-  if (query.size) params.set('size', String(query.size))
-  const search = params.toString()
-  return getPage<AdminProject>(`/admin/projects${search ? `?${search}` : ''}`)
 }
 
 /** PROJ-02 프로젝트 상세 */

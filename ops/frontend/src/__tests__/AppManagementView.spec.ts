@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import AppManagementView from '@/views/AppManagementView.vue'
+import { ApiError } from '@/api/client'
+import type * as appApi from '@/api/app'
+import { getAdminApps, type AdminApp } from '@/api/app'
+
+// 배포 포털에서 옮긴 앱 관리 화면(S15P31A406-306). 앱을 누르면 배포 포털의 앱 상세로 갑니다.
+vi.mock('@/api/app', async (importOriginal) => ({
+  ...(await importOriginal<typeof appApi>()),
+  getAdminApps: vi.fn<typeof appApi.getAdminApps>(),
+}))
+
+const PORTAL = 'https://portal.example.invalid'
+
+const PENDING: AdminApp = {
+  projectId: 3,
+  name: '판매량 대시보드',
+  domain: 'sales-dashboard',
+  category: 'DASHBOARD',
+  status: 'OPERATING',
+  stage: 'PENDING_REVIEW',
+  devDeployed: true,
+  owner: { memberId: 11, name: '홍길동' },
+  repoUrl: 'gscode-apps/sales-dashboard',
+  repoWebUrl: 'https://gitlab.example.invalid/gscode-apps/sales-dashboard',
+  createdAt: '2026-10-01T09:00:00+09:00',
+  updatedAt: '2026-10-20T14:05:00+09:00',
+}
+const CHECKING: AdminApp = {
+  ...PENDING,
+  projectId: 4,
+  name: '출장 신청',
+  domain: 'trip-form',
+  category: 'ETC',
+  status: 'DEVELOPING',
+  stage: 'DEVELOPING',
+  owner: { memberId: 12, name: '김현업' },
+  repoUrl: null,
+  repoWebUrl: null,
+}
+
+async function mountView(path = '/apps') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/apps', name: 'app-management', component: AppManagementView }],
+  })
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(AppManagementView, { global: { plugins: [router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+type Wrapper = Awaited<ReturnType<typeof mountView>>['wrapper']
+
+async function press(wrapper: Wrapper, group: string, text: string) {
+  const button = wrapper
+    .get(`[aria-label="${group}"]`)
+    .findAll('button')
+    .find((item) => item.text() === text)
+  if (!button) throw new Error(`${group}에 ${text} 버튼이 없습니다.`)
+  await button.trigger('click')
+  await flushPromises()
+}
+
+function lastQuery() {
+  return vi.mocked(getAdminApps).mock.lastCall?.[0]
+}
+
+enableAutoUnmount(afterEach)
+
+describe('AppManagementView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('VITE_PORTAL_URL', PORTAL)
+    vi.mocked(getAdminApps).mockResolvedValue({
+      items: [PENDING, CHECKING],
+      page: 1,
+      totalCount: 12,
+    })
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('모든 앱을 단계 · 분류 배지, 도메인, 저장소, 담당 현업자, 최근 변경 시각과 함께 보여 준다', async () => {
+    const { wrapper } = await mountView()
+
+    expect(wrapper.find('h2').text()).toBe('앱 관리')
+    expect(getAdminApps).toHaveBeenCalledWith({
+      keyword: '',
+      stage: null,
+      category: null,
+      sort: 'UPDATED',
+      page: 1,
+      size: 10,
+    })
+    expect(wrapper.text()).toContain('전체 앱 12개')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows.map((row) => row.findAll('td').map((cell) => cell.text()))).toEqual([
+      [
+        '판매량 대시보드',
+        '승인 대기',
+        '대시보드',
+        'sales-dashboard',
+        'gscode-apps/sales-dashboard (새 탭에서 열림)',
+        '홍길동',
+        '2026.10.20 14:05',
+      ],
+      // 확인용 배포를 마친 만드는 중 앱은 「확인용 배포 완료」, 저장소가 없으면 「연결 전」입니다.
+      [
+        '출장 신청',
+        '확인용 배포 완료',
+        '기타',
+        'trip-form',
+        '연결 전',
+        '김현업',
+        '2026.10.20 14:05',
+      ],
+    ])
+    const repo = rows[0]?.get(`a[href="${PENDING.repoWebUrl}"]`)
+    expect(repo?.attributes('target')).toBe('_blank')
+    expect(repo?.attributes('rel')).toBe('noopener noreferrer')
+    expect(wrapper.text()).toContain('1 / 2')
+  })
+
+  it('앱 이름은 배포 포털의 앱 상세로 보내고, 포털 주소가 없으면 이름만 보여 준다', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.get('tbody tr td a').attributes('href')).toBe(`${PORTAL}/apps/3`)
+    wrapper.unmount()
+
+    vi.stubEnv('VITE_PORTAL_URL', '')
+    const { wrapper: local } = await mountView()
+    expect(local.findAll('tbody tr')[1]?.find('a').exists()).toBe(false)
+    expect(local.get('tbody tr td').text()).toBe('판매량 대시보드')
+  })
+
+  it('검색 · 단계 · 분류 · 정렬은 주소 쿼리에 두고 첫 페이지부터 다시 부른다', async () => {
+    const { wrapper, router } = await mountView('/apps?page=2')
+    expect(lastQuery()).toMatchObject({ page: 2 })
+
+    await press(wrapper, '단계 필터', '운영 중')
+    expect(lastQuery()).toMatchObject({ stage: 'OPERATING', page: 1 })
+    await press(wrapper, '분류 필터', '대시보드')
+    expect(lastQuery()).toMatchObject({ stage: 'OPERATING', category: 'DASHBOARD' })
+    await press(wrapper, '정렬', '이름순')
+    expect(lastQuery()).toMatchObject({ sort: 'NAME' })
+    await wrapper.get('input[aria-label="앱 검색"]').setValue('  판매  ')
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    expect(lastQuery()).toMatchObject({ keyword: '판매', page: 1 })
+    expect(router.currentRoute.value.query).toEqual({
+      stage: 'OPERATING',
+      category: 'DASHBOARD',
+      sort: 'NAME',
+      keyword: '판매',
+    })
+    expect(wrapper.text()).toContain('검색 결과 12개')
+
+    // 필터 초기화는 정렬을 남깁니다.
+    const reset = wrapper.findAll('button').find((button) => button.text() === '필터 초기화')
+    await reset?.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ sort: 'NAME' })
+    expect(lastQuery()).toMatchObject({ keyword: '', stage: null, category: null, sort: 'NAME' })
+  })
+
+  it('다음 · 이전 버튼으로 페이지를 넘긴다', async () => {
+    const { wrapper } = await mountView()
+
+    const next = wrapper.findAll('button').find((button) => button.text() === '다음')
+    await next?.trigger('click')
+    await flushPromises()
+    expect(lastQuery()).toMatchObject({ page: 2 })
+    expect(wrapper.text()).toContain('2 / 2')
+  })
+
+  it('조건에 맞는 앱이 없으면 안내를 보여 준다', async () => {
+    vi.mocked(getAdminApps).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
+    const { wrapper } = await mountView('/apps?keyword=없는앱')
+
+    expect(wrapper.text()).toContain('조건에 맞는 앱이 없습니다')
+  })
+
+  it('불러오지 못하면 상태 코드에 맞는 안내를 보여 준다', async () => {
+    vi.mocked(getAdminApps).mockRejectedValue(new ApiError(403, 'ERR-COMMON-03', '권한 없음'))
+    const { wrapper } = await mountView()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('권한이 없습니다.')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(0)
+  })
+})

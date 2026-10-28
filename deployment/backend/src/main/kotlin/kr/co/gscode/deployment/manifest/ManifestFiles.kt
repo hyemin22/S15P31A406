@@ -85,27 +85,47 @@ data class AppManifest(
     }
 }
 
-/** `releases/<배포 ID>/values.yaml`. 컨테이너 앱은 [image], 정적 앱은 [artifact]만 적습니다. */
+/**
+ * `releases/<배포 ID>/values.yaml`. 컨테이너 앱은 [image], 정적 앱은 [artifact]만 적습니다.
+ * [replicas]는 운영 관리가 실행을 멈출 때만 0으로 적고, 비어 있으면 앱 차트 기본값(1)입니다.
+ */
 data class ReleaseManifest(
     val release: String,
     val namespace: String,
     val image: String? = null,
     val artifact: String? = null,
+    val replicas: Int? = null,
 ) {
     /** 이 release의 산출물 참조입니다. 공개 요청의 `imageName`과 비교합니다. */
     val reference: String?
         get() = image ?: artifact
 
-    fun render(): String = renderFlat("release" to release, "namespace" to namespace, "image" to image, "artifact" to artifact)
+    fun render(): String =
+        renderFlat(
+            "release" to release,
+            "namespace" to namespace,
+            "image" to image,
+            "artifact" to artifact,
+            "replicas" to replicas?.toString(),
+        )
 
     companion object {
         fun parse(text: String?): ReleaseManifest? {
             val values = SimpleYaml.parse(text ?: return null)
             val release = values["release"] as? String ?: return null
-            return ReleaseManifest(release, values["namespace"] as? String ?: "", values["image"] as? String, values["artifact"] as? String)
+            return ReleaseManifest(
+                release,
+                values["namespace"] as? String ?: "",
+                values["image"] as? String,
+                values["artifact"] as? String,
+                (values["replicas"] as? String)?.toIntOrNull(),
+            )
         }
     }
 }
+
+/** 앱 주소의 환경입니다. 개발 주소(dev)와 공개 주소(prod)에 대응합니다. */
+enum class RouteEnv { DEV, PROD }
 
 /** 주소 하나가 가리키는 release입니다. 정적 앱은 S3 경로를 함께 적습니다. */
 data class RouteTarget(

@@ -103,8 +103,8 @@ DB와 Redis를 하나의 분산 트랜잭션으로 묶지 않습니다. Redis �
 브라우저가 인증 서버(`VITE_AUTH_BASE_URL`)를 직접 부릅니다. 운영 관리가 로그인 토큰을 받는 방식과 같고, 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)가 운영 관리 출처를 이미 허용합니다.
 HTTPS 로컬 실행과 `VITE_AUTH_BASE_URL` 설정은 [SSO 개발 가이드](auth-sso-development.md)를 따릅니다.
 
-- 배포 포털에서 로그인을 마치면 ADMIN은 앱 관리(`/admin/apps`)로, 나머지 역할은 `/dashboard` 대시보드로 이동합니다. 본인 정보 화면(`/account`)은 헤더의 이름을 눌러 엽니다. `/auth/callback`은 로그인 복원 후 이동하는 중간 경로입니다.
-- 공유 세션이 Refresh 쿠키로 로그인을 복원합니다. Access JWT는 메모리에만 보관하고 업무 API에는 Bearer로 전달합니다. 미인증 사용자는 로그인 화면으로, 관리자 화면(`/admin/apps`, `/admin/data-sources`)에 접근한 일반 사용자는 접근 제한 화면으로 이동합니다. 승인 목록·상세(`/approvals`, `/approvals/:publishRequestId`)는 REVIEWER·ADMIN만 접근하며 DEVELOPER는 주소를 직접 입력해도 접근 제한 화면으로 이동합니다. 화면 이용 중 역할이 바뀌면 동일한 제한을 다시 적용합니다.
+- 배포 포털에서 로그인을 마치면 ADMIN은 운영 관리의 앱 관리(`VITE_OPS_URL`의 `/apps`, S15P31A406-306. 운영 관리 주소가 없으면 대시보드)로, 나머지 역할은 `/dashboard` 대시보드로 이동합니다. 본인 정보 화면(`/account`)은 헤더의 이름을 눌러 엽니다. `/auth/callback`은 로그인 복원 후 이동하는 중간 경로입니다.
+- 공유 세션이 Refresh 쿠키로 로그인을 복원합니다. Access JWT는 메모리에만 보관하고 업무 API에는 Bearer로 전달합니다. 미인증 사용자는 로그인 화면으로 이동합니다. 관리자 화면(사용자 · 역할, 앱 관리, 데이터 소스)은 운영 관리로 옮겨 배포 포털에 없고, 예전 주소(`/admin/users`, `/admin/apps`, `/admin/data-sources`)는 `VITE_OPS_URL`의 같은 화면으로 보냅니다(S15P31A406-267, S15P31A406-306). 승인 목록·상세(`/approvals`, `/approvals/:publishRequestId`)는 REVIEWER·ADMIN만 접근하며 DEVELOPER는 주소를 직접 입력해도 접근 제한 화면으로 이동합니다. 화면 이용 중 역할이 바뀌면 동일한 제한을 다시 적용합니다.
 - 이름·사번 검색, 역할 필터, 10명 단위 페이지 이동, 다시 불러오기를 지원합니다. 검색어·역할·페이지는 운영 관리의 다른 목록처럼 주소 쿼리에 둡니다. 이메일·사번·역할·활성 상태·등록일은 실제 API 값을 표시합니다. API에 없는 부서와 마지막 로그인 시각은 임의 생성하지 않습니다.
 - 역할 변경은 대상 계정과 변경 전후 역할을 확인한 뒤 적용합니다. 기존 로그인 종료를 안내하며 자신의 역할 변경은 비활성화합니다. 서버에서도 자기 변경·마지막 관리자 보호를 검증합니다.
 - 변경 요청은 자동 재전송하지 않습니다. 실패하면 확인창에 오류를 남기고, 성공하면 목록을 다시 조회합니다. 마지막 관리자 보호(409)는 운영 관리의 409 규칙대로 확인창을 닫고 화면 위쪽에 알린 뒤 목록을 다시 조회합니다. 401은 배포 포털 로그인으로 보내며 403은 권한 오류로 표시합니다. 본인 계정은 USER-01의 `memberId`로 가립니다.
@@ -125,4 +125,5 @@ HTTPS 로컬 실행과 `VITE_AUTH_BASE_URL` 설정은 [SSO 개발 가이드](aut
 - 화면: `ops/frontend`의 라우터 검사(`checkAccess`)가 로그인을 확인한 뒤 플랫폼 JWT의 `roles`에 `ADMIN`이 없으면 권한 없음 화면(`/forbidden`)으로 보냅니다. 이 화면은 운영 관리 레이아웃 밖에 있어 메뉴를 그리지 않고 API도 부르지 않으며, 배포 포털(`VITE_PORTAL_URL`)로 가는 버튼만 있습니다. 로그인 확인을 끈 로컬 개발 서버(`VITE_AUTH_BASE_URL` 없음)는 역할도 확인하지 않습니다.
 - API: 운영 관리 백엔드의 `SecurityConfig`가 `/api/v1/admin/**`을 `PlatformJwt.authenticationConverter()`로 바꾼 권한 중 `ROLE_ADMIN`에게만 엽니다. 토큰이 없으면 401 `ERR-COMMON-02`, 다른 역할은 403 `ERR-COMMON-03`이고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다. 공개키가 없는 로컬 모드(`X-Member-Id` 헤더)는 서비스의 확인만 씁니다.
 - 현업자가 MCP(`get_service_health`)·메일의 연장 링크·알림으로 부르는 `/api/v1/services/**`, `/api/v1/notifications/**`와 서비스 토큰으로 부르는 `/internal/**`은 보안 설정에서 역할로 막지 않고 각 서비스가 확인합니다. 권한 표는 [운영 관리 API 명세서](../../../ops/운영관리_API명세서_v0.7.md#api-목록)를 따릅니다.
-- 검증: 저장소 루트에서 `./gradlew :ops:build`(`AdminApiAccessTests`), `ops/frontend`에서 `npx vitest run`(`adminOnly.spec.ts`, `auth.spec.ts`)을 실행합니다.
+- 앱 관리(`/apps`)·데이터 소스(`/data-sources`, S15P31A406-306): API(PROJ-11, DS-01~04)는 배포 플랫폼 백엔드에 있습니다. 운영 관리 주소의 그 경로만 Gateway가 배포 플랫폼 백엔드로 보내므로, 관리자 확인은 배포 플랫폼 백엔드의 보안 설정(`/api/v1/admin/**`은 `ADMIN`만, 다른 역할은 403 `ERR-COMMON-03`)과 서비스의 DB 역할 확인이 합니다. 화면은 403을 「권한이 없습니다.」로 알립니다.
+- 검증: 저장소 루트에서 `./gradlew :ops:build`(`AdminApiAccessTests`), `ops/frontend`에서 `npx vitest run`(`adminOnly.spec.ts`, `auth.spec.ts`, `AppManagementView.spec.ts`, `DataSourceView.spec.ts`)을, 경로 나누기는 `node --test infra/helm/platform-apps/tests/admin-routes.test.mjs`를 실행합니다.

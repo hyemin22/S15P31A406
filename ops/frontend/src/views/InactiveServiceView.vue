@@ -9,6 +9,7 @@ import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import { formatMonthDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -21,6 +22,7 @@ import {
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 
 interface StageInfo {
@@ -92,6 +94,8 @@ const page = computed(() => Math.max(1, Math.floor(Number(route.query.page)) || 
 const stageInfo = computed(() => STAGE_INFO[selectedStage.value])
 
 const counts = ref<Partial<Record<CleanupStage, number>>>({})
+/** 단계별 개수를 처음 세는 동안에만 숫자 자리에 스켈레톤을 둡니다. 실패한 단계는 「-」로 남습니다. */
+const countsLoaded = ref(false)
 const items = ref<CleanupItem[]>([])
 const totalCount = ref(0)
 const listError = ref<string | null>(null)
@@ -125,6 +129,7 @@ async function loadCounts() {
   const results = await Promise.allSettled(
     STAGES.map((stage) => getCleanupList({ stage, page: 1, size: 1 })),
   )
+  countsLoaded.value = true
   // 실패한 단계는 이전 값을 그대로 둡니다.
   counts.value = {
     ...counts.value,
@@ -195,7 +200,12 @@ watch(history.inProgress, (now, before) => {
       <span class="text-caption text-muted-foreground">
         {{ STAGE_INFO[stage].title }} · {{ STAGE_INFO[stage].rule }}
       </span>
-      <b class="text-2xl leading-9 font-bold tabular-nums">{{ counts[stage] ?? '-' }}</b>
+      <Skeleton
+        v-if="!countsLoaded && counts[stage] === undefined"
+        class="my-1.5 h-6 w-8"
+        aria-hidden="true"
+      />
+      <b v-else class="text-2xl leading-9 font-bold tabular-nums">{{ counts[stage] ?? '-' }}</b>
     </button>
   </div>
 
@@ -203,7 +213,7 @@ watch(history.inProgress, (now, before) => {
   <div class="grid gap-4 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
     <SectionCard :title="stageInfo.title" body-class="p-0">
       <p v-if="listError" class="p-6 text-danger" role="alert">{{ listError }}</p>
-      <Table v-else>
+      <Table v-else :aria-busy="loading">
         <TableHeader>
           <TableRow>
             <TableHead>서비스</TableHead>
@@ -290,7 +300,12 @@ watch(history.inProgress, (now, before) => {
               </Button>
             </TableCell>
           </TableRow>
-          <TableEmpty v-if="!loading && items.length === 0" :colspan="6">
+          <SkeletonTableRows
+            v-if="loading && items.length === 0"
+            :columns="6"
+            label="서비스 목록을 불러오는 중"
+          />
+          <TableEmpty v-else-if="!loading && items.length === 0" :colspan="6">
             해당 단계의 서비스가 없습니다.
           </TableEmpty>
         </TableBody>

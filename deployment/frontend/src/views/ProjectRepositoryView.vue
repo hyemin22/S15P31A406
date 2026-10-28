@@ -11,6 +11,9 @@ import { downloadStarter } from '@/api/plugin'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
+import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AiClientSelector from '@/components/project/AiClientSelector.vue'
 import CreateSteps from '@/components/project/CreateSteps.vue'
@@ -253,4 +256,12 @@ onMounted(load)
     <PageHeader title="저장소 생성" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
+
+  <LoadingRegion v-else label="앱을 불러오는 중">
+    <SkeletonPageHeader />
+    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <SkeletonCard :lines="4" />
+      <SkeletonCard :lines="3" />
+    </div>
+  </LoadingRegion>
 </template>

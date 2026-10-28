@@ -208,16 +208,17 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
   - **요청 구분**: 요청 ID는 배포 ID 형식(`{프로젝트 ID}-{16진수 32자리}`)을 지켜 Jenkins는 바꾸지 않습니다. 16진수 32자리는 요청 시각(초, 8자리)과 촬영 토큰 비밀키로 만든 HMAC-SHA256 서명(24자리)이고, 서명은 프로젝트 ID·요청 시각·요청할 때의 썸네일 키를 묶습니다. HOOK-03은 서명이 맞고 15분 안이며 썸네일이 요청할 때와 같을 때만 직접 올린 썸네일을 바꿉니다. 그래서 배포 뒤 자동 촬영(무작위 배포 ID)은 직접 올린 썸네일을 못 바꾸고, 요청한 뒤 이미지를 다시 올렸으면 나중에 올린 이미지가 남습니다. 서명으로 확인하므로 DB에 요청을 기록하지 않습니다.
   - **가능 여부**: PROJ-02의 `thumbnailCaptureEnabled`(서버에 촬영 비밀키가 있는지)와 `developImageName`(확인용 배포가 있는지)으로 화면이 버튼을 막고 이유를 툴팁으로 보여 줍니다. API도 같은 조건을 다시 확인해 ERR-PROJ-11(503)·ERR-PROJ-12(409)로 거절합니다. 확인용 배포는 `developImageName`이 있는지로만 보고, 반영 중이면 그때 떠 있는 화면을 찍습니다. 주소가 아직 열리지 않으면 촬영 Job만 실패하고 썸네일은 그대로입니다.
   - **연속 요청**: 같은 앱은 1분(`gscode.thumbnails.capture.manual-cooldown`) 안에 다시 요청하면 ERR-PROJ-13(429)입니다. pod 메모리에만 두는 연속 클릭 방어입니다. Jenkins를 부르지 못하면(ERR-COMMON-07) 바로 다시 요청할 수 있습니다. 화면은 요청 뒤 버튼을 막고 「촬영을 요청했습니다. 1~2분 뒤 이미지가 바뀝니다.」를 보여 주며, PROJ-02를 20초마다 최대 6번만 다시 읽어 `thumbnailUrl`이 바뀌면 새 이미지를 그립니다. 그래도 그대로면 「다시 확인」으로 한 번 더 읽습니다.
-- **MCP**: 이미지 파일을 주고받거나 찍은 이미지를 보고 고르는 포털 전용 API라 PROJ-12~15는 `@McpExcluded`입니다. 확인용 배포(DEP-01) 뒤에는 자동으로 찍으므로 AI 도구가 촬영을 따로 부를 필요가 없고, AI 도구는 PROJ-01·02의 `thumbnailUrl`로 썸네일이 있는지만 봅니다.
+- **MCP (S15P31A406-298)**: 이미지 파일을 주고받는 PROJ-12~14는 포털 전용이라 `@McpExcluded`입니다. 파일 없이 부르는 PROJ-15만 `capture_thumbnail` 도구로 열어, 현업자 AI 도구가 화면을 고쳐 확인용 배포(DEP-01)를 다시 한 뒤 사용자가 원하면 썸네일을 새로 찍게 합니다. 직접 올린 썸네일도 바꾸므로 `destructiveHint: true`이고, 사용자 동의를 받은 뒤 부릅니다. 결과는 1~2분 뒤 PROJ-02(`get_project`)의 `thumbnailUrl`이 바뀌는지로 봅니다. ERR-PROJ-11(꺼진 서버)·ERR-PROJ-12(확인용 배포 없음)·ERR-PROJ-13(1분 안 연속 요청)은 다시 부르지 않도록 `retryable: false`와 오류별 `hint`(포털에서 직접 올리기·관리자 문의, `request_dev_deploy` 먼저, 1~2분 뒤 `thumbnailUrl` 확인)를 줍니다.
 
 #### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
 
-- **PROJ-11**은 배포 포털 「앱 관리」(ADM-05)의 목록입니다. PROJ-01은 승인 대기 단계, 담당 현업자 이름 검색, 최근 변경순 정렬이 없고 MCP로 현업자에게도 열려 있어 바꾸지 않고, 관리자 경로에 따로 둡니다.
+- **PROJ-11**은 「앱 관리」(ADM-05, S15P31A406-306부터 운영 관리 화면)의 목록입니다. PROJ-01은 승인 대기 단계, 담당 현업자 이름 검색, 최근 변경순 정렬이 없고 MCP로 현업자에게도 열려 있어 바꾸지 않고, 관리자 경로에 따로 둡니다.
 - 담당 현업자와 상관없이 폐기되지 않은 앱을 모두 봅니다. 폐기(`DISPOSED`)된 앱은 상세·수정·삭제를 할 수 없어(ERR-PROJ-01) 보여 주지 않습니다.
 - `keyword`는 이름·도메인·담당 현업자 이름에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `stage`는 PROJ-08과 같은 진행 단계(`DEVELOPING`, `PENDING_REVIEW`, `OPERATING`, `STOPPED`) 하나, `category`는 하나입니다. 승인 대기 요청은 앱마다 하나뿐이고 가장 최근 요청이므로, 승인 대기 요청이 있는지로 단계를 거릅니다.
 - `sort`는 `UPDATED`(기본, 최근 변경순)와 `NAME`(이름순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
 - 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "repoUrl", "repoWebUrl", "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `repoUrl`·`repoWebUrl`은 PROJ-02와 같은 GitLab 저장소 경로와 웹 주소(저장소가 없으면 `null`, S15P31A406-256)이며, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
 - 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). 관리 동작은 새로 두지 않고 앱 상세에서 PROJ-05·09·10을 그대로 씁니다.
+- **호출 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -235,7 +236,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-12 | 앱 썸네일 조회 | GET | `/api/v1/projects/{projectId}/thumbnail?v={}` | 로그인(운영 중이 아닌 앱은 소유자·승인자·관리자) | 선택 | | 썸네일 이미지 파일 자체(`image/png`·`image/jpeg`·`image/webp`)로 응답한다(위 「앱 썸네일 구현 계약」). 썸네일이 없으면 ERR-PROJ-08(404). |
 | PROJ-13 | 앱 썸네일 올리기 | PUT | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | `multipart/form-data`의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꾸고 `{ "data": { "thumbnailUrl" } }`로 응답한다. 형식이 다르면 ERR-PROJ-09(400), 크면 ERR-PROJ-10(413), `file`이 없으면 ERR-COMMON-01. |
 | PROJ-14 | 앱 썸네일 지우기 | DELETE | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | 썸네일을 지운다(204). 없어도 204다. 화면은 기본 그림을 보여 준다. |
-| PROJ-15 | 앱 썸네일 자동 촬영 요청 | POST | `/api/v1/projects/{projectId}/thumbnail/capture` | 소유자, 관리자 | 선택 | | 지금 확인용 주소의 첫 화면을 찍는 Jenkins 촬영 Job을 실행하고 202 `{ "data": { "requestId" } }`로 응답한다(S15P31A406-291). 1~2분 뒤 HOOK-03으로 결과가 오면 직접 올린 썸네일도 바꾼다(위 「앱 썸네일 구현 계약」). 촬영 기능이 꺼져 있으면 ERR-PROJ-11(503), 확인용 배포가 없으면 ERR-PROJ-12(409), 1분 안에 다시 요청하면 ERR-PROJ-13(429), Jenkins를 부르지 못하면 ERR-COMMON-07(502). |
+| PROJ-15 | 앱 썸네일 자동 촬영 요청 | POST | `/api/v1/projects/{projectId}/thumbnail/capture` | 소유자, 관리자 | 선택 | `capture_thumbnail` | 지금 확인용 주소의 첫 화면을 찍는 Jenkins 촬영 Job을 실행하고 202 `{ "data": { "requestId" } }`로 응답한다(S15P31A406-291). 1~2분 뒤 HOOK-03으로 결과가 오면 직접 올린 썸네일도 바꾼다(위 「앱 썸네일 구현 계약」). 촬영 기능이 꺼져 있으면 ERR-PROJ-11(503), 확인용 배포가 없으면 ERR-PROJ-12(409), 1분 안에 다시 요청하면 ERR-PROJ-13(429), Jenkins를 부르지 못하면 ERR-COMMON-07(502). |
 
 ### 즐겨찾기
 
@@ -267,6 +268,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 테이블은 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
 - 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
+- **관리 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다. DS-01은 배포 포털 공개 요청 화면도 계속 부릅니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -497,6 +499,11 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 | HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나(단, PROJ-15로 요청한 결과는 요청 뒤 썸네일이 그대로면 바꾼다), 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md). |
 | HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
+| INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
+| INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
+| INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |
+| INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 보관이 부른다. PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 지우고 데이터·이미지·저장소는 남긴다(204, 멱등) |
+| INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
 
 ### 배포 승인
 

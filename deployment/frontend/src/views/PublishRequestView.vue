@@ -20,6 +20,9 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
 import PageHeader from '@/components/common/PageHeader.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
+import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 
@@ -425,4 +428,11 @@ onMounted(load)
     <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
+
+  <LoadingRegion v-else label="앱을 불러오는 중">
+    <SkeletonPageHeader />
+    <div class="flex max-w-3xl flex-col gap-4">
+      <SkeletonCard :header="false" :lines="6" />
+    </div>
+  </LoadingRegion>
 </template>
