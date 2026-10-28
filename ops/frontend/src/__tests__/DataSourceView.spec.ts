@@ -1,0 +1,328 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import DataSourceView from '@/views/DataSourceView.vue'
+import type { DataSource } from '@/api/dataSource'
+
+// 배포 포털에서 옮긴 데이터 소스 화면(S15P31A406-306). API는 Gateway가 배포 플랫폼 백엔드로 보내는 같은 출처 경로입니다.
+// 로그인 확인이 꺼진 로컬 모드(VITE_AUTH_BASE_URL 없음)라 요청에 토큰을 붙이지 않습니다.
+
+const SALES: DataSource = {
+  dataSourceId: 1,
+  target: 'ATHENA_TABLE',
+  key: 'sales.daily_sales',
+  permissions: ['READ'],
+  displayName: '일별 판매 실적',
+  description: '주유소별 일 판매량',
+}
+const BUCKET: DataSource = {
+  dataSourceId: 2,
+  target: 'OBJECT_STORAGE',
+  key: 'gscode-report',
+  permissions: ['CREATE', 'READ'],
+  displayName: '보고서 파일',
+  description: null,
+}
+const PRIVATE_APP_TABLE: DataSource = {
+  dataSourceId: 3,
+  target: 'SHARED_RDBMS',
+  key: null,
+  permissions: ['PRIVATE_APP_TABLE'],
+  displayName: '앱 전용 테이블',
+  description: null,
+}
+
+function errorResponse(status: number, code: string, message: string): Response {
+  return Response.json({ error: { code, message, traceId: 'trace-1' } }, { status })
+}
+
+/** 응답을 차례로 돌려줍니다. 첫 응답은 데이터 소스 목록(DS-01)입니다. */
+function fetchSequence(...responses: Response[]) {
+  const mock = vi.fn<typeof fetch>()
+  responses.forEach((response) => mock.mockResolvedValueOnce(response))
+  return mock
+}
+
+async function mountView(fetchMock: ReturnType<typeof fetchSequence>) {
+  vi.stubGlobal('fetch', fetchMock)
+  const wrapper = mount(DataSourceView, { attachTo: document.body })
+  await flushPromises()
+  return wrapper
+}
+
+/** 대화상자는 body로 옮겨 그려지므로 document에서 찾습니다. */
+function inBody(selector: string): DOMWrapper<HTMLElement> {
+  const element = document.body.querySelector<HTMLElement>(selector)
+  if (!element) throw new Error(`${selector}가 없습니다.`)
+  return new DOMWrapper(element)
+}
+
+function buttonInBody(text: string): DOMWrapper<HTMLElement> {
+  const button = [...document.body.querySelectorAll<HTMLElement>('button')].find(
+    (element) => element.textContent?.trim() === text,
+  )
+  if (!button) throw new Error(`${text} 버튼이 없습니다.`)
+  return new DOMWrapper(button)
+}
+
+function dialogAlert(): string | undefined {
+  return document
+    .querySelector('[role="dialog"] [role="alert"], [role="alertdialog"] [role="alert"]')
+    ?.textContent?.trim()
+}
+
+async function openCreate(wrapper: Awaited<ReturnType<typeof mountView>>) {
+  await buttonInBody('데이터 소스 등록').trigger('click')
+  await flushPromises()
+  return wrapper
+}
+
+enableAutoUnmount(afterEach)
+afterEach(() => vi.unstubAllGlobals())
+
+describe('DataSourceView', () => {
+  it('데이터 소스의 표시명 · 종류 · 테이블명 · 세부 권한을 보여 준다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [SALES, BUCKET, PRIVATE_APP_TABLE] }))
+    const wrapper = await mountView(fetchMock)
+
+    expect(wrapper.find('h2').text()).toBe('데이터 소스')
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/data-sources', expect.anything())
+    const rows = wrapper.findAll('tbody tr')
+    expect(
+      rows.map((row) =>
+        row
+          .findAll('td')
+          .map((cell) => cell.text())
+          .slice(0, 4),
+      ),
+    ).toEqual([
+      ['일별 판매 실적주유소별 일 판매량', 'Athena 테이블', 'sales.daily_sales', '읽기'],
+      ['보고서 파일', '오브젝트 스토리지', 'gscode-report', '생성읽기'],
+      // 테이블명 없는 앱 전용 테이블은 「앱 전용」으로 보여 줍니다.
+      ['앱 전용 테이블', '공용 PostgreSQL', '앱 전용', '앱 전용 테이블'],
+    ])
+  })
+
+  it('등록한 데이터 소스가 없으면 안내를 보여 준다', async () => {
+    const wrapper = await mountView(fetchSequence(Response.json({ data: [] })))
+
+    expect(wrapper.text()).toContain('등록한 데이터 소스가 없습니다.')
+  })
+
+  it('목록을 불러오지 못하면 상태 코드에 맞는 안내를 보여 준다', async () => {
+    const wrapper = await mountView(
+      fetchSequence(errorResponse(403, 'ERR-COMMON-03', '접근 권한이 없습니다.')),
+    )
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('권한이 없습니다.')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('등록 대화상자에서 입력한 값으로 등록하고 알린 뒤 목록을 다시 불러온다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [] }),
+      Response.json({ data: BUCKET }, { status: 201 }),
+      Response.json({ data: [BUCKET] }),
+    )
+    const wrapper = await openCreate(await mountView(fetchMock))
+
+    await inBody('#data-source-target-OBJECT_STORAGE').trigger('click')
+    expect(inBody('label[for="data-source-key"]').text()).toBe('버킷')
+    await inBody('#data-source-key').setValue('  gscode-report ')
+    await inBody('#data-source-permission-READ').trigger('click')
+    await inBody('#data-source-permission-CREATE').trigger('click')
+    await inBody('#data-source-display-name').setValue('보고서 파일')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          target: 'OBJECT_STORAGE',
+          key: 'gscode-report',
+          permissions: ['CREATE', 'READ'],
+          displayName: '보고서 파일',
+          description: null,
+        }),
+      }),
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('[role="status"]').text()).toBe('보고서 파일을(를) 등록했습니다.')
+    expect(wrapper.findAll('tbody tr')[0]?.text()).toContain('보고서 파일')
+    expect(document.body.querySelector('#data-source-form')).toBeNull()
+  })
+
+  it('필수 값이나 세부 권한이 비면 요청하지 않고 알려 준다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dialogAlert()).toBe('표시 항목을 모두 입력해 주세요.')
+    expect(inBody('#data-source-key').attributes('aria-invalid')).toBe('true')
+
+    await inBody('#data-source-key').setValue('sales.daily')
+    await inBody('#data-source-display-name').setValue('판매')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dialogAlert()).toBe('세부 권한을 하나 이상 골라 주세요.')
+  })
+
+  it('공용 PostgreSQL에 앱 전용 테이블 권한만 고르면 테이블명을 비워 null로 보낸다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [] }),
+      Response.json({ data: PRIVATE_APP_TABLE }, { status: 201 }),
+      Response.json({ data: [PRIVATE_APP_TABLE] }),
+    )
+    await openCreate(await mountView(fetchMock))
+
+    await inBody('#data-source-target-SHARED_RDBMS').trigger('click')
+    // 기존 테이블을 읽는 권한이 섞이면 테이블명이 있어야 합니다.
+    await inBody('#data-source-permission-READ').trigger('click')
+    await inBody('#data-source-permission-PRIVATE_APP_TABLE').trigger('click')
+    await inBody('#data-source-display-name').setValue('앱 전용 테이블')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(inBody('#data-source-key').attributes('aria-invalid')).toBe('true')
+
+    await inBody('#data-source-permission-READ').trigger('click')
+    expect(inBody('label[for="data-source-key"]').text()).toMatch(/^테이블명\s+선택$/)
+    expect(inBody('#data-source-key-hint').text()).toContain('비워 둘 수 있습니다')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources',
+      expect.objectContaining({
+        body: JSON.stringify({
+          target: 'SHARED_RDBMS',
+          key: null,
+          permissions: ['PRIVATE_APP_TABLE'],
+          displayName: '앱 전용 테이블',
+          description: null,
+        }),
+      }),
+    )
+  })
+
+  it('수정 대화상자는 지금 값으로 채워지고, 고친 값으로 수정한다', async () => {
+    const renamed = { ...SALES, displayName: '판매 실적' }
+    const fetchMock = fetchSequence(
+      Response.json({ data: [SALES] }),
+      Response.json({ data: renamed }),
+      Response.json({ data: [renamed] }),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="일별 판매 실적 수정"]').trigger('click')
+    await flushPromises()
+    expect(inBody('#data-source-key').element).toHaveProperty('value', 'sales.daily_sales')
+    expect(inBody('#data-source-permission-READ').attributes('aria-checked')).toBe('true')
+    await inBody('#data-source-display-name').setValue('판매 실적')
+    await buttonInBody('저장').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources/1',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          target: 'ATHENA_TABLE',
+          key: 'sales.daily_sales',
+          permissions: ['READ'],
+          displayName: '판매 실적',
+          description: '주유소별 일 판매량',
+        }),
+      }),
+    )
+    expect(wrapper.get('[role="status"]').text()).toBe('판매 실적을(를) 수정했습니다.')
+    expect(wrapper.findAll('tbody tr')[0]?.text()).toContain('판매 실적')
+  })
+
+  it('같은 테이블명이 있으면(409) 서버의 안내를 대화상자에 보여 주고 창을 닫지 않는다', async () => {
+    const wrapper = await mountView(
+      fetchSequence(
+        Response.json({ data: [SALES] }),
+        errorResponse(
+          409,
+          'ERR-DS-02',
+          '같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다.',
+        ),
+      ),
+    )
+
+    await wrapper.get('button[aria-label="일별 판매 실적 수정"]').trigger('click')
+    await flushPromises()
+    await buttonInBody('저장').trigger('click')
+    await flushPromises()
+
+    expect(dialogAlert()).toBe('같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다.')
+    expect(document.body.querySelector('#data-source-form')).not.toBeNull()
+  })
+
+  it('쓰지 않는 데이터 소스를 삭제하면 알리고 목록을 다시 불러온다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [SALES] }),
+      new Response(null, { status: 204 }),
+      Response.json({ data: [] }),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="일별 판매 실적 삭제"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('일별 판매 실적을(를) 삭제할까요?')
+    await buttonInBody('삭제').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources/1',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('[role="status"]').text()).toBe('일별 판매 실적을(를) 삭제했습니다.')
+    expect(wrapper.text()).toContain('등록한 데이터 소스가 없습니다.')
+  })
+
+  it('쓰고 있는 데이터 소스(409)는 대화상자를 닫고 위쪽에 이유를 알린 뒤 다시 불러온다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [SALES] }),
+      errorResponse(409, 'ERR-DS-03', '사용 중인 데이터 소스는 삭제할 수 없습니다.'),
+      Response.json({ data: [SALES] }),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="일별 판매 실적 삭제"]').trigger('click')
+    await flushPromises()
+    await buttonInBody('삭제').trigger('click')
+    await flushPromises()
+
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(wrapper.get('[role="alert"]').text()).toBe('사용 중인 데이터 소스는 삭제할 수 없습니다.')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+  })
+
+  it('관리자가 아니라 거부되면(403) 대화상자에 권한 안내를 보여 준다', async () => {
+    const wrapper = await mountView(
+      fetchSequence(
+        Response.json({ data: [SALES] }),
+        errorResponse(403, 'ERR-COMMON-03', '접근 권한이 없습니다.'),
+      ),
+    )
+
+    await wrapper.get('button[aria-label="일별 판매 실적 삭제"]').trigger('click')
+    await flushPromises()
+    await buttonInBody('삭제').trigger('click')
+    await flushPromises()
+
+    expect(dialogAlert()).toBe('권한이 없습니다.')
+  })
+})
