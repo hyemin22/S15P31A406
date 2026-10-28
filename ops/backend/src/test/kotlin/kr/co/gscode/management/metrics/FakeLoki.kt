@@ -46,9 +46,18 @@ object FakeLoki {
     fun streams(streams: Map<String, List<Pair<Instant, String>>>): String {
         val result =
             streams.map { (source, lines) ->
-                val values = lines.joinToString(",") { (at, line) -> """["${at.epochSecond}${"%09d".format(at.nano)}","$line"]""" }
+                val values =
+                    lines.joinToString(",") { (at, line) -> """["${at.epochSecond}${"%09d".format(at.nano)}","${jsonString(line)}"]""" }
                 """{"stream":{"source":"$source","level":"error"},"values":[$values]}"""
             }
         return """{"status":"success","data":{"resultType":"streams","result":[${result.joinToString(",")}]}}"""
     }
+
+    // 로그 줄을 JSON 문자열 값으로 씁니다. 앱이 JSON으로 남긴 줄도 원문 그대로 담깁니다.
+    private fun jsonString(value: String) =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
 }

@@ -10,6 +10,9 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/common/PageHeader.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCardGrid from '@/components/common/skeleton/SkeletonCardGrid.vue'
+import { Skeleton } from '@/components/ui/skeleton'
 import AppInfoDialog from '@/components/project/AppInfoDialog.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
@@ -161,7 +164,13 @@ onMounted(() => load())
 
   <p v-if="loadError" role="alert" class="text-danger">{{ loadError }}</p>
 
-  <template v-else-if="loaded">
+  <!-- 조건을 바꿔 다시 읽는 동안에는 지난 결과를 흐리게 남겨 둡니다. -->
+  <div
+    v-else-if="loaded"
+    class="flex flex-col gap-6 transition-opacity"
+    :class="{ 'opacity-60': loading }"
+    :aria-busy="loading"
+  >
     <p class="text-caption text-muted-foreground">앱 {{ totalCount }}개</p>
     <p
       v-if="apps.length === 0"
@@ -205,7 +214,12 @@ onMounted(() => load())
     <div v-if="hasMore" class="flex justify-center">
       <Button variant="outline" :disabled="loading" @click="load(true)">더 보기</Button>
     </div>
-  </template>
+  </div>
+
+  <LoadingRegion v-else label="앱 목록을 불러오는 중">
+    <Skeleton class="h-4 w-14" />
+    <SkeletonCardGrid :count="6" />
+  </LoadingRegion>
 
   <AppInfoDialog v-model:open="detailOpen" :app="detailApp" />
 </template>

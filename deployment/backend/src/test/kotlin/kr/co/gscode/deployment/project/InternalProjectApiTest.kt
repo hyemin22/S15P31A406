@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.TestInternalTokens
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.GitLabAccessLevel
+import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
@@ -18,8 +19,11 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
+import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
 
@@ -31,6 +35,7 @@ class InternalProjectApiTest(
     @Autowired private val jdbcTemplate: JdbcTemplate,
     @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val entityManager: EntityManager,
+    @Autowired private val manifests: FakeDeployManifestStore,
 ) {
     private var adminId = 0L
     private var ownerId = 0L
@@ -40,6 +45,7 @@ class InternalProjectApiTest(
     @BeforeEach
     fun setUp() {
         gitLab.reset()
+        manifests.reset()
         adminId = insertMember("관리자", "ADMIN")
         ownerId = insertMember("김현업", "DEVELOPER")
         nextOwnerId = insertMember("박담당", "DEVELOPER")
@@ -128,6 +134,55 @@ class InternalProjectApiTest(
     }
 
     @Test
+    fun `실행을 멈추면 운영 주소의 release에 replicas 0을 커밋하고, 없는 앱은 404다`() {
+        val appId = insertApp("app-run", "FE_BE", status = "OPERATING", developImage = "img:dev", deployImage = "img:prod")
+        manifests.enabled = true
+        val directory = "apps/app-run-$appId"
+        manifests.files["$directory/routing.yaml"] = "prod:\n  release: $appId-r1\n"
+        manifests.files["$directory/releases/$appId-r1/values.yaml"] =
+            "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\n"
+
+        execution(appId, "PROD", running = false).andExpect { status { isNoContent() } }
+
+        assertEquals(
+            "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\nreplicas: 0\n",
+            manifests.files["$directory/releases/$appId-r1/values.yaml"],
+        )
+        execution(999, "PROD", running = false).andExpect { error(404, "ERR-PROJ-01") }
+        execution(appId, "STAGE", running = false).andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `실행 자원을 지우면 앱 디렉터리를 지우고 다시 불러도 성공한다`() {
+        val appId = insertApp("app-res", "FE_BE", status = "STOPPED")
+        manifests.enabled = true
+        manifests.files["apps/app-res-$appId/app.yaml"] = "x"
+
+        deleteResources(appId).andExpect { status { isNoContent() } }
+        deleteResources(appId).andExpect { status { isNoContent() } }
+
+        assertEquals(emptyList(), manifests.files.keys.filter { it.startsWith("apps/app-res-$appId/") })
+        assertEquals(1, manifests.commits.size)
+    }
+
+    @Test
+    fun `승인 대기 요청을 취소로 끝내고, 대기 요청이 없어도 성공한다`() {
+        val appId = insertApp("app-review", "FE_BE")
+        insertPublishRequest(appId, "PENDING", null)
+
+        cancelReview(appId).andExpect { status { isNoContent() } }
+        cancelReview(appId).andExpect { status { isNoContent() } }
+
+        entityManager.flush()
+        assertEquals(
+            listOf("CANCELED" to true),
+            jdbcTemplate.query("SELECT status::text, closed_at IS NOT NULL FROM publish_request WHERE app_id = ?", { rs, _ ->
+                rs.getString(1) to rs.getBoolean(2)
+            }, appId),
+        )
+    }
+
+    @Test
     fun `서비스 토큰이 아니면 401이다`() {
         val appId = insertApp("app-auth", "FE_BE")
 
@@ -149,6 +204,29 @@ class InternalProjectApiTest(
         mockMvc.get("/internal/v1/projects/deploy-info") {
             header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
             param("projectIds", projectIds)
+        }
+
+    private fun execution(
+        projectId: Long,
+        env: String,
+        running: Boolean,
+    ): ResultActionsDsl =
+        mockMvc.put("/internal/v1/projects/$projectId/execution") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"env": "$env", "running": $running}"""
+        }
+
+    private fun deleteResources(projectId: Long): ResultActionsDsl =
+        mockMvc.delete("/internal/v1/projects/$projectId/resources") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+        }
+
+    private fun cancelReview(projectId: Long): ResultActionsDsl =
+        mockMvc.post("/internal/v1/projects/$projectId/publish-requests/cancel") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"reason": "앱 중지로 자동 취소: 무응답", "actorId": null}"""
         }
 
     private fun changeOwner(
@@ -205,7 +283,7 @@ class InternalProjectApiTest(
     private fun insertPublishRequest(
         appId: Long,
         status: String,
-        closedAt: String,
+        closedAt: String?,
     ) {
         jdbcTemplate.update(
             """

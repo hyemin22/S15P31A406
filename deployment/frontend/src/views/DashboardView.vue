@@ -12,8 +12,11 @@ import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonList from '@/components/common/skeleton/SkeletonList.vue'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppStageBadge from '@/components/project/AppStageBadge.vue'
@@ -306,4 +309,20 @@ onMounted(load)
       </ul>
     </SectionCard>
   </template>
+
+  <LoadingRegion v-else label="대시보드를 불러오는 중">
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div
+        v-for="tile in 4"
+        :key="tile"
+        class="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4"
+      >
+        <Skeleton class="h-4 w-14" />
+        <Skeleton class="h-8 w-10" />
+      </div>
+    </div>
+    <SectionCard title="내 앱" body-class="gap-0 p-0">
+      <SkeletonList :rows="3" />
+    </SectionCard>
+  </LoadingRegion>
 </template>

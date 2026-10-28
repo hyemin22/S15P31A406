@@ -9,6 +9,10 @@ import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
+import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
+import { Skeleton } from '@/components/ui/skeleton'
 import SectionCard from '@/components/common/SectionCard.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
@@ -269,4 +273,20 @@ onMounted(load)
     <PageHeader title="공개 요청 현황" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
+
+  <LoadingRegion v-else label="공개 요청을 불러오는 중">
+    <SkeletonPageHeader action />
+    <SkeletonCard :header="false" :lines="0">
+      <div class="grid grid-cols-3 gap-4">
+        <div v-for="step in 3" :key="step" class="flex flex-col items-center gap-2">
+          <Skeleton class="size-8 rounded-full" />
+          <Skeleton class="h-4 w-16" />
+        </div>
+      </div>
+    </SkeletonCard>
+    <div class="grid items-start gap-4 lg:grid-cols-2">
+      <SkeletonCard :lines="3" />
+      <SkeletonCard :lines="3" />
+    </div>
+  </LoadingRegion>
 </template>

@@ -127,6 +127,49 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
     }
 
     @Test
+    fun `logstash JSON 줄은 메시지와 예외 첫 줄만 주고 그 밖의 줄은 원문 그대로 준다`() {
+        val appId = insertApp("sales", prod = true)
+        val withException =
+            """{"@timestamp":"2026-10-28T09:15:06.217+09:00","@version":"1","message":"주문 조회 실패: orderId=42",""" +
+                """"logger_name":"kr.co.gscode.app.order.OrderService","level":"ERROR","level_value":40000,""" +
+                """"stack_trace":"java.lang.IllegalStateException: 재고 서비스 응답 없음\n\tat app.OrderService.find(OrderService.kt:31)\n"}"""
+        val fromFrontend = """{"message":"프론트 오류: Cannot read properties of undefined (화면: /orders)","level":"ERROR","source":"FE"}"""
+        val text = "2026-10-28T09:15:06.217+09:00 ERROR 1 --- [sales] [nio-8080-exec-1] k.c.g.app.order.OrderService : DB 연결 실패"
+        val noMessage = """{"level":"ERROR","msg":"다른 형식"}"""
+        val broken = "{not json"
+        val now = Instant.now()
+        FakeLoki.respond = {
+            200 to
+                FakeLoki.streams(
+                    mapOf(
+                        "BE" to
+                            listOf(
+                                now.minusSeconds(1) to withException,
+                                now.minusSeconds(3) to text,
+                                now.minusSeconds(4) to noMessage,
+                                now.minusSeconds(5) to broken,
+                            ),
+                        "FE" to listOf(now.minusSeconds(2) to fromFrontend),
+                    ),
+                )
+        }
+
+        mockMvc
+            .get("/api/v1/services/$appId/errors?env=PROD") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.recentErrors[0].message") {
+                    value("주문 조회 실패: orderId=42 — java.lang.IllegalStateException: 재고 서비스 응답 없음")
+                }
+                jsonPath("$.data.recentErrors[1].source") { value("FE") }
+                jsonPath("$.data.recentErrors[1].message") { value("프론트 오류: Cannot read properties of undefined (화면: /orders)") }
+                jsonPath("$.data.recentErrors[2].message") { value(text) }
+                jsonPath("$.data.recentErrors[3].message") { value(noMessage) }
+                jsonPath("$.data.recentErrors[4].message") { value(broken) }
+            }
+    }
+
+    @Test
     fun `5xx 건수만 실패하면 건수를 비우고 COUNTS 안내를 준다`() {
         val appId = insertApp("sales", prod = true)
         FakePrometheus.respond = { 500 to """{"status":"error","error":"boom"}""" }
