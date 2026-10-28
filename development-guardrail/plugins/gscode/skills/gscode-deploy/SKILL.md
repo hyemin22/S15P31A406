@@ -31,7 +31,7 @@ description: >-
    - 하나면 그 `projectId`를 이 대화 내내 쓴다.
    - 없으면 내가 담당한 앱이 아니다. 앱 담당자만 배포할 수 있다고 알리고 멈춘다. 다른 앱을 짐작해 고르지 않는다.
 3. `get_project({projectId})`로 앱 상세를 읽는다. 쓰는 값: `name`, `type`, `status`, `devServiceUrl`, `serviceUrl`, `developImageName`, `deployImageName`, `dataSources`.
-   - 앱 형태의 대응은 `STATIC_WEBSITE` ↔ `frontend`, `FE_BE`·`FE_BE_DB` ↔ `fullstack`이다. 그 밖의 형태(`FE_ONLY`)는 표준 배포 절차가 지원하지 않으므로 배포하지 않고 플랫폼 담당자에게 문의하라고 알린다.
+   - 앱 형태의 대응은 `frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`이다. 예전에 만든 `FE_BE_DB` 앱도 `fullstack`으로 배포한다(새로 만들 수는 없음). `FE_ONLY`는 표준 배포 절차가 지원하지 않으므로 배포하지 않고 플랫폼 담당자에게 문의하라고 알린다.
    - `type`과 `gscode.yaml`의 `type`이 대응하지 않으면 배포하지 않는다. `gscode.yaml`의 `type`은 바꾸면 안 되는 값이라 CI가 막는다고 알리고, 사용자가 동의하면 `gscode.yaml`의 `type`만 원래 값으로 되돌린다.
    - `status`가 `STOPPED`·`ARCHIVED`·`DISPOSED`면 배포하지 않고 포털에서 앱 상태를 확인해 달라고 알린다.
 4. 대시보드의 `latestPublishRequest.status`가 `PENDING`이면 공개 심사 중이다. 심사 중에는 확인용 배포를 할 수 없다(심사 대상이 바뀌기 때문). 3절을 시작하기 전에 알리고, 공개 요청을 취소하고 배포할지 묻는다(`cancel_review`). 취소에 동의하면 `cancel_publish_request({publishRequestId})`를 부른 뒤 3절을 이어 간다.

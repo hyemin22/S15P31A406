@@ -101,7 +101,8 @@ class ProjectController(
         apiId = "PROJ-04",
         description =
             "새 프로젝트를 등록하고 표준 템플릿으로 GitLab 저장소를 만든 뒤 요청자를 회사 메일로 Developer 초대합니다. " +
-                "type은 템플릿에 맞춰 frontend면 STATIC_WEBSITE, fullstack이면 FE_BE입니다. 사용자의 동의를 받은 뒤에만 부릅니다.",
+                "type은 템플릿이 정하므로 생략해도 됩니다(frontend → STATIC_WEBSITE, fullstack → FE_BE). " +
+                "다른 짝이나 FE_ONLY·FE_BE_DB를 보내면 거절됩니다. 사용자의 동의를 받은 뒤에만 부릅니다.",
     )
     @PostMapping
     fun create(
