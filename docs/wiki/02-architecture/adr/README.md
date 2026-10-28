@@ -47,3 +47,4 @@
 | [0031](0031-dev-deploy-status-summary-in-db.md) | 앱마다 최근 확인용 배포 상태만 DB에 두고, 웹훅으로 바꾼다 | 💬 제안 |
 | [0032](0032-eks-metrics-prometheus-agent-remote-write.md) | 운영 EKS의 노드·pod 지표는 클러스터 안의 Prometheus Agent가 모아 SSAFY EC2의 Prometheus로 remote_write한다 | 💬 제안 |
 | [0033](0033-two-stage-inactive-cleanup.md) | 비활성 서비스 정리는 중지·폐기 2단계로 하고, 백업은 폐기 직전에 한 번 한다 | ✅ 채택 |
+| [0034](0034-app-env-parameter-store-external-secrets.md) | 앱 환경 변수·비밀정보는 Parameter Store에 두고, 실행할 때 External Secrets로 Secret을 만들어 넣는다 | 💬 제안 |

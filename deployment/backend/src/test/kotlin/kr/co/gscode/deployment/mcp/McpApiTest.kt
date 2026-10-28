@@ -3,6 +3,8 @@ package kr.co.gscode.deployment.mcp
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.TestJwtConfiguration
 import kr.co.gscode.deployment.TestcontainersConfiguration
+import kr.co.gscode.deployment.appenv.FakeAppEnvConfiguration
+import kr.co.gscode.deployment.appenv.FakeAppEnvStore
 import kr.co.gscode.deployment.argocd.FakeArgoCdConfiguration
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabConfiguration
@@ -42,6 +44,7 @@ import kotlin.test.assertTrue
     FakeStaticFileConfiguration::class,
     kr.co.gscode.deployment.rules.FakeRuleConfiguration::class,
     kr.co.gscode.deployment.thumbnail.FakeThumbnailConfiguration::class,
+    FakeAppEnvConfiguration::class,
 )
 class McpApiTest(
     @LocalServerPort private val port: Int,
@@ -49,6 +52,7 @@ class McpApiTest(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val rules: kr.co.gscode.deployment.rules.FakeRuleStore,
+    @Autowired private val appEnv: FakeAppEnvStore,
 ) {
     private val client = RestClient.create()
     private var ownerId = 0L
@@ -68,6 +72,7 @@ class McpApiTest(
     fun cleanUp() {
         gitLab.reset()
         rules.reset()
+        appEnv.reset()
         listOf("publish_request", "app_data_source", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
@@ -487,6 +492,84 @@ class McpApiTest(
         assertFalse(tooSoon.path("retryable").asBoolean())
     }
 
+    @Test
+    fun `환경 변수 도구는 일반 값만 받고 비밀정보 값은 보여 주지도 받지도 않는다`() {
+        val tools = call("tools/list").path("result").path("tools").values()
+        // 비밀정보를 받는 ENV-02(PATCH)는 도구가 아니고, 일반 값 도구에는 비밀정보 여부 입력이 없습니다.
+        val set = tools.single { it.path("name").asString() == "set_env_variable" }
+        assertEquals(
+            setOf("projectId", "key", "value"),
+            set
+                .path("inputSchema")
+                .path("properties")
+                .propertyNames()
+                .toSet(),
+        )
+        assertTrue(
+            tools
+                .single { it.path("name").asString() == "delete_env_variable" }
+                .path("annotations")
+                .path("destructiveHint")
+                .asBoolean(),
+        )
+        assertTrue(
+            tools
+                .single { it.path("name").asString() == "get_env_variables" }
+                .path("annotations")
+                .path("readOnlyHint")
+                .asBoolean(),
+        )
+
+        val projectId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain)
+                VALUES ('날씨', 'FE_BE', 'DASHBOARD', $ownerId, $templateId, 'weather') RETURNING app_id
+                """.trimIndent(),
+            )
+        appEnv.put(projectId, "WEATHER_API_KEY", "k-secret-123", secret = true)
+
+        val saved = tool("set_env_variable", """{"projectId": $projectId, "key": "API_BASE_URL", "value": "https://api.example.com"}""")
+        assertFalse(saved.path("isError").asBoolean(), saved.toString())
+
+        val listed = tool("get_env_variables", """{"projectId": $projectId}""")
+        assertFalse(listed.toString().contains("k-secret-123"))
+        assertEquals(
+            listOf("API_BASE_URL", "WEATHER_API_KEY"),
+            listed
+                .path("structuredContent")
+                .path("data")
+                .path("variables")
+                .values()
+                .map { it.path("key").asString() },
+        )
+
+        val secretLike = tool("set_env_variable", """{"projectId": $projectId, "key": "OPENAI_API_KEY", "value": "sk-1"}""")
+        assertTrue(secretLike.path("isError").asBoolean())
+        assertEquals(
+            "ERR-ENV-03",
+            secretLike
+                .path("structuredContent")
+                .path("error")
+                .path("code")
+                .asString(),
+        )
+        val overwrite = tool("set_env_variable", """{"projectId": $projectId, "key": "WEATHER_API_KEY", "value": "plain"}""")
+        assertEquals(
+            "ERR-ENV-03",
+            overwrite
+                .path("structuredContent")
+                .path("error")
+                .path("code")
+                .asString(),
+        )
+        assertTrue(appEnv.values[projectId]!!["WEATHER_API_KEY"]!!.secret)
+
+        val deleted = tool("delete_env_variable", """{"projectId": $projectId, "key": "API_BASE_URL"}""")
+        assertFalse(deleted.path("isError").asBoolean(), deleted.toString())
+        assertEquals(setOf("WEATHER_API_KEY"), appEnv.values[projectId]!!.keys)
+    }
+
     private fun tool(
         name: String,
         arguments: String,
@@ -569,6 +652,9 @@ class McpApiTest(
                 "add_favorite_project",
                 "remove_favorite_project",
                 "capture_thumbnail",
+                "get_env_variables",
+                "set_env_variable",
+                "delete_env_variable",
             )
     }
 }

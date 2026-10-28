@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.manifest
 
+import kr.co.gscode.deployment.appenv.AppEnvRelease
 import kr.co.gscode.deployment.deploy.domain.pipelineJobName
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppType
@@ -88,6 +89,7 @@ data class AppManifest(
 /**
  * `releases/<배포 ID>/values.yaml`. 컨테이너 앱은 [image], 정적 앱은 [artifact]만 적습니다.
  * [replicas]는 운영 관리가 실행을 멈출 때만 0으로 적고, 비어 있으면 앱 차트 기본값(1)입니다.
+ * [envKeys]·[envVersion]은 앱 환경 변수의 이름(쉼표로 이음)과 버전이고 값은 적지 않습니다(ADR 0034). 변수가 없으면 비어 있습니다.
  */
 data class ReleaseManifest(
     val release: String,
@@ -95,7 +97,12 @@ data class ReleaseManifest(
     val image: String? = null,
     val artifact: String? = null,
     val replicas: Int? = null,
+    val envKeys: String? = null,
+    val envVersion: String? = null,
 ) {
+    /** 환경 변수를 [env]로 바꿉니다. null이면 지웁니다. */
+    fun withEnv(env: AppEnvRelease?) = copy(envKeys = env?.keys?.joinToString(","), envVersion = env?.version)
+
     /** 이 release의 산출물 참조입니다. 공개 요청의 `imageName`과 비교합니다. */
     val reference: String?
         get() = image ?: artifact
@@ -107,6 +114,8 @@ data class ReleaseManifest(
             "image" to image,
             "artifact" to artifact,
             "replicas" to replicas?.toString(),
+            "envKeys" to envKeys,
+            "envVersion" to envVersion,
         )
 
     companion object {
@@ -119,6 +128,8 @@ data class ReleaseManifest(
                 values["image"] as? String,
                 values["artifact"] as? String,
                 (values["replicas"] as? String)?.toIntOrNull(),
+                values["envKeys"] as? String,
+                values["envVersion"] as? String,
             )
         }
     }

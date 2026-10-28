@@ -102,6 +102,15 @@ gscode:
     region: ${AWS_REGION:ap-northeast-2}
     access-key: ${STATIC_FILES_ACCESS_KEY:}
     secret-key: ${STATIC_FILES_SECRET_KEY:}
+  app-env:
+    # 앱 환경 변수·비밀정보(ENV-01~04, ADR 0034)의 값을 둘 곳. 둘 다 비우면 환경 변수 기능을 끕니다(ERR-ENV-04).
+    # 운영은 Parameter Store 경로 접두어(/gscode-apps/prod)를 넣고 Pod Identity로 씁니다. 앱 변수는 <접두어>/<프로젝트 ID>/<이름>입니다.
+    ssm-prefix: ${APP_ENV_SSM_PREFIX:}
+    region: ${AWS_REGION:ap-northeast-2}
+    # 로컬 E2E는 Parameter Store 대신 Docker Desktop Kubernetes의 앱 Namespace에 Secret(app-env)을 kubectl로 바로 씁니다.
+    # docker-desktop처럼 로컬 클러스터 컨텍스트만 넣습니다.
+    kube-context: ${APP_ENV_KUBE_CONTEXT:}
+    kubectl: ${APP_ENV_KUBECTL:kubectl}
   rules:
     # 규칙은 익명 읽기가 가능한 정적 앱 버킷과 분리합니다. 로컬은 SeaweedFS, 운영은 S3입니다.
     # 앱 썸네일(PROJ-12~14)도 같은 버킷의 thumbnails/ 아래에 둡니다. 비우면 썸네일을 올릴 수 없고 모든 앱이 기본 그림입니다.

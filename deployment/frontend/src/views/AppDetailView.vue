@@ -34,6 +34,7 @@ import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
+import AppEnvSection from '@/components/project/AppEnvSection.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
@@ -295,6 +296,8 @@ onMounted(load)
           :can-edit="canEdit"
           @changed="project = { ...project, thumbnailUrl: $event }"
         />
+        <!-- 환경 변수(S15P31A406-115)는 담당 현업자가 고치고, 관리자는 목록만 봅니다. -->
+        <AppEnvSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
       </div>
 
       <div class="flex flex-col gap-4">

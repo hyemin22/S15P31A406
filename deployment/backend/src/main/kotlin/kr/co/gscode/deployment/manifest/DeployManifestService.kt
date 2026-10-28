@@ -1,5 +1,8 @@
 package kr.co.gscode.deployment.manifest
 
+import kr.co.gscode.deployment.appenv.AppEnvRelease
+import kr.co.gscode.deployment.appenv.AppEnvStore
+import kr.co.gscode.deployment.appenv.DisabledAppEnvStore
 import kr.co.gscode.deployment.argocd.ArgoCdClient
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
@@ -19,6 +22,8 @@ import java.time.OffsetDateTime
  * - 바뀐 내용이 없으면 커밋하지 않으므로 같은 웹훅이 다시 와도 결과가 같습니다.
  * - 저장소 설정이 없으면 아무것도 하지 않습니다. digest가 없는 산출물(더미 파이프라인)도 배포 정의에 넣지 않습니다.
  *
+ * - 컨테이너 앱의 release에는 앱 환경 변수의 이름과 버전을 적습니다(값은 적지 않음, [ADR 0034](docs/wiki/02-architecture/adr/0034-app-env-parameter-store-external-secrets.md)).
+ *
  * 같은 앱의 커밋은 호출하는 쪽이 앱 행을 잠가 차례로 실행합니다. 커밋에 실패하면 ERR-COMMON-07(502)을 던지고, 호출하는 쪽의 트랜잭션이 되돌려집니다.
  */
 @Service
@@ -26,6 +31,7 @@ class DeployManifestService(
     private val store: DeployManifestStore,
     private val argoCd: ArgoCdClient,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val appEnvStore: AppEnvStore = DisabledAppEnvStore,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -56,7 +62,7 @@ class DeployManifestService(
             if (app.type.isStatic) {
                 ReleaseManifest(release, directory.namespace, artifact = artifact.reference)
             } else {
-                ReleaseManifest(release, directory.namespace, image = artifact.reference)
+                ReleaseManifest(release, directory.namespace, image = artifact.reference).withEnv(currentEnv(app))
             }
 
         val changes =
@@ -160,6 +166,48 @@ class DeployManifestService(
             listOf(FileChange(path, updated.render(), text)),
         )
     }
+
+    /**
+     * 앱 환경 변수(ENV-02~04)를 바꾼 뒤, 개발·공개 주소가 가리키는 release의 `values.yaml`에 이름과 버전([env])을 적습니다.
+     * 버전이 바뀌면 앱 차트가 새 이름의 Secret을 만들고 pod를 새 값으로 다시 띄웁니다. 변수를 모두 지웠으면 [env]가 null이고 항목을 지웁니다.
+     * 다시 띄운 환경(주소가 있는 환경)을 돌려줍니다. 정적 앱이나 저장소 설정이 없으면 할 일이 없어 빈 집합입니다. 이미 같으면 커밋하지 않습니다.
+     */
+    fun applyEnv(
+        app: App,
+        env: AppEnvRelease?,
+    ): Set<RouteEnv> {
+        if (!store.isEnabled || app.type.isStatic) return emptySet()
+        val directory = AppDirectory(app)
+        val targets = runningTargets(directory)
+        val changes =
+            targets.values.distinct().mapNotNull { release ->
+                val path = directory.releaseFile(release)
+                val text = store.read(path) ?: return@mapNotNull null
+                val current = ReleaseManifest.parse(text) ?: return@mapNotNull null
+                FileChange(path, current.withEnv(env).render(), text)
+            }
+        commitIfChanged(directory, "deploy: ${directory.name} 환경 변수 반영 ${env?.version ?: "없음"}", changes)
+        return targets.keys
+    }
+
+    /** 지금 release가 떠 있는 환경(개발·공개 주소가 있는 환경)입니다. 환경 변수를 바꾸면 이 환경의 pod가 다시 뜹니다. */
+    fun runningEnvs(app: App): Set<RouteEnv> =
+        if (!store.isEnabled ||
+            app.type.isStatic
+        ) {
+            emptySet()
+        } else {
+            runningTargets(AppDirectory(app)).keys
+        }
+
+    private fun runningTargets(directory: AppDirectory): Map<RouteEnv, String> {
+        val routing = Routing.parse(store.read(directory.routingFile))
+        return listOfNotNull(routing.dev?.let { RouteEnv.DEV to it.release }, routing.prod?.let { RouteEnv.PROD to it.release }).toMap()
+    }
+
+    /** 새 release에 적을 지금의 환경 변수입니다. 저장소가 꺼져 있거나 변수가 없으면 null입니다. */
+    private fun currentEnv(app: App): AppEnvRelease? =
+        if (appEnvStore.isEnabled) AppEnvRelease.of(appEnvStore.list(checkNotNull(app.id))) else null
 
     /**
      * 앱 디렉터리(`apps/<도메인>-<프로젝트 ID>/`)를 통째로 지웁니다. Argo CD가 release·routing Application을 지우면서(prune) 개발·운영 pod와

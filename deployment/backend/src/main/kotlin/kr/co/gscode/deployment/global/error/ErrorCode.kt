@@ -63,6 +63,15 @@ enum class ErrorCode(
         "앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
     ),
 
+    APP_ENV_STATIC_APP(HttpStatus.CONFLICT, "ERR-ENV-01", "정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요."),
+    APP_ENV_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "ERR-ENV-02", "환경 변수는 앱마다 최대 50개까지 등록할 수 있습니다."),
+    APP_ENV_SECRET_NOT_ALLOWED(
+        HttpStatus.BAD_REQUEST,
+        "ERR-ENV-03",
+        "비밀정보는 AI 도구로 받지 않습니다. 포털의 앱 관리 「환경 변수」에서 비밀정보로 등록해 주세요.",
+    ),
+    APP_ENV_STORE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ENV-04", "환경 변수 저장소가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
     PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),
