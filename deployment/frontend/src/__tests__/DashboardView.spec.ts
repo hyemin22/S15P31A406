@@ -378,6 +378,10 @@ describe('DashboardView', () => {
     expect(label('SUCCEEDED 앱')).toBe('확인용 배포: 배포 성공')
     expect(label('FAILED 앱')).toBe('확인용 배포: 배포 실패')
     expect(label('CANCELED 앱')).toBe('확인용 배포: 배포 취소됨')
+    // 취소는 앱 상세 진행 단계와 같이 주의 색 경고 아이콘으로 보여 줍니다.
+    expect(indicator('CANCELED 앱').classes()).toContain('text-warning-soft-foreground')
+    expect(indicator('CANCELED 앱').find('svg').classes()).toContain('lucide-triangle-alert')
+    expect(indicator('CANCELED 앱').find('svg').attributes('aria-hidden')).toBe('true')
     expect(indicator('FAILED 앱').find('.animate-spin').exists()).toBe(false)
     wrapper.unmount()
   })
