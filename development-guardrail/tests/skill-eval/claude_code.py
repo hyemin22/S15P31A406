@@ -168,6 +168,8 @@ class Run:
         kind = event.get("type")
         if kind == "system" and event.get("subtype") == "init":
             self.meta.update(model=event.get("model"), version=event.get("claude_code_version"), mcpServers=event.get("mcp_servers"))
+            # none이면 구독 로그인(claude.ai, setup-token)이고, 값이 있으면 그 API 키로 요금이 청구됩니다.
+            self.meta["apiKeySource"] = event.get("apiKeySource")
             self.meta["skills"] = [s for s in event.get("skills", []) if s.startswith("gscode:")]
             self.meta["askUserQuestion"] = "AskUserQuestion" in event.get("tools", [])
         elif kind == "assistant":
@@ -192,6 +194,7 @@ class Run:
         elif kind == "control_request":
             self._respond(process, event)
         elif kind == "result":
+            # Claude Code가 API 요금으로 환산한 값입니다. 구독 로그인이면 청구되지 않고 플랜 사용량에서 빠집니다.
             self.meta["costUsd"] = self.meta.get("costUsd", 0) + (event.get("total_cost_usd") or 0)
             self.meta["turns"] = self.meta.get("turns", 0) + 1
             if event.get("is_error"):

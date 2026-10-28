@@ -127,7 +127,7 @@ def execute(kind, repeat, only, model):
             transcript, grade = run_case(case, kind, out_dir, model)
             meta = transcript["meta"]
             status = "통과" if grade["passed"] else "실패"
-            print(f"  {case['id']} #{n}: {status} ({meta.get('stop')}, {meta.get('seconds')}초, ${meta.get('costUsd', 0):.3f})", flush=True)
+            print(f"  {case['id']} #{n}: {status} ({meta.get('stop')}, {meta.get('seconds')}초, API 요금 환산 ${meta.get('costUsd', 0):.3f})", flush=True)
     report(result_dir)
 
 
@@ -154,8 +154,8 @@ def report(result_dir, regrade=False):
     grades = [g for _, _, g in runs]
     summary = grader.aggregate_trigger(cases, grades) if kind == "trigger" else grader.aggregate_behavior(cases, grades)
     first = runs[0][1]["meta"] if runs else {}
-    summary["environment"] = {k: first.get(k) for k in ("adapter", "version", "model", "plugin", "isolation")}
-    summary["costUsd"] = round(sum(t["meta"].get("costUsd", 0) for _, t, _ in runs), 3)
+    summary["environment"] = {k: first.get(k) for k in ("adapter", "version", "model", "plugin", "isolation", "apiKeySource")}
+    summary["apiCostUsd"] = round(sum(t["meta"].get("costUsd", 0) for _, t, _ in runs), 3)
     write_json(result_dir / "summary.json", summary)
     (result_dir / "summary.md").write_text(markdown(kind, summary, runs, cases), encoding="utf-8")
     print((result_dir / "summary.md").read_text(encoding="utf-8"))
@@ -165,7 +165,9 @@ def markdown(kind, summary, runs, cases):
     env = summary["environment"]
     lines = [f"# 스킬 검증 결과: {kind}", "",
              f"- 실행: {env.get('adapter')} {env.get('version')}, 모델 {env.get('model')}, GSCode 플러그인 {env.get('plugin')}, 격리 {env.get('isolation')}",
-             f"- 실행 {len(runs)}회(실행 오류 {summary['errors']}회는 지표에서 뺌), 비용 합계 ${summary['costUsd']}", ""]
+             f"- 로그인: {login(env.get('apiKeySource'))}",
+             f"- 실행 {len(runs)}회(실행 오류 {summary['errors']}회는 지표에서 뺌), API 요금 환산 ${summary['apiCostUsd']}"
+             " (Claude Code의 `total_cost_usd` 합. `Skill`을 부른 순간 끊은 트리거 실행은 빠짐)", ""]
     by_id = {c["id"]: c for c in cases}
     if kind == "trigger":
         for skill, m in summary["skills"].items():
@@ -200,6 +202,15 @@ def markdown(kind, summary, runs, cases):
                 lines.append(f"- 기대 {grade['expected'] or '없음'}, 실제 {grade['triggered'] or '없음'}")
             lines += ["", "```text", *conversation(transcript), "```", ""]
     return "\n".join(lines) + "\n"
+
+
+def login(api_key_source):
+    """보고서에 적을 로그인 방식입니다. 환산 비용이 실제로 청구되는지가 여기에 달려 있습니다."""
+    if api_key_source is None:
+        return "확인하지 못함"
+    if api_key_source == "none":
+        return "구독 로그인(API 키 없음). 사용량은 플랜 한도에서 빠지고 실행마다 청구되지 않습니다"
+    return f"API 키({api_key_source}). 아래 환산 비용이 그 키로 청구됩니다"
 
 
 def conversation(transcript, limit=400):

@@ -288,6 +288,11 @@ class GraderTest(unittest.TestCase):
         self.assertIsNone(only_errors["perCase"]["D1"]["decided"])
         self.assertIsNone(only_errors["skills"]["gscode-deploy"]["recall"])
 
+    def test_보고서는_로그인_방식으로_환산_비용의_청구_여부를_밝힌다(self):
+        self.assertIn("청구되지 않습니다", run.login("none"))
+        self.assertIn("ANTHROPIC_API_KEY", run.login("ANTHROPIC_API_KEY"))
+        self.assertEqual(run.login(None), "확인하지 못함")
+
     def test_pass_k는_모든_반복이_통과한_케이스의_비율이다(self):
         cases = [{"id": "a"}, {"id": "b"}]
         grades = [{"case": "a", "passed": True, "critical": []}, {"case": "a", "passed": True, "critical": []},

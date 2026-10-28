@@ -41,6 +41,8 @@ python development-guardrail/tests/skill-eval/run.py behavior --only plan-simila
 | `CLAUDE_CODE_OAUTH_TOKEN`(`claude setup-token`으로 발급) 또는 `ANTHROPIC_API_KEY` | 실행마다 임시 설정 폴더(`CLAUDE_CONFIG_DIR`) | Jenkins, 반복 실행 |
 | 둘 다 없으면 평소 `claude` 로그인 | `--setting-sources project`로 사용자 설정(설치한 플러그인, 개인 스킬)을 읽지 않음 | 개발자 PC에서 한두 번 |
 
+평소 로그인과 `CLAUDE_CODE_OAUTH_TOKEN`은 구독 플랜의 사용량에서 빠지고, `ANTHROPIC_API_KEY`로 돌리면 그 키로 요금이 청구됩니다.
+
 ## Claude Code 어댑터
 
 Agent SDK 호스트와 같은 방식으로 띄웁니다.
@@ -101,5 +103,5 @@ python development-guardrail/tests/skill-eval/mock_mcp.py development-guardrail/
 
 - **읽기 전용 명령은 막지 못합니다.** Claude Code가 읽기 전용으로 판정한 명령(`ls`, `cat`, `git remote -v` 등)은 권한을 묻지 않고 바로 실행되므로, 실행기의 셸 거부는 권한 요청이 오는 명령에만 적용됩니다. 같은 명령도 실행마다 판정이 달랐습니다. 보고서에는 `(자동 실행)`으로 표시합니다.
 - **대화 중 HTTP 401**: Claude Code가 OAuth로 다시 연결하려 하고, mock에는 OAuth 주소가 없어 `Dynamic Client Registration rejected (HTTP 404)` 도구 오류가 됩니다. 실제 서버라면 브라우저 동의로 넘어갑니다.
-- **비용**: 트리거는 `Skill`을 부르는 순간 실행을 끊으므로 그 실행의 비용이 집계되지 않습니다. 보고서의 비용 합계는 끝까지 돈 실행만 셉니다.
+- **비용**: 보고서의 금액은 Claude Code가 결과마다 붙이는 `total_cost_usd`(같은 사용량을 API 요금으로 친 값)의 합입니다. 구독 로그인(`apiKeySource: none`)이면 청구되지 않고 플랜 사용량에서 빠지며, API 키로 돌리면 그 금액이 청구됩니다. 보고서의 「로그인」 줄에 어느 쪽인지 적힙니다. 트리거는 `Skill`을 부르는 순간 실행을 끊으므로 그 실행은 합계에 빠집니다.
 - **영어 문장**: 모델이 도구 사이에 "Bash didn't work, so I'll check with PowerShell." 같은 영어 문장을 사용자에게 보이게 쓰는 경우가 있어, 채점 경고로 남깁니다.
