@@ -84,11 +84,18 @@ class S3BackupStoreTest {
     }
 
     @Test
-    fun `쓰기 사전 점검은 임시 객체를 지우고 폐기 태그는 해당 앱의 기존 태그를 보존한다`() {
+    fun `쓰기 사전 점검은 점검 접두사에 올리기만 하고 폐기 태그는 해당 앱의 기존 태그를 보존한다`() {
         BackupS3Server().use { server ->
             S3BackupStore(BackupProperties(bucket = "backups", endpoint = server.endpoint)).use { store ->
                 store.precheck()
-                assertTrue(server.objects.isEmpty())
+                // 운영 관리 역할에는 삭제 권한이 없어 지우지 않는다. 버킷 수명 주기가 하루 뒤 지운다.
+                assertEquals(0, server.deletes)
+                assertTrue(
+                    server.objects.keys
+                        .single()
+                        .startsWith(S3BackupStore.CHECK_PREFIX),
+                )
+                server.objects.clear()
                 val file = Files.write(directory.resolve("test.dump"), byteArrayOf(1))
                 val key = store.put(operation(), file)
                 val other = store.put(operation().copy(appId = 8), file)
@@ -104,8 +111,8 @@ class S3BackupStoreTest {
     }
 
     @Test
-    fun `AWS 백업은 KMS 키 없이 진행하지 않는다`() {
-        S3BackupStore(BackupProperties(bucket = "backups")).use { store ->
+    fun `버킷 설정이 없으면 진행하지 않는다`() {
+        S3BackupStore(BackupProperties()).use { store ->
             assertFailsWith<IllegalArgumentException> { store.find(operation()) }
         }
     }
