@@ -99,7 +99,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
   { "data": [{ "projectId": 3, "name": "유류 재고 대시보드" }], "page": 1, "totalCount": 1 }
   ```
 
-- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(CONN-01, PROJ-07, TMPL-01, DS-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
+- **페이징하지 않는 목록 응답**: `data` 배열만 반환합니다(CONN-01, PROJ-07, TMPL-01, TMPL-04, DS-01, REPO-04, GUIDE-01, GUIDE-03, GUIDE-04, DEP-12).
 - **201 Created**: 상세 조회 경로가 있는 자원은 `Location` 헤더에 그 경로를 담습니다(예: `Location: /api/v1/projects/3`).
 - **202 Accepted**: `data`에 작업을 추적할 ID(`deploymentId`, `publishRequestId`, `documentId`)와 현재 상태(`QUEUED`, `PENDING`, `PROCESSING` 등)를 담습니다. 이후 진행 상황은 DEP-06, DEP-14, RAG-02로 확인합니다.
 
@@ -218,7 +218,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - `sort`는 `UPDATED`(기본, 최근 변경순)와 `NAME`(이름순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
 - 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "repoUrl", "repoWebUrl", "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `repoUrl`·`repoWebUrl`은 PROJ-02와 같은 GitLab 저장소 경로와 웹 주소(저장소가 없으면 `null`, S15P31A406-256)이며, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
 - 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). 관리 동작은 새로 두지 않고 앱 상세에서 PROJ-05·09·10을 그대로 씁니다.
-- **호출 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다.
+- **호출 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`·`/api/v1/admin/templates`(템플릿 관리, S15P31A406-358)만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -268,7 +268,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 테이블은 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
 - 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
-- **관리 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다. DS-01은 배포 포털 공개 요청 화면도 계속 부릅니다.
+- **관리 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`·`/api/v1/admin/templates`(템플릿 관리, S15P31A406-358)만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다. DS-01은 배포 포털 공개 요청 화면도 계속 부릅니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -279,11 +279,23 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 ### 템플릿·저장소
 
+#### 템플릿 관리 구현 계약 (S15P31A406-358)
+
+- 관리자가 플랫폼 DB의 표준 템플릿(`template`)을 운영 관리 「템플릿 관리」에서 고칩니다. 바꿀 수 있는 것은 설명·저장소 주소·상태뿐입니다. 이름은 `gscode.yaml`의 `type`이자 앱 타입 대응(`TemplateAppTypes`, S15P31A406-340)의 기준이라 바꾸지 않습니다. 새 템플릿 추가·삭제는 앱 타입 대응 코드도 바꿔야 하므로 API로 두지 않고 화면에 안내만 둡니다. 스키마는 바꾸지 않았습니다.
+- **TMPL-04 항목**: `{ "templateId", "name", "description", "repoUrl", "status", "appType", "appCount", "updatedAt" }`. 지원이 끝난(`DEPRECATED`) 템플릿도 넣어 등록 순으로 줍니다. `appType`은 이 템플릿으로 만드는 앱 타입(`STATIC_WEBSITE`·`FE_BE`)이고 대응이 없으면 `null`, `appCount`는 이 템플릿으로 만든 폐기되지 않은 앱 수입니다. TMPL-05도 같은 항목으로 응답합니다.
+- **TMPL-05 본문**: `repoUrl`(필수, 500자 이하), `status`(필수, `ACTIVE`·`DEPRECATED`), `description`(선택, 2000자 이하, 앞뒤 공백을 지우고 비면 `null`). 셋을 모두 다시 보냅니다. `name`은 받지 않지만, 화면이 목록 항목을 그대로 보낼 수 있게 지금 이름과 같으면 무시하고 다르면 400(`error.fields`의 `name`: 템플릿 이름은 바꿀 수 없습니다.)입니다. 필수 값이 없거나 형식이 틀리면 400 `ERR-COMMON-01`과 `error.fields`입니다.
+- **저장소 주소**: 플랫폼 GitLab(`GITLAB_BASE_URL`의 호스트)의 `https://` 프로젝트 주소(`group/project`, 하위 그룹 가능)여야 합니다. `.git`·웹 화면 주소(`/-/tree/main`)는 받아서 `https://{GitLab}/group/project`로 다듬어 저장합니다. 형식이 틀리면 400(`fields`의 `repoUrl`)입니다. 프로젝트 등록(PROJ-04)이 이 저장소를 플랫폼 토큰으로 Fork하므로([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)), 지금과 다른 저장소로 바꾸면 플랫폼 토큰으로 읽을 수 있는지 GitLab에 확인하고 못 읽으면 400(`fields`의 `repoUrl`: 플랫폼 GitLab 계정으로 읽을 수 없는 저장소입니다.)입니다. GitLab 장애나 연동 설정이 없으면 ERR-COMMON-07입니다. 같은 저장소면 GitLab을 부르지 않으므로 설명·상태만 고칠 때는 GitLab 연동이 없어도 됩니다.
+- **상태**: `DEPRECATED`로 바꾸면 TMPL-01과 프로젝트 등록(PROJ-04, ERR-PROJ-03)에서 빠지고, 이미 만든 앱은 그대로입니다. `ACTIVE`로 되돌리면 다시 나옵니다. 마지막 `ACTIVE` 템플릿은 `DEPRECATED`로 바꿀 수 없습니다(ERR-TMPL-02). 새 프로젝트를 아예 만들 수 없게 되기 때문입니다. 두 관리자가 남은 둘을 동시에 바꿔도 잠금을 걸고 하나씩 셉니다.
+- 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). MCP 도구로 열지 않습니다(`@McpExcluded`, 관리자 전용).
+- **관리 화면**: 운영 관리(`ops/frontend`)의 「템플릿 관리」(`/templates`)가 운영 관리 주소의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/templates`를 배포 플랫폼 백엔드로 보내고, 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`으로 넘깁니다. 앱 관리·데이터 소스(S15P31A406-306)와 같은 방식입니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TMPL-01 | 템플릿 목록 조회 | GET | `/api/v1/templates` | 로그인 | 필수 | `list_templates` | 지원 중인(`ACTIVE`) 표준 템플릿을 등록 순으로 조회한다(페이징 없음). 항목은 `{ "templateId", "name", "description" }`이고 `name`은 `gscode.yaml`의 `type`(`frontend`, `fullstack`)과 같다. 저장소 주소는 TMPL-02에서 준다. |
 | TMPL-02 | 템플릿 상세 조회 | GET | `/api/v1/templates/{templateId}` | 로그인 | 필수 | `get_template` | 저장소 주소, 포함된 AGENTS.md·표준 아키텍처·샘플 코드 요약을 조회한다. |
 | TMPL-03 | 템플릿 추천 | POST | `/api/v1/templates/recommend` | 로그인 | 선택 | `recommend_template` | 기획 결과(데이터 소스, 화면 유형 등)를 받아 규칙에 따라 템플릿을 추천한다. |
+| TMPL-04 | 관리자 템플릿 목록 | GET | `/api/v1/admin/templates` | 관리자 | 선택 | | 지원이 끝난 템플릿을 포함한 모든 표준 템플릿을 등록 순으로 조회한다(페이징 없음). 템플릿마다 앱 타입과 쓰는 앱 수를 함께 준다. |
+| TMPL-05 | 템플릿 수정 | PUT | `/api/v1/admin/templates/{templateId}` | 관리자 | 선택 | | 설명·저장소 주소·상태를 새 값으로 바꾸고 수정한 항목을 응답한다. 이름은 바꿀 수 없다. 마지막 지원 중 템플릿은 지원 종료할 수 없다(ERR-TMPL-02). |
 | REPO-01 | 저장소 만들기 | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_repository` | 저장소 없이 등록된 예전 프로젝트에 PROJ-04와 같은 방식으로 저장소를 만든다(템플릿 Fork, 회사 메일로 Developer 초대, 기본 브랜치 보호). 저장소 이름·경로·설명과 겹칠 때의 처리(ERR-REPO-04)도 PROJ-04와 같다. 새 프로젝트는 등록할 때 저장소가 함께 만들어진다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
 | ~~REPO-02~~ | ~~기존 저장소 연결~~ | ~~POST~~ | ~~`/api/v1/projects/{projectId}/repository/link`~~ | | | | 없앴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). 저장소는 플랫폼이 만들고, 다른 프로젝트로 옮기려면 프로젝트 이관(PROJ-10)을 쓴다. |
 | REPO-03 | 저장소·클론 정보 조회 | GET | `/api/v1/projects/{projectId}/repository` | 로그인 | 선택 | `get_clone_info` | 저장소 주소, 기본 브랜치, 클론 명령을 조회한다. |
@@ -680,6 +692,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
 | ERR-DS-04 | 409 | 앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요. | 테이블명(key) 없는 공용 PostgreSQL 앱 전용 테이블 데이터 소스는 하나만 둘 수 있습니다. |
+| ERR-TMPL-01 | 404 | 요청한 템플릿을 찾을 수 없습니다. | 수정할 templateId에 해당하는 템플릿이 없습니다(TMPL-05). |
+| ERR-TMPL-02 | 409 | 지원 중인 템플릿이 하나는 있어야 합니다. 다른 템플릿을 먼저 지원 중으로 바꿔 주세요. | 템플릿 수정(TMPL-05)에서 마지막 `ACTIVE` 템플릿을 `DEPRECATED`로 바꾸려 했습니다. 지원 중 템플릿이 없으면 새 프로젝트를 만들 수 없습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |
 | ERR-GUIDE-02 | 404 | 요청한 플러그인을 찾을 수 없습니다. | pluginId에 해당하는 플러그인이 없습니다. |
 | ERR-MCP-01 | 도구 오류 | MCP 도구 호출 한도를 넘었습니다. | 연결별 분당 30회, retryAfterSeconds 이후 재시도합니다. |
