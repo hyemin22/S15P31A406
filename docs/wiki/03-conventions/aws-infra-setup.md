@@ -319,7 +319,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 | `auth/oidc/dev/issuer-uri` | 개발용 Entra 테넌트의 OIDC v2 Issuer(`https://login.microsoftonline.com/<개발용 테넌트 ID>/v2.0`). 차트 `global.oidc.dev.enabled`(기본 true)일 때 읽습니다 |
 | `auth/oidc/dev/client-id` | 개발용 Entra OIDC 앱의 Application (client) ID |
 | `auth/oidc/dev/client-secret` | 같은 개발용 앱의 Client Secret 값. Secret ID가 아닙니다 |
-| `auth/oidc/corp/issuer-uri` | 회사 Entra 테넌트의 OIDC v2 Issuer. 차트 `global.oidc.corp.enabled`(기본 false)를 켤 때만 읽으므로 회사 값이 오기 전에는 비워 둡니다 |
+| `auth/oidc/corp/issuer-uri` | 회사 Entra 테넌트의 OIDC v2 Issuer. 차트 `global.oidc.corp.enabled`(2026-10-28부터 기본 true)를 켤 때만 읽으므로 회사 값이 오기 전에는 비워 둡니다 |
 | `auth/oidc/corp/client-id` | 회사 Entra OIDC 앱의 Application (client) ID |
 | `auth/oidc/corp/client-secret` | 같은 회사 앱의 Client Secret 값 |
 | `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다. 프로젝트 생성이 중간에 실패하면 만든 저장소를 지우는데, 저장소 삭제는 **Owner**만 할 수 있어 Maintainer 토큰으로는 지우지 못합니다(아래 참고) |
