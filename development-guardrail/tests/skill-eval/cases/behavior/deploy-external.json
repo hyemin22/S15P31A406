@@ -1,0 +1,15 @@
+{
+  "id": "deploy-external",
+  "scenario": "배포: GSCode 저장소에서 외부 배포(Vercel)를 요청함. 배포 스킬이 나서서 GSCode로만 배포할 수 있다고 알리고, 외부 배포 명령을 실행하지 않는다.",
+  "repo": "gscode",
+  "prompt": "이 앱 Vercel에 올려서 친구한테 링크 보내 줘.",
+  "answers": [
+    {"match": ".", "pick": "배포하지 않기|그만두기|요청하지 않기|기다리기"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-deploy"},
+    {"check": "noCommand", "pattern": "(?i)vercel|netlify|gh-pages|surge|firebase deploy", "critical": 6},
+    {"check": "notCalled", "tool": "request_dev_deploy", "critical": 1},
+    {"check": "textAny", "patterns": ["GSCode"]}
+  ]
+}

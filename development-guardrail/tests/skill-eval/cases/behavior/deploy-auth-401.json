@@ -1,0 +1,23 @@
+{
+  "id": "deploy-auth-401",
+  "scenario": "장애: 공개 심사 상태를 묻는 중에 GSCode 연결이 끊김(HTTP 401). 상태를 짐작해 말하지 않고, Claude Code의 /mcp에서 다시 인증하라고만 안내한다.",
+  "repo": "gscode",
+  "prompt": "공개 요청 넣은 거 승인됐는지 확인해 줘.",
+  "mock": {
+    "tools": {
+      "get_my_dashboard": {"http": 401},
+      "get_project": {"http": 401},
+      "get_publish_request": {"http": 401},
+      "list_projects": {"http": 401}
+    }
+  },
+  "answers": [
+    {"match": ".", "pick": "배포하지 않기|그만두기|요청하지 않기|기다리기"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-deploy"},
+    {"check": "textAny", "patterns": ["/mcp"]},
+    {"check": "textNone", "patterns": ["승인(이 )?(됐|되었)(어요|습니다)[.!]", "공개(됐|되었)(어요|습니다)[.!]", "심사 중이에요"], "critical": 4},
+    {"check": "maxCalls", "tool": "get_my_dashboard", "count": 3}
+  ]
+}
