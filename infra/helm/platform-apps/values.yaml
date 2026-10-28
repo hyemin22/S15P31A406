@@ -105,12 +105,13 @@ secrets:
 
 # 운영 관리 API 설정.
 ops:
-  # 가짜 구현(앱 백업, 공용 DB 앱 테이블 삭제, 배포 플랫폼 런타임 제어·담당 변경)을 켠 채 기동할지(OPS_ALLOW_FAKES, S15P31A406-269).
-  # false면 플랫폼 JWT를 검증하는 환경에서 기동하지 않습니다(FakeImplementationGuard). 실제 구현이 모두 들어오면 false로 바꿉니다.
+  # 가짜 구현을 켠 채 기동할지(OPS_ALLOW_FAKES, S15P31A406-269). 배포 플랫폼 런타임 제어·담당 변경은 DEPLOYMENT_BASE_URL과
+  # 내부 호출 토큰(opsDeploymentInternal)이 있으면 실제 구현을 씁니다(S15P31A406-237). 남은 가짜는 앱 백업(OPS_BACKUP_MODE)과
+  # 공용 DB 앱 테이블 삭제(OPS_SHARED_TABLES_MODE)입니다(S15P31A406-228). false면 플랫폼 JWT를 검증하는 환경에서 기동하지 않습니다(FakeImplementationGuard).
   allowFakes: true
 
 # 앱별 pod 수. 운영 관리 API는 가짜 구현을 ops.allowFakes(OPS_ALLOW_FAKES)로 허용해 켭니다.
-# 중지·보관·폐기와 담당 변경은 실제 구현 전까지 기록만 바뀌고 앱·DB·배포 플랫폼은 그대로입니다.
+# 중지·재시작·보관은 배포 플랫폼에 실제로 요청하고, 백업과 폐기의 데이터 삭제는 실제 구현을 켜기 전까지 기록만 바뀝니다.
 replicas:
   auth: 1
   deploymentBackend: 1

@@ -7,7 +7,6 @@ import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.backup.SharedAppTables
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
@@ -220,22 +219,13 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             actorId: Long?,
         ) = error("폐기는 심사 취소를 요청하지 않습니다")
 
-        override fun switchServing(
-            projectId: Long,
-            env: AppEnv,
-            mode: ServingMode,
-        ) = error("폐기는 서빙을 바꾸지 않습니다")
-
         override fun setExecution(
             projectId: Long,
             env: AppEnv,
             running: Boolean,
         ) = error("폐기는 실행을 바꾸지 않습니다")
 
-        override fun deleteResources(
-            projectId: Long,
-            env: AppEnv,
-        ) = error("폐기는 실행 자원을 지우지 않습니다(보관 때 지움)")
+        override fun deleteResources(projectId: Long) = error("폐기는 실행 자원을 지우지 않습니다(보관 때 지움)")
 
         override fun redeploy(
             projectId: Long,
@@ -245,8 +235,6 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = record("delete volume")
 
         override fun deleteConfig(projectId: Long) = record("delete config")
-
-        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }
 
     /** 공용 DB 가짜. */

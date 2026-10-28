@@ -288,8 +288,6 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ## 정리 API
 
-서빙 정합화(기능 명세 0.7)는 실패한 앱을 리더의 10초 확인 주기마다 다시 처리합니다. 매번 상태·진행 중 작업을 재확인하며, 성공한 앱은 반복 처리하지 않습니다. 내부 스케줄러 보완으로 API 경로·요청·응답은 바뀌지 않습니다.
-
 
 쓰기 API 4개(OPS-06, OPS-07, LC-03, LC-04)는 요청을 받으면 앱 행 잠금 안에서 전제 상태와 진행 중 작업을 확인하고 `*_STARTED`만 기록한 뒤 202를 돌려줍니다. 서비스 제어는 리더가 배포 플랫폼의 런타임 제어 API로 요청하고, 백업·배포 플랫폼 실패는 HTTP 오류가 아니라 OPS-10의 `lastOperation.status = FAILED`와 `failedStep`(실패 단계), `detail`(원인)로 나타납니다.
 
@@ -308,12 +306,13 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 | 작업 | 실패 단계 |
 | --- | --- |
-| 중지 | `CANCEL_REVIEW` · `PRECHECK` · `STOP_SERVING` · `BACKUP` · `CONFIRM_TARGET` |
-| 재시작 | `RESUME_EXECUTION` · `STARTUP_TIMEOUT` · `RESUME_SERVING` |
+| 중지 | `CANCEL_REVIEW` · `PRECHECK` · `BACKUP` · `CONFIRM_TARGET` |
+| 재시작 | `RESUME_EXECUTION` · `STARTUP_TIMEOUT` |
 | 보관 | `DELETE_RESOURCES` |
-| 복구 | `REDEPLOY` · `STARTUP_TIMEOUT` · `RESUME_SERVING` |
+| 복구 | `REDEPLOY` · `STARTUP_TIMEOUT` |
 | 폐기 | `DELETE_DATA` · `TAG_BACKUP` |
 
+- 서빙 전환·재개 단계는 인증 서버가 맡아 없앴습니다(S15P31A406-237). 지난 기록에는 `STOP_SERVING`·`RESUME_SERVING`이 남아 있을 수 있습니다.
 - 중지 절차의 실행 정지·권한 회수, 재시작·복구의 권한 재부여가 실패하면 `FAILED`가 아니라 `IN_PROGRESS`로 남아 그 단계부터 재시도합니다.
 - 배포 플랫폼에서 앱이 삭제·이관(PROJ-09·10)되어 닫힌 작업은 `FAILED`이고 `failedStep`이 `null`입니다(원인은 `detail`).
 
@@ -328,7 +327,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-07 재시작
 
-`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 기동 확인 → 서빙 재개, `FE_ONLY`는 실행 재개 → 서빙 재개, 정적 앱은 서빙 재개만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 기동 기한은 시작 기록부터 5분 30초라 완료까지 최대 약 5분 40초 걸립니다.
+`POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 기동 확인 → 권한 재부여, `FE_ONLY`는 실행 재개 → 권한 재부여, 정적 앱은 권한 재부여만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 앱 주소는 상태가 바뀌면 인증 서버가 엽니다. 기동 기한은 시작 기록부터 5분 30초라 완료까지 최대 약 5분 40초 걸립니다.
 
 ### LC-03 수동 보관
 
@@ -336,7 +335,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### LC-04 보관 복구
 
-`POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 응답은 공통 202(`"operation": "RESTORE"`). 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다. 재배포 → 기동 확인 → 서빙 재개 → 권한 재부여 순서이고, 헬스체크하지 않는 타입(정적 앱, `FE_ONLY`)은 기동 확인이 없습니다(기능 명세 9.3.12). 기동 기한은 재시작과 같이 시작 기록부터 5분 30초입니다. 실패하면 단계와 관계없이 보관 상태(중지 안내 화면, 자원 제거, 권한 회수)로 되돌리고 `ARCHIVED`를 유지합니다.
+`POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 응답은 공통 202(`"operation": "RESTORE"`). 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다. 재배포 → 기동 확인 → 권한 재부여 순서이고, 헬스체크하지 않는 타입(정적 앱, `FE_ONLY`)은 기동 확인이 없습니다(기능 명세 9.3.12). 기동 기한은 재시작과 같이 시작 기록부터 5분 30초입니다. 실패하면 단계와 관계없이 보관 상태(자원 제거, 권한 회수)로 되돌리고 `ARCHIVED`를 유지합니다. 배포 플랫폼에 재배포 API가 없어 실제 환경에서는 재배포 단계에서 실패합니다(ADR 0032 제안: 보관 복구를 없앰).
 
 ### LC-01 정리 현황
 
@@ -518,7 +517,7 @@ id: G-01
 
 ## 다른 모듈에 필요한 API
 
-ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지 않고 아래 API를 호출합니다(기능 명세 0.7, 9.4.4). 사용자 앱은 Argo CD(GitOps)로 배포되므로, 런타임 제어 API는 배포 플랫폼이 원하는 상태를 바꿔 Argo CD가 반영하게 해야 합니다. 팀 명세에 없는 API는 배포 플랫폼 명세에 추가해야 합니다(기능 명세 미결 11).
+ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지 않고 아래 API를 호출합니다(기능 명세 0.7, 9.4.4). 구현된 API는 `HttpDeploymentRuntimeClient`·`HttpDeploymentProjectClient`가 부르고, 배포 플랫폼 주소(`DEPLOYMENT_BASE_URL`)와 내부 호출 토큰이 없으면(로컬) 가짜를 씁니다(S15P31A406-237). 재배포는 실제 클라이언트에서 실패로 답하고, 데이터 볼륨·설정 삭제는 지울 것이 없어 부르지 않고 성공합니다. 사용자 앱은 Argo CD(GitOps)로 배포되므로, 런타임 제어 API는 배포 플랫폼이 원하는 상태를 바꿔 Argo CD가 반영하게 해야 합니다. 팀 명세에 없는 API는 배포 플랫폼 명세에 추가해야 합니다(기능 명세 미결 11).
 
 | 필요한 기능 | 팀 명세 | 쓰는 곳 | 제안 |
 | --- | --- | --- | --- |
@@ -526,11 +525,11 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 회원 검색 | USER-02 있음 | OPS-12 화면 | 쓰지 않음. USER-02는 인증 서버에 있어 운영 관리 화면에서 부르지 못해, 운영 관리 OPS-13(퇴사자 제외)으로 대신함(10/23) |
 | 배포 정보(마지막 배포 시각·리소스 상한) | **구현됨(S15P31A406-237)** | OPS-10 `lastDeployedAt`, OPS-03 `limits`, OPS-01 사용률(S15P31A406-207) | `GET /internal/v1/projects/deploy-info?projectIds=1,2,3`(여러 앱을 한 번에, 최대 100개) → `{ data: [ { projectId, environments: [ { env, lastDeployedAt } ], limits: { cpuMillicores, memoryMiB } \| null } ] }`. 없는 앱은 목록에서 빠짐. `PROD`는 마지막 공개 승인 시각, `DEV`는 배포 플랫폼이 시각을 기록하지 않아 `null`. `limits`는 앱마다 저장하지 않아 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)에 앱 차트 기본값(500m·512Mi, 배포 플랫폼 설정 `gscode.app-resources`)을 주고 나머지는 `null`. 운영 관리는 실패하면 그 값만 `null`(S15P31A406-206) |
 | 심사 취소 | **구현됨(S15P31A406-237)**(DEP-05는 요청자 전용 회수, 반려 APR-05는 없앰) | 중지 2단계 | `POST /internal/v1/projects/{projectId}/publish-requests/cancel` `{ reason, actorId }`(204). 승인 대기 요청을 DEP-05와 같은 `CANCELED`로 끝내고 `closed_at`을 남김. 심사 판정이 아니라 `reviewer_id`는 비움. `reason`·`actorId`(시스템이면 `null`)는 배포 플랫폼 로그에 남김. 승인 대기 요청이 없으면 아무것도 하지 않고 성공(멱등)(S15P31A406-289) |
-| 서빙 전환 | **만들지 않음**(10/28 결정) | 중지 4단계, 재시작·복구의 서빙 재개 | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱을 막음(기능 명세 미결 18, 협의 #15). 배포 플랫폼 라우팅 차트에는 중지 안내 모드가 없음 |
+| 서빙 전환 | **만들지 않음**(10/28 결정) | — | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱을 막음(기능 명세 미결 18, 협의 #15). 배포 플랫폼 라우팅 차트에는 중지 안내 모드가 없음 |
 | 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중지 6단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6) |
-| 런타임 상태 조회 | **만들지 않음**(10/28) | 정합화 | 서빙 전환을 인증 서버가 맡으므로 서빙 정합화가 필요 없음. 운영 관리 정합화(`ServingReconciler`)는 실제 클라이언트로 바꿀 때 정리 |
+| 런타임 상태 조회 | **만들지 않음**(10/28) | 정합화 | 서빙 전환을 인증 서버가 맡으므로 서빙 정합화가 필요 없음. 운영 관리의 서빙 정합화도 없앰(S15P31A406-237) |
 | 자원 제거 | **구현됨(S15P31A406-237)** | 보관 | `DELETE /internal/v1/projects/{projectId}/resources`(204). 프로젝트 삭제와 같은 `AppResourceService`로 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 한 번에 지움. 데이터·이미지·저장소는 남김. 멱등 |
-| 재배포 | **없음**(다음 단계) | 복구 | `POST /internal/v1/projects/{projectId}/redeploy` `{ env }`. 보관 때 앱 디렉터리를 지워 release 이름이 없고, 정적 앱은 S3 파일도 지워 산출물을 다시 풀어야 해서 따로 정함 |
+| 재배포 | **없음**(ADR 0032가 채택되면 만들지 않음) | 복구 | `POST /internal/v1/projects/{projectId}/redeploy` `{ env }`. 보관 때 앱 디렉터리를 지워 release 이름이 없고, 정적 앱은 S3 파일도 지워 산출물을 다시 풀어야 해서 따로 정함 |
 | 앱 백업 실행 | **없음**(필요 없음, 10/28 확인) | `FE_BE_DB` 중지 5단계 | 지금 앱 차트에 데이터 볼륨이 없어 pod 안 DB는 재시작하면 사라짐. 볼륨을 두기로 하면 그때 정함(미결 13) |
 | 데이터 볼륨·설정 삭제 | **없음**(지울 것 없음, 10/28 확인) | 폐기 | 지금 앱 차트에 데이터 볼륨과 앱 설정·비밀정보가 없음. 생기면 그때 정함 |
 | 배포 거부 규칙 | 없음(심사 중 개발 배포 거부 `ERR-DEP-08`만 있음) | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01(개발 배포)·DEP-02(공개 심사 요청)·APR-03(공개 승인)을 409 `ERR-SVC-01`로 거부. 승인은 `app.status`를 `OPERATING`으로 바꾸므로 앱 행 잠금 안에서 확인 |

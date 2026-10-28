@@ -6,7 +6,6 @@ import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
@@ -16,7 +15,6 @@ import kr.co.gscode.management.lifecycle.service.LifecycleStateService
 import kr.co.gscode.management.lifecycle.service.OperationExecutor
 import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
-import kr.co.gscode.management.lifecycle.service.ServingReconciler
 import kr.co.gscode.management.lifecycle.service.StopProcedure
 import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
@@ -24,11 +22,6 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.jdbc.core.simple.JdbcClient
-import org.springframework.jdbc.datasource.AbstractDataSource
-import org.springframework.transaction.support.TransactionTemplate
-import java.sql.Connection
-import java.sql.SQLException
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -40,7 +33,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * 중지 절차(기능 명세서 9.3.6)와 서빙 정합화를 실제 PostgreSQL과 가짜 배포 플랫폼·백업으로 검증합니다.
+ * 중지 절차(기능 명세서 9.3.6)를 실제 PostgreSQL과 가짜 배포 플랫폼·백업으로 검증합니다. 앱 주소는 인증 서버가 닫으므로 서빙 전환 호출이 없습니다.
  * 오늘은 2026-10-20(KST)로 고정하고, 실행기는 테스트마다 직접 만들어 동기로 실행합니다.
  */
 class StopProcedureIntegrationTests : OpsIntegrationTest() {
@@ -68,15 +61,12 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var entityManager: EntityManager
 
-    @Autowired
-    lateinit var transactionTemplate: TransactionTemplate
-
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
     /** 배포 플랫폼·백업 가짜가 받은 호출을 순서대로 남긴다. */
     private val calls = mutableListOf<String>()
 
-    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "backup", "serving PROD STOPPED_NOTICE"). */
+    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "backup", "execution PROD false"). */
     private val failing = mutableSetOf<String>()
     private val deployment = RecordingDeployment()
     private val backup = RecordingBackup()
@@ -100,7 +90,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Succeed {
         @Test
-        fun `서빙을 막고 백업한 뒤 실행을 멈추고 권한을 회수해 STOPPED가 된다`() {
+        fun `백업한 뒤 실행을 멈추고 권한을 회수해 STOPPED가 된다`() {
             val appId = insertApp(type = "FE_BE", dev = true, prod = true)
             linkDataSource(appId, "SHARED_RDBMS", "PRIVATE_APP_TABLE") // FE_BE의 백업 대상(공용 DB 앱 전용 테이블)
 
@@ -109,8 +99,6 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             assertEquals(
                 listOf(
                     "precheck SHARED_DB_TABLES",
-                    "serving DEV STOPPED_NOTICE",
-                    "serving PROD STOPPED_NOTICE",
                     "backup SHARED_DB_TABLES",
                     "execution DEV false",
                     "execution PROD false",
@@ -134,17 +122,17 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `백업 대상이 없는 정적 앱은 서빙만 전환하고 백업 키 없이 중지된다`() {
+        fun `백업 대상도 실행도 없는 정적 앱은 배포 플랫폼 호출 없이 백업 키 없이 중지된다`() {
             val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
 
             stop(appId)
 
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
+            assertEquals(emptyList<String>(), calls)
             assertEquals(Event("STOPPED", adminId), lastEvent(appId))
         }
 
         @Test
-        fun `배포가 없는 앱은 서빙 전환과 실행 정지를 건너뛴다`() {
+        fun `배포가 없는 앱은 실행 정지를 건너뛴다`() {
             val appId = insertApp(type = "FE_ONLY")
 
             stop(appId)
@@ -179,7 +167,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `사전 점검이 실패하면 서빙을 바꾸지 않고 실패로 닫는다`() {
+        fun `사전 점검이 실패하면 아무것도 바꾸지 않고 실패로 닫는다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
             failing += "precheck"
 
@@ -190,35 +178,24 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `일부 환경만 서빙이 바뀌고 실패하면 모두 되돌린다`() {
-            val appId = insertApp(dev = true, prod = true)
-            failing += "serving PROD STOPPED_NOTICE"
-
-            stop(appId)
-
-            assertEquals(listOf("serving DEV STOPPED_NOTICE", "serving DEV NORMAL", "serving PROD NORMAL"), calls)
-            assertFailed(appId, "STOP_SERVING", "배포 플랫폼에 서빙 전환을 요청하지 못했습니다")
-        }
-
-        @Test
-        fun `백업이 실패하면 서빙을 재개하고 실행은 멈추지 않는다`() {
+        fun `백업이 실패하면 실행은 멈추지 않고 실패로 닫는다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
             failing += "backup"
 
             stop(appId)
 
-            assertEquals(listOf("precheck POD_DB", "serving PROD STOPPED_NOTICE", "serving PROD NORMAL"), calls)
+            assertEquals(listOf("precheck POD_DB"), calls)
             assertFailed(appId, "BACKUP", "백업하지 못했습니다")
             assertTrue(hasGrantedAccess(appId))
         }
 
         @Test
-        fun `자동 중지 중에 대상에서 빠지면 서빙을 재개하고 실패로 닫는다`() {
+        fun `자동 중지 중에 대상에서 빠지면 실행을 멈추지 않고 실패로 닫는다`() {
             val appId = insertApp(prod = true, lastAccessedAt = kst(10, 19))
 
             stop(appId, actorId = null)
 
-            assertEquals(listOf("serving PROD STOPPED_NOTICE", "serving PROD NORMAL"), calls)
+            assertEquals(emptyList<String>(), calls)
             assertFailed(appId, "CONFIRM_TARGET", "자동 중지 대상이 아닙니다(접속·연장·심사 등)", actorId = null)
         }
     }
@@ -295,7 +272,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                 insertEvent(appId, "STOP_STARTED")
                 insertEvent(appId, "STOP_FAILED")
             }
-            failing += "serving PROD STOPPED_NOTICE"
+            // 백업 대상이 있는 앱으로 바꿔 사전 점검에서 실패시킨다.
+            jdbcTemplate.update("UPDATE app SET type = 'FE_BE_DB' WHERE app_id = ?", appId)
+            failing += "precheck"
 
             stop(appId, actorId = null)
 
@@ -315,223 +294,13 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    @Nested
-    inner class ServingReconcile {
-        @Test
-        fun `리더가 되면 중지된 앱 중 서빙 중인 환경만 중지 안내 화면으로 되돌린다`() {
-            val stopped = insertApp(status = AppStatus.STOPPED, dev = true, prod = true)
-            val operating = insertApp(status = AppStatus.OPERATING, prod = true)
-            deployment.serving[stopped] = mapOf(AppEnv.DEV to ServingMode.STOPPED_NOTICE, AppEnv.PROD to ServingMode.NORMAL)
-            deployment.serving[operating] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-
-            reconciler().check()
-
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-        }
-
-        @Test
-        fun `진행 중 작업이 있는 앱과 이미 리더였던 동안은 건드리지 않는다`() {
-            val restarting = insertApp(status = AppStatus.STOPPED, prod = true)
-            operationStarter.start(restarting, Operation.RESTART, adminId, null)
-            deployment.serving[restarting] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            val reconciler = reconciler()
-            reconciler.check()
-            val later = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.serving[later] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-
-            reconciler.check()
-
-            assertEquals(emptyList<String>(), calls)
-        }
-
-        @Test
-        fun `대상 목록을 읽은 뒤 재시작이 시작된 앱은 서빙을 되돌리지 않는다`() {
-            val first = insertApp(status = AppStatus.STOPPED, prod = true)
-            val restarting = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.serving[first] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            deployment.serving[restarting] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            // 첫 앱을 확인하는 사이 관리자가 두 번째 앱의 재시작을 시작했고, 재시작이 서빙을 재개했다.
-            deployment.onServingOf[first] = { operationStarter.start(restarting, Operation.RESTART, adminId, null) }
-
-            reconciler().check()
-
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(restarting)?.operation)
-        }
-
-        @Test
-        fun `조회에 실패한 앱만 다음 확인 때 재시도하고 성공한 앱은 반복하지 않는다`() {
-            val failed = insertApp(status = AppStatus.STOPPED, prod = true)
-            val healthy = insertApp(status = AppStatus.ARCHIVED, prod = true)
-            deployment.serving[failed] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            deployment.serving[healthy] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            deployment.onServingOf[failed] = { error("일시적인 런타임 조회 실패") }
-            val reconciler = reconciler()
-
-            reconciler.check()
-            assertEquals(listOf(failed, healthy), deployment.servingQueries)
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf(failed, healthy, failed), deployment.servingQueries)
-            assertEquals(List(2) { "serving PROD STOPPED_NOTICE" }, calls)
-        }
-
-        @Test
-        fun `일부 환경 전환 뒤 실패하면 재조회해 아직 서빙 중인 환경만 다시 전환한다`() {
-            val appId = insertApp(status = AppStatus.STOPPED, dev = true, prod = true)
-            deployment.serving[appId] = mapOf(AppEnv.DEV to ServingMode.NORMAL, AppEnv.PROD to ServingMode.NORMAL)
-            failing += "serving PROD"
-            val reconciler = reconciler()
-
-            reconciler.check()
-            assertEquals(listOf("serving DEV STOPPED_NOTICE"), calls)
-            failing.clear()
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf("serving DEV STOPPED_NOTICE", "serving PROD STOPPED_NOTICE"), calls)
-            assertEquals(listOf(appId, appId), deployment.servingQueries)
-        }
-
-        @Test
-        fun `여러 주기 연속으로 실패해도 성공할 때까지 재시도한다`() {
-            val appId = insertApp(status = AppStatus.ARCHIVED, prod = true)
-            deployment.serving[appId] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            failing += "serving PROD"
-            val reconciler = reconciler()
-
-            reconciler.check()
-            reconciler.check()
-            assertEquals(emptyList<String>(), calls)
-            failing.clear()
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf(appId, appId, appId), deployment.servingQueries)
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-        }
-
-        @Test
-        fun `재시도 전에 가동 상태가 된 앱은 전환하지 않고 대기에서 제외한다`() {
-            val appId = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.serving[appId] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            deployment.onServingOf[appId] = { error("일시적인 조회 실패") }
-            val reconciler = reconciler()
-            reconciler.check()
-
-            transactionTemplate.executeWithoutResult { appRuntimeRepository.updateStatus(appId, AppStatus.OPERATING) }
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf(appId), deployment.servingQueries)
-            assertEquals(emptyList<String>(), calls)
-        }
-
-        @Test
-        fun `재시작이나 복구가 시작된 앱은 재시도에서 건드리지 않는다`() {
-            val stopped = insertApp(status = AppStatus.STOPPED, prod = true)
-            val archived = insertApp(status = AppStatus.ARCHIVED, prod = true)
-            for (appId in listOf(stopped, archived)) {
-                deployment.serving[appId] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-                deployment.onServingOf[appId] = { error("일시적인 조회 실패") }
-            }
-            val reconciler = reconciler()
-            reconciler.check()
-            operationStarter.start(stopped, Operation.RESTART, adminId, null)
-            operationStarter.start(archived, Operation.RESTORE, adminId, null)
-
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf(stopped, archived), deployment.servingQueries)
-            assertEquals(emptyList<String>(), calls)
-        }
-
-        @Test
-        fun `리더를 잃으면 재시도하지 않고 다시 리더가 될 때 현재 대상으로 바꾼다`() {
-            var leader = true
-            val previous = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.serving[previous] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            deployment.onServingOf[previous] = { error("일시적인 조회 실패") }
-            val reconciler = ServingReconciler({ leader }, deployment, appRuntimeRepository, lifecycleStateRepository, transactionTemplate)
-            reconciler.check()
-
-            leader = false
-            reconciler.check()
-            assertEquals(listOf(previous), deployment.servingQueries)
-            transactionTemplate.executeWithoutResult { appRuntimeRepository.updateStatus(previous, AppStatus.OPERATING) }
-            val current = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.serving[current] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            leader = true
-            reconciler.check()
-            assertEquals(listOf(previous, current), deployment.servingQueries)
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-        }
-
-        @Test
-        fun `대상 목록 조회 실패도 다음 확인에서 다시 시도한다`() {
-            val appId = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.serving[appId] = mapOf(AppEnv.PROD to ServingMode.NORMAL)
-            val original = requireNotNull(jdbcTemplate.dataSource)
-            var fail = true
-            val source =
-                object : AbstractDataSource() {
-                    override fun getConnection(): Connection {
-                        if (fail) throw SQLException("일시적인 DB 연결 실패")
-                        return original.connection
-                    }
-
-                    override fun getConnection(
-                        username: String,
-                        password: String,
-                    ): Connection = getConnection()
-                }
-            val repository = AppRuntimeRepository(JdbcClient.create(source))
-            val reconciler = ServingReconciler({ true }, deployment, repository, lifecycleStateRepository, transactionTemplate)
-            reconciler.check()
-            assertEquals(emptyList<Long>(), deployment.servingQueries)
-            fail = false
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf(appId), deployment.servingQueries)
-            assertEquals(listOf("serving PROD STOPPED_NOTICE"), calls)
-        }
-
-        @Test
-        fun `재시도 전에 삭제된 앱은 호출 없이 대기에서 제외한다`() {
-            val appId = insertApp(status = AppStatus.STOPPED, prod = true)
-            deployment.onServingOf[appId] = { error("일시적인 조회 실패") }
-            val reconciler = reconciler()
-            reconciler.check()
-            transactionTemplate.executeWithoutResult { appRuntimeRepository.updateStatus(appId, AppStatus.DISPOSED) }
-
-            reconciler.check()
-            reconciler.check()
-            assertEquals(listOf(appId), deployment.servingQueries)
-            assertEquals(emptyList<String>(), calls)
-        }
-    }
-
     /** 배포 플랫폼 가짜. 호출을 "종류 대상 값" 문자열로 [calls]에 남긴다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
-        val serving = mutableMapOf<Long, Map<AppEnv, ServingMode>>()
-        val servingQueries = mutableListOf<Long>()
-
-        /** 서빙 상태를 조회할 때 한 번 실행할 일(앱 ID별). 조회하는 사이에 일어난 일을 흉내 낸다. */
-        val onServingOf = mutableMapOf<Long, () -> Unit>()
-
         override fun cancelReview(
             projectId: Long,
             reason: String,
             actorId: Long?,
         ) = record("cancel $reason by $actorId")
-
-        override fun switchServing(
-            projectId: Long,
-            env: AppEnv,
-            mode: ServingMode,
-        ) {
-            record("serving $env $mode")
-            serving[projectId] = serving[projectId].orEmpty() + (env to mode)
-        }
 
         override fun setExecution(
             projectId: Long,
@@ -539,10 +308,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             running: Boolean,
         ) = record("execution $env $running")
 
-        override fun deleteResources(
-            projectId: Long,
-            env: AppEnv,
-        ) = record("delete $env")
+        override fun deleteResources(projectId: Long) = record("delete")
 
         override fun redeploy(
             projectId: Long,
@@ -552,12 +318,6 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = error("중지는 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("중지는 앱 설정을 지우지 않습니다")
-
-        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> {
-            servingQueries += projectId
-            onServingOf.remove(projectId)?.invoke()
-            return serving[projectId].orEmpty()
-        }
     }
 
     /** 백업 가짜. 같은 작업(시작 기록)이면 처음 만든 키를 돌려주고, 새로 만든 횟수를 [created]로 센다. */
@@ -595,8 +355,6 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         val detail: String? = null,
         val backupKey: String? = null,
     )
-
-    private fun reconciler() = ServingReconciler({ true }, deployment, appRuntimeRepository, lifecycleStateRepository, transactionTemplate)
 
     private fun executor() =
         OperationExecutor(
