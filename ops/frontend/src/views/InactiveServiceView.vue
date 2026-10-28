@@ -34,7 +34,7 @@ interface StageInfo {
   nextLabel: string
 }
 
-// 기능 명세서 9.3.13: 비활성(파생) → 중지 → 30일 뒤 보관 → 60일 뒤 폐기 → 90일 뒤 백업 삭제
+// 기능 명세서 9.3.13: 비활성(파생) → 중지 → 30일 뒤 폐기 → 90일 뒤 백업 삭제(ADR 0033)
 const STAGE_INFO: Record<CleanupStage, StageInfo> = {
   INACTIVE: {
     title: '비활성',
@@ -44,14 +44,8 @@ const STAGE_INFO: Record<CleanupStage, StageInfo> = {
   },
   STOPPED: {
     title: '중지',
-    rule: '30일 뒤 보관',
+    rule: '30일 뒤 폐기',
     enteredLabel: '중지일',
-    nextLabel: '보관 예정일',
-  },
-  ARCHIVED: {
-    title: '보관',
-    rule: '60일 뒤 폐기',
-    enteredLabel: '보관일',
     nextLabel: '폐기 예정일',
   },
   DISPOSED: {
@@ -61,7 +55,7 @@ const STAGE_INFO: Record<CleanupStage, StageInfo> = {
     nextLabel: '백업 삭제일',
   },
 }
-const STAGES: CleanupStage[] = ['INACTIVE', 'STOPPED', 'ARCHIVED', 'DISPOSED']
+const STAGES: CleanupStage[] = ['INACTIVE', 'STOPPED', 'DISPOSED']
 
 const TYPE_LABEL: Record<AppType, string> = {
   STATIC_WEBSITE: '정적 웹',
@@ -183,7 +177,7 @@ watch(history.inProgress, (now, before) => {
 <template>
   <PageHeader title="비활성 서비스" :breadcrumbs="BREADCRUMBS" />
 
-  <div class="grid grid-cols-1 gap-2 md:grid-cols-4" role="group" aria-label="정리 단계">
+  <div class="grid grid-cols-1 gap-2 md:grid-cols-3" role="group" aria-label="정리 단계">
     <button
       v-for="stage in STAGES"
       :key="stage"

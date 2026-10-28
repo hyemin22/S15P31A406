@@ -68,7 +68,7 @@ stores
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | 운영 현황 | 관리자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
 | OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
-| OPS-03 | 비활성 서비스 | 관리자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
+| OPS-03 | 비활성 서비스 | 관리자 | LC-01, OPS-11 | `/services/inactive` | `InactiveServiceView.vue` |
 | — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
 | ADM-05 | 앱 관리 | 관리자 | PROJ-11(배포 플랫폼) | `/apps` | `AppManagementView.vue` |
 | ADM-04 | 데이터 소스 | 관리자 | DS-01~04(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
