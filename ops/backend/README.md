@@ -132,7 +132,7 @@ python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
 중지·재시작·보관·복구는 배포 플랫폼 내부 API(`/internal/v1/projects/{projectId}/execution`·`resources`·`publish-requests/cancel`)를 `HttpDeploymentRuntimeClient`로 부릅니다(S15P31A406-237). `DEPLOYMENT_BASE_URL`과 `OPS_DEPLOYMENT_INTERNAL_TOKEN`을 모두 설정했을 때만 실제 클라이언트를 쓰고, 아니면(로컬) 아무것도 바꾸지 않는 가짜를 씁니다. 운영 차트는 `http://deployment-backend:8080`을 넣습니다.
 
 - 앱 주소는 인증 서버가 정리 기록과 `app.status`로 닫으므로 서빙 전환·서빙 정합화는 없습니다.
-- 재배포(보관 복구)는 배포 플랫폼에 API가 없어 실패로 답합니다(ADR 0032 제안).
+- 재배포(보관 복구)는 배포 플랫폼에 API가 없어 실패로 답합니다(ADR 0033 제안).
 - 데이터 볼륨·앱 설정 삭제는 앱 차트에 지울 것이 없어 부르지 않고 성공합니다.
 
 로컬 검증은 실제 PostgreSQL(Testcontainers)과 기록용 배포 플랫폼 가짜로 진행합니다.

@@ -19,10 +19,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 성공 응답 | 단건 `{ "data": {…} }`, 페이징 목록 `{ "data": […], "page": 1, "totalCount": 42 }`(`page`는 1부터, `size` 기본 20 · 최대 100) |
 | 오류 응답 | `{ "error": { "code", "message", "traceId", "fields"? } }`. `fields`는 검증 실패에만 |
 | 필드 | camelCase. ID는 숫자 `{자원}Id`. 일시는 ISO 8601 + `+09:00`, 날짜만은 `2026-10-19`(KST). 값이 없으면 생략하지 않고 `null` |
-| 비동기 작업 | 중지·재시작·보관·복구는 `*_STARTED`를 기록하고 곧바로 202. 진행·결과는 OPS-10 상세의 `currentOperation`·`lastOperation`으로 확인 |
+| 비동기 작업 | 중지·재시작은 `*_STARTED`를 기록하고 곧바로 202. 진행·결과는 OPS-10 상세의 `currentOperation`·`lastOperation`으로 확인 |
 | 다른 작업 진행 중 | 같은 앱에 작업이 진행 중이면 모든 쓰기 API가 409 `ERR-SVC-01` |
 
-**202 응답 본문** (OPS-06, OPS-07, LC-03, LC-04 공통)
+**202 응답 본문** (OPS-06, OPS-07 공통)
 
 ```json
 { "data": { "projectId": 12, "operation": "STOP", "status": "IN_PROGRESS", "eventId": 341, "startedAt": "2026-10-19T14:02:11+09:00" } }
@@ -32,16 +32,16 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 | 이름 | 값 | 뜻 |
 | --- | --- | --- |
-| `AppStatus` | `DEVELOPING` `OPERATING` `STOPPED` `ARCHIVED` `DISPOSED` | 저장 상태(0.1) |
+| `AppStatus` | `DEVELOPING` `OPERATING` `STOPPED` `ARCHIVED` `DISPOSED` | 저장 상태(0.1). `ARCHIVED`는 지난 기록에만 있고 새로 쓰지 않음(기능 명세 변경 요약 38) |
 | `AppType` | `STATIC_WEBSITE` `FE_ONLY` `FE_BE` `FE_BE_DB` | 앱 타입(팀 ERD `app.type`, 0.1.1) |
 | `Env` | `DEV` `PROD` | 환경 |
 | `Health` | `STARTING` `HEALTHY` `UNHEALTHY` `UNKNOWN` `NOT_APPLICABLE` | 기동 중 · 정상 · 장애 · 확인 불가 · 해당 없음(배포 없음, `STOPPED` 이후, 헬스체크를 하지 않는 정적 앱) |
-| `Operation` | `STOP` `RESTART` `ARCHIVE` `RESTORE` `DISPOSE` | 비동기 작업 종류 |
+| `Operation` | `STOP` `RESTART` `DISPOSE` | 비동기 작업 종류. `ARCHIVE`·`RESTORE`는 지난 기록에만 있음 |
 | `OperationStatus` | `IN_PROGRESS` `SUCCEEDED` `FAILED` | 작업 결과 |
-| `Stage` | `ACTIVE` `INACTIVE` `STOPPED` `ARCHIVED` `DISPOSED` | 정리 단계. `ACTIVE`·`INACTIVE`는 가동 상태에서 계산 |
-| `BackupTarget` | `NONE` `SHARED_DB_TABLES` `POD_DB` | 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐 |
+| `Stage` | `ACTIVE` `INACTIVE` `STOPPED` `DISPOSED` | 정리 단계. `ACTIVE`·`INACTIVE`는 가동 상태에서 계산 |
+| `BackupTarget` | `NONE` `SHARED_DB_TABLES` `POD_DB` | 폐기 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐 |
 | `EventType` | 기능 명세 0.3의 `lifecycle_event.event_type` 값 그대로 | 처리 이력 |
-| `Action` | `STOP` `RESTART` `ARCHIVE` `RESTORE` `EXTEND` `CHANGE_OWNER` | 요청한 사람이 지금 할 수 있는 동작 |
+| `Action` | `STOP` `RESTART` `EXTEND` `CHANGE_OWNER` | 요청한 사람이 지금 할 수 있는 동작 |
 
 ## API 목록
 
@@ -59,8 +59,6 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-13 | 회원 검색 | GET | `/api/v1/admin/members?keyword=` | 관리자 | 9.1.8 | 신규. OPS-12 화면의 후보 검색(USER-02 대신) |
 | OPS-06 | 수동 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
 | OPS-07 | 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | 202 |
-| LC-03 | 수동 보관 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 9.3.11 | 202. 팀 명세의 "생명주기 전환"을 `ARCHIVE`만 받도록 좁힘 |
-| LC-04 | 보관 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 9.3.12 | 202 |
 | LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자 | 9.3.13 | 단계(`stage`)별 조회 |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
 | LC-05 | 연장 화면 조회 | GET | `/api/v1/services/{projectId}/extension` | 담당자, 관리자 | 9.3.4 | 신규. 연장 화면용 |
@@ -77,7 +75,8 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - **이번 범위에서 구현하지 않는 API**: OPS-08(리소스 한도, #121)과 AUDIT-01(감사 로그, #120)은 요구사항 목록에 선택 기능으로 남아 있지만 이번 범위에서 구현하지 않습니다. 호출하면 501 `ERR-COMMON-06`.
 - **경로 충돌 없음**: `summary`, `lifecycle`은 문자열이고 `{projectId}`는 숫자만 받습니다.
-- **API가 아닌 기능**: 헬스체크(30초)와 정리 배치(00:30: 접속 반영 → 알림·자동 중지·보관·폐기)는 리더가 실행하는 내부 작업이라 API가 없습니다. 폐기는 수동 API도 없습니다.
+- **API가 아닌 기능**: 헬스체크(30초)와 정리 배치(00:30: 접속 반영 → 알림·자동 중지·폐기 예고·폐기)는 리더가 실행하는 내부 작업이라 API가 없습니다. 폐기는 수동 API도 없습니다.
+- **없앤 API**: 팀 명세의 LC-03(생명주기 전환, 지난 판에서는 수동 보관)과 LC-04(보관 복구)는 보관 단계를 없애면서 두지 않습니다(기능 명세 변경 요약 38, [ADR 0033](../docs/wiki/02-architecture/adr/0033-two-stage-inactive-cleanup.md)). 중지된 앱의 복구는 OPS-07 재시작입니다.
 
 ## 관측 API
 
@@ -159,18 +158,18 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     "stage": "STOPPED", "enteredOn": "2026-10-19", "nextStageOn": "2026-11-18", "daysLeft": 30,
     "notifiedOn": null, "respondUntil": null,
     "backupTarget": "SHARED_DB_TABLES",
-    "latestBackup": { "key": "backup/12/20261019003105.dump", "createdAt": "2026-10-19T00:31:05+09:00" },
+    "latestBackup": null,
     "autoStopHalted": false
   },
   "currentOperation": null,
   "lastOperation": { "operation": "STOP", "status": "SUCCEEDED", "failedStep": null, "detail": "사유: 미사용", "finishedAt": "2026-10-19T00:31:12+09:00" },
-  "allowedActions": ["RESTART", "ARCHIVE"]
+  "allowedActions": ["RESTART"]
 } }
 ```
 
 - `artifact`는 컨테이너 앱이면 이미지, 정적 앱이면 OCI 아티팩트(ADR 0005). `domain`은 앱 도메인 이름이고 `url`은 환경별 전체 주소(DEV `{domain}.dev.gscode.co.kr`, PROD `{domain}.gscode.co.kr`).
-- `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`ARCHIVED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 보관 예정일(`S+30`) / 폐기 예정일(`A+60`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
-- `backupTarget`이 `NONE`이면 `latestBackup`은 항상 `null`(화면에 "백업 없음").
+- `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 폐기 예정일(`S+30`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
+- `latestBackup`은 폐기 직전에 만든 백업이라 폐기 전에는 `null`입니다. `backupTarget`이 `NONE`이면 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
 - `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값입니다. 승인자는 항상 빈 배열이고, 화면은 이 값으로 버튼을 그립니다.
 - `lastDeployedAt`은 배포 플랫폼 내부 API(`GET /internal/v1/projects/deploy-info`, "다른 모듈에 필요한 API")에서 가져옵니다(S15P31A406-206). 배포 플랫폼이 그 환경의 배포 시각을 모르거나 호출이 실패하면 `null`이고 상세는 200입니다. 배포 플랫폼 주소·내부 호출 토큰을 설정하지 않으면(로컬, 배포 플랫폼 API S15P31A406-237 전) 부르지 않고 `null`입니다.
@@ -181,11 +180,11 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 `GET /api/v1/admin/services/{projectId}/events?page=&size=` · 최신순 페이징.
 
 ```json
-{ "data": [ { "eventId": 341, "type": "STOPPED", "actor": { "memberId": 1, "name": "박관리" }, "detail": null, "failedStep": null, "backupKey": "backup/12/20261019003105.dump", "respondUntil": null, "createdAt": "2026-10-19T00:31:12+09:00" } ], "page": 1, "totalCount": 6 }
+{ "data": [ { "eventId": 341, "type": "STOPPED", "actor": { "memberId": 1, "name": "박관리" }, "detail": null, "failedStep": null, "backupKey": null, "respondUntil": null, "createdAt": "2026-10-19T00:31:12+09:00" } ], "page": 1, "totalCount": 6 }
 ```
 
 - 시스템이 기록한 이벤트는 `actor`가 `null`.
-- `detail`은 사유·원인 같은 사람이 읽는 설명, `failedStep`은 `*_FAILED`의 실패 단계, `backupKey`는 `STOPPED`의 백업 키, `respondUntil`은 `OWNER_NOTIFIED`의 응답 기한입니다. 해당하지 않으면 `null`.
+- `detail`은 사유·원인 같은 사람이 읽는 설명, `failedStep`은 `*_FAILED`의 실패 단계, `backupKey`는 `DISPOSED`와 백업 뒤 실패한 `DISPOSE_FAILED`의 백업 키(지난 기록에서는 `STOPPED`에도 있음), `respondUntil`은 `OWNER_NOTIFIED`의 응답 기한입니다. 해당하지 않으면 `null`.
 - 오류: 앱 없음 404 `ERR-PROJ-01`, 관리자·승인자가 아니면 403 `ERR-COMMON-03`.
 
 ### OPS-02 헬스 조회
@@ -201,7 +200,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - 검사 방법은 앱 타입을 따릅니다(기능 명세 9.1.4): 백엔드가 있는 앱은 서비스 주소의 `/actuator/health`를 검사하고, 정적 앱은 검사하지 않아 모든 환경이 `NOT_APPLICABLE`입니다.
 - `environments`는 배포가 있는 환경만 PROD, DEV 순으로 줍니다. `appHealth`는 PROD가 있으면 PROD, 없으면 DEV의 헬스이고, 배포가 없으면 `environments`가 빈 배열이고 `NOT_APPLICABLE`입니다(기능 명세 0.4).
-- 헬스체크 대상이 아닌 환경은 `NOT_APPLICABLE`입니다: 정적 앱, 중지 작업 중, `STOPPED` 이후(재시작·복구 작업 중이면 검사하므로 저장된 헬스). 이때도 `lastHealthyAt` 등 마지막 기록은 그대로 줍니다.
+- 헬스체크 대상이 아닌 환경은 `NOT_APPLICABLE`입니다: 정적 앱, 중지 작업 중, `STOPPED` 이후(재시작 작업 중이면 검사하므로 저장된 헬스). 이때도 `lastHealthyAt` 등 마지막 기록은 그대로 줍니다.
 - `startingUntil`은 `STARTING`일 때 기동 유예(5분)가 끝나는 시각. 배포 직후 첫 검사(최대 30초) 전이면 `STARTING`이고 시각 값은 모두 `null`입니다.
 - 오류: 회원을 알 수 없으면 401 `ERR-COMMON-02`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
 
@@ -289,31 +288,28 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ## 정리 API
 
 
-쓰기 API 4개(OPS-06, OPS-07, LC-03, LC-04)는 요청을 받으면 앱 행 잠금 안에서 전제 상태와 진행 중 작업을 확인하고 `*_STARTED`만 기록한 뒤 202를 돌려줍니다. 서비스 제어는 리더가 배포 플랫폼의 런타임 제어 API로 요청하고, 백업·배포 플랫폼 실패는 HTTP 오류가 아니라 OPS-10의 `lastOperation.status = FAILED`와 `failedStep`(실패 단계), `detail`(원인)로 나타납니다.
+쓰기 API 2개(OPS-06, OPS-07)는 요청을 받으면 앱 행 잠금 안에서 전제 상태와 진행 중 작업을 확인하고 `*_STARTED`만 기록한 뒤 202를 돌려줍니다. 서비스 제어는 리더가 배포 플랫폼의 런타임 제어 API로 요청하고, 백업·배포 플랫폼 실패는 HTTP 오류가 아니라 OPS-10의 `lastOperation.status = FAILED`와 `failedStep`(실패 단계), `detail`(원인)로 나타납니다.
 
 | API | 전제 상태 | 본문 | 성공 시 상태 | 실패 시 |
 | --- | --- | --- | --- | --- |
 | OPS-06 수동 중지 | `DEVELOPING`·`OPERATING` | `{ "reason" }` 필수, 1~500자 | `STOPPED` | 상태 유지, `STOP_FAILED` |
 | OPS-07 재시작 | `STOPPED` | 없음 | `OPERATING` 또는 `DEVELOPING` | `STOPPED` 유지, `RESTART_FAILED` |
-| LC-03 수동 보관 | `STOPPED` | `{ "action": "ARCHIVE", "reason" }`, `reason` 필수 1~500자 | `ARCHIVED` | `STOPPED` 유지, `ARCHIVE_FAILED` |
-| LC-04 보관 복구 | `ARCHIVED` | 없음 | `OPERATING` 또는 `DEVELOPING` | `ARCHIVED` 유지, `RESTORE_FAILED` |
 
-- 네 API 공통 오류: 전제 상태가 아니거나 진행 중 409 `ERR-SVC-01`, `reason` 누락·500자 초과 400 `ERR-COMMON-01`, 승인자 403 `ERR-COMMON-03`.
-- 공용 DB 앱 전용 테이블 삭제는 `OPS_SHARED_TABLES_MODE=jdbc`일 때 실제로 수행하며 요청·응답 변경은 없습니다. 다른 앱 참조·외부 의존성·권한·잠금 오류는 폐기의 `DISPOSE_FAILED` / `DELETE_DATA`로 기록합니다. 대상 테이블 삭제는 한 트랜잭션으로 롤백하고, 이후 앱 설정 삭제·태그 단계 실패로 이미 커밋한 테이블 삭제를 되돌리지는 않습니다([기능 명세 9.3.9](운영관리_기능명세서_v0.7.md#939-폐기)).
-- #126 공용 DB 백업을 실제 모드(`OPS_BACKUP_MODE=shared-db`)로 연결해도 요청·응답은 같습니다. 대상 조회·덤프·S3 사전 점검 실패는 `PRECHECK`, 본 덤프·검증·저장 실패는 `BACKUP`으로 기록합니다. `POD_DB`는 실제 모드에서 사전 점검 실패이며, 백업 성공으로 간주하지 않습니다([기능 명세 9.3.5](운영관리_기능명세서_v0.7.md#935-중지-전-백업)).
+- 두 API 공통 오류: 전제 상태가 아니거나 진행 중 409 `ERR-SVC-01`, `reason` 누락·500자 초과 400 `ERR-COMMON-01`, 승인자 403 `ERR-COMMON-03`.
+- 공용 DB 앱 전용 테이블 삭제는 `OPS_SHARED_TABLES_MODE=jdbc`일 때 실제로 수행하며 요청·응답 변경은 없습니다. 다른 앱 참조·외부 의존성·권한·잠금 오류는 폐기의 `DISPOSE_FAILED` / `DELETE_DATA`로 기록합니다. 대상 테이블 삭제는 한 트랜잭션으로 롤백하고, 이후 앱 설정 삭제 실패로 이미 커밋한 테이블 삭제를 되돌리지는 않습니다([기능 명세 9.3.9](운영관리_기능명세서_v0.7.md#939-폐기)).
+- #126 공용 DB 백업을 실제 모드(`OPS_BACKUP_MODE=shared-db`)로 연결해도 요청·응답은 같습니다. 대상 조회·덤프·S3 사전 점검 실패는 `PRECHECK`, 본 덤프·검증·저장 실패는 `BACKUP`으로 기록합니다(정리 2단계에서는 폐기의 단계). `POD_DB`는 실제 모드에서 사전 점검 실패이며, 백업 성공으로 간주하지 않습니다([기능 명세 9.3.5](운영관리_기능명세서_v0.7.md#935-폐기-전-백업)).
 - OPS-06은 심사 중이면 중지 절차 첫 단계에서 배포 플랫폼에 승인 대기 공개 요청의 취소(`CANCELED`)를 요청합니다(내부 경로). 반려는 없앤 판정이라 쓰지 않습니다(S15P31A406-289). 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
 - `failedStep` 값(기능 명세 9.3.6~9.3.12). `*_FAILED` 기록의 `failed_step` 열에 두고, 원인 설명은 `detail`에 있습니다. 화면은 단계별 안내 문구를 고를 때 이 값을 씁니다:
 
 | 작업 | 실패 단계 |
 | --- | --- |
-| 중지 | `CANCEL_REVIEW` · `PRECHECK` · `BACKUP` · `CONFIRM_TARGET` |
+| 중지 | `CANCEL_REVIEW` · `CONFIRM_TARGET` |
 | 재시작 | `RESUME_EXECUTION` · `STARTUP_TIMEOUT` |
-| 보관 | `DELETE_RESOURCES` |
-| 복구 | `REDEPLOY` · `STARTUP_TIMEOUT` |
-| 폐기 | `DELETE_DATA` · `TAG_BACKUP` |
+| 폐기 | `PRECHECK` · `BACKUP` · `DELETE_RESOURCES` · `DELETE_DATA` |
 
-- 서빙 전환·재개 단계는 인증 서버가 맡아 없앴습니다(S15P31A406-237). 지난 기록에는 `STOP_SERVING`·`RESUME_SERVING`이 남아 있을 수 있습니다.
-- 중지 절차의 실행 정지·권한 회수, 재시작·복구의 권한 재부여가 실패하면 `FAILED`가 아니라 `IN_PROGRESS`로 남아 그 단계부터 재시도합니다.
+지난 기록에는 중지의 `PRECHECK`·`BACKUP`·`STOP_SERVING`, 재시작의 `RESUME_SERVING`, 보관의 `DELETE_RESOURCES`, 복구의 `REDEPLOY` 등, 폐기의 `TAG_BACKUP`이 남아 있을 수 있습니다. 서빙 전환·재개 단계는 인증 서버가 맡아 없앴습니다(S15P31A406-237).
+
+- 중지 절차의 실행 정지·권한 회수, 재시작의 권한 재부여가 실패하면 `FAILED`가 아니라 `IN_PROGRESS`로 남아 그 단계부터 재시도합니다.
 - 배포 플랫폼에서 앱이 삭제·이관(PROJ-09·10)되어 닫힌 작업은 `FAILED`이고 `failedStep`이 `null`입니다(원인은 `detail`).
 
 ### OPS-06 수동 중지
@@ -329,17 +325,9 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 `POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 기동 확인 → 권한 재부여, `FE_ONLY`는 실행 재개 → 권한 재부여, 정적 앱은 권한 재부여만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 앱 주소는 상태가 바뀌면 인증 서버가 엽니다. 기동 기한은 시작 기록부터 5분 30초라 완료까지 최대 약 5분 40초 걸립니다.
 
-### LC-03 수동 보관
-
-`POST /api/v1/admin/services/{projectId}/lifecycle` · 본문 `{ "action": "ARCHIVE", "reason" }`. 팀 API 명세의 LC-03("서비스 생명주기 전환", `action: STOP/ARCHIVE/DISPOSE`)과 같은 경로이지만 `ARCHIVE`만 받습니다. 중지는 OPS-06을 쓰고, 폐기는 수동 API가 없습니다. `STOP`·`DISPOSE`는 400 `ERR-COMMON-01`.
-
-### LC-04 보관 복구
-
-`POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 응답은 공통 202(`"operation": "RESTORE"`). 내부에서 배포 플랫폼 재배포 API를 환경마다 호출합니다. 정적 앱은 보존된 아티팩트를 S3에 다시 배포합니다. 재배포 → 기동 확인 → 권한 재부여 순서이고, 헬스체크하지 않는 타입(정적 앱, `FE_ONLY`)은 기동 확인이 없습니다(기능 명세 9.3.12). 기동 기한은 재시작과 같이 시작 기록부터 5분 30초입니다. 실패하면 단계와 관계없이 보관 상태(자원 제거, 권한 회수)로 되돌리고 `ARCHIVED`를 유지합니다. 배포 플랫폼에 재배포 API가 없어 실제 환경에서는 재배포 단계에서 실패합니다(ADR 0032 제안: 보관 복구를 없앰).
-
 ### LC-01 정리 현황
 
-`GET /api/v1/admin/services/lifecycle?stage=INACTIVE&page=1&size=20` · `stage`는 `INACTIVE`·`STOPPED`·`ARCHIVED`·`DISPOSED`(기본 `INACTIVE`).
+`GET /api/v1/admin/services/lifecycle?stage=INACTIVE&page=1&size=20` · `stage`는 `INACTIVE`·`STOPPED`·`DISPOSED`(기본 `INACTIVE`).
 
 ```json
 { "data": [ {
@@ -350,7 +338,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } ], "page": 1, "totalCount": 5 }
 ```
 
-- `enteredOn` = 감지일 `D` / `S` / `A` / `P`, `nextStageOn` = 응답 기한 / `S+30` / `A+60` / `P+90`. 비활성인데 알림 전이면 `notifiedOn`·`nextStageOn`·`daysLeft`가 `null`("알림 대기").
+- `enteredOn` = 감지일 `D` / `S` / `P`, `nextStageOn` = 응답 기한 / `S+30`(폐기) / `P+90`(백업 삭제). 비활성인데 알림 전이면 `notifiedOn`·`nextStageOn`·`daysLeft`가 `null`("알림 대기").
 - 정렬: `daysLeft` 적은 순(`null`은 뒤), `DISPOSED`는 `enteredOn` 최신순.
 - 오류: 허용값 밖 `stage` 400 `ERR-COMMON-01`.
 
@@ -379,7 +367,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } }
 ```
 
-- `blockedReason`: `null`(연장 가능) · `NOT_INACTIVE`(아직 비활성 아님, 담당자 요청일 때만) · `STOPPING`(중지 진행 중) · `STOPPED`(중지됨, 관리자에게 재시작 요청) · `OTHER_OPERATION`(다른 작업 진행 중). `STOPPED`는 `ARCHIVED`·`DISPOSED`도 포함합니다.
+- `blockedReason`: `null`(연장 가능) · `NOT_INACTIVE`(아직 비활성 아님, 담당자 요청일 때만) · `STOPPING`(중지 진행 중) · `STOPPED`(중지됨, 관리자에게 재시작 요청) · `OTHER_OPERATION`(다른 작업 진행 중). `STOPPED`는 `DISPOSED`(지난 `ARCHIVED` 포함)도 포함합니다.
 - `adminContact`는 서버 설정값(`OPS_ADMIN_CONTACT`)입니다. 사내 주소·계정을 넣지 않고, 비어 있으면 "플랫폼 관리자"입니다.
 
 ## 알림 API
@@ -492,7 +480,7 @@ id: G-01
 ```
 
 - Prometheus `http_sd` 형식이라 `data`로 감싸지 않습니다. 앱의 환경마다 묶음 하나이고, 앱 ID·환경 순입니다.
-- 대상은 헬스체크(9.1.4)와 같습니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)의 배포가 있는 환경 중, 가동 중이고 진행 중 작업이 없거나 재시작·복구 작업 중인 앱입니다.
+- 대상은 헬스체크(9.1.4)와 같습니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)의 배포가 있는 환경 중, 가동 중이고 진행 중 작업이 없거나 재시작 작업 중인 앱입니다.
 - `targets`는 서비스 주소(0.4)의 호스트이고 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. `https`와 수집 경로(`/actuator/prometheus`)는 Prometheus job 설정에서 정합니다.
 - 라벨은 `app_id`(앱 ID, OPS-03 조회에 씀), `app`(도메인), `env`(`DEV`·`PROD`)이고, Prometheus 규칙대로 값은 모두 문자열입니다.
 - 인증은 `Authorization: Bearer <지표 수집 토큰>`입니다. 인증 서버가 발급한 계측 전용 JWT(용도 `METRICS_TARGETS`. RS256, `iss` = `AUTH_JWT_ISSUER`, `aud`는 `gscode-ops-metrics` 하나, `scope`는 정확히 `metrics:targets:read`, `sub` `prometheus-discovery`, `token_use` `instrumentation`)이고, 인증 서버와 같은 공통 검증 코드(`InstrumentationJwt`)로 검증하며, 운영 관리에 등록한 토큰(`METRICS_TARGETS_TOKEN`)과 같아야 합니다. 교체한 이전 토큰은 만료 전이어도 거절합니다.
@@ -526,11 +514,11 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 배포 정보(마지막 배포 시각·리소스 상한) | **구현됨(S15P31A406-237)** | OPS-10 `lastDeployedAt`, OPS-03 `limits`, OPS-01 사용률(S15P31A406-207) | `GET /internal/v1/projects/deploy-info?projectIds=1,2,3`(여러 앱을 한 번에, 최대 100개) → `{ data: [ { projectId, environments: [ { env, lastDeployedAt } ], limits: { cpuMillicores, memoryMiB } \| null } ] }`. 없는 앱은 목록에서 빠짐. `PROD`는 마지막 공개 승인 시각, `DEV`는 배포 플랫폼이 시각을 기록하지 않아 `null`. `limits`는 앱마다 저장하지 않아 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)에 앱 차트 기본값(500m·512Mi, 배포 플랫폼 설정 `gscode.app-resources`)을 주고 나머지는 `null`. 운영 관리는 실패하면 그 값만 `null`(S15P31A406-206) |
 | 심사 취소 | **구현됨(S15P31A406-237)**(DEP-05는 요청자 전용 회수, 반려 APR-05는 없앰) | 중지 2단계 | `POST /internal/v1/projects/{projectId}/publish-requests/cancel` `{ reason, actorId }`(204). 승인 대기 요청을 DEP-05와 같은 `CANCELED`로 끝내고 `closed_at`을 남김. 심사 판정이 아니라 `reviewer_id`는 비움. `reason`·`actorId`(시스템이면 `null`)는 배포 플랫폼 로그에 남김. 승인 대기 요청이 없으면 아무것도 하지 않고 성공(멱등)(S15P31A406-289) |
 | 서빙 전환 | **만들지 않음**(10/28 결정) | — | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱을 막음(기능 명세 미결 18, 협의 #15). 배포 플랫폼 라우팅 차트에는 중지 안내 모드가 없음 |
-| 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중지 6단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6) |
+| 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중지 5단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6) |
 | 런타임 상태 조회 | **만들지 않음**(10/28) | 정합화 | 서빙 전환을 인증 서버가 맡으므로 서빙 정합화가 필요 없음. 운영 관리의 서빙 정합화도 없앰(S15P31A406-237) |
-| 자원 제거 | **구현됨(S15P31A406-237)** | 보관 | `DELETE /internal/v1/projects/{projectId}/resources`(204). 프로젝트 삭제와 같은 `AppResourceService`로 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 한 번에 지움. 데이터·이미지·저장소는 남김. 멱등 |
-| 재배포 | **없음**(ADR 0032가 채택되면 만들지 않음) | 복구 | `POST /internal/v1/projects/{projectId}/redeploy` `{ env }`. 보관 때 앱 디렉터리를 지워 release 이름이 없고, 정적 앱은 S3 파일도 지워 산출물을 다시 풀어야 해서 따로 정함 |
-| 앱 백업 실행 | **없음**(필요 없음, 10/28 확인) | `FE_BE_DB` 중지 5단계 | 지금 앱 차트에 데이터 볼륨이 없어 pod 안 DB는 재시작하면 사라짐. 볼륨을 두기로 하면 그때 정함(미결 13) |
+| 자원 제거 | **구현됨(S15P31A406-237)** | 폐기 4단계 | `DELETE /internal/v1/projects/{projectId}/resources`(204). 프로젝트 삭제와 같은 `AppResourceService`로 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 한 번에 지움. 데이터·이미지·저장소는 남김. 멱등 |
+| 재배포 | **만들지 않음**(정리 2단계, [ADR 0033](../docs/wiki/02-architecture/adr/0033-two-stage-inactive-cleanup.md)) | — | 보관 복구(LC-04)를 없애 필요 없음. 폐기한 앱은 관리자가 수동으로 복원 |
+| 앱 백업 실행 | **없음**(볼륨이 정해지면, 10/28 확인) | `FE_BE_DB` 폐기 3단계 | 지금 앱 차트에 데이터 볼륨이 없어 pod 안 DB는 중지(pod 0개) 때 사라짐. 볼륨을 두기로 하면 폐기 때 볼륨에서 덤프하는 방법을 그때 정함(기능 명세 미결 13) |
 | 데이터 볼륨·설정 삭제 | **없음**(지울 것 없음, 10/28 확인) | 폐기 | 지금 앱 차트에 데이터 볼륨과 앱 설정·비밀정보가 없음. 생기면 그때 정함 |
 | 배포 거부 규칙 | 없음(심사 중 개발 배포 거부 `ERR-DEP-08`만 있음) | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01(개발 배포)·DEP-02(공개 심사 요청)·APR-03(공개 승인)을 409 `ERR-SVC-01`로 거부. 승인은 `app.status`를 `OPERATING`으로 바꾸므로 앱 행 잠금 안에서 확인 |
 
@@ -548,11 +536,11 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 
 | # | 사안 | 제안 | 근거 | 고칠 곳 |
 | --- | --- | --- | --- | --- |
-| 1 | 보관(`ARCHIVED`) 때 데이터 | 데이터(앱 전용 테이블·데이터 볼륨)와 설정·이미지를 남기고 실행 자원만 지움. 데이터는 폐기 때 지움. 보관 복구(LC-04)는 재배포만 하고 백업에서 되살리지 않음 | 복구가 백업 복원 실패에 막히지 않음. 30일 보관 동안의 저장 비용은 작음 | 팀 ERD `ARCHIVED` 설명, 팀 기능 명세 #127, 팀 API LC-04 |
-| 2 | 복구 대상 | 중지(`STOPPED`)는 OPS-07 재시작, 보관(`ARCHIVED`)은 LC-04 복구로 나눔 | 두 상태는 남은 자원이 달라 절차가 다름 | 팀 API LC-04 |
+| 1 | 정리 단계(10/28) | 중지·폐기 2단계, 보관(`ARCHIVED`)을 없앰. 중지 30일 뒤 폐기하고, 백업은 폐기 직전에 한 번 만들어 S3가 만든 날부터 90일 뒤 지움. 폐기는 백업이 실패하면 아무것도 지우지 않음 | 보관은 pod가 이미 0개라 줄이는 비용이 없고 사용자에게 중지와 같아 보임. 중지된 앱은 데이터가 바뀌지 않아 폐기 직전 백업으로 충분. S3 수명 주기가 만든 날 기준이라 태그 방식이 맞지 않음([ADR 0033](../docs/wiki/02-architecture/adr/0033-two-stage-inactive-cleanup.md)) | 요구사항 기능 정의, 팀 기능 명세 #68·#126·#127과 정책 표, 팀 ERD `ARCHIVED`, 팀 API LC-03·LC-04·INT-04, 화면 설계 OPS-03, 시스템 아키텍처, 용어집. ADR과 같은 MR에서 고침 |
+| 2 | 복구 대상 | 중지(`STOPPED`)만 OPS-07 재시작으로 되돌림. 보관 복구(LC-04)는 없앰. 폐기 뒤에는 관리자가 백업으로 수동 복원 | 1에 따라 보관이 없음 | 팀 API LC-04, 팀 기능 명세 #127 |
 | 3 | 사용 기간 연장 | 1회에 90일, 횟수 제한 없음. 담당자는 자기 앱이 비활성일 때, 관리자는 언제든 대리 연장(LC-02·LC-05) | 담당자 부재(휴가·퇴사) 때 관리자가 정리를 막을 수 있어야 함 | 팀 API LC-02 권한, 팀 기능 명세 #135 |
 | 4 | 비활성 기준 | 실사용자 접속이 30일 없고 연장 기한도 지난 가동 앱. 관리자·승인자 접속과 헬스체크는 빼고, 심사 중인 앱은 판정에서 뺌(기능 명세 0.2) | 운영자가 확인차 접속해도 비활성이 풀리지 않아야 함 | 팀 용어집 "비활성 서비스" |
-| 5 | 수동 전환(LC-03) | `ARCHIVE`만 받고 `reason` 필수. 중지는 OPS-06, 폐기는 배치만 | 되돌릴 수 없는 폐기를 사람 손 한 번으로 하지 않음 | 팀 API LC-03 |
+| 5 | 수동 전환(LC-03) | 없앰. 중지는 OPS-06, 폐기는 배치만 | 되돌릴 수 없는 폐기를 사람 손 한 번으로 하지 않음. 1에 따라 보관이 없음 | 팀 API LC-03 |
 | 6 | 조회 권한 | 운영 관리 화면과 관리 조회(OPS-01·09·10·11, LC-01)는 관리자만 봄(S15P31A406-262). 승인자는 앱 단위 조회(OPS-02~05)만, 담당자는 자기 앱의 헬스·오류(OPS-02·04)만 봄 | 운영 플랫폼은 관리자 외에는 쓰지 않음(S15P31A406-262). 담당자 권한은 기능 명세 0.6 | 팀 API OPS-01~05 권한 |
 | 7 | 리소스 한도(#121)·감사 로그(#120) | 요구사항 목록에는 선택으로 두고 이번 범위에서 구현하지 않음(501). ops 행위 기록은 `lifecycle_event` | 한도 변경은 GitOps 값 변경이라 배포 플랫폼 소관 | 팀 API OPS-08·AUDIT-01 비고 |
 | 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 내부 API 10개(배포 정보, 반려 내부 경로(지금은 심사 취소 내부 경로, S15P31A406-289), 서빙 전환, 실행 정지·재개, 런타임 조회, 자원 제거, 재배포, 앱 백업, 데이터 볼륨 삭제, 설정 삭제)와 배포 거부 규칙(공개 승인 포함)을 배포 플랫폼 명세에 넣음 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 승인과 ops 중지가 겹치면 중지 중인 앱이 운영 중이 됨 | 배포 플랫폼 명세(기능 명세 미결 11, S15P31A406-237) |
@@ -571,9 +559,9 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | --- | --- | --- |
 | OPS-01 | `GET /admin/services?status&ownerId&page&size` | 필터 추가(`type`·`reviewing`·`inactive`·`health`·`department`·`keyword`), `sort` |
 | OPS-03·04·05 | `?range` | `env` 추가. OPS-03은 백엔드가 있는 앱만(그 외 400) |
-| OPS-06 | `POST /services/{projectId}/stop`, "서비스 DB를 S3에 백업" | 본문 `reason` 필수, 앱 타입에 따라 백업(데이터 없는 타입은 생략), 응답 202 |
+| OPS-06 | `POST /services/{projectId}/stop`, "서비스 DB를 S3에 백업" | 본문 `reason` 필수, 응답 202. 중지는 백업하지 않음(폐기 직전에 백업, 협의 1) |
 | OPS-07 | `POST /services/{projectId}/restart` | 응답 202 |
-| LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·보관·폐기 단계 포함) |
+| LC-01 | `GET /admin/services/inactive?page&size` | 경로 `GET /admin/services/lifecycle?stage&page&size`(중지·폐기 단계 포함) |
 | OPS-09~13, LC-05 | 없음 | 신규 |
 | NOTI-01 | 응답 필드가 Notion에만 있음 | 위 [NOTI-01](#noti-01-내-알림-목록)의 응답 필드(`unreadCount` 포함) |
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
