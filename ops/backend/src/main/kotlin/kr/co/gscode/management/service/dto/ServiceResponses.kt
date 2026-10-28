@@ -150,7 +150,7 @@ data class EnvironmentDetailResponse(
  *
  * @property enteredOn 단계 진입일(비활성이면 감지일, 중지·보관·폐기면 그 기록의 날짜)
  * @property nextStageOn 응답 기한 / 보관 예정일 / 폐기 예정일 / 백업 삭제일. 가동 중이면 null
- * @property latestBackup 가장 최근 중지 전 백업. 백업 대상이 없으면 항상 null
+ * @property latestBackup 폐기 직전에 만든 백업(시각은 만든 때). 폐기 전이거나 백업 대상이 없으면 null
  */
 data class LifecycleBoxResponse(
     val stage: Stage,
