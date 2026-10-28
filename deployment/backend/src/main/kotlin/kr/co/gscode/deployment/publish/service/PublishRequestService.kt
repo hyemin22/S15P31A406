@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
+import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse
@@ -32,12 +33,14 @@ class PublishRequestService(
     private val memberRepository: MemberRepository,
     private val dataSourceRepository: DataSourceRepository,
     private val addresses: ServiceAddressProperties,
+    private val appCleanupGuard: AppCleanupGuard,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
      * 요청한 이미지가 지금 개발 환경에 배포된 이미지와 다르면 받지 않습니다(ERR-DEP-09). 화면을 연 뒤 다시 배포했거나, 아직 배포가 끝나지 않은 경우입니다.
      * 이미 공개된 이미지와 같으면 바뀐 것이 없으므로 받지 않습니다(ERR-DEP-10). 승인 직후에는 개발·공개 환경이 같은 이미지를 가리킵니다.
      * 앱 행을 잠그고 확인하므로 같은 앱의 개발 배포 요청(DEP-01)이나 다른 공개 요청과 동시에 들어와도 규칙이 지켜집니다.
+     * 운영 관리가 중지했거나 정리 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
      */
     @Transactional
     fun request(
@@ -50,6 +53,7 @@ class PublishRequestService(
             memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
         if (app.owner.id != requester.id) throw BusinessException(ErrorCode.FORBIDDEN)
+        appCleanupGuard.requireNotInCleanup(app)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
             throw BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS)
         }
