@@ -628,6 +628,7 @@ ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
 - [ ] RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`를 걸 수 있는지(`GRANT SET ON PARAMETER`, 작업 1에서 확인. 안 되면 파라미터 그룹 전체 값: `temp_file_limit` 1GB, 느린 쿼리는 모든 계정 1초)
 - [ ] RDS 로그(느린 쿼리)를 가져오는 방법: CloudWatch Logs 내보내기(제안)·로그 파일 직접 읽기·Loki 수집기 중 하나(작업 14)
 - [ ] 마이그레이션 경고 기준 30초·느린 쿼리 기준 1초는 제안값. 운영해 보고 조정
+- [ ] 연결 한도 3에 맞춘 템플릿 연결 풀 최대 1(7)과, 한도를 넘은 DB의 공간을 관리자 「공간 정리」(`VACUUM FULL`)로 되찾는 방식(13)은 제안입니다. 담당자도 직접 실행하게 할지, 별도 기능 없이 다음 복제로 줄일지와 함께 확인이 필요합니다
 - [ ] Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지(차트 작업 4에서 확인)
 - [ ] 앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)
 - [ ] `PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)
