@@ -13,6 +13,7 @@ import java.time.Instant
 
 /**
  * Loki HTTP API의 로그 범위 질의(`/loki/api/v1/query_range`)로 최근 로그를 가져옵니다(기능 명세서 9.1.7).
+ * 앱 로그 조회(INT-06)는 순간 질의(`/loki/api/v1/query`)로 라벨별 건수도 셉니다.
  * 주소(`LOKI_URL`)를 비우면 부르지 않고 로그 없음으로 답합니다(로컬).
  */
 @Component
@@ -31,6 +32,9 @@ class LokiClient(
                 ).defaultHeaders { if (properties.username.isNotBlank()) it.setBasicAuth(properties.username, properties.password) }
                 .build()
         }
+
+    /** 주소를 설정해 실제로 조회하는지입니다. false면 [queryLogs]·[countBy]가 빈 결과를 줍니다. */
+    val isConfigured: Boolean get() = restClient != null
 
     /**
      * 기간 안의 로그를 최신순으로 가져온다.
@@ -80,6 +84,54 @@ class LokiClient(
                 stream.path("values").toList().map { entry -> LokiLogLine(labels, fromNanos(entry[0].asString()), entry[1].asString()) }
             }.sortedByDescending { it.at }
             .take(limit)
+    }
+
+    /**
+     * LogQL 지표 질의(`sum by (<라벨>) (count_over_time(...))`)를 [at] 시각에 한 번 계산해 라벨 값별 건수를 돌려준다.
+     *
+     * @param query `sum by (label)`로 묶은 LogQL 지표 질의
+     * @param label 묶은 라벨 이름
+     * @return 라벨 값별 건수. 로그가 없는 값은 빠집니다.
+     * @throws BusinessException 요청이 실패했거나 Loki가 오류로 답했을 때 (502, ERR-COMMON-07)
+     */
+    fun countBy(
+        query: String,
+        label: String,
+        at: Instant,
+    ): Map<String, Long> {
+        val client = restClient ?: return emptyMap()
+        val body =
+            try {
+                client
+                    .get()
+                    .uri {
+                        it
+                            .path("/loki/api/v1/query")
+                            .queryParam("query", "{query}")
+                            .queryParam("time", toNanos(at))
+                            .build(query)
+                    }.retrieve()
+                    .body(JsonNode::class.java)
+            } catch (e: RestClientException) {
+                log.warn("Loki 건수 조회가 실패했습니다. query={}, reason={}", query, e.message)
+                throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+            }
+        if (body?.path("status")?.asString() != "success") {
+            log.warn("Loki가 오류로 답했습니다. query={}, status={}", query, body?.path("status")?.asString())
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+        }
+        return body
+            .path("data")
+            .path("result")
+            .toList()
+            .associate { sample ->
+                sample.path("metric").path(label).asString() to
+                    sample
+                        .path("value")[1]
+                        .asString()
+                        .toDouble()
+                        .toLong()
+            }
     }
 
     private fun toNanos(at: Instant): String = "${at.epochSecond}${"%09d".format(at.nano)}"

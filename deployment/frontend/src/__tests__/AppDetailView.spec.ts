@@ -9,6 +9,9 @@ vi.mock('@/auth/runtime', () => ({
   }),
 }))
 
+// 서버 로그 카드(LOG-01)는 AppLogsSection.spec.ts에서 검증합니다. 이 화면 테스트에서는 응답을 기다리게 둡니다.
+vi.mock('../api/appLogs', () => ({ getAppLogs: () => new Promise(() => {}) }))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
