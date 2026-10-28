@@ -93,6 +93,18 @@ local 프로필의 `X-Member-Id` 임시 인증은 유지합니다. 서비스 토
 | `ARGOCD_TOKEN` | Application을 읽기만 하는 `gscode-platform` 계정 토큰. 로컬은 `infra/k8s/local/bootstrap.sh`가 발급 |
 | `ARGOCD_WEBHOOK_TOKEN` | Argo CD Notifications가 반영 결과 웹훅(HOOK-04)에 담는 토큰. Argo CD의 `argocd-notifications-secret`과 같은 값. 비우면 확인용 배포를 빌드 성공으로 끝냄(반영 중 단계 없음). 로컬은 `bootstrap.sh`가 만듦 |
 
+## 앱 환경 변수 (ENV-01~04)
+
+현업자가 앱에 등록한 환경 변수·비밀정보를 저장하고, 배포 정의의 release에 이름과 버전만 적습니다. 앱 차트가 실행할 때 Secret으로 넣습니다([ADR 0034](../../docs/wiki/02-architecture/adr/0034-app-env-parameter-store-external-secrets.md), [API 명세](../../docs/wiki/02-architecture/api-spec.md#환경-변수비밀정보-구현-계약-env-0104-s15p31a406-115)). 코드는 `appenv` 패키지에 있습니다.
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `APP_ENV_SSM_PREFIX` | 운영: Parameter Store 경로 접두어(`/gscode-apps/prod`, platform-apps 차트가 넣음). Pod Identity로 쓰고, 복호화 권한은 없음 |
+| `APP_ENV_KUBE_CONTEXT` | 로컬 E2E: 값을 Secret `app-env`로 둘 Kubernetes 컨텍스트(`docker-desktop`). kubectl이 있어야 함 |
+| `APP_ENV_KUBECTL` | 로컬 E2E: kubectl 실행 파일(기본 `kubectl`) |
+
+둘 다 비우면 기능이 꺼지고 ENV API는 ERR-ENV-04(503)입니다. 값은 로그에 남기지 않습니다.
+
 ## 공개 배포 요청
 
 현업자는 개발 환경에서 확인한 버전으로 공개 심사를 요청합니다(`POST /api/v1/projects/{projectId}/deployments/release`, DEP-02). 규칙은 [API 명세](../../docs/wiki/02-architecture/api-spec.md#배포-요청-구현-계약-s15p31a406-45)에 있습니다.

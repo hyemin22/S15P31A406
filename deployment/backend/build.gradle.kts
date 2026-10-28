@@ -116,6 +116,10 @@ dependencies {
     implementation("software.amazon.awssdk:s3") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
+    // 앱 환경 변수를 Parameter Store에 씁니다(ADR 0034).
+    implementation("software.amazon.awssdk:ssm") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly("org.postgresql:postgresql")

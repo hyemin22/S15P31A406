@@ -88,11 +88,22 @@ async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
   return wrapper
 }
 
+/** 서버가 있는 앱의 환경 변수 카드가 부르는 ENV-01 응답(비어 있음) */
+const EMPTY_ENV = {
+  projectId: 3,
+  variables: [],
+  runningEnvs: [],
+  maxVariables: 50,
+  maxValueBytes: 4096,
+}
+
 /** 이 프로젝트 값으로 바꿔 화면을 띄웁니다. */
 async function mountProject(overrides: Partial<ProjectDetail>) {
   return mountView(
-    vi.fn<typeof fetch>(async () =>
-      jsonResponse(200, { data: { ...PROJECT, ...overrides } }),
+    vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith('/env')
+        ? jsonResponse(200, { data: EMPTY_ENV })
+        : jsonResponse(200, { data: { ...PROJECT, ...overrides } }),
     ) as unknown as ReturnType<typeof fetchFor>,
   )
 }
@@ -704,6 +715,25 @@ describe('AppDetailView', () => {
       expect(replace).toHaveBeenCalledWith({ name: 'dashboard' })
       replace.mockRestore()
     })
+  })
+
+  it('환경 변수 카드는 담당 현업자와 관리자에게만 두고, 화면만 있는 앱은 API를 부르지 않는다', async () => {
+    const fetchMock = fetchFor()
+    const owner = await mountView(fetchMock)
+    expect(owner.findAll('h3').map((h) => h.text())).toContain('환경 변수')
+    expect(owner.text()).toContain('화면만 있는 앱은 환경 변수를 쓸 수 없습니다')
+    expect(fetchMock.mock.calls.every(([input]) => !String(input).endsWith('/env'))).toBe(true)
+    document.body.innerHTML = ''
+
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const visitor = await mountProject({ type: 'FE_BE' })
+    expect(visitor.findAll('h3').map((h) => h.text())).not.toContain('환경 변수')
+    document.body.innerHTML = ''
+
+    sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
+    const admin = await mountProject({ type: 'FE_BE' })
+    expect(admin.findAll('h3').map((h) => h.text())).toContain('환경 변수')
+    expect(admin.text()).toContain('담당 현업자만 바꿀 수 있습니다')
   })
 
   it('정보에 공개 범위를 두지 않고, 분류를 배지로 보여 준다', async () => {

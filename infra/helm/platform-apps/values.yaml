@@ -19,6 +19,9 @@ global:
   # External Secrets의 ClusterSecretStore(bootstrap.sh가 만듦)와 Parameter Store 경로(Terraform secrets.tf)
   secretStore: gscode-parameter-store
   ssmPrefix: /gscode/prod
+  # 사용자 앱 환경 변수 경로(Terraform app_env_prefix, bootstrap.sh). 배포 플랫폼이 쓰고(APP_ENV_SSM_PREFIX),
+  # 앱 Namespace는 다른 저장소(gscode-app-parameter-store)로만 읽습니다. 플랫폼 비밀값 경로(ssmPrefix)와 겹치지 않게 둡니다(ADR 0034).
+  appEnvSsmPrefix: /gscode-apps/prod
   # External Secrets가 Parameter Store 값을 다시 읽는 간격. 값을 바꾼 뒤 앱은 다시 시작해야 새 값을 씁니다.
   secretRefreshInterval: 1h
   db:

@@ -8,6 +8,9 @@
 
 locals {
   ssm_prefix = "/${local.name}/prod"
+  # 사용자 앱 환경 변수(ENV-01~04)를 배포 플랫폼이 쓰는 경로입니다. <app_env_prefix>/<프로젝트 ID>/<이름>(ADR 0034).
+  # 플랫폼 비밀값(ssm_prefix)과 경로를 아예 나눠, ssm_prefix 아래를 읽는 역할이 앱 값을 읽지 못하게 합니다.
+  app_env_prefix = "/${local.name}-apps/prod"
 
   # 사람이 넣는 값. 키는 파라미터 경로(ssm_prefix 아래), 값은 설명입니다.
   manual_parameters = {
@@ -92,6 +95,7 @@ resource "aws_ssm_parameter" "manual" {
 
 # --- External Secrets Operator ---------------------------------------------------
 # 이 클러스터의 운영 비밀값 경로만 읽습니다. aws/ssm 키 복호화는 SSM을 거친 요청만 허용합니다.
+# 사용자 앱 환경 변수(app_env_prefix)는 경로가 겹치지 않아 이 역할로 읽지 못하고, 앱용 역할(app_env_reader)을 맡아서만 읽습니다(ADR 0034).
 module "external_secrets_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.0"
@@ -125,4 +129,87 @@ module "external_secrets_pod_identity" {
       service_account = "external-secrets"
     }
   }
+}
+
+# --- 사용자 앱 환경 변수(ADR 0034) ---------------------------------------------------
+# 현업자가 포털·AI 도구로 등록한 앱 환경 변수는 배포 플랫폼이 app_env_prefix 아래에 씁니다(비밀정보 SecureString, aws/ssm 키).
+# 앱 Namespace(app-<프로젝트 ID>)의 ExternalSecret은 ClusterSecretStore gscode-app-parameter-store(bootstrap.sh)로만 읽고,
+# 그 저장소는 External Secrets 컨트롤러가 이 역할을 맡아(AssumeRole) app_env_prefix 아래만 읽습니다. 플랫폼 비밀값은 읽을 수 없습니다.
+# 앱마다 경로를 나누는 것은 앱 차트가 Namespace의 프로젝트 ID로 경로를 만드는 데 기댑니다(앱 Namespace에서 ExternalSecret을 만들 수 있는 것은 Argo CD뿐).
+data "aws_iam_policy_document" "app_env_reader_trust" {
+  statement {
+    sid = "ExternalSecretsController"
+    # Pod Identity 세션 태그가 맡은 역할로 이어지므로 TagSession도 허용합니다.
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+    principals {
+      type        = "AWS"
+      identifiers = [module.external_secrets_pod_identity.iam_role_arn]
+    }
+  }
+}
+
+resource "aws_iam_role" "app_env_reader" {
+  name               = "${local.name}-app-env-reader"
+  description        = "External Secrets reads user app env parameters under ${local.app_env_prefix}"
+  assume_role_policy = data.aws_iam_policy_document.app_env_reader_trust.json
+}
+
+data "aws_iam_policy_document" "app_env_reader" {
+  statement {
+    sid       = "ReadAppEnvParameters"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.app_env_prefix}/*"]
+  }
+
+  statement {
+    sid       = "DecryptViaSsm"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.region}.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "app_env_reader" {
+  name   = "app-env-read"
+  role   = aws_iam_role.app_env_reader.id
+  policy = data.aws_iam_policy_document.app_env_reader.json
+}
+
+# 배포 플랫폼(gscode-platform 서비스 계정, 가이드 버킷 역할)은 앱 환경 변수를 쓰고 지우며, 목록은 복호화하지 않고 읽습니다.
+# kms:Decrypt를 주지 않으므로 플랫폼도 저장한 비밀정보 값을 다시 읽지 못합니다(쓰기 전용). 암호화는 SSM을 거친 요청만 허용합니다.
+data "aws_iam_policy_document" "platform_app_env" {
+  statement {
+    sid = "WriteAppEnvParameters"
+    actions = [
+      "ssm:PutParameter",
+      "ssm:DeleteParameter",
+      "ssm:DeleteParameters",
+      "ssm:GetParameter",
+      "ssm:GetParametersByPath",
+    ]
+    resources = [
+      "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.app_env_prefix}/*",
+    ]
+  }
+
+  statement {
+    sid       = "EncryptViaSsm"
+    actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.region}.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "platform_app_env" {
+  name   = "app-env-write"
+  role   = module.s3_pod_identity["guides"].iam_role_name
+  policy = data.aws_iam_policy_document.platform_app_env.json
 }
