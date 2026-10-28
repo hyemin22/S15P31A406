@@ -5,7 +5,6 @@ import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
@@ -24,8 +23,9 @@ import java.time.LocalDate
 /**
  * 중지 절차(기능 명세서 9.3.6). 자동 중지(수행자 없음)와 수동 중지(OPS-06)가 같은 절차를 쓴다.
  *
- * 서빙을 먼저 막아 사용자 요청과 쓰기를 멈춘 뒤 백업하고 실행을 멈춘다. 서빙을 막은 뒤 실패로 끝나면 서빙을 재개해 앱을 원래대로 둔다.
- * 실행 정지·권한 회수는 서빙이 이미 막혔고 백업도 있으므로, 실패하면 작업을 열어 둔 채 재시도한다.
+ * 인증 서버가 중지 시작 기록(`STOP_STARTED`)을 보고 앱 주소를 닫아 사용자 요청과 쓰기를 먼저 막으므로, 서빙 전환 단계는 없다(미결 18).
+ * 그 뒤 백업하고 실행을 멈춘다. 실패로 끝나면 인증 서버가 실패 기록(`STOP_FAILED`)을 보고 주소를 다시 연다.
+ * 실행 정지·권한 회수는 주소가 이미 닫혔고 백업도 있으므로, 실패하면 작업을 열어 둔 채 재시도한다.
  * 알림(9단계)은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보내므로 기록이 롤백되면 알림도 남지 않는다.
  */
 @Component
@@ -46,7 +46,6 @@ class StopProcedure(
         listOf(
             OperationStep("CANCEL_REVIEW", ::cancelReview),
             OperationStep("PRECHECK", ::precheck),
-            OperationStep("STOP_SERVING", ::stopServing),
             OperationStep("BACKUP", ::backup),
             OperationStep("CONFIRM_TARGET", ::confirmTarget),
             OperationStep("STOP_EXECUTION", ::stopExecution),
@@ -127,32 +126,23 @@ class StopProcedure(
         return log.callStep(operation, "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다") { appBackup.precheck(operation.appId, target) }
     }
 
-    /** 배포가 있는 환경 모두를 중지 안내 화면으로 바꾼다. 일부만 바뀌고 실패하면 바뀐 환경도 되돌린다. */
-    private fun stopServing(operation: RunningOperation): StepResult {
-        val app = runtime(operation)
-        return log.callStep(operation, "배포 플랫폼에 서빙 전환을 요청하지 못했습니다", { resumeServing(app, it) }) {
-            app.environments.forEach { deploymentRuntimeClient.switchServing(app.appId, it, ServingMode.STOPPED_NOTICE) }
-        }
-    }
-
     /**
-     * 백업한다. 이 작업의 백업이 이미 있으면 건너뛴다. 리더가 바뀌어 처음 단계부터 다시 실행할 때, 실행을 멈춘 뒤의 pod에서 다시 덤프하거나
-     * 다시 실패해 서빙을 재개하지 않게 한다.
+     * 백업한다. 이 작업의 백업이 이미 있으면 건너뛴다. 리더가 바뀌어 처음 단계부터 다시 실행할 때, 실행을 멈춘 뒤의 pod에서 다시 덤프하지 않게 한다.
      */
     private fun backup(operation: RunningOperation): StepResult {
         val target = state(operation).backupTarget
         if (target == BackupTarget.NONE || appBackup.findBackup(operation) != null) return StepResult.Next
-        return log.callStep(operation, "백업하지 못했습니다", { resumeServing(runtime(operation), it) }) { appBackup.backup(operation, target) }
+        return log.callStep(operation, "백업하지 못했습니다") { appBackup.backup(operation, target) }
     }
 
     /**
      * 자동 중지만: 백업하는 사이 자동 중지 대상에서 빠졌는지 다시 확인한다.
-     * 서빙을 막은 뒤라 이후로는 접속이 생기지 않고 연장은 진행 중 작업이라 막히므로, 이 뒤로는 대상이 바뀌지 않는다.
+     * 주소가 닫힌 뒤라 이후로는 접속이 생기지 않고 연장은 진행 중 작업이라 막히므로, 이 뒤로는 대상이 바뀌지 않는다.
      */
     private fun confirmTarget(operation: RunningOperation): StepResult {
         if (operation.actorId != null) return StepResult.Next
         if (state(operation).autoStopTarget) return StepResult.Next
-        return resumeServing(runtime(operation), "자동 중지 대상이 아닙니다(접속·연장·심사 등)")
+        return StepResult.Fail("자동 중지 대상이 아닙니다(접속·연장·심사 등)")
     }
 
     private fun stopExecution(operation: RunningOperation): StepResult {
@@ -165,21 +155,6 @@ class StopProcedure(
 
     private fun revokeAccess(operation: RunningOperation): StepResult =
         log.callStep(operation, "데이터 권한을 회수하지 못했습니다", { StepResult.Retry(it) }) { appRuntimeRepository.revokeDataAccess(operation.appId) }
-
-    /** 서빙을 재개하고 작업을 [detail]로 실패로 닫는다. 재개가 실패하면 로그를 남긴다(관리자가 실패 기록을 보고 조치). */
-    private fun resumeServing(
-        app: AppRuntime,
-        detail: String,
-    ): StepResult {
-        for (env in app.environments) {
-            try {
-                deploymentRuntimeClient.switchServing(app.appId, env, ServingMode.NORMAL)
-            } catch (e: Exception) {
-                log.error("중지 실패 뒤 서빙 재개에 실패했습니다. appId={}, env={}", app.appId, env, e)
-            }
-        }
-        return StepResult.Fail(detail)
-    }
 
     private fun state(operation: RunningOperation): LifecycleState =
         checkNotNull(lifecycleStateService.find(operation.appId, LocalDate.now(clock))) { "앱이 없습니다. appId=${operation.appId}" }
@@ -195,6 +170,7 @@ class StopProcedure(
             mapOf(
                 "CANCEL_REVIEW" to "심사 취소",
                 "PRECHECK" to "사전 점검",
+                // 지난 기록의 실패 단계(서빙 전환 단계는 인증 서버가 맡으며 없앰)
                 "STOP_SERVING" to "서빙 전환",
                 "BACKUP" to "백업",
                 "CONFIRM_TARGET" to "자동 중지 대상 확인",

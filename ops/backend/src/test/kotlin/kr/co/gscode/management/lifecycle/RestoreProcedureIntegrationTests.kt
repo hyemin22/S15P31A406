@@ -6,7 +6,6 @@ import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
@@ -107,7 +106,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Succeed {
         @Test
-        fun `재배포하고 기준 환경이 정상이 되면 서빙을 재개하고 권한을 다시 부여해 OPERATING이 된다`() {
+        fun `재배포하고 기준 환경이 정상이 되면 권한을 다시 부여해 OPERATING이 된다`() {
             val appId = insertApp(dev = true, prod = true)
 
             restore(appId)
@@ -119,7 +118,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
             setHealth(appId, AppEnv.PROD, "HEALTHY")
             pollAfter(Duration.ofSeconds(20))
 
-            assertEquals(listOf("redeploy DEV", "redeploy PROD", "serving DEV NORMAL", "serving PROD NORMAL"), calls)
+            assertEquals(listOf("redeploy DEV", "redeploy PROD"), calls)
             assertEquals(AppStatus.OPERATING, status(appId))
             assertTrue(hasGrantedAccess(appId))
             assertEquals(LocalDate.now(clock).plusDays(30), expiresOn(appId))
@@ -138,22 +137,22 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `정적 앱은 아티팩트를 다시 배포하고 기동 확인 없이 서빙을 재개한다`() {
+        fun `정적 앱은 아티팩트를 다시 배포하고 기동 확인 없이 마친다`() {
             val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
 
             restore(appId)
 
-            assertEquals(listOf("redeploy PROD", "serving PROD NORMAL"), calls)
+            assertEquals(listOf("redeploy PROD"), calls)
             assertEquals(AppStatus.OPERATING, status(appId))
         }
 
         @Test
-        fun `헬스체크하지 않는 FE_ONLY는 재배포하고 기동 확인 없이 서빙을 재개한다`() {
+        fun `헬스체크하지 않는 FE_ONLY는 재배포하고 기동 확인 없이 마친다`() {
             val appId = insertApp(type = "FE_ONLY", prod = true)
 
             restore(appId)
 
-            assertEquals(listOf("redeploy PROD", "serving PROD NORMAL"), calls)
+            assertEquals(listOf("redeploy PROD"), calls)
             assertEquals(AppStatus.OPERATING, status(appId))
             assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM app_health", Int::class.java))
         }
@@ -170,7 +169,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 실패하면 어느 단계든 중지 안내 화면·자원 제거·권한 회수로 되돌려 ARCHIVED를 유지한다. 실패 설명은 단계별 고정 문구다. */
+    /** 실패하면 어느 단계든 자원 제거·권한 회수로 되돌려 ARCHIVED를 유지한다. 실패 설명은 단계별 고정 문구다. */
     @Nested
     inner class Fail {
         @Test
@@ -180,54 +179,26 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
 
             restore(appId)
 
-            assertEquals(
-                listOf("redeploy DEV", "serving DEV STOPPED_NOTICE", "serving PROD STOPPED_NOTICE", "delete DEV", "delete PROD"),
-                calls,
-            )
+            assertEquals(listOf("redeploy DEV", "delete"), calls)
             assertFailed(appId, "REDEPLOY", "배포 플랫폼에 재배포를 요청하지 못했습니다")
         }
 
         @Test
-        fun `기준 환경이 장애가 되면 만든 자원을 지우고 서빙은 재개하지 않는다`() {
+        fun `기준 환경이 장애가 되면 만든 자원을 지운다`() {
             val appId = insertApp(prod = true)
 
             restore(appId)
             setHealth(appId, AppEnv.PROD, "UNHEALTHY")
             pollAfter(Duration.ofSeconds(20))
 
-            assertEquals(listOf("redeploy PROD", "serving PROD STOPPED_NOTICE", "delete PROD"), calls)
+            assertEquals(listOf("redeploy PROD", "delete"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
         }
 
         @Test
-        fun `서빙 재개가 실패하면 모든 환경을 중지 안내 화면으로 되돌리고 자원을 지운다`() {
-            val appId = insertApp(dev = true, prod = true)
-            failing += "serving PROD NORMAL"
-
-            restore(appId)
-            setHealth(appId, AppEnv.PROD, "HEALTHY")
-            pollAfter(Duration.ofSeconds(20))
-
-            assertEquals(
-                listOf(
-                    "redeploy DEV",
-                    "redeploy PROD",
-                    "serving DEV NORMAL",
-                    "serving DEV STOPPED_NOTICE",
-                    "serving PROD STOPPED_NOTICE",
-                    "delete DEV",
-                    "delete PROD",
-                ),
-                calls,
-            )
-            assertFailed(appId, "RESUME_SERVING", "배포 플랫폼에 서빙 재개를 요청하지 못했습니다")
-            assertFalse(hasGrantedAccess(appId))
-        }
-
-        @Test
-        fun `서빙 재개·권한 재부여 뒤 처음 단계부터 다시 실행해 기한을 넘기면 서빙과 권한까지 되돌린다`() {
+        fun `권한 재부여 뒤 처음 단계부터 다시 실행해 기한을 넘기면 권한까지 되돌린다`() {
             val appId = insertApp(prod = true)
-            // 서빙 재개와 권한 재부여까지 끝난 복구가 10분 전에 시작됐고, 리더가 바뀌어 처음 단계부터 다시 실행한다.
+            // 권한 재부여까지 끝난 복구가 10분 전에 시작됐고, 리더가 바뀌어 처음 단계부터 다시 실행한다.
             jdbcTemplate.update(
                 "INSERT INTO lifecycle_event (app_id, event_type, actor_id, created_at) VALUES (?, 'RESTORE_STARTED', ?, now() - interval '10 minutes')",
                 appId,
@@ -237,7 +208,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
 
             executor.poll()
 
-            assertEquals(listOf("redeploy PROD", "serving PROD STOPPED_NOTICE", "delete PROD"), calls)
+            assertEquals(listOf("redeploy PROD", "delete"), calls)
             assertFailed(appId, "STARTUP_TIMEOUT", "기동 유예 5분 안에 PROD 환경이 정상이 되지 않았습니다")
             assertFalse(hasGrantedAccess(appId))
         }
@@ -289,7 +260,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 배포 플랫폼 가짜. 호출을 "종류 환경 값" 문자열로 [calls]에 남긴다. 복구는 심사 취소·실행 정지·서빙 조회를 쓰지 않는다. */
+    /** 배포 플랫폼 가짜. 호출을 "종류 환경 값" 문자열로 [calls]에 남긴다. 복구는 심사 취소·실행 정지를 쓰지 않는다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
         override fun cancelReview(
             projectId: Long,
@@ -297,22 +268,13 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
             actorId: Long?,
         ) = error("복구는 심사 취소를 요청하지 않습니다")
 
-        override fun switchServing(
-            projectId: Long,
-            env: AppEnv,
-            mode: ServingMode,
-        ) = record("serving $env $mode")
-
         override fun setExecution(
             projectId: Long,
             env: AppEnv,
             running: Boolean,
         ) = error("복구는 실행 정지·재개를 요청하지 않습니다")
 
-        override fun deleteResources(
-            projectId: Long,
-            env: AppEnv,
-        ) = record("delete $env")
+        override fun deleteResources(projectId: Long) = record("delete")
 
         override fun redeploy(
             projectId: Long,
@@ -322,8 +284,6 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = error("복구는 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("복구는 앱 설정을 지우지 않습니다")
-
-        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }
 
     /** 테스트가 앞으로 돌리는 시계. 실행기의 재시도 대기와 절차의 기동 기한이 이 시계를 쓴다. */

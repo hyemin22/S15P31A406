@@ -88,12 +88,11 @@ class ArchiveProcedure(
         )
     }
 
-    /** 배포가 있는 환경마다 자원 제거를 요청한다. 배포가 없는 앱은 지울 것이 없어 그대로 통과한다. */
+    /** 두 환경의 자원 제거를 한 번에 요청한다. 배포가 없는 앱은 지울 것이 없어 그대로 통과한다. */
     private fun deleteResources(operation: RunningOperation): StepResult {
         val app = runtime(operation)
-        return log.callStep(operation, "배포 플랫폼에 자원 제거를 요청하지 못했습니다") {
-            app.environments.forEach { deploymentRuntimeClient.deleteResources(app.appId, it) }
-        }
+        if (app.environments.isEmpty()) return StepResult.Next
+        return log.callStep(operation, "배포 플랫폼에 자원 제거를 요청하지 못했습니다") { deploymentRuntimeClient.deleteResources(app.appId) }
     }
 
     private fun app(operation: RunningOperation): App =

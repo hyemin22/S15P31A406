@@ -6,10 +6,11 @@ import java.net.URLDecoder
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * 통합 테스트용 가짜 배포 플랫폼 내부 API(배포 정보 `/internal/v1/projects/deploy-info`, 담당 변경 `/internal/v1/projects/{id}/owner`)입니다.
+ * 통합 테스트용 가짜 배포 플랫폼 내부 API(배포 정보 `/internal/v1/projects/deploy-info`, 담당 변경 `/internal/v1/projects/{id}/owner`,
+ * 런타임 제어 `/internal/v1/projects/{id}/execution`·`resources`·`publish-requests/cancel`)입니다.
  * 처음 쓸 때 로컬 HTTP 서버를 띄우고, 모든 통합 테스트가 같은 서버를 씁니다.
- * [respond]·[respondOwner]로 돌려줄 응답(상태 코드, 본문)을 정하고, [requests]·[ownerChanges]로 받은 요청을 확인합니다.
- * 기본 응답은 배포 정보가 아무 앱도 모르는 빈 목록, 담당 변경이 204입니다.
+ * [respond]·[respondOwner]·[respondRuntime]으로 돌려줄 응답(상태 코드, 본문)을 정하고, [requests]·[ownerChanges]·[runtimeCalls]로 받은 요청을 확인합니다.
+ * 기본 응답은 배포 정보가 아무 앱도 모르는 빈 목록, 담당 변경과 런타임 제어가 204입니다.
  */
 object FakeDeploymentPlatform {
     /** 운영 관리에 넣는 내부 호출 토큰입니다. */
@@ -24,6 +25,11 @@ object FakeDeploymentPlatform {
 
     @Volatile
     var respondOwner: (OwnerChange) -> Int = { 204 }
+
+    val runtimeCalls = CopyOnWriteArrayList<OwnerChange>()
+
+    @Volatile
+    var respondRuntime: (OwnerChange) -> Int = { 204 }
 
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress("localhost", 0), 0).apply {
@@ -42,21 +48,33 @@ object FakeDeploymentPlatform {
                 exchange.responseBody.use { it.write(bytes) }
             }
             createContext("/internal/v1/projects/") { exchange ->
-                val projectId =
-                    Regex("^/internal/v1/projects/(\\d+)/owner$")
-                        .matchEntire(exchange.requestURI.path)
-                        ?.groupValues
-                        ?.get(1)
-                        ?.toLong()
-                val change =
-                    OwnerChange(
-                        exchange.requestMethod,
-                        projectId,
-                        exchange.requestBody.use { String(it.readAllBytes()) },
-                        exchange.requestHeaders.getFirst("Authorization"),
-                    )
-                ownerChanges += change
-                val status = if (projectId == null) 404 else respondOwner(change)
+                val path = exchange.requestURI.path
+                val body = exchange.requestBody.use { String(it.readAllBytes()) }
+                val authorization = exchange.requestHeaders.getFirst("Authorization")
+                val runtime = RUNTIME_PATH.matchEntire(path)
+                val status =
+                    if (runtime != null) {
+                        val call =
+                            OwnerChange(
+                                exchange.requestMethod,
+                                runtime.groupValues[1].toLong(),
+                                body,
+                                authorization,
+                                runtime.groupValues[2],
+                            )
+                        runtimeCalls += call
+                        respondRuntime(call)
+                    } else {
+                        val projectId =
+                            OWNER_PATH
+                                .matchEntire(path)
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toLong()
+                        val change = OwnerChange(exchange.requestMethod, projectId, body, authorization)
+                        ownerChanges += change
+                        if (projectId == null) 404 else respondOwner(change)
+                    }
                 exchange.sendResponseHeaders(status, -1)
                 exchange.close()
             }
@@ -71,7 +89,12 @@ object FakeDeploymentPlatform {
         respond = { 200 to deployInfo() }
         ownerChanges.clear()
         respondOwner = { 204 }
+        runtimeCalls.clear()
+        respondRuntime = { 204 }
     }
+
+    private val OWNER_PATH = Regex("^/internal/v1/projects/(\\d+)/owner$")
+    private val RUNTIME_PATH = Regex("^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel)$")
 
     /** 앱들의 배포 정보 응답입니다. 항목은 [project]로 만듭니다. */
     fun deployInfo(vararg projects: String): String = """{"data":[${projects.joinToString(",")}]}"""
@@ -99,17 +122,19 @@ object FakeDeploymentPlatform {
     )
 
     /**
-     * 받은 담당 변경 요청입니다.
+     * 받은 담당 변경·런타임 제어 요청입니다.
      *
      * @property method HTTP 메서드
      * @property projectId 경로의 앱 ID. 경로가 다르면 null
      * @property body 요청 본문(JSON)
      * @property authorization `Authorization` 헤더
+     * @property action 런타임 제어의 경로 끝(`execution`·`resources`·`publish-requests/cancel`). 담당 변경이면 null
      */
     data class OwnerChange(
         val method: String,
         val projectId: Long?,
         val body: String,
         val authorization: String?,
+        val action: String? = null,
     )
 }

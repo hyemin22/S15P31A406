@@ -5,7 +5,6 @@ import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
@@ -57,7 +56,7 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
     /** 배포 플랫폼 가짜가 받은 호출을 순서대로 남긴다. */
     private val calls = mutableListOf<String>()
 
-    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "delete PROD"). */
+    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "delete"). */
     private val failing = mutableSetOf<String>()
     private var adminId = 0L
     private var ownerId = 0L
@@ -79,12 +78,12 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Succeed {
         @Test
-        fun `배포가 있는 환경마다 자원을 지우고 ARCHIVED가 된다`() {
+        fun `두 환경의 자원 제거를 한 번 요청하고 ARCHIVED가 된다`() {
             val appId = insertApp(dev = true, prod = true)
 
             archive(appId)
 
-            assertEquals(listOf("delete DEV", "delete PROD"), calls)
+            assertEquals(listOf("delete"), calls)
             assertEquals(AppStatus.ARCHIVED, status(appId))
             assertEquals(Event("ARCHIVED", adminId), lastEvent(appId))
         }
@@ -95,7 +94,7 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
 
             archive(appId)
 
-            assertEquals(listOf("delete PROD"), calls)
+            assertEquals(listOf("delete"), calls)
             assertEquals(AppStatus.ARCHIVED, status(appId))
         }
 
@@ -113,28 +112,28 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Fail {
         @Test
-        fun `일부 환경만 지워지고 실패하면 지운 것은 두고 STOPPED로 실패한다`() {
+        fun `자원 제거가 실패하면 STOPPED로 실패한다`() {
             val appId = insertApp(dev = true, prod = true)
-            failing += "delete PROD"
+            failing += "delete"
 
             archive(appId)
 
-            assertEquals(listOf("delete DEV"), calls)
+            assertEquals(emptyList<String>(), calls)
             assertEquals(Event("ARCHIVE_FAILED", adminId, "DELETE_RESOURCES", "배포 플랫폼에 자원 제거를 요청하지 못했습니다"), lastEvent(appId))
             assertNull(lifecycleStateRepository.findRunningOperation(appId))
             assertEquals(AppStatus.STOPPED, status(appId))
         }
 
         @Test
-        fun `실패한 뒤 다시 보관하면 이미 지운 환경도 다시 요청해 이어서 지운다`() {
+        fun `실패한 뒤 다시 보관하면 자원 제거를 다시 요청해 이어서 지운다`() {
             val appId = insertApp(dev = true, prod = true)
-            failing += "delete PROD"
+            failing += "delete"
             archive(appId)
             failing.clear()
 
             archive(appId)
 
-            assertEquals(listOf("delete DEV", "delete DEV", "delete PROD"), calls)
+            assertEquals(listOf("delete"), calls)
             assertEquals(AppStatus.ARCHIVED, status(appId))
         }
     }
@@ -171,7 +170,7 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `수동 보관이 실패하면 관리자에게만 다시 요청하라고 알린다`() {
             val appId = insertApp(prod = true)
-            failing += "delete PROD"
+            failing += "delete"
 
             archive(appId)
 
@@ -191,7 +190,7 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `자동 보관이 실패하면 다음 정리 배치에서 다시 보관한다고 알린다`() {
             val appId = insertApp(prod = true)
-            failing += "delete PROD"
+            failing += "delete"
 
             archive(appId, actorId = null)
 
@@ -199,7 +198,7 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 배포 플랫폼 가짜. 호출을 "종류 환경" 문자열로 [calls]에 남긴다. 보관은 자원 제거만 쓴다. */
+    /** 배포 플랫폼 가짜. 호출을 [calls]에 남긴다. 보관은 자원 제거만 쓴다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
         override fun cancelReview(
             projectId: Long,
@@ -207,23 +206,14 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
             actorId: Long?,
         ) = error("보관은 심사 취소를 요청하지 않습니다")
 
-        override fun switchServing(
-            projectId: Long,
-            env: AppEnv,
-            mode: ServingMode,
-        ) = error("보관은 서빙을 바꾸지 않습니다")
-
         override fun setExecution(
             projectId: Long,
             env: AppEnv,
             running: Boolean,
         ) = error("보관은 실행을 바꾸지 않습니다")
 
-        override fun deleteResources(
-            projectId: Long,
-            env: AppEnv,
-        ) {
-            val call = "delete $env"
+        override fun deleteResources(projectId: Long) {
+            val call = "delete"
             if (failing.any(call::startsWith)) error("$call 실패")
             calls += call
         }
@@ -236,8 +226,6 @@ class ArchiveProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = error("보관은 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("보관은 앱 설정을 지우지 않습니다")
-
-        override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> = emptyMap()
     }
 
     /** [actorId]가 사유 "미사용"으로 보관을 시작하고 실행기를 한 번 돌린다. null이면 자동 보관. */

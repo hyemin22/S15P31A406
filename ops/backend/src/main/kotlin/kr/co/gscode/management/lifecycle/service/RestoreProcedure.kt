@@ -5,7 +5,6 @@ import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.client.ServingMode
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
@@ -20,12 +19,13 @@ import java.time.Clock
 import java.time.OffsetDateTime
 
 /**
- * 보관 복구 절차(기능 명세서 9.3.12). 보관된(`ARCHIVED`) 앱의 실행 자원을 보존된 산출물·설정으로 다시 만들고, 기동을 확인한 뒤 서빙을 재개한다.
+ * 보관 복구 절차(기능 명세서 9.3.12). 보관된(`ARCHIVED`) 앱의 실행 자원을 보존된 산출물·설정으로 다시 만들고, 기동을 확인한 뒤 데이터 권한을 다시 부여한다.
  * 앱 데이터는 보관 때 지우지 않았으므로 백업에서 되살리지 않는다.
  *
- * 서빙은 기동을 확인할 때까지 중지 안내 화면으로 둔다. 재배포·기동 확인·서빙 재개가 실패하면 [rollback]으로 보관 상태(중지 안내 화면, 자원 제거,
- * 권한 회수)로 되돌려 `ARCHIVED`인 앱을 원래대로 둔다. 재시작과 같이 리더가 바뀌면 처음 단계부터 다시 실행하므로, 어느 단계에서 실패했든 모두 되돌린다
- * (모두 멱등). 권한 재부여는 앱이 이미 서빙 중이므로 실패하면 작업을 열어 둔 채 재시도한다.
+ * 앱 주소는 인증 서버가 `app.status`로 여닫으므로 서빙 재개 단계는 없다(미결 18). 재배포·기동 확인이 실패하면 [rollback]으로 만든 자원을 지우고,
+ * 다시 부여했을 수 있는 권한은 [failed]가 회수해 `ARCHIVED`인 앱을 원래대로 둔다. 재시작과 같이 리더가 바뀌면 처음 단계부터 다시 실행하므로,
+ * 어느 단계에서 실패했든 모두 되돌린다(모두 멱등). 권한 재부여는 실패하면 작업을 열어 둔 채 재시도한다.
+ * 배포 플랫폼에는 아직 재배포 API가 없어 실제 환경에서는 재배포 단계가 실패한다(ADR 0032 제안: 보관 복구를 없앰).
  * 알림은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보낸다.
  */
 @Component
@@ -45,7 +45,6 @@ class RestoreProcedure(
         listOf(
             OperationStep("REDEPLOY", ::redeploy),
             OperationStep("STARTUP_TIMEOUT", ::awaitStartup),
-            OperationStep("RESUME_SERVING", ::resumeServing),
             OperationStep("GRANT_ACCESS", ::grantAccess),
         )
 
@@ -113,40 +112,23 @@ class RestoreProcedure(
         return startupCheck.await(app, operation) { rollback(app, it) }
     }
 
-    /** 배포가 있는 환경 모두의 서빙을 재개한다. 실패하면 되돌린다. */
-    private fun resumeServing(operation: RunningOperation): StepResult {
-        val app = runtime(operation)
-        return log.callStep(operation, "배포 플랫폼에 서빙 재개를 요청하지 못했습니다", { rollback(app, it) }) {
-            app.environments.forEach { deploymentRuntimeClient.switchServing(app.appId, it, ServingMode.NORMAL) }
-        }
-    }
-
     private fun grantAccess(operation: RunningOperation): StepResult =
         log.callStep(operation, "데이터 권한을 다시 부여하지 못했습니다", { StepResult.Retry(it) }) {
             appRuntimeRepository.grantDataAccess(operation.appId)
         }
 
     /**
-     * 보관 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 모든 환경을 중지 안내 화면으로 바꾸고, 만든 자원을 지우고.
-     * 배포 플랫폼 호출이 실패하면 로그를 남기고 나머지를 계속한다(관리자가 실패 기록을 보고 조치). 다시 부여했을 수 있는 권한은 [failed]가 회수한다.
+     * 보관 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 만든 자원을 지운다.
+     * 배포 플랫폼 호출이 실패하면 로그를 남긴다(관리자가 실패 기록을 보고 조치). 다시 부여했을 수 있는 권한은 [failed]가 회수한다.
      */
     private fun rollback(
         app: AppRuntime,
         detail: String,
     ): StepResult {
-        for (env in app.environments) {
-            try {
-                deploymentRuntimeClient.switchServing(app.appId, env, ServingMode.STOPPED_NOTICE)
-            } catch (e: Exception) {
-                log.error("복구 실패 뒤 중지 안내 화면으로 되돌리지 못했습니다. appId={}, env={}", app.appId, env, e)
-            }
-        }
-        for (env in app.environments) {
-            try {
-                deploymentRuntimeClient.deleteResources(app.appId, env)
-            } catch (e: Exception) {
-                log.error("복구 실패 뒤 만든 자원을 지우지 못했습니다. appId={}, env={}", app.appId, env, e)
-            }
+        try {
+            deploymentRuntimeClient.deleteResources(app.appId)
+        } catch (e: Exception) {
+            log.error("복구 실패 뒤 만든 자원을 지우지 못했습니다. appId={}", app.appId, e)
         }
         return StepResult.Fail(detail)
     }
@@ -167,6 +149,7 @@ class RestoreProcedure(
             mapOf(
                 "REDEPLOY" to "재배포",
                 "STARTUP_TIMEOUT" to "기동 확인",
+                // 지난 기록의 실패 단계(서빙 재개 단계는 인증 서버가 맡으며 없앰)
                 "RESUME_SERVING" to "서빙 재개",
             )
     }
