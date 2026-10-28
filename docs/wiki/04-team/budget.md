@@ -32,13 +32,14 @@
 | EKS 제어 평면 로그 | 0 | 끔(2026-10-23). 조사할 때만 잠시 켬 | 0 | 0 | 0 |
 | 인증 서버 Redis, 플랫폼 CI Runner | 0 | 클러스터 안 Redis pod, SSAFY EC2(기본 지급 서버)의 GitLab Runner | 0 | 0 | 0 |
 | 로그 전송(EKS → SSAFY EC2 Loki) | 0 | Fluent Bit DaemonSet([ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). NAT 처리 GB당 0.045 + 인터넷 전송 GB당 0.09(계정 전체 월 100GB까지 무료). 하루 0.1~0.3GB로 보면 월 3~9GB. **운영 적용 뒤 측정해 고침** | 0.14~0.41 | +0.14~0.41 | +196~574 |
+| 지표 전송(EKS → SSAFY EC2 Prometheus) | 0 | Prometheus Agent remote_write([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 같은 NAT 단가. 시계열 1,500개 안팎을 30초마다(초당 50샘플, 샘플당 20~40바이트) 보내 하루 0.1~0.2GB, 월 3~6GB. CloudWatch Container Insights는 쓰지 않음. **운영 적용 뒤 측정해 고침** | 0.14~0.27 | +0.14~0.27 | +196~378 |
 
 | 합계 | 신청(USD) | 추정(USD) | 차이(USD) | 차이(원) |
 | --- | ---: | ---: | ---: | ---: |
 | 평소(노드 2대) | 287.06 | 231.00 | −56.06 | −78,484 |
 | 최대(노드 6대) | 287.06 | 345.12 | **+58.06** | **+81,284** |
 
-- **신청에 없던 항목으로 늘어나는 금액은 0원**입니다(측정 전인 로그 전송 제외, 아래). 비밀값 저장소는 Parameter Store(무료)를 쓰고, 암호화 키와 제어 평면 로그는 없앴습니다. RDS가 만들던 마스터 비밀번호(Secrets Manager 0.40/월)도 Parameter Store로 옮겨 없앴습니다(2026-10-23, S15P31A406-26). 평소에는 노드(2대)와 RDS(단일 AZ)가 신청보다 적게 들어 전체로는 신청 금액 안입니다.
+- **신청에 없던 항목으로 늘어나는 금액은 0원**입니다(측정 전인 로그·지표 전송 제외, 아래). 비밀값 저장소는 Parameter Store(무료)를 쓰고, 암호화 키와 제어 평면 로그는 없앴습니다. RDS가 만들던 마스터 비밀번호(Secrets Manager 0.40/월)도 Parameter Store로 옮겨 없앴습니다(2026-10-23, S15P31A406-26). 평소에는 노드(2대)와 RDS(단일 AZ)가 신청보다 적게 들어 전체로는 신청 금액 안입니다.
 - 노드가 최대(6대)까지 늘어난 달은 월 약 58 USD(81,284원) 초과합니다. 사용자 앱이 많아져 Cluster Autoscaler가 노드를 늘릴 때만 해당하며, 그룹별 `max`(3대)를 넘지 않습니다.
 - **제어 평면 로그를 줄였습니다(2026-10-23).** Terraform EKS 모듈 기본값(api·audit·authenticator, 90일 보관)은 하루 약 1.5GB가 쌓여 수집 요금만 월 약 22 USD(약 31,000원)였습니다(CloudWatch `IncomingBytes`). 제어 평면 로그를 모두 끄고 로그 그룹을 지워 0원으로 만들었습니다. 감사 기록이 필요한 조사 때만 잠시 켭니다(`infra/terraform/platform/eks.tf` 주석). 제어 평면 로그는 CloudWatch Logs로만 나오고 수집 요금이 대부분이라, S3나 Loki로 옮겨 저장해도 줄지 않습니다. pod 로그는 SSAFY EC2의 Loki로 보냅니다(Fluent Bit, S15P31A406-227).
 - **실제 청구(크레딧 차감 전, Cost Explorer, 2026-10-28 확인)**: 청구 데이터는 하루쯤 늦게 반영되고, 늦게 들어온 요금으로 지난 날짜 값도 바뀝니다.
@@ -47,6 +48,7 @@
   - 2026-10-27부터 Cluster Autoscaler가 platform 그룹을 2대로 늘려 노드가 모두 3대입니다(그룹별 `max` 안). 이대로면 하루 약 0.94 USD(노드 0.81 + EBS 0.13), 월 약 28.6 USD가 늘어 하루 약 8.09 USD, 월 약 246 USD입니다.
   - Cost Explorer API는 요청 한 번에 0.01 USD입니다. 점검 스크립트는 한 번에 4번 부르므로 자주 돌리면 쌓입니다(2026-10-26 하루 0.12 USD).
 - **로그 전송(S15P31A406-227)**: 노드마다 Fluent Bit가 로그를 SSAFY EC2의 Loki로 보내 NAT 처리 요금이 늡니다. 위 추정은 아직 재지 않은 값이라 합계에는 넣지 않았습니다. 운영에 켠 뒤 하루 전송량을 재서 고칩니다. 수집기 pod(`kubectl -n logging port-forward ds/fluent-bit 2020` → `/api/v1/metrics/prometheus`의 `fluentbit_output_proc_bytes_total`)나 CloudWatch의 NAT 게이트웨이 `BytesOutToDestination`으로 잽니다. 수집기는 노드마다 CPU 50m·메모리 64Mi를 예약해 기존 노드 안에서 돌고, 노드를 늘리지 않습니다.
+- **지표 전송(S15P31A406-309)**: 클러스터 안의 Prometheus Agent가 노드·pod 지표를 SSAFY EC2의 Prometheus로 보내 NAT 처리 요금이 늡니다. 보낼 지표를 클러스터 안에서 줄이고(cAdvisor는 컨테이너·노드 전체의 CPU·메모리만, kube-state-metrics는 12개 지표만, 긴 라벨 삭제) 30초마다 모아 보냅니다. 위 추정(월 3~6GB, 0.14~0.27 USD)은 지금 규모(노드 3대, pod 70개 안팎)에서 낸 값이라 합계에는 넣지 않았고, pod 수에 거의 비례해 늡니다. 운영에 켠 뒤 Grafana 「EKS 인프라」의 「최근 하루 전송량」(`sum(increase(prometheus_remote_storage_bytes_total{cluster="gscode-eks"}[1d]))`, 압축 후 본문)으로 재서 고칩니다. 수집기는 플랫폼 노드에 pod 둘(Agent와 설정 다시 읽기 sidecar, kube-state-metrics. 모두 CPU 65m·메모리 176Mi 예약)로 돌고 노드를 늘리지 않습니다.
 - GitLab CI/CD 변수(파이프라인용 키)는 따로 요금이 없습니다.
 
 ### AWS 크레딧 (2026-10-28 확인)

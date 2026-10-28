@@ -9,6 +9,8 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time={{ monitoring_prometheus_retention_time }}
       - --storage.tsdb.retention.size={{ monitoring_prometheus_retention_size }}
+      # EKS 지표 수집기(Prometheus Agent)가 보내는 지표를 받습니다(ADR 0032). 밖에서는 proxy가 지표 전송 계정의 POST /api/v1/write만 넘깁니다.
+      - --web.enable-remote-write-receiver
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./secrets:/etc/prometheus/secrets:ro
@@ -55,6 +57,7 @@ services:
       - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./proxy/query.htpasswd:/etc/nginx/query.htpasswd:ro
       - ./proxy/push.htpasswd:/etc/nginx/push.htpasswd:ro
+      - ./proxy/metrics-push.htpasswd:/etc/nginx/metrics-push.htpasswd:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
 
 volumes:

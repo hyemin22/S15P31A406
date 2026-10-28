@@ -1,5 +1,6 @@
 # {{ ansible_managed }}
-# Prometheus·Loki 앞에서 HTTPS와 기본 인증을 맡습니다. 조회 계정(운영 관리)은 조회만, 전송 계정(로그 수집기)은 Loki 전송만 됩니다.
+# Prometheus·Loki 앞에서 HTTPS와 기본 인증을 맡습니다. 조회 계정(운영 관리)은 조회만, 전송 계정(로그 수집기)은 Loki 전송만,
+# 지표 전송 계정(EKS 지표 수집기)은 Prometheus remote_write만 됩니다.
 # Grafana는 자체 로그인을 쓰므로 HTTPS만 맡습니다.
 # 인증서는 certbot 역할이 받은 Let's Encrypt 인증서이고, 갱신되면 certbot hook이 이 Nginx를 다시 읽게 합니다.
 worker_processes 1;
@@ -19,6 +20,16 @@ http {
 
   server {
     listen 9090 ssl;
+
+    location = /api/v1/write {
+      auth_basic "GSCode Prometheus";
+      auth_basic_user_file /etc/nginx/metrics-push.htpasswd;
+      limit_except POST {
+        deny all;
+      }
+      client_max_body_size 10m;
+      proxy_pass http://prometheus:9090;
+    }
 
     location / {
       auth_basic "GSCode Prometheus";
