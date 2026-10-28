@@ -56,7 +56,7 @@ class AppAccessRepository(
             ).singleOrNull()
 
     private companion object {
-        /** 기동을 확인하는 정리 작업입니다. 복구(`RESTORE`)는 운영 관리 정리 2단계(ADR 0032)가 채택되면 생기지 않습니다. */
+        /** 기동을 확인하는 정리 작업입니다. 복구(`RESTORE`)는 운영 관리 정리 2단계(ADR 0033)가 채택되면 생기지 않습니다. */
         val STARTING_OPERATIONS = setOf("RESTART", "RESTORE")
     }
 

@@ -74,7 +74,7 @@ class HttpDeploymentRuntimeClient(
             .toBodilessEntity()
     }
 
-    /** 배포 플랫폼에 재배포 API가 아직 없습니다. 보관 복구는 이 단계에서 실패하고 보관 상태로 되돌립니다(ADR 0032 제안: 보관 복구를 없앰). */
+    /** 배포 플랫폼에 재배포 API가 아직 없습니다. 보관 복구는 이 단계에서 실패하고 보관 상태로 되돌립니다(ADR 0033 제안: 보관 복구를 없앰). */
     override fun redeploy(
         projectId: Long,
         env: AppEnv,
