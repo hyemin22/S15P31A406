@@ -6,7 +6,7 @@ import kr.co.gscode.auth.appaccess.repository.AppLoginFlow
 import kr.co.gscode.auth.appaccess.repository.AppLoginFlowRepository
 import kr.co.gscode.auth.appaccess.service.AppAccessService
 import kr.co.gscode.auth.oidc.ConcurrentOidcRequestRepository
-import kr.co.gscode.auth.oidc.OidcProperties
+import kr.co.gscode.auth.oidc.IdentityProvider
 import kr.co.gscode.auth.session.service.BrowserLoginGrant
 import kr.co.gscode.auth.session.service.RefreshGrant
 import kr.co.gscode.auth.session.service.SessionService
@@ -52,6 +52,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get a
         "auth.access-cache.maintenance-enabled=false",
         "auth.mcp.enabled=true",
         "auth.mcp.cleanup-initial-delay=PT24H",
+        "auth.app-access.enabled=true",
     ],
 )
 @ActiveProfiles("local")
@@ -78,11 +79,13 @@ class OidcBrowserFlowTests {
     private data class Started(
         val session: MockHttpSession,
         val authorization: OAuth2AuthorizationRequest,
+        val provider: IdentityProvider,
     )
 
     @BeforeEach
     fun configure() {
-        given(registrations.findByRegistrationId(OidcProperties.REGISTRATION_ID)).willReturn(TestOidc.registration())
+        given(registrations.findByRegistrationId("entra-dev")).willReturn(TestOidc.registration())
+        given(registrations.findByRegistrationId("entra-corp")).willReturn(TestOidc.registration(corp = true))
         given(sessions.browserLogin(anyString(), anyString(), anyString(), anyString(), nullable(String::class.java)))
             .willReturn(
                 BrowserLoginGrant(
@@ -106,11 +109,12 @@ class OidcBrowserFlowTests {
         appState: String? = null,
         existing: MockHttpSession? = null,
         browserCookie: Cookie? = null,
+        provider: IdentityProvider = IdentityProvider.DEV,
     ): Started {
         appState?.let { given(flows.find(it)).willReturn(AppLoginFlow("sales.dev.gscode.co.kr", "/dashboard")) }
         val result =
             mvc
-                .get(OidcProperties.START_PATH) {
+                .get(provider.startPath) {
                     if (appState != null) param("appState", appState)
                     if (existing != null) session = existing
                     if (browserCookie != null) cookie(browserCookie)
@@ -118,7 +122,11 @@ class OidcBrowserFlowTests {
         assertEquals(302, result.response.status)
         val query = TestOidc.query(URI(assertNotNull(result.response.redirectedUrl)).rawQuery)
         result.request.setParameter("state", assertNotNull(query["state"]))
-        return Started(result.request.session as MockHttpSession, assertNotNull(requests.loadAuthorizationRequest(result.request)))
+        return Started(
+            result.request.session as MockHttpSession,
+            assertNotNull(requests.loadAuthorizationRequest(result.request)),
+            provider,
+        )
     }
 
     private fun complete(
@@ -129,7 +137,7 @@ class OidcBrowserFlowTests {
     ): MvcResult =
         mvc
             .perform(
-                requestGet(TestOidc.CALLBACK_PATH)
+                requestGet(started.provider.callbackPath)
                     .secure(true)
                     .with {
                         it.apply {
@@ -142,11 +150,32 @@ class OidcBrowserFlowTests {
             ).andReturn()
 
     @Test
-    fun existingLoginLinkStartsOidcWithPkceNonceAndAccountReconfirmation() {
-        mvc.get("/api/v1/auth/sso/login").andExpect {
-            status { isFound() }
-            redirectedUrl(OidcProperties.START_PATH)
+    fun loginScreenListsBothTenantsAndEachStartsItsOwnRegistration() {
+        mvc.get("/api/v1/auth/sso/providers").andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "no-store") }
+            jsonPath("$.data[0]") { value("CORP") }
+            jsonPath("$.data[1]") { value("DEV") }
         }
+        // 둘 다 켜져 있으면 고를 수 있는 포털 로그인 화면으로, 고른 뒤에는 그 등록 정보로 보냅니다.
+        mvc.get("/api/v1/auth/sso/login").andExpect { redirectedUrl("https://gscode.localhost:5173/login") }
+        given(flows.find("5".repeat(64))).willReturn(AppLoginFlow("sales.dev.gscode.co.kr", "/dashboard"))
+        mvc.get("/api/v1/auth/sso/login?appState=" + "5".repeat(64)).andExpect {
+            redirectedUrl("https://gscode.localhost:5173/login?appState=" + "5".repeat(64))
+        }
+        mvc.get("/api/v1/auth/sso/login?provider=CORP").andExpect { redirectedUrl("/oauth2/authorization/entra-corp") }
+        mvc.get("/api/v1/auth/sso/login?provider=DEV&appState=" + "5".repeat(64)).andExpect {
+            redirectedUrl("/oauth2/authorization/entra-dev?appState=" + "5".repeat(64))
+        }
+        mvc.get("/api/v1/auth/sso/login?provider=entra-dev").andExpect { status { isBadRequest() } }
+        val corp = start(provider = IdentityProvider.CORP)
+        assertEquals(TestOidc.CORP_CLIENT_ID, corp.authorization.clientId)
+        assertEquals("https://localhost/login/oauth2/code/entra-corp", corp.authorization.redirectUri)
+        assertEquals("https://localhost/login/oauth2/code/entra-dev", start().authorization.redirectUri)
+    }
+
+    @Test
+    fun loginStartsOidcWithPkceNonceAndAccountReconfirmation() {
         val started = start()
         assertEquals("code", started.authorization.responseType.value)
         assertEquals("S256", started.authorization.additionalParameters["code_challenge_method"])
@@ -171,7 +200,7 @@ class OidcBrowserFlowTests {
         verify(
             sessions,
         ).browserLogin(
-            "00000000-0000-4000-8000-000000000003",
+            "${TestOidc.TENANT}:${TestOidc.OID}",
             "Synthetic User",
             "synthetic@example.invalid",
             "synthetic-001",
@@ -179,6 +208,36 @@ class OidcBrowserFlowTests {
         )
         assertEquals("no-store", result.response.getHeader("Cache-Control"))
         assertNull(result.request.session.getAttribute("SPRING_SECURITY_CONTEXT"))
+    }
+
+    @Test
+    fun sameObjectIdInCorpTenantIsADifferentMember() {
+        assertEquals(302, complete(start(provider = IdentityProvider.CORP)).response.status)
+        verify(sessions).browserLogin(
+            "${TestOidc.CORP_TENANT}:${TestOidc.OID}",
+            "Synthetic User",
+            "synthetic@example.invalid",
+            "synthetic-001",
+            null,
+        )
+    }
+
+    @Test
+    fun tokenFromTheOtherTenantIsRejected() {
+        val variants =
+            listOf(
+                IdentityProvider.CORP to TestOidc.Variant(issuer = TestOidc.ISSUER, tenant = TestOidc.TENANT),
+                IdentityProvider.CORP to TestOidc.Variant(tenant = TestOidc.TENANT),
+                IdentityProvider.CORP to TestOidc.Variant(audience = TestOidc.CLIENT_ID),
+                IdentityProvider.DEV to TestOidc.Variant(issuer = TestOidc.CORP_ISSUER, tenant = TestOidc.CORP_TENANT),
+                IdentityProvider.DEV to TestOidc.Variant(tenant = TestOidc.CORP_TENANT),
+            )
+        for ((provider, variant) in variants) {
+            val result = complete(start(provider = provider), variant)
+            assertEquals(401, result.response.status, "$provider $variant")
+            assertTrue(result.response.getHeaders("Set-Cookie").isEmpty())
+        }
+        verifyNoInteractions(sessions)
     }
 
     @Test
@@ -269,18 +328,20 @@ class OidcBrowserFlowTests {
         verify(sessions).browserLogin(anyString(), anyString(), anyString(), anyString(), eq(previous))
         var session: MockHttpSession? = null
         repeat(8) { session = start(existing = session).session }
-        mvc.get(OidcProperties.START_PATH) { this.session = session }.andExpect { status { isTooManyRequests() } }
+        mvc.get(IdentityProvider.DEV.startPath) { this.session = session }.andExpect { status { isTooManyRequests() } }
     }
 
     companion object {
         @JvmStatic
         @DynamicPropertySource
         fun oidcProperties(registry: DynamicPropertyRegistry) {
-            registry.add("auth.oidc.enabled") { "true" }
-            registry.add("auth.oidc.issuer-uri") { TestOidc.ISSUER }
-            registry.add("auth.oidc.client-id") { TestOidc.CLIENT_ID }
-            registry.add("auth.oidc.client-secret") { "synthetic-client-secret" }
-            registry.add("auth.oidc.redirect-uri") { TestOidc.REDIRECT }
+            registry.add("auth.oidc.redirect-base-url") { TestOidc.BASE_URL }
+            registry.add("auth.oidc.dev.issuer-uri") { TestOidc.ISSUER }
+            registry.add("auth.oidc.dev.client-id") { TestOidc.CLIENT_ID }
+            registry.add("auth.oidc.dev.client-secret") { TestOidc.SECRET }
+            registry.add("auth.oidc.corp.issuer-uri") { TestOidc.CORP_ISSUER }
+            registry.add("auth.oidc.corp.client-id") { TestOidc.CORP_CLIENT_ID }
+            registry.add("auth.oidc.corp.client-secret") { TestOidc.SECRET }
         }
     }
 }

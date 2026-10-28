@@ -90,8 +90,12 @@ class AuthConfigurationTests {
             )
         }
         assertFailsWith<IllegalArgumentException> {
-            kr.co.gscode.auth.oidc
-                .OidcProperties(enabled = true)
+            kr.co.gscode.auth.oidc.OidcProperties(
+                redirectBaseUrl = TestOidc.BASE_URL,
+                dev =
+                    kr.co.gscode.auth.oidc
+                        .OidcRegistrationProperties(issuerUri = TestOidc.ISSUER),
+            )
         }
     }
 

@@ -63,16 +63,16 @@ const allOff = [...Object.keys(authKeys).map((key) => 'auth.' + key), ...Object.
   .flatMap((key) => ['--set', 'secrets.' + key + '=false'])
 const renderFromOff = (...options) => render(...allOff, ...options)
 
-test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 OIDC 값만 읽는다', () => {
+test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 개발용 OIDC 값만 읽는다', () => {
   const yaml = renderFromOff()
   assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
   assert.ok(!yaml.includes('ops-env'))
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
-    ['AUTH_OIDC_ISSUER_URI', '/gscode/prod/auth/oidc-issuer-uri'],
-    ['AUTH_OIDC_CLIENT_ID', '/gscode/prod/auth/oidc-client-id'],
-    ['AUTH_OIDC_CLIENT_SECRET', '/gscode/prod/auth/oidc-client-secret'],
+    ['AUTH_OIDC_DEV_ISSUER_URI', '/gscode/prod/auth/oidc/dev/issuer-uri'],
+    ['AUTH_OIDC_DEV_CLIENT_ID', '/gscode/prod/auth/oidc/dev/client-id'],
+    ['AUTH_OIDC_DEV_CLIENT_SECRET', '/gscode/prod/auth/oidc/dev/client-secret'],
   ])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), deploymentBase)
 })
@@ -132,9 +132,9 @@ test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
 test('운영 기본값은 인증 서버 비밀값 3개, 운영 관리 비밀값 10개, 배포 플랫폼 알림 웹훅 2개와 촬영 키를 읽는다', () => {
   const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
-    ['AUTH_OIDC_ISSUER_URI', '/gscode/prod/auth/oidc-issuer-uri'],
-    ['AUTH_OIDC_CLIENT_ID', '/gscode/prod/auth/oidc-client-id'],
-    ['AUTH_OIDC_CLIENT_SECRET', '/gscode/prod/auth/oidc-client-secret'],
+    ['AUTH_OIDC_DEV_ISSUER_URI', '/gscode/prod/auth/oidc/dev/issuer-uri'],
+    ['AUTH_OIDC_DEV_CLIENT_ID', '/gscode/prod/auth/oidc/dev/client-id'],
+    ['AUTH_OIDC_DEV_CLIENT_SECRET', '/gscode/prod/auth/oidc/dev/client-secret'],
     ...Object.values(authKeys).map(([env, path]) => [env, '/gscode/prod/' + path]),
   ])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'ops-env')),

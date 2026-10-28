@@ -3,16 +3,24 @@ import { ref } from 'vue'
 const AUTH_CONFIGURATION_ERROR =
   '인증 서버 연결 설정이 올바르지 않습니다. 관리자에게 문의해 주세요.'
 
+/** 로그인한 Entra 테넌트입니다. 같은 사람이라도 회사·개발용 계정은 서로 다른 회원입니다. */
+export type IdentityProvider = 'CORP' | 'DEV'
+const IDENTITY_PROVIDERS: readonly string[] = ['CORP', 'DEV']
+const isIdentityProvider = (value: unknown): value is IdentityProvider =>
+  typeof value === 'string' && IDENTITY_PROVIDERS.includes(value)
+
 export interface LoginInfo {
   memberId: string
   name: string
   email: string
   roles: string[]
   expiresAt: number
+  /** 옛 형식 회원이거나 꺼진 테넌트면 null입니다. */
+  identityProvider?: IdentityProvider | null
 }
 
 // 클레임은 화면 표시 전용입니다. 실제 접근 권한은 API 서버가 검증합니다.
-function readInfo(token: string): Omit<LoginInfo, 'name' | 'email'> {
+function readInfo(token: string): Omit<LoginInfo, 'name' | 'email' | 'identityProvider'> {
   const encoded = token.split('.')[1]
   if (!encoded) throw new Error('인증 응답을 확인할 수 없습니다.')
   const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
@@ -176,12 +184,19 @@ export function createSession(baseUrl: string) {
         String(profile?.memberId) !== nextInfo.memberId ||
         typeof profile?.name !== 'string' ||
         typeof profile?.email !== 'string' ||
-        typeof profile?.role !== 'string'
+        typeof profile?.role !== 'string' ||
+        (profile.identityProvider != null && !isIdentityProvider(profile.identityProvider))
       )
         throw new Error('본인 정보 응답을 확인할 수 없습니다.')
       if (disposed || startedAt !== epoch) return
       accessToken = body.data.accessToken
-      info.value = { ...nextInfo, name: profile.name, email: profile.email, roles: [profile.role] }
+      info.value = {
+        ...nextInfo,
+        name: profile.name,
+        email: profile.email,
+        roles: [profile.role],
+        identityProvider: profile.identityProvider ?? null,
+      }
       notice.value = ''
       schedule()
       if (notify && previousMember !== nextInfo.memberId) channel?.postMessage('login')
@@ -199,11 +214,35 @@ export function createSession(baseUrl: string) {
     return pending
   }
 
-  function login() {
+  /**
+   * provider를 주면 그 테넌트로 로그인합니다. 주지 않으면 인증 서버가 켜진 등록 정보가 하나일 때 바로 보내고,
+   * 둘이면 이 로그인 화면으로 돌려보냅니다. appState는 앱 로그인 흐름에서 인증 서버가 넘긴 값입니다.
+   */
+  function login(provider?: IdentityProvider, appState?: string) {
     try {
-      window.location.assign(endpoint('sso/login'))
+      const query = new URLSearchParams()
+      if (provider) query.set('provider', provider)
+      if (appState) query.set('appState', appState)
+      const search = query.toString()
+      window.location.assign(endpoint('sso/login') + (search ? `?${search}` : ''))
     } catch {
       error.value = AUTH_CONFIGURATION_ERROR
+    }
+  }
+
+  /** 켜진 로그인 방식(개발용을 끄면 회사만)입니다. 확인하지 못하면 null을 돌려주고 화면은 기본 버튼 하나를 보입니다. */
+  async function providers(): Promise<IdentityProvider[] | null> {
+    try {
+      const response = await fetch(endpoint('sso/providers'), {
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!response?.ok) return null
+      const data = (await response.json())?.data
+      return Array.isArray(data) ? data.filter(isIdentityProvider) : null
+    } catch {
+      return null
     }
   }
 
@@ -256,6 +295,7 @@ export function createSession(baseUrl: string) {
       channel?.postMessage('logout')
     },
     login,
+    providers,
     logout,
     getAccessToken: () => accessToken,
     dispose: () => {
