@@ -108,6 +108,17 @@ class ServiceApiTests : OpsIntegrationTest() {
     @Nested
     inner class List {
         @Test
+        fun `페이지 번호가 아주 커도 offset이 넘치지 않고 빈 목록을 준다`() {
+            insertApp("sales")
+
+            get("/api/v1/admin/services?page=30000000&size=100", adminId).andExpect {
+                status { isOk() }
+                jsonPath("$.data") { value(empty<Any>()) }
+                jsonPath("$.totalCount") { value(1) }
+            }
+        }
+
+        @Test
         fun `기본은 폐기를 빼고 마지막 접속이 오래된 순이며 접속 기록이 없으면 맨 앞이다`() {
             val recent = insertApp("recent", lastAccessedDaysAgo = 1)
             val older = insertApp("older", lastAccessedDaysAgo = 5)
@@ -322,10 +333,15 @@ class ServiceApiTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `승인자에게는 동작이 없다`() {
+        fun `DB 역할이 승인자면 관리자 토큰이어도 요약·목록·상세는 403이다`() {
             val appId = insertApp("sales")
 
-            get("/api/v1/admin/services/$appId", reviewerId).andExpect { jsonPath("$.data.allowedActions") { value(empty<Any>()) } }
+            for (path in listOf("/api/v1/admin/services/summary", "/api/v1/admin/services", "/api/v1/admin/services/$appId")) {
+                get(path, reviewerId).andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                }
+            }
         }
 
         @Test

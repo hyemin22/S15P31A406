@@ -37,14 +37,14 @@ class LifecycleQueryService(
      *
      * @param stage 비활성·중지·보관·폐기 중 하나
      * @param page 1부터 시작하는 페이지 번호
-     * @throws BusinessException 관리자·승인자가 아닐 때 (403, ERR-COMMON-03), 정리 단계가 아닌 값일 때 (400, ERR-COMMON-01)
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03). 토큰이 관리자여도 DB의 지금 역할이 관리자가 아니면 거절, 정리 단계가 아닌 값일 때 (400, ERR-COMMON-01)
      */
     fun list(
         stage: Stage,
         page: Int,
         size: Int,
     ): PageResponse<LifecycleListItem> {
-        currentMemberService.requireRole(MemberRole.ADMIN, MemberRole.REVIEWER)
+        currentMemberService.requireRole(MemberRole.ADMIN)
         if (stage == Stage.ACTIVE) {
             throw BusinessException(
                 ErrorCode.INVALID_REQUEST,
@@ -69,14 +69,14 @@ class LifecycleQueryService(
      * 앱의 처리 이력을 최신순으로 돌려줍니다(OPS-11, 기능 명세서 9.1.3).
      *
      * @param page 1부터 시작하는 페이지 번호
-     * @throws BusinessException 관리자·승인자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01)
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03). 토큰이 관리자여도 DB의 지금 역할이 관리자가 아니면 거절, 앱이 없을 때 (404, ERR-PROJ-01)
      */
     fun events(
         projectId: Long,
         page: Int,
         size: Int,
     ): PageResponse<LifecycleEventItem> {
-        currentMemberService.requireRole(MemberRole.ADMIN, MemberRole.REVIEWER)
+        currentMemberService.requireRole(MemberRole.ADMIN)
         appRuntimeRepository.find(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val result = lifecycleEventRepository.findByAppId(projectId, PageRequest.of(page - 1, size, Sort.by(Sort.Order.desc("id"))))
         return PageResponse(result.content.map(LifecycleEventItem::from), page, result.totalElements)

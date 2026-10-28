@@ -94,7 +94,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
             insertEvent(failed, "STOP_FAILED", today.minusDays(1), failedStep = "BACKUP")
 
             mockMvc
-                .get("/api/v1/admin/services/lifecycle") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                .get("/api/v1/admin/services/lifecycle") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
                 .andExpect {
                     status { isOk() }
                     jsonPath("$.data[0].currentOperation.operation") { value("STOP") }
@@ -197,7 +197,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
             insertEvent(appId, "STOP_FAILED", today.minusDays(1), actorId = adminId, detail = "백업하지 못했습니다", failedStep = "BACKUP")
 
             mockMvc
-                .get("/api/v1/admin/services/$appId/events") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                .get("/api/v1/admin/services/$appId/events") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
                 .andExpect {
                     status { isOk() }
                     jsonPath("$.totalCount") { value(3) }
@@ -588,6 +588,24 @@ class LifecycleApiTests : OpsIntegrationTest() {
         header(HttpHeaders.AUTHORIZATION, bearer(memberId))
         contentType = MediaType.APPLICATION_JSON
         content = """{"reason": "$reason"}"""
+    }
+
+    /** 관리자 토큰을 받은 뒤 DB에서 승인자로 바뀐 사람은 토큰이 만료되기 전이어도 관리 조회를 못 한다(API 명세서 맞출 점 6). */
+    @Nested
+    inner class AdminOnly {
+        @Test
+        fun `DB 역할이 승인자면 관리자 토큰이어도 정리 현황과 처리 이력은 403이다`() {
+            val appId = notifiedApp(notifiedDaysAgo = 5, respondInDays = 2)
+
+            for (path in listOf("/api/v1/admin/services/lifecycle", "/api/v1/admin/services/$appId/events")) {
+                mockMvc
+                    .get(path) { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                    .andExpect {
+                        status { isForbidden() }
+                        jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                    }
+            }
+        }
     }
 
     private fun bearer(memberId: Long): String = TestPlatformJwts.bearer(memberId, setOf(PlatformRole.ADMIN))
