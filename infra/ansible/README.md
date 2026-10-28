@@ -202,7 +202,7 @@ Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 
 
 | 대시보드(uid) | 내용 | 데이터 |
 | --- | --- | --- |
-| EKS 인프라(`gscode-eks-infra`) | 노드 수·Ready, 노드별 CPU·메모리 사용률과 requests 예약률, 네임스페이스·pod별 CPU·메모리, 재시작·준비되지 않은 pod·실패/대기 pod·대기 이유, Deployment 원하는/가용 replica, 수집기 전송량·실패 | EKS 지표 수집기(`cluster="gscode-eks"`) |
+| EKS 인프라(`gscode-eks-infra`) | 노드 수·Ready, 노드 그룹별 노드·실행 중 pod 수와 pod 상한 사용률·pod 수 추이, 사용자 앱 실행 중 pod 수와 앱별 실행 중·준비되지 않은 pod, 노드별 CPU·메모리 사용률과 requests 예약률, 네임스페이스·pod별 CPU·메모리, 재시작·준비되지 않은 pod·실패/대기 pod·대기 이유, Deployment 원하는/가용 replica, 수집기 전송량·실패 | EKS 지표 수집기(`cluster="gscode-eks"`) |
 | 앱 지표(`gscode-app-metrics`) | 앱(`app_id`)·환경(`env`) 선택, 초당 요청·5xx·5xx 비율, 응답 시간(p95·평균·최대), JVM 메모리·GC·CPU, 앱 pod의 CPU·메모리(상한 포함) | 앱 지표 수집(`job="gscode-apps"`, 아래 「앱 지표 수집 켜기」), pod 자원은 EKS 지표 수집기 |
 | 로그(`gscode-logs`) | 네임스페이스·앱·앱 ID·출처·레벨·검색어 선택, 레벨별 건수, 대상별 오류 건수, 로그, 오류만 | EKS 로그 수집기(`job="eks"`) |
 

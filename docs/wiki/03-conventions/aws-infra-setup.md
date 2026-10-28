@@ -603,7 +603,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    curl -s -u gscode-ops -G https://<tls_domain>:9090/api/v1/query --data-urlencode 'query=up{cluster="gscode-eks"}'
    ```
 
-   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수와 노드별 CPU·메모리가 보이는지 봅니다.
+   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수, 노드 그룹(`platform`·`service`)별 실행 중 pod 수, 노드별 CPU·메모리가 보이는지 봅니다. 노드 그룹 칸이 비면 `kube_node_labels{cluster="gscode-eks"}`에 `nodegroup` 라벨이 있는지 봅니다.
 
 - 하루 뒤 「EKS 인프라」의 「최근 하루 전송량」으로 NAT 전송량을 재서 [예산](../04-team/budget.md)을 고칩니다.
 - kubelet 수집이 0이고 로그에 `x509` 오류가 나오면 kubelet 서빙 인증서 문제입니다. 원인을 확인한 뒤 ADR 0032의 「영향」대로 대응합니다. 시간 초과면 노드 보안 그룹이 pod에서 다른 노드의 10250을 막는지 봅니다.
