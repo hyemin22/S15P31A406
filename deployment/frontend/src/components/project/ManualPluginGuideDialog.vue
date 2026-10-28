@@ -246,7 +246,7 @@ async function copyText(text: string, id: string) {
           <span class="font-bold">3. 기획을 확인하고 다음 단계 선택하기</span>
           <p class="text-caption text-muted-foreground">
             기획만 남기려면 <strong>기획만 저장</strong>을 선택하세요.
-            <strong>이대로 만들기</strong>를 선택하면 프로젝트가 만들어지고 대시보드에 나타나요.
+            <strong>이대로 만들기</strong>를 선택하면 프로젝트가 만들어지고 앱 만들기에 나타나요.
             회사 메일로 온 GitLab 초대를 수락하면 앱 개발을 이어 갈 수 있어요.
           </p>
         </li>

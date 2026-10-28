@@ -95,14 +95,14 @@ function currentMenus(wrapper: VueWrapper): string[] {
 }
 
 describe('AppLayout 주 메뉴', () => {
-  it('앱 제작자가 앱 상세를 보면 대시보드를 강조하고 앱 스토어는 강조하지 않는다', async () => {
+  it('앱 제작자가 앱 상세를 보면 앱 만들기를 강조하고 앱 스토어는 강조하지 않는다', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async () => jsonResponse(200, { data: PROJECT })),
     )
     const wrapper = await mountAt('/apps/3')
 
-    expect(currentMenus(wrapper)).toEqual(['대시보드'])
+    expect(currentMenus(wrapper)).toEqual(['앱 만들기'])
   })
 
   it('제작자가 아니면 앱 상세에서 앱 스토어를 강조한다', async () => {
@@ -131,7 +131,7 @@ describe('AppLayout 주 메뉴', () => {
 
     respond(jsonResponse(200, { data: PROJECT }))
     await flushPromises()
-    expect(currentMenus(wrapper)).toEqual(['대시보드'])
+    expect(currentMenus(wrapper)).toEqual(['앱 만들기'])
   })
 
   it('앱을 찾지 못하면 앱 스토어를 강조한다', async () => {
@@ -156,7 +156,7 @@ describe('AppLayout 주 메뉴', () => {
       ),
     )
     const wrapper = await mountAt('/apps/3')
-    expect(currentMenus(wrapper)).toEqual(['대시보드'])
+    expect(currentMenus(wrapper)).toEqual(['앱 만들기'])
 
     await router.push('/apps')
     await flushPromises()
@@ -173,8 +173,8 @@ describe('AppLayout 주 메뉴', () => {
     const links = wrapper.get('nav[aria-label="주 메뉴"]').findAll('a')
 
     expect(links.map((link) => link.attributes('title'))).toEqual([
-      '대시보드',
       '앱 스토어',
+      '앱 만들기',
       'AI 도구 연결',
     ])
     for (const link of links) {
@@ -207,7 +207,7 @@ describe('AppLayout 주 메뉴', () => {
       signIn('99', ['ADMIN'])
       const wrapper = await mountAt('/apps')
 
-      expect(menus(wrapper)).toEqual(['대시보드', '앱 스토어', '배포 승인', 'AI 도구 연결'])
+      expect(menus(wrapper)).toEqual(['앱 스토어', '앱 만들기', '배포 승인', 'AI 도구 연결'])
     })
 
     it('관리자도 앱 스토어에서 앱 상세로 가면 앱 스토어를 강조한다', async () => {

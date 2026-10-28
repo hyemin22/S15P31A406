@@ -237,18 +237,18 @@ describe('PublishRequestView', () => {
     expect(wrapper.text()).not.toContain('사내 전체')
   })
 
-  it('제목 위에 대시보드 › 앱 이름 › 공개 요청 위치를 보여 준다', async () => {
+  it('제목 위에 앱 만들기 › 앱 이름 › 공개 요청 위치를 보여 준다', async () => {
     const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
 
     const nav = wrapper.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
-      ['대시보드', '/dashboard'],
+      ['앱 만들기', '/dashboard'],
       ['판매량 대시보드', '/apps/3'],
     ])
-    expect(nav.text()).toBe('대시보드판매량 대시보드공개 요청')
+    expect(nav.text()).toBe('앱 만들기판매량 대시보드공개 요청')
   })
 
-  it('앱을 받기 전에는 위치 표시를 그리지 않고, 못 받으면 대시보드만 잇는다', async () => {
+  it('앱을 받기 전에는 위치 표시를 그리지 않고, 못 받으면 앱 만들기만 잇는다', async () => {
     const pending = await mountView(vi.fn<typeof fetch>(() => new Promise<Response>(() => {})))
     expect(pending.find('nav[aria-label="위치"]').exists()).toBe(false)
     pending.unmount()
@@ -258,7 +258,7 @@ describe('PublishRequestView', () => {
     )
     const nav = failed.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => link.attributes('href'))).toEqual(['/dashboard'])
-    expect(nav.text()).toBe('대시보드공개 요청')
+    expect(nav.text()).toBe('앱 만들기공개 요청')
   })
 
   it('처음 공개하는 앱이면 처음 공개도 승인을 거친다고 안내한다', async () => {

@@ -80,12 +80,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: '', redirect: { name: 'auth' } },
-        // HOME 대시보드. 내가 담당한 앱과 다음 할 일
+        // HOME 앱 만들기(메뉴 이름만 바꾸고 주소 · 라우트 이름은 dashboard로 둡니다, S15P31A406-363). 내가 담당한 앱과 다음 할 일
         {
           path: 'dashboard',
           name: 'dashboard',
           component: DashboardView,
-          meta: { title: '대시보드' },
+          meta: { title: '앱 만들기' },
         },
         // STORE-01 앱 스토어. 운영 중인 앱만 보여 줍니다.
         { path: 'apps', name: 'app-store', component: AppStoreView, meta: { title: '앱 스토어' } },
@@ -136,7 +136,7 @@ const router = createRouter({
           meta: { title: '프로젝트 이관' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
-        // DEP-01 확인용 배포(개발 배포 요청). 대시보드와 앱 상세에서 앱마다 들어옵니다.
+        // DEP-01 확인용 배포(개발 배포 요청). 앱 만들기와 앱 상세에서 앱마다 들어옵니다.
         {
           path: 'projects/:projectId(\\d+)/dev-deploy',
           name: 'dev-deploy',
