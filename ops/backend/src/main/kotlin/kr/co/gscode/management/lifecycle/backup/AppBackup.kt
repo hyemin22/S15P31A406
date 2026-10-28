@@ -23,7 +23,7 @@ interface AppBackup {
      * 백업하고 검증한 뒤 S3 키를 돌려준다. 리더가 바뀌면 절차를 처음부터 다시 실행하므로,
      * 같은 작업에서 이미 만든 백업이 있으면 새로 만들지 않고 그 키를 돌려준다.
      *
-     * @param operation 진행 중인 중지 작업
+     * @param operation 진행 중인 폐기 작업
      * @param target 백업 대상
      * @return 백업 S3 키
      */
@@ -35,7 +35,7 @@ interface AppBackup {
     /**
      * 작업에서 만든 백업의 S3 키를 조회한다.
      *
-     * @param operation 진행 중인 중지 작업
+     * @param operation 진행 중인 폐기 작업
      * @return 백업 S3 키. 없으면 null
      */
     fun findBackup(operation: RunningOperation): String?

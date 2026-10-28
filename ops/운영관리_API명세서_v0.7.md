@@ -171,7 +171,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 폐기 예정일(`S+30`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
 - `latestBackup`은 폐기 직전에 만든 백업이라 폐기 전에는 `null`입니다. `backupTarget`이 `NONE`이면 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
-- `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값입니다. 승인자는 항상 빈 배열이고, 화면은 이 값으로 버튼을 그립니다.
+- `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값이고, 화면은 이 값으로 버튼을 그립니다. 이 API는 관리자 전용이라 서비스가 DB의 지금 역할도 확인하고, 관리자가 아니면 403입니다(S15P31A406-338).
 - `lastDeployedAt`은 배포 플랫폼 내부 API(`GET /internal/v1/projects/deploy-info`, "다른 모듈에 필요한 API")에서 가져옵니다(S15P31A406-206). 배포 플랫폼이 그 환경의 배포 시각을 모르거나 호출이 실패하면 `null`이고 상세는 200입니다. 배포 플랫폼 주소·내부 호출 토큰을 설정하지 않으면(로컬, 배포 플랫폼 API S15P31A406-237 전) 부르지 않고 `null`입니다.
 - `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, `url`의 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. 앱이 없으면 404 `ERR-PROJ-01`.
 

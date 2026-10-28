@@ -69,6 +69,20 @@ class OperationResultRecorder(
     }
 
     /**
+     * 정리 2단계(ADR 0033)로 절차를 없앤 작업(보관·보관 복구)을 실패로 닫는다. 단계를 실행하지 않았으므로 앱 상태는 그대로이고,
+     * 실패 단계와 알림은 없다. 닫힌 앱은 지금 상태대로 다음 정리를 받는다(중지된 앱은 폐기 대상).
+     *
+     * @param operation 진행 중인 작업
+     * @return 닫았으면 true, 이미 끝난 작업이면 false
+     */
+    @Transactional
+    fun closeRetired(operation: RunningOperation): Boolean {
+        lockIfStillRunning(operation) ?: return false
+        lifecycleEventRecorder.record(operation.appId, operation.operation.failed, operation.actorId, detail = RETIRED_DETAIL)
+        return true
+    }
+
+    /**
      * 실패 기록을 남기고 절차의 실패 처리(알림 등)를 같은 트랜잭션에서 부른다. 앱 상태는 바꾸지 않는다.
      * 단계를 실행하는 동안 앱이 삭제됐으면 실패 단계와 알림 없이 삭제로 닫는다([closeIfDeleted]와 같음).
      *
@@ -153,6 +167,7 @@ class OperationResultRecorder(
 
     private companion object {
         const val DELETED_DETAIL = "앱이 배포 플랫폼에서 삭제되어 작업을 마치지 않았습니다"
+        const val RETIRED_DETAIL = "정리 2단계에서 없앤 작업이라 마치지 않았습니다. 앱 상태는 그대로입니다"
 
         val OPERATION_LABEL =
             mapOf(

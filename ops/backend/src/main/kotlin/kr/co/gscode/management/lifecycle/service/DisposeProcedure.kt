@@ -140,9 +140,14 @@ class DisposeProcedure(
         return log.callStep(operation, "배포 플랫폼에 앱 설정 삭제를 요청하지 못했습니다") { deploymentRuntimeClient.deleteConfig(appId) }
     }
 
-    /** 이 폐기에 쓸 백업: 이 작업에서 만든 백업, 없으면 이번 중지 뒤의 앞선 폐기 시도에서 만든 백업. */
-    private fun backupOf(operation: RunningOperation): String? =
-        appBackup.findBackup(operation) ?: appRuntimeRepository.findDisposeBackupSinceStop(operation.appId)
+    /**
+     * 이 폐기에 쓸 백업: 이 작업에서 만든 백업, 없으면 이번 중지 뒤의 앞선 폐기 시도에서 만든 백업.
+     * 백업 대상이 없는 앱은 조회하지 않는다(S3 장애가 백업이 필요 없는 앱의 폐기를 막지 않게).
+     */
+    private fun backupOf(operation: RunningOperation): String? {
+        if (state(operation).backupTarget == BackupTarget.NONE) return null
+        return appBackup.findBackup(operation) ?: appRuntimeRepository.findDisposeBackupSinceStop(operation.appId)
+    }
 
     private fun app(operation: RunningOperation): App =
         checkNotNull(entityManager.find(App::class.java, operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
