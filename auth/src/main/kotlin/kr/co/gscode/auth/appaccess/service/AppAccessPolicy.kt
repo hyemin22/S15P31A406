@@ -35,12 +35,14 @@ class AppAccessPolicy(
         address: AppAddress,
         app: AppAccess,
     ) {
+        // 중지 중인 앱은 중지된 앱처럼 닫습니다. 중지 절차가 백업하는 동안 쓰기가 들어오지 않게 합니다.
         val visible =
-            if (address.development) {
-                app.status in setOf("DEVELOPING", "OPERATING") && !app.developmentImage.isNullOrBlank()
-            } else {
-                app.status == "OPERATING" && !app.publicImage.isNullOrBlank()
-            }
+            !app.stopping &&
+                if (address.development) {
+                    app.status in setOf("DEVELOPING", "OPERATING") && !app.developmentImage.isNullOrBlank()
+                } else {
+                    app.status == "OPERATING" && !app.publicImage.isNullOrBlank()
+                }
         if (!visible) throw AppAccessFailure(404)
     }
 

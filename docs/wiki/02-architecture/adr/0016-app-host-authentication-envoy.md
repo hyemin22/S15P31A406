@@ -30,6 +30,9 @@
 | `{domain}.dev.{baseDomain}` | DEVELOPING 또는 OPERATING, 개발 산출물 있음 | 소유자 또는 REVIEWER·ADMIN |
 | `{domain}.{baseDomain}` | OPERATING, 공개 산출물 있음 | 로그인한 활성 사내 사용자 |
 | 중지·보관·폐기·미배포·미등록 앱 | 접근 불가 | 관리자도 예외 없음 |
+| 운영 관리가 중지하는 중인 앱(`STOP_STARTED` 뒤 결과 없음, 공유 DB 함수 `ops_app_current_operation`) | 접근 불가(상태가 아직 OPERATING이어도) | 관리자도 예외 없음 |
+
+운영 관리는 중지 절차에서 백업하기 전에 사용자 요청과 쓰기를 막아야 하므로, 중지를 시작한 순간부터 두 주소를 닫습니다(S15P31A406-237, 운영 관리 기능 명세 미결 18). 운영 관리가 정리 기록을 남길 때마다 `gscode_access_changed`로 알리므로 캐시를 기다리지 않고 바로 반영됩니다.
 
 개발 주소는 `{domain}.dev.{baseDomain}`의 단일 앱 레이블만 허용합니다. `dev`는 플랫폼 예약어이며 앱 이름의 `-dev` 접미사는 일반 이름입니다. 예를 들어 `sales-dev.gscode.co.kr`은 `sales-dev` 앱의 공개 주소이고 `sales` 앱의 개발 주소로 해석하지 않습니다. 추가 중첩 레이블·대문자·포트·외부 도메인은 거절합니다.
 ACM 인증서에는 기본 도메인·`*.{baseDomain}`과 함께 `*.dev.{baseDomain}`을 포함해야 합니다. 기존 단일 레벨 와일드카드만으로는 개발 주소의 HTTPS를 처리할 수 없습니다.
