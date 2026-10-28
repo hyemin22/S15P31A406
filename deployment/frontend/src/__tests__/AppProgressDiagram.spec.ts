@@ -438,17 +438,35 @@ describe('AppProgressDiagram', () => {
       expect(devButton(building, '취소')).toBeUndefined()
     })
 
-    it('취소했으면 지금 떠 있는 버전 기준으로 두고 「취소됨」을 적는다', () => {
+    it('취소했으면 경고 아이콘과 「취소됨」을 보여 주고, 이전 버전이 떠 있으면 「열기」와 공개 심사 차례를 그대로 둔다', () => {
       const deployed = render({ latestDevDeployment: deployment('CANCELED') })
-      expect(states(deployed)).toEqual(['done', 'done', 'current', 'todo'])
-      expect(step(deployed, '확인용 배포').text()).toContain('확인용 배포 취소됨')
+      expect(states(deployed)).toEqual(['done', 'canceled', 'current', 'todo'])
+      const devStep = step(deployed, '확인용 배포')
+      const circle = devStep.get('span.rounded-full')
+      expect(circle.attributes('aria-hidden')).toBe('true')
+      expect(circle.classes()).toContain('bg-warning-soft')
+      expect(circle.html()).toContain('lucide-triangle-alert')
+      expect(devStep.find('[role="status"]').text()).toBe('확인용 배포 취소됨')
+      expect(devStep.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
+      expect(devButton(deployed, '취소')).toBeUndefined()
+      expect(devButton(deployed, '오류')).toBeUndefined()
+      expect(currentStep(deployed)).toContain('공개 심사')
       deployed.unmount()
 
       const notDeployed = render({
         developImageName: null,
         latestDevDeployment: deployment('CANCELED'),
       })
-      expect(states(notDeployed)).toEqual(['done', 'current', 'todo', 'todo'])
+      expect(states(notDeployed)).toEqual(['done', 'canceled', 'todo', 'todo'])
+      expect(step(notDeployed, '확인용 배포').find('a').exists()).toBe(false)
+      expect(currentStep(notDeployed)).toContain('확인용 배포')
+    })
+
+    it('비공개된 앱도 취소된 확인용 배포를 경고로 보여 준다', () => {
+      const wrapper = render({ status: 'STOPPED', latestDevDeployment: deployment('CANCELED') })
+
+      expect(states(wrapper)).toEqual(['done', 'canceled', 'todo', 'paused'])
+      expect(currentStep(wrapper)).toContain('확인용 배포')
     })
 
     it('「오류」를 누르면 빌드 로그 창을 연다', async () => {
