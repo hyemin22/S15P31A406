@@ -27,6 +27,17 @@ class ExternalNotificationDispatcherTest {
     }
 
     @Test
+    fun `보낼 채널을 정하면 그 채널에만 보낸다`() {
+        val teams = RecordingChannel("TEAMS")
+        val outlook = RecordingChannel("OUTLOOK")
+
+        dispatcher(teams, outlook).onNotificationSent(NotificationSentEvent(message, channels = setOf(OutlookWorkflowChannel.NAME)))
+
+        assertTrue(teams.sent.isEmpty())
+        assertEquals(listOf(message), outlook.sent)
+    }
+
+    @Test
     fun `두 번 실패하면 재시도해서 세 번째에 보낸다`() {
         val channel = RecordingChannel("TEAMS", failTimes = 2)
 

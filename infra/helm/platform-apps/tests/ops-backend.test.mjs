@@ -22,6 +22,8 @@ test('운영 관리 백엔드는 pod 1개로 뜨고 가짜 구현 허용을 명�
   assert.match(part, /\n {2}replicas: 1\n/)
   assert.equal(env(part, 'OPS_ALLOW_FAKES'), 'true')
   assert.equal(env(part, 'OPS_WEB_BASE_URL'), 'https://admin.gscode.co.kr')
+  // 관리자가 아닌 담당자에게 보내는 메일은 포털 앱 상세를 링크합니다(S15P31A406-331).
+  assert.equal(env(part, 'PORTAL_WEB_BASE_URL'), 'https://gscode.co.kr')
   assert.equal(env(part, 'SERVICE_BASE_DOMAIN'), 'gscode.co.kr')
 })
 

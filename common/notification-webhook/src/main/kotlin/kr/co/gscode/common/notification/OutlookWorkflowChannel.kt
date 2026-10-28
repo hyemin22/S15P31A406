@@ -10,7 +10,7 @@ import org.springframework.web.util.HtmlUtils
 class OutlookWorkflowChannel(
     private val properties: NotificationWebhookProperties,
 ) : ExternalNotificationChannel {
-    override val name = "OUTLOOK"
+    override val name = NAME
 
     private val webhook = WorkflowWebhook(properties.outlook.webhookUrl)
 
@@ -32,5 +32,10 @@ class OutlookWorkflowChannel(
         val content = "<p>${HtmlUtils.htmlEscape(message.content).replace("\n", "<br>")}</p>"
         val link = properties.absoluteLink(message.url) ?: return content
         return "$content<p><a href=\"${HtmlUtils.htmlEscape(link)}\">${HtmlUtils.htmlEscape(properties.linkLabel)}</a></p>"
+    }
+
+    companion object {
+        /** 채널 이름([NotificationSentEvent.channels]에 씁니다) */
+        const val NAME = "OUTLOOK"
     }
 }

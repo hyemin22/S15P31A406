@@ -110,16 +110,16 @@ class AppHealthService(
     ): NotificationMessage =
         when (alert) {
             is HealthAlert.Unhealthy ->
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("장애", app.name, target.env.name),
                     "검사 주소 $url · 감지 ${format(at)} · 마지막 정상 ${alert.lastHealthyAt?.let(::format) ?: "없음"}",
-                    "/services/${target.appId}",
+                    target.appId,
                 )
             is HealthAlert.Recovered ->
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("복구", app.name, target.env.name),
                     "검사 주소 $url · 복구 ${format(at)} · 장애 지속 ${durationText(alert.unhealthySince, at)}",
-                    "/services/${target.appId}",
+                    target.appId,
                 )
         }
 

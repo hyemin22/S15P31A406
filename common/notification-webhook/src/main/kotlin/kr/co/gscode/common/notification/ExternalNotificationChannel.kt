@@ -27,7 +27,13 @@ data class ExternalMessage(
     val recipientEmails: List<String>,
 )
 
-/** 플랫폼 알림을 남겼다는 이벤트입니다. 알림을 남긴 트랜잭션이 커밋된 뒤 [ExternalNotificationDispatcher]가 외부 채널로 보냅니다. */
+/**
+ * 플랫폼 알림을 남겼다는 이벤트입니다. 알림을 남긴 트랜잭션이 커밋된 뒤 [ExternalNotificationDispatcher]가 외부 채널로 보냅니다.
+ *
+ * @property channels 보낼 채널 이름([ExternalNotificationChannel.name]). null이면 켜진 채널 모두에 보냅니다.
+ *   받는 사람마다 링크가 달라 Outlook 메일만 따로 보낼 때 씁니다(운영 관리 담당자 알림).
+ */
 data class NotificationSentEvent(
     val message: ExternalMessage,
+    val channels: Set<String>? = null,
 )

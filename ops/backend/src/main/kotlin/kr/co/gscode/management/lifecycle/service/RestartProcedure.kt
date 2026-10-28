@@ -68,10 +68,10 @@ class RestartProcedure(
         appRuntimeRepository.revokeDataAccess(operation.appId)
         val app = app(operation)
         notificationSender.send(
-            NotificationMessage(
+            NotificationMessage.forApp(
                 NotificationMessage.title("재시작 실패", app.name),
                 "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n앱은 중지 상태로 남아 있습니다.",
-                detailUrl(operation),
+                operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
         )
@@ -84,10 +84,10 @@ class RestartProcedure(
         val app = app(operation)
         val actor = operation.actorId?.let { checkNotNull(entityManager.find(Member::class.java, it)) }
         notificationSender.send(
-            NotificationMessage(
+            NotificationMessage.forApp(
                 NotificationMessage.title("재시작", app.name),
                 "관리자가 재시작했습니다.\n재시작한 관리자: ${actor?.name ?: "-"}\n사용 기한: ${expiresAt.atZoneSameInstant(clock.zone).toLocalDate()}",
-                detailUrl(operation),
+                operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
         )
@@ -142,8 +142,6 @@ class RestartProcedure(
 
     private fun runtime(operation: RunningOperation): AppRuntime =
         checkNotNull(appRuntimeRepository.find(operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
-
-    private fun detailUrl(operation: RunningOperation) = "/services/${operation.appId}"
 
     private companion object {
         /** 재시작 뒤 사용 기한(기능 명세서 9.3.10, 지금 + 30일) */
