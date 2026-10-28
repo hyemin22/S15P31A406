@@ -551,7 +551,7 @@ class AuthApplicationTests {
     }
 
     @Test
-    fun `CORS는 등록한 정확한 출처만 허용하고 SAML 미설정은 503이다`() {
+    fun `CORS는 등록한 정확한 출처만 허용하고 OIDC 미설정은 503이다`() {
         mvc
             .options("/api/v1/auth/refresh") {
                 header("Origin", "https://localhost:5173")

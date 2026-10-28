@@ -4,7 +4,7 @@
 
 | 대상 | 이 환경에서 |
 | --- | --- |
-| 로그인 | 개발용 Entra 앱의 **실제 Azure SAML** (브라우저에서 직접 로그인) |
+| 로그인 | 개발용 Entra 앱의 **실제 Azure OIDC** (브라우저에서 직접 로그인) |
 | 저장소 | **실제 GitLab** (테스트용 그룹에 Fork) |
 | 파이프라인 | **로컬 Jenkins**의 표준 파이프라인(PC의 Docker로 실제 검사·빌드·테스트, 이미지 저장소는 비워 두면 올리지 않음)과 실제 웹훅(HOOK-01) |
 | 화면 | **배포 프론트**의 SSO 로그인(S15P31A406-30)으로 화면을 확인하고, 화면이 없는 API는 **Swagger UI**로 호출. 운영 프론트는 로그인 연결 전이라 화면만 확인 |
@@ -27,7 +27,7 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공, 앱 주소의 플랫폼 머리말(호스트 5176 프록시)
 
 호스트에서 실행
-  ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
+  ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure OIDC
   ├ deployment BE   http://localhost:8080    JWT 검증 (local이 아닌 프로필로 실행)
   ├ ops BE          http://localhost:8081    JWT 검증
   ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백 (/api → 8080, 헤더 알림 /api/v1/notifications → 8081)
@@ -80,7 +80,7 @@ Docker Compose와 인증·배포·운영 백엔드가 모두 저장소 루트의
 cp .env.example .env
 ```
 
-- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Azure(`AUTH_SAML_METADATA_LOCATION`, `AUTH_SAML_ENTITY_ID`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
+- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Entra(`AUTH_OIDC_ENABLED=true`, `AUTH_OIDC_ISSUER_URI`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET`, `AUTH_OIDC_REDIRECT_URI`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
 - **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
 - **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호와 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
 - **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
@@ -197,7 +197,7 @@ docker compose up -d --build
      mkcert -cert-file .local-certs/gscode-localhost.pem -key-file .local-certs/gscode-localhost-key.pem gscode.localhost "*.gscode.localhost" "*.dev.gscode.localhost"
      ```
 
-  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 로컬의 중앙 인증 주소는 SAML ACS가 등록된 호스트 인증 서버 그대로입니다(`auth.gscode.localhost`를 쓰지 않음).
+  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 기본 중앙 인증 주소는 OIDC 콜백이 등록된 `https://localhost:8082`입니다. 전용 도메인 `https://auth.gscode.localhost`로 통일할 때는 [인증 개발 가이드](auth-sso-development.md#로컬-전용-도메인)에 따라 Web Redirect URI, 로컬 HTTPRoute와 프론트 호스트를 함께 맞춥니다.
 
      ```dotenv
      AUTH_APP_ACCESS_ENABLED=true
@@ -426,7 +426,7 @@ nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.co
 | --- | --- |
 | `https://localhost:8082/actuator/health`, `http://localhost:8080/actuator/health`, `http://localhost:8081/actuator/health` | 모두 200 |
 | `https://localhost:5173`, `https://localhost:5174` | 인증서 경고 없이 열림 |
-| `https://localhost:8082/api/v1/auth/sso/login` | Microsoft 로그인 화면으로 이동. 503이면 SAML 값이 없음 |
+| `https://localhost:8082/api/v1/auth/sso/login` | Microsoft 로그인 화면으로 이동. 503이면 OIDC 값이 없음 |
 | `http://localhost:8080/swagger-ui.html`, `http://localhost:8081/swagger-ui.html` | Authorize 버튼이 보임 |
 
 ## 5. 역할 전환과 테스트 데이터

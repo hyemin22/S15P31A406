@@ -138,10 +138,12 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 ### 인증·사용자
 
-#### 인증 서버 구현 계약 (S15P31A406-28)
+#### 인증 서버 구현 계약 (S15P31A406-28, OIDC 전환 S15P31A406-314)
 
-- `auth/`에서 JWT 발급·검증, Redis 세션·리프레시 세대 회전, SAML 설정 기반 연동을 구현합니다. 실제 Azure AD 검증은 환경 제공 후 후속 이슈 [S15P31A406-141](https://ssafy.atlassian.net/browse/S15P31A406-141)에서 수행합니다.
-- local/dev/prod 모두 SAML 인증을 사용합니다. mock 로그인 API는 제거했습니다. local은 HTTPS 기본이며 SAML 미설정 시 503을 반환합니다. dev/prod는 SAML 설정이 필수입니다. 프론트 HTTPS와 콜백 구현은 [인증 개발 가이드](../03-conventions/auth-sso-development.md)를 따릅니다.
+- [ADR 0037](adr/0037-entra-oidc-login.md)에 따라 AUTH-02는 GET 인가 코드 콜백으로 처리합니다. 신규 연동 경로는 `/login/oauth2/code/ent`이며, Entra에 등록한 `AUTH_OIDC_REDIRECT_URI`로 기존 `/api/v1/auth/sso/acs` 또는 `/api/v1/auth/sso/callback`도 선택할 수 있습니다. 한 환경에서는 설정한 경로 하나만 활성화합니다.
+
+- `auth/`에서 JWT 발급·검증, Redis 세션·리프레시 세대 회전, OIDC 설정 기반 연동을 구현합니다. 실제 Azure AD 검증은 환경 제공 후 후속 이슈 [S15P31A406-316](https://ssafy.atlassian.net/browse/S15P31A406-316)에서 수행합니다.
+- local/dev/prod 모두 OIDC 인증을 사용합니다. mock 로그인 API는 제거했습니다. local은 HTTPS 기본이며 OIDC 미설정 시 503을 반환합니다. dev/prod는 OIDC 설정이 필수입니다. 프론트 HTTPS와 콜백 구현은 [인증 개발 가이드](../03-conventions/auth-sso-development.md)를 따릅니다.
 - 액세스 JWT는 최대 15분, 로그인 세션은 최초 로그인부터 최대 8시간이며 갱신해도 전체 제한을 늘리지 않습니다.
 - 액세스는 token_use=access, 리프레시는 별도 audience와 token_use=refresh를 사용합니다. Redis에 세션별 현재 version을 저장하고 원자적으로 증가시킵니다. 과거 세대 재사용은 세션 삭제로 처리합니다. 회원 테이블 외 인증 테이블은 추가하지 않습니다.
 - AUTH-03은 만료된 액세스 JWT가 아니라 리프레시 쿠키로 인증합니다. 응답은 `{ "data": { "accessToken": "...", "tokenType": "Bearer", "expiresIn": 900 } }`이며 새 리프레시 쿠키를 함께 설정합니다.
@@ -150,13 +152,13 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 - AUTH-04의 현재 구현은 플랫폼 세션 폐기와 쿠키 삭제(204)까지입니다. Azure AD SLO는 후속 작업이며, 다른 API 모듈도 세션 유효성 검사를 연동해야 즉시 폐기를 공유합니다.
 - 배포 플랫폼·운영 관리 API는 공통 모듈(`common/auth-token`)로 액세스 JWT의 서명·발급자·대상·만료·클레임만 검증하고 Redis 세션은 확인하지 않습니다. 만료·폐기 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다([ADR 0008](adr/0008-backend-multi-project-shared-jwt.md)).
 - Redis/DB 저장소 장애 시 갱신·로그아웃·SSO 세션 생성은 503/ERR-AUTH-04입니다. 로그아웃 저장 실패를 성공으로 반환하지 않습니다. Bearer 인증은 저장소 검사가 불가능하면 거절합니다.
-- AUTH-01은 SAML 설정이 비활성일 때 503/ERR-AUTH-04를 반환합니다. 등록되지 않은 출처·CSRF 검사 실패는 403/ERR-COMMON-03, 무효·만료·재사용 리프레시와 무효 JWT는 401/ERR-AUTH-03입니다.
+- AUTH-01은 OIDC 설정이 비활성일 때 503/ERR-AUTH-04를 반환합니다. 등록되지 않은 출처·CSRF 검사 실패는 403/ERR-COMMON-03, 무효·만료·재사용 리프레시와 무효 JWT는 401/ERR-AUTH-03입니다.
 - 사용자·역할 관리 API와 동적 CORS 등록은 이 변경에 포함하지 않습니다. 상세 설정은 [auth/README.md](../../../auth/README.md)를 참고합니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | SAML SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·세션 생성 | POST | `/api/v1/auth/sso/acs` | SAML 응답 검증 | 필수 | | IdP 응답을 검증하고 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
+| AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | OIDC SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/ent` (환경 설정으로 기존 콜백 경로 선택 가능) | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰을 검증해 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
@@ -663,10 +665,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-COMMON-05 | 500 | 알 수 없는 오류가 발생했습니다. | 서버 내부 오류입니다. 응답의 traceId로 서버 로그를 찾습니다. |
 | ERR-COMMON-06 | 501 | 해당 기능은 아직 구현되지 않았습니다. | 명세만 확정되고 구현되지 않은 API를 호출했습니다. |
 | ERR-COMMON-07 | 502 | 외부 시스템 연동에 실패했습니다. | GitLab·Jenkins·ECR·Argo CD·IdP 등 외부 시스템 호출이 실패했습니다. 배포 정의 저장소 커밋 실패도 포함합니다. |
-| ERR-AUTH-01 | 401 | SSO 인증 응답이 유효하지 않습니다. | SAML 응답의 서명·만료 시간·Audience 검증에 실패했습니다. |
+| ERR-AUTH-01 | 401 | SSO 인증 응답이 유효하지 않습니다. | OIDC 요청 연결·nonce·ID 토큰의 서명·발급자·만료·대상 또는 필수 클레임 검증에 실패했습니다. |
 | ERR-AUTH-02 | 401 | 토큰이 만료되었습니다. | 플랫폼 토큰 또는 리프레시 토큰이 만료되었습니다. |
 | ERR-AUTH-03 | 401 | 유효하지 않은 토큰입니다. | 폐기되었거나 위조된 토큰입니다. |
-| ERR-AUTH-04 | 503 | SSO 연동 설정이 준비되지 않았습니다. | SAML 연동이 비활성 상태입니다. |
+| ERR-AUTH-04 | 503 | SSO 연동 설정이 준비되지 않았습니다. | OIDC 연동이 비활성 상태입니다. |
 | ERR-AUTH-05 | 404 | 연결을 찾을 수 없습니다. | connectionId에 해당하는 내 AI 도구 연결이 없습니다(CONN-02). |
 | ERR-AUTH-06 | 404 | 등록되지 않은 도구입니다. | clientId에 해당하는 클라이언트 등록이 없습니다(CONN-03). |
 | ERR-COMMON-08 | 503 | 사용자 저장소 작업에 실패했습니다. | DB 작업·트랜잭션 시작 실패 또는 제한 시간 초과입니다. 역할 변경은 잠금 대기 5초·트랜잭션 10초 제한을 적용하며 DB 역할 변경은 롤백합니다. Redis 세션 폐기가 이미 반영된 경우에는 실패 응답이어도 재로그인이 필요할 수 있습니다. |
@@ -762,7 +764,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | 머리말 로그아웃 | POST | `/_gscode/auth/logout` | 앱 호스트 전용. Origin이 그 앱 주소일 때만(아니면 403). 앱 쿠키가 가리키는 로그인 세션을 폐기하고 앱 쿠키를 지움, 204. MCP 제외(브라우저 머리말 전용) |
 | 외부 인증 | 원래 요청과 같음 | `/internal/v1/app-access/check{원래 경로}` | Envoy 내부 전용. 실제 Host·브라우저 쿠키·Redis 앱/회원 캐시로 판정하며 미스 시 DB 조회. X-Forwarded-Host는 신뢰하지 않음 |
 
-- SAML 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
+- OIDC 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
 - 플랫폼 프론트는 브라우저 액세스 발급 API를 사용합니다. 기존 Refresh API의 회전·재사용 탐지는 이전 클라이언트를 위해 유지합니다. SSO가 기존 로그인 세션을 재사용할 때는 Refresh 쿠키를 다시 발급하거나 덮어쓰지 않습니다.
 - 로그아웃은 중앙 브라우저 세션과 Refresh 세션을 폐기하고 두 중앙 쿠키를 지웁니다. 앱 쿠키가 남아 있어도 연결된 세션이 폐기되어 이후 요청은 거절됩니다.
 - 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다.

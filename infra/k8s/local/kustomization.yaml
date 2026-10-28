@@ -6,6 +6,7 @@ kind: Kustomization
 resources:
   - ../platform
   - auth-backend.yaml
+  - envoyproxy.yaml
 
 configMapGenerator:
   - name: static-gateway-env
@@ -22,6 +23,17 @@ configMapGenerator:
       - APP_SHELL_ORIGIN=http://host.docker.internal:5176
 
 patches:
+  - target:
+      kind: Gateway
+      name: gscode
+    patch: |-
+      - op: add
+        path: /spec/infrastructure
+        value:
+          parametersRef:
+            group: gateway.envoyproxy.io
+            kind: EnvoyProxy
+            name: gscode
   - target:
       kind: Deployment
       name: static-gateway
