@@ -230,6 +230,18 @@ class OperationIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `정리 2단계 전에 시작한 보관 작업은 단계 없이 실패로 닫고 앱 상태는 그대로 둔다`() {
+            val appId = insertApp(AppStatus.STOPPED)
+            insertEvent(appId, LifecycleEventType.ARCHIVE_STARTED, adminId)
+
+            executor(FakeStop("PRECHECK")).poll()
+
+            assertEquals(Event("ARCHIVE_FAILED", adminId, detail = RETIRED_DETAIL), events(appId).last())
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertNull(lifecycleStateRepository.findRunningOperation(appId))
+        }
+
+        @Test
         fun `절차가 없는 작업은 건드리지 않는다`() {
             val appId = insertApp(AppStatus.STOPPED)
             operationStarter.start(appId, Operation.RESTART, adminId, null)
@@ -479,5 +491,6 @@ class OperationIntegrationTests : OpsIntegrationTest() {
 
     private companion object {
         const val DELETED_DETAIL = "앱이 배포 플랫폼에서 삭제되어 작업을 마치지 않았습니다"
+        const val RETIRED_DETAIL = "정리 2단계에서 없앤 작업이라 마치지 않았습니다. 앱 상태는 그대로입니다"
     }
 }

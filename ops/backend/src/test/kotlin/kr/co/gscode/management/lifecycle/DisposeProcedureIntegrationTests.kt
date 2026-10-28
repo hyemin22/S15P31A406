@@ -122,6 +122,17 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `데이터가 없는 앱은 백업 저장소를 조회하지 않아 S3 장애에도 폐기한다`() {
+            val appId = insertApp(type = "STATIC_WEBSITE")
+            failing += "find backup"
+
+            dispose(appId)
+
+            assertEquals(Event("DISPOSED", null), lastEvent(appId))
+            assertEquals(AppStatus.DISPOSED, status(appId))
+        }
+
+        @Test
         fun `배포가 없는 앱은 자원 제거를 건너뛴다`() {
             val appId = insertApp(type = "STATIC_WEBSITE", deployed = false)
 
@@ -307,7 +318,10 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             return keys.getOrPut(operation.startedEventId) { "backup/${operation.appId}/${++created}.dump" }
         }
 
-        override fun findBackup(operation: RunningOperation): String? = keys[operation.startedEventId]
+        override fun findBackup(operation: RunningOperation): String? {
+            check("find backup" !in failing) { "백업 조회 실패" }
+            return keys[operation.startedEventId]
+        }
     }
 
     private fun record(call: String) {

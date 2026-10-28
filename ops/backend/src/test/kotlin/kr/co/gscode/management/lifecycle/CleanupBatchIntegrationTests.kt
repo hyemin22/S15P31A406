@@ -3,6 +3,7 @@ package kr.co.gscode.management.lifecycle
 import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.repository.AppRepository
+import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
 import kr.co.gscode.management.lifecycle.service.AppOperationLock
 import kr.co.gscode.management.lifecycle.service.CleanupBatch
@@ -231,6 +232,28 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             batch.runDaily()
             assertEquals(2, syncCount)
         }
+
+        @Test
+        fun `앱 목록을 읽다 예외가 나면 그날 실행하지 않은 것으로 두고 다음 확인 때 다시 실행한다`() {
+            val appId = notifiedApp(notifiedDaysAgo = 10, respondInDays = -3)
+            var failures = 1
+            val flaky =
+                object : LifecycleStateRepository(jdbcClient) {
+                    override fun findUndisposed(today: LocalDate): List<LifecycleState> {
+                        if (failures-- > 0) error("DB 일시 장애")
+                        return super.findUndisposed(today)
+                    }
+                }
+            val batch = batch(MovableClock(Instant.parse("2026-10-20T03:10:00Z")), flaky)
+
+            batch.runDaily()
+            assertEquals(0, events(appId).count { it.type == "STOP_STARTED" })
+
+            batch.runDaily()
+            batch.runDaily()
+            assertEquals(1, events(appId).count { it.type == "STOP_STARTED" })
+            assertEquals(2, syncCount)
+        }
     }
 
     /** 정리 2단계(ADR 0033): 중지 23일째 폐기 예고, 30일째 폐기. */
@@ -321,19 +344,21 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         )
     }
 
-    private fun batch(clock: Clock = this.clock) =
-        CleanupBatch(
-            { true },
-            AccessSyncService(FakeAccess(), appRepository, notificationSender, transactionTemplate),
-            lifecycleStateRepository,
-            appOperationLock,
-            lifecycleEventRecorder,
-            operationStarter,
-            notificationSender,
-            entityManager,
-            transactionTemplate,
-            clock,
-        )
+    private fun batch(
+        clock: Clock = this.clock,
+        stateRepository: LifecycleStateRepository = lifecycleStateRepository,
+    ) = CleanupBatch(
+        { true },
+        AccessSyncService(FakeAccess(), appRepository, notificationSender, transactionTemplate),
+        stateRepository,
+        appOperationLock,
+        lifecycleEventRecorder,
+        operationStarter,
+        notificationSender,
+        entityManager,
+        transactionTemplate,
+        clock,
+    )
 
     /**
      * 접속 기록 조회 가짜. 접속 갱신은 없고, [access]에 따라 매일 접속이 있거나(정상) 없거나(공백) 실패한다.
