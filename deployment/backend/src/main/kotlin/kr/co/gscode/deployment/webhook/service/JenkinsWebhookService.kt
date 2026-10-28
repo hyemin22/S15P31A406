@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional
  *
  * 공개 심사 중에는 개발 pod가 심사 대상이므로 바꾸지 않습니다. 심사 중에는 개발 배포를 요청할 수 없지만, 심사 요청 전에 시작한 빌드가
  * 심사 도중 끝날 수 있습니다. 그 이미지는 기록하지 않으며, 심사를 취소하고 다시 배포해야 반영됩니다.
+ * 운영 관리가 중지했거나 정리 작업이 진행 중인 앱도 같은 이유로 기록하지 않습니다. 재시작한 뒤 다시 배포해야 반영됩니다.
  */
 @Service
 class JenkinsWebhookService(

@@ -15,6 +15,10 @@ ops:
   allowFakes: true
 ```
 
+## API 문서 끔
+
+세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 바깥에서는 Gateway 경로상 이미 닿지 않지만, 경로 설정이 바뀌어도 문서가 새지 않게 하는 이중 안전장치입니다. 이 차트는 운영에서만 쓰므로 로컬·테스트에서는 그대로 열립니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
+
 ## 모니터링·알림 비밀값
 
 운영 관리와 인증 서버가 쓰는 서비스 토큰, Prometheus·Loki 접속 값, Teams·Outlook 웹훅은 Parameter Store `<global.ssmPrefix>/service-tokens/...`·`<global.ssmPrefix>/ops/...`에서 읽습니다(S15P31A406-271). `secrets.auth.*`·`secrets.ops.*`로 키마다 켭니다. 운영 SSM에 모두 등록해(2026-10-27) 차트 기본값은 모두 true입니다. 다른 환경에서 값을 등록하지 않았으면 그 키를 false로 넘깁니다. 경로 목록과 등록 방법은 [운영 인프라 매뉴얼 10-5](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
@@ -53,4 +57,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷을 검사합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
