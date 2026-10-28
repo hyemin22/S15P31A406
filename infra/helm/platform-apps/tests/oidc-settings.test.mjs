@@ -26,7 +26,7 @@ const ssm = (registration) => ['ISSUER_URI', 'CLIENT_ID', 'CLIENT_SECRET'].map((
   '/gscode/company-verification/auth/oidc/' + registration + '/' + key.toLowerCase().replaceAll('_', '-'),
 ])
 
-test('기본값은 개발용 Entra만 켜고 회사 값 없이 릴리스할 수 있다', () => {
+test('기본값은 개발용·회사 Entra를 모두 켠다', () => {
   const yaml = render()
   const auth = resource(yaml, 'Deployment', 'auth')
   assert.match(auth, /name: SPRING_PROFILES_ACTIVE, value: "prod"/)
@@ -34,22 +34,22 @@ test('기본값은 개발용 Entra만 켜고 회사 값 없이 릴리스할 수 
   assert.match(auth, /name: AUTH_OIDC_DEV_ENABLED, value: "true"/)
   assert.match(auth, /secretRef: \{name: auth-env\}/)
   assert.doesNotMatch(auth, /name: AUTH_OIDC_\w*CLIENT_SECRET/)
-  assert.deepEqual(oidcSecrets(yaml), ssm('dev'))
+  assert.deepEqual(oidcSecrets(yaml), [...ssm('dev'), ...ssm('corp')])
   for (const name of ['deployment-backend', 'ops-backend', 'deployment-frontend', 'ops-frontend']) {
     assert.doesNotMatch(resource(yaml, 'Deployment', name), /secretRef: \{name: auth-env\}|AUTH_OIDC_/)
   }
   assert.doesNotMatch(yaml, /AUTH_SAML_|saml-metadata-location|saml-entity-id|auth\/oidc-issuer-uri|AUTH_OIDC_REDIRECT_URI|AUTH_OIDC_SUBJECT_CLAIM/)
 })
 
-test('회사 값을 켜면 등록 정보별 SSM 경로를 함께 읽고, 개발용을 끄면 개발용 경로를 빼고 서버에도 끈다고 알린다', () => {
-  assert.deepEqual(oidcSecrets(render('--set', 'global.oidc.corp.enabled=true')), [...ssm('dev'), ...ssm('corp')])
+test('회사를 끄면 회사 SSM 경로를 빼고, 개발용을 끄면 개발용 경로를 빼고 서버에도 끈다고 알린다', () => {
+  assert.deepEqual(oidcSecrets(render('--set', 'global.oidc.corp.enabled=false')), ssm('dev'))
   const corpOnly = render('--set', 'global.oidc.corp.enabled=true', '--set', 'global.oidc.dev.enabled=false')
   assert.deepEqual(oidcSecrets(corpOnly), ssm('corp'))
   assert.match(resource(corpOnly, 'Deployment', 'auth'), /name: AUTH_OIDC_DEV_ENABLED, value: "false"/)
 })
 
 test('두 등록 정보를 모두 끄면 렌더링을 거절한다', () => {
-  assert.throws(() => render('--set', 'global.oidc.dev.enabled=false'), /하나는 켜야 합니다/)
+  assert.throws(() => render('--set', 'global.oidc.dev.enabled=false', '--set', 'global.oidc.corp.enabled=false'), /하나는 켜야 합니다/)
 })
 
 test('등록 정보별 사번 클레임 매핑을 배포 설정에 반영한다', () => {
