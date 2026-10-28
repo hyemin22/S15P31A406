@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import ListPagination from '@/components/common/ListPagination.vue'
 import KpiItem from '@/components/common/KpiItem.vue'
 import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -424,27 +425,11 @@ useIntervalFn(() => {
       </TableBody>
     </Table>
 
-    <div
-      v-if="pageCount > 1 || listQuery.page > 1"
-      class="flex items-center justify-end gap-2 border-t px-6 py-3 text-caption"
-    >
-      <Button
-        variant="secondary"
-        size="sm"
-        :disabled="listQuery.page <= 1"
-        @click="goToPage(listQuery.page - 1)"
-      >
-        이전
-      </Button>
-      <span class="tabular-nums">{{ listQuery.page }} / {{ pageCount }}</span>
-      <Button
-        variant="secondary"
-        size="sm"
-        :disabled="listQuery.page >= pageCount"
-        @click="goToPage(listQuery.page + 1)"
-      >
-        다음
-      </Button>
-    </div>
+    <ListPagination
+      class="justify-end border-t px-6 py-3 text-caption"
+      :page="listQuery.page"
+      :page-count="pageCount"
+      @change="goToPage"
+    />
   </SectionCard>
 </template>
