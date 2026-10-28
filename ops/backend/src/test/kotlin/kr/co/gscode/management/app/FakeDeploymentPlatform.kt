@@ -6,8 +6,10 @@ import java.net.URLDecoder
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * 통합 테스트용 가짜 배포 플랫폼 내부 API(`/internal/v1/projects/deploy-info`)입니다. 처음 쓸 때 로컬 HTTP 서버를 띄우고, 모든 통합 테스트가 같은 서버를 씁니다.
- * [respond]로 돌려줄 응답(상태 코드, 본문)을 정하고, [requests]로 받은 요청을 확인합니다. 기본 응답은 아무 앱도 모르는 빈 목록입니다.
+ * 통합 테스트용 가짜 배포 플랫폼 내부 API(배포 정보 `/internal/v1/projects/deploy-info`, 담당 변경 `/internal/v1/projects/{id}/owner`)입니다.
+ * 처음 쓸 때 로컬 HTTP 서버를 띄우고, 모든 통합 테스트가 같은 서버를 씁니다.
+ * [respond]·[respondOwner]로 돌려줄 응답(상태 코드, 본문)을 정하고, [requests]·[ownerChanges]로 받은 요청을 확인합니다.
+ * 기본 응답은 배포 정보가 아무 앱도 모르는 빈 목록, 담당 변경이 204입니다.
  */
 object FakeDeploymentPlatform {
     /** 운영 관리에 넣는 내부 호출 토큰입니다. */
@@ -17,6 +19,11 @@ object FakeDeploymentPlatform {
 
     @Volatile
     var respond: (Request) -> Pair<Int, String> = { 200 to deployInfo() }
+
+    val ownerChanges = CopyOnWriteArrayList<OwnerChange>()
+
+    @Volatile
+    var respondOwner: (OwnerChange) -> Int = { 204 }
 
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress("localhost", 0), 0).apply {
@@ -34,6 +41,25 @@ object FakeDeploymentPlatform {
                 exchange.sendResponseHeaders(status, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }
             }
+            createContext("/internal/v1/projects/") { exchange ->
+                val projectId =
+                    Regex("^/internal/v1/projects/(\\d+)/owner$")
+                        .matchEntire(exchange.requestURI.path)
+                        ?.groupValues
+                        ?.get(1)
+                        ?.toLong()
+                val change =
+                    OwnerChange(
+                        exchange.requestMethod,
+                        projectId,
+                        exchange.requestBody.use { String(it.readAllBytes()) },
+                        exchange.requestHeaders.getFirst("Authorization"),
+                    )
+                ownerChanges += change
+                val status = if (projectId == null) 404 else respondOwner(change)
+                exchange.sendResponseHeaders(status, -1)
+                exchange.close()
+            }
             start()
         }
     }
@@ -43,6 +69,8 @@ object FakeDeploymentPlatform {
     fun reset() {
         requests.clear()
         respond = { 200 to deployInfo() }
+        ownerChanges.clear()
+        respondOwner = { 204 }
     }
 
     /** 앱들의 배포 정보 응답입니다. 항목은 [project]로 만듭니다. */
@@ -67,6 +95,21 @@ object FakeDeploymentPlatform {
      */
     data class Request(
         val projectIds: String?,
+        val authorization: String?,
+    )
+
+    /**
+     * 받은 담당 변경 요청입니다.
+     *
+     * @property method HTTP 메서드
+     * @property projectId 경로의 앱 ID. 경로가 다르면 null
+     * @property body 요청 본문(JSON)
+     * @property authorization `Authorization` 헤더
+     */
+    data class OwnerChange(
+        val method: String,
+        val projectId: Long?,
+        val body: String,
         val authorization: String?,
     )
 }

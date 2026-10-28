@@ -237,6 +237,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - `points`는 점 간격마다의 5xx 건수(오래된 순)이고 `total5xx`는 그 합입니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 Prometheus의 요청 지표에서 세고(`/actuator` 요청 제외, 질의는 기능 명세 9.1.7), 5xx가 없던 구간은 0입니다. 그 외 타입은 `total5xx: null`, `points: []`.
 - `recentErrors`는 Loki의 FE·BE 오류 로그 최신 50건(최신순), `source`는 `FE`·`BE`. 로그 수집기 라벨 `app_id`·`level`·`source`로 고르고, 환경은 그 환경에 배포된 이미지의 digest(`image_digest`)로 거릅니다. 새로 배포하면 이전 이미지의 로그는 빠집니다. 정적 앱은 오류 로그가 없습니다(기능 명세 9.1.7).
+- `message`는 앱이 logstash 형식 JSON 한 줄(가드레일 G-11)로 남긴 로그면 그 `message` 값이고, 예외가 있으면 `stack_trace` 첫 줄을 ` — `로 이어 붙입니다(예: `주문 조회 실패 — java.lang.IllegalStateException: 재고 서비스 응답 없음`). JSON이 아니거나 `message`가 없는 줄은 원문 그대로입니다(S15P31A406-300).
 - 건수(Prometheus)와 로그(Loki) 중 한쪽만 실패하면 200에 `warnings: [{ "source": "COUNTS" | "LOGS", "message" }]`, 실패한 쪽은 빈 값(건수는 `total5xx: null`·`points: []`, 로그는 `[]`). 조회한 쪽이 모두 실패하면 502 `ERR-COMMON-07`이고, 정적 앱은 로그만 조회하므로 로그가 실패하면 502입니다.
 - Prometheus·Loki 주소를 설정하지 않으면(로컬) 부르지 않고 빈 값(5xx 0건, 로그 없음)으로 답합니다.
 - 오류: 배포가 없는 환경·허용값 밖 400 `ERR-COMMON-01`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
@@ -521,17 +522,17 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 
 | 필요한 기능 | 팀 명세 | 쓰는 곳 | 제안 |
 | --- | --- | --- | --- |
-| 담당 현업자 변경 | PROJ-06 있음 | OPS-12 | 그대로 사용. 운영 관리는 PROJ-06을 부르는 동안 앱 행 잠금을 잡지 않으므로, PROJ-06은 다른 쓰기처럼 앱 행을 잠그고 바꾸면 됨(기능 명세 9.1.8) |
+| 담당 현업자 변경 | PROJ-06 있음(사용자용) | OPS-12 | **구현됨(S15P31A406-237)**: 내부 경로 `PATCH /internal/v1/projects/{projectId}/owner` `{ ownerId }`(서비스 토큰, 204). 배포 플랫폼이 앱 행을 잠그고 새 담당자를 GitLab 저장소에 초대한 뒤 바꿈(멱등). 이전 담당자 권한 회수는 후속. 운영 관리는 PROJ-06을 부르는 동안 자기 앱 행 잠금을 잡지 않음(기능 명세 9.1.8) |
 | 회원 검색 | USER-02 있음 | OPS-12 화면 | 쓰지 않음. USER-02는 인증 서버에 있어 운영 관리 화면에서 부르지 못해, 운영 관리 OPS-13(퇴사자 제외)으로 대신함(10/23) |
-| 배포 정보(마지막 배포 시각·리소스 상한) | **없음**(DEP-11은 사용자용 배포 이력이고 상한이 없음) | OPS-10 `lastDeployedAt`, OPS-03 `limits`, OPS-01 사용률(S15P31A406-207) | `GET /internal/v1/projects/deploy-info?projectIds=1,2,3`(여러 앱을 한 번에, 최대 100개) → `{ data: [ { projectId, environments: [ { env, lastDeployedAt } ], limits: { cpuMillicores, memoryMiB } \| null } ] }`. 없는 앱은 목록에서 빠지고, 배포 시각을 모르면 `null`, `limits`는 `gscode.yaml`의 `resources.limit`(pod 하나 기준). 운영 관리는 실패하면 그 값만 `null`(S15P31A406-206·237) |
-| 심사 취소 | **없음**(DEP-05는 요청자 전용 회수, 반려 APR-05는 없앰) | 중지 2단계 | 시스템·관리자가 부르는 내부 경로 `POST /internal/projects/{projectId}/publish-requests/cancel` `{ reason, actorId }`. 승인 대기 요청을 DEP-05와 같은 `CANCELED`로 끝내고 `closed_at`을 남김. 심사 판정이 아니라 `reviewer_id`는 비움. `reason`·`actorId`(시스템이면 `null`)는 배포 플랫폼이 기록과 요청자 안내에 씀. 승인 대기 요청이 없으면 아무것도 하지 않고 성공(멱등)(S15P31A406-289) |
-| 서빙 전환 | **없음** | 중지 4단계, 재시작·복구의 서빙 재개 | `PUT /internal/projects/{projectId}/serving` `{ env, mode: "NORMAL" \| "STOPPED_NOTICE" }`. `STOPPED_NOTICE`는 주소가 중지 안내 화면(COM-04)을 보여 줌. 인증 서버가 맡으면 필요 없음(기능 명세 미결 18) |
-| 실행 정지·재개 | **없음** | 중지 6단계, 재시작 | `PUT /internal/projects/{projectId}/execution` `{ env, running }`. 정지는 replicas 0, 재개는 배포 설정의 replicas(ops는 이전 값을 기억하지 않음) |
-| 런타임 상태 조회 | **없음** | 정합화 | `GET /internal/projects/{projectId}/runtime` → 환경별 `serving`·`replicas` |
-| 자원 제거 | **없음** | 보관 | `DELETE /internal/projects/{projectId}/resources?env=` (컨테이너 실행 자원 또는 S3 정적 파일. 데이터 볼륨·설정은 남김) |
-| 재배포 | **없음** | 복구 | `POST /internal/projects/{projectId}/redeploy` `{ env }` (보존된 이미지·아티팩트·설정으로) |
-| 앱 백업 실행 | **없음** | `FE_BE_DB` 중지 5단계 | `POST /internal/projects/{projectId}/backups` `{ env }` → `{ backupKey }` (미결 13) |
-| 데이터 볼륨·설정 삭제 | **없음** | 폐기 | `DELETE /internal/projects/{projectId}/data-volume`, `DELETE /internal/projects/{projectId}/config` |
+| 배포 정보(마지막 배포 시각·리소스 상한) | **구현됨(S15P31A406-237)** | OPS-10 `lastDeployedAt`, OPS-03 `limits`, OPS-01 사용률(S15P31A406-207) | `GET /internal/v1/projects/deploy-info?projectIds=1,2,3`(여러 앱을 한 번에, 최대 100개) → `{ data: [ { projectId, environments: [ { env, lastDeployedAt } ], limits: { cpuMillicores, memoryMiB } \| null } ] }`. 없는 앱은 목록에서 빠짐. `PROD`는 마지막 공개 승인 시각, `DEV`는 배포 플랫폼이 시각을 기록하지 않아 `null`. `limits`는 앱마다 저장하지 않아 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)에 앱 차트 기본값(500m·512Mi, 배포 플랫폼 설정 `gscode.app-resources`)을 주고 나머지는 `null`. 운영 관리는 실패하면 그 값만 `null`(S15P31A406-206) |
+| 심사 취소 | **구현됨(S15P31A406-237)**(DEP-05는 요청자 전용 회수, 반려 APR-05는 없앰) | 중지 2단계 | `POST /internal/v1/projects/{projectId}/publish-requests/cancel` `{ reason, actorId }`(204). 승인 대기 요청을 DEP-05와 같은 `CANCELED`로 끝내고 `closed_at`을 남김. 심사 판정이 아니라 `reviewer_id`는 비움. `reason`·`actorId`(시스템이면 `null`)는 배포 플랫폼 로그에 남김. 승인 대기 요청이 없으면 아무것도 하지 않고 성공(멱등)(S15P31A406-289) |
+| 서빙 전환 | **만들지 않음**(10/28 결정) | 중지 4단계, 재시작·복구의 서빙 재개 | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱을 막음(기능 명세 미결 18, 협의 #15). 배포 플랫폼 라우팅 차트에는 중지 안내 모드가 없음 |
+| 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중지 6단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6) |
+| 런타임 상태 조회 | **만들지 않음**(10/28) | 정합화 | 서빙 전환을 인증 서버가 맡으므로 서빙 정합화가 필요 없음. 운영 관리 정합화(`ServingReconciler`)는 실제 클라이언트로 바꿀 때 정리 |
+| 자원 제거 | **구현됨(S15P31A406-237)** | 보관 | `DELETE /internal/v1/projects/{projectId}/resources`(204). 프로젝트 삭제와 같은 `AppResourceService`로 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 한 번에 지움. 데이터·이미지·저장소는 남김. 멱등 |
+| 재배포 | **없음**(다음 단계) | 복구 | `POST /internal/v1/projects/{projectId}/redeploy` `{ env }`. 보관 때 앱 디렉터리를 지워 release 이름이 없고, 정적 앱은 S3 파일도 지워 산출물을 다시 풀어야 해서 따로 정함 |
+| 앱 백업 실행 | **없음**(필요 없음, 10/28 확인) | `FE_BE_DB` 중지 5단계 | 지금 앱 차트에 데이터 볼륨이 없어 pod 안 DB는 재시작하면 사라짐. 볼륨을 두기로 하면 그때 정함(미결 13) |
+| 데이터 볼륨·설정 삭제 | **없음**(지울 것 없음, 10/28 확인) | 폐기 | 지금 앱 차트에 데이터 볼륨과 앱 설정·비밀정보가 없음. 생기면 그때 정함 |
 | 배포 거부 규칙 | 없음(심사 중 개발 배포 거부 `ERR-DEP-08`만 있음) | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01(개발 배포)·DEP-02(공개 심사 요청)·APR-03(공개 승인)을 409 `ERR-SVC-01`로 거부. 승인은 `app.status`를 `OPERATING`으로 바꾸므로 앱 행 잠금 안에서 확인 |
 
 ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위 런타임 제어 API의 `env` 파라미터는 "그 앱의 모든 pod"를 다루는 앱 단위로 바꿉니다(기능 명세 미결 17).
@@ -561,7 +562,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | 12 | 부서 정보 | SSO 클레임의 부서를 `member`에 저장 | 목록의 부서 필터와 `owner.department`의 출처가 없음 | 팀 ERD `member`(기능 명세 미결 6) |
 | 13 | 운영 화면 OPS-03 | "재알림" 버튼은 두지 않음. 알림은 배치가 한 번 보내고, 다시 보내려면 연장·재시작으로 주기를 새로 시작 | 알림 주기를 `lifecycle_event` 하나로 판정 | 팀 화면 설계 OPS-03 |
 | 14 | ADR 0011 승격 뒤 개발 주소 | 다음 개발 배포 전까지 비워 둠(`develop_image_name` = `NULL`) | 같은 pod를 개발·공개 두 환경으로 검사·집계하지 않아 헬스·지표·알림이 단순해짐 | ADR 0011 미결(기능 명세 미결 17) |
-| 15 | 중지 안내 화면(COM-04) | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱(`lifecycle_event`의 `STOP_STARTED` 뒤 결과 없음)에 COM-04를 보여 줌. 배포 플랫폼 서빙 전환 API는 두지 않음 | ADR 0011에서 인증 서버가 이미 `app.status`로 공개 주소를 여닫음. 내부 API 하나와 서빙 상태 정합화가 줄어듦 | ADR 0011, 인증 서버(기능 명세 미결 18) |
+| 15 | 중지 안내 화면(COM-04) | **결정(10/28)**: 인증 서버가 맡음. 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱(`lifecycle_event`의 `STOP_STARTED` 뒤 결과 없음)에 COM-04를 보여 줌. 배포 플랫폼 서빙 전환 API는 두지 않음 | ADR 0011에서 인증 서버가 이미 `app.status`로 공개 주소를 여닫음. 내부 API 하나와 서빙 상태 정합화가 줄어듦 | ADR 0011, 인증 서버(기능 명세 미결 18) |
 
 ### 팀 API 명세 반영 대응표
 

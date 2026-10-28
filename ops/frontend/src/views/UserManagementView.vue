@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 
 const ROLE_LABEL: Record<UserRole, string> = {
@@ -343,7 +344,7 @@ async function save() {
 
     <p v-if="listError" class="px-6 pb-4 text-danger" role="alert">{{ listError }}</p>
 
-    <Table>
+    <Table :aria-busy="loading">
       <TableHeader>
         <TableRow>
           <TableHead>사용자</TableHead>
@@ -354,7 +355,7 @@ async function save() {
           <TableHead class="text-right">관리</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody :class="cn(loading && 'opacity-50')">
+      <TableBody :class="cn(loading && users.length > 0 && 'opacity-50')">
         <TableRow v-for="user in users" :key="user.userId">
           <TableCell>
             <div class="flex items-center gap-2 font-bold">
@@ -389,7 +390,16 @@ async function save() {
             </Button>
           </TableCell>
         </TableRow>
-        <TableEmpty v-if="available && !loading && !listError && users.length === 0" :colspan="6">
+        <!-- 「사용자를 불러오는 중입니다」를 위에서 이미 알리므로 스켈레톤은 모양만 보여 줍니다. -->
+        <SkeletonTableRows
+          v-if="loading && !listError && users.length === 0"
+          :columns="6"
+          label=""
+        />
+        <TableEmpty
+          v-else-if="available && !loading && !listError && users.length === 0"
+          :colspan="6"
+        >
           {{
             filtered
               ? '검색 결과가 없습니다. 검색어나 역할 필터를 바꿔 보세요.'

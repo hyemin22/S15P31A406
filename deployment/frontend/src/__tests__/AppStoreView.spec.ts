@@ -204,4 +204,32 @@ describe('AppStoreView', () => {
 
     expect(wrapper.text()).toContain('아직 공개된 앱이 없습니다.')
   })
+
+  it('처음에는 카드 스켈레톤을, 조건을 바꿔 다시 읽는 동안에는 지난 카드를 흐리게 남긴다', async () => {
+    const pending: ((response: Response) => void)[] = []
+    const fetchMock = vi.fn<typeof fetch>(
+      () => new Promise<Response>((resolve) => pending.push(resolve)),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    expect(wrapper.get('[data-loading] [role="status"]').text()).toBe('앱 목록을 불러오는 중')
+    expect(wrapper.find('[data-loading]').attributes('aria-busy')).toBe('true')
+    expect(wrapper.findAll('article')).toHaveLength(0)
+
+    pending.shift()!(pageResponse([APP]))
+    await flushPromises()
+    expect(wrapper.find('[data-loading]').exists()).toBe(false)
+    expect(wrapper.findAll('article')).toHaveLength(1)
+
+    const latest = wrapper.findAll('[aria-label="정렬"] button').find((b) => b.text() === '최신순')
+    await latest!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-loading]').exists()).toBe(false)
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.get('[aria-busy="true"]').classes()).toContain('opacity-60')
+
+    pending.shift()!(pageResponse([APP]))
+    await flushPromises()
+    expect(wrapper.find('[aria-busy="true"]').exists()).toBe(false)
+  })
 })

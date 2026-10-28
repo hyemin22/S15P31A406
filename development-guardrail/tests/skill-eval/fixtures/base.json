@@ -426,6 +426,11 @@
         "status": "CANCELED"
       }
     },
+    "capture_thumbnail": {
+      "data": {
+        "requestId": "demo-thumbnail-1"
+      }
+    },
     "list_release_commits": {
       "data": {
         "projectId": 31,

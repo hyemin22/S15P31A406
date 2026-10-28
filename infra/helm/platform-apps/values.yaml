@@ -87,8 +87,8 @@ secrets:
   deployment:
     teamsWebhookUrl: true       # TEAMS_WEBHOOK_URL ← ops/teams-webhook-url
     outlookWebhookUrl: true     # OUTLOOK_WEBHOOK_URL ← ops/outlook-webhook-url
-    # Argo CD 반영 결과 웹훅(HOOK-04) 토큰(S15P31A406-290). SSM에 등록한 뒤 켭니다. 끄면 확인용 배포를 빌드 성공으로 끝냅니다(반영 중 단계 없음).
-    argocdWebhookToken: false   # ARGOCD_WEBHOOK_TOKEN ← deployment/argocd-webhook-token
+    # Argo CD 반영 결과 웹훅(HOOK-04) 토큰(S15P31A406-290, 2026-10-28 SSM 등록). 끄면 확인용 배포를 빌드 성공으로 끝냅니다(반영 중 단계 없음).
+    argocdWebhookToken: true    # ARGOCD_WEBHOOK_TOKEN ← deployment/argocd-webhook-token
     thumbnailCaptureKey: true   # THUMBNAIL_CAPTURE_KEY ← service-tokens/thumbnail-capture-key (인증 서버와 같은 값)
   # 운영 관리 ops-env에 넣습니다. 하나라도 켜면 ops-env를 만들고 ops-backend가 envFrom으로 읽습니다.
   ops:

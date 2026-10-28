@@ -29,7 +29,11 @@ data class ErrorCountPointResponse(
     val count: Long,
 )
 
-/** 오류 로그 한 줄입니다. */
+/**
+ * 오류 로그 한 줄입니다.
+ *
+ * @property message logstash 형식 JSON 줄이면 `message`(예외가 있으면 " — 예외 첫 줄"을 붙임), 그 밖의 줄은 원문
+ */
 data class ErrorLogResponse(
     val at: OffsetDateTime,
     val source: ErrorLogSource,

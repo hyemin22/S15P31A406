@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+# Grafana 데이터 소스(S15P31A406-308). Compose 네트워크 안 주소로 읽으므로 프록시의 기본 인증을 거치지 않습니다.
+# 화면에서 바꾸지 못하게 하고, 바꾸려면 이 파일을 고쳐 Ansible을 다시 실행합니다.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: gscode-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: {{ monitoring_prometheus_scrape_interval }}
+  - name: Loki
+    uid: gscode-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000

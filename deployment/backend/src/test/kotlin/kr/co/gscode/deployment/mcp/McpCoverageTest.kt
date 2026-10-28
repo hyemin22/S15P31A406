@@ -77,6 +77,15 @@ class McpCoverageTest(
         )
     }
 
+    @Test
+    fun `썸네일은 파일 없이 부르는 자동 촬영만 도구로 열고 상태를 바꾸는 도구로 표시한다`() {
+        val thumbnailTools = registry.tools.filter { it.path.contains("/thumbnail") }
+
+        assertEquals(listOf("capture_thumbnail"), thumbnailTools.map { it.name })
+        assertEquals("POST", thumbnailTools.single().httpMethod.name())
+        assertTrue(thumbnailTools.single().annotation.destructive)
+    }
+
     /** API 명세 표에서 `ID → MCP Tool` 칸을 읽습니다. 표마다 머리글에서 MCP Tool 칸의 위치를 찾습니다. */
     private fun apiSpecMcpTools(): Map<String, String> {
         val lines = Files.readAllLines(Path.of("../../docs/wiki/02-architecture/api-spec.md"))

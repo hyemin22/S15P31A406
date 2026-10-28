@@ -7,6 +7,8 @@ import NotificationView from '@/views/NotificationView.vue'
 import ForbiddenView from '@/views/ForbiddenView.vue'
 import RuleManagementView from '@/views/RuleManagementView.vue'
 import UserManagementView from '@/views/UserManagementView.vue'
+import AppManagementView from '@/views/AppManagementView.vue'
+import DataSourceView from '@/views/DataSourceView.vue'
 import { checkAccess, FORBIDDEN_ROUTE } from '@/auth/guard'
 import { getSession } from '@/auth/session'
 import { trackPageTitle } from './title'
@@ -48,12 +50,26 @@ const router = createRouter({
           component: NotificationView,
           meta: { title: '알림' },
         },
+        // ADM-05 앱 관리(배포 포털에서 옮김, S15P31A406-306). PROJ-11은 Gateway가 배포 플랫폼 백엔드로 보냅니다.
+        {
+          path: 'apps',
+          name: 'app-management',
+          component: AppManagementView,
+          meta: { title: '앱 관리' },
+        },
         // USER-02·03 사용자 · 역할(배포 포털에서 옮김, S15P31A406-267). API는 인증 서버에 있습니다.
         {
           path: 'users',
           name: 'user-management',
           component: UserManagementView,
           meta: { title: '사용자 · 역할' },
+        },
+        // ADM-04 데이터 소스(배포 포털에서 옮김, S15P31A406-306). DS-01~04는 Gateway가 배포 플랫폼 백엔드로 보냅니다.
+        {
+          path: 'data-sources',
+          name: 'data-sources',
+          component: DataSourceView,
+          meta: { title: '데이터 소스' },
         },
         // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
         {
