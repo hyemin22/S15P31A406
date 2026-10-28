@@ -10,6 +10,7 @@ import { loadProfile } from '@/auth/account'
 import type * as notificationApi from '@/api/notification'
 import {
   getNotifications,
+  markAllNotificationsRead,
   markNotificationRead,
   sendTestNotification,
   type NotificationPage,
@@ -335,6 +336,23 @@ describe('NotificationView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('관리자만 테스트 알림을 보낼 수 있습니다.')
+  })
+
+  it('모두 읽음이 실패하면 목록을 다시 불러와도 오류를 남긴다', async () => {
+    vi.mocked(markAllNotificationsRead).mockRejectedValueOnce(
+      new ApiError(502, 'ERR-COMMON-07', '외부 연동에 실패했습니다.', 'trace-2'),
+    )
+    const { wrapper } = await mountView()
+    vi.mocked(getNotifications).mockClear()
+
+    await findButton(wrapper, '모두 읽음')?.trigger('click')
+    await flushPromises()
+
+    // 실패해도 목록은 다시 불러오고(읽은 것이 있을 수 있음), 그 뒤에도 오류를 남깁니다.
+    expect(getNotifications).toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').text()).toBe(
+      '잠시 후 다시 시도해 주세요. (문의 코드: trace-2)',
+    )
   })
 
   it('목록을 불러오지 못하면 문의 코드와 함께 안내한다', async () => {

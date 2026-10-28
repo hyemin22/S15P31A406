@@ -17,6 +17,8 @@ const NON_OPERATION_TYPES: LifecycleEventType[] = [
  * 앱의 처리 이력(OPS-11)을 불러오고, 작업이 진행 중이면 끝날 때까지 5초마다 다시 불러옵니다.
  * 진행 여부는 가장 최근의 작업 기록이 `*_STARTED`인지로 판단합니다. 담당 변경처럼 작업 도중에 남을 수 있는 기록은 빼고 봅니다.
  * 처리 이력 화면(비활성 서비스)에는 상세(OPS-10)가 없어 같은 방식을 함께 씁니다.
+ *
+ * 작업이 끝났는지는 [onFinished]로 받습니다. 다른 앱으로 바꿀 때 이력을 비우면서 진행 중이 아니게 되는 것은 끝난 것으로 보지 않습니다.
  */
 export function useLifecycleEvents(projectId: Readonly<Ref<number | null>>) {
   const events = ref<LifecycleEvent[]>([])
@@ -31,6 +33,9 @@ export function useLifecycleEvents(projectId: Readonly<Ref<number | null>>) {
   let disposed = false
   // 앱을 바꾸는 사이 늦게 온 이전 앱의 응답이 화면을 덮지 않게 마지막 요청만 반영합니다.
   let requestSeq = 0
+  /** 지금 이력이 어느 앱의 것인지. 앱을 바꾸면 비웁니다. */
+  let loadedFor: number | null = null
+  const finishedHandlers: Array<() => void> = []
 
   async function reload(): Promise<void> {
     clearTimeout(timer)
@@ -44,8 +49,11 @@ export function useLifecycleEvents(projectId: Readonly<Ref<number | null>>) {
     try {
       const page = await getLifecycleEvents({ projectId: id, page: 1, size: HISTORY_SIZE })
       if (seq !== requestSeq) return
+      const wasInProgress = loadedFor === id && inProgress.value
       events.value = page.items
+      loadedFor = id
       error.value = null
+      if (wasInProgress && !inProgress.value) finishedHandlers.forEach((handler) => handler())
     } catch (e) {
       if (seq !== requestSeq) return
       error.value = errorMessage(e, '앱을 찾을 수 없습니다.')
@@ -63,6 +71,7 @@ export function useLifecycleEvents(projectId: Readonly<Ref<number | null>>) {
     projectId,
     () => {
       events.value = []
+      loadedFor = null
       error.value = null
       return reload()
     },
@@ -74,5 +83,10 @@ export function useLifecycleEvents(projectId: Readonly<Ref<number | null>>) {
     clearTimeout(timer)
   })
 
-  return { events, error, loading, inProgress, latestOperationEvent, reload }
+  /** 같은 앱에서 진행 중이던 작업이 끝나(결과 기록이 생겨) 이력을 다시 받았을 때 부를 함수를 등록합니다. */
+  function onFinished(handler: () => void) {
+    finishedHandlers.push(handler)
+  }
+
+  return { events, error, loading, inProgress, latestOperationEvent, reload, onFinished }
 }
