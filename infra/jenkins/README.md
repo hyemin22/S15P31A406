@@ -248,10 +248,22 @@ docker compose up -d --build    # http://localhost:8090
 확인용 배포가 끝난 앱의 첫 화면을 찍어 앱 스토어 썸네일로 올립니다. 결정과 보안 분석은 [ADR 0029](../../docs/wiki/02-architecture/adr/0029-thumbnail-capture-token-playwright.md)에 있습니다.
 
 - **누가 실행하나**: 앱 Job이 아니라 배포 플랫폼입니다. 담당 현업자·관리자가 앱 상세에서 「자동으로 찍기」(PROJ-15)를 누르면 기다리지 않고 바로 실행하고, 그 밖에는 HOOK-01을 받은 뒤 Argo CD 반영(DEP-06과 같은 판정)을 확인하면 `POST /job/gscode-thumbnail/buildWithParameters`로 `PROJECT_ID`, `REQUEST_ID`, `TARGET_URL`(확인용 주소), `CAPTURE_TOKEN`(비밀번호 파라미터, 그 앱의 확인용 호스트에서 10분)을 넘깁니다. `gscode-platform` 계정의 기존 Job/Build 권한으로 충분합니다.
-- **무엇을 하나**(`ci/thumbnail.sh`): 입력을 검사하고(확인용 주소 형식만), 촬영 이미지(`gscode-thumbnail:<Dockerfile 해시>`)가 없으면 만든 뒤, 권한 없는 일회용 컨테이너로 1280×800 JPEG를 받아 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/thumbnails`(HOOK-03)에 웹훅 토큰으로 올립니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다(앱 상세 「자동으로 찍기」(PROJ-15)로 실행한 촬영은 바꿈).
+- **무엇을 하나**(`ci/thumbnail.sh`): 입력을 검사하고(확인용 주소 형식만), 촬영 이미지(`gscode-thumbnail:<Dockerfile 해시>`)가 없으면 만든 뒤, 권한 없는 일회용 컨테이너로 1280×800 이미지(WebP, 바꾸지 못하면 JPEG)를 받아 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/thumbnails`(HOOK-03)에 웹훅 토큰으로 올립니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다(앱 상세 「자동으로 찍기」(PROJ-15)로 실행한 촬영은 바꿈).
+- **형식**(S15P31A406-361): WebP(품질 0.8)입니다. Playwright는 WebP로 찍지 못하므로 `capture.mjs`가 PNG로 찍어 같은 Chromium의 빈 페이지(`about:blank`, 새 컨텍스트) canvas로 바꿉니다. 바꾸지 못하면 로그(`WebP로 바꾸지 못해 JPEG로 찍습니다`)를 남기고 JPEG(품질 80)로 다시 찍습니다. `thumbnail.sh`는 매직 바이트로 형식을 정해 `image/webp`(`thumbnail.webp`)·`image/jpeg`(`thumbnail.jpg`)로 올리고, 둘 다 아니면 실패합니다. 정적 대시보드 화면 하나로 비교하면 JPEG 69,096바이트 → WebP 32,300바이트(약 53% 감소)였습니다. 이미 찍은 JPEG 썸네일은 그대로 둡니다.
 - **실패하면**: 촬영 Job만 UNSTABLE입니다. 앱 Job·배포 결과·DEP-06에는 영향이 없습니다.
-- **디스크**: Playwright 이미지가 약 2GB입니다. Dockerfile·`capture.mjs`가 바뀌면 새 태그로 다시 만들고, 이전 이미지는 `docker image prune`으로 지웁니다.
+- **디스크**: Playwright 이미지가 약 2GB입니다. Dockerfile·`capture.mjs`가 바뀌면 다음 촬영 때 새 태그로 다시 만듭니다. 이전 태그는 이름이 남아 `docker image prune`으로는 지워지지 않으므로 `docker image ls gscode-thumbnail`로 보고 `docker image rm gscode-thumbnail:<이전 태그>`로 지웁니다.
 - **운영 반영**: 새 Job·스크립트는 Jenkins 이미지에 들어가므로 Ansible `jenkins.yml`을 다시 실행해 이미지를 만들고 컨테이너를 새로 띄웁니다(`ci`·`jobs`·`pipelines`가 바뀌면 다시 빌드). 새 비밀값은 Jenkins에 없습니다. Jenkins 호스트에서 확인용 주소(`*.dev.<기본 도메인>`, ALB)로 HTTPS가 나가야 합니다. 처음 올린 뒤 Job이 보이지 않으면 [새 Job을 처음 추가한 뒤 404가 나면](#새-job을-처음-추가한-뒤-404가-나면)을 따릅니다.
+- **스크립트만 바꿀 때**(예: WebP 전환, S15P31A406-361): 새 Job이 아니므로 아래 404 문제는 생기지 않고 재시작은 Ansible이 하는 한 번이면 됩니다. 진행 중인 빌드가 없을 때 진행합니다.
+  1. 라즈베리파이의 `~/gscode-infra`를 평소처럼 병합된 커밋의 `git archive`로 맞춥니다(바꾸기 전 tgz 백업).
+  2. 라즈베리파이에서 플레이북을 실행합니다. `ci` 파일이 바뀌었으므로 Jenkins 이미지를 다시 만들고 컨테이너를 다시 띄웁니다.
+
+  ```sh
+  cd ~/gscode-infra/infra/ansible
+  ansible-playbook jenkins.yml --check --diff --ask-vault-pass     # ci 파일만 바뀌는지 확인
+  ansible-playbook jenkins.yml --ask-vault-pass                    # 팀원 확인 뒤
+  ```
+
+  다음 촬영의 빌드 로그에 `촬영 이미지를 만듭니다`(새 태그)와 `배포 플랫폼에 올립니다(image/webp, …바이트)`가 남으면 반영된 것입니다.
 
 ## 운영 주의사항 (SSAFY EC2)
 
