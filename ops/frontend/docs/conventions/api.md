@@ -17,7 +17,7 @@ export function getServiceHealth(projectId: number): Promise<ServiceHealth> { ..
 
 - **경로는 `/api/v1`로 시작하는 상대 경로**로 씁니다. 호스트를 코드에 적지 않습니다. 로컬에서는 Vite 개발 서버가 프록시합니다([`environment.md`](environment.md)).
 - **예외: 인증 서버의 사용자 API(USER-01~03)**는 `api/user.ts`가 `VITE_AUTH_BASE_URL`의 주소로 부릅니다(S15P31A406-267). 운영 관리 백엔드에 없는 API이고, 로그인 토큰(`auth/session.ts`)도 같은 주소에서 받기 때문입니다. 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)가 운영 관리 출처를 허용하므로 프록시·게이트웨이 경로를 따로 두지 않습니다. `VITE_AUTH_BASE_URL`이 없는 로컬 `npm run dev`에서는 사용자 화면이 안내만 보여 줍니다.
-- **배포 플랫폼 API(PROJ-11, DS-01~04)**는 앱 관리 · 데이터 소스 화면(S15P31A406-306)이 부르며, 다른 API처럼 상대 경로로 씁니다. 운영은 Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`, `/api/v1/admin/data-sources`, `/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내고, 로컬은 개발 서버가 같은 경로를 `OPS_DEPLOYMENT_API_TARGET`으로 넘깁니다. 같은 출처라 CORS가 없고 토큰도 같은 플랫폼 JWT입니다. 배포 플랫폼 API를 더 부르려면 세 곳(Gateway 규칙, `vite.config.ts`, `infra/helm/platform-apps/tests/admin-routes.test.mjs`)에 경로를 함께 더하고, 운영 관리 백엔드에 같은 경로가 없는지 확인합니다. 오류 응답 형식(`{ error: { code, message } }`)은 두 백엔드가 같습니다.
+- **배포 플랫폼 API(PROJ-11, DS-01~04, TMPL-04·05)**는 앱 관리 · 데이터 소스 화면(S15P31A406-306)과 템플릿 관리 화면(S15P31A406-358)이 부르며, 다른 API처럼 상대 경로로 씁니다. 운영은 Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`, `/api/v1/admin/data-sources`, `/api/v1/data-sources`, `/api/v1/admin/templates`만 배포 플랫폼 백엔드로 보내고, 로컬은 개발 서버가 같은 경로를 `OPS_DEPLOYMENT_API_TARGET`으로 넘깁니다. 같은 출처라 CORS가 없고 토큰도 같은 플랫폼 JWT입니다. 배포 플랫폼 API를 더 부르려면 세 곳(Gateway 규칙, `vite.config.ts`, `infra/helm/platform-apps/tests/admin-routes.test.mjs`)에 경로를 함께 더하고, 운영 관리 백엔드에 같은 경로가 없는지 확인합니다. 오류 응답 형식(`{ error: { code, message } }`)은 두 백엔드가 같습니다.
 
 ---
 
