@@ -24,7 +24,7 @@
 | [0008](0008-backend-multi-project-shared-jwt.md) | 백엔드를 루트 멀티 프로젝트로 묶고 플랫폼 JWT 검증 규칙을 공통 모듈로 공유한다 | ✅ 채택 |
 | [0009](0009-ssafy-ec2-ansible-docker-compose.md) | SSAFY EC2를 Ansible로 구성하고 Jenkins를 Docker Compose로 띄운다 | ✅ 채택 |
 | [0010](0010-jenkins-build-record-dispatch-job.md) | 개발 배포 기록은 Jenkins 빌드 기록으로 두고, 앱별 Job은 입구 Job이 만든다 | 💬 제안 (앱별 최근 상태 요약 보완: 0031) |
-| [0011](0011-promote-dev-pod-on-approval.md) | 공개 배포는 심사한 개발 pod를 운영 pod로 승격한다 | 💬 제안 |
+| [0011](0011-promote-dev-pod-on-approval.md) | 공개 배포는 심사한 개발 pod를 운영 pod로 승격한다 | 💬 제안 (일부 수정됨 → 0035) |
 | [0012](0012-redis-member-session-revocation.md) | 회원별 세션 폐기 상태를 Redis에서 관리한다 | 💬 제안 |
 | [0013](0013-ci-disposable-build-containers.md) | 표준 파이프라인은 사용자 코드를 단계마다 일회용 컨테이너에서 실행한다 | 💬 제안 |
 | [0014](0014-gitops-deploy-repo-argocd.md) | 배포 정의 저장소에 플랫폼이 커밋하고, Argo CD가 반영한다 | 💬 제안 |
@@ -48,4 +48,5 @@
 | [0032](0032-eks-metrics-prometheus-agent-remote-write.md) | 운영 EKS의 노드·pod 지표는 클러스터 안의 Prometheus Agent가 모아 SSAFY EC2의 Prometheus로 remote_write한다 | 💬 제안 |
 | [0033](0033-two-stage-inactive-cleanup.md) | 비활성 서비스 정리는 중지·폐기 2단계로 하고, 백업은 폐기 직전에 한 번 한다 | ✅ 채택 |
 | [0034](0034-app-env-parameter-store-external-secrets.md) | 앱 환경 변수·비밀정보는 Parameter Store에 두고, 실행할 때 External Secrets로 Secret을 만들어 넣는다 | 💬 제안 |
+| [0035](0035-app-database-rds-iam-versioned-clone.md) | 앱 전용 DB는 공용 RDS에 앱·버전마다 따로 두고, pod는 RDS IAM 인증으로 접속하며, 공개 승인 때 공개 DB를 복제해 마이그레이션한다 | 💬 제안 |
 | [0036](0036-app-logs-via-ops-internal-api.md) | 앱 제작자용 로그 조회는 배포 플랫폼이 운영 관리 내부 API로 묻고, 비밀값을 가리고 같은 오류를 묶어 MCP로도 연다 | 💬 제안 |

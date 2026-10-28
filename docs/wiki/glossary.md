@@ -14,6 +14,7 @@
 | 공개 배포 | 공개 요청 후 승인을 통과해야 하는 운영 배포. 주소는 `{프로젝트명}.gscode.co.kr`. 다시 배포하지 않고, 심사한 개발 pod를 승인 시점에 운영 pod로 승격합니다([ADR 0011](02-architecture/adr/0011-promote-dev-pod-on-approval.md)). |
 | 공개 요청 / 배포 승인 | 개발 배포에서 확인한 버전을 운영에 올려 달라는 요청과, 승인자가 이를 판정하는 단계. "공개 심사"라고도 합니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에는 개발 배포를 할 수 없습니다. |
 | 승격 | 승인된 개발 pod로 공개 주소의 라우팅을 바꿔 운영 pod로 쓰는 것. 이전 운영 pod는 삭제합니다. |
+| 앱 전용 DB (공개 DB / 테스트 DB) | (제안) 현업자 앱이 데이터를 저장하는 공용 RDS 안의 앱별 DB. 공개 주소의 pod가 쓰는 공개 DB와, 확인용 배포마다 공개 DB를 복제해 만드는 테스트 DB가 있습니다. 공개 승인 때 공개 DB를 새로 복제해 마이그레이션한 뒤 전환합니다([ADR 0035](02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)). |
 | 배포 정의 저장소 | 앱마다 지금 떠 있는 release와 개발·공개 주소가 가리킬 release를 적어 두는 GitLab 저장소(`gscode-deploy-manifests`). 배포 플랫폼만 커밋하고 Argo CD가 클러스터에 반영합니다 ([ADR 0014](02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). |
 | Nginx 정적 게이트웨이 | 모든 정적 앱이 함께 쓰는 Nginx. Envoy Gateway가 인증을 마친 요청을 받아 비공개 S3의 정적 파일을 제공합니다 ([ADR 0015](02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md)). |
 | 보완 요청 / 반려 | 보완 요청은 승인자 판정 결과로, 현업자가 구현 단계부터 다시 진행합니다. 판정은 승인과 보완 요청 두 가지이고, 반려(사유를 기록하고 요청을 끝냄)는 S15P31A406-289에서 없애 지난 기록에만 있습니다. |

@@ -103,6 +103,9 @@ spec:
             {{- end }}
             - name: {{ .dbPasswordEnv }}
               valueFrom: {secretKeyRef: {name: db-app, key: password}}
+            {{- if eq .name "ops-backend" }}
+            {{- include "platform-apps.opsBackupEnv" $ | nindent 12 }}
+            {{- end }}
             {{- if and $.Values.opsDeploymentInternal.enabled (has .name (list "ops-backend" "deployment-backend")) }}
             - name: OPS_DEPLOYMENT_INTERNAL_TOKEN
               valueFrom:
