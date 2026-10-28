@@ -3,14 +3,13 @@ package kr.co.gscode.management.service.client
 import kr.co.gscode.management.app.client.DeploymentInfoProperties
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
+import kr.co.gscode.management.global.http.timeoutRequestFactory
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
-import java.net.http.HttpClient
 import java.time.Duration
 
 /**
@@ -31,9 +30,7 @@ class HttpDeploymentProjectClient(
             .builder()
             .baseUrl(properties.url)
             .requestFactory(
-                JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build()).apply {
-                    setReadTimeout(READ_TIMEOUT)
-                },
+                timeoutRequestFactory(CONNECT_TIMEOUT, READ_TIMEOUT),
             ).defaultHeaders { it.setBearerAuth(properties.internalToken) }
             .build()
 

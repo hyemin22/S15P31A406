@@ -2,15 +2,14 @@ package kr.co.gscode.management.metrics.client
 
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
+import kr.co.gscode.management.global.http.timeoutRequestFactory
 import org.slf4j.LoggerFactory
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.util.UriBuilder
 import tools.jackson.databind.JsonNode
 import java.net.URI
-import java.net.http.HttpClient
 import java.time.Duration
 import java.time.Instant
 
@@ -30,9 +29,7 @@ class PrometheusClient(
                 .builder()
                 .baseUrl(url)
                 .requestFactory(
-                    JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build()).apply {
-                        setReadTimeout(READ_TIMEOUT)
-                    },
+                    timeoutRequestFactory(CONNECT_TIMEOUT, READ_TIMEOUT),
                 ).defaultHeaders { if (properties.username.isNotBlank()) it.setBasicAuth(properties.username, properties.password) }
                 .build()
         }

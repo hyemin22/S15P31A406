@@ -1,11 +1,10 @@
 package kr.co.gscode.management.health.service
 
+import kr.co.gscode.management.global.http.timeoutRequestFactory
 import org.slf4j.LoggerFactory
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.net.URI
-import java.net.http.HttpClient
 import java.time.Duration
 
 /**
@@ -24,9 +23,7 @@ class ActuatorHealthProbe(
         RestClient
             .builder()
             .requestFactory(
-                JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(TIMEOUT).build()).apply {
-                    setReadTimeout(TIMEOUT)
-                },
+                timeoutRequestFactory(TIMEOUT, TIMEOUT),
             ).build()
 
     /**
