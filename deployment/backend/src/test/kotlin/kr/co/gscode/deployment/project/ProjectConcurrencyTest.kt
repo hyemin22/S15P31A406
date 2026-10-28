@@ -32,9 +32,9 @@ class ProjectConcurrencyTest(
 
     @BeforeEach
     fun setUp() {
-        templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('concurrency', 'test/concurrency') RETURNING template_id")
+        templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'test/frontend') RETURNING template_id")
         gitLab.reset()
-        gitLab.addProject("test/concurrency")
+        gitLab.addProject("test/frontend")
     }
 
     @AfterEach
@@ -104,7 +104,7 @@ class ProjectConcurrencyTest(
     private fun body(
         name: String,
         domain: String,
-    ) = """{"name": "$name", "domain": "$domain", "type": "FE_ONLY", "category": "ETC", "templateId": $templateId}"""
+    ) = """{"name": "$name", "domain": "$domain", "type": "STATIC_WEBSITE", "category": "ETC", "templateId": $templateId}"""
 
     private fun insertMember(name: String): Long =
         queryForId(
