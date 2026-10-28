@@ -34,8 +34,10 @@ import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
+import AppEnvSection from '@/components/project/AppEnvSection.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
+import AppLogsSection from '@/components/project/AppLogsSection.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
 import ProjectThumbnailCard from '@/components/project/ProjectThumbnailCard.vue'
@@ -71,12 +73,12 @@ const isAdmin = info.value?.roles.includes('ADMIN') === true
 /** 이름·설명 수정(PROJ-05)과 삭제(PROJ-09)는 담당 현업자와 관리자가 합니다. */
 const canEdit = computed(() => isOwner.value || isAdmin)
 /**
- * 위치 표시의 첫 항목. 제작자는 왼쪽 메뉴처럼 대시보드에서, 나머지(관리자 포함)는 앱 스토어에서 들어온 것으로 봅니다.
+ * 위치 표시의 첫 항목. 제작자는 왼쪽 메뉴처럼 앱 만들기에서, 나머지(관리자 포함)는 앱 스토어에서 들어온 것으로 봅니다.
  * 관리자의 앱 관리는 운영 관리로 옮겼습니다(S15P31A406-306).
  */
 const breadcrumbs = computed(() => [
   isOwner.value
-    ? { label: '대시보드', to: { name: 'dashboard' } }
+    ? { label: '앱 만들기', to: { name: 'dashboard' } }
     : { label: '앱 스토어', to: { name: 'app-store' } },
 ])
 const editOpen = ref(false)
@@ -201,8 +203,8 @@ useStatusPolling(() => {
 }, refresh)
 
 /**
- * 삭제하면 이 주소는 더 이상 없으므로 대시보드로 돌아갑니다. 남의 앱을 지운 관리자는 운영 관리의 앱 관리로 돌아갑니다
- * (S15P31A406-306). 운영 관리 주소(VITE_OPS_URL)가 없으면 대시보드입니다.
+ * 삭제하면 이 주소는 더 이상 없으므로 앱 만들기로 돌아갑니다. 남의 앱을 지운 관리자는 운영 관리의 앱 관리로 돌아갑니다
+ * (S15P31A406-306). 운영 관리 주소(VITE_OPS_URL)가 없으면 앱 만들기입니다.
  */
 async function onDeleted() {
   if (isAdmin && !isOwner.value && !moveToOps('/apps')) return
@@ -295,6 +297,8 @@ onMounted(load)
           :can-edit="canEdit"
           @changed="project = { ...project, thumbnailUrl: $event }"
         />
+        <!-- 환경 변수(S15P31A406-115)는 담당 현업자가 고치고, 관리자는 목록만 봅니다. -->
+        <AppEnvSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
       </div>
 
       <div class="flex flex-col gap-4">
@@ -376,6 +380,9 @@ onMounted(load)
             </DisabledReasonButton>
           </div>
         </SectionCard>
+
+        <!-- 서버 로그(S15P31A406-337)는 담당 현업자와 관리자가 봅니다. -->
+        <AppLogsSection v-if="isOwner || isAdmin" :project="project" />
 
         <SectionCard v-if="canEdit" title="이관 · 삭제">
           <p class="text-muted-foreground">

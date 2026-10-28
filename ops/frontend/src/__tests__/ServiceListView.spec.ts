@@ -254,6 +254,22 @@ describe('ServiceListView', () => {
     expect(getServiceList).toHaveBeenCalledTimes(2)
   })
 
+  it('주기적 갱신이 한 번 실패해도 지난 목록을 그대로 두고 오류만 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const { wrapper } = await mountView()
+    vi.mocked(getServiceList).mockRejectedValueOnce(
+      new ApiError(502, 'ERR-COMMON-07', '외부 연동에 실패했습니다.', 'trace-1'),
+    )
+
+    vi.advanceTimersByTime(30_000)
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').text()).toBe(
+      '잠시 후 다시 시도해 주세요. (문의 코드: trace-1)',
+    )
+    expect(wrapper.text()).toContain('데이터 API')
+  })
+
   it('처음 받는 동안 요약 띠와 표에 스켈레톤을 두고, 받으면 내용으로 바꾼다', async () => {
     let resolveSummary!: (summary: OverviewSummary) => void
     let resolveList!: (page: Awaited<ReturnType<typeof getServiceList>>) => void

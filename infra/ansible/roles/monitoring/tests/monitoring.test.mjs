@@ -82,6 +82,26 @@ test('EKS 지표 질의는 cluster="gscode-eks"로 고르고, 앱 지표는 수�
   }
 })
 
+test('EKS 인프라는 개요 아래에 노드 그룹별 pod 수와 앱 pod 수를 보여 준다', () => {
+  const eks = dashboards.find((d) => d.json.uid === 'gscode-eks-infra')
+  const panel = (title) => panelsOf(eks).find((p) => p.title === title)
+  // 노드 그룹은 수집기가 kube_node_labels에 붙인 nodegroup 라벨(platform·service)로 나눕니다(metrics-collector/externalsecret.yaml).
+  for (const title of ['노드 그룹별 실행 중 pod', '노드 그룹별 pod 상한 사용률', '노드 그룹별 pod 수 추이']) {
+    const p = panel(title)
+    assert.ok(p, title)
+    assert.ok(p.gridPos.y < panel('노드').gridPos.y, title + ': 노드 칸보다 위에 둡니다')
+    assert.match(p.targets[0].expr, /^sum by \(nodegroup\) \(\(kube_pod_status_phase\{[^}]*\} == 1\) \* on \(namespace, pod\) group_left \(node\) kube_pod_info\{[^}]*\} \* on \(node\) group_left \(nodegroup\) kube_node_labels\{cluster="gscode-eks"\}\)/, title)
+    assert.equal(p.targets[0].legendFormat, '{{nodegroup}}', title)
+  }
+  assert.match(panel('노드 그룹별 pod 상한 사용률').targets[0].expr, /kube_node_status_allocatable\{cluster="gscode-eks",resource="pods"\}/)
+  assert.match(panel('노드 그룹별 pod 수 추이').targets[0].expr, /namespace=~"\$namespace"[^}]*\}.*node=~"\$node"/)
+  assert.equal(panel('노드 그룹별 노드 수').targets[0].expr, 'count by (nodegroup) (kube_node_labels{cluster="gscode-eks"})')
+  // 사용자 앱은 app-<프로젝트 ID> 네임스페이스입니다.
+  assert.match(panel('실행 중 앱 pod').targets[0].expr, /namespace=~"app-\.\*",phase="Running"/)
+  assert.deepEqual(panel('앱별 pod 수').targets.map((t) => t.expr.match(/^sum by \(namespace, app_id\) \((kube_pod_status_\w+)\{[^}]*namespace=~"app-\.\*",namespace=~"\$namespace"/)?.[1]),
+    ['kube_pod_status_phase', 'kube_pod_status_ready'])
+})
+
 test('로그 대시보드는 플랫폼 앱(namespace·app)과 사용자 앱(app_id·source)을 같은 선택자로 보고, 모두 선택은 라벨이 없는 스트림도 맞춘다', () => {
   const logs = dashboards.find((d) => d.json.uid === 'gscode-logs').json
   const variables = Object.fromEntries(logs.templating.list.map((v) => [v.name, v]))

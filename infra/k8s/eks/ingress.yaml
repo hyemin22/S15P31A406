@@ -11,6 +11,8 @@ metadata:
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
     alb.ingress.kubernetes.io/ssl-redirect: '443'
+    # ALB 원본 요청 URL 로그는 쿼리 마스킹을 지원하지 않습니다. 감사 로그는 URL을 제외한 Envoy JSON 로그를 사용합니다.
+    alb.ingress.kubernetes.io/load-balancer-attributes: access_logs.s3.enabled=false
     alb.ingress.kubernetes.io/certificate-arn: ''
     # Envoy는 등록되지 않은 호스트에 404를 주므로, 헬스체크는 Envoy의 준비 확인 포트로 합니다.
     alb.ingress.kubernetes.io/healthcheck-port: '19003'

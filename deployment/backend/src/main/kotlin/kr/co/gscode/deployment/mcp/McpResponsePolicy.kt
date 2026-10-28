@@ -73,7 +73,11 @@ class McpResponsePolicy(
             when (node) {
                 is ObjectNode ->
                     node.properties().forEach { (name, child) ->
-                        if (child is ArrayNode && name in setOf("data", "rules", "projects", "failures", "items", "fields")) arrays += child
+                        if (child is ArrayNode &&
+                            name in setOf("data", "rules", "projects", "failures", "items", "fields", "entries")
+                        ) {
+                            arrays += child
+                        }
                         if (child.isString && child.asString().length > 256) strings += node to name else visit(child)
                     }
                 is ArrayNode -> {

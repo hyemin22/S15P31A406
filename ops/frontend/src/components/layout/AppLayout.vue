@@ -8,6 +8,7 @@ import {
   BellIcon,
   DatabaseIcon,
   LayoutGridIcon,
+  LayoutTemplateIcon,
   LogOut,
   ScrollTextIcon,
   UserRound,
@@ -46,6 +47,12 @@ const NAV_ITEMS: NavItem[] = [
     to: '/data-sources',
     icon: DatabaseIcon,
     routeNames: ['data-sources'],
+  },
+  {
+    label: '템플릿 관리',
+    to: '/templates',
+    icon: LayoutTemplateIcon,
+    routeNames: ['templates'],
   },
   { label: '사용자 · 역할', to: '/users', icon: UsersRoundIcon, routeNames: ['user-management'] },
   {

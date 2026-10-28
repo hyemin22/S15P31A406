@@ -176,6 +176,12 @@ async function open(path = '/apps/5/view?environment=preview') {
   return { wrapper, router }
 }
 
+/** iframe load 뒤 한 차례 미룬 스피너 걷기까지 기다립니다. */
+async function settle() {
+  await new Promise((done) => setTimeout(done))
+  await flushPromises()
+}
+
 describe('포털 안의 앱 보기', () => {
   it('iframe 연결이 끝나지 않으면 무한 대기 대신 재시도와 직접 열기를 안내한다', async () => {
     vi.useFakeTimers()
@@ -192,7 +198,8 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.get('header a').text()).toContain('GSCode')
     const nav = wrapper.get('nav[aria-label="주 메뉴"]')
     const text = nav.text()
-    expect(text).toContain('대시보드')
+    expect(text.indexOf('앱 스토어')).toBeLessThan(text.indexOf('앱 만들기'))
+    expect(text.indexOf('앱 만들기')).toBeLessThan(text.indexOf('AI 도구 연결'))
     expect(text.indexOf('AI 도구 연결')).toBeLessThan(text.indexOf('즐겨찾기'))
     expect(text.indexOf('즐겨찾기')).toBeLessThan(text.indexOf('최근 방문'))
     const favorites = nav.get('section[aria-labelledby="nav-favorites-title"]')
@@ -342,7 +349,7 @@ describe('포털 안의 앱 보기', () => {
     await flushPromises()
     expect(wrapper.get('[role=alert]').text()).toContain('권한')
     expect(wrapper.find('iframe').exists()).toBe(false)
-    expect(wrapper.get('nav').text()).toContain('대시보드')
+    expect(wrapper.get('nav').text()).toContain('앱 만들기')
   })
 
   it('열 수 없게 된 앱은 최근 방문에서 빼고, 일시적인 오류는 기록을 지우지 않는다', async () => {
@@ -429,8 +436,93 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.find('[data-testid="app-loading"]').exists()).toBe(true)
 
     await iframe.trigger('load')
+    // 인증 서버의 로그인 필요 알림이 먼저 처리되도록 한 차례 미룬 뒤 걷습니다.
+    expect(wrapper.find('[data-testid="app-loading"]').exists()).toBe(true)
+    await settle()
     expect(wrapper.find('[data-testid="app-loading"]').exists()).toBe(false)
     expect(wrapper.get('iframe').element).toBe(iframe.element)
+  })
+})
+
+describe('앱 보기의 첫 방문 로그인(S15P31A406-362)', () => {
+  const AUTH = 'https://auth.gscode.co.kr'
+  let assign: ReturnType<typeof vi.fn<(url: string) => void>>
+  beforeEach(() => {
+    vi.stubEnv('VITE_AUTH_BASE_URL', AUTH)
+    assign = vi.fn<(url: string) => void>()
+    vi.stubGlobal('location', { ...window.location, assign })
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  const send = (wrapper: VueWrapper, origin: string, data: Record<string, unknown>) =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin,
+        source: (wrapper.get('iframe').element as HTMLIFrameElement).contentWindow,
+        data: { type: 'gscode:app-status', ...data },
+      }),
+    )
+  const loading = (wrapper: VueWrapper) => wrapper.find('[data-testid="app-loading"]').exists()
+
+  it('포털 세션으로 iframe 안에서 로그인하면 앱 첫 화면이 열릴 때까지 스피너로 가리고 창은 그대로 둔다', async () => {
+    const { wrapper } = await open()
+    // 앱 start → 인증 서버 → 앱 callback은 iframe 안의 302라 load는 앱 첫 화면에서 한 번만 옵니다.
+    expect(loading(wrapper)).toBe(true)
+    await wrapper.get('iframe').trigger('load')
+    await settle()
+    expect(loading(wrapper)).toBe(false)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('중앙 로그인이 필요하다는 인증 서버의 알림만 창 전체를 앱 주소로 옮기고, 떠나는 동안 스피너를 유지한다', async () => {
+    const { wrapper } = await open()
+    // 앱 출처나 다른 출처가 보낸 「로그인 필요」는 창을 옮기지 않습니다.
+    send(wrapper, 'https://other.gscode.co.kr', { status: 401, reason: 'login-required' })
+    await flushPromises()
+    expect(assign).not.toHaveBeenCalled()
+    // 로그인 필요 화면의 load가 먼저 와도 알림을 처리할 때까지 그 화면을 비추지 않습니다.
+    await wrapper.get('iframe').trigger('load')
+    send(wrapper, AUTH, { status: 401, reason: 'login-required' })
+    await settle()
+    expect(assign).toHaveBeenCalledOnce()
+    const target = new URL(assign.mock.calls[0]![0])
+    expect(target.origin).toBe('https://sales.dev.gscode.co.kr')
+    expect(target.searchParams.get('__gscode_portal')).toBe('/apps/5/view?environment=preview')
+    expect(target.href).not.toContain('never-forward-this-token')
+    expect(loading(wrapper)).toBe(true)
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  })
+
+  it('앱 주소의 401이나 사유 없는 401은 창을 옮기지 않고 다시 시도를 안내한다', async () => {
+    for (const [origin, data] of [
+      ['https://sales.dev.gscode.co.kr', { status: 401, reason: 'login-required' }],
+      [AUTH, { status: 401 }],
+    ] as const) {
+      const { wrapper } = await open()
+      send(wrapper, origin, data)
+      await flushPromises()
+      expect(wrapper.get('[role=alert]').text()).toContain('앱 로그인을 연결하지 못했어요')
+      expect(loading(wrapper)).toBe(false)
+    }
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('인증 서버가 iframe 안에서 알린 접근 거절도 포털 안내로 보여 준다', async () => {
+    const { wrapper } = await open()
+    send(wrapper, AUTH, { status: 403 })
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('권한')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+  })
+
+  it('2분 안에 다시 로그인 필요가 오면 창을 또 옮기지 않고 직접 열기를 안내한다', async () => {
+    sessionStorage.setItem('gscode:app-login:5:preview', String(Date.now() - 60_000))
+    const { wrapper } = await open()
+    send(wrapper, AUTH, { status: 401, reason: 'login-required' })
+    await flushPromises()
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.get('[role=alert]').text()).toContain('앱 로그인을 연결하지 못했어요')
+    expect(wrapper.get('a[target="_blank"]').attributes('href')).toContain('sales.dev.gscode')
   })
 })
 

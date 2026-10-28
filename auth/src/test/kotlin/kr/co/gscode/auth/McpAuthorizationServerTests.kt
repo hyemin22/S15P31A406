@@ -236,7 +236,7 @@ class McpAuthorizationServerTests {
                 .andReturn()
                 .response.redirectedUrl!!
 
-        assertTrue(login.startsWith("https://localhost:5173/login?continue="), login)
+        assertTrue(login.startsWith("https://gscode.localhost:5173/login?continue="), login)
         val continueUrl = URLDecoder.decode(login.substringAfter("continue="), Charsets.UTF_8)
         assertTrue(continueUrl.startsWith("https://localhost:8082/oauth2/authorize?"), continueUrl)
         assertTrue(continueUrl.contains("client_id=$clientId"))
@@ -328,7 +328,7 @@ class McpAuthorizationServerTests {
                 .headers()
                 .firstValue(HttpHeaders.LOCATION)
                 .get()
-                .startsWith("https://localhost:5173/login?continue="),
+                .startsWith("https://gscode.localhost:5173/login?continue="),
         )
 
         val me = send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port/api/v1/users/me")))
@@ -408,7 +408,7 @@ class McpAuthorizationServerTests {
                 .andExpect { status { is3xxRedirection() } }
                 .andReturn()
                 .response.redirectedUrl!!
-        assertTrue(consent.startsWith("https://localhost:5173/oauth/consent?"), consent)
+        assertTrue(consent.startsWith("https://gscode.localhost:5173/oauth/consent?"), consent)
         val params = UriComponentsBuilder.fromUriString(consent).build().queryParams
         assertEquals(clientId, params.getFirst("client_id"))
         assertEquals("mcp", params.getFirst("scope"))

@@ -83,7 +83,7 @@ API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더
 
 실행 환경에 PostgreSQL 16 클라이언트 도구를 설치하고 `OPS_BACKUP_DB_*`, `OPS_BACKUP_S3_BUCKET`을 넣습니다. 도구가 PATH에 없으면 `OPS_BACKUP_PG_DUMP`, `OPS_BACKUP_PG_RESTORE`에 절대 경로를 지정합니다. DB 비밀번호는 명령줄에 넣지 않고 자식 프로세스의 `PGPASSWORD`로만 전달합니다. 환경 변수의 전체 설명은 [`.env.example`](.env.example)에 있습니다.
 
-AWS에서는 `OPS_BACKUP_KMS_KEY_ID`를 넣으면 SSE-KMS, 비우면 SSE-S3를 요청합니다(운영 버킷 기본 암호화와 같음). AWS SDK는 배포 플랫폼과 같은 버전(`2.57.1`)을 사용하고 기본 자격 증명 체인(Pod Identity·환경변수·프로필)으로 인증합니다. 로컬 SeaweedFS 등은 `OPS_BACKUP_S3_ENDPOINT`를 지정해 경로 방식으로 접근하며 KMS 키를 생략할 수 있습니다. 운영 버킷의 수명 주기와 태그 권한은 `infra/terraform/platform/s3.tf`에 있고, 운영 관리 역할에는 백업 삭제 권한을 주지 않습니다. 운영 DB 관리 계정과 `OPS_BACKUP_*` 값 등록은 S15P31A406-228에서 합니다.
+AWS에서는 `OPS_BACKUP_KMS_KEY_ID`를 넣으면 SSE-KMS, 비우면 SSE-S3를 요청합니다(운영 버킷 기본 암호화와 같음). AWS SDK는 배포 플랫폼과 같은 버전(`2.57.1`)을 사용하고 기본 자격 증명 체인(Pod Identity·환경변수·프로필)으로 인증합니다. 로컬 SeaweedFS 등은 `OPS_BACKUP_S3_ENDPOINT`를 지정해 경로 방식으로 접근하며 KMS 키를 생략할 수 있습니다. 운영 버킷의 수명 주기는 `infra/terraform/platform/s3.tf`에 있고, 운영 관리 역할에는 백업 삭제 권한을 주지 않습니다. 운영 EKS에서는 플랫폼 차트가 실제 모드와 `OPS_BACKUP_*` 값(같은 RDS, 앱 전용 계정 `gscode_app`, 운영 관리 버킷)을 넣습니다(S15P31A406-329, [운영 인프라 매뉴얼 10-3](../../docs/wiki/03-conventions/aws-infra-setup.md)).
 
 ### 공용 DB 앱 전용 테이블 삭제
 
@@ -130,6 +130,8 @@ python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
 ```
 
 ## 배포 플랫폼 런타임 제어
+
+배포 플랫폼은 반대로 운영 관리 내부 API `GET /internal/v1/apps/{projectId}/logs`(INT-06)로 앱 로그를 묻습니다(S15P31A406-337, 팀 ADR 0036). 이 경로만 배포 플랫폼 내부 호출 JWT(`DEPLOYMENT_OPS_INTERNAL_TOKEN`)로 열고, Loki 주소가 없으면 503 `ERR-LOG-03`입니다.
 
 중지·재시작·폐기는 배포 플랫폼 내부 API(`/internal/v1/projects/{projectId}/execution`·`resources`·`publish-requests/cancel`)를 `HttpDeploymentRuntimeClient`로 부릅니다(S15P31A406-237). `DEPLOYMENT_BASE_URL`과 `OPS_DEPLOYMENT_INTERNAL_TOKEN`을 모두 설정했을 때만 실제 클라이언트를 쓰고, 아니면(로컬) 아무것도 바꾸지 않는 가짜를 씁니다. 운영 차트는 `http://deployment-backend:8080`을 넣습니다.
 

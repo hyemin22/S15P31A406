@@ -31,6 +31,7 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 local 이외의 프로필에서 `/internal/**`는 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` 서비스 JWT만 받습니다([ADR 0021](../../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)). 사용자·MCP·계측 JWT와 무인증 요청은 401(`ERR-COMMON-02`)입니다. 이 서비스 JWT로 일반 사용자·관리자 API나 MCP를 호출할 수 없습니다.
 
 - `OPS_DEPLOYMENT_INTERNAL_TOKEN`: ops가 Bearer로 보내는 JWT와 같은 값. `gscode.internal-api.token`에 연결되며 비우면 내부 요청을 모두 거절합니다.
+- `OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`: 앱 로그(LOG-01)를 묻는 운영 관리 주소와 배포 플랫폼 → 운영 관리 내부 호출 JWT(`gscode.ops.*`, ADR 0036). 둘 중 하나라도 비우면 앱 로그는 ERR-LOG-03입니다.
 - `AUTH_JWT_PUBLIC_KEY_LOCATION`, `AUTH_JWT_ISSUER`: 기존 인증 서버 공개키와 발급자. RSA 개인키는 공유하지 않습니다.
 - 검증은 `InstrumentationJwt`를 사용해 서명·만료·용도 클레임과 현재 Secret 일치를 함께 검사합니다. 재발급·Secret 교체 후 검증자를 재시작하면 이전 JWT는 만료 전에도 거절합니다.
 - 생성할 Secret 참조는 `gscode` 네임스페이스의 `gscode-ops-deployment-internal-v1` / `token`이며 ops와 배포 플랫폼에 같은 값을 주입합니다. 발급·주입·교체 절차는 [인증 서버 README](../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
@@ -91,6 +92,18 @@ local 프로필의 `X-Member-Id` 임시 인증은 유지합니다. 서비스 토
 | `ARGOCD_BASE_URL` | Argo CD 주소 (로컬 `http://localhost:18085`) |
 | `ARGOCD_TOKEN` | Application을 읽기만 하는 `gscode-platform` 계정 토큰. 로컬은 `infra/k8s/local/bootstrap.sh`가 발급 |
 | `ARGOCD_WEBHOOK_TOKEN` | Argo CD Notifications가 반영 결과 웹훅(HOOK-04)에 담는 토큰. Argo CD의 `argocd-notifications-secret`과 같은 값. 비우면 확인용 배포를 빌드 성공으로 끝냄(반영 중 단계 없음). 로컬은 `bootstrap.sh`가 만듦 |
+
+## 앱 환경 변수 (ENV-01~04)
+
+현업자가 앱에 등록한 환경 변수·비밀정보를 저장하고, 배포 정의의 release에 이름과 버전만 적습니다. 앱 차트가 실행할 때 Secret으로 넣습니다([ADR 0034](../../docs/wiki/02-architecture/adr/0034-app-env-parameter-store-external-secrets.md), [API 명세](../../docs/wiki/02-architecture/api-spec.md#환경-변수비밀정보-구현-계약-env-0104-s15p31a406-115)). 코드는 `appenv` 패키지에 있습니다.
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `APP_ENV_SSM_PREFIX` | 운영: Parameter Store 경로 접두어(`/gscode-apps/prod`, platform-apps 차트가 넣음). Pod Identity로 쓰고, 복호화 권한은 없음 |
+| `APP_ENV_KUBE_CONTEXT` | 로컬 E2E: 값을 Secret `app-env`로 둘 Kubernetes 컨텍스트(`docker-desktop`). kubectl이 있어야 함 |
+| `APP_ENV_KUBECTL` | 로컬 E2E: kubectl 실행 파일(기본 `kubectl`) |
+
+둘 다 비우면 기능이 꺼지고 ENV API는 ERR-ENV-04(503)입니다. 값은 로그에 남기지 않습니다.
 
 ## 공개 배포 요청
 

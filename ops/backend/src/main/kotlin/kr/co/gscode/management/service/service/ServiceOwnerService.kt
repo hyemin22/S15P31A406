@@ -20,6 +20,7 @@ import kr.co.gscode.management.notification.service.NotificationRecipients
 import kr.co.gscode.management.notification.service.NotificationSender
 import kr.co.gscode.management.service.client.DeploymentProjectClient
 import kr.co.gscode.management.service.dto.ChangeOwnerResponse
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -28,7 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate
  *
  * 배포 플랫폼도 앱 행을 잠그고 바꾸므로, 앱 행을 잠근 채 PROJ-06을 부르면 서로를 기다립니다. 그래서 잠금을 두 번 잡습니다.
  * 1. 앱 행 잠금 안에서 상태·진행 중 작업·새 담당자를 확인하고 잠금을 풉니다.
- * 2. 잠금 없이 PROJ-06을 부릅니다. 실패하면 502이고 기록·알림을 남기지 않습니다.
+ * 2. 잠금 없이 PROJ-06을 부릅니다. 실패하면 502이고 기록·알림을 남기지 않습니다. 다만 시간 초과처럼 응답만 받지 못했고 배포 플랫폼이
+ *    이미 담당자를 바꿨으면(공유 DB의 `app.owner_id`가 새 담당자) 성공으로 보고 3으로 넘어갑니다. 그러지 않으면 바뀐 담당자에 기록·알림이 빠지고,
+ *    다시 요청해도 "지금 담당자와 같습니다"로 막힙니다.
  * 3. 다시 앱 행을 잠그고 `OWNER_CHANGED`를 기록한 뒤 이전·새 담당자에게 알립니다.
  *
  * 1과 2 사이에 다른 작업이 시작될 수 있는 짧은 틈은 남습니다. 담당자는 이미 배포 플랫폼에서 바뀌었으므로 3은 상태와 관계없이 기록합니다.
@@ -44,6 +47,8 @@ class ServiceOwnerService(
     private val deploymentProjectClient: DeploymentProjectClient,
     private val transactionTemplate: TransactionTemplate,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * 담당 현업자를 바꾼다.
      *
@@ -60,7 +65,12 @@ class ServiceOwnerService(
     ): ChangeOwnerResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
         val change = checkNotNull(transactionTemplate.execute { check(projectId, ownerId) })
-        deploymentProjectClient.changeOwner(projectId, ownerId)
+        try {
+            deploymentProjectClient.changeOwner(projectId, ownerId)
+        } catch (e: BusinessException) {
+            if (transactionTemplate.execute { currentOwnerId(projectId) } != ownerId) throw e
+            log.warn("배포 플랫폼 응답은 실패했지만 담당자가 이미 바뀌어 기록을 이어서 남깁니다. projectId={}, ownerId={}", projectId, ownerId)
+        }
         val newOwner = checkNotNull(transactionTemplate.execute { record(projectId, admin, change) })
         return ChangeOwnerResponse(
             projectId,
@@ -118,6 +128,13 @@ class ServiceOwnerService(
         )
         return newOwner
     }
+
+    private fun currentOwnerId(projectId: Long): Long? =
+        appRepository
+            .findById(projectId)
+            .orElse(null)
+            ?.owner
+            ?.id
 
     private fun label(member: Member) = "${member.name}(${member.employeeNo})"
 

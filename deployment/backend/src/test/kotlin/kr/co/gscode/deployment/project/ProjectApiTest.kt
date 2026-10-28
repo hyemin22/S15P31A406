@@ -34,6 +34,7 @@ class ProjectApiTest(
 ) {
     private var memberId = 0L
     private var templateId = 0L
+    private var fullstackId = 0L
     private var dataSourceId = 0L
 
     @BeforeEach
@@ -42,6 +43,8 @@ class ProjectApiTest(
         templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'test/frontend') RETURNING template_id")
         gitLab.reset()
         gitLab.addProject("test/frontend")
+        fullstackId = queryForId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'test/fullstack') RETURNING template_id")
+        gitLab.addProject("test/fullstack")
         dataSourceId =
             queryForId(
                 """
@@ -59,7 +62,7 @@ class ProjectApiTest(
                 header { exists("Location") }
                 jsonPath("$.data.name") { value("유류 재고 대시보드") }
                 jsonPath("$.data.domain") { value("oil-stock") }
-                jsonPath("$.data.type") { value("FE_BE") }
+                jsonPath("$.data.type") { value("STATIC_WEBSITE") }
                 jsonPath("$.data.category") { value("DASHBOARD") }
                 jsonPath("$.data.status") { value("DEVELOPING") }
                 jsonPath("$.data.owner.memberId") { value(memberId) }
@@ -240,7 +243,7 @@ class ProjectApiTest(
 
     @Test
     fun `요청 값이 틀리면 400과 문제가 된 필드를 담는다`() {
-        createProject("""{"domain": "Oil_Stock", "type": "FE_BE", "category": "DASHBOARD", "templateId": $templateId}""")
+        createProject("""{"domain": "Oil_Stock", "type": "STATIC_WEBSITE", "category": "DASHBOARD", "templateId": $templateId}""")
             .andExpect {
                 error(400, "ERR-COMMON-01")
                 jsonPath("$.error.fields[?(@.field == 'name')].reason") { value("필수 값입니다.") }
@@ -250,7 +253,57 @@ class ProjectApiTest(
             error(400, "ERR-COMMON-01")
             jsonPath("$.error.fields[0].field") { value("domain") }
         }
-        createProject(body().replace("FE_BE", "UNKNOWN")).andExpect { error(400, "ERR-COMMON-01") }
+        createProject(body(type = "UNKNOWN")).andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `앱 타입은 템플릿이 정하고 생략하면 템플릿 값으로 등록한다`() {
+        createProject(body(name = "정적 앱", domain = "static-app", type = "STATIC_WEBSITE")).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.type") { value("STATIC_WEBSITE") }
+        }
+        createProject(body(name = "웹앱", domain = "web-app", type = "FE_BE", templateId = fullstackId)).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.type") { value("FE_BE") }
+        }
+        createProject(body(name = "정적 앱 2", domain = "static-app-2", type = null)).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.type") { value("STATIC_WEBSITE") }
+        }
+        createProject(body(name = "웹앱 2", domain = "web-app-2", type = null, templateId = fullstackId)).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.type") { value("FE_BE") }
+        }
+    }
+
+    @Test
+    fun `지원하지 않거나 템플릿과 어긋난 앱 타입은 400으로 거절하고 저장소를 만들지 않는다`() {
+        listOf(
+            "FE_ONLY" to templateId,
+            "FE_BE_DB" to fullstackId,
+            "FE_BE" to templateId,
+            "STATIC_WEBSITE" to fullstackId,
+        ).forEach { (type, template) ->
+            createProject(body(type = type, templateId = template)).andExpect {
+                error(400, "ERR-COMMON-01")
+                jsonPath("$.error.fields.length()") { value(1) }
+                jsonPath("$.error.fields[0].field") { value("type") }
+                jsonPath("$.error.fields[0].reason") { isString() }
+            }
+        }
+
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM app", Int::class.java))
+        assertEquals(emptyList(), gitLab.forkRequests)
+    }
+
+    @Test
+    fun `앱 타입이 정해지지 않은 템플릿이면 templateId 필드로 400을 응답한다`() {
+        val otherId = queryForId("INSERT INTO template (name, repo_url) VALUES ('ssr', 'test/ssr') RETURNING template_id")
+
+        createProject(body(type = null, templateId = otherId)).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("templateId") }
+        }
     }
 
     @Test
@@ -362,22 +415,20 @@ class ProjectApiTest(
             param("domain", domain)
         }
 
+    /** [type]이 null이면 `type`을 보내지 않습니다. */
     private fun body(
         name: String = "유류 재고 대시보드",
         domain: String = "oil-stock",
+        type: String? = "STATIC_WEBSITE",
         templateId: Long = this.templateId,
         dataSourceIds: String = "[$dataSourceId]",
-    ) = """
-        {
-          "name": "$name",
-          "domain": "$domain",
-          "type": "FE_BE",
-          "category": "DASHBOARD",
-          "description": "주유소별 유류 재고를 보는 대시보드",
-          "templateId": $templateId,
-          "dataSourceIds": $dataSourceIds
-        }
-        """.trimIndent()
+    ): String {
+        val typeField = type?.let { "\"type\": \"$it\", " } ?: ""
+        return """
+            {"name": "$name", "domain": "$domain", $typeField"category": "DASHBOARD", "description": "주유소별 유류 재고를 보는 대시보드",
+             "templateId": $templateId, "dataSourceIds": $dataSourceIds}
+            """.trimIndent()
+    }
 
     private fun MockMvcResultMatchersDsl.error(
         httpStatus: Int,

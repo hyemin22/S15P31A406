@@ -32,7 +32,7 @@ server:
   emptyDir:
     sizeLimit: 1Gi
 
-  # 시계열 1,500개 안팎(ADR 0032 추정)의 수집·전송 기준입니다. 노드 3대(t4g.medium)의 여유 안에서 작게 둡니다.
+  # 시계열 1,600개 안팎(ADR 0032 추정)의 수집·전송 기준입니다. 노드 3대(t4g.medium)의 여유 안에서 작게 둡니다.
   resources:
     requests:
       cpu: 50m
@@ -108,6 +108,12 @@ kube-state-metrics:
     - kube_pod_container_resource_limits
     - kube_deployment_spec_replicas
     - kube_deployment_status_replicas_available
+    # 노드 그룹별 pod 수(pod가 놓인 노드, 노드의 그룹)를 보려고 둡니다(S15P31A406-359).
+    - kube_pod_info
+    - kube_node_labels
+  # kube_node_labels에는 노드 그룹 라벨만 label_eks_amazonaws_com_nodegroup으로 냅니다(다른 노드 라벨은 내지 않음).
+  metricLabelsAllowlist:
+    - nodes=[eks.amazonaws.com/nodegroup]
   resources:
     requests:
       cpu: 10m

@@ -5,12 +5,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-// 운영 관리의 앱 관리·데이터 소스(S15P31A406-306)는 배포 플랫폼 API를 같은 출처로 부릅니다. 운영 관리 주소의 그 경로만
+// 운영 관리의 앱 관리·데이터 소스(S15P31A406-306)·템플릿 관리(S15P31A406-358)는 배포 플랫폼 API를 같은 출처로 부릅니다. 운영 관리 주소의 그 경로만
 // deployment-backend로 보내고, 나머지 /api는 ops-backend로 둡니다.
 const chart = fileURLToPath(new URL('../', import.meta.url))
 const repo = fileURLToPath(new URL('../../../../', import.meta.url))
 const helm = process.env.HELM_BINARY || 'helm'
-const DEPLOYMENT_PATHS = ['/api/v1/admin/projects', '/api/v1/admin/data-sources', '/api/v1/data-sources']
+const DEPLOYMENT_PATHS = ['/api/v1/admin/projects', '/api/v1/admin/data-sources', '/api/v1/data-sources',
+  '/api/v1/admin/templates']
 
 const render = () => execFileSync(helm, ['template', 'verification', chart, '--namespace', 'gscode',
   '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid',
@@ -29,7 +30,7 @@ const rules = (yaml, name) => {
     .map(([, path, service]) => [path, service])
 }
 
-test('운영 관리 주소는 앱 관리·데이터 소스 API만 배포 플랫폼 백엔드로, 나머지 /api는 운영 관리 백엔드로 보낸다', () => {
+test('운영 관리 주소는 앱 관리·데이터 소스·템플릿 관리 API만 배포 플랫폼 백엔드로, 나머지 /api는 운영 관리 백엔드로 보낸다', () => {
   assert.deepEqual(rules(render(), 'admin'), [
     ...DEPLOYMENT_PATHS.map((path) => [path, 'deployment-backend']),
     // Prometheus의 앱 지표 수집 대상 목록(S15P31A406-313). /internal 가운데 이 경로만 엽니다.

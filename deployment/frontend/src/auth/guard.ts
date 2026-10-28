@@ -17,7 +17,7 @@ export function hasRequiredRole(roles: string[], meta: RouteMeta) {
  * 로그인한 뒤 화면 대신 인가 주소로 돌아갑니다(ADR 0020).
  * 오류 화면(/errors/:status, 알 수 없는 경로의 404)도 로그인해야 보입니다. 없는 앱 주소의 주소창 이동도
  * 게이트웨이가 /errors/404로 보내므로, 로그인하지 않은 사람은 404 화면 대신 로그인 화면을 봅니다(S15P31A406-253).
- * 로그인한 뒤 첫 화면은 관리자면 운영 관리의 앱 관리(S15P31A406-306, 운영 관리 주소가 없으면 대시보드), 나머지는 대시보드입니다.
+ * 로그인한 뒤 첫 화면은 관리자면 운영 관리의 앱 관리(S15P31A406-306, 운영 관리 주소가 없으면 앱 만들기), 나머지는 앱 만들기(/dashboard)입니다.
  */
 export async function checkAccess(
   session: ReturnType<typeof createSession>,

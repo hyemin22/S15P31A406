@@ -57,6 +57,8 @@ import kotlin.test.assertTrue
     properties = [
         "server.ssl.enabled=false",
         "auth.app-access.enabled=true",
+        "auth.app-access.base-domain=gscode.co.kr",
+        "auth.app-access.auth-origin=https://auth.gscode.co.kr",
         "auth.access-cache.maintenance-enabled=false",
     ],
 )
@@ -323,7 +325,7 @@ class AppAccessIntegrationTests {
             }.andExpect { status { isUnauthorized() } }
         mvc
             .post("/api/v1/auth/browser-token") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
             }.andExpect { status { isUnauthorized() } }
@@ -342,7 +344,7 @@ class AppAccessIntegrationTests {
                 jsonPath("$.appName") { value("sales") }
                 jsonPath("$.memberName") { value("테스트 사용자") }
                 jsonPath("$.role") { value("DEVELOPER") }
-                jsonPath("$.homeUrl") { value("https://localhost:5173/") }
+                jsonPath("$.homeUrl") { value("https://gscode.localhost:5173/") }
                 jsonPath("$.environment") { value("DEV") }
                 jsonPath("$.memberId") { doesNotExist() }
             }
@@ -399,7 +401,7 @@ class AppAccessIntegrationTests {
         // 같은 로그인 세션이므로 플랫폼 쿠키도 끝납니다.
         mvc
             .post("/api/v1/auth/browser-token") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
             }.andExpect { status { isUnauthorized() } }
@@ -544,6 +546,121 @@ class AppAccessIntegrationTests {
                     cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
                 }.andExpect { status { isNotFound() } }
         }
+    }
+
+    @Autowired lateinit var browserProperties: kr.co.gscode.auth.session.config.AuthProperties
+
+    @Test
+    fun portalIframeCompletesAppLoginInsideTheFrameAndOnlyRedirectsMayBeFramedByThePortal() {
+        val portal = URI(browserProperties.successUrl).let { it.scheme + "://" + it.rawAuthority }
+        val framedRedirect = "default-src 'none'; frame-ancestors $portal; base-uri 'none'"
+        val iframe: org.springframework.test.web.servlet.MockHttpServletRequestDsl.() -> Unit = {
+            header("Sec-Fetch-Mode", "navigate")
+            header("Sec-Fetch-Dest", "iframe")
+        }
+        // 앱 쿠키가 없는 iframe 요청도 문서 이동처럼 앱의 로그인 시작으로 보냅니다.
+        mvc
+            .get("/internal/v1/app-access/check/dashboard?a=1") {
+                header("Host", host)
+                iframe()
+            }.andExpect {
+                status { isFound() }
+                redirectedUrl("https://" + host + "/_gscode/auth/start?returnPath=%2Fdashboard%3Fa%3D1")
+                header { string("Content-Security-Policy", framedRedirect) }
+            }
+        val start =
+            mvc
+                .get("/_gscode/auth/start") {
+                    header("Host", host)
+                    param("returnPath", "/dashboard?a=1")
+                    iframe()
+                }.andExpect {
+                    status { isFound() }
+                    header { string("Content-Security-Policy", framedRedirect) }
+                }.andReturn()
+                .response
+        // 흐름 쿠키는 앱 호스트 전용(__Host-)이고 SameSite=Lax라 같은 사이트의 포털 iframe에서도 저장·전송됩니다.
+        val flowHeader = assertNotNull(start.getHeader("Set-Cookie"))
+        assertTrue(flowHeader.startsWith(BrowserCookies.FLOW_PREFIX) && flowHeader.contains("SameSite=Lax"))
+        val flowCookie = Cookie(flowHeader.substringBefore('='), flowHeader.substringAfter('=').substringBefore(';'))
+        val login = URI(assertNotNull(start.redirectedUrl))
+        val central =
+            mvc
+                .get(login.rawPath + "?" + login.rawQuery) {
+                    header("Host", "auth.gscode.co.kr")
+                    cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
+                    iframe()
+                }.andExpect {
+                    status { isFound() }
+                    header { string("Content-Security-Policy", framedRedirect) }
+                }.andReturn()
+                .response
+        val callback = URI(assertNotNull(central.redirectedUrl))
+        assertEquals(host, callback.host)
+        val done =
+            mvc
+                .get(callback.rawPath + "?" + callback.rawQuery) {
+                    header("Host", host)
+                    cookie(flowCookie)
+                    iframe()
+                }.andExpect {
+                    status { isFound() }
+                    redirectedUrl("https://" + host + "/dashboard?a=1")
+                    header { string("Content-Security-Policy", framedRedirect) }
+                }.andReturn()
+                .response
+        val appHeader = done.getHeaders("Set-Cookie").first { it.startsWith(BrowserCookies.NAME + "=") }
+        assertTrue(appHeader.contains("SameSite=Lax") && appHeader.contains("Secure") && !appHeader.contains("Domain="))
+        mvc
+            .get("/internal/v1/app-access/check/dashboard?a=1") {
+                header("Host", host)
+                cookie(Cookie(BrowserCookies.NAME, appHeader.substringAfter('=').substringBefore(';')))
+                iframe()
+            }.andExpect {
+                status { isOk() }
+                // 리다이렉트가 아닌 응답은 계속 어느 프레임에도 열리지 않습니다.
+                header { string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'") }
+            }
+    }
+
+    @Test
+    fun iframeWithoutCentralLoginGetsLoginRequiredPageWhileDocumentStillGoesToSso() {
+        val start =
+            mvc
+                .get("/_gscode/auth/start") {
+                    header("Host", host)
+                    param("returnPath", "/")
+                }.andReturn()
+                .response
+        val login = URI(assertNotNull(start.redirectedUrl))
+        val path = login.rawPath + "?" + login.rawQuery
+        // Entra는 iframe에 뜨지 않으므로 SSO로 보내지 않고, 포털이 창 전체 이동을 고르도록 로그인 필요를 알립니다.
+        mvc
+            .get(path) {
+                header("Host", "auth.gscode.co.kr")
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "iframe")
+            }.andExpect {
+                status { isUnauthorized() }
+                header { doesNotExist("Location") }
+                content { string(org.hamcrest.Matchers.containsString("status:401,reason:'login-required'}")) }
+            }
+        // 창 전체로 다시 연 문서 이동은 같은 흐름으로 SSO에 갑니다. 흐름 상태는 그대로 남습니다.
+        mvc
+            .get(path) {
+                header("Host", "auth.gscode.co.kr")
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "document")
+            }.andExpect {
+                status { isFound() }
+                redirectedUrl("/api/v1/auth/sso/login?appState=" + login.rawQuery.substringAfter("state="))
+            }
+        // 없는 흐름은 iframe이어도 로그인 필요가 아니라 잘못된 요청입니다.
+        mvc
+            .get("/api/v1/auth/apps/login?state=" + "a".repeat(64)) {
+                header("Host", "auth.gscode.co.kr")
+                header("Sec-Fetch-Dest", "iframe")
+            }.andExpect { status { isBadRequest() } }
     }
 
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean

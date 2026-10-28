@@ -63,6 +63,22 @@ enum class ErrorCode(
         "앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
     ),
 
+    TEMPLATE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-TMPL-01", "요청한 템플릿을 찾을 수 없습니다."),
+    LAST_ACTIVE_TEMPLATE(HttpStatus.CONFLICT, "ERR-TMPL-02", "지원 중인 템플릿이 하나는 있어야 합니다. 다른 템플릿을 먼저 지원 중으로 바꿔 주세요."),
+
+    LOG_STATIC_APP(HttpStatus.CONFLICT, "ERR-LOG-01", "정적 앱은 서버가 없어 로그가 없습니다."),
+    LOG_ENV_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-LOG-02", "이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요."),
+    LOG_STORE_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-LOG-03", "로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다."),
+
+    APP_ENV_STATIC_APP(HttpStatus.CONFLICT, "ERR-ENV-01", "정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요."),
+    APP_ENV_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "ERR-ENV-02", "환경 변수는 앱마다 최대 50개까지 등록할 수 있습니다."),
+    APP_ENV_SECRET_NOT_ALLOWED(
+        HttpStatus.BAD_REQUEST,
+        "ERR-ENV-03",
+        "비밀정보는 AI 도구로 받지 않습니다. 포털의 앱 관리 「환경 변수」에서 비밀정보로 등록해 주세요.",
+    ),
+    APP_ENV_STORE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ENV-04", "환경 변수 저장소가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
     PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),

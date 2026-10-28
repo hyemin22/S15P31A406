@@ -1,5 +1,6 @@
 package kr.co.gscode.auth.user.repository
 
+import kr.co.gscode.auth.oidc.OidcProperties
 import kr.co.gscode.auth.user.dto.CurrentUserResponse
 import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.jdbc.core.JdbcTemplate
@@ -8,11 +9,12 @@ import org.springframework.stereotype.Repository
 @Repository
 class CurrentUserRepository(
     private val jdbc: JdbcTemplate,
+    private val oidc: OidcProperties,
 ) {
     fun findActive(memberId: Long): CurrentUserResponse? =
         jdbc
             .query(
-                """SELECT member_id, name, email, employee_no, role
+                """SELECT member_id, name, email, employee_no, role, sso_subject
                    FROM member WHERE member_id = ? AND status = 'ACTIVE'""",
                 { rs, _ ->
                     CurrentUserResponse(
@@ -21,6 +23,7 @@ class CurrentUserRepository(
                         rs.getString("email"),
                         rs.getString("employee_no"),
                         PlatformRole.valueOf(rs.getString("role")),
+                        oidc.identityProviderOf(rs.getString("sso_subject")),
                     )
                 },
                 memberId,

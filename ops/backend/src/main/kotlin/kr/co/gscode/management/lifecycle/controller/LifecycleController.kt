@@ -38,7 +38,7 @@ class LifecycleController(
     @Operation(
         summary = "LC-01 정리 현황",
         description =
-            "권한: 관리자, 승인자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). 정리 2단계 전에 보관된 앱은 ARCHIVED로 조회합니다. " +
+            "권한: 관리자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). 정리 2단계 전에 보관된 앱은 ARCHIVED로 조회합니다. " +
                 "남은 일수 적은 순(알림 전이면 뒤), 폐기는 폐기일 최신순. 비활성인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
     )
     @GetMapping("/admin/services/lifecycle")
@@ -50,7 +50,7 @@ class LifecycleController(
 
     @Operation(
         summary = "OPS-11 처리 이력",
-        description = "권한: 관리자, 승인자. 최신순. 시스템이 남긴 기록은 actor가 null입니다. 앱이 없으면 404 ERR-PROJ-01.",
+        description = "권한: 관리자. 최신순. 시스템이 남긴 기록은 actor가 null입니다. 앱이 없으면 404 ERR-PROJ-01.",
     )
     @GetMapping("/admin/services/{projectId}/events")
     fun events(

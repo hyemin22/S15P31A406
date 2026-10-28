@@ -4,6 +4,7 @@ import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.common.rules.MemoryRuleStore
 import kr.co.gscode.management.app.FakeDeploymentPlatform
 import kr.co.gscode.management.global.auth.TestMetricsTargetsTokens
+import kr.co.gscode.management.global.auth.TestOpsInternalTokens
 import kr.co.gscode.management.global.leader.LeaderElection
 import kr.co.gscode.management.metrics.FakeLoki
 import kr.co.gscode.management.metrics.FakePrometheus
@@ -55,6 +56,7 @@ abstract class OpsIntegrationTest {
             registry.add("gscode.auth.jwt.audience") { TestPlatformJwts.AUDIENCE }
             registry.add("gscode.auth.jwt.public-key-location") { TestPlatformJwts.publicKeyLocation }
             registry.add("gscode.metrics.targets-token") { TestMetricsTargetsTokens.registered }
+            registry.add("gscode.internal-api.deployment-token") { TestOpsInternalTokens.registered }
             registry.add("gscode.prometheus.url") { FakePrometheus.url }
             registry.add("gscode.loki.url") { FakeLoki.url }
             registry.add("gscode.deployment.url") { FakeDeploymentPlatform.url }

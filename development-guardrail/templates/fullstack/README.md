@@ -43,10 +43,33 @@ cd backend && ./gradlew build && cd ..
 - 헬스체크 주소 `/actuator/health`와 지표 주소 `/actuator/prometheus`. 운영 관리가 이 두 주소로 앱의 상태와 TPS·응답 시간·CPU·메모리를 확인합니다. 지표 이름을 바꾸거나 지표를 끄지 않습니다.
 - 지표의 공통 태그(`management.metrics.tags`)는 pod 이름(`pod`) 하나만 둡니다. 지우거나 다른 공통 태그를 더하지 않습니다.
 - 화면에서 백엔드를 부를 때는 상대 경로 `/api`만 씁니다. API 주소를 코드에 적지 않습니다.
-- 비밀번호, API 키, 서버용 토큰은 화면 코드와 `VITE_` 환경 변수에 넣지 않습니다. 키가 필요한 외부 API는 백엔드가 환경 변수로 키를 받아 호출합니다. 값은 포털 「환경 변수·비밀정보」에 등록합니다.
+- 비밀번호, API 키, 서버용 토큰은 화면 코드와 `VITE_` 환경 변수에 넣지 않습니다. 키가 필요한 외부 API는 백엔드가 환경 변수로 키를 받아 호출합니다. 값은 포털 「환경 변수·비밀정보」에 등록합니다(아래 「환경 변수」).
+
+## 환경 변수
+
+외부 API 키나 외부 시스템 주소는 코드에 쓰지 않고 **백엔드가 환경 변수로 읽습니다.** 값은 포털의 앱 상세 「환경 변수」에 등록하면, 배포된 백엔드 컨테이너가 **실행할 때** 받습니다(빌드에는 들어가지 않음).
+
+```yaml
+# backend/src/main/resources/application.yaml
+weather:
+  api-key: ${WEATHER_API_KEY:}          # 로컬에서 값이 없으면 빈 값
+  base-url: ${WEATHER_BASE_URL:https://api.example.com}
+```
+
+```kotlin
+@ConfigurationProperties("weather")
+data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
+// 또는 System.getenv("WEATHER_API_KEY")
+```
+
+- 이름은 대문자·숫자·밑줄(`WEATHER_API_KEY`)이고, 플랫폼이 쓰는 `SPRING_`·`SERVER_`·`MANAGEMENT_`·`LOGGING_`·`JAVA_`·`AWS_`·`GSCODE_`로 시작하는 이름은 등록할 수 없습니다.
+- 비밀번호·키·토큰은 「비밀정보」로 등록합니다. 저장하면 다시 볼 수 없고, AI 도구에도 값을 알려 주지 않습니다. AI 도구는 일반 값만 등록할 수 있습니다.
+- 값을 바꾸면 확인용·공개 주소의 앱이 1~2분 안에 새 값으로 다시 시작됩니다. 확인용과 공개는 같은 값을 쓰고, 값만 바꿀 때는 다시 공개 요청하지 않아도 됩니다.
+- 화면(`frontend/`)은 이 값을 읽지 못합니다. **`VITE_`로 시작하는 환경 변수에 비밀값을 넣지 않습니다.** `VITE_` 값은 빌드할 때 화면 파일에 그대로 들어가 브라우저에서 누구나 볼 수 있습니다. 키가 필요한 호출은 백엔드 API를 거칩니다.
+- 로컬에서는 터미널 환경 변수로 넣고 실행합니다(예: `WEATHER_API_KEY=... ./gradlew bootRun`). 값을 파일로 커밋하지 않습니다.
 
 ## 로그
 
-- 배포된 백엔드는 표준 출력에 Spring Boot logstash 형식의 JSON 한 줄 로그를 남깁니다. 배포 설정이 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 주입하므로, `application.yaml`에 이 값을 넣지 않습니다. 로컬에서는 사람이 읽는 로그 형식을 유지합니다.
+- 배포된 백엔드는 표준 출력에 Spring Boot logstash 형식의 JSON 한 줄 로그를 남깁니다. 배포 플랫폼이 백엔드 컨테이너에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 주입하므로, `application.yaml`에 이 값을 넣지 않습니다. 로컬에서는 사람이 읽는 로그 형식을 유지합니다.
 - 로그는 로거로만 남기고 파일을 만들거나 `println`·`printStackTrace()`를 사용하지 않습니다. 메시지에 토큰·비밀번호·연결 문자열과 개인정보를 넣지 않습니다.
-- 프론트엔드 오류 수집을 구현할 때는 `/api/client-errors`로 백엔드에 전달해 `source=FE`로 기록합니다. 자세한 입력 제한·전송량 제한과 로그 형식은 가드레일 규칙 G-11·G-12를 따릅니다.
+- 프론트엔드 오류 수집은 기본으로 들어 있습니다. 화면(`frontend/src/lib/clientErrors.ts`)이 처리되지 않은 오류를 `/api/client-errors`로 보내고, 백엔드(`clienterror` 패키지)가 길이와 pod별 분당 건수를 다시 제한해 `source=FE`로 한 번 기록합니다. 지우거나 다른 주소로 보내지 않습니다. 자세한 입력 제한·전송량 제한과 로그 형식은 가드레일 규칙 G-11·G-12를 따릅니다.

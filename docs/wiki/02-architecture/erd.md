@@ -72,14 +72,14 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### 앱 타입
 
-`app.type`은 배포 방식과 앱이 데이터를 저장하는 방법을 나타냅니다.
+`app.type`은 배포 방식과 앱이 데이터를 저장하는 방법을 나타냅니다. 새 프로젝트의 타입은 템플릿이 정합니다(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`, [PROJ-04](api-spec.md)). `FE_ONLY`·`FE_BE_DB`는 지난 기록 때문에 열거형에 남겨 두지만 새로 만들지 않습니다(S15P31A406-340).
 
 | 값 | 구성 | 배포 | 앱 데이터 저장 |
 | --- | --- | --- | --- |
 | `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3에 올림. Nginx 정적 게이트웨이가 제공 | 없음 |
-| `FE_ONLY` | 프론트엔드 전용 서버(SSR 등) | 컨테이너 이미지를 EKS에 배포 | 없음 |
+| `FE_ONLY` | 프론트엔드 전용 서버(SSR 등). 새로 만들지 않음(지난 기록용, SSR 템플릿 없음) | 컨테이너 이미지를 EKS에 배포 | 없음 |
 | `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
-| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
+| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB. 새로 만들지 않음(지난 기록용) | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
 
 ## 테이블
 

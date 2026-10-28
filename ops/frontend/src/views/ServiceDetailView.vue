@@ -296,8 +296,7 @@ const history = useLifecycleEvents(computed(() => props.projectId))
 
 // 202는 "시작됨"이므로, 진행 중이던 작업이 끝나면 처리 이력의 마지막 기록으로 결과를 알립니다(api.md §4).
 // 상태와 할 수 있는 동작이 바뀌었으므로 상세도 다시 불러옵니다.
-watch(history.inProgress, (now, before) => {
-  if (!before || now) return
+history.onFinished(() => {
   const latest = history.latestOperationEvent.value
   for (const info of Object.values(ACTIONS)) {
     if (info.done && latest?.type === info.done.type) {

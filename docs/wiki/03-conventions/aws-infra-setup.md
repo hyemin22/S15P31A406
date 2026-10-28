@@ -316,8 +316,12 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 | 경로 | 값 |
 | --- | --- |
-| `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
-| `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
+| `auth/oidc/dev/issuer-uri` | 개발용 Entra 테넌트의 OIDC v2 Issuer(`https://login.microsoftonline.com/<개발용 테넌트 ID>/v2.0`). 차트 `global.oidc.dev.enabled`(기본 true)일 때 읽습니다 |
+| `auth/oidc/dev/client-id` | 개발용 Entra OIDC 앱의 Application (client) ID |
+| `auth/oidc/dev/client-secret` | 같은 개발용 앱의 Client Secret 값. Secret ID가 아닙니다 |
+| `auth/oidc/corp/issuer-uri` | 회사 Entra 테넌트의 OIDC v2 Issuer. 차트 `global.oidc.corp.enabled`(2026-10-28부터 기본 true)를 켤 때만 읽으므로 회사 값이 오기 전에는 비워 둡니다 |
+| `auth/oidc/corp/client-id` | 회사 Entra OIDC 앱의 Application (client) ID |
+| `auth/oidc/corp/client-secret` | 같은 회사 앱의 Client Secret 값 |
 | `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다. 프로젝트 생성이 중간에 실패하면 만든 저장소를 지우는데, 저장소 삭제는 **Owner**만 할 수 있어 Maintainer 토큰으로는 지우지 못합니다(아래 참고) |
 | `deployment/jenkins-base-url` | `https://<tls_domain>:8090` |
 | `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |
@@ -326,7 +330,11 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 - GitLab 토큰이 Maintainer이면 프로젝트 생성 실패 때 만든 저장소가 남습니다. 배포 백엔드 로그에서 `[남은 GitLab 저장소]`를 찾아 `path=`의 저장소를 확인한 뒤 Owner 계정으로 직접 지웁니다. 토큰을 Owner로 만들면 자동으로 지웁니다.
 - 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상, 내부 호출)과 운영 관리의 Prometheus·Loki·알림 값은 Terraform이 자리를 만들지 않습니다. 값을 넣은 뒤 차트에서 하나씩 켭니다(10-5).
-- SAML 속성 이름(`subject`, `displayName`, `email`, `employeeNo`)은 차트 값(`global.saml`)에 있습니다.
+- Entra OIDC(S15P31A406-360, [ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md)): 등록 정보는 개발용(`entra-dev`)과 회사(`entra-corp`) 두 개이고, 클레임 이름과 켜기·끄기는 차트 값 `global.oidc.dev`·`global.oidc.corp`에 있습니다. 예전 `auth/saml-*`, `auth/oidc-issuer-uri` 같은 단일 키는 읽지 않습니다.
+  - 각 Entra 앱의 **앱 등록 → 인증 → Web Redirect URI**에 등록할 주소: 개발용 앱 `https://auth.gscode.co.kr/login/oauth2/code/entra-dev`, 회사 앱 `https://auth.gscode.co.kr/login/oauth2/code/entra-corp`.
+  - 순서: Redirect URI 등록 → SSM `auth/oidc/dev/*` 등록 → 기존 회원 식별자 변경([DB 변경 0007](../02-architecture/db-changes/0007-2026-10-28-member-sso-subject-tenant.md)) → 플랫폼 릴리스. 0007과 릴리스는 같은 작업 시간에 붙여서 합니다(이유는 0007 문서).
+  - 회사 값이 오면 `auth/oidc/corp/*`를 넣고 `values.yaml`의 `global.oidc.corp.enabled`를 `true`로 바꿔 릴리스합니다. 개발이 끝나면 `global.oidc.dev.enabled`를 `false`로 바꿔 개발용 로그인 버튼을 없앱니다.
+  - Terraform `secrets.tf`의 자리 목록도 이 6개 키입니다. Terraform을 적용하기 전에 `put-parameter`로 직접 만들었다면, 다음 적용 전에 `terraform import`로 가져옵니다(이미 있는 이름이면 생성이 실패합니다).
 
 ### 10-2. DB 준비 (한 번)
 
@@ -370,11 +378,10 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
    ```
 
 - 첫 로그인한 회원은 `DEVELOPER`입니다. 관리자·승인자는 DB에서 `member.role`을 바꾸고, 그 사람이 다시 로그인하면 반영됩니다.
-- 운영 관리 API는 가짜 구현을 차트 값 `ops.allowFakes: true`(`OPS_ALLOW_FAKES`)로 허용해 `replicas.opsBackend: 1`로 띄웁니다(S15P31A406-269). 허용하지 않으면 `FakeImplementationGuard`가 기동을 막습니다. 실제 구현 전까지 중지·보관·폐기와 담당 변경은 기록만 바뀌고 앱·DB·배포 플랫폼은 그대로입니다. 남은 가짜는 다음과 같고, 모두 실제 구현으로 바뀌면 `ops.allowFakes: false`로 돌립니다.
-  - `FakeDeploymentRuntimeClient`: 배포 플랫폼 런타임 제어(실행 정지·재개, 서빙 전환, 자원·데이터 볼륨·설정 삭제, 재배포, 심사 취소)
-  - `FakeDeploymentProjectClient`: 배포 플랫폼 담당 변경(PROJ-06)
-  - `FakeAppBackup`: 중지 전 앱 DB 백업(`OPS_BACKUP_MODE` 기본 `fake`, 실제는 `shared-db`)
-  - `FakeSharedAppTables`: 폐기 때 공용 DB 앱 전용 테이블 삭제(`OPS_SHARED_TABLES_MODE` 기본 `fake`, 실제는 `jdbc`)
+- 운영 관리 API는 가짜 구현 없이 띄웁니다(차트 값 `ops.allowFakes: false`, S15P31A406-329). 가짜가 하나라도 남으면 `FakeImplementationGuard`가 기동을 막습니다. 10/27~S15P31A406-329 반영 전에는 `ops.allowFakes: true`로 띄워 앱 백업과 공용 DB 앱 테이블 삭제가 가짜였습니다(S15P31A406-269).
+  - 배포 플랫폼 런타임 제어·담당 변경: `DEPLOYMENT_BASE_URL`과 내부 호출 토큰(`opsDeploymentInternal`)으로 실제 구현을 씁니다.
+  - 폐기 전 백업·공용 DB 앱 테이블 삭제: 차트가 `OPS_BACKUP_MODE=shared-db`, `OPS_SHARED_TABLES_MODE=jdbc`를 넣고, 같은 RDS를 앱 전용 계정(`gscode_app`, 비밀번호는 `db-app` Secret)으로 덤프·삭제합니다. 백업은 운영 관리 버킷(`global.aws.opsBucket`, `bootstrap.sh`가 테라폼 출력 `s3_buckets.ops`로 채움. 비어 있으면 가이드 버킷 이름에서 만듦)의 `backup/` 아래에 둡니다. 권한은 테라폼의 운영 관리 버킷 Pod Identity(`gscode-ops`)이고, 새 SSM 값은 없습니다.
+  - 공용 DB 데이터 소스의 `key`(`schema.table`)가 비어 있으면 그 앱의 폐기는 백업 사전 점검에서 실패하고 아무것도 지우지 않습니다(관리자에게 실패 알림, 다음 날 다시 시도). 앱 전용 테이블을 어떻게 구분할지는 #36에서 정합니다.
 - 운영 관리 API는 기동할 때 DDL을 실행하지 않습니다(`SQL_INIT_MODE=never`, ADR 0026). 운영 관리 전용 테이블·함수는 [DB 변경 0002](../02-architecture/db-changes/0002-2026-10-27-ops-objects.md)로 RDS에 적용했습니다(2026-10-27).
 - 운영 관리 API의 헬스체크 토큰(`HEALTH_CHECK_TOKEN`)을 켜지 않으면 백엔드가 있는 앱의 `/actuator/health`가 앱 접근 인증에 막혀, 기동 유예(5분)가 지나면 장애로 판정하고 담당자·관리자에게 장애 알림을 보냅니다. Teams·Outlook 알림, 지표 수집 토큰, Prometheus·Loki 주소도 켜지 않으면 그 기능만 꺼져 있습니다. 켜는 방법은 10-5에 있습니다.
 - ALB가 TLS를 끝내므로 Envoy가 `X-Forwarded-Proto`를 덮어쓰지 않게 `ClientTrafficPolicy`(`infra/k8s/eks/clienttrafficpolicy.yaml`)로 ALB 한 단계를 신뢰합니다.
@@ -408,6 +415,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 - 인증 서버 값은 기존 `auth-env`에 더합니다. 운영 관리 값은 하나라도 켜면 `ops-env`를 만들어 `ops-backend`가 읽고, 모두 끄면 `ops-env`를 만들지 않습니다.
 - 배포 플랫폼은 공개 심사 결과를 운영 관리와 같은 Teams·Outlook 웹훅으로 보냅니다(S15P31A406-275). 같은 SSM 경로를 기존 `deployment-env`에 더하므로 새로 등록할 값은 없습니다. `secrets.deployment.*`는 `values.yaml`에서 켜 두었고, 차트가 릴리스되면 `deployment-env`가 동기화된 뒤 배포 플랫폼 pod가 새 값으로 뜹니다.
 - 내부 호출 토큰은 별도 Secret `gscode-ops-deployment-internal-v1`(`token` 키)을 만들어 운영 관리와 배포 플랫폼에 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 넣습니다.
+- 반대 방향(배포 플랫폼 → 운영 관리, 앱 로그 LOG-01·INT-06) 토큰은 별도 Secret `gscode-deployment-ops-internal-v1`을 만들어 두 백엔드에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). **아직 등록하지 않았고 차트 값은 false**입니다. 그동안 포털·MCP 앱 로그는 ERR-LOG-03입니다.
 
 | 경로(`/gscode/prod/` 아래) | 환경 변수 | 쓰는 곳 | 차트 값 | 값 |
 | --- | --- | --- | --- | --- |
@@ -415,11 +423,12 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
 | `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
 | `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
+| `service-tokens/deployment-ops-internal` | `DEPLOYMENT_OPS_INTERNAL_TOKEN` | 운영 관리(`/internal/v1/apps/**` 검증), 배포 플랫폼(앱 로그 내부 API 호출) | `deploymentOpsInternal.enabled`(아직 false) | `DEPLOYMENT_OPS_INTERNAL` 용도 계측 JWT(ADR 0036). `publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`로 등록 |
 | `service-tokens/thumbnail-capture-key` | `THUMBNAIL_CAPTURE_KEY` | 배포 플랫폼(촬영 토큰 서명), 인증 서버(앱 주소에서 검증) | `secrets.deployment.thumbnailCaptureKey`, `secrets.auth.thumbnailCaptureKey` | 썸네일 자동 촬영 토큰의 HS256 비밀키(32바이트 이상, [ADR 0029](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md)). 2026-10-28 등록, 차트 켬 |
 | `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
 | `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |
 | `ops/prometheus-password` | `PROMETHEUS_PASSWORD` | 운영 관리 | `secrets.ops.prometheusPassword` | Ansible vault의 `vault_monitoring_query_password` |
-| `ops/loki-url` | `LOKI_URL` | 운영 관리(오류 로그 조회) | `secrets.ops.lokiUrl` | `https://<tls_domain>:3100` |
+| `ops/loki-url` | `LOKI_URL` | 운영 관리(오류 로그 조회, 앱 로그 INT-06) | `secrets.ops.lokiUrl` | `https://<tls_domain>:3100` |
 | `ops/loki-username` | `LOKI_USERNAME` | 운영 관리 | `secrets.ops.lokiUsername` | 조회 계정 `gscode-ops` |
 | `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
 | `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림), 배포 플랫폼(공개 심사 결과 Teams 알림) | `secrets.ops.teamsWebhookUrl`, `secrets.deployment.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
@@ -439,7 +448,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
      --admin-token-file /secure/gscode/admin-access.token --purpose HEALTH_CHECK --output /secure/gscode/health-check.token
    ```
 
-   `PROMETHEUS` → `prometheus.token`, `METRICS_TARGETS` → `metrics-targets.token`, `OPS_DEPLOYMENT_INTERNAL` → `ops-deployment-internal.token`도 같은 방법으로 만듭니다.
+   `PROMETHEUS` → `prometheus.token`, `METRICS_TARGETS` → `metrics-targets.token`, `OPS_DEPLOYMENT_INTERNAL` → `ops-deployment-internal.token`, `DEPLOYMENT_OPS_INTERNAL` → `deployment-ops-internal.token`도 같은 방법으로 만듭니다.
 2. 파일 경로를 넘겨 SecureString으로 등록합니다. 값을 명령 인자에 직접 쓰지 않습니다(`file://`은 AWS CLI가 파일 내용을 읽습니다). 이미 있는 값을 바꿀 때만 `--overwrite`를 붙입니다.
 
    ```sh
@@ -602,12 +611,22 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    curl -s -u gscode-ops -G https://<tls_domain>:9090/api/v1/query --data-urlencode 'query=up{cluster="gscode-eks"}'
    ```
 
-   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수와 노드별 CPU·메모리가 보이는지 봅니다.
+   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수, 노드 그룹(`platform`·`service`)별 실행 중 pod 수, 노드별 CPU·메모리가 보이는지 봅니다. 노드 그룹 칸이 비면 `kube_node_labels{cluster="gscode-eks"}`에 `nodegroup` 라벨이 있는지 봅니다.
 
 - 하루 뒤 「EKS 인프라」의 「최근 하루 전송량」으로 NAT 전송량을 재서 [예산](../04-team/budget.md)을 고칩니다.
 - kubelet 수집이 0이고 로그에 `x509` 오류가 나오면 kubelet 서빙 인증서 문제입니다. 원인을 확인한 뒤 ADR 0032의 「영향」대로 대응합니다. 시간 초과면 노드 보안 그룹이 pod에서 다른 노드의 10250을 막는지 봅니다.
 - 비밀번호를 바꾸면 SSM 값과 vault를 함께 바꾸고 `monitoring.yml`을 실행한 뒤, ExternalSecret 동기화(1시간마다, 바로 하려면 `kubectl -n monitoring annotate externalsecret metrics-agent-config force-sync=$(date +%s) --overwrite`)를 기다립니다. 설정 Secret이 바뀌면 sidecar가 Prometheus에 다시 읽게 하므로 pod를 다시 띄우지 않아도 됩니다.
 - 끄려면 Argo CD에서 `gscode-metrics-collector` Application을 지웁니다(`bootstrap.sh`를 다시 실행하면 또 만듭니다).
+
+### 10-9. 앱 환경 변수 켜기 (S15P31A406-115)
+
+현업자가 포털에 등록한 앱 환경 변수·비밀정보를 Parameter Store(`/gscode-apps/prod/<프로젝트 ID>/<이름>`, 플랫폼 비밀값 `/gscode/prod/*`와 나눈 경로)에 두고, 앱 차트의 ExternalSecret이 실행할 때 Secret으로 넣습니다([ADR 0034](../02-architecture/adr/0034-app-env-parameter-store-external-secrets.md)). 값은 배포 플랫폼이 쓰므로 사람이 등록할 값은 없습니다. 아래 **순서를 지킵니다.** 앞 단계 없이 차트가 먼저 반영되면 앱 Namespace의 ExternalSecret이 저장소를 찾지 못해 release가 Degraded가 됩니다.
+
+1. **Terraform**: `infra/terraform/platform`에서 `terraform plan`으로 바뀌는 것을 확인하고 apply합니다. 더해지는 것은 ① 앱 전용 역할 `gscode-app-env-reader`(`/gscode-apps/prod/*` 읽기), ② 배포 플랫폼 역할(가이드 버킷 역할)의 `app-env-write` 정책(`/gscode-apps/prod/*` 쓰기·지우기, 복호화 없음), ③ 출력 `app_env_prefix`·`app_env_reader_role_arn`입니다. External Secrets 역할(`/gscode/prod/*` 읽기)은 바뀌지 않으며 앱 경로와 겹치지 않습니다. plan에 기존 자원의 변경·삭제가 있으면 멈추고 확인합니다.
+2. **bootstrap.sh 다시 실행**: `bash infra/k8s/eks/bootstrap.sh --context <운영 컨텍스트>`로 바꿀 내용을 본 뒤 `--yes`로 실행합니다. ClusterSecretStore `gscode-parameter-store`에 플랫폼 Namespace 조건(`gscode`, `argocd`, `logging`, `monitoring`)이 붙고, 앱용 `gscode-app-parameter-store`가 생기며, 루트 Application(`gscode-bootstrap`)에 `env.appEnv`(`keyPrefix: /gscode-apps/prod`)가, platform-apps Application에 파라미터 `global.appEnvSsmPrefix`가 들어갑니다. 실행 뒤 플랫폼 ExternalSecret이 그대로 `SecretSynced`인지 확인합니다(`kubectl get externalsecret -A`).
+3. **배포 정의 저장소 차트 병합**: gscode-deploy-manifests의 앱 차트 MR(ExternalSecret·`envFrom`)을 `master`에 병합합니다. 환경 변수가 없는 앱은 바뀌지 않습니다.
+4. **플랫폼 MR 병합**: 배포 백엔드(ENV API)와 platform-apps 차트(`APP_ENV_SSM_PREFIX=/gscode-apps/prod`)가 릴리스됩니다. 이때부터 포털 「환경 변수」를 쓸 수 있습니다.
+5. **확인**: 시험용 `fullstack` 앱에 일반 값 하나를 등록하고 ① `aws ssm get-parameters-by-path --path /gscode-apps/prod/<ID>`에 String으로 있는지, ② 배포 정의의 release `values.yaml`에 `envKeys`·`envVersion`만 있는지, ③ `kubectl -n app-<ID> get externalsecret`이 `SecretSynced`이고 pod가 다시 떴는지, ④ 앱 Namespace에서 플랫폼 경로를 가리키는 ExternalSecret을 시험으로 만들면 거절되는지(저장소 조건) 봅니다. 확인한 뒤 시험 값을 지웁니다.
 
 ## 11. 확인
 

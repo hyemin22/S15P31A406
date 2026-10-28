@@ -59,6 +59,26 @@ class AppErrorPageTests {
     }
 
     @Test
+    fun onlyLoginRequiredPageTellsThePortalToReopenTheWholeWindowWithItsOwnScriptHash() {
+        val plain = MockHttpServletResponse().also { page.write(it, 401) }
+        assertFalse(plain.contentAsString.contains("reason:"))
+        val response = MockHttpServletResponse()
+        page.loginRequired(response)
+        assertEquals(401, response.status)
+        val script = requireNotNull(Regex("<script>(.*?)</script>").find(response.contentAsString)?.groupValues?.get(1))
+        assertEquals(
+            "if(window.parent!==window){window.parent.postMessage({type:'gscode:app-status',status:401," +
+                "reason:'login-required'},'https://platform.example.invalid')}",
+            script,
+        )
+        val hash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(script.toByteArray(Charsets.UTF_8)))
+        val csp = requireNotNull(response.getHeader("Content-Security-Policy"))
+        assertTrue(csp.contains("script-src 'sha256-$hash'"))
+        assertTrue(csp.endsWith("frame-ancestors 'self' https://platform.example.invalid"))
+        assertTrue(response.contentAsString.contains("<title>401"))
+    }
+
+    @Test
     fun accessDeniedPageExplainsWhatToDoAndUsesTheConfiguredPlatformOrigin() {
         val response = MockHttpServletResponse()
         page.write(response, 403)

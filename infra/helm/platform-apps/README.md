@@ -2,6 +2,14 @@
 
 인증·배포·운영 앱을 배포하는 차트입니다. 운영 반영은 배포 정의 저장소의 플랫폼 값과 Argo CD를 사용합니다([ADR 0023](../../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)). 비밀값을 values에 넣지 않습니다.
 
+## Entra OIDC 설정
+
+인증 프로토콜은 [ADR 0037](../../../docs/wiki/02-architecture/adr/0037-entra-oidc-login.md)의 OIDC를 사용합니다. 등록 정보는 개발용(`global.oidc.dev`, 기본 켜짐)과 회사(`global.oidc.corp`, 기본 꺼짐) 두 개입니다(S15P31A406-360).
+`auth-env` ExternalSecret은 켠 등록 정보의 `<global.ssmPrefix>/auth/oidc/<dev|corp>/issuer-uri`, `client-id`, `client-secret`만 읽습니다. 값을 사람이 먼저 등록하고 켭니다. 값 없이 켜면 ExternalSecret 동기화가 실패합니다. 둘 다 끄면 렌더링을 거절합니다.
+`global.oidc.dev.enabled`는 인증 서버의 `AUTH_OIDC_DEV_ENABLED`로도 들어가, 끄면 개발용 로그인 버튼과 시작·콜백 주소가 함께 닫힙니다. 클레임 이름은 등록 정보마다 `nameClaim`·`emailClaim`·`employeeNumberClaim`입니다.
+콜백은 인증 호스트의 `/login/oauth2/code/entra-dev`, `/login/oauth2/code/entra-corp`이며 각 Entra 앱의 Web Redirect URI에 같은 주소를 등록합니다.
+기존 SAML SSM 값을 새 키로 자동 변환하지 않습니다. 이 변경은 차트·Terraform 소스만 갱신하며 실제 인프라에는 적용하지 않습니다.
+
 ## 운영 관리 가짜 구현 허용
 
 운영 관리 API에는 가짜 구현(배포 플랫폼 런타임 제어·담당 변경, 앱 백업, 공용 DB 앱 테이블 삭제)이 남아 있습니다. `FakeImplementationGuard`는 플랫폼 JWT를 검증하는 환경에서 `OPS_ALLOW_FAKES=true`가 없으면 기동을 막으므로, 차트는 `ops.allowFakes`(기본 true)를 ops 컨테이너의 `OPS_ALLOW_FAKES`로 넣고 `replicas.opsBackend: 1`로 띄웁니다(S15P31A406-269). 실제 구현 전까지 중지·보관·폐기와 담당 변경은 기록만 바뀝니다. 남은 가짜 목록은 [운영 인프라 매뉴얼 10-3](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-3-배포와-argo-cd-토큰)에 있습니다. 가짜가 모두 실제 구현으로 바뀌면 false로 돌립니다.
@@ -48,6 +56,18 @@ opsDeploymentInternal:
 활성화하면 ExternalSecret이 `<global.ssmPrefix>/service-tokens/ops-deployment-internal`을 읽어 `secretName`의 `token` 키를 만듭니다. ops와 배포 플랫폼의 컨테이너에는 같은 키를 `OPS_DEPLOYMENT_INTERNAL_TOKEN` 환경변수로 주입합니다. 인증 서버에는 이 토큰을 주입하지 않습니다. 차트는 ops replicas와 외부 경로를 바꾸지 않습니다.
 
 SSM 값이 없거나 ExternalSecret 동기화가 실패하면 필수 Secret을 참조하는 Pod가 시작을 기다립니다. SSM 등록을 먼저 끝내고 활성화합니다. 실행 중인 프로세스는 Secret 변경만으로 환경변수를 다시 읽지 않으므로, 교체·재시작은 운영 담당자가 진행합니다. 자동 재발급·자동 재시작 설정은 없습니다.
+
+## 배포 플랫폼 → 운영 관리 내부 호출 Secret
+
+포털·MCP의 앱 로그(LOG-01)는 배포 플랫폼이 운영 관리 `/internal/v1/apps/**`(INT-06)에 묻습니다([ADR 0036](../../../docs/wiki/02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 위와 반대 방향이라 용도가 다른 JWT(`DEPLOYMENT_OPS_INTERNAL`)를 씁니다. 기본값은 false이고, 끄면 앱 로그는 ERR-LOG-03(503)입니다.
+
+```yaml
+deploymentOpsInternal:
+  enabled: false
+  secretName: gscode-deployment-ops-internal-v1
+```
+
+인증 서버로 `DEPLOYMENT_OPS_INTERNAL` JWT를 발급해 `<global.ssmPrefix>/service-tokens/deployment-ops-internal`에 등록한 뒤(`publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`) 켭니다. 켜면 ExternalSecret이 그 경로로 `secretName`의 `token` 키를 만들고, ops와 배포 플랫폼에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다. 배포 플랫폼은 클러스터 안 주소(`OPS_BASE_URL=http://ops-backend:8080`)로 부르므로 HTTPRoute를 더하지 않습니다. 운영 관리 주소의 `/internal`은 지표 수집 대상 목록만 ops-backend로 가고 그 밖의 경로는 운영 관리 화면으로 가서, 이 내부 API는 바깥에서 닿지 않습니다.
 
 ## 검증
 
