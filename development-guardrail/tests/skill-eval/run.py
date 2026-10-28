@@ -1,6 +1,6 @@
 """스킬 검증 공통 실행기입니다. 케이스를 실행하고, 기록을 공통 형식으로 바꿔 채점하고, 반복 실행 결과를 집계합니다.
 
-    python run.py trigger [--repeat 3] [--only P1,D2] [--model sonnet]
+    python run.py trigger [--repeat 3] [--only P1,D2] [--model sonnet] [--resume <결과 폴더>]
     python run.py behavior [--repeat 1] [--only plan-similar-app]
     python run.py report <결과 폴더> [--regrade]
 
@@ -111,24 +111,45 @@ def run_case(case, kind, out_dir, model):
     return transcript, grade
 
 
+def runner_failure(case, kind, out_dir, error):
+    """실행기 쪽 오류(포트, 작업 폴더 등)로 실행하지 못한 반복을 실행 오류로 남깁니다. 다른 반복은 이어서 돌립니다."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = {"adapter": "claude-code", "stop": "runner_error", "error": f"실행기 오류: {type(error).__name__}: {error}"}
+    transcript = {"case": case["id"], "meta": meta, "events": [], "mcpCalls": [], "files": {}}
+    grade = grader.grade_trigger(case, transcript) if kind == "trigger" else grader.grade_behavior(case, transcript)
+    write_json(out_dir / "transcript.json", transcript)
+    write_json(out_dir / "grade.json", grade)
+    return transcript, grade
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def execute(kind, repeat, only, model):
+def execute(kind, repeat, only, model, resume=None):
+    """케이스를 반복 실행합니다. `resume`이면 그 결과 폴더에서 기록이 없거나 실행기 오류로 끝난 반복만 다시 돌립니다."""
     cases = load_cases(kind, only)
     if not cases:
         sys.exit("실행할 케이스가 없습니다.")
-    result_dir = HERE / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}-{kind}"
-    print(f"{kind}: 케이스 {len(cases)}개 × {repeat}회 = 모델 실행 {len(cases) * repeat}회 → {result_dir}")
-    for case in cases:
-        for n in range(1, repeat + 1):
-            out_dir = result_dir / "runs" / f"{case['id']}-{n}"
+    result_dir = Path(resume) if resume else HERE / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}-{kind}"
+    todo = [(case, n) for case in cases for n in range(1, repeat + 1) if not finished(result_dir / "runs" / f"{case['id']}-{n}")]
+    print(f"{kind}: 케이스 {len(cases)}개 × {repeat}회 중 모델 실행 {len(todo)}회 → {result_dir}")
+    for case, n in todo:
+        out_dir = result_dir / "runs" / f"{case['id']}-{n}"
+        try:
             transcript, grade = run_case(case, kind, out_dir, model)
-            meta = transcript["meta"]
-            status = "통과" if grade["passed"] else "실패"
-            print(f"  {case['id']} #{n}: {status} ({meta.get('stop')}, {meta.get('seconds')}초, API 요금 환산 ${meta.get('costUsd', 0):.3f})", flush=True)
+        except Exception as error:  # 한 반복의 실행기 오류로 나머지 반복을 멈추지 않습니다.
+            transcript, grade = runner_failure(case, kind, out_dir, error)
+        meta = transcript["meta"]
+        status = "통과" if grade["passed"] else "실패"
+        print(f"  {case['id']} #{n}: {status} ({meta.get('stop')}, {meta.get('seconds')}초, API 요금 환산 ${meta.get('costUsd', 0):.3f})", flush=True)
     report(result_dir)
+
+
+def finished(run_dir):
+    """기록이 있고 실행기 오류로 끝나지 않은 반복입니다. 이어서 돌릴 때 건너뜁니다."""
+    path = run_dir / "transcript.json"
+    return path.exists() and json.loads(path.read_text(encoding="utf-8"))["meta"].get("stop") != "runner_error"
 
 
 def report(result_dir, regrade=False):
@@ -241,11 +262,12 @@ def main():
     parser.add_argument("--only", help="쉼표로 구분한 케이스 ID")
     parser.add_argument("--model", help="Claude Code 모델(비우면 기본 모델)")
     parser.add_argument("--regrade", action="store_true", help="report일 때 저장한 기록을 지금 케이스로 다시 채점")
+    parser.add_argument("--resume", help="이 결과 폴더에서 기록이 없거나 실행기 오류로 끝난 반복만 이어서 돌림")
     args = parser.parse_args()
     if args.kind == "report":
         report(args.target, args.regrade)
     else:
-        execute(args.kind, args.repeat, set(args.only.split(",")) if args.only else None, args.model)
+        execute(args.kind, args.repeat, set(args.only.split(",")) if args.only else None, args.model, args.resume)
 
 
 if __name__ == "__main__":

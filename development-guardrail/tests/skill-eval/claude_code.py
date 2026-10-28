@@ -105,7 +105,8 @@ class Run:
         self.mode = mode
         self.user = UserSimulator(case)
         self.allow_commands = [re.compile(p) for p in case.get("allowCommands", [])]
-        self.limits = {"trigger": (8, 300), "behavior": (60, 1200)}[mode]
+        # (도구 호출 한도, 초). 나서지 않는 프롬프트는 일반 코드 작업을 하므로 트리거도 넉넉히 둡니다.
+        self.limits = {"trigger": (20, 300), "behavior": (60, 1200)}[mode]
         self.events = []
         self.meta = {"adapter": "claude-code", "plugin": plugin_version(), "isolation": None}
         self._pending = {}

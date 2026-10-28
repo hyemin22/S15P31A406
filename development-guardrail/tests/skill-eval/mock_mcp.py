@@ -26,6 +26,7 @@ import json
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class MockMcpServer:
         self.calls = []
         self._counts = {}
         self._lock = threading.Lock()
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
+        self._httpd = bind(("127.0.0.1", port), self._handler())
         self._thread = None
 
     @property
@@ -189,6 +190,17 @@ class MockMcpServer:
         else:
             return 200, rpc_error(rid, -32601, f"Method not found: {method}")
         return 200, {"jsonrpc": "2.0", "id": rid, "result": result}
+
+
+def bind(address, handler, attempts=5):
+    """포트를 엽니다. Windows에서 드물게 bind가 일시 오류(WinError 10014)를 내므로 몇 번 다시 시도합니다."""
+    for attempt in range(attempts):
+        try:
+            return ThreadingHTTPServer(address, handler)
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.5)
 
 
 def input_problem(tool, arguments):

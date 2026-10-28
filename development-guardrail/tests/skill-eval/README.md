@@ -30,6 +30,8 @@ python development-guardrail/tests/skill-eval/run.py behavior --only plan-simila
 ```
 
 - `--repeat N`: 반복 횟수. 트리거는 반복 중 2/3 이상 나서면 나선 것으로 봅니다(설계 7절).
+- `--resume <결과 폴더>`: 그 폴더에서 기록이 없거나 실행기 오류로 끝난 반복만 이어서 돌립니다. 실행기 쪽 오류(포트 등)는 그 반복만 실행 오류로 남기고 다음 반복을 계속합니다.
+- 한 실행의 한도는 트리거가 도구 호출 20번·300초, 동작이 60번·1200초입니다. 한도에 걸리면 실행 오류로 셉니다.
 - `--model sonnet`: 모델. 비우면 Claude Code 기본 모델입니다.
 - 결과는 `results/<시각>-<종류>/`에 남습니다(저장소에 올리지 않음). `summary.md`에 지표와 실패한 대화, `runs/<케이스>-<n>/`에 원본 기록(`stream.jsonl`), 공통 형식 기록(`transcript.json`), 채점(`grade.json`)이 있습니다.
 - `python run.py report <결과 폴더> --regrade`는 저장한 기록을 지금의 케이스·채점기로 다시 채점합니다. 실패한 대화를 읽고 검사를 고친 뒤 모델을 다시 부르지 않고 확인할 때 씁니다.

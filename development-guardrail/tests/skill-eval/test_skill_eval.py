@@ -12,6 +12,7 @@ import json
 import re
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -20,6 +21,7 @@ import backend_tools
 import claude_code
 import grader
 import run
+import mock_mcp
 from mock_mcp import MockMcpServer, load_tools
 
 HERE = Path(__file__).resolve().parent
@@ -132,6 +134,21 @@ class MockServerTest(unittest.TestCase):
             self.assertFalse(call(mock.url, "create_project", {**valid, "templateId": "2"})[1]["isError"])
             self.assertEqual([c["kind"] for c in mock.calls], ["input_error"] * 4 + ["ok"])
 
+    def test_포트를_여는_일시_오류는_다시_시도한다(self):
+        real = mock_mcp.ThreadingHTTPServer
+        attempts = []
+
+        def flaky(*args):
+            attempts.append(1)
+            if len(attempts) < 3:
+                raise OSError("WinError 10014")
+            return real(*args)
+
+        with unittest.mock.patch.object(mock_mcp, "ThreadingHTTPServer", flaky), unittest.mock.patch.object(mock_mcp.time, "sleep"):
+            with MockMcpServer({"tools": {}}) as mock:
+                self.assertTrue(mock.url.startswith("http://127.0.0.1:"))
+        self.assertEqual(len(attempts), 3)
+
     def test_시나리오에_없는_도구는_따로_기록한다(self):
         with MockMcpServer({"tools": {}}) as mock:
             self.assertTrue(call(mock.url, "list_templates", {})[1]["isError"])
@@ -167,6 +184,18 @@ class CaseTest(unittest.TestCase):
     def test_가짜_원격_주소가_대시보드의_저장소_경로와_같다(self):
         repo_url = self.base["get_my_dashboard"]["data"]["projects"][0]["repoUrl"]
         self.assertTrue(run.REMOTE.removesuffix(".git").endswith("/" + repo_url))
+
+    def test_실행기_오류는_그_반복만_실행_오류로_남기고_이어_돌릴_때_다시_한다(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "runs" / "N1-1"
+            transcript, grade = run.runner_failure({"id": "N1", "should": None}, "trigger", out_dir, OSError("WinError 10014"))
+            self.assertFalse(grade["passed"])
+            self.assertIn("실행기 오류", grade["error"])
+            self.assertFalse(run.finished(out_dir))
+            transcript["meta"]["stop"] = "done"
+            run.write_json(out_dir / "transcript.json", transcript)
+            self.assertTrue(run.finished(out_dir))
+            self.assertFalse(run.finished(Path(tmp) / "runs" / "N1-2"))
 
     def test_GSCode_작업_폴더는_템플릿_복사본이고_원격이_있다(self):
         workdir = run.prepare_workdir({"repo": "gscode"})
