@@ -202,6 +202,7 @@
     owner: root
     group: root
     mode: "0640"
+  register: monitoring_compose_file
 
 - name: Prometheus·Loki·Grafana 실행
   community.docker.docker_compose_v2:
@@ -227,6 +228,8 @@
   when:
     - item.changed | bool
     - not ansible_check_mode or monitoring_dir_before.stat.exists
+    # --check에서는 Compose 파일이 실제로 바뀌지 않으므로, 새로 더하는 서비스(예: grafana)는 서버 Compose에 아직 없습니다.
+    - not (ansible_check_mode and monitoring_compose_file is changed)
 
 - name: Prometheus가 뜰 때까지 대기
   ansible.builtin.uri:
