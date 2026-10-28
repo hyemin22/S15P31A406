@@ -105,6 +105,8 @@ class AppAccessIntegrationTests {
         finishRecords()
         requireNotNull(redis.connectionFactory).connection.use { it.serverCommands().flushDb() }
         jdbc.update("DELETE FROM app_daily_access")
+        // 정리 기록은 지울 수 없는(append-only) 표라 TRUNCATE로 비웁니다.
+        jdbc.update("TRUNCATE lifecycle_event")
         jdbc.update("DELETE FROM app")
         jdbc.update("DELETE FROM template")
         jdbc.update("DELETE FROM member")
@@ -182,6 +184,32 @@ class AppAccessIntegrationTests {
                 .response
         val header = response.getHeaders("Set-Cookie").first { it.startsWith(BrowserCookies.NAME + "=") }
         return Cookie(BrowserCookies.NAME, header.substringAfter('=').substringBefore(';'))
+    }
+
+    @Test
+    fun appsBeingStoppedAreClosedOnBothHostsUntilTheStopEnds() {
+        val token = "Bearer " + InstrumentationTestTokens.health
+        val appId = requireNotNull(jdbc.queryForObject("SELECT app_id FROM app WHERE domain = 'sales'", Long::class.java))
+
+        fun statuses() =
+            listOf(host, "sales.gscode.co.kr").map { appHost ->
+                mvc
+                    .get("/internal/v1/app-access/check/actuator/health") {
+                        header("Host", appHost)
+                        header("Authorization", token)
+                    }.andReturn()
+                    .response.status
+            }
+
+        // 운영 관리가 중지를 시작하면(STOP_STARTED) 상태가 아직 OPERATING이어도 두 주소를 닫습니다.
+        jdbc.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOP_STARTED')", appId)
+        cache.invalidateApps()
+        assertEquals(listOf(404, 404), statuses())
+
+        // 중지가 실패해 끝나면 다시 엽니다.
+        jdbc.update("INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'STOP_FAILED', 'BACKUP')", appId)
+        cache.invalidateApps()
+        assertEquals(listOf(200, 200), statuses())
     }
 
     @Test
