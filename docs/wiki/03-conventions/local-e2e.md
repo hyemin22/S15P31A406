@@ -268,6 +268,7 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 - 프로젝트 상세·승인 화면의 `serviceUrl`, `devServiceUrl`을 로컬 주소로 받으려면 `.env`에 `SERVICE_BASE_DOMAIN=gscode.localhost`, `SERVICE_URL_SCHEME=https`를 넣고 배포 백엔드를 다시 띄웁니다(`.env.example` 참고). 없으면 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다.
 - 인증 서버도 `SERVICE_BASE_DOMAIN`을 읽습니다. 앱 접근 인증(`AUTH_APP_ACCESS_ENABLED=true`)을 켜면 `AUTH_PUBLIC_ORIGIN`이 `https://auth.<SERVICE_BASE_DOMAIN>`이거나, 기본 도메인이 `.localhost`일 때 호스트 인증 서버 `https://localhost:<포트>`여야 인증 서버가 뜹니다(`.env.example`은 `https://localhost:8082`).
 - 개발 주소는 `<도메인>.dev.<기본 도메인>`입니다(ADR 0016). 배포 정의 저장소의 라우팅 차트가 예전 형식(`<도메인>-dev`)이면 개발 주소가 404이므로, 내 `e2e/<사용자>` 브랜치에 `master`를 병합했는지 확인합니다.
+- 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 배포 정의 저장소의 앱 차트가 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 넣어 로그가 JSON 한 줄입니다(가드레일 G-11, [MR !7](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/7)). 그 MR이 `master`에 병합된 뒤 내 `e2e/<사용자>` 브랜치에 `master`를 병합해야 로컬 앱에도 들어갑니다. `kubectl logs`가 텍스트 형식이면 병합했는지 확인합니다.
 - SeaweedFS는 앱을 지운 뒤에도 빈 디렉터리 항목(`PRE <앱>/`)을 남깁니다. `s3 ls --recursive`로 객체가 0개인지 봅니다.
 - 처음 빌드는 BuildKit 컨테이너 빌더(`gscode-insecure-registry`)와 빌드 도구 이미지를 받느라 더 걸립니다.
 
