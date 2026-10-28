@@ -15,7 +15,7 @@ GSCode 플러그인의 기획(`gscode-plan`)·배포(`gscode-deploy`) 스킬이 
 | `tools.json` | mock 서버의 도구 목록. `backend_tools.py`가 배포 플랫폼 백엔드의 `@McpApi`에서 만듭니다 |
 | `fixtures/base.json` | 모든 케이스가 함께 쓰는 기본 응답. 가짜 앱 하나와 가짜 표 세 개만 씁니다 |
 | `cases/trigger.json`, `cases/behavior/*.json` | 트리거 케이스와 동작 케이스 |
-| `test_skill_eval.py` | 실행기 자체의 단위 테스트(모델을 부르지 않음) |
+| `test_skill_eval.py` | 실행기 자체의 단위 테스트(모델을 부르지 않음). 플랫폼 CI의 `guardrail-tests`가 돌립니다 |
 
 ## 실행
 

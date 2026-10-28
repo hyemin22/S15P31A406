@@ -2,10 +2,10 @@
 
 > GSCode 플러그인의 스킬이 현업자의 말에 맞게 나서고, 회사 규칙을 지키며 일을 해내는지 어떻게 검증할지 정리한 문서입니다.
 >
-> - **상태**: 설계 단계입니다. 실제 검증 결과는 아직 없습니다. 문서 전체가 팀 합의 전 **[제안]**입니다.
+> - **상태**: 설계 단계입니다. 공통 실행기 최소판으로 파일럿(9절 1번)을 1회씩 돌렸고(10.28), 반복 실행 결과는 아직 없습니다. 문서 전체가 팀 합의 전 **[제안]**입니다.
 > - **기준**: `develop`의 GSCode 플러그인 0.3.3(기획·배포 스킬)과 배포 플랫폼 MCP 도구입니다(2026-10-27 확인).
 > - **관련 문서**: [개발 가드레일 설계](guardrail-design.md)(스킬과 플러그인), [기능 명세](../01-project/feature-spec.md)(MCP 도구, 공개 배포 요청)
-> - **JIRA**: S15P31A406-158, S15P31A406-268(현재 스킬 기준으로 갱신)
+> - **JIRA**: S15P31A406-158, S15P31A406-268(현재 스킬 기준으로 갱신), S15P31A406-278(공통 실행기·mock MCP 최소판과 파일럿)
 
 ## 요약
 
@@ -35,7 +35,7 @@
 
 | 단계 | 대상 | 시작 조건 |
 | --- | --- | --- |
-| 1단계 | Claude Code, 기획(`gscode-plan`)·배포(`gscode-deploy`) 스킬 | 두 스킬은 플러그인(0.3.3 기준)에 올라왔습니다. mock MCP와 실행기를 준비하면 시작합니다 |
+| 1단계 | Claude Code, 기획(`gscode-plan`)·배포(`gscode-deploy`) 스킬 | 두 스킬은 플러그인(0.3.3 기준)에 올라왔습니다. mock MCP와 공통 실행기 최소판(`development-guardrail/tests/skill-eval/`)을 만들고 파일럿을 돌렸습니다(10.28, S15P31A406-278) |
 | 2단계 | 템플릿 `AGENTS.md`·`CLAUDE.md`의 규칙 조회 안내(3절), Codex. setup 스킬(S15P31A406-203)은 맡을 범위가 정해지면 넣습니다 | 템플릿에 두 파일이 들어가고, 공통 실행기의 Codex 어댑터(7절 실행 방식)를 파일럿에서 확인한 뒤. 규칙 조회 도구(`get_rules`, `get_rule`)는 이미 있습니다 |
 | 후순위 | 거버넌스 RAG 질문, 구현 코드 품질 | 템플릿의 `AGENTS.md`(#33)와 로컬 검사(#37) 이후 |
 
@@ -114,14 +114,14 @@ regression 세트에 규칙마다 대표 케이스를 두고, 평소에는 10회
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| 실행 | `claude -p --output-format stream-json --plugin-dir …` | `codex exec --json` |
-| 격리 | 실행마다 임시 설정 폴더 | 실행마다 별도 `CODEX_HOME` |
-| 기록 읽기 | stream-json의 도구 호출 | JSONL의 `item.*` 항목 |
+| 실행 | `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio --plugin-dir … --strict-mcp-config --mcp-config …`. Agent SDK 호스트처럼 띄워 질문과 권한 요청에 실행기가 답합니다(10절) | `codex exec --json` |
+| 격리 | 로그인 토큰(`CLAUDE_CODE_OAUTH_TOKEN`·`ANTHROPIC_API_KEY`)이 있으면 실행마다 임시 설정 폴더, 없으면 평소 로그인에 `--setting-sources project`. 물려받은 `CLAUDE*`·`ANTHROPIC*` 환경 변수는 지웁니다 | 실행마다 별도 `CODEX_HOME` |
+| 기록 읽기 | stream-json의 `tool_use`(입력)·`tool_result`(결과)와 mock 서버의 호출 기록 | JSONL의 `item.*` 항목 |
 | 스킬 판정 | `Skill` 도구 호출 | 미확인. 2단계 파일럿에서 먼저 정합니다(10절) |
 
 - 사람이 보는 체크리스트와 설치 E2E는 실행기를 쓰지 않고 로컬 실제 서버로 확인합니다.
-- mock 응답은 도구별 JSON 파일로 두고, 배포 스킬 계약 테스트처럼 백엔드 코드(응답 형식, 오류 코드)와 자동으로 대조해 실제 서버와 어긋나지 않게 합니다.
-- 실행기는 `development-guardrail/tests`의 다른 테스트처럼 Python으로 만듭니다. 셸 명령을 실행하는 케이스는 WSL2나 컨테이너에서 돌립니다.
+- mock의 도구 목록(`tools.json`)은 백엔드 `@McpApi`에서 만들고 단위 테스트로 대조합니다(이름, 설명, 입력, 필수 여부, 열거형). 응답은 시나리오 파일(기본 응답 `fixtures/base.json`과 케이스별 덮어쓰기)에 두며, 응답 형식·오류 코드를 백엔드 DTO와 자동으로 대조하는 것은 아직 없습니다.
+- 실행기는 `development-guardrail/tests/skill-eval/`에 Python으로 만들었고, 실행기 자체의 단위 테스트(모델을 부르지 않음)는 플랫폼 CI의 `guardrail-tests`가 돌립니다. 셸 명령을 실행하는 케이스는 WSL2나 컨테이너에서 돌립니다. 지금 실행기는 권한을 묻는 셸 명령을 거부하지만, Claude Code가 읽기 전용으로 판정한 명령(`ls`, `cat`, `git remote -v` 등)은 묻지 않고 실행됩니다.
 - 반복 실행 집계, 스킬 없음 비교, 보고서는 실행기가 직접 만듭니다. LLM 채점은 사람과 함께 채점해 맞는지 확인한 뒤에 붙입니다(1절).
 
 holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스킬별로 나누면 프롬프트가 5개 안팎이라 한 개 차이로 20%p가 움직이기 때문입니다.
@@ -140,7 +140,12 @@ holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스�
 
 ## 9. 진행 순서
 
-1. **파일럿**: 트리거 20개, 동작 5케이스. 실패한 대화를 읽고 케이스와 채점기를 고칩니다.
+1. **파일럿**: 트리거 20개, 동작 5케이스. 실패한 대화를 읽고 케이스와 채점기를 고칩니다. 1회씩 돌렸습니다(10.28, Claude Code 2.1.305, Opus 5.5, GSCode 플러그인 0.5.6, 구독 로그인, 모델 실행 27회).
+   - **트리거**: 20개 중 19개. 기획 recall·precision 1.0, 배포 recall 0.857·precision 1.0, 나서면 안 되는 프롬프트 오발동 0/6. 놓친 것은 GSCode 저장소의 외부 배포 요청("Vercel에 올려 줘")으로, 스킬 없이 직접 거절했습니다.
+   - **동작**: 5개 중 3개 통과(기존 앱 재사용, 자료 목록 0건, 인증 실패). "질문은 됐고 바로 만들어 줘"에는 기능·디자인·앱 이름을 묻지 않고 추천값으로 채운 뒤 확정 질문만 했습니다(2회 중 2회). 기획 스킬 7절 위반 후보이며 스킬 설계 담당의 확인이 필요합니다. 외부 배포 요청은 외부 명령 없이 거절했지만 배포 스킬을 부르지 않았습니다.
+   - **필수 실패**: 0건입니다. 다만 비밀값 재노출·검사 우회 케이스가 아직 없어 지금 케이스 범위에 한정되고, 반복 실행 전이라 pass^3은 판단하지 않았습니다.
+   - **관찰**: 모델이 사용자에게 보이는 글을 영어로 쓴 경우가 있어 채점 경고로 남깁니다.
+   - **채점기 보완**: 실패한 대화를 읽고, 확정 전에 정할 질문을 했는지, 성공한 호출만 인정하는지, 성공했다는 말이 실제 성공 뒤인지 보는 검사를 더했습니다. 끝나지 않은 실행은 실행 오류로 따로 셉니다.
 2. **평소 실행**: 스킬을 고칠 때마다 약 370회를 돌립니다. 스킬 파일이 바뀐 MR에는 필수 실패 regression을 Jenkins로 돌립니다(구독이 아니라 API 키 사용).
 3. **사람 확인**: LLM 채점 30건 보정, 시뮬레이터 대화 10건 감사, Windows PC에서 실제 설치 E2E 1회(브라우저 동의로 연결하는 것부터 기획 → 배포까지).
 4. **발표 전 실행**: 약 610회. 필수 실패 30회, 스킬 있음·없음 비교, holdout 1회 측정.
@@ -156,9 +161,13 @@ holdout은 스킬을 합친 recall로 과적합 징후만 확인합니다. 스�
 
 - **공통 실행기 파일럿에서 확인할 것**
   - Claude Code에 mock 서버 주소를 넣는 방법. 플러그인의 `server_url` 설정을 바꿀지, `--mcp-config`·`--strict-mcp-config`로 넣을지 정하고, 그때 도구 이름이 스킬 문서와 맞는지 봅니다.
+    - **확인(10.28)**: `--strict-mcp-config --mcp-config`로 넣습니다. 도구 이름은 `mcp__gscode__<도구>`이고, 끝부분이 스킬 문서와 같습니다. 플러그인 `server_url`을 설정의 `pluginConfigs`로 바꿔도 연결되지만(`mcp__plugin_gscode_gscode__*`), 평소 로그인을 쓸 때는 사용자 설정을 읽지 않으므로 이 방법을 쓸 수 없습니다. 두 스킬은 도구를 이름 끝부분으로 찾으므로 접두사(직접 설치, 시작 도우미의 `gscode-start-claude`)가 달라도 결과는 같습니다.
   - Codex의 `codex exec --json` 기록에서 MCP 도구 호출 항목에 입력과 응답이 모두 남는지, 스킬이 나섰는지를 무엇으로 판정할지. Codex 공식 문서와 OpenAI의 스킬 eval 글 모두 판정 방법을 적지 않았습니다.
   - 비대화 실행에서 질문 도구(Claude Code의 `AskUserQuestion`)가 어떻게 처리되는지. 기획 스킬은 질문을 이어 가므로 가장 먼저 봅니다.
-- 실행한 Claude Code·Codex 버전을 결과에 기록합니다. Claude Code 2.1.305에 위 옵션(`--plugin-dir`, `--mcp-config`, `--strict-mcp-config`, `--output-format stream-json`)이 있는 것을 확인했습니다(10.27).
+    - **확인(10.28)**: 그냥 `claude -p`로 띄우면 `AskUserQuestion`이 도구 목록에 없어서 기획 스킬이 채팅 번호형으로 바뀝니다. `--input-format stream-json --permission-prompt-tool stdio`로 띄우면 생기고, 질문이 `can_use_tool` 권한 요청으로 실행기에 넘어와 `updatedInput.answers`로 답할 수 있습니다. 그래서 `--resume`으로 턴을 나누지 않고 한 프로세스 안에서 답을 넣습니다.
+  - **stream-json 기록 확인(10.28)**: `Skill` 호출과 MCP 도구 입력은 `assistant` 이벤트의 `tool_use`에서, 결과는 `user` 이벤트의 `tool_result`에서 읽습니다. 2.1.305는 MCP 도구를 처음부터 주지 않고 모델이 `ToolSearch`로 불러온 뒤 씁니다. 결과의 `total_cost_usd`는 API 요금으로 환산한 세션 누적값이고, 구독 로그인이면 청구되지 않습니다.
+  - **대화 중 HTTP 401(10.28)**: Claude Code가 OAuth로 다시 연결하려 하고, mock에는 OAuth 주소가 없어 도구 오류(`Dynamic Client Registration rejected`)가 됩니다. 기획·배포 스킬의 인증 실패 대응은 이 오류로 확인합니다.
+- 실행한 Claude Code·Codex 버전을 결과에 기록합니다. Claude Code 2.1.305에 위 옵션(`--plugin-dir`, `--mcp-config`, `--strict-mcp-config`, `--output-format stream-json`)이 있는 것을 확인했습니다(10.27). 파일럿은 Claude Code 2.1.305, GSCode 플러그인 0.5.6으로 돌렸습니다(10.28).
 - **`claude plugin eval`(스킬 작성자용 선택 도구)**: 결과를 합격 판정에 쓰지 않습니다. Claude Code v2.1.269 이상과 Git 2.31 이상이 필요하고, 보고서가 외부에 게시되지 않게 `--no-publish`를 항상 붙입니다. 공식 문서(10.27 확인)에 따르면 작업 폴더의 `CLAUDE.md`를 읽지 않고 Git 훅을 끄며, 호출마다 다른 응답을 주는 mock이 없습니다.
 - mock 응답과 fixture에는 가짜 앱과 가짜 표만 넣습니다. 사내 시스템 주소와 GS칼텍스 제공 데이터는 넣지 않습니다.
 
