@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작·보관·복구 등 작업, 사용 기간 연장")
+@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작 작업, 사용 기간 연장")
 @RestController
 @RequestMapping("/api/v1")
 class LifecycleController(
@@ -38,7 +38,7 @@ class LifecycleController(
     @Operation(
         summary = "LC-01 정리 현황",
         description =
-            "권한: 관리자, 승인자. `stage`는 INACTIVE·STOPPED·ARCHIVED·DISPOSED(기본 INACTIVE). " +
+            "권한: 관리자, 승인자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). 정리 2단계 전에 보관된 앱은 ARCHIVED로 조회합니다. " +
                 "남은 일수 적은 순(알림 전이면 뒤), 폐기는 폐기일 최신순. 비활성인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
     )
     @GetMapping("/admin/services/lifecycle")
@@ -100,7 +100,7 @@ class LifecycleController(
         summary = "LC-05 연장 화면 조회",
         description =
             "권한: 담당자, 관리자. 알림 링크로 연 연장 화면이 버튼과 안내 문구를 고르는 데 씁니다. " +
-                "blockedReason: null(연장 가능)·NOT_INACTIVE(담당자인데 비활성 아님)·STOPPING(중지 진행 중)·STOPPED(중지·보관·폐기)·OTHER_OPERATION.",
+                "blockedReason: null(연장 가능)·NOT_INACTIVE(담당자인데 비활성 아님)·STOPPING(중지 진행 중)·STOPPED(중지·폐기, 지난 보관 포함)·OTHER_OPERATION.",
     )
     @GetMapping("/services/{projectId}/extension")
     fun extension(

@@ -7,10 +7,10 @@ import org.springframework.stereotype.Repository
 
 /**
  * 헬스체크 대상을 조회합니다(기능 명세서 9.1.4). 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)의 배포가 있는 환경 중에서,
- * 가동 중(`DEVELOPING`·`OPERATING`)이고 진행 중 작업이 없거나, 재시작·복구 작업 중인 앱이 대상입니다.
+ * 가동 중(`DEVELOPING`·`OPERATING`)이고 진행 중 작업이 없거나, 재시작 작업 중인 앱이 대상입니다.
  *
  * - 중지 작업 중에는 서빙을 막는 동안의 실패가 장애로 보이지 않게 검사하지 않습니다.
- * - 재시작·복구 작업 중에는 저장 상태가 `STOPPED`·`ARCHIVED`여도 기동을 확인해야 하므로 검사합니다.
+ * - 재시작 작업 중에는 저장 상태가 `STOPPED`여도 기동을 확인해야 하므로 검사합니다.
  * - 대상 규칙은 DB 함수 `ops_app_health_checked`에 두고, 헬스 조회(OPS-02)·목록·요약도 같은 함수를 씁니다.
  */
 @Repository
