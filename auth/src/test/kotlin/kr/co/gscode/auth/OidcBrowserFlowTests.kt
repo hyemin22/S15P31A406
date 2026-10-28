@@ -160,7 +160,7 @@ class OidcBrowserFlowTests {
     fun verifiedOidcIdentityCreatesExistingPlatformSessionAndReturnsWithoutTokenInUrl() {
         val result = complete(start())
         assertEquals(302, result.response.status)
-        assertEquals("https://localhost:5173/auth/callback", result.response.redirectedUrl)
+        assertEquals("https://gscode.localhost:5173/auth/callback", result.response.redirectedUrl)
         assertTrue(
             result.response.getHeaders("Set-Cookie").any {
                 it.startsWith(BrowserCookies.NAME + "=") &&

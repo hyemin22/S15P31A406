@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 class AuthConfigurationTests {
     @Test
     fun oidcSessionCookieCannotBeWeakenedByEnvironmentOverrides() {
-        val browser = AuthProperties(listOf("https://localhost:5173"), "https://localhost:5173/auth/callback")
+        val browser = AuthProperties(listOf("https://gscode.localhost:5173"), "https://gscode.localhost:5173/auth/callback")
         val oidc =
             kr.co.gscode.auth.oidc
                 .OidcProperties()
@@ -56,7 +56,7 @@ class AuthConfigurationTests {
 
     @Test
     fun `환경 혼용과 배포 환경 OIDC 비활성화 및 비보안 쿠키를 차단한다`() {
-        val browser = AuthProperties(listOf("https://localhost:5173"), "https://localhost:5173/auth/callback")
+        val browser = AuthProperties(listOf("https://gscode.localhost:5173"), "https://gscode.localhost:5173/auth/callback")
         val oidc =
             kr.co.gscode.auth.oidc
                 .OidcProperties()

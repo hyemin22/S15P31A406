@@ -16,6 +16,8 @@ local/dev/prod를 혼용하지 않습니다. dev/prod는 OIDC 비활성화·필�
 
 ## 로컬 설정
 
+브라우저 주소는 [로컬 URL 컨벤션](local-domains.md)에 맞춥니다. 포털은 `https://gscode.localhost:5173`, 관리자는 `https://admin.gscode.localhost:5174`, 인증은 `https://auth.gscode.localhost`입니다. 기존 `.env`의 주소가 기본값을 덮어쓰므로 CORS·로그인 복귀·프론트 설정과 앱 CSP를 함께 갱신합니다.
+
 JDK 21, PostgreSQL 16, Redis와 로컬 HTTPS 인증서를 준비합니다. 인증서 생성·프론트 실행의 전체 순서는 [로컬 통합 테스트](local-e2e.md)를 따릅니다.
 로컬 CA 개인키·JWT 개인키·실제 Entra 설정은 커밋하지 않습니다. HTTPS 인증서와 플랫폼 JWT 키는 서로 다른 용도입니다.
 
@@ -30,10 +32,10 @@ AUTH_OIDC_ENABLED=true
 AUTH_OIDC_ISSUER_URI=https://login.microsoftonline.com/<개발용_TENANT_ID>/v2.0
 AUTH_OIDC_CLIENT_ID=<개발용_APP_CLIENT_ID>
 AUTH_OIDC_CLIENT_SECRET=<개발용_APP_CLIENT_SECRET>
-AUTH_OIDC_REDIRECT_URI=https://localhost:8082/api/v1/auth/sso/acs
+AUTH_OIDC_REDIRECT_URI=https://auth.gscode.localhost/login/oauth2/code/ent
 ```
 
-이 주소는 예전 ACS 경로를 유지한 것입니다. 현재는 SAML POST를 받지 않고 OIDC GET 콜백을 처리합니다.
+통합 개발에서는 위 콜백을 사용합니다. 기존 ACS 경로도 호환 설정으로 유지할 수 있지만 SAML POST를 받지 않고 OIDC GET 콜백을 처리합니다.
 신규 연동은 `/login/oauth2/code/ent`를 권장하며 `/api/v1/auth/sso/callback`도 지정할 수 있습니다. 어느 경로든 Entra 앱의 Web Redirect URI에 정확히 등록해야 합니다. 한 환경에서는 설정한 콜백 경로 하나만 받습니다.
 Redirect URI는 Microsoft가 인증 결과를 돌려주는 인증 서버 주소입니다. 로그인 완료 후 포털로 돌아가는 `AUTH_SUCCESS_URL`과 다릅니다.
 
@@ -63,12 +65,12 @@ kubectl --context docker-desktop apply -f infra/k8s/local/auth-oidc-route.yaml
 
 ### 기존 서비스 UI 연결
 
-임시 로그인 도구 대신 실제 UI를 연결할 때도 포트는 배포 포털 5173, 운영 관리 5174, 인증 서버 8082를 유지합니다. 전용 인증 도메인을 사용하면 포털은 `https://portal.gscode.localhost:5173`, 운영 관리는 `https://ops.gscode.localhost:5174`로 접속합니다.
+임시 로그인 도구 대신 실제 UI를 연결할 때도 포트는 배포 포털 5173, 운영 관리 5174, 인증 서버 8082를 유지합니다. 전용 인증 도메인을 사용하면 포털은 `https://gscode.localhost:5173`, 운영 관리는 `https://admin.gscode.localhost:5174`로 접속합니다.
 
 - 두 프론트의 `.env.https.local`: `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`, 각 호스트가 포함된 `LOCAL_TLS_CERT`·`LOCAL_TLS_KEY`.
-- 배포 포털: `VITE_OPS_URL=https://ops.gscode.localhost:5174`.
-- 운영 관리: `VITE_PORTAL_URL=https://portal.gscode.localhost:5173`, 기존 운영 백엔드의 `OPS_API_TARGET`.
-- 인증 서버: 허용 Origin은 위 두 UI 주소, 성공 URL은 `https://portal.gscode.localhost:5173/auth/callback`.
+- 배포 포털: `VITE_OPS_URL=https://admin.gscode.localhost:5174`.
+- 운영 관리: `VITE_PORTAL_URL=https://gscode.localhost:5173`, 기존 운영 백엔드의 `OPS_API_TARGET`.
+- 인증 서버: 허용 Origin은 위 두 UI 주소, 성공 URL은 `https://gscode.localhost:5173/auth/callback`.
 - 인증 서버의 DB·Redis·JWT 키·issuer·audience는 기존 개발 백엔드와 같은 환경을 사용합니다. 단독 로그인 테스트 DB의 회원 ID나 테스트 audience를 기존 백엔드에 전달하지 않습니다. 연결 전 기존 DB가 같은 개발용 IdP를 사용하는지 확인합니다.
 
 로컬 HTTPRoute는 `/api/v1/users`도 인증 서버로 보내므로 UI가 로그인 후 본인 이름·역할을 조회할 수 있습니다. 임시 로그인 페이지를 종료한 뒤 두 프론트를 `dev:https`로 실행합니다. 기존 개발 DB로 바꾼 직후에는 다시 로그인합니다. 신규 회원의 기본 역할은 DEVELOPER이며 운영 관리 접근에는 ADMIN 역할이 필요합니다.
@@ -109,14 +111,14 @@ Redis는 `AUTH_REDIS_HOST`, `AUTH_REDIS_PORT`, `AUTH_REDIS_USERNAME`, `AUTH_REDI
 ## 프론트와 로그인 흐름
 
 `deployment/frontend`, `ops/frontend`에서 `npm ci`, `npm run dev:https`를 실행합니다.
-각 앱의 Git 제외 파일 `.env.https.local`에는 `VITE_AUTH_BASE_URL=https://localhost:8082`를 설정합니다.
+각 앱의 Git 제외 파일 `.env.https.local`에는 `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`를 설정합니다.
 `VITE_` 값은 브라우저에 공개되므로 Client Secret·DB 비밀번호·개인키를 넣지 않습니다.
 
 1. 로그인 버튼은 브라우저를 `/api/v1/auth/sso/login`으로 이동시킵니다.
 2. 서버는 `/oauth2/authorization/ent`에서 state·nonce·PKCE(S256)를 생성하고 Microsoft 로그인 화면으로 보냅니다.
 3. Microsoft에서 계정 입력·MFA를 완료하면 등록된 Redirect URI로 일회용 코드가 돌아옵니다.
 4. 서버는 코드 교환과 ID 토큰 검증 후 기존 플랫폼 회원·Redis 세션을 만들고 브라우저 쿠키를 설정합니다.
-5. `AUTH_SUCCESS_URL`(기본 `https://localhost:5173/auth/callback`)로 돌아온 프론트는 기존 browser-token API로 플랫폼 JWT를 받습니다.
+5. `AUTH_SUCCESS_URL`(기본 `https://gscode.localhost:5173/auth/callback`)로 돌아온 프론트는 기존 browser-token API로 플랫폼 JWT를 받습니다.
 
 Microsoft 액세스·리프레시 토큰은 보관하지 않습니다. 업무 API에는 Microsoft 토큰이 아닌 GSCode 플랫폼 JWT를 사용합니다.
 진행 중 로그인은 10분·최대 8개로 제한하고 state별로 한 번만 소비합니다. 실패한 탭이 다른 탭의 요청을 지우지 않습니다.

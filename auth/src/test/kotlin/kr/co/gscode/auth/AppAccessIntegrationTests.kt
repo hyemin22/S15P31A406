@@ -57,6 +57,8 @@ import kotlin.test.assertTrue
     properties = [
         "server.ssl.enabled=false",
         "auth.app-access.enabled=true",
+        "auth.app-access.base-domain=gscode.co.kr",
+        "auth.app-access.auth-origin=https://auth.gscode.co.kr",
         "auth.access-cache.maintenance-enabled=false",
     ],
 )
@@ -323,7 +325,7 @@ class AppAccessIntegrationTests {
             }.andExpect { status { isUnauthorized() } }
         mvc
             .post("/api/v1/auth/browser-token") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
             }.andExpect { status { isUnauthorized() } }
@@ -342,7 +344,7 @@ class AppAccessIntegrationTests {
                 jsonPath("$.appName") { value("sales") }
                 jsonPath("$.memberName") { value("테스트 사용자") }
                 jsonPath("$.role") { value("DEVELOPER") }
-                jsonPath("$.homeUrl") { value("https://localhost:5173/") }
+                jsonPath("$.homeUrl") { value("https://gscode.localhost:5173/") }
                 jsonPath("$.environment") { value("DEV") }
                 jsonPath("$.memberId") { doesNotExist() }
             }
@@ -399,7 +401,7 @@ class AppAccessIntegrationTests {
         // 같은 로그인 세션이므로 플랫폼 쿠키도 끝납니다.
         mvc
             .post("/api/v1/auth/browser-token") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(BrowserCookies.NAME, assertNotNull(owner.browserToken)))
             }.andExpect { status { isUnauthorized() } }
