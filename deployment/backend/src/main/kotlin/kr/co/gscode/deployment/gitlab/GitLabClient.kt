@@ -6,18 +6,22 @@ import java.time.OffsetDateTime
 
 /**
  * 배포 플랫폼이 쓰는 GitLab API입니다.
- * 호출에 실패하면 ERR-COMMON-07(502), Fork 경로가 겹치면 ERR-REPO-04(409)를 던집니다.
+ * 호출에 실패하면 ERR-COMMON-07(502), Fork할 이름이나 경로가 겹치면 ERR-REPO-04(409)를 던집니다.
  */
 interface GitLabClient {
     /** 경로(`group/project`)로 저장소를 찾습니다. 없거나 플랫폼 계정이 접근할 수 없으면 null입니다. */
     fun findProject(path: String): GitLabProject?
 
-    /** 저장소를 Fork합니다. [namespacePath]가 null이면 토큰 계정의 개인 네임스페이스에 만듭니다. */
+    /**
+     * 저장소를 Fork합니다. [namespacePath]가 null이면 토큰 계정의 개인 네임스페이스에 만듭니다.
+     * GitLab은 네임스페이스 안에서 [name]과 [path]가 모두 유일해야 합니다. [description]이 null이면 원본 설명을 그대로 씁니다.
+     */
     fun forkProject(
         sourceProjectId: Long,
         name: String,
         path: String,
         namespacePath: String?,
+        description: String? = null,
     ): GitLabProject
 
     /**

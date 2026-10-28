@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.util.DefaultUriBuilderFactory
+import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 
 /**
@@ -55,6 +56,7 @@ class RestGitLabClient(
         name: String,
         path: String,
         namespacePath: String?,
+        description: String?,
     ): GitLabProject =
         call {
             val body =
@@ -62,6 +64,7 @@ class RestGitLabClient(
                     put("name", name)
                     put("path", path)
                     namespacePath?.let { put("namespace_path", it) }
+                    description?.let { put("description", it) }
                 }
             restClient
                 .post()
@@ -71,8 +74,20 @@ class RestGitLabClient(
                 .exchange { _, response ->
                     when {
                         response.statusCode.is2xxSuccessful -> checkNotNull(response.bodyTo(GitLabProject::class.java))
-                        response.statusCode.value() == HttpStatus.CONFLICT.value() ->
+                        response.statusCode.value() == HttpStatus.CONFLICT.value() -> {
+                            val body = response.body.readAllBytes().toString(Charsets.UTF_8)
+                            val taken = forkConflictFields(body)
+                            log.warn(
+                                "GitLab Fork 실패(HTTP 409): 이름 겹침={}, 경로 겹침={}, namespace={}, name={}, path={}, 응답={}",
+                                "name" in taken,
+                                "path" in taken,
+                                namespacePath,
+                                name,
+                                path,
+                                body.take(MAX_LOGGED_BODY),
+                            )
                             throw BusinessException(ErrorCode.REPO_PATH_DUPLICATED)
+                        }
                         else -> throw failure("저장소 Fork", response.statusCode)
                     }
                 }
@@ -255,6 +270,24 @@ class RestGitLabClient(
                 }
         }
 
+    /**
+     * Fork 409 응답에서 겹친 항목(`name`, `path`)을 찾습니다. GitLab은 `{"message": {"name": ["has already been taken"], ...}}`처럼
+     * 항목별 사유를 주고, `{"message": ["Name has already been taken"]}`처럼 문장으로 줄 때도 있습니다. 읽지 못하면 빈 집합입니다.
+     */
+    internal fun forkConflictFields(body: String): Set<String> {
+        val message = runCatching { JSON.readTree(body).path("message") }.getOrNull() ?: return emptySet()
+        if (message.isObject) {
+            return message
+                .properties()
+                .filter { (_, reasons) -> if (reasons.isContainer) !reasons.isEmpty else !reasons.isNull }
+                .map { (field, _) -> field.substringAfterLast('.').lowercase() }
+                .filter { it in CONFLICT_FIELDS }
+                .toSet()
+        }
+        val text = if (message.isString) message.asString() else message.toString()
+        return CONFLICT_FIELDS.filter { Regex("\\b$it\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) }.toSet()
+    }
+
     /** 설정이 없거나 네트워크 오류가 나면 ERR-COMMON-07로 바꿉니다. */
     private fun <T> call(block: () -> T): T {
         if (!properties.isConfigured) {
@@ -328,6 +361,11 @@ class RestGitLabClient(
     private companion object {
         const val TOKEN_HEADER = "PRIVATE-TOKEN"
         const val MAX_BRANCHES = 100
+        const val MAX_LOGGED_BODY = 500
+
+        /** Fork 409에서 구분해 로그에 남기는 항목입니다. */
+        val CONFLICT_FIELDS = listOf("name", "path")
+        val JSON: JsonMapper = JsonMapper.builder().build()
 
         /** 브랜치 보호를 만드는 최대 횟수입니다. 409가 계속되면 최대 (횟수 - 1) x 간격(4초)을 기다린 뒤 실패합니다. */
         const val PROTECT_ATTEMPTS = 5
