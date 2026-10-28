@@ -30,10 +30,18 @@ function origin(value: string | undefined): string | null {
   }
 }
 
+/** 배포 포털 화면 주소(포털 주소 + 경로). 포털 주소가 없으면 null */
+export function portalPageUrl(
+  path: string,
+  portalUrl = import.meta.env.VITE_PORTAL_URL,
+): string | null {
+  const portal = origin(portalUrl)
+  return portal ? `${portal}${path}` : null
+}
+
 /** 배포 포털의 내 정보 화면 주소. 포털 주소가 없으면 null */
 export function accountUrl(portalUrl = import.meta.env.VITE_PORTAL_URL): string | null {
-  const portal = origin(portalUrl)
-  return portal ? `${portal}/account` : null
+  return portalPageUrl('/account', portalUrl)
 }
 
 /** 화면 표시용 역할 이름 */
