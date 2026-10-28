@@ -111,9 +111,12 @@ luaScripts:
         or string.find(line, "ELB-HealthChecker", 1, true) ~= nil
     end
 
+    -- 운영 관리가 거르는 값은 배포 정의에 고정한 이미지 매니페스트 digest(<저장소>@sha256:...)입니다.
+    -- container_image(컨테이너 상태의 image)는 containerd가 이미지 설정 ID(sha256:...)를 넣으므로 쓰지 않고,
+    -- 매니페스트 digest가 든 container_hash(imageID)를 먼저 봅니다. 둘 다 「@sha256:」 뒤의 값만 받습니다.
     local function digest_of(k8s)
-      return string.match(k8s.container_image or "", "(sha256:%x+)")
-        or string.match(k8s.container_hash or "", "(sha256:%x+)")
+      return string.match(k8s.container_hash or "", "@(sha256:%x+)")
+        or string.match(k8s.container_image or "", "@(sha256:%x+)")
     end
 
     function gscode_labels(tag, timestamp, record)
