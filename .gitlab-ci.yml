@@ -77,7 +77,7 @@ deployment-backend:
   rules:
     - changes:
         # 규칙 테스트(:rules, 규칙 API)는 Git 규칙 파일(development-guardrail/policies)을 테스트 데이터로 읽습니다.
-        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*, development-guardrail/policies/**/*]
+        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*, development-guardrail/policies/**/*, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
     - changes:
         paths: *backend-shared-changes
 
@@ -222,7 +222,7 @@ image-deployment-backend:
   variables: {DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
   rules:
     - changes:
-        paths: [deployment/backend/Dockerfile*]
+        paths: [deployment/backend/Dockerfile*, deployment/backend/build.gradle.kts, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
 
 image-ops-backend:
   extends: .image
@@ -299,7 +299,7 @@ release-deployment-backend:
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
       changes:
-        paths: [deployment/backend/src/**/*, deployment/backend/build.gradle.kts, deployment/backend/Dockerfile*]
+        paths: [deployment/backend/src/**/*, deployment/backend/build.gradle.kts, deployment/backend/Dockerfile*, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
     - if: $CI_COMMIT_BRANCH == "master"
       changes:
         paths: *backend-shared-changes
