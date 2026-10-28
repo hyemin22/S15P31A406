@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HistoryIcon } from '@lucide/vue'
-import type { AppType, CleanupItem, CleanupStage, Operation } from '@/api/lifecycle'
+import type { CleanupItem, CleanupStage } from '@/api/lifecycle'
 import { errorMessage } from '@/api/client'
 import { getCleanupList } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
@@ -24,6 +24,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import { OPERATION_LABEL, TYPE_LABEL } from '@/components/common/serviceLabels'
 
 interface StageInfo {
   title: string
@@ -56,21 +57,6 @@ const STAGE_INFO: Record<CleanupStage, StageInfo> = {
   },
 }
 const STAGES: CleanupStage[] = ['INACTIVE', 'STOPPED', 'DISPOSED']
-
-const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
-}
-
-const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
-  RESTART: '재시작',
-  ARCHIVE: '보관',
-  RESTORE: '복구',
-  DISPOSE: '폐기',
-}
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 const PAGE_SIZE = 20
