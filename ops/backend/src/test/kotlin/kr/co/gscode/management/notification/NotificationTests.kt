@@ -2,7 +2,10 @@ package kr.co.gscode.management.notification
 
 import kr.co.gscode.common.notification.ExternalMessage
 import kr.co.gscode.common.notification.ExternalNotificationChannel
+import kr.co.gscode.common.notification.NotificationSentEvent
 import kr.co.gscode.common.notification.NotificationWebhookProperties
+import kr.co.gscode.common.notification.OutlookWorkflowChannel
+import kr.co.gscode.common.notification.TeamsWorkflowChannel
 import kr.co.gscode.management.TestcontainersConfiguration
 import kr.co.gscode.management.global.auth.HeaderCurrentMemberProvider
 import kr.co.gscode.management.member.domain.Member
@@ -26,6 +29,8 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.core.task.SyncTaskExecutor
 import org.springframework.core.task.TaskExecutor
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
@@ -41,8 +46,15 @@ import kotlin.test.assertTrue
 // JWT 공개키를 설정하지 않고 로컬 모드를 명시하므로 요청한 회원은 X-Member-Id 헤더로 정합니다.
 @Testcontainers(disabledWithoutDocker = true)
 @Import(TestcontainersConfiguration::class, NotificationTests.FakeChannelConfiguration::class)
-@SpringBootTest(properties = ["gscode.notification.retry.delay=1ms", "gscode.auth.local-header-auth=true"])
+@SpringBootTest(
+    properties = [
+        "gscode.notification.retry.delay=1ms",
+        "gscode.auth.local-header-auth=true",
+        "gscode.notification.portal-base-url=https://portal.example",
+    ],
+)
 @AutoConfigureMockMvc
+@RecordApplicationEvents
 class NotificationTests {
     @Autowired
     lateinit var sender: NotificationSender
@@ -64,6 +76,9 @@ class NotificationTests {
 
     @Autowired
     lateinit var webhookProperties: NotificationWebhookProperties
+
+    @Autowired
+    lateinit var applicationEvents: ApplicationEvents
 
     private lateinit var owner: Member
     private lateinit var admin: Member
@@ -114,6 +129,59 @@ class NotificationTests {
             sender.send(message(), NotificationRecipients(owners = listOf(admin), admins = true))
 
             assertEquals(1, notificationRepository.count())
+        }
+    }
+
+    /** 운영 관리 화면은 관리자만 열 수 있어, 앱 알림의 담당자 링크는 포털 앱 상세입니다(S15P31A406-331). */
+    @Nested
+    inner class OwnerLink {
+        @Test
+        fun `담당자는 포털 링크를, 관리자는 운영 관리 링크를 받고 Outlook 메일은 나눠 보낸다`() {
+            sender.send(appMessage(), NotificationRecipients(owners = listOf(owner), admins = true))
+
+            assertEquals(
+                mapOf(owner.id to "/apps/1", admin.id to "/services/1"),
+                notificationRepository.findAll().associate { it.recipient.id to it.url },
+            )
+            val (all, owners) = sentEvents()
+            // Teams·Outlook(관리자): 받는 사람 모두를 적고 운영 관리 링크, 메일은 관리자만
+            assertEquals(null, all.channels)
+            assertEquals("/services/1", all.message.url)
+            assertEquals(listOf("담당자", "관리자"), all.message.recipientNames)
+            assertEquals(listOf("m9001@example.com"), all.message.recipientEmails)
+            // Outlook(담당자): 포털 주소
+            assertEquals(setOf(OutlookWorkflowChannel.NAME), owners.channels)
+            assertEquals("https://portal.example/apps/1", owners.message.url)
+            assertEquals(listOf("m1001@example.com"), owners.message.recipientEmails)
+        }
+
+        @Test
+        fun `담당자만 받으면 Teams에는 한 번 게시하고 메일은 담당자에게 포털 링크로만 보낸다`() {
+            sender.send(appMessage(), NotificationRecipients(owners = listOf(owner)))
+
+            val (teams, owners) = sentEvents()
+            assertEquals(setOf(TeamsWorkflowChannel.NAME), teams.channels)
+            assertEquals(listOf("담당자"), teams.message.recipientNames)
+            assertEquals(setOf(OutlookWorkflowChannel.NAME), owners.channels)
+            assertEquals("https://portal.example/apps/1", owners.message.url)
+        }
+
+        @Test
+        fun `관리자인 담당자는 운영 관리 링크를 받고 발송을 나누지 않는다`() {
+            sender.send(appMessage(), NotificationRecipients(owners = listOf(admin), admins = true))
+
+            assertEquals(listOf("/services/1"), notificationRepository.findAll().map { it.url })
+            val event = applicationEvents.stream(NotificationSentEvent::class.java).toList().single()
+            assertEquals(null, event.channels)
+            assertEquals("/services/1", event.message.url)
+        }
+
+        private fun appMessage() = NotificationMessage.forApp("[중지] 매출 대시보드", "관리자가 중지했습니다.", 1)
+
+        private fun sentEvents(): Pair<NotificationSentEvent, NotificationSentEvent> {
+            val events = applicationEvents.stream(NotificationSentEvent::class.java).toList()
+            assertEquals(2, events.size)
+            return events[0] to events[1]
         }
     }
 

@@ -129,11 +129,11 @@ class CleanupBatch(
                     ?.toLocalDate()
                     ?.toString() ?: "접속 없음"
             notificationSender.send(
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("사용 확인", app.name),
                     "${app.name}이(가) 30일간 사용되지 않았습니다.\n마지막 접속: $lastAccess\n응답 기한: $respondUntil\n" +
                         "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중지하고, 중지 30일 뒤 데이터를 백업한 뒤 폐기합니다.",
-                    detailUrl(appId),
+                    appId,
                 ),
                 // 담당자가 퇴사했으면 모든 관리자에게 돌린다(기본 동작).
                 NotificationRecipients(owners = listOf(app.owner)),
@@ -154,11 +154,11 @@ class CleanupBatch(
             val owner = app.owner
             val retired = if (owner.status == MemberStatus.ACTIVE) "" else " · 퇴사"
             notificationSender.send(
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("무응답", app.name),
                     "담당자가 3일간 응답하지 않았습니다.\n담당자: ${owner.name}(${owner.employeeNo})$retired\n" +
                         "응답 기한: ${state.respondUntil}\n응답 기한이 지나면 자동으로 중지합니다. 담당 변경이나 연장이 필요하면 상세에서 처리하세요.",
-                    detailUrl(appId),
+                    appId,
                 ),
                 NotificationRecipients(admins = true),
             )
@@ -179,12 +179,12 @@ class CleanupBatch(
             val app = app(appId)
             lifecycleEventRecorder.record(appId, LifecycleEventType.DISPOSE_NOTIFIED, actorId = null)
             notificationSender.send(
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("폐기 예고", app.name),
                     "중지된 앱을 ${state.nextStageOn}에 폐기합니다.\n" +
                         "폐기하면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
                         "계속 쓰려면 폐기 예정일 전에 관리자에게 재시작을 요청하세요.",
-                    detailUrl(appId),
+                    appId,
                 ),
                 NotificationRecipients(owners = listOf(app.owner), admins = true),
             )
@@ -253,8 +253,6 @@ class CleanupBatch(
     private fun LifecycleState.nextStageReached(today: LocalDate): Boolean = nextStageOn?.isAfter(today) == false
 
     private fun app(appId: Long): App = checkNotNull(entityManager.find(App::class.java, appId)) { "앱이 없습니다. appId=$appId" }
-
-    private fun detailUrl(appId: Long) = "/services/$appId"
 
     private companion object {
         /** 현업자 알림의 응답 기한(기능 명세서 9.3.2, 오늘 + 7일) */
