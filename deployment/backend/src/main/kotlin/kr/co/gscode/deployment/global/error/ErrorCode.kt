@@ -51,6 +51,7 @@ enum class ErrorCode(
     DEV_DEPLOY_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-12", "이미 확인용 주소에 반영 중이라 취소할 수 없습니다."),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
+    APP_IN_CLEANUP(HttpStatus.CONFLICT, "ERR-SVC-01", "중지되었거나 정리 중인 앱입니다. 다시 쓰려면 관리자에게 재시작을 요청해 주세요."),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
 
     DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),

@@ -67,6 +67,23 @@ class ApprovalApiTest(
     }
 
     @Test
+    fun `중지된 앱이나 운영 관리가 정리 중인 앱은 승인하지 않고 보완 요청은 할 수 있다`() {
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOP_STARTED')", projectId)
+        decide("approve", reviewerId).andExpect { error(409, "ERR-SVC-01") }
+        assertEquals("PENDING", savedRequest()["status"])
+
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", projectId)
+        jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", projectId)
+        // 앞 요청이 테스트 트랜잭션에 올린 앱 엔티티를 비워, JDBC로 바꾼 상태를 다시 읽게 한다(실제 요청은 요청마다 트랜잭션이 따로임).
+        entityManager.clear()
+        decide("approve", reviewerId).andExpect { error(409, "ERR-SVC-01") }
+        assertEquals(mapOf("status" to "STOPPED", "deploy_image_name" to null), savedApp())
+
+        decide("request-changes", reviewerId, """{"reason": "중지된 앱입니다"}""").andExpect { status { isOk() } }
+        assertEquals("CHANGE_REQUIRED", savedRequest()["status"])
+    }
+
+    @Test
     fun `운영 중인 앱의 업데이트를 승인하면 공개 이미지를 새 버전으로 바꾼다`() {
         jdbcTemplate.update(
             "UPDATE app SET status = 'OPERATING', deploy_image_name = 'gscode/oil-stock:0.9.0' WHERE app_id = ?",
