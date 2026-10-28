@@ -86,7 +86,7 @@ class DataSourceApiTest(
                 contentType = MediaType.APPLICATION_JSON
                 content =
                     """
-                    {"name": "판매 대시보드", "domain": "sales-board", "type": "FE_ONLY", "category": "DASHBOARD",
+                    {"name": "판매 대시보드", "domain": "sales-board", "type": "STATIC_WEBSITE", "category": "DASHBOARD",
                      "templateId": $templateId, "dataSourceIds": [$dataSourceId]}
                     """.trimIndent()
             }.andExpect {

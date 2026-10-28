@@ -186,8 +186,9 @@ class McpApiTest(
         assertEquals(EXPECTED_TOOLS, names)
         val create = tools.single { it.path("name").asString() == "create_project" }
         val schema = create.path("inputSchema")
+        // type은 템플릿이 정하므로 생략할 수 있습니다(S15P31A406-340).
         assertEquals(
-            setOf("name", "domain", "type", "category", "templateId"),
+            setOf("name", "domain", "category", "templateId"),
             schema
                 .path("required")
                 .values()
@@ -201,6 +202,14 @@ class McpApiTest(
                 .path("templateId")
                 .path("type")
                 .asString(),
+        )
+        assertTrue(
+            schema
+                .path("properties")
+                .path("type")
+                .path("description")
+                .asString()
+                .contains("fullstack → FE_BE"),
         )
         assertEquals(
             listOf("DASHBOARD", "ETC"),
