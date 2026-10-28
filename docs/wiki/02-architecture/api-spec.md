@@ -477,7 +477,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 현업자가 백엔드가 있는 앱에 외부 API 키 같은 값을 등록하면, 빌드가 아니라 **실행할 때** Kubernetes Secret으로 앱 컨테이너에 들어갑니다. 저장 위치·주입·권한의 근거는 [ADR 0034](adr/0034-app-env-parameter-store-external-secrets.md)입니다.
 
-- **저장**: 값은 Parameter Store `/gscode/prod/apps/<프로젝트 ID>/<이름>`(비밀정보 SecureString, 일반 값 String)에만 둡니다. 배포 정의 저장소의 release `values.yaml`에는 이름(`envKeys`)과 버전(`envVersion`)만 적고 값은 적지 않습니다. 앱마다 한 묶음이고 확인용·공개가 같은 값을 씁니다.
+- **저장**: 값은 Parameter Store `/gscode-apps/prod/<프로젝트 ID>/<이름>`(플랫폼 비밀값 `/gscode/prod/*`와 나눈 경로)(비밀정보 SecureString, 일반 값 String)에만 둡니다. 배포 정의 저장소의 release `values.yaml`에는 이름(`envKeys`)과 버전(`envVersion`)만 적고 값은 적지 않습니다. 앱마다 한 묶음이고 확인용·공개가 같은 값을 씁니다.
 - **적용**: 바꾸면 지금 떠 있는 확인용·공개 release에 새 버전을 커밋하고, 그 환경의 pod가 새 값으로 다시 뜹니다(1~2분). 응답의 `runningEnvs`(`DEV`·`PROD`)가 다시 뜨는 환경이고, 비어 있으면 다음 확인용 배포부터 들어갑니다. 공개된 앱의 값을 바꿔도 다시 심사하지 않습니다.
 - **응답**(ENV-01~04 공통, 200): `{ "data": { "projectId", "variables": [{ "key", "value", "secret", "updatedAt" }], "runningEnvs": ["DEV", "PROD"], "maxVariables": 50, "maxValueBytes": 4096 } }`. 이름 순입니다. **비밀정보는 `value`가 항상 `null`**이고, 한 번 저장한 비밀정보 값은 누구에게도(플랫폼 자신도) 다시 보여 주지 않습니다(쓰기 전용).
 - **ENV-02 본문**: `{ "variables": [{ "key", "value", "secret", "delete" }] }`(1~50개). `delete: true`면 지우고(없는 이름은 건너뜀), 아니면 `value`로 만들거나 덮어씁니다. `secret`을 생략하면 일반 값입니다. 비밀정보를 고치려면 새 값을 다시 보냅니다.

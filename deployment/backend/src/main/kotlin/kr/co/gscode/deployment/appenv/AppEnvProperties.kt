@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  */
 @ConfigurationProperties("gscode.app-env")
 data class AppEnvProperties(
-    /** 운영: Parameter Store 경로 접두어(예: `/gscode/prod/apps`). 앱 변수는 `<접두어>/<프로젝트 ID>/<이름>`에 둡니다. */
+    /** 운영: Parameter Store 경로 접두어(예: `/gscode-apps/prod`). 앱 변수는 `<접두어>/<프로젝트 ID>/<이름>`에 둡니다. */
     val ssmPrefix: String = "",
     val region: String = "ap-northeast-2",
     /** 로컬 E2E: 값을 Secret으로 둘 Kubernetes 컨텍스트(예: `docker-desktop`). 운영 클러스터 컨텍스트를 넣지 않습니다. */

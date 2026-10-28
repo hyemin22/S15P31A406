@@ -98,7 +98,7 @@ local 프로필의 `X-Member-Id` 임시 인증은 유지합니다. 서비스 토
 
 | 환경 변수 | 내용 |
 | --- | --- |
-| `APP_ENV_SSM_PREFIX` | 운영: Parameter Store 경로 접두어(`/gscode/prod/apps`, platform-apps 차트가 넣음). Pod Identity로 쓰고, 복호화 권한은 없음 |
+| `APP_ENV_SSM_PREFIX` | 운영: Parameter Store 경로 접두어(`/gscode-apps/prod`, platform-apps 차트가 넣음). Pod Identity로 쓰고, 복호화 권한은 없음 |
 | `APP_ENV_KUBE_CONTEXT` | 로컬 E2E: 값을 Secret `app-env`로 둘 Kubernetes 컨텍스트(`docker-desktop`). kubectl이 있어야 함 |
 | `APP_ENV_KUBECTL` | 로컬 E2E: kubectl 실행 파일(기본 `kubectl`) |
 

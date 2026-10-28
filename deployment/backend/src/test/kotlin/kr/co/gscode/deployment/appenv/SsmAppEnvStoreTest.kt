@@ -33,15 +33,15 @@ import kotlin.test.assertTrue
 @ExtendWith(OutputCaptureExtension::class)
 class SsmAppEnvStoreTest {
     private val ssm = InMemorySsm()
-    private val store = SsmAppEnvStore("/gscode/prod/apps") { ssm }
+    private val store = SsmAppEnvStore("/gscode-apps/prod") { ssm }
 
     @Test
     fun `비밀정보는 SecureString, 일반 값은 String으로 앱 경로 아래에 쓴다`() {
         store.put(3, "API_BASE_URL", "https://api.example.com", secret = false)
         store.put(3, "WEATHER_API_KEY", "k-123", secret = true)
 
-        assertEquals(ParameterType.STRING, ssm.parameters["/gscode/prod/apps/3/API_BASE_URL"]!!.type())
-        assertEquals(ParameterType.SECURE_STRING, ssm.parameters["/gscode/prod/apps/3/WEATHER_API_KEY"]!!.type())
+        assertEquals(ParameterType.STRING, ssm.parameters["/gscode-apps/prod/3/API_BASE_URL"]!!.type())
+        assertEquals(ParameterType.SECURE_STRING, ssm.parameters["/gscode-apps/prod/3/WEATHER_API_KEY"]!!.type())
         assertTrue(ssm.puts.all { it.overwrite() && it.keyId() == null })
     }
 
@@ -58,7 +58,7 @@ class SsmAppEnvStoreTest {
         assertNull(listed[1].value)
         assertTrue(listed[1].secret)
         assertEquals("1", listed[1].version)
-        assertTrue(ssm.listRequests.all { !it.withDecryption() && !it.recursive() && it.path() == "/gscode/prod/apps/3" })
+        assertTrue(ssm.listRequests.all { !it.withDecryption() && !it.recursive() && it.path() == "/gscode-apps/prod/3" })
     }
 
     @Test
@@ -69,8 +69,8 @@ class SsmAppEnvStoreTest {
 
         store.put(3, "TOKEN_URL", "c", secret = true)
 
-        assertEquals(listOf(listOf("/gscode/prod/apps/3/TOKEN_URL")), ssm.deletes)
-        assertEquals(ParameterType.SECURE_STRING, ssm.parameters["/gscode/prod/apps/3/TOKEN_URL"]!!.type())
+        assertEquals(listOf(listOf("/gscode-apps/prod/3/TOKEN_URL")), ssm.deletes)
+        assertEquals(ParameterType.SECURE_STRING, ssm.parameters["/gscode-apps/prod/3/TOKEN_URL"]!!.type())
     }
 
     @Test

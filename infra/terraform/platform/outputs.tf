@@ -25,6 +25,11 @@ output "ssm_prefix" {
   value       = local.ssm_prefix
 }
 
+output "app_env_prefix" {
+  description = "사용자 앱 환경 변수 Parameter Store 경로. 플랫폼 비밀값(ssm_prefix)과 나눔(ADR 0034)"
+  value       = local.app_env_prefix
+}
+
 output "ecr_repository_urls" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }
