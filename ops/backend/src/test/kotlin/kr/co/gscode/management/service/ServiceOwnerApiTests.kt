@@ -3,6 +3,7 @@ package kr.co.gscode.management.service
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.management.OpsIntegrationTest
+import kr.co.gscode.management.app.FakeDeploymentPlatform
 import kr.co.gscode.management.app.repository.AppRepository
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
@@ -61,6 +62,7 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
 
     @BeforeEach
     fun setUp() {
+        FakeDeploymentPlatform.reset()
         jdbcTemplate.execute("TRUNCATE notification, app_health, lifecycle_event, app, template, member RESTART IDENTITY CASCADE")
         adminId = insertMember("ADMIN", "admin")
         reviewerId = insertMember("REVIEWER", "reviewer")
@@ -86,6 +88,32 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
 
         assertEquals(listOf("OWNER_CHANGED $adminId owner(E-owner) → next(E-next)"), events(appId))
         assertEquals(listOf("[담당 변경] 앱-sales $ownerId", "[담당 변경] 앱-sales $newOwnerId"), notifications())
+        // 배포 플랫폼 내부 API(PROJ-06 내부용)를 서비스 토큰으로 불렀다.
+        assertEquals(
+            listOf(
+                FakeDeploymentPlatform.OwnerChange(
+                    "PATCH",
+                    appId,
+                    """{"ownerId":$newOwnerId}""",
+                    "Bearer ${FakeDeploymentPlatform.TOKEN}",
+                ),
+            ),
+            FakeDeploymentPlatform.ownerChanges.toList(),
+        )
+    }
+
+    @Test
+    fun `배포 플랫폼이 담당 변경을 거절하면 502이고 기록·알림을 남기지 않는다`() {
+        val appId = insertApp()
+        FakeDeploymentPlatform.respondOwner = { 500 }
+
+        changeOwner(appId, newOwnerId).andExpect {
+            status { isBadGateway() }
+            jsonPath("$.error.code") { value("ERR-COMMON-07") }
+        }
+
+        assertEquals(emptyList<String?>(), events(appId))
+        assertEquals(emptyList(), notifications())
     }
 
     @Test

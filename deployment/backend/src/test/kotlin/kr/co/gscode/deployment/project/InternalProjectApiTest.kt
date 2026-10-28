@@ -1,0 +1,234 @@
+package kr.co.gscode.deployment.project
+
+import jakarta.persistence.EntityManager
+import kr.co.gscode.common.auth.PlatformRole
+import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.TestInternalTokens
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.gitlab.GitLabAccessLevel
+import org.hamcrest.Matchers.contains
+import org.hamcrest.Matchers.nullValue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
+import org.springframework.transaction.annotation.Transactional
+import kotlin.test.assertEquals
+
+/** 운영 관리가 부르는 프로젝트 내부 API(S15P31A406-237) 통합 테스트입니다. 서비스 토큰으로만 열리는지도 확인합니다. */
+@IntegrationTest
+@Transactional
+class InternalProjectApiTest(
+    @Autowired private val mockMvc: MockMvc,
+    @Autowired private val jdbcTemplate: JdbcTemplate,
+    @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val entityManager: EntityManager,
+) {
+    private var adminId = 0L
+    private var ownerId = 0L
+    private var nextOwnerId = 0L
+    private var templateId = 0L
+
+    @BeforeEach
+    fun setUp() {
+        gitLab.reset()
+        adminId = insertMember("관리자", "ADMIN")
+        ownerId = insertMember("김현업", "DEVELOPER")
+        nextOwnerId = insertMember("박담당", "DEVELOPER")
+        templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'test/fullstack') RETURNING template_id")
+    }
+
+    @Test
+    fun `배포 정보는 운영 배포를 마지막 승인 시각으로, 개발 배포는 시각 없이 주고 백엔드 앱만 상한을 준다`() {
+        val fullstack = insertApp("app-full", "FE_BE", status = "OPERATING", developImage = "img:dev", deployImage = "img:prod")
+        insertPublishRequest(fullstack, "APPROVED", "2026-10-20T10:00:00+09:00")
+        insertPublishRequest(fullstack, "APPROVED", "2026-10-25T09:30:00+09:00")
+        insertPublishRequest(fullstack, "CHANGE_REQUIRED", "2026-10-27T09:00:00+09:00")
+        val static = insertApp("app-static", "STATIC_WEBSITE", developImage = "img:static")
+        val notDeployed = insertApp("app-new", "FE_BE_DB")
+
+        deployInfo("$notDeployed,$static,$fullstack,999").andExpect {
+            status { isOk() }
+            jsonPath("$.data[*].projectId") { value(contains(fullstack.toInt(), static.toInt(), notDeployed.toInt())) }
+            jsonPath("$.data[0].environments[0].env") { value("PROD") }
+            jsonPath("$.data[0].environments[0].lastDeployedAt") { value("2026-10-25T09:30:00+09:00") }
+            jsonPath("$.data[0].environments[1].env") { value("DEV") }
+            jsonPath("$.data[0].environments[1].lastDeployedAt") { value(nullValue()) }
+            jsonPath("$.data[0].limits.cpuMillicores") { value(500) }
+            jsonPath("$.data[0].limits.memoryMiB") { value(512) }
+            jsonPath("$.data[1].environments[*].env") { value(contains("DEV")) }
+            jsonPath("$.data[1].limits") { value(nullValue()) }
+            jsonPath("$.data[2].environments") { isEmpty() }
+            jsonPath("$.data[2].limits.cpuMillicores") { value(500) }
+        }
+    }
+
+    @Test
+    fun `배포 정보는 앱을 1개 이상 100개 이하로 묻는다`() {
+        deployInfo((1..101).joinToString(",")).andExpect { error(400, "ERR-COMMON-01") }
+        deployInfo("").andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `담당자를 바꾸면 새 담당자를 저장소에 개발자로 초대한다`() {
+        val appId = insertApp("app-owner", "FE_BE", repoUrl = "gscode-apps/app-owner")
+        gitLab.addProject("gscode-apps/app-owner")
+
+        changeOwner(appId, nextOwnerId).andExpect { status { isNoContent() } }
+
+        assertEquals(nextOwnerId, ownerOf(appId))
+        assertEquals(
+            listOf(FakeGitLabClient.Invitation("gscode-apps/app-owner", "박담당@example.com", GitLabAccessLevel.DEVELOPER)),
+            gitLab.invitations.toList(),
+        )
+    }
+
+    @Test
+    fun `이미 그 담당자면 아무것도 하지 않는다`() {
+        val appId = insertApp("app-same", "FE_BE", repoUrl = "gscode-apps/app-same")
+
+        changeOwner(appId, ownerId).andExpect { status { isNoContent() } }
+
+        assertEquals(ownerId, ownerOf(appId))
+        assertEquals(emptyList(), gitLab.invitations.toList())
+    }
+
+    @Test
+    fun `저장소 초대가 실패하면 담당자를 바꾸지 않고 502다`() {
+        val appId = insertApp("app-fail", "FE_BE", repoUrl = "gscode-apps/app-fail")
+        gitLab.failOnInvite = true
+
+        changeOwner(appId, nextOwnerId).andExpect { error(502, "ERR-COMMON-07") }
+
+        assertEquals(ownerId, ownerOf(appId))
+    }
+
+    @Test
+    fun `없는 회원이나 퇴사자는 400, 없거나 폐기된 앱은 404다`() {
+        val appId = insertApp("app-check", "FE_BE")
+        val disposed = insertApp("app-gone", "FE_BE", status = "DISPOSED")
+        jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", nextOwnerId)
+
+        changeOwner(appId, 999).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("ownerId") }
+        }
+        changeOwner(appId, nextOwnerId).andExpect { error(400, "ERR-COMMON-01") }
+        changeOwner(999, ownerId).andExpect { error(404, "ERR-PROJ-01") }
+        changeOwner(disposed, ownerId).andExpect { error(404, "ERR-PROJ-01") }
+        assertEquals(ownerId, ownerOf(appId))
+    }
+
+    @Test
+    fun `서비스 토큰이 아니면 401이다`() {
+        val appId = insertApp("app-auth", "FE_BE")
+
+        mockMvc.get("/internal/v1/projects/deploy-info?projectIds=$appId").andExpect { error(401, "ERR-COMMON-02") }
+        mockMvc
+            .get("/internal/v1/projects/deploy-info?projectIds=$appId") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(adminId, setOf(PlatformRole.ADMIN)))
+            }.andExpect { error(401, "ERR-COMMON-02") }
+        mockMvc
+            .patch("/internal/v1/projects/$appId/owner") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(adminId, setOf(PlatformRole.ADMIN)))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"ownerId": $nextOwnerId}"""
+            }.andExpect { error(401, "ERR-COMMON-02") }
+        assertEquals(ownerId, ownerOf(appId))
+    }
+
+    private fun deployInfo(projectIds: String): ResultActionsDsl =
+        mockMvc.get("/internal/v1/projects/deploy-info") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            param("projectIds", projectIds)
+        }
+
+    private fun changeOwner(
+        projectId: Long,
+        newOwnerId: Long,
+    ): ResultActionsDsl =
+        mockMvc.patch("/internal/v1/projects/$projectId/owner") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"ownerId": $newOwnerId}"""
+        }
+
+    private fun MockMvcResultMatchersDsl.error(
+        httpStatus: Int,
+        code: String,
+    ) {
+        status { isEqualTo(httpStatus) }
+        jsonPath("$.error.code") { value(code) }
+    }
+
+    /** 테스트 트랜잭션 안에서 JPA로 바꾼 값을 JDBC로 읽으려고 먼저 반영합니다. */
+    private fun ownerOf(appId: Long): Long {
+        entityManager.flush()
+        return queryForId("SELECT owner_id FROM app WHERE app_id = $appId")
+    }
+
+    private fun insertApp(
+        domain: String,
+        type: String,
+        status: String = "DEVELOPING",
+        developImage: String? = null,
+        deployImage: String? = null,
+        repoUrl: String? = null,
+    ): Long =
+        checkNotNull(
+            jdbcTemplate.queryForObject(
+                """
+                INSERT INTO app (name, domain, type, category, status, owner_id, template_id, develop_image_name, deploy_image_name, repo_url)
+                VALUES (?, ?, ?::app_type, 'DASHBOARD', ?::app_status, ?, ?, ?, ?, ?) RETURNING app_id
+                """.trimIndent(),
+                Long::class.java,
+                domain,
+                domain,
+                type,
+                status,
+                ownerId,
+                templateId,
+                developImage,
+                deployImage,
+                repoUrl,
+            ),
+        )
+
+    private fun insertPublishRequest(
+        appId: Long,
+        status: String,
+        closedAt: String,
+    ) {
+        jdbcTemplate.update(
+            """
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at)
+            VALUES (?, ?, 'img:1', '변경', ?::publish_request_status, ?::timestamptz)
+            """.trimIndent(),
+            appId,
+            ownerId,
+            status,
+            closedAt,
+        )
+    }
+
+    private fun insertMember(
+        name: String,
+        role: String,
+    ): Long =
+        queryForId(
+            """
+            INSERT INTO member (name, sso_subject, employee_no, email, role)
+            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id
+            """.trimIndent(),
+        )
+
+    private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))
+}
