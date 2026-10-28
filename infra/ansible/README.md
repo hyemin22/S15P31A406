@@ -60,6 +60,7 @@ ansible-playbook jenkins.yml --ask-vault-pass
 
 - 웹훅 토큰은 충분히 긴 임의 값(예: `openssl rand -hex 32`)을 쓰고, 배포 플랫폼의 `JENKINS_WEBHOOK_TOKEN`에도 같은 값을 넣습니다.
 - 처음 띄운 뒤 `gscode-platform` 계정의 API 토큰을 발급해 배포 플랫폼에 넣습니다([Jenkins README](../jenkins/README.md#배포-플랫폼-연결)).
+- `infra/jenkins/jobs`에 새 Job을 더해 갱신한 뒤에는 Job 목록에 그 Job이 있는지 확인합니다. 없으면 Jenkins 컨테이너를 한 번 더 재시작합니다([새 Job을 처음 추가한 뒤 404가 나면](../jenkins/README.md#새-job을-처음-추가한-뒤-404가-나면)).
 - Jenkins 포트(기본 8090)는 `jenkins_allowed_cidrs`(팀원 IP, EKS NAT 공인 IP)에서만 받습니다. 아래 「Jenkins 포트 접근 제한」을 참고합니다.
 
 | 변수 | 위치 | 내용 |

@@ -18,6 +18,17 @@
 !deployment/backend/build.gradle.kts
 !ops/backend/build.gradle.kts
 !deployment/backend/src/main/**
+!tools/start-launcher/Install-GSCode*.cmd
+!tools/start-launcher/windows/*.ps1
+!tools/start-launcher/windows/*.psm1
+!development-guardrail/plugins/**/*.json
+!development-guardrail/plugins/**/*.md
+!development-guardrail/plugins/**/*.ps1
+!development-guardrail/plugins/**/*.html
+!development-guardrail/plugins/**/*.yaml
+!development-guardrail/plugins/gscode/skills/gscode-plan/assets/selection-ui/**
+**/node_modules/**
+**/__pycache__/**
 **/.env*
 **/*.pem
 **/*.key
