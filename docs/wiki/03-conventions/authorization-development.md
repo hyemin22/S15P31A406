@@ -41,7 +41,7 @@
 - 409: `ERR-USER-05` 마지막 관리자 제거.
 - 503: `ERR-COMMON-08` 사용자 저장소 작업 실패, 트랜잭션 시작 실패 또는 제한 시간 초과. 실패한 역할 변경은 롤백합니다.
 
-springdoc OpenAPI는 `/v3/api-docs`로 제공합니다. 현재 보안 설정상 인증이 필요하며 공개 문서 경로로 열지 않습니다.
+springdoc OpenAPI는 `/v3/api-docs`로 제공합니다. 현재 보안 설정상 인증이 필요하며 공개 문서 경로로 열지 않습니다. 운영(EKS)에서는 플랫폼 차트가 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`로 세 백엔드의 API 문서를 끄므로, 문서는 로컬에서 띄운 서버에서 봅니다.
 
 ## 다른 API 모듈에 적용할 계약
 

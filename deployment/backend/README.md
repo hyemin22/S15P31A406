@@ -24,6 +24,8 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 | `/actuator/prometheus` | Prometheus 메트릭 |
 | `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
 
+운영(EKS)에서는 플랫폼 차트가 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/swagger-ui.html`과 `/v3/api-docs`를 끕니다(404). API 문서는 로컬에서 띄운 서버(http://localhost:8080/swagger-ui.html)에서 봅니다. MCP 도구는 OpenAPI 문서가 아니라 컨트롤러 애너테이션으로 만들므로 영향이 없습니다.
+
 ## 운영 관리 내부 호출 인증
 
 local 이외의 프로필에서 `/internal/**`는 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` 서비스 JWT만 받습니다([ADR 0021](../../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)). 사용자·MCP·계측 JWT와 무인증 요청은 401(`ERR-COMMON-02`)입니다. 이 서비스 JWT로 일반 사용자·관리자 API나 MCP를 호출할 수 없습니다.
@@ -118,7 +120,7 @@ curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reaso
 
 local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).
 
-- 헬스체크·메트릭·API 문서(`/actuator/health`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs`)와 웹훅(`/api/v1/webhooks/**`, 시크릿 토큰으로 따로 인증)을 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
+- 헬스체크·메트릭·API 문서(`/actuator/health`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs`. API 문서는 운영에서 꺼져 있음)와 웹훅(`/api/v1/webhooks/**`, 시크릿 토큰으로 따로 인증)을 뺀 모든 요청에 토큰이 필요합니다. 없거나 잘못되면 ERR-COMMON-02(401)입니다.
 - 서명·발급자·대상·만료·클레임은 공통 모듈(`common/auth-token`)로 확인합니다. Redis 세션은 확인하지 않으며, 로그아웃·만료 세션의 차단은 앞단(ALB)에서 인증 서버가 맡습니다([ADR 0008](../../docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 요청한 회원은 토큰의 `sub`(회원 ID)이고, 역할·세션 ID도 `JwtCurrentMemberProvider.currentPrincipal()`로 읽을 수 있습니다.
 - 설정은 인증 서버와 같은 환경 변수로 넣습니다. 공개키 위치가 없으면 앱이 시작하지 않습니다.

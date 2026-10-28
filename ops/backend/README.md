@@ -42,6 +42,8 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 | `/swagger-ui.html` | Swagger UI. Authorize에 플랫폼 액세스 JWT를 넣으면 Bearer 헤더를 붙여 호출합니다 |
 | `/v3/api-docs` | OpenAPI 문서 |
 
+운영(EKS)에서는 플랫폼 차트가 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/swagger-ui.html`과 `/v3/api-docs`를 끕니다(404). API 문서는 로컬에서 띄운 서버의 `/swagger-ui.html`(로컬 통합 테스트에서는 http://localhost:8081/swagger-ui.html)에서 봅니다.
+
 ## 인증
 
 인증 서버가 발급한 플랫폼 JWT 검증을 연결해 두었습니다(공통 모듈 `common/auth-token`). Spring Security는 모든 요청을 통과시키고, 역할은 API마다 서비스에서 회원 테이블 값으로 확인합니다(`CurrentMemberService.requireRole`, 권한은 API 명세서 목록의 권한 칸).
