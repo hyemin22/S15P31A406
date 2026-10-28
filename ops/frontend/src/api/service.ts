@@ -104,14 +104,14 @@ export async function getServiceList(
   return { items: body.data, page: body.page, totalCount: body.totalCount }
 }
 
-/** 정리 단계(API 명세서 `Stage`). `ACTIVE`·`INACTIVE`는 가동 상태에서 계산합니다. */
+/** 정리 단계(API 명세서 `Stage`). `ACTIVE`·`INACTIVE`는 가동 상태에서 계산합니다. `ARCHIVED`는 정리 2단계 전에 보관된 앱만 있습니다. */
 export type Stage = 'ACTIVE' | 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 
 /** 백업 대상(기능 명세서 9.3.5). `NONE`이면 백업이 없습니다. */
 export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB'
 
 /** 요청한 사람이 지금 할 수 있는 동작. 승인자는 항상 빈 배열입니다. */
-export type AppAction = 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'EXTEND' | 'CHANGE_OWNER'
+export type AppAction = 'STOP' | 'RESTART' | 'EXTEND' | 'CHANGE_OWNER'
 
 /** OPS-10 상세의 환경 패널 하나 */
 export interface EnvironmentDetail {

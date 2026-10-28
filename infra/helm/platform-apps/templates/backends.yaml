@@ -47,6 +47,7 @@
       "DB_USERNAME" $g.db.username
       "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin)
       "OPS_ALLOW_FAKES" (toString .Values.ops.allowFakes)
+      "DEPLOYMENT_BASE_URL" "http://deployment-backend:8080"
       "SQL_INIT_MODE" "never"
       "SERVICE_BASE_DOMAIN" $g.hosts.portal
       "AWS_REGION" $g.aws.region

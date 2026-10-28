@@ -79,7 +79,9 @@ class SharedDatabaseBackupLocalTest {
                 assertEquals(listOf(BackupTable("backup_test_data", "orders")), tables.find(7))
                 val service = SharedDatabaseAppBackup(tables, PostgresTableDump(props), store)
                 service.precheck(7, BackupTarget.SHARED_DB_TABLES)
-                assertTrue(server.objects.isEmpty())
+                // 사전 점검 객체는 지우지 않고(삭제 권한 없음) 버킷 수명 주기가 지운다.
+                assertTrue(server.objects.keys.all { it.startsWith(S3BackupStore.CHECK_PREFIX) })
+                assertEquals(0, server.deletes)
                 val key = service.backup(S3BackupStoreTest.operation(), BackupTarget.SHARED_DB_TABLES)
                 val file = Files.write(directory.resolve("download.dump"), server.objects.getValue(key).bytes)
                 val list = runRestore(listOf("--list", file.toString()))

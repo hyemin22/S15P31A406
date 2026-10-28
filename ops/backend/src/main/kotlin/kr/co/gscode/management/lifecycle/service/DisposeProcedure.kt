@@ -6,6 +6,7 @@ import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.backup.SharedAppTables
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.domain.AppRuntime
 import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
@@ -20,11 +21,12 @@ import java.time.Clock
 import java.time.LocalDate
 
 /**
- * 폐기 절차(기능 명세서 9.3.9). 보관 60일이 지난 앱을 00:30 정리 배치가 시작한다(수동 폐기 API는 없음).
+ * 폐기 절차(기능 명세서 9.3.9, ADR 0033). 중지 30일이 지난 앱을 00:30 정리 배치가 시작한다(수동 폐기 API는 없음).
  *
- * 앱 데이터(공용 DB의 앱 전용 테이블 또는 `FE_BE_DB`의 DB 볼륨)와 앱 설정을 지우고, 백업에 폐기 태그를 단 뒤 `DISPOSED`가 된다.
- * 백업은 지우지 않고 S3 수명 주기가 태그 기준 90일 뒤 지운다. 지운 데이터는 되돌릴 수 없으므로 일부만 지우고 실패하면 그대로 실패로 닫고
- * `ARCHIVED`를 유지하며, 다음 날 다시 폐기하면 이어서 지운다(모두 멱등). 데이터 권한은 중지 때 이미 회수됐다(9.3.6).
+ * 사전 점검 → 백업 → 자원 제거 → 앱 데이터 삭제 순서로 진행하고 `DISPOSED`가 된다. 백업 전에 실패하면 아무것도 지우지 않는다.
+ * 자원 제거·데이터 삭제가 실패하면 `STOPPED`를 유지하고 다음 날 다시 폐기하는데, 이번 중지 뒤에 만든 폐기 백업이 있으면 다시 만들지 않고 그 백업을 쓴다
+ * (이미 일부를 지운 데이터로 새 백업을 만들지 않기 위해). 그래서 백업 뒤 실패하면 실패 기록(`DISPOSE_FAILED`)에도 백업 키를 남긴다([failureBackupKey]).
+ * 백업은 지우지 않고 S3 수명 주기가 만든 날부터 지운다. 데이터 권한은 중지 때 이미 회수됐다(9.3.6).
  * 알림은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보낸다.
  */
 @Component
@@ -44,16 +46,20 @@ class DisposeProcedure(
 
     override val steps =
         listOf(
+            OperationStep("PRECHECK", ::precheck),
+            OperationStep("BACKUP", ::backup),
+            OperationStep("DELETE_RESOURCES", ::deleteResources),
             OperationStep("DELETE_DATA", ::deleteData),
-            OperationStep("TAG_BACKUP", ::tagBackup),
         )
 
     override fun complete(operation: RunningOperation): Completion {
-        val hasBackup = state(operation).latestBackup != null
+        val backupKey = backupOf(operation)
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.DISPOSED)
-        notifyDisposed(operation, hasBackup)
-        return Completion()
+        notifyDisposed(operation, backupKey != null)
+        return Completion(backupKey = backupKey)
     }
+
+    override fun failureBackupKey(operation: RunningOperation): String? = backupOf(operation)
 
     /** 실패 알림(9.3.9, 9.4.1): 관리자에게 원인을 보낸다. 다음 정리 배치에서 다시 폐기한다. */
     override fun failed(
@@ -61,11 +67,15 @@ class DisposeProcedure(
         failedStep: String,
         detail: String,
     ) {
+        val removed = failedStep in AFTER_BACKUP_STEPS
         notificationSender.send(
             NotificationMessage(
                 NotificationMessage.title("폐기 실패", app(operation).name),
-                "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n" +
-                    "앱은 보관 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 폐기합니다. 이미 지운 데이터는 되돌릴 수 없습니다.",
+                buildString {
+                    append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n")
+                    append("앱은 중지 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 폐기합니다.")
+                    if (removed) append(" 이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 폐기가 끝나기를 기다리세요.")
+                },
                 detailUrl(operation),
             ),
             NotificationRecipients(admins = true),
@@ -80,18 +90,39 @@ class DisposeProcedure(
         val app = app(operation)
         val backup =
             if (hasBackup) {
-                "백업 삭제 예정일: ${LocalDate.now(clock).plusDays(BACKUP_KEPT_DAYS)}"
+                "백업 삭제 예정일: ${LocalDate.now(clock).plusDays(BACKUP_KEPT_DAYS)}(그 전까지 관리자에게 복원을 요청할 수 있습니다)"
             } else {
                 "백업: 없음"
             }
         notificationSender.send(
             NotificationMessage(
                 NotificationMessage.title("폐기", app.name),
-                "보관 후 60일이 지나 폐기했습니다.\n앱 데이터와 설정을 지웠고, 되돌릴 수 없습니다.\n$backup",
+                "중지 후 30일이 지나 폐기했습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n$backup",
                 detailUrl(operation),
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
         )
+    }
+
+    /** 백업 대상이 있으면 대상 접속과 S3 쓰기를 확인한다. 쓸 백업이 이미 있으면(다시 실행) 건너뛴다. */
+    private fun precheck(operation: RunningOperation): StepResult {
+        val target = state(operation).backupTarget
+        if (target == BackupTarget.NONE || backupOf(operation) != null) return StepResult.Next
+        return log.callStep(operation, "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다") { appBackup.precheck(operation.appId, target) }
+    }
+
+    /** 백업하고 검증한다. 쓸 백업이 이미 있으면 건너뛴다. */
+    private fun backup(operation: RunningOperation): StepResult {
+        val target = state(operation).backupTarget
+        if (target == BackupTarget.NONE || backupOf(operation) != null) return StepResult.Next
+        return log.callStep(operation, "백업하지 못했습니다") { appBackup.backup(operation, target) }
+    }
+
+    /** 두 환경의 실행 자원과 주소, 정적 앱 파일을 한 번에 지운다. 배포가 없는 앱은 지울 것이 없어 통과한다. */
+    private fun deleteResources(operation: RunningOperation): StepResult {
+        val app = runtime(operation)
+        if (app.environments.isEmpty()) return StepResult.Next
+        return log.callStep(operation, "배포 플랫폼에 자원 제거를 요청하지 못했습니다") { deploymentRuntimeClient.deleteResources(app.appId) }
     }
 
     /** 백업 대상에 따라 앱 데이터를 지우고, 앱 설정 삭제를 요청한다. */
@@ -109,11 +140,15 @@ class DisposeProcedure(
         return log.callStep(operation, "배포 플랫폼에 앱 설정 삭제를 요청하지 못했습니다") { deploymentRuntimeClient.deleteConfig(appId) }
     }
 
-    private fun tagBackup(operation: RunningOperation): StepResult =
-        log.callStep(operation, "백업에 폐기 표시를 하지 못했습니다") { appBackup.tagDisposed(operation.appId) }
+    /** 이 폐기에 쓸 백업: 이 작업에서 만든 백업, 없으면 이번 중지 뒤의 앞선 폐기 시도에서 만든 백업. */
+    private fun backupOf(operation: RunningOperation): String? =
+        appBackup.findBackup(operation) ?: appRuntimeRepository.findDisposeBackupSinceStop(operation.appId)
 
     private fun app(operation: RunningOperation): App =
         checkNotNull(entityManager.find(App::class.java, operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
+
+    private fun runtime(operation: RunningOperation): AppRuntime =
+        checkNotNull(appRuntimeRepository.find(operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
 
     private fun state(operation: RunningOperation): LifecycleState =
         checkNotNull(lifecycleStateService.find(operation.appId, LocalDate.now(clock))) { "앱이 없습니다. appId=${operation.appId}" }
@@ -124,9 +159,16 @@ class DisposeProcedure(
         /** 폐기한 뒤 백업을 지우기까지의 날 수(기능 명세서 9.3.9, `P + 90`) */
         const val BACKUP_KEPT_DAYS = 90L
 
+        /** 백업 뒤 단계. 여기서 실패하면 이미 지운 것이 있을 수 있다. */
+        val AFTER_BACKUP_STEPS = setOf("DELETE_RESOURCES", "DELETE_DATA")
+
         val FAILED_STEP_LABEL =
             mapOf(
+                "PRECHECK" to "사전 점검",
+                "BACKUP" to "백업",
+                "DELETE_RESOURCES" to "자원 제거",
                 "DELETE_DATA" to "데이터 삭제",
+                // 지난 기록의 실패 단계(2단계 전 폐기)
                 "TAG_BACKUP" to "백업 폐기 표시",
             )
     }

@@ -29,13 +29,13 @@ import java.time.LocalTime
  * 2. 현업자 알림(9.3.2)
  * 3. 관리자 알림(9.3.3)
  * 4. 자동 중지(9.3.7)
- * 5. 보관(9.3.8)
- * 6. 폐기(9.3.9)
+ * 5. 폐기 예고(9.3.8)
+ * 6. 폐기(9.3.9). 중지 30일 뒤이고, 2단계(ADR 0033) 전에 보관된 앱도 넘긴다.
  * 7. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
  *
- * 접속 반영이 실패했거나 최근 30일에 수집 공백일이 있으면 현업자 알림과 자동 중지는 건너뛴다(관리자 알림·보관·폐기는 진행).
+ * 접속 반영이 실패했거나 최근 30일에 수집 공백일이 있으면 현업자 알림과 자동 중지는 건너뛴다(관리자 알림·폐기 예고·폐기는 이미 중지된 앱이 대상이라 진행).
  * 대상은 시작할 때 한 번 고르고, 알림은 앱 행을 잠근 뒤 다시 확인해 기록과 알림을 한 트랜잭션으로 남긴다.
- * 중지·보관·폐기는 시작 기록만 남기고 [OperationExecutor]가 진행한다. 한 앱이 실패해도 나머지 앱은 계속한다.
+ * 중지·폐기는 시작 기록만 남기고 [OperationExecutor]가 진행한다. 한 앱이 실패해도 나머지 앱은 계속한다.
  * 같은 날 다시 실행해도 알림은 유효한 알림이 있으면, 작업은 진행 중이거나 상태가 바뀌었으면 건너뛰므로 중복되지 않는다.
  * 그래서 00:30에 리더가 없었거나 서버가 꺼져 있었으면 그날 나중에 따라잡는다([runDaily]).
  */
@@ -90,8 +90,8 @@ class CleanupBatch(
         if (access.autoCleanupAllowed) {
             states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중지") { startAutoStop(it.appId, today) } }
         }
-        states.filter { it.status == AppStatus.STOPPED && it.nextStageReached(today) }.forEach { start(it, Operation.ARCHIVE) }
-        states.filter { it.status == AppStatus.ARCHIVED && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
+        states.filter { it.disposeNoticeDue }.forEach { each(it, "폐기 예고") { notifyDisposal(it.appId, today) } }
+        states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
         accessSyncService.deleteExpired(today)
     }
 
@@ -132,7 +132,7 @@ class CleanupBatch(
                 NotificationMessage(
                     NotificationMessage.title("사용 확인", app.name),
                     "${app.name}이(가) 30일간 사용되지 않았습니다.\n마지막 접속: $lastAccess\n응답 기한: $respondUntil\n" +
-                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면, 데이터를 백업한 뒤 자동으로 중지합니다.",
+                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중지하고, 중지 30일 뒤 데이터를 백업한 뒤 폐기합니다.",
                     detailUrl(appId),
                 ),
                 // 담당자가 퇴사했으면 모든 관리자에게 돌린다(기본 동작).
@@ -161,6 +161,32 @@ class CleanupBatch(
                     detailUrl(appId),
                 ),
                 NotificationRecipients(admins = true),
+            )
+        }
+    }
+
+    /**
+     * 폐기 예고(9.3.8): 앱 행을 잠근 뒤 아직 예고 대상인지 다시 확인하고, `DISPOSE_NOTIFIED`와 알림을 한 트랜잭션으로 남긴다.
+     * 이번 중지 뒤에 한 번만 보낸다(같은 날 다시 실행해도 기록이 있어 건너뜀). 담당자가 퇴사했으면 그 몫은 관리자에게 간다.
+     */
+    private fun notifyDisposal(
+        appId: Long,
+        today: LocalDate,
+    ) {
+        transactionTemplate.executeWithoutResult {
+            val state = lockAndFind(appId, today) ?: return@executeWithoutResult
+            if (!state.disposeNoticeDue) return@executeWithoutResult
+            val app = app(appId)
+            lifecycleEventRecorder.record(appId, LifecycleEventType.DISPOSE_NOTIFIED, actorId = null)
+            notificationSender.send(
+                NotificationMessage(
+                    NotificationMessage.title("폐기 예고", app.name),
+                    "중지된 앱을 ${state.nextStageOn}에 폐기합니다.\n" +
+                        "폐기하면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
+                        "계속 쓰려면 폐기 예정일 전에 관리자에게 재시작을 요청하세요.",
+                    detailUrl(appId),
+                ),
+                NotificationRecipients(owners = listOf(app.owner), admins = true),
             )
         }
     }
@@ -223,7 +249,7 @@ class CleanupBatch(
     private fun LifecycleState.adminNotificationDue(today: LocalDate): Boolean =
         inactive && !adminNotified && notifiedOn?.plusDays(ADMIN_NOTIFY_AFTER_DAYS)?.isAfter(today) == false
 
-    /** 다음 단계 예정일(중지면 `S + 30`, 보관이면 `A + 60`)이 오늘이거나 지났다. */
+    /** 다음 단계 예정일(중지면 폐기 예정일 `S + 30`)이 오늘이거나 지났다. */
     private fun LifecycleState.nextStageReached(today: LocalDate): Boolean = nextStageOn?.isAfter(today) == false
 
     private fun app(appId: Long): App = checkNotNull(entityManager.find(App::class.java, appId)) { "앱이 없습니다. appId=$appId" }
@@ -242,5 +268,8 @@ class CleanupBatch(
 
         /** 자동 중지 사유(9.3.7) */
         const val AUTO_STOP_REASON = "무응답"
+
+        /** 폐기할 수 있는 상태. `ARCHIVED`는 2단계(ADR 0033) 전에 보관된 앱이다. */
+        val DISPOSABLE = setOf(AppStatus.STOPPED, AppStatus.ARCHIVED)
     }
 }

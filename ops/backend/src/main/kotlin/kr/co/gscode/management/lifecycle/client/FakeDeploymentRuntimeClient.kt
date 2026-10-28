@@ -2,19 +2,20 @@ package kr.co.gscode.management.lifecycle.client
 
 import kr.co.gscode.management.global.fake.FakeImplementation
 import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.service.client.CONFIGURED
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.stereotype.Component
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 배포 플랫폼 내부 API(기능 명세서 미결 11)가 생기기 전까지 쓰는 가짜 클라이언트. 실제로는 아무것도 바꾸지 않고,
- * 요청한 서빙 상태를 메모리에 기억해 [servingOf]로 돌려준다. 실제 클라이언트를 만들면 지운다.
+ * 배포 플랫폼 주소나 내부 호출 토큰을 설정하지 않았을 때(로컬) 쓰는 가짜 클라이언트. 실제로는 아무것도 바꾸지 않는다.
+ * 설정하면 [HttpDeploymentRuntimeClient]를 쓴다.
  */
 @Component
-@FakeImplementation("배포 플랫폼 런타임 제어 내부 API(기능 명세 미결 11)")
+@ConditionalOnExpression("!($CONFIGURED)")
+@FakeImplementation("배포 플랫폼 런타임 제어 내부 API(DEPLOYMENT_BASE_URL·OPS_DEPLOYMENT_INTERNAL_TOKEN 미설정)")
 class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val serving = ConcurrentHashMap<Pair<Long, AppEnv>, ServingMode>()
 
     override fun cancelReview(
         projectId: Long,
@@ -22,15 +23,6 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         actorId: Long?,
     ) {
         log.warn("[가짜 배포 플랫폼] 심사 취소를 요청했지만 실제로 취소하지 않습니다. projectId={}", projectId)
-    }
-
-    override fun switchServing(
-        projectId: Long,
-        env: AppEnv,
-        mode: ServingMode,
-    ) {
-        serving[projectId to env] = mode
-        log.warn("[가짜 배포 플랫폼] 서빙 전환을 기억만 합니다. projectId={}, env={}, mode={}", projectId, env, mode)
     }
 
     override fun setExecution(
@@ -41,18 +33,8 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         log.warn("[가짜 배포 플랫폼] 실행 정지·재개를 요청했지만 실제로 바꾸지 않습니다. projectId={}, env={}, running={}", projectId, env, running)
     }
 
-    override fun deleteResources(
-        projectId: Long,
-        env: AppEnv,
-    ) {
-        log.warn("[가짜 배포 플랫폼] 자원 제거를 요청했지만 실제로 지우지 않습니다. projectId={}, env={}", projectId, env)
-    }
-
-    override fun redeploy(
-        projectId: Long,
-        env: AppEnv,
-    ) {
-        log.warn("[가짜 배포 플랫폼] 재배포를 요청했지만 실제로 만들지 않습니다. projectId={}, env={}", projectId, env)
+    override fun deleteResources(projectId: Long) {
+        log.warn("[가짜 배포 플랫폼] 자원 제거를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)
     }
 
     override fun deleteDataVolume(projectId: Long) {
@@ -62,7 +44,4 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     override fun deleteConfig(projectId: Long) {
         log.warn("[가짜 배포 플랫폼] 앱 설정 삭제를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)
     }
-
-    override fun servingOf(projectId: Long): Map<AppEnv, ServingMode> =
-        serving.filterKeys { it.first == projectId }.mapKeys { it.key.second }
 }

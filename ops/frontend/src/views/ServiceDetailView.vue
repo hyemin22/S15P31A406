@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import type { AppType, Env, LifecycleEventType, Operation } from '@/api/lifecycle'
 import type {
@@ -27,13 +28,7 @@ import {
 } from '@/api/service'
 import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { ApiError, errorMessage } from '@/api/client'
-import {
-  archiveService,
-  extendService,
-  restartService,
-  restoreService,
-  stopService,
-} from '@/api/lifecycle'
+import { extendService, restartService, stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
   formatDate,
@@ -118,7 +113,8 @@ const STAGE_INFO: Record<
   { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
 > = {
   INACTIVE: { label: '비활성', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
-  STOPPED: { label: '중지', tone: 'neutral', enteredOn: '중지일', nextStageOn: '보관 예정일' },
+  STOPPED: { label: '중지', tone: 'neutral', enteredOn: '중지일', nextStageOn: '폐기 예정일' },
+  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중지 30일이 지나 다음 정리 배치에서 폐기됩니다.
   ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '폐기 예정일' },
   DISPOSED: { label: '폐기', tone: 'neutral', enteredOn: '폐기일', nextStageOn: '백업 삭제일' },
 }
@@ -224,7 +220,8 @@ const lifecycleRows = computed(() => {
     label: info.nextStageOn,
     value: box.nextStageOn ? `${formatMonthDay(box.nextStageOn)}${daysText(box.daysLeft)}` : '—',
   })
-  if (box.stage !== 'INACTIVE') rows.push({ label: '최근 백업', value: backupText(box) })
+  // 백업은 폐기 직전에 만듭니다(기능 명세서 9.3.5).
+  if (box.stage === 'DISPOSED') rows.push({ label: '폐기 전 백업', value: backupText(box) })
   return rows
 })
 
@@ -242,12 +239,12 @@ const lastFailure = computed(() => {
   return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
 })
 
-// 정리 작업(OPS-06 중지, OPS-07 재시작, LC-03 보관, LC-04 복구)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
-// 중지·보관은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구·연장은 확인만 받습니다.
+// 정리 작업(OPS-06 중지, OPS-07 재시작)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
+// 중지는 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·연장은 확인만 받습니다.
 // 연장은 바로 끝나는 요청(200)이라 결과 기록(done·failed)을 기다리지 않습니다.
-type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'EXTEND'>
+type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'EXTEND'>
 
-const ACTION_ORDER: LifecycleAction[] = ['RESTART', 'RESTORE', 'ARCHIVE', 'EXTEND', 'STOP']
+const ACTION_ORDER: LifecycleAction[] = ['RESTART', 'EXTEND', 'STOP']
 
 const ACTIONS: Record<
   LifecycleAction,
@@ -274,7 +271,7 @@ const ACTIONS: Record<
     submit: '중지',
     destructive: true,
     description:
-      '을(를) 중지합니다. 주소를 중지 안내 화면으로 바꾸고, 앱 타입에 따라 데이터를 백업한 뒤 실행을 멈춥니다.',
+      '을(를) 중지합니다. 주소를 닫고 실행을 멈춥니다. 데이터는 그대로 두며, 30일 안에 재시작하지 않으면 데이터를 백업한 뒤 폐기합니다.',
     reasonLabel: '중지 사유',
     placeholder: '예: 사용 부서 요청으로 중지',
     start: stopService,
@@ -295,34 +292,6 @@ const ACTIONS: Record<
     started: '재시작을 요청했습니다.',
     done: { type: 'RESTARTED', text: '재시작을 마쳤습니다.' },
     failed: { type: 'RESTART_FAILED', text: '재시작하지 못했습니다.' },
-  },
-  ARCHIVE: {
-    button: '서비스 보관',
-    title: '서비스 보관',
-    submit: '보관',
-    destructive: true,
-    description:
-      '을(를) 보관합니다. 실행 자원(정적 앱은 정적 파일)을 지우고, 데이터·설정·백업은 폐기 전까지 남깁니다. 다시 쓰려면 복구해야 합니다.',
-    reasonLabel: '보관 사유',
-    placeholder: '예: 사용 종료 확인',
-    start: archiveService,
-    started: '보관을 시작했습니다.',
-    done: { type: 'ARCHIVED', text: '보관을 마쳤습니다.' },
-    failed: { type: 'ARCHIVE_FAILED', text: '보관하지 못했습니다.' },
-  },
-  RESTORE: {
-    button: '서비스 복구',
-    title: '서비스 복구',
-    submit: '복구',
-    destructive: false,
-    description:
-      '을(를) 복구합니다. 보존된 산출물로 다시 배포하고 기동을 확인한 뒤 주소를 다시 엽니다. 데이터는 보관 때 지우지 않았으므로 백업에서 되살리지 않습니다.',
-    reasonLabel: null,
-    placeholder: '',
-    start: (projectId) => restoreService(projectId),
-    started: '복구를 시작했습니다.',
-    done: { type: 'RESTORED', text: '복구를 마쳤습니다.' },
-    failed: { type: 'RESTORE_FAILED', text: '복구하지 못했습니다.' },
   },
   EXTEND: {
     button: '사용 기간 연장',
@@ -572,6 +541,28 @@ async function loadMetrics() {
 
 watch([() => service.value?.projectId, hasBackend, selectedEnv, selectedRange], loadMetrics)
 
+// 리소스 탭을 열어 두면 운영 현황과 같이 30초마다(Prometheus 수집 간격) 다시 불러옵니다.
+// 다른 탭을 보거나 브라우저 탭이 숨겨지면 멈추고, 다시 보이면 바로 최신 값으로 맞춥니다.
+const METRICS_REFRESH_MS = 30_000
+const visibility = useDocumentVisibility()
+const metricsLive = computed(() => tab.value === 'resource' && visibility.value === 'visible')
+const metricsRefresh = useIntervalFn(() => void loadMetrics(), METRICS_REFRESH_MS, {
+  immediate: false,
+})
+
+watch(
+  metricsLive,
+  (live, wasLive) => {
+    if (!live) {
+      metricsRefresh.pause()
+      return
+    }
+    if (wasLive === false) void loadMetrics()
+    metricsRefresh.resume()
+  },
+  { immediate: true },
+)
+
 // pod가 하나뿐이면 합계와 같은 선이라 합계만 그립니다.
 const series = computed(() => {
   const data = metrics.value
@@ -620,17 +611,25 @@ const charts = computed(() => {
     const limit =
       key === 'cpuMillicores' || key === 'memoryMiB' ? (data.limits?.[key] ?? null) : null
     const values = lines.flatMap((line) => line.values).filter((value) => value !== null)
-    const peak = Math.max(limit ?? 0, ...values)
-    // 가장 큰 값이 그래프 위 끝에 붙지 않게 10% 여유를 둡니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
-    const top = peak > 0 ? peak * 1.1 : 1
-    const latest = data.points.map((point) => point[key]).filter((value) => value !== null)
-    const current = latest[latest.length - 1]
+    // 가장 큰 값(상한 포함)이 그래프 위 끝에 붙지 않게 10% 여유를 둡니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
+    const scale = Math.max(limit ?? 0, ...values)
+    const top = scale > 0 ? scale * 1.1 : 1
+    // 지금·평균·최대는 앱 합계 선의 값입니다. 값이 없는 점은 빼고 셉니다.
+    const totals = data.points.map((point) => point[key]).filter((value) => value !== null)
+    const current = totals[totals.length - 1]
+    const summary = (value: number | undefined) =>
+      value === undefined ? '—' : formatMetric(value, digits, unit)
     return {
       key,
       label,
       empty: values.length === 0,
-      current: current === undefined ? '—' : formatMetric(current, digits, unit),
-      peak: formatMetric(peak, digits, unit),
+      current: summary(current),
+      average: summary(
+        totals.length > 0
+          ? totals.reduce((sum, value) => sum + value, 0) / totals.length
+          : undefined,
+      ),
+      peak: summary(totals.length > 0 ? Math.max(...totals) : undefined),
       limitY: limit === null ? null : CHART_HEIGHT - (limit / top) * CHART_HEIGHT,
       lines: lines.map((line) => ({
         name: line.name,
@@ -1136,12 +1135,15 @@ watch(
         <TabsContent v-if="hasBackend" value="resource" class="flex flex-col gap-4 pt-2 text-body">
           <p v-if="metricsError" class="text-danger" role="alert">{{ metricsError }}</p>
           <template v-else-if="metrics">
-            <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
-              <li v-for="line in series" :key="line.name" class="flex items-center gap-1.5">
-                <span :class="cn('h-0.5 w-4', line.swatch)" aria-hidden="true" />
-                {{ line.name }}
-              </li>
-            </ul>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
+                <li v-for="line in series" :key="line.name" class="flex items-center gap-1.5">
+                  <span :class="cn('h-0.5 w-4', line.swatch)" aria-hidden="true" />
+                  {{ line.name }}
+                </li>
+              </ul>
+              <span class="ml-auto text-xs text-muted-foreground">30초마다 갱신</span>
+            </div>
             <div class="grid gap-4 md:grid-cols-2">
               <figure
                 v-for="chart in charts"
@@ -1164,7 +1166,7 @@ watch(
                   preserveAspectRatio="none"
                   class="h-28 w-full overflow-visible"
                   role="img"
-                  :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 최대 ${chart.peak}`"
+                  :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 평균 ${chart.average}, 최대 ${chart.peak}`"
                 >
                   <line
                     v-if="chart.limitY !== null"
@@ -1193,7 +1195,7 @@ watch(
                   class="flex justify-between text-caption text-muted-foreground tabular-nums"
                 >
                   <span>{{ timeRange.from }}</span>
-                  <span>최대 {{ chart.peak }}</span>
+                  <span>평균 {{ chart.average }} · 최대 {{ chart.peak }}</span>
                   <span>{{ timeRange.to }}</span>
                 </div>
               </figure>

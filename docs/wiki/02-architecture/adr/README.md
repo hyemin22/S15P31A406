@@ -46,3 +46,4 @@
 | [0030](0030-fluent-bit-log-collector.md) | 운영 EKS의 컨테이너 로그는 노드마다 도는 Fluent Bit가 모아 SSAFY EC2의 Loki로 보내고, 환경은 이미지 digest로 고른다 | 💬 제안 |
 | [0031](0031-dev-deploy-status-summary-in-db.md) | 앱마다 최근 확인용 배포 상태만 DB에 두고, 웹훅으로 바꾼다 | 💬 제안 |
 | [0032](0032-eks-metrics-prometheus-agent-remote-write.md) | 운영 EKS의 노드·pod 지표는 클러스터 안의 Prometheus Agent가 모아 SSAFY EC2의 Prometheus로 remote_write한다 | 💬 제안 |
+| [0033](0033-two-stage-inactive-cleanup.md) | 비활성 서비스 정리는 중지·폐기 2단계로 하고, 백업은 폐기 직전에 한 번 한다 | ✅ 채택 |

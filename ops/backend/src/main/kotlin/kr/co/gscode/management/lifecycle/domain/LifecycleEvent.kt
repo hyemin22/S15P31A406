@@ -86,4 +86,7 @@ enum class LifecycleEventType {
     DISPOSE_STARTED,
     DISPOSED,
     DISPOSE_FAILED,
+
+    /** 폐기 예고(9.3.8). 이번 중지 뒤에 한 번만 보낸다(ADR 0033). */
+    DISPOSE_NOTIFIED,
 }

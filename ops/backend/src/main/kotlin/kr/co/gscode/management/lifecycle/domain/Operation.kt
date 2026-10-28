@@ -10,6 +10,8 @@ import java.time.OffsetDateTime
  * @property succeeded 성공 기록 종류
  * @property failed 실패 기록 종류
  * @property startableFrom 이 작업을 시작할 수 있는 저장 상태(기능 명세서 0.1)
+ *
+ * 보관(`ARCHIVE`)·보관 복구(`RESTORE`)는 정리 2단계(ADR 0033)에서 없앴다. 지난 기록을 읽으려고 남기고, 새로 시작할 수 없다.
  */
 enum class Operation(
     val started: LifecycleEventType,
@@ -33,19 +35,21 @@ enum class Operation(
         LifecycleEventType.ARCHIVE_STARTED,
         LifecycleEventType.ARCHIVED,
         LifecycleEventType.ARCHIVE_FAILED,
-        setOf(AppStatus.STOPPED),
+        emptySet(),
     ),
     RESTORE(
         LifecycleEventType.RESTORE_STARTED,
         LifecycleEventType.RESTORED,
         LifecycleEventType.RESTORE_FAILED,
-        setOf(AppStatus.ARCHIVED),
+        emptySet(),
     ),
+
+    /** 중지된 앱(2단계 전에 보관된 앱 포함)을 폐기한다. */
     DISPOSE(
         LifecycleEventType.DISPOSE_STARTED,
         LifecycleEventType.DISPOSED,
         LifecycleEventType.DISPOSE_FAILED,
-        setOf(AppStatus.ARCHIVED),
+        setOf(AppStatus.STOPPED, AppStatus.ARCHIVED),
     ),
 }
 

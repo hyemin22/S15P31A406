@@ -245,9 +245,10 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `보관은 보관일 + 60일, 폐기는 폐기일 + 90일이 다음 단계다`() {
+        fun `2단계 전에 보관된 앱은 중지일 + 30일, 폐기는 폐기일 + 90일이 다음 단계다`() {
             val archived = insertApp(status = AppStatus.ARCHIVED)
-            insertEvent(archived, LifecycleEventType.ARCHIVED, kst(10, 1))
+            insertEvent(archived, LifecycleEventType.STOPPED, kst(10, 31))
+            insertEvent(archived, LifecycleEventType.ARCHIVED, kst(11, 30))
             val disposed = insertApp(status = AppStatus.DISPOSED)
             insertEvent(disposed, LifecycleEventType.DISPOSED, kst(10, 1))
 

@@ -47,7 +47,7 @@ class LifecycleEventRecorder(
      * @param actorId 수행자 ID. 시스템이면 null
      * @param detail 사유·원인 등 사람이 읽는 설명
      * @param failedStep 실패 단계(`*_FAILED`만)
-     * @param backupKey 백업 S3 키(`STOPPED`만)
+     * @param backupKey 백업 S3 키(`DISPOSED`, 백업 뒤 실패한 `DISPOSE_FAILED`)
      * @return ID와 기록 일시가 채워진 기록
      */
     @Transactional(propagation = Propagation.MANDATORY)

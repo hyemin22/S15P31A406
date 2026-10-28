@@ -213,6 +213,36 @@ class AppAccessIntegrationTests {
     }
 
     @Test
+    fun healthTokensReachStoppedAppsOnlyWhileTheyAreBeingRestarted() {
+        val appId = requireNotNull(jdbc.queryForObject("SELECT app_id FROM app WHERE domain = 'sales'", Long::class.java))
+        jdbc.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", appId)
+
+        fun statuses(token: String) =
+            listOf(host, "sales.gscode.co.kr").map { appHost ->
+                mvc
+                    .get(
+                        "/internal/v1/app-access/check" +
+                            if (token == InstrumentationTestTokens.health) "/actuator/health" else "/actuator/prometheus",
+                    ) {
+                        header("Host", appHost)
+                        header("Authorization", "Bearer " + token)
+                    }.andReturn()
+                    .response.status
+            }
+
+        // 운영 관리가 재시작을 시작하면(RESTART_STARTED) 상태가 아직 STOPPED여도 헬스체크·지표 토큰은 두 주소를 부를 수 있습니다.
+        jdbc.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'RESTART_STARTED')", appId)
+        cache.invalidateApps()
+        assertEquals(listOf(200, 200), statuses(InstrumentationTestTokens.health))
+        assertEquals(listOf(200, 200), statuses(InstrumentationTestTokens.prometheus))
+
+        // 재시작이 실패해 끝나면 다시 닫습니다.
+        jdbc.update("INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'RESTART_FAILED', 'STARTUP_TIMEOUT')", appId)
+        cache.invalidateApps()
+        assertEquals(listOf(404, 404), statuses(InstrumentationTestTokens.health))
+    }
+
+    @Test
     fun serviceTokensUseConfiguredSecretsAndRemoveCredentialsOnBothHosts() {
         for (appHost in listOf(host, "sales.gscode.co.kr")) {
             for ((path, token) in listOf(

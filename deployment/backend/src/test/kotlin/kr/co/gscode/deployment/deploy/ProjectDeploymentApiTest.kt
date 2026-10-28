@@ -166,6 +166,26 @@ class ProjectDeploymentApiTest(
         assertTrue(jenkins.triggered.isEmpty())
     }
 
+    @Test
+    fun `중지된 앱이나 운영 관리가 정리 중인 앱에는 개발 배포와 공개 배포 요청을 받지 않는다`() {
+        jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", projectId)
+        // JDBC로 바꾼 상태를 다시 읽도록 테스트 트랜잭션에 올라간 엔티티를 비운다(실제 요청은 요청마다 트랜잭션이 따로임).
+        entityManager.clear()
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { error(409, "ERR-SVC-01") }
+        release(ownerId, releaseBody()).andExpect { error(409, "ERR-SVC-01") }
+
+        // 상태가 아직 가동 중이어도 중지 작업이 진행 중이면 받지 않고, 작업이 실패로 끝나면 다시 받는다.
+        jdbcTemplate.update("UPDATE app SET status = 'DEVELOPING' WHERE app_id = ?", projectId)
+        entityManager.clear()
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOP_STARTED')", projectId)
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { error(409, "ERR-SVC-01") }
+        release(ownerId, releaseBody()).andExpect { error(409, "ERR-SVC-01") }
+        assertTrue(jenkins.triggered.isEmpty())
+
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'STOP_FAILED', 'BACKUP')", projectId)
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { status { isAccepted() } }
+    }
+
     private fun releaseBody(
         imageName: String = "gscode/oil-stock:12",
         dataSourceIds: String = "[]",
