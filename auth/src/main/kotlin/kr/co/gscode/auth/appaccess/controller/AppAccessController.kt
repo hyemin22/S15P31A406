@@ -89,20 +89,12 @@ class AppAccessController(
             response.setHeader("Authorization", "")
             response.setHeader("X-GSCode-Member-Id", identity?.memberId?.toString() ?: "")
             response.status = 200
-            if (identity != null &&
-                request.method == "GET" &&
-                request.getHeader("Sec-Fetch-Mode") == "navigate" &&
-                request.getHeader("Sec-Fetch-Dest") in setOf("document", "iframe")
-            ) {
+            if (identity != null && navigation(request)) {
                 records.record(identity)
             }
         } catch (failure: AppAccessFailure) {
-            if (failure.status != 401 ||
-                authorization != null ||
-                request.method != "GET" ||
-                request.getHeader("Sec-Fetch-Mode") != "navigate" ||
-                request.getHeader("Sec-Fetch-Dest") != "document"
-            ) {
+            // 포털 앱 보기의 iframe도 같은 로그인 왕복을 iframe 안에서 거칩니다(S15P31A406-362). API·정적 파일·변경 요청은 다시 보내지 않습니다.
+            if (failure.status != 401 || authorization != null || !navigation(request)) {
                 throw failure
             }
             val path =
@@ -142,6 +134,9 @@ class AppAccessController(
         val token = cookies.read(request)
         val identity = access.central(token)
         if (identity == null || token == null) {
+            // Entra 로그인 화면은 iframe에 뜨지 않습니다. 포털 앱 보기의 iframe이면 포털이 창 전체로 다시 열도록 알립니다.
+            // Sec-Fetch-Dest는 페이지 스크립트가 바꿀 수 없고, 이 분기는 SSO로 보내는 대신 로그인 필요 화면만 줍니다.
+            if (request.getHeader("Sec-Fetch-Dest") == "iframe") throw AppLoginRequired()
             response.sendRedirect("/api/v1/auth/sso/login?appState=" + state)
             return
         }
@@ -163,11 +158,20 @@ class AppAccessController(
         response.sendRedirect("https://" + identity.host + policy.returnPath(path))
     }
 
+    /** 브라우저가 주소창·링크로 문서를 열거나 포털 앱 보기의 iframe을 여는 요청입니다. 헤더는 브라우저가 정하며 스크립트가 바꿀 수 없습니다. */
+    private fun navigation(request: HttpServletRequest) =
+        request.method == "GET" &&
+            request.getHeader("Sec-Fetch-Mode") == "navigate" &&
+            request.getHeader("Sec-Fetch-Dest") in setOf("document", "iframe")
+
     private fun host(request: HttpServletRequest): String =
         request.getHeader("Host")?.takeIf { it.isNotBlank() && ':' !in it && ',' !in it } ?: throw AppAccessFailure(404)
 
     private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8)
 }
+
+/** iframe 안의 앱 로그인에 중앙 로그인(Entra)이 필요합니다. 포털이 창 전체 이동으로 이어 갑니다. */
+class AppLoginRequired : RuntimeException()
 
 @RestControllerAdvice(assignableTypes = [AppAccessController::class, AppShellController::class])
 class AppAccessErrors(
@@ -178,6 +182,9 @@ class AppAccessErrors(
         failure: AppAccessFailure,
         response: HttpServletResponse,
     ) = write(response, failure.status)
+
+    @ExceptionHandler(AppLoginRequired::class)
+    fun loginRequired(response: HttpServletResponse) = page.loginRequired(response)
 
     @ExceptionHandler(BadCredentialsException::class)
     fun invalid(response: HttpServletResponse) = write(response, 401)

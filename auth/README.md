@@ -203,6 +203,8 @@ ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorizati
 
 SSO가 유효한 기존 브라우저 세션을 재사용하면 Refresh 쿠키를 다시 발급하지 않습니다. BrowserLoginConcurrencyTests는 기존 Refresh API 회전과 경합해도 쿠키 덮어쓰기나 세션 폐기가 발생하지 않는지 검증합니다. OPTIONS도 명시적으로 권한 검사를 거칩니다.
 
+포털 앱 보기의 iframe(S15P31A406-362)은 앱 쿠키가 없을 때 iframe 안에서 start → apps/login → callback 302 왕복으로 앱 쿠키를 받습니다. 외부 인증은 `Sec-Fetch-Dest`가 `document`뿐 아니라 `iframe`인 GET/navigate도 로그인 시작으로 보냅니다. 중앙 세션이 없으면 Entra가 iframe에 뜨지 않으므로 `apps/login`은 iframe 요청에 SSO 대신 401 「로그인 필요」 HTML(`reason: 'login-required'` 메시지)을 주고, 포털이 창 전체를 앱 주소로 옮깁니다. 앱 접근 경로의 리다이렉트 응답만 CSP `frame-ancestors`를 포털 출처(`AUTH_SUCCESS_URL`의 출처)로 바꾸고, 나머지 응답은 `frame-ancestors 'none'`입니다. 설계는 [ADR 0028 갱신 메모](../docs/wiki/02-architecture/adr/0028-portal-app-viewer.md#갱신-메모-iframe-안의-앱-로그인-왕복-s15p31a406-362-2026-10-28)를 따릅니다.
+
 앱 접근 에러는 공통 Vue 화면에서 생성한 정적 HTML로 응답합니다. 수정 후 deployment/frontend에서 npm run build:error-pages로 인증 서버 리소스도 갱신하며, npm run check:error-pages로 누락을 확인합니다. 로컬 Vue 화면은 /errors/403, 실제 정적 HTTP 응답은 /__error-pages/403에서 확인합니다(프론트 개발 서버 전용). 생성물·문구·검증 계약은 [ADR 0016의 공통 에러 화면 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#공통-에러-화면-146번)을 따릅니다.
 
 ## 썸네일 촬영 토큰 (S15P31A406-261)
