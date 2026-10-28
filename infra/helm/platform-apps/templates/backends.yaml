@@ -36,6 +36,7 @@
       "DEPLOY_REPO_URL" $g.deployRepo.url
       "DEPLOY_REPO_BRANCH" $g.deployRepo.branch
       "ARGOCD_BASE_URL" "http://argocd-server.argocd"
+      "OPS_BASE_URL" "http://ops-backend:8080"
       "AWS_REGION" $g.aws.region
       "STATIC_FILES_BUCKET" $g.aws.staticBucket
       "RULES_BUCKET" $g.aws.guidesBucket)
@@ -106,6 +107,13 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ required "opsDeploymentInternal.secretName이 필요합니다" $.Values.opsDeploymentInternal.secretName }}
+                  key: token
+            {{- end }}
+            {{- if and $.Values.deploymentOpsInternal.enabled (has .name (list "ops-backend" "deployment-backend")) }}
+            - name: DEPLOYMENT_OPS_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "deploymentOpsInternal.secretName이 필요합니다" $.Values.deploymentOpsInternal.secretName }}
                   key: token
             {{- end }}
           {{- if .envSecret }}

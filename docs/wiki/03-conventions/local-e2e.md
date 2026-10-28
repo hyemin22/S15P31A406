@@ -499,9 +499,11 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |
+| 13-2 | 서버 로그 | 백엔드가 있는 앱의 앱 상세 「서버 로그」 카드, 또는 MCP `get_app_logs(projectId, env=DEV)` | 로컬은 Loki가 없어 카드에 「로그 저장소가 준비되지 않아…」(ERR-LOG-03, 503)가 보이고, MCP는 다시 부르지 말라는 `hint`를 줌. 정적 앱은 API를 부르지 않고 안내만, 배포 없는 환경 버튼은 「아직 이 환경에 배포하지 않았습니다」 |
 | 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
 | 15 | 로그아웃 상태의 접근 | 로그아웃한 채 앱 주소, 없는 앱 주소, 포털의 없는 경로, 운영 프론트를 엶 | 모두 로그인 화면(404 안내도 보이지 않음). 앱 접근 인증을 켰을 때([3-1절](#3-1-로컬-kubernetes-배포-실행-환경)) |
 
+- 앱 로그(13-2, LOG-01)는 배포 백엔드가 운영 관리 내부 API(INT-06)로 Loki를 묻습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 로컬 compose에는 Loki가 없어 `.env`의 `OPS_BASE_URL`·`DEPLOYMENT_OPS_INTERNAL_TOKEN`·`LOKI_URL`을 비워 두고, 그러면 「오류 없음」이 아니라 ERR-LOG-03으로 답합니다. 실제 로그까지 확인하려면 Loki를 따로 띄워 운영 관리 `LOKI_URL`에 넣고, 로컬 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` 토큰을 발급해 두 백엔드의 `DEPLOYMENT_OPS_INTERNAL_TOKEN`에 같은 값으로, 배포 백엔드 `OPS_BASE_URL`에 `http://localhost:8081`(운영 관리 백엔드 주소)을 넣습니다. 로컬 Kubernetes에는 로그 수집기가 없으므로 Loki에는 직접 넣은 로그만 있습니다.
 - 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 실패 시나리오는 Fork한 저장소를 고쳐 확인합니다(예: 실패하는 테스트를 넣으면 Test 단계에서 실패). 방법은 [Jenkins README](../../../infra/jenkins/README.md#로컬에서-확인하기)에 있습니다.
 

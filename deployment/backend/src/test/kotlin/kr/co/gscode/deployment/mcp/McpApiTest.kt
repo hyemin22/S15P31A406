@@ -3,6 +3,10 @@ package kr.co.gscode.deployment.mcp
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.TestJwtConfiguration
 import kr.co.gscode.deployment.TestcontainersConfiguration
+import kr.co.gscode.deployment.applog.AppLogLevel
+import kr.co.gscode.deployment.applog.FakeAppLogClient
+import kr.co.gscode.deployment.applog.FakeAppLogConfiguration
+import kr.co.gscode.deployment.applog.OpsAppLogLine
 import kr.co.gscode.deployment.argocd.FakeArgoCdConfiguration
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabConfiguration
@@ -22,6 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.client.RestClient
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -42,6 +47,7 @@ import kotlin.test.assertTrue
     FakeStaticFileConfiguration::class,
     kr.co.gscode.deployment.rules.FakeRuleConfiguration::class,
     kr.co.gscode.deployment.thumbnail.FakeThumbnailConfiguration::class,
+    FakeAppLogConfiguration::class,
 )
 class McpApiTest(
     @LocalServerPort private val port: Int,
@@ -49,6 +55,7 @@ class McpApiTest(
     @Autowired private val jsonMapper: JsonMapper,
     @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val rules: kr.co.gscode.deployment.rules.FakeRuleStore,
+    @Autowired private val appLogs: FakeAppLogClient,
 ) {
     private val client = RestClient.create()
     private var ownerId = 0L
@@ -68,6 +75,7 @@ class McpApiTest(
     fun cleanUp() {
         gitLab.reset()
         rules.reset()
+        appLogs.reset()
         listOf("publish_request", "app_data_source", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
@@ -487,6 +495,59 @@ class McpApiTest(
         assertFalse(tooSoon.path("retryable").asBoolean())
     }
 
+    @Test
+    fun `앱 로그 도구는 담당자에게 건수와 묶은 오류를 응답 상한 안에서 주고, 정적 앱은 다시 부르지 않게 안내한다`() {
+        val projectId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain, develop_image_name)
+                VALUES ('매출', 'FE_BE_DB', 'DASHBOARD', $ownerId, $templateId, 'sales', 'apps/sales@sha256:abc') RETURNING app_id
+                """.trimIndent(),
+            )
+        val at = OffsetDateTime.parse("2026-10-28T09:00:00+09:00")
+        val stack = (1..30).joinToString("\n") { "Caused by: java.lang.IllegalStateException: 원인 $it " + "x".repeat(80) }
+        appLogs.counts = mapOf(AppLogLevel.ERROR to 40)
+        appLogs.lines =
+            (1..40).map {
+                OpsAppLogLine(
+                    at.plusSeconds(it.toLong()),
+                    AppLogLevel.ERROR,
+                    "BE",
+                    "kr.example.App",
+                    "오류 $it",
+                    stack,
+                )
+            }
+
+        val result = tool("get_app_logs", """{"projectId": $projectId, "env": "DEV"}""")
+
+        assertFalse(result.path("isError").asBoolean(), result.toString())
+        val data = result.path("structuredContent").path("data")
+        assertEquals(40, data.path("counts").path("ERROR").asInt())
+        assertEquals("오류 40", data.path("entries")[0].path("message").asString())
+        assertTrue(result.path("structuredContent").path("truncated").asBoolean())
+        assertTrue(jsonMapper.writeValueAsBytes(result).size < 2 * McpResponsePolicy.MAX_WIRE_BYTES)
+
+        val staticApp =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain, develop_image_name)
+                VALUES ('정적', 'STATIC_WEBSITE', 'DASHBOARD', $ownerId, $templateId, 'static', 'static/files') RETURNING app_id
+                """.trimIndent(),
+            )
+        val error = tool("get_app_logs", """{"projectId": $staticApp, "env": "DEV"}""").path("structuredContent").path("error")
+        assertEquals("ERR-LOG-01", error.path("code").asString())
+        assertFalse(error.path("retryable").asBoolean())
+        assertEquals(
+            "ERR-COMMON-03",
+            tool("get_app_logs", """{"projectId": $projectId, "env": "DEV"}""", asMember = otherId)
+                .path("structuredContent")
+                .path("error")
+                .path("code")
+                .asString(),
+        )
+    }
+
     private fun tool(
         name: String,
         arguments: String,
@@ -569,6 +630,7 @@ class McpApiTest(
                 "add_favorite_project",
                 "remove_favorite_project",
                 "capture_thumbnail",
+                "get_app_logs",
             )
     }
 }

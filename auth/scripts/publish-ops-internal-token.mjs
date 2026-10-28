@@ -6,7 +6,20 @@ import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 
 const execute = promisify(execFile)
-const parameterPath = '/service-tokens/ops-deployment-internal'
+// 내부 호출 JWT의 용도별 클레임·SSM 경로·차트 값입니다. 운영 관리 → 배포 플랫폼(ADR 0021)이 기본이고,
+// 배포 플랫폼 → 운영 관리(앱 로그, ADR 0036)는 --purpose DEPLOYMENT_OPS_INTERNAL로 등록합니다.
+const internalPurposes = {
+  OPS_DEPLOYMENT_INTERNAL: {
+    subject: 'ops-backend', scope: 'deployment:internal', audience: 'gscode-deployment-internal',
+    parameterPath: '/service-tokens/ops-deployment-internal', chartKey: 'opsDeploymentInternal',
+    description: 'GSCode ops to deployment internal service JWT (ADR 0021)',
+  },
+  DEPLOYMENT_OPS_INTERNAL: {
+    subject: 'deployment-backend', scope: 'ops:internal', audience: 'gscode-ops-internal',
+    parameterPath: '/service-tokens/deployment-ops-internal', chartKey: 'deploymentOpsInternal',
+    description: 'GSCode deployment to ops internal service JWT (ADR 0036)',
+  },
+}
 const maxLifetimeSeconds = 365 * 24 * 60 * 60
 
 async function aws(args) {
@@ -26,7 +39,7 @@ async function awsJson(run, args) {
   }
 }
 
-function validateToken(token, publicKeyPem, issuer, now) {
+function validateToken(token, publicKeyPem, issuer, now, purpose) {
   try {
     if (Buffer.byteLength(token) > 4096 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error()
     const [header, payload, signature] = token.split('.')
@@ -35,9 +48,9 @@ function validateToken(token, publicKeyPem, issuer, now) {
     const key = createPublicKey(publicKeyPem)
     if (key.asymmetricKeyType !== 'rsa' || key.asymmetricKeyDetails.modulusLength < 2048 || algorithm !== 'RS256') throw new Error()
     if (!verify('RSA-SHA256', Buffer.from(header + '.' + payload), key, Buffer.from(signature, 'base64url'))) throw new Error()
-    if (claims.iss !== issuer || claims.sub !== 'ops-backend' || claims.token_use !== 'instrumentation' ||
-        claims.scope !== 'deployment:internal' || !Array.isArray(claims.aud) || claims.aud.length !== 1 ||
-        claims.aud[0] !== 'gscode-deployment-internal' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(claims.jti) ||
+    if (claims.iss !== issuer || claims.sub !== purpose.subject || claims.token_use !== 'instrumentation' ||
+        claims.scope !== purpose.scope || !Array.isArray(claims.aud) || claims.aud.length !== 1 ||
+        claims.aud[0] !== purpose.audience || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(claims.jti) ||
         !Number.isInteger(claims.iat) || !Number.isInteger(claims.exp) || claims.iat > now || claims.exp <= now ||
         claims.exp <= claims.iat || claims.exp - claims.iat > maxLifetimeSeconds ||
         (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now))) throw new Error()
@@ -48,15 +61,17 @@ function validateToken(token, publicKeyPem, issuer, now) {
 
 /** 인증 서버가 발급한 JWT를 검증해 SSM에 등록합니다. Kubernetes Secret은 차트의 ExternalSecret이 만듭니다. */
 export async function publishToken(options, run = aws, now = Math.floor(Date.now() / 1000)) {
-  const { tokenFile, publicKeyFile, issuer, region, expectedAccountId, profile, replace = false, ssmPrefix = '/gscode/prod' } = options
-  if (!tokenFile || !publicKeyFile || typeof issuer !== 'string' || !issuer.trim() ||
+  const { tokenFile, publicKeyFile, issuer, region, expectedAccountId, profile, replace = false, ssmPrefix = '/gscode/prod',
+    purpose: purposeName = 'OPS_DEPLOYMENT_INTERNAL' } = options
+  const purpose = Object.hasOwn(internalPurposes, purposeName) ? internalPurposes[purposeName] : undefined
+  if (!purpose || !tokenFile || !publicKeyFile || typeof issuer !== 'string' || !issuer.trim() ||
       !/^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/.test(region ?? '') || !/^\d{12}$/.test(expectedAccountId ?? '') ||
       !/^\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(ssmPrefix) || ssmPrefix.split('/').includes('..') ||
       (profile !== undefined && (typeof profile !== 'string' || !profile.trim())) || typeof replace !== 'boolean') {
     throw new Error('토큰 파일·공개키·발급자·AWS 계정·리전·SSM 경로를 확인해 주세요.')
   }
   const token = await readFile(tokenFile, 'utf8')
-  validateToken(token, await readFile(publicKeyFile, 'utf8'), issuer, now)
+  validateToken(token, await readFile(publicKeyFile, 'utf8'), issuer, now, purpose)
   const globalArgs = ['--region', region, '--output', 'json', '--no-cli-pager', ...(profile ? ['--profile', profile] : [])]
   const identity = await awsJson(run, [...globalArgs, 'sts', 'get-caller-identity'])
   if (identity.Account !== expectedAccountId) throw new Error('AWS 계정이 예상 계정과 다릅니다. 등록하지 않았습니다.')
@@ -67,13 +82,13 @@ export async function publishToken(options, run = aws, now = Math.floor(Date.now
   const snapshot = join(directory, 'token')
   try {
     await writeFile(snapshot, token, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-    const parameterName = ssmPrefix + parameterPath
+    const parameterName = ssmPrefix + purpose.parameterPath
     const result = await awsJson(run, [...globalArgs, 'ssm', 'put-parameter',
       '--name', parameterName, '--type', 'SecureString', '--tier', 'Standard',
-      '--description', 'GSCode ops to deployment internal service JWT (ADR 0021)',
+      '--description', purpose.description,
       '--value', 'file://' + snapshot, replace ? '--overwrite' : '--no-overwrite'])
     if (!Number.isInteger(result.Version) || result.Version < 1) throw new Error('SSM 등록 응답을 확인해 주세요.')
-    return { parameterName, version: result.Version }
+    return { parameterName, version: result.Version, chartKey: purpose.chartKey }
   } finally {
     await unlink(snapshot).catch((error) => { if (error.code !== 'ENOENT') throw error })
     await rmdir(directory)
@@ -85,7 +100,7 @@ async function main(args) {
   const names = new Map([
     ['--token-file', 'tokenFile'], ['--public-key-file', 'publicKeyFile'], ['--issuer', 'issuer'],
     ['--aws-region', 'region'], ['--expected-account-id', 'expectedAccountId'],
-    ['--aws-profile', 'profile'], ['--ssm-prefix', 'ssmPrefix'],
+    ['--aws-profile', 'profile'], ['--ssm-prefix', 'ssmPrefix'], ['--purpose', 'purpose'],
   ])
   for (let index = 0; index < args.length; index++) {
     if (args[index] === '--replace' && !options.replace) { options.replace = true; continue }
@@ -94,9 +109,9 @@ async function main(args) {
     if (!name || !value || value.startsWith('--') || options[name] !== undefined) throw new Error('등록 도구 인자를 확인해 주세요.')
     options[name] = value
   }
-  const { parameterName, version } = await publishToken(options)
+  const { parameterName, version, chartKey } = await publishToken(options)
   console.log('SSM SecureString 등록 완료: ' + parameterName + ' (version ' + version + ')')
-  console.log('Secret 생성·주입은 승인 후 플랫폼 차트의 opsDeploymentInternal.enabled=true로 활성화합니다.')
+  console.log('Secret 생성·주입은 승인 후 플랫폼 차트의 ' + chartKey + '.enabled=true로 활성화합니다.')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

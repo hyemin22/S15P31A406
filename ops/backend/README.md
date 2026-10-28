@@ -131,6 +131,8 @@ python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
 
 ## 배포 플랫폼 런타임 제어
 
+배포 플랫폼은 반대로 운영 관리 내부 API `GET /internal/v1/apps/{projectId}/logs`(INT-06)로 앱 로그를 묻습니다(S15P31A406-337, 팀 ADR 0036). 이 경로만 배포 플랫폼 내부 호출 JWT(`DEPLOYMENT_OPS_INTERNAL_TOKEN`)로 열고, Loki 주소가 없으면 503 `ERR-LOG-03`입니다.
+
 중지·재시작·폐기는 배포 플랫폼 내부 API(`/internal/v1/projects/{projectId}/execution`·`resources`·`publish-requests/cancel`)를 `HttpDeploymentRuntimeClient`로 부릅니다(S15P31A406-237). `DEPLOYMENT_BASE_URL`과 `OPS_DEPLOYMENT_INTERNAL_TOKEN`을 모두 설정했을 때만 실제 클라이언트를 쓰고, 아니면(로컬) 아무것도 바꾸지 않는 가짜를 씁니다. 운영 차트는 `http://deployment-backend:8080`을 넣습니다.
 
 - 앱 주소는 인증 서버가 정리 기록과 `app.status`로 닫으므로 서빙 전환·서빙 정합화는 없습니다.

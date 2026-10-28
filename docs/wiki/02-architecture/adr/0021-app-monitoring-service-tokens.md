@@ -48,6 +48,7 @@
 - ops의 실제 내부 API 클라이언트와 배포 플랫폼의 담당 변경·런타임 제어·배포 정보 API는 각 기능 작업에서 연결합니다. PROJ-06 등 기존 `/api/v1/**` 경로에는 이 JWT로 접근할 수 없으므로 내부 호출 경로를 별도로 정해야 합니다. `/internal/**`은 외부 ALB·Gateway 경로로 노출하지 않습니다. local 프로필의 임시 인증 예외는 유지하므로 실제 서비스 토큰 인증 검증에는 local 이외의 프로필을 사용합니다.
 - Secret 생성·공유 인프라 적용은 사람이 확인한 뒤 수행합니다. 클러스터 밖 Prometheus의 Secret 파일 연동은 수집 설정 작업에서 정합니다.
 - 운영 EKS(S15P31A406-271): 계측 JWT도 SSM SecureString `<global.ssmPrefix>/service-tokens/health-check`·`prometheus`·`metrics-targets`에 등록하고, 플랫폼 차트 `secrets.auth.*`·`secrets.ops.*`로 키마다 켜서 인증 서버 `auth-env`·운영 관리 `ops-env` Secret의 키로 주입합니다. 검증자와 호출자가 같은 경로를 읽으므로 위 용도별 Secret 이름은 EKS에서 따로 만들지 않습니다. Prometheus 서버는 SSM에 등록한 것과 같은 발급 파일을 서버 파일로 씁니다.
+- 배포 플랫폼 → 운영 관리 방향(앱 로그, S15P31A406-337)은 다섯 번째 용도 `DEPLOYMENT_OPS_INTERNAL`(aud `gscode-ops-internal`, scope `ops:internal`, sub `deployment-backend`)로 나눕니다([ADR 0036](0036-app-logs-via-ops-internal-api.md)). 운영 관리는 `/internal/v1/apps/**`에서만 이 토큰을 받습니다.
 - 여러 파드의 누적 지표 혼합, 개발·공개 주소의 동일 파드 중복 집계는 JWT 도입으로 해결되지 않습니다.
 
 발급 명령·Secret 참조·운영 관리 검증 연결과 교체 절차는 [인증 서버 README](../../../../auth/README.md#앱-모니터링-서비스-토큰-173번)에 있습니다.

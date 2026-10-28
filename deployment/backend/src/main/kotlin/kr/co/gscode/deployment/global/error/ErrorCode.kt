@@ -63,6 +63,10 @@ enum class ErrorCode(
         "앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
     ),
 
+    LOG_STATIC_APP(HttpStatus.CONFLICT, "ERR-LOG-01", "정적 앱은 서버가 없어 로그가 없습니다."),
+    LOG_ENV_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-LOG-02", "이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요."),
+    LOG_STORE_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-LOG-03", "로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다."),
+
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
     PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),

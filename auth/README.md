@@ -254,6 +254,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE app_daily_access TO auth_db_role;
 | `PROMETHEUS` | 앱 GET `/actuator/prometheus` | `gscode-app-access` | `app:metrics:read` | `prometheus-scrape` |
 | `METRICS_TARGETS` | 운영 관리 GET `/internal/v1/metrics/targets` | `gscode-ops-metrics` | `metrics:targets:read` | `prometheus-discovery` |
 | `OPS_DEPLOYMENT_INTERNAL` | 배포 플랫폼 `/internal/**` (각 API의 메서드·쿼리 허용) | `gscode-deployment-internal` | `deployment:internal` | `ops-backend` |
+| `DEPLOYMENT_OPS_INTERNAL` | 운영 관리 `/internal/v1/apps/**` (앱 로그 INT-06, [ADR 0036](../docs/wiki/02-architecture/adr/0036-app-logs-via-ops-internal-api.md)) | `gscode-ops-internal` | `ops:internal` | `deployment-backend` |
 
 각 JWT는 위 한 가지 용도만 갖습니다. 검증자는 RS256 서명·iss·exp·iat·정확한 단일 aud·scope·sub·token_use·jti를 검사합니다. 현재 Secret의 JWT와도 SHA-256 고정 길이 해시를 상수 시간 비교하므로, Secret 교체 후 이전 JWT는 만료 전에도 거절됩니다. 시계 오차를 허용하지 않으므로 서버 시각을 동기화합니다.
 
@@ -295,6 +296,7 @@ node auth/scripts/issue-instrumentation-token.mjs --auth-origin https://auth.gsc
    ```
 
    플랫폼 차트가 ExternalSecret을 만들고 `gscode-parameter-store`에서 JWT를 읽어 `gscode` 네임스페이스의 `gscode-ops-deployment-internal-v1` Secret / `token` 키를 생성합니다. ops와 배포 플랫폼 Deployment에는 같은 Secret의 키가 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 주입됩니다. 기본값 `enabled: false`에서는 Secret 생성과 주입을 하지 않아 발급 전 기존 서버 배포를 막지 않습니다. 활성화 후 Secret을 만들지 못하면 해당 Pod는 누락된 필수 Secret을 기다리므로 SSM 등록을 먼저 완료합니다. ops의 replicas는 이 설정으로 바뀌지 않습니다.
+   반대 방향(배포 플랫폼 → 운영 관리, 앱 로그) JWT는 `--purpose DEPLOYMENT_OPS_INTERNAL`로 발급하고, 같은 등록 도구에 `--purpose DEPLOYMENT_OPS_INTERNAL`을 붙여 `<prefix>/service-tokens/deployment-ops-internal`에 등록한 뒤 차트의 `deploymentOpsInternal.enabled`를 켭니다. Secret은 `gscode-deployment-ops-internal-v1`, 환경 변수는 두 백엔드 모두 `DEPLOYMENT_OPS_INTERNAL_TOKEN`입니다. 등록 도구는 용도마다 클레임(`sub`·`aud`·`scope`)을 확인하므로 다른 용도의 JWT는 등록하지 않습니다.
 4. 운영 담당자가 다음 읽기 전용 명령으로 동기화를 확인합니다. Secret 전체 YAML이나 `data`는 출력하지 않습니다.
 
    ```sh

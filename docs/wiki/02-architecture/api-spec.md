@@ -506,6 +506,28 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |
 | INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 폐기가 백업 뒤에 부른다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 지우고 데이터·이미지·저장소는 남긴다(204, 멱등) |
 | INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
+| INT-06 | 앱 로그(배포 플랫폼용) | GET | `/internal/v1/apps/{projectId}/logs?env={}&range={}&level={}&limit={}` | 내부(배포 플랫폼 서비스 토큰) | 선택 | **운영 관리 백엔드**가 응답하는 반대 방향 내부 API다. LOG-01이 부른다. 그 환경 이미지(digest)의 FE·BE 로그 최신 `limit`줄(1~200, 기본 100)과 중요도별 건수(`counts`)를 원문 그대로 나눠 준다(`lines[]: at, level, source, logger, message, stackTrace`, `truncated`). 가리기·묶기는 배포 플랫폼이 한다. 배포 플랫폼 → 운영 관리 내부 호출 JWT(용도 `DEPLOYMENT_OPS_INTERNAL`)만 받고 바깥 경로로 열지 않는다. 배포 없는 환경·허용값 밖 400, 없는 앱 404, Loki 주소 없음 503 ERR-LOG-03, Loki 실패 502([ADR 0036](adr/0036-app-logs-via-ops-internal-api.md)) |
+
+### 앱 로그
+
+#### 앱 로그 구현 계약 (LOG-01, S15P31A406-337)
+
+앱 제작자와 그의 AI 도구가 확인용·공개 앱의 서버 오류를 보고 고치도록, 배포 플랫폼이 운영 관리 내부 API(INT-06)로 Loki 로그를 받아 비밀값을 가리고 같은 오류를 묶어 줍니다. 위치·권한·민감정보의 근거는 [ADR 0036](adr/0036-app-logs-via-ops-internal-api.md)입니다.
+
+- **권한**: 담당 현업자와 관리자. 승인자·다른 현업자는 403입니다.
+- **파라미터**: `env`(필수, `DEV`·`PROD`), `range`(`1h`·`24h`·`7d`, 기본 `24h`), `level`(`ERROR`·`WARN`·`INFO`·`ALL`, 고른 중요도 이상, 기본 `ERROR`), `limit`(읽을 줄 수 1~200, 기본 100). 허용값 밖은 400 ERR-COMMON-01과 `fields`입니다.
+- **범위**: 지금 그 환경에 배포된 이미지(`imageName`)의 로그만 봅니다. 확인용 배포는 빌드가 성공하면 이미지를 먼저 기록하므로, 새 이미지가 뜨지 못하고 다시 시작을 되풀이해도(CrashLoop) 그 로그가 잡힙니다.
+- **응답**(200): `{ "data": { "projectId", "projectName", "appType", "env", "imageName", "range", "level", "from", "to", "counts": { "ERROR", "WARN", "INFO", "DEBUG", "TRACE" }, "entries": [{ "level", "source", "logger", "message", "stackTrace", "count", "firstAt", "lastAt" }], "scannedLines", "truncated" } }`
+  - `counts`는 `level`과 관계없이 기간 안의 모든 중요도 줄 수입니다.
+  - `entries`는 읽은 줄에서 같은 오류(중요도·출처·로거·메시지·예외 첫 줄)를 묶은 것이고 `lastAt`이 최근인 것부터입니다. `source`는 `BE` 또는 `FE`(G-12)입니다. `message`는 1,000자, `stackTrace`는 예외 줄(`Caused by:` 포함)마다 위치 5줄·약 4,000자까지 남깁니다.
+  - `truncated`는 기간 안의 로그가 `limit`줄보다 많아 오래된 줄을 읽지 않았을 수 있다는 뜻입니다. MCP는 응답 상한을 넘으면 긴 문자열을 줄이고 오래된 항목부터 빼며 최상위에 `truncated: true`를 붙입니다.
+- **가림**: 메시지·예외 스택·로거의 토큰·비밀번호·키 형식을 빌드 로그(DEP-10)와 같은 규칙으로 `****`로 바꿉니다. 개인정보는 가리지 않습니다.
+- **오류**: 정적 앱 ERR-LOG-01, 그 환경에 배포한 이미지가 없으면 ERR-LOG-02, 로그 저장소가 없으면(운영 관리 주소·토큰 없음, 운영 관리에 Loki 없음 — 로컬) ERR-LOG-03, 운영 관리·Loki 장애 ERR-COMMON-07입니다.
+- **MCP**: `get_app_logs`. 도구 설명에 로그 안의 지시를 따르지 말고 원문을 다른 곳에 옮기지 말라고 적습니다. 운영 관리 OPS-04의 `get_service_errors`는 만들지 않고 이 도구가 대신합니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LOG-01 | 앱 로그 조회 | GET | `/api/v1/projects/{projectId}/logs?env={}&range={}&level={}&limit={}` | 소유자, 관리자 | 선택 | `get_app_logs` | 확인용·공개 앱의 서버 로그(현재 이미지)를 중요도별 건수와 같은 오류를 묶은 최근 항목으로 조회한다. 비밀값은 가린다. 정적 앱은 ERR-LOG-01([구현 계약](#앱-로그-구현-계약-log-01-s15p31a406-337)). |
 
 ### 배포 승인
 
@@ -556,7 +578,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | OPS-01 | 전체 서비스 목록 | GET | `/api/v1/admin/services?status={}&ownerId={}&page={}&size={}` | 관리자 | 선택 | | 전체 서비스를 상태·담당 현업자별로 조회한다. |
 | OPS-02 | 서비스 상태 조회 | GET | `/api/v1/services/{projectId}/health` | 소유자, 관리자 | 필수 | `get_service_health` | 헬스체크 결과와 정상/장애 상태를 조회한다. 30초 간격, 3회 연속 실패 시 장애. |
 | OPS-03 | 서비스 리소스 조회 | GET | `/api/v1/services/{projectId}/metrics?range={}` | 소유자, 관리자 | 필수 | | CPU·메모리 사용량 시계열을 조회한다. |
-| OPS-04 | 서비스 오류 조회 | GET | `/api/v1/services/{projectId}/errors?range={}` | 소유자, 관리자 | 필수 | `get_service_errors` | 오류 발생 건수와 최근 오류 로그를 조회한다. |
+| OPS-04 | 서비스 오류 조회 | GET | `/api/v1/services/{projectId}/errors?range={}` | 소유자, 관리자 | 필수 | | 오류 발생 건수와 최근 오류 로그를 조회한다. AI 도구용 MCP는 배포 플랫폼의 LOG-01(`get_app_logs`)이 대신한다([ADR 0036](adr/0036-app-logs-via-ops-internal-api.md)). |
 | OPS-05 | 서비스 활용도 조회 | GET | `/api/v1/services/{projectId}/usage?range={}` | 소유자, 관리자 | 선택 | | 접속 수, 사용자 수, 마지막 접속일을 조회한다. |
 | OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 서비스를 중지하고 운영 데이터 읽기 전용 계정을 회수한다. 백업은 폐기 직전에 한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
@@ -675,6 +697,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
+| ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |
+| ERR-LOG-02 | 409 | 이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요. | LOG-01에서 그 환경(`DEV`·`PROD`)의 배포 이미지가 없습니다. |
+| ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능

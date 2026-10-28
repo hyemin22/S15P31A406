@@ -36,6 +36,7 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
+import AppLogsSection from '@/components/project/AppLogsSection.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
 import ProjectThumbnailCard from '@/components/project/ProjectThumbnailCard.vue'
@@ -376,6 +377,9 @@ onMounted(load)
             </DisabledReasonButton>
           </div>
         </SectionCard>
+
+        <!-- 서버 로그(S15P31A406-337)는 담당 현업자와 관리자가 봅니다. -->
+        <AppLogsSection v-if="isOwner || isAdmin" :project="project" />
 
         <SectionCard v-if="canEdit" title="이관 · 삭제">
           <p class="text-muted-foreground">

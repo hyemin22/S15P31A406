@@ -26,6 +26,9 @@ enum class InstrumentationPurpose(
     PROMETHEUS("gscode-app-access", "app:metrics:read", "prometheus-scrape"),
     METRICS_TARGETS("gscode-ops-metrics", "metrics:targets:read", "prometheus-discovery"),
     OPS_DEPLOYMENT_INTERNAL("gscode-deployment-internal", "deployment:internal", "ops-backend"),
+
+    /** 배포 플랫폼이 운영 관리 내부 API(앱 로그 조회 등)를 부를 때 씁니다(ADR 0036). */
+    DEPLOYMENT_OPS_INTERNAL("gscode-ops-internal", "ops:internal", "deployment-backend"),
 }
 
 /** 인증 서버·운영 관리·배포 플랫폼이 함께 쓰는 서비스 JWT 검증 계약입니다. */
