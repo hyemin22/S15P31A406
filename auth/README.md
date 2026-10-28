@@ -2,11 +2,11 @@
 
 관련 이슈: S15P31A406-28. 갱신·로그아웃과 사용자 등록의 연결 부분은 #29·#30과 함께 검토합니다.
 
-Azure AD SAML 응답을 검증한 뒤 플랫폼 로그인 세션을 생성합니다. 자체 비밀번호 로그인이나 익명 토큰 발급 API는 제공하지 않습니다.
+Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 플랫폼 로그인 세션을 생성합니다. 자체 비밀번호 로그인이나 익명 토큰 발급 API는 제공하지 않습니다.
 
 ## 현재 구현
 
-- Spring Security SAML 로그인: SP에서 시작한 요청만 수용, ACS 서명·발급자·대상·시간·요청 연결 검증.
+- Spring Security OIDC 로그인: 인가 코드 + PKCE(S256), state·nonce·ID 토큰의 서명·발급자·대상·만료 검증.
 - 필수 사용자 속성 매핑 후 member 자동 등록. 기본 역할 DEVELOPER, IdP 역할 속성으로 권한을 올리지 않음.
 - 액세스 JWT: RS256, 최대 15분, iss/sub/aud/iat/exp/jti/sid/roles.
 - 리프레시: RS256 서명 JWT. Redis에는 세션별 memberId·version·expiresAt만 저장하며 토큰 원문은 저장하지 않음. 별도 audience와 token_use로 액세스와 구분.
@@ -14,14 +14,14 @@ Azure AD SAML 응답을 검증한 뒤 플랫폼 로그인 세션을 생성합니
 - Redis Lua로 세대 비교·증가를 원자 처리. 과거 세대 재사용 시 세션 삭제 후 401. TTL은 갱신해도 연장하지 않음.
 - JWT 검증 시 Redis 활성 세션·jti 블랙리스트와 DB 회원 상태를 확인. 로그아웃은 세션 삭제로 즉시 차단.
 - 정확한 프론트 Origin 허용 목록, 쿠키 API의 Origin + 전용 헤더 검사.
-- local의 SAML 설정은 기본 비활성. 미설정 시 로그인 시작 API가 503을 반환하며 외부 메타데이터를 조회하지 않음.
+- local의 OIDC 설정은 기본 비활성. 미설정 시 로그인 시작 API가 503을 반환하며 외부 메타데이터를 조회하지 않음.
 
 ## API와 프론트 연결
 
 | 요청 | 인증 | 동작 |
 | --- | --- | --- |
-| GET /api/v1/auth/sso/login | 없음 | SAML 활성 시 /saml2/authenticate/azure로 이동, 미설정 시 503 |
-| POST /api/v1/auth/sso/acs | 서명된 SAML + 시작 요청 세션 | 로그인 후 리프레시·브라우저 쿠키 설정, 플랫폼 콜백 또는 검증된 앱 복귀 흐름으로 302 |
+| GET /api/v1/auth/sso/login | 없음 | OIDC 활성 시 /oauth2/authorization/ent로 이동, 미설정 시 503 |
+| GET /login/oauth2/code/ent | OIDC 코드·state + 시작 요청 세션 | 로그인 후 리프레시·브라우저 쿠키 설정, 플랫폼 콜백 또는 검증된 앱 복귀 흐름으로 302. 설정에 따라 기존 /api/v1/auth/sso/acs 또는 /api/v1/auth/sso/callback 사용 |
 | POST /api/v1/auth/browser-token | 중앙 브라우저 쿠키 + CSRF 검사 | 회전 없이 액세스 JWT JSON 반환 |
 | POST /api/v1/auth/refresh | 리프레시 쿠키 + CSRF 검사 | 액세스 JWT JSON 반환, 리프레시 쿠키 교체 |
 | POST /api/v1/auth/logout | 브라우저/리프레시 쿠키 + CSRF 검사 | 플랫폼 세션 폐기, 쿠키 삭제, 204 |
@@ -60,9 +60,9 @@ local도 같은 Secure 쿠키를 사용하며 프론트와 인증 서버를 모�
 
 ## 환경과 로컬 HTTPS 실행
 
-local/dev/prod 모두 실제 Azure SAML 코드를 사용합니다. mock 로그인 API는 제거했습니다.
-local은 HTTPS와 Secure 쿠키를 기본 사용하며, Azure 정보가 없을 때는 SAML을 비활성화하고 로그인 시작에 503을 반환합니다.
-dev/prod는 SAML을 활성화해야 기동할 수 있습니다. local/dev/prod 혼용은 거절합니다.
+local/dev/prod 모두 실제 Azure OIDC 코드를 사용합니다. mock 로그인 API는 제거했습니다.
+local은 HTTPS와 Secure 쿠키를 기본 사용하며, Azure 정보가 없을 때는 OIDC을 비활성화하고 로그인 시작에 503을 반환합니다.
+dev/prod는 OIDC을 활성화해야 기동할 수 있습니다. local/dev/prod 혼용은 거절합니다.
 
 **인증서 생성, Spring 실행, 프론트 `npm run dev:https`, Azure 등록값과 콜백 구현은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md)를 따릅니다.**
 
@@ -101,38 +101,30 @@ docker run --rm --name gscode-auth -p 127.0.0.1:8082:8082 `
   gscode-auth:local
 ```
 
-Azure 연결 시 추가 SAML 환경변수도 전달합니다. Docker Desktop의 호스트 DB 주소는 `host.docker.internal`을 사용합니다.
+Azure 연결 시 추가 OIDC 환경변수도 전달합니다. Docker Desktop의 호스트 DB 주소는 `host.docker.internal`을 사용합니다.
 이미지는 `SERVER_ADDRESS=0.0.0.0`, `SERVER_PORT=8082`로 실행합니다. 호스트 포트는 위처럼 루프백에 공개합니다.
 키 파일은 UID 10001이 읽을 수 있어야 하며 이미지에 포함하지 않습니다.
 
-배포 환경은 `SPRING_PROFILES_ACTIVE=dev` 또는 `prod`를 지정하고 해당 환경의 DB·JWT 키·SAML·프론트 설정을 주입합니다.
+배포 환경은 `SPRING_PROFILES_ACTIVE=dev` 또는 `prod`를 지정하고 해당 환경의 DB·JWT 키·OIDC·프론트 설정을 주입합니다.
 HTTPS는 ALB/Nginx에서 종료하고 앱 포트는 프록시에서만 접근하게 제한합니다. Forwarded 헤더 신뢰 범위는 인프라와 맞춥니다.
 메모리 제한은 배포 설정에서, JVM 옵션은 `JAVA_TOOL_OPTIONS`로 지정합니다. DDL은 이미지 시작 시 자동 적용하지 않습니다.
 
-## 운영 설정과 SAML 활성화
+## 운영 설정과 OIDC 활성화
 
-- DB: AUTH_DB_URL, AUTH_DB_USERNAME, AUTH_DB_PASSWORD.
-- JWT: AUTH_JWT_ISSUER, AUTH_JWT_AUDIENCE, AUTH_JWT_PUBLIC_KEY_LOCATION, AUTH_JWT_PRIVATE_KEY_LOCATION.
-  공개키는 X.509 PEM, 개인키는 PKCS#8 PEM 리소스 경로입니다. RSA 2048비트 이상이며 일치하는 키 쌍이어야 합니다.
-  여러 인스턴스는 같은 키를 사용해야 합니다. 키 교체·JWKS 배포는 후속 작업입니다.
-- 프론트: AUTH_ALLOWED_ORIGINS는 쉼표로 구분한 정확한 HTTPS origin 목록, AUTH_SUCCESS_URL은 해당 출처의 고정 콜백 주소입니다.
-- SAML: AUTH_SAML_ENABLED=true, AUTH_SAML_METADATA_LOCATION, AUTH_SAML_ENTITY_ID, AUTH_SAML_ACS_URL.
-  ACS URL은 HTTPS의 /api/v1/auth/sso/acs입니다. Azure AD Reply URL에 같은 주소를 등록합니다.
-- 사용자 속성: AUTH_SAML_SUBJECT_ATTRIBUTE, AUTH_SAML_NAME_ATTRIBUTE, AUTH_SAML_EMAIL_ATTRIBUTE,
-  AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE를 사측 속성 이름에 맞춥니다. 고유 subject를 사용하며 이름·이메일로 기존 회원을 연결하지 않습니다.
-- AUTH_SAML_FORCE_AUTHN(기본 true)은 SAML 요청에 ForceAuthn을 넣어 로그인할 때마다 Azure AD가 계정을 다시 확인하게 합니다.
-  플랫폼에서 로그아웃해도 Azure AD 세션은 남으므로, 끄면 다시 로그인할 때 직전 계정으로 바로 통과합니다.
-- Azure AD 메타데이터는 시작할 때 읽습니다. 검증 인증서 교체 시 설정 갱신과 재시작이 필요합니다.
-- 현재 AuthnRequest 서명과 Assertion 암호화용 SP 키는 구성하지 않습니다. 사측에서 요구하면 별도 설정을 추가해야 합니다.
-- HTTPS 종료 프록시를 쓴다면 신뢰할 프록시와 외부 주소 설정을 확인합니다. 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
-- SAML 요청 연결용 JSESSIONID는 모든 환경에서 SameSite=None; Secure; HttpOnly, 타임아웃 10분입니다.
-  ForceAuthn으로 Azure AD에서 암호·MFA를 다시 입력하는 시간을 고려해, 진행 중인 SAML 요청과 앱 로그인 흐름도 10분 보관합니다.
-  Azure AD의 cross-site POST에서 필요한 쿠키이며, 리프레시 쿠키와 목적이 다릅니다.
-  로컬 HTTP 설정으로 실제 Azure AD 왕복을 검증하지 말고 HTTPS 테스트 환경을 사용합니다.
-- SAML 요청은 임시 HttpSession에 저장합니다. 현재 단일 인증 인스턴스를 전제로 하며,
-  여러 인스턴스에서는 로그인 왕복 동안 세션 고정 또는 공유 세션 저장소가 필요합니다.
-  로그인 세션은 Redis에 저장되어 공유되지만, SAML의 진행 중 요청은 별도입니다.
+- DB·Redis·플랫폼 JWT 키와 발급자/대상은 기존 환경별 설정을 유지합니다. Microsoft Issuer를 AUTH_JWT_ISSUER에 넣지 않습니다.
+- OIDC: AUTH_OIDC_ENABLED=true, AUTH_OIDC_ISSUER_URI, AUTH_OIDC_CLIENT_ID, AUTH_OIDC_CLIENT_SECRET, AUTH_OIDC_REDIRECT_URI.
+- Issuer는 특정 Entra 테넌트의 HTTPS v2 주소입니다. 메타데이터는 Issuer에서 탐색합니다. local/dev는 팀 개발용 앱, prod는 회사 연동용 앱의 값을 별도로 주입합니다.
+- Redirect URI는 Entra 앱의 Web Redirect URI에 등록한 HTTPS 주소입니다. 신규 연동은 /login/oauth2/code/ent를 사용하고, 기존 /api/v1/auth/sso/acs 또는 /api/v1/auth/sso/callback도 설정으로 유지할 수 있습니다. 현재 처리는 GET 코드 콜백입니다. 로컬 전용 도메인과 게이트웨이 연결은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md#로컬-전용-도메인)를 따릅니다.
+- 사용자 클레임은 AUTH_OIDC_SUBJECT_CLAIM(oid), AUTH_OIDC_NAME_CLAIM(name), AUTH_OIDC_EMAIL_CLAIM(email), AUTH_OIDC_EMPLOYEE_NUMBER_CLAIM(employeeNo)로 지정합니다. 기본값을 쓰면 항목을 생략합니다.
+- ID 토큰의 tid는 설정 테넌트와 일치해야 하며 필수 사용자 정보가 없으면 회원과 세션을 생성하지 않습니다. 이름·이메일 기반 계정 병합이나 사번 자동 대체는 하지 않습니다.
+- 누락·형식 오류 진단은 클레임 이름만 기록합니다. 토큰 원문·Secret·개인정보 값은 기록하지 않습니다. Microsoft 액세스·리프레시 토큰은 장기 저장하지 않습니다.
+- AUTH_OIDC_FORCE_LOGIN(기본 true)은 prompt=login으로 Microsoft 화면에서 계정을 다시 확인합니다. false이면 Microsoft에 남은 로그인 세션으로 통과할 수 있습니다.
+- 프론트의 AUTH_ALLOWED_ORIGINS·AUTH_SUCCESS_URL과 플랫폼 JWT 설정은 OIDC 설정과 별개입니다. VITE_ 변수에는 Client Secret을 넣지 않습니다.
+- 임시 JSESSIONID는 Secure·HttpOnly·SameSite=Lax이며 GET 콜백에 사용합니다. 진행 중 요청은 10분·최대 8개이고 state별로 한 번 소비합니다.
+- 진행 중 OIDC 요청은 임시 HttpSession을 사용합니다. 다중 인스턴스는 로그인 왕복 동안 세션 고정 또는 공유 저장소가 필요합니다. 로그인 완료 이후의 Redis 세션과는 별개입니다.
+- 신뢰할 프록시와 외부 HTTPS 주소를 명시하며 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
 
+설정 파일과 첫 로그인 확인은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md), 결정과 전환 범위는 [ADR 0037](../docs/wiki/02-architecture/adr/0037-entra-oidc-login.md)을 따릅니다.
 ## 데이터 관리와 범위
 
 DDL은 자동 적용하지 않습니다. 기존 member 테이블이 있다면 컬럼·제약이 일치하는지 먼저 확인합니다.
@@ -140,7 +132,7 @@ auth_session과 refresh_token 테이블은 추가하지 않습니다. 기존 설
 Redis 세션은 절대 만료에 맞춰 자동 삭제되며 과거 토큰 이력을 저장하지 않습니다.
 
 이 서버의 로그아웃은 플랫폼 세션만 폐기합니다. Azure AD SLO는 아직 구현하지 않았습니다.
-대신 SAML 요청의 ForceAuthn으로, 로그아웃한 뒤 다시 로그인할 때 Azure AD가 계정을 다시 확인합니다(S15P31A406-187).
+대신 OIDC 요청의 prompt=login으로 다음 로그인에서 Microsoft가 계정을 다시 확인합니다.
 배포·운영 API 모듈의 인증 연결, 즉시 폐기 전파, 역할·소유권 검사, 동적 CORS 앱 등록은 후속 작업입니다.
 각 서비스가 서명만 검증하면 이 서버에서의 즉시 폐기 검사를 공유하지 못하므로 전체 플랫폼 로그아웃 완료로 간주하지 않습니다.
 DB·Redis 장애 시 인증·갱신을 우회 허용하지 않습니다. 갱신·로그아웃 저장소 오류는 503이며 실패한 로그아웃을 성공으로 표시하지 않습니다.
@@ -155,9 +147,9 @@ DB·Redis 장애 시 인증·갱신을 우회 허용하지 않습니다. 갱신�
 Docker로 PostgreSQL 16과 Redis를 띄우는 Testcontainers 테스트이므로 Docker가 필요합니다.
 JWT 위조·만료·발급자·대상 검증, 회전·재사용·동시 갱신, 로그아웃·회원 비활성화, CORS·CSRF·쿠키를 검사합니다.
 재발급 처리 중 만료는 401로 거절하며 expiresIn은 실제 액세스 JWT의 남은 수명으로 계산합니다. 로그아웃·갱신 경합, 블랙리스트 중복 등록·쓰기 실패도 검사합니다.
-SAML 테스트는 실행 시 임시 키·인증서를 생성한 합성 IdP로 서명된 응답을 ACS에 전송합니다.
-이 자동 테스트는 실제 Azure 테스트와 별개입니다. 2026-10-20 개발용 Azure 앱으로 로컬 로그인·필수 클레임·Refresh 쿠키 왕복과 로그아웃 후 토큰 거부를 수동 검증했습니다.
-사측 Azure 앱으로 검증한 것은 아닙니다.
+OIDC 테스트는 합성 HTTP 서버의 실제 코드 교환·JWKS 조회·서명 검증으로 잘못된 토큰, state·nonce·PKCE, 재전송과 다중 탭·앱 복귀를 검증합니다.
+이 자동 테스트는 실제 Entra 테스트와 별개입니다. 2026-10-20의 개발용 Azure 앱 수동 검증은 당시 SAML 구현에 대한 기록입니다.
+OIDC 전환 이후 개발용·사측 앱의 실제 로그인과 클레임은 S15P31A406-316에서 다시 검증해야 합니다.
 
 ## Redis 실행과 저장 구조
 
@@ -180,7 +172,7 @@ local만 host가 localhost로 기본 설정됩니다. dev/prod는 반드시 호�
 액세스 JWT는 token_use=access이며 리프레시 세대와 비교하지 않습니다. 따라서 정상 회전 중 진행 중인 액세스 요청이 불필요하게 무효화되지 않습니다.
 특정 액세스만 차단할 때 검증된 JWT를 내부 AccessTokenBlocklist.block에 전달할 수 있습니다. 외부 관리 API는 제공하지 않습니다.
 다른 백엔드에서도 동일한 세션·블랙리스트 검사를 연결해야 플랫폼 전체에 차단이 적용됩니다.
-SAML 로그인 요청의 임시 HttpSession 공유는 이번 Redis 저장과 별개입니다.
+OIDC 로그인 요청의 임시 HttpSession 공유는 이번 Redis 저장과 별개입니다.
 
 저장소 전환 시 기존 무작위 리프레시 쿠키와 token_use 없는 액세스 JWT는 더 이상 사용하지 않습니다. 배포 시 재로그인이 필요합니다.
 
@@ -197,9 +189,9 @@ ADMIN 전용 사용자 목록·상세·역할 변경 API와 `PlatformAuthorizati
 
 전환 시 중앙 브라우저 쿠키가 없는 기존 로그인은 재로그인이 필요합니다. DB 테이블·컬럼 변경은 없습니다. 앱 인증은 AUTH_APP_ACCESS_ENABLED=true와 Gateway 정책을 함께 적용해야 동작합니다.
 
-브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사람은 없는 앱·멈춘 앱 주소에서도 404 대신 로그인으로 가고, 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 통과해야 발급합니다. `AUTH_PUBLIC_ORIGIN`은 운영에서 `https://auth.<SERVICE_BASE_DOMAIN>`(포트 없음)이고, 로컬(기본 도메인이 `.localhost`)은 SAML ACS가 등록된 호스트 인증 서버 `https://localhost:8082`를 그대로 씁니다. 로컬에서 켜는 순서는 [로컬 통합 테스트 3-1절](../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)에 있습니다.
+브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않은 사람은 없는 앱·멈춘 앱 주소에서도 404 대신 로그인으로 가고, 앱 쿠키는 지금처럼 로그인 후 배포 상태·권한을 통과해야 발급합니다. `AUTH_PUBLIC_ORIGIN`은 운영에서 `https://auth.<SERVICE_BASE_DOMAIN>`(포트 없음)이고, 로컬(기본 도메인이 `.localhost`)은 OIDC ACS가 등록된 호스트 인증 서버 `https://localhost:8082`를 그대로 씁니다. 로컬에서 켜는 순서는 [로컬 통합 테스트 3-1절](../docs/wiki/03-conventions/local-e2e.md#3-1-로컬-kubernetes-배포-실행-환경)에 있습니다.
 
-검증 명령: 루트에서 ./gradlew :auth:test :auth:ktlintCheck, deployment/frontend에서 npx vitest run 및 npm run build. AppAccessIntegrationTests와 기존 저장소 통합 테스트에는 Docker가 필요합니다. SamlBrowserFlowTests는 저장소를 대체하고 실제 SAML 서명·필터를 검증합니다.
+검증 명령: 루트에서 ./gradlew :auth:test :auth:ktlintCheck, deployment/frontend에서 npx vitest run 및 npm run build. AppAccessIntegrationTests와 기존 저장소 통합 테스트에는 Docker가 필요합니다. SamlBrowserFlowTests는 저장소를 대체하고 실제 OIDC 서명·필터를 검증합니다.
 
 권한 캐시 기본값은 정상 30초·미등록 5초·주기 갱신 10초입니다. 변경 시 무효화와 알림 수신, 유실 시 TTL 보정 및 운영 쓰기 계약은 [ADR 0016의 캐시 절](../docs/wiki/02-architecture/adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)을 따릅니다. 역할 변경 API는 Redis epoch를 교체해 기존 세션을 즉시 차단합니다. 별도 SQL로 바꾼 회원 상태나 앱 변경의 캐시 반영은 알림·주기 갱신·TTL로 보정하며, 로그아웃은 Redis 로그인 세션을 즉시 폐기합니다. Cache 테스트는 실제 DB 미조회·동시 무효화·커밋/롤백·리스너 재연결을 검증합니다. Redis Lua·PostgreSQL 알림 통합 테스트는 Docker가 필요합니다.
 

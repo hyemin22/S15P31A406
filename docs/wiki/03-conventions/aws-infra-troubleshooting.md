@@ -217,6 +217,8 @@
 
 플랫폼 앱(인증·배포·운영)을 처음 EKS에 올리면서(2026-10-23, 매뉴얼 10절) 막힌 곳입니다.
 
+> 아래 SAML 관련 행은 당시 구현의 기록입니다. 현재는 [ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md)의 OIDC를 사용합니다. `prod` 기동 실패 시 `AUTH_OIDC_ISSUER_URI`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET`, `AUTH_OIDC_REDIRECT_URI`와 차트 `global.oidc`를 확인합니다.
+
 | 증상 | 원인 | 조치 |
 | --- | --- | --- |
 | 인증 서버가 `헬스체크 토큰은 공백·개행 없는 계측 JWT여야 합니다`로 기동하지 않음 | 헬스체크·Prometheus·지표 수집 토큰을 Terraform 무작위 값으로 넣음. 이 토큰들은 인증 서버가 발급하는 계측 JWT여야 함(ADR 0021) | Parameter Store와 ExternalSecret에서 뺌. 모니터링을 붙일 때 발급해 넣음(비어 있으면 그 기능만 꺼짐) |

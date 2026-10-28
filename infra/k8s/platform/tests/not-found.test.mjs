@@ -84,7 +84,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
     path: redirectRule.match(/replaceFullPath: (.+)/)?.[1],
     scheme: redirectRule.match(/scheme: (.+)/)?.[1],
   }
-  assert.deepEqual(redirect, { host: 'localhost', port: 5173, path: '/errors/404', scheme: 'https' })
+  assert.deepEqual(redirect, { host: 'gscode.localhost', port: 5173, path: '/errors/404', scheme: 'https' })
   assert.match(redirectRule, /statusCode: 302/)
   const production = find(command(kubectl, ['kustomize', path.join(root, 'infra/k8s/eks')]), 'HTTPRoute', 'not-found')
   assert.match(production, /hostname: gscode.co.kr\n/)
@@ -98,7 +98,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
   assert.match(find(platformApps, 'ReferenceGrant', 'gscode-not-found'), /namespace: gscode-gateway[\s\S]*namespace: gscode\n[\s\S]*name: static-gateway/)
   const env = find(rendered, 'ConfigMap', 'static-gateway-env')
   const homeUrl = scalar(env, 'GSCODE_HOME_URL')
-  assert.equal(homeUrl, 'https://localhost:5173/')
+  assert.equal(homeUrl, 'https://gscode.localhost:5173/')
   const template = block(find(rendered, 'ConfigMap', 'static-gateway-templates'), 'default.conf.template')
   const pagesMap = find(rendered, 'ConfigMap', 'static-gateway-pages')
   assert.match(pagesMap, /argocd.argoproj.io\/sync-options: ServerSideApply=true/)
@@ -260,7 +260,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
       ]) {
         const response = await request(gateway, host, pathname, { headers: { ...navigation, Cookie: 'session=synthetic' } })
         assert.equal(response.status, 302, host + pathname)
-        assert.match(response.headers.location, /^https:\/\/localhost:5173\/errors\/404(\?|$)/)
+        assert.match(response.headers.location, /^https:\/\/gscode\.localhost:5173\/errors\/404(\?|$)/)
         assert.ok(!response.body.includes('GSCode는 '), '로그인 전에는 404 안내 화면을 주지 않습니다')
       }
       // 주소창 이동이 아닌 요청(폼 POST, iframe·스크립트, Fetch Metadata 없는 클라이언트)은 지금처럼 안내 화면 404입니다.

@@ -28,7 +28,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
   - 폰트: npm 패키지로 받은 **Pretendard**만 씁니다. 외부 웹 폰트(CDN) URL을 쓰지 않습니다.
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
-- 인증: **Azure AD / SAML SSO**
+- 인증: **Microsoft Entra ID(Azure AD) / OIDC SSO** (멘토 안내에 따른 전환, S15P31A406-314, ADR 0037)
 - CI/CD: **GitLab, Jenkins** → Amazon ECR → **Amazon EKS** (ALB)
 
 스택 밖의 언어·프레임워크·주요 라이브러리를 추가하려면 먼저 ADR(`docs/wiki/02-architecture/adr/`)을 작성하고 팀 합의를 받습니다.
@@ -40,7 +40,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`, `common/rules`, `common/notification-webhook`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
 ```text
-auth/                   # 인증 서버: SAML 연동, JWT 발급·검증, Redis 로그인 세션
+auth/                   # 인증 서버: OIDC 연동, JWT 발급·검증, Redis 로그인 세션
 common/                 # 백엔드 공통: auth-token (플랫폼 JWT 역할·클레임·검증), rules (개발 규칙 묶음 형식·검증·S3 저장, ADR 0025), notification-webhook (Teams·Outlook 웹훅 발송·재시도), db (인증·배포·운영 관리 공통 DB 스키마 원본 schema.sql, ADR 0026)
 ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Spring Boot + Kotlin)
 deployment/             # 배포 플랫폼: frontend/ (배포 포털, Vue 3 + TS), backend/ (플랫폼 API, Spring Boot + Kotlin)

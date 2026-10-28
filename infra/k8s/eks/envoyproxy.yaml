@@ -6,6 +6,27 @@ metadata:
   name: gscode
   namespace: gscode-gateway
 spec:
+  # OIDC GET 콜백의 code/state 및 토큰이 들어갈 수 있는 URL·헤더를 기록하지 않습니다.
+  # 요청 경로 대신 라우트 이름으로 식별하고 상태·시간·전송량은 감사 로그에 유지합니다.
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+            json:
+              start_time: '%START_TIME%'
+              method: '%REQ(:METHOD)%'
+              route: '%ROUTE_NAME%'
+              response_code: '%RESPONSE_CODE%'
+              response_flags: '%RESPONSE_FLAGS%'
+              duration: '%DURATION%'
+              bytes_received: '%BYTES_RECEIVED%'
+              bytes_sent: '%BYTES_SENT%'
+              request_id: '%REQ(X-REQUEST-ID)%'
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
   provider:
     type: Kubernetes
     kubernetes:

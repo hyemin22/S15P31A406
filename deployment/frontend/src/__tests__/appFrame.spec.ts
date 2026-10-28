@@ -11,6 +11,23 @@ const session: ShellSession = {
   preview: true,
 }
 describe('앱 프레임 경계', () => {
+  it('운영 구조와 같은 로컬 도메인의 앱만 고정 포털 경로로 복귀한다', () => {
+    const search = '?__gscode_portal=' + encodeURIComponent('/apps/5/view?environment=preview')
+    for (const hostname of ['sales.gscode.localhost', 'sales.dev.gscode.localhost']) {
+      expect(
+        portalReturnUrl(
+          { hostname, search },
+          { ...session, homeUrl: 'https://gscode.localhost:5173/' },
+        ),
+      ).toBe('https://gscode.localhost:5173/apps/5/view?environment=preview')
+      for (const homeUrl of [
+        'https://admin.gscode.localhost:5174/',
+        'https://gscode.localhost.evil.example:5173/',
+      ]) {
+        expect(portalReturnUrl({ hostname, search }, { ...session, homeUrl })).toBeNull()
+      }
+    }
+  })
   it('스크립트·자격증명·포털과 같은 출처를 앱 주소로 받지 않는다', () => {
     for (const url of ['javascript:alert(1)', 'https://u:p@a.gscode.co.kr', 'https://gscode.co.kr'])
       expect(() =>

@@ -247,7 +247,7 @@ class AuthApplicationTests {
         try {
             mvc
                 .post("/api/v1/auth/refresh") {
-                    header("Origin", "https://localhost:5173")
+                    header("Origin", "https://gscode.localhost:5173")
                     header("X-CSRF-Protection", "1")
                     cookie(Cookie(RefreshCookies.SECURE_NAME, initial.token))
                 }.andExpect { status { isServiceUnavailable() } }
@@ -270,7 +270,7 @@ class AuthApplicationTests {
             for (path in listOf("refresh", "logout")) {
                 mvc
                     .post("/api/v1/auth/$path") {
-                        header("Origin", "https://localhost:5173")
+                        header("Origin", "https://gscode.localhost:5173")
                         header("X-CSRF-Protection", "1")
                         cookie(Cookie(RefreshCookies.SECURE_NAME, pair.refresh.token))
                     }.andExpect {
@@ -339,12 +339,12 @@ class AuthApplicationTests {
         for (role in listOf("developer", "reviewer", "admin")) {
             mvc
                 .post("/api/v1/auth/mock/login/$role") {
-                    header("Origin", "https://localhost:5173")
+                    header("Origin", "https://gscode.localhost:5173")
                     header("X-CSRF-Protection", "1")
                 }.andExpect { status { isUnauthorized() } }
             mvc
                 .post("/api/v1/auth/mock/login/$role") {
-                    header("Origin", "https://localhost:5173")
+                    header("Origin", "https://gscode.localhost:5173")
                     header("X-CSRF-Protection", "1")
                     header("Authorization", "Bearer " + pair.accessToken)
                 }.andExpect { status { isNotFound() } }
@@ -371,7 +371,7 @@ class AuthApplicationTests {
                 mvc
                     .post(java.net.URI.create(prefix + path)) {
                         contextPath = prefix
-                        header("Origin", "https://localhost:5173")
+                        header("Origin", "https://gscode.localhost:5173")
                         cookie(Cookie(RefreshCookies.SECURE_NAME, initial.token))
                     }.andExpect { status { isForbidden() } }
             }
@@ -380,7 +380,7 @@ class AuthApplicationTests {
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM member", Int::class.java))
         mvc
             .post(java.net.URI.create("/api/v1/auth/%6cogout")) {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(RefreshCookies.SECURE_NAME, initial.token))
             }.andExpect { status { isNoContent() } }
@@ -500,7 +500,7 @@ class AuthApplicationTests {
             .andExpect { status { isForbidden() } }
         mvc
             .post("/api/v1/auth/refresh") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 cookie(Cookie(RefreshCookies.SECURE_NAME, initial.token))
             }.andExpect { status { isForbidden() } }
         mvc
@@ -512,7 +512,7 @@ class AuthApplicationTests {
         val response =
             mvc
                 .post("/api/v1/auth/refresh") {
-                    header("Origin", "https://localhost:5173")
+                    header("Origin", "https://gscode.localhost:5173")
                     header("X-CSRF-Protection", "1")
                     cookie(Cookie(RefreshCookies.SECURE_NAME, initial.token))
                 }.andExpect {
@@ -541,7 +541,7 @@ class AuthApplicationTests {
         val pair = sessions.refresh(login().token)
         mvc
             .post("/api/v1/auth/logout") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("X-CSRF-Protection", "1")
                 cookie(Cookie(RefreshCookies.SECURE_NAME, pair.refresh.token))
             }.andExpect { status { isNoContent() } }
@@ -551,19 +551,19 @@ class AuthApplicationTests {
     }
 
     @Test
-    fun `CORS는 등록한 정확한 출처만 허용하고 SAML 미설정은 503이다`() {
+    fun `CORS는 등록한 정확한 출처만 허용하고 OIDC 미설정은 503이다`() {
         mvc
             .options("/api/v1/auth/refresh") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("Access-Control-Request-Method", "POST")
                 header("Access-Control-Request-Headers", "X-CSRF-Protection")
             }.andExpect {
                 status { isOk() }
-                header { string("Access-Control-Allow-Origin", "https://localhost:5173") }
+                header { string("Access-Control-Allow-Origin", "https://gscode.localhost:5173") }
             }
         mvc
             .options("/api/v1/auth/refresh") {
-                header("Origin", "https://localhost:5173.attacker.invalid")
+                header("Origin", "https://gscode.localhost:5173.attacker.invalid")
                 header("Access-Control-Request-Method", "POST")
             }.andExpect { status { isForbidden() } }
         mvc.get("/api/v1/auth/sso/login").andExpect { status { isServiceUnavailable() } }
