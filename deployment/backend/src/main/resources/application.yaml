@@ -51,6 +51,12 @@ gscode:
   internal-api:
     # ops가 호출할 때 붙이는 JWT와 같은 값. 비우면 /internal/** 호출을 모두 거절합니다(local 프로필 제외, ADR 0021).
     token: ${OPS_DEPLOYMENT_INTERNAL_TOKEN:}
+  ops:
+    # 앱 로그(LOG-01)를 묻는 운영 관리 백엔드(ADR 0036). 운영은 클러스터 안 주소(http://ops-backend:8080)입니다.
+    # 토큰은 인증 서버가 발급한 배포 플랫폼 → 운영 관리 내부 호출 JWT(용도 DEPLOYMENT_OPS_INTERNAL)이고, 운영 관리의 같은 이름 환경 변수와 같은 값입니다.
+    # 둘 중 하나라도 비우면 부르지 않고 ERR-LOG-03(503)으로 답합니다(로컬).
+    url: ${OPS_BASE_URL:}
+    internal-token: ${DEPLOYMENT_OPS_INTERNAL_TOKEN:}
   auth:
     # 인증 서버가 발급한 플랫폼 JWT 검증(local 프로필 제외). 인증 서버와 같은 환경 변수를 씁니다.
     jwt:

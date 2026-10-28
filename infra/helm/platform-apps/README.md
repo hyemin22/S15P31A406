@@ -49,6 +49,18 @@ opsDeploymentInternal:
 
 SSM 값이 없거나 ExternalSecret 동기화가 실패하면 필수 Secret을 참조하는 Pod가 시작을 기다립니다. SSM 등록을 먼저 끝내고 활성화합니다. 실행 중인 프로세스는 Secret 변경만으로 환경변수를 다시 읽지 않으므로, 교체·재시작은 운영 담당자가 진행합니다. 자동 재발급·자동 재시작 설정은 없습니다.
 
+## 배포 플랫폼 → 운영 관리 내부 호출 Secret
+
+포털·MCP의 앱 로그(LOG-01)는 배포 플랫폼이 운영 관리 `/internal/v1/apps/**`(INT-06)에 묻습니다([ADR 0036](../../../docs/wiki/02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 위와 반대 방향이라 용도가 다른 JWT(`DEPLOYMENT_OPS_INTERNAL`)를 씁니다. 기본값은 false이고, 끄면 앱 로그는 ERR-LOG-03(503)입니다.
+
+```yaml
+deploymentOpsInternal:
+  enabled: false
+  secretName: gscode-deployment-ops-internal-v1
+```
+
+인증 서버로 `DEPLOYMENT_OPS_INTERNAL` JWT를 발급해 `<global.ssmPrefix>/service-tokens/deployment-ops-internal`에 등록한 뒤(`publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`) 켭니다. 켜면 ExternalSecret이 그 경로로 `secretName`의 `token` 키를 만들고, ops와 배포 플랫폼에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다. 배포 플랫폼은 클러스터 안 주소(`OPS_BASE_URL=http://ops-backend:8080`)로 부르므로 HTTPRoute를 더하지 않습니다. 운영 관리 주소의 `/internal`은 지표 수집 대상 목록만 ops-backend로 가고 그 밖의 경로는 운영 관리 화면으로 가서, 이 내부 API는 바깥에서 닿지 않습니다.
+
 ## 검증
 
 Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클러스터·AWS에는 접근하지 않고 차트를 로컬 렌더링합니다. Helm 경로는 `HELM_BINARY`로 지정할 수 있습니다.

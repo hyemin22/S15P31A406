@@ -49,3 +49,4 @@
 | [0033](0033-two-stage-inactive-cleanup.md) | 비활성 서비스 정리는 중지·폐기 2단계로 하고, 백업은 폐기 직전에 한 번 한다 | ✅ 채택 |
 | [0034](0034-app-env-parameter-store-external-secrets.md) | 앱 환경 변수·비밀정보는 Parameter Store에 두고, 실행할 때 External Secrets로 Secret을 만들어 넣는다 | 💬 제안 |
 | [0035](0035-app-database-rds-iam-versioned-clone.md) | 앱 전용 DB는 공용 RDS에 앱·버전마다 따로 두고, pod는 RDS IAM 인증으로 접속하며, 공개 승인 때 공개 DB를 복제해 마이그레이션한다 | 💬 제안 |
+| [0036](0036-app-logs-via-ops-internal-api.md) | 앱 제작자용 로그 조회는 배포 플랫폼이 운영 관리 내부 API로 묻고, 비밀값을 가리고 같은 오류를 묶어 MCP로도 연다 | 💬 제안 |

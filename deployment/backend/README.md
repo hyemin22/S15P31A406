@@ -31,6 +31,7 @@ GSCode 배포 플랫폼 API(프로젝트 등록, 배포 요청·승인, 이력)�
 local 이외의 프로필에서 `/internal/**`는 인증 서버가 발급한 `OPS_DEPLOYMENT_INTERNAL` 서비스 JWT만 받습니다([ADR 0021](../../docs/wiki/02-architecture/adr/0021-app-monitoring-service-tokens.md)). 사용자·MCP·계측 JWT와 무인증 요청은 401(`ERR-COMMON-02`)입니다. 이 서비스 JWT로 일반 사용자·관리자 API나 MCP를 호출할 수 없습니다.
 
 - `OPS_DEPLOYMENT_INTERNAL_TOKEN`: ops가 Bearer로 보내는 JWT와 같은 값. `gscode.internal-api.token`에 연결되며 비우면 내부 요청을 모두 거절합니다.
+- `OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`: 앱 로그(LOG-01)를 묻는 운영 관리 주소와 배포 플랫폼 → 운영 관리 내부 호출 JWT(`gscode.ops.*`, ADR 0036). 둘 중 하나라도 비우면 앱 로그는 ERR-LOG-03입니다.
 - `AUTH_JWT_PUBLIC_KEY_LOCATION`, `AUTH_JWT_ISSUER`: 기존 인증 서버 공개키와 발급자. RSA 개인키는 공유하지 않습니다.
 - 검증은 `InstrumentationJwt`를 사용해 서명·만료·용도 클레임과 현재 Secret 일치를 함께 검사합니다. 재발급·Secret 교체 후 검증자를 재시작하면 이전 JWT는 만료 전에도 거절합니다.
 - 생성할 Secret 참조는 `gscode` 네임스페이스의 `gscode-ops-deployment-internal-v1` / `token`이며 ops와 배포 플랫폼에 같은 값을 주입합니다. 발급·주입·교체 절차는 [인증 서버 README](../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
