@@ -3,7 +3,7 @@
 - 상태: 제안
 - 날짜: 2026-10-28
 - 결정자: 정예준
-- 관련: S15P31A406-288, 공통 모듈 샘플(#36), 공개 배포(#55), 배포 승인(#47), 롤백(#56), 폐기 전 데이터 백업(#126), 운영 데이터 연결 검토(#116), 환경 변수(#115), [ADR 0011](0011-promote-dev-pod-on-approval.md)(일부 수정), [ADR 0014](0014-gitops-deploy-repo-argocd.md), [ADR 0019](0019-mcp-tools-from-rest-api.md), [ADR 0023](0023-platform-ci-gitlab-runner-gitops.md), [ADR 0026](0026-shared-db-schema-source-and-versioned-changes.md), [ADR 0033](0033-two-stage-inactive-cleanup.md), [ADR 0034](0034-app-env-parameter-store-external-secrets.md)
+- 관련: S15P31A406-288, S15P31A406-345(가드레일 정적 검사), S15P31A406-346(확인용 배포 테스트 DB), S15P31A406-337(앱 로그 조회), 공통 모듈 샘플(#36), 공개 배포(#55), 배포 승인(#47), 롤백(#56), 폐기 전 데이터 백업(#126), 운영 데이터 연결 검토(#116), 환경 변수(#115), [ADR 0011](0011-promote-dev-pod-on-approval.md)(일부 수정), [ADR 0014](0014-gitops-deploy-repo-argocd.md), [ADR 0019](0019-mcp-tools-from-rest-api.md), [ADR 0023](0023-platform-ci-gitlab-runner-gitops.md), [ADR 0026](0026-shared-db-schema-source-and-versioned-changes.md), [ADR 0033](0033-two-stage-inactive-cleanup.md), [ADR 0034](0034-app-env-parameter-store-external-secrets.md), [ADR 0036](0036-app-logs-via-ops-internal-api.md)
 
 ## 배경
 
@@ -43,7 +43,7 @@
 
 ### 1. 격리 단위: 앱·버전마다 DB 하나
 
-같은 RDS 인스턴스에 플랫폼 DB(`gscode`)와 나란히 **앱 DB를 버전마다 하나씩** 둡니다. 스키마 단위(한 DB에 앱마다 스키마)는 쓰지 않습니다.
+같은 RDS 인스턴스에 플랫폼 DB(`gscode`)와 나란히 **앱 DB를 버전마다 하나씩** 둡니다. 스키마 단위(한 DB에 앱마다 스키마)는 쓰지 않습니다. 앱 DB만 쓰는 RDS를 따로 두지 않고 운영 RDS 하나(`db.t4g.small`, gp3 30GB, 저장공간 자동 확장 없음)를 플랫폼과 나눠 씁니다. 그래서 **DB 하나당 500MB 한도**를 두고, 한도의 합이 앱 몫을 넘으면 새 DB를 만들지 않습니다(사용자 결정 2026-10-28, 아래 [13. 용량 관리](#13-용량-관리)).
 
 | 기준 | DB 단위 | 스키마 단위 |
 | --- | --- | --- |
@@ -52,10 +52,12 @@
 | 앱 코드 | 기본 스키마 `public`을 그대로 씀. 설정 없음 | 앱마다 `currentSchema`·Flyway·Hibernate 스키마 설정이 필요 |
 | 백업·삭제 | DB 전체 `pg_dump`, `DROP DATABASE … WITH (FORCE)` | 스키마 덤프·`DROP SCHEMA … CASCADE` |
 | 비용 | DB마다 카탈로그 약 8MB, 앱마다 동시에 최대 4개(공개·테스트·전환 중 새 복제본·백업 전 이전 DB) | 거의 없음 |
+| 크기 한도 | `pg_database_size`로 DB 하나를 그대로 잼 | 스키마 크기는 테이블마다 더해야 하고, 한도를 DB 단위로 걸 수 없음 |
 
 - **이름**: `app_{프로젝트 ID}_{app_database_id}`입니다. 어떤 DB가 어느 환경·release·공개 요청의 것인지는 새 테이블 `app_database`(아래 「스키마 후보」)에 둡니다. 이름에 뜻을 담지 않아 같은 일을 다시 해도 겹치지 않습니다.
 - **공개 DB**: 공개 주소의 pod가 쓰는 DB. 공개 승인 때 만들고, 다음 공개 승인이나 롤백 때 백업한 뒤 지웁니다.
 - **테스트 DB**: 확인용 pod가 쓰는 DB. 확인용 배포 때마다 새로 만들고(사용자 결정 2026-10-28), 다음 확인용 배포나 공개 승인 뒤에 지웁니다. 백업하지 않습니다.
+- **한도**: 공개 DB와 테스트 DB에 각각 500MB입니다. 넘으면 쓰기(`INSERT`·`UPDATE`)를 막고 조회·삭제만 받습니다.
 
 ### 2. 계정과 권한
 
@@ -89,12 +91,12 @@ GRANT CONNECT ON DATABASE gscode TO gscode_app;  -- 플랫폼 앱 계정은 그�
 ```sql
 -- 처음 한 번: 역할 (공개 쪽 예. 확인용은 prod → dev)
 CREATE ROLE "app-12.prod-admin" LOGIN CONNECTION LIMIT 4;
-CREATE ROLE "app-12.prod-rw"    LOGIN CONNECTION LIMIT 8;
+CREATE ROLE "app-12.prod-rw"    LOGIN CONNECTION LIMIT 3;  -- 문장 시간·임시 파일 제한은 13
 CREATE ROLE "app-12.prod-write" NOLOGIN;
 GRANT "app-12.prod-write" TO "app-12.prod-rw";
 GRANT rds_iam TO "app-12.prod-admin", "app-12.prod-rw";  -- 운영만. 로컬은 비밀번호
 
--- DB마다
+-- DB마다 (만들기 전에 13의 예약 계산을 통과해야 함)
 CREATE DATABASE app_12_57 OWNER gscode_app_provisioner;
 REVOKE ALL ON DATABASE app_12_57 FROM PUBLIC;
 GRANT CONNECT, CREATE, TEMP ON DATABASE app_12_57 TO "app-12.prod-admin";
@@ -109,6 +111,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT INSERT, UPDATE, DELETE ON TABLES
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "app-12.prod-write";
 ```
 
+- 이어서 크기 확인 함수(스키마 `gscode_guard`)를 만듭니다(13).
 - 기본 권한(`ALTER DEFAULT PRIVILEGES`)은 DB마다 따로라서, 복제한 DB에도 다시 적용하고 이미 있는 객체에는 `GRANT … ON ALL TABLES/SEQUENCES IN SCHEMA public`을 함께 실행합니다.
 - 앱 DB를 지울 때는 `DROP DATABASE … WITH (FORCE)`, 앱을 폐기할 때는 역할도 지웁니다.
 
@@ -155,12 +158,13 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
 
 ### 4. 마이그레이션
 
-- **Flyway만** 씁니다. 앱 기동 때 돌리지 않고(`spring.flyway.enabled=false`), Hibernate `ddl-auto`는 `none` 또는 `validate`만 씁니다.
+- **Flyway만** 씁니다. 앱 기동 때 돌리지 않고(`spring.flyway.enabled=false`), Hibernate `ddl-auto`는 템플릿이 `none`으로 고정하며 앱 설정에서 쓰면 정적 검사가 막습니다(14).
 - 플랫폼이 **같은 이미지로 「마이그레이션만 하는 Job」**을 **관리 계정**(확인용은 `dev-admin`, 공개는 `prod-admin` ServiceAccount)으로 실행합니다. 앱 차트에 Argo CD **PreSync 훅 Job**으로 두어, Deployment를 바꾸기 전에 끝나게 합니다. 실패하면 동기화가 실패하고 Deployment는 바뀌지 않습니다. 플랫폼이 클러스터에 직접 Job을 만들지 않으므로 [ADR 0014](0014-gitops-deploy-repo-argocd.md)(배포 정의 커밋 → Argo CD)를 그대로 따릅니다.
   - Job은 `GSCODE_DB_MIGRATE_ONLY=true`로 템플릿의 마이그레이션 전용 진입점(웹 서버·스케줄러 없이 DataSource와 Flyway만 띄우고 종료 코드를 남김)을 실행합니다. `backoffLimit: 0`, `activeDeadlineSeconds: 600`입니다.
   - PreSync 훅은 동기화마다 돌지만, 적용할 마이그레이션이 없으면 아무것도 하지 않습니다(환경 변수 변경·실행 정지 때도 같음).
+  - Flyway가 끝나면 같은 Job의 다음 단계(플랫폼 이미지)가 모든 테이블에 크기 확인 트리거를 다시 붙입니다(13).
 - **실패한 마이그레이션은 롤백됩니다.** PostgreSQL은 DDL도 트랜잭션으로 처리합니다. Flyway는 기본값으로 스크립트마다 트랜잭션을 쓰므로 **`spring.flyway.group=true`로 대기 중인 마이그레이션 전체를 한 트랜잭션**으로 묶습니다. 셋 중 둘째가 실패해도 첫째까지 되돌아갑니다. `mixed=false`, `out-of-order=false`, `clean-disabled=true`, `validate-on-migrate=true`입니다.
-- **트랜잭션 밖에서 도는 문장은 가드레일 규칙으로 금지**합니다. `CREATE/DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `VACUUM`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`, 트랜잭션 제어(`BEGIN`, `COMMIT`, `ROLLBACK`), 스크립트 설정 `executeInTransaction=false`, Java 마이그레이션입니다. 마이그레이션은 `src/main/resources/db/migration/V*__*.sql`만 둡니다. 복제본은 다른 연결이 없어 `CONCURRENTLY`가 필요 없습니다.
+- **트랜잭션 밖에서 도는 문장은 가드레일 규칙으로 금지**합니다(Jenkins 정적 검사, 14). `CREATE/DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `VACUUM`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`, 트랜잭션 제어(`BEGIN`, `COMMIT`, `ROLLBACK`), 스크립트 설정 `executeInTransaction=false`, Java 마이그레이션입니다. 마이그레이션은 `src/main/resources/db/migration/V*__*.sql`만 둡니다. 복제본은 다른 연결이 없어 `CONCURRENTLY`가 필요 없습니다.
 - 확인용 배포가 테스트 DB를 매번 새로 복제하므로, 아직 공개하지 않은 마이그레이션 파일은 고쳐도 체크섬 오류가 나지 않습니다. **이미 공개된 마이그레이션 파일을 고치면** 다음 배포에서 검증이 실패합니다. 가드레일이 로컬 검사에서 미리 알립니다(공개 DB의 `flyway_schema_history`와 비교).
 
 ### 5. 복제와 쓰기 잠금
@@ -169,7 +173,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
 
 - `CREATE DATABASE … TEMPLATE`은 원본 DB에 다른 연결이 있으면 실패하므로 쓰지 않습니다(공개 pod가 늘 연결돼 있음). **`pg_dump -Fc | pg_restore`**로 복제합니다.
 - 배포 플랫폼이 PostgreSQL 16 클라이언트 도구로 직접 실행합니다(운영 관리 이미지와 같은 방식). 원본은 원본 관리 계정, 대상은 대상 관리 계정으로 IAM 토큰을 만들어 접속합니다.
-- 옵션은 `pg_dump --no-owner --no-privileges`, `pg_restore --no-owner --no-privileges --role=<대상 관리 계정> --exit-on-error --single-transaction`입니다. 복원 뒤 권한(2의 `GRANT`·기본 권한)을 다시 적용합니다.
+- 옵션은 `pg_dump --no-owner --no-privileges --exclude-schema=gscode_guard`, `pg_restore --no-owner --no-privileges --role=<대상 관리 계정> --exit-on-error --single-transaction`입니다. 복원 뒤 권한(2의 `GRANT`·기본 권한)을 다시 적용합니다.
 - `pg_dump`는 스냅샷 하나로 읽어 일관됩니다. 확인용 배포는 잠그지 않고 복제합니다.
 
 #### 쓰기 잠금 (공개 승인·롤백 때만)
@@ -243,6 +247,7 @@ sequenceDiagram
 ```
 
 - **승인은 비동기 전환 작업**입니다. 앱 DB가 없는 앱은 지금처럼 즉시 승격합니다([ADR 0011](0011-promote-dev-pod-on-approval.md)).
+- 1단계(쓰기 잠금) 전에 새 공개 DB 몫을 예약합니다(13의 2차 차단). 공간이 모자라면 공개 DB를 잠그지 않고 전환 실패로 끝냅니다. 확인용 배포도 테스트 DB를 만들기 전에 같은 예약을 합니다.
 - **같은 이미지로 pod를 다시 시작하는 이유**: 심사한 pod는 테스트 DB에 붙어 있었습니다. 다시 시작해 (1) 접속 계정을 확인용(`dev-rw`)에서 공개(`prod-rw`)로 바꾸고 (2) 테스트 데이터로 채운 앱 안의 캐시·세션을 비웁니다. 이미지는 그대로라 심사한 코드가 공개됩니다. 재시작하는 동안 공개 주소는 이전 버전 pod가 **읽기 전용으로** 응답하고, 확인용 주소는 롤링 재시작이라 테스트 DB에 붙은 pod와 새 pod가 잠깐 섞여 응답합니다.
 - 전환 뒤 확인용 주소도 승격한 release를 가리키므로([ADR 0014](0014-gitops-deploy-repo-argocd.md)) 확인용 주소에서는 공개 데이터가 보입니다.
 - 이전 공개 DB의 백업은 [ADR 0033](0033-two-stage-inactive-cleanup.md)과 같은 S3 운영 관리 버킷 `backup/{프로젝트 ID}/db/{DB 이름}.dump`에 두고 `pg_restore --list`로 검증한 뒤 지웁니다. 버킷 수명 주기가 만든 날 + 90일에 지웁니다. 백업이 실패하면 DB를 지우지 않고 다음 정리 배치가 다시 시도합니다(공개에는 영향 없음).
@@ -308,9 +313,9 @@ sequenceDiagram
 | 플랫폼의 앱 DB 작업(DB 제공, 복제·백업, SQL 콘솔) | 10 |
 | **사용자 앱** | **약 135** |
 
-- **템플릿 연결 풀**: `maximum-pool-size: 3`, `minimum-idle: 1`, `idle-timeout: 5m`, `connection-timeout: 5s`. 한가한 앱은 pod마다 연결 하나입니다.
-- **역할별 `CONNECTION LIMIT`**: `prod-rw` 8(pod 3 + 재시작 중 새 pod 3 + 콘솔 1 + 여유 1), `dev-rw` 5, `prod-admin`·`dev-admin` 각 4(마이그레이션 2 + 콘솔 1 + 덤프 1). 관리자가 복제 수를 올리면(OPS-08) 플랫폼이 `prod-rw` 한도를 `6 × 복제 수 + 2`로 함께 올립니다.
-- 앱마다 평소 2개(공개·확인용 pod 각 1), 최대 21개입니다. 135개면 평소 약 60개 앱, 모두 바쁠 때 약 20개 앱입니다. CloudWatch `DatabaseConnections`가 150(80%)을 넘으면 관리자에게 알립니다. 부족해지면 인스턴스를 `db.t4g.medium`(약 400)으로 올리는 것을 먼저 검토합니다(RDS Proxy는 비용이 더 큼).
+- **템플릿 연결 풀**: `maximum-pool-size: 1`, `minimum-idle: 1`, `idle-timeout: 5m`, `connection-timeout: 5s`. pod마다 연결 하나이고, 한 pod 안의 DB 작업은 줄을 섭니다. 트래픽이 적은 사내 앱을 기준으로 합니다.
+- **역할별 `CONNECTION LIMIT`**: 제한 계정 `prod-rw`·`dev-rw` 각 **3**(사용자 결정 2026-10-28, pod 1 + 롤링 재시작 중 새 pod 1 + 담당자 SQL 콘솔 1), `prod-admin`·`dev-admin` 각 4(마이그레이션 2 + 콘솔 1 + 덤프 1). 한도 3에 풀 3을 두면 재시작 때 새 pod가 연결을 얻지 못해 기동에 실패할 수 있어(Hikari는 시작 때 연결에 실패하면 종료) 풀을 1로 줄입니다. 관리자가 복제 수를 올리면(OPS-08) 플랫폼이 제한 계정 한도를 `2 × 복제 수 + 1`로 함께 올립니다.
+- 앱마다 평소 2개(공개·확인용 pod 각 1), 제한 계정으로 최대 6개입니다. 관리 계정은 마이그레이션·관리자 콘솔·복제 때만 잠깐 씁니다. 앱 DB는 최대 40개(13)라 앱 DB를 쓰는 앱은 평소 약 20개이므로, 모두 바빠도 제한 계정 약 120개로 135개 안에 들어옵니다. CloudWatch `DatabaseConnections`가 150(80%)을 넘으면 관리자에게 알립니다. 부족해지면 인스턴스를 `db.t4g.medium`(약 400)으로 올리는 것을 먼저 검토합니다(RDS Proxy는 비용이 더 큼).
 
 ### 8. 감사
 
@@ -383,47 +388,247 @@ pod 밖에서 SQL을 실행하는 길은 플랫폼 콘솔 하나입니다. 플�
   - !232 리뷰의 「앱 전용 테이블이 `gscode_app` 소유인지」 확인은 필요 없어집니다. 앱 테이블이 `gscode`에 생기지 않습니다.
 - 겹치는 작업은 아래 「작업 나누기」의 10번으로 묶어 나건우 님과 나눕니다.
 
+### 13. 용량 관리
+
+RDS는 운영 RDS 하나(`gscode`, `db.t4g.small`, gp3 30GB, 저장공간 자동 확장 없음)만 씁니다. 앱 DB만 쓰는 RDS로 나누지 않습니다(사용자 결정 2026-10-28). 플랫폼과 앱 DB가 디스크 하나를 같이 쓰므로, 앱이 공간을 채워 플랫폼(로그인·배포·운영 관리)까지 멈추는 일을 막는 것이 목표입니다. 그래서 **DB마다 한도를 두고 쓰기마다 확인하며, 한도의 합이 앱 몫을 넘으면 새 DB를 만들지 않습니다.**
+
+#### 공간 나누기
+
+| 몫 | 크기 | 근거 |
+| --- | --- | --- |
+| 플랫폼 예약 | 10GB | 지금 플랫폼 사용 약 1.2GB(플랫폼 DB, 시스템 카탈로그, WAL). 체크포인트 사이에 쌓이는 WAL과 VACUUM이 쓰는 임시 공간, 감사 기록(1년 보관)·배포 이력이 느는 몫, 앱 쓰기가 한도를 잠깐 넘는 몫(아래 「남는 위험」)을 함께 받습니다 |
+| 앱 몫 | 20GB | DB 하나당 한도 500MB × 최대 40개 |
+
+- 앱 DB는 앱마다 평소 2개(공개·테스트), 전환 중에는 잠깐 3~4개입니다. 40개면 평소 약 20개 앱이 앱 DB를 쓸 수 있습니다. 모자라면 사람이 판단해 할당 저장공간을 늘리고 앱 몫을 다시 정합니다.
+
+#### DB 한도 500MB: 쓰기마다 확인
+
+- 한도는 공개 DB와 테스트 DB에 **각각** 500MB(`524288000` 바이트)이고, `pg_database_size`(테이블·인덱스·TOAST·빈 공간·카탈로그 약 8MB 포함)로 잽니다.
+- DB를 만들 때 DB 제공 계정이 그 DB에 스키마 `gscode_guard`와 확인 함수를 만듭니다. 둘 다 DB 제공 계정 소유라 앱의 관리 계정도 바꿀 수 없습니다. 한도는 함수 안에 숫자로 둡니다. 세션 설정(GUC)으로 두면 앱이 `SET`으로 바꿀 수 있기 때문입니다.
+
+```sql
+-- DB 제공 계정, 새 앱 DB에 접속해서
+CREATE SCHEMA gscode_guard;
+REVOKE ALL ON SCHEMA gscode_guard FROM PUBLIC;
+GRANT USAGE ON SCHEMA gscode_guard TO "app-12.prod-admin";
+CREATE FUNCTION gscode_guard.check_size() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_database_size(current_database()) > 524288000 THEN
+    RAISE EXCEPTION 'app database size limit exceeded (500MB)' USING ERRCODE = 'GS001';
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION gscode_guard.check_size() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION gscode_guard.check_size() TO "app-12.prod-admin";  -- 트리거를 붙일 때만 확인함
+```
+
+- **트리거**: 마이그레이션 Job이 Flyway 뒤에 스키마 `public`의 **모든 테이블**(파티션, `flyway_schema_history` 포함)에 문장 단위 트리거를 다시 붙입니다. 마이그레이션이 테이블을 새로 만들거나 트리거를 지워도 이 단계에서 다시 붙습니다.
+
+```sql
+CREATE OR REPLACE TRIGGER gscode_size_guard
+  AFTER INSERT OR UPDATE ON public.<테이블>
+  FOR EACH STATEMENT EXECUTE FUNCTION gscode_guard.check_size();
+```
+
+- 트리거를 붙이는 일은 **앱 이미지가 아니라 플랫폼 이미지**가 합니다. 마이그레이션 Job은 initContainer에서 앱 이미지로 Flyway를 돌리고, 끝나면 본 컨테이너에서 플랫폼의 PG16 클라이언트 이미지가 같은 관리 계정(IAM 토큰)으로 위 문장을 실행합니다. 제작자가 템플릿의 마이그레이션 진입점을 고쳐도 빠지지 않습니다. 트리거를 붙이지 못하면 Job이 실패하므로 마이그레이션 실패와 같게 처리합니다.
+- **한도를 넘으면** 그 문장이 오류(SQLSTATE `GS001`)를 내고 트랜잭션이 롤백됩니다. `SELECT`와 `DELETE`는 트리거가 없어 그대로 됩니다. 문장 단위(`FOR EACH STATEMENT`)라 대량 입력도 문장마다 한 번만 잽니다. `AFTER`라서 그 문장이 쓴 양까지 보고 판단합니다. `COPY FROM`·`INSERT … ON CONFLICT`·`MERGE`도 같은 트리거가 돕니다.
+- 템플릿의 공통 오류 처리는 `GS001`을 「저장 공간이 가득 찼습니다. 앱 담당자에게 문의해 주세요」로 바꿔 보여 줍니다(쓰기 잠금 `42501`과 같은 방식).
+- **복제**: `pg_dump --exclude-schema=gscode_guard`로 확인 함수는 옮기지 않습니다. 대상 DB를 만들 때 함수를 먼저 만들어 두므로, 덤프에 든 트리거 정의가 그대로 복원됩니다. 원본 DB가 이미 한도를 넘었으면 복제본도 쓰기가 막힙니다.
+- 관리자 SQL 콘솔의 DDL로 만든 테이블은 다음 마이그레이션 Job 때 트리거가 붙습니다. 그 사이에는 1분 측정이 잡습니다.
+
+#### 앱 계정 제한
+
+| 설정 | 제한 계정(`prod-rw`·`dev-rw`, 앱 pod) | 관리 계정(`prod-admin`·`dev-admin`, 마이그레이션·관리자 콘솔) | 이유 |
+| --- | --- | --- | --- |
+| `statement_timeout` | 30초 | 두지 않음(마이그레이션 Job 600초, 관리자 콘솔 60초가 막음) | 무거운 문장이 플랫폼과 같이 쓰는 CPU·IO를 오래 잡지 않게 하고, 문장 하나가 한도를 넘는 양을 줄임 |
+| `CONNECTION LIMIT` | 3 | 4(지금 그대로) | 연결 수(7) |
+| `temp_file_limit` | 256MB | 512MB | 정렬·해시가 넘친 임시 파일도 같은 디스크에 생기고 `pg_database_size`에 잡히지 않음. 관리 계정은 마이그레이션의 인덱스 만들기를 위해 조금 크게 |
+
+```sql
+ALTER ROLE "app-12.prod-rw" SET statement_timeout = '30s';
+ALTER ROLE "app-12.prod-rw" SET temp_file_limit = '256MB';
+ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
+```
+
+- `temp_file_limit`은 superuser 전용 설정이라 앱이 세션에서 바꿀 수 없습니다. 대신 DB 제공 계정이 역할에 걸 수 있도록 마스터 계정이 한 번 `GRANT SET ON PARAMETER temp_file_limit TO gscode_app_provisioner`를 실행해야 합니다(PostgreSQL 15부터). RDS에서 안 되면 파라미터 그룹 전체 값(1GB)으로 둡니다(작업 1에서 확인).
+- `statement_timeout`은 앱이 세션에서 `SET`으로 바꿀 수 있습니다. 가드레일 규칙으로 코드·설정에서 바꾸지 못하게 합니다.
+
+#### 1분 측정과 경보
+
+- 배포 플랫폼이 1분마다 DB 제공 계정으로 `SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname LIKE 'app\_%'`를 한 번 실행하고, `app_database`에 크기와 잰 시각을 남깁니다. ADB-01과 승인 상세의 공개 DB 크기는 이 값을 씁니다.
+- 400MB(80%)를 넘으면 앱 담당자에게, 500MB를 넘으면 담당자와 관리자에게 알립니다(플랫폼 알림 + Teams·Outlook, 같은 DB에 하루 한 번).
+- 측정은 트리거가 막지 못하는 쓰기도 잡습니다. 대용량 객체(`lo_*`), 관리 계정의 임시 테이블·인덱스, 트리거를 붙이기 전의 테이블, 앱이 바꾼 `statement_timeout`입니다.
+- **CloudWatch `FreeStorageSpace` 경보**: 10GB 아래(주의, 새 앱 DB도 이 기준에서 멈춤)와 5GB 아래(위험) 둘을 연결 수 경보와 같은 경로로 관리자에게 보냅니다. RDS 기본 지표와 경보 10개까지는 무료입니다.
+
+#### 새 DB를 만들 수 있는지: 한도로 예약해서 셈
+
+실제 크기가 아니라 **DB마다 한도(500MB)를 예약한 것으로** 셉니다. 실제 크기로 세면 작은 DB를 많이 만든 뒤 한꺼번에 자랄 때 막을 수 없기 때문입니다. 다음 두 조건을 모두 만족할 때만 새 앱 DB를 만듭니다.
+
+1. **예약**: `(지금 있는 앱 DB 수 + 새로 만들 수) × 500MB ≤ 앱 몫 20GB`. 그래서 앱 DB는 최대 40개입니다. 「지금 있는 앱 DB」는 `app_database`에서 지우지 않은 행 전부입니다(공개·테스트·전환 중 복제본·백업을 기다리는 이전 공개 DB·만드는 중인 DB).
+2. **실제 남은 공간**: `FreeStorageSpace − 새로 만들 수 × 500MB ≥ 플랫폼 예약 10GB`. 계산과 실제가 어긋날 때(플랫폼 DB가 예상보다 커짐, 지우지 못한 DB·WAL·임시 파일이 쌓임)를 잡습니다. 앱 DB가 실제로 많이 차 있으면 40개 전에 멈출 수 있습니다(안전한 쪽). `FreeStorageSpace`는 CloudWatch에서 최근 5분 최솟값을 읽습니다(`cloudwatch:GetMetricStatistics`, 배포 플랫폼 역할에 더함, 무료 API 요청 범위 안). 읽지 못하면 만들지 않습니다.
+
+| 작업 | 새로 만들 수 | 이유 |
+| --- | --- | --- |
+| 확인용 배포(앱 DB 켜짐) | 1 | 새 테스트 DB. 이전 테스트 DB는 새 pod가 뜬 뒤 지우므로 잠깐 함께 있음(지금 있는 수에 이미 셈) |
+| 공개 요청·공개 승인 전환 | 1 | 새 공개 DB(복제본). 이전 공개 DB는 전환·백업이 끝날 때까지 함께 있음. 첫 공개도 1 |
+| 롤백(DEP-13) | 1 | 백업을 복원할 DB |
+
+#### 이중 차단
+
+**1차: 요청 단계.** 잠금 없이 위 두 조건을 계산해, 모자라면 Jenkins 실행·요청 저장·승인 전에 **ERR-ADB-01로 바로 거절**합니다. 사용자는 빌드를 기다리지 않고 바로 압니다.
+
+- 확인용 배포 요청(DEP-01, MCP `request_dev_deploy`): `appDatabase: true`를 보냈거나 이미 앱 DB가 켜진 앱.
+- 공개 요청(DEP-02, MCP `request_release_deploy`): 「앱 전용 DB」 데이터 소스가 든 요청.
+- 승인(APR-03): 승인을 기록하기 전에 다시 확인합니다. 모자라면 요청은 `PENDING` 그대로이고, 공간을 확보한 뒤 승인자가 다시 승인합니다.
+- 롤백(DEP-13).
+
+**2차: DB 제공 모듈.** 요청과 실제 만들기 사이(빌드 시간 등)에 다른 앱이 공간을 가져갈 수 있으므로, `CREATE DATABASE`·복제 **직전에** 다시 확인합니다. 이것이 실제 기준입니다.
+
+1. 플랫폼 DB에서 앱 DB 예약용 advisory lock(`pg_advisory_xact_lock`)을 잡고 두 조건을 다시 계산합니다.
+2. 통과하면 같은 트랜잭션에서 `app_database`에 `CREATING` 행을 넣고 커밋합니다. 이 행이 예약이라, 배포 플랫폼 pod 여럿이 동시에 만들어도 합이 앱 몫을 넘지 않습니다.
+3. 그 뒤에 `CREATE DATABASE`(트랜잭션 안에서 실행할 수 없음)와 복제를 합니다. 실패해 지우면 행을 지운 상태로 바꿔 예약을 돌려줍니다.
+
+모자라면 DB를 만들지 않고 실패로 남깁니다.
+
+- 확인용 배포: `develop_deploy_status`를 `FAILED`로, 실패 사유(DEP-09 플랫폼 쪽 실패)에 ERR-ADB-01 문구를 남깁니다. 지금 확인용 pod와 테스트 DB는 그대로입니다.
+- 공개 승인 전환: 예약은 **쓰기 잠금(1단계) 전에** 합니다. 모자라면 공개 DB를 잠그지 않고 `PROMOTION_FAILED`(단계 「앱 DB 공간 확보」)로 끝내고 요청자·승인자에게 알립니다.
+- 롤백: 실패로 끝내고 지금 공개 버전을 그대로 둡니다.
+
+#### 오류 코드와 알림
+
+| 코드 | HTTP | 메시지 | 설명 |
+| --- | --- | --- | --- |
+| ERR-ADB-01 | 409 | 앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요. | 플랫폼 RDS의 앱 몫(20GB, DB마다 500MB 예약)이 찼거나, 실제 남은 공간이 플랫폼 예약(10GB)보다 적어 새 앱 DB를 만들 수 없습니다. DEP-01·02·13, APR-03과 확인용 배포·전환 실패 사유에 씁니다. |
+| ERR-ADB-02 | 409 | 앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요. | SQL 콘솔(SQL-01·02)의 쓰기 문장이 크기 확인 트리거(`GS001`)에 막혔습니다. 조회·삭제는 됩니다. |
+
+- ERR-ADB-01이 나면(1차·2차 모두) 관리자에게 플랫폼 알림과 Teams·Outlook을 보냅니다. 제목 `앱 DB 공간 부족`, 내용은 앱·작업·지금 앱 DB 수/40·`FreeStorageSpace`입니다. 같은 원인은 1시간에 한 번만 보냅니다.
+- 앱 DB 예약이 앱 몫의 80%(32개)를 넘으면 관리자에게 미리 알립니다(하루 한 번).
+- API 명세의 오류 코드 표에는 구현 MR(작업 3·6)에서 더합니다.
+
+#### 한도를 넘었을 때 공간 되찾기
+
+- `DELETE`와 autovacuum은 파일 안의 빈 공간을 다시 쓰게 할 뿐 **파일을 줄이지 않으므로**, 지워도 `pg_database_size`는 거의 줄지 않고 쓰기가 계속 막힙니다. 롤백된 문장이 늘린 파일도 그대로 남습니다.
+- 관리자가 운영 관리 서비스 상세 「앱 DB」에서 **「공간 정리」**를 실행합니다. 배포 플랫폼이 관리 계정으로 테이블마다 `VACUUM FULL`을 돌립니다(트랜잭션 밖이라 SQL 콘솔로는 할 수 없음). 테이블마다 잠깐 전체 잠금이 걸리지만 500MB 이하라 수십 초 안팎입니다. 담당자는 데이터를 지운 뒤 관리자에게 요청합니다(ERR-ADB-02·앱 오류 문구에 안내).
+- 테스트 DB는 다음 확인용 배포의 새 복제가, 공개 DB는 다음 공개 승인의 복제가 지운 공간을 빼고 새로 만들므로 저절로 줄어듭니다.
+
+#### 저장공간 자동 확장을 켜지 않는 이유
+
+- RDS 저장공간 자동 확장(`max_allocated_storage`)은 공간이 모자라면 할당을 저절로 늘립니다. 앱 버그(끝없이 도는 `INSERT` 등)나 쌓인 WAL·복제본 때문에도 늘어납니다.
+- **한 번 늘린 RDS 저장공간은 줄일 수 없습니다.** 줄이려면 새 인스턴스를 만들어 옮겨야 합니다. 버그 하나로 비용이 조용히 늘고 되돌릴 수 없습니다.
+- 그래서 한도와 예약으로 30GB 안에 머물게 하고, 늘려야 하면 경보를 본 사람이 판단해 늘립니다.
+
+#### 남는 위험
+
+- **문장 하나만큼은 한도를 넘을 수 있습니다.** 트리거는 문장이 끝난 뒤 재므로, 문장 하나(제한 계정 최대 30초)가 쓴 양만큼 넘었다가 롤백됩니다. 롤백돼도 늘어난 파일은 공간 정리 전까지 남습니다. 이론상 30초 동안 gp3 기본 처리량(125MB/s)만큼 쓸 수 있지만, `db.t4g.small`의 CPU가 먼저 막혀 실제로는 훨씬 적습니다. 플랫폼 예약 10GB가 이 몫도 받습니다.
+- **플랫폼과 디스크·CPU·IO·연결을 같이 쓰는 구조는 그대로입니다.** 한 앱의 무거운 문장이 플랫폼을 느리게 할 수 있습니다. 문장 시간·연결 수·임시 파일 제한이 그 크기를 줄일 뿐 없애지는 못합니다.
+- 앱이 세션에서 `statement_timeout`을 바꾸거나, 트리거가 보지 않는 쓰기(대용량 객체 등)를 하면 한도를 더 넘을 수 있습니다. 가드레일 규칙과 1분 측정·알림으로 잡습니다.
+- **검토한 대안: 앱 전용 RDS.** `db.t4g.micro` 단일 AZ + gp3 20GB를 따로 두면 디스크·CPU·연결이 플랫폼과 완전히 나뉩니다. 월 약 14 USD가 더 들어 채택하지 않았습니다(사용자 결정 2026-10-28). 위 위험이 실제로 문제가 되면 다시 검토합니다.
+
+### 14. 마이그레이션·쿼리 검사
+
+마이그레이션과 쿼리를 세 곳에서 나눠 봅니다(사용자 결정 2026-10-28). **Jenkins는 파일만 읽고, DB에 실제로 실행하는 검증은 확인용 배포의 마이그레이션 Job에서만, 실행 중인 쿼리는 느린 쿼리 기록으로** 봅니다.
+
+| 단계 | 하는 일 | 하지 않는 일 |
+| --- | --- | --- |
+| Jenkins(확인용 배포 빌드) | Flyway SQL·앱 설정 정적 검사(가드레일 규칙) | DB 실행(빈 PostgreSQL 컨테이너에 적용, `EXPLAIN ANALYZE`) |
+| 확인용 배포 마이그레이션 Job | 테스트 DB 복제본에 실제 적용, 걸린 시간 기록, 기준을 넘으면 경고 | 공개 DB에 적용 |
+| 실행 중(공개·확인용 pod) | 앱 계정의 느린 쿼리 기록, 로그 조회 기능으로 보여 줌 | `auto_explain` |
+
+#### Jenkins: 정적 검사만
+
+가드레일 규칙이 `src/main/resources/db/migration/V*__*.sql`과 앱 설정을 읽어, 걸리면 빌드를 실패시킵니다(작업 5, S15P31A406-345).
+
+- **트랜잭션 밖 문장**(4의 목록): `CREATE/DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `VACUUM`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`, 트랜잭션 제어, `executeInTransaction=false`.
+- **권한·구조를 바꾸는 문장**: `DROP SCHEMA`, `GRANT`, `REVOKE`, `CREATE EXTENSION`, `ALTER ROLE`. 권한은 플랫폼이 2의 기본 권한으로 주고, 확장은 앱 DB에서 쓰지 않습니다.
+- **다른 스키마 참조**: `public`이 아닌 스키마 이름을 앞에 붙인 객체(예: `gscode_guard.check_size`, `other.orders`). 앱은 `public`만 씁니다.
+- **`spring.jpa.hibernate.ddl-auto` 사용**: 앱 설정(`application*.yaml`·`properties`, 환경 변수 `SPRING_JPA_HIBERNATE_DDL_AUTO`)에 쓰면 실패합니다. 템플릿이 `none`으로 고정하고, 스키마는 Flyway로만 바꿉니다.
+- Java 마이그레이션(`V*__*` 클래스)과 이미 공개된 마이그레이션 파일 수정(4)도 같은 단계에서 봅니다.
+
+**`EXPLAIN ANALYZE`를 CI에서 쓰지 않는 이유**
+
+- **쿼리를 실제로 실행합니다.** 쓰기 문장이면 데이터를 바꾸고, 느린 쿼리면 그 시간만큼 DB를 잡습니다.
+- **실행 계획이 데이터 양에 따라 달라집니다.** 빈 DB나 적은 데이터로 본 계획은 공개 데이터에서의 계획과 다르므로 「느리지 않다」고 판단할 근거가 되지 못합니다.
+- **실제 데이터를 CI로 가져오면 노출 위험이 있습니다.** 공개 데이터 사본을 Jenkins(빌드 로그·작업 공간)에 두면 앱 담당자 밖으로 퍼질 수 있습니다.
+- 같은 이유로 빈 PostgreSQL 컨테이너에 마이그레이션을 미리 적용하는 단계도 두지 않습니다. 실제 데이터에서 실패하는 경우(제약 위반, 긴 잠금)는 잡지 못하고, 그 검증은 테스트 DB 복제본에서 합니다.
+
+#### 확인용 배포: 실제 적용과 걸린 시간
+
+- 테스트 DB는 공개 DB의 복제본이라(6), 확인용 배포의 마이그레이션 Job이 **공개 데이터와 같은 양에서 실제로 적용해 본 결과**입니다. 실패하면 지금처럼 확인용 배포가 실패합니다.
+- 배포 플랫폼이 Job pod의 Flyway initContainer 시작·종료 시각(Argo CD API로 읽는 Kubernetes 상태)으로 걸린 시간을 재서 테스트 DB의 `app_database` 행에 남깁니다. 이미지 받기 시간이 섞이지 않게 initContainer 기준입니다. 적용할 마이그레이션이 없으면 남기지 않습니다.
+- **기준 30초(제안)를 넘으면 경고**합니다. 막지는 않습니다. 공개 승인 때 같은 마이그레이션이 쓰기 잠금 안에서 돌므로(5), 잠금이 그만큼 길어질 수 있음을 알리려는 것입니다.
+  - 확인용 배포 결과(DEP-06, MCP `get_pipeline_status`)와 공개 요청 화면: 「마이그레이션이 테스트 DB에서 N초 걸렸습니다. 공개 승인 때 그동안 공개 앱의 저장이 막힙니다」.
+  - 승인 상세(APR-02)의 「이번 공개로 적용할 마이그레이션」 옆에 같은 시간과 경고.
+- 작업 6(S15P31A406-346)에서 구현합니다.
+
+#### 실행 중: 느린 쿼리 기록
+
+- 앱 계정에 `log_min_duration_statement = 1s`(제안)를 둡니다. 1초 넘게 걸린 문장이 RDS `postgresql` 로그에 남습니다. `auto_explain`(실행 계획 기록)은 쓰지 않습니다. 로그가 많아지고 계획 안의 값이 남기 때문입니다.
+
+```sql
+ALTER ROLE "app-12.prod-rw" SET log_min_duration_statement = '1s';
+ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
+```
+
+- `log_min_duration_statement`도 superuser 전용 설정이라 `temp_file_limit`처럼 `GRANT SET ON PARAMETER`가 필요합니다(13). 앱은 세션에서 바꿀 수 없습니다.
+- 바인드 값에 개인정보가 들어갈 수 있으므로 파라미터 그룹에 `log_parameter_max_length = 0`(바인드 값을 남기지 않음)을 둡니다. 문장 안의 리터럴은 남으므로 화면·MCP로 내보내기 전에 로그 조회와 같은 가림(`BuildLogMasker`)을 거칩니다.
+- **보여 주는 곳**: 앱 로그 조회(LOG-01, MCP `get_app_logs`, S15P31A406-337, [ADR 0036](0036-app-logs-via-ops-internal-api.md))에 출처 `DB` 항목으로 더합니다. 계정 이름으로 환경을 나눕니다(`prod-rw` → `PROD`, `dev-rw` → `DEV`). 같은 문장을 묶어 횟수·최대 시간·마지막 시각을 줍니다.
+
+**RDS 로그를 가져오는 방법 (제안, 작업 14에서 정함)**
+
+| 방법 | 비용 | 장단점 |
+| --- | --- | --- |
+| A(제안). CloudWatch Logs 내보내기 + 운영 관리가 `FilterLogEvents`로 읽음 | 수집 약 0.50 USD/GB, 보관 약 0.03 USD/GB·월. 8의 pgaudit 때문에 이미 내보내므로, 느린 쿼리(1초 넘는 문장만)가 더하는 양은 적음 | 새 수집기가 없음. INT-06이 Loki와 함께 CloudWatch Logs를 읽어 합침. 스캔량 과금인 Logs Insights는 쓰지 않음 |
+| B. 운영 관리가 RDS 로그 파일을 직접 읽음(`rds:DownloadDBLogFilePortion`) | 추가 요금 없음 | 내보내기 없이 됨. 대신 파일을 주기적으로 읽어 위치를 기억해야 하고, RDS 보관(`rds.log_retention_period`, 기본 3일)이 지나면 사라짐 |
+| C. 수집기가 RDS 로그를 Loki로 보냄 | Loki(SSAFY EC2) 저장 | 앱 로그와 한곳에서 보임. 수집기를 하나 더 운영해야 함 |
+
 ## 영향
 
 - **ADR 0011 일부 수정**: 앱 DB가 있는 앱의 승인은 즉시 끝나지 않는 비동기 전환입니다. 승인 API는 202로 답하고, 실패하면 공개 요청이 전환 실패로 끝납니다(승인을 되돌리는 502가 아님). 앱 DB가 없는 앱은 그대로입니다.
 - **새 상태**(ERD 변경, 구현 MR에서 `[ERD]`):
   - `publish_request_status`에 `PROMOTING`(승인됨·전환 중), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨)를 더합니다. `uk_publish_request_app_pending`을 `PENDING`·`PROMOTING`으로 넓혀 전환 중에 새 요청을 막습니다.
   - `publish_request`에 전환 단계·오류(`promotion_step`, `promotion_error`)를 더합니다.
-  - 새 테이블 `app_database`(앱, 환경, DB 이름, release·공개 요청, 상태, 백업 키, 만든·지운 일시)와 `app_sql_audit`.
+  - 새 테이블 `app_database`(앱, 환경, DB 이름, release·공개 요청, 상태(`CREATING` 포함, 이 행이 용량 예약), 백업 키, 크기·잰 시각, 만든·지운 일시)와 `app_sql_audit`.
   - 운영 관리 함수의 심사 중 판정(`PENDING` → `PENDING`·`PROMOTING`)과 `backup_target`.
 - **막는 일**: 전환 중에는 확인용 배포(ERR-DEP-08 확장), 공개 요청 취소, 환경 변수 쓰기(ENV-02~04, release 커밋이 겹침), 운영 관리 중지(심사 취소 단계에서 실패해 다음 날 다시)를 받지 않습니다.
-- **알림**: 전환 완료(지금 승인 알림), 전환 실패(요청자·승인자), 이전 DB 백업 실패(관리자).
-- **화면**: 승인 상세(APR-02)에 「이번 공개로 적용할 마이그레이션」(테스트 DB와 공개 DB의 `flyway_schema_history` 차이)과 공개 DB 크기, 앱 상세·승인 목록에 전환 중·전환 실패 표시, 확인용 배포 요청의 테스트 DB 안내 문구, 롤백 확인 창, 포털·운영 관리 SQL 콘솔.
-- **가드레일 규칙**: 마이그레이션은 Flyway SQL(`V*__*.sql`)만, `ddl-auto`는 `none`·`validate`만, 트랜잭션 밖 문장 금지, 공개된 마이그레이션 수정 금지, `SPRING_DATASOURCE_*`를 코드·설정에 직접 쓰지 않음.
-- **템플릿(`fullstack`)**: aws-advanced-jdbc-wrapper(IAM 플러그인, AWS SDK `rds`), Spring Boot 4의 `spring-boot-starter-flyway`·`flyway-database-postgresql`, JPA, 연결 풀 설정, 마이그레이션 전용 진입점, 쓰기 잠금 오류(`42501`) 안내, 로컬 개발용 PostgreSQL. **앱 DB가 없는 앱은 DB 설정 없이 그대로 떠야** 하며 방법은 템플릿 작업에서 정합니다. 새 라이브러리(AWS JDBC Wrapper, Flyway)는 이 ADR로 추가를 결정합니다.
-- **앱 차트(`charts/gscode-app`)**: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job, 로컬 비밀번호 Secret.
-- **인프라(사람이 적용)**: RDS 파라미터 그룹(`pgaudit`, 정적 파라미터라 **재부팅 필요**), `iam_database_authentication_enabled = true`, `postgresql` 로그 내보내기, 공용 IAM 역할·정책, 배포 플랫폼·운영 관리 정책, DB 제공 계정과 PUBLIC 회수 SQL, 연결 수 경보. 저장공간 30GB에 앱 DB와 복제본이 함께 쌓이므로 `max_allocated_storage`(저장공간 자동 확장)를 검토합니다.
-- **비용**: IAM 인증·Pod Identity는 무료입니다. CloudWatch Logs 수집·보관과 저장공간 증가분이 듭니다.
+- **알림**: 전환 완료(지금 승인 알림), 전환 실패(요청자·승인자), 이전 DB 백업 실패(관리자), 앱 DB 크기 80%·한도 초과(담당자, 초과는 관리자도), 앱 DB 공간 부족 ERR-ADB-01과 앱 몫 예약 80%(관리자).
+- **용량 관리**(13): RDS 하나(30GB)를 플랫폼 예약 10GB와 앱 몫 20GB로 나누고, 앱 DB마다 500MB 한도를 쓰기마다 확인합니다. 앱 DB는 최대 40개이고, 모자라면 요청 단계와 DB 제공 모듈에서 ERR-ADB-01로 막습니다. 새 오류 코드 ERR-ADB-01·02는 구현 MR에서 API 명세에 더합니다.
+- **화면**: 승인 상세(APR-02)에 「이번 공개로 적용할 마이그레이션」(테스트 DB와 공개 DB의 `flyway_schema_history` 차이)과 공개 DB 크기, 앱 상세·승인 목록에 전환 중·전환 실패 표시, 확인용 배포 요청의 테스트 DB 안내 문구, 롤백 확인 창, 포털·운영 관리 SQL 콘솔, 앱 DB 크기/한도(ADB-01), 운영 관리 서비스 상세의 「공간 정리」, 앱 DB 공간 부족 오류 문구.
+- **가드레일 규칙**(Jenkins 정적 검사, 14): 마이그레이션은 Flyway SQL(`V*__*.sql`)만, `ddl-auto` 사용 금지, 트랜잭션 밖 문장·`DROP SCHEMA`·`GRANT`·`REVOKE`·`CREATE EXTENSION`·`ALTER ROLE`·다른 스키마 참조 금지, 공개된 마이그레이션 수정 금지, `SPRING_DATASOURCE_*`를 코드·설정에 직접 쓰지 않음, `statement_timeout`·`gscode_guard`를 코드·마이그레이션에서 바꾸지 않음.
+- **템플릿(`fullstack`)**: aws-advanced-jdbc-wrapper(IAM 플러그인, AWS SDK `rds`), Spring Boot 4의 `spring-boot-starter-flyway`·`flyway-database-postgresql`, JPA, 연결 풀 설정, 마이그레이션 전용 진입점, 쓰기 잠금 오류(`42501`)·크기 한도 오류(`GS001`) 안내, 연결 풀 최대 1, 로컬 개발용 PostgreSQL. **앱 DB가 없는 앱은 DB 설정 없이 그대로 떠야** 하며 방법은 템플릿 작업에서 정합니다. 새 라이브러리(AWS JDBC Wrapper, Flyway)는 이 ADR로 추가를 결정합니다.
+- **앱 차트(`charts/gscode-app`)**: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(initContainer Flyway → 플랫폼 이미지로 크기 확인 트리거 붙이기), 로컬 비밀번호 Secret.
+- **인프라(사람이 적용)**: RDS 파라미터 그룹(`pgaudit`, 정적 파라미터라 **재부팅 필요**), `iam_database_authentication_enabled = true`, `postgresql` 로그 내보내기, 공용 IAM 역할·정책, 배포 플랫폼·운영 관리 정책, DB 제공 계정과 PUBLIC 회수 SQL, 연결 수 경보, `FreeStorageSpace` 경보 2개(10GB·5GB), `temp_file_limit`·`log_min_duration_statement`를 DB 제공 계정이 걸 수 있게 하는 권한(`GRANT SET ON PARAMETER`), 파라미터 그룹 `log_parameter_max_length = 0`, 배포 플랫폼 역할의 `cloudwatch:GetMetricStatistics`. 저장공간 자동 확장(`max_allocated_storage`)은 **켜지 않습니다**(13).
+- **마이그레이션·쿼리 검사**(14): Jenkins는 정적 검사만 하고 DB를 실행하지 않습니다. 확인용 배포 마이그레이션의 걸린 시간을 남겨 30초가 넘으면 경고하고, 실행 중에는 앱 계정의 1초 넘는 쿼리를 로그 조회(ADR 0036)에 보여 줍니다.
+- **비용**: IAM 인증·Pod Identity는 무료입니다. 앱 DB는 지금 할당된 30GB 안에 두므로 저장공간 비용은 늘지 않습니다. `FreeStorageSpace` 경보·지표 조회는 무료 범위 안이고, CloudWatch Logs 수집·보관만 듭니다.
 - **[ADR 0034](0034-app-env-parameter-store-external-secrets.md)**: 예약 이름 목록은 바꾸지 않습니다. `SPRING_`·`GSCODE_` 아래에 플랫폼이 넣는 이름을 두고, `DB_HOST`·`DB_USER`는 예약만 유지합니다.
 
 ### 작업 나누기 (Jira 티켓 후보)
 
 | # | 작업 | 담당 영역 | 먼저 끝나야 하는 것 |
 | --- | --- | --- | --- |
-| 1 | RDS 파라미터 그룹(pgaudit)·IAM 인증 켜기·로그 내보내기, 공용 IAM 역할(세션 태그 ABAC), 배포 플랫폼·운영 관리 정책, DB 제공 계정·PUBLIC 회수, 연결 수 경보 | 인프라(사람이 적용, 재부팅 창) | — |
+| 1 | RDS 파라미터 그룹(pgaudit)·IAM 인증 켜기·로그 내보내기, 공용 IAM 역할(세션 태그 ABAC), 배포 플랫폼·운영 관리 정책(배포 플랫폼에 `cloudwatch:GetMetricStatistics`), DB 제공 계정·PUBLIC 회수·`temp_file_limit`·`log_min_duration_statement` 권한, `log_parameter_max_length = 0`, 연결 수·`FreeStorageSpace` 경보. 저장공간 자동 확장은 켜지 않음 | 인프라(사람이 적용, 재부팅 창) | — |
 | 2 | `[ERD]` 공개 요청 새 상태·전환 단계, `app_database`, `app_sql_audit`, 심사 중 판정·`backup_target` 함수 | 공통 DB | — |
-| 3 | 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구 | 배포 플랫폼 | 2 (운영 반영은 1) |
-| 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job, 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
-| 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플)과 가드레일 규칙 | 가드레일 | — (4와 병행) |
-| 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구) | 배포 플랫폼·포털 | 3, 4, 5 |
-| 7 | 공개 승인 비동기 전환(APR-03 202, 상태 기계·중단 복구, 실패 처리, 알림, 승인 상세의 마이그레이션 목록, 앱 상세 표시) | 배포 플랫폼·포털 | 2, 3, 6 |
+| 3 | 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구. 용량 관리(13): 잠금 아래 예약 계산(2차 차단)·`CREATING` 예약, 크기 확인 함수(`gscode_guard`), 계정 제한(문장 시간·연결 수·임시 파일), 1분 크기 측정·알림, ERR-ADB-01 관리자 알림, 「공간 정리」(`VACUUM FULL`), 트리거를 붙이는 플랫폼 이미지 | 배포 플랫폼 | 2 (운영 반영은 1) |
+| 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(Flyway 뒤 크기 확인 트리거 붙이기), 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
+| 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플, 연결 풀 1, `GS001` 안내, `ddl-auto` 고정)과 가드레일 규칙(Jenkins 정적 검사, 14). S15P31A406-345 | 가드레일 | — (4와 병행) |
+| 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구). DEP-01·02의 용량 확인(1차 차단, ERR-ADB-01)과 공간 부족 실패 사유. 마이그레이션 걸린 시간 기록과 30초 경고(14). S15P31A406-346 | 배포 플랫폼·포털 | 3, 4, 5 |
+| 7 | 공개 승인 비동기 전환(APR-03 202, 상태 기계·중단 복구, 실패 처리, 알림, 승인 상세의 마이그레이션 목록, 앱 상세 표시). APR-03의 용량 재확인(1차), 쓰기 잠금 전 예약(2차)과 「앱 DB 공간 확보」 실패 단계 | 배포 플랫폼·포털 | 2, 3, 6 |
 | 8 | SQL 콘솔: ADB-01·02, SQL-01·03, 포털 앱 상세 「앱 DB」 카드 | 배포 플랫폼·포털 | 2, 3 |
 | 9 | 관리자 SQL 콘솔: SQL-02, 운영 관리 서비스 상세 「앱 DB」 | 배포 플랫폼·운영 관리 프론트 | 8 |
 | 10 | 폐기 백업·삭제를 앱 DB 단위로(`APP_DB`, 내부 API 「앱 DB 삭제」), !232·#126 조율(나건우 님) | 운영 관리·배포 플랫폼 | 2, 3 (!232 병합 뒤) |
 | 11 | 롤백(DEP-13)에 DB 백업 복원 | 배포 플랫폼·포털 | 7 |
 | 12 | 로컬 E2E 문서·스킬(비밀번호 경로, PG16 도구) | 문서·도구 | 3, 4 |
 | 13 | 데이터 소스 표시 이름 「앱 전용 DB」, ERD 앱 타입 설명, 운영 관리 명세 9.3.5·9.3.9 갱신 | 문서·포털 | 2 |
+| 14 | 느린 쿼리 기록(`log_min_duration_statement`)을 앱 로그 조회(LOG-01·INT-06, 출처 `DB`)에 보여 주기, RDS 로그 가져오는 방법 정하기(14) | 운영 관리·배포 플랫폼 | 1, 3, S15P31A406-337 |
 
-순서: 1·2·4·5를 함께 시작 → 3 → 6 → 7 → 11. 8·9와 10은 3 뒤에 7과 나란히 합니다. 운영에서 실제로 쓰려면 1을 사람이 먼저 적용해야 합니다.
+순서: 1·2·4·5를 함께 시작 → 3 → 6 → 7 → 11. 8·9와 10·14는 3 뒤에 7과 나란히 합니다. 운영에서 실제로 쓰려면 1을 사람이 먼저 적용해야 합니다.
 
 ### 미결 사항
 
-- [ ] 앱 DB 크기 한도(예: 공개 DB 1GiB)와 넘었을 때 처리. 저장공간 자동 확장을 켤지
+- [x] ~~앱 DB 크기 한도와 넘었을 때 처리. 저장공간 자동 확장을 켤지~~ → DB마다 500MB, 쓰기마다 트리거로 확인, 자동 확장은 켜지 않음(사용자 결정 2026-10-28, [13. 용량 관리](#13-용량-관리))
+- [ ] RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`를 걸 수 있는지(`GRANT SET ON PARAMETER`, 작업 1에서 확인. 안 되면 파라미터 그룹 전체 값: `temp_file_limit` 1GB, 느린 쿼리는 모든 계정 1초)
+- [ ] RDS 로그(느린 쿼리)를 가져오는 방법: CloudWatch Logs 내보내기(제안)·로그 파일 직접 읽기·Loki 수집기 중 하나(작업 14)
+- [ ] 마이그레이션 경고 기준 30초·느린 쿼리 기준 1초는 제안값. 운영해 보고 조정
+- [ ] 연결 한도 3에 맞춘 템플릿 연결 풀 최대 1(7)과, 한도를 넘은 DB의 공간을 관리자 「공간 정리」(`VACUUM FULL`)로 되찾는 방식(13)은 제안입니다. 담당자도 직접 실행하게 할지, 별도 기능 없이 다음 복제로 줄일지와 함께 확인이 필요합니다
 - [ ] Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지(차트 작업 4에서 확인)
 - [ ] 앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)
 - [ ] `PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)
