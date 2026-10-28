@@ -5,7 +5,7 @@ import {
   BellIcon,
   BotIcon,
   ClipboardCheckIcon,
-  LayoutDashboardIcon,
+  HammerIcon,
   StoreIcon,
   LogOut,
   UserRound,
@@ -40,16 +40,26 @@ interface NavGroup {
 
 const ALL_ROLES = ['DEVELOPER', 'REVIEWER', 'ADMIN']
 
-// 화면을 만들면서 메뉴를 하나씩 더합니다(대시보드 · 앱 스토어 · 배포관리 · 가이드 · 설정).
+// 화면을 만들면서 메뉴를 하나씩 더합니다(앱 스토어 · 앱 만들기 · 배포관리 · 가이드 · 설정).
+// 앱 스토어를 맨 위에 둡니다(S15P31A406-363).
 const NAV_GROUPS: NavGroup[] = [
   {
     label: '',
     items: [
       {
-        label: '대시보드',
+        label: '앱 스토어',
+        to: '/apps',
+        icon: StoreIcon,
+        routeNames: ['app-store'],
+        visitorRouteNames: ['app-detail'],
+        roles: ALL_ROLES,
+      },
+      {
+        label: '앱 만들기',
         to: '/dashboard',
-        icon: LayoutDashboardIcon,
-        // 배포관리 메뉴가 생기기 전까지 대시보드에서 들어가는 앱 만들기·배포 화면도 대시보드로 표시합니다.
+        icon: HammerIcon,
+        // 주소는 북마크 · 링크 호환을 위해 /dashboard로 둡니다(S15P31A406-363).
+        // 배포관리 메뉴가 생기기 전까지 여기서 들어가는 저장소 · 이관 · 배포 · 공개 요청 화면도 앱 만들기로 표시합니다.
         routeNames: [
           'dashboard',
           'project-repository',
@@ -58,16 +68,8 @@ const NAV_GROUPS: NavGroup[] = [
           'publish-request',
           'publish-request-status',
         ],
-        // 제작자는 자기 앱 상세를 대시보드에서 관리하는 화면으로 봅니다.
+        // 제작자는 자기 앱 상세를 앱 만들기에서 관리하는 화면으로 봅니다.
         ownerRouteNames: ['app-detail'],
-        roles: ALL_ROLES,
-      },
-      {
-        label: '앱 스토어',
-        to: '/apps',
-        icon: StoreIcon,
-        routeNames: ['app-store'],
-        visitorRouteNames: ['app-detail'],
         roles: ALL_ROLES,
       },
     ],

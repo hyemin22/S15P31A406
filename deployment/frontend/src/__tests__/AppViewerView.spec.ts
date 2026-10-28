@@ -192,7 +192,8 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.get('header a').text()).toContain('GSCode')
     const nav = wrapper.get('nav[aria-label="주 메뉴"]')
     const text = nav.text()
-    expect(text).toContain('대시보드')
+    expect(text.indexOf('앱 스토어')).toBeLessThan(text.indexOf('앱 만들기'))
+    expect(text.indexOf('앱 만들기')).toBeLessThan(text.indexOf('AI 도구 연결'))
     expect(text.indexOf('AI 도구 연결')).toBeLessThan(text.indexOf('즐겨찾기'))
     expect(text.indexOf('즐겨찾기')).toBeLessThan(text.indexOf('최근 방문'))
     const favorites = nav.get('section[aria-labelledby="nav-favorites-title"]')
@@ -342,7 +343,7 @@ describe('포털 안의 앱 보기', () => {
     await flushPromises()
     expect(wrapper.get('[role=alert]').text()).toContain('권한')
     expect(wrapper.find('iframe').exists()).toBe(false)
-    expect(wrapper.get('nav').text()).toContain('대시보드')
+    expect(wrapper.get('nav').text()).toContain('앱 만들기')
   })
 
   it('열 수 없게 된 앱은 최근 방문에서 빼고, 일시적인 오류는 기록을 지우지 않는다', async () => {

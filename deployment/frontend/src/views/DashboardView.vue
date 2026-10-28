@@ -164,7 +164,7 @@ async function load() {
     loadError.value =
       error instanceof ApiError
         ? error.message
-        : '대시보드를 불러오지 못했습니다. 다시 시도해 주세요.'
+        : '앱 만들기 화면을 불러오지 못했습니다. 다시 시도해 주세요.'
   }
 }
 
@@ -191,7 +191,7 @@ onMounted(load)
 </script>
 
 <template>
-  <PageHeader title="대시보드">
+  <PageHeader title="앱 만들기">
     <template #description>
       <p class="text-caption text-muted-foreground">
         내가 담당한 앱의 진행 상황과 다음에 할 일을 봅니다.
@@ -310,7 +310,7 @@ onMounted(load)
     </SectionCard>
   </template>
 
-  <LoadingRegion v-else label="대시보드를 불러오는 중">
+  <LoadingRegion v-else label="앱 만들기 화면을 불러오는 중">
     <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
       <div
         v-for="tile in 4"

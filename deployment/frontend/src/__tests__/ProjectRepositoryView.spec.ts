@@ -108,18 +108,18 @@ describe('ProjectRepositoryView', () => {
     expect(wrapper.find('a[href="/projects/7/dev-deploy"]').exists()).toBe(false)
   })
 
-  it('제목 위에 대시보드 › 앱 이름 › 현재 화면 위치를 보여 준다', async () => {
+  it('제목 위에 앱 만들기 › 앱 이름 › 현재 화면 위치를 보여 준다', async () => {
     const wrapper = await mountView(fetchFor({}))
 
     const nav = wrapper.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
-      ['대시보드', '/dashboard'],
+      ['앱 만들기', '/dashboard'],
       ['유류 재고', '/apps/7'],
     ])
-    expect(nav.text()).toBe('대시보드유류 재고Codex로 시작')
+    expect(nav.text()).toBe('앱 만들기유류 재고Codex로 시작')
   })
 
-  it('앱을 찾지 못하면 위치 표시에 대시보드만 잇는다', async () => {
+  it('앱을 찾지 못하면 위치 표시에 앱 만들기만 잇는다', async () => {
     const wrapper = await mountView(
       vi.fn<typeof fetch>(async () =>
         jsonResponse(404, { error: { code: 'ERR-PROJ-01', message: '프로젝트가 없습니다.' } }),
@@ -127,8 +127,8 @@ describe('ProjectRepositoryView', () => {
     )
 
     const nav = wrapper.find('nav[aria-label="위치"]')
-    expect(nav.findAll('a').map((link) => link.text())).toEqual(['대시보드'])
-    expect(nav.text()).toBe('대시보드앱을 찾을 수 없습니다')
+    expect(nav.findAll('a').map((link) => link.text())).toEqual(['앱 만들기'])
+    expect(nav.text()).toBe('앱 만들기앱을 찾을 수 없습니다')
   })
 
   it('개발 이어가기는 저장소 주소·토큰 없이 프로젝트 번호만 전달한다', async () => {
