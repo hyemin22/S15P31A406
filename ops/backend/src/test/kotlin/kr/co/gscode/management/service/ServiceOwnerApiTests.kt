@@ -188,24 +188,47 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
                     ownerId: Long,
                 ) = throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
             }
-        val service =
-            ServiceOwnerService(
-                CurrentMemberService({ adminId }, memberRepository),
-                appRepository,
-                memberRepository,
-                appOperationLock,
-                lifecycleEventRecorder,
-                notificationSender,
-                failing,
-                transactionTemplate,
-            )
 
-        val error = assertThrows<BusinessException> { service.changeOwner(appId, newOwnerId) }
+        val error = assertThrows<BusinessException> { service(failing).changeOwner(appId, newOwnerId) }
 
         assertEquals(ErrorCode.EXTERNAL_SYSTEM_FAILED, error.errorCode)
         assertEquals(emptyList<String?>(), events(appId))
         assertEquals(emptyList<String?>(), notifications())
     }
+
+    @Test
+    fun `PROJ-06 응답은 시간 초과됐지만 배포 플랫폼이 이미 바꿨으면 기록·알림을 이어서 남긴다`() {
+        val appId = insertApp()
+        val changedThenTimedOut =
+            object : DeploymentProjectClient {
+                override fun changeOwner(
+                    projectId: Long,
+                    ownerId: Long,
+                ) {
+                    // 배포 플랫폼은 공유 DB에 커밋했고, 운영 관리는 응답을 받기 전에 시간 초과로 끝난 경우
+                    jdbcTemplate.update("UPDATE app SET owner_id = ? WHERE app_id = ?", ownerId, projectId)
+                    throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+                }
+            }
+
+        val response = service(changedThenTimedOut).changeOwner(appId, newOwnerId)
+
+        assertEquals(newOwnerId, response.owner.memberId)
+        assertEquals(listOf("OWNER_CHANGED $adminId owner(E-owner) → next(E-next)"), events(appId))
+        assertEquals(listOf("[담당 변경] 앱-sales $ownerId", "[담당 변경] 앱-sales $newOwnerId"), notifications())
+    }
+
+    private fun service(client: DeploymentProjectClient) =
+        ServiceOwnerService(
+            CurrentMemberService({ adminId }, memberRepository),
+            appRepository,
+            memberRepository,
+            appOperationLock,
+            lifecycleEventRecorder,
+            notificationSender,
+            client,
+            transactionTemplate,
+        )
 
     private fun changeOwner(
         appId: Long,
