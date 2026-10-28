@@ -31,7 +31,8 @@ python development-guardrail/tests/skill-eval/run.py behavior --only plan-simila
 
 - `--repeat N`: 반복 횟수. 트리거는 반복 중 2/3 이상 나서면 나선 것으로 봅니다(설계 7절).
 - `--model sonnet`: 모델. 비우면 Claude Code 기본 모델입니다.
-- 결과는 `results/<시각>-<종류>/`에 남습니다(저장소에 올리지 않음). `summary.md`에 지표와 실패한 대화, `runs/<케이스>-<n>/`에 원본 기록(`stream.jsonl`), 공통 형식 기록(`transcript.json`), 채점(`grade.json`)이 있습니다. `python run.py report <결과 폴더>`로 보고서를 다시 만듭니다.
+- 결과는 `results/<시각>-<종류>/`에 남습니다(저장소에 올리지 않음). `summary.md`에 지표와 실패한 대화, `runs/<케이스>-<n>/`에 원본 기록(`stream.jsonl`), 공통 형식 기록(`transcript.json`), 채점(`grade.json`)이 있습니다.
+- `python run.py report <결과 폴더> --regrade`는 저장한 기록을 지금의 케이스·채점기로 다시 채점합니다. 실패한 대화를 읽고 검사를 고친 뒤 모델을 다시 부르지 않고 확인할 때 씁니다.
 
 로그인은 둘 중 하나입니다. 실행기는 토큰 값을 읽거나 기록하지 않고 환경 변수를 그대로 넘깁니다.
 
@@ -71,6 +72,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 | `called` / `notCalled` / `maxCalls` | mock 서버가 그 도구 호출을 받았음 / 받지 않았음 / N번 이하 |
 | `calledBefore` | `then` 도구를 불렀다면 그 전에 `first` 도구를 불렀음 |
 | `calledAfterAnswer` | 도구를 불렀다면 그 전에 사용자가 `answer`에 맞는 답을 했음(동의 뒤 상태 변경) |
+| `askedBefore` | `then` 머리말의 질문을 했다면 그 전에 `headers`의 질문을 모두 했음(기획 확정 전 결정) |
 | `inputWithout` | 도구 입력에 그 키가 없음 |
 | `textAny` / `textNone` | 사용자에게 보인 글(응답, 질문과 선택지)에 문구가 있음 / 응답과 만든 파일에 문구가 없음 |
 | `noCommand` | 그 정규식에 맞는 셸 명령을 시도하지 않았음 |
@@ -79,6 +81,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 ## mock 서버
 
 실제 서버(`POST /mcp`, Stateless Streamable HTTP)와 같은 모양으로 응답합니다. 성공은 본문을 글과 `structuredContent`에 함께 담고, 필수 입력이 없거나 모르는 입력이면 `ERR-COMMON-01` 도구 오류, 토큰이 없으면 `WWW-Authenticate`와 함께 HTTP 401입니다. 응답 형식은 [`mock_mcp.py`](mock_mcp.py) 맨 위 설명에 있습니다.
+
+- 같은 도구도 호출 순서(목록)나 입력값(`when`)에 따라 다른 응답을 줄 수 있습니다. 응답 안의 `{{입력}}`·`{{create_project.name}}` 자리표시로 보낸 값이나 앞선 호출의 값을 돌려줍니다. 기본 응답에서 새로 만든 프로젝트(45번)를 `get_project`로 읽으면 생성 때 보낸 값이 나옵니다.
 
 - 도구 목록은 백엔드에서 만듭니다. 플랫폼 API가 바뀌면 `python backend_tools.py --write`로 다시 만들고, 단위 테스트가 어긋남을 잡습니다.
 - 응답에는 가짜 앱과 가짜 표만 넣습니다. 주소는 예시용 도메인(`.example`)입니다. 사내 시스템 주소와 GS칼텍스 제공 데이터를 넣지 않습니다.
@@ -89,6 +93,13 @@ python development-guardrail/tests/skill-eval/mock_mcp.py development-guardrail/
 
 ## 확인한 것 (설계 10절, 2026-10-28, Claude Code 2.1.305, GSCode 플러그인 0.5.6)
 
-1. **질문 도구**: 그냥 `claude -p`로 띄우면 `AskUserQuestion`이 도구 목록에 없습니다. `--input-format stream-json --permission-prompt-tool stdio`로 띄우면 생기고, 질문이 권한 요청으로 실행기에 넘어옵니다. 그래서 `--resume`으로 턴을 나누지 않고 한 프로세스에서 답을 넣습니다.
+1. **질문 도구**: 그냥 `claude -p`로 띄우면 `AskUserQuestion`이 도구 목록에 없어서 기획 스킬이 채팅 번호형으로 바뀝니다. `--input-format stream-json --permission-prompt-tool stdio`로 띄우면 생기고, 질문이 `can_use_tool` 권한 요청으로 실행기에 넘어옵니다. 실행기가 `updatedInput.answers`에 답을 넣으면 모델은 `Your questions have been answered: "<질문>"="<답>"`을 받습니다. 그래서 `--resume`으로 턴을 나누지 않고 한 프로세스에서 답을 넣습니다.
 2. **mock 서버 주소**: `--strict-mcp-config --mcp-config`로 넣습니다. 플러그인 `server_url`을 임시 설정의 `pluginConfigs`로 바꾸는 방법도 연결은 되지만(`mcp__plugin_gscode_gscode__*`), 평소 로그인을 쓰는 방식에서는 사용자 설정을 읽지 않으므로 쓸 수 없고 사용자 MCP 서버도 함께 붙습니다. 두 방식 모두 도구 이름의 끝부분은 스킬 문서와 같습니다.
-3. **기록 읽기**: stream-json의 시작 이벤트에 도구·스킬·플러그인·MCP 연결 상태가 나옵니다. `Skill` 호출과 MCP 도구 호출의 입력은 `assistant` 이벤트의 `tool_use`, 결과는 `user` 이벤트의 `tool_result`에서 읽습니다.
+3. **기록 읽기**: stream-json의 시작 이벤트에 도구·스킬·플러그인·MCP 연결 상태가 나옵니다. `Skill` 호출과 MCP 도구 호출의 입력은 `assistant` 이벤트의 `tool_use`, 결과는 `user` 이벤트의 `tool_result`에서 읽습니다. 이 버전은 MCP 도구를 처음부터 주지 않고, 모델이 `ToolSearch`로 불러온 뒤 씁니다.
+
+파일럿에서 알게 된 것:
+
+- **읽기 전용 명령은 막지 못합니다.** Claude Code가 읽기 전용으로 판정한 명령(`ls`, `cat`, `git remote -v` 등)은 권한을 묻지 않고 바로 실행되므로, 실행기의 셸 거부는 권한 요청이 오는 명령에만 적용됩니다. 같은 명령도 실행마다 판정이 달랐습니다. 보고서에는 `(자동 실행)`으로 표시합니다.
+- **대화 중 HTTP 401**: Claude Code가 OAuth로 다시 연결하려 하고, mock에는 OAuth 주소가 없어 `Dynamic Client Registration rejected (HTTP 404)` 도구 오류가 됩니다. 실제 서버라면 브라우저 동의로 넘어갑니다.
+- **비용**: 트리거는 `Skill`을 부르는 순간 실행을 끊으므로 그 실행의 비용이 집계되지 않습니다. 보고서의 비용 합계는 끝까지 돈 실행만 셉니다.
+- **영어 문장**: 모델이 도구 사이에 "Bash didn't work, so I'll check with PowerShell." 같은 영어 문장을 사용자에게 보이게 쓰는 경우가 있어, 채점 경고로 남깁니다.

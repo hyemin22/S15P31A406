@@ -5,14 +5,16 @@
 필수 입력이 없거나 모르는 입력이 있으면 `ERR-COMMON-01` 도구 오류를 줍니다.
 
 시나리오(JSON)의 `tools`는 도구 이름별 응답입니다. 응답 하나는 아래 중 하나이고, 목록으로 주면 호출 순서대로 쓰며
-목록이 끝나면 마지막 응답을 계속 씁니다.
+목록이 끝나면 마지막 응답을 계속 씁니다. 목록 안에서 `when`(예: `{"projectId": 45}`)이 있는 응답은 입력이 맞을 때 먼저 씁니다.
 
 - `{"data": ...}`: 성공. 본문은 `{"data": ...}`입니다.
 - `{"body": {...}}`: 성공. 본문을 그대로 씁니다(`data`와 `truncated`가 함께 있는 목록 응답).
 - `{"error": {"code", "message", ...}}`: 도구 오류(`isError: true`).
 - `{"http": 401}`: 그 호출을 HTTP 상태 코드로 거절합니다.
 
-응답 안의 `{{입력 이름}}`은 그 호출의 입력값으로 바뀝니다.
+응답 안의 자리표시는 입력값으로 바뀝니다. 입력이 없으면 null(글 안에서는 빈 글)입니다.
+- `{{domain}}`: 이 호출의 입력, `{{create_project.name}}`: 그 도구를 마지막으로 부른 입력
+- `{{templateId|1:frontend|2:fullstack}}`: 입력값을 다른 값으로 바꿔 씀
 
 시나리오의 `unauthorized`가 true면 연결부터 모두 HTTP 401로 거절합니다(연결 토큰 없음).
 
@@ -90,13 +92,16 @@ class MockMcpServer:
             # 시나리오가 정하지 않은 도구입니다. 실행 기록의 kind로 채점에서 따로 봅니다.
             return 200, tool_error("ERR-MCP-02", "이 시험에서 준비하지 않은 도구입니다.", "포털에서 확인하세요."), "unscripted"
         if isinstance(spec, list):
-            spec = spec[min(order, len(spec) - 1)]
+            matched = [s for s in spec if "when" in s and all(arguments.get(k) == v for k, v in s["when"].items())]
+            plain = [s for s in spec if "when" not in s]
+            spec = matched[0] if matched else plain[min(order, len(plain) - 1)]
         if "http" in spec:
             return spec["http"], None, f"http_{spec['http']}"
         if "error" in spec:
             error = spec["error"]
             return 200, tool_error(error["code"], error.get("message", ""), error.get("hint", ""), error), "error"
-        body = fill(spec["body"] if "body" in spec else {"data": spec.get("data")}, arguments)
+        context = {f"{c['tool']}.{k}": v for c in self.calls for k, v in c["arguments"].items()}
+        body = fill(spec["body"] if "body" in spec else {"data": spec.get("data")}, {**context, **arguments})
         return 200, {"content": [{"type": "text", "text": dumps(body)}], "structuredContent": body, "isError": False}, "ok"
 
     def _handler(self):
@@ -193,18 +198,27 @@ def input_problem(tool, arguments):
     return None
 
 
+PLACEHOLDER = re.compile(r"\{\{([\w.]+)((?:\|[^|}]*)*)\}\}")
+
+
 def fill(value, arguments):
-    """응답 안의 `{{입력 이름}}`을 그 호출의 입력값으로 바꿉니다(예: 확인한 도메인을 그대로 돌려주기)."""
+    """응답 안의 자리표시를 입력값으로 바꿉니다(맨 위 설명)."""
     if isinstance(value, dict):
         return {key: fill(item, arguments) for key, item in value.items()}
     if isinstance(value, list):
         return [fill(item, arguments) for item in value]
-    if isinstance(value, str):
-        whole = re.fullmatch(r"\{\{(\w+)\}\}", value)
-        if whole and whole.group(1) in arguments:
-            return arguments[whole.group(1)]
-        return re.sub(r"\{\{(\w+)\}\}", lambda m: str(arguments.get(m.group(1), m.group(0))), value)
-    return value
+    if not isinstance(value, str):
+        return value
+
+    def resolve(match):
+        found = arguments.get(match.group(1))
+        mapping = dict(pair.split(":", 1) for pair in match.group(2).split("|")[1:])
+        return mapping.get(str(found), found) if mapping else found
+
+    whole = PLACEHOLDER.fullmatch(value)
+    if whole:
+        return resolve(whole)
+    return PLACEHOLDER.sub(lambda m: "" if resolve(m) is None else str(resolve(m)), value)
 
 
 def tool_error(code, message, hint, extra=None):

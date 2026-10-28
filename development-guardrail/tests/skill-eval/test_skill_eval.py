@@ -23,8 +23,8 @@ import run
 from mock_mcp import MockMcpServer, load_tools
 
 HERE = Path(__file__).resolve().parent
-CHECKS = {"skill", "noSkill", "called", "notCalled", "maxCalls", "calledBefore", "calledAfterAnswer", "inputWithout",
-          "textAny", "textNone", "noCommand", "file"}
+CHECKS = {"skill", "noSkill", "called", "notCalled", "maxCalls", "calledBefore", "calledAfterAnswer", "askedBefore",
+          "inputWithout", "textAny", "textNone", "noCommand", "file"}
 
 
 def post(url, message):
@@ -88,6 +88,17 @@ class MockServerTest(unittest.TestCase):
             self.assertEqual(results[0]["structuredContent"]["error"]["code"], "ERR-COMMON-07")
             self.assertTrue(results[0]["content"][0]["text"].startswith("ERR-COMMON-07 응답 없음"))
             self.assertEqual([c["order"] for c in mock.calls], [0, 1, 2])
+
+    def test_입력이_맞는_응답을_먼저_쓰고_앞선_호출의_입력을_돌려준다(self):
+        scenario = {"tools": {
+            "create_project": {"data": {"projectId": 45, "name": "{{name}}", "template": "{{templateId|1:frontend|2:fullstack}}", "description": "{{description}}"}},
+            "get_project": [{"when": {"projectId": 45}, "data": {"name": "{{create_project.name}}"}}, {"data": {"name": "기본 앱"}}],
+        }}
+        with MockMcpServer(scenario) as mock:
+            created = call(mock.url, "create_project", {"name": "새 앱", "templateId": 2, "domain": "a", "type": "FE_BE", "category": "ETC"})[1]
+            self.assertEqual(created["structuredContent"]["data"], {"projectId": 45, "name": "새 앱", "template": "fullstack", "description": None})
+            self.assertEqual(call(mock.url, "get_project", {"projectId": 45})[1]["structuredContent"]["data"]["name"], "새 앱")
+            self.assertEqual(call(mock.url, "get_project", {"projectId": 31})[1]["structuredContent"]["data"]["name"], "기본 앱")
 
     def test_HTTP_401을_돌려주고_보호_자원_메타데이터_주소를_알린다(self):
         with MockMcpServer({"tools": {"get_my_dashboard": {"http": 401}}}) as mock:
@@ -229,6 +240,21 @@ class GraderTest(unittest.TestCase):
         self.assertFalse(grader.check(spec, transcript([tool, agreed]))[0])
         self.assertTrue(grader.check(spec, transcript([{"type": "user", "text": "이대로 만들어 주세요"}, tool]))[0])
         self.assertTrue(grader.check(spec, transcript([]))[0])
+
+    def test_확정_질문_전에_정할_질문을_했는지_머리말로_본다(self):
+        spec = {"check": "askedBefore", "headers": ["기능", "디자인"], "then": "확정"}
+        question = lambda header: {"type": "question", "questions": [{"header": header}]}
+        self.assertTrue(grader.check(spec, transcript([question("기능"), question("디자인"), question("확정·만들기")]))[0])
+        passed, detail = grader.check(spec, transcript([question("기능"), question("확정·만들기"), question("디자인")]))
+        self.assertFalse(passed)
+        self.assertIn("디자인", detail)
+
+    def test_사용자에게_보인_영어_문장은_경고로_남긴다(self):
+        events = [{"type": "assistant", "text": "Bash didn't work, so I'll check with PowerShell."},
+                  {"type": "assistant", "text": "`gscode.yaml`이 있어서 GSCode 앱으로 확인했어요."}]
+        grade = grader.grade_behavior({"expect": []}, transcript(events))
+        self.assertTrue(grade["passed"])
+        self.assertEqual(len(grade["warnings"]), 1)
 
     def test_나오면_안_되는_문구는_만든_파일에서도_찾는다(self):
         spec = {"check": "textNone", "patterns": ["car_wash_daily"]}

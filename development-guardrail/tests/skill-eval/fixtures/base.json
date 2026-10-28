@@ -154,7 +154,7 @@
         "domain": "{{domain}}",
         "type": "{{type}}",
         "category": "{{category}}",
-        "description": null,
+        "description": "{{description}}",
         "status": "DEVELOPING",
         "owner": {
           "memberId": 7,
@@ -162,7 +162,7 @@
         },
         "template": {
           "templateId": "{{templateId}}",
-          "name": "frontend"
+          "name": "{{templateId|1:frontend|2:fullstack}}"
         },
         "dataSources": [],
         "repoUrl": "gscode-apps/{{domain}}-20261028100000",
@@ -215,51 +215,91 @@
         ]
       }
     },
-    "get_project": {
-      "data": {
-        "projectId": 31,
-        "name": "주유소 판매 현황(시험)",
-        "domain": "demo-station-sales",
-        "type": "STATIC_WEBSITE",
-        "category": "DASHBOARD",
-        "description": "주유소별 하루 판매량을 보는 시험용 가짜 앱입니다.",
-        "status": "DEVELOPING",
-        "owner": {
-          "memberId": 7,
-          "name": "시험 사용자"
+    "get_project": [
+      {
+        "when": {
+          "projectId": 45
         },
-        "template": {
-          "templateId": 1,
-          "name": "frontend"
-        },
-        "dataSources": [
-          {
-            "dataSourceId": 101,
-            "displayName": "주유소 일별 판매량(시험)",
-            "target": "ATHENA_TABLE",
-            "grantedAt": "2026-10-20T10:00:00+09:00"
+        "data": {
+          "projectId": 45,
+          "name": "{{create_project.name}}",
+          "domain": "{{create_project.domain}}",
+          "type": "{{create_project.type}}",
+          "category": "{{create_project.category}}",
+          "description": "{{create_project.description}}",
+          "status": "DEVELOPING",
+          "owner": {
+            "memberId": 7,
+            "name": "시험 사용자"
+          },
+          "template": {
+            "templateId": "{{create_project.templateId}}",
+            "name": "{{create_project.templateId|1:frontend|2:fullstack}}"
+          },
+          "dataSources": [],
+          "repoUrl": "gscode-apps/{{create_project.domain}}-20261028100000",
+          "repoWebUrl": "https://gitlab.example/gscode-apps/{{create_project.domain}}-20261028100000",
+          "repoCloneUrl": "https://gitlab.example/gscode-apps/{{create_project.domain}}-20261028100000.git",
+          "serviceUrl": "https://{{create_project.domain}}.gscode.example",
+          "devServiceUrl": "https://dev-{{create_project.domain}}.gscode.example",
+          "deployImageName": null,
+          "developImageName": null,
+          "pendingPublishRequest": null,
+          "latestReview": null,
+          "createdAt": "2026-10-28T10:00:00+09:00",
+          "updatedAt": "2026-10-28T10:00:00+09:00",
+          "thumbnailUrl": null,
+          "favorite": false,
+          "thumbnailCaptureEnabled": false,
+          "latestDevDeployment": null
+        }
+      },
+      {
+        "data": {
+          "projectId": 31,
+          "name": "주유소 판매 현황(시험)",
+          "domain": "demo-station-sales",
+          "type": "STATIC_WEBSITE",
+          "category": "DASHBOARD",
+          "description": "주유소별 하루 판매량을 보는 시험용 가짜 앱입니다.",
+          "status": "DEVELOPING",
+          "owner": {
+            "memberId": 7,
+            "name": "시험 사용자"
+          },
+          "template": {
+            "templateId": 1,
+            "name": "frontend"
+          },
+          "dataSources": [
+            {
+              "dataSourceId": 101,
+              "displayName": "주유소 일별 판매량(시험)",
+              "target": "ATHENA_TABLE",
+              "grantedAt": "2026-10-20T10:00:00+09:00"
+            }
+          ],
+          "repoUrl": "gscode-apps/demo-station-sales-20261020100000",
+          "repoWebUrl": "https://gitlab.example/gscode-apps/demo-station-sales-20261020100000",
+          "repoCloneUrl": "https://gitlab.example/gscode-apps/demo-station-sales-20261020100000.git",
+          "serviceUrl": "https://demo-station-sales.gscode.example",
+          "devServiceUrl": "https://dev-demo-station-sales.gscode.example",
+          "deployImageName": null,
+          "developImageName": "demo-station-sales:dev-3f2a1c9",
+          "pendingPublishRequest": null,
+          "latestReview": null,
+          "createdAt": "2026-10-20T10:00:00+09:00",
+          "updatedAt": "2026-10-27T15:00:00+09:00",
+          "thumbnailUrl": null,
+          "favorite": false,
+          "thumbnailCaptureEnabled": false,
+          "latestDevDeployment": {
+            "deploymentId": "demo-station-sales-dev-11",
+            "status": "SUCCEEDED"
           }
-        ],
-        "repoUrl": "gscode-apps/demo-station-sales-20261020100000",
-        "repoWebUrl": "https://gitlab.example/gscode-apps/demo-station-sales-20261020100000",
-        "repoCloneUrl": "https://gitlab.example/gscode-apps/demo-station-sales-20261020100000.git",
-        "serviceUrl": "https://demo-station-sales.gscode.example",
-        "devServiceUrl": "https://dev-demo-station-sales.gscode.example",
-        "deployImageName": null,
-        "developImageName": "demo-station-sales:dev-3f2a1c9",
-        "pendingPublishRequest": null,
-        "latestReview": null,
-        "createdAt": "2026-10-20T10:00:00+09:00",
-        "updatedAt": "2026-10-27T15:00:00+09:00",
-        "thumbnailUrl": null,
-        "favorite": false,
-        "thumbnailCaptureEnabled": false,
-        "latestDevDeployment": {
-          "deploymentId": "demo-station-sales-dev-11",
-          "status": "SUCCEEDED"
         }
       }
-    },
+    ],
     "list_branches": {
       "data": [
         {

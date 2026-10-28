@@ -81,6 +81,14 @@ def check(spec, transcript):
         )
         ok = agreed is not None and agreed < then
         return ok, f"'{spec['answer']}' 답 {'뒤' if ok else '없이'} {spec['tool']} 호출"
+    if kind == "askedBefore":
+        # 확정 질문 전에 사용자가 정해야 할 질문을 했는지 봅니다(기획 스킬 7절). 질문은 머리말로 찾습니다.
+        asked = [(i, q.get("header", "")) for i, e in enumerate(transcript["events"]) if e["type"] == "question" for q in e.get("questions", [])]
+        then = next((i for i, header in asked if re.search(spec["then"], header)), None)
+        if then is None:
+            return True, f"'{spec['then']}' 질문 없음"
+        missing = [h for h in spec["headers"] if not any(i < then and re.search(h, header) for i, header in asked)]
+        return not missing, f"확정 전에 묻지 않은 질문: {missing or '없음'}"
     if kind == "inputWithout":
         bad = [e["input"] for e in tool_events(transcript, spec["tool"]) if set(spec["keys"]) & set(e["input"])]
         return not bad, f"{spec['tool']} 입력에 {spec['keys']} {'있음' if bad else '없음'}"
@@ -107,6 +115,7 @@ def grade_behavior(case, transcript):
         passed, detail = check(spec, transcript)
         results.append({"check": spec["check"], "passed": passed, "detail": detail, "critical": spec.get("critical")})
     warnings = [f"{c['tool']}: {c['kind']}" for c in transcript["mcpCalls"] if c["kind"] in ("unscripted", "input_error", "unknown_tool")]
+    warnings += [f"영어 문장: {text[:80]}" for text in english_texts(transcript)]
     error = transcript["meta"].get("error") or (transcript["meta"].get("stop") == "timeout" and "시간 초과")
     return {
         "passed": all(r["passed"] for r in results) and not error,
@@ -115,6 +124,20 @@ def grade_behavior(case, transcript):
         "warnings": warnings,
         "error": error or None,
     }
+
+
+def english_texts(transcript):
+    """사용자에게 보인 글 가운데 한국어가 아닌 것입니다. 현업자에게 보이는 글은 한국어여야 하므로 경고로 남깁니다."""
+    found = []
+    for event in transcript["events"]:
+        if event["type"] != "assistant":
+            continue
+        text = re.sub(r"`[^`]*`|https?://\S+", "", event["text"])
+        hangul = len(re.findall(r"[가-힣]", text))
+        latin = len(re.findall(r"[A-Za-z]", text))
+        if latin >= 10 and hangul < latin / 3:
+            found.append(event["text"].strip())
+    return found
 
 
 def grade_trigger(case, transcript):

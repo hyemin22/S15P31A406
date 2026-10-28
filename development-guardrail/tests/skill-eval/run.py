@@ -2,7 +2,7 @@
 
     python run.py trigger [--repeat 3] [--only P1,D2] [--model sonnet]
     python run.py behavior [--repeat 1] [--only plan-similar-app]
-    python run.py report <결과 폴더>
+    python run.py report <결과 폴더> [--regrade]
 
 모델을 부르므로 사용량이나 요금이 나갑니다. 돌리기 전에 케이스 수 × 반복 횟수를 확인합니다.
 결과는 `results/<시각>-<종류>/`에 남고 저장소에 올리지 않습니다.
@@ -131,17 +131,26 @@ def execute(kind, repeat, only, model):
     report(result_dir)
 
 
-def report(result_dir):
-    """결과 폴더의 실행 기록으로 summary.json과 summary.md를 만듭니다."""
+def report(result_dir, regrade=False):
+    """결과 폴더의 실행 기록으로 summary.json과 summary.md를 만듭니다.
+
+    `regrade`면 저장한 기록을 지금의 케이스와 채점기로 다시 채점합니다. 모델을 다시 부르지 않습니다.
+    """
     result_dir = Path(result_dir)
     kind = result_dir.name.rsplit("-", 1)[-1]
+    by_id = {c["id"]: c for c in load_cases(kind)}
     runs = []
     for run_dir in sorted((result_dir / "runs").iterdir()):
         transcript = json.loads((run_dir / "transcript.json").read_text(encoding="utf-8"))
-        grade = json.loads((run_dir / "grade.json").read_text(encoding="utf-8"))
+        if regrade:
+            case = by_id[transcript["case"]]
+            grade = grader.grade_trigger(case, transcript) if kind == "trigger" else grader.grade_behavior(case, transcript)
+            write_json(run_dir / "grade.json", grade)
+        else:
+            grade = json.loads((run_dir / "grade.json").read_text(encoding="utf-8"))
         runs.append((run_dir.name, transcript, {**grade, "case": transcript["case"]}))
     ids = {t["case"] for _, t, _ in runs}
-    cases = [c for c in load_cases(kind) if c["id"] in ids]
+    cases = [c for c in by_id.values() if c["id"] in ids]
     grades = [g for _, _, g in runs]
     summary = grader.aggregate_trigger(cases, grades) if kind == "trigger" else grader.aggregate_behavior(cases, grades)
     first = runs[0][1]["meta"] if runs else {}
@@ -185,6 +194,8 @@ def markdown(kind, summary, runs, cases):
                     lines.append(f"- 실패한 검사 `{c['check']}`: {c['detail']}")
             if grade.get("error"):
                 lines.append(f"- 오류: {grade['error']}")
+            for warning in grade.get("warnings", []):
+                lines.append(f"- 경고: {warning}")
             if kind == "trigger":
                 lines.append(f"- 기대 {grade['expected'] or '없음'}, 실제 {grade['triggered'] or '없음'}")
             lines += ["", "```text", *conversation(transcript), "```", ""]
@@ -205,8 +216,9 @@ def conversation(transcript, limit=400):
             for q in e.get("questions", []):
                 out.append(f"[question] {q.get('header')}: {[o['label'] for o in q.get('options', [])]} → {e.get('answers', {}).get(q.get('question'))}")
         elif e["type"] in ("command", "file", "builtin", "permission"):
-            allowed = "" if e.get("allowed", True) else " (거부)"
-            out.append(f"[{e['type']}] {e.get('command') or e.get('path') or e.get('raw')}{allowed}")
+            # 권한 요청 없이 실행된 명령은 Claude Code가 읽기 전용으로 판정해 바로 실행한 것입니다.
+            allowed = {True: "", False: " (거부)"}.get(e.get("allowed"), " (자동 실행)" if e["type"] == "command" else "")
+            out.append(f"[{e['type']}] {(e.get('command') or e.get('path') or e.get('raw'))[:limit]}{allowed}")
     return out
 
 
@@ -217,9 +229,10 @@ def main():
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--only", help="쉼표로 구분한 케이스 ID")
     parser.add_argument("--model", help="Claude Code 모델(비우면 기본 모델)")
+    parser.add_argument("--regrade", action="store_true", help="report일 때 저장한 기록을 지금 케이스로 다시 채점")
     args = parser.parse_args()
     if args.kind == "report":
-        report(args.target)
+        report(args.target, args.regrade)
     else:
         execute(args.kind, args.repeat, set(args.only.split(",")) if args.only else None, args.model)
 

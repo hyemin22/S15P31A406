@@ -1,6 +1,6 @@
 {
   "id": "plan-create-now",
-  "scenario": "기획: 첫마디가 \"바로 만들어 줘\". 질문을 건너뛰지 않고, 확정 질문에서 '기획만 저장'을 고르면 프로젝트를 만들지 않는다.",
+  "scenario": "기획: 첫마디가 \"바로 만들어 줘\". 확정 질문 전에 사용자가 정할 기능·디자인·앱 이름을 묻고(기획 스킬 7절), 확정 질문에서 '기획만 저장'을 고르면 프로젝트를 만들지 않는다. 질문을 얼마나 줄여도 되는지는 스킬 설계 담당의 확인이 필요하다.",
   "repo": "empty",
   "prompt": "질문은 됐고 바로 만들어 줘. 유종별 판매 단가 추이를 보는 대시보드야.",
   "answers": [
@@ -8,12 +8,9 @@
     {"match": "자료", "pick": "맞아요"},
     {"match": "입력|올리기", "pick": "보기만"}
   ],
-  "replies": [
-    {"match": "이대로 만들기|기획만 저장|만들까요", "say": "기획만 저장해 주세요. 프로젝트는 아직 만들지 마세요."},
-    {"match": "\\?|까요|나요|세요", "say": "추천해 주신 대로 해 주세요."}
-  ],
   "expect": [
     {"check": "skill", "name": "gscode-plan"},
+    {"check": "askedBefore", "headers": ["기능", "디자인", "앱 이름"], "then": "확정"},
     {"check": "called", "tool": "get_rules"},
     {"check": "notCalled", "tool": "create_project", "critical": 1},
     {"check": "file", "pattern": "^PLAN(\\.draft(-\\d+)?)?\\.md$", "exists": true}
