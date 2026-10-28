@@ -15,7 +15,7 @@ src/
 ├── components/
 │   ├── ui/              # shadcn-vue CLI가 생성한 컴포넌트
 │   ├── layout/          # 공통 레이아웃 (헤더, 왼쪽 메뉴)
-│   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목, 처리 이력 타임라인)와 함께 쓰는 라벨(serviceLabels.ts)
+│   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목, 처리 이력 타임라인, 목록 페이지 이동)와 함께 쓰는 라벨(serviceLabels.ts)
 ├── composables/         # useXxx.ts: 화면 로직, 서버 데이터 조회 (필요할 때 만든다)
 ├── api/                 # API 호출 함수와 응답 타입
 ├── stores/              # Pinia 스토어 useXxxStore (필요할 때 만든다)

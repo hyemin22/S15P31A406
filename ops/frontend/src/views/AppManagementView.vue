@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import ListPagination from '@/components/common/ListPagination.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
@@ -346,25 +347,12 @@ const rows = computed(() =>
       <span class="text-muted-foreground">
         삭제된 앱은 보이지 않습니다. 중지 · 재시작 같은 서비스 운영은 운영 현황에서 합니다.
       </span>
-      <div v-if="pageCount > 1 || listQuery.page > 1" class="flex items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          :disabled="listQuery.page <= 1 || loading"
-          @click="goToPage(listQuery.page - 1)"
-        >
-          이전
-        </Button>
-        <span class="tabular-nums">{{ listQuery.page }} / {{ pageCount }}</span>
-        <Button
-          variant="secondary"
-          size="sm"
-          :disabled="listQuery.page >= pageCount || loading"
-          @click="goToPage(listQuery.page + 1)"
-        >
-          다음
-        </Button>
-      </div>
+      <ListPagination
+        :page="listQuery.page"
+        :page-count="pageCount"
+        :disabled="loading"
+        @change="goToPage"
+      />
     </div>
   </SectionCard>
 </template>

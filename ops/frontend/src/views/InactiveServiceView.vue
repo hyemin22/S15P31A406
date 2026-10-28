@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import ListPagination from '@/components/common/ListPagination.vue'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -290,23 +291,13 @@ watch(history.inProgress, (now, before) => {
           </TableEmpty>
         </TableBody>
       </Table>
-      <div
-        v-if="pageCount > 1 || page > 1"
-        class="flex items-center justify-end gap-2 border-t px-6 py-3 text-caption"
-      >
-        <Button variant="secondary" size="sm" :disabled="page <= 1" @click="goToPage(page - 1)">
-          이전
-        </Button>
-        <span class="tabular-nums">{{ page }} / {{ pageCount }}</span>
-        <Button
-          variant="secondary"
-          size="sm"
-          :disabled="page >= pageCount"
-          @click="goToPage(page + 1)"
-        >
-          다음
-        </Button>
-      </div>
+      <ListPagination
+        class="justify-end border-t px-6 py-3 text-caption"
+        :page="page"
+        :page-count="pageCount"
+        :disabled="loading"
+        @change="goToPage"
+      />
     </SectionCard>
 
     <SectionCard :title="selectedItem ? `${selectedItem.name} 처리 이력` : '처리 이력'">
