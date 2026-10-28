@@ -17,7 +17,7 @@ data class AppRuntime(
     val hasExecution: Boolean
         get() = type != AppType.STATIC_WEBSITE
 
-    /** 헬스체크하는 앱인가(기능 명세서 9.1.4). 백엔드가 있는 앱만 검사하고, 그 밖의 타입은 재시작·복구 때 기동 확인을 건너뛴다. */
+    /** 헬스체크하는 앱인가(기능 명세서 9.1.4). 백엔드가 있는 앱만 검사하고, 그 밖의 타입은 재시작 때 기동 확인을 건너뛴다. */
     val hasHealthCheck: Boolean
         get() = type == AppType.FE_BE || type == AppType.FE_BE_DB
 

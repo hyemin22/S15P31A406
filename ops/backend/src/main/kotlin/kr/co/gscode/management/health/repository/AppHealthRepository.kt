@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 
 interface AppHealthRepository : JpaRepository<AppHealth, AppHealthId> {
-    /** 헬스 행을 잠그고 읽습니다. 헬스체크와 재시작·복구(기동 중으로 되돌림)가 같은 행을 동시에 바꾸지 않게 합니다. */
+    /** 헬스 행을 잠그고 읽습니다. 헬스체크와 재시작(기동 중으로 되돌림)이 같은 행을 동시에 바꾸지 않게 합니다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findWithLockById(id: AppHealthId): AppHealth?
 

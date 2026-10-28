@@ -58,7 +58,7 @@ class LifecycleEvent(
     var id: Long? = null
         protected set
 
-    /** 기록 일시입니다. 단계 진입 시각(중지 `S`·보관 `A`·폐기 `P`)으로 씁니다. DB 기본값으로 정해집니다. */
+    /** 기록 일시입니다. 단계 진입 시각(중지 `S`·폐기 `P`)으로 씁니다. DB 기본값으로 정해집니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)
     var createdAt: OffsetDateTime? = null

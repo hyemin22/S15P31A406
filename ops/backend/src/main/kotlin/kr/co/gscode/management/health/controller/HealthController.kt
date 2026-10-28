@@ -20,7 +20,7 @@ class HealthController(
         summary = "OPS-02 헬스 조회",
         description =
             "권한: 관리자, 승인자, 그 앱의 담당자. 배포가 있는 환경을 PROD, DEV 순으로 주고, 앱 단위 헬스(appHealth)는 PROD가 있으면 PROD, " +
-                "없으면 DEV의 헬스입니다. 정적 앱, 중지 작업 중, STOPPED 이후(재시작·복구 중 제외)는 NOT_APPLICABLE. 앱이 없으면 404 ERR-PROJ-01.",
+                "없으면 DEV의 헬스입니다. 정적 앱, 중지 작업 중, STOPPED 이후(재시작 중 제외)는 NOT_APPLICABLE. 앱이 없으면 404 ERR-PROJ-01.",
     )
     @GetMapping("/services/{projectId}/health")
     fun health(
