@@ -2,6 +2,8 @@
 import type { FailedStep, LifecycleEvent, LifecycleEventType } from '@/api/lifecycle'
 import { formatMonthDay, formatMonthDayTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { Skeleton } from '@/components/ui/skeleton'
+import LoadingRegion from './skeleton/LoadingRegion.vue'
 
 // 처리 이력(OPS-11) 타임라인. 비활성 서비스 화면과 서비스 상세가 함께 씁니다.
 defineProps<{
@@ -89,7 +91,14 @@ function dotClass(type: LifecycleEventType): string {
       </div>
     </li>
   </ol>
-  <p v-else class="text-muted-foreground">
-    {{ loading ? '불러오는 중입니다.' : '처리 이력이 없습니다.' }}
-  </p>
+  <LoadingRegion v-else-if="loading" label="처리 이력을 불러오는 중" class="gap-4">
+    <div v-for="row in 3" :key="row" class="grid grid-cols-[16px_minmax(0,1fr)] gap-3">
+      <Skeleton class="mt-1.5 ml-[3px] size-2.5 rounded-full" />
+      <div class="flex flex-col gap-1.5">
+        <Skeleton class="h-5 w-24" />
+        <Skeleton class="h-4 w-40" />
+      </div>
+    </div>
+  </LoadingRegion>
+  <p v-else class="text-muted-foreground">처리 이력이 없습니다.</p>
 </template>
