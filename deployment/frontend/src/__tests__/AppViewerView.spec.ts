@@ -433,3 +433,81 @@ describe('포털 안의 앱 보기', () => {
     expect(wrapper.get('iframe').element).toBe(iframe.element)
   })
 })
+
+describe('앱 보기 「공유 링크」', () => {
+  const shareButton = (wrapper: VueWrapper) =>
+    wrapper.findAll('header button').find((b) => /공유 링크|복사했어요/.test(b.text()))!
+  const notice = () =>
+    [...document.body.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(' ')
+
+  it('운영 앱은 포털 경로·복귀 파라미터 없이 앱 첫 화면 주소를 복사하고 잠시 알린다', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
+    const { wrapper } = await open('/apps/10/view?environment=live')
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const button = shareButton(wrapper)
+    // 「새 탭에서 열기」 오른쪽에 둡니다.
+    const labels = wrapper.findAll('header a, header button').map((el) => el.text())
+    expect(labels.indexOf('공유 링크')).toBe(labels.indexOf('새 탭에서 열기') + 1)
+    expect(button.attributes('title')).not.toContain('확인용')
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('https://live.gscode.co.kr/')
+    expect(shareButton(wrapper).text()).toBe('복사했어요')
+    expect(notice()).toContain('앱 주소를 복사했어요')
+    expect(notice()).not.toContain('담당 현업자')
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(shareButton(wrapper).text()).toBe('공유 링크')
+    expect(notice()).not.toContain('복사했어요')
+  })
+
+  it('확인용 앱은 확인용 주소를 복사하고 열 수 있는 사람을 함께 알린다', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
+    const { wrapper } = await open()
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const button = shareButton(wrapper)
+    expect(button.attributes('title')).toContain('담당 현업자·승인자·관리자만')
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('https://sales.dev.gscode.co.kr/')
+    const copied = writeText.mock.calls[0]![0]
+    expect(copied).not.toContain('/apps/')
+    expect(copied).not.toContain('__gscode_portal')
+    expect(notice()).toContain('확인용 앱 주소를 복사했어요')
+    expect(notice()).toContain('담당 현업자·승인자·관리자만 열 수 있어요')
+  })
+
+  it.each([
+    ['권한 거절', () => ({ clipboard: { writeText: () => Promise.reject(new Error('denied')) } })],
+    ['비보안 연결', () => ({})],
+  ])('클립보드를 쓸 수 없으면(%s) 주소를 직접 골라 복사하는 창을 연다', async (_, navigator) => {
+    const { wrapper } = await open()
+    vi.stubGlobal('navigator', navigator())
+    await shareButton(wrapper).trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('자동으로 복사하지 못했어요')
+    expect(dialog.textContent).toContain('담당 현업자·승인자·관리자만 열 수 있어요')
+    const input = dialog.querySelector<HTMLInputElement>('input[aria-label="공유 링크 주소"]')!
+    expect(input.value).toBe('https://sales.dev.gscode.co.kr/')
+    expect(input.readOnly).toBe(true)
+    expect(shareButton(wrapper).text()).toBe('공유 링크')
+    expect(wrapper.find('iframe').exists()).toBe(true)
+  })
+
+  it('앱을 열 수 없으면 공유 링크 버튼을 두지 않는다', async () => {
+    getSession().info.value = {
+      memberId: '99',
+      name: '다른 사용자',
+      email: 'tester@example.invalid',
+      expiresAt: Date.now() + 900000,
+      roles: ['DEVELOPER'],
+    }
+    const { wrapper } = await open()
+    expect(shareButton(wrapper)).toBeUndefined()
+  })
+})
