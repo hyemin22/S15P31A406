@@ -33,8 +33,6 @@ class SharedDatabaseAppBackup(
 
     override fun findBackup(operation: RunningOperation): String? = store.find(operation)
 
-    override fun tagDisposed(appId: Long) = store.tagDisposed(appId)
-
     private fun requireShared(target: BackupTarget) {
         require(target == BackupTarget.SHARED_DB_TABLES) { "현재 실제 백업은 공용 PostgreSQL 테이블만 지원합니다" }
     }

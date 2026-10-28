@@ -74,12 +74,6 @@ class HttpDeploymentRuntimeClient(
             .toBodilessEntity()
     }
 
-    /** 배포 플랫폼에 재배포 API가 아직 없습니다. 보관 복구는 이 단계에서 실패하고 보관 상태로 되돌립니다(ADR 0033 제안: 보관 복구를 없앰). */
-    override fun redeploy(
-        projectId: Long,
-        env: AppEnv,
-    ): Unit = throw UnsupportedOperationException("배포 플랫폼에 재배포 API가 없습니다")
-
     /** 앱 차트에 데이터 볼륨이 없어 지울 것이 없습니다(10/28 확인, 기능 명세 미결 13). */
     override fun deleteDataVolume(projectId: Long) {
         log.info("앱 차트에 데이터 볼륨이 없어 지우지 않습니다. projectId={}", projectId)

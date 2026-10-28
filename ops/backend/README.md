@@ -75,9 +75,9 @@ API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더
 - `data_source.key`는 `table` 또는 `schema.table`로 받습니다. 스키마를 생략하면 `public`입니다. 식별자는 영문자·밑줄로 시작하는 영문자·숫자·밑줄·`$`(각 63자 이하)만 허용합니다. 따옴표·공백·와일드카드·패턴은 실패 처리합니다. 실제 제공 데이터의 명명 규약은 배포 전에 확인해야 합니다.
 - PostgreSQL 16의 `pg_dump --format=custom --table-and-children`으로 명시한 테이블과 자식·파티션만 덤프합니다. 다른 공유 데이터 소스는 포함하지 않습니다. `--strict-names`로 없는 대상은 실패하며, 전체 DB 백업으로 대체하지 않습니다.
 - 사전 점검은 대상의 스키마 덤프·검증과 S3 임시 객체 쓰기입니다. 임시 객체(`backup/.checks/`)는 지우지 않고 버킷 수명 주기가 하루 뒤 지웁니다. 본 백업은 파일 크기와 `pg_restore --list`를 확인한 후에만 S3로 전송하고, 저장된 크기도 확인합니다. 도구 실행은 기본 5분 제한이며, 실패해도 임시 덤프를 삭제합니다.
-- 파일 키의 시각은 중지 **시작 기록의 KST 시각**입니다. S3 객체의 `started-event-id` 메타데이터와 조건부 쓰기(`If-None-Match: *`)로 같은 작업의 재실행은 기존 백업을 사용합니다. 같은 초에 시작한 다른 작업과 키가 충돌하면 기존 백업을 덮어쓰지 않고 실패합니다. 객체 조회의 권한·통신 오류도 백업 없음으로 취급하지 않습니다.
-- 폐기 시 해당 앱의 모든 백업에 기존 태그를 보존하며 `disposed=true`를 설정합니다. 삭제는 테라폼의 버킷 수명 주기(`backup/` 만든 날부터 180일)가 합니다.
-- `POD_DB`는 배포 플랫폼의 앱 백업 실행 API가 필요하므로 실제 모드에서는 명시적으로 실패합니다. 공용 DB 테이블 삭제는 아래의 별도 모드로 선택합니다. 배포 플랫폼 런타임 제어는 기존 가짜 구현이 남아 있습니다.
+- 파일 키의 시각은 폐기 **시작 기록의 KST 시각**입니다. S3 객체의 `started-event-id` 메타데이터와 조건부 쓰기(`If-None-Match: *`)로 같은 작업의 재실행은 기존 백업을 사용합니다. 같은 초에 시작한 다른 작업과 키가 충돌하면 기존 백업을 덮어쓰지 않고 실패합니다. 객체 조회의 권한·통신 오류도 백업 없음으로 취급하지 않습니다.
+- 폐기 절차가 데이터를 지우기 직전에 백업합니다(ADR 0033). 자원 제거·데이터 삭제가 실패해 다시 폐기할 때는 이번 중지 뒤 앞선 시도의 백업(`DISPOSE_FAILED.backup_key`)을 다시 씁니다. 태그는 달지 않고, 삭제는 테라폼의 버킷 수명 주기(`backup/` 만든 날부터 90일)가 합니다.
+- `POD_DB`는 배포 플랫폼의 앱 백업 실행 API가 필요하므로 실제 모드에서는 명시적으로 실패합니다. 공용 DB 테이블 삭제는 아래의 별도 모드로 선택합니다.
 
 실행 환경에 PostgreSQL 16 클라이언트 도구를 설치하고 `OPS_BACKUP_DB_*`, `OPS_BACKUP_S3_BUCKET`을 넣습니다. 도구가 PATH에 없으면 `OPS_BACKUP_PG_DUMP`, `OPS_BACKUP_PG_RESTORE`에 절대 경로를 지정합니다. DB 비밀번호는 명령줄에 넣지 않고 자식 프로세스의 `PGPASSWORD`로만 전달합니다. 환경 변수의 전체 설명은 [`.env.example`](.env.example)에 있습니다.
 
@@ -129,10 +129,9 @@ python3 -m unittest discover -s ops/backend/tools -p 'test_*.py'
 
 ## 배포 플랫폼 런타임 제어
 
-중지·재시작·보관·복구는 배포 플랫폼 내부 API(`/internal/v1/projects/{projectId}/execution`·`resources`·`publish-requests/cancel`)를 `HttpDeploymentRuntimeClient`로 부릅니다(S15P31A406-237). `DEPLOYMENT_BASE_URL`과 `OPS_DEPLOYMENT_INTERNAL_TOKEN`을 모두 설정했을 때만 실제 클라이언트를 쓰고, 아니면(로컬) 아무것도 바꾸지 않는 가짜를 씁니다. 운영 차트는 `http://deployment-backend:8080`을 넣습니다.
+중지·재시작·폐기는 배포 플랫폼 내부 API(`/internal/v1/projects/{projectId}/execution`·`resources`·`publish-requests/cancel`)를 `HttpDeploymentRuntimeClient`로 부릅니다(S15P31A406-237). `DEPLOYMENT_BASE_URL`과 `OPS_DEPLOYMENT_INTERNAL_TOKEN`을 모두 설정했을 때만 실제 클라이언트를 쓰고, 아니면(로컬) 아무것도 바꾸지 않는 가짜를 씁니다. 운영 차트는 `http://deployment-backend:8080`을 넣습니다.
 
 - 앱 주소는 인증 서버가 정리 기록과 `app.status`로 닫으므로 서빙 전환·서빙 정합화는 없습니다.
-- 재배포(보관 복구)는 배포 플랫폼에 API가 없어 실패로 답합니다(ADR 0033 제안).
 - 데이터 볼륨·앱 설정 삭제는 앱 차트에 지울 것이 없어 부르지 않고 성공합니다.
 
 로컬 검증은 실제 PostgreSQL(Testcontainers)과 기록용 배포 플랫폼 가짜로 진행합니다.

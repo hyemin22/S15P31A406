@@ -28,7 +28,7 @@
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` |
 | `template_status` | `ACTIVE`, `DEPRECATED` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` (`agent_client_connection.tool`) |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006) (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` (`app_daily_access.env`, `app_health.env`) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` (운영 관리 전용) |
 
@@ -45,7 +45,7 @@
 | `lifecycle_event` | 정리 단계 진입 시각(`S`·`A`·`P`), 수행자, 진행 중 작업, 처리 이력(OPS-11) | 행은 추가만 하고 수정·삭제하지 않습니다 |
 | `app_health` | 앱·환경별 헬스 상태(OPS-02, 목록의 헬스 필터, 요약의 장애 수, 장애 알림 1회) | 헬스체크 배치가 30초마다 갱신합니다. 헬스체크하는 환경에만 행이 있습니다 |
 
-- **백업 키**: 중지 때 만든 백업의 S3 키는 `STOPPED` 이벤트의 `backup_key`에 둡니다. 상세의 "최근 백업"은 그 앱의 마지막 `STOPPED` 이벤트의 `backup_key`입니다.
+- **백업 키**: 폐기 직전에 만든 백업의 S3 키는 `DISPOSED`(백업 뒤 실패하면 `DISPOSE_FAILED`) 이벤트의 `backup_key`에 둡니다. 다시 폐기할 때는 이번 중지 뒤의 `DISPOSE_FAILED` 백업을 재사용합니다. 2단계(ADR 0033) 전 기록은 `STOPPED`에 있습니다. 상세의 "백업"은 이 중 가장 최근 값입니다.
 - **실패 단계**: `*_FAILED` 이벤트의 실패 단계 이름(API의 `failedStep`, 예: `BACKUP`)은 `failed_step`에, 원인 설명은 `detail`에 둡니다.
 - **`NOT_APPLICABLE`은 저장하지 않습니다**: API의 `Health.NOT_APPLICABLE`(배포 없음, `STOPPED` 이후)은 `app`에서 계산합니다. 그 환경의 `app_health` 행이 없거나 앱이 `STOPPED` 이후면 `NOT_APPLICABLE`로 응답합니다.
 - **조회 인덱스**: `(app_id, created_at)`으로 앱의 최신 이벤트, 진행 중 작업, 단계 진입 시각, 이력 페이징을 처리합니다.

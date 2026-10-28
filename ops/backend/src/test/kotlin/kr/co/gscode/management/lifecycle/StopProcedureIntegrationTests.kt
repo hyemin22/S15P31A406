@@ -4,11 +4,8 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
-import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
-import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
-import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
 import kr.co.gscode.management.lifecycle.service.LifecycleStateService
@@ -66,10 +63,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     /** 배포 플랫폼·백업 가짜가 받은 호출을 순서대로 남긴다. */
     private val calls = mutableListOf<String>()
 
-    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "backup", "execution PROD false"). */
+    /** 이 문자열로 시작하는 호출은 실패시킨다(예: "cancel", "execution PROD false"). */
     private val failing = mutableSetOf<String>()
     private val deployment = RecordingDeployment()
-    private val backup = RecordingBackup()
     private var adminId = 0L
     private var ownerId = 0L
     private var templateId = 0L
@@ -90,24 +86,16 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Succeed {
         @Test
-        fun `백업한 뒤 실행을 멈추고 권한을 회수해 STOPPED가 된다`() {
+        fun `백업 대상이 있어도 백업하지 않고 실행을 멈추고 권한을 회수해 STOPPED가 된다`() {
             val appId = insertApp(type = "FE_BE", dev = true, prod = true)
-            linkDataSource(appId, "SHARED_RDBMS", "PRIVATE_APP_TABLE") // FE_BE의 백업 대상(공용 DB 앱 전용 테이블)
+            linkDataSource(appId, "SHARED_RDBMS", "PRIVATE_APP_TABLE") // FE_BE의 백업 대상(공용 DB 앱 전용 테이블). 백업은 폐기 직전에 한다
 
             stop(appId)
 
-            assertEquals(
-                listOf(
-                    "precheck SHARED_DB_TABLES",
-                    "backup SHARED_DB_TABLES",
-                    "execution DEV false",
-                    "execution PROD false",
-                ),
-                calls,
-            )
+            assertEquals(listOf("execution DEV false", "execution PROD false"), calls)
             assertEquals(AppStatus.STOPPED, status(appId))
             assertFalse(hasGrantedAccess(appId))
-            assertEquals(Event("STOPPED", adminId, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
+            assertEquals(Event("STOPPED", adminId), lastEvent(appId))
         }
 
         @Test
@@ -167,29 +155,6 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `사전 점검이 실패하면 아무것도 바꾸지 않고 실패로 닫는다`() {
-            val appId = insertApp(type = "FE_BE_DB", prod = true)
-            failing += "precheck"
-
-            stop(appId)
-
-            assertEquals(emptyList<String>(), calls)
-            assertFailed(appId, "PRECHECK", "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다")
-        }
-
-        @Test
-        fun `백업이 실패하면 실행은 멈추지 않고 실패로 닫는다`() {
-            val appId = insertApp(type = "FE_BE_DB", prod = true)
-            failing += "backup"
-
-            stop(appId)
-
-            assertEquals(listOf("precheck POD_DB"), calls)
-            assertFailed(appId, "BACKUP", "백업하지 못했습니다")
-            assertTrue(hasGrantedAccess(appId))
-        }
-
-        @Test
         fun `자동 중지 중에 대상에서 빠지면 실행을 멈추지 않고 실패로 닫는다`() {
             val appId = insertApp(prod = true, lastAccessedAt = kst(10, 19))
 
@@ -203,7 +168,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Retry {
         @Test
-        fun `실행 정지가 실패하면 작업을 열어 둔 채 기다리고 새 리더가 사전 점검·백업을 다시 하지 않고 마친다`() {
+        fun `실행 정지가 실패하면 작업을 열어 둔 채 기다리고 새 리더가 이어서 마친다`() {
             val appId = insertApp(type = "FE_BE_DB", prod = true)
             failing += "execution PROD false"
             stop(appId)
@@ -213,11 +178,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             failing.clear()
             executor().poll()
 
-            assertEquals(1, backup.created)
-            assertEquals(1, calls.count { it.startsWith("precheck") })
-            assertEquals(1, calls.count { it.startsWith("backup") })
+            assertEquals(listOf("execution PROD false"), calls)
             assertEquals(AppStatus.STOPPED, status(appId))
-            assertEquals(Event("STOPPED", adminId, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
+            assertEquals(Event("STOPPED", adminId), lastEvent(appId))
         }
     }
 
@@ -225,7 +188,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Notify {
         @Test
-        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·보관 예정일을 알린다`() {
+        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·폐기 예정일을 알린다`() {
             val appId = insertApp(prod = true)
 
             stop(appId)
@@ -235,7 +198,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                     Notice(
                         ownerId,
                         "[중지] app-1",
-                        "관리자가 중지했습니다.\n중지한 관리자: admin\n사유: 미사용\n보관 예정일: 2026-11-19\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                        "관리자가 중지했습니다.\n중지한 관리자: admin\n사유: 미사용\n" +
+                            "폐기 예정일: 2026-11-19(7일 전에 다시 알립니다. 폐기하면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
                     ),
                 ),
                 notices(),
@@ -254,13 +218,14 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `중지가 실패하면 관리자에게만 실패 단계와 원인을 알린다`() {
-            val appId = insertApp(type = "FE_BE_DB", prod = true)
-            failing += "backup"
+            val appId = insertApp(prod = true)
+            insertPendingReview(appId)
+            failing += "cancel"
 
             stop(appId)
 
             assertEquals(
-                listOf(Notice(adminId, "[중지 실패] app-1", "실패 단계: 백업\n원인: 백업하지 못했습니다")),
+                listOf(Notice(adminId, "[중지 실패] app-1", "실패 단계: 심사 취소\n원인: 배포 플랫폼에 심사 취소를 요청하지 못했습니다")),
                 notices(),
             )
         }
@@ -272,9 +237,15 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                 insertEvent(appId, "STOP_STARTED")
                 insertEvent(appId, "STOP_FAILED")
             }
-            // 백업 대상이 있는 앱으로 바꿔 사전 점검에서 실패시킨다.
-            jdbcTemplate.update("UPDATE app SET type = 'FE_BE_DB' WHERE app_id = ?", appId)
-            failing += "precheck"
+            // 남아 있던 승인 대기 요청의 취소에서 실패시킨다. 가장 최근 요청은 승인됐으므로 심사 중이 아니라 자동 중지 대상은 그대로다.
+            insertPendingReview(appId)
+            jdbcTemplate.update(
+                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, created_at) " +
+                    "VALUES (?, ?, 'img', '변경', 'APPROVED', now(), now() + interval '1 second')",
+                appId,
+                ownerId,
+            )
+            failing += "cancel"
 
             stop(appId, actorId = null)
 
@@ -310,37 +281,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
         override fun deleteResources(projectId: Long) = record("delete")
 
-        override fun redeploy(
-            projectId: Long,
-            env: AppEnv,
-        ) = record("redeploy $env")
-
         override fun deleteDataVolume(projectId: Long) = error("중지는 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("중지는 앱 설정을 지우지 않습니다")
-    }
-
-    /** 백업 가짜. 같은 작업(시작 기록)이면 처음 만든 키를 돌려주고, 새로 만든 횟수를 [created]로 센다. */
-    private inner class RecordingBackup : AppBackup {
-        var created = 0
-        private val keys = mutableMapOf<Long, String>()
-
-        override fun precheck(
-            appId: Long,
-            target: BackupTarget,
-        ) = record("precheck $target")
-
-        override fun backup(
-            operation: RunningOperation,
-            target: BackupTarget,
-        ): String {
-            record("backup $target")
-            return keys.getOrPut(operation.startedEventId) { "backup/${operation.appId}/${++created}.dump" }
-        }
-
-        override fun findBackup(operation: RunningOperation): String? = keys[operation.startedEventId]
-
-        override fun tagDisposed(appId: Long) = error("중지는 백업에 폐기 태그를 달지 않습니다")
     }
 
     private fun record(call: String) {
@@ -362,7 +305,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             lifecycleStateRepository,
             operationResultRecorder,
             listOf(
-                StopProcedure(deployment, backup, appRuntimeRepository, lifecycleStateService, notificationSender, entityManager, clock),
+                StopProcedure(deployment, appRuntimeRepository, lifecycleStateService, notificationSender, entityManager, clock),
             ),
             { it.run() },
             clock,

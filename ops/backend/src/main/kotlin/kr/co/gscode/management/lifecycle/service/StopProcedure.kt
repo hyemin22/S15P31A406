@@ -3,10 +3,8 @@ package kr.co.gscode.management.lifecycle.service
 import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
-import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
-import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
@@ -24,14 +22,14 @@ import java.time.LocalDate
  * 중지 절차(기능 명세서 9.3.6). 자동 중지(수행자 없음)와 수동 중지(OPS-06)가 같은 절차를 쓴다.
  *
  * 인증 서버가 중지 시작 기록(`STOP_STARTED`)을 보고 앱 주소를 닫아 사용자 요청과 쓰기를 먼저 막으므로, 서빙 전환 단계는 없다(미결 18).
- * 그 뒤 백업하고 실행을 멈춘다. 실패로 끝나면 인증 서버가 실패 기록(`STOP_FAILED`)을 보고 주소를 다시 연다.
- * 실행 정지·권한 회수는 주소가 이미 닫혔고 백업도 있으므로, 실패하면 작업을 열어 둔 채 재시도한다.
+ * 그 뒤 실행을 멈추고 데이터 권한을 회수한다. 백업은 하지 않는다. 중지된 앱은 데이터가 바뀌지 않으므로 폐기 직전에 백업한다(9.3.5, ADR 0033).
+ * 실패로 끝나면 인증 서버가 실패 기록(`STOP_FAILED`)을 보고 주소를 다시 연다.
+ * 실행 정지·권한 회수는 주소가 이미 닫혔으므로, 실패하면 작업을 열어 둔 채 재시도한다.
  * 알림(9단계)은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보내므로 기록이 롤백되면 알림도 남지 않는다.
  */
 @Component
 class StopProcedure(
     private val deploymentRuntimeClient: DeploymentRuntimeClient,
-    private val appBackup: AppBackup,
     private val appRuntimeRepository: AppRuntimeRepository,
     private val lifecycleStateService: LifecycleStateService,
     private val notificationSender: NotificationSender,
@@ -45,23 +43,15 @@ class StopProcedure(
     override val steps =
         listOf(
             OperationStep("CANCEL_REVIEW", ::cancelReview),
-            OperationStep("PRECHECK", ::precheck),
-            OperationStep("BACKUP", ::backup),
             OperationStep("CONFIRM_TARGET", ::confirmTarget),
             OperationStep("STOP_EXECUTION", ::stopExecution),
             OperationStep("REVOKE_ACCESS", ::revokeAccess),
         )
 
     override fun complete(operation: RunningOperation): Completion {
-        val backupKey =
-            if (state(operation).backupTarget == BackupTarget.NONE) {
-                null
-            } else {
-                checkNotNull(appBackup.findBackup(operation)) { "백업 키가 없습니다. appId=${operation.appId}" }
-            }
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.STOPPED)
         notifyStopped(operation)
-        return Completion(backupKey = backupKey)
+        return Completion()
     }
 
     /**
@@ -94,11 +84,11 @@ class StopProcedure(
             } else {
                 "관리자가 중지했습니다.\n중지한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
             }
-        val archiveOn = LocalDate.now(clock).plusDays(ARCHIVE_AFTER_DAYS)
+        val disposeOn = LocalDate.now(clock).plusDays(DISPOSE_AFTER_DAYS)
         notificationSender.send(
             NotificationMessage(
                 NotificationMessage.title("중지", app.name),
-                "$cause\n보관 예정일: $archiveOn\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                "$cause\n폐기 예정일: $disposeOn(7일 전에 다시 알립니다. 폐기하면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
                 detailUrl(operation),
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = actor == null),
@@ -119,24 +109,8 @@ class StopProcedure(
         }
     }
 
-    /** 백업 대상이 있으면 대상 접속과 S3 쓰기를 확인한다. 이 작업의 백업이 이미 있으면(처음 단계부터 다시 실행) 건너뛴다. */
-    private fun precheck(operation: RunningOperation): StepResult {
-        val target = state(operation).backupTarget
-        if (target == BackupTarget.NONE || appBackup.findBackup(operation) != null) return StepResult.Next
-        return log.callStep(operation, "백업 사전 점검(대상 접속, S3 쓰기)에 실패했습니다") { appBackup.precheck(operation.appId, target) }
-    }
-
     /**
-     * 백업한다. 이 작업의 백업이 이미 있으면 건너뛴다. 리더가 바뀌어 처음 단계부터 다시 실행할 때, 실행을 멈춘 뒤의 pod에서 다시 덤프하지 않게 한다.
-     */
-    private fun backup(operation: RunningOperation): StepResult {
-        val target = state(operation).backupTarget
-        if (target == BackupTarget.NONE || appBackup.findBackup(operation) != null) return StepResult.Next
-        return log.callStep(operation, "백업하지 못했습니다") { appBackup.backup(operation, target) }
-    }
-
-    /**
-     * 자동 중지만: 백업하는 사이 자동 중지 대상에서 빠졌는지 다시 확인한다.
+     * 자동 중지만: 대상을 고른 뒤 자동 중지 대상에서 빠졌는지 다시 확인한다.
      * 주소가 닫힌 뒤라 이후로는 접속이 생기지 않고 연장은 진행 중 작업이라 막히므로, 이 뒤로는 대상이 바뀌지 않는다.
      */
     private fun confirmTarget(operation: RunningOperation): StepResult {
@@ -163,12 +137,13 @@ class StopProcedure(
         checkNotNull(appRuntimeRepository.find(operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
 
     private companion object {
-        /** 중지가 끝난 뒤 보관까지의 날 수(기능 명세서 9.3.8, `S + 30`) */
-        const val ARCHIVE_AFTER_DAYS = 30L
+        /** 중지가 끝난 뒤 폐기까지의 날 수(기능 명세서 9.3.9, `S + 30`) */
+        const val DISPOSE_AFTER_DAYS = 30L
 
         val FAILED_STEP_LABEL =
             mapOf(
                 "CANCEL_REVIEW" to "심사 취소",
+                // 지난 기록의 실패 단계(2단계 전 중지는 백업했음)
                 "PRECHECK" to "사전 점검",
                 // 지난 기록의 실패 단계(서빙 전환 단계는 인증 서버가 맡으며 없앰)
                 "STOP_SERVING" to "서빙 전환",

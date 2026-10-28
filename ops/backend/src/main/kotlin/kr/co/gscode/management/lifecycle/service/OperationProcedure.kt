@@ -38,6 +38,14 @@ interface OperationProcedure {
         failedStep: String,
         detail: String,
     ) = Unit
+
+    /**
+     * 실패 기록에 남길 백업 S3 키. 다시 시작한 작업이 앞서 만든 백업을 다시 쓸 수 있게 한다(폐기 9.3.9).
+     *
+     * @param operation 실패한 작업
+     * @return 백업 키. 없으면 null
+     */
+    fun failureBackupKey(operation: RunningOperation): String? = null
 }
 
 /**
@@ -93,7 +101,7 @@ internal inline fun Logger.callStep(
 /**
  * 성공 기록에 남길 값.
  *
- * @property backupKey 백업 S3 키(`STOPPED`만)
+ * @property backupKey 백업 S3 키(`DISPOSED`만)
  */
 data class Completion(
     val detail: String? = null,

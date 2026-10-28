@@ -37,13 +37,6 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         log.warn("[가짜 배포 플랫폼] 자원 제거를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)
     }
 
-    override fun redeploy(
-        projectId: Long,
-        env: AppEnv,
-    ) {
-        log.warn("[가짜 배포 플랫폼] 재배포를 요청했지만 실제로 만들지 않습니다. projectId={}, env={}", projectId, env)
-    }
-
     override fun deleteDataVolume(projectId: Long) {
         log.warn("[가짜 배포 플랫폼] 데이터 볼륨 삭제를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)
     }
