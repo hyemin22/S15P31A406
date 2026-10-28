@@ -40,8 +40,8 @@
                          배포 플랫폼: 20초마다 devDeployStage 확인(최대 10분)
                            ├ 직접 올린 썸네일 있음 · 더 새 배포 · 실패 · 시간 초과 → 찍지 않음
                            └ SUCCEEDED → 촬영 토큰 발급 → Jenkins gscode-thumbnail 실행(buildWithParameters)
-Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Bearer 촬영 토큰) → 앱 iframe 영역 JPEG
-                         └ HOOK-03 PUT /api/v1/webhooks/thumbnails (웹훅 토큰) → 배포 플랫폼: auto-<UUID>.jpg로 등록
+Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Bearer 촬영 토큰) → 앱 iframe 영역 WebP(바꾸지 못하면 JPEG)
+                         └ HOOK-03 PUT /api/v1/webhooks/thumbnails (웹훅 토큰) → 배포 플랫폼: auto-<UUID>.webp(JPEG면 .jpg)로 등록
 ```
 
 - 기다리는 배포는 배포 플랫폼 pod의 메모리에만 둡니다. pod가 재시작하면 그 배포는 찍지 않고 다음 확인용 배포에서 찍습니다. 썸네일은 꼭 있어야 하는 정보가 아니라서 지속 큐를 두지 않았습니다.
@@ -62,7 +62,9 @@ Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Be
 
 ### 촬영 컨테이너
 
-- 창 1280×859, 머리말(59px) 아래 iframe(앱) 영역 1280×800만 JPEG(품질 80)로 찍습니다. 머리말이 없으면 화면 위쪽 1280×800을 찍습니다. `load` 뒤 네트워크가 조용해질 때까지 최대 20초, 그다음 1.5초를 기다립니다.
+- 창 1280×859, 머리말(59px) 아래 iframe(앱) 영역 1280×800만 찍습니다. 머리말이 없으면 화면 위쪽 1280×800을 찍습니다. `load` 뒤 네트워크가 조용해질 때까지 최대 20초, 그다음 1.5초를 기다립니다.
+- 형식은 WebP(품질 0.8)입니다(S15P31A406-361). Playwright는 WebP로 찍지 못하므로 PNG로 찍고, 같은 Chromium의 새 컨텍스트 빈 페이지(`about:blank`)에서 canvas `toDataURL('image/webp', 0.8)`로 바꿉니다. 앱 페이지의 CSP·iframe·요청 가로채기에 영향받지 않고 네트워크도 쓰지 않으며, 새 도구(sharp, cwebp 등)를 더하지 않습니다. 바꾸지 못하면 로그를 남기고 예전처럼 JPEG(품질 80)로 다시 찍어 올립니다. `ci/thumbnail.sh`는 매직 바이트(WebP `RIFF????WEBP`, JPEG `ff d8 ff`)로 형식을 정해 `image/webp`·`image/jpeg`로 올립니다. 이미 찍은 JPEG 썸네일은 그대로 둡니다.
+- 크기: 정적 대시보드 화면(KPI 카드·막대·선 그래프·표, 1280×800) 하나를 같은 촬영 컨테이너로 찍어 비교하면 JPEG(품질 80) 69,096바이트, WebP(품질 0.8) 32,300바이트로 약 53% 줄었고, 눈으로 보이는 화질 차이는 없었습니다. 운영 자동 썸네일은 JPEG로 장당 24~68KB(평균 약 45KB)였습니다.
 - 토큰은 확인용 주소와 같은 출처 요청에만 붙이고, 다른 출처 요청은 막습니다(외부로 토큰이 새지 않게, 사내 표준상 외부 CDN을 쓰지 않음). 서비스 워커는 막습니다.
 - `--cap-drop ALL`, `no-new-privileges`, 비루트(`pwuser`), CPU 1·메모리 1GiB·pids 512, 180초 시간 제한. Docker 소켓·Credential·Jenkins 폴더를 주지 않고, 결과는 표준 출력으로 받습니다. 권한이 없어 Chromium 샌드박스는 쓰지 않으므로(Playwright 기본값), 렌더러가 뚫려도 닿는 곳은 이 컨테이너와 그 앱의 10분 토큰뿐입니다.
 - 로컬 E2E(`*.gscode.localhost`)는 `THUMBNAIL_HOST_RESOLVER_RULES`로 Chromium이 호스트의 Envoy Gateway를 찾게 하고, mkcert 인증서라 `.localhost`일 때만 인증서 확인을 끕니다.
@@ -96,5 +98,6 @@ Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Be
 - 새 도구: Playwright(`mcr.microsoft.com/playwright:v1.64.1-noble`, `playwright-core@1.64.1`)를 CI 촬영 컨테이너에서만 씁니다. 앱·플랫폼 런타임에는 넣지 않습니다. 이미지가 약 2GB라 Jenkins 호스트 디스크를 그만큼 씁니다. 버전을 올릴 때는 Dockerfile의 이미지 태그와 `playwright-core` 버전을 함께 바꿉니다(이미지 이름에 Dockerfile 해시가 붙어 바뀌면 다시 만듦).
 - 운영 반영(사람이 할 일): ① SSM `service-tokens/thumbnail-capture-key` 등록, ② 플랫폼 차트 `secrets.auth.thumbnailCaptureKey`·`secrets.deployment.thumbnailCaptureKey`를 true로 바꾸는 커밋과 릴리스, ③ Ansible `jenkins.yml`로 Jenkins 이미지 다시 만들기(새 Job `gscode-thumbnail`, `ci/thumbnail*`), ④ Jenkins 호스트에서 확인용 주소(ALB)로 나가는 HTTPS가 열려 있는지 확인. 비밀키가 없으면 자동 촬영만 꺼지고 직접 올리기는 그대로입니다.
 - 운영 반영 상태(2026-10-28): ① SSM 등록, ② 차트 켜기 완료. ③ Ansible 재적용과 ④ 확인은 사람이 진행합니다.
+- WebP 전환(S15P31A406-361) 운영 반영(사람이 할 일): 바뀐 파일은 기존 `ci/thumbnail.sh`·`ci/thumbnail/capture.mjs`뿐이고 새 Job·비밀값은 없습니다. 라즈베리파이의 저장소를 동기화하고 Ansible `jenkins.yml`을 실행하면 Jenkins 이미지를 다시 만들고 컨테이너를 한 번 다시 띄웁니다. 절차는 [Jenkins README](../../../../infra/jenkins/README.md#썸네일-촬영-job-s15p31a406-261)에 있습니다.
 - 첫 화면이 POST API를 부르거나 회원 ID를 요구하면 오류 상태로 찍힐 수 있습니다. 그때는 담당 현업자가 직접 올리면 자동 촬영이 더는 바꾸지 않습니다.
 - 확인용 배포가 몰리면 Jenkins 실행기(2개)를 촬영 Job도 함께 씁니다. 촬영은 보통 수십 초입니다.
