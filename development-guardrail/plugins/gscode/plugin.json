@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "gscode",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "GSCode 기획·개발 배포 스킬과 플랫폼 MCP 연결",
   "author": {
     "name": "GSCode (SSAFY A406)"

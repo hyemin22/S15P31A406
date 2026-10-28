@@ -93,11 +93,10 @@ class McpToolExecutor(
             val originalCode = error?.path("code")?.asString("")?.ifBlank { null }
             val code = if (status == 501 || originalCode == "ERR-COMMON-04") "ERR-MCP-02" else originalCode ?: "ERR-COMMON-05"
             val message = error?.path("message")?.asString("")?.ifBlank { null } ?: "요청을 처리하지 못했습니다(HTTP $status)."
-            // 첫 규칙 묶음을 발행하기 전이면 다시 불러도 같으므로 관리자 문의로 안내합니다.
-            val notPublished = code == "ERR-RULE-06"
+            val codeHint = CODE_HINTS[code]
             val hint =
                 when {
-                    notPublished -> "관리자가 첫 개발 규칙 묶음을 발행하기 전입니다. 다시 부르지 말고 사용자에게 관리자에게 문의하라고 안내하세요."
+                    codeHint != null -> codeHint
                     status == 401 -> "AI 도구 연결을 다시 로그인한 뒤 요청하세요."
                     status == 403 -> "현재 사용자의 권한과 프로젝트 담당자를 확인하세요. 포털에서도 같은 권한이 필요합니다."
                     status == 400 -> "입력값과 도구 스키마를 확인해 잘못된 값을 수정하세요."
@@ -107,7 +106,7 @@ class McpToolExecutor(
                 code,
                 message,
                 hint,
-                tool.annotation.readOnly && status >= 500 && code != "ERR-MCP-02" && !notPublished,
+                tool.annotation.readOnly && status >= 500 && code != "ERR-MCP-02" && codeHint == null,
                 portalUrl(arguments),
                 fields = error?.path("fields"),
             )
@@ -176,6 +175,22 @@ class McpToolExecutor(
     private fun JsonNode.isMissingOrNull() = isMissingNode || isNull
 
     companion object {
+        /** 다시 불러도 같거나 다른 도구를 먼저 불러야 하는 오류의 안내입니다. 이 오류는 다시 시도할 수 없다고 알립니다. */
+        private val CODE_HINTS =
+            mapOf(
+                // 첫 규칙 묶음을 발행하기 전이면 다시 불러도 같으므로 관리자 문의로 안내합니다.
+                "ERR-RULE-06" to "관리자가 첫 개발 규칙 묶음을 발행하기 전입니다. 다시 부르지 말고 사용자에게 관리자에게 문의하라고 안내하세요.",
+                // 썸네일 자동 촬영(PROJ-15)은 꺼진 서버, 확인용 배포 없음, 1분 안 연속 요청을 거절합니다.
+                "ERR-PROJ-11" to
+                    "이 서버는 화면 자동 촬영이 꺼져 있습니다. " +
+                    "다시 부르지 말고 사용자에게 포털의 앱 상세에서 썸네일을 직접 올리거나 관리자에게 문의하라고 안내하세요.",
+                "ERR-PROJ-12" to
+                    "확인용 배포가 아직 없습니다. " +
+                    "사용자 동의를 받아 request_dev_deploy로 확인용 배포를 하고 get_pipeline_status가 성공이면 다시 요청하세요.",
+                "ERR-PROJ-13" to
+                    "방금 이 앱의 촬영을 요청해 진행 중입니다. 다시 부르지 말고 1~2분 뒤 get_project의 thumbnailUrl이 바뀌었는지 확인하세요.",
+            )
+
         /** API로 넘길 요청 헤더입니다. 운영은 Bearer 토큰, local 프로필은 임시 회원 헤더(`X-Member-Id`)를 씁니다. */
         val FORWARDED_HEADERS = listOf(HttpHeaders.AUTHORIZATION, "X-Member-Id")
     }
