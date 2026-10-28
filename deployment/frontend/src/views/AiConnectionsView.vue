@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import { Skeleton } from '@/components/ui/skeleton'
 
 // SET-01 내 설정 > AI 도구 연결(ADR 0020). 발급한 토큰 대신 연결된 도구 목록과 연결 해제만 둡니다.
 const connections = ref<AiConnection[] | null>(null)
@@ -68,13 +70,18 @@ onMounted(load)
         {{ loadError }}
         <Button variant="outline" size="sm" @click="load">다시 시도</Button>
       </p>
-      <div
-        v-else-if="!connections"
-        role="status"
-        class="flex items-center gap-2 text-caption text-muted-foreground"
-      >
-        <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />불러오는 중입니다
-      </div>
+      <LoadingRegion v-else-if="!connections" label="연결 목록을 불러오는 중">
+        <ul class="divide-y rounded-lg border">
+          <li v-for="row in 2" :key="row" class="flex items-center gap-4 p-4">
+            <Skeleton class="size-5 rounded-full" />
+            <div class="flex min-w-0 flex-1 flex-col gap-2">
+              <Skeleton class="h-5 w-32" />
+              <Skeleton class="h-4 w-64 max-w-full" />
+            </div>
+            <Skeleton class="h-8 w-24" />
+          </li>
+        </ul>
+      </LoadingRegion>
       <p
         v-else-if="connections.length === 0"
         class="rounded-lg border border-dashed p-6 text-center text-caption text-muted-foreground"

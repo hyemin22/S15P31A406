@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLinkIcon, RefreshCwIcon } from '@lucide/vue'
+import { ExternalLinkIcon, LoaderCircleIcon, RefreshCwIcon } from '@lucide/vue'
 import { getProject, listProjects, type ProjectDetail } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
@@ -10,6 +10,7 @@ import { useRecentApps } from '@/lib/recentApps'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import AppInfoDialog, { type AppInfo } from '@/components/project/AppInfoDialog.vue'
 import { pageTitle } from '@/router/title'
 
@@ -212,7 +213,10 @@ watch(
       class="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2 md:px-6"
     >
       <div class="flex min-w-0 items-center gap-2">
-        <h2 class="truncate text-card-title font-semibold">{{ project?.name || '앱 열기' }}</h2>
+        <Skeleton v-if="loading" class="h-6 w-40" />
+        <h2 v-else class="truncate text-card-title font-semibold">
+          {{ project?.name || '앱 열기' }}
+        </h2>
         <FavoriteToggle
           v-if="project && !preview && project.status === 'OPERATING'"
           :project-id="project.projectId"
@@ -240,20 +244,14 @@ watch(
         /></Button>
       </div>
     </header>
-    <p v-if="loading" role="status" class="p-6 text-muted-foreground">앱을 불러오는 중…</p>
-    <div v-else-if="error" class="flex flex-col items-start gap-3 p-6">
-      <p role="alert" class="text-danger">{{ error }}</p>
-      <Button variant="outline" @click="retry">다시 시도</Button>
-    </div>
-    <template v-else-if="source">
-      <p
-        v-if="frameLoading"
-        role="status"
-        class="border-b px-4 py-2 text-caption text-muted-foreground"
-      >
-        앱을 여는 중…
-      </p>
+    <div class="relative flex min-h-0 flex-1 flex-col">
+      <div v-if="error" class="flex flex-col items-start gap-3 p-6">
+        <p role="alert" class="text-danger">{{ error }}</p>
+        <Button variant="outline" @click="retry">다시 시도</Button>
+      </div>
+      <!-- 앱 내용의 모양은 알 수 없으니 스켈레톤 대신 본문 가운데에 스피너를 둡니다. iframe은 아래에 그대로 둡니다. -->
       <iframe
+        v-else-if="source"
         :key="`${source.href}:${revision}`"
         ref="frame"
         :src="source.href"
@@ -264,7 +262,20 @@ watch(
         class="block min-h-0 w-full flex-1 border-0 bg-background"
         @load="onFrameLoad"
       />
-    </template>
+      <div
+        v-if="loading || (frameLoading && !error)"
+        role="status"
+        aria-live="polite"
+        data-testid="app-loading"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background"
+      >
+        <LoaderCircleIcon
+          class="size-8 animate-spin text-muted-foreground motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <p class="text-caption text-muted-foreground">앱을 여는 중…</p>
+      </div>
+    </div>
     <AppInfoDialog v-model:open="infoOpen" :app="appInfo" />
   </section>
 </template>

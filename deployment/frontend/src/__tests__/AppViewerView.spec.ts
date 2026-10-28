@@ -406,4 +406,30 @@ describe('포털 안의 앱 보기', () => {
     expect(favorites.text()).toContain('운영 앱')
     expect(favorites.text()).not.toContain('불러오지 못했어요')
   })
+
+  it('앱을 읽고 여는 동안 본문 가운데에 스피너를 두고, iframe이 열리면 걷는다', async () => {
+    let resolve!: (project: ProjectDetail) => void
+    vi.mocked(getProject).mockImplementationOnce(
+      () => new Promise<ProjectDetail>((done) => (resolve = done)),
+    )
+    const { wrapper } = await open()
+
+    const loading = wrapper.get('[data-testid="app-loading"]')
+    expect(loading.attributes('role')).toBe('status')
+    expect(loading.attributes('aria-live')).toBe('polite')
+    expect(loading.text()).toBe('앱을 여는 중…')
+    expect(loading.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(loading.get('svg').classes()).toContain('motion-reduce:animate-none')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+
+    resolve(PREVIEW)
+    await flushPromises()
+    // iframe은 스피너 아래에서 먼저 열립니다.
+    const iframe = wrapper.get('iframe')
+    expect(wrapper.find('[data-testid="app-loading"]').exists()).toBe(true)
+
+    await iframe.trigger('load')
+    expect(wrapper.find('[data-testid="app-loading"]').exists()).toBe(false)
+    expect(wrapper.get('iframe').element).toBe(iframe.element)
+  })
 })

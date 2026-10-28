@@ -229,4 +229,19 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     expect(favoritesSection(wrapper).text()).not.toContain('앱 1')
     expect(wrapper.get('section[aria-labelledby="nav-recent-title"]').text()).not.toContain('내 앱')
   })
+
+  it('즐겨찾기를 받는 동안 짧은 스켈레톤 행을 보여 준다', async () => {
+    let resolve!: (page: Awaited<ReturnType<typeof listFavorites>>) => void
+    vi.mocked(listFavorites).mockImplementationOnce(() => new Promise((done) => (resolve = done)))
+    const { wrapper } = await mountNavigation()
+
+    const loading = favoritesSection(wrapper).get('[aria-busy="true"]')
+    expect(loading.get('[role="status"]').text()).toBe('즐겨찾기를 불러오는 중')
+    expect(loading.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+
+    resolve({ data: [favorite(1)], page: 1, totalCount: 1 })
+    await flushPromises()
+    expect(favoritesSection(wrapper).find('[aria-busy="true"]').exists()).toBe(false)
+    expect(favoritesSection(wrapper).text()).toContain(favorite(1).name)
+  })
 })

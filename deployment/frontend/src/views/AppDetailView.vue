@@ -24,9 +24,13 @@ import { appKindLabel, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
+import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
@@ -406,4 +410,20 @@ onMounted(load)
     <PageHeader title="앱 상세" :breadcrumbs="breadcrumbs" />
     <p role="alert" class="text-danger">{{ loadError }}</p>
   </template>
+
+  <LoadingRegion v-else label="앱을 불러오는 중">
+    <SkeletonPageHeader action />
+    <SkeletonCard :lines="0">
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div v-for="step in 4" :key="step" class="flex flex-col items-center gap-2">
+          <Skeleton class="size-8 rounded-full" />
+          <Skeleton class="h-4 w-16" />
+        </div>
+      </div>
+    </SkeletonCard>
+    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <SkeletonCard :lines="3" />
+      <SkeletonCard :lines="3" />
+    </div>
+  </LoadingRegion>
 </template>

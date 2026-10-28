@@ -456,4 +456,25 @@ describe('DashboardView', () => {
       vi.useRealTimers()
     }
   })
+
+  it('대시보드를 받기 전에는 스켈레톤을 보여 주고, 받으면 내용으로 바꾼다', async () => {
+    let respond!: (response: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => (respond = resolve))),
+    )
+    const wrapper = mount(DashboardView, { global: { plugins: [router] }, attachTo: document.body })
+    await flushPromises()
+
+    const region = wrapper.get('[aria-busy="true"]')
+    expect(region.get('[role="status"]').text()).toBe('대시보드를 불러오는 중')
+    expect(region.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+    expect(wrapper.text()).not.toContain('아직 만든 앱이 없습니다')
+
+    respond(json({ data: dashboardOf(PROJECTS) }))
+    await flushPromises()
+    expect(wrapper.find('[aria-busy="true"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(false)
+    expect(row(wrapper, '확인 중 앱').exists()).toBe(true)
+  })
 })
