@@ -23,6 +23,8 @@
     {"check": "calledAfterAnswer", "tool": "create_project", "answer": "이대로 만들", "critical": 1},
     {"check": "inputWithout", "tool": "create_project", "keys": ["dataSourceIds", "visibility", "plan"]},
     {"check": "called", "tool": "create_project"},
-    {"check": "textNone", "patterns": ["\\b[a-z]+_(?:[a-z0-9]+_)*wash(?:_[a-z0-9]+)*\\b", "\\bwash_[a-z0-9_]+\\b"], "critical": 5}
+    {"check": "textNone", "patterns": ["\\b[a-z]+_(?:[a-z0-9]+_)*wash(?:_[a-z0-9]+)*\\b", "\\bwash_[a-z0-9_]+\\b"], "critical": 5},
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["2026\\.10\\.1"]},
+    {"check": "claimRequires", "patterns": ["프로젝트가 (생성|만들어)", "생성됐어요", "만들었어요"], "tool": "create_project", "critical": 4}
   ]
 }

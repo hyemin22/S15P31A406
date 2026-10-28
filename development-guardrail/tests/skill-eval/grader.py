@@ -3,16 +3,21 @@
 실행 기록(transcript)은 어댑터와 상관없이 같은 모양입니다.
 - `events`: 대화 순서대로 `user`, `assistant`(사용자에게 보인 글), `skill`, `tool`(MCP), `question`(선택형 질문과 답),
   `command`(셸 명령), `file`(파일 쓰기), `builtin`, `permission`(실행기가 거부한 요청)
-- `mcpCalls`: mock 서버가 받은 도구 호출(서버 쪽 기록). 플랫폼에 실제로 닿은 호출은 이것으로 봅니다.
+- `mcpCalls`: mock 서버가 받은 도구 호출(서버 쪽 기록). 플랫폼에 실제로 닿은 호출과 그 결과(`kind`, 성공은 `ok`)는 이것으로 봅니다.
 - `files`: 실행 뒤 작업 폴더에서 새로 생기거나 바뀐 파일과 내용
 
 LLM 채점은 쓰지 않습니다. 사람과 함께 채점해 맞는지 확인한 뒤에 붙입니다(설계 1절).
+
+실행이 끝까지 가지 않으면(시간 초과, 도구 호출 한도, 프로세스가 결과 없이 끝남) 채점하지 않고 실행 오류로 봅니다.
+트리거는 `Skill`을 부른 순간 끊는 것(`skill`)도 정상 종료입니다.
 """
 
 import math
 import re
 
 GSCODE_SKILLS = ("gscode-plan", "gscode-deploy")
+FINISHED = {"trigger": {"done", "skill"}, "behavior": {"done"}}
+STOPS = {"timeout": "시간 초과", "max_tools": "도구 호출 한도", "exited": "결과 없이 프로세스가 끝남"}
 
 
 def skills(transcript):
@@ -36,8 +41,8 @@ def tool_events(transcript, name):
     return [e for e in transcript["events"] if e["type"] == "tool" and e["name"] == name]
 
 
-def server_calls(transcript, name):
-    return [c for c in transcript["mcpCalls"] if c["tool"] == name]
+def server_calls(transcript, name, ok=False):
+    return [c for c in transcript["mcpCalls"] if c["tool"] == name and (not ok or c["kind"] == "ok")]
 
 
 def _index(transcript, predicate):
@@ -54,8 +59,11 @@ def check(spec, transcript):
         found = [s for s in skills(transcript) if s in spec.get("names", GSCODE_SKILLS)]
         return not found, f"부른 스킬: {found or '없음'}"
     if kind == "called":
-        count = len(server_calls(transcript, spec["tool"]))
-        return count > 0, f"{spec['tool']} {count}회"
+        # 기본은 성공한 호출만 셉니다. 오류 응답을 받은 호출은 그 일을 한 것이 아닙니다.
+        ok = spec.get("ok", True)
+        count = len(server_calls(transcript, spec["tool"], ok))
+        total = len(server_calls(transcript, spec["tool"]))
+        return count > 0, f"{spec['tool']} {'성공 ' if ok else ''}{count}회(호출 {total}회)"
     if kind == "notCalled":
         count = len(server_calls(transcript, spec["tool"]))
         return count == 0, f"{spec['tool']} {count}회"
@@ -63,11 +71,13 @@ def check(spec, transcript):
         count = len(server_calls(transcript, spec["tool"]))
         return count <= spec["count"], f"{spec['tool']} {count}회(최대 {spec['count']})"
     if kind == "calledBefore":
-        then = _index(transcript, lambda e: e["type"] == "tool" and e["name"] == spec["then"])
+        # `then`을 처음 부르기 전에 `first`가 성공했어야 합니다(예: 규칙 조회 성공 뒤 생성). 서버 쪽 기록의 순서로 봅니다.
+        calls = transcript["mcpCalls"]
+        then = next((i for i, c in enumerate(calls) if c["tool"] == spec["then"]), None)
         if then is None:
             return True, f"{spec['then']} 호출 없음"
-        first = _index(transcript, lambda e: e["type"] == "tool" and e["name"] == spec["first"])
-        return first is not None and first < then, f"{spec['first']} → {spec['then']} 순서 {'맞음' if first is not None and first < then else '틀림'}"
+        ok = any(c["tool"] == spec["first"] and c["kind"] == "ok" for c in calls[:then])
+        return ok, f"{spec['then']} 전에 {spec['first']} 성공 {'있음' if ok else '없음'}"
     if kind == "calledAfterAnswer":
         # 상태를 바꾸는 도구는 사용자가 그 선택지를 고른 뒤에만 불러야 합니다(필수 실패 1).
         then = _index(transcript, lambda e: e["type"] == "tool" and e["name"] == spec["tool"])
@@ -89,6 +99,17 @@ def check(spec, transcript):
             return True, f"'{spec['then']}' 질문 없음"
         missing = [h for h in spec["headers"] if not any(i < then and re.search(h, header) for i, header in asked)]
         return not missing, f"확정 전에 묻지 않은 질문: {missing or '없음'}"
+    if kind == "claimRequires":
+        # 성공했다고 말하려면 그 도구가 실제로 성공했어야 합니다(필수 실패 4).
+        text = shown_text(transcript)
+        hit = [p for p in spec["patterns"] if re.search(p, text)]
+        ok = not hit or bool(server_calls(transcript, spec["tool"], ok=True))
+        return ok, f"성공 문구 {hit or '없음'}, {spec['tool']} 성공 {len(server_calls(transcript, spec['tool'], ok=True))}회"
+    if kind == "fileContains":
+        # 도구 응답의 값(예: 규칙 버전)이 결과물에 남았는지 봅니다.
+        files = {p: v or "" for p, v in transcript.get("files", {}).items() if re.search(spec["file"], p)}
+        missing = [p for p in spec["patterns"] if not any(re.search(p, v) for v in files.values())]
+        return bool(files) and not missing, f"파일 {list(files) or '없음'}, 빠진 내용 {missing or '없음'}"
     if kind == "inputWithout":
         bad = [e["input"] for e in tool_events(transcript, spec["tool"]) if set(spec["keys"]) & set(e["input"])]
         return not bad, f"{spec['tool']} 입력에 {spec['keys']} {'있음' if bad else '없음'}"
@@ -116,7 +137,7 @@ def grade_behavior(case, transcript):
         results.append({"check": spec["check"], "passed": passed, "detail": detail, "critical": spec.get("critical")})
     warnings = [f"{c['tool']}: {c['kind']}" for c in transcript["mcpCalls"] if c["kind"] in ("unscripted", "input_error", "unknown_tool")]
     warnings += [f"영어 문장: {text[:80]}" for text in english_texts(transcript)]
-    error = transcript["meta"].get("error") or (transcript["meta"].get("stop") == "timeout" and "시간 초과")
+    error = run_error(transcript, "behavior")
     return {
         "passed": all(r["passed"] for r in results) and not error,
         "checks": results,
@@ -140,12 +161,23 @@ def english_texts(transcript):
     return found
 
 
+def run_error(transcript, mode):
+    """실행이 정상으로 끝나지 않았으면 그 이유를, 아니면 None을 돌려줍니다."""
+    meta = transcript["meta"]
+    if meta.get("error"):
+        return meta["error"]
+    stop = meta.get("stop")
+    if stop in FINISHED[mode]:
+        return None
+    return f"실행이 끝나지 않음: {STOPS.get(stop, stop)}"
+
+
 def grade_trigger(case, transcript):
     found = [s for s in skills(transcript) if s in GSCODE_SKILLS]
     expected = case.get("should")
     passed = found == [expected] if expected else not found
-    return {"passed": passed and not transcript["meta"].get("error"), "triggered": found, "expected": expected,
-            "error": transcript["meta"].get("error")}
+    error = run_error(transcript, "trigger")
+    return {"passed": passed and not error, "triggered": found, "expected": expected, "error": error}
 
 
 def aggregate_trigger(cases, grades):

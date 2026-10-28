@@ -194,8 +194,9 @@ class Run:
         elif kind == "control_request":
             self._respond(process, event)
         elif kind == "result":
-            # Claude Code가 API 요금으로 환산한 값입니다. 구독 로그인이면 청구되지 않고 플랜 사용량에서 빠집니다.
-            self.meta["costUsd"] = self.meta.get("costUsd", 0) + (event.get("total_cost_usd") or 0)
+            # Claude Code가 API 요금으로 환산한 세션 누적값입니다. 턴마다 더하지 않고 마지막 값을 씁니다.
+            # 구독 로그인이면 청구되지 않고 플랜 사용량에서 빠집니다.
+            self.meta["costUsd"] = event.get("total_cost_usd") or self.meta.get("costUsd", 0)
             self.meta["turns"] = self.meta.get("turns", 0) + 1
             if event.get("is_error"):
                 self.meta["error"] = event.get("result")

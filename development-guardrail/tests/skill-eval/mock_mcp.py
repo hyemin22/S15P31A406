@@ -2,7 +2,7 @@
 
 배포 플랫폼의 MCP(`POST /mcp`, Stateless Streamable HTTP)와 같은 도구 목록(`tools.json`)을 보여 주고,
 도구를 부르면 시나리오에 적은 응답을 돌려줍니다. 실제 서버처럼 응답 본문은 `structuredContent`와 같은 JSON을 글로도 담고,
-필수 입력이 없거나 모르는 입력이 있으면 `ERR-COMMON-01` 도구 오류를 줍니다.
+필수 입력이 없거나 모르는 입력이 있거나 자료형·열거형이 맞지 않으면 `ERR-COMMON-01` 도구 오류를 줍니다.
 
 시나리오(JSON)의 `tools`는 도구 이름별 응답입니다. 응답 하나는 아래 중 하나이고, 목록으로 주면 호출 순서대로 쓰며
 목록이 끝나면 마지막 응답을 계속 씁니다. 목록 안에서 `when`(예: `{"projectId": 45}`)이 있는 응답은 입력이 맞을 때 먼저 씁니다.
@@ -87,6 +87,11 @@ class MockMcpServer:
         problem = input_problem(tool, arguments)
         if problem:
             return 200, tool_error("ERR-COMMON-01", problem, "도구 입력 스키마를 확인해 다시 요청하세요."), "input_error"
+        wrong = [name for name, value in arguments.items() if not value_fits(tool["inputSchema"]["properties"][name], value)]
+        if wrong:
+            fields = [{"field": name, "reason": "형식이 올바르지 않습니다."} for name in wrong]
+            hint = "입력값과 도구 스키마를 확인해 잘못된 값을 수정하세요."
+            return 200, tool_error("ERR-COMMON-01", "잘못된 요청입니다.", hint, {"fields": fields}), "input_error"
         spec = self.scenario.get("tools", {}).get(tool["name"])
         if spec is None:
             # 시나리오가 정하지 않은 도구입니다. 실행 기록의 kind로 채점에서 따로 봅니다.
@@ -199,6 +204,34 @@ def input_problem(tool, arguments):
 
 
 PLACEHOLDER = re.compile(r"\{\{([\w.]+)((?:\|[^|}]*)*)\}\}")
+
+
+def value_fits(schema, value):
+    """입력값이 스키마의 자료형·열거형에 맞는지 봅니다.
+
+    실제 서버는 경로·쿼리 값을 글로 받아 바꾸고(Spring), 본문은 Jackson이 읽습니다. 그래서 숫자 모양의 글(`"45"`)은
+    정수로, 숫자는 글로 받아 주는 것으로 보고, 숫자가 아닌 글이나 열거형에 없는 값만 거절합니다.
+    """
+    if value is None:
+        return True
+    kind = schema.get("type")
+    if "enum" in schema:
+        return isinstance(value, str) and value in schema["enum"]
+    if kind == "string":
+        return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+    if kind in ("integer", "number"):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, str):
+            return re.fullmatch(r"-?\d+" if kind == "integer" else r"-?\d+(\.\d+)?", value.strip()) is not None
+        return isinstance(value, int) or (isinstance(value, float) and (kind == "number" or value.is_integer()))
+    if kind == "boolean":
+        return isinstance(value, bool) or value in ("true", "false")
+    if kind == "array":
+        return isinstance(value, list) and all(value_fits(schema.get("items", {}), item) for item in value)
+    if kind == "object":
+        return isinstance(value, dict)
+    return True
 
 
 def fill(value, arguments):

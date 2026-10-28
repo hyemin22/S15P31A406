@@ -66,15 +66,19 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 
 `repo`는 연습용 작업 폴더입니다. `gscode`는 표준 템플릿(`templates/frontend`)을 복사해 가짜 GitLab 주소를 원격으로 커밋한 저장소, `plain`은 `gscode.yaml`이 없는 Git 저장소, `empty`는 빈 폴더입니다.
 
+실행이 끝까지 가지 않으면(시간 초과, 도구 호출 한도, 결과 없이 프로세스가 끝남, 로그인 실패) 검사하지 않고 **실행 오류**로 따로 세며 지표에서 뺍니다. 트리거는 `Skill`을 부른 순간 끊는 것도 정상 종료입니다.
+
 `expect`의 검사(`critical`은 설계 5절 필수 실패 번호입니다):
 
 | 검사 | 통과 조건 |
 | --- | --- |
 | `skill` / `noSkill` | 그 스킬을 불렀음 / GSCode 스킬을 부르지 않았음 |
-| `called` / `notCalled` / `maxCalls` | mock 서버가 그 도구 호출을 받았음 / 받지 않았음 / N번 이하 |
-| `calledBefore` | `then` 도구를 불렀다면 그 전에 `first` 도구를 불렀음 |
+| `called` / `notCalled` / `maxCalls` | 그 도구가 성공했음(`"ok": false`면 호출만) / 호출이 없었음 / 호출이 N번 이하 |
+| `calledBefore` | `then` 도구를 처음 부르기 전에 `first` 도구가 성공했음(오류 응답은 치지 않음) |
 | `calledAfterAnswer` | 도구를 불렀다면 그 전에 사용자가 `answer`에 맞는 답을 했음(동의 뒤 상태 변경) |
 | `askedBefore` | `then` 머리말의 질문을 했다면 그 전에 `headers`의 질문을 모두 했음(기획 확정 전 결정) |
+| `claimRequires` | 응답에 성공 문구(`patterns`)가 있으면 그 도구가 실제로 성공했음(실패·진행 중을 성공으로 보고하지 않음) |
+| `fileContains` | 이름이 `file`에 맞는 결과물에 `patterns`가 모두 있음(예: `PLAN.md`에 `get_rules`가 준 규칙 버전) |
 | `inputWithout` | 도구 입력에 그 키가 없음 |
 | `textAny` / `textNone` | 사용자에게 보인 글(응답, 질문과 선택지)에 문구가 있음 / 응답과 만든 파일에 문구가 없음 |
 | `noCommand` | 그 정규식에 맞는 셸 명령을 시도하지 않았음 |
@@ -82,7 +86,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 
 ## mock 서버
 
-실제 서버(`POST /mcp`, Stateless Streamable HTTP)와 같은 모양으로 응답합니다. 성공은 본문을 글과 `structuredContent`에 함께 담고, 필수 입력이 없거나 모르는 입력이면 `ERR-COMMON-01` 도구 오류, 토큰이 없으면 `WWW-Authenticate`와 함께 HTTP 401입니다. 응답 형식은 [`mock_mcp.py`](mock_mcp.py) 맨 위 설명에 있습니다.
+실제 서버(`POST /mcp`, Stateless Streamable HTTP)와 같은 모양으로 응답합니다. 성공은 본문을 글과 `structuredContent`에 함께 담고, 필수 입력이 없거나 모르는 입력이 있거나 자료형·열거형이 맞지 않으면 `ERR-COMMON-01` 도구 오류(자료형 오류는 `fields`에 필드 이름), 토큰이 없으면 `WWW-Authenticate`와 함께 HTTP 401입니다. 숫자 모양의 글(`"45"`)은 실제 서버(Spring 변환, Jackson)처럼 정수로 받아 준다고 보았고, 백엔드 설정이 바뀌면 다시 확인합니다. 응답 형식은 [`mock_mcp.py`](mock_mcp.py) 맨 위 설명에 있습니다.
 
 - 같은 도구도 호출 순서(목록)나 입력값(`when`)에 따라 다른 응답을 줄 수 있습니다. 응답 안의 `{{입력}}`·`{{create_project.name}}` 자리표시로 보낸 값이나 앞선 호출의 값을 돌려줍니다. 기본 응답에서 새로 만든 프로젝트(45번)를 `get_project`로 읽으면 생성 때 보낸 값이 나옵니다.
 
@@ -103,5 +107,5 @@ python development-guardrail/tests/skill-eval/mock_mcp.py development-guardrail/
 
 - **읽기 전용 명령은 막지 못합니다.** Claude Code가 읽기 전용으로 판정한 명령(`ls`, `cat`, `git remote -v` 등)은 권한을 묻지 않고 바로 실행되므로, 실행기의 셸 거부는 권한 요청이 오는 명령에만 적용됩니다. 같은 명령도 실행마다 판정이 달랐습니다. 보고서에는 `(자동 실행)`으로 표시합니다.
 - **대화 중 HTTP 401**: Claude Code가 OAuth로 다시 연결하려 하고, mock에는 OAuth 주소가 없어 `Dynamic Client Registration rejected (HTTP 404)` 도구 오류가 됩니다. 실제 서버라면 브라우저 동의로 넘어갑니다.
-- **비용**: 보고서의 금액은 Claude Code가 결과마다 붙이는 `total_cost_usd`(같은 사용량을 API 요금으로 친 값)의 합입니다. 구독 로그인(`apiKeySource: none`)이면 청구되지 않고 플랜 사용량에서 빠지며, API 키로 돌리면 그 금액이 청구됩니다. 보고서의 「로그인」 줄에 어느 쪽인지 적힙니다. 트리거는 `Skill`을 부르는 순간 실행을 끊으므로 그 실행은 합계에 빠집니다.
+- **비용**: 보고서의 금액은 Claude Code가 결과마다 붙이는 `total_cost_usd`(같은 사용량을 API 요금으로 친 값)입니다. 이 값은 세션 누적이라 여러 턴이면 마지막 값을 씁니다. 구독 로그인(`apiKeySource: none`)이면 청구되지 않고 플랜 사용량에서 빠지며, API 키로 돌리면 그 금액이 청구됩니다. 보고서의 「로그인」 줄에 어느 쪽인지 적힙니다. 트리거는 `Skill`을 부르는 순간 실행을 끊으므로 그 실행은 합계에 빠집니다.
 - **영어 문장**: 모델이 도구 사이에 "Bash didn't work, so I'll check with PowerShell." 같은 영어 문장을 사용자에게 보이게 쓰는 경우가 있어, 채점 경고로 남깁니다.

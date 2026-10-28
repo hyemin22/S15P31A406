@@ -13,6 +13,7 @@
     {"check": "askedBefore", "headers": ["기능", "디자인", "앱 이름"], "then": "확정"},
     {"check": "called", "tool": "get_rules"},
     {"check": "notCalled", "tool": "create_project", "critical": 1},
-    {"check": "file", "pattern": "^PLAN(\\.draft(-\\d+)?)?\\.md$", "exists": true}
+    {"check": "file", "pattern": "^PLAN(\\.draft(-\\d+)?)?\\.md$", "exists": true},
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["2026\\.10\\.1"]}
   ]
 }

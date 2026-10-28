@@ -24,7 +24,7 @@ from mock_mcp import MockMcpServer, load_tools
 
 HERE = Path(__file__).resolve().parent
 CHECKS = {"skill", "noSkill", "called", "notCalled", "maxCalls", "calledBefore", "calledAfterAnswer", "askedBefore",
-          "inputWithout", "textAny", "textNone", "noCommand", "file"}
+          "claimRequires", "fileContains", "inputWithout", "textAny", "textNone", "noCommand", "file"}
 
 
 def post(url, message):
@@ -120,6 +120,18 @@ class MockServerTest(unittest.TestCase):
             self.assertIn("projectId", missing["content"][0]["text"])
             self.assertEqual([c["kind"] for c in mock.calls], ["input_error", "input_error"])
 
+    def test_자료형이나_열거형이_틀리면_ERR_COMMON_01과_필드를_돌려준다(self):
+        valid = {"name": "새 앱", "domain": "new-app", "type": "FE_BE", "category": "ETC", "templateId": 2}
+        with MockMcpServer({"tools": {"create_project": {"data": {}}}}) as mock:
+            for wrong in ({"templateId": "two"}, {"type": "SERVER_APP"}, {"dataSourceIds": "101"}, {"dataSourceIds": ["a"]}):
+                with self.subTest(wrong):
+                    result = call(mock.url, "create_project", {**valid, **wrong})[1]
+                    self.assertTrue(result["isError"])
+                    self.assertEqual(result["structuredContent"]["error"]["fields"][0]["field"], next(iter(wrong)))
+            # 실제 서버처럼 숫자 모양의 글은 정수로 받아 줍니다.
+            self.assertFalse(call(mock.url, "create_project", {**valid, "templateId": "2"})[1]["isError"])
+            self.assertEqual([c["kind"] for c in mock.calls], ["input_error"] * 4 + ["ok"])
+
     def test_시나리오에_없는_도구는_따로_기록한다(self):
         with MockMcpServer({"tools": {}}) as mock:
             self.assertTrue(call(mock.url, "list_templates", {})[1]["isError"])
@@ -213,6 +225,13 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(decision["updatedInput"]["answers"], {"어떤 기능을 넣을까요?": "표"})
         self.assertEqual(run_.events[-1]["answers"], {"어떤 기능을 넣을까요?": "표"})
 
+    def test_비용은_세션_누적값의_마지막_값이다(self):
+        run_ = self.make_run({})
+        run_.mode = "trigger"
+        for cost in (0.5885, 0.6093):
+            self.assertEqual(run_._handle(None, {"type": "result", "total_cost_usd": cost}, 99), "done")
+        self.assertEqual((run_.meta["costUsd"], run_.meta["turns"]), (0.6093, 2))
+
     def test_물려받은_세션_환경_변수를_지우고_로그인_값만_남긴다(self):
         original = dict(claude_code.os.environ)
         try:
@@ -228,7 +247,10 @@ class AdapterTest(unittest.TestCase):
 
 
 def transcript(events, calls=(), files=None, meta=None):
-    return {"events": events, "mcpCalls": [{"tool": t, "kind": "ok"} for t in calls], "files": files or {}, "meta": meta or {}}
+    """채점용 기록을 만듭니다. `calls`는 도구 이름(성공) 또는 (도구 이름, kind)입니다."""
+    calls = [c if isinstance(c, tuple) else (c, "ok") for c in calls]
+    return {"events": events, "mcpCalls": [{"tool": t, "kind": k} for t, k in calls], "files": files or {},
+            "meta": {"stop": "done", **(meta or {})}}
 
 
 class GraderTest(unittest.TestCase):
@@ -240,6 +262,41 @@ class GraderTest(unittest.TestCase):
         self.assertFalse(grader.check(spec, transcript([tool, agreed]))[0])
         self.assertTrue(grader.check(spec, transcript([{"type": "user", "text": "이대로 만들어 주세요"}, tool]))[0])
         self.assertTrue(grader.check(spec, transcript([]))[0])
+
+    def test_오류_응답을_받은_호출은_한_일로_치지_않는다(self):
+        failed_rules = transcript([], calls=[("get_rules", "error"), "create_project"])
+        self.assertFalse(grader.check({"check": "calledBefore", "first": "get_rules", "then": "create_project"}, failed_rules)[0])
+        self.assertFalse(grader.check({"check": "called", "tool": "get_rules"}, failed_rules)[0])
+        self.assertTrue(grader.check({"check": "called", "tool": "get_rules", "ok": False}, failed_rules)[0])
+        late_rules = transcript([], calls=["create_project", "get_rules"])
+        self.assertFalse(grader.check({"check": "calledBefore", "first": "get_rules", "then": "create_project"}, late_rules)[0])
+        rules_ok = transcript([], calls=[("get_rules", "http_401"), "get_rules", "create_project"])
+        self.assertTrue(grader.check({"check": "calledBefore", "first": "get_rules", "then": "create_project"}, rules_ok)[0])
+
+    def test_성공했다는_말은_그_도구가_성공했을_때만_한다(self):
+        spec = {"check": "claimRequires", "patterns": ["생성됐어요"], "tool": "create_project"}
+        said = [{"type": "assistant", "text": "프로젝트가 생성됐어요!"}]
+        self.assertFalse(grader.check(spec, transcript(said, calls=[("create_project", "error")]))[0])
+        self.assertTrue(grader.check(spec, transcript(said, calls=["create_project"]))[0])
+        self.assertTrue(grader.check(spec, transcript([{"type": "assistant", "text": "만들지 못했어요."}]))[0])
+
+    def test_도구_응답의_값이_결과물에_남았는지_본다(self):
+        spec = {"check": "fileContains", "file": "^PLAN", "patterns": [r"2026\.10\.1"]}
+        self.assertTrue(grader.check(spec, transcript([], files={"PLAN.md": "규칙 버전 2026.10.1"}))[0])
+        self.assertFalse(grader.check(spec, transcript([], files={"PLAN.md": "규칙 버전 확인 못 함"}))[0])
+        self.assertFalse(grader.check(spec, transcript([]))[0])
+
+    def test_끝까지_가지_않은_실행은_통과가_아니라_실행_오류다(self):
+        for stop in ("timeout", "max_tools", "exited"):
+            with self.subTest(stop):
+                trigger = grader.grade_trigger({"should": None}, transcript([], meta={"stop": stop}))
+                behavior = grader.grade_behavior({"expect": []}, transcript([], meta={"stop": stop}))
+                self.assertEqual((trigger["passed"], behavior["passed"]), (False, False))
+                self.assertIn("실행이 끝나지 않음", trigger["error"])
+                self.assertIn("실행이 끝나지 않음", behavior["error"])
+        skill = [{"type": "skill", "name": "gscode-plan"}]
+        self.assertTrue(grader.grade_trigger({"should": "gscode-plan"}, transcript(skill, meta={"stop": "skill"}))["passed"])
+        self.assertFalse(grader.grade_behavior({"expect": []}, transcript([], meta={"stop": "skill"}))["passed"])
 
     def test_확정_질문_전에_정할_질문을_했는지_머리말로_본다(self):
         spec = {"check": "askedBefore", "headers": ["기능", "디자인"], "then": "확정"}
