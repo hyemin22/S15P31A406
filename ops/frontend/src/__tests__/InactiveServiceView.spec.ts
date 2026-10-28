@@ -145,6 +145,56 @@ describe('InactiveServiceView', () => {
     expect(wrapper.text()).toContain('응답 기한 10.20')
   })
 
+  it('작업 중인 앱에서 다른 앱을 고르면 작업이 끝난 것으로 보지 않아 목록을 다시 불러오지 않는다', async () => {
+    const started: LifecycleEvent = {
+      ...EVENTS[0]!,
+      eventId: 9,
+      type: 'STOP_STARTED',
+      failedStep: null,
+    }
+    vi.mocked(getLifecycleEvents).mockImplementation(async ({ projectId }) => ({
+      items: projectId === 12 ? [started] : EVENTS,
+      page: 1,
+      totalCount: 1,
+    }))
+    const { wrapper } = await mountView()
+    vi.mocked(getCleanupList).mockClear()
+
+    const other = wrapper.findAll('tbody tr').find((row) => row.text().includes('주간 보고'))
+    await other?.trigger('click')
+    await flushPromises()
+
+    expect(getLifecycleEvents).toHaveBeenLastCalledWith({ projectId: 13, page: 1, size: 20 })
+    expect(getCleanupList).not.toHaveBeenCalled()
+  })
+
+  it('고른 앱의 작업이 끝나면 목록과 단계별 개수를 다시 불러온다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const started: LifecycleEvent = {
+        ...EVENTS[0]!,
+        eventId: 9,
+        type: 'STOP_STARTED',
+        failedStep: null,
+      }
+      vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [started], page: 1, totalCount: 1 })
+      await mountView()
+      vi.mocked(getCleanupList).mockClear()
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [{ ...started, eventId: 10, type: 'STOPPED' }, started],
+        page: 1,
+        totalCount: 2,
+      })
+
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(getCleanupList).toHaveBeenCalledWith({ stage: 'INACTIVE', page: 1, size: 20 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('단계 카드를 누르면 쿼리를 바꾸고 그 단계 목록을 불러온다', async () => {
     const { wrapper, router } = await mountView()
 

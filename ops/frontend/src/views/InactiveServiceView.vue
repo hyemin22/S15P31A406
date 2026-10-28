@@ -154,8 +154,8 @@ watch([selectedStage, page], loadList, { immediate: true })
 loadCounts()
 
 // 고른 앱의 작업이 끝나면 단계가 바뀌었을 수 있으므로 목록과 개수를 다시 불러옵니다.
-watch(history.inProgress, (now, before) => {
-  if (!before || now) return
+// 다른 앱을 골라 이력이 바뀐 것은 작업이 끝난 것이 아니므로 다시 불러오지 않습니다.
+history.onFinished(() => {
   loadList()
   loadCounts()
 })

@@ -40,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import ListPagination from '@/components/common/ListPagination.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
@@ -81,6 +82,8 @@ const loading = ref(false)
 /** 처음 한 번 읽기 전에는 스켈레톤을, 그 뒤로는 다시 읽는 동안 지난 목록을 흐리게 보여 줍니다. */
 const loaded = ref(false)
 const listError = ref<string | null>(null)
+/** 읽음 처리·모두 읽음의 실패. 뒤이어 목록을 다시 불러와도 지우지 않고, 다음 동작을 시작할 때 지웁니다. */
+const actionError = ref<string | null>(null)
 const markingAll = ref(false)
 
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
@@ -173,11 +176,12 @@ async function afterChange() {
  * 이동하지 않고 목록을 다시 불러옵니다.
  */
 async function openNotification(item: NotificationItem) {
+  actionError.value = null
   if (item.checkedAt === null) {
     try {
       await markNotificationRead(item.notificationId)
     } catch (error) {
-      listError.value = errorMessage(error)
+      actionError.value = errorMessage(error)
     }
   }
   if (item.url && item.url !== route.path && isOpsPath(item.url)) {
@@ -189,11 +193,12 @@ async function openNotification(item: NotificationItem) {
 }
 
 async function markAllRead() {
+  actionError.value = null
   markingAll.value = true
   try {
     await markAllNotificationsRead()
   } catch (error) {
-    listError.value = errorMessage(error)
+    actionError.value = errorMessage(error)
   } finally {
     markingAll.value = false
   }
@@ -317,6 +322,9 @@ function channelDetail(result: ChannelResult): string {
       </div>
     </template>
 
+    <p v-if="actionError" role="alert" class="border-b px-6 py-3 text-caption text-danger">
+      {{ actionError }}
+    </p>
     <p v-if="listError" role="alert" class="border-b px-6 py-3 text-caption text-danger">
       {{ listError }}
     </p>
@@ -362,25 +370,14 @@ function channelDetail(result: ChannelResult): string {
       </TableBody>
     </Table>
 
-    <div v-if="totalPages > 1" class="flex items-center justify-end gap-2 border-t px-6 py-3">
-      <Button
-        size="sm"
-        variant="outline"
-        :disabled="page <= 1"
-        @click="changeQuery({ page: page - 1 })"
-      >
-        이전
-      </Button>
-      <span class="text-caption text-muted-foreground">{{ page }} / {{ totalPages }}</span>
-      <Button
-        size="sm"
-        variant="outline"
-        :disabled="page >= totalPages"
-        @click="changeQuery({ page: page + 1 })"
-      >
-        다음
-      </Button>
-    </div>
+    <!-- 마지막 쪽의 알림을 모두 읽어 쪽이 줄어도 돌아갈 수 있게 공통 쪽 이동을 씁니다. -->
+    <ListPagination
+      class="justify-end border-t px-6 py-3 text-caption"
+      :page="page"
+      :page-count="totalPages"
+      :disabled="loading"
+      @change="(next) => changeQuery({ page: next })"
+    />
   </SectionCard>
 
   <SectionCard title="알림 채널 확인">

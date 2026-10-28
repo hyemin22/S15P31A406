@@ -214,8 +214,11 @@ async function loadList() {
     listError.value = null
   } catch (error) {
     if (seq !== listSeq) return
-    items.value = []
-    totalCount.value = 0
+    // 이미 받은 목록이 있으면(주기적 갱신·조건 변경 중 일시 실패) 지난 목록과 개수를 그대로 두고 오류만 알립니다.
+    if (!listLoaded.value) {
+      items.value = []
+      totalCount.value = 0
+    }
     listError.value = errorMessage(error)
   } finally {
     if (seq === listSeq) listLoaded.value = true
