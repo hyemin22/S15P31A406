@@ -3,13 +3,18 @@ package kr.co.gscode.deployment.project.controller
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Size
 import kr.co.gscode.deployment.global.response.ApiResponse
+import kr.co.gscode.deployment.project.dto.CancelReviewRequest
 import kr.co.gscode.deployment.project.dto.ChangeOwnerRequest
 import kr.co.gscode.deployment.project.dto.DeployInfoResponse
+import kr.co.gscode.deployment.project.dto.ExecutionRequest
 import kr.co.gscode.deployment.project.service.InternalProjectService
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -38,6 +43,29 @@ class InternalProjectController(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: ChangeOwnerRequest,
     ) = internalProjectService.changeOwner(projectId, checkNotNull(request.ownerId))
+
+    /** 실행 정지·재개(운영 관리 중지·재시작). 환경 주소가 가리키는 release의 pod 수를 0 또는 기본값으로 바꿉니다. 성공하면 204입니다. */
+    @PutMapping("/{projectId}/execution")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun execution(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: ExecutionRequest,
+    ) = internalProjectService.setExecution(projectId, checkNotNull(request.env), checkNotNull(request.running))
+
+    /** 실행 자원 제거(운영 관리 보관). 두 환경을 한 번에 지웁니다. 성공하면 204입니다. */
+    @DeleteMapping("/{projectId}/resources")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun deleteResources(
+        @PathVariable projectId: Long,
+    ) = internalProjectService.deleteResources(projectId)
+
+    /** 승인 대기 공개 요청 취소(운영 관리 중지). 대기 요청이 없어도 204입니다. */
+    @PostMapping("/{projectId}/publish-requests/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun cancelReview(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: CancelReviewRequest,
+    ) = internalProjectService.cancelReview(projectId, checkNotNull(request.reason), request.actorId)
 
     private companion object {
         /** 운영 관리 앱 목록 한 페이지의 최대 크기와 같습니다. */
