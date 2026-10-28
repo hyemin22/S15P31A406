@@ -40,9 +40,10 @@ class App(
     @Column(nullable = false)
     val category: AppCategory,
     var description: String?,
+    /** 담당 현업자. 운영 관리의 담당 변경(OPS-12)이 내부 API로 바꿉니다. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id")
-    val owner: Member,
+    var owner: Member,
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "template_id")
     val template: Template,
