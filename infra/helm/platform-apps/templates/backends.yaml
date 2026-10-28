@@ -46,6 +46,7 @@
       "DB_URL" (include "platform-apps.jdbcUrl" .)
       "DB_USERNAME" $g.db.username
       "OPS_WEB_BASE_URL" (printf "https://%s" $g.hosts.admin)
+      "PORTAL_WEB_BASE_URL" $portal
       "OPS_ALLOW_FAKES" (toString .Values.ops.allowFakes)
       "DEPLOYMENT_BASE_URL" "http://deployment-backend:8080"
       "SQL_INIT_MODE" "never"

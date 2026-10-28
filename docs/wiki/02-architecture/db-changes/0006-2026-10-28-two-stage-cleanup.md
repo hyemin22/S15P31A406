@@ -3,7 +3,7 @@
 - 날짜: 2026-10-28
 - 담당자: 나건우 (raddu)
 - 관련: S15P31A406-320, [ADR 0033](../adr/0033-two-stage-inactive-cleanup.md), 운영 관리 기능 명세 9.3.5·9.3.8·9.3.9
-- 운영 적용 상태: 📅 계획(운영 관리 정리 2단계 릴리스 전에 적용)
+- 운영 적용 상태: ✅ 적용됨(2026-10-28 `db-init.sh --seed`)
 
 ## 무엇이 왜 바뀌나
 
@@ -370,4 +370,5 @@ SELECT count(*) FILTER (WHERE dispose_notice_due) AS notice_due FROM ops_app_lif
 
 ## 운영 적용 상태
 
-📅 계획: 운영 관리 정리 2단계(S15P31A406-320)를 master로 릴리스하기 전에 적용합니다. 새 코드는 `dispose_notice_due` 열과 `DISPOSE_NOTIFIED` 값을 읽고 쓰므로, 앱보다 먼저 적용해야 합니다. 이전 앱 버전은 새 열을 읽지 않아 먼저 적용해도 문제없습니다.
+- **✅ 적용됨**: 2026-10-28, 정예준 (yejun614)이 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `infra/k8s/eks/db-init.sh --seed`(앱 계정 `gscode_app`)로 up과 「적용 후 확인」 쿼리를 실행했습니다. 운영 관리 정리 2단계(S15P31A406-320)를 넣은 릴리스 전에 적용했습니다.
+- **확인 결과**: `has_value` = `t`, `notice_due` = 0.

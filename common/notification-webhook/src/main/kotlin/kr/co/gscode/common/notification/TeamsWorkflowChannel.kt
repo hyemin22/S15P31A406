@@ -7,7 +7,7 @@ package kr.co.gscode.common.notification
 class TeamsWorkflowChannel(
     private val properties: NotificationWebhookProperties,
 ) : ExternalNotificationChannel {
-    override val name = "TEAMS"
+    override val name = NAME
 
     private val webhook = WorkflowWebhook(properties.teams.webhookUrl)
 
@@ -43,7 +43,10 @@ class TeamsWorkflowChannel(
         )
     }
 
-    private companion object {
-        const val CARD_VERSION = "1.4"
+    companion object {
+        /** 채널 이름([NotificationSentEvent.channels]에 씁니다) */
+        const val NAME = "TEAMS"
+
+        private const val CARD_VERSION = "1.4"
     }
 }

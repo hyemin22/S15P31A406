@@ -23,7 +23,7 @@ import java.time.format.DateTimeFormatter
 /**
  * 앱·환경별 헬스 상태(`app_health`)를 바꾸고 읽습니다(기능 명세서 9.1.4, 9.1.5).
  * 헬스체크 결과를 남기고 장애·복구 알림을 같은 트랜잭션에서 보내므로, 알림 발송 여부(`alert_sent`)와 플랫폼 알림이 함께 커밋됩니다.
- * 리더가 바뀌어도 같은 장애 알림이 두 번 가지 않습니다. 재시작·복구(정리)는 [markStarting]과 [healthOf]로 기동을 확인합니다.
+ * 리더가 바뀌어도 같은 장애 알림이 두 번 가지 않습니다. 재시작(정리)은 [markStarting]과 [healthOf]로 기동을 확인합니다.
  */
 @Service
 @Transactional(readOnly = true)
@@ -36,7 +36,7 @@ class AppHealthService(
 ) {
     /**
      * 헬스체크 결과 하나를 남긴다. 처음 검사하는 환경(첫 배포)은 기동 중으로 시작한다.
-     * 재시작·복구 작업 중이면 상태만 남기고 장애·복구 알림은 보내지 않는다. 결과는 그 작업의 알림으로 알린다.
+     * 재시작 작업 중이면 상태만 남기고 장애·복구 알림은 보내지 않는다. 결과는 그 작업의 알림으로 알린다.
      *
      * @param target 검사한 앱 환경
      * @param url 검사 주소. 알림에 넣는다.
@@ -57,7 +57,7 @@ class AppHealthService(
     }
 
     /**
-     * 환경을 기동 중으로 바꾼다. 재시작·복구가 실행을 다시 켠 뒤 부른다.
+     * 환경을 기동 중으로 바꾼다. 재시작이 실행을 다시 켠 뒤 부른다.
      * 이후 헬스체크가 첫 성공에 정상으로, 기동 유예(5분)가 지나도 성공이 없으면 장애로 바꾼다.
      *
      * [unlessChangedSince]가 있으면 그 시각 이후에 상태가 바뀐 환경은 그대로 둔다. 리더가 바뀌어 작업을 처음 단계부터 다시 실행할 때,
@@ -110,16 +110,16 @@ class AppHealthService(
     ): NotificationMessage =
         when (alert) {
             is HealthAlert.Unhealthy ->
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("장애", app.name, target.env.name),
                     "검사 주소 $url · 감지 ${format(at)} · 마지막 정상 ${alert.lastHealthyAt?.let(::format) ?: "없음"}",
-                    "/services/${target.appId}",
+                    target.appId,
                 )
             is HealthAlert.Recovered ->
-                NotificationMessage(
+                NotificationMessage.forApp(
                     NotificationMessage.title("복구", app.name, target.env.name),
                     "검사 주소 $url · 복구 ${format(at)} · 장애 지속 ${durationText(alert.unhealthySince, at)}",
-                    "/services/${target.appId}",
+                    target.appId,
                 )
         }
 

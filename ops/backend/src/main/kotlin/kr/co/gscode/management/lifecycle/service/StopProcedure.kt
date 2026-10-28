@@ -86,10 +86,10 @@ class StopProcedure(
             }
         val disposeOn = LocalDate.now(clock).plusDays(DISPOSE_AFTER_DAYS)
         notificationSender.send(
-            NotificationMessage(
+            NotificationMessage.forApp(
                 NotificationMessage.title("중지", app.name),
                 "$cause\n폐기 예정일: $disposeOn(7일 전에 다시 알립니다. 폐기하면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
-                detailUrl(operation),
+                operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = actor == null),
         )

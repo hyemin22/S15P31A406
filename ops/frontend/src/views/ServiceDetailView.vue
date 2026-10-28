@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
-import type { AppType, Env, LifecycleEventType, Operation } from '@/api/lifecycle'
+import type { Env, LifecycleEventType } from '@/api/lifecycle'
 import type {
   AppAction,
-  AppStatus,
   EnvironmentDetail,
   EnvironmentHealth,
-  Health,
   LifecycleBox,
   MetricsPoint,
   MetricsRange,
@@ -69,43 +67,18 @@ import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
+import {
+  HEALTH_INFO,
+  OPERATION_LABEL,
+  STATUS_INFO,
+  TYPE_LABEL,
+} from '@/components/common/serviceLabels'
 
 const props = defineProps<{
   projectId: number
 }>()
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
-
-const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
-}
-
-const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
-  DEVELOPING: { label: '개발 중', tone: 'info' },
-  OPERATING: { label: '운영 중', tone: 'success' },
-  STOPPED: { label: '중지', tone: 'neutral' },
-  ARCHIVED: { label: '보관', tone: 'neutral' },
-  DISPOSED: { label: '폐기', tone: 'neutral' },
-}
-
-const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
-  HEALTHY: { label: '정상', tone: 'success' },
-  UNHEALTHY: { label: '장애', tone: 'danger' },
-  STARTING: { label: '기동 중', tone: 'info' },
-  UNKNOWN: { label: '확인 불가', tone: 'warning' },
-  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
-}
-
-const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
-  RESTART: '재시작',
-  ARCHIVE: '보관',
-  RESTORE: '복구',
-  DISPOSE: '폐기',
-}
 
 // 정리 박스(기능 명세서 9.1.3). 가동 중(ACTIVE)이면 박스를 그리지 않습니다.
 const STAGE_INFO: Record<

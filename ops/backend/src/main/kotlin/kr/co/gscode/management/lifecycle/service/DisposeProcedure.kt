@@ -69,14 +69,14 @@ class DisposeProcedure(
     ) {
         val removed = failedStep in AFTER_BACKUP_STEPS
         notificationSender.send(
-            NotificationMessage(
+            NotificationMessage.forApp(
                 NotificationMessage.title("폐기 실패", app(operation).name),
                 buildString {
                     append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n")
                     append("앱은 중지 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 폐기합니다.")
                     if (removed) append(" 이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 폐기가 끝나기를 기다리세요.")
                 },
-                detailUrl(operation),
+                operation.appId,
             ),
             NotificationRecipients(admins = true),
         )
@@ -95,10 +95,10 @@ class DisposeProcedure(
                 "백업: 없음"
             }
         notificationSender.send(
-            NotificationMessage(
+            NotificationMessage.forApp(
                 NotificationMessage.title("폐기", app.name),
                 "중지 후 30일이 지나 폐기했습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n$backup",
-                detailUrl(operation),
+                operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
         )
@@ -152,8 +152,6 @@ class DisposeProcedure(
 
     private fun state(operation: RunningOperation): LifecycleState =
         checkNotNull(lifecycleStateService.find(operation.appId, LocalDate.now(clock))) { "앱이 없습니다. appId=${operation.appId}" }
-
-    private fun detailUrl(operation: RunningOperation) = "/services/${operation.appId}"
 
     private companion object {
         /** 폐기한 뒤 백업을 지우기까지의 날 수(기능 명세서 9.3.9, `P + 90`) */
