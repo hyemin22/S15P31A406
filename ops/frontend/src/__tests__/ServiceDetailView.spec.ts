@@ -419,6 +419,9 @@ describe('ServiceDetailView 오류 탭', () => {
     expect(wrapper.find('svg[aria-label^="5xx 건수 그래프"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('GET /api/v1/sales upstream timeout')
     expect(wrapper.text()).toContain('TypeError: data is undefined')
+    // 오류 시각은 다른 화면의 일시처럼 시·분까지만 보여 준다.
+    expect(wrapper.text()).toContain('10.19 13:58')
+    expect(wrapper.text()).not.toContain('13:58:10')
   })
 
   it('리소스 탭에서 고른 환경과 기간으로 오류를 불러온다', async () => {

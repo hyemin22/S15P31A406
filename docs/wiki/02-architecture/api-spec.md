@@ -499,6 +499,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
+| INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |
+| INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 보관이 부른다. PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 지우고 데이터·이미지·저장소는 남긴다(204, 멱등) |
+| INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
 
 ### 배포 승인
 

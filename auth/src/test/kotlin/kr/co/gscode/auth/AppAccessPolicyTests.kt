@@ -32,6 +32,18 @@ class AppAccessPolicyTests {
     }
 
     @Test
+    fun appsBeingStoppedAreNotDeployedOnEitherAddress() {
+        val stopping = app.copy(stopping = true)
+        for (host in listOf("sales.dev.gscode.co.kr", "sales.gscode.co.kr")) {
+            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.deployed(policy.address(host), stopping) }.status)
+            assertEquals(
+                404,
+                assertFailsWith<AppAccessFailure> { policy.authorize(policy.address(host), stopping, 7, PlatformRole.ADMIN) }.status,
+            )
+        }
+    }
+
+    @Test
     fun configuredBaseDomainUsesTheSameNamespaceRules() {
         val custom = AppAccessPolicy(AppAccessProperties(baseDomain = "example.invalid", authOrigin = "https://auth.example.invalid"))
         assertEquals("sales", custom.address("sales.dev.example.invalid").domain)

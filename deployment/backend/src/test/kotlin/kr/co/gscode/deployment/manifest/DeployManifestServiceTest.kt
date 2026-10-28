@@ -124,6 +124,40 @@ class DeployManifestServiceTest {
     }
 
     @Test
+    fun `실행을 멈추면 주소가 가리키는 release에 replicas 0을 적고, 다시 켜면 지운다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        service.promote(container, image("a"))
+        val path = "apps/oil-stock-3/releases/${id.value}/values.yaml"
+
+        service.setRunning(container, RouteEnv.PROD, running = false)
+        assertEquals("release: ${id.value}\nnamespace: app-3\nimage: ${image("a")}\nreplicas: 0\n", store.files[path])
+        assertEquals("deploy: oil-stock-3 prod 실행 정지 ${id.value}", store.commits.last().message)
+
+        // 이미 멈췄으면 커밋하지 않고, 승격 직후라 같은 release를 가리키는 개발 주소도 이미 멈춘 상태입니다.
+        val commits = store.commits.size
+        service.setRunning(container, RouteEnv.PROD, running = false)
+        service.setRunning(container, RouteEnv.DEV, running = false)
+        assertEquals(commits, store.commits.size)
+
+        service.setRunning(container, RouteEnv.PROD, running = true)
+        assertEquals("release: ${id.value}\nnamespace: app-3\nimage: ${image("a")}\n", store.files[path])
+        assertEquals("deploy: oil-stock-3 prod 실행 재개 ${id.value}", store.commits.last().message)
+    }
+
+    @Test
+    fun `정적 앱이나 주소가 없는 환경은 실행을 바꿀 것이 없어 커밋하지 않는다`() {
+        service.deployDev(static, deploymentId(4, 'a'), image("a", "sales-4"))
+        service.deployDev(container, deploymentId(3, 'a'), image("a"))
+        val commits = store.commits.size
+
+        service.setRunning(static, RouteEnv.DEV, running = false)
+        service.setRunning(container, RouteEnv.PROD, running = false)
+
+        assertEquals(commits, store.commits.size)
+    }
+
+    @Test
     fun `승격하면 공개 주소가 개발 주소의 release를 가리키고 이전 운영 release를 지운다`() {
         val first = deploymentId(4, 'a')
         val second = deploymentId(4, 'b')
