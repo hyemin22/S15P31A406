@@ -251,7 +251,31 @@ docker compose up -d --build    # http://localhost:8090
 - **무엇을 하나**(`ci/thumbnail.sh`): 입력을 검사하고(확인용 주소 형식만), 촬영 이미지(`gscode-thumbnail:<Dockerfile 해시>`)가 없으면 만든 뒤, 권한 없는 일회용 컨테이너로 1280×800 JPEG를 받아 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/thumbnails`(HOOK-03)에 웹훅 토큰으로 올립니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다(앱 상세 「자동으로 찍기」(PROJ-15)로 실행한 촬영은 바꿈).
 - **실패하면**: 촬영 Job만 UNSTABLE입니다. 앱 Job·배포 결과·DEP-06에는 영향이 없습니다.
 - **디스크**: Playwright 이미지가 약 2GB입니다. Dockerfile·`capture.mjs`가 바뀌면 새 태그로 다시 만들고, 이전 이미지는 `docker image prune`으로 지웁니다.
-- **운영 반영**: 새 Job·스크립트는 Jenkins 이미지에 들어가므로 Ansible `jenkins.yml`을 다시 실행해 이미지를 만들고 컨테이너를 새로 띄웁니다(`ci`·`jobs`·`pipelines`가 바뀌면 다시 빌드). 새 비밀값은 Jenkins에 없습니다. Jenkins 호스트에서 확인용 주소(`*.dev.<기본 도메인>`, ALB)로 HTTPS가 나가야 합니다.
+- **운영 반영**: 새 Job·스크립트는 Jenkins 이미지에 들어가므로 Ansible `jenkins.yml`을 다시 실행해 이미지를 만들고 컨테이너를 새로 띄웁니다(`ci`·`jobs`·`pipelines`가 바뀌면 다시 빌드). 새 비밀값은 Jenkins에 없습니다. Jenkins 호스트에서 확인용 주소(`*.dev.<기본 도메인>`, ALB)로 HTTPS가 나가야 합니다. 처음 올린 뒤 Job이 보이지 않으면 [새 Job을 처음 추가한 뒤 404가 나면](#새-job을-처음-추가한-뒤-404가-나면)을 따릅니다.
+
+## 운영 주의사항 (SSAFY EC2)
+
+운영 Jenkins에서 직접 겪고 확인한 내용입니다.
+
+### 새 Job을 처음 추가한 뒤 404가 나면
+
+`jobs/apps.groovy`에 새 Job을 더한 이미지를 Ansible `jenkins.yml`로 올린 직후, 그 Job이 실행 중인 Jenkins에 보이지 않았습니다(2026-10-28, `gscode-thumbnail` 추가 때). 이미 있던 Job을 고칠 때는 이 문제가 없었습니다.
+
+- **증상**: Job 목록에 새 Job이 없고 `/job/<Job 이름>/api/json`이 404입니다. 그런데 Jenkins 로그에는 Job DSL의 `createOrUpdateConfig for <Job 이름>`이 남고, `/var/jenkins_home/jobs/<Job 이름>/config.xml`도 생겨 있습니다.
+- **원인**: 로그 순서가 `System config loaded` → Job DSL 처리(`createOrUpdateConfig`) → `Loaded all jobs`였습니다. Jenkins는 시작할 때 미리 정한 Job 폴더 목록으로 Job을 불러오므로, 그 시점에 없던 새 Job은 메모리에 올라가지 않은 것으로 보입니다.
+- **확인**: `gscode-platform` 계정과 API 토큰으로 Job 목록을 봅니다. curl은 `[]`를 주소 패턴으로 읽으므로 `-g`를 붙입니다.
+
+  ```sh
+  curl -g -u gscode-platform:<API 토큰> "<Jenkins 주소>/api/json?tree=jobs[name]"
+  ```
+
+- **조치**: 재시작하면 돌고 있는 빌드가 끊기므로, 진행 중인 빌드(`busyExecutors`가 0)와 대기열(`items`가 비어 있음)을 먼저 확인합니다. 그다음 서버에서 Jenkins 컨테이너를 한 번 더 재시작합니다. Ansible은 파일이 바뀌지 않으면 컨테이너를 다시 시작하지 않으므로 플레이북을 다시 실행해도 소용없습니다. 다시 뜬 뒤 위 확인 명령으로 Job이 보이는지(`/job/<Job 이름>/api/json` 200) 확인합니다.
+
+  ```sh
+  curl -g -u gscode-platform:<API 토큰> "<Jenkins 주소>/computer/api/json?tree=busyExecutors"
+  curl -g -u gscode-platform:<API 토큰> "<Jenkins 주소>/queue/api/json?tree=items[id]"
+  sudo docker restart gscode-jenkins-jenkins-1
+  ```
 
 ## 플러그인 버전 올리기
 

@@ -419,6 +419,74 @@ class McpApiTest(
         assertFalse(error.path("retryable").asBoolean())
     }
 
+    @Test
+    fun `썸네일 자동 촬영 도구는 담당자만 부르고, 확인용 배포 없음과 연속 요청은 다시 부르지 않게 안내한다`() {
+        val capture =
+            call("tools/list")
+                .path("result")
+                .path("tools")
+                .values()
+                .single { it.path("name").asString() == "capture_thumbnail" }
+        assertEquals(
+            listOf("projectId"),
+            capture
+                .path("inputSchema")
+                .path("required")
+                .values()
+                .map { it.asString() },
+        )
+        assertEquals(
+            "integer",
+            capture
+                .path("inputSchema")
+                .path("properties")
+                .path("projectId")
+                .path("type")
+                .asString(),
+        )
+        assertTrue(capture.path("annotations").path("destructiveHint").asBoolean())
+        assertFalse(capture.path("annotations").path("readOnlyHint").asBoolean())
+
+        val projectId =
+            queryForId(
+                """
+                INSERT INTO app (name, type, category, owner_id, template_id, domain)
+                VALUES ('유류 재고', 'STATIC_WEBSITE', 'DASHBOARD', $ownerId, $templateId, 'oil-stock') RETURNING app_id
+                """.trimIndent(),
+            )
+        val notDeployed = tool("capture_thumbnail", """{"projectId": $projectId}""").path("structuredContent").path("error")
+        assertEquals("ERR-PROJ-12", notDeployed.path("code").asString())
+        assertTrue(notDeployed.path("hint").asString().contains("request_dev_deploy"))
+        assertFalse(notDeployed.path("retryable").asBoolean())
+
+        jdbcTemplate.update("UPDATE app SET develop_image_name = 'apps/oil-stock:dev-1' WHERE app_id = ?", projectId)
+        val forbidden = tool("capture_thumbnail", """{"projectId": $projectId}""", asMember = otherId)
+        assertEquals(
+            "ERR-COMMON-03",
+            forbidden
+                .path("structuredContent")
+                .path("error")
+                .path("code")
+                .asString(),
+        )
+
+        val accepted = tool("capture_thumbnail", """{"projectId": $projectId}""")
+        assertFalse(accepted.path("isError").asBoolean(), accepted.toString())
+        assertTrue(
+            accepted
+                .path("structuredContent")
+                .path("data")
+                .path("requestId")
+                .asString()
+                .isNotBlank(),
+        )
+
+        val tooSoon = tool("capture_thumbnail", """{"projectId": $projectId}""").path("structuredContent").path("error")
+        assertEquals("ERR-PROJ-13", tooSoon.path("code").asString())
+        assertTrue(tooSoon.path("hint").asString().contains("thumbnailUrl"))
+        assertFalse(tooSoon.path("retryable").asBoolean())
+    }
+
     private fun tool(
         name: String,
         arguments: String,
@@ -500,6 +568,7 @@ class McpApiTest(
                 "list_favorite_projects",
                 "add_favorite_project",
                 "remove_favorite_project",
+                "capture_thumbnail",
             )
     }
 }

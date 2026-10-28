@@ -22,6 +22,8 @@ const on = (...keys) => keys.flatMap((key) => ['--set', 'secrets.' + key + '=tru
 const authKeys = {
   healthCheckToken: ['AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN', 'service-tokens/health-check'],
   prometheusToken: ['AUTH_APP_ACCESS_PROMETHEUS_TOKEN', 'service-tokens/prometheus'],
+  // 썸네일 자동 촬영 토큰(ADR 0029) 검증 키. 배포 플랫폼과 같은 SSM 값입니다.
+  thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
 }
 
 const opsKeys = {
@@ -42,9 +44,11 @@ const deploymentKeys = {
   outlookWebhookUrl: ['OUTLOOK_WEBHOOK_URL', 'ops/outlook-webhook-url'],
   // Argo CD 반영 결과 웹훅(HOOK-04) 토큰. Argo CD의 argocd-notifications-secret과 같은 SSM 값입니다.
   argocdWebhookToken: ['ARGOCD_WEBHOOK_TOKEN', 'deployment/argocd-webhook-token'],
+  // 썸네일 자동 촬영 토큰(ADR 0029) 서명 키. 인증 서버와 같은 SSM 값입니다.
+  thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
 }
-// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다.
-const deploymentOffByDefault = ['argocdWebhookToken']
+// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다(지금은 없음).
+const deploymentOffByDefault = []
 // deployment-env에 늘 있는 값입니다.
 const deploymentBase = [
   ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
@@ -124,7 +128,7 @@ test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
 })
 
-test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10개, 배포 플랫폼 알림 웹훅 2개를 읽는다', () => {
+test('운영 기본값은 인증 서버 비밀값 3개, 운영 관리 비밀값 10개, 배포 플랫폼 알림 웹훅 2개와 촬영 키를 읽는다', () => {
   const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
     ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
@@ -141,28 +145,22 @@ test('운영 기본값은 인증 서버 토큰 2개, 운영 관리 비밀값 10�
       .map(([, [env, path]]) => [env, '/gscode/prod/' + path])])
 })
 
-test('Argo CD 웹훅 토큰은 기본으로 끄고, 켜면 deployment-env에 ARGOCD_WEBHOOK_TOKEN을 더한다', () => {
-  assert.ok(!render().includes('ARGOCD_WEBHOOK_TOKEN'))
+test('Argo CD 웹훅 토큰은 운영 기본값으로 켜져 있고, 하나만 켜도 deployment-env에 ARGOCD_WEBHOOK_TOKEN을 더한다', () => {
+  assert.ok(render().includes('ARGOCD_WEBHOOK_TOKEN'))
   const yaml = renderFromOff(...on('deployment.argocdWebhookToken'))
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
     [...deploymentBase, ['ARGOCD_WEBHOOK_TOKEN', '/gscode/prod/deployment/argocd-webhook-token']])
 })
 
-test('썸네일 촬영 비밀키는 기본으로 꺼져 있고, 켜면 인증 서버와 배포 플랫폼이 웹훅과 함께 같은 SSM 경로를 읽는다', () => {
-  const webhooks = Object.entries(deploymentKeys).filter(([key]) => !deploymentOffByDefault.includes(key))
-    .map(([, [env, path]]) => [env, '/gscode/prod/' + path])
-  const off = render()
-  assert.deepEqual(secretData(resource(off, 'ExternalSecret', 'deployment-env')), [...deploymentBase, ...webhooks])
-  assert.ok(!off.includes('thumbnail-capture-key'))
-
-  const yaml = render(...on('auth.thumbnailCaptureKey', 'deployment.thumbnailCaptureKey'))
+test('썸네일 촬영 비밀키는 인증 서버와 배포 플랫폼이 같은 SSM 경로를 읽고, 하나만 켤 수도 있다', () => {
   const capture = ['THUMBNAIL_CAPTURE_KEY', '/gscode/prod/service-tokens/thumbnail-capture-key']
+  const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).at(-1), capture)
-  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), [...deploymentBase, ...webhooks, capture])
-  assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'deployment-backend')), ['deployment-env'])
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')).at(-1), capture)
 
   const captureOnly = renderFromOff(...on('deployment.thumbnailCaptureKey'))
   assert.deepEqual(secretData(resource(captureOnly, 'ExternalSecret', 'deployment-env')), [...deploymentBase, capture])
+  assert.ok(!resource(captureOnly, 'ExternalSecret', 'auth-env').includes('thumbnail-capture-key'))
 })
 
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {

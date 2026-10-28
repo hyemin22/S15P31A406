@@ -413,7 +413,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
 | `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
 | `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
-| `service-tokens/thumbnail-capture-key` | `THUMBNAIL_CAPTURE_KEY` | 배포 플랫폼(촬영 토큰 서명), 인증 서버(앱 주소에서 검증) | `secrets.deployment.thumbnailCaptureKey`, `secrets.auth.thumbnailCaptureKey` | 썸네일 자동 촬영 토큰의 HS256 비밀키(32바이트 이상, [ADR 0029](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md)). **아직 등록하지 않음**(차트 기본 꺼짐) |
+| `service-tokens/thumbnail-capture-key` | `THUMBNAIL_CAPTURE_KEY` | 배포 플랫폼(촬영 토큰 서명), 인증 서버(앱 주소에서 검증) | `secrets.deployment.thumbnailCaptureKey`, `secrets.auth.thumbnailCaptureKey` | 썸네일 자동 촬영 토큰의 HS256 비밀키(32바이트 이상, [ADR 0029](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md)). 2026-10-28 등록, 차트 켬 |
 | `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
 | `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |
 | `ops/prometheus-password` | `PROMETHEUS_PASSWORD` | 운영 관리 | `secrets.ops.prometheusPassword` | Ansible vault의 `vault_monitoring_query_password` |
@@ -422,7 +422,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `ops/loki-password` | `LOKI_PASSWORD` | 운영 관리 | `secrets.ops.lokiPassword` | `vault_monitoring_query_password`(Prometheus와 같은 값) |
 | `ops/teams-webhook-url` | `TEAMS_WEBHOOK_URL` | 운영 관리(Teams 알림), 배포 플랫폼(공개 심사 결과 Teams 알림) | `secrets.ops.teamsWebhookUrl`, `secrets.deployment.teamsWebhookUrl` | Teams 채널 워크플로 「웹훅 요청을 받으면 채널에 게시」의 URL |
 | `ops/outlook-webhook-url` | `OUTLOOK_WEBHOOK_URL` | 운영 관리(Outlook 메일 알림), 배포 플랫폼(공개 심사 결과 메일) | `secrets.ops.outlookWebhookUrl`, `secrets.deployment.outlookWebhookUrl` | Power Automate 메일 흐름의 웹훅 URL |
-| `deployment/argocd-webhook-token` | `ARGOCD_WEBHOOK_TOKEN` | 배포 플랫폼(Argo CD 웹훅 HOOK-04 검증), Argo CD(`argocd-notifications-secret`의 `gscode-webhook-token`, `infra/k8s/eks/argocd-notifications-secret.yaml`) | `secrets.deployment.argocdWebhookToken`(기본 꺼짐) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-290) |
+| `deployment/argocd-webhook-token` | `ARGOCD_WEBHOOK_TOKEN` | 배포 플랫폼(Argo CD 웹훅 HOOK-04 검증), Argo CD(`argocd-notifications-secret`의 `gscode-webhook-token`, `infra/k8s/eks/argocd-notifications-secret.yaml`) | `secrets.deployment.argocdWebhookToken`(2026-10-28 등록, 켬) | `openssl rand -hex 32`로 만든 임의 값(S15P31A406-290) |
 
 - 서비스 토큰은 인증 서버가 발급하는 계측 JWT입니다(ADR 0021). 같은 경로 하나를 인증 서버와 운영 관리가 함께 읽으므로 검증하는 쪽과 부르는 쪽 값이 어긋나지 않습니다.
 - Prometheus·Loki 값은 [Ansible README 「Prometheus·Loki」](../../../infra/ansible/README.md#prometheusloki)에서 세운 서버의 값입니다. 서버 주소(`<tls_domain>`)는 문서·저장소에 적지 않습니다.

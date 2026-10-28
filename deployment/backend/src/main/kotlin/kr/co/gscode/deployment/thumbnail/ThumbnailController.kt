@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.thumbnail
 
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
 import kr.co.gscode.deployment.global.response.ApiResponse
+import kr.co.gscode.deployment.mcp.McpApi
 import kr.co.gscode.deployment.mcp.McpExcluded
 import org.springframework.http.CacheControl
 import org.springframework.http.ContentDisposition
@@ -22,11 +23,10 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import java.time.Duration
 
-/** PROJ-12~15 앱 썸네일 조회·올리기·지우기·자동 촬영 요청(S15P31A406-261·291). 앱 스토어 카드와 앱 상세가 씁니다. */
-@McpExcluded(
-    "이미지 파일을 주고받거나 찍은 이미지를 보고 고르는 포털 화면 전용 API입니다. 확인용 배포 뒤 자동 촬영은 따로 부르지 않아도 됩니다. " +
-        "AI 도구는 PROJ-01·02 응답의 thumbnailUrl로 썸네일이 있는지만 봅니다.",
-)
+/**
+ * PROJ-12~15 앱 썸네일 조회·올리기·지우기·자동 촬영 요청(S15P31A406-261·291). 앱 스토어 카드와 앱 상세가 씁니다.
+ * 파일 없이 부르는 PROJ-15만 MCP 도구로 엽니다(S15P31A406-298). 이미지 파일을 주고받는 PROJ-12~14는 포털 전용입니다.
+ */
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/thumbnail")
 class ThumbnailController(
@@ -38,6 +38,7 @@ class ThumbnailController(
      * PROJ-12 썸네일 이미지. 본문은 이미지 그대로입니다. `v`가 지금 썸네일의 버전이면 브라우저가 오래 캐시합니다.
      * 사용자가 올린 파일이므로 다른 형식으로 해석하지 않게 하고(nosniff), 주소를 문서로 열어도 아무것도 실행하지 않게 합니다(CSP).
      */
+    @McpExcluded(FILE_ONLY)
     @GetMapping
     fun get(
         @PathVariable projectId: Long,
@@ -67,6 +68,7 @@ class ThumbnailController(
     }
 
     /** PROJ-13 썸네일 올리기. multipart의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꿉니다. */
+    @McpExcluded(FILE_ONLY)
     @PutMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun upload(
         @PathVariable projectId: Long,
@@ -79,7 +81,16 @@ class ThumbnailController(
     /**
      * PROJ-15 썸네일 자동 촬영 요청(S15P31A406-291). 지금 확인용 주소의 첫 화면을 찍는 Jenkins Job을 실행하고 202로 바로 응답합니다.
      * 1~2분 뒤 HOOK-03으로 결과가 오면 직접 올린 썸네일이 있어도 바꿉니다. 화면은 PROJ-02를 몇 번 다시 읽어 바뀐 `thumbnailUrl`을 봅니다.
+     * 현업자 AI 도구가 화면을 고쳐 확인용 배포를 다시 한 뒤 썸네일을 새로 찍게 MCP 도구로도 엽니다.
      */
+    @McpApi(
+        name = "capture_thumbnail",
+        apiId = "PROJ-15",
+        destructive = true,
+        description =
+            "사용자 동의 후 내 앱의 확인용 주소 첫 화면을 다시 찍어 앱 썸네일로 씁니다. 직접 올린 썸네일도 바꿉니다. " +
+                "비동기라 요청 ID만 돌려주고 1~2분 뒤 get_project의 thumbnailUrl이 바뀝니다. 같은 앱은 1분 안에 다시 요청할 수 없습니다.",
+    )
     @PostMapping("/capture")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun capture(
@@ -88,9 +99,15 @@ class ThumbnailController(
         ApiResponse(thumbnailCaptureService.captureNow(currentMemberProvider.currentMemberId(), projectId))
 
     /** PROJ-14 썸네일 지우기. 지우면 화면은 기본 그림을 보여 줍니다. 썸네일이 없어도 204입니다. */
+    @McpExcluded(FILE_ONLY)
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(
         @PathVariable projectId: Long,
     ) = thumbnailService.delete(currentMemberProvider.currentMemberId(), projectId)
 }
+
+/** PROJ-12~14를 MCP 도구로 열지 않는 이유입니다. */
+private const val FILE_ONLY =
+    "이미지 파일을 주고받는 포털 화면 전용 API입니다(PROJ-12~14). AI 도구는 PROJ-01·02 응답의 thumbnailUrl로 썸네일이 있는지만 보고, " +
+        "화면을 다시 찍을 때는 PROJ-15(capture_thumbnail)를 부릅니다."

@@ -53,6 +53,8 @@ Claude를 사용하면 아래 메뉴와 저장소 안내에서 **Claude Code에�
 
 원본은 tools/start-launcher입니다. Gradle의 :deployment:launcherBundle이 Windows 도우미와 development-guardrail/plugins를 묶고 processResources로 서버 배포 파일에 포함합니다. 런타임 작업 폴더나 비밀 설정은 포함하지 않습니다.
 
+운영 Docker 빌드도 두 원본 경로를 복사하며, Dockerfile.dockerignore는 설치 CMD·PowerShell 모듈·플러그인·빌드된 선택 화면만 허용합니다. :deployment:verifyLauncherBundle은 생성된 ZIP의 두 도구 설치 파일·마켓·플러그인·선택 화면 스크립트와 폰트를 검사하고, 누락되면 서버 jar 빌드를 실패시킵니다. 시작 도우미나 플러그인이 바뀌어도 배포 백엔드의 CI 검사·이미지 빌드·운영 릴리스가 실행됩니다(S15P31A406-214).
+
 GUIDE-04는 지원 환경·플러그인 버전·다운로드 경로를, GUIDE-05는 ZIP과 X-Content-SHA256을 반환합니다. ZIP의 bundle.json에는 schemaVersion, version, portalUrl, mcpUrl, gitlabUrl, files(관리 파일 경로→SHA-256)가 있습니다. 서버의 MCP_PORTAL_URL, MCP_RESOURCE_URL, GITLAB_BASE_URL을 사용하며 요청 Host에서 서버 주소를 만들지 않습니다. 운영은 HTTPS, 로컬만 localhost/127.0.0.1 HTTP를 허용합니다.
 
 시작 준비는 UseShellExecute=false·CreateNoWindow=true인 별도 프로세스로 수행합니다. 중간 터미널을 열었다 바로 닫는 방식은 사용하지 않습니다. 요청별 sessions/<요청>.status.json에는 preparing·checking·connecting·requested·failed 상태를 남기며 요청 문구나 인증 정보는 넣지 않습니다. 오류는 한국어 안내 창으로 표시합니다. 같은 요청도 작업 프로세스가 종료된 뒤에는 다시 실행할 수 있습니다.

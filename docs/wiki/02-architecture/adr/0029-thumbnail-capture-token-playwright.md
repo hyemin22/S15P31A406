@@ -78,6 +78,7 @@ Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Be
 - 앱 상세의 「자동으로 찍기」를 담당 현업자·관리자가 누르면 Argo CD 반영을 기다리지 않고 같은 촬영 Job을 바로 실행합니다. 촬영 토큰·컨테이너·HOOK-03은 위와 같습니다.
 - 사용자가 고른 것이므로 결과는 직접 올린 썸네일도 바꿉니다. 이 요청의 요청 ID는 배포 ID 형식을 지키면서 16진수 32자리를 요청 시각(8자리)과 촬영 비밀키로 만든 HMAC-SHA256 서명(24자리, 프로젝트 ID·요청 시각·요청할 때의 썸네일 키를 묶음)으로 채웁니다. HOOK-03은 서명이 맞고 15분 안이며 썸네일이 요청할 때와 같을 때만 직접 올린 썸네일을 바꿉니다. Jenkins 촬영 Job·`ci/thumbnail.sh`는 바꾸지 않습니다.
 - DB에 요청을 남기는 방식(스키마 변경)과 요청 ID에 표시만 붙이는 방식(웹훅 토큰만으로 위조 가능)은 채택하지 않았습니다. 서명은 어느 pod가 결과를 받아도 같은 키로 확인합니다.
+- 현업자 AI 도구도 같은 요청을 MCP 도구 `capture_thumbnail`로 부릅니다(S15P31A406-298). 권한·쿨다운·결과 처리는 포털 버튼과 같고, 이미지 파일을 주고받는 PROJ-12~14는 MCP에서 뺍니다.
 
 ## 보안 분석
 
@@ -94,5 +95,6 @@ Jenkins gscode-thumbnail ─ Playwright 컨테이너: 확인용 주소 열기(Be
 
 - 새 도구: Playwright(`mcr.microsoft.com/playwright:v1.64.1-noble`, `playwright-core@1.64.1`)를 CI 촬영 컨테이너에서만 씁니다. 앱·플랫폼 런타임에는 넣지 않습니다. 이미지가 약 2GB라 Jenkins 호스트 디스크를 그만큼 씁니다. 버전을 올릴 때는 Dockerfile의 이미지 태그와 `playwright-core` 버전을 함께 바꿉니다(이미지 이름에 Dockerfile 해시가 붙어 바뀌면 다시 만듦).
 - 운영 반영(사람이 할 일): ① SSM `service-tokens/thumbnail-capture-key` 등록, ② 플랫폼 차트 `secrets.auth.thumbnailCaptureKey`·`secrets.deployment.thumbnailCaptureKey`를 true로 바꾸는 커밋과 릴리스, ③ Ansible `jenkins.yml`로 Jenkins 이미지 다시 만들기(새 Job `gscode-thumbnail`, `ci/thumbnail*`), ④ Jenkins 호스트에서 확인용 주소(ALB)로 나가는 HTTPS가 열려 있는지 확인. 비밀키가 없으면 자동 촬영만 꺼지고 직접 올리기는 그대로입니다.
+- 운영 반영 상태(2026-10-28): ① SSM 등록, ② 차트 켜기 완료. ③ Ansible 재적용과 ④ 확인은 사람이 진행합니다.
 - 첫 화면이 POST API를 부르거나 회원 ID를 요구하면 오류 상태로 찍힐 수 있습니다. 그때는 담당 현업자가 직접 올리면 자동 촬영이 더는 바꾸지 않습니다.
 - 확인용 배포가 몰리면 Jenkins 실행기(2개)를 촬영 Job도 함께 씁니다. 촬영은 보통 수십 초입니다.
