@@ -1,0 +1,29 @@
+# Prometheus Agent(서비스 계정 metrics-agent, 차트가 만듦)의 권한입니다. 차트의 ClusterRole(rbac.create)은 끄고 이것만 줍니다.
+# - nodes list·watch: 노드 목록(kubernetes_sd role: node)으로 kubelet 주소를 찾습니다.
+# - nodes/metrics get: 노드의 kubelet(10250)에서 /metrics, /metrics/cadvisor를 읽습니다.
+#   API 서버 프록시(nodes/proxy)는 kubelet의 다른 API(exec 등)까지 열어 주므로 쓰지 않습니다.
+# kube-state-metrics는 Service 주소(static_configs)로 읽어 Service·Endpoints 권한이 필요 없습니다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: metrics-agent
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [list, watch]
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: metrics-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: metrics-agent
+subjects:
+  - kind: ServiceAccount
+    name: metrics-agent
+    namespace: monitoring

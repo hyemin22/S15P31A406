@@ -10,6 +10,9 @@ import { formatDateTime } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import PageHeader from '@/components/common/PageHeader.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
+import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
@@ -159,9 +162,7 @@ onMounted(async () => {
         <SectionCard v-if="isPending" title="판정" body-class="gap-2">
           <label for="review-comment" class="font-bold">
             의견
-            <span class="text-caption font-normal text-muted-foreground">
-              보완 요청 시 필수
-            </span>
+            <span class="text-caption font-normal text-muted-foreground"> 보완 요청 시 필수 </span>
           </label>
           <Textarea
             id="review-comment"
@@ -212,4 +213,12 @@ onMounted(async () => {
       </RouterLink>
     </p>
   </template>
+
+  <LoadingRegion v-else label="요청을 불러오는 중">
+    <SkeletonPageHeader action />
+    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <SkeletonCard :lines="4" />
+      <SkeletonCard :lines="3" />
+    </div>
+  </LoadingRegion>
 </template>

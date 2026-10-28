@@ -92,7 +92,8 @@ GitLab 값:
 
 - `GITLAB_FORK_NAMESPACE`는 저장소 주소가 아니라 **그룹 경로**입니다. 그룹 페이지가 `https://lab.ssafy.com/my-test-group`이면 `my-test-group`, 하위 그룹이면 `my-test-group/e2e`처럼 씁니다. 줄을 지우면 토큰 계정의 개인 네임스페이스에 Fork합니다.
 - 토큰 계정은 그 그룹에 프로젝트를 만들 수 있어야 하고, 토큰에는 `api` 범위가 필요합니다.
-- Fork 저장소의 이름은 프로젝트 등록 때 넣은 도메인입니다(`<그룹>/<도메인>`). 같은 도메인으로 다시 테스트하면 Fork가 실패할 수 있으므로 테스트마다 도메인을 바꾸거나 이전 Fork를 지웁니다.
+- Fork 저장소의 경로와 이름은 `<도메인>-<생성일시>`라 같은 도메인으로 다시 테스트해도 겹치지 않습니다.
+- GitLab은 그룹 안에서 저장소 이름도 유일해야 합니다. 로컬이 운영과 같은 그룹에 Fork하면, 이전 방식(이름이 도메인)으로 만든 저장소가 운영 등록을 ERR-REPO-04로 막을 수 있었습니다(S15P31A406-310). 로컬에는 운영과 다른 그룹(예: `gscode/e2e` 하위 그룹)을 `GITLAB_FORK_NAMESPACE`로 쓰는 것을 권장합니다.
 - `deployment/backend/.env`가 있으면 배포 백엔드가 그 파일도 읽습니다. 같은 키를 두 곳에 적지 않습니다.
 
 Teams·Outlook 알림 값(선택):
@@ -113,6 +114,8 @@ VITE_OPS_URL=https://localhost:5174
 
 # ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
 OPS_API_TARGET=http://localhost:8081
+# 앱 관리·데이터 소스 화면의 배포 플랫폼 API(S15P31A406-306)만 배포 백엔드로. 비우면 http://localhost:8080
+OPS_DEPLOYMENT_API_TARGET=http://localhost:8080
 # 로그인 확인(S15P31A406-253). 로그인하지 않았으면 배포 포털 로그인으로 보냅니다
 VITE_AUTH_BASE_URL=https://localhost:8082
 VITE_PORTAL_URL=https://localhost:5173
@@ -491,7 +494,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | 헤더와 `/account`에 `승인자` 표시 |
 | 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING`. 앱 스토어(`/apps`)에 카드가 보임 |
 | 11-1 | 같은 버전 재요청 | 승인 직후 확인용 배포 없이 앱 상세·공개 요청 화면을 열거나 `request_release_deploy`를 다시 부름 | 앱 상세에 「공개 요청」이 없고, 공개 요청 화면은 「이미 공개된 버전입니다」. API는 409 ERR-DEP-10 |
-| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 새로고침 → `/admin/apps`, `/admin/data-sources`, 운영 프론트 `https://localhost:5174/users` | 전체 앱 목록(누르면 앱 상세, 위치 표시 「앱 관리」), 데이터 소스 관리 화면, 운영 관리의 사용자 목록·역할 변경(포털 `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동) |
+| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 다시 로그인 → 운영 프론트 `https://localhost:5174/apps`, `/data-sources`, `/users` | 로그인 후 운영 관리의 앱 관리로 이동, 전체 앱 목록(누르면 포털 앱 상세, 위치 표시 「앱 스토어」), 데이터 소스 등록·수정·삭제, 사용자 목록·역할 변경. 포털의 예전 주소 `/admin/apps`, `/admin/data-sources`, `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동 |
 | 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |
@@ -524,6 +527,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 앱 주소가 모두 404·403(로그인 전에도) | 인증 서버를 `AUTH_APP_ACCESS_ENABLED=true` 없이 띄움 | `.env` 확인 후 인증 서버를 다시 띄움 |
 | 로그인 후 중앙 인증 화면에서 404 | 앱이 배포되지 않았거나 멈춤 | 정상. 로그인한 사람에게만 404를 보여 줌 |
 | 운영 프론트가 계속 포털 로그인으로 감 | `ops/frontend/.env.https.local`의 주소가 틀림, 인증 서버의 `AUTH_ALLOWED_ORIGINS`에 5174 없음 | 2절의 값 확인, 인증 서버 다시 띄움 |
+| 운영 관리 앱 관리·데이터 소스가 404 또는 「서버에 연결하지 못했습니다」 | 개발 서버가 배포 플랫폼 API를 운영 백엔드로 넘김(`OPS_DEPLOYMENT_API_TARGET`이 8081), 배포 백엔드가 꺼짐 | `ops/frontend/.env.https.local`의 `OPS_DEPLOYMENT_API_TARGET=http://localhost:8080` 확인, 운영 프론트 다시 실행 |
 | `*.gscode.localhost`를 찾지 못함 | 오래된 브라우저·도구가 `*.localhost`를 풀지 못함 | `curl -H 'Host: <도메인>.dev.gscode.localhost' http://localhost/`처럼 Host 헤더로 확인 |
 | 커밋했는데 앱 주소가 404 | Argo CD가 아직 저장소를 다시 읽지 않음, 루트 Application이 다른 브랜치를 봄 | 1분 기다리거나 Argo CD 화면에서 Refresh. `.env`의 `DEPLOY_REPO_BRANCH`와 `kubectl --context docker-desktop -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.targetRevision}'` 비교 |
 | 루트 Application이 `Unknown`, `repository not found` | Deploy Token이 없거나 만료됨 | 새 Deploy Token을 `.env`에 넣고 `bootstrap.sh` 다시 실행 |

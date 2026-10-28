@@ -6,6 +6,8 @@ import {
   ActivityIcon,
   ArchiveIcon,
   BellIcon,
+  DatabaseIcon,
+  LayoutGridIcon,
   LogOut,
   ScrollTextIcon,
   UserRound,
@@ -37,6 +39,13 @@ const NAV_ITEMS: NavItem[] = [
     to: '/services/inactive',
     icon: ArchiveIcon,
     routeNames: ['inactive-services'],
+  },
+  { label: '앱 관리', to: '/apps', icon: LayoutGridIcon, routeNames: ['app-management'] },
+  {
+    label: '데이터 소스',
+    to: '/data-sources',
+    icon: DatabaseIcon,
+    routeNames: ['data-sources'],
   },
   { label: '사용자 · 역할', to: '/users', icon: UsersRoundIcon, routeNames: ['user-management'] },
   {
@@ -179,7 +188,7 @@ watch(
         :title="item.label"
         :class="
           cn(
-            'relative flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted sm:w-auto sm:justify-start sm:px-3',
+            'relative flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted md:w-auto md:justify-start md:px-3',
             isActive(item) &&
               'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
           )
@@ -195,8 +204,9 @@ watch(
           "
           aria-hidden="true"
         />
-        <!-- 좁은 화면(sm 미만)은 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다. -->
-        <span class="sr-only sm:not-sr-only">{{ item.label }}</span>
+        <!-- 가로 메뉴(md 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
+             앱 관리 · 데이터 소스가 더해져(S15P31A406-306) 글자를 다 보이려면 약 800px이 필요하므로 배포 포털처럼 md를 기준으로 합니다. -->
+        <span class="sr-only md:not-sr-only">{{ item.label }}</span>
       </RouterLink>
     </nav>
 

@@ -2,6 +2,7 @@
 # 운영 EKS에 사용자 앱 배포 경로를 설치합니다(ADR 0014, 0015). 공유 인프라를 바꾸므로 사람이 확인한 뒤 실행합니다.
 # - AWS Load Balancer Controller, Cluster Autoscaler, External Secrets, Envoy Gateway, Argo CD를 Helm으로 설치합니다.
 # - 로그 수집기(Fluent Bit)는 Argo CD가 공식 차트와 플랫폼 저장소의 infra/k8s/eks/log-collector로 반영하게 합니다(ADR 0030).
+# - 지표 수집기(Prometheus Agent, kube-state-metrics)는 Argo CD가 공식 차트와 infra/k8s/eks/metrics-collector로 반영하게 합니다(ADR 0032).
 # - 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이, ALB Ingress)는 Argo CD가 플랫폼 저장소의 master에서 반영하게 합니다.
 # - Argo CD가 배포 정의 저장소의 master 브랜치를 보게 하는 루트 Application을 만듭니다.
 # 여러 번 실행해도 결과가 같습니다. 순서와 앞뒤 작업(Terraform, DNS)은 infra/k8s/README.md에 있습니다.
@@ -34,6 +35,8 @@ ENVOY_GATEWAY_CHART_VERSION=1.9.2
 ARGOCD_CHART_VERSION=10.10.5
 # 로그 수집기(Fluent Bit 5.1.3). 차트 값의 image.tag와 log-collector/tests의 버전도 함께 바꿉니다.
 FLUENT_BIT_CHART_VERSION=0.58.3
+# 지표 수집기(prometheus 차트: Prometheus v3.15.1 Agent 모드, kube-state-metrics 8.7.1). metrics-collector/tests의 버전도 함께 바꿉니다.
+METRICS_CHART_VERSION=29.39.0
 DEPLOY_REPO_URL=${DEPLOY_REPO_URL:-https://lab.ssafy.com/gscode/gscode-deploy-manifests.git}
 DEPLOY_REPO_BRANCH=master
 PLATFORM_REPO_URL=${PLATFORM_REPO_URL:-https://lab.ssafy.com/s15-final/S15P31A406.git}
@@ -76,6 +79,8 @@ cat <<EOF
                   (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
 로그 수집기        Argo CD가 Fluent Bit 차트 $FLUENT_BIT_CHART_VERSION과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/log-collector를 반영
                   (Loki 주소·전송 비밀번호는 Parameter Store $SSM_PREFIX/ops/loki-url, $SSM_PREFIX/monitoring/loki-push-password)
+지표 수집기        Argo CD가 prometheus 차트 $METRICS_CHART_VERSION(Agent 모드)과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/metrics-collector를 반영
+                  (Prometheus 주소·전송 비밀번호는 Parameter Store $SSM_PREFIX/ops/prometheus-url, $SSM_PREFIX/monitoring/metrics-push-password)
 EOF
 if [ "$APPLY" != true ]; then
   echo
@@ -300,6 +305,55 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: logging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+EOF
+
+# --- 지표 수집기(Prometheus Agent, kube-state-metrics) ---------------------------------
+# Prometheus를 Agent 모드로 pod 하나 띄워 kubelet(cAdvisor)과 kube-state-metrics를 수집하고 SSAFY EC2의 Prometheus로 remote_write합니다(ADR 0032).
+# 차트는 prometheus-community 공식 Helm 저장소에서 버전을 고정해 받고, 차트 값(values.yaml)과 Namespace·RBAC·ExternalSecret(kustomize)은
+# 플랫폼 저장소의 infra/k8s/eks/metrics-collector에서 읽습니다. Prometheus 설정 파일은 ExternalSecret이 Parameter Store의
+# ops/prometheus-url(주소)과 monitoring/metrics-push-password(전송 계정 비밀번호)로 채워 Secret으로 만듭니다.
+log "지표 수집기 반영 (prometheus 차트 $METRICS_CHART_VERSION)"
+cat <<EOF | $K apply -f - >/dev/null
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gscode-metrics-collector
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus
+      targetRevision: $METRICS_CHART_VERSION
+      helm:
+        releaseName: metrics-collector
+        valueFiles:
+          - \$values/infra/k8s/eks/metrics-collector/values.yaml
+    - repoURL: $PLATFORM_REPO_URL
+      targetRevision: $PLATFORM_REPO_BRANCH
+      path: infra/k8s/eks/metrics-collector
+      ref: values
+      kustomize:
+        patches:
+          - target:
+              kind: ExternalSecret
+              name: metrics-agent-config
+            patch: |-
+              - op: replace
+                path: /spec/data/0/remoteRef/key
+                value: $SSM_PREFIX/ops/prometheus-url
+              - op: replace
+                path: /spec/data/1/remoteRef/key
+                value: $SSM_PREFIX/monitoring/metrics-push-password
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
   syncPolicy:
     automated:
       prune: true

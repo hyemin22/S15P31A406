@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins·Prometheus·Loki는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
+| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki, Grafana | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Grafana는 플랫폼 개발자 전용 조회 화면입니다(팀원 IP만, 자체 로그인). Jenkins·Prometheus·Loki·Grafana는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -172,6 +172,7 @@ flowchart LR
     AUTH -->|접속 기록 DAU/MAU| RDS
     APPS -->|CPU/RAM 사용량| PROM
     EKS -.->|컨테이너 로그<br/>Fluent Bit DaemonSet| LOKI
+    EKS -.->|노드·pod 지표<br/>Prometheus Agent remote_write| PROM
 
     BIZ -->|"CREATE EXTERNAL TABLE<br/>(S3 Location 지정)"| ATH
 ```
@@ -213,12 +214,16 @@ flowchart LR
 | --- | --- | --- |
 | 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
+| EKS 노드·pod 상태(CPU·메모리, 재시작, replica) | Prometheus(`cluster="gscode-eks"`) | 플랫폼 개발자의 Grafana 「EKS 인프라」 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
 
 - **로그 수집**([ADR 0030](adr/0030-fluent-bit-log-collector.md)): 앱은 표준 출력에만 로그를 쓰고 Loki를 직접 부르지 않습니다. EKS 노드마다 도는 Fluent Bit(DaemonSet, `logging` 네임스페이스)가 노드의 컨테이너 로그를 읽어 라벨을 붙이고, NAT를 거쳐 SSAFY EC2의 Loki(`:3100`, HTTPS·전송 계정)로 보냅니다. 플랫폼 앱(`gscode`)과 사용자 앱(`app-*`)은 모두, 시스템 네임스페이스는 오류·경고만 보냅니다. Loki는 14일 보관하고 7일 넘은 로그는 거절합니다.
 - **라벨**: 사용자 앱은 `app_id`·`source`(`BE`, 백엔드가 남긴 FE 오류는 `FE`)·`level`, 그 밖은 `namespace`·`app`·`level`입니다(모두 `job="eks"`). pod·컨테이너·노드·이미지 digest는 구조화 메타데이터입니다.
 - **환경 구분**: 공개 승인은 개발 pod를 그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없습니다. 운영 관리 오류 조회(OPS-04)는 그 환경에 배포된 이미지의 digest(`image_digest`)로 로그를 고릅니다. 새로 배포하면 이전 이미지의 로그는 그 환경 조회에서 빠집니다.
 - **브라우저 오류**: 노드 로그에 남지 않아 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(가드레일 G-12)는 후속입니다.
+- **클러스터 지표 수집**([ADR 0032](adr/0032-eks-metrics-prometheus-agent-remote-write.md)): `monitoring` 네임스페이스의 Prometheus Agent(pod 하나)가 노드 kubelet(cAdvisor)과 kube-state-metrics를 30초마다 읽어, 대시보드에 쓰는 지표만 남기고 NAT를 거쳐 SSAFY EC2의 Prometheus(`:9090 POST /api/v1/write`, HTTPS·지표 전송 계정)로 remote_write합니다. 모든 시계열에 `cluster="gscode-eks"`가 붙고, 사용자 앱 네임스페이스에는 `app_id` 라벨이 붙습니다. node-exporter와 CloudWatch Container Insights는 쓰지 않습니다. 전송량은 하루 0.1~0.2GB로 추정합니다([예산](../04-team/budget.md)).
+- **앱 지표 수집**([ADR 0021](adr/0021-app-monitoring-service-tokens.md)): 사용자 앱의 `/actuator/prometheus`는 EC2 Prometheus가 운영 관리 수집 대상 목록으로 앱 주소에서 직접 수집합니다(`job="gscode-apps"`, 라벨 `app_id`·`app`·`env`). 플랫폼 백엔드의 지표는 아직 수집하지 않습니다.
+- **보는 곳**: 현업자·관리자는 운영 관리 화면(OPS-03·04)으로, 플랫폼 개발자는 SSAFY EC2의 Grafana 대시보드 「EKS 인프라」·「앱 지표」·「로그」(플랫폼 앱 `namespace="gscode"`와 사용자 앱 `app_id`)로 봅니다.
 
 ### 비즈니스 데이터 (GS칼텍스 계정)
 
@@ -319,6 +324,7 @@ flowchart LR
 
 - 하나의 ALB가 모든 요청을 Envoy Gateway로 보내고, Envoy Gateway가 호스트 기반으로 라우팅합니다. 앱 요청은 인증 서버의 확인을 거칩니다.
 - 예외로 포털 주소(`gscode.co.kr`)의 `/api/v1/notifications`(헤더의 내 알림, NOTI-01~03)는 운영 관리 백엔드로 보냅니다. 같은 출처라 CORS 없이 포털의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 배포 플랫폼으로 갑니다(S15P31A406-266, `infra/helm/platform-apps/templates/httproutes.yaml`).
+- 반대로 운영 관리 주소(`admin.gscode.co.kr`)의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`(운영 관리의 앱 관리·데이터 소스 화면, PROJ-11·DS-01~04)는 배포 플랫폼 백엔드로 보냅니다. 같은 출처라 CORS 없이 운영 관리의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 운영 관리 백엔드로 갑니다(S15P31A406-306).
 - 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
@@ -335,7 +341,7 @@ flowchart LR
 - [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
 - [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
 - [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus 전송 경로와 보안 그룹. ~~앱 → Loki~~ → EKS 로그 수집기(Fluent Bit)가 NAT 공인 IP로 보냄, Loki 방화벽은 NAT IP·팀 IP만 허용 ([ADR 0030](adr/0030-fluent-bit-log-collector.md), S15P31A406-205·227)
-- [ ] Grafana 등 모니터링 시각화 도구의 위치
+- [x] ~~Grafana 등 모니터링 시각화 도구의 위치~~ → SSAFY EC2의 모니터링 Compose에 Grafana를 두고 플랫폼 개발자만 씁니다(팀원 IP 허용, 자체 로그인). 현업자·관리자 화면은 운영 관리가 맡습니다 (10.28, S15P31A406-308)
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)

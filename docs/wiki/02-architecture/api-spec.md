@@ -212,19 +212,20 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 #### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
 
-- **PROJ-11**은 배포 포털 「앱 관리」(ADM-05)의 목록입니다. PROJ-01은 승인 대기 단계, 담당 현업자 이름 검색, 최근 변경순 정렬이 없고 MCP로 현업자에게도 열려 있어 바꾸지 않고, 관리자 경로에 따로 둡니다.
+- **PROJ-11**은 「앱 관리」(ADM-05, S15P31A406-306부터 운영 관리 화면)의 목록입니다. PROJ-01은 승인 대기 단계, 담당 현업자 이름 검색, 최근 변경순 정렬이 없고 MCP로 현업자에게도 열려 있어 바꾸지 않고, 관리자 경로에 따로 둡니다.
 - 담당 현업자와 상관없이 폐기되지 않은 앱을 모두 봅니다. 폐기(`DISPOSED`)된 앱은 상세·수정·삭제를 할 수 없어(ERR-PROJ-01) 보여 주지 않습니다.
 - `keyword`는 이름·도메인·담당 현업자 이름에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. `stage`는 PROJ-08과 같은 진행 단계(`DEVELOPING`, `PENDING_REVIEW`, `OPERATING`, `STOPPED`) 하나, `category`는 하나입니다. 승인 대기 요청은 앱마다 하나뿐이고 가장 최근 요청이므로, 승인 대기 요청이 있는지로 단계를 거릅니다.
 - `sort`는 `UPDATED`(기본, 최근 변경순)와 `NAME`(이름순)입니다. `page`는 1부터, `size`는 1~100(기본 20)이며 응답은 `{ "data", "page", "totalCount" }`입니다.
 - 항목은 `{ "projectId", "name", "domain", "category", "status", "stage", "devDeployed", "owner": { "memberId", "name" }, "repoUrl", "repoWebUrl", "createdAt", "updatedAt" }`입니다. `stage`·`devDeployed`는 PROJ-08과 같고, `repoUrl`·`repoWebUrl`은 PROJ-02와 같은 GitLab 저장소 경로와 웹 주소(저장소가 없으면 `null`, S15P31A406-256)이며, `updatedAt`은 앱 정보·상태·이미지가 마지막으로 바뀐 일시입니다.
 - 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인). 관리 동작은 새로 두지 않고 앱 상세에서 PROJ-05·09·10을 그대로 씁니다.
+- **호출 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROJ-01 | 프로젝트 목록 조회 | GET | `/api/v1/projects?keyword={}&category={}&status={}&sort={}&page={}&size={}` | 로그인 | 필수 | `list_projects` | 프로젝트 카드 목록(이름, 분류, 설명, 담당 현업자, 상태, 서비스 주소, 마지막 공개 일시)을 조회한다. |
 | PROJ-02 | 프로젝트 상세 조회 | GET | `/api/v1/projects/{projectId}` | 로그인 | 필수 | `get_project` | 설명·담당 현업자·템플릿·데이터 소스·이미지·서비스 주소(공개 `{domain}.gscode.co.kr`, 개발 `{domain}.dev.gscode.co.kr`), 저장소 경로·웹 주소·클론 주소(`repoUrl`, `repoWebUrl`, `repoCloneUrl`), 승인 대기 중인 공개 요청(`pendingPublishRequest`: `{ "publishRequestId", "requesterId", "requestedAt" }`, 없으면 `null`), 마지막 심사 결과(`latestReview`: `{ "publishRequestId", "status", "reviewerComment", "requestedAt", "closedAt" }`, 승인자가 판정한 `APPROVED`·`CHANGE_REQUIRED`(반려를 없애기 전 기록은 `REJECTED`도) 요청 중 가장 최근 것이고 취소한 요청은 빼며 없으면 `null`)를 조회한다. 화면은 `pendingPublishRequest`로 「승인 대기」 배지를 보이고, 요청자에게 심사 회수(DEP-05) 버튼을 준다(S15P31A406-256). 앱 상세의 진행 단계는 `latestReview`로 공개 심사 결과와 승인자 의견을 보여 준다(S15P31A406-260). 썸네일 주소(`thumbnailUrl`)와 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지(`thumbnailCaptureEnabled`)도 준다. 최근 확인용 배포(`latestDevDeployment`: `{ "deploymentId", "status" }`, 요청한 적이 없으면 `null`)로 확인용 배포 칸의 진행 표시를 그리고, 빌드 중·반영 중이면 다시 읽는다([확인용 배포 상태](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). 요청한 사람이 즐겨찾기했는지(`favorite`)도 담아 앱 상세·앱 보기의 별표가 쓴다(S15P31A406-294). |
 | PROJ-03 | 프로젝트 도메인 확인 | GET | `/api/v1/projects/domain-check?domain={}` | 로그인 | 필수 | `check_project_name` | 도메인(서비스 주소의 앞부분)을 쓸 수 있는지 확인한다. 쓸 수 없으면 `reason`에 형식 오류(`INVALID_FORMAT`: 영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작, 하이픈으로 끝나지 않음), 예약어(`RESERVED`: `auth`·`admin`·`www`·`api`·`mcp`, `-dev`로 끝남), 중복(`DUPLICATED`)을 구분해 200으로 응답한다. |
-| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 이름은 도메인) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
+| PROJ-04 | 프로젝트 등록 | POST | `/api/v1/projects` | 로그인 | 필수 | `create_project` | 이름·도메인·앱 타입·분류·설명·템플릿·데이터 소스로 프로젝트를 등록한다. 데이터 소스(`dataSourceIds`)는 선택이며, 배포 포털 화면은 보내지 않고 공개 요청(DEP-02)마다 고르게 한다. 이름이나 도메인이 폐기되지 않은 다른 프로젝트와 겹치면 409, 1인당 폐기되지 않은 프로젝트는 최대 5개. 성공하면 201과 `Location` 헤더, PROJ-02와 같은 본문으로 응답한다. 등록과 함께 템플릿 저장소를 플랫폼 토큰으로 Fork해(경로와 이름 모두 `<도메인>-<생성일시 yyyyMMddHHmmss>`, 설명은 앱 이름) 담당 현업자를 회사 메일로 Developer 초대하고 기본 브랜치를 Developer push·merge 허용으로 보호한다. 저장소를 만들지 못하면 만든 저장소를 지우고 등록을 되돌린다(ERR-COMMON-07, [ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). GitLab은 그룹 안에서 경로뿐 아니라 이름도 유일해야 하므로 이름에도 생성일시를 붙인다. 이름 확인(PROJ-03)은 플랫폼 DB만 보므로, 같은 그룹에 이름이나 경로가 같은 저장소가 있으면 `-2`, `-3`을 붙여 세 번까지 Fork하고 그래도 겹치면 ERR-REPO-04로 등록을 되돌린다(S15P31A406-310). |
 | PROJ-05 | 프로젝트 수정 | PATCH | `/api/v1/projects/{projectId}` | 소유자, 관리자 | 선택 | `update_project` | 이름·설명을 수정하고 PROJ-02와 같은 본문으로 응답한다. body: `name`(필수, 100자 이하), `description`(선택, 2000자 이하, 비우면 지움). 이름이 폐기되지 않은 다른 프로젝트와 겹치면 ERR-PROJ-02(409). 도메인은 서비스 주소라 바꿀 수 없고, 사용 데이터는 공개 요청(DEP-02)마다 고른다. |
 | PROJ-06 | 담당 현업자 변경 | PATCH | `/api/v1/projects/{projectId}/owner` | 관리자 | 선택 | | 담당 현업자를 바꾸고 GitLab 저장소 권한도 함께 이전한다. |
 | PROJ-07 | 유사 프로젝트 검색 | GET | `/api/v1/projects/similar?keyword={}&category={}&dataSourceId={}&limit={}` | 로그인 | 선택 | `search_similar_projects` | 이름·설명·도메인의 키워드와 분류로 검색하고, dataSourceId로 같은 데이터를 쓰는 앱만 찾는다. 폐기 앱 제외, 이름·ID순, limit 기본 10·최대 20. 응답은 { data: [PROJ-01 항목], truncated }. |
@@ -267,6 +268,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 테이블은 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
 - 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
+- **관리 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다. DS-01은 배포 포털 공개 요청 화면도 계속 부릅니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -282,7 +284,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | TMPL-01 | 템플릿 목록 조회 | GET | `/api/v1/templates` | 로그인 | 필수 | `list_templates` | 지원 중인(`ACTIVE`) 표준 템플릿을 등록 순으로 조회한다(페이징 없음). 항목은 `{ "templateId", "name", "description" }`이고 `name`은 `gscode.yaml`의 `type`(`frontend`, `fullstack`)과 같다. 저장소 주소는 TMPL-02에서 준다. |
 | TMPL-02 | 템플릿 상세 조회 | GET | `/api/v1/templates/{templateId}` | 로그인 | 필수 | `get_template` | 저장소 주소, 포함된 AGENTS.md·표준 아키텍처·샘플 코드 요약을 조회한다. |
 | TMPL-03 | 템플릿 추천 | POST | `/api/v1/templates/recommend` | 로그인 | 선택 | `recommend_template` | 기획 결과(데이터 소스, 화면 유형 등)를 받아 규칙에 따라 템플릿을 추천한다. |
-| REPO-01 | 저장소 만들기 | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_repository` | 저장소 없이 등록된 예전 프로젝트에 PROJ-04와 같은 방식으로 저장소를 만든다(템플릿 Fork, 회사 메일로 Developer 초대, 기본 브랜치 보호). 새 프로젝트는 등록할 때 저장소가 함께 만들어진다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
+| REPO-01 | 저장소 만들기 | POST | `/api/v1/projects/{projectId}/repository/fork` | 소유자 | 선택 | `create_repository` | 저장소 없이 등록된 예전 프로젝트에 PROJ-04와 같은 방식으로 저장소를 만든다(템플릿 Fork, 회사 메일로 Developer 초대, 기본 브랜치 보호). 저장소 이름·경로·설명과 겹칠 때의 처리(ERR-REPO-04)도 PROJ-04와 같다. 새 프로젝트는 등록할 때 저장소가 함께 만들어진다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). |
 | ~~REPO-02~~ | ~~기존 저장소 연결~~ | ~~POST~~ | ~~`/api/v1/projects/{projectId}/repository/link`~~ | | | | 없앴다([ADR 0018](adr/0018-platform-owned-gitlab-repository.md)). 저장소는 플랫폼이 만들고, 다른 프로젝트로 옮기려면 프로젝트 이관(PROJ-10)을 쓴다. |
 | REPO-03 | 저장소·클론 정보 조회 | GET | `/api/v1/projects/{projectId}/repository` | 로그인 | 선택 | `get_clone_info` | 저장소 주소, 기본 브랜치, 클론 명령을 조회한다. |
 | REPO-04 | 브랜치 목록 조회 | GET | `/api/v1/projects/{projectId}/repository/branches` | 소유자, 관리자 | 필수 | `list_branches` | 배포 요청 시 고를 브랜치와 각 브랜치의 최근 커밋을 GitLab에서 바로 읽어 온다. 기본 브랜치를 맨 앞에, 나머지는 최근 커밋 순으로 최대 100개를 준다. |
@@ -499,6 +501,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
+| INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |
+| INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 보관이 부른다. PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 지우고 데이터·이미지·저장소는 남긴다(204, 멱등) |
+| INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
 
 ### 배포 승인
 
@@ -648,7 +653,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |
-| ERR-REPO-04 | 409 | GitLab에 같은 경로의 저장소가 이미 있습니다. | Fork할 네임스페이스에 프로젝트 도메인과 같은 경로의 저장소가 있습니다. |
+| ERR-REPO-04 | 409 | GitLab에 같은 이름이나 경로의 저장소가 이미 있습니다. 잠시 후 다시 시도해 주세요. | 저장소 만들기(PROJ-04·REPO-01)에서 Fork할 그룹에 이름이나 경로가 같은 저장소가 있어, 접미사를 붙여 세 번 시도해도 겹쳤습니다. 플랫폼 DB 밖(같은 그룹을 쓰는 다른 환경 등)의 저장소이므로 이름 확인(PROJ-03)과 관계없습니다. 요청은 되돌렸으므로 잠시 뒤 다시 할 수 있고, MCP는 한 번만 다시 하고 또 실패하면 관리자에게 문의하라는 `hint`를 줍니다. 서버 로그에 GitLab 응답의 이름 겹침·경로 겹침을 나눠 남깁니다. |
 | ERR-DEP-01 | 404 | 요청한 배포 요청을 찾을 수 없습니다. | deploymentId(개발 배포) 또는 publishRequestId(공개 배포 요청)에 해당하는 요청이 없습니다. |
 | ERR-DEP-02 | 404 | 요청한 브랜치 또는 커밋을 찾을 수 없습니다. | GitLab 저장소에 해당 브랜치나 커밋이 없습니다. |
 | ERR-DEP-03 | 409 | 이미 진행 중인 배포 요청이 있습니다. | 같은 프로젝트·같은 유형의 배포가 끝난 뒤 다시 요청해야 합니다. 공개 심사는 앱마다 승인 대기 중인 요청이 하나뿐입니다. |

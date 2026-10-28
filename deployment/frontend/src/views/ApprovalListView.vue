@@ -20,6 +20,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 
@@ -84,7 +85,7 @@ onMounted(async () => {
     <TabsList variant="line">
       <TabsTrigger value="pending">
         대기
-        <span class="rounded-full bg-muted px-1.5 text-caption tabular-nums">
+        <span v-if="loaded" class="rounded-full bg-muted px-1.5 text-caption tabular-nums">
           {{ pending.length }}
         </span>
       </TabsTrigger>
@@ -93,7 +94,7 @@ onMounted(async () => {
 
     <TabsContent value="pending" class="mt-4">
       <SectionCard body-class="p-0">
-        <Table>
+        <Table :aria-busy="!loaded">
           <TableHeader>
             <TableRow>
               <TableHead>앱</TableHead>
@@ -139,7 +140,13 @@ onMounted(async () => {
                 </Button>
               </TableCell>
             </TableRow>
-            <TableEmpty v-if="loaded && pending.length === 0" :colspan="5">
+            <SkeletonTableRows
+              v-if="!loaded"
+              :columns="5"
+              :rows="3"
+              label="승인 목록을 불러오는 중"
+            />
+            <TableEmpty v-else-if="pending.length === 0" :colspan="5">
               승인 대기 중인 요청이 없습니다.
             </TableEmpty>
           </TableBody>
@@ -149,7 +156,7 @@ onMounted(async () => {
 
     <TabsContent value="decided" class="mt-4">
       <SectionCard body-class="p-0">
-        <Table>
+        <Table :aria-busy="!loaded">
           <TableHeader>
             <TableRow>
               <TableHead>앱</TableHead>
@@ -187,7 +194,13 @@ onMounted(async () => {
                 </Button>
               </TableCell>
             </TableRow>
-            <TableEmpty v-if="loaded && decided.length === 0" :colspan="6">
+            <SkeletonTableRows
+              v-if="!loaded"
+              :columns="6"
+              :rows="3"
+              label="승인 목록을 불러오는 중"
+            />
+            <TableEmpty v-else-if="decided.length === 0" :colspan="6">
               처리한 요청이 없습니다.
             </TableEmpty>
           </TableBody>

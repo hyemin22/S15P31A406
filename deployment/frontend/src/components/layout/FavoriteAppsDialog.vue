@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import SkeletonNavRows from '@/components/common/skeleton/SkeletonNavRows.vue'
 
 // 사이드바 「즐겨찾기 전체 보기」 창. 즐겨찾기한 운영 중인 앱을 조회수 순으로 보여 주고 이름 · 도메인으로 찾습니다(FAV-01).
 const open = defineModel<boolean>('open', { required: true })
@@ -99,13 +100,11 @@ function close() {
         />
       </form>
       <p v-if="loadError" role="alert" class="text-caption text-danger">{{ loadError }}</p>
-      <p
+      <SkeletonNavRows
         v-else-if="loading && !apps.length"
-        role="status"
-        class="text-caption text-muted-foreground"
-      >
-        불러오는 중…
-      </p>
+        :rows="5"
+        label="즐겨찾기를 불러오는 중"
+      />
       <p
         v-else-if="!apps.length"
         class="rounded-lg border px-4 py-6 text-center text-caption text-muted-foreground"

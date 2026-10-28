@@ -70,23 +70,27 @@ class RestGitLabClientTest {
     }
 
     @Test
-    fun `이름·경로·네임스페이스를 담아 Fork한다`() {
+    fun `이름·경로·네임스페이스·설명을 담아 Fork한다`() {
         server
             .expect(requestTo("$API/projects/42/fork"))
             .andExpect(method(HttpMethod.POST))
-            .andExpect(content().json("""{"name": "oil-stock", "path": "oil-stock", "namespace_path": "gscode-apps"}""", true))
-            .andRespond(
+            .andExpect(
+                content().json(
+                    """{"name": "oil-stock", "path": "oil-stock", "namespace_path": "gscode-apps", "description": "유류 재고 대시보드"}""",
+                    true,
+                ),
+            ).andRespond(
                 withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(projectJson(43, "gscode-apps/oil-stock")),
             )
 
-        val fork = client.forkProject(42, "oil-stock", "oil-stock", "gscode-apps")
+        val fork = client.forkProject(42, "oil-stock", "oil-stock", "gscode-apps", "유류 재고 대시보드")
 
         assertEquals("gscode-apps/oil-stock", fork.pathWithNamespace)
         server.verify()
     }
 
     @Test
-    fun `네임스페이스가 없으면 namespace_path를 보내지 않는다`() {
+    fun `네임스페이스와 설명이 없으면 보내지 않는다`() {
         server
             .expect(requestTo("$API/projects/42/fork"))
             .andExpect(content().json("""{"name": "oil-stock", "path": "oil-stock"}""", true))
@@ -98,10 +102,38 @@ class RestGitLabClientTest {
     }
 
     @Test
-    fun `같은 경로의 저장소가 있어 Fork가 409이면 ERR-REPO-04다`() {
-        server.expect(requestTo("$API/projects/42/fork")).andRespond(withStatus(HttpStatus.CONFLICT))
+    fun `같은 이름이나 경로의 저장소가 있어 Fork가 409이면 본문과 관계없이 ERR-REPO-04다`() {
+        val bodies =
+            listOf(
+                """{"message": {"name": ["has already been taken"]}}""",
+                """{"message": {"path": ["has already been taken"]}}""",
+                "not json",
+                "",
+            )
+        bodies.forEach { body ->
+            server
+                .expect(requestTo("$API/projects/42/fork"))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON).body(body))
+        }
 
-        assertErrorCode(ErrorCode.REPO_PATH_DUPLICATED) { client.forkProject(42, "oil-stock", "oil-stock", null) }
+        repeat(bodies.size) {
+            assertErrorCode(ErrorCode.REPO_PATH_DUPLICATED) { client.forkProject(42, "oil-stock", "oil-stock", null) }
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `Fork 409 본문에서 이름 충돌과 경로 충돌을 구분한다`() {
+        assertEquals(setOf("name"), client.forkConflictFields("""{"message": {"name": ["has already been taken"], "path": []}}"""))
+        assertEquals(setOf("path"), client.forkConflictFields("""{"message": {"project_namespace.path": ["has already been taken"]}}"""))
+        assertEquals(
+            setOf("name", "path"),
+            client.forkConflictFields("""{"message": ["Name has already been taken", "Path has already been taken"]}"""),
+        )
+        assertEquals(setOf("name"), client.forkConflictFields("""{"message": "Name has already been taken"}"""))
+        assertEquals(emptySet(), client.forkConflictFields("""{"message": {"namespace": ["is not valid"]}}"""))
+        assertEquals(emptySet(), client.forkConflictFields("""{"message": "Namespace is not valid"}"""))
+        assertEquals(emptySet(), client.forkConflictFields("not json"))
     }
 
     @Test

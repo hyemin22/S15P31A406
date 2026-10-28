@@ -112,6 +112,7 @@ test('Fluent Bit 설정 문법이 맞다(--dry-run)', { skip: !dockerReady && 'D
 // 노드의 /var/log/containers/<pod>_<네임스페이스>_<컨테이너>-<ID>.log와 같은 이름·CRI 형식의 파일입니다.
 const containerId = 'c'.repeat(64)
 const appDigest = 'sha256:' + 'a'.repeat(64)
+const platformDigest = 'sha256:' + 'b'.repeat(64)
 const now = new Date().toISOString().replace('Z', '000000Z')
 const cri = (...lines) => lines.map((line) => now + ' stdout F ' + line + '\n').join('')
 const pods = [
@@ -130,6 +131,7 @@ const pods = [
     namespace: 'gscode', pod: 'auth-6d8f9c7b5-xyz12', container: 'auth',
     labels: { 'app.kubernetes.io/name': 'auth' },
     image: '123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/gscode/auth:6c10a8af',
+    imageID: '123456789012.dkr.ecr.ap-northeast-2.amazonaws.com/gscode/auth@' + platformDigest,
     lines: cri(
       '2026-10-27T12:00:00.000+09:00 ERROR 1 --- [auth] [nio-8082-exec-1] k.c.g.a.Foo : 로그인 처리 실패',
       'java.lang.IllegalStateException: boom',
@@ -149,7 +151,13 @@ const podMeta = (p) => JSON.stringify({
   apiVersion: 'v1', kind: 'Pod',
   metadata: { name: p.pod, namespace: p.namespace, labels: p.labels, uid: '00000000-0000-0000-0000-000000000000' },
   spec: { nodeName: 'ip-10-0-1-23.ap-northeast-2.compute.internal', containers: [{ name: p.container, image: p.image }] },
-  status: { containerStatuses: [{ name: p.container, image: p.image, imageID: p.image, containerID: 'containerd://' + containerId }] },
+  // containerd는 컨테이너 상태의 image에 이미지 설정 ID(sha256:...)를, imageID에 <저장소>@<매니페스트 digest>를 넣습니다(운영 EKS에서 확인).
+  status: {
+    containerStatuses: [{
+      name: p.container, image: 'sha256:' + 'f'.repeat(64), imageID: p.imageID ?? (p.image.includes('@') ? p.image : ''),
+      containerID: 'containerd://' + containerId,
+    }],
+  },
 })
 
 test('노드 로그를 라벨·구조화 메타데이터와 함께 Loki로 보내고 헬스체크·시스템 정보 로그는 버린다',
@@ -226,7 +234,8 @@ test('노드 로그를 라벨·구조화 메타데이터와 함께 Loki로 보�
     assert.deepEqual(authError?.labels, { job: 'eks', namespace: 'gscode', app: 'auth', level: 'error' }, summary)
     assert.match(authError.line, /IllegalStateException: boom\n\tat kr\.co\.gscode\.auth\.Foo\.bar/)
     assert.deepEqual(byLine('시작함')?.labels, { job: 'eks', namespace: 'gscode', app: 'auth', level: 'info' }, summary)
-    assert.equal(byLine('시작함').meta.image_digest, undefined)
+    // 태그로 띄운 플랫폼 앱도 imageID의 매니페스트 digest를 씁니다. 이미지 설정 ID(f…)는 쓰지 않습니다.
+    assert.equal(byLine('시작함').meta.image_digest, platformDigest)
 
     // 시스템 네임스페이스: 오류·경고만 보냅니다.
     assert.deepEqual(byLine('read udp timeout')?.labels, { job: 'eks', namespace: 'kube-system', app: 'kube-dns', level: 'error' }, summary)

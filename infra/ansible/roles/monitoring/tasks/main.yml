@@ -1,4 +1,4 @@
-# Prometheus(앱 지표)와 Loki(앱 로그)를 Docker Compose로 띄웁니다. 앞에 Nginx를 두어 HTTPS와 기본 인증을 받고,
+# Prometheus(앱·EKS 지표)와 Loki(앱 로그), 플랫폼 개발자용 Grafana를 Docker Compose로 띄웁니다. 앞에 Nginx를 두어 HTTPS와 기본 인증을 받고,
 # 포트는 DOCKER-USER 체인으로 허용 주소에서만 받습니다. 설정 파일이 바뀐 서비스만 다시 시작합니다.
 # 인증서는 같은 플레이의 certbot 역할이 먼저 받아 둡니다.
 - name: 필수 값 확인
@@ -10,23 +10,37 @@
     - monitoring_allowed_cidrs
     - monitoring_query_password
     - monitoring_push_password
+    - monitoring_metrics_push_password
+    - monitoring_grafana_allowed_cidrs
+    - monitoring_grafana_admin_password
 
 - name: 허용 주소 형식 확인
   ansible.builtin.assert:
     that: item is match('^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$')
-    fail_msg: "monitoring_allowed_cidrs의 {{ item }}이 IPv4 CIDR(예: 203.0.113.10/32)이 아닙니다."
+    fail_msg: "허용 주소 {{ item }}이 IPv4 CIDR(예: 203.0.113.10/32)이 아닙니다."
     quiet: true
-  loop: "{{ monitoring_allowed_cidrs }}"
+  loop: "{{ monitoring_allowed_cidrs + monitoring_grafana_allowed_cidrs }}"
 
-# 조회 계정은 운영 관리가, 전송 계정은 로그 수집기가 씁니다. 같은 값이면 한쪽이 새어도 둘 다 열리므로 나눕니다.
+# 조회 계정은 운영 관리가, 전송 계정은 로그 수집기가, 지표 전송 계정은 EKS 지표 수집기가 씁니다.
+# 같은 값이면 한쪽이 새어도 다른 쪽까지 열리므로 모두 나눕니다.
 - name: 계정 비밀번호 확인
   ansible.builtin.assert:
     that:
       - monitoring_query_password | length >= 20
       - monitoring_push_password | length >= 20
-      - monitoring_query_password != monitoring_push_password
-    fail_msg: "조회·전송 비밀번호는 각각 20자 이상의 서로 다른 값이어야 합니다(예: openssl rand -hex 24)."
+      - monitoring_metrics_push_password | length >= 20
+      - monitoring_grafana_admin_password | length >= 20
+      - monitoring_passwords | unique | length == monitoring_passwords | length
+      # grafana.env에 그대로 들어가므로 줄바꿈·공백이 없어야 합니다.
+      - monitoring_grafana_admin_password is match('^\S+$')
+    fail_msg: "조회·로그 전송·지표 전송·Grafana 관리자 비밀번호는 각각 20자 이상의 서로 다른 값이어야 합니다(예: openssl rand -hex 24)."
     quiet: true
+  vars:
+    monitoring_passwords:
+      - "{{ monitoring_query_password }}"
+      - "{{ monitoring_push_password }}"
+      - "{{ monitoring_metrics_push_password }}"
+      - "{{ monitoring_grafana_admin_password }}"
   no_log: true
 
 # Docker가 게시한 포트는 ufw를 거치지 않습니다. 컨테이너를 띄우기 전에 DOCKER-USER 체인으로 허용 주소만 받게 합니다.
@@ -75,6 +89,15 @@
     - "{{ monitoring_dir }}/prometheus"
     - "{{ monitoring_dir }}/loki"
     - "{{ monitoring_dir }}/proxy"
+    - "{{ monitoring_dir }}/grafana"
+    - "{{ monitoring_dir }}/grafana/provisioning"
+    - "{{ monitoring_dir }}/grafana/provisioning/datasources"
+    - "{{ monitoring_dir }}/grafana/provisioning/dashboards"
+    - "{{ monitoring_dir }}/grafana/provisioning/dashboards/gscode"
+    # 플러그인·알림은 파일로 미리 넣지 않지만, 폴더가 없으면 Grafana가 시작할 때마다 오류 로그를 남깁니다.
+    - "{{ monitoring_dir }}/grafana/provisioning/plugins"
+    - "{{ monitoring_dir }}/grafana/provisioning/alerting"
+  register: monitoring_dirs
 
 # 계측 JWT 파일은 Prometheus 컨테이너 사용자(nobody, 65534)만 읽습니다.
 - name: 토큰 폴더 만들기
@@ -135,8 +158,9 @@
     cmd: "openssl passwd -6 -salt {{ (item.password | hash('sha256'))[:16] }} -stdin"
     stdin: "{{ item.password }}"
   loop:
-    - { name: query, password: "{{ monitoring_query_password }}" }
-    - { name: push, password: "{{ monitoring_push_password }}" }
+    - { name: query, username: "{{ monitoring_query_username }}", password: "{{ monitoring_query_password }}" }
+    - { name: push, username: "{{ monitoring_push_username }}", password: "{{ monitoring_push_password }}" }
+    - { name: metrics-push, username: "{{ monitoring_metrics_push_username }}", password: "{{ monitoring_metrics_push_password }}" }
   register: monitoring_password_hashes
   changed_when: false
   check_mode: false
@@ -144,17 +168,54 @@
 
 - name: 기본 인증 계정 파일
   ansible.builtin.copy:
-    content: "{{ username }}:{{ item.stdout }}\n"
+    content: "{{ item.item.username }}:{{ item.stdout }}\n"
     dest: "{{ monitoring_dir }}/proxy/{{ item.item.name }}.htpasswd"
     owner: root
     # nginx 이미지의 워커 사용자(nginx, 101)가 읽습니다. 서버의 다른 계정은 상위 폴더(0750 root)에서 막힙니다.
     group: "101"
     mode: "0640"
-  vars:
-    username: "{{ monitoring_query_username if item.item.name == 'query' else monitoring_push_username }}"
   loop: "{{ monitoring_password_hashes.results }}"
   register: monitoring_htpasswd
   no_log: true
+
+# 관리자 비밀번호가 들어 있으므로 root만 읽습니다. Compose가 읽어 컨테이너 환경 변수로 넘깁니다.
+- name: Grafana 설정(grafana.env)
+  ansible.builtin.template:
+    src: grafana.env.j2
+    dest: "{{ monitoring_dir }}/grafana/grafana.env"
+    owner: root
+    group: root
+    mode: "0600"
+  register: monitoring_grafana_env
+  diff: false
+
+# Grafana 컨테이너 사용자(472)가 읽을 수 있게 둡니다. 비밀값은 없습니다.
+- name: Grafana 데이터 소스
+  ansible.builtin.template:
+    src: grafana-datasources.yaml.j2
+    dest: "{{ monitoring_dir }}/grafana/provisioning/datasources/gscode.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: monitoring_grafana_datasources
+
+# 대시보드 원본은 이 역할의 files/dashboards입니다. Grafana가 폴더를 주기적으로 다시 읽으므로 JSON만 바뀌면 다시 시작하지 않습니다.
+- name: Grafana 대시보드 공급자
+  ansible.builtin.template:
+    src: grafana-dashboards.yaml.j2
+    dest: "{{ monitoring_dir }}/grafana/provisioning/dashboards/gscode.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: monitoring_grafana_dashboard_provider
+
+- name: Grafana 대시보드
+  ansible.builtin.copy:
+    src: dashboards/
+    dest: "{{ monitoring_dir }}/grafana/provisioning/dashboards/gscode/"
+    owner: root
+    group: root
+    mode: "0644"
 
 - name: 프록시(Nginx) 설정
   ansible.builtin.template:
@@ -172,8 +233,9 @@
     owner: root
     group: root
     mode: "0640"
+  register: monitoring_compose_file
 
-- name: Prometheus·Loki 실행
+- name: Prometheus·Loki·Grafana 실행
   community.docker.docker_compose_v2:
     project_src: "{{ monitoring_dir }}"
     state: present
@@ -190,11 +252,16 @@
     - { service: prometheus, changed: "{{ monitoring_prometheus_config is changed }}" }
     - { service: loki, changed: "{{ monitoring_loki_config is changed }}" }
     - { service: proxy, changed: "{{ monitoring_proxy_config is changed or monitoring_htpasswd is changed }}" }
+    # grafana.env가 바뀌면 위 실행 단계에서 Compose가 컨테이너를 새로 만듭니다(환경 변수는 설정 해시에 들어감).
+    # 프로비저닝 폴더를 새로 만들면 Grafana가 시작할 때만 읽으므로 다시 시작합니다. 대시보드 JSON은 Grafana가 다시 읽습니다.
+    - { service: grafana, changed: "{{ monitoring_grafana_datasources is changed or monitoring_grafana_dashboard_provider is changed or monitoring_dirs is changed }}" }
   loop_control:
     label: "{{ item.service }}"
   when:
     - item.changed | bool
     - not ansible_check_mode or monitoring_dir_before.stat.exists
+    # --check에서는 Compose 파일이 실제로 바뀌지 않으므로, 새로 더하는 서비스(예: grafana)는 서버 Compose에 아직 없습니다.
+    - not (ansible_check_mode and monitoring_compose_file is changed)
 
 - name: Prometheus가 뜰 때까지 대기
   ansible.builtin.uri:
@@ -226,6 +293,44 @@
   delay: 5
   no_log: true
 
+- name: Grafana가 뜰 때까지 대기
+  ansible.builtin.uri:
+    validate_certs: false
+    url: "https://127.0.0.1:{{ monitoring_grafana_port }}/api/health"
+    status_code: 200
+  register: monitoring_grafana_ready
+  until: monitoring_grafana_ready.status == 200
+  retries: 30
+  delay: 5
+
+# 관리자 비밀번호 환경 변수는 Grafana DB를 처음 만들 때만 쓰입니다. vault 값이 바뀌었으면 grafana cli로 맞춥니다.
+# 비밀번호는 명령 인자가 아니라 표준 입력으로 넘깁니다.
+- name: Grafana 관리자 비밀번호 맞추기
+  ansible.builtin.command:
+    cmd: docker compose exec -T grafana grafana cli admin reset-admin-password --password-from-stdin
+    chdir: "{{ monitoring_dir }}"
+    stdin: "{{ monitoring_grafana_admin_password }}"
+  when: monitoring_grafana_env is changed and not ansible_check_mode
+  no_log: true
+
+- name: Grafana 관리자 로그인 확인
+  ansible.builtin.uri:
+    validate_certs: false
+    url: "https://127.0.0.1:{{ monitoring_grafana_port }}/api/datasources/uid/{{ item }}/health"
+    url_username: "{{ monitoring_grafana_admin_user }}"
+    url_password: "{{ monitoring_grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: 200
+  loop:
+    - gscode-prometheus
+    - gscode-loki
+  register: monitoring_grafana_datasource_health
+  # Loki 데이터 소스 확인은 Loki가 준비된 뒤에 통과합니다.
+  until: monitoring_grafana_datasource_health.status == 200
+  retries: 12
+  delay: 5
+  no_log: true
+
 - name: 인증 없는 요청이 막혔는지 확인
   ansible.builtin.uri:
     validate_certs: false
@@ -234,10 +339,28 @@
     status_code: 401
   loop:
     - { method: GET, url: "https://127.0.0.1:{{ monitoring_prometheus_port }}/api/v1/query?query=up" }
+    - { method: POST, url: "https://127.0.0.1:{{ monitoring_prometheus_port }}/api/v1/write" }
     - { method: GET, url: "https://127.0.0.1:{{ monitoring_loki_port }}/loki/api/v1/labels" }
     - { method: POST, url: "https://127.0.0.1:{{ monitoring_loki_port }}/loki/api/v1/push" }
+    - { method: GET, url: "https://127.0.0.1:{{ monitoring_grafana_port }}/api/search" }
   loop_control:
     label: "{{ item.method }} {{ item.url }}"
+
+# 지표 전송 계정의 요청이 Prometheus의 remote_write 수신까지 가는지 봅니다. 빈 본문이라 Prometheus가 400으로 답하고,
+# 수신이 꺼져 있으면 404, 계정이 틀리면 Nginx가 401로 답합니다. 조회 계정으로는 보낼 수 없습니다(401).
+- name: 지표 전송 계정으로만 remote_write를 받는지 확인
+  ansible.builtin.uri:
+    validate_certs: false
+    url: "https://127.0.0.1:{{ monitoring_prometheus_port }}/api/v1/write"
+    method: POST
+    url_username: "{{ item.username }}"
+    url_password: "{{ item.password }}"
+    force_basic_auth: true
+    status_code: "{{ item.status }}"
+  loop:
+    - { username: "{{ monitoring_metrics_push_username }}", password: "{{ monitoring_metrics_push_password }}", status: 400 }
+    - { username: "{{ monitoring_query_username }}", password: "{{ monitoring_query_password }}", status: 401 }
+  no_log: true
 
 - name: Prometheus 자체 지표(up)가 조회되는지 확인
   ansible.builtin.uri:
@@ -257,10 +380,13 @@
 - name: 모니터링 포트 접근 제한이 들어갔는지 확인
   ansible.builtin.command: >-
     iptables -C DOCKER-USER -i {{ monitoring_public_interface }} -p tcp -m conntrack
-    --ctorigdstport {{ item }} --ctdir ORIGINAL -j GSCODE-MONITORING
+    --ctorigdstport {{ item.port }} --ctdir ORIGINAL -j {{ item.chain }}
   loop:
-    - "{{ monitoring_prometheus_port }}"
-    - "{{ monitoring_loki_port }}"
+    - { port: "{{ monitoring_prometheus_port }}", chain: GSCODE-MONITORING }
+    - { port: "{{ monitoring_loki_port }}", chain: GSCODE-MONITORING }
+    - { port: "{{ monitoring_grafana_port }}", chain: GSCODE-GRAFANA }
+  loop_control:
+    label: "{{ item.port }}"
   changed_when: false
 
 # 밖에서 도메인으로 부를 때 보일 인증서가 신뢰할 수 있고 도메인과 맞는지 확인합니다.
@@ -273,4 +399,5 @@
   loop:
     - "{{ monitoring_prometheus_port }}"
     - "{{ monitoring_loki_port }}"
+    - "{{ monitoring_grafana_port }}"
   changed_when: false

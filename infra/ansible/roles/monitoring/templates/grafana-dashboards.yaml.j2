@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Grafana 대시보드(S15P31A406-309). 원본은 monitoring 역할의 files/dashboards이고, 이 폴더의 JSON을 GSCode 폴더에 넣습니다.
+# 화면에서 고쳐 저장할 수는 있지만 원본 파일이 바뀌면 덮어써집니다. 남길 변경은 JSON으로 내보내 원본 파일에 반영합니다.
+apiVersion: 1
+providers:
+  - name: gscode
+    orgId: 1
+    folder: GSCode
+    folderUid: gscode
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards/gscode
+      foldersFromFilesStructure: false

@@ -19,6 +19,8 @@ import kr.co.gscode.management.metrics.dto.ErrorsWarningResponse
 import kr.co.gscode.management.metrics.dto.ServiceErrorsResponse
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -35,6 +37,8 @@ import kotlin.math.roundToLong
  *   (`FE`·`BE`)로 고르고, 환경은 그 환경에 배포된 이미지의 digest(구조화 메타데이터 `image_digest`)로 거릅니다. 공개 승인은 개발 pod를
  *   그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없기 때문입니다. 두 환경이 같은 이미지면 같은 로그가 보이고, 새로 배포하면
  *   이전 이미지의 로그는 그 환경 조회에서 빠집니다(Loki에는 보관 기간 동안 남음). digest가 없는 이미지 이름이면 앱 전체 로그를 봅니다.
+ * - 수집기는 앱 로그 원문을 그대로 보내므로, logstash 형식 JSON 한 줄(가드레일 G-11)은 `message`와 예외 첫 줄(`stack_trace`)만
+ *   보여 줍니다. JSON이 아니거나 `message`가 없는 줄은 원문 그대로입니다.
  * - 건수와 로그 중 한쪽만 실패하면 실패한 쪽을 비우고 `warnings`로 알립니다. 조회한 쪽이 모두 실패하면 502입니다.
  * - 권한·앱 확인만 트랜잭션 안에서 하고, Prometheus·Loki를 기다리는 동안은 DB 연결을 잡지 않습니다.
  */
@@ -46,6 +50,7 @@ class ServiceErrorsService(
     private val lokiClient: LokiClient,
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
+    private val jsonMapper: JsonMapper,
 ) {
     /**
      * 앱 환경의 5xx 건수 추이와 최근 오류 로그를 조회한다.
@@ -139,9 +144,30 @@ class ServiceErrorsService(
         val query = """{app_id="$projectId",level="error",source=~"FE|BE"}$imageFilter"""
         return lokiClient.queryLogs(query, start, end, RECENT_ERRORS_LIMIT).mapNotNull { line ->
             ErrorLogSource.entries.firstOrNull { it.name == line.labels[SOURCE_LABEL] }?.let { source ->
-                ErrorLogResponse(OffsetDateTime.ofInstant(line.at, clock.zone), source, line.line)
+                ErrorLogResponse(OffsetDateTime.ofInstant(line.at, clock.zone), source, messageOf(line.line))
             }
         }
+    }
+
+    // logstash 형식 JSON 줄이면 "메시지 — 예외 첫 줄"을, 그 밖의 줄은 원문을 돌려줍니다.
+    private fun messageOf(line: String): String {
+        if (!line.startsWith("{")) return line
+        val json =
+            try {
+                jsonMapper.readTree(line)
+            } catch (e: JacksonException) {
+                return line
+            }
+        val message = json.path("message").takeIf { it.isString }?.stringValue() ?: return line
+        val exception =
+            json
+                .path("stack_trace")
+                .takeIf { it.isString }
+                ?.stringValue()
+                ?.lineSequence()
+                ?.first()
+                ?.trim()
+        return if (exception.isNullOrEmpty()) message else "$message — $exception"
     }
 
     // 외부 조회 실패(502)만 null로 바꾸고, 그 밖의 예외는 그대로 던집니다.

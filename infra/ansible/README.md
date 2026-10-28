@@ -1,6 +1,6 @@
 # Ansible
 
-SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인), 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`), 운영 EKS 앱의 지표·로그를 받는 Prometheus·Loki를 Docker Compose로 띄웁니다. 밖에 여는 포트(Jenkins 8090, Prometheus 9090, Loki 3100)는 모두 Let's Encrypt 인증서로 HTTPS만 받습니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
+SSAFY EC2(Terraform 범위 밖)를 구성합니다. Docker를 설치하고 [GSCode CI Jenkins](../jenkins/README.md)(현업자 앱 파이프라인), 플랫폼 저장소 전용 GitLab Runner(플랫폼 자체 CI, `.gitlab-ci.yml`), 운영 EKS 앱의 지표·로그와 EKS 클러스터 지표를 받는 Prometheus·Loki, 플랫폼 개발자용 Grafana를 Docker Compose로 띄웁니다. 밖에 여는 포트(Jenkins 8090, Prometheus 9090, Loki 3100)는 모두 Let's Encrypt 인증서로 HTTPS만 받습니다. 결정 배경은 [ADR 0009](../../docs/wiki/02-architecture/adr/0009-ssafy-ec2-ansible-docker-compose.md), [ADR 0023](../../docs/wiki/02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)에 있습니다.
 
 > 플레이북은 공유 서버를 바꿉니다. **팀원 확인을 받은 뒤** 실행합니다(AGENTS.md 보안 규칙).
 
@@ -16,7 +16,7 @@ infra/ansible/
 ├── requirements.yml                 # community.docker 컬렉션
 ├── jenkins.yml                      # 플레이북: docker → certbot → jenkins 역할
 ├── gitlab-runner.yml                # 플레이북: docker → gitlab_runner 역할
-├── monitoring.yml                   # 플레이북: docker → certbot → monitoring 역할(Prometheus·Loki)
+├── monitoring.yml                   # 플레이북: docker → certbot → monitoring 역할(Prometheus·Loki·Grafana)
 ├── inventory/
 │   ├── hosts.example.yml            # 대상 서버와 Jenkins 주소 (hosts.yml로 복사, 커밋 금지)
 │   ├── vault.example.yml            # 비밀값 키 목록 (group_vars/jenkins/vault.yml로 복사·암호화, 커밋 금지)
@@ -28,7 +28,9 @@ infra/ansible/
     ├── certbot/                     # Let's Encrypt 인증서 발급·자동 갱신, 갱신 뒤 HTTPS 프록시 다시 읽기
     ├── jenkins/                     # infra/jenkins를 /opt/gscode/jenkins로 복사, .env 생성, HTTPS 프록시 덧붙임, compose up
     ├── gitlab_runner/               # /opt/gscode/gitlab-runner에 config.toml(0600)·compose, Runner 실행·연결 확인
-    └── monitoring/                  # /opt/gscode/monitoring에 Prometheus·Loki·인증 프록시(Nginx), 포트 접근 제한
+    └── monitoring/                  # /opt/gscode/monitoring에 Prometheus·Loki·Grafana·인증 프록시(Nginx), 포트 접근 제한
+        ├── files/dashboards/        # Grafana 대시보드 원본(EKS 인프라·앱 지표·로그 JSON)
+        └── tests/                   # 대시보드·수신 설정 검사(node --test, Docker가 있으면 Grafana 프로비저닝·질의까지)
 ```
 
 ## 하는 일
@@ -39,7 +41,7 @@ infra/ansible/
 | `certbot` | certbot을 설치하고 `tls_domain`의 인증서가 **없을 때만** 받습니다. 자동 갱신 타이머를 켜고, 갱신되면 HTTPS 프록시가 새 인증서를 읽게 하는 hook을 넣습니다. 아래 「HTTPS 인증서」를 참고합니다 |
 | `jenkins` | 필수 값을 확인하고, Jenkins 포트 접근 제한을 넣고, `infra/jenkins`의 Dockerfile·설정을 복사하고, `.env`(0600)와 HTTPS 프록시 덧붙임 파일을 만든 뒤 `docker compose up`을 실행합니다. 설정 파일이 바뀌었을 때만 이미지를 다시 빌드합니다. 마지막에 Jenkins가 응답하는지, 익명 요청이 막혔는지(403), 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
 | `gitlab_runner` | GitLab에서 만든 프로젝트 Runner의 인증 토큰(`glrt-…`)으로 `config.toml`(0600)을 만들고 Runner 컨테이너를 띄운 뒤 `gitlab-runner verify`로 연결을 확인합니다. Runner는 `config.toml`이 바뀌면 스스로 다시 읽습니다 |
-| `monitoring` | 필수 값을 확인하고, Prometheus·Loki 포트 접근 제한을 넣고, 설정과 기본 인증 계정 파일을 만든 뒤 `docker compose up`을 실행합니다. 설정이 바뀐 서비스만 다시 시작합니다. 마지막에 두 서비스가 응답하는지, 인증 없는 요청이 막혔는지(401), Prometheus 자체 지표(`up`)가 조회되는지, 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
+| `monitoring` | 필수 값과 비밀번호(20자 이상, 모두 다른 값)를 확인하고, Prometheus·Loki·Grafana 포트 접근 제한을 넣고, 설정·기본 인증 계정 파일·Grafana 데이터 소스와 대시보드를 둔 뒤 `docker compose up`을 실행합니다. 설정이 바뀐 서비스만 다시 시작합니다. 마지막에 세 서비스가 응답하는지, 인증 없는 요청이 막혔는지(401), 지표 전송 계정만 remote_write를 보낼 수 있는지, Prometheus 자체 지표(`up`)가 조회되는지, 접근 제한이 들어갔는지, 인증서가 도메인과 맞는지 확인합니다 |
 
 다시 실행해도 바뀐 것이 없으면 아무것도 바꾸지 않습니다.
 
@@ -153,23 +155,33 @@ Docker 소켓과 호스트 네트워크를 쓰는 job은 사실상 서버의 roo
 
 ## Prometheus·Loki
 
-운영 EKS 앱의 지표(Prometheus)와 로그(Loki)를 받는 서버입니다. 운영 관리 백엔드가 이 두 곳을 조회해 성능 지표(OPS-03)와 오류(OPS-04)를 보여 줍니다. Jenkins와 같은 서버를 씁니다.
+운영 EKS 앱의 지표(Prometheus)와 로그(Loki), EKS 클러스터 지표(노드·pod, [ADR 0032](../../docs/wiki/02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md))를 받는 서버입니다. 운영 관리 백엔드가 이 두 곳을 조회해 성능 지표(OPS-03)와 오류(OPS-04)를 보여 줍니다. 플랫폼 개발자는 같은 서버의 Grafana로 둘을 직접 봅니다(S15P31A406-308). Jenkins와 같은 서버를 씁니다.
 
 ```text
 운영 관리 백엔드(EKS) ──조회 계정──▶ :9090 ┐
 EKS 로그 수집기 ─────────전송 계정──▶ :3100 ┤ proxy(Nginx, HTTPS·기본 인증) ──▶ prometheus / loki (Compose 네트워크 안)
-                                            ┘
+EKS 지표 수집기 ────지표 전송 계정──▶ :9090 ┘   (POST /api/v1/write → prometheus의 remote_write 수신)
+플랫폼 개발자(팀원 IP) ──Grafana 로그인──▶ :3000 ─ proxy(HTTPS) ──▶ grafana ──▶ prometheus / loki (Compose 네트워크 안)
 Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 운영 관리 목록 API, 목록 JWT)
 ```
 
-- **인증**: Loki에는 자체 인증이 없어서 앞에 Nginx를 두고 두 포트 모두 HTTPS와 기본 인증을 받습니다. 계정은 둘입니다. 조회 계정(`gscode-ops`)은 GET만, 전송 계정(`gscode-log-collector`)은 Loki 전송(`POST /loki/api/v1/push`)만 됩니다. Prometheus 관리 API처럼 GET이 아닌 요청은 403입니다.
+- **인증**: Loki에는 자체 인증이 없어서 앞에 Nginx를 두고 두 포트 모두 HTTPS와 기본 인증을 받습니다. 계정은 셋입니다.
+
+  | 계정 | 쓰는 곳 | 되는 것 | vault 키 |
+  | --- | --- | --- | --- |
+  | `gscode-ops`(조회) | 운영 관리 백엔드 | Prometheus·Loki GET | `vault_monitoring_query_password` |
+  | `gscode-log-collector`(로그 전송) | EKS 로그 수집기(Fluent Bit, ADR 0030) | `POST :3100/loki/api/v1/push` | `vault_monitoring_push_password` |
+  | `gscode-metrics-collector`(지표 전송) | EKS 지표 수집기(Prometheus Agent, ADR 0032) | `POST :9090/api/v1/write` | `vault_monitoring_metrics_push_password` |
+
+  계정마다 되는 것만 됩니다. 조회 계정으로 전송하거나 전송 계정으로 조회하면 401이고, Prometheus 관리 API처럼 GET이 아닌 요청은 403입니다. Prometheus는 `--web.enable-remote-write-receiver`로 remote_write를 받지만, 밖에서는 지표 전송 계정의 `POST /api/v1/write`만 닿습니다.
 - **접근 제한**: Jenkins와 같은 방식(DOCKER-USER)으로 `GSCODE-MONITORING` 체인을 만들어 `monitoring_allowed_cidrs`만 받습니다. systemd 서비스 `gscode-monitoring-firewall`이 재부팅 때 다시 넣습니다.
 - **보관**: Prometheus는 15일 또는 10GB, Loki는 14일(336h)입니다. 데이터는 Docker 볼륨 `monitoring_prometheus-data`·`monitoring_loki-data`에 있어 컨테이너를 다시 만들어도 남습니다.
+- **Grafana(플랫폼 개발자 전용)**: `https://<tls_domain>:3000`. Grafana 자체 로그인으로 관리자 계정 `gscode-admin` 하나만 두고(비밀번호는 vault의 `vault_monitoring_grafana_admin_password`), 가입·익명 접근은 끕니다. 팀원 계정이 필요하면 관리자가 Grafana 화면에서 만듭니다. 데이터 소스 Prometheus·Loki는 Compose 네트워크 안 주소로 미리 연결되고 화면에서 바꿀 수 없습니다(`templates/grafana-datasources.yaml.j2`). 포트는 `GSCODE-GRAFANA` 체인으로 `monitoring_grafana_allowed_cidrs`(팀원 IP만, EKS NAT IP 제외)에서만 받습니다. 대시보드·사용자는 Docker 볼륨 `monitoring_grafana-data`에 남습니다. vault 비밀번호를 바꾸면 플레이북이 `grafana cli admin reset-admin-password`로 맞춥니다.
 
 ### 처음 설치
 
-1. 비밀번호 두 개를 만들어(각각 `openssl rand -hex 24`) `inventory/group_vars/monitoring/vault.yml`에 넣고 `ansible-vault encrypt`합니다(키는 `vault.example.yml`의 모니터링 부분).
-2. `hosts.yml`에 `tls_domain`(서버 공인 IP를 가리키는 도메인)을 넣고, `monitoring` 그룹을 더하고 `monitoring_allowed_cidrs`에 EKS NAT 공인 IP와 팀원 IP를 넣습니다(`hosts.example.yml` 참고). `monitoring_metrics_targets_url`은 비워 둡니다.
+1. 비밀번호 네 개(조회·로그 전송·지표 전송·Grafana 관리자)를 만들어(각각 `openssl rand -hex 24`, 서로 다른 값) `inventory/group_vars/monitoring/vault.yml`에 넣고 `ansible-vault encrypt`합니다(키는 `vault.example.yml`의 모니터링 부분).
+2. `hosts.yml`에 `tls_domain`(서버 공인 IP를 가리키는 도메인)을 넣고, `monitoring` 그룹을 더하고 `monitoring_allowed_cidrs`에 EKS NAT 공인 IP와 팀원 IP를, `monitoring_grafana_allowed_cidrs`에 팀원 IP만 넣습니다(`hosts.example.yml` 참고). `monitoring_metrics_targets_url`은 비워 둡니다.
 3. `ansible-playbook monitoring.yml --check --diff --ask-vault-pass` → `ansible-playbook monitoring.yml --ask-vault-pass`
 4. 운영 관리 백엔드에 넘길 값입니다. Parameter Store `/gscode/prod/ops/...`에 넣고 플랫폼 차트에서 켭니다([운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
 
@@ -181,6 +193,24 @@ Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 
 | `PROMETHEUS_PASSWORD`, `LOKI_PASSWORD` | `vault_monitoring_query_password`와 같은 값 |
 
 운영 EKS의 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../../docs/wiki/02-architecture/adr/0030-fluent-bit-log-collector.md), S15P31A406-227)는 `https://<tls_domain>:3100/loki/api/v1/push`에 `gscode-log-collector`와 `vault_monitoring_push_password`로 보냅니다. 같은 비밀번호를 Parameter Store `/gscode/prod/monitoring/loki-push-password`에 넣으면 ExternalSecret이 수집기에 넣습니다. 설치·확인 방법은 [AWS 인프라 구축 매뉴얼 10-7](../../docs/wiki/03-conventions/aws-infra-setup.md#10-7-로그-수집기fluent-bit-켜기)에 있습니다. 비밀번호를 바꾸면 vault와 Parameter Store를 함께 바꿉니다.
+
+운영 EKS의 지표 수집기(Prometheus Agent pod 하나와 kube-state-metrics, [ADR 0032](../../docs/wiki/02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md), S15P31A406-309)는 노드 kubelet(cAdvisor)과 kube-state-metrics를 30초마다 읽어 `https://<tls_domain>:9090/api/v1/write`에 `gscode-metrics-collector`와 `vault_monitoring_metrics_push_password`로 보냅니다. 모든 시계열에 `cluster="gscode-eks"`가 붙습니다. 같은 비밀번호를 Parameter Store `/gscode/prod/monitoring/metrics-push-password`에 넣으면 ExternalSecret이 수집기 설정에 넣습니다. 켜는 순서는 [AWS 인프라 구축 매뉴얼 10-8](../../docs/wiki/03-conventions/aws-infra-setup.md#10-8-지표-수집기prometheus-agent-켜기)에 있습니다. 비밀번호를 바꾸면 vault와 Parameter Store를 함께 바꿉니다.
+
+### Grafana 대시보드
+
+플레이북이 `files/dashboards`의 JSON을 Grafana의 **GSCode** 폴더에 넣습니다(파일 프로비저닝, `templates/grafana-dashboards.yaml.j2`). 데이터 소스는 uid(`gscode-prometheus`, `gscode-loki`)로 가리킵니다.
+
+| 대시보드(uid) | 내용 | 데이터 |
+| --- | --- | --- |
+| EKS 인프라(`gscode-eks-infra`) | 노드 수·Ready, 노드별 CPU·메모리 사용률과 requests 예약률, 네임스페이스·pod별 CPU·메모리, 재시작·준비되지 않은 pod·실패/대기 pod·대기 이유, Deployment 원하는/가용 replica, 수집기 전송량·실패 | EKS 지표 수집기(`cluster="gscode-eks"`) |
+| 앱 지표(`gscode-app-metrics`) | 앱(`app_id`)·환경(`env`) 선택, 초당 요청·5xx·5xx 비율, 응답 시간(p95·평균·최대), JVM 메모리·GC·CPU, 앱 pod의 CPU·메모리(상한 포함) | 앱 지표 수집(`job="gscode-apps"`, 아래 「앱 지표 수집 켜기」), pod 자원은 EKS 지표 수집기 |
+| 로그(`gscode-logs`) | 네임스페이스·앱·앱 ID·출처·레벨·검색어 선택, 레벨별 건수, 대상별 오류 건수, 로그, 오류만 | EKS 로그 수집기(`job="eks"`) |
+
+- 앱 지표는 앱 지표 수집을 켜야 생깁니다. 대시보드 맨 위 「데이터가 없으면」 패널이 이 절을 안내합니다. p95는 앱이 요청 히스토그램(`management.metrics.distribution.percentiles-histogram.http.server.requests=true`)을 낼 때만 나오고, 표준 템플릿은 꺼져 있어 평균·최대를 함께 보여 줍니다.
+- 플랫폼 백엔드(인증·배포·운영 관리)의 `/actuator/prometheus`는 아직 수집하지 않습니다(ADR 0032). 플랫폼 앱은 「EKS 인프라」(CPU·메모리·재시작·replica, `namespace="gscode"`)와 「로그」로 봅니다.
+- 화면에서 고쳐 저장할 수 있지만(`allowUiUpdates`), 원본 JSON이 바뀌면 덮어써집니다. 남길 변경은 대시보드 설정의 「JSON Model」을 복사해 `files/dashboards`에 반영하고 MR로 올립니다. 화면에서 지울 수는 없습니다(`disableDeletion`).
+- JSON만 바꾸면 Grafana가 30초 안에 다시 읽으므로 다시 시작하지 않습니다. 저장소에서 지운 JSON은 서버 폴더(`/opt/gscode/monitoring/grafana/provisioning/dashboards/gscode`)에서 손으로 지웁니다.
+- 검사: `node --test infra/ansible/roles/monitoring/tests/*.test.mjs`. Docker가 있으면 같은 이미지의 Prometheus·Loki·Grafana를 띄워 프로비저닝 오류가 없는지, 모든 패널·변수 질의가 실행되는지 봅니다.
 
 ### 앱 지표 수집 켜기
 
@@ -220,3 +250,10 @@ HTTPS(`certbot` 역할)는 ufw를 켠(22만 허용) 같은 컨테이너에서 �
 - 8090·9090·3100이 인증서 이름 검사를 통과하고, 같은 포트로 HTTP를 부르면 400입니다. 허용 목록 밖에서는 세 포트 모두 시간 초과입니다.
 - 배포 플랫폼이 하는 호출(API 토큰 발급, `buildWithParameters` 201, 대기열·Job 조회 200)을 curl과 Java 21 `HttpClient`로 했고, 대기열 `Location`과 리다이렉트가 `https://<도메인>:8090/…`으로 나왔습니다.
 - certbot hook이 80 포트를 열고 닫고, 인증서를 바꾼 뒤 갱신 hook을 실행하면 세 포트 모두 새 인증서로 바뀝니다(컨테이너 재시작 없음). 서버를 다시 시작해도 HTTPS·접근 제한이 그대로입니다.
+
+EKS 지표 수신과 Grafana 대시보드(S15P31A406-309)는 플레이북 전체를 다시 돌리지 않고 아래까지만 확인했습니다. 실제 SSAFY EC2에는 아직 적용하지 않았습니다.
+
+- `monitoring.yml --syntax-check`(ansible-core 2.18, `community.docker`)가 통과하고, 비밀번호 검사 단계가 지표 전송 비밀번호가 비었거나 짧거나 다른 비밀번호와 같으면 멈춥니다.
+- 역할 템플릿을 Ansible로 렌더링해 같은 Compose 구성(시험용 인증서)으로 띄웠습니다. `nginx -t`가 통과하고, 9090에서 인증 없는 `POST /api/v1/write`는 401, 지표 전송 계정은 400(Prometheus까지 닿음, 빈 본문), 조회·로그 전송 계정은 401, 지표 전송 계정의 GET은 403(쓰기만 허용)·조회는 401입니다.
+- EKS 지표 수집기 설정(ExternalSecret 템플릿)으로 띄운 Prometheus Agent가 이 프록시에 HTTPS·지표 전송 계정으로 보낸 가짜 kubelet·kube-state-metrics 지표가 Prometheus에 `cluster="gscode-eks"`로 들어오고, 세 대시보드의 모든 패널 질의가 값을 돌려줍니다(로그는 로그 전송 계정으로 넣은 Loki 스트림).
+- `--check`에서 새 폴더(`provisioning/dashboards/gscode`)로의 대시보드 복사·공급자 템플릿은 실패하지 않고 바뀜으로만 나옵니다. URI 확인 단계는 `--check`에서 건너뜁니다.

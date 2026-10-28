@@ -45,3 +45,4 @@
 | [0029](0029-thumbnail-capture-token-playwright.md) | 앱 썸네일 자동 촬영은 배포 플랫폼이 발급한 단기 촬영 토큰과 Jenkins의 Playwright 일회용 컨테이너로 한다 | 💬 제안 |
 | [0030](0030-fluent-bit-log-collector.md) | 운영 EKS의 컨테이너 로그는 노드마다 도는 Fluent Bit가 모아 SSAFY EC2의 Loki로 보내고, 환경은 이미지 digest로 고른다 | 💬 제안 |
 | [0031](0031-dev-deploy-status-summary-in-db.md) | 앱마다 최근 확인용 배포 상태만 DB에 두고, 웹훅으로 바꾼다 | 💬 제안 |
+| [0032](0032-eks-metrics-prometheus-agent-remote-write.md) | 운영 EKS의 노드·pod 지표는 클러스터 안의 Prometheus Agent가 모아 SSAFY EC2의 Prometheus로 remote_write한다 | 💬 제안 |

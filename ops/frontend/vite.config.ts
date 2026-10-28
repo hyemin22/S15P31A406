@@ -9,11 +9,18 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 // 개발 서버는 Vite 기본 포트(5173)를 쓰고, /api 요청은 운영 관리 BE(8080)로 프록시합니다.
 // OPS_API_TARGET은 .env(커밋 금지) 또는 OS 환경 변수로 바꿀 수 있습니다. 키 목록은 .env.example을 참고하세요.
 const DEFAULT_OPS_API_TARGET = 'http://localhost:8080'
+// 앱 관리(PROJ-11)·데이터 소스(DS-01~04)는 배포 플랫폼 백엔드의 API입니다. 운영은 Gateway가 운영 관리 주소의 같은 경로를
+// 배포 플랫폼 백엔드로 보내므로(S15P31A406-306), 개발 서버도 이 경로만 배포 플랫폼 백엔드(로컬 통합 테스트 8080)로 넘깁니다.
+const DEFAULT_DEPLOYMENT_API_TARGET = 'http://localhost:8080'
+const DEPLOYMENT_API_PATHS = ['/api/v1/admin/projects', '/api/v1/admin/data-sources', '/api/v1/data-sources']
 
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), ['OPS_', 'LOCAL_TLS_'])
   const authHttps = command === 'serve' && mode === 'https'
+  // 로컬 모드(백엔드에 JWT 공개키 없음)에서 요청한 회원을 정합니다. 브라우저 번들에는 들어가지 않습니다.
+  // 배포 플랫폼 백엔드의 local 프로필도 같은 X-Member-Id 헤더를 씁니다.
+  const devMemberHeader = env.OPS_DEV_MEMBER_ID ? { 'X-Member-Id': env.OPS_DEV_MEMBER_ID } : undefined
 
   return {
     plugins: [vue(), vueDevTools(), tailwindcss()],
@@ -37,12 +44,22 @@ export default defineConfig(({ mode, command }) => {
             ),
           }
         : undefined,
+      // 더 긴 경로(배포 플랫폼 API)를 /api보다 먼저 둡니다.
       proxy: {
+        ...Object.fromEntries(
+          DEPLOYMENT_API_PATHS.map((path) => [
+            path,
+            {
+              target: env.OPS_DEPLOYMENT_API_TARGET || DEFAULT_DEPLOYMENT_API_TARGET,
+              changeOrigin: true,
+              headers: devMemberHeader,
+            },
+          ]),
+        ),
         '/api': {
           target: env.OPS_API_TARGET || DEFAULT_OPS_API_TARGET,
           changeOrigin: true,
-          // 로컬 모드(백엔드에 JWT 공개키 없음)에서 요청한 회원을 정합니다. 브라우저 번들에는 들어가지 않습니다.
-          headers: env.OPS_DEV_MEMBER_ID ? { 'X-Member-Id': env.OPS_DEV_MEMBER_ID } : undefined,
+          headers: devMemberHeader,
         },
       },
     },

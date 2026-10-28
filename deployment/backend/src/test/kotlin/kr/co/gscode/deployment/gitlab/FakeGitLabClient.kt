@@ -14,6 +14,9 @@ import java.util.concurrent.atomic.AtomicLong
 class FakeGitLabClient : GitLabClient {
     private val projects = ConcurrentHashMap<String, GitLabProject>()
     private val branches = ConcurrentHashMap<String, List<GitLabBranch>>()
+
+    /** 저장소 경로(소문자)별 이름입니다. GitLab처럼 같은 네임스페이스 안에서 이름도 유일해야 합니다. */
+    private val names = ConcurrentHashMap<String, String>()
     private val nextId = AtomicLong(1000)
     val forkRequests = CopyOnWriteArrayList<ForkRequest>()
     val invitations = CopyOnWriteArrayList<Invitation>()
@@ -36,9 +39,14 @@ class FakeGitLabClient : GitLabClient {
     @Volatile
     var failOnCompare = false
 
+    /** 0보다 크면 Fork가 그 횟수만큼 이름·경로가 겹친 것처럼 실패합니다(ERR-REPO-04). */
+    @Volatile
+    var forkConflicts = 0
+
     fun reset() {
         projects.clear()
         branches.clear()
+        names.clear()
         forkRequests.clear()
         invitations.clear()
         protections.clear()
@@ -48,13 +56,16 @@ class FakeGitLabClient : GitLabClient {
         failOnInvite = false
         failOnDelete = false
         failOnCompare = false
+        forkConflicts = 0
     }
 
     fun exists(path: String): Boolean = projects.containsKey(path.lowercase())
 
+    /** 저장소를 둡니다. [name]을 주지 않으면 경로의 마지막 부분을 이름으로 씁니다. */
     fun addProject(
         path: String,
         branches: List<GitLabBranch> = emptyList(),
+        name: String = path.substringAfterLast('/'),
     ): GitLabProject {
         val project =
             GitLabProject(
@@ -65,6 +76,7 @@ class FakeGitLabClient : GitLabClient {
                 httpUrlToRepo = "https://gitlab.example.com/$path.git",
             )
         projects[path.lowercase()] = project
+        names[path.lowercase()] = name
         this.branches[path.lowercase()] = branches
         return project
     }
@@ -76,12 +88,18 @@ class FakeGitLabClient : GitLabClient {
         name: String,
         path: String,
         namespacePath: String?,
+        description: String?,
     ): GitLabProject {
         check(projects.values.any { it.id == sourceProjectId }) { "Fork할 저장소가 없습니다: $sourceProjectId" }
-        val target = "${namespacePath ?: TOKEN_OWNER_NAMESPACE}/$path"
-        if (projects.containsKey(target.lowercase())) throw BusinessException(ErrorCode.REPO_PATH_DUPLICATED)
-        forkRequests.add(ForkRequest(sourceProjectId, name, path, namespacePath))
-        return addProject(target)
+        val namespace = namespacePath ?: TOKEN_OWNER_NAMESPACE
+        val target = "$namespace/$path"
+        val nameTaken = names.any { (other, otherName) -> other.substringBeforeLast('/') == namespace.lowercase() && otherName == name }
+        if (forkConflicts > 0 || projects.containsKey(target.lowercase()) || nameTaken) {
+            if (forkConflicts > 0) forkConflicts--
+            throw BusinessException(ErrorCode.REPO_PATH_DUPLICATED)
+        }
+        forkRequests.add(ForkRequest(sourceProjectId, name, path, namespacePath, description))
+        return addProject(target, name = name)
     }
 
     override fun inviteMember(
@@ -114,6 +132,7 @@ class FakeGitLabClient : GitLabClient {
     override fun deleteProject(projectPath: String) {
         if (failOnDelete) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
         projects.remove(projectPath.lowercase())
+        names.remove(projectPath.lowercase())
         branches.remove(projectPath.lowercase())
         deleted.add(projectPath)
     }
@@ -165,6 +184,7 @@ class FakeGitLabClient : GitLabClient {
         val name: String,
         val path: String,
         val namespacePath: String?,
+        val description: String?,
     )
 
     companion object {
