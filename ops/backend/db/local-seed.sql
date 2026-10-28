@@ -3,9 +3,10 @@
 -- 빈 DB에 실행하면 관리자가 member_id 1, 현업자가 member_id 2입니다.
 -- 로컬 모드(JWT 공개키 없음)에서 프론트엔드 .env의 OPS_DEV_MEMBER_ID에 이 번호를 넣으면 그 회원으로 요청합니다.
 
+-- sso_subject는 인증 서버와 같은 <tid>:<oid> 형식입니다(ADR 0037). 지어낸 테넌트라 Entra 로그인은 되지 않습니다.
 INSERT INTO "member" ("name", "sso_subject", "employee_no", "email", "role")
-VALUES ('로컬 관리자', 'local-ops-admin', 'LOCAL-OPS-ADMIN', 'ops-admin@example.com', 'ADMIN'),
-       ('로컬 현업자', 'local-ops-developer', 'LOCAL-OPS-DEV', 'ops-developer@example.com', 'DEVELOPER')
+VALUES ('로컬 관리자', '00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-0000000000a1', 'LOCAL-OPS-ADMIN', 'ops-admin@example.com', 'ADMIN'),
+       ('로컬 현업자', '00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-0000000000a2', 'LOCAL-OPS-DEV', 'ops-developer@example.com', 'DEVELOPER')
 ON CONFLICT DO NOTHING;
 
 -- 회원 번호 확인

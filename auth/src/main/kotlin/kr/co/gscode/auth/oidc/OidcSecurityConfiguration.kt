@@ -9,12 +9,16 @@ import kr.co.gscode.auth.security.SecurityErrors
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.controller.RefreshCookies
 import kr.co.gscode.auth.session.service.SessionService
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Condition
+import org.springframework.context.annotation.ConditionContext
+import org.springframework.context.annotation.Conditional
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
+import org.springframework.core.type.AnnotatedTypeMetadata
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.oauth2.client.registration.ClientRegistrations
@@ -28,8 +32,20 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.context.NullSecurityContextRepository
 
+/** 회사·개발용 등록 정보 가운데 하나라도 켜져 있으면 OIDC 로그인을 엽니다. 판단 기준은 [OidcRegistrationProperties.active]와 같습니다. */
+class OidcEnabledCondition : Condition {
+    override fun matches(
+        context: ConditionContext,
+        metadata: AnnotatedTypeMetadata,
+    ): Boolean =
+        listOf("corp", "dev").any { name ->
+            context.environment.getProperty("auth.oidc.$name.enabled", Boolean::class.java, true) &&
+                !context.environment.getProperty("auth.oidc.$name.issuer-uri").isNullOrBlank()
+        }
+}
+
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = ["auth.oidc.enabled"], havingValue = "true")
+@Conditional(OidcEnabledCondition::class)
 class OidcSecurityConfiguration {
     @Bean
     fun oidcRequests(flows: AppLoginFlowRepository): ConcurrentOidcRequestRepository = ConcurrentOidcRequestRepository(flows)
@@ -37,15 +53,18 @@ class OidcSecurityConfiguration {
     @Bean
     fun clientRegistrationRepository(properties: OidcProperties): ClientRegistrationRepository =
         InMemoryClientRegistrationRepository(
-            ClientRegistrations
-                .fromIssuerLocation(properties.issuerUri)
-                .registrationId(OidcProperties.REGISTRATION_ID)
-                .clientId(properties.clientId)
-                .clientSecret(properties.clientSecret)
-                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST)
-                .redirectUri(properties.redirectUri)
-                .scope("openid", "profile", "email")
-                .build(),
+            properties.providers.map { provider ->
+                val registration = properties.registration(provider)
+                ClientRegistrations
+                    .fromIssuerLocation(registration.issuerUri)
+                    .registrationId(provider.registrationId)
+                    .clientId(registration.clientId)
+                    .clientSecret(registration.clientSecret)
+                    .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST)
+                    .redirectUri(properties.redirectUri(provider))
+                    .scope("openid", "profile", "email")
+                    .build()
+            },
         )
 
     @Bean
@@ -81,27 +100,33 @@ class OidcSecurityConfiguration {
     ): SecurityFilterChain {
         // 로그인에 필요한 정보는 검증된 ID 토큰에서만 읽고 Graph/UserInfo 추가 권한을 요청하지 않습니다.
         val users = OidcUserService().apply { setRetrieveUserInfo { false } }
+        // 꺼진 등록 정보의 시작·콜백 주소는 이 체인에 넣지 않아 로그인할 수 없습니다.
+        val callbacks = properties.providers.map { it.callbackPath }.toTypedArray()
         http
-            .securityMatcher(OidcProperties.START_PATH, properties.callbackPath)
+            .securityMatcher(*properties.providers.map { it.startPath }.toTypedArray(), *callbacks)
             .authorizeHttpRequests { it.anyRequest().permitAll() }
-            .csrf { it.ignoringRequestMatchers(properties.callbackPath) }
+            .csrf { it.ignoringRequestMatchers(*callbacks) }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED) }
             .securityContext { it.securityContextRepository(NullSecurityContextRepository()) }
             .requestCache { it.disable() }
             .logout { it.disable() }
-            .addFilterBefore(OidcStartFilter(requests, browserCookies, appErrors), OAuth2AuthorizationRequestRedirectFilter::class.java)
-            .oauth2Login { login ->
+            .addFilterBefore(
+                OidcStartFilter(properties.providers.map { it.startPath }.toSet(), requests, browserCookies, appErrors),
+                OAuth2AuthorizationRequestRedirectFilter::class.java,
+            ).oauth2Login { login ->
                 login
                     .clientRegistrationRepository(registrations)
                     .authorizedClientRepository(LoginOnlyAuthorizedClients())
                     .authorizationEndpoint { it.authorizationRequestRepository(requests).authorizationRequestResolver(resolver) }
-                    .redirectionEndpoint { it.baseUri(properties.callbackPath) }
+                    .redirectionEndpoint { it.baseUri(IdentityProvider.CALLBACK_PREFIX + "*") }
                     .userInfoEndpoint { it.oidcUserService(users) }
                     .successHandler { request, response, authentication ->
                         response.setHeader("Cache-Control", "no-store")
                         response.setHeader("Referrer-Policy", "no-referrer")
                         try {
-                            val claims = OidcLoginClaims.read(authentication.principal as OidcUser, properties)
+                            val token = authentication as OAuth2AuthenticationToken
+                            val provider = requireNotNull(IdentityProvider.of(token.authorizedClientRegistrationId))
+                            val claims = OidcLoginClaims.read(token.principal as OidcUser, properties, provider)
                             val httpSession = request.getSession(true)
                             val grant =
                                 synchronized(httpSession) {

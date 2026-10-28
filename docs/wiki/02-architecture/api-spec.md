@@ -140,7 +140,9 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 #### 인증 서버 구현 계약 (S15P31A406-28, OIDC 전환 S15P31A406-314)
 
-- [ADR 0037](adr/0037-entra-oidc-login.md)에 따라 AUTH-02는 GET 인가 코드 콜백으로 처리합니다. 신규 연동 경로는 `/login/oauth2/code/ent`이며, Entra에 등록한 `AUTH_OIDC_REDIRECT_URI`로 기존 `/api/v1/auth/sso/acs` 또는 `/api/v1/auth/sso/callback`도 선택할 수 있습니다. 한 환경에서는 설정한 경로 하나만 활성화합니다.
+- [ADR 0037](adr/0037-entra-oidc-login.md)에 따라 AUTH-02는 GET 인가 코드 콜백으로 처리합니다. 등록 정보는 회사 `entra-corp`와 개발용 `entra-dev` 두 개이고(S15P31A406-360), 콜백은 `/login/oauth2/code/entra-corp`, `/login/oauth2/code/entra-dev`입니다. 켜진 등록 정보의 콜백만 받습니다.
+- AUTH-01은 `provider`(`CORP`·`DEV`, 선택)와 앱 로그인용 `appState`(선택)를 받습니다. `provider`를 주면 `/oauth2/authorization/entra-corp|entra-dev`로 302합니다. 주지 않았을 때 켜진 등록 정보가 하나면 그쪽으로, 둘이면 포털 `/login`(`appState`를 붙여)으로 302합니다. 꺼졌거나 모르는 `provider`는 400/ERR-COMMON-01입니다.
+- AUTH-05는 켜진 로그인 방식을 `{ "data": ["CORP", "DEV"] }` 순서로 줍니다(개발용을 끄면 `["CORP"]`). 로그인 화면이 버튼을 그릴 때 씁니다. `Cache-Control: no-store`.
 
 - `auth/`에서 JWT 발급·검증, Redis 세션·리프레시 세대 회전, OIDC 설정 기반 연동을 구현합니다. 실제 Azure AD 검증은 환경 제공 후 후속 이슈 [S15P31A406-316](https://ssafy.atlassian.net/browse/S15P31A406-316)에서 수행합니다.
 - local/dev/prod 모두 OIDC 인증을 사용합니다. mock 로그인 API는 제거했습니다. local은 HTTPS 기본이며 OIDC 미설정 시 503을 반환합니다. dev/prod는 OIDC 설정이 필수입니다. 프론트 HTTPS와 콜백 구현은 [인증 개발 가이드](../03-conventions/auth-sso-development.md)를 따릅니다.
@@ -157,8 +159,9 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login` | 비로그인 | 필수 | | OIDC SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/ent` (환경 설정으로 기존 콜백 경로 선택 가능) | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰을 검증해 최초 사용자를 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
+| AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login?provider={CORP\|DEV}&appState={}` | 비로그인 | 필수 | | 고른 Entra 테넌트로 OIDC SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/{entra-corp\|entra-dev}` | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰과 테넌트(`tid`)를 검증해 `<tid>:<oid>`로 회원을 찾거나 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
+| AUTH-05 | 로그인 방식 목록 | GET | `/api/v1/auth/sso/providers` | 비로그인 | 필수 | | 켜진 Entra 등록 정보(`CORP`·`DEV`)를 조회한다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
@@ -180,7 +183,8 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 화면 위치(S15P31A406-267): 사용자 · 역할 화면(ADM-01)은 운영 관리(`ops/frontend`의 `/users`)에 있습니다. 브라우저가 인증 서버 주소(`VITE_AUTH_BASE_URL`)로 USER-01(본인 확인)·02·03을 직접 부르고, 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)는 배포 포털과 운영 관리 출처를 허용합니다. 배포 포털에는 이 화면이 없고, 예전 주소 `/admin/users`는 운영 관리 화면으로 보냅니다.
 
 USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회원 ID로 활성 회원을 조회합니다.
-응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "role" } }`이며 `Cache-Control: no-store`를 설정합니다.
+응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "role", "identityProvider" } }`이며 `Cache-Control: no-store`를 설정합니다.
+`identityProvider`는 로그인한 Entra 테넌트(`CORP`·`DEV`)입니다. 회원 식별자의 `tid`로 정하며, 옛 형식이거나 꺼진 테넌트면 `null`입니다(S15P31A406-360). 같은 사람의 회사·개발용 계정은 서로 다른 회원입니다.
 다른 회원 ID를 요청 파라미터로 받아 조회하지 않습니다. 미인증·만료·로그아웃·비활성 회원은 401입니다.
 온보딩 완료 여부와 담당 프로젝트 목록은 아직 포함하지 않습니다.
 

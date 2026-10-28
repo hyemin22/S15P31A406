@@ -72,7 +72,7 @@ test('로컬·운영 렌더링의 로그가 인증 쿼리와 민감 헤더를 �
       try {
         status = await new Promise((resolve, reject) => {
           const request = http.get({ hostname: '127.0.0.1', port,
-            path: '/login/oauth2/code/ent?code=synthetic-secret-code&state=synthetic-secret-state',
+            path: '/login/oauth2/code/entra-dev?code=synthetic-secret-code&state=synthetic-secret-state',
             headers: { Cookie: 'session=synthetic-secret-cookie', Authorization: 'Bearer synthetic-secret-token',
               Referer: 'https://example.invalid/?code=synthetic-secret-referer' },
           }, (response) => { response.resume(); response.on('end', () => resolve(response.statusCode)) })

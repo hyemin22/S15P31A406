@@ -43,7 +43,7 @@ ls .local-certs   # localhost.pem, localhost-key.pem, jwt-public.pem, jwt-privat
 ### 2. 설정 파일
 
 `.env`가 없으면 `.env.example`에서 만든다. 비밀번호와 웹훅 토큰은 무작위 값으로, `<저장소>`는 저장소 절대 경로로 채운다.
-아직 값이 없는 Azure 키와 GitLab 키는 주석으로 돌린다. 빈 메타데이터로 `AUTH_SAML_ENABLED=true`이면 인증 서버가 뜨지 않는다.
+아직 값이 없는 Entra 키와 GitLab 키는 주석으로 돌린다. Entra issuer가 비어 있으면 그 등록 정보는 꺼지고, issuer만 있고 Client ID/Secret이 비면 인증 서버가 뜨지 않는다.
 
 ```sh
 R=$(pwd -W)
@@ -55,7 +55,7 @@ test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand
   -e "s/^S3_SECRET_KEY=\$/S3_SECRET_KEY=$(openssl rand -hex 24)/" \
   -e "s/^HARBOR_ADMIN_PASSWORD=\$/HARBOR_ADMIN_PASSWORD=$(openssl rand -hex 12)/" \
   -e "s#<저장소>#$R#g" \
-  -e 's/^\(AUTH_SAML_ENABLED\|AUTH_SAML_METADATA_LOCATION\|AUTH_SAML_ENTITY_ID\|GITLAB_TOKEN\|GITLAB_FORK_NAMESPACE\)=/#\1=/' \
+  -e 's/^\(AUTH_OIDC_\(DEV\|CORP\)_\(ISSUER_URI\|CLIENT_ID\|CLIENT_SECRET\)\|GITLAB_TOKEN\|GITLAB_FORK_NAMESPACE\)=/#\1=/' \
   .env.example > .env
 ```
 
@@ -131,7 +131,7 @@ curl -s -o /dev/null -w "ops-frontend=%{http_code}\n" https://admin.gscode.local
 curl -s -o /dev/null -w "sso/login=%{http_code}\n" https://localhost:8082/api/v1/auth/sso/login --ssl-no-revoke
 ```
 
-- `sso/login`이 503이면 SAML 값이 없는 것이다. 302이면 로그인할 수 있다.
+- `sso/login`이 503이면 Entra OIDC 값이 없는 것이다. 302이면 로그인할 수 있다(켜진 등록 정보가 하나면 `/oauth2/authorization/entra-dev` 등으로, 둘이면 포털 `/login`으로 간다).
 - 3-1을 했다면 `http://localhost:18084/api/v2.0/ping`(Harbor), `http://localhost:18085/healthz`(Argo CD)가 200이고, `http://nothing.gscode.localhost/`가 404(Envoy Gateway가 응답)인지 확인한다.
 - GitLab 값이 있으면 토큰을 출력하지 않고 `https://lab.ssafy.com/api/v4/user`가 200인지 확인한다.
 

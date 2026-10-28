@@ -67,7 +67,7 @@ Azure와 GitLab 값은 스킬이 묻지 않습니다. 2절대로 `.env`에 직�
    openssl pkey -in .local-certs/jwt-private.pem -pubout -out .local-certs/jwt-public.pem
    ```
 
-4. 개발용 Entra 앱의 OIDC issuer·Client ID·Secret을 승인된 경로로 받습니다([인증 개발 가이드](auth-sso-development.md)). 등록된 콜백 `https://auth.gscode.localhost/login/oauth2/code/ent`는 유지합니다.
+4. 개발용 Entra 앱의 OIDC issuer·Client ID·Secret을 승인된 경로로 받습니다([인증 개발 가이드](auth-sso-development.md)). 그 앱의 Web Redirect URI에 `https://auth.gscode.localhost/login/oauth2/code/entra-dev`가 있어야 합니다(S15P31A406-360에서 `.../ent`에서 바뀜). 회사 Entra로도 시험하려면 회사 앱 값과 `.../entra-corp` 콜백을 함께 준비합니다.
 5. GitLab 토큰을 준비합니다. 템플릿 저장소를 읽고 Fork할 수 있어야 합니다. Fork가 실제로 생기므로 테스트 전용 그룹을 정해 둡니다.
 
 인증서·키·설정 파일은 worktree 사이에 자동으로 복사되지 않습니다. 새 worktree에서는 다시 만들거나 복사합니다.
@@ -80,7 +80,7 @@ Docker Compose와 인증·배포·운영 백엔드가 모두 저장소 루트의
 cp .env.example .env
 ```
 
-- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Entra(`AUTH_OIDC_ENABLED=true`, `AUTH_OIDC_ISSUER_URI`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET`, `AUTH_OIDC_REDIRECT_URI`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
+- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Entra 개발용(`AUTH_OIDC_DEV_ISSUER_URI`, `AUTH_OIDC_DEV_CLIENT_ID`, `AUTH_OIDC_DEV_CLIENT_SECRET`, 회사 Entra로도 시험할 때만 `AUTH_OIDC_CORP_*`. 콜백 주소는 `AUTH_PUBLIC_ORIGIN`으로 정해집니다), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
 - **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
 - **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호와 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
 - **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
@@ -197,13 +197,13 @@ docker compose up -d --build
      mkcert -cert-file .local-certs/gscode-localhost.pem -key-file .local-certs/gscode-localhost-key.pem gscode.localhost "*.gscode.localhost" "*.dev.gscode.localhost"
      ```
 
-  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 기본 중앙 인증 주소는 OIDC 콜백이 등록된 `https://localhost:8082`입니다. 전용 도메인 `https://auth.gscode.localhost`로 통일할 때는 [인증 개발 가이드](auth-sso-development.md#로컬-전용-도메인)에 따라 Web Redirect URI, 로컬 HTTPRoute와 프론트 호스트를 함께 맞춥니다.
+  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 중앙 인증 주소는 [로컬 URL 컨벤션](local-domains.md)의 `https://auth.gscode.localhost`입니다. Entra 콜백도 이 주소에 `/login/oauth2/code/entra-dev`(회사는 `entra-corp`)를 붙여 만들므로, [인증 개발 가이드](auth-sso-development.md#로컬-전용-도메인)에 따라 Web Redirect URI와 로컬 HTTPRoute를 함께 맞춥니다.
 
      ```dotenv
      AUTH_APP_ACCESS_ENABLED=true
      SERVICE_BASE_DOMAIN=gscode.localhost
      SERVICE_URL_SCHEME=https
-     AUTH_PUBLIC_ORIGIN=https://localhost:8082
+     AUTH_PUBLIC_ORIGIN=https://auth.gscode.localhost
      ```
 
   3. 운영 관리 프론트의 `ops/frontend/.env.https.local`에 로그인 확인 주소를 더합니다(2절).
@@ -426,7 +426,7 @@ nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.co
 | --- | --- |
 | `https://localhost:8082/actuator/health`, `http://localhost:8080/actuator/health`, `http://localhost:18081/actuator/health` | 모두 200 |
 | `https://gscode.localhost:5173`, `https://admin.gscode.localhost:5174` | 인증서 경고 없이 열림 |
-| `https://localhost:8082/api/v1/auth/sso/login` | Microsoft 로그인 화면으로 이동. 503이면 OIDC 값이 없음 |
+| `https://localhost:8082/api/v1/auth/sso/login` | 켜진 Entra 등록 정보가 하나면 Microsoft 로그인 화면으로, 둘이면 포털 로그인 화면(버튼 두 개)으로 이동. 503이면 OIDC 값이 없음 |
 | `http://localhost:8080/swagger-ui.html`, `http://localhost:18081/swagger-ui.html` | Authorize 버튼이 보임 |
 
 ## 5. 역할 전환과 테스트 데이터
