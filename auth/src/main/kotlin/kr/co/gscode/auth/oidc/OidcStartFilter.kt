@@ -10,12 +10,12 @@ import org.springframework.dao.DataAccessException
 import org.springframework.web.filter.OncePerRequestFilter
 
 class OidcStartFilter(
+    private val startPaths: Set<String>,
     private val requests: ConcurrentOidcRequestRepository,
     private val cookies: BrowserCookies,
     private val errors: AppAccessErrors,
 ) : OncePerRequestFilter() {
-    override fun shouldNotFilter(request: HttpServletRequest): Boolean =
-        request.method != "GET" || request.requestURI != OidcProperties.START_PATH
+    override fun shouldNotFilter(request: HttpServletRequest): Boolean = request.method != "GET" || request.requestURI !in startPaths
 
     override fun doFilterInternal(
         request: HttpServletRequest,

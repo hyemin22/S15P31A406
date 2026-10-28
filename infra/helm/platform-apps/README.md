@@ -4,10 +4,10 @@
 
 ## Entra OIDC 설정
 
-인증 프로토콜은 [ADR 0037](../../../docs/wiki/02-architecture/adr/0037-entra-oidc-login.md)의 OIDC를 사용합니다.
-`auth-env` ExternalSecret은 `<global.ssmPrefix>/auth/oidc-issuer-uri`, `auth/oidc-client-id`, `auth/oidc-client-secret`을 읽습니다.
-회사 연동용 앱의 값을 사람이 먼저 등록하고 배포합니다. 로컬 개발용 Entra 설정과 공유하지 않습니다.
-클레임 이름은 `global.oidc`, 콜백은 인증 호스트의 `/api/v1/auth/sso/acs`이며 Entra Web Redirect URI에 같은 주소를 등록합니다.
+인증 프로토콜은 [ADR 0037](../../../docs/wiki/02-architecture/adr/0037-entra-oidc-login.md)의 OIDC를 사용합니다. 등록 정보는 개발용(`global.oidc.dev`, 기본 켜짐)과 회사(`global.oidc.corp`, 기본 꺼짐) 두 개입니다(S15P31A406-360).
+`auth-env` ExternalSecret은 켠 등록 정보의 `<global.ssmPrefix>/auth/oidc/<dev|corp>/issuer-uri`, `client-id`, `client-secret`만 읽습니다. 값을 사람이 먼저 등록하고 켭니다. 값 없이 켜면 ExternalSecret 동기화가 실패합니다. 둘 다 끄면 렌더링을 거절합니다.
+`global.oidc.dev.enabled`는 인증 서버의 `AUTH_OIDC_DEV_ENABLED`로도 들어가, 끄면 개발용 로그인 버튼과 시작·콜백 주소가 함께 닫힙니다. 클레임 이름은 등록 정보마다 `nameClaim`·`emailClaim`·`employeeNumberClaim`입니다.
+콜백은 인증 호스트의 `/login/oauth2/code/entra-dev`, `/login/oauth2/code/entra-corp`이며 각 Entra 앱의 Web Redirect URI에 같은 주소를 등록합니다.
 기존 SAML SSM 값을 새 키로 자동 변환하지 않습니다. 이 변경은 차트·Terraform 소스만 갱신하며 실제 인프라에는 적용하지 않습니다.
 
 ## 운영 관리 가짜 구현 허용

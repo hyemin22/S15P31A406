@@ -24,7 +24,7 @@
 - 두 프론트의 `OPS_API_TARGET`은 `http://localhost:18081`입니다. 포털 알림과 관리자 API가 같은 운영 백엔드를 사용해야 합니다.
 - Argo CD 루트 Application의 `env.platformOrigin`은 포털 출처로 맞춥니다. 실제 앱 HTTPRoute의 `frame-ancestors`가 변경된 것을 확인해야 합니다.
 - 정적 게이트웨이의 `GSCODE_HOME_URL`도 포털 주소로 맞춥니다. 앱 로그인 후 복귀와 오류 화면의 홈 링크에 사용합니다.
-- Entra Web Redirect URI는 기존 `https://auth.gscode.localhost/login/oauth2/code/ent`를 유지합니다. 포털 주소 변경 때문에 Entra 콜백이나 플랫폼 JWT issuer·audience를 바꾸지 않습니다.
+- Entra Web Redirect URI는 `https://auth.gscode.localhost/login/oauth2/code/entra-dev`(회사 Entra는 `.../entra-corp`)입니다. S15P31A406-360에서 등록 정보가 둘로 나뉘며 예전 `.../ent`에서 바뀌었습니다. 포털 주소 변경 때문에 플랫폼 JWT issuer·audience를 바꾸지 않습니다.
 
 `localhost:5173`, `portal.gscode.localhost`, `ops.gscode.localhost`는 최종 접속 주소로 사용하지 않습니다. CSP 와일드카드, SameSite 완화, 토큰의 URL 전달로 호환시키지 않습니다.
 

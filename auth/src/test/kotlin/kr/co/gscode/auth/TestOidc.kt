@@ -27,22 +27,30 @@ import java.util.concurrent.Executors
 
 /** 실제 코드 교환·JWKS 조회·JWT 검증을 실행하는 합성 서버입니다. 기업 인증 정보는 사용하지 않습니다. */
 internal object TestOidc {
+    /** 개발용 테넌트(entra-dev). 회사 테넌트는 [CORP_TENANT]입니다. */
     const val TENANT = "00000000-0000-4000-8000-000000000001"
     const val ISSUER = "https://login.microsoftonline.com/$TENANT/v2.0"
     const val CLIENT_ID = "00000000-0000-4000-8000-000000000002"
-    const val CALLBACK_PATH = "/login/oauth2/code/ent"
-    const val REDIRECT = "https://localhost$CALLBACK_PATH"
-    private const val SECRET = "synthetic-client-secret"
+    const val CORP_TENANT = "00000000-0000-4000-8000-0000000000c1"
+    const val CORP_ISSUER = "https://login.microsoftonline.com/$CORP_TENANT/v2.0"
+    const val CORP_CLIENT_ID = "00000000-0000-4000-8000-0000000000c2"
+    const val OID = "00000000-0000-4000-8000-00000000abc3"
+    const val BASE_URL = "https://localhost"
+    const val CALLBACK_PATH = "/login/oauth2/code/entra-dev"
+    const val CORP_CALLBACK_PATH = "/login/oauth2/code/entra-corp"
+    const val REDIRECT = BASE_URL + CALLBACK_PATH
+    const val SECRET = "synthetic-client-secret"
     private val key = RSAKeyGenerator(2048).keyID("synthetic-oidc").generate()
     private val otherKey = RSAKeyGenerator(2048).keyID("untrusted").generate()
     private val codes = ConcurrentHashMap<String, Grant>()
     private val pool = Executors.newCachedThreadPool()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
 
+    /** null이면 로그인을 시작한 등록 정보의 값을 씁니다. */
     data class Variant(
-        val audience: String = CLIENT_ID,
-        val issuer: String = ISSUER,
-        val tenant: String = TENANT,
+        val audience: String? = null,
+        val issuer: String? = null,
+        val tenant: String? = null,
         val expired: Boolean = false,
         val invalidSignature: Boolean = false,
         val unsigned: Boolean = false,
@@ -74,9 +82,9 @@ internal object TestOidc {
             val valid =
                 exchange.requestMethod == "POST" &&
                     grant != null &&
-                    parameters["client_id"] == CLIENT_ID &&
+                    parameters["client_id"] == grant.request.clientId &&
                     parameters["client_secret"] == SECRET &&
-                    parameters["redirect_uri"] == REDIRECT &&
+                    parameters["redirect_uri"] == grant.request.redirectUri &&
                     parameters["grant_type"] == "authorization_code" &&
                     grant.request.additionalParameters["code_challenge"] == challenge
             val body =
@@ -99,20 +107,21 @@ internal object TestOidc {
         )
     }
 
-    fun registration(): ClientRegistration {
+    fun registration(corp: Boolean = false): ClientRegistration {
         val origin = "http://127.0.0.1:${server.address.port}"
+        val id = if (corp) "entra-corp" else "entra-dev"
         return ClientRegistration
-            .withRegistrationId("ent")
-            .clientId(CLIENT_ID)
+            .withRegistrationId(id)
+            .clientId(if (corp) CORP_CLIENT_ID else CLIENT_ID)
             .clientSecret(SECRET)
             .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_POST)
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-            .redirectUri(REDIRECT)
+            .redirectUri("$BASE_URL/login/oauth2/code/$id")
             .scope("openid", "profile", "email")
             .authorizationUri("$origin/authorize")
             .tokenUri("$origin/token")
             .jwkSetUri("$origin/jwks")
-            .issuerUri(ISSUER)
+            .issuerUri(if (corp) CORP_ISSUER else ISSUER)
             .userNameAttributeName("sub")
             .build()
     }
@@ -125,10 +134,11 @@ internal object TestOidc {
     private fun idToken(grant: Grant): String {
         val now = Instant.now()
         val variant = grant.variant
+        val corp = grant.request.clientId == CORP_CLIENT_ID
         val values =
             mutableMapOf<String, Any>(
-                "tid" to variant.tenant,
-                "oid" to "00000000-0000-4000-8000-000000000003",
+                "tid" to (variant.tenant ?: if (corp) CORP_TENANT else TENANT),
+                "oid" to OID,
                 "name" to "Synthetic User",
                 "email" to "synthetic@example.invalid",
                 "employeeNo" to "synthetic-001",
@@ -137,8 +147,8 @@ internal object TestOidc {
         val builder =
             JWTClaimsSet
                 .Builder()
-                .issuer(variant.issuer)
-                .audience(variant.audience)
+                .issuer(variant.issuer ?: if (corp) CORP_ISSUER else ISSUER)
+                .audience(variant.audience ?: grant.request.clientId)
                 .subject("synthetic-pairwise-sub")
                 .issueTime(Date.from(now.minusSeconds(120)))
                 .expirationTime(Date.from(if (variant.expired) now.minusSeconds(600) else now.plusSeconds(120)))

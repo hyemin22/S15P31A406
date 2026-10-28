@@ -1,18 +1,40 @@
 # 인증 개발 환경: HTTPS와 Entra OIDC
 
-관련 이슈: S15P31A406-314, S15P31A406-315, S15P31A406-316. 멘토 안내에 따라 SAML을 제거하고 OIDC를 사용합니다([ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md)).
+관련 이슈: S15P31A406-314, S15P31A406-315, S15P31A406-316, S15P31A406-360. 멘토 안내에 따라 SAML을 제거하고 OIDC를 사용합니다([ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md)).
+
+## 등록 정보 두 개: 회사와 개발용
+
+한 인증 서버가 두 Entra 테넌트로 로그인을 받습니다(S15P31A406-360). 로그인 화면에는 켜진 등록 정보만 버튼으로 보입니다.
+
+| 등록 정보(registrationId) | 버튼 | 켜지는 조건 | Redirect URI |
+| --- | --- | --- | --- |
+| `entra-corp` | 회사 계정으로 로그인 | `AUTH_OIDC_CORP_ISSUER_URI`가 있으면 | `<AUTH_PUBLIC_ORIGIN>/login/oauth2/code/entra-corp` |
+| `entra-dev` | 개발용 계정으로 로그인 | `AUTH_OIDC_DEV_ENABLED`(기본 true)이고 `AUTH_OIDC_DEV_ISSUER_URI`가 있으면 | `<AUTH_PUBLIC_ORIGIN>/login/oauth2/code/entra-dev` |
+
+- 회사 값이 아직 없는 환경은 개발용만으로 뜹니다. 개발이 끝나면 `AUTH_OIDC_DEV_ENABLED=false`로 개발용 버튼과 시작·콜백 주소를 함께 닫습니다.
+- issuer를 넣으면 Client ID/Secret도 있어야 합니다. 일부만 있으면 기동을 거절합니다. 두 등록 정보의 테넌트가 같아도 거절합니다.
+- dev/prod 프로필은 하나 이상 켜져 있어야 기동합니다. local은 둘 다 없으면 로그인 시작에 503을 줍니다.
+- 로그인 시작(`/api/v1/auth/sso/login`)은 `provider=CORP|DEV`를 받습니다. 없을 때 켜진 것이 하나면 바로 그쪽으로, 둘이면 포털 `/login`(앱 로그인은 `appState`를 붙여서)으로 보내 고르게 합니다. 포털은 `/api/v1/auth/sso/providers`로 켜진 목록을 받아 버튼을 그립니다.
+
+### 회원 식별자와 계정 구분
+
+- 회원 식별자 `member.sso_subject`는 `<tid>:<oid>`(소문자 GUID)입니다. ID 토큰의 `tid`가 그 등록 정보의 issuer 테넌트와 같아야 하고, 다르면 로그인을 거절합니다.
+- **같은 사람이 회사 계정과 개발용 계정을 둘 다 쓰면 서로 다른 회원입니다.** 이름·이메일이 같아도 합치지 않습니다. 역할(승인자·관리자)과 앱 담당·권한도 회원마다 따로 줍니다.
+- 개발용 계정의 사번 클레임은 UUID라 회사 사번과 겹치지 않습니다.
+- 내 정보(`/api/v1/users/me`)의 `identityProvider`(`CORP`·`DEV`)로 지금 어느 계정으로 로그인했는지 봅니다. 회원 식별자의 `tid`로 정하므로 DB에 따로 저장하지 않습니다.
+- 운영의 기존 회원(SAML 시절 `oid`만 저장)은 [DB 변경 0007](../02-architecture/db-changes/0007-2026-10-28-member-sso-subject-tenant.md)로 개발용 테넌트를 앞에 붙입니다.
 
 ## 환경별 연결
 
 | 실행 환경 | 연결 대상 | 저장소·키 |
 | --- | --- | --- |
-| local | 팀 개발용 Entra 테넌트/앱 | 개발 전용 DB·Redis. JWT 키를 생략하면 임시 키 생성 |
-| dev | 팀 개발용 Entra 테넌트/앱 | 개발 전용 DB·Redis·고정 JWT 키 |
-| prod | 사측 Entra 테넌트/앱 | 회사 연동 환경의 DB·Redis·고정 JWT 키 |
+| local | 팀 개발용 Entra(필요하면 회사 Entra도) | 개발 전용 DB·Redis. JWT 키를 생략하면 임시 키 생성 |
+| dev | 팀 개발용 Entra | 개발 전용 DB·Redis·고정 JWT 키 |
+| prod | 개발용 Entra와 회사 Entra(회사 값 등록 뒤) | 회사 연동 환경의 DB·Redis·고정 JWT 키 |
 
-같은 코드와 이미지에 환경별 설정을 주입합니다. 프론트에서 테넌트를 선택하지 않습니다.
-local/dev/prod를 혼용하지 않습니다. dev/prod는 OIDC 비활성화·필수 값 누락 시 기동을 거절하며 개발용 앱으로 자동 대체하지 않습니다.
-현재 DB는 환경당 하나의 IdP를 전제로 합니다. 개발 DB의 issuer만 사측으로 바꾸거나 이메일로 회원을 자동 병합하지 않습니다.
+같은 코드와 이미지에 환경별 설정을 주입합니다.
+local/dev/prod를 혼용하지 않습니다. dev/prod는 켜진 등록 정보가 없거나 필수 값이 빠지면 기동을 거절합니다.
+이메일로 회원을 자동 병합하지 않습니다.
 
 ## 로컬 설정
 
@@ -22,38 +44,38 @@ JDK 21, PostgreSQL 16, Redis와 로컬 HTTPS 인증서를 준비합니다. 인�
 로컬 CA 개인키·JWT 개인키·실제 Entra 설정은 커밋하지 않습니다. HTTPS 인증서와 플랫폼 JWT 키는 서로 다른 용도입니다.
 
 개발용 Entra 테넌트에 OIDC 앱을 등록하고 허용된 테스트 계정을 할당합니다. 기존 개발용 앱의 SAML 설정만으로 OIDC 로그인이 준비되는 것은 아닙니다.
-해당 앱에서 발급한 Client ID/Secret과 같은 테넌트의 Issuer를 사용합니다. 회사 앱의 값을 개발용 앱과 섞지 않습니다.
+해당 앱에서 발급한 Client ID/Secret과 같은 테넌트의 Issuer를 `AUTH_OIDC_DEV_*`에 둡니다. 회사 앱 값은 `AUTH_OIDC_CORP_*`에만 두고 섞지 않습니다.
 
 루트의 Git 제외 파일 `.env` 또는 `.env.azure.local.properties`에 설정합니다. Windows에서 `.env.txt`로 저장되지 않았는지 확인합니다.
 예제 파일은 키 이름만 제공하므로, 비어 있는 선택 항목을 모두 복사하지 말고 사용할 항목만 채웁니다. 빈 문자열은 기본값을 덮어씁니다.
 
 ```properties
-AUTH_OIDC_ENABLED=true
-AUTH_OIDC_ISSUER_URI=https://login.microsoftonline.com/<개발용_TENANT_ID>/v2.0
-AUTH_OIDC_CLIENT_ID=<개발용_APP_CLIENT_ID>
-AUTH_OIDC_CLIENT_SECRET=<개발용_APP_CLIENT_SECRET>
-AUTH_OIDC_REDIRECT_URI=https://auth.gscode.localhost/login/oauth2/code/ent
+AUTH_OIDC_DEV_ISSUER_URI=https://login.microsoftonline.com/<개발용_TENANT_ID>/v2.0
+AUTH_OIDC_DEV_CLIENT_ID=<개발용_APP_CLIENT_ID>
+AUTH_OIDC_DEV_CLIENT_SECRET=<개발용_APP_CLIENT_SECRET>
+# 회사 Entra로도 시험할 때만
+#AUTH_OIDC_CORP_ISSUER_URI=https://login.microsoftonline.com/<회사_TENANT_ID>/v2.0
+#AUTH_OIDC_CORP_CLIENT_ID=<회사_APP_CLIENT_ID>
+#AUTH_OIDC_CORP_CLIENT_SECRET=<회사_APP_CLIENT_SECRET>
 ```
 
-통합 개발에서는 위 콜백을 사용합니다. 기존 ACS 경로도 호환 설정으로 유지할 수 있지만 SAML POST를 받지 않고 OIDC GET 콜백을 처리합니다.
-신규 연동은 `/login/oauth2/code/ent`를 권장하며 `/api/v1/auth/sso/callback`도 지정할 수 있습니다. 어느 경로든 Entra 앱의 Web Redirect URI에 정확히 등록해야 합니다. 한 환경에서는 설정한 콜백 경로 하나만 받습니다.
+콜백 주소는 따로 설정하지 않습니다. `AUTH_PUBLIC_ORIGIN`(로컬 기본 `https://auth.gscode.localhost`) 뒤에 `/login/oauth2/code/entra-dev`, `/login/oauth2/code/entra-corp`를 붙인 주소이고, 각 Entra 앱의 Web Redirect URI에 정확히 등록해야 합니다. 예전 `/login/oauth2/code/ent`, `/api/v1/auth/sso/acs`는 더 받지 않습니다.
 Redirect URI는 Microsoft가 인증 결과를 돌려주는 인증 서버 주소입니다. 로그인 완료 후 포털로 돌아가는 `AUTH_SUCCESS_URL`과 다릅니다.
 
 Issuer에 Tenant ID가 포함됩니다. 서버가 Issuer의 OpenID Connect 메타데이터를 읽으므로 별도 메타데이터 URL·Tenant ID 변수는 필요하지 않습니다.
 특정 테넌트의 v2 Issuer를 사용하며 `common`·`organizations`는 허용하지 않습니다.
 
-OIDC를 켜지 않은 local은 외부 인증 정보를 조회하지 않고 로그인 시작에 503을 반환합니다. 익명 토큰 발급·비밀번호 로그인은 제공하지 않습니다.
+issuer를 하나도 넣지 않은 local은 외부 인증 정보를 조회하지 않고 로그인 시작에 503을 반환합니다. 익명 토큰 발급·비밀번호 로그인은 제공하지 않습니다.
 
 ## 로컬 전용 도메인
 
 로컬 HTTPS Gateway가 있는 통합 개발 환경에서는 아래 주소를 사용합니다.
 
 ```properties
-AUTH_OIDC_REDIRECT_URI=https://auth.gscode.localhost/login/oauth2/code/ent
 AUTH_PUBLIC_ORIGIN=https://auth.gscode.localhost
 ```
 
-Entra의 **앱 등록 → 인증 → Web**에도 같은 Redirect URI를 등록합니다. 로그인 프론트는 `https://login.gscode.localhost:<프론트 포트>`처럼 같은 HTTPS 사이트의 호스트를 쓰고, `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`로 설정합니다. 서버의 허용 Origin과 성공 URL도 해당 프론트 주소로 맞춥니다. 프론트 인증서에는 실제 호스트 이름이 포함되어야 합니다.
+Entra의 **앱 등록 → 인증 → Web**에 `https://auth.gscode.localhost/login/oauth2/code/entra-dev`(회사 앱은 `.../entra-corp`)를 등록합니다. 로그인 프론트는 `https://login.gscode.localhost:<프론트 포트>`처럼 같은 HTTPS 사이트의 호스트를 쓰고, `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`로 설정합니다. 서버의 허용 Origin과 성공 URL도 해당 프론트 주소로 맞춥니다. 프론트 인증서에는 실제 호스트 이름이 포함되어야 합니다.
 
 Docker Desktop 로컬 클러스터에는 기존 `gscode-gateway/gscode` HTTPS Gateway, `gscode-local-tls` 인증서와 `gscode-gateway/auth` Backend가 필요합니다. Backend는 기존 `host.docker.internal:8082` 인증 서버를 가리킵니다. 이 조건을 확인한 뒤 로컬 전용 경로를 적용합니다.
 
@@ -61,7 +83,7 @@ Docker Desktop 로컬 클러스터에는 기존 `gscode-gateway/gscode` HTTPS Ga
 kubectl --context docker-desktop apply -f infra/k8s/local/auth-oidc-route.yaml
 ```
 
-이 경로는 로그인·세션 API, OIDC 시작·콜백만 노출합니다. `/internal`과 관리 엔드포인트, MCP 인가 서버의 외부 경로는 포함하지 않습니다. 운영 EKS에는 적용하지 않습니다. `localhost` 프론트와 `auth.gscode.localhost` 인증 서버를 섞으면 Strict 쿠키가 전송되지 않으므로, 쿠키 정책을 완화하는 대신 프론트 호스트를 맞춥니다.
+이 경로는 로그인·세션 API, 두 등록 정보의 OIDC 시작·콜백만 노출합니다. `/internal`과 관리 엔드포인트, MCP 인가 서버의 외부 경로는 포함하지 않습니다. 운영 EKS에는 적용하지 않습니다. `localhost` 프론트와 `auth.gscode.localhost` 인증 서버를 섞으면 Strict 쿠키가 전송되지 않으므로, 쿠키 정책을 완화하는 대신 프론트 호스트를 맞춥니다.
 
 ### 기존 서비스 UI 연결
 
@@ -77,16 +99,18 @@ kubectl --context docker-desktop apply -f infra/k8s/local/auth-oidc-route.yaml
 
 ## 사용자 클레임
 
+등록 정보마다 클레임 이름을 따로 정합니다. `<REG>`는 `DEV` 또는 `CORP`입니다.
+
 | 환경변수 | 기본값 | 용도 |
 | --- | --- | --- |
-| AUTH_OIDC_SUBJECT_CLAIM | oid | oid만 허용하며 다른 값은 기동 시 거절 |
-| AUTH_OIDC_NAME_CLAIM | name | 표시 이름 |
-| AUTH_OIDC_EMAIL_CLAIM | email | 이메일 |
-| AUTH_OIDC_EMPLOYEE_NUMBER_CLAIM | employeeNo | 사번 |
-| AUTH_OIDC_FORCE_LOGIN | true | Microsoft 화면에서 계정 재확인(prompt=login) |
+| AUTH_OIDC_<REG>_NAME_CLAIM | name | 표시 이름 |
+| AUTH_OIDC_<REG>_EMAIL_CLAIM | email | 이메일 |
+| AUTH_OIDC_<REG>_EMPLOYEE_NUMBER_CLAIM | employeeNo | 사번 |
+| AUTH_OIDC_FORCE_LOGIN | true | 두 등록 정보 공통. Microsoft 화면에서 계정 재확인(prompt=login) |
 
-로그인에는 고유 식별자·이름·이메일·사번이 필요합니다. ID 토큰의 `tid`도 설정한 테넌트와 같아야 합니다.
-Microsoft의 `sub`는 앱별 식별자이므로 기존 SAML의 `user.objectid`와 같다고 가정하지 않습니다. 기본 매핑은 `oid`입니다.
+회원 식별자는 `tid`와 `oid`로 고정하며 설정으로 바꿀 수 없습니다(예전 `AUTH_OIDC_SUBJECT_CLAIM`은 없앴습니다).
+로그인에는 `tid`·`oid`(GUID)·이름·이메일·사번이 필요합니다. ID 토큰의 `tid`는 그 등록 정보의 테넌트와 같아야 합니다.
+Microsoft의 `sub`는 앱별 식별자이므로 쓰지 않습니다.
 이름·이메일로 계정을 연결하지 않으며, 사번이 없을 때 다른 값을 자동 생성하지 않습니다.
 
 첫 로그인에서 클레임 제공 여부를 확인합니다. 검증된 ID 토큰에서 필수 클레임이 누락되면 회원·세션을 생성하지 않고 401을 반환합니다.
@@ -114,8 +138,8 @@ Redis는 `AUTH_REDIS_HOST`, `AUTH_REDIS_PORT`, `AUTH_REDIS_USERNAME`, `AUTH_REDI
 각 앱의 Git 제외 파일 `.env.https.local`에는 `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`를 설정합니다.
 `VITE_` 값은 브라우저에 공개되므로 Client Secret·DB 비밀번호·개인키를 넣지 않습니다.
 
-1. 로그인 버튼은 브라우저를 `/api/v1/auth/sso/login`으로 이동시킵니다.
-2. 서버는 `/oauth2/authorization/ent`에서 state·nonce·PKCE(S256)를 생성하고 Microsoft 로그인 화면으로 보냅니다.
+1. 포털 로그인 화면은 켜진 등록 정보마다 버튼을 그리고, 누른 버튼의 `provider`로 브라우저를 `/api/v1/auth/sso/login?provider=CORP|DEV`로 보냅니다.
+2. 서버는 `/oauth2/authorization/entra-corp` 또는 `/oauth2/authorization/entra-dev`에서 state·nonce·PKCE(S256)를 생성하고 그 테넌트의 Microsoft 로그인 화면으로 보냅니다.
 3. Microsoft에서 계정 입력·MFA를 완료하면 등록된 Redirect URI로 일회용 코드가 돌아옵니다.
 4. 서버는 코드 교환과 ID 토큰 검증 후 기존 플랫폼 회원·Redis 세션을 만들고 브라우저 쿠키를 설정합니다.
 5. `AUTH_SUCCESS_URL`(기본 `https://gscode.localhost:5173/auth/callback`)로 돌아온 프론트는 기존 browser-token API로 플랫폼 JWT를 받습니다.
@@ -133,13 +157,12 @@ MCP 연결의 OAuth 인가 서버도 유지하며, 미로그인 때 Microsoft OI
 
 ## 배포 설정과 검증
 
-Helm은 `AUTH_OIDC_REDIRECT_URI`와 클레임 이름을 주입하고, ExternalSecret은 아래 Parameter Store 키를 읽습니다.
+Helm은 `global.oidc.dev`·`global.oidc.corp`의 `enabled`와 클레임 이름을 주입하고, ExternalSecret은 켠 등록 정보의 아래 Parameter Store 키만 읽습니다. 콜백은 `AUTH_PUBLIC_ORIGIN`(`https://<hosts.auth>`)으로 정해집니다.
 
-- `auth/oidc-issuer-uri`
-- `auth/oidc-client-id`
-- `auth/oidc-client-secret`
+- 개발용(`global.oidc.dev.enabled`, 기본 true): `auth/oidc/dev/issuer-uri`, `auth/oidc/dev/client-id`, `auth/oidc/dev/client-secret`
+- 회사(`global.oidc.corp.enabled`, 기본 false): `auth/oidc/corp/issuer-uri`, `auth/oidc/corp/client-id`, `auth/oidc/corp/client-secret`
 
-로컬의 개발용 값과 별개로 회사 연동 환경의 값을 등록해야 합니다. 기존 SAML 파라미터를 자동 변환하지 않습니다.
+회사 값은 SSM에 넣은 뒤 `global.oidc.corp.enabled`를 켭니다. 기존 SAML 파라미터를 자동 변환하지 않습니다. 넣을 경로와 Entra에 등록할 Redirect URI는 [운영 인프라 매뉴얼 10-1](aws-infra-setup.md#10-1-비밀값-넣기)에 있습니다.
 Terraform·Helm·kubectl 적용이나 사측 Entra 설정 변경은 사람이 승인한 절차로 진행합니다.
 
 자동 검증은 합성 OIDC 서버로 서명·발급자·대상·만료·state·nonce·PKCE·재전송 거절, 다중 탭과 앱 복귀를 검사합니다.
@@ -151,4 +174,4 @@ Terraform·Helm·kubectl 적용이나 사측 Entra 설정 변경은 사람이 �
 
 ## 개발용 임시 사번 예외
 
-2026-10-28 사용자 요청(S15P31A406-315): local 프로필에서 AUTH_OIDC_LOCAL_EMPLOYEE_NUMBER_FALLBACK=true를 명시한 개발용 Entra 앱만 사번 누락 시 발급자와 사용자 식별자 기반의 고정 local-UUID 값을 사용합니다. 기존 사번은 유지하며 형식 오류는 거절합니다. 기본값은 false이며 dev/prod에서는 활성화를 거절합니다. 사측 로그인 테스트에는 활성화하지 않습니다. DB의 NOT NULL·UNIQUE 제약과 스키마는 변경하지 않습니다.
+2026-10-28 사용자 요청(S15P31A406-315): local 프로필에서 AUTH_OIDC_LOCAL_EMPLOYEE_NUMBER_FALLBACK=true를 명시하면 개발용 등록 정보(entra-dev)만 사번 누락 시 발급자와 사용자 식별자 기반의 고정 local-UUID 값을 사용합니다. 기존 사번은 유지하며 형식 오류는 거절합니다. 기본값은 false이며 dev/prod에서는 활성화를 거절합니다. 사측 로그인 테스트에는 활성화하지 않습니다. DB의 NOT NULL·UNIQUE 제약과 스키마는 변경하지 않습니다.

@@ -1,7 +1,7 @@
 # 0037. Microsoft Entra 로그인은 SAML을 제거하고 OIDC를 사용한다
 
 - 상태: 채택 (멘토의 OIDC 전환 안내를 사용자가 전달, 2026-10-28)
-- 관련: S15P31A406-314, S15P31A406-315, S15P31A406-316, ADR 0006, 0007, 0016, 0020
+- 관련: S15P31A406-314, S15P31A406-315, S15P31A406-316, S15P31A406-360, ADR 0006, 0007, 0016, 0020
 
 ## 배경
 
@@ -19,6 +19,21 @@
 - 진단에는 누락된 필수 클레임 이름만 기록하고 토큰·Secret·사용자 값은 기록하지 않는다. Microsoft 액세스/리프레시 토큰은 장기 저장하지 않는다.
 - 앱별 일회용 복귀 흐름과 MCP 브라우저 동의는 유지한다. MCP 인가 서버와 Entra OIDC 클라이언트는 서로 다른 역할이다.
 - OIDC 콜백은 브라우저의 GET 이동이므로 임시 세션 쿠키는 Secure·HttpOnly·SameSite=Lax를 사용한다. 플랫폼 쿠키 정책은 유지한다.
+
+## 두 테넌트 동시 지원(S15P31A406-360, 2026-10-28 사용자 결정)
+
+위 결정의 「단일 환경은 하나의 IdP」를 아래로 바꾼다. 나머지(PKCE, state·nonce, `__Host-` 임시 세션 쿠키, 클레임 진단, 자동 병합 금지)는 그대로다.
+
+- 등록 정보를 두 개 둔다. 회사 Entra는 `entra-corp`(버튼 「회사 계정으로 로그인」), 개발용 Entra는 `entra-dev`(버튼 「개발용 계정으로 로그인」)다. 운영에서도 둘 다 로그인할 수 있다. 개발용 Entra도 회사 권고에 따라 SAML 대신 OIDC로 붙인다.
+- 등록 정보마다 issuer(특정 테넌트의 v2), Client ID/Secret, 이름·이메일·사번 클레임 이름(`AUTH_OIDC_CORP_*`, `AUTH_OIDC_DEV_*`)을 따로 둔다. 회사는 issuer가 있으면 켜지고, 개발용은 `AUTH_OIDC_DEV_ENABLED`(기본 true)로 끈다. 회사 값 없이 개발용만으로 운영에 릴리스할 수 있고, 개발이 끝나면 설정 하나로 개발용 버튼과 시작·콜백 주소를 함께 닫는다. dev/prod는 하나 이상 켜져야 기동한다. 두 등록 정보가 같은 테넌트면 기동을 거절한다.
+- Redirect URI는 `<AUTH_PUBLIC_ORIGIN>/login/oauth2/code/<registrationId>`로 정한다. `AUTH_OIDC_REDIRECT_URI`와 예전 `/login/oauth2/code/ent`, `/api/v1/auth/sso/acs`, `/api/v1/auth/sso/callback` 호환은 없앤다.
+- 로그인 시작 `/api/v1/auth/sso/login`은 `provider=CORP|DEV`를 받는다. 켜진 것이 하나면 바로 보내고, 둘이면 포털 `/login`에서 고르게 한다(앱 로그인의 `appState`는 넘긴다). 포털은 `/api/v1/auth/sso/providers`로 켜진 목록만 버튼으로 그린다. 인증 서버가 따로 HTML 화면을 만들지 않는 것은 화면을 shadcn-vue 포털 한 곳에 두기 위해서다.
+- 회원 식별자 `sso_subject`는 `<tid>:<oid>`(소문자)다. ID 토큰의 `tid`가 그 등록 정보의 테넌트와 같아야 하고, `oid`는 GUID여야 한다. `oid`는 테넌트마다 따로 매겨지므로 테넌트를 붙여 겹치지 않게 한다. 회원 식별 클레임은 설정으로 바꿀 수 없다(`AUTH_OIDC_SUBJECT_CLAIM` 제거).
+- 같은 사람이 회사 계정과 개발용 계정을 둘 다 쓰면 서로 다른 회원이다. 이메일·이름으로 합치지 않고, 역할·권한도 회원마다 따로 준다. 개발용 계정의 사번 클레임은 UUID라 회사 사번(`uk_member_employee_no`)과 겹치지 않는다.
+- 어느 테넌트로 로그인했는지는 `tid`로 알 수 있으므로 DB 스키마를 바꾸지 않는다. 내 정보(`/api/v1/users/me`)에 `identityProvider`(`CORP`·`DEV`, 켜진 테넌트와 맞지 않으면 `null`)를 더한다.
+- 개발용 임시 사번(아래 예외)은 local 프로필의 `entra-dev`에만 쓴다. 회사 계정은 켜도 사번이 없으면 거절하고, dev/prod는 이 설정을 켜면 기동을 거절한다.
+- 운영 기존 회원(SAML subject = 개발용 Entra objectId)은 [DB 변경 0007](../db-changes/0007-2026-10-28-member-sso-subject-tenant.md)로 앞에 개발용 테넌트 ID를 붙인다. 스키마 변경이 아닌 데이터 변경이며 릴리스와 같은 작업 시간에 적용한다.
+- 차트는 켠 등록 정보의 SSM 값(`auth/oidc/dev/*`, `auth/oidc/corp/*`)만 읽는다(`global.oidc.dev.enabled` 기본 true, `global.oidc.corp.enabled` 기본 false).
 
 ## 영향과 검증
 
