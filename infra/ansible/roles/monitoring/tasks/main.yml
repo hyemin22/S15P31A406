@@ -84,6 +84,8 @@
     - "{{ monitoring_dir }}/grafana"
     - "{{ monitoring_dir }}/grafana/provisioning"
     - "{{ monitoring_dir }}/grafana/provisioning/datasources"
+    # 대시보드를 파일로 미리 넣지는 않지만, 폴더가 없으면 Grafana가 시작할 때마다 오류 로그를 남깁니다.
+    - "{{ monitoring_dir }}/grafana/provisioning/dashboards"
 
 # 계측 JWT 파일은 Prometheus 컨테이너 사용자(nobody, 65534)만 읽습니다.
 - name: 토큰 폴더 만들기
