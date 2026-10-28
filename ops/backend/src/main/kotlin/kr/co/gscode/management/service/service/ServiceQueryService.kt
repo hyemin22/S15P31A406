@@ -64,10 +64,10 @@ class ServiceQueryService(
     /**
      * 운영 현황 요약 카드의 앱 수와 자동 정리 중단 여부를 조회한다.
      *
-     * @throws BusinessException 관리자·승인자가 아닐 때 (403, ERR-COMMON-03)
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03). 토큰이 관리자여도 DB의 지금 역할이 관리자가 아니면 거절
      */
     fun summary(): ServiceSummaryResponse {
-        currentMemberService.requireRole(*VIEWER_ROLES)
+        currentMemberService.requireRole(MemberRole.ADMIN)
         val today = LocalDate.now(clock)
         val stages = lifecycleStateService.countStages(today)
         val health = serviceQueryRepository.countHealth()
@@ -87,7 +87,7 @@ class ServiceQueryService(
      *
      * @param department 부서 이름. 주면 빈 목록
      * @param page 1부터 시작하는 페이지 번호
-     * @throws BusinessException 관리자·승인자가 아닐 때 (403, ERR-COMMON-03)
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03). 토큰이 관리자여도 DB의 지금 역할이 관리자가 아니면 거절
      */
     fun list(
         filter: ServiceFilter,
@@ -95,10 +95,10 @@ class ServiceQueryService(
         page: Int,
         size: Int,
     ): PageResponse<ServiceListItem> {
-        currentMemberService.requireRole(*VIEWER_ROLES)
+        currentMemberService.requireRole(MemberRole.ADMIN)
         if (department != null) return PageResponse(emptyList(), page, 0)
         val today = LocalDate.now(clock)
-        val rows = serviceQueryRepository.findPage(filter, today, (page - 1) * size, size)
+        val rows = serviceQueryRepository.findPage(filter, today, (page - 1).toLong() * size, size)
         val ids = rows.map { it.appId }
         val states = lifecycleStateService.findAll(ids, today)
         val stored = appHealthRepository.findAllByIdAppIdIn(ids).groupBy { it.id.appId }
@@ -114,10 +114,10 @@ class ServiceQueryService(
     /**
      * 앱 상세를 조회한다. `allowedActions`는 요청한 사람의 역할과 상태·진행 중 작업으로 정한다.
      *
-     * @throws BusinessException 관리자·승인자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01)
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03). 토큰이 관리자여도 DB의 지금 역할이 관리자가 아니면 거절, 앱이 없을 때 (404, ERR-PROJ-01)
      */
     fun detail(projectId: Long): ServiceDetailResponse {
-        val member = currentMemberService.requireRole(*VIEWER_ROLES)
+        val member = currentMemberService.requireRole(MemberRole.ADMIN)
         val app = appRepository.findById(projectId).orElse(null) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val today = LocalDate.now(clock)
         val state = checkNotNull(lifecycleStateService.find(projectId, today))
@@ -254,8 +254,4 @@ class ServiceQueryService(
         memberRepository
             .findAllById(states.mapNotNull { it.currentOperation?.actorId })
             .associate { checkNotNull(it.id) to ActorResponse(checkNotNull(it.id), it.name) }
-
-    private companion object {
-        val VIEWER_ROLES = arrayOf(MemberRole.ADMIN, MemberRole.REVIEWER)
-    }
 }

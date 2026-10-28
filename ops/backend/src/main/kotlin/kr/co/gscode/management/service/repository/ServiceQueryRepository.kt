@@ -50,7 +50,7 @@ class ServiceQueryRepository(
     fun findPage(
         filter: ServiceFilter,
         today: LocalDate,
-        offset: Int,
+        offset: Long,
         limit: Int,
     ): List<ServiceRow> {
         val (where, params) = whereOf(filter)
