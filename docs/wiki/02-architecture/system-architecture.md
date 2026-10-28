@@ -331,6 +331,7 @@ flowchart LR
 - RDS는 인터넷 경로가 없는 database 서브넷에 두고, EKS 노드에서만 접속합니다.
 - 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.
 - 플랫폼 앱 비밀값은 SSM Parameter Store(`/gscode/prod/...`)에 두고 External Secrets Operator가 Secret으로 동기화합니다. 앱은 RDS 마스터 계정 대신 앱 전용 계정(`gscode_app`)을 씁니다([ADR 0023](adr/0023-platform-ci-gitlab-runner-gitops.md)).
+- 사용자 앱 환경 변수·비밀정보(ENV-01~04)는 배포 플랫폼이 `/gscode/prod/apps/<프로젝트 ID>/<이름>`에 쓰고, 배포 정의에는 이름·버전만 커밋합니다. 앱 차트의 ExternalSecret이 앱 전용 ClusterSecretStore(`gscode-app-parameter-store`, 앱 Namespace만, apps/ 아래만 읽는 역할)로 실행할 때 Secret을 만들어 `envFrom`으로 넣습니다. 플랫폼 저장소(`gscode-parameter-store`)는 플랫폼 Namespace만 씁니다([ADR 0034](adr/0034-app-env-parameter-store-external-secrets.md)).
 - ops의 배포 플랫폼 내부 호출 JWT는 `/gscode/prod/service-tokens/ops-deployment-internal` SecureString에서 읽습니다. 플랫폼 앱 차트의 `opsDeploymentInternal.enabled=true`가 ExternalSecret을 만들어 같은 Secret의 `token` 키를 두 백엔드의 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 주입합니다. 인증 서버 발급·등록 도구와 수동 교체 계약은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md)을 따릅니다.
 - 인증 서버의 Redis는 클러스터 안 pod(저장하지 않음)입니다. pod가 다시 뜨면 로그인 세션이 사라져 다시 로그인합니다.
 

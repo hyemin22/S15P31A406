@@ -48,6 +48,11 @@ output "aws_lb_controller_role_arn" {
   value = module.aws_lb_controller_pod_identity.iam_role_arn
 }
 
+output "app_env_reader_role_arn" {
+  description = "앱 환경 변수 읽기 역할. bootstrap.sh가 ClusterSecretStore gscode-app-parameter-store의 role에 넣습니다(ADR 0034)."
+  value       = aws_iam_role.app_env_reader.arn
+}
+
 output "s3_role_arns" {
   description = "버킷별 접근 IAM 역할 (Pod Identity로 서비스 계정에 연결됨)"
   value       = { for k, m in module.s3_pod_identity : k => m.iam_role_arn }

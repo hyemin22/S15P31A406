@@ -38,7 +38,8 @@
       "ARGOCD_BASE_URL" "http://argocd-server.argocd"
       "AWS_REGION" $g.aws.region
       "STATIC_FILES_BUCKET" $g.aws.staticBucket
-      "RULES_BUCKET" $g.aws.guidesBucket)
+      "RULES_BUCKET" $g.aws.guidesBucket
+      "APP_ENV_SSM_PREFIX" (printf "%s/apps" $g.ssmPrefix))
     "dbPasswordEnv" "DB_PASSWORD")
   (dict
     "name" "ops-backend" "replicas" .Values.replicas.opsBackend "image" .Values.images.opsBackend "port" 8080 "serviceAccount" "gscode-ops" "envSecret" (ternary "ops-env" "" (gt (len (include "platform-apps.optionalEnvData" (list . "ops") | fromJsonArray)) 0)) "privateKey" false

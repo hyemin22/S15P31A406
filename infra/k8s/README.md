@@ -18,6 +18,7 @@ eks/        운영 EKS: AWS Load Balancer Controller, Envoy Gateway, Argo CD 설
 | 입구 | Envoy 프록시 LoadBalancer(호스트 80번, 443번은 mkcert 인증서로 TLS 종료) | ALB(ACM 인증서로 TLS 종료) → Envoy 프록시 |
 | 주소 | `*.gscode.localhost` | `*.gscode.co.kr` |
 | 배포 정의 브랜치 | `e2e/<사용자>` | `master` |
+| 앱 환경 변수([ADR 0034](../../docs/wiki/02-architecture/adr/0034-app-env-parameter-store-external-secrets.md)) | 배포 플랫폼이 kubectl로 앱 Namespace에 Secret `app-env`를 씀 | Parameter Store `/gscode/prod/apps` → ExternalSecret(ClusterSecretStore `gscode-app-parameter-store`, 앱 Namespace만) |
 | 앱 pod 위치 | 노드 하나 | 서비스 노드 그룹(`gscode.kr/zone=service`) |
 | 플랫폼 리소스를 반영하는 곳 | Argo CD `gscode-platform`: `PLATFORM_REPO_BRANCH`(기본 `develop`)의 `infra/k8s/local` | Argo CD `gscode-platform`: `master`의 `infra/k8s/eks` |
 
