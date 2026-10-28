@@ -41,7 +41,6 @@ import {
   formatMonthDay,
   formatMonthDayTime,
   formatNumber,
-  formatTime,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -1263,7 +1262,7 @@ watch(
                   class="break-all"
                 >
                   <span class="mr-3 text-code-muted tabular-nums">
-                    {{ formatMonthDay(log.at) }} {{ formatTime(log.at) }}
+                    {{ formatMonthDayTime(log.at) }}
                   </span>
                   <span class="mr-3 text-code-error">{{ log.source }}</span>
                   {{ log.message }}
