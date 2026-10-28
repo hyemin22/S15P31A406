@@ -1,0 +1,932 @@
+{
+  "uid": "gscode-app-metrics",
+  "title": "앱 지표",
+  "description": "사용자 앱의 요청·오류·지연·JVM 지표(SSAFY EC2 Prometheus의 gscode-apps 수집)와 EKS pod 자원입니다.",
+  "tags": [
+    "gscode",
+    "apps"
+  ],
+  "editable": true,
+  "graphTooltip": 1,
+  "timezone": "browser",
+  "refresh": "1m",
+  "schemaVersion": 42,
+  "version": 1,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "weekStart": "",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "GSCode 대시보드",
+      "tags": [
+        "gscode"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false,
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "app_id",
+        "label": "앱",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "gscode-prometheus"
+        },
+        "definition": "query_result(max by (app_id, app) (up{job=\"gscode-apps\"}) or (max by (app_id) (kube_pod_status_phase{cluster=\"gscode-eks\",app_id!=\"\"}) unless on (app_id) max by (app_id) (up{job=\"gscode-apps\"})))",
+        "query": {
+          "qryType": 3,
+          "query": "query_result(max by (app_id, app) (up{job=\"gscode-apps\"}) or (max by (app_id) (kube_pod_status_phase{cluster=\"gscode-eks\",app_id!=\"\"}) unless on (app_id) max by (app_id) (up{job=\"gscode-apps\"})))",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "/(?:app=\"(?<text>[^\"]+)\",\\s*)?app_id=\"(?<value>[^\"]+)\"/",
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      },
+      {
+        "type": "query",
+        "name": "env",
+        "label": "환경",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "gscode-prometheus"
+        },
+        "definition": "label_values(up{job=\"gscode-apps\",app_id=~\"$app_id\"},env)",
+        "query": {
+          "qryType": 1,
+          "query": "label_values(up{job=\"gscode-apps\",app_id=~\"$app_id\"},env)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "hide": 0,
+        "skipUrlSync": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "데이터가 없으면",
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**데이터가 없으면** 아래를 확인합니다.\n\n- 요청·오류·지연·JVM 지표는 SSAFY EC2 Prometheus가 운영 관리의 수집 대상 목록으로 앱 주소의 `/actuator/prometheus`를 직접 수집해야 생깁니다(`job=\"gscode-apps\"`). 꺼져 있으면(`hosts.yml`의 `monitoring_metrics_targets_url`이 빈 값) 이 화면의 위쪽이 비어 있습니다. 켜는 순서는 [Ansible README 「앱 지표 수집 켜기」](https://lab.ssafy.com/s15-final/S15P31A406/-/blob/develop/infra/ansible/README.md#앱-지표-수집-켜기)에 있습니다.\n- 백엔드가 있는 앱(FE+BE, FE+BE+DB)만 지표를 냅니다. 정적 앱은 대상이 아닙니다.\n- p95 지연은 앱이 `management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 히스토그램을 낼 때만 나옵니다. 표준 템플릿은 꺼져 있어 평균·최대 지연을 함께 보여 줍니다.\n- 앱 주소로 수집하면 요청마다 다른 pod가 응답해 pod별 값이 띄엄띄엄 들어오므로, 운영 관리 화면과 같이 5분 창으로 계산합니다.\n- 맨 아래 「pod 자원」은 EKS 지표 수집기가 앱 네임스페이스(`app-<ID>`)에서 모은 값이라 수집 대상 목록과 관계없이 나옵니다. pod로는 개발·공개 환경을 나눌 수 없습니다(ADR 0030).",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "수집 대상 상태",
+      "description": "운영 관리 수집 대상 목록의 앱 환경마다 마지막 수집이 성공했는지입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "max by (app, env) (up{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\"})",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "실패",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      }
+    },
+    {
+      "id": 3,
+      "type": "row",
+      "title": "요청",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 11
+      },
+      "panels": []
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "초당 요청",
+      "description": "/actuator 요청(헬스체크·지표 수집)은 뺍니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (rate(http_server_requests_seconds_count{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\"}[5m]))",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "초당 5xx 응답",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (rate(http_server_requests_seconds_count{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\",status=~\"5..\"}[5m]))",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "5xx 비율",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (rate(http_server_requests_seconds_count{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\",status=~\"5..\"}[5m])) / sum by (app, env) (rate(http_server_requests_seconds_count{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\"}[5m]))",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "응답 시간(p95·평균)",
+      "description": "p95는 앱이 요청 히스토그램을 낼 때만 나옵니다(위 안내).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, app, env) (rate(http_server_requests_seconds_bucket{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\"}[5m])))",
+          "legendFormat": "{{app}} {{env}} p95",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (rate(http_server_requests_seconds_sum{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\"}[5m])) / sum by (app, env) (rate(http_server_requests_seconds_count{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\"}[5m]))",
+          "legendFormat": "{{app}} {{env}} 평균",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "최대 응답 시간",
+      "description": "Spring Boot가 최근 구간에서 가장 느렸던 요청의 시간입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "max by (app, env) (max_over_time(http_server_requests_seconds_max{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",uri!~\"/actuator.*\"}[5m]))",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "JVM",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "JVM 메모리",
+      "description": "앱 환경의 모든 pod를 더한 값입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (avg_over_time(jvm_memory_used_bytes{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",area=\"heap\"}[5m]))",
+          "legendFormat": "{{app}} {{env}} heap",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (avg_over_time(jvm_memory_used_bytes{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\",area=\"nonheap\"}[5m]))",
+          "legendFormat": "{{app}} {{env}} non-heap",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "GC 정지 시간 비율",
+      "description": "가장 많이 멈춘 pod가 GC로 멈춰 있던 시간의 비율입니다. 높으면 메모리가 모자랍니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "max by (app, env) (sum by (app, env, pod) (rate(jvm_gc_pause_seconds_sum{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\"}[5m])))",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "프로세스 CPU",
+      "description": "JVM이 쓴 CPU(코어)입니다. 모든 pod를 더한 값입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app, env) (avg_over_time(process_cpu_usage{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\"}[5m]) * avg_over_time(system_cpu_count{job=\"gscode-apps\",app_id=~\"$app_id\",env=~\"$env\"}[5m]))",
+          "legendFormat": "{{app}} {{env}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 3,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "pod 자원(EKS 지표 수집기)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "pod CPU(코어)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 38
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app_id, pod) (rate(container_cpu_usage_seconds_total{cluster=\"gscode-eks\",app_id=~\"$app_id\",container!=\"\"}[$__rate_interval]))",
+          "legendFormat": "{{app_id}} {{pod}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 3,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "pod 메모리",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 38
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app_id, pod) (container_memory_working_set_bytes{cluster=\"gscode-eks\",app_id=~\"$app_id\",container!=\"\"})",
+          "legendFormat": "{{app_id}} {{pod}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "sum by (app_id, pod) (kube_pod_container_resource_limits{cluster=\"gscode-eks\",app_id=~\"$app_id\",resource=\"memory\"})",
+          "legendFormat": "{{app_id}} {{pod}} 상한",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* 상한$"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}
