@@ -1,7 +1,7 @@
 {
   "name": "gscode",
   "displayName": "GSCode",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "GSCode 기획·개발 배포 스킬과 플랫폼 MCP 연결",
   "author": {
     "name": "GSCode (SSAFY A406)"
