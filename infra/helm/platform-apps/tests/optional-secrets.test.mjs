@@ -47,8 +47,8 @@ const deploymentKeys = {
   // 썸네일 자동 촬영 토큰(ADR 0029) 서명 키. 인증 서버와 같은 SSM 값입니다.
   thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
 }
-// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다.
-const deploymentOffByDefault = ['argocdWebhookToken']
+// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다(지금은 없음).
+const deploymentOffByDefault = []
 // deployment-env에 늘 있는 값입니다.
 const deploymentBase = [
   ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
@@ -145,8 +145,8 @@ test('운영 기본값은 인증 서버 비밀값 3개, 운영 관리 비밀값 
       .map(([, [env, path]]) => [env, '/gscode/prod/' + path])])
 })
 
-test('Argo CD 웹훅 토큰은 기본으로 끄고, 켜면 deployment-env에 ARGOCD_WEBHOOK_TOKEN을 더한다', () => {
-  assert.ok(!render().includes('ARGOCD_WEBHOOK_TOKEN'))
+test('Argo CD 웹훅 토큰은 운영 기본값으로 켜져 있고, 하나만 켜도 deployment-env에 ARGOCD_WEBHOOK_TOKEN을 더한다', () => {
+  assert.ok(render().includes('ARGOCD_WEBHOOK_TOKEN'))
   const yaml = renderFromOff(...on('deployment.argocdWebhookToken'))
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
     [...deploymentBase, ['ARGOCD_WEBHOOK_TOKEN', '/gscode/prod/deployment/argocd-webhook-token']])

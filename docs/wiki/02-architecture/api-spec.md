@@ -208,7 +208,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
   - **요청 구분**: 요청 ID는 배포 ID 형식(`{프로젝트 ID}-{16진수 32자리}`)을 지켜 Jenkins는 바꾸지 않습니다. 16진수 32자리는 요청 시각(초, 8자리)과 촬영 토큰 비밀키로 만든 HMAC-SHA256 서명(24자리)이고, 서명은 프로젝트 ID·요청 시각·요청할 때의 썸네일 키를 묶습니다. HOOK-03은 서명이 맞고 15분 안이며 썸네일이 요청할 때와 같을 때만 직접 올린 썸네일을 바꿉니다. 그래서 배포 뒤 자동 촬영(무작위 배포 ID)은 직접 올린 썸네일을 못 바꾸고, 요청한 뒤 이미지를 다시 올렸으면 나중에 올린 이미지가 남습니다. 서명으로 확인하므로 DB에 요청을 기록하지 않습니다.
   - **가능 여부**: PROJ-02의 `thumbnailCaptureEnabled`(서버에 촬영 비밀키가 있는지)와 `developImageName`(확인용 배포가 있는지)으로 화면이 버튼을 막고 이유를 툴팁으로 보여 줍니다. API도 같은 조건을 다시 확인해 ERR-PROJ-11(503)·ERR-PROJ-12(409)로 거절합니다. 확인용 배포는 `developImageName`이 있는지로만 보고, 반영 중이면 그때 떠 있는 화면을 찍습니다. 주소가 아직 열리지 않으면 촬영 Job만 실패하고 썸네일은 그대로입니다.
   - **연속 요청**: 같은 앱은 1분(`gscode.thumbnails.capture.manual-cooldown`) 안에 다시 요청하면 ERR-PROJ-13(429)입니다. pod 메모리에만 두는 연속 클릭 방어입니다. Jenkins를 부르지 못하면(ERR-COMMON-07) 바로 다시 요청할 수 있습니다. 화면은 요청 뒤 버튼을 막고 「촬영을 요청했습니다. 1~2분 뒤 이미지가 바뀝니다.」를 보여 주며, PROJ-02를 20초마다 최대 6번만 다시 읽어 `thumbnailUrl`이 바뀌면 새 이미지를 그립니다. 그래도 그대로면 「다시 확인」으로 한 번 더 읽습니다.
-- **MCP**: 이미지 파일을 주고받거나 찍은 이미지를 보고 고르는 포털 전용 API라 PROJ-12~15는 `@McpExcluded`입니다. 확인용 배포(DEP-01) 뒤에는 자동으로 찍으므로 AI 도구가 촬영을 따로 부를 필요가 없고, AI 도구는 PROJ-01·02의 `thumbnailUrl`로 썸네일이 있는지만 봅니다.
+- **MCP (S15P31A406-298)**: 이미지 파일을 주고받는 PROJ-12~14는 포털 전용이라 `@McpExcluded`입니다. 파일 없이 부르는 PROJ-15만 `capture_thumbnail` 도구로 열어, 현업자 AI 도구가 화면을 고쳐 확인용 배포(DEP-01)를 다시 한 뒤 사용자가 원하면 썸네일을 새로 찍게 합니다. 직접 올린 썸네일도 바꾸므로 `destructiveHint: true`이고, 사용자 동의를 받은 뒤 부릅니다. 결과는 1~2분 뒤 PROJ-02(`get_project`)의 `thumbnailUrl`이 바뀌는지로 봅니다. ERR-PROJ-11(꺼진 서버)·ERR-PROJ-12(확인용 배포 없음)·ERR-PROJ-13(1분 안 연속 요청)은 다시 부르지 않도록 `retryable: false`와 오류별 `hint`(포털에서 직접 올리기·관리자 문의, `request_dev_deploy` 먼저, 1~2분 뒤 `thumbnailUrl` 확인)를 줍니다.
 
 #### 관리자 전체 앱 목록 구현 계약 (S15P31A406-252)
 
@@ -235,7 +235,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | PROJ-12 | 앱 썸네일 조회 | GET | `/api/v1/projects/{projectId}/thumbnail?v={}` | 로그인(운영 중이 아닌 앱은 소유자·승인자·관리자) | 선택 | | 썸네일 이미지 파일 자체(`image/png`·`image/jpeg`·`image/webp`)로 응답한다(위 「앱 썸네일 구현 계약」). 썸네일이 없으면 ERR-PROJ-08(404). |
 | PROJ-13 | 앱 썸네일 올리기 | PUT | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | `multipart/form-data`의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꾸고 `{ "data": { "thumbnailUrl" } }`로 응답한다. 형식이 다르면 ERR-PROJ-09(400), 크면 ERR-PROJ-10(413), `file`이 없으면 ERR-COMMON-01. |
 | PROJ-14 | 앱 썸네일 지우기 | DELETE | `/api/v1/projects/{projectId}/thumbnail` | 소유자, 관리자 | 선택 | | 썸네일을 지운다(204). 없어도 204다. 화면은 기본 그림을 보여 준다. |
-| PROJ-15 | 앱 썸네일 자동 촬영 요청 | POST | `/api/v1/projects/{projectId}/thumbnail/capture` | 소유자, 관리자 | 선택 | | 지금 확인용 주소의 첫 화면을 찍는 Jenkins 촬영 Job을 실행하고 202 `{ "data": { "requestId" } }`로 응답한다(S15P31A406-291). 1~2분 뒤 HOOK-03으로 결과가 오면 직접 올린 썸네일도 바꾼다(위 「앱 썸네일 구현 계약」). 촬영 기능이 꺼져 있으면 ERR-PROJ-11(503), 확인용 배포가 없으면 ERR-PROJ-12(409), 1분 안에 다시 요청하면 ERR-PROJ-13(429), Jenkins를 부르지 못하면 ERR-COMMON-07(502). |
+| PROJ-15 | 앱 썸네일 자동 촬영 요청 | POST | `/api/v1/projects/{projectId}/thumbnail/capture` | 소유자, 관리자 | 선택 | `capture_thumbnail` | 지금 확인용 주소의 첫 화면을 찍는 Jenkins 촬영 Job을 실행하고 202 `{ "data": { "requestId" } }`로 응답한다(S15P31A406-291). 1~2분 뒤 HOOK-03으로 결과가 오면 직접 올린 썸네일도 바꾼다(위 「앱 썸네일 구현 계약」). 촬영 기능이 꺼져 있으면 ERR-PROJ-11(503), 확인용 배포가 없으면 ERR-PROJ-12(409), 1분 안에 다시 요청하면 ERR-PROJ-13(429), Jenkins를 부르지 못하면 ERR-COMMON-07(502). |
 
 ### 즐겨찾기
 
@@ -497,6 +497,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 | HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나(단, PROJ-15로 요청한 결과는 요청 뒤 썸네일이 그대로면 바꾼다), 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md). |
 | HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
+| INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
+| INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
 
 ### 배포 승인
 
