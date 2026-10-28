@@ -84,8 +84,11 @@
     - "{{ monitoring_dir }}/grafana"
     - "{{ monitoring_dir }}/grafana/provisioning"
     - "{{ monitoring_dir }}/grafana/provisioning/datasources"
-    # 대시보드를 파일로 미리 넣지는 않지만, 폴더가 없으면 Grafana가 시작할 때마다 오류 로그를 남깁니다.
+    # 대시보드·플러그인·알림을 파일로 미리 넣지는 않지만, 폴더가 없으면 Grafana가 시작할 때마다 오류 로그를 남깁니다.
     - "{{ monitoring_dir }}/grafana/provisioning/dashboards"
+    - "{{ monitoring_dir }}/grafana/provisioning/plugins"
+    - "{{ monitoring_dir }}/grafana/provisioning/alerting"
+  register: monitoring_dirs
 
 # 계측 JWT 파일은 Prometheus 컨테이너 사용자(nobody, 65534)만 읽습니다.
 - name: 토큰 폴더 만들기
@@ -224,7 +227,8 @@
     - { service: loki, changed: "{{ monitoring_loki_config is changed }}" }
     - { service: proxy, changed: "{{ monitoring_proxy_config is changed or monitoring_htpasswd is changed }}" }
     # grafana.env가 바뀌면 위 실행 단계에서 Compose가 컨테이너를 새로 만듭니다(환경 변수는 설정 해시에 들어감).
-    - { service: grafana, changed: "{{ monitoring_grafana_datasources is changed }}" }
+    # 프로비저닝 폴더를 새로 만들면 Grafana가 시작할 때만 읽으므로 다시 시작합니다.
+    - { service: grafana, changed: "{{ monitoring_grafana_datasources is changed or monitoring_dirs is changed }}" }
   loop_control:
     label: "{{ item.service }}"
   when:
