@@ -15,6 +15,7 @@ kr/co/gscode/management/
 │   ├── auth/                       # CurrentMemberProvider (요청한 회원: 플랫폼 JWT 또는 로컬 X-Member-Id), 지표 수집 토큰 검증
 │   ├── config/                     # OpenAPI(Swagger), WebMvc, Security(SSO 연동 시 추가)
 │   ├── exception/                  # BusinessException, ErrorCode, GlobalExceptionHandler (배포 플랫폼과 같은 형식)
+│   ├── http/                       # 외부 호출 클라이언트가 함께 쓰는 시간 제한 요청 팩토리(timeoutRequestFactory)
 │   ├── leader/                     # 리더 판단(LeaderElection, PostgreSQL advisory lock). 주기 실행은 리더에서만
 │   └── response/                   # ApiResponse, ErrorResponse
 └── {domain}/                       # 도메인 패키지 (필요할 때 만든다). 예: service, usage, lifecycle

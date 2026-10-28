@@ -1,13 +1,12 @@
 package kr.co.gscode.management.app.client
 
+import kr.co.gscode.management.global.http.timeoutRequestFactory
 import kr.co.gscode.management.health.domain.AppEnv
 import org.slf4j.LoggerFactory
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import tools.jackson.databind.JsonNode
-import java.net.http.HttpClient
 import java.time.Duration
 import java.time.OffsetDateTime
 
@@ -33,9 +32,7 @@ class DeploymentInfoClient(
                 .builder()
                 .baseUrl(properties.url)
                 .requestFactory(
-                    JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build()).apply {
-                        setReadTimeout(READ_TIMEOUT)
-                    },
+                    timeoutRequestFactory(CONNECT_TIMEOUT, READ_TIMEOUT),
                 ).defaultHeaders { it.setBearerAuth(properties.internalToken) }
                 .build()
         }
