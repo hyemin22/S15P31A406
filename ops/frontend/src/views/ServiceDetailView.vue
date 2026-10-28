@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import type { AppType, Env, LifecycleEventType, Operation } from '@/api/lifecycle'
 import type {
@@ -572,6 +573,28 @@ async function loadMetrics() {
 
 watch([() => service.value?.projectId, hasBackend, selectedEnv, selectedRange], loadMetrics)
 
+// 리소스 탭을 열어 두면 운영 현황과 같이 30초마다(Prometheus 수집 간격) 다시 불러옵니다.
+// 다른 탭을 보거나 브라우저 탭이 숨겨지면 멈추고, 다시 보이면 바로 최신 값으로 맞춥니다.
+const METRICS_REFRESH_MS = 30_000
+const visibility = useDocumentVisibility()
+const metricsLive = computed(() => tab.value === 'resource' && visibility.value === 'visible')
+const metricsRefresh = useIntervalFn(() => void loadMetrics(), METRICS_REFRESH_MS, {
+  immediate: false,
+})
+
+watch(
+  metricsLive,
+  (live, wasLive) => {
+    if (!live) {
+      metricsRefresh.pause()
+      return
+    }
+    if (wasLive === false) void loadMetrics()
+    metricsRefresh.resume()
+  },
+  { immediate: true },
+)
+
 // pod가 하나뿐이면 합계와 같은 선이라 합계만 그립니다.
 const series = computed(() => {
   const data = metrics.value
@@ -620,17 +643,25 @@ const charts = computed(() => {
     const limit =
       key === 'cpuMillicores' || key === 'memoryMiB' ? (data.limits?.[key] ?? null) : null
     const values = lines.flatMap((line) => line.values).filter((value) => value !== null)
-    const peak = Math.max(limit ?? 0, ...values)
-    // 가장 큰 값이 그래프 위 끝에 붙지 않게 10% 여유를 둡니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
-    const top = peak > 0 ? peak * 1.1 : 1
-    const latest = data.points.map((point) => point[key]).filter((value) => value !== null)
-    const current = latest[latest.length - 1]
+    // 가장 큰 값(상한 포함)이 그래프 위 끝에 붙지 않게 10% 여유를 둡니다. 모두 0이면 0으로 나누지 않게 1로 둡니다.
+    const scale = Math.max(limit ?? 0, ...values)
+    const top = scale > 0 ? scale * 1.1 : 1
+    // 지금·평균·최대는 앱 합계 선의 값입니다. 값이 없는 점은 빼고 셉니다.
+    const totals = data.points.map((point) => point[key]).filter((value) => value !== null)
+    const current = totals[totals.length - 1]
+    const summary = (value: number | undefined) =>
+      value === undefined ? '—' : formatMetric(value, digits, unit)
     return {
       key,
       label,
       empty: values.length === 0,
-      current: current === undefined ? '—' : formatMetric(current, digits, unit),
-      peak: formatMetric(peak, digits, unit),
+      current: summary(current),
+      average: summary(
+        totals.length > 0
+          ? totals.reduce((sum, value) => sum + value, 0) / totals.length
+          : undefined,
+      ),
+      peak: summary(totals.length > 0 ? Math.max(...totals) : undefined),
       limitY: limit === null ? null : CHART_HEIGHT - (limit / top) * CHART_HEIGHT,
       lines: lines.map((line) => ({
         name: line.name,
@@ -1136,12 +1167,15 @@ watch(
         <TabsContent v-if="hasBackend" value="resource" class="flex flex-col gap-4 pt-2 text-body">
           <p v-if="metricsError" class="text-danger" role="alert">{{ metricsError }}</p>
           <template v-else-if="metrics">
-            <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
-              <li v-for="line in series" :key="line.name" class="flex items-center gap-1.5">
-                <span :class="cn('h-0.5 w-4', line.swatch)" aria-hidden="true" />
-                {{ line.name }}
-              </li>
-            </ul>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <ul v-if="series.length > 1" class="flex flex-wrap gap-4 text-caption">
+                <li v-for="line in series" :key="line.name" class="flex items-center gap-1.5">
+                  <span :class="cn('h-0.5 w-4', line.swatch)" aria-hidden="true" />
+                  {{ line.name }}
+                </li>
+              </ul>
+              <span class="ml-auto text-xs text-muted-foreground">30초마다 갱신</span>
+            </div>
             <div class="grid gap-4 md:grid-cols-2">
               <figure
                 v-for="chart in charts"
@@ -1164,7 +1198,7 @@ watch(
                   preserveAspectRatio="none"
                   class="h-28 w-full overflow-visible"
                   role="img"
-                  :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 최대 ${chart.peak}`"
+                  :aria-label="`${chart.label} 그래프, 현재 ${chart.current}, 평균 ${chart.average}, 최대 ${chart.peak}`"
                 >
                   <line
                     v-if="chart.limitY !== null"
@@ -1193,7 +1227,7 @@ watch(
                   class="flex justify-between text-caption text-muted-foreground tabular-nums"
                 >
                   <span>{{ timeRange.from }}</span>
-                  <span>최대 {{ chart.peak }}</span>
+                  <span>평균 {{ chart.average }} · 최대 {{ chart.peak }}</span>
                   <span>{{ timeRange.to }}</span>
                 </div>
               </figure>
