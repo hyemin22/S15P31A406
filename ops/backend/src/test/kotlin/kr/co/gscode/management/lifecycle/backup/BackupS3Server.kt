@@ -19,6 +19,7 @@ class BackupS3Server : AutoCloseable {
     var failUploads = false
     var failHeads = false
     var puts = 0
+    var deletes = 0
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange -> exchange.use { respond(it) } }
@@ -70,6 +71,7 @@ class BackupS3Server : AutoCloseable {
                 exchange.sendResponseHeaders(200, -1)
             }
             exchange.requestMethod == "DELETE" -> {
+                deletes++
                 objects.remove(key)
                 exchange.sendResponseHeaders(204, -1)
             }
