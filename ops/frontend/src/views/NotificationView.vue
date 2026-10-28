@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/table'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
@@ -77,6 +78,8 @@ const items = ref<NotificationItem[]>([])
 const totalCount = ref(0)
 const unreadCount = ref(0)
 const loading = ref(false)
+/** 처음 한 번 읽기 전에는 스켈레톤을, 그 뒤로는 다시 읽는 동안 지난 목록을 흐리게 보여 줍니다. */
+const loaded = ref(false)
 const listError = ref<string | null>(null)
 const markingAll = ref(false)
 
@@ -139,6 +142,7 @@ async function loadNotifications() {
     listError.value = errorMessage(error)
   } finally {
     loading.value = false
+    loaded.value = true
   }
 }
 
@@ -317,7 +321,7 @@ function channelDetail(result: ChannelResult): string {
       {{ listError }}
     </p>
 
-    <Table>
+    <Table :aria-busy="loading">
       <TableHeader>
         <TableRow>
           <TableHead class="w-24">상태</TableHead>
@@ -325,8 +329,9 @@ function channelDetail(result: ChannelResult): string {
           <TableHead class="w-36">받은 시각</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
-        <TableEmpty v-if="!loading && items.length === 0" :colspan="3">
+      <TableBody :class="cn('transition-opacity', loading && loaded && 'opacity-60')">
+        <SkeletonTableRows v-if="!loaded" :columns="3" label="알림을 불러오는 중" />
+        <TableEmpty v-else-if="!loading && items.length === 0" :colspan="3">
           {{ unreadOnly ? '읽지 않은 알림이 없습니다.' : '알림이 없습니다.' }}
         </TableEmpty>
         <TableRow v-for="item in items" :key="item.notificationId">

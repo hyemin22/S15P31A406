@@ -998,4 +998,21 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
     expect(wrapper.find('[role="alert"]').text()).toBe('현재 상태에서 수행할 수 없는 작업입니다.')
     expect(getServiceDetail).toHaveBeenCalledTimes(2)
   })
+
+  it('상세를 받는 동안 화면 모양의 스켈레톤을 두고, 받으면 내용으로 바꾼다', async () => {
+    let resolve!: (detail: ServiceDetail) => void
+    vi.mocked(getServiceDetail).mockImplementationOnce(
+      () => new Promise((done) => (resolve = done)),
+    )
+    const wrapper = await mountView()
+
+    const loading = wrapper.get('[aria-busy="true"]')
+    expect(loading.get('[role="status"]').text()).toBe('서비스를 불러오는 중')
+    expect(loading.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+
+    resolve(DETAIL)
+    await flushPromises()
+    expect(wrapper.find('[data-loading]').exists()).toBe(false)
+    expect(wrapper.get('h2').text()).toBe(DETAIL.name)
+  })
 })

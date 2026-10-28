@@ -16,6 +16,7 @@ import {
 } from '@/api/dataSource'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -315,7 +316,8 @@ async function confirmDelete() {
             </Button>
           </TableCell>
         </TableRow>
-        <TableEmpty v-if="dataSources.length === 0" :colspan="5">
+        <SkeletonTableRows v-if="!loaded" :columns="5" label="데이터 소스를 불러오는 중" />
+        <TableEmpty v-else-if="dataSources.length === 0" :colspan="5">
           등록한 데이터 소스가 없습니다.
         </TableEmpty>
       </TableBody>

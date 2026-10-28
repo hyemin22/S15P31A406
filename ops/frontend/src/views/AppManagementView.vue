@@ -17,6 +17,7 @@ import { portalPageUrl } from '@/auth/account'
 import { formatDate, formatHourMinute, formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -323,7 +324,13 @@ const rows = computed(() =>
             {{ formatDate(app.updatedAt) }} {{ formatHourMinute(app.updatedAt) }}
           </TableCell>
         </TableRow>
-        <TableEmpty v-if="!loading && !listError && apps.length === 0" :colspan="7">
+        <!-- 「앱을 불러오는 중입니다」를 위에서 이미 알리므로 스켈레톤은 모양만 보여 줍니다. -->
+        <SkeletonTableRows
+          v-if="loading && !listError && apps.length === 0"
+          :columns="7"
+          label=""
+        />
+        <TableEmpty v-else-if="!loading && !listError && apps.length === 0" :colspan="7">
           <span class="flex flex-col items-center gap-2">
             <LayoutGridIcon class="size-8 text-muted-foreground" aria-hidden="true" />
             {{
