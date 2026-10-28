@@ -65,6 +65,7 @@ ECR_REGISTRY=$($TF output -raw ecr_registry)
 RDS_HOST=$($TF output -raw rds_endpoint)
 STATIC_BUCKET=$($TF output -raw static_bucket)
 GUIDES_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"guides" *: *"([^"]+)".*/\1/p')
+OPS_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"ops" *: *"([^"]+)".*/\1/p')
 SSM_PREFIX=$($TF output -raw ssm_prefix)
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
@@ -246,6 +247,7 @@ spec:
           - {name: global.aws.region, value: "$REGION"}
           - {name: global.aws.staticBucket, value: "$STATIC_BUCKET"}
           - {name: global.aws.guidesBucket, value: "$GUIDES_BUCKET"}
+          - {name: global.aws.opsBucket, value: "$OPS_BUCKET"}
           - {name: global.ssmPrefix, value: "$SSM_PREFIX"}
     - repoURL: $DEPLOY_REPO_URL
       targetRevision: $DEPLOY_REPO_BRANCH
