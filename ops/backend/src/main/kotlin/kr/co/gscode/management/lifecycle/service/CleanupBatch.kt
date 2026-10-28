@@ -61,6 +61,7 @@ class CleanupBatch(
     /**
      * 10분마다 확인해, 리더이고 00:30(KST)이 지났는데 오늘 아직 실행하지 않았으면 실행한다.
      * 00:30에 리더가 아니었거나(배포 교체 중) 서버가 꺼져 있었어도 그날 안에 따라잡는다.
+     * 앱 목록 조회처럼 모든 앱에 걸린 단계가 예외로 끝나면 실행하지 않은 것으로 두고 다음 확인 때 다시 실행한다(각 단계는 다시 실행해도 안전함).
      */
     @Scheduled(cron = "0 */10 * * * *", zone = "Asia/Seoul")
     fun runDaily() {
@@ -68,8 +69,12 @@ class CleanupBatch(
         val now = LocalDateTime.now(clock)
         val today = now.toLocalDate()
         if (now.toLocalTime().isBefore(START_TIME) || lastRunDate == today) return
-        lastRunDate = today
-        run(today)
+        try {
+            run(today)
+            lastRunDate = today
+        } catch (e: Exception) {
+            log.error("정리 배치를 마치지 못했습니다. 다음 확인 때 다시 실행합니다. today={}", today, e)
+        }
     }
 
     /**

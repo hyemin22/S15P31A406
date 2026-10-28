@@ -473,6 +473,24 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 요청 행을 잠그고 처리해서, 취소와 승인자의 판정이 동시에 들어와도 하나만 반영됩니다. 다른 쪽은 ERR-DEP-05 또는 ERR-APR-01을 받습니다.
 - 승인자에게 취소를 알리는 기능은 아직 없습니다. 알림 작업(S15P31A406-78)에서 함께 만듭니다.
 
+#### 환경 변수·비밀정보 구현 계약 (ENV-01~04, S15P31A406-115)
+
+현업자가 백엔드가 있는 앱에 외부 API 키 같은 값을 등록하면, 빌드가 아니라 **실행할 때** Kubernetes Secret으로 앱 컨테이너에 들어갑니다. 저장 위치·주입·권한의 근거는 [ADR 0034](adr/0034-app-env-parameter-store-external-secrets.md)입니다.
+
+- **저장**: 값은 Parameter Store `/gscode-apps/prod/<프로젝트 ID>/<이름>`(플랫폼 비밀값 `/gscode/prod/*`와 나눈 경로)(비밀정보 SecureString, 일반 값 String)에만 둡니다. 배포 정의 저장소의 release `values.yaml`에는 이름(`envKeys`)과 버전(`envVersion`)만 적고 값은 적지 않습니다. 앱마다 한 묶음이고 확인용·공개가 같은 값을 씁니다.
+- **적용**: 바꾸면 지금 떠 있는 확인용·공개 release에 새 버전을 커밋하고, 그 환경의 pod가 새 값으로 다시 뜹니다(1~2분). 응답의 `runningEnvs`(`DEV`·`PROD`)가 다시 뜨는 환경이고, 비어 있으면 다음 확인용 배포부터 들어갑니다. 공개된 앱의 값을 바꿔도 다시 심사하지 않습니다.
+- **응답**(ENV-01~04 공통, 200): `{ "data": { "projectId", "variables": [{ "key", "value", "secret", "updatedAt" }], "runningEnvs": ["DEV", "PROD"], "maxVariables": 50, "maxValueBytes": 4096 } }`. 이름 순입니다. **비밀정보는 `value`가 항상 `null`**이고, 한 번 저장한 비밀정보 값은 누구에게도(플랫폼 자신도) 다시 보여 주지 않습니다(쓰기 전용).
+- **ENV-02 본문**: `{ "variables": [{ "key", "value", "secret", "delete" }] }`(1~50개). `delete: true`면 지우고(없는 이름은 건너뜀), 아니면 `value`로 만들거나 덮어씁니다. `secret`을 생략하면 일반 값입니다. 비밀정보를 고치려면 새 값을 다시 보냅니다.
+- **ENV-03 본문**: `{ "value" }`. 일반 값만 받습니다. 이름에 `PASSWORD`·`PASSWD`·`SECRET`·`TOKEN`·`API_KEY`·`APIKEY`·`PRIVATE_KEY`·`CREDENTIAL`·`ACCESS_KEY`가 들어 있거나 이미 비밀정보인 이름이면 ERR-ENV-03입니다.
+- **이름 규칙**: `^[A-Z][A-Z0-9_]{0,63}$`. 플랫폼·차트·런타임이 쓰는 접두어 `GSCODE_`·`AWS_`·`KUBERNETES_`·`SPRING_`·`JAVA_`·`LOGGING_`·`SERVER_`·`MANAGEMENT_`와 이름 `PATH`·`HOME`·`HOSTNAME`·`PORT`·`DB_HOST`·`DB_USER`는 쓸 수 없습니다. **값**은 1~4096 UTF-8 바이트입니다. 어기면 400 ERR-COMMON-01과 `error.fields`(`variables[0].key`, ENV-03은 `key`·`value`)이고, 이유에 값은 넣지 않습니다. 같은 이름을 두 번 보내면 `fields`의 `variables`입니다.
+- **개수**: 앱마다 50개까지입니다(ERR-ENV-02). 지우면서 더하는 요청은 결과 개수로 봅니다.
+- **권한**: 조회(ENV-01)는 담당 현업자와 관리자(값은 똑같이 가림), 쓰기(ENV-02~04)는 담당 현업자만입니다. 관리자도 403입니다(ADR 0034 「권한」).
+- **정적 앱**(`STATIC_WEBSITE`)은 실행할 pod가 없어 모든 ENV API가 ERR-ENV-01(409)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. 백엔드 없는 컨테이너 앱(`FE_ONLY`)은 Nginx 컨테이너에 같은 방식으로 들어갑니다.
+- **실패**: 저장소 설정이 없는 서버는 ERR-ENV-04(503), Parameter Store·배포 정의 저장소 실패는 ERR-COMMON-07(502)입니다. 순서는 저장 → 배포 정의 커밋 → 지운 이름 정리이므로 실패해도 같은 요청을 다시 보내면 됩니다.
+- **로그**: 값은 응답 말고는 어디에도(로그, 오류 메시지, 배포 정의, 커밋 메시지) 남기지 않습니다. 서버 로그에는 누가 어떤 이름을 바꿨는지와 새 버전만 남깁니다.
+- **MCP**: 조회(`get_env_variables`)와 일반 값 등록(`set_env_variable`)·삭제(`delete_env_variable`)만 엽니다. 비밀정보 값은 AI 대화를 지나가면 안 되므로 ENV-02는 MCP에서 빼고, AI 도구는 코드가 환경 변수로 읽게 고친 뒤 사용자가 포털에서 비밀정보로 등록하도록 안내합니다.
+- **앱 폐기**: 프로젝트 삭제(PROJ-09)·이관(PROJ-10, 이전 앱)·실행 자원 제거(INT-04)가 배포 정의를 지운 뒤 그 앱의 변수를 모두 지웁니다. 이관한 새 앱은 변수를 다시 등록합니다.
+
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. body: gitRef |
@@ -490,8 +508,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. |
 | DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). |
 | DEP-16 | 확인용 배포 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자, 관리자 | 선택 | `cancel_dev_deploy` | 빌드 중인 확인용 배포의 Jenkins 실행을 멈추고 `CANCELED`로 둔다. 이미 끝났으면 멈추지 않고 실제 결과로 바로잡아 돌려준다(웹훅 누락 복구). 확인용 주소에 반영 중이면 ERR-DEP-12. 응답 `{ "deploymentId", "status" }`. 사용자 요청으로 추가한 기능이다(S15P31A406-290, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
-| ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보 값은 마스킹해 반환한다. |
-| ENV-02 | 환경 변수·비밀정보 등록·수정 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 비밀정보는 암호화해 저장하고 Kubernetes Secret으로 주입한다. body: variables(key, value, secret) |
+| ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자, 관리자 | 선택 | `get_env_variables` | 앱 환경 변수와 다시 뜰 환경(`runningEnvs`)을 이름 순으로 조회한다. 비밀정보는 `value`가 `null`이다(쓰기 전용). 정적 앱은 ERR-ENV-01([구현 계약](#환경-변수비밀정보-구현-계약-env-0104-s15p31a406-115)). |
+| ENV-02 | 환경 변수·비밀정보 등록·수정·삭제 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 포털 전용. 여러 변수를 한 번에 등록·수정·삭제한다. 값은 Parameter Store(비밀정보 SecureString)에 두고, 떠 있는 확인용·공개 release에 이름·버전을 커밋해 실행할 때 Kubernetes Secret으로 넣는다. ENV-01과 같은 본문으로 응답한다. 비밀정보 값을 받으므로 MCP로 열지 않는다. body: variables(key, value, secret, delete) |
+| ENV-03 | 일반 환경 변수 등록·수정 | PUT | `/api/v1/projects/{projectId}/env/{key}` | 소유자 | 선택 | `set_env_variable` | AI 도구용. 일반 값 하나를 등록하거나 고친다. 비밀정보로 보이는 이름이나 이미 비밀정보인 이름은 ERR-ENV-03. ENV-01과 같은 본문으로 응답한다. body: value |
+| ENV-04 | 환경 변수 삭제 | DELETE | `/api/v1/projects/{projectId}/env/{key}` | 소유자 | 선택 | `delete_env_variable` | 변수 하나를 지운다(일반 값·비밀정보 모두). 없는 이름이어도 성공한다(멱등). ENV-01과 같은 본문으로 응답한다. |
 
 ### 내부 연동
 
@@ -651,6 +671,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
 | ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
 | ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 현재 버전(`current.json`)이 없어 첫 규칙 묶음을 발행하기 전입니다(RULE-01·02, DEP-01). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「현재 버전 없음, 묶음 0개」로 보여 줍니다. |
+| ERR-ENV-01 | 409 | 정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요. | 정적 앱(`STATIC_WEBSITE`)은 실행할 pod가 없습니다(ENV-01~04). |
+| ERR-ENV-02 | 409 | 환경 변수는 앱마다 최대 50개까지 등록할 수 있습니다. | ENV-02·03 결과가 50개를 넘습니다. |
+| ERR-ENV-03 | 400 | 비밀정보는 AI 도구로 받지 않습니다. 포털의 앱 관리 「환경 변수」에서 비밀정보로 등록해 주세요. | ENV-03에서 이름이 비밀정보로 보이거나 이미 비밀정보인 변수를 일반 값으로 덮어쓰려 했습니다. |
+| ERR-ENV-04 | 503 | 환경 변수 저장소가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 서버에 저장소 설정(`APP_ENV_SSM_PREFIX`, 로컬은 `APP_ENV_KUBE_CONTEXT`)이 없습니다. |
 | ERR-FAV-01 | 409 | 운영 중인 앱만 즐겨찾기할 수 있습니다. | FAV-02에서 앱이 만드는 중·중지 상태입니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
