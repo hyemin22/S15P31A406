@@ -36,7 +36,7 @@ class ExternalNotificationDispatcher(
      */
     @TransactionalEventListener(fallbackExecution = true)
     fun onNotificationSent(event: NotificationSentEvent) {
-        val enabled = channels.filter { it.enabled }
+        val enabled = channels.filter { it.enabled && (event.channels == null || it.name in event.channels) }
         if (enabled.isEmpty()) return
         executor.execute { enabled.forEach { sendWithRetry(it, event.message) } }
     }

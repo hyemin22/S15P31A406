@@ -1,5 +1,5 @@
 # 용도별 S3 버킷 두 개를 만듭니다.
-# - ops   : 운영 관리. 배포 로그(logs/), 중지 전 앱 DB 백업(backups/), 소스 아카이브(source/), 빌드 산출물(builds/)
+# - ops   : 운영 관리. 배포 로그(logs/), 폐기 전 앱 DB 백업(backup/), 소스 아카이브(source/), 빌드 산출물(builds/)
 # - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙 묶음(current.json, policies/), 앱 썸네일(thumbnails/)
 # 모든 버킷은 버전 관리, 서버 측 암호화, 퍼블릭 차단을 켭니다.
 
@@ -7,7 +7,10 @@ locals {
   s3_buckets = {
     ops = {
       # 로그는 90일 뒤 삭제합니다.
-      expire_prefixes = { "logs/" = 90 }
+      # 앱 백업(backup/)은 만든 날부터 90일 뒤 삭제합니다. 운영 관리가 폐기 직전에 만들므로 폐기 뒤 90일 남습니다(ADR 0033).
+      # S3는 만료일을 태그 단 날이 아니라 만든 날부터 세므로 태그 규칙은 두지 않습니다.
+      # 백업 사전 점검 객체(backup/.checks/)는 운영 관리에 삭제 권한이 없어 하루 뒤 지웁니다. 겹치는 규칙은 짧은 쪽이 적용됩니다.
+      expire_prefixes = { "logs/" = 90, "backup/" = 90, "backup/.checks/" = 1 }
     }
     guides = {
       expire_prefixes = {}

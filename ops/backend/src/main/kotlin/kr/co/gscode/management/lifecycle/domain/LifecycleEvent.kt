@@ -58,7 +58,7 @@ class LifecycleEvent(
     var id: Long? = null
         protected set
 
-    /** 기록 일시입니다. 단계 진입 시각(중지 `S`·보관 `A`·폐기 `P`)으로 씁니다. DB 기본값으로 정해집니다. */
+    /** 기록 일시입니다. 단계 진입 시각(중지 `S`·폐기 `P`)으로 씁니다. DB 기본값으로 정해집니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)
     var createdAt: OffsetDateTime? = null
@@ -86,4 +86,7 @@ enum class LifecycleEventType {
     DISPOSE_STARTED,
     DISPOSED,
     DISPOSE_FAILED,
+
+    /** 폐기 예고(9.3.8). 이번 중지 뒤에 한 번만 보낸다(ADR 0033). */
+    DISPOSE_NOTIFIED,
 }

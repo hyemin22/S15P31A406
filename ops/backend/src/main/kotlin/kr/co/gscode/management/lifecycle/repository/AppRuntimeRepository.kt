@@ -156,22 +156,27 @@ class AppRuntimeRepository(
     }
 
     /**
-     * 중지·보관 상태이고 진행 중 작업이 없으며 배포가 있는 앱을 조회한다. 서빙 정합화 대상이다.
+     * 이번 중지 뒤에 앞선 폐기 시도가 만든 백업을 조회한다(기능 명세서 9.3.9). 자원 제거·데이터 삭제가 실패해 다시 폐기할 때,
+     * 이미 일부를 지운 데이터로 새 백업을 만들지 않고 이 백업을 쓴다. 재시작했다가 다시 중지했으면 그 뒤의 기록만 본다.
      *
-     * @return 앱 ID
+     * @param appId 앱 ID
+     * @return 백업 S3 키. 없으면 null
      */
-    fun findStoppedAppIds(): List<Long> =
+    fun findDisposeBackupSinceStop(appId: Long): String? =
         jdbcClient
             .sql(
                 """
-                SELECT app_id FROM app
-                WHERE status IN ('STOPPED', 'ARCHIVED')
-                  AND (develop_image_name IS NOT NULL OR deploy_image_name IS NOT NULL)
-                  AND ops_app_current_operation(app_id) IS NULL
-                ORDER BY app_id
+                SELECT e.backup_key FROM lifecycle_event e
+                WHERE e.app_id = :appId AND e.event_type = 'DISPOSE_FAILED' AND e.backup_key IS NOT NULL
+                  AND e.lifecycle_event_id > COALESCE(
+                    (SELECT max(s.lifecycle_event_id) FROM lifecycle_event s WHERE s.app_id = :appId AND s.event_type = 'STOPPED'), 0)
+                ORDER BY e.lifecycle_event_id DESC
+                LIMIT 1
                 """.trimIndent(),
-            ).query { rs, _ -> rs.getLong("app_id") }
-            .list()
+            ).param("appId", appId)
+            .query(String::class.java)
+            .optional()
+            .orElse(null)
 
     /** 배포 산출물이 있는 환경을 앱의 환경으로 본다(기능 명세서 0.4). */
     private fun ResultSet.toRuntime(): AppRuntime =

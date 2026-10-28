@@ -16,6 +16,10 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
     @Query("SELECT p FROM PublishRequest p WHERE p.id = :id")
     fun findByIdForUpdate(id: Long): PublishRequest?
 
+    /** 요청을 영속성 컨텍스트에 올리지 않고 앱 ID만 읽습니다. 앱 행을 먼저 잠근 뒤 요청을 새로 잠가 읽을 때 씁니다. */
+    @Query("SELECT p.app.id FROM PublishRequest p WHERE p.id = :id")
+    fun findAppIdById(id: Long): Long?
+
     fun existsByAppIdAndStatus(
         appId: Long,
         status: PublishRequestStatus,

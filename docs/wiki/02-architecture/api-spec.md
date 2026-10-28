@@ -191,7 +191,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - PROJ-01 항목은 `{ "projectId", "name", "domain", "category", "description", "status", "owner": { "memberId", "name" }, "serviceUrl", "createdAt", "updatedAt", "lastPublishedAt", "thumbnailUrl", "favorite" }`입니다. `thumbnailUrl`은 썸네일 이미지 주소(PROJ-12, 없으면 `null`, S15P31A406-261)입니다. `favorite`은 요청한 사람이 즐겨찾기(FAV-02)한 앱이면 `true`입니다(S15P31A406-294). `lastPublishedAt`은 운영에 공개된 가장 최근 버전의 날짜로, 그 앱의 승인(`APPROVED`)된 공개 요청 가운데 가장 늦은 심사 결정 일시(`closedAt`)입니다. 승인된 적이 없으면 `null`이고, 앱 스토어 「상세」 창이 마지막 공개 일자로 보여 줍니다(S15P31A406-277). PROJ-07 항목도 같습니다.
 - **PROJ-08**은 내가 담당한 폐기되지 않은 앱(최근에 만든 순)과 단계별 개수입니다. 응답은 `{ "summary": { "total", "developing", "pendingReview", "operating", "stopped" }, "projects": [...] }`입니다.
 - PROJ-08 앱 항목은 `{ "projectId", "name", "domain", "type", "category", "status", "stage", "repoUrl", "devDeployed", "serviceUrl", "devServiceUrl", "latestPublishRequest", "latestDevDeployment", "createdAt", "updatedAt" }`입니다. `type`은 배포 방식(`STATIC_WEBSITE`, `FE_ONLY`, `FE_BE`, `FE_BE_DB`)이고, `devDeployed`는 개발 배포 이미지가 있는지, `latestPublishRequest`는 가장 최근 공개 요청의 `{ "publishRequestId", "status", "createdAt", "closedAt" }`(없으면 `null`), `latestDevDeployment`는 최근 확인용 배포의 `{ "deploymentId", "status" }`(요청한 적이 없으면 `null`, [확인용 배포 상태](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290))입니다.
-- `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지·보관이면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
+- `stage`는 화면의 앱 상태 배지를 위한 진행 단계로, 중지(지난 보관 포함)면 `STOPPED`, 가장 최근 공개 요청이 승인 대기면 `PENDING_REVIEW`(운영 중인 앱의 업데이트 요청 포함), 운영 중이면 `OPERATING`, 나머지는 `DEVELOPING`입니다. 앱마다 단계가 하나라 `summary`의 네 값을 더하면 `total`입니다.
 - 최근 확인용 배포는 상태와 배포 ID만 DB에 둔 요약을 그대로 줍니다(Jenkins를 부르지 않음, [ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)). 단계별 결과는 그 배포 ID로 DEP-06에서 봅니다.
 
 #### 앱 썸네일 구현 계약 (S15P31A406-261)
@@ -245,7 +245,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 - **저장**: 회원마다 즐겨찾기한 앱을 `app_favorite`(회원, 앱마다 한 행)에 둡니다([db-changes 0005](db-changes/0005-2026-10-27-app-favorite.md)). 경로에 회원 ID를 받지 않고 토큰의 회원만 다루므로, 다른 사람의 즐겨찾기는 보거나 바꿀 수 없습니다. 회원·앱 행이 지워지면 즐겨찾기도 함께 지워집니다.
 - **조회수**: 인증 서버가 기록하는 `app_daily_access`에서 운영(`PROD`) 환경의 최근 30일(오늘 포함, KST) 행 수를 셉니다. 이 표는 앱·환경·회원·날짜마다 한 행이므로, 「최근 30일 동안 사람이 앱을 연 날의 수」이고 같은 사람이 하루에 여러 번 열어도 1입니다. 확인용(`DEV`) 접속은 세지 않습니다. 운영 관리의 활용도(OPS-05)와 같은 원본입니다.
 - **FAV-01 정렬·검색**: 조회수가 많은 순, 같으면 이름순, 이름도 같으면 프로젝트 ID순입니다. `keyword`는 이름·도메인에서 대소문자 없이 찾고 `%`·`_`도 글자 그대로 찾습니다. 페이징은 공통 규칙(`page` 1부터, `size` 기본 20·최대 100)입니다. 항목은 `{ "projectId", "name", "domain", "category", "serviceUrl", "viewCount", "favoritedAt" }`입니다.
-- **운영 중이 아닌 앱**: 운영 중(`OPERATING`)인 앱만 더할 수 있습니다(만드는 중·중지·보관은 ERR-FAV-01, 없거나 폐기된 앱은 ERR-PROJ-01). FAV-01도 지금 운영 중인 앱만 보여 줍니다. 중지·보관된 앱의 즐겨찾기는 지우지 않고 숨겨 두었다가 다시 운영하면 보여 주고, 폐기된 앱은 다시 운영되지 않으므로 계속 숨깁니다(이관한 새 앱으로 옮기지 않음). FAV-03은 앱 상태와 상관없이 지울 수 있습니다.
+- **운영 중이 아닌 앱**: 운영 중(`OPERATING`)인 앱만 더할 수 있습니다(만드는 중·중지는 ERR-FAV-01, 없거나 폐기된 앱은 ERR-PROJ-01). FAV-01도 지금 운영 중인 앱만 보여 줍니다. 중지된 앱의 즐겨찾기는 지우지 않고 숨겨 두었다가 다시 운영하면 보여 주고, 폐기된 앱은 다시 운영되지 않으므로 계속 숨깁니다(이관한 새 앱으로 옮기지 않음). FAV-03은 앱 상태와 상관없이 지울 수 있습니다.
 - **멱등**: FAV-02는 이미 즐겨찾기한 앱이면 처음 즐겨찾기한 일시를 그대로 두고 204, FAV-03은 즐겨찾기하지 않았거나 없는 앱이어도 204입니다. 화면은 낙관적으로 바꾼 뒤 실패하면 되돌립니다.
 - **목록·상세의 표시**: PROJ-01·02(PROJ-07 항목 포함)에 `favorite`(요청한 사람이 즐겨찾기했는지)을 더했습니다. 앱 스토어 카드와 앱 상세·앱 보기의 별표가 이 값으로 처음 상태를 그립니다.
 - **MCP**: 현업자가 부를 수 있고 되돌릴 수 있는 API라 [API/MCP 공통 노출 규칙](#apimcp-공통-노출-규칙)대로 모두 MCP 도구로 엽니다. AI 도구가 「내 즐겨찾기 앱」을 찾거나 사용자가 부탁하면 더하고 뺄 수 있습니다.
@@ -370,13 +370,14 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 #### 배포 요청 구현 계약 (S15P31A406-45)
 
 - 두 API 모두 소유자만 요청할 수 있고, 끝까지 기다리지 않으므로 202 Accepted로 응답합니다. 공개 심사 규칙은 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)을 따릅니다.
-- **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08입니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다. 요청을 받으면 앱의 최근 확인용 배포를 이 배포 ID와 `BUILDING`으로 기록합니다(PROJ-02·PROJ-08의 `latestDevDeployment`). Jenkins 실행 요청이 실패하면 기록하지 않습니다.
+- **DEP-01** 본문은 `{ "gitRef": "main" }`입니다. `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08, 운영 관리가 중지했거나(`STOPPED`·`ARCHIVED`) 정리 작업이 진행 중인 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다. 요청을 받으면 앱의 최근 확인용 배포를 이 배포 ID와 `BUILDING`으로 기록합니다(PROJ-02·PROJ-08의 `latestDevDeployment`). Jenkins 실행 요청이 실패하면 기록하지 않습니다.
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
-  - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같으면 바뀐 것이 없으므로 ERR-DEP-10입니다(승인 직후 다시 확인용 배포를 하지 않은 경우).
+  - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같으면 바뀐 것이 없으므로 ERR-DEP-10입니다(승인 직후 다시 확인용 배포를 하지 않은 경우). 운영 관리가 중지했거나(`STOPPED`·`ARCHIVED`) 정리 작업이 진행 중인 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318).
   - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
   - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~04)에 그대로 씁니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
+- 운영 관리가 중지하기 전에 시작한 개발 배포가 중지 도중이나 뒤에 끝나도(`STOPPED`·`ARCHIVED`, 정리 작업 진행 중) 웹훅은 그 이미지를 기록하지 않고 배포 정의를 커밋하지 않습니다. 커밋하면 중지된 앱의 pod가 다시 뜨기 때문이며, 빌드는 성공으로 남습니다. 새 이미지는 재시작한 뒤 다시 배포합니다(S15P31A406-327).
 
 #### 확인용 배포 상태·취소·빌드 로그 구현 계약 (S15P31A406-290)
 
@@ -398,6 +399,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
   - 최근 배포가 `DEPLOYING`이면 배포 정의를 이미 커밋했으므로 멈추지 않습니다. Argo CD 반영 결과를 한 번 확인해 끝났으면 결과로 바꿔 돌려주고, 아직 반영 중이면 ERR-DEP-12입니다.
   - 응답은 200 `{ "data": { "deploymentId", "status" } }`이고 `status`는 위 상태 값입니다(최근 배포가 아닌 배포는 Jenkins 결과를 그대로 옮김). 없는 배포는 ERR-DEP-01입니다.
   - Jenkins 플랫폼 계정에 `Job/Cancel` 권한이 필요합니다([infra/jenkins 계정과 권한](../../../infra/jenkins/README.md#계정과-권한)).
+  - Jenkins는 빌드 중단·대기열 취소 뒤 302로 빌드·대기열 페이지로 보내고, 대기열 취소는 버전에 따라 404를 주기도 합니다. 플랫폼은 Jenkins 호출에서 리다이렉트를 따라가지 않고 2xx·3xx·404를 멈춘 것으로, 그 밖의 4xx·5xx만 실패(ERR-COMMON-07)로 봅니다(S15P31A406-325).
 - **HOOK-04 Argo CD 웹훅**: Argo CD Notifications가 `gscode-apps` 프로젝트 Application이 지금 커밋으로 Synced·Healthy가 되거나 Degraded가 될 때 리비전마다 한 번씩 보냅니다(`infra/k8s/eks/argocd-values.yaml`, 로컬 `infra/k8s/local/argocd-values.yaml`).
   - 본문은 `{ "application", "project", "revision", "syncStatus", "healthStatus" }`이고 `application`만 필수입니다(빠지면 ERR-COMMON-01).
   - 플랫폼은 Application 이름(`<도메인>-<프로젝트 ID>-r<해시>`, `<도메인>-<프로젝트 ID>-routing`)으로 앱을 찾아, 최근 배포가 `DEPLOYING`이고 그 배포의 release·주소 Application일 때만 DEP-06과 같은 판정을 Argo CD API로 한 번 실행합니다. 본문의 상태는 로그에만 남깁니다. 그 밖의 알림(플랫폼 Application, 다른 배포)은 204로 받고 넘깁니다.
@@ -502,7 +504,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
 | INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |
-| INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 보관이 부른다. PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 지우고 데이터·이미지·저장소는 남긴다(204, 멱등) |
+| INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 폐기가 백업 뒤에 부른다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소)와 정적 앱 파일을 지우고 데이터·이미지·저장소는 남긴다(204, 멱등) |
 | INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
 
 ### 배포 승인
@@ -540,7 +542,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 앱 행을 잠그고, 운영 관리가 중지했거나 정리 작업이 진행 중인 앱이면 ERR-SVC-01(409)이다(보완 요청은 받음). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
 | ~~APR-05~~ | ~~반려~~ | ~~POST~~ | ~~`/api/v1/approvals/{publishRequestId}/reject`~~ | 승인자 | - | 삭제(2026-10-27 사용자 결정, S15P31A406-289). 공개 심사 결과는 승인(APR-03)·보완 요청(APR-04) 두 가지이고, 이 경로는 ERR-COMMON-04(404)다. 지난 반려 기록(`REJECTED`)은 조회 API에 그대로 나온다. |
 
@@ -556,7 +558,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | OPS-03 | 서비스 리소스 조회 | GET | `/api/v1/services/{projectId}/metrics?range={}` | 소유자, 관리자 | 필수 | | CPU·메모리 사용량 시계열을 조회한다. |
 | OPS-04 | 서비스 오류 조회 | GET | `/api/v1/services/{projectId}/errors?range={}` | 소유자, 관리자 | 필수 | `get_service_errors` | 오류 발생 건수와 최근 오류 로그를 조회한다. |
 | OPS-05 | 서비스 활용도 조회 | GET | `/api/v1/services/{projectId}/usage?range={}` | 소유자, 관리자 | 선택 | | 접속 수, 사용자 수, 마지막 접속일을 조회한다. |
-| OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 중지 전에 서비스 DB를 S3에 백업하고, 운영 데이터 읽기 전용 계정을 회수한다. |
+| OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 서비스를 중지하고 운영 데이터 읽기 전용 계정을 회수한다. 백업은 폐기 직전에 한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
 | OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
 | OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 고를 수 있는 Jenkins 검사 버전, 올린 묶음 목록을 조회한다(S15P31A406-263). 첫 묶음 전은 currentVersion null, 묶음 0개(S15P31A406-280). |
@@ -573,8 +575,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | LC-01 | 비활성 서비스 목록 | GET | `/api/v1/admin/services/inactive?page={}&size={}` | 관리자 | 선택 | 비활성 서비스 목록과 알림 발송일, 응답 기한(7일)을 조회한다. |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 소유자 | 선택 | 비활성 알림을 받은 서비스의 사용 기간을 90일 연장한다. 알림의 연장 링크에서 호출한다. |
-| LC-03 | 서비스 생명주기 전환 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 선택 | 상태를 수동으로 전환한다. body: action(STOP/ARCHIVE/DISPOSE) |
-| LC-04 | 비활성 서비스 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 선택 | 중지·보관 상태의 서비스를 복구한다. 보관 상태면 ECR 이미지로 다시 배포하고 S3 백업으로 DB를 복원한다. |
+| LC-03 | 서비스 생명주기 전환 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 선택 | **두지 않음**([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). 중지는 OPS-06, 폐기는 정리 배치만 한다. |
+| LC-04 | 비활성 서비스 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 선택 | **두지 않음**([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). 중지된 서비스는 OPS-07 재시작으로 복구한다. |
 
 ### 알림 · 거버넌스 RAG
 
@@ -649,7 +651,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
 | ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
 | ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 현재 버전(`current.json`)이 없어 첫 규칙 묶음을 발행하기 전입니다(RULE-01·02, DEP-01). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「현재 버전 없음, 묶음 0개」로 보여 줍니다. |
-| ERR-FAV-01 | 409 | 운영 중인 앱만 즐겨찾기할 수 있습니다. | FAV-02에서 앱이 만드는 중·중지·보관 상태입니다. |
+| ERR-FAV-01 | 409 | 운영 중인 앱만 즐겨찾기할 수 있습니다. | FAV-02에서 앱이 만드는 중·중지 상태입니다. |
 | ERR-REPO-01 | 409 | 이미 저장소가 연결된 프로젝트입니다. | 저장소 만들기(REPO-01)는 저장소가 없는 프로젝트에만 할 수 있습니다. |
 | ERR-REPO-02 | 404 | GitLab 저장소를 찾을 수 없습니다. | 저장소 주소가 없거나 플랫폼 계정에 접근 권한이 없습니다. |
 | ERR-REPO-03 | 400 | 아직 연결된 저장소가 없습니다. | 저장소를 Fork하거나 연결한 뒤 다시 요청해야 합니다. |
@@ -668,7 +670,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DEP-12 | 409 | 이미 확인용 주소에 반영 중이라 취소할 수 없습니다. | 확인용 배포 취소(DEP-16)에서 빌드가 성공해 배포 정의를 이미 커밋했고 Argo CD가 아직 반영 중입니다. 반영 결과(DEP-06)를 기다립니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청(지난 기록은 반려)이 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청에는 reason이 필요합니다. |
-| ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환 |
+| ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환. 배포 플랫폼은 중지됐거나 정리 작업이 진행 중인 앱의 개발 배포(DEP-01)·공개 배포 요청(DEP-02)·승인(APR-03)에 씁니다(문구: 중지되었거나 정리 중인 앱입니다. 다시 쓰려면 관리자에게 재시작을 요청해 주세요.) |
 | ERR-SVC-02 | 409 | 연장 대상이 아닌 서비스입니다. | 소유자가 연장을 요청했는데 서비스가 비활성이 아닙니다. 중지가 이미 시작됐거나 중지된 서비스는 ERR-SVC-01입니다. |
 | ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
@@ -681,7 +683,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - **AI 코딩 규칙 파일(AGENTS.md)·표준 아키텍처·코딩 규칙**: 템플릿 저장소에 파일로 포함됩니다.
 - **Jenkins 파이프라인, 코드 품질·SonarQube, 보안 검사, 템플릿 형식 검사, AI 코드 검수, 이미지 저장, 개발·공개 배포**: Jenkins 파이프라인 안에서 실행합니다. 결과는 HOOK-01로 플랫폼에 전달하고, 검사 결과는 DEP-08로 조회합니다.
 - **API 권한 검사**: 개별 API가 아니라 공통 인터셉터로 구현합니다.
-- **비활성 서비스 감지, 중지·보관·숨기기 자동 처리, 중지 전 데이터 백업, 폐기 자원 정리, Teams·Outlook 발송**: 스케줄러와 이벤트 처리로 서버 안에서 수행합니다.
+- **비활성 서비스 감지, 중지·폐기·숨기기 자동 처리, 폐기 전 데이터 백업, 폐기 자원 정리, Teams·Outlook 발송**: 스케줄러와 이벤트 처리로 서버 안에서 수행합니다.
 - **MCP 서버 제공**: 배포 백엔드의 `/mcp`가 위 표의 MCP Tool 열에 적은 도구를 제공하고, 도구는 같은 API를 부릅니다([ADR 0019](adr/0019-mcp-tools-from-rest-api.md), [API/MCP 공통 노출 규칙](#apimcp-공통-노출-규칙)).
 
 ## 앱 URL 인증 계약 (S15P31A406-146)

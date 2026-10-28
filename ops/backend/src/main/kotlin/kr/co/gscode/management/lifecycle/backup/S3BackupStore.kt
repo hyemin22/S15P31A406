@@ -9,15 +9,10 @@ import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
-import software.amazon.awssdk.services.s3.model.GetObjectTaggingRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
-import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
-import software.amazon.awssdk.services.s3.model.PutObjectTaggingRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.model.ServerSideEncryption
-import software.amazon.awssdk.services.s3.model.Tag
-import software.amazon.awssdk.services.s3.model.Tagging
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,8 +29,6 @@ class S3BackupStore(
     private val clientDelegate =
         lazy {
             require(properties.bucket.isNotBlank()) { "백업 버킷 설정이 필요합니다" }
-            // AWS에서는 SSE-KMS를 필수로 하고 로컬 S3 호환 저장소만 KMS 없이 시험한다.
-            require(properties.endpoint.isNotBlank() || properties.kmsKeyId.isNotBlank()) { "AWS 백업에는 KMS 키 설정이 필요합니다" }
             S3Client
                 .builder()
                 .region(Region.of(properties.region))
@@ -58,13 +51,12 @@ class S3BackupStore(
 
     private val client by clientDelegate
 
+    /**
+     * 작은 객체를 올려 쓰기 권한을 확인한다. 지우지 않는다. 운영 관리 역할에는 삭제 권한이 없고,
+     * 버킷 수명 주기가 `backup/.checks/`를 하루 뒤 지운다(infra/terraform/platform/s3.tf).
+     */
     fun precheck() {
-        val key = "backup/.checks/${UUID.randomUUID()}"
-        try {
-            client.putObject(request(key).build(), RequestBody.fromBytes(byteArrayOf(1)))
-        } finally {
-            client.deleteObject { it.bucket(properties.bucket).key(key) }
-        }
+        client.putObject(request("$CHECK_PREFIX${UUID.randomUUID()}").build(), RequestBody.fromBytes(byteArrayOf(1)))
     }
 
     fun find(operation: RunningOperation): String? {
@@ -110,49 +102,13 @@ class S3BackupStore(
         return key
     }
 
-    fun tagDisposed(appId: Long) {
-        val pages =
-            client.listObjectsV2Paginator(
-                ListObjectsV2Request
-                    .builder()
-                    .bucket(properties.bucket)
-                    .prefix("backup/$appId/")
-                    .build(),
-            )
-        for (page in pages) {
-            for (item in page.contents()) {
-                val old =
-                    client.getObjectTagging(
-                        GetObjectTaggingRequest
-                            .builder()
-                            .bucket(properties.bucket)
-                            .key(item.key())
-                            .build(),
-                    )
-                val tags =
-                    old.tagSet().filter { it.key() != "disposed" } +
-                        Tag
-                            .builder()
-                            .key("disposed")
-                            .value("true")
-                            .build()
-                client.putObjectTagging(
-                    PutObjectTaggingRequest
-                        .builder()
-                        .bucket(properties.bucket)
-                        .key(item.key())
-                        .tagging(Tagging.builder().tagSet(tags).build())
-                        .build(),
-                )
-            }
-        }
-    }
-
     private fun request(key: String): PutObjectRequest.Builder =
         PutObjectRequest.builder().bucket(properties.bucket).key(key).apply {
             if (properties.kmsKeyId.isNotBlank()) {
                 serverSideEncryption(ServerSideEncryption.AWS_KMS)
                 ssekmsKeyId(properties.kmsKeyId)
+            } else if (properties.endpoint.isBlank()) {
+                serverSideEncryption(ServerSideEncryption.AES256)
             }
         }
 
@@ -164,6 +120,9 @@ class S3BackupStore(
 
     companion object {
         private const val EVENT_ID = "started-event-id"
+
+        /** 쓰기 사전 점검 객체의 접두사. 버킷 수명 주기가 하루 뒤 지운다. */
+        const val CHECK_PREFIX = "backup/.checks/"
         private val KEY_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneId.of("Asia/Seoul"))
     }
 }

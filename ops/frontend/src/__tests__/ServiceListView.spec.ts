@@ -111,7 +111,7 @@ describe('ServiceListView', () => {
     vi.useRealTimers()
   })
 
-  it('요약 카드 다섯 개와 함께 심사 중·확인 불가·중지와 보관 수를 보여준다', async () => {
+  it('요약 카드 다섯 개와 함께 심사 중·확인 불가 수를 보여준다', async () => {
     const { wrapper } = await mountView()
 
     expect(card(wrapper, '전체')?.text()).toContain('42')
@@ -119,7 +119,8 @@ describe('ServiceListView', () => {
     expect(card(wrapper, '가동')?.text()).toContain('심사 중 3')
     expect(card(wrapper, '장애')?.text()).toContain('확인 불가 1')
     expect(card(wrapper, '비활성')?.text()).toContain('5')
-    expect(card(wrapper, '중지')?.text()).toContain('중지 4 · 보관 3')
+    expect(card(wrapper, '중지')?.text()).toContain('7')
+    expect(card(wrapper, '중지')?.text()).not.toContain('보관')
   })
 
   it('자동 정리가 중단되면 공백일과 함께 안내한다', async () => {

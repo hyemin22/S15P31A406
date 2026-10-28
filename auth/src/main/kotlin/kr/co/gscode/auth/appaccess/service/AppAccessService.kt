@@ -59,12 +59,14 @@ class AppAccessService(
         path: String,
         query: String?,
     ) {
-        // 서비스 토큰도 미등록·미배포·중지된 앱을 통과시키지 않습니다.
+        // 서비스 토큰도 미등록·미배포·중지된 앱을 통과시키지 않습니다. 헬스체크·지표 토큰만 재시작 중인 앱을 통과합니다.
         val address = policy.address(host)
-        val app = deployedApp(address)
+        val app = cache.app(address.domain) ?: throw AppAccessFailure(404)
         if (instrumentation.isInstrumentationPath(path)) {
+            policy.instrumentable(address, app)
             instrumentation.authorize(authorization, method, path, query)
         } else {
+            policy.deployed(address, app)
             instrumentation.authorizeCapture(address, app, authorization, method)
         }
     }

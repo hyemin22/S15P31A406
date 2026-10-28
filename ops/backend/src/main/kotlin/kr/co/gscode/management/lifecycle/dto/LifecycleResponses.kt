@@ -18,7 +18,7 @@ data class LifecycleListItem(
     val type: AppType,
     val environments: List<AppEnv>,
     val owner: OwnerResponse,
-    /** 단계 진입일: 감지일 `D` / 중지일 `S` / 보관일 `A` / 폐기일 `P` */
+    /** 단계 진입일: 감지일 `D` / 중지일 `S` / 폐기일 `P`(지난 보관 앱은 보관일) */
     val enteredOn: LocalDate?,
     val notifiedOn: LocalDate?,
     /** 응답 기한 / `S+30` / `A+60` / `P+90`. 비활성인데 알림 전이면 null("알림 대기") */

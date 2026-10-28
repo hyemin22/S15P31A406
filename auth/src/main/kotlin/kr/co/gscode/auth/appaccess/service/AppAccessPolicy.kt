@@ -46,6 +46,20 @@ class AppAccessPolicy(
         if (!visible) throw AppAccessFailure(404)
     }
 
+    /**
+     * 헬스체크·지표 서비스 토큰이 앱 주소를 부를 수 있는지 판정합니다. 운영 관리가 재시작하는 동안에는 상태가 아직 `STOPPED`여도
+     * 그 주소의 산출물이 있으면 엽니다. 작업이 앱의 기동을 확인해야 하기 때문입니다(운영 관리 기능 명세 9.3.10).
+     * 사용자 요청은 [deployed]로 판정하므로 작업이 끝나 상태가 바뀔 때까지 닫혀 있습니다.
+     */
+    fun instrumentable(
+        address: AppAddress,
+        app: AppAccess,
+    ) {
+        val image = if (address.development) app.developmentImage else app.publicImage
+        if (app.starting && !image.isNullOrBlank()) return
+        deployed(address, app)
+    }
+
     fun authorize(
         address: AppAddress,
         app: AppAccess,

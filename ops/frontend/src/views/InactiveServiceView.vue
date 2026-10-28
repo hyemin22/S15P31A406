@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HistoryIcon } from '@lucide/vue'
-import type { AppType, CleanupItem, CleanupStage, Operation } from '@/api/lifecycle'
+import type { CleanupItem, CleanupStage } from '@/api/lifecycle'
 import { errorMessage } from '@/api/client'
 import { getCleanupList } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
@@ -24,6 +24,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import { OPERATION_LABEL, TYPE_LABEL } from '@/components/common/serviceLabels'
 
 interface StageInfo {
   title: string
@@ -34,7 +35,7 @@ interface StageInfo {
   nextLabel: string
 }
 
-// 기능 명세서 9.3.13: 비활성(파생) → 중지 → 30일 뒤 보관 → 60일 뒤 폐기 → 90일 뒤 백업 삭제
+// 기능 명세서 9.3.13: 비활성(파생) → 중지 → 30일 뒤 폐기 → 90일 뒤 백업 삭제(ADR 0033)
 const STAGE_INFO: Record<CleanupStage, StageInfo> = {
   INACTIVE: {
     title: '비활성',
@@ -44,14 +45,8 @@ const STAGE_INFO: Record<CleanupStage, StageInfo> = {
   },
   STOPPED: {
     title: '중지',
-    rule: '30일 뒤 보관',
+    rule: '30일 뒤 폐기',
     enteredLabel: '중지일',
-    nextLabel: '보관 예정일',
-  },
-  ARCHIVED: {
-    title: '보관',
-    rule: '60일 뒤 폐기',
-    enteredLabel: '보관일',
     nextLabel: '폐기 예정일',
   },
   DISPOSED: {
@@ -61,22 +56,7 @@ const STAGE_INFO: Record<CleanupStage, StageInfo> = {
     nextLabel: '백업 삭제일',
   },
 }
-const STAGES: CleanupStage[] = ['INACTIVE', 'STOPPED', 'ARCHIVED', 'DISPOSED']
-
-const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
-}
-
-const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
-  RESTART: '재시작',
-  ARCHIVE: '보관',
-  RESTORE: '복구',
-  DISPOSE: '폐기',
-}
+const STAGES: CleanupStage[] = ['INACTIVE', 'STOPPED', 'DISPOSED']
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 const PAGE_SIZE = 20
@@ -183,7 +163,7 @@ watch(history.inProgress, (now, before) => {
 <template>
   <PageHeader title="비활성 서비스" :breadcrumbs="BREADCRUMBS" />
 
-  <div class="grid grid-cols-1 gap-2 md:grid-cols-4" role="group" aria-label="정리 단계">
+  <div class="grid grid-cols-1 gap-2 md:grid-cols-3" role="group" aria-label="정리 단계">
     <button
       v-for="stage in STAGES"
       :key="stage"

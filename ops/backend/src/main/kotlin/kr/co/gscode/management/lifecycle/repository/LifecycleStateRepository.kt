@@ -62,7 +62,7 @@ class LifecycleStateRepository(
      * 정리 단계에 있는 앱의 파생 상태를 한 페이지 조회한다(정리 현황 LC-01).
      * 남은 일수 적은 순(다음 단계 예정일이 없으면 뒤)이고, 폐기는 폐기일 최신순이다.
      *
-     * @param stage 비활성·중지·보관·폐기 중 하나
+     * @param stage 비활성·중지·폐기 중 하나(지난 보관 앱은 보관)
      * @param today KST 기준 오늘
      * @param offset 건너뛸 행 수
      * @param limit 가져올 행 수
@@ -88,7 +88,7 @@ class LifecycleStateRepository(
     /**
      * 정리 단계에 있는 앱 수를 센다.
      *
-     * @param stage 비활성·중지·보관·폐기 중 하나
+     * @param stage 비활성·중지·폐기 중 하나(지난 보관 앱은 보관)
      * @param today KST 기준 오늘
      * @return 앱 수
      */
@@ -103,7 +103,7 @@ class LifecycleStateRepository(
             .query(Long::class.java)
             .single()
 
-    /** 비활성은 파생 상태로, 중지·보관·폐기는 저장 상태로 고른다. */
+    /** 비활성은 파생 상태로, 중지·폐기(지난 보관)는 저장 상태로 고른다. */
     private fun stageCondition(stage: Stage): String {
         require(stage != Stage.ACTIVE) { "정리 단계가 아닙니다: $stage" }
         return if (stage == Stage.INACTIVE) "inactive" else "status::text = :stage"
@@ -243,6 +243,7 @@ class LifecycleStateRepository(
                     LifecycleState.Backup(key = it, createdAt = requireTime("latest_backup_at"))
                 },
             backupTarget = BackupTarget.valueOf(getString("backup_target")),
+            disposeNoticeDue = getBoolean("dispose_notice_due"),
         )
 
     private fun ResultSet.date(column: String): LocalDate? = getObject(column, LocalDate::class.java)

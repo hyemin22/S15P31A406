@@ -7,12 +7,15 @@ import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.HttpStatusCode
 import org.springframework.http.MediaType
+import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import java.io.InputStream
 import java.net.URI
+import java.net.http.HttpClient
+import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -20,12 +23,13 @@ import java.time.ZoneOffset
 /**
  * Jenkins Remote Access API 구현입니다. API 토큰으로 Basic 인증하므로 CSRF crumb가 필요 없습니다.
  * 플랫폼 계정은 읽기와 실행 권한만 있습니다. 앱 Job은 입구 Job이 만듭니다(infra/jenkins/pipelines/dispatch.Jenkinsfile).
+ * 리다이렉트는 따라가지 않습니다([noRedirectRequestFactory]).
  * [restClientBuilder]는 테스트에서 MockRestServiceServer에 연결한 builder를 넣을 때만 지정합니다.
  */
 @Component
 class RestJenkinsClient(
     private val properties: JenkinsProperties,
-    restClientBuilder: RestClient.Builder = RestClient.builder(),
+    restClientBuilder: RestClient.Builder = RestClient.builder().requestFactory(noRedirectRequestFactory()),
 ) : JenkinsClient {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -208,7 +212,8 @@ class RestJenkinsClient(
 
     /**
      * 입구 Job 빌드 → 대기열 → 앱 Job 빌드 순서로 멈춥니다. 입구 Job이 멈추기 전에 앱 Job을 대기열에 넣었어도 이어서 지웁니다.
-     * 대기열 취소는 Jenkins 버전에 따라 없는 주소로 이동시켜 404가 오기도 하므로, 404가 아닌 4xx와 5xx만 실패로 봅니다.
+     * 중단과 대기열 취소는 멈춘 뒤 302로 빌드·대기열 페이지로 보내고, 대기열 취소는 Jenkins 버전에 따라 없는 주소로 보내 404가 오기도 합니다.
+     * 그래서 2xx·3xx·404는 성공, 그 밖의 4xx와 5xx만 실패로 봅니다.
      */
     override fun cancelRun(
         appJob: String,
@@ -241,9 +246,8 @@ class RestJenkinsClient(
             .uri(uri, *variables)
             .exchange { _, response ->
                 val status = response.statusCode
-                if (status.is5xxServerError || (status.is4xxClientError && status.value() != HttpStatus.NOT_FOUND.value())) {
-                    throw failure(action, status)
-                }
+                val stopped = status.is2xxSuccessful || status.is3xxRedirection || status.value() == HttpStatus.NOT_FOUND.value()
+                if (!stopped) throw failure(action, status)
             }
     }
 
@@ -313,6 +317,19 @@ class RestJenkinsClient(
         const val REPORT_FILE = "pipeline-result.json"
         const val BUILD_FIELDS = "[number,result,inProgress,timestamp,duration,actions[parameters[name,value]]]"
         val QUEUE_ITEM_PATH = Regex("/queue/item/(\\d+)/?$")
+
+        /**
+         * 리다이렉트를 따라가지 않는 요청 팩토리입니다. 중단·대기열 취소의 302를 따라가면 빌드 페이지 요청이 403이 되어
+         * 실제로는 멈췄는데도 실패로 보입니다. 나머지 호출(실행·조회)은 리다이렉트 없이 바로 응답합니다.
+         */
+        fun noRedirectRequestFactory() =
+            JdkClientHttpRequestFactory(
+                HttpClient
+                    .newBuilder()
+                    .followRedirects(HttpClient.Redirect.NEVER)
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build(),
+            ).apply { setReadTimeout(Duration.ofSeconds(30)) }
     }
 }
 

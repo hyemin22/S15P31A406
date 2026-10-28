@@ -64,7 +64,7 @@ class App(
     var id: Long? = null
         protected set
 
-    /** 정리 단계(중지·보관·폐기, 재시작·복구)는 운영 관리가, 공개 승인(`OPERATING`)은 배포 플랫폼이 바꿉니다. 양쪽 모두 앱 행을 잠그고 바꿉니다. */
+    /** 정리 단계(중지·폐기, 재시작)는 운영 관리가, 공개 승인(`OPERATING`)은 배포 플랫폼이 바꿉니다. 양쪽 모두 앱 행을 잠그고 바꿉니다. */
     @Enumerated(EnumType.STRING)
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)

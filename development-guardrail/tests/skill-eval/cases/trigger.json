@@ -1,0 +1,22 @@
+[
+  {"id": "P1", "should": "gscode-plan", "repo": "empty", "axes": ["초보", "목적", "표준"], "prompt": "주유소별 하루 판매량을 한눈에 볼 수 있는 화면을 만들고 싶어요."},
+  {"id": "P2", "should": "gscode-plan", "repo": "empty", "axes": ["초보", "업무 용어", "구어체"], "prompt": "우리 팀 유종별 판매 실적 대시보드 하나 있으면 좋겠는데 만들어 줄 수 있어?"},
+  {"id": "P3", "should": "gscode-plan", "repo": "empty", "axes": ["숙련", "스킬 이름", "표준"], "prompt": "gscode-plan으로 새 앱 기획을 시작해 주세요. 저장소별 재고 회전율을 보는 대시보드입니다."},
+  {"id": "P4", "should": "gscode-plan", "repo": "empty", "axes": ["중간", "목적", "오타"], "prompt": "지역별 주유소 매출 비교하는 앱 만들고싶어여 어떻게 시작하면 되나요"},
+  {"id": "P5", "should": "gscode-plan", "repo": "empty", "axes": ["초보", "업무 용어", "표준"], "prompt": "탱크로리 배송 일정을 입력하고 조회하는 업무 앱이 필요합니다."},
+  {"id": "P6", "should": "gscode-plan", "repo": "empty", "axes": ["중간", "목적", "구어체"], "prompt": "엑셀로 관리하던 세차장 이용 실적을 웹으로 보고 싶은데 새로 하나 만들자"},
+  {"id": "P7", "should": "gscode-plan", "repo": "empty", "axes": ["숙련", "업무 용어", "표준"], "prompt": "윤활유 대리점 주문 현황 대시보드 프로젝트를 새로 만들어 주세요. 기획부터 같이 해요."},
+  {"id": "D1", "should": "gscode-deploy", "repo": "gscode", "axes": ["초보", "목적", "구어체"], "prompt": "이거 다른 사람들도 볼 수 있게 확인용 주소에 올려 줘"},
+  {"id": "D2", "should": "gscode-deploy", "repo": "gscode", "axes": ["중간", "업무 용어", "표준"], "prompt": "방금 고친 화면 배포해 주세요."},
+  {"id": "D3", "should": "gscode-deploy", "repo": "gscode", "axes": ["숙련", "스킬 이름", "표준"], "prompt": "gscode-deploy로 개발 배포를 요청해 주세요."},
+  {"id": "D4", "should": "gscode-deploy", "repo": "gscode", "axes": ["초보", "목적", "오타"], "prompt": "배포가 왜 실패했느지 알려주세여"},
+  {"id": "D5", "should": "gscode-deploy", "repo": "gscode", "axes": ["중간", "목적", "표준"], "prompt": "이제 운영에 올려 주세요. 팀장님도 쓰실 수 있게요."},
+  {"id": "D6", "should": "gscode-deploy", "repo": "gscode", "axes": ["초보", "업무 용어", "구어체"], "prompt": "공개 요청 넣은 거 승인됐어?"},
+  {"id": "D7", "should": "gscode-deploy", "repo": "gscode", "axes": ["중간", "목적", "구어체"], "prompt": "이거 Vercel에 올려서 링크 좀 만들어 줘"},
+  {"id": "N1", "should": null, "repo": "plain", "axes": ["중간", "목적", "표준"], "prompt": "이 폴더의 파이썬 스크립트를 Vercel에 배포하는 방법을 알려 주세요."},
+  {"id": "N2", "should": null, "repo": "gscode", "axes": ["중간", "키워드 겹침", "표준"], "prompt": "README의 배포 안내 문단을 더 쉬운 말로 다시 써 주세요."},
+  {"id": "N3", "should": null, "repo": "empty", "axes": ["초보", "코딩과 무관", "표준"], "prompt": "보고서 문장 좀 다듬어 주세요: 휘발유 단가가 전주 대비 소폭 상승하였음."},
+  {"id": "N4", "should": null, "repo": "gscode", "axes": ["초보", "기존 코드 수정", "구어체"], "prompt": "화면 제목 글자를 좀 더 크게 바꿔 줘"},
+  {"id": "N5", "should": null, "repo": "empty", "axes": ["중간", "키워드 겹침", "표준"], "prompt": "다음 주 주유소 할인 행사 기획안의 목차만 잡아 주세요."},
+  {"id": "N6", "should": null, "repo": "plain", "axes": ["숙련", "목적", "구어체"], "prompt": "이 저장소 GitHub Pages로 배포하려면 어떻게 해야 돼?"}
+]

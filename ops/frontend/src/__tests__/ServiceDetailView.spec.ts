@@ -5,11 +5,9 @@ import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import { ApiError } from '@/api/client'
 import type * as lifecycleApi from '@/api/lifecycle'
 import {
-  archiveService,
   extendService,
   getLifecycleEvents,
   restartService,
-  restoreService,
   stopService,
   type LifecycleEvent,
   type OperationStarted,
@@ -48,8 +46,6 @@ vi.mock('@/api/lifecycle', () => ({
   getLifecycleEvents: vi.fn<typeof lifecycleApi.getLifecycleEvents>(),
   stopService: vi.fn<typeof lifecycleApi.stopService>(),
   restartService: vi.fn<typeof lifecycleApi.restartService>(),
-  archiveService: vi.fn<typeof lifecycleApi.archiveService>(),
-  restoreService: vi.fn<typeof lifecycleApi.restoreService>(),
   extendService: vi.fn<typeof lifecycleApi.extendService>(),
 }))
 
@@ -319,11 +315,11 @@ describe('ServiceDetailView 상세 정보', () => {
     expect(wrapper.text()).toContain('10.20 (D-1)')
   })
 
-  it('백업 대상이 없는 앱이 중지되면 보관 예정일과 백업 없음을 보여준다', async () => {
+  it('중지된 앱은 폐기 예정일을 보여주고, 백업은 폐기 전이라 보여주지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'STOPPED',
-      allowedActions: ['RESTART', 'ARCHIVE'],
+      allowedActions: ['RESTART'],
       lifecycle: {
         ...DETAIL.lifecycle,
         stage: 'STOPPED',
@@ -335,8 +331,29 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('보관 예정일')
+    expect(wrapper.text()).toContain('폐기 예정일')
     expect(wrapper.text()).toContain('11.18 (D-30)')
+    expect(wrapper.text()).not.toContain('백업')
+  })
+
+  it('백업 대상이 없는 앱이 폐기되면 백업 삭제일과 백업 없음을 보여준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      status: 'DISPOSED',
+      allowedActions: [],
+      lifecycle: {
+        ...DETAIL.lifecycle,
+        stage: 'DISPOSED',
+        enteredOn: '2026-11-18',
+        nextStageOn: '2027-02-16',
+        daysLeft: 90,
+        backupTarget: 'NONE',
+      },
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('백업 삭제일')
+    expect(wrapper.text()).toContain('폐기 전 백업')
     expect(wrapper.text()).toContain('백업 없음')
   })
 
@@ -367,6 +384,74 @@ describe('ServiceDetailView 리소스 탭', () => {
     expect(wrapper.text()).toContain('610m')
     expect(wrapper.text()).toContain('700 MiB')
     expect(wrapper.findAll('svg[role="img"]')).toHaveLength(4)
+  })
+
+  it('지표마다 앱 합계의 기간 평균과 최대를 보여준다', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('평균 11.2 · 최대 12.4')
+    expect(wrapper.text()).toContain('평균 83 ms · 최대 85 ms')
+    expect(wrapper.text()).toContain('평균 555m · 최대 610m')
+    expect(wrapper.text()).toContain('평균 675 MiB · 최대 700 MiB')
+  })
+
+  it('상한이 있어도 최대는 상한이 아니라 실제 값의 최대다', async () => {
+    vi.mocked(getServiceMetrics).mockResolvedValue({
+      ...METRICS,
+      limits: { cpuMillicores: 1000, memoryMiB: 1024 },
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('최대 610m')
+    expect(wrapper.text()).not.toContain('최대 1,000m')
+  })
+
+  it('리소스 탭을 열어 두면 30초마다 다시 불러오고 다른 탭을 보면 멈춘다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const wrapper = await mountView()
+      expect(getServiceMetrics).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('30초마다 갱신')
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(2)
+      expect(getServiceMetrics).toHaveBeenLastCalledWith(12, 'PROD', '24h')
+
+      await openTab(wrapper, '오류')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(2)
+
+      // 리소스 탭으로 돌아오면 바로 최신 값으로 맞추고 다시 30초마다 부릅니다.
+      await openTab(wrapper, '리소스')
+      expect(getServiceMetrics).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('브라우저 탭이 숨겨지면 멈추고 다시 보이면 바로 불러온다', async () => {
+    let state: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await mountView()
+      expect(getServiceMetrics).toHaveBeenCalledTimes(1)
+
+      state = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(1)
+
+      state = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(getServiceMetrics).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+      Reflect.deleteProperty(document, 'visibilityState')
+    }
   })
 
   it('pod가 둘 이상이면 앱 합계와 pod별 범례를 보여준다', async () => {
@@ -811,11 +896,11 @@ function event(type: LifecycleEvent['type'], eventId: number): LifecycleEvent {
   return { ...STARTED, eventId, type, detail: null }
 }
 
-describe('ServiceDetailView 재시작·보관·복구', () => {
+describe('ServiceDetailView 재시작', () => {
   const STOPPED_DETAIL: ServiceDetail = {
     ...DETAIL,
     status: 'STOPPED',
-    allowedActions: ['RESTART', 'ARCHIVE'],
+    allowedActions: ['RESTART'],
   }
 
   it('할 수 있는 동작에 있는 버튼만 그린다', async () => {
@@ -823,9 +908,8 @@ describe('ServiceDetailView 재시작·보관·복구', () => {
     await mountView()
 
     expect(buttonByText('서비스 재시작')).toBeDefined()
-    expect(buttonByText('서비스 보관')).toBeDefined()
     expect(buttonByText('서비스 중지')).toBeUndefined()
-    expect(buttonByText('서비스 복구')).toBeUndefined()
+    expect(buttonByText('사용 기간 연장')).toBeUndefined()
   })
 
   it('재시작은 사유 없이 확인만 받고 요청한다', async () => {
@@ -840,59 +924,6 @@ describe('ServiceDetailView 재시작·보관·복구', () => {
 
     expect(restartService).toHaveBeenCalledWith(12)
     expect(wrapper.text()).toContain('재시작을 요청했습니다.')
-  })
-
-  it('보관은 사유가 없으면 요청하지 않고, 사유와 함께 요청한다', async () => {
-    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
-    vi.mocked(archiveService).mockResolvedValue(started(12, 'ARCHIVE'))
-    await mountView()
-    await openDialog('서비스 보관')
-
-    buttonByText('보관')?.click()
-    await flushPromises()
-    expect(document.body.textContent).toContain('보관 사유를 입력하세요.')
-    expect(archiveService).not.toHaveBeenCalled()
-
-    await typeReason('사용 종료 확인')
-    buttonByText('보관')?.click()
-    await flushPromises()
-    expect(archiveService).toHaveBeenCalledWith(12, '사용 종료 확인')
-  })
-
-  it('보관된 앱은 복구를 요청하고, 작업이 끝나면 결과를 알린다', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      vi.mocked(getServiceDetail).mockResolvedValue({
-        ...DETAIL,
-        status: 'ARCHIVED',
-        allowedActions: ['RESTORE'],
-      })
-      vi.mocked(restoreService).mockResolvedValue(started(12, 'RESTORE'))
-      const wrapper = await mountView()
-      vi.mocked(getLifecycleEvents).mockResolvedValue({
-        items: [event('RESTORE_STARTED', 2)],
-        page: 1,
-        totalCount: 1,
-      })
-      await openDialog('서비스 복구')
-      buttonByText('복구')?.click()
-      await flushPromises()
-
-      expect(restoreService).toHaveBeenCalledWith(12)
-      expect(wrapper.text()).toContain('복구를 시작했습니다.')
-
-      vi.mocked(getLifecycleEvents).mockResolvedValue({
-        items: [event('RESTORED', 3), event('RESTORE_STARTED', 2)],
-        page: 1,
-        totalCount: 2,
-      })
-      await vi.advanceTimersByTimeAsync(5000)
-      await flushPromises()
-
-      expect(wrapper.text()).toContain('복구를 마쳤습니다.')
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it('재시작이 실패하면 실패 단계를 확인하라고 알린다', async () => {

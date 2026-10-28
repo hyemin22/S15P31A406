@@ -54,9 +54,9 @@ class LifecycleStateTest {
         }
 
         @Test
-        fun `중지된 앱은 재시작과 보관, 보관된 앱은 복구, 폐기된 앱은 동작이 없다`() {
-            assertEquals(listOf(AppAction.RESTART, AppAction.ARCHIVE), state(AppStatus.STOPPED).allowedActions(admin))
-            assertEquals(listOf(AppAction.RESTORE), state(AppStatus.ARCHIVED).allowedActions(admin))
+        fun `중지된 앱은 재시작만, 2단계 전에 보관된 앱과 폐기된 앱은 동작이 없다`() {
+            assertEquals(listOf(AppAction.RESTART), state(AppStatus.STOPPED).allowedActions(admin))
+            assertEquals(emptyList(), state(AppStatus.ARCHIVED).allowedActions(admin))
             assertEquals(emptyList(), state(AppStatus.DISPOSED).allowedActions(admin))
         }
 
@@ -99,5 +99,6 @@ class LifecycleStateTest {
         lastOperation = null,
         latestBackup = null,
         backupTarget = BackupTarget.NONE,
+        disposeNoticeDue = false,
     )
 }

@@ -29,6 +29,7 @@ const EVENT_LABEL: Record<LifecycleEventType, string> = {
   RESTORE_STARTED: '복구 시작',
   RESTORED: '복구',
   RESTORE_FAILED: '복구 실패',
+  DISPOSE_NOTIFIED: '폐기 예고',
   DISPOSE_STARTED: '폐기 시작',
   DISPOSED: '폐기',
   DISPOSE_FAILED: '폐기 실패',

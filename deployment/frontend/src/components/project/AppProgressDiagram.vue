@@ -7,9 +7,16 @@ import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCo
 
 /**
  * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
- * 막힌 단계(확인용 배포 실패, 심사의 보완 요청 · 지난 기록의 반려), 비공개로 내려간 운영 단계
+ * 막힌 단계(확인용 배포 실패, 심사의 보완 요청 · 지난 기록의 반려), 취소된 확인용 배포, 비공개로 내려간 운영 단계
  */
-export type ProgressState = 'done' | 'current' | 'running' | 'todo' | 'failed' | 'paused'
+export type ProgressState =
+  | 'done'
+  | 'current'
+  | 'running'
+  | 'todo'
+  | 'failed'
+  | 'canceled'
+  | 'paused'
 
 export interface ProgressStep {
   label: string
@@ -80,7 +87,8 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     deployment: null,
   }
   // 최근 확인용 배포 상태(S15P31A406-290). 빌드 · 반영 중에도 이전 버전은 확인용 주소에 그대로 떠 있으므로 「열기」를 둡니다.
-  // 실패하면 「열기」 자리에 빌드 로그를 여는 「오류」를 둡니다. 성공 · 취소는 위 기본값(지금 떠 있는 버전 기준)을 따릅니다.
+  // 실패하면 「열기」 자리에 빌드 로그를 여는 「오류」를 둡니다. 성공은 위 기본값(지금 떠 있는 버전 기준)을 따릅니다.
+  // 취소하면 경고 아이콘으로 알리되(S15P31A406-326), 이전 버전은 그대로 떠 있으므로 「열기」는 위 기본값대로 둡니다.
   const latest = project.latestDevDeployment
   if (latest) {
     if (showPrivate) devDeploy.deployment = latest
@@ -99,6 +107,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
         devDeploy.link = null
         break
       case 'CANCELED':
+        devDeploy.state = 'canceled'
         devDeploy.summary = '확인용 배포 취소됨'
         break
     }
@@ -117,7 +126,7 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
 
   if (stage === 'STOPPED') {
     // 비공개 · 폐기: 진행도가 확인용 배포 뒤로 밀립니다. 확인용 배포를 한 적이 없어도 그 단계로 봅니다.
-    if (hasRepo && !devDeployActive) devDeploy.state = devDeployed ? 'done' : 'current'
+    if (hasRepo && !devDeployActive && devDeploy.state !== 'canceled') devDeploy.state = devDeployed ? 'done' : 'current'
     return [
       develop,
       devDeploy,
@@ -236,13 +245,19 @@ const steps = computed(() => progressSteps(props.project, props.showPrivate))
 const disposed = computed(() => props.project.status === 'DISPOSED')
 const sentBack = computed(() => sentBackToDevelop(props.project))
 
-/** 보조 기술이 읽을 지금 단계. 진행 중인 단계가 없으면(운영 중 · 비공개) 마지막으로 마친 단계입니다. */
+/**
+ * 보조 기술이 읽을 지금 단계. 진행 중인 단계가 없으면(운영 중 · 비공개) 마지막으로 마친 단계입니다.
+ * 확인용 배포를 취소해도 이전 버전이 떠 있으면 공개 심사가 지금 단계이므로, 취소된 칸은 다른 지금 단계가 없을 때만 고릅니다.
+ */
 const currentIndex = computed(() => {
-  const active = steps.value.findIndex(
-    (step) => step.state === 'current' || step.state === 'running' || step.state === 'failed',
+  const states = steps.value.map((step) => step.state)
+  const active = states.findIndex(
+    (state) => state === 'current' || state === 'running' || state === 'failed',
   )
   if (active >= 0) return active
-  return steps.value.map((step) => step.state).lastIndexOf('done')
+  const canceled = states.indexOf('canceled')
+  if (canceled >= 0) return canceled
+  return states.lastIndexOf('done')
 })
 
 const STEP_CIRCLE: Record<ProgressState, string> = {
@@ -251,6 +266,7 @@ const STEP_CIRCLE: Record<ProgressState, string> = {
   running: 'border-2 border-primary bg-card text-primary',
   todo: 'border bg-card text-muted-foreground',
   failed: 'bg-danger-soft text-danger-soft-foreground',
+  canceled: 'bg-warning-soft text-warning-soft-foreground',
   paused: 'border border-dashed bg-muted text-muted-foreground',
 }
 
@@ -260,12 +276,19 @@ const STEP_LABEL: Record<ProgressState, string> = {
   running: 'text-primary',
   todo: 'text-muted-foreground',
   failed: 'text-danger',
+  canceled: 'text-warning-soft-foreground',
   paused: 'text-muted-foreground',
 }
 
-/** 단계 사이 선은 앞 단계까지 마쳤으면 채웁니다. */
+/**
+ * 단계 사이 선은 앞 단계까지 마쳤으면 채웁니다. 취소된 확인용 배포도 이전 버전이 떠 있어
+ * 다음 단계로 넘어갔으면(공개 심사가 지금 단계 · 완료) 마친 것으로 봅니다.
+ */
 function lineDone(index: number) {
-  return steps.value[index - 1]?.state === 'done' && steps.value[index]?.state !== 'paused'
+  const previous = steps.value[index - 1]?.state
+  const state = steps.value[index]?.state
+  if (state === 'paused') return false
+  return previous === 'done' || (previous === 'canceled' && state !== 'todo')
 }
 </script>
 
@@ -346,6 +369,7 @@ function lineDone(index: number) {
           >
             <CheckIcon v-if="step.state === 'done'" class="size-4" />
             <XIcon v-else-if="step.state === 'failed'" class="size-4" />
+            <TriangleAlertIcon v-else-if="step.state === 'canceled'" class="size-4" />
             <LoaderCircleIcon v-else-if="step.state === 'running'" class="size-4 animate-spin" />
             <EyeOffIcon v-else-if="step.state === 'paused'" class="size-4" />
             <template v-else>{{ index + 1 }}</template>

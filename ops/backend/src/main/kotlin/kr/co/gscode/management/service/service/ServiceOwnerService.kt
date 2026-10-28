@@ -108,10 +108,10 @@ class ServiceOwnerService(
             detail = "${label(previous)} → ${label(newOwner)}",
         )
         notificationSender.send(
-            NotificationMessage(
+            NotificationMessage.forApp(
                 NotificationMessage.title("담당 변경", change.appName),
                 "담당 현업자가 바뀌었습니다.\n이전: ${label(previous)}\n새 담당자: ${label(newOwner)}\n변경한 관리자: ${admin.name}",
-                "/services/$projectId",
+                projectId,
             ),
             // 담당 변경은 이전·새 담당자에게만 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다(9.4.1).
             NotificationRecipients(owners = listOf(previous, newOwner), redirectInactiveOwnersToAdmins = false),

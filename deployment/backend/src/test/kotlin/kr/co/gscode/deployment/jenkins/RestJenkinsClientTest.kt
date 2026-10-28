@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.jenkins
 
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.project.domain.AppType
@@ -18,9 +20,11 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.URI
 import java.time.OffsetDateTime
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -270,7 +274,11 @@ class RestJenkinsClientTest {
     @Test
     fun `취소는 실행 중인 입구 Job 빌드, 대기열 항목, 앱 Job 빌드를 멈춘다`() {
         server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("builds", build(5, null, inProgress = true))))
-        server.expect(path("/job/$DISPATCH_JOB/5/stop")).andExpect(method(HttpMethod.POST)).andRespond(withStatus(HttpStatus.FOUND))
+        // Jenkins는 멈춘 뒤 빌드 페이지로 302를 줍니다.
+        server
+            .expect(path("/job/$DISPATCH_JOB/5/stop"))
+            .andExpect(method(HttpMethod.POST))
+            .andRespond(withStatus(HttpStatus.FOUND).location(URI.create("$BASE_URL/job/$DISPATCH_JOB/5/")))
         server.expect(path("/queue/api/json")).andRespond(json(queue("3-other", REQUEST_ID)))
         server
             .expect(path("/queue/cancelItem"))
@@ -297,6 +305,49 @@ class RestJenkinsClientTest {
         assertFalse(client.cancelRun(APP_JOB, REQUEST_ID))
         assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.cancelRun(APP_JOB, REQUEST_ID) }
         server.verify()
+    }
+
+    @Test
+    fun `취소는 Jenkins가 주는 302를 따라가지 않고 성공으로 본다`() {
+        // 빌드·대기열 페이지는 POST를 받지 않으므로, 따라가면 403이 됩니다.
+        val requests = CopyOnWriteArrayList<String>()
+        val jenkins =
+            HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                createContext("/") { exchange ->
+                    exchange.use {
+                        val path = it.requestURI.path
+                        requests += "${it.requestMethod} $path"
+                        when {
+                            path == "/job/$DISPATCH_JOB/api/json" -> it.respondJson(builds("builds", build(5, null, inProgress = true)))
+                            path == "/queue/api/json" -> it.respondJson(queue(REQUEST_ID))
+                            path == "$APP_JOB_PATH/api/json" -> it.respondJson(builds("allBuilds", build(12, null, inProgress = true)))
+                            path.endsWith("/stop") -> it.redirect(path.removeSuffix("stop"))
+                            path == "/queue/cancelItem" -> it.redirect("/queue/")
+                            else -> it.sendResponseHeaders(HttpStatus.FORBIDDEN.value(), -1)
+                        }
+                    }
+                }
+                start()
+            }
+        try {
+            val baseUrl = "http://127.0.0.1:${jenkins.address.port}"
+            val realClient = RestJenkinsClient(JenkinsProperties(baseUrl, USERNAME, API_TOKEN, DISPATCH_JOB, APP_FOLDER))
+
+            assertTrue(realClient.cancelRun(APP_JOB, REQUEST_ID))
+            assertEquals(
+                listOf(
+                    "GET /job/$DISPATCH_JOB/api/json",
+                    "POST /job/$DISPATCH_JOB/5/stop",
+                    "GET /queue/api/json",
+                    "POST /queue/cancelItem",
+                    "GET $APP_JOB_PATH/api/json",
+                    "POST $APP_JOB_PATH/12/stop",
+                ),
+                requests,
+            )
+        } finally {
+            jenkins.stop(0)
+        }
     }
 
     @Test
@@ -339,6 +390,18 @@ class RestJenkinsClientTest {
         {"number": $number, "result": ${result?.let { "\"$it\"" }}, "inProgress": $inProgress,
          "timestamp": 1792458000000, "duration": ${if (inProgress) 0 else 9590}, "actions": ${parameters(requestId)}}
         """
+
+    private fun HttpExchange.respondJson(body: String) {
+        val bytes = body.toByteArray()
+        responseHeaders.add(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        sendResponseHeaders(HttpStatus.OK.value(), bytes.size.toLong())
+        responseBody.write(bytes)
+    }
+
+    private fun HttpExchange.redirect(location: String) {
+        responseHeaders.add(HttpHeaders.LOCATION, location)
+        sendResponseHeaders(HttpStatus.FOUND.value(), -1)
+    }
 
     private fun assertErrorCode(
         expected: ErrorCode,

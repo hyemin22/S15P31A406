@@ -364,154 +364,21 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
     }
 
-    @Nested
-    inner class ManualArchive {
-        @Test
-        fun `관리자가 사유와 함께 보관하면 202로 시작을 알리고 시작 기록을 남긴다`() {
-            val appId = insertApp(status = "STOPPED")
+    /** 정리 2단계(ADR 0033)에서 보관을 없애 수동 보관(LC-03)·보관 복구(LC-04) API는 없다. */
+    @Test
+    fun `수동 보관과 보관 복구 API는 없어 404다`() {
+        val appId = insertApp(status = "STOPPED")
 
-            mockMvc
-                .post("/api/v1/admin/services/$appId/lifecycle") { archiveBody(adminId, "ARCHIVE", "부서 해체") }
-                .andExpect {
-                    status { isAccepted() }
-                    jsonPath("$.data.projectId") { value(appId) }
-                    jsonPath("$.data.operation") { value("ARCHIVE") }
-                    jsonPath("$.data.status") { value("IN_PROGRESS") }
-                    jsonPath("$.data.eventId") { exists() }
-                }
-            assertEquals(
-                Triple("ARCHIVE_STARTED", adminId, "부서 해체"),
-                jdbcTemplate.queryForObject(
-                    "SELECT event_type::text, actor_id, detail FROM lifecycle_event WHERE app_id = ?",
-                    { rs, _ -> Triple(rs.getString(1), rs.getLong(2), rs.getString(3)) },
-                    appId,
-                ),
-            )
-        }
-
-        @Test
-        fun `ARCHIVE가 아닌 action은 400이다`() {
-            val appId = insertApp(status = "STOPPED")
-            for (action in listOf("STOP", "DISPOSE", "UNKNOWN", "")) {
-                mockMvc
-                    .post("/api/v1/admin/services/$appId/lifecycle") { archiveBody(adminId, action, "사유") }
-                    .andExpect {
-                        status { isBadRequest() }
-                        jsonPath("$.error.code") { value("ERR-COMMON-01") }
-                        jsonPath("$.error.fields[0].field") { value("action") }
-                    }
-            }
-        }
-
-        @Test
-        fun `사유가 없거나 500자를 넘으면 400이다`() {
-            val appId = insertApp(status = "STOPPED")
-            for (reason in listOf("", "가".repeat(501))) {
-                mockMvc
-                    .post("/api/v1/admin/services/$appId/lifecycle") { archiveBody(adminId, "ARCHIVE", reason) }
-                    .andExpect {
-                        status { isBadRequest() }
-                        jsonPath("$.error.fields[0].field") { value("reason") }
-                    }
-            }
-            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
-        }
-
-        @Test
-        fun `중지 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01이다`() {
-            val operating = insertApp(status = "OPERATING")
-            val archived = insertApp(status = "ARCHIVED")
-            val running = insertApp(status = "STOPPED")
-            insertEvent(running, "RESTART_STARTED", today, actorId = adminId)
-
-            for (appId in listOf(operating, archived, running)) {
-                mockMvc
-                    .post("/api/v1/admin/services/$appId/lifecycle") { archiveBody(adminId, "ARCHIVE", "사유") }
-                    .andExpect {
-                        status { isConflict() }
-                        jsonPath("$.error.code") { value("ERR-SVC-01") }
-                    }
-            }
-        }
-
-        @Test
-        fun `앱이 없으면 404, 승인자는 403이다`() {
-            mockMvc
-                .post("/api/v1/admin/services/999/lifecycle") { archiveBody(adminId, "ARCHIVE", "사유") }
-                .andExpect {
-                    status { isNotFound() }
-                    jsonPath("$.error.code") { value("ERR-PROJ-01") }
-                }
-            val appId = insertApp(status = "STOPPED")
-            mockMvc
-                .post("/api/v1/admin/services/$appId/lifecycle") { archiveBody(reviewerId, "ARCHIVE", "사유") }
-                .andExpect {
-                    status { isForbidden() }
-                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
-                }
-            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
-        }
-    }
-
-    @Nested
-    inner class Restore {
-        @Test
-        fun `관리자가 보관된 앱을 복구하면 202로 시작을 알리고 시작 기록을 남긴다`() {
-            val appId = insertApp(status = "ARCHIVED")
-
-            mockMvc
-                .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
-                .andExpect {
-                    status { isAccepted() }
-                    jsonPath("$.data.projectId") { value(appId) }
-                    jsonPath("$.data.operation") { value("RESTORE") }
-                    jsonPath("$.data.status") { value("IN_PROGRESS") }
-                    jsonPath("$.data.eventId") { exists() }
-                }
-            assertEquals(
-                "RESTORE_STARTED" to adminId,
-                jdbcTemplate.queryForObject(
-                    "SELECT event_type::text, actor_id FROM lifecycle_event WHERE app_id = ?",
-                    { rs, _ -> rs.getString(1) to rs.getLong(2) },
-                    appId,
-                ),
-            )
-        }
-
-        @Test
-        fun `보관 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01이다`() {
-            val stopped = insertApp(status = "STOPPED")
-            val operating = insertApp(status = "OPERATING")
-            val running = insertApp(status = "ARCHIVED")
-            insertEvent(running, "RESTORE_STARTED", today, actorId = adminId)
-
-            for (appId in listOf(stopped, operating, running)) {
-                mockMvc
-                    .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
-                    .andExpect {
-                        status { isConflict() }
-                        jsonPath("$.error.code") { value("ERR-SVC-01") }
-                    }
-            }
-        }
-
-        @Test
-        fun `앱이 없으면 404, 승인자는 403이다`() {
-            mockMvc
-                .post("/api/v1/admin/services/999/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
-                .andExpect {
-                    status { isNotFound() }
-                    jsonPath("$.error.code") { value("ERR-PROJ-01") }
-                }
-            val appId = insertApp(status = "ARCHIVED")
-            mockMvc
-                .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
-                .andExpect {
-                    status { isForbidden() }
-                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
-                }
-            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
-        }
+        mockMvc
+            .post("/api/v1/admin/services/$appId/lifecycle") {
+                header(HttpHeaders.AUTHORIZATION, bearer(adminId))
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"action": "ARCHIVE", "reason": "미사용"}"""
+            }.andExpect { jsonPath("$.error.code") { value("ERR-COMMON-04") } }
+        mockMvc
+            .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect { jsonPath("$.error.code") { value("ERR-COMMON-04") } }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
     }
 
     @Nested

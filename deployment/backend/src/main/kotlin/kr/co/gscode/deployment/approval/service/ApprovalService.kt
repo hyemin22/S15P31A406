@@ -12,6 +12,9 @@ import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.notification.service.ReviewResultNotifier
+import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.project.repository.findByIdForUpdate
+import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
@@ -36,6 +39,8 @@ class ApprovalService(
     private val deployManifestService: DeployManifestService,
     private val accessCache: kr.co.gscode.deployment.global.config.AccessCacheNotifications,
     private val reviewResultNotifier: ReviewResultNotifier,
+    private val appRepository: AppRepository,
+    private val appCleanupGuard: AppCleanupGuard,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -79,7 +84,8 @@ class ApprovalService(
 
     /**
      * 승인 대기 중인 요청에 판정을 기록합니다. 요청 행을 잠근 뒤 상태를 확인하므로, 여러 승인자가 동시에 처리해도 하나만 성공하고
-     * 나머지는 ERR-APR-01을 받습니다.
+     * 나머지는 ERR-APR-01을 받습니다. 승인은 앱 상태를 운영 중으로 바꾸므로 그보다 먼저 앱 행을 잠급니다. 개발 배포·공개 요청·운영 관리와
+     * 같은 순서(앱 → 요청)라 서로 기다리다 막히지 않고, 운영 관리가 중지했거나 정리 중인 앱은 승인하지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
      *
      * 승인하면 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록합니다. 앱마다 심사는 하나만 있고 심사 중에는 개발 배포를 할 수 없으므로,
      * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 요청된 데이터 소스는 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춥니다.
@@ -99,11 +105,14 @@ class ApprovalService(
         val comment = reason?.trim()?.ifEmpty { null }
         if (decision.requiresReason && comment == null) throw BusinessException(ErrorCode.APPROVAL_REASON_REQUIRED)
 
+        val appId = publishRequestRepository.findAppIdById(publishRequestId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
+        val app = appRepository.findByIdForUpdate(appId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val request =
             publishRequestRepository.findByIdForUpdate(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         if (request.requester.id == reviewer.id) throw BusinessException(ErrorCode.FORBIDDEN)
         if (!request.isPending) throw BusinessException(ErrorCode.APPROVAL_ALREADY_DECIDED)
+        if (decision == ReviewDecision.APPROVE) appCleanupGuard.requireNotInCleanup(app)
 
         val decidedAt = OffsetDateTime.now()
         request.decide(decision, reviewer, comment, decidedAt)

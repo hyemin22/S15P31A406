@@ -1,0 +1,39 @@
+// 여러 화면(운영 현황, 서비스 상세, 비활성 서비스)이 함께 쓰는 앱 타입·상태·헬스·작업 라벨입니다.
+import type { AppType, Operation } from '@/api/lifecycle'
+import type { AppStatus, Health } from '@/api/service'
+import type { StatusTone } from '@/components/common/StatusBadge.vue'
+
+/** 앱 타입(API 명세서 `AppType`) 이름 */
+export const TYPE_LABEL: Record<AppType, string> = {
+  STATIC_WEBSITE: '정적 웹',
+  FE_ONLY: '프론트엔드',
+  FE_BE: '프론트엔드 + 백엔드',
+  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
+}
+
+/** 저장 상태(API 명세서 `AppStatus`) 배지. `ARCHIVED`는 정리 2단계 전에 보관된 앱입니다. */
+export const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
+  DEVELOPING: { label: '개발 중', tone: 'info' },
+  OPERATING: { label: '운영 중', tone: 'success' },
+  STOPPED: { label: '중지', tone: 'neutral' },
+  ARCHIVED: { label: '보관', tone: 'neutral' },
+  DISPOSED: { label: '폐기', tone: 'neutral' },
+}
+
+/** 헬스(API 명세서 `Health`) 배지 */
+export const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
+  HEALTHY: { label: '정상', tone: 'success' },
+  UNHEALTHY: { label: '장애', tone: 'danger' },
+  STARTING: { label: '기동 중', tone: 'info' },
+  UNKNOWN: { label: '확인 불가', tone: 'warning' },
+  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
+}
+
+/** 비동기 작업(API 명세서 `Operation`) 이름. `ARCHIVE`·`RESTORE`는 지난 기록에만 있습니다. */
+export const OPERATION_LABEL: Record<Operation, string> = {
+  STOP: '중지',
+  RESTART: '재시작',
+  ARCHIVE: '보관',
+  RESTORE: '복구',
+  DISPOSE: '폐기',
+}

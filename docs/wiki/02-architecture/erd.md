@@ -42,7 +42,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` | `publish_request.status` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` | `lifecycle_event.event_type` (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006) | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
@@ -53,10 +53,10 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 값 | 화면 표시 | 뜻 | 들어오는 경우 |
 | --- | --- | --- | --- |
 | `DEVELOPING` | 만드는 중 | 등록 후 공개 배포 전. 개발 배포는 할 수 있습니다. | 프로젝트 등록 |
-| `OPERATING` | 운영 중 | 공개 배포 완료. 인증 서버는 운영 중인 앱의 공개 주소를 로그인한 사내 사용자 모두에게 엽니다. | 첫 공개 배포 승인(개발 pod를 운영 pod로 승격), 재시작, 복구 |
-| `STOPPED` | 중지 | 서비스를 내렸지만 바로 재시작할 수 있습니다. | 관리자 수동 중지, 비활성 알림 후 7일 무응답 |
-| `ARCHIVED` | 보관 | 설정과 이미지만 남깁니다. 복구할 수 있습니다. | 중지 30일 후 |
-| `DISPOSED` | 폐기 | 마지막 단계. 도메인·데이터 권한·비밀정보를 회수합니다. | 보관 60일 후 |
+| `OPERATING` | 운영 중 | 공개 배포 완료. 인증 서버는 운영 중인 앱의 공개 주소를 로그인한 사내 사용자 모두에게 엽니다. | 첫 공개 배포 승인(개발 pod를 운영 pod로 승격), 재시작 |
+| `STOPPED` | 중지 | 서비스를 내렸지만 바로 재시작할 수 있습니다. 데이터·자원은 그대로 남습니다. | 관리자 수동 중지, 비활성 알림 후 7일 무응답 |
+| `ARCHIVED` | 보관 | 쓰지 않습니다. 지난 기록에만 남습니다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). | — |
+| `DISPOSED` | 폐기 | 마지막 단계. 백업한 뒤 실행 자원·앱 데이터·비밀정보를 지웁니다. 도메인·저장소는 폐기 자원 정리(#123)가 회수합니다. | 중지 30일 후, 프로젝트 삭제·이관 |
 
 ### 최근 확인용 배포 상태
 
@@ -213,7 +213,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### `lifecycle_event` (앱 정리 단계 이벤트)
 
-정리 단계의 진입 시각(중지 `S`·보관 `A`·폐기 `P`), 수행자, 진행 중 작업, 처리 이력의 기준입니다. 행은 추가만 하고 수정·삭제하지 않습니다. 그 앱의 가장 최근 `*_STARTED` 뒤에 같은 작업의 완료·실패 이벤트가 없으면 진행 중입니다. 배포 플랫폼은 진행 중 작업이 있는 앱의 개발 배포·공개 심사 요청·공개 승인을 거부할 때 이 테이블을 읽습니다.
+정리 단계의 진입 시각(중지 `S`·폐기 `P`), 수행자, 진행 중 작업, 처리 이력의 기준입니다. 행은 추가만 하고 수정·삭제하지 않습니다. 그 앱의 가장 최근 `*_STARTED` 뒤에 같은 작업의 완료·실패 이벤트가 없으면 진행 중입니다. 배포 플랫폼은 진행 중 작업이 있는 앱의 개발 배포·공개 심사 요청·공개 승인을 거부할 때 이 테이블을 읽습니다.
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -222,7 +222,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `event_type` | `lifecycle_event_type` | ✔ | | 이벤트 종류 |
 | `actor_id` | BIGINT | | | 수행자 회원 ID (FK → `member`). 시스템이 기록하면 비어 있습니다. |
 | `detail` | TEXT | | | 사유·실패 단계·이전/새 담당자 등 |
-| `backup_key` | VARCHAR(500) | | | 중지 때 만든 백업의 S3 키(`STOPPED`만). 상세의 "최근 백업"은 마지막 `STOPPED`의 이 값입니다. |
+| `backup_key` | VARCHAR(500) | | | 폐기 직전에 만든 백업의 S3 키(`DISPOSED`, 백업 뒤 실패한 `DISPOSE_FAILED`). 2단계(ADR 0033) 전 기록은 `STOPPED`에 있습니다. 상세의 "백업"은 이 중 가장 최근 값입니다. |
 | `respond_until` | DATE | | | 응답 기한(`OWNER_NOTIFIED`만, KST 날짜) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 기록 일시(단계 진입 시각) |
 | `failed_step` | VARCHAR(50) | | | 실패 단계(`*_FAILED`만, API의 `failedStep` 값). 원인 설명은 `detail` |

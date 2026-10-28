@@ -21,6 +21,7 @@ import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
+import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import org.slf4j.LoggerFactory
@@ -45,6 +46,7 @@ class DevDeploymentService(
     private val deployManifestService: DeployManifestService,
     private val ruleService: kr.co.gscode.deployment.rules.RuleService,
     private val devDeployStatusService: DevDeployStatusService,
+    private val appCleanupGuard: AppCleanupGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -53,7 +55,7 @@ class DevDeploymentService(
      * 같은 앱의 배포가 이미 진행 중이면 Jenkins가 앞의 배포가 끝날 때까지 기다렸다가 실행합니다.
      *
      * 공개 심사 중에는 개발 pod가 심사 대상이므로 바꿀 수 없습니다(ERR-DEP-08). 앱 행을 잠그고 확인해, 공개 배포 요청과 동시에 들어와도
-     * 심사 대상이 바뀌지 않습니다.
+     * 심사 대상이 바뀌지 않습니다. 운영 관리가 중지했거나 정리 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
      */
     @Transactional
     fun start(
@@ -67,6 +69,7 @@ class DevDeploymentService(
             memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
         if (app.owner.id != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
+        appCleanupGuard.requireNotInCleanup(app)
         val repoPath = app.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
             throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
-import type { AppType, Operation } from '@/api/lifecycle'
+import type { AppType } from '@/api/lifecycle'
 import type {
   AppStatus,
   Health,
@@ -40,6 +40,12 @@ import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonKpiStrip from '@/components/common/skeleton/SkeletonKpiStrip.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
+import {
+  HEALTH_INFO,
+  OPERATION_LABEL,
+  STATUS_INFO,
+  TYPE_LABEL,
+} from '@/components/common/serviceLabels'
 
 // 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
 const REFRESH_MS = 30_000
@@ -54,37 +60,6 @@ const ALL = 'ALL'
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
-
-const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
-}
-
-const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
-  DEVELOPING: { label: '개발 중', tone: 'info' },
-  OPERATING: { label: '운영 중', tone: 'success' },
-  STOPPED: { label: '중지', tone: 'neutral' },
-  ARCHIVED: { label: '보관', tone: 'neutral' },
-  DISPOSED: { label: '폐기', tone: 'neutral' },
-}
-
-const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
-  HEALTHY: { label: '정상', tone: 'success' },
-  UNHEALTHY: { label: '장애', tone: 'danger' },
-  STARTING: { label: '기동 중', tone: 'info' },
-  UNKNOWN: { label: '확인 불가', tone: 'warning' },
-  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
-}
-
-const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
-  RESTART: '재시작',
-  ARCHIVE: '보관',
-  RESTORE: '복구',
-  DISPOSE: '폐기',
-}
 
 // 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·비활성·헬스 쿼리만 씁니다(기능 명세서 9.1.1).
 type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'INACTIVE' | 'STOPPED'
@@ -313,7 +288,6 @@ useIntervalFn(() => {
       label="중지"
       :value="formatNumber(summary.stopped.count)"
       unit="개"
-      :detail="`중지 ${formatNumber(summary.stopped.stopped)} · 보관 ${formatNumber(summary.stopped.archived)}`"
       selectable
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"
