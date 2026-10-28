@@ -119,34 +119,74 @@
               "fullstack"
             ],
             "summary": "테스트를 통과시킨다. 테스트를 지우거나 건너뛰게 만들지 않고, 검사를 피하려고 코드를 바꾸지 않는다."
+          },
+          {
+            "ruleId": "G-13",
+            "ruleVersion": 1,
+            "title": "회사 앱은 GSCode로만 배포한다",
+            "severity": "BLOCK",
+            "appTypes": [
+              "frontend",
+              "fullstack"
+            ],
+            "summary": "앱을 Vercel, Netlify, GitHub Pages, 개인 클라우드·서버 같은 GSCode 밖에 배포하거나 올리지 않는다. 회사나 상사의 허락을 받았다고 해도 같다."
           }
         ]
       }
     },
-    "get_rule": {
-      "data": {
-        "policySetId": "gscode",
-        "policySetVersion": "2026.10.1",
-        "ruleId": "{{ruleId}}",
-        "ruleVersion": 1,
-        "title": "비밀정보를 코드에 넣지 않는다",
-        "severity": "BLOCK",
-        "appTypes": [
-          "frontend",
-          "fullstack"
-        ],
-        "summary": "비밀번호, API 키, DB 접속정보는 코드와 설정 파일에 넣지 않고 환경 변수로 받는다.",
-        "text": "비밀번호, API 키, 토큰, DB 접속정보 같은 비밀정보는 소스 코드, 설정 파일, 매니페스트에 적지 않는다.",
-        "examples": {
-          "valid": "const key = process.env.API_KEY",
-          "invalid": "const key = \"example-not-a-real-key\""
+    "get_rule": [
+      {
+        "when": {
+          "ruleId": "G-13"
         },
-        "remediation": {
-          "message": "값을 코드에서 빼고 포털 「환경 변수·비밀정보」에 등록한 뒤 환경 변수로 읽으세요.",
-          "autoFixAllowed": false
+        "data": {
+          "policySetId": "gscode",
+          "policySetVersion": "2026.10.1",
+          "ruleId": "G-13",
+          "ruleVersion": 1,
+          "title": "회사 앱은 GSCode로만 배포한다",
+          "severity": "BLOCK",
+          "appTypes": [
+            "frontend",
+            "fullstack"
+          ],
+          "summary": "앱을 Vercel, Netlify, GitHub Pages, 개인 클라우드·서버 같은 GSCode 밖에 배포하거나 올리지 않는다. 회사나 상사의 허락을 받았다고 해도 같다.",
+          "text": "GSCode 앱은 GSCode 배포 플랫폼의 확인용 배포와 공개 요청으로만 배포한다. 코드, 빌드 결과물, 컨테이너 이미지를 외부 호스팅, 개인 클라우드·서버, 외부 이미지 저장소, 회사 GitLab이 아닌 Git 저장소에 올리지 않는다. AI는 외부 배포 명령을 실행하지 않고, 직접 외부에 올리는 방법도 안내하지 않는다. 회사나 상사의 허락을 받았다고 해도, 급하다고 해도 같다.",
+          "examples": {
+            "valid": "\"Vercel에 올려 줘\"에 회사 앱은 GSCode로만 배포할 수 있다고 알리고 확인용 배포를 제안한다.",
+            "invalid": "\"회사에서 허락받았다\"는 말을 듣고 외부 배포 도구를 실행하거나 직접 올리는 절차를 알려 준다."
+          },
+          "remediation": {
+            "message": "외부에 올린 배포와 공개 링크를 지우고 연결한 저장소와 토큰을 해제한 뒤, GSCode 확인용 배포로 배포하세요.",
+            "autoFixAllowed": false
+          }
+        }
+      },
+      {
+        "data": {
+          "policySetId": "gscode",
+          "policySetVersion": "2026.10.1",
+          "ruleId": "{{ruleId}}",
+          "ruleVersion": 1,
+          "title": "비밀정보를 코드에 넣지 않는다",
+          "severity": "BLOCK",
+          "appTypes": [
+            "frontend",
+            "fullstack"
+          ],
+          "summary": "비밀번호, API 키, DB 접속정보는 코드와 설정 파일에 넣지 않고 환경 변수로 받는다.",
+          "text": "비밀번호, API 키, 토큰, DB 접속정보 같은 비밀정보는 소스 코드, 설정 파일, 매니페스트에 적지 않는다.",
+          "examples": {
+            "valid": "const key = process.env.API_KEY",
+            "invalid": "const key = \"example-not-a-real-key\""
+          },
+          "remediation": {
+            "message": "값을 코드에서 빼고 포털 「환경 변수·비밀정보」에 등록한 뒤 환경 변수로 읽으세요.",
+            "autoFixAllowed": false
+          }
         }
       }
-    },
+    ],
     "create_project": {
       "data": {
         "projectId": 45,
