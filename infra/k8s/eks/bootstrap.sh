@@ -65,6 +65,7 @@ ECR_REGISTRY=$($TF output -raw ecr_registry)
 RDS_HOST=$($TF output -raw rds_endpoint)
 STATIC_BUCKET=$($TF output -raw static_bucket)
 GUIDES_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"guides" *: *"([^"]+)".*/\1/p')
+OPS_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"ops" *: *"([^"]+)".*/\1/p')
 SSM_PREFIX=$($TF output -raw ssm_prefix)
 APP_ENV_PREFIX=$($TF output -raw app_env_prefix)
 APP_ENV_READER_ROLE_ARN=$($TF output -raw app_env_reader_role_arn)
@@ -267,6 +268,7 @@ spec:
           - {name: global.aws.region, value: "$REGION"}
           - {name: global.aws.staticBucket, value: "$STATIC_BUCKET"}
           - {name: global.aws.guidesBucket, value: "$GUIDES_BUCKET"}
+          - {name: global.aws.opsBucket, value: "$OPS_BUCKET"}
           - {name: global.ssmPrefix, value: "$SSM_PREFIX"}
           - {name: global.appEnvSsmPrefix, value: "$APP_ENV_PREFIX"}
     - repoURL: $DEPLOY_REPO_URL
