@@ -27,7 +27,8 @@
 
 ### 저장 위치와 경로
 
-- 값은 **Parameter Store** `/gscode/prod/apps/<프로젝트 ID>/<이름>`에 둡니다(Terraform `local.app_env_prefix`). 비밀정보는 **SecureString**(기본 키 `aws/ssm`), 일반 값은 **String**입니다. 모두 Standard 파라미터입니다.
+- 값은 **Parameter Store** `/gscode-apps/prod/<프로젝트 ID>/<이름>`에 둡니다(Terraform `local.app_env_prefix`). 비밀정보는 **SecureString**(기본 키 `aws/ssm`), 일반 값은 **String**입니다. 모두 Standard 파라미터입니다.
+- **플랫폼 비밀값 경로(`/gscode/prod/*`) 아래에 두지 않고 접두어를 나눕니다**(사용자 결정, 2026-10-28). `/gscode/prod/*`는 플랫폼 비밀값을 읽는 기본 허용 범위입니다. 그 아래(`/gscode/prod/apps`)에 앱 값을 두고 플랫폼 역할에서 거부(Deny)로 막으면, 나중에 `/gscode/prod/*`를 읽는 역할을 새로 만들 때마다 같은 거부를 빠뜨리지 않아야 합니다. 빠뜨리면 그 역할이 현업자의 비밀정보를 읽습니다. 경로 자체를 나누면 `/gscode/prod/*`를 허용한 역할은 앱 값을 읽을 수 없고, 앱 값을 읽으려면 `/gscode-apps/prod/*`를 따로 허용해야 합니다. 플랫폼 정책에 앱 경로 거부를 둘 필요도 없습니다.
 - 경로에 도메인이 아니라 **프로젝트 ID**를 씁니다. 도메인은 폐기 뒤 다른 앱이 다시 쓸 수 있지만 ID는 바뀌지 않습니다.
 - **앱마다 한 묶음**이고 확인용·공개가 같은 값을 씁니다. 공개 승인은 확인한 pod를 그대로 올리는 것이므로(ADR 0011) 값을 나누면 심사한 상태와 공개 상태가 달라집니다. 환경별 값이 필요해지면 경로에 환경을 더하는 후속 결정으로 다룹니다.
 - **DB 스키마는 바꾸지 않습니다.** 이름·비밀정보 여부·버전·수정 일시는 Parameter Store의 파라미터 메타데이터(Type, Version, LastModifiedDate)로 충분합니다.
@@ -75,9 +76,9 @@
 
 ### IAM 범위
 
-- **배포 플랫폼**(서비스 계정 `gscode-platform`, Terraform `module.s3_pod_identity["guides"]`): `/gscode/prod/apps/*`에 `ssm:PutParameter`·`DeleteParameter(s)`·`GetParameter`·`GetParametersByPath`, `aws/ssm` 암호화는 SSM을 거친 요청만(`kms:Encrypt`·`GenerateDataKey`, `kms:ViaService`). `kms:Decrypt`는 없습니다.
-- **플랫폼 비밀값 저장소** `gscode-parameter-store`: ClusterSecretStore에 `conditions.namespaces: [gscode, argocd, logging, monitoring]`를 걸어 앱 Namespace가 쓸 수 없게 합니다. ESO 컨트롤러 역할에서 `/gscode/prod/apps/*`를 명시적으로 거부하고, 하위 경로 거부를 보지 않는 재귀 경로 조회(`GetParametersByPath`)는 뺍니다(플랫폼 비밀값은 이름으로만 읽음).
-- **앱 저장소** `gscode-app-parameter-store`: `conditions.namespaceRegexes: ['^app-[1-9][0-9]*$']`로 앱 Namespace만 쓰고, ESO 컨트롤러가 **앱 전용 역할**(`gscode-app-env-reader`, `/gscode/prod/apps/*` 읽기와 SSM을 거친 복호화만)을 맡아(AssumeRole) 읽습니다. 그래서 앱 Namespace의 ExternalSecret은 플랫폼 비밀값을 읽을 수 없습니다.
+- **배포 플랫폼**(서비스 계정 `gscode-platform`, Terraform `module.s3_pod_identity["guides"]`): `/gscode-apps/prod/*`에 `ssm:PutParameter`·`DeleteParameter(s)`·`GetParameter`·`GetParametersByPath`, `aws/ssm` 암호화는 SSM을 거친 요청만(`kms:Encrypt`·`GenerateDataKey`, `kms:ViaService`). `kms:Decrypt`는 없습니다.
+- **플랫폼 비밀값 저장소** `gscode-parameter-store`: ClusterSecretStore에 `conditions.namespaces: [gscode, argocd, logging, monitoring]`를 걸어 앱 Namespace가 쓸 수 없게 합니다. ESO 컨트롤러 역할은 `/gscode/prod/*`만 읽으므로 경로가 다른 앱 값은 읽지 못합니다(역할은 바꾸지 않음).
+- **앱 저장소** `gscode-app-parameter-store`: `conditions.namespaceRegexes: ['^app-[1-9][0-9]*$']`로 앱 Namespace만 쓰고, ESO 컨트롤러가 **앱 전용 역할**(`gscode-app-env-reader`, `/gscode-apps/prod/*` 읽기와 SSM을 거친 복호화만)을 맡아(AssumeRole) 읽습니다. 그래서 앱 Namespace의 ExternalSecret은 플랫폼 비밀값을 읽을 수 없습니다.
 - 앱끼리의 경로 분리는 앱 차트가 Namespace(`app-<프로젝트 ID>`)에서 ID를 꺼내 경로를 만드는 데 기댑니다. 앱 Namespace에 ExternalSecret을 만들 수 있는 것은 Argo CD(배포 정의 저장소)뿐이고, 앱 pod는 서비스 계정 토큰이 없습니다(`automountServiceAccountToken: false`). 더 엄격하게 하려면 앱마다 SecretStore와 세션 태그(`aws:PrincipalTag`)로 나누는 방법이 있으나, 역할 ARN을 앱 정의마다 넘겨야 해서 지금은 하지 않습니다.
 
 ### 로컬 E2E
@@ -88,9 +89,9 @@
 
 ## 영향
 
-- 배포 플랫폼: `appenv` 패키지(ENV-01~04, 저장소 3종), 오류 코드 ERR-ENV-01~04, `DeployManifestService`의 환경 변수 반영, `AppResourceService`의 정리, AWS SDK `ssm` 의존성(기존 `s3`와 같은 SDK). 설정 `APP_ENV_SSM_PREFIX`(운영 `/gscode/prod/apps`, platform-apps 차트), `APP_ENV_KUBE_CONTEXT`(로컬).
+- 배포 플랫폼: `appenv` 패키지(ENV-01~04, 저장소 3종), 오류 코드 ERR-ENV-01~04, `DeployManifestService`의 환경 변수 반영, `AppResourceService`의 정리, AWS SDK `ssm` 의존성(기존 `s3`와 같은 SDK). 설정 `APP_ENV_SSM_PREFIX`(운영 `/gscode-apps/prod`, platform-apps 차트 `global.appEnvSsmPrefix`), `APP_ENV_KUBE_CONTEXT`(로컬).
 - 배포 포털: 앱 상세(PRJ-03)의 「환경 변수」 영역.
 - 배포 정의 저장소: 앱 차트 ExternalSecret·`envFrom`, Argo CD 차트의 `env.appEnv`, 앱 프로젝트의 ExternalSecret 허용.
-- 인프라(사람이 적용): Terraform(`secrets.tf`의 ESO 역할 거부·앱 역할, 배포 플랫폼 정책, 출력 `app_env_reader_role_arn`) → `infra/k8s/eks/bootstrap.sh` 재실행(ClusterSecretStore 두 개, 루트 Application `env.appEnv`) → 배포 정의 저장소 차트 병합 → 플랫폼 MR 병합(배포 백엔드·platform-apps). 순서를 바꾸면 앱 Namespace의 ExternalSecret이 저장소를 찾지 못해 release가 Degraded가 됩니다.
+- 인프라(사람이 적용): Terraform(`secrets.tf`의 앱 역할, 배포 플랫폼 정책, 출력 `app_env_prefix`·`app_env_reader_role_arn`) → `infra/k8s/eks/bootstrap.sh` 재실행(ClusterSecretStore 두 개, 루트 Application `env.appEnv`, platform-apps 파라미터 `global.appEnvSsmPrefix`) → 배포 정의 저장소 차트 병합 → 플랫폼 MR 병합(배포 백엔드·platform-apps). 순서를 바꾸면 앱 Namespace의 ExternalSecret이 저장소를 찾지 못해 release가 Degraded가 됩니다.
 - 플랫폼 비밀값의 ExternalSecret을 새 Namespace에 두려면 `gscode-parameter-store`의 `conditions`에 그 Namespace를 더해야 합니다.
 - 가드레일: 배포 스킬과 템플릿 README가 「코드에 키를 쓰지 말고 환경 변수로 받고, 비밀정보는 포털에서 등록」을 새 도구와 함께 안내합니다.

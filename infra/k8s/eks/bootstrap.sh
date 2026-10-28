@@ -66,6 +66,7 @@ RDS_HOST=$($TF output -raw rds_endpoint)
 STATIC_BUCKET=$($TF output -raw static_bucket)
 GUIDES_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"guides" *: *"([^"]+)".*/\1/p')
 SSM_PREFIX=$($TF output -raw ssm_prefix)
+APP_ENV_PREFIX=$($TF output -raw app_env_prefix)
 APP_ENV_READER_ROLE_ARN=$($TF output -raw app_env_reader_role_arn)
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
@@ -78,6 +79,7 @@ cat <<EOF
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
 플랫폼 앱          Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_APPS_REVISION)의 infra/helm/platform-apps를 반영
                   (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
+                  (사용자 앱 환경 변수는 Parameter Store $APP_ENV_PREFIX, ClusterSecretStore gscode-app-parameter-store)
 로그 수집기        Argo CD가 Fluent Bit 차트 $FLUENT_BIT_CHART_VERSION과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/log-collector를 반영
                   (Loki 주소·전송 비밀번호는 Parameter Store $SSM_PREFIX/ops/loki-url, $SSM_PREFIX/monitoring/loki-push-password)
 지표 수집기        Argo CD가 prometheus 차트 $METRICS_CHART_VERSION(Agent 모드)과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/metrics-collector를 반영
@@ -133,7 +135,7 @@ $H upgrade --install external-secrets external-secrets/external-secrets --versio
 # 인증 정보를 적지 않으면 컨트롤러의 AWS 자격 증명(Pod Identity)을 씁니다.
 # - gscode-parameter-store: 플랫폼 비밀값. 플랫폼 Namespace의 ExternalSecret만 씁니다(사용자 앱 Namespace는 못 씀).
 # - gscode-app-parameter-store: 사용자 앱 환경 변수(ADR 0034). 앱 Namespace(app-<프로젝트 ID>)만 쓰고,
-#   컨트롤러가 apps/ 아래만 읽는 역할(Terraform app_env_reader)을 맡아 읽습니다.
+#   컨트롤러가 앱 환경 변수 경로(Terraform app_env_prefix)만 읽는 역할(app_env_reader)을 맡아 읽습니다.
 cat <<EOF | $K apply -f - >/dev/null
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
@@ -266,6 +268,7 @@ spec:
           - {name: global.aws.staticBucket, value: "$STATIC_BUCKET"}
           - {name: global.aws.guidesBucket, value: "$GUIDES_BUCKET"}
           - {name: global.ssmPrefix, value: "$SSM_PREFIX"}
+          - {name: global.appEnvSsmPrefix, value: "$APP_ENV_PREFIX"}
     - repoURL: $DEPLOY_REPO_URL
       targetRevision: $DEPLOY_REPO_BRANCH
       ref: values
@@ -428,7 +431,7 @@ spec:
           # 앱 환경 변수(ADR 0034): 앱 차트가 이 저장소와 경로로 ExternalSecret을 만듭니다. 배포 플랫폼의 APP_ENV_SSM_PREFIX와 같습니다.
           appEnv:
             secretStore: gscode-app-parameter-store
-            keyPrefix: $SSM_PREFIX/apps
+            keyPrefix: $APP_ENV_PREFIX
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

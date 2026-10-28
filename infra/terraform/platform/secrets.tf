@@ -9,7 +9,8 @@
 locals {
   ssm_prefix = "/${local.name}/prod"
   # 사용자 앱 환경 변수(ENV-01~04)를 배포 플랫폼이 쓰는 경로입니다. <app_env_prefix>/<프로젝트 ID>/<이름>(ADR 0034).
-  app_env_prefix = "${local.ssm_prefix}/apps"
+  # 플랫폼 비밀값(ssm_prefix)과 경로를 아예 나눠, ssm_prefix 아래를 읽는 역할이 앱 값을 읽지 못하게 합니다.
+  app_env_prefix = "/${local.name}-apps/prod"
 
   # 사람이 넣는 값. 키는 파라미터 경로(ssm_prefix 아래), 값은 설명입니다.
   manual_parameters = {
@@ -94,9 +95,7 @@ resource "aws_ssm_parameter" "manual" {
 
 # --- External Secrets Operator ---------------------------------------------------
 # 이 클러스터의 운영 비밀값 경로만 읽습니다. aws/ssm 키 복호화는 SSM을 거친 요청만 허용합니다.
-# 사용자 앱 환경 변수(app_env_prefix 아래)는 이 역할로 읽지 못하게 막고, 앱용 역할(app_env_reader)을 맡아서만 읽습니다(ADR 0034).
-# 플랫폼 비밀값은 이름으로만 읽으므로(ExternalSecret의 remoteRef.key) 경로 조회(GetParametersByPath)는 주지 않습니다.
-# 경로 조회는 하위 경로의 거부(Deny)를 보지 않고 재귀로 모두 돌려주기 때문입니다.
+# 사용자 앱 환경 변수(app_env_prefix)는 경로가 겹치지 않아 이 역할로 읽지 못하고, 앱용 역할(app_env_reader)을 맡아서만 읽습니다(ADR 0034).
 module "external_secrets_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "~> 2.0"
@@ -104,18 +103,12 @@ module "external_secrets_pod_identity" {
   name = "${local.name}-external-secrets"
 
   attach_custom_policy      = true
-  custom_policy_description = "Read ${local.ssm_prefix} parameters except user app env"
+  custom_policy_description = "Read ${local.ssm_prefix} parameters"
   policy_statements = [
     {
       sid       = "ReadParameters"
-      actions   = ["ssm:GetParameter", "ssm:GetParameters"]
-      resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ssm_prefix}/*"]
-    },
-    {
-      sid       = "DenyAppEnvParameters"
-      effect    = "Deny"
       actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
-      resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.app_env_prefix}/*"]
+      resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ssm_prefix}/*"]
     },
     {
       sid       = "DecryptViaSsm"
@@ -141,7 +134,7 @@ module "external_secrets_pod_identity" {
 # --- 사용자 앱 환경 변수(ADR 0034) ---------------------------------------------------
 # 현업자가 포털·AI 도구로 등록한 앱 환경 변수는 배포 플랫폼이 app_env_prefix 아래에 씁니다(비밀정보 SecureString, aws/ssm 키).
 # 앱 Namespace(app-<프로젝트 ID>)의 ExternalSecret은 ClusterSecretStore gscode-app-parameter-store(bootstrap.sh)로만 읽고,
-# 그 저장소는 External Secrets 컨트롤러가 이 역할을 맡아(AssumeRole) apps/ 아래만 읽습니다. 플랫폼 비밀값은 읽을 수 없습니다.
+# 그 저장소는 External Secrets 컨트롤러가 이 역할을 맡아(AssumeRole) app_env_prefix 아래만 읽습니다. 플랫폼 비밀값은 읽을 수 없습니다.
 # 앱마다 경로를 나누는 것은 앱 차트가 Namespace의 프로젝트 ID로 경로를 만드는 데 기댑니다(앱 Namespace에서 ExternalSecret을 만들 수 있는 것은 Argo CD뿐).
 data "aws_iam_policy_document" "app_env_reader_trust" {
   statement {

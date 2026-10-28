@@ -104,7 +104,7 @@ gscode:
     secret-key: ${STATIC_FILES_SECRET_KEY:}
   app-env:
     # 앱 환경 변수·비밀정보(ENV-01~04, ADR 0034)의 값을 둘 곳. 둘 다 비우면 환경 변수 기능을 끕니다(ERR-ENV-04).
-    # 운영은 Parameter Store 경로 접두어(/gscode/prod/apps)를 넣고 Pod Identity로 씁니다. 앱 변수는 <접두어>/<프로젝트 ID>/<이름>입니다.
+    # 운영은 Parameter Store 경로 접두어(/gscode-apps/prod)를 넣고 Pod Identity로 씁니다. 앱 변수는 <접두어>/<프로젝트 ID>/<이름>입니다.
     ssm-prefix: ${APP_ENV_SSM_PREFIX:}
     region: ${AWS_REGION:ap-northeast-2}
     # 로컬 E2E는 Parameter Store 대신 Docker Desktop Kubernetes의 앱 Namespace에 Secret(app-env)을 kubectl로 바로 씁니다.
