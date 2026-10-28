@@ -52,7 +52,7 @@ const copied = ref(false)
 const underReview = computed(() => !!project.value?.pendingPublishRequest)
 const canSubmit = computed(() => gitRef.value !== '' && !submitting.value && !underReview.value)
 
-/** 위치 표시. 이 화면은 앱 제작자만 쓰므로 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
+/** 위치 표시. 이 화면은 앱 제작자만 쓰므로 앱 만들기에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
 const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
 function messageOf(error: unknown, fallback: string): string {

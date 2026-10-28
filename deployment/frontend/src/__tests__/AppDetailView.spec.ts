@@ -198,7 +198,7 @@ describe('AppDetailView', () => {
     expect(editButton(await mountView(fetchFor()))).toBeDefined()
   })
 
-  it('서비스 주소를 입력해야 삭제할 수 있고, 지우면 대시보드로 돌아간다', async () => {
+  it('서비스 주소를 입력해야 삭제할 수 있고, 지우면 앱 만들기로 돌아간다', async () => {
     const fetchMock = fetchFor(undefined, new Response(null, { status: 204 }))
     const replace = vi.spyOn(router, 'replace')
     const wrapper = await mountView(fetchMock)
@@ -495,10 +495,10 @@ describe('AppDetailView', () => {
     expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('준비 중')
   })
 
-  it('위치 표시 첫 항목은 제작자에게 대시보드, 다른 사람에게 앱 스토어로 둔다', async () => {
+  it('위치 표시 첫 항목은 제작자에게 앱 만들기, 다른 사람에게 앱 스토어로 둔다', async () => {
     const owner = await mountView(fetchFor())
     const ownerCrumb = owner.find('nav[aria-label="위치"] a')
-    expect(ownerCrumb.text()).toBe('대시보드')
+    expect(ownerCrumb.text()).toBe('앱 만들기')
     expect(ownerCrumb.attributes('href')).toBe('/dashboard')
     owner.unmount()
 
@@ -702,7 +702,7 @@ describe('AppDetailView', () => {
       replace.mockRestore()
     })
 
-    it('운영 관리 주소가 없으면 지운 뒤 대시보드로 돌아간다', async () => {
+    it('운영 관리 주소가 없으면 지운 뒤 앱 만들기로 돌아간다', async () => {
       vi.stubEnv('VITE_OPS_URL', '')
       sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
       const replace = vi.spyOn(router, 'replace')

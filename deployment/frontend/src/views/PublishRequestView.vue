@@ -100,7 +100,7 @@ const selectedDataSourceNames = computed(() => {
   return dataSourceIds.value.map((id) => names.get(id) ?? `데이터 소스 ${id}`)
 })
 
-/** 위치 표시. 확인용 배포 화면처럼 대시보드에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
+/** 위치 표시. 확인용 배포 화면처럼 앱 만들기에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
 const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
 const approvalNotice = computed(() => {

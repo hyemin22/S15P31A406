@@ -75,7 +75,7 @@ async function submit() {
       <DialogHeader>
         <DialogTitle class="text-card-title font-bold">앱 정보 수정</DialogTitle>
         <DialogDescription class="text-caption">
-          이름과 설명은 앱 스토어와 대시보드에 바로 반영됩니다.
+          이름과 설명은 앱 스토어와 앱 만들기에 바로 반영됩니다.
         </DialogDescription>
       </DialogHeader>
 

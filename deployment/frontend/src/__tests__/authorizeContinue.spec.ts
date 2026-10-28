@@ -42,7 +42,7 @@ describe('AI 도구 연결 중 로그인 뒤 돌아갈 주소', () => {
     expect(takeAuthorizeContinue(AUTH, 10 * 60 * 1000 + 1)).toBeNull()
   })
 
-  it('로그인 화면에서 기억했다가 로그인을 마치면 대시보드 대신 인가 주소로 돌아간다', async () => {
+  it('로그인 화면에서 기억했다가 로그인을 마치면 앱 만들기 대신 인가 주소로 돌아간다', async () => {
     const session = createSession(AUTH)
     session.initialized.value = true
     const navigate = vi.fn<(url: string) => void>()
@@ -63,7 +63,7 @@ describe('AI 도구 연결 중 로그인 뒤 돌아갈 주소', () => {
     )
     expect(navigate).toHaveBeenCalledWith(AUTHORIZE)
 
-    // 한 번 돌아간 뒤에는 평소처럼 대시보드로 갑니다.
+    // 한 번 돌아간 뒤에는 평소처럼 앱 만들기로 갑니다.
     expect(await checkAccess(session, { name: 'auth', meta: {} }, AUTH, navigate)).toEqual({
       name: 'dashboard',
       replace: true,

@@ -6,7 +6,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 describe('route access', () => {
   // 관리자의 첫 화면은 운영 관리의 앱 관리입니다(S15P31A406-306). 운영 관리는 다른 앱이라 주소로 옮겨 갑니다.
-  it('관리자 콜백은 운영 관리 앱 관리로 보내며 일반 계정은 대시보드로 보낸다', async () => {
+  it('관리자 콜백은 운영 관리 앱 관리로 보내며 일반 계정은 앱 만들기로 보낸다', async () => {
     vi.stubEnv('VITE_OPS_URL', 'https://admin.example.invalid')
     const session = createSession('https://localhost:8082')
     session.initialized.value = true
@@ -31,7 +31,7 @@ describe('route access', () => {
     expect(ensure).toHaveBeenCalledTimes(2)
     session.dispose()
   })
-  it('운영 관리 주소가 없으면 관리자도 대시보드로 보낸다', async () => {
+  it('운영 관리 주소가 없으면 관리자도 앱 만들기로 보낸다', async () => {
     vi.stubEnv('VITE_OPS_URL', '')
     const session = createSession('https://localhost:8082')
     session.initialized.value = true
