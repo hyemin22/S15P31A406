@@ -369,6 +369,74 @@ describe('ServiceDetailView 리소스 탭', () => {
     expect(wrapper.findAll('svg[role="img"]')).toHaveLength(4)
   })
 
+  it('지표마다 앱 합계의 기간 평균과 최대를 보여준다', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('평균 11.2 · 최대 12.4')
+    expect(wrapper.text()).toContain('평균 83 ms · 최대 85 ms')
+    expect(wrapper.text()).toContain('평균 555m · 최대 610m')
+    expect(wrapper.text()).toContain('평균 675 MiB · 최대 700 MiB')
+  })
+
+  it('상한이 있어도 최대는 상한이 아니라 실제 값의 최대다', async () => {
+    vi.mocked(getServiceMetrics).mockResolvedValue({
+      ...METRICS,
+      limits: { cpuMillicores: 1000, memoryMiB: 1024 },
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('최대 610m')
+    expect(wrapper.text()).not.toContain('최대 1,000m')
+  })
+
+  it('리소스 탭을 열어 두면 30초마다 다시 불러오고 다른 탭을 보면 멈춘다', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const wrapper = await mountView()
+      expect(getServiceMetrics).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('30초마다 갱신')
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(2)
+      expect(getServiceMetrics).toHaveBeenLastCalledWith(12, 'PROD', '24h')
+
+      await openTab(wrapper, '오류')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(2)
+
+      // 리소스 탭으로 돌아오면 바로 최신 값으로 맞추고 다시 30초마다 부릅니다.
+      await openTab(wrapper, '리소스')
+      expect(getServiceMetrics).toHaveBeenCalledTimes(3)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('브라우저 탭이 숨겨지면 멈추고 다시 보이면 바로 불러온다', async () => {
+    let state: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await mountView()
+      expect(getServiceMetrics).toHaveBeenCalledTimes(1)
+
+      state = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(getServiceMetrics).toHaveBeenCalledTimes(1)
+
+      state = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(getServiceMetrics).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+      Reflect.deleteProperty(document, 'visibilityState')
+    }
+  })
+
   it('pod가 둘 이상이면 앱 합계와 pod별 범례를 보여준다', async () => {
     const wrapper = await mountView()
 
