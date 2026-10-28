@@ -68,5 +68,5 @@
 - 로그는 NAT를 거쳐 나가므로 NAT 처리 요금(GB당 0.045 USD)이 늘어납니다. 하루 전송량은 운영 적용 뒤 재서 [예산](../../04-team/budget.md)에 적습니다.
 - 노드마다 CPU 50m·메모리 64Mi를 예약해 사용자 앱이 쓸 자리가 그만큼 줄어듭니다(`t4g.medium` 기준 CPU 2.5%, 메모리 약 2%).
 - 사용자 앱 로그는 지금 Spring Boot 기본 텍스트 형식입니다. 가드레일 G-11은 배포 설정이 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 넣는다고 정했지만 배포 정의 저장소의 앱 차트에는 아직 없습니다. 차트에 넣는 일은 후속입니다. 그전에도 텍스트 형식에서 레벨을 찾아 동작합니다.
-- 브라우저 JavaScript 오류는 노드 로그에 남지 않아 이 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(G-12)는 템플릿 후속이고, 정적 앱은 오류 로그가 없습니다(운영 관리 기능 명세 9.1.7).
+- 브라우저 JavaScript 오류는 노드 로그에 남지 않아 이 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(G-12)는 fullstack 표준 템플릿에 기본으로 들어 있고(S15P31A406-334), 정적 앱은 오류 로그가 없습니다(운영 관리 기능 명세 9.1.7).
 - Fluent Bit 차트 버전을 올리면 `bootstrap.sh`의 `FLUENT_BIT_CHART_VERSION`, `values.yaml`의 `image.tag`, `log-collector/tests`의 버전을 함께 바꿉니다.

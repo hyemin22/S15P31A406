@@ -49,4 +49,4 @@ cd backend && ./gradlew build && cd ..
 
 - 배포된 백엔드는 표준 출력에 Spring Boot logstash 형식의 JSON 한 줄 로그를 남깁니다. 배포 설정이 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 주입하므로, `application.yaml`에 이 값을 넣지 않습니다. 로컬에서는 사람이 읽는 로그 형식을 유지합니다.
 - 로그는 로거로만 남기고 파일을 만들거나 `println`·`printStackTrace()`를 사용하지 않습니다. 메시지에 토큰·비밀번호·연결 문자열과 개인정보를 넣지 않습니다.
-- 프론트엔드 오류 수집을 구현할 때는 `/api/client-errors`로 백엔드에 전달해 `source=FE`로 기록합니다. 자세한 입력 제한·전송량 제한과 로그 형식은 가드레일 규칙 G-11·G-12를 따릅니다.
+- 프론트엔드 오류 수집은 기본으로 들어 있습니다. 화면(`frontend/src/lib/clientErrors.ts`)이 처리되지 않은 오류를 `/api/client-errors`로 보내고, 백엔드(`clienterror` 패키지)가 길이와 pod별 분당 건수를 다시 제한해 `source=FE`로 한 번 기록합니다. 지우거나 다른 주소로 보내지 않습니다. 자세한 입력 제한·전송량 제한과 로그 형식은 가드레일 규칙 G-11·G-12를 따릅니다.

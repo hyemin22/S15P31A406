@@ -220,7 +220,7 @@ flowchart LR
 - **로그 수집**([ADR 0030](adr/0030-fluent-bit-log-collector.md)): 앱은 표준 출력에만 로그를 쓰고 Loki를 직접 부르지 않습니다. EKS 노드마다 도는 Fluent Bit(DaemonSet, `logging` 네임스페이스)가 노드의 컨테이너 로그를 읽어 라벨을 붙이고, NAT를 거쳐 SSAFY EC2의 Loki(`:3100`, HTTPS·전송 계정)로 보냅니다. 플랫폼 앱(`gscode`)과 사용자 앱(`app-*`)은 모두, 시스템 네임스페이스는 오류·경고만 보냅니다. Loki는 14일 보관하고 7일 넘은 로그는 거절합니다.
 - **라벨**: 사용자 앱은 `app_id`·`source`(`BE`, 백엔드가 남긴 FE 오류는 `FE`)·`level`, 그 밖은 `namespace`·`app`·`level`입니다(모두 `job="eks"`). pod·컨테이너·노드·이미지 digest는 구조화 메타데이터입니다.
 - **환경 구분**: 공개 승인은 개발 pod를 그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없습니다. 운영 관리 오류 조회(OPS-04)는 그 환경에 배포된 이미지의 digest(`image_digest`)로 로그를 고릅니다. 새로 배포하면 이전 이미지의 로그는 그 환경 조회에서 빠집니다.
-- **브라우저 오류**: 노드 로그에 남지 않아 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(가드레일 G-12)는 후속입니다.
+- **브라우저 오류**: 노드 로그에 남지 않아 수집기로 모을 수 없습니다. 앱 백엔드가 받아 `source="FE"`로 남기는 경로(가드레일 G-12)는 fullstack 표준 템플릿에 기본으로 들어 있습니다.
 - **클러스터 지표 수집**([ADR 0032](adr/0032-eks-metrics-prometheus-agent-remote-write.md)): `monitoring` 네임스페이스의 Prometheus Agent(pod 하나)가 노드 kubelet(cAdvisor)과 kube-state-metrics를 30초마다 읽어, 대시보드에 쓰는 지표만 남기고 NAT를 거쳐 SSAFY EC2의 Prometheus(`:9090 POST /api/v1/write`, HTTPS·지표 전송 계정)로 remote_write합니다. 모든 시계열에 `cluster="gscode-eks"`가 붙고, 사용자 앱 네임스페이스에는 `app_id` 라벨이 붙습니다. node-exporter와 CloudWatch Container Insights는 쓰지 않습니다. 전송량은 하루 0.1~0.2GB로 추정합니다([예산](../04-team/budget.md)).
 - **앱 지표 수집**([ADR 0021](adr/0021-app-monitoring-service-tokens.md)): 사용자 앱의 `/actuator/prometheus`는 EC2 Prometheus가 운영 관리 수집 대상 목록으로 앱 주소에서 직접 수집합니다(`job="gscode-apps"`, 라벨 `app_id`·`app`·`env`). 플랫폼 백엔드의 지표는 아직 수집하지 않습니다.
 - **보는 곳**: 현업자·관리자는 운영 관리 화면(OPS-03·04)으로, 플랫폼 개발자는 SSAFY EC2의 Grafana 대시보드 「EKS 인프라」·「앱 지표」·「로그」(플랫폼 앱 `namespace="gscode"`와 사용자 앱 `app_id`)로 봅니다.
