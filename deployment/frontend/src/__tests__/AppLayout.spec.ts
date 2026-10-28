@@ -188,110 +188,26 @@ describe('AppLayout 주 메뉴', () => {
     const current = links.find((link) => link.attributes('aria-current') === 'page')!
     expect(current.text()).toBe('앱 스토어')
     expect(current.classes()).toContain('bg-sidebar-accent')
-    // 관리 메뉴가 없으면 「더 보기」도 두지 않습니다.
-    expect(wrapper.find('nav button[title="더 보기"]').exists()).toBe(false)
   })
 
-  describe('앱 관리', () => {
-    const ADMIN_PROJECT = {
-      projectId: 3,
-      name: '판매량 대시보드',
-      domain: 'sales-dashboard',
-      category: 'DASHBOARD',
-      status: 'OPERATING',
-      stage: 'OPERATING',
-      devDeployed: true,
-      owner: { memberId: 11, name: '홍길동' },
-      createdAt: '2026-10-01T09:00:00+09:00',
-      updatedAt: '2026-10-20T14:05:00+09:00',
-    }
-
+  // 앱 관리 · 데이터 소스는 운영 관리로 옮겼습니다(S15P31A406-306). 사용자 · 역할은 S15P31A406-267에서 옮겼습니다.
+  describe('관리자', () => {
     beforeEach(() => {
       vi.stubGlobal(
         'fetch',
-        vi.fn<typeof fetch>(async (input) => {
-          const url = String(input)
-          if (url.startsWith('/api/v1/admin/projects')) {
-            return jsonResponse(200, { data: [ADMIN_PROJECT], page: 1, totalCount: 1 })
-          }
-          if (url.startsWith('/api/v1/projects?')) {
-            return jsonResponse(200, { data: [], page: 1, totalCount: 0 })
-          }
-          return jsonResponse(200, { data: PROJECT })
-        }),
+        vi.fn<typeof fetch>(async (input) =>
+          String(input).startsWith('/api/v1/projects?')
+            ? jsonResponse(200, { data: [], page: 1, totalCount: 0 })
+            : jsonResponse(200, { data: PROJECT }),
+        ),
       )
     })
 
-    it('관리자에게만 설정 묶음에 앱 관리 메뉴를 보이고, 목록에서 강조한다', async () => {
+    it('관리 메뉴(앱 관리 · 데이터 소스 · 사용자 · 역할)를 두지 않는다', async () => {
       signIn('99', ['ADMIN'])
-      const wrapper = await mountAt('/admin/apps')
+      const wrapper = await mountAt('/apps')
 
-      expect(menus(wrapper)).toContain('앱 관리')
-      expect(menus(wrapper).slice(-2)).toEqual(['앱 관리', '데이터 소스'])
-      // 사용자 · 역할은 운영 관리로 옮겼습니다(S15P31A406-267).
-      expect(menus(wrapper)).not.toContain('사용자 · 역할')
-      expect(currentMenus(wrapper)).toEqual(['앱 관리'])
-      expect(document.title).toBe('앱 관리 | GSCode 배포 포털')
-      expect(wrapper.find('tbody').text()).toContain('판매량 대시보드')
-    })
-
-    it.each([['DEVELOPER'], ['REVIEWER']])(
-      '%s는 앱 관리 메뉴가 없고, 주소를 직접 입력해도 접근 제한 화면으로 간다',
-      async (role) => {
-        signIn('11', [role])
-        const wrapper = await mountAt('/apps')
-        expect(menus(wrapper)).not.toContain('앱 관리')
-
-        await router.push('/admin/apps')
-        await flushPromises()
-        expect(router.currentRoute.value.name).toBe('forbidden')
-        expect(wrapper.text()).toContain('접근 권한이 없어요')
-      },
-    )
-
-    it('관리자의 앱 관리 · 데이터 소스는 md 미만에서 「더 보기」 서브 메뉴로 묶고, 현재 위치면 더 보기를 강조한다', async () => {
-      signIn('99', ['ADMIN'])
-      const wrapper = await mountAt('/admin/apps')
-      const nav = wrapper.get('nav[aria-label="주 메뉴"]')
-      for (const label of ['앱 관리', '데이터 소스']) {
-        expect(nav.get(`a[title="${label}"]`).classes()).toEqual(
-          expect.arrayContaining(['hidden', 'md:flex']),
-        )
-      }
-      expect(nav.get('a[title="대시보드"]').classes()).not.toContain('hidden')
-
-      const more = nav.get('button[title="더 보기"]')
-      expect(more.attributes('aria-haspopup')).toBe('menu')
-      expect(more.text()).toBe('더 보기')
-      expect(more.get('span').classes()).toEqual(['sr-only'])
-      expect(more.classes()).toEqual(
-        expect.arrayContaining(['w-11', 'md:hidden', 'bg-sidebar-accent']),
-      )
-
-      await more.trigger('keydown', { key: 'Enter' })
-      await flushPromises()
-      const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="더 보기"]')!
-      const items = [...menu.querySelectorAll('a[role="menuitem"]')]
-      expect(items.map((item) => item.textContent?.trim())).toEqual(['앱 관리', '데이터 소스'])
-      expect(items.map((item) => item.getAttribute('aria-current'))).toEqual(['page', null])
-
-      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-      await router.push('/apps')
-      await flushPromises()
-      expect(nav.get('button[title="더 보기"]').classes()).not.toContain('bg-sidebar-accent')
-    })
-
-    it('관리자가 목록에서 앱 상세로 가면 위치 표시와 메뉴 강조를 앱 관리로 둔다', async () => {
-      signIn('99', ['ADMIN'])
-      const wrapper = await mountAt('/admin/apps')
-
-      await wrapper.get('tbody a').trigger('click')
-      await flushPromises()
-      expect(router.currentRoute.value.fullPath).toBe('/apps/3')
-      expect(currentMenus(wrapper)).toEqual(['앱 관리'])
-      const crumb = wrapper.get('nav[aria-label="위치"] a')
-      expect(crumb.text()).toBe('앱 관리')
-      expect(crumb.attributes('href')).toBe('/admin/apps')
+      expect(menus(wrapper)).toEqual(['대시보드', '앱 스토어', '배포 승인', 'AI 도구 연결'])
     })
 
     it('관리자도 앱 스토어에서 앱 상세로 가면 앱 스토어를 강조한다', async () => {

@@ -25,24 +25,32 @@ describe('운영 관리로 옮긴 화면', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
-  it('예전 사용자 · 역할 주소는 메뉴·화면 없이 운영 관리 사용자 화면으로 보낸다', async () => {
-    expect(router.getRoutes().some((item) => item.name === 'user-management')).toBe(false)
-    const moved = router.getRoutes().find((item) => item.name === 'user-management-moved')
-    expect(router.resolve('/admin/users').name).toBe('user-management-moved')
-    const beforeEnter = moved?.beforeEnter
-    if (typeof beforeEnter !== 'function') throw new Error('예전 주소에 이동 가드가 없습니다.')
-    const enter = () =>
-      Reflect.apply(beforeEnter, undefined, [
-        router.resolve('/admin/users'),
-        router.currentRoute.value,
-        () => {},
-      ])
-    // jsdom은 주소 이동을 하지 않으므로 이동을 멈췄는지(false)로 확인합니다.
-    vi.stubEnv('VITE_OPS_URL', 'https://admin.example.invalid')
-    expect(opsUrl('/users')).toBe('https://admin.example.invalid/users')
-    expect(await enter()).toBe(false)
-    // 운영 관리 주소가 없으면 404 화면을 보여 줍니다.
-    vi.stubEnv('VITE_OPS_URL', '')
-    expect(await enter()).toBe(true)
-  })
+  // 사용자 · 역할(S15P31A406-267), 앱 관리 · 데이터 소스(S15P31A406-306)
+  it.each([
+    ['/admin/users', 'user-management-moved', 'user-management', '/users'],
+    ['/admin/apps', 'admin-apps-moved', 'admin-apps', '/apps'],
+    ['/admin/data-sources', 'data-source-admin-moved', 'data-source-admin', '/data-sources'],
+  ])(
+    '예전 주소 %s는 메뉴·화면 없이 운영 관리의 같은 화면으로 보낸다',
+    async (path, name, oldName, opsPath) => {
+      expect(router.getRoutes().some((item) => item.name === oldName)).toBe(false)
+      const moved = router.getRoutes().find((item) => item.name === name)
+      expect(router.resolve(path).name).toBe(name)
+      const beforeEnter = moved?.beforeEnter
+      if (typeof beforeEnter !== 'function') throw new Error('예전 주소에 이동 가드가 없습니다.')
+      const enter = () =>
+        Reflect.apply(beforeEnter, undefined, [
+          router.resolve(path),
+          router.currentRoute.value,
+          () => {},
+        ])
+      // jsdom은 주소 이동을 하지 않으므로 이동을 멈췄는지(false)로 확인합니다.
+      vi.stubEnv('VITE_OPS_URL', 'https://admin.example.invalid')
+      expect(opsUrl(opsPath)).toBe(`https://admin.example.invalid${opsPath}`)
+      expect(await enter()).toBe(false)
+      // 운영 관리 주소가 없으면 404 화면을 보여 줍니다.
+      vi.stubEnv('VITE_OPS_URL', '')
+      expect(await enter()).toBe(true)
+    },
+  )
 })

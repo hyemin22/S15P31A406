@@ -5,12 +5,11 @@ import {
   rememberAuthorizeContinue,
   takeAuthorizeContinue,
 } from './authorizeContinue'
+import { opsUrl } from '@/router/movedToOps'
 
+// 관리자 전용 화면(사용자 · 역할, 앱 관리, 데이터 소스)은 운영 관리로 옮겨 포털에는 승인 화면의 제한만 남았습니다.
 export function hasRequiredRole(roles: string[], meta: RouteMeta) {
-  return (
-    (!meta.adminOnly || roles.includes('ADMIN')) &&
-    (!meta.reviewOnly || roles.some((role) => role === 'REVIEWER' || role === 'ADMIN'))
-  )
+  return !meta.reviewOnly || roles.some((role) => role === 'REVIEWER' || role === 'ADMIN')
 }
 
 /**
@@ -18,6 +17,7 @@ export function hasRequiredRole(roles: string[], meta: RouteMeta) {
  * 로그인한 뒤 화면 대신 인가 주소로 돌아갑니다(ADR 0020).
  * 오류 화면(/errors/:status, 알 수 없는 경로의 404)도 로그인해야 보입니다. 없는 앱 주소의 주소창 이동도
  * 게이트웨이가 /errors/404로 보내므로, 로그인하지 않은 사람은 404 화면 대신 로그인 화면을 봅니다(S15P31A406-253).
+ * 로그인한 뒤 첫 화면은 관리자면 운영 관리의 앱 관리(S15P31A406-306, 운영 관리 주소가 없으면 대시보드), 나머지는 대시보드입니다.
  */
 export async function checkAccess(
   session: ReturnType<typeof createSession>,
@@ -40,10 +40,12 @@ export async function checkAccess(
       navigate(next)
       return false
     }
-    return {
-      name: session.info.value.roles.includes('ADMIN') ? 'admin-apps' : 'dashboard',
-      replace: true,
+    const adminHome = session.info.value.roles.includes('ADMIN') ? opsUrl('/apps') : null
+    if (adminHome) {
+      navigate(adminHome)
+      return false
     }
+    return { name: 'dashboard', replace: true }
   }
   return true
 }
