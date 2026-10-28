@@ -9,12 +9,19 @@ data class AppShellNames(
     val memberName: String,
 )
 
+/**
+ * 앱 주소를 열지 판단할 앱 정보입니다.
+ *
+ * @property stopping 운영 관리가 앱을 중지하는 중(`STOP_STARTED` 뒤 결과 없음). 중지 절차가 백업하기 전에 사용자 요청과 쓰기를 막도록
+ *   `STOPPED`와 같이 닫습니다(운영 관리 기능 명세 9.3.6, 미결 18).
+ */
 data class AppAccess(
     val appId: Long,
     val ownerId: Long,
     val status: String,
     val developmentImage: String?,
     val publicImage: String?,
+    val stopping: Boolean = false,
 )
 
 @Repository
@@ -24,7 +31,10 @@ class AppAccessRepository(
     fun find(domain: String): AppAccess? =
         jdbc
             .query(
-                "SELECT app_id, owner_id, status::text, develop_image_name, deploy_image_name FROM app WHERE domain = ? AND status <> 'DISPOSED'",
+                // 진행 중인 정리 작업은 운영 관리의 공유 DB 함수로 판단합니다(작업 기록 lifecycle_event 기준).
+                "SELECT app_id, owner_id, status::text, develop_image_name, deploy_image_name, " +
+                    "COALESCE(ops_app_current_operation(app_id) = 'STOP', false) AS stopping " +
+                    "FROM app WHERE domain = ? AND status <> 'DISPOSED'",
                 {
                     rs,
                     _,
@@ -35,6 +45,7 @@ class AppAccessRepository(
                         rs.getString("status"),
                         rs.getString("develop_image_name"),
                         rs.getString("deploy_image_name"),
+                        rs.getBoolean("stopping"),
                     )
                 },
                 domain,

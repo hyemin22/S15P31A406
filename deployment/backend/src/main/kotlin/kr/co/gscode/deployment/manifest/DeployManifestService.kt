@@ -136,6 +136,32 @@ class DeployManifestService(
     }
 
     /**
+     * 환경 주소가 가리키는 release의 pod를 멈추거나(`replicas: 0`) 다시 켭니다(앱 차트 기본값). 운영 관리의 중지·재시작이 부릅니다.
+     * 이미지·주소·release는 그대로 두므로 다시 켜면 같은 산출물로 뜹니다. 정적 앱은 pod가 없고, 주소가 없으면 할 일이 없어 아무것도 하지 않습니다.
+     * 승격 직후처럼 개발·공개 주소가 같은 release를 가리키면 두 환경이 함께 멈추고 켜집니다. 이미 그 상태면 커밋하지 않습니다.
+     */
+    fun setRunning(
+        app: App,
+        env: RouteEnv,
+        running: Boolean,
+    ) {
+        if (!store.isEnabled || app.type.isStatic) return
+        val directory = AppDirectory(app)
+        val routing = Routing.parse(store.read(directory.routingFile))
+        val target = (if (env == RouteEnv.PROD) routing.prod else routing.dev) ?: return
+        val path = directory.releaseFile(target.release)
+        val text = store.read(path) ?: return
+        val current = ReleaseManifest.parse(text) ?: return
+        val updated = current.copy(replicas = if (running) null else 0)
+        val action = if (running) "실행 재개" else "실행 정지"
+        commitIfChanged(
+            directory,
+            "deploy: ${directory.name} ${env.name.lowercase()} $action ${target.release}",
+            listOf(FileChange(path, updated.render(), text)),
+        )
+    }
+
+    /**
      * 앱 디렉터리(`apps/<도메인>-<프로젝트 ID>/`)를 통째로 지웁니다. Argo CD가 release·routing Application을 지우면서(prune) 개발·운영 pod와
      * 주소(HTTPRoute)도 사라지고, 두 주소 모두 404가 됩니다. 이미 지웠으면 커밋하지 않으므로 다시 불러도 안전합니다.
      * Argo CD는 자기가 만든 Namespace(`app-<프로젝트 ID>`)를 지우지 않으므로 Namespace는 남습니다(ADR 0014).

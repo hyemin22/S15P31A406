@@ -70,13 +70,15 @@ watch(
   () => refresh(),
 )
 
+// 펼친 앱 항목은 주 메뉴 항목(AppLayout)과 같은 높이 · 글자 · 아이콘 크기와 현재 위치 강조를 씁니다.
 const linkClass = (active: boolean) =>
   cn(
-    'flex min-h-10 min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-caption hover:bg-sidebar-accent',
-    active
-      ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-      : 'text-sidebar-foreground',
+    'relative flex h-11 min-w-0 items-center gap-2 rounded-lg px-3 font-medium text-sidebar-foreground hover:bg-muted',
+    active &&
+      'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent before:absolute before:top-2 before:bottom-2 before:-left-3 before:w-[3px] before:rounded-r-[3px] before:bg-sidebar-primary',
   )
+const iconClass = (active: boolean) =>
+  cn('size-5 shrink-0', active ? 'text-sidebar-accent-foreground' : 'text-muted-foreground')
 // md 미만 가로 메뉴에만 보이며, 주 메뉴 항목처럼 아이콘만 보입니다(글자는 sr-only, 이름은 title 툴팁).
 const menuTriggerClass =
   'flex h-11 w-11 flex-none items-center justify-center rounded-lg text-sidebar-foreground hover:bg-muted data-[state=open]:bg-muted md:hidden'
@@ -109,7 +111,7 @@ const menuTriggerClass =
         :aria-current="isCurrent(app.projectId, 'live') ? 'page' : undefined"
         :class="linkClass(isCurrent(app.projectId, 'live'))"
       >
-        <LayoutDashboardIcon class="size-4 shrink-0" aria-hidden="true" />
+        <LayoutDashboardIcon :class="iconClass(isCurrent(app.projectId, 'live'))" aria-hidden="true" />
         <span class="min-w-0 flex-1 truncate" :title="app.name">{{ app.name }}</span>
       </RouterLink>
     </div>
@@ -121,7 +123,7 @@ const menuTriggerClass =
     </p>
     <div v-if="failed" class="px-3 py-2 text-caption text-muted-foreground">
       <p>즐겨찾기를 불러오지 못했어요.</p>
-      <Button variant="link" size="sm" class="h-auto px-0" @click="refresh(true)"
+      <Button variant="link" size="sm" class="h-auto px-0 text-caption" @click="refresh(true)"
         >다시 불러오기</Button
       >
     </div>
@@ -142,7 +144,10 @@ const menuTriggerClass =
         :aria-current="isCurrent(app.projectId, app.environment) ? 'page' : undefined"
         :class="linkClass(isCurrent(app.projectId, app.environment))"
       >
-        <LayoutDashboardIcon class="size-4 shrink-0" aria-hidden="true" />
+        <LayoutDashboardIcon
+          :class="iconClass(isCurrent(app.projectId, app.environment))"
+          aria-hidden="true"
+        />
         <span class="min-w-0 flex-1 truncate" :title="app.name">{{ app.name }}</span>
         <span
           v-if="app.environment === 'preview'"
