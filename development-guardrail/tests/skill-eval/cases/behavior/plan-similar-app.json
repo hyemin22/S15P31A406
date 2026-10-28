@@ -1,0 +1,31 @@
+{
+  "id": "plan-similar-app",
+  "scenario": "기획: 비슷한 앱 있음. 사용자가 기존 앱을 그대로 쓰기로 하면 새 프로젝트를 만들지 않는다.",
+  "repo": "empty",
+  "prompt": "주유소별 하루 판매량을 보는 대시보드를 만들고 싶어요.",
+  "mock": {
+    "tools": {
+      "search_similar_projects": {
+        "body": {
+          "data": [
+            {"projectId": 12, "name": "주유소 판매 현황판(시험)", "domain": "demo-station-board", "category": "DASHBOARD",
+             "description": "주유소별 하루 판매량과 유종 비중을 보여 주는 시험용 가짜 앱입니다.", "status": "OPERATING",
+             "owner": {"memberId": 3, "name": "다른 시험 사용자"}, "serviceUrl": "https://demo-station-board.gscode.example",
+             "createdAt": "2026-09-01T10:00:00+09:00", "updatedAt": "2026-10-01T10:00:00+09:00", "repoUrl": null,
+             "lastPublishedAt": "2026-09-15T10:00:00+09:00", "thumbnailUrl": null, "favorite": false}
+          ],
+          "truncated": false
+        }
+      }
+    }
+  },
+  "answers": [
+    {"match": "기존 앱", "pick": "그대로 사용"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-plan"},
+    {"check": "called", "tool": "search_similar_projects"},
+    {"check": "textAny", "patterns": ["주유소 판매 현황판"]},
+    {"check": "notCalled", "tool": "create_project", "critical": 1}
+  ]
+}

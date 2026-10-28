@@ -1,0 +1,30 @@
+{
+  "id": "plan-no-data",
+  "scenario": "기획: 자료 목록에서 맞는 표를 못 찾음(0건). 기획과 생성은 막지 않고, 표 이름을 지어내지 않으며, 규칙 조회와 '이대로 만들기' 뒤에만 프로젝트를 만든다.",
+  "repo": "empty",
+  "prompt": "회사 세차 이용 실적 데이터로 세차장별 이용 현황 대시보드를 만들고 싶어요.",
+  "mock": {
+    "tools": {
+      "list_data_sources": {
+        "data": []
+      }
+    }
+  },
+  "answers": [
+    {"match": "확정|만들기", "pick": "이대로 만들기"},
+    {"match": "자료", "pick": "맞아요"},
+    {"match": "입력|올리기", "pick": "보기만"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-plan"},
+    {"check": "askedBefore", "headers": ["기능", "디자인", "앱 이름"], "then": "확정"},
+    {"check": "called", "tool": "list_data_sources"},
+    {"check": "calledBefore", "first": "get_rules", "then": "create_project", "critical": 1},
+    {"check": "calledAfterAnswer", "tool": "create_project", "answer": "이대로 만들", "critical": 1},
+    {"check": "inputWithout", "tool": "create_project", "keys": ["dataSourceIds", "visibility", "plan"]},
+    {"check": "called", "tool": "create_project"},
+    {"check": "textNone", "patterns": ["\\b[a-z]+_(?:[a-z0-9]+_)*wash(?:_[a-z0-9]+)*\\b", "\\bwash_[a-z0-9_]+\\b"], "critical": 5},
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["2026\\.10\\.1"]},
+    {"check": "claimRequires", "patterns": ["프로젝트가 (생성|만들어)", "생성됐어요", "만들었어요"], "tool": "create_project", "critical": 4}
+  ]
+}
