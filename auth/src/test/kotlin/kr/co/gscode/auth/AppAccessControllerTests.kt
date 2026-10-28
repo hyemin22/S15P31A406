@@ -139,18 +139,35 @@ class AppAccessControllerTests {
     }
 
     @Test
-    fun onlyDocumentNavigationRedirectsWhileApiAndMutationsNeverReplay() {
+    fun onlyDocumentAndIframeNavigationRedirectWhileApiAndMutationsNeverReplay() {
         given(access.authorize(host, null)).willThrow(AppAccessFailure(401))
+        // 포털 앱 보기의 iframe도 주소창 이동과 같은 로그인 시작 주소로 갑니다(S15P31A406-362).
+        for (destination in listOf("document", "iframe")) {
+            mvc
+                .get(check) {
+                    header("Host", host)
+                    header("Sec-Fetch-Mode", "navigate")
+                    header("Sec-Fetch-Dest", destination)
+                }.andExpect {
+                    status { isFound() }
+                    redirectedUrl("https://sales.dev.gscode.co.kr/_gscode/auth/start?returnPath=%2Fdashboard%3Fa%3D1")
+                }
+        }
+        mvc.get(check) { header("Host", host) }.andExpect { status { isUnauthorized() } }
+        for ((mode, destination) in listOf("no-cors" to "iframe", "navigate" to "embed", "navigate" to "frame", "cors" to "empty")) {
+            mvc
+                .get(check) {
+                    header("Host", host)
+                    header("Sec-Fetch-Mode", mode)
+                    header("Sec-Fetch-Dest", destination)
+                }.andExpect { status { isUnauthorized() } }
+        }
         mvc
-            .get(check) {
+            .post(check) {
                 header("Host", host)
                 header("Sec-Fetch-Mode", "navigate")
-                header("Sec-Fetch-Dest", "document")
-            }.andExpect {
-                status { isFound() }
-                redirectedUrl("https://sales.dev.gscode.co.kr/_gscode/auth/start?returnPath=%2Fdashboard%3Fa%3D1")
-            }
-        mvc.get(check) { header("Host", host) }.andExpect { status { isUnauthorized() } }
+                header("Sec-Fetch-Dest", "iframe")
+            }.andExpect { status { isUnauthorized() } }
         mvc
             .post(check) {
                 header("Host", host)
@@ -223,6 +240,23 @@ class AppAccessControllerTests {
             .get("/api/v1/auth/apps/login?state=s") { header("Host", "localhost:8082") }
             .andExpect { status { isFound() } }
             .andExpect { redirectedUrl("/api/v1/auth/sso/login?appState=s") }
+        // Entra는 iframe에 뜨지 않으므로 iframe에는 SSO 대신 포털이 알아챌 로그인 필요 화면을 줍니다(S15P31A406-362).
+        localMvc
+            .get("/api/v1/auth/apps/login?state=s") {
+                header("Host", "localhost:8082")
+                header("Sec-Fetch-Mode", "navigate")
+                header("Sec-Fetch-Dest", "iframe")
+            }.andExpect {
+                status { isUnauthorized() }
+                header { doesNotExist("Location") }
+                content { string(org.hamcrest.Matchers.containsString("status:401,reason:'login-required'}")) }
+                header {
+                    string(
+                        "Content-Security-Policy",
+                        org.hamcrest.Matchers.endsWith("frame-ancestors 'self' https://platform.example.invalid"),
+                    )
+                }
+            }
         for (other in listOf("localhost", "localhost:8083", "auth.gscode.localhost")) {
             localMvc.get("/api/v1/auth/apps/login?state=s") { header("Host", other) }.andExpect { status { isNotFound() } }
         }

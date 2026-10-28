@@ -5,7 +5,7 @@ import { CheckIcon, ExternalLinkIcon, LinkIcon, LoaderCircleIcon, RefreshCwIcon 
 import { getProject, listProjects, type ProjectDetail } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
-import { appFrameStatus, appFrameUrl, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
+import { appFrameStatus, appFrameUrl, authServerOrigin, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
 import { useRecentApps } from '@/lib/recentApps'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,10 @@ let generation = 0
 /** 마지막 업데이트 일자를 이미 찾은(찾는 중인) 조회 차례 */
 let infoGeneration = 0
 let frameTimer: ReturnType<typeof setTimeout> | undefined
+/** iframe이 열린 뒤 스피너를 걷는 차례. 로그인 필요 알림을 먼저 처리하도록 한 번 미룹니다. */
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+/** 로그인하려고 창 전체를 앱 주소로 옮기는 중. 스피너를 걷지 않습니다. */
+let leaving = false
 /** 「공유 링크」를 복사했는지. 잠시 뒤 원래 글자로 돌아갑니다. */
 const shareCopied = ref(false)
 /** 복사 결과 안내. 화면 읽기 프로그램에도 읽힙니다. */
@@ -55,10 +59,21 @@ const PREVIEW_SHARE_NOTE = '확인용 주소는 담당 현업자·승인자·관
 function stopFrameTimer() {
   clearTimeout(frameTimer)
   frameTimer = undefined
+  clearTimeout(settleTimer)
+  settleTimer = undefined
 }
+/**
+ * 로그인 왕복(앱 → 인증 서버 → 앱)은 iframe 안의 302라 load는 앱 첫 화면에서 한 번만 옵니다.
+ * 인증 서버의 「로그인 필요」 화면이 보낸 알림은 그 화면의 load보다 먼저 줄을 서므로, 한 차례 미뤄 그 화면이 비치지 않게 합니다.
+ */
 function onFrameLoad() {
-  stopFrameTimer()
-  frameLoading.value = false
+  clearTimeout(frameTimer)
+  frameTimer = undefined
+  clearTimeout(settleTimer)
+  const version = generation
+  settleTimer = setTimeout(() => {
+    if (version === generation && !leaving) frameLoading.value = false
+  })
 }
 const preview = computed(() => route.query.environment === 'preview')
 // 확인용 앱은 앱 스토어에 공개된 버전이 아니라서 마지막 업데이트 일자를 빼고 보여 줍니다.
@@ -76,6 +91,7 @@ const attemptKey = computed(
 async function load() {
   const version = ++generation
   stopFrameTimer()
+  leaving = false
   frameLoading.value = false
   project.value = null
   source.value = null
@@ -207,12 +223,19 @@ function retry() {
 
 function onMessage(event: MessageEvent) {
   if (!source.value) return
-  const status = appFrameStatus(event, frame.value?.contentWindow, source.value.origin)
-  if (status === null) return
+  const message = appFrameStatus(
+    event,
+    frame.value?.contentWindow,
+    source.value.origin,
+    authServerOrigin(),
+  )
+  if (message === null) return
   stopFrameTimer()
-  frameLoading.value = false
-  if (status === 401) {
-    // 앱 호스트의 쿠키는 앱 주소에서만 발급합니다. 플랫폼 JWT를 iframe이나 URL로 보내지 않습니다.
+  const { status } = message
+  if (message.loginRequired) {
+    // 포털에 로그인해 있으면 앱 쿠키는 iframe 안의 302 왕복으로 받습니다. 중앙 로그인(Entra)이 필요할 때만 여기로 옵니다.
+    // Entra는 iframe에 뜨지 않으므로 창 전체를 앱 주소로 옮기고, 로그인 뒤 앱 머리말이 이 화면으로 되돌립니다.
+    // 플랫폼 JWT는 iframe이나 URL로 보내지 않습니다.
     try {
       const previous = Number(sessionStorage.getItem(attemptKey.value) || 0)
       if (Date.now() - previous > 120_000) {
@@ -222,12 +245,17 @@ function onMessage(event: MessageEvent) {
           PORTAL_RETURN_PARAM,
           `/apps/${props.projectId}/view?environment=${preview.value ? 'preview' : 'live'}`,
         )
+        leaving = true
+        frameLoading.value = true
         window.location.assign(target.href)
         return
       }
     } catch {
       /* 자동 왕복을 반복하지 않고 직접 열기를 제공합니다. */
     }
+  }
+  frameLoading.value = false
+  if (status === 401) {
     error.value = '앱 로그인을 연결하지 못했어요. 새 탭에서 열어 확인하거나 다시 시도해 주세요.'
   } else {
     denied.value = status === 403
