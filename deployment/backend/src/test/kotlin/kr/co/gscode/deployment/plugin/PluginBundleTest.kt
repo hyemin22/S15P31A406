@@ -75,6 +75,22 @@ class PluginBundleTest {
     }
 
     @Test
+    fun bothClientsContainResolvableMarketplacesAndPluginDescriptors() {
+        for (client in listOf("codex", "claude")) {
+            val files = unzip(service().download("gscode", client))
+            val codexMarket = mapper.readTree(files.getValue("plugins/.agents/plugins/marketplace.json"))
+            val claudeMarket = mapper.readTree(files.getValue("plugins/.claude-plugin/marketplace.json"))
+            val codexPlugin = codexMarket.path("plugins").get(0)
+            val claudePlugin = claudeMarket.path("plugins").get(0)
+            assertEquals("./gscode", codexPlugin.path("source").path("path").asString())
+            assertEquals("./gscode", claudePlugin.path("source").asString())
+            for (path in listOf("plugin.json", ".claude-plugin/plugin.json", "mcp.json", ".mcp.json")) {
+                assertNotNull(mapper.readTree(files.getValue("plugins/gscode/$path")), "$client: $path")
+            }
+        }
+    }
+
+    @Test
     fun claudeAndDockerAreFixedInTheDownloadedBundle() {
         val service = service()
         val codex = service.download("gscode")

@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     kotlin("jvm")
     kotlin("plugin.spring")
@@ -43,7 +45,52 @@ val launcherBundle =
         isReproducibleFileOrder = true
     }
 
+// Docker 빌드에서 원본을 복사하지 않으면 Zip 태스크가 NO-SOURCE로 끝날 수 있습니다.
+// 빈 설치 파일을 운영에서 제공하지 않도록 실제 생성된 ZIP을 빌드 중 검사합니다.
+val verifyLauncherBundle =
+    tasks.register("verifyLauncherBundle") {
+        dependsOn(launcherBundle)
+        val archive = launcherBundle.flatMap { it.archiveFile }
+        inputs.file(archive)
+        doLast {
+            ZipFile(archive.get().asFile).use { zip ->
+                val required =
+                    listOf(
+                        "Install-GSCode-Codex.cmd",
+                        "Install-GSCode-Claude.cmd",
+                        "windows/Install-GSCode.ps1",
+                        "windows/Run-Codex.ps1",
+                        "windows/Run-Claude.ps1",
+                        "windows/GSCode.Launcher.psm1",
+                        "plugins/.agents/plugins/marketplace.json",
+                        "plugins/.claude-plugin/marketplace.json",
+                        "plugins/gscode/plugin.json",
+                        "plugins/gscode/.claude-plugin/plugin.json",
+                        "plugins/gscode/mcp.json",
+                        "plugins/gscode/.mcp.json",
+                        "plugins/gscode/skills/gscode-plan/SKILL.md",
+                        "plugins/gscode/skills/gscode-deploy/SKILL.md",
+                        "plugins/gscode/skills/gscode-plan/assets/selection-ui/index.html",
+                    )
+                val missing = required.filter { zip.getEntry(it) == null }
+                check(missing.isEmpty()) { "시작 도우미 ZIP에 필수 파일이 없습니다: ${missing.joinToString()}" }
+                val assets =
+                    zip
+                        .entries()
+                        .asSequence()
+                        .map { it.name }
+                        .filter {
+                            it.startsWith("plugins/gscode/skills/gscode-plan/assets/selection-ui/assets/")
+                        }.toList()
+                check(assets.any { it.endsWith(".js") } && assets.any { it.endsWith(".woff2") }) {
+                    "시작 도우미 ZIP에 선택 화면의 스크립트·폰트가 없습니다."
+                }
+            }
+        }
+    }
+
 tasks.processResources {
+    dependsOn(verifyLauncherBundle)
     from(launcherBundle) { into("launcher") }
 }
 

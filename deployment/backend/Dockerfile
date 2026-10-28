@@ -20,6 +20,9 @@ COPY common/auth-token/src/main/ common/auth-token/src/main/
 COPY common/rules/src/main/ common/rules/src/main/
 COPY common/notification-webhook/src/main/ common/notification-webhook/src/main/
 COPY deployment/backend/src/main/ deployment/backend/src/main/
+# GUIDE-05 설치 ZIP의 원본도 서버 jar에 포함해야 합니다.
+COPY tools/start-launcher/ tools/start-launcher/
+COPY development-guardrail/plugins/ development-guardrail/plugins/
 # 테스트(Testcontainers)는 CI의 검증 단계에서 따로 돌립니다.
 RUN --mount=type=cache,target=/root/.gradle ./gradlew :deployment:bootJar --no-daemon     && find deployment/backend/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /workspace/app.jar \;
 
