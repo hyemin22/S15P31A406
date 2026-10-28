@@ -104,6 +104,11 @@ describe('InactiveServiceView', () => {
   it('단계별 앱 수와 비활성 목록을 보여준다', async () => {
     const { wrapper } = await mountView()
 
+    expect(wrapper.findAll('[aria-pressed]').map((card) => card.text())).toEqual([
+      '비활성 · 30일 미접속2',
+      '중지 · 30일 뒤 폐기0',
+      '폐기 · 90일 뒤 백업 삭제0',
+    ])
     expect(wrapper.find('[aria-pressed="true"]').text()).toContain('비활성')
     expect(wrapper.find('[aria-pressed="true"]').text()).toContain('2')
     expect(wrapper.text()).toContain('Legacy API')
@@ -149,7 +154,7 @@ describe('InactiveServiceView', () => {
 
     expect(router.currentRoute.value.query.stage).toBe('STOPPED')
     expect(getCleanupList).toHaveBeenLastCalledWith({ stage: 'STOPPED', page: 1, size: 20 })
-    expect(wrapper.text()).toContain('보관 예정일')
+    expect(wrapper.text()).toContain('폐기 예정일')
     expect(wrapper.text()).toContain('해당 단계의 서비스가 없습니다.')
   })
 

@@ -313,7 +313,6 @@ useIntervalFn(() => {
       label="중지"
       :value="formatNumber(summary.stopped.count)"
       unit="개"
-      :detail="`중지 ${formatNumber(summary.stopped.stopped)} · 보관 ${formatNumber(summary.stopped.archived)}`"
       selectable
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"

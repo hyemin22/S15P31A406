@@ -1,16 +1,17 @@
 // 비활성 서비스 정리(LC-*)와 정리 작업·이력(OPS-06, OPS-07, OPS-11) API. 운영 관리 API 명세서가 기준입니다.
 import { request } from '@/api/client'
 
-/** 정리 단계. 비활성은 파생 상태, 나머지는 저장 상태입니다(LC-01 `stage`). */
-export type CleanupStage = 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
+/** 정리 단계(ADR 0033: 중지 → 30일 뒤 폐기). 비활성은 파생 상태, 나머지는 저장 상태입니다(LC-01 `stage`). */
+export type CleanupStage = 'INACTIVE' | 'STOPPED' | 'DISPOSED'
 
 export type AppType = 'STATIC_WEBSITE' | 'FE_ONLY' | 'FE_BE' | 'FE_BE_DB'
 
 export type Env = 'DEV' | 'PROD'
 
+/** `ARCHIVE`·`RESTORE`는 정리 2단계 전의 지난 기록에만 있습니다. */
 export type Operation = 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'DISPOSE'
 
-/** 정리 기록 종류(기능 명세서 0.3). `*_STARTED` 뒤에 결과가 없으면 진행 중입니다. */
+/** 정리 기록 종류(기능 명세서 0.3). `*_STARTED` 뒤에 결과가 없으면 진행 중입니다. `ARCHIVE_*`·`RESTORE_*`는 지난 기록만 있습니다. */
 export type LifecycleEventType =
   | 'OWNER_NOTIFIED'
   | 'ADMIN_NOTIFIED'
@@ -28,11 +29,12 @@ export type LifecycleEventType =
   | 'RESTORE_STARTED'
   | 'RESTORED'
   | 'RESTORE_FAILED'
+  | 'DISPOSE_NOTIFIED'
   | 'DISPOSE_STARTED'
   | 'DISPOSED'
   | 'DISPOSE_FAILED'
 
-/** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12) */
+/** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12). `STOP_SERVING`·`RESUME_SERVING`·`REDEPLOY`·`TAG_BACKUP`은 지난 기록에만 있습니다. */
 export type FailedStep =
   | 'CANCEL_REVIEW'
   | 'PRECHECK'
@@ -76,11 +78,11 @@ export interface CleanupItem {
   type: AppType
   environments: Env[]
   owner: Owner
-  /** 단계 진입일: 감지일 / 중지일 / 보관일 / 폐기일 (YYYY-MM-DD) */
+  /** 단계 진입일: 감지일 / 중지일 / 폐기일 (YYYY-MM-DD) */
   enteredOn: string | null
   /** 현업자 알림일. 비활성이고 알림을 보낸 앱만 */
   notifiedOn: string | null
-  /** 응답 기한 / 보관 예정일 / 폐기 예정일 / 백업 삭제일. 비활성인데 알림 전이면 null("알림 대기") */
+  /** 응답 기한 / 폐기 예정일 / 백업 삭제일. 비활성인데 알림 전이면 null("알림 대기") */
   nextStageOn: string | null
   daysLeft: number | null
   currentOperation: CurrentOperation | null
@@ -98,7 +100,7 @@ export interface LifecycleEvent {
   detail: string | null
   /** 실패 단계(`*_FAILED`만) */
   failedStep: FailedStep | null
-  /** 백업 S3 키(`STOPPED`만) */
+  /** 백업 S3 키(`DISPOSED`와 백업 뒤 실패한 `DISPOSE_FAILED`, 지난 기록은 `STOPPED`) */
   backupKey: string | null
   /** 응답 기한(`OWNER_NOTIFIED`만) */
   respondUntil: string | null
@@ -185,14 +187,6 @@ export function restartService(projectId: number): Promise<OperationStarted> {
   return startOperation(`/api/v1/services/${projectId}/restart`)
 }
 
-/** LC-03 수동 보관(`STOPPED` → `ARCHIVED`). 팀 명세의 생명주기 전환 경로이고 `ARCHIVE`만 받습니다. */
-export function archiveService(projectId: number, reason: string): Promise<OperationStarted> {
-  return startOperation(`/api/v1/admin/services/${projectId}/lifecycle`, {
-    action: 'ARCHIVE',
-    reason,
-  })
-}
-
 /** LC-02 사용 기간 연장의 200 응답 */
 export interface Extended {
   projectId: number
@@ -206,9 +200,4 @@ export async function extendService(projectId: number): Promise<Extended> {
     method: 'POST',
   })
   return body.data
-}
-
-/** LC-04 보관 복구(`ARCHIVED` → 가동) */
-export function restoreService(projectId: number): Promise<OperationStarted> {
-  return startOperation(`/api/v1/admin/services/${projectId}/restore`)
 }
