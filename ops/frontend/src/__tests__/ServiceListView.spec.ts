@@ -252,4 +252,29 @@ describe('ServiceListView', () => {
     expect(getOverviewSummary).toHaveBeenCalledTimes(2)
     expect(getServiceList).toHaveBeenCalledTimes(2)
   })
+
+  it('처음 받는 동안 요약 띠와 표에 스켈레톤을 두고, 받으면 내용으로 바꾼다', async () => {
+    let resolveSummary!: (summary: OverviewSummary) => void
+    let resolveList!: (page: Awaited<ReturnType<typeof getServiceList>>) => void
+    vi.mocked(getOverviewSummary).mockImplementationOnce(
+      () => new Promise((done) => (resolveSummary = done)),
+    )
+    vi.mocked(getServiceList).mockImplementationOnce(
+      () => new Promise((done) => (resolveList = done)),
+    )
+    const { wrapper } = await mountView()
+
+    const statuses = wrapper.findAll('[role="status"]').map((status) => status.text())
+    expect(statuses).toEqual(['운영 현황을 불러오는 중', '서비스 목록을 불러오는 중'])
+    expect(wrapper.get('table').element.closest('[aria-busy="true"]')).not.toBeNull()
+    expect(wrapper.text()).not.toContain('서비스가 없습니다')
+
+    resolveSummary(SUMMARY)
+    resolveList({ items: [DATA_API], page: 1, totalCount: 1 })
+    await flushPromises()
+    expect(wrapper.find('[aria-busy="true"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(false)
+    expect(card(wrapper, '전체')?.text()).toContain('42')
+    expect(wrapper.text()).toContain('데이터 API')
+  })
 })

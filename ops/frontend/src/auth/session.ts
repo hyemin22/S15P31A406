@@ -79,7 +79,7 @@ export function createSession(
     portalHome() {
       return new URL('/', origin(portalUrl)).toString()
     },
-    /** 배포 포털의 로그인 화면으로 보냅니다. 로그인하면 포털 대시보드로 갑니다. */
+    /** 배포 포털의 로그인 화면으로 보냅니다. 로그인하면 관리자는 운영 관리 앱 관리로, 나머지는 포털 대시보드로 갑니다. */
     redirectToLogin() {
       accessToken = null
       navigate(new URL('/login', origin(portalUrl)).toString())

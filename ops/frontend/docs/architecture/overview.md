@@ -70,12 +70,15 @@ stores
 | OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
 | OPS-03 | 비활성 서비스 | 관리자 | LC-01, OPS-11, LC-03, LC-04, OPS-07 | `/services/inactive` | `InactiveServiceView.vue` |
 | — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
+| ADM-05 | 앱 관리 | 관리자 | PROJ-11(배포 플랫폼) | `/apps` | `AppManagementView.vue` |
+| ADM-04 | 데이터 소스 | 관리자 | DS-01~04(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
 | — | 권한 없음 | 관리자가 아닌 로그인 회원 | 없음 | `/forbidden` (운영 관리 레이아웃 밖) | `ForbiddenView.vue` |
 
 - 운영 관리 화면은 관리자만 씁니다(S15P31A406-262). 현업자·승인자는 어느 주소로 들어와도 권한 없음 화면만 보고, 배포 포털로 가는 버튼만 있습니다. 버튼은 OPS-10의 `allowedActions`로 그립니다.
 - 현업자의 연장 화면(LC-05, LC-02)을 어느 앱에 둘지는 기능 명세 미결 4입니다(기본값: 배포 포털). 정해지기 전에는 만들지 않습니다.
 
 - **사용자 · 역할(ADM-01)**: 관리자 · USER-01~03 · `/users` · `UserManagementView.vue`. 배포 포털에서 옮긴 화면입니다(S15P31A406-267). 사용자 API는 운영 관리 백엔드가 아니라 인증 서버에 있어 `api/user.ts`가 인증 서버 주소로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
+- **앱 관리(ADM-05) · 데이터 소스(ADM-04)**: 배포 포털에서 옮긴 화면입니다(S15P31A406-306). API는 배포 플랫폼 백엔드에 있지만 Gateway가 운영 관리 주소의 그 경로만 배포 플랫폼 백엔드로 보내므로 `api/app.ts`·`api/dataSource.ts`가 다른 API처럼 상대 경로로 부릅니다([API 연동 규칙](../conventions/api.md) §1). 앱 이름은 배포 포털의 앱 상세(`VITE_PORTAL_URL` + `/apps/{projectId}`)로 보내고, 수정 · 이관 · 삭제는 거기서 합니다.
 - 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
 - 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다.
 - 백엔드 API가 생기면 `api/` 함수 본문부터 HTTP 호출로 바꿉니다. 화면 코드는 그대로 둡니다.

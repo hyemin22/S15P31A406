@@ -36,6 +36,9 @@ import KpiItem from '@/components/common/KpiItem.vue'
 import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonKpiStrip from '@/components/common/skeleton/SkeletonKpiStrip.vue'
+import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
 
 // 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
@@ -185,6 +188,8 @@ const summaryError = ref<string | null>(null)
 const items = ref<ServiceListItem[]>([])
 const totalCount = ref(0)
 const listError = ref<string | null>(null)
+/** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
+const listLoaded = ref(false)
 const pageCount = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
 
 const gapDatesText = computed(() => {
@@ -236,6 +241,8 @@ async function loadList() {
     items.value = []
     totalCount.value = 0
     listError.value = errorMessage(error)
+  } finally {
+    if (seq === listSeq) listLoaded.value = true
   }
 }
 
@@ -312,6 +319,9 @@ useIntervalFn(() => {
       @select="selectCard('STOPPED')"
     />
   </KpiStrip>
+  <LoadingRegion v-else-if="!summaryError" label="운영 현황을 불러오는 중">
+    <SkeletonKpiStrip :count="5" />
+  </LoadingRegion>
 
   <SectionCard title="서비스" body-class="p-0">
     <template #actions>
@@ -365,7 +375,7 @@ useIntervalFn(() => {
 
     <p v-if="listError" class="px-6 pt-4 text-danger" role="alert">{{ listError }}</p>
 
-    <Table>
+    <Table :aria-busy="!listLoaded">
       <TableHeader>
         <TableRow>
           <TableHead>서비스</TableHead>
@@ -433,7 +443,8 @@ useIntervalFn(() => {
             <StatusBadge v-if="item.owner.retired" tone="neutral" class="ml-1.5">퇴사</StatusBadge>
           </TableCell>
         </TableRow>
-        <TableEmpty v-if="items.length === 0 && !listError" :colspan="5">
+        <SkeletonTableRows v-if="!listLoaded" :columns="5" label="서비스 목록을 불러오는 중" />
+        <TableEmpty v-else-if="items.length === 0 && !listError" :colspan="5">
           조건에 맞는 서비스가 없습니다.
         </TableEmpty>
       </TableBody>

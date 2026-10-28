@@ -67,6 +67,8 @@ import {
 } from '@/components/ui/table'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 import RuleEditorDialog from '@/components/rule/RuleEditorDialog.vue'
@@ -761,7 +763,10 @@ async function draftFromVersion(bundle: RuleBundle) {
     </Table>
   </SectionCard>
 
-  <p v-if="loading && !overview" class="text-muted-foreground">불러오는 중…</p>
+  <LoadingRegion v-if="loading && !overview" label="규칙 묶음을 불러오는 중">
+    <SkeletonCard :lines="4" />
+    <SkeletonCard :lines="5" />
+  </LoadingRegion>
 
   <RuleEditorDialog
     v-model:open="editorOpen"

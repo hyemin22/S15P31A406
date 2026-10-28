@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import SkeletonNavRows from '@/components/common/skeleton/SkeletonNavRows.vue'
 import FavoriteAppsDialog from './FavoriteAppsDialog.vue'
 
 // 사이드바 맨 끝의 「즐겨찾기」(서버, 조회수 순 5개 + 전체 보기 창)와 「최근 방문」(이 브라우저, 최근 5개).
@@ -100,9 +101,7 @@ const menuTriggerClass =
         >전체 보기<span class="sr-only"> 즐겨찾기 {{ totalCount }}개</span></Button
       >
     </div>
-    <p v-if="loading && !favorites.length" class="px-3 py-2 text-caption text-muted-foreground">
-      불러오는 중…
-    </p>
+    <SkeletonNavRows v-if="loading && !favorites.length" label="즐겨찾기를 불러오는 중" />
     <div class="flex flex-col gap-0.5">
       <RouterLink
         v-for="app in favorites"

@@ -69,6 +69,10 @@ import { Textarea } from '@/components/ui/textarea'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
+import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
+import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
+import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
+import { Skeleton } from '@/components/ui/skeleton'
 import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
 
 const props = defineProps<{
@@ -1195,6 +1199,14 @@ watch(
               </figure>
             </div>
           </template>
+          <LoadingRegion
+            v-else-if="selectedEnv !== null"
+            label="리소스를 불러오는 중"
+            class="gap-4"
+          >
+            <Skeleton class="h-40 w-full" />
+            <Skeleton class="h-40 w-full" />
+          </LoadingRegion>
         </TabsContent>
 
         <TabsContent value="errors" class="flex flex-col gap-4 pt-2 text-body">
@@ -1270,6 +1282,10 @@ watch(
               </ol>
             </section>
           </template>
+          <LoadingRegion v-else-if="selectedEnv !== null" label="오류를 불러오는 중" class="gap-4">
+            <Skeleton class="h-32 w-full" />
+            <Skeleton class="h-24 w-full" />
+          </LoadingRegion>
         </TabsContent>
         <TabsContent value="usage" class="flex flex-col gap-4 pt-2 text-body">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1453,6 +1469,12 @@ watch(
               </div>
             </figure>
           </template>
+          <LoadingRegion v-else label="활용도를 불러오는 중" class="gap-4">
+            <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <Skeleton v-for="item in 4" :key="item" class="h-20" />
+            </div>
+            <Skeleton class="h-40 w-full" />
+          </LoadingRegion>
         </TabsContent>
       </Tabs>
     </SectionCard>
@@ -1470,4 +1492,24 @@ watch(
   </template>
 
   <p v-else-if="loadError" class="text-danger" role="alert">{{ loadError }}</p>
+
+  <LoadingRegion v-else label="서비스를 불러오는 중">
+    <SkeletonPageHeader action />
+    <SkeletonCard :header="false" :lines="0">
+      <div class="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+        <div v-for="item in 4" :key="item" class="flex flex-col gap-1.5">
+          <Skeleton class="h-4 w-14" />
+          <Skeleton class="h-5 w-28" />
+        </div>
+      </div>
+    </SkeletonCard>
+    <div class="grid gap-4 md:grid-cols-2">
+      <SkeletonCard :lines="4" />
+      <SkeletonCard :lines="4" />
+    </div>
+    <SkeletonCard :header="false" :lines="0">
+      <Skeleton class="h-9 w-64" />
+      <Skeleton class="h-48 w-full" />
+    </SkeletonCard>
+  </LoadingRegion>
 </template>

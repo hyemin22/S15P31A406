@@ -6,7 +6,7 @@
 
 | 접두사 | 읽는 곳 | 브라우저 번들에 포함 | 용도 |
 | --- | --- | --- | --- |
-| `OPS_` | `vite.config.ts`만 (`loadEnv`) | 아니요 | 개발 서버 설정(예: `OPS_API_TARGET` 프록시 대상) |
+| `OPS_` | `vite.config.ts`만 (`loadEnv`) | 아니요 | 개발 서버 설정(예: `OPS_API_TARGET` 운영 관리 백엔드, `OPS_DEPLOYMENT_API_TARGET` 배포 플랫폼 API 프록시 대상) |
 | `VITE_` | 앱 코드 (`import.meta.env`) | **예** | 브라우저에서 꼭 알아야 하는 공개 값 |
 
 - **`VITE_` 값은 빌드 결과물에 그대로 들어가서 누구나 볼 수 있습니다.** 비밀값(토큰, 키, 비밀번호)과 사내 시스템 주소를 넣지 않습니다.

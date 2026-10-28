@@ -1,14 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AuthView from '@/views/AuthView.vue'
-import AdminAppsView from '@/views/AdminAppsView.vue'
 import ApprovalListView from '@/views/ApprovalListView.vue'
 import ApprovalReviewView from '@/views/ApprovalReviewView.vue'
 import AppDetailView from '@/views/AppDetailView.vue'
 import AppViewerView from '@/views/AppViewerView.vue'
 import AppStoreView from '@/views/AppStoreView.vue'
 import DashboardView from '@/views/DashboardView.vue'
-import DataSourceAdminView from '@/views/DataSourceAdminView.vue'
 import DevDeployView from '@/views/DevDeployView.vue'
 import ProjectRepositoryView from '@/views/ProjectRepositoryView.vue'
 import ProjectTransferView from '@/views/ProjectTransferView.vue'
@@ -54,16 +52,22 @@ const router = createRouter({
       component: OAuthConsentView,
       meta: { requiresAuth: true, title: 'AI 도구 연결 동의' },
     },
-    // 사용자 · 역할은 운영 관리로 옮겼습니다(S15P31A406-267). 예전 주소는 운영 관리의 같은 화면으로 보내고,
-    // 운영 관리 주소(VITE_OPS_URL)가 없으면 없는 화면(404)을 보여 줍니다.
-    {
-      path: '/admin/users',
-      name: 'user-management-moved',
+    // 사용자 · 역할(S15P31A406-267), 앱 관리 · 데이터 소스(S15P31A406-306)는 운영 관리로 옮겼습니다. 예전 주소는 운영 관리의
+    // 같은 화면으로 보내고, 운영 관리 주소(VITE_OPS_URL)가 없으면 없는 화면(404)을 보여 줍니다.
+    ...(
+      [
+        ['/admin/users', 'user-management-moved', '/users'],
+        ['/admin/apps', 'admin-apps-moved', '/apps'],
+        ['/admin/data-sources', 'data-source-admin-moved', '/data-sources'],
+      ] as const
+    ).map(([path, name, opsPath]) => ({
+      path,
+      name,
       component: ErrorView,
       props: { status: 404 },
       meta: { requiresAuth: true, errorPage: true },
-      beforeEnter: () => moveToOps('/users'),
-    },
+      beforeEnter: () => moveToOps(opsPath),
+    })),
     {
       path: '/forbidden',
       name: 'forbidden',
@@ -108,13 +112,6 @@ const router = createRouter({
           component: ProjectRepositoryView,
           meta: { title: '저장소와 개발 시작' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
-        },
-        // ADM-05 앱 관리(관리자). 모든 앱을 찾고 앱 상세로 보냅니다. 관리자가 아니면 목록 API가 403을 돌려줍니다.
-        {
-          path: 'admin/apps',
-          name: 'admin-apps',
-          component: AdminAppsView,
-          meta: { adminOnly: true, title: '앱 관리' },
         },
         // APV-01 배포 승인
         {
@@ -169,13 +166,6 @@ const router = createRouter({
           name: 'ai-connections',
           component: AiConnectionsView,
           meta: { title: 'AI 도구 연결' },
-        },
-        // ADM-04 데이터 소스(관리자). 관리자가 아니면 등록·수정·삭제 API가 403을 돌려줍니다.
-        {
-          path: 'admin/data-sources',
-          name: 'data-source-admin',
-          component: DataSourceAdminView,
-          meta: { adminOnly: true, title: '데이터 소스' },
         },
         // 내 알림(NOTI-01~03). 헤더의 알림 버튼으로 들어옵니다. 알림은 운영 관리 백엔드가 가집니다.
         {
