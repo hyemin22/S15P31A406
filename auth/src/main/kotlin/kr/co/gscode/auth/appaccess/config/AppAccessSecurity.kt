@@ -74,5 +74,6 @@ private class PortalFrameRedirects(
         super.sendRedirect(location, sc, clearBuffer)
     }
 
-    private fun allowPortalFrame() = setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors $portalOrigin; base-uri 'none'")
+    private fun allowPortalFrame() =
+        setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors $portalOrigin; base-uri 'none'")
 }

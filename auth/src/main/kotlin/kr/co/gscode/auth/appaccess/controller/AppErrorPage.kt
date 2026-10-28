@@ -93,6 +93,7 @@ class AppErrorPage(
             supported.associateWith { resource("$it.html").replace("__GSCODE_ERROR_CSS__", css) }
         }
 
-        private fun resource(name: String) = ClassPathResource("app-errors/$name").inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        private fun resource(name: String) =
+            ClassPathResource("app-errors/$name").inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 }

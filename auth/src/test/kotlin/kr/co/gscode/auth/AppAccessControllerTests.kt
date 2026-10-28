@@ -251,7 +251,10 @@ class AppAccessControllerTests {
                 header { doesNotExist("Location") }
                 content { string(org.hamcrest.Matchers.containsString("status:401,reason:'login-required'}")) }
                 header {
-                    string("Content-Security-Policy", org.hamcrest.Matchers.endsWith("frame-ancestors 'self' https://platform.example.invalid"))
+                    string(
+                        "Content-Security-Policy",
+                        org.hamcrest.Matchers.endsWith("frame-ancestors 'self' https://platform.example.invalid"),
+                    )
                 }
             }
         for (other in listOf("localhost", "localhost:8083", "auth.gscode.localhost")) {
