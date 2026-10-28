@@ -237,6 +237,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - `points`는 점 간격마다의 5xx 건수(오래된 순)이고 `total5xx`는 그 합입니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 Prometheus의 요청 지표에서 세고(`/actuator` 요청 제외, 질의는 기능 명세 9.1.7), 5xx가 없던 구간은 0입니다. 그 외 타입은 `total5xx: null`, `points: []`.
 - `recentErrors`는 Loki의 FE·BE 오류 로그 최신 50건(최신순), `source`는 `FE`·`BE`. 로그 수집기 라벨 `app_id`·`level`·`source`로 고르고, 환경은 그 환경에 배포된 이미지의 digest(`image_digest`)로 거릅니다. 새로 배포하면 이전 이미지의 로그는 빠집니다. 정적 앱은 오류 로그가 없습니다(기능 명세 9.1.7).
+- `message`는 앱이 logstash 형식 JSON 한 줄(가드레일 G-11)로 남긴 로그면 그 `message` 값이고, 예외가 있으면 `stack_trace` 첫 줄을 ` — `로 이어 붙입니다(예: `주문 조회 실패 — java.lang.IllegalStateException: 재고 서비스 응답 없음`). JSON이 아니거나 `message`가 없는 줄은 원문 그대로입니다(S15P31A406-300).
 - 건수(Prometheus)와 로그(Loki) 중 한쪽만 실패하면 200에 `warnings: [{ "source": "COUNTS" | "LOGS", "message" }]`, 실패한 쪽은 빈 값(건수는 `total5xx: null`·`points: []`, 로그는 `[]`). 조회한 쪽이 모두 실패하면 502 `ERR-COMMON-07`이고, 정적 앱은 로그만 조회하므로 로그가 실패하면 502입니다.
 - Prometheus·Loki 주소를 설정하지 않으면(로컬) 부르지 않고 빈 값(5xx 0건, 로그 없음)으로 답합니다.
 - 오류: 배포가 없는 환경·허용값 밖 400 `ERR-COMMON-01`, 관리자·승인자·그 앱의 담당자가 아니거나 퇴사자면 403 `ERR-COMMON-03`, 앱이 없으면 404 `ERR-PROJ-01`.
