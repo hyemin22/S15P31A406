@@ -162,6 +162,17 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     expect(recent.get('a[aria-current="page"]').attributes('href')).toBe(
       '/apps/3/view?environment=preview',
     )
+    // 앱 항목은 주 메뉴 항목과 같은 높이 · 글자 · 아이콘 크기와 현재 위치 강조를 씁니다.
+    const [other, currentLink] = recent.findAll('a')
+    expect(other!.classes()).toEqual(expect.arrayContaining(['h-11', 'px-3', 'font-medium']))
+    expect(other!.classes()).not.toContain('text-caption')
+    expect(other!.get('svg').classes()).toEqual(
+      expect.arrayContaining(['size-5', 'text-muted-foreground']),
+    )
+    expect(currentLink!.classes()).toEqual(
+      expect.arrayContaining(['bg-sidebar-accent', 'font-bold', 'before:bg-sidebar-primary']),
+    )
+    expect(currentLink!.get('svg').classes()).toContain('text-sidebar-accent-foreground')
   })
 
   it('좁은 화면에서는 즐겨찾기 · 최근 방문을 아이콘 메뉴 항목 두 개로 두고 서브 메뉴로 연다', async () => {

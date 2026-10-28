@@ -153,23 +153,25 @@ Docker 소켓과 호스트 네트워크를 쓰는 job은 사실상 서버의 roo
 
 ## Prometheus·Loki
 
-운영 EKS 앱의 지표(Prometheus)와 로그(Loki)를 받는 서버입니다. 운영 관리 백엔드가 이 두 곳을 조회해 성능 지표(OPS-03)와 오류(OPS-04)를 보여 줍니다. Jenkins와 같은 서버를 씁니다.
+운영 EKS 앱의 지표(Prometheus)와 로그(Loki)를 받는 서버입니다. 운영 관리 백엔드가 이 두 곳을 조회해 성능 지표(OPS-03)와 오류(OPS-04)를 보여 줍니다. 플랫폼 개발자는 같은 서버의 Grafana로 둘을 직접 봅니다(S15P31A406-308). Jenkins와 같은 서버를 씁니다.
 
 ```text
 운영 관리 백엔드(EKS) ──조회 계정──▶ :9090 ┐
 EKS 로그 수집기 ─────────전송 계정──▶ :3100 ┤ proxy(Nginx, HTTPS·기본 인증) ──▶ prometheus / loki (Compose 네트워크 안)
                                             ┘
+플랫폼 개발자(팀원 IP) ──Grafana 로그인──▶ :3000 ─ proxy(HTTPS) ──▶ grafana ──▶ prometheus / loki (Compose 네트워크 안)
 Prometheus ──수집 JWT──▶ 앱 주소 /actuator/prometheus (대상은 운영 관리 목록 API, 목록 JWT)
 ```
 
 - **인증**: Loki에는 자체 인증이 없어서 앞에 Nginx를 두고 두 포트 모두 HTTPS와 기본 인증을 받습니다. 계정은 둘입니다. 조회 계정(`gscode-ops`)은 GET만, 전송 계정(`gscode-log-collector`)은 Loki 전송(`POST /loki/api/v1/push`)만 됩니다. Prometheus 관리 API처럼 GET이 아닌 요청은 403입니다.
 - **접근 제한**: Jenkins와 같은 방식(DOCKER-USER)으로 `GSCODE-MONITORING` 체인을 만들어 `monitoring_allowed_cidrs`만 받습니다. systemd 서비스 `gscode-monitoring-firewall`이 재부팅 때 다시 넣습니다.
 - **보관**: Prometheus는 15일 또는 10GB, Loki는 14일(336h)입니다. 데이터는 Docker 볼륨 `monitoring_prometheus-data`·`monitoring_loki-data`에 있어 컨테이너를 다시 만들어도 남습니다.
+- **Grafana(플랫폼 개발자 전용)**: `https://<tls_domain>:3000`. Grafana 자체 로그인으로 관리자 계정 `gscode-admin` 하나만 두고(비밀번호는 vault의 `vault_monitoring_grafana_admin_password`), 가입·익명 접근은 끕니다. 팀원 계정이 필요하면 관리자가 Grafana 화면에서 만듭니다. 데이터 소스 Prometheus·Loki는 Compose 네트워크 안 주소로 미리 연결되고 화면에서 바꿀 수 없습니다(`templates/grafana-datasources.yaml.j2`). 포트는 `GSCODE-GRAFANA` 체인으로 `monitoring_grafana_allowed_cidrs`(팀원 IP만, EKS NAT IP 제외)에서만 받습니다. 대시보드·사용자는 Docker 볼륨 `monitoring_grafana-data`에 남습니다. vault 비밀번호를 바꾸면 플레이북이 `grafana cli admin reset-admin-password`로 맞춥니다.
 
 ### 처음 설치
 
-1. 비밀번호 두 개를 만들어(각각 `openssl rand -hex 24`) `inventory/group_vars/monitoring/vault.yml`에 넣고 `ansible-vault encrypt`합니다(키는 `vault.example.yml`의 모니터링 부분).
-2. `hosts.yml`에 `tls_domain`(서버 공인 IP를 가리키는 도메인)을 넣고, `monitoring` 그룹을 더하고 `monitoring_allowed_cidrs`에 EKS NAT 공인 IP와 팀원 IP를 넣습니다(`hosts.example.yml` 참고). `monitoring_metrics_targets_url`은 비워 둡니다.
+1. 비밀번호 세 개(조회·전송·Grafana 관리자)를 만들어(각각 `openssl rand -hex 24`, 서로 다른 값) `inventory/group_vars/monitoring/vault.yml`에 넣고 `ansible-vault encrypt`합니다(키는 `vault.example.yml`의 모니터링 부분).
+2. `hosts.yml`에 `tls_domain`(서버 공인 IP를 가리키는 도메인)을 넣고, `monitoring` 그룹을 더하고 `monitoring_allowed_cidrs`에 EKS NAT 공인 IP와 팀원 IP를, `monitoring_grafana_allowed_cidrs`에 팀원 IP만 넣습니다(`hosts.example.yml` 참고). `monitoring_metrics_targets_url`은 비워 둡니다.
 3. `ansible-playbook monitoring.yml --check --diff --ask-vault-pass` → `ansible-playbook monitoring.yml --ask-vault-pass`
 4. 운영 관리 백엔드에 넘길 값입니다. Parameter Store `/gscode/prod/ops/...`에 넣고 플랫폼 차트에서 켭니다([운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
 

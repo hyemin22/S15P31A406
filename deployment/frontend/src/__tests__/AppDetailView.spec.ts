@@ -9,7 +9,7 @@ vi.mock('@/auth/runtime', () => ({
   }),
 }))
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
@@ -666,31 +666,40 @@ describe('AppDetailView', () => {
     })
   })
 
-  describe('앱 관리 목록에서 들어오면', () => {
-    beforeEach(() => window.history.replaceState({ from: 'admin-apps' }, ''))
-    afterEach(() => window.history.replaceState(null, ''))
+  // 앱 관리는 운영 관리로 옮겼습니다(S15P31A406-306). 관리자도 남의 앱은 앱 스토어 기준으로 보여 줍니다.
+  describe('관리자가 남의 앱을 보면', () => {
+    afterEach(() => vi.unstubAllEnvs())
 
-    it('관리자에게 위치 표시 첫 항목을 앱 관리로 두고, 지우면 앱 관리로 돌아간다', async () => {
+    it('위치 표시 첫 항목을 앱 스토어로 두고, 지우면 운영 관리의 앱 관리로 돌아간다', async () => {
+      vi.stubEnv('VITE_OPS_URL', 'https://admin.example.invalid')
       sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
       const replace = vi.spyOn(router, 'replace')
       const wrapper = await mountView(fetchFor(undefined, new Response(null, { status: 204 })))
       const crumb = wrapper.find('nav[aria-label="위치"] a')
-      expect(crumb.text()).toBe('앱 관리')
-      expect(crumb.attributes('href')).toBe('/admin/apps')
+      expect(crumb.text()).toBe('앱 스토어')
       expect(editButton(wrapper)).toBeDefined()
 
       await openDeleteDialog(wrapper)
       await setDialogValue('#delete-confirmation', 'sales-dashboard')
       dialogInput<HTMLFormElement>('#project-delete-form').dispatchEvent(new Event('submit'))
       await flushPromises()
-      expect(replace).toHaveBeenCalledWith({ name: 'admin-apps' })
+      // jsdom은 주소 이동을 하지 않으므로 포털 안 이동을 하지 않았는지로 확인합니다.
+      expect(replace).not.toHaveBeenCalled()
       replace.mockRestore()
     })
 
-    it('관리자가 아니면 앱 관리로 두지 않는다', async () => {
-      sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
-      const wrapper = await mountView(fetchFor())
-      expect(wrapper.find('nav[aria-label="위치"] a').text()).toBe('앱 스토어')
+    it('운영 관리 주소가 없으면 지운 뒤 대시보드로 돌아간다', async () => {
+      vi.stubEnv('VITE_OPS_URL', '')
+      sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
+      const replace = vi.spyOn(router, 'replace')
+      const wrapper = await mountView(fetchFor(undefined, new Response(null, { status: 204 })))
+
+      await openDeleteDialog(wrapper)
+      await setDialogValue('#delete-confirmation', 'sales-dashboard')
+      dialogInput<HTMLFormElement>('#project-delete-form').dispatchEvent(new Event('submit'))
+      await flushPromises()
+      expect(replace).toHaveBeenCalledWith({ name: 'dashboard' })
+      replace.mockRestore()
     })
   })
 
