@@ -32,7 +32,7 @@
 | EKS 제어 평면 로그 | 0 | 끔(2026-10-23). 조사할 때만 잠시 켬 | 0 | 0 | 0 |
 | 인증 서버 Redis, 플랫폼 CI Runner | 0 | 클러스터 안 Redis pod, SSAFY EC2(기본 지급 서버)의 GitLab Runner | 0 | 0 | 0 |
 | 로그 전송(EKS → SSAFY EC2 Loki) | 0 | Fluent Bit DaemonSet([ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). NAT 처리 GB당 0.045 + 인터넷 전송 GB당 0.09(계정 전체 월 100GB까지 무료). 하루 0.1~0.3GB로 보면 월 3~9GB. **운영 적용 뒤 측정해 고침** | 0.14~0.41 | +0.14~0.41 | +196~574 |
-| 지표 전송(EKS → SSAFY EC2 Prometheus) | 0 | Prometheus Agent remote_write([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 같은 NAT 단가. 시계열 1,500개 안팎을 30초마다(초당 50샘플, 샘플당 20~40바이트) 보내 하루 0.1~0.2GB, 월 3~6GB. CloudWatch Container Insights는 쓰지 않음. **운영 적용 뒤 측정해 고침** | 0.14~0.27 | +0.14~0.27 | +196~378 |
+| 지표 전송(EKS → SSAFY EC2 Prometheus) | 0 | Prometheus Agent remote_write([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 같은 NAT 단가. 시계열 1,600개 안팎(노드 그룹별 pod 수 포함)을 30초마다(초당 53샘플, 샘플당 20~40바이트) 보내 하루 0.1~0.2GB, 월 3~6GB. CloudWatch Container Insights는 쓰지 않음. **운영 적용 뒤 측정해 고침** | 0.14~0.27 | +0.14~0.27 | +196~378 |
 
 | 합계 | 신청(USD) | 추정(USD) | 차이(USD) | 차이(원) |
 | --- | ---: | ---: | ---: | ---: |

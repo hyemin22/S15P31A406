@@ -214,7 +214,7 @@ flowchart LR
 | --- | --- | --- |
 | 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
-| EKS 노드·pod 상태(CPU·메모리, 재시작, replica) | Prometheus(`cluster="gscode-eks"`) | 플랫폼 개발자의 Grafana 「EKS 인프라」 |
+| EKS 노드·pod 상태(CPU·메모리, 노드 그룹별 pod 수, 재시작, replica) | Prometheus(`cluster="gscode-eks"`) | 플랫폼 개발자의 Grafana 「EKS 인프라」 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
 
 - **로그 수집**([ADR 0030](adr/0030-fluent-bit-log-collector.md)): 앱은 표준 출력에만 로그를 쓰고 Loki를 직접 부르지 않습니다. EKS 노드마다 도는 Fluent Bit(DaemonSet, `logging` 네임스페이스)가 노드의 컨테이너 로그를 읽어 라벨을 붙이고, NAT를 거쳐 SSAFY EC2의 Loki(`:3100`, HTTPS·전송 계정)로 보냅니다. 플랫폼 앱(`gscode`)과 사용자 앱(`app-*`)은 모두, 시스템 네임스페이스는 오류·경고만 보냅니다. Loki는 14일 보관하고 7일 넘은 로그는 거절합니다.
