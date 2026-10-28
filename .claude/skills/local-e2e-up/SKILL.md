@@ -60,8 +60,8 @@ test -e .env || sed -e "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand
 ```
 
 - `.env`가 이미 있는데 `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD` 줄이 없으면(이 키들이 생기기 전에 만든 `.env`) 무작위 값으로 줄을 덧붙인다. 이미 있는 줄은 바꾸지 않는다.
-- `AUTH_SUCCESS_URL`은 배포 프론트의 콜백 `https://localhost:5173/auth/callback`이다. 사용자가 임시 로그인 페이지로 테스트하겠다고 하면 `https://localhost:5175/callback`으로 바꾼다.
-- 프론트 설정 파일이 없으면 만든다. `deployment/frontend/.env.https.local`에는 `VITE_AUTH_BASE_URL=https://localhost:8082`, `VITE_OPS_URL=https://localhost:5174`, `ops/frontend/.env.https.local`에는 `OPS_API_TARGET=http://localhost:8081`, `OPS_DEPLOYMENT_API_TARGET=http://localhost:8080`, `VITE_AUTH_BASE_URL=https://localhost:8082`, `VITE_PORTAL_URL=https://localhost:5173`을 넣는다. 운영 프론트 파일이 이미 있는데 `VITE_AUTH_BASE_URL`·`VITE_PORTAL_URL` 줄이 없으면 덧붙인다(운영 관리 로그인 확인, S15P31A406-253). 배포 프론트 파일에 `VITE_OPS_URL` 줄이 없어도 덧붙인다(내 정보의 운영 관리 버튼, S15P31A406-264). 운영 프론트 파일에 `OPS_DEPLOYMENT_API_TARGET` 줄이 없으면 덧붙인다(운영 관리 앱 관리·데이터 소스가 부르는 배포 플랫폼 API, S15P31A406-306. 비워도 기본값 8080이지만 명시한다).
+- `AUTH_SUCCESS_URL`은 배포 프론트의 콜백 `https://gscode.localhost:5173/auth/callback`이다. 사용자가 임시 로그인 페이지로 테스트하겠다고 하면 `https://localhost:5175/callback`으로 바꾼다.
+- 프론트 설정 파일이 없으면 만든다. `deployment/frontend/.env.https.local`에는 `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`, `VITE_OPS_URL=https://admin.gscode.localhost:5174`, `ops/frontend/.env.https.local`에는 `OPS_API_TARGET=http://localhost:18081`, `OPS_DEPLOYMENT_API_TARGET=http://localhost:8080`, `VITE_AUTH_BASE_URL=https://auth.gscode.localhost`, `VITE_PORTAL_URL=https://gscode.localhost:5173`을 넣는다. 운영 프론트 파일이 이미 있는데 `VITE_AUTH_BASE_URL`·`VITE_PORTAL_URL` 줄이 없으면 덧붙인다(운영 관리 로그인 확인, S15P31A406-253). 배포 프론트 파일에 `VITE_OPS_URL` 줄이 없어도 덧붙인다(내 정보의 운영 관리 버튼, S15P31A406-264). 운영 프론트 파일에 `OPS_DEPLOYMENT_API_TARGET` 줄이 없으면 덧붙인다(운영 관리 앱 관리·데이터 소스가 부르는 배포 플랫폼 API, S15P31A406-306. 비워도 기본값 8080이지만 명시한다).
 - 로컬 Kubernetes에서 앱 접근 인증을 켤 때(문서 3-1절)는 `.local-certs/gscode-localhost.pem`·`gscode-localhost-key.pem`이 없으면 사용자에게 3-1절의 mkcert 명령을 안내한다. 인증서·키 파일 내용은 읽지 않는다.
 
 ### 3. 인프라
@@ -110,7 +110,7 @@ bash infra/k8s/local/bootstrap.sh
 R=$(pwd -W); L=/tmp/gscode-e2e; mkdir -p $L; C="--spring.config.additional-location=file:$R/.env[.properties]"
 nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local $C" > $L/auth.log 2>&1 &
 nohup ./gradlew :deployment:bootRun "--args=--spring.profiles.active=e2e --spring.docker.compose.enabled=false $C" > $L/deployment.log 2>&1 &
-nohup ./gradlew :ops:bootRun "--args=--server.port=8081 --spring.docker.compose.enabled=false $C" > $L/ops.log 2>&1 &
+nohup ./gradlew :ops:bootRun "--args=--server.port=18081 --spring.docker.compose.enabled=false $C" > $L/ops.log 2>&1 &
 (cd deployment/frontend && { test -d node_modules || npm ci; } && nohup npm run dev:https > $L/deployment-frontend.log 2>&1 &)
 (cd ops/frontend && { test -d node_modules || npm ci; } && nohup npm run dev:https > $L/ops-frontend.log 2>&1 &)
 # 임시 로그인 페이지는 사용자가 원할 때만: (cd tools/local-login && nohup npx vite > $L/local-login.log 2>&1 &)
@@ -125,9 +125,9 @@ nohup ./gradlew :ops:bootRun "--args=--server.port=8081 --spring.docker.compose.
 ```sh
 curl -s -o /dev/null -w "auth=%{http_code}\n" https://localhost:8082/actuator/health --ssl-no-revoke
 curl -s -o /dev/null -w "deployment=%{http_code}\n" http://localhost:8080/actuator/health
-curl -s -o /dev/null -w "ops=%{http_code}\n" http://localhost:8081/actuator/health
-curl -s -o /dev/null -w "deployment-frontend=%{http_code}\n" https://localhost:5173/ --ssl-no-revoke
-curl -s -o /dev/null -w "ops-frontend=%{http_code}\n" https://localhost:5174/ --ssl-no-revoke
+curl -s -o /dev/null -w "ops=%{http_code}\n" http://localhost:18081/actuator/health
+curl -s -o /dev/null -w "deployment-frontend=%{http_code}\n" https://gscode.localhost:5173/ --ssl-no-revoke
+curl -s -o /dev/null -w "ops-frontend=%{http_code}\n" https://admin.gscode.localhost:5174/ --ssl-no-revoke
 curl -s -o /dev/null -w "sso/login=%{http_code}\n" https://localhost:8082/api/v1/auth/sso/login --ssl-no-revoke
 ```
 
@@ -135,4 +135,4 @@ curl -s -o /dev/null -w "sso/login=%{http_code}\n" https://localhost:8082/api/v1
 - 3-1을 했다면 `http://localhost:18084/api/v2.0/ping`(Harbor), `http://localhost:18085/healthz`(Argo CD)가 200이고, `http://nothing.gscode.localhost/`가 404(Envoy Gateway가 응답)인지 확인한다.
 - GitLab 값이 있으면 토큰을 출력하지 않고 `https://lab.ssafy.com/api/v4/user`가 200인지 확인한다.
 
-사용자에게는 서버별 주소와 상태를 표로 알리고, 아직 채워야 할 값(Azure, GitLab)이 있으면 `.env`의 키 이름을 알린다. 로그인은 배포 프론트(https://localhost:5173)에서 시작한다는 점과, 가이드 6절 체크리스트를 안내한다.
+사용자에게는 서버별 주소와 상태를 표로 알리고, 아직 채워야 할 값(Azure, GitLab)이 있으면 `.env`의 키 이름을 알린다. 로그인은 배포 프론트(https://gscode.localhost:5173)에서 시작한다는 점과, 가이드 6절 체크리스트를 안내한다.

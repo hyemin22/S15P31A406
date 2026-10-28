@@ -41,7 +41,7 @@ function errorPagePreview(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
-  const env = loadEnv(mode, process.cwd(), ['LOCAL_TLS_', 'OPS_'])
+  const env = loadEnv(mode, process.cwd(), ['LOCAL_TLS_', 'OPS_', 'VITE_'])
   const authHttps = command === 'serve' && mode === 'https'
   return {
     // 실행 중인 개발 서버의 의존성 캐시를 빌드·테스트 작업이 덮어쓰지 않게 분리합니다.
@@ -61,25 +61,38 @@ export default defineConfig(({ mode, command }) => {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
+    // HTTPS 통합 개발의 공개 주소는 운영과 같은 도메인 구조를 사용합니다.
+    define: authHttps
+      ? {
+          'import.meta.env.VITE_AUTH_BASE_URL': JSON.stringify(
+            env.VITE_AUTH_BASE_URL || 'https://auth.gscode.localhost',
+          ),
+          'import.meta.env.VITE_OPS_URL': JSON.stringify(
+            env.VITE_OPS_URL || 'https://admin.gscode.localhost:5174',
+          ),
+        }
+      : {},
     server: {
       // SSO 개발: npm run dev:https. 인증서가 없으면 HTTP로 대체하지 않고 실패합니다.
-      host: 'localhost',
+      host: '127.0.0.1',
       port: 5173,
       strictPort: authHttps,
       https: authHttps
         ? {
             cert: readFileSync(
-              env.LOCAL_TLS_CERT || new URL('../../.local-certs/localhost.pem', import.meta.url),
+              env.LOCAL_TLS_CERT ||
+                new URL('../../.local-certs/gscode-localhost.pem', import.meta.url),
             ),
             key: readFileSync(
-              env.LOCAL_TLS_KEY || new URL('../../.local-certs/localhost-key.pem', import.meta.url),
+              env.LOCAL_TLS_KEY ||
+                new URL('../../.local-certs/gscode-localhost-key.pem', import.meta.url),
             ),
           }
         : undefined,
       proxy: {
         // 내 알림은 운영 관리 백엔드가 가집니다. 운영은 Gateway가 같은 경로를 ops-backend로 넘깁니다(S15P31A406-266).
         // 더 긴 경로를 먼저 둡니다. OPS_API_TARGET은 .env 또는 OS 환경 변수로 바꿀 수 있습니다.
-        '/api/v1/notifications': env.OPS_API_TARGET || 'http://localhost:8081',
+        '/api/v1/notifications': env.OPS_API_TARGET || 'http://localhost:18081',
         // 개발 서버의 /api 요청은 로컬 백엔드로 넘깁니다.
         '/api': 'http://localhost:8080',
       },

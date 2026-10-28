@@ -51,7 +51,7 @@ class OidcTemporaryEmployeeNumberTests {
 
     @Test
     fun temporaryNumbersAreForbiddenOutsideLocalProfile() {
-        val browser = AuthProperties(listOf("https://localhost:5173"), "https://localhost:5173/auth/callback")
+        val browser = AuthProperties(listOf("https://gscode.localhost:5173"), "https://gscode.localhost:5173/auth/callback")
         val local =
             MockEnvironment()
                 .withProperty("server.servlet.session.cookie.name", "__Host-gscode_oidc")
