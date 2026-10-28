@@ -331,6 +331,23 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 - 샘플이 올린 Harbor 이미지(`apps/<앱>`)와 SeaweedFS 파일(`gscode-static/<앱>/`)은 지우지 않습니다. 운영처럼 산출물 기록으로 남깁니다.
 - 공개 주소가 바뀔 때 Argo CD가 반영을 마칠 때까지는 이전 pod가 응답할 수 있습니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md#로컬-확인-2026-10-20)).
 
+### 앱 환경 변수 (S15P31A406-115)
+
+운영은 값을 Parameter Store에 두고 External Secrets가 Secret으로 만들지만, 로컬에는 둘 다 없습니다([ADR 0034](../02-architecture/adr/0034-app-env-parameter-store-external-secrets.md#로컬-e2e)). 그래서 `.env`의 `APP_ENV_KUBE_CONTEXT=docker-desktop`이면 배포 백엔드가 값을 **앱 Namespace(`app-<프로젝트 ID>`)의 Secret `app-env`**에 kubectl로 바로 쓰고, 앱 차트가 그 Secret을 `envFrom`으로 읽습니다. 따로 설치할 것은 없고, 배포 백엔드를 띄운 PC에서 `kubectl --context docker-desktop`이 동작하면 됩니다.
+
+1. `fullstack`(`FE_BE`) 앱을 확인용 배포까지 한 뒤, 포털 앱 상세의 「환경 변수」에서 일반 값과 비밀정보를 하나씩 등록합니다.
+2. 비밀정보는 목록에서 `••••••••`로만 보이고 다시 볼 수 없습니다. 배포 정의 저장소의 release `values.yaml`에는 `envKeys`·`envVersion`만 커밋되고 값은 없습니다.
+3. 확인용 pod가 다시 뜨고 컨테이너 환경에 값이 들어갑니다.
+
+   ```sh
+   kubectl --context docker-desktop -n app-<프로젝트 ID> get secret app-env -o jsonpath='{.data}'   # 이름만 확인(값은 base64)
+   kubectl --context docker-desktop -n app-<프로젝트 ID> exec deploy/<앱>-r<해시> -- printenv <이름>
+   ```
+
+- 로컬 Argo CD의 루트 Application은 `env.appEnv`를 비워 두므로 ExternalSecret을 만들지 않습니다. 배포 정의 저장소의 차트 변경(gscode-deploy-manifests MR)이 내 `e2e/<사용자>` 브랜치에 병합돼 있어야 `envFrom`이 들어갑니다.
+- 값을 지우거나 앱을 삭제하면 Secret에서도 지웁니다. Namespace는 남습니다(위 「공통」).
+- 정적 앱은 환경 변수를 쓸 수 없어 화면에 안내만 나옵니다(ERR-ENV-01).
+
 ## 3-2. 개발 규칙 저장소 (SeaweedFS, S15P31A406-169)
 
 기존 SeaweedFS를 재사용하고, 규칙은 익명 읽기를 허용한 정적 앱 버킷과 분리합니다. 배포 백엔드(읽기)와 운영 관리 백엔드(발행, S15P31A406-263)가 같은 `.env` 값을 읽습니다. `.env`에 아래 값을 넣습니다. 기존 S3 키를 참조하므로 비밀값을 복사해 문서나 대화에 넣지 않습니다.
@@ -498,6 +515,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |
+| 13-2 | 앱 환경 변수 | `fullstack` 앱 상세의 「환경 변수」에서 일반 값·비밀정보 등록·수정·삭제, MCP `set_env_variable`로 일반 값 등록·`OPENAI_API_KEY` 같은 이름 거절 확인 | 비밀정보는 가려 보이고 다시 볼 수 없음, 확인용 pod가 다시 뜨고 `printenv`로 값 확인([3-1절 「앱 환경 변수」](#앱-환경-변수-s15p31a406-115)), 배포 정의에는 이름·버전만, 정적 앱은 안내만 |
 | 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
 | 15 | 로그아웃 상태의 접근 | 로그아웃한 채 앱 주소, 없는 앱 주소, 포털의 없는 경로, 운영 프론트를 엶 | 모두 로그인 화면(404 안내도 보이지 않음). 앱 접근 인증을 켰을 때([3-1절](#3-1-로컬-kubernetes-배포-실행-환경)) |
 

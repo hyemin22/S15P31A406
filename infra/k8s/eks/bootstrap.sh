@@ -66,6 +66,7 @@ RDS_HOST=$($TF output -raw rds_endpoint)
 STATIC_BUCKET=$($TF output -raw static_bucket)
 GUIDES_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"guides" *: *"([^"]+)".*/\1/p')
 SSM_PREFIX=$($TF output -raw ssm_prefix)
+APP_ENV_READER_ROLE_ARN=$($TF output -raw app_env_reader_role_arn)
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
 cat <<EOF
@@ -130,16 +131,34 @@ $H upgrade --install external-secrets external-secrets/external-secrets --versio
   --set podDisruptionBudget.enabled=true --set webhook.podDisruptionBudget.enabled=true \
   --set certController.podDisruptionBudget.enabled=true --wait --timeout 5m >/dev/null
 # 인증 정보를 적지 않으면 컨트롤러의 AWS 자격 증명(Pod Identity)을 씁니다.
+# - gscode-parameter-store: 플랫폼 비밀값. 플랫폼 Namespace의 ExternalSecret만 씁니다(사용자 앱 Namespace는 못 씀).
+# - gscode-app-parameter-store: 사용자 앱 환경 변수(ADR 0034). 앱 Namespace(app-<프로젝트 ID>)만 쓰고,
+#   컨트롤러가 apps/ 아래만 읽는 역할(Terraform app_env_reader)을 맡아 읽습니다.
 cat <<EOF | $K apply -f - >/dev/null
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
   name: gscode-parameter-store
 spec:
+  conditions:
+    - namespaces: [gscode, argocd, logging, monitoring]
   provider:
     aws:
       service: ParameterStore
       region: $REGION
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: gscode-app-parameter-store
+spec:
+  conditions:
+    - namespaceRegexes: ['^app-[1-9][0-9]*$']
+  provider:
+    aws:
+      service: ParameterStore
+      region: $REGION
+      role: $APP_ENV_READER_ROLE_ARN
 EOF
 
 # --- Envoy Gateway, Argo CD ----------------------------------------------------
@@ -406,6 +425,10 @@ spec:
               name: auth
               namespace: gscode
               port: 8082
+          # 앱 환경 변수(ADR 0034): 앱 차트가 이 저장소와 경로로 ExternalSecret을 만듭니다. 배포 플랫폼의 APP_ENV_SSM_PREFIX와 같습니다.
+          appEnv:
+            secretStore: gscode-app-parameter-store
+            keyPrefix: $SSM_PREFIX/apps
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

@@ -3,12 +3,22 @@ import { getSession } from '@/auth/runtime'
 
 const BASE_URL = '/api/v1'
 
-/** 서버가 돌려준 오류. code는 ERR-APR-01 같은 오류 코드이고, message는 화면에 그대로 보여 줄 수 있습니다. */
+/** 요청 값 검증에 실패한 필드 하나. field는 `name`, `variables[0].key`처럼 요청 본문 안의 위치입니다. */
+export interface ApiFieldError {
+  field: string
+  reason: string
+}
+
+/**
+ * 서버가 돌려준 오류. code는 ERR-APR-01 같은 오류 코드이고, message는 화면에 그대로 보여 줄 수 있습니다.
+ * 요청 값 검증에 실패했으면(ERR-COMMON-01) fields에 필드마다 이유를 담습니다.
+ */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly fields: ApiFieldError[] = [],
   ) {
     super(message)
     this.name = 'ApiError'
@@ -16,7 +26,7 @@ export class ApiError extends Error {
 }
 
 interface ErrorBody {
-  error?: { code?: string; message?: string }
+  error?: { code?: string; message?: string; fields?: ApiFieldError[] }
 }
 
 export function get<T>(path: string): Promise<T> {
@@ -104,5 +114,6 @@ async function toApiError(response: Response): Promise<ApiError> {
     response.status,
     body.error?.code ?? 'ERR-UNKNOWN',
     body.error?.message ?? '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    Array.isArray(body.error?.fields) ? body.error.fields : [],
   )
 }

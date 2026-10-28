@@ -609,6 +609,16 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 - 비밀번호를 바꾸면 SSM 값과 vault를 함께 바꾸고 `monitoring.yml`을 실행한 뒤, ExternalSecret 동기화(1시간마다, 바로 하려면 `kubectl -n monitoring annotate externalsecret metrics-agent-config force-sync=$(date +%s) --overwrite`)를 기다립니다. 설정 Secret이 바뀌면 sidecar가 Prometheus에 다시 읽게 하므로 pod를 다시 띄우지 않아도 됩니다.
 - 끄려면 Argo CD에서 `gscode-metrics-collector` Application을 지웁니다(`bootstrap.sh`를 다시 실행하면 또 만듭니다).
 
+### 10-9. 앱 환경 변수 켜기 (S15P31A406-115)
+
+현업자가 포털에 등록한 앱 환경 변수·비밀정보를 Parameter Store(`/gscode/prod/apps/<프로젝트 ID>/<이름>`)에 두고, 앱 차트의 ExternalSecret이 실행할 때 Secret으로 넣습니다([ADR 0034](../02-architecture/adr/0034-app-env-parameter-store-external-secrets.md)). 값은 배포 플랫폼이 쓰므로 사람이 등록할 값은 없습니다. 아래 **순서를 지킵니다.** 앞 단계 없이 차트가 먼저 반영되면 앱 Namespace의 ExternalSecret이 저장소를 찾지 못해 release가 Degraded가 됩니다.
+
+1. **Terraform**: `infra/terraform/platform`에서 `terraform plan`으로 바뀌는 것을 확인하고 apply합니다. 바뀌는 것은 ① External Secrets 역할에서 `apps/` 아래 거부와 경로 조회(`GetParametersByPath`) 제거, ② 앱 전용 역할 `gscode-app-env-reader`(apps/ 아래 읽기), ③ 배포 플랫폼 역할(가이드 버킷 역할)의 `app-env-write` 정책(apps/ 아래 쓰기·지우기, 복호화 없음), ④ 출력 `app_env_reader_role_arn`입니다.
+2. **bootstrap.sh 다시 실행**: `bash infra/k8s/eks/bootstrap.sh --context <운영 컨텍스트>`로 바꿀 내용을 본 뒤 `--yes`로 실행합니다. ClusterSecretStore `gscode-parameter-store`에 플랫폼 Namespace 조건(`gscode`, `argocd`, `logging`, `monitoring`)이 붙고, 앱용 `gscode-app-parameter-store`가 생기며, 루트 Application(`gscode-bootstrap`)에 `env.appEnv`가 들어갑니다. 실행 뒤 플랫폼 ExternalSecret이 그대로 `SecretSynced`인지 확인합니다(`kubectl get externalsecret -A`).
+3. **배포 정의 저장소 차트 병합**: gscode-deploy-manifests의 앱 차트 MR(ExternalSecret·`envFrom`)을 `master`에 병합합니다. 환경 변수가 없는 앱은 바뀌지 않습니다.
+4. **플랫폼 MR 병합**: 배포 백엔드(ENV API)와 platform-apps 차트(`APP_ENV_SSM_PREFIX=/gscode/prod/apps`)가 릴리스됩니다. 이때부터 포털 「환경 변수」를 쓸 수 있습니다.
+5. **확인**: 시험용 `fullstack` 앱에 일반 값 하나를 등록하고 ① `aws ssm get-parameters-by-path --path /gscode/prod/apps/<ID>`에 String으로 있는지, ② 배포 정의의 release `values.yaml`에 `envKeys`·`envVersion`만 있는지, ③ `kubectl -n app-<ID> get externalsecret`이 `SecretSynced`이고 pod가 다시 떴는지, ④ 앱 Namespace에서 플랫폼 경로를 가리키는 ExternalSecret을 시험으로 만들면 거절되는지(저장소 조건) 봅니다. 확인한 뒤 시험 값을 지웁니다.
+
 ## 11. 확인
 
 | 확인 | 기대 |

@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.manifest
 
+import kr.co.gscode.deployment.appenv.AppEnvRelease
+import kr.co.gscode.deployment.appenv.FakeAppEnvStore
 import kr.co.gscode.deployment.argocd.ArgoApplication
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
@@ -143,6 +145,94 @@ class DeployManifestServiceTest {
         service.setRunning(container, RouteEnv.PROD, running = true)
         assertEquals("release: ${id.value}\nnamespace: app-3\nimage: ${image("a")}\n", store.files[path])
         assertEquals("deploy: oil-stock-3 prod 실행 재개 ${id.value}", store.commits.last().message)
+    }
+
+    @Test
+    fun `컨테이너 앱의 새 release에는 지금의 환경 변수 이름과 버전을 적고 값은 적지 않는다`() {
+        val appEnv = FakeAppEnvStore().apply { put(3, "WEATHER_API_KEY", "k-secret-123", secret = true) }
+        val withEnv = DeployManifestService(store, argoCd, clock, appEnv)
+        val id = deploymentId(3, 'a')
+
+        withEnv.deployDev(container, id, image("a"))
+
+        val version = AppEnvRelease.of(appEnv.list(3))!!.version
+        assertEquals(
+            "release: ${id.value}\nnamespace: app-3\nimage: ${image("a")}\nenvKeys: WEATHER_API_KEY\nenvVersion: $version\n",
+            store.files["apps/oil-stock-3/releases/${id.value}/values.yaml"],
+        )
+        assertTrue(store.files.values.none { it.contains("k-secret-123") })
+
+        // 정적 앱은 pod가 없어 적지 않습니다.
+        appEnv.put(4, "API_BASE_URL", "x", secret = false)
+        withEnv.deployDev(static, deploymentId(4, 'a'), image("a", "sales-4"))
+        assertTrue(
+            store.files
+                .filterKeys { it.startsWith("apps/sales-4/releases/") }
+                .values
+                .none { it.contains("env") },
+        )
+    }
+
+    @Test
+    fun `환경 변수를 바꾸면 개발·공개 주소의 release에 새 버전을 커밋 하나로 적고, 모두 지우면 항목을 지운다`() {
+        val dev = deploymentId(3, 'a')
+        val next = deploymentId(3, 'b')
+        service.deployDev(container, dev, image("a"))
+        service.promote(container, image("a"))
+        service.deployDev(container, next, image("b"))
+        val commits = store.commits.size
+
+        val env = AppEnvRelease(listOf("API_BASE_URL", "WEATHER_API_KEY"), "v0123456789ab")
+        assertEquals(setOf(RouteEnv.DEV, RouteEnv.PROD), service.applyEnv(container, env))
+
+        assertEquals(commits + 1, store.commits.size)
+        assertEquals("deploy: oil-stock-3 환경 변수 반영 v0123456789ab", store.commits.last().message)
+        listOf(dev to "a", next to "b").forEach { (id, digest) ->
+            assertEquals(
+                "release: ${id.value}\nnamespace: app-3\nimage: ${image(
+                    digest,
+                )}\nenvKeys: API_BASE_URL,WEATHER_API_KEY\nenvVersion: v0123456789ab\n",
+                store.files["apps/oil-stock-3/releases/${id.value}/values.yaml"],
+            )
+        }
+        assertEquals(setOf(RouteEnv.DEV, RouteEnv.PROD), service.runningEnvs(container))
+
+        // 같은 버전이면 커밋하지 않습니다.
+        service.applyEnv(container, env)
+        assertEquals(commits + 1, store.commits.size)
+
+        service.applyEnv(container, null)
+        assertEquals(
+            "release: ${dev.value}\nnamespace: app-3\nimage: ${image("a")}\n",
+            store.files["apps/oil-stock-3/releases/${dev.value}/values.yaml"],
+        )
+    }
+
+    @Test
+    fun `정적 앱이나 배포한 적 없는 앱은 환경 변수를 적을 release가 없다`() {
+        service.deployDev(static, deploymentId(4, 'a'), image("a", "sales-4"))
+        val commits = store.commits.size
+        val env = AppEnvRelease(listOf("A"), "v0123456789ab")
+
+        assertEquals(emptySet(), service.applyEnv(static, env))
+        assertEquals(emptySet(), service.applyEnv(container, env))
+        assertEquals(emptySet(), service.runningEnvs(container))
+        assertEquals(commits, store.commits.size)
+    }
+
+    @Test
+    fun `release를 멈추거나 승격해도 환경 변수 항목은 그대로다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        service.applyEnv(container, AppEnvRelease(listOf("A"), "v0123456789ab"))
+
+        service.promote(container, image("a"))
+        service.setRunning(container, RouteEnv.PROD, running = false)
+
+        assertEquals(
+            "release: ${id.value}\nnamespace: app-3\nimage: ${image("a")}\nreplicas: 0\nenvKeys: A\nenvVersion: v0123456789ab\n",
+            store.files["apps/oil-stock-3/releases/${id.value}/values.yaml"],
+        )
     }
 
     @Test
