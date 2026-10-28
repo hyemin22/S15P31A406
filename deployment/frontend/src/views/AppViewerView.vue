@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLinkIcon, RefreshCwIcon } from '@lucide/vue'
+import { CheckIcon, ExternalLinkIcon, LinkIcon, RefreshCwIcon } from '@lucide/vue'
 import { getProject, listProjects, type ProjectDetail } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
@@ -10,6 +10,16 @@ import { useRecentApps } from '@/lib/recentApps'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import AppInfoDialog, { type AppInfo } from '@/components/project/AppInfoDialog.vue'
 import { pageTitle } from '@/router/title'
 
@@ -32,6 +42,14 @@ let generation = 0
 /** 마지막 업데이트 일자를 이미 찾은(찾는 중인) 조회 차례 */
 let infoGeneration = 0
 let frameTimer: ReturnType<typeof setTimeout> | undefined
+/** 「공유 링크」를 복사했는지. 잠시 뒤 원래 글자로 돌아갑니다. */
+const shareCopied = ref(false)
+/** 복사 결과 안내. 화면 읽기 프로그램에도 읽힙니다. */
+const shareNotice = ref('')
+/** 클립보드를 못 쓸 때 주소를 직접 골라 복사하는 창 */
+const shareFallbackOpen = ref(false)
+let shareTimer: ReturnType<typeof setTimeout> | undefined
+const PREVIEW_SHARE_NOTE = '확인용 주소는 담당 현업자·승인자·관리자만 열 수 있어요.'
 
 function stopFrameTimer() {
   clearTimeout(frameTimer)
@@ -48,6 +66,8 @@ const appInfo = computed<AppInfo | null>(() =>
     ? { ...project.value, lastPublishedAt: preview.value ? undefined : lastPublishedAt.value }
     : null,
 )
+/** 플랫폼 밖에서 앱만 단독으로 여는 주소. 포털 경로나 복귀 파라미터 없이 검증된 앱 첫 화면 주소만 씁니다. */
+const shareUrl = computed(() => (source.value ? `${source.value.origin}/` : ''))
 const attemptKey = computed(
   () => `gscode:app-login:${props.projectId}:${preview.value ? 'preview' : 'live'}`,
 )
@@ -59,6 +79,8 @@ async function load() {
   project.value = null
   source.value = null
   infoOpen.value = false
+  resetShare()
+  shareFallbackOpen.value = false
   lastPublishedAt.value = undefined
   error.value = ''
   denied.value = false
@@ -147,6 +169,31 @@ async function openInfo() {
   }
 }
 
+function resetShare() {
+  clearTimeout(shareTimer)
+  shareTimer = undefined
+  shareCopied.value = false
+  shareNotice.value = ''
+}
+
+async function copyShareLink() {
+  const url = shareUrl.value
+  if (!url) return
+  resetShare()
+  try {
+    await navigator.clipboard.writeText(url)
+  } catch {
+    // 권한 거절이나 비보안 연결(http)에서는 클립보드를 쓸 수 없어 주소를 직접 고르게 합니다.
+    shareFallbackOpen.value = true
+    return
+  }
+  shareCopied.value = true
+  shareNotice.value = preview.value
+    ? `확인용 앱 주소를 복사했어요. ${PREVIEW_SHARE_NOTE}`
+    : '앱 주소를 복사했어요. 포털 없이 앱만 열려요.'
+  shareTimer = setTimeout(resetShare, 4_000)
+}
+
 function retry() {
   try {
     sessionStorage.removeItem(attemptKey.value)
@@ -197,6 +244,7 @@ onMounted(() => window.addEventListener('message', onMessage))
 onBeforeUnmount(() => {
   generation++
   stopFrameTimer()
+  clearTimeout(shareTimer)
   window.removeEventListener('message', onMessage)
 })
 watch(
@@ -230,6 +278,24 @@ watch(
             ><ExternalLinkIcon aria-hidden="true" />새 탭에서 열기</a
           >
         </Button>
+        <!-- md 미만에서는 머리줄이 넘치지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다. -->
+        <Button
+          v-if="source && !denied"
+          variant="ghost"
+          size="sm"
+          :title="
+            preview
+              ? `포털 없이 앱만 열리는 확인용 주소를 복사합니다. ${PREVIEW_SHARE_NOTE}`
+              : '포털 없이 앱만 열리는 주소를 복사합니다.'
+          "
+          @click="copyShareLink"
+          ><CheckIcon v-if="shareCopied" aria-hidden="true" /><LinkIcon
+            v-else
+            aria-hidden="true"
+          /><span class="sr-only md:not-sr-only">{{
+            shareCopied ? '복사했어요' : '공유 링크'
+          }}</span></Button
+        >
         <Button
           v-if="project"
           variant="ghost"
@@ -240,6 +306,14 @@ watch(
         /></Button>
       </div>
     </header>
+    <p
+      role="status"
+      :class="
+        shareNotice ? 'border-b px-4 py-2 text-caption text-muted-foreground md:px-6' : 'sr-only'
+      "
+    >
+      {{ shareNotice }}
+    </p>
     <p v-if="loading" role="status" class="p-6 text-muted-foreground">앱을 불러오는 중…</p>
     <div v-else-if="error" class="flex flex-col items-start gap-3 p-6">
       <p role="alert" class="text-danger">{{ error }}</p>
@@ -266,5 +340,27 @@ watch(
       />
     </template>
     <AppInfoDialog v-model:open="infoOpen" :app="appInfo" />
+    <Dialog v-model:open="shareFallbackOpen">
+      <DialogContent class="text-body sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle class="text-card-title font-bold">공유 링크</DialogTitle>
+          <DialogDescription class="text-caption">
+            자동으로 복사하지 못했어요. 아래 주소를 선택한 뒤 Ctrl+C로 복사해 주세요.
+          </DialogDescription>
+        </DialogHeader>
+        <Input
+          :model-value="shareUrl"
+          readonly
+          aria-label="공유 링크 주소"
+          @focus="($event.target as HTMLInputElement).select()"
+        />
+        <p v-if="preview" class="text-caption text-muted-foreground">{{ PREVIEW_SHARE_NOTE }}</p>
+        <DialogFooter>
+          <DialogClose as-child>
+            <Button variant="outline">닫기</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </section>
 </template>
