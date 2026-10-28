@@ -8,7 +8,7 @@ import java.time.OffsetDateTime
 
 /**
  * 비동기 작업을 시작한다(기능 명세서 0.7). 시작 기록(`*_STARTED`)만 남기고 바로 돌아오며, 절차는 리더의 [OperationExecutor]가 진행한다.
- * 수동 중지·재시작·수동 보관·보관 복구 API(202)와 00:30 배치가 같이 쓴다.
+ * 수동 중지·재시작 API(202)와 00:30 배치(자동 중지·폐기)가 같이 쓴다.
  */
 @Service
 class OperationStarter(

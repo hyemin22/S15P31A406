@@ -42,7 +42,7 @@ class LifecycleEvent(
     val actor: Member? = null,
     /** 사유·실패 단계·이전/새 담당자 등 사람이 읽는 설명입니다. */
     val detail: String? = null,
-    /** 중지 때 만든 백업의 S3 키입니다. `STOPPED`에만 있습니다. */
+    /** 폐기 직전에 만든 백업의 S3 키입니다. `DISPOSED`와 백업 뒤 실패한 `DISPOSE_FAILED`에 있습니다(지난 기록은 `STOPPED`). */
     @Column(name = "backup_key")
     val backupKey: String? = null,
     /** 응답 기한(KST 날짜)입니다. `OWNER_NOTIFIED`에만 있습니다. */
