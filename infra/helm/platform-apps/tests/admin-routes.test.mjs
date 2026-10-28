@@ -32,6 +32,8 @@ const rules = (yaml, name) => {
 test('운영 관리 주소는 앱 관리·데이터 소스 API만 배포 플랫폼 백엔드로, 나머지 /api는 운영 관리 백엔드로 보낸다', () => {
   assert.deepEqual(rules(render(), 'admin'), [
     ...DEPLOYMENT_PATHS.map((path) => [path, 'deployment-backend']),
+    // Prometheus의 앱 지표 수집 대상 목록(S15P31A406-313). /internal 가운데 이 경로만 엽니다.
+    ['/internal/v1/metrics/targets', 'ops-backend'],
     ['/api', 'ops-backend'],
     ['/', 'ops-frontend'],
   ])
@@ -46,6 +48,13 @@ test('운영 관리 백엔드에는 배포 플랫폼으로 보내는 경로의 A
   for (const path of DEPLOYMENT_PATHS) {
     assert.deepEqual(mappings.filter((mapping) => mapping.startsWith(path)), [], path)
   }
+})
+
+test('운영 관리 백엔드에 밖으로 여는 수집 대상 목록 API가 있다', () => {
+  const controller = readFileSync(join(repo,
+    'ops/backend/src/main/kotlin/kr/co/gscode/management/metrics/controller/MetricsTargetController.kt'), 'utf8')
+  assert.match(controller, /@RequestMapping\("\/internal\/v1\/metrics"\)/)
+  assert.match(controller, /@GetMapping\("\/targets"\)/)
 })
 
 test('운영 관리 개발 서버도 같은 경로를 배포 플랫폼 백엔드로 넘긴다', () => {
