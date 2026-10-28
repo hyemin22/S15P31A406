@@ -316,8 +316,9 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 | 경로 | 값 |
 | --- | --- |
-| `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
-| `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
+| `auth/oidc-issuer-uri` | 회사 Entra 테넌트의 OIDC v2 Issuer. 개발용 테넌트와 분리합니다 |
+| `auth/oidc-client-id` | 회사 연동용 OIDC 앱의 Application (client) ID |
+| `auth/oidc-client-secret` | 같은 회사 연동용 앱의 Client Secret 값. Secret ID가 아닙니다 |
 | `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다. 프로젝트 생성이 중간에 실패하면 만든 저장소를 지우는데, 저장소 삭제는 **Owner**만 할 수 있어 Maintainer 토큰으로는 지우지 못합니다(아래 참고) |
 | `deployment/jenkins-base-url` | `https://<tls_domain>:8090` |
 | `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |

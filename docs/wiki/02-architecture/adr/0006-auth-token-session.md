@@ -1,6 +1,6 @@
 # 0006. SAML 로그인 이후 Bearer JWT와 PostgreSQL 리프레시 세션을 사용한다
 
-- 상태: 저장소·리프레시 형식 결정 대체됨 → [ADR 0007](0007-redis-auth-session.md). 나머지 정책은 유지.
+- 상태: 로그인 프로토콜은 [ADR 0037](0037-entra-oidc-login.md)의 OIDC로 대체됨. 저장소·리프레시 형식 결정 대체됨 → [ADR 0007](0007-redis-auth-session.md). 나머지 정책은 유지.
 - 날짜: 2026-10-19
 - 결정자: 팀 리뷰 예정
 - 관련: S15P31A406-28, 연계 #29·#30

@@ -14,11 +14,11 @@
       "AUTH_PUBLIC_ORIGIN" (printf "https://%s" $g.hosts.auth)
       "AUTH_APP_ACCESS_ENABLED" "true"
       "SERVICE_BASE_DOMAIN" $g.hosts.portal
-      "AUTH_SAML_ACS_URL" (printf "https://%s/api/v1/auth/sso/acs" $g.hosts.auth)
-      "AUTH_SAML_SUBJECT_ATTRIBUTE" $g.saml.subjectAttribute
-      "AUTH_SAML_NAME_ATTRIBUTE" $g.saml.nameAttribute
-      "AUTH_SAML_EMAIL_ATTRIBUTE" $g.saml.emailAttribute
-      "AUTH_SAML_EMPLOYEE_NUMBER_ATTRIBUTE" $g.saml.employeeNumberAttribute
+      "AUTH_OIDC_REDIRECT_URI" (printf "https://%s/api/v1/auth/sso/acs" $g.hosts.auth)
+      "AUTH_OIDC_SUBJECT_CLAIM" $g.oidc.subjectClaim
+      "AUTH_OIDC_NAME_CLAIM" $g.oidc.nameClaim
+      "AUTH_OIDC_EMAIL_CLAIM" $g.oidc.emailClaim
+      "AUTH_OIDC_EMPLOYEE_NUMBER_CLAIM" $g.oidc.employeeNumberClaim
       "AUTH_REDIS_HOST" "redis"
       "AUTH_MCP_ENABLED" "true"
       "MCP_RESOURCE_URL" (printf "%s/mcp" $portal)

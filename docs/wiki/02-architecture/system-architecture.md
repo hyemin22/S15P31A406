@@ -280,11 +280,11 @@ flowchart LR
 
 ## 4. 구성 요소
 
-인증 서버의 SAML·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 SAML 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
+인증 서버의 OIDC·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 OIDC 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
 
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |
-| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / SAML SSO 연계, 플랫폼 JWT 발급. MCP 연결의 OAuth 2.1 인가 서버(브라우저 동의, AI 도구 연결 관리) ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
+| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / OIDC SSO 연계, 플랫폼 JWT 발급. MCP 연결의 OAuth 2.1 인가 서버(브라우저 동의, AI 도구 연결 관리) ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
 | 배포 플랫폼 Web | EKS 플랫폼 운영 영역 | Vue 3 포털(`gscode.co.kr`): 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
 | 배포 플랫폼 API | EKS 플랫폼 운영 영역 | Spring Boot(Kotlin): 권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
@@ -344,7 +344,7 @@ flowchart LR
 - [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
 - [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus 전송 경로와 보안 그룹. ~~앱 → Loki~~ → EKS 로그 수집기(Fluent Bit)가 NAT 공인 IP로 보냄, Loki 방화벽은 NAT IP·팀 IP만 허용 ([ADR 0030](adr/0030-fluent-bit-log-collector.md), S15P31A406-205·227)
 - [x] ~~Grafana 등 모니터링 시각화 도구의 위치~~ → SSAFY EC2의 모니터링 Compose에 Grafana를 두고 플랫폼 개발자만 씁니다(팀원 IP 허용, 자체 로그인). 현업자·관리자 화면은 운영 관리가 맡습니다 (10.28, S15P31A406-308)
-- [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
+- [ ] 인증 서버 구현 방식 (Azure AD / OIDC SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
 - [x] ~~개발 / 공개 배포의 Namespace 구분 방식~~ → 앱마다 Namespace 하나에 개발·운영 release를 함께 둡니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))

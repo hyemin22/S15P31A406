@@ -20,7 +20,7 @@
 | 데이터 접근 | Spring Data JPA (Hibernate) | 엔티티 매핑. `ddl-auto=validate`로 테이블과 엔티티가 맞는지만 검사 |
 | 스키마 관리 | 공통 원본 `common/db/schema.sql` + [버전별 변경 문서](db-changes/README.md) | 빈 DB는 원본으로 만들고, 이미 있는 DB는 버전 문서의 SQL을 수동 적용합니다. 앱은 DDL을 실행하지 않고, 마이그레이션 도구는 쓰지 않습니다 ([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)) |
 | Data Lake | **AWS Athena** | 사내 Data Lake 조회·연계 |
-| 인증 | **Azure AD (Microsoft Entra ID) / SAML SSO** | 사용자 인증, 권한 연계. 요구명세서 개발 환경에는 "Azure AD SSO / NETS 7.0 / 필요시 SAML"로 적혀 있습니다. 로그인 후 플랫폼 JWT를 발급합니다. |
+| 인증 | **Azure AD (Microsoft Entra ID) / OIDC SSO** | 사용자 인증, 권한 연계. 요구명세서 개발 환경에는 "Azure AD SSO / NETS 7.0 / 필요시 SAML"로 적혀 있습니다. 멘토의 OIDC 전환 안내를 ADR 0037에 기록했으며 로그인 후 플랫폼 JWT를 발급합니다. |
 | AI 도구 연동 | MCP 서버(Spring AI MCP 서버 2.0, 배포 백엔드 `/mcp`), 브라우저 동의 OAuth 2.1(인증 서버의 Spring Authorization Server, `spring-boot-starter-security-oauth2-authorization-server`) | Codex·Claude Code에서 플랫폼 기능 호출. 현업자 API는 모두 도구로도 엽니다 ([ADR 0019](adr/0019-mcp-tools-from-rest-api.md)). 도구는 브라우저 동의로 토큰을 받고 사용자는 토큰을 다루지 않습니다 ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
 | LLM | AWS Bedrock (Claude API, 고객사 제공 예정) | AI 코드 검수, 거버넌스 RAG |
 | 벡터 저장소 | pgvector | 거버넌스 RAG 임베딩 (문서 원본은 S3) |

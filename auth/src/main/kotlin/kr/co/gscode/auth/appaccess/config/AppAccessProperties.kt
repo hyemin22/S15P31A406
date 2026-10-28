@@ -23,7 +23,7 @@ data class AppAccessProperties(
         val local = uri.host == "localhost"
         require(authOrigin == "https://" + uri.host + (if (local && uri.port != -1) ":" + uri.port else ""))
         // 브라우저 세션은 꺼져 있어도 authHost를 쓰므로 형식은 늘 검사하고, 주소 일치는 앱 접근 인증을 켤 때만 요구합니다.
-        // 로컬(기본 도메인이 .localhost)은 SAML ACS가 등록된 호스트 인증 서버를 그대로 중앙 인증 주소로 씁니다(S15P31A406-253).
+        // 로컬(기본 도메인이 .localhost)은 Entra 콜백이 등록된 호스트 인증 서버를 그대로 중앙 인증 주소로 씁니다(S15P31A406-253).
         require(!enabled || uri.host == "auth." + baseDomain || (local && baseDomain.endsWith(".localhost")))
     }
 

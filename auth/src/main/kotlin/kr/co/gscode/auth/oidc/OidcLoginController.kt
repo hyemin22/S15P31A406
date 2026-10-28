@@ -1,4 +1,4 @@
-package kr.co.gscode.auth.saml
+package kr.co.gscode.auth.oidc
 
 import jakarta.servlet.http.HttpServletResponse
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
@@ -12,9 +12,9 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@EnableConfigurationProperties(SamlProperties::class)
-class SamlLoginController(
-    private val properties: SamlProperties,
+@EnableConfigurationProperties(OidcProperties::class)
+class OidcLoginController(
+    private val properties: OidcProperties,
     private val errors: SecurityErrors,
     private val flows: AppLoginFlowRepository,
     private val appAccess: AppAccessProperties,
@@ -35,7 +35,7 @@ class SamlLoginController(
                 if (!appAccess.enabled) throw AppAccessFailure(404)
                 flows.find(appState)
             }
-            response.sendRedirect("/saml2/authenticate/azure" + (appState?.let { "?appState=" + it } ?: ""))
+            response.sendRedirect(OidcProperties.START_PATH + (appState?.let { "?appState=" + it } ?: ""))
         } catch (failure: AppAccessFailure) {
             appErrors.write(response, failure.status)
         } catch (_: org.springframework.dao.DataAccessException) {
