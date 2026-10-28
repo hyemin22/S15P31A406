@@ -100,7 +100,7 @@ flowchart LR
 | --- | --- | --- |
 | 로컬 개발 환경 | 현업자, Codex | 현업자가 AI 코딩 도구로 앱을 만듭니다. |
 | **AWS (프로젝트)** | Route 53, ALB, EKS, ECR, S3, RDS(PostgreSQL), IAM | 플랫폼과 사용자 앱이 실행되는 계정. [Terraform](../../../infra/terraform/README.md)으로 관리합니다. |
-| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Jenkins·Prometheus·Loki는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
+| AWS (SSAFY) | EC2 x86_64(4 vCPU, 16GiB) 1대: Jenkins CI, Prometheus, Loki, Grafana | SSAFY 기본 지급 서버. 빌드와 운영 데이터 수집을 맡습니다. Grafana는 플랫폼 개발자 전용 조회 화면입니다(팀원 IP만, 자체 로그인). Jenkins·Prometheus·Loki·Grafana는 [Ansible](../../../infra/ansible/README.md)로 구성합니다. |
 | AWS (GS칼텍스) | S3(비즈니스 데이터), Athena | 고객사 계정. 데이터 원본과 조회 계층입니다. |
 
 ```mermaid
@@ -335,7 +335,7 @@ flowchart LR
 - [ ] ALB 공개 범위: 로컬 개발 환경에서 도메인으로 접속하므로 Internet-facing으로 두고 인증 서버로 보호할지
 - [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
 - [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus 전송 경로와 보안 그룹. ~~앱 → Loki~~ → EKS 로그 수집기(Fluent Bit)가 NAT 공인 IP로 보냄, Loki 방화벽은 NAT IP·팀 IP만 허용 ([ADR 0030](adr/0030-fluent-bit-log-collector.md), S15P31A406-205·227)
-- [ ] Grafana 등 모니터링 시각화 도구의 위치
+- [x] ~~Grafana 등 모니터링 시각화 도구의 위치~~ → SSAFY EC2의 모니터링 Compose에 Grafana를 두고 플랫폼 개발자만 씁니다(팀원 IP 허용, 자체 로그인). 현업자·관리자 화면은 운영 관리가 맡습니다 (10.28, S15P31A406-308)
 - [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
