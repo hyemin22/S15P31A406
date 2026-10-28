@@ -240,6 +240,11 @@ class AppAccessIntegrationTests {
         jdbc.update("INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'RESTART_FAILED', 'STARTUP_TIMEOUT')", appId)
         cache.invalidateApps()
         assertEquals(listOf(404, 404), statuses(InstrumentationTestTokens.health))
+
+        // 보관 복구는 정리 2단계(ADR 0033)에서 없앴으므로, 지난 RESTORE_STARTED가 남아 있어도 열지 않습니다.
+        jdbc.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'RESTORE_STARTED')", appId)
+        cache.invalidateApps()
+        assertEquals(listOf(404, 404), statuses(InstrumentationTestTokens.health))
     }
 
     @Test
