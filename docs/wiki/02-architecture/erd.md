@@ -42,7 +42,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` | `publish_request.status` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED` | `lifecycle_event.event_type` (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006) | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
@@ -222,7 +222,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `event_type` | `lifecycle_event_type` | ✔ | | 이벤트 종류 |
 | `actor_id` | BIGINT | | | 수행자 회원 ID (FK → `member`). 시스템이 기록하면 비어 있습니다. |
 | `detail` | TEXT | | | 사유·실패 단계·이전/새 담당자 등 |
-| `backup_key` | VARCHAR(500) | | | 중지 때 만든 백업의 S3 키(`STOPPED`만). 상세의 "최근 백업"은 마지막 `STOPPED`의 이 값입니다. |
+| `backup_key` | VARCHAR(500) | | | 폐기 직전에 만든 백업의 S3 키(`DISPOSED`, 백업 뒤 실패한 `DISPOSE_FAILED`). 2단계(ADR 0033) 전 기록은 `STOPPED`에 있습니다. 상세의 "백업"은 이 중 가장 최근 값입니다. |
 | `respond_until` | DATE | | | 응답 기한(`OWNER_NOTIFIED`만, KST 날짜) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 기록 일시(단계 진입 시각) |
 | `failed_step` | VARCHAR(50) | | | 실패 단계(`*_FAILED`만, API의 `failedStep` 값). 원인 설명은 `detail` |

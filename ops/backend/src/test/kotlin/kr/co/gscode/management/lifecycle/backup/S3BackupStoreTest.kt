@@ -84,7 +84,7 @@ class S3BackupStoreTest {
     }
 
     @Test
-    fun `쓰기 사전 점검은 점검 접두사에 올리기만 하고 폐기 태그는 해당 앱의 기존 태그를 보존한다`() {
+    fun `쓰기 사전 점검은 점검 접두사에 올리기만 하고 지우지 않는다`() {
         BackupS3Server().use { server ->
             S3BackupStore(BackupProperties(bucket = "backups", endpoint = server.endpoint)).use { store ->
                 store.precheck()
@@ -95,17 +95,6 @@ class S3BackupStoreTest {
                         .single()
                         .startsWith(S3BackupStore.CHECK_PREFIX),
                 )
-                server.objects.clear()
-                val file = Files.write(directory.resolve("test.dump"), byteArrayOf(1))
-                val key = store.put(operation(), file)
-                val other = store.put(operation().copy(appId = 8), file)
-                server.tags[key] = "<Tagging><TagSet><Tag><Key>source</Key><Value>ops</Value></Tag></TagSet></Tagging>"
-                store.tagDisposed(7)
-                assertTrue(server.tags.getValue(key).contains("<Key>disposed</Key>"))
-                assertTrue(server.tags.getValue(key).contains("<Key>source</Key>"))
-                assertNull(server.tags[other])
-                store.tagDisposed(7)
-                assertEquals(1, Regex("<Key>disposed</Key>").findAll(server.tags.getValue(key)).count())
             }
         }
     }

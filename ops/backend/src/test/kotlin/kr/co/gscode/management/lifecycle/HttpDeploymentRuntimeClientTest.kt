@@ -54,8 +54,7 @@ class HttpDeploymentRuntimeClientTest {
     }
 
     @Test
-    fun `재배포 API는 아직 없어 실패하고, 지울 것이 없는 볼륨·설정 삭제는 부르지 않고 성공한다`() {
-        assertFails { client.redeploy(7, AppEnv.PROD) }
+    fun `지울 것이 없는 볼륨·설정 삭제는 부르지 않고 성공한다`() {
         client.deleteDataVolume(7)
         client.deleteConfig(7)
 

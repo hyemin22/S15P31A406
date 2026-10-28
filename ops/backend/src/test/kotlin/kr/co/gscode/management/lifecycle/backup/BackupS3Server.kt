@@ -15,7 +15,6 @@ class BackupS3Server : AutoCloseable {
     )
 
     val objects = ConcurrentHashMap<String, Stored>()
-    val tags = ConcurrentHashMap<String, String>()
     var failUploads = false
     var failHeads = false
     var puts = 0
@@ -29,7 +28,6 @@ class BackupS3Server : AutoCloseable {
 
     private fun respond(exchange: HttpExchange) {
         val key = exchange.requestURI.path.removePrefix("/backups/")
-        val tagging = exchange.requestURI.rawQuery?.contains("tagging") == true
         when {
             exchange.requestMethod == "HEAD" -> {
                 if (failHeads) return exchange.sendResponseHeaders(403, -1)
@@ -38,7 +36,6 @@ class BackupS3Server : AutoCloseable {
                 value.eventId?.let { exchange.responseHeaders.set("x-amz-meta-started-event-id", it) }
                 exchange.sendResponseHeaders(200, -1)
             }
-            exchange.requestMethod == "GET" && tagging -> xml(exchange, tags[key] ?: "<Tagging><TagSet/></Tagging>")
             exchange.requestMethod == "GET" -> {
                 val prefix =
                     exchange.requestURI.rawQuery
@@ -49,10 +46,6 @@ class BackupS3Server : AutoCloseable {
                         .orEmpty()
                 val contents = objects.keys.filter { it.startsWith(prefix) }.joinToString("") { "<Contents><Key>$it</Key></Contents>" }
                 xml(exchange, "<ListBucketResult><IsTruncated>false</IsTruncated>$contents</ListBucketResult>")
-            }
-            exchange.requestMethod == "PUT" && tagging -> {
-                tags[key] = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
-                exchange.sendResponseHeaders(200, -1)
             }
             exchange.requestMethod == "PUT" -> {
                 if (failUploads) return exchange.sendResponseHeaders(403, -1)

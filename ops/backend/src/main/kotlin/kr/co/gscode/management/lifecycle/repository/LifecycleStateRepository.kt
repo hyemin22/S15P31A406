@@ -243,6 +243,7 @@ class LifecycleStateRepository(
                     LifecycleState.Backup(key = it, createdAt = requireTime("latest_backup_at"))
                 },
             backupTarget = BackupTarget.valueOf(getString("backup_target")),
+            disposeNoticeDue = getBoolean("dispose_notice_due"),
         )
 
     private fun ResultSet.date(column: String): LocalDate? = getObject(column, LocalDate::class.java)

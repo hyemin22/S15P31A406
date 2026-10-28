@@ -113,7 +113,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf(Notice(ownerId, "[사용 확인] app-1")), notices())
             assertEquals(
                 "app-1이(가) 30일간 사용되지 않았습니다.\n마지막 접속: 2026-09-10\n응답 기한: 2026-10-27\n" +
-                    "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면, 데이터를 백업한 뒤 자동으로 중지합니다.",
+                    "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중지하고, 중지 30일 뒤 데이터를 백업한 뒤 폐기합니다.",
                 jdbcTemplate.queryForObject("SELECT content FROM notification", String::class.java),
             )
         }
@@ -186,17 +186,17 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `수집 공백일이 있으면 현업자 알림·자동 중지는 건너뛰고 관리자 알림·보관·폐기는 한다`() {
+        fun `수집 공백일이 있으면 현업자 알림·자동 중지는 건너뛰고 관리자 알림·폐기는 한다`() {
             access = Access.GAP
             val notNotified = insertApp(lastAccessDaysAgo = 40)
             val stopTarget = notifiedApp(notifiedDaysAgo = 7, respondInDays = 0)
-            val archiveTarget = stoppedApp(stoppedDaysAgo = 30)
+            val disposeTarget = stoppedApp(stoppedDaysAgo = 30)
 
             batch().run(today)
 
             assertEquals(emptyList(), events(notNotified))
             assertEquals(listOf("OWNER_NOTIFIED", "ADMIN_NOTIFIED"), events(stopTarget).map { it.type })
-            assertEquals("ARCHIVE_STARTED", events(archiveTarget).last().type)
+            assertEquals("DISPOSE_STARTED", events(disposeTarget).last().type)
         }
 
         @Test
@@ -233,31 +233,64 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    /** 정리 2단계(ADR 0033): 중지 23일째 폐기 예고, 30일째 폐기. */
     @Nested
-    inner class ArchiveAndDispose {
+    inner class NoticeAndDispose {
         @Test
-        fun `중지 30일이 지난 앱은 보관을, 29일이면 아무것도 시작하지 않는다`() {
+        fun `중지 23일째부터 폐기 전까지 담당자와 관리자에게 폐기를 한 번 예고한다`() {
+            val due = stoppedApp(stoppedDaysAgo = 23)
+            val notYet = stoppedApp(stoppedDaysAgo = 22)
+
+            batch().run(today)
+            batch().run(today)
+
+            assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(due).map { it.type })
+            assertEquals(listOf("STOPPED"), events(notYet).map { it.type })
+            assertEquals(listOf(Notice(adminId, "[폐기 예고] app-1"), Notice(ownerId, "[폐기 예고] app-1")), notices().sortedBy { it.recipientId })
+            assertEquals(
+                "중지된 앱을 2026-10-27에 폐기합니다.\n" +
+                    "폐기하면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
+                    "계속 쓰려면 폐기 예정일 전에 관리자에게 재시작을 요청하세요.",
+                jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
+            )
+        }
+
+        @Test
+        fun `재시작했다가 다시 중지되면 새 중지에 대해 다시 예고한다`() {
+            val appId = stoppedApp(stoppedDaysAgo = 40)
+            insertEvent(appId, "DISPOSE_NOTIFIED", today.minusDays(17))
+            insertEvent(appId, "STOPPED", today.minusDays(24))
+
+            batch().run(today)
+
+            assertEquals("DISPOSE_NOTIFIED", events(appId).last().type)
+        }
+
+        @Test
+        fun `중지 30일이 지난 앱은 폐기를, 29일이면 시작하지 않는다`() {
             val due = stoppedApp(stoppedDaysAgo = 30)
             val notYet = stoppedApp(stoppedDaysAgo = 29)
 
             batch().run(today)
 
-            assertEquals(Event(due, "ARCHIVE_STARTED", null, null), events(due).last())
-            assertEquals(listOf("STOPPED"), events(notYet).map { it.type })
+            assertEquals(Event(due, "DISPOSE_STARTED", null, null), events(due).last())
+            assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(notYet).map { it.type })
         }
 
         @Test
-        fun `보관 60일이 지난 앱은 폐기를 시작한다`() {
+        fun `2단계 전에 보관된 앱은 중지 30일이 지났으면 예고 없이 폐기를 시작한다`() {
             val appId = insertApp(status = "ARCHIVED")
-            insertEvent(appId, "ARCHIVED", today.minusDays(60))
+            insertEvent(appId, "STOPPED", today.minusDays(35))
+            insertEvent(appId, "ARCHIVED", today.minusDays(5))
 
             batch().run(today)
 
             assertEquals(Event(appId, "DISPOSE_STARTED", null, null), events(appId).last())
+            assertEquals(emptyList(), notices())
         }
 
         @Test
-        fun `작업이 진행 중인 앱은 다시 시작하지 않는다`() {
+        fun `작업이 진행 중인 앱은 다시 시작하지 않고 예고도 보내지 않는다`() {
             val appId = stoppedApp(stoppedDaysAgo = 40)
             insertEvent(appId, "RESTART_STARTED", today, actorId = adminId)
 

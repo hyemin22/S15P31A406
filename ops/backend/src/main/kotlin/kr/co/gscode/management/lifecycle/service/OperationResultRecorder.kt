@@ -96,6 +96,7 @@ class OperationResultRecorder(
             operation.actorId,
             detail = detail,
             failedStep = failedStep,
+            backupKey = procedure.failureBackupKey(operation),
         )
         procedure.failed(operation, failedStep, detail)
         return true

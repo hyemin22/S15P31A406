@@ -391,11 +391,6 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
         override fun deleteResources(projectId: Long) = record("delete")
 
-        override fun redeploy(
-            projectId: Long,
-            env: AppEnv,
-        ) = record("redeploy $env")
-
         override fun deleteDataVolume(projectId: Long) = error("재시작은 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("재시작은 앱 설정을 지우지 않습니다")

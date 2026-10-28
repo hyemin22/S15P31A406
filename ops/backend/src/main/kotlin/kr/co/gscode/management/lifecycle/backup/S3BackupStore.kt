@@ -9,15 +9,10 @@ import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
-import software.amazon.awssdk.services.s3.model.GetObjectTaggingRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
-import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
-import software.amazon.awssdk.services.s3.model.PutObjectTaggingRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.model.ServerSideEncryption
-import software.amazon.awssdk.services.s3.model.Tag
-import software.amazon.awssdk.services.s3.model.Tagging
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
@@ -107,48 +102,6 @@ class S3BackupStore(
         return key
     }
 
-    fun tagDisposed(appId: Long) {
-        val pages =
-            client.listObjectsV2Paginator(
-                ListObjectsV2Request
-                    .builder()
-                    .bucket(properties.bucket)
-                    .prefix("backup/$appId/")
-                    .build(),
-            )
-        for (page in pages) {
-            for (item in page.contents()) {
-                val old =
-                    client.getObjectTagging(
-                        GetObjectTaggingRequest
-                            .builder()
-                            .bucket(properties.bucket)
-                            .key(item.key())
-                            .build(),
-                    )
-                val tags =
-                    old.tagSet().filter { it.key() != "disposed" } +
-                        Tag
-                            .builder()
-                            .key("disposed")
-                            .value("true")
-                            .build()
-                client.putObjectTagging(
-                    PutObjectTaggingRequest
-                        .builder()
-                        .bucket(properties.bucket)
-                        .key(item.key())
-                        .tagging(Tagging.builder().tagSet(tags).build())
-                        .build(),
-                )
-            }
-        }
-    }
-
-    /**
-     * KMS 키를 설정하면 SSE-KMS, 없으면 AWS에서는 SSE-S3로 암호화를 요청한다(운영 버킷 기본 암호화와 같음).
-     * 로컬 S3 호환 저장소(`endpoint` 설정)는 암호화 헤더 없이 시험한다.
-     */
     private fun request(key: String): PutObjectRequest.Builder =
         PutObjectRequest.builder().bucket(properties.bucket).key(key).apply {
             if (properties.kmsKeyId.isNotBlank()) {

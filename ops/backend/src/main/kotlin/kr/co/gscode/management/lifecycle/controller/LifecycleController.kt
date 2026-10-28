@@ -10,7 +10,6 @@ import kr.co.gscode.management.global.response.PageResponse
 import kr.co.gscode.management.lifecycle.domain.Stage
 import kr.co.gscode.management.lifecycle.dto.ExtendResponse
 import kr.co.gscode.management.lifecycle.dto.ExtensionResponse
-import kr.co.gscode.management.lifecycle.dto.LifecycleActionRequest
 import kr.co.gscode.management.lifecycle.dto.LifecycleEventItem
 import kr.co.gscode.management.lifecycle.dto.LifecycleListItem
 import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
@@ -84,32 +83,6 @@ class LifecycleController(
     fun restart(
         @PathVariable projectId: Long,
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restart(projectId))
-
-    @Operation(
-        summary = "LC-03 수동 보관",
-        description =
-            "권한: 관리자. 중지된 앱의 보관 시작을 기록하고 202로 응답합니다. 실행 자원을 비우고 데이터·설정·이미지는 폐기 전까지 남깁니다. " +
-                "action은 ARCHIVE만 받습니다(STOP·DISPOSE 등은 400 ERR-COMMON-01). " +
-                "중지(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
-    )
-    @PostMapping("/admin/services/{projectId}/lifecycle")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    fun archive(
-        @PathVariable projectId: Long,
-        @Valid @RequestBody request: LifecycleActionRequest,
-    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.archive(projectId, checkNotNull(request.reason)))
-
-    @Operation(
-        summary = "LC-04 보관 복구",
-        description =
-            "권한: 관리자. 보관된 앱의 복구 시작을 기록하고 202로 응답합니다. 보존된 산출물·설정으로 재배포하고 기동을 확인한 뒤 서빙을 재개합니다. " +
-                "진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. 보관(ARCHIVED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
-    )
-    @PostMapping("/admin/services/{projectId}/restore")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    fun restore(
-        @PathVariable projectId: Long,
-    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restore(projectId))
 
     @Operation(
         summary = "LC-02 사용 기간 연장",

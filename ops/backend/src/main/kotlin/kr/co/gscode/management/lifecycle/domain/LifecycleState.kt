@@ -19,8 +19,9 @@ import java.time.temporal.ChronoUnit
  * @property autoStopTarget 자동 중지 대상(비활성, 유효한 알림, 응답 기한 지남)
  * @property autoStopHalted 같은 알림에 대한 자동 중지가 3번 실패해 자동 재시도를 멈췄는지(9.3.7)
  * @property enteredOn 지금 단계에 들어온 날. 비활성이면 감지일, 중지·보관·폐기면 그 기록의 날짜
- * @property nextStageOn 다음 단계 예정일. 비활성이면 응답 기한, 중지면 보관 예정일(+30), 보관이면 폐기 예정일(+60), 폐기면 백업 삭제일(+90)
- * @property backupTarget 중지 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
+ * @property nextStageOn 다음 단계 예정일. 비활성이면 응답 기한, 중지면 폐기 예정일(+30, 2단계 전에 보관된 앱도 중지일 + 30), 폐기면 백업 삭제일(+90)
+ * @property backupTarget 폐기 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
+ * @property disposeNoticeDue 폐기 예고 대상(9.3.8). 중지 23일째부터 폐기일 전까지이고 이번 중지 뒤에 예고하지 않았음
  */
 data class LifecycleState(
     val appId: Long,
@@ -39,6 +40,7 @@ data class LifecycleState(
     val lastOperation: LastOperation?,
     val latestBackup: Backup?,
     val backupTarget: BackupTarget,
+    val disposeNoticeDue: Boolean,
 ) {
     /** 정리 단계(API 명세서 `Stage`). */
     val stage: Stage
@@ -69,9 +71,9 @@ data class LifecycleState(
         if (PlatformRole.ADMIN !in roles || currentOperation != null) return emptyList()
         return when (status) {
             AppStatus.DEVELOPING, AppStatus.OPERATING -> listOf(AppAction.STOP, AppAction.EXTEND, AppAction.CHANGE_OWNER)
-            AppStatus.STOPPED -> listOf(AppAction.RESTART, AppAction.ARCHIVE)
-            AppStatus.ARCHIVED -> listOf(AppAction.RESTORE)
-            AppStatus.DISPOSED -> emptyList()
+            AppStatus.STOPPED -> listOf(AppAction.RESTART)
+            // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없고, 다음 정리 배치가 폐기한다.
+            AppStatus.ARCHIVED, AppStatus.DISPOSED -> emptyList()
         }
     }
 
@@ -91,7 +93,7 @@ data class LifecycleState(
         val finishedAt: OffsetDateTime,
     )
 
-    /** 가장 최근 중지 전 백업. */
+    /** 가장 최근 백업(폐기 직전, 2단계 전에는 중지 때 만든 백업). */
     data class Backup(
         val key: String,
         val createdAt: OffsetDateTime,
@@ -107,7 +109,7 @@ enum class Stage {
     DISPOSED,
 }
 
-/** 중지 전 백업 대상(API 명세서 `BackupTarget`, 기능 명세서 9.3.5). */
+/** 폐기 전 백업 대상(API 명세서 `BackupTarget`, 기능 명세서 9.3.5). */
 enum class BackupTarget {
     /** 앱 데이터가 없음(`STATIC_WEBSITE`, `FE_ONLY`, 앱 전용 테이블이 없는 `FE_BE`). 백업 단계를 건너뜀 */
     NONE,
@@ -142,8 +144,6 @@ data class StageCounts(
 enum class AppAction {
     STOP,
     RESTART,
-    ARCHIVE,
-    RESTORE,
     EXTEND,
     CHANGE_OWNER,
 }
