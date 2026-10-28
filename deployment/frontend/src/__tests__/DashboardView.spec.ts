@@ -118,6 +118,16 @@ afterEach(() => {
 })
 
 describe('DashboardView', () => {
+  // S15P31A406-363: 메뉴 이름만 「앱 만들기」로 바꾸고 북마크 호환을 위해 주소 · 라우트 이름은 그대로 둡니다.
+  it('제목과 탭 제목은 「앱 만들기」이고 주소는 /dashboard 그대로다', async () => {
+    const wrapper = await mountView(dashboardOf(PROJECTS))
+
+    expect(wrapper.get('h2').text()).toBe('앱 만들기')
+    const route = router.resolve({ name: 'dashboard' })
+    expect(route.path).toBe('/dashboard')
+    expect(route.meta.title).toBe('앱 만들기')
+  })
+
   it('상태별 개수와 앱마다 단계 · 분류 배지를 이름 위에 보여 준다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
@@ -461,7 +471,7 @@ describe('DashboardView', () => {
     }
   })
 
-  it('대시보드를 받기 전에는 스켈레톤을 보여 주고, 받으면 내용으로 바꾼다', async () => {
+  it('앱 만들기 화면을 받기 전에는 스켈레톤을 보여 주고, 받으면 내용으로 바꾼다', async () => {
     let respond!: (response: Response) => void
     vi.stubGlobal(
       'fetch',
@@ -471,7 +481,7 @@ describe('DashboardView', () => {
     await flushPromises()
 
     const region = wrapper.get('[aria-busy="true"]')
-    expect(region.get('[role="status"]').text()).toBe('대시보드를 불러오는 중')
+    expect(region.get('[role="status"]').text()).toBe('앱 만들기 화면을 불러오는 중')
     expect(region.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
     expect(wrapper.text()).not.toContain('아직 만든 앱이 없습니다')
 

@@ -104,22 +104,22 @@ afterEach(() => {
 })
 
 describe('ProjectTransferView', () => {
-  it('제목 위에 대시보드 › 앱 이름 › 프로젝트 이관 위치를 보여 준다', async () => {
+  it('제목 위에 앱 만들기 › 앱 이름 › 프로젝트 이관 위치를 보여 준다', async () => {
     const wrapper = await mountView(fetchFor())
 
     const nav = wrapper.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
-      ['대시보드', '/dashboard'],
+      ['앱 만들기', '/dashboard'],
       ['유류 재고', '/apps/3'],
     ])
-    expect(nav.text()).toBe('대시보드유류 재고프로젝트 이관')
+    expect(nav.text()).toBe('앱 만들기유류 재고프로젝트 이관')
   })
 
   it('입력란 설명은 라벨 옆이 아니라 라벨 아래 줄에 두고 입력란과 잇는다', async () => {
     const wrapper = await mountView(fetchFor())
 
     for (const [id, label, help] of [
-      ['app-name', '앱 이름', '앱 스토어와 대시보드에 보이는 이름입니다'],
+      ['app-name', '앱 이름', '앱 스토어와 앱 만들기에 보이는 이름입니다'],
       ['app-domain', '서비스 주소', '만든 뒤에는 바꿀 수 없습니다'],
     ] as const) {
       expect(wrapper.find(`label[for=${id}]`).text()).toBe(label)

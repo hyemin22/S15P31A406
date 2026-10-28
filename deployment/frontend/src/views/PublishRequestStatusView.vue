@@ -42,7 +42,7 @@ const statusMessage = ref('')
 
 const isPending = computed(() => detail.value?.status === 'PENDING')
 
-/** 위치 표시. 공개 요청 화면처럼 대시보드에서 시작하고, 요청을 받은 뒤 앱 이름을 잇습니다. */
+/** 위치 표시. 공개 요청 화면처럼 앱 만들기에서 시작하고, 요청을 받은 뒤 앱 이름을 잇습니다. */
 const breadcrumbs = computed(() =>
   appSubpageBreadcrumbs(
     detail.value ? { projectId: detail.value.projectId, name: detail.value.projectName } : null,
