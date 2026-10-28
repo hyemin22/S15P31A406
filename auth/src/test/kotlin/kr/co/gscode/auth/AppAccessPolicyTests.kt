@@ -44,6 +44,26 @@ class AppAccessPolicyTests {
     }
 
     @Test
+    fun instrumentationReachesAppsBeingRestartedButUsersStayClosed() {
+        val starting = app.copy(status = "STOPPED", starting = true)
+        for (host in listOf("sales.dev.gscode.co.kr", "sales.gscode.co.kr")) {
+            val address = policy.address(host)
+            policy.instrumentable(address, starting)
+            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.deployed(address, starting) }.status)
+            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.authorize(address, starting, 7, PlatformRole.ADMIN) }.status)
+            // 작업 중이 아니면 중지된 앱은 서비스 토큰에도 닫혀 있습니다.
+            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.instrumentable(address, starting.copy(starting = false)) }.status)
+        }
+        // 운영 배포가 없는 앱은 재시작 중에도 공개 주소를 열지 않습니다.
+        val developmentOnly = starting.copy(publicImage = null)
+        policy.instrumentable(policy.address("sales.dev.gscode.co.kr"), developmentOnly)
+        assertEquals(
+            404,
+            assertFailsWith<AppAccessFailure> { policy.instrumentable(policy.address("sales.gscode.co.kr"), developmentOnly) }.status,
+        )
+    }
+
+    @Test
     fun configuredBaseDomainUsesTheSameNamespaceRules() {
         val custom = AppAccessPolicy(AppAccessProperties(baseDomain = "example.invalid", authOrigin = "https://auth.example.invalid"))
         assertEquals("sales", custom.address("sales.dev.example.invalid").domain)
