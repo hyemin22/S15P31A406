@@ -336,11 +336,16 @@ class DeployManifestServiceTest {
     }
 
     @Test
-    fun `그 커밋 이후에 Degraded이거나 10분 안에 반영되지 않으면 실패다`() {
+    fun `그 커밋 이후에 유예 5분이 지나도 release가 Degraded이거나 10분 안에 반영되지 않으면 실패다`() {
         val id = deploymentId(3, 'a')
         service.deployDev(container, id, image("a"))
         val head = checkNotNull(store.head)
         argoCd.applications[releaseApplication(container, id)] = ArgoApplication("Synced", head, "Degraded")
+        // 새 pod가 probe를 기다리거나 환경 변수 ExternalSecret이 준비 중인 동안의 Degraded입니다(S15P31A406-372).
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id))
+        now = store.now.plusMinutes(5)
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id))
+        now = store.now.plusMinutes(5).plusSeconds(1)
         assertEquals(DevDeployStage.FAILED, service.devDeployStage(container, id))
 
         argoCd.applications.clear()
@@ -363,6 +368,20 @@ class DeployManifestServiceTest {
 
         now = store.now.plusMinutes(10).plusSeconds(1)
         assertEquals(DevDeployStage.FAILED, service.devDeployStage(container, id))
+    }
+
+    @Test
+    fun `커밋 직후 release Application이 없고 주소 Application이 OutOfSync·Degraded여도 실패로 보지 않는다`() {
+        // 운영 2026-10-29 프로젝트 17의 첫 알림 때 상태입니다. ApplicationSet은 release Application을 몇십 초 뒤에 만듭니다.
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        val head = checkNotNull(store.head)
+        now = store.now.plusSeconds(7)
+
+        listOf(ArgoApplication("OutOfSync", head, "Degraded"), ArgoApplication("Synced", head, "Degraded")).forEach { routing ->
+            argoCd.applications["oil-stock-3-routing"] = routing
+            assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id), "주소 Application $routing")
+        }
     }
 
     @Test

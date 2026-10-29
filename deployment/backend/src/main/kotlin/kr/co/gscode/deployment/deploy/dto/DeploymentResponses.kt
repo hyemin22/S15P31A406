@@ -44,7 +44,7 @@ data class PipelineResponse(
     val failedStage: String?,
     val stages: List<StageResponse>,
     /**
-     * 앱 단계(검사·빌드·테스트·이미지 저장)는 모두 성공했는데 그 뒤 플랫폼 쪽 처리(결과 알림 등)에서 실패했으면 true입니다.
+     * 앱 단계(검사·빌드·테스트·이미지 저장)는 모두 성공했는데 그 뒤 플랫폼 쪽 처리(결과 알림, 배포 정의 반영 등)에서 실패했으면 true입니다.
      * 앱 코드 문제가 아니므로 코드를 고치지 않고 다시 배포를 요청합니다.
      */
     val platformFailure: Boolean = false,
@@ -79,6 +79,21 @@ data class PipelineResponse(
             stages = stages.filterNot { it.name == DEV_DEPLOY_STAGE } + StageResponse(DEV_DEPLOY_STAGE, stageStatus, null),
         )
     }
+
+    /**
+     * 빌드는 성공했는데 플랫폼이 배포 정의에 넣지 못해 실패로 끝낸 배포입니다(환경 변수 저장소·배포 정의 저장소 오류, S15P31A406-371).
+     * 개발 배포 단계는 실행하지 못했으므로 [StageStatus.NOT_RUN]이고, 그 뒤에 실패한 [PLATFORM_STAGE]를 붙입니다.
+     */
+    fun withPlatformFailure(): PipelineResponse =
+        copy(
+            status = PipelineStatus.FAILED,
+            failedStage = PLATFORM_STAGE,
+            stages =
+                stages.filterNot { it.name == DEV_DEPLOY_STAGE || it.name == PLATFORM_STAGE } +
+                    StageResponse(DEV_DEPLOY_STAGE, StageStatus.NOT_RUN, null) +
+                    StageResponse(PLATFORM_STAGE, StageStatus.FAILURE, null),
+            platformFailure = true,
+        )
 
     companion object {
         /** 개발 배포 단계 이름입니다. 파이프라인(Jenkinsfile)의 단계 이름과 같은 형식으로 둡니다. */

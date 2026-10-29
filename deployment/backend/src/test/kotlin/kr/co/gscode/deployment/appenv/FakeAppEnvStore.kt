@@ -16,6 +16,10 @@ class FakeAppEnvStore : AppEnvStore {
     @Volatile
     var failOnWrite = false
 
+    /** 켜면 목록을 읽을 때 ERR-COMMON-07을 던집니다(권한 없음 등 Parameter Store 장애). */
+    @Volatile
+    var failOnList = false
+
     /** 프로젝트 ID → 이름 → 저장된 변수(비밀정보 값 포함) */
     val values = ConcurrentHashMap<Long, MutableMap<String, Stored>>()
 
@@ -25,10 +29,18 @@ class FakeAppEnvStore : AppEnvStore {
     fun reset() {
         enabled = true
         failOnWrite = false
+        failOnList = false
         values.clear()
     }
 
     override fun list(projectId: Long): List<StoredAppEnv> =
+        if (failOnList) {
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        } else {
+            listStored(projectId)
+        }
+
+    private fun listStored(projectId: Long): List<StoredAppEnv> =
         values[projectId]
             .orEmpty()
             .values

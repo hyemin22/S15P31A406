@@ -106,9 +106,12 @@ class DeployManifestService(
      * 개발 배포 단계(DEP-06의 `Deploy Dev`) 결과입니다. 저장소나 Argo CD 설정이 없으면 null이고, 그때는 Jenkins 결과만 봅니다.
      *
      * release를 추가한 커밋 이후의 리비전으로 release와 주소 Application이 모두 Synced·Healthy이면 성공입니다. Argo CD는 이전 커밋 기준으로도
-     * Synced라고 하므로 리비전을 함께 봅니다. 그 리비전에서 release Application이 Degraded이거나 커밋 뒤 [SYNC_TIMEOUT] 안에 성공하지 못하면 실패입니다.
-     * 주소 Application은 release의 Service가 생기기 전까지 잠깐 Degraded이므로(HTTPRoute가 가리킬 Service가 아직 없음), 바로 실패로 보지 않고
-     * 시간 초과로만 실패로 봅니다.
+     * Synced라고 하므로 리비전을 함께 봅니다. 커밋 뒤 [DEGRADED_GRACE]가 지났는데도 그 리비전에서 release Application이 Degraded이거나,
+     * 커밋 뒤 [SYNC_TIMEOUT] 안에 성공하지 못하면 실패입니다.
+     * - 주소 Application은 release의 Service가 생기기 전까지 잠깐 Degraded이므로(HTTPRoute가 가리킬 Service가 아직 없음), 바로 실패로 보지 않고
+     *   시간 초과로만 실패로 봅니다.
+     * - release Application도 새 pod가 startup·readiness probe를 기다리거나 앱 환경 변수 ExternalSecret이 아직 Secret을 만들지 못한 동안
+     *   잠깐 Degraded일 수 있어(ExternalSecret은 Ready=False면 Degraded), 유예 안에서는 실패로 보지 않습니다(S15P31A406-372).
      */
     fun devDeployStage(
         app: App,
@@ -122,13 +125,14 @@ class DeployManifestService(
         // 다음 개발 배포로 바뀌어 release가 지워졌으면 지금 상태를 볼 수 없으므로, 커밋까지 됐던 것으로 성공이라고 봅니다.
         if (release !in Routing.parse(store.read(directory.routingFile)).releases) return DevDeployStage.SUCCEEDED
 
+        val elapsed = Duration.between(created.committedAt, OffsetDateTime.now(clock))
         val states =
             listOf(directory.releaseApplication(release) to true, directory.routingApplication to false).map { (name, isRelease) ->
                 val application = argoCd.findApplication(name)
                 val reflected = application?.syncRevision?.let { store.isAncestor(created.sha, it) } == true
                 when {
                     application == null || !reflected -> DevDeployStage.IN_PROGRESS
-                    application.isDegraded && isRelease -> DevDeployStage.FAILED
+                    application.isDegraded && isRelease && elapsed > DEGRADED_GRACE -> DevDeployStage.FAILED
                     application.isSynced && application.isHealthy -> DevDeployStage.SUCCEEDED
                     else -> DevDeployStage.IN_PROGRESS
                 }
@@ -136,7 +140,7 @@ class DeployManifestService(
         return when {
             DevDeployStage.FAILED in states -> DevDeployStage.FAILED
             states.all { it == DevDeployStage.SUCCEEDED } -> DevDeployStage.SUCCEEDED
-            Duration.between(created.committedAt, OffsetDateTime.now(clock)) > SYNC_TIMEOUT -> DevDeployStage.FAILED
+            elapsed > SYNC_TIMEOUT -> DevDeployStage.FAILED
             else -> DevDeployStage.IN_PROGRESS
         }
     }
@@ -249,6 +253,12 @@ class DeployManifestService(
     companion object {
         /** 커밋 뒤 이 시간 안에 반영되지 않으면 개발 배포를 실패로 봅니다. */
         val SYNC_TIMEOUT: Duration = Duration.ofMinutes(10)
+
+        /**
+         * 커밋 뒤 이 시간 안의 release Degraded는 준비 중으로 봅니다. 앱 차트의 startupProbe가 기다리는 최대 시간(5초 × 60번)과 같게 둡니다.
+         * 지나도 Degraded면 실패입니다.
+         */
+        val DEGRADED_GRACE: Duration = Duration.ofMinutes(5)
     }
 }
 
