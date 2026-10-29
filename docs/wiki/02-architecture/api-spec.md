@@ -638,7 +638,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | LC-01 | 비활성 서비스 목록 | GET | `/api/v1/admin/services/inactive?page={}&size={}` | 관리자 | 선택 | 비활성 서비스 목록과 알림 발송일, 응답 기한(7일)을 조회한다. |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 소유자 | 선택 | 비활성 알림을 받은 서비스의 사용 기간을 90일 연장한다. 알림의 연장 링크에서 호출한다. |
 | LC-03 | 서비스 생명주기 전환 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 선택 | **두지 않음**([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). 중지는 OPS-06, 폐기는 정리 배치만 한다. |
-| LC-04 | 비활성 서비스 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 선택 | **두지 않음**([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). 중지된 서비스는 OPS-07 재시작으로 복구한다. |
+| LC-04 | 비활성 서비스 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 선택 | 비활성(`DISPOSED`) 서비스를 백업 삭제일 전날까지 마지막 비활성화 백업으로 복구해 중단(`STOPPED`)으로 돌린다(202, 비동기 작업 `RESTORE`). 다시 쓰려면 OPS-07로 재시작한다. 정리 배치가 비활성화한 앱이 아니거나 백업 삭제일이 됐거나 진행 중 작업이 있으면 ERR-SVC-01(409). 중단된 서비스는 OPS-07 재시작으로 복구한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md) 갱신, S15P31A406-373). |
 
 ### 알림 · 거버넌스 RAG
 

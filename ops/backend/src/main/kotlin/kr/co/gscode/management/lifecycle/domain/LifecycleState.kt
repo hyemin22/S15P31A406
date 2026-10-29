@@ -63,7 +63,7 @@ data class LifecycleState(
     fun daysLeft(today: LocalDate): Int? = nextStageOn?.let { ChronoUnit.DAYS.between(today, it).toInt() }
 
     /**
-     * 최종 정리(9.3.13) 대상인지. 복구할 수 있는 비활성 앱이고, 백업 삭제일이 오늘이거나 지났고, 진행 중인 작업(복구)이 없다.
+     * 최종 정리(9.3.14) 대상인지. 복구할 수 있는 비활성 앱이고, 백업 삭제일이 오늘이거나 지났고, 진행 중인 작업(복구)이 없다.
      *
      * @param today KST 기준 오늘
      */

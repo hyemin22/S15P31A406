@@ -59,7 +59,7 @@ class LifecycleStateRepository(
             .list()
 
     /**
-     * 최종 정리(9.3.13) 후보를 조회한다. 복구할 수 있는 비활성 앱 중 백업 삭제일이 오늘이거나 지난 앱이다.
+     * 최종 정리(9.3.14) 후보를 조회한다. 복구할 수 있는 비활성 앱 중 백업 삭제일이 오늘이거나 지난 앱이다.
      * 진행 중인 작업은 [LifecycleState.purgeDue]로 거른다.
      *
      * @param today KST 기준 오늘

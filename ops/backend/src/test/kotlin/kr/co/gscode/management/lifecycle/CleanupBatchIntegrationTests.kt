@@ -30,7 +30,7 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 
 /**
- * 00:30 정리 배치(기능 명세서 0.5, 9.3.2·9.3.3·9.3.7~9.3.9·9.3.13)를 실제 PostgreSQL로 검증합니다.
+ * 00:30 정리 배치(기능 명세서 0.5, 9.3.2·9.3.3·9.3.7~9.3.9·9.3.14)를 실제 PostgreSQL로 검증합니다.
  * 오늘은 2026-10-20(KST)로 고정하고, 접속 반영은 접속 기록 조회 가짜로 성공·실패·수집 공백을 정합니다.
  * 배치는 작업의 시작 기록만 남기므로 실행기는 돌리지 않습니다.
  */
@@ -334,7 +334,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 최종 정리(9.3.13): 비활성 앱의 백업 삭제일(백업이 없으면 비활성일 + 90)에 실행 자원을 지우고 `PURGED`를 남긴다. */
+    /** 최종 정리(9.3.14): 비활성 앱의 백업 삭제일(백업이 없으면 비활성일 + 90)에 실행 자원을 지우고 `PURGED`를 남긴다. */
     @Nested
     inner class Purge {
         @Test
