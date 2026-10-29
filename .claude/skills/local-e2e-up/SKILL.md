@@ -102,6 +102,22 @@ bash infra/k8s/local/bootstrap.sh
 - 다른 컨텍스트(운영 EKS 등)에는 실행하지 않는다. 스크립트는 `docker-desktop` 컨텍스트만 쓴다.
 - 끝나면 `bash infra/k8s/local/check-harbor.sh`로 노드가 Harbor 이미지를 받는지 확인한다. 실패하면 `local-k8s-harbor-check` 스킬의 표대로 고친다.
 
+### 3-2. 앱 전용 DB (켜 달라고 할 때만)
+
+사용자가 "앱 DB 켜줘", "앱 전용 DB까지 확인"처럼 말하거나 `.env`에 `APP_DB_ENABLED=true`가 있으면 준비한다. 기능 플래그 `APP_DB_ENABLED`는 기본 `false`이고, 요청이 없으면 건너뛰고 보고 때 이런 단계가 있다고만 알린다. 자세한 내용은 가이드 3-1절 「앱 전용 DB」에 있다.
+
+```sh
+docker compose exec -T postgres psql -U gscode -d gscode -Atc "SELECT to_regclass('public.app_database')"   # 비어 있으면 DB 변경 0008~0011 up이 안 된 것
+bash infra/k8s/local/app-db-setup.sh
+```
+
+- `app_database`가 없으면 가이드대로 [DB 변경](../../../docs/wiki/02-architecture/db-changes/README.md)의 up SQL을 적용해야 한다. 로컬 DB의 스키마를 바꾸므로 사용자에게 알리고 동의를 받은 뒤 0008부터 차례로 적용한다.
+- 스크립트는 루트 compose의 PostgreSQL에 DB 제공 계정 `gscode_app_provisioner`(비밀번호 로그인, `rds_iam` 없음)를 만들고 PUBLIC `CONNECT`를 회수하며, SeaweedFS 백업 버킷을 만들고, `.env`의 `APP_DB_*` 키를 채운 뒤 `APP_DB_ENABLED=true`로 바꾼다. 비밀값(`APP_DB_PROVISIONER_PASSWORD`, `APP_DB_LOCAL_PASSWORD_KEY`)은 출력하지 않는다.
+- 스크립트가 `pg_dump`·`pg_restore` 16.x가 없다고 하면 사용자에게 알린다. 설치(EDB 설치 파일의 「Command Line Tools」)는 PC를 바꾸므로 사용자가 하게 하고, 설치 뒤 스크립트를 다시 실행하면 `APP_DB_PG_BIN`을 채운다. 없어도 백엔드는 뜨지만 복제·백업·복원이 실패한다.
+- 비밀번호 로그인 확인에서 멈추면 다른 worktree가 같은 compose에 다른 `APP_DB_PROVISIONER_PASSWORD`를 넣은 것이다. 어느 worktree 값으로 맞출지 사용자에게 묻는다.
+- 3-1을 했다면 `bash infra/k8s/local/bootstrap.sh`를 다시 실행해 루트 Application에 `env.databaseServer`(`host.docker.internal`, `POSTGRES_PORT`, `iam: false`)를 넣는다.
+- 배포 백엔드가 이미 떠 있었다면 다시 띄운다. 끄려면 `.env`의 `APP_DB_ENABLED=false`로 바꾸고 배포 백엔드를 다시 띄운다.
+
 ### 4. 서버 실행
 
 포트가 이미 사용 중이면 그 서버는 이미 떠 있는 것이므로 건너뛴다(`netstat -ano | grep LISTENING | grep ":8082 "`). 로그는 `/tmp/gscode-e2e/<서버>.log`에 남긴다. `nohup`으로 띄우면 이 대화가 끝나도 서버가 계속 돈다.
@@ -116,7 +132,7 @@ nohup ./gradlew :ops:bootRun "--args=--server.port=18081 --spring.docker.compose
 # 임시 로그인 페이지는 사용자가 원할 때만: (cd tools/local-login && nohup npx vite > $L/local-login.log 2>&1 &)
 ```
 
-각 백엔드 로그에서 `Started .* in`이 나올 때까지 기다린다. 배포 백엔드 로그의 `The following 1 profile is active`가 `local`이면 잘못 띄운 것이므로 다시 띄운다. `APPLICATION FAILED`나 `BUILD FAILED`가 보이면 그 부분을 읽고 원인을 알린다. 비밀값이 섞인 줄은 옮기지 않는다.
+각 백엔드 로그에서 `Started .* in`이 나올 때까지 기다린다. 배포 백엔드 로그의 `The following 1 profile is active`가 `local`이면 잘못 띄운 것이므로 다시 띄운다. 3-2를 했다면 배포 백엔드 로그에 `앱 DB 기능을 켭니다. auth=PASSWORD`가 있는지 본다(`APP_DB_HOST가 필요합니다` 같은 기동 실패는 `.env`의 `APP_DB_*` 키가 빈 것이다). `APPLICATION FAILED`나 `BUILD FAILED`가 보이면 그 부분을 읽고 원인을 알린다. 비밀값이 섞인 줄은 옮기지 않는다.
 
 **서버 하나만 다시 띄울 때**(`.env`를 고친 뒤): 그 포트의 프로세스를 `local-e2e-down` 스킬과 같은 방법으로 끝내고, 위 명령 중 해당 줄만 다시 실행한다. Compose 값을 고쳤다면 `docker compose up -d`도 다시 실행한다.
 
