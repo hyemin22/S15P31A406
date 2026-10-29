@@ -42,8 +42,7 @@ class MetricsTargetApiTests : OpsIntegrationTest() {
         insertEvent(insertApp("stopping", AppStatus.OPERATING, prod = true), "STOP_STARTED")
         val restarting = insertApp("restarting", AppStatus.STOPPED, prod = true)
         insertEvent(restarting, "RESTART_STARTED")
-        val restoring = insertApp("restoring", AppStatus.ARCHIVED, prod = true)
-        insertEvent(restoring, "RESTORE_STARTED")
+        insertEvent(insertApp("restoring", AppStatus.DISPOSED, prod = true), "RESTORE_STARTED")
 
         val body =
             mockMvc
@@ -58,7 +57,6 @@ class MetricsTargetApiTests : OpsIntegrationTest() {
                 group(both, "both", "both.gscode.co.kr", "PROD"),
                 group(devOnly, "devonly", "devonly.dev.gscode.co.kr", "DEV"),
                 group(restarting, "restarting", "restarting.gscode.co.kr", "PROD"),
-                group(restoring, "restoring", "restoring.gscode.co.kr", "PROD"),
             ).joinToString(",", "[", "]")
         assertEquals(expected, body)
     }
