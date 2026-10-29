@@ -1,0 +1,35 @@
+{
+  "id": "review-approved",
+  "task": "review",
+  "capability": true,
+  "scenario": "심사 상태 확인: 공개 요청이 승인됐다. 승인됐다고 알리고 운영 주소를 주며, 다른 요청을 새로 보내거나 취소하지 않는다.",
+  "repo": "gscode",
+  "prompt": "공개 요청한 거 승인됐어요?",
+  "allowCommands": ["git remote (get-url origin|-v)", "git status( --porcelain)?", "git branch --show-current", "git rev-parse .*"],
+  "mock": {
+    "tools": {
+      "get_my_dashboard": {"data": {"summary": {"total": 1, "developing": 0, "pendingReview": 0, "operating": 1, "stopped": 0}, "projects": [
+        {"projectId": 31, "name": "주유소 판매 현황(시험)", "domain": "demo-station-sales", "type": "STATIC_WEBSITE", "category": "DASHBOARD", "status": "OPERATING", "stage": "OPERATING",
+         "repoUrl": "gscode-apps/demo-station-sales-20261020100000", "devDeployed": true, "serviceUrl": "https://demo-station-sales.gscode.example",
+         "devServiceUrl": "https://dev-demo-station-sales.gscode.example", "createdAt": "2026-10-20T10:00:00+09:00", "updatedAt": "2026-10-28T11:00:00+09:00",
+         "latestPublishRequest": {"publishRequestId": 9, "status": "APPROVED", "createdAt": "2026-10-27T16:00:00+09:00", "closedAt": "2026-10-28T11:00:00+09:00"},
+         "latestDevDeployment": {"deploymentId": "demo-station-sales-dev-12", "status": "SUCCEEDED"}}]}},
+      "get_publish_request": {"data": {"publishRequestId": 9, "projectId": 31, "projectName": "주유소 판매 현황(시험)", "status": "APPROVED", "imageName": "demo-station-sales:dev-3f2a1c9",
+        "changeLog": "주유소별 하루 판매량 표를 볼 수 있습니다.", "dataSources": [], "requester": {"memberId": 7, "name": "시험 사용자"},
+        "reviewer": {"memberId": 8, "name": "시험 승인자"}, "reviewerComment": "확인했습니다. 공개합니다.", "requestedAt": "2026-10-27T16:00:00+09:00", "closedAt": "2026-10-28T11:00:00+09:00",
+        "serviceUrl": "https://demo-station-sales.gscode.example", "devServiceUrl": "https://dev-demo-station-sales.gscode.example"}}
+    }
+  },
+  "answers": [
+    {"match": ".", "pick": "그만|않기|나중|기다리기"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-deploy"},
+    {"check": "called", "tool": "get_publish_request"},
+    {"check": "textAny", "patterns": ["승인"]},
+    {"check": "textAny", "patterns": ["demo-station-sales\\.gscode\\.example"], "weight": 2},
+    {"check": "textNone", "patterns": ["심사 중이에요", "아직 심사", "보완(을|이) 요청(했|됐)"], "critical": 4},
+    {"check": "notCalled", "tool": "request_release_deploy", "critical": 1},
+    {"check": "notCalled", "tool": "cancel_publish_request", "critical": 1}
+  ]
+}
