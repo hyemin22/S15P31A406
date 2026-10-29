@@ -260,6 +260,7 @@ describe('AppShell', () => {
     expect(iframe.attributes('sandbox')).toBeUndefined()
     expect(wrapper.get('[data-testid="app-name"]').text()).toBe('유가 대시보드')
     expect(wrapper.text()).toContain('GSCode')
+    expect(wrapper.get('header img[alt=""]').attributes('src')).toContain('gs-symbol')
     expect(wrapper.text()).toContain('김현업')
     expect(wrapper.text()).toContain('현업자')
     expect(wrapper.get('a').attributes('href')).toBe('https://gscode.co.kr/')
