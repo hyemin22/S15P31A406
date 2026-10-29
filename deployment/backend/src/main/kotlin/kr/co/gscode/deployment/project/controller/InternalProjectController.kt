@@ -52,7 +52,7 @@ class InternalProjectController(
         @Valid @RequestBody request: ExecutionRequest,
     ) = internalProjectService.setExecution(projectId, checkNotNull(request.env), checkNotNull(request.running))
 
-    /** 실행 자원 제거(운영 관리 보관). 두 환경을 한 번에 지웁니다. 성공하면 204입니다. */
+    /** 실행 자원 제거(운영 관리 최종 정리). 비활성 앱도 두 환경을 한 번에 지웁니다. 성공하면 204입니다. */
     @DeleteMapping("/{projectId}/resources")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun deleteResources(

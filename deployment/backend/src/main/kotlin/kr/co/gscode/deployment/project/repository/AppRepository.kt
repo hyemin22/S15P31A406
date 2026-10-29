@@ -21,6 +21,11 @@ interface AppRepository : JpaRepository<App, Long> {
         excluded: AppStatus,
     ): App?
 
+    /** 상태와 상관없이 앱 행을 잠가 읽습니다. 운영 관리 최종 정리처럼 비활성(`DISPOSED`) 앱도 다뤄야 할 때만 씁니다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM App a WHERE a.id = :id")
+    fun findAnyStatusByIdForUpdate(id: Long): App?
+
     fun existsByNameAndStatusNot(
         name: String,
         status: AppStatus,

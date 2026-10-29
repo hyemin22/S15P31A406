@@ -166,6 +166,18 @@ class InternalProjectApiTest(
     }
 
     @Test
+    fun `비활성 앱의 실행 자원도 지운다(운영 관리 최종 정리)`() {
+        val appId = insertApp("app-purge", "FE_BE", status = "DISPOSED")
+        manifests.enabled = true
+        manifests.files["apps/app-purge-$appId/app.yaml"] = "x"
+
+        deleteResources(appId).andExpect { status { isNoContent() } }
+        deleteResources(999).andExpect { error(404, "ERR-PROJ-01") }
+
+        assertEquals(emptyList(), manifests.files.keys.filter { it.startsWith("apps/app-purge-$appId/") })
+    }
+
+    @Test
     fun `승인 대기 요청을 취소로 끝내고, 대기 요청이 없어도 성공한다`() {
         val appId = insertApp("app-review", "FE_BE")
         insertPublishRequest(appId, "PENDING", null)
