@@ -14,9 +14,13 @@ templates/
 ├── sync-template.sh      # 템플릿 폴더를 템플릿 저장소에 올리는 스크립트 (CI sync-templates job이 실행)
 ├── frontend/             # 정적 앱 (type: frontend)
 │   ├── gscode.yaml
+│   ├── AGENTS.md         # AI 안내 (코드를 고치기 전에 get_rules를 부르라는 안내)
+│   ├── CLAUDE.md         # Claude Code 안내 (@AGENTS.md를 불러옴)
 │   └── frontend/         # Vue 3 + TypeScript, shadcn-vue
 └── fullstack/            # FE+BE+DB (type: fullstack), 1차 뼈대. DB 연결은 #36에서 추가
     ├── gscode.yaml
+    ├── AGENTS.md
+    ├── CLAUDE.md
     ├── frontend/         # 위 frontend/ + 샘플 API를 부르는 화면
     └── backend/          # Spring Boot + Kotlin, 기본 패키지 kr.co.gscode.app, 포트 8080
 ```
@@ -27,11 +31,13 @@ templates/
 
 | 넣은 것 | 넣지 않은 것 (담당 작업) |
 | --- | --- |
-| 화면 뼈대, 샘플 화면, 단위 테스트 | `AGENTS.md`, `CLAUDE.md` (#33) |
+| 화면 뼈대, 샘플 화면, 단위 테스트 | |
+| `AGENTS.md`, `CLAUDE.md`: 규칙 문장 없이 `get_rules` 호출 안내만 둡니다(S15P31A406-369) | |
 | 백엔드 뼈대, 샘플 API(`GET /api/v1/samples`), 헬스체크(`/actuator/health`), 지표(`/actuator/prometheus`) | Helm values (#35). 빌드·테스트 명령, 프론트엔드 OCI 패키징·S3 업로드, 백엔드 Dockerfile은 템플릿에 두지 않고 표준 파이프라인([`infra/jenkins`](../../infra/jenkins/README.md#표준-파이프라인))이 정합니다 |
 | `gscode.yaml` (`type`, `data`, `fullstack`만 `resources`) | DB 연결, SSO, 공통 UI, PostgreSQL·Athena 연계 샘플 (#36) |
 | `.gitignore`, `.gitattributes`, `.editorconfig` | 통합·E2E 테스트, `npm run gscode:check`, commit 전 Hook (#37) |
 
+- `AGENTS.md`는 Codex가, `CLAUDE.md`는 Claude Code가 읽습니다. `CLAUDE.md`는 `@AGENTS.md`로 같은 안내를 불러오고 Claude Code에만 필요한 내용만 더합니다. 회사 규칙의 문장은 두 파일에 옮기지 않습니다. 규칙의 원본은 운영 관리에서 발행하는 규칙 묶음이고, AI는 `get_rules`로 받습니다. 두 템플릿의 안내는 `projectType`과 폴더 설명만 다르므로, 고칠 때 두 곳을 함께 고칩니다.
 - 템플릿에는 `PLAN.md`를 넣지 않습니다. `PLAN.md`는 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)이 만들어 저장하는 파일입니다.
 - 프론트엔드에는 Nginx 설정과 Dockerfile을 두지 않습니다. 프론트엔드는 빌드 결과물(`dist`)을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest의 아티팩트를 S3에 올려 CloudFront로 제공합니다. 패키징과 업로드는 표준 파이프라인이 합니다.
 - 백엔드에는 아직 DB 의존성이 없습니다. 지금은 DB와 Docker 없이 실행하고 테스트할 수 있습니다. DB를 붙이는 방식은 #36에서 정합니다.
