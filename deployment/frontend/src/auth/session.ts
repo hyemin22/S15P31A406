@@ -40,6 +40,8 @@ function readInfo(token: string): Omit<LoginInfo, 'name' | 'email' | 'identityPr
 export function createSession(baseUrl: string) {
   const info = ref<LoginInfo | null>(null)
   const busy = ref(false)
+  // 로그아웃 중인지. 배경 재확인(restore)이 busy를 켜도 로그아웃 버튼은 잠그지 않습니다(S15P31A406-374).
+  const loggingOut = ref(false)
   const error = ref('')
   const notice = ref('')
   const initialized = ref(false)
@@ -247,11 +249,14 @@ export function createSession(baseUrl: string) {
   }
 
   async function logout() {
-    if (busy.value) return
-    busy.value = true
+    if (loggingOut.value) return
+    loggingOut.value = true
     error.value = ''
     clearTimeout(timer)
     try {
+      // 창 포커스로 시작된 재확인이 끝날 때까지 기다린 뒤 로그아웃합니다. 예전에는 이때 누른 클릭이 무시됐습니다.
+      if (pending) await pending.catch(() => undefined)
+      busy.value = true
       await serialize(async () => {
         const response = await post('logout')
         if (response.status !== 204) throw new Error('로그아웃하지 못했습니다. 다시 시도해 주세요.')
@@ -264,6 +269,7 @@ export function createSession(baseUrl: string) {
       schedule()
     } finally {
       busy.value = false
+      loggingOut.value = false
     }
   }
 
@@ -277,6 +283,7 @@ export function createSession(baseUrl: string) {
   return {
     info,
     busy,
+    loggingOut,
     error,
     notice,
     initialized,
