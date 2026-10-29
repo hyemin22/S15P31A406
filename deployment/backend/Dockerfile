@@ -15,8 +15,7 @@ COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
 COPY common/rules/build.gradle.kts common/rules/
 COPY common/notification-webhook/build.gradle.kts common/notification-webhook/
-RUN sed -i 's/
-$//' gradlew && chmod +x gradlew
+RUN sed -i 's/$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/
 COPY common/rules/src/main/ common/rules/src/main/
 COPY common/notification-webhook/src/main/ common/notification-webhook/src/main/
