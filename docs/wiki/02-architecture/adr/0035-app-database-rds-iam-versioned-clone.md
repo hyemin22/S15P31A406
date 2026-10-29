@@ -199,7 +199,19 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
   - **크기 확인 단계**는 환경 값 `env.databaseServer.sizeGuard`(`image`, `command`, `args`)로 켭니다. 기본은 비어 있어 Flyway(`migrate`)만 본 컨테이너로 돕니다.
     - 이미지를 넣으면 `migrate`가 initContainer가 되고, 본 컨테이너 `size-guard`가 같은 관리 계정으로 접속합니다.
     - 접속 값은 `PGHOST`·`PGPORT`·`PGDATABASE`·`PGUSER`·`GSCODE_DB_AUTH`(`iam`|`password`)이고, 운영은 `PGSSLMODE=require`·`AWS_REGION`, 로컬은 `PGPASSWORD`를 더 받습니다.
-    - 이미지와 명령은 작업 3(S15P31A406-343)에서 정합니다.
+    - 이미지와 명령(S15P31A406-343에서 정함): 이미지는 **배포 플랫폼 이미지**(`gscode/deployment-backend`, PG16 클라이언트 포함)이고, 명령은 Spring을 띄우지 않는 진입점 `SizeGuardMainKt`입니다. 운영 값은 다음과 같습니다(태그는 배포 플랫폼과 같은 것을 씀).
+
+      ```yaml
+      sizeGuard:
+        image: <ECR>/gscode/deployment-backend:<태그>
+        command: ["java", "-cp", "/app/app.jar", "-Dloader.main=kr.co.gscode.deployment.appdb.guard.SizeGuardMainKt",
+                  "org.springframework.boot.loader.launch.PropertiesLauncher"]
+        args: []
+      ```
+
+      - 새 이미지·ECR 저장소를 만들지 않습니다. IAM 토큰은 AWS SDK(Pod Identity 기본 자격 증명)로 만들고, 문장은 JDBC로 한 트랜잭션에서 실행합니다. `aws` CLI·`psql`이 필요 없습니다.
+      - 트리거를 하나라도 붙이지 못하면 종료 코드 1로 Job이 실패합니다. 출력에 비밀번호·토큰을 남기지 않습니다.
+      - 이미지 확인은 플랫폼 CI(`image-deployment-backend`)가 PG16 도구와 이 진입점을 실행해 봅니다.
 - **실패한 마이그레이션은 롤백됩니다.** PostgreSQL은 DDL도 트랜잭션으로 처리합니다. Flyway는 기본값으로 스크립트마다 트랜잭션을 쓰므로 **`spring.flyway.group=true`로 대기 중인 마이그레이션 전체를 한 트랜잭션**으로 묶습니다. 셋 중 둘째가 실패해도 첫째까지 되돌아갑니다. `mixed=false`, `out-of-order=false`, `clean-disabled=true`, `validate-on-migrate=true`입니다.
 - **트랜잭션 밖에서 도는 문장은 가드레일 규칙으로 금지**합니다(Jenkins 정적 검사, 14). `CREATE/DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `VACUUM`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`, 트랜잭션 제어(`BEGIN`, `COMMIT`, `ROLLBACK`), 스크립트 설정 `executeInTransaction=false`, Java 마이그레이션입니다. 마이그레이션은 `src/main/resources/db/migration/V*__*.sql`만 둡니다. 복제본은 다른 연결이 없어 `CONCURRENTLY`가 필요 없습니다.
 - 확인용 배포가 테스트 DB를 매번 새로 복제하므로, 아직 공개하지 않은 마이그레이션 파일은 고쳐도 체크섬 오류가 나지 않습니다. **이미 공개된 마이그레이션 파일을 고치면** 다음 배포에서 검증이 실패합니다. 가드레일이 로컬 검사에서 미리 알립니다(공개 DB의 `flyway_schema_history`와 비교).
@@ -613,6 +625,44 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
 - `auto_explain`(실행 계획 기록)은 쓰지 않습니다.
 - 구현은 작업 6(S15P31A406-346)에서 운영 관리 INT-06과 함께 합니다.
 
+### 15. 앱 DB 제공 모듈 (작업 3, S15P31A406-343)
+
+배포 플랫폼의 `kr.co.gscode.deployment.appdb` 패키지입니다. 화면·REST API는 없고, 다음 작업이 부르는 **서비스 메서드**(`AppDatabaseService`)만 둡니다. 내부 API가 없으므로 API 명세에는 오류 코드(ERR-ADB-01·02)만 더했습니다.
+
+- **기능 플래그** `APP_DB_ENABLED`(`gscode.app-db.enabled`)는 기본 `false`입니다. 꺼져 있으면 `isEnabled`가 거짓이고 다른 메서드는 `AppDbDisabledException`을 던집니다. 346·347을 운영에 릴리스할 때 켭니다.
+- **구성 요소**: 자격 증명(`IamAppDbCredentials`: RDS IAM 토큰 / `PasswordAppDbCredentials`: `APP_DB_LOCAL_PASSWORD_KEY`로 만든 역할 이름의 HMAC-SHA256), DB 제공 계정 SQL(`AppDbProvisioner`), PG16 도구(`PgTools`), S3 백업(`S3AppDbBackupStore`), 용량(`AppDbCapacity` + `CloudWatchFreeStorageProbe`), pod 접속 수단(`PodIdentityWorkloadAccess` / 로컬 `KubectlSecretWorkloadAccess`), 크기 확인(`SizeGuard`, `SizeGuardMainKt`).
+- **같은 앱의 작업은 부르는 쪽이 한 번에 하나씩** 부릅니다(확인용 배포와 전환은 이미 서로 막음). 메서드는 다시 불러도 같은 결과라, 중단 복구는 같은 메서드를 다시 부르면 됩니다.
+
+| 메서드 | 하는 일 | 부르는 곳 |
+| --- | --- | --- |
+| `checkCapacity(n = 1)` | 1차 차단(잠금 없음). 모자라면 ERR-ADB-01, `FreeStorageSpace`를 읽지 못하면 ERR-COMMON-07 | 346 DEP-01·02, 347 APR-03, 11 DEP-13 |
+| `prepareApp(appId)` | 역할 여섯 개(연결 한도, 역할별 설정, 운영 `rds_iam`·로컬 비밀번호)와 pod 접속 수단(운영 Pod Identity 연결 넷·태그 `gscode:purpose=app-db`, 로컬 Secret `app-db-dev`·`app-db-prod`) | 346: 3절 「커밋 순서」의 3단계(routing Synced·Healthy 뒤, release 커밋 전). 켜진 앱도 배포마다 불러도 됨 |
+| `reserve(appId, env, deploymentId?, publishRequestId?)` | 2차 차단: advisory lock 아래 다시 계산하고 `CREATING` 행을 넣어 예약. `name`이 정해짐 | 347 `RESERVE_SPACE`(잠금 전), 11 롤백 |
+| `createTestDatabase(appId, deploymentId)` | 테스트 DB: 예약 → 만들기 → 공개 DB가 있으면 잠그지 않고 복제(없으면 빈 DB). 실패하면 지우고 예약을 돌려준 뒤 예외 | 346 HOOK-01 비동기 단계 |
+| `build(appDatabaseId, cloneFromId?)` | 예약한 DB를 만들고 권한·크기 확인 함수·기본 권한을 적용, 원본이 있으면 `pg_dump \| pg_restore` 뒤 권한 재적용 | 347 `CLONE` |
+| `lockWrites(appId)` / `unlockWrites(appId)` | 공개 쓰기 잠금(쓰기 중인 트랜잭션은 10초 기다린 뒤 그 세션만 끊음) / 해제 | 347 `LOCK_WRITES`, 실패 처리 3, `UNLOCK_WRITES`, 11 |
+| `activate(appDatabaseId)` | `CREATING` → `ACTIVE`, 같은 환경의 이전 `ACTIVE` → `RETIRED`(한 트랜잭션), 이전 행을 돌려줌 | 346: 새 확인용 pod Healthy 뒤, 347 `SWITCH_ROUTE` |
+| `closeRetired(appDatabaseId)` | 교체된 DB에서 제한 계정 `CONNECT` 회수·세션 끊기(관리 계정은 그대로) | 347 `UNLOCK_WRITES` 앞부분(그다음 `unlockWrites`) |
+| `recordMigrationDuration(id, ms)` | `migration_duration_ms` 기록 | 346(14절 30초 경고) |
+| `discard(appDatabaseId)` | `CREATING` → DB 삭제 → `DROPPED`(백업 없음, 예약 반환) | 만들기·복제·마이그레이션 실패, 347 실패 처리 2 |
+| `dropRetired(appDatabaseId)` | `RETIRED` → 공개 DB는 S3 백업(`backup/{앱 ID}/db/{DB 이름}.dump`)·`pg_restore --list` 검증 뒤 삭제, 테스트 DB는 바로 삭제 → `DROPPED`. 백업이 실패하면 지우지 않음 | 346 이전 테스트 DB, 347 6단계, 다음 정리 배치 |
+| `restoreBackup(appDatabaseId, backupKey)` | 예약한 DB를 만들고 S3 백업을 복원 | 11 DEP-13 |
+| `deleteApp(appId)` | 남은 앱 DB 전부·역할 여섯 개·pod 접속 수단 삭제(백업은 운영 관리가 먼저 함) | 10 INT-06 「앱 DB 삭제」(350) |
+| `measureSizes()` | `pg_database_size`를 재서 `app_database.size_bytes`에 기록 | 1분 측정(주기 실행·알림은 남은 일) |
+
+```text
+reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate─▶ ACTIVE ─(다음 activate)─▶ RETIRED ─dropRetired─▶ DROPPED
+               └──────── discard(만들기·복제·마이그레이션 실패, 전환에 실패한 복제본) ──────────────────────▶ DROPPED
+```
+
+- **공개 승인 전환에서의 순서(347)**: `checkCapacity` → `reserve(PROD, publishRequestId)` → `lockWrites` → `build(new, cloneFromId = 지금 공개 DB)` → release 커밋·마이그레이션·재시작 → `activate(new)` → `closeRetired(old)` → `unlockWrites` → `dropRetired(old)`. 실패하면 `discard(new)` → `unlockWrites`.
+- **확인용 배포에서의 순서(346)**: (처음이면 `app.yaml` 커밋·routing 대기 뒤) `prepareApp` → `createTestDatabase` → release 커밋 → 새 pod Healthy → `activate(new)` → `dropRetired(이전 테스트 DB)`. 실패하면 `discard(new)`.
+- **설정**(`gscode.app-db.*`, `.env.example`): 운영 `APP_DB_AUTH=iam`, `APP_DB_HOST`(RDS 주소), `APP_DB_RDS_INSTANCE_ID`(CloudWatch 차원), `APP_DB_EKS_CLUSTER`, `APP_DB_CONNECT_ROLE_ARN`(Terraform 출력 `app_db_connect_role_arn`), `APP_DB_BACKUP_BUCKET`(운영 관리 버킷), `AWS_REGION`. 로컬은 [로컬 통합 테스트 「앱 전용 DB」](../../03-conventions/local-e2e.md#앱-전용-db-s15p31a406-343).
+- **쓰기 중인 트랜잭션 찾기**: 쓰기 잠금 때 기다릴 세션은 `pg_locks`에서 자기 트랜잭션 ID 잠금(`transactionid`, `ExclusiveLock`)을 가진 제한 계정 세션입니다. DB 제공 계정은 앱 역할의 권한을 물려받지 않아(`createrole_self_grant = 'set'`) `pg_stat_activity`의 `backend_xid`가 보이지 않지만, `pg_locks`는 누구나 읽을 수 있습니다.
+- **로컬·pgaudit**: pgaudit가 없는 서버(로컬)에서는 역할에 `pgaudit.log`를 걸지 않습니다.
+- **테스트**: 단위 테스트(이름·HMAC·IAM 토큰 서명·역할 설정·Pod Identity·CloudWatch·kubectl Secret은 가짜 클라이언트)와 Testcontainers PostgreSQL 16 통합 테스트(DB 만들기, 역할 권한, 크기 트리거, 쓰기 잠금, 용량 예약, 복제·백업·복원, 지우기). 복제·백업 테스트는 PG16 도구가 있어야 하므로 CI 잡 `deployment-app-db-tests`가 따로 돌립니다.
+- **남은 일**(작업 3 범위 중 이 MR 밖): 1분 크기 측정의 주기 실행과 80%·한도 초과 알림, ERR-ADB-01·앱 몫 80% 관리자 알림, 「공간 정리」(`VACUUM FULL`), 복제 수를 올릴 때 제한 계정 연결 한도(`2 × 복제 수 + 1`) 바꾸기, 배포 플랫폼 운영 환경 변수(플랫폼 앱 차트)와 `env.databaseServer.sizeGuard` 값 넣기.
+
 ## 영향
 
 - **ADR 0011 일부 수정**: 앱 DB가 있는 앱의 승인은 즉시 끝나지 않는 비동기 전환입니다. 승인 API는 202로 답하고, 실패하면 공개 요청이 전환 실패로 끝납니다(승인을 되돌리는 502가 아님). 앱 DB가 없는 앱은 그대로입니다.
@@ -643,7 +693,7 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
 | --- | --- | --- | --- |
 | 1 | RDS 파라미터 그룹(pgaudit)·IAM 인증 켜기, 공용 IAM 역할(세션 태그 ABAC), 배포 플랫폼·운영 관리 정책(배포 플랫폼에 `cloudwatch:GetMetricStatistics`), DB 제공 계정·PUBLIC 회수·`temp_file_limit`·`log_min_duration_statement` 권한, `log_parameter_max_length = 0`, 연결 수·`FreeStorageSpace` 경보. 저장공간 자동 확장은 켜지 않음 | 인프라(사람이 적용, 재부팅 창) | — |
 | 2 | `[ERD]` 공개 요청 새 상태·전환 단계, `app_database`, `app_sql_audit`, 심사 중 판정·`backup_target` 함수 | 공통 DB | — |
-| 3 | 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구. 용량 관리(13): 잠금 아래 예약 계산(2차 차단)·`CREATING` 예약, 크기 확인 함수(`gscode_guard`), 계정 제한(문장 시간·연결 수·임시 파일), 1분 크기 측정·알림, ERR-ADB-01 관리자 알림, 「공간 정리」(`VACUUM FULL`), 트리거를 붙이는 플랫폼 이미지 | 배포 플랫폼 | 2 (운영 반영은 1) |
+| 3 | (모듈은 S15P31A406-343, 15절) 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구. 용량 관리(13): 잠금 아래 예약 계산(2차 차단)·`CREATING` 예약, 크기 확인 함수(`gscode_guard`), 계정 제한(문장 시간·연결 수·임시 파일), 1분 크기 측정·알림, ERR-ADB-01 관리자 알림, 「공간 정리」(`VACUUM FULL`), 트리거를 붙이는 플랫폼 이미지 | 배포 플랫폼 | 2 (운영 반영은 1) |
 | 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(Flyway 뒤 크기 확인 트리거 붙이기), 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
 | 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플, 연결 풀 1, `GS001` 안내, `ddl-auto` 고정)과 가드레일 규칙(Jenkins 정적 검사, 14). S15P31A406-345 | 가드레일 | — (4와 병행) |
 | 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구). DEP-01·02의 용량 확인(1차 차단, ERR-ADB-01)과 공간 부족 실패 사유. 마이그레이션 걸린 시간 기록과 30초 경고(14). S15P31A406-346 | 배포 플랫폼·포털 | 3, 4, 5 |
