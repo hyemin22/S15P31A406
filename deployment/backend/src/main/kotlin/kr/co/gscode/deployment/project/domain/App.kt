@@ -94,6 +94,21 @@ class App(
     var developDeploymentId: String? = null
         protected set
 
+    /**
+     * 최근 확인용 배포의 테스트 DB 단계입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절, DB 변경 0012).
+     * 앱 DB를 쓰는 배포만 있고, 실패했으면 실패한 단계에 머뭅니다. 새 배포를 요청하면 지웁니다.
+     */
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(name = "develop_deploy_db_step")
+    var developDeployDbStep: DevelopDeployDbStep? = null
+        protected set
+
+    /** 최근 확인용 배포를 플랫폼 쪽에서 실패로 끝낸 사유입니다(테스트 DB 단계 실패, 마이그레이션 로그 끝부분, 비밀값 가림). */
+    @Column(name = "develop_deploy_error")
+    var developDeployError: String? = null
+        protected set
+
     /** DB 기본값으로 정해지고, 저장한 뒤 다시 읽어 옵니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)
@@ -120,6 +135,40 @@ class App(
     fun startDevelopDeploy(deploymentId: String) {
         developDeploymentId = deploymentId
         developDeployStatus = DevelopDeployStatus.BUILDING
+        developDeployDbStep = null
+        developDeployError = null
+    }
+
+    /** 최근 확인용 배포가 [deploymentId]이고 진행 중이면 테스트 DB 단계를 [step]으로 바꿉니다. 끝난 뒤 정리(성공·실패 처리)에서는 [force]로 바꿉니다. */
+    fun moveDevelopDeployDbStep(
+        deploymentId: String,
+        step: DevelopDeployDbStep,
+        force: Boolean = false,
+    ): Boolean {
+        if (developDeploymentId != deploymentId) return false
+        if (!force && developDeployStatus?.inProgress != true) return false
+        developDeployDbStep = step
+        return true
+    }
+
+    /** 최근 확인용 배포가 [deploymentId]이고 진행 중이면 [error] 사유로 실패로 끝냅니다. */
+    fun failDevelopDeploy(
+        deploymentId: String,
+        error: String,
+    ): Boolean {
+        if (!advanceDevelopDeploy(deploymentId, DevelopDeployStatus.FAILED)) return false
+        developDeployError = error
+        return true
+    }
+
+    /** 이미 실패로 끝난 최근 확인용 배포에 사유를 남깁니다(반영 판정이 실패로 끝낸 뒤 마이그레이션 로그를 읽은 때). */
+    fun recordDevelopDeployError(
+        deploymentId: String,
+        error: String,
+    ): Boolean {
+        if (developDeploymentId != deploymentId || developDeployStatus != DevelopDeployStatus.FAILED) return false
+        developDeployError = error
+        return true
     }
 
     /**
@@ -197,6 +246,24 @@ enum class DevelopDeployStatus {
     /** 아직 끝나지 않은 상태입니다. 화면은 이 동안만 다시 읽습니다. */
     val inProgress: Boolean
         get() = this == BUILDING || this == DEPLOYING
+}
+
+/**
+ * 확인용 배포의 테스트 DB 단계입니다(ADR 0035 3·6절). 플랫폼 DB의 `dev_deploy_db_step`과 같습니다.
+ * 앱 준비 → 테스트 DB 만들기·복제 → release 커밋·마이그레이션 → 새 pod 기동·테스트 DB 교체 순서로 갑니다.
+ */
+enum class DevelopDeployDbStep {
+    /** `app.yaml`의 `appDatabase: true` 커밋, 라우팅 Application 대기, DB 역할·Pod Identity 연결(로컬 Secret). */
+    PREPARE_APP,
+
+    /** 테스트 DB 예약(2차 용량 확인)·만들기·공개 DB 복제. */
+    CREATE_DATABASE,
+
+    /** release 커밋과 PreSync 마이그레이션 Job. */
+    MIGRATE,
+
+    /** 마이그레이션이 끝났습니다. 새 확인용 pod가 뜨면 새 테스트 DB를 쓰는 것으로 바꾸고(activate) 이전 테스트 DB를 지웁니다. 성공하면 이 단계에 머뭅니다. */
+    ACTIVATE,
 }
 
 /** 앱의 생애 단계입니다. 폐기(DISPOSED)된 앱은 이름·도메인 중복 검사와 1인당 개수에서 빠집니다. */

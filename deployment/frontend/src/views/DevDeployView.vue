@@ -12,6 +12,7 @@ import { formatDateTime } from '@/lib/format'
 import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -32,6 +33,12 @@ const UNDER_REVIEW = 'ERR-DEP-08'
 /** 공개 심사 중에는 심사관이 보는 확인용 화면이 바뀌지 않도록 확인용 배포를 막습니다. 앱 상세와 같은 문구입니다. */
 const UNDER_REVIEW_REASON = '공개 심사 중에는 확인용 배포를 할 수 없습니다'
 
+/** 테스트 DB를 쓰면 보여 주는 안내(ADR 0035 6절). MCP request_dev_deploy 설명과 같은 문구입니다. */
+const TEST_DB_NOTICE =
+  '확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워집니다'
+/** 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다(ERR-ADB-10). */
+const PUBLIC_DB_REASON = '공개 DB가 있는 앱은 테스트 DB를 끌 수 없습니다'
+
 // 화면 명세(DEP-01)의 「Codex에서 하기」 프롬프트
 const CODEX_PROMPT =
   'npm run gscode:check로 로컬 검사를 하고, 통과하면 GSCode MCP로 확인용 배포를 요청해 줘. ' +
@@ -47,6 +54,16 @@ const submitting = ref(false)
 const errorMessage = ref('')
 const started = ref<DeploymentStarted | null>(null)
 const copied = ref(false)
+/** 「테스트 DB 사용」 선택. 앱을 불러오면 지금 설정으로 맞춥니다. */
+const useTestDb = ref(false)
+
+/** 백엔드가 있는 앱(FE_BE)이고 서버에서 앱 전용 DB를 켤 수 있을 때만 선택을 보여 줍니다. 이미 켠 앱은 늘 보여 줍니다. */
+const appDatabase = computed(() => project.value?.appDatabase ?? null)
+const showTestDb = computed(
+  () => !!appDatabase.value && (appDatabase.value.available || appDatabase.value.enabled),
+)
+/** 공개 DB가 있으면 끌 수 없으므로 선택을 막습니다. */
+const testDbLocked = computed(() => !!appDatabase.value?.publicDatabase && useTestDb.value)
 
 /** 승인 대기 중인 공개 요청이 있으면 요청 버튼을 막습니다. */
 const underReview = computed(() => !!project.value?.pendingPublishRequest)
@@ -77,6 +94,7 @@ async function loadBranches() {
 async function load() {
   try {
     project.value = await getProject(props.projectId)
+    useTestDb.value = project.value.appDatabase?.enabled ?? false
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       notFound.value = true
@@ -103,7 +121,10 @@ async function submit() {
   errorMessage.value = ''
   submitting.value = true
   try {
-    started.value = await requestDevDeploy(props.projectId, gitRef.value)
+    // 지금 설정과 다를 때만 켜기·끄기를 보냅니다.
+    const current = appDatabase.value?.enabled ?? false
+    const change = showTestDb.value && useTestDb.value !== current ? useTestDb.value : undefined
+    started.value = await requestDevDeploy(props.projectId, gitRef.value, change)
   } catch (error) {
     errorMessage.value = messageOf(error, '확인용 배포를 요청하지 못했습니다. 다시 시도해 주세요.')
     if (error instanceof ApiError && error.code === REF_NOT_FOUND) {
@@ -200,6 +221,28 @@ onMounted(load)
               </span>
             </label>
           </RadioGroup>
+        </div>
+
+        <div v-if="showTestDb" class="flex flex-col gap-2">
+          <span class="font-bold">테스트 DB</span>
+          <label class="flex items-center gap-2" :class="testDbLocked && 'text-muted-foreground'">
+            <Checkbox
+              :model-value="useTestDb"
+              :disabled="testDbLocked"
+              aria-describedby="test-db-notice"
+              @update:model-value="useTestDb = $event === true"
+            />
+            테스트 DB 사용
+          </label>
+          <p
+            v-if="useTestDb"
+            id="test-db-notice"
+            role="note"
+            class="text-caption text-muted-foreground"
+          >
+            {{ TEST_DB_NOTICE }}.
+            <template v-if="testDbLocked">{{ PUBLIC_DB_REASON }}.</template>
+          </p>
         </div>
 
         <p v-if="underReview" role="status" class="text-caption text-muted-foreground">

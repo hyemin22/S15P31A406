@@ -7,7 +7,9 @@ import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.StageReport
 import kr.co.gscode.deployment.jenkins.StageStatus
 import kr.co.gscode.deployment.manifest.DevDeployStage
+import kr.co.gscode.deployment.project.domain.DevelopDeployDbStep
 import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
+import java.time.Duration
 import java.time.OffsetDateTime
 
 /** 개발 배포 요청(DEP-01)입니다. */
@@ -16,6 +18,17 @@ data class DevDeployRequest(
     @field:NotBlank(message = "필수 값입니다.")
     @field:Size(max = 255, message = "255자 이하여야 합니다.")
     val gitRef: String?,
+    /**
+     * 앱 전용 DB(테스트 DB)를 켜거나 끕니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11절).
+     * 비우면 지금 설정 그대로입니다. 한 번 켜면 이후 배포도 켜진 채이고, 공개 DB가 있으면 끌 수 없습니다(ERR-ADB-10).
+     */
+    @field:io.swagger.v3.oas.annotations.media.Schema(
+        description =
+            "앱 전용 DB(테스트 DB)를 쓰려면 true. 백엔드가 있는 앱(FE_BE)만 됩니다. 한 번 켜면 이후 배포도 켜진 채이므로 보통 비워 둡니다. " +
+                "켠 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워집니다. " +
+                "공개 DB가 있는 앱은 false로 끌 수 없습니다.",
+    )
+    val appDatabase: Boolean? = null,
 )
 
 /** 개발 배포를 시작한 결과입니다. DEP-01은 202 Accepted로 이 값을 돌려줍니다. */
@@ -48,7 +61,65 @@ data class PipelineResponse(
      * 앱 코드 문제가 아니므로 코드를 고치지 않고 다시 배포를 요청합니다.
      */
     val platformFailure: Boolean = false,
+    /** 앱 전용 DB를 쓰는 배포의 테스트 DB 단계입니다(ADR 0035 6·14절). 앱 DB를 쓰지 않거나 최근 배포가 아니면 null입니다. */
+    val database: DatabaseStageResponse? = null,
 ) {
+    /** 테스트 DB 단계(DB 단계)입니다. 마이그레이션이 [MIGRATION_WARNING_THRESHOLD]를 넘으면 [migrationWarning]이 있습니다. */
+    data class DatabaseStageResponse(
+        /** 지금 단계 또는 실패한 단계입니다. 성공하면 `ACTIVATE`입니다. */
+        val step: DevelopDeployDbStep,
+        val label: String,
+        val status: StageStatus,
+        /** 테스트 DB에서 마이그레이션(Flyway)이 걸린 시간입니다. 아직 모르면 null입니다. */
+        val migrationDurationMs: Int?,
+        val migrationWarning: String?,
+    )
+
+    /**
+     * 테스트 DB 단계를 넣습니다. 단계 목록에는 개발 배포 단계 바로 앞에 `App Database`로 넣습니다.
+     * release를 커밋하기 전(앱 DB 준비·테스트 DB 만들기)이면 배포는 진행 중이고 개발 배포 단계는 아직 실행하지 않았습니다.
+     * 그 단계에서 실패했으면 앱 코드 문제가 아니므로 [platformFailure]입니다. 마이그레이션 실패는 앱 코드 문제라 아닙니다.
+     */
+    fun withDatabase(
+        step: DevelopDeployDbStep,
+        deployStatus: DevelopDeployStatus,
+        migrationDurationMs: Int?,
+    ): PipelineResponse {
+        val beforeCommit = step == DevelopDeployDbStep.PREPARE_APP || step == DevelopDeployDbStep.CREATE_DATABASE
+        val stageStatus =
+            when (deployStatus) {
+                DevelopDeployStatus.BUILDING -> StageStatus.NOT_RUN
+                DevelopDeployStatus.DEPLOYING -> StageStatus.IN_PROGRESS
+                DevelopDeployStatus.SUCCEEDED -> if (beforeCommit) StageStatus.NOT_RUN else StageStatus.SUCCESS
+                DevelopDeployStatus.FAILED -> if (step == DevelopDeployDbStep.ACTIVATE) StageStatus.SUCCESS else StageStatus.FAILURE
+                DevelopDeployStatus.CANCELED -> StageStatus.ABORTED
+            }
+        val database =
+            DatabaseStageResponse(step, dbStepLabel(step), stageStatus, migrationDurationMs, migrationWarning(migrationDurationMs))
+        val dbStage = StageResponse(DATABASE_STAGE, stageStatus, null)
+        val others = stages.filterNot { it.name == DATABASE_STAGE || (beforeCommit && it.name == PLATFORM_STAGE) }
+        val deployIndex = others.indexOfFirst { it.name == DEV_DEPLOY_STAGE }
+        var withDb =
+            if (deployIndex < 0) others + dbStage else others.subList(0, deployIndex) + dbStage + others.subList(deployIndex, others.size)
+        if (!beforeCommit) return copy(stages = withDb, database = database)
+        // release를 커밋하기 전: 개발 배포 단계는 아직 실행하지 않았습니다.
+        withDb = withDb.map { if (it.name == DEV_DEPLOY_STAGE) it.copy(status = StageStatus.NOT_RUN) else it }
+        if (withDb.none { it.name == DEV_DEPLOY_STAGE }) withDb = withDb + StageResponse(DEV_DEPLOY_STAGE, StageStatus.NOT_RUN, null)
+        return when (deployStatus) {
+            DevelopDeployStatus.DEPLOYING ->
+                copy(status = PipelineStatus.IN_PROGRESS, failedStage = null, stages = withDb, platformFailure = false, database = database)
+            DevelopDeployStatus.FAILED ->
+                copy(
+                    status = PipelineStatus.FAILED,
+                    failedStage = DATABASE_STAGE,
+                    stages = withDb,
+                    platformFailure = true,
+                    database = database,
+                )
+            else -> copy(stages = withDb, database = database)
+        }
+    }
+
     data class StageResponse(
         val name: String,
         val status: StageStatus,
@@ -101,6 +172,18 @@ data class PipelineResponse(
 
         /** 앱 단계가 끝난 뒤 플랫폼 쪽 처리(결과 알림 등)를 가리키는 단계 이름입니다. Jenkinsfile에는 없고 플랫폼이 붙입니다. */
         const val PLATFORM_STAGE = "Platform"
+
+        /** 테스트 DB 단계(앱 DB 준비·테스트 DB 만들기·마이그레이션) 이름입니다. Jenkinsfile에는 없고 플랫폼이 붙입니다. */
+        const val DATABASE_STAGE = "App Database"
+
+        /** 마이그레이션이 이보다 오래 걸리면 경고합니다(ADR 0035 14절, 제안값). 공개 승인 때 그동안 공개 앱의 저장이 막힙니다. */
+        val MIGRATION_WARNING_THRESHOLD: Duration = Duration.ofSeconds(30)
+
+        /** 마이그레이션 경고 문구입니다. 기준을 넘지 않았거나 모르면 null입니다. DEP-06과 공개 요청 화면(PROJ-02)이 같은 문구를 씁니다. */
+        fun migrationWarning(durationMs: Int?): String? {
+            if (durationMs == null || durationMs <= MIGRATION_WARNING_THRESHOLD.toMillis()) return null
+            return "마이그레이션이 테스트 DB에서 ${(durationMs + 999) / 1000}초 걸렸습니다. 공개 승인 때 그동안 공개 앱의 저장이 막힙니다."
+        }
 
         /** Jenkinsfile의 PIPELINE_STAGES와 같은 앱 단계입니다. */
         private val APP_STAGES = listOf("Verify", "Build", "Test", "Push Image")
@@ -170,6 +253,7 @@ private fun stageKey(name: String): String =
         "Test" -> "TEST"
         "Push Image" -> "PUSH_IMAGE"
         "Deploy Dev" -> "DEPLOY_DEV"
+        "App Database" -> "APP_DATABASE"
         "Platform" -> "PLATFORM"
         else -> "UNKNOWN"
     }
@@ -181,8 +265,17 @@ private fun stageLabel(name: String): String =
         "Test" -> "테스트"
         "Push Image" -> "이미지 저장"
         "Deploy Dev" -> "개발 배포"
+        "App Database" -> "테스트 DB"
         "Platform" -> "플랫폼 처리"
         else -> "기타"
+    }
+
+private fun dbStepLabel(step: DevelopDeployDbStep): String =
+    when (step) {
+        DevelopDeployDbStep.PREPARE_APP -> "앱 DB 준비"
+        DevelopDeployDbStep.CREATE_DATABASE -> "테스트 DB 만들기"
+        DevelopDeployDbStep.MIGRATE -> "마이그레이션"
+        DevelopDeployDbStep.ACTIVATE -> "새 버전 기동"
     }
 
 /** DEP-10 빌드 로그입니다. 단계별로 나누지 않은 전체 로그의 뒷부분이며, 진행 중이면 그때까지의 로그입니다. */

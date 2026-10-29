@@ -35,7 +35,9 @@ class ProjectDeploymentController(
         name = "request_dev_deploy",
         destructive = true,
         apiId = "DEP-01",
-        description = "내 프로젝트의 브랜치나 커밋(gitRef)을 검사·빌드해 확인용 주소에 배포합니다. 끝까지 기다리지 않고 배포 ID를 돌려주므로 get_pipeline_status로 진행 상황을 봅니다.",
+        description =
+            "내 프로젝트의 브랜치나 커밋(gitRef)을 검사·빌드해 확인용 주소에 배포합니다. 끝까지 기다리지 않고 배포 ID를 돌려주므로 get_pipeline_status로 진행 상황을 봅니다. " +
+                "앱 전용 DB를 켠 앱(appDatabase)은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워지므로 요청 전에 사용자에게 알립니다.",
     )
     @PostMapping("/dev")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -43,7 +45,14 @@ class ProjectDeploymentController(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: DevDeployRequest,
     ): ApiResponse<DeploymentStartedResponse> =
-        ApiResponse(devDeploymentService.start(currentMemberProvider.currentMemberId(), projectId, checkNotNull(request.gitRef).trim()))
+        ApiResponse(
+            devDeploymentService.start(
+                currentMemberProvider.currentMemberId(),
+                projectId,
+                checkNotNull(request.gitRef).trim(),
+                request.appDatabase,
+            ),
+        )
 
     /** DEP-02 공개 배포 요청. 승인자가 승인(APR-03)하면 공개됩니다. */
     @McpApi(

@@ -95,6 +95,9 @@ enum class ErrorCode(
     APP_DB_NOT_AVAILABLE(HttpStatus.CONFLICT, "ERR-ADB-06", "이 환경에는 쓸 수 있는 앱 DB가 없습니다."),
     APP_DB_BUSY(HttpStatus.CONFLICT, "ERR-ADB-07", "이미 실행 중인 SQL이 있거나 앱 DB 연결이 모두 쓰이고 있습니다. 잠시 뒤 다시 실행해 주세요."),
     APP_DB_PROMOTING(HttpStatus.CONFLICT, "ERR-ADB-08", "공개 승인 전환 중이라 공개 DB는 조회만 할 수 있습니다. 전환이 끝난 뒤 다시 실행해 주세요."),
+    APP_DB_UNSUPPORTED_APP_TYPE(HttpStatus.CONFLICT, "ERR-ADB-09", "앱 전용 DB는 백엔드가 있는 앱(FE_BE)만 쓸 수 있습니다."),
+    APP_DB_PUBLIC_DATABASE_EXISTS(HttpStatus.CONFLICT, "ERR-ADB-10", "공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다."),
+    APP_DB_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ADB-11", "앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
