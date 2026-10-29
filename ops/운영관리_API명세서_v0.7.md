@@ -219,6 +219,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - 지표는 Prometheus가 앱 주소에서 수집한 Spring Boot 기본 지표입니다(질의는 기능 명세 9.1.6).
+- `points`와 `pods[].points`는 `range`만큼 전부터 조회한 순간(초 단위)까지 점 간격마다의 값이고 오래된 순입니다. 점 시각은 조회한 시각을 따르고, 마지막 점이 지금 값입니다(S15P31A406-380).
 - `pods`는 pod별 값(pod 이름 순)이고, `points`는 pod 값을 더한 앱 합계입니다. 앱 합계의 `avgResponseMs`는 전체 요청 기준(응답 시간 합 ÷ 요청 수 합)입니다. 지표에 pod 태그가 없는 앱이면 `pod`가 `null`인 항목 하나입니다.
 - `requestsPerSecond`(TPS)와 `avgResponseMs`(평균 응답 시간)는 `/actuator` 요청을 뺍니다. 요청이 없으면 `avgResponseMs`는 `null`입니다.
 - `cpuMillicores`는 CPU 사용량(millicore), `memoryMiB`는 JVM 메모리 사용량입니다.

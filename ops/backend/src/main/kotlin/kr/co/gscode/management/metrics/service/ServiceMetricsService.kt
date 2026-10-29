@@ -28,6 +28,8 @@ import kotlin.math.roundToLong
  * - 지표는 Prometheus가 앱 주소의 `/actuator/prometheus`에서 수집한 Spring Boot 기본 지표이고, 수집 대상 목록이 붙인 라벨(`app_id`, `env`)로 고릅니다.
  * - pod별 값(`sum by (pod)`)과, 그 값을 더한 앱 합계를 함께 줍니다. 앱 합계의 평균 응답 시간은 전체 요청 기준(응답 시간 합 ÷ 요청 수 합)입니다.
  * - 앱 주소로 수집하면 매번 아무 pod나 응답해서 pod마다 수집이 띄엄띄엄 들어옵니다. 그래서 창 안의 비율(`rate`)·평균(`avg_over_time`)을 씁니다.
+ * - 기간은 조회한 순간(초 단위)까지입니다. 끝 시각을 점 간격에 맞춰 내리면, 화면이 30초마다 다시 불러와도 24h·7d의 마지막 점이
+ *   5분·30분마다만 바뀝니다.
  * - pod 하나의 상한(`limits`)은 배포 플랫폼에 묻고, 실패하면 그 값만 null입니다.
  * - Prometheus·배포 플랫폼을 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션을 두지 않습니다.
  */
@@ -62,9 +64,8 @@ class ServiceMetricsService(
             throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("env", "배포가 없는 환경입니다.")))
         }
 
-        // 네 질의가 같은 시각에 점을 찍도록 끝 시각을 점 간격에 맞춥니다.
-        val stepSeconds = range.step.seconds
-        val end = Instant.ofEpochSecond(clock.instant().epochSecond / stepSeconds * stepSeconds)
+        // 네 질의는 같은 시작·끝을 써서 같은 시각에 점을 찍습니다. Prometheus는 초 단위로 받으므로 초 아래는 버립니다.
+        val end = Instant.ofEpochSecond(clock.instant().epochSecond)
         val start = end.minus(range.duration)
         val selector = """app_id="$projectId",env="${env.name}""""
         val requestFilter = """$selector,uri!~"/actuator.*""""
