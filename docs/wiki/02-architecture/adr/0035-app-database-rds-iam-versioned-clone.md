@@ -125,7 +125,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
   "Statement": [{
     "Effect": "Allow",
     "Action": "rds-db:connect",
-    "Resource": "arn:aws:rds-db:ap-northeast-2:<계정>:dbuser:<RDS 리소스 ID>/${aws:PrincipalTag/kubernetes-namespace}.${aws:PrincipalTag/kubernetes-service-account}",
+    "Resource": "arn:aws:rds-db:us-east-2:<계정>:dbuser:<RDS 리소스 ID>/${aws:PrincipalTag/kubernetes-namespace}.${aws:PrincipalTag/kubernetes-service-account}",
     "Condition": {
       "StringLike": { "aws:PrincipalTag/kubernetes-namespace": "app-*" },
       "StringEquals": { "aws:PrincipalTag/eks-cluster-name": "<클러스터>" }
@@ -163,7 +163,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
 | --- | --- | --- |
 | `appDatabase: true` | `apps/<앱>/app.yaml` | 배포 플랫폼(앱 DB를 처음 켤 때, 위 「커밋 순서」) |
 | `database: {name: app_12_58, env: dev}` | `releases/<배포 ID>/values.yaml` | 배포 플랫폼(앱 DB를 쓰는 release. `env`는 `dev`·`prod`) |
-| `env.databaseServer: {host, port, iam, region, sizeGuard}` | 루트 Application(`argocd` 차트) | 플랫폼 저장소 `bootstrap.sh`. 운영 `{host: <RDS>, iam: true, region: ap-northeast-2}`, 로컬 `{host: host.docker.internal, iam: false}` |
+| `env.databaseServer: {host, port, iam, region, sizeGuard}` | 루트 Application(`argocd` 차트) | 플랫폼 저장소 `bootstrap.sh`. 운영 `{host: <RDS>, iam: true, region: us-east-2}`, 로컬 `{host: host.docker.internal, iam: false}` |
 
 | 이름 | 확인용 pod 예 | 비고 |
 | --- | --- | --- |
