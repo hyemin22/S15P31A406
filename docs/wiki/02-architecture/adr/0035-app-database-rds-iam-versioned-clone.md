@@ -380,6 +380,7 @@ sequenceDiagram
 - 배포 플랫폼은 접속 자격을 `AppDbCredentials` 인터페이스로 다룹니다. 운영은 `IamAppDbCredentials`(RDS 토큰), 로컬은 `PasswordAppDbCredentials`입니다. 로컬 비밀번호는 로컬 전용 키로 역할 이름의 HMAC을 만들어 쓰므로 저장할 곳이 없습니다(`APP_DB_LOCAL_PASSWORD_KEY`).
 - 로컬은 역할을 `WITH PASSWORD`로 만들고 `rds_iam`을 주지 않습니다. 앱 Namespace에 Secret `app-db-<env>`를 kubectl로 씁니다(ADR 0034의 `KubectlAppEnvStore`와 같은 방식). 키는 `rw-password`(제한 계정)·`admin-password`(관리 계정)입니다. 앱 차트는 pod에 `rw-password`를, 마이그레이션 Job에 `admin-password`를 `SPRING_DATASOURCE_PASSWORD`로 넣습니다(크기 확인 단계는 `PGPASSWORD`). Secret이 없으면 컨테이너가 뜨지 않고 기다립니다. URL은 `wrapperPlugins=`(빈 값)로 `host.docker.internal`을 가리킵니다. Pod Identity 연결은 만들지 않습니다.
 - 로컬에서 배포 백엔드를 띄우는 PC에 PostgreSQL 16 클라이언트 도구(`pg_dump`, `pg_restore`)가 있어야 합니다. [로컬 통합 테스트](../../03-conventions/local-e2e.md)에 적습니다.
+- 로컬 준비(S15P31A406-352): `infra/k8s/local/app-db-setup.sh`가 루트 compose PostgreSQL에 DB 제공 계정(비밀번호 로그인, `rds_iam` 없음)을 만들고 PUBLIC `CONNECT`를 회수하며, SeaweedFS 백업 버킷과 `.env`의 `APP_DB_*` 키를 채우고 `APP_DB_ENABLED=true`로 바꿉니다. 로컬 `bootstrap.sh`는 루트 Application에 `env.databaseServer: {host: host.docker.internal, port: <POSTGRES_PORT, 기본 15432>, iam: false}`를 넣습니다. compose는 PostgreSQL을 호스트 15432로 열므로 차트 기본 포트(5432)가 아니라 이 포트를 넣어야 합니다. 절차는 [로컬 통합 테스트 「앱 전용 DB」](../../03-conventions/local-e2e.md#앱-전용-db-s15p31a406-343)에 있습니다.
 
 ### 10. 포털 SQL 콘솔
 
@@ -708,7 +709,7 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 | 10 | 폐기 백업·삭제를 앱 DB 단위로(`APP_DB`, 내부 API 「앱 DB 삭제」), !232·#126 조율(나건우 님) | 운영 관리·배포 플랫폼 | 2, 3 (!232 병합 뒤) |
 | 11 | 롤백(DEP-13)에 DB 백업 복원 | 배포 플랫폼·포털 | 7 |
 | 12 | 로컬 E2E 문서·스킬(비밀번호 경로, PG16 도구) | 문서·도구 | 3, 4 |
-| 13 | 데이터 소스 표시 이름 「앱 전용 DB」, ERD 앱 타입 설명, 운영 관리 명세 9.3.5·9.3.9 갱신 | 문서·포털 | 2 |
+| 13 | (S15P31A406-353) 데이터 소스 표시 이름 「앱 전용 DB」, ERD 앱 타입 설명, 운영 관리 명세 9.3.5·9.3.9 갱신 | 문서·포털 | 2 |
 | 14 | 느린 쿼리 기록(`log_min_duration_statement`)을 앱 로그 조회(LOG-01·INT-06, 출처 `DB`)에 보여 주기, RDS 로그 가져오는 방법 정하기(14) | 운영 관리·배포 플랫폼 | 1, 3, S15P31A406-337 |
 
 순서: 1·2·4·5를 함께 시작 → 3 → 6 → 7 → 11. 8·9와 10·14는 3 뒤에 7과 나란히 합니다. 운영에서 실제로 쓰려면 1을 사람이 먼저 적용해야 합니다.

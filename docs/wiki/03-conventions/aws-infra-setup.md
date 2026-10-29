@@ -226,7 +226,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | Envoy Gateway, Argo CD | `envoy-gateway-system`, `argocd`, 플랫폼 노드 |
 | Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN은 kustomize 패치로 넣음 |
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
-| 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹 |
+| 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹. 앱 전용 DB 서버 `env.databaseServer`(`rds_endpoint`, 5432, RDS IAM 인증, 리전)를 넣음([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3절) |
 | Argo CD Application `gscode-log-collector` | 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/log-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-7) |
 | Argo CD Application `gscode-metrics-collector` | 지표 수집기(Prometheus Agent·kube-state-metrics, [ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/metrics-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-8) |
 
