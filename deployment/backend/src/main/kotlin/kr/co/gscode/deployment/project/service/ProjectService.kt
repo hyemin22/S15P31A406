@@ -64,6 +64,7 @@ class ProjectService(
     private val thumbnailService: ThumbnailService,
     private val favoriteRepository: AppFavoriteRepository,
     private val thumbnailCapture: ThumbnailCaptureProperties,
+    private val appCleanupGuard: AppCleanupGuard,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -239,7 +240,7 @@ class ProjectService(
         }
         val name = checkNotNull(request.name).trim()
         val domain = checkNotNull(request.domain)
-        if (appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+        if (isNameInUse(name)) {
             throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
         }
         if (isDomainInUse(domain)) {
@@ -287,7 +288,7 @@ class ProjectService(
     ): ProjectDetailResponse {
         val app = lockForOwnerOrAdmin(memberId, projectId)
         val name = checkNotNull(request.name).trim()
-        if (name != app.name && appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+        if (name != app.name && isNameInUse(name)) {
             throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
         }
         app.name = name
@@ -307,6 +308,7 @@ class ProjectService(
      * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
      * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
      * 승인 대기 중인 공개 요청이 있으면 승인과 엇갈리지 않도록 ERR-PROJ-07(409)로 거절합니다. 요청자가 먼저 취소합니다.
+     * 운영 관리 정리 작업이 진행 중이면 ERR-SVC-01(409)로 거절합니다([AppCleanupGuard.requireNoRunningOperation]).
      */
     @Transactional
     fun delete(
@@ -314,6 +316,7 @@ class ProjectService(
         projectId: Long,
     ) {
         val app = lockForOwnerOrAdmin(memberId, projectId)
+        appCleanupGuard.requireNoRunningOperation(app)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
@@ -341,6 +344,7 @@ class ProjectService(
         request: TransferProjectRequest,
     ): ProjectDetailResponse {
         val source = lockForOwnerOrAdmin(memberId, projectId)
+        appCleanupGuard.requireNoRunningOperation(source)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
@@ -356,7 +360,7 @@ class ProjectService(
         appRepository.flush()
         val name = checkNotNull(request.name).trim()
         val domain = checkNotNull(request.domain)
-        if (appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+        if (isNameInUse(name)) {
             throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
         }
         if (isDomainInUse(domain)) throw BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
@@ -449,7 +453,13 @@ class ProjectService(
         thumbnailCaptureEnabled = thumbnailCapture.isEnabled,
     )
 
-    private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
+    /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 이름인지 */
+    private fun isNameInUse(name: String) =
+        appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED) || appRepository.existsRestorableByName(name)
+
+    /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 도메인인지 */
+    private fun isDomainInUse(domain: String) =
+        appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED) || appRepository.existsRestorableByDomain(domain)
 
     /**
      * 먼저 확인한 뒤 다른 요청이 같은 이름·도메인을 먼저 저장한 경우, DB의 UNIQUE 제약 위반을 409로 바꿉니다.

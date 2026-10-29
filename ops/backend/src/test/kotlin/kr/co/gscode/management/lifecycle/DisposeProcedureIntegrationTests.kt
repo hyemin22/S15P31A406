@@ -89,16 +89,13 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Succeed {
         @Test
-        fun `FE_BE는 백업한 뒤 자원을 지우고 공용 DB의 앱 전용 테이블과 설정을 지워 DISPOSED가 된다`() {
+        fun `FE_BE는 백업한 뒤 공용 DB의 앱 전용 테이블만 지워 DISPOSED가 된다(자원은 최종 정리 때 지움)`() {
             val appId = insertApp()
             linkPrivateTable(appId)
 
             dispose(appId)
 
-            assertEquals(
-                listOf("precheck SHARED_DB_TABLES", "backup SHARED_DB_TABLES", "delete resources", "drop tables", "delete config"),
-                calls,
-            )
+            assertEquals(listOf("precheck SHARED_DB_TABLES", "backup SHARED_DB_TABLES", "drop tables"), calls)
             assertEquals(AppStatus.DISPOSED, status(appId))
             assertEquals(Event("DISPOSED", null, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
         }
@@ -109,17 +106,17 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
             dispose(appId)
 
-            assertEquals(listOf("precheck POD_DB", "backup POD_DB", "delete resources", "delete volume", "delete config"), calls)
+            assertEquals(listOf("precheck POD_DB", "backup POD_DB", "delete volume"), calls)
             assertEquals(AppStatus.DISPOSED, status(appId))
         }
 
         @Test
-        fun `데이터가 없는 앱은 백업 없이 자원과 설정만 지운다`() {
+        fun `데이터가 없는 앱은 아무것도 지우지 않고 DISPOSED가 된다`() {
             val appId = insertApp(type = "STATIC_WEBSITE")
 
             dispose(appId)
 
-            assertEquals(listOf("delete resources", "delete config"), calls)
+            assertEquals(emptyList(), calls)
             assertEquals(Event("DISPOSED", null), lastEvent(appId))
         }
 
@@ -135,22 +132,12 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `배포가 없는 앱은 자원 제거를 건너뛴다`() {
-            val appId = insertApp(type = "STATIC_WEBSITE", deployed = false)
-
-            dispose(appId)
-
-            assertEquals(listOf("delete config"), calls)
-            assertEquals(AppStatus.DISPOSED, status(appId))
-        }
-
-        @Test
         fun `2단계 전에 보관된 앱도 폐기한다`() {
             val appId = insertApp(type = "STATIC_WEBSITE", status = "ARCHIVED")
 
             dispose(appId)
 
-            assertEquals(listOf("delete resources", "delete config"), calls)
+            assertEquals(emptyList(), calls)
             assertEquals(AppStatus.DISPOSED, status(appId))
         }
     }
@@ -181,16 +168,16 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `백업 뒤 설정 삭제가 실패하면 지운 데이터는 두고 실패 기록에 백업 키를 남긴다`() {
+        fun `백업 뒤 데이터 삭제가 실패하면 실패 기록에 백업 키를 남긴다`() {
             val appId = insertApp()
             linkPrivateTable(appId)
-            failing += "delete config"
+            failing += "drop tables"
 
             dispose(appId)
 
-            assertEquals(listOf("precheck SHARED_DB_TABLES", "backup SHARED_DB_TABLES", "delete resources", "drop tables"), calls)
+            assertEquals(listOf("precheck SHARED_DB_TABLES", "backup SHARED_DB_TABLES"), calls)
             assertEquals(
-                Event("DISPOSE_FAILED", null, "DELETE_DATA", "배포 플랫폼에 앱 설정 삭제를 요청하지 못했습니다", "backup/$appId/1.dump"),
+                Event("DISPOSE_FAILED", null, "DELETE_DATA", "공용 DB의 앱 전용 테이블을 지우지 못했습니다", "backup/$appId/1.dump"),
                 lastEvent(appId),
             )
             assertEquals(AppStatus.STOPPED, status(appId))
@@ -199,7 +186,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `실패한 뒤 다시 폐기하면 앞서 만든 백업을 다시 쓰고 처음부터 이어서 지운다`() {
             val appId = insertApp(type = "FE_BE_DB")
-            failing += "delete config"
+            failing += "delete volume"
             dispose(appId)
             failing.clear()
             calls.clear()
@@ -207,14 +194,14 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             dispose(appId)
 
             // 이미 일부를 지운 데이터로 새 백업을 만들지 않는다.
-            assertEquals(listOf("delete resources", "delete volume", "delete config"), calls)
+            assertEquals(listOf("delete volume"), calls)
             assertEquals(Event("DISPOSED", null, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
         }
 
         @Test
         fun `앞선 시도의 백업을 다시 쓰면 백업 삭제일은 그 백업을 만든 날부터 센다`() {
             val appId = insertApp(type = "FE_BE_DB")
-            failing += "delete config"
+            failing += "delete volume"
             dispose(appId)
             failing.clear()
             // 앞선 시도가 5일 전(10.15)이었던 경우. S3는 백업을 만든 날부터 90일을 센다.
@@ -222,24 +209,26 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
             dispose(appId)
 
-            assertTrue(notices().last().content.contains("백업 삭제 예정일: 2027-01-13"))
+            assertTrue(notices().last().content.contains("백업 삭제일: 2027-01-13"))
             val state = checkNotNull(lifecycleStateService.find(appId, LocalDate.of(2026, 10, 20)))
             assertEquals(LocalDate.of(2027, 1, 13), state.nextStageOn)
         }
 
         @Test
-        fun `재시작했다가 다시 중지되면 이전 중지의 폐기 백업은 쓰지 않는다`() {
-            val appId = insertApp(type = "FE_BE_DB")
-            failing += "delete config"
-            dispose(appId)
-            failing.clear()
-            calls.clear()
-            jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", appId)
+        fun `재시작했다가 다시 중지되거나 백업으로 복구됐으면 이전 시도의 백업은 쓰지 않는다`() {
+            listOf("STOPPED", "RESTORED").forEachIndexed { i, again ->
+                val appId = insertApp(type = "FE_BE_DB")
+                failing += "delete volume"
+                dispose(appId)
+                failing.clear()
+                calls.clear()
+                jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, ?::lifecycle_event_type)", appId, again)
 
-            dispose(appId)
+                dispose(appId)
 
-            assertEquals(listOf("precheck POD_DB", "backup POD_DB", "delete resources", "delete volume", "delete config"), calls)
-            assertEquals(Event("DISPOSED", null, backupKey = "backup/$appId/2.dump"), lastEvent(appId))
+                assertEquals(listOf("precheck POD_DB", "backup POD_DB", "delete volume"), calls)
+                assertEquals(Event("DISPOSED", null, backupKey = "backup/$appId/${2 * i + 2}.dump"), lastEvent(appId))
+            }
         }
     }
 
@@ -247,7 +236,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Notify {
         @Test
-        fun `폐기가 끝나면 담당자와 관리자에게 백업 삭제 예정일을 알린다`() {
+        fun `비활성화가 끝나면 담당자와 관리자에게 백업 삭제일과 복구할 수 있는 기간을 알린다`() {
             insertApp(type = "FE_BE_DB")
 
             dispose(1)
@@ -255,19 +244,19 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
             assertTrue(notices().all { it.title == "[비활성] app-1" })
             assertEquals(
-                "중단 후 30일이 지나 비활성으로 바꿨습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n" +
-                    "백업 삭제 예정일: 2027-01-18(그 전까지 관리자에게 복원을 요청할 수 있습니다)",
+                "중단 후 30일이 지나 비활성으로 바꿨습니다.\n앱 데이터를 백업한 뒤 지웠습니다.\n백업 삭제일: 2027-01-18\n" +
+                    "그 전날까지 관리자에게 복구를 요청할 수 있고, 그날 앱 주소·실행 자원을 지웁니다.",
                 notices().first().content,
             )
         }
 
         @Test
-        fun `백업이 없으면 백업 없음으로 알린다`() {
+        fun `백업이 없으면 백업할 데이터가 없다고 하고 최종 정리일을 알린다`() {
             val appId = insertApp(type = "STATIC_WEBSITE")
 
             dispose(appId)
 
-            assertTrue(notices().all { it.content.endsWith("\n백업: 없음") })
+            assertTrue(notices().all { it.content.contains("\n백업할 앱 데이터가 없습니다.\n최종 정리일: 2027-01-18\n") })
         }
 
         @Test
@@ -284,7 +273,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
                         "[비활성 실패] app-1",
                         "실패 단계: 데이터 삭제\n원인: 배포 플랫폼에 데이터 볼륨 삭제를 요청하지 못했습니다\n" +
                             "앱은 중단 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 비활성화합니다. " +
-                            "이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 비활성화가 끝나기를 기다리세요.",
+                            "이미 지운 데이터는 되돌릴 수 없으니, 재시작하지 말고 비활성화가 끝나기를 기다리세요.",
                     ),
                 ),
                 notices(),
@@ -292,7 +281,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 배포 플랫폼 가짜. 폐기는 자원 제거와 데이터 볼륨·설정 삭제를 쓴다. */
+    /** 배포 플랫폼 가짜. 비활성화는 데이터 볼륨 삭제만 쓴다(자원 제거·설정 삭제는 최종 정리). */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
         override fun cancelReview(
             projectId: Long,
@@ -306,11 +295,11 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             running: Boolean,
         ) = error("폐기는 실행을 바꾸지 않습니다")
 
-        override fun deleteResources(projectId: Long) = record("delete resources")
+        override fun deleteResources(projectId: Long) = error("비활성화는 자원을 지우지 않습니다")
 
         override fun deleteDataVolume(projectId: Long) = record("delete volume")
 
-        override fun deleteConfig(projectId: Long) = record("delete config")
+        override fun deleteConfig(projectId: Long) = error("비활성화는 앱 설정을 지우지 않습니다")
     }
 
     /** 공용 DB 가짜. */
@@ -340,6 +329,18 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             check("find backup" !in failing) { "백업 조회 실패" }
             return keys[operation.startedEventId]
         }
+
+        override fun precheckRestore(
+            appId: Long,
+            key: String,
+            target: BackupTarget,
+        ) = error("비활성화는 복구하지 않습니다")
+
+        override fun restore(
+            appId: Long,
+            key: String,
+            target: BackupTarget,
+        ) = error("비활성화는 복구하지 않습니다")
     }
 
     private fun record(call: String) {
@@ -446,11 +447,10 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             role,
         )
 
-    /** 중지된 앱을 만든다. [status]가 `ARCHIVED`면 2단계 전에 보관된 앱이다. [deployed]가 false면 배포가 없는 앱이다. */
+    /** 중지된 앱을 만든다. [status]가 `ARCHIVED`면 2단계 전에 보관된 앱이다. */
     private fun insertApp(
         type: String = "FE_BE",
         status: String = "STOPPED",
-        deployed: Boolean = true,
     ): Long {
         appSeq += 1
         val name = "app-$appSeq"
@@ -463,7 +463,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             templateId,
             status,
             name,
-            if (deployed) "img:prod" else null,
+            "img:prod",
         )
     }
 

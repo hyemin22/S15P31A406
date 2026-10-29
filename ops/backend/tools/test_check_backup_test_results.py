@@ -29,7 +29,7 @@ class BackupResultsTest(unittest.TestCase):
         ET.ElementTree(root).write(self.directory / f"TEST-{name}.xml")
 
     def test_all_required_tests_pass(self):
-        self.assertEqual(checker.verify(self.directory), 15)
+        self.assertEqual(checker.verify(self.directory), 16)
 
     def test_missing_report(self):
         next(self.directory.iterdir()).unlink()

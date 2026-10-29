@@ -364,8 +364,7 @@ FROM ops_app_lifecycle((now() AT TIME ZONE 'Asia/Seoul')::date) WHERE status = '
 
 빈 PostgreSQL 16(postgres:16-alpine)에서 확인했습니다.
 
-- 「이전 원본(0007까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `
-estrict` 토큰 줄만 다름).
+- 「이전 원본(0007까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `estrict` 토큰 줄만 다름).
 - 「이전 원본 + up + down」과 「이전 원본」의 `pg_dump --schema-only`가 같습니다(같은 예외).
 
 ## 운영 적용 상태

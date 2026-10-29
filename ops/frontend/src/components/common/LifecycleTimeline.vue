@@ -26,13 +26,14 @@ const EVENT_LABEL: Record<LifecycleEventType, string> = {
   ARCHIVE_STARTED: '보관 시작',
   ARCHIVED: '보관',
   ARCHIVE_FAILED: '보관 실패',
-  RESTORE_STARTED: '복구 시작',
-  RESTORED: '복구',
-  RESTORE_FAILED: '복구 실패',
+  RESTORE_STARTED: '백업 복구 시작',
+  RESTORED: '백업 복구',
+  RESTORE_FAILED: '백업 복구 실패',
   DISPOSE_NOTIFIED: '비활성화 예고',
   DISPOSE_STARTED: '비활성화 시작',
   DISPOSED: '비활성화',
   DISPOSE_FAILED: '비활성화 실패',
+  PURGED: '최종 정리',
 }
 
 const FAILED_STEP_LABEL: Record<FailedStep, string> = {
@@ -47,6 +48,7 @@ const FAILED_STEP_LABEL: Record<FailedStep, string> = {
   DELETE_RESOURCES: '자원 제거',
   REDEPLOY: '재배포',
   DELETE_DATA: '데이터 삭제',
+  RESTORE_DATA: '데이터 복구',
   TAG_BACKUP: '백업 표시',
 }
 

@@ -8,10 +8,10 @@ export type AppType = 'STATIC_WEBSITE' | 'FE_ONLY' | 'FE_BE' | 'FE_BE_DB'
 
 export type Env = 'DEV' | 'PROD'
 
-/** `ARCHIVE`·`RESTORE`는 정리 2단계 전의 지난 기록에만 있습니다. */
+/** `ARCHIVE`는 정리 2단계 전의 지난 기록에만 있습니다. `RESTORE`는 비활성 앱의 백업 복구(LC-04)입니다. */
 export type Operation = 'STOP' | 'RESTART' | 'ARCHIVE' | 'RESTORE' | 'DISPOSE'
 
-/** 정리 기록 종류(기능 명세서 0.3). `*_STARTED` 뒤에 결과가 없으면 진행 중입니다. `ARCHIVE_*`·`RESTORE_*`는 지난 기록만 있습니다. */
+/** 정리 기록 종류(기능 명세서 0.3). `*_STARTED` 뒤에 결과가 없으면 진행 중입니다. `ARCHIVE_*`는 지난 기록만 있습니다. `PURGED`는 최종 정리입니다. */
 export type LifecycleEventType =
   | 'OWNER_NOTIFIED'
   | 'ADMIN_NOTIFIED'
@@ -33,8 +33,9 @@ export type LifecycleEventType =
   | 'DISPOSE_STARTED'
   | 'DISPOSED'
   | 'DISPOSE_FAILED'
+  | 'PURGED'
 
-/** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12). `STOP_SERVING`·`RESUME_SERVING`·`REDEPLOY`·`TAG_BACKUP`은 지난 기록에만 있습니다. */
+/** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12). `STOP_SERVING`·`RESUME_SERVING`·`DELETE_RESOURCES`·`REDEPLOY`·`TAG_BACKUP`은 지난 기록에만 있습니다. */
 export type FailedStep =
   | 'CANCEL_REVIEW'
   | 'PRECHECK'
@@ -47,6 +48,7 @@ export type FailedStep =
   | 'DELETE_RESOURCES'
   | 'REDEPLOY'
   | 'DELETE_DATA'
+  | 'RESTORE_DATA'
   | 'TAG_BACKUP'
 
 export interface Actor {
@@ -185,6 +187,11 @@ export function stopService(projectId: number, reason: string): Promise<Operatio
 /** OPS-07 재시작(`STOPPED` → 가동) */
 export function restartService(projectId: number): Promise<OperationStarted> {
   return startOperation(`/api/v1/services/${projectId}/restart`)
+}
+
+/** LC-04 백업 복구(`DISPOSED` → `STOPPED`). 백업 삭제일 전날까지 할 수 있습니다. */
+export function restoreService(projectId: number): Promise<OperationStarted> {
+  return startOperation(`/api/v1/admin/services/${projectId}/restore`)
 }
 
 /** LC-02 사용 기간 연장의 200 응답 */

@@ -45,6 +45,29 @@ class PostgresTableDump(
         }
     }
 
+    /**
+     * 덤프 파일의 테이블을 지우고 다시 만들어 데이터를 되살린다(복구 9.3.12). 한 트랜잭션이라 실패하면 아무것도 바뀌지 않는다.
+     * 소유자·권한은 덤프에 넣지 않았으므로(--no-owner, --no-acl) 접속 계정이 소유한다.
+     */
+    fun restore(file: Path) {
+        require(properties.database.isNotBlank() && properties.username.isNotBlank()) { "백업 DB 접속 설정이 필요합니다" }
+        run(listOf(properties.pgRestore, "--list", file.toString()))
+        run(
+            listOf(
+                properties.pgRestore,
+                "--no-password",
+                "--clean",
+                "--if-exists",
+                "--no-owner",
+                "--no-acl",
+                "--single-transaction",
+                "--exit-on-error",
+                "--dbname=${properties.database}",
+                file.toString(),
+            ),
+        )
+    }
+
     private fun run(command: List<String>) {
         require(!properties.timeout.isNegative && !properties.timeout.isZero) { "백업 제한 시간은 양수여야 합니다" }
         val process =
