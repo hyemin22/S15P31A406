@@ -68,7 +68,7 @@ stores
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | 운영 현황 | 관리자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
 | OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
-| OPS-03 | 비활성 서비스 | 관리자 | LC-01, OPS-11 | `/services/inactive` | `InactiveServiceView.vue` |
+| OPS-03 | ~~비활성 서비스~~ → 운영 현황에 합침 | 관리자 | LC-01(운영 현황의 중단·비활성 카드) | `/services/inactive` → `/services?stage=STOPPED` | — |
 | — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
 | ADM-05 | 앱 관리 | 관리자 | PROJ-11(배포 플랫폼) | `/apps` | `AppManagementView.vue` |
 | ADM-04 | 데이터 소스 | 관리자 | DS-01~04(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
@@ -89,6 +89,6 @@ stores
 
 ## 미결 사항
 
-- 헤더는 배포 포털 헤더와 모양을 맞췄습니다(S15P31A406-266): GSC 로고, 알림 버튼(S15P31A406-153), 이름·역할(누르면 포털 `/account`), 로그아웃(포털과 같은 인증 서버 로그아웃 뒤 포털 로그인으로 이동). 로그인을 확인하지 않는 로컬 모드에서는 사용자 메뉴를 숨깁니다.
+- 헤더는 배포 포털 헤더와 모양을 맞췄습니다(S15P31A406-266): GS 심벌 로고(S15P31A406-378), 알림 버튼(S15P31A406-153), 이름·역할(누르면 포털 `/account`), 로그아웃(포털과 같은 인증 서버 로그아웃 뒤 포털 로그인으로 이동). 로그인을 확인하지 않는 로컬 모드에서는 사용자 메뉴를 숨깁니다.
 - 알림 화면은 화면 설계(`docs/wiki/01-project/screens.md`)에 화면 ID가 없습니다. 화면 설계에 올릴지 팀과 정합니다.
 - 로그인·권한에 따른 라우트 처리: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.

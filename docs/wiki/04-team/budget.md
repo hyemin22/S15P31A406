@@ -33,6 +33,8 @@
 | 인증 서버 Redis, 플랫폼 CI Runner | 0 | 클러스터 안 Redis pod, SSAFY EC2(기본 지급 서버)의 GitLab Runner | 0 | 0 | 0 |
 | 로그 전송(EKS → SSAFY EC2 Loki) | 0 | Fluent Bit DaemonSet([ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). NAT 처리 GB당 0.045 + 인터넷 전송 GB당 0.09(계정 전체 월 100GB까지 무료). 하루 0.1~0.3GB로 보면 월 3~9GB. **운영 적용 뒤 측정해 고침** | 0.14~0.41 | +0.14~0.41 | +196~574 |
 | 지표 전송(EKS → SSAFY EC2 Prometheus) | 0 | Prometheus Agent remote_write([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 같은 NAT 단가. 시계열 1,600개 안팎(노드 그룹별 pod 수 포함)을 30초마다(초당 53샘플, 샘플당 20~40바이트) 보내 하루 0.1~0.2GB, 월 3~6GB. CloudWatch Container Insights는 쓰지 않음. **운영 적용 뒤 측정해 고침** | 0.14~0.27 | +0.14~0.27 | +196~378 |
+| RDS 경보·알림(CloudWatch, SNS) | 0 | 표준 지표 경보 3개(남은 공간 10GiB·5GiB, 연결 수 150)와 SNS 이메일 주제 1개(S15P31A406-341). 표준 경보 10개, SNS 이메일 월 1,000건, CloudWatch API 요청 월 100만 건(배포 플랫폼의 `FreeStorageSpace` 조회)까지 무료. 지금 다른 경보는 없음 | 0 | 0 | 0 |
+| 앱 전용 DB 인증(RDS IAM 인증, EKS Pod Identity) | 0 | 둘 다 추가 요금 없음. 앱 DB는 RDS 30GB 안(앱 몫 20GB)에 두어 저장공간 요금도 늘지 않음 | 0 | 0 | 0 |
 
 | 합계 | 신청(USD) | 추정(USD) | 차이(USD) | 차이(원) |
 | --- | ---: | ---: | ---: | ---: |
@@ -49,6 +51,7 @@
   - Cost Explorer API는 요청 한 번에 0.01 USD입니다. 점검 스크립트는 한 번에 4번 부르므로 자주 돌리면 쌓입니다(2026-10-26 하루 0.12 USD).
 - **로그 전송(S15P31A406-227)**: 노드마다 Fluent Bit가 로그를 SSAFY EC2의 Loki로 보내 NAT 처리 요금이 늡니다. 위 추정은 아직 재지 않은 값이라 합계에는 넣지 않았습니다. 운영에 켠 뒤 하루 전송량을 재서 고칩니다. 수집기 pod(`kubectl -n logging port-forward ds/fluent-bit 2020` → `/api/v1/metrics/prometheus`의 `fluentbit_output_proc_bytes_total`)나 CloudWatch의 NAT 게이트웨이 `BytesOutToDestination`으로 잽니다. 수집기는 노드마다 CPU 50m·메모리 64Mi를 예약해 기존 노드 안에서 돌고, 노드를 늘리지 않습니다.
 - **지표 전송(S15P31A406-309)**: 클러스터 안의 Prometheus Agent가 노드·pod 지표를 SSAFY EC2의 Prometheus로 보내 NAT 처리 요금이 늡니다. 보낼 지표를 클러스터 안에서 줄이고(cAdvisor는 컨테이너·노드 전체의 CPU·메모리만, kube-state-metrics는 12개 지표만, 긴 라벨 삭제) 30초마다 모아 보냅니다. 위 추정(월 3~6GB, 0.14~0.27 USD)은 지금 규모(노드 3대, pod 70개 안팎)에서 낸 값이라 합계에는 넣지 않았고, pod 수에 거의 비례해 늡니다. 운영에 켠 뒤 Grafana 「EKS 인프라」의 「최근 하루 전송량」(`sum(increase(prometheus_remote_storage_bytes_total{cluster="gscode-eks"}[1d]))`, 압축 후 본문)으로 재서 고칩니다. 수집기는 플랫폼 노드에 pod 둘(Agent와 설정 다시 읽기 sidecar, kube-state-metrics. 모두 CPU 65m·메모리 176Mi 예약)로 돌고 노드를 늘리지 않습니다.
+- **앱 전용 DB 인프라(S15P31A406-341)**: RDS 로그는 CloudWatch Logs로 내보내지 않습니다(2026-10-29 결정, 느린 쿼리는 `pg_stat_statements`로 봄). 그래서 로그 수집 요금이 없고, 경보만 무료 범위 안에서 씁니다. 경보를 더 둘 때는 표준 경보 10개(무료)를 넘지 않는지 봅니다.
 - GitLab CI/CD 변수(파이프라인용 키)는 따로 요금이 없습니다.
 
 ### AWS 크레딧 (2026-10-28 확인)

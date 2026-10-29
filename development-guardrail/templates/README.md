@@ -60,7 +60,7 @@ templates/
 
 ## 고칠 때
 
-- 파비콘(`public/favicon.*`, `apple-touch-icon.png`)은 플랫폼과 같은 GSCode 공통 아이콘입니다. 직접 고치지 않고 [`docs/assets/brand`](../../docs/assets/brand/README.md)의 원본으로 다시 만듭니다.
+- 파비콘(`public/favicon.*`, `apple-touch-icon.png`)은 플랫폼과 같은 GS 심벌 공통 아이콘입니다. 직접 고치지 않고 [`docs/assets/brand`](../../docs/assets/brand/README.md)의 원본으로 다시 만듭니다. 배포한 앱 주소의 이 세 경로는 앱 파일 대신 플랫폼이 응답합니다.
 - `fullstack/frontend/`는 `frontend/frontend/`에 샘플 API 호출(`src/lib/api.ts`, `src/api/`, `HomeView.vue`, 표 컴포넌트, Vite `/api` 프록시)만 더한 것입니다. 공통 부분을 고치면 두 곳을 함께 고칩니다.
 - 각 템플릿은 Fork되면 독립된 저장소가 되므로, 플랫폼 저장소 루트의 설정에 기대지 않습니다.
 - 고친 뒤에는 `templates/`에서 각 템플릿을 확인합니다.

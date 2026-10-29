@@ -17,7 +17,7 @@ Claude 환경에서만 읽는다. 질문 순서·업무 선택지·PLAN·규칙 
 
 ## 화면 미리보기
 
-공통 scripts/preview.ps1로 같은 HTML 한 장을 갱신한다. 내장 Browser pane의 preview_start를 사용할 수 있으면 보존한 file URL로 열고, 갱신 시 같은 탭에 navigate한다. 해당 도구가 없으면 공통 링크 안내를 쓴다. AskUserQuestion의 preview 필드에는 의존하지 않는다.
+공통 scripts/dynamic-preview.ps1로 같은 HTML 한 장을 갱신한다. 내장 Browser pane의 preview_start를 사용할 수 있으면 보존한 file URL로 열고, 갱신 시 같은 탭에 navigate한다. 해당 도구가 없으면 공통 링크 안내를 쓴다. AskUserQuestion의 preview 필드에는 의존하지 않는다.
 
 Claude Desktop의 프로젝트 밖 미리보기가 정적 스냅샷이면 -CompareMode all로 세 시안을 함께 보여 준다. 파일 전송마다 새 탭을 만들거나 외부 브라우저·임의 로컬 서버를 실행하지 않는다. 기획이 끝나면 공통 정리 절차를 따른다.
 

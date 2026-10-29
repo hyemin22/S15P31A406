@@ -61,14 +61,14 @@ const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
 const hasRepository = computed(() => project.value?.repoUrl != null)
 
-// 화면 명세(PRJ-02b)의 시작 프롬프트: 클론 → AGENTS.md·get_rules로 규칙 확인 → 계획 확인 → 구현 초안 → 커밋 전 검사
+// 화면 명세(PRJ-02b)의 시작 프롬프트: 클론 → AGENTS.md·get_rules로 규칙 확인 → 시안 확인 → 구현 → 커밋 전 검사
 const startPrompt = computed(() => {
   const target = project.value?.repoCloneUrl ?? `GitLab의 ${project.value?.repoUrl ?? ''}`
   return (
     `${target} 저장소를 클론하고 저장소 루트의 AGENTS.md를 먼저 읽어 줘. ` +
     '코드를 고치기 전에 get_rules로 회사 규칙을 확인하고, ' +
-    `「${project.value?.name ?? ''}」 앱의 첫 화면 초안을 만들 계획을 먼저 보여 줘. ` +
-    '내 확인을 받은 뒤 만들고, README.md의 「커밋 전에」 검사를 통과시켜 줘.'
+    `「${project.value?.name ?? ''}」 앱의 디자인·레이아웃 시안을 먼저 보여 줘. ` +
+    '내 확인을 받은 뒤 구현하고, README.md의 「커밋 전에」 검사를 통과시켜 줘.'
   )
 })
 

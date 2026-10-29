@@ -22,6 +22,7 @@ import java.time.temporal.ChronoUnit
  * @property nextStageOn 다음 단계 예정일. 비활성이면 응답 기한, 중지면 폐기 예정일(+30, 2단계 전에 보관된 앱도 중지일 + 30), 폐기면 백업 삭제일(+90)
  * @property backupTarget 폐기 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
  * @property disposeNoticeDue 폐기 예고 대상(9.3.8). 중지 23일째부터 폐기일 전까지이고 이번 중지 뒤에 예고하지 않았음
+ * @property restorable 정리 배치가 비활성화했고 그 뒤 복구·최종 정리가 없음(DB 함수 `ops_app_restorable`). 백업 삭제일이 지났어도 최종 정리 전이면 true
  */
 data class LifecycleState(
     val appId: Long,
@@ -41,6 +42,7 @@ data class LifecycleState(
     val latestBackup: Backup?,
     val backupTarget: BackupTarget,
     val disposeNoticeDue: Boolean,
+    val restorable: Boolean,
 ) {
     /** 정리 단계(API 명세서 `Stage`). */
     val stage: Stage
@@ -61,19 +63,39 @@ data class LifecycleState(
     fun daysLeft(today: LocalDate): Int? = nextStageOn?.let { ChronoUnit.DAYS.between(today, it).toInt() }
 
     /**
+     * 최종 정리(9.3.14) 대상인지. 복구할 수 있는 비활성 앱이고, 백업 삭제일이 오늘이거나 지났고, 진행 중인 작업(복구)이 없다.
+     *
+     * @param today KST 기준 오늘
+     */
+    fun purgeDue(today: LocalDate): Boolean = restorable && currentOperation == null && nextStageOn?.isAfter(today) == false
+
+    /**
+     * 백업으로 복구(9.3.12)할 수 있는지. 복구할 수 있는 비활성 앱이고 백업 삭제일 전이다.
+     * 백업 삭제일에는 최종 정리가 자원을 지우므로 그날부터는 시작하지 않는다.
+     *
+     * @param today KST 기준 오늘
+     */
+    fun canRestore(today: LocalDate): Boolean = restorable && nextStageOn?.isAfter(today) == true
+
+    /**
      * 요청한 사람이 지금 할 수 있는 동작을 구한다(API 명세서 `allowedActions`). 화면은 이 값으로 버튼을 그린다.
      * 관리자만 동작할 수 있고, 진행 중인 작업이 있으면 아무 동작도 할 수 없다.
      *
      * @param roles 요청한 사람의 역할
+     * @param today KST 기준 오늘(복구 기한)
      * @return 상태(기능 명세서 0.1)별로 허용된 동작
      */
-    fun allowedActions(roles: Set<PlatformRole>): List<AppAction> {
+    fun allowedActions(
+        roles: Set<PlatformRole>,
+        today: LocalDate,
+    ): List<AppAction> {
         if (PlatformRole.ADMIN !in roles || currentOperation != null) return emptyList()
         return when (status) {
             AppStatus.DEVELOPING, AppStatus.OPERATING -> listOf(AppAction.STOP, AppAction.EXTEND, AppAction.CHANGE_OWNER)
             AppStatus.STOPPED -> listOf(AppAction.RESTART)
             // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없고, 다음 정리 배치가 폐기한다.
-            AppStatus.ARCHIVED, AppStatus.DISPOSED -> emptyList()
+            AppStatus.ARCHIVED -> emptyList()
+            AppStatus.DISPOSED -> if (canRestore(today)) listOf(AppAction.RESTORE) else emptyList()
         }
     }
 
@@ -144,6 +166,9 @@ data class StageCounts(
 enum class AppAction {
     STOP,
     RESTART,
+
+    /** 비활성 앱을 백업으로 복구(LC-04) */
+    RESTORE,
     EXTEND,
     CHANGE_OWNER,
 }

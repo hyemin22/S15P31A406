@@ -142,6 +142,28 @@ describe('SSO session', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 
+  it('창 포커스로 시작된 재확인 중에 눌러도 한 번에 로그아웃한다', async () => {
+    fetchMock.mockResolvedValueOnce(success()).mockResolvedValueOnce(profile())
+    const value = session()
+    await value.restore()
+    const refresh = deferredResponse()
+    fetchMock
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce(profile())
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const restoring = value.restore()
+    expect(value.busy.value).toBe(true)
+    const loggingOut = value.logout()
+    expect(value.loggingOut.value).toBe(true)
+    refresh.resolve(success())
+    await restoring
+    await loggingOut
+    expect(value.info.value).toBeNull()
+    expect(value.notice.value).toContain('안전하게 로그아웃')
+    expect(value.loggingOut.value).toBe(false)
+    expect(String(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[0])).toContain('/api/v1/auth/logout')
+  })
+
   it('로그아웃 저장소 오류를 성공으로 표시하지 않는다', async () => {
     fetchMock
       .mockResolvedValueOnce(success())

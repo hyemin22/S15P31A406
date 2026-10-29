@@ -21,6 +21,11 @@ interface AppRepository : JpaRepository<App, Long> {
         excluded: AppStatus,
     ): App?
 
+    /** 상태와 상관없이 앱 행을 잠가 읽습니다. 운영 관리 최종 정리처럼 비활성(`DISPOSED`) 앱도 다뤄야 할 때만 씁니다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM App a WHERE a.id = :id")
+    fun findAnyStatusByIdForUpdate(id: Long): App?
+
     fun existsByNameAndStatusNot(
         name: String,
         status: AppStatus,
@@ -30,6 +35,17 @@ interface AppRepository : JpaRepository<App, Long> {
         domain: String,
         status: AppStatus,
     ): Boolean
+
+    /**
+     * 이 이름을 쓰는 비활성 앱을 운영 관리에서 백업으로 복구할 수 있는지. 복구하면 앱이 중단 상태로 돌아오므로,
+     * 그 기간에는 이름을 다른 앱에 주지 않습니다. 기준은 공유 DB 함수 `ops_app_restorable`입니다(운영 관리와 같은 기준).
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM app a WHERE a.name = :name AND ops_app_restorable(a.app_id))", nativeQuery = true)
+    fun existsRestorableByName(name: String): Boolean
+
+    /** [existsRestorableByName]과 같은 기준으로 도메인을 봅니다. */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM app a WHERE a.domain = :domain AND ops_app_restorable(a.app_id))", nativeQuery = true)
+    fun existsRestorableByDomain(domain: String): Boolean
 
     fun countByOwnerIdAndStatusNot(
         ownerId: Long,

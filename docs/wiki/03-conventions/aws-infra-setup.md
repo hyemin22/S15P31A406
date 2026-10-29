@@ -34,7 +34,7 @@
 | [7](#7-eks-배포-경로-설치) | Load Balancer Controller·Cluster Autoscaler·Envoy Gateway·Argo CD | EKS | **Deploy Token 2개** |
 | [8](#8-앱-주소-dns) | `*.gscode.co.kr`, `*.dev.gscode.co.kr` → ALB | AWS | ALB 주소 |
 | [9](#9-jenkins-ssafy-ec2) | Jenkins 구성, ECR Push 키 | SSAFY EC2 | **Jenkins IAM 액세스 키**, Jenkins 비밀값 |
-| [10](#10-플랫폼-앱-운영-배포) | 인증·배포·운영 앱, 비밀값(Parameter Store), DB 준비, 첫 규칙 묶음 발행 | AWS, EKS, RDS, S3 | **GitLab 그룹 토큰**, Jenkins 토큰, SAML 값, Argo CD 토큰 |
+| [10](#10-플랫폼-앱-운영-배포) | 인증·배포·운영 앱, 비밀값(Parameter Store), DB 준비, 첫 규칙 묶음 발행, 앱 전용 DB 인프라(10-10, RDS 재부팅) | AWS, EKS, RDS, S3 | **GitLab 그룹 토큰**, Jenkins 토큰, SAML 값, Argo CD 토큰 |
 | [11](#11-확인) | 전체 확인 | | |
 | [14](#14-ip-접근-제한) | 팀원 IP 더하기(EKS API, Jenkins) | AWS, SSAFY EC2 | 팀원 공인 IP |
 
@@ -415,7 +415,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 - 인증 서버 값은 기존 `auth-env`에 더합니다. 운영 관리 값은 하나라도 켜면 `ops-env`를 만들어 `ops-backend`가 읽고, 모두 끄면 `ops-env`를 만들지 않습니다.
 - 배포 플랫폼은 공개 심사 결과를 운영 관리와 같은 Teams·Outlook 웹훅으로 보냅니다(S15P31A406-275). 같은 SSM 경로를 기존 `deployment-env`에 더하므로 새로 등록할 값은 없습니다. `secrets.deployment.*`는 `values.yaml`에서 켜 두었고, 차트가 릴리스되면 `deployment-env`가 동기화된 뒤 배포 플랫폼 pod가 새 값으로 뜹니다.
 - 내부 호출 토큰은 별도 Secret `gscode-ops-deployment-internal-v1`(`token` 키)을 만들어 운영 관리와 배포 플랫폼에 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 넣습니다.
-- 반대 방향(배포 플랫폼 → 운영 관리, 앱 로그 LOG-01·INT-06) 토큰은 별도 Secret `gscode-deployment-ops-internal-v1`을 만들어 두 백엔드에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). **아직 등록하지 않았고 차트 값은 false**입니다. 그동안 포털·MCP 앱 로그는 ERR-LOG-03입니다.
+- 반대 방향(배포 플랫폼 → 운영 관리, 앱 로그 LOG-01·INT-06) 토큰은 별도 Secret `gscode-deployment-ops-internal-v1`을 만들어 두 백엔드에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 2026-10-29 운영 SSM에 등록하고 차트 값을 true로 켰습니다. 그동안 포털·MCP 앱 로그는 ERR-LOG-03입니다.
 
 | 경로(`/gscode/prod/` 아래) | 환경 변수 | 쓰는 곳 | 차트 값 | 값 |
 | --- | --- | --- | --- | --- |
@@ -423,7 +423,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
 | `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
 | `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
-| `service-tokens/deployment-ops-internal` | `DEPLOYMENT_OPS_INTERNAL_TOKEN` | 운영 관리(`/internal/v1/apps/**` 검증), 배포 플랫폼(앱 로그 내부 API 호출) | `deploymentOpsInternal.enabled`(아직 false) | `DEPLOYMENT_OPS_INTERNAL` 용도 계측 JWT(ADR 0036). `publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`로 등록 |
+| `service-tokens/deployment-ops-internal` | `DEPLOYMENT_OPS_INTERNAL_TOKEN` | 운영 관리(`/internal/v1/apps/**` 검증), 배포 플랫폼(앱 로그 내부 API 호출) | `deploymentOpsInternal.enabled`(2026-10-29 등록, 켬) | `DEPLOYMENT_OPS_INTERNAL` 용도 계측 JWT(ADR 0036). `publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`로 등록 |
 | `service-tokens/thumbnail-capture-key` | `THUMBNAIL_CAPTURE_KEY` | 배포 플랫폼(촬영 토큰 서명), 인증 서버(앱 주소에서 검증) | `secrets.deployment.thumbnailCaptureKey`, `secrets.auth.thumbnailCaptureKey` | 썸네일 자동 촬영 토큰의 HS256 비밀키(32바이트 이상, [ADR 0029](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md)). 2026-10-28 등록, 차트 켬 |
 | `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
 | `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |
@@ -627,6 +627,115 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 3. **배포 정의 저장소 차트 병합**: gscode-deploy-manifests의 앱 차트 MR(ExternalSecret·`envFrom`)을 `master`에 병합합니다. 환경 변수가 없는 앱은 바뀌지 않습니다.
 4. **플랫폼 MR 병합**: 배포 백엔드(ENV API)와 platform-apps 차트(`APP_ENV_SSM_PREFIX=/gscode-apps/prod`)가 릴리스됩니다. 이때부터 포털 「환경 변수」를 쓸 수 있습니다.
 5. **확인**: 시험용 `fullstack` 앱에 일반 값 하나를 등록하고 ① `aws ssm get-parameters-by-path --path /gscode-apps/prod/<ID>`에 String으로 있는지, ② 배포 정의의 release `values.yaml`에 `envKeys`·`envVersion`만 있는지, ③ `kubectl -n app-<ID> get externalsecret`이 `SecretSynced`이고 pod가 다시 떴는지, ④ 앱 Namespace에서 플랫폼 경로를 가리키는 ExternalSecret을 시험으로 만들면 거절되는지(저장소 조건) 봅니다. 확인한 뒤 시험 값을 지웁니다.
+
+### 10-10. 앱 전용 DB 인프라 켜기 (S15P31A406-341)
+
+앱 전용 DB([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md))를 쓰기 전에 RDS와 IAM을 한 번 준비합니다. **RDS를 한 번 재부팅**해야 하고(몇 분, 그동안 로그인·배포·운영 관리가 DB에 접속하지 못함), 재부팅 시각은 사람이 정합니다. 앱 DB를 만드는 배포 플랫폼 기능(ADR 0035 작업 3)보다 먼저 합니다.
+
+| 자원 | 바뀌는 것 | 적용 시점 |
+| --- | --- | --- |
+| 파라미터 그룹 `gscode-postgres16` | 새로 만들고 인스턴스에 붙임(지금은 `default.postgres16`). 값은 아래 표 | 붙이기는 바로, **값은 재부팅 뒤** |
+| RDS IAM 인증 | `iam_database_authentication_enabled = true`. 비밀번호 계정(`gscode_admin`, `gscode_app`)은 그대로 로그인됨 | `-var db_apply_immediately=true`면 바로(재부팅 없음), 아니면 다음 유지 관리 시간(토 04:10 UTC) |
+| RDS 로그 | CloudWatch Logs로 내보내지 않음(2026-10-29 결정). RDS가 인스턴스에 사흘 보관하고, 느린 쿼리는 `pg_stat_statements`로 봄(ADR 0035 14절) | — |
+| IAM 역할 `gscode-app-db-connect` | 앱 pod 공용 역할. Pod Identity 세션 태그로 `dbuser:<리소스 ID>/<Namespace>.<ServiceAccount>`에만 `rds-db:connect`(Namespace `app-*`, ServiceAccount `prod-rw`·`prod-admin`·`dev-rw`·`dev-admin`) | 바로 |
+| 배포 플랫폼 역할(`gscode-s3-guides-…`) 인라인 정책 `app-db` | 목적 태그(`gscode:purpose=app-db`)가 붙은 Pod Identity 연결 만들기·보기·지우기, 공용 역할 `iam:PassRole`(EKS Pod Identity에만), `rds-db:connect`(`app-*`, `gscode_app_provisioner`), `cloudwatch:GetMetricStatistics`, 운영 관리 버킷 `backup/*/db/*` 읽기·쓰기 | 바로 |
+| 운영 관리 역할(`gscode-s3-ops-…`) 인라인 정책 `app-db-backup` | `rds-db:connect`(`app-*.prod-admin`, 폐기 백업용) | 바로 |
+| SNS 주제 `gscode-ops-alerts`, 경보 3개 | `gscode-rds-free-storage-warning`(남은 공간 10GiB 아래), `-critical`(5GiB 아래), `gscode-rds-connections-high`(연결 150 초과). 5분 단위, 알람·회복 모두 이메일 | 바로 |
+
+파라미터 그룹 값입니다. 앱 계정별 값(pgaudit 범위, 느린 쿼리, 임시 파일, 문장 시간)은 배포 플랫폼이 DB 제공 계정으로 `ALTER ROLE … SET`을 걸고, 아래 값은 역할에 아무것도 걸지 않았을 때의 기본값입니다.
+
+| 파라미터 | 값 | 종류 | 이유 |
+| --- | --- | --- | --- |
+| `shared_preload_libraries` | `pg_stat_statements,pg_tle,pgaudit` | 정적(재부팅) | 기본값 두 개에 `pgaudit`만 더함. pgvector(`vector`)는 미리 읽을 필요가 없어 영향 없음(RAG만 `CREATE EXTENSION vector`) |
+| `pgaudit.log` | `none` | 동적 | 전체는 남기지 않고 앱 계정에만 역할별로 켬(관리 계정 `ddl,write,role`, 제한 계정 `ddl,role`) |
+| `pgaudit.log_parameter` | `0` | 동적 | 감사 로그에 바인드 값(개인정보)을 남기지 않음 |
+| `pgaudit.role` | `rds_pgaudit` | 동적 | RDS가 정한 객체 감사 역할 이름. 역할은 아래 2에서 만듦 |
+| `log_parameter_max_length`, `log_parameter_max_length_on_error` | `0` | 동적 | 느린 쿼리·오류 로그에 바인드 값을 남기지 않음 |
+| `log_min_duration_statement` | `1000`(1초) | 동적 | 역할별로 걸지 못할 때의 기본값. 플랫폼 계정의 느린 쿼리도 남음 |
+| `temp_file_limit` | `1048576`(1GB) | 동적 | 역할별로 걸지 못할 때의 기본값. 정렬·해시 임시 파일이 디스크를 채우지 않게 함 |
+
+저장공간 자동 확장(`max_allocated_storage`)은 켜지 않습니다(ADR 0035 13절).
+
+1. **경보 받을 주소**: `terraform.tfvars`에 `alarm_emails = ["<받을 주소>"]`를 더합니다. 개인 주소라 커밋하지 않습니다.
+2. **객체 감사 역할**(마스터 계정, 한 번): [RDS 접속](../../../infra/terraform/README.md#5-rds-접속)처럼 임시 psql pod에서 `gscode_admin`으로 접속해 `CREATE ROLE rds_pgaudit;`를 실행합니다. 이미 있으면 건너뜁니다(`SELECT 1 FROM pg_roles WHERE rolname = 'rds_pgaudit'`).
+3. **plan**: 운영 Terraform은 EKS 애드온·노드 그룹 드리프트가 있어 전체 apply를 하지 않습니다. 아래 대상만 봅니다.
+
+   ```sh
+   cd infra/terraform/platform
+   TARGETS="-target=aws_db_parameter_group.main -target=aws_db_instance.main \
+     -target=aws_iam_role.app_db_connect -target=aws_iam_role_policy.app_db_connect \
+     -target=aws_iam_role_policy.platform_app_db -target=aws_iam_role_policy.ops_app_db_backup \
+     -target=aws_sns_topic.ops_alerts -target=aws_sns_topic_subscription.ops_alerts_email \
+     -target=aws_cloudwatch_metric_alarm.rds_free_storage -target=aws_cloudwatch_metric_alarm.rds_connections"
+   terraform plan $TARGETS -var db_apply_immediately=true -out app-db.tfplan
+   ```
+
+   기대: 만드는 것 9개 + 이메일 수만큼 구독, 바꾸는 것은 `aws_db_instance.main` 하나(`parameter_group_name` `default.postgres16` → `gscode-postgres16`, `iam_database_authentication_enabled` `false` → `true`)뿐입니다. 다른 자원(EKS, VPC, 노드 그룹)의 변경이나 RDS의 다른 값(엔진 버전, 크기, 인스턴스 클래스)이 보이면 멈추고 확인합니다. 먼저 `aws rds describe-db-instances --db-instance-identifier gscode --query 'DBInstances[0].PendingModifiedValues'`가 비어 있는지 봅니다. 비어 있지 않으면 바로 적용할 때 그 변경도 함께 적용됩니다.
+4. **apply**(팀원 확인 뒤): `terraform apply app-db.tfplan`. 재부팅 없이 끝납니다. 확인합니다.
+
+   ```sh
+   aws rds describe-db-instances --db-instance-identifier gscode \
+     --query 'DBInstances[0].{pg:DBParameterGroups,iam:IAMDatabaseAuthenticationEnabled,logs:EnabledCloudwatchLogsExports}'
+   # pg: gscode-postgres16 / pending-reboot, iam: true, logs: ["postgresql"]
+   ```
+
+   `db_apply_immediately`는 이번 apply에만 넘깁니다. 다음 plan에서 `apply_immediately`가 `true` → `false`로 보이는 것은 Terraform state 값이라 RDS를 바꾸지 않습니다.
+
+   SNS가 보낸 확인 메일(「AWS Notification - Subscription Confirmation」)에서 「Confirm subscription」을 누릅니다. 누르기 전에는 경보가 가지 않습니다.
+5. **재부팅**(정한 시각): 플랫폼 앱은 연결 풀이 다시 접속하므로 따로 재시작하지 않습니다.
+
+   ```sh
+   aws rds reboot-db-instance --db-instance-identifier gscode
+   aws rds wait db-instance-available --db-instance-identifier gscode
+   aws rds describe-db-instances --db-instance-identifier gscode --query 'DBInstances[0].DBParameterGroups'   # in-sync
+   ```
+
+6. **값 확인**: 마스터 계정으로 접속해 봅니다.
+
+   ```sql
+   SHOW shared_preload_libraries;      -- pg_stat_statements,pg_tle,pgaudit
+   SHOW pgaudit.log;                   -- none
+   SHOW pgaudit.log_parameter;         -- off
+   SHOW log_parameter_max_length;      -- 0
+   SHOW log_min_duration_statement;    -- 1s
+   SHOW temp_file_limit;               -- 1GB
+   SHOW max_connections;               -- 약 190(ADR 0035 7절의 연결 수 계산 기준)
+   SELECT name, default_version FROM pg_available_extensions WHERE name IN ('pgaudit', 'vector');   -- 두 줄
+   ```
+
+   원본 로그는 RDS 콘솔(로그 및 이벤트)이나 `aws rds describe-db-log-files --db-instance-identifier gscode`로 봅니다(CloudWatch로 내보내지 않음).
+7. **IAM 인증 확인**: 시험용 역할을 만들어 토큰으로 로그인한 뒤 지웁니다. 토큰은 내 PC에서 만들고(`cli-user` 권한, 15분 유효) 임시 pod에 넘깁니다.
+
+   ```sql
+   -- 마스터 계정
+   CREATE ROLE iam_check LOGIN;
+   GRANT rds_iam TO iam_check;
+   ```
+
+   ```sh
+   TOKEN=$(aws rds generate-db-auth-token --hostname <rds_endpoint> --port 5432 --username iam_check --region us-east-2)
+   kubectl -n gscode run iam-check --rm -i --restart=Never --image=postgres:16-alpine --env="PGPASSWORD=$TOKEN" \
+     --overrides='{"spec":{"nodeSelector":{"gscode.kr/zone":"platform"}}}' -- \
+     psql "host=<rds_endpoint> dbname=postgres user=iam_check sslmode=require" -c 'SELECT current_user'
+   # current_user = iam_check 이면 성공. 끝나면 마스터 계정으로 DROP ROLE iam_check;
+   ```
+
+   `PAM authentication failed`가 나오면 IAM 인증이 아직 꺼져 있거나(4의 `iam`), 토큰이 15분을 넘었거나, `sslmode`가 빠진 것입니다.
+8. **DB 안 준비**(마스터 계정, 한 번): DB 제공 계정 `gscode_app_provisioner`(IAM 토큰 로그인, `rds_iam`을 `WITH ADMIN OPTION`으로 가짐), 플랫폼 DB·기본 DB의 PUBLIC `CONNECT` 회수, 역할별 설정 권한(`GRANT SET ON PARAMETER temp_file_limit, log_min_duration_statement, pgaudit.log`)은 [DB 변경 이력](../02-architecture/db-changes/README.md)의 앱 DB 버전 문서(S15P31A406-342)대로 `db-init.sh --seed`로 적용합니다. 적용 뒤 역할별 설정 권한을 확인합니다.
+
+   ```sql
+   SELECT p, has_parameter_privilege('gscode_app_provisioner', p, 'SET')
+     FROM unnest(ARRAY['temp_file_limit', 'log_min_duration_statement', 'pgaudit.log']) AS p;   -- 모두 t
+   ```
+
+   `GRANT SET ON PARAMETER`가 권한 오류로 실패하면(RDS 마스터는 진짜 superuser가 아님) 역할별 값 없이 파라미터 그룹 기본값(임시 파일 1GB, 느린 쿼리 1초)으로 운영합니다. 이때 앱 계정 pgaudit은 역할별로 켤 수 없으므로 파라미터 그룹 `pgaudit.log`를 `ddl,role`로 바꿔 모든 계정의 DDL·권한 변경을 남깁니다(동적 파라미터라 재부팅 없음). 관리 계정의 데이터 쓰기(`write`) 감사는 빠지고 플랫폼 SQL 콘솔 기록(`app_sql_audit`)이 맡습니다. 결과를 ADR 0035 미결 사항에 적습니다.
+9. **경보 확인**: 시험으로 알람 상태를 바꿔 메일이 오는지 봅니다. 다음 평가(5분)에 실제 상태(OK)로 돌아오며 회복 메일도 옵니다.
+
+   ```sh
+   aws cloudwatch set-alarm-state --alarm-name gscode-rds-connections-high --state-value ALARM --state-reason "알림 경로 시험"
+   ```
+
+되돌리기: IAM 인증은 `false`로 바꾸면 재부팅 없이 꺼집니다(앱 DB 계정은 접속하지 못하게 됨). 파라미터 그룹을 `default.postgres16`으로 되돌리면 다시 재부팅해야 합니다. 경보·역할·정책은 지워도 플랫폼 앱에 영향이 없습니다.
 
 ## 11. 확인
 

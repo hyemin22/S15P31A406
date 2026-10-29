@@ -8,7 +8,7 @@ import java.time.OffsetDateTime
 
 /**
  * 비동기 작업을 시작한다(기능 명세서 0.7). 시작 기록(`*_STARTED`)만 남기고 바로 돌아오며, 절차는 리더의 [OperationExecutor]가 진행한다.
- * 수동 중지·재시작 API(202)와 00:30 배치(자동 중지·폐기)가 같이 쓴다.
+ * 수동 중지·재시작·복구 API(202)와 00:30 배치(자동 중지·폐기)가 같이 쓴다.
  */
 @Service
 class OperationStarter(
@@ -22,6 +22,7 @@ class OperationStarter(
      * @param operation 시작할 작업
      * @param actorId 시작한 관리자. 자동이면 null
      * @param reason 사유
+     * @param startable 저장 상태 밖의 전제 조건. 앱 행을 잠근 뒤 확인하고, false면 [StartResult.NotStartable]이다(예: 복구 기한)
      * @return 시작 결과. 거절할 때 쓸 오류 코드는 호출한 쪽이 정한다(없음 404, 그 밖은 409 `ERR-SVC-01`)
      */
     @Transactional
@@ -30,12 +31,13 @@ class OperationStarter(
         operation: Operation,
         actorId: Long?,
         reason: String?,
+        startable: () -> Boolean = { true },
     ): StartResult =
         when (val lock = appOperationLock.lock(appId)) {
             AppLockResult.NotFound -> StartResult.NotFound
             is AppLockResult.Busy -> StartResult.Busy(lock.operation)
             is AppLockResult.Acquired -> {
-                if (lock.status !in operation.startableFrom) {
+                if (lock.status !in operation.startableFrom || !startable()) {
                     StartResult.NotStartable(lock.status)
                 } else {
                     val event = lifecycleEventRecorder.record(appId, operation.started, actorId, detail = reason)

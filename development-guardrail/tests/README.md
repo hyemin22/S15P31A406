@@ -9,5 +9,5 @@
 | [`gscode-plan/`](gscode-plan/README.md) | 기획 스킬 `gscode-plan`이 따르는 MCP·기획 필드 계약(`contracts/`), 유저 플로우 다이어그램, 실제 Claude 행동을 사람이 확인하는 체크리스트(`tests/agent-planning-ux.md`)입니다. 자동 테스트는 없습니다. |
 | [`gscode-deploy/`](gscode-deploy/README.md) | 배포 스킬 `gscode-deploy`의 행동 확인 체크리스트와, 스킬이 적은 MCP 도구·상태 값·검사 명령이 배포 플랫폼·CI와 같은지 보는 계약 테스트입니다. `python -m unittest discover -s development-guardrail/tests/gscode-deploy` |
 | `policies/` | 규칙 파일(`policies/`)의 머리말·본문 절 형식과 탐지 방법을 쓰지 않았는지 확인합니다. `python -m unittest discover -s development-guardrail/tests/policies` |
-| [`skill-eval/`](skill-eval/README.md) | 두 스킬을 실제 Claude Code와 mock MCP 서버로 돌려 트리거·동작을 채점하는 공통 실행기(파일럿 최소판)입니다. 실행기는 모델을 부르므로 손으로 돌립니다. 단위 테스트는 모델 없이 mock 서버·채점기와, mock 도구 목록이 백엔드 `@McpApi`와 같은지 확인합니다. `python -m unittest discover -s development-guardrail/tests/skill-eval` |
+| [`skill-eval/`](skill-eval/README.md) | 두 스킬을 실제 Claude Code와 mock MCP 서버로 돌려 트리거·동작을 채점하는 공통 실행기(파일럿 최소판)입니다. 실행기는 모델을 부르므로 손으로 돌리며, 스킬을 고친 뒤에는 바뀐 입력만 새로 돌려 판정하는 `run.py check`를 씁니다. 단위 테스트는 모델 없이 mock 서버·채점기와, mock 도구 목록이 백엔드 `@McpApi`와 같은지 확인합니다. `python -m unittest discover -s development-guardrail/tests/skill-eval` |
 | `templates/` | 템플릿 동기화 스크립트(`templates/sync-template.sh`)가 템플릿 폴더를 임시 bare 저장소의 루트에 스냅샷 커밋으로 올리는지 확인합니다. git과 sh가 필요합니다. `python -m unittest discover -s development-guardrail/tests/templates` |

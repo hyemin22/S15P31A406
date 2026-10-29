@@ -5,7 +5,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 REQUIRED = {
-    "kr.co.gscode.management.lifecycle.backup.SharedDatabaseBackupLocalTest": 5,
+    "kr.co.gscode.management.lifecycle.backup.SharedDatabaseBackupLocalTest": 6,
     "kr.co.gscode.management.lifecycle.backup.SharedAppTablesLocalTest": 10,
 }
 

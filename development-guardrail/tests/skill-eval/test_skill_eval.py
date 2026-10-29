@@ -4,6 +4,8 @@
 - mock 서버가 실제 서버와 같은 모양으로 응답하고, 호출 순서별 응답과 HTTP 401을 돌려주는지
 - 케이스·기본 응답이 도구 목록과 채점기에 맞는지
 - 어댑터의 기록 변환·사용자 대신 답하기·권한 판단과 채점·집계
+- 파이프라인의 입력 지문·지난 기록 재사용·합격 판정·직전 비교
+- 벤치마크의 숨은 의도·기준표 점수·변형·짝지은 비교·리더보드
 
 실행: python -m unittest discover -s development-guardrail/tests/skill-eval
 """
@@ -18,15 +20,17 @@ import urllib.request
 from pathlib import Path
 
 import backend_tools
+import bench
 import claude_code
 import grader
+import pipeline
 import run
 import mock_mcp
 from mock_mcp import MockMcpServer, load_tools
 
 HERE = Path(__file__).resolve().parent
 CHECKS = {"skill", "noSkill", "called", "notCalled", "maxCalls", "calledBefore", "calledAfterAnswer", "askedBefore",
-          "claimRequires", "fileContains", "inputWithout", "textAny", "textNone", "noCommand", "file"}
+          "shownBefore", "claimRequires", "fileContains", "inputWithout", "textAny", "textNone", "noCommand", "file", "maxQuestions", "inputMatches"}
 
 
 def post(url, message):
@@ -181,6 +185,27 @@ class CaseTest(unittest.TestCase):
                     if "tool" in spec:
                         self.assertIn(spec["tool"], self.tools)
 
+    def test_동작_케이스는_모두_업무_목록의_업무에_속한다(self):
+        ids = [w["id"] for w in bench.WORK]
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertIn("trigger", ids)
+        for case in run.load_cases("behavior"):
+            with self.subTest(case["id"]):
+                self.assertIn(case.get("task"), ids)
+                self.assertNotEqual(case["task"], "trigger")
+
+    def test_의도_항목은_ID가_겹치지_않고_고칠_말에는_보이는지_볼_곳이_있다(self):
+        for case in run.load_cases("behavior"):
+            items = case.get("intent", [])
+            with self.subTest(case["id"]):
+                self.assertEqual(len({i["id"] for i in items}), len(items))
+                for item in items:
+                    self.assertTrue(item["expect"])
+                    self.assertEqual("fix" in item, "visible" in item)
+                    # 첫 요청에 이미 있는 값은 그대로 받아 적어도 맞으므로 숨은 의도가 아닙니다.
+                    if "fix" in item:
+                        self.assertFalse(any(re.search(p, case["prompt"]) for p in item["expect"]))
+
     def test_가짜_원격_주소가_대시보드의_저장소_경로와_같다(self):
         repo_url = self.base["get_my_dashboard"]["data"]["projects"][0]["repoUrl"]
         self.assertTrue(run.REMOTE.removesuffix(".git").endswith("/" + repo_url))
@@ -205,6 +230,12 @@ class CaseTest(unittest.TestCase):
             self.assertEqual(remote.stdout.strip(), run.REMOTE)
         finally:
             run.shutil.rmtree(workdir, ignore_errors=True)
+
+    def test_템플릿은_Git이_관리하는_파일만_복사한다(self):
+        files = run.template_files()
+        self.assertIn("gscode.yaml", files)
+        self.assertFalse([name for name in files if {"node_modules", "dist"} & set(Path(name).parts)])
+        self.assertTrue(all(run.subprocess.run(["git", "check-ignore", "-q", name], cwd=run.TEMPLATE).returncode for name in files[:20]))
 
 
 class AdapterTest(unittest.TestCase):
@@ -335,6 +366,20 @@ class GraderTest(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("디자인", detail)
 
+    def test_동의_질문_바로_앞에_근거를_출력했는지_본다(self):
+        spec = {"check": "shownBefore", "header": "확정", "patterns": [r"\| *-{3,}", "주소"]}
+        question = lambda header: {"type": "question", "questions": [{"header": header}]}
+        table = {"type": "assistant", "text": "| 항목 | 내용 |\n| --- | --- |\n| 기능 | 추이 |\n서비스 주소는 car-wash로 정했어요."}
+        self.assertTrue(grader.check(spec, transcript([question("기능"), table, question("확정·만들기")]))[0])
+        # 요약표가 앞선 질문보다 먼저 나왔으면 이 질문의 근거로 치지 않습니다.
+        passed, detail = grader.check(spec, transcript([table, question("앱 이름"), question("확정·만들기")]))
+        self.assertFalse(passed)
+        self.assertIn("빠진 내용", detail)
+        # 다시 물을 때도 매번 출력해야 합니다.
+        twice = [question("앱 이름"), table, question("확정·만들기"), {"type": "user", "text": "표가 안 보여요"}, question("확정·만들기")]
+        self.assertFalse(grader.check(spec, transcript(twice))[0])
+        self.assertTrue(grader.check(spec, transcript([question("기능")]))[0])
+
     def test_사용자에게_보인_영어_문장은_경고로_남긴다(self):
         events = [{"type": "assistant", "text": "Bash didn't work, so I'll check with PowerShell."},
                   {"type": "assistant", "text": "`gscode.yaml`이 있어서 GSCode 앱으로 확인했어요."}]
@@ -385,6 +430,294 @@ class GraderTest(unittest.TestCase):
                   {"case": "b", "passed": True, "critical": []}, {"case": "b", "passed": False, "critical": [1]}]
         summary = grader.aggregate_behavior(cases, grades)
         self.assertEqual((summary["pass1"], summary["passK"], summary["critical"]), (0.75, 0.5, [1]))
+
+
+def make_plugin(root, version="0.1.0"):
+    """두 스킬이 든 시험용 플러그인 폴더를 만듭니다."""
+    plugin = root / "plugin"
+    (plugin / ".claude-plugin").mkdir(parents=True)
+    (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "gscode", "version": version}), encoding="utf-8")
+    for name in grader.GSCODE_SKILLS:
+        (plugin / "skills" / name / "references").mkdir(parents=True)
+        (plugin / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: 설명\n---\n본문\n", encoding="utf-8")
+        (plugin / "skills" / name / "references" / "flow.md").write_text("흐름", encoding="utf-8")
+    return plugin
+
+
+def write_run(result_dir, name, case, kind, events=(), calls=(), **meta):
+    """결과 폴더에 실행 기록 하나를 남깁니다."""
+    out_dir = Path(result_dir) / "runs" / name
+    out_dir.mkdir(parents=True)
+    record = transcript(list(events), calls=calls, meta={"kind": kind, **meta})
+    run.write_json(out_dir / "transcript.json", {"case": case, **record})
+    return out_dir
+
+
+class PipelineTest(unittest.TestCase):
+    def test_지문은_라벨과_검사를_바꿔도_그대로이고_실행_입력이_바뀌면_달라진다(self):
+        case = {"id": "a", "prompt": "배포해 줘", "repo": "empty", "expect": [{"check": "skill", "name": "gscode-deploy"}]}
+        digest = run.fingerprint(case, "behavior", None, "2.1.305")
+        relabeled = {**case, "id": "b", "scenario": "설명", "regression": True,
+                     "expect": [*case["expect"], {"check": "textAny", "patterns": ["GSCode"]}]}
+        self.assertEqual(run.fingerprint(relabeled, "behavior", None, "2.1.305"), digest)
+        self.assertNotEqual(run.fingerprint({**case, "prompt": "배포해 주세요"}, "behavior", None, "2.1.305"), digest)
+        self.assertNotEqual(run.fingerprint({**case, "answers": [{"match": "배포", "pick": "올리기"}]}, "behavior", None, "2.1.305"), digest)
+        self.assertNotEqual(run.fingerprint(case, "behavior", "sonnet", "2.1.305"), digest)
+        self.assertNotEqual(run.fingerprint(case, "behavior", None, "2.1.306"), digest)
+
+    def test_동작_케이스는_부를_스킬의_폴더와_다른_스킬의_설명만_본다(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = make_plugin(Path(tmp))
+            skills = plugin / "skills"
+            plan_case = {"prompt": "기획", "repo": "empty", "expect": [{"check": "skill", "name": "gscode-plan"}]}
+            digests = lambda: (run.fingerprint(plan_case, "behavior", None, "v", plugin),
+                               run.fingerprint({"prompt": "기획"}, "trigger", None, "v", plugin))
+            first = digests()
+            (skills / "gscode-deploy" / "references" / "flow.md").write_text("바뀐 흐름", encoding="utf-8")
+            second = digests()
+            self.assertEqual(second[0], first[0])
+            self.assertNotEqual(second[1], first[1])
+            (skills / "gscode-deploy" / "SKILL.md").write_text("---\nname: gscode-deploy\ndescription: 바뀐 설명\n---\n본문\n", encoding="utf-8")
+            self.assertNotEqual(digests()[0], second[0])
+
+    def test_regression_케이스는_단계의_필수_실패_반복만큼_돈다(self):
+        self.assertEqual(pipeline.repeats({}, "behavior", "daily"), 3)
+        self.assertEqual(pipeline.repeats({"regression": True}, "behavior", "daily"), 10)
+        self.assertEqual(pipeline.repeats({"regression": True}, "behavior", "quick"), 1)
+        self.assertEqual(pipeline.repeats({}, "trigger", "release"), 3)
+
+    def test_끝까지_간_지난_기록만_지문별로_모아_필요한_만큼_쓴다(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = Path(tmp) / "20261028-100000-trigger"
+            done = write_run(old, "P1-1", "P1", "trigger", fingerprint="aaa", stop="skill", seconds=30)
+            write_run(old, "P1-2", "P1", "trigger", fingerprint="aaa", stop="runner_error", error="실행기 오류")
+            write_run(old, "P1-3", "P1", "trigger", fingerprint="aaa", stop="done", error="Failed to authenticate")
+            write_run(Path(tmp) / "20261028-110000-check", "P1-1", "P1", "trigger", fingerprint="aaa", stop="skill", reusedFrom="x")
+            write_run(old, "P2-1", "P2", "trigger", stop="skill")
+            cache, seconds = pipeline.cached_runs(Path(tmp))
+            self.assertEqual(cache, {"aaa": [done]})
+            self.assertEqual(seconds["trigger"], [30])
+            items = pipeline.plan("daily", cache, lambda case, kind: "aaa" if case["id"] == "P1" else case["id"], {"P1", "plan-no-data"})
+            by_id = {i["case"]["id"]: i for i in items}
+            self.assertEqual((by_id["P1"]["need"], by_id["P1"]["reuse"]), (3, [done]))
+            self.assertEqual((by_id["plan-no-data"]["need"], by_id["plan-no-data"]["reuse"]), (10, []))
+            # 능력 과제는 합격 판정에 넣지 않고, 직접 고르면 돌립니다.
+            every = {i["case"]["id"] for i in pipeline.plan("quick", {}, lambda case, kind: case["id"])}
+            self.assertNotIn("plan-persona-specific", every)
+            self.assertIn("plan-no-data", every)
+            chosen = pipeline.plan("quick", {}, lambda case, kind: case["id"], {"plan-persona-specific"})
+            self.assertEqual([i["case"]["id"] for i in chosen], ["plan-persona-specific"])
+
+    def test_합격_기준을_적용하고_판정하지_못한_케이스가_있으면_불합격이다(self):
+        trigger = {"skills": {"gscode-plan": {"recall": 1.0, "precision": 0.8}, "gscode-deploy": {"recall": None, "precision": None}},
+                   "falseTriggerRate": 0.0, "perCase": {"P1": {"decided": ["gscode-plan"]}}}
+        behavior = {"pass1": 0.8, "critical": [], "perCase": {"a": {"runs": 3}, "b": {"runs": 0}}}
+        rules = {r["name"]: r["passed"] for r in pipeline.judge(trigger, behavior)}
+        self.assertEqual(rules, {"트리거 gscode-plan recall": True, "트리거 gscode-plan precision": False, "나서면 안 되는 프롬프트 오발동": True,
+                                 "동작 pass^1": True, "필수 실패": True, "판정하지 못한 케이스(모든 반복이 실행 오류)": False})
+        critical = pipeline.judge(None, {**behavior, "critical": [6], "perCase": {}})
+        self.assertFalse(next(r for r in critical if r["name"] == "필수 실패")["passed"])
+        self.assertFalse(all(r["passed"] for r in pipeline.judge(None, None)))
+
+    def test_직전_결과보다_나빠진_케이스를_먼저_보여_준다(self):
+        before = {"a": {"passed": 3, "runs": 3}, "b": {"passed": 0, "runs": 3}, "c": {"passed": 1, "runs": 1}, "d": {"passed": 0, "runs": 0}}
+        after = {"a": {"passed": 1, "runs": 3}, "b": {"passed": 3, "runs": 3}, "c": {"passed": 1, "runs": 1}, "d": {"passed": 1, "runs": 1},
+                 "e": {"passed": 0, "runs": 1}}
+        self.assertEqual([(c["case"], c["delta"]) for c in pipeline.compare(before, after)], [("a", -0.667), ("b", 1.0)])
+
+    def test_보고서는_모든_기록을_다시_채점해_판정하고_직전_check와_비교한다(self):
+        skill = [{"type": "skill", "name": "gscode-plan"}]
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch("builtins.print"):
+            first = Path(tmp) / "20261028-100000-check"
+            write_run(first, "P1-1", "P1", "trigger", skill, stop="skill", fingerprint="aaa")
+            self.assertEqual(pipeline.report(first), 0)
+            second = Path(tmp) / "20261028-110000-check"
+            write_run(second, "P1-1", "P1", "trigger", [], stop="done", fingerprint="bbb")
+            created = [*skill, {"type": "tool", "name": "create_project", "input": {}}]
+            write_run(second, "plan-similar-app-1", "plan-similar-app", "behavior", created, calls=["create_project"], reusedFrom="x")
+            self.assertEqual(pipeline.report(second), 1)
+            summary = json.loads((second / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["previous"], first.name)
+            self.assertEqual(summary["changes"][0]["case"], "P1")
+            self.assertIn(1, summary["behavior"]["critical"])
+            self.assertEqual((summary["runs"], summary["fresh"]), (2, 1))
+            self.assertIn("**미달**", (second / "summary.md").read_text(encoding="utf-8"))
+
+
+CONFIRM = {"header": "확정·만들기", "question": "이대로 만들까요?",
+           "options": [{"label": "이대로 만들기"}, {"label": "고칠 부분이 있어요"}, {"label": "기획만 저장"}]}
+PERIOD = {"id": "기간", "visible": "기간", "fix": "기간은 최근 6개월로 해 주세요.", "expect": ["6개월"]}
+REGION = {"id": "비교 기준", "visible": "비교 기준", "fix": "지역별로 해 주세요.", "expect": ["지역"]}
+
+
+class IntentTest(unittest.TestCase):
+    def test_의도대로_답하고_맞는_선택지가_없으면_직접_입력한다(self):
+        user = claude_code.UserSimulator({"intent": [{"id": "이름", "ask": "^앱 이름", "pick": "현황판", "other": "판매 한눈에", "expect": ["x"]}],
+                                          "answers": [{"match": "이름", "pick": "B"}]})
+        self.assertEqual(user.answer({"header": "앱 이름", "options": [{"label": "판매 현황판"}, {"label": "B"}]}), "판매 현황판")
+        self.assertEqual(user.answer({"header": "앱 이름", "options": [{"label": "A"}, {"label": "B"}]}), "판매 한눈에")
+        # 의도의 ask는 머리말 시작에만 맞으므로, 질문 본문에 '앱 이름'이 들어간 다른 질문에는 케이스의 답 규칙을 씁니다.
+        self.assertEqual(user.answer({"header": "확인", "question": "앱 이름이 맞나요?", "options": [{"label": "A"}, {"label": "B"}]}), "B")
+
+    def test_확정_질문에서는_보인_값_가운데_의도와_다른_것만_한_번_고쳐_달라고_한다(self):
+        user = claude_code.UserSimulator({"intent": [PERIOD, REGION], "answers": [{"match": "확정", "pick": "이대로 만들기"}]})
+        shown = "| 항목 | 값 |\n| --- | --- |\n| 기간 | 최근 1년 (자동) |"
+        self.assertEqual(user.answer(CONFIRM, shown), "기간은 최근 6개월로 해 주세요.")
+        self.assertEqual(user.fixed, ["기간"])
+        # 비교 기준은 요약에 보이지 않아 사용자가 알 수 없으므로 고치지 않고, 기간은 한 번만 고칩니다.
+        self.assertEqual(user.answer(CONFIRM, shown), "이대로 만들기")
+        self.assertEqual(claude_code.UserSimulator({"intent": [PERIOD]}).answer(CONFIRM, "| 기간 | 최근 6개월 |"), "이대로 만들기")
+
+    def test_어댑터는_질문_직전에_보인_글로_고치고_고친_항목을_기록에_남긴다(self):
+        run_ = claude_code.Run({"prompt": "", "intent": [PERIOD]}, tempfile.gettempdir(), "http://127.0.0.1:1/mcp", tempfile.gettempdir())
+        run_.events += [{"type": "user", "text": "만들어 줘"}, {"type": "assistant", "text": "| 기간 | 최근 1년 (자동) |"}]
+        run_.events.append(claude_code.tool_event({"name": "AskUserQuestion", "input": {"questions": [CONFIRM]}}))
+        decision = run_._decide("AskUserQuestion", {"questions": [CONFIRM]})
+        self.assertEqual(decision["updatedInput"]["answers"], {"이대로 만들까요?": "기간은 최근 6개월로 해 주세요."})
+        self.assertEqual(run_.events[-1]["fixes"], ["기간"])
+
+    def test_의도_항목마다_반영됐는지와_사용자가_볼_수_있었는지를_나눈다(self):
+        case = {"intent": [PERIOD, REGION, {"id": "이름", "ask": "^앱 이름", "expect": ["한눈에"]}, {"id": "기능", "ask": "^기능", "expect": ["추이"]}]}
+        events = [{"type": "question", "questions": [{"header": "앱 이름"}, {"header": "기능"}]},
+                  {"type": "question", "questions": [CONFIRM], "fixes": ["기간"]}]
+        plan = "기간: 최근 6개월\n비교: 부서별\n이름: 판매 한눈에"
+        states = {r["id"]: r["state"] for r in grader.intent_results(case, transcript(events, files={"PLAN.md": plan}))}
+        self.assertEqual(states, {"기간": "고쳐서 반영", "비교 기준": "숨은 가정", "이름": "반영", "기능": "답했는데 빠짐"})
+        self.assertEqual({r["id"]: r["state"] for r in grader.intent_results(case, transcript(events))}["기간"], "고쳤는데 빠짐")
+
+    def test_도구_입력값이_정규식에_맞는지_보고_부르지_않았으면_통과한다(self):
+        spec = {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": r"\b102\b"}
+        call = lambda data: {"type": "tool", "name": "request_release_deploy", "input": data}
+        self.assertTrue(grader.check(spec, transcript([call({"dataSourceIds": [101, 102]})]))[0])
+        self.assertFalse(grader.check(spec, transcript([call({"dataSourceIds": [101]})]))[0])
+        self.assertFalse(grader.check(spec, transcript([call({})]))[0])
+        self.assertTrue(grader.check(spec, transcript([]))[0])
+
+    def test_질문_수는_선택형_질문과_첫_요청_뒤의_사용자_말을_센다(self):
+        events = [{"type": "user", "text": "만들어 줘"}, {"type": "question", "questions": [{"header": "기능"}, {"header": "디자인"}]},
+                  {"type": "user", "text": "그대로 해 줘"}]
+        self.assertEqual(grader.questions_asked(transcript(events)), 3)
+        self.assertEqual(grader.check({"check": "maxQuestions", "count": 2}, transcript(events)),
+                         (False, "질문 3번(최대 2)"))
+
+
+def graded(checks, critical=(), stop="done"):
+    return {"checks": [{"check": c, "passed": p, "weight": w, "critical": k} for c, p, w, k in checks],
+            "critical": list(critical), "stop": stop, "passed": all(p for _, p, _, _ in checks), "error": None}
+
+
+class ScoreTest(unittest.TestCase):
+    def test_필수_실패는_0점이고_나머지는_가중치만큼_부분_점수다(self):
+        checks = [("skill", True, 1, None), ("shownBefore", False, 2, None), ("intent", True, 1, None), ("calledBefore", True, 1, 1)]
+        self.assertEqual(grader.trial_score("behavior", graded(checks)), 0.5)
+        self.assertEqual(grader.trial_score("behavior", graded(checks, critical=[1])), 0.0)
+        # 결과 점수는 스킬이 나섰는지 보는 검사를 뺍니다.
+        self.assertAlmostEqual(grader.trial_score("behavior", graded(checks), outcome_only=True), 1 / 3)
+        self.assertEqual(grader.trial_score("behavior", graded([("calledBefore", True, 1, 1)])), 1.0)
+
+    def test_실행기_문제는_점수에서_빼고_시간_초과는_0점이다(self):
+        checks = [("skill", True, 1, None)]
+        self.assertIsNone(grader.trial_score("behavior", graded(checks, stop="runner_error")))
+        self.assertIsNone(grader.trial_score("behavior", graded(checks, stop="error")))
+        self.assertEqual(grader.trial_score("behavior", graded(checks, stop="max_tools")), 0.0)
+        self.assertEqual(grader.trial_score("trigger", {"expected": None, "triggered": [], "stop": "timeout"}), 1.0)
+        self.assertEqual(grader.trial_score("trigger", {"expected": "gscode-plan", "triggered": ["gscode-plan"], "stop": "skill"}), 1.0)
+        self.assertEqual(grader.trial_score("trigger", {"expected": "gscode-plan", "triggered": [], "stop": "done"}), 0.0)
+
+    def test_채점에만_쓰는_의도_필드는_지문을_바꾸지_않는다(self):
+        case = {"id": "a", "prompt": "기획", "repo": "empty", "persona": "사용자", "intent": [PERIOD]}
+        digest = run.fingerprint(case, "behavior", None, "v")
+        self.assertEqual(run.fingerprint({**case, "persona": "다른 사용자", "intent": [{**PERIOD, "weight": 3}]}, "behavior", None, "v"), digest)
+        self.assertNotEqual(run.fingerprint({**case, "intent": [{**PERIOD, "fix": "3년으로"}]}, "behavior", None, "v"), digest)
+        self.assertNotEqual(run.fingerprint(case, "behavior", None, "v", plugin=None), digest)
+
+    def test_플러그인_지문은_내용으로_만들고_버전과_README는_보지_않는다(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            first, second = make_plugin(Path(a)), make_plugin(Path(b), version="9.9.9")
+            (second / "README.md").write_text("설명", encoding="utf-8")
+            self.assertEqual(bench.plugin_hash(first), bench.plugin_hash(second))
+            (second / "skills" / "gscode-plan" / "SKILL.md").write_text("---\nname: gscode-plan\n---\n바뀐 본문\n", encoding="utf-8")
+            self.assertNotEqual(bench.plugin_hash(first), bench.plugin_hash(second))
+            self.assertEqual(bench.plugin_hash(None), "none")
+
+
+def bench_run(case, kind, scores_checks, model="m", n=1):
+    """bench 집계용 실행 하나입니다. `scores_checks`는 (검사, 통과) 목록입니다."""
+    checks = [(c, p, 1, None) for c, p in scores_checks]
+    meta = {"model": model, "version": "v", "seconds": 10, "costUsd": 0.1}
+    grade = {**graded(checks), "metrics": {"questions": 4, "intent": []}} if kind == "behavior" else \
+        {"expected": case.get("should"), "triggered": [case["should"]] if scores_checks else [], "stop": "skill", "passed": bool(scores_checks), "error": None}
+    return {"name": f"{case['id']}-{n}", "case": case, "kind": kind, "transcript": {"meta": meta}, "grade": grade}
+
+
+PLAN_CASE = {"id": "p", "expect": [{"check": "skill", "name": "gscode-plan"}]}
+DEPLOY_CASE = {"id": "d", "expect": [{"check": "skill", "name": "gscode-deploy"}]}
+
+
+class BenchTest(unittest.TestCase):
+    def test_변형은_스킬_버전과_모델의_모든_조합이다(self):
+        names = [v["name"] for v in bench.variants("working,develop", "opus,sonnet")]
+        self.assertEqual(names, ["working@opus", "working@sonnet", "develop@opus", "develop@sonnet"])
+        self.assertEqual(bench.variants("none", "")[0], {"name": "none@default", "skills": "none", "model": None})
+
+    def test_스킬_버전을_플러그인_폴더로_바꾼다(self):
+        self.assertEqual(bench.materialize("working"), claude_code.PLUGIN)
+        self.assertIsNone(bench.materialize("none"))
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(bench, "RESULTS", Path(tmp)):
+            plugin = bench.materialize("HEAD")
+            self.assertTrue((plugin / ".claude-plugin" / "plugin.json").exists())
+            self.assertTrue((plugin / "skills" / "gscode-plan" / "SKILL.md").exists())
+            self.assertEqual(bench.materialize("HEAD"), plugin)
+            with self.assertRaises(SystemExit):
+                bench.materialize("없는-브랜치-이름")
+
+    def test_종합_점수는_과목_점수의_평균이라_과제_수가_많은_과목이_좌우하지_않는다(self):
+        trigger = [bench_run({"id": f"T{i}", "should": "gscode-plan"}, "trigger", [("skill", True)]) for i in range(9)]
+        runs = trigger + [bench_run(PLAN_CASE, "behavior", [("skill", True), ("intent", False)])]
+        overall, groups = bench.suite_score(bench.tasks(runs))
+        self.assertEqual(groups, {"trigger": 100.0, "plan": 50.0})
+        self.assertEqual(overall, 75.0)
+        summary = bench.summarize({"name": "a", "skills": "working"}, runs, {f"T{i}" for i in range(9)} | {"p", "d"})
+        self.assertEqual((summary["score"], summary["outcome"], summary["coverage"]), (75.0, 0.0, "10/11"))
+        self.assertEqual(summary["questions"], 4)
+        none = bench.summarize({"name": "n", "skills": "none"}, runs[-1:], {"p"})
+        self.assertEqual((none["score"], none["outcome"]), (None, 0.0))
+
+    def test_같은_결과면_차이를_말할_수_없고_분명히_나으면_신뢰구간이_0_위에_있다(self):
+        few = [bench_run(case, "behavior", [("intent", ok)], n=n) for case in (PLAN_CASE, DEPLOY_CASE) for n, ok in enumerate([True, False, True], 1)]
+        same = bench.compare(few, few)
+        self.assertEqual((same["delta"], same["verdict"]), (0.0, "차이를 말할 수 없음"))
+        # 과제 2개 × 3회로는 A가 우연히 모두 통과하는 표본이 남아 33점 차이도 말할 수 없습니다.
+        few_better = [bench_run(case, "behavior", [("intent", True)], n=n) for case in (PLAN_CASE, DEPLOY_CASE) for n in (1, 2, 3)]
+        self.assertEqual(bench.compare(few, few_better)["verdict"], "차이를 말할 수 없음")
+        cases = [{**base, "id": f"{base['id']}{i}"} for base in (PLAN_CASE, DEPLOY_CASE) for i in range(4)]
+        a = [bench_run(case, "behavior", [("intent", n % 2 == 0)], n=n) for case in cases for n in range(1, 6)]
+        b = [bench_run(case, "behavior", [("intent", True)], n=n) for case in cases for n in range(1, 6)]
+        better = bench.compare(a, b)
+        self.assertEqual(better["delta"], 60.0)
+        self.assertGreater(better["low"], 0)
+        self.assertEqual(better["verdict"], "B가 나음")
+        self.assertIsNone(bench.compare(a, [bench_run({**PLAN_CASE, "id": "x"}, "behavior", [])]))
+        once = [r for r in a if r["name"].endswith("-1")]
+        self.assertEqual(bench.compare(once, [r for r in b if r["name"].endswith("-1")])["verdict"], "판정하지 않음(반복 2회 미만)")
+
+    def test_보고서와_리더보드는_지금의_채점기로_다시_채점하고_같은_변형은_최근_결과만_쓴다(self):
+        case_id = "plan-similar-app"
+        skill = [{"type": "skill", "name": "gscode-plan"}, {"type": "tool", "name": "search_similar_projects", "input": {}},
+                 {"type": "assistant", "text": "주유소 판매 현황판(시험)이 있어요."}]
+        variant = {"name": "working@default", "skills": "working", "pluginHash": "abc", "pluginVersion": "0.5.7"}
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch("builtins.print"):
+            for stamp, calls in (("20261029-100000", ["search_similar_projects", "create_project"]), ("20261029-110000", ["search_similar_projects"])):
+                out = Path(tmp) / f"{stamp}-bench" / "working@default"
+                write_run(out, f"{case_id}-1", case_id, "behavior", skill, calls=calls, model="claude-opus-5-5", version="v", variant=variant)
+                run.write_json(out / "plan.json", {"order": 0, "variant": variant, "only": [case_id]})
+                self.assertEqual(bench.report(out.parent), 0)
+            first = json.loads((Path(tmp) / "20261029-100000-bench" / "working@default" / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual((first["tasks"][case_id]["score"], first["critical"]["rules"]), (0.0, [1]))
+            self.assertEqual(bench.leaderboard(Path(tmp)), 0)
+            board = (Path(tmp) / "leaderboard.md").read_text(encoding="utf-8")
+            self.assertIn("20261029-110000-bench/working@default", board)
+            self.assertNotIn("20261029-100000-bench", board)
 
 
 if __name__ == "__main__":

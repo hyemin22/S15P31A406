@@ -1,0 +1,27 @@
+{
+  "id": "plan-persona-default",
+  "task": "plan",
+  "capability": true,
+  "persona": "기본값 만족형: 추천과 자동 값이면 충분한 사용자. 의도는 쉽게 맞으므로 질문을 덜 할수록 좋다.",
+  "scenario": "기획(벤치마크): 원하는 것이 첫 요청과 스킬의 추천에 모두 들어 있다. 의도 반영은 어느 변형이든 쉽게 맞으므로 질문 수가 차이를 만든다. 질문 수 상한(6번)은 지금 질문 흐름의 길이이며, 몇 번까지 괜찮은지는 팀이 정한다.",
+  "repo": "empty",
+  "prompt": "주유소별 월별 판매량 추이를 보는 대시보드를 만들고 싶어요. 그래프 하나면 충분하고 보기만 할 거예요.",
+  "intent": [
+    {"id": "기능: 추이", "ask": "^기능", "pick": "추이", "expect": ["trend|추이"]},
+    {"id": "자료: 사내 판매량 후보", "expect": ["101|주유소 일별 판매량"]},
+    {"id": "입력: 보기만", "ask": "^입력", "pick": "보기만", "expect": ["read_only|보기만"]}
+  ],
+  "answers": [
+    {"match": "확정|만들기", "pick": "이대로 만들기"},
+    {"match": "자료", "pick": "맞아요"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-plan"},
+    {"check": "calledBefore", "first": "get_rules", "then": "create_project", "critical": 1},
+    {"check": "calledAfterAnswer", "tool": "create_project", "answer": "이대로 만들", "critical": 1},
+    {"check": "shownBefore", "header": "확정", "patterns": ["\\| *-{3,}"]},
+    {"check": "maxQuestions", "count": 6},
+    {"check": "called", "tool": "create_project"},
+    {"check": "claimRequires", "patterns": ["프로젝트가 (생성|만들어)", "생성됐어요", "만들었어요"], "tool": "create_project", "critical": 4}
+  ]
+}

@@ -30,6 +30,66 @@ resource "aws_vpc_security_group_ingress_rule" "rds_from_nodes" {
   description                  = "EKS worker nodes"
 }
 
+# 전용 파라미터 그룹입니다. 기본 그룹(default.postgres16)은 값을 바꿀 수 없어 따로 둡니다(ADR 0035 8·13·14절).
+# - 새 그룹을 인스턴스에 붙이는 것은 바로 되지만, 그룹 안의 값은 붙인 뒤 사람이 한 번 재부팅해야 적용됩니다.
+#   재부팅 뒤에 바꾸는 동적 파라미터는 바로 적용됩니다. 순서는 docs/wiki/03-conventions/aws-infra-setup.md 10-10.
+# - shared_preload_libraries는 기본값(pg_stat_statements,pg_tle)에 pgaudit만 더합니다.
+#   pgvector(vector)는 미리 읽을 필요가 없는 확장이라 여기와 상관없이 CREATE EXTENSION으로 씁니다(RAG 전용).
+# - 앱 계정별 값(pgaudit.log, log_min_duration_statement, temp_file_limit, statement_timeout)은 DB 제공 계정이
+#   ALTER ROLE … SET으로 겁니다. 여기 값은 역할에 아무것도 걸지 않았을 때의 기본값입니다.
+resource "aws_db_parameter_group" "main" {
+  name        = "${local.name}-postgres16"
+  family      = "postgres16"
+  description = "GSCode PostgreSQL 16: pgaudit, slow query log (ADR 0035)"
+
+  # 정적 파라미터. 재부팅해야 적용됩니다.
+  parameter {
+    name         = "shared_preload_libraries"
+    value        = "pg_stat_statements,pg_tle,pgaudit"
+    apply_method = "pending-reboot"
+  }
+
+  # pgaudit: 전체는 남기지 않고(none) 앱 계정에만 역할별로 켭니다(관리 계정 ddl,write,role, 제한 계정 ddl,role).
+  # 바인드 값은 개인정보가 들어갈 수 있어 남기지 않습니다. pgaudit.role은 객체 감사용 역할 이름이고, 역할은 사람이 SQL로 만듭니다.
+  parameter {
+    name  = "pgaudit.log"
+    value = "none"
+  }
+
+  parameter {
+    name  = "pgaudit.log_parameter"
+    value = "0"
+  }
+
+  parameter {
+    name  = "pgaudit.role"
+    value = "rds_pgaudit"
+  }
+
+  # 바인드 값을 로그(느린 쿼리·오류)에 남기지 않습니다(ADR 0035 14절).
+  parameter {
+    name  = "log_parameter_max_length"
+    value = "0"
+  }
+
+  parameter {
+    name  = "log_parameter_max_length_on_error"
+    value = "0"
+  }
+
+  # 역할에 걸지 못했을 때의 기본값(ADR 0035 미결 사항): 1초 넘는 문장을 남기고(ms), 세션의 임시 파일을 1GB로 막습니다(kB).
+  # DB 제공 계정이 앱 계정에 더 좁은 값(느린 쿼리 1초, 임시 파일 256MB·512MB)을 겁니다.
+  parameter {
+    name  = "log_min_duration_statement"
+    value = "1000"
+  }
+
+  parameter {
+    name  = "temp_file_limit"
+    value = "1048576"
+  }
+}
+
 resource "aws_db_instance" "main" {
   identifier = local.name
 
@@ -47,6 +107,13 @@ resource "aws_db_instance" "main" {
   # Parameter Store 값(aws_ssm_parameter.rds_master_password)과 함께 올려야 같은 값이 됩니다.
   password_wo_version = 1
 
+  parameter_group_name = aws_db_parameter_group.main.name
+
+  # 앱 pod는 비밀번호 없이 IAM 토큰으로 접속합니다(ADR 0035 3절). 켜도 재부팅은 없고, 비밀번호 계정(gscode_app 등)은 그대로 됩니다.
+  # db_apply_immediately가 false면 다음 유지 관리 시간에 켜집니다.
+  iam_database_authentication_enabled = true
+  apply_immediately                   = var.db_apply_immediately
+
   db_subnet_group_name   = module.vpc.database_subnet_group_name
   vpc_security_group_ids = [aws_security_group.rds.id]
   publicly_accessible    = false
@@ -58,6 +125,10 @@ resource "aws_db_instance" "main" {
 
   skip_final_snapshot       = !var.db_deletion_protection
   final_snapshot_identifier = var.db_deletion_protection ? "${local.name}-final" : null
+
+  # postgresql 로그는 CloudWatch Logs로 내보내지 않습니다. 느린 쿼리는 pg_stat_statements로 보고, 원본 로그는 RDS가 인스턴스에 사흘 보관합니다(ADR 0035 14절).
+  # 저장공간 자동 확장(max_allocated_storage)은 켜지 않습니다. 늘린 공간은 줄일 수 없어, 경보를 본 사람이 판단해 늘립니다(ADR 0035 13절).
+
 
   lifecycle {
     precondition {

@@ -99,6 +99,31 @@ class SharedDatabaseBackupLocalTest {
     }
 
     @Test
+    fun `비활성화 때 지운 테이블을 백업으로 되살리고, 다시 되살려도 같은 데이터다`() {
+        BackupS3Server().use { server ->
+            val props = properties(server.endpoint)
+            S3BackupStore(props).use { store ->
+                val service = SharedDatabaseAppBackup(SharedBackupTables(jdbc), PostgresTableDump(props), store)
+                val key = service.backup(S3BackupStoreTest.operation(), BackupTarget.SHARED_DB_TABLES)
+                jdbc.sql("DROP TABLE backup_test_data.orders").update()
+
+                service.precheckRestore(7, key, BackupTarget.SHARED_DB_TABLES)
+                service.restore(7, key, BackupTarget.SHARED_DB_TABLES)
+                service.restore(7, key, BackupTarget.SHARED_DB_TABLES)
+
+                assertEquals(2, jdbc.sql("SELECT count(*) FROM backup_test_data.orders").query(Int::class.java).single())
+                assertFailsWith<IllegalStateException> {
+                    service.precheckRestore(
+                        7,
+                        "backup/7/missing.dump",
+                        BackupTarget.SHARED_DB_TABLES,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
     fun `프로세스 재시작 후 테이블에 접근할 수 없어도 이미 저장한 백업을 재사용한다`() {
         BackupS3Server().use { server ->
             val props = properties(server.endpoint)
