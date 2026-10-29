@@ -494,8 +494,12 @@ LANGUAGE sql STABLE AS $$
     GROUP BY e.app_id
   ),
   -- 폐기 직전 백업(DISPOSED, 백업 뒤 실패한 DISPOSE_FAILED). 2단계 전에는 중지 때 만든 백업(STOPPED)
+  -- made_at은 그 키를 처음 남긴 폐기 기록의 시각으로, 백업을 만든 때입니다. 다시 폐기해 앞선 시도의 백업을 쓰면 그 시도의 시각입니다.
+  -- S3 수명 주기는 백업을 만든 날부터 90일을 세므로 백업 삭제일은 이 날짜로 계산합니다.
   latest_backup AS (
-    SELECT DISTINCT ON (e.app_id) e.app_id, e.backup_key, e.created_at
+    SELECT DISTINCT ON (e.app_id) e.app_id, e.backup_key, e.created_at,
+           (SELECT min(f.created_at) FROM lifecycle_event f
+            WHERE f.app_id = e.app_id AND f.backup_key = e.backup_key AND f.event_type IN ('DISPOSE_FAILED', 'DISPOSED')) AS made_at
     FROM lifecycle_event e
     WHERE e.event_type IN ('STOPPED', 'DISPOSE_FAILED', 'DISPOSED') AND e.backup_key IS NOT NULL
     ORDER BY e.app_id, e.lifecycle_event_id DESC
@@ -577,7 +581,7 @@ LANGUAGE sql STABLE AS $$
          CASE j.status
            WHEN 'STOPPED' THEN s.stopped_on + 30
            WHEN 'ARCHIVED' THEN s.stopped_on + 30
-           WHEN 'DISPOSED' THEN s.disposed_on + 90
+           WHEN 'DISPOSED' THEN COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90
            ELSE CASE WHEN j.notified THEN j.respond_until END
          END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.operation END,
@@ -589,7 +593,7 @@ LANGUAGE sql STABLE AS $$
          ld.detail,
          ld.created_at,
          lb.backup_key,
-         lb.created_at,
+         COALESCE(lb.made_at, lb.created_at),
          j.backup_target,
          -- 폐기 예고(9.3.8): 중지 23일째부터 폐기일 전까지, 진행 중 작업이 없고 이번 중지 뒤에 예고하지 않았으면
          j.status = 'STOPPED' AND COALESCE(lo.result, '') <> 'IN_PROGRESS'

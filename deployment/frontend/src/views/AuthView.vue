@@ -14,13 +14,14 @@ import {
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import DestinationCard from '@/components/common/DestinationCard.vue'
+import GscLogo from '@/components/layout/GscLogo.vue'
 import { getSession } from '@/auth/runtime'
 import type { IdentityProvider } from '@/auth/session'
 
 const session = getSession()
 const router = useRouter()
 const route = useRoute()
-const { info, busy, error, notice, initialized } = session
+const { info, busy, loggingOut, error, notice, initialized } = session
 // 켜진 Entra 등록 정보만 버튼으로 보여 줍니다. 목록을 못 받으면 인증 서버가 고르게 하는 기본 버튼 하나를 둡니다.
 const providers = ref<IdentityProvider[] | null>(null)
 const loginOptions = computed<(IdentityProvider | undefined)[]>(() =>
@@ -77,10 +78,7 @@ async function logout() {
     >
       <header class="px-8 pb-7 pt-8">
         <div class="mb-6 flex items-center gap-3">
-          <span
-            class="flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-            >GS</span
-          >
+          <GscLogo class="size-9 flex-none" />
           <span class="text-lg font-bold tracking-tight text-primary">GSCode</span>
           <span class="h-5 border-l" aria-hidden="true" />
           <span class="text-xs text-muted-foreground">GS칼텍스 개발 플랫폼</span>
@@ -139,8 +137,8 @@ async function logout() {
           <p class="mt-5 text-xs leading-relaxed text-muted-foreground">
             사용 중에는 인증이 자동으로 갱신됩니다. 최초 로그인 후 최대 8시간까지 유지됩니다.
           </p>
-          <Button variant="outline" class="mt-7 h-11 w-full" :disabled="busy" @click="logout">
-            <LoaderCircle v-if="busy" class="size-4 animate-spin" aria-hidden="true" /><LogOut
+          <Button variant="outline" class="mt-7 h-11 w-full" :disabled="loggingOut" @click="logout">
+            <LoaderCircle v-if="loggingOut" class="size-4 animate-spin" aria-hidden="true" /><LogOut
               v-else
               class="size-4"
               aria-hidden="true"

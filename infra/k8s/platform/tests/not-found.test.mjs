@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -58,7 +58,7 @@ function request(port, host, pathname = '/', { method = 'GET', headers = {} } = 
         const chunks = []
         response.on('data', (chunk) => chunks.push(chunk))
         response.on('end', () =>
-          resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }),
+          resolve({ status: response.statusCode, headers: response.headers, bytes: Buffer.concat(chunks), body: Buffer.concat(chunks).toString('utf8') }),
         )
       },
     )
@@ -75,7 +75,15 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
   assert.match(route, /remove:\n\s+- Cookie\n\s+- Authorization/)
   assert.ok(!/SecurityPolicy|extAuth/.test(route))
   // 브라우저의 주소창 이동만 로컬 배포 포털의 404 화면으로 보냅니다(S15P31A406-253). 포털이 로그인을 먼저 요구합니다.
-  const [redirectRule, fallbackRule] = route.split('\n  rules:\n')[1].split(/^  - /m).slice(1)
+  const [redirectRule, fallbackRule, iconRule] = route.split('\n  rules:\n')[1].split(/^  - /m).slice(1)
+  // 공통 파비콘(S15P31A406-378)은 배포된 앱 주소처럼 머리말 포트(8082)가 응답합니다. 정확한 세 경로만 받습니다.
+  const icons = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png']
+  assert.deepEqual(
+    [...iconRule.matchAll(/type: (\w+)\n\s+value: (.+)/g)].map((match) => match[1] + ' ' + match[2]),
+    icons.map((name) => 'Exact /' + name),
+  )
+  assert.match(iconRule, /- name: static-gateway\n\s+port: 8082/)
+  assert.match(iconRule, /remove:\n\s+- Cookie\n\s+- Authorization/)
   assert.match(redirectRule, /- name: Sec-Fetch-Dest\n\s+value: document\n\s+- name: Sec-Fetch-Mode\n\s+value: navigate\n\s+method: GET/)
   assert.match(fallbackRule, /backendRefs:\n\s+- name: static-gateway/)
   const redirect = {
@@ -125,6 +133,10 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
     await mkdir(path.join(directory, 'templates'))
     await mkdir(path.join(directory, 'pages'))
     await mkdir(path.join(directory, 'envoy'))
+    await mkdir(path.join(directory, 'icons'))
+    for (const name of icons) {
+      await copyFile(path.join(root, 'infra/k8s/platform/static-gateway/icons', name), path.join(directory, 'icons', name))
+    }
     await writeFile(path.join(directory, 'templates/default.conf.template'), template)
     await writeFile(path.join(directory, 'pages/not-found.html'), page)
     // 정적 게이트웨이 Deployment와 같은 마운트 경로·환경 값입니다. 이름 풀이만 Docker 네트워크의 DNS를 씁니다.
@@ -136,6 +148,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
       '-e', 'GSCODE_HOME_URL=' + homeUrl, '-e', 'APP_SHELL_ORIGIN=' + scalar(env, 'APP_SHELL_ORIGIN'),
       '--mount', 'type=bind,source=' + path.join(directory, 'templates') + ',target=/etc/nginx/templates,readonly',
       '--mount', 'type=bind,source=' + path.join(directory, 'pages') + ',target=/usr/share/nginx/gscode,readonly',
+      '--mount', 'type=bind,source=' + path.join(directory, 'icons') + ',target=/usr/share/nginx/gscode-icons,readonly',
       nginxImage])
     created.unshift(['rm', '-f', nginx])
 
@@ -146,7 +159,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
         lb_endpoints: [{ endpoint: { address: { socket_address: { address, port_value: port } } } }],
       }] },
     })
-    const removed = [...route.matchAll(/^\s+- (Cookie|Authorization)$/gm)].map((match) => match[1])
+    const removed = [...fallbackRule.matchAll(/^\s+- (Cookie|Authorization)$/gm)].map((match) => match[1])
     const exact = (name, value) => ({ name, string_match: { exact: value } })
     const config = {
       static_resources: {
@@ -170,6 +183,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
                   ] },
                 { name: 'not-found', domains: ['*'],
                   routes: [
+                    ...icons.map((name) => ({ match: { path: '/' + name }, request_headers_to_remove: removed, route: { cluster: 'icons' } })),
                     { match: { prefix: '/', headers: [exact(':method', 'GET'), exact('sec-fetch-dest', 'document'), exact('sec-fetch-mode', 'navigate')] },
                       redirect: { scheme_redirect: redirect.scheme, host_redirect: redirect.host, port_redirect: redirect.port,
                         path_redirect: redirect.path, response_code: 'FOUND' } },
@@ -183,7 +197,7 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
             },
           }] }],
         }],
-        clusters: [cluster('app', 'host.docker.internal', app.address().port), cluster('not-found', nginx, 8081)],
+        clusters: [cluster('app', 'host.docker.internal', app.address().port), cluster('not-found', nginx, 8081), cluster('icons', nginx, 8082)],
       },
     }
     await writeFile(path.join(directory, 'envoy/envoy.json'), JSON.stringify(config))
@@ -310,6 +324,19 @@ test('경로가 없는 앱 주소는 404 안내 화면, 배포된 앱 주소는 
       assert.equal(missing.status, 404)
       assert.equal(missing.body, 'application-not-found', '앱이 직접 준 404는 바꾸지 않습니다')
       assert.equal(appRequests, before + 4)
+    })
+    await t.test('배포되지 않은 주소도 공통 파비콘은 배포된 앱 주소와 같이 준다', async () => {
+      for (const name of icons) {
+        for (const headers of [{ Cookie: 'session=synthetic' }, navigation]) {
+          const response = await request(gateway, 'nothing.gscode.localhost', '/' + name, { headers })
+          assert.equal(response.status, 200, name)
+          assert.ok(response.bytes.equals(await readFile(path.join(directory, 'icons', name))), name)
+          assert.equal(response.headers['cache-control'], 'public, max-age=86400')
+        }
+      }
+      const other = await request(gateway, 'nothing.gscode.localhost', '/favicon.png')
+      assert.equal(other.status, 404)
+      assert.ok(other.body === expected, '다른 경로는 404 안내 화면입니다')
     })
     await t.test('정적 앱 포트(8080)의 기존 응답은 그대로다', async () => {
       assert.equal((await request(staticGateway, 'static', '/healthz')).body, 'ok\n')

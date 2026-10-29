@@ -15,6 +15,7 @@ import kr.co.gscode.deployment.jenkins.JenkinsClient
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.jenkins.PipelineTriggerRequest
 import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.manifest.DevDeployStage
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.domain.App
@@ -99,6 +100,7 @@ class DevDeploymentService(
     /**
      * DEP-06 파이프라인 진행 상황. 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01입니다.
      * Jenkins 빌드가 성공했으면 마지막 개발 배포 단계는 Argo CD가 반영을 마쳤는지로 정합니다([DeployManifestService.devDeployStage]).
+     * 배포 정의에 넣지 못해 플랫폼 실패로 끝낸 최근 배포(커밋 없음, 앱 상태 실패)는 실패이고 `platformFailure`입니다(S15P31A406-371).
      */
     fun pipeline(deploymentId: String): PipelineResponse {
         val id = DeploymentId.parse(deploymentId) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
@@ -108,8 +110,10 @@ class DevDeploymentService(
         val run = jenkinsClient.findRun(app.pipelineJobName, id.value) ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
         val response = PipelineResponse.of(id.value, id.projectId, run)
         if (run.status != PipelineStatus.SUCCEEDED) return response
-        val stage = deployManifestService.devDeployStage(app, id) ?: return response
-        return response.withDevDeployStage(stage)
+        val stage = deployManifestService.devDeployStage(app, id)
+        val platformFailed = app.developDeploymentId == id.value && app.developDeployStatus == DevelopDeployStatus.FAILED
+        if (platformFailed && (stage == null || stage == DevDeployStage.NOT_DEPLOYED)) return response.withPlatformFailure()
+        return stage?.let(response::withDevDeployStage) ?: response
     }
 
     fun failure(deploymentId: String): kr.co.gscode.deployment.deploy.dto.FailureResponse {

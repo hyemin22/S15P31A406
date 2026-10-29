@@ -22,9 +22,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.ConnectionCallback
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -210,6 +212,22 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `앞선 시도의 백업을 다시 쓰면 백업 삭제일은 그 백업을 만든 날부터 센다`() {
+            val appId = insertApp(type = "FE_BE_DB")
+            failing += "delete config"
+            dispose(appId)
+            failing.clear()
+            // 앞선 시도가 5일 전(10.15)이었던 경우. S3는 백업을 만든 날부터 90일을 센다.
+            backdateDisposeFailed(appId, "2026-10-15T10:00:00+09:00")
+
+            dispose(appId)
+
+            assertTrue(notices().last().content.contains("백업 삭제 예정일: 2027-01-13"))
+            val state = checkNotNull(lifecycleStateService.find(appId, LocalDate.of(2026, 10, 20)))
+            assertEquals(LocalDate.of(2027, 1, 13), state.nextStageOn)
+        }
+
+        @Test
         fun `재시작했다가 다시 중지되면 이전 중지의 폐기 백업은 쓰지 않는다`() {
             val appId = insertApp(type = "FE_BE_DB")
             failing += "delete config"
@@ -327,6 +345,24 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     private fun record(call: String) {
         if (failing.any(call::startsWith)) error("$call 실패")
         calls += call
+    }
+
+    /** 기록은 고칠 수 없게 막혀 있어(트리거) 테스트에서만 복제 역할로 우회해 시각을 앞당긴다. */
+    private fun backdateDisposeFailed(
+        appId: Long,
+        at: String,
+    ) {
+        jdbcTemplate.execute(
+            ConnectionCallback { connection ->
+                connection.createStatement().use {
+                    it.execute(
+                        "SET session_replication_role = replica; " +
+                            "UPDATE lifecycle_event SET created_at = '$at' WHERE app_id = $appId AND event_type = 'DISPOSE_FAILED'; " +
+                            "SET session_replication_role = origin",
+                    )
+                }
+            },
+        )
     }
 
     /** 정리 배치가 폐기를 시작하고(수행자 없음) 실행기를 한 번 돌린다. */

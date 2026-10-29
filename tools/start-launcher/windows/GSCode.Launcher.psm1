@@ -173,7 +173,7 @@ function Get-GSCodeSession([string]$Root, $Request) {
   } else { Write-GSCodeJson $requestFile $Request }
   $prompt = if ($Request.action -eq 'plan') {
     $scope = if ($Request.saveOnly) { '프로젝트 생성 없이 기획만 저장해줘.' } else { '프로젝트는 기획을 확인하고 내 동의를 받은 뒤에만 만들어줘.' }
-    'GSCode 기획 스킬로 기획을 시작해줘. GSCode.request.json의 idea는 만들고 싶은 앱 설명이야. 질문을 하나씩 하며 기획해줘. ' + $scope
+    'GSCode 기획 스킬로 기획을 시작해줘. GSCode.request.json의 idea는 만들고 싶은 앱 설명이야. 요청으로 기획 초안을 먼저 쓰고 추정과 미확인을 표시해줘. 데이터·보안 등 필요한 주의사항 한 문장과 기획을 함께 확인받아 저장소를 생성해줘. 기능·자료·이름별 설문은 하지 말고 디자인 시안 확인은 저장소 생성 후 개발 단계로 넘겨줘. ' + $scope
   } elseif ($Request.action -eq 'project') {
     'GSCode 개발 이어가기를 진행해줘. GSCode.request.json의 projectId로 get_project를 실제 조회하고, GitLab 초대 수락을 확인한 뒤 사용자 Git 로그인으로 접근을 확인해줘. 이 실행은 저장소 다운로드와 Codex 열기 요청이야. 인증된 응답의 repoCloneUrl로 시작 도우미 정보(JSON)의 root(없으면 환경 변수 GSCODE_LAUNCHER_ROOT) 아래 windows/Open-Project.ps1을 PowerShell 인자로 호출해 저장소를 열어줘. 접근이 안 되면 초대 수락 또는 Git 로그인을 안내하고 멈춰줘. 임의 저장소 생성이나 코드 수정은 하지 마.'
   } else { throw '지원하지 않는 작업입니다.' }

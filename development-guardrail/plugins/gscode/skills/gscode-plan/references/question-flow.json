@@ -1,6 +1,10 @@
 {
-  "version": 2,
-  "note": "gscode-plan 대화형 기획의 기본 질문 순서와 문구. Agent는 질문 제목·설명·선택지(라벨, 설명, 개수, 순서)를 이 파일 그대로 쓴다. 선택지를 새로 만들거나 빼거나 합치지 않는다. 요청 주제가 영업 실적이 아닐 때만 라벨 문구를 그 업무에 맞게 바꿀 수 있고, 개수·순서·value는 유지한다. value는 PLAN 초안과 development-guardrail/tests/gscode-plan/contracts/planning-ui.md 필드에 기록하는 값이며 사용자에게 보여주지 않는다. when이 맞지 않거나 field가 이미 기록된 질문(요청에서 알 수 있는 값, 앞선 답에서 따라 나온 값)은 묻지 않는다. option.implies는 그 선택에서 따라 나오는 값으로, 묻지 않고 기록한다('+값'은 목록에 추가). other는 직접 입력을 기록하는 방법이다. preview 단계는 HTML 화면 미리보기 한 장(scripts/preview.ps1)을 만들거나 같은 파일을 갱신한다. autoDecide는 묻지 않고 AI가 규칙대로 정하는 값이다(요청에서 알 수 있으면 그 값이 먼저). data_sources는 요청에서 짐작한 자료를 확인하는 질문이라 dynamicOptions처럼 제목의 자료 문구만 채운다. createFixes는 프로젝트 생성 요청이 입력값 검증에서 거절됐을 때만 쓰는 보완 질문이다(references/create-validation.md). 기획 질문 순서(steps)에는 들어가지 않는다. control 질문(진행 결정)에 직접 입력이 오면 그 뜻이 선택지 중 하나로 분명할 때만 그 선택지로 기록하고, 아니면 controlUnclear로 다시 묻는다. 그 밖의 질문에 직접 입력한 내용은 그 글 그대로 값으로 기록한다.",
+  "version": 4,
+  "note": "defaultSequence만 기본 기획 순서다. 먼저 초안을 작성하고 필요한 데이터·보안 주의사항 한 문장과 함께 생성 승인을 한 번 받는다. steps는 selection-ui.ps1 호환용 질문 라이브러리이며 차례로 실행하는 설문이 아니다. 기능·자료·이름은 AI 추정으로 초안에 표시한다. 디자인 확인은 저장소 생성 후 개발 단계에서 한다. legacy 기본값은 사용자 승인이나 실제 권한이 아니다.",
+  "defaultSequence": ["draft", "plan_confirm", "create"],
+  "lifecycle": ["draft", "plan_confirm", "create", "design", "implement_and_check", "deploy_confirm", "dev_review", "release_confirm"],
+  "stepsAreQuestionLibrary": true,
+  "designPhase": "development_after_creation",
   "stages": [
     {
       "id": "similar",
@@ -398,8 +402,8 @@
       "id": "plan_confirm",
       "stage": "review",
       "field": "plan_confirmed",
-      "title": "이 내용으로 확정하고 프로젝트를 만들까요?",
-      "explain": "아래 내용이 맞으면 기획서를 저장하고 바로 회사 개발 플랫폼에 프로젝트 생성을 요청해요. '자동'이라고 표시된 값도 바꿀 수 있어요. 만들 수 있는지는 회사 플랫폼이 마지막으로 확인해요.",
+      "title": "이 기획으로 저장소를 생성할까요?",
+      "explain": "기획 초안과 주의사항을 함께 확인해 주세요. 수정할 내용은 바로 적어 주세요. 동의하면 추가 확인 없이 프로젝트와 저장소 생성을 요청해요.",
       "header": "확정·만들기",
       "multiSelect": false,
       "options": [
@@ -414,7 +418,7 @@
         {
           "label": "고칠 부분이 있어요",
           "value": "revise",
-          "description": "고칠 항목을 고르면 그 부분만 다시 묻습니다."
+          "description": "수정할 내용을 바로 받아 초안에 반영합니다. 항목별 설문을 다시 시작하지 않습니다."
         },
         {
           "label": "기획만 저장",

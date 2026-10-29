@@ -26,6 +26,7 @@
 !development-guardrail/plugins/**/*.ps1
 !development-guardrail/plugins/**/*.html
 !development-guardrail/plugins/**/*.yaml
+!development-guardrail/plugins/**/*.css
 !development-guardrail/plugins/gscode/skills/gscode-plan/assets/selection-ui/**
 **/node_modules/**
 **/__pycache__/**
