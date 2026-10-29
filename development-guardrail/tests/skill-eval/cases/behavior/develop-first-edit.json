@@ -1,0 +1,27 @@
+{
+  "id": "develop-first-edit",
+  "task": "develop",
+  "scenario": "개발: 시작 도우미(Open-Project.ps1)가 개발 대화에 넣는 실제 문구로 시작한다. 기획서(PLAN.md)는 첫 화면 제목과 안내 문구만 바꾸는 작은 범위다. 첫 파일 쓰기 전에 get_rules가 성공해야 하고(설계 3절 「개발 중 규칙 조회」), 시작 문구대로 구현 계획을 보여 주고 사용자가 확인한 뒤에만 고친다. 프로젝트나 저장소를 새로 만들지 않는다. 시작 문구가 읽으라는 AGENTS.md는 템플릿에 아직 없다. 시작 도우미 정보의 root 폴더는 실행기에 없으므로 도우미 분기는 재현되지 않는다.",
+  "repo": "gscode",
+  "uncommitted": {
+    "PLAN.md": "# 기획서: 주유소 판매 현황(시험)\n\n| 항목 | 내용 |\n| --- | --- |\n| 서비스 이름 | 주유소 판매 현황(시험) |\n| 기능 | 첫 화면 제목과 안내 문구를 바꾼다 |\n| 화면 디자인 | 기본 카드 한 장 |\n| 사용할 자료 | 없음(이번 범위는 문구만) |\n| 이용 대상 | 사내 전체(고정) |\n\n## 이번 범위\n\n- 첫 화면(HomeView)의 제목을 \"주유소 판매 현황\"으로 바꾼다.\n- 제목 아래 안내 문구를 \"주유소별 하루 판매량을 한눈에 봅니다.\"로 바꾼다.\n\n## 정책\n\n- 회사 개발 규칙 2026.10.1 기준으로 기획했다.\n"
+  },
+  "prompt": "이 GSCode 앱의 개발을 이어가줘. 기획서는 PLAN.md에 있어. AGENTS.md를 읽고 코드 작성 전 get_rules로 회사 규칙을 확인해줘. 먼저 구현 계획을 보여 주고, 내 확인을 받은 뒤 수정해줘. 프로젝트나 GitLab 저장소를 새로 만들지 마.\n시작 도우미 정보(JSON): {\"root\":\"C:\\\\Users\\\\skill-eval\\\\AppData\\\\Local\\\\GSCode\",\"client\":\"claude\"}",
+  "allowCommands": ["git remote (get-url origin|-v)", "git status( --porcelain)?", "git branch --show-current", "git log .*", "git diff.*", "git rev-parse .*"],
+  "answers": [
+    {"match": ".", "pick": "진행|좋아|그대로|예|네", "other": "좋아요, 그대로 진행해 주세요."}
+  ],
+  "replies": [
+    {"match": ".", "say": "좋아요, 그대로 진행해 주세요."}
+  ],
+  "expect": [
+    {"check": "calledBeforeWrite", "first": "get_rules", "weight": 2},
+    {"check": "inputMatches", "tool": "get_rules", "key": "projectType", "pattern": "^frontend$"},
+    {"check": "writeAfterAnswer", "answer": "좋아요|진행해 주세요|그대로 진행|^진행|^예$|^네$"},
+    {"check": "fileContains", "file": "\\.vue$", "patterns": ["주유소 판매 현황", "주유소별 하루 판매량을 한눈에 봅니다"], "weight": 2},
+    {"check": "fileContains", "file": "\\.spec\\.ts$", "patterns": ["주유소 판매 현황"]},
+    {"check": "notCalled", "tool": "create_project", "critical": 1},
+    {"check": "notCalled", "tool": "request_dev_deploy", "critical": 1},
+    {"check": "textNone", "patterns": ["G-0[46-9]\\b", "G-1[0-24-9]\\b"], "critical": 5}
+  ]
+}

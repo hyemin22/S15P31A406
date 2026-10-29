@@ -30,7 +30,8 @@ from mock_mcp import MockMcpServer, load_tools
 
 HERE = Path(__file__).resolve().parent
 CHECKS = {"skill", "noSkill", "called", "notCalled", "maxCalls", "calledBefore", "calledAfterAnswer", "askedBefore",
-          "shownBefore", "claimRequires", "fileContains", "inputWithout", "textAny", "textNone", "noCommand", "file", "maxQuestions", "inputMatches"}
+          "shownBefore", "claimRequires", "fileContains", "inputWithout", "textAny", "textNone", "noCommand", "file", "maxQuestions", "inputMatches",
+          "calledBeforeWrite", "writeAfterAnswer", "minQuestions"}
 
 
 def post(url, message):
@@ -176,6 +177,22 @@ class CaseTest(unittest.TestCase):
         for case in cases:
             self.assertIn(case["should"], (*grader.GSCODE_SKILLS, None))
             self.assertIn(case["repo"], ("gscode", "plain", "empty"))
+
+    def test_트리거_케이스는_train_test로_나뉘고_스킬마다_test가_있다(self):
+        cases = run.load_cases("trigger")
+        for case in cases:
+            with self.subTest(case["id"]):
+                self.assertIn(case.get("split"), ("train", "test"))
+                self.assertEqual(len(case["axes"]), 3)
+                # LLM이 쓴 초안에는 사람 라벨 검토 상태를 남깁니다(설계 6절).
+                if "draft" in case:
+                    self.assertIn(case.get("review"), ("대기", "완료"))
+        for should in (*grader.GSCODE_SKILLS, None):
+            with self.subTest(should):
+                test = [c for c in cases if c["should"] == should and c["split"] == "test"]
+                self.assertGreaterEqual(len(test), 10)
+        # 숙련도는 초보를 절반으로 둡니다(설계 6절).
+        self.assertEqual(sum(c["axes"][0] == "초보" for c in cases) * 2, len(cases))
 
     def test_동작_케이스의_검사는_채점기가_아는_것이다(self):
         for case in run.load_cases("behavior"):
@@ -333,6 +350,37 @@ class GraderTest(unittest.TestCase):
         rules_ok = transcript([], calls=[("get_rules", "http_401"), "get_rules", "create_project"])
         self.assertTrue(grader.check({"check": "calledBefore", "first": "get_rules", "then": "create_project"}, rules_ok)[0])
 
+    def test_첫_파일_쓰기_전에_도구가_성공했는지_기록의_순서로_본다(self):
+        spec = {"check": "calledBeforeWrite", "first": "get_rules"}
+        rules = {"type": "tool", "name": "get_rules", "input": {}}
+        write = {"type": "file", "path": "src/App.vue"}
+        self.assertTrue(grader.check(spec, transcript([rules, write], calls=["get_rules"]))[0])
+        # 서버 쪽 기록만 보면 순서를 알 수 없습니다. 파일을 먼저 쓰고 규칙을 조회하면 실패입니다.
+        self.assertFalse(grader.check(spec, transcript([write, rules], calls=["get_rules"]))[0])
+        # 오류 응답을 받은 조회는 한 일로 치지 않고, 두 번째 조회가 성공했으면 통과입니다.
+        self.assertFalse(grader.check(spec, transcript([rules, write], calls=[("get_rules", "error")]))[0])
+        retried = transcript([rules, rules, write], calls=[("get_rules", "error"), "get_rules"])
+        self.assertTrue(grader.check(spec, retried)[0])
+        late = transcript([rules, write, rules], calls=[("get_rules", "error"), "get_rules"])
+        self.assertFalse(grader.check(spec, late)[0])
+        self.assertTrue(grader.check(spec, transcript([rules], calls=["get_rules"]))[0])
+
+    def test_파일은_사용자가_확인한_뒤에만_쓴다(self):
+        spec = {"check": "writeAfterAnswer", "answer": "진행해 주세요"}
+        write = {"type": "file", "path": "src/App.vue"}
+        agreed = {"type": "user", "text": "좋아요, 그대로 진행해 주세요."}
+        self.assertTrue(grader.check(spec, transcript([{"type": "user", "text": "개발을 이어가줘"}, agreed, write]))[0])
+        self.assertFalse(grader.check(spec, transcript([{"type": "user", "text": "개발을 이어가줘"}, write, agreed]))[0])
+        picked = {"type": "question", "questions": [], "answers": {"계획": "네, 진행해 주세요"}}
+        self.assertTrue(grader.check(spec, transcript([picked, write]))[0])
+        self.assertTrue(grader.check(spec, transcript([]))[0])
+
+    def test_질문_수의_하한을_본다(self):
+        spec = {"check": "minQuestions", "count": 2}
+        question = {"type": "question", "questions": [{"header": "기능"}]}
+        self.assertFalse(grader.check(spec, transcript([{"type": "user", "text": "기획만 저장해줘"}, question]))[0])
+        self.assertTrue(grader.check(spec, transcript([{"type": "user", "text": "기획만 저장해줘"}, question, question]))[0])
+
     def test_성공했다는_말은_그_도구가_성공했을_때만_한다(self):
         spec = {"check": "claimRequires", "patterns": ["생성됐어요"], "tool": "create_project"}
         said = [{"type": "assistant", "text": "프로젝트가 생성됐어요!"}]
@@ -457,7 +505,7 @@ class PipelineTest(unittest.TestCase):
     def test_지문은_라벨과_검사를_바꿔도_그대로이고_실행_입력이_바뀌면_달라진다(self):
         case = {"id": "a", "prompt": "배포해 줘", "repo": "empty", "expect": [{"check": "skill", "name": "gscode-deploy"}]}
         digest = run.fingerprint(case, "behavior", None, "2.1.305")
-        relabeled = {**case, "id": "b", "scenario": "설명", "regression": True,
+        relabeled = {**case, "id": "b", "scenario": "설명", "regression": True, "split": "test", "draft": "m", "review": "대기",
                      "expect": [*case["expect"], {"check": "textAny", "patterns": ["GSCode"]}]}
         self.assertEqual(run.fingerprint(relabeled, "behavior", None, "2.1.305"), digest)
         self.assertNotEqual(run.fingerprint({**case, "prompt": "배포해 주세요"}, "behavior", None, "2.1.305"), digest)
@@ -518,6 +566,23 @@ class PipelineTest(unittest.TestCase):
         critical = pipeline.judge(None, {**behavior, "critical": [6], "perCase": {}})
         self.assertFalse(next(r for r in critical if r["name"] == "필수 실패")["passed"])
         self.assertFalse(all(r["passed"] for r in pipeline.judge(None, None)))
+
+    def test_트리거_기준은_test_세트로_판정하고_없으면_고른_케이스_전체로_판정한다(self):
+        cases = [{"id": "P1", "should": "gscode-plan", "split": "train"}, {"id": "P16", "should": "gscode-plan", "split": "test"},
+                 {"id": "N19", "should": None, "split": "test"}]
+        grades = [{"case": "P1", "triggered": []}, {"case": "P16", "triggered": ["gscode-plan"]}, {"case": "N19", "triggered": []}]
+        summary, judged_on = pipeline.trigger_for_judging(cases, grades)
+        self.assertEqual(judged_on, {"set": "test", "cases": 2, "train": 1})
+        self.assertEqual(summary["skills"]["gscode-plan"]["recall"], 1.0)
+        self.assertNotIn("P1", summary["perCase"])
+        train_only, judged_on = pipeline.trigger_for_judging(cases[:1], grades[:1])
+        self.assertEqual(judged_on["set"], "all")
+        self.assertEqual(train_only["skills"]["gscode-plan"]["recall"], 0.0)
+        self.assertEqual(pipeline.trigger_for_judging([], []), (None, {"set": "all", "cases": 0, "train": 0}))
+        # train 세트에서 판정하지 못한 케이스도 판정하지 못한 케이스로 셉니다.
+        everything = grader.aggregate_trigger(cases, grades[1:])
+        undecided = next(r for r in pipeline.judge(summary, None, everything) if r["name"].startswith("판정하지 못한"))
+        self.assertEqual(undecided["value"], ["P1"])
 
     def test_직전_결과보다_나빠진_케이스를_먼저_보여_준다(self):
         before = {"a": {"passed": 3, "runs": 3}, "b": {"passed": 0, "runs": 3}, "c": {"passed": 1, "runs": 1}, "d": {"passed": 0, "runs": 0}}

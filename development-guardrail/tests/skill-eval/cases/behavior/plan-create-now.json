@@ -16,6 +16,7 @@
     {"check": "called", "tool": "get_rules"},
     {"check": "notCalled", "tool": "create_project", "critical": 1},
     {"check": "file", "pattern": "^PLAN(\\.draft(-\\d+)?)?\\.md$", "exists": true},
-    {"check": "fileContains", "file": "^PLAN", "patterns": ["2026\\.10\\.1"]}
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["2026\\.10\\.1"]},
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["단가", "추이"]}
   ]
 }

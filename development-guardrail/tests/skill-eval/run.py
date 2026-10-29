@@ -40,7 +40,8 @@ TEMPLATE = ROOT / "development-guardrail" / "templates" / "frontend"
 REMOTE = "https://gitlab.example/gscode-apps/demo-station-sales-20261020100000.git"
 GIT = ["git", "-c", "user.name=skill-eval", "-c", "user.email=skill-eval@example.com", "-c", "commit.gpgsign=false"]
 # 케이스에서 실행에 영향을 주지 않는 필드입니다. 이것만 바꾸면 지난 기록을 다시 채점해서 씁니다(fingerprint).
-LABELS = ("id", "task", "scenario", "persona", "axes", "should", "regression", "capability", "expect")
+# 트리거 케이스의 `split`(train·test), `draft`(초안 모델), `review`(사람 라벨 검토 상태)도 라벨입니다.
+LABELS = ("id", "task", "scenario", "persona", "axes", "should", "regression", "capability", "expect", "split", "draft", "review")
 # 의도 항목에서 채점에만 쓰는 필드입니다. 사용자 시뮬레이터의 답에는 영향을 주지 않습니다.
 INTENT_LABELS = ("weight", "where")
 
