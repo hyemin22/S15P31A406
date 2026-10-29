@@ -122,6 +122,16 @@ dependencies {
     implementation("software.amazon.awssdk:ssm") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
+    // 앱 전용 DB(ADR 0035): RDS IAM 토큰, 남은 저장공간(CloudWatch FreeStorageSpace), 앱 pod의 Pod Identity 연결(EKS)
+    implementation("software.amazon.awssdk:rds") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:cloudwatch") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:eks") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly("org.postgresql:postgresql")

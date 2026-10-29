@@ -735,6 +735,8 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    aws cloudwatch set-alarm-state --alarm-name gscode-rds-connections-high --state-value ALARM --state-reason "알림 경로 시험"
    ```
 
+10. **배포 플랫폼 앱 DB 기능 켜기**(확인용 배포·공개 승인 전환 작업 S15P31A406-346·347을 릴리스할 때, 그전에는 꺼 둠): 배포 플랫폼 환경 변수에 `APP_DB_ENABLED=true`, `APP_DB_AUTH=iam`, `APP_DB_HOST`(RDS 주소), `APP_DB_RDS_INSTANCE_ID`(`gscode`), `APP_DB_EKS_CLUSTER`, `APP_DB_CONNECT_ROLE_ARN`(Terraform 출력 `app_db_connect_role_arn`), `APP_DB_BACKUP_BUCKET`(운영 관리 버킷)을 넣습니다. 배포 정의 저장소 루트 Application의 `env.databaseServer.sizeGuard`에는 배포 플랫폼 이미지와 [ADR 0035 4절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#4-마이그레이션)의 명령을 넣습니다. 값 목록은 ADR 0035 15절에 있습니다.
+
 되돌리기: IAM 인증은 `false`로 바꾸면 재부팅 없이 꺼집니다(앱 DB 계정은 접속하지 못하게 됨). 파라미터 그룹을 `default.postgres16`으로 되돌리면 다시 재부팅해야 합니다. 경보·역할·정책은 지워도 플랫폼 앱에 영향이 없습니다.
 
 ## 11. 확인
