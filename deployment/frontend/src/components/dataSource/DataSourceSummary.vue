@@ -36,12 +36,35 @@ const writes = computed(() => hasWritePermission(props.dataSource.permissions))
 </script>
 
 <template>
-  <span class="flex min-w-0 flex-col gap-0.5">
-    <span class="flex flex-wrap items-center gap-1.5">
-      <span class="font-medium">{{ dataSource.displayName }}</span>
+  <span class="data-source-summary">
+    <span class="data-source-summary__name-row">
+      <span class="data-source-summary__name">{{ dataSource.displayName }}</span>
       <StatusBadge v-if="isNew" tone="warning">신규</StatusBadge>
       <StatusBadge v-if="writes" tone="danger">쓰기 권한</StatusBadge>
     </span>
-    <span class="truncate text-caption text-muted-foreground">{{ detail }}</span>
+    <span class="data-source-summary__detail hp-truncate">{{ detail }}</span>
   </span>
 </template>
+
+<style scoped>
+.data-source-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
+  min-width: 0;
+}
+.data-source-summary__name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-xs) var(--x-spacing-sm);
+}
+.data-source-summary__name {
+  font-weight: 500;
+}
+.data-source-summary__detail {
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+</style>

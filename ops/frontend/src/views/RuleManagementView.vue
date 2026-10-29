@@ -1,14 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import {
-  FileTextIcon,
-  FolderOpenIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-  Undo2Icon,
-  UploadIcon,
-} from '@lucide/vue'
 import { ApiError, errorMessage, type ApiFieldError } from '@/api/client'
 import {
   activateRuleVersion,
@@ -32,39 +23,7 @@ import {
   type RuleFolder,
   type RuleSeverity,
 } from '@/lib/ruleSource'
-import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import type { XTableColumn } from '@/components/x'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
@@ -98,6 +57,30 @@ const UPLOAD_FOLDERS: { value: UploadFolder; label: string; hint: string }[] = [
   { value: 'common', label: 'common', hint: '모든 앱에 적용' },
   { value: 'frontend', label: 'frontend', hint: '프론트엔드 코드에 적용' },
   { value: 'backend', label: 'backend', hint: '백엔드 코드에 적용' },
+]
+
+const UPLOAD_FOLDER_ITEMS = UPLOAD_FOLDERS.map((folder) => ({
+  value: folder.value,
+  text: folder.label,
+}))
+
+const VERSION_COLUMNS: XTableColumn[] = [
+  { key: 'policySetVersion', label: '버전', nowrap: true },
+  { key: 'checkRef', label: '검사 버전', nowrap: true },
+  { key: 'ruleCount', label: '규칙 수', align: 'right', nowrap: true },
+  { key: 'basedOn', label: '바탕', nowrap: true },
+  { key: 'publishedAt', label: '발행' },
+  { key: 'actions', label: '작업', align: 'right', nowrap: true },
+]
+
+const DRAFT_COLUMNS: XTableColumn[] = [
+  { key: 'ruleId', label: 'ID', nowrap: true },
+  { key: 'title', label: '제목' },
+  { key: 'severity', label: '등급', nowrap: true },
+  { key: 'appTypes', label: '적용 앱' },
+  { key: 'autoChecked', label: '배포 검사', nowrap: true },
+  { key: 'state', label: '초안', nowrap: true },
+  { key: 'actions', label: '작업', align: 'right', nowrap: true },
 ]
 
 interface DraftRow {
@@ -188,6 +171,14 @@ const rows = computed<DraftRow[]>(() => {
     }))
   return [...current, ...deleted].sort((a, b) => a.ruleId.localeCompare(b.ruleId))
 })
+
+/** 표 칸에서 쓰는 등급·초안 상태 배지(행에 등급이 있고 SAME이 아닐 때만 부릅니다) */
+function severityOf(row: DraftRow) {
+  return SEVERITY[row.severity ?? 'INFO']
+}
+function stateOf(row: DraftRow) {
+  return ROW_STATE[row.state === 'SAME' ? 'MODIFIED' : row.state]
+}
 
 const changed = computed(() => rows.value.some((row) => row.state !== 'SAME'))
 /** 미리보기의 바뀐 점에는 폴더 이동이 없어서 따로 보여 줍니다. */
@@ -572,195 +563,176 @@ async function draftFromVersion(bundle: RuleBundle) {
 <template>
   <PageHeader title="개발 규칙">
     <template #description>
-      <p class="text-muted-foreground">
+      <p>
         AI가 GSCode MCP의 get_rules·get_rule로 받는 규칙 묶음입니다. 발행하면 새 버전이 되고 다음
         배포 요청부터 적용됩니다.
       </p>
     </template>
   </PageHeader>
 
-  <p v-if="loadError" class="text-danger" role="alert">{{ loadError }}</p>
-  <p v-if="notice" class="text-success" role="status">{{ notice }}</p>
+  <p v-if="loadError" class="x-fc--error" role="alert">{{ loadError }}</p>
+  <p v-if="notice" class="x-fc--success" role="status">{{ notice }}</p>
 
   <SectionCard v-if="overview" title="규칙 묶음 버전">
     <template #actions>
-      <span class="text-caption text-muted-foreground">
+      <span class="x-fc--secondary">
         지금 적용 중:
-        <strong class="text-foreground">{{ overview.currentVersion ?? '없음' }}</strong>
+        <strong class="x-fc--base">{{ overview.currentVersion ?? '없음' }}</strong>
       </span>
     </template>
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>버전</TableHead>
-          <TableHead>검사 버전</TableHead>
-          <TableHead class="text-right">규칙 수</TableHead>
-          <TableHead>바탕</TableHead>
-          <TableHead>발행</TableHead>
-          <TableHead class="text-right">작업</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableEmpty v-if="!overview.versions.length" :colspan="6">
-          아직 발행된 규칙 묶음이 없습니다.
-        </TableEmpty>
-        <TableRow v-for="version in overview.versions" :key="version.policySetVersion">
-          <TableCell class="font-bold">
-            {{ version.policySetVersion }}
-            <StatusBadge v-if="version.current" tone="success" class="ml-2">적용 중</StatusBadge>
-          </TableCell>
-          <TableCell>{{ version.checkRef }}</TableCell>
-          <TableCell class="text-right">{{ version.ruleCount }}</TableCell>
-          <TableCell>{{ version.basedOn ?? 'Git 원본' }}</TableCell>
-          <TableCell>
-            <template v-if="version.publishedAt">
-              {{ formatDate(version.publishedAt) }} {{ formatHourMinute(version.publishedAt) }}
-            </template>
-            <template v-if="version.publishedBy">
-              · {{ version.publishedBy.name ?? `회원 ${version.publishedBy.memberId}` }}
-            </template>
-          </TableCell>
-          <TableCell class="text-right">
-            <div class="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" @click="viewVersion(version.policySetVersion)">
-                상세
-              </Button>
-              <Button
-                v-if="!version.current"
-                variant="outline"
-                size="sm"
-                @click="rollbackTarget = version"
-              >
-                <Undo2Icon aria-hidden="true" />
-                이 버전으로 롤백
-              </Button>
-            </div>
-          </TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
-    <div v-if="!overview.currentVersion" class="flex flex-col gap-1" role="status">
+    <x-table
+      :columns="VERSION_COLUMNS"
+      :rows="overview.versions"
+      row-key="policySetVersion"
+      caption="규칙 묶음 버전"
+      empty-text="아직 발행된 규칙 묶음이 없습니다."
+    >
+      <template #cell-policySetVersion="{ row }">
+        <span class="rule-table__version">
+          <b>{{ row.policySetVersion }}</b>
+          <StatusBadge v-if="row.current" tone="success">적용 중</StatusBadge>
+        </span>
+      </template>
+      <template #cell-basedOn="{ row }">{{ row.basedOn ?? 'Git 원본' }}</template>
+      <template #cell-publishedAt="{ row }">
+        <template v-if="row.publishedAt">
+          {{ formatDate(row.publishedAt) }} {{ formatHourMinute(row.publishedAt) }}
+        </template>
+        <template v-if="row.publishedBy">
+          · {{ row.publishedBy.name ?? `회원 ${row.publishedBy.memberId}` }}
+        </template>
+      </template>
+      <template #cell-actions="{ row }">
+        <x-box auto-layout="row" justify="end" contents-gap="small">
+          <x-button
+            size="small"
+            shape="borderless"
+            text="상세"
+            @click="viewVersion(row.policySetVersion)"
+          />
+          <x-button
+            v-if="!row.current"
+            size="small"
+            icon="reverse-left"
+            text="이 버전으로 롤백"
+            @click="rollbackTarget = row"
+          />
+        </x-box>
+      </template>
+    </x-table>
+    <div v-if="!overview.currentVersion" class="rule-page__stack" role="status">
       <p>
         아직 발행된 규칙 묶음이 없습니다. 그동안 AI는 get_rules로 규칙을 받지 못하고, 개발 배포
         요청도 받지 않습니다.
       </p>
-      <p class="text-caption text-muted-foreground">
+      <p class="x-fc--secondary">
         아래 초안에서 새 규칙을 만들거나 「규칙 파일 올리기」로 development-guardrail/policies
         폴더를 올린 뒤 미리보기 후 발행하면 첫 묶음이 됩니다. 새 환경을 준비할 때 Git 원본을 그대로
         올리는 방법은 docs/wiki/03-conventions/aws-infra-setup.md의 「첫 규칙 묶음 발행」에
         있습니다.
       </p>
     </div>
-    <p v-if="viewError" class="text-danger" role="alert">{{ viewError }}</p>
+    <p v-if="viewError" class="x-fc--error" role="alert">{{ viewError }}</p>
   </SectionCard>
 
   <SectionCard v-if="draft" title="초안">
     <template #actions>
-      <div class="flex flex-wrap gap-2">
-        <Button variant="outline" @click="openEditor(null)">
-          <PlusIcon aria-hidden="true" />
-          새 규칙
-        </Button>
-        <Button variant="outline" @click="uploadOpen = true">
-          <UploadIcon aria-hidden="true" />
-          규칙 파일 올리기
-        </Button>
-        <Button variant="secondary" :disabled="!changed" @click="discardDraft">초안 버리기</Button>
-        <Button :disabled="!changed || !draftIsCurrent || previewing" @click="openPreview">
-          {{ previewing ? '확인 중…' : '미리보기 후 발행' }}
-        </Button>
-      </div>
+      <x-button icon="plus" text="새 규칙" @click="openEditor(null)" />
+      <x-button icon="upload-01" text="규칙 파일 올리기" @click="uploadOpen = true" />
+      <x-button text="초안 버리기" :disabled="!changed" @click="discardDraft" />
+      <x-button
+        shape="solid"
+        color="primary"
+        :text="previewing ? '확인 중…' : '미리보기 후 발행'"
+        :disabled="!changed || !draftIsCurrent || previewing"
+        @click="openPreview"
+      />
     </template>
 
-    <p v-if="base" class="text-caption text-muted-foreground">
+    <p v-if="base" class="x-fc--secondary">
       바탕: {{ draft.baseVersion }} · 검사 버전 {{ base.checkRef }}. 고친 내용은 이 브라우저에만
       저장되고, 발행해야 AI와 배포 검사에 적용됩니다. 새로 추가한 규칙은 Jenkins 자동 검사 없이 AI
       안내만 합니다.
     </p>
-    <p v-else class="text-caption text-muted-foreground">
+    <p v-else class="x-fc--secondary">
       바탕: 없음(첫 묶음). 고친 내용은 이 브라우저에만 저장되고, 발행해야 AI와 배포 검사에
       적용됩니다. 검사 버전과 자동 검사 규칙은 미리보기에서 확인합니다.
     </p>
-    <p v-if="!draftIsCurrent" class="text-danger" role="alert">
+    <p v-if="!draftIsCurrent" class="x-fc--error" role="alert">
       이 초안의 바탕({{ draft.baseVersion ?? '없음' }})이 지금 적용 중인 버전({{
         overview?.currentVersion ?? '없음'
       }})이 아니라 발행할 수 없습니다. 초안을 버리고 다시 시작하세요.
     </p>
-    <div v-if="draftError" class="flex flex-col gap-1 text-danger" role="alert">
+    <div v-if="draftError" class="rule-page__stack x-fc--error" role="alert">
       <p>{{ draftError }}</p>
-      <ul v-if="fieldErrors.length" class="list-disc pl-5">
+      <ul v-if="fieldErrors.length" class="rule-page__bullets">
         <li v-for="field in fieldErrors" :key="field.field + field.reason">
           {{ field.field }}: {{ field.reason }}
         </li>
       </ul>
     </div>
 
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>ID</TableHead>
-          <TableHead>제목</TableHead>
-          <TableHead>등급</TableHead>
-          <TableHead>적용 앱</TableHead>
-          <TableHead>배포 검사</TableHead>
-          <TableHead>초안</TableHead>
-          <TableHead class="text-right">작업</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableEmpty v-if="!rows.length" :colspan="7">규칙이 없습니다.</TableEmpty>
-        <TableRow v-for="row in rows" :key="row.ruleId">
-          <TableCell class="font-bold">{{ row.ruleId }}</TableCell>
-          <TableCell>
-            <span v-if="row.title">{{ row.title }}</span>
-            <span v-else class="text-danger">형식 확인 필요</span>
-            <span class="block text-caption text-muted-foreground">{{ row.path }}</span>
-            <span v-if="row.movedFrom" class="block text-caption text-warning-soft-foreground">
-              {{ row.movedFrom }}에서 폴더 옮김
-            </span>
-          </TableCell>
-          <TableCell>
-            <StatusBadge v-if="row.severity" :tone="SEVERITY[row.severity].tone">
-              {{ SEVERITY[row.severity].label }}
-            </StatusBadge>
-          </TableCell>
-          <TableCell>{{ row.appTypes.join(', ') }}</TableCell>
-          <TableCell>
-            <StatusBadge :tone="row.autoChecked ? 'success' : 'neutral'">
-              {{ row.autoChecked ? '자동 검사' : 'AI 안내만' }}
-            </StatusBadge>
-          </TableCell>
-          <TableCell>
-            <StatusBadge v-if="row.state !== 'SAME'" :tone="ROW_STATE[row.state].tone">
-              {{ ROW_STATE[row.state].label }}
-            </StatusBadge>
-          </TableCell>
-          <TableCell class="text-right">
-            <div v-if="row.state === 'DELETED'" class="flex justify-end">
-              <Button variant="ghost" size="sm" @click="restoreFile(row.ruleId)">되살리기</Button>
-            </div>
-            <div v-else class="flex justify-end gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-label="`${row.ruleId} 고치기`"
-                @click="openEditor(row.path)"
-              >
-                <PencilIcon aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-label="`${row.ruleId} 삭제`"
-                @click="removeFile(row.path)"
-              >
-                <Trash2Icon aria-hidden="true" />
-              </Button>
-            </div>
-          </TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
+    <x-table
+      :columns="DRAFT_COLUMNS"
+      :rows="rows"
+      row-key="ruleId"
+      caption="초안 규칙"
+      empty-text="규칙이 없습니다."
+    >
+      <template #cell-ruleId="{ row }">
+        <b>{{ row.ruleId }}</b>
+      </template>
+      <template #cell-title="{ row }">
+        <span v-if="row.title">{{ row.title }}</span>
+        <span v-else class="x-fc--error">형식 확인 필요</span>
+        <span class="rule-table__sub x-fc--secondary">{{ row.path }}</span>
+        <span v-if="row.movedFrom" class="rule-table__sub x-fc--warning">
+          {{ row.movedFrom }}에서 폴더 옮김
+        </span>
+      </template>
+      <template #cell-severity="{ row }">
+        <StatusBadge v-if="row.severity" :tone="severityOf(row).tone">
+          {{ severityOf(row).label }}
+        </StatusBadge>
+      </template>
+      <template #cell-appTypes="{ row }">{{ row.appTypes.join(', ') }}</template>
+      <template #cell-autoChecked="{ row }">
+        <StatusBadge :tone="row.autoChecked ? 'success' : 'neutral'">
+          {{ row.autoChecked ? '자동 검사' : 'AI 안내만' }}
+        </StatusBadge>
+      </template>
+      <template #cell-state="{ row }">
+        <StatusBadge v-if="row.state !== 'SAME'" :tone="stateOf(row).tone">
+          {{ stateOf(row).label }}
+        </StatusBadge>
+      </template>
+      <template #cell-actions="{ row }">
+        <x-box v-if="row.state === 'DELETED'" auto-layout="row" justify="end">
+          <x-button
+            size="small"
+            shape="borderless"
+            text="되살리기"
+            @click="restoreFile(row.ruleId)"
+          />
+        </x-box>
+        <x-box v-else auto-layout="row" justify="end" contents-gap="xsmall">
+          <x-icon-button
+            icon="edit-01"
+            shape="borderless"
+            size="small"
+            :label="`${row.ruleId} 고치기`"
+            @click="openEditor(row.path)"
+          />
+          <x-icon-button
+            icon="trash-01"
+            shape="borderless"
+            size="small"
+            :label="`${row.ruleId} 삭제`"
+            @click="removeFile(row.path)"
+          />
+        </x-box>
+      </template>
+    </x-table>
   </SectionCard>
 
   <LoadingRegion v-if="loading && !overview" label="규칙 묶음을 불러오는 중">
@@ -776,79 +748,63 @@ async function draftFromVersion(bundle: RuleBundle) {
     @save="saveFile"
   />
 
-  <Dialog v-model:open="uploadOpen">
-    <DialogContent class="sm:max-w-[560px]">
-      <DialogHeader>
-        <DialogTitle class="text-lg font-bold">규칙 파일 올리기</DialogTitle>
-        <DialogDescription>
-          올린 파일은 초안에만 들어갑니다. 같은 ID 규칙이 있으면 그 규칙을 바꿉니다.
-        </DialogDescription>
-      </DialogHeader>
+  <x-modal v-model:open="uploadOpen" title="규칙 파일 올리기">
+    <p class="x-fc--secondary">
+      올린 파일은 초안에만 들어갑니다. 같은 ID 규칙이 있으면 그 규칙을 바꿉니다.
+    </p>
 
-      <section class="flex flex-col gap-2" aria-label=".md 파일 올리기">
-        <h4 class="font-bold">.md 파일 고르기</h4>
-        <div class="flex flex-wrap items-center gap-2">
-          <Select v-model="uploadFolder">
-            <SelectTrigger class="w-40" aria-label="넣을 폴더"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem
-                v-for="folder in UPLOAD_FOLDERS"
-                :key="folder.value"
-                :value="folder.value"
-              >
-                {{ folder.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Button variant="outline" @click="fileInput?.click()">
-            <FileTextIcon aria-hidden="true" />
-            .md 파일 고르기
-          </Button>
-          <input
-            ref="fileInput"
-            type="file"
-            accept=".md,text/markdown"
-            multiple
-            class="hidden"
-            aria-label="규칙 파일 올리기"
-            @change="uploadFiles"
-          />
-        </div>
-        <ul class="text-caption text-muted-foreground">
-          <li v-for="folder in UPLOAD_FOLDERS" :key="folder.value">
-            <strong class="text-foreground">{{ folder.label }}</strong
-            >: {{ folder.hint }}
-          </li>
-        </ul>
-        <p class="text-caption text-muted-foreground">
-          폴더를 고르면 올린 파일을 모두 그 폴더에 넣고, 같은 ID 규칙이 다른 폴더에 있으면 그 폴더로
-          옮깁니다.
-        </p>
-      </section>
-
-      <section class="flex flex-col gap-2" aria-label="폴더째 올리기">
-        <h4 class="font-bold">폴더째 올리기</h4>
-        <p class="text-caption text-muted-foreground">
-          development-guardrail/policies처럼 common·frontend·backend 폴더를 담은 폴더를 고르면 각
-          폴더의 G-xx.md를 그 폴더로 넣습니다. 그 밖의 파일과 형식이 틀린 파일은 건너뛰고 알려
-          드립니다.
-        </p>
-        <Button variant="outline" class="self-start" @click="folderInput?.click()">
-          <FolderOpenIcon aria-hidden="true" />
-          폴더 고르기
-        </Button>
-        <input
-          ref="folderInput"
-          type="file"
-          webkitdirectory
-          multiple
-          class="hidden"
-          aria-label="규칙 폴더 올리기"
-          @change="uploadFolderTree"
+    <section class="rule-page__stack" aria-label=".md 파일 올리기">
+      <x-header size="h5" as="h4">.md 파일 고르기</x-header>
+      <x-box auto-layout="row" align="center" wrap contents-gap="small">
+        <x-dropdown
+          class="hp-width--u160"
+          :items="UPLOAD_FOLDER_ITEMS"
+          :model-value="uploadFolder"
+          aria-label="넣을 폴더"
+          @update:model-value="(value: unknown) => (uploadFolder = value as UploadFolder)"
         />
-      </section>
-    </DialogContent>
-  </Dialog>
+        <x-button icon="file-04" text=".md 파일 고르기" @click="fileInput?.click()" />
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".md,text/markdown"
+          multiple
+          hidden
+          aria-label="규칙 파일 올리기"
+          @change="uploadFiles"
+        />
+      </x-box>
+      <ul class="x-fc--secondary">
+        <li v-for="folder in UPLOAD_FOLDERS" :key="folder.value">
+          <strong class="x-fc--base">{{ folder.label }}</strong
+          >: {{ folder.hint }}
+        </li>
+      </ul>
+      <p class="x-fc--secondary">
+        폴더를 고르면 올린 파일을 모두 그 폴더에 넣고, 같은 ID 규칙이 다른 폴더에 있으면 그 폴더로
+        옮깁니다.
+      </p>
+    </section>
+
+    <section class="rule-page__stack" aria-label="폴더째 올리기">
+      <x-header size="h5" as="h4">폴더째 올리기</x-header>
+      <p class="x-fc--secondary">
+        development-guardrail/policies처럼 common·frontend·backend 폴더를 담은 폴더를 고르면 각
+        폴더의 G-xx.md를 그 폴더로 넣습니다. 그 밖의 파일과 형식이 틀린 파일은 건너뛰고 알려
+        드립니다.
+      </p>
+      <x-button class="hp-fit" icon="folder" text="폴더 고르기" @click="folderInput?.click()" />
+      <input
+        ref="folderInput"
+        type="file"
+        webkitdirectory
+        multiple
+        hidden
+        aria-label="규칙 폴더 올리기"
+        @change="uploadFolderTree"
+      />
+    </section>
+  </x-modal>
 
   <RulePreviewDialog
     v-model:open="previewOpen"
@@ -859,49 +815,48 @@ async function draftFromVersion(bundle: RuleBundle) {
     @publish="publishConfirmOpen = true"
   />
 
-  <AlertDialog v-model:open="publishConfirmOpen">
-    <AlertDialogContent class="sm:max-w-[500px]">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-lg font-bold">규칙 묶음 발행</AlertDialogTitle>
-        <AlertDialogDescription>
-          {{ preview?.policySetVersion }}으로 발행하고 현재 버전으로 바꿉니다. AI는 바로 새 규칙을
-          받고, 다음 배포 요청부터 Jenkins가 검사 버전 {{ preview?.checkRef }}로 판정합니다. 발행한
-          버전은 고치거나 지울 수 없고, 필요하면 이전 버전으로 되돌립니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel :disabled="publishing">취소</AlertDialogCancel>
-        <Button :disabled="publishing" @click="publish">
-          {{ publishing ? '발행 중…' : '발행' }}
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <x-modal v-model:open="publishConfirmOpen" alert title="규칙 묶음 발행">
+    <p>
+      {{ preview?.policySetVersion }}으로 발행하고 현재 버전으로 바꿉니다. AI는 바로 새 규칙을 받고,
+      다음 배포 요청부터 Jenkins가 검사 버전 {{ preview?.checkRef }}로 판정합니다. 발행한 버전은
+      고치거나 지울 수 없고, 필요하면 이전 버전으로 되돌립니다.
+    </p>
+    <template #action>
+      <x-button text="취소" :disabled="publishing" @click="publishConfirmOpen = false" />
+      <x-button
+        shape="solid"
+        color="primary"
+        :text="publishing ? '발행 중…' : '발행'"
+        :disabled="publishing"
+        @click="publish"
+      />
+    </template>
+  </x-modal>
 
-  <AlertDialog
+  <x-modal
     :open="rollbackTarget !== null"
+    alert
+    title="이 버전으로 롤백"
     @update:open="(open: boolean) => !open && (rollbackTarget = null)"
   >
-    <AlertDialogContent class="sm:max-w-[500px]">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-lg font-bold">이 버전으로 롤백</AlertDialogTitle>
-        <AlertDialogDescription>
-          현재 버전을 {{ rollbackTarget?.policySetVersion }}(검사 버전
-          {{ rollbackTarget?.checkRef }})으로 바꿉니다. AI는 다음 get_rules·get_rule 조회부터 이
-          버전의 규칙을 받고, 다음 배포 요청부터 Jenkins는 검사 버전
-          {{ rollbackTarget?.checkRef }}로 판정합니다. 새 버전을 만들지 않고, 지금 버전
-          {{ overview?.currentVersion }}도 지우지 않습니다. 작성 중인 초안은 바탕이 달라져 발행할 수
-          없게 됩니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel :disabled="rollingBack">취소</AlertDialogCancel>
-        <Button variant="destructive" :disabled="rollingBack" @click="rollback">
-          {{ rollingBack ? '바꾸는 중…' : '롤백' }}
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+    <p>
+      현재 버전을 {{ rollbackTarget?.policySetVersion }}(검사 버전
+      {{ rollbackTarget?.checkRef }})으로 바꿉니다. AI는 다음 get_rules·get_rule 조회부터 이 버전의
+      규칙을 받고, 다음 배포 요청부터 Jenkins는 검사 버전 {{ rollbackTarget?.checkRef }}로
+      판정합니다. 새 버전을 만들지 않고, 지금 버전 {{ overview?.currentVersion }}도 지우지 않습니다.
+      작성 중인 초안은 바탕이 달라져 발행할 수 없게 됩니다.
+    </p>
+    <template #action>
+      <x-button text="취소" :disabled="rollingBack" @click="rollbackTarget = null" />
+      <x-button
+        shape="solid"
+        color="error"
+        :text="rollingBack ? '바꾸는 중…' : '롤백'"
+        :disabled="rollingBack"
+        @click="rollback"
+      />
+    </template>
+  </x-modal>
 
   <RuleVersionDialog
     :open="viewing !== null"
@@ -913,46 +868,70 @@ async function draftFromVersion(bundle: RuleBundle) {
     @draft="requestVersionDraft"
   />
 
-  <AlertDialog
+  <x-modal
     :open="deleteTarget !== null"
+    alert
+    title="규칙 묶음 버전 삭제"
     @update:open="(open: boolean) => !open && (deleteTarget = null)"
   >
-    <AlertDialogContent class="sm:max-w-[500px]">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-lg font-bold">규칙 묶음 버전 삭제</AlertDialogTitle>
-        <AlertDialogDescription>
-          {{ deleteTarget }}의 규칙 파일을 지웁니다. 버전 목록과 롤백에서 사라지고, 지난 배포 결과에
-          남은 이 버전이나 AI가 이 버전을 지정해 get_rule을 부르면 찾을 수 없습니다. 지운 버전
-          이름은 다시 쓰지 않습니다. 현재 적용 중인 버전은 지울 수 없습니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel :disabled="deleting">취소</AlertDialogCancel>
-        <Button variant="destructive" :disabled="deleting" @click="deleteVersion">
-          {{ deleting ? '지우는 중…' : '삭제' }}
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+    <p>
+      {{ deleteTarget }}의 규칙 파일을 지웁니다. 버전 목록과 롤백에서 사라지고, 지난 배포 결과에
+      남은 이 버전이나 AI가 이 버전을 지정해 get_rule을 부르면 찾을 수 없습니다. 지운 버전 이름은
+      다시 쓰지 않습니다. 현재 적용 중인 버전은 지울 수 없습니다.
+    </p>
+    <template #action>
+      <x-button text="취소" :disabled="deleting" @click="deleteTarget = null" />
+      <x-button
+        shape="solid"
+        color="error"
+        :text="deleting ? '지우는 중…' : '삭제'"
+        :disabled="deleting"
+        @click="deleteVersion"
+      />
+    </template>
+  </x-modal>
 
-  <AlertDialog
+  <x-modal
     :open="draftSource !== null"
+    alert
+    title="이 버전으로 초안 만들기"
     @update:open="(open: boolean) => !open && (draftSource = null)"
   >
-    <AlertDialogContent class="sm:max-w-[500px]">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-lg font-bold">이 버전으로 초안 만들기</AlertDialogTitle>
-        <AlertDialogDescription>
-          지금 초안에 고친 내용이 있습니다. {{ draftSource?.policySetVersion }}의 규칙으로 초안을
-          덮어쓰면 고친 내용은 사라집니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>취소</AlertDialogCancel>
-        <Button variant="destructive" @click="draftSource && draftFromVersion(draftSource)">
-          덮어쓰기
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+    <p>
+      지금 초안에 고친 내용이 있습니다. {{ draftSource?.policySetVersion }}의 규칙으로 초안을
+      덮어쓰면 고친 내용은 사라집니다.
+    </p>
+    <template #action>
+      <x-button text="취소" @click="draftSource = null" />
+      <x-button
+        shape="solid"
+        color="error"
+        text="덮어쓰기"
+        @click="draftSource && draftFromVersion(draftSource)"
+      />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.rule-page__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+}
+.rule-page__bullets {
+  padding-left: var(--x-spacing-lg-xl);
+  list-style: disc;
+}
+.rule-table__version {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+.rule-table__sub {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+}
+</style>

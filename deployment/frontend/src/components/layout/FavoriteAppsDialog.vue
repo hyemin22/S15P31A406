@@ -1,19 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { LayoutDashboardIcon, SearchIcon } from '@lucide/vue'
 import { listFavorites, type FavoriteProject } from '@/api/favorite'
 import { ApiError } from '@/api/http'
 import { appViewRoute } from '@/lib/appFrame'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import SkeletonNavRows from '@/components/common/skeleton/SkeletonNavRows.vue'
 
 // 사이드바 「즐겨찾기 전체 보기」 창. 즐겨찾기한 운영 중인 앱을 조회수 순으로 보여 주고 이름 · 도메인으로 찾습니다(FAV-01).
@@ -78,57 +68,101 @@ function close() {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent class="flex max-h-[85dvh] flex-col gap-4 text-body sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle class="text-card-title font-bold">즐겨찾기</DialogTitle>
-        <DialogDescription class="text-caption">
-          최근 30일 동안 많이 연 앱부터 보여 줍니다.
-        </DialogDescription>
-      </DialogHeader>
-      <form role="search" class="relative" @submit.prevent="load()">
-        <SearchIcon
-          class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          v-model="keywordInput"
-          type="search"
-          aria-label="즐겨찾기 검색"
-          placeholder="앱 이름, 주소로 검색"
-          class="h-10 pl-9"
-        />
-      </form>
-      <p v-if="loadError" role="alert" class="text-caption text-danger">{{ loadError }}</p>
-      <SkeletonNavRows
-        v-else-if="loading && !apps.length"
-        :rows="5"
-        label="즐겨찾기를 불러오는 중"
+  <x-modal v-model:open="open" title="즐겨찾기" size="small">
+    <p class="favorite-apps__description">최근 30일 동안 많이 연 앱부터 보여 줍니다.</p>
+    <form role="search" @submit.prevent="load()">
+      <x-search-field
+        v-model="keywordInput"
+        aria-label="즐겨찾기 검색"
+        placeholder="앱 이름, 주소로 검색"
+        @search="load()"
       />
-      <p
-        v-else-if="!apps.length"
-        class="rounded-lg border px-4 py-6 text-center text-caption text-muted-foreground"
-      >
-        {{ keywordInput.trim() ? '찾는 앱이 없습니다.' : '즐겨찾기한 앱이 없습니다.' }}
-      </p>
-      <ul v-if="apps.length" class="-mx-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto px-1">
-        <li v-for="app in apps" :key="app.projectId">
-          <RouterLink
-            :to="appViewRoute(app.projectId, 'live')"
-            class="flex min-h-10 min-w-0 items-center gap-2 rounded-lg px-3 py-2 hover:bg-muted"
-            @click="close"
-          >
-            <LayoutDashboardIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate" :title="app.name">{{ app.name }}</span>
-            <span class="shrink-0 text-caption text-muted-foreground"
-              >조회 {{ app.viewCount }}</span
-            >
-          </RouterLink>
-        </li>
-      </ul>
-      <Button v-if="hasMore && !loadError" variant="outline" :disabled="loading" @click="load(true)"
-        >더 보기</Button
-      >
-    </DialogContent>
-  </Dialog>
+    </form>
+    <p v-if="loadError" role="alert" class="favorite-apps__error">{{ loadError }}</p>
+    <SkeletonNavRows
+      v-else-if="loading && !apps.length"
+      :rows="5"
+      label="즐겨찾기를 불러오는 중"
+    />
+    <p v-else-if="!apps.length" class="favorite-apps__empty">
+      {{ keywordInput.trim() ? '찾는 앱이 없습니다.' : '즐겨찾기한 앱이 없습니다.' }}
+    </p>
+    <ul v-if="apps.length" class="favorite-apps__list">
+      <li v-for="app in apps" :key="app.projectId">
+        <RouterLink
+          :to="appViewRoute(app.projectId, 'live')"
+          class="favorite-apps__item"
+          @click="close"
+        >
+          <x-icon icon="layout-alt-01" class="favorite-apps__icon" />
+          <span class="favorite-apps__name" :title="app.name">{{ app.name }}</span>
+          <span class="favorite-apps__count">조회 {{ app.viewCount }}</span>
+        </RouterLink>
+      </li>
+    </ul>
+    <x-button
+      v-if="hasMore && !loadError"
+      text="더 보기"
+      class="favorite-apps__more"
+      :disabled="loading"
+      @click="load(true)"
+    />
+  </x-modal>
 </template>
+
+<style scoped>
+.favorite-apps__description {
+  color: var(--x-color-fg-secondary);
+}
+.favorite-apps__error {
+  color: var(--x-color-fg-error);
+}
+.favorite-apps__empty {
+  padding: var(--x-spacing-xl) var(--x-spacing-lg);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+  color: var(--x-color-fg-secondary);
+  text-align: center;
+}
+.favorite-apps__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
+  min-height: 0;
+}
+.favorite-apps__item {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+  min-height: 36px;
+  padding: var(--x-spacing-sm) var(--x-spacing-md);
+  border-radius: var(--x-radius-sm);
+}
+.favorite-apps__item:hover {
+  background: var(--x-color-bg-hover);
+}
+.favorite-apps__item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--x-color-effect-focus-primary);
+}
+.favorite-apps__icon {
+  color: var(--x-color-fg-neutral);
+}
+.favorite-apps__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.favorite-apps__count {
+  flex: none;
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+}
+.favorite-apps__more {
+  align-self: stretch;
+}
+</style>
+

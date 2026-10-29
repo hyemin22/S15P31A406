@@ -30,7 +30,7 @@ describe('NewAppGuideDialog', () => {
     const url = new URL(link.attributes('href') ?? '')
     expect(url.searchParams.get('idea')).toBe('팀 매출 + 재고 & 현황')
     expect(url.searchParams.get('saveOnly')).toBe('false')
-    await view.get('[role="checkbox"]').trigger('click')
+    await view.get('input[type="checkbox"]').trigger('click')
     expect(
       new URL(view.get('a[href^="gscode://plan"]').attributes('href') ?? '').searchParams.get(
         'saveOnly',
@@ -83,7 +83,7 @@ describe('NewAppGuideDialog', () => {
     expect(view.text()).toContain('Claude Code에서 기획 시작')
     expect(view.text()).toContain('Docker')
     expect(view.text()).not.toContain('Codex 앱과 Git')
-    await view.findAll('[role="checkbox"]')[1]!.trigger('click')
+    await view.findAll('input[type="checkbox"]')[1]!.trigger('click')
     await view
       .findAll('button')
       .find((b) => b.text() === 'Claude Code 설치 파일 다운로드')!

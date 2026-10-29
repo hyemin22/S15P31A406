@@ -22,29 +22,24 @@ export default defineConfigWithVueTs(
   vueTsConfigs.recommended,
 
   {
-    // shadcn-vue CLI가 생성하는 컴포넌트는 Button, Card처럼 한 단어 이름을 씁니다.
-    name: 'app/shadcn-ui',
-    files: ['src/components/ui/**/*.vue'],
-    rules: {
-      'vue/multi-word-component-names': 'off',
-    },
-  },
-
-  {
     ...pluginVitest.configs.recommended,
     files: ['src/**/__tests__/*'],
   },
 
-  // cn은 글자 크기 토큰을 등록한 @/lib/utils에서만 가져옵니다.
-  // shadcn-vue CLI는 'cn' 패키지를 직접 import하므로, 컴포넌트를 추가하면 여기서 걸립니다.
   {
-    name: 'app/cn-from-lib-utils',
+    // 화면은 x- 컴포넌트와 ICONS.md 아이콘 이름만 씁니다(ADR 0038). Lucide·Reka UI는 x 컴포넌트 안에서만 씁니다.
+    name: 'app/x-components-only',
     files: ['src/**/*.{vue,ts}'],
-    ignores: ['src/lib/utils.ts'],
+    ignores: ['src/components/x/**'],
     rules: {
       'no-restricted-imports': [
         'error',
-        { paths: [{ name: 'cn', message: "@/lib/utils의 cn을 쓰세요 (글자 크기 토큰 등록)." }] },
+        {
+          paths: [
+            { name: '@lucide/vue', message: '아이콘은 <x-icon icon="..."> 또는 icon prop으로 씁니다.' },
+            { name: 'reka-ui', message: 'x- 컴포넌트를 씁니다.' },
+          ],
+        },
       ],
     },
   },

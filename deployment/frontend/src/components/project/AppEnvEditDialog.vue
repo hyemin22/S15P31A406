@@ -4,18 +4,6 @@ import type { AppEnv, AppEnvVariable } from '@/api/appEnv'
 import { updateAppEnv } from '@/api/appEnv'
 import { ApiError } from '@/api/http'
 import { envKeyProblem, utf8ByteLength } from '@/lib/appEnvRules'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 
 const props = defineProps<{
   projectId: number
@@ -110,100 +98,103 @@ async function submit() {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent class="text-body sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle class="text-card-title font-bold">
-          {{ editing ? '환경 변수 수정' : '환경 변수 추가' }}
-        </DialogTitle>
-        <DialogDescription class="text-caption">
-          저장하면 실행 중인 앱이 새 값으로 다시 시작됩니다.
-        </DialogDescription>
-      </DialogHeader>
+  <x-modal v-model:open="open" :title="editing ? '환경 변수 수정' : '환경 변수 추가'">
+    <p class="x-fc--tertiary hp-fs--sm">저장하면 실행 중인 앱이 새 값으로 다시 시작됩니다.</p>
 
-      <form id="app-env-form" class="flex flex-col gap-5" @submit.prevent="submit">
-        <div class="flex flex-col gap-2">
-          <template v-if="editing">
-            <span class="font-bold">이름</span>
-            <p id="env-key" class="font-mono break-all">{{ key }}</p>
-            <p class="text-caption text-muted-foreground">
-              이름은 바꿀 수 없습니다. 바꾸려면 지우고 새로 추가해 주세요.
-            </p>
-          </template>
-          <template v-else>
-            <label for="env-key" class="font-bold">이름</label>
-            <Input
-              id="env-key"
-              v-model.trim="key"
-              autocomplete="off"
-              spellcheck="false"
-              maxlength="64"
-              placeholder="예: OPENAI_API_KEY"
-              :aria-invalid="keyError ? true : undefined"
-              aria-describedby="env-key-help"
-              class="h-10 font-mono"
-            />
-            <p id="env-key-help" class="text-caption text-muted-foreground">
-              영어 대문자 · 숫자 · 밑줄(_)만 씁니다.
-            </p>
-          </template>
-          <p v-if="keyError" class="text-caption text-danger">{{ keyError }}</p>
-        </div>
-
-        <label class="flex items-start gap-2">
-          <Checkbox
-            id="env-secret"
-            class="mt-1"
-            :model-value="secret"
-            @update:model-value="secret = $event === true"
-          />
-          <span class="flex flex-col">
-            <span class="font-bold">비밀정보</span>
-            <span class="text-caption text-muted-foreground">
-              API 키 · 비밀번호처럼 숨길 값입니다. 저장한 뒤에는 다시 볼 수 없습니다.
-            </span>
-          </span>
-        </label>
-
-        <div class="flex flex-col gap-2">
-          <label for="env-value" class="font-bold">값</label>
-          <!-- 비밀정보는 화면에 글자를 보여 주지 않고, 브라우저가 기억하지 않게 합니다. -->
-          <Input
-            v-if="secret"
-            id="env-value"
-            v-model="value"
-            type="password"
-            autocomplete="new-password"
+    <form id="app-env-form" class="env-form" @submit.prevent="submit">
+      <div class="env-form__field">
+        <template v-if="editing">
+          <span class="hp-fw--medium x-fc--secondary">이름</span>
+          <p id="env-key" class="hp-break">{{ key }}</p>
+          <p class="x-helper-text">이름은 바꿀 수 없습니다. 바꾸려면 지우고 새로 추가해 주세요.</p>
+        </template>
+        <template v-else>
+          <x-input-label for="env-key">이름</x-input-label>
+          <x-text-field
+            id="env-key"
+            v-model.trim="key"
+            autocomplete="off"
             spellcheck="false"
-            :placeholder="editingSecret ? '새 값을 입력해 주세요' : ''"
-            :aria-invalid="valueError ? true : undefined"
-            class="h-10 font-mono"
+            :maxlength="64"
+            placeholder="예: OPENAI_API_KEY"
+            helper-text="영어 대문자 · 숫자 · 밑줄(_)만 씁니다."
+            :aria-invalid="keyError ? 'true' : undefined"
           />
-          <Textarea
-            v-else
-            id="env-value"
-            v-model="value"
-            spellcheck="false"
-            :aria-invalid="valueError ? true : undefined"
-            class="min-h-20 font-mono text-body"
-          />
-          <p v-if="valueError" class="text-caption text-danger">{{ valueError }}</p>
-        </div>
+        </template>
+        <p v-if="keyError" class="x-helper-text x-helper-text--error">{{ keyError }}</p>
+      </div>
 
-        <div v-if="errorMessage" role="alert" class="text-caption text-danger">
-          <p>{{ errorMessage }}</p>
-          <ul v-if="errorReasons.length" class="list-disc pl-5">
-            <li v-for="reason in errorReasons" :key="reason">{{ reason }}</li>
-          </ul>
-        </div>
-      </form>
+      <div class="env-form__field">
+        <x-checkbox
+          id="env-secret"
+          v-model="secret"
+          text="비밀정보"
+          aria-describedby="env-secret-help"
+        />
+        <p id="env-secret-help" class="x-helper-text">
+          API 키 · 비밀번호처럼 숨길 값입니다. 저장한 뒤에는 다시 볼 수 없습니다.
+        </p>
+      </div>
 
-      <DialogFooter>
-        <Button variant="outline" @click="open = false">취소</Button>
-        <Button type="submit" form="app-env-form" :disabled="submitting">
-          {{ submitting ? '저장하고 있습니다' : '저장' }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+      <div class="env-form__field">
+        <x-input-label for="env-value">값</x-input-label>
+        <!-- 비밀정보는 화면에 글자를 보여 주지 않고, 브라우저가 기억하지 않게 합니다. -->
+        <x-text-field
+          v-if="secret"
+          id="env-value"
+          v-model="value"
+          type="password"
+          autocomplete="new-password"
+          spellcheck="false"
+          :placeholder="editingSecret ? '새 값을 입력해 주세요' : ''"
+          :aria-invalid="valueError ? 'true' : undefined"
+        />
+        <x-text-area
+          v-else
+          id="env-value"
+          v-model="value"
+          spellcheck="false"
+          :rows="4"
+          :aria-invalid="valueError ? 'true' : undefined"
+        />
+        <p v-if="valueError" class="x-helper-text x-helper-text--error">{{ valueError }}</p>
+      </div>
+
+      <div v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">
+        <p>{{ errorMessage }}</p>
+        <ul v-if="errorReasons.length" class="env-form__reasons">
+          <li v-for="reason in errorReasons" :key="reason">{{ reason }}</li>
+        </ul>
+      </div>
+    </form>
+
+    <template #action>
+      <x-button text="취소" @click="open = false" />
+      <x-button
+        type="submit"
+        form="app-env-form"
+        shape="solid"
+        color="primary"
+        :disabled="submitting"
+        :text="submitting ? '저장하고 있습니다' : '저장'"
+      />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.env-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg-xl);
+}
+.env-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+}
+.env-form__reasons {
+  padding-left: var(--x-spacing-lg-xl);
+  list-style: disc;
+}
+</style>

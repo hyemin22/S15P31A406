@@ -6,20 +6,20 @@
 
 ```text
 src/
-├── main.ts              # 앱 생성, main.css·Pinia·Router 등록
+├── main.ts              # 앱 생성, main.css·Pinia·Router·x- 컴포넌트(XComponents) 등록
 ├── App.vue              # 최상위 컴포넌트 (RouterView)
-├── assets/main.css      # Pretendard, Tailwind CSS, GS칼텍스 테마 토큰(shadcn-vue CSS 변수)
+├── assets/main.css      # Pretendard와 x- 컴포넌트 스타일(x/styles/index.css) 불러오기
 ├── auth/                # 로그인 확인과 액세스 토큰(배포 포털 로그인, S15P31A406-253)
 ├── router/              # 라우트 정의
 ├── views/               # 라우트 단위 화면 (XxxView.vue)
 ├── components/
-│   ├── ui/              # shadcn-vue CLI가 생성한 컴포넌트
+│   ├── x/               # x- 컴포넌트(GSC X 디자인 기준, ADR 0038). 배포 포털 원본의 복사본이라 직접 고치지 않습니다
 │   ├── layout/          # 공통 레이아웃 (헤더, 왼쪽 메뉴)
 │   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목, 처리 이력 타임라인, 목록 페이지 이동)와 함께 쓰는 라벨(serviceLabels.ts)
 ├── composables/         # useXxx.ts: 화면 로직, 서버 데이터 조회 (필요할 때 만든다)
 ├── api/                 # API 호출 함수와 응답 타입
 ├── stores/              # Pinia 스토어 useXxxStore (필요할 때 만든다)
-├── lib/                 # cn() 클래스 병합, 숫자·날짜 포맷 등 UI 무관 유틸
+├── lib/                 # 숫자·날짜 포맷, 마크다운 해석 등 UI 무관 유틸
 └── __tests__/           # 단위 테스트
 ```
 
@@ -35,9 +35,9 @@ src/
 | 폴더 | 역할 | 핵심 규칙 |
 | --- | --- | --- |
 | `views/` | 라우트 하나에 대응하는 화면. 데이터를 불러오고 하위 컴포넌트에 넘깁니다. | API를 직접 호출하지 않고 `composables/` 또는 `api/`의 함수를 씁니다. |
-| `components/ui/` | shadcn-vue 기본 컴포넌트 | 운영 관리 도메인을 모릅니다. API·스토어·라우터를 import하지 않습니다. |
+| `components/x/` | `x-` 컴포넌트와 디자인 토큰(`styles/tokens.css`), 디자인 기준(`DESIGN.md`), 아이콘 이름(`ICONS.md`). 배포 포털 `deployment/frontend/src/components/x/`의 복사본입니다. | 운영 관리 도메인을 모릅니다. 직접 고치지 않고 원본을 고친 뒤 `npm run sync:x`(배포 포털)로 복사합니다. |
 | `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. 헤더 알림 배지의 읽지 않은 수(`composables/useUnreadNotificationCount`)와 사용자 메뉴의 이름·역할·로그아웃(`auth/account.ts`, 인증 서버)만 예외입니다. |
-| `components/common/` | shadcn-vue를 조합한, 여러 화면에서 쓰는 컴포넌트. 여러 화면이 같은 문구로 보여 줄 라벨 표(앱 타입·상태·헬스·작업, `serviceLabels.ts`)도 둡니다. | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다(응답 타입만 가져옵니다). |
+| `components/common/` | `x-` 컴포넌트를 조합한, 여러 화면에서 쓰는 컴포넌트. 여러 화면이 같은 문구로 보여 줄 라벨 표(앱 타입·상태·헬스·작업, `serviceLabels.ts`)도 둡니다. | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다(응답 타입만 가져옵니다). |
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |
 | `stores/` | 여러 화면이 함께 쓰는 클라이언트 상태(예: 로그인 사용자) | 화면 하나에서만 쓰는 상태와 서버 데이터 사본은 두지 않습니다. |
@@ -48,7 +48,7 @@ src/
 ## 3. 의존 방향
 
 ```text
-views → components/layout, components/common → components/ui
+views → components/layout, components/common → components/x
   ↓
 composables → api
   ↓
@@ -56,7 +56,7 @@ stores
 ```
 
 - 화살표 반대 방향의 import는 하지 않습니다. 예를 들어 `api/`가 `stores/`나 컴포넌트를 import하지 않습니다.
-- `components/ui/`와 `lib/`는 어디서든 가져다 쓸 수 있고, 이 둘은 앱 코드를 import하지 않습니다.
+- `components/x/`와 `lib/`는 어디서든 가져다 쓸 수 있고, 이 둘은 앱 코드를 import하지 않습니다. `x-` 컴포넌트는 전역 등록되어 화면에서 import 없이 태그로 씁니다.
 
 ---
 
@@ -81,7 +81,7 @@ stores
 - **사용자 · 역할(ADM-01)**: 관리자 · USER-01~03 · `/users` · `UserManagementView.vue`. 배포 포털에서 옮긴 화면입니다(S15P31A406-267). 사용자 API는 운영 관리 백엔드가 아니라 인증 서버에 있어 `api/user.ts`가 인증 서버 주소로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
 - **앱 관리(ADM-05) · 데이터 소스(ADM-04)**: 배포 포털에서 옮긴 화면입니다(S15P31A406-306). API는 배포 플랫폼 백엔드에 있지만 Gateway가 운영 관리 주소의 그 경로만 배포 플랫폼 백엔드로 보내므로 `api/app.ts`·`api/dataSource.ts`가 다른 API처럼 상대 경로로 부릅니다([API 연동 규칙](../conventions/api.md) §1). 앱 이름은 배포 포털의 앱 상세(`VITE_PORTAL_URL` + `/apps/{projectId}`)로 보내고, 수정 · 이관 · 삭제는 거기서 합니다.
 - **템플릿 관리(ADM-06)**: 표준 템플릿의 설명 · 저장소 주소 · 상태를 고칩니다(S15P31A406-358). 같은 방식으로 `api/template.ts`가 배포 플랫폼 API를 상대 경로로 부릅니다. 이름은 앱 타입의 기준이라 읽기 전용이고, 추가 · 삭제는 화면에 두지 않습니다.
-- 화면 디자인은 GSCode 디자인 프로토타입(GS칼텍스 테마)을 따릅니다. 색은 `main.css`의 토큰(`bg-primary`, `text-danger`, `bg-success-soft` 등)으로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
+- 화면 디자인은 GSC X 디자인 기준(`src/components/x/DESIGN.md`, ADR 0038)을 따릅니다. 앱 셸은 상단 GNB(primary 배경), 왼쪽 다크 LNB, 회색 본문이고, 색은 `var(--x-*)` 시맨틱 변수와 `x-fc--` 글자색 클래스로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
 - 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다.
 - 백엔드 API가 생기면 `api/` 함수 본문부터 HTTP 호출로 바꿉니다. 화면 코드는 그대로 둡니다.
 
@@ -89,6 +89,6 @@ stores
 
 ## 미결 사항
 
-- 헤더는 배포 포털 헤더와 모양을 맞췄습니다(S15P31A406-266): GS 심벌 로고(S15P31A406-378), 알림 버튼(S15P31A406-153), 이름·역할(누르면 포털 `/account`), 로그아웃(포털과 같은 인증 서버 로그아웃 뒤 포털 로그인으로 이동). 로그인을 확인하지 않는 로컬 모드에서는 사용자 메뉴를 숨깁니다.
+- 헤더(GNB)는 배포 포털 헤더와 모양을 맞췄습니다(S15P31A406-266, S15P31A406-376): GS 심벌 로고(S15P31A406-378), 알림 버튼(S15P31A406-153), 이름·역할(누르면 포털 `/account`), 로그아웃(포털과 같은 인증 서버 로그아웃 뒤 포털 로그인으로 이동). 로그인을 확인하지 않는 로컬 모드에서는 사용자 메뉴를 숨깁니다.
 - 알림 화면은 화면 설계(`docs/wiki/01-project/screens.md`)에 화면 ID가 없습니다. 화면 설계에 올릴지 팀과 정합니다.
 - 로그인·권한에 따른 라우트 처리: S15P31A406-28(SSO), S15P31A406-29(권한 검사)에서 정합니다.

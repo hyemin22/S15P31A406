@@ -64,6 +64,20 @@ function buttonInBody(text: string): DOMWrapper<HTMLElement> {
   return new DOMWrapper(button)
 }
 
+/** x-radio-field · x-checkbox-field의 항목은 라벨 글자로 찾습니다. */
+function choiceInBody(type: 'radio' | 'checkbox', text: string): DOMWrapper<HTMLInputElement> {
+  const input = [...document.body.querySelectorAll<HTMLInputElement>(`input[type="${type}"]`)].find(
+    (element) => element.closest('label')?.textContent?.trim() === text,
+  )
+  if (!input) throw new Error(`${text} ${type}가 없습니다.`)
+  return new DOMWrapper(input)
+}
+
+/** x-form-item 라벨은 입력칸의 id를 가리킵니다. */
+function labelOf(field: DOMWrapper<HTMLElement>): DOMWrapper<HTMLElement> {
+  return inBody(`label[for="${field.attributes('id')}"]`)
+}
+
 function dialogAlert(): string | undefined {
   return document
     .querySelector('[role="dialog"] [role="alert"], [role="alertdialog"] [role="alert"]')
@@ -125,12 +139,12 @@ describe('DataSourceView', () => {
     )
     const wrapper = await openCreate(await mountView(fetchMock))
 
-    await inBody('#data-source-target-OBJECT_STORAGE').trigger('click')
-    expect(inBody('label[for="data-source-key"]').text()).toBe('버킷')
-    await inBody('#data-source-key').setValue('  gscode-report ')
-    await inBody('#data-source-permission-READ').trigger('click')
-    await inBody('#data-source-permission-CREATE').trigger('click')
-    await inBody('#data-source-display-name').setValue('보고서 파일')
+    await choiceInBody('radio', '오브젝트 스토리지').trigger('click')
+    expect(labelOf(inBody('[name="key"]')).text()).toBe('버킷')
+    await inBody('[name="key"]').setValue('  gscode-report ')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await choiceInBody('checkbox', '생성').trigger('click')
+    await inBody('[name="displayName"]').setValue('보고서 파일')
     await buttonInBody('등록').trigger('click')
     await flushPromises()
 
@@ -162,10 +176,10 @@ describe('DataSourceView', () => {
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(dialogAlert()).toBe('표시 항목을 모두 입력해 주세요.')
-    expect(inBody('#data-source-key').attributes('aria-invalid')).toBe('true')
+    expect(inBody('[name="key"]').attributes('aria-invalid')).toBe('true')
 
-    await inBody('#data-source-key').setValue('sales.daily')
-    await inBody('#data-source-display-name').setValue('판매')
+    await inBody('[name="key"]').setValue('sales.daily')
+    await inBody('[name="displayName"]').setValue('판매')
     await buttonInBody('등록').trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -180,19 +194,21 @@ describe('DataSourceView', () => {
     )
     await openCreate(await mountView(fetchMock))
 
-    await inBody('#data-source-target-SHARED_RDBMS').trigger('click')
+    await choiceInBody('radio', '공용 PostgreSQL').trigger('click')
     // 기존 테이블을 읽는 권한이 섞이면 테이블명이 있어야 합니다.
-    await inBody('#data-source-permission-READ').trigger('click')
-    await inBody('#data-source-permission-PRIVATE_APP_TABLE').trigger('click')
-    await inBody('#data-source-display-name').setValue('앱 전용 DB')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await choiceInBody('checkbox', '앱 전용 DB').trigger('click')
+    await inBody('[name="displayName"]').setValue('앱 전용 DB')
     await buttonInBody('등록').trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(inBody('#data-source-key').attributes('aria-invalid')).toBe('true')
+    expect(inBody('[name="key"]').attributes('aria-invalid')).toBe('true')
 
-    await inBody('#data-source-permission-READ').trigger('click')
-    expect(inBody('label[for="data-source-key"]').text()).toMatch(/^테이블명\s+선택$/)
-    expect(inBody('#data-source-key-hint').text()).toBe(
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    expect(labelOf(inBody('[name="key"]')).text()).toMatch(/^테이블명\s+선택$/)
+    // 도움말은 입력칸의 aria-describedby로 이어집니다.
+    const hintId = inBody('[name="key"]').attributes('aria-describedby')
+    expect(inBody(`#${hintId}`).text()).toBe(
       '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.',
     )
     await buttonInBody('등록').trigger('click')
@@ -224,9 +240,9 @@ describe('DataSourceView', () => {
 
     await wrapper.get('button[aria-label="일별 판매 실적 수정"]').trigger('click')
     await flushPromises()
-    expect(inBody('#data-source-key').element).toHaveProperty('value', 'sales.daily_sales')
-    expect(inBody('#data-source-permission-READ').attributes('aria-checked')).toBe('true')
-    await inBody('#data-source-display-name').setValue('판매 실적')
+    expect(inBody('[name="key"]').element).toHaveProperty('value', 'sales.daily_sales')
+    expect(choiceInBody('checkbox', '읽기').element.checked).toBe(true)
+    await inBody('[name="displayName"]').setValue('판매 실적')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
 

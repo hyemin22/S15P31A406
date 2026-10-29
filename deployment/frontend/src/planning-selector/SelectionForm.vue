@@ -1,10 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CheckIcon } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import type { SelectionAnswer, SelectionQuestion } from './types'
 
 const props = defineProps<{ question: SelectionQuestion; busy?: boolean }>()
@@ -47,91 +42,189 @@ function submit() {
 </script>
 
 <template>
-  <form class="space-y-6" @submit.prevent="submit">
-    <header class="space-y-3">
-      <p class="text-caption font-bold text-brand-foreground">GSCode · 서비스 기획</p>
-      <h1 class="text-2xl font-bold tracking-tight">{{ question.title }}</h1>
-      <p class="text-muted-foreground">{{ question.explain }}</p>
-      <p class="text-caption font-medium text-primary">
+  <form class="selection-form" @submit.prevent="submit">
+    <header class="selection-form__header">
+      <p class="selection-form__eyebrow">GSCode · 서비스 기획</p>
+      <h1 class="selection-form__title">{{ question.title }}</h1>
+      <p class="selection-form__explain">{{ question.explain }}</p>
+      <p class="selection-form__mode">
         {{ question.multiSelect ? '여러 개를 함께 고를 수 있어요.' : '한 개만 골라 주세요.' }}
       </p>
     </header>
 
-    <fieldset v-if="question.multiSelect" class="space-y-3" :disabled="busy">
+    <fieldset v-if="question.multiSelect" class="selection-form__options" :disabled="busy">
       <legend class="sr-only">여러 개 선택</legend>
-      <label
+      <x-checkbox
         v-for="(option, index) in question.options"
+        :id="`option-${index}`"
         :key="option.value"
-        :for="`option-${index}`"
-        class="flex cursor-pointer items-start gap-4 rounded-xl border p-4 transition-colors"
-        :class="selected.includes(option.value) ? 'border-primary bg-primary/5' : 'bg-card'"
+        class="selection-form__option"
+        :class="{ 'selection-form__option--selected': selected.includes(option.value) }"
+        :model-value="selected.includes(option.value)"
+        :aria-label="option.label"
+        @update:model-value="toggle(option.value, $event === true)"
       >
-        <Checkbox
-          :id="`option-${index}`"
-          class="mt-1 size-5"
-          :model-value="selected.includes(option.value)"
-          :aria-label="option.label"
-          @update:model-value="toggle(option.value, $event === true)"
-        />
-        <span class="flex-1 space-y-1">
-          <span class="block font-bold">{{ option.label }}</span>
-          <span class="block text-caption text-muted-foreground">{{ option.description }}</span>
-        </span>
-      </label>
+        <span class="selection-form__label">{{ option.label }}</span>
+        <span class="selection-form__description">{{ option.description }}</span>
+      </x-checkbox>
     </fieldset>
 
-    <RadioGroup
-      v-else
-      :model-value="selected[0] ?? ''"
-      :disabled="busy"
-      aria-label="한 개 선택"
-      class="space-y-3"
-      @update:model-value="selectOne"
-    >
-      <label
+    <div v-else role="radiogroup" aria-label="한 개 선택" class="selection-form__options">
+      <x-radio
         v-for="(option, index) in question.options"
+        :id="`option-${index}`"
         :key="option.value"
-        :for="`option-${index}`"
-        class="flex cursor-pointer items-start gap-4 rounded-xl border p-4"
-        :class="selected.includes(option.value) ? 'border-primary bg-primary/5' : 'bg-card'"
+        name="selection-single"
+        class="selection-form__option"
+        :class="{ 'selection-form__option--selected': selected.includes(option.value) }"
+        :value="option.value"
+        :model-value="selected[0] ?? ''"
+        :aria-label="option.label"
+        :disabled="busy"
+        @update:model-value="selectOne"
       >
-        <RadioGroupItem
-          :id="`option-${index}`"
-          :value="option.value"
-          class="mt-1"
-          :aria-label="option.label"
-        />
-        <span class="flex-1 space-y-1">
-          <span class="block font-bold">{{ option.label }}</span>
-          <span class="block text-caption text-muted-foreground">{{ option.description }}</span>
-        </span>
-      </label>
-    </RadioGroup>
+        <span class="selection-form__label">{{ option.label }}</span>
+        <span class="selection-form__description">{{ option.description }}</span>
+      </x-radio>
+    </div>
 
-    <div v-if="question.allowCustom" class="space-y-2">
-      <label for="custom-answer" class="text-caption font-bold">목록에 없는 내용</label>
-      <Input
+    <div v-if="question.allowCustom" class="selection-form__custom">
+      <label for="custom-answer" class="selection-form__custom-label">목록에 없는 내용</label>
+      <x-text-field
         id="custom-answer"
         :model-value="custom"
         :disabled="busy"
-        maxlength="500"
+        :maxlength="500"
         placeholder="원하는 내용이 있으면 적어 주세요"
-        @update:model-value="setCustom"
+        @update:model-value="setCustom($event ?? '')"
       />
     </div>
 
-    <footer class="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
-      <p role="status" class="text-caption text-muted-foreground">
-        {{ selectedCount }}개 선택했어요.
-      </p>
-      <div class="flex gap-2">
-        <Button type="button" variant="outline" :disabled="busy" @click="emit('cancel')"
-          >취소</Button
-        >
-        <Button type="submit" :disabled="!canSubmit || busy"
-          ><CheckIcon aria-hidden="true" />{{ busy ? '저장 중' : '선택 완료' }}</Button
-        >
-      </div>
+    <footer class="selection-form__footer">
+      <p role="status" class="selection-form__count">{{ selectedCount }}개 선택했어요.</p>
+      <x-box auto-layout="row" contents-gap="small">
+        <x-button text="취소" :disabled="busy" @click="emit('cancel')" />
+        <x-button
+          type="submit"
+          shape="solid"
+          color="primary"
+          icon="check"
+          :text="busy ? '저장 중' : '선택 완료'"
+          :disabled="!canSubmit || busy"
+        />
+      </x-box>
     </footer>
   </form>
 </template>
+
+<style scoped>
+.selection-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xl);
+}
+.selection-form__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.selection-form__eyebrow {
+  color: var(--x-color-fg-primary-bold);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.selection-form__title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.selection-form__explain {
+  color: var(--x-color-fg-secondary);
+}
+.selection-form__mode {
+  color: var(--x-color-fg-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.selection-form__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* 항목 카드: x-checkbox·x-radio의 라벨을 카드 전체로 넓혀 어디를 눌러도 고릅니다. */
+.selection-form__option {
+  display: flex;
+  border: var(--x-border-width-control) solid var(--x-color-border-secondary);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-base);
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.selection-form__option:hover {
+  border-color: var(--x-color-border-primary);
+}
+.selection-form__option--selected {
+  border-color: var(--x-color-border-primary);
+  background: var(--x-color-bg-primary-tint);
+}
+.selection-form__option :deep(.x-checkbox),
+.selection-form__option :deep(.x-radio) {
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+}
+.selection-form__option :deep(.x-checkbox__input),
+.selection-form__option :deep(.x-radio__input) {
+  top: var(--x-spacing-md);
+  left: var(--x-spacing-lg);
+  transform: none;
+  margin-top: var(--x-spacing-2xs);
+}
+.selection-form__option :deep(.x-checkbox__box) {
+  margin-top: var(--x-spacing-2xs);
+}
+.selection-form__option :deep(.x-checkbox__text),
+.selection-form__option :deep(.x-radio__text) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
+}
+.selection-form__label {
+  font-weight: 700;
+}
+.selection-form__description {
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.selection-form__custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+}
+.selection-form__custom-label {
+  color: var(--x-color-fg-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.selection-form__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--x-spacing-lg);
+  padding-top: var(--x-spacing-lg-xl);
+  border-top: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.selection-form__count {
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+}
+</style>

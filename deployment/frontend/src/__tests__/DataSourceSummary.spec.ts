@@ -17,7 +17,7 @@ describe('DataSourceSummary', () => {
     })
 
     expect(wrapper.text()).toContain('앱 전용 DB')
-    expect(wrapper.find('.truncate').text()).toBe('공용 PostgreSQL · 앱 전용 DB')
+    expect(wrapper.find('.data-source-summary__detail').text()).toBe('공용 PostgreSQL · 앱 전용 DB')
     expect(wrapper.text()).not.toContain('null')
   })
 })

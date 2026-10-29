@@ -6,6 +6,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import { installClientErrorReporting } from './lib/clientErrors'
 import router from './router'
+import { XComponents } from './components/x'
 
 const app = createApp(App)
 
@@ -14,5 +15,6 @@ installClientErrorReporting(app)
 
 app.use(createPinia())
 app.use(router)
+app.use(XComponents)
 
 app.mount('#app')

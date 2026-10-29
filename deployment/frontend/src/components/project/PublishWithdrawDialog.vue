@@ -2,16 +2,6 @@
 import { ref, watch } from 'vue'
 import { cancelPublishRequest } from '@/api/publishRequest'
 import { ApiError } from '@/api/http'
-import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 
 const props = defineProps<{
   /** 회수할 승인 대기 요청. 그 사이 판정되어 앱을 다시 불러왔으면 null입니다. */
@@ -55,29 +45,22 @@ async function withdraw() {
 </script>
 
 <template>
-  <AlertDialog v-model:open="open">
-    <AlertDialogContent class="text-body">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-card-title font-bold"
-          >공개 심사를 회수할까요?</AlertDialogTitle
-        >
-        <AlertDialogDescription class="text-caption">
-          승인 대기 중인 공개 요청을 취소합니다. 회수하면 다시 확인용 배포를 하고 새로 공개 요청을
-          보낼 수 있습니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <p v-if="errorMessage" role="alert" class="text-caption text-danger">{{ errorMessage }}</p>
-      <AlertDialogFooter>
-        <AlertDialogCancel>돌아가기</AlertDialogCancel>
-        <!-- 실패하면 창을 닫지 않고 이유를 보여 주려고 AlertDialogAction 대신 일반 버튼을 씁니다. -->
-        <Button
-          variant="warning"
-          :disabled="publishRequestId === null || submitting"
-          @click="withdraw"
-        >
-          {{ submitting ? '회수하고 있습니다' : '심사 회수' }}
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <x-modal v-model:open="open" alert size="small" title="공개 심사를 회수할까요?">
+    <p class="x-fc--secondary">
+      승인 대기 중인 공개 요청을 취소합니다. 회수하면 다시 확인용 배포를 하고 새로 공개 요청을 보낼
+      수 있습니다.
+    </p>
+    <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">{{ errorMessage }}</p>
+    <template #action>
+      <x-button text="돌아가기" @click="open = false" />
+      <!-- 실패하면 창을 닫지 않고 이유를 보여 주려고 확인 함수 대신 창 안의 버튼을 씁니다. -->
+      <x-button
+        shape="solid"
+        color="warning"
+        :disabled="publishRequestId === null || submitting"
+        :text="submitting ? '회수하고 있습니다' : '심사 회수'"
+        @click="withdraw"
+      />
+    </template>
+  </x-modal>
 </template>

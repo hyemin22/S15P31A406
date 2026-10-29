@@ -1,0 +1,316 @@
+# OpusX Icons
+
+OpusX Icon 목록 페이지에서 추출한 아이콘 이름 전체. DESIGN.md의 아이콘 규칙과 함께 쓴다.
+
+## 사용법
+
+- 컴포넌트의 `icon`, `leading-icon`, `trailing-icon`, `positive-icon`, `negative-icon` 등에는 아래 이름을 그대로 쓴다. 예: `icon="search-md"`
+- 각 이름에는 기본(outline)과 채움(`{이름}_solid`) 두 가지가 있다. 예: `star-01`, `star-01_solid`
+- 표시가 없는 이름은 두 가지 모두 있다. `(solid 없음)`은 outline만, `(outline 없음)`은 `_solid`만 있다.
+- **이 목록에 없는 이름은 쓰지 않는다.** 아이콘 폰트라 없는 이름은 아무것도 그려지지 않는다.
+- 이름 체계는 Untitled UI 아이콘과 같다 (번호 `-01`, `-02`는 모양 변형).
+
+통계: 원본 이름 2350개, 기본 이름 1197개 (outline+solid 1153, outline만 31, solid만 13)
+
+## 목록 (첫 단어 기준 묶음)
+
+- **activity**: `activity` · `activity-heart`
+- **add**: `add-block-bottom` · `add-block-left` · `add-block-right` · `add-block-top`
+- **airplay**: `airplay`
+- **airpods**: `airpods`
+- **alarm**: `alarm-clock` · `alarm-clock-check` · `alarm-clock-minus` · `alarm-clock-off` · `alarm-clock-plus`
+- **alert**: `alert-circle` · `alert-hexagon` · `alert-octagon` · `alert-square` · `alert-triangle`
+- **align**: `align-bottom-01` · `align-bottom-02` · `align-center` · `align-horizontal-centre-01` · `align-horizontal-centre-02` · `align-justify` · `align-left` · `align-left-01` · `align-left-02` · `align-right` · `align-right-01` · `align-right-02` · `align-top-01_solid`(outline 없음) · `align-top-02_solid`(outline 없음) · `align-top-arrow-01`(solid 없음) · `align-top-arrow-02`(solid 없음) · `align-vertical-center-01` · `align-vertical-center-02`
+- **anchor**: `anchor`
+- **annotation**: `annotation` · `annotation-alert` · `annotation-check` · `annotation-dots` · `annotation-heart` · `annotation-info` · `annotation-plus` · `annotation-question` · `annotation-x`
+- **announcement**: `announcement-01` · `announcement-02` · `announcement-03`
+- **archive**: `archive`
+- **arrow**: `arrow-block-down` · `arrow-block-left` · `arrow-block-right` · `arrow-block-up` · `arrow-circle-broken-down` · `arrow-circle-broken-down-left` · `arrow-circle-broken-down-right` · `arrow-circle-broken-left` · `arrow-circle-broken-right` · `arrow-circle-broken-up` · `arrow-circle-broken-up-left` · `arrow-circle-broken-up-right` · `arrow-circle-down` · `arrow-circle-down-left` · `arrow-circle-down-right` · `arrow-circle-left` · `arrow-circle-right` · `arrow-circle-up` · `arrow-circle-up-left` · `arrow-circle-up-right` · `arrow-corner-down-left` · `arrow-corner-down-right` · `arrow-corner-left-down` · `arrow-corner-left-up` · `arrow-corner-right-down` · `arrow-corner-right-up` · `arrow-corner-up-left` · `arrow-corner-up-right` · `arrow-down` · `arrow-down-left` · `arrow-down-right` · `arrow-left` · `arrow-narrow-down` · `arrow-narrow-down-left` · `arrow-narrow-down-right` · `arrow-narrow-left` · `arrow-narrow-right` · `arrow-narrow-up` · `arrow-narrow-up-left` · `arrow-narrow-up-right` · `arrow-right` · `arrow-square-down` · `arrow-square-down-left` · `arrow-square-down-right` · `arrow-square-left` · `arrow-square-right` · `arrow-square-up` · `arrow-square-up-left` · `arrow-square-up-right` · `arrow-up` · `arrow-up-left` · `arrow-up-right`
+- **arrows**: `arrows-down` · `arrows-left` · `arrows-right` · `arrows-triangle` · `arrows-up`
+- **asterisk**: `asterisk-01` · `asterisk-02`
+- **at**: `at-sign`
+- **atom**: `atom-01` · `atom-02`
+- **attachment**: `attachment-01` · `attachment-02`
+- **award**: `award-01` · `award-02` · `award-03` · `award-04` · `award-05`
+- **backpack**: `backpack`
+- **bank**: `bank`
+- **bar**: `bar-chart-01` · `bar-chart-02` · `bar-chart-03` · `bar-chart-04` · `bar-chart-05` · `bar-chart-06` · `bar-chart-07` · `bar-chart-08` · `bar-chart-09` · `bar-chart-10` · `bar-chart-11` · `bar-chart-12` · `bar-chart-circle-01` · `bar-chart-circle-02` · `bar-chart-circle-03` · `bar-chart-square-01` · `bar-chart-square-02` · `bar-chart-square-03` · `bar-chart-square-down` · `bar-chart-square-minus` · `bar-chart-square-plus` · `bar-chart-square-up` · `bar-line-chart`
+- **battery**: `battery-charging-01` · `battery-charging-02` · `battery-empty` · `battery-full` · `battery-low` · `battery-mid`
+- **beaker**: `beaker-01` · `beaker-02`
+- **bell**: `bell-01` · `bell-02` · `bell-03` · `bell-04` · `bell-minus` · `bell-off-01` · `bell-off-02` · `bell-off-03` · `bell-plus` · `bell-ringing-01` · `bell-ringing-02` · `bell-ringing-03` · `bell-ringing-04`
+- **bezier**: `bezier-curve`
+- **bluetooth**: `bluetooth-connect` · `bluetooth-off` · `bluetooth-on` · `bluetooth-signal`
+- **bold**: `bold-01` · `bold-02` · `bold-square`
+- **book**: `book-closed` · `book-open-01` · `book-open-02`
+- **bookmark**: `bookmark` · `bookmark-add` · `bookmark-check` · `bookmark-minus` · `bookmark-x`
+- **box**: `box`
+- **brackets**: `brackets` · `brackets-check` · `brackets-ellipses` · `brackets-minus` · `brackets-plus` · `brackets-slash` · `brackets-x`
+- **branch**: `branch`
+- **briefcase**: `briefcase-01` · `briefcase-02`
+- **browser**: `browser`
+- **brush**: `brush-01` · `brush-02`
+- **building**: `building-01` · `building-02` · `building-03` · `building-04` · `building-05` · `building-06` · `building-07` · `building-08`
+- **bus**: `bus`
+- **calculator**: `calculator`
+- **calendar**: `calendar` · `calendar-check-01` · `calendar-check-02` · `calendar-date` · `calendar-heart-01` · `calendar-heart-02` · `calendar-minus-01` · `calendar-minus-02` · `calendar-plus-01` · `calendar-plus-02`
+- **camera**: `camera-01` · `camera-02` · `camera-03` · `camera-lens` · `camera-off` · `camera-plus`
+- **car**: `car-01` · `car-02`
+- **certificate**: `certificate-01` · `certificate-02`
+- **chart**: `chart-breakout-circle` · `chart-breakout-square`
+- **check**: `check` · `check-circle` · `check-circle-broken` · `check-done-01` · `check-done-02` · `check-heart` · `check-square` · `check-square-broken` · `check-verified-01` · `check-verified-02` · `check-verified-03`
+- **chevron**: `chevron-down` · `chevron-down-double` · `chevron-left` · `chevron-left-double` · `chevron-right` · `chevron-right-double` · `chevron-selector-horizontal` · `chevron-selector-vertical` · `chevron-up` · `chevron-up-double`
+- **chrome**: `chrome-cast`
+- **circle**: `circle`
+- **clapperboard**: `clapperboard`
+- **clipboard**: `clipboard` · `clipboard-attachment` · `clipboard-check` · `clipboard-download` · `clipboard-minus` · `clipboard-plus` · `clipboard-x`
+- **clock**: `clock` · `clock-check` · `clock-fast-forward` · `clock-plus` · `clock-refresh` · `clock-rewind` · `clock-snooze` · `clock-stopwatch`
+- **cloud**: `cloud-01` · `cloud-02` · `cloud-03` · `cloud-lightning` · `cloud-moon` · `cloud-off` · `cloud-raining-01` · `cloud-raining-02` · `cloud-raining-03` · `cloud-raining-04` · `cloud-raining-05` · `cloud-snowing-01` · `cloud-snowing-02` · `cloud-sun-01` · `cloud-sun-02`
+- **code**: `code-01` · `code-02` · `code-browser` · `code-circle-01` · `code-circle-02` · `code-circle-03` · `code-square-01` · `code-square-02`
+- **codepen**: `codepen`
+- **coins**: `coins-01` · `coins-02` · `coins-03` · `coins-04` · `coins-hand` · `coins-stacked-01` · `coins-stacked-02` · `coins-stacked-03` · `coins-stacked-04` · `coins-swap-01` · `coins-swap-02`
+- **collapse**: `collapse-01` · `collapse-02` · `collapse-03` · `collapse-04` · `collapse-05` · `collapse-06`
+- **colors**: `colors`
+- **columns**: `columns-01` · `columns-02` · `columns-03`
+- **command**: `command`
+- **compass**: `compass` · `compass-01` · `compass-02` · `compass-03`
+- **container**: `container`
+- **contrast**: `contrast`
+- **copy**: `copy-01` · `copy-02` · `copy-03` · `copy-04` · `copy-05` · `copy-06` · `copy-07`
+- **cpu**: `cpu-chip-01` · `cpu-chip-02`
+- **credit**: `credit-card-01` · `credit-card-02` · `credit-card-check` · `credit-card-down` · `credit-card-download` · `credit-card-edit` · `credit-card-lock` · `credit-card-minus` · `credit-card-plus` · `credit-card-refresh` · `credit-card-search` · `credit-card-shield` · `credit-card-up` · `credit-card-upload` · `credit-card-x`
+- **crop**: `crop`
+- **cryptocurrency**: `cryptocurrency-01` · `cryptocurrency-02` · `cryptocurrency-03` · `cryptocurrency-04`
+- **cube**: `cube-01` · `cube-02` · `cube-03` · `cube-04` · `cube-outline`
+- **currency**: `currency-bitcoin` · `currency-bitcoin-circle` · `currency-dollar` · `currency-dollar-circle` · `currency-ethereum` · `currency-ethereum-circle` · `currency-euro` · `currency-euro-circle` · `currency-pound` · `currency-pound-circle` · `currency-ruble` · `currency-ruble-circle` · `currency-rupee` · `currency-rupee-circle` · `currency-yen` · `currency-yen-circle`
+- **cursor**: `cursor-01` · `cursor-02` · `cursor-03` · `cursor-box` · `cursor-click-01` · `cursor-click-02`
+- **data**: `data`
+- **database**: `database-01` · `database-02` · `database-03`
+- **dataflow**: `dataflow-01` · `dataflow-02` · `dataflow-03` · `dataflow-04`
+- **delete**: `delete`
+- **diamond**: `diamond-01` · `diamond-02`
+- **dice**: `dice-1` · `dice-2` · `dice-3` · `dice-4` · `dice-5` · `dice-6`
+- **disc**: `disc-01` · `disc-02`
+- **distribute**: `distribute-spacing-horizontal` · `distribute-spacing-vertical`
+- **divide**: `divide-01` · `divide-02` · `divide-circle`
+- **divider**: `divider`
+- **dotpoints**: `dotpoints`
+- **dots**: `dots-grid` · `dots-horizontal` · `dots-vertical`
+- **download**: `download-01` · `download-02` · `download-03_solid`(outline 없음) · `download-circle`(solid 없음) · `download-cloud-01` · `download-cloud-02`
+- **drop**: `drop`
+- **droplets**: `droplets-01` · `droplets-02` · `droplets-03`
+- **dropper**: `dropper`
+- **edit**: `edit-01` · `edit-02` · `edit-03` · `edit-04` · `edit-05` · `edit-AI`
+- **equal**: `equal` · `equal-not`
+- **eraser**: `eraser`
+- **exclamation**: `exclamation`
+- **expand**: `expand-01` · `expand-02` · `expand-03` · `expand-04` · `expand-05` · `expand-06`
+- **eye**: `eye` · `eye-off`
+- **face**: `face-content` · `face-frown` · `face-happy` · `face-id` · `face-id-square` · `face-neutral` · `face-sad` · `face-smile` · `face-wink`
+- **fast**: `fast-backward` · `fast-forward`
+- **feather**: `feather`
+- **file**: `file-01` · `file-02` · `file-03` · `file-04` · `file-05` · `file-06` · `file-07` · `file-attachment-01` · `file-attachment-02` · `file-attachment-03` · `file-attachment-04` · `file-attachment-05` · `file-check-01` · `file-check-02` · `file-check-03` · `file-code-01` · `file-code-02` · `file-download-01` · `file-download-02` · `file-download-03` · `file-heart-01` · `file-heart-02` · `file-heart-03` · `file-lock-01` · `file-lock-02` · `file-lock-03` · `file-minus-01` · `file-minus-02` · `file-minus-03` · `file-plus-01` · `file-plus-02` · `file-plus-03` · `file-question-01` · `file-question-02` · `file-question-03` · `file-search-01` · `file-search-02` · `file-search-03` · `file-shield-01` · `file-shield-02` · `file-shield-03` · `file-type-_hunminjungum` · `file-type-audio` · `file-type-audio1`(solid 없음) · `file-type-csv` · `file-type-csv1`(solid 없음) · `file-type-doc` · `file-type-doc1`(solid 없음) · `file-type-exe` · `file-type-exe1`(solid 없음) · `file-type-figma` · `file-type-figma1`(solid 없음) · `file-type-hangul` · `file-type-hangul1`(solid 없음) · `file-type-html` · `file-type-html1`(solid 없음) · `file-type-hunminjungum`(solid 없음) · `file-type-ics` · `file-type-ics1`(solid 없음) · `file-type-illustrator` · `file-type-illustrator1`(solid 없음) · `file-type-img` · `file-type-img1`(solid 없음) · `file-type-mhtml` · `file-type-mhtml1`(solid 없음) · `file-type-paper-audio` · `file-type-paper-excel_solid`(outline 없음) · `file-type-paper-exe` · `file-type-paper-hangul` · `file-type-paper-html` · `file-type-paper-pdf` · `file-type-paper-ppt` · `file-type-paper-txt` · `file-type-paper-video` · `file-type-paper-word` · `file-type-paper-xls`(solid 없음) · `file-type-paper-zip` · `file-type-pdf` · `file-type-pdf1`(solid 없음) · `file-type-photoshop` · `file-type-photoshop1`(solid 없음) · `file-type-ppt` · `file-type-ppt1`(solid 없음) · `file-type-txt` · `file-type-txt1`(solid 없음) · `file-type-video` · `file-type-video1`(solid 없음) · `file-type-xd` · `file-type-xd1`(solid 없음) · `file-type-xls` · `file-type-xls1`(solid 없음) · `file-type-zip` · `file-type-zip1`(solid 없음) · `file-x-01` · `file-x-02` · `file-x-03`
+- **film**: `film-01` · `film-02` · `film-03`
+- **filter**: `filter-01` · `filter-02`
+- **fingerprint**: `fingerprint-01` · `fingerprint-02` · `fingerprint-03`
+- **flag**: `flag-01` · `flag-02` · `flag-03` · `flag-04` · `flag-05` · `flag-06`
+- **flash**: `flash` · `flash-off`
+- **flex**: `flex-align-bottom` · `flex-align-left` · `flex-align-right` · `flex-align-top`
+- **flip**: `flip-backward` · `flip-forward`
+- **folder**: `folder` · `folder-check` · `folder-closed` · `folder-code` · `folder-download` · `folder-lock` · `folder-minus` · `folder-plus` · `folder-question` · `folder-search` · `folder-shield` · `folder-x`
+- **forward**: `forward`
+- **gaming**: `gaming-pad-01` · `gaming-pad-02`
+- **gift**: `gift-01` · `gift-02`
+- **git**: `git-branch-01` · `git-branch-02` · `git-commit` · `git-merge` · `git-pull-request`
+- **glasses**: `glasses-01` · `glasses-02`
+- **globe**: `globe-01` · `globe-02` · `globe-03` · `globe-04` · `globe-05` · `globe-06` · `globe-slated-01` · `globe-slated-02`
+- **graduation**: `graduation-hat-01` · `graduation-hat-02`
+- **grid**: `grid-01` · `grid-02` · `grid-03` · `grid-dots-blank` · `grid-dots-bottom` · `grid-dots-horizontal-center` · `grid-dots-left` · `grid-dots-outer` · `grid-dots-right` · `grid-dots-top` · `grid-dots-vertical-center`
+- **hand**: `hand`
+- **hard**: `hard-drive`
+- **hash**: `hash-01` · `hash-02`
+- **heading**: `heading-01` · `heading-02` · `heading-square`
+- **headphones**: `headphones-01` · `headphones-02`
+- **heart**: `heart` · `heart-circle` · `heart-hand` · `heart-hexagon` · `heart-octagon` · `heart-rounded` · `heart-square`
+- **hearts**: `hearts`
+- **help**: `help-circle` · `help-hexagon` · `help-octagon` · `help-square`
+- **hexagon**: `hexagon-01` · `hexagon-02`
+- **home**: `home-01` · `home-02` · `home-03` · `home-line` · `home-smile`
+- **horizontal**: `horizontal-bar-chart-01` · `horizontal-bar-chart-02` · `horizontal-bar-chart-03`
+- **hourglass**: `hourglass-01` · `hourglass-02` · `hourglass-03`
+- **hurricane**: `hurricane-01` · `hurricane-02`
+- **image**: `image-01` · `image-02` · `image-03` · `image-04` · `image-05` · `image-check` · `image-down` · `image-indent-left` · `image-indent-right` · `image-plus` · `image-up` · `image-x`
+- **inbox**: `inbox-01` · `inbox-02`
+- **infinity**: `infinity`
+- **info**: `info-circle` · `info-hexagon` · `info-octagon` · `info-square`
+- **intersect**: `intersect-circle` · `intersect-square`
+- **italic**: `italic-01` · `italic-02` · `italic-square`
+- **key**: `key-01` · `key-02`
+- **keyboard**: `keyboard-01` · `keyboard-02`
+- **laptop**: `laptop-01` · `laptop-02`
+- **layer**: `layer-single`
+- **layers**: `layers-three-01` · `layers-three-02` · `layers-two-01` · `layers-two-02`
+- **layout**: `layout-alt-01` · `layout-alt-02` · `layout-alt-03` · `layout-alt-04` · `layout-bottom` · `layout-grid-01` · `layout-grid-02` · `layout-left` · `layout-right` · `layout-top`
+- **left**: `left-indent`(solid 없음) · `left-indent-01_solid`(outline 없음)
+- **letter**: `letter-spacing`
+- **life**: `life-buoy-01` · `life-buoy-02`
+- **lightbulb**: `lightbulb-01` · `lightbulb-02` · `lightbulb-03` · `lightbulb-04` · `lightbulb-05`
+- **lightning**: `lightning-01` · `lightning-02`
+- **line**: `line-chart-down-01` · `line-chart-down-02` · `line-chart-down-03` · `line-chart-down-04` · `line-chart-down-05` · `line-chart-up-01` · `line-chart-up-02` · `line-chart-up-03` · `line-chart-up-04` · `line-chart-up-05` · `line-height`
+- **link**: `link-01` · `link-02` · `link-03` · `link-04` · `link-broken-01` · `link-broken-02` · `link-external-01` · `link-external-02`
+- **list**: `list`
+- **loading**: `loading-01` · `loading-02` · `loading-03`
+- **location**: `location_marker-01_solid`(outline 없음) · `location_marker-02_solid`(outline 없음) · `location_marker-03_solid`(outline 없음) · `location_marker-04_solid`(outline 없음) · `location-marker-01`(solid 없음) · `location-marker-02`(solid 없음) · `location-marker-03`(solid 없음) · `location-marker-04`(solid 없음)
+- **lock**: `lock-01` · `lock-02` · `lock-03` · `lock-04` · `lock-keyhole-circle` · `lock-keyhole-square` · `lock-unlocked-01` · `lock-unlocked-02` · `lock-unlocked-03` · `lock-unlocked-04`
+- **log**: `log-in-01` · `log-in-02` · `log-in-03` · `log-in-04` · `log-out-01` · `log-out-02` · `log-out-03` · `log-out-04`
+- **luggage**: `luggage-01` · `luggage-02` · `luggage-03`
+- **magic**: `magic-wand-01` · `magic-wand-02`
+- **mail**: `mail-01` · `mail-02` · `mail-03` · `mail-04` · `mail-05`
+- **map**: `map-01` · `map-02`
+- **mark**: `mark`
+- **marker**: `marker-flag` · `marker-pin`
+- **maximize**: `maximize-01` · `maximize-02`
+- **medical**: `medical-circle` · `medical-cross` · `medical-square`
+- **menu**: `menu-01` · `menu-02` · `menu-03` · `menu-04` · `menu-05`
+- **message**: `message-alert-circle` · `message-alert-square` · `message-chat-circle` · `message-chat-square` · `message-check-circle` · `message-check-square` · `message-circle-01` · `message-circle-02` · `message-dots-circle` · `message-dots-square` · `message-heart-circle` · `message-heart-square` · `message-notification-circle` · `message-notification-square` · `message-plus-circle` · `message-plus-square` · `message-question-circle` · `message-question-square` · `message-smile-circle` · `message-smile-square` · `message-square-01` · `message-square-02` · `message-text-circle-01` · `message-text-circle-02` · `message-text-square-01` · `message-text-square-02` · `message-x-circle` · `message-x-square`
+- **microphone**: `microphone-01` · `microphone-02` · `microphone-off-01` · `microphone-off-02`
+- **microscope**: `microscope`
+- **minimize**: `minimize-01` · `minimize-02`
+- **minus**: `minus` · `minus-circle` · `minus-square`
+- **money**: `money-bill-01` · `money-bill-02` · `money-bill-03`
+- **monitor**: `monitor-01` · `monitor-02` · `monitor-03` · `monitor-04` · `monitor-05`
+- **moon**: `moon-01` · `moon-02` · `moon-star`
+- **mouse**: `mouse`
+- **move**: `move`
+- **music**: `music-note-01` · `music-note-02` · `music-note-plus`
+- **navigation**: `navigation-pointer-01` · `navigation-pointer-02` · `navigation-pointer-off-01` · `navigation-pointer-off-02`
+- **notification**: `notification-box` · `notification-message` · `notification-text`
+- **octagon**: `octagon`
+- **package**: `package` · `package-check` · `package-minus` · `package-plus` · `package-search` · `package-x`
+- **paint**: `paint` · `paint-pour`
+- **palette**: `palette`
+- **paperclip**: `paperclip`
+- **paragraph**: `paragraph-spacing` · `paragraph-wrap`
+- **passcode**: `passcode` · `passcode-lock`
+- **passport**: `passport`
+- **pause**: `pause-circle` · `pause-square`
+- **pen**: `pen-tool-01` · `pen-tool-02` · `pen-tool-minus` · `pen-tool-plus`
+- **pencil**: `pencil-01` · `pencil-02` · `pencil-line`
+- **pentagon**: `pentagon`
+- **percent**: `percent-01` · `percent-02` · `percent-03_solid`(outline 없음) · `percent-circle`(solid 없음)
+- **perspective**: `perspective`
+- **phone**: `phone` · `phone-01` · `phone-02` · `phone-call-01` · `phone-call-02` · `phone-hang-up` · `phone-incoming-01` · `phone-incoming-02` · `phone-outgoing-01` · `phone-outgoing-02` · `phone-pause` · `phone-plus` · `phone-x`
+- **pie**: `pie-chart-01` · `pie-chart-02` · `pie-chart-03` · `pie-chart-04`
+- **piggy**: `piggy-bank-01` · `piggy-bank-02`
+- **pilcrow**: `pilcrow-01` · `pilcrow-02` · `pilcrow-square`
+- **pin**: `pin-01` · `pin-02`
+- **plane**: `plane`
+- **play**: `play` · `play-circle` · `play-square`
+- **plus**: `plus` · `plus-circle` · `plus-square`
+- **podcast**: `podcast`
+- **power**: `power-01` · `power-02` · `power-03`
+- **presentation**: `presentation-chart-01` · `presentation-chart-02` · `presentation-chart-03`
+- **printer**: `printer`
+- **puzzle**: `puzzle-piece-01` · `puzzle-piece-02`
+- **qr**: `qr-code-01` · `qr-code-02`
+- **radio**: `radio-select`
+- **receipt**: `receipt` · `receipt-check`
+- **recording**: `recording-01` · `recording-02` · `recording-03`
+- **reflect**: `reflect-01` · `reflect-02`
+- **refresh**: `refresh-ccw-01` · `refresh-ccw-02` · `refresh-ccw-03` · `refresh-ccw-04` · `refresh-ccw-05` · `refresh-cw-01` · `refresh-cw-02` · `refresh-cw-03` · `refresh-cw-04` · `refresh-cw-05`
+- **repeat**: `repeat-01` · `repeat-02` · `repeat-03` · `repeat-04`
+- **reverse**: `reverse-left` · `reverse-right`
+- **right**: `right-indent`
+- **rocket**: `rocket-01` · `rocket-02`
+- **roller**: `roller-brush`
+- **route**: `route`
+- **rows**: `rows-01` · `rows-02` · `rows-03`
+- **rss**: `rss-01` · `rss-02`
+- **ruler**: `ruler`
+- **safe**: `safe`
+- **sale**: `sale-01` · `sale-02` · `sale-03` · `sale-04`
+- **save**: `save-01` · `save-02`
+- **scale**: `scale` · `scale-down` · `scale-up`
+- **scales**: `scales-01` · `scales-02`
+- **scan**: `scan`
+- **scissors**: `scissors` · `scissors-cut`
+- **search**: `search-lg` · `search-md` · `search-refraction` · `search-sm`
+- **send**: `send-01` · `send-02` · `send-03`
+- **server**: `server-01` · `server-02` · `server-03` · `server-04` · `server-05` · `server-06`
+- **settings**: `settings-01` · `settings-02` · `settings-03` · `settings-04`
+- **share**: `share-01` · `share-02_solid`(outline 없음) · `share-04`(solid 없음) · `share-07`
+- **shield**: `shield-01` · `shield-02` · `shield-03` · `shield-dollar` · `shield-off` · `shield-plus` · `shield-tick` · `shield-zap`
+- **shopping**: `shopping-bag-01` · `shopping-bag-02` · `shopping-bag-03` · `shopping-cart-01` · `shopping-cart-02` · `shopping-cart-03`
+- **shuffle**: `shuffle-01` · `shuffle-02`
+- **signal**: `signal-01` · `signal-02` · `signal-03`
+- **simcard**: `simcard`
+- **skew**: `skew`
+- **skip**: `skip-back` · `skip-forward`
+- **slash**: `slash-divider`
+- **sliders**: `sliders-01` · `sliders-02` · `sliders-03` · `sliders-04`
+- **snowflake**: `snowflake-01` · `snowflake-02`
+- **spacing**: `spacing-height-01` · `spacing-height-02` · `spacing-width-01` · `spacing-width-02`
+- **speaker**: `speaker-01` · `speaker-02` · `speaker-03`
+- **speedometer**: `speedometer-01` · `speedometer-02` · `speedometer-03` · `speedometer-04`
+- **square**: `square`
+- **stand**: `stand`
+- **star**: `star-01` · `star-02` · `star-03` · `star-04` · `star-05` · `star-06` · `star-07` · `star-half_solid`(outline 없음)
+- **stars**: `stars-01` · `stars-02` · `stars-03`
+- **sticker**: `sticker-circle` · `sticker-square`
+- **stop**: `stop` · `stop-circle` · `stop-circle-01` · `stop-circle-02` · `stop-octagon` · `stop-square`
+- **strikethrough**: `strikethrough-01` · `strikethrough-02` · `strikethrough-square`
+- **subscript**: `subscript`
+- **sun**: `sun` · `sun-setting-01` · `sun-setting-02` · `sun-setting-03`
+- **sunrise**: `sunrise`
+- **sunset**: `sunset`
+- **switch**: `switch-horizontal` · `switch-vertical`
+- **table**: `table_solid`(outline 없음)
+- **tablet**: `tablet-01` · `tablet-02`
+- **tag**: `tag-01` · `tag-02` · `tag-03`
+- **target**: `target-01` · `target-02` · `target-03` · `target-04` · `target-05`
+- **telescope**: `telescope`
+- **terminal**: `terminal` · `terminal-browser` · `terminal-circle` · `terminal-square`
+- **text**: `text-input`
+- **thermometer**: `thermometer-01` · `thermometer-02` · `thermometer-03` · `thermometer-cold` · `thermometer-warm`
+- **thumbs**: `thumbs-down` · `thumbs-up`
+- **ticket**: `ticket-01` · `ticket-02`
+- **toggle**: `toggle-01-left` · `toggle-01-right` · `toggle-02-left` · `toggle-02-right` · `toggle-03-left` · `toggle-03-right`
+- **tool**: `tool-01` · `tool-02`
+- **train**: `train`
+- **tram**: `tram`
+- **transform**: `transform`
+- **translate**: `translate-01` · `translate-02`
+- **trash**: `trash-01` · `trash-02` · `trash-03` · `trash-04`
+- **trend**: `trend-down-01` · `trend-down-02` · `trend-up-01` · `trend-up-02`
+- **triangle**: `triangle`
+- **trophy**: `trophy-01` · `trophy-02`
+- **truck**: `truck-01` · `truck-02`
+- **tv**: `tv-01` · `tv-02` · `tv-03`
+- **two**: `two_thumbs_up`
+- **type**: `type-01` · `type-02` · `type-square`
+- **umbrella**: `umbrella-01` · `umbrella-02` · `umbrella-03`
+- **underline**: `underline-01` · `underline-02` · `underline-square`
+- **upload**: `upload-01` · `upload-02` · `upload-03` · `upload-04` · `upload-cloud-01` · `upload-cloud-02`
+- **usb**: `usb-flash-drive`
+- **user**: `user-01` · `user-02` · `user-03` · `user-check-01` · `user-check-02` · `user-circle` · `user-down-01` · `user-down-02` · `user-edit` · `user-left-01` · `user-left-02` · `user-minus-01` · `user-minus-02` · `user-plus-01` · `user-plus-02` · `user-right-01` · `user-right-02` · `user-square` · `user-up-01` · `user-up-02` · `user-x-01` · `user-x-02`
+- **users**: `users-01` · `users-02` · `users-03` · `users-check` · `users-down` · `users-edit` · `users-left` · `users-minus` · `users-plus` · `users-right` · `users-up` · `users-x`
+- **variable**: `variable`
+- **video**: `video-recorder` · `video-recorder-off`
+- **virus**: `virus`
+- **voicemail**: `voicemail`
+- **volume**: `volume-max` · `volume-min` · `volume-minus` · `volume-plus` · `volume-x`
+- **wallet**: `wallet-01` · `wallet-02` · `wallet-03` · `wallet-04` · `wallet-05`
+- **watch**: `watch-circle` · `watch-square`
+- **waves**: `waves`
+- **webcam**: `webcam-01` · `webcam-02`
+- **wifi**: `wifi` · `wifi-off`
+- **wind**: `wind-01` · `wind-02` · `wind-03`
+- **x**: `x` · `x-circle` · `x-close` · `x-square`
+- **youtube**: `youtube`
+- **zap**: `zap` · `zap-circle` · `zap-fast` · `zap-off` · `zap-square`
+- **zoom**: `zoom-in` · `zoom-out`
+
+## 주의할 이름
+
+- 위치 마커는 outline이 `location-marker-0N`, solid가 `location_marker-0N_solid`로 구분자가 다르다 (원본 그대로).
+- 파일 형식 아이콘에는 `file-type-{형식}`, `file-type-{형식}1`, `file-type-paper-{형식}` 세 계열이 있다. 엑셀은 `file-type-xls`, `file-type-paper-xls`(outline만), `file-type-paper-excel_solid`(solid만)로 이름이 섞여 있다.
+- 대문자·밑줄이 들어간 이름: `edit-AI`, `two_thumbs_up`, `file-type-_hunminjungum`.

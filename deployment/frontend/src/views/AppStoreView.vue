@@ -1,18 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { SearchIcon } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
 import { appViewRoute } from '@/lib/appFrame'
 import type { AppCategory, ProjectSort, ProjectSummary } from '@/api/project'
 import { APP_CATEGORY_LABELS, listProjects } from '@/api/project'
 import { ApiError } from '@/api/http'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCardGrid from '@/components/common/skeleton/SkeletonCardGrid.vue'
-import { Skeleton } from '@/components/ui/skeleton'
 import AppInfoDialog from '@/components/project/AppInfoDialog.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
@@ -108,118 +102,200 @@ onMounted(() => load())
 </script>
 
 <template>
-  <PageHeader title="앱 스토어">
-    <template #description>
-      <p class="text-caption text-muted-foreground">사내에 공개된 앱을 찾아 바로 쓸 수 있습니다.</p>
-    </template>
-  </PageHeader>
+  <div class="app-store">
+    <PageHeader title="앱 스토어">
+      <template #description>
+        <p class="x-fc--secondary hp-fs--sm">사내에 공개된 앱을 찾아 바로 쓸 수 있습니다.</p>
+      </template>
+    </PageHeader>
 
-  <div class="flex flex-col gap-4">
-    <form class="flex gap-2" role="search" @submit.prevent="search">
-      <div class="relative max-w-[480px] flex-1">
-        <SearchIcon
-          class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
+    <x-page-contents gap="medium">
+      <form class="app-store__search" role="search" @submit.prevent="search">
+        <x-search-field
           v-model="keywordInput"
-          type="search"
           aria-label="앱 검색"
           placeholder="앱 이름, 설명으로 검색"
-          class="h-10 pl-9"
+          @search="search"
+        />
+      </form>
+
+      <div class="app-store__filters">
+        <div class="app-store__chips" role="group" aria-label="분류">
+          <x-chip
+            v-for="filter in CATEGORY_FILTERS"
+            :key="filter.label"
+            clickable
+            :selected="category === filter.value"
+            :text="filter.label"
+            @click="selectCategory(filter.value)"
+          />
+        </div>
+        <x-segment-button
+          :model-value="sort"
+          :items="SORTS"
+          item-text="label"
+          shape="borderless"
+          label="정렬"
+          @update:model-value="selectSort($event as ProjectSort)"
         />
       </div>
-      <Button type="submit" variant="outline" class="h-10">검색</Button>
-    </form>
+    </x-page-contents>
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap gap-2" role="group" aria-label="분류">
-        <Button
-          v-for="filter in CATEGORY_FILTERS"
-          :key="filter.label"
-          size="sm"
-          :variant="category === filter.value ? 'default' : 'outline'"
-          :aria-pressed="category === filter.value"
-          class="rounded-full"
-          @click="selectCategory(filter.value)"
-        >
-          {{ filter.label }}
-        </Button>
-      </div>
-      <div class="flex gap-1" role="group" aria-label="정렬">
-        <Button
-          v-for="option in SORTS"
-          :key="option.value"
-          size="sm"
-          variant="ghost"
-          :aria-pressed="sort === option.value"
-          :class="cn(sort === option.value ? 'font-bold text-foreground' : 'text-muted-foreground')"
-          @click="selectSort(option.value)"
-        >
-          {{ option.label }}
-        </Button>
-      </div>
-    </div>
-  </div>
+    <p v-if="loadError" role="alert" class="x-fc--error">{{ loadError }}</p>
 
-  <p v-if="loadError" role="alert" class="text-danger">{{ loadError }}</p>
-
-  <!-- 조건을 바꿔 다시 읽는 동안에는 지난 결과를 흐리게 남겨 둡니다. -->
-  <div
-    v-else-if="loaded"
-    class="flex flex-col gap-6 transition-opacity"
-    :class="{ 'opacity-60': loading }"
-    :aria-busy="loading"
-  >
-    <p class="text-caption text-muted-foreground">앱 {{ totalCount }}개</p>
-    <p
-      v-if="apps.length === 0"
-      class="rounded-xl border bg-card px-6 py-12 text-center text-muted-foreground"
+    <!-- 조건을 바꿔 다시 읽는 동안에는 지난 결과를 흐리게 남겨 둡니다. -->
+    <div
+      v-else-if="loaded"
+      class="app-store__results"
+      :class="{ 'app-store__results--loading': loading }"
+      :aria-busy="loading"
     >
-      {{ keyword || category ? '조건에 맞는 앱이 없습니다.' : '아직 공개된 앱이 없습니다.' }}
-    </p>
-    <ul v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      <li v-for="app in apps" :key="app.projectId">
-        <article class="flex h-full flex-col gap-3 rounded-xl border bg-card p-5">
-          <AppThumbnail :url="app.thumbnailUrl" :name="app.name" />
-          <div class="flex items-start justify-between gap-2">
-            <span class="min-w-0 font-bold">{{ app.name }}</span>
-            <div class="-my-1 flex shrink-0 items-center gap-1">
-              <span class="rounded-md bg-muted px-2 py-0.5 text-caption text-muted-foreground">
-                {{ APP_CATEGORY_LABELS[app.category] }}
-              </span>
-              <FavoriteToggle
-                :project-id="app.projectId"
-                :name="app.name"
-                :favorite="app.favorite"
-              />
+      <x-action-bar>
+        <template #left>
+          <span class="x-fc--secondary">앱 {{ totalCount }}개</span>
+        </template>
+      </x-action-bar>
+      <p v-if="apps.length === 0" class="app-store__empty x-fc--secondary">
+        {{ keyword || category ? '조건에 맞는 앱이 없습니다.' : '아직 공개된 앱이 없습니다.' }}
+      </p>
+      <ul v-else class="app-store__grid">
+        <li v-for="app in apps" :key="app.projectId">
+          <x-card class="app-store__card">
+            <AppThumbnail :url="app.thumbnailUrl" :name="app.name" />
+            <div class="app-store__card-head">
+              <span class="app-store__name hp-fw--bold">{{ app.name }}</span>
+              <div class="app-store__card-meta">
+                <x-badge color="neutral" size="small">{{
+                  APP_CATEGORY_LABELS[app.category]
+                }}</x-badge>
+                <FavoriteToggle
+                  :project-id="app.projectId"
+                  :name="app.name"
+                  :favorite="app.favorite"
+                />
+              </div>
             </div>
-          </div>
-          <p class="line-clamp-2 flex-1 text-muted-foreground">
-            {{ app.description || '설명이 없습니다.' }}
-          </p>
-          <div class="flex justify-end gap-2">
-            <Button variant="outline" size="sm" @click="openDetail(app)">
-              상세<span class="sr-only"> {{ app.name }}</span>
-            </Button>
-            <Button as-child size="sm">
-              <RouterLink :to="appViewRoute(app.projectId, 'live')">
+            <p class="app-store__description x-fc--secondary">
+              {{ app.description || '설명이 없습니다.' }}
+            </p>
+            <div class="app-store__card-actions">
+              <x-button size="small" @click="openDetail(app)">
+                상세<span class="sr-only"> {{ app.name }}</span>
+              </x-button>
+              <x-button
+                size="small"
+                shape="solid"
+                color="primary"
+                :to="appViewRoute(app.projectId, 'live')"
+              >
                 열기<span class="sr-only"> {{ app.name }}</span>
-              </RouterLink>
-            </Button>
-          </div>
-        </article>
-      </li>
-    </ul>
-    <div v-if="hasMore" class="flex justify-center">
-      <Button variant="outline" :disabled="loading" @click="load(true)">더 보기</Button>
+              </x-button>
+            </div>
+          </x-card>
+        </li>
+      </ul>
+      <div v-if="hasMore" class="app-store__more">
+        <x-button text="더 보기" :disabled="loading" @click="load(true)" />
+      </div>
     </div>
+
+    <LoadingRegion v-else label="앱 목록을 불러오는 중">
+      <x-skeleton width="56px" height="16px" />
+      <SkeletonCardGrid :count="6" />
+    </LoadingRegion>
+
+    <AppInfoDialog v-model:open="detailOpen" :app="detailApp" />
   </div>
-
-  <LoadingRegion v-else label="앱 목록을 불러오는 중">
-    <Skeleton class="h-4 w-14" />
-    <SkeletonCardGrid :count="6" />
-  </LoadingRegion>
-
-  <AppInfoDialog v-model:open="detailOpen" :app="detailApp" />
 </template>
+
+<style scoped>
+.app-store,
+.app-store__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg);
+}
+.app-store__results {
+  transition: opacity 0.15s;
+}
+.app-store__results--loading {
+  opacity: 0.6;
+}
+.app-store__search {
+  max-width: 480px;
+}
+.app-store__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--x-spacing-md);
+}
+.app-store__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-sm);
+}
+.app-store__empty {
+  padding: var(--x-spacing-5xl) var(--x-spacing-xl);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-base);
+  text-align: center;
+}
+.app-store__grid {
+  display: grid;
+  gap: var(--x-spacing-lg);
+}
+.app-store__grid > li {
+  display: flex;
+}
+.app-store__card {
+  flex: 1;
+  gap: var(--x-spacing-md);
+}
+.app-store__card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--x-spacing-sm);
+}
+.app-store__name {
+  min-width: 0;
+  padding-top: var(--x-spacing-2xs);
+}
+.app-store__card-meta {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+}
+.app-store__description {
+  display: -webkit-box;
+  flex: 1;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.app-store__card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--x-spacing-sm);
+}
+.app-store__more {
+  display: flex;
+  justify-content: center;
+}
+
+@media (min-width: 640px) {
+  .app-store__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .app-store__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+</style>

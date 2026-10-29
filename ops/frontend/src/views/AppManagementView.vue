@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ExternalLinkIcon, LayoutGridIcon, RefreshCwIcon, SearchIcon, XIcon } from '@lucide/vue'
 import { errorMessage } from '@/api/client'
 import {
   APP_CATEGORY_LABELS,
@@ -15,20 +14,7 @@ import {
 } from '@/api/app'
 import { portalPageUrl } from '@/auth/account'
 import { formatDate, formatHourMinute, formatNumber } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
-import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import type { XTableColumn } from '@/components/x'
 import ListPagination from '@/components/common/ListPagination.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -161,190 +147,188 @@ const rows = computed(() =>
     repoHref: webUrl(app.repoWebUrl),
   })),
 )
+
+type AppRow = (typeof rows.value)[number]
+const rowKey = (row: AppRow) => row.app.projectId
+
+const COLUMNS: XTableColumn[] = [
+  { key: 'name', label: '앱 이름', width: '200px' },
+  { key: 'stage', label: '단계', nowrap: true },
+  { key: 'category', label: '분류', nowrap: true },
+  { key: 'domain', label: '도메인', width: '176px' },
+  { key: 'repo', label: '저장소' },
+  { key: 'owner', label: '담당 현업자', nowrap: true },
+  { key: 'updatedAt', label: '최근 변경', nowrap: true },
+]
 </script>
 
 <template>
   <PageHeader title="앱 관리">
     <template #description>
-      <p class="text-caption text-muted-foreground">
+      <p>
         담당 현업자와 상관없이 플랫폼의 모든 앱을 찾습니다. 수정 · 이관 · 삭제는 배포 포털의 앱
         상세에서 합니다.
       </p>
     </template>
     <template #actions>
-      <Button variant="secondary" :disabled="loading" @click="loadList">
-        <RefreshCwIcon :class="cn(loading && 'animate-spin')" aria-hidden="true" />
-        새로고침
-      </Button>
+      <x-button icon="refresh-cw-01" text="새로고침" :disabled="loading" @click="loadList" />
     </template>
   </PageHeader>
 
-  <SectionCard title="앱" body-class="p-0">
-    <template #actions>
-      <form class="flex items-center gap-2" role="search" @submit.prevent="search">
-        <div class="relative">
-          <SearchIcon
-            class="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            v-model="keyword"
-            type="search"
-            class="h-9 w-56 bg-card pl-9"
-            aria-label="앱 검색"
-            placeholder="앱 이름, 도메인, 담당자"
-            :maxlength="100"
-          />
-        </div>
-        <Button type="submit" variant="secondary" size="sm">검색</Button>
-      </form>
-    </template>
+  <SectionCard title="앱">
+    <x-filter-box transparent search-text="검색" hide-reset @search="search">
+      <x-filter-item no-label>
+        <x-text-field
+          v-model="keyword"
+          type="search"
+          aria-label="앱 검색"
+          placeholder="앱 이름, 도메인, 담당자"
+          :maxlength="100"
+        />
+      </x-filter-item>
+    </x-filter-box>
 
-    <div class="flex flex-col gap-3 border-b px-6 py-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap gap-1" role="group" aria-label="단계 필터">
-          <Button
-            size="sm"
-            :variant="listQuery.stage === null ? 'secondary' : 'ghost'"
+    <x-box contents-gap="small">
+      <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="small">
+        <x-box role="group" aria-label="단계 필터" auto-layout="row" wrap contents-gap="xsmall">
+          <x-button
+            size="small"
+            text="전체"
+            :shape="listQuery.stage === null ? 'border' : 'borderless'"
+            :color="listQuery.stage === null ? 'primary' : 'neutral'"
             :aria-pressed="listQuery.stage === null"
             @click="updateQuery({ stage: undefined })"
-          >
-            전체
-          </Button>
-          <Button
+          />
+          <x-button
             v-for="stage in APP_STAGES"
             :key="stage"
-            size="sm"
-            :variant="listQuery.stage === stage ? 'secondary' : 'ghost'"
+            size="small"
+            :text="STAGE_LABEL[stage]"
+            :shape="listQuery.stage === stage ? 'border' : 'borderless'"
+            :color="listQuery.stage === stage ? 'primary' : 'neutral'"
             :aria-pressed="listQuery.stage === stage"
             @click="updateQuery({ stage })"
-          >
-            {{ STAGE_LABEL[stage] }}
-          </Button>
-        </div>
-        <div class="flex gap-1" role="group" aria-label="정렬">
-          <Button
+          />
+        </x-box>
+        <x-box role="group" aria-label="정렬" auto-layout="row" contents-gap="xsmall">
+          <x-button
             v-for="sort in APP_SORTS"
             :key="sort"
-            size="sm"
-            variant="ghost"
+            size="small"
+            shape="borderless"
+            :text="SORT_LABEL[sort]"
+            :color="listQuery.sort === sort ? 'primary' : 'neutral'"
             :aria-pressed="listQuery.sort === sort"
-            :class="
-              cn(listQuery.sort === sort ? 'font-bold text-foreground' : 'text-muted-foreground')
-            "
             @click="updateQuery({ sort: sort === 'UPDATED' ? undefined : sort })"
-          >
-            {{ SORT_LABEL[sort] }}
-          </Button>
-        </div>
-      </div>
-      <div class="flex flex-wrap gap-1" role="group" aria-label="분류 필터">
-        <Button
-          size="sm"
-          :variant="listQuery.category === null ? 'secondary' : 'ghost'"
+          />
+        </x-box>
+      </x-box>
+      <x-box role="group" aria-label="분류 필터" auto-layout="row" wrap contents-gap="xsmall">
+        <x-button
+          size="small"
+          text="전체"
+          :shape="listQuery.category === null ? 'border' : 'borderless'"
+          :color="listQuery.category === null ? 'primary' : 'neutral'"
           :aria-pressed="listQuery.category === null"
           @click="updateQuery({ category: undefined })"
-        >
-          전체
-        </Button>
-        <Button
+        />
+        <x-button
           v-for="category in CATEGORIES"
           :key="category"
-          size="sm"
-          :variant="listQuery.category === category ? 'secondary' : 'ghost'"
+          size="small"
+          :text="APP_CATEGORY_LABELS[category]"
+          :shape="listQuery.category === category ? 'border' : 'borderless'"
+          :color="listQuery.category === category ? 'primary' : 'neutral'"
           :aria-pressed="listQuery.category === category"
           @click="updateQuery({ category })"
-        >
-          {{ APP_CATEGORY_LABELS[category] }}
-        </Button>
-      </div>
-    </div>
-
-    <div
-      class="flex items-center justify-between gap-3 px-6 py-3 text-caption text-muted-foreground"
-      aria-live="polite"
-    >
-      <span v-if="loading">앱을 불러오는 중입니다</span>
-      <span v-else-if="!listError">
-        {{ filtered ? '검색 결과' : '전체 앱' }}
-        <b class="font-semibold text-foreground">{{ formatNumber(totalCount) }}개</b>
-      </span>
-      <span v-else />
-      <Button v-if="filtered" variant="ghost" size="sm" @click="resetFilter">
-        필터 초기화
-        <XIcon aria-hidden="true" />
-      </Button>
-    </div>
-
-    <p v-if="listError" class="px-6 pb-4 text-danger" role="alert">{{ listError }}</p>
-
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>앱 이름</TableHead>
-          <TableHead>단계</TableHead>
-          <TableHead>분류</TableHead>
-          <TableHead>도메인</TableHead>
-          <TableHead>저장소</TableHead>
-          <TableHead>담당 현업자</TableHead>
-          <TableHead>최근 변경</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody :class="cn(loading && 'opacity-50')">
-        <TableRow v-for="{ app, detailUrl, repoHref } in rows" :key="app.projectId">
-          <TableCell class="min-w-48 font-bold">
-            <a v-if="detailUrl" :href="detailUrl" class="hover:underline">{{ app.name }}</a>
-            <template v-else>{{ app.name }}</template>
-          </TableCell>
-          <TableCell>
-            <StatusBadge :tone="STAGE_TONE[app.stage]">{{ stageLabel(app) }}</StatusBadge>
-          </TableCell>
-          <TableCell>
-            <Badge variant="secondary">{{ APP_CATEGORY_LABELS[app.category] }}</Badge>
-          </TableCell>
-          <TableCell class="max-w-44">
-            <span class="block truncate text-caption" :title="app.domain">{{ app.domain }}</span>
-          </TableCell>
-          <TableCell class="text-caption">
-            <a
-              v-if="app.repoUrl && repoHref"
-              :href="repoHref"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-primary hover:underline"
-            >
-              {{ app.repoUrl }}
-              <ExternalLinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="sr-only">(새 탭에서 열림)</span>
-            </a>
-            <template v-else-if="app.repoUrl">{{ app.repoUrl }}</template>
-            <span v-else class="text-muted-foreground">연결 전</span>
-          </TableCell>
-          <TableCell>{{ app.owner.name }}</TableCell>
-          <TableCell class="text-caption text-muted-foreground">
-            {{ formatDate(app.updatedAt) }} {{ formatHourMinute(app.updatedAt) }}
-          </TableCell>
-        </TableRow>
-        <!-- 「앱을 불러오는 중입니다」를 위에서 이미 알리므로 스켈레톤은 모양만 보여 줍니다. -->
-        <SkeletonTableRows
-          v-if="loading && !listError && apps.length === 0"
-          :columns="7"
-          label=""
         />
-        <TableEmpty v-else-if="!loading && !listError && apps.length === 0" :colspan="7">
-          <span class="flex flex-col items-center gap-2">
-            <LayoutGridIcon class="size-8 text-muted-foreground" aria-hidden="true" />
-            {{
-              filtered
-                ? '조건에 맞는 앱이 없습니다. 검색어나 단계 · 분류 필터를 바꿔 보세요.'
-                : '아직 등록된 앱이 없습니다.'
-            }}
+      </x-box>
+    </x-box>
+
+    <x-box contents-gap="small">
+      <x-action-bar>
+        <template #left>
+          <span aria-live="polite" class="x-fc--secondary">
+            <span v-if="loading">앱을 불러오는 중입니다</span>
+            <span v-else-if="!listError">
+              {{ filtered ? '검색 결과' : '전체 앱' }}
+              <b class="hp-fw--bold x-fc--primary">{{ formatNumber(totalCount) }}개</b>
+            </span>
           </span>
-        </TableEmpty>
-      </TableBody>
-    </Table>
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3 text-caption">
-      <span class="text-muted-foreground">
+        </template>
+        <x-button
+          v-if="filtered"
+          size="small"
+          text="필터 초기화"
+          trailing-icon="x-close"
+          @click="resetFilter"
+        />
+      </x-action-bar>
+
+      <p v-if="listError" class="x-fc--error" role="alert">{{ listError }}</p>
+
+      <!-- 「앱을 불러오는 중입니다」를 위에서 이미 알리므로 로딩 행은 모양만 보여 줍니다. -->
+      <x-table
+        v-else
+        :columns="COLUMNS"
+        :rows="rows"
+        :row-key="rowKey"
+        :loading="loading && apps.length === 0"
+        :class="{ 'app-table--stale': loading && apps.length > 0 }"
+        caption="앱 목록"
+      >
+        <template #cell-name="{ row }">
+          <a v-if="row.detailUrl" :href="row.detailUrl" class="app-table__name app-table__link">{{
+            row.app.name
+          }}</a>
+          <span v-else class="app-table__name">{{ row.app.name }}</span>
+        </template>
+        <template #cell-stage="{ row }">
+          <StatusBadge :tone="STAGE_TONE[row.app.stage as AppStage]">{{
+            stageLabel(row.app)
+          }}</StatusBadge>
+        </template>
+        <template #cell-category="{ row }">
+          <x-badge size="small" :text="APP_CATEGORY_LABELS[row.app.category as AppCategory]" />
+        </template>
+        <template #cell-domain="{ row }">
+          <span class="hp-truncate app-table__domain" :title="row.app.domain">{{
+            row.app.domain
+          }}</span>
+        </template>
+        <template #cell-repo="{ row }">
+          <a
+            v-if="row.app.repoUrl && row.repoHref"
+            :href="row.repoHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="app-table__repo app-table__link x-fc--primary"
+          >
+            {{ row.app.repoUrl }}
+            <x-icon icon="link-external-01" size="xs" />
+            <span class="sr-only">(새 탭에서 열림)</span>
+          </a>
+          <template v-else-if="row.app.repoUrl">{{ row.app.repoUrl }}</template>
+          <span v-else class="x-fc--secondary">연결 전</span>
+        </template>
+        <template #cell-owner="{ row }">{{ row.app.owner.name }}</template>
+        <template #cell-updatedAt="{ row }">
+          <span class="x-fc--secondary"
+            >{{ formatDate(row.app.updatedAt) }} {{ formatHourMinute(row.app.updatedAt) }}</span
+          >
+        </template>
+        <template #empty>
+          {{
+            filtered
+              ? '조건에 맞는 앱이 없습니다. 검색어나 단계 · 분류 필터를 바꿔 보세요.'
+              : '아직 등록된 앱이 없습니다.'
+          }}
+        </template>
+      </x-table>
+    </x-box>
+
+    <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="medium">
+      <span class="x-fc--secondary">
         삭제된 앱은 보이지 않습니다. 중지 · 재시작 같은 서비스 운영은 운영 현황에서 합니다.
       </span>
       <ListPagination
@@ -353,6 +337,27 @@ const rows = computed(() =>
         :disabled="loading"
         @change="goToPage"
       />
-    </div>
+    </x-box>
   </SectionCard>
 </template>
+
+<style scoped>
+.app-table--stale {
+  opacity: var(--x-opacity-disabled);
+}
+.app-table__name {
+  font-weight: 600;
+}
+.app-table__link:hover {
+  text-decoration: underline;
+}
+.app-table__domain {
+  display: block;
+  max-width: 176px;
+}
+.app-table__repo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+}
+</style>

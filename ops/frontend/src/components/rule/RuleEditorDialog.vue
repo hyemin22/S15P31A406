@@ -13,27 +13,8 @@ import {
   rulePath,
   type RuleFields,
   type RuleFolder,
+  type RuleSeverity,
 } from '@/lib/ruleSource'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 
 /**
  * 규칙 하나를 머리말 항목과 본문 절로 고치거나 새로 씁니다. 항목으로 읽을 수 없는 파일(올린 파일의 형식 오류 등)은 원문으로 고칩니다.
@@ -56,6 +37,15 @@ const emit = defineEmits<{
 
 const SEVERITY_LABEL = { BLOCK: '차단(BLOCK)', WARN: '경고(WARN)', INFO: '안내(INFO)' } as const
 const APP_TYPE_LABEL = { frontend: '정적 앱(frontend)', fullstack: '풀스택(fullstack)' } as const
+const FOLDER_ITEMS = RULE_FOLDERS.map((folder) => ({ value: folder, text: folder }))
+const SEVERITY_ITEMS = RULE_SEVERITIES.map((severity) => ({
+  value: severity,
+  text: SEVERITY_LABEL[severity],
+}))
+const AUTO_FIX_ITEMS = [
+  { value: false, text: '묻고 고침' },
+  { value: true, text: '묻지 않고 고침' },
+]
 
 const mode = ref<'fields' | 'source'>('fields')
 const fields = ref<RuleFields>(emptyRuleFields(''))
@@ -106,6 +96,12 @@ function switchMode(value: string | number) {
     fields.value = parsed
     mode.value = 'fields'
   }
+}
+
+/** 탭 전환은 switchMode가 정합니다. 원문을 항목으로 읽을 수 없으면 원문 탭에 머뭅니다. */
+function onTabChange(next: string | number): false {
+  switchMode(next)
+  return false
 }
 
 function toggleAppType(type: (typeof RULE_APP_TYPES)[number]) {
@@ -166,130 +162,113 @@ function save() {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[860px]">
-      <DialogHeader>
-        <DialogTitle class="text-lg font-bold">{{ title }}</DialogTitle>
-        <DialogDescription>
-          AI가 get_rules·get_rule로 그대로 받는 내용입니다. 검사가 위반을 찾는 방법(정규식, 검사
-          대상 파일, 기준값)과 실제 비밀값·사내 주소는 적지 않습니다.
-        </DialogDescription>
-      </DialogHeader>
+  <x-modal v-model:open="open" size="large" :title="title">
+    <p class="x-fc--secondary">
+      AI가 get_rules·get_rule로 그대로 받는 내용입니다. 검사가 위반을 찾는 방법(정규식, 검사 대상
+      파일, 기준값)과 실제 비밀값·사내 주소는 적지 않습니다.
+    </p>
 
-      <Tabs :model-value="mode" @update:model-value="switchMode">
-        <TabsList>
-          <TabsTrigger value="fields">항목으로 고치기</TabsTrigger>
-          <TabsTrigger value="source">원문으로 고치기</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="fields" class="flex flex-col gap-4 pt-2">
-          <div class="grid gap-3 sm:grid-cols-[140px_120px_minmax(0,1fr)]">
-            <label class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">폴더</span>
-              <Select v-model="fields.folder">
-                <SelectTrigger aria-label="폴더"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="folder in RULE_FOLDERS" :key="folder" :value="folder">
-                    {{ folder }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">ID</span>
-              <Input v-model="fields.id" aria-label="ID" :disabled="file !== null" />
-            </label>
-            <label class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">제목</span>
-              <Input v-model="fields.title" aria-label="제목" />
-            </label>
-          </div>
-          <div class="grid gap-3 sm:grid-cols-[120px_160px_minmax(0,1fr)_160px]">
-            <label class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">version</span>
-              <Input v-model.number="fields.version" type="number" min="1" aria-label="version" />
-            </label>
-            <label class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">등급</span>
-              <Select v-model="fields.severity">
-                <SelectTrigger aria-label="등급"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="severity in RULE_SEVERITIES" :key="severity" :value="severity">
-                    {{ SEVERITY_LABEL[severity] }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <div class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">적용 앱</span>
-              <div class="flex gap-2">
-                <Button
+    <x-tab-box :current-tab="mode" :on-tab-change="onTabChange">
+      <x-tab value="fields" label="항목으로 고치기">
+        <div class="rule-editor__panel">
+          <x-form>
+            <x-form-item label="폴더">
+              <x-dropdown
+                :items="FOLDER_ITEMS"
+                :model-value="fields.folder"
+                aria-label="폴더"
+                @update:model-value="(value: unknown) => (fields.folder = value as RuleFolder)"
+              />
+            </x-form-item>
+            <x-form-item label="ID">
+              <x-text-field v-model="fields.id" aria-label="ID" :disabled="file !== null" />
+            </x-form-item>
+            <x-form-item label="제목">
+              <x-text-field v-model="fields.title" aria-label="제목" />
+            </x-form-item>
+            <x-form-item label="version">
+              <x-text-field
+                :model-value="fields.version"
+                type="number"
+                min="1"
+                aria-label="version"
+                @update:model-value="(value: unknown) => (fields.version = Number(value))"
+              />
+            </x-form-item>
+            <x-form-item label="등급">
+              <x-dropdown
+                :items="SEVERITY_ITEMS"
+                :model-value="fields.severity"
+                aria-label="등급"
+                @update:model-value="(value: unknown) => (fields.severity = value as RuleSeverity)"
+              />
+            </x-form-item>
+            <x-form-item label="적용 앱">
+              <x-box auto-layout="row" wrap contents-gap="small">
+                <x-button
                   v-for="type in RULE_APP_TYPES"
                   :key="type"
-                  type="button"
-                  variant="outline"
+                  :text="APP_TYPE_LABEL[type]"
+                  :color="fields.appTypes.includes(type) ? 'primary' : 'neutral'"
                   :aria-pressed="fields.appTypes.includes(type)"
-                  :class="cn(fields.appTypes.includes(type) && 'ring-2 ring-brand')"
                   @click="toggleAppType(type)"
-                >
-                  {{ APP_TYPE_LABEL[type] }}
-                </Button>
-              </div>
-            </div>
-            <label class="flex flex-col gap-1.5">
-              <span class="text-caption font-medium">AI 자동 수정</span>
-              <Select
-                :model-value="String(fields.autoFixAllowed)"
-                @update:model-value="(value) => (fields.autoFixAllowed = value === 'true')"
-              >
-                <SelectTrigger aria-label="AI 자동 수정"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="false">묻고 고침</SelectItem>
-                  <SelectItem value="true">묻지 않고 고침</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-          </div>
-          <p v-if="baseVersion !== null" class="text-caption text-muted-foreground">
+                />
+              </x-box>
+            </x-form-item>
+            <x-form-item label="AI 자동 수정">
+              <x-dropdown
+                :items="AUTO_FIX_ITEMS"
+                :model-value="fields.autoFixAllowed"
+                aria-label="AI 자동 수정"
+                @update:model-value="(value: unknown) => (fields.autoFixAllowed = value === true)"
+              />
+            </x-form-item>
+            <x-form-item label="요약 (get_rules 목록에 보임)">
+              <x-text-area v-model="fields.summary" :rows="2" aria-label="요약" />
+            </x-form-item>
+            <x-form-item v-for="name in RULE_SECTIONS" :key="name" :label="`## ${name}`">
+              <x-text-area v-model="fields.sections[name]" :rows="4" :aria-label="name" />
+            </x-form-item>
+          </x-form>
+          <p v-if="baseVersion !== null" class="x-fc--secondary">
             지금 발행된 version은 {{ baseVersion }}입니다. 내용을 바꾸면 저장할 때
             {{ baseVersion + 1 }} 이상으로 올립니다.
           </p>
-          <label class="flex flex-col gap-1.5">
-            <span class="text-caption font-medium">요약 (get_rules 목록에 보임)</span>
-            <Textarea v-model="fields.summary" rows="2" aria-label="요약" />
-          </label>
-          <label v-for="name in RULE_SECTIONS" :key="name" class="flex flex-col gap-1.5">
-            <span class="text-caption font-medium">## {{ name }}</span>
-            <Textarea
-              v-model="fields.sections[name]"
-              rows="4"
-              class="font-mono"
-              :aria-label="name"
-            />
-          </label>
-        </TabsContent>
+        </div>
+      </x-tab>
 
-        <TabsContent value="source" class="flex flex-col gap-3 pt-2">
-          <label class="flex w-40 flex-col gap-1.5">
-            <span class="text-caption font-medium">폴더</span>
-            <Select v-model="rawFolder">
-              <SelectTrigger aria-label="원문 폴더"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="folder in RULE_FOLDERS" :key="folder" :value="folder">
-                  {{ folder }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </label>
-          <Textarea v-model="raw" rows="24" class="font-mono" aria-label="규칙 원문" />
-        </TabsContent>
-      </Tabs>
+      <x-tab value="source" label="원문으로 고치기">
+        <div class="rule-editor__panel">
+          <x-form>
+            <x-form-item label="폴더">
+              <x-dropdown
+                class="hp-width--u160"
+                :items="FOLDER_ITEMS"
+                :model-value="rawFolder"
+                aria-label="원문 폴더"
+                @update:model-value="(value: unknown) => (rawFolder = value as RuleFolder)"
+              />
+            </x-form-item>
+          </x-form>
+          <x-text-area v-model="raw" :rows="24" aria-label="규칙 원문" />
+        </div>
+      </x-tab>
+    </x-tab-box>
 
-      <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
-      <DialogFooter>
-        <Button variant="secondary" @click="open = false">취소</Button>
-        <Button @click="save">초안에 저장</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    <p v-if="error" class="x-fc--error" role="alert">{{ error }}</p>
+
+    <template #action>
+      <x-button text="취소" @click="open = false" />
+      <x-button shape="solid" color="primary" text="초안에 저장" @click="save" />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.rule-editor__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+  padding-top: var(--x-spacing-xs);
+}
+</style>

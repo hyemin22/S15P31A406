@@ -13,8 +13,6 @@ export const DEV_DEPLOY_STATUS_LABELS: Record<DevDeployStatus, string> = {
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleCheckIcon, CircleXIcon, LoaderCircleIcon, TriangleAlertIcon } from '@lucide/vue'
-import { cn } from '@/lib/utils'
 
 /**
  * 최근 확인용 배포 상태를 아이콘과 짧은 글로 보여 줍니다. 빌드 중 · 반영 중은 돌아가는 아이콘이고,
@@ -24,28 +22,43 @@ const props = defineProps<{
   status: DevDeployStatus
 }>()
 
+/** 진행 중은 primary, 성공 success, 실패 error, 취소 warning 글자색입니다. */
 const TONE: Record<DevDeployStatus, string> = {
-  BUILDING: 'text-primary',
-  DEPLOYING: 'text-primary',
-  SUCCEEDED: 'text-success-soft-foreground',
-  FAILED: 'text-danger',
-  CANCELED: 'text-warning-soft-foreground',
+  BUILDING: 'x-fc--primary',
+  DEPLOYING: 'x-fc--primary',
+  SUCCEEDED: 'x-fc--success',
+  FAILED: 'x-fc--error',
+  CANCELED: 'x-fc--warning',
 }
 
-const running = computed(() => props.status === 'BUILDING' || props.status === 'DEPLOYING')
+const ICON: Record<DevDeployStatus, string> = {
+  BUILDING: 'loading-01',
+  DEPLOYING: 'loading-01',
+  SUCCEEDED: 'check-circle',
+  FAILED: 'x-circle',
+  CANCELED: 'alert-triangle',
+}
+
+const tone = computed(() => TONE[props.status])
 </script>
 
 <template>
   <span
     role="status"
     :data-status="status"
-    :class="cn('inline-flex items-center gap-1 text-caption font-medium', TONE[status])"
+    class="dev-deploy-status hp-fs--sm hp-fw--medium"
+    :class="tone"
   >
     <span class="sr-only">확인용 배포: </span>
-    <LoaderCircleIcon v-if="running" class="size-3.5 animate-spin" aria-hidden="true" />
-    <CircleCheckIcon v-else-if="status === 'SUCCEEDED'" class="size-3.5" aria-hidden="true" />
-    <CircleXIcon v-else-if="status === 'FAILED'" class="size-3.5" aria-hidden="true" />
-    <TriangleAlertIcon v-else class="size-3.5" aria-hidden="true" />
+    <x-icon :icon="ICON[status]" size="sm" />
     {{ DEV_DEPLOY_STATUS_LABELS[status] }}
   </span>
 </template>
+
+<style scoped>
+.dev-deploy-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+}
+</style>

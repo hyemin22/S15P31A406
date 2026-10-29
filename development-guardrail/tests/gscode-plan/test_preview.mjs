@@ -56,6 +56,10 @@ test('A/B/C 전환과 모두 보기는 실제 생성한 HTML에서 비교 화면
   assert.equal(doc.querySelectorAll('script:not([type="application/json"])').length, 0)
   assert.equal(doc.querySelectorAll('button[type="submit"]').length, 0)
   assert.equal(doc.querySelector('fieldset legend').textContent, '디자인 시안 비교')
+  assert.equal(doc.documentElement.getAttribute('data-color-theme'), 'jade-green')
+  assert.match(doc.querySelector('style').textContent, /--x-font-size-body: 13px/, 'GSC X 토큰을 넣음')
+  assert.doesNotMatch(doc.documentElement.outerHTML, /\{\{[A-Z_]+\}\}/, '채우지 않은 자리 표시가 없음')
+  assert.equal(doc.querySelector('nav, aside, header'), null, '서비스 본문만 그림')
   for (const input of doc.querySelectorAll('input[name="gscode-compare"]')) {
     assert.equal(input.labels.length, 1)
     assert.ok(input.labels[0].textContent.length > 0)

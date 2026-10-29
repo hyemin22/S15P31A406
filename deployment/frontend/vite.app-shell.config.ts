@@ -4,7 +4,6 @@ import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig, type HtmlTagDescriptor } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
 
 // 앱 주소의 플랫폼 머리말(ADR 0024). 앱 주소에서 /_gscode/shell/ 아래로 제공하므로 앱의 /assets와 겹치지 않게 base를 둡니다.
 // 배포 포털 빌드(dist) 안의 dist/_gscode/shell에 넣어 같은 이미지로 배포합니다.
@@ -46,7 +45,6 @@ export default defineConfig(({ command }) => ({
   ),
   plugins: [
     vue(),
-    tailwindcss(),
     // 개발 서버와 빌드가 같은 훅으로 index.html에 아이콘 태그를 넣습니다.
     { name: 'gscode-app-shell-favicon', transformIndexHtml: () => faviconTags() },
   ],

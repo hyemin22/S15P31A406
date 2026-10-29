@@ -1,21 +1,7 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch, type Component } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, inject, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
-import {
-  AppWindowIcon,
-  ArrowRightLeftIcon,
-  EyeOffIcon,
-  GitForkIcon,
-  HourglassIcon,
-  LockIcon,
-  PencilIcon,
-  RocketIcon,
-  SendIcon,
-  SparklesIcon,
-  Trash2Icon,
-  Undo2Icon,
-} from '@lucide/vue'
 import { appViewRoute } from '@/lib/appFrame'
 import { useStatusPolling } from '@/lib/useStatusPolling'
 import { isDevDeployInProgress } from '@/api/deployment'
@@ -23,8 +9,6 @@ import type { ProjectDetail } from '@/api/project'
 import { appKindLabel, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import ExternalLink from '@/components/common/ExternalLink.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -32,7 +16,6 @@ import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
-import SectionCard from '@/components/common/SectionCard.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppEnvSection from '@/components/project/AppEnvSection.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
@@ -54,10 +37,10 @@ const props = defineProps<{
  * 아이콘은 「내 앱 관리」에서 같은 일을 하는 버튼과 맞춥니다.
  */
 type PrimaryAction =
-  | { kind: 'open'; label: string; href: string; icon: Component }
-  | { kind: 'link'; label: string; to: RouteLocationRaw; icon: Component }
-  | { kind: 'withdraw'; label: string; icon: Component }
-  | { kind: 'disabled'; label: string; icon: Component }
+  | { kind: 'open'; label: string; href: string; icon: string }
+  | { kind: 'link'; label: string; to: RouteLocationRaw; icon: string }
+  | { kind: 'withdraw'; label: string; icon: string }
+  | { kind: 'disabled'; label: string; icon: string }
 
 const router = useRouter()
 const { info } = getSession()
@@ -131,33 +114,33 @@ const primaryAction = computed<PrimaryAction | null>(() => {
       kind: 'open',
       label: `${appKind.value} 접속하기`,
       href: app.serviceUrl,
-      icon: AppWindowIcon,
+      icon: 'browser',
     }
   }
   if (!isOwner.value) return null
   // 확인용 배포와 공개 요청은 저장소가 있는 담당 현업자만 합니다(「내 앱 관리」와 같은 조건).
   if (app.status !== 'DEVELOPING' || !app.repoUrl) {
-    return { kind: 'disabled', label: '아직 공개 전입니다', icon: LockIcon }
+    return { kind: 'disabled', label: '아직 공개 전입니다', icon: 'lock-01' }
   }
   const params = { projectId: props.projectId }
   if (pendingRequest.value) {
     return isRequester.value
-      ? { kind: 'withdraw', label: WITHDRAW_LABEL, icon: Undo2Icon }
-      : { kind: 'disabled', label: '공개 심사 중입니다', icon: HourglassIcon }
+      ? { kind: 'withdraw', label: WITHDRAW_LABEL, icon: 'reverse-left' }
+      : { kind: 'disabled', label: '공개 심사 중입니다', icon: 'hourglass-01' }
   }
   if (canRequestPublish.value) {
     return {
       kind: 'link',
       label: PUBLISH_LABEL,
       to: { name: 'publish-request', params },
-      icon: SendIcon,
+      icon: 'send-01',
     }
   }
   return {
     kind: 'link',
     label: devDeployLabel.value,
     to: { name: 'dev-deploy', params },
-    icon: RocketIcon,
+    icon: 'rocket-01',
   }
 })
 
@@ -215,218 +198,311 @@ onMounted(load)
 </script>
 
 <template>
-  <template v-if="project">
-    <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
-      <!-- 즐겨찾기는 운영 중인 앱만 더할 수 있고, 이미 즐겨찾기한 앱은 중지돼도 뺄 수 있게 둡니다. -->
-      <template v-if="project.status === 'OPERATING' || project.favorite" #title-after>
-        <FavoriteToggle
-          :project-id="project.projectId"
-          :name="project.name"
-          :favorite="project.favorite"
-          size="icon"
-        />
-      </template>
-      <template #description>
-        <div class="flex flex-wrap items-center gap-2">
-          <AppStageBadge
-            :stage="stageOfStatus(project.status, !!pendingRequest)"
-            :dev-deployed="devDeployed"
+  <div class="app-detail">
+    <template v-if="project">
+      <PageHeader :title="project.name" :breadcrumbs="breadcrumbs">
+        <!-- 즐겨찾기는 운영 중인 앱만 더할 수 있고, 이미 즐겨찾기한 앱은 중지돼도 뺄 수 있게 둡니다. -->
+        <template v-if="project.status === 'OPERATING' || project.favorite" #title-after>
+          <FavoriteToggle
+            :project-id="project.projectId"
+            :name="project.name"
+            :favorite="project.favorite"
+            size="medium"
           />
-          <AppCategoryBadge :category="project.category" />
+        </template>
+        <template #description>
+          <div class="app-detail__badges">
+            <AppStageBadge
+              :stage="stageOfStatus(project.status, !!pendingRequest)"
+              :dev-deployed="devDeployed"
+            />
+            <AppCategoryBadge :category="project.category" />
+          </div>
+        </template>
+        <template #actions>
+          <div class="app-detail__header-actions" data-testid="header-actions">
+            <x-button v-if="canEdit" icon="edit-01" text="수정" @click="editOpen = true" />
+            <x-button
+              v-if="primaryAction?.kind === 'open'"
+              shape="solid"
+              color="primary"
+              :icon="primaryAction.icon"
+              :text="primaryAction.label"
+              :to="appViewRoute(project.projectId, 'live')"
+            />
+            <x-button
+              v-else-if="primaryAction?.kind === 'link'"
+              shape="solid"
+              color="primary"
+              :icon="primaryAction.icon"
+              :text="primaryAction.label"
+              :to="primaryAction.to"
+            />
+            <x-button
+              v-else-if="primaryAction?.kind === 'withdraw'"
+              shape="solid"
+              color="warning"
+              :icon="primaryAction.icon"
+              :text="primaryAction.label"
+              @click="withdrawOpen = true"
+            />
+            <x-button
+              v-else-if="primaryAction"
+              shape="solid"
+              color="primary"
+              :icon="primaryAction.icon"
+              :text="primaryAction.label"
+              disabled
+            />
+          </div>
+        </template>
+      </PageHeader>
+
+      <ProjectEditDialog
+        v-if="canEdit"
+        v-model:open="editOpen"
+        :project="project"
+        @saved="project = $event"
+      />
+      <ProjectDeleteDialog
+        v-if="canEdit"
+        v-model:open="deleteOpen"
+        :project="project"
+        @deleted="onDeleted"
+      />
+      <PublishWithdrawDialog
+        v-if="isOwner"
+        v-model:open="withdrawOpen"
+        :publish-request-id="pendingRequest?.publishRequestId ?? null"
+        @changed="load"
+      />
+
+      <!-- 확인용 주소와 승인자 의견은 「내 앱 관리」 · 「관리 정보」처럼 담당 현업자와 관리자에게만 보여 줍니다. -->
+      <AppProgressDiagram
+        :project="project"
+        :show-private="isOwner || isAdmin"
+        @changed="refresh"
+      />
+
+      <div class="app-detail__columns">
+        <div class="app-detail__column">
+          <x-page-contents>
+            <x-box title="소개">
+              <p class="hp-pre">{{ project.description || '설명이 없습니다.' }}</p>
+            </x-box>
+          </x-page-contents>
+          <ProjectThumbnailCard
+            :project="project"
+            :can-edit="canEdit"
+            @changed="project = { ...project, thumbnailUrl: $event }"
+          />
+          <!-- 환경 변수(S15P31A406-115)는 담당 현업자가 고치고, 관리자는 목록만 봅니다. -->
+          <AppEnvSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
         </div>
-      </template>
-      <template #actions>
-        <div class="flex items-center gap-2">
-          <Button v-if="canEdit" variant="outline" size="lg" @click="editOpen = true">
-            <PencilIcon aria-hidden="true" />수정
-          </Button>
-          <Button v-if="primaryAction?.kind === 'open'" as-child size="lg">
-            <RouterLink :to="appViewRoute(project.projectId, 'live')">
-              <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
-            </RouterLink>
-          </Button>
-          <Button v-else-if="primaryAction?.kind === 'link'" as-child size="lg">
-            <RouterLink :to="primaryAction.to">
-              <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
-            </RouterLink>
-          </Button>
-          <Button
-            v-else-if="primaryAction?.kind === 'withdraw'"
-            variant="warning"
-            size="lg"
-            @click="withdrawOpen = true"
-          >
-            <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
-          </Button>
-          <Button v-else-if="primaryAction" size="lg" disabled>
-            <component :is="primaryAction.icon" aria-hidden="true" />{{ primaryAction.label }}
-          </Button>
-        </div>
-      </template>
-    </PageHeader>
 
-    <ProjectEditDialog
-      v-if="canEdit"
-      v-model:open="editOpen"
-      :project="project"
-      @saved="project = $event"
-    />
-    <ProjectDeleteDialog
-      v-if="canEdit"
-      v-model:open="deleteOpen"
-      :project="project"
-      @deleted="onDeleted"
-    />
-    <PublishWithdrawDialog
-      v-if="isOwner"
-      v-model:open="withdrawOpen"
-      :publish-request-id="pendingRequest?.publishRequestId ?? null"
-      @changed="load"
-    />
+        <div class="app-detail__column">
+          <x-page-contents>
+            <x-box title="정보">
+              <dl class="app-detail__info">
+                <dt>담당 현업자</dt>
+                <dd>{{ project.owner.name }}</dd>
+                <dt>서비스 주소</dt>
+                <dd class="hp-break">
+                  <ExternalLink :href="project.serviceUrl" />
+                </dd>
+                <dt>사용 데이터</dt>
+                <dd>
+                  <template v-if="project.dataSources.length">
+                    {{ project.dataSources.map((source) => source.displayName).join(', ') }}
+                  </template>
+                  <span v-else class="x-fc--secondary">없음</span>
+                </dd>
+              </dl>
+            </x-box>
+          </x-page-contents>
 
-    <!-- 확인용 주소와 승인자 의견은 「내 앱 관리」 · 「관리 정보」처럼 담당 현업자와 관리자에게만 보여 줍니다. -->
-    <AppProgressDiagram :project="project" :show-private="isOwner || isAdmin" @changed="refresh" />
-
-    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <div class="flex flex-col gap-4">
-        <SectionCard title="소개">
-          <p class="whitespace-pre-line">{{ project.description || '설명이 없습니다.' }}</p>
-        </SectionCard>
-        <ProjectThumbnailCard
-          :project="project"
-          :can-edit="canEdit"
-          @changed="project = { ...project, thumbnailUrl: $event }"
-        />
-        <!-- 환경 변수(S15P31A406-115)는 담당 현업자가 고치고, 관리자는 목록만 봅니다. -->
-        <AppEnvSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
-      </div>
-
-      <div class="flex flex-col gap-4">
-        <SectionCard title="정보">
-          <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2">
-            <dt class="text-muted-foreground">담당 현업자</dt>
-            <dd>{{ project.owner.name }}</dd>
-            <dt class="text-muted-foreground">서비스 주소</dt>
-            <dd class="break-all">
-              <ExternalLink :href="project.serviceUrl" />
-            </dd>
-            <dt class="text-muted-foreground">사용 데이터</dt>
-            <dd>
-              <template v-if="project.dataSources.length">
-                {{ project.dataSources.map((source) => source.displayName).join(', ') }}
+          <!-- 관리자는 제작자가 아니어도 확인용 주소 · 저장소를 봅니다. 배포 버튼은 담당 현업자에게만 둡니다. -->
+          <x-page-contents v-if="isOwner || isAdmin">
+            <x-box :title="isOwner ? '내 앱 관리' : '관리 정보'" contents-gap="medium">
+              <dl class="app-detail__info">
+                <dt>확인용 주소</dt>
+                <dd class="hp-break">
+                  <ExternalLink :href="project.devServiceUrl" />
+                </dd>
+                <dt>저장소</dt>
+                <dd class="hp-break">
+                  <ExternalLink :href="project.repoWebUrl">{{
+                    project.repoUrl ?? '연결 전'
+                  }}</ExternalLink>
+                </dd>
+              </dl>
+              <template v-if="isOwner">
+                <x-divider />
+                <div class="app-detail__actions">
+                  <x-button
+                    v-if="!project.repoUrl"
+                    shape="solid"
+                    color="primary"
+                    icon="branch"
+                    text="저장소 연결"
+                    :to="{ name: 'project-repository', params: { projectId } }"
+                  />
+                  <template v-else>
+                    <x-button
+                      icon="stars-01"
+                      text="Codex에서 개발 이어가기"
+                      :to="{ name: 'project-repository', params: { projectId } }"
+                    />
+                    <x-button
+                      icon="stars-01"
+                      text="Claude Code에서 개발 이어가기"
+                      :to="{
+                        name: 'project-repository',
+                        params: { projectId },
+                        query: { client: 'claude' },
+                      }"
+                    />
+                    <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
+                      <x-icon icon="rocket-01" />{{ devDeployLabel }}
+                    </DisabledReasonButton>
+                    <x-button
+                      v-else
+                      icon="rocket-01"
+                      :text="devDeployLabel"
+                      :to="{ name: 'dev-deploy', params: { projectId } }"
+                    />
+                    <x-button
+                      v-if="isRequester"
+                      shape="solid"
+                      color="warning"
+                      icon="reverse-left"
+                      :text="WITHDRAW_LABEL"
+                      @click="withdrawOpen = true"
+                    />
+                    <x-button
+                      v-else-if="canRequestPublish"
+                      shape="solid"
+                      color="primary"
+                      icon="send-01"
+                      :text="PUBLISH_LABEL"
+                      :to="{ name: 'publish-request', params: { projectId } }"
+                    />
+                  </template>
+                  <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
+                  <DisabledReasonButton v-if="isOperating" reason="준비 중">
+                    <x-icon icon="eye-off" />비공개 전환하기
+                  </DisabledReasonButton>
+                </div>
               </template>
-              <span v-else class="text-muted-foreground">없음</span>
-            </dd>
-          </dl>
-        </SectionCard>
+            </x-box>
+          </x-page-contents>
 
-        <!-- 관리자는 제작자가 아니어도 확인용 주소 · 저장소를 봅니다. 배포 버튼은 담당 현업자에게만 둡니다. -->
-        <SectionCard v-if="isOwner || isAdmin" :title="isOwner ? '내 앱 관리' : '관리 정보'">
-          <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2">
-            <dt class="text-muted-foreground">확인용 주소</dt>
-            <dd class="break-all">
-              <ExternalLink :href="project.devServiceUrl" />
-            </dd>
-            <dt class="text-muted-foreground">저장소</dt>
-            <dd class="break-all">
-              <ExternalLink :href="project.repoWebUrl">{{
-                project.repoUrl ?? '연결 전'
-              }}</ExternalLink>
-            </dd>
-          </dl>
-          <div v-if="isOwner" class="flex flex-wrap gap-2 border-t pt-4">
-            <Button v-if="!project.repoUrl" as-child>
-              <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
-                <GitForkIcon aria-hidden="true" />저장소 연결
-              </RouterLink>
-            </Button>
-            <template v-else>
-              <Button as-child variant="outline">
-                <RouterLink :to="{ name: 'project-repository', params: { projectId } }">
-                  <SparklesIcon aria-hidden="true" />Codex에서 개발 이어가기
-                </RouterLink>
-              </Button>
-              <Button as-child variant="outline">
-                <RouterLink
-                  :to="{
-                    name: 'project-repository',
-                    params: { projectId },
-                    query: { client: 'claude' },
-                  }"
-                >
-                  <SparklesIcon aria-hidden="true" />Claude Code에서 개발 이어가기
-                </RouterLink>
-              </Button>
-              <DisabledReasonButton v-if="pendingRequest" :reason="UNDER_REVIEW_REASON">
-                <RocketIcon aria-hidden="true" />{{ devDeployLabel }}
-              </DisabledReasonButton>
-              <Button v-else as-child variant="outline">
-                <RouterLink :to="{ name: 'dev-deploy', params: { projectId } }">
-                  <RocketIcon aria-hidden="true" />{{ devDeployLabel }}
-                </RouterLink>
-              </Button>
-              <Button v-if="isRequester" variant="warning" @click="withdrawOpen = true">
-                <Undo2Icon aria-hidden="true" />{{ WITHDRAW_LABEL }}
-              </Button>
-              <Button v-else-if="canRequestPublish" as-child>
-                <RouterLink :to="{ name: 'publish-request', params: { projectId } }">
-                  <SendIcon aria-hidden="true" />{{ PUBLISH_LABEL }}
-                </RouterLink>
-              </Button>
-            </template>
-            <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
-            <DisabledReasonButton v-if="isOperating" reason="준비 중">
-              <EyeOffIcon aria-hidden="true" />비공개 전환하기
-            </DisabledReasonButton>
-          </div>
-        </SectionCard>
+          <!-- 서버 로그(S15P31A406-337)는 담당 현업자와 관리자가 봅니다. -->
+          <AppLogsSection v-if="isOwner || isAdmin" :project="project" />
 
-        <!-- 서버 로그(S15P31A406-337)는 담당 현업자와 관리자가 봅니다. -->
-        <AppLogsSection v-if="isOwner || isAdmin" :project="project" />
-
-        <SectionCard v-if="canEdit" title="이관 · 삭제">
-          <p class="text-muted-foreground">
-            이관은 GitLab 저장소만 그대로 두고 새 이름 · 서비스 주소 · 배포 방식의 프로젝트로
-            옮깁니다. 삭제는 실행 중인 앱, 화면 파일, 저장소까지 지우며 되돌릴 수 없습니다.
-          </p>
-          <div class="flex justify-end gap-2 border-t pt-4">
-            <Button v-if="project.repoUrl" as-child variant="outline">
-              <RouterLink :to="{ name: 'project-transfer', params: { projectId } }">
-                <ArrowRightLeftIcon aria-hidden="true" />이관
-              </RouterLink>
-            </Button>
-            <Button variant="destructive" @click="deleteOpen = true">
-              <Trash2Icon aria-hidden="true" />삭제
-            </Button>
-          </div>
-        </SectionCard>
-      </div>
-    </div>
-  </template>
-
-  <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
-    <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
-  </template>
-
-  <template v-else-if="loadError">
-    <PageHeader title="앱 상세" :breadcrumbs="breadcrumbs" />
-    <p role="alert" class="text-danger">{{ loadError }}</p>
-  </template>
-
-  <LoadingRegion v-else label="앱을 불러오는 중">
-    <SkeletonPageHeader action />
-    <SkeletonCard :lines="0">
-      <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div v-for="step in 4" :key="step" class="flex flex-col items-center gap-2">
-          <Skeleton class="size-8 rounded-full" />
-          <Skeleton class="h-4 w-16" />
+          <x-page-contents v-if="canEdit">
+            <x-box title="이관 · 삭제" contents-gap="medium">
+              <p class="x-fc--secondary">
+                이관은 GitLab 저장소만 그대로 두고 새 이름 · 서비스 주소 · 배포 방식의 프로젝트로
+                옮깁니다. 삭제는 실행 중인 앱, 화면 파일, 저장소까지 지우며 되돌릴 수 없습니다.
+              </p>
+              <x-divider />
+              <div class="app-detail__actions app-detail__actions--end">
+                <x-button
+                  v-if="project.repoUrl"
+                  icon="switch-horizontal"
+                  text="이관"
+                  :to="{ name: 'project-transfer', params: { projectId } }"
+                />
+                <x-button color="error" icon="trash-01" text="삭제" @click="deleteOpen = true" />
+              </div>
+            </x-box>
+          </x-page-contents>
         </div>
       </div>
-    </SkeletonCard>
-    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <SkeletonCard :lines="3" />
-      <SkeletonCard :lines="3" />
-    </div>
-  </LoadingRegion>
+    </template>
+
+    <template v-else-if="notFound">
+      <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
+      <p class="x-fc--secondary">삭제되었거나 잘못된 주소입니다.</p>
+    </template>
+
+    <template v-else-if="loadError">
+      <PageHeader title="앱 상세" :breadcrumbs="breadcrumbs" />
+      <p role="alert" class="x-fc--error">{{ loadError }}</p>
+    </template>
+
+    <LoadingRegion v-else label="앱을 불러오는 중">
+      <SkeletonPageHeader action />
+      <SkeletonCard :lines="0">
+        <div class="app-detail__skeleton-steps">
+          <div v-for="step in 4" :key="step" class="app-detail__skeleton-step">
+            <x-skeleton shape="circle" width="32px" height="32px" />
+            <x-skeleton width="64px" height="16px" />
+          </div>
+        </div>
+      </SkeletonCard>
+      <div class="app-detail__columns">
+        <SkeletonCard :lines="3" />
+        <SkeletonCard :lines="3" />
+      </div>
+    </LoadingRegion>
+  </div>
 </template>
+
+<style scoped>
+.app-detail,
+.app-detail__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg);
+  min-width: 0;
+}
+.app-detail__badges,
+.app-detail__header-actions,
+.app-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+.app-detail__actions--end {
+  justify-content: flex-end;
+}
+.app-detail__columns {
+  display: grid;
+  align-items: start;
+  gap: var(--x-spacing-lg);
+}
+.app-detail__info {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  row-gap: var(--x-spacing-sm);
+}
+.app-detail__info dt {
+  color: var(--x-color-fg-secondary);
+}
+.app-detail__skeleton-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--x-spacing-lg);
+}
+.app-detail__skeleton-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+
+@media (min-width: 768px) {
+  .app-detail__skeleton-steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-detail__columns {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+</style>

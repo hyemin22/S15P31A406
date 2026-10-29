@@ -1,20 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { RuleAppType, RuleChangeType, RulePreview } from '@/api/rule'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 import RuleMarkdown from '@/components/rule/RuleMarkdown.vue'
-import { cn } from '@/lib/utils'
 
 /** 발행하면 AI가 get_rules·get_rule로 받을 모양을 앱 형태별로 보여 줍니다. 미리보기는 저장하지 않습니다. */
 const props = defineProps<{
@@ -37,6 +26,11 @@ const CHANGE: Record<RuleChangeType, { label: string; tone: StatusTone }> = {
   DELETED: { label: '삭제', tone: 'danger' },
 }
 
+const APP_TYPES: { value: RuleAppType; label: string }[] = [
+  { value: 'frontend', label: '정적 앱(frontend)' },
+  { value: 'fullstack', label: '풀스택(fullstack)' },
+]
+
 const appType = ref<RuleAppType>('frontend')
 const selectedId = ref<string | null>(null)
 const showJson = ref(false)
@@ -56,123 +50,195 @@ watch(
   { immediate: true },
 )
 
-function selectAppType(value: string | number) {
+function selectAppType(value: string | number | undefined) {
   if (value === 'frontend' || value === 'fullstack') appType.value = value
 }
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[1000px]">
-      <DialogHeader>
-        <DialogTitle class="text-lg font-bold">AI가 받을 규칙 미리보기</DialogTitle>
-        <DialogDescription v-if="preview">
-          발행하면 {{ preview.policySetVersion }}이 되고, 다음 배포 요청부터 Jenkins는 검사 버전
-          {{ preview.checkRef }}로 판정합니다.
-        </DialogDescription>
-      </DialogHeader>
+  <x-modal v-model:open="open" size="xlarge" title="AI가 받을 규칙 미리보기">
+    <p v-if="preview" class="x-fc--secondary">
+      발행하면 {{ preview.policySetVersion }}이 되고, 다음 배포 요청부터 Jenkins는 검사 버전
+      {{ preview.checkRef }}로 판정합니다.
+    </p>
 
-      <template v-if="preview">
-        <section class="flex flex-col gap-2" aria-label="바뀐 점">
-          <h4 class="font-bold">바뀐 점</h4>
-          <ul class="flex flex-wrap gap-2">
-            <li v-for="change in preview.changes" :key="change.ruleId">
-              <StatusBadge :tone="CHANGE[change.type].tone">
-                {{ change.ruleId }} {{ CHANGE[change.type].label }}
-              </StatusBadge>
-            </li>
-            <li v-for="move in moves" :key="move.to">
-              <StatusBadge tone="warning">폴더 옮김 {{ move.from }} → {{ move.to }}</StatusBadge>
-            </li>
-            <li v-if="!preview.changes.length && !moves.length" class="text-muted-foreground">
-              규칙은 그대로입니다.
-            </li>
-          </ul>
-          <ul
-            v-if="preview.warnings.length"
-            class="flex flex-col gap-1 rounded-lg bg-warning-soft p-3 text-warning-soft-foreground"
-            aria-label="주의할 점"
-          >
-            <li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li>
-          </ul>
-        </section>
+    <template v-if="preview">
+      <section class="rule-preview__section" aria-label="바뀐 점">
+        <x-header size="h5" as="h4">바뀐 점</x-header>
+        <ul class="rule-preview__badges">
+          <li v-for="change in preview.changes" :key="change.ruleId">
+            <StatusBadge :tone="CHANGE[change.type].tone">
+              {{ change.ruleId }} {{ CHANGE[change.type].label }}
+            </StatusBadge>
+          </li>
+          <li v-for="move in moves" :key="move.to">
+            <StatusBadge tone="warning">폴더 옮김 {{ move.from }} → {{ move.to }}</StatusBadge>
+          </li>
+          <li v-if="!preview.changes.length && !moves.length" class="x-fc--secondary">
+            규칙은 그대로입니다.
+          </li>
+        </ul>
+        <ul v-if="preview.warnings.length" class="rule-preview__warnings" aria-label="주의할 점">
+          <li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li>
+        </ul>
+      </section>
 
-        <Tabs :model-value="appType" @update:model-value="selectAppType">
-          <TabsList>
-            <TabsTrigger value="frontend">정적 앱(frontend)</TabsTrigger>
-            <TabsTrigger value="fullstack">풀스택(fullstack)</TabsTrigger>
-          </TabsList>
-        </Tabs>
+      <x-tab-box :current-tab="appType" @update:current-tab="selectAppType">
+        <x-tab v-for="type in APP_TYPES" :key="type.value" :value="type.value" :label="type.label">
+          <div class="rule-preview__grid">
+            <ul class="rule-preview__list" aria-label="get_rules 목록">
+              <li v-for="rule in list?.rules ?? []" :key="rule.ruleId">
+                <button
+                  type="button"
+                  class="rule-preview__pick"
+                  :class="{ 'rule-preview__pick--selected': selectedId === rule.ruleId }"
+                  :aria-pressed="selectedId === rule.ruleId"
+                  @click="selectedId = rule.ruleId"
+                >
+                  <span class="hp-fw--bold">{{ rule.ruleId }} {{ rule.title }}</span>
+                  <span class="hp-fs--sm x-fc--secondary">
+                    {{ rule.severity }} ·
+                    {{
+                      preview.autoCheckedRuleIds.includes(rule.ruleId) ? '자동 검사' : 'AI 안내만'
+                    }}
+                  </span>
+                  <span class="hp-fs--sm">{{ rule.summary }}</span>
+                </button>
+              </li>
+            </ul>
 
-        <div class="grid gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
-          <ul class="flex flex-col gap-1.5" aria-label="get_rules 목록">
-            <li v-for="rule in list?.rules ?? []" :key="rule.ruleId">
-              <Button
-                variant="outline"
-                :aria-pressed="selectedId === rule.ruleId"
-                :class="
-                  cn(
-                    'h-auto w-full flex-col items-start gap-1 py-2 text-left whitespace-normal',
-                    selectedId === rule.ruleId && 'ring-2 ring-brand',
-                  )
-                "
-                @click="selectedId = rule.ruleId"
+            <article v-if="selected" class="rule-preview__article" aria-label="get_rule 상세">
+              <x-header
+                size="h4"
+                as="h4"
+                :subtext="`version ${selected.ruleVersion} · ${selected.severity} · ${selected.appTypes.join(', ')} · AI 자동 수정 ${selected.remediation.autoFixAllowed ? '허용' : '묻고 고침'}`"
               >
-                <span class="font-bold">{{ rule.ruleId }} {{ rule.title }}</span>
-                <span class="text-caption text-muted-foreground">
-                  {{ rule.severity }} ·
-                  {{ preview.autoCheckedRuleIds.includes(rule.ruleId) ? '자동 검사' : 'AI 안내만' }}
-                </span>
-                <span class="text-caption font-normal">{{ rule.summary }}</span>
-              </Button>
-            </li>
-          </ul>
-
-          <article v-if="selected" class="flex flex-col gap-4" aria-label="get_rule 상세">
-            <header class="flex flex-col gap-1">
-              <h4 class="text-card-title font-bold">{{ selected.ruleId }} {{ selected.title }}</h4>
-              <p class="text-caption text-muted-foreground">
-                version {{ selected.ruleVersion }} · {{ selected.severity }} ·
-                {{ selected.appTypes.join(', ') }} · AI 자동 수정
-                {{ selected.remediation.autoFixAllowed ? '허용' : '묻고 고침' }}
-              </p>
-            </header>
-            <RuleMarkdown :source="selected.text" />
-            <div class="grid gap-3 lg:grid-cols-2">
-              <div class="flex flex-col gap-1.5">
-                <span class="font-bold">지키는 예시</span>
-                <RuleMarkdown :source="selected.examples.valid" />
+                {{ selected.ruleId }} {{ selected.title }}
+              </x-header>
+              <RuleMarkdown :source="selected.text" />
+              <div class="rule-preview__examples">
+                <div class="rule-preview__block">
+                  <span class="hp-fw--bold">지키는 예시</span>
+                  <RuleMarkdown :source="selected.examples.valid" />
+                </div>
+                <div class="rule-preview__block">
+                  <span class="hp-fw--bold">어기는 예시</span>
+                  <RuleMarkdown :source="selected.examples.invalid" />
+                </div>
               </div>
-              <div class="flex flex-col gap-1.5">
-                <span class="font-bold">어기는 예시</span>
-                <RuleMarkdown :source="selected.examples.invalid" />
+              <div class="rule-preview__block">
+                <span class="hp-fw--bold">고치는 방법</span>
+                <RuleMarkdown :source="selected.remediation.message" />
               </div>
-            </div>
-            <div class="flex flex-col gap-1.5">
-              <span class="font-bold">고치는 방법</span>
-              <RuleMarkdown :source="selected.remediation.message" />
-            </div>
-          </article>
-        </div>
+            </article>
+          </div>
+        </x-tab>
+      </x-tab-box>
 
-        <div class="flex flex-col gap-2">
-          <Button variant="ghost" class="self-start" @click="showJson = !showJson">
-            {{ showJson ? 'JSON 닫기' : 'AI가 받는 JSON 보기' }}
-          </Button>
-          <pre
-            v-if="showJson"
-            class="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-caption"
-            aria-label="AI가 받는 JSON"
-            >{{ JSON.stringify({ get_rules: list, get_rule: selected }, null, 2) }}</pre>
-        </div>
-      </template>
+      <div class="rule-preview__block">
+        <x-button
+          class="hp-fit"
+          shape="borderless"
+          :text="showJson ? 'JSON 닫기' : 'AI가 받는 JSON 보기'"
+          @click="showJson = !showJson"
+        />
+        <pre v-if="showJson" class="rule-preview__json" aria-label="AI가 받는 JSON">{{
+          JSON.stringify({ get_rules: list, get_rule: selected }, null, 2)
+        }}</pre>
+      </div>
+    </template>
 
-      <DialogFooter>
-        <Button variant="secondary" @click="open = false">닫기</Button>
-        <Button :disabled="!canPublish || publishing" @click="emit('publish')">
-          {{ publishing ? '발행 중…' : '이대로 발행' }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    <template #action>
+      <x-button text="닫기" @click="open = false" />
+      <x-button
+        shape="solid"
+        color="primary"
+        :text="publishing ? '발행 중…' : '이대로 발행'"
+        :disabled="!canPublish || publishing"
+        @click="emit('publish')"
+      />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.rule-preview__section,
+.rule-preview__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.rule-preview__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-sm);
+}
+.rule-preview__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  padding: var(--x-spacing-md);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-warning-tint);
+  color: var(--x-color-badge-warning-fg);
+}
+.rule-preview__grid {
+  display: grid;
+  gap: var(--x-spacing-lg);
+}
+.rule-preview__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+}
+.rule-preview__pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--x-spacing-2xs);
+  width: 100%;
+  padding: var(--x-spacing-sm) var(--x-spacing-md);
+  border: var(--x-border-width-control) solid var(--x-color-border-secondary);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-base);
+  color: var(--x-color-fg-base);
+  text-align: left;
+  cursor: pointer;
+}
+.rule-preview__pick:hover {
+  border-color: var(--x-color-border-primary);
+}
+.rule-preview__pick--selected {
+  border-color: var(--x-color-border-primary);
+  background: var(--x-color-bg-selected);
+}
+.rule-preview__article {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg);
+  min-width: 0;
+}
+.rule-preview__examples {
+  display: grid;
+  gap: var(--x-spacing-md);
+}
+.rule-preview__json {
+  max-height: 384px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--x-spacing-md);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-tertiary);
+  font-size: 12px;
+}
+@media (min-width: 768px) {
+  .rule-preview__grid {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+}
+@media (min-width: 1024px) {
+  .rule-preview__examples {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

@@ -1,4 +1,3 @@
+/* 포털과 같은 GSC X 토큰·기본 스타일과 npm Pretendard(@font-face)를 함께 빌드합니다.
+   dynamic-preview.ps1이 빌드된 CSS에서 Pretendard @font-face를 뽑아 시안에 넣습니다. */
 @import '../assets/main.css';
-
-/* 독립 빌드의 root 밖에 있는 shadcn-vue 컴포넌트도 스타일 생성에 포함합니다. */
-@source '../components/ui';

@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { Skeleton } from '@/components/ui/skeleton'
-
-// 제목 줄 스켈레톤: 위치(브레드크럼), 제목, 설명 한 줄, 오른쪽 버튼
+// 제목 줄 스켈레톤: 제목, 설명 한 줄, 오른쪽 버튼과 위치(breadcrumb)
 withDefaults(defineProps<{ breadcrumbs?: boolean; action?: boolean }>(), {
   breadcrumbs: true,
   action: false,
@@ -9,12 +7,35 @@ withDefaults(defineProps<{ breadcrumbs?: boolean; action?: boolean }>(), {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-end justify-between gap-4">
-    <div class="flex flex-col gap-2">
-      <Skeleton v-if="breadcrumbs" class="h-4 w-40" />
-      <Skeleton class="h-8 w-56" />
-      <Skeleton class="h-4 w-72 max-w-full" />
+  <div class="skeleton-page-header">
+    <div class="skeleton-page-header__title">
+      <x-skeleton width="224px" height="24px" />
+      <x-skeleton width="288px" />
     </div>
-    <Skeleton v-if="action" class="h-10 w-32" />
+    <div class="skeleton-page-header__end">
+      <x-skeleton v-if="action" width="128px" height="28px" />
+      <x-skeleton v-if="breadcrumbs" width="160px" />
+    </div>
   </div>
 </template>
+
+<style scoped>
+.skeleton-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--x-spacing-md);
+}
+.skeleton-page-header__title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+}
+.skeleton-page-header__end {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+</style>
