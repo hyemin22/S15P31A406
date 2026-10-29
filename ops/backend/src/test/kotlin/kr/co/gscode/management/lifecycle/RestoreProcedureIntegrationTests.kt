@@ -332,8 +332,9 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
     private fun linkPrivateTable(appId: Long) {
         val dataSourceId =
             insertReturningId(
-                "INSERT INTO data_source (target, permission, display_name) " +
-                    "VALUES ('SHARED_RDBMS', ARRAY['PRIVATE_APP_TABLE']::data_source_permission[], ?) RETURNING data_source_id",
+                "INSERT INTO data_source (target, key, permission, display_name) " +
+                    "VALUES ('SHARED_RDBMS', ?, ARRAY['PRIVATE_APP_TABLE']::data_source_permission[], ?) RETURNING data_source_id",
+                "app_data.t$appId",
                 "shared-$appId",
             )
         jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id) VALUES (?, ?)", appId, dataSourceId)

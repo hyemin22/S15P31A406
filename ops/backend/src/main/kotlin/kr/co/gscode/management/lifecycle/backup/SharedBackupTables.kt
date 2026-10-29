@@ -3,7 +3,10 @@ package kr.co.gscode.management.lifecycle.backup
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 
-/** 백업 대상은 앱에 연결된 공용 DB의 PRIVATE_APP_TABLE만이다. 권한 회수 후 재실행도 가능하도록 granted_at은 보지 않는다. */
+/**
+ * 백업 대상은 앱에 연결된 공용 DB의 PRIVATE_APP_TABLE 중 테이블명(key)이 있는 것만이다. 테이블명이 없으면 백업·삭제할 테이블을 알 수 없어
+ * 대상에서 뺀다(`ops_app_lifecycle`의 백업 대상과 같은 기준). 권한 회수 후 재실행도 가능하도록 granted_at은 보지 않는다.
+ */
 @Repository
 class SharedBackupTables(
     private val jdbcClient: JdbcClient,
@@ -43,7 +46,7 @@ class SharedBackupTables(
                 SELECT DISTINCT ds.key FROM app_data_source ads
                 JOIN data_source ds ON ds.data_source_id = ads.data_source_id
                 WHERE ads.app_id = :appId AND ds.target = 'SHARED_RDBMS'
-                  AND 'PRIVATE_APP_TABLE' = ANY (ds.permission)
+                  AND 'PRIVATE_APP_TABLE' = ANY (ds.permission) AND ds.key IS NOT NULL
                 ORDER BY ds.key
                 """.trimIndent(),
             ).param("appId", appId)

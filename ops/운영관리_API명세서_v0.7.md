@@ -41,7 +41,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `Operation` | `STOP` `RESTART` `RESTORE` `DISPOSE` | 비동기 작업 종류. `RESTORE`는 비활성 앱의 백업 복구(LC-04). `ARCHIVE`는 지난 기록에만 있음 |
 | `OperationStatus` | `IN_PROGRESS` `SUCCEEDED` `FAILED` | 작업 결과 |
 | `Stage` | `ACTIVE` `INACTIVE` `STOPPED` `DISPOSED` | 정리 단계. `ACTIVE`·`INACTIVE`는 가동 상태에서 계산 |
-| `BackupTarget` | `NONE` `SHARED_DB_TABLES` `POD_DB` | 비활성화 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐 |
+| `BackupTarget` | `NONE` `SHARED_DB_TABLES` `POD_DB` `APP_DB` | 비활성화 전 백업 대상(9.3.5). 앱 전용 DB의 공개 DB가 있으면 `APP_DB`(DB 변경 0010, 운영 관리의 백업·삭제는 S15P31A406-350 전까지 사전 점검 실패), 테이블명이 있는 공용 DB 앱 전용 테이블이 있으면 `SHARED_DB_TABLES`, 아니면 `NONE`. `POD_DB`는 지금 나오지 않음(앱 DB 볼륨이 생기면 씀) |
 | `EventType` | 기능 명세 0.3의 `lifecycle_event.event_type` 값 그대로 | 처리 이력 |
 | `Action` | `STOP` `RESTART` `RESTORE` `EXTEND` `CHANGE_OWNER` | 요청한 사람이 지금 할 수 있는 동작. `RESTORE`는 복구할 수 있는 비활성 앱이고 백업 삭제일 전일 때만 |
 
@@ -302,7 +302,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 - 세 API 공통 오류: 전제 상태가 아니거나 진행 중 409 `ERR-SVC-01`, `reason` 누락·500자 초과 400 `ERR-COMMON-01`, 승인자 403 `ERR-COMMON-03`.
 - 공용 DB 앱 전용 테이블 삭제는 `OPS_SHARED_TABLES_MODE=jdbc`일 때 실제로 수행하며 요청·응답 변경은 없습니다. 다른 앱 참조·외부 의존성·권한·잠금 오류는 비활성화의 `DISPOSE_FAILED` / `DELETE_DATA`로 기록합니다. 대상 테이블 삭제는 한 트랜잭션으로 롤백합니다([기능 명세 9.3.9](운영관리_기능명세서_v0.7.md#939-비활성화)).
-- #126 공용 DB 백업을 실제 모드(`OPS_BACKUP_MODE=shared-db`)로 연결해도 요청·응답은 같습니다. 대상 조회·덤프·S3 사전 점검 실패는 `PRECHECK`, 본 덤프·검증·저장 실패는 `BACKUP`으로 기록합니다(정리 2단계에서는 비활성화의 단계). `POD_DB`는 실제 모드에서 사전 점검 실패이며, 백업 성공으로 간주하지 않습니다([기능 명세 9.3.5](운영관리_기능명세서_v0.7.md#935-비활성화-전-백업)).
+- #126 공용 DB 백업을 실제 모드(`OPS_BACKUP_MODE=shared-db`)로 연결해도 요청·응답은 같습니다. 대상 조회·덤프·S3 사전 점검 실패는 `PRECHECK`, 본 덤프·검증·저장 실패는 `BACKUP`으로 기록합니다(정리 2단계에서는 비활성화의 단계). 테이블명이 없는 앱 전용 테이블 권한과 `FE_BE_DB`는 백업 대상이 아니어서(`NONE`) 백업 없이 비활성화합니다(S15P31A406-373). `POD_DB`는 지금 판정되지 않지만, 실제 모드에서 받으면 사전 점검 실패이며 백업 성공으로 간주하지 않습니다([기능 명세 9.3.5](운영관리_기능명세서_v0.7.md#935-비활성화-전-백업)).
 - OPS-06은 심사 중이면 중단 절차 첫 단계에서 배포 플랫폼에 승인 대기 공개 요청의 취소(`CANCELED`)를 요청합니다(내부 경로). 반려는 없앤 판정이라 쓰지 않습니다(S15P31A406-289). 화면은 OPS-10의 `reviewing`으로 확인 창 문구를 고릅니다.
 - `failedStep` 값(기능 명세 9.3.6~9.3.12). `*_FAILED` 기록의 `failed_step` 열에 두고, 원인 설명은 `detail`에 있습니다. 화면은 단계별 안내 문구를 고를 때 이 값을 씁니다:
 
