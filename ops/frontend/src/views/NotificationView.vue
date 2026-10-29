@@ -290,7 +290,7 @@ function channelDetail(result: ChannelResult): string {
   <PageHeader title="알림">
     <template #description>
       <p class="text-caption text-muted-foreground">
-        읽지 않은 알림 {{ unreadCount }}개 · 장애·비활성·중지 같은 운영 알림을 모아 봅니다.
+        읽지 않은 알림 {{ unreadCount }}개 · 장애·중단·비활성 같은 운영 알림을 모아 봅니다.
       </p>
     </template>
     <template #actions>
