@@ -30,7 +30,7 @@ import kotlin.test.assertNull
 
 /**
  * 배포 정의 저장소 연동 통합 테스트입니다. 웹훅(HOOK-01)이 개발 배포를, 승인(APR-03)이 승격을 커밋하고, DEP-06이 Argo CD 반영을 읽습니다.
- * 커밋에 실패하면 요청의 DB 변경이 되돌려지는지 보려고 테스트 트랜잭션을 쓰지 않고, 끝나면 데이터를 지웁니다.
+ * 커밋에 실패했을 때 요청의 DB 변경이 남지 않는지 보려고 테스트 트랜잭션을 쓰지 않고, 끝나면 데이터를 지웁니다.
  */
 @IntegrationTest
 class DeployManifestFlowTest(
@@ -87,13 +87,10 @@ class DeployManifestFlowTest(
     }
 
     @Test
-    fun `커밋에 실패하면 502로 응답하고 개발 배포 이미지도 기록하지 않는다`() {
+    fun `커밋에 실패하면 개발 배포 이미지를 기록하지 않고, Jenkins가 다시 보내지 않도록 204로 응답한다`() {
         store.failOnCommit = true
 
-        webhook(DeploymentId.create(projectId), image("a")).andExpect {
-            status { isEqualTo(502) }
-            jsonPath("$.error.code") { value("ERR-COMMON-07") }
-        }
+        webhook(DeploymentId.create(projectId), image("a")).andExpect { status { isNoContent() } }
 
         assertNull(appColumn("develop_image_name"))
         assertEquals(0, store.commits.size)
@@ -148,6 +145,8 @@ class DeployManifestFlowTest(
 
     @Test
     fun `DEP-06은 Jenkins가 끝난 뒤 Argo CD가 그 커밋을 반영할 때까지 진행 중이고, 반영되면 성공이다`() {
+        // release Degraded를 실패로 보는 유예(5분)는 지났고 시간 초과(10분)는 아직인 커밋입니다.
+        store.now = OffsetDateTime.now().minusMinutes(6)
         val id = DeploymentId.create(projectId)
         webhook(id, image("a")).andExpect { status { isNoContent() } }
         jenkins.putRun("oil-stock-$projectId", id.value, succeededRun())

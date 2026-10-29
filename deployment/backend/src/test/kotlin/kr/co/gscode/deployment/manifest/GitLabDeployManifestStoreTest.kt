@@ -105,7 +105,7 @@ class GitLabDeployManifestStoreTest {
     }
 
     @Test
-    fun `파일을 처음 만든 커밋은 경로 이력의 마지막 커밋이다`() {
+    fun `파일을 만든 커밋은 경로 이력에서 그 경로를 새로 만든 커밋이다`() {
         server
             .expect(requestTo("$PROJECT/repository/commits?ref_name=e2e%2Fyejun&path=apps%2Fa%2Fvalues.yaml&per_page=100"))
             .andRespond(
@@ -114,12 +114,63 @@ class GitLabDeployManifestStoreTest {
                     MediaType.APPLICATION_JSON,
                 ),
             )
+        expectDiff("newer", diffJson("apps/a/values.yaml", "apps/a/values.yaml"))
+        expectDiff("first", diffJson("apps/a/values.yaml", "apps/a/values.yaml", newFile = true))
         server
             .expect(requestTo("$PROJECT/repository/commits?ref_name=e2e%2Fyejun&path=apps%2Fnone&per_page=100"))
             .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON))
 
         assertEquals("first", store.findCreatingCommit("apps/a/values.yaml")?.sha)
         assertNull(store.findCreatingCommit("apps/none"))
+        server.verify()
+    }
+
+    @Test
+    fun `GitLab이 이전 release 파일의 이력까지 이어 붙여도 새 release를 만든 커밋을 찾는다`() {
+        // 운영 2026-10-29 프로젝트 17(S15P31A406-372)의 이력입니다. 경로 이력에 하루 전 이전 release 커밋까지 붙어,
+        // 마지막 커밋을 만든 커밋으로 보면 커밋 직후에도 10분 시간 초과로 실패가 됐습니다.
+        val path = "apps/oil-price-dashboard-17/releases/17-6fab2568/values.yaml"
+        server
+            .expect(
+                requestTo(
+                    "$PROJECT/repository/commits?ref_name=e2e%2Fyejun" +
+                        "&path=apps%2Foil-price-dashboard-17%2Freleases%2F17-6fab2568%2Fvalues.yaml&per_page=100",
+                ),
+            ).andRespond(
+                withSuccess(
+                    listOf(
+                        commitJson("env-none", "2026-10-29T09:58:01+09:00"),
+                        commitJson("deploy-6fab", "2026-10-29T09:55:10+09:00"),
+                        commitJson("deploy-038b", "2026-10-29T09:40:34+09:00"),
+                        commitJson("deploy-5ab9", "2026-10-28T15:31:17+09:00"),
+                    ).joinToString(prefix = "[", postfix = "]"),
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        expectDiff("env-none", diffJson(path, path))
+        expectDiff("deploy-6fab", diffJson(path, path, newFile = true))
+
+        val created = checkNotNull(store.findCreatingCommit(path))
+
+        assertEquals("deploy-6fab", created.sha)
+        assertEquals(OffsetDateTime.parse("2026-10-29T09:55:10+09:00").toInstant(), created.committedAt.toInstant())
+        server.verify()
+    }
+
+    @Test
+    fun `다른 경로에서 이름을 바꿔 만든 파일은 그 커밋을 만든 커밋으로 본다`() {
+        server
+            .expect(requestTo("$PROJECT/repository/commits?ref_name=e2e%2Fyejun&path=apps%2Fa%2Fnew.yaml&per_page=100"))
+            .andRespond(
+                withSuccess(
+                    "[${commitJson("renamed", "2026-10-21T11:00:00+09:00")}, ${commitJson("old", "2026-10-20T10:00:00+09:00")}]",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        expectDiff("renamed", diffJson("apps/a/old.yaml", "apps/a/new.yaml", renamedFile = true))
+
+        assertEquals("renamed", store.findCreatingCommit("apps/a/new.yaml")?.sha)
+        server.verify()
     }
 
     @Test
@@ -155,6 +206,24 @@ class GitLabDeployManifestStoreTest {
         id: String,
         committedAt: String,
     ) = """{"id": "$id", "short_id": "${id.take(7)}", "title": "커밋", "author_name": "플랫폼", "committed_date": "$committedAt"}"""
+
+    private fun expectDiff(
+        sha: String,
+        vararg entries: String,
+    ) {
+        server
+            .expect(requestTo("$PROJECT/repository/commits/$sha/diff?per_page=100"))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(withSuccess(entries.joinToString(prefix = "[", postfix = "]"), MediaType.APPLICATION_JSON))
+    }
+
+    /** GitLab 커밋 변경 목록의 한 항목입니다. 변경 내용(diff)은 보지 않으므로 비워 둡니다. */
+    private fun diffJson(
+        oldPath: String,
+        newPath: String,
+        newFile: Boolean = false,
+        renamedFile: Boolean = false,
+    ) = """{"old_path": "$oldPath", "new_path": "$newPath", "new_file": $newFile, "renamed_file": $renamedFile, "diff": ""}"""
 
     private companion object {
         const val BASE_URL = "https://gitlab.example.com"
