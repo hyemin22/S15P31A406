@@ -53,7 +53,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-11 | 처리 이력 | GET | `/api/v1/admin/services/{projectId}/events?page=&size=` | 관리자 | 9.1.3 | 신규 |
 | OPS-02 | 헬스 조회 | GET | `/api/v1/services/{projectId}/health` | 관리자, 승인자, 담당자 | 9.1.4 | MCP `get_service_health` |
 | OPS-03 | 성능 지표 | GET | `/api/v1/services/{projectId}/metrics?env=&range=` | 관리자, 승인자 | 9.1.6 | 백엔드가 있는 앱만 |
-| OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP `get_service_errors` |
+| OPS-04 | 오류 | GET | `/api/v1/services/{projectId}/errors?env=&range=` | 관리자, 승인자, 담당자 | 9.1.7 | MCP는 배포 플랫폼 `get_app_logs`(LOG-01)가 대신함 |
 | OPS-05 | 활용도 | GET | `/api/v1/services/{projectId}/usage?env=&range=` | 관리자, 승인자 | 9.2.2 | 접속 기록 테이블(PostgreSQL) |
 | OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
 | OPS-13 | 회원 검색 | GET | `/api/v1/admin/members?keyword=` | 관리자 | 9.1.8 | 신규. OPS-12 화면의 후보 검색(USER-02 대신) |
@@ -171,7 +171,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 폐기 예정일(`S+30`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
 - `latestBackup`은 폐기 직전에 만든 백업이라 폐기 전에는 `null`입니다. `backupTarget`이 `NONE`이면 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
-- `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값입니다. 승인자는 항상 빈 배열이고, 화면은 이 값으로 버튼을 그립니다.
+- `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값이고, 화면은 이 값으로 버튼을 그립니다. 이 API는 관리자 전용이라 서비스가 DB의 지금 역할도 확인하고, 관리자가 아니면 403입니다(S15P31A406-338).
 - `lastDeployedAt`은 배포 플랫폼 내부 API(`GET /internal/v1/projects/deploy-info`, "다른 모듈에 필요한 API")에서 가져옵니다(S15P31A406-206). 배포 플랫폼이 그 환경의 배포 시각을 모르거나 호출이 실패하면 `null`이고 상세는 200입니다. 배포 플랫폼 주소·내부 호출 토큰을 설정하지 않으면(로컬, 배포 플랫폼 API S15P31A406-237 전) 부르지 않고 `null`입니다.
 - `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, `url`의 기본 도메인은 설정(`SERVICE_BASE_DOMAIN`)입니다. 앱이 없으면 404 `ERR-PROJ-01`.
 
@@ -225,7 +225,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-04 오류
 
-`GET /api/v1/services/{projectId}/errors?env=PROD&range=24h` · 관리자·승인자·담당자, 파라미터는 OPS-03과 같음(정적 앱도 조회 가능). MCP `get_service_errors`.
+`GET /api/v1/services/{projectId}/errors?env=PROD&range=24h` · 관리자·승인자·담당자, 파라미터는 OPS-03과 같음(정적 앱도 조회 가능). AI 도구용 MCP는 따로 만들지 않고, 배포 플랫폼 LOG-01(`get_app_logs`)이 아래 [앱 로그](#앱-로그-int-06) 내부 API로 같은 Loki 로그를 줍니다(S15P31A406-337).
 
 ```json
 { "data": { "env": "PROD", "range": "24h", "total5xx": 1356,
@@ -486,6 +486,26 @@ id: G-01
 - 인증은 `Authorization: Bearer <지표 수집 토큰>`입니다. 인증 서버가 발급한 계측 전용 JWT(용도 `METRICS_TARGETS`. RS256, `iss` = `AUTH_JWT_ISSUER`, `aud`는 `gscode-ops-metrics` 하나, `scope`는 정확히 `metrics:targets:read`, `sub` `prometheus-discovery`, `token_use` `instrumentation`)이고, 인증 서버와 같은 공통 검증 코드(`InstrumentationJwt`)로 검증하며, 운영 관리에 등록한 토큰(`METRICS_TARGETS_TOKEN`)과 같아야 합니다. 교체한 이전 토큰은 만료 전이어도 거절합니다.
 - 토큰 없음, 서명·발급자·클레임이 다름, 만료, 등록 토큰과 다름은 모두 본문 없는 401입니다. 플랫폼 JWT로는 이 API를 부를 수 없고, 지표 수집 토큰으로 다른 운영 관리 API를 부를 수도 없습니다.
 
+### 앱 로그 (INT-06)
+
+`GET /internal/v1/apps/{projectId}/logs?env=DEV&range=24h&level=ERROR&limit=100` · 배포 플랫폼(LOG-01, MCP `get_app_logs`)이 부릅니다. S15P31A406-337, [팀 ADR 0036](../docs/wiki/02-architecture/adr/0036-app-logs-via-ops-internal-api.md).
+
+```json
+{ "data": { "env": "DEV", "range": "24h", "level": "ERROR", "imageName": "…@sha256:…", "from": "…", "to": "…",
+  "counts": { "ERROR": 3, "WARN": 1, "INFO": 120, "DEBUG": 0, "TRACE": 0 },
+  "lines": [ { "at": "…", "level": "ERROR", "source": "BE", "logger": "kr.example.SalesService", "message": "매출 조회 실패",
+               "stackTrace": "java.lang.IllegalStateException: …
+	at …" } ],
+  "truncated": false } }
+```
+
+- 다른 운영 관리 API처럼 `data`로 감쌉니다. 사람(담당자·관리자) 확인은 배포 플랫폼이 하고, 여기서는 앱과 그 환경의 배포 이미지만 확인합니다.
+- 로그는 OPS-04와 같이 `app_id`·`source`(`FE`·`BE`) 라벨과 그 환경 이미지의 digest(`image_digest`)로 고릅니다. `level`(`ERROR`·`WARN`·`INFO`·`ALL`, 고른 중요도 이상)은 `level` 라벨로 거르고, `counts`는 `level`과 관계없이 기간 안의 모든 줄을 `sum by (level) (count_over_time(...))`로 셉니다.
+- `range`는 OPS-03과 같은 `1h`·`24h`·`7d`(기본 `24h`), `limit`은 최신 줄 수 1~200(기본 100). `truncated`는 `limit`줄을 다 채워 더 있을 수 있다는 뜻입니다.
+- 줄은 원문을 나눠 담기만 합니다. logstash JSON 줄(G-11)은 `message`·`logger_name`·`stack_trace`를, 그 밖의 줄은 첫 줄을 `message`, 나머지(수집기가 묶은 예외 스택)를 `stackTrace`로 둡니다(메시지 2,000자, 스택 8,000자까지). 비밀값 가리기와 같은 오류 묶기는 배포 플랫폼이 합니다.
+- 인증은 배포 플랫폼 내부 호출 JWT(용도 `DEPLOYMENT_OPS_INTERNAL`: `aud` `gscode-ops-internal`, `scope` `ops:internal`, `sub` `deployment-backend`)이고, 등록한 토큰(`DEPLOYMENT_OPS_INTERNAL_TOKEN`)과 같아야 합니다. 그 밖에는 모두 401 `ERR-COMMON-02`이고, 이 토큰으로 다른 운영 관리 API를 부를 수 없습니다. 바깥 주소(HTTPRoute)로 열지 않습니다.
+- 배포 없는 환경·허용값 밖은 400 `ERR-COMMON-01`, 앱 없음 404 `ERR-PROJ-01`, Loki 주소 없음(로컬) 503 `ERR-LOG-03`(오류 없음으로 답하지 않음), Loki 실패 502 `ERR-COMMON-07`.
+
 ## 오류 코드
 
 | 코드 | HTTP | 쓰는 경우 | 팀 명세 대비 |
@@ -502,6 +522,7 @@ id: G-01
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 비활성이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
+| `ERR-LOG-03` | 503 | Loki 주소가 없어 앱 로그(INT-06)를 조회할 수 없음 | 신규(팀 API 명세에 반영함, 배포 플랫폼 LOG-01과 같은 코드) |
 
 ## 다른 모듈에 필요한 API
 

@@ -53,10 +53,32 @@ test('검증한 JWT를 인자에 노출하지 않고 SecureString으로 등록�
     return JSON.stringify({ Version: 1 })
   }, now)
   assert.equal(calls.length, 2)
-  assert.deepEqual(result, { parameterName: '/gscode/prod/service-tokens/ops-deployment-internal', version: 1 })
+  assert.deepEqual(result, { parameterName: '/gscode/prod/service-tokens/ops-deployment-internal', version: 1, chartKey: 'opsDeploymentInternal' })
   await assert.rejects(readFile(snapshot), { code: 'ENOENT' })
   assert.equal(await readFile(options.tokenFile, 'utf8'), token)
   assert.deepEqual((await readdir(directory)).sort(), ['ops.token', 'public.pem'])
+})
+
+test('배포 플랫폼 → 운영 관리 용도는 그 용도의 클레임만 받고 별도 SSM 경로에 등록한다', async (t) => {
+  const { options } = await fixture(t)
+  const deploymentToken = jwt({ sub: 'deployment-backend', aud: ['gscode-ops-internal'], scope: 'ops:internal' })
+  await writeFile(options.tokenFile, deploymentToken, { mode: 0o600 })
+  const names = []
+  const run = async (args) => {
+    if (args.includes('get-caller-identity')) return JSON.stringify({ Account: options.expectedAccountId })
+    names.push(args[args.indexOf('--name') + 1])
+    return JSON.stringify({ Version: 3 })
+  }
+  const result = await publishToken({ ...options, purpose: 'DEPLOYMENT_OPS_INTERNAL' }, run, now)
+  assert.deepEqual(result, { parameterName: '/gscode/prod/service-tokens/deployment-ops-internal', version: 3, chartKey: 'deploymentOpsInternal' })
+  assert.deepEqual(names, ['/gscode/prod/service-tokens/deployment-ops-internal'])
+
+  // 용도를 바꿔 등록하지 못하게, 다른 용도의 토큰과 모르는 용도는 AWS 호출 전에 거절합니다.
+  await assert.rejects(publishToken(options, run, now), /내부 호출 용도/)
+  await writeFile(options.tokenFile, jwt(), { mode: 0o600 })
+  await assert.rejects(publishToken({ ...options, purpose: 'DEPLOYMENT_OPS_INTERNAL' }, run, now), /내부 호출 용도/)
+  await assert.rejects(publishToken({ ...options, purpose: 'HEALTH_CHECK' }, run, now), /SSM 경로/)
+  assert.equal(names.length, 1)
 })
 
 test('다른 계정이면 SSM에 쓰지 않는다', async (t) => {

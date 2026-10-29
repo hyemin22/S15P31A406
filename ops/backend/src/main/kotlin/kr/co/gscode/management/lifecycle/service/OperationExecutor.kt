@@ -23,7 +23,8 @@ import java.util.concurrent.TimeUnit
  * - 실패 기록(`*_FAILED`와 실패 알림)을 남기다 예외가 나면, 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 남긴다.
  *   되돌리기처럼 실패한 단계가 이미 한 일을 반복하지 않기 위해서다.
  * - 재시도는 상한이 없다. 시작한 지 30분이 지나도 재시도 중이면 관리자에게 `[작업 지연]`을 한 번 보낸다.
- * - 절차가 없는 작업은 건드리지 않는다.
+ * - 절차가 없는 작업은 건드리지 않는다. 단 정리 2단계(ADR 0033)로 없앤 작업(보관·보관 복구)이 남아 있으면 실패로 닫는다.
+ *   그대로 두면 진행 중 작업으로 남아 그 앱의 중지·재시작·연장·폐기가 모두 막히기 때문이다.
  */
 @Component
 class OperationExecutor(
@@ -59,7 +60,11 @@ class OperationExecutor(
         delayAlerted.retainAll(runningIds)
         val now = clock.instant()
         for (operation in operations) {
-            val procedure = procedures[operation.operation] ?: continue
+            val procedure = procedures[operation.operation]
+            if (procedure == null) {
+                if (operation.operation.startableFrom.isEmpty()) closeRetired(operation)
+                continue
+            }
             val retry = retries[operation.startedEventId]
             if (retry != null && retry.at.isAfter(now)) continue
             if (!running.add(operation.startedEventId)) continue
@@ -118,6 +123,15 @@ class OperationExecutor(
             }
         }
         retries.remove(operation.startedEventId)
+    }
+
+    /** 없앤 작업을 닫는다. 실패하면 다음 확인 때 다시 시도한다. */
+    private fun closeRetired(operation: RunningOperation) {
+        try {
+            operationResultRecorder.closeRetired(operation)
+        } catch (e: Exception) {
+            log.error("없앤 작업을 닫지 못했습니다. 다음 확인 때 다시 시도합니다. appId={}, operation={}", operation.appId, operation.operation, e)
+        }
     }
 
     /** 실패 기록을 남긴다. 기록하다 예외가 나면 [index] 단계를 다시 실행하지 않고 기본 대기 시간 뒤 기록만 다시 시도한다. */

@@ -79,7 +79,9 @@ test('kube-state-metrics는 노드·pod·Deployment만 읽고 대시보드가 �
   assert.ok(ksm)
   assert.match(ksm, /image: registry\.k8s\.io\/kube-state-metrics\/kube-state-metrics:v2\.20\.0/)
   assert.match(ksm, /- --resources=nodes,pods,deployments\n/)
-  assert.match(ksm, /- --metric-allowlist=kube_node_info,kube_node_status_condition,kube_node_status_capacity,kube_node_status_allocatable,kube_pod_status_phase,kube_pod_status_ready,kube_pod_container_status_restarts_total,kube_pod_container_status_waiting_reason,kube_pod_container_resource_requests,kube_pod_container_resource_limits,kube_deployment_spec_replicas,kube_deployment_status_replicas_available\n/)
+  assert.match(ksm, /- --metric-allowlist=kube_node_info,kube_node_status_condition,kube_node_status_capacity,kube_node_status_allocatable,kube_pod_status_phase,kube_pod_status_ready,kube_pod_container_status_restarts_total,kube_pod_container_status_waiting_reason,kube_pod_container_resource_requests,kube_pod_container_resource_limits,kube_deployment_spec_replicas,kube_deployment_status_replicas_available,kube_pod_info,kube_node_labels\n/)
+  // 노드 라벨은 노드 그룹 하나만 냅니다.
+  assert.match(ksm, /- --metric-labels-allowlist=nodes=\[eks\.amazonaws\.com\/nodegroup\]\n/)
   assert.match(ksm, /requests:\n\s+cpu: 10m\n\s+memory: 32Mi/)
   assert.match(ksm, /nodeSelector:\n\s+gscode\.kr\/zone: platform/)
   // Agent가 static_configs로 부르는 Service 주소(kube-state-metrics.monitoring.svc:8080)입니다.
@@ -178,8 +180,11 @@ const ksm = [
   `kube_node_status_capacity{node="${node}",resource="ephemeral_storage",unit="byte"} 53675536384`,
   `kube_node_status_allocatable{node="${node}",resource="cpu",unit="core"} 1.93`,
   `kube_node_status_allocatable{node="${node}",resource="pods",unit="integer"} 110`,
+  `kube_node_status_allocatable{node="${node}",resource="ephemeral_storage",unit="byte"} 48307982735`,
+  `kube_node_labels{node="${node}",label_eks_amazonaws_com_nodegroup="service-20261023012345678900000002"} 1`,
   'kube_pod_status_phase{namespace="app-3",pod="oil-stock-3-r1-abcde",uid="u1",phase="Running"} 1',
   'kube_pod_status_phase{namespace="app-3",pod="oil-stock-3-r1-abcde",uid="u1",phase="Failed"} 0',
+  `kube_pod_info{namespace="app-3",pod="oil-stock-3-r1-abcde",uid="u1",host_ip="10.0.1.23",pod_ip="10.0.1.77",node="${node}",created_by_kind="ReplicaSet",created_by_name="oil-stock-3-r1-7c9d8f6b5",priority_class="",host_network="false"} 1`,
   'kube_pod_status_ready{namespace="gscode",pod="auth-6d8f9c7b5-xyz12",uid="u2",condition="false"} 1',
   'kube_pod_container_status_restarts_total{namespace="gscode",pod="auth-6d8f9c7b5-xyz12",uid="u2",container="auth"} 3',
   `kube_pod_container_resource_requests{namespace="app-3",pod="oil-stock-3-r1-abcde",uid="u1",container="app",node="${node}",resource="cpu",unit="core"} 0.1`,
@@ -264,9 +269,9 @@ test('수집한 지표를 줄여 cluster·node·app_id 라벨과 함께 EC2 Prom
     assert.deepEqual(names, [
       'container_cpu_usage_seconds_total', 'container_memory_working_set_bytes',
       'kube_deployment_spec_replicas', 'kube_deployment_status_replicas_available',
-      'kube_node_info', 'kube_node_status_allocatable', 'kube_node_status_capacity', 'kube_node_status_condition',
+      'kube_node_info', 'kube_node_labels', 'kube_node_status_allocatable', 'kube_node_status_capacity', 'kube_node_status_condition',
       'kube_pod_container_resource_limits', 'kube_pod_container_resource_requests', 'kube_pod_container_status_restarts_total',
-      'kube_pod_status_phase', 'kube_pod_status_ready',
+      'kube_pod_info', 'kube_pod_status_phase', 'kube_pod_status_ready',
       'kubelet_running_pods', 'kubelet_volume_stats_capacity_bytes', 'kubelet_volume_stats_used_bytes',
       'prometheus_agent_active_series', 'prometheus_remote_storage_bytes_total', 'prometheus_remote_storage_highest_timestamp_in_seconds',
       'prometheus_remote_storage_queue_highest_sent_timestamp_seconds', 'prometheus_remote_storage_samples_failed_total',
@@ -290,14 +295,22 @@ test('수집한 지표를 줄여 cluster·node·app_id 라벨과 함께 EC2 Prom
     })
     assert.equal(named('container_cpu_usage_seconds_total').length, 3, summary)
 
-    // kube-state-metrics: Ready 상태와 CPU·메모리 용량·예약만, uid 없이, 사용자 앱에는 app_id가 붙습니다.
+    // kube-state-metrics: Ready 상태와 CPU·메모리 용량·예약(노드 pod 상한 포함)만, uid 없이, 사용자 앱에는 app_id가 붙습니다.
     assert.deepEqual(named('kube_node_status_condition').map((s) => s.condition + '/' + s.status).sort(), ['Ready/false', 'Ready/true'])
     assert.deepEqual(named('kube_node_status_capacity').map((s) => s.resource).sort(), ['cpu', 'memory'])
-    assert.deepEqual(named('kube_node_status_allocatable').map((s) => s.resource), ['cpu'])
+    assert.deepEqual(named('kube_node_status_allocatable').map((s) => s.resource).sort(), ['cpu', 'pods'])
     assert.deepEqual(named('kube_pod_container_resource_requests').map((s) => s.resource), ['cpu'])
     assert.deepEqual(named('kube_pod_container_resource_limits').map((s) => s.resource), ['memory'])
     assert.ok(got.every((s) => !('uid' in s) && !('__tmp_keep' in s)), summary)
     assert.deepEqual(named('kube_pod_status_phase').map((s) => s.app_id), ['3', '3'])
+    // 노드 그룹별 pod 수: pod는 namespace·pod·node만, 노드 그룹은 Terraform 접미사를 뗀 nodegroup 라벨로 남습니다.
+    assert.deepEqual(named('kube_pod_info'), [{
+      __name__: 'kube_pod_info', app_id: '3', cluster: 'gscode-eks', instance: 'kube-state-metrics', job: 'kube-state-metrics',
+      namespace: 'app-3', node, pod: 'oil-stock-3-r1-abcde',
+    }], summary)
+    assert.deepEqual(named('kube_node_labels'), [{
+      __name__: 'kube_node_labels', cluster: 'gscode-eks', instance: 'kube-state-metrics', job: 'kube-state-metrics', node, nodegroup: 'service',
+    }], summary)
     assert.deepEqual(named('kube_deployment_spec_replicas'), [{
       __name__: 'kube_deployment_spec_replicas', cluster: 'gscode-eks', deployment: 'auth', instance: 'kube-state-metrics',
       job: 'kube-state-metrics', namespace: 'gscode',

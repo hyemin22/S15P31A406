@@ -7,14 +7,17 @@ import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
+import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.domain.DomainProblem
 import kr.co.gscode.deployment.project.domain.ServiceDomainRule
+import kr.co.gscode.deployment.project.domain.TemplateAppTypes
 import kr.co.gscode.deployment.project.dto.AdminProjectResponse
 import kr.co.gscode.deployment.project.dto.AdminProjectSort
 import kr.co.gscode.deployment.project.dto.AppStage
@@ -32,6 +35,7 @@ import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.template.domain.Template
 import kr.co.gscode.deployment.template.repository.TemplateRepository
 import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureProperties
 import kr.co.gscode.deployment.thumbnail.ThumbnailService
@@ -225,6 +229,7 @@ class ProjectService(
         val template =
             templateRepository.findByIdOrNull(checkNotNull(request.templateId))?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.TEMPLATE_NOT_FOUND)
+        val type = appTypeOf(template, request.type)
         val dataSourceIds = request.dataSourceIds.distinct()
         val dataSources = dataSourceRepository.findAllById(dataSourceIds)
         if (dataSources.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
@@ -245,7 +250,7 @@ class ProjectService(
             App(
                 name = name,
                 domain = domain,
-                type = checkNotNull(request.type),
+                type = type,
                 category = checkNotNull(request.category),
                 description = request.description,
                 owner = owner,
@@ -343,6 +348,7 @@ class ProjectService(
         val template =
             templateRepository.findByIdOrNull(checkNotNull(request.templateId))?.takeIf { it.isActive }
                 ?: throw BusinessException(ErrorCode.TEMPLATE_NOT_FOUND)
+        val type = appTypeOf(template, request.type)
 
         // 썸네일은 앱 ID에 묶여 있어 옮기지 않습니다. 새 앱은 확인용 배포 뒤 자동 촬영되거나 다시 올립니다.
         thumbnailService.discard(source)
@@ -359,7 +365,7 @@ class ProjectService(
             App(
                 name = name,
                 domain = domain,
-                type = checkNotNull(request.type),
+                type = type,
                 category = checkNotNull(request.category),
                 description = request.description?.trim()?.ifEmpty { null },
                 owner = source.owner,
@@ -376,6 +382,34 @@ class ProjectService(
         accessCache.appsChanged()
         return detail(saved, memberId)
     }
+
+    /**
+     * 등록(PROJ-04)·이관(PROJ-10)으로 만들 앱의 타입입니다. 템플릿이 정하므로([TemplateAppTypes]) 요청에 없으면 템플릿 값을 쓰고,
+     * 있으면 템플릿과 같아야 합니다. `FE_ONLY`·`FE_BE_DB`는 지난 기록용이라 새로 만들지 않습니다(S15P31A406-340).
+     * 어긋나면 빌드 검사(G-04)까지 가지 않고 ERR-COMMON-01로 바로 알립니다.
+     */
+    private fun appTypeOf(
+        template: Template,
+        requested: AppType?,
+    ): AppType {
+        when (requested) {
+            AppType.FE_ONLY -> throw invalidType("FE_ONLY 앱은 새로 만들 수 없습니다. frontend 템플릿(STATIC_WEBSITE)이나 fullstack 템플릿(FE_BE)을 골라 주세요.")
+            AppType.FE_BE_DB -> throw invalidType("FE_BE_DB 앱은 새로 만들 수 없습니다. 앱 DB가 필요해도 fullstack 템플릿(FE_BE)으로 만들어 주세요.")
+            else -> {}
+        }
+        val expected =
+            TemplateAppTypes.of(template.name)
+                ?: throw BusinessException(
+                    ErrorCode.INVALID_REQUEST,
+                    listOf(ErrorResponse.FieldError("templateId", "이 템플릿으로는 프로젝트를 만들 수 없습니다. frontend나 fullstack 템플릿을 골라 주세요.")),
+                )
+        if (requested != null && requested != expected) {
+            throw invalidType("${template.name} 템플릿은 ${expected.name} 앱만 만들 수 있습니다. type을 ${expected.name}로 보내거나 비워 주세요.")
+        }
+        return expected
+    }
+
+    private fun invalidType(reason: String) = BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("type", reason)))
 
     /** 폐기되지 않은 앱 행을 잠그고, 담당 현업자나 관리자인지 확인합니다. */
     private fun lockForOwnerOrAdmin(

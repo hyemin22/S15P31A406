@@ -103,20 +103,20 @@ describe('PublishRequestStatusView', () => {
     expect(buttonByText(wrapper, '요청 취소').exists()).toBe(true)
   })
 
-  it('제목 위에 대시보드 › 앱 이름 › 공개 요청 현황 위치를 보여 준다', async () => {
+  it('제목 위에 앱 만들기 › 앱 이름 › 공개 요청 현황 위치를 보여 준다', async () => {
     const wrapper = await mountStatus(
       vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
     )
 
     const nav = wrapper.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
-      ['대시보드', '/dashboard'],
+      ['앱 만들기', '/dashboard'],
       ['판매량 대시보드', '/apps/3'],
     ])
-    expect(nav.text()).toBe('대시보드판매량 대시보드공개 요청 현황')
+    expect(nav.text()).toBe('앱 만들기판매량 대시보드공개 요청 현황')
   })
 
-  it('요청을 받기 전에는 위치 표시를 그리지 않고, 못 받으면 대시보드만 잇는다', async () => {
+  it('요청을 받기 전에는 위치 표시를 그리지 않고, 못 받으면 앱 만들기만 잇는다', async () => {
     const pending = await mountStatus(vi.fn<typeof fetch>(() => new Promise<Response>(() => {})))
     expect(pending.find('nav[aria-label="위치"]').exists()).toBe(false)
 
@@ -130,7 +130,7 @@ describe('PublishRequestStatusView', () => {
     expect(failed.find('h2').text()).toBe('공개 요청 현황')
     const nav = failed.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => link.attributes('href'))).toEqual(['/dashboard'])
-    expect(nav.text()).toBe('대시보드공개 요청 현황')
+    expect(nav.text()).toBe('앱 만들기공개 요청 현황')
   })
 
   it('요청 취소는 한 번 더 확인한 뒤 보내고, 취소된 결과를 보여준다', async () => {
@@ -246,7 +246,7 @@ describe('PublishRequestStatusView', () => {
 
     expect(wrapper.find('h2').text()).toBe('요청을 찾을 수 없습니다')
     expect(wrapper.findAll('nav[aria-label="위치"] a').map((link) => link.text())).toEqual([
-      '대시보드',
+      '앱 만들기',
     ])
   })
 })

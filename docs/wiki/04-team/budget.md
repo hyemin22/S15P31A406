@@ -25,14 +25,14 @@
 | --- | ---: | --- | ---: | ---: | ---: |
 | EKS 워커 노드 (평소) | 85.58 | t4g.medium + gp3 50GB, Cluster Autoscaler로 평소 2대([ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)) | 57.06 | −28.52 | −39,928 |
 | EKS 워커 노드 (최대) | 85.58 | 그룹당 최대 3대, 모두 6대 | 171.18 | **+85.60** | **+119,840** |
-| RDBMS | 54.35 | db.t4g.small 단일 AZ, gp3 30GB, 백업 7일 | 26.81 | −27.54 | −38,556 |
+| RDBMS | 54.35 | db.t4g.small 단일 AZ, gp3 30GB, 백업 7일. 앱 DB도 같은 30GB 안(플랫폼 예약 10GB, 앱 몫 20GB, 저장공간 자동 확장 없음, [ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#13-용량-관리)) | 26.81 | −27.54 | −38,556 |
 | 쿠버네티스 클러스터, ALB, NAT, 공인 IP, ECR, S3, Route 53 | 147.13 | 신청과 같음(ECR 저장소는 2개 → 5개지만 요금은 저장 용량 기준) | 147.13 | 0 | 0 |
 | 비밀값 저장소 | 0 | SSM Parameter Store Standard(SecureString, 기본 KMS 키) 20개 안팎. 저장·Standard 처리량 무료. RDS 마스터 비밀번호도 여기로 옮김(Secrets Manager 0.40/월 없앰, [ADR 0023](../02-architecture/adr/0023-platform-ci-gitlab-runner-gitops.md)) | 0 | 0 | 0 |
 | 암호화 키 | 0 | 없음. EKS 기본 암호화(AWS 소유 키, 무료)를 씀. 모듈 기본값이 만든 고객 관리 KMS 키(월 1.00)는 클러스터를 다시 만들어 없앰(2026-10-23) | 0 | 0 | 0 |
 | EKS 제어 평면 로그 | 0 | 끔(2026-10-23). 조사할 때만 잠시 켬 | 0 | 0 | 0 |
 | 인증 서버 Redis, 플랫폼 CI Runner | 0 | 클러스터 안 Redis pod, SSAFY EC2(기본 지급 서버)의 GitLab Runner | 0 | 0 | 0 |
 | 로그 전송(EKS → SSAFY EC2 Loki) | 0 | Fluent Bit DaemonSet([ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). NAT 처리 GB당 0.045 + 인터넷 전송 GB당 0.09(계정 전체 월 100GB까지 무료). 하루 0.1~0.3GB로 보면 월 3~9GB. **운영 적용 뒤 측정해 고침** | 0.14~0.41 | +0.14~0.41 | +196~574 |
-| 지표 전송(EKS → SSAFY EC2 Prometheus) | 0 | Prometheus Agent remote_write([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 같은 NAT 단가. 시계열 1,500개 안팎을 30초마다(초당 50샘플, 샘플당 20~40바이트) 보내 하루 0.1~0.2GB, 월 3~6GB. CloudWatch Container Insights는 쓰지 않음. **운영 적용 뒤 측정해 고침** | 0.14~0.27 | +0.14~0.27 | +196~378 |
+| 지표 전송(EKS → SSAFY EC2 Prometheus) | 0 | Prometheus Agent remote_write([ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 같은 NAT 단가. 시계열 1,600개 안팎(노드 그룹별 pod 수 포함)을 30초마다(초당 53샘플, 샘플당 20~40바이트) 보내 하루 0.1~0.2GB, 월 3~6GB. CloudWatch Container Insights는 쓰지 않음. **운영 적용 뒤 측정해 고침** | 0.14~0.27 | +0.14~0.27 | +196~378 |
 
 | 합계 | 신청(USD) | 추정(USD) | 차이(USD) | 차이(원) |
 | --- | ---: | ---: | ---: | ---: |

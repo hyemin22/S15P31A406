@@ -607,7 +607,7 @@ class UserManagementTests {
     fun corsAllowsRolePatchFromConfiguredOrigin() {
         mvc
             .options("/api/v1/users/1/role") {
-                header("Origin", "https://localhost:5173")
+                header("Origin", "https://gscode.localhost:5173")
                 header("Access-Control-Request-Method", "PATCH")
                 header("Access-Control-Request-Headers", "Authorization,Content-Type")
             }.andExpect { status { isOk() } }

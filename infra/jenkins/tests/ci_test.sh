@@ -206,13 +206,16 @@ run_thumbnail() {
   echo "$dir"
 }
 
+webp="$WORK/shot.webp"
+printf 'RIFF\x10\x00\x00\x00WEBPVP8 fake-webp' >"$webp"
 jpeg="$WORK/shot.jpg"
 printf '\xff\xd8\xff\xe0fake-jpeg' >"$jpeg"
 png="$WORK/shot.png"
 printf '\x89PNG\r\n\x1a\n' >"$png"
 
-dir=$(run_thumbnail ok https://sales.dev.gscode.co.kr/ "$jpeg")
+dir=$(run_thumbnail ok https://sales.dev.gscode.co.kr/ "$webp")
 check "촬영 성공은 0으로 끝난다" status_is "$dir" 0
+check "WebP는 image/webp, thumbnail.webp로 올린다" grep -q "^file=@.*;type=image/webp;filename=thumbnail.webp$" "$dir/curl.args"
 check "촬영 결과를 썸네일 웹훅 주소로 올린다" grep -qx "https://deploy.example.invalid/api/v1/webhooks/thumbnails" "$dir/curl.args"
 check "프로젝트·배포 ID·파일을 함께 보낸다" grep -qx "requestId=12-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$dir/curl.args"
 check "업로드는 PUT이다" grep -qx "PUT" "$dir/curl.args"
@@ -228,16 +231,24 @@ for target in https://sales.gscode.co.kr/ https://evil.example/ "https://sales.d
   check "거절하면 촬영하지 않는다: $target" test ! -f "$dir/docker.args"
 done
 
-dir=$(run_thumbnail png https://sales.dev.gscode.co.kr/ "$png")
-check "JPEG가 아니면 실패한다" status_is "$dir" 1
-check "JPEG가 아니면 올리지 않는다" test ! -f "$dir/curl.args"
+dir=$(run_thumbnail jpeg https://sales.dev.gscode.co.kr/ "$jpeg")
+check "WebP로 바꾸지 못한 JPEG도 올린다" status_is "$dir" 0
+check "JPEG는 image/jpeg, thumbnail.jpg로 올린다" grep -q "^file=@.*;type=image/jpeg;filename=thumbnail.jpg$" "$dir/curl.args"
+
+riff="$WORK/shot.wav"
+printf 'RIFF\x10\x00\x00\x00WAVEfmt ' >"$riff"
+for shot in "$png" "$riff"; do
+  dir=$(run_thumbnail "format-$(basename "$shot")" https://sales.dev.gscode.co.kr/ "$shot")
+  check "WebP·JPEG가 아니면 실패한다: $(basename "$shot")" status_is "$dir" 1
+  check "WebP·JPEG가 아니면 올리지 않는다: $(basename "$shot")" test ! -f "$dir/curl.args"
+done
 
 empty="$WORK/empty.jpg"
 : >"$empty"
 dir=$(run_thumbnail empty https://sales.dev.gscode.co.kr/ "$empty")
 check "빈 결과는 실패한다" status_is "$dir" 1
 
-dir=$(FAKE_CURL_STATUS=22 run_thumbnail upload-fail http://sales.dev.gscode.localhost/ "$jpeg")
+dir=$(FAKE_CURL_STATUS=22 run_thumbnail upload-fail http://sales.dev.gscode.localhost/ "$webp")
 check "올리지 못하면 실패한다(로컬 http 주소는 받는다)" status_is "$dir" 1
 check "올리지 못한 이유에 주소·토큰을 쓰지 않는다" bash -c "! grep -q 'secret-\|deploy.example' '$dir/out.log'"
 

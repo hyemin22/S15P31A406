@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HistoryIcon } from '@lucide/vue'
-import type { AppType, CleanupItem, CleanupStage, Operation } from '@/api/lifecycle'
+import type { CleanupItem, CleanupStage } from '@/api/lifecycle'
 import { errorMessage } from '@/api/client'
 import { getCleanupList } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
@@ -19,11 +19,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import ListPagination from '@/components/common/ListPagination.vue'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import { OPERATION_LABEL, TYPE_LABEL } from '@/components/common/serviceLabels'
 
 interface StageInfo {
   title: string
@@ -56,21 +58,6 @@ const STAGE_INFO: Record<CleanupStage, StageInfo> = {
   },
 }
 const STAGES: CleanupStage[] = ['INACTIVE', 'STOPPED', 'DISPOSED']
-
-const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
-}
-
-const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
-  RESTART: '재시작',
-  ARCHIVE: '보관',
-  RESTORE: '복구',
-  DISPOSE: '폐기',
-}
 
 const BREADCRUMBS = [{ label: '운영 현황', to: { name: 'service-list' } }]
 const PAGE_SIZE = 20
@@ -167,8 +154,8 @@ watch([selectedStage, page], loadList, { immediate: true })
 loadCounts()
 
 // 고른 앱의 작업이 끝나면 단계가 바뀌었을 수 있으므로 목록과 개수를 다시 불러옵니다.
-watch(history.inProgress, (now, before) => {
-  if (!before || now) return
+// 다른 앱을 골라 이력이 바뀐 것은 작업이 끝난 것이 아니므로 다시 불러오지 않습니다.
+history.onFinished(() => {
   loadList()
   loadCounts()
 })
@@ -304,23 +291,13 @@ watch(history.inProgress, (now, before) => {
           </TableEmpty>
         </TableBody>
       </Table>
-      <div
-        v-if="pageCount > 1 || page > 1"
-        class="flex items-center justify-end gap-2 border-t px-6 py-3 text-caption"
-      >
-        <Button variant="secondary" size="sm" :disabled="page <= 1" @click="goToPage(page - 1)">
-          이전
-        </Button>
-        <span class="tabular-nums">{{ page }} / {{ pageCount }}</span>
-        <Button
-          variant="secondary"
-          size="sm"
-          :disabled="page >= pageCount"
-          @click="goToPage(page + 1)"
-        >
-          다음
-        </Button>
-      </div>
+      <ListPagination
+        class="justify-end border-t px-6 py-3 text-caption"
+        :page="page"
+        :page-count="pageCount"
+        :disabled="loading"
+        @change="goToPage"
+      />
     </SectionCard>
 
     <SectionCard :title="selectedItem ? `${selectedItem.name} 처리 이력` : '처리 이력'">

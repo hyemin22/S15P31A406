@@ -23,7 +23,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 ## 핵심 기능
 
 - **개발 가드레일**: 표준 템플릿(Vue 3 + Spring Boot/Kotlin), Scaffold 생성, SSO·공통 UI·데이터 연계 샘플, Unit/Integration/E2E 테스트 환경
-- **배포 플랫폼**: 사내망 CI/CD 파이프라인, Azure AD/SAML SSO 로그인·권한, 배포 요청·승인 Workflow, 요청·배포 이력
+- **배포 플랫폼**: 사내망 CI/CD 파이프라인, Azure AD/OIDC SSO 로그인·권한, 배포 요청·승인 Workflow, 요청·배포 이력
 - **운영 관리**: 서비스 현황 모니터링, 대시보드 활용도 분석, 비활성 서비스 식별·Lifecycle 관리
 - **GSC 거버넌스 RAG**: GSC 데이터·보안 정책 기반 개발 기준 질의응답
 - **검증**: 가드레일로 샘플 대시보드 3종을 개발하고 플랫폼으로 배포
@@ -39,7 +39,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 | UI | shadcn-vue (Tailwind CSS v4, Lucide), 폰트 Pretendard |
 | Backend | Kotlin, Spring Boot, RESTful API |
 | Database / Data Lake | PostgreSQL 16, AWS Athena |
-| 인증 / 보안 | Azure AD (Microsoft Entra ID), SAML SSO |
+| 인증 / 보안 | Azure AD (Microsoft Entra ID), OIDC SSO |
 | CI/CD · 형상관리 | GitLab, Jenkins |
 | 인프라 | AWS EKS, ECR, ALB, RDS, S3, Route 53 |
 | 오픈소스 | ESLint, ktlint, SonarQube, Trivy, Prometheus, Grafana, Helm, Swagger(springdoc) |
@@ -55,7 +55,7 @@ GSCode는 이 문제를 두 축으로 해결합니다.
 ├── settings.gradle.kts       # 백엔드 Gradle 멀티 프로젝트 (auth, deployment, ops, auth-token, rules, notification-webhook)
 ├── build.gradle.kts          # 백엔드 공통 빌드 설정 (플러그인 버전, JDK 21, Kotlin, ktlint)
 ├── gradlew, gradle/          # Gradle wrapper
-├── auth/                     # 인증 서버: SAML SSO, 플랫폼 JWT 발급, Redis 로그인 세션 (Spring Boot/Kotlin)
+├── auth/                     # 인증 서버: OIDC SSO, 플랫폼 JWT 발급, Redis 로그인 세션 (Spring Boot/Kotlin)
 ├── common/
 │   ├── auth-token/           # 백엔드 공통 모듈: 플랫폼 JWT 역할·클레임·검증
 │   └── notification-webhook/ # 백엔드 공통 모듈: Teams·Outlook 웹훅 알림 발송

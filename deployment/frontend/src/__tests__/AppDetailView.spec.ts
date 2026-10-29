@@ -9,6 +9,9 @@ vi.mock('@/auth/runtime', () => ({
   }),
 }))
 
+// 서버 로그 카드(LOG-01)는 AppLogsSection.spec.ts에서 검증합니다. 이 화면 테스트에서는 응답을 기다리게 둡니다.
+vi.mock('../api/appLogs', () => ({ getAppLogs: () => new Promise(() => {}) }))
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -85,11 +88,22 @@ async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
   return wrapper
 }
 
+/** 서버가 있는 앱의 환경 변수 카드가 부르는 ENV-01 응답(비어 있음) */
+const EMPTY_ENV = {
+  projectId: 3,
+  variables: [],
+  runningEnvs: [],
+  maxVariables: 50,
+  maxValueBytes: 4096,
+}
+
 /** 이 프로젝트 값으로 바꿔 화면을 띄웁니다. */
 async function mountProject(overrides: Partial<ProjectDetail>) {
   return mountView(
-    vi.fn<typeof fetch>(async () =>
-      jsonResponse(200, { data: { ...PROJECT, ...overrides } }),
+    vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith('/env')
+        ? jsonResponse(200, { data: EMPTY_ENV })
+        : jsonResponse(200, { data: { ...PROJECT, ...overrides } }),
     ) as unknown as ReturnType<typeof fetchFor>,
   )
 }
@@ -184,7 +198,7 @@ describe('AppDetailView', () => {
     expect(editButton(await mountView(fetchFor()))).toBeDefined()
   })
 
-  it('서비스 주소를 입력해야 삭제할 수 있고, 지우면 대시보드로 돌아간다', async () => {
+  it('서비스 주소를 입력해야 삭제할 수 있고, 지우면 앱 만들기로 돌아간다', async () => {
     const fetchMock = fetchFor(undefined, new Response(null, { status: 204 }))
     const replace = vi.spyOn(router, 'replace')
     const wrapper = await mountView(fetchMock)
@@ -481,10 +495,10 @@ describe('AppDetailView', () => {
     expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('준비 중')
   })
 
-  it('위치 표시 첫 항목은 제작자에게 대시보드, 다른 사람에게 앱 스토어로 둔다', async () => {
+  it('위치 표시 첫 항목은 제작자에게 앱 만들기, 다른 사람에게 앱 스토어로 둔다', async () => {
     const owner = await mountView(fetchFor())
     const ownerCrumb = owner.find('nav[aria-label="위치"] a')
-    expect(ownerCrumb.text()).toBe('대시보드')
+    expect(ownerCrumb.text()).toBe('앱 만들기')
     expect(ownerCrumb.attributes('href')).toBe('/dashboard')
     owner.unmount()
 
@@ -688,7 +702,7 @@ describe('AppDetailView', () => {
       replace.mockRestore()
     })
 
-    it('운영 관리 주소가 없으면 지운 뒤 대시보드로 돌아간다', async () => {
+    it('운영 관리 주소가 없으면 지운 뒤 앱 만들기로 돌아간다', async () => {
       vi.stubEnv('VITE_OPS_URL', '')
       sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
       const replace = vi.spyOn(router, 'replace')
@@ -701,6 +715,25 @@ describe('AppDetailView', () => {
       expect(replace).toHaveBeenCalledWith({ name: 'dashboard' })
       replace.mockRestore()
     })
+  })
+
+  it('환경 변수 카드는 담당 현업자와 관리자에게만 두고, 화면만 있는 앱은 API를 부르지 않는다', async () => {
+    const fetchMock = fetchFor()
+    const owner = await mountView(fetchMock)
+    expect(owner.findAll('h3').map((h) => h.text())).toContain('환경 변수')
+    expect(owner.text()).toContain('화면만 있는 앱은 환경 변수를 쓸 수 없습니다')
+    expect(fetchMock.mock.calls.every(([input]) => !String(input).endsWith('/env'))).toBe(true)
+    document.body.innerHTML = ''
+
+    sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
+    const visitor = await mountProject({ type: 'FE_BE' })
+    expect(visitor.findAll('h3').map((h) => h.text())).not.toContain('환경 변수')
+    document.body.innerHTML = ''
+
+    sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
+    const admin = await mountProject({ type: 'FE_BE' })
+    expect(admin.findAll('h3').map((h) => h.text())).toContain('환경 변수')
+    expect(admin.text()).toContain('담당 현업자만 바꿀 수 있습니다')
   })
 
   it('정보에 공개 범위를 두지 않고, 분류를 배지로 보여 준다', async () => {

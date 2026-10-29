@@ -76,3 +76,25 @@ livenessProbe:
   periodSeconds: 20
   failureThreshold: 3
 {{- end -}}
+
+{{/* 운영 관리의 폐기 전 백업과 공용 DB 앱 전용 테이블 삭제(S15P31A406-329, 운영 관리 README 「공용 PostgreSQL 백업」).
+     같은 RDS를 앱 전용 계정(gscode_app, 테이블 소유자)으로 덤프·삭제하고, 백업은 운영 관리 버킷의 backup/ 아래에 둡니다.
+     버킷은 global.aws.opsBucket, 비우면 가이드 버킷 이름(<이름>-guides-<계정>)에서 만듭니다(infra/terraform/platform/s3.tf와 같은 규칙).
+     버킷을 정할 수 없으면 넣지 않습니다. 그러면 가짜 백업이 남아, 가짜를 허용하지 않는 한 운영 관리가 기동하지 않습니다. */}}
+{{- define "platform-apps.opsBackupEnv" -}}
+{{- $g := .Values.global -}}
+{{- $guides := $g.aws.guidesBucket | default "" -}}
+{{- $bucket := $g.aws.opsBucket | default (ternary (replace "-guides-" "-ops-" $guides) "" (contains "-guides-" $guides)) -}}
+{{- if $bucket }}
+- {name: OPS_BACKUP_MODE, value: "shared-db"}
+- {name: OPS_SHARED_TABLES_MODE, value: "jdbc"}
+- {name: OPS_BACKUP_DB_HOST, value: {{ $g.db.host | quote }}}
+- {name: OPS_BACKUP_DB_NAME, value: {{ $g.db.name | quote }}}
+- {name: OPS_BACKUP_DB_USERNAME, value: {{ $g.db.username | quote }}}
+- {name: OPS_BACKUP_DB_SSL_MODE, value: "require"}
+- {name: OPS_BACKUP_S3_BUCKET, value: {{ $bucket | quote }}}
+- {name: OPS_BACKUP_S3_REGION, value: {{ $g.aws.region | quote }}}
+- name: OPS_BACKUP_DB_PASSWORD
+  valueFrom: {secretKeyRef: {name: db-app, key: password}}
+{{- end }}
+{{- end -}}

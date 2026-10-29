@@ -18,6 +18,7 @@
 | [0004](0004-2026-10-27-app-develop-deploy-status.md) | 2026-10-27 | 앱의 최근 확인용 배포 상태 추가(`app.develop_deploy_status`, `app.develop_deployment_id`) | 정예준 (yejun614) | ✅ 적용됨(2026-10-28 `db-init.sh --seed`) |
 | [0005](0005-2026-10-27-app-favorite.md) | 2026-10-27 | 앱 즐겨찾기 테이블 추가(`app_favorite`) | 정예준 (yejun614) | ✅ 적용됨(2026-10-28 `db-init.sh --seed`) |
 | [0006](0006-2026-10-28-two-stage-cleanup.md) | 2026-10-28 | 정리 2단계: 폐기 예고 이벤트(`DISPOSE_NOTIFIED`)와 정리 판정 함수 변경 | 나건우 (raddu) | ✅ 적용됨(2026-10-28 `db-init.sh --seed`) |
+| [0007](0007-2026-10-28-member-sso-subject-tenant.md) | 2026-10-28 | 데이터 변경(스키마 그대로): 회원 식별자 `member.sso_subject`를 `<tid>:<oid>`로 | 정예준 (yejun614) | ✅ 적용됨(2026-10-29 `db-init.sh --seed`) |
 
 ## 작성 규칙
 

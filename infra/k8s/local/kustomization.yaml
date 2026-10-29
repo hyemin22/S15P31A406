@@ -6,6 +6,8 @@ kind: Kustomization
 resources:
   - ../platform
   - auth-backend.yaml
+  - auth-oidc-route.yaml
+  - envoyproxy.yaml
 
 configMapGenerator:
   - name: static-gateway-env
@@ -17,11 +19,22 @@ configMapGenerator:
       - S3_PATH_PREFIX=/gscode-static
       - RESOLVER=kube-dns.kube-system.svc.cluster.local
       # 404 안내 화면의 플랫폼 홈 링크. 로컬 배포 포털(npm run dev:https)입니다.
-      - GSCODE_HOME_URL=https://localhost:5173/
+      - GSCODE_HOME_URL=https://gscode.localhost:5173/
       # 앱 주소의 플랫폼 머리말(ADR 0024). 로컬 배포 포털 폴더에서 npm run dev:app-shell(127.0.0.1:5176)로 띄웁니다.
       - APP_SHELL_ORIGIN=http://host.docker.internal:5176
 
 patches:
+  - target:
+      kind: Gateway
+      name: gscode
+    patch: |-
+      - op: add
+        path: /spec/infrastructure
+        value:
+          parametersRef:
+            group: gateway.envoyproxy.io
+            kind: EnvoyProxy
+            name: gscode
   - target:
       kind: Deployment
       name: static-gateway
@@ -58,7 +71,7 @@ patches:
     patch: |-
       - op: replace
         path: /spec/rules/0/filters/0/requestRedirect/hostname
-        value: localhost
+        value: gscode.localhost
       - op: add
         path: /spec/rules/0/filters/0/requestRedirect/port
         value: 5173

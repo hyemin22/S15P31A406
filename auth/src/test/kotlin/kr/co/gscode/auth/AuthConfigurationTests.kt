@@ -18,18 +18,56 @@ import kotlin.test.assertTrue
 
 class AuthConfigurationTests {
     @Test
-    fun `환경 혼용과 배포 환경 SAML 비활성화 및 비보안 쿠키를 차단한다`() {
-        val browser = AuthProperties(listOf("https://localhost:5173"), "https://localhost:5173/auth/callback")
-        val saml =
-            kr.co.gscode.auth.saml
-                .SamlProperties()
+    fun oidcSessionCookieCannotBeWeakenedByEnvironmentOverrides() {
+        val browser = AuthProperties(listOf("https://gscode.localhost:5173"), "https://gscode.localhost:5173/auth/callback")
+        val oidc =
+            kr.co.gscode.auth.oidc
+                .OidcProperties()
+        for ((key, value) in listOf(
+            "name" to "JSESSIONID",
+            "path" to "/login",
+            "domain" to "example.invalid",
+            "secure" to "false",
+            "http-only" to "false",
+            "same-site" to "none",
+        )) {
+            val environment =
+                org.springframework.mock.env
+                    .MockEnvironment()
+                    .withProperty("server.servlet.session.cookie.name", "__Host-gscode_oidc")
+                    .withProperty("server.servlet.session.cookie.$key", value)
+                    .apply { setActiveProfiles("local") }
+            assertFailsWith<IllegalArgumentException> {
+                kr.co.gscode.auth.security
+                    .AuthEnvironmentConfiguration(environment, browser, oidc)
+            }
+        }
+        val environment =
+            org.springframework.mock.env
+                .MockEnvironment()
+                .withProperty("server.servlet.session.cookie.name", "__Host-gscode_oidc")
+                .withProperty("server.servlet.session.tracking-modes", "cookie,url")
+                .apply { setActiveProfiles("local") }
+        assertFailsWith<IllegalArgumentException> {
+            kr.co.gscode.auth.security
+                .AuthEnvironmentConfiguration(environment, browser, oidc)
+        }
+    }
+
+    @Test
+    fun `환경 혼용과 배포 환경 OIDC 비활성화 및 비보안 쿠키를 차단한다`() {
+        val browser = AuthProperties(listOf("https://gscode.localhost:5173"), "https://gscode.localhost:5173/auth/callback")
+        val oidc =
+            kr.co.gscode.auth.oidc
+                .OidcProperties()
         val local =
             org.springframework.mock.env
                 .MockEnvironment()
-                .withProperty("server.servlet.session.cookie.same-site", "none")
+                .withProperty("server.servlet.session.cookie.same-site", "lax")
+                .withProperty("server.servlet.session.cookie.name", "__Host-gscode_oidc")
         local.setActiveProfiles("local")
         kr.co.gscode.auth.security
-            .AuthEnvironmentConfiguration(local, browser, saml)
+            .AuthEnvironmentConfiguration(local, browser, oidc)
         for (profiles in listOf(arrayOf("local", "dev"), arrayOf("dev", "prod"), arrayOf("dev"), arrayOf("prod"))) {
             val env =
                 org.springframework.mock.env
@@ -37,23 +75,27 @@ class AuthConfigurationTests {
             env.setActiveProfiles(*profiles)
             assertFailsWith<IllegalArgumentException> {
                 kr.co.gscode.auth.security
-                    .AuthEnvironmentConfiguration(env, browser, saml)
+                    .AuthEnvironmentConfiguration(env, browser, oidc)
             }
         }
         assertFailsWith<IllegalArgumentException> {
             kr.co.gscode.auth.security
-                .AuthEnvironmentConfiguration(local, browser.copy(secureCookie = false), saml)
+                .AuthEnvironmentConfiguration(local, browser.copy(secureCookie = false), oidc)
         }
         assertFailsWith<IllegalArgumentException> {
             kr.co.gscode.auth.security.AuthEnvironmentConfiguration(
-                local.withProperty("server.servlet.session.cookie.same-site", "lax"),
+                local.withProperty("server.servlet.session.cookie.same-site", "none"),
                 browser,
-                saml,
+                oidc,
             )
         }
         assertFailsWith<IllegalArgumentException> {
-            kr.co.gscode.auth.saml
-                .SamlProperties(enabled = true)
+            kr.co.gscode.auth.oidc.OidcProperties(
+                redirectBaseUrl = TestOidc.BASE_URL,
+                dev =
+                    kr.co.gscode.auth.oidc
+                        .OidcRegistrationProperties(issuerUri = TestOidc.ISSUER),
+            )
         }
     }
 

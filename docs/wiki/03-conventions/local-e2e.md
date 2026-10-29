@@ -4,7 +4,7 @@
 
 | 대상 | 이 환경에서 |
 | --- | --- |
-| 로그인 | 개발용 Entra 앱의 **실제 Azure SAML** (브라우저에서 직접 로그인) |
+| 로그인 | 개발용 Entra 앱의 **실제 Azure OIDC** (브라우저에서 직접 로그인) |
 | 저장소 | **실제 GitLab** (테스트용 그룹에 Fork) |
 | 파이프라인 | **로컬 Jenkins**의 표준 파이프라인(PC의 Docker로 실제 검사·빌드·테스트, 이미지 저장소는 비워 두면 올리지 않음)과 실제 웹훅(HOOK-01) |
 | 화면 | **배포 프론트**의 SSO 로그인(S15P31A406-30)으로 화면을 확인하고, 화면이 없는 API는 **Swagger UI**로 호출. 운영 프론트는 로그인 연결 전이라 화면만 확인 |
@@ -27,11 +27,11 @@ Docker Desktop Kubernetes (infra/k8s/local/bootstrap.sh, 3-1절)
   └ static-gateway         (클러스터 안)       Nginx 정적 게이트웨이. SeaweedFS의 정적 앱 파일 제공, 앱 주소의 플랫폼 머리말(호스트 5176 프록시)
 
 호스트에서 실행
-  ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure SAML
+  ├ auth            https://localhost:8082   local 프로필 + 고정 JWT 키 + Azure OIDC
   ├ deployment BE   http://localhost:8080    JWT 검증 (local이 아닌 프로필로 실행)
-  ├ ops BE          http://localhost:8081    JWT 검증
-  ├ deployment FE   https://localhost:5173   배포 포털, SSO 로그인 콜백 (/api → 8080, 헤더 알림 /api/v1/notifications → 8081)
-  ├ ops FE          https://localhost:5174   운영 관리 (/api → 8081)
+  ├ ops BE          http://localhost:18081    JWT 검증
+  ├ deployment FE   https://gscode.localhost:5173   배포 포털, SSO 로그인 콜백 (/api → 8080, 헤더 알림 /api/v1/notifications → 18081)
+  ├ ops FE          https://admin.gscode.localhost:5174   운영 관리 (/api → 18081)
   ├ 임시 로그인 페이지  https://localhost:5175   선택. 프론트 없이 API만 확인할 때 (tools/local-login)
   └ 앱 머리말        http://127.0.0.1:5176    선택. 앱 주소의 플랫폼 머리말(deployment/frontend의 npm run dev:app-shell, 3-1절)
 ```
@@ -67,7 +67,7 @@ Azure와 GitLab 값은 스킬이 묻지 않습니다. 2절대로 `.env`에 직�
    openssl pkey -in .local-certs/jwt-private.pem -pubout -out .local-certs/jwt-public.pem
    ```
 
-4. 개발용 Entra 앱의 메타데이터 URL과 Entity ID를 팀의 승인된 경로로 받습니다([인증 개발 가이드 2](auth-sso-development.md#2-인증-서버-시작)).
+4. 개발용 Entra 앱의 OIDC issuer·Client ID·Secret을 승인된 경로로 받습니다([인증 개발 가이드](auth-sso-development.md)). 그 앱의 Web Redirect URI에 `https://auth.gscode.localhost/login/oauth2/code/entra-dev`가 있어야 합니다(S15P31A406-360에서 `.../ent`에서 바뀜). 회사 Entra로도 시험하려면 회사 앱 값과 `.../entra-corp` 콜백을 함께 준비합니다.
 5. GitLab 토큰을 준비합니다. 템플릿 저장소를 읽고 Fork할 수 있어야 합니다. Fork가 실제로 생기므로 테스트 전용 그룹을 정해 둡니다.
 
 인증서·키·설정 파일은 worktree 사이에 자동으로 복사되지 않습니다. 새 worktree에서는 다시 만들거나 복사합니다.
@@ -80,7 +80,7 @@ Docker Compose와 인증·배포·운영 백엔드가 모두 저장소 루트의
 cp .env.example .env
 ```
 
-- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Azure(`AUTH_SAML_METADATA_LOCATION`, `AUTH_SAML_ENTITY_ID`), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
+- **채울 값:** `POSTGRES_PASSWORD`, `JENKINS_ADMIN_PASSWORD`, `JENKINS_PLATFORM_PASSWORD`, `PLATFORM_WEBHOOK_TOKEN`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `HARBOR_ADMIN_PASSWORD`(모두 아무 무작위 값), JWT 키 경로의 `<저장소>`, Entra 개발용(`AUTH_OIDC_DEV_ISSUER_URI`, `AUTH_OIDC_DEV_CLIENT_ID`, `AUTH_OIDC_DEV_CLIENT_SECRET`, 회사 Entra로도 시험할 때만 `AUTH_OIDC_CORP_*`. 콜백 주소는 `AUTH_PUBLIC_ORIGIN`으로 정해집니다), GitLab(`GITLAB_TOKEN`, `GITLAB_FORK_NAMESPACE`). `JENKINS_API_TOKEN`은 3절에서 발급해 넣습니다.
 - **두 형식을 함께 씁니다.** Compose는 dotenv로, 백엔드는 Java properties로 읽습니다. 값에 따옴표·역슬래시를 쓰지 않습니다.
 - **`${KEY}`는 같은 파일의 다른 값입니다.** DB 비밀번호와 웹훅 토큰은 `${POSTGRES_PASSWORD}`, `${PLATFORM_WEBHOOK_TOKEN}`을 가리키므로 한 곳만 고치면 됩니다.
 - **값이 없는 키는 지우거나 주석으로 둡니다.** 빈 값을 적으면 기본값 대신 빈 값이 쓰입니다.
@@ -100,25 +100,25 @@ Teams·Outlook 알림 값(선택):
 
 - `TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`은 운영 백엔드(운영 알림)와 배포 백엔드(공개 심사 결과 알림, S15P31A406-275)가 함께 읽습니다. 비워 두면 두 채널을 건너뛰고 플랫폼 알림만 남습니다.
 - 넣으면 공개 심사를 승인·보완 요청할 때마다 실제 Teams 채널에 게시하고 요청자·담당자 메일 주소로 메일을 보냅니다. 시드 회원의 메일 주소로 실제 메일이 가므로 확인용 흐름 URL과 받아 볼 주소를 씁니다. 만드는 방법은 [운영 관리 README 「알림 확인 (로컬)」](../../../ops/backend/README.md#알림-확인-로컬)에 있습니다.
-- 카드·메일의 「포털에서 열기」 링크는 `MCP_PORTAL_URL`(비우면 `https://localhost:5173`)의 `/apps/{projectId}`입니다.
+- 카드·메일의 「포털에서 열기」 링크는 `MCP_PORTAL_URL`(비우면 `https://gscode.localhost:5173`)의 `/apps/{projectId}`입니다.
 
-로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
+로그인 후 돌아갈 주소(`AUTH_SUCCESS_URL`)는 하나만 정할 수 있습니다. 배포 프론트로 테스트하면 `https://gscode.localhost:5173/auth/callback`, 임시 로그인 페이지로 테스트하면 `https://localhost:5175/callback`으로 두고 인증 서버를 다시 띄웁니다.
 
 프론트는 Vite가 각 프론트 폴더의 파일만 읽으므로 따로 둡니다(`.env.https.local`, `*.local` 규칙으로 Git에서 제외).
 
 ```dotenv
 # deployment/frontend/.env.https.local
-VITE_AUTH_BASE_URL=https://localhost:8082
+VITE_AUTH_BASE_URL=https://auth.gscode.localhost
 # 관리자가 내 정보(/account)에서 고르는 운영 관리 주소(S15P31A406-264)
-VITE_OPS_URL=https://localhost:5174
+VITE_OPS_URL=https://admin.gscode.localhost:5174
 
 # ops/frontend/.env.https.local (개발 서버의 /api를 배포 백엔드가 아닌 운영 백엔드로)
-OPS_API_TARGET=http://localhost:8081
+OPS_API_TARGET=http://localhost:18081
 # 앱 관리·데이터 소스 화면의 배포 플랫폼 API(S15P31A406-306)만 배포 백엔드로. 비우면 http://localhost:8080
 OPS_DEPLOYMENT_API_TARGET=http://localhost:8080
 # 로그인 확인(S15P31A406-253). 로그인하지 않았으면 배포 포털 로그인으로 보냅니다
-VITE_AUTH_BASE_URL=https://localhost:8082
-VITE_PORTAL_URL=https://localhost:5173
+VITE_AUTH_BASE_URL=https://auth.gscode.localhost
+VITE_PORTAL_URL=https://gscode.localhost:5173
 ```
 
 인증 서버 단독 개발용 `.env.azure.local.properties`([인증 개발 가이드](auth-sso-development.md#개인별-설정-파일로-실행))는 이 환경에서 쓰지 않습니다.
@@ -197,13 +197,13 @@ docker compose up -d --build
      mkcert -cert-file .local-certs/gscode-localhost.pem -key-file .local-certs/gscode-localhost-key.pem gscode.localhost "*.gscode.localhost" "*.dev.gscode.localhost"
      ```
 
-  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 로컬의 중앙 인증 주소는 SAML ACS가 등록된 호스트 인증 서버 그대로입니다(`auth.gscode.localhost`를 쓰지 않음).
+  2. `.env`에 아래 값을 둡니다(`.env.example`과 같음). 중앙 인증 주소는 [로컬 URL 컨벤션](local-domains.md)의 `https://auth.gscode.localhost`입니다. Entra 콜백도 이 주소에 `/login/oauth2/code/entra-dev`(회사는 `entra-corp`)를 붙여 만들므로, [인증 개발 가이드](auth-sso-development.md#로컬-전용-도메인)에 따라 Web Redirect URI와 로컬 HTTPRoute를 함께 맞춥니다.
 
      ```dotenv
      AUTH_APP_ACCESS_ENABLED=true
      SERVICE_BASE_DOMAIN=gscode.localhost
      SERVICE_URL_SCHEME=https
-     AUTH_PUBLIC_ORIGIN=https://localhost:8082
+     AUTH_PUBLIC_ORIGIN=https://auth.gscode.localhost
      ```
 
   3. 운영 관리 프론트의 `ops/frontend/.env.https.local`에 로그인 확인 주소를 더합니다(2절).
@@ -215,9 +215,9 @@ docker compose up -d --build
   | --- | --- |
   | `https://<도메인>.dev.gscode.localhost/` (배포한 앱) | Microsoft 로그인 → 원래 주소로 돌아와 머리말 아래 앱이 보임. 머리말에 이름·역할·로그아웃 |
   | 같은 앱의 확인용 주소를 다른 현업자(앱 소유자가 아님)로 | 로그인 뒤 403 안내 |
-  | `https://nothing.gscode.localhost/` (없는 주소) | `https://localhost:5173/errors/404`로 이동 → 로그인 화면. 로그인한 뒤 같은 주소는 404 안내 |
+  | `https://nothing.gscode.localhost/` (없는 주소) | `https://gscode.localhost:5173/errors/404`로 이동 → 로그인 화면. 로그인한 뒤 같은 주소는 404 안내 |
   | 배포했다가 멈춘 앱 주소 | 로그인 화면. 로그인한 뒤 404 |
-  | `https://localhost:5173/아무-경로`, `https://localhost:5174/` | 로그인 화면(운영 관리는 포털 로그인으로 이동) |
+  | `https://gscode.localhost:5173/아무-경로`, `https://admin.gscode.localhost:5174/` | 로그인 화면(운영 관리는 포털 로그인으로 이동) |
   | `curl -sk -o /dev/null -w '%{http_code}' https://<도메인>.dev.gscode.localhost/` | 401 (쿠키 없는 API 요청) |
 
   - http(80)로 열어도 로그인은 https로 이동합니다. 앱 쿠키가 `Secure`라 로그인한 뒤에는 https 주소를 씁니다.
@@ -231,7 +231,7 @@ docker compose up -d --build
 | `curl -s -o /dev/null -w '%{http_code}' http://localhost:18084/api/v2.0/ping` | 200 |
 | `curl -s -o /dev/null -w '%{http_code}' http://localhost:18085/healthz` | 200 |
 | `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
-| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소, GSCode 404 안내 화면). 브라우저로 열면 주소창 이동이라 `https://localhost:5173/errors/404`로 가고, 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내. 배포 전 앱의 공개·확인용 주소도 같음 |
+| `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소, GSCode 404 안내 화면). 브라우저로 열면 주소창 이동이라 `https://gscode.localhost:5173/errors/404`로 가고, 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내. 배포 전 앱의 공개·확인용 주소도 같음 |
 | `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
 | `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | 앱 접근 인증을 끈 상태: `<title>GSCode \| GS칼텍스` (배포한 앱의 머리말 문서), 헤더 없이 요청하면 앱 응답. 켠 상태: 쿠키가 없으므로 302(`/_gscode/auth/start`로 이동). 브라우저로 열면 로그인 뒤 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘(문서에 `data:`로 들어 있어 개발자 도구 네트워크에 아이콘 요청이 없음) |
 
@@ -268,6 +268,7 @@ Jenkins의 표준 파이프라인(S15P31A406-52)이 실제로 빌드한 산출�
 - 프로젝트 상세·승인 화면의 `serviceUrl`, `devServiceUrl`을 로컬 주소로 받으려면 `.env`에 `SERVICE_BASE_DOMAIN=gscode.localhost`, `SERVICE_URL_SCHEME=https`를 넣고 배포 백엔드를 다시 띄웁니다(`.env.example` 참고). 없으면 운영 형식(`https://<도메인>.gscode.co.kr`)으로 나옵니다.
 - 인증 서버도 `SERVICE_BASE_DOMAIN`을 읽습니다. 앱 접근 인증(`AUTH_APP_ACCESS_ENABLED=true`)을 켜면 `AUTH_PUBLIC_ORIGIN`이 `https://auth.<SERVICE_BASE_DOMAIN>`이거나, 기본 도메인이 `.localhost`일 때 호스트 인증 서버 `https://localhost:<포트>`여야 인증 서버가 뜹니다(`.env.example`은 `https://localhost:8082`).
 - 개발 주소는 `<도메인>.dev.<기본 도메인>`입니다(ADR 0016). 배포 정의 저장소의 라우팅 차트가 예전 형식(`<도메인>-dev`)이면 개발 주소가 404이므로, 내 `e2e/<사용자>` 브랜치에 `master`를 병합했는지 확인합니다.
+- 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 배포 정의 저장소의 앱 차트가 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 넣어 로그가 JSON 한 줄입니다(가드레일 G-11, [MR !7](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/7)). 그 MR이 `master`에 병합된 뒤 내 `e2e/<사용자>` 브랜치에 `master`를 병합해야 로컬 앱에도 들어갑니다. `kubectl logs`가 텍스트 형식이면 병합했는지 확인합니다.
 - SeaweedFS는 앱을 지운 뒤에도 빈 디렉터리 항목(`PRE <앱>/`)을 남깁니다. `s3 ls --recursive`로 객체가 0개인지 봅니다.
 - 처음 빌드는 BuildKit 컨테이너 빌더(`gscode-insecure-registry`)와 빌드 도구 이미지를 받느라 더 걸립니다.
 
@@ -331,6 +332,23 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 - 샘플이 올린 Harbor 이미지(`apps/<앱>`)와 SeaweedFS 파일(`gscode-static/<앱>/`)은 지우지 않습니다. 운영처럼 산출물 기록으로 남깁니다.
 - 공개 주소가 바뀔 때 Argo CD가 반영을 마칠 때까지는 이전 pod가 응답할 수 있습니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md#로컬-확인-2026-10-20)).
 
+### 앱 환경 변수 (S15P31A406-115)
+
+운영은 값을 Parameter Store에 두고 External Secrets가 Secret으로 만들지만, 로컬에는 둘 다 없습니다([ADR 0034](../02-architecture/adr/0034-app-env-parameter-store-external-secrets.md#로컬-e2e)). 그래서 `.env`의 `APP_ENV_KUBE_CONTEXT=docker-desktop`이면 배포 백엔드가 값을 **앱 Namespace(`app-<프로젝트 ID>`)의 Secret `app-env`**에 kubectl로 바로 쓰고, 앱 차트가 그 Secret을 `envFrom`으로 읽습니다. 따로 설치할 것은 없고, 배포 백엔드를 띄운 PC에서 `kubectl --context docker-desktop`이 동작하면 됩니다.
+
+1. `fullstack`(`FE_BE`) 앱을 확인용 배포까지 한 뒤, 포털 앱 상세의 「환경 변수」에서 일반 값과 비밀정보를 하나씩 등록합니다.
+2. 비밀정보는 목록에서 `••••••••`로만 보이고 다시 볼 수 없습니다. 배포 정의 저장소의 release `values.yaml`에는 `envKeys`·`envVersion`만 커밋되고 값은 없습니다.
+3. 확인용 pod가 다시 뜨고 컨테이너 환경에 값이 들어갑니다.
+
+   ```sh
+   kubectl --context docker-desktop -n app-<프로젝트 ID> get secret app-env -o jsonpath='{.data}'   # 이름만 확인(값은 base64)
+   kubectl --context docker-desktop -n app-<프로젝트 ID> exec deploy/<앱>-r<해시> -- printenv <이름>
+   ```
+
+- 로컬 Argo CD의 루트 Application은 `env.appEnv`를 비워 두므로 ExternalSecret을 만들지 않습니다. 배포 정의 저장소의 차트 변경(gscode-deploy-manifests MR)이 내 `e2e/<사용자>` 브랜치에 병합돼 있어야 `envFrom`이 들어갑니다.
+- 값을 지우거나 앱을 삭제하면 Secret에서도 지웁니다. Namespace는 남습니다(위 「공통」).
+- 정적 앱은 환경 변수를 쓸 수 없어 화면에 안내만 나옵니다(ERR-ENV-01).
+
 ## 3-2. 개발 규칙 저장소 (SeaweedFS, S15P31A406-169)
 
 기존 SeaweedFS를 재사용하고, 규칙은 익명 읽기를 허용한 정적 앱 버킷과 분리합니다. 배포 백엔드(읽기)와 운영 관리 백엔드(발행, S15P31A406-263)가 같은 `.env` 값을 읽습니다. `.env`에 아래 값을 넣습니다. 기존 S3 키를 참조하므로 비밀값을 복사해 문서나 대화에 넣지 않습니다.
@@ -340,7 +358,7 @@ RULES_BUCKET=gscode-rules
 RULES_ENDPOINT=http://localhost:18333
 RULES_ACCESS_KEY=${S3_ACCESS_KEY}
 RULES_SECRET_KEY=${S3_SECRET_KEY}
-MCP_PORTAL_URL=https://localhost:5173
+MCP_PORTAL_URL=https://gscode.localhost:5173
 ```
 
 ```powershell
@@ -375,12 +393,12 @@ $cfg = (Resolve-Path .env).Path.Replace('\', '/')
 .\gradlew.bat :deployment:bootRun "--args=--spring.profiles.active=e2e --spring.docker.compose.enabled=false --spring.config.additional-location=file:${cfg}[.properties]"
 
 # 운영 관리 백엔드
-.\gradlew.bat :ops:bootRun "--args=--server.port=8081 --spring.docker.compose.enabled=false --spring.config.additional-location=file:${cfg}[.properties]"
+.\gradlew.bat :ops:bootRun "--args=--server.port=18081 --spring.docker.compose.enabled=false --spring.config.additional-location=file:${cfg}[.properties]"
 
-# 배포 프론트 (https://localhost:5173)
+# 배포 프론트 (https://gscode.localhost:5173)
 cd deployment/frontend; npm ci; npm run dev:https
 
-# 운영 프론트 (https://localhost:5174)
+# 운영 프론트 (https://admin.gscode.localhost:5174)
 cd ops/frontend; npm ci; npm run dev:https
 
 # 임시 로그인 페이지 (선택, https://localhost:5175)
@@ -406,10 +424,10 @@ nohup ./gradlew :auth:bootRun "--args=--spring.profiles.active=local --spring.co
 
 | 확인 | 기대 |
 | --- | --- |
-| `https://localhost:8082/actuator/health`, `http://localhost:8080/actuator/health`, `http://localhost:8081/actuator/health` | 모두 200 |
-| `https://localhost:5173`, `https://localhost:5174` | 인증서 경고 없이 열림 |
-| `https://localhost:8082/api/v1/auth/sso/login` | Microsoft 로그인 화면으로 이동. 503이면 SAML 값이 없음 |
-| `http://localhost:8080/swagger-ui.html`, `http://localhost:8081/swagger-ui.html` | Authorize 버튼이 보임 |
+| `https://localhost:8082/actuator/health`, `http://localhost:8080/actuator/health`, `http://localhost:18081/actuator/health` | 모두 200 |
+| `https://gscode.localhost:5173`, `https://admin.gscode.localhost:5174` | 인증서 경고 없이 열림 |
+| `https://localhost:8082/api/v1/auth/sso/login` | 켜진 Entra 등록 정보가 하나면 Microsoft 로그인 화면으로, 둘이면 포털 로그인 화면(버튼 두 개)으로 이동. 503이면 OIDC 값이 없음 |
+| `http://localhost:8080/swagger-ui.html`, `http://localhost:18081/swagger-ui.html` | Authorize 버튼이 보임 |
 
 ## 5. 역할 전환과 테스트 데이터
 
@@ -445,8 +463,8 @@ UPDATE publish_request SET requester_id = 1 WHERE publish_request_id = <요청 I
 
 ## 6. 수동 E2E 체크리스트
 
-배포 프론트(https://localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
-로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블이 없으므로 `docker compose down -v`로 DB를 다시 만듭니다(공통 원본 `common/db/schema.sql`에 있습니다).
+배포 프론트(https://gscode.localhost:5173)에 로그인해 화면이 있는 단계는 화면으로, 나머지는 Swagger UI로 진행합니다.
+로컬 MCP(`http://localhost:8080/mcp`)는 브라우저 동의로 연결합니다([ADR 0020](../02-architecture/adr/0020-mcp-oauth-browser-consent.md)). `.env`에 `AUTH_MCP_ENABLED=true`, `MCP_RESOURCE_URL=http://localhost:8080/mcp`, `AUTH_MCP_PORTAL_URL=https://gscode.localhost:5173`을 넣고(`.env.example` 참고) 인증·배포 백엔드를 다시 띄웁니다. 이 키가 생기기 전에 만든 DB라면 `ai_tool` 타입과 `agent_client_connection` 테이블이 없으므로 `docker compose down -v`로 DB를 다시 만듭니다(공통 원본 `common/db/schema.sql`에 있습니다).
 
 ```sh
 claude mcp add --transport http gscode-local http://localhost:8080/mcp
@@ -494,13 +512,16 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | 헤더와 `/account`에 `승인자` 표시 |
 | 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING`. 앱 스토어(`/apps`)에 카드가 보임 |
 | 11-1 | 같은 버전 재요청 | 승인 직후 확인용 배포 없이 앱 상세·공개 요청 화면을 열거나 `request_release_deploy`를 다시 부름 | 앱 상세에 「공개 요청」이 없고, 공개 요청 화면은 「이미 공개된 버전입니다」. API는 409 ERR-DEP-10 |
-| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 다시 로그인 → 운영 프론트 `https://localhost:5174/apps`, `/data-sources`, `/users` | 로그인 후 운영 관리의 앱 관리로 이동, 전체 앱 목록(누르면 포털 앱 상세, 위치 표시 「앱 스토어」), 데이터 소스 등록·수정·삭제, 사용자 목록·역할 변경. 포털의 예전 주소 `/admin/apps`, `/admin/data-sources`, `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동 |
-| 13 | 운영 관리 | 운영 프론트(https://localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
+| 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 다시 로그인 → 운영 프론트 `https://admin.gscode.localhost:5174/apps`, `/data-sources`, `/templates`, `/users` | 로그인 후 운영 관리의 앱 관리로 이동, 전체 앱 목록(누르면 포털 앱 상세, 위치 표시 「앱 스토어」), 데이터 소스 등록·수정·삭제, 템플릿 설명·상태 수정(저장소 주소를 바꾸려면 GitLab 토큰 필요), 사용자 목록·역할 변경. 포털의 예전 주소 `/admin/apps`, `/admin/data-sources`, `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동 |
+| 13 | 운영 관리 | 운영 프론트(https://admin.gscode.localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |
 | 13-1 | 앱 삭제 | 앱 상세 `/apps/{projectId}`의 「앱 삭제」에서 서비스 주소를 입력, 또는 `DELETE /api/v1/projects/{projectId}` | 204, 대시보드에서 사라짐. 배포 정의 저장소에 `deploy: <앱> 앱 삭제` 커밋, 두 주소가 404, SeaweedFS `gscode-static/<앱>/` 아래 파일이 없음, GitLab 저장소가 삭제 예약됨(GitLab 지연 삭제, 이름 뒤에 `-deletion_scheduled-…`). `app-{프로젝트 ID}` Namespace는 남음 |
+| 13-2 | 앱 환경 변수 | `fullstack` 앱 상세의 「환경 변수」에서 일반 값·비밀정보 등록·수정·삭제, MCP `set_env_variable`로 일반 값 등록·`OPENAI_API_KEY` 같은 이름 거절 확인 | 비밀정보는 가려 보이고 다시 볼 수 없음, 확인용 pod가 다시 뜨고 `printenv`로 값 확인([3-1절 「앱 환경 변수」](#앱-환경-변수-s15p31a406-115)), 배포 정의에는 이름·버전만, 정적 앱은 안내만 |
+| 13-3 | 서버 로그 | 백엔드가 있는 앱의 앱 상세 「서버 로그」 카드, 또는 MCP `get_app_logs(projectId, env=DEV)` | 로컬은 Loki가 없어 카드에 「로그 저장소가 준비되지 않아…」(ERR-LOG-03, 503)가 보이고, MCP는 다시 부르지 말라는 `hint`를 줌. 정적 앱은 API를 부르지 않고 안내만, 배포 없는 환경 버튼은 「아직 이 환경에 배포하지 않았습니다」 |
 | 14 | 로그아웃 | 배포 프론트에서 로그아웃 | 로그인 화면으로 이동, 새로고침해도 로그인 상태가 아님 |
 | 15 | 로그아웃 상태의 접근 | 로그아웃한 채 앱 주소, 없는 앱 주소, 포털의 없는 경로, 운영 프론트를 엶 | 모두 로그인 화면(404 안내도 보이지 않음). 앱 접근 인증을 켰을 때([3-1절](#3-1-로컬-kubernetes-배포-실행-환경)) |
 
+- 앱 로그(13-3, LOG-01)는 배포 백엔드가 운영 관리 내부 API(INT-06)로 Loki를 묻습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 로컬 compose에는 Loki가 없어 `.env`의 `OPS_BASE_URL`·`DEPLOYMENT_OPS_INTERNAL_TOKEN`·`LOKI_URL`을 비워 두고, 그러면 「오류 없음」이 아니라 ERR-LOG-03으로 답합니다. 실제 로그까지 확인하려면 Loki를 따로 띄워 운영 관리 `LOKI_URL`에 넣고, 로컬 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` 토큰을 발급해 두 백엔드의 `DEPLOYMENT_OPS_INTERNAL_TOKEN`에 같은 값으로, 배포 백엔드 `OPS_BASE_URL`에 `http://localhost:8081`(운영 관리 백엔드 주소)을 넣습니다. 로컬 Kubernetes에는 로그 수집기가 없으므로 Loki에는 직접 넣은 로그만 있습니다.
 - 로그아웃한 토큰도 배포·운영 API는 만료(최대 15분)까지 통과시킵니다. 배포·운영은 서명만 검증하고 세션 차단은 앞단에서 맡는 구조라서 의도된 동작입니다([ADR 0008](../02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 - 실패 시나리오는 Fork한 저장소를 고쳐 확인합니다(예: 실패하는 테스트를 넣으면 Test 단계에서 실패). 방법은 [Jenkins README](../../../infra/jenkins/README.md#로컬에서-확인하기)에 있습니다.
 
@@ -527,7 +548,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 앱 주소가 모두 404·403(로그인 전에도) | 인증 서버를 `AUTH_APP_ACCESS_ENABLED=true` 없이 띄움 | `.env` 확인 후 인증 서버를 다시 띄움 |
 | 로그인 후 중앙 인증 화면에서 404 | 앱이 배포되지 않았거나 멈춤 | 정상. 로그인한 사람에게만 404를 보여 줌 |
 | 운영 프론트가 계속 포털 로그인으로 감 | `ops/frontend/.env.https.local`의 주소가 틀림, 인증 서버의 `AUTH_ALLOWED_ORIGINS`에 5174 없음 | 2절의 값 확인, 인증 서버 다시 띄움 |
-| 운영 관리 앱 관리·데이터 소스가 404 또는 「서버에 연결하지 못했습니다」 | 개발 서버가 배포 플랫폼 API를 운영 백엔드로 넘김(`OPS_DEPLOYMENT_API_TARGET`이 8081), 배포 백엔드가 꺼짐 | `ops/frontend/.env.https.local`의 `OPS_DEPLOYMENT_API_TARGET=http://localhost:8080` 확인, 운영 프론트 다시 실행 |
+| 운영 관리 앱 관리·데이터 소스가 404 또는 「서버에 연결하지 못했습니다」 | 개발 서버가 배포 플랫폼 API를 운영 백엔드로 넘김(`OPS_DEPLOYMENT_API_TARGET`이 18081), 배포 백엔드가 꺼짐 | `ops/frontend/.env.https.local`의 `OPS_DEPLOYMENT_API_TARGET=http://localhost:8080` 확인, 운영 프론트 다시 실행 |
 | `*.gscode.localhost`를 찾지 못함 | 오래된 브라우저·도구가 `*.localhost`를 풀지 못함 | `curl -H 'Host: <도메인>.dev.gscode.localhost' http://localhost/`처럼 Host 헤더로 확인 |
 | 커밋했는데 앱 주소가 404 | Argo CD가 아직 저장소를 다시 읽지 않음, 루트 Application이 다른 브랜치를 봄 | 1분 기다리거나 Argo CD 화면에서 Refresh. `.env`의 `DEPLOY_REPO_BRANCH`와 `kubectl --context docker-desktop -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.targetRevision}'` 비교 |
 | 루트 Application이 `Unknown`, `repository not found` | Deploy Token이 없거나 만료됨 | 새 Deploy Token을 `.env`에 넣고 `bootstrap.sh` 다시 실행 |
@@ -537,7 +558,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 서버는 창을 닫거나 `Ctrl+C`로 끕니다. 백그라운드로 띄웠다면 포트를 쓰는 프로세스를 끝냅니다(Git Bash).
 
 ```sh
-for p in 8082 8080 8081 5173 5174 5175 5176; do
+for p in 8082 8080 18081 5173 5174 5175 5176; do
   pid=$(netstat -ano | grep LISTENING | grep ":$p " | awk '{print $5}' | head -1)
   [ -n "$pid" ] && taskkill //PID $pid //F //T
 done
@@ -563,6 +584,6 @@ kubectl --context docker-desktop delete namespace harbor argocd envoy-gateway-sy
 
 ### 포털 안에서 배포 앱 확인 (S15P31A406-285)
 
-실제 배포 정의 저장소의 포털 iframe 허용 차트가 로컬 `e2e/<사용자>` 브랜치에 반영되어야 합니다. 루트 Application의 `env.platformOrigin`은 `https://localhost:5173`, 백엔드 `SERVICE_URL_SCHEME`은 `https`로 맞추고, 기존 인증서·로그인 세션을 유지합니다. 대시보드나 앱 상세에서 본인의 확인용 앱을 플랫폼에서 열어(한 번 연 앱은 사이드바 「최근 방문」에서 다시 열 수 있음) 헤더·사이드바가 남고 본문에서 앱이 동작하는지 확인합니다. 다른 작업의 개발 서버는 종료하지 않습니다.
+실제 배포 정의 저장소의 포털 iframe 허용 차트가 로컬 `e2e/<사용자>` 브랜치에 반영되어야 합니다. 루트 Application의 `env.platformOrigin`은 `https://gscode.localhost:5173`, 백엔드 `SERVICE_URL_SCHEME`은 `https`로 맞추고, 기존 인증서·로그인 세션을 유지합니다. 대시보드나 앱 상세에서 본인의 확인용 앱을 플랫폼에서 열어(한 번 연 앱은 사이드바 「최근 방문」에서 다시 열 수 있음) 헤더·사이드바가 남고 본문에서 앱이 동작하는지 확인합니다. 다른 작업의 개발 서버는 종료하지 않습니다.
 
-`localhost`와 `*.gscode.localhost`는 쿠키 기준 서로 다른 사이트입니다. 인증을 끈 로컬 렌더링 검증과 실제 앱 쿠키·SSO 검증을 구분합니다. 운영 인증 E2E는 포털과 앱을 같은 HTTPS 사이트로 준비해야 합니다. 이를 해결하려고 쿠키나 JWT 정책을 완화하지 않습니다.
+이전 `localhost` 포털과 앱 호스트는 서로 다른 사이트였습니다. 현재 [로컬 URL 컨벤션](local-domains.md)은 포털을 `https://gscode.localhost:5173`으로 맞춰 앱과 같은 HTTPS 사이트를 사용합니다. 인증을 끈 렌더링 확인과 실제 로그인·앱 표시 E2E를 구분하며 쿠키·JWT 정책은 완화하지 않습니다.

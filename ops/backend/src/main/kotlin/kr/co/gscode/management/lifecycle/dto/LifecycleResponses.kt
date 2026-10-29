@@ -21,7 +21,7 @@ data class LifecycleListItem(
     /** 단계 진입일: 감지일 `D` / 중지일 `S` / 폐기일 `P`(지난 보관 앱은 보관일) */
     val enteredOn: LocalDate?,
     val notifiedOn: LocalDate?,
-    /** 응답 기한 / `S+30` / `A+60` / `P+90`. 비활성인데 알림 전이면 null("알림 대기") */
+    /** 응답 기한 / `S+30`(폐기 예정일) / `P+90`(백업 삭제일). 비활성인데 알림 전이면 null("알림 대기") */
     val nextStageOn: LocalDate?,
     val daysLeft: Int?,
     val currentOperation: CurrentOperationResponse?,
@@ -91,7 +91,7 @@ data class LifecycleEventItem(
     val detail: String?,
     /** 실패 단계(`*_FAILED`만) */
     val failedStep: String?,
-    /** 백업 S3 키(`STOPPED`만) */
+    /** 백업 S3 키(`DISPOSED`와 백업 뒤 실패한 `DISPOSE_FAILED`, 지난 기록은 `STOPPED`) */
     val backupKey: String?,
     /** 응답 기한(`OWNER_NOTIFIED`만) */
     val respondUntil: LocalDate?,

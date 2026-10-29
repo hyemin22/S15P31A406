@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
-import type { AppType, Operation } from '@/api/lifecycle'
+import type { AppType } from '@/api/lifecycle'
 import type {
   AppStatus,
   Health,
@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import ListPagination from '@/components/common/ListPagination.vue'
 import KpiItem from '@/components/common/KpiItem.vue'
 import KpiStrip from '@/components/common/KpiStrip.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -40,6 +41,12 @@ import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonKpiStrip from '@/components/common/skeleton/SkeletonKpiStrip.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
+import {
+  HEALTH_INFO,
+  OPERATION_LABEL,
+  STATUS_INFO,
+  TYPE_LABEL,
+} from '@/components/common/serviceLabels'
 
 // 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
 const REFRESH_MS = 30_000
@@ -54,37 +61,6 @@ const ALL = 'ALL'
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
-
-const TYPE_LABEL: Record<AppType, string> = {
-  STATIC_WEBSITE: '정적 웹',
-  FE_ONLY: '프론트엔드',
-  FE_BE: '프론트엔드 + 백엔드',
-  FE_BE_DB: '프론트엔드 + 백엔드 + DB',
-}
-
-const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
-  DEVELOPING: { label: '개발 중', tone: 'info' },
-  OPERATING: { label: '운영 중', tone: 'success' },
-  STOPPED: { label: '중지', tone: 'neutral' },
-  ARCHIVED: { label: '보관', tone: 'neutral' },
-  DISPOSED: { label: '폐기', tone: 'neutral' },
-}
-
-const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = {
-  HEALTHY: { label: '정상', tone: 'success' },
-  UNHEALTHY: { label: '장애', tone: 'danger' },
-  STARTING: { label: '기동 중', tone: 'info' },
-  UNKNOWN: { label: '확인 불가', tone: 'warning' },
-  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
-}
-
-const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
-  RESTART: '재시작',
-  ARCHIVE: '보관',
-  RESTORE: '복구',
-  DISPOSE: '폐기',
-}
 
 // 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·비활성·헬스 쿼리만 씁니다(기능 명세서 9.1.1).
 type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'INACTIVE' | 'STOPPED'
@@ -238,8 +214,11 @@ async function loadList() {
     listError.value = null
   } catch (error) {
     if (seq !== listSeq) return
-    items.value = []
-    totalCount.value = 0
+    // 이미 받은 목록이 있으면(주기적 갱신·조건 변경 중 일시 실패) 지난 목록과 개수를 그대로 두고 오류만 알립니다.
+    if (!listLoaded.value) {
+      items.value = []
+      totalCount.value = 0
+    }
     listError.value = errorMessage(error)
   } finally {
     if (seq === listSeq) listLoaded.value = true
@@ -449,27 +428,11 @@ useIntervalFn(() => {
       </TableBody>
     </Table>
 
-    <div
-      v-if="pageCount > 1 || listQuery.page > 1"
-      class="flex items-center justify-end gap-2 border-t px-6 py-3 text-caption"
-    >
-      <Button
-        variant="secondary"
-        size="sm"
-        :disabled="listQuery.page <= 1"
-        @click="goToPage(listQuery.page - 1)"
-      >
-        이전
-      </Button>
-      <span class="tabular-nums">{{ listQuery.page }} / {{ pageCount }}</span>
-      <Button
-        variant="secondary"
-        size="sm"
-        :disabled="listQuery.page >= pageCount"
-        @click="goToPage(listQuery.page + 1)"
-      >
-        다음
-      </Button>
-    </div>
+    <ListPagination
+      class="justify-end border-t px-6 py-3 text-caption"
+      :page="listQuery.page"
+      :page-count="pageCount"
+      @change="goToPage"
+    />
   </SectionCard>
 </template>

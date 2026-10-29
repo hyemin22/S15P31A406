@@ -63,15 +63,19 @@ const allOff = [...Object.keys(authKeys).map((key) => 'auth.' + key), ...Object.
   .flatMap((key) => ['--set', 'secrets.' + key + '=false'])
 const renderFromOff = (...options) => render(...allOff, ...options)
 
-test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 SAML 값만 읽는다', () => {
+test('모두 끄면 ops-env를 만들지 않고, 운영 관리에 envFrom이 없으며 auth-env는 개발용·회사 OIDC 값만 읽는다', () => {
   const yaml = renderFromOff()
   assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
   assert.ok(!yaml.includes('ops-env'))
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'auth')), ['auth-env'])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
-    ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
-    ['AUTH_SAML_ENTITY_ID', '/gscode/prod/auth/saml-entity-id'],
+    ['AUTH_OIDC_DEV_ISSUER_URI', '/gscode/prod/auth/oidc/dev/issuer-uri'],
+    ['AUTH_OIDC_DEV_CLIENT_ID', '/gscode/prod/auth/oidc/dev/client-id'],
+    ['AUTH_OIDC_DEV_CLIENT_SECRET', '/gscode/prod/auth/oidc/dev/client-secret'],
+    ['AUTH_OIDC_CORP_ISSUER_URI', '/gscode/prod/auth/oidc/corp/issuer-uri'],
+    ['AUTH_OIDC_CORP_CLIENT_ID', '/gscode/prod/auth/oidc/corp/client-id'],
+    ['AUTH_OIDC_CORP_CLIENT_SECRET', '/gscode/prod/auth/oidc/corp/client-secret'],
   ])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')), deploymentBase)
 })
@@ -96,7 +100,7 @@ test('운영 관리 비밀값을 모두 켜면 환경 변수마다 정해진 SSM
 
 test('인증 서버 서비스 토큰을 켜면 auth-env에 더하고, 운영 관리와 같은 헬스체크 경로를 읽는다', () => {
   const yaml = renderFromOff(...on('auth.healthCheckToken', 'auth.prometheusToken', 'ops.healthCheckToken'))
-  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).slice(2), [
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).slice(6), [
     ['AUTH_APP_ACCESS_HEALTH_CHECK_TOKEN', '/gscode/prod/service-tokens/health-check'],
     ['AUTH_APP_ACCESS_PROMETHEUS_TOKEN', '/gscode/prod/service-tokens/prometheus'],
   ])
@@ -128,11 +132,15 @@ test('인증 서버 토큰만 켜면 ops-env는 만들지 않는다', () => {
   assert.deepEqual(envFrom(resource(yaml, 'Deployment', 'ops-backend')), [])
 })
 
-test('운영 기본값은 인증 서버 비밀값 3개, 운영 관리 비밀값 10개, 배포 플랫폼 알림 웹훅 2개와 촬영 키를 읽는다', () => {
+test('운영 기본값은 인증 서버 비밀값 6개, 운영 관리 비밀값 10개, 배포 플랫폼 알림 웹훅 2개와 촬영 키를 읽는다', () => {
   const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')), [
-    ['AUTH_SAML_METADATA_LOCATION', '/gscode/prod/auth/saml-metadata-location'],
-    ['AUTH_SAML_ENTITY_ID', '/gscode/prod/auth/saml-entity-id'],
+    ['AUTH_OIDC_DEV_ISSUER_URI', '/gscode/prod/auth/oidc/dev/issuer-uri'],
+    ['AUTH_OIDC_DEV_CLIENT_ID', '/gscode/prod/auth/oidc/dev/client-id'],
+    ['AUTH_OIDC_DEV_CLIENT_SECRET', '/gscode/prod/auth/oidc/dev/client-secret'],
+    ['AUTH_OIDC_CORP_ISSUER_URI', '/gscode/prod/auth/oidc/corp/issuer-uri'],
+    ['AUTH_OIDC_CORP_CLIENT_ID', '/gscode/prod/auth/oidc/corp/client-id'],
+    ['AUTH_OIDC_CORP_CLIENT_SECRET', '/gscode/prod/auth/oidc/corp/client-secret'],
     ...Object.values(authKeys).map(([env, path]) => [env, '/gscode/prod/' + path]),
   ])
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'ops-env')),

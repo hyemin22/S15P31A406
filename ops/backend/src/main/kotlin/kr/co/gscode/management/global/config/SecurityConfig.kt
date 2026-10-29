@@ -7,6 +7,8 @@ import kr.co.gscode.common.auth.PlatformJwtVerifierProperties
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.management.global.auth.MetricsTargetsProperties
 import kr.co.gscode.management.global.auth.MetricsTargetsTokenDecoder
+import kr.co.gscode.management.global.auth.OpsInternalApiProperties
+import kr.co.gscode.management.global.auth.OpsInternalTokenDecoder
 import kr.co.gscode.management.global.exception.ErrorCode
 import kr.co.gscode.management.global.response.ErrorResponse
 import org.springframework.beans.factory.ObjectProvider
@@ -35,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper
  *
  * 지표 수집 대상 목록(`/internal/v1/metrics` 아래 경로)만은 플랫폼 JWT가 아니라 계측 전용 JWT로 엽니다(S15P31A406-178).
  * 이 경로의 체인을 먼저 두어, 플랫폼 JWT 체인이 계측 토큰을 검증하다 거절하지 않게 합니다.
+ * 배포 플랫폼이 부르는 앱 로그(`/internal/v1/apps` 아래 경로, INT-06)도 같은 방식으로 배포 플랫폼 내부 호출 JWT로만 엽니다(ADR 0036).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(PlatformJwtVerifierProperties::class)
@@ -56,6 +59,31 @@ class SecurityConfig {
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests { it.anyRequest().authenticated() }
             .oauth2ResourceServer { it.jwt { jwt -> jwt.decoder(metricsTargetsTokenDecoder) } }
+        return http.build()
+    }
+
+    @Bean
+    @Order(2)
+    fun internalApiSecurityFilterChain(
+        http: HttpSecurity,
+        jwtProperties: PlatformJwtVerifierProperties,
+        internalProperties: OpsInternalApiProperties,
+        resources: ResourceLoader,
+        jsonMapper: JsonMapper,
+    ): SecurityFilterChain {
+        val decoder = OpsInternalTokenDecoder(jwtProperties, internalProperties, resources)
+        val errors = SecurityErrorWriter(jsonMapper)
+        http
+            .securityMatcher("/internal/v1/apps/**")
+            .csrf { it.disable() }
+            .formLogin { it.disable() }
+            .httpBasic { it.disable() }
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
+            .authorizeHttpRequests { it.anyRequest().authenticated() }
+            .oauth2ResourceServer {
+                it.jwt { jwt -> jwt.decoder(decoder) }
+                it.authenticationEntryPoint { _, response, _ -> errors.write(response, ErrorCode.UNAUTHORIZED) }
+            }.exceptionHandling { it.authenticationEntryPoint { _, response, _ -> errors.write(response, ErrorCode.UNAUTHORIZED) } }
         return http.build()
     }
 

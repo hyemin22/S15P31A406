@@ -59,7 +59,7 @@ class SecurityConfiguration {
                     // 다른 체인이 낸 오류(sendError)를 원래 상태 코드로 응답하도록 오류 처리([ErrorResponseController])는 인증하지 않습니다.
                     .dispatcherTypeMatchers(DispatcherType.ERROR)
                     .permitAll()
-                    .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/auth/sso/login")
+                    .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/auth/sso/login", "/api/v1/auth/sso/providers")
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/browser-token", "/api/v1/auth/logout")
                     .permitAll()

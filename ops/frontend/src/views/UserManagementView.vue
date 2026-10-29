@@ -43,6 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import ListPagination from '@/components/common/ListPagination.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
@@ -412,25 +413,12 @@ async function save() {
       <span class="text-muted-foreground">
         최초 로그인 시 현업자로 등록됩니다. 자신의 역할은 변경할 수 없습니다.
       </span>
-      <div v-if="pageCount > 1 || listQuery.page > 1" class="flex items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          :disabled="listQuery.page <= 1 || loading || saving"
-          @click="goToPage(listQuery.page - 1)"
-        >
-          이전
-        </Button>
-        <span class="tabular-nums">{{ listQuery.page }} / {{ pageCount }}</span>
-        <Button
-          variant="secondary"
-          size="sm"
-          :disabled="listQuery.page >= pageCount || loading || saving"
-          @click="goToPage(listQuery.page + 1)"
-        >
-          다음
-        </Button>
-      </div>
+      <ListPagination
+        :page="listQuery.page"
+        :page-count="pageCount"
+        :disabled="loading || saving"
+        @change="goToPage"
+      />
     </div>
   </SectionCard>
 

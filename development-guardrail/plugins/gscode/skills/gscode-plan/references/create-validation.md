@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `name` | 사용자가 정한 앱 이름(한국어 가능, 100자 이하) | 포함 |
 | `domain` | AI가 요청 내용으로 영문 주소 후보를 만들고 `check_project_name`이 `available: true`라고 한 첫 값 | 제외(기술 사항). 확정 질문에 서비스 주소로만 보여 준다 |
-| `type` | 앱 구성에 따라 frontend → `STATIC_WEBSITE`, fullstack → `FE_BE` (플랫폼 도구 설명의 대응) | 앱 구성의 의미만 포함 |
+| `type` | 템플릿과 짝으로 frontend → `STATIC_WEBSITE`, fullstack → `FE_BE` (플랫폼 도구 설명의 대응). 다른 짝이나 `FE_ONLY`·`FE_BE_DB`는 플랫폼이 거절한다. 앱 DB가 필요해도 fullstack → `FE_BE`다 | 앱 구성의 의미만 포함 |
 | `category` | 대시보드 기능이 있으면 `DASHBOARD`, 아니면 `ETC` | 제외 |
 | `templateId` | `list_templates`에서 앱 구성과 이름이 같은 템플릿(`frontend`/`fullstack`)의 번호 | 제외 |
 | `description` | 기획 요약(2000자 이하, 기획서 전체는 저장소 `PLAN.md`) | 기획 내용으로 포함 |

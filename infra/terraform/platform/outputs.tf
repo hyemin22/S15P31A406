@@ -25,6 +25,11 @@ output "ssm_prefix" {
   value       = local.ssm_prefix
 }
 
+output "app_env_prefix" {
+  description = "사용자 앱 환경 변수 Parameter Store 경로. 플랫폼 비밀값(ssm_prefix)과 나눔(ADR 0034)"
+  value       = local.app_env_prefix
+}
+
 output "ecr_repository_urls" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }
@@ -46,6 +51,11 @@ output "acm_certificate_arn" {
 
 output "aws_lb_controller_role_arn" {
   value = module.aws_lb_controller_pod_identity.iam_role_arn
+}
+
+output "app_env_reader_role_arn" {
+  description = "앱 환경 변수 읽기 역할. bootstrap.sh가 ClusterSecretStore gscode-app-parameter-store의 role에 넣습니다(ADR 0034)."
+  value       = aws_iam_role.app_env_reader.arn
 }
 
 output "s3_role_arns" {

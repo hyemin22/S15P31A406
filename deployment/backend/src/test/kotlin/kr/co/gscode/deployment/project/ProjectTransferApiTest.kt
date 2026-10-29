@@ -119,6 +119,35 @@ class ProjectTransferApiTest(
     }
 
     @Test
+    fun `type을 생략하면 새 템플릿이 정한 앱 타입으로 옮긴다`() {
+        transfer(ownerId, body(type = null, templateId = fullstackId)).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.type") { value("FE_BE") }
+        }
+    }
+
+    @Test
+    fun `지원하지 않거나 템플릿과 어긋난 앱 타입이면 400으로 거절하고 이전 프로젝트를 그대로 둔다`() {
+        listOf(
+            "FE_ONLY" to frontendId,
+            "FE_BE_DB" to fullstackId,
+            "FE_BE" to frontendId,
+            "STATIC_WEBSITE" to fullstackId,
+        ).forEach { (type, template) ->
+            transfer(ownerId, body(domain = "oil-new", type = type, templateId = template)).andExpect {
+                error(400, "ERR-COMMON-01")
+                jsonPath("$.error.fields.length()") { value(1) }
+                jsonPath("$.error.fields[0].field") { value("type") }
+            }
+        }
+
+        assertEquals("OPERATING", appColumn(sourceId, "status"))
+        assertEquals(1, count("SELECT count(*) FROM app"))
+        assertEquals(emptyList(), gitLab.renames)
+        assertEquals(emptyList(), staticFiles.deleted)
+    }
+
+    @Test
     fun `관리자도 이관할 수 있고 담당 현업자는 그대로다`() {
         transfer(otherId, body()).andExpect { error(403, "ERR-COMMON-03") }
 
@@ -198,12 +227,15 @@ class ProjectTransferApiTest(
     private fun body(
         name: String = "유류 재고",
         domain: String = "oil-stock",
-        type: String = "STATIC_WEBSITE",
+        type: String? = "STATIC_WEBSITE",
         category: String = "DASHBOARD",
         templateId: Long = frontendId,
-    ) = """
-        {"name": "$name", "domain": "$domain", "type": "$type", "category": "$category", "description": "재고 현황", "templateId": $templateId}
-        """.trimIndent()
+    ): String {
+        val typeField = type?.let { "\"type\": \"$it\", " } ?: ""
+        return """
+            {"name": "$name", "domain": "$domain", $typeField"category": "$category", "description": "재고 현황", "templateId": $templateId}
+            """.trimIndent()
+    }
 
     private fun appColumn(
         appId: Long,
