@@ -1,4 +1,5 @@
-// 여러 화면(운영 현황, 서비스 상세, 비활성 서비스)이 함께 쓰는 앱 타입·상태·헬스·작업 라벨입니다.
+// 여러 화면(운영 현황, 서비스 상세)이 함께 쓰는 앱 타입·상태·헬스·작업 라벨입니다.
+// 정리 단계는 화면에서 중단(서버 다운, `STOPPED`)·비활성(백업 후 데이터 삭제, `DISPOSED`)이라고 부릅니다(S15P31A406-364).
 import type { AppType, Operation } from '@/api/lifecycle'
 import type { AppStatus, Health } from '@/api/service'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
@@ -15,9 +16,9 @@ export const TYPE_LABEL: Record<AppType, string> = {
 export const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
   DEVELOPING: { label: '개발 중', tone: 'info' },
   OPERATING: { label: '운영 중', tone: 'success' },
-  STOPPED: { label: '중지', tone: 'neutral' },
+  STOPPED: { label: '중단', tone: 'neutral' },
   ARCHIVED: { label: '보관', tone: 'neutral' },
-  DISPOSED: { label: '폐기', tone: 'neutral' },
+  DISPOSED: { label: '비활성', tone: 'neutral' },
 }
 
 /** 헬스(API 명세서 `Health`) 배지 */
@@ -31,9 +32,9 @@ export const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = 
 
 /** 비동기 작업(API 명세서 `Operation`) 이름. `ARCHIVE`·`RESTORE`는 지난 기록에만 있습니다. */
 export const OPERATION_LABEL: Record<Operation, string> = {
-  STOP: '중지',
+  STOP: '중단',
   RESTART: '재시작',
   ARCHIVE: '보관',
   RESTORE: '복구',
-  DISPOSE: '폐기',
+  DISPOSE: '비활성화',
 }

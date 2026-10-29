@@ -2,11 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
-import type { AppType } from '@/api/lifecycle'
+import type { AppType, CleanupItem } from '@/api/lifecycle'
+import { getCleanupList } from '@/api/lifecycle'
 import type {
   AppStatus,
   Health,
-  InactiveInfo,
   OverviewSummary,
   ServiceListItem,
   ServiceListQuery,
@@ -14,6 +14,7 @@ import type {
 import { getOverviewSummary, getServiceList } from '@/api/service'
 import { errorMessage } from '@/api/client'
 import { formatMonthDay, formatMonthDayTime, formatNumber } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -40,7 +41,7 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonKpiStrip from '@/components/common/skeleton/SkeletonKpiStrip.vue'
 import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
-import StatusBadge, { type StatusTone } from '@/components/common/StatusBadge.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import {
   HEALTH_INFO,
   OPERATION_LABEL,
@@ -62,18 +63,27 @@ const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIV
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 
-// 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·비활성·헬스 쿼리만 씁니다(기능 명세서 9.1.1).
-type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'INACTIVE' | 'STOPPED'
-type CardQueryKey = 'status' | 'inactive' | 'health'
-const CARD_QUERY_KEYS: CardQueryKey[] = ['status', 'inactive', 'health']
+// 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·헬스·정리 단계 쿼리만 씁니다(기능 명세서 9.1.1).
+// 중단·비활성 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
+type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED' | 'DISPOSED'
+type CardQueryKey = 'status' | 'health' | 'stage'
+const CARD_QUERY_KEYS: CardQueryKey[] = ['status', 'health', 'stage']
 const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
   ALL: {},
-  RUNNING: { status: 'DEVELOPING,OPERATING', inactive: 'false' },
+  RUNNING: { status: 'DEVELOPING,OPERATING' },
   UNHEALTHY: { health: 'UNHEALTHY' },
-  INACTIVE: { inactive: 'true' },
-  STOPPED: { status: 'STOPPED,ARCHIVED' },
+  STOPPED: { stage: 'STOPPED' },
+  DISPOSED: { stage: 'DISPOSED' },
 }
-const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'INACTIVE', 'STOPPED']
+const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED', 'DISPOSED']
+
+/** 정리 단계 표의 열 이름: 단계 진입일, 다음 단계 예정일 */
+const STAGE_COLUMNS: Record<CleanupStageCard, { entered: string; next: string }> = {
+  STOPPED: { entered: '중단일', next: '비활성 예정일' },
+  DISPOSED: { entered: '비활성일', next: '백업 삭제일' },
+}
+type CleanupStageCard = 'STOPPED' | 'DISPOSED'
+const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED', 'DISPOSED']
 
 const route = useRoute()
 const router = useRouter()
@@ -94,13 +104,17 @@ function pickAll<T extends string>(allowed: readonly T[], value: string): T[] {
   })
 }
 
+/** 중단·비활성 카드를 고르면 정리 단계 표를 보여 줍니다. */
+const stage = computed<CleanupStageCard | null>(
+  () => pick(CLEANUP_STAGES, queryText('stage')) ?? null,
+)
+
 const listQuery = computed<ServiceListQuery>(() => {
-  const inactive = queryText('inactive')
   return {
     status: pickAll(APP_STATUSES, queryText('status')),
     types: pickAll(APP_TYPES, queryText('type')),
     reviewing: queryText('reviewing') === 'true',
-    inactive: inactive === 'true' ? true : inactive === 'false' ? false : null,
+    inactive: null,
     health: pick(HEALTHS, queryText('health')) ?? null,
     keyword: queryText('keyword'),
     sort: queryText('sort') === 'name' ? 'name' : 'lastAccessedAt',
@@ -126,7 +140,13 @@ function updateQuery(changes: Record<string, string | undefined>) {
 }
 
 function selectCard(card: Card) {
-  updateQuery({ status: undefined, inactive: undefined, health: undefined, ...CARD_QUERY[card] })
+  updateQuery({
+    status: undefined,
+    inactive: undefined,
+    health: undefined,
+    stage: undefined,
+    ...CARD_QUERY[card],
+  })
 }
 
 function goToPage(page: number) {
@@ -162,6 +182,10 @@ function toggleReviewing() {
 const summary = ref<OverviewSummary | null>(null)
 const summaryError = ref<string | null>(null)
 const items = ref<ServiceListItem[]>([])
+/** 중단·비활성 카드의 정리 단계 표(LC-01) */
+const cleanupItems = ref<CleanupItem[]>([])
+/** 비활성(폐기) 앱 수. 요약(OPS-09)은 비활성을 세지 않아 정리 현황에서 셉니다. 실패하면 null */
+const disposedCount = ref<number | null>(null)
 const totalCount = ref(0)
 const listError = ref<string | null>(null)
 /** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
@@ -174,14 +198,11 @@ const gapDatesText = computed(() => {
   return dates.length > GAP_DATES_SHOWN ? `${shown} 외 ${dates.length - GAP_DATES_SHOWN}일` : shown
 })
 
-function inactiveText(inactive: InactiveInfo): string {
-  if (inactive.daysLeft === null) return '비활성 · 알림 대기'
-  if (inactive.daysLeft >= 0) return `비활성 D-${inactive.daysLeft}`
-  return `비활성 · 기한 ${-inactive.daysLeft}일 지남`
-}
-
-function inactiveTone(inactive: InactiveInfo): StatusTone {
-  return inactive.daysLeft !== null && inactive.daysLeft <= URGENT_DAYS ? 'danger' : 'warning'
+/** 다음 단계 예정일 칸의 남은 일수 문구 */
+function daysLeftText(daysLeft: number): string {
+  if (daysLeft > 0) return `${daysLeft}일 남음`
+  if (daysLeft === 0) return '오늘'
+  return `${-daysLeft}일 지남`
 }
 
 function percent(value: number | null): string {
@@ -201,22 +222,44 @@ async function loadSummary() {
   }
 }
 
+async function loadDisposedCount() {
+  try {
+    disposedCount.value = (await getCleanupList({ stage: 'DISPOSED', page: 1, size: 1 })).totalCount
+  } catch {
+    // 숫자 자리에 「-」를 둡니다. 목록을 고르면 표에 오류가 나옵니다.
+    disposedCount.value = null
+  }
+}
+
 // 조건을 빠르게 바꿀 때 늦게 온 이전 응답이 목록을 덮지 않게 마지막 요청만 반영합니다.
 let listSeq = 0
 
 async function loadList() {
   const seq = ++listSeq
+  const cleanupStage = stage.value
   try {
-    const result = await getServiceList(listQuery.value)
-    if (seq !== listSeq) return
-    items.value = result.items
-    totalCount.value = result.totalCount
+    if (cleanupStage) {
+      const result = await getCleanupList({
+        stage: cleanupStage,
+        page: listQuery.value.page,
+        size: PAGE_SIZE,
+      })
+      if (seq !== listSeq) return
+      cleanupItems.value = result.items
+      totalCount.value = result.totalCount
+    } else {
+      const result = await getServiceList(listQuery.value)
+      if (seq !== listSeq) return
+      items.value = result.items
+      totalCount.value = result.totalCount
+    }
     listError.value = null
   } catch (error) {
     if (seq !== listSeq) return
     // 이미 받은 목록이 있으면(주기적 갱신·조건 변경 중 일시 실패) 지난 목록과 개수를 그대로 두고 오류만 알립니다.
     if (!listLoaded.value) {
       items.value = []
+      cleanupItems.value = []
       totalCount.value = 0
     }
     listError.value = errorMessage(error)
@@ -225,10 +268,14 @@ async function loadList() {
   }
 }
 
-watch(listQuery, loadList, { immediate: true })
+// 표가 바뀌면(서비스 목록 ↔ 정리 단계) 다른 표의 지난 행이 새 열 이름 아래 남지 않게 처음 받는 것처럼 다룹니다.
+watch(stage, () => (listLoaded.value = false))
+watch([listQuery, stage], loadList, { immediate: true })
 loadSummary()
+loadDisposedCount()
 useIntervalFn(() => {
   loadSummary()
+  loadDisposedCount()
   loadList()
 }, REFRESH_MS)
 </script>
@@ -247,7 +294,7 @@ useIntervalFn(() => {
     class="rounded-lg bg-warning-soft px-4 py-3 text-warning-soft-foreground"
     role="status"
   >
-    <b>자동 정리 중단</b> · 최근 30일에 접속 기록이 없는 날이 있어 현업자 알림과 자동 중지를
+    <b>자동 정리 멈춤</b> · 최근 30일에 접속 기록이 없는 날이 있어 현업자 알림과 자동 중단을
     건너뛰고 있습니다. 공백일: {{ gapDatesText }}
   </p>
   <p v-if="summaryError" class="text-danger" role="alert">{{ summaryError }}</p>
@@ -263,7 +310,7 @@ useIntervalFn(() => {
     />
     <KpiItem
       label="가동"
-      :value="formatNumber(summary.running.count)"
+      :value="formatNumber(summary.running.count + summary.inactive)"
       unit="개"
       :detail="`심사 중 ${formatNumber(summary.running.reviewing)}`"
       selectable
@@ -281,28 +328,35 @@ useIntervalFn(() => {
       @select="selectCard('UNHEALTHY')"
     />
     <KpiItem
-      label="비활성"
-      :value="formatNumber(summary.inactive)"
-      unit="개"
-      selectable
-      :active="activeCard === 'INACTIVE'"
-      @select="selectCard('INACTIVE')"
-    />
-    <KpiItem
-      label="중지"
+      label="중단"
       :value="formatNumber(summary.stopped.count)"
       unit="개"
+      detail="30일 뒤 비활성"
       selectable
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"
+    />
+    <KpiItem
+      label="비활성"
+      :value="disposedCount === null ? '-' : formatNumber(disposedCount)"
+      unit="개"
+      detail="백업 90일 보관"
+      selectable
+      :active="activeCard === 'DISPOSED'"
+      @select="selectCard('DISPOSED')"
     />
   </KpiStrip>
   <LoadingRegion v-else-if="!summaryError" label="운영 현황을 불러오는 중">
     <SkeletonKpiStrip :count="5" />
   </LoadingRegion>
 
-  <SectionCard title="서비스" body-class="p-0">
-    <template #actions>
+  <SectionCard
+    :title="
+      stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '비활성 서비스' : '서비스'
+    "
+    body-class="p-0"
+  >
+    <template v-if="!stage" #actions>
       <div class="flex flex-wrap items-center gap-2">
         <form class="flex items-center gap-2" role="search" @submit.prevent="search">
           <Input v-model="keyword" class="h-9 w-48 bg-card" aria-label="서비스 이름 검색" />
@@ -353,7 +407,7 @@ useIntervalFn(() => {
 
     <p v-if="listError" class="px-6 pt-4 text-danger" role="alert">{{ listError }}</p>
 
-    <Table :aria-busy="!listLoaded">
+    <Table v-if="!stage" :aria-busy="!listLoaded">
       <TableHeader>
         <TableRow>
           <TableHead>서비스</TableHead>
@@ -388,9 +442,6 @@ useIntervalFn(() => {
                 {{ STATUS_INFO[item.status].label }}
               </StatusBadge>
               <StatusBadge v-if="item.reviewing" tone="warning">심사 중</StatusBadge>
-              <StatusBadge v-if="item.inactive" :tone="inactiveTone(item.inactive)">
-                {{ inactiveText(item.inactive) }}
-              </StatusBadge>
               <StatusBadge v-if="item.currentOperation" tone="info">
                 {{ OPERATION_LABEL[item.currentOperation.operation] }} 진행 중
               </StatusBadge>
@@ -424,6 +475,77 @@ useIntervalFn(() => {
         <SkeletonTableRows v-if="!listLoaded" :columns="5" label="서비스 목록을 불러오는 중" />
         <TableEmpty v-else-if="items.length === 0 && !listError" :colspan="5">
           조건에 맞는 서비스가 없습니다.
+        </TableEmpty>
+      </TableBody>
+    </Table>
+
+    <!-- 중단·비활성 카드: 정리 단계 표(기능 명세서 9.3.13) -->
+    <Table v-else :aria-busy="!listLoaded">
+      <TableHeader>
+        <TableRow>
+          <TableHead>서비스</TableHead>
+          <TableHead>담당자</TableHead>
+          <TableHead>{{ STAGE_COLUMNS[stage].entered }}</TableHead>
+          <TableHead>{{ STAGE_COLUMNS[stage].next }}</TableHead>
+          <TableHead>작업</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow
+          v-for="item in cleanupItems"
+          :key="item.projectId"
+          class="cursor-pointer"
+          @click="openDetail(item.projectId)"
+        >
+          <TableCell>
+            <div class="flex flex-col">
+              <RouterLink
+                :to="{ name: 'service-detail', params: { projectId: item.projectId } }"
+                class="font-bold hover:underline"
+                @click.stop
+              >
+                {{ item.name }}
+              </RouterLink>
+              <span class="text-caption text-muted-foreground">{{ TYPE_LABEL[item.type] }}</span>
+            </div>
+          </TableCell>
+          <TableCell>
+            {{ item.owner.name }}
+            <StatusBadge v-if="item.owner.retired" tone="neutral" class="ml-1.5">퇴사</StatusBadge>
+          </TableCell>
+          <TableCell class="tabular-nums">
+            {{ item.enteredOn ? formatMonthDay(item.enteredOn) : '-' }}
+          </TableCell>
+          <TableCell class="tabular-nums">
+            <template v-if="item.nextStageOn && item.daysLeft !== null">
+              {{ formatMonthDay(item.nextStageOn) }}
+              <div
+                :class="
+                  cn(
+                    'text-caption',
+                    item.daysLeft <= URGENT_DAYS
+                      ? 'font-medium text-danger'
+                      : 'text-muted-foreground',
+                  )
+                "
+              >
+                {{ daysLeftText(item.daysLeft) }}
+              </div>
+            </template>
+            <template v-else>-</template>
+          </TableCell>
+          <TableCell>
+            <div class="flex flex-wrap gap-1">
+              <StatusBadge v-if="item.currentOperation" tone="info">
+                {{ OPERATION_LABEL[item.currentOperation.operation] }} 진행 중
+              </StatusBadge>
+              <StatusBadge v-else-if="item.lastOperationFailed" tone="danger">실패</StatusBadge>
+            </div>
+          </TableCell>
+        </TableRow>
+        <SkeletonTableRows v-if="!listLoaded" :columns="5" label="서비스 목록을 불러오는 중" />
+        <TableEmpty v-else-if="cleanupItems.length === 0 && !listError" :colspan="5">
+          해당 단계의 서비스가 없습니다.
         </TableEmpty>
       </TableBody>
     </Table>
