@@ -117,6 +117,34 @@ gscode:
     # docker-desktop처럼 로컬 클러스터 컨텍스트만 넣습니다.
     kube-context: ${APP_ENV_KUBE_CONTEXT:}
     kubectl: ${APP_ENV_KUBECTL:kubectl}
+  app-db:
+    # 앱 전용 DB(ADR 0035). 기능 플래그이며 기본은 꺼져 있습니다. 확인용 배포(S15P31A406-346)·공개 승인 전환(S15P31A406-347)을 릴리스할 때 켭니다.
+    enabled: ${APP_DB_ENABLED:false}
+    # 운영 iam(RDS IAM 토큰·Pod Identity·CloudWatch), 로컬 E2E password(역할 이름의 HMAC 비밀번호·kubectl Secret app-db-<env>)
+    auth: ${APP_DB_AUTH:iam}
+    # 앱 DB를 두는 PostgreSQL(운영 RDS 주소, 플랫폼 DB와 같은 인스턴스). 로컬은 루트 compose의 PostgreSQL입니다.
+    host: ${APP_DB_HOST:}
+    port: ${APP_DB_PORT:5432}
+    region: ${AWS_REGION:us-east-2}
+    provisioner-user: ${APP_DB_PROVISIONER_USER:gscode_app_provisioner}
+    # 로컬 E2E만: DB 제공 계정 비밀번호와 앱 역할 비밀번호(HMAC)를 만드는 키(16자 이상). 운영은 비웁니다.
+    provisioner-password: ${APP_DB_PROVISIONER_PASSWORD:}
+    local-password-key: ${APP_DB_LOCAL_PASSWORD_KEY:}
+    # 운영만: FreeStorageSpace를 읽을 RDS 인스턴스 이름, Pod Identity 연결을 만들 클러스터와 공용 역할(Terraform 출력 app_db_connect_role_arn)
+    rds-instance-id: ${APP_DB_RDS_INSTANCE_ID:}
+    eks-cluster: ${APP_DB_EKS_CLUSTER:}
+    connect-role-arn: ${APP_DB_CONNECT_ROLE_ARN:}
+    # 로컬 E2E만: Secret app-db-<env>를 쓸 컨텍스트(docker-desktop). 비우면 Secret을 쓰지 않습니다.
+    kube-context: ${APP_DB_KUBE_CONTEXT:}
+    kubectl: ${APP_DB_KUBECTL:kubectl}
+    # PostgreSQL 16 pg_dump·pg_restore가 있는 폴더. 비우면 PATH에서 찾습니다(운영 이미지에 들어 있음).
+    pg-bin: ${APP_DB_PG_BIN:}
+    backup:
+      # 이전 공개 DB 백업(backup/{앱 ID}/db/{DB 이름}.dump). 운영은 운영 관리 버킷을 Pod Identity로, 로컬은 SeaweedFS 주소·키로 씁니다.
+      bucket: ${APP_DB_BACKUP_BUCKET:}
+      endpoint: ${APP_DB_BACKUP_ENDPOINT:}
+      access-key: ${APP_DB_BACKUP_ACCESS_KEY:}
+      secret-key: ${APP_DB_BACKUP_SECRET_KEY:}
   rules:
     # 규칙은 익명 읽기가 가능한 정적 앱 버킷과 분리합니다. 로컬은 SeaweedFS, 운영은 S3입니다.
     # 앱 썸네일(PROJ-12~14)도 같은 버킷의 thumbnails/ 아래에 둡니다. 비우면 썸네일을 올릴 수 없고 모든 앱이 기본 그림입니다.
