@@ -359,7 +359,7 @@ sequenceDiagram
 - **플랫폼 SQL 콘솔**: 실행한 사람·시각·앱·환경·DB·계정 종류·문장 원문·읽기/쓰기·처리 행 수·소요 시간·결과(SQLSTATE)·IP를 플랫폼 DB(`app_sql_audit`, 가칭)에 남깁니다. 1년 보관하고 수정·삭제 API를 두지 않습니다(#120 감사 로그와 같은 기준).
 - **pgaudit**: 전용 RDS 파라미터 그룹 `gscode-postgres16`에 `shared_preload_libraries = pg_stat_statements,pg_tle,pgaudit`(기본값 둘에 더함), `pgaudit.role = rds_pgaudit`, `pgaudit.log = none`(전체), `pgaudit.log_parameter = off`(값의 개인정보를 로그에 남기지 않음)를 둡니다. 역할별로 관리 계정은 `ddl, write, role`, 제한 계정은 `ddl, role`입니다. 앱 pod의 일상 DML은 양이 많아 남기지 않고, 권한 오류는 PostgreSQL 기본 오류 로그로 남습니다.
 - `pgaudit.log`도 superuser 전용 설정이라, DB 제공 계정이 역할에 걸려면 `temp_file_limit`처럼 `GRANT SET ON PARAMETER pgaudit.log`가 필요합니다(13).
-- RDS의 `postgresql` 로그를 CloudWatch Logs로 내보내 30일 보관합니다(1년 보관은 #120에서 정함).
+- RDS의 `postgresql` 로그(pgaudit 감사, 오류)는 **CloudWatch Logs로 내보내지 않습니다**(사용자 결정 2026-10-29). RDS가 인스턴스에 사흘(`rds.log_retention_period` 기본값) 보관하므로, 조사할 때는 콘솔(RDS → 로그 및 이벤트)이나 `rds:DownloadDBLogFilePortion`으로 봅니다. 감사 로그를 1년 보관해야 하면(#120) 그때 수집 방법을 다시 정합니다.
 
 ### 9. 로컬 E2E
 
@@ -598,26 +598,20 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
   - 승인 상세(APR-02)의 「이번 공개로 적용할 마이그레이션」 옆에 같은 시간과 경고.
 - 작업 6(S15P31A406-346)에서 구현합니다.
 
-#### 실행 중: 느린 쿼리 기록
+#### 실행 중: 느린 쿼리 (pg_stat_statements)
 
-- 앱 계정에 `log_min_duration_statement = 1s`(제안)를 둡니다. 1초 넘게 걸린 문장이 RDS `postgresql` 로그에 남습니다. `auto_explain`(실행 계획 기록)은 쓰지 않습니다. 로그가 많아지고 계획 안의 값이 남기 때문입니다.
+사용자 결정(2026-10-29): RDS 로그를 CloudWatch Logs로 내보내지 않고, **`pg_stat_statements`**로 앱별 느린 쿼리를 봅니다. 추가 비용이 없고 로그 파일을 읽을 필요가 없습니다.
 
-```sql
-ALTER ROLE "app-12.prod-rw" SET log_min_duration_statement = '1s';
-ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
-```
-
-- `log_min_duration_statement`도 superuser 전용 설정이라 `temp_file_limit`처럼 `GRANT SET ON PARAMETER`가 필요합니다(13). 앱은 세션에서 바꿀 수 없습니다.
-- 바인드 값에 개인정보가 들어갈 수 있으므로 파라미터 그룹에 `log_parameter_max_length = 0`(바인드 값을 남기지 않음)을 둡니다. 문장 안의 리터럴은 남으므로 화면·MCP로 내보내기 전에 로그 조회와 같은 가림(`BuildLogMasker`)을 거칩니다.
-- **보여 주는 곳**: 앱 로그 조회(LOG-01, MCP `get_app_logs`, S15P31A406-337, [ADR 0036](0036-app-logs-via-ops-internal-api.md))에 출처 `DB` 항목으로 더합니다. 계정 이름으로 환경을 나눕니다(`prod-rw` → `PROD`, `dev-rw` → `DEV`). 같은 문장을 묶어 횟수·최대 시간·마지막 시각을 줍니다.
-
-**RDS 로그를 가져오는 방법 (제안, 작업 14에서 정함)**
-
-| 방법 | 비용 | 장단점 |
-| --- | --- | --- |
-| A(제안). CloudWatch Logs 내보내기 + 운영 관리가 `FilterLogEvents`로 읽음 | 수집 약 0.50 USD/GB, 보관 약 0.03 USD/GB·월. 8의 pgaudit 때문에 이미 내보내므로, 느린 쿼리(1초 넘는 문장만)가 더하는 양은 적음 | 새 수집기가 없음. INT-06이 Loki와 함께 CloudWatch Logs를 읽어 합침. 스캔량 과금인 Logs Insights는 쓰지 않음 |
-| B. 운영 관리가 RDS 로그 파일을 직접 읽음(`rds:DownloadDBLogFilePortion`) | 추가 요금 없음 | 내보내기 없이 됨. 대신 파일을 주기적으로 읽어 위치를 기억해야 하고, RDS 보관(`rds.log_retention_period`, 기본 3일)이 지나면 사라짐 |
-| C. 수집기가 RDS 로그를 Loki로 보냄 | Loki(SSAFY EC2) 저장 | 앱 로그와 한곳에서 보임. 수집기를 하나 더 운영해야 함 |
+- `pg_stat_statements`는 파라미터 그룹 `shared_preload_libraries`에 이미 들어 있습니다(작업 1). 쿼리(정규화한 문장)마다 실행 계정(`userid`), DB, 횟수, 평균·최대·합계 시간, 행 수를 서버 전체로 모읍니다.
+- 앱 계정 이름이 `app-<ID>.<env>-rw`이므로 계정으로 거르면 **앱·환경별 느린 쿼리 목록**이 나옵니다(`prod-rw` → `PROD`, `dev-rw` → `DEV`). 문장 안의 값은 `$1`처럼 바뀌어 남으므로 바인드 값·리터럴의 개인정보가 거의 남지 않습니다.
+- **읽는 쪽**: 운영 관리가 주기적으로(예: 5분) 읽어 평균 또는 최대 시간이 기준(1초, 제안)을 넘은 쿼리를 모읍니다. 앱 로그 조회(LOG-01, MCP `get_app_logs`, S15P31A406-337, [ADR 0036](0036-app-logs-via-ops-internal-api.md))에 출처 `DB` 항목으로 더해 같은 문장의 횟수·최대 시간·마지막 측정 시각을 줍니다. 화면·MCP로 내보내기 전에 로그 조회와 같은 가림(`BuildLogMasker`)을 거칩니다.
+- **필요한 것**
+  - 읽는 DB에 `CREATE EXTENSION pg_stat_statements`(플랫폼 DB `gscode`에 한 번, 마스터 계정).
+  - 다른 계정의 문장을 보려면 읽는 계정에 `pg_read_all_stats` 역할을 줍니다(`GRANT pg_read_all_stats TO <운영 관리가 쓰는 계정>`). 앱 DB의 계정은 이 역할을 받지 않습니다.
+  - 통계는 서버 재시작이나 `pg_stat_statements_reset()` 때 비워집니다. 운영 관리가 직전 값과의 차이로 기간별 횟수를 셉니다.
+- 파라미터 그룹의 `log_min_duration_statement`(1초)는 그대로 둡니다. RDS가 인스턴스에 사흘 보관하는 원본 로그에서 조사할 때 씁니다(CloudWatch로 내보내지 않음).
+- `auto_explain`(실행 계획 기록)은 쓰지 않습니다.
+- 구현은 작업 6(S15P31A406-346)에서 운영 관리 INT-06과 함께 합니다.
 
 ## 영향
 
@@ -647,7 +641,7 @@ ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
 
 | # | 작업 | 담당 영역 | 먼저 끝나야 하는 것 |
 | --- | --- | --- | --- |
-| 1 | RDS 파라미터 그룹(pgaudit)·IAM 인증 켜기·로그 내보내기, 공용 IAM 역할(세션 태그 ABAC), 배포 플랫폼·운영 관리 정책(배포 플랫폼에 `cloudwatch:GetMetricStatistics`), DB 제공 계정·PUBLIC 회수·`temp_file_limit`·`log_min_duration_statement` 권한, `log_parameter_max_length = 0`, 연결 수·`FreeStorageSpace` 경보. 저장공간 자동 확장은 켜지 않음 | 인프라(사람이 적용, 재부팅 창) | — |
+| 1 | RDS 파라미터 그룹(pgaudit)·IAM 인증 켜기, 공용 IAM 역할(세션 태그 ABAC), 배포 플랫폼·운영 관리 정책(배포 플랫폼에 `cloudwatch:GetMetricStatistics`), DB 제공 계정·PUBLIC 회수·`temp_file_limit`·`log_min_duration_statement` 권한, `log_parameter_max_length = 0`, 연결 수·`FreeStorageSpace` 경보. 저장공간 자동 확장은 켜지 않음 | 인프라(사람이 적용, 재부팅 창) | — |
 | 2 | `[ERD]` 공개 요청 새 상태·전환 단계, `app_database`, `app_sql_audit`, 심사 중 판정·`backup_target` 함수 | 공통 DB | — |
 | 3 | 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구. 용량 관리(13): 잠금 아래 예약 계산(2차 차단)·`CREATING` 예약, 크기 확인 함수(`gscode_guard`), 계정 제한(문장 시간·연결 수·임시 파일), 1분 크기 측정·알림, ERR-ADB-01 관리자 알림, 「공간 정리」(`VACUUM FULL`), 트리거를 붙이는 플랫폼 이미지 | 배포 플랫폼 | 2 (운영 반영은 1) |
 | 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(Flyway 뒤 크기 확인 트리거 붙이기), 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
@@ -669,7 +663,7 @@ ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
 - [x] ~~앱 DB 크기 한도와 넘었을 때 처리. 저장공간 자동 확장을 켤지~~ → DB마다 500MB, 쓰기마다 트리거로 확인, 자동 확장은 켜지 않음(사용자 결정 2026-10-28, [13. 용량 관리](#13-용량-관리))
 - [ ] RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`·`pgaudit.log`를 걸 수 있는지(`GRANT SET ON PARAMETER`). 작업 1(S15P31A406-341)에서 **파라미터 그룹에 기본값(`temp_file_limit` 1GB, `log_min_duration_statement` 1초)을 넣어 어느 쪽이든 동작**하게 했습니다. 운영 DB에 직접 해 볼 수 없어 권한 부여 자체는 적용할 때 확인합니다([AWS 인프라 구축 매뉴얼 10-10](../../03-conventions/aws-infra-setup.md#10-10-앱-전용-db-인프라-켜기-s15p31a406-341) 8단계). 안 되면 역할별 값 없이 그 기본값으로 운영하고, `pgaudit.log`는 파라미터 그룹에서 `ddl,role`(모든 계정)로 바꿉니다.
 - [x] ~~DB 제공 계정 비밀번호를 어디에 둘지~~ → 비밀번호 없이 IAM 토큰 로그인(`rds_iam` ADMIN OPTION 때문, 2026-10-29 결정, [2](#db-제공-계정과-public-회수))
-- [ ] RDS 로그(느린 쿼리)를 가져오는 방법: CloudWatch Logs 내보내기(제안)·로그 파일 직접 읽기·Loki 수집기 중 하나(작업 14)
+- [x] ~~RDS 로그(느린 쿼리)를 가져오는 방법~~ → CloudWatch Logs로 내보내지 않고 `pg_stat_statements`로 봄(사용자 결정 2026-10-29, [14](#14-마이그레이션쿼리-검사))
 - [ ] 마이그레이션 경고 기준 30초·느린 쿼리 기준 1초는 제안값. 운영해 보고 조정
 - [x] ~~연결 한도 3에 맞춘 템플릿 연결 풀과 한도를 넘은 DB의 공간을 되찾는 방식~~ → 템플릿 연결 풀 최대 1(이전 pod 1 + 새 pod 1 + SQL 콘솔 1, 복제 수를 올리면 한도도 2×복제 수+1로 함께 올림, [7](#7-연결-수)), 공간은 관리자만 운영 관리 서비스 상세 「앱 DB」의 「공간 정리」(`VACUUM FULL`)로 되찾고 담당자는 지운 뒤 관리자에게 요청([13](#13-용량-관리)). 사용자 결정 2026-10-28
 - [x] ~~Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지~~ → 동작함. 웹훅이 ServiceAccount 연결만 보고 별도 projected 토큰을 넣음([3](#3-접속-rds-iam-인증--eks-pod-identity), S15P31A406-344). 첫 운영 적용 때 pod에서 한 번 확인
