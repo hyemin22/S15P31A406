@@ -153,7 +153,7 @@ async function logout() {
             <h2 v-if="showOps" class="mb-3 text-sm font-semibold">이동할 화면</h2>
             <div class="grid gap-3">
               <DestinationCard
-                to="/dashboard"
+                to="/apps"
                 :icon="LayoutDashboard"
                 title="배포 포털"
                 description="앱 개발·배포 요청과 승인"

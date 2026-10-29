@@ -40,12 +40,13 @@ export async function checkAccess(
       navigate(next)
       return false
     }
-    const adminHome = session.info.value.roles.includes('ADMIN') ? opsUrl('/apps') : null
+    const adminHome = session.info.value.roles.includes('ADMIN') ? opsUrl('/services') : null
     if (adminHome) {
       navigate(adminHome)
       return false
     }
-    return { name: 'dashboard', replace: true }
+    // 로그인 뒤 첫 화면은 앱 스토어입니다(S15P31A406-365). 관리자는 운영 관리의 운영 현황으로 갑니다.
+    return { name: 'app-store', replace: true }
   }
   return true
 }

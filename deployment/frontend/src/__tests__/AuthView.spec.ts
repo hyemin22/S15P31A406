@@ -9,6 +9,7 @@ const router = createRouter({
   routes: [
     { path: '/login', component: AuthView },
     { path: '/dashboard', component: { template: '<div />' } },
+    { path: '/apps', component: { template: '<div />' } },
   ],
 })
 beforeEach(disposeSession)
@@ -234,7 +235,7 @@ describe('App', () => {
       const portal = wrapper.get('[data-testid="go-portal"]')
       const ops = wrapper.get('[data-testid="go-ops"]')
       expect(portal.text()).toContain('배포 포털')
-      expect(portal.attributes('href')).toBe('/dashboard')
+      expect(portal.attributes('href')).toBe('/apps')
       expect(ops.text()).toContain('운영 관리')
       expect(ops.attributes('href')).toBe('https://localhost:5174')
       expect(ops.attributes('target')).toBeUndefined()
@@ -249,7 +250,7 @@ describe('App', () => {
         const wrapper = await mountAs([role])
         const portal = wrapper.get('[data-testid="go-portal"]')
         expect(portal.text()).toContain('배포 포털')
-        expect(portal.attributes('href')).toBe('/dashboard')
+        expect(portal.attributes('href')).toBe('/apps')
         expect(wrapper.find('[data-testid="go-ops"]').exists()).toBe(false)
         expect(wrapper.find('h2').exists()).toBe(false)
         expect(wrapper.text()).not.toContain('대시보드로 가기')
