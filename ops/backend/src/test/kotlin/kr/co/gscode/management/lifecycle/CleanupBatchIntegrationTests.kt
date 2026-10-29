@@ -114,7 +114,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf(Notice(ownerId, "[사용 확인] app-1")), notices())
             assertEquals(
                 "app-1이(가) 30일간 사용되지 않았습니다.\n마지막 접속: 2026-09-10\n응답 기한: 2026-10-27\n" +
-                    "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중지하고, 중지 30일 뒤 데이터를 백업한 뒤 폐기합니다.",
+                    "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중단하고, 중단 30일 뒤 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.",
                 jdbcTemplate.queryForObject("SELECT content FROM notification", String::class.java),
             )
         }
@@ -269,11 +269,14 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(due).map { it.type })
             assertEquals(listOf("STOPPED"), events(notYet).map { it.type })
-            assertEquals(listOf(Notice(adminId, "[폐기 예고] app-1"), Notice(ownerId, "[폐기 예고] app-1")), notices().sortedBy { it.recipientId })
             assertEquals(
-                "중지된 앱을 2026-10-27에 폐기합니다.\n" +
-                    "폐기하면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
-                    "계속 쓰려면 폐기 예정일 전에 관리자에게 재시작을 요청하세요.",
+                listOf(Notice(adminId, "[비활성 예고] app-1"), Notice(ownerId, "[비활성 예고] app-1")),
+                notices().sortedBy { it.recipientId },
+            )
+            assertEquals(
+                "중단된 앱을 2026-10-27에 비활성으로 바꿉니다.\n" +
+                    "비활성으로 바꾸면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
+                    "계속 쓰려면 비활성 예정일 전에 관리자에게 재시작을 요청하세요.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
         }
