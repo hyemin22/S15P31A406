@@ -81,6 +81,7 @@ class App(
     /**
      * 최근 확인용(개발) 배포의 상태입니다. 목록 화면이 앱마다 Jenkins를 부르지 않도록 최근 한 건의 요약만 DB에 둡니다([ADR 0031](docs/wiki/02-architecture/adr/0031-dev-deploy-status-summary-in-db.md)).
      * 배포 요청(DEP-01)이 [startDevelopDeploy]로 정하고, Jenkins 웹훅(HOOK-01)·Argo CD 웹훅(HOOK-04)·배포 취소(DEP-16)가 [advanceDevelopDeploy]로 바꿉니다.
+     * 반영 판정이 실패로 끝낸 배포가 나중에 반영되면 Argo CD 웹훅이 [correctFailedDevelopDeploy]로 바로잡습니다.
      */
     @Enumerated(EnumType.STRING)
     @JdbcType(PostgreSQLEnumJdbcType::class)
@@ -133,6 +134,16 @@ class App(
         if (developDeploymentId != deploymentId || current == null || !current.inProgress) return false
         if (next == current || (current == DevelopDeployStatus.DEPLOYING && next == DevelopDeployStatus.BUILDING)) return false
         developDeployStatus = next
+        return true
+    }
+
+    /**
+     * 실패로 끝난 최근 확인용 배포가 [deploymentId]이면 성공으로 바로잡고 true를 돌려줍니다. 반영 판정이 일시적인 상태로 실패를 확정했는데
+     * 나중에 반영된 것이 확인됐을 때만 부릅니다(S15P31A406-372). 다른 상태나 앞선 배포는 바꾸지 않습니다.
+     */
+    fun correctFailedDevelopDeploy(deploymentId: String): Boolean {
+        if (developDeploymentId != deploymentId || developDeployStatus != DevelopDeployStatus.FAILED) return false
+        developDeployStatus = DevelopDeployStatus.SUCCEEDED
         return true
     }
 
