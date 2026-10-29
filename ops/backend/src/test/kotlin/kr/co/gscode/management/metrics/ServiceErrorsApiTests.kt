@@ -106,6 +106,30 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
     }
 
     @Test
+    fun `오류 로그는 조회한 순간까지 묻고 5xx 점만 점 간격에 맞춘 시각까지 묻는다`() {
+        val appId = insertApp("sales", prod = true)
+        val before = Instant.now().epochSecond
+
+        mockMvc
+            .get("/api/v1/services/$appId/errors?env=PROD&range=24h") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect { status { isOk() } }
+
+        val after = Instant.now().epochSecond
+        assertEquals(
+            0,
+            FakePrometheus.requests
+                .single()
+                .getValue("end")
+                .toLong() % 300,
+        )
+        // Loki의 start·end는 나노초라 마지막 9자리를 떼면 초입니다.
+        val loki = FakeLoki.requests.single()
+        val logsEnd = loki.getValue("end").dropLast(9).toLong()
+        assertTrue(logsEnd in before..after, "logsEnd=$logsEnd before=$before after=$after")
+        assertEquals(logsEnd - 24 * 3600, loki.getValue("start").dropLast(9).toLong())
+    }
+
+    @Test
     fun `오류 로그는 환경에 배포된 이미지의 digest로 거르고 digest가 없으면 앱 전체를 묻는다`() {
         val appId = insertApp("sales", dev = true, prod = true)
         val tagOnly = insertApp("legacy", dev = true, digest = false)
