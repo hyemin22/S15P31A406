@@ -2,16 +2,6 @@
 import { ref, watch } from 'vue'
 import { cancelDevDeploy } from '@/api/deployment'
 import { ApiError } from '@/api/http'
-import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 
 const props = defineProps<{
   /** 취소할 확인용 배포 */
@@ -57,25 +47,22 @@ async function cancel() {
 </script>
 
 <template>
-  <AlertDialog v-model:open="open">
-    <AlertDialogContent class="text-body">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-card-title font-bold">
-          확인용 배포를 취소할까요?
-        </AlertDialogTitle>
-        <AlertDialogDescription class="text-caption">
-          진행 중인 빌드를 멈춥니다. 확인용 주소는 지금 떠 있는 버전 그대로이고, 언제든 다시 배포할
-          수 있습니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <p v-if="errorMessage" role="alert" class="text-caption text-danger">{{ errorMessage }}</p>
-      <AlertDialogFooter>
-        <AlertDialogCancel>돌아가기</AlertDialogCancel>
-        <!-- 실패하면 창을 닫지 않고 이유를 보여 주려고 AlertDialogAction 대신 일반 버튼을 씁니다. -->
-        <Button variant="destructive" :disabled="submitting" @click="cancel">
-          {{ submitting ? '취소하고 있습니다' : '배포 취소' }}
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <x-modal v-model:open="open" alert size="small" title="확인용 배포를 취소할까요?">
+    <p class="x-fc--secondary">
+      진행 중인 빌드를 멈춥니다. 확인용 주소는 지금 떠 있는 버전 그대로이고, 언제든 다시 배포할 수
+      있습니다.
+    </p>
+    <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">{{ errorMessage }}</p>
+    <template #action>
+      <x-button text="돌아가기" @click="open = false" />
+      <!-- 실패하면 창을 닫지 않고 이유를 보여 주려고 확인 함수 대신 창 안의 버튼을 씁니다. -->
+      <x-button
+        shape="solid"
+        color="error"
+        :disabled="submitting"
+        :text="submitting ? '취소하고 있습니다' : '배포 취소'"
+        @click="cancel"
+      />
+    </template>
+  </x-modal>
 </template>

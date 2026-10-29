@@ -9,25 +9,25 @@ import {
 } from '@/api/notification'
 import { useUnreadNotifications } from '@/components/layout/unreadNotifications'
 import { formatDateTime } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import type { XTableColumn } from '@/components/x'
 import PageHeader from '@/components/common/PageHeader.vue'
-import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 
 // 내 알림(NOTI-01~03). 운영 관리 알림의 링크는 관리자 전용 화면이라 걸지 않고,
 // 포털 안의 화면(예: '/apps/3')을 가리키는 알림만 그 화면으로 이동합니다.
 const PAGE_SIZE = 20
+
+const COLUMNS: XTableColumn[] = [
+  { key: 'status', label: '상태', width: '96px' },
+  { key: 'title', label: '알림' },
+  { key: 'createdAt', label: '받은 시각', width: '144px' },
+]
+
+const FILTERS = [
+  { value: false, text: '전체' },
+  { value: true, text: '읽지 않음' },
+]
 
 const route = useRoute()
 const router = useRouter()
@@ -130,103 +130,127 @@ async function markAllRead() {
 <template>
   <PageHeader title="알림">
     <template #description>
-      <p class="text-caption text-muted-foreground">
+      <p class="notifications__caption">
         읽지 않은 알림 {{ unreadCount }}개 · 내 앱의 장애·비활성·중지 같은 운영 알림을 모아 봅니다.
       </p>
     </template>
     <template #actions>
-      <Button variant="outline" :disabled="markingAll || unreadCount === 0" @click="markAllRead">
-        모두 읽음
-      </Button>
+      <x-button
+        text="모두 읽음"
+        :disabled="markingAll || unreadCount === 0"
+        @click="markAllRead"
+      />
     </template>
   </PageHeader>
 
-  <SectionCard title="내 알림" body-class="gap-0 p-0">
+  <SectionCard title="내 알림">
     <template #actions>
-      <div class="flex gap-1" role="group" aria-label="알림 필터">
-        <Button
-          size="sm"
-          :variant="unreadOnly ? 'ghost' : 'secondary'"
-          :aria-pressed="!unreadOnly"
-          @click="changeQuery({ unreadOnly: false, page: 1 })"
-        >
-          전체
-        </Button>
-        <Button
-          size="sm"
-          :variant="unreadOnly ? 'secondary' : 'ghost'"
-          :aria-pressed="unreadOnly"
-          @click="changeQuery({ unreadOnly: true, page: 1 })"
-        >
-          읽지 않음
-        </Button>
-      </div>
+      <x-segment-button
+        :model-value="unreadOnly"
+        :items="FILTERS"
+        label="알림 필터"
+        @change="changeQuery({ unreadOnly: $event === true, page: 1 })"
+      />
     </template>
 
-    <p v-if="error" role="alert" class="border-b px-6 py-3 text-caption text-destructive">
+    <p v-if="error" role="alert" class="notifications__error">
       {{ error }}
     </p>
 
-    <Table :aria-busy="loading">
-      <TableHeader>
-        <TableRow>
-          <TableHead class="w-24">상태</TableHead>
-          <TableHead>알림</TableHead>
-          <TableHead class="w-36">받은 시각</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody :class="cn('transition-opacity', loading && loaded && 'opacity-60')">
-        <SkeletonTableRows v-if="!loaded" :columns="3" label="알림을 불러오는 중" />
-        <TableEmpty v-else-if="!loading && items.length === 0" :colspan="3">
-          {{ unreadOnly ? '읽지 않은 알림이 없습니다.' : '알림이 없습니다.' }}
-        </TableEmpty>
-        <TableRow v-for="item in items" :key="item.notificationId">
-          <TableCell>
-            <StatusBadge :tone="item.checkedAt === null ? 'info' : 'neutral'">
-              {{ item.checkedAt === null ? '안 읽음' : '읽음' }}
-            </StatusBadge>
-          </TableCell>
-          <TableCell class="whitespace-normal">
-            <button
-              type="button"
-              :class="
-                cn(
-                  'flex w-full flex-col items-start gap-0.5 text-left',
-                  portalPath(item.url) && 'hover:underline',
-                  item.checkedAt === null ? 'font-bold' : 'text-muted-foreground',
-                )
-              "
-              @click="openNotification(item)"
-            >
-              <span>{{ item.title }}</span>
-              <span class="text-caption font-normal text-muted-foreground">{{ item.content }}</span>
-            </button>
-          </TableCell>
-          <TableCell class="text-muted-foreground">
-            {{ item.createdAt ? formatDateTime(item.createdAt) : '—' }}
-          </TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
+    <x-action-bar v-if="loaded" :total="totalCount" />
+    <span v-else role="status" class="sr-only">알림을 불러오는 중</span>
+    <x-table
+      :columns="COLUMNS"
+      :rows="items"
+      row-key="notificationId"
+      :loading="!loaded"
+      :class="{ 'notifications__table--reloading': loading && loaded }"
+      :aria-busy="loading || undefined"
+    >
+      <template #empty>
+        {{ loading ? '' : unreadOnly ? '읽지 않은 알림이 없습니다.' : '알림이 없습니다.' }}
+      </template>
+      <template #cell-status="{ row }">
+        <StatusBadge :tone="row.checkedAt === null ? 'info' : 'neutral'">
+          {{ row.checkedAt === null ? '안 읽음' : '읽음' }}
+        </StatusBadge>
+      </template>
+      <template #cell-title="{ row }">
+        <button
+          type="button"
+          class="notifications__open"
+          :class="{
+            'notifications__open--link': portalPath(row.url),
+            'notifications__open--unread': row.checkedAt === null,
+          }"
+          @click="openNotification(row)"
+        >
+          <span>{{ row.title }}</span>
+          <span class="notifications__content">{{ row.content }}</span>
+        </button>
+      </template>
+      <template #cell-createdAt="{ row }">
+        <span class="notifications__time">
+          {{ row.createdAt ? formatDateTime(row.createdAt) : '—' }}
+        </span>
+      </template>
+    </x-table>
 
-    <div v-if="totalPages > 1" class="flex items-center justify-end gap-2 border-t px-6 py-3">
-      <Button
-        size="sm"
-        variant="outline"
-        :disabled="page <= 1"
-        @click="changeQuery({ page: page - 1 })"
-      >
-        이전
-      </Button>
-      <span class="text-caption text-muted-foreground">{{ page }} / {{ totalPages }}</span>
-      <Button
-        size="sm"
-        variant="outline"
-        :disabled="page >= totalPages"
-        @click="changeQuery({ page: page + 1 })"
-      >
-        다음
-      </Button>
-    </div>
+    <x-pagination
+      v-if="totalPages > 1"
+      class="notifications__pagination"
+      :pagination="{ totalCount, totalPages, pageIndex: page, pageSize: PAGE_SIZE }"
+      @move="changeQuery({ page: $event })"
+    />
   </SectionCard>
 </template>
+
+<style scoped>
+.notifications__caption {
+  color: var(--x-color-fg-secondary);
+}
+.notifications__error {
+  color: var(--x-color-fg-error);
+}
+.notifications__table--reloading {
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.notifications__open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--x-spacing-2xs);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--x-color-fg-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.notifications__open--unread {
+  color: var(--x-color-fg-base);
+  font-weight: 700;
+}
+.notifications__open--link:hover > span:first-child {
+  text-decoration: underline;
+}
+.notifications__open:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--x-color-effect-focus-primary);
+}
+.notifications__content {
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.notifications__time {
+  color: var(--x-color-fg-secondary);
+  white-space: nowrap;
+}
+.notifications__pagination {
+  align-self: center;
+}
+</style>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { CameraIcon, ImageUpIcon, Trash2Icon } from '@lucide/vue'
 import {
   captureThumbnail,
   deleteThumbnail,
@@ -11,18 +10,7 @@ import {
   type ProjectDetail,
 } from '@/api/project'
 import { ApiError } from '@/api/http'
-import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
-import SectionCard from '@/components/common/SectionCard.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 
 /**
@@ -157,84 +145,94 @@ async function remove() {
 </script>
 
 <template>
-  <SectionCard title="화면 미리보기">
-    <AppThumbnail :url="project.thumbnailUrl" :name="project.name" />
-    <template v-if="canEdit">
-      <p class="text-caption text-muted-foreground">
-        PNG, JPG, WebP 이미지(2MB 이하)를 올리면 앱 스토어 카드와 앱 상세에 보입니다. 올리지 않으면
-        확인용 배포 뒤 첫 화면을 자동으로 찍어 쓰고, 직접 올린 이미지는 배포 뒤 자동 촬영으로 바뀌지
-        않습니다. 「자동으로 찍기」를 누르면 지금 확인용 주소의 첫 화면으로 바꿉니다.
-      </p>
-      <p v-if="errorMessage" role="alert" class="text-caption text-danger">{{ errorMessage }}</p>
-      <p
-        v-if="capture === 'waiting' || capture === 'stale'"
-        role="status"
-        class="text-caption text-muted-foreground"
-      >
-        <template v-if="capture === 'waiting'">
-          촬영을 요청했습니다. 1~2분 뒤 이미지가 바뀝니다.
-        </template>
-        <template v-else>
-          아직 이미지가 바뀌지 않았습니다. 잠시 뒤 다시 확인해 주세요.
-          <Button variant="link" size="sm" class="h-auto px-0" @click="waitForCapture(1, 0)">
-            다시 확인
-          </Button>
-        </template>
-      </p>
-      <div class="flex flex-wrap justify-end gap-2 border-t pt-4">
-        <input
-          ref="input"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          class="sr-only"
-          tabindex="-1"
-          aria-label="화면 미리보기 이미지 파일"
-          data-testid="thumbnail-input"
-          @change="onFileChange"
-        />
-        <Button
-          v-if="project.thumbnailUrl"
-          variant="outline"
-          :disabled="busy"
-          @click="deleteOpen = true"
+  <x-page-contents>
+    <x-box title="화면 미리보기" contents-gap="medium">
+      <AppThumbnail :url="project.thumbnailUrl" :name="project.name" />
+      <template v-if="canEdit">
+        <p class="x-fc--secondary hp-fs--sm">
+          PNG, JPG, WebP 이미지(2MB 이하)를 올리면 앱 스토어 카드와 앱 상세에 보입니다. 올리지
+          않으면 확인용 배포 뒤 첫 화면을 자동으로 찍어 쓰고, 직접 올린 이미지는 배포 뒤 자동
+          촬영으로 바뀌지 않습니다. 「자동으로 찍기」를 누르면 지금 확인용 주소의 첫 화면으로
+          바꿉니다.
+        </p>
+        <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">{{ errorMessage }}</p>
+        <p
+          v-if="capture === 'waiting' || capture === 'stale'"
+          role="status"
+          class="x-fc--secondary hp-fs--sm"
         >
-          <Trash2Icon aria-hidden="true" />지우기
-        </Button>
-        <DisabledReasonButton v-if="captureBlockedReason" :reason="captureBlockedReason">
-          <CameraIcon aria-hidden="true" />자동으로 찍기
-        </DisabledReasonButton>
-        <Button
-          v-else
-          variant="outline"
-          :disabled="busy || capturing"
-          data-testid="thumbnail-capture"
-          @click="requestCapture"
-        >
-          <CameraIcon aria-hidden="true" />
-          {{ capturing ? '촬영하고 있습니다' : '자동으로 찍기' }}
-        </Button>
-        <Button :disabled="busy" @click="input?.click()">
-          <ImageUpIcon aria-hidden="true" />
-          {{
-            busy ? '처리하고 있습니다' : project.thumbnailUrl ? '이미지 바꾸기' : '이미지 올리기'
-          }}
-        </Button>
-      </div>
-    </template>
-  </SectionCard>
+          <template v-if="capture === 'waiting'">
+            촬영을 요청했습니다. 1~2분 뒤 이미지가 바뀝니다.
+          </template>
+          <template v-else>
+            아직 이미지가 바뀌지 않았습니다. 잠시 뒤 다시 확인해 주세요.
+            <x-button
+              shape="hyperlink"
+              size="small"
+              text="다시 확인"
+              @click="waitForCapture(1, 0)"
+            />
+          </template>
+        </p>
+        <x-divider />
+        <div class="thumbnail-card__actions">
+          <input
+            ref="input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            class="sr-only"
+            tabindex="-1"
+            aria-label="화면 미리보기 이미지 파일"
+            data-testid="thumbnail-input"
+            @change="onFileChange"
+          />
+          <x-button
+            v-if="project.thumbnailUrl"
+            icon="trash-01"
+            text="지우기"
+            :disabled="busy"
+            @click="deleteOpen = true"
+          />
+          <DisabledReasonButton v-if="captureBlockedReason" :reason="captureBlockedReason">
+            <x-icon icon="camera-01" />자동으로 찍기
+          </DisabledReasonButton>
+          <x-button
+            v-else
+            icon="camera-01"
+            :disabled="busy || capturing"
+            data-testid="thumbnail-capture"
+            :text="capturing ? '촬영하고 있습니다' : '자동으로 찍기'"
+            @click="requestCapture"
+          />
+          <x-button
+            shape="solid"
+            color="primary"
+            icon="image-up"
+            :disabled="busy"
+            :text="
+              busy ? '처리하고 있습니다' : project.thumbnailUrl ? '이미지 바꾸기' : '이미지 올리기'
+            "
+            @click="input?.click()"
+          />
+        </div>
+      </template>
+    </x-box>
+  </x-page-contents>
 
-  <AlertDialog v-if="canEdit" v-model:open="deleteOpen">
-    <AlertDialogContent class="text-body">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-card-title font-bold">이미지를 지울까요?</AlertDialogTitle>
-        <AlertDialogDescription class="text-caption">
-          지우면 앱 스토어 카드와 앱 상세에 기본 그림이 보입니다.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>돌아가기</AlertDialogCancel>
-        <Button variant="destructive" :disabled="busy" @click="remove">지우기</Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <x-modal v-if="canEdit" v-model:open="deleteOpen" alert size="small" title="이미지를 지울까요?">
+    <p class="x-fc--secondary">지우면 앱 스토어 카드와 앱 상세에 기본 그림이 보입니다.</p>
+    <template #action>
+      <x-button text="돌아가기" @click="deleteOpen = false" />
+      <x-button shape="solid" color="error" text="지우기" :disabled="busy" @click="remove" />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.thumbnail-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--x-spacing-sm);
+}
+</style>

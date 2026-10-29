@@ -426,7 +426,8 @@ describe('포털 안의 앱 보기', () => {
     expect(loading.attributes('aria-live')).toBe('polite')
     expect(loading.text()).toBe('앱을 여는 중…')
     expect(loading.get('svg').attributes('aria-hidden')).toBe('true')
-    expect(loading.get('svg').classes()).toContain('motion-reduce:animate-none')
+    // 도는 아이콘이며, 움직임 줄이기 설정이면 전역 스타일이 애니메이션을 멈춥니다.
+    expect(loading.get('.x-icon').classes()).toContain('x-icon--spin')
     expect(wrapper.find('iframe').exists()).toBe(false)
 
     resolve(PREVIEW)

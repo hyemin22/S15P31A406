@@ -1,26 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { CheckIcon, ExternalLinkIcon, LinkIcon, LoaderCircleIcon, RefreshCwIcon } from '@lucide/vue'
 import { getProject, listProjects, type ProjectDetail } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { appFrameStatus, appFrameUrl, authServerOrigin, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
 import { useRecentApps } from '@/lib/recentApps'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import AppInfoDialog, { type AppInfo } from '@/components/project/AppInfoDialog.vue'
 import { pageTitle } from '@/router/title'
 
@@ -284,13 +270,11 @@ watch(
 </script>
 
 <template>
-  <section class="flex min-h-0 flex-1 flex-col" aria-label="앱 화면">
-    <header
-      class="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2 md:px-6"
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <Skeleton v-if="loading" class="h-6 w-40" />
-        <h2 v-else class="truncate text-card-title font-semibold">
+  <section class="viewer" aria-label="앱 화면">
+    <header class="viewer__header">
+      <div class="viewer__title">
+        <x-skeleton v-if="loading" width="160px" height="24px" />
+        <h2 v-else class="viewer__name hp-truncate">
           {{ project?.name || '앱 열기' }}
         </h2>
         <FavoriteToggle
@@ -299,57 +283,52 @@ watch(
           :name="project.name"
           :favorite="project.favorite"
         />
-        <Badge v-if="preview" class="shrink-0 bg-warning-soft text-warning-soft-foreground"
-          >확인용</Badge
-        >
+        <x-badge v-if="preview" color="warning" size="small">확인용</x-badge>
       </div>
-      <div class="flex items-center gap-1">
-        <Button v-if="project" variant="ghost" size="sm" @click="openInfo">앱 정보</Button>
-        <Button v-if="source && !denied" variant="ghost" size="sm" as-child>
-          <a :href="source.href" target="_blank" rel="noopener noreferrer"
-            ><ExternalLinkIcon aria-hidden="true" />새 탭에서 열기</a
-          >
-        </Button>
-        <!-- md 미만에서는 머리줄이 넘치지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다. -->
-        <Button
+      <div class="viewer__actions">
+        <x-button v-if="project" shape="borderless" size="small" text="앱 정보" @click="openInfo" />
+        <x-button
           v-if="source && !denied"
-          variant="ghost"
-          size="sm"
+          shape="borderless"
+          size="small"
+          icon="link-external-01"
+          text="새 탭에서 열기"
+          :href="source.href"
+          target="_blank"
+        />
+        <!-- md 미만에서는 머리줄이 넘치지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다. -->
+        <x-button
+          v-if="source && !denied"
+          shape="borderless"
+          size="small"
+          :icon="shareCopied ? 'check' : 'link-01'"
           :title="
             preview
               ? `포털 없이 앱만 열리는 확인용 주소를 복사합니다. ${PREVIEW_SHARE_NOTE}`
               : '포털 없이 앱만 열리는 주소를 복사합니다.'
           "
           @click="copyShareLink"
-          ><CheckIcon v-if="shareCopied" aria-hidden="true" /><LinkIcon
-            v-else
-            aria-hidden="true"
-          /><span class="sr-only md:not-sr-only">{{
+          ><span class="viewer__share-label sr-only">{{
             shareCopied ? '복사했어요' : '공유 링크'
-          }}</span></Button
+          }}</span></x-button
         >
-        <Button
+        <x-icon-button
           v-if="project"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="앱 새로고침"
+          shape="borderless"
+          size="small"
+          icon="refresh-cw-01"
+          label="앱 새로고침"
           @click="retry"
-          ><RefreshCwIcon aria-hidden="true"
-        /></Button>
+        />
       </div>
     </header>
-    <p
-      role="status"
-      :class="
-        shareNotice ? 'border-b px-4 py-2 text-caption text-muted-foreground md:px-6' : 'sr-only'
-      "
-    >
+    <p role="status" :class="shareNotice ? 'viewer__notice x-fc--secondary hp-fs--sm' : 'sr-only'">
       {{ shareNotice }}
     </p>
-    <div class="relative flex min-h-0 flex-1 flex-col">
-      <div v-if="error" class="flex flex-col items-start gap-3 p-6">
-        <p role="alert" class="text-danger">{{ error }}</p>
-        <Button variant="outline" @click="retry">다시 시도</Button>
+    <div class="viewer__body">
+      <div v-if="error" class="viewer__error">
+        <p role="alert" class="x-fc--error">{{ error }}</p>
+        <x-button text="다시 시도" @click="retry" />
       </div>
       <!-- 앱 내용의 모양은 알 수 없으니 스켈레톤 대신 본문 가운데에 스피너를 둡니다. iframe은 아래에 그대로 둡니다. -->
       <iframe
@@ -361,7 +340,7 @@ watch(
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"
         referrerpolicy="no-referrer"
         allowfullscreen
-        class="block min-h-0 w-full flex-1 border-0 bg-background"
+        class="viewer__frame"
         @load="onFrameLoad"
       />
       <div
@@ -369,37 +348,117 @@ watch(
         role="status"
         aria-live="polite"
         data-testid="app-loading"
-        class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background"
+        class="viewer__loading"
       >
-        <LoaderCircleIcon
-          class="size-8 animate-spin text-muted-foreground motion-reduce:animate-none"
-          aria-hidden="true"
-        />
-        <p class="text-caption text-muted-foreground">앱을 여는 중…</p>
+        <x-icon icon="loading-01" size="lg" class="x-fc--hint" />
+        <p class="x-fc--secondary hp-fs--sm">앱을 여는 중…</p>
       </div>
     </div>
     <AppInfoDialog v-model:open="infoOpen" :app="appInfo" />
-    <Dialog v-model:open="shareFallbackOpen">
-      <DialogContent class="text-body sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle class="text-card-title font-bold">공유 링크</DialogTitle>
-          <DialogDescription class="text-caption">
-            자동으로 복사하지 못했어요. 아래 주소를 선택한 뒤 Ctrl+C로 복사해 주세요.
-          </DialogDescription>
-        </DialogHeader>
-        <Input
-          :model-value="shareUrl"
-          readonly
-          aria-label="공유 링크 주소"
-          @focus="($event.target as HTMLInputElement).select()"
-        />
-        <p v-if="preview" class="text-caption text-muted-foreground">{{ PREVIEW_SHARE_NOTE }}</p>
-        <DialogFooter>
-          <DialogClose as-child>
-            <Button variant="outline">닫기</Button>
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <x-modal v-model:open="shareFallbackOpen" size="small" title="공유 링크">
+      <p class="x-fc--tertiary hp-fs--sm">
+        자동으로 복사하지 못했어요. 아래 주소를 선택한 뒤 Ctrl+C로 복사해 주세요.
+      </p>
+      <x-text-field
+        :model-value="shareUrl"
+        readonly
+        aria-label="공유 링크 주소"
+        @focus="($event.target as HTMLInputElement).select()"
+      />
+      <p v-if="preview" class="x-fc--secondary hp-fs--sm">{{ PREVIEW_SHARE_NOTE }}</p>
+      <template #action>
+        <x-button text="닫기" @click="shareFallbackOpen = false" />
+      </template>
+    </x-modal>
   </section>
 </template>
+
+<style scoped>
+.viewer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.viewer__header {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--x-spacing-sm);
+  min-height: var(--x-size-base-2xl);
+  padding: var(--x-spacing-sm) var(--x-spacing-lg);
+  border-bottom: var(--x-border-width-md) solid var(--x-color-border-base);
+  background: var(--x-color-bg-base);
+}
+.viewer__title,
+.viewer__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+  min-width: 0;
+}
+.viewer__title {
+  gap: var(--x-spacing-sm);
+}
+.viewer__name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.viewer__notice {
+  padding: var(--x-spacing-sm) var(--x-spacing-lg);
+  border-bottom: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.viewer__body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.viewer__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-xl);
+}
+.viewer__frame {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--x-color-bg-base);
+}
+.viewer__loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--x-spacing-md);
+  background: var(--x-color-bg-base);
+}
+
+/* md(768px) 미만에서는 공유 링크 글자를 화면 읽기 프로그램용(sr-only)으로만 남기고, 넓으면 보입니다. */
+@media (min-width: 768px) {
+  .viewer__share-label.sr-only {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
+  }
+  .viewer__header,
+  .viewer__notice {
+    padding-right: var(--x-spacing-xl);
+    padding-left: var(--x-spacing-xl);
+  }
+}
+</style>

@@ -8,31 +8,24 @@ export type StatusTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral'
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
+import type { XBadgeColor } from '@/components/x'
 
 const props = defineProps<{
   tone: StatusTone
 }>()
 
-const TONE_CLASS: Record<StatusTone, string> = {
-  success: 'bg-success-soft text-success-soft-foreground',
-  info: 'bg-info-soft text-info-soft-foreground',
-  warning: 'bg-warning-soft text-warning-soft-foreground',
-  danger: 'bg-danger-soft text-danger-soft-foreground',
-  neutral: 'bg-muted text-muted-foreground',
+// 상태 의미를 x-badge 색으로 옮깁니다. 실패·장애(danger)는 error입니다.
+const TONE_COLOR: Record<StatusTone, XBadgeColor> = {
+  success: 'success',
+  info: 'info',
+  warning: 'warning',
+  danger: 'error',
+  neutral: 'neutral',
 }
 
-const toneClass = computed(() => TONE_CLASS[props.tone])
+const color = computed(() => TONE_COLOR[props.tone])
 </script>
 
 <template>
-  <Badge
-    :class="
-      cn('h-[26px] gap-1.5 rounded-md border-0 pr-2.5 pl-2 text-caption font-medium', toneClass)
-    "
-  >
-    <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-    <slot />
-  </Badge>
+  <x-status-badge :color="color"><slot /></x-status-badge>
 </template>

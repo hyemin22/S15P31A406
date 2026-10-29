@@ -4,17 +4,12 @@ import { RouterLink } from 'vue-router'
 import { appViewRoute } from '@/lib/appFrame'
 import { useStatusPolling } from '@/lib/useStatusPolling'
 import { isDevDeployInProgress } from '@/api/deployment'
-import { PlusIcon } from '@lucide/vue'
 import type { AppStage, Dashboard, DashboardProject } from '@/api/project'
 import { appKindLabel, getDashboard } from '@/api/project'
 import { getPublishRequest } from '@/api/publishRequest'
 import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import PageHeader from '@/components/common/PageHeader.vue'
-import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonList from '@/components/common/skeleton/SkeletonList.vue'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
@@ -191,138 +186,220 @@ onMounted(load)
 </script>
 
 <template>
-  <PageHeader title="앱 만들기">
-    <template #description>
-      <p class="text-caption text-muted-foreground">
-        내가 담당한 앱의 진행 상황과 다음에 할 일을 봅니다.
-      </p>
-    </template>
-    <template #actions>
-      <div class="flex flex-col items-end gap-1">
-        <Button v-if="!limitReached" size="lg" @click="guideOpen = true">
-          <PlusIcon aria-hidden="true" />새 앱 만들기
-        </Button>
-        <template v-else>
-          <Button size="lg" disabled><PlusIcon aria-hidden="true" />새 앱 만들기</Button>
-          <span class="text-caption text-muted-foreground">
-            앱은 한 사람당 {{ MAX_PROJECTS }}개까지 만들 수 있습니다.
-          </span>
-        </template>
-      </div>
-    </template>
-  </PageHeader>
+  <div class="dashboard">
+    <PageHeader title="앱 만들기">
+      <template #description>
+        <p class="x-fc--secondary hp-fs--sm">내가 담당한 앱의 진행 상황과 다음에 할 일을 봅니다.</p>
+      </template>
+      <template #actions>
+        <div class="dashboard__create">
+          <x-button
+            v-if="!limitReached"
+            shape="solid"
+            color="primary"
+            icon="plus"
+            text="새 앱 만들기"
+            @click="guideOpen = true"
+          />
+          <template v-else>
+            <x-button shape="solid" color="primary" icon="plus" text="새 앱 만들기" disabled />
+            <span class="x-fc--secondary hp-fs--sm">
+              앱은 한 사람당 {{ MAX_PROJECTS }}개까지 만들 수 있습니다.
+            </span>
+          </template>
+        </div>
+      </template>
+    </PageHeader>
 
-  <NewAppGuideDialog v-model:open="guideOpen" />
+    <NewAppGuideDialog v-model:open="guideOpen" />
 
-  <p v-if="loadError" role="alert" class="text-danger">{{ loadError }}</p>
+    <p v-if="loadError" role="alert" class="x-fc--error">{{ loadError }}</p>
 
-  <template v-else-if="dashboard">
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-4" role="group" aria-label="앱 상태별 개수">
-      <button
-        v-for="tile in tiles"
-        :key="tile.filter"
-        type="button"
-        :aria-pressed="filter === tile.filter"
-        :class="
-          cn(
-            'flex flex-col items-start gap-1 rounded-xl border bg-card px-5 py-4 text-left hover:bg-muted',
-            filter === tile.filter && 'border-primary bg-primary/5 hover:bg-primary/5',
-          )
-        "
-        @click="filter = tile.filter"
-      >
-        <span class="text-caption text-muted-foreground">{{ tile.label }}</span>
-        <span class="text-page-title font-bold">{{ tile.count }}</span>
-      </button>
-    </div>
-
-    <SectionCard title="내 앱" body-class="gap-0 p-0">
-      <div
-        v-if="dashboard.projects.length === 0"
-        class="flex flex-col items-center gap-3 px-6 py-12 text-center"
-      >
-        <p class="font-bold">아직 만든 앱이 없습니다</p>
-        <p class="text-muted-foreground">
-          Codex · Claude Code에서 GSCode 기획 스킬로 기획하면 프로젝트와 저장소가 만들어집니다.
-        </p>
-        <Button @click="guideOpen = true">새 앱 만들기</Button>
-      </div>
-      <p v-else-if="projects.length === 0" class="px-6 py-10 text-center text-muted-foreground">
-        이 상태의 앱이 없습니다.
-      </p>
-      <ul v-else class="divide-y">
-        <li
-          v-for="{ project, access, returned } in projects"
-          :key="project.projectId"
-          class="flex flex-wrap items-center gap-x-4 gap-y-3 px-6 py-4"
+    <template v-else-if="dashboard">
+      <div class="dashboard__tiles" role="group" aria-label="앱 상태별 개수">
+        <x-card
+          v-for="tile in tiles"
+          :key="tile.filter"
+          clickable
+          class="dashboard__tile"
+          :class="{ 'dashboard__tile--selected': filter === tile.filter }"
+          :aria-pressed="filter === tile.filter"
+          @click="filter = tile.filter"
         >
-          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <AppStageBadge :stage="project.stage" :dev-deployed="project.devDeployed" />
-              <AppCategoryBadge :category="project.category" />
-              <DevDeployStatusIndicator
-                v-if="project.latestDevDeployment"
-                :status="project.latestDevDeployment.status"
-              />
-            </div>
-            <RouterLink
-              :to="{ name: 'app-detail', params: { projectId: project.projectId } }"
-              class="self-start font-bold hover:underline"
-            >
-              {{ project.name }}
-            </RouterLink>
-            <p v-if="returned" class="text-caption text-warning-soft-foreground">
-              {{ reviewNotice(returned) }}
-              <!-- 의견은 다른 화면으로 옮기지 않고 창으로 보여 줍니다. 처음 열 때 받아 옵니다. -->
-              <ReviewCommentDialog
-                :review="reviewOf(returned)"
-                :loading="comments[returned.publishRequestId]?.state === 'loading'"
-                :error="commentError(returned)"
-                :publish-request-id="returned.publishRequestId"
-                @update:open="(open) => open && loadComment(returned.publishRequestId)"
-                @retry="loadComment(returned.publishRequestId)"
-              >
-                <template #trigger>
-                  <button type="button" class="underline">의견 보기</button>
-                </template>
-              </ReviewCommentDialog>
-            </p>
-          </div>
-          <div class="flex items-center gap-2">
-            <Button
-              v-if="access.kind === 'open'"
-              as-child
-              :variant="access.preview ? 'outline' : 'default'"
-              size="sm"
-            >
-              <RouterLink
-                :to="appViewRoute(project.projectId, access.preview ? 'preview' : 'live')"
-              >
-                {{ access.label }}
-              </RouterLink>
-            </Button>
-            <DisabledReasonButton v-else size="sm" :reason="access.reason">
-              {{ access.label }}
-            </DisabledReasonButton>
-          </div>
-        </li>
-      </ul>
-    </SectionCard>
-  </template>
-
-  <LoadingRegion v-else label="앱 만들기 화면을 불러오는 중">
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <div
-        v-for="tile in 4"
-        :key="tile"
-        class="flex flex-col gap-2 rounded-xl border bg-card px-5 py-4"
-      >
-        <Skeleton class="h-4 w-14" />
-        <Skeleton class="h-8 w-10" />
+          <span class="x-fc--secondary hp-fs--sm">{{ tile.label }}</span>
+          <span class="dashboard__count">{{ tile.count }}</span>
+        </x-card>
       </div>
-    </div>
-    <SectionCard title="내 앱" body-class="gap-0 p-0">
-      <SkeletonList :rows="3" />
-    </SectionCard>
-  </LoadingRegion>
+
+      <x-page-contents>
+        <x-box title="내 앱">
+          <div v-if="dashboard.projects.length === 0" class="dashboard__empty">
+            <p class="hp-fw--bold">아직 만든 앱이 없습니다</p>
+            <p class="x-fc--secondary">
+              Codex · Claude Code에서 GSCode 기획 스킬로 기획하면 프로젝트와 저장소가 만들어집니다.
+            </p>
+            <x-button shape="solid" color="primary" text="새 앱 만들기" @click="guideOpen = true" />
+          </div>
+          <p v-else-if="projects.length === 0" class="dashboard__empty x-fc--secondary">
+            이 상태의 앱이 없습니다.
+          </p>
+          <ul v-else class="dashboard__list">
+            <li
+              v-for="{ project, access, returned } in projects"
+              :key="project.projectId"
+              class="dashboard__row"
+            >
+              <div class="dashboard__main">
+                <div class="dashboard__badges">
+                  <AppStageBadge :stage="project.stage" :dev-deployed="project.devDeployed" />
+                  <AppCategoryBadge :category="project.category" />
+                  <DevDeployStatusIndicator
+                    v-if="project.latestDevDeployment"
+                    :status="project.latestDevDeployment.status"
+                  />
+                </div>
+                <RouterLink
+                  :to="{ name: 'app-detail', params: { projectId: project.projectId } }"
+                  class="dashboard__name"
+                >
+                  {{ project.name }}
+                </RouterLink>
+                <p v-if="returned" class="x-fc--warning hp-fs--sm">
+                  {{ reviewNotice(returned) }}
+                  <!-- 의견은 다른 화면으로 옮기지 않고 창으로 보여 줍니다. 처음 열 때 받아 옵니다. -->
+                  <ReviewCommentDialog
+                    :review="reviewOf(returned)"
+                    :loading="comments[returned.publishRequestId]?.state === 'loading'"
+                    :error="commentError(returned)"
+                    :publish-request-id="returned.publishRequestId"
+                    @update:open="(open) => open && loadComment(returned.publishRequestId)"
+                    @retry="loadComment(returned.publishRequestId)"
+                  >
+                    <template #trigger>
+                      <button type="button" class="dashboard__comment" aria-haspopup="dialog">
+                        의견 보기
+                      </button>
+                    </template>
+                  </ReviewCommentDialog>
+                </p>
+              </div>
+              <div class="dashboard__access">
+                <x-button
+                  v-if="access.kind === 'open'"
+                  size="small"
+                  :shape="access.preview ? 'border' : 'solid'"
+                  :color="access.preview ? 'neutral' : 'primary'"
+                  :text="access.label"
+                  :to="appViewRoute(project.projectId, access.preview ? 'preview' : 'live')"
+                />
+                <DisabledReasonButton v-else :reason="access.reason">
+                  {{ access.label }}
+                </DisabledReasonButton>
+              </div>
+            </li>
+          </ul>
+        </x-box>
+      </x-page-contents>
+    </template>
+
+    <LoadingRegion v-else label="앱 만들기 화면을 불러오는 중">
+      <div class="dashboard__tiles">
+        <x-card v-for="tile in 4" :key="tile" class="dashboard__tile">
+          <x-skeleton width="56px" height="16px" />
+          <x-skeleton width="40px" height="32px" />
+        </x-card>
+      </div>
+      <x-page-contents>
+        <x-box title="내 앱">
+          <SkeletonList :rows="3" />
+        </x-box>
+      </x-page-contents>
+    </LoadingRegion>
+  </div>
 </template>
+
+<style scoped>
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg);
+}
+.dashboard__create {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--x-spacing-xs);
+}
+.dashboard__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--x-spacing-md);
+}
+.dashboard__tile {
+  align-items: flex-start;
+  gap: var(--x-spacing-xs);
+}
+.dashboard__tile--selected,
+.dashboard__tile--selected:hover {
+  border-color: var(--x-color-border-primary);
+  background: var(--x-color-bg-primary-tint);
+}
+.dashboard__count {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.dashboard__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-4xl) var(--x-spacing-xl);
+  text-align: center;
+}
+.dashboard__list > li + li {
+  border-top: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.dashboard__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-md) var(--x-spacing-lg);
+  padding: var(--x-spacing-lg) 0;
+}
+.dashboard__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  min-width: 0;
+}
+.dashboard__badges,
+.dashboard__access {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+.dashboard__name {
+  align-self: flex-start;
+  font-weight: 600;
+}
+.dashboard__name:hover,
+.dashboard__comment {
+  text-decoration: underline;
+}
+.dashboard__comment {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media (min-width: 768px) {
+  .dashboard__tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+</style>

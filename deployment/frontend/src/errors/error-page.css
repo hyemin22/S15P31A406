@@ -2,8 +2,8 @@
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--x-color-bg-page);
+  color: var(--x-color-fg-base);
 }
 .error-header {
   width: min(1184px, calc(100% - 112px));
@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: var(--foreground);
+  color: var(--x-color-fg-base);
   text-decoration: none;
   font-size: 24px;
   font-weight: 760;
@@ -30,16 +30,16 @@
   place-items: center;
   width: 37px;
   height: 37px;
-  border-radius: 11px;
-  background: var(--brand);
-  color: var(--primary-foreground);
+  border-radius: var(--x-radius-xl);
+  background: var(--x-color-bg-primary);
+  color: var(--x-color-fg-primary-invert);
 }
 .error-logo-dot {
-  color: var(--brand);
+  color: var(--x-color-bg-primary);
 }
 .error-header-caption {
   font-size: 12px;
-  color: var(--muted-foreground);
+  color: var(--x-color-fg-secondary);
   letter-spacing: 0.2px;
 }
 .error-main {
@@ -61,7 +61,7 @@
   align-items: center;
   gap: 9px;
   margin-bottom: 25px;
-  color: var(--brand-foreground);
+  color: var(--x-color-fg-primary-bold);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 2px;
@@ -69,8 +69,8 @@
 .error-eyebrow > span {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-bg-primary);
 }
 .error-content h1 {
   max-width: 520px;
@@ -86,16 +86,16 @@
   margin-top: 20px;
   max-width: 470px;
   padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--brand-soft);
-  color: var(--foreground);
+  border-radius: var(--x-radius-xl);
+  background: var(--x-color-bg-primary-tint);
+  color: var(--x-color-fg-base);
   font-size: 14px;
   line-height: 1.75;
   word-break: keep-all;
 }
 .error-description {
   margin-top: 24px;
-  color: var(--muted-foreground);
+  color: var(--x-color-fg-secondary);
   font-size: 15px;
   line-height: 1.85;
   word-break: keep-all;
@@ -103,7 +103,7 @@
 .error-hint {
   margin-top: 2px;
   max-width: 445px;
-  color: var(--muted-foreground);
+  color: var(--x-color-fg-secondary);
   font-size: 15px;
   line-height: 1.85;
   word-break: keep-all;
@@ -114,38 +114,28 @@
   gap: 10px;
   margin-top: 32px;
 }
-.error-back-button {
-  border-radius: 9px;
-  padding-inline: 19px;
+/* 버튼은 x-button(solid primary · border)이고, 이 화면에서는 크기만 키웁니다. */
+.error-actions .error-button {
+  height: var(--x-size-base-lg);
+  padding-inline: var(--x-spacing-lg-xl);
   font-size: 14px;
-  gap: 9px;
 }
-.error-home-button {
-  border-radius: 9px;
-  background: var(--brand);
-  color: var(--primary-foreground);
-  padding-inline: 19px;
-  font-size: 14px;
-  gap: 11px;
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--brand) 12%, transparent);
+.error-actions .error-button.x-button--has-icon {
+  padding-left: var(--x-spacing-lg);
 }
-.error-home-button:hover {
-  background: var(--brand-foreground);
-}
-.error-home-button > svg:last-child {
-  margin-left: 13px;
-  width: 15px;
+.error-actions .error-home-button > .x-icon:last-child {
+  margin-left: var(--x-spacing-md);
 }
 .error-security-note {
   display: flex;
   align-items: center;
   gap: 7px;
   margin-top: 25px;
-  color: var(--muted-foreground);
+  color: var(--x-color-fg-secondary);
   font-size: 11px;
 }
-.error-security-note svg {
-  color: var(--brand);
+.error-security-note .x-icon {
+  color: var(--x-color-fg-primary);
 }
 .error-scene {
   position: relative;
@@ -157,8 +147,8 @@
 }
 .error-orbit {
   position: absolute;
-  border: 1px solid var(--border);
-  border-radius: 50%;
+  border: 1px solid var(--x-color-border-base);
+  border-radius: var(--x-radius-full);
   z-index: -1;
 }
 .error-orbit-outer {
@@ -172,7 +162,7 @@
   height: 310px;
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--brand-soft) 42%, transparent),
+    color-mix(in srgb, var(--x-color-bg-primary-tint) 42%, transparent),
     transparent 72%
   );
 }
@@ -183,7 +173,7 @@
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 2.4px;
-  color: var(--muted-foreground);
+  color: var(--x-color-fg-secondary);
 }
 .error-numeral {
   position: absolute;
@@ -192,8 +182,8 @@
   line-height: 1;
   font-weight: 760;
   letter-spacing: -15px;
-  color: var(--brand-soft);
-  -webkit-text-stroke: 1px color-mix(in srgb, var(--brand) 22%, var(--border));
+  color: var(--x-color-bg-primary-tint);
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--x-color-bg-primary) 22%, var(--x-color-border-base));
   user-select: none;
 }
 .error-icon-card {
@@ -205,33 +195,33 @@
   justify-content: center;
   width: 142px;
   height: 165px;
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  background: var(--card);
+  border: 1px solid var(--x-color-border-base);
+  border-radius: var(--x-radius-3xl);
+  background: var(--x-color-bg-base);
   transform: rotate(-8deg);
   box-shadow:
-    0 18px 42px color-mix(in srgb, var(--foreground) 9%, transparent),
-    0 2px 5px color-mix(in srgb, var(--foreground) 3%, transparent);
+    0 18px 42px color-mix(in srgb, var(--x-color-fg-base) 9%, transparent),
+    0 2px 5px color-mix(in srgb, var(--x-color-fg-base) 3%, transparent);
 }
 .error-icon-halo {
   display: grid;
   place-items: center;
   width: 80px;
   height: 80px;
-  border-radius: 50%;
-  color: var(--brand);
-  background: var(--brand-soft);
+  border-radius: var(--x-radius-full);
+  color: var(--x-color-bg-primary);
+  background: var(--x-color-bg-primary-tint);
 }
 .error-icon-card-line {
   width: 37px;
   height: 3px;
   margin-top: 15px;
-  border-radius: 5px;
-  background: var(--border);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-border-base);
 }
 .error-icon-card-caption {
   margin-top: 7px;
-  color: var(--muted-foreground);
+  color: var(--x-color-fg-secondary);
   font-size: 8px;
   font-weight: 500;
   letter-spacing: 1px;
@@ -240,12 +230,12 @@
   position: absolute;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--x-radius-full);
 }
 .error-spark-one {
   top: 79px;
   left: 72px;
-  background: var(--brand);
+  background: var(--x-color-bg-primary);
   opacity: 0.7;
 }
 .error-spark-two {
@@ -253,18 +243,18 @@
   right: 53px;
   width: 5px;
   height: 5px;
-  background: var(--warning);
+  background: var(--x-color-bg-warning);
 }
 .error-spark-three {
   top: 136px;
   right: 19px;
   width: 4px;
   height: 4px;
-  background: var(--brand);
+  background: var(--x-color-bg-primary);
   opacity: 0.4;
 }
 .error-screen a:focus-visible {
-  outline: 3px solid var(--ring);
+  outline: 3px solid var(--x-color-border-primary);
   outline-offset: 5px;
 }
 @media (min-width: 1600px) {
@@ -349,13 +339,13 @@
     top: 106px;
     width: 105px;
     height: 122px;
-    border-radius: 17px;
+    border-radius: var(--x-radius-2xl);
   }
   .error-icon-halo {
     width: 58px;
     height: 58px;
   }
-  .error-icon-halo > svg {
+  .error-icon-halo > .x-icon {
     width: 35px;
     height: 35px;
   }

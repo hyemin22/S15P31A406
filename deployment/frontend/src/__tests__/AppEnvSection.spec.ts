@@ -107,7 +107,7 @@ describe('AppEnvSection', () => {
   it('일반 값은 보여 주고 비밀정보는 가린 채 비밀정보 배지를 붙인다', async () => {
     const wrapper = await mountSection(fetchFor())
 
-    const rows = wrapper.findAll('[data-env-row]')
+    const rows = wrapper.findAll('tbody tr.x-table__row')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('API_URL')
     expect(rows[0]!.text()).toContain('https://api.example.com')
@@ -169,7 +169,7 @@ describe('AppEnvSection', () => {
     expect(patchBodies(fetchMock)).toEqual([
       { variables: [{ key: 'SLACK_TOKEN', value: 'xoxb-1', secret: true }] },
     ])
-    expect(wrapper.findAll('[data-env-row]')).toHaveLength(3)
+    expect(wrapper.findAll('tbody tr.x-table__row')).toHaveLength(3)
     expect(wrapper.text()).toContain('저장했습니다. 확인용 주소의 앱이 1~2분 안에')
     expect(document.querySelector('#app-env-form')).toBeNull()
   })
@@ -251,13 +251,13 @@ describe('AppEnvSection', () => {
     expect(patchBodies(fetchMock)).toEqual([
       { variables: [{ key: 'OPENAI_API_KEY', delete: true }] },
     ])
-    expect(wrapper.findAll('[data-env-row]')).toHaveLength(1)
+    expect(wrapper.findAll('tbody tr.x-table__row')).toHaveLength(1)
   })
 
   it('관리자는 목록만 보고 추가 · 수정 · 삭제 버튼이 없다', async () => {
     const wrapper = await mountSection(fetchFor(), { editable: false })
 
-    expect(wrapper.findAll('[data-env-row]')).toHaveLength(2)
+    expect(wrapper.findAll('tbody tr.x-table__row')).toHaveLength(2)
     expect(wrapper.text()).toContain('••••••••')
     expect(wrapper.findAll('button')).toHaveLength(0)
     expect(wrapper.text()).toContain('담당 현업자만 바꿀 수 있습니다.')

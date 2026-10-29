@@ -121,7 +121,7 @@ describe('ApprovalReviewView', () => {
       '/api/v1/approvals/101',
       expect.objectContaining({ method: 'GET' }),
     )
-    expect(wrapper.find('h2').text()).toBe('판매량 대시보드 1.3.8')
+    expect(wrapper.find('h1').text()).toBe('판매량 대시보드 1.3.8')
     expect(wrapper.text()).toContain('지역·기간 필터 추가')
     expect(wrapper.text()).toContain('업데이트')
     expect(wrapper.text()).toContain('데이터 +1')
@@ -267,6 +267,6 @@ describe('ApprovalReviewView', () => {
     stubApi([])
     const wrapper = await mountReview(9999)
 
-    expect(wrapper.find('h2').text()).toBe('요청을 찾을 수 없습니다')
+    expect(wrapper.find('h1').text()).toBe('요청을 찾을 수 없습니다')
   })
 })

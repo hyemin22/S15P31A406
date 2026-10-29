@@ -64,7 +64,7 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 ### 머리말 화면 (`deployment/frontend/src/app-shell/`)
 
 - 배포 포털과 따로 빌드합니다(`vite.app-shell.config.ts`, `base: /_gscode/shell/`). 앱의 `/assets`와 겹치지 않습니다. `npm run build`가 배포 포털 뒤에 `dist/_gscode/shell/`로 만들고, 배포 포털 이미지의 Nginx가 이 경로를 줍니다(해시 파일은 오래 캐시, 문서는 `no-store`).
-- shadcn-vue Button, Lucide 아이콘, npm Pretendard(동적 서브셋), 배포 포털과 같은 테마를 씁니다. 외부 CDN을 쓰지 않습니다.
+- 배포 포털과 같은 GSC X 컴포넌트(`x-button`, `x-badge`, `x-icon`, ADR 0038)와 토큰, npm Pretendard(동적 서브셋)를 씁니다. 머리말 모양은 포털 GNB와 같은 톤(48px, primary 배경, 흰 글자)입니다. 외부 CDN을 쓰지 않습니다.
 - iframe 주소는 `location.origin + 경로 + 쿼리 + 해시`입니다. 경로가 `//`로 시작해도 다른 사이트로 나가지 않고, `/_gscode/`로 시작하면 앱 첫 화면(`/`)입니다. 이 화면이 다른 프레임 안에서 열리면 iframe을 만들지 않습니다.
 - iframe 안 앱이 이동하면(새 문서, `pushState`·`replaceState`, 뒤로 가기, 해시) 주소창을 `replaceState`로 같은 경로로 맞춥니다. 새로고침·주소 복사가 같은 화면을 엽니다. 기록은 브라우저가 iframe 기록으로 쌓습니다.
 - `sandbox`는 쓰지 않습니다. 같은 출처에 `allow-scripts`와 `allow-same-origin`을 함께 주면 격리가 되지 않고, 빼면 다운로드·팝업·폼 같은 앱 기능이 깨집니다. 앱을 머리말로부터 격리하지 않는다는 점(같은 출처)은 아래 보안에 적었습니다.
@@ -82,7 +82,7 @@ Fetch Metadata(선택지 1)로 나누고, 앱 HTTPRoute에 규칙을 더하며(�
 - 응답에는 토큰·회원 ID·이메일을 넣지 않습니다. 이름과 역할은 같은 출처의 앱 코드도 읽을 수 있습니다(회원 ID는 이미 `X-GSCode-Member-Id`로 앱에 감).
 - 앱 이름·회원 이름은 머리말을 열 때(문서 이동마다 한 번)만 DB에서 읽고, 앱·회원 권한 캐시(ADR 0016) 형식은 바꾸지 않습니다.
 - 로그아웃하면 플랫폼 홈(`homeUrl`, 인증 서버의 `AUTH_SUCCESS_URL` origin)으로 이동합니다.
-- 확인용 주소(`<도메인>.dev.<기본 도메인>`)에서 열리면 앱 이름 오른쪽에 「Preview」 배지(shadcn-vue Badge, `warning-soft` 토큰)를 붙입니다. 공개 주소에는 없습니다. 주소 종류는 인증 서버가 주소를 해석한 세션 응답의 `environment`로 정하고, 그 값을 받지 못하면(세션 실패·이전 인증 서버) 호스트 이름의 두 번째 레이블이 예약어 `dev`인지로 정합니다([ADR 0016](0016-app-host-authentication-envoy.md)). 앱 이름이 길어 잘려도 배지는 줄지 않습니다. 탭 제목에도 `(Preview)`를 붙입니다(아래 탭 제목).
+- 확인용 주소(`<도메인>.dev.<기본 도메인>`)에서 열리면 앱 이름 오른쪽에 「Preview」 배지(`x-badge color="warning"`)를 붙입니다. 공개 주소에는 없습니다. 주소 종류는 인증 서버가 주소를 해석한 세션 응답의 `environment`로 정하고, 그 값을 받지 못하면(세션 실패·이전 인증 서버) 호스트 이름의 두 번째 레이블이 예약어 `dev`인지로 정합니다([ADR 0016](0016-app-host-authentication-envoy.md)). 앱 이름이 길어 잘려도 배지는 줄지 않습니다. 탭 제목에도 `(Preview)`를 붙입니다(아래 탭 제목).
 - 세션을 읽지 못하면(앱 접근 인증이 꺼져 있거나 실패) 사용자 영역과 앱 이름을 숨기고 머리말·앱만 보여 줍니다. 로컬도 앱 접근 인증을 켜면(S15P31A406-253, 로컬 통합 테스트 3-1절) 운영처럼 이름·역할·로그아웃이 보입니다.
 
 ### 탭 제목 (postMessage)

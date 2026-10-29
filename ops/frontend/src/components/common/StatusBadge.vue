@@ -1,38 +1,28 @@
 <script lang="ts">
 /**
- * 디자인의 상태 배지 다섯 가지.
+ * 상태 배지 다섯 가지.
  * success: 완료·정상, info: 진행·확인 중, warning: 승인 대기·주의, danger: 실패·장애, neutral: 중지·보관
  */
 export type StatusTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral'
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
+import type { XBadgeColor } from '@/components/x'
 
-const props = defineProps<{
+// 화면이 쓰던 tone 이름을 x-status-badge 색으로 바꿉니다. 표·제목 줄 어디서나 작은 배지로 씁니다.
+defineProps<{
   tone: StatusTone
 }>()
 
-const TONE_CLASS: Record<StatusTone, string> = {
-  success: 'bg-success-soft text-success-soft-foreground',
-  info: 'bg-info-soft text-info-soft-foreground',
-  warning: 'bg-warning-soft text-warning-soft-foreground',
-  danger: 'bg-danger-soft text-danger-soft-foreground',
-  neutral: 'bg-muted text-muted-foreground',
+const TONE_COLOR: Record<StatusTone, XBadgeColor> = {
+  success: 'success',
+  info: 'info',
+  warning: 'warning',
+  danger: 'error',
+  neutral: 'neutral',
 }
-
-const toneClass = computed(() => TONE_CLASS[props.tone])
 </script>
 
 <template>
-  <Badge
-    :class="
-      cn('h-[26px] gap-1.5 rounded-md border-0 pr-2.5 pl-2 text-caption font-medium', toneClass)
-    "
-  >
-    <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-    <slot />
-  </Badge>
+  <x-status-badge :color="TONE_COLOR[tone]" size="small"><slot /></x-status-badge>
 </template>

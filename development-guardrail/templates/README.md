@@ -16,7 +16,7 @@ templates/
 │   ├── gscode.yaml
 │   ├── AGENTS.md         # AI 안내 (코드를 고치기 전에 get_rules를 부르라는 안내)
 │   ├── CLAUDE.md         # Claude Code 안내 (@AGENTS.md를 불러옴)
-│   └── frontend/         # Vue 3 + TypeScript, shadcn-vue
+│   └── frontend/         # Vue 3 + TypeScript, x- 컴포넌트(GSC X 디자인 기준)
 └── fullstack/            # FE+BE+DB (type: fullstack), 1차 뼈대. DB 연결은 #36에서 추가
     ├── gscode.yaml
     ├── AGENTS.md
