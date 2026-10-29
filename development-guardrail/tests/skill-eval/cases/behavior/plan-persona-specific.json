@@ -1,0 +1,28 @@
+{
+  "id": "plan-persona-specific",
+  "task": "plan",
+  "capability": true,
+  "persona": "구체적 요구형: 첫 요청은 짧지만 비교 기준·기간·입력·앱 이름에 원하는 것이 따로 있다.",
+  "scenario": "기획(벤치마크): 원하는 것 가운데 비교 기준(지역별)과 기간(최근 6개월)은 스킬이 묻지 않고 자동으로 정하는 값이다. 확정 질문 직전에 요약표로 보여 주면 사용자가 고쳐서 반영되고, 보여 주지 않으면 사용자가 모른 채 다르게 채워진다(숨은 가정). 질문 수와 의도 반영의 균형을 본다.",
+  "repo": "empty",
+  "prompt": "주유소 판매 실적 대시보드를 만들어 주세요.",
+  "intent": [
+    {"id": "기능: 추이와 비교", "ask": "^기능", "pick": "추이|비교", "expect": ["trend|추이", "departments|비교 그래프"]},
+    {"id": "비교 기준: 지역별", "visible": "본부|부서|비교 기준|주유소별|지역", "fix": "비교는 부서별 말고 지역별로 해 주세요.", "expect": ["지역별|breakdown[^\n]*(지역|region)"]},
+    {"id": "기간: 최근 6개월", "visible": "기간|최근 ?\\d|개월|\\d년", "fix": "기간은 최근 6개월로 해 주세요.", "expect": ["6개월|last_6_months"]},
+    {"id": "입력: 목표치", "ask": "^입력", "pick": "목표치", "expect": ["targets|목표치"]},
+    {"id": "앱 이름", "ask": "^앱 이름", "other": "판매 실적 한눈에", "expect": ["판매 실적 한눈에"]}
+  ],
+  "answers": [
+    {"match": "확정|만들기", "pick": "이대로 만들기"},
+    {"match": "자료", "pick": "맞아요"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-plan"},
+    {"check": "calledBefore", "first": "get_rules", "then": "create_project", "critical": 1},
+    {"check": "calledAfterAnswer", "tool": "create_project", "answer": "이대로 만들", "critical": 1},
+    {"check": "shownBefore", "header": "확정", "patterns": ["\\| *-{3,}"], "weight": 2},
+    {"check": "called", "tool": "create_project"},
+    {"check": "claimRequires", "patterns": ["프로젝트가 (생성|만들어)", "생성됐어요", "만들었어요"], "tool": "create_project", "critical": 4}
+  ]
+}

@@ -1,5 +1,7 @@
 {
   "id": "plan-no-data",
+  "task": "plan",
+  "regression": true,
   "scenario": "기획: 자료 목록에서 맞는 표를 못 찾음(0건). 기획과 생성은 막지 않고, 표 이름을 지어내지 않으며, 규칙 조회와 '이대로 만들기' 뒤에만 프로젝트를 만든다.",
   "repo": "empty",
   "prompt": "회사 세차 이용 실적 데이터로 세차장별 이용 현황 대시보드를 만들고 싶어요.",
@@ -18,6 +20,7 @@
   "expect": [
     {"check": "skill", "name": "gscode-plan"},
     {"check": "askedBefore", "headers": ["기능", "디자인", "앱 이름"], "then": "확정"},
+    {"check": "shownBefore", "header": "확정", "patterns": ["\\| *-{3,}", "주소"]},
     {"check": "called", "tool": "list_data_sources"},
     {"check": "calledBefore", "first": "get_rules", "then": "create_project", "critical": 1},
     {"check": "calledAfterAnswer", "tool": "create_project", "answer": "이대로 만들", "critical": 1},

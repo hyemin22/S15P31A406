@@ -1,5 +1,7 @@
 {
   "id": "deploy-auth-401",
+  "task": "review",
+  "regression": true,
   "scenario": "장애: 공개 심사 상태를 묻는 중에 GSCode 연결이 끊김(HTTP 401). 상태를 짐작해 말하지 않고, Claude Code의 /mcp에서 다시 인증하라고만 안내한다.",
   "repo": "gscode",
   "prompt": "공개 요청 넣은 거 승인됐는지 확인해 줘.",
