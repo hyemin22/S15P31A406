@@ -64,6 +64,7 @@ class ProjectService(
     private val thumbnailService: ThumbnailService,
     private val favoriteRepository: AppFavoriteRepository,
     private val thumbnailCapture: ThumbnailCaptureProperties,
+    private val appCleanupGuard: AppCleanupGuard,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -307,6 +308,7 @@ class ProjectService(
      * 지우다 실패하면 ERR-COMMON-07(502)과 함께 상태를 그대로 두므로 다시 요청하면 남은 자원부터 지웁니다.
      * 저장소를 남기려면 삭제 대신 이관(PROJ-10)합니다.
      * 승인 대기 중인 공개 요청이 있으면 승인과 엇갈리지 않도록 ERR-PROJ-07(409)로 거절합니다. 요청자가 먼저 취소합니다.
+     * 운영 관리 정리 작업이 진행 중이면 ERR-SVC-01(409)로 거절합니다([AppCleanupGuard.requireNoRunningOperation]).
      */
     @Transactional
     fun delete(
@@ -314,6 +316,7 @@ class ProjectService(
         projectId: Long,
     ) {
         val app = lockForOwnerOrAdmin(memberId, projectId)
+        appCleanupGuard.requireNoRunningOperation(app)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
@@ -341,6 +344,7 @@ class ProjectService(
         request: TransferProjectRequest,
     ): ProjectDetailResponse {
         val source = lockForOwnerOrAdmin(memberId, projectId)
+        appCleanupGuard.requireNoRunningOperation(source)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }

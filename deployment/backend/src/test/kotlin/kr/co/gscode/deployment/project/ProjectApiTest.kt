@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
@@ -233,6 +234,31 @@ class ProjectApiTest(
         // 백업 삭제일에 실행 자원까지 지우면(최종 정리) 다시 쓸 수 있습니다.
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'PURGED' FROM app")
         createProject(body()).andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `운영 관리 정리 작업이 진행 중이면 삭제·이관을 거절하고, 끝나면 삭제할 수 있다`() {
+        createProject(body()).andExpect { status { isCreated() } }
+        entityManager.flush()
+        val projectId = checkNotNull(jdbcTemplate.queryForObject("SELECT app_id FROM app", Long::class.java))
+        jdbcTemplate.update("UPDATE app SET status = 'STOPPED'")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'DISPOSE_STARTED')", projectId)
+
+        mockMvc
+            .delete("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect { error(409, "ERR-SVC-01") }
+        mockMvc
+            .post("/api/v1/projects/$projectId/transfer") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+                contentType = MediaType.APPLICATION_JSON
+                content = body(domain = "oil-new", type = null, templateId = fullstackId)
+            }.andExpect { error(409, "ERR-SVC-01") }
+        assertEquals("STOPPED", jdbcTemplate.queryForObject("SELECT status::text FROM app", String::class.java))
+
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'DISPOSE_FAILED')", projectId)
+        mockMvc
+            .delete("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect { status { isNoContent() } }
     }
 
     @Test
