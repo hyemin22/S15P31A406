@@ -1,7 +1,7 @@
 # Nginx 정적 게이트웨이(ADR 0015). S3 주소는 환경별 오버레이가 만드는 static-gateway-env ConfigMap에서 받습니다.
 # 8081(not-found)은 Gateway에 맞는 경로가 없는 앱 주소의 404 안내 화면입니다(gateway.yaml의 not-found HTTPRoute).
 # 8082(app-shell)는 앱 주소의 플랫폼 머리말입니다(ADR 0024). 앱의 HTTPRoute가 문서 이동과 /_gscode/shell/을 보내고,
-# 머리말 파일은 APP_SHELL_ORIGIN(배포 포털)에서 프록시합니다.
+# 머리말 파일은 APP_SHELL_ORIGIN(배포 포털)에서 프록시합니다. 앱 주소의 공통 파비콘(S15P31A406-378)도 이 포트가 응답합니다.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,6 +45,9 @@ spec:
             - name: pages
               mountPath: /usr/share/nginx/gscode
               readOnly: true
+            - name: icons
+              mountPath: /usr/share/nginx/gscode-icons
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /healthz
@@ -71,6 +74,9 @@ spec:
         - name: pages
           configMap:
             name: static-gateway-pages
+        - name: icons
+          configMap:
+            name: static-gateway-icons
 ---
 apiVersion: v1
 kind: Service

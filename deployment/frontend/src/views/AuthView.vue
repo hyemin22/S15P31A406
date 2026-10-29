@@ -14,6 +14,7 @@ import {
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import DestinationCard from '@/components/common/DestinationCard.vue'
+import GscLogo from '@/components/layout/GscLogo.vue'
 import { getSession } from '@/auth/runtime'
 import type { IdentityProvider } from '@/auth/session'
 
@@ -77,10 +78,7 @@ async function logout() {
     >
       <header class="px-8 pb-7 pt-8">
         <div class="mb-6 flex items-center gap-3">
-          <span
-            class="flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-            >GS</span
-          >
+          <GscLogo class="size-9 flex-none" />
           <span class="text-lg font-bold tracking-tight text-primary">GSCode</span>
           <span class="h-5 border-l" aria-hidden="true" />
           <span class="text-xs text-muted-foreground">GS칼텍스 개발 플랫폼</span>

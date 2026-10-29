@@ -75,6 +75,33 @@ spec:
           namespace: {{ .Values.auth.namespace }}
           port: {{ .Values.auth.port }}
 ---
+# 공통 파비콘(S15P31A406-378): 이미 만든 앱도 앱 파일 대신 플랫폼 아이콘을 쓰도록 세 경로만 정적 게이트웨이의 머리말 포트가 응답합니다.
+# 모든 앱에 같은 공개 파일이라 외부 인증(content의 SecurityPolicy)을 붙이지 않습니다. 정확한 경로라 content 규칙보다 먼저입니다.
+# 앱 index.html이 다른 경로의 아이콘을 쓰면 그 경로는 덮지 않습니다.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-icons
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: apps
+  hostnames: [{{ $host | quote }}]
+  rules:
+    - matches:
+        - path: { type: Exact, value: /favicon.ico }
+        - path: { type: Exact, value: /favicon.svg }
+        - path: { type: Exact, value: /apple-touch-icon.png }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Cookie, Authorization, X-GSCode-Member-Id]
+      backendRefs:
+        - name: {{ .Values.shell.name }}
+          namespace: {{ .Values.shell.namespace }}
+          port: {{ .Values.shell.port }}
+---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
