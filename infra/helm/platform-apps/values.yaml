@@ -88,9 +88,9 @@ opsDeploymentInternal:
 
 # 반대 방향(배포 플랫폼 → 운영 관리 /internal/v1/apps/**)의 내부 호출 JWT입니다(용도 DEPLOYMENT_OPS_INTERNAL, ADR 0036).
 # 포털·MCP의 앱 로그(LOG-01)가 운영 관리에 Loki 조회를 맡길 때 씁니다. 인증 서버가 발급한 JWT를
-# SSM <global.ssmPrefix>/service-tokens/deployment-ops-internal에 등록한 뒤 켭니다. 끄면 앱 로그는 ERR-LOG-03(503)입니다.
+# SSM <global.ssmPrefix>/service-tokens/deployment-ops-internal에 등록한 뒤 켭니다(운영 등록·켬 2026-10-29). 끄면 앱 로그는 ERR-LOG-03(503)입니다.
 deploymentOpsInternal:
-  enabled: false
+  enabled: true
   secretName: gscode-deployment-ops-internal-v1
 
 # Parameter Store(<global.ssmPrefix>/<경로>) 값을 환경 변수로 넣을지 키마다 정합니다(S15P31A406-271).
