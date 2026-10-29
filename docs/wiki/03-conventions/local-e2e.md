@@ -233,7 +233,7 @@ docker compose up -d --build
 | `kubectl --context docker-desktop -n gscode-gateway get gateway gscode` | `PROGRAMMED`가 `True` |
 | `curl -s -o /dev/null -w '%{http_code}' http://nothing.gscode.localhost/` | 404 (등록되지 않은 주소, GSCode 404 안내 화면). 브라우저로 열면 주소창 이동이라 `https://gscode.localhost:5173/errors/404`로 가고, 로그인하지 않았으면 로그인 화면, 로그인했으면 404 안내. 배포 전 앱의 공개·확인용 주소도 같음 |
 | `kubectl --context docker-desktop -n argocd get application gscode-bootstrap` | `Synced`, `Healthy` (배포 정의 저장소를 연결했을 때) |
-| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | 앱 접근 인증을 끈 상태: `<title>GSCode \| GS칼텍스` (배포한 앱의 머리말 문서), 헤더 없이 요청하면 앱 응답. 켠 상태: 쿠키가 없으므로 302(`/_gscode/auth/start`로 이동). 브라우저로 열면 로그인 뒤 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GSCode 아이콘(문서에 `data:`로 들어 있어 개발자 도구 네트워크에 아이콘 요청이 없음) |
+| `curl -s -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' http://<도메인>.dev.gscode.localhost/ \| grep -o '<title>[^<]*'` | 앱 접근 인증을 끈 상태: `<title>GSCode \| GS칼텍스` (배포한 앱의 머리말 문서), 헤더 없이 요청하면 앱 응답. 켠 상태: 쿠키가 없으므로 302(`/_gscode/auth/start`로 이동). 브라우저로 열면 로그인 뒤 머리말 아래 iframe에 앱이 보이고 탭 아이콘이 GS 심벌(문서에 `data:`로 들어 있어 개발자 도구 네트워크에 아이콘 요청이 없음) |
 
 ### 실제 파이프라인으로 개발 배포부터 승격까지
 

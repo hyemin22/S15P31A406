@@ -1,15 +1,10 @@
 <script setup lang="ts">
-// 헤더 로고. public/favicon.svg와 같은 그림(S15P31A406-245)을 번들에 넣어 따로 내려받지 않습니다.
-// 운영 관리(ops/frontend)도 같은 파일을 복사해 씁니다. 그림을 바꾸면 두 곳과 파비콘을 함께 고칩니다.
+// 헤더 로고. GS 심벌(S15P31A406-378)로, public/favicon.svg 안의 그림과 같은 PNG(높이 128px)입니다.
+// 공식 CI 심벌의 벡터 원본이 없어 받은 비트맵을 그대로 씁니다. 모양을 직접 그리지 않습니다.
+// 운영 관리(ops/frontend)도 같은 파일을 복사해 씁니다. 그림을 바꾸면 docs/assets/brand의 원본으로 함께 다시 만듭니다.
+import gsSymbol from '@/assets/gs-symbol.png'
 </script>
 
 <template>
-  <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-    <rect width="64" height="64" rx="14" fill="#005eb8" />
-    <g fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M17.21 23.46A5.5 5.5 0 0 0 7.5 27v10a5.5 5.5 0 0 0 11 0v-5h-5" />
-      <path d="M36.51 23.85A5.5 5.5 0 0 0 26.5 27c0 5 11 5 11 10a5.5 5.5 0 0 1-10.01 3.15" />
-      <path d="M55.21 23.46A5.5 5.5 0 0 0 45.5 27v10a5.5 5.5 0 0 0 9.71 3.54" />
-    </g>
-  </svg>
+  <img :src="gsSymbol" alt="" class="object-contain" draggable="false" />
 </template>
