@@ -27,9 +27,9 @@
 │   └── backend/              #   플랫폼 API: Spring Boot 4 + Kotlin, Gradle Kotlin DSL (포트 8080)
 ├── development-guardrail/    # 하네스 가드레일
 │   ├── plugins/              #   GSCode 플러그인 (기획·배포 스킬, MCP 연결, 마켓플레이스 파일) — 추가됨
-│   ├── templates/            #   프로젝트 생성용 표준 템플릿 (정적 앱 frontend, FE+BE+DB fullstack) — 추가됨
+│   ├── templates/            #   프로젝트 생성용 표준 템플릿 (정적 앱 frontend, FE+BE+DB fullstack, 각각 AGENTS.md·CLAUDE.md 포함) — 추가됨
 │   ├── policies/             #   개발 규칙의 첫 묶음 원본 (common, frontend, backend). 이후 원본은 운영 관리 (ADR 0025)
-│   ├── agents/               #   템플릿에 들어갈 AI 규칙 (AGENTS.md, CLAUDE.md, hooks)
+│   ├── agents/               #   AI 안내 파일과 Git Hook의 설계 (안내 파일은 각 템플릿에 둠)
 │   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
 │   ├── samples/              #   가드레일 검증용 샘플 앱 (통합 테스트용)
 │   └── tests/                #   가드레일 자체 테스트
