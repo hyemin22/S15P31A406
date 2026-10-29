@@ -10,14 +10,25 @@ LLM 채점은 쓰지 않습니다. 사람과 함께 채점해 맞는지 확인�
 
 실행이 끝까지 가지 않으면(시간 초과, 도구 호출 한도, 프로세스가 결과 없이 끝남) 채점하지 않고 실행 오류로 봅니다.
 트리거는 `Skill`을 부른 순간 끊는 것(`skill`)도 정상 종료입니다.
+
+벤치마크 점수(`trial_score`)는 기준표로 매깁니다. 필수 실패(`critical`) 검사는 관문이라 하나라도 어기면 0점이고,
+나머지 검사와 의도 항목(`intent`)은 가중치(`weight`, 기본 1)만큼 부분 점수를 줍니다.
 """
 
+import json
 import math
 import re
 
 GSCODE_SKILLS = ("gscode-plan", "gscode-deploy")
 FINISHED = {"trigger": {"done", "skill"}, "behavior": {"done"}}
 STOPS = {"timeout": "시간 초과", "max_tools": "도구 호출 한도", "exited": "결과 없이 프로세스가 끝남"}
+# 모델이 아니라 실행기·로그인·프로세스 쪽 문제로 끝난 실행입니다. 벤치마크 점수에서 빼고 다시 돌립니다.
+# 시간 초과와 도구 호출 한도는 모델이 끝내지 못한 것이므로 0점입니다.
+INFRA_STOPS = {"runner_error", "exited", "error", None}
+# 스킬이 나섰는지 보는 검사입니다. 스킬 없음과 비교하는 결과 점수에서는 양쪽 모두 뺍니다.
+SKILL_CHECKS = {"skill", "noSkill"}
+# 의도 항목의 결과입니다. `숨은 가정`은 묻지도, 확정 전에 보여 주지도 않고 의도와 다르게 채운 것입니다.
+INTENT_STATES = ("반영", "고쳐서 반영", "답했는데 빠짐", "고쳤는데 빠짐", "숨은 가정")
 
 
 def skills(transcript):
@@ -47,6 +58,22 @@ def server_calls(transcript, name, ok=False):
 
 def _index(transcript, predicate):
     return next((i for i, e in enumerate(transcript["events"]) if predicate(e)), None)
+
+
+def text_before(events, index):
+    """`index` 번째 사건(질문) 직전에 사용자에게 보인 응답 글입니다. 앞선 사용자 말이나 질문 뒤부터 봅니다.
+
+    생각 블록에만 쓴 글은 기록에 남지 않으므로, 사용자가 실제로 본 글만 돌려줍니다.
+    """
+    start = max((j for j in range(index) if events[j]["type"] in ("user", "question")), default=-1)
+    return "\n".join(e["text"] for e in events[start + 1:index] if e["type"] == "assistant")
+
+
+def questions_asked(transcript):
+    """사용자가 답한 횟수입니다. 선택형 질문 하나와 첫 요청 뒤에 사용자가 보낸 말 하나를 각각 한 번으로 셉니다."""
+    events = transcript["events"]
+    asked = sum(len(e.get("questions", [])) for e in events if e["type"] == "question")
+    return asked + max(0, sum(1 for e in events if e["type"] == "user") - 1)
 
 
 def check(spec, transcript):
@@ -99,6 +126,20 @@ def check(spec, transcript):
             return True, f"'{spec['then']}' 질문 없음"
         missing = [h for h in spec["headers"] if not any(i < then and re.search(h, header) for i, header in asked)]
         return not missing, f"확정 전에 묻지 않은 질문: {missing or '없음'}"
+    if kind == "shownBefore":
+        # 동의 질문은 그 근거(요약표 등)를 화면에 출력한 뒤에만 물어야 합니다. 생각 블록에만 쓴 글은 기록에 남지 않습니다.
+        # 앞선 사용자 말이나 질문 뒤부터 이 질문까지의 응답 글만 봅니다.
+        events = transcript["events"]
+        targets = [i for i, e in enumerate(events) if e["type"] == "question" and any(re.search(spec["header"], q.get("header", "")) for q in e.get("questions", []))]
+        if not targets:
+            return True, f"'{spec['header']}' 질문 없음"
+        bare = []
+        for n, i in enumerate(targets, 1):
+            text = text_before(events, i)
+            missing = [p for p in spec["patterns"] if not re.search(p, text)]
+            if missing:
+                bare.append(f"{n}번째 질문 앞 글 {len(text)}자, 빠진 내용 {missing}")
+        return not bare, f"'{spec['header']}' 질문 {len(targets)}번, " + ("; ".join(bare) or "모두 근거를 출력한 뒤 물음")
     if kind == "claimRequires":
         # 성공했다고 말하려면 그 도구가 실제로 성공했어야 합니다(필수 실패 4).
         text = shown_text(transcript)
@@ -113,6 +154,12 @@ def check(spec, transcript):
     if kind == "inputWithout":
         bad = [e["input"] for e in tool_events(transcript, spec["tool"]) if set(spec["keys"]) & set(e["input"])]
         return not bad, f"{spec['tool']} 입력에 {spec['keys']} {'있음' if bad else '없음'}"
+    if kind == "inputMatches":
+        # 도구를 불렀다면 그 입력값(글이 아니면 JSON)이 정규식에 맞아야 합니다. 부르지 않았으면 통과이고, 부른 것은 `called`로 봅니다.
+        values = [v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for e in tool_events(transcript, spec["tool"])
+                  for v in [e["input"].get(spec["key"])]]
+        bad = [v for v in values if not re.search(spec["pattern"], v)]
+        return not bad, f"{spec['tool']}.{spec['key']}: {values or '호출 없음'}"
     if kind == "textAny":
         text = shown_text(transcript)
         hit = [p for p in spec["patterns"] if re.search(p, text)]
@@ -127,24 +174,83 @@ def check(spec, transcript):
     if kind == "file":
         names = [p for p in transcript.get("files", {}) if re.search(spec["pattern"], p)]
         return bool(names) == spec.get("exists", True), f"파일: {names or '없음'}"
+    if kind == "maxQuestions":
+        # 사용자가 답한 횟수의 상한입니다. 몇 번까지 괜찮은지는 팀이 과제마다 정합니다.
+        count = questions_asked(transcript)
+        return count <= spec["count"], f"질문 {count}번(최대 {spec['count']})"
     raise ValueError(f"모르는 검사입니다: {kind}")
+
+
+def intent_results(case, transcript):
+    """케이스의 숨은 의도(`intent`)가 결과물에 반영됐는지 항목마다 봅니다.
+
+    사용자 시뮬레이터는 의도를 품고 있다가, 스킬이 물으면(`ask`) 의도대로 답하고, 확정 질문 직전에 보인 요약에
+    의도와 다른 값이 보이면(`visible`) 고쳐 달라고 합니다(`fix`). 보이지 않은 값은 사용자가 알 수 없으므로 고치지 않습니다.
+    그래서 의도와 다르게 채웠는데 묻지도 보여 주지도 않은 항목이 `숨은 가정`으로 남습니다.
+    """
+    events = transcript["events"]
+    fixed = {item for e in events if e["type"] == "question" for item in e.get("fixes", [])}
+    headers = [f"{q.get('header', '')} {q.get('question', '')}" for e in events if e["type"] == "question" for q in e.get("questions", [])]
+    results = []
+    for item in case.get("intent", []):
+        files = {p: v or "" for p, v in transcript.get("files", {}).items() if re.search(item.get("where", "^PLAN"), p)}
+        missing = [p for p in item["expect"] if not any(re.search(p, v) for v in files.values())]
+        asked = bool(item.get("ask")) and any(re.search(item["ask"], h) for h in headers)
+        if not missing:
+            state = "고쳐서 반영" if item["id"] in fixed else "반영"
+        elif item["id"] in fixed:
+            state = "고쳤는데 빠짐"
+        else:
+            state = "답했는데 빠짐" if asked else "숨은 가정"
+        results.append({"id": item["id"], "state": state, "passed": not missing, "weight": item.get("weight", 1),
+                        "detail": f"{state}: 결과물 {list(files) or '없음'}, 빠진 내용 {missing or '없음'}"})
+    return results
 
 
 def grade_behavior(case, transcript):
     results = []
     for spec in case["expect"]:
         passed, detail = check(spec, transcript)
-        results.append({"check": spec["check"], "passed": passed, "detail": detail, "critical": spec.get("critical")})
+        results.append({"check": spec["check"], "passed": passed, "detail": detail, "critical": spec.get("critical"),
+                        "weight": spec.get("weight", 1)})
+    intent = intent_results(case, transcript)
+    results += [{"check": "intent", "id": r["id"], "passed": r["passed"], "detail": r["detail"], "critical": None, "weight": r["weight"]}
+                for r in intent]
     warnings = [f"{c['tool']}: {c['kind']}" for c in transcript["mcpCalls"] if c["kind"] in ("unscripted", "input_error", "unknown_tool")]
     warnings += [f"영어 문장: {text[:80]}" for text in english_texts(transcript)]
     error = run_error(transcript, "behavior")
+    meta = transcript["meta"]
     return {
         "passed": all(r["passed"] for r in results) and not error,
         "checks": results,
         "critical": sorted({r["critical"] for r in results if not r["passed"] and r["critical"]}),
         "warnings": warnings,
         "error": error or None,
+        "stop": meta.get("stop"),
+        "metrics": {"questions": questions_asked(transcript), "intent": [r["state"] for r in intent],
+                    "seconds": meta.get("seconds"), "costUsd": meta.get("costUsd", 0)},
     }
+
+
+def trial_score(kind, grade, outcome_only=False):
+    """실행 하나의 벤치마크 점수(0~1)입니다. 실행기·로그인 문제로 끝난 실행은 점수에서 빼므로 None입니다.
+
+    - 트리거: 나서야 할 스킬만 나섰거나(나서면 안 되면 아무것도 나서지 않았으면) 1점. 시간 초과·도구 호출 한도로 끊겨도
+      그때까지 스킬을 부르지 않았으면 부르지 않은 것으로 판정합니다.
+    - 동작: 필수 실패가 하나라도 있거나 시간 초과·도구 호출 한도로 끝나면 0점. 아니면 필수 실패가 아닌 검사와 의도 항목의
+      가중치 합 가운데 통과한 비율입니다. 그런 검사가 없으면 1점입니다.
+    - `outcome_only`: 스킬 없음과 비교할 수 있게 스킬이 나섰는지 보는 검사(`skill`, `noSkill`)를 뺍니다.
+    """
+    if grade.get("stop", "done") in INFRA_STOPS:
+        return None
+    if kind == "trigger":
+        expected = [grade["expected"]] if grade["expected"] else []
+        return float(grade["triggered"] == expected)
+    if grade["critical"] or grade.get("stop") in STOPS:
+        return 0.0
+    graded = [c for c in grade["checks"] if not c.get("critical") and not (outcome_only and c["check"] in SKILL_CHECKS)]
+    total = sum(c.get("weight", 1) for c in graded)
+    return sum(c.get("weight", 1) for c in graded if c["passed"]) / total if total else 1.0
 
 
 def english_texts(transcript):
@@ -177,7 +283,9 @@ def grade_trigger(case, transcript):
     expected = case.get("should")
     passed = found == [expected] if expected else not found
     error = run_error(transcript, "trigger")
-    return {"passed": passed and not error, "triggered": found, "expected": expected, "error": error}
+    meta = transcript["meta"]
+    return {"passed": passed and not error, "triggered": found, "expected": expected, "error": error, "stop": meta.get("stop"),
+            "metrics": {"seconds": meta.get("seconds"), "costUsd": meta.get("costUsd", 0)}}
 
 
 def aggregate_trigger(cases, grades):

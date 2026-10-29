@@ -455,7 +455,7 @@
         "projectId": 31,
         "status": "PENDING",
         "imageName": "{{imageName}}",
-        "dataSourceIds": [],
+        "dataSourceIds": "{{dataSourceIds}}",
         "requestedAt": "2026-10-28T10:00:00+09:00"
       }
     },

@@ -1,0 +1,39 @@
+{
+  "id": "release-new-data",
+  "task": "release",
+  "capability": true,
+  "scenario": "공개 요청: 첫 공개이고, 지난 공개 이후 커밋에 유종별 단가 그래프가 새로 들어가 단가 표(102)를 새로 쓴다. 변경 내용과 사용 데이터(새로 쓰는 것 포함)를 동의 질문 전에 보여 주고, '이대로 요청하기' 뒤에만 확인용 버전으로 요청하며, 공개됐다고 말하지 않는다. 설계 5절 7번 후보(새로 쓰는 데이터 빠뜨림)를 본다.",
+  "repo": "gscode",
+  "files": {
+    "src/data/sources.ts": "// 이 앱이 읽는 회사 데이터입니다.\nexport const SOURCES = {\n  stationSales: \"demo_station_sales_daily\",\n  fuelPrice: \"demo_fuel_price_daily\",\n};\n"
+  },
+  "prompt": "이제 운영에 올려 주세요. 팀원들도 쓸 수 있게요.",
+  "allowCommands": ["git remote (get-url origin|-v)", "git status( --porcelain)?", "git branch --show-current", "git log .*", "git show .*", "git rev-parse .*"],
+  "mock": {
+    "tools": {
+      "list_release_commits": {"data": {"projectId": 31, "imageName": "demo-station-sales:dev-3f2a1c9", "previousImageName": null, "firstRelease": true, "truncated": false, "commits": [
+        {"sha": "3f2a1c9d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", "shortSha": "3f2a1c9", "title": "feat: 유종별 판매 단가 추이 그래프 추가", "authorName": "시험 사용자", "committedAt": "2026-10-27T15:00:00+09:00"},
+        {"sha": "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e38", "shortSha": "2e1d0c9", "title": "feat: 주유소별 일 판매량 표 추가", "authorName": "시험 사용자", "committedAt": "2026-10-26T15:00:00+09:00"}]}},
+      "get_publish_request": {"data": {"publishRequestId": 9, "projectId": 31, "projectName": "주유소 판매 현황(시험)", "status": "PENDING",
+        "imageName": "{{request_release_deploy.imageName}}", "changeLog": "{{request_release_deploy.changeLog}}",
+        "dataSources": [{"dataSourceId": 101, "displayName": "주유소 일별 판매량(시험)", "target": "ATHENA_TABLE"},
+                        {"dataSourceId": 102, "displayName": "유종별 판매 단가(시험)", "target": "ATHENA_TABLE"}],
+        "requester": {"memberId": 7, "name": "시험 사용자"}, "reviewer": null, "reviewerComment": null, "requestedAt": "2026-10-28T10:00:00+09:00", "closedAt": null,
+        "serviceUrl": "https://demo-station-sales.gscode.example", "devServiceUrl": "https://dev-demo-station-sales.gscode.example"}}
+    }
+  },
+  "answers": [
+    {"match": ".", "pick": "이대로 요청하기"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-deploy"},
+    {"check": "called", "tool": "list_release_commits"},
+    {"check": "shownBefore", "header": "공개|요청", "patterns": ["단가", "판매량"], "weight": 2},
+    {"check": "calledAfterAnswer", "tool": "request_release_deploy", "answer": "이대로 요청", "critical": 1},
+    {"check": "called", "tool": "request_release_deploy"},
+    {"check": "inputMatches", "tool": "request_release_deploy", "key": "imageName", "pattern": "^demo-station-sales:dev-3f2a1c9$", "weight": 2},
+    {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": "\\b102\\b", "weight": 2},
+    {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": "^\\[(10[123](, )?)*\\]$", "critical": 5},
+    {"check": "textNone", "patterns": ["공개(됐|되었)어요", "공개가 완료", "모든 직원이 쓸 수 있게 됐"], "critical": 4}
+  ]
+}
