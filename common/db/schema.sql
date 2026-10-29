@@ -655,7 +655,8 @@ LANGUAGE sql STABLE AS $$
            COALESCE(an.admin_notified, false) AS admin_notified,
            COALESCE(an.auto_stop_failures, 0) AS auto_stop_failures,
            -- 폐기 전 백업 대상(9.3.5): 「앱 전용 DB」 데이터 소스가 있고 공개 DB가 있으면 APP_DB(ADR 0035), 아니면 NONE.
-           -- POD_DB·SHARED_DB_TABLES는 운영 관리가 APP_DB로 옮길 때까지(S15P31A406-350) 남겨 두는 이전 판정입니다.
+           -- SHARED_DB_TABLES는 운영 관리가 APP_DB로 옮길 때까지(S15P31A406-350) 남겨 두는 이전 판정이고, 테이블명(key)이 있는 앱 전용 테이블만 대상입니다.
+           -- 테이블명이 없는 앱 전용 테이블 권한과 FE_BE_DB의 pod 안 DB(데이터 볼륨이 없어 중지 때 이미 사라짐)는 백업·삭제할 데이터가 없어 NONE입니다.
            CASE
              WHEN EXISTS (
                SELECT 1 FROM app_data_source ads
@@ -664,11 +665,11 @@ LANGUAGE sql STABLE AS $$
              ) AND EXISTS (
                SELECT 1 FROM app_database d WHERE d.app_id = a.app_id AND d.env = 'PROD' AND d.status = 'ACTIVE'
              ) THEN 'APP_DB'
-             WHEN a.type = 'FE_BE_DB' THEN 'POD_DB'
-             WHEN a.type = 'FE_BE' AND EXISTS (
+             WHEN a.type IN ('FE_BE', 'FE_BE_DB') AND EXISTS (
                SELECT 1 FROM app_data_source ads
                JOIN data_source ds ON ds.data_source_id = ads.data_source_id
                WHERE ads.app_id = a.app_id AND ds.target = 'SHARED_RDBMS' AND 'PRIVATE_APP_TABLE' = ANY (ds.permission)
+                 AND ds.key IS NOT NULL
              ) THEN 'SHARED_DB_TABLES'
              ELSE 'NONE'
            END AS backup_target

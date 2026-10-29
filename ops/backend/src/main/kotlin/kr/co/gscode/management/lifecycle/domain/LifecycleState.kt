@@ -131,15 +131,15 @@ enum class Stage {
     DISPOSED,
 }
 
-/** 폐기 전 백업 대상(API 명세서 `BackupTarget`, 기능 명세서 9.3.5). */
+/** 폐기 전 백업 대상(API 명세서 `BackupTarget`, 기능 명세서 9.3.5). DB 함수 `ops_app_lifecycle`이 정한다. */
 enum class BackupTarget {
-    /** 앱 데이터가 없음(`STATIC_WEBSITE`, `FE_ONLY`, 앱 전용 테이블이 없는 `FE_BE`). 백업 단계를 건너뜀 */
+    /** 앱 데이터가 없음(`STATIC_WEBSITE`, `FE_ONLY`, 테이블명이 있는 앱 전용 테이블이 없는 `FE_BE`·`FE_BE_DB`). 백업 단계를 건너뜀 */
     NONE,
 
-    /** 공용 DB의 앱 전용 테이블(`FE_BE`, `SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) */
+    /** 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한이고 테이블명이 있음) */
     SHARED_DB_TABLES,
 
-    /** pod 안의 앱 DB(`FE_BE_DB`) */
+    /** pod 안의 앱 DB. 앱 차트에 데이터 볼륨이 없어 지금은 판정되지 않음(미결 13). 볼륨이 생기면 다시 씀 */
     POD_DB,
 }
 

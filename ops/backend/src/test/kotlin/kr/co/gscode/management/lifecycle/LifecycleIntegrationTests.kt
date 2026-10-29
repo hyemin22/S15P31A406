@@ -288,18 +288,21 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class BackupTargetOf {
         @Test
-        fun `앱 자체 DB가 있는 타입은 pod 안 DB를 백업한다`() {
-            assertEquals(BackupTarget.POD_DB, find(insertApp(type = "FE_BE_DB")).backupTarget)
+        fun `FE_BE_DB의 pod 안 DB는 볼륨이 없어 중지 때 사라지므로 백업 대상이 없다`() {
+            assertEquals(BackupTarget.NONE, find(insertApp(type = "FE_BE_DB")).backupTarget)
         }
 
         @Test
-        fun `공용 DB의 앱 전용 테이블 권한이 있는 FE_BE만 그 테이블을 백업한다`() {
+        fun `테이블명이 있는 공용 DB 앱 전용 테이블 권한만 그 테이블을 백업한다`() {
             val withTable = insertApp(type = "FE_BE")
-            linkDataSource(withTable, "SHARED_RDBMS", "READ", "PRIVATE_APP_TABLE")
+            linkDataSource(withTable, "SHARED_RDBMS", "READ", "PRIVATE_APP_TABLE", key = "app_data.sales")
+            val keyless = insertApp(type = "FE_BE")
+            linkDataSource(keyless, "SHARED_RDBMS", "PRIVATE_APP_TABLE")
             val readOnly = insertApp(type = "FE_BE")
-            linkDataSource(readOnly, "SHARED_RDBMS", "READ")
+            linkDataSource(readOnly, "SHARED_RDBMS", "READ", key = "app_data.shared")
 
             assertEquals(BackupTarget.SHARED_DB_TABLES, find(withTable).backupTarget)
+            assertEquals(BackupTarget.NONE, find(keyless).backupTarget)
             assertEquals(BackupTarget.NONE, find(readOnly).backupTarget)
         }
 
@@ -315,8 +318,8 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             // 운영 관리 코드가 APP_DB를 받기 전(S15P31A406-350)이라 함수 값을 직접 읽습니다.
             assertEquals("APP_DB", backupTargetOf(published))
-            // 공개 DB가 없으면 이전 판정 그대로입니다.
-            assertEquals(BackupTarget.SHARED_DB_TABLES, find(testOnly).backupTarget)
+            // 공개 DB가 없으면 이전 판정이고, 테이블명이 없는 앱 전용 테이블은 백업할 데이터가 없습니다(0011).
+            assertEquals(BackupTarget.NONE, find(testOnly).backupTarget)
         }
 
         @Test
@@ -488,12 +491,14 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         appId: Long,
         target: String,
         vararg permissions: String,
+        key: String? = null,
     ) {
         val dataSourceId =
             insertReturningId(
-                "INSERT INTO data_source (target, permission, display_name) " +
-                    "VALUES (?::data_source_target, string_to_array(?, ',')::data_source_permission[], ?) RETURNING data_source_id",
+                "INSERT INTO data_source (target, key, permission, display_name) " +
+                    "VALUES (?::data_source_target, ?, string_to_array(?, ',')::data_source_permission[], ?) RETURNING data_source_id",
                 target,
+                key,
                 permissions.joinToString(","),
                 "데이터 소스-$appId",
             )
