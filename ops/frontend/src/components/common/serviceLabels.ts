@@ -30,11 +30,11 @@ export const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = 
   NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
 }
 
-/** 비동기 작업(API 명세서 `Operation`) 이름. `ARCHIVE`·`RESTORE`는 지난 기록에만 있습니다. */
+/** 비동기 작업(API 명세서 `Operation`) 이름. `ARCHIVE`는 지난 기록에만 있습니다. */
 export const OPERATION_LABEL: Record<Operation, string> = {
   STOP: '중단',
   RESTART: '재시작',
   ARCHIVE: '보관',
-  RESTORE: '복구',
+  RESTORE: '백업 복구',
   DISPOSE: '비활성화',
 }

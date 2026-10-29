@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0009](db-changes/0009-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -40,13 +40,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
-| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인됨·앱 DB 전환 중, 0009), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0009) | `publish_request.status` |
+| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인됨·앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) | `publish_request.status` |
 | `promotion_step` | `RESERVE_SPACE`, `LOCK_WRITES`, `CLONE`, `MIGRATE`, `RESTART`, `SWITCH_ROUTE`, `UNLOCK_WRITES` (순서대로) | `publish_request.promotion_step` ([공개 승인 전환](#공개-승인-전환)) |
 | `app_database_status` | `CREATING`, `ACTIVE`, `RETIRED`, `DROPPED` | `app_database.status` |
 | `app_db_account` | `RW`, `ADMIN` | `app_sql_audit.account` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006) | `lifecycle_event.event_type` (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용), `app_database.env`, `app_sql_audit.env` |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
@@ -209,7 +209,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 #### 공개 승인 전환
 
-앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0009](db-changes/0009-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
+앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
 
 | 단계 | 하는 일 | 실패 문구 |
 | --- | --- | --- |
@@ -230,7 +230,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ## 앱 전용 DB 테이블
 
-앱 전용 DB([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))의 목록과 SQL 콘솔 기록입니다. 배포 플랫폼이 쓰고, 운영 관리는 정리 판정 함수의 백업 대상(`APP_DB`)에서 `app_database`를 읽습니다([0009](db-changes/0009-2026-10-29-app-database.md)).
+앱 전용 DB([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))의 목록과 SQL 콘솔 기록입니다. 배포 플랫폼이 쓰고, 운영 관리는 정리 판정 함수의 백업 대상(`APP_DB`)에서 `app_database`를 읽습니다([0010](db-changes/0010-2026-10-29-app-database.md)).
 
 ### `app_database` (앱 전용 DB)
 

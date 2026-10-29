@@ -38,22 +38,22 @@ interface DeploymentRuntimeClient {
     )
 
     /**
-     * 앱의 실행 자원을 두 환경 모두 지운다(폐기 3단계). 배포 정의의 앱 디렉터리(pod와 주소)와 정적 앱 파일을 지우고, 앱 데이터·이미지·저장소는 남긴다.
-     * 이미 없으면 그대로 성공한다.
+     * 앱의 실행 자원을 두 환경 모두 지운다(최종 정리 9.3.14). 배포 정의의 앱 디렉터리(pod와 주소), 정적 앱 파일, 앱 환경 변수를 지우고,
+     * 앱 데이터·이미지·저장소는 남긴다. 비활성(`DISPOSED`) 앱도 지운다. 이미 없으면 그대로 성공한다.
      *
      * @param projectId 앱 ID
      */
     fun deleteResources(projectId: Long)
 
     /**
-     * `FE_BE_DB` 앱의 DB 볼륨을 지운다(폐기). 이미 없으면 그대로 성공한다.
+     * `FE_BE_DB` 앱의 DB 볼륨을 지운다(비활성화). 이미 없으면 그대로 성공한다.
      *
      * @param projectId 앱 ID
      */
     fun deleteDataVolume(projectId: Long)
 
     /**
-     * 앱 설정·비밀정보를 지운다(폐기). 이미 없으면 그대로 성공한다.
+     * 앱 설정·비밀정보를 지운다(최종 정리). 이미 없으면 그대로 성공한다.
      *
      * @param projectId 앱 ID
      */

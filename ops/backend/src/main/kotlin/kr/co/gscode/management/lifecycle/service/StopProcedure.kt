@@ -65,11 +65,11 @@ class StopProcedure(
     ) {
         val app = app(operation)
         val halted = operation.actorId == null && state(operation).autoStopHalted
-        val title = NotificationMessage.title("중지 실패", app.name) + if (halted) " — 수동 조치 필요" else ""
+        val title = NotificationMessage.title("중단 실패", app.name) + if (halted) " — 수동 조치 필요" else ""
         val content =
             buildString {
                 append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail")
-                if (halted) append("\n같은 알림에 대한 자동 중지가 3번 실패해 자동 재시도를 멈췄습니다. 수동으로 중지하거나 사용 기간을 연장하세요.")
+                if (halted) append("\n같은 알림에 대한 자동 중단이 3번 실패해 자동 재시도를 멈췄습니다. 수동으로 중단하거나 사용 기간을 연장하세요.")
             }
         notificationSender.send(NotificationMessage(title, content, detailUrl(operation)), NotificationRecipients(admins = true))
     }
@@ -80,15 +80,15 @@ class StopProcedure(
         val actor = operation.actorId?.let { checkNotNull(entityManager.find(Member::class.java, it)) }
         val cause =
             if (actor == null) {
-                "사용 확인에 응답이 없어 자동으로 중지했습니다.\n사유: 무응답"
+                "사용 확인에 응답이 없어 자동으로 중단했습니다.\n사유: 무응답"
             } else {
-                "관리자가 중지했습니다.\n중지한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
+                "관리자가 중단했습니다.\n중단한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
             }
         val disposeOn = LocalDate.now(clock).plusDays(DISPOSE_AFTER_DAYS)
         notificationSender.send(
             NotificationMessage.forApp(
-                NotificationMessage.title("중지", app.name),
-                "$cause\n폐기 예정일: $disposeOn(7일 전에 다시 알립니다. 폐기하면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                NotificationMessage.title("중단", app.name),
+                "$cause\n비활성 예정일: $disposeOn(7일 전에 다시 알립니다. 비활성으로 바꾸면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
                 operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = actor == null),
@@ -103,7 +103,7 @@ class StopProcedure(
     /** 심사 중(승인 대기)이면 공개 요청 취소를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 끝났으면 건너뛴다. */
     private fun cancelReview(operation: RunningOperation): StepResult {
         if (!appRuntimeRepository.hasPendingReview(operation.appId)) return StepResult.Next
-        val reason = listOfNotNull("앱 중지로 자동 취소", operation.reason).joinToString(": ")
+        val reason = listOfNotNull("앱 중단으로 자동 취소", operation.reason).joinToString(": ")
         return log.callStep(operation, "배포 플랫폼에 심사 취소를 요청하지 못했습니다") {
             deploymentRuntimeClient.cancelReview(operation.appId, reason, operation.actorId)
         }
@@ -116,7 +116,7 @@ class StopProcedure(
     private fun confirmTarget(operation: RunningOperation): StepResult {
         if (operation.actorId != null) return StepResult.Next
         if (state(operation).autoStopTarget) return StepResult.Next
-        return StepResult.Fail("자동 중지 대상이 아닙니다(접속·연장·심사 등)")
+        return StepResult.Fail("자동 중단 대상이 아닙니다(접속·연장·심사 등)")
     }
 
     private fun stopExecution(operation: RunningOperation): StepResult {
@@ -148,7 +148,7 @@ class StopProcedure(
                 // 지난 기록의 실패 단계(서빙 전환 단계는 인증 서버가 맡으며 없앰)
                 "STOP_SERVING" to "서빙 전환",
                 "BACKUP" to "백업",
-                "CONFIRM_TARGET" to "자동 중지 대상 확인",
+                "CONFIRM_TARGET" to "자동 중단 대상 확인",
             )
     }
 }

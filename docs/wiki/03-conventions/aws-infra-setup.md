@@ -636,7 +636,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 | --- | --- | --- |
 | 파라미터 그룹 `gscode-postgres16` | 새로 만들고 인스턴스에 붙임(지금은 `default.postgres16`). 값은 아래 표 | 붙이기는 바로, **값은 재부팅 뒤** |
 | RDS IAM 인증 | `iam_database_authentication_enabled = true`. 비밀번호 계정(`gscode_admin`, `gscode_app`)은 그대로 로그인됨 | `-var db_apply_immediately=true`면 바로(재부팅 없음), 아니면 다음 유지 관리 시간(토 04:10 UTC) |
-| RDS 로그 내보내기 | `postgresql` 로그 → CloudWatch Logs `/aws/rds/instance/gscode/postgresql`, 30일 보관 | 바로 |
+| RDS 로그 | CloudWatch Logs로 내보내지 않음(2026-10-29 결정). RDS가 인스턴스에 사흘 보관하고, 느린 쿼리는 `pg_stat_statements`로 봄(ADR 0035 14절) | — |
 | IAM 역할 `gscode-app-db-connect` | 앱 pod 공용 역할. Pod Identity 세션 태그로 `dbuser:<리소스 ID>/<Namespace>.<ServiceAccount>`에만 `rds-db:connect`(Namespace `app-*`, ServiceAccount `prod-rw`·`prod-admin`·`dev-rw`·`dev-admin`) | 바로 |
 | 배포 플랫폼 역할(`gscode-s3-guides-…`) 인라인 정책 `app-db` | 목적 태그(`gscode:purpose=app-db`)가 붙은 Pod Identity 연결 만들기·보기·지우기, 공용 역할 `iam:PassRole`(EKS Pod Identity에만), `rds-db:connect`(`app-*`, `gscode_app_provisioner`), `cloudwatch:GetMetricStatistics`, 운영 관리 버킷 `backup/*/db/*` 읽기·쓰기 | 바로 |
 | 운영 관리 역할(`gscode-s3-ops-…`) 인라인 정책 `app-db-backup` | `rds-db:connect`(`app-*.prod-admin`, 폐기 백업용) | 바로 |
@@ -662,7 +662,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 
    ```sh
    cd infra/terraform/platform
-   TARGETS="-target=aws_db_parameter_group.main -target=aws_cloudwatch_log_group.rds_postgresql -target=aws_db_instance.main \
+   TARGETS="-target=aws_db_parameter_group.main -target=aws_db_instance.main \
      -target=aws_iam_role.app_db_connect -target=aws_iam_role_policy.app_db_connect \
      -target=aws_iam_role_policy.platform_app_db -target=aws_iam_role_policy.ops_app_db_backup \
      -target=aws_sns_topic.ops_alerts -target=aws_sns_topic_subscription.ops_alerts_email \
@@ -670,7 +670,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    terraform plan $TARGETS -var db_apply_immediately=true -out app-db.tfplan
    ```
 
-   기대: 만드는 것 10개 + 이메일 수만큼 구독, 바꾸는 것은 `aws_db_instance.main` 하나(`parameter_group_name` `default.postgres16` → `gscode-postgres16`, `iam_database_authentication_enabled` `false` → `true`, `enabled_cloudwatch_logs_exports`에 `postgresql`)뿐입니다. 다른 자원(EKS, VPC, 노드 그룹)의 변경이나 RDS의 다른 값(엔진 버전, 크기, 인스턴스 클래스)이 보이면 멈추고 확인합니다. 먼저 `aws rds describe-db-instances --db-instance-identifier gscode --query 'DBInstances[0].PendingModifiedValues'`가 비어 있는지 봅니다. 비어 있지 않으면 바로 적용할 때 그 변경도 함께 적용됩니다.
+   기대: 만드는 것 9개 + 이메일 수만큼 구독, 바꾸는 것은 `aws_db_instance.main` 하나(`parameter_group_name` `default.postgres16` → `gscode-postgres16`, `iam_database_authentication_enabled` `false` → `true`)뿐입니다. 다른 자원(EKS, VPC, 노드 그룹)의 변경이나 RDS의 다른 값(엔진 버전, 크기, 인스턴스 클래스)이 보이면 멈추고 확인합니다. 먼저 `aws rds describe-db-instances --db-instance-identifier gscode --query 'DBInstances[0].PendingModifiedValues'`가 비어 있는지 봅니다. 비어 있지 않으면 바로 적용할 때 그 변경도 함께 적용됩니다.
 4. **apply**(팀원 확인 뒤): `terraform apply app-db.tfplan`. 재부팅 없이 끝납니다. 확인합니다.
 
    ```sh
@@ -703,7 +703,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    SELECT name, default_version FROM pg_available_extensions WHERE name IN ('pgaudit', 'vector');   -- 두 줄
    ```
 
-   CloudWatch Logs에 로그가 들어오는지 봅니다: `aws logs tail /aws/rds/instance/gscode/postgresql --since 10m`.
+   원본 로그는 RDS 콘솔(로그 및 이벤트)이나 `aws rds describe-db-log-files --db-instance-identifier gscode`로 봅니다(CloudWatch로 내보내지 않음).
 7. **IAM 인증 확인**: 시험용 역할을 만들어 토큰으로 로그인한 뒤 지웁니다. 토큰은 내 PC에서 만들고(`cli-user` 권한, 15분 유효) 임시 pod에 넘깁니다.
 
    ```sql

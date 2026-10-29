@@ -105,7 +105,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
             stop(appId)
 
-            assertEquals("cancel 앱 중지로 자동 취소: 미사용 by $adminId", calls.first())
+            assertEquals("cancel 앱 중단으로 자동 취소: 미사용 by $adminId", calls.first())
             assertEquals(AppStatus.STOPPED, status(appId))
         }
 
@@ -161,7 +161,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(appId, actorId = null)
 
             assertEquals(emptyList<String>(), calls)
-            assertFailed(appId, "CONFIRM_TARGET", "자동 중지 대상이 아닙니다(접속·연장·심사 등)", actorId = null)
+            assertFailed(appId, "CONFIRM_TARGET", "자동 중단 대상이 아닙니다(접속·연장·심사 등)", actorId = null)
         }
     }
 
@@ -197,9 +197,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                 listOf(
                     Notice(
                         ownerId,
-                        "[중지] app-1",
-                        "관리자가 중지했습니다.\n중지한 관리자: admin\n사유: 미사용\n" +
-                            "폐기 예정일: 2026-11-19(7일 전에 다시 알립니다. 폐기하면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                        "[중단] app-1",
+                        "관리자가 중단했습니다.\n중단한 관리자: admin\n사유: 미사용\n" +
+                            "비활성 예정일: 2026-11-19(7일 전에 다시 알립니다. 비활성으로 바꾸면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
                     ),
                 ),
                 notices(),
@@ -213,7 +213,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(1, actorId = null)
 
             assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
-            assertTrue(notices().all { it.title == "[중지] app-1" && it.content.contains("사유: 무응답") })
+            assertTrue(notices().all { it.title == "[중단] app-1" && it.content.contains("사유: 무응답") })
         }
 
         @Test
@@ -225,7 +225,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(appId)
 
             assertEquals(
-                listOf(Notice(adminId, "[중지 실패] app-1", "실패 단계: 심사 취소\n원인: 배포 플랫폼에 심사 취소를 요청하지 못했습니다")),
+                listOf(Notice(adminId, "[중단 실패] app-1", "실패 단계: 심사 취소\n원인: 배포 플랫폼에 심사 취소를 요청하지 못했습니다")),
                 notices(),
             )
         }
@@ -250,7 +250,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(appId, actorId = null)
 
             val notice = notices().single()
-            assertEquals("[중지 실패] app-1 — 수동 조치 필요", notice.title)
+            assertEquals("[중단 실패] app-1 — 수동 조치 필요", notice.title)
             assertTrue(notice.content.contains("자동 재시도를 멈췄습니다"))
         }
 

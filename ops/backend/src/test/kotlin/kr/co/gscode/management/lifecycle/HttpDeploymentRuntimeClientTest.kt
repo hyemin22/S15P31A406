@@ -26,7 +26,7 @@ class HttpDeploymentRuntimeClientTest {
         client.setExecution(7, AppEnv.PROD, running = false)
         client.setExecution(7, AppEnv.DEV, running = true)
         client.deleteResources(7)
-        client.cancelReview(7, "앱 중지로 자동 취소: 미사용", null)
+        client.cancelReview(7, "앱 중단으로 자동 취소: 미사용", null)
 
         assertEquals(
             listOf(
@@ -36,7 +36,7 @@ class HttpDeploymentRuntimeClientTest {
                 FakeDeploymentPlatform.OwnerChange(
                     "POST",
                     7,
-                    """{"reason":"앱 중지로 자동 취소: 미사용","actorId":null}""",
+                    """{"reason":"앱 중단으로 자동 취소: 미사용","actorId":null}""",
                     "Bearer secret-token",
                     "publish-requests/cancel",
                 ),

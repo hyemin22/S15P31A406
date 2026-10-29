@@ -7,12 +7,16 @@ import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.service.CurrentMemberService
 import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.LocalDate
 
 /** 관리자가 시작하는 정리 작업입니다. 시작 기록만 남기고 202로 응답하며, 절차는 리더의 [OperationExecutor]가 진행합니다. */
 @Service
 class LifecycleActionService(
     private val currentMemberService: CurrentMemberService,
     private val operationStarter: OperationStarter,
+    private val lifecycleStateService: LifecycleStateService,
+    private val clock: Clock,
 ) {
     /**
      * 수동 중지를 시작합니다(OPS-06, 기능 명세서 9.3.11). 심사 중이면 중지 절차에서 공개 심사 요청이 자동 취소됩니다.
@@ -34,13 +38,29 @@ class LifecycleActionService(
      */
     fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null)
 
+    /**
+     * 비활성 앱의 백업 복구를 시작합니다(LC-04, 기능 명세서 9.3.12). 끝나면 중단(`STOPPED`) 상태가 되고, 재시작(OPS-07)하면 다시 쓸 수 있습니다.
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 정리 배치가 비활성화한 앱이 아니거나 백업 삭제일이 됐거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun restore(projectId: Long): OperationStartedResponse {
+        val today = LocalDate.now(clock)
+        return start(
+            projectId,
+            Operation.RESTORE,
+            reason = null,
+        ) { lifecycleStateService.find(projectId, today)?.canRestore(today) == true }
+    }
+
     private fun start(
         projectId: Long,
         operation: Operation,
         reason: String?,
+        startable: () -> Boolean = { true },
     ): OperationStartedResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
-        return when (val result = operationStarter.start(projectId, operation, admin.id, reason)) {
+        return when (val result = operationStarter.start(projectId, operation, admin.id, reason, startable)) {
             is StartResult.Started -> OperationStartedResponse(projectId, operation, result.eventId, result.startedAt)
             is StartResult.Busy, is StartResult.NotStartable -> throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
             StartResult.NotFound -> throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)

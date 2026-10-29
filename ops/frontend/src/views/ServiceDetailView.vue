@@ -26,7 +26,7 @@ import {
 } from '@/api/service'
 import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { ApiError, errorMessage } from '@/api/client'
-import { extendService, restartService, stopService } from '@/api/lifecycle'
+import { extendService, restartService, restoreService, stopService } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
   formatDate,
@@ -213,12 +213,12 @@ const lastFailure = computed(() => {
   return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
 })
 
-// 정리 작업(OPS-06 중단, OPS-07 재시작)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
-// 중단은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·연장은 확인만 받습니다.
+// 정리 작업(OPS-06 중단, OPS-07 재시작, LC-04 백업 복구)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
+// 중단은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구·연장은 확인만 받습니다.
 // 연장은 바로 끝나는 요청(200)이라 결과 기록(done·failed)을 기다리지 않습니다.
-type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'EXTEND'>
+type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND'>
 
-const ACTION_ORDER: LifecycleAction[] = ['RESTART', 'EXTEND', 'STOP']
+const ACTION_ORDER: LifecycleAction[] = ['RESTORE', 'RESTART', 'EXTEND', 'STOP']
 
 const ACTIONS: Record<
   LifecycleAction,
@@ -266,6 +266,20 @@ const ACTIONS: Record<
     started: '재시작을 요청했습니다.',
     done: { type: 'RESTARTED', text: '재시작을 마쳤습니다.' },
     failed: { type: 'RESTART_FAILED', text: '재시작하지 못했습니다.' },
+  },
+  RESTORE: {
+    button: '백업으로 복구',
+    title: '백업으로 복구',
+    submit: '복구',
+    destructive: false,
+    description:
+      '을(를) 비활성화 때 만든 백업으로 복구합니다. 앱 데이터를 되살리고 중단 상태로 돌리며, 재시작하면 다시 쓸 수 있습니다. 복구한 날부터 30일 안에 재시작하지 않으면 다시 비활성으로 바꿉니다.',
+    reasonLabel: null,
+    placeholder: '',
+    start: (projectId) => restoreService(projectId),
+    started: '백업 복구를 요청했습니다.',
+    done: { type: 'RESTORED', text: '백업 복구를 마쳤습니다. 재시작하면 다시 쓸 수 있습니다.' },
+    failed: { type: 'RESTORE_FAILED', text: '백업으로 복구하지 못했습니다.' },
   },
   EXTEND: {
     button: '사용 기간 연장',

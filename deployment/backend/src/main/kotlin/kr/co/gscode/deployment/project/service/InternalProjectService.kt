@@ -117,14 +117,15 @@ class InternalProjectService(
     }
 
     /**
-     * 앱의 실행 자원(개발·운영 pod와 주소, 정적 앱 파일)을 지웁니다(운영 관리 보관). 프로젝트 삭제(PROJ-09)와 같은 [AppResourceService]를 씁니다.
+     * 앱의 실행 자원(개발·운영 pod와 주소, 정적 앱 파일, 앱 환경 변수)을 지웁니다(운영 관리 최종 정리). 프로젝트 삭제(PROJ-09)와 같은 [AppResourceService]를 씁니다.
+     * 운영 관리는 비활성(`DISPOSED`) 앱의 백업 삭제일에 부르므로 비활성 앱도 지웁니다.
      * 두 환경을 한 번에 지우고, 이미 지웠으면 그대로 성공합니다(멱등). 앱 데이터·이미지·저장소는 남깁니다.
      *
-     * @throws BusinessException 앱이 없거나 폐기됐을 때 (404, ERR-PROJ-01), 지우다 실패했을 때 (502, ERR-COMMON-07)
+     * @throws BusinessException 앱이 없을 때 (404, ERR-PROJ-01), 지우다 실패했을 때 (502, ERR-COMMON-07)
      */
     @Transactional
     fun deleteResources(projectId: Long) {
-        val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        val app = appRepository.findAnyStatusByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         appResourceService.removeResources(app)
     }
 

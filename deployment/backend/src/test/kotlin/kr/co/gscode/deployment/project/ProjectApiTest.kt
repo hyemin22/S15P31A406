@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MockMvcResultMatchersDsl
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
@@ -213,6 +214,60 @@ class ProjectApiTest(
         // 삭제(PROJ-09)처럼 저장소도 지웁니다. 같은 초에 다시 만들면 저장소 경로(<도메인>-<생성일시>)가 겹치기 때문입니다.
         entityManager.flush()
         gitLab.deleteProject(checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app", String::class.java)))
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED'")
+
+        createProject(body()).andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `운영 관리가 비활성화해 복구할 수 있는 앱의 이름과 도메인은 최종 정리 전까지 쓸 수 없다`() {
+        createProject(body()).andExpect { status { isCreated() } }
+        entityManager.flush()
+        gitLab.deleteProject(checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app", String::class.java)))
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED'")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'DISPOSED' FROM app")
+
+        createProject(body(domain = "other-domain")).andExpect { error(409, "ERR-PROJ-02") }
+        createProject(body(name = "다른 이름")).andExpect { error(409, "ERR-PROJ-04") }
+        checkDomain("oil-stock").andExpect { jsonPath("$.data.reason") { value("DUPLICATED") } }
+
+        // 백업 삭제일에 실행 자원까지 지우면(최종 정리) 다시 쓸 수 있습니다.
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'PURGED' FROM app")
+        createProject(body()).andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `운영 관리 정리 작업이 진행 중이면 삭제·이관을 거절하고, 끝나면 삭제할 수 있다`() {
+        createProject(body()).andExpect { status { isCreated() } }
+        entityManager.flush()
+        val projectId = checkNotNull(jdbcTemplate.queryForObject("SELECT app_id FROM app", Long::class.java))
+        jdbcTemplate.update("UPDATE app SET status = 'STOPPED'")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'DISPOSE_STARTED')", projectId)
+
+        mockMvc
+            .delete("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect { error(409, "ERR-SVC-01") }
+        mockMvc
+            .post("/api/v1/projects/$projectId/transfer") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId))
+                contentType = MediaType.APPLICATION_JSON
+                content = body(domain = "oil-new", type = null, templateId = fullstackId)
+            }.andExpect { error(409, "ERR-SVC-01") }
+        assertEquals("STOPPED", jdbcTemplate.queryForObject("SELECT status::text FROM app", String::class.java))
+
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'DISPOSE_FAILED')", projectId)
+        mockMvc
+            .delete("/api/v1/projects/$projectId") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
+            .andExpect { status { isNoContent() } }
+    }
+
+    @Test
+    fun `복구한 뒤 삭제한 앱의 이름과 도메인은 다시 쓸 수 있다`() {
+        createProject(body()).andExpect { status { isCreated() } }
+        entityManager.flush()
+        gitLab.deleteProject(checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app", String::class.java)))
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'DISPOSED' FROM app")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'RESTORED' FROM app")
         jdbcTemplate.update("UPDATE app SET status = 'DISPOSED'")
 
         createProject(body()).andExpect { status { isCreated() } }

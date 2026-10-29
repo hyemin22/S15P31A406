@@ -151,7 +151,7 @@ class ServiceQueryService(
                         it.finishedAt,
                     )
                 },
-            allowedActions = state.allowedActions(setOf(PlatformRole.valueOf(member.role.name))),
+            allowedActions = state.allowedActions(setOf(PlatformRole.valueOf(member.role.name)), today),
         )
     }
 

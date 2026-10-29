@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.global.leader.LeaderElection
+import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.LifecycleEvent
 import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
@@ -31,9 +32,10 @@ import java.time.LocalTime
  * 4. 자동 중지(9.3.7)
  * 5. 폐기 예고(9.3.8)
  * 6. 폐기(9.3.9). 중지 30일 뒤이고, 2단계(ADR 0033) 전에 보관된 앱도 넘긴다.
- * 7. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
+ * 7. 최종 정리(9.3.14). 비활성 앱의 백업 삭제일에 실행 자원을 지운다.
+ * 8. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
  *
- * 접속 반영이 실패했거나 최근 30일에 수집 공백일이 있으면 현업자 알림과 자동 중지는 건너뛴다(관리자 알림·폐기 예고·폐기는 이미 중지된 앱이 대상이라 진행).
+ * 접속 반영이 실패했거나 최근 30일에 수집 공백일이 있으면 현업자 알림과 자동 중지는 건너뛴다(관리자 알림·폐기 예고·폐기·최종 정리는 이미 중지된 앱이 대상이라 진행).
  * 대상은 시작할 때 한 번 고르고, 알림은 앱 행을 잠근 뒤 다시 확인해 기록과 알림을 한 트랜잭션으로 남긴다.
  * 중지·폐기는 시작 기록만 남기고 [OperationExecutor]가 진행한다. 한 앱이 실패해도 나머지 앱은 계속한다.
  * 같은 날 다시 실행해도 알림은 유효한 알림이 있으면, 작업은 진행 중이거나 상태가 바뀌었으면 건너뛰므로 중복되지 않는다.
@@ -47,6 +49,7 @@ class CleanupBatch(
     private val appOperationLock: AppOperationLock,
     private val lifecycleEventRecorder: LifecycleEventRecorder,
     private val operationStarter: OperationStarter,
+    private val deploymentRuntimeClient: DeploymentRuntimeClient,
     private val notificationSender: NotificationSender,
     private val entityManager: EntityManager,
     private val transactionTemplate: TransactionTemplate,
@@ -85,7 +88,7 @@ class CleanupBatch(
     fun run(today: LocalDate) {
         val access = accessSyncService.sync(today)
         if (!access.autoCleanupAllowed) {
-            log.warn("접속 반영 실패 또는 수집 공백일이 있어 현업자 알림·자동 중지를 건너뜁니다. success={}, gapDates={}", access.success, access.gapDates)
+            log.warn("접속 반영 실패 또는 수집 공백일이 있어 현업자 알림·자동 중단을 건너뜁니다. success={}, gapDates={}", access.success, access.gapDates)
         }
         val states = lifecycleStateRepository.findUndisposed(today)
         if (access.autoCleanupAllowed) {
@@ -93,10 +96,11 @@ class CleanupBatch(
         }
         states.filter { it.adminNotificationDue(today) }.forEach { each(it, "관리자 알림") { notifyAdmins(it.appId, today) } }
         if (access.autoCleanupAllowed) {
-            states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중지") { startAutoStop(it.appId, today) } }
+            states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중단") { startAutoStop(it.appId, today) } }
         }
-        states.filter { it.disposeNoticeDue }.forEach { each(it, "폐기 예고") { notifyDisposal(it.appId, today) } }
+        states.filter { it.disposeNoticeDue }.forEach { each(it, "비활성 예고") { notifyDisposal(it.appId, today) } }
         states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
+        lifecycleStateRepository.findPurgeDue(today).filter { it.purgeDue(today) }.forEach { each(it, "최종 정리") { purge(it.appId, today) } }
         accessSyncService.deleteExpired(today)
     }
 
@@ -137,7 +141,7 @@ class CleanupBatch(
                 NotificationMessage.forApp(
                     NotificationMessage.title("사용 확인", app.name),
                     "${app.name}이(가) 30일간 사용되지 않았습니다.\n마지막 접속: $lastAccess\n응답 기한: $respondUntil\n" +
-                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중지하고, 중지 30일 뒤 데이터를 백업한 뒤 폐기합니다.",
+                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중단하고, 중단 30일 뒤 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.",
                     appId,
                 ),
                 // 담당자가 퇴사했으면 모든 관리자에게 돌린다(기본 동작).
@@ -162,7 +166,7 @@ class CleanupBatch(
                 NotificationMessage.forApp(
                     NotificationMessage.title("무응답", app.name),
                     "담당자가 3일간 응답하지 않았습니다.\n담당자: ${owner.name}(${owner.employeeNo})$retired\n" +
-                        "응답 기한: ${state.respondUntil}\n응답 기한이 지나면 자동으로 중지합니다. 담당 변경이나 연장이 필요하면 상세에서 처리하세요.",
+                        "응답 기한: ${state.respondUntil}\n응답 기한이 지나면 자동으로 중단합니다. 담당 변경이나 연장이 필요하면 상세에서 처리하세요.",
                     appId,
                 ),
                 NotificationRecipients(admins = true),
@@ -185,10 +189,10 @@ class CleanupBatch(
             lifecycleEventRecorder.record(appId, LifecycleEventType.DISPOSE_NOTIFIED, actorId = null)
             notificationSender.send(
                 NotificationMessage.forApp(
-                    NotificationMessage.title("폐기 예고", app.name),
-                    "중지된 앱을 ${state.nextStageOn}에 폐기합니다.\n" +
-                        "폐기하면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
-                        "계속 쓰려면 폐기 예정일 전에 관리자에게 재시작을 요청하세요.",
+                    NotificationMessage.title("비활성 예고", app.name),
+                    "중단된 앱을 ${state.nextStageOn}에 비활성으로 바꿉니다.\n" +
+                        "비활성으로 바꾸면 앱 데이터를 백업한 뒤 지웁니다. 백업은 90일 보관하고, 그동안 관리자가 백업으로 복구할 수 있습니다.\n" +
+                        "계속 쓰려면 비활성 예정일 전에 관리자에게 재시작을 요청하세요.",
                     appId,
                 ),
                 NotificationRecipients(owners = listOf(app.owner), admins = true),
@@ -208,7 +212,34 @@ class CleanupBatch(
             val state = lockAndFind(appId, today) ?: return@executeWithoutResult
             if (!state.autoStopTarget || state.autoStopHalted) return@executeWithoutResult
             val result = operationStarter.start(appId, Operation.STOP, actorId = null, reason = AUTO_STOP_REASON)
-            if (result !is StartResult.Started) log.info("정리 배치가 자동 중지를 시작하지 않았습니다. appId={}, result={}", appId, result)
+            if (result !is StartResult.Started) log.info("정리 배치가 자동 중단을 시작하지 않았습니다. appId={}, result={}", appId, result)
+        }
+    }
+
+    /**
+     * 최종 정리(9.3.14): 백업 삭제일이 된 비활성 앱의 실행 자원(두 환경의 pod·주소, 정적 파일, 앱 환경 변수)과 앱 설정을 지우고,
+     * 앱 행을 잠근 뒤 아직 대상인지 다시 확인해 `PURGED`와 관리자 알림을 한 트랜잭션으로 남긴다. 이 뒤로는 복구할 수 없고,
+     * 배포 플랫폼이 이름·도메인을 다른 앱에 준다. 복구는 백업 삭제일 전날까지만 시작할 수 있어 지우는 동안 새 복구가 시작되지 않는다.
+     * 지우기는 멱등이라 기록 전에 실패하면 다음 날 처음부터 다시 지운다.
+     */
+    private fun purge(
+        appId: Long,
+        today: LocalDate,
+    ) {
+        deploymentRuntimeClient.deleteResources(appId)
+        deploymentRuntimeClient.deleteConfig(appId)
+        transactionTemplate.executeWithoutResult {
+            val state = lockAndFind(appId, today) ?: return@executeWithoutResult
+            if (!state.purgeDue(today)) return@executeWithoutResult
+            lifecycleEventRecorder.record(appId, LifecycleEventType.PURGED, actorId = null)
+            notificationSender.send(
+                NotificationMessage.forApp(
+                    NotificationMessage.title("최종 정리", app(appId).name),
+                    "백업 삭제일이 되어 앱 주소·실행 자원을 지웠습니다.\n더는 복구할 수 없고, 앱 이름·도메인은 다른 앱이 쓸 수 있습니다.",
+                    appId,
+                ),
+                NotificationRecipients(admins = true),
+            )
         }
     }
 

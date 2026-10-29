@@ -364,9 +364,71 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
     }
 
-    /** 정리 2단계(ADR 0033)에서 보관을 없애 수동 보관(LC-03)·보관 복구(LC-04) API는 없다. */
+    @Nested
+    inner class Restore {
+        @Test
+        fun `관리자가 백업 삭제일 전인 비활성 앱을 복구하면 202로 시작을 알리고 시작 기록을 남긴다`() {
+            val appId = insertApp(status = "DISPOSED")
+            insertEvent(appId, "DISPOSED", today.minusDays(89))
+
+            mockMvc
+                .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    status { isAccepted() }
+                    jsonPath("$.data.operation") { value("RESTORE") }
+                    jsonPath("$.data.status") { value("IN_PROGRESS") }
+                }
+            assertEquals(
+                listOf("DISPOSED", "RESTORE_STARTED"),
+                jdbcTemplate.queryForList(
+                    "SELECT event_type::text FROM lifecycle_event WHERE app_id = ? ORDER BY lifecycle_event_id",
+                    String::class.java,
+                    appId,
+                ),
+            )
+        }
+
+        @Test
+        fun `백업 삭제일이 됐거나, 최종 정리했거나, 배포 플랫폼에서 지웠거나, 중단된 앱이면 409 ERR-SVC-01이다`() {
+            val expired = insertApp(status = "DISPOSED")
+            insertEvent(expired, "DISPOSED", today.minusDays(90))
+            val purged = insertApp(status = "DISPOSED")
+            insertEvent(purged, "DISPOSED", today.minusDays(95))
+            insertEvent(purged, "PURGED", today.minusDays(5))
+            val deleted = insertApp(status = "DISPOSED")
+            val stopped = insertApp(status = "STOPPED")
+
+            for (appId in listOf(expired, purged, deleted, stopped)) {
+                mockMvc
+                    .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                    .andExpect {
+                        status { isConflict() }
+                        jsonPath("$.error.code") { value("ERR-SVC-01") }
+                    }
+            }
+            assertEquals(
+                0,
+                jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event WHERE event_type = 'RESTORE_STARTED'", Int::class.java),
+            )
+        }
+
+        @Test
+        fun `승인자는 403이다`() {
+            val appId = insertApp(status = "DISPOSED")
+            insertEvent(appId, "DISPOSED", today.minusDays(1))
+
+            mockMvc
+                .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                .andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                }
+        }
+    }
+
+    /** 정리 2단계(ADR 0033)에서 보관을 없애 수동 보관(LC-03) API는 없다. */
     @Test
-    fun `수동 보관과 보관 복구 API는 없어 404다`() {
+    fun `수동 보관 API는 없어 404다`() {
         val appId = insertApp(status = "STOPPED")
 
         mockMvc
@@ -375,9 +437,6 @@ class LifecycleApiTests : OpsIntegrationTest() {
                 contentType = MediaType.APPLICATION_JSON
                 content = """{"action": "ARCHIVE", "reason": "미사용"}"""
             }.andExpect { jsonPath("$.error.code") { value("ERR-COMMON-04") } }
-        mockMvc
-            .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
-            .andExpect { jsonPath("$.error.code") { value("ERR-COMMON-04") } }
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
     }
 
