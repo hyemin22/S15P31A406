@@ -15,4 +15,4 @@ VALUES ('frontend', '차트·표 조회 화면 (Vue 3 · Nginx)', 'https://lab.s
 
 INSERT INTO "data_source" ("target", "key", "permission", "display_name", "description")
 VALUES ('ATHENA_TABLE', 'sample_mart.sales_daily', '{READ}', '일별 판매 실적 (예시)', '로컬 개발용 예시 데이터 소스'),
-       ('SHARED_RDBMS', NULL, '{PRIVATE_APP_TABLE}', '앱 전용 테이블 (예시)', '공용 DB에 앱 전용 테이블을 만드는 권한');
+       ('SHARED_RDBMS', NULL, '{PRIVATE_APP_TABLE}', '앱 전용 DB (예시)', '플랫폼 PostgreSQL에 앱마다 따로 만드는 DB(확인용 배포는 테스트 DB, 공개 승인 뒤에는 공개 DB, ADR 0035)');

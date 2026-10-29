@@ -27,7 +27,7 @@ const PRIVATE_APP_TABLE: DataSource = {
   target: 'SHARED_RDBMS',
   key: null,
   permissions: ['PRIVATE_APP_TABLE'],
-  displayName: '앱 전용 테이블',
+  displayName: '앱 전용 DB',
   description: null,
 }
 
@@ -97,8 +97,8 @@ describe('DataSourceView', () => {
     ).toEqual([
       ['일별 판매 실적주유소별 일 판매량', 'Athena 테이블', 'sales.daily_sales', '읽기'],
       ['보고서 파일', '오브젝트 스토리지', 'gscode-report', '생성읽기'],
-      // 테이블명 없는 앱 전용 테이블은 「앱 전용」으로 보여 줍니다.
-      ['앱 전용 테이블', '공용 PostgreSQL', '앱 전용', '앱 전용 테이블'],
+      // 테이블명 없는 앱 전용 DB은 「앱 전용」으로 보여 줍니다.
+      ['앱 전용 DB', '공용 PostgreSQL', '앱 전용', '앱 전용 DB'],
     ])
   })
 
@@ -172,7 +172,7 @@ describe('DataSourceView', () => {
     expect(dialogAlert()).toBe('세부 권한을 하나 이상 골라 주세요.')
   })
 
-  it('공용 PostgreSQL에 앱 전용 테이블 권한만 고르면 테이블명을 비워 null로 보낸다', async () => {
+  it('공용 PostgreSQL에 앱 전용 DB 권한만 고르면 테이블명을 비워 null로 보낸다', async () => {
     const fetchMock = fetchSequence(
       Response.json({ data: [] }),
       Response.json({ data: PRIVATE_APP_TABLE }, { status: 201 }),
@@ -184,7 +184,7 @@ describe('DataSourceView', () => {
     // 기존 테이블을 읽는 권한이 섞이면 테이블명이 있어야 합니다.
     await inBody('#data-source-permission-READ').trigger('click')
     await inBody('#data-source-permission-PRIVATE_APP_TABLE').trigger('click')
-    await inBody('#data-source-display-name').setValue('앱 전용 테이블')
+    await inBody('#data-source-display-name').setValue('앱 전용 DB')
     await buttonInBody('등록').trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -192,7 +192,9 @@ describe('DataSourceView', () => {
 
     await inBody('#data-source-permission-READ').trigger('click')
     expect(inBody('label[for="data-source-key"]').text()).toMatch(/^테이블명\s+선택$/)
-    expect(inBody('#data-source-key-hint').text()).toContain('비워 둘 수 있습니다')
+    expect(inBody('#data-source-key-hint').text()).toBe(
+      '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.',
+    )
     await buttonInBody('등록').trigger('click')
     await flushPromises()
 
@@ -204,7 +206,7 @@ describe('DataSourceView', () => {
           target: 'SHARED_RDBMS',
           key: null,
           permissions: ['PRIVATE_APP_TABLE'],
-          displayName: '앱 전용 테이블',
+          displayName: '앱 전용 DB',
           description: null,
         }),
       }),

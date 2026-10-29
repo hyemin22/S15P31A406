@@ -94,7 +94,7 @@ const invalidFields = ref<Set<FormField>>(new Set())
 const formError = ref<string | null>(null)
 
 const keyLabel = computed(() => (target.value === 'OBJECT_STORAGE' ? '버킷' : '테이블명'))
-// 공용 PostgreSQL에 앱 전용 테이블 권한만 주면 테이블명을 비워 둘 수 있습니다.
+// 공용 PostgreSQL에 앱 전용 DB 권한만 주면 테이블명을 비워 둘 수 있습니다.
 const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
 const keyPlaceholder = computed(() =>
   target.value === 'OBJECT_STORAGE' ? '예: gscode-report-bucket' : '예: sales.daily_sales',
@@ -280,7 +280,7 @@ async function confirmDelete() {
           </TableCell>
           <TableCell>{{ DATA_SOURCE_TARGET_LABELS[source.target] }}</TableCell>
           <TableCell class="text-caption">
-            <!-- 테이블명 없는 앱 전용 테이블은 앱마다 테이블을 만듭니다. -->
+            <!-- 테이블명 없는 앱 전용 DB는 플랫폼이 앱마다 DB를 만듭니다. -->
             {{
               source.key ??
               (isDataSourceKeyRequired(source.target, source.permissions) ? '-' : '앱 전용')
@@ -381,7 +381,7 @@ async function confirmDelete() {
             id="data-source-key-hint"
             class="text-caption text-muted-foreground"
           >
-            앱 전용 테이블은 앱이 직접 만들므로 테이블명을 비워 둘 수 있습니다.
+            앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.
           </p>
         </div>
 

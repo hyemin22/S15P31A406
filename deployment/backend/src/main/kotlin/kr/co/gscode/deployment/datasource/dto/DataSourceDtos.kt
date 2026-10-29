@@ -71,7 +71,7 @@ class KeyRequiredValidator : ConstraintValidator<KeyRequired, DataSourceRequest>
 data class DataSourceResponse(
     val dataSourceId: Long,
     val target: DataSourceTarget,
-    /** 테이블명 또는 버킷. 앱 전용 테이블만 주는 공용 PostgreSQL은 `null`일 수 있습니다. */
+    /** 테이블명 또는 버킷. 앱 전용 DB만 주는 공용 PostgreSQL은 `null`일 수 있습니다. */
     val key: String?,
     val permissions: List<DataSourcePermission>,
     val displayName: String,

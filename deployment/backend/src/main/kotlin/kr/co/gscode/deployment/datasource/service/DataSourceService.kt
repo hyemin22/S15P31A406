@@ -28,7 +28,7 @@ class DataSourceService(
 
     /**
      * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02입니다.
-     * 테이블명 없는 공용 PostgreSQL(앱 전용 테이블)은 뜻이 모두 같아서 하나만 두고, 또 등록하면 ERR-DS-04입니다.
+     * 테이블명 없는 공용 PostgreSQL(앱 전용 DB)은 뜻이 모두 같아서 하나만 두고, 또 등록하면 ERR-DS-04입니다.
      */
     @Transactional
     fun create(
