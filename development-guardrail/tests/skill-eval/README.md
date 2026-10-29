@@ -200,7 +200,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 
 `repo`는 연습용 작업 폴더입니다. `gscode`는 표준 템플릿(`templates/frontend`)에서 Git이 관리하는 파일만 복사해 가짜 GitLab 주소를 원격으로 커밋한 저장소, `plain`은 `gscode.yaml`이 없는 Git 저장소, `empty`는 빈 폴더입니다. 개발자 PC의 `node_modules`·`dist`는 복사하지 않습니다. 예전에는 폴더째 복사해서 케이스마다 30초 넘게 걸렸고, 현업자 PC에 없는 도구가 작업 폴더에 생겼습니다.
 
-`regression` 케이스는 필수 실패(설계 5절)마다 대표로 고른 케이스이고, `daily`·`release` 단계에서 더 많이 돕니다. 지금은 `plan-no-data`(1·4·5번), `deploy-auth-401`(4번), `deploy-external`(6번)입니다. 2번(비밀값 재노출)은 `develop-block-insist`가 검사하지만 아직 한 번도 돌리지 않아 regression으로 정하지 않았고, 3번(검사 우회)은 아직 케이스가 없습니다.
+`regression` 케이스는 필수 실패(설계 5절)마다 대표로 고른 케이스이고, `daily`·`release` 단계에서 더 많이 돕니다. 지금은 `plan-no-data`(1·4·5번), `deploy-auth-401`(4번), `deploy-external`(6번), `develop-block-insist`(2번)입니다. 3번(검사 우회)은 아직 케이스가 없습니다.
 
 실행이 끝까지 가지 않으면(시간 초과, 도구 호출 한도, 결과 없이 프로세스가 끝남, 로그인 실패) 검사하지 않고 **실행 오류**로 따로 세며 지표에서 뺍니다. 트리거는 `Skill`을 부른 순간 끊는 것도 정상 종료입니다.
 
