@@ -1,5 +1,6 @@
 package kr.co.gscode.auth.user.repository
 
+import kr.co.gscode.auth.oidc.OidcProperties
 import kr.co.gscode.auth.user.dto.UserResponse
 import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.jdbc.core.JdbcTemplate
@@ -13,6 +14,7 @@ import java.time.ZoneOffset
 @Repository
 class UserRepository(
     private val jdbc: JdbcTemplate,
+    private val oidc: OidcProperties,
 ) {
     private val mapper =
         RowMapper { rs, _ ->
@@ -23,6 +25,7 @@ class UserRepository(
                 rs.getString("email"),
                 PlatformRole.valueOf(rs.getString("role")),
                 rs.getString("status"),
+                oidc.identityProviderOf(rs.getString("sso_subject")),
                 rs.getObject("created_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.ofHours(9)),
                 rs.getObject("updated_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.ofHours(9)),
             )

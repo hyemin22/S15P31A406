@@ -228,7 +228,7 @@ async function openDialog(button: string) {
 }
 
 async function openStopDialog() {
-  await openDialog('서비스 중지')
+  await openDialog('서비스 중단')
 }
 
 async function typeReason(reason: string) {
@@ -294,7 +294,7 @@ describe('ServiceDetailView 상세 정보', () => {
     expect(wrapper.text()).not.toContain('정리 상태')
   })
 
-  it('비활성이면 감지일·현업자 알림·응답 기한과 남은 일수를 보여준다', async () => {
+  it('미접속 단계는 화면에 보이지 않아 정리 박스를 그리지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       lifecycle: {
@@ -309,13 +309,12 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('정리 상태')
-    expect(wrapper.text()).toContain('감지일')
-    expect(wrapper.text()).toContain('10.13')
-    expect(wrapper.text()).toContain('10.20 (D-1)')
+    expect(wrapper.text()).not.toContain('정리 상태')
+    expect(wrapper.text()).not.toContain('감지일')
+    expect(wrapper.text()).not.toContain('미접속')
   })
 
-  it('중지된 앱은 폐기 예정일을 보여주고, 백업은 폐기 전이라 보여주지 않는다', async () => {
+  it('중단된 앱은 비활성 예정일을 보여주고, 백업은 비활성 전이라 보여주지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'STOPPED',
@@ -331,12 +330,12 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('폐기 예정일')
+    expect(wrapper.text()).toContain('비활성 예정일')
     expect(wrapper.text()).toContain('11.18 (D-30)')
     expect(wrapper.text()).not.toContain('백업')
   })
 
-  it('백업 대상이 없는 앱이 폐기되면 백업 삭제일과 백업 없음을 보여준다', async () => {
+  it('백업 대상이 없는 앱이 비활성이 되면 백업 삭제일과 백업 없음을 보여준다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'DISPOSED',
@@ -353,7 +352,7 @@ describe('ServiceDetailView 상세 정보', () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('백업 삭제일')
-    expect(wrapper.text()).toContain('폐기 전 백업')
+    expect(wrapper.text()).toContain('비활성 전 백업')
     expect(wrapper.text()).toContain('백업 없음')
   })
 
@@ -370,7 +369,7 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('중지에 실패했습니다. 원인: 백업 저장소 응답 없음')
+    expect(wrapper.text()).toContain('중단에 실패했습니다. 원인: 백업 저장소 응답 없음')
   })
 })
 
@@ -804,7 +803,7 @@ describe('ServiceDetailView 서비스 중지', () => {
     vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, allowedActions: [] })
     await mountView()
 
-    expect(buttonByText('서비스 중지')).toBeUndefined()
+    expect(buttonByText('서비스 중단')).toBeUndefined()
   })
 
   it('심사 중인 앱만 심사 요청 자동 취소를 안내한다', async () => {
@@ -819,10 +818,10 @@ describe('ServiceDetailView 서비스 중지', () => {
     await mountView()
     await openStopDialog()
 
-    buttonByText('중지')?.click()
+    buttonByText('중단')?.click()
     await flushPromises()
 
-    expect(document.body.textContent).toContain('중지 사유를 입력하세요.')
+    expect(document.body.textContent).toContain('중단 사유를 입력하세요.')
     expect(stopService).not.toHaveBeenCalled()
   })
 
@@ -839,14 +838,14 @@ describe('ServiceDetailView 서비스 중지', () => {
     await openStopDialog()
     await typeReason('  사용 부서 요청  ')
 
-    buttonByText('중지')?.click()
+    buttonByText('중단')?.click()
     await flushPromises()
 
     expect(stopService).toHaveBeenCalledWith(12, '사용 부서 요청')
     expect(getServiceDetail).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('중지를 시작했습니다.')
+    expect(wrapper.text()).toContain('중단을 시작했습니다.')
     expect(wrapper.text()).toContain('작업 진행 중')
-    expect(buttonByText('서비스 중지')?.disabled).toBe(true)
+    expect(buttonByText('서비스 중단')?.disabled).toBe(true)
   })
 
   it('이미 다른 작업이 진행 중이면(409) 서버 메시지를 보여준다', async () => {
@@ -857,7 +856,7 @@ describe('ServiceDetailView 서비스 중지', () => {
     await openStopDialog()
     await typeReason('사용 부서 요청')
 
-    buttonByText('중지')?.click()
+    buttonByText('중단')?.click()
     await flushPromises()
 
     expect(document.body.textContent).toContain('현재 상태에서 수행할 수 없는 작업입니다.')
@@ -873,7 +872,7 @@ describe('ServiceDetailView 서비스 중지', () => {
     await openStopDialog()
     await typeReason('사용 부서 요청')
 
-    buttonByText('중지')?.click()
+    buttonByText('중단')?.click()
     await flushPromises()
 
     expect(document.querySelector('#action-reason-error')?.textContent).toContain(
@@ -908,7 +907,7 @@ describe('ServiceDetailView 재시작', () => {
     await mountView()
 
     expect(buttonByText('서비스 재시작')).toBeDefined()
-    expect(buttonByText('서비스 중지')).toBeUndefined()
+    expect(buttonByText('서비스 중단')).toBeUndefined()
     expect(buttonByText('사용 기간 연장')).toBeUndefined()
   })
 
@@ -1008,7 +1007,7 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
       await vi.advanceTimersByTimeAsync(5000)
       await flushPromises()
 
-      expect(wrapper.find('[role="status"]').text()).toBe('중지를 마쳤습니다.')
+      expect(wrapper.find('[role="status"]').text()).toBe('중단을 마쳤습니다.')
     } finally {
       vi.useRealTimers()
     }
@@ -1022,7 +1021,7 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
     await openStopDialog()
     await typeReason('사용 부서 요청')
 
-    buttonByText('중지')?.click()
+    buttonByText('중단')?.click()
     await flushPromises()
 
     expect(document.querySelector('[role="alertdialog"]')).toBeNull()

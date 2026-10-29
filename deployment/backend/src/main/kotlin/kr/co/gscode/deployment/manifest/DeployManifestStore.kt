@@ -22,7 +22,10 @@ interface DeployManifestStore {
         changes: List<FileChange>,
     ): ManifestCommit
 
-    /** 그 파일을 처음 만든 커밋입니다. 파일이 지워졌어도 이력에서 찾습니다. 한 번도 없었으면 null입니다. */
+    /**
+     * 그 경로에 파일을 만든 커밋입니다. 파일이 지워졌어도 이력에서 찾습니다. 한 번도 없었으면 null입니다.
+     * 이름 바뀜·복사로 이어진 다른 경로(내용이 비슷한 이전 release 파일)의 커밋은 보지 않습니다.
+     */
     fun findCreatingCommit(path: String): ManifestCommit?
 
     /** [ancestor] 커밋이 [descendant] 커밋과 같거나 그 이전 이력에 있는지입니다. */

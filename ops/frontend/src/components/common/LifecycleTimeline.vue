@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import LoadingRegion from './skeleton/LoadingRegion.vue'
 
-// 처리 이력(OPS-11) 타임라인. 비활성 서비스 화면과 서비스 상세가 함께 씁니다.
+// 처리 이력(OPS-11) 타임라인. 서비스 상세에서 씁니다.
 defineProps<{
   events: LifecycleEvent[]
   error: string | null
@@ -13,13 +13,13 @@ defineProps<{
 }>()
 
 const EVENT_LABEL: Record<LifecycleEventType, string> = {
-  OWNER_NOTIFIED: '현업자 알림',
+  OWNER_NOTIFIED: '현업자 사용 확인 알림',
   ADMIN_NOTIFIED: '관리자 알림',
   EXTENDED: '사용 기간 연장',
   OWNER_CHANGED: '담당자 변경',
-  STOP_STARTED: '중지 시작',
-  STOPPED: '중지',
-  STOP_FAILED: '중지 실패',
+  STOP_STARTED: '중단 시작',
+  STOPPED: '중단',
+  STOP_FAILED: '중단 실패',
   RESTART_STARTED: '재시작 시작',
   RESTARTED: '재시작',
   RESTART_FAILED: '재시작 실패',
@@ -29,10 +29,10 @@ const EVENT_LABEL: Record<LifecycleEventType, string> = {
   RESTORE_STARTED: '복구 시작',
   RESTORED: '복구',
   RESTORE_FAILED: '복구 실패',
-  DISPOSE_NOTIFIED: '폐기 예고',
-  DISPOSE_STARTED: '폐기 시작',
-  DISPOSED: '폐기',
-  DISPOSE_FAILED: '폐기 실패',
+  DISPOSE_NOTIFIED: '비활성화 예고',
+  DISPOSE_STARTED: '비활성화 시작',
+  DISPOSED: '비활성화',
+  DISPOSE_FAILED: '비활성화 실패',
 }
 
 const FAILED_STEP_LABEL: Record<FailedStep, string> = {
@@ -40,7 +40,7 @@ const FAILED_STEP_LABEL: Record<FailedStep, string> = {
   PRECHECK: '사전 점검',
   STOP_SERVING: '서빙 전환',
   BACKUP: '백업',
-  CONFIRM_TARGET: '자동 중지 대상 확인',
+  CONFIRM_TARGET: '자동 중단 대상 확인',
   RESUME_EXECUTION: '실행 재개',
   STARTUP_TIMEOUT: '기동 시간 초과',
   RESUME_SERVING: '서빙 재개',

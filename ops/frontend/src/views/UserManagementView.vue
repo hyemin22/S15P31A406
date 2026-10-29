@@ -16,6 +16,7 @@ import {
   getMyMemberId,
   getUsers,
   isUserApiAvailable,
+  type IdentityProvider,
   type ManagedUser,
   type UserRole,
 } from '@/api/user'
@@ -63,6 +64,13 @@ const ROLE_BADGE_CLASS: Record<UserRole, string> = {
   DEVELOPER: '',
   REVIEWER: 'bg-info-soft text-info-soft-foreground',
   ADMIN: 'bg-brand-soft text-brand',
+}
+// 같은 사람이라도 회사·개발용 계정은 서로 다른 회원이라, 어느 테넌트로 로그인했는지 보여 줍니다(S15P31A406-366).
+// 옛 형식이거나 지금 켜지지 않은 테넌트면 서버가 null을 줍니다.
+const PROVIDER_BADGE: Record<IdentityProvider | 'UNKNOWN', { label: string; class: string }> = {
+  CORP: { label: '회사', class: 'bg-brand-soft text-brand' },
+  DEV: { label: '개발용', class: 'bg-warning-soft text-warning-soft-foreground' },
+  UNKNOWN: { label: '알 수 없음', class: 'text-muted-foreground' },
 }
 const PAGE_SIZE = 10
 
@@ -350,6 +358,7 @@ async function save() {
         <TableRow>
           <TableHead>사용자</TableHead>
           <TableHead>사번</TableHead>
+          <TableHead>로그인</TableHead>
           <TableHead>역할</TableHead>
           <TableHead>상태</TableHead>
           <TableHead>가입일</TableHead>
@@ -366,6 +375,14 @@ async function save() {
             <div class="text-caption text-muted-foreground">{{ user.email }}</div>
           </TableCell>
           <TableCell>{{ user.employeeNo }}</TableCell>
+          <TableCell>
+            <Badge
+              variant="secondary"
+              :class="PROVIDER_BADGE[user.identityProvider ?? 'UNKNOWN'].class"
+            >
+              {{ PROVIDER_BADGE[user.identityProvider ?? 'UNKNOWN'].label }}
+            </Badge>
+          </TableCell>
           <TableCell>
             <Badge variant="secondary" :class="ROLE_BADGE_CLASS[user.role]">
               {{ ROLE_LABEL[user.role] }}
@@ -394,12 +411,12 @@ async function save() {
         <!-- 「사용자를 불러오는 중입니다」를 위에서 이미 알리므로 스켈레톤은 모양만 보여 줍니다. -->
         <SkeletonTableRows
           v-if="loading && !listError && users.length === 0"
-          :columns="6"
+          :columns="7"
           label=""
         />
         <TableEmpty
           v-else-if="available && !loading && !listError && users.length === 0"
-          :colspan="6"
+          :colspan="7"
         >
           {{
             filtered
@@ -432,7 +449,15 @@ async function save() {
         </AlertDialogDescription>
       </AlertDialogHeader>
       <div v-if="target" class="rounded-lg bg-muted px-4 py-3">
-        <p class="break-all text-caption text-muted-foreground">{{ target.email }}</p>
+        <p class="flex items-center gap-2 text-caption text-muted-foreground">
+          <span class="break-all">{{ target.email }}</span>
+          <Badge
+            variant="secondary"
+            :class="PROVIDER_BADGE[target.identityProvider ?? 'UNKNOWN'].class"
+          >
+            {{ PROVIDER_BADGE[target.identityProvider ?? 'UNKNOWN'].label }}
+          </Badge>
+        </p>
         <p class="mt-1 flex items-center gap-2">
           {{ ROLE_LABEL[target.role] }}
           <ArrowRightIcon class="size-3.5" aria-label="변경 후" />

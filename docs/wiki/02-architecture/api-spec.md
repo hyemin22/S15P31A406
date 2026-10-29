@@ -165,9 +165,9 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
-| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role |
+| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role. 항목마다 로그인한 Entra 테넌트(`identityProvider`)를 준다. |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
-| USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태를 조회한다. |
+| USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태·로그인한 Entra 테넌트(`identityProvider`)를 조회한다. |
 | USER-04 | 온보딩 완료 처리 | PATCH | `/api/v1/users/me/onboarding` | 로그인 | 선택 | | 첫 화면 튜토리얼을 마쳤거나 건너뛰었음을 기록한다. 완료 여부는 USER-01 응답에 포함한다. |
 | ~~TOKEN-01~~ | ~~개인 액세스 토큰 목록~~ | ~~GET~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). AI 도구는 브라우저 동의로 연결하고, 연결 목록은 CONN-01로 본다. |
 | ~~TOKEN-02~~ | ~~개인 액세스 토큰 발급~~ | ~~POST~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 사용자가 토큰을 발급하지 않는다. |
@@ -179,6 +179,8 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 ### 사용자·역할 관리 구현 (S15P31A406-29)
 
 USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET /api/v1/users/{userId}`(USER-05)입니다. 기본 현업 기능은 세 역할 모두, 승인 기능은 REVIEWER·ADMIN, 사용자 관리는 ADMIN에게 허용하며 소유권·본인 승인 제한은 별도로 적용합니다. 요청·응답 필드와 역할 변경의 전체 플랫폼 세션 무효화 정책은 [권한 개발 가이드](../03-conventions/authorization-development.md)에 있습니다. ALB 연동과 다른 모듈의 적용은 후속 작업입니다.
+
+로그인 테넌트(S15P31A406-366): USER-02 항목과 USER-05(USER-03 변경 결과도 같은 사용자 응답) 응답에 `identityProvider`를 둡니다. 값은 `CORP`·`DEV`·`null`이며 USER-01과 같이 회원 식별자(`<tid>:<oid>`)의 `tid`로 정합니다. 옛 형식이거나 지금 설정에 없는 테넌트면 `null`입니다. DB 스키마는 바꾸지 않았습니다.
 
 화면 위치(S15P31A406-267): 사용자 · 역할 화면(ADM-01)은 운영 관리(`ops/frontend`의 `/users`)에 있습니다. 브라우저가 인증 서버 주소(`VITE_AUTH_BASE_URL`)로 USER-01(본인 확인)·02·03을 직접 부르고, 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)는 배포 포털과 운영 관리 출처를 허용합니다. 배포 포털에는 이 화면이 없고, 예전 주소 `/admin/users`는 운영 관리 화면으로 보냅니다.
 
@@ -401,7 +403,14 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 배포 포털이 확인용 배포의 진행 상태를 보여 주도록, 앱마다 최근 확인용 배포 한 건의 상태와 배포 ID를 DB(`app.develop_deploy_status`, `app.develop_deployment_id`)에 둡니다([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md), [DB 변경 0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md)). 배포 이력의 원본은 그대로 Jenkins 빌드 기록입니다.
 
-- **상태**(`latestDevDeployment.status`): `BUILDING`(요청 접수, 빌드 중) → 빌드 실패면 `FAILED`, 중단되면 `CANCELED` / 빌드 성공이면 배포 정의를 커밋하고 `DEPLOYING`(확인용 주소에 반영 중) → Argo CD 반영이 끝나면 `SUCCEEDED`, release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않으면 `FAILED`. 이름은 DEP-06의 배포 상태와 맞춥니다.
+- **상태**(`latestDevDeployment.status`): `BUILDING`(요청 접수, 빌드 중) → 빌드 실패면 `FAILED`, 중단되면 `CANCELED` / 빌드 성공이면 배포 정의를 커밋하고 `DEPLOYING`(확인용 주소에 반영 중) → Argo CD 반영이 끝나면 `SUCCEEDED`, 커밋 뒤 유예 5분이 지나도 release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않으면 `FAILED`. 이름은 DEP-06의 배포 상태와 맞춥니다.
+- **반영 판정의 유예와 시간 초과**(S15P31A406-372): 커밋 직후의 일시적인 Degraded로는 실패를 확정하지 않습니다.
+  - 주소(routing) Application의 Degraded·OutOfSync는 release의 Service가 생기기 전 잠깐 나타나므로 시간 초과(10분)로만 실패로 봅니다.
+  - release Application의 Degraded는 새 pod가 startup·readiness probe를 기다리거나 앱 환경 변수 ExternalSecret이 아직 Secret을 만들지 못한 동안(Argo CD는 ExternalSecret이 `Ready=False`면 Degraded로 봄) 잠깐 나타나므로, 커밋 뒤 유예 5분(앱 차트 startupProbe의 최대 대기와 같음)이 지나도 Degraded일 때만 실패입니다.
+  - 기준 시각은 release 파일을 새로 만든 배포 정의 커밋입니다. GitLab 경로 이력은 내용이 비슷한 이전 release 파일까지 이어 붙이므로, 이력의 마지막 커밋이 아니라 그 경로를 새로 만든 커밋을 찾습니다.
+  - Argo CD는 리비전마다 한 번만 알리므로, 배포 플랫폼은 커밋 뒤 유예와 시간 초과가 지날 때 한 번씩 다시 확인합니다(pod 메모리, 재시작하면 잊음).
+  - 반영 판정으로 `FAILED`가 된 최근 배포가 나중에 Synced·Healthy로 반영된 것이 HOOK-04에서 확인되면 `SUCCEEDED`로 바로잡고 썸네일 자동 촬영을 다시 겁니다. 빌드 실패·플랫폼 실패는 배포 정의를 커밋하지 않았으므로 바로잡지 않습니다.
+- **플랫폼 실패**(S15P31A406-371): HOOK-01이 성공한 빌드를 배포 정의에 넣지 못하면(앱 환경 변수 목록을 읽지 못함, 배포 정의 저장소 호출 실패 등 ERR-COMMON-07) 이미지를 기록하지 않고 `FAILED`로 끝내며 204로 응답합니다. 환경 변수 목록을 못 읽은 채 배포하면 비밀값 없이 앱이 뜰 수 있어, 변수가 없는 앱이라도 진행하지 않습니다. DEP-06은 Jenkins 빌드가 성공이라도 최근 배포가 이 상태(커밋 없음, `FAILED`)면 `FAILED`, `failedStage: "Platform"`, `platformFailure: true`로 주고 DEP-09는 코드를 고치지 말고 다시 요청하라고 안내합니다. 원인은 배포 플랫폼 ERROR 로그(저장소 종류·AWS 오류 코드, 배포 ID)로 관리자가 확인합니다.
 - **화면은 DB만 읽습니다.** PROJ-02·PROJ-08은 Jenkins·Argo CD를 부르지 않습니다. 결과를 알리는 쪽이 상태를 바꿉니다. Jenkins 웹훅(HOOK-01)이 빌드 결과를, Argo CD 웹훅(HOOK-04)이 반영 결과를, 배포 취소(DEP-16)가 취소와 웹훅 누락 바로잡기를 맡습니다. 화면은 빌드 중·반영 중인 동안만 몇 초 간격(3초부터 1.5배씩 늘려 최대 15초)으로 다시 읽고, 화면을 떠나면 멈춥니다.
 - **중복·순서**: 앱 행을 잠그고, 최근 배포 ID가 같고 아직 진행 중일 때만 상태를 바꿉니다. 앞선 배포의 웹훅, 끝난 배포에 늦게 온 알림, 같은 알림의 재전송은 상태를 바꾸지 않습니다. 반영 중에서 빌드 중으로 되돌리지 않습니다.
 - **반영 알림을 받지 않는 경우**: Argo CD 연동(`ARGOCD_BASE_URL`, `ARGOCD_TOKEN`)이나 웹훅 토큰(`ARGOCD_WEBHOOK_TOKEN`)이 없는 환경, 배포 정의를 커밋하지 않은 성공 빌드(배포 정의 저장소 설정 없음, digest 없는 산출물, 공개 심사 중에 끝난 빌드)는 빌드가 성공하면 바로 `SUCCEEDED`입니다(DEP-06의 개발 배포 단계 `NOT_RUN`과 같은 기준).
@@ -420,9 +429,9 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
   - Jenkins는 빌드 중단·대기열 취소 뒤 302로 빌드·대기열 페이지로 보내고, 대기열 취소는 버전에 따라 404를 주기도 합니다. 플랫폼은 Jenkins 호출에서 리다이렉트를 따라가지 않고 2xx·3xx·404를 멈춘 것으로, 그 밖의 4xx·5xx만 실패(ERR-COMMON-07)로 봅니다(S15P31A406-325).
 - **HOOK-04 Argo CD 웹훅**: Argo CD Notifications가 `gscode-apps` 프로젝트 Application이 지금 커밋으로 Synced·Healthy가 되거나 Degraded가 될 때 리비전마다 한 번씩 보냅니다(`infra/k8s/eks/argocd-values.yaml`, 로컬 `infra/k8s/local/argocd-values.yaml`).
   - 본문은 `{ "application", "project", "revision", "syncStatus", "healthStatus" }`이고 `application`만 필수입니다(빠지면 ERR-COMMON-01).
-  - 플랫폼은 Application 이름(`<도메인>-<프로젝트 ID>-r<해시>`, `<도메인>-<프로젝트 ID>-routing`)으로 앱을 찾아, 최근 배포가 `DEPLOYING`이고 그 배포의 release·주소 Application일 때만 DEP-06과 같은 판정을 Argo CD API로 한 번 실행합니다. 본문의 상태는 로그에만 남깁니다. 그 밖의 알림(플랫폼 Application, 다른 배포)은 204로 받고 넘깁니다.
+  - 플랫폼은 Application 이름(`<도메인>-<프로젝트 ID>-r<해시>`, `<도메인>-<프로젝트 ID>-routing`)으로 앱을 찾아, 최근 배포가 `DEPLOYING`(또는 바로잡을 수 있는 `FAILED`)이고 그 배포의 release·주소 Application일 때만 DEP-06과 같은 판정을 Argo CD API로 한 번 실행합니다. 본문의 상태는 로그에만 남기므로, 커밋 직후 주소 Application의 `OutOfSync`·`Degraded` 알림만으로는 실패가 되지 않습니다. 그 밖의 알림(플랫폼 Application, 다른 배포)은 204로 받고 넘깁니다.
   - `X-GSCode-Webhook-Token` 헤더로 인증하되 Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 씁니다(ERR-HOOK-01).
-- **웹훅이 오지 않으면** 상태가 진행 중으로 남습니다. 빌드 중이면 포털의 [취소](DEP-16)가 실제 결과를 확인하고, 반영 중이면 MCP `cancel_dev_deploy`가 반영 결과를 한 번 확인합니다. 다시 배포하면 새 배포로 바뀝니다.
+- **웹훅이 오지 않으면** 상태가 진행 중으로 남습니다. 반영 중이면 배포 플랫폼이 커밋 뒤 유예·시간 초과가 지날 때 다시 확인합니다. 그래도 남으면(재시작 등) 빌드 중은 포털의 [취소](DEP-16)가 실제 결과를 확인하고, 반영 중은 MCP `cancel_dev_deploy`가 반영 결과를 한 번 확인합니다. 다시 배포하면 새 배포로 바뀝니다.
 
 #### 실패 사유 조회 (DEP-09, S15P31A406-169)
 
@@ -535,10 +544,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
-| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 최근 확인용 배포의 상태를 빌드 결과로 바꾼다(실패 `FAILED`, 중단 `CANCELED`, 성공 `DEPLOYING`, 반영 알림을 받지 않으면 `SUCCEEDED`). 커밋에 실패하면 ERR-COMMON-07(502)로 응답해 Jenkins가 다시 보내게 한다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
+| HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 최근 확인용 배포의 상태를 빌드 결과로 바꾼다(실패 `FAILED`, 중단 `CANCELED`, 성공 `DEPLOYING`, 반영 알림을 받지 않으면 `SUCCEEDED`). 앱 환경 변수 목록을 읽지 못하거나 배포 정의 저장소 호출이 실패하면(ERR-COMMON-07) 다시 보내도 해결되지 않으므로 이미지를 기록하지 않고 확인용 배포를 플랫폼 실패(`FAILED`, DEP-06·DEP-09 `platformFailure`)로 끝낸 뒤 204로 응답해 Jenkins가 다시 보내지 않게 한다(S15P31A406-371, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). 그 밖의 처리 오류(DB 등)는 오류로 응답해 Jenkins가 다시 보낸다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 | HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.webp`, JPEG면 `.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나(단, PROJ-15로 요청한 결과는 요청 뒤 썸네일이 그대로면 바꾼다), 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md). |
-| HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
+| HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. 커밋 직후의 일시적인 Degraded로는 실패를 확정하지 않고(release는 유예 5분, 주소는 시간 초과 10분), 반영 판정으로 실패한 최근 배포가 나중에 반영되면 `SUCCEEDED`로 바로잡는다(S15P31A406-372). Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
 | INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |

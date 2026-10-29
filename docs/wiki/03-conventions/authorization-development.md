@@ -32,7 +32,7 @@
 | GET | `/api/v1/users/{userId}` | `{data: 사용자}` |
 | PATCH | `/api/v1/users/{userId}/role` | 본문 `{"role":"REVIEWER"}`. 변경 후 `{data: 사용자}` |
 
-사용자 응답: `userId`, `name`, `employeeNo`, `email`, `role`, `status`, `createdAt`, `updatedAt`. 일시는 ISO 8601 `+09:00`이며 세션 폐기 표식·SSO 식별자·토큰은 노출하지 않습니다. 목록은 사용자 ID 오름차순이고 검색어의 `%`, `_`는 일반 문자입니다.
+사용자 응답: `userId`, `name`, `employeeNo`, `email`, `role`, `status`, `identityProvider`, `createdAt`, `updatedAt`. `identityProvider`는 로그인한 Entra 테넌트(`CORP`·`DEV`)로, 회원 식별자의 `tid`로 정하며 옛 형식이거나 지금 설정에 없는 테넌트면 `null`입니다(S15P31A406-366). 일시는 ISO 8601 `+09:00`이며 세션 폐기 표식·SSO 식별자·토큰은 노출하지 않습니다. 목록은 사용자 ID 오름차순이고 검색어의 `%`, `_`는 일반 문자입니다.
 
 - 400: `ERR-COMMON-01` 요청 형식·페이지 오류, `ERR-USER-02` 지원하지 않는 역할. 가능한 경우 `error.fields`에 필드와 사유를 제공합니다.
 - 401: 미인증·만료·폐기된 세션. 역할 변경 잠금 대기 중 호출자의 권한이 회수되어도 401입니다.
