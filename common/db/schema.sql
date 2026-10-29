@@ -510,12 +510,16 @@ LANGUAGE sql STABLE AS $$
   -- 폐기 직전 백업(DISPOSED, 백업 뒤 실패한 DISPOSE_FAILED). 2단계 전에는 중지 때 만든 백업(STOPPED)
   -- made_at은 그 키를 처음 남긴 폐기 기록의 시각으로, 백업을 만든 때입니다. 다시 폐기해 앞선 시도의 백업을 쓰면 그 시도의 시각입니다.
   -- S3 수명 주기는 백업을 만든 날부터 90일을 세므로 백업 삭제일은 이 날짜로 계산합니다.
+  -- 이번 중지(또는 복구) 뒤의 기록만 봅니다. 복구한 뒤 다시 폐기했는데 이번에 백업할 데이터가 없으면,
+  -- 지난 폐기의 백업으로 백업 삭제일을 계산하지 않고 폐기일 + 90으로 둡니다.
   latest_backup AS (
     SELECT DISTINCT ON (e.app_id) e.app_id, e.backup_key, e.created_at,
            (SELECT min(f.created_at) FROM lifecycle_event f
             WHERE f.app_id = e.app_id AND f.backup_key = e.backup_key AND f.event_type IN ('DISPOSE_FAILED', 'DISPOSED')) AS made_at
     FROM lifecycle_event e
+    LEFT JOIN stage_entry s ON s.app_id = e.app_id
     WHERE e.event_type IN ('STOPPED', 'DISPOSE_FAILED', 'DISPOSED') AND e.backup_key IS NOT NULL
+      AND e.lifecycle_event_id >= COALESCE(s.stopped_event_id, 0)
     ORDER BY e.app_id, e.lifecycle_event_id DESC
   ),
   latest_review AS (

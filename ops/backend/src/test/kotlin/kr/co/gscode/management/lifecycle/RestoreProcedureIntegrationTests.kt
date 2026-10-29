@@ -166,6 +166,30 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
         assertEquals(false, lifecycleStateService.find(appId, LocalDate.of(2026, 10, 20))?.restorable)
     }
 
+    @Test
+    fun `복구한 뒤 백업 없이 다시 비활성화하면 백업 삭제일은 지난 백업이 아니라 이번 비활성일부터 센다`() {
+        val appId = insertApp(name = "again", domain = "again", status = "DISPOSED")
+        listOf(
+            "DISPOSED" to "backup/1/old.dump" to "2026-06-01T10:00:00+09:00",
+            "RESTORED" to "backup/1/old.dump" to "2026-06-10T10:00:00+09:00",
+            "DISPOSED" to null to "2026-07-10T10:00:00+09:00",
+        ).forEach { (event, at) ->
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event (app_id, event_type, backup_key, created_at) VALUES (?, ?::lifecycle_event_type, ?, ?::timestamptz)",
+                appId,
+                event.first,
+                event.second,
+                at,
+            )
+        }
+
+        val state = checkNotNull(lifecycleStateService.find(appId, LocalDate.of(2026, 7, 15)))
+
+        assertEquals(LocalDate.of(2026, 10, 8), state.nextStageOn)
+        assertEquals(null, state.latestBackup)
+        assertEquals(true, state.canRestore(LocalDate.of(2026, 7, 15)))
+    }
+
     /** 백업 가짜. 사전 점검과 복구 호출을 남긴다. */
     private inner class RecordingBackup : AppBackup {
         override fun precheck(

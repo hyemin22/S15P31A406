@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | `lifecycle_event_type` | `PURGED`(최종 정리) 값 추가 | 백업 삭제일에 실행 자원을 지운 것을 기록합니다. 이 기록 뒤에는 복구할 수 없고 이름·도메인을 풉니다 |
 | `ops_app_restorable(bigint)` | 새 함수: 비활성이고, 마지막 비활성화·복구·최종 정리 기록이 비활성화(`DISPOSED`)인지 | 운영 관리(복구 버튼·복구 사전 확인)와 배포 플랫폼(이름·도메인 예약)이 같은 기준을 씁니다 |
-| `ops_app_lifecycle(date)` | 열 `restorable` 추가. 중지일·중지 기록(`stopped_on`, 비활성 예고 판정)에 `RESTORED` 포함 | 복구한 앱은 중단으로 돌아가 복구한 날부터 다시 30일을 셉니다 |
+| `ops_app_lifecycle(date)` | 열 `restorable` 추가. 중지일·중지 기록(`stopped_on`, 비활성 예고 판정)에 `RESTORED` 포함. 최근 백업(`latest_backup_key`, 비활성의 백업 삭제일)은 이번 중지·복구 뒤의 기록만 봄 | 복구한 앱은 중단으로 돌아가 복구한 날부터 다시 30일을 셉니다. 복구한 뒤 다시 비활성화했는데 이번에 백업이 없으면 지난 백업 날짜로 백업 삭제일을 계산하지 않습니다 |
 | `ops_app_health_checked(bigint)` | 진행 중 작업이 복구(`RESTORE`)이면 대상에서 뺌(재시작만 대상) | 복구는 데이터만 되살리고 중단 상태로 끝나 앱이 뜨지 않습니다 |
 
 반환 열이 늘어 `ops_app_lifecycle`은 지우고 다시 만듭니다. 영향받는 모듈: 운영 관리(정리 배치, 파생 상태, 헬스체크), 배포 플랫폼(앱 이름·도메인 중복 검사가 `ops_app_restorable`을 읽음). 인증 서버는 바뀌지 않습니다.
@@ -103,12 +103,16 @@ LANGUAGE sql STABLE AS $$
   -- 폐기 직전 백업(DISPOSED, 백업 뒤 실패한 DISPOSE_FAILED). 2단계 전에는 중지 때 만든 백업(STOPPED)
   -- made_at은 그 키를 처음 남긴 폐기 기록의 시각으로, 백업을 만든 때입니다. 다시 폐기해 앞선 시도의 백업을 쓰면 그 시도의 시각입니다.
   -- S3 수명 주기는 백업을 만든 날부터 90일을 세므로 백업 삭제일은 이 날짜로 계산합니다.
+  -- 이번 중지(또는 복구) 뒤의 기록만 봅니다. 복구한 뒤 다시 폐기했는데 이번에 백업할 데이터가 없으면,
+  -- 지난 폐기의 백업으로 백업 삭제일을 계산하지 않고 폐기일 + 90으로 둡니다.
   latest_backup AS (
     SELECT DISTINCT ON (e.app_id) e.app_id, e.backup_key, e.created_at,
            (SELECT min(f.created_at) FROM lifecycle_event f
             WHERE f.app_id = e.app_id AND f.backup_key = e.backup_key AND f.event_type IN ('DISPOSE_FAILED', 'DISPOSED')) AS made_at
     FROM lifecycle_event e
+    LEFT JOIN stage_entry s ON s.app_id = e.app_id
     WHERE e.event_type IN ('STOPPED', 'DISPOSE_FAILED', 'DISPOSED') AND e.backup_key IS NOT NULL
+      AND e.lifecycle_event_id >= COALESCE(s.stopped_event_id, 0)
     ORDER BY e.app_id, e.lifecycle_event_id DESC
   ),
   latest_review AS (
@@ -434,4 +438,5 @@ FROM ops_app_lifecycle((now() AT TIME ZONE 'Asia/Seoul')::date);
 
 ## 운영 적용 상태
 
+- **릴리스 순서**: DB(0009) → 배포 플랫폼 → 운영 관리. 배포 플랫폼이 `ops_app_restorable`을 부르고, 운영 관리의 최종 정리는 비활성 앱을 받는 새 배포 플랫폼 자원 제거 API가 있어야 성공합니다(먼저 나가면 최종 정리가 404로 매일 실패하고 다음 날 다시 시도).
 - **📅 계획**: 이 변경을 넣은 운영 관리·배포 플랫폼 릴리스 전에 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `db-init.sh --seed`로 적용합니다. 지금 앱은 새 열·함수를 읽지 않으므로 앱보다 먼저 적용해도 그대로 동작합니다. 단, 헬스체크는 복구 작업 중인 앱을 검사하지 않게 됩니다(지금 앱은 복구를 시작하지 않으므로 영향 없음).
