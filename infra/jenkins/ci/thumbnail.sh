@@ -52,10 +52,10 @@ WORK=$(mktemp -d)
 CONTAINER="gscode-thumbnail-$REQUEST_ID-$$"
 # 시간 초과로 docker 명령만 끝나도 컨테이너는 남으므로 직접 지웁니다.
 trap '"$DOCKER" rm -f "$CONTAINER" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
-SHOT="$WORK/thumbnail.jpg"
+SHOT="$WORK/shot"
 
 log "확인용 주소의 첫 화면을 찍습니다: $TARGET_URL"
-# JPEG는 표준 출력으로 받습니다. Docker는 호스트에서 돌아 Jenkins 컨테이너의 폴더를 마운트할 수 없기 때문입니다.
+# 이미지(보통 WebP, 바꾸지 못하면 JPEG)는 표준 출력으로 받습니다. Docker는 호스트에서 돌아 Jenkins 컨테이너의 폴더를 마운트할 수 없기 때문입니다.
 export CAPTURE_TOKEN TARGET_URL
 export THUMBNAIL_HOST_RESOLVER_RULES=${THUMBNAIL_HOST_RESOLVER_RULES:-}
 timeout 180 "$DOCKER" run --rm --name "$CONTAINER" \
@@ -73,15 +73,23 @@ timeout 180 "$DOCKER" run --rm --name "$CONTAINER" \
 size=$(wc -c <"$SHOT" | tr -d ' ')
 [ "$size" -gt 0 ] || fail "찍은 이미지가 비어 있습니다."
 [ "$size" -le "$MAX_BYTES" ] || fail "찍은 이미지가 2MB를 넘습니다($size바이트)."
-[ "$(head -c 3 "$SHOT" | od -An -tx1 | tr -d ' \n')" = "ffd8ff" ] || fail "찍은 결과가 JPEG가 아닙니다."
+# 형식은 파일 앞부분(매직 바이트)으로 정합니다. WebP는 RIFF????WEBP, JPEG는 ff d8 ff로 시작합니다.
+magic=$(head -c 12 "$SHOT" | od -An -tx1 | tr -d ' \n')
+if [[ $magic == 52494646????????57454250 ]]; then
+  ext=webp type=image/webp
+elif [[ $magic == ffd8ff* ]]; then
+  ext=jpg type=image/jpeg
+else
+  fail "찍은 결과가 WebP·JPEG가 아닙니다."
+fi
 
-log "배포 플랫폼에 올립니다(${size}바이트)."
+log "배포 플랫폼에 올립니다($type, ${size}바이트)."
 # 빌드 로그에 주소·토큰이 찍히지 않게 오류 메시지를 숨깁니다(-s). 플랫폼이 재시작하는 동안을 위해 몇 번 다시 보냅니다.
 "$CURL" -s -o /dev/null --fail --retry 3 --retry-delay 5 --retry-all-errors --max-time 30 \
   -X PUT \
   -H "X-GSCode-Webhook-Token: $WEBHOOK_TOKEN" \
   -F "projectId=$PROJECT_ID" \
   -F "requestId=$REQUEST_ID" \
-  -F "file=@$SHOT;type=image/jpeg" \
+  -F "file=@$SHOT;type=$type;filename=thumbnail.$ext" \
   "$UPLOAD_URL" || fail "배포 플랫폼에 올리지 못했습니다."
 log "올렸습니다. 직접 올린 썸네일이 있으면 배포 플랫폼이 바꾸지 않습니다."

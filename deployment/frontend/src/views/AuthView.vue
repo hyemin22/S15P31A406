@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowRight,
   Check,
@@ -15,10 +15,40 @@ import {
 import { Button } from '@/components/ui/button'
 import DestinationCard from '@/components/common/DestinationCard.vue'
 import { getSession } from '@/auth/runtime'
+import type { IdentityProvider } from '@/auth/session'
 
 const session = getSession()
 const router = useRouter()
-const { info, busy, error, notice } = session
+const route = useRoute()
+const { info, busy, error, notice, initialized } = session
+// 켜진 Entra 등록 정보만 버튼으로 보여 줍니다. 목록을 못 받으면 인증 서버가 고르게 하는 기본 버튼 하나를 둡니다.
+const providers = ref<IdentityProvider[] | null>(null)
+const loginOptions = computed<(IdentityProvider | undefined)[]>(() =>
+  providers.value?.length ? providers.value : [undefined],
+)
+const loginLabels: Record<IdentityProvider, string> = {
+  CORP: '회사 계정으로 로그인',
+  DEV: '개발용 계정으로 로그인',
+}
+const accountLabels: Record<IdentityProvider, string> = {
+  CORP: 'Microsoft 회사 계정',
+  DEV: 'Microsoft 개발용 계정',
+}
+const accountLabel = computed(() =>
+  info.value?.identityProvider ? accountLabels[info.value.identityProvider] : 'Microsoft 계정',
+)
+// 앱 로그인 중 두 방식 가운데 고르러 왔다면 인증 서버가 넘긴 appState를 그대로 돌려줍니다.
+const appState = computed(() => {
+  const value = route.query.appState
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined
+})
+watch(
+  () => initialized.value && !info.value,
+  async (loggedOut) => {
+    if (loggedOut && !providers.value) providers.value = await session.providers()
+  },
+  { immediate: true },
+)
 const roleLabels: Record<string, string> = {
   DEVELOPER: '현업 개발자',
   REVIEWER: '승인자',
@@ -59,7 +89,7 @@ async function logout() {
           {{ info ? '로그인되었습니다' : '개발 · 배포 · 운영 플랫폼' }}
         </h1>
         <p v-if="info" class="mt-2 text-sm text-muted-foreground">
-          회사 계정으로 안전하게 연결되었습니다.
+          {{ accountLabel }}으로 안전하게 연결되었습니다.
         </p>
       </header>
       <div
@@ -93,7 +123,7 @@ async function logout() {
             </div>
             <div class="flex justify-between gap-4">
               <dt class="text-muted-foreground">로그인 방식</dt>
-              <dd class="font-medium">Microsoft 회사 계정</dd>
+              <dd class="font-medium" data-testid="account-type">{{ accountLabel }}</dd>
             </div>
             <div class="flex justify-between gap-4">
               <dt class="text-muted-foreground">현재 상태</dt>
@@ -123,7 +153,7 @@ async function logout() {
             <h2 v-if="showOps" class="mb-3 text-sm font-semibold">이동할 화면</h2>
             <div class="grid gap-3">
               <DestinationCard
-                to="/dashboard"
+                to="/apps"
                 :icon="LayoutDashboard"
                 title="배포 포털"
                 description="앱 개발·배포 요청과 승인"
@@ -141,12 +171,20 @@ async function logout() {
           </nav>
         </template>
         <template v-else>
-          <Button class="h-14 w-full text-base font-semibold" @click="session.login">
-            <Grid2X2 class="size-5" aria-hidden="true" />회사 계정으로 로그인<ArrowRight
-              class="ml-auto size-4"
-              aria-hidden="true"
-            />
-          </Button>
+          <div class="grid gap-3">
+            <Button
+              v-for="(provider, index) in loginOptions"
+              :key="provider ?? 'default'"
+              :variant="index === 0 ? 'default' : 'outline'"
+              class="h-14 w-full text-base font-semibold"
+              :data-testid="`login-${provider ?? 'default'}`"
+              @click="session.login(provider, appState)"
+            >
+              <Grid2X2 class="size-5" aria-hidden="true" />{{
+                provider ? loginLabels[provider] : '회사 계정으로 로그인'
+              }}<ArrowRight class="ml-auto size-4" aria-hidden="true" />
+            </Button>
+          </div>
           <p class="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
             <ShieldCheck class="size-3.5" aria-hidden="true" />Microsoft 통합 인증으로 안전하게
             로그인합니다.

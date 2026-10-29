@@ -1,5 +1,7 @@
 # 요구사항
 
+> 인증 구현 변경(2026-10-28): 멘토 안내에 따라 Microsoft Entra 연동은 OIDC로 전환합니다. 아래 요구명세 원문의 SAML 표현은 당시 기록으로 유지하며, 현재 결정은 [ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md), 작업은 S15P31A406-314~316을 따릅니다.
+
 ## 1. GS칼텍스 요구명세서
 
 원문 이미지: [요약본](../../assets/requirements/gsc-requirements-summary.png) · [상세 1](../../assets/requirements/gsc-requirements-detail-1.png) · [상세 2](../../assets/requirements/gsc-requirements-detail-2.png) · [상세 3](../../assets/requirements/gsc-requirements-detail-3.png)

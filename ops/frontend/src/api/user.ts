@@ -9,6 +9,9 @@ export const USER_ROLES: readonly UserRole[] = ['DEVELOPER', 'REVIEWER', 'ADMIN'
 /** 회원 상태. 퇴사 처리된 회원은 INACTIVE입니다. */
 export type UserStatus = 'ACTIVE' | 'INACTIVE'
 
+/** 로그인한 Entra 테넌트. 회사(CORP) 또는 개발용(DEV)입니다. */
+export type IdentityProvider = 'CORP' | 'DEV'
+
 export interface ManagedUser {
   userId: number
   name: string
@@ -16,6 +19,8 @@ export interface ManagedUser {
   employeeNo: string
   role: UserRole
   status: UserStatus
+  /** 회원 식별자의 테넌트로 정합니다. 옛 형식이거나 지금 켜지지 않은 테넌트면 null입니다. */
+  identityProvider: IdentityProvider | null
   createdAt: string
   updatedAt: string
 }

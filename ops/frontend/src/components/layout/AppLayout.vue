@@ -4,10 +4,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import {
   ActivityIcon,
-  ArchiveIcon,
   BellIcon,
   DatabaseIcon,
   LayoutGridIcon,
+  LayoutTemplateIcon,
   LogOut,
   ScrollTextIcon,
   UserRound,
@@ -34,18 +34,18 @@ const NAV_ITEMS: NavItem[] = [
     icon: ActivityIcon,
     routeNames: ['service-list', 'service-detail'],
   },
-  {
-    label: '비활성 서비스',
-    to: '/services/inactive',
-    icon: ArchiveIcon,
-    routeNames: ['inactive-services'],
-  },
   { label: '앱 관리', to: '/apps', icon: LayoutGridIcon, routeNames: ['app-management'] },
   {
     label: '데이터 소스',
     to: '/data-sources',
     icon: DatabaseIcon,
     routeNames: ['data-sources'],
+  },
+  {
+    label: '템플릿 관리',
+    to: '/templates',
+    icon: LayoutTemplateIcon,
+    routeNames: ['templates'],
   },
   { label: '사용자 · 역할', to: '/users', icon: UsersRoundIcon, routeNames: ['user-management'] },
   {

@@ -2,13 +2,13 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ServiceListView from '@/views/ServiceListView.vue'
 import ServiceDetailView from '@/views/ServiceDetailView.vue'
-import InactiveServiceView from '@/views/InactiveServiceView.vue'
 import NotificationView from '@/views/NotificationView.vue'
 import ForbiddenView from '@/views/ForbiddenView.vue'
 import RuleManagementView from '@/views/RuleManagementView.vue'
 import UserManagementView from '@/views/UserManagementView.vue'
 import AppManagementView from '@/views/AppManagementView.vue'
 import DataSourceView from '@/views/DataSourceView.vue'
+import TemplateManagementView from '@/views/TemplateManagementView.vue'
 import { checkAccess, FORBIDDEN_ROUTE } from '@/auth/guard'
 import { getSession } from '@/auth/session'
 import { trackPageTitle } from './title'
@@ -28,12 +28,10 @@ const router = createRouter({
           component: ServiceListView,
           meta: { title: '운영 현황' },
         },
-        // OPS-03 비활성 서비스
+        // 예전 비활성 서비스 화면(OPS-03)은 운영 현황에 합쳤습니다(S15P31A406-364). 북마크는 중단 목록으로 보냅니다.
         {
           path: 'services/inactive',
-          name: 'inactive-services',
-          component: InactiveServiceView,
-          meta: { title: '비활성 서비스' },
+          redirect: { name: 'service-list', query: { stage: 'STOPPED' } },
         },
         // OPS-02 서비스 상세. 숫자만 받아서 'inactive' 같은 경로와 겹치지 않습니다.
         {
@@ -70,6 +68,13 @@ const router = createRouter({
           name: 'data-sources',
           component: DataSourceView,
           meta: { title: '데이터 소스' },
+        },
+        // ADM-06 템플릿 관리(S15P31A406-358). TMPL-04 · 05는 Gateway가 배포 플랫폼 백엔드로 보냅니다.
+        {
+          path: 'templates',
+          name: 'templates',
+          component: TemplateManagementView,
+          meta: { title: '템플릿 관리' },
         },
         // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
         {

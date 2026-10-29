@@ -81,7 +81,7 @@ onBeforeUnmount(() => clearTimeout(domainTimer))
     <div class="flex flex-col gap-0.5">
       <label for="app-name" class="font-bold">앱 이름</label>
       <p id="app-name-help" class="text-caption text-muted-foreground">
-        앱 스토어와 대시보드에 보이는 이름입니다
+        앱 스토어와 앱 만들기에 보이는 이름입니다
       </p>
     </div>
     <Input

@@ -27,6 +27,7 @@ const SELF: ManagedUser = {
   employeeNo: 'TEST-001',
   role: 'ADMIN',
   status: 'ACTIVE',
+  identityProvider: 'CORP',
   createdAt: '2026-01-02T09:00:00+09:00',
   updatedAt: '2026-01-02T09:00:00+09:00',
 }
@@ -37,6 +38,7 @@ const OTHER: ManagedUser = {
   email: 'developer@example.invalid',
   employeeNo: 'TEST-002',
   role: 'DEVELOPER',
+  identityProvider: 'DEV',
 }
 
 async function mountView(path = '/users') {
@@ -100,6 +102,27 @@ describe('UserManagementView', () => {
       wrapper.get('[aria-label="테스트 현업자 역할 변경"]').attributes('disabled'),
     ).toBeUndefined()
     expect(getUsers).toHaveBeenCalledWith({ keyword: '', role: null, page: 1, size: 10 })
+  })
+
+  it('회원마다 로그인한 Entra 테넌트를 회사·개발용·알 수 없음으로 보여 준다', async () => {
+    const legacy: ManagedUser = {
+      ...OTHER,
+      userId: 3,
+      name: '옛 회원',
+      identityProvider: null,
+    }
+    vi.mocked(getUsers).mockResolvedValue({ items: [SELF, OTHER, legacy], page: 1, totalCount: 3 })
+    const { wrapper } = await mountView()
+
+    expect(wrapper.findAll('th').map((th) => th.text())).toContain('로그인')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]?.findAll('td')[2]?.text()).toBe('회사')
+    expect(rows[1]?.findAll('td')[2]?.text()).toBe('개발용')
+    expect(rows[2]?.findAll('td')[2]?.text()).toBe('알 수 없음')
+
+    // 역할 변경 대화상자에도 대상 회원의 로그인 테넌트를 보여 줍니다.
+    await openChangeFor(wrapper)
+    expect(dialog()?.textContent).toContain('개발용')
   })
 
   it('검색어·역할 필터·페이지를 라우트 쿼리에 두고 API로 넘긴다', async () => {

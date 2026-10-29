@@ -42,12 +42,21 @@ global:
   deployRepo:
     url: https://lab.ssafy.com/gscode/gscode-deploy-manifests.git
     branch: master
-  # Azure 엔터프라이즈 앱이 보내는 SAML 속성 이름(로컬 .env와 같은 앱). 메타데이터·식별자는 Parameter Store에서 읽습니다.
-  saml:
-    subjectAttribute: subject
-    nameAttribute: displayName
-    emailAttribute: email
-    employeeNumberAttribute: employeeNo
+  # Entra OIDC 등록 정보 두 개(ADR 0037). 켠 것만 issuer·Client ID/Secret을 Parameter Store auth/oidc/<dev|corp>/에서 읽습니다.
+  # Entra 앱의 Web Redirect URI: https://<hosts.auth>/login/oauth2/code/entra-dev, .../entra-corp. 하나 이상 켜야 합니다.
+  oidc:
+    # 개발용 Entra. 개발이 끝나면 false로 바꿔 로그인 버튼과 SSM 읽기를 함께 끕니다.
+    dev:
+      enabled: true
+      nameClaim: name
+      emailClaim: email
+      employeeNumberClaim: employeeNo
+    # 회사 Entra. 운영 SSM에 값을 넣고 켰습니다(2026-10-28). 값 없이 켜면 ExternalSecret 동기화가 실패합니다.
+    corp:
+      enabled: true
+      nameClaim: name
+      emailClaim: email
+      employeeNumberClaim: employeeNo
   gitlab:
     baseUrl: https://lab.ssafy.com
     forkNamespace: gscode

@@ -24,6 +24,7 @@
     (dict "path" "/api/v1/admin/projects" "service" "deployment-backend" "port" 8080)
     (dict "path" "/api/v1/admin/data-sources" "service" "deployment-backend" "port" 8080)
     (dict "path" "/api/v1/data-sources" "service" "deployment-backend" "port" 8080)
+    (dict "path" "/api/v1/admin/templates" "service" "deployment-backend" "port" 8080)
     (dict "path" "/internal/v1/metrics/targets" "service" "ops-backend" "port" 8080)
     (dict "path" "/api" "service" "ops-backend" "port" 8080)
     (dict "path" "/" "service" "ops-frontend" "port" 8080)))

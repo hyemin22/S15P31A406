@@ -214,7 +214,7 @@ flowchart LR
 | --- | --- | --- |
 | 접속 기록(DAU / MAU) | RDS PostgreSQL `app_daily_access` (인증 서버가 기록, [ERD](erd.md#접속-기록-테이블)) | 활용도 분석, 비활성 앱 감지 |
 | CPU / RAM 사용량 | Prometheus | 리소스 모니터링 |
-| EKS 노드·pod 상태(CPU·메모리, 재시작, replica) | Prometheus(`cluster="gscode-eks"`) | 플랫폼 개발자의 Grafana 「EKS 인프라」 |
+| EKS 노드·pod 상태(CPU·메모리, 노드 그룹별 pod 수, 재시작, replica) | Prometheus(`cluster="gscode-eks"`) | 플랫폼 개발자의 Grafana 「EKS 인프라」 |
 | FE / BE 오류 데이터 | Loki | 오류 로그 조회 |
 
 - **로그 수집**([ADR 0030](adr/0030-fluent-bit-log-collector.md)): 앱은 표준 출력에만 로그를 쓰고 Loki를 직접 부르지 않습니다. EKS 노드마다 도는 Fluent Bit(DaemonSet, `logging` 네임스페이스)가 노드의 컨테이너 로그를 읽어 라벨을 붙이고, NAT를 거쳐 SSAFY EC2의 Loki(`:3100`, HTTPS·전송 계정)로 보냅니다. 플랫폼 앱(`gscode`)과 사용자 앱(`app-*`)은 모두, 시스템 네임스페이스는 오류·경고만 보냅니다. Loki는 14일 보관하고 7일 넘은 로그는 거절합니다.
@@ -280,11 +280,11 @@ flowchart LR
 
 ## 4. 구성 요소
 
-인증 서버의 SAML·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 SAML 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
+인증 서버의 OIDC·JWT 구현 계약은 [auth/README.md](../../../auth/README.md)와 [ADR 0007](adr/0007-redis-auth-session.md)에 있습니다. 액세스 JWT는 Bearer 헤더, 리프레시는 HttpOnly 쿠키로 전달하며 로그인 세션·리프레시 세대·회원별 폐기 표식(epoch)·액세스 차단 목록은 Redis에 저장합니다. 회원 테이블에 인증 버전 컬럼을 두지 않으며 역할 변경과 동시 로그인·갱신의 처리 순서는 [ADR 0012](adr/0012-redis-member-session-revocation.md)에 기록합니다. 회원 정보는 PostgreSQL에 유지합니다. 현재 OIDC 진행 중 요청은 임시 HttpSession을 사용하므로 다중 인스턴스 배포 전 세션 고정 또는 공유 저장소가 필요합니다. 플랫폼 로그아웃과 Azure AD SLO, 각 API 모듈의 인증 연결은 구분하여 검증합니다.
 
 | 구성 요소 | 위치 | 역할 |
 | --- | --- | --- |
-| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / SAML SSO 연계, 플랫폼 JWT 발급. MCP 연결의 OAuth 2.1 인가 서버(브라우저 동의, AI 도구 연결 관리) ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
+| 인증 서버 | EKS 플랫폼 운영 영역 | 모든 요청의 로그인 처리(`auth.gscode.co.kr`). Azure AD / OIDC SSO 연계, 플랫폼 JWT 발급. MCP 연결의 OAuth 2.1 인가 서버(브라우저 동의, AI 도구 연결 관리) ([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)) |
 | 배포 플랫폼 Web | EKS 플랫폼 운영 영역 | Vue 3 포털(`gscode.co.kr`): 대시보드, 앱 스토어, 배포관리, 배포 승인, 운영 현황, 개발·보안 가이드 ([화면 기획](../01-project/screens.md)) |
 | 배포 플랫폼 API | EKS 플랫폼 운영 영역 | Spring Boot(Kotlin): 권한, Workflow, GitLab·Jenkins 연동 ([API 명세](api-spec.md)) |
 | 운영 관리 | EKS 플랫폼 운영 영역 | 관리자 화면(`admin.gscode.co.kr`): 모니터링, 활용도 분석, Lifecycle |
@@ -324,7 +324,7 @@ flowchart LR
 
 - 하나의 ALB가 모든 요청을 Envoy Gateway로 보내고, Envoy Gateway가 호스트 기반으로 라우팅합니다. 앱 요청은 인증 서버의 확인을 거칩니다.
 - 예외로 포털 주소(`gscode.co.kr`)의 `/api/v1/notifications`(헤더의 내 알림, NOTI-01~03)는 운영 관리 백엔드로 보냅니다. 같은 출처라 CORS 없이 포털의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 배포 플랫폼으로 갑니다(S15P31A406-266, `infra/helm/platform-apps/templates/httproutes.yaml`).
-- 반대로 운영 관리 주소(`admin.gscode.co.kr`)의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`(운영 관리의 앱 관리·데이터 소스 화면, PROJ-11·DS-01~04)는 배포 플랫폼 백엔드로 보냅니다. 같은 출처라 CORS 없이 운영 관리의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 운영 관리 백엔드로 갑니다(S15P31A406-306).
+- 반대로 운영 관리 주소(`admin.gscode.co.kr`)의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`·`/api/v1/admin/templates`(운영 관리의 앱 관리·데이터 소스·템플릿 관리 화면, PROJ-11·DS-01~04·TMPL-04·05)는 배포 플랫폼 백엔드로 보냅니다. 같은 출처라 CORS 없이 운영 관리의 플랫폼 JWT를 그대로 씁니다. 나머지 `/api`는 운영 관리 백엔드로 갑니다(S15P31A406-306).
 - 정적 앱 버킷은 비공개이며, Nginx 정적 게이트웨이가 Gateway VPC Endpoint를 거쳐서만 읽습니다.
 - ALB는 2개 AZ에 걸쳐 구성합니다.
 - 워커 노드의 아웃바운드는 NAT Gateway를, S3 접근은 Gateway VPC Endpoint를 사용합니다.
@@ -332,7 +332,7 @@ flowchart LR
 - 플랫폼 앱(인증·배포·운영)은 platform 노드 그룹의 `gscode` Namespace에 둡니다(차트 `infra/helm/platform-apps`, Argo CD `gscode-platform-apps`). 플랫폼 주소는 같은 Gateway를 쓰되 앱 접근 인증을 걸지 않고 자체 JWT로 인증합니다.
 - 플랫폼 앱 비밀값은 SSM Parameter Store(`/gscode/prod/...`)에 두고 External Secrets Operator가 Secret으로 동기화합니다. 앱은 RDS 마스터 계정 대신 앱 전용 계정(`gscode_app`)을 씁니다([ADR 0023](adr/0023-platform-ci-gitlab-runner-gitops.md)).
 - 사용자 앱 환경 변수·비밀정보(ENV-01~04)는 배포 플랫폼이 플랫폼 비밀값(`/gscode/prod/*`)과 나눈 경로 `/gscode-apps/prod/<프로젝트 ID>/<이름>`에 쓰고, 배포 정의에는 이름·버전만 커밋합니다. 앱 차트의 ExternalSecret이 앱 전용 ClusterSecretStore(`gscode-app-parameter-store`, 앱 Namespace만, `/gscode-apps/prod/*`만 읽는 역할)로 실행할 때 Secret을 만들어 `envFrom`으로 넣습니다. 플랫폼 저장소(`gscode-parameter-store`)는 플랫폼 Namespace만 씁니다([ADR 0034](adr/0034-app-env-parameter-store-external-secrets.md)).
-- (제안) 사용자 앱의 앱 전용 DB는 같은 RDS에 앱·버전마다 따로 둡니다(`app_{프로젝트 ID}_{번호}`, 테스트 DB·공개 DB). 앱 pod는 비밀번호 없이 RDS IAM 인증(EKS Pod Identity, 공용 역할 + 세션 태그)으로 자기 DB 사용자로만 접속하고, 플랫폼 DB(`gscode`)에는 PUBLIC `CONNECT`를 회수해 접속할 수 없습니다. 확인용 배포는 공개 DB를 복제해 테스트하고, 공개 승인은 공개 DB 최신본을 다시 복제해 마이그레이션한 뒤 전환합니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md)).
+- (제안) 사용자 앱의 앱 전용 DB는 같은 RDS에 앱·버전마다 따로 둡니다(`app_{프로젝트 ID}_{번호}`, 테스트 DB·공개 DB). 앱 pod는 비밀번호 없이 RDS IAM 인증(EKS Pod Identity, 공용 역할 + 세션 태그)으로 자기 DB 사용자로만 접속하고, 플랫폼 DB(`gscode`)에는 PUBLIC `CONNECT`를 회수해 접속할 수 없습니다. 확인용 배포는 공개 DB를 복제해 테스트하고, 공개 승인은 공개 DB 최신본을 다시 복제해 마이그레이션한 뒤 전환합니다. 앱 DB만 쓰는 RDS는 따로 두지 않고, 30GB를 플랫폼 예약 10GB와 앱 몫 20GB로 나눠 앱 DB마다 500MB 한도(최대 40개)를 둡니다. 저장공간 자동 확장은 켜지 않습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md)).
 - ops의 배포 플랫폼 내부 호출 JWT는 `/gscode/prod/service-tokens/ops-deployment-internal` SecureString에서 읽습니다. 플랫폼 앱 차트의 `opsDeploymentInternal.enabled=true`가 ExternalSecret을 만들어 같은 Secret의 `token` 키를 두 백엔드의 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 주입합니다. 인증 서버 발급·등록 도구와 수동 교체 계약은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md)을 따릅니다.
 - 인증 서버의 Redis는 클러스터 안 pod(저장하지 않음)입니다. pod가 다시 뜨면 로그인 세션이 사라져 다시 로그인합니다.
 
@@ -344,7 +344,7 @@ flowchart LR
 - [x] ~~ClickHouse 도입 ADR 작성~~ → 취소. ClickHouse를 쓰지 않고 접속 기록은 RDS PostgreSQL에 둡니다 (10.23, S15P31A406-189)
 - [ ] SSAFY EC2 ↔ 프로젝트 계정 연결: Jenkins의 ECR Push 권한, 앱 → Prometheus 전송 경로와 보안 그룹. ~~앱 → Loki~~ → EKS 로그 수집기(Fluent Bit)가 NAT 공인 IP로 보냄, Loki 방화벽은 NAT IP·팀 IP만 허용 ([ADR 0030](adr/0030-fluent-bit-log-collector.md), S15P31A406-205·227)
 - [x] ~~Grafana 등 모니터링 시각화 도구의 위치~~ → SSAFY EC2의 모니터링 Compose에 Grafana를 두고 플랫폼 개발자만 씁니다(팀원 IP 허용, 자체 로그인). 현업자·관리자 화면은 운영 관리가 맡습니다 (10.28, S15P31A406-308)
-- [ ] 인증 서버 구현 방식 (Azure AD / SAML SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
+- [ ] 인증 서버 구현 방식 (Azure AD / OIDC SSO 연계). 앱 요청과의 연동은 Envoy Gateway 외부 인증으로 정했습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)). 앱 접근 쿠키와 판정 규칙은 S15P31A406-146에서 정합니다.
 - [x] ~~Argo CD가 바라볼 배포 정의 저장소(Helm values) 구조~~ → `gscode-deploy-manifests` 저장소, 앱별 release와 routing ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))
 - [ ] Node Group 분리 방식 (물리 Node Group vs Namespace·taint)
 - [x] ~~개발 / 공개 배포의 Namespace 구분 방식~~ → 앱마다 Namespace 하나에 개발·운영 release를 함께 둡니다 ([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md))

@@ -316,8 +316,12 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 | 경로 | 값 |
 | --- | --- |
-| `auth/saml-metadata-location` | Azure 엔터프라이즈 앱의 앱 페더레이션 메타데이터 URL. 같은 앱의 「기본 SAML 구성」에 식별자 `https://auth.gscode.co.kr`, 회신 URL `https://auth.gscode.co.kr/api/v1/auth/sso/acs`를 더합니다 |
-| `auth/saml-entity-id` | `https://auth.gscode.co.kr` |
+| `auth/oidc/dev/issuer-uri` | 개발용 Entra 테넌트의 OIDC v2 Issuer(`https://login.microsoftonline.com/<개발용 테넌트 ID>/v2.0`). 차트 `global.oidc.dev.enabled`(기본 true)일 때 읽습니다 |
+| `auth/oidc/dev/client-id` | 개발용 Entra OIDC 앱의 Application (client) ID |
+| `auth/oidc/dev/client-secret` | 같은 개발용 앱의 Client Secret 값. Secret ID가 아닙니다 |
+| `auth/oidc/corp/issuer-uri` | 회사 Entra 테넌트의 OIDC v2 Issuer. 차트 `global.oidc.corp.enabled`(2026-10-28부터 기본 true)를 켤 때만 읽으므로 회사 값이 오기 전에는 비워 둡니다 |
+| `auth/oidc/corp/client-id` | 회사 Entra OIDC 앱의 Application (client) ID |
+| `auth/oidc/corp/client-secret` | 같은 회사 앱의 Client Secret 값 |
 | `deployment/gitlab-token` | `gscode` 그룹 Access Token(역할 **Maintainer**, scope **`api`**). 앱 저장소 생성·Fork·보호 설정과 배포 정의 저장소 커밋에 씁니다. 템플릿·앱 저장소·배포 정의 저장소가 모두 `gscode` 그룹에 있어 그룹 토큰 하나로 됩니다. 프로젝트 생성이 중간에 실패하면 만든 저장소를 지우는데, 저장소 삭제는 **Owner**만 할 수 있어 Maintainer 토큰으로는 지우지 못합니다(아래 참고) |
 | `deployment/jenkins-base-url` | `https://<tls_domain>:8090` |
 | `deployment/jenkins-api-token` | Jenkins에 `gscode-platform`으로 로그인 → Security → API Token |
@@ -326,7 +330,11 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 - GitLab 토큰이 Maintainer이면 프로젝트 생성 실패 때 만든 저장소가 남습니다. 배포 백엔드 로그에서 `[남은 GitLab 저장소]`를 찾아 `path=`의 저장소를 확인한 뒤 Owner 계정으로 직접 지웁니다. 토큰을 Owner로 만들면 자동으로 지웁니다.
 - 서비스 토큰(헬스체크, Prometheus, 지표 수집 대상, 내부 호출)과 운영 관리의 Prometheus·Loki·알림 값은 Terraform이 자리를 만들지 않습니다. 값을 넣은 뒤 차트에서 하나씩 켭니다(10-5).
-- SAML 속성 이름(`subject`, `displayName`, `email`, `employeeNo`)은 차트 값(`global.saml`)에 있습니다.
+- Entra OIDC(S15P31A406-360, [ADR 0037](../02-architecture/adr/0037-entra-oidc-login.md)): 등록 정보는 개발용(`entra-dev`)과 회사(`entra-corp`) 두 개이고, 클레임 이름과 켜기·끄기는 차트 값 `global.oidc.dev`·`global.oidc.corp`에 있습니다. 예전 `auth/saml-*`, `auth/oidc-issuer-uri` 같은 단일 키는 읽지 않습니다.
+  - 각 Entra 앱의 **앱 등록 → 인증 → Web Redirect URI**에 등록할 주소: 개발용 앱 `https://auth.gscode.co.kr/login/oauth2/code/entra-dev`, 회사 앱 `https://auth.gscode.co.kr/login/oauth2/code/entra-corp`.
+  - 순서: Redirect URI 등록 → SSM `auth/oidc/dev/*` 등록 → 기존 회원 식별자 변경([DB 변경 0007](../02-architecture/db-changes/0007-2026-10-28-member-sso-subject-tenant.md)) → 플랫폼 릴리스. 0007과 릴리스는 같은 작업 시간에 붙여서 합니다(이유는 0007 문서).
+  - 회사 값이 오면 `auth/oidc/corp/*`를 넣고 `values.yaml`의 `global.oidc.corp.enabled`를 `true`로 바꿔 릴리스합니다. 개발이 끝나면 `global.oidc.dev.enabled`를 `false`로 바꿔 개발용 로그인 버튼을 없앱니다.
+  - Terraform `secrets.tf`의 자리 목록도 이 6개 키입니다. Terraform을 적용하기 전에 `put-parameter`로 직접 만들었다면, 다음 적용 전에 `terraform import`로 가져옵니다(이미 있는 이름이면 생성이 실패합니다).
 
 ### 10-2. DB 준비 (한 번)
 
@@ -603,7 +611,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    curl -s -u gscode-ops -G https://<tls_domain>:9090/api/v1/query --data-urlencode 'query=up{cluster="gscode-eks"}'
    ```
 
-   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수와 노드별 CPU·메모리가 보이는지 봅니다.
+   job `kubernetes-cadvisor`·`kubernetes-kubelet`(노드 수만큼), `kube-state-metrics`, `metrics-agent`가 모두 1이면 됩니다. Grafana 「EKS 인프라」에서 노드 수, 노드 그룹(`platform`·`service`)별 실행 중 pod 수, 노드별 CPU·메모리가 보이는지 봅니다. 노드 그룹 칸이 비면 `kube_node_labels{cluster="gscode-eks"}`에 `nodegroup` 라벨이 있는지 봅니다.
 
 - 하루 뒤 「EKS 인프라」의 「최근 하루 전송량」으로 NAT 전송량을 재서 [예산](../04-team/budget.md)을 고칩니다.
 - kubelet 수집이 0이고 로그에 `x509` 오류가 나오면 kubelet 서빙 인증서 문제입니다. 원인을 확인한 뒤 ADR 0032의 「영향」대로 대응합니다. 시간 초과면 노드 보안 그룹이 pod에서 다른 노드의 10250을 막는지 봅니다.

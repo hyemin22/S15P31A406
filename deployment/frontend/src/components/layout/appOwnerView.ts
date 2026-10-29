@@ -1,7 +1,7 @@
 import type { InjectionKey } from 'vue'
 
 /**
- * 앱 상세를 보는 사람의 자리. 제작자(owner)면 대시보드, 나머지(visitor)는 앱 스토어 메뉴를 현재 위치로 표시합니다.
+ * 앱 상세를 보는 사람의 자리. 제작자(owner)면 앱 만들기, 나머지(visitor)는 앱 스토어 메뉴를 현재 위치로 표시합니다.
  * 관리자도 제작자가 아니면 앱 스토어입니다. 앱 관리는 운영 관리로 옮겼습니다(S15P31A406-306).
  */
 export type AppDetailViewer = 'owner' | 'visitor'

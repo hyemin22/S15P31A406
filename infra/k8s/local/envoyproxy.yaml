@@ -1,0 +1,26 @@
+# OIDC 인증 응답의 code/state가 접근 로그에 남지 않게 합니다. EKS와 동일한 필드만 기록합니다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: gscode
+  namespace: gscode-gateway
+spec:
+  telemetry:
+    accessLog:
+      settings:
+        - format:
+            type: JSON
+            json:
+              start_time: '%START_TIME%'
+              method: '%REQ(:METHOD)%'
+              route: '%ROUTE_NAME%'
+              response_code: '%RESPONSE_CODE%'
+              response_flags: '%RESPONSE_FLAGS%'
+              duration: '%DURATION%'
+              bytes_received: '%BYTES_RECEIVED%'
+              bytes_sent: '%BYTES_SENT%'
+              request_id: '%REQ(X-REQUEST-ID)%'
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout

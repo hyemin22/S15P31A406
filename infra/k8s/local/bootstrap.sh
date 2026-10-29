@@ -289,7 +289,7 @@ spec:
         requeueAfterSeconds: 30
         env:
           baseDomain: gscode.localhost
-          platformOrigin: https://localhost:5173
+          platformOrigin: https://gscode.localhost:5173
           # 앱 접근 인증(ADR 0016). .env의 AUTH_APP_ACCESS_ENABLED=true일 때만 켭니다. 인증 서버도 같은 값으로 띄워야 합니다.
           auth:
             enabled: $APP_ACCESS_ENABLED

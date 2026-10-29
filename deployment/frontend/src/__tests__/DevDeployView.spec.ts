@@ -150,15 +150,15 @@ describe('DevDeployView', () => {
     expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
   })
 
-  it('제목 위에 대시보드 › 앱 이름 › 확인용 배포 위치를 보여 준다', async () => {
+  it('제목 위에 앱 만들기 › 앱 이름 › 확인용 배포 위치를 보여 준다', async () => {
     const wrapper = await mountView(fetchFor({}))
 
     const nav = wrapper.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
-      ['대시보드', '/dashboard'],
+      ['앱 만들기', '/dashboard'],
       ['판매량 대시보드', '/apps/3'],
     ])
-    expect(nav.text()).toBe('대시보드판매량 대시보드확인용 배포')
+    expect(nav.text()).toBe('앱 만들기판매량 대시보드확인용 배포')
   })
 
   it('앱을 받기 전에는 위치 표시를 그리지 않는다', async () => {

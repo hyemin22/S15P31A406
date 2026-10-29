@@ -14,8 +14,12 @@ locals {
 
   # 사람이 넣는 값. 키는 파라미터 경로(ssm_prefix 아래), 값은 설명입니다.
   manual_parameters = {
-    "auth/saml-metadata-location"      = "Azure 엔터프라이즈 앱의 SAML 메타데이터 URL"
-    "auth/saml-entity-id"              = "SAML SP Entity ID(Azure에 등록한 식별자)"
+    "auth/oidc/dev/issuer-uri"         = "개발용 Entra 테넌트의 OIDC v2 Issuer URI(entra-dev)"
+    "auth/oidc/dev/client-id"          = "개발용 Entra OIDC 앱의 Client ID"
+    "auth/oidc/dev/client-secret"      = "개발용 Entra OIDC 앱의 Client Secret"
+    "auth/oidc/corp/issuer-uri"        = "회사 Entra 테넌트의 OIDC v2 Issuer URI(entra-corp). 값을 넣은 뒤 차트 global.oidc.corp.enabled를 켬"
+    "auth/oidc/corp/client-id"         = "회사 Entra OIDC 앱의 Client ID"
+    "auth/oidc/corp/client-secret"     = "회사 Entra OIDC 앱의 Client Secret"
     "deployment/gitlab-token"          = "GitLab 토큰(api). gscode 그룹 저장소 생성·Fork와 배포 정의 저장소 커밋에 씀"
     "deployment/jenkins-base-url"      = "Jenkins 주소(http://<SSAFY EC2>:8090). 비밀은 아니지만 서버 주소를 Git에 두지 않으려고 여기에 둠"
     "deployment/jenkins-api-token"     = "Jenkins gscode-platform 계정의 API 토큰"

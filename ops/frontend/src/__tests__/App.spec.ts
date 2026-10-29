@@ -103,12 +103,12 @@ describe('App', () => {
     expect(document.title).toBe('서비스 상세 | GSCode 운영 관리')
   })
 
-  it('비활성 서비스 경로는 상세 화면이 아닌 비활성 서비스 화면으로 간다', async () => {
+  it('예전 비활성 서비스 경로는 운영 현황의 중단 목록으로 보낸다', async () => {
     const wrapper = await mountAt('/services/inactive')
 
-    expect(router.currentRoute.value.name).toBe('inactive-services')
-    expect(wrapper.find('h2').text()).toBe('비활성 서비스')
-    expect(document.title).toBe('비활성 서비스 | GSCode 운영 관리')
+    expect(router.currentRoute.value.name).toBe('service-list')
+    expect(router.currentRoute.value.query).toEqual({ stage: 'STOPPED' })
+    expect(wrapper.find('h2').text()).toBe('운영 현황')
   })
 
   it('이름이 있는 화면은 모두 탭 제목을 정한다', () => {
