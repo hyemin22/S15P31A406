@@ -108,7 +108,7 @@ export async function getServiceList(
 export type Stage = 'ACTIVE' | 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 
 /** 백업 대상(기능 명세서 9.3.5). `NONE`이면 백업이 없습니다. */
-export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB'
+export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB' | 'APP_DB'
 
 /** 요청한 사람이 지금 할 수 있는 동작. 승인자는 항상 빈 배열입니다. */
 export type AppAction = 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND' | 'CHANGE_OWNER'
