@@ -9,7 +9,7 @@ SELECT v.name, v.description, v.repo_url
        AS v(name, description, repo_url)
  WHERE NOT EXISTS (SELECT 1 FROM "template" t WHERE t."name" = v.name);
 
--- 공용 DB에 앱 전용 테이블을 만드는 권한. 실제 데이터 소스(Athena 테이블 등)는 운영 관리 화면에서 등록합니다.
+-- 앱 전용 DB(ADR 0035). 테이블명(key) 없이 하나만 둡니다. 실제 데이터 소스(Athena 테이블 등)는 운영 관리 화면에서 등록합니다.
 INSERT INTO "data_source" ("target", "key", "permission", "display_name", "description")
-SELECT 'SHARED_RDBMS', NULL, '{PRIVATE_APP_TABLE}', '앱 전용 테이블', '공용 DB에 앱 전용 테이블을 만드는 권한'
+SELECT 'SHARED_RDBMS', NULL, '{PRIVATE_APP_TABLE}', '앱 전용 DB', '플랫폼 PostgreSQL에 앱마다 따로 만드는 DB(확인용 배포는 테스트 DB, 공개 승인 뒤에는 공개 DB, ADR 0035)'
  WHERE NOT EXISTS (SELECT 1 FROM "data_source" WHERE "target" = 'SHARED_RDBMS' AND "key" IS NULL);
