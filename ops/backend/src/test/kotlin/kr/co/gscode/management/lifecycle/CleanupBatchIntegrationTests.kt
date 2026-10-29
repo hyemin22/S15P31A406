@@ -3,6 +3,8 @@ package kr.co.gscode.management.lifecycle
 import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.repository.AppRepository
+import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
 import kr.co.gscode.management.lifecycle.service.AppOperationLock
@@ -28,7 +30,7 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 
 /**
- * 00:30 정리 배치(기능 명세서 0.5, 9.3.2·9.3.3·9.3.7~9.3.9)를 실제 PostgreSQL로 검증합니다.
+ * 00:30 정리 배치(기능 명세서 0.5, 9.3.2·9.3.3·9.3.7~9.3.9·9.3.13)를 실제 PostgreSQL로 검증합니다.
  * 오늘은 2026-10-20(KST)로 고정하고, 접속 반영은 접속 기록 조회 가짜로 성공·실패·수집 공백을 정합니다.
  * 배치는 작업의 시작 기록만 남기므로 실행기는 돌리지 않습니다.
  */
@@ -75,6 +77,12 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
     /** 접속 반영을 부른 횟수. 배치가 실행된 횟수와 같다. */
     private var syncCount = 0
+
+    /** 배포 플랫폼 가짜가 받은 호출(최종 정리) */
+    private val deploymentCalls = mutableListOf<String>()
+
+    /** true면 배포 플랫폼 가짜가 실패한다. */
+    private var deploymentFails = false
 
     private enum class Access { OK, GAP, FAIL }
 
@@ -275,7 +283,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             )
             assertEquals(
                 "중단된 앱을 2026-10-27에 비활성으로 바꿉니다.\n" +
-                    "비활성으로 바꾸면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
+                    "비활성으로 바꾸면 앱 데이터를 백업한 뒤 지웁니다. 백업은 90일 보관하고, 그동안 관리자가 백업으로 복구할 수 있습니다.\n" +
                     "계속 쓰려면 비활성 예정일 전에 관리자에게 재시작을 요청하세요.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
@@ -326,6 +334,54 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
     }
 
+    /** 최종 정리(9.3.13): 비활성 앱의 백업 삭제일(백업이 없으면 비활성일 + 90)에 실행 자원을 지우고 `PURGED`를 남긴다. */
+    @Nested
+    inner class Purge {
+        @Test
+        fun `백업 삭제일이 된 비활성 앱의 실행 자원과 설정을 지우고 관리자에게 알린 뒤 한 번만 기록한다`() {
+            val due = disposedApp(disposedDaysAgo = 90)
+            val notYet = disposedApp(disposedDaysAgo = 89)
+
+            batch().run(today)
+            batch().run(today)
+
+            assertEquals(listOf("delete resources $due", "delete config $due"), deploymentCalls)
+            assertEquals(listOf("DISPOSED", "PURGED"), events(due).map { it.type })
+            assertEquals(listOf("DISPOSED"), events(notYet).map { it.type })
+            assertEquals(listOf(Notice(adminId, "[최종 정리] app-1")), notices())
+            assertEquals(
+                "백업 삭제일이 되어 앱 주소·실행 자원을 지웠습니다.\n더는 복구할 수 없고, 앱 이름·도메인은 다른 앱이 쓸 수 있습니다.",
+                jdbcTemplate.queryForObject("SELECT content FROM notification", String::class.java),
+            )
+        }
+
+        @Test
+        fun `복구 중이거나, 복구한 뒤 지웠거나, 배포 플랫폼에서 지운 앱은 최종 정리하지 않는다`() {
+            val restoring = disposedApp(disposedDaysAgo = 100)
+            insertEvent(restoring, "RESTORE_STARTED", today, actorId = adminId)
+            val restoredThenDeleted = disposedApp(disposedDaysAgo = 100)
+            insertEvent(restoredThenDeleted, "RESTORED", today.minusDays(95), actorId = adminId)
+            insertApp(status = "DISPOSED")
+
+            batch().run(today)
+
+            assertEquals(emptyList(), deploymentCalls)
+            assertEquals(emptyList(), events().filter { it.type == "PURGED" })
+        }
+
+        @Test
+        fun `자원을 지우지 못하면 기록하지 않고 다음 실행 때 다시 지운다`() {
+            val appId = disposedApp(disposedDaysAgo = 90)
+            deploymentFails = true
+
+            batch().run(today)
+            deploymentFails = false
+            batch().run(today)
+
+            assertEquals(listOf("DISPOSED", "PURGED"), events(appId).map { it.type })
+        }
+    }
+
     @Test
     fun `마지막 단계로 100일 지난 접속 기록을 지운다`() {
         val appId = insertApp()
@@ -357,6 +413,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         appOperationLock,
         lifecycleEventRecorder,
         operationStarter,
+        RecordingDeployment(),
         notificationSender,
         entityManager,
         transactionTemplate,
@@ -386,6 +443,32 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             } else {
                 generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toSet()
             }
+    }
+
+    /** 배포 플랫폼 가짜. 정리 배치는 최종 정리에서 자원 제거와 설정 삭제만 요청한다. */
+    private inner class RecordingDeployment : DeploymentRuntimeClient {
+        override fun cancelReview(
+            projectId: Long,
+            reason: String,
+            actorId: Long?,
+        ) = error("정리 배치는 심사 취소를 요청하지 않습니다")
+
+        override fun setExecution(
+            projectId: Long,
+            env: AppEnv,
+            running: Boolean,
+        ) = error("정리 배치는 실행을 바꾸지 않습니다")
+
+        override fun deleteResources(projectId: Long) = record("delete resources $projectId")
+
+        override fun deleteDataVolume(projectId: Long) = error("정리 배치는 데이터 볼륨을 지우지 않습니다")
+
+        override fun deleteConfig(projectId: Long) = record("delete config $projectId")
+
+        private fun record(call: String) {
+            check(!deploymentFails) { "$call 실패" }
+            deploymentCalls += call
+        }
     }
 
     private data class Event(
@@ -432,6 +515,13 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     private fun stoppedApp(stoppedDaysAgo: Long): Long {
         val appId = insertApp(status = "STOPPED")
         insertEvent(appId, "STOPPED", today.minusDays(stoppedDaysAgo))
+        return appId
+    }
+
+    /** 정리 배치가 [disposedDaysAgo]일 전에 비활성화한 앱. 백업 대상이 없어 백업 삭제일은 비활성일 + 90이다. */
+    private fun disposedApp(disposedDaysAgo: Long): Long {
+        val appId = insertApp(status = "DISPOSED")
+        insertEvent(appId, "DISPOSED", today.minusDays(disposedDaysAgo))
         return appId
     }
 

@@ -100,5 +100,6 @@ class LifecycleStateTest {
         latestBackup = null,
         backupTarget = BackupTarget.NONE,
         disposeNoticeDue = false,
+        restorable = false,
     )
 }

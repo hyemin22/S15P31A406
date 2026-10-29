@@ -59,6 +59,20 @@ class LifecycleStateRepository(
             .list()
 
     /**
+     * 최종 정리(9.3.13) 후보를 조회한다. 복구할 수 있는 비활성 앱 중 백업 삭제일이 오늘이거나 지난 앱이다.
+     * 진행 중인 작업은 [LifecycleState.purgeDue]로 거른다.
+     *
+     * @param today KST 기준 오늘
+     * @return 앱 ID 순서의 파생 상태
+     */
+    fun findPurgeDue(today: LocalDate): List<LifecycleState> =
+        jdbcClient
+            .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE restorable AND next_stage_on <= :today ORDER BY app_id")
+            .param("today", today)
+            .query { rs, _ -> rs.toLifecycleState() }
+            .list()
+
+    /**
      * 정리 단계에 있는 앱의 파생 상태를 한 페이지 조회한다(정리 현황 LC-01).
      * 남은 일수 적은 순(다음 단계 예정일이 없으면 뒤)이고, 폐기는 폐기일 최신순이다.
      *
@@ -244,6 +258,7 @@ class LifecycleStateRepository(
                 },
             backupTarget = BackupTarget.valueOf(getString("backup_target")),
             disposeNoticeDue = getBoolean("dispose_notice_due"),
+            restorable = getBoolean("restorable"),
         )
 
     private fun ResultSet.date(column: String): LocalDate? = getObject(column, LocalDate::class.java)

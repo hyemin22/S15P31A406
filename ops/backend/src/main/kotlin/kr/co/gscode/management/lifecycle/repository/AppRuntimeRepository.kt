@@ -157,8 +157,8 @@ class AppRuntimeRepository(
     }
 
     /**
-     * 이번 중지 뒤에 앞선 폐기 시도가 만든 백업을 조회한다(기능 명세서 9.3.9). 자원 제거·데이터 삭제가 실패해 다시 폐기할 때,
-     * 이미 일부를 지운 데이터로 새 백업을 만들지 않고 이 백업을 쓴다. 재시작했다가 다시 중지했으면 그 뒤의 기록만 본다.
+     * 이번 중단 뒤에 앞선 비활성화 시도가 만든 백업을 조회한다(기능 명세서 9.3.9). 데이터 삭제가 실패해 다시 비활성화할 때,
+     * 이미 일부를 지운 데이터로 새 백업을 만들지 않고 이 백업을 쓴다. 재시작했다가 다시 중단했거나 백업으로 복구했으면 그 뒤의 기록만 본다.
      *
      * @param appId 앱 ID
      * @return 백업 S3 키. 없으면 null
@@ -170,7 +170,7 @@ class AppRuntimeRepository(
                 SELECT e.backup_key FROM lifecycle_event e
                 WHERE e.app_id = :appId AND e.event_type = 'DISPOSE_FAILED' AND e.backup_key IS NOT NULL
                   AND e.lifecycle_event_id > COALESCE(
-                    (SELECT max(s.lifecycle_event_id) FROM lifecycle_event s WHERE s.app_id = :appId AND s.event_type = 'STOPPED'), 0)
+                    (SELECT max(s.lifecycle_event_id) FROM lifecycle_event s WHERE s.app_id = :appId AND s.event_type IN ('STOPPED', 'RESTORED')), 0)
                 ORDER BY e.lifecycle_event_id DESC
                 LIMIT 1
                 """.trimIndent(),

@@ -22,6 +22,7 @@ import java.time.temporal.ChronoUnit
  * @property nextStageOn 다음 단계 예정일. 비활성이면 응답 기한, 중지면 폐기 예정일(+30, 2단계 전에 보관된 앱도 중지일 + 30), 폐기면 백업 삭제일(+90)
  * @property backupTarget 폐기 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
  * @property disposeNoticeDue 폐기 예고 대상(9.3.8). 중지 23일째부터 폐기일 전까지이고 이번 중지 뒤에 예고하지 않았음
+ * @property restorable 정리 배치가 비활성화했고 그 뒤 복구·최종 정리가 없음(DB 함수 `ops_app_restorable`). 백업 삭제일이 지났어도 최종 정리 전이면 true
  */
 data class LifecycleState(
     val appId: Long,
@@ -41,6 +42,7 @@ data class LifecycleState(
     val latestBackup: Backup?,
     val backupTarget: BackupTarget,
     val disposeNoticeDue: Boolean,
+    val restorable: Boolean,
 ) {
     /** 정리 단계(API 명세서 `Stage`). */
     val stage: Stage
@@ -59,6 +61,13 @@ data class LifecycleState(
      * @return 남은 일수. 다음 단계 예정일이 없으면 null, 지났으면 음수
      */
     fun daysLeft(today: LocalDate): Int? = nextStageOn?.let { ChronoUnit.DAYS.between(today, it).toInt() }
+
+    /**
+     * 최종 정리(9.3.13) 대상인지. 복구할 수 있는 비활성 앱이고, 백업 삭제일이 오늘이거나 지났고, 진행 중인 작업(복구)이 없다.
+     *
+     * @param today KST 기준 오늘
+     */
+    fun purgeDue(today: LocalDate): Boolean = restorable && currentOperation == null && nextStageOn?.isAfter(today) == false
 
     /**
      * 요청한 사람이 지금 할 수 있는 동작을 구한다(API 명세서 `allowedActions`). 화면은 이 값으로 버튼을 그린다.
