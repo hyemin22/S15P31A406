@@ -46,7 +46,7 @@ export interface DeploymentCanceled {
 /**
  * DEP-01 개발 배포 요청. gitRef는 브랜치 이름이나 커밋 SHA입니다.
  * appDatabase는 앱 전용 DB(테스트 DB)를 켜거나(true) 끕니다(false). 지금 설정 그대로면 보내지 않습니다(undefined).
- * 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-03, 공개 DB가 있는데 끄면 ERR-ADB-04(모두 409)입니다.
+ * 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10(모두 409)입니다.
  */
 export function requestDevDeploy(
   projectId: number,

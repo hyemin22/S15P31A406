@@ -36,7 +36,7 @@ const UNDER_REVIEW_REASON = '공개 심사 중에는 확인용 배포를 할 수
 /** 테스트 DB를 쓰면 보여 주는 안내(ADR 0035 6절). MCP request_dev_deploy 설명과 같은 문구입니다. */
 const TEST_DB_NOTICE =
   '확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워집니다'
-/** 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다(ERR-ADB-04). */
+/** 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다(ERR-ADB-10). */
 const PUBLIC_DB_REASON = '공개 DB가 있는 앱은 테스트 DB를 끌 수 없습니다'
 
 // 화면 명세(DEP-01)의 「Codex에서 하기」 프롬프트

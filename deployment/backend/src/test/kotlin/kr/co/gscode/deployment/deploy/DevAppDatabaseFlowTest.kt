@@ -347,7 +347,7 @@ class DevAppDatabaseFlowTest(
 
     @Test
     fun `앱 타입과 공개 DB에 따라 켜고 끄기를 거절한다`() {
-        dev(appDatabase = true, project = staticProjectId).andExpect { error(409, "ERR-ADB-03") }
+        dev(appDatabase = true, project = staticProjectId).andExpect { error(409, "ERR-ADB-09") }
 
         // 공개 DB가 없으면 끌 수 있고, 데이터 소스에서 빠집니다.
         requestDev(appDatabase = true)
@@ -361,7 +361,7 @@ class DevAppDatabaseFlowTest(
             projectId,
             dataSourceId,
         )
-        dev(appDatabase = false).andExpect { error(409, "ERR-ADB-04") }
+        dev(appDatabase = false).andExpect { error(409, "ERR-ADB-10") }
         mockMvc.get("/api/v1/projects/$projectId") { auth(ownerId) }.andExpect {
             jsonPath("$.data.appDatabase.enabled") { value(true) }
             jsonPath("$.data.appDatabase.publicDatabase") { value(true) }

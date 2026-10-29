@@ -483,8 +483,8 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 앱 전용 DB를 켠 앱은 확인용 배포마다 테스트 DB를 새로 만들고, Flyway 마이그레이션을 그 DB에 적용해 봅니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 3·6·11·13·14절). 기능 플래그 `APP_DB_ENABLED`가 꺼진 서버는 지금처럼 배포합니다.
 
-- **켜고 끄기(DEP-01 `appDatabase`)**: `true`면 앱의 데이터 소스에 「앱 전용 DB」(공용 PostgreSQL, 권한 `PRIVATE_APP_TABLE`, 테이블명 없음)를 `granted_at` 없이 넣습니다. 한 번 켜면 이후 요청은 `appDatabase` 없이도 켜진 채입니다. `false`는 공개 DB가 없을 때만 받고(데이터 소스의 `granted_at`이 있거나 공개 DB가 있으면 ERR-ADB-04), 데이터 소스에서 뺍니다. 생략하면 지금 설정 그대로입니다.
-  - 백엔드가 있는 앱(`FE_BE`)만 켤 수 있습니다(정적 앱·`FE_ONLY`·`FE_BE_DB`는 ERR-ADB-03). 기능 플래그가 꺼져 있거나 「앱 전용 DB」 데이터 소스가 등록되지 않았으면 ERR-ADB-05(503)입니다.
+- **켜고 끄기(DEP-01 `appDatabase`)**: `true`면 앱의 데이터 소스에 「앱 전용 DB」(공용 PostgreSQL, 권한 `PRIVATE_APP_TABLE`, 테이블명 없음)를 `granted_at` 없이 넣습니다. 한 번 켜면 이후 요청은 `appDatabase` 없이도 켜진 채입니다. `false`는 공개 DB가 없을 때만 받고(데이터 소스의 `granted_at`이 있거나 공개 DB가 있으면 ERR-ADB-10), 데이터 소스에서 뺍니다. 생략하면 지금 설정 그대로입니다.
+  - 백엔드가 있는 앱(`FE_BE`)만 켤 수 있습니다(정적 앱·`FE_ONLY`·`FE_BE_DB`는 ERR-ADB-09). 기능 플래그가 꺼져 있거나 「앱 전용 DB」 데이터 소스가 등록되지 않았으면 ERR-ADB-11(503)입니다.
   - 켜진 채 요청하면 Jenkins를 실행하기 전에 앱 DB 공간을 확인하고(1차 차단), 모자라면 ERR-ADB-01(409)로 거절합니다. 거절하면 켜기도 되돌립니다.
 - **HOOK-01 이후(비동기)**: 빌드가 성공하면 이미지를 아직 기록하지 않고 `DEPLOYING`과 테스트 DB 단계 `PREPARE_APP`을 남긴 뒤 204로 응답합니다. 그다음 배포 플랫폼이 차례로 진행하고 단계를 `app.develop_deploy_db_step`에 남깁니다([DB 변경 0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)).
   1. `PREPARE_APP`: 처음이면 `app.yaml`에 `appDatabase: true`를 먼저 커밋하고 `<앱>-routing` Application이 그 커밋으로 Synced·Healthy가 될 때까지(최대 5분) 기다린 뒤, DB 역할과 pod 접속 수단(운영 Pod Identity 연결, 로컬 Secret)을 만듭니다(ADR 3절 「커밋 순서」).
@@ -552,7 +552,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-03, 공개 DB가 있는데 끄면 ERR-ADB-04, 준비되지 않은 서버는 ERR-ADB-05([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
+| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
 | DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). body: imageName, changeLog, dataSourceIds |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
@@ -787,9 +787,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |
 | ERR-ADB-01 | 409 | 앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요. | 플랫폼 RDS의 앱 몫(20GB, 앱 DB마다 500MB 예약, 최대 40개)이 찼거나 실제 남은 공간(`FreeStorageSpace`)이 플랫폼 예약(10GB)보다 적어 새 앱 DB를 만들 수 없습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 13절). DEP-01(1차 차단, Jenkins 실행 전), DEP-02(「앱 전용 DB」 데이터 소스가 든 요청을 저장하기 전)와 확인용 배포의 테스트 DB 단계 실패 사유(2차 차단, DEP-09)에 씁니다(S15P31A406-346). DEP-13, APR-03과 전환 실패 사유는 연결 작업(S15P31A406-347 등)에서 씁니다. |
 | ERR-ADB-02 | 409 | 앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요. | SQL 콘솔(SQL-01·02)의 쓰기 문장이 크기 확인 트리거(SQLSTATE `GS001`)에 막혔습니다. 조회·삭제는 됩니다. 앱 DB 제공 모듈이 정의했고 SQL 콘솔 작업에서 씁니다. |
-| ERR-ADB-03 | 409 | 앱 전용 DB는 백엔드가 있는 앱(FE_BE)만 쓸 수 있습니다. | DEP-01 `appDatabase: true`를 정적 앱·`FE_ONLY`·`FE_BE_DB`에 보냈습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 11절). |
-| ERR-ADB-04 | 409 | 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다. | DEP-01 `appDatabase: false`를 공개 DB가 있는 앱(「앱 전용 DB」 데이터 소스에 `granted_at`이 있거나 공개 DB가 있음)에 보냈습니다. 공개 앱의 코드가 DB를 쓰기 때문입니다. 데이터 삭제는 폐기에서만 합니다. |
-| ERR-ADB-05 | 503 | 앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 이 서버의 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED=false`) 「앱 전용 DB」 데이터 소스(공용 PostgreSQL, `PRIVATE_APP_TABLE`, 테이블명 없음)가 등록되지 않았습니다. 다시 불러도 같으므로 관리자에게 문의합니다. |
+| ERR-ADB-09 | 409 | 앱 전용 DB는 백엔드가 있는 앱(FE_BE)만 쓸 수 있습니다. | DEP-01 `appDatabase: true`를 정적 앱·`FE_ONLY`·`FE_BE_DB`에 보냈습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 11절). |
+| ERR-ADB-10 | 409 | 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다. | DEP-01 `appDatabase: false`를 공개 DB가 있는 앱(「앱 전용 DB」 데이터 소스에 `granted_at`이 있거나 공개 DB가 있음)에 보냈습니다. 공개 앱의 코드가 DB를 쓰기 때문입니다. 데이터 삭제는 폐기에서만 합니다. |
+| ERR-ADB-11 | 503 | 앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 이 서버의 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED=false`) 「앱 전용 DB」 데이터 소스(공용 PostgreSQL, `PRIVATE_APP_TABLE`, 테이블명 없음)가 등록되지 않았습니다. 다시 불러도 같으므로 관리자에게 문의합니다. |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능

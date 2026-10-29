@@ -149,9 +149,9 @@ data class ProjectDetailResponse(
 data class AppDatabaseSummary(
     @field:Schema(description = "앱 전용 DB를 켰으면 true입니다. 켜면 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다.")
     val enabled: Boolean,
-    @field:Schema(description = "이 서버에서 앱 전용 DB를 켤 수 있으면 true입니다(기능 플래그). false면 켜는 요청이 ERR-ADB-05입니다.")
+    @field:Schema(description = "이 서버에서 앱 전용 DB를 켤 수 있으면 true입니다(기능 플래그). false면 켜는 요청이 ERR-ADB-11입니다.")
     val available: Boolean,
-    @field:Schema(description = "공개 DB가 있으면 true입니다. 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다(ERR-ADB-04).")
+    @field:Schema(description = "공개 DB가 있으면 true입니다. 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다(ERR-ADB-10).")
     val publicDatabase: Boolean,
     @field:Schema(description = "지금 확인용 pod가 쓰는 테스트 DB에서 마이그레이션이 걸린 시간(밀리초)입니다. 모르면 null입니다.")
     val migrationDurationMs: Int?,

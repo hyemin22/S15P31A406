@@ -20,7 +20,7 @@ data class DevDeployRequest(
     val gitRef: String?,
     /**
      * 앱 전용 DB(테스트 DB)를 켜거나 끕니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11절).
-     * 비우면 지금 설정 그대로입니다. 한 번 켜면 이후 배포도 켜진 채이고, 공개 DB가 있으면 끌 수 없습니다(ERR-ADB-04).
+     * 비우면 지금 설정 그대로입니다. 한 번 켜면 이후 배포도 켜진 채이고, 공개 DB가 있으면 끌 수 없습니다(ERR-ADB-10).
      */
     @field:io.swagger.v3.oas.annotations.media.Schema(
         description =

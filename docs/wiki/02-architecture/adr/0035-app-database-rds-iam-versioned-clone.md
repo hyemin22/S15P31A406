@@ -667,7 +667,7 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 
 15절의 모듈을 확인용 배포(DEP-01, HOOK-01, HOOK-04, DEP-06·09)에 연결했습니다.
 
-- **켜기**: DEP-01·MCP `request_dev_deploy`의 `appDatabase`(11절). `FE_BE`만 받고(ERR-ADB-03), 공개 DB가 있으면 끄기를 거절합니다(ERR-ADB-04). 기능 플래그가 꺼져 있거나 「앱 전용 DB」 데이터 소스가 없으면 ERR-ADB-05(503)입니다. 플래그가 꺼진 서버에서는 이미 켠 앱도 테스트 DB 없이 지금처럼 배포합니다. 켜진 채 요청하면 `checkCapacity`로 1차 차단합니다.
+- **켜기**: DEP-01·MCP `request_dev_deploy`의 `appDatabase`(11절). `FE_BE`만 받고(ERR-ADB-09), 공개 DB가 있으면 끄기를 거절합니다(ERR-ADB-10). 기능 플래그가 꺼져 있거나 「앱 전용 DB」 데이터 소스가 없으면 ERR-ADB-11(503)입니다. 플래그가 꺼진 서버에서는 이미 켠 앱도 테스트 DB 없이 지금처럼 배포합니다. 켜진 채 요청하면 `checkCapacity`로 1차 차단합니다.
 - **HOOK-01 이후**: 웹훅은 커밋하지 않고 `DEPLOYING`으로 바로 응답하고, 트랜잭션이 커밋된 뒤 배포 플랫폼의 작업 스레드(`DevAppDatabaseDeployer`)가 15절 「확인용 배포에서의 순서」대로 진행합니다. 단계는 앱의 `develop_deploy_db_step`(`PREPARE_APP` → `CREATE_DATABASE` → `MIGRATE` → `ACTIVATE`), 실패 사유는 `develop_deploy_error`에 남깁니다([DB 변경 0012](../db-changes/0012-2026-10-29-app-develop-deploy-db-step.md), 사용자 결정 2026-10-29).
   - 커밋 순서(3절): `app.yaml`에 `appDatabase: true`가 없을 때만 먼저 커밋하고, `<앱>-routing`이 그 커밋 이후 리비전으로 Synced·Healthy가 될 때까지 5초 간격으로 최대 5분 기다린 뒤 `prepareApp`을 부릅니다. 이미 켜진 앱도 배포마다 `prepareApp`을 부릅니다(멱등). 그다음 `createTestDatabase` → release 커밋(`database: {name, env: dev}`)입니다.
   - 반영 판정: release에 `database`가 있으면, release Application의 마지막 동기화 작업이 그 커밋 이후 리비전에서 `Failed`·`Error`일 때 유예 없이 실패입니다(PreSync 마이그레이션 실패). 그 밖의 판정은 지금과 같습니다. 테스트 DB를 준비하는 동안(`PREPARE_APP`·`CREATE_DATABASE`)은 반영 판정을 하지 않습니다(app.yaml 커밋의 알림으로 끝내지 않음).

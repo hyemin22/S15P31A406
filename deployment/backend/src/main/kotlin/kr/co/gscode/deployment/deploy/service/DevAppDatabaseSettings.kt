@@ -23,9 +23,9 @@ import org.springframework.stereotype.Component
  *
  * - 켜짐: 앱의 데이터 소스에 「앱 전용 DB」(공용 PostgreSQL, 권한 `PRIVATE_APP_TABLE`, 테이블명 없음)가 있습니다. 확인용 배포 요청(DEP-01)의
  *   `appDatabase: true`가 `granted_at` 없이 넣고, 한 번 켜면 이후 배포도 켜진 채입니다. 공개 요청이 승인되면 `granted_at`이 생깁니다.
- * - 앱 타입은 `FE_BE`만 받습니다. 정적 앱·`FE_ONLY`·`FE_BE_DB`는 켤 수 없고(ERR-ADB-03), 이미 그 데이터 소스가 있어도 꺼진 것으로 봅니다.
- * - 기능 플래그(`APP_DB_ENABLED`)가 꺼져 있으면 켤 수 없고(ERR-ADB-05), 이미 켜진 앱도 테스트 DB 없이 지금처럼 배포합니다.
- * - 끄기(`appDatabase: false`)는 공개 DB가 없을 때만 받습니다(ERR-ADB-04). 남은 테스트 DB는 폐기 때 지웁니다.
+ * - 앱 타입은 `FE_BE`만 받습니다. 정적 앱·`FE_ONLY`·`FE_BE_DB`는 켤 수 없고(ERR-ADB-09), 이미 그 데이터 소스가 있어도 꺼진 것으로 봅니다.
+ * - 기능 플래그(`APP_DB_ENABLED`)가 꺼져 있으면 켤 수 없고(ERR-ADB-11), 이미 켜진 앱도 테스트 DB 없이 지금처럼 배포합니다.
+ * - 끄기(`appDatabase: false`)는 공개 DB가 없을 때만 받습니다(ERR-ADB-10). 남은 테스트 DB는 폐기 때 지웁니다.
  */
 @Component
 class DevAppDatabaseSettings(
