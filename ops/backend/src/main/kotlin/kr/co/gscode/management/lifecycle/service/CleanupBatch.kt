@@ -85,7 +85,7 @@ class CleanupBatch(
     fun run(today: LocalDate) {
         val access = accessSyncService.sync(today)
         if (!access.autoCleanupAllowed) {
-            log.warn("접속 반영 실패 또는 수집 공백일이 있어 현업자 알림·자동 중지를 건너뜁니다. success={}, gapDates={}", access.success, access.gapDates)
+            log.warn("접속 반영 실패 또는 수집 공백일이 있어 현업자 알림·자동 중단을 건너뜁니다. success={}, gapDates={}", access.success, access.gapDates)
         }
         val states = lifecycleStateRepository.findUndisposed(today)
         if (access.autoCleanupAllowed) {
@@ -93,9 +93,9 @@ class CleanupBatch(
         }
         states.filter { it.adminNotificationDue(today) }.forEach { each(it, "관리자 알림") { notifyAdmins(it.appId, today) } }
         if (access.autoCleanupAllowed) {
-            states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중지") { startAutoStop(it.appId, today) } }
+            states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중단") { startAutoStop(it.appId, today) } }
         }
-        states.filter { it.disposeNoticeDue }.forEach { each(it, "폐기 예고") { notifyDisposal(it.appId, today) } }
+        states.filter { it.disposeNoticeDue }.forEach { each(it, "비활성 예고") { notifyDisposal(it.appId, today) } }
         states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
         accessSyncService.deleteExpired(today)
     }
@@ -137,7 +137,7 @@ class CleanupBatch(
                 NotificationMessage.forApp(
                     NotificationMessage.title("사용 확인", app.name),
                     "${app.name}이(가) 30일간 사용되지 않았습니다.\n마지막 접속: $lastAccess\n응답 기한: $respondUntil\n" +
-                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중지하고, 중지 30일 뒤 데이터를 백업한 뒤 폐기합니다.",
+                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중단하고, 중단 30일 뒤 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.",
                     appId,
                 ),
                 // 담당자가 퇴사했으면 모든 관리자에게 돌린다(기본 동작).
@@ -162,7 +162,7 @@ class CleanupBatch(
                 NotificationMessage.forApp(
                     NotificationMessage.title("무응답", app.name),
                     "담당자가 3일간 응답하지 않았습니다.\n담당자: ${owner.name}(${owner.employeeNo})$retired\n" +
-                        "응답 기한: ${state.respondUntil}\n응답 기한이 지나면 자동으로 중지합니다. 담당 변경이나 연장이 필요하면 상세에서 처리하세요.",
+                        "응답 기한: ${state.respondUntil}\n응답 기한이 지나면 자동으로 중단합니다. 담당 변경이나 연장이 필요하면 상세에서 처리하세요.",
                     appId,
                 ),
                 NotificationRecipients(admins = true),
@@ -185,10 +185,10 @@ class CleanupBatch(
             lifecycleEventRecorder.record(appId, LifecycleEventType.DISPOSE_NOTIFIED, actorId = null)
             notificationSender.send(
                 NotificationMessage.forApp(
-                    NotificationMessage.title("폐기 예고", app.name),
-                    "중지된 앱을 ${state.nextStageOn}에 폐기합니다.\n" +
-                        "폐기하면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
-                        "계속 쓰려면 폐기 예정일 전에 관리자에게 재시작을 요청하세요.",
+                    NotificationMessage.title("비활성 예고", app.name),
+                    "중단된 앱을 ${state.nextStageOn}에 비활성으로 바꿉니다.\n" +
+                        "비활성으로 바꾸면 앱 데이터를 백업한 뒤 앱 주소·실행 자원과 데이터를 지우고, 되돌릴 수 없습니다(백업은 90일 보관).\n" +
+                        "계속 쓰려면 비활성 예정일 전에 관리자에게 재시작을 요청하세요.",
                     appId,
                 ),
                 NotificationRecipients(owners = listOf(app.owner), admins = true),
@@ -208,7 +208,7 @@ class CleanupBatch(
             val state = lockAndFind(appId, today) ?: return@executeWithoutResult
             if (!state.autoStopTarget || state.autoStopHalted) return@executeWithoutResult
             val result = operationStarter.start(appId, Operation.STOP, actorId = null, reason = AUTO_STOP_REASON)
-            if (result !is StartResult.Started) log.info("정리 배치가 자동 중지를 시작하지 않았습니다. appId={}, result={}", appId, result)
+            if (result !is StartResult.Started) log.info("정리 배치가 자동 중단을 시작하지 않았습니다. appId={}, result={}", appId, result)
         }
     }
 

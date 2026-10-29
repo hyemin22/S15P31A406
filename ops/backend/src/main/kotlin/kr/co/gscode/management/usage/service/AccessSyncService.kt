@@ -40,7 +40,7 @@ class AccessSyncService(
             }
             AccessSyncResult(success = true, gapDates = gapDates(today))
         } catch (e: Exception) {
-            log.error("접속 반영에 실패했습니다. 오늘 현업자 알림·자동 중지를 건너뜁니다. today={}", today, e)
+            log.error("접속 반영에 실패했습니다. 오늘 현업자 알림·자동 중단을 건너뜁니다. today={}", today, e)
             notifyFailure(today)
             AccessSyncResult(success = false, gapDates = emptyList())
         }
@@ -79,7 +79,7 @@ class AccessSyncService(
             notificationSender.send(
                 NotificationMessage(
                     title = FAILURE_TITLE,
-                    content = "$today 접속 반영(최근 30일 마지막 접속 갱신)에 실패해 오늘 현업자 알림·자동 중지를 건너뜁니다. 원인은 서버 로그에 있습니다.",
+                    content = "$today 접속 반영(최근 30일 마지막 접속 갱신)에 실패해 오늘 현업자 알림·자동 중단을 건너뜁니다. 원인은 서버 로그에 있습니다.",
                 ),
                 NotificationRecipients(admins = true),
             )
