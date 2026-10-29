@@ -1,0 +1,9 @@
+{
+  "title": "사내 익명 게시판",
+  "layout": "grid",
+  "features": [
+    {"id":"write-post","name":"익명 글 작성","description":"이름 없이 글을 올립니다.","uiType":"form"},
+    {"id":"read-posts","name":"게시글 목록","description":"최근 글을 찾아 읽습니다.","uiType":"list"},
+    {"id":"react-post","name":"댓글·공감","description":"글에 의견을 남깁니다.","uiType":"detail"}
+  ]
+}

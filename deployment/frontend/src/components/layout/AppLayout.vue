@@ -103,7 +103,7 @@ const NAV_GROUPS: NavGroup[] = [
 const route = useRoute()
 const router = useRouter()
 const session = getSession()
-const { info, busy, error } = session
+const { info, loggingOut, error } = session
 const navigation = computed(() =>
   NAV_GROUPS.map((group) => ({
     ...group,
@@ -208,7 +208,7 @@ function isActive(item: NavItem): boolean {
             ><span class="block text-xs text-muted-foreground">{{ roleName }}</span></span
           >
         </RouterLink>
-        <Button variant="ghost" size="sm" aria-label="로그아웃" :disabled="busy" @click="logout"
+        <Button variant="ghost" size="sm" aria-label="로그아웃" :disabled="loggingOut" @click="logout"
           ><LogOut aria-hidden="true" /><span class="hidden sm:inline">로그아웃</span></Button
         >
       </div>

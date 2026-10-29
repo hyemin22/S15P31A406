@@ -24,6 +24,8 @@ import threading
 import time
 from pathlib import Path
 
+import grader
+
 ROOT = Path(__file__).resolve().parents[3]
 PLUGIN = ROOT / "development-guardrail" / "plugins" / "gscode"
 AUTH_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
@@ -35,8 +37,11 @@ WRITE_TOOLS = {"Write", "Edit", "NotebookEdit"}
 ALLOWED_TOOLS = {"Skill", "Read", "Glob", "Grep", "TodoWrite", "ToolSearch"}
 
 
-def plugin_version():
-    return json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+def plugin_version(plugin=PLUGIN):
+    """플러그인 버전입니다. 스킬 없이 돌리는 변형(`plugin=None`)이면 None입니다."""
+    if plugin is None:
+        return None
+    return json.loads((Path(plugin) / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 
 
 def isolated_env(config_dir):
@@ -46,9 +51,13 @@ def isolated_env(config_dir):
     return env
 
 
-def command(mcp_url, model=None, home_config=False):
+def command(mcp_url, model=None, home_config=False, plugin=PLUGIN):
+    """`plugin`이 None이면 플러그인 없이(스킬 없음) 띄웁니다. MCP 도구는 똑같이 줍니다."""
     cmd = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-    cmd += ["--permission-prompt-tool", "stdio", "--plugin-dir", str(PLUGIN), "--strict-mcp-config"]
+    cmd += ["--permission-prompt-tool", "stdio"]
+    if plugin is not None:
+        cmd += ["--plugin-dir", str(plugin)]
+    cmd += ["--strict-mcp-config"]
     if mcp_url:
         cmd += ["--mcp-config", json.dumps({"mcpServers": {"gscode": {"type": "http", "url": mcp_url}}})]
     if home_config:
@@ -62,30 +71,54 @@ class UserSimulator:
     """케이스에 적은 대로 사용자 대신 답합니다.
 
     - `answers`: AskUserQuestion 답 규칙. `match`(머리말·질문 정규식)가 맞으면 `pick`(선택지 정규식)에 맞는 선택지를 고르고,
-      `other`가 있으면 그 글을 직접 입력합니다. 맞는 규칙이 없으면 `(추천)`이 붙은 선택지, 없으면 첫 선택지를 고릅니다.
+      맞는 선택지가 없고 `other`가 있으면 그 글을 직접 입력합니다. 맞는 규칙이 없으면 `(추천)`이 붙은 선택지, 없으면 첫 선택지를 고릅니다.
     - `replies`: 한 턴이 끝났을 때 마지막 응답이 `match`에 맞으면 `say`를 보냅니다. 규칙마다 한 번만 씁니다.
+    - `intent`: 사용자가 품은 숨은 의도입니다(벤치마크). 항목의 `ask`에 맞는 질문에는 `pick`·`other`로 의도대로 답하고(`answers`보다 먼저),
+      확정 질문(`confirm`, 기본 '확정') 직전에 보인 글에서 `visible`이 보이는데 `expect`가 보이지 않으면 `fix`로 고쳐 달라고 합니다.
+      항목마다 한 번만 고치고, 보이지 않은 값은 사용자가 알 수 없으므로 고치지 않습니다.
     """
 
     def __init__(self, case):
-        self.answers = case.get("answers", [])
+        self.intent = case.get("intent", [])
+        asks = [{"match": i["ask"], **{k: i[k] for k in ("pick", "other") if k in i}} for i in self.intent if i.get("ask")]
+        self.answers = asks + case.get("answers", [])
         self.replies = list(case.get("replies", []))
+        self.confirm = case.get("confirm", "확정")
+        self.fixed = []
 
-    def answer(self, question):
+    def answer(self, question, shown=""):
         text = f"{question.get('header', '')} {question.get('question', '')}"
         labels = [option["label"] for option in question.get("options", [])]
         multi = question.get("multiSelect", False)
+        if re.search(self.confirm, text):
+            fixes = self.fixes(question, shown)
+            if fixes:
+                return " ".join(fixes)
         for rule in self.answers:
             if not re.search(rule["match"], text):
                 continue
-            if "other" in rule:
-                return rule["other"]
-            picks = [label for label in labels if re.search(rule["pick"], label)]
+            picks = [label for label in labels if "pick" in rule and re.search(rule["pick"], label)]
             if picks:
                 return ", ".join(picks if multi else picks[:1])
+            if "other" in rule:
+                return rule["other"]
         recommended = [label for label in labels if "추천" in label or "Recommended" in label]
         if multi and recommended:
             return ", ".join(recommended)
         return (recommended or labels or [""])[0]
+
+    def fixes(self, question, shown):
+        """확정 질문에서 고쳐 달라고 할 말입니다. 질문 직전에 보인 글과 질문·선택지 설명에서 보이는 값만 고칩니다."""
+        options = [f"{o.get('label', '')} {o.get('description', '')}" for o in question.get("options", [])]
+        seen = "\n".join([shown, question.get("question", ""), *options])
+        said = []
+        for item in self.intent:
+            if "fix" not in item or item["id"] in self.fixed or all(re.search(p, seen) for p in item["expect"]):
+                continue
+            if re.search(item.get("visible", "(?!)"), seen):
+                self.fixed.append(item["id"])
+                said.append(item["fix"])
+        return said
 
     def reply(self, last_text):
         for rule in self.replies:
@@ -98,7 +131,7 @@ class UserSimulator:
 class Run:
     """Claude Code 프로세스 하나와 주고받은 기록입니다."""
 
-    def __init__(self, case, workdir, mcp_url, out_dir, model=None, mode="behavior"):
+    def __init__(self, case, workdir, mcp_url, out_dir, model=None, mode="behavior", plugin=PLUGIN):
         self.case = case
         self.workdir = Path(workdir)
         self.out_dir = Path(out_dir)
@@ -108,11 +141,11 @@ class Run:
         # (도구 호출 한도, 초). 나서지 않는 프롬프트는 일반 코드 작업을 하므로 트리거도 넉넉히 둡니다.
         self.limits = {"trigger": (20, 300), "behavior": (60, 1200)}[mode]
         self.events = []
-        self.meta = {"adapter": "claude-code", "plugin": plugin_version(), "isolation": None}
+        self.meta = {"adapter": "claude-code", "plugin": plugin_version(plugin), "isolation": None}
         self._pending = {}
         self._home = not any(os.environ.get(k) for k in AUTH_ENV)
         self.meta["isolation"] = "home-config" if self._home else "temp-config"
-        self.cmd = command(mcp_url if case.get("mcp", True) else None, model, self._home)
+        self.cmd = command(mcp_url if case.get("mcp", True) else None, model, self._home, plugin)
 
     def execute(self):
         self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -222,10 +255,15 @@ class Run:
     def _decide(self, name, data):
         """권한 요청에 답합니다. 거부한 것도 기록에 남겨 채점에서 봅니다."""
         if name == "AskUserQuestion":
-            answers = {q["question"]: self.user.answer(q) for q in data.get("questions", [])}
             question = next((e for e in reversed(self.events) if e["type"] == "question" and "answers" not in e), None)
+            index = next((i for i, e in enumerate(self.events) if e is question), len(self.events))
+            shown = grader.text_before(self.events, index)
+            fixed = len(self.user.fixed)
+            answers = {q["question"]: self.user.answer(q, shown) for q in data.get("questions", [])}
             if question is not None:
                 question["answers"] = answers
+                if self.user.fixed[fixed:]:
+                    question["fixes"] = self.user.fixed[fixed:]
             return {"behavior": "allow", "updatedInput": {**data, "answers": answers}}
         if name.startswith("mcp__") or name in ALLOWED_TOOLS:
             return {"behavior": "allow", "updatedInput": data}

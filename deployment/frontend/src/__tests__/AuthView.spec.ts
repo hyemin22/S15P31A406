@@ -32,6 +32,7 @@ describe('App', () => {
     const wrapper = mount(AuthView, { global: { plugins: [router] } })
     await flushPromises()
     expect(wrapper.text()).toContain('개발 · 배포 · 운영 플랫폼')
+    expect(wrapper.get('header img[alt=""]').attributes('src')).toContain('gs-symbol')
     expect(wrapper.find('button').text()).toContain('회사 계정으로 로그인')
     expect(wrapper.find('input[type="password"]').exists()).toBe(false)
     wrapper.unmount()

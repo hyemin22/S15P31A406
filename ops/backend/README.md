@@ -85,6 +85,10 @@ API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더
 
 AWS에서는 `OPS_BACKUP_KMS_KEY_ID`를 넣으면 SSE-KMS, 비우면 SSE-S3를 요청합니다(운영 버킷 기본 암호화와 같음). AWS SDK는 배포 플랫폼과 같은 버전(`2.57.1`)을 사용하고 기본 자격 증명 체인(Pod Identity·환경변수·프로필)으로 인증합니다. 로컬 SeaweedFS 등은 `OPS_BACKUP_S3_ENDPOINT`를 지정해 경로 방식으로 접근하며 KMS 키를 생략할 수 있습니다. 운영 버킷의 수명 주기는 `infra/terraform/platform/s3.tf`에 있고, 운영 관리 역할에는 백업 삭제 권한을 주지 않습니다. 운영 EKS에서는 플랫폼 차트가 실제 모드와 `OPS_BACKUP_*` 값(같은 RDS, 앱 전용 계정 `gscode_app`, 운영 관리 버킷)을 넣습니다(S15P31A406-329, [운영 인프라 매뉴얼 10-3](../../docs/wiki/03-conventions/aws-infra-setup.md)).
 
+### 백업 복구 (S15P31A406-373)
+
+비활성 앱의 백업 복구(LC-04, 기능 명세 9.3.12)는 마지막 `DISPOSED` 기록의 백업 키로 S3 객체를 임시 파일에 받아, `pg_restore --clean --if-exists --no-owner --no-acl --single-transaction --exit-on-error`로 되살립니다. 덤프와 같은 `OPS_BACKUP_DB_*` 계정으로 접속하므로 되살린 테이블은 그 계정이 소유합니다. 한 트랜잭션이라 실패하면 아무것도 바뀌지 않고, 같은 백업으로 다시 실행해도 결과가 같습니다. 사전 점검은 S3 객체가 있는지(`HeadObject`)와 대상 테이블을 다른 앱이 쓰지 않는지를 봅니다. 운영 관리 역할에는 `backup/` 읽기(`s3:GetObject`)가 이미 있습니다. 기본 `fake` 모드는 로그만 남깁니다.
+
 ### 공용 DB 앱 전용 테이블 삭제
 
 `OPS_SHARED_TABLES_MODE=jdbc`를 명시하면 폐기의 `DELETE_DATA` 단계에서 `JdbcSharedAppTables`가 실제 테이블을 삭제합니다. 기본 `fake`는 로그만 남깁니다. 백업 모드(`OPS_BACKUP_MODE`)와 독립적이므로 백업만 실제 모드로 바꿔도 삭제가 활성화되지는 않습니다. 삭제 대상 DB·계정·SSL 설정은 `OPS_BACKUP_DB_*`를 사용하며, 플랫폼 메타데이터용 DataSource와 별도 JDBC 연결을 엽니다. 비밀번호는 URL에 포함하지 않습니다.

@@ -80,12 +80,12 @@ function bell(wrapper: VueWrapper) {
 }
 
 describe('헤더', () => {
-  it('GSC 로고와 이름·역할, 내 정보 링크, 로그아웃을 보여 준다', async () => {
+  it('GS 심벌 로고와 이름·역할, 내 정보 링크, 로그아웃을 보여 준다', async () => {
     stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
     const wrapper = await mountAt('/apps')
     const header = wrapper.get('header')
 
-    expect(header.find('svg rect[fill="#005eb8"]').exists()).toBe(true)
+    expect(header.get('img[alt=""]').attributes('src')).toContain('gs-symbol')
     const account = header.get('a[aria-label="내 정보"]')
     expect(account.attributes('href')).toBe('/account')
     expect(account.text()).toContain('홍길동')

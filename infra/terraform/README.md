@@ -16,7 +16,8 @@ infra/terraform/
 └── platform/           # 플랫폼 인프라 (S3 원격 state)
     ├── network.tf      #   VPC, 서브넷(public/private/database), NAT 1개, S3 Gateway Endpoint
     ├── eks.tf          #   EKS, Node Group(platform/service), 애드온, Pod Identity
-    ├── rds.tf          #   RDS PostgreSQL 16 (마스터 비밀번호는 write-only, Parameter Store에 저장)
+    ├── rds.tf          #   RDS PostgreSQL 16 (마스터 비밀번호는 write-only, Parameter Store에 저장), 전용 파라미터 그룹(pgaudit), 로그 내보내기
+    ├── app-db.tf       #   앱 전용 DB: 공용 IAM 역할(Pod Identity 세션 태그), 배포 플랫폼·운영 관리 정책, RDS 경보(SNS 이메일)
     ├── secrets.tf      #   운영 앱 비밀값(Parameter Store), External Secrets Pod Identity
     ├── ecr.tf          #   플랫폼 이미지 저장소, 사용자 앱 저장소 자동 생성 템플릿
     ├── jenkins.tf      #   Jenkins(SSAFY EC2)의 ECR Push용 IAM 사용자
@@ -32,7 +33,9 @@ infra/terraform/
 | EKS | 클러스터 1개 | API 엔드포인트 public, 허용 CIDR로 제한 |
 | Node Group `platform` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=platform` |
 | Node Group `service` | t4g.medium 1~3대(Cluster Autoscaler), 노드당 pod 110, gp3 50GB | 라벨 `gscode.kr/zone=service` |
-| RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일 |
+| RDS | PostgreSQL 16, db.t4g.small, gp3 30GB | Single-AZ, 백업 7일, 저장공간 자동 확장 없음. IAM 인증 켬, 파라미터 그룹 `gscode-postgres16`(pgaudit, 느린 쿼리 1초), `postgresql` 로그를 CloudWatch Logs로 30일 |
+| 앱 전용 DB 권한 | IAM 역할 `gscode-app-db-connect`(`app-db.tf`) | 앱 pod가 `<Namespace>.<ServiceAccount>`와 같은 DB 사용자에만 IAM 토큰으로 접속. 배포 플랫폼이 Pod Identity 연결을 만듦([ADR 0035](../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)) |
+| 경보 | SNS `gscode-ops-alerts`, CloudWatch 경보 3개 | RDS 남은 공간 10GB·5GB 아래, 연결 수 150 초과. `alarm_emails`로 받음 |
 | ECR 플랫폼 | `gscode/frontend`, `gscode/backend` | IMMUTABLE 태그, Push 시 스캔, 수명 주기 정책 |
 | ECR 사용자 앱 | `apps/<앱 이름>` (생성 템플릿) | Jenkins가 처음 Push할 때 같은 규칙으로 자동 생성 |
 | S3 운영 관리 | `gscode-ops-<account-id>` | 로그·앱 DB 백업·소스 아카이브·빌드 산출물, `logs/` 90일 후 삭제 |
@@ -369,6 +372,7 @@ flowchart LR
 
 - 앱 전용 계정 `gscode_app`(테이블 소유자): `/gscode/prod/db/app-password`. `gscode` Namespace의 Secret `db-app`에도 있으므로, 평소 조회는 이 계정으로 합니다.
 - 마스터 계정 `gscode_admin`: `/gscode/prod/rds/master-password`(`terraform output -raw rds_master_password_parameter`). 계정·권한·스키마 작업에만 씁니다.
+- 앱 DB 계정(`app-<ID>.<env>-<rw|admin>`)과 DB 제공 계정(`gscode_app_provisioner`)은 비밀번호가 없고 IAM 토큰으로만 로그인합니다([ADR 0035](../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)). 사람이 볼 때는 마스터 계정을 쓰거나 포털·운영 관리의 SQL 콘솔을 씁니다.
 
 ```bash
 # gscode_app으로 psql 실행 (종료하면 파드가 삭제됩니다). 비밀번호는 Secret에서 바로 읽어 화면에 나오지 않습니다.

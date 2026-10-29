@@ -24,6 +24,17 @@ class AppCleanupGuard(
         if (isInCleanup(app)) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
     }
 
+    /**
+     * 운영 관리 정리 작업이 진행 중이면 거절합니다. 프로젝트 삭제·이관(PROJ-09·10)이 진행 중인 비활성화와 엇갈리면,
+     * 사용자가 지운 앱에 비활성화 기록이 남아 백업으로 복구할 수 있는 앱처럼 보이기 때문입니다(S15P31A406-373).
+     * 중지된 앱은 작업이 없으면 지울 수 있습니다.
+     *
+     * @throws BusinessException 진행 중인 정리 작업이 있으면 409 ERR-SVC-01
+     */
+    fun requireNoRunningOperation(app: App) {
+        if (runningOperation(checkNotNull(app.id)) != null) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
+    }
+
     /** 운영 관리가 중지했거나(`STOPPED`·`ARCHIVED`) 정리 작업이 진행 중인 앱인지 봅니다. */
     fun isInCleanup(app: App): Boolean = app.status in CLEANUP_STATUSES || runningOperation(checkNotNull(app.id)) != null
 

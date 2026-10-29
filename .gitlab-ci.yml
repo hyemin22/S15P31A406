@@ -92,7 +92,7 @@ ops-backend:
     - changes:
         paths: *backend-shared-changes
 
-# 공용 DB 백업·삭제의 로컬 PostgreSQL 테스트 15개는 일반 build에서 환경변수가 없으면 건너뜁니다.
+# 공용 DB 백업·복구·삭제의 로컬 PostgreSQL 테스트 16개는 일반 build에서 환경변수가 없으면 건너뜁니다.
 # 별도 잡에서 서버·클라이언트를 준비하고, 기존과 같은 스크립트로 실행한 뒤 JUnit 누락·skip을 검사합니다.
 ops-backup-tests:
   extends: .gradle

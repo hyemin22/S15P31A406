@@ -3,6 +3,7 @@ package kr.co.gscode.deployment
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.jdbc.UncategorizedSQLException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
@@ -28,8 +29,10 @@ class SchemaTest(
                 "app",
                 "app_daily_access",
                 "app_data_source",
+                "app_database",
                 "app_favorite",
                 "app_health",
+                "app_sql_audit",
                 "data_source",
                 "lifecycle_event",
                 "member",
@@ -72,6 +75,103 @@ class SchemaTest(
         assertFailsWith<DataIntegrityViolationException> {
             insertPublishRequest(appId, memberId, "PENDING")
         }
+    }
+
+    @Test
+    fun `앱 DB 전환 중인 요청이 있으면 새 승인 대기 요청을 넣을 수 없다`() {
+        val memberId = insertMember()
+        val appId = insertReviewApp(memberId)
+        insertPromotion(appId, memberId, "PROMOTING", step = "CLONE", error = null)
+
+        assertFailsWith<DataIntegrityViolationException> {
+            insertPublishRequest(appId, memberId, "PENDING")
+        }
+    }
+
+    @Test
+    fun `전환 중은 단계를, 전환 실패는 단계와 실패 사유를 남기고, 다른 상태는 전환 칸을 비운다`() {
+        val memberId = insertMember()
+        val appId = insertReviewApp(memberId)
+        insertPromotion(appId, memberId, "PROMOTION_FAILED", step = "MIGRATE", error = "마이그레이션 실패")
+
+        assertRejected { insertPromotion(appId, memberId, "PROMOTING", step = null, error = null) }
+        assertRejected { insertPromotion(appId, memberId, "PROMOTION_FAILED", step = "MIGRATE", error = null) }
+        assertRejected { insertPromotion(appId, memberId, "CHANGE_REQUIRED", step = "MIGRATE", error = null) }
+    }
+
+    @Test
+    fun `앱 DB 이름은 앱 ID와 행 ID로 정해지고, 앱·환경마다 사용 중인 DB는 하나뿐이다`() {
+        val appId = insertReviewApp(insertMember())
+        val (id, name) =
+            checkNotNull(
+                jdbcTemplate.queryForObject(
+                    "INSERT INTO app_database (app_id, env, status) VALUES (?, 'PROD', 'ACTIVE') RETURNING app_database_id, name",
+                    { rs, _ -> rs.getLong(1) to rs.getString(2) },
+                    appId,
+                ),
+            )
+        assertEquals("app_${appId}_$id", name)
+        jdbcTemplate.update("INSERT INTO app_database (app_id, env, status) VALUES (?, 'PROD', 'CREATING')", appId)
+        jdbcTemplate.update("INSERT INTO app_database (app_id, env, status) VALUES (?, 'DEV', 'ACTIVE')", appId)
+
+        assertRejected { jdbcTemplate.update("INSERT INTO app_database (app_id, env, status) VALUES (?, 'PROD', 'ACTIVE')", appId) }
+        // 지운 상태는 지운 일시가 있어야 합니다.
+        assertRejected { jdbcTemplate.update("INSERT INTO app_database (app_id, env, status) VALUES (?, 'DEV', 'DROPPED')", appId) }
+    }
+
+    @Test
+    fun `SQL 실행 기록은 고칠 수 없다`() {
+        val memberId = insertMember()
+        val appId = insertReviewApp(memberId)
+        val databaseId = queryForId("INSERT INTO app_database (app_id, env) VALUES ($appId, 'DEV') RETURNING app_database_id")
+        jdbcTemplate.update(
+            """
+            INSERT INTO app_sql_audit (app_id, env, app_database_id, member_id, account, statement, sqlstate)
+            VALUES (?, 'DEV', ?, ?, 'RW', 'SELECT 1', '00000')
+            """.trimIndent(),
+            appId,
+            databaseId,
+            memberId,
+        )
+
+        assertFailsWith<UncategorizedSQLException> {
+            jdbcTemplate.update("UPDATE app_sql_audit SET statement = 'SELECT 2'")
+        }
+    }
+
+    /** 한 테스트 트랜잭션 안에서 실패를 여러 번 확인하려고, 실패한 문장만 SAVEPOINT로 되돌립니다. */
+    private fun assertRejected(block: () -> Unit) {
+        jdbcTemplate.execute("SAVEPOINT rejected")
+        assertFailsWith<DataIntegrityViolationException> { block() }
+        jdbcTemplate.execute("ROLLBACK TO SAVEPOINT rejected")
+    }
+
+    private fun insertReviewApp(memberId: Long): Long =
+        queryForId(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain)
+            VALUES ('심사 앱', 'FE_BE', 'DASHBOARD', $memberId, ${insertTemplate()}, 'review-app') RETURNING app_id
+            """.trimIndent(),
+        )
+
+    private fun insertPromotion(
+        appId: Long,
+        requesterId: Long,
+        status: String,
+        step: String?,
+        error: String?,
+    ) {
+        jdbcTemplate.update(
+            """
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, promotion_step, promotion_step_at, promotion_error)
+            VALUES (?, ?, 'test/review-app:1.0.0', '테스트', ?::publish_request_status, ?::promotion_step, CURRENT_TIMESTAMP, ?)
+            """.trimIndent(),
+            appId,
+            requesterId,
+            status,
+            step,
+            error,
+        )
     }
 
     private fun insertPublishRequest(

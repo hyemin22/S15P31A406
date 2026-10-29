@@ -31,7 +31,7 @@
   - 스타일은 Tailwind CSS 유틸리티 클래스와 테마 CSS 변수(`--primary` 등)로 작성하고, 클래스 병합은 `cn()`(`@/lib/utils`)을 씁니다.
   - 아이콘은 Lucide(`@lucide/vue`)만 씁니다.
 - 폰트는 **Pretendard**만 씁니다. npm 패키지 `pretendard`의 CSS를 import하고, Google Fonts 등 외부 웹 폰트 URL을 쓰지 않습니다.
-- 파비콘은 플랫폼·템플릿·앱 모두 GSCode 공통 아이콘(`public/`의 `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`)을 씁니다. 원본과 다시 만드는 법은 [`docs/assets/brand`](../../assets/brand/README.md)에 있습니다.
+- 파비콘은 플랫폼·템플릿·앱 모두 GS 심벌 공통 아이콘(`public/`의 `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`)을 씁니다. 사용자 앱 주소의 이 세 경로는 앱 대신 플랫폼이 응답합니다(S15P31A406-378). 원본과 다시 만드는 법은 [`docs/assets/brand`](../../assets/brand/README.md)에 있습니다.
 - 페이지 제목(`<title>`)은 `<화면 이름> | <서비스 이름>`입니다. 배포 포털은 `GSCode 배포 포털`, 운영 관리는 `GSCode 운영 관리`를 서비스 이름으로 쓰고, 화면 이름은 라우트 `meta.title`에 둡니다(없으면 서비스 이름만). 오류 화면은 `<상태 코드> · <오류 제목> | GSCode`입니다.
 - 테스트: Vitest(단위), Playwright(E2E)
 

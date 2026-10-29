@@ -8,6 +8,7 @@ import kr.co.gscode.management.lifecycle.domain.AppSummary
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
+import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
@@ -156,8 +157,8 @@ class AppRuntimeRepository(
     }
 
     /**
-     * 이번 중지 뒤에 앞선 폐기 시도가 만든 백업을 조회한다(기능 명세서 9.3.9). 자원 제거·데이터 삭제가 실패해 다시 폐기할 때,
-     * 이미 일부를 지운 데이터로 새 백업을 만들지 않고 이 백업을 쓴다. 재시작했다가 다시 중지했으면 그 뒤의 기록만 본다.
+     * 이번 중단 뒤에 앞선 비활성화 시도가 만든 백업을 조회한다(기능 명세서 9.3.9). 데이터 삭제가 실패해 다시 비활성화할 때,
+     * 이미 일부를 지운 데이터로 새 백업을 만들지 않고 이 백업을 쓴다. 재시작했다가 다시 중단했거나 백업으로 복구했으면 그 뒤의 기록만 본다.
      *
      * @param appId 앱 ID
      * @return 백업 S3 키. 없으면 null
@@ -169,7 +170,7 @@ class AppRuntimeRepository(
                 SELECT e.backup_key FROM lifecycle_event e
                 WHERE e.app_id = :appId AND e.event_type = 'DISPOSE_FAILED' AND e.backup_key IS NOT NULL
                   AND e.lifecycle_event_id > COALESCE(
-                    (SELECT max(s.lifecycle_event_id) FROM lifecycle_event s WHERE s.app_id = :appId AND s.event_type = 'STOPPED'), 0)
+                    (SELECT max(s.lifecycle_event_id) FROM lifecycle_event s WHERE s.app_id = :appId AND s.event_type IN ('STOPPED', 'RESTORED')), 0)
                 ORDER BY e.lifecycle_event_id DESC
                 LIMIT 1
                 """.trimIndent(),
@@ -177,6 +178,68 @@ class AppRuntimeRepository(
             .query(String::class.java)
             .optional()
             .orElse(null)
+
+    /**
+     * 폐기 백업을 만든 날(KST)을 조회한다. 그 키를 처음 남긴 폐기 기록의 날짜이고, 다시 폐기해 앞선 시도의 백업을 쓰면 그 시도의 날이다.
+     *
+     * @param appId 앱 ID
+     * @param backupKey 백업 S3 키
+     * @return 백업을 만든 날. 이번 작업에서 만들어 아직 기록이 없으면 null
+     */
+    fun findBackupMadeOn(
+        appId: Long,
+        backupKey: String,
+    ): LocalDate? =
+        jdbcClient
+            .sql(
+                """
+                SELECT ops_kst_date(min(e.created_at)) FROM lifecycle_event e
+                WHERE e.app_id = :appId AND e.backup_key = :backupKey AND e.event_type IN ('DISPOSE_FAILED', 'DISPOSED')
+                """.trimIndent(),
+            ).param("appId", appId)
+            .param("backupKey", backupKey)
+            .query(LocalDate::class.java)
+            .list()
+            .firstOrNull()
+
+    /**
+     * 마지막 비활성화(`DISPOSED`) 기록의 백업 S3 키를 조회한다. 백업 복구(9.3.12)가 이 백업을 되살린다.
+     *
+     * @param appId 앱 ID
+     * @return 백업 S3 키. 비활성화 기록이 없거나 백업할 데이터가 없던 앱이면 null
+     */
+    fun findDisposedBackupKey(appId: Long): String? =
+        jdbcClient
+            .sql(
+                """
+                SELECT e.backup_key FROM lifecycle_event e
+                WHERE e.app_id = :appId AND e.event_type = 'DISPOSED'
+                ORDER BY e.lifecycle_event_id DESC
+                LIMIT 1
+                """.trimIndent(),
+            ).param("appId", appId)
+            .query(String::class.java)
+            .list()
+            .firstOrNull()
+
+    /**
+     * 비활성이 아닌 다른 앱이 이 앱과 같은 이름이나 도메인을 쓰는지 확인한다. 쓰면 복구해 상태를 바꿀 때 UNIQUE 제약에 막힌다.
+     * 배포 플랫폼은 복구할 수 있는 앱의 이름·도메인을 다른 앱에 주지 않지만, 그 규칙 전에 만든 앱이 있을 수 있다.
+     *
+     * @param appId 앱 ID
+     */
+    fun isNameOrDomainTaken(appId: Long): Boolean =
+        jdbcClient
+            .sql(
+                """
+                SELECT EXISTS (
+                  SELECT 1 FROM app a JOIN app o ON o.app_id <> a.app_id AND (o.name = a.name OR o.domain = a.domain)
+                  WHERE a.app_id = :appId AND o.status <> 'DISPOSED'
+                )
+                """.trimIndent(),
+            ).param("appId", appId)
+            .query(Boolean::class.java)
+            .single()
 
     /** 배포 산출물이 있는 환경을 앱의 환경으로 본다(기능 명세서 0.4). */
     private fun ResultSet.toRuntime(): AppRuntime =

@@ -25,10 +25,10 @@
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` (`data_source.permission`은 이 타입의 배열) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` |
 | `member_status` | `ACTIVE`, `INACTIVE` |
-| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` |
+| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인 뒤 앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) |
 | `template_status` | `ACTIVE`, `DEPRECATED` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` (`agent_client_connection.tool`) |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006) (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` (`app_daily_access.env`, `app_health.env`) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` (운영 관리 전용) |
 
@@ -62,11 +62,13 @@
 | `ops_lifecycle_operation(type)`, `ops_lifecycle_result(type)` | 함수 | 기록 종류를 작업(`STOP` 등)과 결과(`IN_PROGRESS`·`SUCCEEDED`·`FAILED`)로 바꿉니다 |
 | `ops_app_running_operation(app_id)` | 함수 | 앱에 진행 중인 작업의 시작 기록(`*_STARTED` 행). 없으면 빈 결과. 실행기가 이 기록을 가져가 절차를 진행합니다 |
 | `ops_app_current_operation(app_id)` | 함수 | 앱에 진행 중인 작업. 없으면 NULL. 배포 플랫폼도 앱 행을 잠근 뒤 이 함수로 개발 배포·공개 심사 요청·공개 승인을 거절할지 정합니다 |
-| `ops_app_health_checked(app_id)` | 함수 | 지금 헬스체크 대상인지(기능 명세서 9.1.4). 백엔드가 있는 앱이고, 가동 중이면서 진행 중 작업이 없거나 재시작·복구 작업 중이면 true. 헬스체크·헬스 조회(OPS-02)·목록·요약이 씁니다 |
+| `ops_app_health_checked(app_id)` | 함수 | 지금 헬스체크 대상인지(기능 명세서 9.1.4). 백엔드가 있는 앱이고, 가동 중이면서 진행 중 작업이 없거나 재시작 작업 중이면 true(백업 복구는 중단으로 끝나 대상 아님). 헬스체크·헬스 조회(OPS-02)·목록·요약이 씁니다 |
 | `ops_app_health(app_id)` | 함수 | 앱 단위 헬스(기능 명세서 0.4, API `Health`). 대상이 아니거나 배포가 없으면 `NOT_APPLICABLE`, 대상이면 PROD(없으면 DEV)의 `app_health`, 첫 검사 전이면 `STARTING`. 목록의 헬스 필터와 요약의 장애 수가 씁니다 |
-| `ops_app_lifecycle(today)` | 함수 | 앱별 파생 상태(심사 중, 비활성, 감지일·알림일·응답 기한, 관리자 알림 여부, 자동 중지 대상·자동 재시도 중단, 단계 진입일·다음 단계 예정일, 진행 중·직전 작업, 최근 백업, 백업 대상). `today`는 KST 날짜. 반환 열을 바꾸는 버전 문서는 `DROP FUNCTION` 뒤 `CREATE`합니다 |
+| `ops_app_restorable(app_id)` | 함수 | 비활성 앱을 백업으로 복구할 수 있는지(기능 명세서 9.3.12). 정리 배치가 비활성화했고(`DISPOSED` 기록) 그 뒤 복구(`RESTORED`)·최종 정리(`PURGED`)가 없으면 true(복구한 뒤 배포 플랫폼에서 삭제한 앱은 false). 배포 플랫폼도 이 함수로 복구할 수 있는 앱의 이름·도메인을 다른 앱에 주지 않습니다 |
+| `ops_app_lifecycle(today)` | 함수 | 앱별 파생 상태(심사 중, 비활성, 감지일·알림일·응답 기한, 관리자 알림 여부, 자동 중지 대상·자동 재시도 중단, 단계 진입일·다음 단계 예정일, 진행 중·직전 작업, 최근 백업, 백업 대상, 비활성 예고 대상, 복구 가능). `today`는 KST 날짜. 반환 열을 바꾸는 버전 문서는 `DROP FUNCTION` 뒤 `CREATE`합니다 |
 
 - 헬스 판정(`ops_app_health_checked`, `ops_app_health`)은 `app_health`와 진행 중 작업으로 계산합니다. 헬스체크 대상 규칙을 바꾸면 이 두 함수만 고칩니다.
 - 기록 순서는 `lifecycle_event_id`로 정합니다. 한 트랜잭션 안의 기록은 `created_at`이 같기 때문입니다.
 - 작업 결과(성공·`*_FAILED`)는 시작 기록과 같은 수행자로 남깁니다(자동이면 NULL). 자동 중지 실패 횟수를 이 값으로 셉니다.
-- 심사 중은 앱의 **가장 최근** 공개 요청으로 판정합니다(승인 대기, 또는 보완 요청 후 30일 이내).
+- 심사 중은 앱의 **가장 최근** 공개 요청으로 판정합니다(승인 대기, 승인 뒤 앱 DB 전환 중(`PROMOTING`), 또는 보완 요청 후 30일 이내).
+- 백업 대상(`backup_target`)은 「앱 전용 DB」(`SHARED_RDBMS` + `PRIVATE_APP_TABLE`) 데이터 소스가 있고 공개 DB(`app_database`의 `PROD`·`ACTIVE` 행)가 있으면 `APP_DB`입니다([ADR 0035](../../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11절, [0010](../../../docs/wiki/02-architecture/db-changes/0010-2026-10-29-app-database.md)). 그 밖에는 운영 관리가 `APP_DB`로 옮길 때까지(S15P31A406-350) 이전 판정(`POD_DB`·`SHARED_DB_TABLES`·`NONE`)을 그대로 줍니다.
