@@ -85,11 +85,11 @@ const STAGE_INFO: Record<
   Exclude<Stage, 'ACTIVE'>,
   { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
 > = {
-  INACTIVE: { label: '비활성', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
-  STOPPED: { label: '중지', tone: 'neutral', enteredOn: '중지일', nextStageOn: '폐기 예정일' },
-  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중지 30일이 지나 다음 정리 배치에서 폐기됩니다.
-  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '폐기 예정일' },
-  DISPOSED: { label: '폐기', tone: 'neutral', enteredOn: '폐기일', nextStageOn: '백업 삭제일' },
+  INACTIVE: { label: '미접속', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
+  STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '비활성 예정일' },
+  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 30일이 지나 다음 정리 배치에서 비활성이 됩니다.
+  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '비활성 예정일' },
+  DISPOSED: { label: '비활성', tone: 'neutral', enteredOn: '비활성일', nextStageOn: '백업 삭제일' },
 }
 
 const service = ref<ServiceDetail | null>(null)
@@ -193,14 +193,15 @@ const lifecycleRows = computed(() => {
     label: info.nextStageOn,
     value: box.nextStageOn ? `${formatMonthDay(box.nextStageOn)}${daysText(box.daysLeft)}` : '—',
   })
-  // 백업은 폐기 직전에 만듭니다(기능 명세서 9.3.5).
-  if (box.stage === 'DISPOSED') rows.push({ label: '폐기 전 백업', value: backupText(box) })
+  // 백업은 비활성으로 데이터를 지우기 직전에 만듭니다(기능 명세서 9.3.5).
+  if (box.stage === 'DISPOSED') rows.push({ label: '비활성 전 백업', value: backupText(box) })
   return rows
 })
 
+// 미접속 단계는 화면에 보이지 않습니다(S15P31A406-364). 정리 박스는 중단·비활성일 때만 그립니다.
 const stageInfo = computed(() => {
   const stage = service.value?.lifecycle.stage
-  return stage && stage !== 'ACTIVE' ? STAGE_INFO[stage] : null
+  return stage && stage !== 'ACTIVE' && stage !== 'INACTIVE' ? STAGE_INFO[stage] : null
 })
 
 // 실패한 작업은 HTTP 오류가 아니라 lastOperation으로 남습니다(API 명세서 정리 API).
@@ -212,8 +213,8 @@ const lastFailure = computed(() => {
   return `${formatMonthDayTime(last.finishedAt)} ${OPERATION_LABEL[last.operation]}에 실패했습니다.${detailText} 실패 단계는 처리 이력에서 확인하세요.`
 })
 
-// 정리 작업(OPS-06 중지, OPS-07 재시작)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
-// 중지는 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·연장은 확인만 받습니다.
+// 정리 작업(OPS-06 중단, OPS-07 재시작)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
+// 중단은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·연장은 확인만 받습니다.
 // 연장은 바로 끝나는 요청(200)이라 결과 기록(done·failed)을 기다리지 않습니다.
 type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'EXTEND'>
 
@@ -239,18 +240,18 @@ const ACTIONS: Record<
   }
 > = {
   STOP: {
-    button: '서비스 중지',
-    title: '서비스 중지',
-    submit: '중지',
+    button: '서비스 중단',
+    title: '서비스 중단',
+    submit: '중단',
     destructive: true,
     description:
-      '을(를) 중지합니다. 주소를 닫고 실행을 멈춥니다. 데이터는 그대로 두며, 30일 안에 재시작하지 않으면 데이터를 백업한 뒤 폐기합니다.',
-    reasonLabel: '중지 사유',
-    placeholder: '예: 사용 부서 요청으로 중지',
+      '을(를) 중단합니다. 주소를 닫고 실행을 멈춥니다(서버 다운). 코드와 데이터는 그대로 두며, 30일 안에 재시작하지 않으면 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.',
+    reasonLabel: '중단 사유',
+    placeholder: '예: 사용 부서 요청으로 중단',
     start: stopService,
-    started: '중지를 시작했습니다.',
-    done: { type: 'STOPPED', text: '중지를 마쳤습니다.' },
-    failed: { type: 'STOP_FAILED', text: '중지하지 못했습니다.' },
+    started: '중단을 시작했습니다.',
+    done: { type: 'STOPPED', text: '중단을 마쳤습니다.' },
+    failed: { type: 'STOP_FAILED', text: '중단하지 못했습니다.' },
   },
   RESTART: {
     button: '서비스 재시작',
@@ -272,7 +273,7 @@ const ACTIONS: Record<
     submit: '연장',
     destructive: false,
     description:
-      '의 사용 기한을 지금부터 90일 뒤로 바꿉니다. 비활성이면 풀리고, 담당자에게 연장 완료 알림이 갑니다.',
+      '의 사용 기한을 지금부터 90일 뒤로 바꿉니다. 자동 중단 대상에서 빠지고, 담당자에게 연장 완료 알림이 갑니다.',
     reasonLabel: null,
     placeholder: '',
     start: (projectId) => extendService(projectId),
@@ -434,7 +435,7 @@ async function submitOwner() {
     if (field) {
       ownerError.value = field.reason
     } else if (error instanceof ApiError && error.status === 409) {
-      // 409: 중지됐거나 다른 작업이 시작됐으므로 다시 불러옵니다. 버튼이 사라질 수 있어 안내를 화면 위쪽에 둡니다.
+      // 409: 중단됐거나 다른 작업이 시작됐으므로 다시 불러옵니다. 버튼이 사라질 수 있어 안내를 화면 위쪽에 둡니다.
       ownerDialogOpen.value = false
       notice.value = { text: errorMessage(error, '서비스를 찾을 수 없습니다.'), failed: true }
       await Promise.all([history.reload(), load()])
@@ -811,9 +812,6 @@ watch(
             {{ STATUS_INFO[service.status].label }}
           </StatusBadge>
           <StatusBadge v-if="service.reviewing" tone="warning">심사 중</StatusBadge>
-          <StatusBadge v-if="service.lifecycle.stage === 'INACTIVE'" tone="warning">
-            비활성
-          </StatusBadge>
           <StatusBadge v-if="service.currentOperation" tone="info">
             {{ OPERATION_LABEL[service.currentOperation.operation] }} 진행 중
           </StatusBadge>
@@ -1060,7 +1058,7 @@ watch(
         </div>
       </dl>
       <p v-if="service.lifecycle.autoStopHalted" class="text-caption text-muted-foreground">
-        자동 정리 중단 중이라 현업자 알림과 자동 중지를 건너뜁니다.
+        자동 정리가 멈춰 현업자 알림과 자동 중단을 건너뜁니다.
       </p>
     </SectionCard>
 
