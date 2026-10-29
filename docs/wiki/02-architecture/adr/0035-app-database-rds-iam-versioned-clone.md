@@ -253,7 +253,7 @@ sequenceDiagram
 ```
 
 - HOOK-01은 이미지를 기록하고 곧바로 응답합니다. DB 만들기·커밋은 비동기로 하고 `develop_deploy_status`는 `DEPLOYING`입니다. DB 준비가 실패하면 `FAILED`와 실패 사유(DEP-09 플랫폼 쪽 실패)를 남깁니다.
-- 마이그레이션 Job이 실패하면 release가 동기화 실패이므로 DEP-06이 실패로 보고, 플랫폼은 Argo CD에서 그 Job의 로그를 읽어 실패 사유에 보여 줍니다.
+- 마이그레이션 Job이 실패하면 release가 동기화 실패이므로 DEP-06이 실패로 보고, 플랫폼은 Argo CD에서 그 Job의 로그를 읽어 실패 사유에 보여 줍니다. 로그를 읽으려면 Argo CD 플랫폼 계정(`gscode-platform`)에 `logs, get` 권한이 필요합니다(구현은 [16](#16-확인용-배포-연결-작업-6-s15p31a406-346)).
 
 #### 확인용 배포: 공개 중인 앱 업데이트
 
@@ -608,7 +608,7 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
 - **기준 30초(제안)를 넘으면 경고**합니다. 막지는 않습니다. 공개 승인 때 같은 마이그레이션이 쓰기 잠금 안에서 돌므로(5), 잠금이 그만큼 길어질 수 있음을 알리려는 것입니다.
   - 확인용 배포 결과(DEP-06, MCP `get_pipeline_status`)와 공개 요청 화면: 「마이그레이션이 테스트 DB에서 N초 걸렸습니다. 공개 승인 때 그동안 공개 앱의 저장이 막힙니다」.
   - 승인 상세(APR-02)의 「이번 공개로 적용할 마이그레이션」 옆에 같은 시간과 경고.
-- 작업 6(S15P31A406-346)에서 구현합니다.
+- 작업 6(S15P31A406-346)에서 구현했습니다([16](#16-확인용-배포-연결-작업-6-s15p31a406-346)). 승인 상세(APR-02) 옆 표시는 공개 승인 전환(작업 7)에서 합니다.
 
 #### 실행 중: 느린 쿼리 (pg_stat_statements)
 
@@ -623,7 +623,7 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
   - 통계는 서버 재시작이나 `pg_stat_statements_reset()` 때 비워집니다. 운영 관리가 직전 값과의 차이로 기간별 횟수를 셉니다.
 - 파라미터 그룹의 `log_min_duration_statement`(1초)는 그대로 둡니다. RDS가 인스턴스에 사흘 보관하는 원본 로그에서 조사할 때 씁니다(CloudWatch로 내보내지 않음).
 - `auto_explain`(실행 계획 기록)은 쓰지 않습니다.
-- 구현은 작업 6(S15P31A406-346)에서 운영 관리 INT-06과 함께 합니다.
+- 구현은 작업 6(S15P31A406-346)의 범위였지만, 운영 관리(INT-06·LOG-01, 출처 `DB`)를 함께 바꾸는 일이라 **별도 MR로 나눴습니다**([16](#16-확인용-배포-연결-작업-6-s15p31a406-346) 「남은 일」). 그 전에 사람이 할 일은 플랫폼 DB에 `CREATE EXTENSION pg_stat_statements`(마스터 계정)와 운영 관리가 쓰는 계정에 `GRANT pg_read_all_stats`입니다.
 
 ### 15. 앱 DB 제공 모듈 (작업 3, S15P31A406-343)
 
@@ -663,6 +663,24 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 - **테스트**: 단위 테스트(이름·HMAC·IAM 토큰 서명·역할 설정·Pod Identity·CloudWatch·kubectl Secret은 가짜 클라이언트)와 Testcontainers PostgreSQL 16 통합 테스트(DB 만들기, 역할 권한, 크기 트리거, 쓰기 잠금, 용량 예약, 복제·백업·복원, 지우기). 복제·백업 테스트는 PG16 도구가 있어야 하므로 CI 잡 `deployment-app-db-tests`가 따로 돌립니다.
 - **남은 일**(작업 3 범위 중 이 MR 밖): 1분 크기 측정의 주기 실행과 80%·한도 초과 알림, ERR-ADB-01·앱 몫 80% 관리자 알림, 「공간 정리」(`VACUUM FULL`), 복제 수를 올릴 때 제한 계정 연결 한도(`2 × 복제 수 + 1`) 바꾸기, 배포 플랫폼 운영 환경 변수(플랫폼 앱 차트)와 `env.databaseServer.sizeGuard` 값 넣기.
 
+### 16. 확인용 배포 연결 (작업 6, S15P31A406-346)
+
+15절의 모듈을 확인용 배포(DEP-01, HOOK-01, HOOK-04, DEP-06·09)에 연결했습니다.
+
+- **켜기**: DEP-01·MCP `request_dev_deploy`의 `appDatabase`(11절). `FE_BE`만 받고(ERR-ADB-03), 공개 DB가 있으면 끄기를 거절합니다(ERR-ADB-04). 기능 플래그가 꺼져 있거나 「앱 전용 DB」 데이터 소스가 없으면 ERR-ADB-05(503)입니다. 플래그가 꺼진 서버에서는 이미 켠 앱도 테스트 DB 없이 지금처럼 배포합니다. 켜진 채 요청하면 `checkCapacity`로 1차 차단합니다.
+- **HOOK-01 이후**: 웹훅은 커밋하지 않고 `DEPLOYING`으로 바로 응답하고, 트랜잭션이 커밋된 뒤 배포 플랫폼의 작업 스레드(`DevAppDatabaseDeployer`)가 15절 「확인용 배포에서의 순서」대로 진행합니다. 단계는 앱의 `develop_deploy_db_step`(`PREPARE_APP` → `CREATE_DATABASE` → `MIGRATE` → `ACTIVATE`), 실패 사유는 `develop_deploy_error`에 남깁니다([DB 변경 0012](../db-changes/0012-2026-10-29-app-develop-deploy-db-step.md), 사용자 결정 2026-10-29).
+  - 커밋 순서(3절): `app.yaml`에 `appDatabase: true`가 없을 때만 먼저 커밋하고, `<앱>-routing`이 그 커밋 이후 리비전으로 Synced·Healthy가 될 때까지 5초 간격으로 최대 5분 기다린 뒤 `prepareApp`을 부릅니다. 이미 켜진 앱도 배포마다 `prepareApp`을 부릅니다(멱등). 그다음 `createTestDatabase` → release 커밋(`database: {name, env: dev}`)입니다.
+  - 반영 판정: release에 `database`가 있으면, release Application의 마지막 동기화 작업이 그 커밋 이후 리비전에서 `Failed`·`Error`일 때 유예 없이 실패입니다(PreSync 마이그레이션 실패). 그 밖의 판정은 지금과 같습니다. 테스트 DB를 준비하는 동안(`PREPARE_APP`·`CREATE_DATABASE`)은 반영 판정을 하지 않습니다(app.yaml 커밋의 알림으로 끝내지 않음).
+  - 반영이 끝나면(성공·실패) 다시 작업 스레드가 마이그레이션 Job(`<release Application>-migrate`)의 `migrate` 컨테이너 시작·종료 시각을 Argo CD 리소스 API로 읽어 `recordMigrationDuration`을 부르고, 성공이면 `activate` → `dropRetired(이전 테스트 DB)`, 실패면 `discard`입니다. 마이그레이션 실패는 Job 로그 끝 100줄(비밀값 가림)을 실패 사유에 붙입니다. 마이그레이션은 끝났는데 새 pod가 뜨지 못하면 단계 `ACTIVATE`의 실패입니다.
+  - 앱 DB를 쓰는 배포가 실패로 끝난 뒤 나중에 반영돼도 성공으로 바로잡지 않습니다(새 테스트 DB를 지웠음).
+  - 진행 중에 새 배포를 요청하거나 공개 심사·운영 관리 정리가 시작되면, 다음 단계에서 멈추고 만든 테스트 DB를 지웁니다. 새 배포가 release를 커밋하면 이전 배포가 남긴 `CREATING` 테스트 DB도 지워 예약을 돌려줍니다.
+  - 중단 복구: 배포 플랫폼이 다시 뜨면 `PREPARE_APP`·`CREATE_DATABASE`에 있던 배포는 실패(다시 요청 안내)로 끝내고 만든 DB를 지웁니다. 반영은 끝났는데 테스트 DB를 바꾸지 못한 배포는 같은 처리를 다시 합니다. 작업 스레드는 배포 플랫폼 pod마다 있으므로 복제 수 1을 전제로 합니다.
+- **DEP-02**: 「앱 전용 DB」 데이터 소스가 든 공개 요청은 저장하기 전에 `checkCapacity`로 1차 차단합니다(13절). 플래그가 꺼진 서버는 보지 않습니다.
+- **DEP-06·09**: 단계 목록의 `Deploy Dev` 앞에 `App Database`(테스트 DB)를 넣고 `database`(단계·상태·마이그레이션 걸린 시간·30초 경고)를 줍니다. 준비 단계 실패는 `platformFailure`, 마이그레이션 실패는 코드 수정 요청입니다. 마이그레이션 경고는 PROJ-02 `appDatabase.migrationWarning`으로 공개 요청 화면에도 보여 줍니다.
+- **포털**: 확인용 배포 화면의 「테스트 DB 사용」과 안내 문구(6절), 공개 요청 화면의 마이그레이션 경고([화면 명세](../../01-project/screens.md) DEP-01·03).
+- **사람이 할 일**: DB 변경 0012 적용(배포 플랫폼 릴리스 전), Argo CD 플랫폼 계정에 `logs, get`(`infra/k8s/eks/argocd-values.yaml`을 Helm으로 다시 적용), 운영에서 켤 때 `APP_DB_ENABLED=true`와 15절 설정, 배포 정의 저장소 앱 차트(MR !10) 병합, 「앱 전용 DB」 데이터 소스 표시 이름(작업 13).
+- **남은 일**: 느린 쿼리(14절 `pg_stat_statements`)를 운영 관리 INT-06·LOG-01에 출처 `DB`로 더하는 일은 별도 MR입니다. 승인 상세(APR-02)의 마이그레이션 시간 표시는 작업 7입니다.
+
 ## 영향
 
 - **ADR 0011 일부 수정**: 앱 DB가 있는 앱의 승인은 즉시 끝나지 않는 비동기 전환입니다. 승인 API는 202로 답하고, 실패하면 공개 요청이 전환 실패로 끝납니다(승인을 되돌리는 502가 아님). 앱 DB가 없는 앱은 그대로입니다.
@@ -696,7 +714,7 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 | 3 | (모듈은 S15P31A406-343, 15절) 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구. 용량 관리(13): 잠금 아래 예약 계산(2차 차단)·`CREATING` 예약, 크기 확인 함수(`gscode_guard`), 계정 제한(문장 시간·연결 수·임시 파일), 1분 크기 측정·알림, ERR-ADB-01 관리자 알림, 「공간 정리」(`VACUUM FULL`), 트리거를 붙이는 플랫폼 이미지 | 배포 플랫폼 | 2 (운영 반영은 1) |
 | 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(Flyway 뒤 크기 확인 트리거 붙이기), 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
 | 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플, 연결 풀 1, `GS001` 안내, `ddl-auto` 고정)과 가드레일 규칙(Jenkins 정적 검사, 14). S15P31A406-345 | 가드레일 | — (4와 병행) |
-| 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구). DEP-01·02의 용량 확인(1차 차단, ERR-ADB-01)과 공간 부족 실패 사유. 마이그레이션 걸린 시간 기록과 30초 경고(14). S15P31A406-346 | 배포 플랫폼·포털 | 3, 4, 5 |
+| 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구). DEP-01·02의 용량 확인(1차 차단, ERR-ADB-01)과 공간 부족 실패 사유. 마이그레이션 걸린 시간 기록과 30초 경고(14). S15P31A406-346([16](#16-확인용-배포-연결-작업-6-s15p31a406-346), 느린 쿼리는 남음) | 배포 플랫폼·포털 | 3, 4, 5 |
 | 7 | 공개 승인 비동기 전환(APR-03 202, 상태 기계·중단 복구, 실패 처리, 알림, 승인 상세의 마이그레이션 목록, 앱 상세 표시). APR-03의 용량 재확인(1차), 쓰기 잠금 전 예약(2차)과 「앱 DB 공간 확보」 실패 단계 | 배포 플랫폼·포털 | 2, 3, 6 |
 | 8 | SQL 콘솔: ADB-01·02, SQL-01·03, 포털 앱 상세 「앱 DB」 카드 | 배포 플랫폼·포털 | 2, 3 |
 | 9 | 관리자 SQL 콘솔: SQL-02, 운영 관리 서비스 상세 「앱 DB」 | 배포 플랫폼·운영 관리 프론트 | 8 |

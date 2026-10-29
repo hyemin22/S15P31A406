@@ -85,6 +85,9 @@ enum class ErrorCode(
         "ERR-ADB-02",
         "앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요.",
     ),
+    APP_DB_UNSUPPORTED_APP_TYPE(HttpStatus.CONFLICT, "ERR-ADB-03", "앱 전용 DB는 백엔드가 있는 앱(FE_BE)만 쓸 수 있습니다."),
+    APP_DB_PUBLIC_DATABASE_EXISTS(HttpStatus.CONFLICT, "ERR-ADB-04", "공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다."),
+    APP_DB_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ADB-05", "앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 

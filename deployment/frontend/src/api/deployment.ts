@@ -43,9 +43,20 @@ export interface DeploymentCanceled {
   status: DevDeployStatus
 }
 
-/** DEP-01 개발 배포 요청. gitRef는 브랜치 이름이나 커밋 SHA입니다. */
-export function requestDevDeploy(projectId: number, gitRef: string): Promise<DeploymentStarted> {
-  return post<DeploymentStarted>(`/projects/${projectId}/deployments/dev`, { gitRef })
+/**
+ * DEP-01 개발 배포 요청. gitRef는 브랜치 이름이나 커밋 SHA입니다.
+ * appDatabase는 앱 전용 DB(테스트 DB)를 켜거나(true) 끕니다(false). 지금 설정 그대로면 보내지 않습니다(undefined).
+ * 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-03, 공개 DB가 있는데 끄면 ERR-ADB-04(모두 409)입니다.
+ */
+export function requestDevDeploy(
+  projectId: number,
+  gitRef: string,
+  appDatabase?: boolean,
+): Promise<DeploymentStarted> {
+  return post<DeploymentStarted>(`/projects/${projectId}/deployments/dev`, {
+    gitRef,
+    ...(appDatabase === undefined ? {} : { appDatabase }),
+  })
 }
 
 /** DEP-10 빌드 로그. 담당 현업자와 관리자만 볼 수 있고, 빌드 기록이 없으면 ERR-DEP-01(404)입니다. */

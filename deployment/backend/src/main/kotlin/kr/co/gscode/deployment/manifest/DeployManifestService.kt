@@ -4,6 +4,7 @@ import kr.co.gscode.deployment.appenv.AppEnvRelease
 import kr.co.gscode.deployment.appenv.AppEnvStore
 import kr.co.gscode.deployment.appenv.DisabledAppEnvStore
 import kr.co.gscode.deployment.argocd.ArgoCdClient
+import kr.co.gscode.deployment.argocd.JobContainerState
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -35,14 +36,69 @@ class DeployManifestService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** 배포 정의 저장소를 쓸 수 있게 설정됐는지입니다. */
+    val isEnabled: Boolean
+        get() = store.isEnabled
+
+    /**
+     * 앱 DB를 처음 켤 때 `app.yaml`에 `appDatabase: true`를 커밋합니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3절
+     * 「커밋 순서」 1). 라우팅 차트가 앱 Namespace에 ServiceAccount 넷을 만듭니다. 커밋했으면 그 커밋, 이미 켜져 있거나 저장소 설정이 없으면 null입니다.
+     */
+    fun enableAppDatabase(app: App): ManifestCommit? {
+        if (!store.isEnabled) return null
+        val directory = AppDirectory(app)
+        val current = store.read(directory.appFile)
+        if (AppManifest.isAppDatabaseOn(current)) return null
+        val content = AppManifest.of(app, directory, current, appDatabase = true).render()
+        return commitIfChanged(directory, "deploy: ${directory.name} 앱 DB 켜기", listOf(FileChange(directory.appFile, content, current)))
+    }
+
+    /**
+     * 「커밋 순서」 2: 라우팅 Application이 [commit] 이후 리비전으로 Synced·Healthy인지입니다. 그래야 ServiceAccount가 있습니다.
+     * 저장소나 Argo CD 설정이 없으면 기다릴 것이 없으므로 true입니다.
+     */
+    fun isRoutingReady(
+        app: App,
+        commit: ManifestCommit,
+    ): Boolean {
+        if (!store.isEnabled || !argoCd.isEnabled) return true
+        val application = argoCd.findApplication(AppDirectory(app).routingApplication) ?: return false
+        val reflected = application.syncRevision?.let { store.isAncestor(commit.sha, it) } == true
+        return reflected && application.isSynced && application.isHealthy
+    }
+
+    /**
+     * release의 앱 DB 마이그레이션 Job(`<release Application>-migrate`, ADR 0035 4절)에서 Flyway 컨테이너(`migrate`) 상태를 읽습니다.
+     * Job이 없거나(앱 DB를 쓰지 않는 release, 아직 PreSync 전) 읽지 못하면 null입니다.
+     */
+    fun migrationJob(
+        app: App,
+        deploymentId: DeploymentId,
+    ): JobContainerState? {
+        if (!argoCd.isEnabled) return null
+        val application = AppDirectory(app).releaseApplication(deploymentId.value)
+        return argoCd.findJobContainer(application, migrationJobName(application), MIGRATE_CONTAINER)
+    }
+
+    /** 마이그레이션 Job의 Flyway 로그 끝 [tailLines]줄입니다. 읽지 못하면 null입니다(Argo CD RBAC `logs, get`이 필요). */
+    fun migrationLog(
+        app: App,
+        deploymentId: DeploymentId,
+        job: JobContainerState,
+        tailLines: Int,
+    ): String? =
+        argoCd.readLogs(AppDirectory(app).releaseApplication(deploymentId.value), job.namespace, job.podName, MIGRATE_CONTAINER, tailLines)
+
     /**
      * 웹훅(HOOK-01)으로 받은 성공한 빌드를 개발 주소에 배포합니다. release를 추가하고 개발 주소가 그 release를 가리키게 합니다.
      * 배포 정의에 넣었으면(이미 같아 커밋하지 않은 경우 포함) true, 저장소 설정이 없거나 digest가 없어 넣지 않았으면 false입니다.
+     * 앱 DB를 쓰는 배포는 [database]에 테스트 DB를 적습니다(`database: {name, env: dev}`, ADR 0035 3절 「커밋 순서」 4).
      */
     fun deployDev(
         app: App,
         deploymentId: DeploymentId,
         imageName: String,
+        database: ReleaseDatabase? = null,
     ): Boolean {
         if (!store.isEnabled) return false
         val artifact =
@@ -62,12 +118,13 @@ class DeployManifestService(
             if (app.type.isStatic) {
                 ReleaseManifest(release, directory.namespace, artifact = artifact.reference)
             } else {
-                ReleaseManifest(release, directory.namespace, image = artifact.reference).withEnv(currentEnv(app))
+                ReleaseManifest(release, directory.namespace, image = artifact.reference, database = database).withEnv(currentEnv(app))
             }
 
+        val appText = store.read(directory.appFile)
         val changes =
             listOf(
-                FileChange(directory.appFile, AppManifest.of(app, directory).render(), store.read(directory.appFile)),
+                FileChange(directory.appFile, AppManifest.of(app, directory, appText).render(), appText),
                 FileChange(directory.releaseFile(release), releaseManifest.render(), store.read(directory.releaseFile(release))),
                 FileChange(directory.routingFile, routing.render(), routingText),
             ) + unreferencedReleases(directory, routing)
@@ -126,11 +183,19 @@ class DeployManifestService(
         if (release !in Routing.parse(store.read(directory.routingFile)).releases) return DevDeployStage.SUCCEEDED
 
         val elapsed = Duration.between(created.committedAt, OffsetDateTime.now(clock))
+        // 앱 DB를 쓰는 release는 PreSync 마이그레이션 Job이 실패하면 동기화 작업이 실패로 끝나고 Deployment가 바뀌지 않으므로 바로 실패입니다(ADR 0035 6절).
+        val usesDatabase = ReleaseManifest.parse(store.read(directory.releaseFile(release)))?.database != null
         val states =
             listOf(directory.releaseApplication(release) to true, directory.routingApplication to false).map { (name, isRelease) ->
                 val application = argoCd.findApplication(name)
                 val reflected = application?.syncRevision?.let { store.isAncestor(created.sha, it) } == true
+                val operationFailed =
+                    usesDatabase &&
+                        isRelease &&
+                        application?.isOperationFailed == true &&
+                        application.operationRevision?.let { store.isAncestor(created.sha, it) } == true
                 when {
+                    operationFailed -> DevDeployStage.FAILED
                     application == null || !reflected -> DevDeployStage.IN_PROGRESS
                     application.isDegraded && isRelease && elapsed > DEGRADED_GRACE -> DevDeployStage.FAILED
                     application.isSynced && application.isHealthy -> DevDeployStage.SUCCEEDED
@@ -239,18 +304,25 @@ class DeployManifestService(
         directory: AppDirectory,
         message: String,
         changes: List<FileChange>,
-    ) {
+    ): ManifestCommit? {
         if (changes.all { it.isNoop }) {
             log.info("배포 정의가 이미 같아 커밋하지 않습니다. app={}", directory.name)
-            return
+            return null
         }
         val commit = store.commit(message, changes)
         log.info("배포 정의를 커밋했습니다. app={} commit={} message={}", directory.name, commit.sha, message)
         // 기다리지 않고 바로 다시 읽게 합니다. 새 release Application은 ApplicationSet이 저장소를 다시 읽을 때 생깁니다.
         argoCd.refresh(directory.routingApplication)
+        return commit
     }
 
     companion object {
+        /** 앱 차트의 마이그레이션 Job에서 Flyway를 돌리는 컨테이너 이름입니다(크기 확인 단계가 있으면 initContainer). */
+        const val MIGRATE_CONTAINER = "migrate"
+
+        /** 앱 차트의 마이그레이션 Job 이름 `<Helm release 이름>-migrate`(63자에서 자름)입니다. Helm release 이름은 release Application 이름과 같습니다. */
+        fun migrationJobName(releaseApplication: String): String = "$releaseApplication-migrate".take(63).trimEnd('-')
+
         /** 커밋 뒤 이 시간 안에 반영되지 않으면 개발 배포를 실패로 봅니다. */
         val SYNC_TIMEOUT: Duration = Duration.ofMinutes(10)
 
