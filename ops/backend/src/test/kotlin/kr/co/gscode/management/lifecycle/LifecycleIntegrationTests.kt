@@ -143,6 +143,18 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertFalse(find(appId).reviewing)
         }
+
+        @Test
+        fun `승인 뒤 앱 DB 전환 중이면 심사 중이고, 전환이 실패하면 심사가 끝난다`() {
+            val promoting = insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(8, 1))
+            insertPromotion(promoting, "PROMOTING")
+            val failed = insertApp(status = AppStatus.OPERATING, lastAccessedAt = kst(8, 1))
+            insertPromotion(failed, "PROMOTION_FAILED")
+
+            assertTrue(find(promoting).reviewing)
+            assertFalse(find(promoting).inactive)
+            assertFalse(find(failed).reviewing)
+        }
     }
 
     @Nested
@@ -289,6 +301,22 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(BackupTarget.SHARED_DB_TABLES, find(withTable).backupTarget)
             assertEquals(BackupTarget.NONE, find(readOnly).backupTarget)
+        }
+
+        @Test
+        fun `앱 전용 DB 데이터 소스와 공개 DB가 있으면 그 공개 DB를 백업한다`() {
+            val published = insertApp(type = "FE_BE")
+            linkDataSource(published, "SHARED_RDBMS", "PRIVATE_APP_TABLE")
+            insertAppDatabase(published, "PROD", "ACTIVE")
+            val testOnly = insertApp(type = "FE_BE")
+            linkDataSource(testOnly, "SHARED_RDBMS", "PRIVATE_APP_TABLE")
+            insertAppDatabase(testOnly, "DEV", "ACTIVE")
+            insertAppDatabase(testOnly, "PROD", "CREATING")
+
+            // 운영 관리 코드가 APP_DB를 받기 전(S15P31A406-350)이라 함수 값을 직접 읽습니다.
+            assertEquals("APP_DB", backupTargetOf(published))
+            // 공개 DB가 없으면 이전 판정 그대로입니다.
+            assertEquals(BackupTarget.SHARED_DB_TABLES, find(testOnly).backupTarget)
         }
 
         @Test
@@ -488,6 +516,45 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             closedAt,
         )
     }
+
+    private fun insertPromotion(
+        appId: Long,
+        status: String,
+    ) {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, created_at, closed_at, " +
+                "promotion_step, promotion_step_at, promotion_error) " +
+                "VALUES (?, ?, 'img', '변경', ?::publish_request_status, ?, ?, 'MIGRATE', ?, ?)",
+            appId,
+            ownerId,
+            status,
+            kst(10, 10),
+            kst(10, 11),
+            kst(10, 11),
+            if (status == "PROMOTION_FAILED") "마이그레이션 실패" else null,
+        )
+    }
+
+    private fun insertAppDatabase(
+        appId: Long,
+        env: String,
+        status: String,
+    ) {
+        jdbcTemplate.update(
+            "INSERT INTO app_database (app_id, env, status) VALUES (?, ?::app_env, ?::app_database_status)",
+            appId,
+            env,
+            status,
+        )
+    }
+
+    private fun backupTargetOf(appId: Long): String? =
+        jdbcTemplate.queryForObject(
+            "SELECT backup_target FROM ops_app_lifecycle(?) WHERE app_id = ?",
+            String::class.java,
+            TODAY,
+            appId,
+        )
 
     private fun insertEvent(
         appId: Long,
