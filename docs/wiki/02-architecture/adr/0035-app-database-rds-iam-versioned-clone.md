@@ -661,7 +661,7 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
 ### 미결 사항
 
 - [x] ~~앱 DB 크기 한도와 넘었을 때 처리. 저장공간 자동 확장을 켤지~~ → DB마다 500MB, 쓰기마다 트리거로 확인, 자동 확장은 켜지 않음(사용자 결정 2026-10-28, [13. 용량 관리](#13-용량-관리))
-- [ ] RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`·`pgaudit.log`를 걸 수 있는지(`GRANT SET ON PARAMETER`). 작업 1(S15P31A406-341)에서 **파라미터 그룹에 기본값(`temp_file_limit` 1GB, `log_min_duration_statement` 1초)을 넣어 어느 쪽이든 동작**하게 했습니다. 운영 DB에 직접 해 볼 수 없어 권한 부여 자체는 적용할 때 확인합니다([AWS 인프라 구축 매뉴얼 10-10](../../03-conventions/aws-infra-setup.md#10-10-앱-전용-db-인프라-켜기-s15p31a406-341) 8단계). 안 되면 역할별 값 없이 그 기본값으로 운영하고, `pgaudit.log`는 파라미터 그룹에서 `ddl,role`(모든 계정)로 바꿉니다.
+- [x] ~~RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`·`pgaudit.log`를 걸 수 있는지(`GRANT SET ON PARAMETER`)~~ → 된다. 2026-10-29 운영에서 마스터 계정으로 `GRANT SET ON PARAMETER`를 실행했고 `has_parameter_privilege`가 참(DB 변경 0010 「운영 계정 SQL」). 역할별 값을 그대로 쓴다
 - [x] ~~DB 제공 계정 비밀번호를 어디에 둘지~~ → 비밀번호 없이 IAM 토큰 로그인(`rds_iam` ADMIN OPTION 때문, 2026-10-29 결정, [2](#db-제공-계정과-public-회수))
 - [x] ~~RDS 로그(느린 쿼리)를 가져오는 방법~~ → CloudWatch Logs로 내보내지 않고 `pg_stat_statements`로 봄(사용자 결정 2026-10-29, [14](#14-마이그레이션쿼리-검사))
 - [ ] 마이그레이션 경고 기준 30초·느린 쿼리 기준 1초는 제안값. 운영해 보고 조정
