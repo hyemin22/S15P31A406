@@ -152,10 +152,26 @@ class ServiceMetricsApiTests : OpsIntegrationTest() {
             assertTrue("app_id=\"$appId\",env=\"PROD\"" in query, query)
             assertEquals("300", params["step"])
             assertEquals(86_400, params.getValue("end").toLong() - params.getValue("start").toLong())
-            assertEquals(0, params.getValue("end").toLong() % 300)
         }
         // TPS·평균 응답 시간은 /actuator 요청(헬스체크·지표 수집)을 뺍니다.
         assertEquals(2, FakePrometheus.requests.count { "uri!~\"/actuator.*\"" in it.getValue("query") })
+    }
+
+    @Test
+    fun `점은 조회한 순간까지 찍고 네 질의가 같은 시작·끝을 쓴다`() {
+        val appId = insertApp("sales", prod = true)
+        val before = Instant.now().epochSecond
+
+        mockMvc
+            .get("/api/v1/services/$appId/metrics?env=PROD&range=24h") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect { status { isOk() } }
+
+        val after = Instant.now().epochSecond
+        val ranges = FakePrometheus.requests.map { it.getValue("start").toLong() to it.getValue("end").toLong() }.toSet()
+        assertEquals(1, ranges.size, ranges.toString())
+        val end = ranges.single().second
+        // 끝 시각을 점 간격(5분)에 맞춰 내리지 않으므로 요청한 순간이 끝입니다.
+        assertTrue(end in before..after, "end=$end before=$before after=$after")
     }
 
     @Test
