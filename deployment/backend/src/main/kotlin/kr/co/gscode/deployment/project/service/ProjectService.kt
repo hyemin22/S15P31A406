@@ -239,7 +239,7 @@ class ProjectService(
         }
         val name = checkNotNull(request.name).trim()
         val domain = checkNotNull(request.domain)
-        if (appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+        if (isNameInUse(name)) {
             throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
         }
         if (isDomainInUse(domain)) {
@@ -287,7 +287,7 @@ class ProjectService(
     ): ProjectDetailResponse {
         val app = lockForOwnerOrAdmin(memberId, projectId)
         val name = checkNotNull(request.name).trim()
-        if (name != app.name && appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+        if (name != app.name && isNameInUse(name)) {
             throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
         }
         app.name = name
@@ -356,7 +356,7 @@ class ProjectService(
         appRepository.flush()
         val name = checkNotNull(request.name).trim()
         val domain = checkNotNull(request.domain)
-        if (appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED)) {
+        if (isNameInUse(name)) {
             throw BusinessException(ErrorCode.PROJECT_NAME_DUPLICATED)
         }
         if (isDomainInUse(domain)) throw BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
@@ -449,7 +449,13 @@ class ProjectService(
         thumbnailCaptureEnabled = thumbnailCapture.isEnabled,
     )
 
-    private fun isDomainInUse(domain: String) = appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED)
+    /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 이름인지 */
+    private fun isNameInUse(name: String) =
+        appRepository.existsByNameAndStatusNot(name, AppStatus.DISPOSED) || appRepository.existsRestorableByName(name)
+
+    /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 도메인인지 */
+    private fun isDomainInUse(domain: String) =
+        appRepository.existsByDomainAndStatusNot(domain, AppStatus.DISPOSED) || appRepository.existsRestorableByDomain(domain)
 
     /**
      * 먼저 확인한 뒤 다른 요청이 같은 이름·도메인을 먼저 저장한 경우, DB의 UNIQUE 제약 위반을 409로 바꿉니다.

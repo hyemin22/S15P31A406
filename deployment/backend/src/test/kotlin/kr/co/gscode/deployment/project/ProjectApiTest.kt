@@ -219,6 +219,35 @@ class ProjectApiTest(
     }
 
     @Test
+    fun `운영 관리가 비활성화해 복구할 수 있는 앱의 이름과 도메인은 최종 정리 전까지 쓸 수 없다`() {
+        createProject(body()).andExpect { status { isCreated() } }
+        entityManager.flush()
+        gitLab.deleteProject(checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app", String::class.java)))
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED'")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'DISPOSED' FROM app")
+
+        createProject(body(domain = "other-domain")).andExpect { error(409, "ERR-PROJ-02") }
+        createProject(body(name = "다른 이름")).andExpect { error(409, "ERR-PROJ-04") }
+        checkDomain("oil-stock").andExpect { jsonPath("$.data.reason") { value("DUPLICATED") } }
+
+        // 백업 삭제일에 실행 자원까지 지우면(최종 정리) 다시 쓸 수 있습니다.
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'PURGED' FROM app")
+        createProject(body()).andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `복구한 뒤 삭제한 앱의 이름과 도메인은 다시 쓸 수 있다`() {
+        createProject(body()).andExpect { status { isCreated() } }
+        entityManager.flush()
+        gitLab.deleteProject(checkNotNull(jdbcTemplate.queryForObject("SELECT repo_url FROM app", String::class.java)))
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'DISPOSED' FROM app")
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) SELECT app_id, 'RESTORED' FROM app")
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED'")
+
+        createProject(body()).andExpect { status { isCreated() } }
+    }
+
+    @Test
     fun `1인당 폐기되지 않은 프로젝트는 5개까지 등록할 수 있다`() {
         repeat(5) { createProject(body(name = "앱 $it", domain = "app-$it")).andExpect { status { isCreated() } } }
 
