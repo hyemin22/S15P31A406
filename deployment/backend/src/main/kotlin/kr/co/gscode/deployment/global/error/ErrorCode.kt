@@ -60,7 +60,7 @@ enum class ErrorCode(
     PRIVATE_APP_TABLE_DATA_SOURCE_DUPLICATED(
         HttpStatus.CONFLICT,
         "ERR-DS-04",
-        "앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
+        "앱 전용 DB 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
     ),
 
     TEMPLATE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-TMPL-01", "요청한 템플릿을 찾을 수 없습니다."),

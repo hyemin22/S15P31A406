@@ -20,7 +20,7 @@ export const DATA_SOURCE_PERMISSION_LABELS: Record<DataSourcePermission, string>
   READ: '읽기',
   UPDATE: '수정',
   DELETE: '삭제',
-  PRIVATE_APP_TABLE: '앱 전용 테이블',
+  PRIVATE_APP_TABLE: '앱 전용 DB',
 }
 
 /** 쓰기 권한. 데이터 소스에 하나라도 있으면 공개 요청·승인 화면에서 강조합니다. */
@@ -33,7 +33,7 @@ export function hasWritePermission(permissions: readonly DataSourcePermission[])
 export interface DataSource {
   dataSourceId: number
   target: DataSourceTarget
-  /** 테이블명 또는 버킷. 앱 전용 테이블만 주는 공용 PostgreSQL은 null일 수 있습니다. */
+  /** 테이블명 또는 버킷. 앱 전용 DB만 주는 공용 PostgreSQL은 null일 수 있습니다. */
   key: string | null
   /** 세부 권한. 하나 이상이고 위 선택지 순서로 정렬되어 있습니다. */
   permissions: DataSourcePermission[]
