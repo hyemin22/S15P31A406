@@ -351,22 +351,102 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 
 ### 앱 전용 DB (S15P31A406-343)
 
-앱 전용 DB([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md))는 기능 플래그 `APP_DB_ENABLED`로 켭니다. 기본은 꺼져 있고, 확인용 배포·공개 승인 전환에 연결하는 작업(S15P31A406-346·347)이 끝나야 화면에서 쓸 수 있습니다. 지금은 모듈만 있습니다.
+앱 전용 DB([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 9절)는 기능 플래그 `APP_DB_ENABLED`로 켭니다. 기본은 꺼져 있습니다. 확인용 배포·공개 승인 전환에 연결하는 작업(S15P31A406-346·347)이 들어와야 화면에서 쓸 수 있고, 그 전에는 배포 백엔드가 제공 모듈만 준비합니다.
 
-- **PostgreSQL 16 클라이언트 도구**: 앱 DB 복제·백업은 배포 백엔드가 `pg_dump`·`pg_restore`(16.x)를 직접 실행합니다. 배포 백엔드를 띄우는 PC에 설치하고 PATH에 두거나 `APP_DB_PG_BIN`에 폴더를 적습니다. Windows는 EDB의 PostgreSQL 16 설치 파일에서 「Command Line Tools」만 고르면 되고(`C:\Program Files\PostgreSQLin`), 다른 버전(17 등)의 `pg_restore`는 쓰지 않습니다.
-- **접속 방식**: 로컬은 IAM이 없어 `APP_DB_AUTH=password`입니다. DB 제공 계정은 비밀번호로, 앱 역할은 `APP_DB_LOCAL_PASSWORD_KEY`(16자 이상)로 만든 역할 이름의 HMAC 비밀번호로 로그인합니다. 비밀번호는 어디에도 저장하지 않고 다시 계산합니다.
-- **DB 제공 계정**: 루트 compose의 PostgreSQL에 superuser(`gscode`)로 한 번 만듭니다([DB 변경 0010 「운영 계정 SQL」](../02-architecture/db-changes/0010-2026-10-29-app-database.md#운영-계정-sql-마스터-계정-사람이-한-번)의 로컬판, `rds_iam`·`pgaudit.log` 없음). 비밀번호는 `.env`의 `APP_DB_PROVISIONER_PASSWORD`와 같게 둡니다.
+운영과 로컬은 접속 방식만 다릅니다. 앱 DB는 루트 compose의 PostgreSQL에 만들고, 앱 pod는 `host.docker.internal`로 접속합니다.
 
-  ```sql
-  CREATE ROLE gscode_app_provisioner WITH LOGIN CREATEDB CREATEROLE PASSWORD '<APP_DB_PROVISIONER_PASSWORD>';
-  GRANT pg_signal_backend TO gscode_app_provisioner;
-  ALTER ROLE gscode_app_provisioner SET createrole_self_grant = 'set';
-  GRANT CONNECT ON DATABASE postgres TO gscode_app_provisioner;
-  GRANT SET ON PARAMETER temp_file_limit, log_min_duration_statement TO gscode_app_provisioner;
-  ```
+| | 운영 EKS | 로컬 E2E |
+| --- | --- | --- |
+| 앱 DB 서버 | 공용 RDS(플랫폼 DB와 같은 인스턴스) | 루트 compose의 PostgreSQL 16 (호스트 `localhost:15432`, pod `host.docker.internal:15432`) |
+| DB 제공 계정 `gscode_app_provisioner` | IAM 토큰 로그인, `rds_iam` ADMIN OPTION | **비밀번호 로그인**(`APP_DB_PROVISIONER_PASSWORD`), `rds_iam` 없음 |
+| 앱 역할(`app-<ID>.dev-rw` 등) | `rds_iam`, Pod Identity | `WITH PASSWORD`(`APP_DB_LOCAL_PASSWORD_KEY`로 만든 역할 이름의 HMAC, 저장하지 않고 다시 계산) |
+| pod가 받는 비밀번호 | 없음 | 배포 백엔드가 kubectl로 쓰는 Secret `app-db-dev`·`app-db-prod`(키 `rw-password`·`admin-password`) |
+| 루트 Application `env.databaseServer` | `{host: <RDS 주소>, port: 5432, iam: true, region: us-east-2}` | `{host: host.docker.internal, port: <POSTGRES_PORT, 기본 15432>, iam: false}` |
+| 남은 공간 확인 | CloudWatch `FreeStorageSpace` + 예약 | 예약 개수(최대 40개)만 셈 |
+| 이전 공개 DB 백업 | 운영 관리 S3 버킷 | SeaweedFS 버킷 `gscode-ops-backup` |
+| 크기 확인 단계(`sizeGuard`) | 배포 플랫폼 이미지(남은 일) | 비워 둠(Flyway만 돔) |
 
-- **`.env` 값**(배포 백엔드): `APP_DB_ENABLED=true`, `APP_DB_AUTH=password`, `APP_DB_HOST=localhost`, `APP_DB_PORT=<POSTGRES_PORT, 기본 15432>`, `APP_DB_PROVISIONER_PASSWORD`, `APP_DB_LOCAL_PASSWORD_KEY`. 앱 Namespace에 Secret `app-db-dev`·`app-db-prod`(키 `rw-password`·`admin-password`)를 쓰려면 `APP_DB_KUBE_CONTEXT=docker-desktop`을, 이전 공개 DB 백업을 SeaweedFS에 두려면 `APP_DB_BACKUP_BUCKET`·`APP_DB_BACKUP_ENDPOINT=http://localhost:18333`·`APP_DB_BACKUP_ACCESS_KEY`·`APP_DB_BACKUP_SECRET_KEY`를 넣습니다. 로컬은 CloudWatch가 없어 실제 남은 공간은 보지 않고 예약 개수(최대 40개)만 셉니다.
-- **크기 확인 단계**: 로컬 Argo CD의 `env.databaseServer.sizeGuard`는 비워 둡니다(Flyway만 돔). 로컬 클러스터에서 확인하려면 배포 백엔드 이미지를 로컬 Harbor에 올려 운영과 같은 명령([ADR 0035 4절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#4-마이그레이션))으로 넣습니다.
+#### 켜기
+
+1. 3절대로 루트 compose를 띄웁니다. 이미 있던 로컬 DB(볼륨)라면 [DB 변경](../02-architecture/db-changes/README.md) 0008·0009·0010·0011의 up SQL을 차례로 적용합니다(`app_database` 테이블이 있어야 합니다). 새로 만든 볼륨은 스키마 원본에 이미 들어 있습니다.
+2. PostgreSQL 16 클라이언트 도구를 준비합니다(아래).
+3. 준비 스크립트를 실행합니다. 여러 번 실행해도 결과가 같습니다.
+
+   ```sh
+   bash infra/k8s/local/app-db-setup.sh
+   ```
+
+   - `.env`에 앱 DB 키를 넣고 `APP_DB_ENABLED=true`로 바꿉니다. 비밀값(`APP_DB_PROVISIONER_PASSWORD`, `APP_DB_LOCAL_PASSWORD_KEY`)은 비어 있을 때만 무작위로 만들고 출력하지 않습니다. 이미 값이 있는 키는 그대로 둡니다.
+   - DB 제공 계정을 만들거나 비밀번호를 `.env` 값으로 맞추고, PUBLIC의 `CONNECT`·`TEMP`를 회수합니다(아래 SQL). 앱 역할은 플랫폼 DB `gscode`·기본 DB `postgres`에 접속하지 못합니다. 로컬 플랫폼 계정 `gscode`는 superuser라 그대로 접속합니다.
+   - `host.docker.internal:<POSTGRES_PORT>`로 DB 제공 계정 비밀번호 로그인을 확인합니다(컨테이너 안 `127.0.0.1`은 비밀번호 없이 붙어 확인이 되지 않음).
+   - SeaweedFS에 백업 버킷(`APP_DB_BACKUP_BUCKET`, 기본 `gscode-ops-backup`)을 만들고, `pg_dump`·`pg_restore` 버전을 확인합니다.
+4. 배포 백엔드를 다시 띄웁니다(4절). 로그에 `앱 DB 기능을 켭니다. auth=PASSWORD`가 나오면 켜진 것입니다. 꺼져 있으면 `앱 DB 기능이 꺼져 있습니다(APP_DB_ENABLED=false).`입니다.
+5. 앱 pod까지 확인하려면 3-1절의 로컬 Kubernetes를 준비하고 `bash infra/k8s/local/bootstrap.sh`를 다시 실행합니다. 루트 Application(`gscode-bootstrap`)에 `env.databaseServer`가 들어갑니다. 배포 정의 저장소의 앱 DB 차트([gscode-deploy-manifests MR !10](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/10))가 내 `e2e/<사용자>` 브랜치에 병합돼 있어야 pod에 DB 환경 변수가 들어갑니다.
+
+끄려면 `.env`의 `APP_DB_ENABLED=false`로 바꾸고 배포 백엔드를 다시 띄웁니다. 이미 만든 앱 DB·역할은 그대로 남습니다.
+
+같은 compose(`gscode-local`)를 여러 worktree가 함께 쓰면 DB 제공 계정 비밀번호는 마지막에 스크립트를 실행한 worktree의 값입니다. 다른 worktree에서는 `APP_DB_PROVISIONER_PASSWORD`·`APP_DB_LOCAL_PASSWORD_KEY`를 같은 값으로 맞춥니다(값은 출력하지 않고 파일끼리 옮깁니다). 앱 역할 비밀번호는 다음 `prepareApp`이 `.env`의 키로 다시 맞춥니다.
+
+#### `.env` 키
+
+스크립트가 넣는 값입니다. 손으로 넣을 때는 [`.env.example`](../../../.env.example)의 「앱 전용 DB」 묶음 주석을 풀고 비밀값을 채웁니다. 빈 값을 적으면 기본값 대신 빈 값이 쓰이므로, 쓰지 않는 키는 주석으로 둡니다.
+
+| 키 | 로컬 값 | 뜻 |
+| --- | --- | --- |
+| `APP_DB_ENABLED` | `true` | 기능 플래그(기본 `false`) |
+| `APP_DB_AUTH` | `password` | 운영은 `iam` |
+| `APP_DB_HOST`, `APP_DB_PORT` | `localhost`, `15432` | 배포 백엔드가 접속할 앱 DB 서버(`POSTGRES_PORT`와 같게) |
+| `APP_DB_PROVISIONER_PASSWORD` | 무작위 | DB 제공 계정 비밀번호(비밀값) |
+| `APP_DB_LOCAL_PASSWORD_KEY` | 무작위(16자 이상) | 앱 역할 비밀번호(HMAC)를 만드는 키(비밀값) |
+| `APP_DB_KUBE_CONTEXT` | `docker-desktop` | Secret `app-db-<env>`를 쓸 컨텍스트. 비우면 Secret을 쓰지 않음 |
+| `APP_DB_BACKUP_BUCKET`, `APP_DB_BACKUP_ENDPOINT` | `gscode-ops-backup`, `http://localhost:18333` | 이전 공개 DB 백업(`backup/{앱 ID}/db/{DB 이름}.dump`) |
+| `APP_DB_BACKUP_ACCESS_KEY`, `APP_DB_BACKUP_SECRET_KEY` | `${S3_ACCESS_KEY}`, `${S3_SECRET_KEY}` | SeaweedFS 키 참조 |
+| `APP_DB_PG_BIN` | (PATH에 있으면 넣지 않음) | PostgreSQL 16 `pg_dump`·`pg_restore` 폴더 |
+
+운영 값(`APP_DB_RDS_INSTANCE_ID`, `APP_DB_EKS_CLUSTER`, `APP_DB_CONNECT_ROLE_ARN`)은 로컬에서 넣지 않습니다([ADR 0035 15절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#15-앱-db-제공-모듈-작업-3-s15p31a406-343)).
+
+#### PostgreSQL 16 클라이언트 도구
+
+앱 DB 복제·백업·복원은 배포 백엔드가 `pg_dump`·`pg_restore`(16.x)를 직접 실행합니다. 배포 백엔드를 띄우는 PC에 설치합니다. 없어도 DB 만들기·지우기·쓰기 잠금은 되지만, 공개 DB를 복제하는 확인용 배포·공개 승인 전환·폐기 백업은 실패합니다.
+
+- Windows: EDB의 PostgreSQL 16 설치 파일에서 「Command Line Tools」만 고릅니다. 폴더는 `C:/Program Files/PostgreSQL/16/bin`이고, PATH에 없으면 스크립트가 `APP_DB_PG_BIN`에 넣습니다.
+- macOS: `brew install postgresql@16` 뒤 `APP_DB_PG_BIN=$(brew --prefix postgresql@16)/bin`
+- 다른 버전(17 등)의 `pg_restore`는 쓰지 않습니다. 운영 이미지(`deployment/backend/Dockerfile`)에도 16이 들어 있습니다.
+
+```sh
+pg_restore --version                                       # PATH에 있을 때. pg_restore (PostgreSQL) 16.x
+"C:/Program Files/PostgreSQL/16/bin/pg_restore" --version   # APP_DB_PG_BIN에 넣은 폴더일 때
+```
+
+#### DB 제공 계정 SQL (스크립트가 실행하는 것)
+
+[DB 변경 0010 「운영 계정 SQL」](../02-architecture/db-changes/0010-2026-10-29-app-database.md#운영-계정-sql-마스터-계정-사람이-한-번)의 로컬판입니다. 로컬 superuser(`gscode`)로 실행하고, `rds_iam`과 `pgaudit.log`(로컬에 pgaudit 없음)는 뺍니다.
+
+```sql
+CREATE ROLE gscode_app_provisioner;   -- 없을 때만
+ALTER ROLE gscode_app_provisioner WITH LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD '<APP_DB_PROVISIONER_PASSWORD>';
+GRANT pg_signal_backend TO gscode_app_provisioner;
+ALTER ROLE gscode_app_provisioner SET createrole_self_grant = 'set';
+GRANT CONNECT ON DATABASE postgres TO gscode_app_provisioner;
+REVOKE CONNECT, TEMP ON DATABASE gscode FROM PUBLIC;
+REVOKE CONNECT, TEMP ON DATABASE postgres FROM PUBLIC;
+GRANT SET ON PARAMETER temp_file_limit, log_min_duration_statement TO gscode_app_provisioner;
+```
+
+#### 확인
+
+| 확인 | 기대 |
+| --- | --- |
+| `docker compose exec -T postgres psql -U gscode -d gscode -Atc "SELECT rolcreatedb, rolcreaterole, rolsuper FROM pg_roles WHERE rolname = 'gscode_app_provisioner'"` | `t\|t\|f` |
+| `docker compose exec -T postgres psql -U gscode -d gscode -Atc "SELECT datname, datacl FROM pg_database WHERE datname IN ('gscode', 'postgres')"` | 두 DB의 ACL에 `=c/`·`=Tc/`(PUBLIC)가 없음 |
+| 배포 백엔드 로그 | `앱 DB 기능을 켭니다. auth=PASSWORD host=localhost` |
+| `kubectl --context docker-desktop -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.helm.valuesObject.env.databaseServer}'` | `{"host":"host.docker.internal","iam":false,"port":15432,"region":""}` |
+| (확인용 배포 뒤) `kubectl --context docker-desktop -n app-<ID> get secret app-db-dev -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}'` | `admin-password rw-password`(키 이름만 출력) |
+| (확인용 배포 뒤) `kubectl --context docker-desktop -n app-<ID> get job` | `<release>-migrate`가 `Complete` |
+
+- pod가 DB에 붙지 못하면 Secret `app-db-<env>`가 있는지(없으면 컨테이너가 `CreateContainerConfigError`로 기다림), `env.databaseServer.port`가 `POSTGRES_PORT`와 같은지 봅니다. 차트 기본 포트 5432는 로컬 compose 포트가 아닙니다.
+- `docker compose down -v`로 DB를 지우면 DB 제공 계정·앱 DB도 사라집니다. 다시 띄운 뒤 스크립트를 다시 실행합니다. 앱 Namespace의 Secret `app-db-<env>`는 남지만 다음 `prepareApp`이 다시 씁니다.
+- 크기 확인 단계를 로컬 클러스터에서 확인하려면 배포 백엔드 이미지를 로컬 Harbor에 올려 운영과 같은 명령([ADR 0035 4절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#4-마이그레이션))으로 `env.databaseServer.sizeGuard`에 넣습니다. 기본은 비워 둡니다.
 
 ## 3-2. 개발 규칙 저장소 (SeaweedFS, S15P31A406-169)
 
@@ -587,7 +667,7 @@ done
 | --- | --- | --- |
 | 잠깐 멈춤 | `docker compose stop` | 데이터 유지 |
 | 끄기 | `docker compose down` | 컨테이너만 지움, DB·Jenkins 볼륨 유지 |
-| 초기화 | `docker compose down -v` | DB와 Jenkins 볼륨까지 지움. 다음에 Jenkins 토큰을 다시 발급 |
+| 초기화 | `docker compose down -v` | DB와 Jenkins 볼륨까지 지움. 다음에 Jenkins 토큰을 다시 발급. 앱 전용 DB를 켰다면 `bash infra/k8s/local/app-db-setup.sh`도 다시 실행 |
 
 Redis는 영속화하지 않으므로 인프라를 다시 띄우면 다시 로그인합니다. GitLab 테스트 그룹에 생긴 Fork는 직접 지웁니다.
 

@@ -51,4 +51,15 @@ SELECT app_id, name, domain, status, repo_url, develop_image_name, deploy_image_
 SELECT publish_request_id, app_id, requester_id, reviewer_id, status, image_name, closed_at FROM publish_request ORDER BY publish_request_id;
 ```
 
+앱 전용 DB(ADR 0035, 가이드 3-1절 「앱 전용 DB」) 조회. `DROPPED`가 아닌 행이 용량 예약이다. 실제 DB와 앱 역할은 같은 PostgreSQL에 있다. 앱 DB 안의 데이터는 읽지 않고, 사용자가 원할 때만 이름을 확인한다.
+
+```sql
+SELECT app_database_id, app_id, env, name, status, deployment_id, publish_request_id, size_bytes, migration_duration_ms, backup_key
+  FROM app_database ORDER BY app_database_id DESC;
+SELECT datname FROM pg_database WHERE datname LIKE 'app\_%' ORDER BY datname;
+SELECT rolname, rolconnlimit FROM pg_roles WHERE rolname LIKE 'app-%' ORDER BY rolname;
+```
+
+`app_database`가 없다는 오류가 나면 로컬 DB에 [DB 변경 0010](../../../docs/wiki/02-architecture/db-changes/0010-2026-10-29-app-database.md)이 적용되지 않은 것이다. 사용자에게 알리고 적용할지 묻는다.
+
 컬럼 이름이 다르다는 오류가 나면 `\d app`처럼 테이블 구조를 먼저 확인하고 고친다.
