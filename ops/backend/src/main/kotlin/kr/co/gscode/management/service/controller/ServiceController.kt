@@ -42,7 +42,7 @@ class ServiceController(
     @Operation(
         summary = "OPS-09 운영 현황 요약",
         description =
-            "권한: 관리자. 카드 숫자는 모두 앱 개수입니다. 장애는 가동·비활성 앱 중 앱 단위 헬스가 UNHEALTHY인 앱 수이고, " +
+            "권한: 관리자. 카드 숫자는 모두 앱 개수입니다. 장애는 가동(미접속 포함) 앱 중 앱 단위 헬스가 UNHEALTHY인 앱 수이고, " +
                 "lifecycleHalted는 최근 30일에 수집 공백일이 있어 자동 정리를 건너뛰는지입니다(공백일 조회 실패면 null).",
     )
     @GetMapping("/summary")
@@ -107,7 +107,7 @@ class ServiceController(
         description =
             "권한: 관리자. 가동 상태(DEVELOPING·OPERATING)이고 진행 중 작업이 없는 앱만 바꿉니다. 배포 플랫폼 PROJ-06으로 담당자를 바꾸고 " +
                 "OWNER_CHANGED를 기록한 뒤 이전·새 담당자에게 알립니다. 없는 회원·퇴사자·지금 담당자는 400 ERR-COMMON-01(fields: ownerId), " +
-                "중지 이후·진행 중 작업은 409 ERR-SVC-01, PROJ-06 실패는 502 ERR-COMMON-07(담당자는 그대로), 앱이 없으면 404 ERR-PROJ-01.",
+                "중단 이후·진행 중 작업은 409 ERR-SVC-01, PROJ-06 실패는 502 ERR-COMMON-07(담당자는 그대로), 앱이 없으면 404 ERR-PROJ-01.",
     )
     @PatchMapping("/{projectId}/owner")
     fun changeOwner(

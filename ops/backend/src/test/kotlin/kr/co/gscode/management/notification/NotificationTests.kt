@@ -176,7 +176,7 @@ class NotificationTests {
             assertEquals("/services/1", event.message.url)
         }
 
-        private fun appMessage() = NotificationMessage.forApp("[중지] 매출 대시보드", "관리자가 중지했습니다.", 1)
+        private fun appMessage() = NotificationMessage.forApp("[중단] 매출 대시보드", "관리자가 중단했습니다.", 1)
 
         private fun sentEvents(): Pair<NotificationSentEvent, NotificationSentEvent> {
             val events = applicationEvents.stream(NotificationSentEvent::class.java).toList()

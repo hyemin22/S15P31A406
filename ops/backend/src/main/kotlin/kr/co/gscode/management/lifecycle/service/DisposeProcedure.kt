@@ -70,11 +70,11 @@ class DisposeProcedure(
         val removed = failedStep in AFTER_BACKUP_STEPS
         notificationSender.send(
             NotificationMessage.forApp(
-                NotificationMessage.title("폐기 실패", app(operation).name),
+                NotificationMessage.title("비활성 실패", app(operation).name),
                 buildString {
                     append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n")
-                    append("앱은 중지 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 폐기합니다.")
-                    if (removed) append(" 이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 폐기가 끝나기를 기다리세요.")
+                    append("앱은 중단 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 비활성화합니다.")
+                    if (removed) append(" 이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 비활성화가 끝나기를 기다리세요.")
                 },
                 operation.appId,
             ),
@@ -101,8 +101,8 @@ class DisposeProcedure(
             }
         notificationSender.send(
             NotificationMessage.forApp(
-                NotificationMessage.title("폐기", app.name),
-                "중지 후 30일이 지나 폐기했습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n$backup",
+                NotificationMessage.title("비활성", app.name),
+                "중단 후 30일이 지나 비활성으로 바꿨습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n$backup",
                 operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),

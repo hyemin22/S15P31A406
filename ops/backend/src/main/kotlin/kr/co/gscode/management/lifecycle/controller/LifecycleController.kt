@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "정리", description = "비활성 서비스 정리(Lifecycle): 정리 현황, 처리 이력, 중지·재시작 작업, 사용 기간 연장")
+@Tag(name = "정리", description = "정리(Lifecycle): 정리 현황, 처리 이력, 중단·재시작 작업, 사용 기간 연장. 화면 이름은 STOPPED=중단, DISPOSED=비활성, INACTIVE=미접속")
 @RestController
 @RequestMapping("/api/v1")
 class LifecycleController(
@@ -39,7 +39,7 @@ class LifecycleController(
         summary = "LC-01 정리 현황",
         description =
             "권한: 관리자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). 정리 2단계 전에 보관된 앱은 ARCHIVED로 조회합니다. " +
-                "남은 일수 적은 순(알림 전이면 뒤), 폐기는 폐기일 최신순. 비활성인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
+                "남은 일수 적은 순(알림 전이면 뒤), 비활성(DISPOSED)은 비활성일 최신순. 미접속(INACTIVE)인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
     )
     @GetMapping("/admin/services/lifecycle")
     fun list(
@@ -60,9 +60,9 @@ class LifecycleController(
     ): PageResponse<LifecycleEventItem> = lifecycleQueryService.events(projectId, page, size)
 
     @Operation(
-        summary = "OPS-06 수동 중지",
+        summary = "OPS-06 수동 중단",
         description =
-            "권한: 관리자. 중지 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
+            "권한: 관리자. 중단 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
                 "심사 중이면 공개 심사 요청이 자동 취소됩니다. 가동 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
     )
     @PostMapping("/services/{projectId}/stop")
@@ -75,8 +75,8 @@ class LifecycleController(
     @Operation(
         summary = "OPS-07 재시작",
         description =
-            "권한: 관리자. 중지된 앱의 재시작 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
-                "기동 확인을 포함해 완료까지 최대 약 5분 40초 걸립니다. 중지(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+            "권한: 관리자. 중단된 앱의 재시작 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
+                "기동 확인을 포함해 완료까지 최대 약 5분 40초 걸립니다. 중단(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
     )
     @PostMapping("/services/{projectId}/restart")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -87,8 +87,8 @@ class LifecycleController(
     @Operation(
         summary = "LC-02 사용 기간 연장",
         description =
-            "권한: 담당자(자기 앱이 비활성일 때), 관리자(가동 중인 모든 앱). 사용 기한을 지금부터 90일로 바꾸고 EXTENDED를 기록한 뒤 담당자에게 알립니다. " +
-                "가동 상태가 아니거나 진행 중 작업(자동 중지 포함)이 있으면 409 ERR-SVC-01, 담당자인데 비활성이 아니면 409 ERR-SVC-02, " +
+            "권한: 담당자(자기 앱이 미접속일 때), 관리자(가동 중인 모든 앱). 사용 기한을 지금부터 90일로 바꾸고 EXTENDED를 기록한 뒤 담당자에게 알립니다. " +
+                "가동 상태가 아니거나 진행 중 작업(자동 중단 포함)이 있으면 409 ERR-SVC-01, 담당자인데 미접속이 아니면 409 ERR-SVC-02, " +
                 "담당자·관리자가 아니면 403 ERR-COMMON-03.",
     )
     @PostMapping("/services/{projectId}/extend")
@@ -100,7 +100,7 @@ class LifecycleController(
         summary = "LC-05 연장 화면 조회",
         description =
             "권한: 담당자, 관리자. 알림 링크로 연 연장 화면이 버튼과 안내 문구를 고르는 데 씁니다. " +
-                "blockedReason: null(연장 가능)·NOT_INACTIVE(담당자인데 비활성 아님)·STOPPING(중지 진행 중)·STOPPED(중지·폐기, 지난 보관 포함)·OTHER_OPERATION.",
+                "blockedReason: null(연장 가능)·NOT_INACTIVE(담당자인데 미접속 아님)·STOPPING(중단 진행 중)·STOPPED(중단·비활성, 지난 보관 포함)·OTHER_OPERATION.",
     )
     @GetMapping("/services/{projectId}/extension")
     fun extension(

@@ -253,9 +253,9 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             dispose(1)
 
             assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
-            assertTrue(notices().all { it.title == "[폐기] app-1" })
+            assertTrue(notices().all { it.title == "[비활성] app-1" })
             assertEquals(
-                "중지 후 30일이 지나 폐기했습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n" +
+                "중단 후 30일이 지나 비활성으로 바꿨습니다.\n앱 주소·실행 자원과 앱 데이터를 지웠고, 되돌릴 수 없습니다.\n" +
                     "백업 삭제 예정일: 2027-01-18(그 전까지 관리자에게 복원을 요청할 수 있습니다)",
                 notices().first().content,
             )
@@ -281,10 +281,10 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
                 listOf(
                     Notice(
                         adminId,
-                        "[폐기 실패] app-1",
+                        "[비활성 실패] app-1",
                         "실패 단계: 데이터 삭제\n원인: 배포 플랫폼에 데이터 볼륨 삭제를 요청하지 못했습니다\n" +
-                            "앱은 중지 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 폐기합니다. " +
-                            "이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 폐기가 끝나기를 기다리세요.",
+                            "앱은 중단 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 비활성화합니다. " +
+                            "이미 지운 자원·데이터는 되돌릴 수 없으니, 재시작하지 말고 비활성화가 끝나기를 기다리세요.",
                     ),
                 ),
                 notices(),

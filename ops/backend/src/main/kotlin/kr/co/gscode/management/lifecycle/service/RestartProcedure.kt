@@ -70,7 +70,7 @@ class RestartProcedure(
         notificationSender.send(
             NotificationMessage.forApp(
                 NotificationMessage.title("재시작 실패", app.name),
-                "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n앱은 중지 상태로 남아 있습니다.",
+                "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n앱은 중단 상태로 남아 있습니다.",
                 operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
