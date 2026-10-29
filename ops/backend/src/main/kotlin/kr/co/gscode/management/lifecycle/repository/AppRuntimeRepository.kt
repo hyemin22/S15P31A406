@@ -8,6 +8,7 @@ import kr.co.gscode.management.lifecycle.domain.AppSummary
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
+import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
@@ -177,6 +178,29 @@ class AppRuntimeRepository(
             .query(String::class.java)
             .optional()
             .orElse(null)
+
+    /**
+     * 폐기 백업을 만든 날(KST)을 조회한다. 그 키를 처음 남긴 폐기 기록의 날짜이고, 다시 폐기해 앞선 시도의 백업을 쓰면 그 시도의 날이다.
+     *
+     * @param appId 앱 ID
+     * @param backupKey 백업 S3 키
+     * @return 백업을 만든 날. 이번 작업에서 만들어 아직 기록이 없으면 null
+     */
+    fun findBackupMadeOn(
+        appId: Long,
+        backupKey: String,
+    ): LocalDate? =
+        jdbcClient
+            .sql(
+                """
+                SELECT ops_kst_date(min(e.created_at)) FROM lifecycle_event e
+                WHERE e.app_id = :appId AND e.backup_key = :backupKey AND e.event_type IN ('DISPOSE_FAILED', 'DISPOSED')
+                """.trimIndent(),
+            ).param("appId", appId)
+            .param("backupKey", backupKey)
+            .query(LocalDate::class.java)
+            .list()
+            .firstOrNull()
 
     /** 배포 산출물이 있는 환경을 앱의 환경으로 본다(기능 명세서 0.4). */
     private fun ResultSet.toRuntime(): AppRuntime =
