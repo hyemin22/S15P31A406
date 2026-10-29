@@ -65,6 +65,7 @@ class ProjectService(
     private val favoriteRepository: AppFavoriteRepository,
     private val thumbnailCapture: ThumbnailCaptureProperties,
     private val appCleanupGuard: AppCleanupGuard,
+    private val devAppDatabaseSettings: kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -451,6 +452,7 @@ class ProjectService(
         gitLab,
         favorite = app.id?.let { it in favoriteRepository.findFavoriteAppIds(memberId, listOf(it)) } == true,
         thumbnailCaptureEnabled = thumbnailCapture.isEnabled,
+        appDatabase = devAppDatabaseSettings.summary(app),
     )
 
     /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 이름인지 */

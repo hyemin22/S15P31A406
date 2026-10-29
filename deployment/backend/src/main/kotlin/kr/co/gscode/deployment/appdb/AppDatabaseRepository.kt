@@ -80,6 +80,19 @@ class AppDatabaseRepository(
     fun findLive(appId: Long): List<AppDatabase> =
         jdbc.query("SELECT * FROM app_database WHERE app_id = ? AND status <> 'DROPPED' ORDER BY app_database_id", MAPPER, appId)
 
+    /** 그 release([deploymentId])가 쓰는 [env] 환경의 앱 DB 중 가장 최근 것입니다. 확인용 배포의 테스트 DB를 찾을 때 씁니다. */
+    fun findByDeployment(
+        deploymentId: String,
+        env: AppDbEnv,
+    ): AppDatabase? =
+        jdbc
+            .query(
+                "SELECT * FROM app_database WHERE deployment_id = ? AND env = ?::app_env ORDER BY app_database_id DESC LIMIT 1",
+                MAPPER,
+                deploymentId,
+                env.name,
+            ).singleOrNull()
+
     /** 용량 예약 수(지우지 않은 행 전부)입니다. */
     fun countReserved(): Long = jdbc.queryForObject("SELECT count(*) FROM app_database WHERE status <> 'DROPPED'", Long::class.java) ?: 0
 

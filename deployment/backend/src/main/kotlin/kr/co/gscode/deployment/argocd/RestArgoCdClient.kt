@@ -9,6 +9,9 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.time.OffsetDateTime
 
 /**
  * Argo CD REST API 구현입니다. 토큰은 Bearer 헤더로 보냅니다.
@@ -20,6 +23,7 @@ class RestArgoCdClient(
     restClientBuilder: RestClient.Builder = RestClient.builder(),
 ) : ArgoCdClient {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val jsonMapper = JsonMapper.builder().build()
 
     private val restClient: RestClient =
         restClientBuilder
@@ -78,16 +82,151 @@ class RestArgoCdClient(
         }
     }
 
+    /**
+     * 리소스 트리에서 Job([jobName])의 pod 중 가장 늦게 만든 것을 찾고, 그 pod의 manifest에서 컨테이너 상태를 읽습니다.
+     * 훅 Job도 Application의 리소스 트리에 있습니다. 실패해도 진행 판단은 Application 상태로 하므로 예외를 던지지 않고 null입니다.
+     */
+    override fun findJobContainer(
+        application: String,
+        jobName: String,
+        container: String,
+    ): JobContainerState? {
+        if (!isEnabled) return null
+        return try {
+            val tree = getJson("/applications/{name}/resource-tree", application) ?: return null
+            val pod =
+                tree
+                    .path("nodes")
+                    .filter { node ->
+                        node.path("kind").asString() == "Pod" &&
+                            node.path("parentRefs").any { it.path("kind").asString() == "Job" && it.path("name").asString() == jobName }
+                    }.maxByOrNull { it.path("createdAt").asString("") } ?: return null
+            val namespace = pod.path("namespace").asString()
+            val podName = pod.path("name").asString()
+            val resource =
+                getJson(
+                    "/applications/{name}/resource?namespace={namespace}&resourceName={pod}&version=v1&kind=Pod&group=",
+                    application,
+                    namespace,
+                    podName,
+                ) ?: return null
+            val manifest = jsonMapper.readTree(resource.path("manifest").asString("{}"))
+            val statuses =
+                manifest.path("status").path("initContainerStatuses").toList() + manifest.path("status").path("containerStatuses").toList()
+            val status = statuses.firstOrNull { it.path("name").asString() == container } ?: return null
+            val terminated = status.path("state").path("terminated")
+            val running = status.path("state").path("running")
+            JobContainerState(
+                namespace,
+                podName,
+                (
+                    terminated.path("startedAt").takeIf {
+                        it.isString
+                    } ?: running.path("startedAt").takeIf { it.isString }
+                )?.asString()?.let(OffsetDateTime::parse),
+                terminated
+                    .path("finishedAt")
+                    .takeIf { it.isString }
+                    ?.asString()
+                    ?.let(OffsetDateTime::parse),
+                terminated.path("exitCode").takeIf { it.isNumber }?.asInt(),
+            )
+        } catch (e: RuntimeException) {
+            log.warn("Argo CD에서 Job 상태를 읽지 못했습니다. application={} job={}", application, jobName, e)
+            null
+        }
+    }
+
+    /** 로그 API는 한 줄에 JSON 하나(`{"result": {"content": …}}`)씩 돌려줍니다. */
+    override fun readLogs(
+        application: String,
+        namespace: String,
+        podName: String,
+        container: String,
+        tailLines: Int,
+    ): String? {
+        if (!isEnabled) return null
+        return try {
+            val body =
+                restClient
+                    .get()
+                    .uri(
+                        "/applications/{name}/logs?namespace={namespace}&podName={pod}&container={container}&tailLines={tail}&follow=false",
+                        application,
+                        namespace,
+                        podName,
+                        container,
+                        tailLines,
+                    ).exchange { _, response ->
+                        if (response.statusCode.is2xxSuccessful) {
+                            response.bodyTo(String::class.java)
+                        } else {
+                            log.warn("Argo CD 로그 조회 실패: {} HTTP {}", application, response.statusCode.value())
+                            null
+                        }
+                    } ?: return null
+            body
+                .lineSequence()
+                .filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    jsonMapper
+                        .readTree(line)
+                        .path("result")
+                        .path("content")
+                        .takeIf { it.isString }
+                        ?.asString()
+                }.joinToString("\n")
+        } catch (e: RuntimeException) {
+            log.warn("Argo CD 로그를 읽지 못했습니다. application={} pod={}", application, podName, e)
+            null
+        }
+    }
+
+    private fun getJson(
+        uri: String,
+        vararg variables: Any,
+    ): JsonNode? =
+        restClient
+            .get()
+            .uri(uri, *variables)
+            .exchange { _, response ->
+                if (response.statusCode.is2xxSuccessful) {
+                    response.bodyTo(String::class.java)?.let(jsonMapper::readTree)
+                } else {
+                    log.warn("Argo CD 조회 실패: {} HTTP {}", uri, response.statusCode.value())
+                    null
+                }
+            }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     private data class ApplicationBody(
         val status: Status? = null,
     ) {
-        fun toApplication() = ArgoApplication(status?.sync?.status, status?.sync?.revision, status?.health?.status)
+        fun toApplication() =
+            ArgoApplication(
+                status?.sync?.status,
+                status?.sync?.revision,
+                status?.health?.status,
+                status?.operationState?.phase,
+                status?.operationState?.syncResult?.revision,
+            )
 
         @JsonIgnoreProperties(ignoreUnknown = true)
         data class Status(
             val sync: Sync? = null,
             val health: Health? = null,
+            val operationState: OperationState? = null,
+        )
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        data class OperationState(
+            val phase: String? = null,
+            val syncResult: SyncResult? = null,
+        )
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        data class SyncResult(
+            val revision: String? = null,
         )
 
         @JsonIgnoreProperties(ignoreUnknown = true)

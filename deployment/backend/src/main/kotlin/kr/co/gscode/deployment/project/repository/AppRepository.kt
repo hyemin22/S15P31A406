@@ -31,6 +31,10 @@ interface AppRepository : JpaRepository<App, Long> {
         status: AppStatus,
     ): Boolean
 
+    /** 최근 확인용 배포가 테스트 DB를 쓰는 앱의 ID입니다. 배포 플랫폼이 다시 뜰 때 끝내지 못한 테스트 DB 단계를 정리합니다. */
+    @Query("SELECT a.id FROM App a WHERE a.developDeployDbStep IS NOT NULL AND a.status <> :excluded")
+    fun findIdsWithDevelopDeployDbStep(excluded: AppStatus): List<Long>
+
     fun existsByDomainAndStatusNot(
         domain: String,
         status: AppStatus,

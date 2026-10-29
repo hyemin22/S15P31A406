@@ -282,6 +282,14 @@ onMounted(load)
                 · 운영 중 {{ imageVersion(project.deployImageName) }}
               </template>
             </p>
+            <!-- 마이그레이션이 30초를 넘으면 공개 승인 때 쓰기 잠금이 길어진다고 알립니다(ADR 0035 14절). -->
+            <p
+              v-if="project.appDatabase?.migrationWarning"
+              role="note"
+              class="rounded-md bg-warning-soft px-2 py-1 text-caption text-warning-soft-foreground"
+            >
+              {{ project.appDatabase.migrationWarning }}
+            </p>
           </div>
           <Button as-child variant="outline" class="self-start">
             <a :href="project.devServiceUrl" target="_blank" rel="noopener noreferrer">
