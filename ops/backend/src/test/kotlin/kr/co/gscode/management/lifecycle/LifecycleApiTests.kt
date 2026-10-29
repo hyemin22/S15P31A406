@@ -372,7 +372,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
             insertEvent(appId, "DISPOSED", today.minusDays(89))
 
             mockMvc
-                .post("/api/v1/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
                 .andExpect {
                     status { isAccepted() }
                     jsonPath("$.data.operation") { value("RESTORE") }
@@ -400,7 +400,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
 
             for (appId in listOf(expired, purged, deleted, stopped)) {
                 mockMvc
-                    .post("/api/v1/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                    .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
                     .andExpect {
                         status { isConflict() }
                         jsonPath("$.error.code") { value("ERR-SVC-01") }
@@ -418,7 +418,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
             insertEvent(appId, "DISPOSED", today.minusDays(1))
 
             mockMvc
-                .post("/api/v1/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
                 .andExpect {
                     status { isForbidden() }
                     jsonPath("$.error.code") { value("ERR-COMMON-03") }
@@ -426,9 +426,9 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
     }
 
-    /** 정리 2단계(ADR 0033)에서 보관을 없애 수동 보관(LC-03)과 지난 판의 보관 복구 경로는 없다. 백업 복구는 `/services/{projectId}/restore`다. */
+    /** 정리 2단계(ADR 0033)에서 보관을 없애 수동 보관(LC-03) API는 없다. */
     @Test
-    fun `수동 보관과 지난 판의 보관 복구 경로는 없어 404다`() {
+    fun `수동 보관 API는 없어 404다`() {
         val appId = insertApp(status = "STOPPED")
 
         mockMvc
@@ -437,9 +437,6 @@ class LifecycleApiTests : OpsIntegrationTest() {
                 contentType = MediaType.APPLICATION_JSON
                 content = """{"action": "ARCHIVE", "reason": "미사용"}"""
             }.andExpect { jsonPath("$.error.code") { value("ERR-COMMON-04") } }
-        mockMvc
-            .post("/api/v1/admin/services/$appId/restore") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
-            .andExpect { jsonPath("$.error.code") { value("ERR-COMMON-04") } }
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
     }
 

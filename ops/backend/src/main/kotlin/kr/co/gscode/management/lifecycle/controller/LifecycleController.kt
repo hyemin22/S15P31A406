@@ -91,7 +91,7 @@ class LifecycleController(
                 "마지막 비활성화 때 만든 백업으로 앱 데이터를 되살리고 중단(STOPPED) 상태가 되며, 재시작(OPS-07)하면 다시 쓸 수 있습니다. " +
                 "정리 배치가 비활성화한 앱이 아니거나, 백업 삭제일(nextStageOn)이 됐거나, 진행 중 작업이 있으면 409 ERR-SVC-01.",
     )
-    @PostMapping("/services/{projectId}/restore")
+    @PostMapping("/admin/services/{projectId}/restore")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun restore(
         @PathVariable projectId: Long,

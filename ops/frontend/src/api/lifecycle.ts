@@ -191,7 +191,7 @@ export function restartService(projectId: number): Promise<OperationStarted> {
 
 /** LC-04 백업 복구(`DISPOSED` → `STOPPED`). 백업 삭제일 전날까지 할 수 있습니다. */
 export function restoreService(projectId: number): Promise<OperationStarted> {
-  return startOperation(`/api/v1/services/${projectId}/restore`)
+  return startOperation(`/api/v1/admin/services/${projectId}/restore`)
 }
 
 /** LC-02 사용 기간 연장의 200 응답 */
