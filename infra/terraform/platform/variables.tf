@@ -109,6 +109,18 @@ variable "db_deletion_protection" {
   default     = true
 }
 
+variable "db_apply_immediately" {
+  description = "RDS 변경(IAM 인증 켜기 등)을 다음 유지 관리 시간까지 미루지 않고 바로 적용할지. 파라미터 그룹 값은 이 값과 상관없이 재부팅해야 적용됩니다."
+  type        = bool
+  default     = false
+}
+
+variable "alarm_emails" {
+  description = "운영 경보(RDS 저장공간·연결 수)를 받을 이메일. SNS가 확인 메일을 보내고, 받은 사람이 확인해야 알림이 갑니다. 개인 주소라 terraform.tfvars에만 적습니다."
+  type        = list(string)
+  default     = []
+}
+
 # ---------------------------------------------------------------------------
 # ECR
 # ---------------------------------------------------------------------------
