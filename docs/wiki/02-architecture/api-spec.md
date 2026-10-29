@@ -165,9 +165,9 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
 | USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
-| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role |
+| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role. 항목마다 로그인한 Entra 테넌트(`identityProvider`)를 준다. |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
-| USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태를 조회한다. |
+| USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태·로그인한 Entra 테넌트(`identityProvider`)를 조회한다. |
 | USER-04 | 온보딩 완료 처리 | PATCH | `/api/v1/users/me/onboarding` | 로그인 | 선택 | | 첫 화면 튜토리얼을 마쳤거나 건너뛰었음을 기록한다. 완료 여부는 USER-01 응답에 포함한다. |
 | ~~TOKEN-01~~ | ~~개인 액세스 토큰 목록~~ | ~~GET~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). AI 도구는 브라우저 동의로 연결하고, 연결 목록은 CONN-01로 본다. |
 | ~~TOKEN-02~~ | ~~개인 액세스 토큰 발급~~ | ~~POST~~ | ~~`/api/v1/users/me/tokens`~~ | | | | 없앴다([ADR 0020](adr/0020-mcp-oauth-browser-consent.md)). 사용자가 토큰을 발급하지 않는다. |
@@ -179,6 +179,8 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 ### 사용자·역할 관리 구현 (S15P31A406-29)
 
 USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET /api/v1/users/{userId}`(USER-05)입니다. 기본 현업 기능은 세 역할 모두, 승인 기능은 REVIEWER·ADMIN, 사용자 관리는 ADMIN에게 허용하며 소유권·본인 승인 제한은 별도로 적용합니다. 요청·응답 필드와 역할 변경의 전체 플랫폼 세션 무효화 정책은 [권한 개발 가이드](../03-conventions/authorization-development.md)에 있습니다. ALB 연동과 다른 모듈의 적용은 후속 작업입니다.
+
+로그인 테넌트(S15P31A406-366): USER-02 항목과 USER-05(USER-03 변경 결과도 같은 사용자 응답) 응답에 `identityProvider`를 둡니다. 값은 `CORP`·`DEV`·`null`이며 USER-01과 같이 회원 식별자(`<tid>:<oid>`)의 `tid`로 정합니다. 옛 형식이거나 지금 설정에 없는 테넌트면 `null`입니다. DB 스키마는 바꾸지 않았습니다.
 
 화면 위치(S15P31A406-267): 사용자 · 역할 화면(ADM-01)은 운영 관리(`ops/frontend`의 `/users`)에 있습니다. 브라우저가 인증 서버 주소(`VITE_AUTH_BASE_URL`)로 USER-01(본인 확인)·02·03을 직접 부르고, 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)는 배포 포털과 운영 관리 출처를 허용합니다. 배포 포털에는 이 화면이 없고, 예전 주소 `/admin/users`는 운영 관리 화면으로 보냅니다.
 

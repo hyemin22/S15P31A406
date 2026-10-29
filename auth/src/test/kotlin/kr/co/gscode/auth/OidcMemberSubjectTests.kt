@@ -1,5 +1,6 @@
 package kr.co.gscode.auth
 
+import com.jayway.jsonpath.JsonPath
 import kr.co.gscode.auth.session.service.SessionService
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -99,5 +100,39 @@ class OidcMemberSubjectTests {
         )
         // 옮기기 전의 oid만 있는 식별자는 어느 테넌트인지 알 수 없습니다.
         assert(identityProvider(TestOidc.OID, "L-1").contains("\"identityProvider\":null"))
+    }
+
+    @Test
+    fun userListAndDetailTellWhichTenantEachMemberLoggedInWith() {
+        val corp = "${TestOidc.CORP_TENANT}:${TestOidc.OID}"
+        val dev = "${TestOidc.TENANT}:${TestOidc.OID}"
+        val legacy = TestOidc.OID
+        sessions.login(corp, "회사", "corp@example.invalid", "C-1")
+        jdbc.update("UPDATE member SET role = 'ADMIN' WHERE sso_subject = ?", corp)
+        val admin = sessions.refresh(sessions.login(corp, "회사", "corp@example.invalid", "C-1").token).accessToken
+        sessions.login(dev, "개발용", "dev@example.invalid", "E-1")
+        sessions.login(legacy, "옛 회원", "legacy@example.invalid", "L-1")
+
+        val list =
+            mvc
+                .get("/api/v1/users?size=10") { header("Authorization", "Bearer $admin") }
+                .andExpect { status { isOk() } }
+                .andReturn()
+                .response.contentAsString
+        // 목록은 회원 ID 순서(회사, 개발용, 옛 형식)이고, 옛 형식은 어느 테넌트인지 알 수 없습니다.
+        assertEquals(listOf("CORP", "DEV", null), JsonPath.read<List<String?>>(list, "$.data[*].identityProvider"))
+
+        mvc
+            .get("/api/v1/users/${memberId(dev)}") { header("Authorization", "Bearer $admin") }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.identityProvider") { value("DEV") }
+            }
+        mvc
+            .get("/api/v1/users/${memberId(legacy)}") { header("Authorization", "Bearer $admin") }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.identityProvider") { value(null as Any?) }
+            }
     }
 }
