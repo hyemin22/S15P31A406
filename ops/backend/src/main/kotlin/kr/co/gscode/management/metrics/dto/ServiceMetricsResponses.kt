@@ -8,7 +8,7 @@ import java.time.OffsetDateTime
  *
  * @property range 조회 범위(`1h`·`24h`·`7d`)
  * @property limits pod 하나의 CPU·메모리 상한(배포 플랫폼 내부 API). 배포 설정에 없거나 호출이 실패하면 null
- * @property points 앱 합계. 점 간격마다 하나씩, 오래된 순이고 데이터가 없는 구간의 값은 null
+ * @property points 앱 합계. 조회한 순간까지 점 간격마다 하나씩, 오래된 순이고 데이터가 없는 구간의 값은 null
  * @property pods pod별 값. pod 이름 순
  */
 data class ServiceMetricsResponse(
