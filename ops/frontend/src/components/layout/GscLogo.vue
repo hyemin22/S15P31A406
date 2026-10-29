@@ -6,5 +6,11 @@ import gsSymbol from '@/assets/gs-symbol.png'
 </script>
 
 <template>
-  <img :src="gsSymbol" alt="" class="object-contain" draggable="false" />
+  <img :src="gsSymbol" alt="" class="gsc-logo" draggable="false" />
 </template>
+
+<style scoped>
+.gsc-logo {
+  object-fit: contain;
+}
+</style>

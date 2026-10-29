@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { build, createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
 
 const frontend = fileURLToPath(new URL('../', import.meta.url))
 const destination = path.resolve(frontend, '../../auth/src/main/resources/app-errors')
@@ -35,13 +34,14 @@ try {
 
 const result = await build({
   ...common,
-  plugins: [tailwindcss()],
+  plugins: [vue()],
   build: {
     write: false,
     assetsInlineLimit: 0,
     cssCodeSplit: true,
     minify: true,
-    rolldownOptions: { input: path.join(frontend, 'src/errors/server.css') },
+    // 토큰·폰트(server.css)와 화면이 쓰는 x- 컴포넌트 스타일을 함께 빌드합니다.
+    rolldownOptions: { input: path.join(frontend, 'src/errors/server-styles.ts') },
   },
 })
 if (Array.isArray(result) || !('output' in result))
@@ -97,7 +97,7 @@ const favicon =
   'data:image/svg+xml;base64,' +
   (await readFile(new URL('../public/favicon.svg', import.meta.url))).toString('base64')
 const html = (page, script = '') =>
-  '<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="' +
+  '<!doctype html>\n<html lang="ko" data-color-theme="jade-green"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="' +
   favicon +
   '" type="image/svg+xml"><title>' +
   page.status +

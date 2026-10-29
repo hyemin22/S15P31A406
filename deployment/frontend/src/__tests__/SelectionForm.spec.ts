@@ -26,23 +26,31 @@ function question(overrides: Partial<SelectionQuestion> = {}): SelectionQuestion
 let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
+  document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
 function form(q = question()) {
-  wrapper = mount(SelectionForm, { props: { question: q } })
+  // 네이티브 체크박스·라디오는 문서에 붙어 있어야 클릭으로 change가 납니다.
+  wrapper = mount(SelectionForm, { props: { question: q }, attachTo: document.body })
   return wrapper
 }
 async function toggle(view: VueWrapper, label: string) {
-  await view.get(`[role="checkbox"][aria-label="${label}"]`).trigger('click')
+  await view.get(`input[type="checkbox"][aria-label="${label}"]`).trigger('click')
+}
+/** 체크된 항목 수(x-checkbox·x-radio는 네이티브 input입니다) */
+function checkedCount(view: VueWrapper, type: 'checkbox' | 'radio') {
+  return view
+    .findAll(`input[type="${type}"]`)
+    .filter((input) => (input.element as HTMLInputElement).checked).length
 }
 
 describe('기획 선택 화면', () => {
   it('복수 선택은 한 화면에서 여러 체크를 유지하고 완료할 때 한 번 제출한다', async () => {
     const view = form(question({ selected: ['trend'] }))
-    expect(view.findAll('[role="checkbox"]')).toHaveLength(4)
+    expect(view.findAll('input[type="checkbox"]')).toHaveLength(4)
     await toggle(view, '부서 비교')
     await toggle(view, '핵심 수치')
-    expect(view.findAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(3)
+    expect(checkedCount(view, 'checkbox')).toBe(3)
     expect(view.emitted('submit')).toBeUndefined()
     await view.get('form').trigger('submit')
     expect(view.emitted('submit')).toEqual([
@@ -57,16 +65,16 @@ describe('기획 선택 화면', () => {
   })
   it('단일 선택은 라디오로 표시하고 다른 항목을 고르면 이전 항목을 해제한다', async () => {
     const view = form(question({ multiSelect: false, selected: ['trend'] }))
-    expect(view.findAll('[role="checkbox"]')).toHaveLength(0)
-    await view.get('[role="radio"][aria-label="부서 비교"]').trigger('click')
-    expect(view.findAll('[role="radio"][aria-checked="true"]')).toHaveLength(1)
+    expect(view.findAll('input[type="checkbox"]')).toHaveLength(0)
+    await view.get('input[type="radio"][aria-label="부서 비교"]').trigger('click')
+    expect(checkedCount(view, 'radio')).toBe(1)
     await view.get('form').trigger('submit')
     expect(view.emitted('submit')).toEqual([[{ selected: ['departments'], custom: '' }]])
   })
   it('배타 항목과 일반 항목을 함께 확정하지 않는다', async () => {
     const view = form(question({ selected: ['trend', 'departments'] }))
     await toggle(view, '보기만')
-    expect(view.findAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1)
+    expect(checkedCount(view, 'checkbox')).toBe(1)
     await toggle(view, '핵심 수치')
     await view.get('form').trigger('submit')
     expect(view.emitted('submit')).toEqual([[{ selected: ['kpi'], custom: '' }]])
@@ -86,7 +94,7 @@ describe('기획 선택 화면', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify(question({ selected: ['trend'] }))))
       .mockResolvedValueOnce(new Response())
     vi.stubGlobal('fetch', fetchMock)
-    wrapper = mount(SelectionApp)
+    wrapper = mount(SelectionApp, { attachTo: document.body })
     await flushPromises()
     await toggle(wrapper, '부서 비교')
     await toggle(wrapper, '핵심 수치')

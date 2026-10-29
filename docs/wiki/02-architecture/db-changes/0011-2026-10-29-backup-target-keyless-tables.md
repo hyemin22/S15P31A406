@@ -3,7 +3,7 @@
 - 날짜: 2026-10-29
 - 담당자: 나건우 (raddu)
 - 관련: S15P31A406-373, [0010](0010-2026-10-29-app-database.md), [ADR 0033](../adr/0033-two-stage-inactive-cleanup.md), [ADR 0035](../adr/0035-app-database-rds-iam-versioned-clone.md), 운영 관리 기능 명세 9.3.5·9.3.9, 미결 13
-- 운영 적용 상태: 📅 계획(운영 관리 릴리스 전, 0010 다음)
+- 운영 적용 상태: ✅ 적용됨(2026-10-29 `db-init.sh --seed`, 0010 다음에 적용)
 
 ## 무엇이 왜 바뀌나
 
@@ -413,4 +413,4 @@ SELECT backup_target, count(*) FROM ops_app_lifecycle((now() AT TIME ZONE 'Asia/
 
 ## 운영 적용 상태
 
-- **📅 계획**: 0010 다음, 이 변경을 넣은 운영 관리 릴리스 전에 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `db-init.sh --seed`로 적용합니다. 함수만 바뀌므로 앱보다 먼저 적용해도 지금 앱이 그대로 동작합니다.
+- **✅ 적용됨**: 2026-10-29 `db-init.sh --seed`로 up을 적용했습니다(0010 다음). 적용 전 임시 PostgreSQL 16에서 develop 원본 스키마에 up을 다시 실행해 확인했고, 적용 후 운영에서 `ops_app_lifecycle`이 정상 조회됩니다.

@@ -193,7 +193,7 @@ describe('AppDatabaseSection', () => {
         confirmWrite: false,
       },
     ])
-    const rows = wrapper.findAll('[data-testid=app-db-result-row]')
+    const rows = wrapper.findAll('[data-testid=app-db-result] tbody tr')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('NULL')
     expect(wrapper.get('[data-testid=app-db-result-summary]').text()).toContain('2행')

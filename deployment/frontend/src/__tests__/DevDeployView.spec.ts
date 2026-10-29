@@ -142,12 +142,12 @@ describe('DevDeployView', () => {
   it('앱 이름과 브랜치·최근 커밋을 보여주고 기본 브랜치를 고른 채로 시작한다', async () => {
     const wrapper = await mountView(fetchFor({}))
 
-    expect(wrapper.find('h2').text()).toBe('확인용 배포')
+    expect(wrapper.find('h1').text()).toBe('확인용 배포')
     expect(wrapper.text()).toContain('판매량 대시보드')
     expect(wrapper.text()).toContain('main · a3f9c21')
     expect(wrapper.text()).toContain('10.13 10:52 · 지역 필터 추가')
     expect(wrapper.text()).toContain('feature/region-filter · 7be01d4')
-    expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
+    expect((wrapper.find('#branch-main').element as HTMLInputElement).checked).toBe(true)
   })
 
   it('제목 위에 앱 만들기 › 앱 이름 › 확인용 배포 위치를 보여 준다', async () => {
@@ -255,7 +255,7 @@ describe('DevDeployView', () => {
 
     expect(wrapper.find('[role=alert]').text()).toBe('요청한 브랜치 또는 커밋을 찾을 수 없습니다.')
     expect(wrapper.text()).not.toContain('feature/region-filter')
-    expect(wrapper.find('#branch-main').attributes('aria-checked')).toBe('true')
+    expect((wrapper.find('#branch-main').element as HTMLInputElement).checked).toBe(true)
   })
 
   it('저장소를 연결하지 않아 브랜치를 못 읽으면 이유를 보여주고 요청을 막는다', async () => {
@@ -289,7 +289,7 @@ describe('DevDeployView', () => {
       }),
     )
 
-    expect(wrapper.find('h2').text()).toBe('앱을 찾을 수 없습니다')
+    expect(wrapper.find('h1').text()).toBe('앱을 찾을 수 없습니다')
   })
 
   describe('테스트 DB 사용', () => {
@@ -308,7 +308,7 @@ describe('DevDeployView', () => {
       '확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워집니다.'
 
     function testDbCheckbox(wrapper: Awaited<ReturnType<typeof mountView>>) {
-      return wrapper.get('[role=checkbox]')
+      return wrapper.get<HTMLInputElement>('input[type=checkbox]')
     }
 
     it('정적 앱이나 앱 DB를 켤 수 없는 서버에서는 선택을 보여 주지 않는다', async () => {
@@ -351,7 +351,7 @@ describe('DevDeployView', () => {
         deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
       })
       const wrapper = await mountView(fetchMock)
-      expect(testDbCheckbox(wrapper).attributes('aria-checked')).toBe('true')
+      expect(testDbCheckbox(wrapper).element.checked).toBe(true)
       expect(wrapper.find('[role=note]').text()).toBe(NOTICE)
 
       await deployButton(wrapper).trigger('click')

@@ -176,7 +176,7 @@ describe('App', () => {
     const wrapper = await mountAt('/approvals/101')
 
     expect(router.currentRoute.value.name).toBe('approval-review')
-    expect(wrapper.find('h2').text()).toBe('판매량 대시보드 1.3.8')
+    expect(wrapper.find('h1').text()).toBe('판매량 대시보드 1.3.8')
     expect(wrapper.text()).toContain('일별 판매 실적')
     expect(wrapper.text()).toContain('신규')
   })
@@ -227,12 +227,12 @@ describe('App', () => {
     }
     vi.stubGlobal('BroadcastChannel', PeerChannel)
     const wrapper = await mountAt('/approvals/101')
-    await wrapper.get('#review-comment').setValue('검토 중인 의견')
+    await wrapper.get('textarea').setValue('검토 중인 의견')
     const peer = new PeerChannel('gscode-auth')
     peer.postMessage('login')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/approvals/101')
-    expect((wrapper.get('#review-comment').element as HTMLTextAreaElement).value).toBe(
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe(
       '검토 중인 의견',
     )
     expect(getSession().info.value?.memberId).toBe('42')

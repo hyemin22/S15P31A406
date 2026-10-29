@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { CheckCircleIcon } from '@lucide/vue'
 import SelectionForm from './SelectionForm.vue'
 import type { SelectionAnswer, SelectionQuestion } from './types'
 
@@ -45,8 +44,8 @@ async function send(action: 'answer' | 'cancel', answer?: SelectionAnswer) {
 </script>
 
 <template>
-  <main class="mx-auto min-h-screen max-w-2xl px-5 py-10 sm:py-14">
-    <div class="rounded-2xl border bg-card p-6 shadow-sm sm:p-8">
+  <main class="selection-app">
+    <div class="selection-app__card">
       <SelectionForm
         v-if="state === 'editing' && question"
         :question="question"
@@ -54,16 +53,62 @@ async function send(action: 'answer' | 'cancel', answer?: SelectionAnswer) {
         @submit="send('answer', $event)"
         @cancel="send('cancel')"
       />
-      <div v-else-if="state === 'done'" class="space-y-3 py-12 text-center" role="status">
-        <CheckCircleIcon class="mx-auto size-10 text-success" aria-hidden="true" />
-        <h1 class="text-xl font-bold">선택을 저장했어요</h1>
-        <p class="text-muted-foreground">기획 대화에서 이어서 진행할게요. 이 화면은 닫아도 돼요.</p>
+      <div v-else-if="state === 'done'" class="selection-app__done" role="status">
+        <x-icon icon="check-circle" size="xl" class="selection-app__done-icon" />
+        <h1 class="selection-app__done-title">선택을 저장했어요</h1>
+        <p class="selection-app__muted">기획 대화에서 이어서 진행할게요. 이 화면은 닫아도 돼요.</p>
       </div>
       <p v-else-if="state === 'cancelled'" role="status">
         선택을 취소했어요. 기획 대화로 돌아가 주세요.
       </p>
       <p v-else-if="state === 'loading'" role="status">선택 화면을 준비하고 있어요.</p>
-      <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+      <p v-if="error" role="alert" class="selection-app__error">{{ error }}</p>
     </div>
   </main>
 </template>
+
+<style scoped>
+.selection-app {
+  max-width: 672px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: var(--x-spacing-4xl) var(--x-spacing-lg-xl);
+}
+.selection-app__card {
+  padding: var(--x-spacing-xl);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-base);
+}
+.selection-app__done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-5xl) 0;
+  text-align: center;
+}
+.selection-app__done-icon {
+  color: var(--x-color-fg-success);
+}
+.selection-app__done-title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.selection-app__muted {
+  color: var(--x-color-fg-secondary);
+}
+.selection-app__error {
+  margin-top: var(--x-spacing-lg);
+  color: var(--x-color-fg-error);
+}
+@media (min-width: 640px) {
+  .selection-app {
+    padding-top: var(--x-spacing-6xl);
+    padding-bottom: var(--x-spacing-6xl);
+  }
+  .selection-app__card {
+    padding: var(--x-spacing-3xl);
+  }
+}
+</style>

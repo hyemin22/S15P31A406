@@ -26,13 +26,9 @@
 | 프레임워크 | Vue | 3.5.44 |
 | | Vue Router | 5.4.0 |
 | | Pinia | 4.1.0 |
-| UI | shadcn-vue | 2.8.2 |
-| | Reka UI | 2.11.0 |
-| | Tailwind CSS (`@tailwindcss/vite`) | 4.3.3 |
-| | tw-animate-css | 1.4.0 |
-| | class-variance-authority | 0.7.1 |
-| | cn | 0.5.0 |
-| | Lucide (`@lucide/vue`) | 1.59.0 |
+| UI | `x-` 컴포넌트 (직접 구현, `src/components/x/`) | - |
+| | Reka UI (x- 컴포넌트 내부의 접근성 프리미티브) | 2.11.0 |
+| | Lucide (`@lucide/vue`, `x-icon`이 아이콘을 그릴 때만) | 1.59.0 |
 | 폰트 | Pretendard | 1.3.9 |
 | 빌드 | Vite | 8.3.4 |
 | | TypeScript | 6.0.3 |
@@ -52,15 +48,16 @@ npm ci           # package-lock.json 기준으로 설치
 npm run dev      # http://localhost:5173
 ```
 
-### UI 컴포넌트 추가 (shadcn-vue)
+### UI 컴포넌트 추가·수정 (x- 컴포넌트)
 
 ```sh
-cd ops/frontend
-npx shadcn-vue@latest add dialog   # src/components/ui/dialog/ 생성
+cd deployment/frontend
+npm run sync:x         # 원본 src/components/x/를 운영 관리·두 템플릿에 복사
+npm run check:x        # 복사본이 원본과 같은지 확인 (CI도 같은 검사를 합니다)
 ```
 
-- 생성된 `src/components/ui/` 파일은 커밋합니다. 설정은 `components.json`에 있습니다.
-- `components.json`에 `font`를 넣지 않습니다. 넣으면 CLI가 `src/assets/main.css`에 Google Fonts import를 추가합니다. 컴포넌트를 추가한 뒤 `main.css`에 외부 URL이 생기지 않았는지 확인합니다.
+- 원본은 `deployment/frontend/src/components/x/`입니다. 새 컴포넌트는 `DESIGN.md`의 태그 이름·props를 따라 원본에 만들고, `index.ts`와 `components.d.ts`에 등록한 뒤 복사합니다.
+- 아이콘 이름이 대응표(`icons.ts`)에 없으면 `ICONS.md`에 있는 이름으로 가장 가까운 Lucide 아이콘을 더합니다.
 
 ### 개발 서버
 
@@ -99,5 +96,5 @@ JDK 21, Docker, IntelliJ 실행 설정, 회사 네트워크(TLS 프록시) 대�
 ## 배포 플랫폼 (`deployment/`)
 
 배포 포털(`deployment/frontend`)과 플랫폼 API(`deployment/backend`)도 위와 같은 버전·규칙을 따릅니다
-(Node 24 + `npm ci`, shadcn-vue + Pretendard, JDK 21 + Gradle wrapper, 로컬 PostgreSQL 16은 Docker Compose).
+(Node 24 + `npm ci`, x- 컴포넌트 + Pretendard, JDK 21 + Gradle wrapper, 로컬 PostgreSQL 16은 Docker Compose).
 실행 방법은 [`deployment/README.md`](../../../deployment/README.md)를 참고합니다.

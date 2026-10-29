@@ -136,7 +136,7 @@ describe('AppLogsSection', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe(
       '/api/v1/projects/3/logs?env=DEV&range=24h&level=WARN&limit=100',
     )
-    expect(button(wrapper, '확인용').attributes('aria-pressed')).toBe('true')
+    expect(button(wrapper, '확인용').attributes('aria-checked')).toBe('true')
     const counts = () => wrapper.findAll('[data-level]').map((item) => item.text())
     expect(counts()).toEqual(['오류 3', '경고 1', '정보 40'])
     expect(wrapper.text()).toContain('최근 24시간, 지금 배포된 이미지 기준입니다.')

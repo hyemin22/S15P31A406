@@ -3,17 +3,6 @@ import { computed, ref, watch } from 'vue'
 import type { ProjectDetail } from '@/api/project'
 import { deleteProject } from '@/api/project'
 import { ApiError } from '@/api/http'
-import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Input } from '@/components/ui/input'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -56,44 +45,44 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <AlertDialog v-model:open="open">
-    <AlertDialogContent class="text-body">
-      <AlertDialogHeader>
-        <AlertDialogTitle class="text-card-title font-bold">
-          {{ project.name }}을(를) 삭제할까요?
-        </AlertDialogTitle>
-        <AlertDialogDescription class="text-caption">
-          확인용 주소와 서비스 주소가 바로 닫히고, 실행 중인 앱과 올린 화면 파일, GitLab 저장소가
-          지워집니다. 되돌릴 수 없습니다. 코드를 남기려면 삭제 대신 이관하세요.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <form id="project-delete-form" class="flex flex-col gap-2" @submit.prevent="confirmDelete">
-        <label for="delete-confirmation" class="text-caption">
-          확인을 위해 서비스 주소 <strong>{{ project.domain }}</strong
-          >을(를) 입력해 주세요.
-        </label>
-        <Input
-          id="delete-confirmation"
-          v-model="confirmation"
-          autocomplete="off"
-          spellcheck="false"
-          :placeholder="project.domain"
-          class="h-10"
-        />
-      </form>
-      <p v-if="errorMessage" role="alert" class="text-caption text-danger">{{ errorMessage }}</p>
-      <AlertDialogFooter>
-        <AlertDialogCancel>취소</AlertDialogCancel>
-        <!-- 실패하면 창을 닫지 않고 이유를 보여 주려고 AlertDialogAction 대신 일반 버튼을 씁니다. -->
-        <Button
-          type="submit"
-          form="project-delete-form"
-          variant="destructive"
-          :disabled="!confirmed || submitting"
-        >
-          {{ submitting ? '삭제하고 있습니다' : '삭제' }}
-        </Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <x-modal v-model:open="open" alert size="small" :title="`${project.name}을(를) 삭제할까요?`">
+    <p class="x-fc--secondary">
+      확인용 주소와 서비스 주소가 바로 닫히고, 실행 중인 앱과 올린 화면 파일, GitLab 저장소가
+      지워집니다. 되돌릴 수 없습니다. 코드를 남기려면 삭제 대신 이관하세요.
+    </p>
+    <form id="project-delete-form" class="delete-form" @submit.prevent="confirmDelete">
+      <x-input-label for="delete-confirmation">
+        확인을 위해 서비스 주소 <strong>{{ project.domain }}</strong
+        >을(를) 입력해 주세요.
+      </x-input-label>
+      <x-text-field
+        id="delete-confirmation"
+        v-model="confirmation"
+        autocomplete="off"
+        spellcheck="false"
+        :placeholder="project.domain"
+      />
+    </form>
+    <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">{{ errorMessage }}</p>
+    <template #action>
+      <x-button text="취소" @click="open = false" />
+      <!-- 실패하면 창을 닫지 않고 이유를 보여 주려고 확인 함수 대신 창 안의 버튼을 씁니다. -->
+      <x-button
+        type="submit"
+        form="project-delete-form"
+        shape="solid"
+        color="error"
+        :disabled="!confirmed || submitting"
+        :text="submitting ? '삭제하고 있습니다' : '삭제'"
+      />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.delete-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+</style>

@@ -2,8 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import type { AppCategory } from '@/api/project'
 import type { Template } from '@/api/template'
-import { cn } from '@/lib/utils'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 
 // 새 앱 만들기와 프로젝트 이관이 함께 쓰는 템플릿(배포 방식) 선택입니다.
 const props = defineProps<{
@@ -53,41 +51,59 @@ function describe(template: Template): string {
 </script>
 
 <template>
-  <p v-if="templates.length === 0" class="text-muted-foreground">고를 수 있는 템플릿이 없습니다.</p>
-  <RadioGroup
-    v-else
-    :model-value="templateId === null ? undefined : String(templateId)"
-    aria-label="템플릿"
-    @update:model-value="select"
-  >
-    <label
+  <p v-if="templates.length === 0" class="x-fc--secondary">고를 수 있는 템플릿이 없습니다.</p>
+  <div v-else class="template-picker" role="radiogroup" aria-label="템플릿">
+    <!-- 카드 어디를 눌러도 고르게 하고, 키보드는 안쪽 라디오가 맡습니다. -->
+    <div
       v-for="template in templates"
       :key="template.templateId"
-      :for="`template-${template.templateId}`"
-      :class="
-        cn(
-          'flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3',
-          templateId === template.templateId && 'border-primary bg-primary/5',
-        )
-      "
+      class="template-picker__choice"
+      :class="{ 'template-picker__choice--selected': templateId === template.templateId }"
+      @click="select(template.templateId)"
     >
-      <RadioGroupItem
+      <x-radio
         :id="`template-${template.templateId}`"
-        :value="String(template.templateId)"
-        class="mt-1"
-      />
-      <span class="flex min-w-0 flex-col gap-0.5">
-        <span class="flex items-center gap-2 font-medium">
+        :model-value="templateId"
+        name="template"
+        :value="template.templateId"
+        :description="describe(template)"
+        @update:model-value="select"
+      >
+        <span class="template-picker__name">
           {{ template.name }}
-          <span
+          <x-badge
             v-if="recommended?.templateId === template.templateId"
-            class="rounded bg-brand-soft px-1.5 text-caption text-brand"
+            color="primary"
+            size="small"
           >
             추천
-          </span>
+          </x-badge>
         </span>
-        <span class="text-caption text-muted-foreground">{{ describe(template) }}</span>
-      </span>
-    </label>
-  </RadioGroup>
+      </x-radio>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.template-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.template-picker__choice {
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+  cursor: pointer;
+}
+.template-picker__choice--selected {
+  border-color: var(--x-color-border-primary);
+  background: var(--x-color-bg-primary-tint);
+}
+.template-picker__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  font-weight: 500;
+}
+</style>
