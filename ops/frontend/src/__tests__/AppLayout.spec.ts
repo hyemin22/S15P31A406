@@ -83,12 +83,12 @@ afterEach(() => {
 })
 
 describe('운영 관리 헤더', () => {
-  it('GSC 로고 옆 GSCode 오른쪽에 「운영 관리」가 좁은 화면에서도 보인다', async () => {
+  it('GS 심벌 로고 옆 GSCode 오른쪽에 「운영 관리」가 좁은 화면에서도 보인다', async () => {
     stubAuth()
     const wrapper = await mountLayout()
     const home = wrapper.get('header a[href="/"]')
 
-    expect(home.find('svg rect[fill="#005eb8"]').exists()).toBe(true)
+    expect(home.get('img[alt=""]').attributes('src')).toContain('gs-symbol')
     const title = home.get('span.font-bold')
     const service = home.get('span.border-l')
     expect(title.text()).toBe('GSCode')

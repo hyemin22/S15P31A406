@@ -11,7 +11,7 @@ environment: development
 gateway:
   name: gscode
   namespace: gscode-gateway
-# 플랫폼 머리말(ADR 0024)을 주는 정적 게이트웨이의 머리말 포트(infra/k8s/platform/static-gateway)
+# 플랫폼 머리말(ADR 0024)과 공통 파비콘(S15P31A406-378)을 주는 정적 게이트웨이의 머리말 포트(infra/k8s/platform/static-gateway)
 shell:
   name: static-gateway
   namespace: gscode-gateway

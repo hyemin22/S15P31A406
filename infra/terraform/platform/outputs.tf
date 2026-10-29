@@ -92,3 +92,18 @@ output "platform_ci_iam_user" {
   description = "플랫폼 저장소 GitLab CI의 ECR Push용 IAM 사용자. 액세스 키는 별도로 발급해 GitLab CI/CD 변수에 둡니다."
   value       = aws_iam_user.platform_ci.name
 }
+
+output "rds_resource_id" {
+  description = "RDS 리소스 ID(db-…). rds-db:connect 리소스 ARN(dbuser:<리소스 ID>/<DB 사용자>)에 들어갑니다(ADR 0035)."
+  value       = aws_db_instance.main.resource_id
+}
+
+output "app_db_connect_role_arn" {
+  description = "앱 pod가 앱 DB에 IAM 인증으로 접속할 공용 역할. 배포 플랫폼이 Pod Identity 연결을 만들 때 넘깁니다(ADR 0035)."
+  value       = aws_iam_role.app_db_connect.arn
+}
+
+output "ops_alerts_topic_arn" {
+  description = "운영 경보(RDS 저장공간·연결 수)를 보내는 SNS 주제"
+  value       = aws_sns_topic.ops_alerts.arn
+}

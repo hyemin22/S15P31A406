@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { LogOut, UserRound } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import GscLogo from '@/components/layout/GscLogo.vue'
 import {
   followFrame,
   frameSource,
@@ -75,12 +76,7 @@ async function logout() {
         :href="session?.homeUrl ?? undefined"
         class="flex min-w-0 flex-none items-center gap-2.5 text-foreground"
       >
-        <span
-          class="grid size-8 flex-none place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground"
-          aria-hidden="true"
-        >
-          GS
-        </span>
+        <GscLogo class="size-8 flex-none" />
         <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
       </component>
       <div class="flex min-w-0 items-center gap-2">
