@@ -173,7 +173,7 @@ describe('PublishRequestView', () => {
   it('확인용 버전과 사용 데이터를 보여주고, 업데이트도 승인을 거친다고 안내한다', async () => {
     const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
 
-    expect(wrapper.find('h2').text()).toBe('공개 요청')
+    expect(wrapper.find('h1').text()).toBe('공개 요청')
     expect(wrapper.text()).toContain('1.3.8')
     expect(wrapper.text()).toContain('운영 중 1.2.0')
     expect(wrapper.find('#data-source-1').attributes('aria-pressed')).toBe('true')
@@ -191,7 +191,7 @@ describe('PublishRequestView', () => {
     const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
 
     const link = wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]')
-    expect(link.attributes('data-slot')).toBe('button')
+    expect(link.classes()).toContain('x-button')
     expect(link.attributes('target')).toBe('_blank')
     expect(link.attributes('rel')).toBe('noopener noreferrer')
     expect(link.text()).toBe('대시보드 화면 확인하기(새 탭에서 열림)')
@@ -213,8 +213,9 @@ describe('PublishRequestView', () => {
     const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
 
     expect(wrapper.find('label[for="change-log"]').text()).toBe('변경 내역')
-    expect(wrapper.find('#change-log-help').text()).toBe('승인자가 심사할 때 읽습니다.')
-    expect(wrapper.find('textarea').attributes('aria-describedby')).toBe('change-log-help')
+    // 설명은 입력란 아래 줄의 도움말이고, 입력란이 그 도움말을 설명으로 잇습니다.
+    const helpId = wrapper.find('textarea').attributes('aria-describedby')
+    expect(wrapper.find(`[id="${helpId}"]`).text()).toBe('승인자가 심사할 때 읽습니다.')
     expect(wrapper.find('legend').text()).toBe('사용 데이터')
     expect(wrapper.find('legend + p').text()).toContain('앱에 등록한 데이터 소스가 골라져 있습니다')
     // 버전 설명은 버전 값 옆 span이 아니라 아래 문단입니다.
@@ -581,27 +582,27 @@ describe('PublishRequestView', () => {
 
       const toggle = wrapper.find('#data-source-3')
       expect(toggle.text()).toBe('보고서 파일 사용')
-      expect(row(3).className).not.toContain('bg-brand-soft')
+      expect(row(3).className).not.toContain('publish__source--selected')
       expect(row(3).hasAttribute('data-selected')).toBe(false)
 
       await toggle.trigger('click')
       expect(toggle.attributes('aria-pressed')).toBe('true')
-      expect(row(3).className).toContain('bg-brand-soft')
+      expect(row(3).className).toContain('publish__source--selected')
       expect(row(3).hasAttribute('data-selected')).toBe(true)
       expect(summary()).toContain('사용하는 데이터 3개 · 일별 판매 실적, 지역 코드, 보고서 파일')
 
       await wrapper.find('#data-source-1').trigger('click')
       await wrapper.find('#data-source-2').trigger('click')
       await toggle.trigger('click')
-      expect(row(1).className).not.toContain('bg-brand-soft')
+      expect(row(1).className).not.toContain('publish__source--selected')
       expect(summary()).toBe('사용하는 데이터 없음')
     })
 
     it('목록은 높이가 정해진 스크롤 영역에 두고, 고른 데이터 정리는 그 밖에 둔다', async () => {
       const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
 
-      const scrollArea = wrapper.find('[data-slot="scroll-area"]')
-      expect(scrollArea.classes()).toContain('h-64')
+      const scrollArea = wrapper.find('[data-testid="data-source-scroll"]')
+      expect(scrollArea.classes()).toContain('publish__sources')
       expect(scrollArea.find('#data-source-list').exists()).toBe(true)
       expect(scrollArea.find('[data-testid="selected-data-sources"]').exists()).toBe(false)
     })

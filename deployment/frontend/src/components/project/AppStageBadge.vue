@@ -16,8 +16,7 @@ export function stageOfStatus(status: AppStatus, pendingReview = false): AppStag
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import type { StatusTone } from '@/components/common/StatusBadge.vue'
+import type { XBadgeColor } from '@/components/x'
 
 const props = defineProps<{
   stage: AppStage
@@ -26,20 +25,20 @@ const props = defineProps<{
 }>()
 
 // 화면 기획의 앱 상태 배지: 만드는 중 · 확인용 배포 완료 · 승인 대기 · 운영 중 · 중지
-const badge = computed<{ tone: StatusTone; label: string }>(() => {
+const badge = computed<{ color: XBadgeColor; label: string }>(() => {
   switch (props.stage) {
     case 'PENDING_REVIEW':
-      return { tone: 'warning', label: '승인 대기' }
+      return { color: 'warning', label: '승인 대기' }
     case 'OPERATING':
-      return { tone: 'success', label: '운영 중' }
+      return { color: 'success', label: '운영 중' }
     case 'STOPPED':
-      return { tone: 'neutral', label: '중지' }
+      return { color: 'neutral', label: '중지' }
     default:
-      return { tone: 'info', label: props.devDeployed ? '확인용 배포 완료' : '만드는 중' }
+      return { color: 'info', label: props.devDeployed ? '확인용 배포 완료' : '만드는 중' }
   }
 })
 </script>
 
 <template>
-  <StatusBadge :tone="badge.tone">{{ badge.label }}</StatusBadge>
+  <x-status-badge :color="badge.color">{{ badge.label }}</x-status-badge>
 </template>

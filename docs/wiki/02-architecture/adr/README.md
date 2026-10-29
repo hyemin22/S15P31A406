@@ -17,7 +17,7 @@
 | [0001](0001-record-architecture-decisions.md) | 아키텍처 결정을 ADR로 기록한다 | ✅ 채택 |
 | [0002](0002-eks-based-deployment.md) | 사용자 앱을 EKS에 컨테이너로 배포한다 | ✅ 채택 |
 | [0003](0003-terraform-iac.md) | AWS 인프라를 Terraform으로 관리한다 | ✅ 채택 |
-| [0004](0004-shadcn-vue-ui.md) | 모든 프론트엔드의 UI를 shadcn-vue로 만든다 | ✅ 채택 |
+| [0004](0004-shadcn-vue-ui.md) | 모든 프론트엔드의 UI를 shadcn-vue로 만든다 | 🔄 대체됨 → 0038 |
 | [0005](0005-static-frontend-s3-cloudfront.md) | 사용자 앱의 프론트엔드를 OCI 아티팩트로 보관하고 S3·CloudFront로 배포한다 | 🔄 일부 대체됨 → 0015 |
 | [0006](0006-auth-token-session.md) | SAML 로그인 이후 Bearer JWT와 PostgreSQL 리프레시 세션을 사용한다 | 🔄 일부 대체됨 → 0007 |
 | [0007](0007-redis-auth-session.md) | Redis 로그인 세션과 서명된 리프레시 토큰 세대를 사용한다 | ✅ 채택 (회원별 폐기·생성 순서 보완안: 0012) |
@@ -51,3 +51,4 @@
 | [0035](0035-app-database-rds-iam-versioned-clone.md) | 앱 전용 DB는 공용 RDS에 앱·버전마다 따로 두고, pod는 RDS IAM 인증으로 접속하며, 공개 승인 때 공개 DB를 복제해 마이그레이션한다 | 💬 제안 |
 | [0036](0036-app-logs-via-ops-internal-api.md) | 앱 제작자용 로그 조회는 배포 플랫폼이 운영 관리 내부 API로 묻고, 비밀값을 가리고 같은 오류를 묶어 MCP로도 연다 | 💬 제안 |
 | [0037](0037-entra-oidc-login.md) | Microsoft Entra 로그인은 SAML을 제거하고 OIDC를 사용한다(회사·개발용 두 테넌트 동시 지원, 개발용은 설정으로 끔) | ✅ 채택 (멘토 안내 반영) |
+| [0038](0038-gsc-x-design-system.md) | 모든 프론트엔드의 UI를 GSC X 디자인 기준(x- 컴포넌트)으로 만든다 | 💬 제안 |

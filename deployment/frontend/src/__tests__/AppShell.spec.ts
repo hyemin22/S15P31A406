@@ -294,7 +294,8 @@ describe('AppShell', () => {
     await flushPromises()
     const badge = wrapper.get('[data-testid="preview-badge"]')
     expect(badge.text()).toBe('Preview')
-    expect(badge.classes()).toContain('shrink-0')
+    // 앱 이름이 길어도 배지는 줄어들지 않습니다(flex-shrink: 0).
+    expect(badge.classes()).toEqual(expect.arrayContaining(['x-badge', 'shell__preview']))
     expect(wrapper.get('[data-testid="app-name"]').element.nextElementSibling).toBe(badge.element)
     expect(document.title).toBe('유가 대시보드 (Preview) | GS칼텍스')
 

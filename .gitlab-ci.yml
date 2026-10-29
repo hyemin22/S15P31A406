@@ -196,6 +196,8 @@ deployment-frontend:
     - npx oxlint .
     - npx eslint .
     - npm run check:error-pages
+    # x- 컴포넌트 복사본(운영 관리·두 템플릿)이 원본과 같은지 확인합니다(ADR 0038).
+    - npm run check:x
     - npm run type-check
     - npx vitest run
     - npm run build-only
@@ -206,6 +208,8 @@ deployment-frontend:
           - "deployment/frontend/{src,public,scripts}/**/*"
           - "deployment/frontend/*.{json,ts,html}"
           - auth/src/main/resources/app-errors/**/*
+          - ops/frontend/src/components/x/**/*
+          - development-guardrail/templates/*/frontend/src/components/x/**/*
 
 ops-frontend:
   extends: .node

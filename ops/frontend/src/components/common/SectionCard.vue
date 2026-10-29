@@ -1,27 +1,27 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
-import { cn } from '@/lib/utils'
-import { Card } from '@/components/ui/card'
-
-// 디자인의 카드: 헤어라인 테두리, 그림자 없음, 제목 줄 아래 구분선
-const props = defineProps<{
+// 페이지 본문의 흰 카드(x-page-contents). 제목이나 버튼이 있으면 위에 제목 줄(x-box 제목 18px)을 둡니다.
+defineProps<{
   title?: string
-  class?: HTMLAttributes['class']
-  bodyClass?: HTMLAttributes['class']
 }>()
 </script>
 
 <template>
-  <Card :class="cn('gap-0 rounded-xl py-0 text-body shadow-none ring-border', props.class)">
-    <header
-      v-if="title || $slots.actions"
-      class="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4"
-    >
-      <h3 class="text-card-title font-bold">{{ title }}</h3>
-      <slot name="actions" />
-    </header>
-    <div :class="cn('flex flex-col gap-4 p-6', props.bodyClass)">
-      <slot />
-    </div>
-  </Card>
+  <x-page-contents gap="large">
+    <x-box v-if="title || $slots.actions" :title="title" class="section-card__header">
+      <template v-if="$slots.actions" #action>
+        <slot name="actions" />
+      </template>
+    </x-box>
+    <slot />
+  </x-page-contents>
 </template>
+
+<style scoped>
+/* 제목 줄만 쓰는 x-box이므로 빈 본문 자리를 없앱니다. */
+.section-card__header :deep(.x-box__contents:empty) {
+  display: none;
+}
+.section-card__header :deep(.x-box__action) {
+  flex-wrap: wrap;
+}
+</style>

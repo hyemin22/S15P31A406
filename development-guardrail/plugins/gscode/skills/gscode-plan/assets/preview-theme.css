@@ -1,126 +1,226 @@
-/* 배포 포털 main.css의 테마 토큰. 변경 시 템플릿과 함께 동기화합니다. */
+/* deployment/frontend/src/components/x/styles/tokens.css의 :root와 jade-green 테마 토큰. tokens.css가 바뀌면 함께 동기화합니다. */
 :root {
-  --background: #f6f5f2;
-  --foreground: #1f2124;
-  --card: #ffffff;
-  --card-foreground: #1f2124;
-  --popover: #ffffff;
-  --popover-foreground: #1f2124;
-  --primary: #005eb8;
-  --primary-foreground: #ffffff;
-  --secondary: #eeece8;
-  --secondary-foreground: #1f2124;
-  --muted: #eeece8;
-  --muted-foreground: #63666a;
-  --accent: #eeece8;
-  --accent-foreground: #1f2124;
-  --destructive: #cf4520;
-  --border: #e6e3de;
-  --input: #cbc6bf;
-  --ring: #005eb8;
-  --success: #00a651;
-  --success-soft: #ddf3e5;
-  --success-soft-foreground: #005a2d;
-  --warning: #f2a900;
-  --warning-soft: #fff1c7;
-  --warning-soft-foreground: #6b4b00;
-  --danger: #b03a1a;
-  --danger-soft: #fbe6df;
-  --danger-soft-foreground: #8c2e14;
-  --info-soft: #ddf1f0;
-  --info-soft-foreground: #00636a;
-  --brand: #008c95;
-  --brand-soft: #ddf1f0;
-  --brand-foreground: #007078;
-  --table-head: #faf9f7;
-  --code: #14171b;
-  --code-foreground: #e3e4e6;
-  --code-muted: #959595;
-  --code-error: #ffb3b2;
-  /* GS 심볼 그라디언트: 헤더 아래 띠 */
-  --gs-gradient: linear-gradient(
-    90deg,
-    #cf4520,
-    #f2a900 22%,
-    #8dc63f 42%,
-    #008c95 62%,
-    #5ba3d9 80%,
-    #005eb8
-  );
-  --chart-1: #005eb8;
-  --chart-2: #008c95;
-  --chart-3: #00a651;
-  --chart-4: #f2a900;
-  --chart-5: #cf4520;
-  --radius: 0.5rem;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #4a4d51;
-  --sidebar-primary: #008c95;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #ddf1f0;
-  --sidebar-accent-foreground: #007078;
-  --sidebar-border: #e6e3de;
-  --sidebar-ring: #005eb8;
+  /* 글꼴 */
+  --x-font-family:
+    'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', Roboto,
+    'Malgun Gothic', '맑은 고딕', Dotum, 돋움, sans-serif;
+  --x-font-size-body: 13px;
+  --x-line-height-body: 20px;
+
+  /* 브랜드: 기본 LEGOX. 테마는 [data-color-theme]에서 바꿉니다. */
+  --x-color-bg-primary: #6172f3;
+  --x-color-bg-primary-hover: #444ce7;
+  --x-color-bg-primary-active: #444ce7;
+  --x-color-bg-primary-tint: #f5f8ff;
+  --x-color-bg-primary-disabled: #e8e8e8;
+  --x-color-fg-primary: #6172f3;
+  --x-color-fg-primary-bold: #444ce7;
+  --x-color-fg-primary-disabled: #dadada;
+  --x-color-fg-primary-invert: #ffffff;
+  --x-color-border-primary: #6172f3;
+  --x-color-bg-selected: #f5f8ff;
+  --x-color-effect-focus-primary: #6172f326;
+
+  /* 중립 */
+  --x-color-fg-neutral: #8a8a8a;
+  --x-color-fg-neutral-bold: #1a1a1a;
+  --x-color-fg-neutral-disabled: #dadada;
+  --x-color-bg-neutral: #dadada;
+  --x-color-bg-neutral-tint: #f1f1f1;
+  --x-color-effect-focus-neutral: #0000001f;
+
+  /* 시맨틱 상태 */
+  --x-color-fg-error: #dd0404;
+  --x-color-bg-error: #ff0000;
+  --x-color-bg-error-tint: #fff2f2;
+  --x-color-border-error: #dd0404;
+  --x-color-effect-focus-error: #dd04041f;
+  --x-color-fg-serious: #912018;
+  --x-color-fg-serious-hover: #7a271a;
+  --x-color-bg-serious: #912018;
+  --x-color-fg-success: #0a8342;
+  --x-color-bg-success: #1ad16f;
+  --x-color-bg-success-tint: #0c9a4e0d;
+  --x-color-border-success: #0a8342;
+  --x-color-effect-focus-success: #0a83421f;
+  --x-color-fg-warning: #ffc20f;
+  --x-color-bg-warning: #ffc20f;
+  --x-color-bg-warning-hover: #ffa800;
+  --x-color-bg-warning-tint: #fffbee;
+  --x-color-border-warning: #ffc20f;
+  --x-color-effect-focus-warning: #ffc20f26;
+  --x-color-fg-challenge: #eaaa08;
+  --x-color-fg-challenge-hover: #ca8504;
+  --x-color-bg-challenge: #eaaa08;
+  --x-color-bg-challenge-tint: #eaaa081f;
+  --x-color-effect-focus-challenge: #eaaa081f;
+  --x-color-fg-highlight: #dc5d03;
+  --x-color-bg-highlight: #fefbe8;
+  --x-color-border-highlight: #ca8504;
+
+  /* 글자 */
+  --x-color-fg-base: #000000;
+  --x-color-fg-secondary: #6a6a6a;
+  --x-color-fg-tertiary: #667085;
+  --x-color-fg-hint: #8a8a8a;
+  --x-color-fg-disabled: #9a9a9a;
+
+  /* 서피스 */
+  --x-color-bg-base: #ffffff;
+  --x-color-bg-secondary: #f6f7f9;
+  --x-color-bg-tertiary: #f3f4f7;
+  --x-color-bg-quaternary: #eef2f6;
+  --x-color-bg-disabled: #f1f1f1;
+  --x-color-bg-hover: #f3f4f7;
+  --x-color-bg-backdrop: #fcfcfd;
+  --x-color-bg-fill: #e8e8e8;
+  --x-color-bg-page: #f1f1f1;
+
+  /* 테두리 */
+  --x-color-border-base: #e8e8e8;
+  --x-color-border-secondary: #eaecf0;
+  --x-color-border-hover: #9a9a9a;
+  --x-color-border-divider: #dadada;
+
+  /* 링크 */
+  --x-color-fg-link: #4482ff;
+
+  /* 배지 내장 색 */
+  --x-color-badge-neutral-fg: #6a6a6a;
+  --x-color-badge-neutral-bg: #f1f1f1;
+  --x-color-badge-info-fg: #327fd6;
+  --x-color-badge-info-bg: #e8f2ff;
+  --x-color-badge-success-fg: #008445;
+  --x-color-badge-success-bg: #e7f6e6;
+  --x-color-badge-warning-fg: #b66b00;
+  --x-color-badge-warning-bg: #fff4e4;
+  --x-color-badge-error-fg: #fd5252;
+  --x-color-badge-error-bg: #fff6f6;
+  --x-color-badge-serious-fg: #912018;
+  --x-color-badge-serious-bg: #fef3f2;
+  --x-color-badge-challenge-fg: #ca8504;
+  --x-color-badge-challenge-bg: #fefbe8;
+  --x-color-badge-disabled-fg: #9a9a9a;
+  --x-color-badge-disabled-bg: #f1f1f1;
+
+  /* 카테고리 색: 의미 없는 구분에만 씁니다. */
+  --x-color-fg-accent-blue: #327fd6;
+  --x-color-bg-accent-blue-tint: #e8f2ff;
+  --x-color-fg-accent-teal: #0d7278;
+  --x-color-bg-accent-teal-tint: #e7f6f7;
+  --x-color-fg-accent-green: #008445;
+  --x-color-bg-accent-green-tint: #e7f6e6;
+  --x-color-fg-accent-orange: #dc5d03;
+  --x-color-bg-accent-orange-tint: #fef0e6;
+  --x-color-fg-accent-purple: #7a5af8;
+  --x-color-bg-accent-purple-tint: #f4f3ff;
+  --x-color-fg-accent-red: #d92d20;
+  --x-color-bg-accent-red-tint: #fef3f2;
+  --x-color-fg-accent-modern-gray: #4b5565;
+  --x-color-bg-accent-modern-gray-tint: #f2f4f7;
+
+  /* 앱 셸: GNB(상단, primary 배경)·LNB(좌측, 다크) 위 글자와 선택·hover 배경 */
+  --x-color-bg-gnb: var(--x-color-bg-primary);
+  --x-color-bg-lnb: #3c4646;
+  --x-color-fg-on-dark: #ffffff;
+  --x-color-fg-on-dark-secondary: #ffffffcc;
+  --x-color-fg-on-dark-tertiary: #ffffff99;
+  --x-color-bg-on-dark-selected: #0000004d;
+  --x-size-gnb-height: 48px;
+  --x-size-lnb-width: 240px;
+
+  /* 차트: blue, red, yellow, green, purple, brown 순서 */
+  --q-chart-color-1: #327fd6;
+  --q-chart-color-2: #f04438;
+  --q-chart-color-3: #fdb022;
+  --q-chart-color-4: #12b76a;
+  --q-chart-color-5: #7a5af8;
+  --q-chart-color-6: #93603c;
+  --q-chart-color-1-alpha50: #327fd680;
+  --q-chart-color-2-alpha50: #f0443880;
+  --q-chart-color-3-alpha50: #fdb02280;
+  --q-chart-color-4-alpha50: #12b76a80;
+  --q-chart-color-5-alpha50: #7a5af880;
+  --q-chart-color-6-alpha50: #93603c80;
+
+  /* 간격 */
+  --x-spacing-none: 0px;
+  --x-spacing-2xs: 2px;
+  --x-spacing-xs: 4px;
+  --x-spacing-sm: 8px;
+  --x-spacing-md: 12px;
+  --x-spacing-lg: 16px;
+  --x-spacing-lg-xl: 20px;
+  --x-spacing-xl: 24px;
+  --x-spacing-2xl: 28px;
+  --x-spacing-3xl: 32px;
+  --x-spacing-4xl: 40px;
+  --x-spacing-5xl: 48px;
+  --x-spacing-6xl: 64px;
+  --x-spacing-7xl: 80px;
+  --x-spacing-8xl: 96px;
+  --x-spacing-9xl: 120px;
+
+  /* 크기 */
+  --x-size-base-4xs: 4px;
+  --x-size-base-3xs: 8px;
+  --x-size-base-2xs: 12px;
+  --x-size-base-xs: 16px;
+  --x-size-base-xs-sm: 20px;
+  --x-size-base-sm: 24px;
+  --x-size-base-sm-md: 28px;
+  --x-size-base-md: 32px;
+  --x-size-base-lg: 40px;
+  --x-size-base-xl: 48px;
+  --x-size-base-2xl: 56px;
+  --x-size-base-3xl: 64px;
+  --x-size-base-4xl: 72px;
+  --x-size-base-5xl: 96px;
+  --x-size-base-6xl: 160px;
+  --x-size-icon-xs: 12px;
+  --x-size-icon-sm: 16px;
+  --x-size-icon-sm-md: 20px;
+  --x-size-icon-md: 24px;
+  --x-size-icon-lg: 32px;
+  --x-size-icon-xl: 40px;
+  --x-size-icon-2xl: 48px;
+  --x-size-icon-3xl: 56px;
+  --x-size-icon-6xl: 80px;
+
+  /* 모서리 */
+  --x-radius-none: 0px;
+  --x-radius-xs: 2px;
+  --x-radius-sm: 4px;
+  --x-radius-md: 6px;
+  --x-radius-lg: 8px;
+  --x-radius-xl: 12px;
+  --x-radius-2xl: 16px;
+  --x-radius-3xl: 20px;
+  --x-radius-full: 1000px;
+
+  /* 테두리 두께. 버튼·폼·드롭다운 목록의 1.5px는 컴포넌트에 내장합니다. */
+  --x-border-width-none: 0px;
+  --x-border-width-sm: 0.5px;
+  --x-border-width-md: 1px;
+  --x-border-width-lg: 2px;
+  --x-border-width-xl: 4px;
+  --x-border-width-control: 1.5px;
+
+  /* 투명도·애니메이션 */
+  --x-opacity-overlay: 50%;
+  --x-opacity-disabled: 50%;
+  --x-opacity-dimmed: 30%;
+  --x-modal-animation-duration: 0.3s;
 }
 
-.dark {
-  --background: #141516;
-  --foreground: #f2f1ef;
-  --card: #202224;
-  --card-foreground: #f2f1ef;
-  --popover: #202224;
-  --popover-foreground: #f2f1ef;
-  --primary: #6aa6e8;
-  --primary-foreground: #061a30;
-  --secondary: #2a2b2d;
-  --secondary-foreground: #f2f1ef;
-  --muted: #2a2b2d;
-  --muted-foreground: #a09d99;
-  --accent: #2a2b2d;
-  --accent-foreground: #f2f1ef;
-  --destructive: #e8693f;
-  --border: #2f3033;
-  --input: #403f3d;
-  --ring: #6aa6e8;
-  --success: #3cc57a;
-  --success-soft: #0f2e1c;
-  --success-soft-foreground: #a0e7be;
-  --warning: #f2a900;
-  --warning-soft: #3a2c05;
-  --warning-soft-foreground: #f9d97f;
-  --danger: #f59a7a;
-  --danger-soft: #3b1a10;
-  --danger-soft-foreground: #f9bda6;
-  --info-soft: #0e2f2d;
-  --info-soft-foreground: #6cd0c9;
-  --brand: #3bb8b0;
-  --brand-soft: #0e2f2d;
-  --brand-foreground: #6cd0c9;
-  --table-head: #1c1d1f;
-  --code: #0b0c0e;
-  --code-foreground: #e3e4e6;
-  --code-muted: #959595;
-  --code-error: #ffb3b2;
-  --gs-gradient: linear-gradient(
-    90deg,
-    #e8693f,
-    #f2a900 22%,
-    #8dc63f 42%,
-    #3bb8b0 62%,
-    #7db6e6 80%,
-    #6aa6e8
-  );
-  --chart-1: #6aa6e8;
-  --chart-2: #3bb8b0;
-  --chart-3: #3cc57a;
-  --chart-4: #f2a900;
-  --chart-5: #e8693f;
-  --sidebar: #191a1c;
-  --sidebar-foreground: #c7c5c1;
-  --sidebar-primary: #3bb8b0;
-  --sidebar-primary-foreground: #052a2e;
-  --sidebar-accent: #0e2f2d;
-  --sidebar-accent-foreground: #6cd0c9;
-  --sidebar-border: #2f3033;
-  --sidebar-ring: #6aa6e8;
+[data-color-theme='jade-green'] {
+  --x-color-bg-primary: #12a3ab;
+  --x-color-bg-primary-hover: #0f8b91;
+  --x-color-bg-primary-active: #0d7278;
+  --x-color-bg-primary-tint: #e7f6f7;
+  --x-color-fg-primary: #12a3ab;
+  --x-color-fg-primary-bold: #0d7278;
+  --x-color-border-primary: #12a3ab;
+  --x-color-bg-selected: #e7f6f7;
+  --x-color-effect-focus-primary: #12a3ab26;
 }

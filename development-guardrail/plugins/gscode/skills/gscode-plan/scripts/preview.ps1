@@ -2,6 +2,8 @@
 # Fills the one HTML template (assets/preview-template.html) with the current choices and writes ONE static page.
 # All user-facing (Korean) text comes from UTF-8 JSON (assets/preview-default.json, optional -Spec overrides),
 # so this file stays ASCII-only and parses the same under any console code page.
+# The page follows the GSC X design (template frontend/src/components/x/DESIGN.md): assets/preview-theme.css supplies the --x-* tokens,
+# and it shows only the service body (no top navigation bar, side menu, platform header, logo or account menu).
 #
 # First call creates the page (prints one JSON line: {"path","url","dir","created":true,"revision":1,...}):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File preview.ps1 -Stage features
@@ -12,7 +14,7 @@
 #   stages: features (feature examples) | design (candidates A, B, C) | final (the chosen app design)
 #   designs: one-screen | tabs | analysis | multi-view; -Layouts one-screen,analysis selects app views.
 #   -Note <text>   change request shown on the page ('' clears it)
-#   -Spec <file>   UTF-8 JSON merged over the current text and sample data (title, kpis, trend.chart = line|bar, accent, ...)
+#   -Spec <file>   UTF-8 JSON merged over the current text and sample data (title, kpis, trend.chart = line|bar, ...)
 #                  custom = [names] adds one panel per feature the user typed in (shown after the chosen features)
 #   -OutDir <dir>  parent directory for a new page; default is the system temp directory
 # A new page goes into a NEW folder named gscode-preview-<random>/preview.html.
@@ -127,8 +129,6 @@ if ($PSBoundParameters.ContainsKey('Note')) { $noteV = $Note.Trim() }
 if (-not $feats.Count) { Fail 'select at least one feature' }
 if ($stageV -eq 'final' -and -not $designV) { Fail 'final stage needs -Design' }
 if ($stageV -eq 'final' -and $designV -eq 'multi-view' -and $views.Count -lt 2) { Fail 'multi-view needs at least two -Layouts' }
-$accent = [string]$S.accent
-if ($accent -notmatch '^#[0-9A-Fa-f]{6}$') { $accent = '#2F6FED' }
 $rev += 1
 $time = (Get-Date).ToString('HH:mm', $Inv)
 
@@ -264,9 +264,9 @@ function Layout([string]$d) {
       }
       $metrics = @($S.metrics | Select-Object -First 3)
       $mopts = for ($i = 0; $i -lt $metrics.Count; $i++) { '<span class="opt"><span class="box round' + $(if ($i -eq 0) { ' on' } else { '' }) + '"></span>' + (Esc $metrics[$i]) + '</span>' }
-      $side = '<aside class="card side"><h4>' + (Esc $S.text.filters) + '</h4><h5>' + (Esc $S.text.periodLabel) + '</h5><div class="field">' + (Esc $S.text.periodValue) + '</div>' +
+      $side = '<div class="card side"><h4>' + (Esc $S.text.filters) + '</h4><h5>' + (Esc $S.text.periodLabel) + '</h5><div class="field">' + (Esc $S.text.periodValue) + '</div>' +
         '<h5>' + (Esc $S.text.groupLabel) + '</h5>' + (@($opts) -join '') + '<h5>' + (Esc $S.text.metricLabel) + '</h5>' + (@($mopts) -join '') +
-        '<div class="btn">' + (Esc $S.text.apply) + '</div></aside>'
+        '<div class="btn">' + (Esc $S.text.apply) + '</div></div>'
       (AppHead @($S.text.exportChip)) + '<div class="split">' + $side + '<div>' + (FeatureFlow) + '</div></div>'
     }
   }
@@ -280,7 +280,7 @@ $caption = switch ($stageV) { 'features' { $S.text.stageFeatures } 'design' { $S
 if ($stageV -eq 'final' -and $designV -eq 'multi-view') { $caption = $S.text.stageMultiView }
 $revText = ([string]$S.text.revision).Replace('{n}', [string]$rev).Replace('{time}', $time)
 $pageHint = if ($stageV -eq 'final') { $S.text.reviewInChat } else { $S.text.chooseInChat }
-$body = '<header class="pv-head"><div><span class="badge">' + (Esc $S.text.badge) + '</span><h1>' + (Esc $S.title) + '</h1><p>' + (Esc $caption) + '</p><p class="hint">' + (Esc $pageHint) + '</p></div><span class="rev">' + (Esc $revText) + '</span></header>'
+$body = '<div class="pv-head"><div><span class="badge">' + (Esc $S.text.badge) + '</span><h1>' + (Esc $S.title) + '</h1><p>' + (Esc $caption) + '</p><p class="hint">' + (Esc $pageHint) + '</p></div><span class="pv-rev">' + (Esc $revText) + '</span></div>'
 if ($noteV) { $body += '<p class="note">' + (Esc $S.text.changeRequest) + (Esc $noteV) + '</p>' }
 switch ($stageV) {
   'features' { $body += '<div class="gallery">' + ((@($feats) | ForEach-Object { '<div><h3>' + (Esc $S.featureNames.$_) + '</h3>' + (Feature $_ $true) + '</div>' }) -join '') + '</div>' }
@@ -307,9 +307,10 @@ $body += '<p class="sample">' + (Esc $S.sampleNote) + '</p>'
 
 $state = [ordered]@{ version = 1; revision = $rev; updatedAt = $time; stage = $stageV; features = @($feats); design = $designV; designViews = @($views); comparison = $compareV; note = $noteV; spec = $S }
 $stateJson = (ConvertTo-Json -InputObject $state -Depth 12 -Compress).Replace('<', '\u003c').Replace('>', '\u003e').Replace('&', '\u0026')
-$slots = @{ TITLE = (Esc $S.title); ACCENT_STYLE = ('--accent:' + $accent); BODY = $body; STATE = $stateJson }
+$theme = [IO.File]::ReadAllText((Join-Path $assets 'preview-theme.css'), $Utf8)
+$slots = @{ TITLE = (Esc $S.title); THEME = $theme; BODY = $body; STATE = $stateJson }
 $template = [IO.File]::ReadAllText((Join-Path $assets 'preview-template.html'), $Utf8)
-$html = [regex]::Replace($template, '\{\{(TITLE|ACCENT_STYLE|BODY|STATE)\}\}', [Text.RegularExpressions.MatchEvaluator] { param($m) $slots[$m.Groups[1].Value] })
+$html = [regex]::Replace($template, '\{\{(TITLE|THEME|BODY|STATE)\}\}', [Text.RegularExpressions.MatchEvaluator] { param($m) $slots[$m.Groups[1].Value] })
 
 if ($created) {
   $parent = if ($OutDir) { $OutDir } else { [IO.Path]::GetTempPath() }

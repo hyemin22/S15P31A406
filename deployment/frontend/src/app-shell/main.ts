@@ -3,6 +3,7 @@ import './app-shell.css'
 
 import { createApp } from 'vue'
 
+import { XComponents } from '@/components/x'
 import AppShell from './AppShell.vue'
 
-createApp(AppShell).mount('#app')
+createApp(AppShell).use(XComponents).mount('#app')

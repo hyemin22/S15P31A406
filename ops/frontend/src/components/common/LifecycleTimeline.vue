@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type { FailedStep, LifecycleEvent, LifecycleEventType } from '@/api/lifecycle'
 import { formatMonthDay, formatMonthDayTime } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { Skeleton } from '@/components/ui/skeleton'
 import LoadingRegion from './skeleton/LoadingRegion.vue'
 
 // 처리 이력(OPS-11) 타임라인. 서비스 상세에서 씁니다.
@@ -53,55 +51,92 @@ const FAILED_STEP_LABEL: Record<FailedStep, string> = {
 }
 
 function dotClass(type: LifecycleEventType): string {
-  if (type.endsWith('_FAILED')) return 'bg-danger'
-  if (type.endsWith('_STARTED')) return 'bg-warning'
-  return 'bg-primary'
+  if (type.endsWith('_FAILED')) return 'timeline__dot--error'
+  if (type.endsWith('_STARTED')) return 'timeline__dot--warning'
+  return 'timeline__dot--primary'
 }
 </script>
 
 <template>
-  <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
-  <ol v-else-if="events.length" class="flex flex-col">
-    <li
-      v-for="(event, index) in events"
-      :key="event.eventId"
-      class="relative grid grid-cols-[16px_minmax(0,1fr)] gap-3 pb-4 last:pb-0"
-    >
-      <span
-        :class="cn('relative z-10 mt-1.5 ml-[3px] size-2.5 rounded-full', dotClass(event.type))"
-        aria-hidden="true"
-      />
-      <span
-        v-if="index < events.length - 1"
-        class="absolute top-5 bottom-0 left-[7px] w-0.5 bg-border"
-        aria-hidden="true"
-      />
+  <p v-if="error" class="x-fc--error" role="alert">{{ error }}</p>
+  <ol v-else-if="events.length" class="timeline">
+    <li v-for="(event, index) in events" :key="event.eventId" class="timeline__item">
+      <span class="timeline__dot" :class="dotClass(event.type)" aria-hidden="true" />
+      <span v-if="index < events.length - 1" class="timeline__line" aria-hidden="true" />
       <div>
-        <b class="font-medium">{{ EVENT_LABEL[event.type] }}</b>
-        <div class="text-caption text-muted-foreground">
+        <b class="hp-fw--medium">{{ EVENT_LABEL[event.type] }}</b>
+        <div class="hp-fs--sm x-fc--secondary">
           {{ formatMonthDayTime(event.createdAt) }} · {{ event.actor?.name ?? '시스템' }}
         </div>
-        <div v-if="event.failedStep" class="text-caption text-danger">
+        <div v-if="event.failedStep" class="hp-fs--sm x-fc--error">
           실패 단계: {{ FAILED_STEP_LABEL[event.failedStep] }}
         </div>
-        <div v-if="event.detail" class="text-caption">{{ event.detail }}</div>
-        <div v-if="event.backupKey" class="font-mono text-caption text-muted-foreground">
+        <div v-if="event.detail" class="hp-fs--sm">{{ event.detail }}</div>
+        <div v-if="event.backupKey" class="hp-fs--sm x-fc--secondary">
           백업 {{ event.backupKey }}
         </div>
-        <div v-if="event.respondUntil" class="text-caption text-muted-foreground">
+        <div v-if="event.respondUntil" class="hp-fs--sm x-fc--secondary">
           응답 기한 {{ formatMonthDay(event.respondUntil) }}
         </div>
       </div>
     </li>
   </ol>
-  <LoadingRegion v-else-if="loading" label="처리 이력을 불러오는 중" class="gap-4">
-    <div v-for="row in 3" :key="row" class="grid grid-cols-[16px_minmax(0,1fr)] gap-3">
-      <Skeleton class="mt-1.5 ml-[3px] size-2.5 rounded-full" />
-      <div class="flex flex-col gap-1.5">
-        <Skeleton class="h-5 w-24" />
-        <Skeleton class="h-4 w-40" />
-      </div>
+  <LoadingRegion v-else-if="loading" label="처리 이력을 불러오는 중">
+    <div v-for="row in 3" :key="row" class="timeline__skeleton">
+      <x-skeleton shape="circle" width="10px" height="10px" />
+      <x-box contents-gap="xsmall">
+        <x-skeleton width="96px" height="20px" />
+        <x-skeleton width="160px" height="16px" />
+      </x-box>
     </div>
   </LoadingRegion>
-  <p v-else class="text-muted-foreground">처리 이력이 없습니다.</p>
+  <p v-else class="x-fc--secondary">처리 이력이 없습니다.</p>
 </template>
+
+<style scoped>
+.timeline {
+  display: flex;
+  flex-direction: column;
+}
+.timeline__item,
+.timeline__skeleton {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--x-spacing-md);
+}
+.timeline__item {
+  padding-bottom: var(--x-spacing-lg);
+}
+.timeline__item:last-child {
+  padding-bottom: 0;
+}
+.timeline__dot {
+  position: relative;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  margin: 6px 0 0 3px;
+  border-radius: var(--x-radius-full);
+}
+.timeline__skeleton :deep(.x-skeleton--circle) {
+  margin: 6px 0 0 3px;
+}
+.timeline__dot--error {
+  background: var(--x-color-fg-error);
+}
+.timeline__dot--warning {
+  background: var(--x-color-bg-warning);
+}
+.timeline__dot--primary {
+  background: var(--x-color-bg-primary);
+}
+.timeline__line {
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  left: 7px;
+  width: 2px;
+  background: var(--x-color-border-base);
+}
+</style>

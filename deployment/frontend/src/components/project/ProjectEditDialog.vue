@@ -3,17 +3,6 @@ import { ref, watch } from 'vue'
 import type { ProjectDetail } from '@/api/project'
 import { updateProject } from '@/api/project'
 import { ApiError } from '@/api/http'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 
 const props = defineProps<{
   project: ProjectDetail
@@ -70,59 +59,71 @@ async function submit() {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent class="text-body sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle class="text-card-title font-bold">앱 정보 수정</DialogTitle>
-        <DialogDescription class="text-caption">
-          이름과 설명은 앱 스토어와 앱 만들기에 바로 반영됩니다.
-        </DialogDescription>
-      </DialogHeader>
+  <x-modal v-model:open="open" title="앱 정보 수정">
+    <p class="x-fc--tertiary hp-fs--sm">이름과 설명은 앱 스토어와 앱 만들기에 바로 반영됩니다.</p>
 
-      <form id="project-edit-form" class="flex flex-col gap-5" @submit.prevent="submit">
-        <div class="flex flex-col gap-2">
-          <label for="edit-name" class="font-bold">앱 이름</label>
-          <Input
-            id="edit-name"
-            v-model="name"
-            :maxlength="NAME_MAX_LENGTH"
-            :aria-invalid="nameInvalid || undefined"
-            class="h-10"
-          />
-        </div>
+    <form id="project-edit-form" class="edit-form" @submit.prevent="submit">
+      <div class="edit-form__field">
+        <x-input-label for="edit-name">앱 이름</x-input-label>
+        <x-text-field
+          id="edit-name"
+          v-model="name"
+          :maxlength="NAME_MAX_LENGTH"
+          :aria-invalid="nameInvalid ? 'true' : undefined"
+        />
+      </div>
 
-        <!-- 설명은 라벨 옆이 아니라 값 아래 줄에 둡니다(공개 요청 화면과 같은 규칙). -->
-        <div class="flex flex-col gap-1">
-          <span class="font-bold">서비스 주소</span>
-          <p class="text-muted-foreground">{{ project.serviceUrl }}</p>
-          <p class="text-caption text-muted-foreground">바꿀 수 없습니다</p>
-        </div>
+      <!-- 설명은 라벨 옆이 아니라 값 아래 줄에 둡니다(공개 요청 화면과 같은 규칙). -->
+      <div class="edit-form__field">
+        <span class="hp-fw--medium x-fc--secondary">서비스 주소</span>
+        <p class="hp-break">{{ project.serviceUrl }}</p>
+        <p class="x-helper-text">바꿀 수 없습니다</p>
+      </div>
 
-        <div class="flex flex-col gap-2">
-          <label for="edit-description" class="font-bold">
-            설명
-            <span class="text-caption font-normal text-muted-foreground">선택</span>
-          </label>
-          <Textarea
-            id="edit-description"
-            v-model="description"
-            :maxlength="DESCRIPTION_MAX_LENGTH"
-            class="min-h-28 text-body"
-          />
-          <p class="self-end text-caption text-muted-foreground">
-            {{ description.length }} / {{ DESCRIPTION_MAX_LENGTH }}
-          </p>
-        </div>
+      <div class="edit-form__field">
+        <x-input-label for="edit-description">
+          설명<span class="label-optional x-fc--hint hp-fs--sm">선택</span>
+        </x-input-label>
+        <x-text-area
+          id="edit-description"
+          v-model="description"
+          :rows="5"
+          :maxlength="DESCRIPTION_MAX_LENGTH"
+          counter
+        />
+      </div>
 
-        <p v-if="errorMessage" role="alert" class="text-caption text-danger">
-          {{ errorMessage }}
-        </p>
-      </form>
+      <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">
+        {{ errorMessage }}
+      </p>
+    </form>
 
-      <DialogFooter>
-        <Button variant="outline" @click="open = false">취소</Button>
-        <Button type="submit" form="project-edit-form" :disabled="submitting">저장</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    <template #action>
+      <x-button text="취소" @click="open = false" />
+      <x-button
+        type="submit"
+        form="project-edit-form"
+        shape="solid"
+        color="primary"
+        text="저장"
+        :disabled="submitting"
+      />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.label-optional {
+  margin-left: var(--x-spacing-xs);
+}
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg-xl);
+}
+.edit-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+}
+</style>

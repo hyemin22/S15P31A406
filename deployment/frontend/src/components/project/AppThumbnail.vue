@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { AppWindowIcon } from '@lucide/vue'
-import { cn } from '@/lib/utils'
 import { thumbnailObjectUrl } from '@/lib/thumbnails'
 
 /**
@@ -13,7 +11,6 @@ const props = defineProps<{
   url: string | null
   /** 앱 이름. 이미지의 대체 문구로 씁니다. */
   name: string
-  class?: string
 }>()
 
 const src = ref<string | null>(null)
@@ -38,24 +35,42 @@ watch(
 </script>
 
 <template>
-  <div
-    :class="cn('aspect-[16/10] w-full overflow-hidden rounded-lg border bg-muted', props.class)"
-    data-testid="app-thumbnail"
-  >
+  <div class="app-thumbnail" data-testid="app-thumbnail">
     <img
       v-if="src"
       :src="src"
       :alt="`${name} 화면`"
-      class="size-full object-cover object-top"
+      class="app-thumbnail__image"
       draggable="false"
     />
-    <div
-      v-else
-      class="flex size-full items-center justify-center text-muted-foreground"
-      data-testid="app-thumbnail-placeholder"
-    >
-      <AppWindowIcon class="size-10 opacity-60" aria-hidden="true" />
+    <div v-else class="app-thumbnail__placeholder" data-testid="app-thumbnail-placeholder">
+      <x-icon icon="browser" size="xl" />
       <span class="sr-only">{{ name }} 화면 이미지 없음</span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.app-thumbnail {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-secondary);
+}
+.app-thumbnail__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.app-thumbnail__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--x-color-fg-hint);
+}
+</style>
