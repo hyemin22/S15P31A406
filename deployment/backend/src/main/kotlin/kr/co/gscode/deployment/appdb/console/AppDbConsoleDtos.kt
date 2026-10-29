@@ -119,3 +119,22 @@ data class AppSqlAuditResponse(
             )
     }
 }
+
+/** ADB-03 공간 정리 본문입니다. 화면이 ADB-02의 테이블마다 한 번씩 보냅니다. */
+data class AppDbVacuumRequest(
+    @field:NotBlank(message = "정리할 테이블을 골라 주세요.")
+    @field:Size(max = 63, message = "테이블 이름은 63자까지입니다.")
+    @field:Schema(description = "스키마 public의 테이블 이름(따옴표 없이)")
+    val table: String? = null,
+)
+
+/** ADB-03 응답입니다. 크기는 인덱스·TOAST를 포함한 바이트입니다. */
+data class AppDbVacuumResponse(
+    val env: AppDbEnv,
+    val table: String,
+    val beforeBytes: Long,
+    val afterBytes: Long,
+    /** 정리한 뒤의 DB 전체 크기입니다. ADB-01의 `sizeBytes`도 이 값으로 바꿉니다. */
+    val databaseSizeBytes: Long,
+    val durationMs: Long,
+)

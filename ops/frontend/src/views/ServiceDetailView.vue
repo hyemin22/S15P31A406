@@ -60,6 +60,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import LifecycleTimeline from '@/components/common/LifecycleTimeline.vue'
+import AppDatabaseCard from '@/components/service/AppDatabaseCard.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
@@ -1464,6 +1465,9 @@ watch(
         </TabsContent>
       </Tabs>
     </SectionCard>
+
+    <!-- 앱 전용 DB를 쓸 수 있는 앱(서버가 있는 앱)만. 카드가 ADB-01을 읽어 앱 DB를 쓸 수 없으면 스스로 숨습니다(S15P31A406-349). -->
+    <AppDatabaseCard v-if="hasBackend" :project-id="service.projectId" :app-name="service.name" />
 
     <SectionCard title="처리 이력">
       <template v-if="history.inProgress.value" #actions>

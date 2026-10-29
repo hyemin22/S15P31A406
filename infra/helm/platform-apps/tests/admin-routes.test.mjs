@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-// 운영 관리의 앱 관리·데이터 소스(S15P31A406-306)·템플릿 관리(S15P31A406-358)는 배포 플랫폼 API를 같은 출처로 부릅니다. 운영 관리 주소의 그 경로만
+// 운영 관리의 앱 관리·데이터 소스(S15P31A406-306)·템플릿 관리(S15P31A406-358)·서비스 상세의 앱 DB(S15P31A406-349)는 배포 플랫폼 API를 같은 출처로 부릅니다. 운영 관리 주소의 그 경로만
 // deployment-backend로 보내고, 나머지 /api는 ops-backend로 둡니다.
 const chart = fileURLToPath(new URL('../', import.meta.url))
 const repo = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -38,6 +38,16 @@ test('운영 관리 주소는 앱 관리·데이터 소스·템플릿 관리 API
     ['/api', 'ops-backend'],
     ['/', 'ops-frontend'],
   ])
+})
+
+test('관리자 SQL 콘솔(SQL-02)·공간 정리(ADB-03)가 60초까지 실행되도록 앱 관리 경로만 요청 시간 제한을 늘린다', () => {
+  // S15P31A406-349. Envoy 기본 요청 시간 제한(15초)으로는 관리자 문장 시간 제한(60초)보다 먼저 끊깁니다.
+  const yaml = render()
+  const admin = yaml.split(/^---\s*$/m).find((item) => item.includes('\nmetadata:\n  name: admin\n'))
+  const timeouts = [...admin.matchAll(/value: "([^"]+)"\}\}\]\n.*\n\s+timeouts: \{request: (\w+)\}/g)]
+    .map(([, path, timeout]) => [path, timeout])
+  assert.deepEqual(timeouts, [['/api/v1/admin/projects', '75s']])
+  assert.equal([...yaml.matchAll(/timeouts:/g)].length, 1, '다른 경로는 기본 시간 제한을 그대로 씁니다')
 })
 
 test('운영 관리 백엔드에는 배포 플랫폼으로 보내는 경로의 API가 없다', () => {

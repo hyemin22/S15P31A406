@@ -15,6 +15,7 @@ src/
 ├── components/
 │   ├── ui/              # shadcn-vue CLI가 생성한 컴포넌트
 │   ├── layout/          # 공통 레이아웃 (헤더, 왼쪽 메뉴)
+│   ├── service/         # 서비스 상세의 독립된 영역(앱 DB 카드, S15P31A406-349)
 │   └── common/          # 여러 화면에서 쓰는 조합 컴포넌트 (상태 배지, 요약 칸, 카드, 화면 제목, 처리 이력 타임라인, 목록 페이지 이동)와 함께 쓰는 라벨(serviceLabels.ts)
 ├── composables/         # useXxx.ts: 화면 로직, 서버 데이터 조회 (필요할 때 만든다)
 ├── api/                 # API 호출 함수와 응답 타입
@@ -37,6 +38,7 @@ src/
 | `views/` | 라우트 하나에 대응하는 화면. 데이터를 불러오고 하위 컴포넌트에 넘깁니다. | API를 직접 호출하지 않고 `composables/` 또는 `api/`의 함수를 씁니다. |
 | `components/ui/` | shadcn-vue 기본 컴포넌트 | 운영 관리 도메인을 모릅니다. API·스토어·라우터를 import하지 않습니다. |
 | `components/layout/` | 헤더, 왼쪽 메뉴. 라우트의 부모 컴포넌트로 화면을 감쌉니다. | 메뉴 항목과 현재 위치 판단만 합니다. API를 호출하지 않습니다. 헤더 알림 배지의 읽지 않은 수(`composables/useUnreadNotificationCount`)와 사용자 메뉴의 이름·역할·로그아웃(`auth/account.ts`, 인증 서버)만 예외입니다. |
+| `components/service/` | 서비스 상세 안에서 따로 불러오고 동작하는 영역. 지금은 「앱 DB」 카드(`AppDatabaseCard`, 배포 플랫폼 SQL-02·ADB-03)입니다. | 상세 화면(1,500줄)과 상태를 함께 쓰지 않는 영역이라 카드가 `api/appDatabase.ts`를 직접 부릅니다. 상세 화면은 `projectId`·앱 이름만 넘깁니다. |
 | `components/common/` | shadcn-vue를 조합한, 여러 화면에서 쓰는 컴포넌트. 여러 화면이 같은 문구로 보여 줄 라벨 표(앱 타입·상태·헬스·작업, `serviceLabels.ts`)도 둡니다. | 데이터는 props로 받고, 변경은 emit으로 알립니다. API를 직접 호출하지 않습니다(응답 타입만 가져옵니다). |
 | `composables/` | 화면 로직과 서버 데이터 조회 상태(로딩·오류) | 화면 하나에서만 쓰는 상태는 여기에 둡니다. |
 | `api/` | HTTP 호출, 요청·응답 타입, 오류 변환 | Vue 컴포넌트·스토어·라우터를 import하지 않습니다. |

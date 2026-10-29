@@ -412,6 +412,7 @@ pod 밖에서 SQL을 실행하는 길은 플랫폼 콘솔 하나입니다. 플�
 | SQL-01 | SQL 실행(담당자, 제한 계정) | `POST /api/v1/projects/{projectId}/database/{env}/query` | 소유자 | `@McpExcluded` |
 | SQL-02 | SQL 실행(관리자, 관리 계정) | `POST /api/v1/admin/projects/{projectId}/database/{env}/query` | 관리자 | `@McpExcluded`(관리자 API) |
 | SQL-03 | SQL 실행 기록 | `GET /api/v1/projects/{projectId}/database/query-logs?env={}&page={}&size={}` | 소유자, 관리자 | `@McpExcluded` |
+| ADB-03 | 앱 DB 공간 정리(관리자, 테이블 하나 `VACUUM FULL`) | `POST /api/v1/admin/projects/{projectId}/database/{env}/vacuum` | 관리자 | `@McpExcluded`(관리자 API) |
 
 - `env`는 `dev`(테스트 DB) 또는 `prod`(공개 DB)입니다. ADB-01은 환경별 DB 유무·크기·Flyway 적용 버전·전환 중 여부를 주고, DB 이름·호스트는 주지 않습니다.
 - **SQL 실행은 MCP로 열지 않습니다(조회만도 열지 않음).** 테스트 DB도 공개 데이터의 사본이라 결과에 개인정보가 들어갈 수 있고, 결과가 AI 대화(외부 모델)로 나가면 되돌릴 수 없습니다. 데이터 안의 문자열이 AI에게 지시처럼 읽힐 수도 있습니다. AI가 코드를 쓰는 데 필요한 것은 스키마이므로 테이블·컬럼 이름과 타입(ADB-02)만 엽니다. SQL-03도 문장 원문에 값이 들어갈 수 있어 닫습니다.
@@ -420,6 +421,11 @@ pod 밖에서 SQL을 실행하는 길은 플랫폼 콘솔 하나입니다. 플�
   - 실행 전에 거절하는 첫 낱말은 위 목록에 `START`·`END`·`ABORT`·`RELEASE`·`PREPARE`·`DISCARD`·`UNLISTEN`을 더했습니다. 여러 문장은 JDBC 드라이버가 `;`로 나눠 보내므로 서버에만 맡기지 않고 플랫폼이 문자열·인용·주석 밖의 `;`를 보고 거절합니다. 문장 길이는 20,000자까지입니다.
   - 오류 코드: ERR-ADB-03(공개 DB 쓰기 확인 필요), 04(실행할 수 없는 문장), 05(DB가 거절, 메시지 첫 줄·SQLSTATE), 06(쓸 수 있는 앱 DB 없음), 07(동시 실행·연결 한도), 08(전환 중 공개 DB 쓰기).
   - 확인이 필요했던 실행도 감사에 남깁니다(`is_write` true, `25006`). 요청 IP는 `X-Forwarded-For`의 첫 값입니다.
+- **구현(S15P31A406-349, 작업 9)**: SQL-02와 ADB-03을 같은 패키지의 `AdminAppDbConsoleController`(`/api/v1/admin/projects/{projectId}/database`)에 두고 [API 명세](../api-spec.md#관리자-sql-콘솔공간-정리-구현-계약-sql-02-adb-03-s15p31a406-349)에 더했습니다. 정한 것은 다음과 같습니다.
+  - 운영 관리 화면이 같은 출처로 부르도록 상태·스키마·실행 기록(ADB-01·02, SQL-03)도 같은 응답으로 관리자 경로 아래에 둡니다. 관리자 경로는 모두 관리자만이고, 관리 계정으로 접속합니다(상태의 Flyway 버전·카탈로그 포함). 실행 기록은 두 콘솔의 기록을 함께 보여 주고 `account`로 나눕니다.
+  - 관리자 콘솔도 공개 DB는 `READ ONLY`로 먼저 실행해 쓰기·DDL이면 확인을 받고, 공개 승인 전환 중에는 조회만 합니다. 안전장치(한 문장, 거절 낱말, 결과 한도, 동시 실행 하나)는 담당자 콘솔과 같고 문장 시간만 60초입니다.
+  - Envoy Gateway의 기본 요청 시간 제한이 15초라 운영 관리 주소의 `/api/v1/admin/projects` 규칙만 75초로 늘렸습니다. 입구 ALB의 유휴 시간 제한(기본 60초)은 그대로이므로 60초 가까이 걸린 문장은 응답 전에 끊길 수 있습니다(DB는 문장 시간 제한으로 멈추고 감사는 남음).
+  - 새 오류 코드는 없습니다. 공간 정리에 없는 테이블을 주면 ERR-COMMON-01(`table`)입니다.
 
 ### 11. 데이터 소스 `PRIVATE_APP_TABLE`과 앱 타입 `FE_BE_DB`
 
@@ -564,6 +570,7 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
 
 - `DELETE`와 autovacuum은 파일 안의 빈 공간을 다시 쓰게 할 뿐 **파일을 줄이지 않으므로**, 지워도 `pg_database_size`는 거의 줄지 않고 쓰기가 계속 막힙니다. 롤백된 문장이 늘린 파일도 그대로 남습니다.
 - 관리자가 운영 관리 서비스 상세 「앱 DB」에서 **「공간 정리」**를 실행합니다. 배포 플랫폼이 관리 계정으로 테이블마다 `VACUUM FULL`을 돌립니다(트랜잭션 밖이라 SQL 콘솔로는 할 수 없음). 테이블마다 잠깐 전체 잠금이 걸리지만 500MB 이하라 수십 초 안팎입니다. 담당자는 데이터를 지운 뒤 관리자에게 요청합니다(ERR-ADB-02·앱 오류 문구에 안내).
+  - 구현(S15P31A406-349): API(ADB-03)는 요청 하나가 Gateway·ALB 시간 제한을 넘지 않도록 **테이블 하나씩** 받고, 화면이 테이블(뷰 제외)마다 차례로 부릅니다. 문장 60초·잠금 3초라 앱이 잡고 있는 테이블은 실패로 건너뛰고 끝에 알립니다. 끝나면 `app_database`의 크기를 바로 바꾸고, 공개 승인 전환 중에는 공개 DB를 정리하지 않습니다. 실행은 `app_sql_audit`(`ADMIN`, `VACUUM FULL public."<테이블>"`)에 남깁니다.
 - 테스트 DB는 다음 확인용 배포의 새 복제가, 공개 DB는 다음 공개 승인의 복제가 지운 공간을 빼고 새로 만들므로 저절로 줄어듭니다.
 
 #### 저장공간 자동 확장을 켜지 않는 이유

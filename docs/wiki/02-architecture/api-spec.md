@@ -580,7 +580,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 #### 앱 DB·SQL 콘솔 구현 계약 (ADB-01·02, SQL-01·03, S15P31A406-348)
 
-공개 요청 때 앱 전용 DB를 쓰는 앱의 담당 현업자가 포털 앱 상세 「앱 DB」 카드에서 테스트 DB·공개 DB를 보고 SQL을 실행합니다. 근거는 [ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 10절입니다. 관리자 콘솔(SQL-02, 관리 계정)은 S15P31A406-349에서 더합니다.
+공개 요청 때 앱 전용 DB를 쓰는 앱의 담당 현업자가 포털 앱 상세 「앱 DB」 카드에서 테스트 DB·공개 DB를 보고 SQL을 실행합니다. 근거는 [ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 10절입니다. 관리자 콘솔(SQL-02, 관리 계정)과 공간 정리(ADB-03)는 [아래 구현 계약](#관리자-sql-콘솔공간-정리-구현-계약-sql-02-adb-03-s15p31a406-349)에 있습니다.
 
 - **권한**: 상태·스키마·실행 기록(ADB-01·02, SQL-03)은 담당 현업자와 관리자, 실행(SQL-01)은 담당 현업자만입니다. 관리자·다른 현업자의 SQL-01은 403입니다.
 - **`env`**: 경로의 `{env}`는 `dev`(확인용 앱의 테스트 DB) 또는 `prod`(공개 앱의 공개 DB)이고 대소문자를 가리지 않습니다. 응답의 `env`는 `DEV`·`PROD`입니다. 다른 값은 400 ERR-COMMON-01(`fields`의 `env`)입니다.
@@ -604,6 +604,28 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ADB-02 | 앱 DB 테이블·컬럼 목록 | GET | `/api/v1/projects/{projectId}/database/{env}/tables` | 소유자, 관리자 | 선택 | `get_app_database_tables` | 스키마 `public`의 테이블·뷰와 컬럼 이름·타입·NULL 허용·기본 키·주석을 조회한다. 데이터는 주지 않는다. 그 환경에 DB가 없으면 ERR-ADB-06. |
 | SQL-01 | SQL 실행(담당자, 제한 계정) | POST | `/api/v1/projects/{projectId}/database/{env}/query` | 소유자 | 선택 | | 포털 전용. 한 문장을 제한 계정(DML만)으로 실행한다. 공개 DB의 쓰기는 ERR-ADB-03 뒤 확인 창(앱 이름 입력)을 거쳐 `confirmWrite: true`로 다시 보낸다. 실행마다 감사 기록을 남긴다. 결과에 개인정보가 들어갈 수 있어 MCP로 열지 않는다. body: sql, confirmWrite |
 | SQL-03 | SQL 실행 기록 | GET | `/api/v1/projects/{projectId}/database/query-logs?env={}&page={}&size={}` | 소유자, 관리자 | 선택 | | 그 앱의 SQL 콘솔 실행 기록을 최근 것부터 조회한다. 문장 원문에 값이 들어갈 수 있어 MCP로 열지 않는다. |
+
+#### 관리자 SQL 콘솔·공간 정리 구현 계약 (SQL-02, ADB-03, S15P31A406-349)
+
+관리자가 운영 관리 서비스 상세(OPS-02) 「앱 DB」 카드에서 앱 DB를 관리 계정으로 다룹니다. 근거는 [ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 10·13절입니다.
+
+- **경로**: 모두 `/api/v1/admin/projects/{projectId}/database` 아래입니다. 운영 관리 주소의 `/api/v1/admin/projects`는 Gateway가 배포 플랫폼 백엔드로 보내므로(S15P31A406-306) 운영 관리 화면이 같은 출처로 부릅니다. 이 규칙만 요청 시간 제한이 75초입니다(Envoy 기본 15초, 차트 `httproutes.yaml`). 화면이 같이 쓰는 상태·스키마·실행 기록도 같은 응답으로 이 아래에 둡니다.
+  - `GET …/database`(ADB-01과 같은 응답), `GET …/database/{env}/tables`(ADB-02), `GET …/database/query-logs?env={}&page={}&size={}`(SQL-03), `POST …/database/{env}/query`(SQL-02), `POST …/database/{env}/vacuum`(ADB-03).
+- **권한**: 관리자만입니다. 보안 설정이 토큰의 관리자 역할을 보고, 서비스가 DB의 지금 역할로 한 번 더 확인합니다(담당 현업자·역할이 바뀐 회원은 403 ERR-COMMON-03). 담당자 경로(ADB-01·02, SQL-03)는 그대로 관리자도 봅니다.
+- **계정**: 그 환경의 관리 계정(`app-{앱 ID}.<env>-admin`, 그 앱 DB의 객체 소유자)으로 **직접 로그인**합니다. `SET ROLE`을 쓰지 않습니다. 관리 계정은 그 환경의 앱 DB 하나에만 `CONNECT`가 있어 다른 앱 DB·같은 앱의 다른 환경 DB·플랫폼 DB에 접속하지 못하고, 역할을 만들 수 없습니다. 상태의 Flyway 버전과 스키마 카탈로그도 관리 계정으로 읽습니다(제한 계정 연결 한도 3을 쓰지 않음).
+- **SQL-02**: 본문·응답·안전장치·공개 DB 쓰기 확인(ERR-ADB-03 → `confirmWrite: true`)·전환 중 막기(ERR-ADB-08)·오류·감사는 SQL-01과 같습니다. 다른 점은 계정(DDL 가능)과 `SET LOCAL statement_timeout` **60초**입니다(`lock_timeout` 3초). 공개 DB의 DDL도 `READ ONLY`에서 `25006`으로 거절되므로 확인을 거칩니다. 화면 확인 창은 DDL이 Flyway 기록과 어긋날 수 있다고 알립니다. 감사의 `account`는 `ADMIN`입니다.
+- **ADB-03 본문**: `{ "table" }`. 스키마 `public`의 테이블 이름(따옴표 없이, 1~63자)입니다. 응답(200): `{ "data": { "env", "table", "beforeBytes", "afterBytes", "databaseSizeBytes", "durationMs" } }`. 크기는 인덱스·TOAST를 포함한 바이트입니다.
+  - 관리 계정으로 `VACUUM FULL public."<table>"`을 실행합니다(트랜잭션 밖, 세션 `statement_timeout` 60초·`lock_timeout` 3초). 일반·파티션 테이블과 구체화 뷰만 받고, 없으면 실행하지 않고 400 ERR-COMMON-01(`fields`의 `table`)입니다. 잠금을 3초 안에 얻지 못하면 ERR-ADB-05입니다.
+  - 요청 하나가 Gateway·ALB 시간 제한을 넘지 않도록 테이블 하나씩 받습니다. 화면이 ADB-02의 테이블(뷰 제외)마다 차례로 부르고, 실패한 테이블은 건너뛰고 끝에 알립니다.
+  - 끝나면 `app_database.size_bytes`를 그 DB의 크기로 바로 바꿉니다(1분 측정을 기다리지 않음). 공개 승인 전환 중에는 공개 DB를 정리하지 않습니다(ERR-ADB-08). SQL-02와 같이 같은 사람이 같은 앱에 동시에 하나만 실행합니다(ERR-ADB-07).
+  - 감사: `app_sql_audit`에 `account` `ADMIN`, `statement` `VACUUM FULL public."<table>"`, `is_write` true로 남습니다(실행 전에 거절했으면 `sqlstate` null).
+- **ALB 유휴 시간 제한**: 입구 ALB는 기본 60초이므로, 60초 가까이 걸린 문장은 응답 전에 연결이 끊길 수 있습니다. DB는 문장 시간 제한으로 멈추고 감사는 남습니다.
+- **MCP**: 열지 않습니다(`@McpExcluded`). 관리자 전용이고, 관리 계정은 그 앱 DB의 모든 권한을 가지며, SQL 결과에 개인정보가 들어갈 수 있습니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SQL-02 | SQL 실행(관리자, 관리 계정) | POST | `/api/v1/admin/projects/{projectId}/database/{env}/query` | 관리자 | 선택 | | 운영 관리 서비스 상세 전용. 한 문장을 관리 계정(모든 권한)으로 60초까지 실행한다. 공개 DB의 쓰기·DDL은 ERR-ADB-03 뒤 확인 창(앱 이름 입력)을 거쳐 `confirmWrite: true`로 다시 보낸다. 감사 `account` `ADMIN`([구현 계약](#관리자-sql-콘솔공간-정리-구현-계약-sql-02-adb-03-s15p31a406-349)). body: sql, confirmWrite |
+| ADB-03 | 앱 DB 공간 정리 | POST | `/api/v1/admin/projects/{projectId}/database/{env}/vacuum` | 관리자 | 선택 | | 테이블 하나에 관리 계정으로 `VACUUM FULL`을 실행해 지운 데이터의 파일 공간을 되찾고 전후 크기를 준다. 화면이 테이블마다 부른다. 감사를 남긴다. body: table |
 
 ### 배포 승인
 
@@ -784,12 +806,12 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |
 | ERR-ADB-01 | 409 | 앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요. | 플랫폼 RDS의 앱 몫(20GB, 앱 DB마다 500MB 예약, 최대 40개)이 찼거나 실제 남은 공간(`FreeStorageSpace`)이 플랫폼 예약(10GB)보다 적어 새 앱 DB를 만들 수 없습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 13절). 앱 DB 제공 모듈이 정의했고 DEP-01·02·13, APR-03과 확인용 배포·전환 실패 사유는 연결 작업(S15P31A406-346·347)에서 씁니다. |
 | ERR-ADB-02 | 409 | 앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요. | SQL 콘솔(SQL-01·02)의 쓰기 문장이 크기 확인 트리거(SQLSTATE `GS001`)에 막혔습니다. 조회·삭제는 됩니다. |
-| ERR-ADB-03 | 409 | 공개 DB의 데이터를 바꾸는 문장입니다. 확인 창에서 앱 이름을 입력한 뒤 다시 실행해 주세요. | SQL-01에서 공개 DB를 `READ ONLY`로 먼저 실행했더니 쓰기 문장이었습니다(SQLSTATE `25006`). 실행하지 않았습니다. 확인 뒤 `confirmWrite: true`로 다시 보냅니다. |
-| ERR-ADB-04 | 400 | SQL 콘솔에서 실행할 수 없는 문장입니다. | 여러 문장이거나 트랜잭션 제어·`SET`·`RESET`·`COPY`·`LISTEN`·`NOTIFY`·`DO` 등입니다(SQL-01). `fields`의 `sql`에 이유를 담고, DB에 보내지 않습니다. |
-| ERR-ADB-05 | 400 | SQL을 실행하지 못했습니다. | DB가 문장을 거절했습니다(문법, 권한 `42501`, 시간 초과 `57014`, 잠금 대기 `55P03` 등). `fields`의 `sql`에 DB 메시지 첫 줄과 SQLSTATE를 담습니다(SQL-01, ADB-02). |
-| ERR-ADB-06 | 409 | 이 환경에는 쓸 수 있는 앱 DB가 없습니다. | 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED`), 정적 앱·중지·보관된 앱이거나, 그 환경에 지금 쓰는 앱 DB가 없습니다(ADB-02, SQL-01). |
-| ERR-ADB-07 | 409 | 이미 실행 중인 SQL이 있거나 앱 DB 연결이 모두 쓰이고 있습니다. 잠시 뒤 다시 실행해 주세요. | 같은 사람이 같은 앱에 SQL을 실행하는 중이거나, 제한 계정의 연결 한도(3)가 찼습니다(SQLSTATE `53300`, SQL-01). |
-| ERR-ADB-08 | 409 | 공개 승인 전환 중이라 공개 DB는 조회만 할 수 있습니다. 전환이 끝난 뒤 다시 실행해 주세요. | 공개 요청이 `PROMOTING`인 동안 공개 DB에 쓰기 문장을 보냈습니다(SQL-01). |
+| ERR-ADB-03 | 409 | 공개 DB의 데이터를 바꾸는 문장입니다. 확인 창에서 앱 이름을 입력한 뒤 다시 실행해 주세요. | SQL-01·02에서 공개 DB를 `READ ONLY`로 먼저 실행했더니 쓰기 문장이었습니다(SQLSTATE `25006`). 실행하지 않았습니다. 확인 뒤 `confirmWrite: true`로 다시 보냅니다. |
+| ERR-ADB-04 | 400 | SQL 콘솔에서 실행할 수 없는 문장입니다. | 여러 문장이거나 트랜잭션 제어·`SET`·`RESET`·`COPY`·`LISTEN`·`NOTIFY`·`DO` 등입니다(SQL-01·02). `fields`의 `sql`에 이유를 담고, DB에 보내지 않습니다. |
+| ERR-ADB-05 | 400 | SQL을 실행하지 못했습니다. | DB가 문장을 거절했습니다(문법, 권한 `42501`, 시간 초과 `57014`, 잠금 대기 `55P03` 등). `fields`의 `sql`에 DB 메시지 첫 줄과 SQLSTATE를 담습니다(SQL-01·02, ADB-02·03). |
+| ERR-ADB-06 | 409 | 이 환경에는 쓸 수 있는 앱 DB가 없습니다. | 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED`), 정적 앱·중지·보관된 앱이거나, 그 환경에 지금 쓰는 앱 DB가 없습니다(ADB-02·03, SQL-01·02). |
+| ERR-ADB-07 | 409 | 이미 실행 중인 SQL이 있거나 앱 DB 연결이 모두 쓰이고 있습니다. 잠시 뒤 다시 실행해 주세요. | 같은 사람이 같은 앱에 SQL을 실행하는 중이거나, 제한 계정의 연결 한도(3, 관리자 콘솔은 관리 계정 4)가 찼습니다(SQLSTATE `53300`, SQL-01·02, ADB-03). |
+| ERR-ADB-08 | 409 | 공개 승인 전환 중이라 공개 DB는 조회만 할 수 있습니다. 전환이 끝난 뒤 다시 실행해 주세요. | 공개 요청이 `PROMOTING`인 동안 공개 DB에 쓰기 문장을 보냈거나(SQL-01·02) 공간 정리를 요청했습니다(ADB-03). |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능
