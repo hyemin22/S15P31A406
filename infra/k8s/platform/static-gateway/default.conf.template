@@ -149,10 +149,11 @@ server {
     }
 }
 
-# 앱 주소의 플랫폼 머리말(ADR 0024). 앱의 HTTPRoute가 두 가지 요청을 이 포트로 보냅니다.
+# 앱 주소의 플랫폼 머리말(ADR 0024). 앱의 HTTPRoute가 세 가지 요청을 이 포트로 보냅니다.
 # - 브라우저의 문서 이동(GET, Sec-Fetch-Dest: document, Sec-Fetch-Mode: navigate): 경로와 상관없이 머리말 문서를 줍니다.
 #   머리말이 같은 경로의 앱을 iframe으로 띄우고, iframe 요청(Sec-Fetch-Dest: iframe)은 HTTPRoute가 앱으로 보냅니다.
 # - /_gscode/shell/ 아래 머리말의 JS·CSS·폰트·아이콘
+# - 공통 파비콘(/favicon.ico, /favicon.svg, /apple-touch-icon.png). 파일은 static-gateway-icons ConfigMap입니다.
 # 머리말은 배포 포털 이미지(deployment/frontend의 /_gscode/shell/)에 있고 여기서 프록시합니다(로컬은 npm run dev:app-shell).
 server {
     listen 8082;
@@ -179,6 +180,16 @@ server {
         if ($unsafe_path) { return 404; }
         proxy_pass $shell_origin$raw_path$is_args$args;
         add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 앱 주소의 공통 파비콘(S15P31A406-378). 이미 만든 앱도 앱 파일 대신 플랫폼 아이콘(GS 심벌)을 씁니다.
+    # 앱의 icons HTTPRoute(외부 인증 없음)와 not-found HTTPRoute가 이 세 경로만 보냅니다. 모든 앱에 같은 공개 파일입니다.
+    location ~ ^/(favicon\.ico|favicon\.svg|apple-touch-icon\.png)$ {
+        root /usr/share/nginx/gscode-icons;
+        add_header Cache-Control "public, max-age=86400" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        # SVG를 주소창으로 직접 열어도 스크립트·외부 요청 없이 안에 넣은 PNG만 보입니다.
+        add_header Content-Security-Policy "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'" always;
     }
 
     location / {

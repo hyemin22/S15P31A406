@@ -8,6 +8,7 @@ import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import GscLogo from '@/components/layout/GscLogo.vue'
 
 // AI 도구 연결 동의(ADR 0020). 인증 서버가 인가 요청을 확인한 뒤 client_id · scope · state를 붙여 이 화면으로 보냅니다.
 // 동의하면 같은 사이트의 인증 서버로 폼을 제출하고, 인증 서버가 인가 코드를 도구의 localhost 콜백으로 보냅니다.
@@ -69,10 +70,7 @@ function submit(kind: 'approve' | 'deny', event: Event) {
     >
       <header class="px-8 pt-8 pb-6">
         <div class="mb-6 flex items-center gap-3">
-          <span
-            class="flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-            >GS</span
-          >
+          <GscLogo class="size-9 flex-none" />
           <span class="text-lg font-bold tracking-tight text-primary">GSCode</span>
         </div>
         <h1 id="consent-title" class="text-2xl font-bold tracking-tight">AI 도구 연결</h1>
