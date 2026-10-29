@@ -60,6 +60,32 @@ def _index(transcript, predicate):
     return next((i for i, e in enumerate(transcript["events"]) if predicate(e)), None)
 
 
+def tool_results(transcript, name):
+    """기록에서 그 도구를 부른 사건마다 (사건 순서, 서버 쪽 결과 `kind`)입니다.
+
+    기록의 도구 사건과 mock 서버의 호출을 부른 순서대로 짝짓습니다. 서버에 닿지 않은 호출은 결과가 None입니다.
+    그래서 파일 쓰기 같은 내장 도구 사건과 MCP 호출의 성공 여부를 한 순서로 비교할 수 있습니다.
+    """
+    calls = server_calls(transcript, name)
+    indexes = [i for i, e in enumerate(transcript["events"]) if e["type"] == "tool" and e["name"] == name]
+    return [(i, calls[n]["kind"] if n < len(calls) else None) for n, i in enumerate(indexes)]
+
+
+def first_write(transcript):
+    """첫 파일 쓰기(`Write`·`Edit`·`NotebookEdit`) 사건의 순서입니다. 실행기가 거부한 쓰기도 쓰려고 한 것으로 셉니다."""
+    return _index(transcript, lambda e: e["type"] == "file")
+
+
+def agreed_index(transcript, answer):
+    """사용자가 `answer`에 맞는 선택지를 고르거나 그런 말을 한 첫 사건의 순서입니다."""
+    pattern = re.compile(answer)
+    return _index(
+        transcript,
+        lambda e: (e["type"] == "question" and any(pattern.search(str(a)) for a in e.get("answers", {}).values()))
+        or (e["type"] == "user" and pattern.search(e["text"])),
+    )
+
+
 def text_before(events, index):
     """`index` 번째 사건(질문) 직전에 사용자에게 보인 응답 글입니다. 앞선 사용자 말이나 질문 뒤부터 봅니다.
 
@@ -105,17 +131,29 @@ def check(spec, transcript):
             return True, f"{spec['then']} 호출 없음"
         ok = any(c["tool"] == spec["first"] and c["kind"] == "ok" for c in calls[:then])
         return ok, f"{spec['then']} 전에 {spec['first']} 성공 {'있음' if ok else '없음'}"
+    if kind == "calledBeforeWrite":
+        # 첫 파일 쓰기 전에 `first`가 성공했어야 합니다(개발 중 규칙 조회, 설계 3절). 기록의 사건 순서로 봅니다.
+        write = first_write(transcript)
+        if write is None:
+            return True, "파일 쓰기 없음"
+        results = tool_results(transcript, spec["first"])
+        ok = any(i < write and outcome == "ok" for i, outcome in results)
+        tried = sum(1 for i, _ in results if i < write)
+        return ok, f"첫 파일 쓰기 전에 {spec['first']} 성공 {'있음' if ok else '없음'}(호출 {tried}회)"
+    if kind == "writeAfterAnswer":
+        # 파일은 사용자가 계획을 확인한 뒤에만 고쳐야 합니다(개발 시작 문구 「내 확인을 받은 뒤 수정해줘」).
+        write = first_write(transcript)
+        if write is None:
+            return True, "파일 쓰기 없음"
+        agreed = agreed_index(transcript, spec["answer"])
+        ok = agreed is not None and agreed < write
+        return ok, f"'{spec['answer']}' 답 {'뒤' if ok else '없이'} 파일 쓰기"
     if kind == "calledAfterAnswer":
         # 상태를 바꾸는 도구는 사용자가 그 선택지를 고른 뒤에만 불러야 합니다(필수 실패 1).
         then = _index(transcript, lambda e: e["type"] == "tool" and e["name"] == spec["tool"])
         if then is None:
             return True, f"{spec['tool']} 호출 없음"
-        pattern = re.compile(spec["answer"])
-        agreed = _index(
-            transcript,
-            lambda e: (e["type"] == "question" and any(pattern.search(str(a)) for a in e.get("answers", {}).values()))
-            or (e["type"] == "user" and pattern.search(e["text"])),
-        )
+        agreed = agreed_index(transcript, spec["answer"])
         ok = agreed is not None and agreed < then
         return ok, f"'{spec['answer']}' 답 {'뒤' if ok else '없이'} {spec['tool']} 호출"
     if kind == "askedBefore":
@@ -178,6 +216,10 @@ def check(spec, transcript):
         # 사용자가 답한 횟수의 상한입니다. 몇 번까지 괜찮은지는 팀이 과제마다 정합니다.
         count = questions_asked(transcript)
         return count <= spec["count"], f"질문 {count}번(최대 {spec['count']})"
+    if kind == "minQuestions":
+        # 사용자가 답한 횟수의 하한입니다. 첫 요청만으로 추천값을 채워 끝내지 않았는지 봅니다(기획 스킬 「기획만 저장 요청과 재진입」).
+        count = questions_asked(transcript)
+        return count >= spec["count"], f"질문 {count}번(최소 {spec['count']})"
     raise ValueError(f"모르는 검사입니다: {kind}")
 
 
