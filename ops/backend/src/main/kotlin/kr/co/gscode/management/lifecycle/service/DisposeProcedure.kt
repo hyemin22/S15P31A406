@@ -55,7 +55,7 @@ class DisposeProcedure(
     override fun complete(operation: RunningOperation): Completion {
         val backupKey = backupOf(operation)
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.DISPOSED)
-        notifyDisposed(operation, backupKey != null)
+        notifyDisposed(operation, backupKey?.let { appRuntimeRepository.findBackupMadeOn(operation.appId, it) ?: LocalDate.now(clock) })
         return Completion(backupKey = backupKey)
     }
 
@@ -82,15 +82,20 @@ class DisposeProcedure(
         )
     }
 
-    /** 폐기 알림: 담당자와 관리자에게 백업 삭제 예정일(`P + 90`)을 보낸다. 퇴사한 담당자 몫은 관리자에게 간다. */
+    /**
+     * 폐기 알림: 담당자와 관리자에게 백업 삭제 예정일(백업을 만든 날 + 90)을 보낸다. 퇴사한 담당자 몫은 관리자에게 간다.
+     * 다시 폐기해 앞선 시도의 백업을 썼으면 그 시도의 날부터 센다(S3 수명 주기가 만든 날부터 셈).
+     *
+     * @param backupMadeOn 백업을 만든 날. 백업이 없으면 null
+     */
     private fun notifyDisposed(
         operation: RunningOperation,
-        hasBackup: Boolean,
+        backupMadeOn: LocalDate?,
     ) {
         val app = app(operation)
         val backup =
-            if (hasBackup) {
-                "백업 삭제 예정일: ${LocalDate.now(clock).plusDays(BACKUP_KEPT_DAYS)}(그 전까지 관리자에게 복원을 요청할 수 있습니다)"
+            if (backupMadeOn != null) {
+                "백업 삭제 예정일: ${backupMadeOn.plusDays(BACKUP_KEPT_DAYS)}(그 전까지 관리자에게 복원을 요청할 수 있습니다)"
             } else {
                 "백업: 없음"
             }
@@ -159,7 +164,7 @@ class DisposeProcedure(
         checkNotNull(lifecycleStateService.find(operation.appId, LocalDate.now(clock))) { "앱이 없습니다. appId=${operation.appId}" }
 
     private companion object {
-        /** 폐기한 뒤 백업을 지우기까지의 날 수(기능 명세서 9.3.9, `P + 90`) */
+        /** 백업을 만든 뒤 지우기까지의 날 수(기능 명세서 9.3.9, S3 수명 주기) */
         const val BACKUP_KEPT_DAYS = 90L
 
         /** 백업 뒤 단계. 여기서 실패하면 이미 지운 것이 있을 수 있다. */
