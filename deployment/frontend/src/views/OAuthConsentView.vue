@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { BotIcon, CheckIcon, LoaderCircle, ShieldAlertIcon, UserRound } from '@lucide/vue'
 import type { AiClient } from '@/api/aiConnections'
 import { authOrigin, getAiClient } from '@/api/aiConnections'
 import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import GscLogo from '@/components/layout/GscLogo.vue'
 
 // AI 도구 연결 동의(ADR 0020). 인증 서버가 인가 요청을 확인한 뒤 client_id · scope · state를 붙여 이 화면으로 보냅니다.
@@ -63,99 +60,77 @@ function submit(kind: 'approve' | 'deny', event: Event) {
 </script>
 
 <template>
-  <main class="flex min-h-svh items-center justify-center bg-background px-5 py-12">
-    <section
-      class="w-full max-w-[480px] overflow-hidden rounded-xl border bg-card shadow-sm"
-      aria-labelledby="consent-title"
-    >
-      <header class="px-8 pt-8 pb-6">
-        <div class="mb-6 flex items-center gap-3">
-          <GscLogo class="size-9 flex-none" />
-          <span class="text-lg font-bold tracking-tight text-primary">GSCode</span>
+  <main class="consent">
+    <section class="consent__card" aria-labelledby="consent-title">
+      <header class="consent__header">
+        <div class="consent__brand">
+          <GscLogo class="consent__logo" />
+          <span class="consent__name">GSCode</span>
         </div>
-        <h1 id="consent-title" class="text-2xl font-bold tracking-tight">AI 도구 연결</h1>
-        <p class="mt-2 text-sm text-muted-foreground">
-          AI 도구가 내 계정으로 배포 플랫폼 기능을 쓰려고 합니다.
-        </p>
+        <h1 id="consent-title" class="consent__title">AI 도구 연결</h1>
+        <p class="consent__muted">AI 도구가 내 계정으로 배포 플랫폼 기능을 쓰려고 합니다.</p>
       </header>
-      <div
-        class="h-[3px] bg-[linear-gradient(90deg,#E35205,#e7b900,#00A651,#008C95,#005EB8)]"
-        aria-hidden="true"
-      />
-      <div class="p-8">
-        <p
-          v-if="loadError"
-          role="alert"
-          class="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm leading-relaxed text-destructive"
-        >
+      <div class="consent__body">
+        <p v-if="loadError" role="alert" class="consent__error">
           {{ loadError }}
         </p>
-        <div
-          v-else-if="!client"
-          role="status"
-          class="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
-        >
-          <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />연결 요청을 확인하고
-          있습니다
+        <div v-else-if="!client" role="status" class="consent__status">
+          <x-icon icon="loading-01" />연결 요청을 확인하고 있습니다
         </div>
         <template v-else>
-          <div class="flex items-center gap-3 rounded-lg bg-brand-soft p-4">
-            <div class="flex size-10 items-center justify-center rounded-full bg-card text-brand">
-              <BotIcon class="size-5" aria-hidden="true" />
-            </div>
-            <div class="min-w-0">
-              <p class="truncate font-semibold" data-testid="client-name">
+          <div class="consent__client">
+            <span class="consent__avatar"><x-icon icon="cpu-chip-01" size="sm-md" /></span>
+            <div class="consent__client-text">
+              <p class="consent__client-name hp-truncate" data-testid="client-name">
                 {{ client.clientName }}
               </p>
-              <p class="mt-0.5 text-xs text-muted-foreground">이 PC({{ callbackHost }})의 도구</p>
+              <p class="consent__small">이 PC({{ callbackHost }})의 도구</p>
             </div>
-            <Badge v-if="!known" variant="outline" class="ml-auto shrink-0 text-amber-700">
-              확인되지 않은 앱
-            </Badge>
+            <x-badge v-if="!known" color="warning" size="small" class="consent__unknown"
+              >확인되지 않은 앱</x-badge
+            >
           </div>
-          <p
-            v-if="!known"
-            class="mt-3 flex gap-2 text-xs leading-relaxed text-muted-foreground"
-            data-testid="unknown-warning"
-          >
-            <ShieldAlertIcon class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <p v-if="!known" class="consent__warning" data-testid="unknown-warning">
+            <x-icon icon="alert-triangle" size="xs" />
             Codex · Claude Code가 아닌 이름입니다. 직접 연결을 시작한 도구가 아니면 거절해 주세요.
           </p>
 
-          <h2 class="mt-6 text-sm font-semibold">허용할 내용</h2>
-          <ul class="mt-2 space-y-2 text-sm">
-            <li class="flex gap-2">
-              <CheckIcon class="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
-              <span
-                >배포 플랫폼 MCP: 내 권한으로 프로젝트 조회 · 등록 · 이관 · 삭제, 확인용 배포와 공개
-                요청</span
-              >
-            </li>
-            <li class="flex gap-2">
-              <CheckIcon class="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
-              <span
-                >7일 동안 쓰지 않으면 연결이 끊깁니다. 「AI 도구 연결」에서 언제든 끊을 수
-                있습니다.</span
-              >
-            </li>
-          </ul>
+          <section class="consent__scope">
+            <h2 class="consent__subtitle">허용할 내용</h2>
+            <ul class="consent__list">
+              <li>
+                <x-icon icon="check" class="consent__tick" />
+                <span
+                  >배포 플랫폼 MCP: 내 권한으로 프로젝트 조회 · 등록 · 이관 · 삭제, 확인용 배포와
+                  공개 요청</span
+                >
+              </li>
+              <li>
+                <x-icon icon="check" class="consent__tick" />
+                <span
+                  >7일 동안 쓰지 않으면 연결이 끊깁니다. 「AI 도구 연결」에서 언제든 끊을 수
+                  있습니다.</span
+                >
+              </li>
+            </ul>
+          </section>
 
-          <div v-if="info" class="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
-            <UserRound class="size-4" aria-hidden="true" />
+          <div v-if="info" class="consent__member">
+            <x-icon icon="user-01" />
             <span>{{ info.name }} ({{ info.email }})</span>
           </div>
 
-          <div class="mt-7 grid grid-cols-2 gap-2">
+          <div class="consent__actions">
             <form method="post" :action="action" @submit="submit('deny', $event)">
               <input type="hidden" name="client_id" :value="clientId" />
               <input type="hidden" name="state" :value="state" />
-              <Button type="submit" variant="outline" class="h-11 w-full" :disabled="!!submitting">
-                <LoaderCircle
-                  v-if="submitting === 'deny'"
-                  class="size-4 animate-spin"
-                  aria-hidden="true"
-                />거절
-              </Button>
+              <x-button
+                type="submit"
+                :icon="submitting === 'deny' ? 'loading-01' : undefined"
+                text="거절"
+                class="consent__button"
+                :disabled="!!submitting"
+              />
             </form>
             <form method="post" :action="action" @submit="submit('approve', $event)">
               <input type="hidden" name="client_id" :value="clientId" />
@@ -167,13 +142,15 @@ function submit(kind: 'approve' | 'deny', event: Event) {
                 name="scope"
                 :value="scope"
               />
-              <Button type="submit" class="h-11 w-full" :disabled="!!submitting">
-                <LoaderCircle
-                  v-if="submitting === 'approve'"
-                  class="size-4 animate-spin"
-                  aria-hidden="true"
-                />동의하고 연결
-              </Button>
+              <x-button
+                type="submit"
+                shape="solid"
+                color="primary"
+                :icon="submitting === 'approve' ? 'loading-01' : undefined"
+                text="동의하고 연결"
+                class="consent__button"
+                :disabled="!!submitting"
+              />
             </form>
           </div>
         </template>
@@ -181,3 +158,155 @@ function submit(kind: 'approve' | 'deny', event: Event) {
     </section>
   </main>
 </template>
+
+<style scoped>
+.consent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100svh;
+  padding: var(--x-spacing-5xl) var(--x-spacing-lg-xl);
+  background: var(--x-color-bg-page);
+}
+.consent__card {
+  width: 100%;
+  max-width: 480px;
+  overflow: hidden;
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-base);
+}
+.consent__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+  padding: var(--x-spacing-3xl) var(--x-spacing-3xl) var(--x-spacing-xl);
+  border-bottom: var(--x-border-width-lg) solid var(--x-color-border-primary);
+}
+.consent__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  margin-bottom: var(--x-spacing-md);
+}
+.consent__logo {
+  width: var(--x-size-base-md);
+  height: var(--x-size-base-md);
+}
+.consent__name {
+  color: var(--x-color-fg-primary);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.consent__title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.consent__muted {
+  color: var(--x-color-fg-secondary);
+}
+.consent__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg-xl);
+  padding: var(--x-spacing-3xl);
+}
+.consent__error {
+  padding: var(--x-spacing-md);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-error-tint);
+  color: var(--x-color-fg-error);
+}
+.consent__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--x-spacing-sm);
+  padding: var(--x-spacing-lg) 0;
+  color: var(--x-color-fg-secondary);
+}
+.consent__client {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-lg);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-primary-tint);
+}
+.consent__avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--x-size-base-lg);
+  height: var(--x-size-base-lg);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-bg-base);
+  color: var(--x-color-fg-primary);
+}
+.consent__client-text {
+  min-width: 0;
+}
+.consent__client-name {
+  font-weight: 600;
+}
+.consent__small {
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.consent__unknown {
+  margin-left: auto;
+}
+.consent__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--x-spacing-sm);
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.consent__warning .x-icon {
+  margin-top: var(--x-spacing-2xs);
+  color: var(--x-color-badge-warning-fg);
+}
+.consent__scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.consent__subtitle {
+  font-size: 13px;
+  font-weight: 600;
+}
+.consent__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.consent__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--x-spacing-sm);
+}
+.consent__tick {
+  margin-top: var(--x-spacing-2xs);
+  color: var(--x-color-fg-primary);
+}
+.consent__member {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  color: var(--x-color-fg-secondary);
+}
+.consent__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--x-spacing-sm);
+}
+.consent__button {
+  width: 100%;
+  height: var(--x-size-base-lg);
+}
+</style>

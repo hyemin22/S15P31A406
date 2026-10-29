@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { CheckIcon, LoaderCircle } from '@lucide/vue'
 import type { AppCategory, DomainCheck, DomainUnavailableReason } from '@/api/project'
 import { APP_CATEGORY_LABELS, checkDomain } from '@/api/project'
 import { ApiError } from '@/api/http'
-import { Input } from '@/components/ui/input'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Textarea } from '@/components/ui/textarea'
 
 // 새 앱 만들기(PRJ-02)와 프로젝트 이관이 함께 쓰는 기본 정보 입력란입니다.
 const props = defineProps<{
@@ -76,98 +72,135 @@ onBeforeUnmount(() => clearTimeout(domainTimer))
 </script>
 
 <template>
-  <!-- 설명은 라벨 옆이 아니라 라벨 아래 줄에 둡니다(공개 요청 화면과 같은 규칙). -->
-  <div class="flex flex-col gap-2">
-    <div class="flex flex-col gap-0.5">
-      <label for="app-name" class="font-bold">앱 이름</label>
-      <p id="app-name-help" class="text-caption text-muted-foreground">
-        앱 스토어와 앱 만들기에 보이는 이름입니다
-      </p>
-    </div>
-    <Input
+  <!-- 설명은 라벨 옆이 아니라 입력란 아래 줄에 두고 입력란과 잇습니다(공개 요청 화면과 같은 규칙). -->
+  <div class="basic-field">
+    <x-input-label for="app-name">앱 이름</x-input-label>
+    <x-text-field
       id="app-name"
       v-model="name"
       :maxlength="NAME_MAX_LENGTH"
       placeholder="예: 유류 재고 대시보드"
-      aria-describedby="app-name-help"
-      class="h-10"
+      helper-text="앱 스토어와 앱 만들기에 보이는 이름입니다"
     />
   </div>
 
-  <div class="flex flex-col gap-2">
-    <div class="flex flex-col gap-0.5">
-      <label for="app-domain" class="font-bold">서비스 주소</label>
-      <p id="app-domain-help" class="text-caption text-muted-foreground">
-        만든 뒤에는 바꿀 수 없습니다
-      </p>
-    </div>
-    <div class="flex items-center gap-2">
-      <Input
+  <div class="basic-field">
+    <x-input-label for="app-domain">서비스 주소</x-input-label>
+    <div class="basic-field__domain">
+      <x-text-field
         id="app-domain"
         v-model.trim="domain"
+        class="basic-field__domain-input"
         :maxlength="30"
         autocomplete="off"
         spellcheck="false"
         placeholder="oil-stock"
-        :aria-invalid="(domainCheck !== null && !domainCheck.available) || undefined"
-        aria-describedby="app-domain-help app-domain-status"
-        class="h-10 max-w-[280px]"
+        helper-text="만든 뒤에는 바꿀 수 없습니다"
+        :aria-invalid="domainCheck !== null && !domainCheck.available ? 'true' : undefined"
       />
-      <span class="text-muted-foreground">.gscode.co.kr</span>
+      <span class="basic-field__suffix x-fc--secondary">.gscode.co.kr</span>
     </div>
-    <div id="app-domain-status" aria-live="polite" class="text-caption">
-      <span v-if="domainChecking" class="flex items-center gap-1 text-muted-foreground">
-        <LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" />확인하고 있습니다
+    <div id="app-domain-status" aria-live="polite" class="hp-fs--sm">
+      <span v-if="domainChecking" class="basic-field__status x-fc--secondary">
+        <x-icon icon="loading-01" size="xs" />확인하고 있습니다
       </span>
-      <span v-else-if="domainError" class="text-danger">{{ domainError }}</span>
-      <span v-else-if="keepDomain && domain === keepDomain" class="text-muted-foreground">
+      <span v-else-if="domainError" class="x-fc--error">{{ domainError }}</span>
+      <span v-else-if="keepDomain && domain === keepDomain" class="x-fc--secondary">
         지금 서비스 주소를 그대로 씁니다.
       </span>
       <template v-else-if="domainCheck">
-        <span v-if="domainCheck.available" class="flex flex-col gap-0.5">
-          <span class="flex items-center gap-1 font-medium text-success">
-            <CheckIcon class="size-3.5" aria-hidden="true" />쓸 수 있습니다
+        <span v-if="domainCheck.available" class="basic-field__available">
+          <span class="basic-field__status x-fc--success hp-fw--medium">
+            <x-icon icon="check" size="xs" />쓸 수 있습니다
           </span>
-          <span class="text-muted-foreground">
+          <span class="x-fc--secondary">
             서비스 {{ domainCheck.serviceUrl }} · 확인용 {{ domainCheck.devServiceUrl }}
           </span>
         </span>
-        <span v-else class="text-danger">
+        <span v-else class="x-fc--error">
           {{ domainCheck.reason ? DOMAIN_REASONS[domainCheck.reason] : '쓸 수 없습니다.' }}
         </span>
       </template>
-      <span v-else class="text-muted-foreground">
+      <span v-else class="x-fc--secondary">
         영문 소문자·숫자·하이픈 3~30자, 영문 소문자로 시작합니다.
       </span>
     </div>
   </div>
 
-  <div class="flex flex-col gap-2">
-    <label for="app-description" class="font-bold">
-      설명
-      <span class="text-caption font-normal text-muted-foreground">선택</span>
-    </label>
-    <Textarea
+  <div class="basic-field">
+    <x-input-label for="app-description">
+      설명<span class="label-optional x-fc--hint hp-fs--sm">선택</span>
+    </x-input-label>
+    <x-text-area
       id="app-description"
       v-model="description"
+      :rows="4"
       :maxlength="DESCRIPTION_MAX_LENGTH"
       placeholder="누가 무엇을 하려고 쓰는 앱인지 적어 주세요."
-      class="min-h-24 text-body"
     />
   </div>
 
-  <fieldset class="flex flex-col gap-2">
-    <legend class="mb-1 font-bold">분류</legend>
-    <RadioGroup v-model="category" class="flex flex-wrap gap-4">
-      <label
+  <fieldset class="basic-field basic-field__fieldset">
+    <legend class="basic-field__legend">분류</legend>
+    <div class="basic-field__radios" role="radiogroup" aria-label="분류">
+      <x-radio
         v-for="(label, value) in APP_CATEGORY_LABELS"
+        :id="`category-${value}`"
         :key="value"
-        :for="`category-${value}`"
-        class="flex cursor-pointer items-center gap-2"
-      >
-        <RadioGroupItem :id="`category-${value}`" :value="value" />
-        {{ label }}
-      </label>
-    </RadioGroup>
+        v-model="category"
+        name="app-category"
+        :value="value"
+        :text="label"
+      />
+    </div>
   </fieldset>
 </template>
+
+<style scoped>
+.label-optional {
+  margin-left: var(--x-spacing-xs);
+}
+.basic-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+}
+.basic-field__domain {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--x-spacing-sm);
+}
+.basic-field__domain-input {
+  max-width: 280px;
+}
+.basic-field__suffix {
+  line-height: var(--x-size-base-sm-md);
+}
+.basic-field__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+}
+.basic-field__available {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
+}
+.basic-field__fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.basic-field__legend {
+  margin-bottom: var(--x-spacing-xs);
+  padding: 0;
+  color: var(--x-color-fg-secondary);
+  font-weight: 500;
+}
+.basic-field__radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-lg);
+}
+</style>

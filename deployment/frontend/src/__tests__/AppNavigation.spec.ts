@@ -162,35 +162,31 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
     expect(recent.get('a[aria-current="page"]').attributes('href')).toBe(
       '/apps/3/view?environment=preview',
     )
-    // 앱 항목은 주 메뉴 항목과 같은 높이 · 글자 · 아이콘 크기와 현재 위치 강조를 씁니다.
+    // 앱 항목은 LNB 하위 항목 모양(아이콘 + 이름)이고 지금 연 앱만 현재 위치로 강조합니다.
     const [other, currentLink] = recent.findAll('a')
-    expect(other!.classes()).toEqual(expect.arrayContaining(['h-11', 'px-3', 'font-medium']))
-    expect(other!.classes()).not.toContain('text-caption')
-    expect(other!.get('svg').classes()).toEqual(
-      expect.arrayContaining(['size-5', 'text-muted-foreground']),
-    )
+    expect(other!.classes()).toContain('lnb-sub-item')
+    expect(other!.classes()).not.toContain('lnb-sub-item--active')
+    expect(other!.find('.x-icon').exists()).toBe(true)
     expect(currentLink!.classes()).toEqual(
-      expect.arrayContaining(['bg-sidebar-accent', 'font-bold', 'before:bg-sidebar-primary']),
+      expect.arrayContaining(['lnb-sub-item', 'lnb-sub-item--active']),
     )
-    expect(currentLink!.get('svg').classes()).toContain('text-sidebar-accent-foreground')
+    expect(currentLink!.get('.x-badge').text()).toBe('확인용')
   })
 
   it('좁은 화면에서는 즐겨찾기 · 최근 방문을 아이콘 메뉴 항목 두 개로 두고 서브 메뉴로 연다', async () => {
     useRecentApps().recordVisit('11', { projectId: 2, name: '운영 앱', environment: 'live' })
     const { wrapper } = await mountNavigation()
     // 펼친 구역은 md 이상에서만 보이고, 서브 메뉴 버튼은 md 미만에서만 보입니다.
-    expect(favoritesSection(wrapper).classes()).toEqual(
-      expect.arrayContaining(['hidden', 'md:block']),
-    )
+    // (md 기준 표시 · 숨김은 scoped CSS의 미디어 쿼리가 맡습니다.)
+    expect(favoritesSection(wrapper).classes()).toContain('lnb-section')
     const triggers = wrapper.findAll('button[aria-haspopup="menu"]')
     expect(triggers.map((t) => t.text())).toEqual(['즐겨찾기', '최근 방문'])
     triggers.forEach((trigger) => {
-      expect(trigger.classes()).toEqual(
-        expect.arrayContaining(['md:hidden', 'w-11', 'justify-center']),
-      )
+      expect(trigger.classes()).toContain('lnb-menu-trigger')
       expect(trigger.attributes('aria-expanded')).toBe('false')
       // 가로 스크롤이 생기지 않게 아이콘만 보이고, 이름은 화면 읽기 프로그램과 툴팁으로 알려 줍니다.
-      expect(trigger.get('span').classes()).toEqual(['sr-only'])
+      expect(trigger.find('.x-icon').exists()).toBe(true)
+      expect(trigger.get('.sr-only').text()).toBe(trigger.text())
       expect(trigger.attributes('title')).toBe(trigger.text())
     })
 
@@ -248,7 +244,7 @@ describe('사이드바 즐겨찾기 · 최근 방문', () => {
 
     const loading = favoritesSection(wrapper).get('[aria-busy="true"]')
     expect(loading.get('[role="status"]').text()).toBe('즐겨찾기를 불러오는 중')
-    expect(loading.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+    expect(loading.findAll('.x-skeleton').length).toBeGreaterThan(0)
 
     resolve({ data: [favorite(1)], page: 1, totalCount: 1 })
     await flushPromises()

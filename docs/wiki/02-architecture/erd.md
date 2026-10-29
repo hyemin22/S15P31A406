@@ -92,8 +92,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | --- | --- | --- | --- |
 | `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3에 올림. Nginx 정적 게이트웨이가 제공 | 없음 |
 | `FE_ONLY` | 프론트엔드 전용 서버(SSR 등). 새로 만들지 않음(지난 기록용, SSR 템플릿 없음) | 컨테이너 이미지를 EKS에 배포 | 없음 |
-| `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
-| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB. 새로 만들지 않음(지난 기록용) | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
+| `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 앱 전용 DB(`SHARED_RDBMS` 데이터 소스 「앱 전용 DB」의 `PRIVATE_APP_TABLE` 권한. 플랫폼 RDS에 앱·버전마다 따로 두는 DB, [`app_database`](#app_database-앱-전용-db), [ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md)) |
+| `FE_BE_DB` | 프론트엔드 + 백엔드 + pod 안 DB(SQLite, MySQL 등). 새로 만들지 않음(지난 기록용). 앱 차트에 데이터 볼륨이 없어 pod 안 DB를 지원하지 않음 | 이미 있는 행은 `FE_BE`와 같게 배포 | `FE_BE`와 같음. pod 안 DB는 중지(pod 0개) 때 사라져 백업·삭제 대상이 아님 |
 
 ## 테이블
 
@@ -169,13 +169,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### `data_source` (데이터 소스)
 
-데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(앱이 공용 DB에 자기 테이블을 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
+데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(「앱 전용 DB」, 플랫폼이 앱마다 DB를 따로 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data_source_id` | BIGINT | ✔ | IDENTITY | 데이터 소스 ID (PK) |
 | `target` | `data_source_target` | ✔ | | 데이터 소스 종류 |
-| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 테이블이면 `NULL` |
+| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 DB(`PRIVATE_APP_TABLE`만)면 `NULL` |
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |

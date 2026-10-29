@@ -270,10 +270,10 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 #### 데이터 소스 관리 구현 계약 (S15P31A406-149)
 
 - 관리자가 데이터 소스(Athena 테이블, 공용 PostgreSQL, 오브젝트 스토리지)를 등록·수정·삭제하고, 현업자는 프로젝트 등록(PROJ-04)과 공개 요청(DEP-02)에서 이 목록 중에서만 고릅니다. 등록하면 DS-01에 바로 보입니다.
-- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. 테이블명 없는 앱 전용 테이블(아래)은 `key`가 `null`입니다.
+- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. `PRIVATE_APP_TABLE`의 화면 이름은 「앱 전용 DB」이고, 테이블명 없는 앱 전용 DB(아래)는 `key`가 `null`입니다.
 - **DS-02·03 본문**: `target`(필수), `key`(255자 이하, 아래 경우 말고는 필수), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하). 수정도 모든 값을 다시 보냅니다. 앞뒤 공백은 지우고, 빈 `key`·설명은 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
-- **`key`를 비울 수 있는 경우**: `target`이 `SHARED_RDBMS`이고 `permissions`가 `PRIVATE_APP_TABLE` 하나뿐일 때만입니다. 앱 전용 테이블은 앱이 공용 DB에 직접 만들므로 등록할 때 테이블명이 없습니다. 기존 테이블을 다루는 권한(`CREATE`·`READ`·`UPDATE`·`DELETE`)이 섞이거나 `ATHENA_TABLE`·`OBJECT_STORAGE`면 `key`가 비었을 때 400(`error.fields`의 `key`: 필수 값입니다.)입니다.
-- 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 테이블은 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
+- **`key`를 비울 수 있는 경우**: `target`이 `SHARED_RDBMS`이고 `permissions`가 `PRIVATE_APP_TABLE` 하나뿐일 때만입니다. 앱 전용 DB는 플랫폼이 앱·버전마다 따로 만드는 DB라 등록할 때 테이블명이 없습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 11절). 테스트 DB·공개 DB는 `app_data_source.granted_at`으로 나누고 데이터 소스를 둘로 두지 않습니다. 기존 테이블을 다루는 권한(`CREATE`·`READ`·`UPDATE`·`DELETE`)이 섞이거나 `ATHENA_TABLE`·`OBJECT_STORAGE`면 `key`가 비었을 때 400(`error.fields`의 `key`: 필수 값입니다.)입니다.
+- 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 DB는 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
 - 등록·수정·삭제는 관리자만 호출합니다. 보안 설정이 `/api/v1/admin/**`을 토큰 역할 `ADMIN`에게만 열어 본문 검증보다 먼저 403을 돌려주고, 서비스가 DB의 현재 역할을 한 번 더 확인합니다(local 프로필은 DB 역할만 확인).
 - **관리 화면(S15P31A406-306)**: 운영 관리(`ops/frontend`)의 「앱 관리」(`/apps`)·「데이터 소스」(`/data-sources`)가 운영 관리 주소(`admin.gscode.co.kr`)의 같은 경로로 부릅니다. Gateway(`infra/helm/platform-apps/templates/httproutes.yaml`)가 운영 관리 주소의 `/api/v1/admin/projects`·`/api/v1/admin/data-sources`·`/api/v1/data-sources`·`/api/v1/admin/templates`(템플릿 관리, S15P31A406-358)만 배포 플랫폼 백엔드로 보내므로 같은 출처라 CORS가 없고, 운영 관리가 받은 같은 플랫폼 JWT를 배포 플랫폼 백엔드가 검증합니다. 운영 관리 백엔드에는 이 경로가 없습니다. 로컬 개발 서버는 `OPS_DEPLOYMENT_API_TARGET`(기본 `http://localhost:8080`)으로 같은 경로를 넘깁니다. 배포 포털에는 이 관리 화면이 없고 예전 주소(`/admin/apps`, `/admin/data-sources`)는 운영 관리로 보냅니다. DS-01은 배포 포털 공개 요청 화면도 계속 부릅니다.
@@ -789,7 +789,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
 | ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
-| ERR-DS-04 | 409 | 앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요. | 테이블명(key) 없는 공용 PostgreSQL 앱 전용 테이블 데이터 소스는 하나만 둘 수 있습니다. |
+| ERR-DS-04 | 409 | 앱 전용 DB 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요. | 테이블명(key) 없는 공용 PostgreSQL 앱 전용 DB 데이터 소스는 하나만 둘 수 있습니다. |
 | ERR-TMPL-01 | 404 | 요청한 템플릿을 찾을 수 없습니다. | 수정할 templateId에 해당하는 템플릿이 없습니다(TMPL-05). |
 | ERR-TMPL-02 | 409 | 지원 중인 템플릿이 하나는 있어야 합니다. 다른 템플릿을 먼저 지원 중으로 바꿔 주세요. | 템플릿 수정(TMPL-05)에서 마지막 `ACTIVE` 템플릿을 `DEPRECATED`로 바꾸려 했습니다. 지원 중 템플릿이 없으면 새 프로젝트를 만들 수 없습니다. |
 | ERR-GUIDE-01 | 404 | 요청한 가이드를 찾을 수 없습니다. | guideId에 해당하는 가이드가 없습니다. |

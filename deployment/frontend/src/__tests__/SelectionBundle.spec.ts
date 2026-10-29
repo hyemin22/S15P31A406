@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const assets = fileURLToPath(
   new URL(
@@ -16,14 +16,21 @@ function asset(extension: string) {
   return readFileSync(assets + file, 'utf8')
 }
 
+// x- 컴포넌트 공통 테스트 설정(test-setup.ts)이 테스트마다 document에서 전역 층을 지웁니다.
+// 이 파일은 node 환경이라 빈 document를 잠시 둡니다(실제 화면은 아래 JSDOM 안에서 확인합니다).
+beforeAll(() => vi.stubGlobal('document', { querySelectorAll: () => [] }))
+afterAll(() => vi.unstubAllGlobals())
+
 describe('배포되는 기획 선택 화면', () => {
-  it('빌드 결과에 공통 버튼·체크박스·입력창의 스타일을 포함한다', () => {
+  it('빌드 결과에 GSC X 토큰과 공통 버튼·체크박스·라디오·입력창의 스타일, Pretendard 폰트를 포함한다', () => {
     const css = asset('.css')
-    for (const selector of ['.h-10{', '.cursor-pointer{', '.relative{', '.rounded-lg{']) {
+    expect(css).toContain('--x-color-bg-primary:')
+    for (const selector of ['.x-button{', '.x-checkbox{', '.x-radio{', '.x-input{']) {
       expect(css).toContain(selector)
     }
-    expect(css).toContain('pointer-events:none')
-    expect(css).toContain('data-checked')
+    // dynamic-preview.ps1이 이 CSS에서 Pretendard @font-face를 뽑아 씁니다.
+    expect(css).toMatch(/@font-face\{font-family:Pretendard Variable/)
+    expect(css).toMatch(/url\([^)]*\.woff2\)/)
   })
 
   it.each([{ exclusive: [] }, { exclusive: null }, { exclusive: {} }])(
@@ -59,15 +66,16 @@ describe('배포되는 기획 선택 화면', () => {
         page.window.eval(asset('.js'))
         const document = page.window.document
         await vi.waitFor(() =>
-          expect(document.querySelectorAll('[role="checkbox"]')).toHaveLength(3),
+          expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(3),
         )
-        expect(document.querySelectorAll('[aria-checked="true"]')).toHaveLength(1)
+        expect(document.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(1)
         for (const label of ['부서 비교', '핵심 수치']) {
-          const checkbox = document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
-          document.querySelector<HTMLLabelElement>(`label[for="${checkbox!.id}"]`)!.click()
+          // 항목 카드(체크박스를 감싼 label)를 누릅니다.
+          const checkbox = document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)
+          checkbox!.closest('label')!.click()
         }
         await vi.waitFor(() =>
-          expect(document.querySelectorAll('[aria-checked="true"]')).toHaveLength(3),
+          expect(document.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(3),
         )
         expect(fetch).toHaveBeenCalledTimes(1)
         document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()

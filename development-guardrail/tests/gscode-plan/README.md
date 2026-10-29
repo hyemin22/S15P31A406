@@ -48,7 +48,7 @@ HTML 미리보기는 Windows PowerShell 스크립트로 시스템 임시 폴더�
 
 질문 흐름의 `multiSelect`·`exclusive`는 모든 클라이언트에 공통이다. 비동기 질문은 실제 답변이 도착하기 전까지 미확정이며 추천·사전 선택·표시 완료를 승인으로 기록하지 않는다. 단일 질문에 여러 번호가 오거나 배타 항목을 함께 고르면 그 질문만 확인한다. 실제 앱에 여러 화면을 요청한 디자인 직접 입력은 별도 규칙대로 반영한다.
 
-0.4.6의 Codex 복수 선택은 `scripts/selection-ui.ps1`의 임시 로컬 화면에서 여러 체크를 유지하고 한 번 완료한다. 단일은 기존 질문 도구 또는 같은 화면의 라디오로 한 개만 받는다. 화면은 `deployment/frontend/src/planning-selector/`의 Vue 3·shadcn-vue 원본을 `npm run build:planning-selector`로 플러그인 자원에 빌드한다. 자원 변경 시 빌드 결과도 함께 갱신한다. `SelectionForm.spec.ts`가 체크박스·라디오·완료 시 한 번 제출을, `node --test development-guardrail/tests/gscode-plan/test_selection_ui.mjs`가 실제 HTTP 화면·단일/복수·배타·취소·세션 경계를 확인한다. 0.4.7은 공통 컴포넌트 스타일도 명시적으로 빌드에 포함하고, `SelectionBundle.spec.ts`로 배포 CSS와 배포 JS의 카드 클릭·기존 체크·복수 저장을 검증한다. 시작 결과의 `sessionRoot`를 후속 호출에 넘겨 샌드박스의 TEMP가 달라도 같은 결과를 읽는다. 실제 AI의 화면 열기·완료 대기는 수동 확인 대상이다.
+0.4.6의 Codex 복수 선택은 `scripts/selection-ui.ps1`의 임시 로컬 화면에서 여러 체크를 유지하고 한 번 완료한다. 단일은 기존 질문 도구 또는 같은 화면의 라디오로 한 개만 받는다. 화면은 `deployment/frontend/src/planning-selector/`의 Vue 3·GSC X(`x-` 컴포넌트, ADR 0038) 원본을 `npm run build:planning-selector`로 플러그인 자원에 빌드한다. 자원 변경 시 빌드 결과도 함께 갱신한다. `SelectionForm.spec.ts`가 체크박스·라디오·완료 시 한 번 제출을, `node --test development-guardrail/tests/gscode-plan/test_selection_ui.mjs`가 실제 HTTP 화면·단일/복수·배타·취소·세션 경계를 확인한다. 0.4.7은 공통 컴포넌트 스타일도 명시적으로 빌드에 포함하고, `SelectionBundle.spec.ts`로 배포 CSS와 배포 JS의 카드 클릭·기존 체크·복수 저장을 검증한다. 시작 결과의 `sessionRoot`를 후속 호출에 넘겨 샌드박스의 TEMP가 달라도 같은 결과를 읽는다. 실제 AI의 화면 열기·완료 대기는 수동 확인 대상이다.
 
 0.4.8 회귀 검증은 Windows PowerShell의 실제 HTTP 응답에서 `exclusive=[]`를 확인하고, 이전 버전의 `null`·빈 객체 응답으로도 배포 JS가 클릭·복수 저장을 처리하는지 검사한다. Chrome 확장으로 실제 브라우저에서 기능 세 개 동시 체크·완료, 디자인 단일 선택 전환, 입력/업로드 복수 선택·배타 해제를 실행한 뒤 `Wait`가 같은 선택 배열을 반환하는 것까지 확인했다(2026-10-26). 이 검증은 별도 테스트 세션이며 사용자의 실제 기획 답변으로 기록하지 않는다.
 
@@ -66,4 +66,6 @@ Windows 시작 도우미 0.4.3은 대화에 GSCode 도구가 노출되지 않을
 
 기획 초안과 데이터·보안 주의사항을 한 번 확인받아 생성하고, 생성 후 디자인 시안 승인 → 자율 구현·검사 → 확인용 배포 승인·요청 → 화면 검토 → 공개 요청 승인 순서로 진행합니다. HTTP 미리보기는 정상 응답을 확인한 뒤 열고 실패 시 기존 탭에서 재시도합니다.
 
-Windows에서는 node --test development-guardrail/tests/gscode-plan/test_dynamic_preview.mjs로 동적 시안·동일 파일 갱신·입력 이스케이프·정리 범위와 포털/템플릿 디자인 토큰 일치를 검사합니다.
+시안(`dynamic-preview.ps1`, 호환용 `preview.ps1`)은 GSC X 디자인 기준(ADR 0038)을 흉내 낸 정적 HTML입니다. `<html data-color-theme="jade-green">`, 회색 페이지 배경 위 흰 카드, 조회 조건·"총 N" 버튼 바·표·x-form 모양을 `--x-*` 변수로만 그리고, 상단 내비게이션 바·사이드 메뉴·헤더 없이 서비스 본문만 보여 줍니다. `assets/preview-theme.css`는 `deployment/frontend/src/components/x/styles/tokens.css`의 `:root`와 `[data-color-theme='jade-green']` 블록을 그대로 담습니다.
+
+Windows에서는 node --test development-guardrail/tests/gscode-plan/test_dynamic_preview.mjs로 동적 시안·동일 파일 갱신·입력 이스케이프·정리 범위와 디자인 토큰 일치를 검사합니다. 토큰 검사는 `preview-theme.css`와 시안 HTML의 `<style>`이 원본 `tokens.css`와 같은 두 블록을 갖는지, 두 템플릿(`frontend`, `fullstack`)의 `frontend/src/components/x/styles/tokens.css`가 원본과 같고 `src/assets/main.css`가 `../components/x/styles/index.css`를 불러오는지, 시안에 `nav`·`aside`·`header` 요소가 없는지 확인합니다. `test_preview.mjs`도 호환용 시안에 같은 토큰과 본문 전용 구성이 들어가는지 확인합니다.

@@ -25,7 +25,7 @@ class DataSource(
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)
     var target: DataSourceTarget,
-    /** 테이블명(Athena·공용 PostgreSQL) 또는 버킷(오브젝트 스토리지)입니다. 앱 전용 테이블만 주는 공용 PostgreSQL은 비어 있을 수 있습니다. */
+    /** 테이블명(Athena·공용 PostgreSQL) 또는 버킷(오브젝트 스토리지)입니다. 앱 전용 DB만 주는 공용 PostgreSQL은 비어 있을 수 있습니다. */
     @Column(name = "key")
     var key: String?,
     permissions: Collection<DataSourcePermission>,
@@ -71,7 +71,7 @@ class DataSource(
 
     companion object {
         /**
-         * 테이블명·버킷이 있어야 하는지 봅니다. 공용 PostgreSQL에서 앱 전용 테이블 권한만 주면 테이블은 앱이 만들므로
+         * 테이블명·버킷이 있어야 하는지 봅니다. 공용 PostgreSQL에서 앱 전용 DB 권한만 주면 DB는 플랫폼이 앱마다 만들므로
          * 등록할 때는 테이블명이 없습니다. 기존 테이블을 다루는 권한(생성·읽기·수정·삭제)이 섞이거나 다른 종류면 반드시 있어야 합니다.
          */
         fun isKeyRequired(
@@ -88,5 +88,5 @@ class DataSource(
 
 enum class DataSourceTarget { ATHENA_TABLE, SHARED_RDBMS, OBJECT_STORAGE }
 
-/** 데이터 소스의 세부 권한입니다. `PRIVATE_APP_TABLE`은 공용 PostgreSQL에 앱 전용 테이블을 만들어 쓰는 권한입니다. */
+/** 데이터 소스의 세부 권한입니다. `PRIVATE_APP_TABLE`은 플랫폼 PostgreSQL에 앱 전용 DB를 받는 권한입니다(화면 이름 「앱 전용 DB」, ADR 0035). */
 enum class DataSourcePermission { CREATE, READ, UPDATE, DELETE, PRIVATE_APP_TABLE }

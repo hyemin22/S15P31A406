@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ExternalLinkIcon } from '@lucide/vue'
 
 const props = defineProps<{
   href: string | null | undefined
@@ -23,11 +22,24 @@ const isWebUrl = computed(() => {
     :href="href!"
     target="_blank"
     rel="noopener noreferrer"
-    class="inline-flex items-center gap-1 text-primary hover:underline"
+    class="external-link"
   >
     <slot>{{ href }}</slot>
-    <ExternalLinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
+    <x-icon icon="link-external-01" size="xs" />
     <span class="sr-only">(새 탭에서 열림)</span>
   </a>
   <slot v-else>{{ href }}</slot>
 </template>
+
+<style scoped>
+.external-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+  color: var(--x-color-fg-primary);
+  overflow-wrap: anywhere;
+}
+.external-link:hover {
+  text-decoration: underline;
+}
+</style>

@@ -39,7 +39,7 @@
 
 ## 설치된 버전이 기준
 
-이 모듈은 학습 데이터보다 새로운 버전을 씁니다(FE: Vue Router 5, Pinia 4, Vite 8, TypeScript 6, ESLint 10, Tailwind CSS v4 / BE: Spring Boot 4, Kotlin 2.3, Jackson 3).
+이 모듈은 학습 데이터보다 새로운 버전을 씁니다(FE: Vue Router 5, Pinia 4, Vite 8, TypeScript 6, ESLint 10 / BE: Spring Boot 4, Kotlin 2.3, Jackson 3).
 
 - 버전은 `frontend/package.json`, `backend/build.gradle.kts`가 기준입니다. 기억하는 API를 그대로 쓰지 않습니다.
 - 확실하지 않은 API는 설치된 패키지(`node_modules`의 타입 정의, Gradle 의존성 소스)나 공식 변경 기록에서 확인한 뒤 씁니다.
@@ -88,7 +88,8 @@
 
 ### 놓치기 쉬운 규칙
 
-- UI는 shadcn-vue로만 만들고, 아이콘은 Lucide, 폰트는 npm 패키지 Pretendard만 씁니다([ADR 0004](../docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)).
+- 화면은 `x-` 컴포넌트(GSC X 디자인 기준)로만 만들고, 폰트는 npm 패키지 Pretendard만 씁니다([ADR 0038](../docs/wiki/02-architecture/adr/0038-gsc-x-design-system.md)). 화면을 만들기 전에 `frontend/src/components/x/DESIGN.md`를 읽습니다. 색·간격은 `var(--x-*)` 변수로, 아이콘은 `ICONS.md`의 이름(`<x-icon icon="search-md">`)으로 씁니다. 화면 코드에서 Tailwind 클래스, `@lucide/vue`, `reka-ui`를 직접 쓰지 않습니다.
+- `frontend/src/components/x/`는 배포 포털 `deployment/frontend/src/components/x/`(원본)의 복사본입니다. 직접 고치지 않고, 원본을 고친 뒤 `deployment/frontend`에서 `npm run sync:x`로 복사합니다.
 - 화면에서 메뉴·버튼을 숨기는 것은 편의일 뿐입니다. 권한 판단은 서버가 합니다.
 - `VITE_`로 시작하는 환경 변수는 브라우저 번들에 들어갑니다. 비밀값을 넣지 않습니다.
 - HTTP 클라이언트, 토큰 처리, 공통 레이아웃은 아직 정해지지 않았습니다. 각 문서의 "미결 사항"을 보고, 임의로 정하지 말고 사람에게 확인합니다.

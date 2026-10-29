@@ -122,7 +122,7 @@ describe('DashboardView', () => {
   it('제목과 탭 제목은 「앱 만들기」이고 주소는 /dashboard 그대로다', async () => {
     const wrapper = await mountView(dashboardOf(PROJECTS))
 
-    expect(wrapper.get('h2').text()).toBe('앱 만들기')
+    expect(wrapper.get('h1').text()).toBe('앱 만들기')
     const route = router.resolve({ name: 'dashboard' })
     expect(route.path).toBe('/dashboard')
     expect(route.meta.title).toBe('앱 만들기')
@@ -137,10 +137,13 @@ describe('DashboardView', () => {
     const item = row(wrapper, '확인 중 앱')
     const [badges, name] = item.findAll('li > div:first-child > *')
     expect(badges!.text()).toBe('확인용 배포 완료대시보드')
-    const [stage, category] = badges!.findAll('[data-slot="badge"]')
+    const [stage, category] = badges!.findAll('.x-badge')
     expect(stage!.text()).toBe('확인용 배포 완료')
     expect(category!.text()).toBe('대시보드')
-    expect(category!.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'h-[26px]']))
+    // 분류는 상태가 아니므로 단계 배지와 같은 높이의 중립 배지입니다.
+    expect(category!.classes()).toEqual(
+      expect.arrayContaining(['x-badge--neutral', 'x-badge--medium']),
+    )
     expect(name!.text()).toBe('확인 중 앱')
     expect(name!.attributes('href')).toBe('/apps/3')
   })
@@ -297,7 +300,7 @@ describe('DashboardView', () => {
         expect(dialog.get('h2').text()).toBe('공개 심사 의견')
         const details = dialog.findAll('dd')
         expect(details.map((dd) => dd.text())).toEqual([result, '10.19 12:00', COMMENT])
-        expect(details[2]?.classes()).toContain('whitespace-pre-line')
+        expect(details[2]?.classes()).toContain('review__comment')
         expect(dialog.get('a[href="/publish-requests/9"]').text()).toBe('공개 요청 자세히 보기')
       },
     )
@@ -382,17 +385,17 @@ describe('DashboardView', () => {
     const label = (name: string) => indicator(name).text().replace(/\s+/g, ' ')
     expect(indicator('배포한 적 없는 앱').exists()).toBe(false)
     expect(label('BUILDING 앱')).toBe('확인용 배포: 빌드 중')
-    expect(indicator('BUILDING 앱').find('.animate-spin').exists()).toBe(true)
+    expect(indicator('BUILDING 앱').find('.x-icon--spin').exists()).toBe(true)
     expect(label('DEPLOYING 앱')).toBe('확인용 배포: 반영 중')
-    expect(indicator('DEPLOYING 앱').find('.animate-spin').exists()).toBe(true)
+    expect(indicator('DEPLOYING 앱').find('.x-icon--spin').exists()).toBe(true)
     expect(label('SUCCEEDED 앱')).toBe('확인용 배포: 배포 성공')
     expect(label('FAILED 앱')).toBe('확인용 배포: 배포 실패')
     expect(label('CANCELED 앱')).toBe('확인용 배포: 배포 취소됨')
     // 취소는 앱 상세 진행 단계와 같이 주의 색 경고 아이콘으로 보여 줍니다.
-    expect(indicator('CANCELED 앱').classes()).toContain('text-warning-soft-foreground')
-    expect(indicator('CANCELED 앱').find('svg').classes()).toContain('lucide-triangle-alert')
-    expect(indicator('CANCELED 앱').find('svg').attributes('aria-hidden')).toBe('true')
-    expect(indicator('FAILED 앱').find('.animate-spin').exists()).toBe(false)
+    expect(indicator('CANCELED 앱').classes()).toContain('x-fc--warning')
+    expect(indicator('CANCELED 앱').find('.x-icon').attributes('data-icon')).toBe('alert-triangle')
+    expect(indicator('CANCELED 앱').find('.x-icon').attributes('aria-hidden')).toBe('true')
+    expect(indicator('FAILED 앱').find('.x-icon--spin').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -482,13 +485,13 @@ describe('DashboardView', () => {
 
     const region = wrapper.get('[aria-busy="true"]')
     expect(region.get('[role="status"]').text()).toBe('앱 만들기 화면을 불러오는 중')
-    expect(region.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+    expect(region.findAll('.x-skeleton').length).toBeGreaterThan(0)
     expect(wrapper.text()).not.toContain('아직 만든 앱이 없습니다')
 
     respond(json({ data: dashboardOf(PROJECTS) }))
     await flushPromises()
     expect(wrapper.find('[aria-busy="true"]').exists()).toBe(false)
-    expect(wrapper.find('[data-slot="skeleton"]').exists()).toBe(false)
+    expect(wrapper.find('.x-skeleton').exists()).toBe(false)
     expect(row(wrapper, '확인 중 앱').exists()).toBe(true)
   })
 })

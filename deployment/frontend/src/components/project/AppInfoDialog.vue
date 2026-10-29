@@ -2,16 +2,6 @@
 import type { AppCategory } from '@/api/project'
 import { APP_CATEGORY_LABELS } from '@/api/project'
 import { formatDate } from '@/lib/format'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 
 /** 「상세」·「앱 정보」 창에 보여 줄 앱. PROJ-01 카드와 PROJ-02 상세 어느 쪽으로도 채울 수 있습니다. */
@@ -34,32 +24,34 @@ const open = defineModel<boolean>('open', { required: true })
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogContent v-if="app" class="max-h-[85dvh] overflow-y-auto text-body sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle class="text-card-title font-bold">{{ app.name }}</DialogTitle>
-        <DialogDescription class="text-caption">
-          {{ APP_CATEGORY_LABELS[app.category] }}
-        </DialogDescription>
-      </DialogHeader>
+  <x-modal v-model:open="open" :title="app?.name" size="small">
+    <template v-if="app">
+      <p class="x-fc--tertiary hp-fs--sm">{{ APP_CATEGORY_LABELS[app.category] }}</p>
       <AppThumbnail :url="app.thumbnailUrl" :name="app.name" />
-      <dl class="grid grid-cols-[136px_minmax(0,1fr)] gap-y-2 text-caption">
-        <dt class="text-muted-foreground">설명</dt>
-        <dd class="break-all whitespace-pre-line">
-          {{ app.description || '설명이 없습니다.' }}
-        </dd>
-        <dt class="text-muted-foreground">제작자</dt>
+      <dl class="app-info hp-fs--sm">
+        <dt>설명</dt>
+        <dd class="hp-break hp-pre">{{ app.description || '설명이 없습니다.' }}</dd>
+        <dt>제작자</dt>
         <dd>{{ app.owner.name }}</dd>
         <template v-if="app.lastPublishedAt !== undefined">
-          <dt class="text-muted-foreground">마지막 업데이트 일자</dt>
+          <dt>마지막 업데이트 일자</dt>
           <dd>{{ app.lastPublishedAt ? formatDate(app.lastPublishedAt) : '기록 없음' }}</dd>
         </template>
       </dl>
-      <DialogFooter>
-        <DialogClose as-child>
-          <Button variant="outline">닫기</Button>
-        </DialogClose>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    </template>
+    <template #action>
+      <x-button text="닫기" @click="open = false" />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.app-info {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  row-gap: var(--x-spacing-sm);
+}
+.app-info dt {
+  color: var(--x-color-fg-secondary);
+}
+</style>

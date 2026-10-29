@@ -118,30 +118,43 @@ test('정리 요청은 해당 GSCode 미리보기 폴더만 제거한다', () =>
 })
 
 
-test('시안과 두 앱 템플릿이 포털 디자인 토큰 및 본문 전용 구성을 유지한다', () => {
-  const portal = readFileSync(new URL('../../../deployment/frontend/src/assets/main.css', import.meta.url), 'utf8')
-  const theme = readFileSync(new URL('../../plugins/gscode/skills/gscode-plan/assets/preview-theme.css', import.meta.url), 'utf8')
-  const blocks = (css) => [':root', '.dark'].map((selector) => {
+test('시안과 두 앱 템플릿이 GSC X 디자인 토큰 및 본문 전용 구성을 유지한다', () => {
+  // 줄바꿈(CRLF·LF)은 Git 설정과 HTML 파싱에 따라 달라지므로 비교에서 뺀다.
+  const read = (url) => readFileSync(url, 'utf8').replaceAll('\r\n', '\n')
+  const tokensUrl = new URL('../../../deployment/frontend/src/components/x/styles/tokens.css', import.meta.url)
+  const tokens = read(tokensUrl)
+  const theme = read(new URL('../../plugins/gscode/skills/gscode-plan/assets/preview-theme.css', import.meta.url))
+  const blocks = (css) => [':root', "[data-color-theme='jade-green']"].map((selector) => {
     const start = css.indexOf(selector + ' {')
-    assert.ok(start >= 0)
+    assert.ok(start >= 0, `${selector} 블록이 있어야 함`)
     return css.slice(start, css.indexOf('}', start) + 1)
   })
-  assert.deepEqual(blocks(theme), blocks(portal))
+  const source = blocks(tokens)
+  assert.match(source[0], /--x-font-size-body: 13px/)
+  assert.match(source[1], /--x-color-bg-primary: #12a3ab/)
+  assert.deepEqual(blocks(theme), source)
+  assert.doesNotMatch(theme, /\.dark\b/, '다크 모드 토큰을 두지 않음')
   for (const kind of ['frontend', 'fullstack']) {
-    const css = readFileSync(new URL(`../../templates/${kind}/frontend/src/assets/main.css`, import.meta.url), 'utf8')
-    assert.deepEqual(blocks(css), blocks(portal))
-    assert.match(css, /--text-body: 15px/)
-    assert.match(css, /--text-page-title: 26px/)
+    const app = `../../templates/${kind}/frontend/src/`
+    assert.equal(read(new URL(app + 'components/x/styles/tokens.css', import.meta.url)), tokens, `${kind} 템플릿 tokens.css가 원본과 같아야 함`)
+    assert.match(read(new URL(app + 'assets/main.css', import.meta.url)), /@import ['"]\.\.\/components\/x\/styles\/index\.css['"]/)
   }
   const result = render('-Spec', writeSpec('design.json', { ...spec, layout: 'tabs' }), '-OutDir', fixtures)
   const dom = open(result)
   const doc = dom.window.document
-  const css = doc.querySelector('style').textContent
-  assert.deepEqual(blocks(css), blocks(portal))
+  const css = doc.querySelector('style').textContent.replaceAll('\r\n', '\n')
+  assert.deepEqual(blocks(css), source)
+  assert.equal(doc.documentElement.getAttribute('data-color-theme'), 'jade-green')
+  assert.match(css, /background:var\(--x-color-bg-page\)/)
   assert.match(css, /@font-face\{font-family:Pretendard Variable/)
   assert.match(css, /url\(data:font\/woff2;base64,/)
   assert.doesNotMatch(css, /url\(["']?https?:/)
   assert.equal(doc.querySelector('nav, aside, header'), null)
   assert.ok(doc.querySelector('.tabs'))
+  assert.ok(doc.querySelector('.x-filter-box .x-button.solid'), '조회 조건 영역에 조회 버튼')
+  assert.ok(doc.querySelector('.x-action-bar + .x-table'), '목록은 총 N 버튼 바 + 표')
+  for (const feature of doc.querySelectorAll('.feature')) {
+    assert.ok(feature.querySelectorAll('.x-button.solid').length <= 1, '한 영역에 solid primary 버튼은 하나')
+  }
   dom.window.close()
 })

@@ -58,7 +58,7 @@ function buttonIn(dialog: Pick<DOMWrapper<Element>, 'findAll'>, label: string) {
 }
 
 describe('BuildLogDialog', () => {
-  it('창을 열면 빌드 로그를 받아 고정폭 글꼴로 보여 주고 맨 아래로 내린다', async () => {
+  it('창을 열면 빌드 로그를 받아 줄바꿈 그대로 보여 주고 맨 아래로 내린다', async () => {
     const scrollTop = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
     const { dialog, fetchMock } = await open(
       json({
@@ -75,9 +75,8 @@ describe('BuildLogDialog', () => {
     expect(dialog.text()).toContain('빌드 로그')
     const log = dialog.get<HTMLPreElement>('[data-testid="build-log"]')
     expect(log.text()).toBe('line1\nERROR 빌드 실패')
-    expect(log.classes()).toEqual(
-      expect.arrayContaining(['font-mono', 'overflow-auto', 'whitespace-pre']),
-    )
+    // 줄바꿈을 그대로 두고 넘치면 스크롤하는 로그 칸(white-space: pre, overflow: auto)입니다.
+    expect(log.classes()).toContain('build-log__content')
     expect(log.element.scrollTop).toBe(900)
     expect(dialog.text()).not.toContain('뒷부분만')
 

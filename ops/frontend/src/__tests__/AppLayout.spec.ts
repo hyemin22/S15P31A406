@@ -89,11 +89,10 @@ describe('운영 관리 헤더', () => {
     const home = wrapper.get('header a[href="/"]')
 
     expect(home.get('img[alt=""]').attributes('src')).toContain('gs-symbol')
-    const title = home.get('span.font-bold')
-    const service = home.get('span.border-l')
+    const title = home.get('span.app-gnb__title')
+    const service = home.get('span.app-gnb__service')
     expect(title.text()).toBe('GSCode')
     expect(service.text()).toBe('운영 관리')
-    expect(service.classes()).not.toContain('hidden')
   })
 
   it('「운영 관리」 오른쪽의 「GS칼텍스 개발 플랫폼」 보조 글자는 좁은 화면에서 숨긴다', async () => {
@@ -105,7 +104,8 @@ describe('운영 관리 헤더', () => {
       .find((span) => span.text().endsWith('GS칼텍스 개발 플랫폼'))!
 
     expect(subtitle.text()).toBe('·GS칼텍스 개발 플랫폼')
-    expect(subtitle.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex', 'text-xs']))
+    // 768px 미만에서 숨기는 규칙은 app-gnb__subtitle 클래스의 CSS에 있습니다.
+    expect(subtitle.classes()).toEqual(['app-gnb__subtitle'])
   })
 
   it('이름·역할을 보여 주고, 누르면 포털의 내 정보로 간다', async () => {
@@ -184,16 +184,15 @@ describe('운영 관리 헤더', () => {
       '개발 규칙',
     ])
     for (const link of links) {
-      expect(link.classes()).toEqual(
-        expect.arrayContaining(['w-11', 'justify-center', 'md:w-auto', 'md:px-3']),
-      )
-      const label = link.get('span')
+      expect(link.classes()).toEqual(expect.arrayContaining(['app-lnb__item']))
+      const label = link.get('.app-lnb__label')
       expect(label.text()).toBe(link.attributes('title'))
-      expect(label.classes()).toEqual(['sr-only', 'md:not-sr-only'])
+      // 768px 미만에서 sr-only로 숨기는 규칙은 app-lnb__label 클래스의 CSS에 있습니다.
+      expect(label.classes()).toEqual(['app-lnb__label'])
     }
     const current = links.find((link) => link.attributes('aria-current') === 'page')!
     expect(current.text()).toBe('운영 현황')
-    expect(current.classes()).toContain('bg-sidebar-accent')
+    expect(current.classes()).toContain('app-lnb__item--current')
   })
 
   it('읽지 않은 알림 수를 알림 버튼에 표시하고, 실패하면 알려 준다', async () => {

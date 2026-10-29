@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue'
-import { cn } from '@/lib/utils'
 import { SKELETON_DELAY_MS, useDelayedLoading } from '@/composables/useDelayedLoading'
 
 // 첫 로딩 동안 실제 화면과 비슷한 스켈레톤을 넣는 자리입니다. 데이터가 오면 화면이 이 자리를 지웁니다.
@@ -9,7 +7,6 @@ const props = withDefaults(
   defineProps<{
     label?: string
     delay?: number
-    class?: HTMLAttributes['class']
   }>(),
   {
     label: '불러오는 중',
@@ -21,10 +18,21 @@ const visible = useDelayedLoading(() => true, props.delay)
 </script>
 
 <template>
-  <div aria-busy="true" data-loading :class="cn('flex flex-col gap-6', props.class)">
+  <div aria-busy="true" data-loading class="loading-region">
     <span role="status" class="sr-only">{{ label }}</span>
-    <div v-show="visible" aria-hidden="true" class="contents">
+    <div v-show="visible" aria-hidden="true" class="loading-region__contents">
       <slot />
     </div>
   </div>
 </template>
+
+<style scoped>
+.loading-region {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+}
+.loading-region__contents {
+  display: contents;
+}
+</style>

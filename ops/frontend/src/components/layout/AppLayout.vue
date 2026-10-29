@@ -1,20 +1,6 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import {
-  ActivityIcon,
-  BellIcon,
-  DatabaseIcon,
-  LayoutGridIcon,
-  LayoutTemplateIcon,
-  LogOut,
-  ScrollTextIcon,
-  UserRound,
-  UsersRoundIcon,
-} from '@lucide/vue'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import { accountUrl, loadProfile, logout, roleName, type Profile } from '@/auth/account'
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 import GscLogo from './GscLogo.vue'
@@ -22,7 +8,8 @@ import GscLogo from './GscLogo.vue'
 interface NavItem {
   label: string
   to: string
-  icon: Component
+  /** ICONS.md 아이콘 이름 */
+  icon: string
   /** 이 메뉴를 현재 위치로 표시할 라우트 이름 */
   routeNames: string[]
 }
@@ -31,27 +18,27 @@ const NAV_ITEMS: NavItem[] = [
   {
     label: '운영 현황',
     to: '/services',
-    icon: ActivityIcon,
+    icon: 'activity',
     routeNames: ['service-list', 'service-detail'],
   },
-  { label: '앱 관리', to: '/apps', icon: LayoutGridIcon, routeNames: ['app-management'] },
+  { label: '앱 관리', to: '/apps', icon: 'layout-grid-01', routeNames: ['app-management'] },
   {
     label: '데이터 소스',
     to: '/data-sources',
-    icon: DatabaseIcon,
+    icon: 'database-01',
     routeNames: ['data-sources'],
   },
   {
     label: '템플릿 관리',
     to: '/templates',
-    icon: LayoutTemplateIcon,
+    icon: 'layout-alt-01',
     routeNames: ['templates'],
   },
-  { label: '사용자 · 역할', to: '/users', icon: UsersRoundIcon, routeNames: ['user-management'] },
+  { label: '사용자 · 역할', to: '/users', icon: 'users-01', routeNames: ['user-management'] },
   {
     label: '개발 규칙',
     to: '/rules',
-    icon: ScrollTextIcon,
+    icon: 'notification-text',
     routeNames: ['rules'],
   },
 ]
@@ -106,38 +93,26 @@ watch(
 </script>
 
 <template>
-  <div
-    class="grid min-h-screen grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] md:grid-cols-[240px_minmax(0,1fr)] md:grid-rows-[59px_minmax(0,1fr)]"
-  >
-    <header
-      class="border-gs-gradient sticky top-0 z-20 col-span-full flex h-14 items-center gap-4 bg-card px-3 md:h-[59px] md:pr-6 md:pl-5"
-    >
-      <RouterLink to="/" class="flex flex-none items-center gap-2.5 text-foreground">
-        <GscLogo class="size-8" />
-        <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
-        <span class="border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground">
-          운영 관리
-        </span>
-        <span
-          class="hidden items-center gap-2.5 text-xs whitespace-nowrap text-muted-foreground md:flex"
-        >
-          <span aria-hidden="true">·</span>GS칼텍스 개발 플랫폼
-        </span>
+  <!-- 앱 셸(GSC X 실측): 위 GNB 48px(primary), 왼쪽 LNB 240px(다크), 회색 본문. 768px 미만은 LNB가 가로 아이콘 줄이 됩니다. -->
+  <div class="app-shell">
+    <header class="app-gnb">
+      <RouterLink to="/" class="app-gnb__home">
+        <GscLogo class="app-gnb__logo" />
+        <span class="app-gnb__title">GSCode</span>
+        <span class="app-gnb__service">운영 관리</span>
+        <span class="app-gnb__subtitle"><span aria-hidden="true">·</span>GS칼텍스 개발 플랫폼</span>
       </RouterLink>
-      <div class="ml-auto flex min-w-0 items-center gap-3">
+      <div class="app-gnb__end">
         <RouterLink
           :to="{ name: 'notifications' }"
           :aria-label="bellLabel"
           :title="bellLabel"
           :aria-current="route.name === 'notifications' ? 'page' : undefined"
-          class="relative grid size-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+          class="app-gnb__item app-gnb__bell"
+          :class="{ 'app-gnb__item--current': route.name === 'notifications' }"
         >
-          <BellIcon class="size-5" aria-hidden="true" />
-          <span
-            v-if="unreadBadge"
-            class="absolute top-0.5 right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-primary px-1 text-xs leading-none font-bold text-primary-foreground"
-            aria-hidden="true"
-          >
+          <x-icon icon="bell-01" size="sm-md" />
+          <span v-if="unreadBadge" class="app-gnb__badge" aria-hidden="true">
             {{ unreadBadge }}
           </span>
         </RouterLink>
@@ -145,82 +120,305 @@ watch(
           <component
             :is="account ? 'a' : 'span'"
             :href="account ?? undefined"
-            class="flex min-w-0 items-center gap-2 rounded-lg p-1 hover:bg-muted"
+            class="app-gnb__item app-gnb__account"
             :aria-label="account ? '내 정보' : undefined"
           >
-            <span
-              class="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"
-              ><UserRound class="size-4"
-            /></span>
-            <span class="hidden min-w-0 text-sm sm:block"
-              ><span class="block truncate font-semibold">{{ profile.name }}</span
-              ><span class="block text-xs text-muted-foreground">{{
-                roleName(profile.role)
-              }}</span></span
+            <x-icon icon="user-01" size="sm-md" />
+            <span class="app-gnb__profile"
+              ><span class="app-gnb__name">{{ profile.name }}</span
+              ><span class="app-gnb__role">{{ roleName(profile.role) }}</span></span
             >
           </component>
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
+            class="app-gnb__item app-gnb__logout"
             aria-label="로그아웃"
             :disabled="loggingOut"
             @click="signOut"
-            ><LogOut aria-hidden="true" /><span class="hidden sm:inline">로그아웃</span></Button
           >
+            <x-icon icon="log-out-01" size="sm" /><span class="app-gnb__logout-text">로그아웃</span>
+          </button>
         </template>
       </div>
     </header>
 
-    <nav
-      aria-label="주 메뉴"
-      class="flex gap-0.5 overflow-x-auto border-b bg-sidebar p-2 md:sticky md:top-[59px] md:h-[calc(100vh-59px)] md:flex-col md:self-start md:border-r md:border-b-0 md:px-3 md:pt-3 md:pb-4"
-    >
-      <div
-        class="hidden px-3 pt-4 pb-1 text-xs leading-[18px] font-medium text-muted-foreground md:block"
-      >
-        운영
-      </div>
+    <nav aria-label="주 메뉴" class="app-lnb">
+      <div class="app-lnb__group">운영</div>
       <RouterLink
         v-for="item in NAV_ITEMS"
         :key="item.to"
         :to="item.to"
         :aria-current="isActive(item) ? 'page' : undefined"
         :title="item.label"
-        :class="
-          cn(
-            'relative flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap text-sidebar-foreground hover:bg-muted md:w-auto md:justify-start md:px-3',
-            isActive(item) &&
-              'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent md:before:absolute md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-[3px] md:before:bg-sidebar-primary',
-          )
-        "
+        class="app-lnb__item"
+        :class="{ 'app-lnb__item--current': isActive(item) }"
       >
-        <component
-          :is="item.icon"
-          :class="
-            cn(
-              'size-5',
-              isActive(item) ? 'text-sidebar-accent-foreground' : 'text-muted-foreground',
-            )
-          "
-          aria-hidden="true"
-        />
-        <!-- 가로 메뉴(md 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
-             앱 관리 · 데이터 소스가 더해져(S15P31A406-306) 글자를 다 보이려면 약 800px이 필요하므로 배포 포털처럼 md를 기준으로 합니다. -->
-        <span class="sr-only md:not-sr-only">{{ item.label }}</span>
+        <x-icon :icon="item.icon" size="sm-md" />
+        <!-- 가로 메뉴(768px 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
+             앱 관리 · 데이터 소스가 더해져(S15P31A406-306) 글자를 다 보이려면 약 800px이 필요하므로 배포 포털처럼 768px을 기준으로 합니다. -->
+        <span class="app-lnb__label">{{ item.label }}</span>
       </RouterLink>
     </nav>
 
-    <main
-      class="flex w-full max-w-[1320px] min-w-0 flex-col gap-6 px-4 pt-5 pb-12 md:px-10 md:pt-8 md:pb-16"
-    >
-      <p
-        v-if="logoutError"
-        role="alert"
-        class="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive"
-      >
+    <main class="app-main">
+      <p v-if="logoutError" role="alert" class="app-main__alert">
         {{ logoutError }}
       </p>
       <RouterView />
     </main>
   </div>
 </template>
+
+<style scoped>
+.app-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--x-color-bg-page);
+}
+
+/* ── GNB ── */
+.app-gnb {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-lg);
+  height: var(--x-size-gnb-height);
+  padding: 0 var(--x-spacing-md);
+  background: var(--x-color-bg-gnb);
+  color: var(--x-color-fg-on-dark);
+}
+.app-gnb__home {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+.app-gnb__logo {
+  width: var(--x-size-base-sm-md);
+  height: var(--x-size-base-sm-md);
+}
+.app-gnb__title {
+  color: var(--x-color-fg-on-dark);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.app-gnb__service,
+.app-gnb__subtitle {
+  color: var(--x-color-fg-on-dark-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.app-gnb__subtitle {
+  display: none;
+  gap: var(--x-spacing-sm);
+}
+.app-gnb__end {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+  min-width: 0;
+  margin-left: auto;
+}
+.app-gnb__item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  height: var(--x-size-base-lg);
+  padding: 0 var(--x-spacing-sm);
+  border: 0;
+  border-radius: var(--x-radius-sm);
+  background: transparent;
+  color: var(--x-color-fg-on-dark);
+  font: inherit;
+  cursor: pointer;
+}
+.app-gnb__item:hover,
+.app-gnb__item--current {
+  background: var(--x-color-bg-on-dark-selected);
+}
+.app-gnb__item:disabled {
+  opacity: var(--x-opacity-disabled);
+  cursor: not-allowed;
+}
+.app-gnb__bell {
+  position: relative;
+  justify-content: center;
+  width: var(--x-size-base-lg);
+  padding: 0;
+}
+.app-gnb__badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--x-spacing-xs);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-bg-base);
+  color: var(--x-color-fg-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.app-gnb__account {
+  min-width: 0;
+  cursor: pointer;
+}
+span.app-gnb__account {
+  cursor: default;
+}
+.app-gnb__profile {
+  display: none;
+  min-width: 0;
+  flex-direction: column;
+}
+.app-gnb__name {
+  overflow: hidden;
+  color: var(--x-color-fg-on-dark);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-gnb__role {
+  color: var(--x-color-fg-on-dark-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.app-gnb__logout {
+  font-size: 13px;
+  font-weight: 500;
+}
+.app-gnb__logout-text {
+  display: none;
+}
+
+/* ── LNB: 768px 미만은 가로 한 줄 아이콘 메뉴 ── */
+.app-lnb {
+  display: flex;
+  gap: var(--x-spacing-2xs);
+  overflow-x: auto;
+  padding: var(--x-spacing-sm);
+  background: var(--x-color-bg-lnb);
+}
+.app-lnb__group {
+  display: none;
+  padding: var(--x-spacing-lg) var(--x-spacing-lg) var(--x-spacing-xs);
+  color: var(--x-color-fg-on-dark-tertiary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.app-lnb__item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--x-spacing-sm);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--x-radius-sm);
+  color: var(--x-color-fg-on-dark-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.app-lnb__item:hover {
+  background: var(--x-color-bg-on-dark-selected);
+  color: var(--x-color-fg-on-dark);
+}
+.app-lnb__item--current,
+.app-lnb__item--current:hover {
+  background: var(--x-color-bg-primary);
+  color: var(--x-color-fg-primary-invert);
+}
+.app-lnb__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── 본문 ── */
+.app-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+  width: 100%;
+  min-width: 0;
+  padding: var(--x-spacing-lg-xl);
+}
+.app-main__alert {
+  padding: var(--x-spacing-sm) var(--x-spacing-md);
+  border: var(--x-border-width-md) solid var(--x-color-border-error);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-error-tint);
+  color: var(--x-color-fg-error);
+}
+
+@media (min-width: 640px) {
+  .app-gnb__profile {
+    display: flex;
+  }
+  .app-gnb__logout-text {
+    display: inline;
+  }
+}
+
+@media (min-width: 768px) {
+  .app-shell {
+    grid-template-columns: var(--x-size-lnb-width) minmax(0, 1fr);
+    grid-template-rows: var(--x-size-gnb-height) minmax(0, 1fr);
+  }
+  .app-gnb {
+    padding: 0 var(--x-spacing-lg-xl) 0 var(--x-spacing-lg);
+  }
+  .app-gnb__subtitle {
+    display: inline-flex;
+  }
+  .app-lnb {
+    position: sticky;
+    top: var(--x-size-gnb-height);
+    flex-direction: column;
+    align-self: start;
+    height: calc(100vh - var(--x-size-gnb-height));
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: var(--x-spacing-sm) 0;
+  }
+  .app-lnb__group {
+    display: block;
+  }
+  .app-lnb__item {
+    justify-content: flex-start;
+    width: auto;
+    padding: 0 var(--x-spacing-lg);
+    border-radius: 0;
+  }
+  .app-lnb__label {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+  }
+}
+</style>

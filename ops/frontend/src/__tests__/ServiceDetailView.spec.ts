@@ -233,11 +233,11 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
   )
 }
 
-/** reka-ui 탭은 마우스를 누를 때(mousedown) 바뀝니다. */
+/** x-tab-box 탭은 누를 때(click) 바뀝니다. */
 async function openTab(wrapper: Awaited<ReturnType<typeof mountView>>, name: string) {
   const trigger = wrapper.findAll('[role="tab"]').find((tab) => tab.text() === name)
   if (!trigger) throw new Error(`${name} 탭이 없습니다`)
-  await trigger.trigger('mousedown')
+  await trigger.trigger('click')
   await flushPromises()
 }
 
@@ -1081,7 +1081,7 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
 
     const loading = wrapper.get('[aria-busy="true"]')
     expect(loading.get('[role="status"]').text()).toBe('서비스를 불러오는 중')
-    expect(loading.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+    expect(loading.findAll('.x-skeleton').length).toBeGreaterThan(0)
 
     resolve(DETAIL)
     await flushPromises()

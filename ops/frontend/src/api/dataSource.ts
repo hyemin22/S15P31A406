@@ -20,12 +20,12 @@ export const DATA_SOURCE_PERMISSION_LABELS: Record<DataSourcePermission, string>
   READ: '읽기',
   UPDATE: '수정',
   DELETE: '삭제',
-  PRIVATE_APP_TABLE: '앱 전용 테이블',
+  PRIVATE_APP_TABLE: '앱 전용 DB',
 }
 
 /**
  * 테이블명·버킷이 있어야 하는지 봅니다(서버의 DataSource.isKeyRequired와 같은 규칙).
- * 공용 PostgreSQL에서 앱 전용 테이블 권한만 주면 테이블은 앱이 만들므로 비워 둘 수 있습니다.
+ * 공용 PostgreSQL에서 앱 전용 DB 권한만 주면 DB는 플랫폼이 앱마다 만들므로 비워 둘 수 있습니다.
  */
 export function isDataSourceKeyRequired(
   target: DataSourceTarget,
@@ -41,7 +41,7 @@ export function isDataSourceKeyRequired(
 export interface DataSource {
   dataSourceId: number
   target: DataSourceTarget
-  /** 테이블명 또는 버킷. 앱 전용 테이블만 주는 공용 PostgreSQL은 null일 수 있습니다. */
+  /** 테이블명 또는 버킷. 앱 전용 DB만 주는 공용 PostgreSQL은 null일 수 있습니다. */
   key: string | null
   /** 세부 권한. 하나 이상이고 위 선택지 순서로 정렬되어 있습니다. */
   permissions: DataSourcePermission[]
@@ -66,7 +66,7 @@ export async function getDataSources(): Promise<DataSource[]> {
 
 /**
  * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02(409),
- * 테이블명 없는 앱 전용 테이블이 이미 있으면 ERR-DS-04(409)입니다. 수정(DS-03)도 같습니다.
+ * 테이블명 없는 앱 전용 DB가 이미 있으면 ERR-DS-04(409)입니다. 수정(DS-03)도 같습니다.
  */
 export async function createDataSource(body: DataSourceBody): Promise<DataSource> {
   return (
