@@ -171,11 +171,11 @@ class OperationResultRecorder(
 
         val OPERATION_LABEL =
             mapOf(
-                Operation.STOP to "중지",
+                Operation.STOP to "중단",
                 Operation.RESTART to "재시작",
                 Operation.ARCHIVE to "보관",
                 Operation.RESTORE to "복구",
-                Operation.DISPOSE to "폐기",
+                Operation.DISPOSE to "비활성화",
             )
     }
 }

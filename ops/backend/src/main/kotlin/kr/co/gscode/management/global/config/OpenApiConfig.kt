@@ -17,7 +17,7 @@ class OpenApiConfig {
             .info(
                 Info()
                     .title("GSCode 운영 관리 API")
-                    .description("서비스 모니터링, 활용도 분석, 비활성 서비스 Lifecycle 관리 API")
+                    .description("서비스 모니터링, 활용도 분석, 정리(중단·비활성) 관리 API")
                     .version("v1"),
             ).components(
                 Components().addSecuritySchemes(

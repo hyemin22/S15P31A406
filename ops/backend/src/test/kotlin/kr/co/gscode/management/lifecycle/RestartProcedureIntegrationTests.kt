@@ -360,7 +360,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
             assertTrue(
                 notices().all {
                     it.title == "[재시작 실패] app-1" &&
-                        it.content == "실패 단계: 실행 재개\n원인: 배포 플랫폼에 실행 재개를 요청하지 못했습니다\n앱은 중지 상태로 남아 있습니다."
+                        it.content == "실패 단계: 실행 재개\n원인: 배포 플랫폼에 실행 재개를 요청하지 못했습니다\n앱은 중단 상태로 남아 있습니다."
                 },
             )
         }
