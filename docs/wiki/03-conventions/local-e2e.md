@@ -349,6 +349,25 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 - 값을 지우거나 앱을 삭제하면 Secret에서도 지웁니다. Namespace는 남습니다(위 「공통」).
 - 정적 앱은 환경 변수를 쓸 수 없어 화면에 안내만 나옵니다(ERR-ENV-01).
 
+### 앱 전용 DB (S15P31A406-343)
+
+앱 전용 DB([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md))는 기능 플래그 `APP_DB_ENABLED`로 켭니다. 기본은 꺼져 있고, 확인용 배포·공개 승인 전환에 연결하는 작업(S15P31A406-346·347)이 끝나야 화면에서 쓸 수 있습니다. 지금은 모듈만 있습니다.
+
+- **PostgreSQL 16 클라이언트 도구**: 앱 DB 복제·백업은 배포 백엔드가 `pg_dump`·`pg_restore`(16.x)를 직접 실행합니다. 배포 백엔드를 띄우는 PC에 설치하고 PATH에 두거나 `APP_DB_PG_BIN`에 폴더를 적습니다. Windows는 EDB의 PostgreSQL 16 설치 파일에서 「Command Line Tools」만 고르면 되고(`C:\Program Files\PostgreSQLin`), 다른 버전(17 등)의 `pg_restore`는 쓰지 않습니다.
+- **접속 방식**: 로컬은 IAM이 없어 `APP_DB_AUTH=password`입니다. DB 제공 계정은 비밀번호로, 앱 역할은 `APP_DB_LOCAL_PASSWORD_KEY`(16자 이상)로 만든 역할 이름의 HMAC 비밀번호로 로그인합니다. 비밀번호는 어디에도 저장하지 않고 다시 계산합니다.
+- **DB 제공 계정**: 루트 compose의 PostgreSQL에 superuser(`gscode`)로 한 번 만듭니다([DB 변경 0010 「운영 계정 SQL」](../02-architecture/db-changes/0010-2026-10-29-app-database.md#운영-계정-sql-마스터-계정-사람이-한-번)의 로컬판, `rds_iam`·`pgaudit.log` 없음). 비밀번호는 `.env`의 `APP_DB_PROVISIONER_PASSWORD`와 같게 둡니다.
+
+  ```sql
+  CREATE ROLE gscode_app_provisioner WITH LOGIN CREATEDB CREATEROLE PASSWORD '<APP_DB_PROVISIONER_PASSWORD>';
+  GRANT pg_signal_backend TO gscode_app_provisioner;
+  ALTER ROLE gscode_app_provisioner SET createrole_self_grant = 'set';
+  GRANT CONNECT ON DATABASE postgres TO gscode_app_provisioner;
+  GRANT SET ON PARAMETER temp_file_limit, log_min_duration_statement TO gscode_app_provisioner;
+  ```
+
+- **`.env` 값**(배포 백엔드): `APP_DB_ENABLED=true`, `APP_DB_AUTH=password`, `APP_DB_HOST=localhost`, `APP_DB_PORT=<POSTGRES_PORT, 기본 15432>`, `APP_DB_PROVISIONER_PASSWORD`, `APP_DB_LOCAL_PASSWORD_KEY`. 앱 Namespace에 Secret `app-db-dev`·`app-db-prod`(키 `rw-password`·`admin-password`)를 쓰려면 `APP_DB_KUBE_CONTEXT=docker-desktop`을, 이전 공개 DB 백업을 SeaweedFS에 두려면 `APP_DB_BACKUP_BUCKET`·`APP_DB_BACKUP_ENDPOINT=http://localhost:18333`·`APP_DB_BACKUP_ACCESS_KEY`·`APP_DB_BACKUP_SECRET_KEY`를 넣습니다. 로컬은 CloudWatch가 없어 실제 남은 공간은 보지 않고 예약 개수(최대 40개)만 셉니다.
+- **크기 확인 단계**: 로컬 Argo CD의 `env.databaseServer.sizeGuard`는 비워 둡니다(Flyway만 돔). 로컬 클러스터에서 확인하려면 배포 백엔드 이미지를 로컬 Harbor에 올려 운영과 같은 명령([ADR 0035 4절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#4-마이그레이션))으로 넣습니다.
+
 ## 3-2. 개발 규칙 저장소 (SeaweedFS, S15P31A406-169)
 
 기존 SeaweedFS를 재사용하고, 규칙은 익명 읽기를 허용한 정적 앱 버킷과 분리합니다. 배포 백엔드(읽기)와 운영 관리 백엔드(발행, S15P31A406-263)가 같은 `.env` 값을 읽습니다. `.env`에 아래 값을 넣습니다. 기존 S3 키를 참조하므로 비밀값을 복사해 문서나 대화에 넣지 않습니다.
