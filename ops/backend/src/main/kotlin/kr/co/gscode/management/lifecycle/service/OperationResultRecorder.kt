@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional
  * 끝내려 해도 결과는 한 번만 남는다. 결과는 시작 기록과 같은 수행자로 남긴다.
  *
  * 배포 플랫폼의 프로젝트 삭제·이관(PROJ-09·10)은 앱을 바로 `DISPOSED`로 바꾼다. 그런 앱의 작업은 마무리하지 않고 실패로 닫아,
- * 삭제된 앱을 `STOPPED` 등으로 되살리지 않는다(폐기 작업 자신은 제외).
+ * 삭제된 앱을 `STOPPED` 등으로 되살리지 않는다(비활성화 작업 자신과, 비활성 앱을 되살리는 복구는 제외).
  */
 @Service
 class OperationResultRecorder(
@@ -153,7 +153,7 @@ class OperationResultRecorder(
     private fun isDeleted(
         operation: RunningOperation,
         status: AppStatus,
-    ) = status == AppStatus.DISPOSED && operation.operation != Operation.DISPOSE
+    ) = status == AppStatus.DISPOSED && operation.operation !in DISPOSED_OPERATIONS
 
     /** 실패 단계는 없음(절차의 단계가 아니라 다른 모듈이 앱을 지운 것). 실패 알림도 보내지 않는다(사용자가 직접 삭제함). */
     private fun recordDeleted(operation: RunningOperation) {
@@ -168,6 +168,9 @@ class OperationResultRecorder(
     private companion object {
         const val DELETED_DETAIL = "앱이 배포 플랫폼에서 삭제되어 작업을 마치지 않았습니다"
         const val RETIRED_DETAIL = "정리 2단계에서 없앤 작업이라 마치지 않았습니다. 앱 상태는 그대로입니다"
+
+        /** 비활성(`DISPOSED`) 상태에서 진행하는 작업. 이 작업 중의 `DISPOSED`는 다른 모듈이 앱을 지운 것이 아니다. */
+        val DISPOSED_OPERATIONS = setOf(Operation.DISPOSE, Operation.RESTORE)
 
         val OPERATION_LABEL =
             mapOf(

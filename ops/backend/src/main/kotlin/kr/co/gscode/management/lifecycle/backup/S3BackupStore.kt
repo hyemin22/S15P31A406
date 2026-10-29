@@ -9,6 +9,7 @@ import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
@@ -16,6 +17,7 @@ import software.amazon.awssdk.services.s3.model.ServerSideEncryption
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -100,6 +102,42 @@ class S3BackupStore(
         val head = client.headObject { it.bucket(properties.bucket).key(key) }
         check(head.contentLength() == size) { "업로드한 백업 크기가 다릅니다" }
         return key
+    }
+
+    /** 백업 객체가 있고 비어 있지 않은지 확인한다(복구 사전 점검). */
+    fun exists(key: String): Boolean {
+        val head =
+            try {
+                client.headObject { it.bucket(properties.bucket).key(key) }
+            } catch (e: S3Exception) {
+                if (e.statusCode() == 404) return false
+                throw e
+            }
+        return head.contentLength() > 0
+    }
+
+    /** 백업 객체를 임시 파일로 받아 [consume]에 넘기고, 끝나면 파일을 지운다(복구). */
+    fun <T> withDownload(
+        key: String,
+        consume: (Path) -> T,
+    ): T {
+        val file = Files.createTempFile("gscode-restore-", ".dump")
+        try {
+            client
+                .getObject(
+                    GetObjectRequest
+                        .builder()
+                        .bucket(properties.bucket)
+                        .key(key)
+                        .build(),
+                ).use {
+                    Files.copy(it, file, StandardCopyOption.REPLACE_EXISTING)
+                }
+            check(Files.size(file) > 0) { "받은 백업이 비어 있습니다" }
+            return consume(file)
+        } finally {
+            Files.deleteIfExists(file)
+        }
     }
 
     private fun request(key: String): PutObjectRequest.Builder =

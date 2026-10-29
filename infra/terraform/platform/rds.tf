@@ -90,13 +90,6 @@ resource "aws_db_parameter_group" "main" {
   }
 }
 
-# RDS가 postgresql 로그를 내보낼 로그 그룹입니다. 먼저 만들어 두어야 보관 기간이 적용됩니다(없으면 RDS가 만료 없는 그룹을 만듦).
-# 1년 보관은 감사 로그(#120)에서 정합니다.
-resource "aws_cloudwatch_log_group" "rds_postgresql" {
-  name              = "/aws/rds/instance/${local.name}/postgresql"
-  retention_in_days = 30
-}
-
 resource "aws_db_instance" "main" {
   identifier = local.name
 
@@ -119,7 +112,6 @@ resource "aws_db_instance" "main" {
   # 앱 pod는 비밀번호 없이 IAM 토큰으로 접속합니다(ADR 0035 3절). 켜도 재부팅은 없고, 비밀번호 계정(gscode_app 등)은 그대로 됩니다.
   # db_apply_immediately가 false면 다음 유지 관리 시간에 켜집니다.
   iam_database_authentication_enabled = true
-  enabled_cloudwatch_logs_exports     = ["postgresql"]
   apply_immediately                   = var.db_apply_immediately
 
   db_subnet_group_name   = module.vpc.database_subnet_group_name
@@ -134,9 +126,9 @@ resource "aws_db_instance" "main" {
   skip_final_snapshot       = !var.db_deletion_protection
   final_snapshot_identifier = var.db_deletion_protection ? "${local.name}-final" : null
 
+  # postgresql 로그는 CloudWatch Logs로 내보내지 않습니다. 느린 쿼리는 pg_stat_statements로 보고, 원본 로그는 RDS가 인스턴스에 사흘 보관합니다(ADR 0035 14절).
   # 저장공간 자동 확장(max_allocated_storage)은 켜지 않습니다. 늘린 공간은 줄일 수 없어, 경보를 본 사람이 판단해 늘립니다(ADR 0035 13절).
 
-  depends_on = [aws_cloudwatch_log_group.rds_postgresql]
 
   lifecycle {
     precondition {

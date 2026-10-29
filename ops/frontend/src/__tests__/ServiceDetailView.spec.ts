@@ -8,6 +8,7 @@ import {
   extendService,
   getLifecycleEvents,
   restartService,
+  restoreService,
   stopService,
   type LifecycleEvent,
   type OperationStarted,
@@ -46,6 +47,7 @@ vi.mock('@/api/lifecycle', () => ({
   getLifecycleEvents: vi.fn<typeof lifecycleApi.getLifecycleEvents>(),
   stopService: vi.fn<typeof lifecycleApi.stopService>(),
   restartService: vi.fn<typeof lifecycleApi.restartService>(),
+  restoreService: vi.fn<typeof lifecycleApi.restoreService>(),
   extendService: vi.fn<typeof lifecycleApi.extendService>(),
 }))
 
@@ -949,6 +951,30 @@ describe('ServiceDetailView 재시작', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('ServiceDetailView 백업 복구', () => {
+  const DISPOSED_DETAIL: ServiceDetail = {
+    ...DETAIL,
+    status: 'DISPOSED',
+    allowedActions: ['RESTORE'],
+  }
+
+  it('비활성 앱은 백업으로 복구 버튼만 그리고, 확인만 받고 요청한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(DISPOSED_DETAIL)
+    vi.mocked(restoreService).mockResolvedValue(started(12, 'RESTORE'))
+    const wrapper = await mountView()
+
+    expect(buttonByText('서비스 재시작')).toBeUndefined()
+    await openDialog('백업으로 복구')
+    expect(document.body.textContent).toContain('재시작하면 다시 쓸 수 있습니다')
+    expect(document.querySelector('#action-reason')).toBeNull()
+    buttonByText('복구')?.click()
+    await flushPromises()
+
+    expect(restoreService).toHaveBeenCalledWith(12)
+    expect(wrapper.text()).toContain('백업 복구를 요청했습니다.')
   })
 })
 

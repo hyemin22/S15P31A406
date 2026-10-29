@@ -36,6 +36,12 @@ class BackupS3Server : AutoCloseable {
                 value.eventId?.let { exchange.responseHeaders.set("x-amz-meta-started-event-id", it) }
                 exchange.sendResponseHeaders(200, -1)
             }
+            // 목록 조회(ListObjectsV2)가 아니면 객체 받기(GetObject)다.
+            exchange.requestMethod == "GET" && "list-type" !in exchange.requestURI.rawQuery.orEmpty() -> {
+                val value = objects[key] ?: return exchange.sendResponseHeaders(404, -1)
+                exchange.sendResponseHeaders(200, value.bytes.size.toLong())
+                exchange.responseBody.write(value.bytes)
+            }
             exchange.requestMethod == "GET" -> {
                 val prefix =
                     exchange.requestURI.rawQuery

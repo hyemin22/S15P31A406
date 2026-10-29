@@ -101,7 +101,7 @@ internal inline fun Logger.callStep(
 /**
  * 성공 기록에 남길 값.
  *
- * @property backupKey 백업 S3 키(`DISPOSED`만)
+ * @property backupKey 백업 S3 키(`DISPOSED`는 만든 백업, `RESTORED`는 되살린 백업)
  */
 data class Completion(
     val detail: String? = null,

@@ -99,19 +99,16 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `중지 작업 중이면 건너뛰고 재시작·복구 작업 중이면 저장 상태와 상관없이 작업 중으로 검사한다`() {
+        fun `중지·복구 작업 중이면 건너뛰고 재시작 작업 중이면 저장 상태와 상관없이 작업 중으로 검사한다`() {
             val stopping = insertApp("stopping", AppStatus.OPERATING, prod = true)
             insertEvent(stopping, "STOP_STARTED")
             val restarting = insertApp("restarting", AppStatus.STOPPED, prod = true)
             insertEvent(restarting, "RESTART_STARTED")
-            val restoring = insertApp("restoring", AppStatus.ARCHIVED, prod = true)
-            insertEvent(restoring, "RESTORE_STARTED")
+            insertEvent(insertApp("restoring", AppStatus.DISPOSED, prod = true), "RESTORE_STARTED")
 
             assertEquals(
-                listOf(
-                    HealthCheckTarget(restarting, AppEnv.PROD, "restarting", operationInProgress = true),
-                    HealthCheckTarget(restoring, AppEnv.PROD, "restoring", operationInProgress = true),
-                ),
+                // 백업 복구는 데이터만 되살리고 중단 상태로 끝나 앱이 뜨지 않습니다.
+                listOf(HealthCheckTarget(restarting, AppEnv.PROD, "restarting", operationInProgress = true)),
                 targetRepository.findTargets(),
             )
         }
