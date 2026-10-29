@@ -78,6 +78,7 @@ cat <<EOF
 플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
                   (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
+                  (앱 전용 DB는 $RDS_HOST:5432에 RDS IAM 인증, 리전 $REGION. env.databaseServer)
 플랫폼 앱          Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_APPS_REVISION)의 infra/helm/platform-apps를 반영
                   (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
                   (사용자 앱 환경 변수는 Parameter Store $APP_ENV_PREFIX, ClusterSecretStore gscode-app-parameter-store)
@@ -434,6 +435,13 @@ spec:
           appEnv:
             secretStore: gscode-app-parameter-store
             keyPrefix: $APP_ENV_PREFIX
+          # 앱 전용 DB(ADR 0035 3절): 앱 pod는 공용 RDS에 RDS IAM 인증(EKS Pod Identity)으로 접속합니다. 비밀번호가 없습니다.
+          # 크기 확인 단계(sizeGuard)는 아직 넣지 않습니다(배포 플랫폼 이미지 태그와 함께 넣을 남은 일, ADR 0035 15절).
+          databaseServer:
+            host: $RDS_HOST
+            port: 5432
+            iam: true
+            region: $REGION
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
