@@ -18,7 +18,7 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-개발 서버는 `/api` 요청을 운영 관리 백엔드(`http://localhost:8080`)로 프록시합니다. 앱 관리 · 데이터 소스 · 템플릿 관리 화면이 부르는 배포 플랫폼 API(`/api/v1/admin/projects`, `/api/v1/admin/data-sources`, `/api/v1/data-sources`, `/api/v1/admin/templates`)만 배포 플랫폼 백엔드(`OPS_DEPLOYMENT_API_TARGET`, 기본 `http://localhost:8080`)로 넘깁니다.
+개발 서버는 `/api` 요청을 운영 관리 백엔드(`http://localhost:8080`)로 프록시합니다. 앱 관리 · 서비스 상세의 앱 DB · 데이터 소스 · 템플릿 관리 화면이 부르는 배포 플랫폼 API(`/api/v1/admin/projects`, `/api/v1/admin/data-sources`, `/api/v1/data-sources`, `/api/v1/admin/templates`)만 배포 플랫폼 백엔드(`OPS_DEPLOYMENT_API_TARGET`, 기본 `http://localhost:8080`)로 넘깁니다.
 다른 주소를 쓰려면 [`.env.example`](.env.example)을 `.env`로 복사해 `OPS_API_TARGET`을 바꾸거나, 같은 이름의 OS 환경 변수를 지정합니다. `.env`는 커밋하지 않습니다.
 
 ## 스크립트

@@ -13,6 +13,7 @@ import {
   type LifecycleEvent,
   type OperationStarted,
 } from '@/api/lifecycle'
+import type * as appDatabaseApi from '@/api/appDatabase'
 import type * as memberApi from '@/api/member'
 import { searchMembers } from '@/api/member'
 import type * as serviceApi from '@/api/service'
@@ -37,6 +38,22 @@ vi.mock('@/api/service', () => ({
   getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(),
   getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(),
   getServiceUsage: vi.fn<typeof serviceApi.getServiceUsage>(),
+}))
+
+// 앱 DB 카드(S15P31A406-349)는 AppDatabaseCard.spec.ts에서 봅니다. 여기서는 앱 DB를 쓸 수 없는 앱으로 두어 카드를 숨깁니다.
+vi.mock('@/api/appDatabase', () => ({
+  WRITE_CONFIRM_REQUIRED: 'ERR-ADB-03',
+  getAppDatabase: vi.fn<typeof appDatabaseApi.getAppDatabase>(async (projectId) => ({
+    projectId,
+    available: false,
+    sizeLimitBytes: 0,
+    promoting: false,
+    databases: [],
+  })),
+  getAppDatabaseTables: vi.fn<typeof appDatabaseApi.getAppDatabaseTables>(),
+  getAppSqlLogs: vi.fn<typeof appDatabaseApi.getAppSqlLogs>(),
+  runAdminSql: vi.fn<typeof appDatabaseApi.runAdminSql>(),
+  vacuumAppTable: vi.fn<typeof appDatabaseApi.vacuumAppTable>(),
 }))
 
 vi.mock('@/api/member', () => ({
