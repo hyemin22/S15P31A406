@@ -1,0 +1,126 @@
+/* 배포 포털 main.css의 테마 토큰. 변경 시 템플릿과 함께 동기화합니다. */
+:root {
+  --background: #f6f5f2;
+  --foreground: #1f2124;
+  --card: #ffffff;
+  --card-foreground: #1f2124;
+  --popover: #ffffff;
+  --popover-foreground: #1f2124;
+  --primary: #005eb8;
+  --primary-foreground: #ffffff;
+  --secondary: #eeece8;
+  --secondary-foreground: #1f2124;
+  --muted: #eeece8;
+  --muted-foreground: #63666a;
+  --accent: #eeece8;
+  --accent-foreground: #1f2124;
+  --destructive: #cf4520;
+  --border: #e6e3de;
+  --input: #cbc6bf;
+  --ring: #005eb8;
+  --success: #00a651;
+  --success-soft: #ddf3e5;
+  --success-soft-foreground: #005a2d;
+  --warning: #f2a900;
+  --warning-soft: #fff1c7;
+  --warning-soft-foreground: #6b4b00;
+  --danger: #b03a1a;
+  --danger-soft: #fbe6df;
+  --danger-soft-foreground: #8c2e14;
+  --info-soft: #ddf1f0;
+  --info-soft-foreground: #00636a;
+  --brand: #008c95;
+  --brand-soft: #ddf1f0;
+  --brand-foreground: #007078;
+  --table-head: #faf9f7;
+  --code: #14171b;
+  --code-foreground: #e3e4e6;
+  --code-muted: #959595;
+  --code-error: #ffb3b2;
+  /* GS 심볼 그라디언트: 헤더 아래 띠 */
+  --gs-gradient: linear-gradient(
+    90deg,
+    #cf4520,
+    #f2a900 22%,
+    #8dc63f 42%,
+    #008c95 62%,
+    #5ba3d9 80%,
+    #005eb8
+  );
+  --chart-1: #005eb8;
+  --chart-2: #008c95;
+  --chart-3: #00a651;
+  --chart-4: #f2a900;
+  --chart-5: #cf4520;
+  --radius: 0.5rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #4a4d51;
+  --sidebar-primary: #008c95;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ddf1f0;
+  --sidebar-accent-foreground: #007078;
+  --sidebar-border: #e6e3de;
+  --sidebar-ring: #005eb8;
+}
+
+.dark {
+  --background: #141516;
+  --foreground: #f2f1ef;
+  --card: #202224;
+  --card-foreground: #f2f1ef;
+  --popover: #202224;
+  --popover-foreground: #f2f1ef;
+  --primary: #6aa6e8;
+  --primary-foreground: #061a30;
+  --secondary: #2a2b2d;
+  --secondary-foreground: #f2f1ef;
+  --muted: #2a2b2d;
+  --muted-foreground: #a09d99;
+  --accent: #2a2b2d;
+  --accent-foreground: #f2f1ef;
+  --destructive: #e8693f;
+  --border: #2f3033;
+  --input: #403f3d;
+  --ring: #6aa6e8;
+  --success: #3cc57a;
+  --success-soft: #0f2e1c;
+  --success-soft-foreground: #a0e7be;
+  --warning: #f2a900;
+  --warning-soft: #3a2c05;
+  --warning-soft-foreground: #f9d97f;
+  --danger: #f59a7a;
+  --danger-soft: #3b1a10;
+  --danger-soft-foreground: #f9bda6;
+  --info-soft: #0e2f2d;
+  --info-soft-foreground: #6cd0c9;
+  --brand: #3bb8b0;
+  --brand-soft: #0e2f2d;
+  --brand-foreground: #6cd0c9;
+  --table-head: #1c1d1f;
+  --code: #0b0c0e;
+  --code-foreground: #e3e4e6;
+  --code-muted: #959595;
+  --code-error: #ffb3b2;
+  --gs-gradient: linear-gradient(
+    90deg,
+    #e8693f,
+    #f2a900 22%,
+    #8dc63f 42%,
+    #3bb8b0 62%,
+    #7db6e6 80%,
+    #6aa6e8
+  );
+  --chart-1: #6aa6e8;
+  --chart-2: #3bb8b0;
+  --chart-3: #3cc57a;
+  --chart-4: #f2a900;
+  --chart-5: #e8693f;
+  --sidebar: #191a1c;
+  --sidebar-foreground: #c7c5c1;
+  --sidebar-primary: #3bb8b0;
+  --sidebar-primary-foreground: #052a2e;
+  --sidebar-accent: #0e2f2d;
+  --sidebar-accent-foreground: #6cd0c9;
+  --sidebar-border: #2f3033;
+  --sidebar-ring: #6aa6e8;
+}

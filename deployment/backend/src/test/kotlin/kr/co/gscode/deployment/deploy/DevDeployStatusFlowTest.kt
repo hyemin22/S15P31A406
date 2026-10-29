@@ -2,9 +2,11 @@ package kr.co.gscode.deployment.deploy
 
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.appenv.FakeAppEnvStore
 import kr.co.gscode.deployment.argocd.ArgoApplication
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
+import kr.co.gscode.deployment.deploy.service.DevDeployStatusService
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
 import kr.co.gscode.deployment.jenkins.BuildLog
@@ -12,6 +14,8 @@ import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
 import kr.co.gscode.deployment.jenkins.PipelineReport
 import kr.co.gscode.deployment.jenkins.PipelineRun
 import kr.co.gscode.deployment.jenkins.PipelineStatus
+import kr.co.gscode.deployment.jenkins.StageReport
+import kr.co.gscode.deployment.jenkins.StageStatus
 import kr.co.gscode.deployment.manifest.AppDirectory
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.project.repository.AppRepository
@@ -49,6 +53,8 @@ class DevDeployStatusFlowTest(
     @Autowired private val jenkins: FakeJenkinsClient,
     @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val appRepository: AppRepository,
+    @Autowired private val appEnv: FakeAppEnvStore,
+    @Autowired private val devDeployStatusService: DevDeployStatusService,
 ) {
     private var ownerId = 0L
     private var otherId = 0L
@@ -89,6 +95,7 @@ class DevDeployStatusFlowTest(
         argoCd.reset()
         jenkins.reset()
         gitLab.reset()
+        appEnv.reset()
         listOf("notification", "publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
@@ -154,14 +161,151 @@ class DevDeployStatusFlowTest(
     }
 
     @Test
-    fun `반영한 release가 Degraded면 실패다`() {
+    fun `반영한 release가 유예가 지나도 Degraded면 실패다`() {
         val id = requestDev()
+        // 커밋이 유예(5분)보다 오래전인 것으로 둡니다.
+        store.now = OffsetDateTime.now().minusMinutes(6)
         jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
         argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", checkNotNull(store.head), "Degraded")
 
         argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
 
         assertEquals("FAILED", status())
+    }
+
+    @Test
+    fun `커밋 직후 release가 잠깐 Degraded여도 실패로 확정하지 않고, 나중에 Healthy가 되면 성공이다`() {
+        // pod가 startup·readiness probe를 기다리거나 환경 변수 ExternalSecret이 아직 Secret을 만들지 못한 동안입니다(S15P31A406-372).
+        val id = requestDev()
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        val head = checkNotNull(store.head)
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Degraded")
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Degraded")
+
+        argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
+        argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+        assertEquals("DEPLOYING", status())
+
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Healthy")
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
+        argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+        assertEquals("SUCCEEDED", status())
+    }
+
+    @Test
+    fun `커밋 직후 주소 Application의 OutOfSync·Degraded 알림으로는 실패로 확정하지 않는다`() {
+        // 운영 2026-10-29 프로젝트 17의 두 사례입니다. 첫 알림이 주소 Application에서 왔고, 그때 release Application은 아직 없었습니다.
+        val id = requestDev()
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        val head = checkNotNull(store.head)
+
+        listOf(ArgoApplication("OutOfSync", head, "Degraded"), ArgoApplication("Synced", head, "Degraded")).forEach { routing ->
+            argoCd.applications["$appJob-routing"] = routing
+            argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+            assertEquals("DEPLOYING", status(), "주소 Application $routing")
+        }
+
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Healthy")
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
+        argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
+        assertEquals("SUCCEEDED", status())
+    }
+
+    @Test
+    fun `알림이 오지 않아도 유예나 시간 초과가 지난 뒤 다시 확인해 실패로 끝낸다`() {
+        val degraded = requestDev()
+        store.now = OffsetDateTime.now().minusMinutes(6)
+        jenkinsWebhook(degraded, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        argoCd.applications[releaseApplication(degraded)] = ArgoApplication("Synced", checkNotNull(store.head), "Degraded")
+
+        devDeployStatusService.recheckReflection(projectId, degraded)
+        assertEquals("FAILED", status())
+
+        val timedOut = requestDev()
+        store.now = OffsetDateTime.now().minusMinutes(11)
+        jenkinsWebhook(timedOut, "SUCCESS", image("b")).andExpect { status { isNoContent() } }
+
+        devDeployStatusService.recheckReflection(projectId, timedOut)
+        assertEquals("FAILED", status())
+    }
+
+    @Test
+    fun `반영 판정으로 실패한 배포가 나중에 Synced·Healthy가 되면 성공으로 바로잡는다`() {
+        val id = requestDev()
+        store.now = OffsetDateTime.now().minusMinutes(11)
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        val head = checkNotNull(store.head)
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Degraded")
+        argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+        assertEquals("FAILED", status(), "시간 초과입니다.")
+
+        argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Healthy")
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
+        argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+
+        assertEquals("SUCCEEDED", status())
+    }
+
+    @Test
+    fun `빌드가 실패한 배포는 Argo CD 알림이 와도 성공으로 바꾸지 않는다`() {
+        // 앞선 배포가 반영돼 있어 주소 Application은 Synced·Healthy입니다.
+        val previous = requestDev()
+        jenkinsWebhook(previous, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+        val head = checkNotNull(store.head)
+        argoCd.applications[releaseApplication(previous)] = ArgoApplication("Synced", head, "Healthy")
+        argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
+        argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+        assertEquals("SUCCEEDED", status())
+
+        val failed = requestDev()
+        jenkinsWebhook(failed, "FAILURE").andExpect { status { isNoContent() } }
+        argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
+
+        assertEquals("FAILED", status())
+        assertEquals(failed.value, appColumn("develop_deployment_id"))
+    }
+
+    @Test
+    fun `환경 변수 목록을 읽지 못하면 플랫폼 실패로 끝내고 Jenkins가 다시 보내지 않게 204로 응답한다`() {
+        // 운영 2026-10-29 프로젝트 21: Parameter Store 권한이 없어 HOOK-01이 오류로 끝나고, Jenkins가 같은 알림을 계속 다시 보냈습니다(S15P31A406-371).
+        appEnv.failOnList = true
+        val id = requestDev()
+
+        repeat(2) { jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } } }
+
+        assertEquals("FAILED", status())
+        assertNull(appColumn("develop_image_name"), "배포하지 않은 이미지는 기록하지 않습니다.")
+        assertEquals(0, store.commits.size)
+
+        // Jenkins 빌드는 성공이지만 DEP-06·DEP-09는 플랫폼 실패로 보여 줍니다.
+        jenkins.putRun(appJob, id.value, succeededRun(image("a")))
+        mockMvc.get("/api/v1/deployments/${id.value}/pipeline") { auth(ownerId) }.andExpect {
+            jsonPath("$.data.status") { value("FAILED") }
+            jsonPath("$.data.failedStage") { value("Platform") }
+            jsonPath("$.data.platformFailure") { value(true) }
+            jsonPath("$.data.stages[?(@.name == 'Deploy Dev')].status") { value("NOT_RUN") }
+        }
+        mockMvc.get("/api/v1/deployments/${id.value}/failure") { auth(ownerId) }.andExpect {
+            jsonPath("$.data.platformFailure") { value(true) }
+            jsonPath("$.data.failures[0].title") { value(containsString("배포 플랫폼이 결과를 처리하지 못했습니다")) }
+        }
+
+        // 다시 배포하면 새 배포로 진행합니다.
+        appEnv.failOnList = false
+        val retried = requestDev()
+        jenkinsWebhook(retried, "SUCCESS", image("b")).andExpect { status { isNoContent() } }
+        assertEquals("DEPLOYING", status())
+    }
+
+    @Test
+    fun `배포 정의 저장소에 커밋하지 못해도 플랫폼 실패로 끝내고 204로 응답한다`() {
+        store.failOnCommit = true
+        val id = requestDev()
+
+        jenkinsWebhook(id, "SUCCESS", image("a")).andExpect { status { isNoContent() } }
+
+        assertEquals("FAILED", status())
+        assertNull(appColumn("develop_image_name"))
     }
 
     @Test
@@ -311,6 +455,17 @@ class DevDeployStatusFlowTest(
             }.andExpect { status { isAccepted() } }
         return checkNotNull(DeploymentId.parse(checkNotNull(appColumn("develop_deployment_id"))))
     }
+
+    private fun succeededRun(imageName: String) =
+        PipelineRun(
+            status = PipelineStatus.SUCCEEDED,
+            buildNumber = 1,
+            report =
+                PipelineReport(
+                    imageName = imageName,
+                    stages = listOf("Verify", "Build", "Test", "Push Image").map { StageReport(it, StageStatus.SUCCESS, 1000) },
+                ),
+        )
 
     private fun jenkinsWebhook(
         id: DeploymentId,

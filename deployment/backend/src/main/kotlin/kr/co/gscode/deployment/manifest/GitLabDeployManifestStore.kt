@@ -1,6 +1,7 @@
 package kr.co.gscode.deployment.manifest
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.annotation.JsonProperty
 import kr.co.gscode.deployment.gitlab.GitLabCommit
 import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.global.error.BusinessException
@@ -107,28 +108,48 @@ class GitLabDeployManifestStore(
                 }
         }
 
-    override fun findCreatingCommit(path: String): ManifestCommit? =
+    /**
+     * GitLab은 경로 하나로 이력을 찾으면 이름 바뀜·복사를 따라갑니다(`git log --follow`). 새 release 파일은 이전 release 파일과 내용이 거의 같아,
+     * 이력에 이전 release를 만든 커밋과 그 파일을 고친 커밋까지 붙습니다(운영에서는 하루 전 커밋이 붙어 바로 시간 초과로 판정됨).
+     * 그래서 이력의 마지막 커밋이 아니라, 최근 커밋부터 이 경로를 새로 만든(새 파일이거나 다른 경로에서 이름이 바뀐) 커밋을 찾습니다(S15P31A406-372).
+     */
+    override fun findCreatingCommit(path: String): ManifestCommit? {
+        val history =
+            call {
+                restClient
+                    .get()
+                    .uri(
+                        "/projects/{id}/repository/commits?ref_name={ref}&path={path}&per_page={size}",
+                        properties.projectPath,
+                        properties.branch,
+                        path,
+                        MAX_COMMITS,
+                    ).exchange { _, response ->
+                        when {
+                            // 최근 커밋부터 옵니다.
+                            response.statusCode.is2xxSuccessful -> response.bodyTo(Array<GitLabCommit>::class.java).orEmpty().toList()
+                            response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> emptyList()
+                            else -> throw failure("커밋 이력 조회", response.statusCode)
+                        }
+                    }
+            }
+        if (history.isEmpty()) return null
+        val creating = history.firstOrNull { commit -> diff(commit.id).any { it.creates(path) } }
+        if (creating == null) {
+            log.warn("파일을 만든 커밋을 이력에서 찾지 못해 이력의 마지막 커밋으로 봅니다. path={} commits={}", path, history.size)
+        }
+        return (creating ?: history.last()).toManifestCommit()
+    }
+
+    /** 커밋이 바꾼 파일 목록입니다. */
+    private fun diff(sha: String): List<DiffEntry> =
         call {
             restClient
                 .get()
-                .uri(
-                    "/projects/{id}/repository/commits?ref_name={ref}&path={path}&per_page={size}",
-                    properties.projectPath,
-                    properties.branch,
-                    path,
-                    MAX_COMMITS,
-                ).exchange { _, response ->
-                    when {
-                        // 최근 커밋부터 오므로 마지막이 처음 만든 커밋입니다.
-                        response.statusCode.is2xxSuccessful ->
-                            response
-                                .bodyTo(Array<GitLabCommit>::class.java)
-                                .orEmpty()
-                                .lastOrNull()
-                                ?.toManifestCommit()
-                        response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> null
-                        else -> throw failure("커밋 이력 조회", response.statusCode)
-                    }
+                .uri("/projects/{id}/repository/commits/{sha}/diff?per_page={size}", properties.projectPath, sha, MAX_FILES)
+                .exchange { _, response ->
+                    if (!response.statusCode.is2xxSuccessful) throw failure("커밋 변경 조회", response.statusCode)
+                    response.bodyTo(Array<DiffEntry>::class.java).orEmpty().toList()
                 }
         }
 
@@ -182,6 +203,17 @@ class GitLabDeployManifestStore(
         val path: String,
         val type: String,
     )
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private data class DiffEntry(
+        @JsonProperty("old_path") val oldPath: String,
+        @JsonProperty("new_path") val newPath: String,
+        @JsonProperty("new_file") val newFile: Boolean = false,
+        @JsonProperty("renamed_file") val renamedFile: Boolean = false,
+    ) {
+        /** 이 변경이 [path]에 파일을 새로 만들었는지(새 파일이거나 다른 경로에서 이름이 바뀜)입니다. */
+        fun creates(path: String): Boolean = newPath == path && (newFile || (renamedFile && oldPath != path))
+    }
 
     private companion object {
         const val TOKEN_HEADER = "PRIVATE-TOKEN"

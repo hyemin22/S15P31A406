@@ -22,8 +22,9 @@ const resource = (yaml, kind, name) => {
 }
 const tokenReference = (yaml) => yaml.match(/- name: DEPLOYMENT_OPS_INTERNAL_TOKEN\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: (\S+)\n\s+key: (\S+)/)?.slice(1)
 
-test('운영 기본값은 SSM 등록 전이라 Secret을 만들지 않고 주입하지 않는다', () => {
-  const yaml = render()
+test('운영 기본값은 SSM에 등록한 토큰을 켜고, 끄면 Secret을 만들지 않고 주입하지 않는다', () => {
+  assert.ok(render().includes(secretName))
+  const yaml = render('--set', 'deploymentOpsInternal.enabled=false')
   assert.ok(!yaml.includes(secretName))
   assert.ok(!yaml.includes('DEPLOYMENT_OPS_INTERNAL_TOKEN'))
 })

@@ -77,7 +77,8 @@
 
 #### DB 제공 계정과 PUBLIC 회수
 
-- 배포 플랫폼은 마스터 계정 대신 **DB 제공 계정 `gscode_app_provisioner`**(`CREATEDB`, `CREATEROLE`, `pg_signal_backend`)로 DB와 역할을 만들고 지웁니다. PostgreSQL 16에서 `CREATEROLE` 계정은 자기가 만든 역할만 관리할 수 있어 플랫폼 계정(`gscode_app`, 마스터)을 건드릴 수 없습니다. 만든 역할에게 스키마 소유를 넘기려면 그 역할로 `SET ROLE`할 수 있어야 하므로 `ALTER ROLE gscode_app_provisioner SET createrole_self_grant = 'set'`을 둡니다. 이 계정의 비밀번호는 다른 플랫폼 비밀값처럼 Parameter Store → External Secrets로 넣습니다([ADR 0023](0023-platform-ci-gitlab-runner-gitops.md)).
+- 배포 플랫폼은 마스터 계정 대신 **DB 제공 계정 `gscode_app_provisioner`**(`CREATEDB`, `CREATEROLE`, `pg_signal_backend`)로 DB와 역할을 만들고 지웁니다. PostgreSQL 16에서 `CREATEROLE` 계정은 자기가 만든 역할만 관리할 수 있어 플랫폼 계정(`gscode_app`, 마스터)을 건드릴 수 없습니다. 만든 역할에게 스키마 소유를 넘기려면 그 역할로 `SET ROLE`할 수 있어야 하므로 `ALTER ROLE gscode_app_provisioner SET createrole_self_grant = 'set'`을 둡니다.
+- **DB 제공 계정도 비밀번호 없이 IAM 토큰으로 로그인합니다**(2026-10-29 결정, S15P31A406-341). 처음에는 비밀번호를 Parameter Store → External Secrets로 넣으려 했지만, PostgreSQL 16에서는 `CREATEROLE` 계정이라도 **자기가 `ADMIN OPTION`을 가진 역할만** 다른 역할에 줄 수 있습니다. 만든 앱 역할에 `rds_iam`을 주려면(아래 `GRANT rds_iam TO …`) 마스터가 `GRANT rds_iam TO gscode_app_provisioner WITH ADMIN OPTION`을 해야 하고, RDS는 `rds_iam` 구성원을 비밀번호로 로그인시키지 않습니다. 그래서 배포 플랫폼 역할에 `rds-db:connect`(`dbuser:<RDS 리소스 ID>/gscode_app_provisioner`)를 주고 Parameter Store 자리는 두지 않습니다. 로컬 E2E만 비밀번호입니다(9).
 - 플랫폼 DB와 기본 DB에서 **PUBLIC의 `CONNECT`를 회수**합니다(사람이 한 번 적용). 앱 역할이 플랫폼 DB에 접속하지 못합니다.
 
 ```sql
@@ -94,7 +95,7 @@ CREATE ROLE "app-12.prod-admin" LOGIN CONNECTION LIMIT 4;
 CREATE ROLE "app-12.prod-rw"    LOGIN CONNECTION LIMIT 3;  -- 문장 시간·임시 파일 제한은 13
 CREATE ROLE "app-12.prod-write" NOLOGIN;
 GRANT "app-12.prod-write" TO "app-12.prod-rw";
-GRANT rds_iam TO "app-12.prod-admin", "app-12.prod-rw";  -- 운영만. 로컬은 비밀번호
+GRANT rds_iam TO "app-12.prod-admin", "app-12.prod-rw";  -- 운영만(DB 제공 계정이 rds_iam의 ADMIN OPTION을 가짐). 로컬은 비밀번호
 
 -- DB마다 (만들기 전에 13의 예약 계산을 통과해야 함)
 CREATE DATABASE app_12_57 OWNER gscode_app_provisioner;
@@ -125,29 +126,54 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
   "Statement": [{
     "Effect": "Allow",
     "Action": "rds-db:connect",
-    "Resource": "arn:aws:rds-db:ap-northeast-2:<계정>:dbuser:<RDS 리소스 ID>/${aws:PrincipalTag/kubernetes-namespace}.${aws:PrincipalTag/kubernetes-service-account}",
+    "Resource": "arn:aws:rds-db:us-east-2:<계정>:dbuser:<RDS 리소스 ID>/${aws:PrincipalTag/kubernetes-namespace}.${aws:PrincipalTag/kubernetes-service-account}",
     "Condition": {
       "StringLike": { "aws:PrincipalTag/kubernetes-namespace": "app-*" },
-      "StringEquals": { "aws:PrincipalTag/eks-cluster-name": "<클러스터>" }
+      "StringEquals": {
+        "aws:PrincipalTag/kubernetes-service-account": ["prod-rw", "prod-admin", "dev-rw", "dev-admin"],
+        "aws:PrincipalTag/eks-cluster-name": "<클러스터>"
+      }
     }
   }]
 }
 ```
 
-- 신뢰 정책은 `pods.eks.amazonaws.com`의 `sts:AssumeRole`·`sts:TagSession`만 허용합니다.
-- 앱 Namespace(`app-{프로젝트 ID}`)마다 ServiceAccount `prod-rw`·`prod-admin`·`dev-rw`·`dev-admin`을 앱 차트가 만들고, 배포 플랫폼이 각 ServiceAccount에 Pod Identity 연결(EKS API `CreatePodIdentityAssociation`)을 만듭니다. 앱 Namespace에 ServiceAccount를 만들 수 있는 것은 Argo CD(배포 정의 저장소)뿐입니다.
-- **배포 플랫폼 역할**에 더하는 권한은 Pod Identity 연결 생성·삭제·조회(클러스터 ARN 조건)와 공용 역할의 `iam:PassRole`(`iam:PassedToService = pods.eks.amazonaws.com`), SQL 콘솔·복제·백업을 위한 `rds-db:connect`(`dbuser:<RDS 리소스 ID>/app-*`)뿐입니다. 역할·정책을 만드는 권한은 주지 않습니다.
+- 신뢰 정책은 `pods.eks.amazonaws.com`의 `sts:AssumeRole`·`sts:TagSession`만 허용하고, 세션 태그로 이 클러스터(`eks-cluster-arn`)와 ServiceAccount 넷만 받습니다. Namespace `app-*` 조건은 권한 정책에만 둡니다. 신뢰 정책에 짧은 와일드카드를 두면 IAM Access Analyzer가 오류로 봅니다.
+- 이름이 맞물리는 방식(S15P31A406-341에서 확인): ServiceAccount `prod-rw`가 Namespace `app-12`에 있으면 세션 태그로 리소스가 `dbuser:<RDS 리소스 ID>/app-12.prod-rw`가 되고, 2의 DB 역할 `"app-12.prod-rw"`와 같습니다. 리소스 ID는 인스턴스 이름이 아니라 `db-…`(Terraform 출력 `rds_resource_id`)이고, 리전은 운영 리전(us-east-2)입니다. 역할 ARN은 Terraform 출력 `app_db_connect_role_arn`입니다.
+- 앱 Namespace(`app-{프로젝트 ID}`)마다 ServiceAccount `prod-rw`·`prod-admin`·`dev-rw`·`dev-admin`을 배포 정의 저장소의 **라우팅 차트**(`charts/gscode-routing`)가 만듭니다. 배포 플랫폼은 각 ServiceAccount에 Pod Identity 연결(EKS API `CreatePodIdentityAssociation`)을 만듭니다. 앱 Namespace에 ServiceAccount를 만들 수 있는 것은 Argo CD(배포 정의 저장소)뿐입니다.
+  - **왜 라우팅 차트인가**: release 차트(`charts/gscode-app`)가 아니라 라우팅 차트가 만듭니다. release마다 Application이 따로이고, 확인용·공개·전환 중 release가 같은 Namespace에 함께 있습니다. release 차트가 만들면 같은 ServiceAccount를 여러 Application이 소유해 Argo CD가 서로 덮어씁니다. 또 이전 release를 지울 때 ServiceAccount가 prune됩니다. 라우팅 Application은 앱마다 하나이고 앱을 폐기할 때까지 남습니다(S15P31A406-344).
+  - **켜는 조건**: `app.yaml`의 `appDatabase: true`일 때만 만듭니다. 앱 DB를 쓰지 않는 앱의 렌더링은 바뀌지 않습니다.
+  - **커밋 순서 (배포 플랫폼이 지킴)**: 라우팅과 release Application의 동기화 순서는 보장되지 않습니다. 그래서 앱 DB를 처음 켤 때 다음 순서를 지킵니다.
+    1. `app.yaml`의 `appDatabase: true`를 먼저 커밋합니다.
+    2. `<앱>-routing` Application이 Synced·Healthy가 될 때까지 기다립니다.
+    3. Pod Identity 연결을 만듭니다. 웹훅은 pod를 만들 때만 자격을 넣습니다.
+    4. DB를 쓰는 release를 커밋합니다.
+  - release 차트는 `database`가 있는데 `appDatabase: true`가 없으면 그리지 않습니다. 그래도 ServiceAccount가 늦게 생기면 Job 컨트롤러가 pod 만들기를 다시 시도합니다. 600초 안에 생기지 않으면 마이그레이션 실패로 끝납니다.
+- **배포 플랫폼 역할**에 더하는 권한은 Pod Identity 연결 생성·삭제·조회(클러스터 ARN 조건)와 공용 역할의 `iam:PassRole`(`iam:PassedToService = pods.eks.amazonaws.com`), SQL 콘솔·복제·백업을 위한 `rds-db:connect`(`dbuser:<RDS 리소스 ID>/app-*`, DB 제공 계정 `gscode_app_provisioner`), `cloudwatch:GetMetricStatistics`(13), 이전 공개 DB 백업·롤백 복원용 운영 관리 버킷 `backup/*/db/*` 읽기·쓰기뿐입니다. 역할·정책을 만드는 권한은 주지 않습니다.
+  - EKS는 Pod Identity 연결의 Namespace를 IAM 조건 키로 주지 않습니다. 그래서 배포 플랫폼은 연결을 만들 때 **태그 `gscode:purpose=app-db`를 붙여야 하고**(태그 없이 만들면 거절), 이 태그가 있는 연결만 보고 지웁니다. Terraform이 만든 연결(`ManagedBy=terraform`)은 지우거나 태그를 붙일 수 없게 막습니다. 넘길 수 있는 역할이 공용 역할뿐이고, 그 역할은 `app-*` Namespace의 ServiceAccount 넷에서만 권한이 생기므로 다른 Namespace에 연결을 만들어도 쓸모가 없습니다.
 - **운영 관리 역할**에는 폐기 백업용으로 `dbuser:<RDS 리소스 ID>/app-*.prod-admin`만 줍니다.
-- 앱 pod는 `automountServiceAccountToken: false`입니다([ADR 0034](0034-app-env-parameter-store-external-secrets.md)). Pod Identity는 웹훅이 따로 투영 토큰을 넣으므로 그대로 동작할 것으로 보지만, 차트 작업에서 확인합니다.
+- 앱 pod는 `automountServiceAccountToken: false`입니다([ADR 0034](0034-app-env-parameter-store-external-secrets.md)). 이 설정에서도 **Pod Identity는 동작합니다**(S15P31A406-344 조사).
+  - `automountServiceAccountToken`은 쿠버네티스 API 토큰(`kube-api-access-*`)만 막습니다.
+  - Pod Identity 웹훅은 audience `pods.eks.amazonaws.com`인 projected 토큰 볼륨 `eks-pod-identity-token`과 `AWS_CONTAINER_CREDENTIALS_FULL_URI`·`AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`을 따로 넣습니다([EKS 문서](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-how-it-works.html)).
+  - 웹훅 소스([amazon-eks-pod-identity-webhook](https://github.com/aws/amazon-eks-pod-identity-webhook) `pkg/handler/handler.go`)는 pod의 Namespace·ServiceAccount에 연결이 있는지만 봅니다. initContainer와 본 컨테이너 모두에 넣고, `automountServiceAccountToken`을 읽지 않습니다.
+  - 실제 EKS에서는 첫 앱 DB를 켤 때 pod에 `eks.amazonaws.com/pod-identity: enabled` 라벨과 토큰 볼륨이 붙었는지 확인합니다.
 - **이미 맺은 연결은 토큰이 만료돼도 유지**됩니다. 토큰은 새 연결을 맺을 때만 씁니다. IAM 인증은 SSL이 필요하므로 `sslmode=require` 이상입니다.
 
 #### 앱이 받는 값
 
 앱은 **aws-advanced-jdbc-wrapper**(AWS JDBC Wrapper, IAM 플러그인)를 씁니다. 배포 플랫폼이 release `values.yaml`에 DB 이름과 환경만 적고, 앱 차트가 환경 변수로 넣습니다. 비밀값은 없습니다.
 
+배포 정의 저장소의 값 모양은 다음과 같습니다([배포 정의 저장소 MR !10](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/10)).
+
+| 값 | 파일 | 넣는 곳 |
+| --- | --- | --- |
+| `appDatabase: true` | `apps/<앱>/app.yaml` | 배포 플랫폼(앱 DB를 처음 켤 때, 위 「커밋 순서」) |
+| `database: {name: app_12_58, env: dev}` | `releases/<배포 ID>/values.yaml` | 배포 플랫폼(앱 DB를 쓰는 release. `env`는 `dev`·`prod`) |
+| `env.databaseServer: {host, port, iam, region, sizeGuard}` | 루트 Application(`argocd` 차트) | 플랫폼 저장소 `bootstrap.sh`. 운영 `{host: <RDS>, iam: true, region: us-east-2}`, 로컬 `{host: host.docker.internal, iam: false}` |
+
 | 이름 | 확인용 pod 예 | 비고 |
 | --- | --- | --- |
-| `SPRING_DATASOURCE_URL` | `jdbc:aws-wrapper:postgresql://<RDS>:5432/app_12_58?wrapperPlugins=iam&sslmode=require` | 로컬은 `wrapperPlugins=` 없이 |
+| `SPRING_DATASOURCE_URL` | `jdbc:aws-wrapper:postgresql://<RDS>:5432/app_12_58?wrapperPlugins=iam&sslmode=require` | 로컬은 `…/app_12_58?wrapperPlugins=`(빈 값, 플러그인을 모두 끔) |
 | `SPRING_DATASOURCE_USERNAME` | `app-12.dev-rw` | ServiceAccount와 같은 이름 |
 | `SPRING_DATASOURCE_PASSWORD` | (운영은 넣지 않음) | 로컬 E2E만 |
 | `SPRING_FLYWAY_ENABLED` | `false` | 앱 기동 때 마이그레이션하지 않음 |
@@ -155,6 +181,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
 
 - [ADR 0034](0034-app-env-parameter-store-external-secrets.md)가 예약한 `SPRING_`·`GSCODE_` 접두어 안의 이름이라 현업자가 등록한 환경 변수와 겹치지 않습니다. 0034가 미리 막아 둔 `DB_HOST`·`DB_USER`는 **쓰지 않지만 예약은 그대로 둡니다**. 플랫폼이 넣는 이름은 Spring Boot 표준 이름 하나로 정하고, 현업자가 같은 뜻의 다른 이름으로 다른 DB를 가리키는 것을 막기 위해서입니다.
 - 드라이버 클래스(`software.amazon.jdbc.Driver`)와 연결 풀 크기는 템플릿 `application.yaml`에 고정합니다.
+- 플랫폼 값은 컨테이너 `env`로 넣으므로 현업자 환경 변수(`envFrom`, ADR 0034)보다 우선합니다.
+- 로컬에서 `wrapperPlugins`를 생략하지 않고 빈 값으로 두는 이유가 있습니다. 생략하면 기본 플러그인(`failover2`, `efm2`)이 켜지고, 이 플러그인이 감시 연결을 더 열어 제한 계정의 연결 한도(3, [7](#7-연결-수))를 먹습니다.
 
 ### 4. 마이그레이션
 
@@ -163,6 +191,15 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
   - Job은 `GSCODE_DB_MIGRATE_ONLY=true`로 템플릿의 마이그레이션 전용 진입점(웹 서버·스케줄러 없이 DataSource와 Flyway만 띄우고 종료 코드를 남김)을 실행합니다. `backoffLimit: 0`, `activeDeadlineSeconds: 600`입니다.
   - PreSync 훅은 동기화마다 돌지만, 적용할 마이그레이션이 없으면 아무것도 하지 않습니다(환경 변수 변경·실행 정지 때도 같음).
   - Flyway가 끝나면 같은 Job의 다음 단계(플랫폼 이미지)가 모든 테이블에 크기 확인 트리거를 다시 붙입니다(13).
+  - 차트 구현([배포 정의 저장소 MR !10](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/10))은 다음과 같습니다.
+    - Job 이름은 `<release>-migrate`이고, 훅 삭제 정책은 `BeforeHookCreation`입니다. 다음 동기화 전까지 Job이 남으므로 실패 로그와 Flyway 컨테이너 시각을 읽을 수 있습니다.
+    - `migrate` 컨테이너는 `GSCODE_DB_MIGRATE_ONLY=true`와 `SPRING_FLYWAY_ENABLED=true`를 받습니다.
+    - 현업자 환경 변수(`envFrom`)는 넣지 않습니다. 새 버전 Secret은 PreSync 뒤에 생기기 때문입니다. 그래서 마이그레이션 전용 진입점은 현업자 환경 변수 없이 떠야 합니다(작업 5).
+    - pod에 `app.kubernetes.io/instance`를 붙이지 않아 Service가 요청을 보내지 않습니다.
+  - **크기 확인 단계**는 환경 값 `env.databaseServer.sizeGuard`(`image`, `command`, `args`)로 켭니다. 기본은 비어 있어 Flyway(`migrate`)만 본 컨테이너로 돕니다.
+    - 이미지를 넣으면 `migrate`가 initContainer가 되고, 본 컨테이너 `size-guard`가 같은 관리 계정으로 접속합니다.
+    - 접속 값은 `PGHOST`·`PGPORT`·`PGDATABASE`·`PGUSER`·`GSCODE_DB_AUTH`(`iam`|`password`)이고, 운영은 `PGSSLMODE=require`·`AWS_REGION`, 로컬은 `PGPASSWORD`를 더 받습니다.
+    - 이미지와 명령은 작업 3(S15P31A406-343)에서 정합니다.
 - **실패한 마이그레이션은 롤백됩니다.** PostgreSQL은 DDL도 트랜잭션으로 처리합니다. Flyway는 기본값으로 스크립트마다 트랜잭션을 쓰므로 **`spring.flyway.group=true`로 대기 중인 마이그레이션 전체를 한 트랜잭션**으로 묶습니다. 셋 중 둘째가 실패해도 첫째까지 되돌아갑니다. `mixed=false`, `out-of-order=false`, `clean-disabled=true`, `validate-on-migrate=true`입니다.
 - **트랜잭션 밖에서 도는 문장은 가드레일 규칙으로 금지**합니다(Jenkins 정적 검사, 14). `CREATE/DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `VACUUM`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`, 트랜잭션 제어(`BEGIN`, `COMMIT`, `ROLLBACK`), 스크립트 설정 `executeInTransaction=false`, Java 마이그레이션입니다. 마이그레이션은 `src/main/resources/db/migration/V*__*.sql`만 둡니다. 복제본은 다른 연결이 없어 `CONCURRENTLY`가 필요 없습니다.
 - 확인용 배포가 테스트 DB를 매번 새로 복제하므로, 아직 공개하지 않은 마이그레이션 파일은 고쳐도 체크섬 오류가 나지 않습니다. **이미 공개된 마이그레이션 파일을 고치면** 다음 배포에서 검증이 실패합니다. 가드레일이 로컬 검사에서 미리 알립니다(공개 DB의 `flyway_schema_history`와 비교).
@@ -320,7 +357,8 @@ sequenceDiagram
 ### 8. 감사
 
 - **플랫폼 SQL 콘솔**: 실행한 사람·시각·앱·환경·DB·계정 종류·문장 원문·읽기/쓰기·처리 행 수·소요 시간·결과(SQLSTATE)·IP를 플랫폼 DB(`app_sql_audit`, 가칭)에 남깁니다. 1년 보관하고 수정·삭제 API를 두지 않습니다(#120 감사 로그와 같은 기준).
-- **pgaudit**: RDS 파라미터 그룹에 `shared_preload_libraries = pg_stat_statements,pgaudit`, `pgaudit.role = rds_pgaudit`, `pgaudit.log = none`(전체), `pgaudit.log_parameter = off`(값의 개인정보를 로그에 남기지 않음)를 둡니다. 역할별로 관리 계정은 `ddl, write, role`, 제한 계정은 `ddl, role`입니다. 앱 pod의 일상 DML은 양이 많아 남기지 않고, 권한 오류는 PostgreSQL 기본 오류 로그로 남습니다.
+- **pgaudit**: 전용 RDS 파라미터 그룹 `gscode-postgres16`에 `shared_preload_libraries = pg_stat_statements,pg_tle,pgaudit`(기본값 둘에 더함), `pgaudit.role = rds_pgaudit`, `pgaudit.log = none`(전체), `pgaudit.log_parameter = off`(값의 개인정보를 로그에 남기지 않음)를 둡니다. 역할별로 관리 계정은 `ddl, write, role`, 제한 계정은 `ddl, role`입니다. 앱 pod의 일상 DML은 양이 많아 남기지 않고, 권한 오류는 PostgreSQL 기본 오류 로그로 남습니다.
+- `pgaudit.log`도 superuser 전용 설정이라, DB 제공 계정이 역할에 걸려면 `temp_file_limit`처럼 `GRANT SET ON PARAMETER pgaudit.log`가 필요합니다(13).
 - RDS의 `postgresql` 로그를 CloudWatch Logs로 내보내 30일 보관합니다(1년 보관은 #120에서 정함).
 
 ### 9. 로컬 E2E
@@ -328,7 +366,7 @@ sequenceDiagram
 로컬(Docker Desktop Kubernetes, 루트 compose PostgreSQL)에는 IAM이 없습니다.
 
 - 배포 플랫폼은 접속 자격을 `AppDbCredentials` 인터페이스로 다룹니다. 운영은 `IamAppDbCredentials`(RDS 토큰), 로컬은 `PasswordAppDbCredentials`입니다. 로컬 비밀번호는 로컬 전용 키로 역할 이름의 HMAC을 만들어 쓰므로 저장할 곳이 없습니다(`APP_DB_LOCAL_PASSWORD_KEY`).
-- 로컬은 역할을 `WITH PASSWORD`로 만들고 `rds_iam`을 주지 않습니다. 앱 Namespace에 Secret `app-db-<env>`를 kubectl로 쓰고(ADR 0034의 `KubectlAppEnvStore`와 같은 방식), 앱 차트가 `SPRING_DATASOURCE_PASSWORD`로 넣습니다. URL은 `wrapperPlugins` 없이 `host.docker.internal`을 가리킵니다. Pod Identity 연결은 만들지 않습니다.
+- 로컬은 역할을 `WITH PASSWORD`로 만들고 `rds_iam`을 주지 않습니다. 앱 Namespace에 Secret `app-db-<env>`를 kubectl로 씁니다(ADR 0034의 `KubectlAppEnvStore`와 같은 방식). 키는 `rw-password`(제한 계정)·`admin-password`(관리 계정)입니다. 앱 차트는 pod에 `rw-password`를, 마이그레이션 Job에 `admin-password`를 `SPRING_DATASOURCE_PASSWORD`로 넣습니다(크기 확인 단계는 `PGPASSWORD`). Secret이 없으면 컨테이너가 뜨지 않고 기다립니다. URL은 `wrapperPlugins=`(빈 값)로 `host.docker.internal`을 가리킵니다. Pod Identity 연결은 만들지 않습니다.
 - 로컬에서 배포 백엔드를 띄우는 PC에 PostgreSQL 16 클라이언트 도구(`pg_dump`, `pg_restore`)가 있어야 합니다. [로컬 통합 테스트](../../03-conventions/local-e2e.md)에 적습니다.
 
 ### 10. 포털 SQL 콘솔
@@ -458,7 +496,7 @@ ALTER ROLE "app-12.prod-admin" SET temp_file_limit = '512MB';
 - 배포 플랫폼이 1분마다 DB 제공 계정으로 `SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname LIKE 'app\_%'`를 한 번 실행하고, `app_database`에 크기와 잰 시각을 남깁니다. ADB-01과 승인 상세의 공개 DB 크기는 이 값을 씁니다.
 - 400MB(80%)를 넘으면 앱 담당자에게, 500MB를 넘으면 담당자와 관리자에게 알립니다(플랫폼 알림 + Teams·Outlook, 같은 DB에 하루 한 번).
 - 측정은 트리거가 막지 못하는 쓰기도 잡습니다. 대용량 객체(`lo_*`), 관리 계정의 임시 테이블·인덱스, 트리거를 붙이기 전의 테이블, 앱이 바꾼 `statement_timeout`입니다.
-- **CloudWatch `FreeStorageSpace` 경보**: 10GB 아래(주의, 새 앱 DB도 이 기준에서 멈춤)와 5GB 아래(위험) 둘을 연결 수 경보와 같은 경로로 관리자에게 보냅니다. RDS 기본 지표와 경보 10개까지는 무료입니다.
+- **CloudWatch `FreeStorageSpace` 경보**: 10GB 아래(주의, 새 앱 DB도 이 기준에서 멈춤)와 5GB 아래(위험) 둘을 연결 수 경보와 같은 경로로 관리자에게 보냅니다. 경로는 SNS 주제 `gscode-ops-alerts`의 이메일 구독입니다(받는 주소는 `terraform.tfvars`의 `alarm_emails`). 운영 계정에 다른 알림 경로(경보·SNS·Teams 연동)가 없어, 추가 요금 없는 SNS 이메일을 골랐습니다. RDS 기본 지표와 경보 10개, SNS 이메일 월 1,000건까지는 무료입니다.
 
 #### 새 DB를 만들 수 있는지: 한도로 예약해서 셈
 
@@ -595,8 +633,12 @@ ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
 - **화면**: 승인 상세(APR-02)에 「이번 공개로 적용할 마이그레이션」(테스트 DB와 공개 DB의 `flyway_schema_history` 차이)과 공개 DB 크기, 앱 상세·승인 목록에 전환 중·전환 실패 표시, 확인용 배포 요청의 테스트 DB 안내 문구, 롤백 확인 창, 포털·운영 관리 SQL 콘솔, 앱 DB 크기/한도(ADB-01), 운영 관리 서비스 상세의 「공간 정리」, 앱 DB 공간 부족 오류 문구.
 - **가드레일 규칙**(Jenkins 정적 검사, 14): 마이그레이션은 Flyway SQL(`V*__*.sql`)만, `ddl-auto` 사용 금지, 트랜잭션 밖 문장·`DROP SCHEMA`·`GRANT`·`REVOKE`·`CREATE EXTENSION`·`ALTER ROLE`·다른 스키마 참조 금지, 공개된 마이그레이션 수정 금지, `SPRING_DATASOURCE_*`를 코드·설정에 직접 쓰지 않음, `statement_timeout`·`gscode_guard`를 코드·마이그레이션에서 바꾸지 않음.
 - **템플릿(`fullstack`)**: aws-advanced-jdbc-wrapper(IAM 플러그인, AWS SDK `rds`), Spring Boot 4의 `spring-boot-starter-flyway`·`flyway-database-postgresql`, JPA, 연결 풀 설정, 마이그레이션 전용 진입점, 쓰기 잠금 오류(`42501`)·크기 한도 오류(`GS001`) 안내, 연결 풀 최대 1, 로컬 개발용 PostgreSQL. **앱 DB가 없는 앱은 DB 설정 없이 그대로 떠야** 하며 방법은 템플릿 작업에서 정합니다. 새 라이브러리(AWS JDBC Wrapper, Flyway)는 이 ADR로 추가를 결정합니다.
-- **앱 차트(`charts/gscode-app`)**: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(initContainer Flyway → 플랫폼 이미지로 크기 확인 트리거 붙이기), 로컬 비밀번호 Secret.
-- **인프라(사람이 적용)**: RDS 파라미터 그룹(`pgaudit`, 정적 파라미터라 **재부팅 필요**), `iam_database_authentication_enabled = true`, `postgresql` 로그 내보내기, 공용 IAM 역할·정책, 배포 플랫폼·운영 관리 정책, DB 제공 계정과 PUBLIC 회수 SQL, 연결 수 경보, `FreeStorageSpace` 경보 2개(10GB·5GB), `temp_file_limit`·`log_min_duration_statement`를 DB 제공 계정이 걸 수 있게 하는 권한(`GRANT SET ON PARAMETER`), 파라미터 그룹 `log_parameter_max_length = 0`, 배포 플랫폼 역할의 `cloudwatch:GetMetricStatistics`. 저장공간 자동 확장(`max_allocated_storage`)은 **켜지 않습니다**(13).
+- **배포 정의 저장소 차트**([배포 정의 저장소 MR !10](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/10))
+  - 라우팅 차트: ServiceAccount 4개(`app.yaml`의 `appDatabase: true`)
+  - 앱 차트: DB 환경 변수, PreSync 마이그레이션 Job(initContainer Flyway → 플랫폼 이미지로 크기 확인 트리거 붙이기, 이미지 자리만), 로컬 비밀번호 Secret `app-db-<env>` 참조
+  - Argo CD 차트: `env.databaseServer`, 앱 프로젝트에 `ServiceAccount`·`batch/Job` 허용
+  - 앱 DB가 없는 release의 렌더링은 그대로입니다.
+- **인프라(사람이 적용)**: RDS 파라미터 그룹(`pgaudit`, 정적 파라미터라 **재부팅 필요**), `iam_database_authentication_enabled = true`, `postgresql` 로그 내보내기, 공용 IAM 역할·정책, 배포 플랫폼·운영 관리 정책, DB 제공 계정(IAM 로그인, `rds_iam` ADMIN OPTION)과 PUBLIC 회수 SQL, 객체 감사 역할 `rds_pgaudit`, 연결 수 경보, `FreeStorageSpace` 경보 2개(10GB·5GB), `temp_file_limit`·`log_min_duration_statement`·`pgaudit.log`를 DB 제공 계정이 걸 수 있게 하는 권한(`GRANT SET ON PARAMETER`), 파라미터 그룹 `log_parameter_max_length = 0`, 배포 플랫폼 역할의 `cloudwatch:GetMetricStatistics`. 저장공간 자동 확장(`max_allocated_storage`)은 **켜지 않습니다**(13).
 - **마이그레이션·쿼리 검사**(14): Jenkins는 정적 검사만 하고 DB를 실행하지 않습니다. 확인용 배포 마이그레이션의 걸린 시간을 남겨 30초가 넘으면 경고하고, 실행 중에는 앱 계정의 1초 넘는 쿼리를 로그 조회(ADR 0036)에 보여 줍니다.
 - **비용**: IAM 인증·Pod Identity는 무료입니다. 앱 DB는 지금 할당된 30GB 안에 두므로 저장공간 비용은 늘지 않습니다. `FreeStorageSpace` 경보·지표 조회는 무료 범위 안이고, CloudWatch Logs 수집·보관만 듭니다.
 - **[ADR 0034](0034-app-env-parameter-store-external-secrets.md)**: 예약 이름 목록은 바꾸지 않습니다. `SPRING_`·`GSCODE_` 아래에 플랫폼이 넣는 이름을 두고, `DB_HOST`·`DB_USER`는 예약만 유지합니다.
@@ -625,10 +667,11 @@ ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
 ### 미결 사항
 
 - [x] ~~앱 DB 크기 한도와 넘었을 때 처리. 저장공간 자동 확장을 켤지~~ → DB마다 500MB, 쓰기마다 트리거로 확인, 자동 확장은 켜지 않음(사용자 결정 2026-10-28, [13. 용량 관리](#13-용량-관리))
-- [ ] RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`를 걸 수 있는지(`GRANT SET ON PARAMETER`, 작업 1에서 확인. 안 되면 파라미터 그룹 전체 값: `temp_file_limit` 1GB, 느린 쿼리는 모든 계정 1초)
+- [ ] RDS에서 DB 제공 계정이 역할에 `temp_file_limit`·`log_min_duration_statement`·`pgaudit.log`를 걸 수 있는지(`GRANT SET ON PARAMETER`). 작업 1(S15P31A406-341)에서 **파라미터 그룹에 기본값(`temp_file_limit` 1GB, `log_min_duration_statement` 1초)을 넣어 어느 쪽이든 동작**하게 했습니다. 운영 DB에 직접 해 볼 수 없어 권한 부여 자체는 적용할 때 확인합니다([AWS 인프라 구축 매뉴얼 10-10](../../03-conventions/aws-infra-setup.md#10-10-앱-전용-db-인프라-켜기-s15p31a406-341) 8단계). 안 되면 역할별 값 없이 그 기본값으로 운영하고, `pgaudit.log`는 파라미터 그룹에서 `ddl,role`(모든 계정)로 바꿉니다.
+- [x] ~~DB 제공 계정 비밀번호를 어디에 둘지~~ → 비밀번호 없이 IAM 토큰 로그인(`rds_iam` ADMIN OPTION 때문, 2026-10-29 결정, [2](#db-제공-계정과-public-회수))
 - [ ] RDS 로그(느린 쿼리)를 가져오는 방법: CloudWatch Logs 내보내기(제안)·로그 파일 직접 읽기·Loki 수집기 중 하나(작업 14)
 - [ ] 마이그레이션 경고 기준 30초·느린 쿼리 기준 1초는 제안값. 운영해 보고 조정
 - [x] ~~연결 한도 3에 맞춘 템플릿 연결 풀과 한도를 넘은 DB의 공간을 되찾는 방식~~ → 템플릿 연결 풀 최대 1(이전 pod 1 + 새 pod 1 + SQL 콘솔 1, 복제 수를 올리면 한도도 2×복제 수+1로 함께 올림, [7](#7-연결-수)), 공간은 관리자만 운영 관리 서비스 상세 「앱 DB」의 「공간 정리」(`VACUUM FULL`)로 되찾고 담당자는 지운 뒤 관리자에게 요청([13](#13-용량-관리)). 사용자 결정 2026-10-28
-- [ ] Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지(차트 작업 4에서 확인)
+- [x] ~~Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지~~ → 동작함. 웹훅이 ServiceAccount 연결만 보고 별도 projected 토큰을 넣음([3](#3-접속-rds-iam-인증--eks-pod-identity), S15P31A406-344). 첫 운영 적용 때 pod에서 한 번 확인
 - [ ] 앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)
 - [ ] `PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)

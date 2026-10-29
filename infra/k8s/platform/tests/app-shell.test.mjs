@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 
 // 앱 주소의 플랫폼 머리말(ADR 0024)을 검증합니다. 같은 앱 주소에서 브라우저의 문서 이동만 머리말(정적 게이트웨이 8082)로 가고,
-// iframe 문서·정적 파일·API·헤더 없는 호출은 앱으로 가는지 봅니다.
+// iframe 문서·정적 파일·API·헤더 없는 호출은 앱으로 가는지 봅니다. 공통 파비콘 세 경로는 외부 인증 없이 정적 게이트웨이가 응답합니다(S15P31A406-378).
 // 앱 경로 차트(infra/helm/app-access)를 렌더링한 규칙을 Envoy Gateway 1.9.2가 바꾸는 모양(경로 길이 → 메서드·헤더 조건 수 순서)의
 // Envoy로 옮기고, 렌더링한 로컬 오버레이의 Nginx 설정으로 정적 게이트웨이를 띄웁니다. 배포 포털과 앱은 이 테스트의 HTTP 서버입니다.
 // 공유 Kubernetes 리소스는 바꾸지 않고, 만든 컨테이너·네트워크는 끝나면 지웁니다.
@@ -70,6 +70,7 @@ function request(port, pathname = '/', { method = 'GET', headers = {} } = {}) {
             status: response.statusCode,
             headers: response.headers,
             raw: response.rawHeaders,
+            bytes: Buffer.concat(chunks),
             body: Buffer.concat(chunks).toString('utf8'),
           }),
         )
@@ -109,6 +110,10 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
   assert.match(find(rendered, 'Service', 'static-gateway'), /name: app-shell\n\s+port: 8082\n\s+targetPort: app-shell/)
   assert.match(find(rendered, 'Deployment', 'static-gateway'), /containerPort: 8082\n\s+name: app-shell/)
   assert.match(find(rendered, 'NetworkPolicy', 'static-gateway'), /- port: app-shell/)
+  const icons = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png']
+  const iconMap = find(rendered, 'ConfigMap', 'static-gateway-icons')
+  for (const name of icons) assert.match(iconMap, new RegExp('^  ' + name.replaceAll('.', '\\.') + ': ', 'm'), name)
+  assert.match(find(rendered, 'Deployment', 'static-gateway'), /mountPath: \/usr\/share\/nginx\/gscode-icons\n\s+name: icons/)
 
   const chart = command(helm, ['template', 'fuel', path.join(root, 'infra/helm/app-access'), '--set', 'domain=fuel-price-dashboard',
     '--set', 'backend.name=app', '--set', 'baseDomain=gscode.localhost'])
@@ -126,15 +131,24 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
   const removed = shellRule.match(/remove: \[([^\]]+)\]/)[1].split(',').map((value) => value.trim())
   assert.deepEqual(removed, ['Cookie', 'Authorization', 'X-GSCode-Member-Id'])
   assert.match(shellRule, /- name: static-gateway\n\s+namespace: gscode-gateway\n\s+port: 8082/)
-  const responseSet = pairs(appRule.split('add:')[0])
+  const responseRemoved = appRule.match(/remove: \[([^\]]+)\]/)[1].split(',').map((value) => value.trim())
   const responseAdd = pairs(appRule.split('add:')[1])
-  assert.deepEqual(responseSet, [{ name: 'X-Frame-Options', value: 'SAMEORIGIN' }])
+  assert.deepEqual(responseRemoved, ['X-Frame-Options'])
   assert.deepEqual(responseAdd, [
-    { name: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+    { name: 'Content-Security-Policy', value: "frame-ancestors 'self' https://gscode.localhost" },
     { name: 'Vary', value: 'Sec-Fetch-Dest' },
   ])
   // 머리말 규칙도 같은 HTTPRoute라 외부 인증 정책이 함께 붙습니다.
   assert.match(find(chart, 'SecurityPolicy', 'fuel-authorization'), /name: fuel-content/)
+  // 공통 파비콘은 content와 다른 HTTPRoute라 외부 인증이 붙지 않고, 쿠키·인증 헤더 없이 머리말 포트로 갑니다.
+  const iconRoute = find(chart, 'HTTPRoute', 'fuel-icons')
+  assert.match(iconRoute, new RegExp('hostnames: \\["' + host.replaceAll('.', '\\.') + '"\\]'))
+  assert.deepEqual([...iconRoute.matchAll(/path: \{ type: Exact, value: \/([^ ]+) \}/g)].map((match) => match[1]), icons)
+  assert.ok(!/PathPrefix|method:|headers:/.test(iconRoute), '정확한 세 경로만 받습니다')
+  const iconRemoved = iconRoute.match(/remove: \[([^\]]+)\]/)[1].split(',').map((value) => value.trim())
+  assert.deepEqual(iconRemoved, ['Cookie', 'Authorization', 'X-GSCode-Member-Id'])
+  assert.match(iconRoute, /- name: static-gateway\n\s+namespace: gscode-gateway\n\s+port: 8082/)
+  assert.ok(!/name: fuel-icons/.test(find(chart, 'SecurityPolicy', 'fuel-authorization')))
   const login = find(chart, 'HTTPRoute', 'fuel-login')
   assert.match(login, /value: \/_gscode\/auth\/session \}\n\s+method: GET/)
   assert.match(login, /value: \/_gscode\/auth\/logout \}\n\s+method: POST/)
@@ -174,7 +188,11 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
   try {
     await mkdir(path.join(directory, 'templates'))
     await mkdir(path.join(directory, 'envoy'))
+    await mkdir(path.join(directory, 'icons'))
     await writeFile(path.join(directory, 'templates/default.conf.template'), template)
+    for (const name of icons) {
+      await copyFile(path.join(root, 'infra/k8s/platform/static-gateway/icons', name), path.join(directory, 'icons', name))
+    }
     command(docker, ['network', 'create', network])
     created.push(['network', 'rm', network])
     command(docker, ['run', '-d', '--name', nginx, '--network', network, '-p', '127.0.0.1::8080',
@@ -183,6 +201,7 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       '-e', 'GSCODE_HOME_URL=' + scalar(env, 'GSCODE_HOME_URL'),
       '-e', 'APP_SHELL_ORIGIN=http://host.docker.internal:' + portal.address().port,
       '--mount', 'type=bind,source=' + path.join(directory, 'templates') + ',target=/etc/nginx/templates,readonly',
+      '--mount', 'type=bind,source=' + path.join(directory, 'icons') + ',target=/usr/share/nginx/gscode-icons,readonly',
       nginxImage])
     created.unshift(['rm', '-f', nginx])
 
@@ -195,14 +214,15 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
     const exact = (name, value) => ({ name: name.toLowerCase(), string_match: { exact: value } })
     const toShell = { cluster: 'shell' }
     const shellRoute = (match) => ({ match, request_headers_to_remove: removed, route: toShell })
-    // Envoy Gateway가 정렬하는 순서: 긴 경로 → 메서드·헤더 조건이 많은 규칙 → 나머지
+    // Envoy Gateway가 정렬하는 순서: 정확한 경로 → 긴 경로 → 메서드·헤더 조건이 많은 규칙 → 나머지
     const routes = [
+      ...icons.map((name) => ({ match: { path: '/' + name }, request_headers_to_remove: iconRemoved, route: toShell })),
       shellRoute({ prefix: '/_gscode/shell/' }),
       shellRoute({ prefix: '/', headers: [exact(':method', 'GET'), ...shellHeaders.map(({ name, value }) => exact(name, value))] }),
       {
         match: { prefix: '/' },
+        response_headers_to_remove: responseRemoved,
         response_headers_to_add: [
-          ...responseSet.map(({ name, value }) => ({ header: { key: name, value }, append_action: 'OVERWRITE_IF_EXISTS_OR_ADD' })),
           ...responseAdd.map(({ name, value }) => ({ header: { key: name, value }, append_action: 'APPEND_IF_EXISTS_OR_ADD' })),
         ],
         route: { cluster: 'app' },
@@ -300,7 +320,7 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       assert.equal((await request(gateway, '/_gscode/shell/assets/app.js', { method: 'POST' })).status, 405)
     })
 
-    await t.test('iframe 문서·정적 파일·API·헤더 없는 호출·POST 이동은 앱이 응답하고, 같은 출처 프레임만 허용한다', async () => {
+    await t.test('iframe 문서·정적 파일·API·헤더 없는 호출·POST 이동은 앱이 응답하고, 같은 출처와 포털 프레임만 허용한다', async () => {
       const cases = [
         ['GET', '/reports/2026?tab=1', { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Mode': 'navigate' }],
         ['GET', '/assets/index.js', { 'Sec-Fetch-Dest': 'script', 'Sec-Fetch-Mode': 'cors' }],
@@ -317,10 +337,34 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
         assert.equal(response.status, 200, method + ' ' + pathname)
         if (method !== 'HEAD') assert.equal(response.body, 'application:' + method + ' ' + pathname)
         assert.equal(appRequests.length, before + 1)
-        assert.deepEqual(all(response, 'x-frame-options'), ['SAMEORIGIN'], '앱의 DENY를 같은 출처 허용으로 바꿉니다')
-        assert.deepEqual(all(response, 'content-security-policy'), ["default-src 'self'", "frame-ancestors 'self'"])
+        assert.deepEqual(all(response, 'x-frame-options'), [], '앱의 DENY를 지우고 CSP frame-ancestors로 정합니다')
+        assert.deepEqual(all(response, 'content-security-policy'), ["default-src 'self'", "frame-ancestors 'self' https://gscode.localhost"])
         assert.deepEqual(all(response, 'vary'), ['Sec-Fetch-Dest'])
       }
+    })
+
+    await t.test('공통 파비콘 세 경로는 앱·배포 포털로 가지 않고 플랫폼 아이콘 파일을 준다', async () => {
+      const types = { 'favicon.ico': 'image/x-icon', 'favicon.svg': 'image/svg+xml', 'apple-touch-icon.png': 'image/png' }
+      for (const name of icons) {
+        const appBefore = appRequests.length
+        portalRequests.length = 0
+        // 앱 문서에서 오는 아이콘 요청과, 주소창으로 직접 연 경우(문서 이동)도 같습니다.
+        for (const headers of [{ 'Sec-Fetch-Dest': 'image', Cookie: 'session=synthetic' }, navigation]) {
+          const response = await request(gateway, '/' + name, { headers })
+          assert.equal(response.status, 200, name)
+          assert.ok(response.bytes.equals(await readFile(path.join(directory, 'icons', name))), name + ' 파일 그대로여야 합니다')
+          assert.equal(response.headers['content-type'], types[name])
+          assert.equal(response.headers['cache-control'], 'public, max-age=86400')
+          assert.equal(response.headers['x-content-type-options'], 'nosniff')
+          assert.match(response.headers['content-security-policy'], /^default-src 'none'; img-src data:;/)
+        }
+        assert.equal(appRequests.length, appBefore, '앱으로 보내지 않습니다')
+        assert.equal(portalRequests.length, 0, '배포 포털로 보내지 않습니다')
+      }
+      assert.equal((await request(gateway, '/favicon.ico', { method: 'POST' })).status, 405)
+      // 다른 아이콘 경로는 그대로 앱이 응답합니다.
+      const other = await request(gateway, '/icons/favicon.ico')
+      assert.equal(other.body, 'application:GET /icons/favicon.ico')
     })
 
     await t.test('배포 포털에 닿지 않으면 머리말 없이 같은 경로의 앱을 띄우는 화면으로 대신한다', async () => {
