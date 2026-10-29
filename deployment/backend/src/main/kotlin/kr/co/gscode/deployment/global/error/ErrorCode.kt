@@ -79,6 +79,13 @@ enum class ErrorCode(
     ),
     APP_ENV_STORE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ENV-04", "환경 변수 저장소가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
 
+    APP_DB_SPACE_EXHAUSTED(HttpStatus.CONFLICT, "ERR-ADB-01", "앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요."),
+    APP_DB_SIZE_LIMIT_EXCEEDED(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-02",
+        "앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요.",
+    ),
+
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
     PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),
