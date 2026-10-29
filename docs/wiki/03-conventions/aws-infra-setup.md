@@ -415,7 +415,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 - 인증 서버 값은 기존 `auth-env`에 더합니다. 운영 관리 값은 하나라도 켜면 `ops-env`를 만들어 `ops-backend`가 읽고, 모두 끄면 `ops-env`를 만들지 않습니다.
 - 배포 플랫폼은 공개 심사 결과를 운영 관리와 같은 Teams·Outlook 웹훅으로 보냅니다(S15P31A406-275). 같은 SSM 경로를 기존 `deployment-env`에 더하므로 새로 등록할 값은 없습니다. `secrets.deployment.*`는 `values.yaml`에서 켜 두었고, 차트가 릴리스되면 `deployment-env`가 동기화된 뒤 배포 플랫폼 pod가 새 값으로 뜹니다.
 - 내부 호출 토큰은 별도 Secret `gscode-ops-deployment-internal-v1`(`token` 키)을 만들어 운영 관리와 배포 플랫폼에 `OPS_DEPLOYMENT_INTERNAL_TOKEN`으로 넣습니다.
-- 반대 방향(배포 플랫폼 → 운영 관리, 앱 로그 LOG-01·INT-06) 토큰은 별도 Secret `gscode-deployment-ops-internal-v1`을 만들어 두 백엔드에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). **아직 등록하지 않았고 차트 값은 false**입니다. 그동안 포털·MCP 앱 로그는 ERR-LOG-03입니다.
+- 반대 방향(배포 플랫폼 → 운영 관리, 앱 로그 LOG-01·INT-06) 토큰은 별도 Secret `gscode-deployment-ops-internal-v1`을 만들어 두 백엔드에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다([ADR 0036](../02-architecture/adr/0036-app-logs-via-ops-internal-api.md)). 2026-10-29 운영 SSM에 등록하고 차트 값을 true로 켰습니다. 그동안 포털·MCP 앱 로그는 ERR-LOG-03입니다.
 
 | 경로(`/gscode/prod/` 아래) | 환경 변수 | 쓰는 곳 | 차트 값 | 값 |
 | --- | --- | --- | --- | --- |
@@ -423,7 +423,7 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 | `service-tokens/prometheus` | `AUTH_APP_ACCESS_PROMETHEUS_TOKEN` | 인증 서버(검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.auth.prometheusToken` | `PROMETHEUS` 용도 계측 JWT |
 | `service-tokens/metrics-targets` | `METRICS_TARGETS_TOKEN` | 운영 관리(수집 대상 목록 API 검증). Prometheus 서버는 같은 값을 파일로 씀 | `secrets.ops.metricsTargetsToken` | `METRICS_TARGETS` 용도 계측 JWT |
 | `service-tokens/ops-deployment-internal` | `OPS_DEPLOYMENT_INTERNAL_TOKEN` | 배포 플랫폼(`/internal/**` 검증), 운영 관리(내부 API 호출) | `opsDeploymentInternal.enabled` | `OPS_DEPLOYMENT_INTERNAL` 용도 계측 JWT |
-| `service-tokens/deployment-ops-internal` | `DEPLOYMENT_OPS_INTERNAL_TOKEN` | 운영 관리(`/internal/v1/apps/**` 검증), 배포 플랫폼(앱 로그 내부 API 호출) | `deploymentOpsInternal.enabled`(아직 false) | `DEPLOYMENT_OPS_INTERNAL` 용도 계측 JWT(ADR 0036). `publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`로 등록 |
+| `service-tokens/deployment-ops-internal` | `DEPLOYMENT_OPS_INTERNAL_TOKEN` | 운영 관리(`/internal/v1/apps/**` 검증), 배포 플랫폼(앱 로그 내부 API 호출) | `deploymentOpsInternal.enabled`(2026-10-29 등록, 켬) | `DEPLOYMENT_OPS_INTERNAL` 용도 계측 JWT(ADR 0036). `publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`로 등록 |
 | `service-tokens/thumbnail-capture-key` | `THUMBNAIL_CAPTURE_KEY` | 배포 플랫폼(촬영 토큰 서명), 인증 서버(앱 주소에서 검증) | `secrets.deployment.thumbnailCaptureKey`, `secrets.auth.thumbnailCaptureKey` | 썸네일 자동 촬영 토큰의 HS256 비밀키(32바이트 이상, [ADR 0029](../02-architecture/adr/0029-thumbnail-capture-token-playwright.md)). 2026-10-28 등록, 차트 켬 |
 | `ops/prometheus-url` | `PROMETHEUS_URL` | 운영 관리(성능 지표·5xx 조회) | `secrets.ops.prometheusUrl` | `https://<tls_domain>:9090` |
 | `ops/prometheus-username` | `PROMETHEUS_USERNAME` | 운영 관리 | `secrets.ops.prometheusUsername` | 조회 계정 `gscode-ops` |

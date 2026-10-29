@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import {
   ActivityIcon,
-  ArchiveIcon,
   BellIcon,
   DatabaseIcon,
   LayoutGridIcon,
@@ -34,12 +33,6 @@ const NAV_ITEMS: NavItem[] = [
     to: '/services',
     icon: ActivityIcon,
     routeNames: ['service-list', 'service-detail'],
-  },
-  {
-    label: '비활성 서비스',
-    to: '/services/inactive',
-    icon: ArchiveIcon,
-    routeNames: ['inactive-services'],
   },
   { label: '앱 관리', to: '/apps', icon: LayoutGridIcon, routeNames: ['app-management'] },
   {
