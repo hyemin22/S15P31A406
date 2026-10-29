@@ -3,7 +3,7 @@
 - 날짜: 2026-10-28
 - 담당자: 나건우 (raddu)
 - 관련: S15P31A406-356, [ADR 0033](../adr/0033-two-stage-inactive-cleanup.md), 운영 관리 기능 명세 9.1.3·9.3.5·9.3.9
-- 운영 적용 상태: 📅 계획(이 변경을 넣은 운영 관리 릴리스 전)
+- 운영 적용 상태: ✅ 적용됨(2026-10-29 `db-init.sh --seed`, 0009·0010 앞에 적용)
 
 ## 무엇이 왜 바뀌나
 
@@ -364,7 +364,8 @@ FROM ops_app_lifecycle((now() AT TIME ZONE 'Asia/Seoul')::date) WHERE status = '
 
 빈 PostgreSQL 16(postgres:16-alpine)에서 확인했습니다.
 
-- 「이전 원본(0007까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `estrict` 토큰 줄만 다름).
+- 「이전 원본(0007까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `
+estrict` 토큰 줄만 다름).
 - 「이전 원본 + up + down」과 「이전 원본」의 `pg_dump --schema-only`가 같습니다(같은 예외).
 
 ## 운영 적용 상태
