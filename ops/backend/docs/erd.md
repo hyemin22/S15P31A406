@@ -25,7 +25,7 @@
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` (`data_source.permission`은 이 타입의 배열) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` |
 | `member_status` | `ACTIVE`, `INACTIVE` |
-| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` |
+| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인 뒤 앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) |
 | `template_status` | `ACTIVE`, `DEPRECATED` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` (`agent_client_connection.tool`) |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) (운영 관리 전용) |
@@ -70,4 +70,5 @@
 - 헬스 판정(`ops_app_health_checked`, `ops_app_health`)은 `app_health`와 진행 중 작업으로 계산합니다. 헬스체크 대상 규칙을 바꾸면 이 두 함수만 고칩니다.
 - 기록 순서는 `lifecycle_event_id`로 정합니다. 한 트랜잭션 안의 기록은 `created_at`이 같기 때문입니다.
 - 작업 결과(성공·`*_FAILED`)는 시작 기록과 같은 수행자로 남깁니다(자동이면 NULL). 자동 중지 실패 횟수를 이 값으로 셉니다.
-- 심사 중은 앱의 **가장 최근** 공개 요청으로 판정합니다(승인 대기, 또는 보완 요청 후 30일 이내).
+- 심사 중은 앱의 **가장 최근** 공개 요청으로 판정합니다(승인 대기, 승인 뒤 앱 DB 전환 중(`PROMOTING`), 또는 보완 요청 후 30일 이내).
+- 백업 대상(`backup_target`)은 「앱 전용 DB」(`SHARED_RDBMS` + `PRIVATE_APP_TABLE`) 데이터 소스가 있고 공개 DB(`app_database`의 `PROD`·`ACTIVE` 행)가 있으면 `APP_DB`입니다([ADR 0035](../../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11절, [0010](../../../docs/wiki/02-architecture/db-changes/0010-2026-10-29-app-database.md)). 그 밖에는 운영 관리가 `APP_DB`로 옮길 때까지(S15P31A406-350) 이전 판정(`POD_DB`·`SHARED_DB_TABLES`·`NONE`)을 그대로 줍니다.

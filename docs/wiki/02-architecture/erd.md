@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite` 반영. 아래 그림에는 아직 `app_favorite`가 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -23,6 +23,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
 | 즐겨찾기(배포 플랫폼) | `app_favorite` ([`app_favorite`](#app_favorite-앱-즐겨찾기)) |
 | 공개·심사 | `publish_request`, `publish_request_data_source` |
+| 앱 전용 DB(배포 플랫폼, ADR 0035) | `app_database`, `app_sql_audit` ([앱 전용 DB 테이블](#앱-전용-db-테이블)) |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection` ([AI 도구 연결 테이블](#ai-도구-연결-테이블)) |
 | 접속 기록(인증 서버가 쓰고 운영 관리가 읽음) | `app_daily_access` ([접속 기록 테이블](#접속-기록-테이블)) |
@@ -39,11 +40,14 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
-| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED` | `publish_request.status` |
+| `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인됨·앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) | `publish_request.status` |
+| `promotion_step` | `RESERVE_SPACE`, `LOCK_WRITES`, `CLONE`, `MIGRATE`, `RESTART`, `SWITCH_ROUTE`, `UNLOCK_WRITES` (순서대로) | `publish_request.promotion_step` ([공개 승인 전환](#공개-승인-전환)) |
+| `app_database_status` | `CREATING`, `ACTIVE`, `RETIRED`, `DROPPED` | `app_database.status` |
+| `app_db_account` | `RW`, `ADMIN` | `app_sql_audit.account` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) | `lifecycle_event.event_type` (운영 관리 전용) |
-| `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용) |
+| `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용), `app_database.env`, `app_sql_audit.env` |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
 ### 앱 상태
@@ -194,11 +198,28 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `requester_id` | BIGINT | ✔ | | 요청자 ID (FK → `member`) |
 | `image_name` | VARCHAR(255) | ✔ | | 대상 도커 이미지 |
 | `change_log` | TEXT | ✔ | | 버전 설명 |
-| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`인 요청은 하나뿐입니다. 승인·보완 요청·취소로 끝나면 다시 바뀌지 않습니다. `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
+| `status` | `publish_request_status` | ✔ | `PENDING` | 상태. 앱마다 `PENDING`·`PROMOTING`인 요청은 하나뿐입니다. 승인·보완 요청·취소·전환 실패로 끝나면 다시 바뀌지 않습니다. 앱 DB가 있는 앱의 승인은 `PROMOTING`을 거쳐 `APPROVED` 또는 `PROMOTION_FAILED`가 됩니다([공개 승인 전환](#공개-승인-전환)). `REJECTED`(반려)는 S15P31A406-289에서 없앤 판정이라 새로 만들지 않고 지난 기록에만 있습니다. |
 | `reviewer_id` | BIGINT | | | 승인자 ID (FK → `member`) |
 | `reviewer_comment` | TEXT | | | 심사 의견 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청일시 |
-| `closed_at` | TIMESTAMPTZ | | | 심사 결정 일시 |
+| `closed_at` | TIMESTAMPTZ | | | 심사 결정 일시. 앱 DB 전환(`PROMOTING`)은 승인한 일시 |
+| `promotion_step` | `promotion_step` | | | 앱 DB 전환의 지금 단계(`PROMOTING`) 또는 실패한 단계(`PROMOTION_FAILED`). 앱 DB가 없는 앱의 승인은 비어 있습니다. |
+| `promotion_step_at` | TIMESTAMPTZ | | | 지금 단계에 들어간 일시. 단계별 제한 시간과 중단 복구에 씁니다. |
+| `promotion_error` | TEXT | | | 전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림) |
+
+#### 공개 승인 전환
+
+앱 DB가 있는 앱의 공개 승인은 공개 DB를 복제해 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절, [0010](db-changes/0010-2026-10-29-app-database.md)). 승인하면 `PROMOTING`이 되고 단계를 차례로 기록합니다. `SWITCH_ROUTE` 전에 실패하면 되돌린 뒤 `PROMOTION_FAILED`로 끝내고, 그 뒤면 해제·정리로 이어 가 `APPROVED`가 됩니다. 실패한 요청은 다시 시도하지 않고 제작자가 새로 공개 요청합니다. 제약 `ck_publish_request_promotion`이 상태와 세 칸을 맞춥니다(`PROMOTING`은 단계·진입 시각, `PROMOTION_FAILED`는 단계·사유가 필수, `APPROVED`는 사유만 비움, 그 밖의 상태는 모두 비움).
+
+| 단계 | 하는 일 | 실패 문구 |
+| --- | --- | --- |
+| `RESERVE_SPACE` | 새 공개 DB 몫 예약(쓰기 잠금 전) | 승인되었으나 앱 DB 공간 확보 실패로 거부됨 |
+| `LOCK_WRITES` | 이전 공개 DB 쓰기 잠금 | 승인되었으나 쓰기 잠금 실패로 거부됨 |
+| `CLONE` | 새 공개 DB 만들기·복제 | 승인되었으나 공개 DB 복제 실패로 거부됨 |
+| `MIGRATE` | release 커밋, PreSync 마이그레이션 Job | 승인되었으나 마이그레이션 실패로 거부됨 |
+| `RESTART` | 같은 이미지 pod 재시작, Healthy | 승인되었으나 새 버전 기동 실패로 거부됨 |
+| `SWITCH_ROUTE` | 공개 주소 전환, 이전 공개 release 삭제 | (실패 처리로 가지 않고 이어 감) |
+| `UNLOCK_WRITES` | 이전 DB 접속 회수, 쓰기 잠금 해제 → `APPROVED` | (실패 처리로 가지 않고 이어 감) |
 
 ### `publish_request_data_source` (공개 요청 - 데이터 소스, N:N)
 
@@ -206,6 +227,52 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | --- | --- | --- | --- | --- |
 | `publish_request_id` | BIGINT | ✔ | | 공개 요청 ID (PK, FK → `publish_request`) |
 | `data_source_id` | BIGINT | ✔ | | 사용 데이터 소스 ID (PK, FK → `data_source`) |
+
+## 앱 전용 DB 테이블
+
+앱 전용 DB([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))의 목록과 SQL 콘솔 기록입니다. 배포 플랫폼이 쓰고, 운영 관리는 정리 판정 함수의 백업 대상(`APP_DB`)에서 `app_database`를 읽습니다([0010](db-changes/0010-2026-10-29-app-database.md)).
+
+### `app_database` (앱 전용 DB)
+
+공용 RDS에 앱·버전(환경)마다 하나씩 만든 DB입니다. DB를 지워도 행은 남기고 `DROPPED`로 바꿉니다. `DROPPED`가 아닌 행 수가 용량 예약(DB마다 500MB, 앱 몫 20GB, 최대 40개)이고, 배포 플랫폼은 advisory lock 아래에서 예약을 계산하고 `CREATING` 행을 넣은 뒤 DB를 만듭니다(ADR 13절).
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `app_database_id` | BIGINT | ✔ | IDENTITY | 앱 DB ID (PK) |
+| `app_id` | BIGINT | ✔ | | 앱 ID (FK → `app`) |
+| `env` | `app_env` | ✔ | | 환경. `DEV`는 확인용 pod의 테스트 DB, `PROD`는 공개 pod의 공개 DB |
+| `name` | VARCHAR(63) | | 생성 열 | RDS의 DB 이름 `app_{앱 ID}_{앱 DB ID}`. 행을 넣으면 정해지므로 `INSERT … RETURNING name`으로 받습니다. |
+| `status` | `app_database_status` | ✔ | `CREATING` | `CREATING`(예약·만들기·복제·마이그레이션 중) → `ACTIVE`(그 환경 pod가 씀) → `RETIRED`(교체·전환 실패로 백업·삭제 대기) → `DROPPED`(지움). 만들다 실패하면 바로 `DROPPED` |
+| `deployment_id` | VARCHAR(64) | | | 이 DB를 쓰는 release의 배포 ID(`{앱 ID}-{UUID 32자리}`, 배포 정의 저장소 `releases/` 아래 이름) |
+| `publish_request_id` | BIGINT | | | 이 DB를 만든 공개 요청 ID (FK → `publish_request`). 공개 승인 전환의 복제본만 있습니다. |
+| `size_bytes` | BIGINT | | | 마지막으로 잰 크기(`pg_database_size`, 바이트). 1분마다 잽니다. |
+| `size_measured_at` | TIMESTAMPTZ | | | 크기를 잰 일시 |
+| `migration_duration_ms` | INTEGER | | | 마이그레이션이 걸린 시간(밀리초, Flyway initContainer 시작~종료). 적용할 마이그레이션이 없었으면 비어 있습니다. 30초를 넘으면 경고합니다(ADR 14절). |
+| `backup_key` | VARCHAR(500) | | | 지우기 전 백업의 S3 키(`backup/{앱 ID}/db/{DB 이름}.dump`). 공개 DB만 백업합니다. |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 만든(예약한) 일시 |
+| `dropped_at` | TIMESTAMPTZ | | | 지운 일시. `DROPPED`일 때만 있습니다(`ck_app_database_dropped`). |
+
+- 앱·환경마다 `ACTIVE`는 하나입니다(`uk_app_database_active`). 공개 승인 전환은 주소를 바꿀 때 한 트랜잭션에서 이전 행을 `RETIRED`, 새 행을 `ACTIVE`로 바꿉니다.
+
+### `app_sql_audit` (앱 DB SQL 콘솔 실행 기록)
+
+포털·운영 관리 SQL 콘솔(SQL-01·02)의 실행마다 한 행입니다(ADR 8·10절). 1년 보관하고, 수정은 트리거(`app_sql_audit_no_update`)가 막으며 보관 기간이 지난 행을 지우는 것만 됩니다. 문장 원문에 값이 있을 수 있어 MCP로 열지 않습니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `app_sql_audit_id` | BIGINT | ✔ | IDENTITY | 실행 기록 ID (PK) |
+| `app_id` | BIGINT | ✔ | | 앱 ID (FK → `app`) |
+| `env` | `app_env` | ✔ | | 환경(`DEV` 테스트 DB, `PROD` 공개 DB) |
+| `app_database_id` | BIGINT | ✔ | | 실행한 앱 DB ID (FK → `app_database`) |
+| `member_id` | BIGINT | ✔ | | 실행한 회원 ID (FK → `member`) |
+| `account` | `app_db_account` | ✔ | | 접속한 계정 종류. `RW`는 제한 계정(`<env>-rw`, 담당자 콘솔), `ADMIN`은 관리 계정(`<env>-admin`, 관리자 콘솔) |
+| `statement` | TEXT | ✔ | | 실행한 문장 원문 |
+| `is_write` | BOOLEAN | | | 쓰기 문장인지. 공개 DB를 `READ ONLY`로 먼저 실행해 DB가 판정하며, 판정하지 않았으면 비어 있습니다. |
+| `row_count` | BIGINT | | | 처리 행 수(조회는 돌려준 행, 쓰기는 바뀐 행). 실패했으면 비어 있습니다. |
+| `duration_ms` | INTEGER | | | 실행에 걸린 시간(밀리초). DB에 보내지 않았으면 비어 있습니다. |
+| `sqlstate` | VARCHAR(5) | | | 결과 SQLSTATE(성공 `00000`). DB에 보내기 전에 플랫폼이 거절했으면 비어 있습니다. |
+| `client_ip` | VARCHAR(45) | | | 요청한 IP |
+| `executed_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 실행 일시 |
 
 ## 운영 관리 전용 테이블
 
@@ -316,7 +383,16 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | INDEX | `ix_publish_request_app_id` | `publish_request(app_id)` |
 | INDEX | `ix_publish_request_requester_id` | `publish_request(requester_id)` |
 | INDEX | `ix_publish_request_reviewer_id` | `publish_request(reviewer_id)` |
-| UNIQUE (부분) | `uk_publish_request_app_pending` | `publish_request(app_id)`, `status = 'PENDING'`인 행만. 앱마다 승인 대기 요청은 하나뿐입니다. |
+| UNIQUE (부분) | `uk_publish_request_app_pending` | `publish_request(app_id)`, `status IN ('PENDING', 'PROMOTING')`인 행만. 앱마다 승인 대기·전환 중 요청은 하나뿐입니다. |
+| CHECK | `ck_publish_request_promotion` | `publish_request`의 상태와 전환 칸(`promotion_step`, `promotion_step_at`, `promotion_error`)이 맞음([공개 승인 전환](#공개-승인-전환)) |
+| INDEX | `ix_app_database_app_id_env` | `app_database(app_id, env)` |
+| INDEX | `ix_app_database_publish_request_id` | `app_database(publish_request_id)` |
+| UNIQUE (부분) | `uk_app_database_active` | `app_database(app_id, env)`, `status = 'ACTIVE'`인 행만. 앱·환경마다 쓰는 DB는 하나 |
+| CHECK | `ck_app_database_dropped` | `status = 'DROPPED'`이면 `dropped_at`이 있고, 아니면 없음 |
+| INDEX | `ix_app_sql_audit_app_id_executed_at` | `app_sql_audit(app_id, executed_at)`. 앱별 실행 기록(SQL-03) |
+| INDEX | `ix_app_sql_audit_app_database_id` | `app_sql_audit(app_database_id)` |
+| INDEX | `ix_app_sql_audit_member_id` | `app_sql_audit(member_id)` |
+| INDEX | `ix_app_sql_audit_executed_at` | `app_sql_audit(executed_at)`. 1년 지난 행 정리 |
 | INDEX | `ix_publish_request_data_source_data_source_id` | `publish_request_data_source(data_source_id)` |
 | FK | `fk_app_owner` | `app.owner_id` → `member.member_id` |
 | FK | `fk_app_template` | `app.template_id` → `template.template_id` |
@@ -332,6 +408,11 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | FK | `fk_publish_request_reviewer_id` | `publish_request.reviewer_id` → `member.member_id` |
 | FK | `fk_prds_request` | `publish_request_data_source.publish_request_id` → `publish_request.publish_request_id` |
 | FK | `fk_prds_ds` | `publish_request_data_source.data_source_id` → `data_source.data_source_id` |
+| FK | `fk_app_database_app` | `app_database.app_id` → `app.app_id` |
+| FK | `fk_app_database_publish_request` | `app_database.publish_request_id` → `publish_request.publish_request_id` |
+| FK | `fk_app_sql_audit_app` | `app_sql_audit.app_id` → `app.app_id` |
+| FK | `fk_app_sql_audit_app_database` | `app_sql_audit.app_database_id` → `app_database.app_database_id` |
+| FK | `fk_app_sql_audit_member` | `app_sql_audit.member_id` → `member.member_id` |
 | INDEX | `ix_lifecycle_event_app_id_created_at` | `lifecycle_event(app_id, created_at)` (운영 관리 전용) |
 | INDEX | `ix_lifecycle_event_actor_id` | `lifecycle_event(actor_id)` (운영 관리 전용) |
 | FK | `fk_lifecycle_event_app` | `lifecycle_event.app_id` → `app.app_id` (운영 관리 전용) |
