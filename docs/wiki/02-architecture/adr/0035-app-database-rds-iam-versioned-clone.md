@@ -631,4 +631,4 @@ ALTER ROLE "app-12.dev-rw"  SET log_min_duration_statement = '1s';
 - [x] ~~연결 한도 3에 맞춘 템플릿 연결 풀과 한도를 넘은 DB의 공간을 되찾는 방식~~ → 템플릿 연결 풀 최대 1(이전 pod 1 + 새 pod 1 + SQL 콘솔 1, 복제 수를 올리면 한도도 2×복제 수+1로 함께 올림, [7](#7-연결-수)), 공간은 관리자만 운영 관리 서비스 상세 「앱 DB」의 「공간 정리」(`VACUUM FULL`)로 되찾고 담당자는 지운 뒤 관리자에게 요청([13](#13-용량-관리)). 사용자 결정 2026-10-28
 - [ ] Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지(차트 작업 4에서 확인)
 - [ ] 앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)
-- [ ] `PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)
+- [x] ~~`PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)~~ → 이름은 그대로 확정, 전환 단계 `promotion_step`과 실패 문구 「승인되었으나 {단계} 실패로 거부됨」(S15P31A406-342, [DB 변경 0009](../db-changes/0009-2026-10-29-app-database.md))
