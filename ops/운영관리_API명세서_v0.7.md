@@ -41,7 +41,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `Operation` | `STOP` `RESTART` `RESTORE` `DISPOSE` | 비동기 작업 종류. `RESTORE`는 비활성 앱의 백업 복구(LC-04). `ARCHIVE`는 지난 기록에만 있음 |
 | `OperationStatus` | `IN_PROGRESS` `SUCCEEDED` `FAILED` | 작업 결과 |
 | `Stage` | `ACTIVE` `INACTIVE` `STOPPED` `DISPOSED` | 정리 단계. `ACTIVE`·`INACTIVE`는 가동 상태에서 계산 |
-| `BackupTarget` | `NONE` `SHARED_DB_TABLES` `POD_DB` | 비활성화 전 백업 대상(9.3.5). 테이블명이 있는 공용 DB 앱 전용 테이블이 있으면 `SHARED_DB_TABLES`, 아니면 `NONE`. `POD_DB`는 지금 나오지 않음(앱 DB 볼륨이 생기면 씀) |
+| `BackupTarget` | `NONE` `SHARED_DB_TABLES` `POD_DB` `APP_DB` | 비활성화 전 백업 대상(9.3.5). 앱 전용 DB의 공개 DB가 있으면 `APP_DB`(DB 변경 0010, 운영 관리의 백업·삭제는 S15P31A406-350 전까지 사전 점검 실패), 테이블명이 있는 공용 DB 앱 전용 테이블이 있으면 `SHARED_DB_TABLES`, 아니면 `NONE`. `POD_DB`는 지금 나오지 않음(앱 DB 볼륨이 생기면 씀) |
 | `EventType` | 기능 명세 0.3의 `lifecycle_event.event_type` 값 그대로 | 처리 이력 |
 | `Action` | `STOP` `RESTART` `RESTORE` `EXTEND` `CHANGE_OWNER` | 요청한 사람이 지금 할 수 있는 동작. `RESTORE`는 복구할 수 있는 비활성 앱이고 백업 삭제일 전일 때만 |
 

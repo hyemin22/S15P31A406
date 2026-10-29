@@ -316,8 +316,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             insertAppDatabase(testOnly, "DEV", "ACTIVE")
             insertAppDatabase(testOnly, "PROD", "CREATING")
 
-            // 운영 관리 코드가 APP_DB를 받기 전(S15P31A406-350)이라 함수 값을 직접 읽습니다.
-            assertEquals("APP_DB", backupTargetOf(published))
+            assertEquals(BackupTarget.APP_DB, find(published).backupTarget)
             // 공개 DB가 없으면 이전 판정이고, 테이블명이 없는 앱 전용 테이블은 백업할 데이터가 없습니다(0011).
             assertEquals(BackupTarget.NONE, find(testOnly).backupTarget)
         }
@@ -552,14 +551,6 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             status,
         )
     }
-
-    private fun backupTargetOf(appId: Long): String? =
-        jdbcTemplate.queryForObject(
-            "SELECT backup_target FROM ops_app_lifecycle(?) WHERE app_id = ?",
-            String::class.java,
-            TODAY,
-            appId,
-        )
 
     private fun insertEvent(
         appId: Long,

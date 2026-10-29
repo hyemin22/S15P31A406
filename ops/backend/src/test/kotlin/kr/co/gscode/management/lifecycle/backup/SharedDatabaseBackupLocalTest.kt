@@ -154,6 +154,7 @@ class SharedDatabaseBackupLocalTest {
                 assertFailsWith<IllegalStateException> { service.backup(S3BackupStoreTest.operation(), BackupTarget.SHARED_DB_TABLES) }
                 assertFailsWith<IllegalArgumentException> { service.precheck(123, BackupTarget.SHARED_DB_TABLES) }
                 assertFailsWith<IllegalArgumentException> { service.precheck(7, BackupTarget.POD_DB) }
+                assertFailsWith<IllegalArgumentException> { service.precheck(7, BackupTarget.APP_DB) }
                 assertTrue(server.objects.isEmpty())
             }
         }
