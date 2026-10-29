@@ -37,7 +37,7 @@ val launcherBundle =
         }
         from(rootProject.file("development-guardrail/plugins")) {
             into("plugins")
-            include("**/*.json", "**/*.md", "**/*.ps1", "**/*.html", "**/*.yaml")
+            include("**/*.json", "**/*.md", "**/*.ps1", "**/*.html", "**/*.yaml", "**/*.css")
             include("gscode/skills/gscode-plan/assets/selection-ui/**")
             exclude("**/__pycache__/**", "**/node_modules/**")
         }
@@ -69,6 +69,8 @@ val verifyLauncherBundle =
                         "plugins/gscode/mcp.json",
                         "plugins/gscode/.mcp.json",
                         "plugins/gscode/skills/gscode-plan/SKILL.md",
+                        "plugins/gscode/skills/gscode-plan/scripts/dynamic-preview.ps1",
+                        "plugins/gscode/skills/gscode-plan/assets/preview-theme.css",
                         "plugins/gscode/skills/gscode-deploy/SKILL.md",
                         "plugins/gscode/skills/gscode-plan/assets/selection-ui/index.html",
                     )

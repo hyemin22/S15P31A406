@@ -26,4 +26,4 @@ create_project 성공으로 projectId를 확인한 뒤, 이번에 저장한 기�
 & (Join-Path $launcherRoot 'windows/Open-Project.ps1') -ProjectId $projectId -CloneUrl $cloneUrl -Client claude
 ```
 
-도우미는 저장소 주소·origin을 검사하고 기존 코드·기획서를 보존한다. Claude Desktop의 Code 탭에 폴더와 시작 문구를 준비하며, 폴더 열기 확인과 문구 전송은 사용자가 한다. opened=true는 실행 요청이지 개발·로그인 완료가 아니다. 코드 수정 전에 새 대화에서도 AGENTS.md·CLAUDE.md와 회사 규칙을 확인하고 구현 계획을 먼저 보여 준다.
+도우미는 저장소 주소·origin을 검사하고 기존 코드·기획서를 보존한다. Claude Desktop의 Code 탭에 폴더와 시작 문구를 준비하며, 폴더 열기 확인과 문구 전송은 사용자가 한다. opened=true는 실행 요청이지 개발·로그인 완료가 아니다. 새 대화에서도 AGENTS.md·CLAUDE.md와 회사 규칙을 확인하고 디자인·레이아웃 시안을 보여 주어 한 번 승인받는다. 별도 구현 계획 승인은 추가하지 않으며 승인 후 범위 내 구현·검사는 자율 수행한다.
