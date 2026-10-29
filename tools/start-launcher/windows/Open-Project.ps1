@@ -18,7 +18,7 @@ $planInfo = if ($repository.planPath) { '기획서는 ' + [IO.Path]::GetFileName
 $session = [pscustomobject]@{
   client = $Client
   workspace = $repository.workspace
-  prompt = '이 GSCode 앱의 개발을 이어가줘. ' + $planInfo + ' AGENTS.md를 읽고 코드 작성 전 get_rules로 회사 규칙을 확인해줘. 먼저 구현 계획을 보여 주고, 내 확인을 받은 뒤 수정해줘. 프로젝트나 GitLab 저장소를 새로 만들지 마.'
+  prompt = '이 GSCode 앱의 개발을 이어가줘. ' + $planInfo + ' 저장소 루트의 AGENTS.md를 읽고 코드 작성 전 get_rules로 회사 규칙을 확인해줘. 먼저 구현 계획을 보여 주고, 내 확인을 받은 뒤 수정해줘. 프로젝트나 GitLab 저장소를 새로 만들지 마.'
 }
 $opened = Start-GSCodeSession $root $session ('dev-project-' + $ProjectId)
 [pscustomobject]@{ path = $repository.workspace; planPath = $repository.planPath; opened = $opened } | ConvertTo-Json -Compress

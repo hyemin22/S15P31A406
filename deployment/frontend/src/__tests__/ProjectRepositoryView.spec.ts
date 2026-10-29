@@ -100,6 +100,11 @@ describe('ProjectRepositoryView', () => {
     expect(wrapper.text()).toContain(
       `https://gitlab.example.com/${REPO_PATH}.git 저장소를 클론하고`,
     )
+    // 템플릿에 있는 파일과 명령만 가리키고, 코드를 고치기 전에 회사 규칙을 조회하게 한다
+    expect(wrapper.text()).toContain('저장소 루트의 AGENTS.md를 먼저 읽어 줘')
+    expect(wrapper.text()).toContain('코드를 고치기 전에 get_rules로 회사 규칙을 확인하고')
+    expect(wrapper.text()).toContain('README.md의 「커밋 전에」 검사')
+    expect(wrapper.text()).not.toContain('gscode:check')
     expect(wrapper.text()).toContain(`git clone https://gitlab.example.com/${REPO_PATH}.git`)
     expect(wrapper.text()).toContain('GitLab 초대를 수락한 뒤')
     expect(wrapper.findAll('a[href="/apps/7"]').map((link) => link.text())).toContain(
