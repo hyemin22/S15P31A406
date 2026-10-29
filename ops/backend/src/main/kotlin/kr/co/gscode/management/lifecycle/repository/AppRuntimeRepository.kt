@@ -202,6 +202,45 @@ class AppRuntimeRepository(
             .list()
             .firstOrNull()
 
+    /**
+     * 마지막 비활성화(`DISPOSED`) 기록의 백업 S3 키를 조회한다. 백업 복구(9.3.12)가 이 백업을 되살린다.
+     *
+     * @param appId 앱 ID
+     * @return 백업 S3 키. 비활성화 기록이 없거나 백업할 데이터가 없던 앱이면 null
+     */
+    fun findDisposedBackupKey(appId: Long): String? =
+        jdbcClient
+            .sql(
+                """
+                SELECT e.backup_key FROM lifecycle_event e
+                WHERE e.app_id = :appId AND e.event_type = 'DISPOSED'
+                ORDER BY e.lifecycle_event_id DESC
+                LIMIT 1
+                """.trimIndent(),
+            ).param("appId", appId)
+            .query(String::class.java)
+            .list()
+            .firstOrNull()
+
+    /**
+     * 비활성이 아닌 다른 앱이 이 앱과 같은 이름이나 도메인을 쓰는지 확인한다. 쓰면 복구해 상태를 바꿀 때 UNIQUE 제약에 막힌다.
+     * 배포 플랫폼은 복구할 수 있는 앱의 이름·도메인을 다른 앱에 주지 않지만, 그 규칙 전에 만든 앱이 있을 수 있다.
+     *
+     * @param appId 앱 ID
+     */
+    fun isNameOrDomainTaken(appId: Long): Boolean =
+        jdbcClient
+            .sql(
+                """
+                SELECT EXISTS (
+                  SELECT 1 FROM app a JOIN app o ON o.app_id <> a.app_id AND (o.name = a.name OR o.domain = a.domain)
+                  WHERE a.app_id = :appId AND o.status <> 'DISPOSED'
+                )
+                """.trimIndent(),
+            ).param("appId", appId)
+            .query(Boolean::class.java)
+            .single()
+
     /** 배포 산출물이 있는 환경을 앱의 환경으로 본다(기능 명세서 0.4). */
     private fun ResultSet.toRuntime(): AppRuntime =
         AppRuntime(

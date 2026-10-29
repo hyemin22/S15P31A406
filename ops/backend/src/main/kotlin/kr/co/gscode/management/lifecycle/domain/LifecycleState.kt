@@ -70,19 +70,32 @@ data class LifecycleState(
     fun purgeDue(today: LocalDate): Boolean = restorable && currentOperation == null && nextStageOn?.isAfter(today) == false
 
     /**
+     * 백업으로 복구(9.3.12)할 수 있는지. 복구할 수 있는 비활성 앱이고 백업 삭제일 전이다.
+     * 백업 삭제일에는 최종 정리가 자원을 지우므로 그날부터는 시작하지 않는다.
+     *
+     * @param today KST 기준 오늘
+     */
+    fun canRestore(today: LocalDate): Boolean = restorable && nextStageOn?.isAfter(today) == true
+
+    /**
      * 요청한 사람이 지금 할 수 있는 동작을 구한다(API 명세서 `allowedActions`). 화면은 이 값으로 버튼을 그린다.
      * 관리자만 동작할 수 있고, 진행 중인 작업이 있으면 아무 동작도 할 수 없다.
      *
      * @param roles 요청한 사람의 역할
+     * @param today KST 기준 오늘(복구 기한)
      * @return 상태(기능 명세서 0.1)별로 허용된 동작
      */
-    fun allowedActions(roles: Set<PlatformRole>): List<AppAction> {
+    fun allowedActions(
+        roles: Set<PlatformRole>,
+        today: LocalDate,
+    ): List<AppAction> {
         if (PlatformRole.ADMIN !in roles || currentOperation != null) return emptyList()
         return when (status) {
             AppStatus.DEVELOPING, AppStatus.OPERATING -> listOf(AppAction.STOP, AppAction.EXTEND, AppAction.CHANGE_OWNER)
             AppStatus.STOPPED -> listOf(AppAction.RESTART)
             // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없고, 다음 정리 배치가 폐기한다.
-            AppStatus.ARCHIVED, AppStatus.DISPOSED -> emptyList()
+            AppStatus.ARCHIVED -> emptyList()
+            AppStatus.DISPOSED -> if (canRestore(today)) listOf(AppAction.RESTORE) else emptyList()
         }
     }
 
@@ -153,6 +166,9 @@ data class StageCounts(
 enum class AppAction {
     STOP,
     RESTART,
+
+    /** 비활성 앱을 백업으로 복구(LC-04) */
+    RESTORE,
     EXTEND,
     CHANGE_OWNER,
 }

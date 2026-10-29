@@ -4,7 +4,7 @@ import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 
 /**
- * 폐기 전 백업(기능 명세서 9.3.5). 폐기 절차(9.3.9)가 데이터를 지우기 직전에 한 번 만든다. 백업은 S3 `backup/{projectId}/{yyyyMMddHHmmss}.dump`에 두고, 실패하면 예외를 던진다.
+ * 폐기 전 백업(기능 명세서 9.3.5)과 백업 복구(9.3.12). 폐기 절차(9.3.9)가 데이터를 지우기 직전에 한 번 만들고, 복구 절차가 되살린다. 백업은 S3 `backup/{projectId}/{yyyyMMddHHmmss}.dump`에 두고, 실패하면 예외를 던진다.
  * 대상이 [BackupTarget.NONE]인 앱에는 부르지 않는다.
  */
 interface AppBackup {
@@ -39,4 +39,30 @@ interface AppBackup {
      * @return 백업 S3 키. 없으면 null
      */
     fun findBackup(operation: RunningOperation): String?
+
+    /**
+     * 복구 사전 점검(9.3.12): 백업 파일이 있는지, 되살릴 테이블을 다른 앱이 쓰지 않는지 확인한다.
+     *
+     * @param appId 앱 ID
+     * @param key 되살릴 백업 S3 키
+     * @param target 백업 대상
+     */
+    fun precheckRestore(
+        appId: Long,
+        key: String,
+        target: BackupTarget,
+    )
+
+    /**
+     * 백업으로 앱 데이터를 되살린다. 테이블을 지우고 다시 만드는 한 트랜잭션이라, 실패하면 바뀌지 않고 다시 실행해도 같은 결과다.
+     *
+     * @param appId 앱 ID
+     * @param key 되살릴 백업 S3 키
+     * @param target 백업 대상
+     */
+    fun restore(
+        appId: Long,
+        key: String,
+        target: BackupTarget,
+    )
 }

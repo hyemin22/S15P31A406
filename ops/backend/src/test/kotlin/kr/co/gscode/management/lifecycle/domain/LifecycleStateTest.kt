@@ -44,20 +44,30 @@ class LifecycleStateTest {
     @Nested
     inner class AllowedActions {
         private val admin = setOf(PlatformRole.ADMIN)
+        private val today = LocalDate.of(2026, 10, 20)
 
         @Test
         fun `가동 상태의 관리자는 중지·연장·담당 변경을 할 수 있다`() {
             assertEquals(
                 listOf(AppAction.STOP, AppAction.EXTEND, AppAction.CHANGE_OWNER),
-                state(AppStatus.OPERATING).allowedActions(admin),
+                state(AppStatus.OPERATING).allowedActions(admin, today),
             )
         }
 
         @Test
-        fun `중지된 앱은 재시작만, 2단계 전에 보관된 앱과 폐기된 앱은 동작이 없다`() {
-            assertEquals(listOf(AppAction.RESTART), state(AppStatus.STOPPED).allowedActions(admin))
-            assertEquals(emptyList(), state(AppStatus.ARCHIVED).allowedActions(admin))
-            assertEquals(emptyList(), state(AppStatus.DISPOSED).allowedActions(admin))
+        fun `중지된 앱은 재시작만, 2단계 전에 보관된 앱은 동작이 없다`() {
+            assertEquals(listOf(AppAction.RESTART), state(AppStatus.STOPPED).allowedActions(admin, today))
+            assertEquals(emptyList(), state(AppStatus.ARCHIVED).allowedActions(admin, today))
+        }
+
+        @Test
+        fun `비활성 앱은 복구할 수 있으면 백업 삭제일 전날까지 복구할 수 있다`() {
+            val restorable = { on: LocalDate -> state(AppStatus.DISPOSED, nextStageOn = on, restorable = true) }
+
+            assertEquals(listOf(AppAction.RESTORE), restorable(today.plusDays(1)).allowedActions(admin, today))
+            assertEquals(emptyList(), restorable(today).allowedActions(admin, today))
+            // 배포 플랫폼에서 지웠거나 최종 정리한 앱
+            assertEquals(emptyList(), state(AppStatus.DISPOSED, nextStageOn = today.plusDays(1)).allowedActions(admin, today))
         }
 
         @Test
@@ -68,12 +78,12 @@ class LifecycleStateTest {
                     currentOperation = LifecycleState.CurrentOperation(Operation.STOP, OffsetDateTime.now(), 1),
                 )
 
-            assertEquals(emptyList(), running.allowedActions(admin))
+            assertEquals(emptyList(), running.allowedActions(admin, today))
         }
 
         @Test
         fun `승인자는 읽기만 하므로 동작이 없다`() {
-            assertEquals(emptyList(), state(AppStatus.OPERATING).allowedActions(setOf(PlatformRole.REVIEWER)))
+            assertEquals(emptyList(), state(AppStatus.OPERATING).allowedActions(setOf(PlatformRole.REVIEWER), today))
         }
     }
 
@@ -82,6 +92,7 @@ class LifecycleStateTest {
         inactive: Boolean = false,
         nextStageOn: LocalDate? = null,
         currentOperation: LifecycleState.CurrentOperation? = null,
+        restorable: Boolean = false,
     ) = LifecycleState(
         appId = 1,
         status = status,
@@ -100,6 +111,6 @@ class LifecycleStateTest {
         latestBackup = null,
         backupTarget = BackupTarget.NONE,
         disposeNoticeDue = false,
-        restorable = false,
+        restorable = restorable,
     )
 }

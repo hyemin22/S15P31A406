@@ -329,6 +329,18 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             check("find backup" !in failing) { "백업 조회 실패" }
             return keys[operation.startedEventId]
         }
+
+        override fun precheckRestore(
+            appId: Long,
+            key: String,
+            target: BackupTarget,
+        ) = error("비활성화는 복구하지 않습니다")
+
+        override fun restore(
+            appId: Long,
+            key: String,
+            target: BackupTarget,
+        ) = error("비활성화는 복구하지 않습니다")
     }
 
     private fun record(call: String) {

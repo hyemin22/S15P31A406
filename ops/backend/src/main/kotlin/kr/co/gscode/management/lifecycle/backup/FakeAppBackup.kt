@@ -41,6 +41,20 @@ class FakeAppBackup(
 
     override fun findBackup(operation: RunningOperation): String? = backups[operation.startedEventId]
 
+    override fun precheckRestore(
+        appId: Long,
+        key: String,
+        target: BackupTarget,
+    ) = Unit
+
+    override fun restore(
+        appId: Long,
+        key: String,
+        target: BackupTarget,
+    ) {
+        log.warn("[가짜 백업] 실제로 되살리지 않습니다. appId={}, key={}", appId, key)
+    }
+
     private companion object {
         val KEY_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
     }

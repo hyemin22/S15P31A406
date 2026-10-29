@@ -85,6 +85,19 @@ class LifecycleController(
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restart(projectId))
 
     @Operation(
+        summary = "LC-04 백업 복구",
+        description =
+            "권한: 관리자. 비활성(DISPOSED) 앱의 백업 복구 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
+                "마지막 비활성화 때 만든 백업으로 앱 데이터를 되살리고 중단(STOPPED) 상태가 되며, 재시작(OPS-07)하면 다시 쓸 수 있습니다. " +
+                "정리 배치가 비활성화한 앱이 아니거나, 백업 삭제일(nextStageOn)이 됐거나, 진행 중 작업이 있으면 409 ERR-SVC-01.",
+    )
+    @PostMapping("/services/{projectId}/restore")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun restore(
+        @PathVariable projectId: Long,
+    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restore(projectId))
+
+    @Operation(
         summary = "LC-02 사용 기간 연장",
         description =
             "권한: 담당자(자기 앱이 미접속일 때), 관리자(가동 중인 모든 앱). 사용 기한을 지금부터 90일로 바꾸고 EXTENDED를 기록한 뒤 담당자에게 알립니다. " +
