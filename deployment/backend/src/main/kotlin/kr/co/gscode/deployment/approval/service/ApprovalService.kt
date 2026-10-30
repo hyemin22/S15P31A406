@@ -41,6 +41,7 @@ class ApprovalService(
     private val reviewResultNotifier: ReviewResultNotifier,
     private val appRepository: AppRepository,
     private val appCleanupGuard: AppCleanupGuard,
+    private val appDatabasePromoter: AppDatabasePromoter,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -93,6 +94,10 @@ class ApprovalService(
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
      * ERR-COMMON-07(502)로 응답합니다. 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
      * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
+     *
+     * 앱 DB를 쓰는 앱([AppDatabasePromoter.applies])의 승인은 비동기 전환입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절).
+     * 요청을 PROMOTING으로 두고 바로 돌려주며(APR-03 202), 공개 DB 복제·마이그레이션·재시작·주소 전환이 끝나면 승인(APPROVED)과 알림,
+     * 실패하면 PROMOTION_FAILED와 실패 알림입니다. 앱은 전환을 마칠 때 운영 중이 됩니다.
      */
     @Transactional
     fun decide(
@@ -115,6 +120,10 @@ class ApprovalService(
         if (decision == ReviewDecision.APPROVE) appCleanupGuard.requireNotInCleanup(app)
 
         val decidedAt = OffsetDateTime.now()
+        if (decision == ReviewDecision.APPROVE && appDatabasePromoter.applies(request)) {
+            appDatabasePromoter.start(request, reviewer, comment, decidedAt)
+            return ReviewResultResponse.of(request)
+        }
         request.decide(decision, reviewer, comment, decidedAt)
         if (decision == ReviewDecision.APPROVE) {
             request.app.publish(request.imageName, request.requestedDataSources, decidedAt)

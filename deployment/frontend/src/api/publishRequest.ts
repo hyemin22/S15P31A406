@@ -1,6 +1,6 @@
 // 공개 배포 요청(DEP-02 요청, DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
 
-import type { ApprovalStatus } from './approval'
+import type { ApprovalStatus, PromotionStep } from './approval'
 import type { DataSourcePermission, DataSourceTarget } from './dataSource'
 import { get, post } from './http'
 
@@ -47,6 +47,10 @@ export interface PublishRequestDetail {
   serviceUrl: string
   /** 심사 중인 개발 pod의 확인용 주소 */
   devServiceUrl: string
+  /** 앱 DB 공개 승인 전환의 단계. 앱 DB가 없는 앱은 null */
+  promotionStep?: PromotionStep | null
+  /** 전환 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림) */
+  promotionError?: string | null
 }
 
 /** DEP-02 본문. 공개 범위와 인증 설정은 받지 않습니다(로그인한 사내 사용자 모두). */

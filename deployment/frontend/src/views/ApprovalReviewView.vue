@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { ApprovalDetail, ReviewDecision } from '@/api/approval'
-import { decide, getApproval } from '@/api/approval'
+import { decide, getApproval, promotionFailureLabel } from '@/api/approval'
 import { ApiError } from '@/api/http'
 import { imageVersion } from '@/api/publishRequest'
 import { formatDateTime } from '@/lib/format'
@@ -35,6 +35,8 @@ const commentInvalid = ref(false)
 const reviewForm = ref<{ validate: () => boolean; resetValidation: () => void } | null>(null)
 
 const COMMENT_REQUIRED = '보완 요청은 의견을 적어야 합니다.'
+/** 앱 DB 공개 전환 중인 요청을 다시 읽는 간격 */
+const PROMOTION_POLL_MS = 5000
 /** 의견 없이 보완 요청을 누른 뒤에만 입력란에 오류를 보여 줍니다. 의견을 적으면 오류가 사라집니다. */
 const commentRules: XRule[] = [
   (value) => (commentInvalid.value && !String(value ?? '').trim() ? COMMENT_REQUIRED : true),
@@ -98,6 +100,20 @@ async function submit(decision: ReviewDecision) {
     submitting.value = null
   }
 }
+
+// 앱 DB 공개 전환 중이면 끝날 때까지 상세를 다시 읽습니다.
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => detail.value?.status,
+  (status) => {
+    clearTimeout(pollTimer)
+    if (status === 'PROMOTING' && detail.value) {
+      const publishRequestId = detail.value.publishRequestId
+      pollTimer = setTimeout(() => reload(publishRequestId), PROMOTION_POLL_MS)
+    }
+  },
+)
+onBeforeUnmount(() => clearTimeout(pollTimer))
 
 onMounted(async () => {
   detail.value = await getApproval(props.publishRequestId)
@@ -216,6 +232,22 @@ onMounted(async () => {
             </span>
           </x-box>
           <p class="hp-pre">{{ detail.reviewerComment ?? '의견 없음' }}</p>
+          <p v-if="detail.status === 'PROMOTING'" role="status" class="approval-review__caption">
+            공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다. 끝나면 승인으로 바뀌고
+            요청자에게 알립니다.
+          </p>
+          <template v-if="detail.status === 'PROMOTION_FAILED'">
+            <p class="approval-review__failure">
+              {{ promotionFailureLabel(detail.promotionStep) }}
+            </p>
+            <p class="approval-review__caption">
+              공개 중인 버전과 공개 DB, 확인용 배포는 그대로입니다. 요청자가 고친 뒤 공개 요청을
+              새로 올립니다.
+            </p>
+            <p v-if="detail.promotionError" class="hp-pre approval-review__promotion-error">
+              {{ detail.promotionError }}
+            </p>
+          </template>
           <p v-if="errorMessage" role="status" class="approval-review__caption">
             {{ errorMessage }}
           </p>
@@ -306,5 +338,15 @@ onMounted(async () => {
 }
 .approval-review__link:hover {
   text-decoration: underline;
+}
+.approval-review__failure {
+  color: var(--x-color-fg-error);
+  font-weight: 600;
+}
+.approval-review__promotion-error {
+  max-height: 320px;
+  overflow: auto;
+  font-family: monospace;
+  font-size: 12px;
 }
 </style>

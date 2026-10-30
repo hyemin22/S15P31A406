@@ -60,7 +60,7 @@ class PublishRequestService(
                 ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
         if (app.owner.id != requester.id) throw BusinessException(ErrorCode.FORBIDDEN)
         appCleanupGuard.requireNotInCleanup(app)
-        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS)
         }
         val imageName = checkNotNull(request.imageName).trim()

@@ -107,7 +107,7 @@ class DevDeployStatusService(
             app.advanceDevelopDeploy(id, DevelopDeployStatus.SUCCEEDED)
             return
         }
-        if (publishRequestRepository.existsByAppIdAndStatus(checkNotNull(app.id), PublishRequestStatus.PENDING)) {
+        if (publishRequestRepository.existsByAppIdAndStatusIn(checkNotNull(app.id), PublishRequestStatus.IN_REVIEW)) {
             log.warn("공개 심사 중이라 개발 배포 이미지를 바꾸지 않습니다. projectId={} imageName={}", app.id, imageName)
             app.advanceDevelopDeploy(id, DevelopDeployStatus.SUCCEEDED)
             return

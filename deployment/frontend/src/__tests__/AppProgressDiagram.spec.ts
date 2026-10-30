@@ -524,4 +524,30 @@ describe('AppProgressDiagram', () => {
       expect(wrapper.emitted('changed')).toHaveLength(1)
     })
   })
+
+  it('앱 DB 공개 전환 중이면 공개 심사를 진행 중으로, 실패하면 「승인되었으나 … 실패로 거부됨」으로 보여 준다', () => {
+    const promoting = render({
+      latestReview: {
+        ...REJECTED,
+        status: 'PROMOTING',
+        reviewerComment: null,
+        promotionStep: 'MIGRATE',
+      },
+    })
+    expect(step(promoting, '공개 심사').text()).toContain('승인됨 · 공개 전환 중')
+    promoting.unmount()
+
+    const failed = render({
+      latestReview: {
+        ...REJECTED,
+        status: 'PROMOTION_FAILED',
+        reviewerComment: null,
+        promotionStep: 'RESTART',
+      },
+    })
+    expect(step(failed, '공개 심사').text()).toContain(
+      '승인되었으나 새 버전 기동 실패로 거부됨 · 10.21 14:30',
+    )
+    expect(step(failed, '공개 심사').text()).toContain('확인용 배포는 그대로입니다')
+  })
 })

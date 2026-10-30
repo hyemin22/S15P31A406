@@ -263,6 +263,44 @@ describe('ApprovalReviewView', () => {
     expect(wrapper.text()).toContain('사내 보안 정책에 맞지 않습니다.')
   })
 
+  it('앱 DB 공개 전환이 실패하면 「승인되었으나 마이그레이션 실패로 거부됨」과 실패 사유를 보여준다', async () => {
+    stubApi([
+      {
+        ...PENDING,
+        status: 'PROMOTION_FAILED',
+        reviewer: { memberId: 2, name: '김승인' },
+        reviewerComment: null,
+        closedAt: '2026-10-19T15:00:00+09:00',
+        promotionStep: 'MIGRATE',
+        promotionError: '마이그레이션(Flyway)이 새 공개 DB에서 실패했습니다(종료 코드 1).',
+      },
+    ])
+    const wrapper = await mountReview()
+
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).toContain('승인되었으나 거부됨')
+    expect(wrapper.text()).toContain('승인되었으나 마이그레이션 실패로 거부됨')
+    expect(wrapper.text()).toContain('종료 코드 1')
+    expect(wrapper.text()).toContain('확인용 배포는 그대로입니다')
+  })
+
+  it('공개 전환 중이면 전환 중이라고 알린다', async () => {
+    stubApi([
+      {
+        ...PENDING,
+        status: 'PROMOTING',
+        reviewer: { memberId: 2, name: '김승인' },
+        reviewerComment: null,
+        closedAt: '2026-10-19T15:00:00+09:00',
+        promotionStep: 'CLONE',
+      },
+    ])
+    const wrapper = await mountReview()
+
+    expect(wrapper.text()).toContain('승인됨 · 공개 전환 중')
+    expect(wrapper.text()).toContain('공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 중입니다.')
+  })
+
   it('없는 요청이면 찾을 수 없다고 알린다', async () => {
     stubApi([])
     const wrapper = await mountReview(9999)

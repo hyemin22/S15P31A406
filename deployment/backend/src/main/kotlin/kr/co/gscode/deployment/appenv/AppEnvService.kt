@@ -10,6 +10,8 @@ import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -31,6 +33,7 @@ class AppEnvService(
     private val memberRepository: MemberRepository,
     private val store: AppEnvStore,
     private val deployManifestService: DeployManifestService,
+    private val publishRequestRepository: PublishRequestRepository,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -155,7 +158,10 @@ class AppEnvService(
         if (keys.size > AppEnvRules.MAX_VARIABLES) throw BusinessException(ErrorCode.APP_ENV_LIMIT_EXCEEDED)
     }
 
-    /** 폐기되지 않은 앱 행을 잠그고 담당 현업자인지 확인합니다. 관리자도 값을 바꾸지 않습니다(ADR 0034). */
+    /**
+     * 폐기되지 않은 앱 행을 잠그고 담당 현업자인지 확인합니다. 관리자도 값을 바꾸지 않습니다(ADR 0034).
+     * 앱 DB 공개 승인 전환 중이면 release 커밋이 겹치므로 ERR-ADB-12입니다(ADR 0035).
+     */
     private fun lockForOwner(
         memberId: Long,
         projectId: Long,
@@ -163,6 +169,9 @@ class AppEnvService(
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         if (app.owner.id != activeMember(memberId).id) throw BusinessException(ErrorCode.FORBIDDEN)
         checkSupported(app)
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
+            throw BusinessException(ErrorCode.APP_DB_PROMOTION_IN_PROGRESS)
+        }
         return app
     }
 

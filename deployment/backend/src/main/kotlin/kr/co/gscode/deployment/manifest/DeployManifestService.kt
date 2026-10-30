@@ -160,6 +160,83 @@ class DeployManifestService(
     }
 
     /**
+     * 공개 승인 전환([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절)에서 심사한 release입니다.
+     * 개발 주소가 가리키는 release가 심사한 산출물([imageName])이면 그 release 이름이고, 아니면 ERR-DEP-09(409)입니다.
+     * 저장소 설정이 없거나 digest가 없는 산출물이면 배포 정의를 바꾸지 않으므로 null입니다.
+     */
+    fun reviewedRelease(
+        app: App,
+        imageName: String,
+    ): String? {
+        if (!store.isEnabled || Artifact.parse(imageName) == null) return null
+        val directory = AppDirectory(app)
+        val dev = Routing.parse(store.read(directory.routingFile)).dev ?: throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
+        val release = ReleaseManifest.parse(store.read(directory.releaseFile(dev.release)))
+        if (release?.reference != imageName) throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
+        return dev.release
+    }
+
+    /**
+     * [release]의 `database`를 [database]로 바꿔 커밋합니다. 공개 승인 전환의 3·4단계(`database: {새 공개 DB, env: prod}`)와
+     * 실패 처리 1(테스트 DB로 되돌리기)이 부릅니다. 이미지는 그대로라 같은 이미지 pod가 다른 계정·DB로 다시 뜨고, 그 전에 PreSync 마이그레이션 Job이 돕니다.
+     * 커밋했으면 그 커밋, 이미 같거나 release가 없으면 null입니다.
+     */
+    fun setReleaseDatabase(
+        app: App,
+        release: String,
+        database: ReleaseDatabase?,
+    ): ManifestCommit? {
+        if (!store.isEnabled) return null
+        val directory = AppDirectory(app)
+        val path = directory.releaseFile(release)
+        val text = store.read(path) ?: return null
+        val current = ReleaseManifest.parse(text) ?: return null
+        val target = database?.env ?: "dev"
+        return commitIfChanged(
+            directory,
+            "deploy: ${directory.name} release $release 앱 DB ${database?.name ?: "없음"}($target)",
+            listOf(FileChange(path, current.copy(database = database).render(), text)),
+        )
+    }
+
+    /**
+     * 공개 승인 전환에서 [commit]으로 바꾼 [release]가 반영됐는지입니다. 저장소나 Argo CD 설정이 없으면 기다릴 것이 없어 성공입니다.
+     * - 그 커밋 이후 리비전의 동기화 작업이 `Failed`·`Error`면 PreSync 마이그레이션이 실패한 것입니다(Deployment는 바뀌지 않음).
+     * - 그 커밋 뒤에 시작한 마이그레이션 Job이 성공했거나 그 리비전의 동기화 작업이 성공했으면 마이그레이션이 끝난 것입니다.
+     * - 그 리비전으로 Synced·Healthy이고 마이그레이션이 끝났으면 새 pod가 뜬 것입니다.
+     */
+    fun promotionRollout(
+        app: App,
+        release: String,
+        commit: ManifestCommit?,
+    ): PromotionRollout {
+        if (!store.isEnabled || !argoCd.isEnabled || commit == null) return PromotionRollout(migrated = true, healthy = true)
+        val name = AppDirectory(app).releaseApplication(release)
+        val application = argoCd.findApplication(name)
+        val operationOnCommit = application?.operationRevision?.let { store.isAncestor(commit.sha, it) } == true
+        val job =
+            argoCd.findJobContainer(name, migrationJobName(name), MIGRATE_CONTAINER)?.takeIf { job ->
+                job.startedAt?.let { !it.isBefore(commit.committedAt) } == true
+            }
+        val migrated = job?.isSucceeded == true || (operationOnCommit && application?.operationPhase == "Succeeded")
+        val reflected = application?.syncRevision?.let { store.isAncestor(commit.sha, it) } == true
+        return PromotionRollout(
+            migrated = migrated,
+            healthy = migrated && reflected && application?.isSynced == true && application.isHealthy,
+            failed = operationOnCommit && application?.isOperationFailed == true,
+            job = job,
+        )
+    }
+
+    /** 공개 승인 전환에서 실패한 마이그레이션 Job의 Flyway 로그 끝 [tailLines]줄입니다. 읽지 못하면 null입니다. */
+    fun promotionMigrationLog(
+        app: App,
+        release: String,
+        job: JobContainerState,
+        tailLines: Int,
+    ): String? = argoCd.readLogs(AppDirectory(app).releaseApplication(release), job.namespace, job.podName, MIGRATE_CONTAINER, tailLines)
+
+    /**
      * 개발 배포 단계(DEP-06의 `Deploy Dev`) 결과입니다. 저장소나 Argo CD 설정이 없으면 null이고, 그때는 Jenkins 결과만 봅니다.
      *
      * release를 추가한 커밋 이후의 리비전으로 release와 주소 Application이 모두 Synced·Healthy이면 성공입니다. Argo CD는 이전 커밋 기준으로도
@@ -333,6 +410,17 @@ class DeployManifestService(
         val DEGRADED_GRACE: Duration = Duration.ofMinutes(5)
     }
 }
+
+/**
+ * 공개 승인 전환에서 release 반영 상태입니다. [migrated]는 PreSync 마이그레이션 Job이 끝났는지, [healthy]는 새 pod까지 떴는지,
+ * [failed]는 동기화 작업이 실패했는지(마이그레이션 실패)입니다. [job]은 그 커밋 뒤에 시작한 마이그레이션 Job입니다.
+ */
+data class PromotionRollout(
+    val migrated: Boolean,
+    val healthy: Boolean,
+    val failed: Boolean = false,
+    val job: JobContainerState? = null,
+)
 
 /** 개발 배포 단계(Argo CD 반영)의 결과입니다. */
 enum class DevDeployStage {
