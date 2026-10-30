@@ -164,12 +164,6 @@ const COLUMNS: XTableColumn[] = [
 
 <template>
   <PageHeader title="앱 관리">
-    <template #description>
-      <p>
-        담당 현업자와 상관없이 플랫폼의 모든 앱을 찾습니다. 수정 · 이관 · 삭제는 배포 포털의 앱
-        상세에서 합니다.
-      </p>
-    </template>
     <template #actions>
       <x-button icon="refresh-cw-01" text="새로고침" :disabled="loading" @click="loadList" />
     </template>

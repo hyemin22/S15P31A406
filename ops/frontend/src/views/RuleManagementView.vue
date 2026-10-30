@@ -561,14 +561,7 @@ async function draftFromVersion(bundle: RuleBundle) {
 </script>
 
 <template>
-  <PageHeader title="개발 규칙">
-    <template #description>
-      <p>
-        AI가 GSCode MCP의 get_rules·get_rule로 받는 규칙 묶음입니다. 발행하면 새 버전이 되고 다음
-        배포 요청부터 적용됩니다.
-      </p>
-    </template>
-  </PageHeader>
+  <PageHeader title="개발 규칙" />
 
   <p v-if="loadError" class="x-fc--error" role="alert">{{ loadError }}</p>
   <p v-if="notice" class="x-fc--success" role="status">{{ notice }}</p>
@@ -649,15 +642,6 @@ async function draftFromVersion(bundle: RuleBundle) {
       />
     </template>
 
-    <p v-if="base" class="x-fc--secondary">
-      바탕: {{ draft.baseVersion }} · 검사 버전 {{ base.checkRef }}. 고친 내용은 이 브라우저에만
-      저장되고, 발행해야 AI와 배포 검사에 적용됩니다. 새로 추가한 규칙은 Jenkins 자동 검사 없이 AI
-      안내만 합니다.
-    </p>
-    <p v-else class="x-fc--secondary">
-      바탕: 없음(첫 묶음). 고친 내용은 이 브라우저에만 저장되고, 발행해야 AI와 배포 검사에
-      적용됩니다. 검사 버전과 자동 검사 규칙은 미리보기에서 확인합니다.
-    </p>
     <p v-if="!draftIsCurrent" class="x-fc--error" role="alert">
       이 초안의 바탕({{ draft.baseVersion ?? '없음' }})이 지금 적용 중인 버전({{
         overview?.currentVersion ?? '없음'
