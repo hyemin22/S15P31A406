@@ -144,8 +144,8 @@ class AdvisoryLockLeaderElectionTests : OpsIntegrationTest() {
         val adminId =
             checkNotNull(
                 jdbcTemplate.queryForObject(
-                    "INSERT INTO member (name, sso_subject, employee_no, email, role) " +
-                        "VALUES ('admin', 'sso-admin', 'E-admin', 'admin@example.com', 'ADMIN') RETURNING member_id",
+                    "INSERT INTO member (name, sso_subject, email, role) " +
+                        "VALUES ('admin', 'sso-admin', 'admin@example.com', 'ADMIN') RETURNING member_id",
                     Long::class.java,
                 ),
             )

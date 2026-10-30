@@ -49,6 +49,35 @@ class GitLabDeployManifestStoreTest {
     }
 
     @Test
+    fun `커밋 바로 앞의 파일은 첫 부모 커밋에서 읽고, 첫 커밋이면 null이다`() {
+        server
+            .expect(requestTo("$PROJECT/repository/commits/c2"))
+            .andRespond(
+                withSuccess(
+                    """{"id": "c2", "short_id": "c2", "title": "t", "author_name": "a", "committed_date": "2026-10-30T10:00:00+09:00",
+                       "parent_ids": ["c1"]}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        server
+            .expect(requestTo("$PROJECT/repository/files/apps%2Foil-stock-3%2Frouting.yaml/raw?ref=c1"))
+            .andRespond(withSuccess("dev:\n  release: 3-a\n", MediaType.TEXT_PLAIN))
+        server
+            .expect(requestTo("$PROJECT/repository/commits/c1"))
+            .andRespond(
+                withSuccess(
+                    """{"id": "c1", "short_id": "c1", "title": "t", "author_name": "a", "committed_date": "2026-10-30T10:00:00+09:00",
+                       "parent_ids": []}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        assertEquals("dev:\n  release: 3-a\n", store.readBefore("apps/oil-stock-3/routing.yaml", "c2"))
+        assertNull(store.readBefore("apps/oil-stock-3/routing.yaml", "c1"))
+        server.verify()
+    }
+
+    @Test
     fun `디렉터리 아래 파일만 돌려주고, 디렉터리가 없으면 빈 목록이다`() {
         server
             .expect(requestTo("$PROJECT/repository/tree?path=apps%2Foil-stock-3%2Freleases&ref=e2e%2Fyejun&recursive=true&per_page=100"))

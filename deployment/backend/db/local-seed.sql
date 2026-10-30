@@ -3,9 +3,9 @@
 -- 회원 ID 1은 local 프로필에서 X-Member-Id 헤더로 쓸 수 있습니다.
 -- sso_subject는 인증 서버와 같은 <tid>:<oid> 형식입니다(ADR 0037). 테넌트는 지어낸 값이라 이 회원으로 Entra 로그인은 되지 않습니다.
 
-INSERT INTO "member" ("name", "sso_subject", "employee_no", "email", "role")
-VALUES ('로컬 개발자', '00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000001', 'LOCAL-0001', 'developer@example.com', 'DEVELOPER'),
-       ('로컬 승인자', '00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000002', 'LOCAL-0002', 'reviewer@example.com', 'REVIEWER');
+INSERT INTO "member" ("name", "sso_subject", "email", "role")
+VALUES ('로컬 개발자', '00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000001', 'developer@example.com', 'DEVELOPER'),
+       ('로컬 승인자', '00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000002', 'reviewer@example.com', 'REVIEWER');
 
 -- 표준 템플릿입니다. 프로젝트를 등록하면 템플릿 저장소를 Fork합니다(PROJ-04, ADR 0018). 운영과 같은 gscode 그룹 저장소입니다.
 -- 로컬에서 Fork하려면 .env에 GITLAB_BASE_URL=https://lab.ssafy.com 과 그 저장소를 읽을 수 있는 GITLAB_TOKEN을 넣습니다.

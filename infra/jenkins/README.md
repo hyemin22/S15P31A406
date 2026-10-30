@@ -300,7 +300,7 @@ docker run --rm --entrypoint sh gscode-jenkins:local -c \
 
 ## MCP 실패 사유와 규칙 버전 (S15P31A406-169)
 
-플랫폼은 개발 배포 요청 시 현재 규칙 묶음 버전을 `POLICY_REF`로, 그 묶음의 검사 버전을 `CHECK_REF`로 보냅니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md), S15P31A406-263). 입구 Job은 앱 Job에 그대로 전달하고 `ci/verify.sh`는 `CHECK_REF`(없으면 `POLICY_REF`, 이전 배포 플랫폼 호환)로 검사 구현을 선택합니다. 현재는 검사 버전 `policy-v1.0`(`ci/policies/policy-v1.0.sh`)만 지원하며 `POLICY_REF` 누락·미지원 검사 버전은 실패합니다. 검사 구현을 고르면 `POLICY_REF`를 `CI_STATE/policy-ref`에 기록하고 결과 파일의 `policyRef`는 이 값(AI가 받은 묶음 버전)을 사용합니다. 검사 구현을 선택하지 못하면 `policyRef`는 null입니다.
+플랫폼은 개발 배포 요청 시 현재 규칙 묶음 버전을 `POLICY_REF`로, 그 묶음의 검사 버전을 `CHECK_REF`로 보냅니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md), S15P31A406-263). 입구 Job은 앱 Job에 그대로 전달하고 `ci/verify.sh`는 `CHECK_REF`(없으면 `POLICY_REF`, 이전 배포 플랫폼 호환)로 검사 구현을 선택합니다. 현재는 검사 버전 `policy-v1.0`(`ci/policies/policy-v1.0.sh`, 표준 템플릿 구조 G-04)과 `policy-v1.1`(`ci/policies/policy-v1.1.sh`, v1.0 + 앱 DB 마이그레이션 정적 검사 G-14)을 지원하며 `POLICY_REF` 누락·미지원 검사 버전은 실패합니다. 검사 구현을 고르면 `POLICY_REF`를 `CI_STATE/policy-ref`에 기록하고 결과 파일의 `policyRef`는 이 값(AI가 받은 묶음 버전)을 사용합니다. 검사 구현을 선택하지 못하면 `policyRef`는 null입니다.
 
 규칙 묶음은 운영 관리에서 발행하고, 문장만 바꾼 묶음은 바탕 묶음의 검사 버전을 그대로 씁니다. 그래서 규칙을 발행할 때마다 Jenkins 이미지를 다시 배포하지 않습니다. 새 검사 구현이 필요하면 `ci/policies/<검사 버전>.sh`와 `verify.sh`의 case, 백엔드 공통 모듈의 `RuleChecks`(검사 버전별 자동 검사 규칙, 테스트가 `verify.sh`와 같은지 확인)를 함께 고쳐 Jenkins 이미지를 먼저 배포한 뒤 그 검사 버전으로 발행합니다. 현재 v1.0 검사는 기존 최소 템플릿 구조 검사(G-04)와 테스트 단계(G-05)이며, 전체 정책 검사 추가는 각 담당 작업에서 진행합니다.
 

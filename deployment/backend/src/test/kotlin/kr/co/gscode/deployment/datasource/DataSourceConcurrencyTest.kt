@@ -65,8 +65,8 @@ class DataSourceConcurrencyTest(
         checkNotNull(
             jdbcTemplate.queryForObject(
                 """
-                INSERT INTO member (name, sso_subject, employee_no, email, role)
-                VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', 'ADMIN') RETURNING member_id
+                INSERT INTO member (name, sso_subject, email, role)
+                VALUES ('$name', 'sso-$name', '$name@example.com', 'ADMIN') RETURNING member_id
                 """.trimIndent(),
                 Long::class.java,
             ),

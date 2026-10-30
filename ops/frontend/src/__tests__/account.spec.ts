@@ -18,14 +18,14 @@ afterEach(() => {
 })
 
 describe('loadProfile', () => {
-  it('본인 정보의 사번을 함께 읽고, 응답에 없으면 null로 둔다', async () => {
+  it('본인 정보에서 이름과 역할만 읽는다', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     fetchSpy.mockResolvedValueOnce(
       Response.json({ data: { name: '홍길동', role: 'ADMIN', employeeNo: 'A12345' } }),
     )
-    expect(await loadProfile(AUTH)).toEqual({ name: '홍길동', role: 'ADMIN', employeeNo: 'A12345' })
+    expect(await loadProfile(AUTH)).toEqual({ name: '홍길동', role: 'ADMIN' })
 
     fetchSpy.mockResolvedValueOnce(Response.json({ data: { name: '홍길동', role: 'ADMIN' } }))
-    expect(await loadProfile(AUTH)).toEqual({ name: '홍길동', role: 'ADMIN', employeeNo: null })
+    expect(await loadProfile(AUTH)).toEqual({ name: '홍길동', role: 'ADMIN' })
   })
 })

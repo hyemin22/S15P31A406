@@ -35,7 +35,7 @@ class FailureApiTest(
         jenkins.reset()
         memberId =
             id(
-                "INSERT INTO member (name,sso_subject,employee_no,email) VALUES ('실패','failure','failure','failure@example.com') RETURNING member_id",
+                "INSERT INTO member (name,sso_subject,email) VALUES ('실패','failure','failure@example.com') RETURNING member_id",
             )
         val template = id("INSERT INTO template (name,repo_url) VALUES ('frontend','templates/frontend') RETURNING template_id")
         appId =

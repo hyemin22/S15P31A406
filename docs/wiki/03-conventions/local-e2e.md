@@ -355,6 +355,8 @@ bash infra/k8s/local/publish-sample.sh remove --app sample-static-901
 
 운영과 로컬은 접속 방식만 다릅니다. 앱 DB는 루트 compose의 PostgreSQL에 만들고, 앱 pod는 `host.docker.internal`로 접속합니다.
 
+앱 쪽은 `fullstack` 템플릿이 맞춰 둡니다(S15P31A406-345). 앱 차트가 넣는 `SPRING_DATASOURCE_URL`(`…?wrapperPlugins=`, 플러그인을 모두 끈 비밀번호 접속)과 Secret `app-db-<env>`의 비밀번호로 접속하고, 마이그레이션 Job(`GSCODE_DB_MIGRATE_ONLY=true`)은 웹 서버 없이 Flyway만 돌리고 끝납니다. 템플릿 변경 전에 만든 앱은 이 처리가 없어 Job이 600초 제한으로 실패하므로, 템플릿 README 「앱 전용 DB」와 같은 파일을 앱 저장소에 옮겨야 합니다. 템플릿 jar로 종료 코드를 직접 확인하려면 `GSCODE_TEMPLATE_APP_TEST=1 python -m unittest discover -s development-guardrail/tests/templates`(java·docker 필요)를 돌립니다.
+
 | | 운영 EKS | 로컬 E2E |
 | --- | --- | --- |
 | 앱 DB 서버 | 공용 RDS(플랫폼 DB와 같은 인스턴스) | 루트 compose의 PostgreSQL 16 (호스트 `localhost:15432`, pod `host.docker.internal:15432`) |

@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
  * 2. `CREATE_DATABASE`: 용량을 예약하고(2차 차단) 테스트 DB를 만듭니다. 공개 DB가 있으면 잠그지 않고 그 최신본을 복제하고, 없으면 빈 DB입니다.
  * 3. `MIGRATE`: release에 `database: {name, env: dev}`를 적어 커밋합니다(「커밋 순서」 4). Argo CD가 PreSync 마이그레이션 Job을 돌립니다.
  * 4. `ACTIVATE`: 반영이 성공하면 마이그레이션 걸린 시간을 남기고 새 테스트 DB를 쓰는 것으로 바꾼 뒤(activate) 이전 테스트 DB를 지웁니다.
- *    반영이 실패하면 새 테스트 DB를 지우고(discard) 마이그레이션 로그 끝부분을 실패 사유로 남깁니다.
+ *    반영이 실패하면 마이그레이션 로그 끝부분을 실패 사유로 남기고, 배포 정의를 이전 확인용 release로 되돌린 뒤(없으면 이번 release만 지움) 새 테스트 DB를 지웁니다(discard).
  *
  * 단계와 실패 사유는 앱의 `develop_deploy_db_step`·`develop_deploy_error`에 남아 DEP-06·09가 보여 줍니다. 단계마다 앱 행을 잠가
  * 그사이 새 배포가 시작됐거나(최근 배포가 아님) 공개 심사·정리가 시작됐으면 멈추고 만든 테스트 DB를 지웁니다.
@@ -182,9 +182,11 @@ class DevAppDatabaseDeployer(
             return
         }
 
-        discardQuietly(database)
+        // 배포 정의를 되돌리면 release Application과 마이그레이션 Job이 지워지므로, 로그를 먼저 읽습니다.
         val migrated = job?.isSucceeded == true
         val error = if (migrated) MESSAGE_ACTIVATE_FAILED else migrationFailure(app, deploymentId, job)
+        rollbackRelease(projectId, deploymentId)
+        discardQuietly(database)
         transactionTemplate.executeWithoutResult {
             val locked = appRepository.findByIdForUpdate(projectId) ?: return@executeWithoutResult
             if (migrated) locked.moveDevelopDeployDbStep(deploymentId.value, DevelopDeployDbStep.ACTIVATE, force = true)
@@ -302,6 +304,26 @@ class DevAppDatabaseDeployer(
             .forEach(::discardQuietly)
     }
 
+    /**
+     * 실패한 release를 배포 정의에서 빼고 개발 주소를 이전 확인용 release로 되돌립니다. 이전이 없으면 개발 주소를 비웁니다([DeployManifestService.rollbackDevRelease]).
+     * 지울 테스트 DB를 향해 마이그레이션 Job이 다시 뜨지 않게 하고, 확인용 주소가 살아 있는 release를 가리키게 합니다(S15P31A406-390).
+     * 앱 행을 잠그고 커밋하며, 개발 배포 이미지도 되돌린 release의 산출물로 바꿉니다. 되돌리지 못해도 테스트 DB는 지우고, 다음 확인용 배포가 배포 정의를 바꿉니다.
+     */
+    private fun rollbackRelease(
+        projectId: Long,
+        deploymentId: DeploymentId,
+    ) {
+        try {
+            transactionTemplate.executeWithoutResult {
+                val app = appRepository.findByIdForUpdate(projectId) ?: return@executeWithoutResult
+                val rollback = deployManifestService.rollbackDevRelease(app, deploymentId) ?: return@executeWithoutResult
+                app.developImageName = rollback.reference
+            }
+        } catch (e: RuntimeException) {
+            log.error("실패한 확인용 배포의 배포 정의를 되돌리지 못했습니다. projectId={} deploymentId={}", projectId, deploymentId, e)
+        }
+    }
+
     private fun discardQuietly(database: AppDatabase) {
         if (database.status != AppDatabaseStatus.CREATING) return
         try {
@@ -324,10 +346,11 @@ class DevAppDatabaseDeployer(
         deploymentId: DeploymentId,
         job: JobContainerState?,
     ): String {
-        if (job == null || !job.isFinished) return MESSAGE_MIGRATION_NOT_FINISHED
+        if (job == null) return MESSAGE_MIGRATION_NOT_FINISHED
+        // 제한 시간을 넘긴 Job은 Argo CD가 다시 띄운 것일 수 있어 아직 도는 컨테이너의 로그도 읽습니다(웹 서버가 떠 끝나지 않는 경우 등).
         val log = deployManifestService.migrationLog(app, deploymentId, job, LOG_TAIL_LINES)?.takeIf { it.isNotBlank() }
         return buildString {
-            append(MESSAGE_MIGRATION_FAILED.format(job.exitCode))
+            append(if (job.isFinished) MESSAGE_MIGRATION_FAILED.format(job.exitCode) else MESSAGE_MIGRATION_TIMEOUT)
             if (log == null) {
                 append("\n\n마이그레이션 로그를 읽지 못했습니다. 로컬에서 같은 마이그레이션을 실행해 확인해 주세요.")
             } else {
@@ -392,6 +415,9 @@ class DevAppDatabaseDeployer(
                 "아래 로그를 보고 src/main/resources/db/migration의 SQL을 고친 뒤 다시 배포해 주세요."
         const val MESSAGE_MIGRATION_NOT_FINISHED =
             "마이그레이션이 제한 시간 안에 끝나지 않았거나 시작하지 못했습니다. 마이그레이션이 너무 오래 걸리지 않는지, 앱 DB 설정이 맞는지 확인한 뒤 다시 배포해 주세요."
+        const val MESSAGE_MIGRATION_TIMEOUT =
+            "마이그레이션이 제한 시간(600초) 안에 끝나지 않았습니다. 확인용 pod는 바뀌지 않았습니다. " +
+                "마이그레이션 전용 실행(GSCODE_DB_MIGRATE_ONLY=true)에서 웹 서버가 뜨지 않는지, 오래 걸리는 SQL이 없는지 아래 로그로 확인한 뒤 다시 배포해 주세요."
         const val MESSAGE_ACTIVATE_FAILED =
             "마이그레이션은 끝났지만 새 버전이 테스트 DB로 뜨지 못했습니다. 앱 로그(get_app_logs)에서 기동 오류를 확인해 주세요."
         const val MESSAGE_INTERRUPTED =

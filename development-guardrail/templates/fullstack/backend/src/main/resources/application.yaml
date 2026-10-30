@@ -1,6 +1,33 @@
 spring:
   application:
     name: app
+  # 앱 전용 DB(ADR 0035). 앱 DB를 켠 앱만 배포 플랫폼이 SPRING_DATASOURCE_URL·USERNAME(로컬은 PASSWORD)을 넣습니다.
+  # URL이 없으면 DB 자동 구성을 끄고 DB 없이 뜹니다(global/db/AppDatabaseEnvironment).
+  datasource:
+    # URL은 jdbc:aws-wrapper:postgresql://… 형식입니다. 운영은 wrapperPlugins=iam(RDS IAM 인증), 로컬은 wrapperPlugins=(빈 값)입니다.
+    driver-class-name: software.amazon.jdbc.Driver
+    hikari:
+      # 제한 계정의 연결 한도가 3이라(pod 1 + 재시작 중 새 pod 1 + SQL 콘솔 1) pod마다 연결 하나만 씁니다.
+      maximum-pool-size: 1
+      minimum-idle: 1
+      # 밀리초 단위입니다(5분, 5초).
+      idle-timeout: 300000
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 스키마는 Flyway 마이그레이션으로만 바꿉니다. none·validate 외의 값은 배포 검사가 막습니다.
+      ddl-auto: none
+  flyway:
+    # 앱 기동 때는 마이그레이션하지 않습니다. 배포 플랫폼의 마이그레이션 Job(GSCODE_DB_MIGRATE_ONLY=true)이 돌립니다.
+    enabled: false
+    locations: classpath:db/migration
+    # 대기 중인 마이그레이션 전체를 한 트랜잭션으로 묶어, 하나라도 실패하면 모두 되돌립니다.
+    group: true
+    mixed: false
+    out-of-order: false
+    clean-disabled: true
+    validate-on-migrate: true
 
 server:
   # 배포 설정이 8080 포트를 기준으로 하므로 바꾸지 않습니다.

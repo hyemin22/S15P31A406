@@ -24,7 +24,8 @@ const SELF: ManagedUser = {
   userId: 1,
   name: '테스트 관리자',
   email: 'admin@example.invalid',
-  employeeNo: 'TEST-001',
+  employeeNo: null,
+  department: null,
   role: 'ADMIN',
   status: 'ACTIVE',
   identityProvider: 'CORP',
@@ -36,7 +37,7 @@ const OTHER: ManagedUser = {
   userId: 2,
   name: '테스트 현업자',
   email: 'developer@example.invalid',
-  employeeNo: 'TEST-002',
+
   role: 'DEVELOPER',
   identityProvider: 'DEV',
 }
@@ -107,6 +108,16 @@ describe('UserManagementView', () => {
     expect(getUsers).toHaveBeenCalledWith({ keyword: '', role: null, page: 1, size: 10 })
   })
 
+  it('파싱한 이름·사번·부서를 네이밍 컨벤션으로 표시한다', async () => {
+    vi.mocked(getUsers).mockResolvedValue({
+      items: [{ ...SELF, employeeNo: 'TEST-001', department: 'SSAFY 프로젝트' }],
+      page: 1,
+      totalCount: 1,
+    })
+    const { wrapper } = await mountView()
+    expect(wrapper.text()).toContain('테스트 관리자(TEST-001)/SSAFY 프로젝트')
+  })
+
   it('회원마다 로그인한 Entra 테넌트를 회사·개발용·알 수 없음으로 보여 준다', async () => {
     const legacy: ManagedUser = {
       ...OTHER,
@@ -119,9 +130,9 @@ describe('UserManagementView', () => {
 
     expect(wrapper.findAll('th').map((th) => th.text())).toContain('로그인')
     const rows = wrapper.findAll('tbody tr')
-    expect(rows[0]?.findAll('td')[2]?.text()).toBe('회사')
-    expect(rows[1]?.findAll('td')[2]?.text()).toBe('개발용')
-    expect(rows[2]?.findAll('td')[2]?.text()).toBe('알 수 없음')
+    expect(rows[0]?.findAll('td')[1]?.text()).toBe('회사')
+    expect(rows[1]?.findAll('td')[1]?.text()).toBe('개발용')
+    expect(rows[2]?.findAll('td')[1]?.text()).toBe('알 수 없음')
 
     // 역할 변경 대화상자에도 대상 회원의 로그인 테넌트를 보여 줍니다.
     await openChangeFor(wrapper)
@@ -131,7 +142,7 @@ describe('UserManagementView', () => {
   it('검색어·역할 필터·페이지를 라우트 쿼리에 두고 API로 넘긴다', async () => {
     const { wrapper, router } = await mountView()
 
-    await wrapper.get('input[aria-label="이름 또는 사번 검색"]').setValue(' 테스트 ')
+    await wrapper.get('input[aria-label="이름·사번·부서·이메일 검색"]').setValue(' 테스트 ')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ keyword: '테스트' })

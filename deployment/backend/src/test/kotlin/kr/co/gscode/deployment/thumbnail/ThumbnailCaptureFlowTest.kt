@@ -67,7 +67,7 @@ class ThumbnailCaptureFlowTest(
         argoCd.enabled = true
         ownerId =
             queryForId(
-                "INSERT INTO member (name, sso_subject, employee_no, email) VALUES ('owner', 'sso-o', 'EMP-o', 'o@example.com') RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email) VALUES ('owner', 'sso-o', 'o@example.com') RETURNING member_id",
             )
         otherId = insertMember("other", "DEVELOPER")
         reviewerId = insertMember("reviewer", "REVIEWER")
@@ -333,8 +333,8 @@ class ThumbnailCaptureFlowTest(
         role: String,
     ): Long =
         queryForId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role) " +
-                "VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role) " +
+                "VALUES ('$name', 'sso-$name', '$name@example.com', '$role') RETURNING member_id",
         )
 
     private fun queryForId(sql: String): Long = jdbcTemplate.queryForObject(sql, Long::class.java)!!

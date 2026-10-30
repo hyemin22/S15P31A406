@@ -521,7 +521,7 @@ class McpAuthorizationServerTests {
     }
 
     private fun loginCookie(): Cookie {
-        val grant = sessions.browserLogin("mcp-subject", "MCP 사용자", "mcp@example.invalid", "mcp-001", existingBrowserToken = null)
+        val grant = sessions.browserLogin("mcp-subject", "MCP 사용자", "mcp@example.invalid", existingBrowserToken = null)
         return Cookie(BrowserCookies.NAME, grant.browserToken)
     }
 

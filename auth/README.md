@@ -10,6 +10,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 - Entra 등록 정보 두 개: 회사 `entra-corp`, 개발용 `entra-dev`(S15P31A406-360). 켜진 것만 로그인 화면에 버튼으로 보임. 개발용은 `AUTH_OIDC_DEV_ENABLED=false`로 끔.
 - 회원 식별자 `sso_subject` = `<tid>:<oid>`. ID 토큰의 tid가 그 등록 정보의 테넌트와 다르면 거절. 같은 사람의 회사·개발용 계정은 서로 다른 회원이며 역할도 따로 줌.
 - 필수 사용자 속성 매핑 후 member 자동 등록. 기본 역할 DEVELOPER, IdP 역할 속성으로 권한을 올리지 않음.
+- 같은 `sso_subject`로 재로그인하면 검증된 이름·이메일·사번·부서를 갱신(S15P31A406-265). 기존 브라우저 세션을 재사용해도 반영하며 회원 ID·역할·활성 상태·생성일은 유지. 비활성 회원은 로그인을 거절하고 프로필 변경을 롤백함. 이름·이메일·사번이 같아도 다른 SSO 식별자의 회원과 합치지 않음.
 - 액세스 JWT: RS256, 최대 15분, iss/sub/aud/iat/exp/jti/sid/roles.
 - 리프레시: RS256 서명 JWT. Redis에는 세션별 memberId·version·expiresAt만 저장하며 토큰 원문은 저장하지 않음. 별도 audience와 token_use로 액세스와 구분.
 - 최초 로그인부터 8시간의 절대 세션 제한. 갱신해도 만료가 연장되지 않음.
@@ -29,7 +30,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 | POST /api/v1/auth/refresh | 리프레시 쿠키 + CSRF 검사 | 액세스 JWT JSON 반환, 리프레시 쿠키 교체 |
 | POST /api/v1/auth/logout | 브라우저/리프레시 쿠키 + CSRF 검사 | 플랫폼 세션 폐기, 쿠키 삭제, 204 |
 | GET /actuator/health | 없음 | 헬스체크 |
-| GET /api/v1/users/me | Authorization: Bearer | 활성 세션의 본인 회원 ID·이름·이메일·사번·역할·로그인 테넌트(identityProvider: CORP·DEV) 조회, 캐시 금지 |
+| GET /api/v1/users/me | Authorization: Bearer | 활성 세션의 본인 회원 ID·이름·사번·부서·이메일·역할·로그인 테넌트(identityProvider: CORP·DEV) 조회, 캐시 금지 |
 | 그 외 API | Authorization: Bearer | JWT + Redis 세션·블랙리스트 검증 |
 
 갱신 응답:
@@ -119,12 +120,13 @@ HTTPS는 ALB/Nginx에서 종료하고 앱 포트는 프록시에서만 접근하
 - 개발용 Entra: AUTH_OIDC_DEV_ISSUER_URI, AUTH_OIDC_DEV_CLIENT_ID, AUTH_OIDC_DEV_CLIENT_SECRET. AUTH_OIDC_DEV_ENABLED=false(기본 true)면 값이 있어도 끕니다. 개발이 끝나면 이 값 하나로 개발용 로그인을 없앱니다.
 - Issuer는 특정 Entra 테넌트의 HTTPS v2 주소입니다. 메타데이터는 Issuer에서 탐색합니다. issuer를 넣으면 Client ID/Secret도 있어야 하고, 두 등록 정보의 테넌트는 달라야 합니다. dev/prod는 하나 이상 켜야 기동합니다.
 - Redirect URI는 AUTH_PUBLIC_ORIGIN 뒤에 /login/oauth2/code/entra-corp, /login/oauth2/code/entra-dev를 붙인 주소이며 각 Entra 앱의 Web Redirect URI에 등록합니다. 운영은 https://auth.gscode.co.kr/login/oauth2/code/entra-dev, .../entra-corp입니다. 로컬 전용 도메인과 게이트웨이 연결은 [인증 개발 가이드](../docs/wiki/03-conventions/auth-sso-development.md#로컬-전용-도메인)를 따릅니다.
-- 사용자 클레임은 등록 정보마다 AUTH_OIDC_<CORP|DEV>_NAME_CLAIM(name), _EMAIL_CLAIM(email), _EMPLOYEE_NUMBER_CLAIM(employeeNo)로 지정합니다. 기본값을 쓰면 항목을 생략합니다. 회원 식별자는 tid·oid로 고정합니다.
+- 사용자 클레임은 등록 정보마다 AUTH_OIDC_<CORP|DEV>_NAME_CLAIM(name), _EMAIL_CLAIM(email)로 지정합니다. 기본값을 쓰면 항목을 생략합니다. 검증된 name은 `이름(사번)/부서`로 파싱하여 세 값을 저장합니다. 별도 employeeNo·부서 클레임은 필요하지 않습니다. 이름·부서는 각 100자, 사번은 영문·숫자·밑줄·하이픈 1~50자이며 형식 오류는 로그인을 거절합니다. 기존 회원은 같은 tid·oid로 로그인하면 프로필을 갱신합니다([DB 변경 0013](../docs/wiki/02-architecture/db-changes/0013-2026-10-29-member-profile-from-display-name.md)).
+- 개발용 Entra 사용자 표시 이름은 `이름(SSAFY 학번)/SSAFY 프로젝트`로 설정하고 다시 로그인합니다. 앱은 부서나 학번을 임의로 보충하지 않습니다. 이전 회원의 employeeNo·department는 재로그인 전 NULL일 수 있으며 회원 ID·역할·상태는 유지합니다.
 - ID 토큰의 tid는 그 등록 정보의 테넌트와 일치해야 하며 필수 사용자 정보가 없으면 회원과 세션을 생성하지 않습니다. 이름·이메일 기반 계정 병합이나 사번 자동 대체는 하지 않습니다. 운영 기존 회원의 식별자 변경은 [DB 변경 0007](../docs/wiki/02-architecture/db-changes/0007-2026-10-28-member-sso-subject-tenant.md)을 따릅니다.
 - 누락·형식 오류 진단은 클레임 이름만 기록합니다. 토큰 원문·Secret·개인정보 값은 기록하지 않습니다. Microsoft 액세스·리프레시 토큰은 장기 저장하지 않습니다.
 - AUTH_OIDC_FORCE_LOGIN(기본 true)은 prompt=login으로 Microsoft 화면에서 계정을 다시 확인합니다. false이면 Microsoft에 남은 로그인 세션으로 통과할 수 있습니다.
 - 프론트의 AUTH_ALLOWED_ORIGINS·AUTH_SUCCESS_URL과 플랫폼 JWT 설정은 OIDC 설정과 별개입니다. VITE_ 변수에는 Client Secret을 넣지 않습니다.
-- 임시 JSESSIONID는 Secure·HttpOnly·SameSite=Lax이며 GET 콜백에 사용합니다. 진행 중 요청은 10분·최대 8개이고 state별로 한 번 소비합니다.
+- 임시 `__Host-gscode_oidc` 쿠키는 Secure·HttpOnly·SameSite=Lax이며 GET 콜백에 사용합니다. 진행 중 요청은 10분·최대 8개이고 state별로 한 번 소비합니다.
 - 진행 중 OIDC 요청은 임시 HttpSession을 사용합니다. 다중 인스턴스는 로그인 왕복 동안 세션 고정 또는 공유 저장소가 필요합니다. 로그인 완료 이후의 Redis 세션과는 별개입니다.
 - 신뢰할 프록시와 외부 HTTPS 주소를 명시하며 입력된 Forwarded 헤더를 무조건 신뢰하지 않습니다.
 

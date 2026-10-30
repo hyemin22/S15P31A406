@@ -86,7 +86,7 @@ class OidcBrowserFlowTests {
     fun configure() {
         given(registrations.findByRegistrationId("entra-dev")).willReturn(TestOidc.registration())
         given(registrations.findByRegistrationId("entra-corp")).willReturn(TestOidc.registration(corp = true))
-        given(sessions.browserLogin(anyString(), anyString(), anyString(), anyString(), nullable(String::class.java)))
+        given(sessions.browserLogin(anyString(), anyString(), anyString(), nullable(String::class.java), anyString(), anyString()))
             .willReturn(
                 BrowserLoginGrant(
                     "a".repeat(64),
@@ -203,11 +203,39 @@ class OidcBrowserFlowTests {
             "${TestOidc.TENANT}:${TestOidc.OID}",
             "Synthetic User",
             "synthetic@example.invalid",
-            "synthetic-001",
             null,
+            "TEST-001",
+            "SSAFY 프로젝트",
         )
         assertEquals("no-store", result.response.getHeader("Cache-Control"))
         assertNull(result.request.session.getAttribute("SPRING_SECURITY_CONTEXT"))
+    }
+
+    @Test
+    fun localHttpCallbackCanRelayToHttpsAndCreateTheExistingPlatformSession() {
+        given(registrations.findByRegistrationId("entra-corp")).willReturn(
+            org.springframework.security.oauth2.client.registration.ClientRegistration
+                .withClientRegistration(TestOidc.registration(corp = true))
+                .redirectUri("http://localhost:3000/auth/callback")
+                .build(),
+        )
+        val started = start(provider = IdentityProvider.CORP)
+        assertEquals("http://localhost:3000/auth/callback", started.authorization.redirectUri)
+        val code = TestOidc.code(started.authorization)
+        // 중계 서버의 302 이후 브라우저가 원래 HTTPS 호스트의 HttpOnly 세션 쿠키와 함께 요청합니다.
+        val result = complete(started, code = code)
+        assertEquals(302, result.response.status)
+        assertEquals("https://gscode.localhost:5173/auth/callback", result.response.redirectedUrl)
+        assertTrue(result.response.getHeaders("Set-Cookie").any { it.contains("Secure") && it.contains("HttpOnly") })
+        verify(sessions).browserLogin(
+            "${TestOidc.CORP_TENANT}:${TestOidc.OID}",
+            "Synthetic User",
+            "synthetic@example.invalid",
+            null,
+            "TEST-001",
+            "SSAFY 프로젝트",
+        )
+        assertEquals(401, complete(started, code = code).response.status)
     }
 
     @Test
@@ -217,8 +245,9 @@ class OidcBrowserFlowTests {
             "${TestOidc.CORP_TENANT}:${TestOidc.OID}",
             "Synthetic User",
             "synthetic@example.invalid",
-            "synthetic-001",
             null,
+            "TEST-001",
+            "SSAFY 프로젝트",
         )
     }
 
@@ -253,7 +282,8 @@ class OidcBrowserFlowTests {
                 TestOidc.Variant(tenant = "00000000-0000-4000-8000-000000000099"),
                 TestOidc.Variant(missingClaim = "oid"),
                 TestOidc.Variant(missingClaim = "email"),
-                TestOidc.Variant(missingClaim = "employeeNo"),
+                TestOidc.Variant(displayName = "Synthetic User"),
+                TestOidc.Variant(displayName = "Synthetic User()/SSAFY 프로젝트"),
             )
         for (variant in variants) {
             val result = complete(start(), variant)
@@ -325,7 +355,7 @@ class OidcBrowserFlowTests {
         val previous = "b".repeat(64)
         val started = start(browserCookie = Cookie(BrowserCookies.NAME, previous))
         assertEquals(302, complete(started).response.status)
-        verify(sessions).browserLogin(anyString(), anyString(), anyString(), anyString(), eq(previous))
+        verify(sessions).browserLogin(anyString(), anyString(), anyString(), eq(previous), eq("TEST-001"), eq("SSAFY 프로젝트"))
         var session: MockHttpSession? = null
         repeat(8) { session = start(existing = session).session }
         mvc.get(IdentityProvider.DEV.startPath) { this.session = session }.andExpect { status { isTooManyRequests() } }

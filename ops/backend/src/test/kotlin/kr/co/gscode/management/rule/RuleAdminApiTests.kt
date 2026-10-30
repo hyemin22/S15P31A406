@@ -246,7 +246,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         draft("/api/v1/admin/rules/preview", draftFiles(), baseVersion = null).andExpect {
             status { isOk() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
-            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
             jsonPath("$.data.changes.length()") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.changes[?(@.type != 'ADDED')]") { isEmpty() }
             jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
@@ -257,12 +257,12 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         draft("/api/v1/admin/rules/versions", draftFiles(), baseVersion = null).andExpect {
             status { isCreated() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
-            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
         }
         assertEquals("policy-v1.0", currentPointer())
         val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.0")), PolicyManifest::class.java)
         assertEquals(null, manifest.basedOn)
-        assertEquals(listOf("G-04", "G-05"), manifest.checkedRuleIds)
+        assertEquals(listOf("G-04", "G-05", "G-14"), manifest.checkedRuleIds)
         assertEquals(adminId, manifest.publishedBy)
 
         // 첫 묶음이 생긴 뒤에는 바탕 없는 초안을 발행하지 않습니다.
@@ -354,18 +354,17 @@ class RuleAdminApiTests : OpsIntegrationTest() {
 
     private fun insertMember(
         name: String,
-        employeeNo: String,
+        fixtureKey: String,
         role: String,
     ): Long =
         checkNotNull(
             jdbcTemplate.queryForObject(
-                "INSERT INTO member (name, sso_subject, employee_no, email, role, status) " +
-                    "VALUES (?, ?, ?, ?, ?::member_role, 'ACTIVE'::member_status) RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email, role, status) " +
+                    "VALUES (?, ?, ?, ?::member_role, 'ACTIVE'::member_status) RETURNING member_id",
                 Long::class.java,
                 name,
-                "sso-$employeeNo",
-                employeeNo,
-                "$employeeNo@example.com",
+                "sso-$fixtureKey",
+                "$fixtureKey@example.com",
                 role,
             ),
         )

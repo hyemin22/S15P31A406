@@ -186,6 +186,8 @@ describe('App', () => {
       const session = getSession()
       session.initialized.value = true
       session.info.value = {
+        employeeNo: null,
+        department: null,
         memberId: '42',
         name: '테스트 현업자',
         email: 'developer@example.invalid',
@@ -204,7 +206,10 @@ describe('App', () => {
   it('승인 화면 이용 중 역할이 현업자로 바뀌면 접근 제한 화면으로 이동한다', async () => {
     await mountAt('/approvals')
     const session = getSession()
-    session.info.value = { ...session.info.value!, roles: ['DEVELOPER'] }
+    session.info.value = {
+      ...session.info.value!,
+      roles: ['DEVELOPER'],
+    }
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('forbidden')
   })

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { memberLabel } from '@/lib/member'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS } from '@/api/client'
 import { searchMembers, type MemberSearchItem } from '@/api/member'
-import { loadProfile } from '@/auth/account'
 import type {
   ChannelResult,
   ChannelStatus,
@@ -84,9 +84,6 @@ const recipientSearching = ref(false)
 const recipientSearchError = ref<string | null>(null)
 /** 대화상자에서 고른 회원. "이 회원에게 보내기로"를 눌러야 받는 사람이 됩니다. */
 const pickedRecipientId = ref<number | null>(null)
-/** 내 사번. 받는 사람이 나일 때 "나 · 사번"으로 보여 줍니다. 로컬 모드처럼 모르면 "나"만 보여 줍니다. */
-const myEmployeeNo = ref<string | null>(null)
-void loadProfile().then((profile) => (myEmployeeNo.value = profile?.employeeNo ?? null))
 
 const testRows = computed(() =>
   TEST_CHANNELS.map((channel) => ({ channel, result: testResults.value[channel] ?? null })),
@@ -196,7 +193,7 @@ function setRecipientDialog(open: boolean) {
 async function searchRecipients() {
   const keyword = recipientKeyword.value.trim()
   if (!keyword) {
-    recipientSearchError.value = '이름이나 사번을 입력하세요.'
+    recipientSearchError.value = '이름·사번·부서·이메일을 입력하세요.'
     return
   }
   recipientSearching.value = true
@@ -370,7 +367,7 @@ const TEST_COLUMNS: XTableColumn[] = [
     <div class="recipient-bar">
       <span class="hp-fw--bold">받는 사람</span>
       <span v-if="recipient" class="recipient-bar__chip">
-        {{ recipient.name }} · {{ recipient.employeeNo }}
+        {{ memberLabel(recipient) }} · {{ recipient.email }}
         <x-icon-button
           icon="x-close"
           shape="borderless"
@@ -381,9 +378,7 @@ const TEST_COLUMNS: XTableColumn[] = [
           @click="recipient = null"
         />
       </span>
-      <span v-else class="recipient-bar__chip">
-        {{ myEmployeeNo ? `나 · ${myEmployeeNo}` : '나' }}
-      </span>
+      <span v-else class="recipient-bar__chip">나</span>
       <x-button
         size="small"
         :text="recipient ? '바꾸기' : '다른 회원 고르기'"
@@ -442,7 +437,7 @@ const TEST_COLUMNS: XTableColumn[] = [
           v-model="recipientKeyword"
           class="hp-grow"
           aria-label="받는 사람 검색어"
-          placeholder="이름 또는 사번"
+          placeholder="이름·사번·부서·이메일"
         />
         <x-button
           type="submit"
@@ -468,7 +463,7 @@ const TEST_COLUMNS: XTableColumn[] = [
             :aria-pressed="pickedRecipientId === member.memberId"
             @click="pickedRecipientId = member.memberId"
           >
-            <span>{{ member.name }} · {{ member.employeeNo }}</span>
+            <span>{{ memberLabel(member) }} · {{ member.email }}</span>
             <span v-if="pickedRecipientId === member.memberId" class="x-fc--secondary">
               선택됨
             </span>

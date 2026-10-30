@@ -437,10 +437,10 @@ class NotificationTests {
 
     private fun member(
         name: String,
-        employeeNo: String,
+        fixtureKey: String,
         role: MemberRole,
         status: MemberStatus = MemberStatus.ACTIVE,
-    ): Member = memberRepository.save(Member(name, "sso-$employeeNo", employeeNo, "m$employeeNo@example.com", role, status))
+    ): Member = memberRepository.save(Member(name, "sso-$fixtureKey", "m$fixtureKey@example.com", role, status))
 
     private fun message(title: String = "[장애] 매출 대시보드 (PROD)") = NotificationMessage(title, "헬스체크 3회 연속 실패", "/services/1")
 

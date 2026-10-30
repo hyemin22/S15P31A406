@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { memberLabel } from '@/lib/member'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import type { AppType, CleanupItem, Operation } from '@/api/lifecycle'
@@ -190,7 +191,7 @@ function setOwnerDialog(open: boolean) {
 async function searchOwners() {
   const keyword = ownerKeyword.value.trim()
   if (!keyword) {
-    ownerSearchError.value = '이름이나 사번을 입력하세요.'
+    ownerSearchError.value = '이름·사번·부서·이메일을 입력하세요.'
     return
   }
   ownerSearching.value = true
@@ -235,7 +236,7 @@ const ownerLabel = computed(() => {
   const owner =
     (pickedOwner.value?.memberId === ownerId ? pickedOwner.value : undefined) ??
     items.value.find((item) => item.owner.memberId === ownerId)?.owner
-  return owner ? `${owner.name} · ${owner.employeeNo}` : '고른 담당자'
+  return owner ? memberLabel(owner) : '고른 담당자'
 })
 
 const gapDatesText = computed(() => {
@@ -562,7 +563,7 @@ function onRowClick(row: { projectId: number }) {
           </template>
           <template #cell-owner="{ row }">
             <x-box auto-layout="row" align="center" wrap contents-gap="xsmall">
-              <span>{{ row.owner.name }} · {{ row.owner.employeeNo }}</span>
+              <span>{{ memberLabel(row.owner) }}</span>
               <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
             </x-box>
           </template>
@@ -643,7 +644,7 @@ function onRowClick(row: { projectId: number }) {
           v-model="ownerKeyword"
           class="hp-grow"
           aria-label="담당자 검색어"
-          placeholder="이름 또는 사번"
+          placeholder="이름·사번·부서·이메일"
         />
         <x-button
           type="submit"
@@ -657,11 +658,7 @@ function onRowClick(row: { projectId: number }) {
       </p>
       <ul v-else-if="ownerCandidates" class="owner-list" aria-label="담당자 후보">
         <li v-for="member in ownerCandidates" :key="member.memberId">
-          <x-button
-            class="hp-width--fil"
-            :text="`${member.name} · ${member.employeeNo}`"
-            @click="pickOwner(member)"
-          />
+          <x-button class="hp-width--fil" :text="memberLabel(member)" @click="pickOwner(member)" />
         </li>
       </ul>
     </x-box>

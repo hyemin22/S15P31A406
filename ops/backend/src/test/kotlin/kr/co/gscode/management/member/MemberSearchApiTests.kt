@@ -41,18 +41,32 @@ class MemberSearchApiTests : OpsIntegrationTest() {
             status { isOk() }
             jsonPath("$.data.length()") { value(2) }
             jsonPath("$.data[0].name") { value("김영희") }
-            jsonPath("$.data[0].employeeNo") { value("E-1002") }
+            jsonPath("$.data[0].email") { value("E-1002@example.com") }
             jsonPath("$.data[0].memberId") { isNumber() }
             jsonPath("$.data[1].name") { value("김철수") }
         }
     }
 
     @Test
-    fun `사번의 일부로 대소문자 없이 찾는다`() {
+    fun `이메일의 일부로 대소문자 없이 찾는다`() {
         search("e-1001").andExpect {
             status { isOk() }
             jsonPath("$.data.length()") { value(1) }
             jsonPath("$.data[0].name") { value("김철수") }
+        }
+    }
+
+    @Test
+    fun `별도 사번과 부서로 검색하고 프로필 필드를 반환한다`() {
+        jdbcTemplate.update("UPDATE member SET employee_no='TEST-001', department='Synthetic Department' WHERE name='김철수'")
+        listOf("test-001", "synthetic department").forEach { keyword ->
+            search(keyword).andExpect {
+                status { isOk() }
+                jsonPath("$.data.length()") { value(1) }
+                jsonPath("$.data[0].name") { value("김철수") }
+                jsonPath("$.data[0].employeeNo") { value("TEST-001") }
+                jsonPath("$.data[0].department") { value("Synthetic Department") }
+            }
         }
     }
 
@@ -123,19 +137,18 @@ class MemberSearchApiTests : OpsIntegrationTest() {
 
     private fun insertMember(
         name: String,
-        employeeNo: String,
+        fixtureKey: String,
         role: String,
         status: String = "ACTIVE",
     ): Long =
         checkNotNull(
             jdbcTemplate.queryForObject(
-                "INSERT INTO member (name, sso_subject, employee_no, email, role, status) " +
-                    "VALUES (?, ?, ?, ?, ?::member_role, ?::member_status) RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email, role, status) " +
+                    "VALUES (?, ?, ?, ?::member_role, ?::member_status) RETURNING member_id",
                 Long::class.java,
                 name,
-                "sso-$employeeNo",
-                employeeNo,
-                "$employeeNo@example.com",
+                "sso-$fixtureKey",
+                "$fixtureKey@example.com",
                 role,
                 status,
             ),

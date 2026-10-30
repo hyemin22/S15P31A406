@@ -52,13 +52,14 @@ class ServiceQueryRepository(
         today: LocalDate,
         offset: Long,
         limit: Int,
+        department: String? = null,
     ): List<ServiceRow> {
-        val (where, params) = whereOf(filter)
+        val (where, params) = whereOf(filter, department)
         return jdbcClient
             .sql(
                 """
                 $BASE
-                SELECT b.*, m.member_id, m.name AS owner_name, m.employee_no, m.status::text AS owner_status
+                SELECT b.*, m.member_id, m.name AS owner_name, m.employee_no, m.department, m.status::text AS owner_status
                 FROM base b
                 JOIN member m ON m.member_id = b.owner_id
                 WHERE $where
@@ -79,8 +80,9 @@ class ServiceQueryRepository(
     fun count(
         filter: ServiceFilter,
         today: LocalDate,
+        department: String? = null,
     ): Long {
-        val (where, params) = whereOf(filter)
+        val (where, params) = whereOf(filter, department)
         return jdbcClient
             .sql("$BASE SELECT count(*) FROM base b WHERE $where")
             .params(params + mapOf("today" to today))
@@ -88,9 +90,16 @@ class ServiceQueryRepository(
             .single()
     }
 
-    private fun whereOf(filter: ServiceFilter): Pair<String, Map<String, Any>> {
+    private fun whereOf(
+        filter: ServiceFilter,
+        department: String?,
+    ): Pair<String, Map<String, Any>> {
         val conditions = mutableListOf<String>()
         val params = mutableMapOf<String, Any>()
+        department?.let {
+            conditions += "EXISTS (SELECT 1 FROM member owner WHERE owner.member_id = b.owner_id AND owner.department = :department)"
+            params["department"] = it
+        }
         if (filter.statuses == null) {
             conditions += "b.status <> 'DISPOSED'"
         } else {
@@ -143,8 +152,9 @@ class ServiceQueryRepository(
                 ServiceRow.Owner(
                     memberId = getLong("member_id"),
                     name = getString("owner_name"),
-                    employeeNo = getString("employee_no"),
                     retired = getString("owner_status") == "INACTIVE",
+                    employeeNo = getString("employee_no"),
+                    department = getString("department"),
                 ),
             appHealth = HealthState.valueOf(getString("app_health")),
             healthChecked = getBoolean("health_checked"),

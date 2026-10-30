@@ -21,8 +21,9 @@ class UserRepository(
             UserResponse(
                 rs.getLong("member_id"),
                 rs.getString("name"),
-                rs.getString("employee_no"),
                 rs.getString("email"),
+                rs.getString("employee_no"),
+                rs.getString("department"),
                 PlatformRole.valueOf(rs.getString("role")),
                 rs.getString("status"),
                 oidc.identityProviderOf(rs.getString("sso_subject")),
@@ -41,9 +42,12 @@ class UserRepository(
     ): List<UserResponse> =
         jdbc.query(
             """SELECT * FROM member
-                WHERE (strpos(lower(name), lower(?)) > 0 OR strpos(lower(employee_no), lower(?)) > 0)
+                WHERE (strpos(lower(name), lower(?)) > 0 OR strpos(lower(email), lower(?)) > 0
+                    OR strpos(lower(employee_no), lower(?)) > 0 OR strpos(lower(department), lower(?)) > 0)
                 AND (? = '' OR role::text = ?) ORDER BY member_id LIMIT ? OFFSET ?""",
             mapper,
+            keyword,
+            keyword,
             keyword,
             keyword,
             role?.name.orEmpty(),
@@ -59,9 +63,12 @@ class UserRepository(
         requireNotNull(
             jdbc.queryForObject(
                 """SELECT count(*) FROM member
-                WHERE (strpos(lower(name), lower(?)) > 0 OR strpos(lower(employee_no), lower(?)) > 0)
+                WHERE (strpos(lower(name), lower(?)) > 0 OR strpos(lower(email), lower(?)) > 0
+                    OR strpos(lower(employee_no), lower(?)) > 0 OR strpos(lower(department), lower(?)) > 0)
                 AND (? = '' OR role::text = ?)""",
                 Long::class.java,
+                keyword,
+                keyword,
                 keyword,
                 keyword,
                 role?.name.orEmpty(),

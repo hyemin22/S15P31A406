@@ -118,7 +118,7 @@ class UserManagementTests {
 
     private fun login(subject: String): TokenPair =
         sessions.refresh(
-            sessions.login(subject, "사용자-" + subject, subject + "@example.invalid", "employee-" + subject).token,
+            sessions.login(subject, "사용자-" + subject, subject + "@example.invalid").token,
         )
 
     private fun memberId(subject: String): Long =
@@ -167,7 +167,7 @@ class UserManagementTests {
         mvc
             .get("/api/v1/users") {
                 header("Authorization", "Bearer " + admin.accessToken)
-                param("keyword", "employee-developer")
+                param("keyword", "DEVELOPER@example.invalid")
                 param("role", "DEVELOPER")
                 param("size", "1")
             }.andExpect {

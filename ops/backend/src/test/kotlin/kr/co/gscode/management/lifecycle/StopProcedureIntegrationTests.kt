@@ -404,10 +404,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         name: String,
     ): Long =
         insertReturningId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role) VALUES (?, ?, ?, ?::member_role) RETURNING member_id",
             name,
             "sso-$name",
-            "E-$name",
             "$name@example.com",
             role,
         )

@@ -26,6 +26,8 @@ import org.springframework.stereotype.Component
  * - 앱 타입은 `FE_BE`만 받습니다. 정적 앱·`FE_ONLY`·`FE_BE_DB`는 켤 수 없고(ERR-ADB-09), 이미 그 데이터 소스가 있어도 꺼진 것으로 봅니다.
  * - 기능 플래그(`APP_DB_ENABLED`)가 꺼져 있으면 켤 수 없고(ERR-ADB-11), 이미 켜진 앱도 테스트 DB 없이 지금처럼 배포합니다.
  * - 끄기(`appDatabase: false`)는 공개 DB가 없을 때만 받습니다(ERR-ADB-10). 남은 테스트 DB는 폐기 때 지웁니다.
+ * - 켜진 채 배포하려면 배포할 커밋의 `gscode.yaml`이 마이그레이션 전용 실행을 지원한다고 표시해야 합니다(ERR-ADB-13, ADR 0035 4·16절).
+ *   표시가 없는 앱은 PreSync 마이그레이션 Job에서 웹 서버가 떠 끝나지 않기 때문입니다(S15P31A406-390).
  */
 @Component
 class DevAppDatabaseSettings(
@@ -40,11 +42,14 @@ class DevAppDatabaseSettings(
 
     /**
      * DEP-01의 `appDatabase`를 앱에 반영하고, 이번 배포에서 테스트 DB를 만드는지 돌려줍니다. 호출하는 쪽이 앱 행을 잠그고 부릅니다.
-     * 켜진 채로 배포하면 1차 용량 확인(13절)을 하고, 모자라면 ERR-ADB-01로 Jenkins를 실행하기 전에 거절합니다.
+     * 켜진 채로 배포하면 배포할 커밋의 `gscode.yaml`([manifest], 없으면 null)이 마이그레이션 전용 실행을 지원하는지 보고(ERR-ADB-13),
+     * 1차 용량 확인(13절)을 합니다. 모자라면 ERR-ADB-01로 Jenkins를 실행하기 전에 거절합니다.
+     * 이미 켜진 앱도 배포마다 같은 확인을 합니다. 거절하면 호출하는 쪽의 트랜잭션이 되돌려져 데이터 소스 변경도 남지 않습니다.
      */
     fun apply(
         app: App,
         requested: Boolean?,
+        manifest: () -> String?,
     ): Boolean {
         when (requested) {
             true -> turnOn(app)
@@ -52,7 +57,13 @@ class DevAppDatabaseSettings(
             null -> Unit
         }
         val on = isOn(app)
-        if (on) appDatabaseService.checkCapacity()
+        if (on) {
+            if (!supportsMigrateOnly(manifest())) {
+                log.warn("gscode.yaml에 {} 표시가 없어 앱 DB를 켠 확인용 배포를 거절합니다. projectId={}", MIGRATE_ONLY_CAPABILITY, app.id)
+                throw BusinessException(ErrorCode.APP_DB_MIGRATE_ONLY_UNSUPPORTED)
+            }
+            appDatabaseService.checkCapacity()
+        }
         return on
     }
 
@@ -104,6 +115,51 @@ class DevAppDatabaseSettings(
     private fun findAppDatabaseSource(): DataSource? = dataSourceRepository.findAll().firstOrNull(::isAppDatabaseSource)
 
     companion object {
+        /** 저장소 루트의 표준 매니페스트입니다. */
+        const val MANIFEST_PATH = "gscode.yaml"
+
+        /**
+         * 앱 이미지가 `GSCODE_DB_MIGRATE_ONLY=true`로 뜨면 웹 서버 없이 Flyway만 돌리고 끝난다는 표시입니다(ADR 0035 4절).
+         * 표준 템플릿이 `gscode.yaml` 최상위 `capabilities` 목록에 적습니다(S15P31A406-345). Jenkins 정적 검사도 같은 표시를 봅니다.
+         */
+        const val MIGRATE_ONLY_CAPABILITY = "app-db-migrate-only"
+
+        /** [manifest](`gscode.yaml` 내용)의 최상위 `capabilities`에 [MIGRATE_ONLY_CAPABILITY]가 있는지입니다. */
+        fun supportsMigrateOnly(manifest: String?): Boolean = MIGRATE_ONLY_CAPABILITY in capabilities(manifest)
+
+        /**
+         * 최상위 `capabilities` 목록입니다. 한 줄 목록(`capabilities: [a, b]`)과 여러 줄 목록(`capabilities:` 아래 `- a`)을 읽습니다.
+         * 주석과 따옴표는 뺍니다. 파일이 없거나 키가 없으면 빈 목록입니다.
+         */
+        fun capabilities(manifest: String?): List<String> {
+            val lines = manifest?.lines()?.map { it.substringBefore(" #").trimEnd() } ?: return emptyList()
+            val start = lines.indexOfFirst { it.startsWith("capabilities:") }
+            if (start < 0) return emptyList()
+            val inline = lines[start].substringAfter(':').trim()
+            if (inline.isNotEmpty()) {
+                if (!inline.startsWith("[") || !inline.endsWith("]")) return emptyList()
+                return inline
+                    .removeSurrounding("[", "]")
+                    .split(',')
+                    .map { it.trim().unquote() }
+                    .filter { it.isNotEmpty() }
+            }
+            return lines
+                .drop(start + 1)
+                .filter { it.isNotBlank() && !it.trimStart().startsWith("#") }
+                .takeWhile { it.startsWith(" ") || it.startsWith("-") }
+                .mapNotNull { line ->
+                    line
+                        .trim()
+                        .takeIf { it.startsWith("-") }
+                        ?.removePrefix("-")
+                        ?.trim()
+                        ?.unquote()
+                }.filter { it.isNotEmpty() }
+        }
+
+        private fun String.unquote(): String = removeSurrounding("\"").removeSurrounding("'")
+
         /** 「앱 전용 DB」 데이터 소스입니다. 테이블명 없는 공용 PostgreSQL은 하나뿐입니다(ERR-DS-04). */
         fun isAppDatabaseSource(dataSource: DataSource): Boolean =
             dataSource.target == DataSourceTarget.SHARED_RDBMS &&

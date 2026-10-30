@@ -21,12 +21,14 @@ data class DevDeployRequest(
     /**
      * 앱 전용 DB(테스트 DB)를 켜거나 끕니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11절).
      * 비우면 지금 설정 그대로입니다. 한 번 켜면 이후 배포도 켜진 채이고, 공개 DB가 있으면 끌 수 없습니다(ERR-ADB-10).
+     * 켠 채 배포하려면 배포할 커밋의 `gscode.yaml`에 마이그레이션 전용 실행 표시가 있어야 합니다(ERR-ADB-13).
      */
     @field:io.swagger.v3.oas.annotations.media.Schema(
         description =
             "앱 전용 DB(테스트 DB)를 쓰려면 true. 백엔드가 있는 앱(FE_BE)만 됩니다. 한 번 켜면 이후 배포도 켜진 채이므로 보통 비워 둡니다. " +
                 "켠 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워집니다. " +
-                "공개 DB가 있는 앱은 false로 끌 수 없습니다.",
+                "공개 DB가 있는 앱은 false로 끌 수 없습니다. 켠 채 배포하려면 저장소 gscode.yaml에 " +
+                "capabilities: [app-db-migrate-only]가 있어야 합니다(없으면 ERR-ADB-13).",
     )
     val appDatabase: Boolean? = null,
 )

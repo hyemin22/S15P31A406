@@ -4,6 +4,10 @@
 
 ## 등록 정보 두 개: 회사와 개발용
 
+회사에서 localhost:3000으로 테스트하도록 안내한 경우, 플랫폼 서버 설정을 바꾸기 전에 [독립 OIDC 진단 도구](../../../tools/oidc-probe/README.md)를 사용할 수 있습니다(S15P31A406-316). 멘토가 안내한 `http://localhost:3000/auth/callback`을 콜백으로 요청하고 회사 ID 토큰의 클레임을 확인합니다. 등록 주소와 다르면 Entra에서 AADSTS50011이 발생합니다. DB·Redis 없이 실행하고 실제 사용자 값과 토큰을 로그·파일에 남기지 않습니다.
+
+서비스 복귀까지 확인할 때는 같은 도구를 `OIDC_PROBE_MODE=relay`로 실행하고, 인증 서버 local 프로필에 `AUTH_OIDC_LOCAL_CORP_CALLBACK_ENABLED=true`를 지정합니다. 중계 대상 `OIDC_PROBE_AUTH_ORIGIN`은 인증 서버의 HTTPS 공개 호스트와 일치시킵니다(허용값 `https://localhost:8082`, `https://auth.gscode.localhost`). HTTP 콜백은 code/state를 원래 HTTPS 인증 호스트로 넘기고, 그곳에서 기존 검증·세션 생성 후 `AUTH_SUCCESS_URL`로 이동합니다. 자세한 설정은 도구 README의 relay 모드를 따릅니다. 개발용 등록 정보와 운영 콜백은 바뀌지 않으며 dev/prod에서 이 로컬 옵션을 켜면 기동을 거절합니다.
+
 한 인증 서버가 두 Entra 테넌트로 로그인을 받습니다(S15P31A406-360). 로그인 화면에는 켜진 등록 정보만 버튼으로 보입니다.
 
 | 등록 정보(registrationId) | 버튼 | 켜지는 조건 | Redirect URI |
@@ -20,7 +24,6 @@
 
 - 회원 식별자 `member.sso_subject`는 `<tid>:<oid>`(소문자 GUID)입니다. ID 토큰의 `tid`가 그 등록 정보의 issuer 테넌트와 같아야 하고, 다르면 로그인을 거절합니다.
 - **같은 사람이 회사 계정과 개발용 계정을 둘 다 쓰면 서로 다른 회원입니다.** 이름·이메일이 같아도 합치지 않습니다. 역할(승인자·관리자)과 앱 담당·권한도 회원마다 따로 줍니다.
-- 개발용 계정의 사번 클레임은 UUID라 회사 사번과 겹치지 않습니다.
 - 내 정보(`/api/v1/users/me`)의 `identityProvider`(`CORP`·`DEV`)로 지금 어느 계정으로 로그인했는지 봅니다. 회원 식별자의 `tid`로 정하므로 DB에 따로 저장하지 않습니다.
 - 운영의 기존 회원(SAML 시절 `oid`만 저장)은 [DB 변경 0007](../02-architecture/db-changes/0007-2026-10-28-member-sso-subject-tenant.md)로 개발용 테넌트를 앞에 붙입니다.
 
@@ -105,17 +108,18 @@ kubectl --context docker-desktop apply -f infra/k8s/local/auth-oidc-route.yaml
 | --- | --- | --- |
 | AUTH_OIDC_<REG>_NAME_CLAIM | name | 표시 이름 |
 | AUTH_OIDC_<REG>_EMAIL_CLAIM | email | 이메일 |
-| AUTH_OIDC_<REG>_EMPLOYEE_NUMBER_CLAIM | employeeNo | 사번 |
 | AUTH_OIDC_FORCE_LOGIN | true | 두 등록 정보 공통. Microsoft 화면에서 계정 재확인(prompt=login) |
 
 회원 식별자는 `tid`와 `oid`로 고정하며 설정으로 바꿀 수 없습니다(예전 `AUTH_OIDC_SUBJECT_CLAIM`은 없앴습니다).
-로그인에는 `tid`·`oid`(GUID)·이름·이메일·사번이 필요합니다. ID 토큰의 `tid`는 그 등록 정보의 테넌트와 같아야 합니다.
+로그인에는 `tid`·`oid`(GUID)·`name`·이메일이 필요합니다. `name`은 `이름(사번)/부서` 형식이어야 하며 별도 employeeNo·부서 클레임은 요구하지 않습니다. 개발용 Entra에서는 사용자 표시 이름을 `이름(SSAFY 학번)/SSAFY 프로젝트`로 바꾼 뒤 다시 로그인합니다. ID 토큰의 `tid`는 등록 정보의 테넌트와 같아야 합니다.
+
 Microsoft의 `sub`는 앱별 식별자이므로 쓰지 않습니다.
-이름·이메일로 계정을 연결하지 않으며, 사번이 없을 때 다른 값을 자동 생성하지 않습니다.
+이름·이메일로 계정을 연결하지 않습니다. 회원 식별자는 `<tid>:<oid>`입니다.
 
 첫 로그인에서 클레임 제공 여부를 확인합니다. 검증된 ID 토큰에서 필수 클레임이 누락되면 회원·세션을 생성하지 않고 401을 반환합니다.
+같은 `<tid>:<oid>`로 다시 로그인하면 검증된 이름·이메일·사번·부서를 기존 회원에 반영합니다(S15P31A406-265). 기존 브라우저 세션을 재사용할 때도 프로필을 갱신하며 회원 ID·역할·활성 상태·생성일은 유지합니다. 비활성 회원은 로그인할 수 없고 프로필 변경도 롤백합니다. 이름·이메일·사번이 같아도 SSO 식별자가 다르면 계정을 합치지 않습니다. 리프레시 토큰 갱신은 Entra 정보를 다시 조회하지 않으므로 프로필 동기화 시점은 SSO 재로그인입니다.
 서버 진단은 누락·형식 오류가 있는 설정된 클레임 이름만 기록합니다. 토큰 원문·개인정보 값·Secret을 로그나 이슈에 복사하지 않습니다.
-이메일·사번이 실제로 제공되는지는 사측 앱 설정에 따라 확인해야 합니다. 필요한 매핑만 담당자와 조정합니다.
+이메일 제공 여부는 회사 앱 설정에 따라 확인합니다.
 로그인 범위는 `openid profile email`이고 Graph/UserInfo 추가 조회나 디렉터리 전체 권한을 요구하지 않습니다.
 
 ## 실행
@@ -172,6 +176,6 @@ Terraform·Helm·kubectl 적용이나 사측 Entra 설정 변경은 사람이 �
 
 참고: [Microsoft 인가 코드 흐름](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), [Spring OIDC 로그인](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/core.html).
 
-## 개발용 임시 사번 예외
+## 표시 이름에서 회원 프로필 저장
 
-2026-10-28 사용자 요청(S15P31A406-315): local 프로필에서 AUTH_OIDC_LOCAL_EMPLOYEE_NUMBER_FALLBACK=true를 명시하면 개발용 등록 정보(entra-dev)만 사번 누락 시 발급자와 사용자 식별자 기반의 고정 local-UUID 값을 사용합니다. 기존 사번은 유지하며 형식 오류는 거절합니다. 기본값은 false이며 dev/prod에서는 활성화를 거절합니다. 사측 로그인 테스트에는 활성화하지 않습니다. DB의 NOT NULL·UNIQUE 제약과 스키마는 변경하지 않습니다.
+검증된 OIDC `name`은 `이름(사번)/부서` 형식이며 이를 파싱해 `member.name`·`employee_no`·`department`에 각각 저장합니다(S15P31A406-316, DB 변경 0013). 별도 `employeeNo`·부서 클레임은 요구하지 않습니다. 회원은 `<tid>:<oid>`로 식별하며 사번·이메일·이름으로 계정을 합치지 않습니다. 개발용 Entra의 표시 이름도 `이름(SSAFY 학번)/SSAFY 프로젝트`로 맞춥니다. 이전 회원은 부서·사번이 NULL일 수 있고, 재로그인하면 같은 회원 ID·역할·담당 관계를 유지한 채 파싱한 프로필을 갱신합니다.
