@@ -164,7 +164,7 @@ describe('AppDatabaseCard SQL 실행(SQL-02)', () => {
 
     expect(runAdminSql).toHaveBeenCalledWith(12, 'DEV', 'SELECT id, name FROM items', false)
     expect(wrapper.find('[data-testid="app-db-result-summary"]').text()).toContain('2행')
-    const rows = wrapper.findAll('[data-testid="app-db-result-row"]')
+    const rows = wrapper.findAll('[data-testid="app-db-result"] tbody tr')
     expect(rows).toHaveLength(2)
     expect(rows[1]?.text()).toContain('NULL')
   })

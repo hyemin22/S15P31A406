@@ -8,7 +8,7 @@ type: fullstack # frontend(정적 앱) | fullstack(FE+BE+DB)
 # DB 저장공간은 이 항목에 넣지 않고, DB를 발급하는 방식(#36)에서 따로 정합니다.
 resources:
   cpu:
-    request: 250m
+    request: 100m
     limit: 500m
   memory:
     request: 256Mi

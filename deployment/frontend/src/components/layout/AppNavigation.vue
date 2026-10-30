@@ -1,20 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { HistoryIcon, LayoutDashboardIcon, StarIcon } from '@lucide/vue'
 import { getSession } from '@/auth/runtime'
+import type { XDropHolderItem } from '@/components/x'
 import { appViewRoute, type AppEnvironment } from '@/lib/appFrame'
 import { SIDEBAR_FAVORITE_LIMIT, useFavorites } from '@/lib/favorites'
 import { useRecentApps } from '@/lib/recentApps'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import SkeletonNavRows from '@/components/common/skeleton/SkeletonNavRows.vue'
 import FavoriteAppsDialog from './FavoriteAppsDialog.vue'
 
@@ -55,6 +46,50 @@ function openAll() {
   setTimeout(() => (allOpen.value = true))
 }
 
+// md 미만 서브 메뉴 항목: 앱은 링크, 그 밖은 다시 불러오기 · 안내 · 전체 보기입니다.
+const favoriteMenu = computed<XDropHolderItem[]>(() => {
+  const items: XDropHolderItem[] = favorites.value.map((app) => ({
+    value: app.projectId,
+    text: app.name,
+    icon: 'layout-alt-01',
+    to: appViewRoute(app.projectId, 'live'),
+    current: isCurrent(app.projectId, 'live'),
+  }))
+  if (failed.value) items.push({ value: 'retry', text: '즐겨찾기를 불러오지 못했어요. 다시 불러오기' })
+  else if (!favorites.value.length)
+    items.push({
+      value: 'empty',
+      text: loading.value ? '불러오는 중…' : '앱 스토어에서 별표를 눌러 더해 보세요.',
+      disabled: true,
+    })
+  if (hasMore.value)
+    items.push({
+      value: 'all',
+      text: '전체 보기',
+      srText: ` 즐겨찾기 ${totalCount.value}개`,
+      separator: true,
+    })
+  return items
+})
+
+const recentMenu = computed<XDropHolderItem[]>(() =>
+  recentApps.value.length
+    ? recentApps.value.map((app) => ({
+        value: `${app.projectId}:${app.environment}`,
+        text: app.name,
+        icon: 'layout-alt-01',
+        to: appViewRoute(app.projectId, app.environment),
+        current: isCurrent(app.projectId, app.environment),
+        badge: app.environment === 'preview' ? { text: '확인용', color: 'warning' as const } : undefined,
+      }))
+    : [{ value: 'empty', text: '최근에 연 앱이 없습니다.', disabled: true }],
+)
+
+function onFavoriteMenu(item: XDropHolderItem) {
+  if (item.value === 'retry') refresh(true)
+  else if (item.value === 'all') openAll()
+}
+
 onMounted(() => window.addEventListener('storage', onStorage))
 onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
 watch(
@@ -70,170 +105,193 @@ watch(
   () => route.fullPath,
   () => refresh(),
 )
-
-// 펼친 앱 항목은 주 메뉴 항목(AppLayout)과 같은 높이 · 글자 · 아이콘 크기와 현재 위치 강조를 씁니다.
-const linkClass = (active: boolean) =>
-  cn(
-    'relative flex h-11 min-w-0 items-center gap-2 rounded-lg px-3 font-medium text-sidebar-foreground hover:bg-muted',
-    active &&
-      'bg-sidebar-accent font-bold text-sidebar-accent-foreground hover:bg-sidebar-accent before:absolute before:top-2 before:bottom-2 before:-left-3 before:w-[3px] before:rounded-r-[3px] before:bg-sidebar-primary',
-  )
-const iconClass = (active: boolean) =>
-  cn('size-5 shrink-0', active ? 'text-sidebar-accent-foreground' : 'text-muted-foreground')
-// md 미만 가로 메뉴에만 보이며, 주 메뉴 항목처럼 아이콘만 보입니다(글자는 sr-only, 이름은 title 툴팁).
-const menuTriggerClass =
-  'flex h-11 w-11 flex-none items-center justify-center rounded-lg text-sidebar-foreground hover:bg-muted data-[state=open]:bg-muted md:hidden'
 </script>
 
 <template>
-  <!-- md 이상: 사이드바에 펼쳐 둡니다. -->
-  <section aria-labelledby="nav-favorites-title" class="mt-3 hidden border-t pt-2 md:block">
-    <div class="flex items-center justify-between gap-2 px-3 pt-2 pb-1">
-      <h2 id="nav-favorites-title" class="text-xs leading-[18px] font-medium text-muted-foreground">
-        즐겨찾기
-      </h2>
-      <Button
+  <!-- md 이상: 사이드바에 펼쳐 둡니다. 앱 항목은 LNB 2depth(36px · 13px/400) 모양입니다. -->
+  <section aria-labelledby="nav-favorites-title" class="lnb-section lnb-section--first">
+    <div class="lnb-section__head">
+      <h2 id="nav-favorites-title" class="lnb-section__title">즐겨찾기</h2>
+      <x-button
         v-if="hasMore"
-        variant="link"
-        size="sm"
-        class="h-auto px-0 text-xs"
+        shape="hyperlink"
+        size="small"
+        class="lnb-link-button"
         @click="allOpen = true"
-        >전체 보기<span class="sr-only"> 즐겨찾기 {{ totalCount }}개</span></Button
+        >전체 보기<span class="sr-only"> 즐겨찾기 {{ totalCount }}개</span></x-button
       >
     </div>
     <SkeletonNavRows v-if="loading && !favorites.length" label="즐겨찾기를 불러오는 중" />
-    <div class="flex flex-col gap-0.5">
+    <div class="lnb-section__list">
       <RouterLink
         v-for="app in favorites"
         :key="app.projectId"
         :to="appViewRoute(app.projectId, 'live')"
         :aria-current="isCurrent(app.projectId, 'live') ? 'page' : undefined"
-        :class="linkClass(isCurrent(app.projectId, 'live'))"
+        class="lnb-sub-item"
+        :class="{ 'lnb-sub-item--active': isCurrent(app.projectId, 'live') }"
       >
-        <LayoutDashboardIcon :class="iconClass(isCurrent(app.projectId, 'live'))" aria-hidden="true" />
-        <span class="min-w-0 flex-1 truncate" :title="app.name">{{ app.name }}</span>
+        <x-icon icon="layout-alt-01" />
+        <span class="lnb-sub-item__name" :title="app.name">{{ app.name }}</span>
       </RouterLink>
     </div>
-    <p
-      v-if="!loading && !failed && !favorites.length"
-      class="px-3 py-2 text-caption text-muted-foreground"
-    >
+    <p v-if="!loading && !failed && !favorites.length" class="lnb-section__note">
       앱 스토어에서 별표를 눌러 더해 보세요.
     </p>
-    <div v-if="failed" class="px-3 py-2 text-caption text-muted-foreground">
+    <div v-if="failed" class="lnb-section__note">
       <p>즐겨찾기를 불러오지 못했어요.</p>
-      <Button variant="link" size="sm" class="h-auto px-0 text-caption" @click="refresh(true)"
-        >다시 불러오기</Button
+      <x-button shape="hyperlink" size="small" class="lnb-link-button" @click="refresh(true)"
+        >다시 불러오기</x-button
       >
     </div>
   </section>
 
-  <section aria-labelledby="nav-recent-title" class="mt-1 hidden md:block">
-    <h2
-      id="nav-recent-title"
-      class="px-3 pt-2 pb-1 text-xs leading-[18px] font-medium text-muted-foreground"
-    >
-      최근 방문
-    </h2>
-    <div class="flex flex-col gap-0.5">
+  <section aria-labelledby="nav-recent-title" class="lnb-section">
+    <div class="lnb-section__head">
+      <h2 id="nav-recent-title" class="lnb-section__title">최근 방문</h2>
+    </div>
+    <div class="lnb-section__list">
       <RouterLink
         v-for="app in recentApps"
         :key="`${app.projectId}:${app.environment}`"
         :to="appViewRoute(app.projectId, app.environment)"
         :aria-current="isCurrent(app.projectId, app.environment) ? 'page' : undefined"
-        :class="linkClass(isCurrent(app.projectId, app.environment))"
+        class="lnb-sub-item"
+        :class="{ 'lnb-sub-item--active': isCurrent(app.projectId, app.environment) }"
       >
-        <LayoutDashboardIcon
-          :class="iconClass(isCurrent(app.projectId, app.environment))"
-          aria-hidden="true"
-        />
-        <span class="min-w-0 flex-1 truncate" :title="app.name">{{ app.name }}</span>
-        <span
-          v-if="app.environment === 'preview'"
-          class="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-[11px] text-warning-soft-foreground"
-          >확인용</span
-        >
+        <x-icon icon="layout-alt-01" />
+        <span class="lnb-sub-item__name" :title="app.name">{{ app.name }}</span>
+        <x-badge v-if="app.environment === 'preview'" color="warning" size="small">확인용</x-badge>
       </RouterLink>
     </div>
-    <p v-if="!recentApps.length" class="px-3 py-2 text-caption text-muted-foreground">
-      최근에 연 앱이 없습니다.
-    </p>
+    <p v-if="!recentApps.length" class="lnb-section__note">최근에 연 앱이 없습니다.</p>
   </section>
 
   <!-- md 미만: 가로 메뉴 끝에 두 메뉴만 두고, 누르면 목록을 서브 메뉴로 엽니다. -->
-  <DropdownMenu>
-    <DropdownMenuTrigger title="즐겨찾기" :class="menuTriggerClass">
-      <StarIcon class="size-5 text-muted-foreground" aria-hidden="true" />
+  <x-drop-holder :items="favoriteMenu" @click-menu="onFavoriteMenu">
+    <button type="button" title="즐겨찾기" class="lnb-menu-trigger">
+      <x-icon icon="star-01" size="sm-md" />
       <span class="sr-only">즐겨찾기</span>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent class="w-64 max-w-[calc(100vw-1rem)]" aria-label="즐겨찾기">
-      <DropdownMenuItem
-        v-for="app in favorites"
-        :key="app.projectId"
-        as-child
-        class="min-h-10 text-body"
-      >
-        <RouterLink
-          :to="appViewRoute(app.projectId, 'live')"
-          :aria-current="isCurrent(app.projectId, 'live') ? 'page' : undefined"
-        >
-          <LayoutDashboardIcon aria-hidden="true" />
-          <span class="min-w-0 flex-1 truncate">{{ app.name }}</span>
-        </RouterLink>
-      </DropdownMenuItem>
-      <DropdownMenuItem v-if="failed" class="min-h-10 text-body" @select="refresh(true)">
-        즐겨찾기를 불러오지 못했어요. 다시 불러오기
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        v-else-if="!favorites.length"
-        disabled
-        class="min-h-10 text-caption text-muted-foreground"
-      >
-        {{ loading ? '불러오는 중…' : '앱 스토어에서 별표를 눌러 더해 보세요.' }}
-      </DropdownMenuItem>
-      <template v-if="hasMore">
-        <DropdownMenuSeparator />
-        <DropdownMenuItem class="min-h-10 text-body" @select="openAll">
-          전체 보기<span class="sr-only"> 즐겨찾기 {{ totalCount }}개</span>
-        </DropdownMenuItem>
-      </template>
-    </DropdownMenuContent>
-  </DropdownMenu>
+    </button>
+  </x-drop-holder>
 
-  <DropdownMenu>
-    <DropdownMenuTrigger title="최근 방문" :class="menuTriggerClass">
-      <HistoryIcon class="size-5 text-muted-foreground" aria-hidden="true" />
+  <x-drop-holder :items="recentMenu">
+    <button type="button" title="최근 방문" class="lnb-menu-trigger">
+      <x-icon icon="clock-rewind" size="sm-md" />
       <span class="sr-only">최근 방문</span>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent class="w-64 max-w-[calc(100vw-1rem)]" aria-label="최근 방문">
-      <DropdownMenuItem
-        v-for="app in recentApps"
-        :key="`${app.projectId}:${app.environment}`"
-        as-child
-        class="min-h-10 text-body"
-      >
-        <RouterLink
-          :to="appViewRoute(app.projectId, app.environment)"
-          :aria-current="isCurrent(app.projectId, app.environment) ? 'page' : undefined"
-        >
-          <LayoutDashboardIcon aria-hidden="true" />
-          <span class="min-w-0 flex-1 truncate">{{ app.name }}</span>
-          <span
-            v-if="app.environment === 'preview'"
-            class="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-[11px] text-warning-soft-foreground"
-            >확인용</span
-          >
-        </RouterLink>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        v-if="!recentApps.length"
-        disabled
-        class="min-h-10 text-caption text-muted-foreground"
-      >
-        최근에 연 앱이 없습니다.
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
+    </button>
+  </x-drop-holder>
 
   <FavoriteAppsDialog v-model:open="allOpen" />
 </template>
+
+<style scoped>
+/* 펼친 구역은 md 이상에서만 보입니다. 다크 LNB 위 글자색은 AppLayout과 같습니다. */
+.lnb-section {
+  display: none;
+  flex-direction: column;
+}
+.lnb-section--first {
+  margin-top: var(--x-spacing-sm);
+  padding-top: var(--x-spacing-xs);
+  border-top: var(--x-border-width-md) solid var(--x-color-bg-on-dark-selected);
+}
+.lnb-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--x-spacing-sm);
+  padding: var(--x-spacing-lg) var(--x-spacing-lg) var(--x-spacing-xs);
+}
+.lnb-section__title {
+  margin: 0;
+  color: var(--x-color-fg-on-dark-tertiary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.lnb-section__list {
+  display: flex;
+  flex-direction: column;
+}
+.lnb-section__note {
+  padding: var(--x-spacing-xs) var(--x-spacing-lg) var(--x-spacing-xs) var(--x-spacing-xl);
+  color: var(--x-color-fg-on-dark-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+/* x-button hyperlink를 다크 LNB 위 작은 글자 링크로 씁니다. */
+.lnb-link-button:not(.x-button--disabled) {
+  --x-button-fg: var(--x-color-fg-on-dark-secondary);
+  font-size: 12px;
+}
+.lnb-link-button:not(.x-button--disabled):hover {
+  --x-button-fg: var(--x-color-fg-on-dark);
+}
+.lnb-sub-item {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--x-spacing-lg) 0 var(--x-spacing-xl);
+  color: var(--x-color-fg-on-dark-secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.lnb-sub-item:hover {
+  background: var(--x-color-bg-on-dark-selected);
+  color: var(--x-color-fg-on-dark);
+}
+.lnb-sub-item--active,
+.lnb-sub-item--active:hover {
+  background: var(--x-color-bg-primary);
+  color: var(--x-color-fg-on-dark);
+}
+.lnb-sub-item:focus-visible {
+  outline: 2px solid var(--x-color-fg-on-dark);
+  outline-offset: -2px;
+}
+.lnb-sub-item__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* md 미만 가로 메뉴에만 보이며, 주 메뉴 항목처럼 아이콘만 보입니다(글자는 sr-only, 이름은 title 툴팁). */
+.lnb-menu-trigger {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--x-radius-sm);
+  background: transparent;
+  color: var(--x-color-fg-on-dark-secondary);
+  cursor: pointer;
+}
+.lnb-menu-trigger:hover,
+.lnb-menu-trigger[data-state='open'] {
+  background: var(--x-color-bg-on-dark-selected);
+  color: var(--x-color-fg-on-dark);
+}
+.lnb-menu-trigger:focus-visible {
+  outline: 2px solid var(--x-color-fg-on-dark);
+  outline-offset: -2px;
+}
+
+@media (min-width: 768px) {
+  .lnb-section {
+    display: flex;
+  }
+  .lnb-menu-trigger {
+    display: none;
+  }
+}
+</style>

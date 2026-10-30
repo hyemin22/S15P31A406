@@ -72,7 +72,10 @@ function buttonIn(root: ParentNode, text: string): HTMLButtonElement {
 async function openChangeFor(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) {
   await wrapper.get('[aria-label="테스트 현업자 역할 변경"]').trigger('click')
   await flushPromises()
-  document.querySelector<HTMLButtonElement>('#role-REVIEWER')?.click()
+  // 새 역할은 x-radio-field의 라디오이므로 라벨 글자로 찾아 고릅니다.
+  ;[...document.querySelectorAll<HTMLInputElement>('[role="alertdialog"] input[type="radio"]')]
+    .find((radio) => radio.closest('label')?.textContent?.includes('승인자'))
+    ?.click()
   await flushPromises()
 }
 

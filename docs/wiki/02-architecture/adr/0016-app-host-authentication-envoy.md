@@ -137,7 +137,7 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 
 ## 공통 에러 화면 (146번)
 
-앱 접근 오류는 Vue 3·shadcn-vue Button·Lucide·npm Pretendard로 만든 공통 화면을 사용합니다. 400·401·403·404·409·429·500·502·503·504에 따라 코드·아이콘·문구가 바뀝니다. 플랫폼의 권한 부족 화면과 알 수 없는 프론트 경로도 같은 컴포넌트를 씁니다.
+앱 접근 오류는 Vue 3·npm Pretendard로 만든 공통 화면(현재는 x- 컴포넌트, ADR 0038)을 사용합니다. 400·401·403·404·409·429·500·502·503·504에 따라 코드·아이콘·문구가 바뀝니다. 플랫폼의 권한 부족 화면과 알 수 없는 프론트 경로도 같은 컴포넌트를 씁니다.
 
 - 컴포넌트: `deployment/frontend/src/errors/ErrorPage.vue`, 문구: `error-pages.ts`, 스타일: `error-page.css`.
 - 인증 서버용 HTML은 기존 Vue의 빌드 시 렌더링으로 생성합니다. Node 서버나 새 템플릿 라이브러리는 운영 환경에 추가하지 않습니다.

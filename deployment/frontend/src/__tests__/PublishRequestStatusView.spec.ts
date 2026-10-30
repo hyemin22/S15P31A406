@@ -94,7 +94,7 @@ describe('PublishRequestStatusView', () => {
       '/api/v1/publish-requests/12',
       expect.objectContaining({ method: 'GET' }),
     )
-    expect(wrapper.find('h2').text()).toBe('공개 요청 현황')
+    expect(wrapper.find('h1').text()).toBe('공개 요청 현황')
     expect(wrapper.text()).toContain('판매량 대시보드 · 버전 1.3.8 · 10.13 11:02')
     expect(wrapper.find('[aria-current=step]').text()).toContain('심사 중')
     expect(wrapper.text()).toContain('일별 판매 실적')
@@ -127,7 +127,7 @@ describe('PublishRequestStatusView', () => {
         }),
       ),
     )
-    expect(failed.find('h2').text()).toBe('공개 요청 현황')
+    expect(failed.find('h1').text()).toBe('공개 요청 현황')
     const nav = failed.find('nav[aria-label="위치"]')
     expect(nav.findAll('a').map((link) => link.attributes('href'))).toEqual(['/dashboard'])
     expect(nav.text()).toBe('앱 만들기공개 요청 현황')
@@ -244,7 +244,7 @@ describe('PublishRequestStatusView', () => {
       ),
     )
 
-    expect(wrapper.find('h2').text()).toBe('요청을 찾을 수 없습니다')
+    expect(wrapper.find('h1').text()).toBe('요청을 찾을 수 없습니다')
     expect(wrapper.findAll('nav[aria-label="위치"] a').map((link) => link.text())).toEqual([
       '앱 만들기',
     ])

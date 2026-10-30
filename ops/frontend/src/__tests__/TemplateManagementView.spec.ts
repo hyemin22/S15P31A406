@@ -75,6 +75,15 @@ function buttonInBody(text: string, container = 'body'): DOMWrapper<HTMLElement>
   return new DOMWrapper(button)
 }
 
+/** 상태는 x-radio-field의 라디오이므로 라벨 글자로 찾습니다. */
+function radioInBody(text: string): DOMWrapper<HTMLInputElement> {
+  const radio = [...document.body.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(
+    (element) => element.closest('label')?.textContent?.trim() === text,
+  )
+  if (!radio) throw new Error(`${text} 라디오가 없습니다.`)
+  return new DOMWrapper(radio)
+}
+
 async function openEdit(wrapper: Awaited<ReturnType<typeof mountView>>, name: string) {
   await wrapper.get(`button[aria-label="${name} 수정"]`).trigger('click')
   await flushPromises()
@@ -154,9 +163,9 @@ describe('TemplateManagementView', () => {
 
     expect(document.body.querySelector('#template-form input[id*="name"]')).toBeNull()
     expect(inBody('#template-form').text()).toContain('바꿀 수 없습니다')
-    expect((inBody('#template-repo-url').element as HTMLInputElement).value).toBe(FRONTEND.repoUrl)
-    await inBody('#template-repo-url').setValue(' https://lab.ssafy.com/gscode/v2 ')
-    await inBody('#template-description').setValue('  조회 화면 ')
+    expect((inBody('[name="repoUrl"]').element as HTMLInputElement).value).toBe(FRONTEND.repoUrl)
+    await inBody('[name="repoUrl"]').setValue(' https://lab.ssafy.com/gscode/v2 ')
+    await inBody('[name="description"]').setValue('  조회 화면 ')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
 
@@ -185,7 +194,7 @@ describe('TemplateManagementView', () => {
     const wrapper = await mountView(fetchMock)
     await openEdit(wrapper, 'fullstack')
 
-    await inBody('#template-status-DEPRECATED').trigger('click')
+    await radioInBody('지원 종료').trigger('click')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -222,7 +231,7 @@ describe('TemplateManagementView', () => {
     const wrapper = await mountView(fetchMock)
     await openEdit(wrapper, 'legacy')
 
-    await inBody('#template-status-ACTIVE').trigger('click')
+    await radioInBody('지원 중').trigger('click')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
 
@@ -240,18 +249,18 @@ describe('TemplateManagementView', () => {
     const wrapper = await mountView(fetchMock)
     await openEdit(wrapper, 'frontend')
 
-    await inBody('#template-repo-url').setValue('  ')
+    await inBody('[name="repoUrl"]').setValue('  ')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(inBody('#template-repo-url').attributes('aria-invalid')).toBe('true')
+    expect(inBody('[name="repoUrl"]').attributes('aria-invalid')).toBe('true')
 
-    await inBody('#template-repo-url').setValue('https://lab.ssafy.com/gscode/missing')
+    await inBody('[name="repoUrl"]').setValue('https://lab.ssafy.com/gscode/missing')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(inBody('#template-form [role="alert"]').text()).toBe(reason)
-    expect(inBody('#template-repo-url').attributes('aria-invalid')).toBe('true')
+    expect(inBody('[name="repoUrl"]').attributes('aria-invalid')).toBe('true')
   })
 
   it('마지막 지원 중 템플릿이면(409) 확인 창을 닫고 수정 창에 서버 이유를 보여 준다', async () => {
@@ -264,7 +273,7 @@ describe('TemplateManagementView', () => {
     const wrapper = await mountView(fetchMock)
     await openEdit(wrapper, 'frontend')
 
-    await inBody('#template-status-DEPRECATED').trigger('click')
+    await radioInBody('지원 종료').trigger('click')
     await buttonInBody('저장').trigger('click')
     await flushPromises()
     await buttonInBody('지원 종료').trigger('click')

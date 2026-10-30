@@ -1,6 +1,5 @@
 import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { copyFile } from 'node:fs/promises'
@@ -18,7 +17,7 @@ await build({
   root: path.join(frontend, 'src/planning-selector'),
   base: './',
   cacheDir: path.join(frontend, 'node_modules/.vite-planning-selector'),
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue()],
   resolve: { alias: { '@': path.join(frontend, 'src') } },
   build: { outDir, emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0 },
 })

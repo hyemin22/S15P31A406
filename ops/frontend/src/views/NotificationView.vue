@@ -18,32 +18,10 @@ import {
 } from '@/api/notification'
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 import { formatMonthDayTime } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { XIcon } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import type { XTableColumn } from '@/components/x'
 import ListPagination from '@/components/common/ListPagination.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
-import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
@@ -284,236 +262,316 @@ function channelDetail(result: ChannelResult): string {
   if (result.status === 'DISABLED') return '연동 설정(webhook URL)이 없어 보내지 않았습니다.'
   return result.detail ?? ''
 }
+
+const NOTIFICATION_COLUMNS: XTableColumn[] = [
+  { key: 'status', label: '상태', width: '96px' },
+  { key: 'title', label: '알림' },
+  { key: 'createdAt', label: '받은 시각', width: '144px', nowrap: true },
+]
+
+const TEST_COLUMNS: XTableColumn[] = [
+  { key: 'channel', label: '채널', width: '144px' },
+  { key: 'result', label: '결과', width: '128px' },
+  { key: 'detail', label: '내용' },
+  { key: 'send', label: '따로 보내기', width: '160px', align: 'right' },
+]
 </script>
 
 <template>
   <PageHeader title="알림">
     <template #description>
-      <p class="text-caption text-muted-foreground">
-        읽지 않은 알림 {{ unreadCount }}개 · 장애·중단·비활성 같은 운영 알림을 모아 봅니다.
-      </p>
+      <p>읽지 않은 알림 {{ unreadCount }}개 · 장애·중단·비활성 같은 운영 알림을 모아 봅니다.</p>
     </template>
     <template #actions>
-      <Button variant="outline" :disabled="markingAll || unreadCount === 0" @click="markAllRead">
-        모두 읽음
-      </Button>
+      <x-button text="모두 읽음" :disabled="markingAll || unreadCount === 0" @click="markAllRead" />
     </template>
   </PageHeader>
 
-  <SectionCard title="내 알림" body-class="gap-0 p-0">
+  <SectionCard title="내 알림">
     <template #actions>
-      <div class="flex gap-1" role="group" aria-label="알림 필터">
-        <Button
-          size="sm"
-          :variant="unreadOnly ? 'ghost' : 'secondary'"
+      <x-box role="group" aria-label="알림 필터" auto-layout="row" contents-gap="xsmall">
+        <x-button
+          size="small"
+          text="전체"
+          :shape="unreadOnly ? 'borderless' : 'border'"
+          :color="unreadOnly ? 'neutral' : 'primary'"
           :aria-pressed="!unreadOnly"
           @click="changeQuery({ unreadOnly: false, page: 1 })"
-        >
-          전체
-        </Button>
-        <Button
-          size="sm"
-          :variant="unreadOnly ? 'secondary' : 'ghost'"
+        />
+        <x-button
+          size="small"
+          text="읽지 않음"
+          :shape="unreadOnly ? 'border' : 'borderless'"
+          :color="unreadOnly ? 'primary' : 'neutral'"
           :aria-pressed="unreadOnly"
           @click="changeQuery({ unreadOnly: true, page: 1 })"
-        >
-          읽지 않음
-        </Button>
-      </div>
+        />
+      </x-box>
     </template>
 
-    <p v-if="actionError" role="alert" class="border-b px-6 py-3 text-caption text-danger">
-      {{ actionError }}
-    </p>
-    <p v-if="listError" role="alert" class="border-b px-6 py-3 text-caption text-danger">
-      {{ listError }}
-    </p>
+    <x-box contents-gap="small">
+      <p v-if="actionError" role="alert" class="x-fc--error">{{ actionError }}</p>
+      <p v-if="listError" role="alert" class="x-fc--error">{{ listError }}</p>
+      <span v-if="!loaded" role="status" class="sr-only">알림을 불러오는 중</span>
 
-    <Table :aria-busy="loading">
-      <TableHeader>
-        <TableRow>
-          <TableHead class="w-24">상태</TableHead>
-          <TableHead>알림</TableHead>
-          <TableHead class="w-36">받은 시각</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody :class="cn('transition-opacity', loading && loaded && 'opacity-60')">
-        <SkeletonTableRows v-if="!loaded" :columns="3" label="알림을 불러오는 중" />
-        <TableEmpty v-else-if="!loading && items.length === 0" :colspan="3">
+      <x-table
+        :columns="NOTIFICATION_COLUMNS"
+        :rows="items"
+        row-key="notificationId"
+        :loading="!loaded"
+        :aria-busy="loading"
+        :class="{ 'notification-table--stale': loading && loaded }"
+        caption="내 알림"
+      >
+        <template #cell-status="{ row }">
+          <StatusBadge :tone="row.checkedAt === null ? 'info' : 'neutral'">
+            {{ row.checkedAt === null ? '안 읽음' : '읽음' }}
+          </StatusBadge>
+        </template>
+        <template #cell-title="{ row }">
+          <button
+            type="button"
+            class="notification-item"
+            :class="row.checkedAt === null ? 'notification-item--unread' : 'x-fc--secondary'"
+            @click="openNotification(row)"
+          >
+            <span>{{ row.title }}</span>
+            <span class="notification-item__content x-fc--secondary">{{ row.content }}</span>
+          </button>
+        </template>
+        <template #cell-createdAt="{ row }">
+          <span class="x-fc--secondary">
+            {{ row.createdAt ? formatMonthDayTime(row.createdAt) : '—' }}
+          </span>
+        </template>
+        <template #empty>
           {{ unreadOnly ? '읽지 않은 알림이 없습니다.' : '알림이 없습니다.' }}
-        </TableEmpty>
-        <TableRow v-for="item in items" :key="item.notificationId">
-          <TableCell>
-            <StatusBadge :tone="item.checkedAt === null ? 'info' : 'neutral'">
-              {{ item.checkedAt === null ? '안 읽음' : '읽음' }}
-            </StatusBadge>
-          </TableCell>
-          <TableCell class="whitespace-normal">
-            <button
-              type="button"
-              :class="
-                cn(
-                  'flex w-full flex-col items-start gap-0.5 text-left hover:underline',
-                  item.checkedAt === null ? 'font-bold' : 'text-muted-foreground',
-                )
-              "
-              @click="openNotification(item)"
-            >
-              <span>{{ item.title }}</span>
-              <span class="text-caption font-normal text-muted-foreground">{{ item.content }}</span>
-            </button>
-          </TableCell>
-          <TableCell class="text-muted-foreground">
-            {{ item.createdAt ? formatMonthDayTime(item.createdAt) : '—' }}
-          </TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
+        </template>
+      </x-table>
+    </x-box>
 
     <!-- 마지막 쪽의 알림을 모두 읽어 쪽이 줄어도 돌아갈 수 있게 공통 쪽 이동을 씁니다. -->
-    <ListPagination
-      class="justify-end border-t px-6 py-3 text-caption"
-      :page="page"
-      :page-count="totalPages"
-      :disabled="loading"
-      @change="(next) => changeQuery({ page: next })"
-    />
+    <x-box auto-layout="row" justify="end">
+      <ListPagination
+        :page="page"
+        :page-count="totalPages"
+        :disabled="loading"
+        @change="(next) => changeQuery({ page: next })"
+      />
+    </x-box>
   </SectionCard>
 
   <SectionCard title="알림 채널 확인">
-    <p class="text-caption text-muted-foreground">
+    <p class="x-fc--secondary">
       테스트 알림으로 플랫폼 알림·Teams·Outlook 연동을 확인합니다. Teams·Outlook만 보내면 플랫폼
       알림은 남기지 않고, 관리자만 보낼 수 있습니다.
     </p>
     <!-- 받는 사람과 전체 보내기를 한 줄에 둬서, 누구에게 가는지 보면서 보냅니다. -->
-    <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2.5">
-      <span class="font-bold">받는 사람</span>
-      <span
-        v-if="recipient"
-        class="inline-flex items-center gap-1 rounded-full border bg-background py-0.5 pr-1 pl-3 font-bold"
-      >
+    <div class="recipient-bar">
+      <span class="hp-fw--bold">받는 사람</span>
+      <span v-if="recipient" class="recipient-bar__chip">
         {{ recipient.name }} · {{ recipient.employeeNo }}
-        <Button
-          variant="ghost"
-          size="icon"
-          class="size-6 rounded-full"
-          aria-label="받는 사람을 나로 되돌리기"
+        <x-icon-button
+          icon="x-close"
+          shape="borderless"
+          size="xsmall"
+          rounded
+          label="받는 사람을 나로 되돌리기"
           :disabled="sending !== null"
           @click="recipient = null"
-        >
-          <XIcon class="size-3.5" />
-        </Button>
+        />
       </span>
-      <span v-else class="rounded-full border bg-background px-3 py-1 font-bold">
+      <span v-else class="recipient-bar__chip">
         {{ myEmployeeNo ? `나 · ${myEmployeeNo}` : '나' }}
       </span>
-      <Dialog :open="recipientDialogOpen" @update:open="setRecipientDialog">
-        <DialogTrigger as-child>
-          <Button variant="outline" size="sm" :disabled="sending !== null">
-            {{ recipient ? '바꾸기' : '다른 회원 고르기' }}
-          </Button>
-        </DialogTrigger>
-        <DialogContent class="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle class="text-lg font-bold">받는 사람 고르기</DialogTitle>
-            <DialogDescription>
-              고른 회원의 알림함과 메일로 테스트 알림이 갑니다. 퇴사자는 나오지 않습니다.
-            </DialogDescription>
-          </DialogHeader>
-          <form class="flex gap-2" @submit.prevent="searchRecipients">
-            <Input
-              id="recipient-keyword"
-              v-model="recipientKeyword"
-              aria-label="받는 사람 검색어"
-              placeholder="이름 또는 사번"
-            />
-            <Button type="submit" variant="secondary" :disabled="recipientSearching">
-              {{ recipientSearching ? '찾는 중…' : '검색' }}
-            </Button>
-          </form>
-          <p v-if="recipientSearchError" class="text-caption text-danger" role="alert">
-            {{ recipientSearchError }}
-          </p>
-          <p
-            v-else-if="recipientCandidates && recipientCandidates.length === 0"
-            class="text-caption text-muted-foreground"
-          >
-            찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
-          </p>
-          <ul
-            v-else-if="recipientCandidates"
-            class="flex max-h-64 flex-col gap-1.5 overflow-y-auto"
-            aria-label="받는 사람 후보"
-          >
-            <li v-for="member in recipientCandidates" :key="member.memberId">
-              <Button
-                variant="outline"
-                :aria-pressed="pickedRecipientId === member.memberId"
-                :class="
-                  cn(
-                    'h-auto w-full justify-between py-2',
-                    pickedRecipientId === member.memberId && 'ring-2 ring-brand',
-                  )
-                "
-                @click="pickedRecipientId = member.memberId"
-              >
-                <span>{{ member.name }} · {{ member.employeeNo }}</span>
-                <span
-                  v-if="pickedRecipientId === member.memberId"
-                  class="text-caption text-muted-foreground"
-                >
-                  선택됨
-                </span>
-              </Button>
-            </li>
-          </ul>
-          <DialogFooter>
-            <Button variant="secondary" @click="setRecipientDialog(false)">취소</Button>
-            <Button :disabled="pickedRecipientId === null" @click="confirmRecipient">
-              이 회원에게 보내기로
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <x-button
+        size="small"
+        :text="recipient ? '바꾸기' : '다른 회원 고르기'"
+        :disabled="sending !== null"
+        @click="setRecipientDialog(true)"
+      />
       <StatusBadge v-if="recipient" tone="warning">이 회원의 알림함·메일로 갑니다</StatusBadge>
-      <Button class="ml-auto" :disabled="sending !== null" @click="sendTest()">
-        {{ sending === 'ALL' ? '보내는 중…' : '전체 알림 보내기' }}
-      </Button>
+      <x-button
+        class="recipient-bar__send"
+        shape="solid"
+        color="primary"
+        :text="sending === 'ALL' ? '보내는 중…' : '전체 알림 보내기'"
+        :disabled="sending !== null"
+        @click="sendTest()"
+      />
     </div>
-    <p v-if="testError" role="alert" class="text-caption text-danger">{{ testError }}</p>
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead class="w-36">채널</TableHead>
-          <TableHead class="w-32">결과</TableHead>
-          <TableHead>내용</TableHead>
-          <TableHead class="w-40 text-right">따로 보내기</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableRow v-for="row in testRows" :key="row.channel">
-          <TableCell>{{ channelLabel(row.channel) }}</TableCell>
-          <TableCell>
-            <StatusBadge v-if="row.result" :tone="CHANNEL_STATUS[row.result.status].tone">
-              {{ resultLabel(row.result) }}
-            </StatusBadge>
-            <span v-else class="text-muted-foreground">보내기 전</span>
-          </TableCell>
-          <TableCell class="whitespace-normal text-muted-foreground">
-            {{ row.result ? channelDetail(row.result) : '' }}
-          </TableCell>
-          <TableCell class="text-right">
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="sending !== null"
-              @click="sendTest(row.channel)"
-            >
-              {{ sending === row.channel ? '보내는 중…' : `${channelLabel(row.channel)}만` }}
-            </Button>
-          </TableCell>
-        </TableRow>
-      </TableBody>
-    </Table>
+    <p v-if="testError" role="alert" class="x-fc--error">{{ testError }}</p>
+    <x-table :columns="TEST_COLUMNS" :rows="testRows" row-key="channel" caption="알림 채널 확인">
+      <template #cell-channel="{ row }">{{ channelLabel(row.channel) }}</template>
+      <template #cell-result="{ row }">
+        <StatusBadge
+          v-if="row.result"
+          :tone="CHANNEL_STATUS[row.result.status as ChannelStatus].tone"
+        >
+          {{ resultLabel(row.result) }}
+        </StatusBadge>
+        <span v-else class="x-fc--secondary">보내기 전</span>
+      </template>
+      <template #cell-detail="{ row }">
+        <span class="x-fc--secondary">{{ row.result ? channelDetail(row.result) : '' }}</span>
+      </template>
+      <template #cell-send="{ row }">
+        <x-button
+          size="small"
+          :text="sending === row.channel ? '보내는 중…' : `${channelLabel(row.channel)}만`"
+          :disabled="sending !== null"
+          @click="sendTest(row.channel)"
+        />
+      </template>
+    </x-table>
   </SectionCard>
+
+  <x-modal
+    :open="recipientDialogOpen"
+    title="받는 사람 고르기"
+    size="small"
+    @update:open="setRecipientDialog"
+  >
+    <x-box contents-gap="medium">
+      <p class="x-fc--secondary">
+        고른 회원의 알림함과 메일로 테스트 알림이 갑니다. 퇴사자는 나오지 않습니다.
+      </p>
+      <form class="recipient-search" @submit.prevent="searchRecipients">
+        <x-text-field
+          id="recipient-keyword"
+          v-model="recipientKeyword"
+          class="hp-grow"
+          aria-label="받는 사람 검색어"
+          placeholder="이름 또는 사번"
+        />
+        <x-button
+          type="submit"
+          :text="recipientSearching ? '찾는 중…' : '검색'"
+          :disabled="recipientSearching"
+        />
+      </form>
+      <p v-if="recipientSearchError" class="x-fc--error" role="alert">
+        {{ recipientSearchError }}
+      </p>
+      <p
+        v-else-if="recipientCandidates && recipientCandidates.length === 0"
+        class="x-fc--secondary"
+      >
+        찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
+      </p>
+      <ul v-else-if="recipientCandidates" class="recipient-list" aria-label="받는 사람 후보">
+        <li v-for="member in recipientCandidates" :key="member.memberId">
+          <button
+            type="button"
+            class="recipient-list__item"
+            :class="{ 'recipient-list__item--picked': pickedRecipientId === member.memberId }"
+            :aria-pressed="pickedRecipientId === member.memberId"
+            @click="pickedRecipientId = member.memberId"
+          >
+            <span>{{ member.name }} · {{ member.employeeNo }}</span>
+            <span v-if="pickedRecipientId === member.memberId" class="x-fc--secondary">
+              선택됨
+            </span>
+          </button>
+        </li>
+      </ul>
+    </x-box>
+    <template #action>
+      <x-button text="취소" @click="setRecipientDialog(false)" />
+      <x-button
+        shape="solid"
+        color="primary"
+        text="이 회원에게 보내기로"
+        :disabled="pickedRecipientId === null"
+        @click="confirmRecipient"
+      />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.notification-table--stale {
+  opacity: var(--x-opacity-disabled);
+  transition: opacity 0.15s;
+}
+.notification-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--x-spacing-2xs);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notification-item:hover {
+  text-decoration: underline;
+}
+.notification-item--unread {
+  font-weight: 700;
+}
+.notification-item__content {
+  font-weight: 400;
+}
+.recipient-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  padding: var(--x-spacing-sm) var(--x-spacing-md);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-secondary);
+}
+.recipient-bar__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+  min-height: var(--x-size-base-sm-md);
+  padding: 0 var(--x-spacing-md);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-bg-base);
+  font-weight: 600;
+}
+.recipient-bar__send {
+  margin-left: auto;
+}
+.recipient-search {
+  display: flex;
+  gap: var(--x-spacing-sm);
+}
+.recipient-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  max-height: 256px;
+  overflow-y: auto;
+}
+.recipient-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--x-spacing-sm);
+  width: 100%;
+  min-height: var(--x-size-base-lg);
+  padding: var(--x-spacing-sm) var(--x-spacing-md);
+  border: var(--x-border-width-control) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-sm);
+  background: var(--x-color-bg-base);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.recipient-list__item:hover {
+  background: var(--x-color-bg-hover);
+}
+.recipient-list__item--picked {
+  border-color: var(--x-color-border-primary);
+  background: var(--x-color-bg-selected);
+}
+</style>
