@@ -43,6 +43,9 @@ class FakeGitLabClient : GitLabClient {
     @Volatile
     var forkConflicts = 0
 
+    /** 저장소 파일입니다. 키는 `<저장소 경로>:<파일 경로>`이고 ref는 보지 않습니다. */
+    val files = ConcurrentHashMap<String, String>()
+
     fun reset() {
         projects.clear()
         branches.clear()
@@ -53,6 +56,7 @@ class FakeGitLabClient : GitLabClient {
         renames.clear()
         deleted.clear()
         comparisons.clear()
+        files.clear()
         failOnInvite = false
         failOnDelete = false
         failOnCompare = false
@@ -150,6 +154,21 @@ class FakeGitLabClient : GitLabClient {
             ?: commits.map { it.commit }.firstOrNull { ref.length >= MIN_SHA_LENGTH && it.id.startsWith(ref) }
     }
 
+    override fun readFile(
+        projectPath: String,
+        ref: String,
+        path: String,
+    ): String? = if (exists(projectPath)) files["${projectPath.lowercase()}:$path"] else null
+
+    /** [projectPath] 저장소에 파일을 둡니다. */
+    fun putFile(
+        projectPath: String,
+        path: String,
+        content: String,
+    ) {
+        files["${projectPath.lowercase()}:$path"] = content
+    }
+
     override fun compareCommits(
         projectPath: String,
         from: String,
@@ -189,6 +208,9 @@ class FakeGitLabClient : GitLabClient {
 
     companion object {
         const val TOKEN_OWNER_NAMESPACE = "platform-bot"
+
+        /** 앱 DB 마이그레이션 전용 실행을 지원하는 표준 템플릿의 `gscode.yaml`입니다(S15P31A406-345·390). */
+        const val MANIFEST_WITH_MIGRATE_ONLY = "type: fullstack\ncapabilities: [app-db-migrate-only]\n"
         private const val MIN_SHA_LENGTH = 7
 
         fun branch(

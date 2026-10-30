@@ -55,6 +55,34 @@ class GitLabDeployManifestStore(
                 }
         }
 
+    override fun readBefore(
+        path: String,
+        commit: String,
+    ): String? {
+        val parent =
+            call {
+                restClient
+                    .get()
+                    .uri("/projects/{id}/repository/commits/{sha}", properties.projectPath, commit)
+                    .exchange { _, response ->
+                        if (!response.statusCode.is2xxSuccessful) throw failure("커밋 조회", response.statusCode)
+                        response.bodyTo(GitLabCommit::class.java)?.parentIds?.firstOrNull()
+                    }
+            } ?: return null
+        return call {
+            restClient
+                .get()
+                .uri("/projects/{id}/repository/files/{path}/raw?ref={ref}", properties.projectPath, path, parent)
+                .exchange { _, response ->
+                    when {
+                        response.statusCode.is2xxSuccessful -> response.bodyTo(String::class.java).orEmpty()
+                        response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> null
+                        else -> throw failure("이전 파일 조회", response.statusCode)
+                    }
+                }
+        }
+    }
+
     override fun listFiles(directory: String): List<String> =
         call {
             restClient

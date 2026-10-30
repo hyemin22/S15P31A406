@@ -193,6 +193,20 @@ class RestGitLabClientTest {
     }
 
     @Test
+    fun `커밋의 파일을 읽고, 파일이 없으면 null이다`() {
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/files/gscode.yaml/raw?ref=0123456789abcdef"))
+            .andRespond(withSuccess("capabilities: [app-db-migrate-only]\n", MediaType.TEXT_PLAIN))
+        server
+            .expect(requestTo("$API/projects/group%2Fapp/repository/files/gscode.yaml/raw?ref=fedcba9876543210"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        assertEquals("capabilities: [app-db-migrate-only]\n", client.readFile("group/app", "0123456789abcdef", "gscode.yaml"))
+        assertNull(client.readFile("group/app", "fedcba9876543210", "gscode.yaml"))
+        server.verify()
+    }
+
+    @Test
     fun `두 커밋을 비교해 to에만 있는 커밋과 부모를 읽고, 변경 파일은 읽지 않는다`() {
         server
             .expect(requestTo("$API/projects/group%2Fapp/repository/compare?from=aaa111&to=bbb222&straight=false"))

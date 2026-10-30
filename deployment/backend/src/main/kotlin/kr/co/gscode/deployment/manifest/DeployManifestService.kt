@@ -133,6 +133,46 @@ class DeployManifestService(
     }
 
     /**
+     * 앱 DB를 쓰는 확인용 배포가 실패로 끝났을 때 배포 정의를 그 배포 전으로 되돌립니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)
+     * 16절, S15P31A406-390). 실패한 release는 PreSync 마이그레이션 Job이 지운 테스트 DB를 향해 다시 뜨고, 개발 주소도 뜨지 못한 release를 가리키기 때문입니다.
+     * - 개발 주소가 아직 이 배포의 release를 가리킬 때만 되돌립니다. 그사이 다른 배포가 커밋했으면 아무것도 하지 않고 null입니다.
+     * - 이 release를 만든 커밋 바로 앞에 개발 주소가 가리키던 release가 있으면, 지워진 그 release 파일을 되살리고(환경 변수는 지금 것) 개발 주소가 가리키게 합니다.
+     *   공개 주소가 같은 release를 가리켜 파일이 남아 있으면 그대로 씁니다. 없으면 개발 주소를 비웁니다.
+     * - 이 release는 같은 커밋에서 지웁니다. Argo CD가 release Application과 그 마이그레이션 Job을 지웁니다.
+     */
+    fun rollbackDevRelease(
+        app: App,
+        deploymentId: DeploymentId,
+    ): DevReleaseRollback? {
+        if (!store.isEnabled) return null
+        val directory = AppDirectory(app)
+        val release = deploymentId.value
+        val routingText = store.read(directory.routingFile)
+        val routing = Routing.parse(routingText)
+        if (routing.dev?.release != release) return null
+        val created = store.findCreatingCommit(directory.releaseFile(release)) ?: return null
+        val previous = Routing.parse(store.readBefore(directory.routingFile, created.sha)).dev?.takeIf { it.release != release }
+        var restoredFile: FileChange? = null
+        val restored =
+            previous?.let { target ->
+                val path = directory.releaseFile(target.release)
+                val current = store.read(path)
+                if (current != null) return@let ReleaseManifest.parse(current)?.let { target to it }
+                val manifest = ReleaseManifest.parse(store.readBefore(path, created.sha)) ?: return@let null
+                val content = if (app.type.isStatic) manifest else manifest.withEnv(currentEnv(app))
+                restoredFile = FileChange(path, content.render(), null)
+                target to content
+            }
+        val next = routing.copy(dev = restored?.first)
+        val changes =
+            listOfNotNull(FileChange(directory.routingFile, next.render(), routingText), restoredFile) +
+                unreferencedReleases(directory, next)
+        val commit = commitIfChanged(directory, "deploy: ${directory.name} 개발 배포 실패 되돌리기 $release", changes)
+        log.info("실패한 확인용 배포를 되돌렸습니다. app={} release={} restored={}", directory.name, release, restored?.first?.release)
+        return DevReleaseRollback(restored?.first?.release, restored?.second?.reference, commit)
+    }
+
+    /**
      * 공개 배포 승인(APR-03) 때 지금 개발 주소의 release를 공개 주소로 승격합니다. 다시 빌드·배포하지 않습니다([ADR 0011](docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)).
      * 개발 주소의 release가 심사한 산출물([imageName])이 아니면 ERR-DEP-09(409)입니다.
      */
@@ -241,7 +281,8 @@ class DeployManifestService(
      *
      * release를 추가한 커밋 이후의 리비전으로 release와 주소 Application이 모두 Synced·Healthy이면 성공입니다. Argo CD는 이전 커밋 기준으로도
      * Synced라고 하므로 리비전을 함께 봅니다. 커밋 뒤 [DEGRADED_GRACE]가 지났는데도 그 리비전에서 release Application이 Degraded이거나,
-     * 커밋 뒤 [SYNC_TIMEOUT] 안에 성공하지 못하면 실패입니다.
+     * 커밋 뒤 [SYNC_TIMEOUT] 안에 성공하지 못하면 실패입니다. 앱 DB를 쓰는 release는 PreSync 마이그레이션 Job이 끝나야 pod가 바뀌므로 두 시간에
+     * [MIGRATION_ALLOWANCE]를 더합니다. Job 제한 시간(600초)보다 먼저 끊어 실패 원인을 놓치지 않게 합니다(S15P31A406-390).
      * - 주소 Application은 release의 Service가 생기기 전까지 잠깐 Degraded이므로(HTTPRoute가 가리킬 Service가 아직 없음), 바로 실패로 보지 않고
      *   시간 초과로만 실패로 봅니다.
      * - release Application도 새 pod가 startup·readiness probe를 기다리거나 앱 환경 변수 ExternalSecret이 아직 Secret을 만들지 못한 동안
@@ -262,6 +303,7 @@ class DeployManifestService(
         val elapsed = Duration.between(created.committedAt, OffsetDateTime.now(clock))
         // 앱 DB를 쓰는 release는 PreSync 마이그레이션 Job이 실패하면 동기화 작업이 실패로 끝나고 Deployment가 바뀌지 않으므로 바로 실패입니다(ADR 0035 6절).
         val usesDatabase = ReleaseManifest.parse(store.read(directory.releaseFile(release)))?.database != null
+        val grace = degradedGrace(usesDatabase)
         val states =
             listOf(directory.releaseApplication(release) to true, directory.routingApplication to false).map { (name, isRelease) ->
                 val application = argoCd.findApplication(name)
@@ -274,7 +316,7 @@ class DeployManifestService(
                 when {
                     operationFailed -> DevDeployStage.FAILED
                     application == null || !reflected -> DevDeployStage.IN_PROGRESS
-                    application.isDegraded && isRelease && elapsed > DEGRADED_GRACE -> DevDeployStage.FAILED
+                    application.isDegraded && isRelease && elapsed > grace -> DevDeployStage.FAILED
                     application.isSynced && application.isHealthy -> DevDeployStage.SUCCEEDED
                     else -> DevDeployStage.IN_PROGRESS
                 }
@@ -282,7 +324,7 @@ class DeployManifestService(
         return when {
             DevDeployStage.FAILED in states -> DevDeployStage.FAILED
             states.all { it == DevDeployStage.SUCCEEDED } -> DevDeployStage.SUCCEEDED
-            elapsed > SYNC_TIMEOUT -> DevDeployStage.FAILED
+            elapsed > syncTimeout(usesDatabase) -> DevDeployStage.FAILED
             else -> DevDeployStage.IN_PROGRESS
         }
     }
@@ -408,8 +450,28 @@ class DeployManifestService(
          * 지나도 Degraded면 실패입니다.
          */
         val DEGRADED_GRACE: Duration = Duration.ofMinutes(5)
+
+        /**
+         * 앱 DB를 쓰는 release가 더 기다리는 시간입니다. 앱 차트 마이그레이션 Job의 제한 시간(`activeDeadlineSeconds: 600`)에
+         * Argo CD가 release Application을 만들고 Job을 띄우는 시간 2분을 더했습니다.
+         */
+        val MIGRATION_ALLOWANCE: Duration = Duration.ofMinutes(12)
+
+        fun degradedGrace(usesDatabase: Boolean): Duration = if (usesDatabase) DEGRADED_GRACE.plus(MIGRATION_ALLOWANCE) else DEGRADED_GRACE
+
+        fun syncTimeout(usesDatabase: Boolean): Duration = if (usesDatabase) SYNC_TIMEOUT.plus(MIGRATION_ALLOWANCE) else SYNC_TIMEOUT
     }
 }
+
+/**
+ * 실패한 확인용 배포를 되돌린 결과입니다. [release]·[reference]는 다시 개발 주소가 가리키는 release와 그 산출물이고,
+ * 이전 release가 없어 개발 주소를 비웠으면 null입니다. [commit]은 되돌린 커밋이고, 이미 같아 커밋하지 않았으면 null입니다.
+ */
+data class DevReleaseRollback(
+    val release: String?,
+    val reference: String?,
+    val commit: ManifestCommit?,
+)
 
 /**
  * 공개 승인 전환에서 release 반영 상태입니다. [migrated]는 PreSync 마이그레이션 Job이 끝났는지, [healthy]는 새 pod까지 떴는지,

@@ -103,6 +103,12 @@ enum class ErrorCode(
         "ERR-ADB-12",
         "공개 승인 전환(공개 DB 복제·마이그레이션) 중이라 받을 수 없습니다. 전환이 끝난 뒤 다시 시도해 주세요.",
     ),
+    APP_DB_MIGRATE_ONLY_UNSUPPORTED(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-13",
+        "이 앱은 앱 전용 DB의 마이그레이션 전용 실행을 지원하지 않습니다. 저장소의 gscode.yaml에 " +
+            "capabilities: [app-db-migrate-only]가 있는 표준 템플릿으로 갱신한 뒤 다시 요청해 주세요.",
+    ),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
