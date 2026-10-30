@@ -59,6 +59,13 @@ interface GitLabClient {
         ref: String,
     ): GitLabCommit?
 
+    /** [ref](브랜치 이름이나 커밋 SHA)의 [path] 파일 내용입니다. 저장소·커밋·파일이 없거나 접근할 수 없으면 null입니다. */
+    fun readFile(
+        projectPath: String,
+        ref: String,
+        path: String,
+    ): String?
+
     /**
      * [to]에는 있고 [from]에는 없는 커밋입니다(두 커밋의 공통 조상 이후, GitLab compare). [fromProjectId]를 주면 [from]을 그 저장소(같은 Fork
      * 관계의 템플릿 저장소 등)에서 찾습니다. 저장소나 커밋이 없거나 접근할 수 없으면 null입니다.

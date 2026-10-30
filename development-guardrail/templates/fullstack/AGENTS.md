@@ -50,7 +50,8 @@
 
 | 경로 | 내용 |
 | --- | --- |
-| `gscode.yaml` | 앱 형태, 백엔드 컨테이너의 CPU·메모리 한도, 쓰는 회사 데이터. `type`과 `resources`는 바꾸지 않습니다. 코드가 회사 데이터를 쓰면 회사 규칙에 따라 `data`에 선언합니다. |
+| `gscode.yaml` | 앱 형태, 백엔드 컨테이너의 CPU·메모리 한도, 지원하는 플랫폼 기능, 쓰는 회사 데이터. `type`·`resources`·`capabilities`는 바꾸지 않습니다. 코드가 회사 데이터를 쓰면 회사 규칙에 따라 `data`에 선언합니다. |
 | `frontend/` | 화면 (Vue 3 + TypeScript, x- 컴포넌트. 디자인 기준은 `frontend/src/components/x/DESIGN.md`). 백엔드 API를 상대 경로 `/api`로 부릅니다. |
 | `backend/` | API 서버 (Spring Boot + Kotlin, 포트 8080) |
+| `backend/src/main/resources/db/migration/` | 앱 전용 DB를 켠 앱의 Flyway SQL 마이그레이션. 스키마는 이 파일로만 바꾸고, 자세한 방법은 회사 규칙과 `README.md` 「앱 전용 DB」를 따릅니다. 앱 DB를 쓰지 않으면 만들지 않습니다. |
 | `README.md` | 로컬 실행, 커밋 전 검사 명령, 환경 변수와 로그 |

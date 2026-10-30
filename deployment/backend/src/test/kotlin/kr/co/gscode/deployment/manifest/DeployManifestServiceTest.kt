@@ -441,6 +441,73 @@ class DeployManifestServiceTest {
         )
     }
 
+    @Test
+    fun `앱 DB를 쓰는 release는 마이그레이션 Job 제한 시간만큼 더 기다린 뒤 실패로 본다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"), ReleaseDatabase("app_3_1", "dev"))
+
+        now = store.now.plusMinutes(22)
+        assertEquals(DevDeployStage.IN_PROGRESS, service.devDeployStage(container, id), "Job 제한 600초보다 먼저 끊지 않습니다.")
+        now = store.now.plusMinutes(22).plusSeconds(1)
+        assertEquals(DevDeployStage.FAILED, service.devDeployStage(container, id))
+    }
+
+    @Test
+    fun `실패한 앱 DB release를 되돌리면 이전 개발 release 파일을 되살려 개발 주소가 가리키게 한다`() {
+        val first = deploymentId(3, 'a')
+        val second = deploymentId(3, 'b')
+        service.deployDev(container, first, image("a"), ReleaseDatabase("app_3_1", "dev"))
+        val firstRelease = checkNotNull(store.files["apps/oil-stock-3/releases/${first.value}/values.yaml"])
+        service.deployDev(container, second, image("b"), ReleaseDatabase("app_3_2", "dev"))
+        assertNull(store.files["apps/oil-stock-3/releases/${first.value}/values.yaml"], "다음 배포가 이전 개발 release를 지웠습니다.")
+
+        val rollback = checkNotNull(service.rollbackDevRelease(container, second))
+
+        assertEquals(first.value, rollback.release)
+        assertEquals(image("a"), rollback.reference)
+        assertEquals("deploy: oil-stock-3 개발 배포 실패 되돌리기 ${second.value}", store.commits.last().message)
+        assertEquals("dev:\n  release: ${first.value}\n", store.files["apps/oil-stock-3/routing.yaml"])
+        assertEquals(firstRelease, store.files["apps/oil-stock-3/releases/${first.value}/values.yaml"])
+        assertNull(store.files["apps/oil-stock-3/releases/${second.value}/values.yaml"], "실패한 release는 지워 Job이 다시 뜨지 않습니다.")
+
+        val commits = store.commits.size
+        assertNull(service.rollbackDevRelease(container, second), "이미 되돌렸으면 아무것도 하지 않습니다.")
+        assertEquals(commits, store.commits.size)
+    }
+
+    @Test
+    fun `이전 개발 release가 없으면 실패한 release만 지우고 개발 주소를 비우며 공개 주소는 그대로 둔다`() {
+        val first = deploymentId(3, 'a')
+        service.deployDev(container, first, image("a"), ReleaseDatabase("app_3_1", "dev"))
+
+        val rollback = checkNotNull(service.rollbackDevRelease(container, first))
+
+        assertNull(rollback.release)
+        assertNull(rollback.reference)
+        assertEquals("", store.files["apps/oil-stock-3/routing.yaml"])
+        assertTrue(store.files.keys.none { it.startsWith("apps/oil-stock-3/releases/") })
+
+        // 공개 주소가 이전 release를 가리키면 파일이 남아 있어 그대로 개발 주소로 되돌립니다.
+        service.deployDev(container, first, image("a"))
+        service.promote(container, image("a"))
+        val second = deploymentId(3, 'b')
+        service.deployDev(container, second, image("b"), ReleaseDatabase("app_3_2", "dev"))
+        assertEquals(first.value, service.rollbackDevRelease(container, second)?.release)
+        assertEquals("dev:\n  release: ${first.value}\nprod:\n  release: ${first.value}\n", store.files["apps/oil-stock-3/routing.yaml"])
+    }
+
+    @Test
+    fun `다른 배포가 개발 주소를 바꿨으면 되돌리지 않는다`() {
+        val first = deploymentId(3, 'a')
+        val second = deploymentId(3, 'b')
+        service.deployDev(container, first, image("a"), ReleaseDatabase("app_3_1", "dev"))
+        service.deployDev(container, second, image("b"))
+        val commits = store.commits.size
+
+        assertNull(service.rollbackDevRelease(container, first))
+        assertEquals(commits, store.commits.size)
+    }
+
     private fun deploymentId(
         projectId: Long,
         fill: Char,

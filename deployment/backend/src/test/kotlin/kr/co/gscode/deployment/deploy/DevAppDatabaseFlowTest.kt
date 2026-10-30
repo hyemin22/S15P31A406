@@ -17,6 +17,7 @@ import kr.co.gscode.deployment.argocd.JobContainerState
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.deploy.service.DevAppDatabaseDeployer
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.MANIFEST_WITH_MIGRATE_ONLY
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
 import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
 import kr.co.gscode.deployment.jenkins.PipelineReport
@@ -100,6 +101,7 @@ class DevAppDatabaseFlowTest(
         jenkins.reset()
         gitLab.reset()
         gitLab.addProject("gscode-apps/notice-board", listOf(branch("main", "2026-10-29T10:00:00+09:00", isDefault = true)))
+        gitLab.putFile("gscode-apps/notice-board", "gscode.yaml", MANIFEST_WITH_MIGRATE_ONLY)
         gitLab.addProject("gscode-apps/notice-static", listOf(branch("main", "2026-10-29T10:00:00+09:00", isDefault = true)))
         store.enabled = true
         store.now = OffsetDateTime.now()
@@ -245,6 +247,11 @@ class DevAppDatabaseFlowTest(
         assertTrue(error.startsWith("마이그레이션(Flyway)이 테스트 DB에서 실패했습니다(종료 코드 1)."), error)
         assertTrue("column \"title\" does not exist" in error)
         assertTrue("hunter2-secret" !in error, "로그의 비밀값은 가립니다.")
+        // 이전 확인용 release가 없으므로 실패한 release만 지우고 개발 주소를 비웁니다(지운 DB를 향한 Job이 다시 뜨지 않음, S15P31A406-390).
+        assertEquals("deploy: $appJob 개발 배포 실패 되돌리기 ${id.value}", store.commits.last().message)
+        assertEquals("", store.files["apps/$appJob/routing.yaml"])
+        assertTrue(store.files.keys.none { it.startsWith("apps/$appJob/releases/") })
+        assertNull(appColumn("develop_image_name"))
         pipeline(id).andExpect {
             jsonPath("$.data.status") { value("FAILED") }
             jsonPath("$.data.platformFailure") { value(false) }
@@ -260,6 +267,67 @@ class DevAppDatabaseFlowTest(
         argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
         argoWebhook("$appJob-routing")
         assertEquals("FAILED", appColumn("develop_deploy_status::text"))
+    }
+
+    @Test
+    fun `마이그레이션이 제한 시간 안에 끝나지 않으면 이전 확인용 release로 되돌리고 도는 Job의 로그를 사유로 남긴다`() {
+        val first = deploySuccessfully()
+        val previous = checkNotNull(appDatabaseRepository.findByDeployment(first.value, AppDbEnv.DEV))
+        val firstRelease = checkNotNull(store.files["apps/$appJob/releases/${first.value}/values.yaml"])
+
+        // 커밋한 지 22분(Job 제한 600초 + 여유)이 지나도록 Argo CD가 Job을 다시 띄우며 동기화 작업을 끝내지 못합니다(운영 2026-10-30).
+        store.now = OffsetDateTime.now().minusMinutes(30)
+        val second = requestDev()
+        buildSucceeded(second)
+        runTasks()
+        val database = checkNotNull(appDatabaseRepository.findByDeployment(second.value, AppDbEnv.DEV))
+        assertNull(store.files["apps/$appJob/releases/${first.value}/values.yaml"], "새 release 커밋이 이전 개발 release를 지웠습니다.")
+        val application = releaseApplication(second)
+        val started = OffsetDateTime.now().minusMinutes(1)
+        val running = JobContainerState("app-$projectId", "$application-migrate-x2", started, null, null)
+        argoCd.jobContainers["$application/${DeployManifestService.migrationJobName(application)}/migrate"] = running
+        argoCd.logs[running.podName] = "Tomcat started on port 8080 (http)\nStarted Application in 9.1 seconds"
+        val head = checkNotNull(store.head)
+        argoCd.applications[application] = ArgoApplication("OutOfSync", head, "Missing", "Running", head)
+        argoWebhook(application)
+        assertEquals("FAILED", appColumn("develop_deploy_status::text"))
+        runTasks()
+
+        val error = checkNotNull(appColumn("develop_deploy_error"))
+        assertTrue(error.startsWith(DevAppDatabaseDeployer.MESSAGE_MIGRATION_TIMEOUT), error)
+        assertTrue("Tomcat started on port 8080" in error)
+        assertEquals("MIGRATE", appColumn("develop_deploy_db_step::text"))
+        // 개발 주소는 이전 release(이전 테스트 DB)로 돌아가고, 실패한 release는 지워집니다.
+        assertEquals("deploy: $appJob 개발 배포 실패 되돌리기 ${second.value}", store.commits.last().message)
+        assertEquals("dev:\n  release: ${first.value}\n", store.files["apps/$appJob/routing.yaml"])
+        assertEquals(firstRelease, store.files["apps/$appJob/releases/${first.value}/values.yaml"])
+        assertNull(store.files["apps/$appJob/releases/${second.value}/values.yaml"])
+        assertEquals(image("a"), appColumn("develop_image_name"))
+        assertEquals(AppDatabaseStatus.DROPPED, appDatabaseRepository.get(database.id).status)
+        assertEquals(AppDatabaseStatus.ACTIVE, appDatabaseRepository.get(previous.id).status, "이전 테스트 DB는 그대로 씁니다.")
+        pipeline(second).andExpect {
+            jsonPath("$.data.status") { value("FAILED") }
+            jsonPath("$.data.database.status") { value("FAILURE") }
+        }
+        mockMvc.get("/api/v1/deployments/${second.value}/failure") { auth(ownerId) }.andExpect {
+            jsonPath("$.data.failures[0].title") { value("테스트 DB에서 마이그레이션이 실패했습니다.") }
+        }
+    }
+
+    @Test
+    fun `gscode_yaml에 마이그레이션 전용 실행 표시가 없으면 앱 DB를 켠 확인용 배포를 거절한다`() {
+        gitLab.putFile("gscode-apps/notice-board", "gscode.yaml", "type: fullstack\ndata: []\n")
+        dev(appDatabase = true).andExpect { error(409, "ERR-ADB-13") }
+        assertEquals(0, appDataSourceRows(granted = false), "거절하면 켜는 요청도 되돌려집니다.")
+        assertNull(appColumn("develop_deployment_id"))
+
+        // 이미 켠 앱도 표시가 없어진 커밋은 받지 않고, 끄면 받습니다.
+        gitLab.putFile("gscode-apps/notice-board", "gscode.yaml", MANIFEST_WITH_MIGRATE_ONLY)
+        requestDev(appDatabase = true)
+        gitLab.files.clear()
+        dev(appDatabase = null).andExpect { error(409, "ERR-ADB-13") }
+        requestDev(appDatabase = false)
+        assertEquals(0, appDataSourceRows(granted = false))
     }
 
     @Test

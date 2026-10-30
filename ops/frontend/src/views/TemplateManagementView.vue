@@ -165,13 +165,7 @@ async function submit() {
 </script>
 
 <template>
-  <PageHeader title="템플릿 관리">
-    <template #description>
-      <p>
-        현업자가 새 프로젝트를 만들 때 고르는 표준 템플릿의 설명 · 저장소 · 지원 상태를 관리합니다.
-      </p>
-    </template>
-  </PageHeader>
+  <PageHeader title="템플릿 관리" />
 
   <p class="tmpl-notice tmpl-notice--info">
     <x-icon icon="info-circle" size="sm" class="tmpl-notice__icon" />

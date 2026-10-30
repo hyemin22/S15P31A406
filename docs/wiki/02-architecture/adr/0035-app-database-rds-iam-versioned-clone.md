@@ -189,6 +189,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
 - **Flyway만** 씁니다. 앱 기동 때 돌리지 않고(`spring.flyway.enabled=false`), Hibernate `ddl-auto`는 템플릿이 `none`으로 고정하며 앱 설정에서 쓰면 정적 검사가 막습니다(14).
 - 플랫폼이 **같은 이미지로 「마이그레이션만 하는 Job」**을 **관리 계정**(확인용은 `dev-admin`, 공개는 `prod-admin` ServiceAccount)으로 실행합니다. 앱 차트에 Argo CD **PreSync 훅 Job**으로 두어, Deployment를 바꾸기 전에 끝나게 합니다. 실패하면 동기화가 실패하고 Deployment는 바뀌지 않습니다. 플랫폼이 클러스터에 직접 Job을 만들지 않으므로 [ADR 0014](0014-gitops-deploy-repo-argocd.md)(배포 정의 커밋 → Argo CD)를 그대로 따릅니다.
   - Job은 `GSCODE_DB_MIGRATE_ONLY=true`로 템플릿의 마이그레이션 전용 진입점(웹 서버·스케줄러 없이 DataSource와 Flyway만 띄우고 종료 코드를 남김)을 실행합니다. `backoffLimit: 0`, `activeDeadlineSeconds: 600`입니다.
+    - 템플릿 구현(S15P31A406-345): `main`이 이 값을 보면 앱의 빈을 읽지 않는 설정(DataSource·Flyway 자동 구성만)으로 `web-application-type=none` 컨텍스트를 띄우고, 끝나면 0, 실패하면 1로 종료합니다. Flyway는 기록 표와 마이그레이션에 연결을 따로 쓸 수 있어 이 모드만 연결 풀 최대 2입니다(관리 계정 한도 4 안). 지원하는 앱은 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`를 둡니다. 이 처리가 없는 앱은 Job 안에서 웹 서버가 떠 600초 제한으로 실패합니다.
+  - **지원 표시(S15P31A406-345·390 공통 계약)**: 앱이 이 진입점을 지원하는지는 저장소 루트 `gscode.yaml`의 최상위 `capabilities` 목록에 `app-db-migrate-only`가 있는지로 정합니다(예: `capabilities: [app-db-migrate-only]`, 여러 줄 목록도 됨). 표준 템플릿(fullstack)이 이 줄을 넣고, 기존 앱 적용 방법에도 이 줄을 포함합니다(345). 표시가 없으면 지원하지 않는 것으로 봅니다. 배포 플랫폼은 앱 DB를 켠 확인용 배포(DEP-01)에서 배포할 커밋의 이 파일을 읽어 표시가 없으면 ERR-ADB-13으로 거절합니다(16절). 지원하지 않는 이미지는 Job에서 웹 서버가 떠 끝나지 않기 때문입니다(운영 2026-10-30).
   - PreSync 훅은 동기화마다 돌지만, 적용할 마이그레이션이 없으면 아무것도 하지 않습니다(환경 변수 변경·실행 정지 때도 같음).
   - Flyway가 끝나면 같은 Job의 다음 단계(플랫폼 이미지)가 모든 테이블에 크기 확인 트리거를 다시 붙입니다(13).
   - 차트 구현([배포 정의 저장소 MR !10](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/10))은 다음과 같습니다.
@@ -690,12 +692,17 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
   - 반영 판정: release에 `database`가 있으면, release Application의 마지막 동기화 작업이 그 커밋 이후 리비전에서 `Failed`·`Error`일 때 유예 없이 실패입니다(PreSync 마이그레이션 실패). 그 밖의 판정은 지금과 같습니다. 테스트 DB를 준비하는 동안(`PREPARE_APP`·`CREATE_DATABASE`)은 반영 판정을 하지 않습니다(app.yaml 커밋의 알림으로 끝내지 않음).
   - 반영이 끝나면(성공·실패) 다시 작업 스레드가 마이그레이션 Job(`<release Application>-migrate`)의 `migrate` 컨테이너 시작·종료 시각을 Argo CD 리소스 API로 읽어 `recordMigrationDuration`을 부르고, 성공이면 `activate` → `dropRetired(이전 테스트 DB)`, 실패면 `discard`입니다. 마이그레이션 실패는 Job 로그 끝 100줄(비밀값 가림)을 실패 사유에 붙입니다. 마이그레이션은 끝났는데 새 pod가 뜨지 못하면 단계 `ACTIVATE`의 실패입니다.
   - 앱 DB를 쓰는 배포가 실패로 끝난 뒤 나중에 반영돼도 성공으로 바로잡지 않습니다(새 테스트 DB를 지웠음).
+  - **실패 정리(S15P31A406-390)**: 운영(2026-10-30)에서 지원하지 않는 앱의 Job이 600초 뒤 실패하자 Argo CD가 Job을 다시 띄웠고, 플랫폼이 실패로 끝내며 테스트 DB를 지운 뒤에도 release Application이 지운 DB를 향해 Job을 반복했으며 개발 주소는 뜨지 못한 release를 가리켜 확인용 주소가 죽었습니다. 그래서 실패로 끝낼 때(반영 판정 실패·시간 초과·마이그레이션 실패·새 버전 기동 실패) 로그를 먼저 읽은 뒤 **배포 정의를 실패 전으로 되돌리고** 테스트 DB를 지웁니다.
+    - 개발 주소가 아직 그 release를 가리킬 때만, 그 release를 만든 커밋 바로 앞에 개발 주소가 가리키던 release를 되살려(배포 정의 저장소 이력에서 읽음, 환경 변수는 지금 것) 개발 주소가 가리키게 하고 실패한 release를 같은 커밋에서 지웁니다. 이전 release가 없으면 개발 주소를 비웁니다. 개발 배포 이미지도 되살린 release로 바꿉니다. 사용자 결정대로 마이그레이션이 실패해도 이전 확인용 배포와 테스트 DB는 그대로 쓸 수 있습니다.
+    - 앱 DB를 쓰는 release의 반영 판정은 Degraded 유예·시간 초과에 각각 12분(Job 제한 600초 + 2분)을 더합니다. 예전에는 시간 초과(10분 + 30초)가 Job 제한과 거의 같아 Job 결과 대신 「반영되지 않음」으로 끊었습니다. 판정 때 Job이 아직 돌고 있으면 사유는 「제한 시간(600초) 안에 끝나지 않음」과 그 컨테이너 로그 끝부분입니다(단계 `MIGRATE`).
+    - 공개 승인 전환(17절)의 실패 처리는 심사한 release를 테스트 DB(`env: dev`)로 되돌리고 그 테스트 DB는 지우지 않으므로, 되돌린 리비전의 Job은 있는 DB를 향해 끝나고 같은 반복이 생기지 않습니다(돌던 Job은 제한 시간 뒤 끝남). 그쪽 마이그레이션 대기(10분)가 Job 제한과 같아 로그 없이 「시간 초과」로 끝날 수 있는 점은 남은 일입니다.
   - 진행 중에 새 배포를 요청하거나 공개 심사·운영 관리 정리가 시작되면, 다음 단계에서 멈추고 만든 테스트 DB를 지웁니다. 새 배포가 release를 커밋하면 이전 배포가 남긴 `CREATING` 테스트 DB도 지워 예약을 돌려줍니다.
   - 중단 복구: 배포 플랫폼이 다시 뜨면 `PREPARE_APP`·`CREATE_DATABASE`에 있던 배포는 실패(다시 요청 안내)로 끝내고 만든 DB를 지웁니다. 반영은 끝났는데 테스트 DB를 바꾸지 못한 배포는 같은 처리를 다시 합니다. 작업 스레드는 배포 플랫폼 pod마다 있으므로 복제 수 1을 전제로 합니다.
 - **DEP-02**: 「앱 전용 DB」 데이터 소스가 든 공개 요청은 저장하기 전에 `checkCapacity`로 1차 차단합니다(13절). 플래그가 꺼진 서버는 보지 않습니다.
 - **DEP-06·09**: 단계 목록의 `Deploy Dev` 앞에 `App Database`(테스트 DB)를 넣고 `database`(단계·상태·마이그레이션 걸린 시간·30초 경고)를 줍니다. 준비 단계 실패는 `platformFailure`, 마이그레이션 실패는 코드 수정 요청입니다. 마이그레이션 경고는 PROJ-02 `appDatabase.migrationWarning`으로 공개 요청 화면에도 보여 줍니다.
 - **포털**: 확인용 배포 화면의 「테스트 DB 사용」과 안내 문구(6절), 공개 요청 화면의 마이그레이션 경고([화면 명세](../../01-project/screens.md) DEP-01·03).
 - **사람이 할 일**: DB 변경 0012 적용(배포 플랫폼 릴리스 전), Argo CD 플랫폼 계정에 `logs, get`(`infra/k8s/eks/argocd-values.yaml`을 Helm으로 다시 적용), 운영에서 켤 때 `APP_DB_ENABLED=true`와 15절 설정, 배포 정의 저장소 앱 차트(MR !10) 병합, 「앱 전용 DB」 데이터 소스 표시 이름(작업 13).
+- **남은 일(S15P31A406-390)**: Jenkins 정적 검사(14절)에서 앱 DB를 켠 빌드인데 `gscode.yaml`에 지원 표시가 없으면 실패로 끝내는 일은 별도 MR입니다(파이프라인이 앱 DB 사용 여부를 받지 않음). 지금은 DEP-01이 Jenkins를 실행하기 전에 막습니다.
 - **남은 일**: 느린 쿼리(14절 `pg_stat_statements`)를 운영 관리 INT-06·LOG-01에 출처 `DB`로 더하는 일은 별도 MR입니다. 승인 상세(APR-02)의 마이그레이션 시간 표시는 작업 7입니다.
 
 ### 17. 공개 승인 비동기 전환 (작업 7, S15P31A406-347)
@@ -750,7 +757,7 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 | 2 | `[ERD]` 공개 요청 새 상태·전환 단계, `app_database`, `app_sql_audit`, 심사 중 판정·`backup_target` 함수 | 공통 DB | — |
 | 3 | (모듈은 S15P31A406-343, 15절) 앱 DB 제공 모듈: DB·역할 만들기/지우기, 복제, 쓰기 잠금/해제, S3 백업, 자격 증명 2종(IAM·로컬 비밀번호), Pod Identity 연결, 이미지에 PG16 도구. 용량 관리(13): 잠금 아래 예약 계산(2차 차단)·`CREATING` 예약, 크기 확인 함수(`gscode_guard`), 계정 제한(문장 시간·연결 수·임시 파일), 1분 크기 측정·알림, ERR-ADB-01 관리자 알림, 「공간 정리」(`VACUUM FULL`), 트리거를 붙이는 플랫폼 이미지 | 배포 플랫폼 | 2 (운영 반영은 1) |
 | 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(Flyway 뒤 크기 확인 트리거 붙이기), 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
-| 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플, 연결 풀 1, `GS001` 안내, `ddl-auto` 고정)과 가드레일 규칙(Jenkins 정적 검사, 14). S15P31A406-345 | 가드레일 | — (4와 병행) |
+| 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플, 연결 풀 1, `GS001` 안내, `ddl-auto` 고정)과 가드레일 규칙(Jenkins 정적 검사, 14). S15P31A406-345(마이그레이션 전용 모드·DB 없는 앱·연결 풀·IAM 접속, 규칙 G-14와 검사 버전 `policy-v1.1`, `gscode.yaml`의 `capabilities: [app-db-migrate-only]`. `GS001`·`42501` 안내와 다른 스키마 참조 검사는 남음) | 가드레일 | — (4와 병행) |
 | 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구). DEP-01·02의 용량 확인(1차 차단, ERR-ADB-01)과 공간 부족 실패 사유. 마이그레이션 걸린 시간 기록과 30초 경고(14). S15P31A406-346([16](#16-확인용-배포-연결-작업-6-s15p31a406-346), 느린 쿼리는 남음) | 배포 플랫폼·포털 | 3, 4, 5 |
 | 7 | 공개 승인 비동기 전환(APR-03 202, 상태 기계·중단 복구, 실패 처리, 알림, 승인 상세의 마이그레이션 목록, 앱 상세 표시). APR-03의 용량 재확인(1차), 쓰기 잠금 전 예약(2차)과 「앱 DB 공간 확보」 실패 단계. S15P31A406-347([17](#17-공개-승인-비동기-전환-작업-7-s15p31a406-347), 마이그레이션 목록은 남음) | 배포 플랫폼·포털 | 2, 3, 6 |
 | 8 | SQL 콘솔: ADB-01·02, SQL-01·03, 포털 앱 상세 「앱 DB」 카드 | 배포 플랫폼·포털 | 2, 3 |
@@ -772,5 +779,5 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 - [ ] 마이그레이션 경고 기준 30초·느린 쿼리 기준 1초는 제안값. 운영해 보고 조정
 - [x] ~~연결 한도 3에 맞춘 템플릿 연결 풀과 한도를 넘은 DB의 공간을 되찾는 방식~~ → 템플릿 연결 풀 최대 1(이전 pod 1 + 새 pod 1 + SQL 콘솔 1, 복제 수를 올리면 한도도 2×복제 수+1로 함께 올림, [7](#7-연결-수)), 공간은 관리자만 운영 관리 서비스 상세 「앱 DB」의 「공간 정리」(`VACUUM FULL`)로 되찾고 담당자는 지운 뒤 관리자에게 요청([13](#13-용량-관리)). 사용자 결정 2026-10-28
 - [x] ~~Pod Identity가 `automountServiceAccountToken: false`인 pod에서 동작하는지~~ → 동작함. 웹훅이 ServiceAccount 연결만 보고 별도 projected 토큰을 넣음([3](#3-접속-rds-iam-인증--eks-pod-identity), S15P31A406-344). 첫 운영 적용 때 pod에서 한 번 확인
-- [ ] 앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)
+- [x] ~~앱 DB가 없는 앱이 템플릿 DB 모듈을 켜지 않고 뜨는 방법(작업 5)~~ → `SPRING_DATASOURCE_URL`이 없으면 템플릿의 `EnvironmentPostProcessor`가 DataSource·JPA·Flyway 자동 구성을 끔. 마이그레이션 전용 모드는 앱의 빈을 읽지 않고 DataSource와 Flyway만 띄워 끝남(S15P31A406-345)
 - [x] ~~`PROMOTING`·`PROMOTION_FAILED` 이름과 화면 문구 확정(작업 2·7)~~ → 이름은 그대로 확정, 전환 단계 `promotion_step`과 실패 문구 「승인되었으나 {단계} 실패로 거부됨」(S15P31A406-342, [DB 변경 0010](../db-changes/0010-2026-10-29-app-database.md))

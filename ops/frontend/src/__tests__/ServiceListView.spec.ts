@@ -203,18 +203,15 @@ describe('ServiceListView', () => {
     expect(wrapper.text()).not.toContain('미접속')
   })
 
-  it('자동 정리가 중단되면 공백일과 함께 안내한다', async () => {
-    const gapDates = ['01', '02', '03', '04', '05', '06', '07'].map((day) => `2026-10-${day}`)
+  it('자동 정리가 멈춰도 화면에는 따로 안내하지 않는다', async () => {
     vi.mocked(getOverviewSummary).mockResolvedValue({
       ...SUMMARY,
-      lifecycleHalted: { halted: true, gapDates },
+      lifecycleHalted: { halted: true, gapDates: ['2026-10-01'] },
     })
 
     const { wrapper } = await mountView()
 
-    const notice = wrapper.find('[role="status"]')
-    expect(notice.text()).toContain('자동 정리 멈춤')
-    expect(notice.text()).toContain('10.01, 10.02, 10.03, 10.04, 10.05 외 2일')
+    expect(wrapper.text()).not.toContain('자동 정리')
   })
 
   it('목록 행에 상태 배지와 환경별 헬스·CPU·메모리, 담당자를 보여준다', async () => {
@@ -241,6 +238,15 @@ describe('ServiceListView', () => {
     expect(row?.text()).not.toContain('CPU')
     expect(row?.text()).toContain('접속 없음')
     expect(row?.text()).toContain('퇴사')
+  })
+
+  it('좁은 창에서 글자가 끊기지 않게 목록 표의 칸은 줄바꿈하지 않고, 조회 조건은 여러 줄로 나눌 수 있다', async () => {
+    const { wrapper } = await mountView()
+
+    const cells = wrapper.findAll('tbody td')
+    expect(cells.length).toBeGreaterThan(0)
+    expect(cells.every((cell) => cell.classes('x-table__cell--nowrap'))).toBe(true)
+    expect(wrapper.find('form.x-filter-box').classes()).toContain('service-list__filters')
   })
 
   it('카드를 누르면 쿼리를 바꾸고 그 조건으로 목록을 다시 불러온다', async () => {

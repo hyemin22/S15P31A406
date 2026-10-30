@@ -12,6 +12,7 @@ mkdir -p "$CI_STATE"
 check_ref=${CHECK_REF:-$POLICY_REF}
 case "$check_ref" in
   policy-v1.0) verifier="$CI_DIR/policies/policy-v1.0.sh" ;;
+  policy-v1.1) verifier="$CI_DIR/policies/policy-v1.1.sh" ;;
   *) fail "지원하지 않는 검사 버전입니다: $check_ref (규칙 묶음 $POLICY_REF)" ;;
 esac
 

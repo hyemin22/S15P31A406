@@ -163,7 +163,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login?provider={CORP\|DEV}&appState={}` | 비로그인 | 필수 | | 고른 Entra 테넌트로 OIDC SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/{entra-corp\|entra-dev}` | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰과 테넌트(`tid`)를 검증해 `<tid>:<oid>`로 회원을 찾거나 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/{entra-corp\|entra-dev}` | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰과 테넌트(`tid`)를 검증해 `<tid>:<oid>`로 회원을 찾거나 등록한다. 재로그인은 검증된 이름·이메일·사번·부서만 갱신하며 회원 ID·역할·활성 상태는 유지한다(S15P31A406-265). 이후 리프레시 쿠키를 발급하며 기존 브라우저 세션은 재사용할 수 있다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
 | AUTH-05 | 로그인 방식 목록 | GET | `/api/v1/auth/sso/providers` | 비로그인 | 필수 | | 켜진 Entra 등록 정보(`CORP`·`DEV`)를 조회한다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
@@ -489,12 +489,16 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - **켜고 끄기(DEP-01 `appDatabase`)**: `true`면 앱의 데이터 소스에 「앱 전용 DB」(공용 PostgreSQL, 권한 `PRIVATE_APP_TABLE`, 테이블명 없음)를 `granted_at` 없이 넣습니다. 한 번 켜면 이후 요청은 `appDatabase` 없이도 켜진 채입니다. `false`는 공개 DB가 없을 때만 받고(데이터 소스의 `granted_at`이 있거나 공개 DB가 있으면 ERR-ADB-10), 데이터 소스에서 뺍니다. 생략하면 지금 설정 그대로입니다.
   - 백엔드가 있는 앱(`FE_BE`)만 켤 수 있습니다(정적 앱·`FE_ONLY`·`FE_BE_DB`는 ERR-ADB-09). 기능 플래그가 꺼져 있거나 「앱 전용 DB」 데이터 소스가 등록되지 않았으면 ERR-ADB-11(503)입니다.
   - 켜진 채 요청하면 Jenkins를 실행하기 전에 앱 DB 공간을 확인하고(1차 차단), 모자라면 ERR-ADB-01(409)로 거절합니다. 거절하면 켜기도 되돌립니다.
+  - 켜진 채 요청하면 배포할 커밋의 저장소 루트 `gscode.yaml`을 GitLab에서 읽어, 최상위 `capabilities` 목록에 `app-db-migrate-only`가 없으면 ERR-ADB-13(409)으로 거절합니다(파일이 없어도 같음, S15P31A406-390). 앱 이미지가 `GSCODE_DB_MIGRATE_ONLY=true`로 떠 웹 서버 없이 Flyway만 돌리고 끝난다는 표준 템플릿의 표시입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 4절). 이미 켠 앱도 배포마다 확인하므로, 표시가 없는 앱은 템플릿을 갱신하거나 `appDatabase: false`로 끕니다.
 - **HOOK-01 이후(비동기)**: 빌드가 성공하면 이미지를 아직 기록하지 않고 `DEPLOYING`과 테스트 DB 단계 `PREPARE_APP`을 남긴 뒤 204로 응답합니다. 그다음 배포 플랫폼이 차례로 진행하고 단계를 `app.develop_deploy_db_step`에 남깁니다([DB 변경 0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)).
   1. `PREPARE_APP`: 처음이면 `app.yaml`에 `appDatabase: true`를 먼저 커밋하고 `<앱>-routing` Application이 그 커밋으로 Synced·Healthy가 될 때까지(최대 5분) 기다린 뒤, DB 역할과 pod 접속 수단(운영 Pod Identity 연결, 로컬 Secret)을 만듭니다(ADR 3절 「커밋 순서」).
   2. `CREATE_DATABASE`: 용량을 예약하고(2차 차단) 테스트 DB를 만듭니다. 공개 DB가 있으면 잠그지 않고 그 최신본을 복제하고, 없으면 빈 DB입니다.
   3. `MIGRATE`: release `values.yaml`에 `database: {name, env: dev}`를 적어 커밋하고 이미지를 기록합니다. Argo CD가 PreSync 마이그레이션 Job을 돌립니다. 마이그레이션 Job이 실패해 동기화 작업이 `Failed`면 유예 없이 `FAILED`입니다.
   4. `ACTIVATE`: 반영이 성공하면 마이그레이션 걸린 시간(Flyway 컨테이너 시작~종료)을 테스트 DB 행에 남기고, 새 테스트 DB를 쓰는 것으로 바꾼 뒤 이전 테스트 DB를 백업 없이 지웁니다. 성공한 배포는 이 단계에 머뭅니다.
-  - 실패하면 `FAILED`로 끝내고 그 단계에 머물며, 사유를 `app.develop_deploy_error`에 남깁니다. 1·2단계 실패(공간 부족 포함)는 release를 커밋하지 않으므로 지금 확인용 pod와 테스트 DB는 그대로입니다. 3·4단계 실패는 새 테스트 DB를 지우고, 마이그레이션 실패면 Argo CD에서 Job 로그 끝 100줄을 읽어 비밀값을 가린 뒤 사유에 붙입니다(Argo CD 플랫폼 계정에 `logs, get` 권한이 필요하고, 없으면 로그 없이 남김).
+  - 실패하면 `FAILED`로 끝내고 그 단계에 머물며, 사유를 `app.develop_deploy_error`에 남깁니다. 1·2단계 실패(공간 부족 포함)는 release를 커밋하지 않으므로 지금 확인용 pod와 테스트 DB는 그대로입니다. 3·4단계 실패는 마이그레이션 Job 로그 끝 100줄을 Argo CD에서 읽어 비밀값을 가린 뒤 사유에 붙이고(Argo CD 플랫폼 계정에 `logs, get` 권한이 필요하고, 없으면 로그 없이 남김), 배포 정의를 되돌린 뒤 새 테스트 DB를 지웁니다.
+    - **배포 정의 되돌리기(S15P31A406-390)**: 개발 주소가 아직 이 배포의 release를 가리키면, 그 release를 만든 커밋 바로 앞에 개발 주소가 가리키던 release의 파일을 되살려(환경 변수는 지금 것) 개발 주소가 가리키게 하고 이번 release를 지우는 커밋을 하나 올립니다(`deploy: <앱> 개발 배포 실패 되돌리기 <배포 ID>`). 이전 release가 없으면 개발 주소를 비우고 이번 release만 지웁니다. 개발 배포 이미지(`develop_image_name`)도 되살린 release의 산출물(없으면 비움)로 바꿉니다. Argo CD가 실패한 release Application과 그 마이그레이션 Job을 지우므로 지운 테스트 DB를 향한 Job이 다시 뜨지 않고, 확인용 주소는 이전 버전(이전 테스트 DB)으로 계속 열립니다. 되돌리지 못하면 로그만 남기고 다음 확인용 배포가 배포 정의를 바꿉니다.
+    - **반영 시간**: 앱 DB를 쓰는 release는 Degraded 유예(5분)와 시간 초과(10분)에 각각 12분(마이그레이션 Job 제한 600초 + Argo CD가 Job을 띄우는 2분)을 더해 17분·22분으로 봅니다. Job이 제한 시간에 걸리기 전에 판정을 끝내 원인을 놓치지 않게 합니다.
+    - **제한 시간 초과**: 판정할 때 마이그레이션 컨테이너가 아직 돌고 있으면(Argo CD가 Job을 다시 띄운 경우 포함) 사유는 「마이그레이션이 제한 시간(600초) 안에 끝나지 않았습니다. …」와 그 컨테이너의 로그 끝부분입니다. 단계는 `MIGRATE`라 DEP-09가 마이그레이션 실패로 보여 줍니다.
   - 앱 DB를 쓰는 배포가 반영 판정으로 실패한 뒤 나중에 반영돼도 `SUCCEEDED`로 바로잡지 않습니다(테스트 DB를 지웠음). 진행 중에 새 배포를 요청하면 앞 배포는 다음 단계에서 멈추고 만든 테스트 DB를 지웁니다. 배포 플랫폼이 다시 뜨면 1·2단계에 있던 배포는 `FAILED`(다시 요청 안내)로 끝냅니다.
 - **DEP-06**: 최근 배포가 앱 DB를 쓰면 `database`(`{ "step", "label", "status", "migrationDurationMs", "migrationWarning" }`)를 더하고, 단계 목록의 `Deploy Dev` 바로 앞에 `App Database`(key `APP_DATABASE`, label `테스트 DB`)를 넣습니다. 1·2단계 진행 중이면 배포 상태는 `IN_PROGRESS`, `Deploy Dev`는 `NOT_RUN`입니다. 1·2단계에서 실패하면 `failedStage: "App Database"`, `platformFailure: true`(앱 코드 문제가 아님)이고, 마이그레이션 실패는 `platformFailure: false`입니다. `label`은 `앱 DB 준비`·`테스트 DB 만들기`·`마이그레이션`·`새 버전 기동`입니다.
 - **마이그레이션 경고(30초, 제안값)**: 마이그레이션이 30초를 넘으면 DEP-06 `database.migrationWarning`과 PROJ-02 `appDatabase.migrationWarning`에 「마이그레이션이 테스트 DB에서 N초 걸렸습니다. 공개 승인 때 그동안 공개 앱의 저장이 막힙니다.」를 줍니다. 막지는 않습니다. 공개 요청 화면이 같은 문구를 보여 줍니다.
@@ -555,7 +559,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
+| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
 | DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). body: imageName, changeLog, dataSourceIds |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
@@ -863,6 +867,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-ADB-10 | 409 | 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다. | DEP-01 `appDatabase: false`를 공개 DB가 있는 앱(「앱 전용 DB」 데이터 소스에 `granted_at`이 있거나 공개 DB가 있음)에 보냈습니다. 공개 앱의 코드가 DB를 쓰기 때문입니다. 데이터 삭제는 폐기에서만 합니다. |
 | ERR-ADB-11 | 503 | 앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 이 서버의 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED=false`) 「앱 전용 DB」 데이터 소스(공용 PostgreSQL, `PRIVATE_APP_TABLE`, 테이블명 없음)가 등록되지 않았습니다. 다시 불러도 같으므로 관리자에게 문의합니다. |
 | ERR-ADB-12 | 409 | 공개 승인 전환(공개 DB 복제·마이그레이션) 중이라 받을 수 없습니다. 전환이 끝난 뒤 다시 시도해 주세요. | 공개 요청이 `PROMOTING`인 동안 환경 변수를 바꾸려 했거나(ENV-02~04, release 커밋이 겹침) 운영 관리 중지가 심사 취소 단계를 불렀습니다(운영 관리는 다음 날 다시 시도). S15P31A406-347 |
+| ERR-ADB-13 | 409 | 이 앱은 앱 전용 DB의 마이그레이션 전용 실행을 지원하지 않습니다. 저장소의 gscode.yaml에 capabilities: [app-db-migrate-only]가 있는 표준 템플릿으로 갱신한 뒤 다시 요청해 주세요. | DEP-01이 앱 DB를 켠 채 배포하려는데 배포할 커밋의 `gscode.yaml`에 그 표시가 없습니다(파일 없음 포함). 표시 없는 앱은 PreSync 마이그레이션 Job에서 웹 서버가 떠 끝나지 않습니다. 템플릿을 갱신하거나 `appDatabase: false`로 끕니다(공개 DB가 없을 때). S15P31A406-390 |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능

@@ -10,6 +10,8 @@ object RuleChecks {
         mapOf(
             // Verify 단계의 표준 템플릿 구조 검사(G-04)와 Test 단계의 테스트 통과(G-05)
             "policy-v1.0" to setOf("G-04", "G-05"),
+            // policy-v1.0에 앱 DB 마이그레이션 정적 검사(G-14, ADR 0035 14)를 더함
+            "policy-v1.1" to setOf("G-04", "G-05", "G-14"),
         )
 
     /** Jenkins가 지원하는 검사 버전입니다. */

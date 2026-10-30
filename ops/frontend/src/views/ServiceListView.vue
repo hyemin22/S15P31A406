@@ -35,8 +35,6 @@ import {
 // 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
 const REFRESH_MS = 30_000
 const PAGE_SIZE = 20
-// 공백일이 많으면 앞의 몇 개만 보여 주고 나머지는 개수로 줄입니다.
-const GAP_DATES_SHOWN = 5
 // 남은 일수가 이 값 이하면 강조합니다(기능 명세서 9.3.13).
 const URGENT_DAYS = 3
 // 드롭다운의 '전체' 항목은 별도 값으로 둡니다.
@@ -239,12 +237,6 @@ const ownerLabel = computed(() => {
   return owner ? memberLabel(owner) : '고른 담당자'
 })
 
-const gapDatesText = computed(() => {
-  const dates = summary.value?.lifecycleHalted.gapDates ?? []
-  const shown = dates.slice(0, GAP_DATES_SHOWN).map(formatMonthDay).join(', ')
-  return dates.length > GAP_DATES_SHOWN ? `${shown} 외 ${dates.length - GAP_DATES_SHOWN}일` : shown
-})
-
 /** 다음 단계 예정일 칸의 남은 일수 문구 */
 function daysLeftText(daysLeft: number): string {
   if (daysLeft > 0) return `${daysLeft}일 남음`
@@ -340,22 +332,24 @@ const SORT_ITEMS = [
   { value: 'name', text: '이름순' },
 ]
 
+// 표 셀은 기본으로 아무 글자에서나 줄을 바꿔, 창이 좁으면 이름·CPU·메모리가 한 글자씩 끊깁니다.
+// 모든 열을 줄바꿈하지 않게 두어 좁은 창에서는 표를 가로로 스크롤합니다.
 const SERVICE_COLUMNS: XTableColumn[] = [
-  { key: 'name', label: '서비스' },
-  { key: 'status', label: '상태' },
-  { key: 'environments', label: '환경별 헬스 · CPU · 메모리' },
+  { key: 'name', label: '서비스', nowrap: true },
+  { key: 'status', label: '상태', nowrap: true },
+  { key: 'environments', label: '환경별 헬스 · CPU · 메모리', nowrap: true },
   { key: 'lastAccessedAt', label: '마지막 접속', align: 'right', nowrap: true },
-  { key: 'owner', label: '담당자' },
+  { key: 'owner', label: '담당자', nowrap: true },
 ]
 
 const cleanupColumns = computed<XTableColumn[]>(() => {
   const labels = stage.value ? STAGE_COLUMNS[stage.value] : { entered: '', next: '' }
   return [
-    { key: 'name', label: '서비스' },
-    { key: 'owner', label: '담당자' },
+    { key: 'name', label: '서비스', nowrap: true },
+    { key: 'owner', label: '담당자', nowrap: true },
     { key: 'enteredOn', label: labels.entered, nowrap: true },
     { key: 'nextStageOn', label: labels.next, nowrap: true },
-    { key: 'operation', label: '작업' },
+    { key: 'operation', label: '작업', nowrap: true },
   ]
 })
 
@@ -374,10 +368,6 @@ function onRowClick(row: { projectId: number }) {
     </template>
   </PageHeader>
 
-  <p v-if="summary?.lifecycleHalted.halted" class="service-list__halted" role="status">
-    <b>자동 정리 멈춤</b> · 최근 30일에 접속 기록이 없는 날이 있어 현업자 알림과 자동 중단을
-    건너뛰고 있습니다. 공백일: {{ gapDatesText }}
-  </p>
   <p v-if="summaryError" class="x-fc--error" role="alert">{{ summaryError }}</p>
 
   <KpiStrip v-if="summary">
@@ -439,6 +429,7 @@ function onRowClick(row: { projectId: number }) {
     <!-- 상태·타입·헬스·정렬은 고르면 바로 다시 불러오고, 검색어는 검색 버튼(Enter)으로 겁니다. -->
     <x-filter-box
       v-if="!stage"
+      class="service-list__filters"
       transparent
       :cols="5"
       search-text="검색"
@@ -669,12 +660,9 @@ function onRowClick(row: { projectId: number }) {
 </template>
 
 <style scoped>
-.service-list__halted {
-  padding: var(--x-spacing-md) var(--x-spacing-lg);
-  border: var(--x-border-width-md) solid var(--x-color-border-warning);
-  border-radius: var(--x-radius-lg);
-  background: var(--x-color-bg-warning-tint);
-  color: var(--x-color-badge-warning-fg);
+/* 조회 조건은 넓은 창에서 한 줄 5칸이고, 좁아지면 한 칸이 180px보다 작아지지 않게 여러 줄로 나눕니다. */
+.service-list__filters :deep(.x-filter-box__items) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 .service-list__name {
   font-weight: 600;
