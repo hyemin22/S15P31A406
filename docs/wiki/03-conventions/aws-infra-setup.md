@@ -895,7 +895,7 @@ S15P31A406-389. ALB 하나가 `gscode.co.kr`(배포 포털·MCP), `admin.gscode.
 | 항목 | 내용 |
 | --- | --- |
 | 값 | Parameter Store `/gscode/prod/network/allowed-cidrs`, 유형 `StringList`, IPv4 CIDR를 쉼표로 구분(IP 하나는 `/32`). 사내 대역과 서버 IP가 들어가므로 **저장소·문서·커밋·MR·AI 프롬프트에 적지 않고** 사람이 넣습니다 |
-| 반영 | `bootstrap.sh`(7단계)가 읽어 `gscode-platform` Application의 kustomize 패치로 Ingress 주석에 넣고, Argo CD가 Ingress를 바꾸면 Load Balancer Controller가 ALB 보안 그룹 규칙을 바꿉니다(1~2분) |
+| 반영 | `bootstrap.sh`(7단계)가 읽고 클러스터 NAT 공인 IP(`/32`)를 더해 `gscode-platform` Application의 kustomize 패치로 Ingress 주석에 넣고, Argo CD가 Ingress를 바꾸면 Load Balancer Controller가 ALB 보안 그룹 규칙을 바꿉니다(1~2분) |
 | 값이 없을 때 | 파라미터가 없거나 공백뿐이거나 `0.0.0.0/0`이 있으면 지금처럼 전체 공개입니다. 실수로 모두 막히지 않게 합니다. 읽기 권한 오류처럼 값을 확인하지 못하면 ALB를 바꾸지 않고 멈춥니다 |
 | 한도 | 대역마다 포트 80·443 규칙 2개가 듭니다. 보안 그룹당 인바운드 규칙 한도(Service Quotas `vpc` `L-0EA8095F`, 지금 60)를 넘으면 bootstrap이 멈춥니다. 지금 한도로 **대역 30개까지**입니다. 같은 대역은 한 번만 셉니다 |
 | 형식 검사 | 마스크 없는 IP, 호스트 부분이 0이 아닌 대역(`203.0.113.7/24`), IPv6는 bootstrap이 이유를 보여 주고 멈춥니다 |
@@ -908,6 +908,7 @@ S15P31A406-389. ALB 하나가 `gscode.co.kr`(배포 포털·MCP), `admin.gscode.
 | 사내망(현업 사용자) | 배포 포털·운영 관리·로그인, 앱 주소, Claude Code·Codex의 MCP(`https://gscode.co.kr/mcp`) | 사용자가 접속하지 못합니다 |
 | 팀원 작업 위치 | 포털·운영 관리 화면, MCP, 확인용 주소 | 팀원이 운영을 확인하지 못합니다. IP가 자주 바뀌는 곳은 `/32`로 넣고 쓰지 않으면 뺍니다 |
 | SSAFY EC2 – Jenkins | 빌드 결과 웹훅 `https://gscode.co.kr/api/v1/webhooks/jenkins`, 썸네일 올리기 `…/api/v1/webhooks/thumbnails`, 썸네일 촬영 때 확인용 주소 `https://<앱>.dev.gscode.co.kr/` | 배포 상태가 바뀌지 않고, 썸네일 촬영이 실패합니다 |
+| EKS NAT 공인 IP(클러스터) | 운영 관리 헬스체크가 앱 공개 주소 `https://<앱 주소>/actuator/health`를 클러스터 안에서 NAT를 거쳐 ALB로 부릅니다(ALB → Envoy → 인증 → 앱 전체 경로 검사) | 모든 앱이 장애로 판정되고 장애 알림이 나갑니다. **bootstrap이 `terraform output nat_public_ips`를 읽어 자동으로 더하므로** Parameter Store에 넣지 않아도 됩니다(S15P31A406-391) |
 | SSAFY EC2 – Prometheus(모니터링) | 수집 대상 목록 `https://admin.gscode.co.kr/internal/v1/metrics/targets`(http_sd), 앱 지표 `https://<앱 주소>/actuator/prometheus` | 앱 지표와 운영 관리의 지표·오류 화면이 끊깁니다 |
 
 Jenkins와 Prometheus는 지금 같은 SSAFY EC2에 있으므로 그 서버의 공인 IP `/32` 하나면 됩니다. 서버를 옮기면 새 공인 IP로 바꿉니다. 서버의 공인 IP는 그 서버에서 `curl -s https://checkip.amazonaws.com`으로 봅니다.
@@ -921,7 +922,6 @@ Jenkins와 Prometheus는 지금 같은 SSAFY EC2에 있으므로 그 서버의 �
 | 클러스터에서 나가는 호출: 지표·로그 전송(EKS → SSAFY EC2), Jenkins 빌드 요청, GitLab API, Entra ID 토큰 교환 | ALB로 들어오는 요청이 아닙니다 |
 | GitLab(`lab.ssafy.com`) | 플랫폼은 GitLab 웹훅을 받지 않습니다(웹훅 API는 Jenkins·Argo CD만). 템플릿 저장소 동기화는 GitLab Runner → GitLab입니다 |
 | Microsoft Entra ID | 로그인은 브라우저 리디렉션이라 사용자 IP로 들어옵니다 |
-| EKS NAT 공인 IP | 플랫폼 구성 요소 중 공개 주소로 자기 자신이나 앱을 다시 부르는 것(헤어핀)이 없어 bootstrap이 자동으로 더하지 않습니다. 사용자 앱이 서버에서 다른 앱의 공개 주소를 부르게 되면 `terraform output nat_public_ips`를 더합니다 |
 
 #### 적용
 
