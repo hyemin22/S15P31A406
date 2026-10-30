@@ -224,7 +224,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | AWS Load Balancer Controller(Terraform이 만든 Pod Identity 역할) | `kube-system`, 플랫폼 노드 |
 | Cluster Autoscaler(Terraform이 만든 Pod Identity 역할, [ADR 0022](../02-architecture/adr/0022-eks-node-autoscaling.md)) | `kube-system`, 플랫폼 노드. 두 노드 그룹을 `min`~`max` 안에서 늘리고 줄임 |
 | Envoy Gateway, Argo CD | `envoy-gateway-system`, `argocd`, 플랫폼 노드 |
-| Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN은 kustomize 패치로 넣음 |
+| Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN·ALB 접속 허용 대역(Parameter Store `/gscode/prod/network/allowed-cidrs`, 없으면 전체 공개, [14절](#alb앱포털-주소에-ip-허용-목록-적용))은 kustomize 패치로 넣음 |
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
 | 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹. 앱 전용 DB 서버 `env.databaseServer`(`rds_endpoint`, 5432, RDS IAM 인증, 리전)와 크기 확인 명령(`sizeGuard.command`)을 넣고, 크기 확인 이미지는 배포 정의 저장소 `platform/size-guard.yaml`을 값 파일로 읽음([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3·4절) |
 | Argo CD Application `gscode-log-collector` | 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/log-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-7) |
@@ -831,7 +831,7 @@ kubectl run nat-check --rm -i --restart=Never --image=curlimages/curl:8.17.0 --c
 
 ## 14. IP 접근 제한
 
-관리용 입구 세 곳은 정해 둔 IP에서만 받습니다. 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins·Prometheus 화면을 열려면 그 사람의 공인 IP를 아래 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
+관리용 입구 세 곳은 정해 둔 IP에서만 받습니다. 사용자가 쓰는 ALB(포털·운영 관리·인증·앱 주소)도 허용 목록을 켤 수 있습니다([아래](#alb앱포털-주소에-ip-허용-목록-적용)). 새 팀원이 `kubectl`·Lens로 클러스터를 보거나 Jenkins·Prometheus 화면을 열려면 그 사람의 공인 IP를 아래 목록에 더합니다. 내 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 봅니다. 집·카페처럼 IP가 자주 바뀌는 곳은 `/32` 하나만 넣고, 쓰지 않게 되면 뺍니다.
 
 허용 목록에는 팀원 개인 IP가 들어가므로 저장소에 올리지 않습니다. 세 목록 모두 Git에서 제외한 파일(`terraform.tfvars`, `hosts.yml`)에만 있고, 지금 적용된 값은 아래 「현재 목록 보기」 명령으로 확인합니다.
 
@@ -888,11 +888,79 @@ ansible-playbook monitoring.yml --ask-vault-pass                  # 팀원 확�
 - **EKS NAT 공인 IP는 빼지 않습니다.** 빠지면 운영 관리가 지표·오류를 조회하지 못하고, 로그 수집기가 로그를 보내지 못합니다.
 - 브라우저로 `https://<tls_domain>:9090`에 들어가면 기본 인증 창이 뜹니다. 조회 계정(`gscode-ops`)으로 로그인합니다. 계정과 서버 구성은 [Ansible README](../../../infra/ansible/README.md#prometheusloki)에 있습니다.
 
+### ALB(앱·포털 주소)에 IP 허용 목록 적용
+
+S15P31A406-389. ALB 하나가 `gscode.co.kr`(배포 포털·MCP), `admin.gscode.co.kr`, `auth.gscode.co.kr`, 사용자 앱(`*.gscode.co.kr`, `*.dev.gscode.co.kr`)을 모두 받습니다. Load Balancer Controller의 `alb.ingress.kubernetes.io/inbound-cidrs`로 ALB 보안 그룹이 허용 대역만 받게 합니다. 보안 그룹이라 추가 비용이 없고, WAF는 쓰지 않습니다. 앱 접근 인증(SSO, ADR 0016)은 그대로 두고 그 앞에 한 겹을 더합니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 값 | Parameter Store `/gscode/prod/network/allowed-cidrs`, 유형 `StringList`, IPv4 CIDR를 쉼표로 구분(IP 하나는 `/32`). 사내 대역과 서버 IP가 들어가므로 **저장소·문서·커밋·MR·AI 프롬프트에 적지 않고** 사람이 넣습니다 |
+| 반영 | `bootstrap.sh`(7단계)가 읽어 `gscode-platform` Application의 kustomize 패치로 Ingress 주석에 넣고, Argo CD가 Ingress를 바꾸면 Load Balancer Controller가 ALB 보안 그룹 규칙을 바꿉니다(1~2분) |
+| 값이 없을 때 | 파라미터가 없거나 공백뿐이거나 `0.0.0.0/0`이 있으면 지금처럼 전체 공개입니다. 실수로 모두 막히지 않게 합니다. 읽기 권한 오류처럼 값을 확인하지 못하면 ALB를 바꾸지 않고 멈춥니다 |
+| 한도 | 대역마다 포트 80·443 규칙 2개가 듭니다. 보안 그룹당 인바운드 규칙 한도(Service Quotas `vpc` `L-0EA8095F`, 지금 60)를 넘으면 bootstrap이 멈춥니다. 지금 한도로 **대역 30개까지**입니다. 같은 대역은 한 번만 셉니다 |
+| 형식 검사 | 마스크 없는 IP, 호스트 부분이 0이 아닌 대역(`203.0.113.7/24`), IPv6는 bootstrap이 이유를 보여 주고 멈춥니다 |
+| 손으로 바꾸면 | `kubectl annotate`로 고친 값은 Argo CD selfHeal이 몇 초 안에 되돌리고, 콘솔에서 고친 보안 그룹 규칙은 Load Balancer Controller가 되돌립니다. 항상 Parameter Store를 고친 뒤 bootstrap을 다시 실행합니다 |
+
+**허용 목록에 함께 넣을 곳(예외).** 사람 말고도 바깥에서 ALB를 부르는 서버가 있습니다. 빠지면 아래처럼 깨집니다.
+
+| 누가 | 무엇을 부르나 | 빠지면 |
+| --- | --- | --- |
+| 사내망(현업 사용자) | 배포 포털·운영 관리·로그인, 앱 주소, Claude Code·Codex의 MCP(`https://gscode.co.kr/mcp`) | 사용자가 접속하지 못합니다 |
+| 팀원 작업 위치 | 포털·운영 관리 화면, MCP, 확인용 주소 | 팀원이 운영을 확인하지 못합니다. IP가 자주 바뀌는 곳은 `/32`로 넣고 쓰지 않으면 뺍니다 |
+| SSAFY EC2 – Jenkins | 빌드 결과 웹훅 `https://gscode.co.kr/api/v1/webhooks/jenkins`, 썸네일 올리기 `…/api/v1/webhooks/thumbnails`, 썸네일 촬영 때 확인용 주소 `https://<앱>.dev.gscode.co.kr/` | 배포 상태가 바뀌지 않고, 썸네일 촬영이 실패합니다 |
+| SSAFY EC2 – Prometheus(모니터링) | 수집 대상 목록 `https://admin.gscode.co.kr/internal/v1/metrics/targets`(http_sd), 앱 지표 `https://<앱 주소>/actuator/prometheus` | 앱 지표와 운영 관리의 지표·오류 화면이 끊깁니다 |
+
+Jenkins와 Prometheus는 지금 같은 SSAFY EC2에 있으므로 그 서버의 공인 IP `/32` 하나면 됩니다. 서버를 옮기면 새 공인 IP로 바꿉니다. 서버의 공인 IP는 그 서버에서 `curl -s https://checkip.amazonaws.com`으로 봅니다.
+
+**넣지 않아도 되는 곳.**
+
+| 무엇 | 이유 |
+| --- | --- |
+| 클러스터 안 호출: Argo CD 알림(`deployment-backend.gscode.svc`), 플랫폼 백엔드끼리(`ops-backend:8080`, `deployment-backend:8080`, `argocd-server.argocd`), 앱 접근 인증(Envoy → `gscode/auth:8082`) | Service 주소로 불러 ALB를 거치지 않습니다 |
+| ALB 헬스체크 | VPC 안에서 Envoy 19003 포트로 갑니다. 보안 그룹 인바운드와 상관없습니다 |
+| 클러스터에서 나가는 호출: 지표·로그 전송(EKS → SSAFY EC2), Jenkins 빌드 요청, GitLab API, Entra ID 토큰 교환 | ALB로 들어오는 요청이 아닙니다 |
+| GitLab(`lab.ssafy.com`) | 플랫폼은 GitLab 웹훅을 받지 않습니다(웹훅 API는 Jenkins·Argo CD만). 템플릿 저장소 동기화는 GitLab Runner → GitLab입니다 |
+| Microsoft Entra ID | 로그인은 브라우저 리디렉션이라 사용자 IP로 들어옵니다 |
+| EKS NAT 공인 IP | 플랫폼 구성 요소 중 공개 주소로 자기 자신이나 앱을 다시 부르는 것(헤어핀)이 없어 bootstrap이 자동으로 더하지 않습니다. 사용자 앱이 서버에서 다른 앱의 공개 주소를 부르게 되면 `terraform output nat_public_ips`를 더합니다 |
+
+#### 적용
+
+`bootstrap.sh --yes`는 7단계의 Deploy Token 환경 변수가 필요합니다. 여러 번 실행해도 결과가 같습니다. EKS API(`kubectl`)는 ALB를 거치지 않으므로 ALB가 막혀도 다시 실행할 수 있습니다.
+
+```sh
+# 1. 값 넣기(사람). 바꿀 때는 --overwrite를 붙입니다
+aws ssm put-parameter --name /gscode/prod/network/allowed-cidrs --type StringList   --value '<사내 대역>,<SSAFY EC2 공인 IP>/32,<팀원 IP>/32'
+# 2. 미리보기: "(ALB 접속: 허용 대역 N개만(… 보안 그룹 규칙 2N/60))" 줄을 확인합니다
+bash infra/k8s/eks/bootstrap.sh --context <6단계 컨텍스트>
+# 3. 적용(팀원 확인 뒤)
+DEPLOY_REPO_READ_USERNAME=<…> DEPLOY_REPO_READ_TOKEN=<…> PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…>   bash infra/k8s/eks/bootstrap.sh --context <6단계 컨텍스트> --yes
+```
+
+#### 확인
+
+```sh
+kubectl -n envoy-gateway-system get ingress gscode-gateway   -o jsonpath='{.metadata.annotations.alb\.ingress\.kubernetes\.io/inbound-cidrs}'      # Parameter Store 값과 같은지
+ALB_SG=$(aws elbv2 describe-load-balancers --query "LoadBalancers[?starts_with(LoadBalancerName, 'k8s-envoygat-gscodega')].SecurityGroups" --output text)
+aws ec2 describe-security-groups --group-ids $ALB_SG   --query 'SecurityGroups[].IpPermissions[].{port:FromPort,cidrs:length(IpRanges)}'          # 80·443 모두 대역 수만큼
+```
+
+- 허용 대역에서 `curl -sI https://gscode.co.kr`이 응답하고, 목록 밖(휴대폰 데이터망 등)에서는 시간 초과입니다.
+- 확인용 배포 하나를 돌려 배포 상태가 끝까지 바뀌고 썸네일이 찍히는지 봅니다(Jenkins 예외 확인).
+- Prometheus 화면(`https://<tls_domain>:9090/targets`)에서 `gscode-apps` 대상이 `UP`인지 봅니다(Prometheus 예외 확인).
+
+#### 되돌리기(전체 공개)
+
+```sh
+aws ssm delete-parameter --name /gscode/prod/network/allowed-cidrs   # 또는 값을 0.0.0.0/0으로 --overwrite
+bash infra/k8s/eks/bootstrap.sh --context <6단계 컨텍스트> --yes      # 위와 같은 환경 변수
+```
+
+일부만 막혔으면(예: 팀원 IP 누락) 그 대역을 더해 같은 순서로 다시 적용합니다.
+
 ### 제한하지 않는 곳
 
 | 무엇 | 이유 |
 | --- | --- |
-| ALB(`*.gscode.co.kr`, `*.dev.gscode.co.kr`) | 현업 사용자가 쓰는 앱 주소입니다. 접근은 IP가 아니라 앱 접근 인증(SSO, ADR 0016)으로 막습니다 |
 | RDS | 공인 IP가 없고(`publicly_accessible = false`) 인터넷 경로가 없는 database 서브넷에 있으며, EKS 노드 보안 그룹의 5432만 받습니다. IP를 더해 여는 방식이 아니라, 클러스터 안의 파드를 거쳐 접속합니다 |
 | 정적 앱 S3 버킷 | 퍼블릭 접근을 막고, 버킷 정책으로 VPC 엔드포인트를 거친 읽기만 허용합니다. Jenkins는 IAM 키로 올립니다 |
 | SSAFY EC2 SSH(22) | SSAFY가 지급한 서버의 기본 설정(ufw 22 허용)을 그대로 씁니다. 키 파일로만 접속합니다 |
