@@ -22,8 +22,6 @@ class Member(
     val name: String,
     @Column(name = "sso_subject", nullable = false)
     val ssoSubject: String,
-    @Column(name = "employee_no", nullable = false)
-    val employeeNo: String,
     /** Outlook 알림을 받을 주소입니다. */
     @Column(nullable = false)
     val email: String,
@@ -35,6 +33,10 @@ class Member(
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)
     val status: MemberStatus = MemberStatus.ACTIVE,
+    @Column(name = "employee_no", length = 50)
+    val employeeNo: String? = null,
+    @Column(length = 100)
+    val department: String? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

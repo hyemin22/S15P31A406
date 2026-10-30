@@ -45,7 +45,7 @@ class AppRuntimeRepository(
             .sql(
                 """
                 SELECT a.app_id, a.name, a.type::text, a.develop_image_name, a.deploy_image_name,
-                       m.member_id, m.name AS owner_name, m.employee_no, m.status::text AS owner_status
+                       m.member_id, m.name AS owner_name, m.employee_no, m.department, m.status::text AS owner_status
                 FROM app a
                 JOIN member m ON m.member_id = a.owner_id
                 WHERE a.app_id IN (:appIds)
@@ -59,8 +59,9 @@ class AppRuntimeRepository(
                         AppSummary.Owner(
                             memberId = rs.getLong("member_id"),
                             name = rs.getString("owner_name"),
-                            employeeNo = rs.getString("employee_no"),
                             retired = rs.getString("owner_status") == "INACTIVE",
+                            employeeNo = rs.getString("employee_no"),
+                            department = rs.getString("department"),
                         ),
                 )
             }.list()

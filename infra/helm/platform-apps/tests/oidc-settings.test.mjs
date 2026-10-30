@@ -52,9 +52,9 @@ test('두 등록 정보를 모두 끄면 렌더링을 거절한다', () => {
   assert.throws(() => render('--set', 'global.oidc.dev.enabled=false', '--set', 'global.oidc.corp.enabled=false'), /하나는 켜야 합니다/)
 })
 
-test('등록 정보별 사번 클레임 매핑을 배포 설정에 반영한다', () => {
+test('사번 클레임 설정을 배포 환경에 주입하지 않는다', () => {
   const auth = resource(render('--set-string', 'global.oidc.corp.employeeNumberClaim=extension_employeeNo'), 'Deployment', 'auth')
-  assert.match(auth, /name: AUTH_OIDC_CORP_EMPLOYEE_NUMBER_CLAIM, value: "extension_employeeNo"/)
-  assert.match(auth, /name: AUTH_OIDC_DEV_EMPLOYEE_NUMBER_CLAIM, value: "employeeNo"/)
+  assert.doesNotMatch(auth, /name: AUTH_OIDC_CORP_EMPLOYEE_NUMBER_CLAIM/)
+  assert.doesNotMatch(auth, /name: AUTH_OIDC_DEV_EMPLOYEE_NUMBER_CLAIM/)
   assert.match(auth, /name: AUTH_PUBLIC_ORIGIN, value: "https:\/\/auth\.example\.invalid"/)
 })

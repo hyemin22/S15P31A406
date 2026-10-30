@@ -126,7 +126,7 @@ class AppAccessIntegrationTests {
         )
     }
 
-    private fun login(subject: String) = sessions.login(subject, "테스트 사용자", subject + "@example.invalid", "synthetic-" + subject)
+    private fun login(subject: String) = sessions.login(subject, "테스트 사용자", subject + "@example.invalid")
 
     private data class Pending(
         val url: String,

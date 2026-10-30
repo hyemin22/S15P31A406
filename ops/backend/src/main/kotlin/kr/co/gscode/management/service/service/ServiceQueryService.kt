@@ -83,9 +83,9 @@ class ServiceQueryService(
     }
 
     /**
-     * 필터에 맞는 앱을 한 페이지 조회한다. 부서 정보는 아직 없어(미결 6) 부서로 거르면 결과가 없다.
+     * 필터에 맞는 앱을 한 페이지 조회한다. 부서는 담당 회원의 저장된 부서로 거른다.
      *
-     * @param department 부서 이름. 주면 빈 목록
+     * @param department 담당 회원의 부서 이름
      * @param page 1부터 시작하는 페이지 번호
      * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03). 토큰이 관리자여도 DB의 지금 역할이 관리자가 아니면 거절
      */
@@ -96,9 +96,8 @@ class ServiceQueryService(
         size: Int,
     ): PageResponse<ServiceListItem> {
         currentMemberService.requireRole(MemberRole.ADMIN)
-        if (department != null) return PageResponse(emptyList(), page, 0)
         val today = LocalDate.now(clock)
-        val rows = serviceQueryRepository.findPage(filter, today, (page - 1).toLong() * size, size)
+        val rows = serviceQueryRepository.findPage(filter, today, (page - 1).toLong() * size, size, department)
         val ids = rows.map { it.appId }
         val states = lifecycleStateService.findAll(ids, today)
         val stored = appHealthRepository.findAllByIdAppIdIn(ids).groupBy { it.id.appId }
@@ -108,7 +107,7 @@ class ServiceQueryService(
                 val state = checkNotNull(states[row.appId])
                 listItem(row, state, stored[row.appId].orEmpty(), actors, today)
             }
-        return PageResponse(items, page, serviceQueryRepository.count(filter, today))
+        return PageResponse(items, page, serviceQueryRepository.count(filter, today, department))
     }
 
     /**
@@ -131,7 +130,14 @@ class ServiceQueryService(
             type = app.type,
             status = state.status,
             reviewing = state.reviewing,
-            owner = OwnerResponse(checkNotNull(owner.id), owner.name, owner.employeeNo, null, owner.status != MemberStatus.ACTIVE),
+            owner =
+                OwnerResponse(
+                    checkNotNull(owner.id),
+                    owner.name,
+                    owner.department,
+                    owner.status != MemberStatus.ACTIVE,
+                    owner.employeeNo,
+                ),
             domain = app.domain,
             repoUrl = app.repoUrl,
             template = TemplateResponse(checkNotNull(template.id), template.name),
@@ -202,7 +208,7 @@ class ServiceQueryService(
                     )
                 },
             lastAccessedAt = row.lastAccessedAt,
-            owner = OwnerResponse(row.owner.memberId, row.owner.name, row.owner.employeeNo, null, row.owner.retired),
+            owner = OwnerResponse(row.owner.memberId, row.owner.name, row.owner.department, row.owner.retired, row.owner.employeeNo),
         )
     }
 

@@ -32,7 +32,7 @@ class AccessCacheNotifyTests : OpsIntegrationTest() {
         jdbcTemplate.execute("TRUNCATE lifecycle_event, app, template, member RESTART IDENTITY CASCADE")
         adminId =
             insertReturningId(
-                "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES ('admin', 'sso-admin', 'E-admin', 'admin@example.com', 'ADMIN') RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email, role) VALUES ('admin', 'sso-admin', 'admin@example.com', 'ADMIN') RETURNING member_id",
             )
         val templateId =
             insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")

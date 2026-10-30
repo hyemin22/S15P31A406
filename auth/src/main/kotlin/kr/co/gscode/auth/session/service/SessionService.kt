@@ -57,18 +57,20 @@ class SessionService(
         subject: String,
         name: String,
         email: String,
-        employeeNo: String,
-    ): RefreshGrant = createGrant(provisionMember(subject, name, email, employeeNo).id)
+        employeeNo: String? = null,
+        department: String? = null,
+    ): RefreshGrant = createGrant(provisionMember(subject, name, email, employeeNo, department).id)
 
     @Transactional(timeout = 10)
     fun browserLogin(
         subject: String,
         name: String,
         email: String,
-        employeeNo: String,
         existingBrowserToken: String?,
+        employeeNo: String? = null,
+        department: String? = null,
     ): BrowserLoginGrant {
-        val member = provisionMember(subject, name, email, employeeNo)
+        val member = provisionMember(subject, name, email, employeeNo, department)
         val previous = browsers.find(existingBrowserToken, appAccess.authHost)
         if (previous != null) {
             val session = sessions.session(previous.sessionId)
@@ -91,10 +93,11 @@ class SessionService(
         subject: String,
         name: String,
         email: String,
-        employeeNo: String,
+        employeeNo: String?,
+        department: String?,
     ): kr.co.gscode.auth.session.repository.Member {
         repository.lockAuthentication()
-        val member = repository.provision(subject, name, email, employeeNo)
+        val member = repository.provision(subject, name, email, employeeNo, department)
         cache.invalidateMemberAfterCommit(member.id)
         if (!member.active) throw BadCredentialsException("Inactive member")
         return member

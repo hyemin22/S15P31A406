@@ -30,7 +30,6 @@ class OidcRegistrationProperties(
     val clientSecret: String = "",
     val nameClaim: String = "name",
     val emailClaim: String = "email",
-    val employeeNumberClaim: String = "employeeNo",
 ) {
     /** 끄지 않았고 issuer가 있으면 켜집니다. 회사 값을 아직 등록하지 않은 환경은 값이 없어 꺼집니다. */
     val active: Boolean get() = enabled && issuerUri.isNotBlank()
@@ -43,7 +42,7 @@ class OidcRegistrationProperties(
             .lowercase()
 
     internal fun validate(name: String) {
-        require(listOf(nameClaim, emailClaim, employeeNumberClaim).all { CLAIM.matches(it) }) {
+        require(listOf(nameClaim, emailClaim).all { CLAIM.matches(it) }) {
             "$name OIDC 사용자 클레임 이름을 지정해야 합니다."
         }
         if (!enabled) return
@@ -75,7 +74,7 @@ class OidcRegistrationProperties(
 class OidcProperties(
     val redirectBaseUrl: String = "",
     val forceLogin: Boolean = true,
-    val localEmployeeNumberFallback: Boolean = false,
+    val localCorpCallbackEnabled: Boolean = false,
     val corp: OidcRegistrationProperties = OidcRegistrationProperties(),
     val dev: OidcRegistrationProperties = OidcRegistrationProperties(),
 ) {
@@ -110,7 +109,12 @@ class OidcProperties(
         }
 
     /** Entra 앱의 Web Redirect URI에 같은 주소를 등록합니다. */
-    fun redirectUri(provider: IdentityProvider): String = redirectBaseUrl + provider.callbackPath
+    fun redirectUri(provider: IdentityProvider): String =
+        if (localCorpCallbackEnabled && provider == IdentityProvider.CORP) {
+            "http://localhost:3000/auth/callback"
+        } else {
+            redirectBaseUrl + provider.callbackPath
+        }
 
     /** 회원 식별자(`<tid>:<oid>`)의 테넌트로 켜진 등록 정보를 찾습니다. 옛 형식이나 꺼진 테넌트면 null입니다. */
     fun identityProviderOf(subject: String): IdentityProvider? {

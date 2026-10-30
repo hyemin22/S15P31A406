@@ -33,8 +33,8 @@ class InternalAppLogsApiTests : OpsIntegrationTest() {
         jdbcTemplate.execute("TRUNCATE notification, app_health, lifecycle_event, app, template, member RESTART IDENTITY CASCADE")
         ownerId =
             insertReturningId(
-                "INSERT INTO member (name, sso_subject, employee_no, email, role) " +
-                    "VALUES ('owner', 'sso-owner', 'E-owner', 'owner@example.com', 'ADMIN'::member_role) RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email, role) " +
+                    "VALUES ('owner', 'sso-owner', 'owner@example.com', 'ADMIN'::member_role) RETURNING member_id",
             )
         templateId =
             insertReturningId("INSERT INTO template (name, repo_url) VALUES ('fullstack', 'templates/fullstack') RETURNING template_id")

@@ -72,3 +72,7 @@
 - 작업 결과(성공·`*_FAILED`)는 시작 기록과 같은 수행자로 남깁니다(자동이면 NULL). 자동 중지 실패 횟수를 이 값으로 셉니다.
 - 심사 중은 앱의 **가장 최근** 공개 요청으로 판정합니다(승인 대기, 승인 뒤 앱 DB 전환 중(`PROMOTING`), 또는 보완 요청 후 30일 이내).
 - 백업 대상(`backup_target`)은 「앱 전용 DB」(`SHARED_RDBMS` + `PRIVATE_APP_TABLE`) 데이터 소스가 있고 공개 DB(`app_database`의 `PROD`·`ACTIVE` 행)가 있으면 `APP_DB`입니다([ADR 0035](../../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11절, [0010](../../../docs/wiki/02-architecture/db-changes/0010-2026-10-29-app-database.md)). 그 밖에는 운영 관리가 `APP_DB`로 옮길 때까지(S15P31A406-350) 이전 판정으로, 테이블명(`key`)이 있는 앱 전용 테이블이 있으면 `SHARED_DB_TABLES`, 아니면 `NONE`입니다. 테이블명 없는 권한과 `FE_BE_DB`(pod 안 DB)는 백업할 데이터가 없어 `NONE`입니다([0011](../../../docs/wiki/02-architecture/db-changes/0011-2026-10-29-backup-target-keyless-tables.md)). `POD_DB`는 지금 나오지 않습니다.
+
+## 회원 프로필 저장(S15P31A406-316)
+
+검증된 OIDC `name`은 `이름(사번)/부서` 형식이며 이를 파싱해 `member.name`·`employee_no`·`department`에 각각 저장합니다(S15P31A406-316, DB 변경 0013). 별도 `employeeNo`·부서 클레임은 요구하지 않습니다. 회원은 `<tid>:<oid>`로 식별하며 사번·이메일·이름으로 계정을 합치지 않습니다. 개발용 Entra의 표시 이름도 `이름(SSAFY 학번)/SSAFY 프로젝트`로 맞춥니다. 이전 회원은 부서·사번이 NULL일 수 있고, 재로그인하면 같은 회원 ID·역할·담당 관계를 유지한 채 파싱한 프로필을 갱신합니다. 적용·복구 SQL과 상태는 [DB 변경 0013](../../../docs/wiki/02-architecture/db-changes/0013-2026-10-29-member-profile-from-display-name.md)을 따릅니다.

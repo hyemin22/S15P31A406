@@ -55,6 +55,7 @@
 DB 스키마 원본은 `common/db/schema.sql` 하나입니다. 세 백엔드가 같은 DB를 쓰므로 `common/`에 두고, 로컬 compose·각 모듈의 통합 테스트·운영 `db-init.sh`가 이 파일로 빈 DB를 만듭니다. 이미 있는 DB의 변경은 [DB 변경 이력](db-changes/README.md)의 버전 문서로 적용합니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 
 루트 `compose.yml`, `infra/k8s/local/`, `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
+회사 안내의 localhost:3000 콜백을 독립적으로 시험하는 도구는 [`tools/oidc-probe/`](../../../tools/oidc-probe/README.md)입니다. Gradle `:oidc-probe`로 실행하며 DB 없이 검증된 ID 토큰의 클레임을 일회성으로 표시합니다. 플랫폼 배포에는 포함하지 않습니다.
 Codex 스킬은 `.agents/skills/<이름>/SKILL.md`에 두며, `$local-e2e-up`처럼 요청하거나 작업 설명에 따라 선택됩니다. Claude Code용 원본은 `.claude/skills/`에 있습니다. 공통 테스트 절차가 바뀌면 두 경로의 해당 스킬을 함께 갱신합니다.
 사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 

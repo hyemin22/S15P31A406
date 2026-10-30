@@ -56,6 +56,7 @@ internal object TestOidc {
         val unsigned: Boolean = false,
         val wrongNonce: Boolean = false,
         val missingClaim: String? = null,
+        val displayName: String = "Synthetic User(TEST-001)/SSAFY 프로젝트",
     )
 
     private data class Grant(
@@ -139,9 +140,8 @@ internal object TestOidc {
             mutableMapOf<String, Any>(
                 "tid" to (variant.tenant ?: if (corp) CORP_TENANT else TENANT),
                 "oid" to OID,
-                "name" to "Synthetic User",
+                "name" to variant.displayName,
                 "email" to "synthetic@example.invalid",
-                "employeeNo" to "synthetic-001",
             )
         variant.missingClaim?.let { values.remove(it) }
         val builder =

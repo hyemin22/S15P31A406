@@ -683,8 +683,8 @@ class McpApiTest(
     private fun insertMember(name: String): Long =
         queryForId(
             """
-            INSERT INTO member (name, sso_subject, employee_no, email)
-            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com') RETURNING member_id
+            INSERT INTO member (name, sso_subject, email)
+            VALUES ('$name', 'sso-$name', '$name@example.com') RETURNING member_id
             """.trimIndent(),
         )
 
