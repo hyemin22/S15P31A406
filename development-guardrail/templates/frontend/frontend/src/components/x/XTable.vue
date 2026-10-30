@@ -338,7 +338,10 @@ function cellClass(column: XTableColumn) {
   padding: var(--x-spacing-xs) var(--x-spacing-md);
   border-bottom: var(--x-border-width-md) solid var(--x-color-border-base);
   vertical-align: middle;
-  overflow-wrap: anywhere;
+  /* 한글도 띄어쓰기에서만 줄을 바꾸고, 칸보다 긴 낱말(긴 ID 등)만 그 안에서 끊습니다. 칸을 글자 단위로 줄이지 않으므로
+     좁은 화면에서는 표가 가로로 스크롤됩니다(.x-table의 overflow-x). */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .x-table__head {
   display: inline-flex;
