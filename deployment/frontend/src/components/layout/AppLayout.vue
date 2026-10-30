@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { getSession } from '@/auth/runtime'
 import { roleLabels, type UserRole } from '@/api/roles'
+import { opsUrl } from '@/router/movedToOps'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
 import { useUnreadNotifications } from './unreadNotifications'
@@ -107,6 +108,10 @@ const appViewer = ref<AppDetailViewer | null>(null)
 provide(APP_OWNER_VIEW_KEY, (viewer) => {
   appViewer.value = viewer
 })
+// 포털 전환(S15P31A406-388). 관리자는 헤더 오른쪽 버튼으로 운영 관리의 운영 현황으로 옮겨 갑니다(운영 관리 주소가 있을 때만).
+const opsHome = computed(() =>
+  info.value?.roles.includes('ADMIN') === true ? opsUrl('/services') : null,
+)
 const roleName = computed(() =>
   info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
 )
@@ -156,12 +161,25 @@ function isActive(item: NavItem): boolean {
 <template>
   <div class="app-shell">
     <header class="app-gnb">
-      <RouterLink to="/" class="app-gnb__brand">
-        <span class="app-gnb__logo"><GscLogo class="app-gnb__logo-image" /></span>
+      <!-- 로고는 지금 보고 있는 포털의 첫 화면(앱 스토어)으로 갑니다. /는 로그인 가드를 거쳐 관리자를 운영 관리로 보내므로 쓰지 않습니다. -->
+      <RouterLink to="/apps" class="app-gnb__brand">
+        <GscLogo class="app-gnb__logo" />
         <span class="app-gnb__name">GSCode</span>
         <span class="app-gnb__service">GS칼텍스 개발 플랫폼</span>
       </RouterLink>
       <div class="app-gnb__end">
+        <a
+          v-if="opsHome"
+          :href="opsHome"
+          class="app-gnb__item app-gnb__switch"
+          aria-label="운영 관리로 전환"
+          title="운영 관리로 전환"
+          data-testid="switch-portal"
+        >
+          <x-icon icon="switch-horizontal" size="sm" /><span class="app-gnb__switch-text"
+            >운영 관리</span
+          >
+        </a>
         <RouterLink
           v-if="available"
           :to="{ name: 'notifications' }"
@@ -258,27 +276,11 @@ function isActive(item: NavItem): boolean {
   align-items: center;
   gap: var(--x-spacing-sm);
   min-width: 0;
-  padding: var(--x-spacing-xs);
-  margin-left: calc(-1 * var(--x-spacing-xs));
-  border-radius: var(--x-radius-sm);
 }
-.app-gnb__brand:hover {
-  background: var(--x-color-bg-on-dark-selected);
-}
-/* GS 심벌은 색이 있는 그림이라 primary 배경 위에 흰 바탕을 깔아 둡니다. */
+/* 운영 관리 헤더와 같이 GS 심벌을 바탕 없이 두고, 로고에는 hover 배경을 두지 않습니다(S15P31A406-388). */
 .app-gnb__logo {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
   width: var(--x-size-base-sm-md);
   height: var(--x-size-base-sm-md);
-  border-radius: var(--x-radius-sm);
-  background: var(--x-color-bg-base);
-}
-.app-gnb__logo-image {
-  width: var(--x-size-base-xs-sm);
-  height: var(--x-size-base-xs-sm);
 }
 .app-gnb__name {
   font-size: 15px;
@@ -311,6 +313,15 @@ function isActive(item: NavItem): boolean {
 .app-gnb__item[aria-current='page'],
 .app-gnb__item.router-link-active {
   background: var(--x-color-bg-on-dark-selected);
+}
+.app-gnb__switch {
+  padding: 0 var(--x-spacing-sm);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.app-gnb__switch-text {
+  display: none;
 }
 .app-gnb__bell {
   position: relative;
@@ -466,7 +477,8 @@ function isActive(item: NavItem): boolean {
   .app-gnb__who {
     display: flex;
   }
-  .app-gnb__logout-text {
+  .app-gnb__logout-text,
+  .app-gnb__switch-text {
     display: inline;
   }
 }

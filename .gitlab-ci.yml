@@ -178,6 +178,17 @@ metrics-collector:
     - changes:
         paths: [infra/k8s/eks/metrics-collector/**/*, infra/ansible/roles/monitoring/defaults/main.yml, .gitlab-ci.yml]
 
+# 운영 ALB 접속 허용 대역(inbound-cidrs) 값 조립을 검증합니다(S15P31A406-389). AWS·클러스터에 접근하지 않습니다.
+eks-inbound-cidrs:
+  stage: verify
+  image: alpine:3.22
+  script:
+    - apk add --no-cache bash
+    - bash infra/k8s/eks/tests/inbound-cidrs_test.sh
+  rules:
+    - changes:
+        paths: [infra/k8s/eks/inbound-cidrs.sh, infra/k8s/eks/tests/inbound-cidrs_test.sh, .gitlab-ci.yml]
+
 # SSAFY EC2 모니터링 역할의 Grafana 대시보드와 remote_write 수신 설정을 검증합니다(S15P31A406-309).
 # Docker가 필요한 promtool·Grafana 프로비저닝·질의 검사는 여기서 건너뛰고 로컬에서 돌립니다.
 monitoring:

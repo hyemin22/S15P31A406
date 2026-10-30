@@ -9,7 +9,7 @@
 #
 # 사용법: bash infra/k8s/eks/bootstrap.sh --context <kubeconfig 컨텍스트> [--yes]
 #   --yes가 없으면 바꿀 내용을 보여 주고 끝납니다.
-# 필요한 것: kubectl, helm, terraform(infra/terraform/platform의 state를 읽을 수 있는 AWS 자격 증명)
+# 필요한 것: kubectl, helm, terraform(infra/terraform/platform의 state를 읽을 수 있는 AWS 자격 증명), aws CLI(같은 자격 증명)
 # 환경 변수: DEPLOY_REPO_URL(기본 gscode-deploy-manifests), DEPLOY_REPO_READ_USERNAME, DEPLOY_REPO_READ_TOKEN(운영용 Deploy Token, read_repository)
 #           PLATFORM_REPO_READ_USERNAME, PLATFORM_REPO_READ_TOKEN(플랫폼 저장소의 운영용 Deploy Token, read_repository)
 set -euo pipefail
@@ -73,12 +73,43 @@ APP_ENV_READER_ROLE_ARN=$($TF output -raw app_env_reader_role_arn)
 APP_DB_CONNECT_ROLE_ARN=$($TF output -raw app_db_connect_role_arn)
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
+# ALB 접속 허용 대역(S15P31A406-389). 사내 IP 대역은 Git에 두지 않고 Parameter Store에서 읽어 Ingress의 inbound-cidrs로 넣습니다.
+# 파라미터가 없거나 비어 있으면 지금처럼 전체 공개(0.0.0.0/0)입니다. 읽기 권한 오류 같은 다른 실패는 ALB를 바꾸지 않고 멈춥니다.
+# Load Balancer Controller는 대역마다 리스너 포트(ingress.yaml listen-ports: 80, 443) 수만큼 ALB 보안 그룹 규칙을 만듭니다.
+ALB_ALLOWED_CIDRS_PARAM="$SSM_PREFIX/network/allowed-cidrs"
+ALB_LISTEN_PORT_COUNT=2
+# shellcheck source=inbound-cidrs.sh
+. "$DIR/inbound-cidrs.sh"
+SSM_ERR=$(mktemp)
+if ! ALB_ALLOWED_CIDRS_RAW=$(aws ssm get-parameter --region "$REGION" --name "$ALB_ALLOWED_CIDRS_PARAM"   --query Parameter.Value --output text 2>"$SSM_ERR"); then
+  if grep -q ParameterNotFound "$SSM_ERR"; then
+    ALB_ALLOWED_CIDRS_RAW=
+  else
+    echo "Parameter Store $ALB_ALLOWED_CIDRS_PARAM을 읽지 못했습니다: $(cat "$SSM_ERR")" >&2
+    rm -f "$SSM_ERR"
+    exit 1
+  fi
+fi
+rm -f "$SSM_ERR"
+# 보안 그룹당 인바운드 규칙 한도(Service Quotas vpc L-0EA8095F, 기본 60). 읽지 못하면 기본값으로 봅니다.
+SG_RULE_LIMIT=$(aws service-quotas get-service-quota --region "$REGION" --service-code vpc --quota-code L-0EA8095F   --query Quota.Value --output text 2>/dev/null || true)
+SG_RULE_LIMIT=${SG_RULE_LIMIT%%.*}
+[[ $SG_RULE_LIMIT =~ ^[0-9]+$ ]] || SG_RULE_LIMIT=60
+ALB_INBOUND_CIDRS=$(alb_inbound_cidrs "$ALB_ALLOWED_CIDRS_RAW" "$SG_RULE_LIMIT" "$ALB_LISTEN_PORT_COUNT") || exit 1
+if [ "$ALB_INBOUND_CIDRS" = "$ALB_OPEN_CIDR" ]; then
+  ALB_ACCESS="전체 공개($ALB_OPEN_CIDR, Parameter Store $ALB_ALLOWED_CIDRS_PARAM 없음·비어 있음·0.0.0.0/0)"
+else
+  ALB_CIDR_COUNT=$(($(printf '%s' "$ALB_INBOUND_CIDRS" | tr -cd , | wc -c) + 1))
+  ALB_ACCESS="허용 대역 ${ALB_CIDR_COUNT}개만(Parameter Store $ALB_ALLOWED_CIDRS_PARAM, 보안 그룹 규칙 $((ALB_CIDR_COUNT * ALB_LISTEN_PORT_COUNT))/$SG_RULE_LIMIT)"
+fi
+
 cat <<EOF
 컨텍스트          $CONTEXT ($CURRENT_CLUSTER)
 클러스터          $CLUSTER_NAME ($REGION, $VPC_ID)
 설치              aws-load-balancer-controller $LBC_CHART_VERSION, cluster-autoscaler $CA_CHART_VERSION($CA_IMAGE_TAG), Envoy Gateway $ENVOY_GATEWAY_CHART_VERSION, Argo CD $ARGOCD_CHART_VERSION
 플랫폼 리소스      Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks를 반영
                   (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
+                  (ALB 접속: $ALB_ACCESS)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
                   (앱 전용 DB는 $RDS_HOST:5432에 RDS IAM 인증, 리전 $REGION. env.databaseServer)
                   (크기 확인 이미지는 배포 정의 저장소 platform/size-guard.yaml, 배포 플랫폼과 같은 태그)
@@ -181,7 +212,8 @@ $H upgrade --install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" -n ar
 
 # --- 플랫폼 리소스(Gateway, 정적 게이트웨이, ALB Ingress) --------------------------------
 # Argo CD가 플랫폼 저장소의 infra/k8s/eks를 반영합니다. 매니페스트를 고치면 MR이 master에 병합될 때 반영됩니다.
-# 환경 값(S3 주소, ACM 인증서)은 Git에 두지 않고 이 Application의 kustomize 패치로 넣습니다.
+# 환경 값(S3 주소, ACM 인증서, ALB 접속 허용 대역)은 Git에 두지 않고 이 Application의 kustomize 패치로 넣습니다.
+# Argo CD selfHeal은 이 패치를 적용한 결과로 맞추므로, 허용 대역은 kubectl로 직접 고치지 않고 Parameter Store를 고친 뒤 이 스크립트를 다시 실행합니다.
 log "플랫폼 리소스를 Argo CD로 반영 ($PLATFORM_REPO_BRANCH)"
 cat <<EOF | $K apply -f - >/dev/null
 apiVersion: v1
@@ -227,6 +259,10 @@ spec:
             - op: replace
               path: /metadata/annotations/alb.ingress.kubernetes.io~1certificate-arn
               value: $ACM_CERTIFICATE_ARN
+            # add는 주석이 있으면 바꾸고 없으면 만듭니다. master의 ingress.yaml보다 이 스크립트가 먼저 바뀌어도 동기화가 깨지지 않습니다.
+            - op: add
+              path: /metadata/annotations/alb.ingress.kubernetes.io~1inbound-cidrs
+              value: $ALB_INBOUND_CIDRS
   destination:
     server: https://kubernetes.default.svc
   syncPolicy:

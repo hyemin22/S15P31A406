@@ -9,6 +9,10 @@ vi.mock('@/auth/runtime', async () => {
     info: ref<Record<string, unknown> | null>(null),
     busy: ref(false),
     error: ref(''),
+    // 내 정보(AuthView)가 함께 읽는 값
+    initialized: ref(true),
+    loggingOut: ref(false),
+    notice: ref(''),
   }
   return { getSession: () => session }
 })
@@ -40,18 +44,20 @@ function notification(id: number, overrides: Partial<NotificationItem> = {}): No
 }
 
 const wrappers: VueWrapper[] = []
-beforeEach(() => {
+function signInAs(roles: string[]) {
   getSession().info.value = {
     memberId: '11',
     name: '홍길동',
     email: 'developer@example.invalid',
-    roles: ['DEVELOPER'],
+    roles,
     expiresAt: Date.now() + 900000,
   }
-})
+}
+beforeEach(() => signInAs(['DEVELOPER']))
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.mocked(getSession().invalidate).mockClear()
 })
 
@@ -93,6 +99,54 @@ describe('헤더', () => {
 
     await header.get('button[aria-label="로그아웃"]').trigger('click')
     expect(getSession().logout).toHaveBeenCalled()
+  })
+
+  // S15P31A406-388: 로고는 운영 관리 헤더와 같이 바탕 없이 두고, 관리자도 운영 관리가 아닌 앱 스토어로 보냅니다.
+  it('로고는 바탕 없이 배포 포털의 앱 스토어로 간다', async () => {
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    signInAs(['ADMIN'])
+    const wrapper = await mountAt('/settings/ai-connections')
+    const brand = wrapper.get('header a.app-gnb__brand')
+
+    expect(brand.attributes('href')).toBe('/apps')
+    expect(brand.get('img[alt=""]').classes()).toContain('app-gnb__logo')
+    expect(brand.find('span.app-gnb__logo').exists()).toBe(false)
+  })
+
+  it('관리자에게 헤더 오른쪽에 운영 관리 전환 버튼을 보여 준다', async () => {
+    vi.stubEnv('VITE_OPS_URL', 'https://ops.example.invalid')
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    signInAs(['ADMIN'])
+    const wrapper = await mountAt('/apps')
+    const button = wrapper.get('header [data-testid="switch-portal"]')
+
+    expect(button.attributes('href')).toBe('https://ops.example.invalid/services')
+    expect(button.attributes('aria-label')).toBe('운영 관리로 전환')
+    expect(button.text()).toBe('운영 관리')
+  })
+
+  it.each([
+    ['현업자', ['DEVELOPER'], 'https://ops.example.invalid'],
+    ['승인자', ['REVIEWER'], 'https://ops.example.invalid'],
+    ['운영 관리 주소가 없는 관리자', ['ADMIN'], ''],
+  ])('%s에게는 전환 버튼을 보여 주지 않는다', async (_who, roles, opsUrl) => {
+    vi.stubEnv('VITE_OPS_URL', opsUrl)
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    signInAs(roles)
+    const wrapper = await mountAt('/apps')
+
+    expect(wrapper.find('header [data-testid="switch-portal"]').exists()).toBe(false)
+  })
+
+  it('내 정보도 헤더 안에서 보여 준다', async () => {
+    vi.stubEnv('VITE_OPS_URL', 'https://ops.example.invalid')
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    signInAs(['ADMIN'])
+    const wrapper = await mountAt('/account')
+
+    expect(wrapper.find('header [data-testid="switch-portal"]').exists()).toBe(true)
+    expect(wrapper.get('main .auth').classes()).toContain('auth--in-shell')
+    expect(wrapper.text()).toContain('로그인되었습니다')
   })
 
   it('읽지 않은 알림 수를 알림 버튼에 표시한다', async () => {
