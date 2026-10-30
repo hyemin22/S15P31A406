@@ -224,9 +224,6 @@ async function save() {
 
 <template>
   <PageHeader title="사용자 · 역할">
-    <template #description>
-      <p>플랫폼 구성원을 확인하고 업무에 맞는 역할을 부여합니다.</p>
-    </template>
     <template #actions>
       <x-button
         icon="refresh-cw-01"
