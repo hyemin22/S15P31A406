@@ -7,7 +7,7 @@ const chart = fileURLToPath(new URL('../', import.meta.url))
 const helm = (...options) => execFileSync(process.env.HELM_BINARY || 'helm', [
   'template', 'verification', chart, '--namespace', 'gscode',
   '--set-string', 'global.imageRegistry=registry.example.invalid',
-  '--set-string', 'global.db.host=db.example.invalid',
+  '--set-string', 'global.db.host=db.example.invalid', '--set', 'appDb.enabled=false',
   '--set-string', 'global.hosts.auth=auth.example.invalid',
   '--set-string', 'global.jwt.issuer=https://platform-issuer.example.invalid',
   '--set-string', 'global.ssmPrefix=/gscode/company-verification',

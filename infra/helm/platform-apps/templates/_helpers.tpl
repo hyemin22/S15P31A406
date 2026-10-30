@@ -77,14 +77,20 @@ livenessProbe:
   failureThreshold: 3
 {{- end -}}
 
+{{/* 운영 관리 버킷 이름: global.aws.opsBucket(bootstrap.sh), 비우면 가이드 버킷 이름의 -guides-를 -ops-로 바꿉니다. 정할 수 없으면 빈 문자열입니다. */}}
+{{- define "platform-apps.opsBucket" -}}
+{{- $g := .Values.global -}}
+{{- $guides := $g.aws.guidesBucket | default "" -}}
+{{- $g.aws.opsBucket | default (ternary (replace "-guides-" "-ops-" $guides) "" (contains "-guides-" $guides)) -}}
+{{- end -}}
+
 {{/* 운영 관리의 폐기 전 백업과 공용 DB 앱 전용 테이블 삭제(S15P31A406-329, 운영 관리 README 「공용 PostgreSQL 백업」).
      같은 RDS를 앱 전용 계정(gscode_app, 테이블 소유자)으로 덤프·삭제하고, 백업은 운영 관리 버킷의 backup/ 아래에 둡니다.
      버킷은 global.aws.opsBucket, 비우면 가이드 버킷 이름(<이름>-guides-<계정>)에서 만듭니다(infra/terraform/platform/s3.tf와 같은 규칙).
      버킷을 정할 수 없으면 넣지 않습니다. 그러면 가짜 백업이 남아, 가짜를 허용하지 않는 한 운영 관리가 기동하지 않습니다. */}}
 {{- define "platform-apps.opsBackupEnv" -}}
 {{- $g := .Values.global -}}
-{{- $guides := $g.aws.guidesBucket | default "" -}}
-{{- $bucket := $g.aws.opsBucket | default (ternary (replace "-guides-" "-ops-" $guides) "" (contains "-guides-" $guides)) -}}
+{{- $bucket := include "platform-apps.opsBucket" . -}}
 {{- if $bucket }}
 - {name: OPS_BACKUP_MODE, value: "shared-db"}
 - {name: OPS_SHARED_TABLES_MODE, value: "jdbc"}
@@ -96,5 +102,23 @@ livenessProbe:
 - {name: OPS_BACKUP_S3_REGION, value: {{ $g.aws.region | quote }}}
 - name: OPS_BACKUP_DB_PASSWORD
   valueFrom: {secretKeyRef: {name: db-app, key: password}}
+{{- end }}
+{{- end -}}
+
+{{/* 배포 플랫폼의 앱 전용 DB 설정(gscode.app-db.*, ADR 0035 15절). appDb.enabled가 기능 플래그이고, 켜면 운영 RDS IAM 인증 값을 모두 넣습니다.
+     주소는 플랫폼 DB(global.db.host)와 같은 RDS이고, CloudWatch 차원인 인스턴스 이름은 RDS 주소의 첫 부분(<인스턴스>.<…>.rds.amazonaws.com)입니다.
+     백업은 운영 관리 버킷의 backup/{앱 ID}/db/ 아래에 씁니다(Terraform app-db.tf platform_app_db). AWS_REGION은 Deployment env에 이미 있습니다. */}}
+{{- define "platform-apps.appDbEnv" -}}
+{{- $a := .Values.appDb -}}
+- {name: APP_DB_ENABLED, value: {{ ternary "true" "false" (eq (toString $a.enabled) "true") | quote }}}
+{{- if eq (toString $a.enabled) "true" }}
+{{- $host := $a.host | default .Values.global.db.host }}
+- {name: APP_DB_AUTH, value: "iam"}
+- {name: APP_DB_HOST, value: {{ required "appDb.host 또는 global.db.host가 필요합니다(bootstrap.sh)" $host | quote }}}
+- {name: APP_DB_PORT, value: {{ $a.port | toString | quote }}}
+- {name: APP_DB_RDS_INSTANCE_ID, value: {{ $a.rdsInstanceId | default (first (splitList "." $host)) | quote }}}
+- {name: APP_DB_EKS_CLUSTER, value: {{ required "appDb.eksCluster가 필요합니다(bootstrap.sh, Terraform cluster_name)" $a.eksCluster | quote }}}
+- {name: APP_DB_CONNECT_ROLE_ARN, value: {{ required "appDb.connectRoleArn이 필요합니다(bootstrap.sh, Terraform app_db_connect_role_arn)" $a.connectRoleArn | quote }}}
+- {name: APP_DB_BACKUP_BUCKET, value: {{ required "appDb.backupBucket 또는 운영 관리 버킷(global.aws.opsBucket)이 필요합니다(bootstrap.sh)" ($a.backupBucket | default (include "platform-apps.opsBucket" .)) | quote }}}
 {{- end }}
 {{- end -}}

@@ -31,8 +31,9 @@ import kotlin.math.roundToLong
  *
  * - 5xx 건수는 백엔드가 있는 앱만 Prometheus의 요청 지표(`http_server_requests_seconds_count`)에서 셉니다. 성능 지표(OPS-03)와 같은
  *   라벨(`app_id`, `env`)로 고르고, `/actuator` 요청(헬스체크·지표 수집)은 뺍니다.
- * - 점 하나의 건수는 창 안의 초당 5xx 비율에 점 간격을 곱한 값입니다. 앱 주소로 수집하면 pod마다 수집이 띄엄띄엄 들어와서,
- *   성능 지표와 같은 창(점 간격, 최소 2분)을 씁니다.
+ * - 점 하나의 건수는 카운터 값이 그 점 간격 동안 늘어난 만큼입니다. 시계열(상태 코드·주소·pod)마다 점 사이 증가분을 더하고,
+ *   범위 안에서 새로 생긴 카운터는 그 값을, 값이 줄면(재시작) 새 값을 더합니다. `rate`로 세면 재시작 뒤 처음 난 5xx(카운터가 1로
+ *   처음 생김)를 빼고, 점 간격보다 넓은 창이 겹쳐 한 건을 두 점에 나눠 세기 때문입니다.
  * - 최근 오류 로그는 Loki에서 최신 50건을 가져옵니다. EKS 로그 수집기(Fluent Bit, ADR 0030)가 붙인 라벨 `app_id`·`level`·`source`
  *   (`FE`·`BE`)로 고르고, 환경은 그 환경에 배포된 이미지의 digest(구조화 메타데이터 `image_digest`)로 거릅니다. 공개 승인은 개발 pod를
  *   그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없기 때문입니다. 두 환경이 같은 이미지면 같은 로그가 보이고, 새로 배포하면
@@ -118,22 +119,29 @@ class ServiceErrorsService(
         range: MetricsRange,
     ): List<ErrorCountPointResponse> {
         val filter = """$selector,status=~"5..",uri!~"/actuator.*""""
-        val query = "sum(rate(http_server_requests_seconds_count{$filter}[${range.window.toMinutes()}m]))"
-        val perSecond =
-            prometheusClient
-                .queryRange(query, start, end, range.step)
-                .firstOrNull()
-                ?.values
-                .orEmpty()
+        // 첫 점의 증가분을 셀 수 있게 한 점 앞에서부터 카운터 값을 받습니다.
+        val baseline = start.minus(range.step)
+        val counters = prometheusClient.queryRange("http_server_requests_seconds_count{$filter}", baseline, end, range.step)
+        val counts = mutableMapOf<Instant, Double>()
+        for (series in counters) {
+            var previous: Double? = null
+            for ((at, value) in series.values.toSortedMap()) {
+                // 범위 안에서 새로 생긴 카운터는 그 값, 늘었으면 증가분, 줄었으면(재시작) 새 값
+                val added =
+                    when {
+                        previous == null -> if (at.isAfter(baseline)) value else 0.0
+                        value >= previous -> value - previous
+                        else -> value
+                    }
+                if (at.isAfter(baseline)) counts.merge(at, added, Double::plus)
+                previous = value
+            }
+        }
         // 5xx 시계열이 없는 구간은 5xx가 없던 것이라 0건입니다.
         return generateSequence(start) { it.plus(range.step) }
             .takeWhile { !it.isAfter(end) }
-            .map { at ->
-                ErrorCountPointResponse(
-                    OffsetDateTime.ofInstant(at, clock.zone),
-                    ((perSecond[at] ?: 0.0) * range.step.seconds).roundToLong(),
-                )
-            }.toList()
+            .map { at -> ErrorCountPointResponse(OffsetDateTime.ofInstant(at, clock.zone), (counts[at] ?: 0.0).roundToLong()) }
+            .toList()
     }
 
     private fun recentErrors(

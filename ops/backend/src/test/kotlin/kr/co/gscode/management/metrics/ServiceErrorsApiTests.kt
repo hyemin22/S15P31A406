@@ -46,10 +46,10 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
     fun `점 간격마다의 5xx 건수와 합계, FE·BE 최근 오류 로그를 최신순으로 준다`() {
         val appId = insertApp("sales", prod = true)
         FakePrometheus.respond = { params ->
-            val start = params.getValue("start").toLong()
+            // 질의는 첫 점보다 한 점 앞에서 시작합니다. 카운터가 10 → 13 → 43이면 첫 점 3건, 둘째 점 30건
+            val baseline = params.getValue("start").toLong()
             val step = params.getValue("step").toLong()
-            // 초당 5xx 비율. 점 간격(60초)을 곱하면 3건, 30건
-            200 to FakePrometheus.matrix(listOf(start to "0.05", start + step to "0.5"))
+            200 to FakePrometheus.matrix(listOf(baseline to "10", baseline + step to "13", baseline + 2 * step to "43"))
         }
         val now = Instant.now()
         FakeLoki.respond = {
@@ -95,10 +95,13 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
             }
 
         val prometheus = FakePrometheus.requests.single()
-        val query = prometheus.getValue("query")
-        assertTrue(query.startsWith("sum(rate(http_server_requests_seconds_count{"), query)
-        assertTrue("""app_id="$appId",env="PROD",status=~"5..",uri!~"/actuator.*"""" in query, query)
+        assertEquals(
+            """http_server_requests_seconds_count{app_id="$appId",env="PROD",status=~"5..",uri!~"/actuator.*"}""",
+            prometheus["query"],
+        )
         assertEquals("300", prometheus["step"])
+        // 첫 점의 증가분을 세려고 한 점(5분) 앞에서부터 묻습니다.
+        assertEquals(86_400 + 300, prometheus.getValue("end").toLong() - prometheus.getValue("start").toLong())
         val loki = FakeLoki.requests.single()
         assertEquals("""{app_id="$appId",level="error",source=~"FE|BE"} | image_digest="$PROD_DIGEST"""", loki["query"])
         assertEquals("50", loki["limit"])
@@ -127,6 +130,60 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
         val logsEnd = loki.getValue("end").dropLast(9).toLong()
         assertTrue(logsEnd in before..after, "logsEnd=$logsEnd before=$before after=$after")
         assertEquals(logsEnd - 24 * 3600, loki.getValue("start").dropLast(9).toLong())
+    }
+
+    @Test
+    fun `재시작 뒤 처음 생긴 카운터는 그 값을 세고 값이 줄면 재시작으로 보고 새 값을 센다`() {
+        val appId = insertApp("sales", prod = true)
+        FakePrometheus.respond = { params ->
+            val baseline = params.getValue("start").toLong()
+            val step = params.getValue("step").toLong()
+            val (first, second, third) = listOf(baseline + step, baseline + 2 * step, baseline + 3 * step)
+            200 to
+                FakePrometheus.podMatrix(
+                    mapOf(
+                        // 예전 pod: 둘째 점에 2건 늘고 사라짐
+                        "old-500" to listOf(baseline to "5", first to "5", second to "7"),
+                        // 새 pod에서 처음 난 503: 카운터가 1로 처음 생김
+                        "new-503" to listOf(third to "1"),
+                        // 재시작으로 4 → 1로 줄었다가 3이 됨: 1건, 2건
+                        "restarted-504" to listOf(baseline to "4", second to "1", third to "3"),
+                        // 첫 점 앞에만 있는 카운터는 세지 않음
+                        "gone-502" to listOf(baseline to "9"),
+                    ),
+                )
+        }
+
+        mockMvc
+            .get("/api/v1/services/$appId/errors?env=PROD&range=1h") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.points[0].count") { value(0) }
+                jsonPath("$.data.points[1].count") { value(3) }
+                jsonPath("$.data.points[2].count") { value(3) }
+                jsonPath("$.data.total5xx") { value(6) }
+            }
+    }
+
+    @Test
+    fun `1시간 범위에서도 5xx 한 건은 한 점에만 센다`() {
+        val appId = insertApp("sales", prod = true)
+        FakePrometheus.respond = { params ->
+            val baseline = params.getValue("start").toLong()
+            val step = params.getValue("step").toLong()
+            // 열째 점과 열한째 점 사이에 5xx 한 건. 그 뒤로 수집은 같은 값으로 계속 들어옴
+            200 to FakePrometheus.matrix((0..20).map { baseline + it * step to if (it < 11) "1" else "2" })
+        }
+
+        mockMvc
+            .get("/api/v1/services/$appId/errors?env=PROD&range=1h") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.data.points[9].count") { value(0) }
+                jsonPath("$.data.points[10].count") { value(1) }
+                jsonPath("$.data.points[11].count") { value(0) }
+                jsonPath("$.data.total5xx") { value(1) }
+            }
     }
 
     @Test
