@@ -12,6 +12,8 @@ export const REVIEW_LABELS = {
   APPROVED: '승인',
   CHANGE_REQUIRED: '보완 요청',
   REJECTED: '반려',
+  PROMOTING: '승인됨 · 공개 전환 중',
+  PROMOTION_FAILED: '승인되었으나 거부됨',
 } as const
 </script>
 

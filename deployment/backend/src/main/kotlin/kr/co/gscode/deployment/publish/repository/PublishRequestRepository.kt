@@ -25,6 +25,15 @@ interface PublishRequestRepository : JpaRepository<PublishRequest, Long> {
         status: PublishRequestStatus,
     ): Boolean
 
+    fun existsByAppIdAndStatusIn(
+        appId: Long,
+        statuses: Collection<PublishRequestStatus>,
+    ): Boolean
+
+    /** 앱 DB 전환 중(PROMOTING)인 요청 ID입니다. 배포 플랫폼이 다시 뜨면 멈춘 전환을 이어 가거나 실패로 끝낼 때 씁니다. */
+    @Query("SELECT p.id FROM PublishRequest p WHERE p.status = :status ORDER BY p.id")
+    fun findIdsByStatus(status: PublishRequestStatus): List<Long>
+
     /** 같은 앱에서 [beforeId]보다 먼저 들어와 승인된 요청 중 가장 최근 것입니다. 데이터 소스의 신규 여부를 이 요청과 비교합니다. */
     fun findFirstByAppIdAndStatusAndIdLessThanOrderByIdDesc(
         appId: Long,

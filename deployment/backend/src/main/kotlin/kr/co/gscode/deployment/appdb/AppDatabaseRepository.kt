@@ -93,6 +93,15 @@ class AppDatabaseRepository(
                 env.name,
             ).singleOrNull()
 
+    /** 그 공개 요청의 공개 승인 전환이 만든 공개 DB 중 가장 최근 것입니다. 전환 실패 처리와 중단 복구가 찾습니다. */
+    fun findByPublishRequest(publishRequestId: Long): AppDatabase? =
+        jdbc
+            .query(
+                "SELECT * FROM app_database WHERE publish_request_id = ? ORDER BY app_database_id DESC LIMIT 1",
+                MAPPER,
+                publishRequestId,
+            ).singleOrNull()
+
     /** 용량 예약 수(지우지 않은 행 전부)입니다. */
     fun countReserved(): Long = jdbc.queryForObject("SELECT count(*) FROM app_database WHERE status <> 'DROPPED'", Long::class.java) ?: 0
 

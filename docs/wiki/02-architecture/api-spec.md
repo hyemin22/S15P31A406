@@ -82,9 +82,9 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 | 상태 코드 | 사용하는 경우 | 응답 본문 | 해당 API(예) |
 | --- | --- | --- | --- |
-| 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03, OPS-06 |
+| 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03(앱 DB가 없는 앱), OPS-06 |
 | 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01 |
-| 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, PROJ-15, RAG-03 |
+| 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, PROJ-15, RAG-03, APR-03(앱 DB를 쓰는 앱) |
 | 204 No Content | 삭제, 웹훅 수신, 멱등 추가(PUT) | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03, HOOK-04, FAV-02, FAV-03 |
 
 - **단건 응답**: `data`에 객체를 담습니다.
@@ -564,7 +564,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
 | DEP-12 | 버전(아티팩트) 목록 | GET | `/api/v1/projects/{projectId}/versions` | 로그인 | 필수 | `list_versions` | ECR에 저장된 버전 태그 목록과 버전별 배포 상태를 조회한다. 롤백 대상 선택에 쓴다. 공개 배포 요청은 지금 개발 환경의 이미지만 받으므로 버전을 고르지 않는다. |
 | DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | | 운영 중인 서비스를 최근 5개 정상 버전 중 하나로 되돌린다. body: targetVersion |
-| DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. |
+| DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. 앱 DB를 쓰는 앱은 `PROMOTING`·`PROMOTION_FAILED`와 `promotionStep`·`promotionError`(MCP 설명에도 적음, [앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). |
 | DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). |
 | DEP-16 | 확인용 배포 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자, 관리자 | 선택 | `cancel_dev_deploy` | 빌드 중인 확인용 배포의 Jenkins 실행을 멈추고 `CANCELED`로 둔다. 이미 끝났으면 멈추지 않고 실제 결과로 바로잡아 돌려준다(웹훅 누락 복구). 확인용 주소에 반영 중이면 ERR-DEP-12. 응답 `{ "deploymentId", "status" }`. 사용자 요청으로 추가한 기능이다(S15P31A406-290, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자, 관리자 | 선택 | `get_env_variables` | 앱 환경 변수와 다시 뜰 환경(`runningEnvs`)을 이름 순으로 조회한다. 비밀정보는 `value`가 `null`이다(쓰기 전용). 정적 앱은 ERR-ENV-01([구현 계약](#환경-변수비밀정보-구현-계약-env-0104-s15p31a406-115)). |
@@ -673,6 +673,18 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청은 앱을 바꾸지 않습니다.
 - 아직 하지 않는 일: 공개 주소 라우팅 변경과 이전 운영 pod 삭제(배포 정의 구조가 정해지면 연결, 실패하면 승인을 되돌리고 ERR-COMMON-07), 운영 데이터 읽기 전용 계정 발급([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116)).
 
+#### 앱 DB 공개 승인 비동기 전환 (S15P31A406-347)
+
+앱 전용 DB를 쓰는 앱의 승인은 공개 DB를 새로 만들어 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 5·6·17절). 앱 DB 기능이 켜져 있고(`APP_DB_ENABLED`), `FE_BE` 앱이 「앱 전용 DB」 데이터 소스를 요청했을 때입니다. 그 밖의 앱은 위 계약 그대로 200입니다.
+
+- **APR-03 응답**: 202 Accepted와 `status: "PROMOTING"`(승인됨·공개 전환 중)입니다. 승인자·의견·`closedAt`(승인한 일시)은 이때 남깁니다. 승인하기 전에 1차 용량 확인(ERR-ADB-01)과 개발 주소의 release가 심사한 이미지인지(ERR-DEP-09)를 보고, 안 되면 승인하지 않습니다.
+- **전환 순서**(`promotionStep`): `RESERVE_SPACE`(새 공개 DB 예약, 2차 차단) → `LOCK_WRITES`(이전 공개 DB 쓰기 잠금, 읽기는 계속) → `CLONE`(새 공개 DB를 만들고 이전 공개 DB 복제, 첫 공개면 빈 DB) → `MIGRATE`(심사한 release의 DB를 새 공개 DB·`env: prod`로 커밋, PreSync Flyway Job) → `RESTART`(같은 이미지 pod가 공개 계정으로 다시 떠 Healthy) → `SWITCH_ROUTE`(새 공개 DB 사용, 공개 주소 전환, 앱을 `OPERATING`으로) → `UNLOCK_WRITES`(이전 공개 DB를 닫고 잠금 해제). 끝나면 `APPROVED`와 승인 알림(지금 APR-03 알림과 같음)이고, 이전 공개 DB는 S3 백업·검증 뒤 지우고 심사에 쓴 테스트 DB도 지웁니다. 마이그레이션·재시작은 단계마다 10분 제한입니다.
+- **실패**: `SWITCH_ROUTE` 전 단계가 실패하거나 시간을 넘으면 release를 테스트 DB로 되돌리고, 새 공개 DB를 지우고, 쓰기 잠금을 푼 뒤 `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨)로 끝냅니다. 공개 pod·공개 DB와 확인용 pod·테스트 DB는 그대로이고, Flyway 트랜잭션은 롤백됩니다. `promotionStep`은 실패한 단계, `promotionError`는 사유(마이그레이션 로그 끝 100줄, 비밀값 가림)입니다. 같은 요청을 다시 시도하지 않고, 제작자가 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다.
+- **실패 알림**: 요청자·앱 담당자(앱 상세 `/apps/{projectId}`)와 승인자(승인 상세 `/approvals/{publishRequestId}`)에게 플랫폼 알림과 Teams·Outlook으로 보냅니다. 제목은 `「{앱}」 승인되었으나 {마이그레이션 실패·새 버전 기동 실패·공개 DB 준비 실패}로 거부됨`입니다(`MIGRATE`는 마이그레이션, `RESTART`·`SWITCH_ROUTE`는 기동, 나머지는 공개 DB 준비).
+- **조회**: APR-01·02, DEP-14, PROJ-02 `latestReview`에 `status`(`PROMOTING`·`PROMOTION_FAILED`)와 `promotionStep`·`promotionError`가 나옵니다. 앱 DB가 없는 앱은 둘 다 `null`입니다.
+- **전환 중에 막는 일**: 확인용 배포(ERR-DEP-08), 새 공개 요청(ERR-DEP-03), 요청 취소(ERR-DEP-05, 승인 대기가 아님), 프로젝트 삭제·이관(ERR-PROJ-07), 환경 변수 쓰기 ENV-02~04와 운영 관리 중지의 심사 취소 단계(INT, ERR-ADB-12).
+- **중단 복구**: 배포 플랫폼이 다시 뜨면 `PROMOTING` 요청을 찾아, `SWITCH_ROUTE` 전이면 위 실패 처리(사유: 배포 플랫폼 재시작)로 끝내고, 그 뒤면 남은 단계를 이어 가 승인으로 끝냅니다. 작업 스레드는 배포 플랫폼 pod마다 있어 복제 수 1을 전제로 합니다.
+
 #### 승인 목록·상세 구현 계약
 
 - APR-01·02는 승인자(`REVIEWER`)와 관리자(`ADMIN`)만 부를 수 있습니다(DB의 현재 역할로 확인, 아니면 403). 요청자는 공개 요청 상세(DEP-14)로 봅니다.
@@ -694,7 +706,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
 | APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 앱 행을 잠그고, 운영 관리가 중지했거나 정리 작업이 진행 중인 앱이면 ERR-SVC-01(409)이다(보완 요청은 받음). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 앱 전용 DB를 쓰는 앱은 202와 `PROMOTING`으로 답하고 공개 DB 복제·마이그레이션·재시작·주소 전환을 비동기로 한다. 끝나면 `APPROVED`, 실패하면 `PROMOTION_FAILED`([앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). 그 밖의 앱은 200으로 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 앱 행을 잠그고, 운영 관리가 중지했거나 정리 작업이 진행 중인 앱이면 ERR-SVC-01(409)이다(보완 요청은 받음). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
 | ~~APR-05~~ | ~~반려~~ | ~~POST~~ | ~~`/api/v1/approvals/{publishRequestId}/reject`~~ | 승인자 | - | 삭제(2026-10-27 사용자 결정, S15P31A406-289). 공개 심사 결과는 승인(APR-03)·보완 요청(APR-04) 두 가지이고, 이 경로는 ERR-COMMON-04(404)다. 지난 반려 기록(`REJECTED`)은 조회 API에 그대로 나온다. |
 
@@ -821,7 +833,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DEP-05 | 409 | 승인 전인 배포 요청만 취소할 수 있습니다. | 이미 승인·보완 요청(지난 기록은 반려)됐거나 취소된 요청은 취소할 수 없습니다. |
 | ERR-DEP-06 | 400 | 실패한 배포 요청이 아닙니다. | 실패 사유는 상태가 FAILED인 요청에서만 조회할 수 있습니다. |
 | ERR-DEP-07 | 409 | 롤백할 수 없는 상태입니다. | 운영 중인 서비스만, 정상 배포 이력이 있는 버전으로만 롤백할 수 있습니다. |
-| ERR-DEP-08 | 409 | 공개 심사 중에는 개발 배포를 할 수 없습니다. | 승인 대기 중인 공개 심사를 취소(DEP-05)한 뒤 다시 요청해야 합니다. |
+| ERR-DEP-08 | 409 | 공개 심사 중에는 개발 배포를 할 수 없습니다. | 승인 대기 중인 공개 심사를 취소(DEP-05)한 뒤 다시 요청해야 합니다. 앱 DB 공개 승인 전환 중(`PROMOTING`)에도 쓰고, 그때는 전환이 끝나기를 기다립니다. |
 | ERR-DEP-09 | 409 | 개발 환경에 배포된 버전이 아닙니다. | 공개 배포는 지금 개발 환경에 떠 있는 이미지만 요청할 수 있습니다. 프로젝트 상세에서 개발 배포 이미지를 다시 확인합니다. |
 | ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
 | ERR-DEP-11 | 404 | 공개할 버전의 커밋을 찾을 수 없습니다. | 공개 요청 변경 커밋(DEP-15)에서 확인용·공개 버전을 빌드한 커밋을 배포 기록(배포 정의 저장소, Jenkins 빌드 기록)에서 찾지 못했거나 저장소에서 비교할 수 없습니다. 변경 내역은 직접 씁니다. |
@@ -836,7 +848,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |
 | ERR-LOG-02 | 409 | 이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요. | LOG-01에서 그 환경(`DEV`·`PROD`)의 배포 이미지가 없습니다. |
 | ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |
-| ERR-ADB-01 | 409 | 앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요. | 플랫폼 RDS의 앱 몫(20GB, 앱 DB마다 500MB 예약, 최대 40개)이 찼거나 실제 남은 공간(`FreeStorageSpace`)이 플랫폼 예약(10GB)보다 적어 새 앱 DB를 만들 수 없습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 13절). DEP-01(1차 차단, Jenkins 실행 전), DEP-02(「앱 전용 DB」 데이터 소스가 든 요청을 저장하기 전)와 확인용 배포의 테스트 DB 단계 실패 사유(2차 차단, DEP-09)에 씁니다(S15P31A406-346). DEP-13, APR-03과 전환 실패 사유는 연결 작업(S15P31A406-347 등)에서 씁니다. |
+| ERR-ADB-01 | 409 | 앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요. | 플랫폼 RDS의 앱 몫(20GB, 앱 DB마다 500MB 예약, 최대 40개)이 찼거나 실제 남은 공간(`FreeStorageSpace`)이 플랫폼 예약(10GB)보다 적어 새 앱 DB를 만들 수 없습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 13절). DEP-01(1차 차단, Jenkins 실행 전), DEP-02(「앱 전용 DB」 데이터 소스가 든 요청을 저장하기 전)와 확인용 배포의 테스트 DB 단계 실패 사유(2차 차단, DEP-09)에 씁니다(S15P31A406-346). APR-03(승인 전 1차 차단)과 공개 승인 전환의 `RESERVE_SPACE` 실패 사유(S15P31A406-347)에도 쓰고, DEP-13은 롤백 작업에서 씁니다. |
 | ERR-ADB-02 | 409 | 앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요. | SQL 콘솔(SQL-01·02)의 쓰기 문장이 크기 확인 트리거(SQLSTATE `GS001`)에 막혔습니다. 조회·삭제는 됩니다. |
 | ERR-ADB-03 | 409 | 공개 DB의 데이터를 바꾸는 문장입니다. 확인 창에서 앱 이름을 입력한 뒤 다시 실행해 주세요. | SQL-01·02에서 공개 DB를 `READ ONLY`로 먼저 실행했더니 쓰기 문장이었습니다(SQLSTATE `25006`). 실행하지 않았습니다. 확인 뒤 `confirmWrite: true`로 다시 보냅니다. |
 | ERR-ADB-04 | 400 | SQL 콘솔에서 실행할 수 없는 문장입니다. | 여러 문장이거나 트랜잭션 제어·`SET`·`RESET`·`COPY`·`LISTEN`·`NOTIFY`·`DO` 등입니다(SQL-01·02). `fields`의 `sql`에 이유를 담고, DB에 보내지 않습니다. |
@@ -847,6 +859,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-ADB-09 | 409 | 앱 전용 DB는 백엔드가 있는 앱(FE_BE)만 쓸 수 있습니다. | DEP-01 `appDatabase: true`를 정적 앱·`FE_ONLY`·`FE_BE_DB`에 보냈습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 11절). |
 | ERR-ADB-10 | 409 | 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다. | DEP-01 `appDatabase: false`를 공개 DB가 있는 앱(「앱 전용 DB」 데이터 소스에 `granted_at`이 있거나 공개 DB가 있음)에 보냈습니다. 공개 앱의 코드가 DB를 쓰기 때문입니다. 데이터 삭제는 폐기에서만 합니다. |
 | ERR-ADB-11 | 503 | 앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 이 서버의 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED=false`) 「앱 전용 DB」 데이터 소스(공용 PostgreSQL, `PRIVATE_APP_TABLE`, 테이블명 없음)가 등록되지 않았습니다. 다시 불러도 같으므로 관리자에게 문의합니다. |
+| ERR-ADB-12 | 409 | 공개 승인 전환(공개 DB 복제·마이그레이션) 중이라 받을 수 없습니다. 전환이 끝난 뒤 다시 시도해 주세요. | 공개 요청이 `PROMOTING`인 동안 환경 변수를 바꾸려 했거나(ENV-02~04, release 커밋이 겹침) 운영 관리 중지가 심사 취소 단계를 불렀습니다(운영 관리는 다음 날 다시 시도). S15P31A406-347 |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능

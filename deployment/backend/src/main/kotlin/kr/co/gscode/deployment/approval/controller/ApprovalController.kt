@@ -13,7 +13,10 @@ import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.mcp.McpExcluded
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.domain.PublishRequestStatus.PROMOTING
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -46,12 +49,18 @@ class ApprovalController(
         @PathVariable publishRequestId: Long,
     ): ApiResponse<ApprovalDetailResponse> = ApiResponse(approvalService.get(currentMemberProvider.currentMemberId(), publishRequestId))
 
-    /** APR-03 배포 승인. 요청된 데이터 소스 전부를 승인합니다. */
+    /**
+     * APR-03 배포 승인. 요청된 데이터 소스 전부를 승인합니다.
+     * 앱 DB를 쓰는 앱은 공개 DB 전환을 비동기로 하므로 202와 상태 PROMOTING을 돌려주고, 그 밖에는 200과 APPROVED입니다(ADR 0035).
+     */
     @PostMapping("/{publishRequestId}/approve")
     fun approve(
         @PathVariable publishRequestId: Long,
         @Valid @RequestBody(required = false) request: ReviewRequest?,
-    ): ApiResponse<ReviewResultResponse> = decide(publishRequestId, ReviewDecision.APPROVE, request)
+    ): ResponseEntity<ApiResponse<ReviewResultResponse>> {
+        val result = decide(publishRequestId, ReviewDecision.APPROVE, request)
+        return ResponseEntity.status(if (result.data.status == PROMOTING) HttpStatus.ACCEPTED else HttpStatus.OK).body(result)
+    }
 
     /** APR-04 보완 요청 */
     @PostMapping("/{publishRequestId}/request-changes")
