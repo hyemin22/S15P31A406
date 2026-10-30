@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { accountUrl, loadProfile, logout, roleName, type Profile } from '@/auth/account'
+import {
+  accountUrl,
+  loadProfile,
+  logout,
+  portalPageUrl,
+  roleName,
+  type Profile,
+} from '@/auth/account'
 import { useUnreadNotificationCount } from '@/composables/useUnreadNotificationCount'
 import GscLogo from './GscLogo.vue'
 
@@ -68,6 +75,8 @@ const bellLabel = computed(() => {
 // 사용자 메뉴. 배포 포털 헤더와 같이 이름·역할(누르면 포털의 내 정보)과 로그아웃을 둡니다.
 const profile = ref<Profile | null>(null)
 const account = accountUrl()
+// 포털 전환(S15P31A406-388). 관리자는 헤더 오른쪽 버튼으로 배포 포털의 앱 스토어로 옮겨 갑니다(포털 주소가 있을 때만).
+const portalHome = computed(() => (profile.value?.role === 'ADMIN' ? portalPageUrl('/apps') : null))
 const loggingOut = ref(false)
 const logoutError = ref('')
 
@@ -99,10 +108,23 @@ watch(
       <RouterLink to="/" class="app-gnb__home">
         <GscLogo class="app-gnb__logo" />
         <span class="app-gnb__title">GSCode</span>
+        <!-- GSCode · GS칼텍스 개발 플랫폼 · 운영 관리 순서. 좁은 화면은 가운데 보조 글자만 숨기고 「운영 관리」는 남깁니다(S15P31A406-388). -->
+        <span class="app-gnb__subtitle">GS칼텍스 개발 플랫폼<span aria-hidden="true">·</span></span>
         <span class="app-gnb__service">운영 관리</span>
-        <span class="app-gnb__subtitle"><span aria-hidden="true">·</span>GS칼텍스 개발 플랫폼</span>
       </RouterLink>
       <div class="app-gnb__end">
+        <a
+          v-if="portalHome"
+          :href="portalHome"
+          class="app-gnb__item app-gnb__switch"
+          aria-label="배포 포털로 전환"
+          title="배포 포털로 전환"
+          data-testid="switch-portal"
+        >
+          <x-icon icon="switch-horizontal" size="sm" /><span class="app-gnb__switch-text"
+            >배포 포털</span
+          >
+        </a>
         <RouterLink
           :to="{ name: 'notifications' }"
           :aria-label="bellLabel"
@@ -296,11 +318,13 @@ span.app-gnb__account {
   font-size: 12px;
   line-height: 16px;
 }
-.app-gnb__logout {
+.app-gnb__logout,
+.app-gnb__switch {
   font-size: 13px;
   font-weight: 500;
 }
-.app-gnb__logout-text {
+.app-gnb__logout-text,
+.app-gnb__switch-text {
   display: none;
 }
 
@@ -377,7 +401,8 @@ span.app-gnb__account {
   .app-gnb__profile {
     display: flex;
   }
-  .app-gnb__logout-text {
+  .app-gnb__logout-text,
+  .app-gnb__switch-text {
     display: inline;
   }
 }

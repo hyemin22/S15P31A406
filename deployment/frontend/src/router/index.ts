@@ -39,12 +39,6 @@ const router = createRouter({
       component: AuthView,
       meta: { title: '로그인' },
     },
-    {
-      path: '/account',
-      name: 'account',
-      component: AuthView,
-      meta: { requiresAuth: true, title: '내 정보' },
-    },
     // AI 도구 연결 동의(ADR 0020). 인증 서버가 인가 요청을 확인한 뒤 보냅니다. 메뉴 없이 한 장으로 보여 줍니다.
     {
       path: '/oauth/consent',
@@ -80,6 +74,13 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: '', redirect: { name: 'auth' } },
+        // 내 정보. 헤더를 둔 채 보여 주어 포털 전환 · 메뉴로 돌아갈 수 있게 합니다(S15P31A406-388).
+        {
+          path: 'account',
+          name: 'account',
+          component: AuthView,
+          meta: { title: '내 정보' },
+        },
         // HOME 앱 만들기(메뉴 이름만 바꾸고 주소 · 라우트 이름은 dashboard로 둡니다, S15P31A406-363). 내가 담당한 앱과 다음 할 일
         {
           path: 'dashboard',
