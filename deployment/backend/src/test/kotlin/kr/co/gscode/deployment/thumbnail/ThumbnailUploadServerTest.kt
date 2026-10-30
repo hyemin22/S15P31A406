@@ -54,7 +54,7 @@ class ThumbnailUploadServerTest(
         store.reset()
         ownerId =
             jdbcTemplate.queryForObject(
-                "INSERT INTO member (name, sso_subject, employee_no, email) VALUES ('owner', 'sso-o', 'EMP-o', 'o@example.com') RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email) VALUES ('owner', 'sso-o', 'o@example.com') RETURNING member_id",
                 Long::class.java,
             )!!
         val templateId =

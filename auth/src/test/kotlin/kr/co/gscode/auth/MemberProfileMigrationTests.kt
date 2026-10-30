@@ -1,0 +1,98 @@
+package kr.co.gscode.auth
+
+import org.junit.jupiter.api.Test
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
+import java.sql.DriverManager
+import kotlin.test.assertEquals
+
+@Testcontainers
+class MemberProfileMigrationTests {
+    companion object {
+        @Container
+        @JvmStatic
+        val postgres = PostgreSQLContainer("postgres:16-alpine")
+    }
+
+    @Test
+    fun upMatchesNewSchemaAndDownKeepsExistingMemberIdentityAndEmployeeNumber() {
+        val schema = requireNotNull(javaClass.getResource("/db/schema.sql")).readText().replace("\r\n", "\n")
+        val migration =
+            requireNotNull(
+                javaClass.getResource("/db/0013-2026-10-29-member-profile-from-display-name.md"),
+            ).readText().replace("\r\n", "\n")
+
+        fun sql(section: String) = migration.substringAfter("## $section\n").substringAfter("```sql\n").substringBefore("```")
+        val legacy =
+            schema
+                .replace(
+                    "  \"employee_no\" varchar(50),",
+                    "  \"employee_no\" varchar(50) NOT NULL,",
+                ).replace("  \"department\" varchar(100),\n", "")
+                .replace("COMMENT ON COLUMN \"member\".\"department\" IS '표시 이름에서 파싱한 부서';\n", "")
+                .replace(
+                    "COMMENT ON COLUMN \"member\".\"employee_no\" IS '표시 이름에서 파싱한 사번(개발용 계정은 SSAFY 학번)';",
+                    "COMMENT ON COLUMN \"member\".\"employee_no\" IS '사번';",
+                ).replace(
+                    "COMMENT ON TABLE \"member\" IS '회원';",
+                    "COMMENT ON TABLE \"member\" IS '회원';\nCREATE UNIQUE INDEX uk_member_employee_no ON member(employee_no);",
+                )
+        DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute(legacy)
+                statement.execute(
+                    "INSERT INTO member(name,sso_subject,email,employee_no,role) VALUES ('Synthetic','tenant:oid','synthetic@example.invalid','synthetic-number','ADMIN')",
+                )
+                val before = dump()
+                statement.execute(sql("up"))
+                statement.executeQuery("SELECT member_id,sso_subject,role::text FROM member").use { row ->
+                    row.next()
+                    assertEquals(1L, row.getLong(1))
+                    assertEquals("tenant:oid", row.getString(2))
+                    assertEquals("ADMIN", row.getString(3))
+                }
+                statement
+                    .executeQuery(
+                        "SELECT department FROM member WHERE employee_no='synthetic-number'",
+                    ).use {
+                        kotlin.test.assertTrue(it.next())
+                        kotlin.test.assertNull(it.getString(1))
+                    }
+                statement.execute(sql("down"))
+                assertEquals(before, dump())
+                statement.executeQuery("SELECT employee_no FROM member").use {
+                    it.next()
+                    assertEquals("synthetic-number", it.getString(1))
+                }
+                statement.execute(sql("up"))
+                val upgraded = dump()
+                statement.execute(
+                    "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; COMMENT ON SCHEMA public IS 'standard public schema'",
+                )
+                statement.execute(schema)
+                assertEquals(upgraded, dump())
+                statement.execute(sql("up"))
+            }
+        }
+    }
+
+    private fun dump(): String {
+        val result =
+            postgres.execInContainer(
+                "pg_dump",
+                "-U",
+                postgres.username,
+                "-d",
+                postgres.databaseName,
+                "--schema-only",
+                "--no-owner",
+                "--no-privileges",
+            )
+        assertEquals(0, result.exitCode)
+        return result.stdout
+            .lineSequence()
+            .filterNot { it.startsWith("\\restrict ") || it.startsWith("\\unrestrict ") }
+            .joinToString("\n")
+    }
+}

@@ -18,7 +18,8 @@ data class AppSummary(
     data class Owner(
         val memberId: Long,
         val name: String,
-        val employeeNo: String,
         val retired: Boolean,
+        val employeeNo: String? = null,
+        val department: String? = null,
     )
 }

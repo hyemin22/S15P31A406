@@ -499,8 +499,8 @@ class ProjectApiTest(
     ): Long =
         queryForId(
             """
-            INSERT INTO member (name, sso_subject, employee_no, email, status)
-            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$status') RETURNING member_id
+            INSERT INTO member (name, sso_subject, email, status)
+            VALUES ('$name', 'sso-$name', '$name@example.com', '$status') RETURNING member_id
             """.trimIndent(),
         )
 

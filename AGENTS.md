@@ -49,7 +49,7 @@ development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 �
 rag/                    # GSC 거버넌스 RAG
 infra/                  # Helm 차트, k8s 매니페스트(k8s/platform 공용, k8s/local 로컬 Kubernetes, k8s/eks 운영 EKS), Jenkins 설정·파이프라인, IaC(Terraform, Ansible)
 samples/                # 가드레일 검증용 샘플 대시보드 3종
-tools/                  # 개발 보조 도구: local-login (로컬 임시 로그인), start-launcher (Windows·Codex 시작 도우미)
+tools/                  # 개발 보조 도구: local-login (로컬 임시 로그인), oidc-probe (localhost:3000 회사 OIDC 진단), start-launcher (Windows·Codex 시작 도우미)
 compose.yml             # 로컬 통합 테스트 인프라 (PostgreSQL, Redis, Jenkins, SeaweedFS)
 .gitlab-ci.yml          # 플랫폼 자체 CI: MR·develop 검증(린트·테스트·이미지 빌드), master 템플릿 저장소 동기화, SSAFY EC2 Runner (ADR 0023)
 .claude/skills/         # 이 저장소 작업용 에이전트 스킬: local-e2e-up/down/data/deploy-sample, local-k8s-harbor-check (로컬 통합 테스트 실행), aws-cost-check (운영 AWS 상태·비용 점검)

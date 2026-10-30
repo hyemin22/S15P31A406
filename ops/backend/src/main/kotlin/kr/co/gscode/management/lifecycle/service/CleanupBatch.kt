@@ -127,7 +127,7 @@ class CleanupBatch(
                         if (ownerRetired) {
                             "수신: 관리자(담당자 퇴사, 담당 변경 또는 연장 필요)"
                         } else {
-                            "수신: 담당자 ${app.owner.name}(${app.owner.employeeNo})"
+                            "수신: 담당자 ${app.owner.name}"
                         },
                     respondUntil = respondUntil,
                 ),
@@ -165,7 +165,7 @@ class CleanupBatch(
             notificationSender.send(
                 NotificationMessage.forApp(
                     NotificationMessage.title("무응답", app.name),
-                    "담당자가 3일간 응답하지 않았습니다.\n담당자: ${owner.name}(${owner.employeeNo})$retired\n" +
+                    "담당자가 3일간 응답하지 않았습니다.\n담당자: ${owner.name}$retired\n" +
                         "응답 기한: ${state.respondUntil}\n응답 기한이 지나면 자동으로 중단합니다. 담당 변경이나 연장이 필요하면 상세에서 처리하세요.",
                     appId,
                 ),

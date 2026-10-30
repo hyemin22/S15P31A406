@@ -6,9 +6,12 @@ import kr.co.gscode.management.member.domain.Member
 data class MemberSearchItem(
     val memberId: Long,
     val name: String,
-    val employeeNo: String,
+    val email: String,
+    val employeeNo: String?,
+    val department: String?,
 ) {
     companion object {
-        fun from(member: Member) = MemberSearchItem(checkNotNull(member.id), member.name, member.employeeNo)
+        fun from(member: Member) =
+            MemberSearchItem(checkNotNull(member.id), member.name, member.email, member.employeeNo, member.department)
     }
 }

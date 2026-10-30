@@ -34,5 +34,6 @@ dependencies {
 
 // 통합 테스트 DB는 공통 스키마 원본으로 만듭니다(ADR 0026). 테스트 리소스 db/schema.sql로 복사합니다.
 tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processTestResources") {
+    from(rootProject.file("docs/wiki/02-architecture/db-changes/0013-2026-10-29-member-profile-from-display-name.md")) { into("db") }
     from(rootProject.file("common/db/schema.sql")) { into("db") }
 }

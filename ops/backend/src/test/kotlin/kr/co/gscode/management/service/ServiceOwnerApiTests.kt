@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.patch
 import org.springframework.transaction.support.TransactionTemplate
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 /** 담당 현업자 변경(OPS-12, 기능 명세서 9.1.8)을 실제 PostgreSQL로 검증합니다. 배포 플랫폼 PROJ-06은 가짜 클라이언트입니다. */
@@ -82,11 +83,11 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
             jsonPath("$.data.projectId") { value(appId) }
             jsonPath("$.data.owner.memberId") { value(newOwnerId) }
             jsonPath("$.data.owner.name") { value("next") }
-            jsonPath("$.data.owner.employeeNo") { value("E-next") }
+            jsonPath("$.data.owner.employeeNo") { doesNotExist() }
             jsonPath("$.data.owner.retired") { value(false) }
         }
 
-        assertEquals(listOf("OWNER_CHANGED $adminId owner(E-owner) → next(E-next)"), events(appId))
+        assertEquals(listOf("OWNER_CHANGED $adminId owner(회원 ID: $ownerId) → next(회원 ID: $newOwnerId)"), events(appId))
         assertEquals(listOf("[담당 변경] 앱-sales $ownerId", "[담당 변경] 앱-sales $newOwnerId"), notifications())
         // 배포 플랫폼 내부 API(PROJ-06 내부용)를 서비스 토큰으로 불렀다.
         assertEquals(
@@ -100,6 +101,29 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
             ),
             FakeDeploymentPlatform.ownerChanges.toList(),
         )
+    }
+
+    @Test
+    fun `동명이인 사이의 담당 변경도 이력과 알림에서 회원 ID로 구분한다`() {
+        jdbcTemplate.update("UPDATE member SET name = '동명이인' WHERE member_id IN (?, ?)", ownerId, newOwnerId)
+        val appId = insertApp()
+
+        changeOwner(appId, newOwnerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.owner.memberId") { value(newOwnerId) }
+        }
+
+        assertEquals(
+            listOf("OWNER_CHANGED $adminId 동명이인(회원 ID: $ownerId) → 동명이인(회원 ID: $newOwnerId)"),
+            events(appId),
+        )
+        val contents = jdbcTemplate.queryForList("SELECT content FROM notification ORDER BY recipient_id", String::class.java)
+        assertEquals(2, contents.size)
+        contents.forEach { storedContent ->
+            val content = checkNotNull(storedContent)
+            assertContains(content, "이전: 동명이인(회원 ID: $ownerId)")
+            assertContains(content, "새 담당자: 동명이인(회원 ID: $newOwnerId)")
+        }
     }
 
     @Test
@@ -214,7 +238,7 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
         val response = service(changedThenTimedOut).changeOwner(appId, newOwnerId)
 
         assertEquals(newOwnerId, response.owner.memberId)
-        assertEquals(listOf("OWNER_CHANGED $adminId owner(E-owner) → next(E-next)"), events(appId))
+        assertEquals(listOf("OWNER_CHANGED $adminId owner(회원 ID: $ownerId) → next(회원 ID: $newOwnerId)"), events(appId))
         assertEquals(listOf("[담당 변경] 앱-sales $ownerId", "[담당 변경] 앱-sales $newOwnerId"), notifications())
     }
 
@@ -270,11 +294,10 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
         status: String = "ACTIVE",
     ): Long =
         insertReturningId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role, status) " +
-                "VALUES (?, ?, ?, ?, ?::member_role, ?::member_status) RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role, status) " +
+                "VALUES (?, ?, ?, ?::member_role, ?::member_status) RETURNING member_id",
             name,
             "sso-$name",
-            "E-$name",
             "$name@example.com",
             role,
             status,

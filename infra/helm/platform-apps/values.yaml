@@ -50,13 +50,11 @@ global:
       enabled: true
       nameClaim: name
       emailClaim: email
-      employeeNumberClaim: employeeNo
     # 회사 Entra. 운영 SSM에 값을 넣고 켰습니다(2026-10-28). 값 없이 켜면 ExternalSecret 동기화가 실패합니다.
     corp:
       enabled: true
       nameClaim: name
       emailClaim: email
-      employeeNumberClaim: employeeNo
   gitlab:
     baseUrl: https://lab.ssafy.com
     forkNamespace: gscode

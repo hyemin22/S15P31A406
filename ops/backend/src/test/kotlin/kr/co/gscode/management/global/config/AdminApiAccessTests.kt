@@ -30,8 +30,8 @@ class AdminApiAccessTests : OpsIntegrationTest() {
         memberId =
             checkNotNull(
                 jdbcTemplate.queryForObject(
-                    "INSERT INTO member (name, sso_subject, employee_no, email, role, status) " +
-                        "VALUES ('관리자', 'sso-A-0001', 'A-0001', 'a@example.com', 'ADMIN'::member_role, 'ACTIVE'::member_status) " +
+                    "INSERT INTO member (name, sso_subject, email, role, status) " +
+                        "VALUES ('관리자', 'sso-A-0001', 'a@example.com', 'ADMIN'::member_role, 'ACTIVE'::member_status) " +
                         "RETURNING member_id",
                     Long::class.java,
                 ),

@@ -222,7 +222,7 @@
 | 증상 | 원인 | 조치 |
 | --- | --- | --- |
 | 인증 서버가 `헬스체크 토큰은 공백·개행 없는 계측 JWT여야 합니다`로 기동하지 않음 | 헬스체크·Prometheus·지표 수집 토큰을 Terraform 무작위 값으로 넣음. 이 토큰들은 인증 서버가 발급하는 계측 JWT여야 함(ADR 0021) | Parameter Store와 ExternalSecret에서 뺌. 모니터링을 붙일 때 발급해 넣음(비어 있으면 그 기능만 꺼짐) |
-| 인증 서버가 `SAML 메타데이터, SP 식별자, ACS와 사용자 속성 매핑이 필요합니다`로 기동하지 않음 | `prod` 프로필은 SAML 속성 이름 4개(`AUTH_SAML_*_ATTRIBUTE`)도 필수 | 차트 값 `global.saml`(로컬과 같은 Azure 앱의 이름: `subject`, `displayName`, `email`, `employeeNo`) |
+| [과거 SAML] 인증 서버가 `SAML 메타데이터, SP 식별자, ACS와 사용자 속성 매핑이 필요합니다`로 기동하지 않음 | OIDC 전환 전 `prod` 프로필은 SAML 속성 매핑도 필수였음 | 당시에는 `global.saml`을 설정했음. 현재 OIDC는 [인증 서버 설정](../../../auth/README.md#운영-설정과-oidc-활성화)을 따르며 별도 사번 클레임 없이 name을 이름(사번)/부서로 파싱함(DB 변경 0013) |
 | SSO 로그인이 `http://auth.gscode.co.kr:443/saml2/...`로 이동 | ALB가 TLS를 끝내고 Envoy에 HTTP로 넘기는데, Envoy Gateway 기본값이 ALB가 보낸 `X-Forwarded-Proto: https`를 연결 방식(`http`)으로 덮어씀. `X-Forwarded-Port`(443)는 남아 `http://…:443`이 됨 | `ClientTrafficPolicy`(`clientIPDetection.xForwardedFor.numTrustedHops: 1`)로 ALB를 신뢰하는 한 단계로 둠(`infra/k8s/eks/clienttrafficpolicy.yaml`). 적용 뒤 반영까지 몇 초 걸림 |
 | 운영 관리 API가 `플랫폼 JWT를 검증하는 환경에서 가짜 구현이 켜져 있습니다`로 기동하지 않음 | 앱 백업, 공용 DB 관리 계정, 배포 플랫폼 런타임 제어 등이 아직 가짜 구현이고, 운영에서는 완료로 잘못 기록되지 않게 기동을 막음(`FakeImplementationGuard`) | 처음에는 `replicas.opsBackend: 0`으로 두어 `admin.gscode.co.kr` 화면만 열리고 API는 503이었음. S15P31A406-269부터 차트 값 `ops.allowFakes: true`(`OPS_ALLOW_FAKES`)로 가짜를 허용해 1로 띄웠고, S15P31A406-329에서 남은 가짜(백업·테이블 삭제)를 실제 구현으로 바꿔 `false`로 돌림(매뉴얼 10-3) |
 | `gscode-platform-apps`가 `Unknown`(`failed to get git client for repo …gscode-deploy-manifests`) | `bootstrap.sh`가 Application을 만든 뒤 배포 정의 저장소 연결 Secret을 만들어, 처음 비교할 때 저장소 인증이 없었음 | Application을 새로고침(`argocd.argoproj.io/refresh=hard`)하면 동기화됨 |

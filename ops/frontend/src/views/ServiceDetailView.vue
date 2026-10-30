@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
+import { memberLabel } from '@/lib/member'
 import type { Env, LifecycleEventType } from '@/api/lifecycle'
 import type {
   AppAction,
@@ -386,7 +387,7 @@ function setOwnerDialog(open: boolean) {
 async function searchOwners() {
   const keyword = ownerKeyword.value.trim()
   if (!keyword) {
-    ownerSearchError.value = '이름이나 사번을 입력하세요.'
+    ownerSearchError.value = '이름·사번·부서·이메일을 입력하세요.'
     return
   }
   ownerSearching.value = true
@@ -414,7 +415,7 @@ async function submitOwner() {
     // 배포 플랫폼 내부 API(S15P31A406-237) 전에는 PROJ-06이 가짜라 상세의 담당자가 그대로이므로 함께 알립니다. 연동되면 뒷문장을 지웁니다.
     notice.value = {
       text:
-        `담당 현업자를 바꿨습니다. 새 담당자: ${result.owner.name} · ${result.owner.employeeNo}. ` +
+        `담당 현업자를 바꿨습니다. 새 담당자: ${result.owner.name}. ` +
         '배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고, 처리 이력과 알림만 남습니다.',
       failed: false,
     }
@@ -836,7 +837,7 @@ watch(
     >
       <p class="x-fc--secondary">
         {{ service.name }}의 담당 현업자를 바꿉니다. 이전·새 담당자에게 알림이 갑니다. 지금 담당자:
-        {{ service.owner.name }} · {{ service.owner.employeeNo }}
+        {{ memberLabel(service.owner) }}
       </p>
       <form class="owner-search" @submit.prevent="searchOwners">
         <x-text-field
@@ -844,7 +845,7 @@ watch(
           v-model="ownerKeyword"
           class="hp-grow"
           aria-label="새 담당자 검색어"
-          placeholder="이름 또는 사번"
+          placeholder="이름·사번·부서·이메일"
         />
         <x-button type="submit" :disabled="ownerSearching">
           {{ ownerSearching ? '찾는 중…' : '검색' }}
@@ -865,7 +866,7 @@ watch(
             :aria-pressed="selectedOwnerId === member.memberId"
             @click="selectedOwnerId = member.memberId"
           >
-            <span>{{ member.name }} · {{ member.employeeNo }}</span>
+            <span>{{ memberLabel(member) }} · {{ member.email }}</span>
             <span v-if="member.memberId === service.owner.memberId" class="x-fc--secondary">
               지금 담당자
             </span>
@@ -949,7 +950,7 @@ watch(
         <div class="info-grid__item">
           <dt class="x-fc--secondary">담당자</dt>
           <dd class="info-grid__owner">
-            {{ service.owner.name }} · {{ service.owner.employeeNo }}
+            {{ memberLabel(service.owner) }}
             <StatusBadge v-if="service.owner.retired" tone="neutral">퇴사</StatusBadge>
           </dd>
         </div>

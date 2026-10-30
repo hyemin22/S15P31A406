@@ -13,6 +13,8 @@ const AUTHORIZE = `${AUTH}/oauth2/authorize?response_type=code&client_id=mcp-1&s
 function loggedIn(session: ReturnType<typeof createSession>) {
   session.initialized.value = true
   session.info.value = {
+    employeeNo: null,
+    department: null,
     memberId: '1',
     name: '테스트',
     email: 'test@example.invalid',

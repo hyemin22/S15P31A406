@@ -58,6 +58,8 @@ function jsonResponse(status: number, body: unknown): Response {
 
 function signIn(memberId: string, roles = ['DEVELOPER']) {
   getSession().info.value = {
+    employeeNo: null,
+    department: null,
     memberId,
     name: '홍길동',
     email: 'developer@example.invalid',

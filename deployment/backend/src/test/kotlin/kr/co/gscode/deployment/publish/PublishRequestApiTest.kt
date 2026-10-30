@@ -206,8 +206,8 @@ class PublishRequestApiTest(
     ): Long =
         queryForId(
             """
-            INSERT INTO member (name, sso_subject, employee_no, email, role)
-            VALUES ('$name', 'sso-$name', 'EMP-$name', '$name@example.com', '$role') RETURNING member_id
+            INSERT INTO member (name, sso_subject, email, role)
+            VALUES ('$name', 'sso-$name', '$name@example.com', '$role') RETURNING member_id
             """.trimIndent(),
         )
 
