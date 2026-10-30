@@ -118,7 +118,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
             batch().run(today)
 
-            assertEquals(listOf(Event(inactive, "OWNER_NOTIFIED", "수신: 담당자 owner(E-owner)", LocalDate.of(2026, 10, 27))), events())
+            assertEquals(listOf(Event(inactive, "OWNER_NOTIFIED", "수신: 담당자 owner", LocalDate.of(2026, 10, 27))), events())
             assertEquals(listOf(Notice(ownerId, "[사용 확인] app-1")), notices())
             assertEquals(
                 "app-1이(가) 30일간 사용되지 않았습니다.\n마지막 접속: 2026-09-10\n응답 기한: 2026-10-27\n" +
@@ -572,10 +572,9 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         name: String,
     ): Long =
         insertReturningId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role) VALUES (?, ?, ?, ?::member_role) RETURNING member_id",
             name,
             "sso-$name",
-            "E-$name",
             "$name@example.com",
             role,
         )

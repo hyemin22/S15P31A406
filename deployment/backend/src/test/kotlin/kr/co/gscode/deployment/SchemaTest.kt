@@ -193,8 +193,8 @@ class SchemaTest(
     private fun insertMember(): Long =
         queryForId(
             """
-            INSERT INTO member (name, sso_subject, employee_no, email)
-            VALUES ('테스트', 'schema-test', 'SCHEMA-1', 'schema@example.com') RETURNING member_id
+            INSERT INTO member (name, sso_subject, email)
+            VALUES ('테스트', 'schema-test', 'schema@example.com') RETURNING member_id
             """.trimIndent(),
         )
 

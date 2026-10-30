@@ -116,7 +116,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `inactive` | `true`면 미접속만, `false`면 미접속 제외(가동 카드) | — |
 | `health` | 앱 단위 `Health` | — |
 | `ownerId` | 담당자 `memberId` | — |
-| `department` | 부서 이름(출처 미결 6) | — |
+| `department` | 담당 회원에 저장된 부서 이름과 일치하는 앱 | — |
 | `keyword` | 앱 이름 부분 일치 | — |
 | `sort` | `lastAccessedAt`(오래된 순, 없으면 맨 앞) 또는 `name`. CPU·메모리 정렬 없음 | `lastAccessedAt` |
 | `page`, `size` | 1부터, 1~100 | 1, 20 |
@@ -132,7 +132,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     { "env": "DEV", "health": "HEALTHY", "cpuPercent": null, "memoryPercent": null }
   ],
   "lastAccessedAt": "2026-09-11T17:42:10+09:00",
-  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false }
+  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "TEST-001", "department": "Synthetic Department", "retired": false }
 } ], "page": 1, "totalCount": 42 }
 ```
 
@@ -140,7 +140,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - `cpuPercent`·`memoryPercent`는 5분 평균의 pod 하나 상한 대비 %(정수)입니다. 메모리는 JVM 메모리 사용량(OPS-03과 같음)이고, 상한은 배포 플랫폼 배포 정보(`deploy-info`)에서 받습니다. 앱 하나는 pod 하나로 돌지만 재배포 중처럼 잠깐 pod가 둘이면 더 높은 pod 값을 씁니다(S15P31A406-207).
 - 정적 앱(`STATIC_WEBSITE`)·`STOPPED` 이후·지표나 상한이 없음·Prometheus나 배포 플랫폼 조회 실패는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. 어느 쪽이 실패해도 목록은 200입니다. 현재 페이지 앱들을 배포 플랫폼 호출 한 번과 Prometheus 현재 값 질의 두 번(CPU·메모리)으로 가져오고, 상한을 하나도 모르면 Prometheus를 부르지 않습니다.
 - `environments`는 배포가 있는 환경만 PROD, DEV 순서이고, 환경별 `health`와 앱 단위 `appHealth`·`health` 필터는 OPS-02와 같은 규칙(DB 함수 `ops_app_health_checked`·`ops_app_health`)입니다.
-- `department`는 부서 정보 출처가 정해지기 전(미결 6)이라 항상 `null`이고, `department`로 거르면 빈 목록입니다.
+- `owner.department`와 `owner.employeeNo`는 검증된 OIDC name을 `이름(사번)/부서`로 파싱해 저장한 값입니다. 이전 회원은 재로그인 전까지 NULL일 수 있습니다. `department` 필터는 저장된 부서 이름과 일치하는 앱을 반환합니다(S15P31A406-316, DB 변경 0013).
 - 오류: 허용값 밖 쿼리 400 `ERR-COMMON-01`.
 
 ### OPS-10 앱 상세
@@ -150,7 +150,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```json
 { "data": {
   "projectId": 12, "name": "데이터 API", "type": "FE_BE", "status": "STOPPED", "reviewing": false,
-  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false },
+  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "TEST-001", "department": "Synthetic Department", "retired": false },
   "domain": "data-api", "repoUrl": "gscode/data-api",
   "template": { "templateId": 2, "name": "fullstack" },
   "lastAccessedAt": "2026-09-11T17:42:10+09:00", "expiresAt": null, "createdAt": "2026-08-01T10:00:00+09:00",
@@ -266,13 +266,13 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ```json
 요청  { "ownerId": 21 }
-응답  { "data": { "projectId": 12, "owner": { "memberId": 21, "name": "김철수", "employeeNo": "B54321", "department": null, "retired": false } } }
+응답  { "data": { "projectId": 12, "owner": { "memberId": 21, "name": "김철수", "employeeNo": "TEST-001", "department": "Synthetic Department", "retired": false } } }
 ```
 
 - 서버는 앱 행을 두 번 잠급니다(기능 명세 9.1.8). 배포 플랫폼도 앱 행을 잠그고 담당자를 바꾸므로, 잠근 채 PROJ-06을 부르면 서로를 기다리기 때문입니다.
   1. 잠금 안에서 상태·진행 중 작업·새 담당자를 확인하고 잠금을 풉니다.
   2. 잠금 없이 PROJ-06을 부릅니다.
-  3. 다시 잠그고 `OWNER_CHANGED`(수행자는 관리자, `detail`은 "이전 → 새 담당자")를 기록한 뒤 이전·새 담당자에게 `[담당 변경]`을 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
+  3. 다시 잠그고 `OWNER_CHANGED`(수행자는 관리자, `detail`은 "이전 이름(회원 ID: 20) → 새 담당자 이름(회원 ID: 21)")를 기록한 뒤 이전·새 담당자에게 `[담당 변경]`을 보냅니다. 이력과 알림에 이름·회원 ID를 함께 남겨 동명이인을 구분합니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
 - 배포 플랫폼의 담당 변경 내부 API(S15P31A406-237)가 생기기 전까지 PROJ-06은 가짜 클라이언트로 부르고, 실제 담당자는 바뀌지 않습니다.
 - 오류: 관리자가 아니면 403 `ERR-COMMON-03`, 현재 담당자와 같거나 퇴사자·없는 회원이면 400 `ERR-COMMON-01`(`fields: [{ "field": "ownerId", "reason" }]`), `STOPPED` 이후이거나 진행 중 409 `ERR-SVC-01`, PROJ-06 실패 502 `ERR-COMMON-07`(담당자는 바뀌지 않고 기록·알림도 없음), 앱이 없으면 404 `ERR-PROJ-01`.
 
@@ -281,10 +281,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 `GET /api/v1/admin/members?keyword=김` · 관리자. 담당 현업자 변경(OPS-12) 화면이 후보를 찾을 때 씁니다. 운영 관리 회원 테이블에서 찾습니다.
 
 ```json
-{ "data": [ { "memberId": 21, "name": "김철수", "employeeNo": "B54321" } ] }
+{ "data": [ { "memberId": 21, "name": "김철수", "email": "member@example.invalid", "employeeNo": "TEST-001", "department": "SSAFY 프로젝트" } ] }
 ```
 
-- 이름이나 사번의 일부로 찾습니다. 앞뒤 공백은 무시하고 대소문자를 가리지 않으며, `%`·`_`는 글자 그대로 찾습니다.
+- 이름·사번·부서·이메일의 일부로 찾습니다. 앞뒤 공백은 무시하고 대소문자를 가리지 않으며, `%`·`_`는 글자 그대로 찾습니다.
 - 퇴사자(`INACTIVE`)는 담당자로 정할 수 없으므로 빠집니다. 역할은 가리지 않습니다.
 - 이름순으로 최대 20명입니다. 더 있으면 검색어를 좁힙니다.
 - 오류: 관리자가 아니면 403 `ERR-COMMON-03`, `keyword`가 없거나 비었으면 400 `ERR-COMMON-01`(`fields: [{ "field": "keyword", "reason" }]`).
@@ -346,7 +346,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```json
 { "data": [ {
   "projectId": 12, "name": "Legacy API", "type": "FE_BE", "environments": ["PROD"],
-  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "A12345", "department": null, "retired": false },
+  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "TEST-001", "department": "Synthetic Department", "retired": false },
   "enteredOn": "2026-10-06", "notifiedOn": "2026-10-06", "nextStageOn": "2026-10-13", "daysLeft": 0,
   "currentOperation": null, "lastOperationFailed": false, "autoStopHalted": false
 } ], "page": 1, "totalCount": 5 }
@@ -581,7 +581,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | 8 | 배포 플랫폼 내부 API | "다른 모듈에 필요한 API"의 내부 API 10개(배포 정보, 반려 내부 경로(지금은 심사 취소 내부 경로, S15P31A406-289), 서빙 전환, 실행 정지·재개, 런타임 조회, 자원 제거, 재배포, 앱 백업, 데이터 볼륨 삭제, 설정 삭제)와 배포 거부 규칙(공개 승인 포함)을 배포 플랫폼 명세에 넣음 | ops가 Argo CD 관리 자원을 직접 바꾸지 않음. 승인과 ops 중지가 겹치면 중지 중인 앱이 운영 중이 됨 | 배포 플랫폼 명세(기능 명세 미결 11, S15P31A406-237) |
 | 10 | 앱 타입 | ADR 0005를 채택하고 템플릿 `type`을 팀 ERD `app.type`에 대응(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE_DB`) | 앱 타입마다 헬스·백업·자원 제거 방식이 다름. 정적 앱이 S3·CloudFront로 가도 고객 요구 스택의 Nginx(Web Server·Reverse Proxy)는 배포 포털과 운영 관리 프론트 서빙에 써서 충족 | ADR 0005, 템플릿 `gscode.yaml`(기능 명세 미결 16) |
 | 11 | ERD | 팀 ERD와 ops `schema.sql`에 ops 전용 테이블 `lifecycle_event`, `app_health`를 넣음. 접속 집계 테이블은 두지 않음 | `lifecycle_event`는 상태 판정·처리 이력, `app_health`는 여러 인스턴스가 헬스를 함께 보기 위함. 접속은 팀 공통 접속 기록 테이블(`app_daily_access`, 10/23)에서 매번 다시 계산. 팀 ERD 10/19판에서 `lifecycle_event`가 빠짐 | 팀 ERD, ops `schema.sql`·`erd.md`(기능 명세 미결 10). `app.type` 등 동기화는 S15P31A406-145 |
-| 12 | 부서 정보 | SSO 클레임의 부서를 `member`에 저장 | 목록의 부서 필터와 `owner.department`의 출처가 없음 | 팀 ERD `member`(기능 명세 미결 6) |
+| 12 | 부서 정보 | 검증된 OIDC name을 이름(사번)/부서로 파싱해 `member`에 저장 | 목록 부서 필터·`owner.department`에 저장된 값 사용(이전 회원은 NULL) | S15P31A406-316·DB 변경 0013에서 확정 |
 | 13 | 운영 화면 OPS-03 | "재알림" 버튼은 두지 않음. 알림은 배치가 한 번 보내고, 다시 보내려면 연장·재시작으로 주기를 새로 시작 | 알림 주기를 `lifecycle_event` 하나로 판정 | 팀 화면 설계 OPS-03 |
 | 14 | ADR 0011 승격 뒤 개발 주소 | 다음 개발 배포 전까지 비워 둠(`develop_image_name` = `NULL`) | 같은 pod를 개발·공개 두 환경으로 검사·집계하지 않아 헬스·지표·알림이 단순해짐 | ADR 0011 미결(기능 명세 미결 17) |
 | 15 | 중지 안내 화면(COM-04) | **결정(10/28)**: 인증 서버가 맡음. 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중지 진행 중인 앱(`lifecycle_event`의 `STOP_STARTED` 뒤 결과 없음)에 COM-04를 보여 줌. 배포 플랫폼 서빙 전환 API는 두지 않음 | ADR 0011에서 인증 서버가 이미 `app.status`로 공개 주소를 여닫음. 내부 API 하나와 서빙 상태 정합화가 줄어듦 | ADR 0011, 인증 서버(기능 명세 미결 18) |
@@ -603,3 +603,6 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 | NOTI-04 | 없음 | 신규(관리자 테스트 알림 발송) |
 | OPS-14~19 | 없음(POLICY-01·02는 체크리스트·차단 등급 등 다른 항목) | 신규, 팀 API 명세 「운영 관리」에 반영함(S15P31A406-263) |
 | `ERR-SVC-02` | 400 | 409(반영함, S15P31A406-213) |
+
+
+회원 프로필(S15P31A406-316, DB 변경 0013): 담당자 응답과 OPS-13은 employeeNo·department를 포함합니다. 이전 회원의 두 값은 NULL일 수 있습니다. 회원 검색은 이름·사번·부서·이메일이며 담당자 변경과 알림 대상은 계속 memberId로 지정합니다.

@@ -55,31 +55,58 @@ class OidcMemberSubjectTests {
     private fun memberId(subject: String) =
         jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = ?", Long::class.java, subject)
 
-    private fun identityProvider(
-        subject: String,
-        employeeNo: String,
-    ) = mvc
-        .get("/api/v1/users/me") {
-            header(
-                "Authorization",
-                "Bearer " + sessions.refresh(sessions.login(subject, "사용자", "user@example.invalid", employeeNo).token).accessToken,
-            )
-        }.andExpect { status { isOk() } }
-        .andReturn()
-        .response.contentAsString
+    private fun identityProvider(subject: String) =
+        mvc
+            .get("/api/v1/users/me") {
+                header(
+                    "Authorization",
+                    "Bearer " + sessions.refresh(sessions.login(subject, "사용자", "user@example.invalid").token).accessToken,
+                )
+            }.andExpect { status { isOk() } }
+            .andReturn()
+            .response.contentAsString
 
     @Test
     fun sameTenantAndObjectIdIsOneMemberAndEachTenantIsSeparate() {
         val dev = "${TestOidc.TENANT}:${TestOidc.OID}"
         val corp = "${TestOidc.CORP_TENANT}:${TestOidc.OID}"
-        sessions.login(dev, "개발용", "user@example.invalid", "00000000-0000-4000-8000-0000000000e1")
+        sessions.login(dev, "개발용", "user@example.invalid")
         val devMember = memberId(dev)
         // 다시 로그인하면 같은 회원이고, 이름·이메일이 같아도 회사 계정은 다른 회원으로 만들어집니다.
-        sessions.login(dev, "개발용", "user@example.invalid", "00000000-0000-4000-8000-0000000000e1")
+        sessions.login(dev, "개발용", "user@example.invalid")
         assertEquals(devMember, memberId(dev))
-        sessions.login(corp, "개발용", "user@example.invalid", "C-0001")
+        sessions.login(corp, "개발용", "user@example.invalid")
         assertNotEquals(devMember, memberId(corp))
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM member", Int::class.java))
+    }
+
+    @Test
+    fun profileRefreshPreservesMemberIdRoleAndTenantSeparation() {
+        val corp = "${TestOidc.CORP_TENANT}:${TestOidc.OID}"
+        sessions.login(corp, "Legacy", "synthetic@example.invalid", "legacy-object-id")
+        val id = memberId(corp)
+        jdbc.update("UPDATE member SET role='ADMIN' WHERE member_id=?", id)
+        val grant = sessions.login(corp, "Synthetic User", "synthetic@example.invalid", "TEST-001", "Synthetic Department")
+
+        assertEquals(id, memberId(corp))
+        val row = jdbc.queryForMap("SELECT name, employee_no, department, role::text FROM member WHERE member_id=?", id)
+        assertEquals("Synthetic User", row["name"])
+        assertEquals("TEST-001", row["employee_no"])
+        assertEquals("Synthetic Department", row["department"])
+        assertEquals("ADMIN", row["role"])
+        mvc
+            .get("/api/v1/users/me") {
+                header("Authorization", "Bearer " + sessions.refresh(grant.token).accessToken)
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.data.employeeNo") { value("TEST-001") }
+                jsonPath("$.data.department") { value("Synthetic Department") }
+                jsonPath("$.data.role") { value("ADMIN") }
+            }
+        val dev = "${TestOidc.TENANT}:${TestOidc.OID}"
+        sessions.login(dev, "Synthetic User", "synthetic@example.invalid", "TEST-001", "SSAFY 프로젝트")
+        assertNotEquals(id, memberId(dev))
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM member WHERE employee_no='TEST-001'", Int::class.java))
     }
 
     @Test
@@ -87,19 +114,19 @@ class OidcMemberSubjectTests {
         assertEquals(
             "DEV",
             Regex("\"identityProvider\":\"(\\w+)\"")
-                .find(identityProvider("${TestOidc.TENANT}:${TestOidc.OID}", "E-1"))
+                .find(identityProvider("${TestOidc.TENANT}:${TestOidc.OID}"))
                 ?.groupValues
                 ?.get(1),
         )
         assertEquals(
             "CORP",
             Regex("\"identityProvider\":\"(\\w+)\"")
-                .find(identityProvider("${TestOidc.CORP_TENANT}:${TestOidc.OID}", "C-1"))
+                .find(identityProvider("${TestOidc.CORP_TENANT}:${TestOidc.OID}"))
                 ?.groupValues
                 ?.get(1),
         )
         // 옮기기 전의 oid만 있는 식별자는 어느 테넌트인지 알 수 없습니다.
-        assert(identityProvider(TestOidc.OID, "L-1").contains("\"identityProvider\":null"))
+        assert(identityProvider(TestOidc.OID).contains("\"identityProvider\":null"))
     }
 
     @Test
@@ -107,11 +134,11 @@ class OidcMemberSubjectTests {
         val corp = "${TestOidc.CORP_TENANT}:${TestOidc.OID}"
         val dev = "${TestOidc.TENANT}:${TestOidc.OID}"
         val legacy = TestOidc.OID
-        sessions.login(corp, "회사", "corp@example.invalid", "C-1")
+        sessions.login(corp, "회사", "corp@example.invalid")
         jdbc.update("UPDATE member SET role = 'ADMIN' WHERE sso_subject = ?", corp)
-        val admin = sessions.refresh(sessions.login(corp, "회사", "corp@example.invalid", "C-1").token).accessToken
-        sessions.login(dev, "개발용", "dev@example.invalid", "E-1")
-        sessions.login(legacy, "옛 회원", "legacy@example.invalid", "L-1")
+        val admin = sessions.refresh(sessions.login(corp, "회사", "corp@example.invalid").token).accessToken
+        sessions.login(dev, "개발용", "dev@example.invalid")
+        sessions.login(legacy, "옛 회원", "legacy@example.invalid")
 
         val list =
             mvc

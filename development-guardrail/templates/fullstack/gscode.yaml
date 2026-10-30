@@ -14,5 +14,9 @@ resources:
     request: 256Mi
     limit: 512Mi
 
+# 앱이 지원하는 플랫폼 기능입니다. 지우지 않습니다.
+# app-db-migrate-only: 앱 전용 DB의 마이그레이션 Job(GSCODE_DB_MIGRATE_ONLY=true)이 웹 서버 없이 Flyway만 돌리고 끝납니다.
+capabilities: [app-db-migrate-only]
+
 # 앱이 쓰는 회사 데이터입니다. 개발하면서 회사 규칙 G-02에 따라 선언합니다.
 data: []

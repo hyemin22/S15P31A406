@@ -87,7 +87,7 @@ class EntityMappingTests {
         val found = reload<App>(app.id)
         assertEquals(AppStatus.DEVELOPING, found.status)
         assertEquals(AppType.FE_BE_DB, found.type)
-        assertEquals("1002", found.owner.employeeNo)
+        assertEquals("m1002@example.com", found.owner.email)
         assertEquals(template.id, found.template.id)
         assertNull(found.deployImageName)
         assertNotNull(found.createdAt)
@@ -131,13 +131,13 @@ class EntityMappingTests {
     @Test
     fun `중지 이벤트를 저장하면 백업 키와 수행자를 다시 읽고 기록 시각이 채워진다`() {
         val app = app("1006", "stopped")
-        val admin = save(Member("관리자", "sso-admin", "9001", "admin@example.com", role = MemberRole.ADMIN))
+        val admin = save(Member("관리자", "sso-admin", "admin@example.com", role = MemberRole.ADMIN))
         val key = "backup/1/20261020003105.dump"
         val event = save(LifecycleEvent(app, LifecycleEventType.STOPPED, admin, "사유: 미사용", backupKey = key))
 
         val found = reload<LifecycleEvent>(event.id)
         assertEquals(LifecycleEventType.STOPPED, found.type)
-        assertEquals("9001", found.actor?.employeeNo)
+        assertEquals("admin@example.com", found.actor?.email)
         assertEquals(key, found.backupKey)
         assertNull(found.respondUntil)
         assertNotNull(found.createdAt)
@@ -187,14 +187,14 @@ class EntityMappingTests {
         return requireNotNull(em.find(T::class.java, requireNotNull(id))) { "${T::class.simpleName}($id)이 없습니다" }
     }
 
-    private fun member(employeeNo: String) = Member("회원$employeeNo", "sso-$employeeNo", employeeNo, "m$employeeNo@example.com")
+    private fun member(fixtureKey: String) = Member("회원$fixtureKey", "sso-$fixtureKey", "m$fixtureKey@example.com")
 
     private fun template() = Template("템플릿", "templates/default")
 
     private fun dataSource(displayName: String) = DataSource(DataSourceTarget.ATHENA_TABLE, listOf(DataSourcePermission.READ), displayName)
 
     private fun app(
-        employeeNo: String,
+        fixtureKey: String,
         domain: String,
-    ) = save(App("앱-$domain", domain, AppType.FE_BE, AppCategory.ETC, save(member(employeeNo)), save(template())))
+    ) = save(App("앱-$domain", domain, AppType.FE_BE, AppCategory.ETC, save(member(fixtureKey)), save(template())))
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { memberLabel } from '@/lib/member'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS, errorMessage } from '@/api/client'
 import {
@@ -49,7 +50,6 @@ function providerBadge(user: ManagedUser) {
 
 const COLUMNS: XTableColumn[] = [
   { key: 'name', label: '사용자' },
-  { key: 'employeeNo', label: '사번', nowrap: true },
   { key: 'identityProvider', label: '로그인', nowrap: true },
   { key: 'role', label: '역할', nowrap: true },
   { key: 'status', label: '상태', nowrap: true },
@@ -274,8 +274,8 @@ async function save() {
       <x-filter-item no-label>
         <x-text-field
           v-model="keyword"
-          aria-label="이름 또는 사번 검색"
-          placeholder="이름 또는 사번"
+          aria-label="이름·사번·부서·이메일 검색"
+          placeholder="이름·사번·부서·이메일"
           :maxlength="100"
         />
       </x-filter-item>
@@ -339,7 +339,7 @@ async function save() {
       >
         <template #cell-name="{ row }">
           <div class="user-table__name">
-            {{ row.name }}
+            {{ memberLabel(row) }}
             <x-badge v-if="isSelf(row)" size="small" text="나" />
           </div>
           <div class="x-fc--secondary">{{ row.email }}</div>

@@ -36,6 +36,19 @@ class OidcPropertiesTests {
     }
 
     @Test
+    fun localCorpCallbackChangesOnlyTheCompanyRedirectUri() {
+        val properties =
+            OidcProperties(
+                redirectBaseUrl = TestOidc.BASE_URL,
+                localCorpCallbackEnabled = true,
+                corp = registration(TestOidc.CORP_ISSUER),
+                dev = registration(),
+            )
+        assertEquals("http://localhost:3000/auth/callback", properties.redirectUri(IdentityProvider.CORP))
+        assertEquals("https://localhost/login/oauth2/code/entra-dev", properties.redirectUri(IdentityProvider.DEV))
+    }
+
+    @Test
     fun corpWithoutValuesAndDisabledDevAreOff() {
         assertEquals(listOf(IdentityProvider.DEV), properties().providers)
         // 개발용을 끄면 값이 남아 있어도 쓰지 않습니다.

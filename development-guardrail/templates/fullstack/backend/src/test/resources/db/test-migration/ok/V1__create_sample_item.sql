@@ -1,0 +1,1 @@
+CREATE TABLE sample_item (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL);

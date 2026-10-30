@@ -162,7 +162,7 @@ class AppHealthTest {
             "sales",
             AppType.FE_BE_DB,
             AppCategory.DASHBOARD,
-            Member("담당자", "sso-owner", "E-owner", "owner@example.com"),
+            Member("담당자", "sso-owner", "owner@example.com"),
             Template("fullstack", "templates/fullstack"),
         )
 }

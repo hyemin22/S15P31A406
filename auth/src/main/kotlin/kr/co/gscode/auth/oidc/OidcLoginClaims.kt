@@ -4,14 +4,13 @@ import org.slf4j.LoggerFactory
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
-import java.nio.charset.StandardCharsets
-import java.util.UUID
 
 data class OidcLoginClaims(
     val subject: String,
     val name: String,
     val email: String,
     val employeeNo: String,
+    val department: String,
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(OidcLoginClaims::class.java)
@@ -26,23 +25,16 @@ data class OidcLoginClaims(
             provider: IdentityProvider,
         ): OidcLoginClaims {
             val registration = properties.registration(provider)
-            // 사번이 없을 때의 임시 값은 local 프로필의 개발용 테넌트에만 씁니다(회사 계정은 사번이 있어야 합니다).
-            val useTemporaryNumber =
-                provider == IdentityProvider.DEV &&
-                    properties.localEmployeeNumberFallback &&
-                    user.idToken.claims[registration.employeeNumberClaim] == null
             val expected =
                 linkedMapOf(
                     "tid" to 36,
                     "oid" to 36,
-                    registration.nameClaim to 100,
+                    registration.nameClaim to 253,
                     registration.emailClaim to 255,
-                    registration.employeeNumberClaim to 50,
                 )
             val invalid =
                 expected
                     .filter { (key, max) ->
-                        if (key == registration.employeeNumberClaim && useTemporaryNumber) return@filter false
                         val value = user.idToken.claims[key]
                         value !is String || value.isBlank() || value.length > max
                     }.keys
@@ -61,19 +53,43 @@ data class OidcLoginClaims(
                 throw OAuth2AuthenticationException(OAuth2Error("invalid_user_info"), "필수 사용자 정보가 없습니다.")
             }
             val oid = claim("oid").lowercase()
+            val profile = DISPLAY_NAME.matchEntire(claim(registration.nameClaim))
+            val name =
+                profile
+                    ?.groupValues
+                    ?.get(1)
+                    ?.trim()
+                    .orEmpty()
+            val employeeNo =
+                profile
+                    ?.groupValues
+                    ?.get(2)
+                    ?.trim()
+                    .orEmpty()
+            val department =
+                profile
+                    ?.groupValues
+                    ?.get(3)
+                    ?.trim()
+                    .orEmpty()
+            if (name.length !in 1..100 ||
+                !EMPLOYEE_NUMBER.matches(employeeNo) ||
+                department.length !in 1..100 ||
+                department.any { it.isISOControl() }
+            ) {
+                logger.warn("OIDC 표시 이름 형식 오류: {}", registration.nameClaim)
+                throw OAuth2AuthenticationException(OAuth2Error("invalid_user_info"), "표시 이름은 이름(사번)/부서 형식이어야 합니다.")
+            }
             return OidcLoginClaims(
                 registration.tenantId + ":" + oid,
-                claim(registration.nameClaim),
+                name,
                 claim(registration.emailClaim),
-                if (useTemporaryNumber) {
-                    "local-" +
-                        UUID.nameUUIDFromBytes(
-                            "${registration.issuerUri}\u0000${claim("oid")}".toByteArray(StandardCharsets.UTF_8),
-                        )
-                } else {
-                    claim(registration.employeeNumberClaim)
-                },
+                employeeNo,
+                department,
             )
         }
+
+        private val DISPLAY_NAME = Regex("([^()/\\p{Cntrl}]+)\\(([^()/\\p{Cntrl}]+)\\)/([^\\r\\n]+)")
+        private val EMPLOYEE_NUMBER = Regex("[A-Za-z0-9_-]{1,50}")
     }
 }

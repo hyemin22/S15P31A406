@@ -41,7 +41,7 @@ const SUMMARY: OverviewSummary = {
 const OWNER = {
   memberId: 7,
   name: '박민수',
-  employeeNo: 'A12345',
+  employeeNo: null,
   department: null,
   retired: false,
 }
@@ -84,7 +84,7 @@ const NOTICE_PAGE: ServiceListItem = {
   appHealth: 'NOT_APPLICABLE',
   environments: [{ env: 'PROD', health: 'NOT_APPLICABLE', cpuPercent: null, memoryPercent: null }],
   lastAccessedAt: null,
-  owner: { ...OWNER, memberId: 8, name: '이영희', employeeNo: 'B12345', retired: true },
+  owner: { ...OWNER, memberId: 8, name: '이영희', retired: true },
 }
 
 /** 정리 현황(LC-01)의 중단된 앱 한 건 */
@@ -230,7 +230,7 @@ describe('ServiceListView', () => {
     expect(row?.text()).toContain('CPU 91% · 메모리 77%')
     expect(row?.text()).toContain('CPU — · 메모리 —')
     expect(row?.text()).toContain('09.11')
-    expect(row?.text()).toContain('박민수 · A12345')
+    expect(row?.text()).toContain('박민수')
   })
 
   it('정적 앱은 CPU·메모리 없이 해당 없음으로, 퇴사한 담당자는 배지로 보여준다', async () => {
@@ -367,7 +367,7 @@ describe('ServiceListView', () => {
 
     expect(getServiceList).toHaveBeenLastCalledWith(expect.objectContaining({ ownerId: 7 }))
     // 이름은 목록 행의 담당자에서 찾습니다.
-    expect(wrapper.find('.x-chip').text()).toBe('담당자 박민수 · A12345')
+    expect(wrapper.find('.x-chip').text()).toBe('담당자 박민수')
 
     await wrapper.get('.x-chip button[aria-label="삭제"]').trigger('click')
     await flushPromises()
@@ -379,14 +379,20 @@ describe('ServiceListView', () => {
 
   it('담당자 고르기 창에서 회원을 찾아 누르면 그 담당자로 거르고 창을 닫는다', async () => {
     vi.mocked(searchMembers).mockResolvedValue([
-      { memberId: 9, name: '최지원', employeeNo: 'C77777' },
+      {
+        memberId: 9,
+        name: '최지원',
+        email: 'owner@example.invalid',
+        employeeNo: 'TEST-009',
+        department: '테스트 부서',
+      },
     ])
     const { wrapper, router } = await mountView('/services?page=2')
 
     await searchOwner(wrapper, ' 최지 ')
     expect(searchMembers).toHaveBeenCalledWith('최지')
     Array.from(document.querySelectorAll<HTMLButtonElement>('[aria-label="담당자 후보"] button'))
-      .find((button) => button.textContent?.trim() === '최지원 · C77777')
+      .find((button) => button.textContent?.trim() === '최지원(TEST-009)/테스트 부서')
       ?.click()
     await flushPromises()
 
@@ -396,7 +402,7 @@ describe('ServiceListView', () => {
     )
     expect(document.querySelector('[aria-label="담당자 후보"]')).toBeNull()
     // 목록 행에 없는 담당자도 고른 회원의 이름으로 보여 줍니다.
-    expect(wrapper.find('.x-chip').text()).toBe('담당자 최지원 · C77777')
+    expect(wrapper.find('.x-chip').text()).toBe('담당자 최지원(TEST-009)/테스트 부서')
   })
 
   it('담당자 검색어가 비면 검색하지 않고 안내한다', async () => {
@@ -405,7 +411,7 @@ describe('ServiceListView', () => {
     await searchOwner(wrapper, '  ')
 
     expect(searchMembers).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('이름이나 사번을 입력하세요.')
+    expect(document.body.textContent).toContain('이름·사번·부서·이메일을 입력하세요.')
   })
 
   it('심사 중만 버튼을 누르면 심사 중인 앱만 불러온다', async () => {

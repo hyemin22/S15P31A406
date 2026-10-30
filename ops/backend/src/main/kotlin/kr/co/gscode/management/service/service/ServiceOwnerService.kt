@@ -74,7 +74,7 @@ class ServiceOwnerService(
         val newOwner = checkNotNull(transactionTemplate.execute { record(projectId, admin, change) })
         return ChangeOwnerResponse(
             projectId,
-            OwnerResponse(ownerId, newOwner.name, newOwner.employeeNo, department = null, retired = false),
+            OwnerResponse(ownerId, newOwner.name, department = newOwner.department, retired = false, employeeNo = newOwner.employeeNo),
         )
     }
 
@@ -136,7 +136,7 @@ class ServiceOwnerService(
             ?.owner
             ?.id
 
-    private fun label(member: Member) = "${member.name}(${member.employeeNo})"
+    private fun label(member: Member) = "${member.name}(회원 ID: ${checkNotNull(member.id)})"
 
     /** 첫 잠금에서 확인한 값입니다. 엔티티 대신 ID를 넘겨, 두 번째 트랜잭션에서 다시 읽습니다. */
     private data class OwnerChange(

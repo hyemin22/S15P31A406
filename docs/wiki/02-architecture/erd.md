@@ -4,6 +4,8 @@
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
+> **회원 프로필 변경(0011, 2026-10-29)**: 사번 삭제안은 폐기하고 `member.employee_no`를 유지하며 `department`를 추가합니다. 검증된 `name`을 `이름(사번)/부서`로 파싱해 저장합니다. 이전 회원 호환을 위해 두 컬럼은 NULL을 허용하고 사번의 전역 고유 인덱스는 제거합니다. 운영 DB에는 아직 적용하지 않았습니다. 아래 과거 ERD 그림과 DB Studio 원본은 별도 동기화가 필요합니다.
+>
 > **ERD를 바꾸면 팀에 알립니다.** 테이블·컬럼·열거형·제약을 더하거나 바꾸거나 지우면 이 문서, `common/db/schema.sql`, [DB 변경 이력](db-changes/README.md)의 새 버전 문서를 같은 MR에서 고치고, MR 제목 앞에 `[ERD]`를 붙이고 본문의 「ERD 변경」에 바뀐 내용과 버전 문서 링크를 적은 뒤, 병합 전에 팀에 알립니다. ERD 그림과 ERD 도구 원본도 함께 맞추거나 담당자에게 요청합니다. 자세한 절차는 [코드 컨벤션](../03-conventions/code-convention.md#database-postgresql)에 있습니다.
 
 ![ERD (2026-10-27, 썸네일 키 포함)](../../assets/architecture/erd-20261027-thumbnail.png)
@@ -106,7 +108,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `member_id` | BIGINT | ✔ | IDENTITY | 회원 ID (PK) |
 | `name` | VARCHAR(100) | ✔ | | 이름 |
 | `sso_subject` | VARCHAR(255) | ✔ | | SSO 식별자 (UNIQUE) |
-| `employee_no` | VARCHAR(50) | ✔ | | 사번 (UNIQUE) |
+| `employee_no` | VARCHAR(50) | | | 표시 이름에서 파싱한 사번. 개발용은 SSAFY 학번 |
+| `department` | VARCHAR(100) | | | 표시 이름에서 파싱한 부서 |
 | `email` | VARCHAR(255) | ✔ | | 이메일(Outlook) |
 | `role` | `member_role` | ✔ | `DEVELOPER` | 역할 |
 | `status` | `member_status` | ✔ | `ACTIVE` | 상태 |
@@ -114,6 +117,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
 
 회원 역할은 현재 값만 저장하며 변경 이력 테이블과 인증 버전 컬럼을 두지 않습니다. 사용자별 세션 폐기 표식(epoch)과 세션·리프레시 상태는 Redis에서 관리합니다. 적용 DDL과 기존 DB 정리 절차는 [권한 개발 가이드](../03-conventions/authorization-development.md)를 따릅니다.
+
+검증된 OIDC `name`은 `이름(사번)/부서` 형식이며 이를 파싱해 `member.name`·`employee_no`·`department`에 각각 저장합니다(S15P31A406-316, DB 변경 0013). 별도 `employeeNo`·부서 클레임은 요구하지 않습니다. 회원은 `<tid>:<oid>`로 식별하며 사번·이메일·이름으로 계정을 합치지 않습니다. 개발용 Entra의 표시 이름도 `이름(SSAFY 학번)/SSAFY 프로젝트`로 맞춥니다. 이전 회원은 부서·사번이 NULL일 수 있고, 재로그인하면 같은 회원 ID·역할·담당 관계를 유지한 채 파싱한 프로필을 갱신합니다.
 
 ### `notification` (플랫폼 내 알림)
 
@@ -380,7 +385,6 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 | 종류 | 이름 | 대상 |
 | --- | --- | --- |
-| UNIQUE | `uk_member_employee_no` | `member(employee_no)` |
 | UNIQUE | `uk_member_sso_subject` | `member(sso_subject)` |
 | UNIQUE (부분) | `uk_app_domain` | `app(domain)`, `status <> 'DISPOSED'`인 행만 |
 | UNIQUE (부분) | `uk_app_name` | `app(name)`, `status <> 'DISPOSED'`인 행만 |

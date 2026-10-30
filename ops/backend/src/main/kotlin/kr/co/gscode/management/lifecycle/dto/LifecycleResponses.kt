@@ -54,17 +54,17 @@ data class LifecycleListItem(
 /**
  * 담당 현업자입니다.
  *
- * @property department 부서. 회원 정보에 부서가 없어 지금은 항상 null입니다(미결 6).
+ * @property department 검증된 표시 이름에서 읽은 부서. 이전 회원은 재로그인 전까지 null일 수 있습니다.
  */
 data class OwnerResponse(
     val memberId: Long,
     val name: String,
-    val employeeNo: String,
     val department: String?,
     val retired: Boolean,
+    val employeeNo: String? = null,
 ) {
     companion object {
-        fun from(owner: AppSummary.Owner) = OwnerResponse(owner.memberId, owner.name, owner.employeeNo, null, owner.retired)
+        fun from(owner: AppSummary.Owner) = OwnerResponse(owner.memberId, owner.name, owner.department, owner.retired, owner.employeeNo)
     }
 }
 

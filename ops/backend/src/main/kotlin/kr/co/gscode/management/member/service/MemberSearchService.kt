@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 /**
- * 회원을 이름·사번으로 검색합니다(OPS-13, 기능 명세서 9.1.8). 담당 현업자 변경 대화상자가 후보를 찾을 때 씁니다.
+ * 회원을 이름·사번·부서·이메일로 검색합니다(OPS-13, 기능 명세서 9.1.8). 담당 현업자 변경 대화상자가 후보를 찾을 때 씁니다.
  * 회원 검색 USER-02는 인증 서버에 있어 운영 관리 화면에서 부르지 못하므로, 운영 관리 회원 테이블에서 직접 찾습니다.
  * 퇴사자는 담당자로 정할 수 없으므로 빼고, 이름순으로 최대 [MAX_RESULTS]명을 돌려줍니다.
  */
@@ -23,7 +23,7 @@ class MemberSearchService(
     private val memberRepository: MemberRepository,
 ) {
     /**
-     * 활동 중인 회원을 이름이나 사번의 일부로 찾는다.
+     * 활동 중인 회원을 이름·사번·부서·이메일의 일부로 찾는다.
      *
      * @param keyword 검색어. 앞뒤 공백은 무시하고 대소문자를 가리지 않는다
      * @return 이름순 최대 20명

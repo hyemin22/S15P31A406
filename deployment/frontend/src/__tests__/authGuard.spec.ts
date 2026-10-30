@@ -11,6 +11,8 @@ describe('route access', () => {
     const session = createSession('https://localhost:8082')
     session.initialized.value = true
     session.info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '1',
       name: '테스트',
       email: 'test@example.invalid',
@@ -36,6 +38,8 @@ describe('route access', () => {
     const session = createSession('https://localhost:8082')
     session.initialized.value = true
     session.info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '1',
       name: '테스트',
       email: 'test@example.invalid',
@@ -58,6 +62,8 @@ describe('route access', () => {
       const target = { name, meta: { requiresAuth: true, reviewOnly: true } }
       expect(await checkAccess(session, target)).toMatchObject({ name: 'auth' })
       session.info.value = {
+        employeeNo: null,
+        department: null,
         memberId: '1',
         name: '테스트',
         email: 'test@example.invalid',

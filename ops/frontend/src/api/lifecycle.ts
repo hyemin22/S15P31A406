@@ -59,8 +59,8 @@ export interface Actor {
 export interface Owner {
   memberId: number
   name: string
-  employeeNo: string
-  /** 회원 정보에 부서가 없어 지금은 항상 null입니다(기능 명세서 미결 6). */
+  employeeNo: string | null
+  /** 표시 이름에서 파싱한 부서. 이전 회원은 재로그인 전까지 null일 수 있습니다. */
   department: string | null
   retired: boolean
 }

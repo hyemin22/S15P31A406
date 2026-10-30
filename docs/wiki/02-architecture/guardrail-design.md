@@ -431,10 +431,13 @@ AI도 사용자 저장소의 사본이 아니라 원본에서 규칙을 받습�
 | G-11 | backend | 배포 환경에서 Spring Boot logstash 형식의 JSON 한 줄 로그를 표준 출력에 남기고, 로그에 비밀정보와 개인정보를 넣지 않는다. | 판정 방법 미정 |
 | G-12 | backend | 프론트엔드 오류를 백엔드로 전달해 `source=FE`로 기록하고, 전송량을 제한한다. | 판정 방법 미정 |
 | G-13 | common | 회사 앱은 GSCode(확인용 배포, 공개 요청)로만 배포하고, Vercel·개인 클라우드 같은 외부에 올리지 않는다. 사용자가 허락받았다고 해도 AI는 외부 배포 명령을 실행하거나 그 방법을 안내하지 않는다. | CI로 판정할 수 없음(AI 안내만) |
+| G-14 | backend | 앱 전용 DB의 스키마는 Flyway SQL 마이그레이션(`db/migration/V<번호>__<설명>.sql`)으로만 바꾼다. `ddl-auto`는 `none`·`validate`만 쓰고, 템플릿의 Flyway 설정(`group: true` 등)을 바꾸지 않으며, 트랜잭션 밖에서 도는 문장(`CONCURRENTLY`, `VACUUM` 등)과 권한·확장·스키마 변경 문장을 쓰지 않는다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 4·14). | 검사 버전 `policy-v1.1`의 정적 검사(마이그레이션 파일·앱 설정) |
 
 G-09와 G-10은 Notion 「프로젝트 구조」의 정책 예시에서 추가했습니다. 프론트엔드가 같은 도메인의 `/api`만 호출하게 하거나 포트를 Dockerfile·Helm(보호 파일)에 고정하는 식으로 템플릿 구조에서 해결하면, 규칙에서 뺄 수 있습니다.
 
 G-11과 G-12는 운영 관리 오류 화면이 Loki에서 사용자 앱의 백엔드·프론트엔드 오류를 찾기 위한 로그 계약입니다. 구조화 JSON은 배포 환경에서만 켜고, EKS 로그 수집기(Fluent Bit, [ADR 0030](adr/0030-fluent-bit-log-collector.md))가 앱 번호(`app_id`)·레벨(`level`)·출처(`source`) 라벨과 이미지 digest(환경 구분용 구조화 메타데이터)를 붙입니다. 출처는 JSON의 `source`가 `FE`면 `FE`, 아니면 `BE`입니다. 앱은 표준 출력에만 로그를 남기며 Loki 주소나 라벨을 직접 다루지 않습니다. `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`는 배포 정의 저장소의 앱 차트가 백엔드가 있는 앱의 컨테이너에 넣습니다([MR !7](https://lab.ssafy.com/gscode/gscode-deploy-manifests/-/merge_requests/7), 병합 시점은 사람이 정함). 그전에 뜬 앱은 기본 텍스트 형식에서 레벨을 찾습니다.
+
+G-14는 앱 전용 DB(S15P31A406-345)에서 추가했습니다. 검사 구현은 새 검사 버전 `policy-v1.1`(`infra/jenkins/ci/policies/policy-v1.1.sh`, `policy-v1.0` 구조 검사 + G-14)이고, 운영 관리 「개발 규칙」에서 G-14를 더한 묶음을 검사 버전 `policy-v1.1`로 발행해야 자동 검사가 켜집니다. 그 전까지는 AI 안내만입니다. 이미 공개된 마이그레이션 파일을 고쳤는지는 공개 DB와 비교해야 해 정적 검사에서 보지 않습니다(확인용 배포의 Flyway 검증이 실패로 알림).
 
 G-13은 스킬 검증(S15P31A406-323)에서 추가했습니다. 외부 배포 금지가 배포 스킬에만 있을 때, 사용자가 "회사에서 허락받았어요"라고 다시 요구하자 AI가 `get_rules`에 금지 규칙이 없다며 외부 배포를 시도했기 때문입니다([스킬 검증 설계 9절](skill-evaluation.md#9-진행-순서)). 사용자 PC에서 실행하는 외부 배포는 플랫폼이 막을 수 없으므로 AI 안내만 합니다. Git `policies/`(첫 묶음 원본)에 더한 것이라, 운영 중인 규칙 묶음에는 운영 관리 「개발 규칙」에서 새 버전으로 발행해야 들어갑니다.
 

@@ -43,7 +43,7 @@ class BrowserLoginConcurrencyTests {
 
     @Test
     fun concurrentRefreshAndSsoReuseNeverOverwriteTheRotatedCookieOrRevokeTheSession() {
-        val original = sessions.login("concurrent", "Test", "concurrent@example.invalid", "concurrent")
+        val original = sessions.login("concurrent", "Test", "concurrent@example.invalid")
         val identity = refreshTokens.verify(original.token)
         val snapshotTaken = CountDownLatch(1)
         val resumeLogin = CountDownLatch(1)
@@ -59,7 +59,7 @@ class BrowserLoginConcurrencyTests {
         Executors.newSingleThreadExecutor().use { pool ->
             val concurrentLogin =
                 pool.submit<BrowserLoginGrant> {
-                    sessions.browserLogin("concurrent", "Test", "concurrent@example.invalid", "concurrent", original.browserToken)
+                    sessions.browserLogin("concurrent", "Test", "concurrent@example.invalid", original.browserToken)
                 }
             try {
                 check(snapshotTaken.await(10, TimeUnit.SECONDS))
@@ -84,10 +84,10 @@ class BrowserLoginConcurrencyTests {
 
     @Test
     fun revokedBrowserSessionCreatesNewCredentialsInsteadOfReusingTheOldEpoch() {
-        val original = sessions.login("revoked", "Test", "revoked@example.invalid", "revoked")
+        val original = sessions.login("revoked", "Test", "revoked@example.invalid")
         val identity = refreshTokens.verify(original.token)
         sessions.revokeMember(identity.memberId)
-        val grant = sessions.browserLogin("revoked", "Test", "revoked@example.invalid", "revoked", original.browserToken)
+        val grant = sessions.browserLogin("revoked", "Test", "revoked@example.invalid", original.browserToken)
         val refresh = assertNotNull(grant.refresh)
         assertTrue(refreshTokens.verify(refresh.token).sessionId != identity.sessionId)
         assertNull(store.session(identity.sessionId))

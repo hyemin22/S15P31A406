@@ -70,6 +70,16 @@ auth:
     - changes:
         paths: *backend-shared-changes
 
+oidc-probe:
+  extends: .gradle
+  script:
+    - ./gradlew :oidc-probe:build
+  rules:
+    - changes:
+        paths: [tools/oidc-probe/src/**/*, tools/oidc-probe/build.gradle.kts]
+    - changes:
+        paths: *backend-shared-changes
+
 deployment-backend:
   extends: .gradle
   script:

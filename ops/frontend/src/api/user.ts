@@ -16,7 +16,9 @@ export interface ManagedUser {
   userId: number
   name: string
   email: string
-  employeeNo: string
+  employeeNo: string | null
+  department: string | null
+
   role: UserRole
   status: UserStatus
   /** 회원 식별자의 테넌트로 정합니다. 옛 형식이거나 지금 켜지지 않은 테넌트면 null입니다. */
@@ -53,7 +55,7 @@ export async function getMyMemberId(): Promise<number> {
   return body.data.memberId
 }
 
-/** USER-02 사용자 목록 조회(관리자). 이름·사번 검색과 역할 필터를 받습니다. */
+/** USER-02 사용자 목록 조회(관리자). 이름·이메일 검색과 역할 필터를 받습니다. */
 export async function getUsers(query: UserListQuery): Promise<UserPage> {
   const params = new URLSearchParams({
     keyword: query.keyword,

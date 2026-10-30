@@ -20,10 +20,8 @@
       "AUTH_OIDC_DEV_ENABLED" (ternary "true" "false" $g.oidc.dev.enabled)
       "AUTH_OIDC_DEV_NAME_CLAIM" $g.oidc.dev.nameClaim
       "AUTH_OIDC_DEV_EMAIL_CLAIM" $g.oidc.dev.emailClaim
-      "AUTH_OIDC_DEV_EMPLOYEE_NUMBER_CLAIM" $g.oidc.dev.employeeNumberClaim
       "AUTH_OIDC_CORP_NAME_CLAIM" $g.oidc.corp.nameClaim
       "AUTH_OIDC_CORP_EMAIL_CLAIM" $g.oidc.corp.emailClaim
-      "AUTH_OIDC_CORP_EMPLOYEE_NUMBER_CLAIM" $g.oidc.corp.employeeNumberClaim
       "AUTH_REDIS_HOST" "redis"
       "AUTH_MCP_ENABLED" "true"
       "MCP_RESOURCE_URL" (printf "%s/mcp" $portal)

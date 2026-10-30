@@ -138,9 +138,12 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 ### 인증·사용자
 
+회원 프로필(S15P31A406-316, DB 변경 0013): USER-01·02·03 응답은 name·employeeNo·department·email을 반환하며 employeeNo·department는 이전 회원에서 NULL일 수 있습니다. USER-02 검색은 이름·사번·부서·이메일입니다. API/MCP 노출·권한·회원 ID는 유지합니다.
+
 #### 인증 서버 구현 계약 (S15P31A406-28, OIDC 전환 S15P31A406-314)
 
 - [ADR 0037](adr/0037-entra-oidc-login.md)에 따라 AUTH-02는 GET 인가 코드 콜백으로 처리합니다. 등록 정보는 회사 `entra-corp`와 개발용 `entra-dev` 두 개이고(S15P31A406-360), 콜백은 `/login/oauth2/code/entra-corp`, `/login/oauth2/code/entra-dev`입니다. 켜진 등록 정보의 콜백만 받습니다.
+- local 전용 `AUTH_OIDC_LOCAL_CORP_CALLBACK_ENABLED=true`이면 회사 Entra가 돌아올 주소는 `http://localhost:3000/auth/callback`입니다(S15P31A406-316). 별도 로컬 중계 도구가 code/state를 HTTPS AUTH-02로 302하며 그곳에서 기존 세션 검증·토큰 교환·회원 처리·서비스 복귀를 수행합니다. 플랫폼 API 경로·응답·MCP 노출은 바뀌지 않습니다.
 - AUTH-01은 `provider`(`CORP`·`DEV`, 선택)와 앱 로그인용 `appState`(선택)를 받습니다. `provider`를 주면 `/oauth2/authorization/entra-corp|entra-dev`로 302합니다. 주지 않았을 때 켜진 등록 정보가 하나면 그쪽으로, 둘이면 포털 `/login`(`appState`를 붙여)으로 302합니다. 꺼졌거나 모르는 `provider`는 400/ERR-COMMON-01입니다.
 - AUTH-05는 켜진 로그인 방식을 `{ "data": ["CORP", "DEV"] }` 순서로 줍니다(개발용을 끄면 `["CORP"]`). 로그인 화면이 버튼을 그릴 때 씁니다. `Cache-Control: no-store`.
 
@@ -164,8 +167,8 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | AUTH-05 | 로그인 방식 목록 | GET | `/api/v1/auth/sso/providers` | 비로그인 | 필수 | | 켜진 Entra 등록 정보(`CORP`·`DEV`)를 조회한다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |
-| USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 사번·이름·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
-| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번), role. 항목마다 로그인한 Entra 테넌트(`identityProvider`)를 준다. |
+| USER-01 | 내 정보 조회 | GET | `/api/v1/users/me` | 로그인 | 선택 | `get_my_info` | 내 이름·사번·부서·이메일·역할, 온보딩 완료 여부와 내가 담당한 프로젝트 목록을 조회한다. |
+| USER-02 | 사용자 목록 조회 | GET | `/api/v1/users?keyword={}&role={}&page={}&size={}` | 관리자 | 필수 | | 사용자 목록을 조회한다. 쿼리: keyword(이름·사번·부서·이메일), role. 항목마다 로그인한 Entra 테넌트(`identityProvider`)를 준다. |
 | USER-03 | 사용자 역할 변경 | PATCH | `/api/v1/users/{userId}/role` | 관리자 | 필수 | | 사용자의 역할(현업자/승인자/관리자)을 부여하거나 변경한다. |
 | USER-05 | 사용자 상세 조회 | GET | `/api/v1/users/{userId}` | 관리자 | 필수 | | 사용자 기본 정보·역할·상태·로그인한 Entra 테넌트(`identityProvider`)를 조회한다. |
 | USER-04 | 온보딩 완료 처리 | PATCH | `/api/v1/users/me/onboarding` | 로그인 | 선택 | | 첫 화면 튜토리얼을 마쳤거나 건너뛰었음을 기록한다. 완료 여부는 USER-01 응답에 포함한다. |
@@ -185,7 +188,7 @@ USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET
 화면 위치(S15P31A406-267): 사용자 · 역할 화면(ADM-01)은 운영 관리(`ops/frontend`의 `/users`)에 있습니다. 브라우저가 인증 서버 주소(`VITE_AUTH_BASE_URL`)로 USER-01(본인 확인)·02·03을 직접 부르고, 인증 서버 CORS(`AUTH_ALLOWED_ORIGINS`)는 배포 포털과 운영 관리 출처를 허용합니다. 배포 포털에는 이 화면이 없고, 예전 주소 `/admin/users`는 운영 관리 화면으로 보냅니다.
 
 USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회원 ID로 활성 회원을 조회합니다.
-응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "role", "identityProvider" } }`이며 `Cache-Control: no-store`를 설정합니다.
+응답은 `{ "data": { "memberId", "name", "email", "employeeNo", "department", "role", "identityProvider" } }`이며 `Cache-Control: no-store`를 설정합니다.
 `identityProvider`는 로그인한 Entra 테넌트(`CORP`·`DEV`)입니다. 회원 식별자의 `tid`로 정하며, 옛 형식이거나 꺼진 테넌트면 `null`입니다(S15P31A406-360). 같은 사람의 회사·개발용 계정은 서로 다른 회원입니다.
 다른 회원 ID를 요청 파라미터로 받아 조회하지 않습니다. 미인증·만료·로그아웃·비활성 회원은 401입니다.
 온보딩 완료 여부와 담당 프로젝트 목록은 아직 포함하지 않습니다.

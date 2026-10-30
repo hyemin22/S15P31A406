@@ -5,8 +5,6 @@ import NotificationView from '@/views/NotificationView.vue'
 import { ApiError } from '@/api/client'
 import type * as memberApi from '@/api/member'
 import { searchMembers } from '@/api/member'
-import type * as accountApi from '@/auth/account'
-import { loadProfile } from '@/auth/account'
 import type * as notificationApi from '@/api/notification'
 import {
   getNotifications,
@@ -25,11 +23,6 @@ vi.mock('@/api/notification', () => ({
 
 vi.mock('@/api/member', () => ({
   searchMembers: vi.fn<typeof memberApi.searchMembers>(),
-}))
-
-// 로컬 모드처럼 기본은 프로필을 모릅니다(받는 사람 "나"만 보임).
-vi.mock('@/auth/account', () => ({
-  loadProfile: vi.fn<typeof accountApi.loadProfile>().mockResolvedValue(null),
 }))
 
 /** 받는 사람을 고르지 않았을 때 응답의 받는 사람(요청한 관리자 본인)입니다. */
@@ -248,7 +241,13 @@ describe('NotificationView', () => {
 
   it('다른 회원을 찾아 고르면 그 회원에게 보내고, 내 알림 목록은 다시 불러오지 않는다', async () => {
     vi.mocked(searchMembers).mockResolvedValue([
-      { memberId: 21, name: '김현업', employeeNo: 'E021' },
+      {
+        memberId: 21,
+        name: '김현업',
+        email: 'e021@example.invalid',
+        employeeNo: null,
+        department: null,
+      },
     ])
     vi.mocked(sendTestNotification).mockResolvedValue({
       notificationId: 5,
@@ -262,11 +261,11 @@ describe('NotificationView', () => {
     expect(searchMembers).toHaveBeenCalledWith('김현')
     // 후보를 고르기 전에는 정할 수 없습니다.
     expect(bodyButton('이 회원에게 보내기로')?.disabled).toBe(true)
-    await pickRecipient('김현업 · E021')
+    await pickRecipient('김현업 · e021@example.invalid')
 
     // 대화상자가 닫히고, 받는 사람 줄에 고른 회원과 안내가 보입니다.
     expect(document.querySelector('[aria-label="받는 사람 후보"]')).toBeNull()
-    expect(wrapper.text()).toContain('김현업 · E021')
+    expect(wrapper.text()).toContain('김현업 · e021@example.invalid')
     expect(wrapper.text()).toContain('이 회원의 알림함·메일로 갑니다')
     expect(findButton(wrapper, '바꾸기')).toBeDefined()
 
@@ -286,7 +285,13 @@ describe('NotificationView', () => {
 
   it('보낼 수 없는 회원(퇴사자 등)이면 그 이유를 보여준다', async () => {
     vi.mocked(searchMembers).mockResolvedValue([
-      { memberId: 22, name: '이퇴사', employeeNo: 'E022' },
+      {
+        memberId: 22,
+        name: '이퇴사',
+        email: 'e022@example.invalid',
+        employeeNo: null,
+        department: null,
+      },
     ])
     vi.mocked(sendTestNotification).mockRejectedValue(
       new ApiError(400, 'ERR-COMMON-01', '요청 값이 올바르지 않습니다.', null, [
@@ -296,7 +301,7 @@ describe('NotificationView', () => {
     const { wrapper } = await mountView()
 
     await searchRecipient('이퇴')
-    await pickRecipient('이퇴사 · E022')
+    await pickRecipient('이퇴사 · e022@example.invalid')
     await findButton(wrapper, '전체 알림 보내기')?.trigger('click')
     await flushPromises()
 
@@ -305,15 +310,9 @@ describe('NotificationView', () => {
     )
   })
 
-  it('로그인해서 내 사번을 알면 받는 사람을 "나 · 사번"으로 보여준다', async () => {
-    vi.mocked(loadProfile).mockResolvedValueOnce({
-      name: '홍길동',
-      role: 'ADMIN',
-      employeeNo: 'A12345',
-    })
+  it('내 프로필의 별도 사번 없이 받는 사람을 나로 표시한다', async () => {
     const { wrapper } = await mountView()
-
-    expect(wrapper.text()).toContain('나 · A12345')
+    expect(wrapper.get('.recipient-bar__chip').text()).toBe('나')
   })
 
   it('검색어 없이 찾으면 입력하라고 안내한다', async () => {
@@ -322,7 +321,7 @@ describe('NotificationView', () => {
 
     await searchRecipient('  ')
 
-    expect(document.body.textContent).toContain('이름이나 사번을 입력하세요.')
+    expect(document.body.textContent).toContain('이름·사번·부서·이메일을 입력하세요.')
     expect(searchMembers).not.toHaveBeenCalled()
   })
 

@@ -74,7 +74,7 @@ const DETAIL: ServiceDetail = {
   type: 'FE_BE',
   status: 'OPERATING',
   reviewing: false,
-  owner: { memberId: 7, name: '박민수', employeeNo: 'A12345', department: null, retired: false },
+  owner: { memberId: 7, name: '박민수', employeeNo: null, department: null, retired: false },
   domain: 'data-api',
   repoUrl: 'gscode/data-api',
   template: { templateId: 2, name: 'fullstack' },
@@ -277,7 +277,7 @@ describe('ServiceDetailView 상세 정보', () => {
     expect(wrapper.find('h2').text()).toBe('데이터 API')
     expect(wrapper.text()).toContain('프론트엔드 + 백엔드')
     expect(wrapper.text()).toContain('운영 중')
-    expect(wrapper.text()).toContain('박민수 · A12345')
+    expect(wrapper.text()).toContain('박민수')
     expect(wrapper.text()).toContain('gscode/data-api')
     expect(wrapper.text()).toContain('fullstack')
     expect(wrapper.text()).toContain('2026.08.01')
@@ -693,8 +693,20 @@ describe('ServiceDetailView 활용도 탭', () => {
 describe('ServiceDetailView 담당 현업자 변경', () => {
   const CHANGEABLE: ServiceDetail = { ...DETAIL, allowedActions: ['STOP', 'CHANGE_OWNER'] }
   const CANDIDATES = [
-    { memberId: 7, name: '박민수', employeeNo: 'A12345' },
-    { memberId: 21, name: '김철수', employeeNo: 'B54321' },
+    {
+      memberId: 7,
+      name: '박민수',
+      email: 'a12345@example.invalid',
+      employeeNo: null,
+      department: null,
+    },
+    {
+      memberId: 21,
+      name: '김철수',
+      email: 'b54321@example.invalid',
+      employeeNo: null,
+      department: null,
+    },
   ]
 
   async function searchFor(keyword: string) {
@@ -733,7 +745,7 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
       owner: {
         memberId: 21,
         name: '김철수',
-        employeeNo: 'B54321',
+        employeeNo: null,
         department: null,
         retired: false,
       },
@@ -742,16 +754,16 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
     await searchFor('김')
 
     expect(searchMembers).toHaveBeenCalledWith('김')
-    expect(candidate('박민수 · A12345')?.disabled).toBe(true)
-    expect(candidate('박민수 · A12345')?.textContent).toContain('지금 담당자')
+    expect(candidate('박민수 · a12345@example.invalid')?.disabled).toBe(true)
+    expect(candidate('박민수 · a12345@example.invalid')?.textContent).toContain('지금 담당자')
 
-    candidate('김철수 · B54321')?.click()
+    candidate('김철수 · b54321@example.invalid')?.click()
     await flushPromises()
     buttonByText('변경')?.click()
     await flushPromises()
 
     expect(changeOwner).toHaveBeenCalledWith(12, 21)
-    expect(wrapper.text()).toContain('새 담당자: 김철수 · B54321')
+    expect(wrapper.text()).toContain('새 담당자: 김철수')
     expect(wrapper.text()).toContain('배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고')
     expect(getServiceDetail).toHaveBeenCalledTimes(2)
     expect(getLifecycleEvents).toHaveBeenCalledTimes(2)
@@ -762,7 +774,7 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
     await searchFor('  ')
 
     expect(searchMembers).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('이름이나 사번을 입력하세요.')
+    expect(document.body.textContent).toContain('이름·사번·부서·이메일을 입력하세요.')
   })
 
   it('서버가 고를 수 없는 회원이라고 하면(400) 대화상자 안에 이유를 보여준다', async () => {
@@ -773,7 +785,7 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
     )
     await mountView()
     await searchFor('김')
-    candidate('김철수 · B54321')?.click()
+    candidate('김철수 · b54321@example.invalid')?.click()
     await flushPromises()
 
     buttonByText('변경')?.click()
@@ -789,7 +801,7 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
     )
     const wrapper = await mountView()
     await searchFor('김')
-    candidate('김철수 · B54321')?.click()
+    candidate('김철수 · b54321@example.invalid')?.click()
     await flushPromises()
 
     buttonByText('변경')?.click()
@@ -806,7 +818,7 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
     )
     await mountView()
     await searchFor('김')
-    candidate('김철수 · B54321')?.click()
+    candidate('김철수 · b54321@example.invalid')?.click()
     await flushPromises()
 
     buttonByText('변경')?.click()
