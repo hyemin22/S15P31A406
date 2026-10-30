@@ -7,6 +7,8 @@ rootProject.name = "gscode"
 
 // 백엔드 모듈을 한 빌드로 묶습니다. 저장소 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다.
 include("auth-token", "rules", "notification-webhook", "auth", "deployment", "ops")
+include("oidc-probe")
+project(":oidc-probe").projectDir = file("tools/oidc-probe")
 
 project(":auth-token").projectDir = file("common/auth-token")
 project(":rules").projectDir = file("common/rules")

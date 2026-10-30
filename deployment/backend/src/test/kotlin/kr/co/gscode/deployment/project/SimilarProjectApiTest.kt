@@ -24,7 +24,7 @@ class SimilarProjectApiTest(
     fun setUp() {
         memberId =
             id(
-                "INSERT INTO member (name,sso_subject,employee_no,email) VALUES ('검색','search','search','search@example.com') RETURNING member_id",
+                "INSERT INTO member (name,sso_subject,email) VALUES ('검색','search','search@example.com') RETURNING member_id",
             )
         val template = id("INSERT INTO template (name,repo_url) VALUES ('frontend','templates/frontend') RETURNING template_id")
         sourceId =

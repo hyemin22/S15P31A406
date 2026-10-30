@@ -25,16 +25,20 @@ class AuthRepository(
         subject: String,
         name: String,
         email: String,
-        employeeNo: String,
+        employeeNo: String?,
+        department: String?,
     ): Member {
         // 외부 IdP의 역할 속성을 신뢰하지 않고 최초 사용자는 현업자로 등록합니다.
         jdbc.update(
-            """INSERT INTO member (sso_subject, name, email, employee_no, role, status)
-                VALUES (?, ?, ?, ?, 'DEVELOPER', 'ACTIVE') ON CONFLICT (sso_subject) DO NOTHING""",
+            """INSERT INTO member (sso_subject, name, email, employee_no, department, role, status)
+                VALUES (?, ?, ?, ?, ?, 'DEVELOPER', 'ACTIVE')
+                ON CONFLICT (sso_subject) DO UPDATE SET
+                    name = EXCLUDED.name, employee_no = EXCLUDED.employee_no, department = EXCLUDED.department""",
             subject,
             name,
             email,
             employeeNo,
+            department,
         )
         return jdbc
             .query(

@@ -354,18 +354,17 @@ class RuleAdminApiTests : OpsIntegrationTest() {
 
     private fun insertMember(
         name: String,
-        employeeNo: String,
+        fixtureKey: String,
         role: String,
     ): Long =
         checkNotNull(
             jdbcTemplate.queryForObject(
-                "INSERT INTO member (name, sso_subject, employee_no, email, role, status) " +
-                    "VALUES (?, ?, ?, ?, ?::member_role, 'ACTIVE'::member_status) RETURNING member_id",
+                "INSERT INTO member (name, sso_subject, email, role, status) " +
+                    "VALUES (?, ?, ?, ?::member_role, 'ACTIVE'::member_status) RETURNING member_id",
                 Long::class.java,
                 name,
-                "sso-$employeeNo",
-                employeeNo,
-                "$employeeNo@example.com",
+                "sso-$fixtureKey",
+                "$fixtureKey@example.com",
                 role,
             ),
         )

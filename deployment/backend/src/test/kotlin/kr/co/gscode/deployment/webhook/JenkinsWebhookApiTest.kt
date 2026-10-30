@@ -33,7 +33,7 @@ class JenkinsWebhookApiTest(
         ownerId =
             queryForId(
                 """
-                INSERT INTO member (name, sso_subject, employee_no, email) VALUES ('owner', 'sso-owner', 'EMP-owner', 'owner@example.com')
+                INSERT INTO member (name, sso_subject, email) VALUES ('owner', 'sso-owner', 'owner@example.com')
                 RETURNING member_id
                 """.trimIndent(),
             )

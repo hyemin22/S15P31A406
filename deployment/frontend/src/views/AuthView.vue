@@ -98,6 +98,14 @@ async function logout() {
               <dd class="auth__state"><span class="auth__dot" />로그인 유지 중</dd>
             </div>
             <div>
+              <dt>사번 / 학번</dt>
+              <dd data-testid="employee-number">{{ info.employeeNo || '미등록' }}</dd>
+            </div>
+            <div>
+              <dt>부서</dt>
+              <dd data-testid="department">{{ info.department || '미등록' }}</dd>
+            </div>
+            <div>
               <dt>인증 갱신 기한</dt>
               <dd>{{ expiresAt }}</dd>
             </div>

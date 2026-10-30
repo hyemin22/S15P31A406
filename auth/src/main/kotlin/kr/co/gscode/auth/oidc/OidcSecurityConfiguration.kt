@@ -134,8 +134,14 @@ class OidcSecurityConfiguration {
                                         httpSession.getAttribute(ConcurrentOidcRequestRepository.BROWSER_TOKEN) as? String
                                             ?: browserCookies.read(request)
                                     sessions
-                                        .browserLogin(claims.subject, claims.name, claims.email, claims.employeeNo, existing)
-                                        .also { httpSession.setAttribute(ConcurrentOidcRequestRepository.BROWSER_TOKEN, it.browserToken) }
+                                        .browserLogin(
+                                            claims.subject,
+                                            claims.name,
+                                            claims.email,
+                                            existing,
+                                            claims.employeeNo,
+                                            claims.department,
+                                        ).also { httpSession.setAttribute(ConcurrentOidcRequestRepository.BROWSER_TOKEN, it.browserToken) }
                                 }
                             request.changeSessionId()
                             cookies.set(response, grant)

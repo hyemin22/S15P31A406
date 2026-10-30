@@ -84,13 +84,13 @@ class AuthApplicationTests {
         jdbc.update("DELETE FROM member")
     }
 
-    private fun login() = sessions.login("synthetic-subject", "테스트 사용자", "test@example.invalid", "synthetic-001")
+    private fun login() = sessions.login("synthetic-subject", "테스트 사용자", "test@example.invalid", "TEST-001", "Synthetic Department")
 
     @Test
     fun `내 정보는 검증된 토큰의 회원만 조회하고 개인정보를 캐시하지 않는다`() {
         val grant = login()
         val access = sessions.refresh(grant.token)
-        sessions.login("other-subject", "다른 사용자", "other@example.invalid", "other-001")
+        sessions.login("other-subject", "다른 사용자", "other@example.invalid")
         mvc
             .get("/api/v1/users/me?memberId=999999") {
                 header("Authorization", "Bearer ${access.accessToken}")
@@ -99,7 +99,8 @@ class AuthApplicationTests {
                 header { string("Cache-Control", "no-store") }
                 jsonPath("$.data.name") { value("테스트 사용자") }
                 jsonPath("$.data.email") { value("test@example.invalid") }
-                jsonPath("$.data.employeeNo") { value("synthetic-001") }
+                jsonPath("$.data.employeeNo") { value("TEST-001") }
+                jsonPath("$.data.department") { value("Synthetic Department") }
                 jsonPath("$.data.role") { value("DEVELOPER") }
                 jsonPath("$.data.ssoSubject") { doesNotExist() }
             }

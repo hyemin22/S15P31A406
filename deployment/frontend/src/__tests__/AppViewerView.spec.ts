@@ -123,6 +123,8 @@ beforeEach(() => {
   vi.mocked(listFavorites).mockResolvedValue({ data: [FAVORITE], page: 1, totalCount: 1 })
   vi.mocked(addFavorite).mockResolvedValue()
   getSession().info.value = {
+    employeeNo: null,
+    department: null,
     memberId: '11',
     name: '테스트 사용자',
     email: 'tester@example.invalid',
@@ -288,6 +290,8 @@ describe('포털 안의 앱 보기', () => {
 
   it('다른 제작자의 확인용 주소나 미배포 운영 주소는 iframe을 만들지 않는다', async () => {
     getSession().info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '99',
       name: '다른 사용자',
       email: 'tester@example.invalid',
@@ -305,6 +309,8 @@ describe('포털 안의 앱 보기', () => {
 
   it('권한 있는 승인자는 확인용 앱을 직접 열 수 있다', async () => {
     getSession().info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '99',
       name: '승인자',
       email: 'tester@example.invalid',
@@ -594,6 +600,8 @@ describe('앱 보기 「공유 링크」', () => {
 
   it('앱을 열 수 없으면 공유 링크 버튼을 두지 않는다', async () => {
     getSession().info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '99',
       name: '다른 사용자',
       email: 'tester@example.invalid',

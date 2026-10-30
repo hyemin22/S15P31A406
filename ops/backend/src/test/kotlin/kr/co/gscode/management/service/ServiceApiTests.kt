@@ -179,7 +179,7 @@ class ServiceApiTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `모르는 정렬 값은 400이고 부서로 거르면 빈 목록이다`() {
+        fun `모르는 정렬 값은 400이고 없는 부서로 거르면 빈 목록이다`() {
             insertApp("app")
 
             get("/api/v1/admin/services?sort=cpu", adminId).andExpect {
@@ -190,6 +190,25 @@ class ServiceApiTests : OpsIntegrationTest() {
                 jsonPath("$.data") { value(empty<Any>()) }
                 jsonPath("$.totalCount") { value(0) }
             }
+        }
+
+        @Test
+        fun `저장된 담당자 부서로 목록을 거르고 사번과 부서를 반환한다`() {
+            val appId = insertApp("profile-app")
+            jdbcTemplate.update(
+                "UPDATE member SET employee_no='TEST-001', department='Synthetic Department' WHERE member_id=(SELECT owner_id FROM app WHERE app_id=?)",
+                appId,
+            )
+            mockMvc
+                .get("/api/v1/admin/services") {
+                    header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(adminId, setOf(PlatformRole.ADMIN)))
+                    param("department", "Synthetic Department")
+                }.andExpect {
+                    status { isOk() }
+                    jsonPath("$.totalCount") { value(1) }
+                    jsonPath("$.data[0].owner.employeeNo") { value("TEST-001") }
+                    jsonPath("$.data[0].owner.department") { value("Synthetic Department") }
+                }
         }
 
         @Test
@@ -393,10 +412,9 @@ class ServiceApiTests : OpsIntegrationTest() {
         name: String,
     ): Long =
         insertReturningId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role) VALUES (?, ?, ?, ?::member_role) RETURNING member_id",
             name,
             "sso-$name",
-            "E-$name",
             "$name@example.com",
             role,
         )

@@ -13,6 +13,8 @@ export interface LoginInfo {
   memberId: string
   name: string
   email: string
+  employeeNo: string | null
+  department: string | null
   roles: string[]
   expiresAt: number
   /** 옛 형식 회원이거나 꺼진 테넌트면 null입니다. */
@@ -20,7 +22,9 @@ export interface LoginInfo {
 }
 
 // 클레임은 화면 표시 전용입니다. 실제 접근 권한은 API 서버가 검증합니다.
-function readInfo(token: string): Omit<LoginInfo, 'name' | 'email' | 'identityProvider'> {
+function readInfo(
+  token: string,
+): Omit<LoginInfo, 'name' | 'email' | 'employeeNo' | 'department' | 'identityProvider'> {
   const encoded = token.split('.')[1]
   if (!encoded) throw new Error('인증 응답을 확인할 수 없습니다.')
   const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
@@ -186,6 +190,8 @@ export function createSession(baseUrl: string) {
         String(profile?.memberId) !== nextInfo.memberId ||
         typeof profile?.name !== 'string' ||
         typeof profile?.email !== 'string' ||
+        (profile.employeeNo != null && typeof profile.employeeNo !== 'string') ||
+        (profile.department != null && typeof profile.department !== 'string') ||
         typeof profile?.role !== 'string' ||
         (profile.identityProvider != null && !isIdentityProvider(profile.identityProvider))
       )
@@ -196,6 +202,8 @@ export function createSession(baseUrl: string) {
         ...nextInfo,
         name: profile.name,
         email: profile.email,
+        employeeNo: profile.employeeNo ?? null,
+        department: profile.department ?? null,
         roles: [profile.role],
         identityProvider: profile.identityProvider ?? null,
       }

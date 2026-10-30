@@ -46,6 +46,8 @@ function notification(id: number, overrides: Partial<NotificationItem> = {}): No
 const wrappers: VueWrapper[] = []
 function signInAs(roles: string[]) {
   getSession().info.value = {
+    employeeNo: null,
+    department: null,
     memberId: '11',
     name: '홍길동',
     email: 'developer@example.invalid',

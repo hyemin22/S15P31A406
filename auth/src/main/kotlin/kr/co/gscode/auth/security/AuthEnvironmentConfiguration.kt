@@ -14,8 +14,8 @@ class AuthEnvironmentConfiguration(
     init {
         val profiles = environment.activeProfiles.toSet().intersect(setOf("local", "dev", "prod"))
         require(profiles.size <= 1) { "local, dev, prod 프로필을 함께 활성화할 수 없습니다." }
-        require(!oidc.localEmployeeNumberFallback || profiles == setOf("local")) {
-            "임시 사번은 local 프로필의 명시적인 테스트 설정에서만 사용할 수 있습니다."
+        require(!oidc.localCorpCallbackEnabled || profiles == setOf("local")) {
+            "localhost:3000 회사 콜백 중계는 local 프로필에서만 사용할 수 있습니다."
         }
         require(browser.secureCookie) { "인증 환경에서는 Secure 리프레시 쿠키가 필요합니다." }
         require(environment.getProperty("server.servlet.session.cookie.name") == "__Host-gscode_oidc") {

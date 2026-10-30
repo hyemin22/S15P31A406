@@ -55,6 +55,8 @@ describe('공통 에러 페이지', () => {
     const target = { name: 'error', meta: { requiresAuth: true, errorPage: true } }
     expect(await checkAccess(session, target)).toMatchObject({ name: 'auth' })
     session.info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '1',
       name: '테스트',
       email: 'test@example.invalid',
@@ -78,6 +80,8 @@ describe('공통 에러 페이지', () => {
     }
     const session = getSession()
     session.info.value = {
+      employeeNo: null,
+      department: null,
       memberId: '1',
       name: '테스트',
       email: 'test@example.invalid',

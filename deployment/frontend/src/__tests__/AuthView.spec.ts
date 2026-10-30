@@ -66,6 +66,8 @@ describe('App', () => {
                 memberId: 42,
                 name: '테스트 사용자',
                 email: 'test@example.invalid',
+                employeeNo: 'TEST-001',
+                department: 'SSAFY 프로젝트',
                 role: 'DEVELOPER',
               },
             }),
@@ -77,6 +79,8 @@ describe('App', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('테스트 사용자')
     expect(wrapper.text()).toContain('test@example.invalid')
+    expect(wrapper.get('[data-testid="employee-number"]').text()).toBe('TEST-001')
+    expect(wrapper.get('[data-testid="department"]').text()).toBe('SSAFY 프로젝트')
     expect(wrapper.text()).toContain('현업 개발자')
     expect(wrapper.text()).not.toContain(payload)
     await wrapper.find('button').trigger('click')

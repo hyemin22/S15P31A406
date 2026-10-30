@@ -626,8 +626,8 @@ class LifecycleApiTests : OpsIntegrationTest() {
     /** 담당자가 아닌 다른 현업자. */
     private fun insertOtherDeveloper(): Long =
         insertReturningId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role) " +
-                "VALUES ('다른 현업자', 'sso-other', 'E-OTHER', 'other@example.com', 'DEVELOPER') RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role) " +
+                "VALUES ('다른 현업자', 'sso-other', 'other@example.com', 'DEVELOPER') RETURNING member_id",
         )
 
     private fun org.springframework.test.web.servlet.MockHttpServletRequestDsl.archiveBody(
@@ -734,10 +734,9 @@ class LifecycleApiTests : OpsIntegrationTest() {
         name: String,
     ): Long =
         insertReturningId(
-            "INSERT INTO member (name, sso_subject, employee_no, email, role) VALUES (?, ?, ?, ?, ?::member_role) RETURNING member_id",
+            "INSERT INTO member (name, sso_subject, email, role) VALUES (?, ?, ?, ?::member_role) RETURNING member_id",
             name,
             "sso-$role",
-            "E-$role",
             "$role@example.com",
             role,
         )
