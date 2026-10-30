@@ -69,6 +69,8 @@ OPS_BUCKET=$($TF output -json s3_buckets | sed -nE 's/.*"ops" *: *"([^"]+)".*/\1
 SSM_PREFIX=$($TF output -raw ssm_prefix)
 APP_ENV_PREFIX=$($TF output -raw app_env_prefix)
 APP_ENV_READER_ROLE_ARN=$($TF output -raw app_env_reader_role_arn)
+# 앱 pod가 앱 DB에 IAM 인증으로 접속할 공용 역할(app-db.tf). 배포 플랫폼이 Pod Identity 연결을 만들 때 넘깁니다(ADR 0035).
+APP_DB_CONNECT_ROLE_ARN=$($TF output -raw app_db_connect_role_arn)
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
 cat <<EOF
@@ -79,9 +81,11 @@ cat <<EOF
                   (정적 게이트웨이 → $STATIC_BUCKET_DOMAIN, ALB 인증서 $ACM_CERTIFICATE_ARN)
 사용자 앱          Argo CD가 $DEPLOY_REPO_URL ($DEPLOY_REPO_BRANCH)를 반영, 주소 *.$BASE_DOMAIN
                   (앱 전용 DB는 $RDS_HOST:5432에 RDS IAM 인증, 리전 $REGION. env.databaseServer)
+                  (크기 확인 이미지는 배포 정의 저장소 platform/size-guard.yaml, 배포 플랫폼과 같은 태그)
 플랫폼 앱          Argo CD가 $PLATFORM_REPO_URL ($PLATFORM_APPS_REVISION)의 infra/helm/platform-apps를 반영
                   (이미지 $ECR_REGISTRY, 태그는 배포 정의 저장소 platform/values.yaml, 비밀값 Parameter Store $SSM_PREFIX)
                   (사용자 앱 환경 변수는 Parameter Store $APP_ENV_PREFIX, ClusterSecretStore gscode-app-parameter-store)
+                  (앱 전용 DB: 클러스터 $CLUSTER_NAME, 공용 역할 $APP_DB_CONNECT_ROLE_ARN, 백업 버킷 $OPS_BUCKET)
 로그 수집기        Argo CD가 Fluent Bit 차트 $FLUENT_BIT_CHART_VERSION과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/log-collector를 반영
                   (Loki 주소·전송 비밀번호는 Parameter Store $SSM_PREFIX/ops/loki-url, $SSM_PREFIX/monitoring/loki-push-password)
 지표 수집기        Argo CD가 prometheus 차트 $METRICS_CHART_VERSION(Agent 모드)과 $PLATFORM_REPO_URL ($PLATFORM_REPO_BRANCH)의 infra/k8s/eks/metrics-collector를 반영
@@ -272,6 +276,9 @@ spec:
           - {name: global.aws.opsBucket, value: "$OPS_BUCKET"}
           - {name: global.ssmPrefix, value: "$SSM_PREFIX"}
           - {name: global.appEnvSsmPrefix, value: "$APP_ENV_PREFIX"}
+          # 배포 플랫폼의 앱 전용 DB(ADR 0035 15절). 주소·리전·백업 버킷은 위 global 값을 씁니다.
+          - {name: appDb.eksCluster, value: "$CLUSTER_NAME"}
+          - {name: appDb.connectRoleArn, value: "$APP_DB_CONNECT_ROLE_ARN"}
     - repoURL: $DEPLOY_REPO_URL
       targetRevision: $DEPLOY_REPO_BRANCH
       ref: values
@@ -415,6 +422,12 @@ spec:
     targetRevision: $DEPLOY_REPO_BRANCH
     path: argocd
     helm:
+      # 크기 확인 이미지(env.databaseServer.sizeGuard.image)는 배포 플랫폼 이미지와 태그가 같아야 해서 이 파일에 두지 않습니다.
+      # 플랫폼 저장소 master 파이프라인(deploy-platform-tags.sh)이 platform/values.yaml의 deploymentBackend 태그를 바꿀 때
+      # 같은 커밋에서 platform/size-guard.yaml을 씁니다. 파일이 아직 없으면 크기 확인 단계 없이 Flyway만 돕니다.
+      valueFiles:
+        - ../platform/size-guard.yaml
+      ignoreMissingValueFiles: true
       valuesObject:
         repoURL: $DEPLOY_REPO_URL
         revision: $DEPLOY_REPO_BRANCH
@@ -436,12 +449,16 @@ spec:
             secretStore: gscode-app-parameter-store
             keyPrefix: $APP_ENV_PREFIX
           # 앱 전용 DB(ADR 0035 3절): 앱 pod는 공용 RDS에 RDS IAM 인증(EKS Pod Identity)으로 접속합니다. 비밀번호가 없습니다.
-          # 크기 확인 단계(sizeGuard)는 아직 넣지 않습니다(배포 플랫폼 이미지 태그와 함께 넣을 남은 일, ADR 0035 15절).
+          # 크기 확인 단계(ADR 0035 4·13절): Flyway 뒤에 배포 플랫폼 이미지의 SizeGuardMainKt가 모든 테이블에 크기 확인 트리거를 다시 붙입니다.
+          # 이미지는 위 valueFiles(platform/size-guard.yaml)에서 받고, 명령만 여기 둡니다. 서비스 노드 역할이 ECR을 읽을 수 있습니다.
           databaseServer:
             host: $RDS_HOST
             port: 5432
             iam: true
             region: $REGION
+            sizeGuard:
+              command: ["java", "-cp", "/app/app.jar", "-Dloader.main=kr.co.gscode.deployment.appdb.guard.SizeGuardMainKt", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+              args: []
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

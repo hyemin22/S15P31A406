@@ -212,6 +212,9 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "a
       - 새 이미지·ECR 저장소를 만들지 않습니다. IAM 토큰은 AWS SDK(Pod Identity 기본 자격 증명)로 만들고, 문장은 JDBC로 한 트랜잭션에서 실행합니다. `aws` CLI·`psql`이 필요 없습니다.
       - 트리거를 하나라도 붙이지 못하면 종료 코드 1로 Job이 실패합니다. 출력에 비밀번호·토큰을 남기지 않습니다.
       - 이미지 확인은 플랫폼 CI(`image-deployment-backend`)가 PG16 도구와 이 진입점을 실행해 봅니다.
+      - **태그 따라가기(S15P31A406-387)**: 명령은 `bootstrap.sh`가 루트 Application의 `valuesObject`에 넣고, 이미지는 루트 Application이 값 파일로 읽는 배포 정의 저장소의 `platform/size-guard.yaml`에 둡니다. 플랫폼 저장소 master 파이프라인(`deploy-platform-tags.sh`)이 `platform/values.yaml`의 `deploymentBackend` 태그를 커밋할 때 같은 커밋에서 이 파일을 `<ECR>/gscode/deployment-backend:<그 태그>`로 씁니다. 그래서 릴리스마다 bootstrap을 다시 돌리지 않아도 배포 플랫폼과 같은 태그를 씁니다. 파일이 없으면(`ignoreMissingValueFiles`) 크기 확인 단계 없이 Flyway만 돕니다.
+      - 이미지 태그가 바뀌면 루트 Application 값이 바뀌어 앱 DB를 쓰는 release가 모두 다시 동기화되고, PreSync Job이 한 번씩 돕니다. 적용할 마이그레이션이 없으면 Flyway는 아무것도 하지 않고 크기 확인 트리거만 다시 붙입니다(같은 결과).
+      - 서비스 노드 역할에 `AmazonEC2ContainerRegistryReadOnly`가 있어 플랫폼 ECR 저장소(`gscode/deployment-backend`)를 그대로 받습니다. 저장소 정책은 없습니다.
 - **실패한 마이그레이션은 롤백됩니다.** PostgreSQL은 DDL도 트랜잭션으로 처리합니다. Flyway는 기본값으로 스크립트마다 트랜잭션을 쓰므로 **`spring.flyway.group=true`로 대기 중인 마이그레이션 전체를 한 트랜잭션**으로 묶습니다. 셋 중 둘째가 실패해도 첫째까지 되돌아갑니다. `mixed=false`, `out-of-order=false`, `clean-disabled=true`, `validate-on-migrate=true`입니다.
 - **트랜잭션 밖에서 도는 문장은 가드레일 규칙으로 금지**합니다(Jenkins 정적 검사, 14). `CREATE/DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `VACUUM`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`, 트랜잭션 제어(`BEGIN`, `COMMIT`, `ROLLBACK`), 스크립트 설정 `executeInTransaction=false`, Java 마이그레이션입니다. 마이그레이션은 `src/main/resources/db/migration/V*__*.sql`만 둡니다. 복제본은 다른 연결이 없어 `CONCURRENTLY`가 필요 없습니다.
 - 확인용 배포가 테스트 DB를 매번 새로 복제하므로, 아직 공개하지 않은 마이그레이션 파일은 고쳐도 체크섬 오류가 나지 않습니다. **이미 공개된 마이그레이션 파일을 고치면** 다음 배포에서 검증이 실패합니다. 가드레일이 로컬 검사에서 미리 알립니다(공개 DB의 `flyway_schema_history`와 비교).
@@ -674,7 +677,8 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 - **쓰기 중인 트랜잭션 찾기**: 쓰기 잠금 때 기다릴 세션은 `pg_locks`에서 자기 트랜잭션 ID 잠금(`transactionid`, `ExclusiveLock`)을 가진 제한 계정 세션입니다. DB 제공 계정은 앱 역할의 권한을 물려받지 않아(`createrole_self_grant = 'set'`) `pg_stat_activity`의 `backend_xid`가 보이지 않지만, `pg_locks`는 누구나 읽을 수 있습니다.
 - **로컬·pgaudit**: pgaudit가 없는 서버(로컬)에서는 역할에 `pgaudit.log`를 걸지 않습니다.
 - **테스트**: 단위 테스트(이름·HMAC·IAM 토큰 서명·역할 설정·Pod Identity·CloudWatch·kubectl Secret은 가짜 클라이언트)와 Testcontainers PostgreSQL 16 통합 테스트(DB 만들기, 역할 권한, 크기 트리거, 쓰기 잠금, 용량 예약, 복제·백업·복원, 지우기). 복제·백업 테스트는 PG16 도구가 있어야 하므로 CI 잡 `deployment-app-db-tests`가 따로 돌립니다.
-- **남은 일**(작업 3 범위 중 이 MR 밖): 1분 크기 측정의 주기 실행과 80%·한도 초과 알림, ERR-ADB-01·앱 몫 80% 관리자 알림, 「공간 정리」(`VACUUM FULL`), 복제 수를 올릴 때 제한 계정 연결 한도(`2 × 복제 수 + 1`) 바꾸기, 배포 플랫폼 운영 환경 변수(플랫폼 앱 차트)와 `env.databaseServer.sizeGuard` 값 넣기.
+- **남은 일**(작업 3 범위 중 이 MR 밖): 1분 크기 측정의 주기 실행과 80%·한도 초과 알림, ERR-ADB-01·앱 몫 80% 관리자 알림, 「공간 정리」(`VACUUM FULL`), 복제 수를 올릴 때 제한 계정 연결 한도(`2 × 복제 수 + 1`) 바꾸기. 배포 플랫폼 운영 환경 변수와 `env.databaseServer.sizeGuard`는 S15P31A406-387에서 넣었습니다(아래 「운영 설정」).
+- **운영 설정(S15P31A406-387)**: 플랫폼 앱 차트(`infra/helm/platform-apps`)의 `appDb.enabled`가 `APP_DB_ENABLED`이고 `true`로 켰습니다. 켜면 `APP_DB_AUTH=iam`, `APP_DB_HOST`(비우면 `global.db.host`), `APP_DB_PORT`, `APP_DB_RDS_INSTANCE_ID`(비우면 RDS 주소의 첫 부분), `APP_DB_EKS_CLUSTER`, `APP_DB_CONNECT_ROLE_ARN`, `APP_DB_BACKUP_BUCKET`(비우면 운영 관리 버킷)을 넣습니다. 클러스터 이름과 공용 역할 ARN(계정 ID 포함)은 `bootstrap.sh`가 Terraform 출력으로 `appDb.eksCluster`·`appDb.connectRoleArn`에 넣고, 값이 없으면 차트가 그리지 않습니다. 운영 관리 백엔드는 아직 앱 DB 백업·삭제(12절, INT-06)를 구현하지 않아 앱 DB 설정이 없습니다.
 
 ### 16. 확인용 배포 연결 (작업 6, S15P31A406-346)
 

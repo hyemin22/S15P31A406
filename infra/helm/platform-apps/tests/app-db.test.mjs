@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// 배포 플랫폼의 앱 전용 DB 설정(ADR 0035 15절, S15P31A406-387). 운영은 RDS IAM 인증으로 켜고, Terraform 출력 값은 bootstrap.sh가 넣습니다.
+const chart = fileURLToPath(new URL('../', import.meta.url))
+const helm = process.env.HELM_BINARY || 'helm'
+const base = ['--set-string', 'global.imageRegistry=registry.example.invalid',
+  '--set-string', 'global.db.host=gscode.abc123.us-east-2.rds.amazonaws.com',
+  ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend']
+    .flatMap((name) => ['--set-string', 'images.' + name + '.tag=verification'])]
+// bootstrap.sh가 platform-apps Application에 넣는 값과 같습니다.
+const bootstrap = ['--set-string', 'global.aws.opsBucket=gscode-ops-123456789012',
+  '--set-string', 'appDb.eksCluster=gscode',
+  '--set-string', 'appDb.connectRoleArn=arn:aws:iam::123456789012:role/gscode-app-db-connect']
+const helmTemplate = (...options) => execFileSync(helm, ['template', 'verification', chart, '--namespace', 'gscode', ...base, ...options], {
+  encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+}).replaceAll('\r\n', '\n')
+const deployment = (yaml, name) => yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: Deployment\n') &&
+  part.includes('\nmetadata:\n  name: ' + name + '\n'))
+const env = (part, key) => part.match(new RegExp('- \\{name: ' + key + ', value: "([^"]*)"\\}'))?.[1]
+
+test('배포 플랫폼은 앱 DB를 켜고 운영 RDS IAM 인증 설정을 모두 받는다', () => {
+  const part = deployment(helmTemplate(...bootstrap), 'deployment-backend')
+  assert.equal(env(part, 'APP_DB_ENABLED'), 'true')
+  assert.equal(env(part, 'APP_DB_AUTH'), 'iam')
+  // 플랫폼 DB와 같은 RDS이고, CloudWatch 차원은 RDS 주소의 첫 부분(인스턴스 이름)입니다.
+  assert.equal(env(part, 'APP_DB_HOST'), 'gscode.abc123.us-east-2.rds.amazonaws.com')
+  assert.equal(env(part, 'APP_DB_PORT'), '5432')
+  assert.equal(env(part, 'APP_DB_RDS_INSTANCE_ID'), 'gscode')
+  assert.equal(env(part, 'APP_DB_EKS_CLUSTER'), 'gscode')
+  assert.equal(env(part, 'APP_DB_CONNECT_ROLE_ARN'), 'arn:aws:iam::123456789012:role/gscode-app-db-connect')
+  assert.equal(env(part, 'APP_DB_BACKUP_BUCKET'), 'gscode-ops-123456789012')
+  assert.equal(env(part, 'AWS_REGION'), 'us-east-2')
+  // 운영은 비밀번호·로컬 키·S3 주소를 쓰지 않습니다(DB 제공 계정도 IAM 토큰으로만 로그인).
+  for (const key of ['APP_DB_PROVISIONER_PASSWORD', 'APP_DB_LOCAL_PASSWORD_KEY', 'APP_DB_BACKUP_ENDPOINT', 'APP_DB_BACKUP_ACCESS_KEY', 'APP_DB_KUBE_CONTEXT']) {
+    assert.doesNotMatch(part, new RegExp('name: ' + key + '\\b'))
+  }
+})
+
+test('백업 버킷은 가이드 버킷 이름에서 만든 운영 관리 버킷을 쓰고, 값을 지정하면 그 값을 쓴다', () => {
+  const derived = ['--set-string', 'global.aws.guidesBucket=gscode-guides-123456789012', ...bootstrap.slice(2)]
+  assert.equal(env(deployment(helmTemplate(...derived), 'deployment-backend'), 'APP_DB_BACKUP_BUCKET'), 'gscode-ops-123456789012')
+  const named = helmTemplate(...bootstrap, '--set-string', 'appDb.backupBucket=custom-backup', '--set-string', 'appDb.rdsInstanceId=custom-db')
+  assert.equal(env(deployment(named, 'deployment-backend'), 'APP_DB_BACKUP_BUCKET'), 'custom-backup')
+  assert.equal(env(deployment(named, 'deployment-backend'), 'APP_DB_RDS_INSTANCE_ID'), 'custom-db')
+})
+
+test('앱 DB 설정은 배포 플랫폼에만 넣는다', () => {
+  const yaml = helmTemplate(...bootstrap)
+  for (const name of ['auth', 'ops-backend']) {
+    assert.doesNotMatch(deployment(yaml, name), /APP_DB_/)
+  }
+})
+
+test('끄면 APP_DB_ENABLED=false만 넣고 bootstrap 값 없이도 그려진다', () => {
+  const part = deployment(helmTemplate('--set', 'appDb.enabled=false'), 'deployment-backend')
+  assert.equal(env(part, 'APP_DB_ENABLED'), 'false')
+  assert.equal(env(part, 'APP_DB_CONNECT_ROLE_ARN'), undefined)
+})
+
+test('켠 채 bootstrap 값이 없으면 그리지 않는다', () => {
+  for (const missing of ['appDb.eksCluster', 'appDb.connectRoleArn', 'global.aws.opsBucket']) {
+    const options = []
+    for (let i = 0; i < bootstrap.length; i += 2) {
+      if (!bootstrap[i + 1].startsWith(missing + '=')) options.push(bootstrap[i], bootstrap[i + 1])
+    }
+    assert.throws(() => helmTemplate(...options), new RegExp(missing.replace('.', '\\.').replace('global\\.aws\\.opsBucket', 'opsBucket')))
+  }
+})
