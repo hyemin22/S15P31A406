@@ -43,6 +43,7 @@
 ### Envoy Gateway
 
 - ALB가 TLS(ACM 와일드카드 인증서)를 끝내고 모든 호스트를 Envoy Gateway로 보냅니다. 앱별 주소는 ALB 규칙이 아니라 HTTPRoute가 나눕니다.
+- (S15P31A406-389 추가) ALB는 보안 그룹(`inbound-cidrs`)으로 Parameter Store `/gscode/prod/network/allowed-cidrs`에 넣은 사내·운영 서버 대역에서만 받습니다. 값이 없으면 전체 공개입니다. WAF는 쓰지 않습니다. 앱 접근 인증은 그대로 둡니다.
 - 사용자 앱의 HTTPRoute에는 외부 인증 `SecurityPolicy`를 붙입니다. 인증 서버는 요청 헤더(호스트, 경로, 쿠키)만 받아 허용·거부를 답하고, 요청 본문과 응답을 중계하지 않습니다.
 - 허용할 때 인증 서버가 준 사용자 헤더(`X-GSCode-Member-Id` 등)만 앱으로 넘깁니다. 사용자가 보낸 같은 이름의 헤더는 HTTPRoute에서 먼저 지웁니다.
 - 맞는 HTTPRoute가 없는 주소(등록되지 않은 호스트, 배포 전이거나 지운 앱의 공개·확인용 주소)는 404입니다. 빈 화면 대신 GSCode 404 안내 화면(플랫폼 소개, 「이전 페이지로」, 「플랫폼 홈으로」)을 보여 줍니다(S15P31A406-241).
