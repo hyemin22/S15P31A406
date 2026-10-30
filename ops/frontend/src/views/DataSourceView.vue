@@ -205,9 +205,6 @@ async function confirmDelete() {
 
 <template>
   <PageHeader title="데이터 소스">
-    <template #description>
-      <p>현업자가 프로젝트 등록과 공개 요청에서 고를 수 있는 데이터 소스를 관리합니다.</p>
-    </template>
     <template #actions>
       <x-button
         shape="solid"
