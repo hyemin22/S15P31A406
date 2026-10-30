@@ -226,7 +226,7 @@ PLATFORM_REPO_READ_USERNAME=<…> PLATFORM_REPO_READ_TOKEN=<…> \
 | Envoy Gateway, Argo CD | `envoy-gateway-system`, `argocd`, 플랫폼 노드 |
 | Argo CD Application `gscode-platform` | 플랫폼 저장소 `master`의 `infra/k8s/eks`(Gateway, Nginx 정적 게이트웨이, ALB Ingress)를 반영. S3 주소·인증서 ARN은 kustomize 패치로 넣음 |
 | ALB | Load Balancer Controller가 Ingress를 보고 만듦. 스크립트가 주소를 출력 |
-| 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹. 앱 전용 DB 서버 `env.databaseServer`(`rds_endpoint`, 5432, RDS IAM 인증, 리전)를 넣음([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3절) |
+| 루트 Application `gscode-bootstrap` | 배포 정의 저장소 `master`의 사용자 앱. 앱 pod는 서비스 노드 그룹. 앱 전용 DB 서버 `env.databaseServer`(`rds_endpoint`, 5432, RDS IAM 인증, 리전)와 크기 확인 명령(`sizeGuard.command`)을 넣고, 크기 확인 이미지는 배포 정의 저장소 `platform/size-guard.yaml`을 값 파일로 읽음([ADR 0035](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3·4절) |
 | Argo CD Application `gscode-log-collector` | 로그 수집기(Fluent Bit DaemonSet, [ADR 0030](../02-architecture/adr/0030-fluent-bit-log-collector.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/log-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-7) |
 | Argo CD Application `gscode-metrics-collector` | 지표 수집기(Prometheus Agent·kube-state-metrics, [ADR 0032](../02-architecture/adr/0032-eks-metrics-prometheus-agent-remote-write.md)). 공식 차트와 플랫폼 저장소 `master`의 `infra/k8s/eks/metrics-collector`를 반영. 전송 값이 Parameter Store에 있어야 뜸(10-8) |
 
@@ -392,7 +392,7 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 
 1. **verify**: 바뀐 모듈의 린트·테스트(MR과 같음)
 2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE).
-3. **deploy**: 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). Argo CD가 몇 분 안에 반영합니다.
+3. **deploy**: 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). 같은 커밋에서 앱 DB 크기 확인 이미지 `platform/size-guard.yaml`도 배포 플랫폼 태그에 맞춥니다(`ECR_REGISTRY` 필요, 10-10의 10). Argo CD가 몇 분 안에 반영합니다.
 
 Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `master`에서만 보임)는 다음과 같습니다.
 
@@ -735,7 +735,26 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    aws cloudwatch set-alarm-state --alarm-name gscode-rds-connections-high --state-value ALARM --state-reason "알림 경로 시험"
    ```
 
-10. **배포 플랫폼 앱 DB 기능 켜기**(확인용 배포·공개 승인 전환 작업 S15P31A406-346·347을 릴리스할 때, 그전에는 꺼 둠): 배포 플랫폼 환경 변수에 `APP_DB_ENABLED=true`, `APP_DB_AUTH=iam`, `APP_DB_HOST`(RDS 주소), `APP_DB_RDS_INSTANCE_ID`(`gscode`), `APP_DB_EKS_CLUSTER`, `APP_DB_CONNECT_ROLE_ARN`(Terraform 출력 `app_db_connect_role_arn`), `APP_DB_BACKUP_BUCKET`(운영 관리 버킷)을 넣습니다. 배포 정의 저장소 루트 Application의 `env.databaseServer.sizeGuard`에는 배포 플랫폼 이미지와 [ADR 0035 4절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#4-마이그레이션)의 명령을 넣습니다. 값 목록은 ADR 0035 15절에 있습니다.
+10. **배포 플랫폼 앱 DB 기능 켜기**(S15P31A406-387): 플랫폼 앱 차트의 `appDb.enabled: true`가 `APP_DB_ENABLED=true`이고, 나머지 `APP_DB_*` 값은 차트와 `bootstrap.sh`가 넣습니다(값 목록은 [ADR 0035 15절](../02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md#15-앱-db-제공-모듈-작업-3-s15p31a406-343) 「운영 설정」). 위 1~9를 마친 뒤 다음 순서로 합니다.
+    1. **Terraform**: 새로 적용할 것이 없습니다. `terraform output -raw app_db_connect_role_arn`이 나오는지만 확인합니다(1~4에서 적용).
+    2. **bootstrap 다시 실행**(develop 병합 뒤, master 릴리스 전): 이 변경이 들어간 develop을 받아 `infra/k8s/eks/bootstrap.sh`를 실행해 내용을 확인하고 `--yes`로 다시 실행합니다. Argo CD는 그대로 master 차트를 읽으므로, 지금 master 차트는 새 값(`appDb.*`)을 쓰지 않고 크기 확인 이미지 파일도 아직 없어 운영이 바뀌지 않습니다. `gscode-platform-apps`에 `appDb.eksCluster`·`appDb.connectRoleArn`이, 루트 Application `gscode-bootstrap`에 크기 확인 명령과 값 파일(`../platform/size-guard.yaml`)이 들어갑니다. 차트가 켜진 채 이 값이 없으면 `gscode-platform-apps`가 `appDb.connectRoleArn이 필요합니다`로 동기화에 실패하므로 릴리스보다 먼저 합니다.
+    3. **릴리스**: develop → master 병합. master 파이프라인의 `deploy-platform`이 `platform/values.yaml` 태그와 함께 `platform/size-guard.yaml`을 커밋합니다(CI/CD 변수 `ECR_REGISTRY` 필요). 이번 릴리스에서 새로 올린 이미지가 하나도 없으면 이 job이 건너뛰므로, 다음 플랫폼 이미지 릴리스 때 파일이 생기고 그때까지는 크기 확인 단계 없이 Flyway만 돕니다.
+    4. **데이터 소스 표시 이름(S15P31A406-353, 운영 DB 한 번)**: 운영 DB에 마스터 계정으로 접속해 바꿀 행을 확인하고 바꿉니다. 시드(`prod-seed.sql`)는 이미 있는 행을 고치지 않습니다.
+
+       ```sql
+       SELECT data_source_id, display_name, description
+         FROM data_source
+        WHERE target = 'SHARED_RDBMS' AND key IS NULL AND permission = '{PRIVATE_APP_TABLE}';
+
+       UPDATE data_source
+          SET display_name = '앱 전용 DB',
+              description  = '플랫폼 PostgreSQL에 앱마다 따로 만드는 DB(확인용 배포는 테스트 DB, 공개 승인 뒤에는 공개 DB, ADR 0035)'
+        WHERE target = 'SHARED_RDBMS' AND key IS NULL AND permission = '{PRIVATE_APP_TABLE}';
+       ```
+
+    5. **확인**: `kubectl -n gscode exec deploy/deployment-backend -- env | grep ^APP_DB_`에 `APP_DB_ENABLED=true`와 값 8개가 보이고, `kubectl -n argocd get application gscode-bootstrap -o jsonpath='{.spec.source.helm.valueFiles}'`에 `../platform/size-guard.yaml`이 있습니다. 앱 DB를 켠 확인용 배포 하나로 단계 `App Database`가 끝나고, 마이그레이션 Job `<release>-migrate`에 `size-guard` 컨테이너가 성공했는지 봅니다.
+
+    끄기: `appDb.enabled: false`로 바꿔 릴리스합니다(앱 DB를 쓰는 확인용 배포는 ERR-ADB-11). 크기 확인 단계만 끄려면 배포 정의 저장소의 `platform/size-guard.yaml`을 지웁니다(다음 플랫폼 릴리스가 다시 만듦).
 
 되돌리기: IAM 인증은 `false`로 바꾸면 재부팅 없이 꺼집니다(앱 DB 계정은 접속하지 못하게 됨). 파라미터 그룹을 `default.postgres16`으로 되돌리면 다시 재부팅해야 합니다. 경보·역할·정책은 지워도 플랫폼 앱에 영향이 없습니다.
 

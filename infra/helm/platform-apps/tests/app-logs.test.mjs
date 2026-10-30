@@ -8,7 +8,7 @@ const chart = fileURLToPath(new URL('../', import.meta.url))
 const helm = process.env.HELM_BINARY || 'helm'
 const secretName = 'gscode-deployment-ops-internal-v1'
 const render = (...options) => execFileSync(helm, ['template', 'verification', chart, '--namespace', 'gscode',
-  '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid',
+  '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid', '--set', 'appDb.enabled=false',
   ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend']
     .flatMap((name) => ['--set-string', 'images.' + name + '.tag=verification']), ...options], {
   encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024,

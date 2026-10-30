@@ -77,4 +77,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
