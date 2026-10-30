@@ -8,7 +8,7 @@
 policies/
 ├── common/       # 모든 앱에 적용 (G-01~G-05, G-07, G-08, G-13)
 ├── frontend/     # 프론트엔드 코드에 적용 (G-09)
-└── backend/      # 백엔드 코드에 적용 (G-06, G-10~G-12)
+└── backend/      # 백엔드 코드에 적용 (G-06, G-10~G-12, G-14)
 ```
 
 규칙 목록과 실패 메시지 형식은 [정책과 규칙](../../docs/wiki/02-architecture/guardrail-design.md#정책과-규칙)에 있습니다.
