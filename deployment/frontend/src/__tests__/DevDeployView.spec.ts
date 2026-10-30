@@ -291,4 +291,113 @@ describe('DevDeployView', () => {
 
     expect(wrapper.find('h1').text()).toBe('앱을 찾을 수 없습니다')
   })
+
+  describe('테스트 DB 사용', () => {
+    const FULLSTACK: ProjectDetail = {
+      ...PROJECT,
+      type: 'FE_BE',
+      appDatabase: {
+        enabled: false,
+        available: true,
+        publicDatabase: false,
+        migrationDurationMs: null,
+        migrationWarning: null,
+      },
+    }
+    const NOTICE =
+      '확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. 지금 테스트 DB에 넣은 데이터는 지워집니다.'
+
+    function testDbCheckbox(wrapper: Awaited<ReturnType<typeof mountView>>) {
+      return wrapper.get<HTMLInputElement>('input[type=checkbox]')
+    }
+
+    it('정적 앱이나 앱 DB를 켤 수 없는 서버에서는 선택을 보여 주지 않는다', async () => {
+      const wrapper = await mountView(fetchFor({}))
+      expect(wrapper.text()).not.toContain('테스트 DB 사용')
+
+      const unavailable = await mountView(
+        fetchFor({
+          projects: [
+            { ...FULLSTACK, appDatabase: { ...FULLSTACK.appDatabase!, available: false } },
+          ],
+        }),
+      )
+      expect(unavailable.text()).not.toContain('테스트 DB 사용')
+    })
+
+    it('켜면 안내를 보여 주고 appDatabase true로 요청한다', async () => {
+      const fetchMock = fetchFor({
+        projects: [FULLSTACK],
+        deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
+      })
+      const wrapper = await mountView(fetchMock)
+      expect(wrapper.text()).toContain('테스트 DB 사용')
+      expect(wrapper.text()).not.toContain(NOTICE)
+
+      await testDbCheckbox(wrapper).trigger('click')
+      expect(wrapper.find('[role=note]').text()).toBe(NOTICE)
+      await deployButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/v1/projects/3/deployments/dev',
+        expect.objectContaining({ body: JSON.stringify({ gitRef: 'main', appDatabase: true }) }),
+      )
+    })
+
+    it('이미 켠 앱은 켜진 채로 시작하고, 바꾸지 않으면 appDatabase를 보내지 않는다', async () => {
+      const fetchMock = fetchFor({
+        projects: [{ ...FULLSTACK, appDatabase: { ...FULLSTACK.appDatabase!, enabled: true } }],
+        deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
+      })
+      const wrapper = await mountView(fetchMock)
+      expect(testDbCheckbox(wrapper).element.checked).toBe(true)
+      expect(wrapper.find('[role=note]').text()).toBe(NOTICE)
+
+      await deployButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/v1/projects/3/deployments/dev',
+        expect.objectContaining({ body: JSON.stringify({ gitRef: 'main' }) }),
+      )
+    })
+
+    it('공개 DB가 있으면 끌 수 없게 막고 이유를 보여 준다', async () => {
+      const wrapper = await mountView(
+        fetchFor({
+          projects: [
+            {
+              ...FULLSTACK,
+              appDatabase: { ...FULLSTACK.appDatabase!, enabled: true, publicDatabase: true },
+            },
+          ],
+        }),
+      )
+
+      expect(testDbCheckbox(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[role=note]').text()).toContain(
+        '공개 DB가 있는 앱은 테스트 DB를 끌 수 없습니다.',
+      )
+    })
+
+    it('앱 DB 공간이 모자라면 서버 문구를 보여 준다', async () => {
+      const wrapper = await mountView(
+        fetchFor({
+          projects: [FULLSTACK],
+          deploy: [
+            errorResponse(409, 'ERR-ADB-01', '앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요.'),
+          ],
+        }),
+      )
+
+      await testDbCheckbox(wrapper).trigger('click')
+      await deployButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[role=alert]').text()).toBe(
+        '앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요.',
+      )
+    })
+  })
 })

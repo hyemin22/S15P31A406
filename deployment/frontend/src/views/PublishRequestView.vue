@@ -283,6 +283,14 @@ onMounted(load)
                   · 운영 중 {{ imageVersion(project.deployImageName) }}
                 </template>
               </p>
+              <!-- 마이그레이션이 30초를 넘으면 공개 승인 때 쓰기 잠금이 길어진다고 알립니다(ADR 0035 14절). -->
+              <p
+                v-if="project.appDatabase?.migrationWarning"
+                role="note"
+                class="publish__warning hp-fs--sm"
+              >
+                {{ project.appDatabase.migrationWarning }}
+              </p>
             </div>
             <x-button
               class="hp-fit"
@@ -433,6 +441,12 @@ onMounted(load)
 </template>
 
 <style scoped>
+.publish__warning {
+  padding: var(--x-spacing-xs) var(--x-spacing-sm);
+  border-radius: var(--x-radius-md);
+  background: var(--x-color-bg-warning-tint);
+  color: var(--x-color-fg-highlight);
+}
 .publish,
 .publish__body {
   display: flex;

@@ -14,16 +14,21 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
+import tools.jackson.databind.json.JsonMapper
 import java.io.IOException
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class RestArgoCdClientTest {
     private val builder = RestClient.builder()
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val client = RestArgoCdClient(ArgoCdProperties(BASE_URL, TOKEN), builder)
+    private val jsonMapper = JsonMapper.builder().build()
 
     @Test
     fun `Application의 동기화 상태와 리비전, 헬스 상태를 읽는다`() {
@@ -73,6 +78,91 @@ class RestArgoCdClientTest {
 
         repeat(2) { client.refresh("a") }
         server.verify()
+    }
+
+    @Test
+    fun `마지막 동기화 작업의 결과와 리비전을 읽는다`() {
+        server
+            .expect(requestTo("$BASE_URL/api/v1/applications/a-r1"))
+            .andRespond(
+                withSuccess(
+                    """{"status": {"sync": {"status": "OutOfSync", "revision": "c2"}, "health": {"status": "Missing"},
+                        "operationState": {"phase": "Failed", "message": "one or more synchronization tasks completed unsuccessfully",
+                                           "syncResult": {"revision": "c2"}}}}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        val application = client.findApplication("a-r1")
+
+        assertEquals(ArgoApplication("OutOfSync", "c2", "Missing", "Failed", "c2"), application)
+        assertTrue(checkNotNull(application).isOperationFailed)
+    }
+
+    @Test
+    fun `리소스 트리에서 Job의 마지막 pod를 찾아 migrate 컨테이너의 시작·종료 시각과 종료 코드를 읽는다`() {
+        server
+            .expect(requestTo("$BASE_URL/api/v1/applications/a-r1/resource-tree"))
+            .andRespond(
+                withSuccess(
+                    """{"nodes": [
+                         {"kind": "Pod", "namespace": "app-3", "name": "a-r1-migrate-old", "createdAt": "2026-10-29T01:00:00Z",
+                          "parentRefs": [{"kind": "Job", "name": "a-r1-migrate"}]},
+                         {"kind": "Pod", "namespace": "app-3", "name": "a-r1-migrate-new", "createdAt": "2026-10-29T02:00:00Z",
+                          "parentRefs": [{"kind": "Job", "name": "a-r1-migrate"}]},
+                         {"kind": "Pod", "namespace": "app-3", "name": "a-r1-web", "createdAt": "2026-10-29T03:00:00Z",
+                          "parentRefs": [{"kind": "ReplicaSet", "name": "a-r1"}]}]}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        val pod =
+            """{"status": {"initContainerStatuses": [{"name": "migrate", "state": {"terminated": {"exitCode": 0,
+                 "startedAt": "2026-10-29T02:00:05Z", "finishedAt": "2026-10-29T02:00:47Z"}}}],
+               "containerStatuses": [{"name": "size-guard", "state": {"running": {"startedAt": "2026-10-29T02:00:48Z"}}}]}}"""
+        server
+            .expect(
+                requestTo(
+                    "$BASE_URL/api/v1/applications/a-r1/resource?namespace=app-3&resourceName=a-r1-migrate-new&version=v1&kind=Pod&group=",
+                ),
+            ).andRespond(withSuccess(jsonMapper.writeValueAsString(mapOf("manifest" to pod)), MediaType.APPLICATION_JSON))
+
+        val state = assertNotNull(client.findJobContainer("a-r1", "a-r1-migrate", "migrate"))
+
+        assertEquals("a-r1-migrate-new", state.podName)
+        assertEquals("app-3", state.namespace)
+        assertEquals(0, state.exitCode)
+        assertEquals(Duration.ofSeconds(42), state.duration)
+        server.verify()
+    }
+
+    @Test
+    fun `Job이 없거나 읽지 못하면 null이다`() {
+        server
+            .expect(
+                requestTo("$BASE_URL/api/v1/applications/a-r1/resource-tree"),
+            ).andRespond(withSuccess("""{"nodes": []}""", MediaType.APPLICATION_JSON))
+        server.expect(requestTo("$BASE_URL/api/v1/applications/a-r1/resource-tree")).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        assertNull(client.findJobContainer("a-r1", "a-r1-migrate", "migrate"))
+        assertNull(client.findJobContainer("a-r1", "a-r1-migrate", "migrate"))
+    }
+
+    @Test
+    fun `로그는 줄마다 온 JSON의 내용을 잇고, 권한이 없으면 null이다`() {
+        val logsUrl = "$BASE_URL/api/v1/applications/a-r1/logs?namespace=app-3&podName=p1&container=migrate&tailLines=100&follow=false"
+        server
+            .expect(requestTo(logsUrl))
+            .andRespond(
+                withSuccess(
+                    """{"result": {"content": "Migrating schema to version 2", "last": false}}""" + "\n" +
+                        """{"result": {"content": "ERROR: syntax error", "last": true}}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        server.expect(requestTo(logsUrl)).andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        assertEquals("Migrating schema to version 2\nERROR: syntax error", client.readLogs("a-r1", "app-3", "p1", "migrate", 100))
+        assertNull(client.readLogs("a-r1", "app-3", "p1", "migrate", 100))
     }
 
     private companion object {

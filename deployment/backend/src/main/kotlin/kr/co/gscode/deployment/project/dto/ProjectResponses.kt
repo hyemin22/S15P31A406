@@ -53,6 +53,8 @@ data class ProjectDetailResponse(
     val thumbnailCaptureEnabled: Boolean = false,
     /** 최근 확인용 배포입니다. 화면은 상태가 빌드 중·반영 중인 동안 다시 읽습니다. */
     val latestDevDeployment: LatestDevDeployment? = null,
+    /** 앱 전용 DB(ADR 0035)입니다. 백엔드가 있는 앱(FE_BE)만 있고, 다른 앱은 null입니다. */
+    val appDatabase: AppDatabaseSummary? = null,
 ) {
     data class Owner(
         val memberId: Long,
@@ -99,6 +101,7 @@ data class ProjectDetailResponse(
             gitLab: GitLabProperties,
             favorite: Boolean,
             thumbnailCaptureEnabled: Boolean = false,
+            appDatabase: AppDatabaseSummary? = null,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -134,9 +137,27 @@ data class ProjectDetailResponse(
             favorite = favorite,
             thumbnailCaptureEnabled = thumbnailCaptureEnabled,
             latestDevDeployment = LatestDevDeployment.of(app),
+            appDatabase = appDatabase,
         )
     }
 }
+
+/**
+ * 앱 전용 DB(테스트 DB) 요약입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 11·14절).
+ * 확인용 배포 화면은 「테스트 DB 사용」 선택에, 공개 요청 화면은 마이그레이션 경고에 씁니다. DB 이름·호스트는 주지 않습니다.
+ */
+data class AppDatabaseSummary(
+    @field:Schema(description = "앱 전용 DB를 켰으면 true입니다. 켜면 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다.")
+    val enabled: Boolean,
+    @field:Schema(description = "이 서버에서 앱 전용 DB를 켤 수 있으면 true입니다(기능 플래그). false면 켜는 요청이 ERR-ADB-11입니다.")
+    val available: Boolean,
+    @field:Schema(description = "공개 DB가 있으면 true입니다. 공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다(ERR-ADB-10).")
+    val publicDatabase: Boolean,
+    @field:Schema(description = "지금 확인용 pod가 쓰는 테스트 DB에서 마이그레이션이 걸린 시간(밀리초)입니다. 모르면 null입니다.")
+    val migrationDurationMs: Int?,
+    @field:Schema(description = "마이그레이션이 30초를 넘었을 때의 경고 문구입니다. 공개 승인 때 그동안 공개 앱의 저장이 막힙니다.")
+    val migrationWarning: String?,
+)
 
 /**
  * 앱의 최근 확인용(개발) 배포입니다(PROJ-02, PROJ-08). DB에 둔 요약이라 Jenkins를 부르지 않고 읽습니다([ADR 0031](docs/wiki/02-architecture/adr/0031-dev-deploy-status-summary-in-db.md)).

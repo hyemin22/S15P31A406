@@ -1,10 +1,13 @@
 package kr.co.gscode.deployment.publish.service
 
+import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
+import kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
@@ -34,6 +37,7 @@ class PublishRequestService(
     private val dataSourceRepository: DataSourceRepository,
     private val addresses: ServiceAddressProperties,
     private val appCleanupGuard: AppCleanupGuard,
+    private val appDatabaseService: AppDatabaseService,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
@@ -41,6 +45,8 @@ class PublishRequestService(
      * 이미 공개된 이미지와 같으면 바뀐 것이 없으므로 받지 않습니다(ERR-DEP-10). 승인 직후에는 개발·공개 환경이 같은 이미지를 가리킵니다.
      * 앱 행을 잠그고 확인하므로 같은 앱의 개발 배포 요청(DEP-01)이나 다른 공개 요청과 동시에 들어와도 규칙이 지켜집니다.
      * 운영 관리가 중지했거나 정리 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
+     * 「앱 전용 DB」 데이터 소스가 든 요청은 승인 때 공개 DB를 새로 만들므로, 앱 DB 공간이 모자라면 요청을 저장하기 전에 거절합니다
+     * (ERR-ADB-01, [ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 13절 1차 차단). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
      */
     @Transactional
     fun request(
@@ -64,6 +70,9 @@ class PublishRequestService(
         val dataSourceIds = request.dataSourceIds.distinct()
         val dataSources = dataSourceRepository.findAllById(dataSourceIds)
         if (dataSources.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+        if (appDatabaseService.isEnabled && app.type == AppType.FE_BE && dataSources.any(DevAppDatabaseSettings::isAppDatabaseSource)) {
+            appDatabaseService.checkCapacity()
+        }
 
         val publishRequest =
             PublishRequest(

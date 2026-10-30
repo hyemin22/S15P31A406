@@ -69,27 +69,52 @@ data class Artifact(
 val AppType.isStatic: Boolean
     get() = this == AppType.STATIC_WEBSITE
 
-/** `app.yaml`. 포트·헬스체크·리소스는 차트 기본값을 씁니다. */
+/**
+ * `app.yaml`. 포트·헬스체크·리소스는 차트 기본값을 씁니다.
+ * [appDatabase]가 true면 라우팅 차트가 앱 DB용 ServiceAccount 넷을 만듭니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3절).
+ * 한 번 켜면 끄지 않습니다. false면 줄을 쓰지 않아 앱 DB를 쓰지 않는 앱의 파일은 그대로입니다.
+ */
 data class AppManifest(
     val name: String,
     val domain: String,
     val type: AppType,
     val namespace: String,
+    val appDatabase: Boolean = false,
 ) {
-    fun render(): String = renderFlat("name" to name, "domain" to domain, "type" to type.name, "namespace" to namespace)
+    fun render(): String =
+        renderFlat(
+            "name" to name,
+            "domain" to domain,
+            "type" to type.name,
+            "namespace" to namespace,
+            "appDatabase" to "true".takeIf { appDatabase },
+        )
 
     companion object {
+        /** 지금 파일([current])에 `appDatabase: true`가 있으면 그대로 둡니다. */
         fun of(
             app: App,
             directory: AppDirectory,
-        ) = AppManifest(directory.name, app.domain, app.type, directory.namespace)
+            current: String? = null,
+            appDatabase: Boolean = false,
+        ) = AppManifest(directory.name, app.domain, app.type, directory.namespace, appDatabase || isAppDatabaseOn(current))
+
+        /** `app.yaml`에 `appDatabase: true`가 있는지입니다. */
+        fun isAppDatabaseOn(text: String?): Boolean = text != null && SimpleYaml.parse(text)["appDatabase"] == "true"
     }
 }
+
+/** release가 쓰는 앱 DB입니다(`database: {name, env}`, ADR 0035 3절). [env]는 `dev`·`prod`입니다. */
+data class ReleaseDatabase(
+    val name: String,
+    val env: String,
+)
 
 /**
  * `releases/<배포 ID>/values.yaml`. 컨테이너 앱은 [image], 정적 앱은 [artifact]만 적습니다.
  * [replicas]는 운영 관리가 실행을 멈출 때만 0으로 적고, 비어 있으면 앱 차트 기본값(1)입니다.
  * [envKeys]·[envVersion]은 앱 환경 변수의 이름(쉼표로 이음)과 버전이고 값은 적지 않습니다(ADR 0034). 변수가 없으면 비어 있습니다.
+ * [database]는 앱 DB를 쓰는 release만 적습니다(ADR 0035). 앱 차트가 DB 환경 변수와 PreSync 마이그레이션 Job을 그립니다.
  */
 data class ReleaseManifest(
     val release: String,
@@ -99,6 +124,7 @@ data class ReleaseManifest(
     val replicas: Int? = null,
     val envKeys: String? = null,
     val envVersion: String? = null,
+    val database: ReleaseDatabase? = null,
 ) {
     /** 환경 변수를 [env]로 바꿉니다. null이면 지웁니다. */
     fun withEnv(env: AppEnvRelease?) = copy(envKeys = env?.keys?.joinToString(","), envVersion = env?.version)
@@ -116,7 +142,7 @@ data class ReleaseManifest(
             "replicas" to replicas?.toString(),
             "envKeys" to envKeys,
             "envVersion" to envVersion,
-        )
+        ) + (database?.let { "database:\n  name: ${it.name}\n  env: ${it.env}\n" } ?: "")
 
     companion object {
         fun parse(text: String?): ReleaseManifest? {
@@ -130,6 +156,11 @@ data class ReleaseManifest(
                 (values["replicas"] as? String)?.toIntOrNull(),
                 values["envKeys"] as? String,
                 values["envVersion"] as? String,
+                (values["database"] as? Map<*, *>)?.let { database ->
+                    val name = database["name"] as? String
+                    val env = database["env"] as? String
+                    if (name != null && env != null) ReleaseDatabase(name, env) else null
+                },
             )
         }
     }
