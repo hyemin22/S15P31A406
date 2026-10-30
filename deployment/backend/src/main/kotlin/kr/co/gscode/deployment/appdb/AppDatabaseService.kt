@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.appdb
 import org.slf4j.LoggerFactory
 import org.springframework.transaction.support.TransactionTemplate
 import java.nio.file.Files
+import java.sql.Connection
 
 /**
  * 앱 DB 제공 모듈의 서비스 API입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 작업 3).
@@ -194,6 +195,15 @@ class AppDatabaseService(
 
     /** 앱 DB 크기를 재서 `app_database`에 남깁니다(1분 측정, 13절). 주기 실행과 알림은 부르는 쪽이 정합니다. */
     fun measureSizes(): Map<String, Long> = r.provisioner.databaseSizes().also(repository::updateSizes)
+
+    /**
+     * SQL 콘솔(10절, S15P31A406-348): [database]에 그 환경의 [account] 계정으로 **직접 로그인한** 새 연결을 엽니다.
+     * 공용 계정으로 접속한 뒤 `SET ROLE`로 바꾸지 않습니다(실행할 문장이 `RESET ROLE`로 권한을 되돌릴 수 있음). 부르는 쪽이 닫습니다.
+     */
+    fun connect(
+        database: AppDatabase,
+        account: AppDbAccount,
+    ): Connection = r.connector.endpoint(database.name, AppDbNames.role(database.appId, database.env, account)).connect()
 
     private fun backup(database: AppDatabase): String {
         val key = AppDbBackupStore.key(database.appId, database.name)

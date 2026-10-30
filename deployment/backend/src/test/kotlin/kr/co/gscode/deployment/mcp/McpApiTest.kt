@@ -726,6 +726,8 @@ class McpApiTest(
                 "get_env_variables",
                 "set_env_variable",
                 "delete_env_variable",
+                "get_app_database",
+                "get_app_database_tables",
             )
     }
 }
