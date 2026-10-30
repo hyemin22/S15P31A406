@@ -14,7 +14,7 @@ const DEPLOYMENT_PATHS = ['/api/v1/admin/projects', '/api/v1/admin/data-sources'
   '/api/v1/admin/templates']
 
 const render = () => execFileSync(helm, ['template', 'verification', chart, '--namespace', 'gscode',
-  '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid',
+  '--set-string', 'global.imageRegistry=registry.example.invalid', '--set-string', 'global.db.host=db.example.invalid', '--set', 'appDb.enabled=false',
   ...['auth', 'deploymentBackend', 'deploymentFrontend', 'opsBackend', 'opsFrontend']
     .flatMap((name) => ['--set-string', 'images.' + name + '.tag=verification']),
   '--show-only', 'templates/httproutes.yaml'], {
