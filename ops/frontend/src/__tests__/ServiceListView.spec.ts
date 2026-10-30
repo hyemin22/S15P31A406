@@ -243,6 +243,15 @@ describe('ServiceListView', () => {
     expect(row?.text()).toContain('퇴사')
   })
 
+  it('좁은 창에서 글자가 끊기지 않게 목록 표의 칸은 줄바꿈하지 않고, 조회 조건은 여러 줄로 나눌 수 있다', async () => {
+    const { wrapper } = await mountView()
+
+    const cells = wrapper.findAll('tbody td')
+    expect(cells.length).toBeGreaterThan(0)
+    expect(cells.every((cell) => cell.classes('x-table__cell--nowrap'))).toBe(true)
+    expect(wrapper.find('form.x-filter-box').classes()).toContain('service-list__filters')
+  })
+
   it('카드를 누르면 쿼리를 바꾸고 그 조건으로 목록을 다시 불러온다', async () => {
     const { wrapper, router } = await mountView()
 
