@@ -14,6 +14,8 @@ COPY ops/backend/build.gradle.kts ops/backend/
 COPY common/auth-token/build.gradle.kts common/auth-token/
 COPY common/rules/build.gradle.kts common/rules/
 COPY common/notification-webhook/build.gradle.kts common/notification-webhook/
+# settings.gradle.kts가 :oidc-probe(로컬 OIDC 확인 도구)를 포함하므로 빌드 스크립트만 둡니다. 이미지에는 들어가지 않습니다.
+COPY tools/oidc-probe/build.gradle.kts tools/oidc-probe/
 COPY auth/build.gradle.kts auth/
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
 COPY common/auth-token/src/main/ common/auth-token/src/main/
