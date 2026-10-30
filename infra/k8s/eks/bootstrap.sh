@@ -96,11 +96,19 @@ SG_RULE_LIMIT=$(aws service-quotas get-service-quota --region "$REGION" --servic
 SG_RULE_LIMIT=${SG_RULE_LIMIT%%.*}
 [[ $SG_RULE_LIMIT =~ ^[0-9]+$ ]] || SG_RULE_LIMIT=60
 ALB_INBOUND_CIDRS=$(alb_inbound_cidrs "$ALB_ALLOWED_CIDRS_RAW" "$SG_RULE_LIMIT" "$ALB_LISTEN_PORT_COUNT") || exit 1
+# 허용 목록을 켜면 클러스터 NAT 공인 IP를 늘 더합니다(S15P31A406-391). 운영 관리 헬스체크가 앱 공개 주소를
+# 클러스터 안에서 NAT를 거쳐 ALB로 부르므로, 빠지면 모든 앱이 장애로 판정됩니다. 전체 공개일 때는 더하지 않습니다.
+ALB_NAT_CIDRS=
+if [ "$ALB_INBOUND_CIDRS" != "$ALB_OPEN_CIDR" ]; then
+  ALB_NAT_CIDRS=$($TF output -json nat_public_ips | tr -d '[]" \r\n' | sed -E 's#([^,]+)#\1/32#g')
+  [ -n "$ALB_NAT_CIDRS" ] || { echo "Terraform 출력 nat_public_ips가 비어 있어 허용 목록에 클러스터 NAT를 더하지 못했습니다." >&2; exit 1; }
+  ALB_INBOUND_CIDRS=$(alb_inbound_cidrs "$ALB_ALLOWED_CIDRS_RAW,$ALB_NAT_CIDRS" "$SG_RULE_LIMIT" "$ALB_LISTEN_PORT_COUNT") || exit 1
+fi
 if [ "$ALB_INBOUND_CIDRS" = "$ALB_OPEN_CIDR" ]; then
   ALB_ACCESS="전체 공개($ALB_OPEN_CIDR, Parameter Store $ALB_ALLOWED_CIDRS_PARAM 없음·비어 있음·0.0.0.0/0)"
 else
   ALB_CIDR_COUNT=$(($(printf '%s' "$ALB_INBOUND_CIDRS" | tr -cd , | wc -c) + 1))
-  ALB_ACCESS="허용 대역 ${ALB_CIDR_COUNT}개만(Parameter Store $ALB_ALLOWED_CIDRS_PARAM, 보안 그룹 규칙 $((ALB_CIDR_COUNT * ALB_LISTEN_PORT_COUNT))/$SG_RULE_LIMIT)"
+  ALB_ACCESS="허용 대역 ${ALB_CIDR_COUNT}개만(Parameter Store $ALB_ALLOWED_CIDRS_PARAM + 클러스터 NAT, 보안 그룹 규칙 $((ALB_CIDR_COUNT * ALB_LISTEN_PORT_COUNT))/$SG_RULE_LIMIT)"
 fi
 
 cat <<EOF
