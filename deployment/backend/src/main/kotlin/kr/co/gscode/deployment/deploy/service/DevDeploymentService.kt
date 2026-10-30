@@ -64,7 +64,8 @@ class DevDeploymentService(
      * 심사 대상이 바뀌지 않습니다. 운영 관리가 중지했거나 정리 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
      *
      * [appDatabase]는 앱 전용 DB(테스트 DB)를 켜거나 끕니다([DevAppDatabaseSettings]). 켜진 앱은 Jenkins를 실행하기 전에 앱 DB 공간을 확인하고
-     * 모자라면 ERR-ADB-01입니다(ADR 0035 13절 1차 차단). 거절하면 데이터 소스 변경도 되돌려집니다.
+     * 모자라면 ERR-ADB-01입니다(ADR 0035 13절 1차 차단). 배포할 커밋의 `gscode.yaml`에 마이그레이션 전용 실행 표시가 없으면 ERR-ADB-13입니다.
+     * 거절하면 데이터 소스 변경도 되돌려집니다.
      */
     @Transactional
     fun start(
@@ -84,8 +85,10 @@ class DevDeploymentService(
         if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)
         }
-        gitLabClient.findCommit(repoPath, gitRef) ?: throw BusinessException(ErrorCode.GIT_REF_NOT_FOUND)
-        devAppDatabaseSettings.apply(app, appDatabase)
+        val commit = gitLabClient.findCommit(repoPath, gitRef) ?: throw BusinessException(ErrorCode.GIT_REF_NOT_FOUND)
+        devAppDatabaseSettings.apply(app, appDatabase) {
+            gitLabClient.readFile(repoPath, commit.id, DevAppDatabaseSettings.MANIFEST_PATH)
+        }
 
         val deploymentId = DeploymentId.create(projectId)
         val policy = ruleService.currentPolicy()
@@ -130,7 +133,13 @@ class DevDeploymentService(
         if (dbStep != null && deployStatus != null && dbStep in PREPARING_DATABASE) {
             return response.withDatabase(dbStep, deployStatus, null)
         }
-        val stage = deployManifestService.devDeployStage(app, id)
+        // 앱 DB를 쓰는 배포가 실패하면 배포 정의를 되돌려 release가 없습니다. 다른 배포로 바뀐 것(성공으로 봄)과 섞이지 않게 실패로 둡니다.
+        val stage =
+            if (dbStep != null && deployStatus == DevelopDeployStatus.FAILED) {
+                DevDeployStage.FAILED
+            } else {
+                deployManifestService.devDeployStage(app, id)
+            }
         val platformFailed = latest && deployStatus == DevelopDeployStatus.FAILED
         val base =
             if (platformFailed && (stage == null || stage == DevDeployStage.NOT_DEPLOYED)) {

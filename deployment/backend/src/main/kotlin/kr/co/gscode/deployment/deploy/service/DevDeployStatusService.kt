@@ -160,7 +160,7 @@ class DevDeployStatusService(
         val next = if (committed && notified) DevelopDeployStatus.DEPLOYING else DevelopDeployStatus.SUCCEEDED
         app.advanceDevelopDeploy(id, next)
         accessCache.appsChanged()
-        if (next == DevelopDeployStatus.DEPLOYING) recheckAfterCommit(checkNotNull(app.id), deploymentId)
+        if (next == DevelopDeployStatus.DEPLOYING) recheckAfterCommit(checkNotNull(app.id), deploymentId, database != null)
         // 커밋 뒤 Argo CD 반영을 기다렸다가 확인용 주소의 첫 화면을 썸네일로 찍습니다(직접 올린 썸네일이 없을 때만).
         thumbnailCapture.requestAfterCommit(checkNotNull(app.id), deploymentId, imageName)
         if (next == DevelopDeployStatus.SUCCEEDED) notifyDatabaseReflected(app, deploymentId, true)
@@ -231,16 +231,23 @@ class DevDeployStatusService(
         events.publishEvent(AppDatabaseDevDeployReflected(checkNotNull(app.id), deploymentId, succeeded))
     }
 
-    /** 웹훅 트랜잭션이 커밋된 뒤, Degraded 유예와 시간 초과가 지날 때 한 번씩 다시 확인하게 예약합니다. 되돌린 배포는 예약하지 않습니다. */
+    /**
+     * 웹훅 트랜잭션이 커밋된 뒤, Degraded 유예와 시간 초과가 지날 때 한 번씩 다시 확인하게 예약합니다. 되돌린 배포는 예약하지 않습니다.
+     * 앱 DB를 쓰는 release([usesDatabase])는 마이그레이션 Job 제한 시간만큼 더 기다립니다([DeployManifestService.syncTimeout]).
+     */
     private fun recheckAfterCommit(
         projectId: Long,
         deploymentId: DeploymentId,
+        usesDatabase: Boolean,
     ) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) return
         TransactionSynchronizationManager.registerSynchronization(
             object : TransactionSynchronization {
                 override fun afterCommit() {
-                    listOf(DeployManifestService.DEGRADED_GRACE, DeployManifestService.SYNC_TIMEOUT).forEach { delay ->
+                    listOf(
+                        DeployManifestService.degradedGrace(usesDatabase),
+                        DeployManifestService.syncTimeout(usesDatabase),
+                    ).forEach { delay ->
                         scheduler.schedule(
                             {
                                 try {

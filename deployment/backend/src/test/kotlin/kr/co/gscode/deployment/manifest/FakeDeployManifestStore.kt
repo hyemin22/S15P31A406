@@ -39,6 +39,11 @@ class FakeDeployManifestStore : DeployManifestStore {
 
     override fun read(path: String): String? = files[path]
 
+    override fun readBefore(
+        path: String,
+        commit: String,
+    ): String? = commits.firstOrNull { it.commit.sha == commit }?.before?.get(path)
+
     override fun listFiles(directory: String): List<String> = files.keys.filter { it.startsWith("$directory/") }.sorted()
 
     override fun commit(
@@ -48,12 +53,13 @@ class FakeDeployManifestStore : DeployManifestStore {
         if (failOnCommit) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
         val applied = changes.filterNot { it.isNoop }
         check(applied.isNotEmpty()) { "커밋할 변경이 없습니다." }
+        val before = files.toMap()
         applied.forEach { change ->
             check(files[change.path] == change.previous) { "다른 커밋이 먼저 파일을 바꿨습니다: ${change.path}" }
             if (change.content == null) files.remove(change.path) else files[change.path] = change.content
         }
         val commit = ManifestCommit("commit-${commits.size + 1}", now)
-        commits.add(RecordedCommit(commit, message, applied.map { it.path }.toSet()))
+        commits.add(RecordedCommit(commit, message, applied.map { it.path }.toSet(), before))
         return commit
     }
 
@@ -73,6 +79,8 @@ class FakeDeployManifestStore : DeployManifestStore {
         val commit: ManifestCommit,
         val message: String,
         val paths: Set<String>,
+        /** 이 커밋 전의 파일입니다. */
+        val before: Map<String, String> = emptyMap(),
     )
 }
 

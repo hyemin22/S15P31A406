@@ -248,6 +248,24 @@ class RestGitLabClient(
                 }
         }
 
+    override fun readFile(
+        projectPath: String,
+        ref: String,
+        path: String,
+    ): String? =
+        call {
+            restClient
+                .get()
+                .uri("/projects/{id}/repository/files/{path}/raw?ref={ref}", projectPath, path, ref)
+                .exchange { _, response ->
+                    when {
+                        response.statusCode.is2xxSuccessful -> response.bodyTo(String::class.java).orEmpty()
+                        response.statusCode.isNotAccessible() -> null
+                        else -> throw failure("파일 조회", response.statusCode)
+                    }
+                }
+        }
+
     override fun compareCommits(
         projectPath: String,
         from: String,

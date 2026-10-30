@@ -19,6 +19,7 @@ import kr.co.gscode.deployment.deploy.DevAppDatabaseFlowTest
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.deploy.service.DevAppDatabaseDeployer
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.MANIFEST_WITH_MIGRATE_ONLY
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
 import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
 import kr.co.gscode.deployment.jenkins.PipelineReport
@@ -98,6 +99,7 @@ class AppDatabasePromotionFlowTest(
         jenkins.reset()
         gitLab.reset()
         gitLab.addProject("gscode-apps/notice-board", listOf(branch("main", "2026-10-29T10:00:00+09:00", isDefault = true)))
+        gitLab.putFile("gscode-apps/notice-board", "gscode.yaml", MANIFEST_WITH_MIGRATE_ONLY)
         store.enabled = true
         store.now = OffsetDateTime.now()
         argoCd.enabled = true
