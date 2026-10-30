@@ -23,6 +23,7 @@ object AppSqlRunner {
     ) {
         companion object {
             val OWNER = Limits(statementTimeout = Duration.ofSeconds(10))
+            val ADMIN = Limits(statementTimeout = Duration.ofSeconds(60))
         }
     }
 

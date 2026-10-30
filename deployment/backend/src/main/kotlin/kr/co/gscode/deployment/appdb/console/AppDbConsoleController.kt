@@ -90,19 +90,19 @@ class AppDbConsoleController(
         @RequestParam(defaultValue = "20") @Min(1, message = "1 이상이어야 합니다.") @Max(100, message = "100 이하여야 합니다.") size: Int,
     ): PageResponse<AppSqlAuditResponse> =
         consoleService.auditLogs(currentMemberProvider.currentMemberId(), projectId, env?.let(::parseEnv), page, size)
-
-    /** 경로의 `dev`·`prod`(대소문자 무관)를 환경으로 바꿉니다. */
-    private fun parseEnv(value: String): AppDbEnv =
-        AppDbEnv.entries.firstOrNull { it.code.equals(value, ignoreCase = true) }
-            ?: throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("env", "dev 또는 prod")))
-
-    /** 감사 기록의 요청 IP입니다. 프록시(ALB)를 지나면 `X-Forwarded-For`의 첫 값(Spring `ForwardedHeaderFilter`와 같은 기준)을 씁니다. */
-    private fun clientIp(request: HttpServletRequest): String? =
-        request
-            .getHeader("X-Forwarded-For")
-            ?.split(',')
-            ?.firstOrNull()
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: request.remoteAddr
 }
+
+/** 경로의 `dev`·`prod`(대소문자 무관)를 환경으로 바꿉니다. */
+internal fun parseEnv(value: String): AppDbEnv =
+    AppDbEnv.entries.firstOrNull { it.code.equals(value, ignoreCase = true) }
+        ?: throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError("env", "dev 또는 prod")))
+
+/** 감사 기록의 요청 IP입니다. 프록시(ALB)를 지나면 `X-Forwarded-For`의 첫 값(Spring `ForwardedHeaderFilter`와 같은 기준)을 씁니다. */
+internal fun clientIp(request: HttpServletRequest): String? =
+    request
+        .getHeader("X-Forwarded-For")
+        ?.split(',')
+        ?.firstOrNull()
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: request.remoteAddr
