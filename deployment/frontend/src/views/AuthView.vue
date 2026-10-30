@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import DestinationCard from '@/components/common/DestinationCard.vue'
 import GscLogo from '@/components/layout/GscLogo.vue'
 import { getSession } from '@/auth/runtime'
 import type { IdentityProvider } from '@/auth/session'
@@ -43,9 +42,8 @@ const roleLabels: Record<string, string> = {
   REVIEWER: '승인자',
   ADMIN: '관리자',
 }
-// 운영 관리 화면은 다른 앱이라 같은 탭에서 주소로 옮겨 갑니다. 관리자에게만, 주소가 있을 때만 보여 줍니다.
-const opsUrl = import.meta.env.VITE_OPS_URL || ''
-const showOps = computed(() => info.value?.roles.includes('ADMIN') === true && opsUrl !== '')
+// 내 정보(/account)는 앱 셸 안에서 보여 주므로 화면 전체를 채우지 않습니다. 포털 전환은 헤더 버튼이 맡습니다(S15P31A406-388).
+const inShell = computed(() => route.name === 'account')
 const roles = computed(() => info.value?.roles.map((role) => roleLabels[role] || role).join(', '))
 const expiresAt = computed(() =>
   info.value ? new Date(info.value.expiresAt).toLocaleTimeString('ko-KR') : '',
@@ -58,7 +56,7 @@ async function logout() {
 </script>
 
 <template>
-  <main class="auth">
+  <component :is="inShell ? 'div' : 'main'" class="auth" :class="{ 'auth--in-shell': inShell }">
     <section class="auth__card" aria-labelledby="page-title" :aria-busy="busy">
       <header class="auth__header">
         <div class="auth__brand">
@@ -115,24 +113,6 @@ async function logout() {
             @click="logout"
           />
           <p class="auth__note auth__note--center">Microsoft 계정의 로그인 상태는 유지됩니다.</p>
-          <nav class="auth__destinations" aria-label="이동할 화면">
-            <h2 v-if="showOps" class="auth__destinations-title">이동할 화면</h2>
-            <DestinationCard
-              to="/apps"
-              icon="layout-alt-01"
-              title="배포 포털"
-              description="앱 개발·배포 요청과 승인"
-              data-testid="go-portal"
-            />
-            <DestinationCard
-              v-if="showOps"
-              :href="opsUrl"
-              icon="server-01"
-              title="운영 관리"
-              description="운영 중인 앱의 상태·알림 관리"
-              data-testid="go-ops"
-            />
-          </nav>
         </template>
         <template v-else>
           <div class="auth__logins">
@@ -161,7 +141,7 @@ async function logout() {
         </p>
       </div>
     </section>
-  </main>
+  </component>
 </template>
 
 <style scoped>
@@ -172,6 +152,11 @@ async function logout() {
   min-height: 100svh;
   padding: var(--x-spacing-5xl) var(--x-spacing-lg-xl);
   background: var(--x-color-bg-page);
+}
+.auth--in-shell {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
 }
 .auth__card {
   width: 100%;
@@ -321,15 +306,6 @@ async function logout() {
 }
 .auth__login :deep(.x-button__text) {
   flex: 1 1 auto;
-}
-.auth__destinations {
-  display: flex;
-  flex-direction: column;
-  gap: var(--x-spacing-md);
-}
-.auth__destinations-title {
-  font-size: 13px;
-  font-weight: 600;
 }
 .auth__error {
   padding: var(--x-spacing-md);
