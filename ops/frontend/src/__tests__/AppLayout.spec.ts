@@ -95,15 +95,14 @@ describe('운영 관리 헤더', () => {
     expect(service.text()).toBe('운영 관리')
   })
 
-  it('「운영 관리」 오른쪽의 「GS칼텍스 개발 플랫폼」 보조 글자는 좁은 화면에서 숨긴다', async () => {
+  it('GSCode · GS칼텍스 개발 플랫폼 · 운영 관리 순서로 두고, 가운데 보조 글자는 좁은 화면에서 숨긴다', async () => {
     stubAuth()
     const wrapper = await mountLayout()
-    const subtitle = wrapper
-      .get('header a[href="/"]')
-      .findAll('span')
-      .find((span) => span.text().endsWith('GS칼텍스 개발 플랫폼'))!
+    const home = wrapper.get('header a[href="/"]')
+    const subtitle = home.get('span.app-gnb__subtitle')
 
-    expect(subtitle.text()).toBe('·GS칼텍스 개발 플랫폼')
+    expect(home.text()).toBe('GSCodeGS칼텍스 개발 플랫폼·운영 관리')
+    expect(subtitle.text()).toBe('GS칼텍스 개발 플랫폼·')
     // 768px 미만에서 숨기는 규칙은 app-gnb__subtitle 클래스의 CSS에 있습니다.
     expect(subtitle.classes()).toEqual(['app-gnb__subtitle'])
   })
@@ -121,6 +120,29 @@ describe('운영 관리 헤더', () => {
       `${AUTH}/api/v1/users/me`,
       expect.objectContaining({ headers: { Authorization: 'Bearer test-access-token' } }),
     )
+  })
+
+  it('헤더 오른쪽 전환 버튼으로 배포 포털의 앱 스토어로 간다(S15P31A406-388)', async () => {
+    stubAuth()
+    const wrapper = await mountLayout()
+    const button = wrapper.get('header [data-testid="switch-portal"]')
+
+    expect(button.attributes('href')).toBe(`${PORTAL}/apps`)
+    expect(button.attributes('aria-label')).toBe('배포 포털로 전환')
+    expect(button.text()).toBe('배포 포털')
+  })
+
+  it.each([
+    ['포털 주소가 없는 관리자', 'ADMIN', ''],
+    ['관리자가 아닌 회원', 'REVIEWER', PORTAL],
+  ])('%s에게는 전환 버튼을 숨긴다', async (_who, role, portal) => {
+    vi.stubEnv('VITE_PORTAL_URL', portal)
+    stubAuth({
+      profile: Response.json({ data: { memberId: 1, name: '김승인', email: 'a@x.invalid', role } }),
+    })
+    const wrapper = await mountLayout()
+
+    expect(wrapper.find('header [data-testid="switch-portal"]').exists()).toBe(false)
   })
 
   it('로그아웃하면 인증 서버 세션을 끝내고 포털 로그인으로 보낸다', async () => {

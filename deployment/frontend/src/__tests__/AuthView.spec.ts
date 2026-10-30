@@ -194,7 +194,8 @@ describe('App', () => {
     })
   })
 
-  describe('내 정보의 이동할 화면', () => {
+  // 포털 전환은 헤더 버튼이 맡습니다(S15P31A406-388). 내 정보에는 이동 카드를 두지 않습니다.
+  describe('내 정보의 포털 이동', () => {
     async function mountAs(roles: string[]) {
       vi.stubEnv('VITE_AUTH_BASE_URL', 'https://localhost:8082')
       vi.stubEnv('VITE_OPS_URL', 'https://localhost:5174')
@@ -231,30 +232,14 @@ describe('App', () => {
     }
     afterEach(() => vi.unstubAllEnvs())
 
-    it('관리자에게 배포 포털과 운영 관리 선택지를 보여 준다', async () => {
-      const wrapper = await mountAs(['ADMIN'])
-      const portal = wrapper.get('[data-testid="go-portal"]')
-      const ops = wrapper.get('[data-testid="go-ops"]')
-      expect(portal.text()).toContain('배포 포털')
-      expect(portal.attributes('href')).toBe('/apps')
-      expect(ops.text()).toContain('운영 관리')
-      expect(ops.attributes('href')).toBe('https://localhost:5174')
-      expect(ops.attributes('target')).toBeUndefined()
-      expect(wrapper.find('h2').text()).toBe('이동할 화면')
-      expect(wrapper.text()).not.toContain('사용자 · 역할 관리')
-      wrapper.unmount()
-    })
-
-    it.each([['DEVELOPER'], ['REVIEWER']])(
-      '%s에게는 배포 포털 카드만 제목 없이 보여 준다',
+    it.each([['ADMIN'], ['DEVELOPER'], ['REVIEWER']])(
+      '%s에게 배포 포털 · 운영 관리 이동 카드를 보여 주지 않는다',
       async (role) => {
         const wrapper = await mountAs([role])
-        const portal = wrapper.get('[data-testid="go-portal"]')
-        expect(portal.text()).toContain('배포 포털')
-        expect(portal.attributes('href')).toBe('/apps')
-        expect(wrapper.find('[data-testid="go-ops"]').exists()).toBe(false)
-        expect(wrapper.find('h2').exists()).toBe(false)
-        expect(wrapper.text()).not.toContain('대시보드로 가기')
+        expect(wrapper.text()).toContain('로그인되었습니다')
+        expect(wrapper.find('a[href="/apps"]').exists()).toBe(false)
+        expect(wrapper.find('a[href="https://localhost:5174"]').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('이동할 화면')
         wrapper.unmount()
       },
     )
