@@ -69,6 +69,17 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 - 화면(`frontend/`)은 이 값을 읽지 못합니다. **`VITE_`로 시작하는 환경 변수에 비밀값을 넣지 않습니다.** `VITE_` 값은 빌드할 때 화면 파일에 그대로 들어가 브라우저에서 누구나 볼 수 있습니다. 키가 필요한 호출은 백엔드 API를 거칩니다.
 - 로컬에서는 터미널 환경 변수로 넣고 실행합니다(예: `WEATHER_API_KEY=... ./gradlew bootRun`). 값을 파일로 커밋하지 않습니다.
 
+## 앱 전용 DB
+
+앱 전용 DB(PostgreSQL 16)는 포털에서 앱 DB를 켠 앱만 씁니다. 켜지 않은 앱은 DB 설정 없이 지금처럼 뜹니다.
+
+- **접속 정보는 배포 플랫폼이 넣습니다.** `SPRING_DATASOURCE_URL`·`SPRING_DATASOURCE_USERNAME`(로컬 E2E는 `SPRING_DATASOURCE_PASSWORD`도)이고, 코드나 `application.yaml`에 적지 않습니다. 운영은 RDS IAM 인증(AWS JDBC Wrapper의 IAM 플러그인, pod의 Pod Identity 자격 증명)이라 비밀번호가 없습니다.
+- `SPRING_DATASOURCE_URL`이 없으면 DataSource·JPA·Flyway 자동 구성을 끕니다(`global/db/AppDatabaseEnvironment`). 이 판단은 앱이 뜨기 전에 하므로, DB를 쓰는 테스트는 `@DynamicPropertySource`가 아니라 시작 인자나 `@SpringBootTest(properties = …)`로 URL을 넘깁니다(예: `global/db/WithDatabaseTest`).
+- **스키마는 Flyway로만 바꿉니다.** `backend/src/main/resources/db/migration/V<번호>__<설명>.sql`에 두고, `spring.jpa.hibernate.ddl-auto`는 `none`으로 둡니다. 자세한 규칙은 회사 규칙(`get_rules`)에 있고, 배포 검사가 마이그레이션 파일과 설정을 읽어 확인합니다.
+- **마이그레이션은 배포 때 따로 돕니다.** 앱이 뜰 때는 돌지 않고, 배포 플랫폼이 같은 이미지를 `GSCODE_DB_MIGRATE_ONLY=true`로 띄우면 웹 서버 없이 Flyway만 돌리고 끝납니다(성공 0, 실패 1). 대기 중인 마이그레이션은 한 트랜잭션으로 묶여, 하나라도 실패하면 모두 되돌아갑니다. `gscode.yaml`의 `capabilities: [app-db-migrate-only]`는 이 모드를 지원한다는 표시라 지우지 않습니다.
+- 연결 풀은 pod마다 연결 하나입니다(`maximum-pool-size: 1`). 앱 계정의 연결 한도가 작으니 늘리지 않습니다.
+- 로컬에서 DB를 붙여 실행하려면 PostgreSQL 16을 띄우고 URL을 `jdbc:aws-wrapper:postgresql://localhost:5432/<DB>?wrapperPlugins=`(플러그인을 끈 비밀번호 접속)로 넘깁니다. 마이그레이션만 돌릴 때는 `GSCODE_DB_MIGRATE_ONLY=true`를 함께 줍니다.
+
 ## 로그
 
 - 배포된 백엔드는 표준 출력에 Spring Boot logstash 형식의 JSON 한 줄 로그를 남깁니다. 배포 플랫폼이 백엔드 컨테이너에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 주입하므로, `application.yaml`에 이 값을 넣지 않습니다. 로컬에서는 사람이 읽는 로그 형식을 유지합니다.
