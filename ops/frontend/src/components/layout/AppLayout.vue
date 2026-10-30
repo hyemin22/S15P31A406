@@ -407,9 +407,11 @@ span.app-gnb__account {
   }
 }
 
+/* 768~1279px는 왼쪽 메뉴를 아이콘만 있는 세로 줄로 접어 본문 폭을 넓힙니다. 메뉴 이름은 title과 화면 읽기용 글자로 남습니다.
+   1280px부터 메뉴 이름을 함께 보입니다. */
 @media (min-width: 768px) {
   .app-shell {
-    grid-template-columns: var(--x-size-lnb-width) minmax(0, 1fr);
+    grid-template-columns: calc(44px + 2 * var(--x-spacing-sm)) minmax(0, 1fr);
     grid-template-rows: var(--x-size-gnb-height) minmax(0, 1fr);
   }
   .app-gnb {
@@ -426,6 +428,13 @@ span.app-gnb__account {
     height: calc(100vh - var(--x-size-gnb-height));
     overflow-x: hidden;
     overflow-y: auto;
+  }
+}
+@media (min-width: 1280px) {
+  .app-shell {
+    grid-template-columns: var(--x-size-lnb-width) minmax(0, 1fr);
+  }
+  .app-lnb {
     padding: var(--x-spacing-sm) 0;
   }
   .app-lnb__group {
