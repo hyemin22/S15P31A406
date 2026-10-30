@@ -340,22 +340,24 @@ const SORT_ITEMS = [
   { value: 'name', text: '이름순' },
 ]
 
+// 표 셀은 기본으로 아무 글자에서나 줄을 바꿔, 창이 좁으면 이름·CPU·메모리가 한 글자씩 끊깁니다.
+// 모든 열을 줄바꿈하지 않게 두어 좁은 창에서는 표를 가로로 스크롤합니다.
 const SERVICE_COLUMNS: XTableColumn[] = [
-  { key: 'name', label: '서비스' },
-  { key: 'status', label: '상태' },
-  { key: 'environments', label: '환경별 헬스 · CPU · 메모리' },
+  { key: 'name', label: '서비스', nowrap: true },
+  { key: 'status', label: '상태', nowrap: true },
+  { key: 'environments', label: '환경별 헬스 · CPU · 메모리', nowrap: true },
   { key: 'lastAccessedAt', label: '마지막 접속', align: 'right', nowrap: true },
-  { key: 'owner', label: '담당자' },
+  { key: 'owner', label: '담당자', nowrap: true },
 ]
 
 const cleanupColumns = computed<XTableColumn[]>(() => {
   const labels = stage.value ? STAGE_COLUMNS[stage.value] : { entered: '', next: '' }
   return [
-    { key: 'name', label: '서비스' },
-    { key: 'owner', label: '담당자' },
+    { key: 'name', label: '서비스', nowrap: true },
+    { key: 'owner', label: '담당자', nowrap: true },
     { key: 'enteredOn', label: labels.entered, nowrap: true },
     { key: 'nextStageOn', label: labels.next, nowrap: true },
-    { key: 'operation', label: '작업' },
+    { key: 'operation', label: '작업', nowrap: true },
   ]
 })
 
@@ -439,6 +441,7 @@ function onRowClick(row: { projectId: number }) {
     <!-- 상태·타입·헬스·정렬은 고르면 바로 다시 불러오고, 검색어는 검색 버튼(Enter)으로 겁니다. -->
     <x-filter-box
       v-if="!stage"
+      class="service-list__filters"
       transparent
       :cols="5"
       search-text="검색"
@@ -669,6 +672,10 @@ function onRowClick(row: { projectId: number }) {
 </template>
 
 <style scoped>
+/* 조회 조건은 넓은 창에서 한 줄 5칸이고, 좁아지면 한 칸이 180px보다 작아지지 않게 여러 줄로 나눕니다. */
+.service-list__filters :deep(.x-filter-box__items) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
 .service-list__halted {
   padding: var(--x-spacing-md) var(--x-spacing-lg);
   border: var(--x-border-width-md) solid var(--x-color-border-warning);
