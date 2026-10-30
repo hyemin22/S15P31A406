@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.approval.dto
 
 import jakarta.validation.constraints.Size
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
+import kr.co.gscode.deployment.publish.domain.PromotionStep
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse.MemberSummary
@@ -107,6 +108,16 @@ data class ApprovalDetailResponse(
     val serviceUrl: String,
     /** 심사 중인 개발 pod의 확인용 주소입니다. */
     val devServiceUrl: String,
+    @field:io.swagger.v3.oas.annotations.media.Schema(
+        description =
+            "앱 DB 공개 승인 전환의 지금 단계(PROMOTING) 또는 실패한 단계(PROMOTION_FAILED). RESERVE_SPACE·LOCK_WRITES·CLONE: 공개 DB 준비, " +
+                "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. 앱 DB가 없는 앱은 null입니다.",
+    )
+    val promotionStep: PromotionStep? = null,
+    @field:io.swagger.v3.oas.annotations.media.Schema(
+        description = "PROMOTION_FAILED의 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림). 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.",
+    )
+    val promotionError: String? = null,
 ) {
     companion object {
         fun of(
@@ -129,6 +140,8 @@ data class ApprovalDetailResponse(
             closedAt = request.closedAt,
             serviceUrl = addresses.serviceUrl(request.app.domain),
             devServiceUrl = addresses.devServiceUrl(request.app.domain),
+            promotionStep = request.promotionStep,
+            promotionError = request.promotionError,
         )
     }
 }

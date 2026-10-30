@@ -24,12 +24,14 @@
 - `<script setup lang="ts">`와 Composition API를 사용합니다.
 - 컴포넌트 파일 이름은 `PascalCase.vue`, composable 이름은 `useXxx.ts`입니다.
 - `any` 사용을 피하고, API 응답 타입을 정의합니다.
-- UI는 **shadcn-vue**로만 만듭니다 ([ADR 0004](../02-architecture/adr/0004-shadcn-vue-ui.md)).
-  - 컴포넌트는 `npx shadcn-vue@latest add <이름>`으로 `src/components/ui/`에 추가하고, `@/components/ui/<이름>`에서 가져옵니다.
-  - Vuetify, Element Plus, PrimeVue, Naive UI, Quasar, Ant Design Vue, Bootstrap 등 다른 UI 라이브러리와 CSS 프레임워크를 추가하지 않습니다.
-  - 필요한 컴포넌트가 shadcn-vue에 없으면 `src/components/`에 shadcn-vue 컴포넌트와 Tailwind CSS로 조합해 만듭니다.
-  - 스타일은 Tailwind CSS 유틸리티 클래스와 테마 CSS 변수(`--primary` 등)로 작성하고, 클래스 병합은 `cn()`(`@/lib/utils`)을 씁니다.
-  - 아이콘은 Lucide(`@lucide/vue`)만 씁니다.
+- UI는 사내 디자인 기준 **GSC X**의 `x-` 컴포넌트로만 만듭니다 ([ADR 0038](../02-architecture/adr/0038-gsc-x-design-system.md)). 기준 문서는 `src/components/x/DESIGN.md`와 `ICONS.md`입니다.
+  - `main.ts`에서 `app.use(XComponents)`로 전역 등록하고, 화면에서는 `<x-button shape="solid" color="primary">`처럼 kebab-case 태그와 enum prop을 씁니다.
+  - 화면 구성은 `x-header` → `x-filter-box`(조회 조건) → `x-page-contents` 안의 `x-action-bar` + `x-table` + `x-pagination` → `x-form`(상세 입력) → `x-footer` 순서를 따릅니다. 한 영역에 solid primary 버튼은 하나만 둡니다.
+  - shadcn-vue, Tailwind CSS, Vuetify, Element Plus, PrimeVue, Naive UI, Quasar, Ant Design Vue, Bootstrap 등 다른 UI 라이브러리와 CSS 프레임워크를 추가하지 않습니다.
+  - 배치는 `x-box`(`auto-layout`, `contents-gap`)로 하고, 모자라면 화면 파일의 `<style scoped>`에 씁니다. 색·간격·radius는 `var(--x-color-*)`, `var(--x-spacing-*)`, `var(--x-radius-*)` 시맨틱 변수만 쓰고 hex·px 색을 직접 쓰지 않습니다.
+  - 아이콘은 `ICONS.md`에 있는 이름을 `icon` prop이나 `<x-icon icon="search-md" />`로 씁니다. `@lucide/vue`를 화면에서 직접 import하지 않습니다(`x-icon`만 Lucide로 그립니다).
+  - 필요한 컴포넌트가 없으면 원본 `deployment/frontend/src/components/x/`에 `DESIGN.md`의 이름·props대로 구현하고 `npm run sync:x`로 운영 관리·템플릿에 복사합니다. 복사본을 직접 고치지 않습니다.
+  - 알림·확인은 `useGlobal()`의 `alert`·`confirm`·`notify`, 입력 창은 `<x-modal v-model:open>` 또는 `modal(Component, { props })`를 씁니다.
 - 폰트는 **Pretendard**만 씁니다. npm 패키지 `pretendard`의 CSS를 import하고, Google Fonts 등 외부 웹 폰트 URL을 쓰지 않습니다.
 - 파비콘은 플랫폼·템플릿·앱 모두 GS 심벌 공통 아이콘(`public/`의 `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`)을 씁니다. 사용자 앱 주소의 이 세 경로는 앱 대신 플랫폼이 응답합니다(S15P31A406-378). 원본과 다시 만드는 법은 [`docs/assets/brand`](../../assets/brand/README.md)에 있습니다.
 - 페이지 제목(`<title>`)은 `<화면 이름> | <서비스 이름>`입니다. 배포 포털은 `GSCode 배포 포털`, 운영 관리는 `GSCode 운영 관리`를 서비스 이름으로 쓰고, 화면 이름은 라우트 `meta.title`에 둡니다(없으면 서비스 이름만). 오류 화면은 `<상태 코드> · <오류 제목> | GSCode`입니다.

@@ -28,6 +28,7 @@ class ServiceErrorsController(
             "권한: 관리자, 승인자, 그 앱의 담당자. 배포가 있는 환경만 조회합니다. range는 1h·24h·7d(기본 24h, 점 간격 1분·5분·30분). " +
                 "5xx 건수는 백엔드가 있는 앱(FE_BE·FE_BE_DB)만 Prometheus에서 세고(/actuator 요청 제외), 그 외 타입은 total5xx가 null입니다. " +
                 "최근 오류 로그는 Loki의 FE·BE 오류 로그 최신 50건이고, logstash JSON 줄은 message와 예외 첫 줄만 담습니다. " +
+                "5xx 점은 조회 시각을 점 간격 단위로 내린 시각까지이고, 오류 로그는 조회한 순간까지입니다. " +
                 "한쪽만 실패하면 200에 warnings, 조회한 쪽이 모두 실패하면 " +
                 "502 ERR-COMMON-07. 배포 없는 환경·허용값 밖은 400 ERR-COMMON-01, 앱이 없으면 404 ERR-PROJ-01.",
     )

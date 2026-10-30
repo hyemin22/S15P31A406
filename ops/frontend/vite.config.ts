@@ -3,13 +3,12 @@ import { readFileSync } from 'node:fs'
 
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
 // 개발 서버는 Vite 기본 포트(5173)를 쓰고, /api 요청은 운영 관리 BE(8080)로 프록시합니다.
 // OPS_API_TARGET은 .env(커밋 금지) 또는 OS 환경 변수로 바꿀 수 있습니다. 키 목록은 .env.example을 참고하세요.
 const DEFAULT_OPS_API_TARGET = 'http://localhost:8080'
-// 앱 관리(PROJ-11)·데이터 소스(DS-01~04)·템플릿 관리(TMPL-04·05, S15P31A406-358)는 배포 플랫폼 백엔드의 API입니다. 운영은 Gateway가 운영 관리 주소의 같은 경로를
+// 앱 관리(PROJ-11, 서비스 상세의 앱 DB SQL-02·ADB-03 포함)·데이터 소스(DS-01~04)·템플릿 관리(TMPL-04·05, S15P31A406-358)는 배포 플랫폼 백엔드의 API입니다. 운영은 Gateway가 운영 관리 주소의 같은 경로를
 // 배포 플랫폼 백엔드로 보내므로(S15P31A406-306), 개발 서버도 이 경로만 배포 플랫폼 백엔드(로컬 통합 테스트 8080)로 넘깁니다.
 const DEFAULT_DEPLOYMENT_API_TARGET = 'http://localhost:8080'
 const DEPLOYMENT_API_PATHS = [
@@ -30,7 +29,7 @@ export default defineConfig(({ mode, command }) => {
     : undefined
 
   return {
-    plugins: [vue(), vueDevTools(), tailwindcss()],
+    plugins: [vue(), vueDevTools()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

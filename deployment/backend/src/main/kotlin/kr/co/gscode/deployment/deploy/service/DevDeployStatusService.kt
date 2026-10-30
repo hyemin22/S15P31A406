@@ -8,9 +8,12 @@ import kr.co.gscode.deployment.global.config.AccessCacheNotifications
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.jenkins.PipelineStatus
+import kr.co.gscode.deployment.manifest.Artifact
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.DevDeployStage
+import kr.co.gscode.deployment.manifest.ReleaseDatabase
 import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.DevelopDeployDbStep
 import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
@@ -19,6 +22,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureService
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -40,6 +44,10 @@ import java.util.concurrent.TimeUnit
  * - 웹훅을 놓친 배포: 배포 취소(DEP-16)가 Jenkins·Argo CD를 한 번 확인해 바로잡습니다.
  *
  * 호출하는 쪽이 앱 행을 잠그고 부릅니다. 상태는 최근 배포 ID가 같고 진행 중일 때만 바뀌므로([App.advanceDevelopDeploy]) 알림이 겹치거나 순서가 바뀌어도 결과가 같습니다.
+ *
+ * 앱 전용 DB를 켠 앱([DevAppDatabaseSettings])은 빌드가 성공해도 바로 커밋하지 않고 반영 중으로 둔 채 테스트 DB를 먼저 준비합니다
+ * ([DevAppDatabaseDeployer], [ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절). 테스트 DB 단계가 release 커밋 전이면
+ * 반영 판정을 하지 않고, 반영이 성공·실패로 끝나면 [AppDatabaseDevDeployReflected]를 알려 새 테스트 DB를 바꾸거나 버리게 합니다.
  */
 @Service
 class DevDeployStatusService(
@@ -52,6 +60,8 @@ class DevDeployStatusService(
     private val appCleanupGuard: AppCleanupGuard,
     private val appRepository: AppRepository,
     private val transactionTemplate: TransactionTemplate,
+    private val devAppDatabaseSettings: DevAppDatabaseSettings,
+    private val events: ApplicationEventPublisher,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val scheduler: ScheduledExecutorService =
@@ -97,7 +107,7 @@ class DevDeployStatusService(
             app.advanceDevelopDeploy(id, DevelopDeployStatus.SUCCEEDED)
             return
         }
-        if (publishRequestRepository.existsByAppIdAndStatus(checkNotNull(app.id), PublishRequestStatus.PENDING)) {
+        if (publishRequestRepository.existsByAppIdAndStatusIn(checkNotNull(app.id), PublishRequestStatus.IN_REVIEW)) {
             log.warn("공개 심사 중이라 개발 배포 이미지를 바꾸지 않습니다. projectId={} imageName={}", app.id, imageName)
             app.advanceDevelopDeploy(id, DevelopDeployStatus.SUCCEEDED)
             return
@@ -107,9 +117,32 @@ class DevDeployStatusService(
             app.advanceDevelopDeploy(id, DevelopDeployStatus.SUCCEEDED)
             return
         }
+        if (devAppDatabaseSettings.isOn(app) && deployManifestService.isEnabled && Artifact.parse(imageName) != null) {
+            // 테스트 DB를 먼저 준비하고 release를 커밋합니다. 웹훅은 기다리지 않고 바로 응답합니다(ADR 0035 6절).
+            if (app.advanceDevelopDeploy(id, DevelopDeployStatus.DEPLOYING)) {
+                app.moveDevelopDeployDbStep(id, DevelopDeployDbStep.PREPARE_APP)
+                events.publishEvent(AppDatabaseDevDeployRequested(checkNotNull(app.id), deploymentId, imageName))
+                log.info("테스트 DB를 준비한 뒤 확인용 배포를 커밋합니다. projectId={} deploymentId={}", app.id, id)
+            }
+            return
+        }
+        commitDevRelease(app, deploymentId, imageName, null)
+    }
+
+    /**
+     * 빌드한 이미지를 배포 정의에 넣어 개발 주소에 배포하고 앱의 개발 배포 이미지로 기록합니다. 앱 DB를 쓰는 배포는 [database]에 테스트 DB를 적습니다.
+     * 배포 정의에 넣지 못하면(ERR-COMMON-07) 플랫폼 실패로 끝내고 false입니다. 호출하는 쪽이 앱 행을 잠그고 부릅니다.
+     */
+    fun commitDevRelease(
+        app: App,
+        deploymentId: DeploymentId,
+        imageName: String,
+        database: ReleaseDatabase?,
+    ): Boolean {
+        val id = deploymentId.value
         val committed =
             try {
-                deployManifestService.deployDev(app, deploymentId, imageName)
+                deployManifestService.deployDev(app, deploymentId, imageName, database)
             } catch (e: BusinessException) {
                 if (e.errorCode != ErrorCode.EXTERNAL_SYSTEM_ERROR) throw e
                 // 원인(어느 저장소, 오류 코드)은 저장소 구현이 ERROR로 남깁니다. 관리자가 같은 배포를 찾을 수 있게 배포 ID를 함께 남깁니다.
@@ -119,7 +152,7 @@ class DevDeployStatusService(
                     id,
                 )
                 app.advanceDevelopDeploy(id, DevelopDeployStatus.FAILED)
-                return
+                return false
             }
         app.developImageName = imageName
         // Argo CD가 반영 결과를 웹훅으로 알려 줄 수 있을 때만 반영 중으로 둡니다. 알림을 받지 않는 환경에서 반영 중에 머물지 않게 합니다.
@@ -130,6 +163,8 @@ class DevDeployStatusService(
         if (next == DevelopDeployStatus.DEPLOYING) recheckAfterCommit(checkNotNull(app.id), deploymentId)
         // 커밋 뒤 Argo CD 반영을 기다렸다가 확인용 주소의 첫 화면을 썸네일로 찍습니다(직접 올린 썸네일이 없을 때만).
         thumbnailCapture.requestAfterCommit(checkNotNull(app.id), deploymentId, imageName)
+        if (next == DevelopDeployStatus.SUCCEEDED) notifyDatabaseReflected(app, deploymentId, true)
+        return true
     }
 
     /**
@@ -146,17 +181,23 @@ class DevDeployStatusService(
         if (app.developDeploymentId != id) return
         when (app.developDeployStatus) {
             DevelopDeployStatus.DEPLOYING -> {
+                // 테스트 DB를 준비하는 동안은 release를 아직 커밋하지 않았습니다. 앱 DB를 켜는 커밋의 알림으로 끝내지 않습니다.
+                if (app.developDeployDbStep in PREPARING_DATABASE) return
                 val next =
                     when (deployManifestService.devDeployStage(app, deploymentId)) {
                         null, DevDeployStage.SUCCEEDED, DevDeployStage.NOT_DEPLOYED -> DevelopDeployStatus.SUCCEEDED
                         DevDeployStage.FAILED -> DevelopDeployStatus.FAILED
                         DevDeployStage.IN_PROGRESS -> return
                     }
-                if (app.advanceDevelopDeploy(id, next) && next == DevelopDeployStatus.FAILED) {
+                if (!app.advanceDevelopDeploy(id, next)) return
+                if (next == DevelopDeployStatus.FAILED) {
                     log.warn("확인용 배포가 Argo CD에 반영되지 않아 실패로 끝냅니다. projectId={} deploymentId={}", app.id, id)
                 }
+                notifyDatabaseReflected(app, deploymentId, next == DevelopDeployStatus.SUCCEEDED)
             }
             DevelopDeployStatus.FAILED -> {
+                // 앱 DB를 쓰는 배포는 실패로 끝낼 때 새 테스트 DB를 지웠으므로, 나중에 반영돼도 성공으로 바로잡지 않습니다.
+                if (app.developDeployDbStep != null) return
                 if (deployManifestService.devDeployStage(app, deploymentId) != DevDeployStage.SUCCEEDED) return
                 if (!app.correctFailedDevelopDeploy(id)) return
                 log.warn("실패로 기록한 확인용 배포가 반영돼 성공으로 바로잡습니다. projectId={} deploymentId={}", app.id, id)
@@ -178,6 +219,16 @@ class DevDeployStatusService(
             val app = appRepository.findByIdForUpdate(projectId) ?: return@executeWithoutResult
             if (app.developDeployStatus == DevelopDeployStatus.DEPLOYING) applyReflection(app, deploymentId)
         }
+    }
+
+    /** 앱 DB를 쓰는 배포의 반영이 끝났으면 새 테스트 DB를 바꾸거나 버리게 알립니다([DevAppDatabaseDeployer.finish]). */
+    private fun notifyDatabaseReflected(
+        app: App,
+        deploymentId: DeploymentId,
+        succeeded: Boolean,
+    ) {
+        if (app.developDeployDbStep == null) return
+        events.publishEvent(AppDatabaseDevDeployReflected(checkNotNull(app.id), deploymentId, succeeded))
     }
 
     /** 웹훅 트랜잭션이 커밋된 뒤, Degraded 유예와 시간 초과가 지날 때 한 번씩 다시 확인하게 예약합니다. 되돌린 배포는 예약하지 않습니다. */
@@ -215,5 +266,22 @@ class DevDeployStatusService(
     private companion object {
         /** 배포 정의 저장소의 커밋 시각과 이 pod의 시계가 조금 어긋나도 기준 시간이 지난 뒤에 확인하도록 더 기다립니다. */
         val RECHECK_MARGIN: Duration = Duration.ofSeconds(30)
+
+        /** release를 커밋하기 전의 테스트 DB 단계입니다. */
+        val PREPARING_DATABASE = setOf(DevelopDeployDbStep.PREPARE_APP, DevelopDeployDbStep.CREATE_DATABASE)
     }
 }
+
+/** 앱 DB를 쓰는 확인용 배포의 빌드가 성공해 테스트 DB 준비를 시작합니다. 트랜잭션이 커밋된 뒤 [DevAppDatabaseDeployer]가 받습니다. */
+data class AppDatabaseDevDeployRequested(
+    val projectId: Long,
+    val deploymentId: DeploymentId,
+    val imageName: String,
+)
+
+/** 앱 DB를 쓰는 확인용 배포의 반영이 성공·실패로 끝났습니다. 트랜잭션이 커밋된 뒤 [DevAppDatabaseDeployer]가 받습니다. */
+data class AppDatabaseDevDeployReflected(
+    val projectId: Long,
+    val deploymentId: DeploymentId,
+    val succeeded: Boolean,
+)

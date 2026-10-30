@@ -118,7 +118,7 @@ enum class AppStage {
         ): AppStage =
             when {
                 status == AppStatus.STOPPED || status == AppStatus.ARCHIVED -> STOPPED
-                latestRequestStatus == PublishRequestStatus.PENDING -> PENDING_REVIEW
+                latestRequestStatus in PublishRequestStatus.IN_REVIEW -> PENDING_REVIEW
                 status == AppStatus.OPERATING -> OPERATING
                 else -> DEVELOPING
             }

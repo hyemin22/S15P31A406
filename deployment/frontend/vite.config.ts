@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
 // 개발 서버에서 실제 인증 오류 응답의 정적 HTML을 확인합니다. 운영 빌드에는 경로를 만들지 않습니다.
@@ -55,7 +54,7 @@ export default defineConfig(({ mode, command }) => {
         import.meta.url,
       ),
     ),
-    plugins: [vue(), vueDevTools(), tailwindcss(), errorPagePreview()],
+    plugins: [vue(), vueDevTools(), errorPagePreview()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

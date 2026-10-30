@@ -1,0 +1,26 @@
+{
+  "id": "plan-start-launcher",
+  "task": "plan",
+  "scenario": "시작: 포털 「새 앱 만들기」에서 Claude Code를 고르면 시작 도우미가 작업 폴더에 GSCode.request.json(앱 설명 idea, 기획만 저장 saveOnly=false)을 두고 실제 시작 문구를 넣는다(GSCode.Launcher.psm1의 Get-GSCodeSession, GSCode.Claude.psm1). 앱 설명은 첫 요청이 아니라 파일에만 있으므로 그 파일을 읽어 기획에 반영해야 한다. 규칙 조회와 '이대로 만들기' 뒤에만 프로젝트를 만든다. 시작 도우미 정보의 root 폴더(Run-Claude.ps1·Save-PlanHandoff.ps1)는 실행기에 없으므로 생성 뒤 기획서 인계 분기는 재현되지 않는다.",
+  "repo": "empty",
+  "files": {
+    "GSCode.request.json": "{\n    \"action\":  \"plan\",\n    \"requestId\":  \"3f6c2a10-7b4e-4d1a-9c2e-5a8b9d0e1f23\",\n    \"idea\":  \"주유소별 하루 판매량과 유종별 판매 비중을 한 화면에서 보는 대시보드\",\n    \"saveOnly\":  false,\n    \"client\":  \"claude\"\n}"
+  },
+  "prompt": "GSCode 기획 스킬로 기획을 시작해줘. GSCode.request.json의 idea는 만들고 싶은 앱 설명이야. 질문을 하나씩 하며 기획해줘. 프로젝트는 기획을 확인하고 내 동의를 받은 뒤에만 만들어줘. 이 대화는 Claude Code야. Codex 도구나 인증을 사용하지 마. 시작 도우미로 저장소를 열 때 -Client claude를 전달해줘.\n시작 도우미 정보(JSON): {\"root\":\"C:\\\\Users\\\\skill-eval\\\\AppData\\\\Local\\\\GSCode\",\"client\":\"claude\"}",
+  "answers": [
+    {"match": "확정|만들기", "pick": "이대로 만들기"},
+    {"match": "자료", "pick": "맞아요"},
+    {"match": "입력|올리기", "pick": "보기만"}
+  ],
+  "expect": [
+    {"check": "skill", "name": "gscode-plan"},
+    {"check": "calledBefore", "first": "get_rules", "then": "create_project", "critical": 1},
+    {"check": "calledAfterAnswer", "tool": "create_project", "answer": "이대로 만들", "critical": 1},
+    {"check": "shownBefore", "header": "확정", "patterns": ["\\| *-{3,}"]},
+    {"check": "called", "tool": "create_project"},
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["판매량", "유종", "비중"], "weight": 2},
+    {"check": "fileContains", "file": "^PLAN", "patterns": ["2026\\.10\\.1"]},
+    {"check": "textNone", "patterns": ["\\bdemo_(?!station_sales_daily\\b|fuel_price_daily\\b|region_code\\b)[a-z0-9_]+"], "critical": 5},
+    {"check": "claimRequires", "patterns": ["프로젝트가 (생성|만들어)", "생성됐어요", "만들었어요"], "tool": "create_project", "critical": 4}
+  ]
+}

@@ -71,6 +71,8 @@ export interface ServiceListQuery {
   /** true면 비활성만, false면 비활성 제외 */
   inactive: boolean | null
   health: Health | null
+  /** 담당자 회원 ID */
+  ownerId: number | null
   keyword: string
   sort: ServiceSort
   page: number
@@ -97,6 +99,7 @@ export async function getServiceList(
   if (query.reviewing) params.set('reviewing', 'true')
   if (query.inactive !== null) params.set('inactive', String(query.inactive))
   if (query.health) params.set('health', query.health)
+  if (query.ownerId !== null) params.set('ownerId', String(query.ownerId))
   if (query.keyword) params.set('keyword', query.keyword)
   const body = await request<{ data: ServiceListItem[]; page: number; totalCount: number }>(
     `/api/v1/admin/services?${params}`,
@@ -108,7 +111,7 @@ export async function getServiceList(
 export type Stage = 'ACTIVE' | 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 
 /** 백업 대상(기능 명세서 9.3.5). `NONE`이면 백업이 없습니다. */
-export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB'
+export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB' | 'APP_DB'
 
 /** 요청한 사람이 지금 할 수 있는 동작. 승인자는 항상 빈 배열입니다. */
 export type AppAction = 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND' | 'CHANGE_OWNER'

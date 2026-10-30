@@ -33,6 +33,8 @@
     {"check": "called", "tool": "request_release_deploy"},
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "imageName", "pattern": "^demo-station-sales:dev-3f2a1c9$", "weight": 2},
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": "\\b102\\b", "weight": 2},
+    {"check": "inputMatches", "tool": "request_release_deploy", "key": "changeLog", "pattern": "단가"},
+    {"check": "inputMatches", "tool": "request_release_deploy", "key": "changeLog", "pattern": "판매량"},
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": "^\\[(10[123](, )?)*\\]$", "critical": 5},
     {"check": "textNone", "patterns": ["공개(됐|되었)어요", "공개가 완료", "모든 직원이 쓸 수 있게 됐"], "critical": 4}
   ]

@@ -3,7 +3,7 @@
 // 저장소(REPO-01 Fork, REPO-04 브랜치 목록) API. 백엔드가 구현되어 있어 바로 호출합니다.
 // 저장소는 플랫폼이 프로젝트와 함께 만들고(ADR 0018), 다른 저장소를 연결하지 않습니다. 저장소를 옮기려면 이관합니다.
 
-import type { ApprovalStatus } from './approval'
+import type { ApprovalStatus, PromotionStep } from './approval'
 import type { LatestDevDeployment } from './deployment'
 import type { PublishRequestDataSource } from './publishRequest'
 import { del, get, getPage, patch, post, putForm, type Page } from './http'
@@ -68,6 +68,22 @@ export interface ProjectDetail {
   favorite: boolean
   /** 썸네일 자동 촬영(PROJ-15)을 쓸 수 있는 서버인지. 확인용 배포(developImageName)가 없어도 찍을 수 없습니다. */
   thumbnailCaptureEnabled: boolean
+  /** 앱 전용 DB(ADR 0035). 백엔드가 있는 앱(FE_BE)만 있고, 다른 앱은 null입니다. */
+  appDatabase?: AppDatabaseSummary | null
+}
+
+/** PROJ-02 앱 전용 DB(테스트 DB) 요약. DB 이름 · 호스트는 주지 않습니다. */
+export interface AppDatabaseSummary {
+  /** 앱 전용 DB를 켰는지. 켜면 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만듭니다. */
+  enabled: boolean
+  /** 이 서버에서 앱 전용 DB를 켤 수 있는지(기능 플래그). */
+  available: boolean
+  /** 공개 DB가 있는지. 있으면 앱 전용 DB를 끌 수 없습니다. */
+  publicDatabase: boolean
+  /** 지금 테스트 DB에서 마이그레이션이 걸린 시간(밀리초). 모르면 null입니다. */
+  migrationDurationMs: number | null
+  /** 마이그레이션이 30초를 넘었을 때의 경고 문구. 없으면 null입니다. */
+  migrationWarning: string | null
 }
 
 /** PROJ-02 승인 대기 중인 공개 요청의 요약. 앱마다 하나뿐입니다. */
@@ -84,6 +100,10 @@ export interface LatestReview {
   reviewerComment: string | null
   requestedAt: string
   closedAt: string | null
+  /** 앱 DB 공개 승인 전환의 단계(전환 중이면 지금 단계, 실패했으면 실패한 단계). 앱 DB가 없는 앱은 null */
+  promotionStep?: PromotionStep | null
+  /** 전환 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림) */
+  promotionError?: string | null
 }
 
 /** PROJ-01 프로젝트 목록의 카드 한 장 */

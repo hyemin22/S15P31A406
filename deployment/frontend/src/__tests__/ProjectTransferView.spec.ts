@@ -123,8 +123,9 @@ describe('ProjectTransferView', () => {
       ['app-domain', '서비스 주소', '만든 뒤에는 바꿀 수 없습니다'],
     ] as const) {
       expect(wrapper.find(`label[for=${id}]`).text()).toBe(label)
-      expect(wrapper.find(`#${id}-help`).text()).toBe(help)
-      expect(wrapper.find(`#${id}`).attributes('aria-describedby')).toContain(`${id}-help`)
+      // 설명은 입력란 아래 도움말(x-text-field helper-text)이고, 입력란이 그 도움말을 설명으로 잇습니다.
+      const helpId = wrapper.find(`#${id}`).attributes('aria-describedby')
+      expect(wrapper.find(`[id="${helpId}"]`).text()).toBe(help)
     }
   })
 
@@ -135,7 +136,7 @@ describe('ProjectTransferView', () => {
     expect((wrapper.find('#app-name').element as HTMLInputElement).value).toBe('유류 재고')
     expect((wrapper.find('#app-domain').element as HTMLInputElement).value).toBe('oil-stock')
     expect(wrapper.find('#app-domain-status').text()).toBe('지금 서비스 주소를 그대로 씁니다.')
-    expect(wrapper.find('#template-1').attributes('aria-checked')).toBe('true')
+    expect((wrapper.find('#template-1').element as HTMLInputElement).checked).toBe(true)
     expect(wrapper.text()).toContain('지금 운영 중인 앱입니다')
     expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(
       '/api/v1/projects/domain-check?domain=oil-stock',
@@ -175,7 +176,7 @@ describe('ProjectTransferView', () => {
 
     await wrapper.find('#category-ETC').trigger('click')
 
-    expect(wrapper.find('#template-1').attributes('aria-checked')).toBe('true')
+    expect((wrapper.find('#template-1').element as HTMLInputElement).checked).toBe(true)
   })
 
   it('공개 심사 중이라 거절되면 서버 메시지를 보여 준다', async () => {

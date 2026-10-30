@@ -223,18 +223,15 @@ development-guardrail/
 ├── plugins/              # GSCode 플러그인 (마켓플레이스 루트)
 │   └── gscode/           #   기획·배포 스킬, MCP 연결
 ├── templates/            # 프로젝트 생성용 표준 템플릿
-│   ├── frontend/
-│   └── fullstack/
+│   ├── frontend/         #   AGENTS.md, CLAUDE.md 포함
+│   └── fullstack/        #   AGENTS.md, CLAUDE.md 포함
 │       ├── frontend/
 │       └── backend/
 ├── policies/             # 개발 표준, 검증 규칙
 │   ├── common/
 │   ├── frontend/
 │   └── backend/
-├── agents/               # AI 개발 가드레일
-│   ├── AGENTS.md         #   Codex 규칙
-│   ├── CLAUDE.md         #   Claude Code 규칙
-│   └── hooks/            #   검증 단계 자동 실행 (Git Hook)
+├── agents/               # AI 안내 파일과 Git Hook의 설계 (안내 파일은 각 템플릿에 둠)
 ├── checks/               # 개발 단계 간단 검증
 │   ├── structure/
 │   ├── lint/
@@ -251,7 +248,7 @@ development-guardrail/
 | `plugins/` | 사용자 PC에 설치하는 GSCode 플러그인입니다(A칸). 폴더 전체가 Claude Code·Codex의 마켓플레이스 루트이고, 스킬은 `plugins/gscode/skills/`에 둡니다. 자세한 내용은 [GSCode 플러그인](#gscode-플러그인)에 있습니다. |
 | `templates/` | 사용자가 Fork하는 템플릿 저장소의 원본입니다. 앱 형태마다 하나씩 있습니다. |
 | `policies/` | 규칙의 원본입니다. `common/`은 모든 프로젝트에, `frontend/`와 `backend/`는 해당 코드에 적용합니다. CI는 이 원본으로 판정하고, AI는 `get_rules`로 같은 규칙을 받습니다. 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다. |
-| `agents/` | 템플릿에 들어가는 `AGENTS.md`, `CLAUDE.md`와 Git Hook의 원본입니다. `AGENTS.md`에는 규칙 문장을 넣지 않고 `get_rules` 호출 안내만 둡니다. 스킬은 여기에 두지 않고 플러그인에 둡니다. |
+| `agents/` | 템플릿에 들어가는 `AGENTS.md`, `CLAUDE.md`와 Git Hook의 설계를 적어 둡니다. 템플릿 저장소 동기화가 템플릿 폴더만 옮기므로, 두 안내 파일은 각 템플릿 루트에 둡니다(S15P31A406-369). `AGENTS.md`에는 규칙 문장을 넣지 않고 `get_rules` 호출 안내만 둡니다. 스킬은 여기에 두지 않고 플러그인에 둡니다. |
 | `checks/` | 개발 단계 검사 코드입니다. Jenkins가 공유 라이브러리로 원본을 가져와 실행합니다. `structure/`·`secret/`처럼 플랫폼이 만든 탐지 코드는 템플릿에 넣지 않고, `lint/`·`build/`처럼 공개 도구를 돌리는 부분만 템플릿의 로컬 검사에 들어갑니다. |
 | `samples/` | 가드레일이 제대로 동작하는지 확인하는 통합 테스트용 앱입니다. 요구사항의 샘플 대시보드 3종(저장소 최상위 `samples/`)과는 다릅니다. |
 | `tests/` | 가드레일 자체의 테스트입니다. |
@@ -267,10 +264,7 @@ development-guardrail/
 
 `type`의 정확한 enum 문자열은 플랫폼이 `gscode.yaml`을 읽는 기능을 만들 때 플랫폼과 맞춥니다. 지금은 템플릿 폴더 이름과 같은 `frontend`, `fullstack`을 씁니다.
 
-아래 구조는 프로젝트를 만들고 기획까지 마친 사용자 저장소입니다. 템플릿 자체에 들어 있는 파일 목록은 [`templates/`](../../../development-guardrail/templates/README.md)에 있으며, 다음 파일은 템플릿에 없습니다.
-
-- `PLAN.md`: 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)이 만들어 저장합니다.
-- `AGENTS.md`, `CLAUDE.md`: #33에서 템플릿에 더합니다.
+아래 구조는 프로젝트를 만들고 기획까지 마친 사용자 저장소입니다. 템플릿 자체에 들어 있는 파일 목록은 [`templates/`](../../../development-guardrail/templates/README.md)에 있으며, `PLAN.md`만 템플릿에 없습니다. `PLAN.md`는 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)이 만들어 저장합니다. `AGENTS.md`와 `CLAUDE.md`는 10.29에 템플릿에 넣었으므로(S15P31A406-369), 그 전에 만든 사용자 저장소에는 없습니다.
 
 ### A. 정적 앱 (`type: frontend`)
 
@@ -386,7 +380,7 @@ Vite의 `VITE_` 환경 변수는 빌드할 때 JS 번들에 그대로 들어가�
 | --- | --- | --- |
 | `type` | `frontend`(정적 앱) 또는 `fullstack`(FE+BE+DB). 프로젝트를 만들 때 고릅니다. | CI (구조 검사, 빌드·배포 방식 선택) |
 | `data` | 앱 코드가 쓰는 회사 데이터의 선언입니다. 개발 중인 AI가 회사 규칙 G-02에 따라 채웁니다(10.27, S15P31A406-268). 형식은 G-02의 예시를 따릅니다. 데이터 사용 승인의 원본은 플랫폼에 등록된 앱 데이터이며, 공개 요청에서 승인한 데이터가 등록됩니다. 이 선언은 그 후보입니다. | 배포 스킬 (공개 요청의 사용 데이터 후보). 선언하지 않은 접근을 막는 CI 검사는 구현 전입니다 |
-| `resources` | FE+BE+DB 앱에만 둡니다. 백엔드 컨테이너의 CPU·메모리 한도이며, 지우지 않습니다. 정적 앱은 실행 컨테이너가 없으므로 이 항목을 생략합니다. 생략 방식과 `resources.cpu` 구조는 플랫폼의 파서·검증 규칙에 맞춥니다. | 배포 (Helm) |
+| `resources` | FE+BE+DB 앱에만 둡니다. 백엔드 컨테이너의 CPU·메모리 한도이며, 지우지 않습니다. 정적 앱은 실행 컨테이너가 없으므로 이 항목을 생략합니다. 생략 방식과 `resources.cpu` 구조는 플랫폼의 파서·검증 규칙에 맞춥니다. 지금 배포는 앱별 값을 넘기지 않고 배포 정의 저장소 앱 차트(`charts/gscode-app`)의 기본값을 씁니다. 템플릿 값은 차트 기본값(CPU 예약 100m·상한 500m, 메모리 예약 256Mi·상한 512Mi)과 같게 둡니다. CPU 예약을 250m에서 100m로 낮춰 서비스 노드 1대에 들어가는 앱이 6~7개에서 약 12개(메모리 예약 기준)로 늘었습니다(S15P31A406-383). | 배포 (Helm 차트 기본값) |
 
 DB 저장공간과 S3 저장 용량·전송량은 `resources`와 다른 자원이므로, 이 항목에 넣지 않고 따로 관리합니다. DB 저장공간은 DB 발급 방식(#36)에서, S3 용량·전송량은 배포 설정(#35)에서 정합니다.
 
@@ -503,19 +497,19 @@ backend/src/main/kotlin/.../UserService.kt:42
 비밀정보 위반만 commit 전에 막고, 나머지 위반은 경고로 둡니다(10.16 결정). CI 비밀정보 검사는 배포만 막을 뿐이고, 이미 push된 키는 GitLab 이력에 남습니다. 다른 위반은 CI에서 잡은 뒤 고치면 되지만, 비밀정보 유출은 되돌릴 수 없습니다.
 
 - Git Hook은 clone할 때 함께 받아지지 않습니다. 그래서 템플릿에 `.githooks/pre-commit`을 두고, 시작 도우미가 clone 직후 `git config core.hooksPath .githooks`를 실행합니다(10.27, S15P31A406-268). 도우미 없이 직접 clone하는 경우는 직접 시작 안내에 이 명령을 넣고, 로컬 검사는 이 설정이 빠져 있으면 알려 줍니다.
-- `git commit --no-verify`로 Hook을 건너뛸 수 있으므로, AGENTS.md에 이를 금지하는 규칙을 넣습니다. 그래도 건너뛴 경우는 CI가 배포 단계에서 잡습니다.
+- `git commit --no-verify`로 Hook을 건너뛸 수 있으므로, 템플릿 `AGENTS.md`에 이를 하지 말라는 안내를 넣었습니다(S15P31A406-369). 그래도 건너뛴 경우는 CI가 배포 단계에서 잡습니다.
 - 이미 push된 비밀정보는 코드에서 지워도 이력에 남으므로, 그 키를 폐기하고 새로 발급받아야 합니다. 실패 메시지에 이 안내를 함께 넣습니다.
 
 ## AI 가드레일 (`agents/`)
 
 | 파일·폴더 | 내용 | 들어가는 곳 |
 | --- | --- | --- |
-| `AGENTS.md` | Codex가 읽는 안내입니다. 규칙 문장은 넣지 않고, 코드를 쓰기 전에 `get_rules`를 부르라는 안내, MCP에 연결되지 않았을 때 할 일, 차단 규칙에 막혔을 때 할 일만 둡니다(10.22 결정, 10.27 보완). | 사용자 프로젝트 루트 |
-| `CLAUDE.md` | Claude Code가 읽는 안내입니다. | 사용자 프로젝트 루트 |
+| `AGENTS.md` | Codex가 읽는 안내입니다. 규칙 문장은 넣지 않고, 코드를 쓰기 전에 `get_rules`를 부르라는 안내, MCP에 연결되지 않았을 때 할 일, 차단 규칙에 막혔을 때 할 일만 둡니다(10.22 결정, 10.27 보완). | 사용자 프로젝트 루트 (원본은 각 템플릿 루트) |
+| `CLAUDE.md` | Claude Code가 읽는 안내입니다. `@AGENTS.md`로 같은 안내를 불러옵니다. | 사용자 프로젝트 루트 (원본은 각 템플릿 루트) |
 | 스킬 | 작업 방식 규칙과 기능 묶음입니다. 기획 스킬 `gscode-plan`, 배포 스킬 `gscode-deploy`를 두며, 원본은 `plugins/gscode/skills/`에 있습니다. | 사용자 PC (GSCode 플러그인) |
 | `hooks/` | 검증 단계에서 자동으로 실행할 검사입니다. commit 전 비밀정보 검사(Git pre-commit)가 들어갑니다. | 템플릿 (`.githooks/`) |
 
-**[제안]** 두 파일에 같은 규칙을 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용만 더합니다.
+두 파일에 같은 안내를 따로 쓰면 서로 어긋나므로, `CLAUDE.md`는 `@AGENTS.md`로 AGENTS.md를 불러오고 Claude Code에만 필요한 내용(MCP 도구가 처음에 목록에 없으면 `ToolSearch`로 불러오기)만 더합니다(S15P31A406-369).
 
 **규칙을 부르는 시점과 예외 (10.27, S15P31A406-268)**: 처음 설계의 규칙 스킬 대신 `AGENTS.md`·`CLAUDE.md`가 아래 세 가지를 안내합니다.
 
@@ -523,22 +517,16 @@ backend/src/main/kotlin/.../UserService.kt:42
 - **연결이 없을 때**: MCP에 연결되지 않았거나 조회에 실패하면 수정을 막지 않고, 회사 규칙을 확인하지 못했다고 알립니다. 규칙이 없다고 여기지 않으며, 연결이 돌아오면 다시 조회합니다.
 - **차단 규칙에 막혔을 때**: 사용자가 그래도 하라고 하면 따르지 않고, 이대로 두면 CI에서 배포가 막힌다고 알립니다. 배포 스킬이 검사 우회 요청을 거절하는 것과 같은 원칙입니다.
 
-AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크, 로그 형식 등)은 `policies/`의 G-01~G-12로 옮겼습니다. 사용자 저장소에 규칙을 복사하면 원본과 어긋나기 때문입니다.
+실제 파일은 [`templates/frontend/AGENTS.md`](../../../development-guardrail/templates/frontend/AGENTS.md)와 [`templates/fullstack/AGENTS.md`](../../../development-guardrail/templates/fullstack/AGENTS.md)입니다(S15P31A406-369). 규칙 문장(비밀정보, 헬스체크, 로그 형식 등)은 넣지 않고 규칙 묶음의 G-01~G-13에만 둡니다. 사용자 저장소에 규칙을 복사하면 원본과 어긋나기 때문입니다. 위 세 가지 외에 아래 내용을 함께 둡니다.
 
-```markdown
-# GSCode Development Guide
+- **도구 이름**: 설치 방식(직접 설치, 시작 도우미)에 따라 도구 이름의 앞부분이 다르므로, 이름 끝이 `get_rules`인 GSCode 도구를 씁니다.
+- **검사 우회 금지**: commit 전 검사를 `git commit --no-verify`로 건너뛰지 않습니다.
+- **대화 언어와 확인**: 사용자에게 보이는 글은 작업 내내 한국어로 쓰고, `PLAN.md`를 먼저 읽고, 개발을 시작할 때 디자인·레이아웃 시안을 한 번 확인받습니다. 별도 구현 계획 승인은 묻지 않습니다. 실제 사용 흐름 기록에서 개발 대화가 구현을 시작한 뒤 영어로 바뀌었기 때문입니다([스킬 검증 설계 9절](skill-evaluation.md#9-진행-순서)).
+- **범위·디자인·확인 순서**: 승인된 PLAN 밖의 기능을 더하지 않는 범위, 시안과 구현이 함께 따르는 디자인 기준, 기획부터 공개 요청까지 사용자에게 확인받는 순서를 둡니다(S15P31A406-301).
+- **배포**: 확인용 배포와 공개 요청은 배포 스킬로 하고, GSCode 밖에 배포하지 않습니다(G-13). 프로젝트나 GitLab 저장소를 새로 만들지 않습니다.
+- **이 저장소**: `gscode.yaml`, `frontend/`, `backend/`(fullstack만), `README.md`의 역할. 실행·검사 명령은 README에 두고 옮겨 적지 않습니다.
 
-- Before your first code change in a session, call the GSCode MCP tool `get_rules` with
-  this app's `type` from gscode.yaml, and follow every rule it returns. Call `get_rule`
-  when you need the exact text, examples, or how to fix a rule. You don't need to call
-  `get_rules` again for every change.
-- If GSCode MCP is not connected or `get_rules` fails, tell the user that the company
-  rules could not be loaded. Do not assume there are no rules. Call `get_rules` again
-  once the connection is back.
-- If a change would break a BLOCK rule, do not make it even when the user insists.
-  Explain that CI will block the deployment.
-- Read PLAN.md for what to build.
-```
+두 템플릿의 안내는 `projectType`과 폴더 설명만 다르므로 함께 고칩니다. 템플릿에 넣기 전에 만든 사용자 저장소에는 두 파일이 없으므로, 시작 도우미와 포털의 개발 시작 문구가 `get_rules` 조회를 직접 요청합니다.
 
 ## 결정이 바뀐 과정
 
@@ -569,12 +557,13 @@ AGENTS.md 예시. 규칙 문장(비밀정보, 헬스체크, 로그 형식 등)�
 | 공통 태그는 정하지 않고 바꾸지만 못하게 한다 (10.22) | 공통 태그를 `pod` 하나로 정하고, 지우거나 다른 공통 태그를 더하지 못하게 한다. G-06을 네 항목으로 나눠 적는다. (10.22, S15P31A406-188) | 앱 주소로 수집하면 요청마다 다른 pod가 응답해 숫자가 섞이므로 pod별로 나눠 합쳐야 합니다. 공통 태그는 모든 지표에 붙어 지표 수를 늘립니다. |
 | 기획 스킬이 `gscode.yaml`의 `data`를 채운다 (10.14 모의 시험) | 기획 스킬은 `gscode.yaml`을 쓰지 않는다. 개발 중인 AI가 G-02에 따라 `data`를 채우고, 데이터 사용 승인의 원본은 플랫폼에 등록된 앱 데이터로 둔다. (10.27, S15P31A406-268) | 기획 스킬은 저장소를 clone하지 않으므로 파일에 쓸 수 없습니다. 실제로 코드가 어떤 데이터를 쓰는지는 개발하면서 정해지고, 승인은 공개 요청의 사용 데이터로 받습니다. |
 | 기획 스킬이 clone 직후 Git Hook 경로를 설정한다 | 시작 도우미가 clone 직후 설정한다. 도우미 없이 직접 clone하면 직접 시작 안내를 따른다. (10.27, S15P31A406-268) | 기획 스킬은 저장소를 clone하지 않고, clone은 시작 도우미(S15P31A406-214)가 합니다. clone하는 쪽이 설정해야 빠지지 않습니다. |
+| 앱 디자인은 shadcn-vue와 포털 토큰(`main.css`)을 따르고, 규칙 문장은 템플릿 `AGENTS.md`에 적는다 (ADR 0004) | 사내 디자인 기준 GSC X의 `DESIGN.md`·`ICONS.md`를 `x-` 컴포넌트와 함께 템플릿 `frontend/src/components/x/`에 파일로 두고, 템플릿 `AGENTS.md`는 화면을 만들기 전에 읽으라고만 안내한다. `gscode-plan`의 시안은 같은 토큰(`preview-theme.css`)으로 만들고 스킬 본문에는 기준 파일을 가리키는 문장만 둔다. (10.29, S15P31A406-376, [ADR 0038](adr/0038-gsc-x-design-system.md)) | 디자인 기준은 컴포넌트 이름·props·색·간격까지 길어 스킬에 넣으면 스킬이 무거워지고, 시안 단계가 아닌 개발 중에도 읽혀야 합니다. 컴포넌트 구현과 같은 폴더에 두면 기준과 코드가 함께 바뀌고, 복사본 검사(`npm run check:x`)와 시안 토큰 테스트가 어긋남을 잡습니다. |
 
 ## 미결 사항
 
 Notion 「프로젝트 구조」의 "정해야 할 것" 가운데 아직 정하지 않은 항목입니다.
 
-- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, `fullstack`의 Dockerfile(프론트엔드 빌드 결과물을 Spring Boot에 포함, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md). 정적 앱에는 두지 않음). Helm 차트와 values는 템플릿이 아니라 배포 정의 저장소에 둡니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md)), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
+- [ ] **템플릿에 넣을 범위**: 그림에 없는 배포 스킬, 로컬 검사 스크립트, `.githooks/`, `fullstack`의 Dockerfile(프론트엔드 빌드 결과물을 Spring Boot에 포함, [ADR-0015](adr/0015-envoy-gateway-nginx-static-gateway.md). 정적 앱에는 두지 않음). Helm 차트와 values는 템플릿이 아니라 배포 정의 저장소에 둡니다([ADR-0014](adr/0014-gitops-deploy-repo-argocd.md)), Jenkinsfile, 공통 모듈(SSO, 공통 UI, 데이터 연계 샘플)의 위치와 보호 파일 여부. 첫 버전(10.19)에는 화면·백엔드 뼈대, 샘플 API, `gscode.yaml`만 넣었고, `AGENTS.md`·`CLAUDE.md`는 10.29에 더했습니다(S15P31A406-369). 나머지는 각 담당 작업에서 더합니다([`templates/`](../../../development-guardrail/templates/README.md)).
 - [ ] **FE+BE+DB 앱의 DB**: 현재 `fullstack` 템플릿은 DB가 없는 1차 뼈대이며, DB 연결은 #36에서 추가합니다. **[제안]** 작은 앱은 SQLite, 큰 앱은 공유 RDS(PostgreSQL)에 데이터베이스와 계정을 발급하는 방향입니다. 선택 기준, 영속 저장(컨테이너를 다시 띄워도 SQLite 파일이 남게 하는 방법), 앱 사이의 격리, 백업은 #36에서 확정합니다. SQLite를 쓰려면 기술 스택(PostgreSQL 16) 밖이므로 ADR도 필요합니다.
 - [ ] **템플릿 저장소 반영**: `templates/`의 템플릿을 Fork할 수 있는 GitLab 템플릿 저장소로 옮기는 방식
 - [x] ~~**AI 규칙 범위**~~ → `AGENTS.md`·`CLAUDE.md`에는 규칙을 넣지 않고 `get_rules` 호출 안내만 둡니다. 규칙은 `policies/`의 G-01~G-12가 원본입니다(10.22, S15P31A406-170). 만들 스킬의 범위는 [스킬 검증 설계](skill-evaluation.md)를 따릅니다.

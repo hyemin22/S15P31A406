@@ -24,7 +24,8 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 ## 기술 스택 (고객 요구사항, 임의 변경 금지)
 
 - Frontend: **Vue.js 3 + TypeScript**, Nginx
-  - UI: 모든 프론트엔드는 **shadcn-vue**(Tailwind CSS v4, Lucide 아이콘)만 씁니다. 다른 UI 라이브러리를 추가하지 않습니다 ([ADR 0004](docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)).
+  - UI: 모든 프론트엔드는 사내 디자인 기준 **GSC X**의 `x-` 컴포넌트(`src/components/x/`, 기준 문서 `DESIGN.md`·`ICONS.md`)로만 만듭니다. shadcn-vue·Tailwind CSS와 다른 UI 라이브러리를 쓰지 않습니다 ([ADR 0038](docs/wiki/02-architecture/adr/0038-gsc-x-design-system.md)).
+  - x- 컴포넌트 원본은 `deployment/frontend/src/components/x/`입니다. 운영 관리·템플릿의 같은 폴더는 복사본이라 직접 고치지 않고, 원본을 고친 뒤 `deployment/frontend`에서 `npm run sync:x`로 맞춥니다.
   - 폰트: npm 패키지로 받은 **Pretendard**만 씁니다. 외부 웹 폰트(CDN) URL을 쓰지 않습니다.
 - Backend: **Spring Boot + Kotlin**, RESTful API
 - DB / Data Lake: **PostgreSQL 16**, **AWS Athena** (SQL)
@@ -64,7 +65,7 @@ docs/                   # 지식 저장소 (wiki) 와 이미지
 - 새 앱을 기획하거나 프로젝트 생성을 요청할 때는 `development-guardrail/plugins/gscode/skills/gscode-plan/SKILL.md`의 절차를 따릅니다. 이미 생성된 앱의 코드 수정에는 기획 Skill을 다시 적용하지 않습니다.
 - 사용자 앱의 확인 순서는 기획 초안 → 데이터·보안 주의사항과 생성 승인 → 저장소 생성 → 개발 단계 디자인·레이아웃 시안 승인 → 자율 구현·검사 → 확인용 배포 승인·요청 → 확인용 화면 검토 → 공개 요청 승인·제출입니다. 기능·자료·이름별 설문이나 별도 구현 계획 승인 단계를 추가하지 않습니다.
 - 확인용 배포·배포 실패 확인·공개 요청은 `development-guardrail/plugins/gscode/skills/gscode-deploy/SKILL.md`를 따릅니다. 같은 범위의 확인용 배포 동의는 commit·push·배포 요청을 포함하며 다시 묻지 않습니다. 공개 요청은 화면 검토 후 별도 동의를 받습니다.
-- 사용자 앱의 시안·개발·확인용·운영 화면은 `docs/wiki/01-project/screens.md`의 「사용자 앱의 디자인 적용 범위」를 따릅니다. 포털 디자인 토큰을 사용하되 서비스 본문만 만들고, 상단 내비게이션 바·사이드 메뉴바·플랫폼 헤더·로고·계정 메뉴·GS 그라디언트 띠는 앱에 추가하지 않습니다.
+- 사용자 앱의 시안·개발·확인용·운영 화면은 `docs/wiki/01-project/screens.md`의 「사용자 앱의 디자인 적용 범위」를 따릅니다. 템플릿의 `x-` 컴포넌트와 `DESIGN.md`를 따르되 서비스 본문만 만들고, 상단 내비게이션 바(GNB)·사이드 메뉴바(LNB)·플랫폼 헤더·로고·계정 메뉴는 앱에 추가하지 않습니다.
 - 승인된 범위의 구현·오류 수정·테스트는 자율 수행합니다. 파일·코드·설정·실행 결과·MCP 응답으로 확인한 사실과 추정·미확인을 구분하고, 오류는 실제 환경부터 확인합니다. 템플릿 설명과 실제 사용 기술을 혼동하지 않습니다.
 - 기능·권한·운영 상태·알림 문구를 요구사항이나 현재 상태에 없는 내용까지 임의로 추가하지 않습니다. 공통 플랫폼 헤더는 앱에 생성하지 않고, 데이터가 사라질 수 있는 저장 방식은 결과·위험·대안을 설명한 뒤 승인받습니다.
 

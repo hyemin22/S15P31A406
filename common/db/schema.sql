@@ -18,6 +18,7 @@ CREATE TYPE "app_category" AS ENUM ('DASHBOARD', 'ETC');
 CREATE TYPE "app_status" AS ENUM ('DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED');
 CREATE TYPE "app_env" AS ENUM ('DEV', 'PROD');
 CREATE TYPE "develop_deploy_status" AS ENUM ('BUILDING', 'DEPLOYING', 'SUCCEEDED', 'FAILED', 'CANCELED');
+CREATE TYPE "dev_deploy_db_step" AS ENUM ('PREPARE_APP', 'CREATE_DATABASE', 'MIGRATE', 'ACTIVATE');
 CREATE TYPE "data_source_target" AS ENUM ('ATHENA_TABLE', 'SHARED_RDBMS', 'OBJECT_STORAGE');
 CREATE TYPE "member_role" AS ENUM ('DEVELOPER', 'REVIEWER', 'ADMIN');
 CREATE TYPE "member_status" AS ENUM ('ACTIVE', 'INACTIVE');
@@ -63,6 +64,8 @@ CREATE TABLE IF NOT EXISTS "app" (
   "thumbnail_key" varchar(255),
   "develop_deploy_status" "develop_deploy_status",
   "develop_deployment_id" varchar(64),
+  "develop_deploy_db_step" "dev_deploy_db_step",
+  "develop_deploy_error" text,
   PRIMARY KEY ("app_id")
 );
 COMMENT ON TABLE "app" IS '앱(프로젝트)';
@@ -85,6 +88,8 @@ COMMENT ON COLUMN "app"."updated_at" IS '수정일시';
 COMMENT ON COLUMN "app"."thumbnail_key" IS '썸네일 이미지 객체 키(thumbnails/<앱 ID>/manual-<UUID>.<확장자> 또는 auto-<UUID>.jpg). 없으면 NULL';
 COMMENT ON COLUMN "app"."develop_deploy_status" IS '최근 확인용(개발) 배포 상태(BUILDING/DEPLOYING/SUCCEEDED/FAILED/CANCELED). 요청한 적이 없으면 NULL. 이력은 Jenkins 빌드 기록';
 COMMENT ON COLUMN "app"."develop_deployment_id" IS '최근 확인용(개발) 배포 ID({앱 ID}-{UUID 32자리}). 요청한 적이 없으면 NULL';
+COMMENT ON COLUMN "app"."develop_deploy_db_step" IS '최근 확인용 배포의 테스트 DB 단계(PREPARE_APP: 앱 DB 준비, CREATE_DATABASE: 테스트 DB 만들기·복제, MIGRATE: release 커밋·마이그레이션, ACTIVATE: 새 pod 기동·테스트 DB 교체). 실패했으면 실패한 단계, 성공했으면 ACTIVATE. 앱 DB를 쓰지 않는 배포는 NULL(ADR 0035)';
+COMMENT ON COLUMN "app"."develop_deploy_error" IS '최근 확인용 배포를 플랫폼 쪽에서 실패로 끝낸 사유(테스트 DB 단계 실패, 마이그레이션 로그 끝부분, 비밀값 가림). 없으면 NULL';
 CREATE INDEX IF NOT EXISTS "ix_app_owner_id" ON "app" ("owner_id");
 CREATE INDEX IF NOT EXISTS "ix_app_template_id" ON "app" ("template_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "uk_app_domain" ON "app" ("domain") WHERE STATUS <> 'DISPOSED';
@@ -655,7 +660,8 @@ LANGUAGE sql STABLE AS $$
            COALESCE(an.admin_notified, false) AS admin_notified,
            COALESCE(an.auto_stop_failures, 0) AS auto_stop_failures,
            -- 폐기 전 백업 대상(9.3.5): 「앱 전용 DB」 데이터 소스가 있고 공개 DB가 있으면 APP_DB(ADR 0035), 아니면 NONE.
-           -- POD_DB·SHARED_DB_TABLES는 운영 관리가 APP_DB로 옮길 때까지(S15P31A406-350) 남겨 두는 이전 판정입니다.
+           -- SHARED_DB_TABLES는 운영 관리가 APP_DB로 옮길 때까지(S15P31A406-350) 남겨 두는 이전 판정이고, 테이블명(key)이 있는 앱 전용 테이블만 대상입니다.
+           -- 테이블명이 없는 앱 전용 테이블 권한과 FE_BE_DB의 pod 안 DB(데이터 볼륨이 없어 중지 때 이미 사라짐)는 백업·삭제할 데이터가 없어 NONE입니다.
            CASE
              WHEN EXISTS (
                SELECT 1 FROM app_data_source ads
@@ -664,11 +670,11 @@ LANGUAGE sql STABLE AS $$
              ) AND EXISTS (
                SELECT 1 FROM app_database d WHERE d.app_id = a.app_id AND d.env = 'PROD' AND d.status = 'ACTIVE'
              ) THEN 'APP_DB'
-             WHEN a.type = 'FE_BE_DB' THEN 'POD_DB'
-             WHEN a.type = 'FE_BE' AND EXISTS (
+             WHEN a.type IN ('FE_BE', 'FE_BE_DB') AND EXISTS (
                SELECT 1 FROM app_data_source ads
                JOIN data_source ds ON ds.data_source_id = ads.data_source_id
                WHERE ads.app_id = a.app_id AND ds.target = 'SHARED_RDBMS' AND 'PRIVATE_APP_TABLE' = ANY (ds.permission)
+                 AND ds.key IS NOT NULL
              ) THEN 'SHARED_DB_TABLES'
              ELSE 'NONE'
            END AS backup_target

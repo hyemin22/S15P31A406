@@ -4,19 +4,14 @@ import type { LatestDevDeployment } from '@/api/deployment'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
+import { promotionFailureLabel } from '@/api/approval'
 
 /**
  * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
  * 막힌 단계(확인용 배포 실패, 심사의 보완 요청 · 지난 기록의 반려), 취소된 확인용 배포, 비공개로 내려간 운영 단계
  */
 export type ProgressState =
-  | 'done'
-  | 'current'
-  | 'running'
-  | 'todo'
-  | 'failed'
-  | 'canceled'
-  | 'paused'
+  'done' | 'current' | 'running' | 'todo' | 'failed' | 'canceled' | 'paused'
 
 export interface ProgressStep {
   label: string
@@ -126,7 +121,8 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
 
   if (stage === 'STOPPED') {
     // 비공개 · 폐기: 진행도가 확인용 배포 뒤로 밀립니다. 확인용 배포를 한 적이 없어도 그 단계로 봅니다.
-    if (hasRepo && !devDeployActive && devDeploy.state !== 'canceled') devDeploy.state = devDeployed ? 'done' : 'current'
+    if (hasRepo && !devDeployActive && devDeploy.state !== 'canceled')
+      devDeploy.state = devDeployed ? 'done' : 'current'
     return [
       develop,
       devDeploy,
@@ -161,8 +157,16 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     reviewStep.state = 'current'
     reviewStep.summary = project.status === 'OPERATING' ? '업데이트 심사 중' : '심사 중'
     reviewStep.notes = [`${formatDateTime(pending.requestedAt)} 요청`]
+  } else if (review?.status === 'PROMOTING') {
+    // 앱 DB를 쓰는 앱은 승인 뒤 공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 동안 전환 중입니다(ADR 0035).
+    reviewStep.state = 'running'
+    reviewStep.summary = REVIEW_LABELS.PROMOTING
+    reviewStep.notes = ['공개 DB를 복제 · 마이그레이션하는 중입니다.']
   } else if (review) {
-    const result = REVIEW_LABELS[review.status]
+    const result =
+      review.status === 'PROMOTION_FAILED'
+        ? promotionFailureLabel(review.promotionStep)
+        : REVIEW_LABELS[review.status]
     const decidedAt = review.closedAt ? formatDateTime(review.closedAt) : null
     reviewStep.summary = `${project.status === 'OPERATING' ? '최근 심사: ' : ''}${result}${decidedAt ? ` · ${decidedAt}` : ''}`
     if (showPrivate && review.reviewerComment) {
@@ -172,6 +176,12 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
         comment: review.reviewerComment,
         publishRequestId: review.publishRequestId,
       }
+    }
+    // 승인 뒤 공개 전환이 실패하면 공개 중인 버전과 확인용 배포는 그대로이고, 고친 뒤 공개 요청을 새로 올립니다.
+    if (review.status === 'PROMOTION_FAILED') {
+      reviewStep.notes = [
+        '공개 중인 버전과 확인용 배포는 그대로입니다. 실패 사유는 공개 요청 현황에서 보고, 고친 뒤 공개 요청을 새로 올려 주세요.',
+      ]
     }
     // 운영 중인 앱은 업데이트가 반려돼도 이미 공개 심사를 지났습니다.
     reviewStep.state =
@@ -207,20 +217,6 @@ export function sentBackToDevelop(project: ProjectDetail): boolean {
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import {
-  CheckIcon,
-  CircleStopIcon,
-  ExternalLinkIcon,
-  EyeOffIcon,
-  LoaderCircleIcon,
-  MessageSquareTextIcon,
-  TriangleAlertIcon,
-  Undo2Icon,
-  XIcon,
-} from '@lucide/vue'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import SectionCard from '@/components/common/SectionCard.vue'
 import ReviewCommentDialog from '@/components/project/ReviewCommentDialog.vue'
 import BuildLogDialog from '@/components/project/BuildLogDialog.vue'
 import DevDeployCancelDialog from '@/components/project/DevDeployCancelDialog.vue'
@@ -260,24 +256,18 @@ const currentIndex = computed(() => {
   return states.lastIndexOf('done')
 })
 
-const STEP_CIRCLE: Record<ProgressState, string> = {
-  done: 'bg-primary text-primary-foreground',
-  current: 'border-2 border-primary bg-card text-primary',
-  running: 'border-2 border-primary bg-card text-primary',
-  todo: 'border bg-card text-muted-foreground',
-  failed: 'bg-danger-soft text-danger-soft-foreground',
-  canceled: 'bg-warning-soft text-warning-soft-foreground',
-  paused: 'border border-dashed bg-muted text-muted-foreground',
-}
-
-const STEP_LABEL: Record<ProgressState, string> = {
-  done: '',
-  current: 'text-primary',
-  running: 'text-primary',
-  todo: 'text-muted-foreground',
-  failed: 'text-danger',
-  canceled: 'text-warning-soft-foreground',
-  paused: 'text-muted-foreground',
+/**
+ * 단계 표시 안의 아이콘. 완료 체크, 실패 X, 취소 경고, 진행 중 도는 아이콘, 비공개 눈 가림이고,
+ * 지금 단계와 아직 안 온 단계는 번호를 씁니다. 색은 화면 스타일의 progress__mark--{상태}가 정합니다.
+ */
+const STEP_ICON: Record<ProgressState, string | null> = {
+  done: 'check',
+  current: null,
+  running: 'loading-01',
+  todo: null,
+  failed: 'x-close',
+  canceled: 'alert-triangle',
+  paused: 'eye-off',
 }
 
 /**
@@ -293,179 +283,342 @@ function lineDone(index: number) {
 </script>
 
 <template>
-  <SectionCard title="진행 단계" class="@container">
-    <div class="relative">
-      <!--
-        보완 요청: 넓으면 단계 줄 위쪽에 공개 심사(3번째 칸 가운데, 62.5%)에서 개발(1번째 칸 가운데, 12.5%)로
-        돌아가는 화살표를 그립니다. 좁은 세로 배치에서는 화살표가 설명 글과 버튼을 가로지르므로 공개 심사 칸에 글로 대신합니다.
-      -->
-      <div
-        v-if="sentBack"
-        data-testid="sent-back-arrow"
-        class="relative hidden h-9 text-danger @xl:block"
-        aria-hidden="true"
-      >
-        <span
-          class="absolute top-3 right-[37.5%] bottom-1.5 left-[12.5%] -mx-px rounded-t-lg border-x-2 border-t-2 border-dashed border-current"
-        />
-        <svg
-          viewBox="0 0 10 6"
-          class="absolute bottom-0 left-[12.5%] h-1.5 w-2.5 -translate-x-1/2 fill-current"
+  <x-page-contents>
+    <x-box title="진행 단계">
+      <div class="progress">
+        <!--
+          보완 요청: 넓으면 단계 줄 위쪽에 공개 심사(3번째 칸 가운데, 62.5%)에서 개발(1번째 칸 가운데, 12.5%)로
+          돌아가는 화살표를 그립니다. 좁은 세로 배치에서는 화살표가 설명 글과 버튼을 가로지르므로 공개 심사 칸에 글로 대신합니다.
+        -->
+        <div
+          v-if="sentBack"
+          data-testid="sent-back-arrow"
+          class="progress__sent-back x-fc--error"
+          aria-hidden="true"
         >
-          <path d="M0 0h10L5 6z" />
-        </svg>
-        <span
-          class="absolute top-3 left-[37.5%] -translate-x-1/2 -translate-y-1/2 bg-card px-1.5 text-caption font-medium"
+          <span class="progress__sent-back-line" />
+          <svg viewBox="0 0 10 6" class="progress__sent-back-head">
+            <path d="M0 0h10L5 6z" />
+          </svg>
+          <span class="progress__sent-back-label hp-fs--sm hp-fw--medium">보완 후 다시 요청</span>
+        </div>
+        <ol
+          class="progress__list"
+          :class="{ 'progress__list--disposed': disposed }"
+          aria-label="앱 진행 단계"
+          :aria-hidden="disposed ? 'true' : undefined"
         >
-          보완 후 다시 요청
-        </span>
-      </div>
-      <ol
-        :class="
-          cn(
-            'grid gap-4 @xl:grid-cols-4 @xl:gap-0',
-            disposed && 'pointer-events-none opacity-40 grayscale select-none',
-          )
-        "
-        aria-label="앱 진행 단계"
-        :aria-hidden="disposed ? 'true' : undefined"
-      >
-        <li
-          v-for="(step, index) in steps"
-          :key="step.label"
-          :data-state="step.state"
-          :aria-current="index === currentIndex ? 'step' : undefined"
-          class="relative flex gap-3 @xl:flex-col @xl:items-center @xl:gap-1 @xl:px-2 @xl:text-center"
-        >
-          <!-- 넓으면 가로선으로 앞 단계와 잇고, 좁으면 세로선으로 다음 단계와 잇습니다. -->
-          <span
-            v-if="index > 0"
-            :class="
-              cn(
-                'absolute top-[17px] right-1/2 -left-1/2 hidden h-0.5 @xl:block',
-                lineDone(index) ? 'bg-primary' : 'bg-border',
-              )
-            "
-            aria-hidden="true"
-          />
-          <span
-            v-if="index < steps.length - 1"
-            :class="
-              cn(
-                'absolute top-9 -bottom-4 left-[17px] w-0.5 @xl:hidden',
-                lineDone(index + 1) ? 'bg-primary' : 'bg-border',
-              )
-            "
-            aria-hidden="true"
-          />
-          <span
-            :class="
-              cn(
-                'relative z-10 grid size-9 shrink-0 place-items-center rounded-full text-caption font-medium',
-                STEP_CIRCLE[step.state],
-              )
-            "
-            aria-hidden="true"
+          <li
+            v-for="(step, index) in steps"
+            :key="step.label"
+            :data-state="step.state"
+            :aria-current="index === currentIndex ? 'step' : undefined"
+            class="progress__step"
           >
-            <CheckIcon v-if="step.state === 'done'" class="size-4" />
-            <XIcon v-else-if="step.state === 'failed'" class="size-4" />
-            <TriangleAlertIcon v-else-if="step.state === 'canceled'" class="size-4" />
-            <LoaderCircleIcon v-else-if="step.state === 'running'" class="size-4 animate-spin" />
-            <EyeOffIcon v-else-if="step.state === 'paused'" class="size-4" />
-            <template v-else>{{ index + 1 }}</template>
-          </span>
-          <div class="flex min-w-0 flex-col gap-0.5 pb-1 @xl:mt-1 @xl:items-center">
-            <span :class="cn('font-bold', STEP_LABEL[step.state])">{{ step.label }}</span>
+            <!-- 넓으면 가로선으로 앞 단계와 잇고, 좁으면 세로선으로 다음 단계와 잇습니다. -->
             <span
-              :role="step.deployment ? 'status' : undefined"
-              class="text-caption text-muted-foreground"
-              >{{ step.summary }}</span
-            >
-            <!-- 주소 전체를 쓰면 좁은 칸에서 여러 줄로 꺾이므로 작은 「열기」 버튼만 둡니다. -->
-            <Button
-              v-if="step.link"
-              as-child
-              variant="outline"
-              size="xs"
-              class="mt-0.5 self-start @xl:self-center"
-            >
-              <a :href="step.link.href" target="_blank" rel="noopener noreferrer">
-                열기<ExternalLinkIcon aria-hidden="true" />
-                <span class="sr-only">{{ step.link.label }} (새 탭에서 열림)</span>
-              </a>
-            </Button>
-            <!-- 실패한 확인용 배포는 「열기」 자리에 빌드 로그를 여는 「오류」를 둡니다. -->
-            <BuildLogDialog
-              v-if="step.deployment?.status === 'FAILED'"
-              :deployment-id="step.deployment.deploymentId"
-            >
-              <template #trigger>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  class="mt-0.5 self-start text-danger @xl:self-center"
-                >
-                  오류<TriangleAlertIcon aria-hidden="true" />
-                  <span class="sr-only">빌드 로그 보기</span>
-                </Button>
-              </template>
-            </BuildLogDialog>
-            <template v-if="step.deployment?.status === 'BUILDING'">
-              <Button
-                variant="outline"
-                size="xs"
-                class="mt-0.5 self-start @xl:self-center"
-                @click="cancelOpen = true"
-              >
-                취소<CircleStopIcon aria-hidden="true" />
-                <span class="sr-only">확인용 배포 취소</span>
-              </Button>
-              <DevDeployCancelDialog
-                v-model:open="cancelOpen"
-                :deployment-id="step.deployment.deploymentId"
-                @changed="emit('changed')"
-              />
-            </template>
+              v-if="index > 0"
+              class="progress__line progress__line--across"
+              :class="{ 'progress__line--done': lineDone(index) }"
+              aria-hidden="true"
+            />
             <span
-              v-for="note in step.notes"
-              :key="note"
-              class="text-caption break-all whitespace-pre-line text-muted-foreground"
+              v-if="index < steps.length - 1"
+              class="progress__line progress__line--down"
+              :class="{ 'progress__line--done': lineDone(index + 1) }"
+              aria-hidden="true"
+            />
+            <span
+              class="progress__mark hp-fs--sm hp-fw--medium"
+              :class="`progress__mark--${step.state}`"
+              aria-hidden="true"
             >
-              {{ note }}
+              <x-icon v-if="STEP_ICON[step.state]" :icon="STEP_ICON[step.state]!" />
+              <template v-else>{{ index + 1 }}</template>
             </span>
-            <template v-if="sentBack && step.label === '공개 심사'">
-              <span
-                class="inline-flex items-center gap-1 text-caption font-medium text-danger @xl:hidden"
-                aria-hidden="true"
-              >
-                <Undo2Icon class="size-3" />개발로 돌아감
+            <div class="progress__body">
+              <span class="progress__label" :class="`progress__label--${step.state}`">
+                {{ step.label }}
               </span>
-              <span class="sr-only">보완 요청으로 개발 단계로 돌아갔습니다.</span>
-            </template>
-            <!-- 의견 전문은 칸을 길게 늘리므로 「확인」 버튼으로 창을 열어 보여 줍니다. -->
-            <ReviewCommentDialog
-              v-if="step.review"
-              :review="step.review"
-              :publish-request-id="step.review.publishRequestId"
-            >
-              <template #trigger>
-                <Button variant="outline" size="xs" class="mt-0.5 self-start @xl:self-center">
-                  확인<MessageSquareTextIcon aria-hidden="true" />
-                  <span class="sr-only">심사 의견</span>
-                </Button>
+              <span
+                :role="step.deployment ? 'status' : undefined"
+                class="x-fc--secondary hp-fs--sm"
+              >
+                {{ step.summary }}
+              </span>
+              <!-- 주소 전체를 쓰면 좁은 칸에서 여러 줄로 꺾이므로 작은 「열기」 버튼만 둡니다. -->
+              <x-button
+                v-if="step.link"
+                class="progress__action"
+                size="small"
+                trailing-icon="link-external-01"
+                :href="step.link.href"
+                target="_blank"
+              >
+                열기<span class="sr-only">{{ step.link.label }} (새 탭에서 열림)</span>
+              </x-button>
+              <!-- 실패한 확인용 배포는 「열기」 자리에 빌드 로그를 여는 「오류」를 둡니다. -->
+              <BuildLogDialog
+                v-if="step.deployment?.status === 'FAILED'"
+                :deployment-id="step.deployment.deploymentId"
+              >
+                <template #trigger>
+                  <x-button
+                    class="progress__action"
+                    size="small"
+                    color="error"
+                    trailing-icon="alert-triangle"
+                    aria-haspopup="dialog"
+                  >
+                    오류<span class="sr-only">빌드 로그 보기</span>
+                  </x-button>
+                </template>
+              </BuildLogDialog>
+              <template v-if="step.deployment?.status === 'BUILDING'">
+                <x-button
+                  class="progress__action"
+                  size="small"
+                  trailing-icon="stop-circle"
+                  @click="cancelOpen = true"
+                >
+                  취소<span class="sr-only">확인용 배포 취소</span>
+                </x-button>
+                <DevDeployCancelDialog
+                  v-model:open="cancelOpen"
+                  :deployment-id="step.deployment.deploymentId"
+                  @changed="emit('changed')"
+                />
               </template>
-            </ReviewCommentDialog>
-          </div>
-        </li>
-      </ol>
-      <div v-if="disposed" class="absolute inset-0 grid place-items-center">
-        <span
-          role="status"
-          class="rounded-full border bg-card px-4 py-1.5 font-bold text-muted-foreground"
-        >
-          폐기됨
-        </span>
+              <span
+                v-for="note in step.notes"
+                :key="note"
+                class="progress__note x-fc--secondary hp-fs--sm"
+              >
+                {{ note }}
+              </span>
+              <template v-if="sentBack && step.label === '공개 심사'">
+                <span
+                  class="progress__returned x-fc--error hp-fs--sm hp-fw--medium"
+                  aria-hidden="true"
+                >
+                  <x-icon icon="reverse-left" size="xs" />개발로 돌아감
+                </span>
+                <span class="sr-only">보완 요청으로 개발 단계로 돌아갔습니다.</span>
+              </template>
+              <!-- 의견 전문은 칸을 길게 늘리므로 「확인」 버튼으로 창을 열어 보여 줍니다. -->
+              <ReviewCommentDialog
+                v-if="step.review"
+                :review="step.review"
+                :publish-request-id="step.review.publishRequestId"
+              >
+                <template #trigger>
+                  <x-button
+                    class="progress__action"
+                    size="small"
+                    trailing-icon="message-text-square-01"
+                    aria-haspopup="dialog"
+                  >
+                    확인<span class="sr-only">심사 의견</span>
+                  </x-button>
+                </template>
+              </ReviewCommentDialog>
+            </div>
+          </li>
+        </ol>
+        <div v-if="disposed" class="progress__disposed">
+          <x-status-badge role="status" color="neutral">폐기됨</x-status-badge>
+        </div>
       </div>
-    </div>
-  </SectionCard>
+    </x-box>
+  </x-page-contents>
 </template>
+
+<style scoped>
+/* 카드 폭이 576px 이상이면 가로 4칸, 좁으면 세로 목록으로 그립니다. */
+.progress {
+  /* 단계 원 크기와 보완 요청 화살표 머리 크기. 선 위치는 이 값에서 계산합니다. */
+  --progress-mark-size: 36px;
+  --progress-arrow-height: 6px;
+  position: relative;
+  container-type: inline-size;
+}
+.progress__list {
+  display: grid;
+  gap: var(--x-spacing-lg);
+}
+.progress__list--disposed {
+  filter: grayscale(1);
+  opacity: 0.4;
+  pointer-events: none;
+  user-select: none;
+}
+.progress__step {
+  position: relative;
+  display: flex;
+  gap: var(--x-spacing-md);
+}
+.progress__line {
+  position: absolute;
+  background: var(--x-color-border-divider);
+}
+.progress__line--done {
+  background: var(--x-color-fg-success);
+}
+.progress__line--across {
+  display: none;
+  top: calc(var(--progress-mark-size) / 2 - var(--x-border-width-md));
+  right: 50%;
+  left: -50%;
+  height: var(--x-border-width-lg);
+}
+.progress__line--down {
+  top: var(--x-size-base-lg);
+  bottom: calc(-1 * var(--x-spacing-lg));
+  left: calc(var(--progress-mark-size) / 2 - var(--x-border-width-md));
+  width: var(--x-border-width-lg);
+}
+.progress__mark {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--progress-mark-size);
+  height: var(--progress-mark-size);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-bg-base);
+  color: var(--x-color-fg-neutral);
+}
+.progress__mark--done {
+  border-color: var(--x-color-border-success);
+  background: var(--x-color-fg-success);
+  color: var(--x-color-fg-primary-invert);
+}
+.progress__mark--current,
+.progress__mark--running {
+  border: var(--x-border-width-lg) solid var(--x-color-border-primary);
+  color: var(--x-color-fg-primary);
+}
+.progress__mark--failed {
+  border-color: var(--x-color-border-error);
+  background: var(--x-color-bg-error-tint);
+  color: var(--x-color-fg-error);
+}
+.progress__mark--canceled {
+  border-color: var(--x-color-border-warning);
+  background: var(--x-color-badge-warning-bg);
+  color: var(--x-color-badge-warning-fg);
+}
+.progress__mark--paused {
+  border-style: dashed;
+  background: var(--x-color-bg-disabled);
+  color: var(--x-color-fg-neutral);
+}
+.progress__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
+  min-width: 0;
+  padding-bottom: var(--x-spacing-xs);
+}
+.progress__label {
+  font-weight: 600;
+}
+.progress__label--current,
+.progress__label--running {
+  color: var(--x-color-fg-primary);
+}
+.progress__label--failed {
+  color: var(--x-color-fg-error);
+}
+.progress__label--canceled {
+  color: var(--x-color-badge-warning-fg);
+}
+.progress__label--todo,
+.progress__label--paused {
+  color: var(--x-color-fg-neutral);
+}
+.progress__action {
+  align-self: flex-start;
+  margin-top: var(--x-spacing-2xs);
+}
+.progress__note {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.progress__returned {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+}
+.progress__sent-back {
+  position: relative;
+  display: none;
+  height: 36px;
+}
+.progress__sent-back-line {
+  position: absolute;
+  top: var(--x-spacing-md);
+  right: 37.5%;
+  bottom: var(--progress-arrow-height);
+  left: 12.5%;
+  border: var(--x-border-width-lg) dashed currentColor;
+  border-bottom: 0;
+  border-radius: var(--x-radius-lg) var(--x-radius-lg) 0 0;
+}
+.progress__sent-back-head {
+  position: absolute;
+  bottom: 0;
+  left: 12.5%;
+  width: 10px;
+  height: var(--progress-arrow-height);
+  fill: currentColor;
+  transform: translateX(-50%);
+}
+.progress__sent-back-label {
+  position: absolute;
+  top: var(--x-spacing-md);
+  left: 37.5%;
+  padding: 0 var(--x-spacing-xs);
+  background: var(--x-color-bg-base);
+  transform: translate(-50%, -50%);
+}
+.progress__disposed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+@container (min-width: 576px) {
+  .progress__sent-back {
+    display: block;
+  }
+  .progress__list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+  }
+  .progress__step {
+    flex-direction: column;
+    align-items: center;
+    gap: var(--x-spacing-xs);
+    padding: 0 var(--x-spacing-sm);
+    text-align: center;
+  }
+  .progress__line--across {
+    display: block;
+  }
+  .progress__line--down,
+  .progress__returned {
+    display: none;
+  }
+  .progress__body {
+    align-items: center;
+    margin-top: var(--x-spacing-xs);
+  }
+  .progress__action {
+    align-self: center;
+  }
+}
+</style>

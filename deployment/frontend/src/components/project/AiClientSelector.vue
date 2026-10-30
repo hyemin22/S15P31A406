@@ -1,21 +1,19 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button'
 import type { LauncherClient } from '@/lib/launcher'
 
 const client = defineModel<LauncherClient>({ required: true })
+
+const OPTIONS: { value: LauncherClient; text: string }[] = [
+  { value: 'codex', text: 'Codex' },
+  { value: 'claude', text: 'Claude Code' },
+]
 </script>
 
 <template>
-  <div role="group" aria-label="사용할 AI 도구" class="flex gap-2">
-    <Button
-      v-for="option in ['codex', 'claude'] as const"
-      :key="option"
-      :variant="client === option ? 'default' : 'outline'"
-      :aria-pressed="client === option"
-      class="flex-1"
-      @click="client = option"
-    >
-      {{ option === 'claude' ? 'Claude Code' : 'Codex' }}
-    </Button>
-  </div>
+  <x-segment-button
+    :model-value="client"
+    :items="OPTIONS"
+    label="사용할 AI 도구"
+    @update:model-value="client = $event as LauncherClient"
+  />
 </template>

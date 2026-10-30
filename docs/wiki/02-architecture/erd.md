@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error` 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -36,6 +36,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_category` | `DASHBOARD`, `ETC` | `app.category` |
 | `app_status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` | `app.status` |
 | `develop_deploy_status` | `BUILDING`, `DEPLOYING`, `SUCCEEDED`, `FAILED`, `CANCELED` | `app.develop_deploy_status` ([최근 확인용 배포 상태](#최근-확인용-배포-상태)) |
+| `dev_deploy_db_step` | `PREPARE_APP`, `CREATE_DATABASE`, `MIGRATE`, `ACTIVATE` | `app.develop_deploy_db_step` ([최근 확인용 배포 상태](#최근-확인용-배포-상태)의 테스트 DB 단계) |
 | `data_source_target` | `ATHENA_TABLE`, `SHARED_RDBMS`, `OBJECT_STORAGE` | `data_source.target` |
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
@@ -74,6 +75,15 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `FAILED` | 실패(X, [오류]로 빌드 로그) | 빌드 실패 웹훅(HOOK-01), release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않음(HOOK-04) |
 | `CANCELED` | 취소됨 | 빌드 중 취소(DEP-16), 빌드 중단(Jenkins `ABORTED`) |
 
+앱 전용 DB를 켠 앱([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))은 빌드가 성공하면 `DEPLOYING`으로 두고 플랫폼이 테스트 DB를 먼저 준비합니다. 그 단계를 `app.develop_deploy_db_step`에, 플랫폼 쪽에서 실패로 끝낸 사유를 `app.develop_deploy_error`에 둡니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). 새 배포를 요청하면 두 값을 지웁니다.
+
+| `develop_deploy_db_step` | 하는 일 | 실패하면 |
+| --- | --- | --- |
+| `PREPARE_APP` | `app.yaml`의 `appDatabase: true` 커밋, `<앱>-routing` Synced·Healthy 대기, DB 역할·Pod Identity 연결(로컬 Secret) | `FAILED`, 플랫폼 쪽 실패 |
+| `CREATE_DATABASE` | 용량 예약(2차 차단), 테스트 DB 만들기, 공개 DB가 있으면 복제 | `FAILED`, 플랫폼 쪽 실패(공간 부족이면 ERR-ADB-01 문구) |
+| `MIGRATE` | release 커밋(`database: {name, env: dev}`), PreSync 마이그레이션 Job | `FAILED`, 새 테스트 DB를 지우고 Flyway 로그 끝부분을 사유로 남김 |
+| `ACTIVATE` | 마이그레이션이 끝남. 새 pod가 뜨면 새 테스트 DB를 쓰고 이전 테스트 DB를 지움. 성공하면 이 값에 머묾 | `FAILED`(새 버전 기동 실패), 새 테스트 DB를 지움 |
+
 ### 앱 타입
 
 `app.type`은 배포 방식과 앱이 데이터를 저장하는 방법을 나타냅니다. 새 프로젝트의 타입은 템플릿이 정합니다(`frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`, [PROJ-04](api-spec.md)). `FE_ONLY`·`FE_BE_DB`는 지난 기록 때문에 열거형에 남겨 두지만 새로 만들지 않습니다(S15P31A406-340).
@@ -82,8 +92,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | --- | --- | --- | --- |
 | `STATIC_WEBSITE` | 빌드한 정적 파일 | OCI 아티팩트로 ECR에 저장하고 S3에 올림. Nginx 정적 게이트웨이가 제공 | 없음 |
 | `FE_ONLY` | 프론트엔드 전용 서버(SSR 등). 새로 만들지 않음(지난 기록용, SSR 템플릿 없음) | 컨테이너 이미지를 EKS에 배포 | 없음 |
-| `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 공용 DB의 앱 전용 테이블(`SHARED_RDBMS` 데이터 소스의 `PRIVATE_APP_TABLE` 권한) |
-| `FE_BE_DB` | 프론트엔드 + 백엔드 + 앱 자체 DB. 새로 만들지 않음(지난 기록용) | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포하고, DB(SQLite, MySQL 등)를 pod 안에서 직접 실행 | 앱 자체 DB |
+| `FE_BE` | 프론트엔드 + 백엔드 | Spring Boot가 프론트엔드까지 담은 컨테이너 이미지 하나를 EKS에 배포 | 없거나, 앱 전용 DB(`SHARED_RDBMS` 데이터 소스 「앱 전용 DB」의 `PRIVATE_APP_TABLE` 권한. 플랫폼 RDS에 앱·버전마다 따로 두는 DB, [`app_database`](#app_database-앱-전용-db), [ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md)) |
+| `FE_BE_DB` | 프론트엔드 + 백엔드 + pod 안 DB(SQLite, MySQL 등). 새로 만들지 않음(지난 기록용). 앱 차트에 데이터 볼륨이 없어 pod 안 DB를 지원하지 않음 | 이미 있는 행은 `FE_BE`와 같게 배포 | `FE_BE`와 같음. pod 안 DB는 중지(pod 0개) 때 사라져 백업·삭제 대상이 아님 |
 
 ## 테이블
 
@@ -140,6 +150,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `thumbnail_key` | VARCHAR(255) | | | 썸네일 이미지 객체 키. 가이드 버킷의 `thumbnails/<앱 ID>/manual-<UUID>.<png\|jpg\|webp>`(담당 현업자·관리자가 올림) 또는 `auto-<UUID>.jpg`(확인용 배포 뒤 자동 촬영)입니다. 없으면 비어 있고 화면은 기본 그림을 보여 줍니다([0003](db-changes/0003-2026-10-27-app-thumbnail.md)). |
 | `develop_deploy_status` | `develop_deploy_status` | | | 최근 확인용 배포 상태([최근 확인용 배포 상태](#최근-확인용-배포-상태)). 확인용 배포를 요청한 적이 없으면 비어 있습니다([0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md)). |
 | `develop_deployment_id` | VARCHAR(64) | | | 최근 확인용 배포 ID(`{앱 ID}-{UUID 32자리}`). Jenkins 빌드 파라미터 `REQUEST_ID`와 같고, 단계별 결과(DEP-06)·빌드 로그(DEP-10)를 이 값으로 봅니다. |
+| `develop_deploy_db_step` | `dev_deploy_db_step` | | | 최근 확인용 배포의 테스트 DB 단계([최근 확인용 배포 상태](#최근-확인용-배포-상태)). 앱 DB를 쓰지 않는 배포는 비어 있습니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). |
+| `develop_deploy_error` | TEXT | | | 최근 확인용 배포를 플랫폼 쪽에서 실패로 끝낸 사유(테스트 DB 단계 실패, 마이그레이션 로그 끝부분, 비밀값 가림). DEP-09가 보여 줍니다. |
 
 > 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
@@ -157,13 +169,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### `data_source` (데이터 소스)
 
-데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(앱이 공용 DB에 자기 테이블을 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
+데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(「앱 전용 DB」, 플랫폼이 앱마다 DB를 따로 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data_source_id` | BIGINT | ✔ | IDENTITY | 데이터 소스 ID (PK) |
 | `target` | `data_source_target` | ✔ | | 데이터 소스 종류 |
-| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 테이블이면 `NULL` |
+| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 DB(`PRIVATE_APP_TABLE`만)면 `NULL` |
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |

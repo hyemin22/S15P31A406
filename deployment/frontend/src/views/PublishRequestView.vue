@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
-import { CheckIcon, CopyIcon, ExternalLinkIcon, SearchIcon } from '@lucide/vue'
+import { useRouter } from 'vue-router'
 import type { DataSource } from '@/api/dataSource'
 import { listDataSources } from '@/api/dataSource'
 import type { ProjectDetail } from '@/api/project'
@@ -14,16 +13,10 @@ import {
 } from '@/api/publishRequest'
 import { ApiError } from '@/api/http'
 import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Textarea } from '@/components/ui/textarea'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
-import SectionCard from '@/components/common/SectionCard.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 
 const props = defineProps<{
@@ -234,205 +227,293 @@ onMounted(load)
 </script>
 
 <template>
-  <template v-if="project">
-    <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs">
-      <template #description>
-        <p class="text-caption text-muted-foreground">
-          {{ project.name }} · 확인한 버전을 사내 사용자에게 공개하도록 요청합니다.
-        </p>
-      </template>
-    </PageHeader>
+  <div class="publish">
+    <template v-if="project">
+      <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs">
+        <template #description>
+          <p class="x-fc--secondary hp-fs--sm">
+            {{ project.name }} · 확인한 버전을 사내 사용자에게 공개하도록 요청합니다.
+          </p>
+        </template>
+      </PageHeader>
 
-    <!-- 승인 진행 단계(요청 › 배포 승인 › 공개)는 요청을 보낸 뒤 요청 현황 화면에서 보여 줍니다. -->
-    <div class="flex max-w-3xl flex-col gap-4">
-      <SectionCard v-if="!project.developImageName" title="공개할 버전이 없습니다">
-        <p>확인용 배포를 마친 버전만 공개를 요청할 수 있습니다. 확인용 배포를 먼저 해 주세요.</p>
-        <Button as-child class="self-start">
-          <RouterLink :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }">
-            확인용 배포하러 가기
-          </RouterLink>
-        </Button>
-      </SectionCard>
-
-      <SectionCard
-        v-else-if="project.developImageName === project.deployImageName"
-        title="이미 공개된 버전입니다"
-      >
-        <p>
-          확인용 주소에 떠 있는 버전({{ imageVersion(project.developImageName) }})이 지금 공개된
-          버전과 같습니다. 고친 뒤 확인용 배포를 먼저 해 주세요.
-        </p>
-        <Button as-child class="self-start">
-          <RouterLink :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }">
-            확인용 배포하러 가기
-          </RouterLink>
-        </Button>
-      </SectionCard>
-
-      <SectionCard v-else body-class="gap-6">
-        <div class="flex flex-col gap-2">
-          <div class="flex flex-col gap-1">
-            <span class="font-bold">배포할 버전</span>
-            <span class="self-start rounded-md bg-muted px-2 py-0.5 font-medium">
-              {{ imageVersion(project.developImageName) }}
-            </span>
-            <p class="text-caption text-muted-foreground">
-              지금 확인용 주소에 떠 있는 버전
-              <template v-if="project.deployImageName">
-                · 운영 중 {{ imageVersion(project.deployImageName) }}
-              </template>
+      <!-- 승인 진행 단계(요청 › 배포 승인 › 공개)는 요청을 보낸 뒤 요청 현황 화면에서 보여 줍니다. -->
+      <div class="publish__body">
+        <x-page-contents v-if="!project.developImageName">
+          <x-box title="공개할 버전이 없습니다" contents-gap="medium" align="start">
+            <p>
+              확인용 배포를 마친 버전만 공개를 요청할 수 있습니다. 확인용 배포를 먼저 해 주세요.
             </p>
-          </div>
-          <Button as-child variant="outline" class="self-start">
-            <a :href="project.devServiceUrl" target="_blank" rel="noopener noreferrer">
-              {{ appKindLabel(project.type) }} 화면 확인하기<ExternalLinkIcon aria-hidden="true" />
-              <span class="sr-only">(새 탭에서 열림)</span>
-            </a>
-          </Button>
-        </div>
+            <x-button
+              shape="solid"
+              color="primary"
+              icon="rocket-01"
+              text="확인용 배포하러 가기"
+              :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }"
+            />
+          </x-box>
+        </x-page-contents>
 
-        <div class="flex flex-col gap-2">
-          <div class="flex flex-wrap items-end justify-between gap-2">
-            <div class="flex flex-col gap-0.5">
-              <label for="change-log" class="font-bold">변경 내역</label>
-              <p id="change-log-help" class="text-caption text-muted-foreground">
-                승인자가 심사할 때 읽습니다.
+        <x-page-contents v-else-if="project.developImageName === project.deployImageName">
+          <x-box title="이미 공개된 버전입니다" contents-gap="medium" align="start">
+            <p>
+              확인용 주소에 떠 있는 버전({{ imageVersion(project.developImageName) }})이 지금 공개된
+              버전과 같습니다. 고친 뒤 확인용 배포를 먼저 해 주세요.
+            </p>
+            <x-button
+              shape="solid"
+              color="primary"
+              icon="rocket-01"
+              text="확인용 배포하러 가기"
+              :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }"
+            />
+          </x-box>
+        </x-page-contents>
+
+        <x-page-contents v-else>
+          <div class="publish__field">
+            <div class="publish__field publish__field--tight">
+              <span class="hp-fw--bold">배포할 버전</span>
+              <x-badge color="neutral" class="hp-fit">
+                {{ imageVersion(project.developImageName) }}
+              </x-badge>
+              <p class="x-fc--secondary hp-fs--sm">
+                지금 확인용 주소에 떠 있는 버전
+                <template v-if="project.deployImageName">
+                  · 운영 중 {{ imageVersion(project.deployImageName) }}
+                </template>
+              </p>
+              <!-- 마이그레이션이 30초를 넘으면 공개 승인 때 쓰기 잠금이 길어진다고 알립니다(ADR 0035 14절). -->
+              <p
+                v-if="project.appDatabase?.migrationWarning"
+                role="note"
+                class="publish__warning hp-fs--sm"
+              >
+                {{ project.appDatabase.migrationWarning }}
               </p>
             </div>
-            <Button variant="outline" size="sm" @click="copyChangeLogPrompt">
-              <CheckIcon v-if="promptCopied" aria-hidden="true" />
-              <CopyIcon v-else aria-hidden="true" />
-              {{ promptCopied ? '프롬프트를 복사했습니다' : 'AI에게 맡길 프롬프트 복사' }}
-            </Button>
-            <span role="status" class="sr-only">
-              {{ promptCopied ? 'AI 도구에 붙여 넣을 프롬프트를 클립보드에 복사했습니다.' : '' }}
-            </span>
+            <x-button
+              class="hp-fit"
+              trailing-icon="link-external-01"
+              :href="project.devServiceUrl"
+              target="_blank"
+            >
+              {{ appKindLabel(project.type) }} 화면 확인하기<span class="sr-only"
+                >(새 탭에서 열림)</span
+              >
+            </x-button>
           </div>
-          <Textarea
-            id="change-log"
-            v-model="changeLog"
-            :maxlength="CHANGE_LOG_MAX_LENGTH"
-            :aria-invalid="changeLogInvalid || undefined"
-            aria-describedby="change-log-help"
-            placeholder="예: 지역·기간 필터 추가, 전년 동기 대비 증감률 열 추가"
-            class="min-h-32 text-body"
-          />
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <p v-if="changeLogNotice" class="text-caption text-muted-foreground">
+
+          <div class="publish__field">
+            <div class="publish__label-row">
+              <x-input-label for="change-log">변경 내역</x-input-label>
+              <x-button
+                size="small"
+                :icon="promptCopied ? 'check' : 'copy-01'"
+                :text="promptCopied ? '프롬프트를 복사했습니다' : 'AI에게 맡길 프롬프트 복사'"
+                @click="copyChangeLogPrompt"
+              />
+              <span role="status" class="sr-only">
+                {{ promptCopied ? 'AI 도구에 붙여 넣을 프롬프트를 클립보드에 복사했습니다.' : '' }}
+              </span>
+            </div>
+            <x-text-area
+              id="change-log"
+              v-model="changeLog"
+              :rows="6"
+              :maxlength="CHANGE_LOG_MAX_LENGTH"
+              counter
+              helper-text="승인자가 심사할 때 읽습니다."
+              :aria-invalid="changeLogInvalid ? 'true' : undefined"
+              placeholder="예: 지역·기간 필터 추가, 전년 동기 대비 증감률 열 추가"
+            />
+            <p v-if="changeLogNotice" class="x-fc--secondary hp-fs--sm">
               {{ changeLogNotice }}
             </p>
-            <p class="ml-auto text-caption text-muted-foreground">
-              {{ changeLog.length }} / {{ CHANGE_LOG_MAX_LENGTH }}
-            </p>
           </div>
-        </div>
 
-        <fieldset class="flex flex-col gap-2">
-          <legend class="font-bold">사용 데이터</legend>
-          <p class="text-caption text-muted-foreground">
-            앱에 등록한 데이터 소스가 골라져 있습니다. 「사용」을 눌러 더하거나 뺍니다.
-          </p>
-          <div class="relative">
-            <SearchIcon
-              class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
+          <fieldset class="publish__field publish__fieldset">
+            <legend class="publish__legend hp-fw--bold">사용 데이터</legend>
+            <p class="x-fc--secondary hp-fs--sm">
+              앱에 등록한 데이터 소스가 골라져 있습니다. 「사용」을 눌러 더하거나 뺍니다.
+            </p>
+            <x-search-field
               v-model="dataSourceQuery"
-              type="search"
               aria-label="데이터 소스 찾기"
               aria-controls="data-source-list"
               placeholder="이름, 설명, 테이블명으로 찾기"
-              class="h-10 pl-9 text-body"
             />
-          </div>
-          <ScrollArea class="h-64 rounded-lg border">
-            <ul id="data-source-list" aria-label="데이터 소스 목록" class="divide-y">
-              <li
-                v-for="source in filteredDataSources"
-                :key="source.dataSourceId"
-                :data-selected="isSelected(source.dataSourceId) || undefined"
-                :class="
-                  cn(
-                    'flex items-center gap-3 px-4 py-3',
-                    isSelected(source.dataSourceId) && 'bg-brand-soft',
-                  )
-                "
-              >
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <DataSourceSummary
-                    :data-source="source"
-                    :is-new="
-                      isSelected(source.dataSourceId) && !grantedIds.has(source.dataSourceId)
-                    "
-                  />
-                  <p v-if="source.description" class="text-caption text-muted-foreground">
-                    {{ source.description }}
-                  </p>
-                </div>
-                <Button
-                  :id="`data-source-${source.dataSourceId}`"
-                  size="sm"
-                  :variant="isSelected(source.dataSourceId) ? 'default' : 'outline'"
-                  :aria-pressed="isSelected(source.dataSourceId)"
-                  @click="toggleDataSource(source.dataSourceId)"
+            <div class="publish__sources" data-testid="data-source-scroll">
+              <ul id="data-source-list" aria-label="데이터 소스 목록" class="publish__source-list">
+                <li
+                  v-for="source in filteredDataSources"
+                  :key="source.dataSourceId"
+                  :data-selected="isSelected(source.dataSourceId) || undefined"
+                  class="publish__source"
+                  :class="{ 'publish__source--selected': isSelected(source.dataSourceId) }"
                 >
-                  <CheckIcon v-if="isSelected(source.dataSourceId)" aria-hidden="true" />
-                  <span class="sr-only">{{ source.displayName }}</span>
-                  사용
-                </Button>
-              </li>
-            </ul>
-            <p v-if="dataSources.length === 0" class="px-4 py-3 text-muted-foreground">
-              고를 수 있는 데이터 소스가 없습니다.
-            </p>
-            <p v-else-if="filteredDataSources.length === 0" class="px-4 py-3 text-muted-foreground">
-              「{{ dataSourceQuery.trim() }}」에 맞는 데이터 소스가 없습니다.
-            </p>
-          </ScrollArea>
-          <div
-            class="flex flex-col gap-1 rounded-lg bg-muted px-4 py-3"
-            aria-live="polite"
-            data-testid="selected-data-sources"
-          >
-            <p v-if="selectedDataSourceNames.length === 0">사용하는 데이터 없음</p>
-            <p v-else>
-              <span class="font-medium"
-                >사용하는 데이터 {{ selectedDataSourceNames.length }}개</span
+                  <div class="publish__source-text">
+                    <DataSourceSummary
+                      :data-source="source"
+                      :is-new="
+                        isSelected(source.dataSourceId) && !grantedIds.has(source.dataSourceId)
+                      "
+                    />
+                    <p v-if="source.description" class="x-fc--secondary hp-fs--sm">
+                      {{ source.description }}
+                    </p>
+                  </div>
+                  <x-button
+                    :id="`data-source-${source.dataSourceId}`"
+                    size="small"
+                    :shape="isSelected(source.dataSourceId) ? 'solid' : 'border'"
+                    :color="isSelected(source.dataSourceId) ? 'primary' : 'neutral'"
+                    :icon="isSelected(source.dataSourceId) ? 'check' : undefined"
+                    :aria-pressed="isSelected(source.dataSourceId)"
+                    @click="toggleDataSource(source.dataSourceId)"
+                  >
+                    <span class="sr-only">{{ source.displayName }}</span>
+                    사용
+                  </x-button>
+                </li>
+              </ul>
+              <p v-if="dataSources.length === 0" class="publish__source-empty x-fc--secondary">
+                고를 수 있는 데이터 소스가 없습니다.
+              </p>
+              <p
+                v-else-if="filteredDataSources.length === 0"
+                class="publish__source-empty x-fc--secondary"
               >
-              · {{ selectedDataSourceNames.join(', ') }}
-            </p>
-            <p v-if="newDataSourceCount > 0" class="text-caption text-muted-foreground">
-              새로 쓰는 데이터 {{ newDataSourceCount }}개는 승인되면 읽기 권한이 생깁니다.
-            </p>
-          </div>
-        </fieldset>
+                「{{ dataSourceQuery.trim() }}」에 맞는 데이터 소스가 없습니다.
+              </p>
+            </div>
+            <div class="publish__selected" aria-live="polite" data-testid="selected-data-sources">
+              <p v-if="selectedDataSourceNames.length === 0">사용하는 데이터 없음</p>
+              <p v-else>
+                <span class="hp-fw--medium"
+                  >사용하는 데이터 {{ selectedDataSourceNames.length }}개</span
+                >
+                · {{ selectedDataSourceNames.join(', ') }}
+              </p>
+              <p v-if="newDataSourceCount > 0" class="x-fc--secondary hp-fs--sm">
+                새로 쓰는 데이터 {{ newDataSourceCount }}개는 승인되면 읽기 권한이 생깁니다.
+              </p>
+            </div>
+          </fieldset>
 
-        <p v-if="errorMessage" role="alert" class="text-caption text-danger">
-          {{ errorMessage }}
-        </p>
-        <div class="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-          <p class="text-caption text-muted-foreground">{{ approvalNotice }}</p>
-          <Button size="lg" :disabled="submitting" @click="submit">요청 보내기</Button>
-        </div>
-      </SectionCard>
-    </div>
-  </template>
+          <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">
+            {{ errorMessage }}
+          </p>
+          <x-footer>
+            <template #left>
+              <p class="x-fc--secondary hp-fs--sm">{{ approvalNotice }}</p>
+            </template>
+            <x-button
+              shape="solid"
+              color="primary"
+              icon="send-01"
+              text="요청 보내기"
+              :disabled="submitting"
+              @click="submit"
+            />
+          </x-footer>
+        </x-page-contents>
+      </div>
+    </template>
 
-  <template v-else-if="notFound">
-    <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
-    <p class="text-muted-foreground">삭제되었거나 잘못된 주소입니다.</p>
-  </template>
+    <template v-else-if="notFound">
+      <PageHeader title="앱을 찾을 수 없습니다" :breadcrumbs="breadcrumbs" />
+      <p class="x-fc--secondary">삭제되었거나 잘못된 주소입니다.</p>
+    </template>
 
-  <template v-else-if="loadError">
-    <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs" />
-    <p role="alert" class="text-danger">{{ loadError }}</p>
-  </template>
+    <template v-else-if="loadError">
+      <PageHeader title="공개 요청" :breadcrumbs="breadcrumbs" />
+      <p role="alert" class="x-fc--error">{{ loadError }}</p>
+    </template>
 
-  <LoadingRegion v-else label="앱을 불러오는 중">
-    <SkeletonPageHeader />
-    <div class="flex max-w-3xl flex-col gap-4">
-      <SkeletonCard :header="false" :lines="6" />
-    </div>
-  </LoadingRegion>
+    <LoadingRegion v-else label="앱을 불러오는 중">
+      <SkeletonPageHeader />
+      <div class="publish__body">
+        <SkeletonCard :header="false" :lines="6" />
+      </div>
+    </LoadingRegion>
+  </div>
 </template>
+
+<style scoped>
+.publish__warning {
+  padding: var(--x-spacing-xs) var(--x-spacing-sm);
+  border-radius: var(--x-radius-md);
+  background: var(--x-color-bg-warning-tint);
+  color: var(--x-color-fg-highlight);
+}
+.publish,
+.publish__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-lg);
+}
+.publish__body {
+  max-width: 768px;
+}
+.publish__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+}
+.publish__field--tight {
+  gap: var(--x-spacing-2xs);
+}
+.publish__label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--x-spacing-sm);
+}
+.publish__fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.publish__legend {
+  padding: 0;
+}
+.publish__sources {
+  height: 256px;
+  overflow-y: auto;
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+}
+.publish__source-list > li + li {
+  border-top: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.publish__source {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+}
+.publish__source--selected {
+  background: var(--x-color-bg-primary-tint);
+}
+.publish__source-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--x-spacing-2xs);
+  min-width: 0;
+}
+.publish__source-empty {
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+}
+.publish__selected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-secondary);
+}
+</style>

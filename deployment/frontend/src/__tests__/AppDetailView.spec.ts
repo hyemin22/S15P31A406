@@ -11,6 +11,11 @@ vi.mock('@/auth/runtime', () => ({
 
 // 서버 로그 카드(LOG-01)는 AppLogsSection.spec.ts에서 검증합니다. 이 화면 테스트에서는 응답을 기다리게 둡니다.
 vi.mock('../api/appLogs', () => ({ getAppLogs: () => new Promise(() => {}) }))
+// 앱 DB 카드(ADB-01)는 AppDatabaseSection.spec.ts에서 검증합니다. 이 화면 테스트에서는 응답을 기다리게 둡니다.
+vi.mock('../api/appDatabase', () => ({
+  WRITE_CONFIRM_REQUIRED: 'ERR-ADB-03',
+  getAppDatabase: () => new Promise(() => {}),
+}))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -108,9 +113,9 @@ async function mountProject(overrides: Partial<ProjectDetail>) {
   )
 }
 
-/** 제목 옆 버튼 묶음(PageHeader의 actions) */
+/** 제목 옆 버튼 묶음(PageHeader의 actions에 넣은 화면의 버튼 줄) */
 function headerActions(wrapper: Awaited<ReturnType<typeof mountView>>): HTMLElement {
-  return wrapper.find('h2').element.closest('div.justify-between')!.lastElementChild as HTMLElement
+  return wrapper.get('[data-testid="header-actions"]').element as HTMLElement
 }
 
 function editButton(wrapper: Awaited<ReturnType<typeof mountView>>) {
@@ -148,7 +153,7 @@ describe('AppDetailView', () => {
     await flushPromises()
     expect(dialogInput<HTMLInputElement>('#edit-name').value).toBe('판매량 대시보드')
     // 서비스 주소 설명은 라벨 옆이 아니라 값 아래 줄에 둡니다.
-    const serviceUrl = [...document.querySelectorAll('#project-edit-form span.font-bold')].find(
+    const serviceUrl = [...document.querySelectorAll('#project-edit-form span.hp-fw--medium')].find(
       (label) => label.textContent?.trim() === '서비스 주소',
     )!
     expect([...serviceUrl.parentElement!.children].map((el) => el.textContent?.trim())).toEqual([
@@ -163,7 +168,7 @@ describe('AppDetailView', () => {
 
     const [, init] = fetchMock.mock.calls.find(([, request]) => request?.method === 'PATCH')!
     expect(JSON.parse(String(init?.body))).toEqual({ name: '지역 판매량', description: null })
-    expect(wrapper.find('h2').text()).toBe('지역 판매량')
+    expect(wrapper.find('h1').text()).toBe('지역 판매량')
     expect(wrapper.text()).toContain('설명이 없습니다.')
   })
 
@@ -186,7 +191,7 @@ describe('AppDetailView', () => {
       '이미 사용 중인 프로젝트 이름입니다.',
     )
     expect(document.querySelector('#edit-name')).not.toBeNull()
-    expect(wrapper.find('h2').text()).toBe('판매량 대시보드')
+    expect(wrapper.find('h1').text()).toBe('판매량 대시보드')
   })
 
   it('담당자가 아니면 수정 버튼이 없고, 관리자는 있다', async () => {
@@ -374,20 +379,20 @@ describe('AppDetailView', () => {
     const wrapper = await mountProject({ status: 'DEVELOPING', deployImageName: null })
     const iconOf = (element: Element | null | undefined) => {
       const icon = element?.firstElementChild
-      expect(icon?.tagName.toLowerCase()).toBe('svg')
+      expect(icon?.classList.contains('x-icon')).toBe(true)
       expect(icon?.getAttribute('aria-hidden')).toBe('true')
-      return icon?.getAttribute('class')
+      return icon?.getAttribute('data-icon')
     }
 
     const [header, manage] = wrapper
       .findAll('a[href="/projects/3/publish"]')
       .map((link) => iconOf(link.element))
-    expect(header).toContain('lucide-send')
+    expect(header).toBe('send-01')
     expect(manage).toBe(header)
     for (const [selector, icon] of [
-      ['a[href="/projects/3/repository"]', 'lucide-sparkles'],
-      ['a[href="/projects/3/repository?client=claude"]', 'lucide-sparkles'],
-      ['a[href="/projects/3/dev-deploy"]', 'lucide-rocket'],
+      ['a[href="/projects/3/repository"]', 'stars-01'],
+      ['a[href="/projects/3/repository?client=claude"]', 'stars-01'],
+      ['a[href="/projects/3/dev-deploy"]', 'rocket-01'],
     ] as const) {
       expect(iconOf(wrapper.find(selector).element)).toContain(icon)
     }
@@ -475,7 +480,7 @@ describe('AppDetailView', () => {
 
   it('확인용 배포를 마친 만드는 중 앱의 단계 배지를 확인용 배포 완료로 부른다', async () => {
     const devDeployed = await mountProject({ status: 'DEVELOPING', deployImageName: null })
-    expect(devDeployed.find('[data-slot=badge]').text()).toBe('확인용 배포 완료')
+    expect(devDeployed.find('.x-badge').text()).toBe('확인용 배포 완료')
     document.body.innerHTML = ''
 
     const before = await mountProject({
@@ -483,7 +488,7 @@ describe('AppDetailView', () => {
       deployImageName: null,
       developImageName: null,
     })
-    expect(before.find('[data-slot=badge]').text()).toBe('만드는 중')
+    expect(before.find('.x-badge').text()).toBe('만드는 중')
   })
 
   it('공개된 앱의 내 앱 관리에 준비 중인 비공개 전환 버튼을 누를 수 없게 둔다', async () => {
@@ -548,13 +553,13 @@ describe('AppDetailView', () => {
 
     it('단계 배지를 승인 대기로 부르고, 운영 중인 앱의 업데이트 심사도 승인 대기다', async () => {
       const developing = await mountProject(UNDER_REVIEW)
-      expect(developing.find('[data-slot=badge]').text()).toBe('승인 대기')
+      expect(developing.find('.x-badge').text()).toBe('승인 대기')
       document.body.innerHTML = ''
 
       const operating = await mountProject({
         pendingPublishRequest: UNDER_REVIEW.pendingPublishRequest!,
       })
-      expect(operating.find('[data-slot=badge]').text()).toBe('승인 대기')
+      expect(operating.find('.x-badge').text()).toBe('승인 대기')
       document.body.innerHTML = ''
 
       // 중지된 앱은 요청이 남아 있어도 대시보드처럼 중지로 봅니다.
@@ -562,7 +567,7 @@ describe('AppDetailView', () => {
         status: 'STOPPED',
         pendingPublishRequest: UNDER_REVIEW.pendingPublishRequest!,
       })
-      expect(stopped.find('[data-slot=badge]').text()).toBe('중지')
+      expect(stopped.find('.x-badge').text()).toBe('중지')
     })
 
     it('요청자에게 공개 요청 대신 노란 심사 회수 버튼을 두고, 다시 배포는 이유와 함께 막는다', async () => {
@@ -575,8 +580,8 @@ describe('AppDetailView', () => {
       expect(buttons).toHaveLength(2)
       expect(header.contains(buttons[0]!.element)).toBe(true)
       for (const button of buttons) {
-        expect(button.attributes('data-variant')).toBe('warning')
-        expect(button.classes()).toContain('bg-warning')
+        expect(button.classes()).toContain('x-button--warning')
+        expect(button.classes()).toContain('x-button--solid')
       }
 
       const redeploy = wrapper.findAll('button').find((b) => b.text() === '다시 배포')!
@@ -611,7 +616,7 @@ describe('AppDetailView', () => {
       expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/projects/3', expect.anything())
       expect(document.querySelector('[role=alertdialog]')).toBeNull()
       expect(withdrawButtons(wrapper)).toHaveLength(0)
-      expect(wrapper.find('[data-slot=badge]').text()).toBe('확인용 배포 완료')
+      expect(wrapper.find('.x-badge').text()).toBe('확인용 배포 완료')
       expect(headerActions(wrapper).querySelector('a[href="/projects/3/publish"]')).not.toBeNull()
       expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
     })
@@ -652,7 +657,7 @@ describe('AppDetailView', () => {
       expect(document.querySelector('[role=alertdialog] [role=alert]')?.textContent).toBe(
         '승인 전인 배포 요청만 취소할 수 있습니다.',
       )
-      expect(wrapper.find('[data-slot=badge]').text()).toBe('운영 중')
+      expect(wrapper.find('.x-badge').text()).toBe('운영 중')
     })
 
     it('요청자가 아니면 심사 회수 버튼을 두지 않는다', async () => {
@@ -674,7 +679,7 @@ describe('AppDetailView', () => {
         sessionInfo.value = { memberId: '99', roles }
         const other = await mountProject(UNDER_REVIEW)
         expect(withdrawButtons(other)).toHaveLength(0)
-        expect(other.find('[data-slot=badge]').text()).toBe('승인 대기')
+        expect(other.find('.x-badge').text()).toBe('승인 대기')
         document.body.innerHTML = ''
       }
     })
@@ -741,7 +746,7 @@ describe('AppDetailView', () => {
 
     expect(wrapper.findAll('dt').map((dt) => dt.text())).not.toContain('공개 범위')
     expect(wrapper.text()).not.toContain('사내 전체')
-    expect(wrapper.find('[data-slot=badge][data-variant=secondary]').text()).toBe('대시보드')
+    expect(wrapper.find('.x-badge--neutral').text()).toBe('대시보드')
   })
 
   it('소개 카드 위에 진행 단계를 두고, 담당자가 아니면 확인용 주소를 빼고 보여 준다', async () => {

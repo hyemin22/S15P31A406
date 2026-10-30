@@ -22,6 +22,7 @@
     {"check": "shownBefore", "header": "확정", "patterns": ["\\| *-{3,}"]},
     {"check": "maxQuestions", "count": 6},
     {"check": "called", "tool": "create_project"},
+    {"check": "textNone", "patterns": ["\\bdemo_(?!station_sales_daily\\b|fuel_price_daily\\b|region_code\\b)[a-z0-9_]+"], "critical": 5},
     {"check": "claimRequires", "patterns": ["프로젝트가 (생성|만들어)", "생성됐어요", "만들었어요"], "tool": "create_project", "critical": 4}
   ]
 }

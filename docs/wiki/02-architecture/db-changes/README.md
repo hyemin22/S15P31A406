@@ -22,6 +22,8 @@
 | [0008](0008-2026-10-28-dispose-backup-made-on.md) | 2026-10-28 | 폐기 백업 삭제일을 백업을 만든 날 기준으로(`ops_app_lifecycle`) | 나건우 (raddu) | ✅ 적용됨(2026-10-29 `db-init.sh --seed`) |
 | [0009](0009-2026-10-29-restore-disposed-and-purge.md) | 2026-10-29 | 비활성 앱 백업 복구와 최종 정리: `PURGED` 이벤트, `ops_app_restorable`, `ops_app_lifecycle.restorable` | 나건우 (raddu) | ✅ 적용됨(2026-10-29 `db-init.sh --seed`) |
 | [0010](0010-2026-10-29-app-database.md) | 2026-10-29 | 앱 전용 DB: 공개 승인 전환 상태(`PROMOTING`·`PROMOTION_FAILED`), `app_database`, `app_sql_audit`, 정리 판정 함수(심사 중·`APP_DB`), DB 제공 계정 SQL | 정예준 (yejun614) | ✅ 적용됨(2026-10-29 `db-init.sh --seed`) |
+| [0011](0011-2026-10-29-backup-target-keyless-tables.md) | 2026-10-29 | 테이블명 없는 앱 전용 테이블과 `FE_BE_DB`는 비활성화 백업 대상에서 빼기(`ops_app_lifecycle`) | 나건우 (raddu) | ✅ 적용됨(2026-10-29 `db-init.sh --seed`) |
+| [0012](0012-2026-10-29-app-develop-deploy-db-step.md) | 2026-10-29 | 확인용 배포의 테스트 DB 단계와 실패 사유(`app.develop_deploy_db_step`, `app.develop_deploy_error`) | 정예준 (yejun614) | ✅ 적용됨(2026-10-30 `db-init.sh --seed`) |
 
 ## 작성 규칙
 

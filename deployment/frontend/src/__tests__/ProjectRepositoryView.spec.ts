@@ -96,10 +96,15 @@ describe('ProjectRepositoryView', () => {
   it('함께 만든 저장소의 클론 주소로 Codex 시작 프롬프트를 보여 준다', async () => {
     const wrapper = await mountView(fetchFor({}))
 
-    expect(wrapper.find('h2').text()).toBe('Codex로 시작')
+    expect(wrapper.find('h1').text()).toBe('Codex로 시작')
     expect(wrapper.text()).toContain(
       `https://gitlab.example.com/${REPO_PATH}.git 저장소를 클론하고`,
     )
+    // 템플릿에 있는 파일과 명령만 가리키고, 코드를 고치기 전에 회사 규칙을 조회하게 한다
+    expect(wrapper.text()).toContain('저장소 루트의 AGENTS.md를 먼저 읽어 줘')
+    expect(wrapper.text()).toContain('코드를 고치기 전에 get_rules로 회사 규칙을 확인하고')
+    expect(wrapper.text()).toContain('README.md의 「커밋 전에」 검사')
+    expect(wrapper.text()).not.toContain('gscode:check')
     expect(wrapper.text()).toContain(`git clone https://gitlab.example.com/${REPO_PATH}.git`)
     expect(wrapper.text()).toContain('GitLab 초대를 수락한 뒤')
     expect(wrapper.findAll('a[href="/apps/7"]').map((link) => link.text())).toContain(
@@ -146,7 +151,7 @@ describe('ProjectRepositoryView', () => {
       'Claude Code에서 개발 이어가기',
     )
     expect(wrapper.text()).toContain('Install-GSCode-Claude.cmd')
-    expect(wrapper.find('h2').text()).toBe('Claude Code로 시작')
+    expect(wrapper.find('h1').text()).toBe('Claude Code로 시작')
     await button(wrapper, 'Codex').trigger('click')
     expect(wrapper.find('a[href="gscode://project?projectId=7"]').exists()).toBe(true)
   })
@@ -161,7 +166,7 @@ describe('ProjectRepositoryView', () => {
     const fetchMock = fetchFor({ project: LEGACY, fork: jsonResponse(201, { data: REPOSITORY }) })
     const wrapper = await mountView(fetchMock)
 
-    expect(wrapper.find('h2').text()).toBe('저장소 생성')
+    expect(wrapper.find('h1').text()).toBe('저장소 생성')
     expect(wrapper.text()).toContain('「frontend」 템플릿')
     await button(wrapper, '저장소 만들기').trigger('click')
     await flushPromises()
@@ -170,7 +175,7 @@ describe('ProjectRepositoryView', () => {
       '/api/v1/projects/7/repository/fork',
       expect.objectContaining({ method: 'POST' }),
     )
-    expect(wrapper.find('h2').text()).toBe('Codex로 시작')
+    expect(wrapper.find('h1').text()).toBe('Codex로 시작')
     expect(wrapper.text()).toContain(`git clone https://gitlab.example.com/${REPO_PATH}.git`)
   })
 
@@ -188,6 +193,6 @@ describe('ProjectRepositoryView', () => {
     await flushPromises()
 
     expect(wrapper.find('[role=alert]').text()).toBe('외부 시스템 연동에 실패했습니다.')
-    expect(wrapper.find('h2').text()).toBe('저장소 생성')
+    expect(wrapper.find('h1').text()).toBe('저장소 생성')
   })
 })

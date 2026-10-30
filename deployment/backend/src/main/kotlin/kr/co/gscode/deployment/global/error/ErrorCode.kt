@@ -60,7 +60,7 @@ enum class ErrorCode(
     PRIVATE_APP_TABLE_DATA_SOURCE_DUPLICATED(
         HttpStatus.CONFLICT,
         "ERR-DS-04",
-        "앱 전용 테이블 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
+        "앱 전용 DB 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
     ),
 
     TEMPLATE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-TMPL-01", "요청한 템플릿을 찾을 수 없습니다."),
@@ -78,6 +78,31 @@ enum class ErrorCode(
         "비밀정보는 AI 도구로 받지 않습니다. 포털의 앱 관리 「환경 변수」에서 비밀정보로 등록해 주세요.",
     ),
     APP_ENV_STORE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ENV-04", "환경 변수 저장소가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+
+    APP_DB_SPACE_EXHAUSTED(HttpStatus.CONFLICT, "ERR-ADB-01", "앱 DB 공간이 부족합니다. 관리자에게 문의해 주세요."),
+    APP_DB_SIZE_LIMIT_EXCEEDED(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-02",
+        "앱 DB가 한도(500MB)를 넘어 저장할 수 없습니다. 데이터를 지운 뒤 관리자에게 공간 정리를 요청해 주세요.",
+    ),
+    APP_DB_WRITE_CONFIRM_REQUIRED(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-03",
+        "공개 DB의 데이터를 바꾸는 문장입니다. 확인 창에서 앱 이름을 입력한 뒤 다시 실행해 주세요.",
+    ),
+    APP_DB_STATEMENT_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "ERR-ADB-04", "SQL 콘솔에서 실행할 수 없는 문장입니다."),
+    APP_DB_STATEMENT_FAILED(HttpStatus.BAD_REQUEST, "ERR-ADB-05", "SQL을 실행하지 못했습니다."),
+    APP_DB_NOT_AVAILABLE(HttpStatus.CONFLICT, "ERR-ADB-06", "이 환경에는 쓸 수 있는 앱 DB가 없습니다."),
+    APP_DB_BUSY(HttpStatus.CONFLICT, "ERR-ADB-07", "이미 실행 중인 SQL이 있거나 앱 DB 연결이 모두 쓰이고 있습니다. 잠시 뒤 다시 실행해 주세요."),
+    APP_DB_PROMOTING(HttpStatus.CONFLICT, "ERR-ADB-08", "공개 승인 전환 중이라 공개 DB는 조회만 할 수 있습니다. 전환이 끝난 뒤 다시 실행해 주세요."),
+    APP_DB_UNSUPPORTED_APP_TYPE(HttpStatus.CONFLICT, "ERR-ADB-09", "앱 전용 DB는 백엔드가 있는 앱(FE_BE)만 쓸 수 있습니다."),
+    APP_DB_PUBLIC_DATABASE_EXISTS(HttpStatus.CONFLICT, "ERR-ADB-10", "공개 DB가 있는 앱은 앱 전용 DB를 끌 수 없습니다."),
+    APP_DB_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-ADB-11", "앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+    APP_DB_PROMOTION_IN_PROGRESS(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-12",
+        "공개 승인 전환(공개 DB 복제·마이그레이션) 중이라 받을 수 없습니다. 전환이 끝난 뒤 다시 시도해 주세요.",
+    ),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 

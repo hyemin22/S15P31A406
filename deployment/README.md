@@ -6,7 +6,7 @@ AI 코딩 결과물을 검증·승인·배포·운영하는 배포 플랫폼입�
 | 모듈 | 기술 | 포트 |
 | --- | --- | --- |
 | [`backend/`](backend/) | Spring Boot 4.1 + Kotlin 2.3, Gradle 9.8 | 8080 |
-| [`frontend/`](frontend/) | Vue 3.5 + TypeScript 6, Vite 8, shadcn-vue + Tailwind CSS 4 | 5173 |
+| [`frontend/`](frontend/) | Vue 3.5 + TypeScript 6, Vite 8, x- 컴포넌트(GSC X 디자인 기준, ADR 0038) | 5173 |
 
 ## 준비물
 
@@ -42,16 +42,17 @@ npm run test:unit     # Vitest
 npm run build         # 타입 체크(vue-tsc) + 빌드
 ```
 
-UI 컴포넌트는 [shadcn-vue](https://www.shadcn-vue.com/)로 추가합니다. 소스가 `src/components/ui/`에 생깁니다.
-규칙은 [ADR 0004](../docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)와 [개발 환경](../docs/wiki/03-conventions/dev-environment.md)을 따릅니다(폰트는 Pretendard만, `components.json`에 `font`를 두지 않음).
-컴포넌트를 추가한 뒤 `src/assets/main.css`에 외부 URL(Google Fonts 등)이 생기지 않았는지 확인합니다.
-
-```bash
-npx shadcn-vue@2.8.2 add dialog
-```
+UI는 사내 디자인 기준 GSC X의 `x-` 컴포넌트로 만듭니다([ADR 0038](../docs/wiki/02-architecture/adr/0038-gsc-x-design-system.md)).
+원본은 이 모듈의 `frontend/src/components/x/`이고, 기준 문서는 같은 폴더의 `DESIGN.md`·`ICONS.md`입니다.
+`main.ts`에서 전역 등록하므로 화면에서는 import 없이 태그로 씁니다.
 
 ```vue
-<script setup lang="ts">
-import { Button } from '@/components/ui/button'
-</script>
+<x-button shape="solid" color="primary" text="저장" icon="save-01" @click="save" />
+```
+
+원본을 고치면 운영 관리와 두 표준 템플릿의 복사본도 맞춥니다.
+
+```bash
+npm run sync:x    # 복사
+npm run check:x   # 복사본이 원본과 같은지 확인
 ```

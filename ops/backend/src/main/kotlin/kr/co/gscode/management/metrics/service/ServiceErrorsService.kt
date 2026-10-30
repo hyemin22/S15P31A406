@@ -37,6 +37,7 @@ import kotlin.math.roundToLong
  *   (`FE`·`BE`)로 고르고, 환경은 그 환경에 배포된 이미지의 digest(구조화 메타데이터 `image_digest`)로 거릅니다. 공개 승인은 개발 pod를
  *   그대로 공개로 올려서(ADR 0011) pod로는 환경을 알 수 없기 때문입니다. 두 환경이 같은 이미지면 같은 로그가 보이고, 새로 배포하면
  *   이전 이미지의 로그는 그 환경 조회에서 빠집니다(Loki에는 보관 기간 동안 남음). digest가 없는 이미지 이름이면 앱 전체 로그를 봅니다.
+ * - 로그 기간은 조회한 순간까지입니다. 5xx 점처럼 끝 시각을 점 간격에 맞춰 내리면 마지막 점 뒤에 난 오류(24h에서 최대 5분)가 빠집니다.
  * - 수집기는 앱 로그 원문을 그대로 보내므로, logstash 형식 JSON 한 줄(가드레일 G-11)은 `message`와 예외 첫 줄(`stack_trace`)만
  *   보여 줍니다. JSON이 아니거나 `message`가 없는 줄은 원문 그대로입니다.
  * - 건수와 로그 중 한쪽만 실패하면 실패한 쪽을 비우고 `warnings`로 알립니다. 조회한 쪽이 모두 실패하면 502입니다.
@@ -69,15 +70,16 @@ class ServiceErrorsService(
     ): ServiceErrorsResponse {
         val (type, imageName) = checkNotNull(transactionTemplate.execute { checkAccess(projectId, env) })
 
-        // 성능 지표와 같은 시각에 점을 찍도록 끝 시각을 점 간격에 맞춥니다.
+        // 성능 지표와 같은 시각에 점을 찍도록 끝 시각을 점 간격에 맞춥니다. 로그는 조회한 순간까지 봅니다.
+        val now = clock.instant()
         val stepSeconds = range.step.seconds
-        val end = Instant.ofEpochSecond(clock.instant().epochSecond / stepSeconds * stepSeconds)
+        val end = Instant.ofEpochSecond(now.epochSecond / stepSeconds * stepSeconds)
         val start = end.minus(range.duration)
         val selector = """app_id="$projectId",env="${env.name}""""
 
         val hasBackend = type in BACKEND_TYPES
         val points = if (hasBackend) externalOrNull { errorCounts(selector, start, end, range) } else null
-        val logs = externalOrNull { recentErrors(projectId, imageName, start, end) }
+        val logs = externalOrNull { recentErrors(projectId, imageName, now.minus(range.duration), now) }
         // 정적 앱은 로그만 조회하므로 로그가 실패하면 502입니다.
         if ((!hasBackend || points == null) && logs == null) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
 

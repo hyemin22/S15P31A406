@@ -178,16 +178,15 @@ describe('AppLayout 주 메뉴', () => {
       'AI 도구 연결',
     ])
     for (const link of links) {
-      expect(link.classes()).toEqual(
-        expect.arrayContaining(['w-11', 'justify-center', 'md:w-auto', 'md:px-3']),
-      )
-      const label = link.get('span')
+      // 아이콘(x-icon)과 글자. 글자는 md 미만에서 sr-only 값으로 숨기는 클래스를 씁니다.
+      expect(link.classes()).toContain('app-lnb__item')
+      expect(link.find('.x-icon').exists()).toBe(true)
+      const label = link.get('.app-lnb__label')
       expect(label.text()).toBe(link.attributes('title'))
-      expect(label.classes()).toEqual(['sr-only', 'md:not-sr-only'])
     }
     const current = links.find((link) => link.attributes('aria-current') === 'page')!
     expect(current.text()).toBe('앱 스토어')
-    expect(current.classes()).toContain('bg-sidebar-accent')
+    expect(current.classes()).toContain('app-lnb__item--active')
   })
 
   // 앱 관리 · 데이터 소스는 운영 관리로 옮겼습니다(S15P31A406-306). 사용자 · 역할은 S15P31A406-267에서 옮겼습니다.

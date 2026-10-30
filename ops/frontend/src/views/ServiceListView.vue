@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
-import type { AppType, CleanupItem } from '@/api/lifecycle'
+import type { AppType, CleanupItem, Operation } from '@/api/lifecycle'
 import { getCleanupList } from '@/api/lifecycle'
 import type {
   AppStatus,
@@ -12,27 +12,10 @@ import type {
   ServiceListQuery,
 } from '@/api/service'
 import { getOverviewSummary, getServiceList } from '@/api/service'
+import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { errorMessage } from '@/api/client'
 import { formatMonthDay, formatMonthDayTime, formatNumber } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import type { XTableColumn } from '@/components/x'
 import ListPagination from '@/components/common/ListPagination.vue'
 import KpiItem from '@/components/common/KpiItem.vue'
 import KpiStrip from '@/components/common/KpiStrip.vue'
@@ -40,7 +23,6 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonKpiStrip from '@/components/common/skeleton/SkeletonKpiStrip.vue'
-import SkeletonTableRows from '@/components/common/skeleton/SkeletonTableRows.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import {
   HEALTH_INFO,
@@ -56,10 +38,12 @@ const PAGE_SIZE = 20
 const GAP_DATES_SHOWN = 5
 // 남은 일수가 이 값 이하면 강조합니다(기능 명세서 9.3.13).
 const URGENT_DAYS = 3
-// reka-ui Select는 빈 문자열을 값으로 쓸 수 없어 '전체'를 별도 값으로 둡니다.
+// 드롭다운의 '전체' 항목은 별도 값으로 둡니다.
 const ALL = 'ALL'
 
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
+// 상태 필터에서 고를 수 있는 상태. 비활성(DISPOSED)은 비활성 카드의 정리 단계 표로 봅니다.
+const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 
@@ -116,6 +100,7 @@ const listQuery = computed<ServiceListQuery>(() => {
     reviewing: queryText('reviewing') === 'true',
     inactive: null,
     health: pick(HEALTHS, queryText('health')) ?? null,
+    ownerId: Number(queryText('owner')) > 0 ? Math.floor(Number(queryText('owner'))) : null,
     keyword: queryText('keyword'),
     sort: queryText('sort') === 'name' ? 'name' : 'lastAccessedAt',
     page: Math.max(1, Math.floor(Number(queryText('page'))) || 1),
@@ -153,9 +138,14 @@ function goToPage(page: number) {
   router.replace({ query: { ...route.query, page: String(page) } })
 }
 
+// 상태·타입은 여러 개 고를 수 있고, 목록 순서대로 쉼표로 이어 쿼리에 둡니다(OPS-01 status·type).
+const statusFilter = computed({
+  get: (): string[] => listQuery.value.status,
+  set: (value: unknown[]) => updateQuery({ status: value.join(',') || undefined }),
+})
 const typeFilter = computed({
-  get: (): string => listQuery.value.types[0] ?? ALL,
-  set: (value: string) => updateQuery({ type: value === ALL ? undefined : value }),
+  get: (): string[] => listQuery.value.types,
+  set: (value: unknown[]) => updateQuery({ type: value.join(',') || undefined }),
 })
 const healthFilter = computed({
   get: (): string => listQuery.value.health ?? ALL,
@@ -179,6 +169,52 @@ function toggleReviewing() {
   updateQuery({ reviewing: listQuery.value.reviewing ? undefined : 'true' })
 }
 
+// 담당자 필터(owner 쿼리 = 회원 ID). 창에서 회원 검색(OPS-13)으로 찾아 고르면 바로 겁니다. 퇴사자는 검색에 나오지 않습니다.
+const ownerDialogOpen = ref(false)
+const ownerKeyword = ref('')
+const ownerCandidates = ref<MemberSearchItem[] | null>(null)
+const ownerSearching = ref(false)
+const ownerSearchError = ref<string | null>(null)
+/** 창에서 고른 담당자. 주소로 바로 들어오면 비어 있어 목록 행의 담당자에서 이름을 찾습니다. */
+const pickedOwner = ref<MemberSearchItem | null>(null)
+
+function setOwnerDialog(open: boolean) {
+  ownerDialogOpen.value = open
+  if (open) {
+    ownerKeyword.value = ''
+    ownerCandidates.value = null
+    ownerSearchError.value = null
+  }
+}
+
+async function searchOwners() {
+  const keyword = ownerKeyword.value.trim()
+  if (!keyword) {
+    ownerSearchError.value = '이름이나 사번을 입력하세요.'
+    return
+  }
+  ownerSearching.value = true
+  ownerSearchError.value = null
+  try {
+    ownerCandidates.value = await searchMembers(keyword)
+  } catch (error) {
+    ownerCandidates.value = null
+    ownerSearchError.value = errorMessage(error)
+  } finally {
+    ownerSearching.value = false
+  }
+}
+
+function pickOwner(member: MemberSearchItem) {
+  pickedOwner.value = member
+  ownerDialogOpen.value = false
+  updateQuery({ owner: String(member.memberId) })
+}
+
+function clearOwner() {
+  updateQuery({ owner: undefined })
+}
+
 const summary = ref<OverviewSummary | null>(null)
 const summaryError = ref<string | null>(null)
 const items = ref<ServiceListItem[]>([])
@@ -191,6 +227,16 @@ const listError = ref<string | null>(null)
 /** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
 const listLoaded = ref(false)
 const pageCount = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
+
+/** 걸린 담당자 칩의 글자. 고른 회원이나 목록 행의 담당자에서 이름을 찾고, 없으면 일반 문구를 씁니다. */
+const ownerLabel = computed(() => {
+  const ownerId = listQuery.value.ownerId
+  if (ownerId === null) return null
+  const owner =
+    (pickedOwner.value?.memberId === ownerId ? pickedOwner.value : undefined) ??
+    items.value.find((item) => item.owner.memberId === ownerId)?.owner
+  return owner ? `${owner.name} · ${owner.employeeNo}` : '고른 담당자'
+})
 
 const gapDatesText = computed(() => {
   const dates = summary.value?.lifecycleHalted.gapDates ?? []
@@ -278,26 +324,60 @@ useIntervalFn(() => {
   loadDisposedCount()
   loadList()
 }, REFRESH_MS)
+
+const STATUS_ITEMS = FILTER_STATUSES.map((status) => ({
+  value: status,
+  text: STATUS_INFO[status].label,
+}))
+const TYPE_ITEMS = APP_TYPES.map((type) => ({ value: type, text: TYPE_LABEL[type] }))
+const HEALTH_ITEMS = [
+  { value: ALL, text: '전체 헬스' },
+  ...HEALTHS.map((health) => ({ value: health, text: HEALTH_INFO[health].label })),
+]
+const SORT_ITEMS = [
+  { value: 'lastAccessedAt', text: '마지막 접속 오래된 순' },
+  { value: 'name', text: '이름순' },
+]
+
+const SERVICE_COLUMNS: XTableColumn[] = [
+  { key: 'name', label: '서비스' },
+  { key: 'status', label: '상태' },
+  { key: 'environments', label: '환경별 헬스 · CPU · 메모리' },
+  { key: 'lastAccessedAt', label: '마지막 접속', align: 'right', nowrap: true },
+  { key: 'owner', label: '담당자' },
+]
+
+const cleanupColumns = computed<XTableColumn[]>(() => {
+  const labels = stage.value ? STAGE_COLUMNS[stage.value] : { entered: '', next: '' }
+  return [
+    { key: 'name', label: '서비스' },
+    { key: 'owner', label: '담당자' },
+    { key: 'enteredOn', label: labels.entered, nowrap: true },
+    { key: 'nextStageOn', label: labels.next, nowrap: true },
+    { key: 'operation', label: '작업' },
+  ]
+})
+
+/** 표 행을 누르면 서비스 상세로 갑니다. 행 안의 링크는 표가 행 클릭으로 보지 않습니다. */
+function onRowClick(row: { projectId: number }) {
+  openDetail(row.projectId)
+}
 </script>
 
 <template>
   <PageHeader title="운영 현황">
     <template #actions>
-      <span v-if="summary" class="text-xs text-muted-foreground">
+      <span v-if="summary" class="x-fc--secondary hp-fs--sm">
         30초마다 갱신 · {{ formatMonthDayTime(summary.checkedAt) }}
       </span>
     </template>
   </PageHeader>
 
-  <p
-    v-if="summary?.lifecycleHalted.halted"
-    class="rounded-lg bg-warning-soft px-4 py-3 text-warning-soft-foreground"
-    role="status"
-  >
+  <p v-if="summary?.lifecycleHalted.halted" class="service-list__halted" role="status">
     <b>자동 정리 멈춤</b> · 최근 30일에 접속 기록이 없는 날이 있어 현업자 알림과 자동 중단을
     건너뛰고 있습니다. 공백일: {{ gapDatesText }}
   </p>
-  <p v-if="summaryError" class="text-danger" role="alert">{{ summaryError }}</p>
+  <p v-if="summaryError" class="x-fc--error" role="alert">{{ summaryError }}</p>
 
   <KpiStrip v-if="summary">
     <KpiItem
@@ -322,7 +402,7 @@ useIntervalFn(() => {
       :value="formatNumber(summary.unhealthy.count)"
       unit="개"
       :detail="`확인 불가 ${formatNumber(summary.unhealthy.unknown)}`"
-      :value-class="summary.unhealthy.count > 0 ? 'text-danger' : undefined"
+      :value-class="summary.unhealthy.count > 0 ? 'x-fc--error' : undefined"
       selectable
       :active="activeCard === 'UNHEALTHY'"
       @select="selectCard('UNHEALTHY')"
@@ -354,207 +434,273 @@ useIntervalFn(() => {
     :title="
       stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '비활성 서비스' : '서비스'
     "
-    body-class="p-0"
   >
-    <template v-if="!stage" #actions>
-      <div class="flex flex-wrap items-center gap-2">
-        <form class="flex items-center gap-2" role="search" @submit.prevent="search">
-          <Input v-model="keyword" class="h-9 w-48 bg-card" aria-label="서비스 이름 검색" />
-          <Button type="submit" variant="secondary" size="sm">검색</Button>
-        </form>
-        <Select v-model="typeFilter">
-          <SelectTrigger class="h-9 bg-card" aria-label="앱 타입">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem :value="ALL">전체 타입</SelectItem>
-            <SelectItem v-for="type in APP_TYPES" :key="type" :value="type">
-              {{ TYPE_LABEL[type] }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <Select v-model="healthFilter">
-          <SelectTrigger class="h-9 bg-card" aria-label="헬스">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem :value="ALL">전체 헬스</SelectItem>
-            <SelectItem v-for="health in HEALTHS" :key="health" :value="health">
-              {{ HEALTH_INFO[health].label }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <Select v-model="sort">
-          <SelectTrigger class="h-9 bg-card" aria-label="정렬">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="lastAccessedAt">마지막 접속 오래된 순</SelectItem>
-            <SelectItem value="name">이름순</SelectItem>
-          </SelectContent>
-        </Select>
-        <Button
-          variant="secondary"
-          size="sm"
-          :aria-pressed="listQuery.reviewing"
-          :class="listQuery.reviewing && 'ring-2 ring-brand'"
-          @click="toggleReviewing"
-        >
-          심사 중만
-        </Button>
-      </div>
-    </template>
+    <!-- 상태·타입·헬스·정렬은 고르면 바로 다시 불러오고, 검색어는 검색 버튼(Enter)으로 겁니다. -->
+    <x-filter-box
+      v-if="!stage"
+      transparent
+      :cols="5"
+      search-text="검색"
+      hide-reset
+      @search="search"
+    >
+      <x-filter-item no-label>
+        <x-text-field v-model="keyword" aria-label="서비스 이름 검색" />
+      </x-filter-item>
+      <x-filter-item no-label>
+        <x-multi-dropdown
+          v-model="statusFilter"
+          :items="STATUS_ITEMS"
+          placeholder="전체 상태"
+          aria-label="상태"
+        />
+      </x-filter-item>
+      <x-filter-item no-label>
+        <x-multi-dropdown
+          v-model="typeFilter"
+          :items="TYPE_ITEMS"
+          placeholder="전체 타입"
+          aria-label="앱 타입"
+        />
+      </x-filter-item>
+      <x-filter-item no-label>
+        <x-dropdown v-model="healthFilter" :items="HEALTH_ITEMS" aria-label="헬스" />
+      </x-filter-item>
+      <x-filter-item no-label>
+        <x-dropdown v-model="sort" :items="SORT_ITEMS" aria-label="정렬" />
+      </x-filter-item>
+    </x-filter-box>
 
-    <p v-if="listError" class="px-6 pt-4 text-danger" role="alert">{{ listError }}</p>
+    <x-box contents-gap="small">
+      <x-action-bar :total="listLoaded && !listError ? totalCount : undefined">
+        <template v-if="!stage">
+          <x-chip
+            v-if="ownerLabel"
+            :text="`담당자 ${ownerLabel}`"
+            remove-button
+            @delete="clearOwner"
+          />
+          <x-button
+            v-else
+            size="small"
+            icon="user-01"
+            text="담당자 고르기"
+            @click="setOwnerDialog(true)"
+          />
+          <x-button
+            size="small"
+            text="심사 중만"
+            :color="listQuery.reviewing ? 'primary' : 'neutral'"
+            :aria-pressed="listQuery.reviewing"
+            @click="toggleReviewing"
+          />
+        </template>
+      </x-action-bar>
 
-    <Table v-if="!stage" :aria-busy="!listLoaded">
-      <TableHeader>
-        <TableRow>
-          <TableHead>서비스</TableHead>
-          <TableHead>상태</TableHead>
-          <TableHead>환경별 헬스 · CPU · 메모리</TableHead>
-          <TableHead class="text-right">마지막 접속</TableHead>
-          <TableHead>담당자</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableRow
-          v-for="item in items"
-          :key="item.projectId"
-          class="cursor-pointer"
-          @click="openDetail(item.projectId)"
+      <p v-if="listError" class="x-fc--error" role="alert">{{ listError }}</p>
+      <span v-if="!listLoaded" role="status" class="sr-only">서비스 목록을 불러오는 중</span>
+
+      <!-- 처음부터 불러오지 못했으면 빈 표 대신 오류만 보여 줍니다. -->
+      <template v-if="!listError || (stage ? cleanupItems.length : items.length) > 0">
+        <x-table
+          v-if="!stage"
+          :columns="SERVICE_COLUMNS"
+          :rows="items"
+          row-key="projectId"
+          :loading="!listLoaded"
+          clickable-rows
+          :row-focusable="false"
+          caption="서비스 목록"
+          @row-click="onRowClick"
         >
-          <TableCell>
-            <div class="flex flex-col">
+          <template #cell-name="{ row }">
+            <x-box>
               <RouterLink
-                :to="{ name: 'service-detail', params: { projectId: item.projectId } }"
-                class="font-bold hover:underline"
-                @click.stop
+                :to="{ name: 'service-detail', params: { projectId: row.projectId } }"
+                class="service-list__name"
               >
-                {{ item.name }}
+                {{ row.name }}
               </RouterLink>
-              <span class="text-caption text-muted-foreground">{{ TYPE_LABEL[item.type] }}</span>
-            </div>
-          </TableCell>
-          <TableCell>
-            <div class="flex flex-wrap gap-1.5">
-              <StatusBadge :tone="STATUS_INFO[item.status].tone">
-                {{ STATUS_INFO[item.status].label }}
+              <span class="x-fc--secondary">{{ TYPE_LABEL[row.type as AppType] }}</span>
+            </x-box>
+          </template>
+          <template #cell-status="{ row }">
+            <x-box auto-layout="row" wrap contents-gap="xsmall">
+              <StatusBadge :tone="STATUS_INFO[row.status as AppStatus].tone">
+                {{ STATUS_INFO[row.status as AppStatus].label }}
               </StatusBadge>
-              <StatusBadge v-if="item.reviewing" tone="warning">심사 중</StatusBadge>
-              <StatusBadge v-if="item.currentOperation" tone="info">
-                {{ OPERATION_LABEL[item.currentOperation.operation] }} 진행 중
+              <StatusBadge v-if="row.reviewing" tone="warning">심사 중</StatusBadge>
+              <StatusBadge v-if="row.currentOperation" tone="info">
+                {{ OPERATION_LABEL[row.currentOperation.operation as Operation] }} 진행 중
               </StatusBadge>
-            </div>
-          </TableCell>
-          <TableCell>
-            <div v-if="item.environments.length > 0" class="flex flex-col gap-1">
-              <div v-for="env in item.environments" :key="env.env" class="flex items-center gap-2">
-                <span class="w-10 font-mono text-caption">{{ env.env }}</span>
-                <StatusBadge :tone="HEALTH_INFO[env.health].tone">
-                  {{ HEALTH_INFO[env.health].label }}
+            </x-box>
+          </template>
+          <template #cell-environments="{ row }">
+            <x-box v-if="row.environments.length > 0" contents-gap="xsmall">
+              <x-box
+                v-for="env in row.environments"
+                :key="env.env"
+                auto-layout="row"
+                align="center"
+                contents-gap="small"
+              >
+                <span class="service-list__env">{{ env.env }}</span>
+                <StatusBadge :tone="HEALTH_INFO[env.health as Health].tone">
+                  {{ HEALTH_INFO[env.health as Health].label }}
                 </StatusBadge>
-                <span
-                  v-if="item.type !== 'STATIC_WEBSITE'"
-                  class="text-caption text-muted-foreground tabular-nums"
-                >
+                <span v-if="row.type !== 'STATIC_WEBSITE'" class="x-fc--secondary hp-num">
                   CPU {{ percent(env.cpuPercent) }} · 메모리 {{ percent(env.memoryPercent) }}
                 </span>
-              </div>
-            </div>
-            <span v-else class="text-caption text-muted-foreground">배포 없음</span>
-          </TableCell>
-          <TableCell class="text-right tabular-nums">
-            {{ item.lastAccessedAt ? formatMonthDay(item.lastAccessedAt) : '접속 없음' }}
-          </TableCell>
-          <TableCell>
-            <span>{{ item.owner.name }} · {{ item.owner.employeeNo }}</span>
-            <StatusBadge v-if="item.owner.retired" tone="neutral" class="ml-1.5">퇴사</StatusBadge>
-          </TableCell>
-        </TableRow>
-        <SkeletonTableRows v-if="!listLoaded" :columns="5" label="서비스 목록을 불러오는 중" />
-        <TableEmpty v-else-if="items.length === 0 && !listError" :colspan="5">
-          조건에 맞는 서비스가 없습니다.
-        </TableEmpty>
-      </TableBody>
-    </Table>
+              </x-box>
+            </x-box>
+            <span v-else class="x-fc--secondary">배포 없음</span>
+          </template>
+          <template #cell-lastAccessedAt="{ row }">
+            <span class="hp-num">
+              {{ row.lastAccessedAt ? formatMonthDay(row.lastAccessedAt) : '접속 없음' }}
+            </span>
+          </template>
+          <template #cell-owner="{ row }">
+            <x-box auto-layout="row" align="center" wrap contents-gap="xsmall">
+              <span>{{ row.owner.name }} · {{ row.owner.employeeNo }}</span>
+              <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
+            </x-box>
+          </template>
+          <template #empty> 조건에 맞는 서비스가 없습니다. </template>
+        </x-table>
 
-    <!-- 중단·비활성 카드: 정리 단계 표(기능 명세서 9.3.13) -->
-    <Table v-else :aria-busy="!listLoaded">
-      <TableHeader>
-        <TableRow>
-          <TableHead>서비스</TableHead>
-          <TableHead>담당자</TableHead>
-          <TableHead>{{ STAGE_COLUMNS[stage].entered }}</TableHead>
-          <TableHead>{{ STAGE_COLUMNS[stage].next }}</TableHead>
-          <TableHead>작업</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <TableRow
-          v-for="item in cleanupItems"
-          :key="item.projectId"
-          class="cursor-pointer"
-          @click="openDetail(item.projectId)"
+        <!-- 중단·비활성 카드: 정리 단계 표(기능 명세서 9.3.13) -->
+        <x-table
+          v-else
+          :columns="cleanupColumns"
+          :rows="cleanupItems"
+          row-key="projectId"
+          :loading="!listLoaded"
+          clickable-rows
+          :row-focusable="false"
+          caption="정리 단계 서비스 목록"
+          @row-click="onRowClick"
         >
-          <TableCell>
-            <div class="flex flex-col">
+          <template #cell-name="{ row }">
+            <x-box>
               <RouterLink
-                :to="{ name: 'service-detail', params: { projectId: item.projectId } }"
-                class="font-bold hover:underline"
-                @click.stop
+                :to="{ name: 'service-detail', params: { projectId: row.projectId } }"
+                class="service-list__name"
               >
-                {{ item.name }}
+                {{ row.name }}
               </RouterLink>
-              <span class="text-caption text-muted-foreground">{{ TYPE_LABEL[item.type] }}</span>
-            </div>
-          </TableCell>
-          <TableCell>
-            {{ item.owner.name }}
-            <StatusBadge v-if="item.owner.retired" tone="neutral" class="ml-1.5">퇴사</StatusBadge>
-          </TableCell>
-          <TableCell class="tabular-nums">
-            {{ item.enteredOn ? formatMonthDay(item.enteredOn) : '-' }}
-          </TableCell>
-          <TableCell class="tabular-nums">
-            <template v-if="item.nextStageOn && item.daysLeft !== null">
-              {{ formatMonthDay(item.nextStageOn) }}
-              <div
-                :class="
-                  cn(
-                    'text-caption',
-                    item.daysLeft <= URGENT_DAYS
-                      ? 'font-medium text-danger'
-                      : 'text-muted-foreground',
-                  )
-                "
-              >
-                {{ daysLeftText(item.daysLeft) }}
-              </div>
-            </template>
-            <template v-else>-</template>
-          </TableCell>
-          <TableCell>
-            <div class="flex flex-wrap gap-1">
-              <StatusBadge v-if="item.currentOperation" tone="info">
-                {{ OPERATION_LABEL[item.currentOperation.operation] }} 진행 중
+              <span class="x-fc--secondary">{{ TYPE_LABEL[row.type as AppType] }}</span>
+            </x-box>
+          </template>
+          <template #cell-owner="{ row }">
+            <x-box auto-layout="row" align="center" wrap contents-gap="xsmall">
+              <span>{{ row.owner.name }}</span>
+              <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
+            </x-box>
+          </template>
+          <template #cell-enteredOn="{ row }">
+            <span class="hp-num">{{ row.enteredOn ? formatMonthDay(row.enteredOn) : '-' }}</span>
+          </template>
+          <template #cell-nextStageOn="{ row }">
+            <span class="hp-num">
+              <template v-if="row.nextStageOn && row.daysLeft !== null">
+                {{ formatMonthDay(row.nextStageOn) }}
+                <span
+                  class="service-list__days-left"
+                  :class="
+                    row.daysLeft <= URGENT_DAYS ? 'hp-fw--medium x-fc--error' : 'x-fc--secondary'
+                  "
+                >
+                  {{ daysLeftText(row.daysLeft) }}
+                </span>
+              </template>
+              <template v-else>-</template>
+            </span>
+          </template>
+          <template #cell-operation="{ row }">
+            <x-box auto-layout="row" wrap contents-gap="xsmall">
+              <StatusBadge v-if="row.currentOperation" tone="info">
+                {{ OPERATION_LABEL[row.currentOperation.operation as Operation] }} 진행 중
               </StatusBadge>
-              <StatusBadge v-else-if="item.lastOperationFailed" tone="danger">실패</StatusBadge>
-            </div>
-          </TableCell>
-        </TableRow>
-        <SkeletonTableRows v-if="!listLoaded" :columns="5" label="서비스 목록을 불러오는 중" />
-        <TableEmpty v-else-if="cleanupItems.length === 0 && !listError" :colspan="5">
-          해당 단계의 서비스가 없습니다.
-        </TableEmpty>
-      </TableBody>
-    </Table>
+              <StatusBadge v-else-if="row.lastOperationFailed" tone="danger">실패</StatusBadge>
+            </x-box>
+          </template>
+          <template #empty> 해당 단계의 서비스가 없습니다. </template>
+        </x-table>
+      </template>
+    </x-box>
 
-    <ListPagination
-      class="justify-end border-t px-6 py-3 text-caption"
-      :page="listQuery.page"
-      :page-count="pageCount"
-      @change="goToPage"
-    />
+    <x-box auto-layout="row" justify="end">
+      <ListPagination :page="listQuery.page" :page-count="pageCount" @change="goToPage" />
+    </x-box>
   </SectionCard>
+
+  <x-modal :open="ownerDialogOpen" title="담당자 고르기" size="small" @update:open="setOwnerDialog">
+    <x-box contents-gap="medium">
+      <p class="x-fc--secondary">고른 회원이 담당하는 서비스만 봅니다. 퇴사자는 나오지 않습니다.</p>
+      <form class="owner-search" @submit.prevent="searchOwners">
+        <x-text-field
+          v-model="ownerKeyword"
+          class="hp-grow"
+          aria-label="담당자 검색어"
+          placeholder="이름 또는 사번"
+        />
+        <x-button
+          type="submit"
+          :text="ownerSearching ? '찾는 중…' : '검색'"
+          :disabled="ownerSearching"
+        />
+      </form>
+      <p v-if="ownerSearchError" class="x-fc--error" role="alert">{{ ownerSearchError }}</p>
+      <p v-else-if="ownerCandidates && ownerCandidates.length === 0" class="x-fc--secondary">
+        찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
+      </p>
+      <ul v-else-if="ownerCandidates" class="owner-list" aria-label="담당자 후보">
+        <li v-for="member in ownerCandidates" :key="member.memberId">
+          <x-button
+            class="hp-width--fil"
+            :text="`${member.name} · ${member.employeeNo}`"
+            @click="pickOwner(member)"
+          />
+        </li>
+      </ul>
+    </x-box>
+    <template #action>
+      <x-button text="닫기" @click="setOwnerDialog(false)" />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.service-list__halted {
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border: var(--x-border-width-md) solid var(--x-color-border-warning);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-warning-tint);
+  color: var(--x-color-badge-warning-fg);
+}
+.service-list__name {
+  font-weight: 600;
+}
+.service-list__name:hover {
+  text-decoration: underline;
+}
+.service-list__env {
+  width: 40px;
+  flex: none;
+}
+.service-list__days-left {
+  display: block;
+}
+.owner-search {
+  display: flex;
+  gap: var(--x-spacing-sm);
+}
+.owner-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  max-height: 256px;
+  overflow-y: auto;
+}
+</style>

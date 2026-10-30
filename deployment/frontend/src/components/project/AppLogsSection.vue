@@ -1,23 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CopyIcon, ScrollTextIcon } from '@lucide/vue'
 import { getAppLogs, type AppLogEnv, type AppLogLevel, type AppLogs } from '@/api/appLogs'
 import { ApiError } from '@/api/http'
 import type { ProjectDetail } from '@/api/project'
 import { buildAppLogPrompt, ENV_LABELS, LEVEL_LABELS, promptEntries } from '@/lib/appLogPrompt'
 import { formatDateTime } from '@/lib/format'
-import { Badge, type BadgeVariants } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import SectionCard from '@/components/common/SectionCard.vue'
+import type { XBadgeColor } from '@/components/x'
 
 /**
  * 앱 상세의 「서버 로그」(LOG-01, S15P31A406-337). 확인용 · 공개 중 하나를 골라 최근 24시간의 중요도별 건수를 보여 주고,
@@ -29,14 +17,16 @@ const props = defineProps<{
 }>()
 
 const ENVS: AppLogEnv[] = ['DEV', 'PROD']
+const ENV_ITEMS = ENVS.map((value) => ({ value, text: ENV_LABELS[value] }))
 /** 늘 보이는 중요도. DEBUG · TRACE는 있을 때만 보여 줍니다. */
 const MAIN_LEVELS: AppLogLevel[] = ['ERROR', 'WARN', 'INFO']
-const LEVEL_VARIANTS: Record<AppLogLevel, BadgeVariants['variant']> = {
-  ERROR: 'destructive',
-  WARN: 'secondary',
-  INFO: 'outline',
-  DEBUG: 'outline',
-  TRACE: 'outline',
+/** 오류는 error, 경고는 warning, 나머지는 중립 배지입니다. */
+const LEVEL_COLORS: Record<AppLogLevel, XBadgeColor> = {
+  ERROR: 'error',
+  WARN: 'warning',
+  INFO: 'neutral',
+  DEBUG: 'neutral',
+  TRACE: 'neutral',
 }
 
 const isStatic = computed(() => props.project.type === 'STATIC_WEBSITE')
@@ -93,97 +83,137 @@ watch(env, load, { immediate: true })
 </script>
 
 <template>
-  <SectionCard title="서버 로그">
-    <p v-if="isStatic" class="text-muted-foreground">
-      정적 앱은 서버가 없어 로그가 없습니다. 화면 오류는 브라우저 개발자 도구에서 확인해 주세요.
-    </p>
-    <template v-else>
-      <div role="group" aria-label="로그 환경" class="flex gap-2">
-        <Button
-          v-for="item in ENVS"
-          :key="item"
-          size="sm"
-          :variant="env === item ? 'default' : 'outline'"
-          :aria-pressed="env === item"
-          @click="env = item"
-        >
-          {{ ENV_LABELS[item] }}
-        </Button>
-      </div>
-
-      <p v-if="!deployed(env)" class="text-muted-foreground">아직 이 환경에 배포하지 않았습니다.</p>
-      <p v-else-if="loading" role="status" class="text-caption text-muted-foreground">
-        로그를 불러오는 중입니다.
+  <x-page-contents>
+    <x-box title="서버 로그" contents-gap="medium">
+      <p v-if="isStatic" class="x-fc--secondary">
+        정적 앱은 서버가 없어 로그가 없습니다. 화면 오류는 브라우저 개발자 도구에서 확인해 주세요.
       </p>
-      <div v-else-if="error" class="flex flex-col items-start gap-2">
-        <p role="alert" class="text-caption text-danger">{{ error }}</p>
-        <Button variant="outline" size="sm" @click="load">다시 시도</Button>
-      </div>
-      <template v-else-if="logs">
-        <p class="text-caption text-muted-foreground">
-          최근 24시간, 지금 배포된 이미지 기준입니다.
+      <template v-else>
+        <x-segment-button
+          :model-value="env"
+          :items="ENV_ITEMS"
+          label="로그 환경"
+          @update:model-value="env = $event as AppLogEnv"
+        />
+
+        <p v-if="!deployed(env)" class="x-fc--secondary">아직 이 환경에 배포하지 않았습니다.</p>
+        <p v-else-if="loading" role="status" class="x-fc--secondary hp-fs--sm">
+          로그를 불러오는 중입니다.
         </p>
-        <ul class="flex flex-wrap gap-2" aria-label="중요도별 건수">
-          <li v-for="level in shownLevels" :key="level" :data-level="level">
-            <Badge :variant="LEVEL_VARIANTS[level]">
-              {{ LEVEL_LABELS[level] }} {{ logs.counts[level] ?? 0 }}
-            </Badge>
-          </li>
-        </ul>
-        <div class="flex flex-wrap gap-2 border-t pt-4">
-          <Button variant="outline" size="sm" @click="detailOpen = true">
-            <ScrollTextIcon aria-hidden="true" />상세 보기
-          </Button>
-          <Button variant="outline" size="sm" :disabled="!canCopy" @click="copyPrompt">
-            <CopyIcon aria-hidden="true" />{{ copied ? '복사했습니다' : '프롬프트 복사' }}
-          </Button>
+        <div v-else-if="error" class="app-logs__error">
+          <p role="alert" class="x-fc--error hp-fs--sm">{{ error }}</p>
+          <x-button size="small" text="다시 시도" @click="load" />
         </div>
-      </template>
-    </template>
-  </SectionCard>
-
-  <Dialog v-if="logs" v-model:open="detailOpen">
-    <DialogContent class="flex max-h-[85dvh] flex-col text-body sm:max-w-3xl">
-      <DialogHeader>
-        <DialogTitle class="text-card-title font-bold">
-          {{ ENV_LABELS[logs.env] }} 서버 로그
-        </DialogTitle>
-        <DialogDescription class="text-caption">
-          최근 24시간의 오류 · 경고입니다. 같은 로그는 묶었고, 비밀값은 가렸습니다.
-        </DialogDescription>
-      </DialogHeader>
-      <p v-if="!logs.entries.length" class="text-caption text-muted-foreground">
-        최근 24시간에 오류 · 경고 로그가 없습니다.
-      </p>
-      <ol v-else class="flex min-h-0 flex-col gap-3 overflow-auto" aria-label="로그 목록">
-        <li
-          v-for="(entry, index) in logs.entries"
-          :key="index"
-          data-testid="app-log-entry"
-          class="flex flex-col gap-1 rounded-lg border p-3"
-        >
-          <div class="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-            <Badge :variant="LEVEL_VARIANTS[entry.level]">{{ LEVEL_LABELS[entry.level] }}</Badge>
-            <span>{{ entry.source }}</span>
-            <span v-if="entry.count > 1">×{{ entry.count }}</span>
-            <span>{{ formatDateTime(entry.lastAt) }}</span>
-            <span v-if="entry.logger" class="break-all">{{ entry.logger }}</span>
+        <template v-else-if="logs">
+          <p class="x-fc--secondary hp-fs--sm">최근 24시간, 지금 배포된 이미지 기준입니다.</p>
+          <ul class="app-logs__counts" aria-label="중요도별 건수">
+            <li v-for="level in shownLevels" :key="level" :data-level="level">
+              <x-status-badge :color="LEVEL_COLORS[level]">
+                {{ LEVEL_LABELS[level] }} {{ logs.counts[level] ?? 0 }}
+              </x-status-badge>
+            </li>
+          </ul>
+          <x-divider />
+          <div class="app-logs__actions">
+            <x-button
+              size="small"
+              icon="notification-text"
+              text="상세 보기"
+              @click="detailOpen = true"
+            />
+            <x-button
+              size="small"
+              icon="copy-01"
+              :disabled="!canCopy"
+              :text="copied ? '복사했습니다' : '프롬프트 복사'"
+              @click="copyPrompt"
+            />
           </div>
-          <p class="break-all whitespace-pre-wrap">{{ entry.message }}</p>
-          <pre
-            v-if="entry.stackTrace"
-            class="max-h-60 overflow-auto rounded-lg bg-muted p-3 font-mono text-caption whitespace-pre"
-            >{{ entry.stackTrace }}</pre>
-        </li>
-      </ol>
-      <p v-if="logs.truncated" class="text-caption text-muted-foreground">
-        로그가 많아 최근 {{ logs.scannedLines }}줄만 읽었습니다.
-      </p>
-      <DialogFooter>
-        <DialogClose as-child>
-          <Button variant="outline" size="sm">닫기</Button>
-        </DialogClose>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+        </template>
+      </template>
+    </x-box>
+  </x-page-contents>
+
+  <x-modal
+    v-if="logs"
+    v-model:open="detailOpen"
+    size="large"
+    :title="`${ENV_LABELS[logs.env]} 서버 로그`"
+  >
+    <p class="x-fc--tertiary hp-fs--sm">
+      최근 24시간의 오류 · 경고입니다. 같은 로그는 묶었고, 비밀값은 가렸습니다.
+    </p>
+    <p v-if="!logs.entries.length" class="x-fc--secondary hp-fs--sm">
+      최근 24시간에 오류 · 경고 로그가 없습니다.
+    </p>
+    <ol v-else class="app-logs__entries" aria-label="로그 목록">
+      <li
+        v-for="(entry, index) in logs.entries"
+        :key="index"
+        data-testid="app-log-entry"
+        class="app-logs__entry"
+      >
+        <div class="app-logs__meta x-fc--secondary hp-fs--sm">
+          <x-badge :color="LEVEL_COLORS[entry.level]" size="small">
+            {{ LEVEL_LABELS[entry.level] }}
+          </x-badge>
+          <span>{{ entry.source }}</span>
+          <span v-if="entry.count > 1">×{{ entry.count }}</span>
+          <span>{{ formatDateTime(entry.lastAt) }}</span>
+          <span v-if="entry.logger" class="hp-break">{{ entry.logger }}</span>
+        </div>
+        <p class="hp-break hp-pre">{{ entry.message }}</p>
+        <pre v-if="entry.stackTrace" class="app-logs__stack hp-fs--sm">{{ entry.stackTrace }}</pre>
+      </li>
+    </ol>
+    <p v-if="logs.truncated" class="x-fc--secondary hp-fs--sm">
+      로그가 많아 최근 {{ logs.scannedLines }}줄만 읽었습니다.
+    </p>
+    <template #action>
+      <x-button size="small" text="닫기" @click="detailOpen = false" />
+    </template>
+  </x-modal>
 </template>
+
+<style scoped>
+.app-logs__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--x-spacing-sm);
+}
+.app-logs__counts,
+.app-logs__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-sm);
+}
+.app-logs__entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+}
+.app-logs__entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  padding: var(--x-spacing-md);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+}
+.app-logs__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+}
+.app-logs__stack {
+  max-height: 240px;
+  margin: 0;
+  padding: var(--x-spacing-md);
+  overflow: auto;
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-secondary);
+  white-space: pre;
+}
+</style>

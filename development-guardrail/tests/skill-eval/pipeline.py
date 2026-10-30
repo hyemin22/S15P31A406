@@ -31,7 +31,7 @@ LEVELS = {
     "daily": {"trigger": 3, "behavior": 3, "regression": 10},
     "release": {"trigger": 3, "behavior": 3, "regression": 30},
 }
-# 합격 기준입니다(설계 7절). 트리거 기준은 원래 test 세트에 적용하지만, 아직 train/test를 나누지 않아 전체 세트에 적용합니다.
+# 합격 기준입니다(설계 7절). 트리거 기준은 test 세트(`"split": "test"`)에 적용합니다(`trigger_for_judging`).
 THRESHOLDS = {"recall": 0.9, "precision": 0.9, "falseTriggerRate": 0.1, "pass1": 0.8}
 # 지난 기록이 없을 때 쓰는 실행 한 번의 어림 시간(초)입니다.
 DEFAULT_SECONDS = {"trigger": 60, "behavior": 150}
@@ -161,7 +161,10 @@ def report(result_dir):
     first = (fresh or [t for _, t, _ in every] or [{"meta": {}}])[0]["meta"]
     environment = {k: first.get(k) for k in ("adapter", "version", "model", "isolation", "apiKeySource")}
     environment["plugin"] = claude_code.plugin_version()
-    rules = judge(summaries.get("trigger"), summaries.get("behavior"))
+    judged, judged_on = trigger_for_judging(selected.get("trigger", []), [g for _, _, g in runs["trigger"]])
+    if judged_on["set"] == "test":
+        summaries["triggerTest"] = judged
+    rules = judge(judged, summaries.get("behavior"), summaries.get("trigger"))
     rates = pass_rates(every)
     previous = previous_check(result_dir)
     before = json.loads((previous / "summary.json").read_text(encoding="utf-8")).get("rates", {}) if previous else {}
@@ -169,7 +172,7 @@ def report(result_dir):
         "level": planned.get("level"), "only": planned.get("only"), "passed": all(r["passed"] for r in rules), "rules": rules,
         "previous": previous.name if previous else None, "changes": compare(before, rates), "rates": rates,
         "runs": len(every), "fresh": len(fresh), "apiCostUsd": round(sum(t["meta"].get("costUsd", 0) for t in fresh), 3),
-        "environment": environment, **summaries,
+        "environment": environment, "triggerJudgedOn": judged_on if runs["trigger"] else None, **summaries,
     }
     run.write_json(result_dir / "summary.json", summary)
     (result_dir / "summary.md").write_text(markdown(summary, runs, selected), encoding="utf-8")
@@ -177,8 +180,26 @@ def report(result_dir):
     return 0 if summary["passed"] else 1
 
 
-def judge(trigger, behavior):
-    """설계 7절의 합격 기준을 적용합니다. 값이 없는 기준(그 스킬이 나서야 하는 케이스를 돌리지 않음)은 판정하지 않습니다."""
+def trigger_for_judging(cases, grades):
+    """트리거 합격 기준을 적용할 집계와 그 범위입니다.
+
+    돌린 트리거 케이스에 test 세트가 있으면 test 세트만 집계합니다. train 세트는 스킬 설명을 고칠 때 본 것이라 판정에 넣지 않습니다.
+    `--only`로 train 케이스만 골랐으면 test 세트가 없으므로 고른 케이스 전체로 판정하고, 보고서에 그렇게 적습니다.
+    """
+    test = [c for c in cases if c.get("split") == "test"]
+    if not test:
+        return (grader.aggregate_trigger(cases, grades) if cases else None), {"set": "all", "cases": len(cases), "train": 0}
+    ids = {c["id"] for c in test}
+    summary = grader.aggregate_trigger(test, [g for g in grades if g["case"] in ids])
+    return summary, {"set": "test", "cases": len(test), "train": len(cases) - len(test)}
+
+
+def judge(trigger, behavior, all_trigger=None):
+    """설계 7절의 합격 기준을 적용합니다. 값이 없는 기준(그 스킬이 나서야 하는 케이스를 돌리지 않음)은 판정하지 않습니다.
+
+    `trigger`는 기준을 적용할 집계(test 세트)이고, `all_trigger`는 돌린 트리거 케이스 전체의 집계입니다.
+    판정하지 못한 케이스(모든 반복이 실행 오류)는 train 세트까지 전체에서 찾습니다.
+    """
     rules = []
 
     def rule(name, value, threshold, passed):
@@ -193,7 +214,7 @@ def judge(trigger, behavior):
         rate = trigger["falseTriggerRate"]
         if rate is not None:
             rule("나서면 안 되는 프롬프트 오발동", rate, f"≤ {THRESHOLDS['falseTriggerRate']}", rate <= THRESHOLDS["falseTriggerRate"])
-        undecided += [case_id for case_id, r in trigger["perCase"].items() if r["decided"] is None]
+        undecided += [case_id for case_id, r in (all_trigger or trigger)["perCase"].items() if r["decided"] is None]
     if behavior:
         if behavior["pass1"] is not None:
             rule("동작 pass^1", behavior["pass1"], f"≥ {THRESHOLDS['pass1']}", behavior["pass1"] >= THRESHOLDS["pass1"])
@@ -246,6 +267,11 @@ def markdown(summary, runs, cases):
         lines.append("- quick은 고치는 중에 빠르게 보는 단계입니다(모두 1회). MR 전에는 daily로 판정합니다.")
     if summary["only"]:
         lines.append(f"- 고른 케이스만 돌렸고(`--only {','.join(summary['only'])}`), 판정도 이 케이스로만 했습니다.")
+    judged_on = summary.get("triggerJudgedOn")
+    if judged_on and judged_on["set"] == "test":
+        lines.append(f"- 트리거 기준은 test 세트 {judged_on['cases']}개로 판정했습니다. train 세트 {judged_on['train']}개는 아래 표에만 보이고 판정에 넣지 않습니다.")
+    elif judged_on:
+        lines.append(f"- 돌린 트리거 케이스에 test 세트가 없어, 트리거 기준은 돌린 케이스 {judged_on['cases']}개 전체로 판정했습니다.")
     lines += ["", "## 합격 기준", "", "| 기준 | 값 | 기준값 | 판정 |", "| --- | --- | --- | --- |"]
     for r in summary["rules"]:
         value = ", ".join(map(str, r["value"])) if isinstance(r["value"], list) else r["value"]

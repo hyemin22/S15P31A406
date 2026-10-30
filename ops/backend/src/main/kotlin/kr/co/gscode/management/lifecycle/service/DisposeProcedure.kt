@@ -129,6 +129,8 @@ class DisposeProcedure(
                 log.callStep(operation, "공용 DB의 앱 전용 테이블을 지우지 못했습니다") { sharedAppTables.drop(appId) }
             BackupTarget.POD_DB ->
                 log.callStep(operation, "배포 플랫폼에 데이터 볼륨 삭제를 요청하지 못했습니다") { deploymentRuntimeClient.deleteDataVolume(appId) }
+            // 실제 백업 모드에서는 사전 점검이 먼저 실패해 여기까지 오지 않는다(S15P31A406-350 전).
+            BackupTarget.APP_DB -> StepResult.Fail("앱 전용 DB 삭제는 아직 지원하지 않습니다")
             BackupTarget.NONE -> StepResult.Next
         }
     }

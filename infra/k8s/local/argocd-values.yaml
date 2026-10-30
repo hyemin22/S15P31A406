@@ -11,8 +11,10 @@ configs:
     accounts.gscode-platform: apiKey
   rbac:
     # gscode-platform은 사용자 앱 Application을 읽기만 합니다. 커밋 뒤 다시 읽게 하는 요청(GET ?refresh=normal)도 get 권한으로 됩니다.
+    # logs get은 앱 DB 마이그레이션 Job이 실패했을 때 Flyway 로그 끝부분을 실패 사유(DEP-09)로 읽는 데 씁니다(ADR 0035 6절).
     policy.csv: |
       p, role:gscode-platform, applications, get, gscode-apps/*, allow
+      p, role:gscode-platform, logs, get, gscode-apps/*, allow
       g, gscode-platform, role:gscode-platform
 
 server:

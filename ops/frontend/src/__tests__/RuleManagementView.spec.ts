@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import RuleManagementView from '@/views/RuleManagementView.vue'
-import { Select } from '@/components/ui/select'
+import XDropdown from '@/components/x/XDropdown.vue'
 import { ApiError } from '@/api/client'
 import type * as ruleApi from '@/api/rule'
 import {
@@ -374,7 +374,7 @@ describe('RuleManagementView', () => {
     vi.mocked(previewRuleDraft).mockResolvedValue({ ...PREVIEW, changes: [], warnings: [] })
     const wrapper = await mountView()
     await openUpload(wrapper)
-    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'frontend')
+    wrapper.findComponent(XDropdown).vm.$emit('update:modelValue', 'frontend')
     await flushPromises()
 
     await choose('규칙 파일 올리기', [

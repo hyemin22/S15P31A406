@@ -7,7 +7,8 @@ GSCode 표준 템플릿 가운데 FE+BE+DB 앱(`type: fullstack`)으로 만든 �
 | 경로 | 내용 |
 | --- | --- |
 | `gscode.yaml` | 앱 형태, 백엔드 컨테이너의 CPU·메모리 한도, 쓰는 데이터. 플랫폼이 읽습니다. |
-| `frontend/` | 화면 (Vue 3 + TypeScript, shadcn-vue). 백엔드 API를 상대 경로 `/api`로 부릅니다. |
+| `AGENTS.md`, `CLAUDE.md` | AI 코딩 도구(Codex, Claude Code)가 읽는 안내. 코드를 고치기 전에 회사 규칙을 GSCode MCP(`get_rules`)로 확인하게 합니다. |
+| `frontend/` | 화면 (Vue 3 + TypeScript, x- 컴포넌트. 디자인 기준은 `frontend/src/components/x/DESIGN.md`). 백엔드 API를 상대 경로 `/api`로 부릅니다. |
 | `backend/` | API 서버 (Spring Boot + Kotlin, 포트 8080) |
 
 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)을 쓰면 기획서 `PLAN.md`가 저장소 루트에 생깁니다. 템플릿에는 들어 있지 않습니다.

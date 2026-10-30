@@ -132,6 +132,7 @@ class InternalProjectService(
     /**
      * 승인 대기 중인 공개 요청을 취소(`CANCELED`)로 끝냅니다(운영 관리 중지 2단계). 심사 판정이 아니라 승인자는 남기지 않습니다.
      * 승인 대기 요청이 없으면 아무것도 하지 않습니다(멱등). 사유와 수행자는 로그로 남깁니다.
+     * 앱 DB 공개 승인 전환 중(PROMOTING)이면 되돌릴 수 없으므로 ERR-ADB-12(409)로 거절합니다. 운영 관리는 다음 날 다시 시도합니다(ADR 0035).
      *
      * @param actorId 중지를 시작한 관리자. 시스템이면 null
      * @throws BusinessException 앱이 없거나 폐기됐을 때 (404, ERR-PROJ-01)
@@ -143,6 +144,9 @@ class InternalProjectService(
         actorId: Long?,
     ) {
         appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
+            throw BusinessException(ErrorCode.APP_DB_PROMOTION_IN_PROGRESS)
+        }
         val pending = publishRequestRepository.findFirstByAppIdAndStatus(projectId, PublishRequestStatus.PENDING) ?: return
         pending.cancel()
         log.info(

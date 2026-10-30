@@ -5,7 +5,8 @@ GSCode 표준 템플릿 가운데 정적 앱(`type: frontend`)으로 만든 앱�
 | 경로 | 내용 |
 | --- | --- |
 | `gscode.yaml` | 앱 형태와 쓰는 데이터. 플랫폼이 읽습니다. |
-| `frontend/` | 화면 (Vue 3 + TypeScript, shadcn-vue) |
+| `AGENTS.md`, `CLAUDE.md` | AI 코딩 도구(Codex, Claude Code)가 읽는 안내. 코드를 고치기 전에 회사 규칙을 GSCode MCP(`get_rules`)로 확인하게 합니다. |
+| `frontend/` | 화면 (Vue 3 + TypeScript, x- 컴포넌트. 디자인 기준은 `frontend/src/components/x/DESIGN.md`) |
 
 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)을 쓰면 기획서 `PLAN.md`가 저장소 루트에 생깁니다. 템플릿에는 들어 있지 않습니다.
 

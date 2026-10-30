@@ -138,7 +138,7 @@ describe('AppProgressDiagram', () => {
   it('개발 › 확인용 배포 › 공개 심사 › 정식 운영 네 단계를 그린다', () => {
     const wrapper = render({})
 
-    expect(wrapper.findAll('li').map((li) => li.find('.font-bold').text())).toEqual([
+    expect(wrapper.findAll('li').map((li) => li.find('.progress__label').text())).toEqual([
       '개발',
       '확인용 배포',
       '공개 심사',
@@ -220,7 +220,7 @@ describe('AppProgressDiagram', () => {
     // 의견 전문은 칸에 쓰지 않고 「확인」 버튼으로 창을 열어 봅니다.
     expect(review).not.toContain('개인정보가 보입니다')
     const button = reviewButton(wrapper)
-    expect(button?.classes()).toContain('h-6')
+    expect(button?.classes()).toContain('x-button--small')
     expect(button?.find('.sr-only').text()).toBe('심사 의견')
     expect(button?.attributes('aria-haspopup')).toBe('dialog')
     expect(currentStep(wrapper)).toContain('공개 심사')
@@ -243,7 +243,7 @@ describe('AppProgressDiagram', () => {
       expect(dialog.get('h2').text()).toBe('공개 심사 의견')
       const details = dialog.findAll('dd').map((dd) => dd.text())
       expect(details).toEqual([result, '10.21 14:30', comment])
-      expect(dialog.findAll('dd')[2]?.classes()).toContain('whitespace-pre-line')
+      expect(dialog.findAll('dd')[2]?.classes()).toContain('review__comment')
       // 대시보드에서 연 창과 같이 공개 요청 현황 화면으로 가는 링크를 둡니다.
       expect(dialog.get('a[href="/publish-requests/7"]').text()).toBe('공개 요청 자세히 보기')
 
@@ -371,8 +371,7 @@ describe('AppProgressDiagram', () => {
     const wrapper = render({ status: 'DISPOSED' })
 
     const list = wrapper.find('ol')
-    expect(list.classes()).toContain('opacity-40')
-    expect(list.classes()).toContain('grayscale')
+    expect(list.classes()).toContain('progress__list--disposed')
     expect(list.attributes('aria-hidden')).toBe('true')
     expect(wrapper.find('[role="status"]').text()).toBe('폐기됨')
     expect(states(wrapper)).toEqual(['done', 'done', 'todo', 'paused'])
@@ -381,7 +380,7 @@ describe('AppProgressDiagram', () => {
   it('폐기되지 않은 앱은 흐리게 하지 않는다', () => {
     const wrapper = render({})
 
-    expect(wrapper.find('ol').classes()).not.toContain('opacity-40')
+    expect(wrapper.find('ol').classes()).not.toContain('progress__list--disposed')
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
   describe('최근 확인용 배포 상태', () => {
@@ -391,7 +390,7 @@ describe('AppProgressDiagram', () => {
       expect(states(wrapper)).toEqual(['done', 'running', 'todo', 'todo'])
       const devStep = step(wrapper, '확인용 배포')
       expect(devStep.find('[role="status"]').text()).toBe('빌드 중')
-      expect(devStep.find('.animate-spin').exists()).toBe(true)
+      expect(devStep.find('.x-icon--spin').exists()).toBe(true)
       expect(currentStep(wrapper)).toContain('확인용 배포')
       // 이전 버전은 확인용 주소에 그대로 떠 있으므로 「열기」를 둡니다.
       expect(devStep.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
@@ -405,7 +404,7 @@ describe('AppProgressDiagram', () => {
       expect(states(wrapper)).toEqual(['done', 'running', 'todo', 'todo'])
       const devStep = step(wrapper, '확인용 배포')
       expect(devStep.text()).toContain('확인용 주소에 반영 중')
-      expect(devStep.find('.animate-spin').exists()).toBe(true)
+      expect(devStep.find('.x-icon--spin').exists()).toBe(true)
       expect(devButton(wrapper, '취소')).toBeUndefined()
     })
 
@@ -442,10 +441,10 @@ describe('AppProgressDiagram', () => {
       const deployed = render({ latestDevDeployment: deployment('CANCELED') })
       expect(states(deployed)).toEqual(['done', 'canceled', 'current', 'todo'])
       const devStep = step(deployed, '확인용 배포')
-      const circle = devStep.get('span.rounded-full')
+      const circle = devStep.get('span.progress__mark')
       expect(circle.attributes('aria-hidden')).toBe('true')
-      expect(circle.classes()).toContain('bg-warning-soft')
-      expect(circle.html()).toContain('lucide-triangle-alert')
+      expect(circle.classes()).toContain('progress__mark--canceled')
+      expect(circle.find('[data-icon="alert-triangle"]').exists()).toBe(true)
       expect(devStep.find('[role="status"]').text()).toBe('확인용 배포 취소됨')
       expect(devStep.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
       expect(devButton(deployed, '취소')).toBeUndefined()
@@ -524,5 +523,31 @@ describe('AppProgressDiagram', () => {
       )
       expect(wrapper.emitted('changed')).toHaveLength(1)
     })
+  })
+
+  it('앱 DB 공개 전환 중이면 공개 심사를 진행 중으로, 실패하면 「승인되었으나 … 실패로 거부됨」으로 보여 준다', () => {
+    const promoting = render({
+      latestReview: {
+        ...REJECTED,
+        status: 'PROMOTING',
+        reviewerComment: null,
+        promotionStep: 'MIGRATE',
+      },
+    })
+    expect(step(promoting, '공개 심사').text()).toContain('승인됨 · 공개 전환 중')
+    promoting.unmount()
+
+    const failed = render({
+      latestReview: {
+        ...REJECTED,
+        status: 'PROMOTION_FAILED',
+        reviewerComment: null,
+        promotionStep: 'RESTART',
+      },
+    })
+    expect(step(failed, '공개 심사').text()).toContain(
+      '승인되었으나 새 버전 기동 실패로 거부됨 · 10.21 14:30',
+    )
+    expect(step(failed, '공개 심사').text()).toContain('확인용 배포는 그대로입니다')
   })
 })

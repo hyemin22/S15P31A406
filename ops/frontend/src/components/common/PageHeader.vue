@@ -9,8 +9,9 @@ export interface Breadcrumb {
 
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { ChevronRightIcon } from '@lucide/vue'
 
+// 페이지 제목 줄: x-header(h3 크기) 왼쪽에 제목, 오른쪽 끝에 버튼과 위치(breadcrumb)를 둡니다.
+// 제목 태그는 구역 제목(h3)보다 한 단계 위인 h2로 둡니다. 설명은 제목 아래 보조 글자로 둡니다.
 defineProps<{
   title: string
   breadcrumbs?: Breadcrumb[]
@@ -18,22 +19,40 @@ defineProps<{
 </script>
 
 <template>
-  <div class="flex flex-wrap items-end justify-between gap-4">
-    <div class="flex flex-col gap-1">
-      <nav
-        v-if="breadcrumbs?.length"
-        aria-label="위치"
-        class="flex items-center gap-1.5 text-caption text-muted-foreground"
-      >
+  <div class="page-header">
+    <x-header size="h3" as="h2">
+      {{ title }}
+      <template v-if="$slots.actions" #action>
+        <slot name="actions" />
+      </template>
+      <template v-if="breadcrumbs?.length" #breadcrumb>
         <template v-for="crumb in breadcrumbs" :key="crumb.label">
-          <RouterLink :to="crumb.to" class="hover:underline">{{ crumb.label }}</RouterLink>
-          <ChevronRightIcon class="size-3.5" aria-hidden="true" />
+          <RouterLink :to="crumb.to" class="page-header__crumb">{{ crumb.label }}</RouterLink>
+          <x-icon icon="chevron-right" size="xs" />
         </template>
-        <span class="text-foreground">{{ title }}</span>
-      </nav>
-      <h2 class="text-page-title font-bold tracking-[-0.3px]">{{ title }}</h2>
+        <span class="page-header__current">{{ title }}</span>
+      </template>
+    </x-header>
+    <div v-if="$slots.description" class="page-header__description">
       <slot name="description" />
     </div>
-    <slot name="actions" />
   </div>
 </template>
+
+<style scoped>
+.page-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  min-width: 0;
+}
+.page-header__crumb:hover {
+  text-decoration: underline;
+}
+.page-header__current {
+  color: var(--x-color-fg-base);
+}
+.page-header__description {
+  color: var(--x-color-fg-tertiary);
+}
+</style>

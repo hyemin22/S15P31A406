@@ -10,7 +10,7 @@
 
 - **형식**: `<script setup lang="ts">`와 Composition API만 씁니다. 블록 순서는 `<script>` → `<template>` → `<style>`입니다.
 - **파일 이름**: `PascalCase.vue`. 라우트 화면은 `XxxView.vue`(예: `ServiceDetailView.vue`)입니다.
-- **이름은 두 단어 이상**: ESLint `vue/multi-word-component-names`를 지킵니다. shadcn-vue가 만든 `components/ui/`만 예외입니다.
+- **이름은 두 단어 이상**: ESLint `vue/multi-word-component-names`를 지킵니다.
 - **props와 emits는 타입으로 선언합니다.**
 
 ```vue
@@ -35,27 +35,35 @@ const emit = defineEmits<{
 
 ## 2. UI와 스타일
 
-- **shadcn-vue만 씁니다**([ADR 0004](../../../../docs/wiki/02-architecture/adr/0004-shadcn-vue-ui.md)). 필요한 컴포넌트는 이 디렉터리에서 `npx shadcn-vue@latest add <이름>`으로 추가합니다.
-- **디자인 값은 화면에 쓰지 않고 참조합니다.** 값은 `assets/main.css`의 토큰 한 곳에 두고, 부품의 기본 스타일이 토큰을 참조하며, 화면은 부품만 씁니다.
+- **화면은 `x-` 컴포넌트로만 만듭니다**([ADR 0038](../../../../docs/wiki/02-architecture/adr/0038-gsc-x-design-system.md)). 디자인 기준은 [`src/components/x/DESIGN.md`](../../src/components/x/DESIGN.md)이고, 화면을 만들기 전에 읽습니다.
+  - `main.ts`의 `app.use(XComponents)`로 전역 등록하므로 화면에서 import 없이 `<x-button shape="solid" color="primary" text="저장" />`처럼 kebab-case 태그와 enum prop으로 씁니다. 타입·함수만 `@/components/x`에서 가져옵니다(`import type { XTableColumn }`, `import { useGlobal } from '@/components/x'`).
+  - 각 컴포넌트의 props·이벤트·슬롯은 `src/components/x/`의 `.vue` 파일이 기준입니다.
+  - 화면 코드는 Tailwind 클래스, `@lucide/vue`, `reka-ui`를 직접 쓰지 않습니다(ESLint가 import를 막습니다). Reka UI와 Lucide는 `x-` 컴포넌트 안에서만 씁니다.
+- **`src/components/x/`는 복사본입니다.** 원본은 배포 포털 `deployment/frontend/src/components/x/`입니다. 이 폴더를 직접 고치지 않고, 원본을 고친 뒤 `deployment/frontend`에서 `npm run sync:x`로 복사합니다. 컴포넌트에 없는 기능이 필요하면 화면에서 우회하지 말고 원본에 먼저 더합니다.
+- **화면 구성**은 DESIGN.md의 「표준 목록 화면」을 따릅니다.
+  - 페이지 제목은 `PageHeader`(`x-header` h3 크기)로 씁니다.
+  - 흰 카드는 `SectionCard`(`x-page-contents`)이고, 조회 조건은 그 안의 `x-filter-box transparent`에 둡니다.
+  - 목록은 `x-action-bar` + `x-table` + `ListPagination` 순서로 둡니다. 상세 입력은 `x-form` + `x-form-item`으로 만듭니다.
+  - 한 영역에 `shape="solid" color="primary"` 버튼은 주요 행동 하나만 둡니다.
+- **디자인 값은 화면에 쓰지 않고 참조합니다.** 값은 `src/components/x/styles/tokens.css` 한 곳에 있습니다.
 
   ```text
-  main.css 토큰 (색, 반경, 글자 크기)  →  components/ui · common 기본 스타일  →  views
+  x/styles/tokens.css (--x-* 변수)  →  x- 컴포넌트 · components/common  →  views
   ```
 
-  - 글자 크기는 토큰을 씁니다: `text-body`(15), `text-caption`(13), `text-card-title`(17), `text-page-title`(26). `text-[13px]` 같은 값을 쓰지 않습니다.
-  - 표는 `<TableHead>`, `<TableCell>`만 씁니다. 헤더 배경·글자·칸 간격은 `components/ui/table`의 기본 스타일에 있습니다. 화면에서는 정렬(`text-right`)이나 강조 색처럼 그 칸에만 해당하는 클래스만 넘깁니다.
-  - 두 화면 이상에서 같은 클래스 묶음이 반복되면 토큰이나 부품으로 올립니다.
-  - 글자 크기 토큰을 추가하면 `lib/utils.ts`의 `cn` 설정에도 이름을 등록합니다. 등록하지 않으면 `cn`이 색 클래스로 보고 지웁니다. 그래서 `cn`은 `'cn'` 패키지가 아니라 `@/lib/utils`에서 가져옵니다(ESLint가 막습니다).
-- **`components/ui/`는 모든 화면에 적용되는 디자인 값만 고칩니다.** 현재 `button`의 size(32/40/48px), `table`의 기본 스타일, `textarea`의 글자 크기(`text-body`)와 `cn` 가져오기 위치(`@/lib/utils`)가 그렇습니다. 한 화면에만 필요한 모양은 `class`를 넘기거나 `components/common/`에서 감쌉니다. CLI로 다시 추가하면 수정이 덮어쓰이므로, 다시 추가할 때는 diff를 보고 디자인 값을 되살립니다.
-- **스타일은 Tailwind CSS 유틸리티 클래스로 씁니다.** `<style>` 블록은 Tailwind로 표현할 수 없을 때만 `scoped`로 씁니다.
-- **색은 테마 변수로만 씁니다.** `bg-primary`, `text-muted-foreground`, `border-destructive`처럼 `assets/main.css`의 변수를 쓰고, `bg-[#1a2b3c]`, `text-red-500` 같은 고정 색은 쓰지 않습니다. 다크 모드와 디자인 변경을 한 곳에서 맞추기 위해서입니다.
-- **클래스 병합**은 `cn()`(`@/lib/utils`)을 씁니다. 문자열 이어 붙이기로 조건부 클래스를 만들지 않습니다.
-- **아이콘**은 `@lucide/vue`만 씁니다. **폰트**는 `main.css`가 불러오는 Pretendard만 씁니다.
+  - 배치는 `x-box`(`auto-layout`, `contents-gap`, `align`, `justify`, `wrap`)로 먼저 하고, 모자라면 화면 파일의 `<style scoped>`에 씁니다.
+  - scoped CSS의 색·간격·radius는 시맨틱 변수(`var(--x-color-fg-secondary)`, `var(--x-spacing-md)`, `var(--x-radius-lg)`)만 씁니다. hex 색과 원색 팔레트 변수(`--x-color-gray-500` 등)는 쓰지 않습니다. 레이아웃 폭·높이 px는 써도 됩니다.
+  - 자주 쓰는 한 줄 스타일은 `x/styles/base.css`의 유틸리티 클래스를 씁니다. 배치는 `hp-` 클래스(`hp-truncate`, `hp-grow`, `hp-fw--bold`)를 씁니다.
+  - 글자색은 `x-fc--` 클래스(`x-fc--secondary`, `x-fc--error`, `x-fc--primary`)를 씁니다.
+  - 글자 크기는 본문 13px이 기본입니다. 페이지 제목은 `x-header`, 구역 제목은 `x-box`의 `title`이 정합니다.
+  - 표는 `x-table`의 `columns`와 `#cell-{key}` 슬롯으로 그립니다. 헤더 배경·칸 간격은 `x-table`이 정하고, 화면은 칸 내용만 넘깁니다.
+  - 두 화면 이상에서 같은 스타일이 반복되면 `components/common/`의 부품으로 올립니다.
+- **아이콘**은 [`ICONS.md`](../../src/components/x/ICONS.md)에 있는 이름만 씁니다. 그릴 수 있는 이름은 `x/icons.ts`의 대응표에 있는 것입니다. `<x-icon icon="search-md" />`처럼 쓰거나, 버튼의 `icon` prop에 이름을 넘깁니다.
+- **폰트**는 `main.css`가 불러오는 Pretendard만 씁니다.
 - **화면 문구는 한국어**로 씁니다. 상태 값(예: `RUNNING`)을 그대로 보여 주지 않고 화면 설계의 한국어 이름으로 바꿉니다.
-- **접근성**: 누르는 요소는 `Button`(또는 `<button>`, `<a>`)으로 만들고, `<div @click>`을 쓰지 않습니다. 아이콘만 있는 버튼에는 `aria-label`을 붙입니다.
+- **접근성**: 누르는 요소는 `x-button`·`x-icon-button`(또는 `<button>`, `<a>`)으로 만들고, `<div @click>`을 쓰지 않습니다. `x-icon-button`에는 `label`을 꼭 줍니다(`aria-label`과 툴팁이 됩니다).
 
 ---
-
 ## 3. 상태 관리
 
 | 상태 | 위치 |
@@ -101,7 +109,7 @@ describe('ServiceStatusBadge', () => {
 ```
 
 - **하나의 `it`은 시나리오 하나만 검증합니다.**
-- **무엇을 테스트하나**: 화면 문구·조건부 표시·emit처럼 사용자가 보는 결과를 검증합니다. 컴포넌트 내부 변수나 shadcn-vue 컴포넌트 자체는 테스트하지 않습니다.
+- **무엇을 테스트하나**: 화면 문구·조건부 표시·emit처럼 사용자가 보는 결과를 검증합니다. 컴포넌트 내부 변수나 `x-` 컴포넌트 자체는 화면 테스트에서 검증하지 않습니다(`x-` 컴포넌트 테스트는 원본과 함께 복사된 `src/components/x/__tests__/`에 있습니다). 화면 테스트는 vitest `setupFiles`(`src/components/x/test-setup.ts`)가 `x-` 컴포넌트를 전역 등록하므로 `mount`만 하면 됩니다.
 - **API는 실제로 호출하지 않습니다.** `api/` 모듈을 `vi.mock`으로 바꿔서 테스트합니다.
 - **실행**: `npx vitest run`(1회 실행). `npm run test:unit`은 watch 모드입니다.
 
@@ -110,7 +118,7 @@ describe('ServiceStatusBadge', () => {
 ## 7. 주석
 
 - 코드만 봐도 알 수 있는 무엇(What)은 쓰지 않고, 설계 의도와 배경인 왜(Why)를 씁니다.
-- 결정 문서가 있으면 `// ADR-0004 참고`처럼 연결합니다.
+- 결정 문서가 있으면 `// ADR-0038 참고`처럼 연결합니다.
 - 공개 함수(`api/`, `composables/`, `lib/`에서 export하는 함수)에는 한 줄 JSDoc으로 역할을 적습니다.
 
 ---

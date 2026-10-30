@@ -186,6 +186,8 @@ else
 fi
 APP_ACCESS_ENABLED=$(env_value AUTH_APP_ACCESS_ENABLED)
 [ "$APP_ACCESS_ENABLED" = true ] || APP_ACCESS_ENABLED=false
+# 앱 전용 DB(ADR 0035 9절): 앱 pod는 루트 compose의 PostgreSQL에 호스트 포트로 접속합니다.
+POSTGRES_PORT=$(env_value POSTGRES_PORT); POSTGRES_PORT=${POSTGRES_PORT:-15432}
 
 # --- 플랫폼 공용 리소스(Gateway, Nginx 정적 게이트웨이) ---------------------------------
 # Argo CD가 플랫폼 저장소의 infra/k8s/local을 반영합니다(운영 EKS와 같은 방식). Argo CD는 원격 브랜치만 보므로,
@@ -298,6 +300,13 @@ spec:
               kind: Backend
               name: auth
               namespace: gscode-gateway
+          # 앱 전용 DB(ADR 0035 9절). 로컬은 IAM이 없어 배포 플랫폼이 kubectl로 만든 Secret app-db-<env>의 비밀번호로 접속합니다.
+          # 크기 확인 단계(sizeGuard)는 비워 Flyway만 돌립니다(local-e2e.md 「앱 전용 DB」).
+          databaseServer:
+            host: host.docker.internal
+            port: $POSTGRES_PORT
+            iam: false
+            region: ""
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

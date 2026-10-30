@@ -69,7 +69,7 @@ describe('AppStoreView', () => {
     )
     const wrapper = await mountView(fetchMock)
 
-    const cards = wrapper.findAll('ul > li article')
+    const cards = wrapper.findAll('ul > li .x-card')
     expect(cards[0]!.find('[data-testid=app-thumbnail] img').attributes('src')).toBe('blob:thumb')
     expect(cards[1]!.find('[data-testid=app-thumbnail-placeholder]').exists()).toBe(true)
     expect(calledUrls(fetchMock)).toContain('/api/v1/projects/3/thumbnail?v=manual-1')
@@ -93,7 +93,7 @@ describe('AppStoreView', () => {
     expect(calledUrls(fetchMock)).toEqual([
       '/api/v1/projects?status=OPERATING&sort=NAME&page=1&size=24',
     ])
-    const card = wrapper.find('ul > li article')
+    const card = wrapper.find('ul > li .x-card')
     expect(card.text()).toContain('판매량 대시보드')
     expect(card.text()).toContain('대시보드')
     expect(card.text()).toContain('지역별 판매량을 봅니다.')
@@ -106,7 +106,7 @@ describe('AppStoreView', () => {
     const wrapper = await mountView(vi.fn<typeof fetch>(async () => pageResponse([APP])))
 
     expect(wrapper.find('a[href="/apps/3"]').exists()).toBe(false)
-    await wrapper.find('ul > li article').trigger('click')
+    await wrapper.find('ul > li .x-card').trigger('click')
     await flushPromises()
 
     expect(push).not.toHaveBeenCalled()
@@ -214,19 +214,19 @@ describe('AppStoreView', () => {
 
     expect(wrapper.get('[data-loading] [role="status"]').text()).toBe('앱 목록을 불러오는 중')
     expect(wrapper.find('[data-loading]').attributes('aria-busy')).toBe('true')
-    expect(wrapper.findAll('article')).toHaveLength(0)
+    expect(wrapper.findAll('.app-store__card')).toHaveLength(0)
 
     pending.shift()!(pageResponse([APP]))
     await flushPromises()
     expect(wrapper.find('[data-loading]').exists()).toBe(false)
-    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.findAll('.app-store__card')).toHaveLength(1)
 
     const latest = wrapper.findAll('[aria-label="정렬"] button').find((b) => b.text() === '최신순')
     await latest!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-loading]').exists()).toBe(false)
-    expect(wrapper.findAll('article')).toHaveLength(1)
-    expect(wrapper.get('[aria-busy="true"]').classes()).toContain('opacity-60')
+    expect(wrapper.findAll('.app-store__card')).toHaveLength(1)
+    expect(wrapper.get('[aria-busy="true"]').classes()).toContain('app-store__results--loading')
 
     pending.shift()!(pageResponse([APP]))
     await flushPromises()

@@ -13,6 +13,7 @@ import {
   type LifecycleEvent,
   type OperationStarted,
 } from '@/api/lifecycle'
+import type * as appDatabaseApi from '@/api/appDatabase'
 import type * as memberApi from '@/api/member'
 import { searchMembers } from '@/api/member'
 import type * as serviceApi from '@/api/service'
@@ -37,6 +38,22 @@ vi.mock('@/api/service', () => ({
   getServiceHealth: vi.fn<typeof serviceApi.getServiceHealth>(),
   getServiceMetrics: vi.fn<typeof serviceApi.getServiceMetrics>(),
   getServiceUsage: vi.fn<typeof serviceApi.getServiceUsage>(),
+}))
+
+// 앱 DB 카드(S15P31A406-349)는 AppDatabaseCard.spec.ts에서 봅니다. 여기서는 앱 DB를 쓸 수 없는 앱으로 두어 카드를 숨깁니다.
+vi.mock('@/api/appDatabase', () => ({
+  WRITE_CONFIRM_REQUIRED: 'ERR-ADB-03',
+  getAppDatabase: vi.fn<typeof appDatabaseApi.getAppDatabase>(async (projectId) => ({
+    projectId,
+    available: false,
+    sizeLimitBytes: 0,
+    promoting: false,
+    databases: [],
+  })),
+  getAppDatabaseTables: vi.fn<typeof appDatabaseApi.getAppDatabaseTables>(),
+  getAppSqlLogs: vi.fn<typeof appDatabaseApi.getAppSqlLogs>(),
+  runAdminSql: vi.fn<typeof appDatabaseApi.runAdminSql>(),
+  vacuumAppTable: vi.fn<typeof appDatabaseApi.vacuumAppTable>(),
 }))
 
 vi.mock('@/api/member', () => ({
@@ -216,11 +233,11 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
   )
 }
 
-/** reka-ui 탭은 마우스를 누를 때(mousedown) 바뀝니다. */
+/** x-tab-box 탭은 누를 때(click) 바뀝니다. */
 async function openTab(wrapper: Awaited<ReturnType<typeof mountView>>, name: string) {
   const trigger = wrapper.findAll('[role="tab"]').find((tab) => tab.text() === name)
   if (!trigger) throw new Error(`${name} 탭이 없습니다`)
-  await trigger.trigger('mousedown')
+  await trigger.trigger('click')
   await flushPromises()
 }
 
@@ -1064,7 +1081,7 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
 
     const loading = wrapper.get('[aria-busy="true"]')
     expect(loading.get('[role="status"]').text()).toBe('서비스를 불러오는 중')
-    expect(loading.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
+    expect(loading.findAll('.x-skeleton').length).toBeGreaterThan(0)
 
     resolve(DETAIL)
     await flushPromises()

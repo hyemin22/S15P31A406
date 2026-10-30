@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
-import { cn } from '@/lib/utils'
-import { Skeleton } from '@/components/ui/skeleton'
 
 // SectionCard 모양의 스켈레톤: 제목 줄과 본문 몇 줄
 const props = withDefaults(
@@ -17,21 +15,28 @@ const props = withDefaults(
   },
 )
 
-const WIDTHS = ['w-full', 'w-5/6', 'w-2/3', 'w-3/4']
+const WIDTHS = ['100%', '83%', '67%', '75%']
 </script>
 
 <template>
-  <div :class="cn('flex flex-col rounded-xl border bg-card', props.class)">
-    <div v-if="header" class="border-b px-6 py-4">
-      <Skeleton class="h-6 w-28" />
-    </div>
-    <div class="flex flex-col gap-3 p-6">
-      <Skeleton
+  <x-page-contents gap="large" :class="props.class">
+    <x-skeleton v-if="header" width="112px" height="24px" />
+    <div class="skeleton-card__body">
+      <x-skeleton
         v-for="line in lines"
         :key="line"
-        :class="['h-4', WIDTHS[(line - 1) % WIDTHS.length]]"
+        :width="WIDTHS[(line - 1) % WIDTHS.length]"
       />
       <slot />
     </div>
-  </div>
+  </x-page-contents>
 </template>
+
+<style scoped>
+.skeleton-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+  min-width: 0;
+}
+</style>

@@ -22,11 +22,20 @@ export default defineConfigWithVueTs(
   vueTsConfigs.recommended,
 
   {
-    // shadcn-vue CLI가 생성하는 컴포넌트는 Button, Card처럼 한 단어 이름을 씁니다.
-    name: 'app/shadcn-ui',
-    files: ['src/components/ui/**/*.vue'],
+    // 화면은 x- 컴포넌트와 ICONS.md 아이콘 이름만 씁니다(ADR 0038). Lucide는 x-icon 안에서만 그립니다.
+    name: 'app/x-components-only',
+    files: ['src/**/*.{vue,ts}'],
+    ignores: ['src/components/x/**'],
     rules: {
-      'vue/multi-word-component-names': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: '@lucide/vue', message: '아이콘은 <x-icon icon="..."> 또는 icon prop으로 씁니다.' },
+            { name: 'reka-ui', message: 'x- 컴포넌트를 씁니다.' },
+          ],
+        },
+      ],
     },
   },
 

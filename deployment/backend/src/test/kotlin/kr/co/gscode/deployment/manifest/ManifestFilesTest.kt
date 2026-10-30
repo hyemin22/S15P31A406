@@ -59,4 +59,30 @@ class ManifestFilesTest {
         assertNull(Artifact.parse("dummy/oil-stock-3:12"))
         assertNull(Artifact.parse("registry.example.com/apps/a@sha256:short"))
     }
+
+    @Test
+    fun `앱 DB를 쓰는 release는 database 이름과 환경을 적고, 쓰지 않는 release는 줄이 없다`() {
+        val image = "registry.example.com/apps/a@sha256:${"a".repeat(64)}"
+        val manifest = ReleaseManifest("3-a", "app-3", image = image, database = ReleaseDatabase("app_3_58", "dev"))
+
+        assertEquals(
+            "release: 3-a\nnamespace: app-3\nimage: $image\ndatabase:\n  name: app_3_58\n  env: dev\n",
+            manifest.render(),
+        )
+        assertEquals(manifest, ReleaseManifest.parse(manifest.render()))
+        assertEquals("release: 3-a\nnamespace: app-3\nimage: $image\n", manifest.copy(database = null).render())
+        assertNull(ReleaseManifest.parse("release: 3-a\ndatabase:\n  name: app_3_58\n")?.database, "환경이 없으면 읽지 않습니다.")
+    }
+
+    @Test
+    fun `app yaml은 앱 DB를 켰을 때만 appDatabase 줄이 있고, 한 번 켜면 다시 써도 남는다`() {
+        val off = AppManifest("oil-stock-3", "oil-stock", kr.co.gscode.deployment.project.domain.AppType.FE_BE, "app-3")
+        val on = off.copy(appDatabase = true)
+
+        assertEquals("name: oil-stock-3\ndomain: oil-stock\ntype: FE_BE\nnamespace: app-3\n", off.render())
+        assertEquals("name: oil-stock-3\ndomain: oil-stock\ntype: FE_BE\nnamespace: app-3\nappDatabase: true\n", on.render())
+        assertEquals(true, AppManifest.isAppDatabaseOn(on.render()))
+        assertEquals(false, AppManifest.isAppDatabaseOn(off.render()))
+        assertEquals(false, AppManifest.isAppDatabaseOn(null))
+    }
 }

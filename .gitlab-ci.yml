@@ -118,6 +118,26 @@ ops-backup-tests:
     - changes:
         paths: *backend-shared-changes
 
+# 앱 DB 제공 모듈(ADR 0035)의 복제·백업 테스트는 PostgreSQL 16 pg_dump·pg_restore가 필요해 일반 build에서는 건너뜁니다.
+# 이 잡은 클라이언트를 설치하고 건너뛰지 않게 해(APP_DB_TEST_REQUIRE_PG_TOOLS) 같은 테스트를 돌립니다. DB 서버는 Testcontainers입니다.
+deployment-app-db-tests:
+  extends: .gradle
+  image: eclipse-temurin:21-jdk-noble
+  variables:
+    APP_DB_TEST_PG_BIN: /usr/lib/postgresql/16/bin
+    APP_DB_TEST_REQUIRE_PG_TOOLS: "true"
+  before_script:
+    - chmod +x gradlew
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-client-16
+  script:
+    - ./gradlew :deployment:test --tests 'kr.co.gscode.deployment.appdb.*'
+  rules:
+    - changes:
+        paths: [deployment/backend/src/**/appdb/**/*, deployment/backend/build.gradle.kts, common/db/**/*, .gitlab-ci.yml]
+    - changes:
+        paths: *backend-shared-changes
+
 # --- 프론트엔드: 린트(고치지 않고 검사만), 타입 검사, 단위 테스트, 빌드 ---------------------
 .node:
   stage: verify
@@ -176,6 +196,8 @@ deployment-frontend:
     - npx oxlint .
     - npx eslint .
     - npm run check:error-pages
+    # x- 컴포넌트 복사본(운영 관리·두 템플릿)이 원본과 같은지 확인합니다(ADR 0038).
+    - npm run check:x
     - npm run type-check
     - npx vitest run
     - npm run build-only
@@ -186,6 +208,8 @@ deployment-frontend:
           - "deployment/frontend/{src,public,scripts}/**/*"
           - "deployment/frontend/*.{json,ts,html}"
           - auth/src/main/resources/app-errors/**/*
+          - ops/frontend/src/components/x/**/*
+          - development-guardrail/templates/*/frontend/src/components/x/**/*
 
 ops-frontend:
   extends: .node
@@ -243,6 +267,18 @@ image-auth:
 
 image-deployment-backend:
   extends: .image
+  script:
+    - docker buildx build --platform linux/arm64 -f "$DOCKERFILE" "$CONTEXT"
+    # Runner와 같은 아키텍처로 만든 이미지에서 앱 DB 도구(PostgreSQL 16)와 size-guard 진입점(ADR 0035)을 확인합니다.
+    - IMAGE="gscode-deployment-check:$CI_JOB_ID"
+    - docker buildx build --load -t "$IMAGE" -f "$DOCKERFILE" "$CONTEXT"
+    - docker image inspect -f '{{json .Config.Entrypoint}}' "$IMAGE" | grep -Fx '["java","-jar","/app/app.jar"]'
+    - docker run --rm --entrypoint /bin/sh "$IMAGE" -c 'test "$(id -u)" = 10001 && pg_dump --version | grep -E "PostgreSQL\) 16\." && pg_restore --version | grep -E "PostgreSQL\) 16\."'
+    # 설정 없이 실행하면 size-guard는 「PGHOST 환경 변수가 없습니다」로 종료 코드 1입니다(진입점을 찾았다는 뜻).
+    - docker run --rm --entrypoint java "$IMAGE" -cp /app/app.jar -Dloader.main=kr.co.gscode.deployment.appdb.guard.SizeGuardMainKt org.springframework.boot.loader.launch.PropertiesLauncher > guard.out 2>&1 || true
+    - cat guard.out && grep -F "PGHOST" guard.out
+  after_script:
+    - docker image rm "gscode-deployment-check:$CI_JOB_ID" || true
   variables: {DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
   rules:
     - changes:

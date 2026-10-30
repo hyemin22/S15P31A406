@@ -4,6 +4,7 @@ import kr.co.gscode.deployment.appenv.AppEnvRelease
 import kr.co.gscode.deployment.appenv.FakeAppEnvStore
 import kr.co.gscode.deployment.argocd.ArgoApplication
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
+import kr.co.gscode.deployment.argocd.JobContainerState
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -22,6 +23,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -402,6 +404,42 @@ class DeployManifestServiceTest {
         app: App,
         id: DeploymentId,
     ) = AppDirectory(app).releaseApplication(id.value)
+
+    @Test
+    fun `공개 승인 전환은 심사한 release의 DB만 바꿔 커밋하고, 그 커밋 뒤의 마이그레이션과 기동을 따로 본다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"), ReleaseDatabase("app_3_1", "dev"))
+        assertEquals(id.value, service.reviewedRelease(container, image("a")))
+        assertFailsWith<BusinessException> { service.reviewedRelease(container, image("b")) }
+
+        val commit = assertNotNull(service.setReleaseDatabase(container, id.value, ReleaseDatabase("app_3_2", "prod")))
+        assertEquals("app_3_2", ReleaseManifest.parse(store.files["apps/oil-stock-3/releases/${id.value}/values.yaml"])?.database?.name)
+        assertNull(service.setReleaseDatabase(container, id.value, ReleaseDatabase("app_3_2", "prod")), "이미 같으면 커밋하지 않습니다.")
+
+        val application = AppDirectory(container).releaseApplication(id.value)
+        val jobKey = "$application/${DeployManifestService.migrationJobName(application)}/migrate"
+        // 커밋 전에 끝난 확인용 배포의 Job은 이번 마이그레이션으로 보지 않습니다.
+        argoCd.jobContainers[jobKey] =
+            JobContainerState("app-3", "old", commit.committedAt.minusMinutes(5), commit.committedAt.minusMinutes(4), 0)
+        argoCd.applications[application] = ArgoApplication("Synced", commit.sha, "Healthy", "Running", commit.sha)
+        assertEquals(PromotionRollout(migrated = false, healthy = false), service.promotionRollout(container, id.value, commit))
+
+        val job = JobContainerState("app-3", "new", commit.committedAt.plusSeconds(1), commit.committedAt.plusSeconds(5), 0)
+        argoCd.jobContainers[jobKey] = job
+        argoCd.applications[application] = ArgoApplication("Synced", commit.sha, "Progressing", "Running", commit.sha)
+        assertEquals(PromotionRollout(migrated = true, healthy = false, job = job), service.promotionRollout(container, id.value, commit))
+
+        argoCd.applications[application] = ArgoApplication("Synced", commit.sha, "Healthy", "Succeeded", commit.sha)
+        assertTrue(service.promotionRollout(container, id.value, commit).healthy)
+
+        val failed = job.copy(exitCode = 1)
+        argoCd.jobContainers[jobKey] = failed
+        argoCd.applications[application] = ArgoApplication("OutOfSync", commit.sha, "Healthy", "Failed", commit.sha)
+        assertEquals(
+            PromotionRollout(migrated = false, healthy = false, failed = true, job = failed),
+            service.promotionRollout(container, id.value, commit),
+        )
+    }
 
     private fun deploymentId(
         projectId: Long,

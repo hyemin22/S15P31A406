@@ -101,13 +101,16 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `FE_BE_DB는 백업한 뒤 배포 플랫폼에 데이터 볼륨 삭제를 요청한다`() {
-            val appId = insertApp(type = "FE_BE_DB")
+        fun `FE_BE_DB와 테이블명이 없는 앱 전용 테이블은 지울 데이터가 없어 백업 없이 DISPOSED가 된다`() {
+            val podDb = insertApp(type = "FE_BE_DB")
+            val keyless = insertApp()
+            linkPrivateTable(keyless, key = null)
 
-            dispose(appId)
+            dispose(podDb)
+            dispose(keyless)
 
-            assertEquals(listOf("precheck POD_DB", "backup POD_DB", "delete volume"), calls)
-            assertEquals(AppStatus.DISPOSED, status(appId))
+            assertEquals(emptyList(), calls)
+            assertEquals(listOf(AppStatus.DISPOSED, AppStatus.DISPOSED), listOf(status(podDb), status(keyless)))
         }
 
         @Test
@@ -157,11 +160,11 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
             failing.clear()
             calls.clear()
-            val backupFailed = insertApp(type = "FE_BE_DB")
+            val backupFailed = dataApp()
             failing += "backup"
             dispose(backupFailed)
 
-            assertEquals(listOf("precheck POD_DB"), calls)
+            assertEquals(listOf("precheck SHARED_DB_TABLES"), calls)
             assertEquals(Event("DISPOSE_FAILED", null, "BACKUP", "백업하지 못했습니다"), lastEvent(backupFailed))
             assertEquals(listOf(AppStatus.STOPPED, AppStatus.STOPPED), listOf(status(precheckFailed), status(backupFailed)))
             assertNull(lifecycleStateRepository.findRunningOperation(backupFailed))
@@ -185,8 +188,8 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `실패한 뒤 다시 폐기하면 앞서 만든 백업을 다시 쓰고 처음부터 이어서 지운다`() {
-            val appId = insertApp(type = "FE_BE_DB")
-            failing += "delete volume"
+            val appId = dataApp()
+            failing += "drop tables"
             dispose(appId)
             failing.clear()
             calls.clear()
@@ -194,14 +197,14 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             dispose(appId)
 
             // 이미 일부를 지운 데이터로 새 백업을 만들지 않는다.
-            assertEquals(listOf("delete volume"), calls)
+            assertEquals(listOf("drop tables"), calls)
             assertEquals(Event("DISPOSED", null, backupKey = "backup/$appId/1.dump"), lastEvent(appId))
         }
 
         @Test
         fun `앞선 시도의 백업을 다시 쓰면 백업 삭제일은 그 백업을 만든 날부터 센다`() {
-            val appId = insertApp(type = "FE_BE_DB")
-            failing += "delete volume"
+            val appId = dataApp()
+            failing += "drop tables"
             dispose(appId)
             failing.clear()
             // 앞선 시도가 5일 전(10.15)이었던 경우. S3는 백업을 만든 날부터 90일을 센다.
@@ -217,8 +220,8 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         @Test
         fun `재시작했다가 다시 중지되거나 백업으로 복구됐으면 이전 시도의 백업은 쓰지 않는다`() {
             listOf("STOPPED", "RESTORED").forEachIndexed { i, again ->
-                val appId = insertApp(type = "FE_BE_DB")
-                failing += "delete volume"
+                val appId = dataApp()
+                failing += "drop tables"
                 dispose(appId)
                 failing.clear()
                 calls.clear()
@@ -226,7 +229,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
                 dispose(appId)
 
-                assertEquals(listOf("precheck POD_DB", "backup POD_DB", "delete volume"), calls)
+                assertEquals(listOf("precheck SHARED_DB_TABLES", "backup SHARED_DB_TABLES", "drop tables"), calls)
                 assertEquals(Event("DISPOSED", null, backupKey = "backup/$appId/${2 * i + 2}.dump"), lastEvent(appId))
             }
         }
@@ -237,7 +240,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     inner class Notify {
         @Test
         fun `비활성화가 끝나면 담당자와 관리자에게 백업 삭제일과 복구할 수 있는 기간을 알린다`() {
-            insertApp(type = "FE_BE_DB")
+            dataApp()
 
             dispose(1)
 
@@ -261,8 +264,8 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
 
         @Test
         fun `백업 뒤 단계에서 실패하면 관리자에게만 재시작하지 말고 기다리라고 알린다`() {
-            val appId = insertApp(type = "FE_BE_DB")
-            failing += "delete volume"
+            val appId = dataApp()
+            failing += "drop tables"
 
             dispose(appId)
 
@@ -271,7 +274,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
                     Notice(
                         adminId,
                         "[비활성 실패] app-1",
-                        "실패 단계: 데이터 삭제\n원인: 배포 플랫폼에 데이터 볼륨 삭제를 요청하지 못했습니다\n" +
+                        "실패 단계: 데이터 삭제\n원인: 공용 DB의 앱 전용 테이블을 지우지 못했습니다\n" +
                             "앱은 중단 상태로 남아 있고, 다음 정리 배치(00:30)에서 다시 비활성화합니다. " +
                             "이미 지운 데이터는 되돌릴 수 없으니, 재시작하지 말고 비활성화가 끝나기를 기다리세요.",
                     ),
@@ -467,12 +470,22 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         )
     }
 
-    /** FE_BE의 백업 대상(공용 DB 앱 전용 테이블)이 되게 데이터 소스를 연결한다. 권한은 중지 때 회수돼 비어 있다. */
-    private fun linkPrivateTable(appId: Long) {
+    /** 백업 대상(공용 DB 앱 전용 테이블)이 있는 앱. */
+    private fun dataApp(): Long = insertApp().also { linkPrivateTable(it) }
+
+    /**
+     * 공용 DB 앱 전용 테이블 데이터 소스를 연결한다. 권한은 중지 때 회수돼 비어 있다.
+     * [key](테이블명)가 없으면 백업·삭제할 테이블을 알 수 없어 백업 대상이 아니다.
+     */
+    private fun linkPrivateTable(
+        appId: Long,
+        key: String? = "app_data.t$appId",
+    ) {
         val dataSourceId =
             insertReturningId(
-                "INSERT INTO data_source (target, permission, display_name) " +
-                    "VALUES ('SHARED_RDBMS', ARRAY['PRIVATE_APP_TABLE']::data_source_permission[], ?) RETURNING data_source_id",
+                "INSERT INTO data_source (target, key, permission, display_name) " +
+                    "VALUES ('SHARED_RDBMS', ?, ARRAY['PRIVATE_APP_TABLE']::data_source_permission[], ?) RETURNING data_source_id",
+                key,
                 "shared-$appId",
             )
         jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id) VALUES (?, ?)", appId, dataSourceId)

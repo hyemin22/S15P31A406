@@ -65,6 +65,7 @@ class ProjectService(
     private val favoriteRepository: AppFavoriteRepository,
     private val thumbnailCapture: ThumbnailCaptureProperties,
     private val appCleanupGuard: AppCleanupGuard,
+    private val devAppDatabaseSettings: kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -317,7 +318,7 @@ class ProjectService(
     ) {
         val app = lockForOwnerOrAdmin(memberId, projectId)
         appCleanupGuard.requireNoRunningOperation(app)
-        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
         appResourceService.removeResources(app)
@@ -345,7 +346,7 @@ class ProjectService(
     ): ProjectDetailResponse {
         val source = lockForOwnerOrAdmin(memberId, projectId)
         appCleanupGuard.requireNoRunningOperation(source)
-        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
         val repoUrl = source.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
@@ -451,6 +452,7 @@ class ProjectService(
         gitLab,
         favorite = app.id?.let { it in favoriteRepository.findFavoriteAppIds(memberId, listOf(it)) } == true,
         thumbnailCaptureEnabled = thumbnailCapture.isEnabled,
+        appDatabase = devAppDatabaseSettings.summary(app),
     )
 
     /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 이름인지 */
@@ -491,6 +493,12 @@ class ProjectService(
 
         /** 승인자가 판정한 공개 배포 요청의 상태입니다. 반려는 새로 생기지 않지만 지난 기록을 보여 주려고 넣고, 취소는 판정이 아니라 빼고 찾습니다. */
         val REVIEWED_STATUSES =
-            listOf(PublishRequestStatus.APPROVED, PublishRequestStatus.CHANGE_REQUIRED, PublishRequestStatus.REJECTED)
+            listOf(
+                PublishRequestStatus.APPROVED,
+                PublishRequestStatus.CHANGE_REQUIRED,
+                PublishRequestStatus.REJECTED,
+                PublishRequestStatus.PROMOTING,
+                PublishRequestStatus.PROMOTION_FAILED,
+            )
     }
 }

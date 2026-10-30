@@ -1,0 +1,253 @@
+/* 문서 기본값과 유틸리티 클래스. 화면 배치는 x-box와 화면별 <style scoped>로 하고,
+   자주 쓰는 한 줄짜리만 hp-(레이아웃)·x-fc--(글자색) 클래스로 둡니다. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--x-font-family);
+  font-size: var(--x-font-size-body);
+  line-height: var(--x-line-height-body);
+  color: var(--x-color-fg-base);
+  background: var(--x-color-bg-page);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+img,
+svg {
+  display: block;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--x-font-family);
+}
+
+:focus-visible {
+  outline: 2px solid var(--x-color-border-primary);
+  outline-offset: 1px;
+}
+
+/* 화면 읽기 프로그램에만 읽히는 글자 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 레이아웃 유틸리티 */
+.hp-width--fil {
+  width: 100%;
+}
+.hp-height--fil {
+  height: 100%;
+}
+.hp-fit {
+  width: fit-content;
+}
+.hp-grow {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.hp-shrink--0 {
+  flex-shrink: 0;
+}
+.hp-width--u60 {
+  width: 60px;
+}
+.hp-width--u80 {
+  width: 80px;
+}
+.hp-width--u120 {
+  width: 120px;
+}
+.hp-width--u160 {
+  width: 160px;
+}
+.hp-width--u200 {
+  width: 200px;
+}
+.hp-width--u240 {
+  width: 240px;
+}
+.hp-width--u320 {
+  width: 320px;
+}
+.hp-bgc--base {
+  background: var(--x-color-bg-base);
+}
+.hp-bgc--secondary {
+  background: var(--x-color-bg-secondary);
+}
+.hp-bgc--tertiary {
+  background: var(--x-color-bg-tertiary);
+}
+.hp-bgc--quaternary {
+  background: var(--x-color-bg-quaternary);
+}
+.hp-ta--left {
+  text-align: left;
+}
+.hp-ta--center {
+  text-align: center;
+}
+.hp-ta--right {
+  text-align: right;
+}
+.hp-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hp-nowrap {
+  white-space: nowrap;
+}
+.hp-break {
+  overflow-wrap: anywhere;
+}
+.hp-pre {
+  white-space: pre-wrap;
+}
+.hp-fw--medium {
+  font-weight: 500;
+}
+.hp-fw--bold {
+  font-weight: 600;
+}
+.hp-fs--sm {
+  font-size: 12px;
+  line-height: 18px;
+}
+.hp-fs--md {
+  font-size: 13px;
+  line-height: 20px;
+}
+.hp-fs--lg {
+  font-size: 14px;
+  line-height: 20px;
+}
+.hp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 글자색 */
+.x-fc--base {
+  color: var(--x-color-fg-base);
+}
+.x-fc--primary {
+  color: var(--x-color-fg-primary);
+}
+.x-fc--primary-bold {
+  color: var(--x-color-fg-primary-bold);
+}
+.x-fc--secondary {
+  color: var(--x-color-fg-secondary);
+}
+.x-fc--tertiary {
+  color: var(--x-color-fg-tertiary);
+}
+.x-fc--hint {
+  color: var(--x-color-fg-hint);
+}
+.x-fc--disabled {
+  color: var(--x-color-fg-disabled);
+}
+.x-fc--neutral {
+  color: var(--x-color-fg-neutral);
+}
+.x-fc--error {
+  color: var(--x-color-fg-error);
+}
+.x-fc--serious {
+  color: var(--x-color-fg-serious);
+}
+.x-fc--success {
+  color: var(--x-color-fg-success);
+}
+.x-fc--warning {
+  color: var(--x-color-badge-warning-fg);
+}
+.x-fc--challenge {
+  color: var(--x-color-fg-challenge);
+}
+.x-fc--highlight {
+  color: var(--x-color-fg-highlight);
+}
+.x-fc--info {
+  color: var(--x-color-badge-info-fg);
+}
+.x-fc--link {
+  color: var(--x-color-fg-link);
+}
+
+@keyframes x-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes x-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
-import { LogOut, UserRound } from '@lucide/vue'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import GscLogo from '@/components/layout/GscLogo.vue'
 import {
   followFrame,
@@ -67,52 +64,50 @@ async function logout() {
 </script>
 
 <template>
-  <div class="flex h-dvh flex-col">
-    <header
-      class="border-gs-gradient relative z-20 flex h-14 flex-none items-center gap-4 bg-card px-3 md:h-[59px] md:pr-6 md:pl-5"
-    >
+  <div class="shell">
+    <!-- 포털 GNB와 같은 톤: 48px primary 배경, 흰 글자 -->
+    <header class="shell__header">
       <component
         :is="session?.homeUrl ? 'a' : 'span'"
         :href="session?.homeUrl ?? undefined"
-        class="flex min-w-0 flex-none items-center gap-2.5 text-foreground"
+        class="shell__brand"
       >
-        <GscLogo class="size-8 flex-none" />
-        <span class="text-[17px] leading-6 font-bold text-primary">GSCode</span>
+        <span class="shell__logo"><GscLogo class="shell__logo-image" /></span>
+        <span class="shell__name">GSCode</span>
       </component>
-      <div class="flex min-w-0 items-center gap-2">
-        <span
-          v-if="session"
-          class="min-w-0 truncate border-l pl-2.5 text-sm font-semibold text-foreground"
-          data-testid="app-name"
-          >{{ session.appName }}</span
-        >
-        <Badge
+      <div class="shell__app">
+        <span v-if="session" class="shell__app-name" data-testid="app-name">{{
+          session.appName
+        }}</span>
+        <x-badge
           v-if="preview"
-          class="shrink-0 bg-warning-soft text-warning-soft-foreground"
+          color="warning"
+          size="small"
+          class="shell__preview"
           data-testid="preview-badge"
-          >Preview</Badge
+          >Preview</x-badge
         >
       </div>
-      <div v-if="session" class="ml-auto flex min-w-0 items-center gap-3">
-        <div class="flex min-w-0 items-center gap-2 p-1">
-          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"
-            ><UserRound class="size-4" aria-hidden="true"
-          /></span>
-          <span class="hidden min-w-0 text-sm sm:block"
-            ><span class="block truncate font-semibold">{{ session.memberName }}</span
-            ><span class="block text-xs text-muted-foreground">{{ session.roleLabel }}</span></span
+      <div v-if="session" class="shell__end">
+        <div class="shell__member">
+          <span class="shell__avatar"><x-icon icon="user-01" /></span>
+          <span class="shell__who"
+            ><span class="shell__member-name">{{ session.memberName }}</span
+            ><span class="shell__role">{{ session.roleLabel }}</span></span
           >
         </div>
-        <Button variant="ghost" size="sm" aria-label="로그아웃" :disabled="busy" @click="logout"
-          ><LogOut aria-hidden="true" /><span class="hidden sm:inline">로그아웃</span></Button
+        <x-button
+          shape="borderless"
+          icon="log-out-01"
+          class="shell__logout"
+          aria-label="로그아웃"
+          :disabled="busy"
+          @click="logout"
+          ><span class="shell__logout-text">로그아웃</span></x-button
         >
       </div>
     </header>
-    <p
-      v-if="error"
-      role="alert"
-      class="flex-none border-b border-destructive/20 bg-destructive/5 px-4 py-2 text-sm text-destructive"
-    >
+    <p v-if="error" role="alert" class="shell__error">
       {{ error }}
     </p>
     <iframe
@@ -122,7 +117,155 @@ async function logout() {
       :title="session?.appName ?? '앱 화면'"
       allow="clipboard-read; clipboard-write; fullscreen"
       allowfullscreen
-      class="block w-full min-h-0 flex-1 border-0 bg-background"
+      class="shell__frame"
     ></iframe>
   </div>
 </template>
+
+<style scoped>
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.shell__header {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  height: var(--x-size-gnb-height);
+  padding: 0 var(--x-spacing-md);
+  background: var(--x-color-bg-gnb);
+  color: var(--x-color-fg-on-dark);
+}
+.shell__brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+}
+/* GS 심벌은 색이 있는 그림이라 primary 배경 위에 흰 바탕을 깔아 둡니다(포털 GNB와 같음). */
+.shell__logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--x-size-base-sm-md);
+  height: var(--x-size-base-sm-md);
+  border-radius: var(--x-radius-sm);
+  background: var(--x-color-bg-base);
+}
+.shell__logo-image {
+  width: var(--x-size-base-xs-sm);
+  height: var(--x-size-base-xs-sm);
+}
+.shell__name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.shell__app {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+}
+.shell__app-name {
+  min-width: 0;
+  overflow: hidden;
+  padding-left: var(--x-spacing-md);
+  border-left: var(--x-border-width-md) solid var(--x-color-fg-on-dark-tertiary);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell__preview {
+  flex-shrink: 0;
+}
+.shell__end {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+  min-width: 0;
+  margin-left: auto;
+}
+.shell__member {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+  padding: 0 var(--x-spacing-xs);
+}
+.shell__avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--x-size-base-sm);
+  height: var(--x-size-base-sm);
+  border-radius: var(--x-radius-full);
+  background: var(--x-color-bg-on-dark-selected);
+}
+.shell__who {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+}
+.shell__member-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell__role {
+  color: var(--x-color-fg-on-dark-secondary);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.shell__logout:not(.x-button--disabled) {
+  --x-button-fg: var(--x-color-fg-on-dark);
+}
+.shell__logout:not(.x-button--disabled):hover {
+  --x-button-bg: var(--x-color-bg-on-dark-selected);
+}
+.shell__logout.x-button--disabled {
+  --x-button-fg: var(--x-color-fg-on-dark-tertiary);
+}
+.shell__logout-text {
+  display: none;
+}
+.shell__error {
+  flex: none;
+  padding: var(--x-spacing-sm) var(--x-spacing-lg);
+  background: var(--x-color-bg-error-tint);
+  color: var(--x-color-fg-error);
+}
+.shell__frame {
+  display: block;
+  flex: 1 1 0%;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--x-color-bg-base);
+}
+@media (min-width: 640px) {
+  .shell__who {
+    display: flex;
+  }
+  .shell__logout-text {
+    display: inline;
+  }
+}
+@media (min-width: 768px) {
+  .shell__header {
+    padding: 0 var(--x-spacing-lg-xl) 0 var(--x-spacing-lg);
+  }
+}
+</style>
