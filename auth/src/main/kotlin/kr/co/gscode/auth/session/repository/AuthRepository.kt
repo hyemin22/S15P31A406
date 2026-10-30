@@ -29,11 +29,13 @@ class AuthRepository(
         department: String?,
     ): Member {
         // 외부 IdP의 역할 속성을 신뢰하지 않고 최초 사용자는 현업자로 등록합니다.
+        // 재로그인은 검증된 프로필만 갱신하고 회원 ID·역할·활성 상태는 유지합니다.
         jdbc.update(
             """INSERT INTO member (sso_subject, name, email, employee_no, department, role, status)
                 VALUES (?, ?, ?, ?, ?, 'DEVELOPER', 'ACTIVE')
                 ON CONFLICT (sso_subject) DO UPDATE SET
-                    name = EXCLUDED.name, employee_no = EXCLUDED.employee_no, department = EXCLUDED.department""",
+                    name = EXCLUDED.name, email = EXCLUDED.email,
+                    employee_no = EXCLUDED.employee_no, department = EXCLUDED.department""",
             subject,
             name,
             email,

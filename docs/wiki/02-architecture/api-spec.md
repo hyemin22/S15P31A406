@@ -163,7 +163,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | SSO 로그인 시작 | GET | `/api/v1/auth/sso/login?provider={CORP\|DEV}&appState={}` | 비로그인 | 필수 | | 고른 Entra 테넌트로 OIDC SSO 로그인을 시작하고 IdP 로그인 페이지로 리다이렉트한다. |
-| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/{entra-corp\|entra-dev}` | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰과 테넌트(`tid`)를 검증해 `<tid>:<oid>`로 회원을 찾거나 등록한 뒤 리프레시 쿠키를 발급한다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
+| AUTH-02 | SSO 응답 처리·세션 생성 | GET | `/login/oauth2/code/{entra-corp\|entra-dev}` | state·nonce·PKCE·ID 토큰 검증 | 필수 | | OIDC 인가 코드를 교환하고 ID 토큰과 테넌트(`tid`)를 검증해 `<tid>:<oid>`로 회원을 찾거나 등록한다. 재로그인은 검증된 이름·이메일·사번·부서만 갱신하며 회원 ID·역할·활성 상태는 유지한다(S15P31A406-265). 이후 리프레시 쿠키를 발급하며 기존 브라우저 세션은 재사용할 수 있다. 프론트는 브라우저 액세스 발급 API로 액세스 JWT를 받는다. |
 | AUTH-05 | 로그인 방식 목록 | GET | `/api/v1/auth/sso/providers` | 비로그인 | 필수 | | 켜진 Entra 등록 정보(`CORP`·`DEV`)를 조회한다. |
 | AUTH-03 | 토큰 갱신 | POST | `/api/v1/auth/refresh` | 리프레시 쿠키·CSRF 검사 | 필수 | | 리프레시 토큰을 교체하고 액세스 JWT를 발급한다. 유효한 액세스 JWT를 요구하지 않는다. |
 | AUTH-04 | 로그아웃 | POST | `/api/v1/auth/logout` | 브라우저/리프레시 쿠키·CSRF 검사 | 필수 | | 현재 구현은 플랫폼 세션 폐기·쿠키 삭제까지이며 Azure AD SLO는 후속 구현한다. |

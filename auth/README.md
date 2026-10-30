@@ -10,6 +10,7 @@ Microsoft Entra OIDC 인가 코드를 교환하고 ID 토큰을 검증한 뒤 �
 - Entra 등록 정보 두 개: 회사 `entra-corp`, 개발용 `entra-dev`(S15P31A406-360). 켜진 것만 로그인 화면에 버튼으로 보임. 개발용은 `AUTH_OIDC_DEV_ENABLED=false`로 끔.
 - 회원 식별자 `sso_subject` = `<tid>:<oid>`. ID 토큰의 tid가 그 등록 정보의 테넌트와 다르면 거절. 같은 사람의 회사·개발용 계정은 서로 다른 회원이며 역할도 따로 줌.
 - 필수 사용자 속성 매핑 후 member 자동 등록. 기본 역할 DEVELOPER, IdP 역할 속성으로 권한을 올리지 않음.
+- 같은 `sso_subject`로 재로그인하면 검증된 이름·이메일·사번·부서를 갱신(S15P31A406-265). 기존 브라우저 세션을 재사용해도 반영하며 회원 ID·역할·활성 상태·생성일은 유지. 비활성 회원은 로그인을 거절하고 프로필 변경을 롤백함. 이름·이메일·사번이 같아도 다른 SSO 식별자의 회원과 합치지 않음.
 - 액세스 JWT: RS256, 최대 15분, iss/sub/aud/iat/exp/jti/sid/roles.
 - 리프레시: RS256 서명 JWT. Redis에는 세션별 memberId·version·expiresAt만 저장하며 토큰 원문은 저장하지 않음. 별도 audience와 token_use로 액세스와 구분.
 - 최초 로그인부터 8시간의 절대 세션 제한. 갱신해도 만료가 연장되지 않음.
