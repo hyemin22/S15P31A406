@@ -344,7 +344,7 @@ class DevAppDatabaseDeployer(
 
     /** 공개 심사 중이거나 운영 관리가 중지·정리 중이면 확인용 pod를 바꾸지 않습니다([DevDeployStatusService.applyBuildResult]와 같음). */
     private fun isBlocked(app: App): Boolean =
-        publishRequestRepository.existsByAppIdAndStatus(checkNotNull(app.id), PublishRequestStatus.PENDING) ||
+        publishRequestRepository.existsByAppIdAndStatusIn(checkNotNull(app.id), PublishRequestStatus.IN_REVIEW) ||
             appCleanupGuard.isInCleanup(app)
 
     private fun runSafely(

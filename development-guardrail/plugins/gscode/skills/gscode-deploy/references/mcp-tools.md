@@ -34,7 +34,7 @@
 | 배포 `status` | `QUEUED`(대기), `IN_PROGRESS`(진행 중), `SUCCEEDED`, `FAILED`, `CANCELED` |
 | 단계 `status` | `SUCCESS`, `FAILURE`, `ABORTED`(중단), `NOT_RUN`(실행 안 됨), `IN_PROGRESS` |
 | 단계 이름 | `Verify`, `Build`, `Test`, `Push Image`, `Deploy Dev` (이 순서). 플랫폼 쪽 실패면 마지막에 개발 배포 단계 대신 `Platform` |
-| 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `CANCELED`. 반려를 없애기 전 요청은 `REJECTED`(반려)일 수 있다 |
+| 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `CANCELED`. 앱 전용 DB를 쓰는 앱은 승인 뒤 `PROMOTING`(승인됨·공개 전환 중, 아직 심사 중으로 봄)을 거쳐 `APPROVED`나 `PROMOTION_FAILED`(승인되었으나 마이그레이션 등 전환 실패로 거부됨: 공개 중인 버전과 확인용 배포는 그대로이고, 원인을 고쳐 확인용 배포 뒤 공개 요청을 다시 한다)로 끝난다. 반려를 없애기 전 요청은 `REJECTED`(반려)일 수 있다 |
 | 앱 `type` | `gscode.yaml`의 `frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`. 예전에 만든 `FE_BE_DB` 앱도 `fullstack`으로 배포한다(새로 만들 수 없음). `FE_ONLY`는 표준 배포 절차가 지원하지 않는다 |
 | 앱 `status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` |
 

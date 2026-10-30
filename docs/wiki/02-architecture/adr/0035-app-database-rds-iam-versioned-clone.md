@@ -309,7 +309,7 @@ sequenceDiagram
 1. release 커밋을 되돌립니다(커밋했으면). 심사한 pod는 테스트 DB·`dev-rw`로 돌아가거나 아예 바뀌지 않습니다.
 2. 새 복제본을 지웁니다.
 3. 쓰기 잠금을 풉니다. **공개 pod와 공개 DB, 확인용 pod와 테스트 DB는 모두 그대로**입니다. 테스트 DB를 덮어쓰지 않고 별도 복제본에 마이그레이션했기 때문입니다.
-4. 공개 요청을 `PROMOTION_FAILED`(가칭)로 끝내고 실패 단계와 오류(마이그레이션 로그 끝 100줄, 비밀값 가림)를 남깁니다.
+4. 공개 요청을 `PROMOTION_FAILED`로 끝내고 실패 단계와 오류(마이그레이션 로그 끝 100줄, 비밀값 가림)를 남깁니다.
 5. 요청자·승인자에게 알립니다. 앱 상세와 승인 상세에 **「승인되었으나 마이그레이션 실패로 거부됨」**(재시작 실패면 「… 새 버전 기동 실패로 거부됨」)을 보여 줍니다.
 
 제작자는 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다. 같은 요청을 다시 시도하지 않습니다. 승인 뒤 공개 DB에 새 데이터가 들어와 실패한 원인(예: 제약 위반)이 바뀌었을 수 있고, 다시 심사해야 하기 때문입니다.
@@ -694,6 +694,26 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 - **사람이 할 일**: DB 변경 0012 적용(배포 플랫폼 릴리스 전), Argo CD 플랫폼 계정에 `logs, get`(`infra/k8s/eks/argocd-values.yaml`을 Helm으로 다시 적용), 운영에서 켤 때 `APP_DB_ENABLED=true`와 15절 설정, 배포 정의 저장소 앱 차트(MR !10) 병합, 「앱 전용 DB」 데이터 소스 표시 이름(작업 13).
 - **남은 일**: 느린 쿼리(14절 `pg_stat_statements`)를 운영 관리 INT-06·LOG-01에 출처 `DB`로 더하는 일은 별도 MR입니다. 승인 상세(APR-02)의 마이그레이션 시간 표시는 작업 7입니다.
 
+### 17. 공개 승인 비동기 전환 (작업 7, S15P31A406-347)
+
+6절 「공개 승인 전환」·「실패 처리」를 배포 플랫폼의 `AppDatabasePromoter`로 구현했습니다. 스키마는 DB 변경 0010의 `promotion_step`·`promotion_step_at`·`promotion_error`를 그대로 씁니다(새 DB 변경 없음).
+
+- **대상**: 기능 플래그가 켜져 있고 `FE_BE` 앱이 「앱 전용 DB」 데이터 소스를 요청한 공개 요청입니다. 그 밖의 승인은 지금처럼 즉시 승격합니다(200).
+- **APR-03**: 1차 용량 확인(`checkCapacity`)과 개발 주소의 release가 심사한 이미지인지 확인한 뒤 요청을 `PROMOTING`·`RESERVE_SPACE`로 두고 202로 답합니다. 앱은 아직 운영 중이 아니고, 승인 알림도 아직 보내지 않습니다. 트랜잭션이 커밋되면 작업 스레드가 15절 「공개 승인 전환에서의 순서」대로 진행합니다.
+  1. `RESERVE_SPACE`: `prepareApp`(멱등) → `reserve(PROD, publishRequestId)`. 모자라면 잠그지 않고 실패입니다.
+  2. `LOCK_WRITES`: 지금 공개 DB가 있으면 `lockWrites`.
+  3. `CLONE`: `build(new, cloneFromId = 지금 공개 DB)`(첫 공개면 빈 DB). 제한 시간은 PG 도구 제한(`APP_DB_TOOL_TIMEOUT`, 기본 10분)입니다.
+  4. `MIGRATE`: 심사한 release(`releases/<배포 ID>/values.yaml`)의 `database`를 `{새 공개 DB, env: prod}`로 바꿔 커밋합니다. 이미지는 그대로라 같은 이미지 pod가 PreSync 마이그레이션(prod-admin) 뒤 공개 계정으로 다시 뜹니다. 그 커밋 뒤에 시작한 마이그레이션 Job(`<release Application>-migrate`)이 성공하거나 그 리비전의 동기화 작업이 성공하면 `RESTART`로, 동기화 작업이 `Failed`·`Error`면 마이그레이션 실패입니다. 10분 안에 끝나지 않으면 실패입니다.
+  5. `RESTART`: 그 리비전으로 release Application이 Synced·Healthy가 되면 다음 단계입니다. 10분을 넘으면 「새 버전 기동 실패」입니다. 마이그레이션 걸린 시간은 새 공개 DB의 `migration_duration_ms`에 남깁니다.
+  6. `SWITCH_ROUTE`: 앱·요청 행을 잠그고 `activate(new)`(이전 공개 DB `RETIRED`), 앱을 운영 중으로(공개 이미지·데이터 소스 `granted_at`), 단계를 `UNLOCK_WRITES`로 바꾼 뒤 마지막에 routing prod를 그 release로 커밋합니다(이전 공개 release 삭제). 커밋이 실패하면 DB 쪽도 되돌려지므로 세 번 다시 해 보고, 그래도 안 되면 실패 처리합니다.
+  7. `UNLOCK_WRITES`: `closeRetired(이전 공개 DB)` → `unlockWrites` → `APPROVED`, 승인 알림, 심사에 쓴 테스트 DB를 `RETIRED`로. 그 뒤 이전 공개 DB는 `dropRetired`(S3 백업·검증 뒤 삭제), 테스트 DB도 지웁니다. 지우지 못하면 다음 정리에서 다시 지웁니다. 잠금을 풀지 못하면 `PROMOTING`으로 남겨 다시 뜰 때 이어 갑니다.
+- **실패 처리**(1~5단계, 6단계 커밋 실패): release의 `database`를 지금 테스트 DB(`env: dev`)로 되돌리는 커밋(`MIGRATE` 이후만) → `discard(new)` → 공개 DB가 있으면 `unlockWrites` → `PROMOTION_FAILED`(실패 단계는 그대로, 사유는 `promotion_error`) → 요청자·담당자(앱 상세)와 승인자(승인 상세)에게 「승인되었으나 {마이그레이션 실패·새 버전 기동 실패·공개 DB 준비 실패}로 거부됨」 알림(플랫폼 알림 + Teams·Outlook). 사용자 결정대로 공개 pod·공개 DB와 확인용 배포(테스트 DB)는 그대로라 제작자는 계속 테스트·개발할 수 있고, 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다.
+- **중단 복구**: 배포 플랫폼이 다시 뜨면(`ApplicationReadyEvent`) `PROMOTING` 요청마다 `SWITCH_ROUTE` 전이면 실패 처리(사유: 배포 플랫폼 재시작), 뒤면 6·7단계를 이어 갑니다. 확인용 배포(16절)와 같이 복제 수 1을 전제로 합니다.
+- **막는 일**: 심사 중 판정을 `PENDING`·`PROMOTING`으로 넓혀 확인용 배포(ERR-DEP-08)·새 공개 요청·삭제·이관과 HOOK-01의 확인용 pod 교체를 막습니다. 환경 변수 쓰기(ENV-02~04)와 운영 관리 중지의 심사 취소 단계는 새 오류 ERR-ADB-12(409)입니다. 공개 요청 취소는 승인 대기가 아니라 받지 않습니다.
+- **화면·MCP**: 포털 앱 상세 진행 단계(「승인됨 · 공개 전환 중」, 「승인되었으나 … 실패로 거부됨」), 승인 상세(APR-02, 전환 중 다시 읽기, 실패 사유), 공개 요청 현황(DEP-14, 실패 사유)과 승인 목록의 처리한 요청에 두 상태를 더했습니다([화면 명세](../../01-project/screens.md)). MCP `get_publish_request` 설명에 두 상태와 다음 할 일을 적었습니다.
+- **테스트**: Testcontainers PostgreSQL 16 통합 테스트(`AppDatabasePromotionFlowTest`: 성공, 마이그레이션 실패, 복제 실패 뒤 잠금 해제, `CLONE`·`SWITCH_ROUTE` 중단 복구)와 단위 테스트(`DeployManifestServiceTest`: release DB 커밋, 커밋 뒤 Job만 보는 반영 판정). 복제 성공 경로는 PG 도구가 필요해 통합 테스트에서는 실패 경로만 봅니다.
+- **남은 일**: 승인 상세의 「이번 공개로 적용할 마이그레이션」(`flyway_schema_history` 차이)·공개 DB 크기·1GiB 넘는 쓰기 잠금 경고, 이전 공개 DB 백업 실패 관리자 알림, 운영 관리 정리 배치의 `RETIRED` 재시도.
+
 ## 영향
 
 - **ADR 0011 일부 수정**: 앱 DB가 있는 앱의 승인은 즉시 끝나지 않는 비동기 전환입니다. 승인 API는 202로 답하고, 실패하면 공개 요청이 전환 실패로 끝납니다(승인을 되돌리는 502가 아님). 앱 DB가 없는 앱은 그대로입니다.
@@ -728,7 +748,7 @@ reserve ─▶ CREATING ─build·createTestDatabase─▶ CREATING ─activate�
 | 4 | 앱 차트: ServiceAccount 4개, DB 환경 변수, PreSync 마이그레이션 Job(Flyway 뒤 크기 확인 트리거 붙이기), 로컬 Secret, Pod Identity 토큰 확인 | 배포 정의 저장소 | — |
 | 5 | `fullstack` 템플릿 DB 모듈(#36 공통 모듈 샘플, 연결 풀 1, `GS001` 안내, `ddl-auto` 고정)과 가드레일 규칙(Jenkins 정적 검사, 14). S15P31A406-345 | 가드레일 | — (4와 병행) |
 | 6 | 확인용 배포에 테스트 DB 복제·마이그레이션 연결(DEP-01·MCP `appDatabase` 파라미터, HOOK-01 비동기, DEP-06·09에 DB 단계·실패 사유, 안내 문구). DEP-01·02의 용량 확인(1차 차단, ERR-ADB-01)과 공간 부족 실패 사유. 마이그레이션 걸린 시간 기록과 30초 경고(14). S15P31A406-346([16](#16-확인용-배포-연결-작업-6-s15p31a406-346), 느린 쿼리는 남음) | 배포 플랫폼·포털 | 3, 4, 5 |
-| 7 | 공개 승인 비동기 전환(APR-03 202, 상태 기계·중단 복구, 실패 처리, 알림, 승인 상세의 마이그레이션 목록, 앱 상세 표시). APR-03의 용량 재확인(1차), 쓰기 잠금 전 예약(2차)과 「앱 DB 공간 확보」 실패 단계 | 배포 플랫폼·포털 | 2, 3, 6 |
+| 7 | 공개 승인 비동기 전환(APR-03 202, 상태 기계·중단 복구, 실패 처리, 알림, 승인 상세의 마이그레이션 목록, 앱 상세 표시). APR-03의 용량 재확인(1차), 쓰기 잠금 전 예약(2차)과 「앱 DB 공간 확보」 실패 단계. S15P31A406-347([17](#17-공개-승인-비동기-전환-작업-7-s15p31a406-347), 마이그레이션 목록은 남음) | 배포 플랫폼·포털 | 2, 3, 6 |
 | 8 | SQL 콘솔: ADB-01·02, SQL-01·03, 포털 앱 상세 「앱 DB」 카드 | 배포 플랫폼·포털 | 2, 3 |
 | 9 | 관리자 SQL 콘솔: SQL-02, 운영 관리 서비스 상세 「앱 DB」 | 배포 플랫폼·운영 관리 프론트 | 8 |
 | 10 | 폐기 백업·삭제를 앱 DB 단위로(`APP_DB`, 내부 API 「앱 DB 삭제」), !232·#126 조율(나건우 님) | 운영 관리·배포 플랫폼 | 2, 3 (!232 병합 뒤) |

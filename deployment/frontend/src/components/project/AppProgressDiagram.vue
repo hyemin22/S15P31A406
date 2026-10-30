@@ -4,6 +4,7 @@ import type { LatestDevDeployment } from '@/api/deployment'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
+import { promotionFailureLabel } from '@/api/approval'
 
 /**
  * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
@@ -156,8 +157,16 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     reviewStep.state = 'current'
     reviewStep.summary = project.status === 'OPERATING' ? '업데이트 심사 중' : '심사 중'
     reviewStep.notes = [`${formatDateTime(pending.requestedAt)} 요청`]
+  } else if (review?.status === 'PROMOTING') {
+    // 앱 DB를 쓰는 앱은 승인 뒤 공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 동안 전환 중입니다(ADR 0035).
+    reviewStep.state = 'running'
+    reviewStep.summary = REVIEW_LABELS.PROMOTING
+    reviewStep.notes = ['공개 DB를 복제 · 마이그레이션하는 중입니다.']
   } else if (review) {
-    const result = REVIEW_LABELS[review.status]
+    const result =
+      review.status === 'PROMOTION_FAILED'
+        ? promotionFailureLabel(review.promotionStep)
+        : REVIEW_LABELS[review.status]
     const decidedAt = review.closedAt ? formatDateTime(review.closedAt) : null
     reviewStep.summary = `${project.status === 'OPERATING' ? '최근 심사: ' : ''}${result}${decidedAt ? ` · ${decidedAt}` : ''}`
     if (showPrivate && review.reviewerComment) {
@@ -167,6 +176,12 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
         comment: review.reviewerComment,
         publishRequestId: review.publishRequestId,
       }
+    }
+    // 승인 뒤 공개 전환이 실패하면 공개 중인 버전과 확인용 배포는 그대로이고, 고친 뒤 공개 요청을 새로 올립니다.
+    if (review.status === 'PROMOTION_FAILED') {
+      reviewStep.notes = [
+        '공개 중인 버전과 확인용 배포는 그대로입니다. 실패 사유는 공개 요청 현황에서 보고, 고친 뒤 공개 요청을 새로 올려 주세요.',
+      ]
     }
     // 운영 중인 앱은 업데이트가 반려돼도 이미 공개 심사를 지났습니다.
     reviewStep.state =

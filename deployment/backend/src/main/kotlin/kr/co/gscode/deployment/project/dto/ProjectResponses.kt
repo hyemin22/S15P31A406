@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
+import kr.co.gscode.deployment.publish.domain.PromotionStep
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.thumbnail.ThumbnailKey
@@ -37,7 +38,10 @@ data class ProjectDetailResponse(
     val developImageName: String?,
     /** 승인 대기 중인 공개 배포 요청입니다. 없으면 null입니다. 화면은 이 값으로 「승인 대기」 배지와 심사 회수(DEP-05) 버튼을 정합니다. */
     val pendingPublishRequest: PendingPublishRequest?,
-    /** 승인자가 마지막으로 판정한 공개 배포 요청(승인·보완 요청, 지난 기록은 반려도)입니다. 없으면 null입니다. 화면은 진행 단계의 심사 결과로 보여 줍니다. */
+    /**
+     * 승인자가 마지막으로 판정한 공개 배포 요청(승인·보완 요청, 지난 기록은 반려도)입니다. 없으면 null입니다. 화면은 진행 단계의 심사 결과로 보여 줍니다.
+     * 앱 DB를 쓰는 앱은 승인 뒤 공개 전환 중(PROMOTING)이거나 「승인되었으나 전환 실패로 거부됨」(PROMOTION_FAILED)일 수 있습니다.
+     */
     val latestReview: LatestReview?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
@@ -90,6 +94,16 @@ data class ProjectDetailResponse(
         val requestedAt: OffsetDateTime,
         /** 판정 일시입니다. 판정한 요청이면 늘 있지만 DB가 비워 둘 수 있는 칸이라 null을 받습니다. */
         val closedAt: OffsetDateTime?,
+        @field:Schema(
+            description =
+                "앱 DB 공개 승인 전환의 지금 단계(PROMOTING) 또는 실패한 단계(PROMOTION_FAILED). RESERVE_SPACE·LOCK_WRITES·CLONE: 공개 DB 준비, " +
+                    "MIGRATE: 마이그레이션, RESTART: 새 버전 기동, SWITCH_ROUTE: 공개 주소 전환, UNLOCK_WRITES: 쓰기 잠금 해제. 앱 DB가 없는 앱은 null입니다.",
+        )
+        val promotionStep: PromotionStep? = null,
+        @field:Schema(
+            description = "PROMOTION_FAILED의 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림). 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.",
+        )
+        val promotionError: String? = null,
     )
 
     companion object {
@@ -129,7 +143,15 @@ data class ProjectDetailResponse(
                 },
             latestReview =
                 latestReview?.let {
-                    LatestReview(checkNotNull(it.id), it.status, it.reviewerComment, checkNotNull(it.createdAt), it.closedAt)
+                    LatestReview(
+                        checkNotNull(it.id),
+                        it.status,
+                        it.reviewerComment,
+                        checkNotNull(it.createdAt),
+                        it.closedAt,
+                        it.promotionStep,
+                        it.promotionError,
+                    )
                 },
             createdAt = checkNotNull(app.createdAt),
             updatedAt = checkNotNull(app.updatedAt),

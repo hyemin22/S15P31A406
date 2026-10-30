@@ -81,7 +81,7 @@ class DevDeploymentService(
         if (app.owner.id != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
         appCleanupGuard.requireNotInCleanup(app)
         val repoPath = app.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
-        if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PENDING)) {
+        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)
         }
         gitLabClient.findCommit(repoPath, gitRef) ?: throw BusinessException(ErrorCode.GIT_REF_NOT_FOUND)

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { PublishRequestDetail } from '@/api/publishRequest'
 import { cancelPublishRequest, getPublishRequest, imageVersion } from '@/api/publishRequest'
+import { promotionFailureLabel } from '@/api/approval'
 import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
 import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
@@ -64,6 +65,14 @@ const steps = computed<Step[]>(() => {
         return { label: '반려', detail: `${reviewer} · ${closedAt}`, state: 'stopped' }
       case 'CANCELED':
         return { label: '요청 취소', detail: closedAt, state: 'stopped' }
+      case 'PROMOTING':
+        return { label: '배포 승인', detail: `${reviewer} · 공개 전환 중`, state: 'current' }
+      case 'PROMOTION_FAILED':
+        return {
+          label: promotionFailureLabel(request.promotionStep),
+          detail: `${reviewer} · ${closedAt}`,
+          state: 'stopped',
+        }
     }
   })()
   return [
@@ -234,6 +243,18 @@ onMounted(load)
           </x-box>
         </x-page-contents>
 
+        <x-page-contents v-if="detail.status === 'PROMOTION_FAILED'">
+          <x-box :title="promotionFailureLabel(detail.promotionStep)">
+            <p class="x-fc--secondary hp-fs--sm">
+              공개 중인 버전과 공개 DB, 확인용 배포는 그대로입니다. 아래 사유를 보고 고친 뒤 확인용
+              배포부터 다시 해 공개 요청을 새로 올려 주세요.
+            </p>
+            <p v-if="detail.promotionError" class="hp-pre request-status__promotion-error">
+              {{ detail.promotionError }}
+            </p>
+          </x-box>
+        </x-page-contents>
+
         <x-page-contents>
           <x-box title="승인자 의견">
             <p
@@ -392,5 +413,11 @@ onMounted(load)
   .request-status__columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.request-status__promotion-error {
+  max-height: 320px;
+  overflow: auto;
+  font-family: monospace;
+  font-size: 12px;
 }
 </style>

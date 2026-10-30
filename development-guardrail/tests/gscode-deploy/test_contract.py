@@ -69,7 +69,9 @@ def enum_values(name):
     match = re.search(rf"enum class {name}\s*\{{([^}}]*)\}}", backend_sources())
     if not match:
         raise AssertionError(f"백엔드에 enum {name}이 없습니다.")
-    return {v.strip() for v in match.group(1).split(",") if v.strip()}
+    # 항목 뒤 `;`부터는 companion object 같은 본문이라 보지 않습니다.
+    entries = match.group(1).split(";")[0]
+    return {v.strip() for v in entries.split(",") if v.strip()}
 
 
 def skill_meta():

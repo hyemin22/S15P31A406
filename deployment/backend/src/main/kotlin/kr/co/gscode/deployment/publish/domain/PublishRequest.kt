@@ -75,6 +75,26 @@ class PublishRequest(
     @OneToMany(mappedBy = "publishRequest", cascade = [CascadeType.ALL], orphanRemoval = true)
     val dataSources: MutableList<PublishRequestDataSource> = mutableListOf()
 
+    /**
+     * 앱 DB 전환의 지금 단계(PROMOTING) 또는 실패한 단계(PROMOTION_FAILED)입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절).
+     * 앱 DB가 없는 앱의 승인은 비어 있습니다. 승인(APPROVED)으로 끝나면 마지막 단계가 남습니다.
+     */
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(name = "promotion_step")
+    var promotionStep: PromotionStep? = null
+        protected set
+
+    /** 지금 단계에 들어간 일시입니다. 단계별 제한 시간과 중단 복구에 씁니다. */
+    @Column(name = "promotion_step_at")
+    var promotionStepAt: OffsetDateTime? = null
+        protected set
+
+    /** 전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림)입니다. PROMOTION_FAILED일 때만 있습니다. */
+    @Column(name = "promotion_error")
+    var promotionError: String? = null
+        protected set
+
     val requestedDataSources: List<DataSource>
         get() = dataSources.map { it.dataSource }
 
@@ -99,6 +119,50 @@ class PublishRequest(
         closedAt = decidedAt
     }
 
+    /**
+     * 앱 DB를 쓰는 앱의 승인입니다. 판정은 승인으로 남기되, 공개 DB 전환을 마칠 때까지 PROMOTING(첫 단계 `RESERVE_SPACE`)입니다.
+     * 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다.
+     */
+    fun startPromotion(
+        reviewer: Member,
+        comment: String?,
+        decidedAt: OffsetDateTime = OffsetDateTime.now(),
+    ) {
+        check(isPending) { "승인 대기 중인 요청만 승인할 수 있습니다. status=$status" }
+        status = PublishRequestStatus.PROMOTING
+        this.reviewer = reviewer
+        reviewerComment = comment
+        closedAt = decidedAt
+        promotionStep = PromotionStep.RESERVE_SPACE
+        promotionStepAt = decidedAt
+    }
+
+    /** 전환의 다음 단계로 넘어갑니다. 전환 중이 아니면 아무것도 하지 않고 false입니다. */
+    fun movePromotion(
+        step: PromotionStep,
+        at: OffsetDateTime = OffsetDateTime.now(),
+    ): Boolean {
+        if (status != PublishRequestStatus.PROMOTING) return false
+        if (promotionStep != step) {
+            promotionStep = step
+            promotionStepAt = at
+        }
+        return true
+    }
+
+    /** 공개 주소를 바꾸고 쓰기 잠금을 푼 뒤 승인으로 끝냅니다. 마지막 단계는 그대로 남깁니다. */
+    fun completePromotion() {
+        check(status == PublishRequestStatus.PROMOTING) { "전환 중인 요청만 끝낼 수 있습니다. status=$status" }
+        status = PublishRequestStatus.APPROVED
+    }
+
+    /** 전환에 실패해 「승인되었으나 전환 실패로 거부됨」으로 끝냅니다. 실패한 단계([promotionStep])와 사유를 남깁니다. */
+    fun failPromotion(error: String) {
+        check(status == PublishRequestStatus.PROMOTING) { "전환 중인 요청만 실패로 끝낼 수 있습니다. status=$status" }
+        status = PublishRequestStatus.PROMOTION_FAILED
+        promotionError = error
+    }
+
     /** 요청자가 승인 전에 요청을 거둬들입니다. 사유는 받지 않고, 승인자 칸은 비워 둡니다. 승인 대기 상태인지는 호출하는 쪽에서 먼저 확인합니다. */
     fun cancel(canceledAt: OffsetDateTime = OffsetDateTime.now()) {
         check(isPending) { "승인 대기 중인 요청만 취소할 수 있습니다. status=$status" }
@@ -108,10 +172,58 @@ class PublishRequest(
 }
 
 /**
- * 공개 배포 요청의 상태입니다. PENDING 말고는 모두 끝난 상태라 다시 바뀌지 않습니다.
+ * 공개 배포 요청의 상태입니다. PENDING과 PROMOTING 말고는 모두 끝난 상태라 다시 바뀌지 않습니다.
  * 반려(REJECTED)는 없앤 판정이라 새로 만들지 않고, 지난 기록을 보여 줄 때만 읽습니다(S15P31A406-289).
+ * 앱 DB를 쓰는 앱은 승인하면 PROMOTING(승인됨·전환 중)을 거쳐 APPROVED나 PROMOTION_FAILED(승인되었으나 전환 실패로 거부됨)로 끝납니다(ADR 0035).
  */
-enum class PublishRequestStatus { PENDING, APPROVED, CHANGE_REQUIRED, REJECTED, CANCELED }
+enum class PublishRequestStatus {
+    PENDING,
+    APPROVED,
+    CHANGE_REQUIRED,
+    REJECTED,
+    CANCELED,
+    PROMOTING,
+    PROMOTION_FAILED,
+    ;
+
+    companion object {
+        /** 심사가 끝나지 않은 상태입니다. 이 동안 확인용 배포·새 공개 요청·삭제·이관을 받지 않습니다. */
+        val IN_REVIEW: Set<PublishRequestStatus> = setOf(PENDING, PROMOTING)
+    }
+}
+
+/**
+ * 앱 DB를 쓰는 앱의 공개 승인 전환 단계입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절).
+ * [SWITCH_ROUTE] 전에 멈추거나 실패하면 실패 처리로, 그 뒤면 해제·정리로 이어 갑니다.
+ */
+enum class PromotionStep {
+    /** 새 공개 DB 몫을 예약합니다(2차 차단). */
+    RESERVE_SPACE,
+
+    /** 이전 공개 DB의 쓰기를 잠급니다(읽기는 계속). */
+    LOCK_WRITES,
+
+    /** 새 공개 DB를 만들고 이전 공개 DB를 복제합니다. */
+    CLONE,
+
+    /** 심사한 release를 새 공개 DB로 커밋하고 PreSync 마이그레이션 Job을 기다립니다. */
+    MIGRATE,
+
+    /** 같은 이미지 pod가 공개 계정으로 다시 떠 Healthy가 되기를 기다립니다. */
+    RESTART,
+
+    /** 공개 주소를 바꾸고 새 공개 DB를 씁니다. */
+    SWITCH_ROUTE,
+
+    /** 이전 공개 DB를 닫고 쓰기 잠금을 풉니다. */
+    UNLOCK_WRITES,
+
+    ;
+
+    /** 공개 주소를 바꾸기 전 단계입니다. 멈추면 실패 처리로 끝냅니다. */
+    val isBeforeSwitch: Boolean
+        get() = ordinal < SWITCH_ROUTE.ordinal
+}
 
 /**
  * 승인자의 판정입니다.
