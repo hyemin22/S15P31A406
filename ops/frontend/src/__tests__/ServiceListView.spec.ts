@@ -191,7 +191,7 @@ describe('ServiceListView', () => {
         .findAll('button[aria-pressed]')
         .slice(0, 5)
         .map((button) => button.text().slice(0, 2)),
-    ).toEqual(['전체', '가동', '장애', '중단', '비활'])
+    ).toEqual(['전체', '가동', '장애', '중단', '삭제'])
     expect(card(wrapper, '전체')?.text()).toContain('42')
     expect(card(wrapper, '전체')?.attributes('aria-pressed')).toBe('true')
     // 가동 30 + 미접속 5
@@ -199,7 +199,7 @@ describe('ServiceListView', () => {
     expect(card(wrapper, '가동')?.text()).toContain('심사 중 3')
     expect(card(wrapper, '장애')?.text()).toContain('확인 불가 1')
     expect(card(wrapper, '중단')?.text()).toContain('7')
-    expect(card(wrapper, '비활성')?.text()).toContain('9')
+    expect(card(wrapper, '삭제')?.text()).toContain('9')
     expect(wrapper.text()).not.toContain('미접속')
   })
 
@@ -274,7 +274,7 @@ describe('ServiceListView', () => {
     )
   })
 
-  it('중단 카드를 누르면 정리 현황으로 중단일·비활성 예정일 표를 보여준다', async () => {
+  it('중단 카드를 누르면 정리 현황으로 중단일·삭제 예정일 표를 보여준다', async () => {
     const { wrapper, router } = await mountView()
 
     await card(wrapper, '중단')?.trigger('click')
@@ -284,7 +284,7 @@ describe('ServiceListView', () => {
     expect(getCleanupList).toHaveBeenLastCalledWith({ stage: 'STOPPED', page: 1, size: 20 })
     expect(wrapper.text()).toContain('중단된 서비스')
     expect(wrapper.find('thead').text()).toContain('중단일')
-    expect(wrapper.find('thead').text()).toContain('비활성 예정일')
+    expect(wrapper.find('thead').text()).toContain('삭제 예정일')
     const row = wrapper.findAll('tbody tr')[0]
     expect(row?.text()).toContain('재고 대시보드')
     expect(row?.text()).toContain('10.01')
@@ -295,15 +295,15 @@ describe('ServiceListView', () => {
     expect(wrapper.find('form[role="search"]').exists()).toBe(false)
   })
 
-  it('비활성 카드를 누르면 비활성일·백업 삭제일 표를 보여준다', async () => {
+  it('비활성 카드를 누르면 삭제일·이전 백업 만료일 표를 보여준다', async () => {
     const { wrapper } = await mountView()
 
-    await card(wrapper, '비활성')?.trigger('click')
+    await card(wrapper, '삭제')?.trigger('click')
     await flushPromises()
 
     expect(getCleanupList).toHaveBeenLastCalledWith({ stage: 'DISPOSED', page: 1, size: 20 })
-    expect(wrapper.find('thead').text()).toContain('비활성일')
-    expect(wrapper.find('thead').text()).toContain('백업 삭제일')
+    expect(wrapper.find('thead').text()).toContain('삭제일')
+    expect(wrapper.find('thead').text()).toContain('이전 백업 만료일')
     expect(wrapper.text()).toContain('해당 단계의 서비스가 없습니다.')
   })
 

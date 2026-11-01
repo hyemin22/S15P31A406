@@ -85,7 +85,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             assertEquals(date(10, 15), state.detectedOn)
             assertEquals(date(10, 15), state.enteredOn)
             assertNull(state.notifiedOn)
-            assertNull(state.nextStageOn)
+            assertEquals(state.detectedOn, state.nextStageOn)
         }
 
         @Test
@@ -165,8 +165,8 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(date(10, 13), state.notifiedOn)
             assertEquals(date(10, 20), state.respondUntil)
-            assertEquals(date(10, 20), state.nextStageOn)
-            assertEquals(0, state.daysLeft(TODAY))
+            assertEquals(date(10, 1), state.nextStageOn)
+            assertEquals(-19, state.daysLeft(TODAY))
             assertTrue(state.autoStopTarget)
         }
 
@@ -179,7 +179,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertTrue(state.inactive)
             assertNull(state.notifiedOn)
-            assertFalse(state.autoStopTarget)
+            assertTrue(state.autoStopTarget)
         }
 
         @Test
@@ -251,7 +251,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(Stage.STOPPED, state.stage)
             assertEquals(date(10, 19), state.enteredOn)
-            assertEquals(date(11, 18), state.nextStageOn)
+            assertEquals(LocalDate.of(2027, 1, 17), state.nextStageOn)
             assertEquals("backup/1/20261019003105.dump", state.latestBackup?.key)
             assertEquals(OperationStatus.SUCCEEDED, state.lastOperation?.status)
         }
@@ -264,7 +264,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             val disposed = insertApp(status = AppStatus.DISPOSED)
             insertEvent(disposed, LifecycleEventType.DISPOSED, kst(10, 1))
 
-            assertEquals(date(11, 30), find(archived).nextStageOn)
+            assertEquals(LocalDate.of(2027, 1, 29), find(archived).nextStageOn)
             assertEquals(date(12, 30), find(disposed).nextStageOn)
         }
 
@@ -318,7 +318,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(BackupTarget.APP_DB, find(published).backupTarget)
             // 공개 DB가 없으면 이전 판정이고, 테이블명이 없는 앱 전용 테이블은 백업할 데이터가 없습니다(0011).
-            assertEquals(BackupTarget.NONE, find(testOnly).backupTarget)
+            assertEquals(BackupTarget.APP_DB, find(testOnly).backupTarget)
         }
 
         @Test

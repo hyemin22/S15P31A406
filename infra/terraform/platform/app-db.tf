@@ -194,7 +194,7 @@ data "aws_iam_policy_document" "platform_app_db" {
   }
 
   # 이전 공개 DB를 백업하고(공개 승인 전환) 롤백 때 복원합니다. 운영 관리 버킷의 backup/{프로젝트 ID}/db/ 아래만 쓰고 읽습니다.
-  # 지우지 않고, 버킷 수명 주기(backup/ 90일)가 정리합니다.
+  # 이전 버전 백업은 backup/ 90일 수명 주기로 정리합니다. 중단 백업은 stopped/ 아래에 두고 복구·최종 삭제에서 지웁니다.
   statement {
     sid = "AppDbBackups"
     actions = [
@@ -203,7 +203,28 @@ data "aws_iam_policy_document" "platform_app_db" {
       "s3:AbortMultipartUpload",
       "s3:ListMultipartUploadParts",
     ]
-    resources = ["${aws_s3_bucket.this["ops"].arn}/backup/*/db/*"]
+    resources = ["${aws_s3_bucket.this["ops"].arn}/backup/*", "${aws_s3_bucket.this["ops"].arn}/stopped/*"]
+  }
+
+  statement {
+    sid       = "ListAppBackups"
+    actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.this["ops"].arn]
+  }
+  statement {
+    sid       = "DeleteAppBackups"
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["${aws_s3_bucket.this["ops"].arn}/backup/*", "${aws_s3_bucket.this["ops"].arn}/stopped/*"]
+  }
+  statement {
+    sid       = "ProtectAndDeleteAppImages"
+    actions   = ["ecr:BatchGetImage", "ecr:PutImage", "ecr:DeleteRepository"]
+    resources = ["arn:aws:ecr:${var.region}:${local.account_id}:repository/${var.app_ecr_prefix}/*"]
+  }
+  statement {
+    sid       = "FindAppImageRepositories"
+    actions   = ["ecr:DescribeRepositories"]
+    resources = ["*"]
   }
 }
 
@@ -221,7 +242,17 @@ data "aws_iam_policy_document" "ops_app_db_backup" {
   statement {
     sid       = "ConnectAppProdAdminForBackup"
     actions   = ["rds-db:connect"]
-    resources = ["${local.rds_dbuser_arn_prefix}/app-*.prod-admin"]
+    resources = ["${local.rds_dbuser_arn_prefix}/app-*.prod-admin", "${local.rds_dbuser_arn_prefix}/app-*.dev-admin"]
+  }
+  statement {
+    sid       = "ListStoppedBackupVersions"
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.this["ops"].arn]
+  }
+  statement {
+    sid       = "DeleteRestoredStoppedBackups"
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["${aws_s3_bucket.this["ops"].arn}/stopped/*"]
   }
 }
 

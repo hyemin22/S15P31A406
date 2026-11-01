@@ -393,6 +393,38 @@ class DeployManifestService(
         return listOfNotNull(routing.dev?.let { RouteEnv.DEV to it.release }, routing.prod?.let { RouteEnv.PROD to it.release }).toMap()
     }
 
+    /** 중단 복구에 필요한 DB 이름이다. dev/prod가 같은 release를 쓰면 하나만 돌려준다. */
+    fun databaseNames(app: App): List<String> {
+        if (!store.isEnabled || app.type.isStatic) return emptyList()
+        val directory = AppDirectory(app)
+        return runningTargets(directory)
+            .values
+            .distinct()
+            .mapNotNull { release ->
+                ReleaseManifest.parse(store.read(directory.releaseFile(release)))?.database?.name
+            }.distinct()
+    }
+
+    /** 실행 정지 설정이 Argo CD에 반영됐는지 확인한다. DB를 지우기 전에 호출한다. */
+    fun isStopped(app: App): Boolean {
+        if (app.type.isStatic) return true
+        check(store.isEnabled && argoCd.isEnabled) { "GitOps 실행 상태 확인 설정이 필요합니다" }
+        val directory = AppDirectory(app)
+        return runningTargets(directory).values.distinct().all { release ->
+            val text = store.read(directory.releaseFile(release))
+            val manifest = ReleaseManifest.parse(text) ?: return@all false
+            if (manifest.replicas != 0) return@all false
+            val application = argoCd.findApplication(directory.releaseApplication(release)) ?: return@all false
+            val latest = store.findLatestCommit(directory.releaseFile(release)) ?: return@all false
+            val revision = application.syncRevision ?: return@all false
+            application.isSynced &&
+                application.isHealthy &&
+                !application.isOperationFailed &&
+                application.operationPhase != "Running" &&
+                store.isAncestor(latest.sha, revision)
+        }
+    }
+
     /** 새 release에 적을 지금의 환경 변수입니다. 저장소가 꺼져 있거나 변수가 없으면 null입니다. */
     private fun currentEnv(app: App): AppEnvRelease? =
         if (appEnvStore.isEnabled) AppEnvRelease.of(appEnvStore.list(checkNotNull(app.id))) else null

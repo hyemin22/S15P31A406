@@ -31,7 +31,7 @@ import java.time.LocalTime
  * 3. 관리자 알림(9.3.3)
  * 4. 자동 중지(9.3.7)
  * 5. 폐기 예고(9.3.8)
- * 6. 폐기(9.3.9). 중지 30일 뒤이고, 2단계(ADR 0033) 전에 보관된 앱도 넘긴다.
+ * 6. 삭제(9.3.9). 중단 90일 뒤이고, 이전 보관 앱도 같은 기한을 적용한다.
  * 7. 최종 정리(9.3.14). 비활성 앱의 백업 삭제일에 실행 자원을 지운다.
  * 8. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
  *
@@ -105,7 +105,7 @@ class CleanupBatch(
     }
 
     /**
-     * 현업자 알림(9.3.2): `OWNER_NOTIFIED`(응답 기한 = 오늘 + 7일)와 알림을 한 트랜잭션으로 남긴다.
+     * 현업자 알림(9.3.2): `OWNER_NOTIFIED`(중단 예정일 = 오늘)와 알림을 한 트랜잭션으로 남긴다.
      * 담당자가 퇴사했으면 알림은 관리자에게 가고, 기록에 담당 변경·연장이 필요하다고 남긴다.
      */
     private fun notifyOwner(
@@ -140,8 +140,8 @@ class CleanupBatch(
             notificationSender.send(
                 NotificationMessage.forApp(
                     NotificationMessage.title("사용 확인", app.name),
-                    "${app.name}이(가) 30일간 사용되지 않았습니다.\n마지막 접속: $lastAccess\n응답 기한: $respondUntil\n" +
-                        "응답 기한까지 사용 기간을 연장하거나 앱을 쓰지 않으면 자동으로 중단하고, 중단 30일 뒤 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.",
+                    "${app.name}이(가) 30일간 사용되지 않았습니다.\n마지막 접속: $lastAccess\n중단 예정일: $respondUntil\n" +
+                        "30일 미접속으로 백업 후 중단합니다. 중단 후 90일 동안 복구할 수 있고, 이후 저장소와 전용 리소스를 영구 삭제합니다.",
                     appId,
                 ),
                 // 담당자가 퇴사했으면 모든 관리자에게 돌린다(기본 동작).
@@ -190,9 +190,9 @@ class CleanupBatch(
             notificationSender.send(
                 NotificationMessage.forApp(
                     NotificationMessage.title("비활성 예고", app.name),
-                    "중단된 앱을 ${state.nextStageOn}에 비활성으로 바꿉니다.\n" +
-                        "비활성으로 바꾸면 앱 데이터를 백업한 뒤 지웁니다. 백업은 90일 보관하고, 그동안 관리자가 백업으로 복구할 수 있습니다.\n" +
-                        "계속 쓰려면 비활성 예정일 전에 관리자에게 재시작을 요청하세요.",
+                    "중단된 앱을 ${state.nextStageOn}에 영구 삭제합니다.\n" +
+                        "저장소·이미지·백업과 전용 리소스를 삭제하면 복구할 수 없습니다.\n" +
+                        "계속 쓰려면 삭제 예정일 전에 관리자에게 복구를 요청하세요.",
                     appId,
                 ),
                 NotificationRecipients(owners = listOf(app.owner), admins = true),
@@ -210,7 +210,12 @@ class CleanupBatch(
     ) {
         transactionTemplate.executeWithoutResult {
             val state = lockAndFind(appId, today) ?: return@executeWithoutResult
-            if (!state.autoStopTarget || state.autoStopHalted) return@executeWithoutResult
+            if (!state.autoStopTarget ||
+                state.autoStopHalted ||
+                lifecycleStateRepository.hasRecentAccess(appId, today)
+            ) {
+                return@executeWithoutResult
+            }
             val result = operationStarter.start(appId, Operation.STOP, actorId = null, reason = AUTO_STOP_REASON)
             if (result !is StartResult.Started) log.info("정리 배치가 자동 중단을 시작하지 않았습니다. appId={}, result={}", appId, result)
         }
@@ -226,20 +231,8 @@ class CleanupBatch(
         appId: Long,
         today: LocalDate,
     ) {
-        deploymentRuntimeClient.deleteResources(appId)
-        deploymentRuntimeClient.deleteConfig(appId)
-        transactionTemplate.executeWithoutResult {
-            val state = lockAndFind(appId, today) ?: return@executeWithoutResult
-            if (!state.purgeDue(today)) return@executeWithoutResult
-            lifecycleEventRecorder.record(appId, LifecycleEventType.PURGED, actorId = null)
-            notificationSender.send(
-                NotificationMessage.forApp(
-                    NotificationMessage.title("최종 정리", app(appId).name),
-                    "백업 삭제일이 되어 앱 주소·실행 자원을 지웠습니다.\n더는 복구할 수 없고, 앱 이름·도메인은 다른 앱이 쓸 수 있습니다.",
-                    appId,
-                ),
-                NotificationRecipients(admins = true),
-            )
+        operationStarter.start(appId, Operation.DISPOSE, actorId = null, reason = "복구 기한 만료") {
+            lifecycleStateRepository.findByAppIds(listOf(appId), today).firstOrNull()?.purgeDue(today) == true
         }
     }
 
@@ -292,7 +285,7 @@ class CleanupBatch(
 
     private companion object {
         /** 현업자 알림의 응답 기한(기능 명세서 9.3.2, 오늘 + 7일) */
-        const val RESPOND_DAYS = 7L
+        const val RESPOND_DAYS = 0L
 
         /** 현업자 알림 뒤 관리자에게 알리기까지의 날 수(9.3.3) */
         const val ADMIN_NOTIFY_AFTER_DAYS = 3L

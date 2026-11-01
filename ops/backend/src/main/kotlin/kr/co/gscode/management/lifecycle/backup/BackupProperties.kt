@@ -7,6 +7,8 @@ import java.time.Duration
 @ConfigurationProperties("gscode.backup")
 class BackupProperties(
     val mode: String = "fake",
+    val auth: String = "iam",
+    val localPasswordKey: String = "",
     val sharedTablesMode: String = "fake",
     val host: String = "localhost",
     val port: Int = 5432,

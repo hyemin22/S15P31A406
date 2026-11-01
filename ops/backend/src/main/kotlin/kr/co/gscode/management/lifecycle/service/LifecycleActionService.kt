@@ -36,7 +36,16 @@ class LifecycleActionService(
      * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
      * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
      */
-    fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null)
+    fun restart(projectId: Long): OperationStartedResponse =
+        start(projectId, Operation.RESTART, reason = null) {
+            lifecycleStateService.find(projectId, LocalDate.now(clock))?.nextStageOn?.isAfter(LocalDate.now(clock)) != false
+        }
+
+    /** 중단된 앱과 전용 리소스를 영구 삭제한다. */
+    fun delete(
+        projectId: Long,
+        reason: String,
+    ): OperationStartedResponse = start(projectId, Operation.DISPOSE, reason)
 
     /**
      * 비활성 앱의 백업 복구를 시작합니다(LC-04, 기능 명세서 9.3.12). 끝나면 중단(`STOPPED`) 상태가 되고, 재시작(OPS-07)하면 다시 쓸 수 있습니다.

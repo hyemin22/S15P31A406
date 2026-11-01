@@ -4,8 +4,10 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
+import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
@@ -36,6 +38,8 @@ class RestartProcedure(
     private val notificationSender: NotificationSender,
     private val entityManager: EntityManager,
     private val clock: Clock,
+    private val appBackup: AppBackup,
+    private val progress: ExecutionProgress,
 ) : OperationProcedure {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -43,6 +47,7 @@ class RestartProcedure(
 
     override val steps =
         listOf(
+            OperationStep("RESTORE_DATA", ::restoreData),
             OperationStep("RESUME_EXECUTION", ::resumeExecution),
             OperationStep("STARTUP_TIMEOUT", ::awaitStartup),
             OperationStep("GRANT_ACCESS", ::grantAccess),
@@ -55,7 +60,7 @@ class RestartProcedure(
         appRuntimeRepository.updateStatus(app.appId, if (AppEnv.PROD in app.environments) AppStatus.OPERATING else AppStatus.DEVELOPING)
         appRuntimeRepository.updateExpiresAt(app.appId, expiresAt)
         notifyRestarted(operation, expiresAt)
-        return Completion()
+        return Completion(backupKey = appRuntimeRepository.findStoppedBackupKey(operation.appId))
     }
 
     /** 실패 알림(9.3.10, 9.4.1): 재시작 실패는 담당자와 관리자가 받는다. */
@@ -98,24 +103,33 @@ class RestartProcedure(
         val app = runtime(operation)
         if (!app.hasExecution) return StepResult.Next
         val result =
-            log.callStep(operation, "배포 플랫폼에 실행 재개를 요청하지 못했습니다", { rollback(app, it) }) {
-                app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = true) }
+            log.callStep(operation, "배포 플랫폼에 실행 재개를 요청하지 못했습니다", { rollback(app, it, operation.startedEventId) }) {
+                app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = true, operation.startedEventId) }
             }
         if (result != StepResult.Next) return result
-        startupCheck.markStarting(app, operation)
+        val started = progress.markStarted(operation)
+        startupCheck.markStarting(app, operation.copy(startedAt = started))
         return StepResult.Next
     }
 
     /** 기준 환경이 정상이 될 때까지 기다린다([StartupCheck]). 기동하지 못하면 되돌린다. */
     private fun awaitStartup(operation: RunningOperation): StepResult {
         val app = runtime(operation)
-        return startupCheck.await(app, operation) { rollback(app, it) }
+        val started = progress.findStarted(operation) ?: operation.startedAt
+        return startupCheck.await(app, operation.copy(startedAt = started)) { rollback(app, it, operation.startedEventId) }
     }
 
     private fun grantAccess(operation: RunningOperation): StepResult =
         log.callStep(operation, "데이터 권한을 다시 부여하지 못했습니다", { StepResult.Retry(it) }) {
             appRuntimeRepository.grantDataAccess(operation.appId)
         }
+
+    private fun restoreData(operation: RunningOperation): StepResult {
+        val key = appRuntimeRepository.findStoppedBackupKey(operation.appId) ?: return StepResult.Next
+        return log.callStep(operation, "앱 DB를 복구하지 못했습니다") {
+            appBackup.restore(operation.appId, key, BackupTarget.APP_DB)
+        }
+    }
 
     /**
      * 중지 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 실행을 다시 멈춘다.
@@ -124,11 +138,12 @@ class RestartProcedure(
     private fun rollback(
         app: AppRuntime,
         detail: String,
+        operationId: Long,
     ): StepResult {
         if (app.hasExecution) {
             for (env in app.environments) {
                 try {
-                    deploymentRuntimeClient.setExecution(app.appId, env, running = false)
+                    deploymentRuntimeClient.setExecution(app.appId, env, running = false, operationId)
                 } catch (e: Exception) {
                     log.error("재시작 실패 뒤 실행을 다시 멈추지 못했습니다. appId={}, env={}", app.appId, env, e)
                 }

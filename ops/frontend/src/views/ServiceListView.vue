@@ -64,8 +64,8 @@ const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED', 'DISPOSED']
 
 /** 정리 단계 표의 열 이름: 단계 진입일, 다음 단계 예정일 */
 const STAGE_COLUMNS: Record<CleanupStageCard, { entered: string; next: string }> = {
-  STOPPED: { entered: '중단일', next: '비활성 예정일' },
-  DISPOSED: { entered: '비활성일', next: '백업 삭제일' },
+  STOPPED: { entered: '중단일', next: '삭제 예정일' },
+  DISPOSED: { entered: '삭제일', next: '이전 백업 만료일' },
 }
 type CleanupStageCard = 'STOPPED' | 'DISPOSED'
 const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED', 'DISPOSED']
@@ -414,16 +414,16 @@ function onRowClick(row: { projectId: number }) {
       label="중단"
       :value="formatNumber(summary.stopped.count)"
       unit="개"
-      detail="30일 뒤 비활성"
+      detail="90일 뒤 삭제"
       selectable
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"
     />
     <KpiItem
-      label="비활성"
+      label="삭제"
       :value="disposedCount === null ? '-' : formatNumber(disposedCount)"
       unit="개"
-      detail="백업 90일 보관"
+      detail="전용 리소스 정리"
       selectable
       :active="activeCard === 'DISPOSED'"
       @select="selectCard('DISPOSED')"
@@ -435,7 +435,7 @@ function onRowClick(row: { projectId: number }) {
 
   <SectionCard
     :title="
-      stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '비활성 서비스' : '서비스'
+      stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '삭제된 서비스' : '서비스'
     "
   >
     <!-- 상태·타입·헬스·정렬은 고르면 바로 다시 불러오고, 검색어는 검색 버튼(Enter)으로 겁니다. -->

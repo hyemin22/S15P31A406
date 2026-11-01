@@ -1,0 +1,47 @@
+# 앱 최종 삭제 전 Argo CD Application 제거를 확인하고, 전용 Namespace를 지웁니다.
+# 앱 경계(app-<양의 정수>)와 운영 관리 DISPOSE 작업은 AppLifecycleService·AppPurgeResources가 확인합니다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-app-lifecycle
+subjects:
+  - kind: ServiceAccount
+    name: gscode-platform
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+  namespace: argocd
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-app-lifecycle
+subjects:
+  - kind: ServiceAccount
+    name: gscode-platform
+    namespace: {{ .Release.Namespace }}

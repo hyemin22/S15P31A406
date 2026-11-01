@@ -193,6 +193,47 @@ class AppDatabaseService(
         log.info("앱의 앱 DB를 모두 지웠습니다. appId={}", appId)
     }
 
+    /** 앱 실행과 SQL 콘솔을 막은 다음 백업 직전에 부른다. */
+    fun quiesce(appId: Long) {
+        val live = repository.findLive(appId)
+        if (live.isEmpty()) return
+        live.filter { r.provisioner.databaseExists(it.name) }.forEach { r.provisioner.quiesce(appId, it.env, it.name) }
+    }
+
+    /** 삭제 직전 백업 객체와 덤프 형식을 다시 확인한다. 실패하면 DB를 지우지 않는다. */
+    fun verifyBackup(
+        appId: Long,
+        key: String,
+    ) {
+        require(key.startsWith("stopped/$appId/") || key.startsWith("backup/$appId/")) { "다른 앱의 백업입니다" }
+        r.backups.withDownload(key) { r.tools.verify(it) }
+    }
+
+    /** 중단 백업으로 원래 DB 이름을 복원한다. 실패한 복원은 삭제해 예약을 반환하며, 완료한 DB는 다시 덮어쓰지 않는다. */
+    fun restoreStopped(
+        appId: Long,
+        names: List<String>,
+        backupKey: String,
+    ) {
+        require(backupKey.startsWith("stopped/$appId/") || backupKey.startsWith("backup/$appId/")) { "다른 앱의 백업입니다" }
+        prepareApp(appId)
+        names.distinct().forEach { name ->
+            val original = checkNotNull(repository.findByName(appId, name)) { "복구할 앱 DB 기록이 없습니다" }
+            if (original.status == AppDatabaseStatus.ACTIVE) return@forEach
+            check(original.status in setOf(AppDatabaseStatus.DROPPED, AppDatabaseStatus.CREATING)) { "복구할 수 없는 앱 DB 상태입니다" }
+            val target = r.capacity.reserveDropped(original.id)
+            try {
+                // 앞선 실행이 물리 DB를 만든 직후 끊겼어도 빈 DB부터 같은 백업을 복원한다.
+                r.provisioner.dropDatabase(target.name)
+                restoreBackup(target.id, backupKey)
+                activate(target.id)
+            } catch (e: Exception) {
+                discardQuietly(target.id)
+                throw e
+            }
+        }
+    }
+
     /** 앱 DB 크기를 재서 `app_database`에 남깁니다(1분 측정, 13절). 주기 실행과 알림은 부르는 쪽이 정합니다. */
     fun measureSizes(): Map<String, Long> = r.provisioner.databaseSizes().also(repository::updateSizes)
 

@@ -126,6 +126,9 @@ dependencies {
     implementation("software.amazon.awssdk:rds") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
+    implementation("software.amazon.awssdk:ecr") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     implementation("software.amazon.awssdk:cloudwatch") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }

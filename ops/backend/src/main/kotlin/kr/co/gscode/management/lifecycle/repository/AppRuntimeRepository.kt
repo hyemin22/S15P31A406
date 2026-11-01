@@ -19,6 +19,25 @@ import java.time.OffsetDateTime
 class AppRuntimeRepository(
     private val jdbcClient: JdbcClient,
 ) {
+    /** 아직 회수되지 않은 앱 DB가 있는지 확인한다. 재시도 백업은 별도로 조회한다. */
+    fun hasAppDatabase(appId: Long): Boolean =
+        jdbcClient
+            .sql("SELECT EXISTS (SELECT 1 FROM app_database WHERE app_id = :id AND status <> 'DROPPED')")
+            .param("id", appId)
+            .query(Boolean::class.java)
+            .single()
+
+    /** 마지막 중단 작업의 백업이다. 과거 재시작 뒤의 백업은 다시 쓰지 않는다. */
+    fun findStoppedBackupKey(appId: Long): String? =
+        jdbcClient
+            .sql(
+                "SELECT CASE WHEN event_type = 'STOPPED' AND backup_key LIKE 'stopped/%' THEN backup_key END " +
+                    "FROM lifecycle_event WHERE app_id = :id AND event_type IN ('STOPPED', 'RESTORED') ORDER BY lifecycle_event_id DESC LIMIT 1",
+            ).param("id", appId)
+            .query(String::class.java)
+            .list()
+            .firstOrNull()
+
     /**
      * 앱의 타입과 배포된 환경을 조회한다.
      *

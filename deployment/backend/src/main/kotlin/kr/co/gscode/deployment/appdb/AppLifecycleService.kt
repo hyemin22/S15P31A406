@@ -1,0 +1,127 @@
+package kr.co.gscode.deployment.appdb
+
+import kr.co.gscode.deployment.deploy.domain.pipelineJobName
+import kr.co.gscode.deployment.gitlab.GitLabClient
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.jenkins.JenkinsClient
+import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.project.service.AppResourceService
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.stereotype.Service
+import java.sql.Connection
+
+/** 운영 관리의 중단·복구·최종 삭제 내부 계약. 같은 앱의 요청은 DB 세션 잠금으로 직렬화한다. */
+@Service
+class AppLifecycleService(
+    private val jdbc: JdbcTemplate,
+    private val apps: AppRepository,
+    private val databases: AppDatabaseRepository,
+    private val provider: AppDatabaseService,
+    private val manifests: DeployManifestService,
+    private val resources: AppResourceService,
+    private val gitLab: GitLabClient,
+    private val purgeResources: AppPurgeResources,
+    private val jenkins: JenkinsClient,
+) {
+    /** 실행 정지 반영을 확인한 다음 앱 DB의 연결을 닫는다. */
+    fun quiesce(
+        appId: Long,
+        operationId: Long,
+    ) = locked(appId, operationId, setOf("STOP")) { app ->
+        jenkins.stopAppPipelines(app.pipelineJobName)
+        check(app.developDeployStatus?.inProgress != true) { "확인용 배포 종료를 기다립니다" }
+        check(manifests.isStopped(app)) { "실행 정지가 아직 반영되지 않았습니다" }
+        purgeResources.protect(appId, listOfNotNull(app.developImageName, app.deployImageName))
+        provider.quiesce(appId)
+    }
+
+    /** 검증한 중단 백업이 있을 때만 DB·역할·접속 수단을 지운다. */
+    fun deleteDatabases(
+        appId: Long,
+        key: String?,
+        operationId: Long,
+    ) = locked(appId, operationId, setOf("STOP", "DISPOSE")) { _ ->
+        val live = databases.findLive(appId)
+        if (live.isNotEmpty()) provider.verifyBackup(appId, checkNotNull(key) { "삭제 전에 검증한 백업이 필요합니다" })
+        if (provider.isEnabled) provider.deleteApp(appId) else check(live.isEmpty()) { "앱 DB 기능이 꺼져 있습니다" }
+    }
+
+    /** 배포 정의의 DB 이름을 보존해 같은 이미지가 다시 연결되게 한다. */
+    fun restore(
+        appId: Long,
+        key: String,
+        operationId: Long,
+    ) = locked(appId, operationId, setOf("RESTART", "RESTORE")) { app ->
+        val names = manifests.databaseNames(app)
+        check(names.isNotEmpty()) { "복구할 DB 배포 정의가 없습니다" }
+        provider.restoreStopped(appId, names, key)
+    }
+
+    /** 다른 앱이 재사용하는 저장소는 보존하고 이 앱의 전용 리소스만 영구 삭제한다. */
+    fun purge(
+        appId: Long,
+        operationId: Long,
+    ) = locked(appId, operationId, setOf("DISPOSE")) { app ->
+        jenkins.deleteAppJob(app.pipelineJobName)
+        resources.removeResources(app)
+        purgeResources.removeNamespace(appId)
+        if (provider.isEnabled) provider.deleteApp(appId) else check(databases.findLive(appId).isEmpty())
+        app.repoUrl?.let { path ->
+            val referenced =
+                jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM app WHERE app_id <> ? AND repo_url = ? AND (status <> 'DISPOSED' OR ops_app_restorable(app_id)))",
+                    Boolean::class.java,
+                    appId,
+                    path,
+                ) == true
+            if (!referenced) gitLab.deleteProject(path)
+        }
+        val images =
+            jdbc.queryForList("SELECT image_name FROM publish_request WHERE app_id = ?", String::class.java, appId) +
+                listOfNotNull(app.developImageName, app.deployImageName)
+        purgeResources.removeArtifacts(appId, images.filterNotNull())
+        purgeResources.removeFiles(appId, app.pipelineJobName)
+    }
+
+    private fun <T> locked(
+        appId: Long,
+        operationId: Long,
+        operations: Set<String>,
+        action: (App) -> T,
+    ): T {
+        val dataSource = checkNotNull(jdbc.dataSource)
+        return dataSource.connection.use { connection ->
+            if (!connection.lock(appId, acquire = true)) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+            try {
+                val app = apps.findById(appId).orElseThrow { BusinessException(ErrorCode.PROJECT_NOT_FOUND) }
+                val operation = jdbc.queryForObject("SELECT ops_app_current_operation(?)", String::class.java, appId)
+                val current =
+                    jdbc
+                        .queryForList(
+                            "SELECT lifecycle_event_id FROM ops_app_running_operation(?)",
+                            Long::class.java,
+                            appId,
+                        ).singleOrNull()
+                if (operation !in operations || current != operationId) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
+                action(app)
+            } finally {
+                connection.lock(appId, acquire = false)
+            }
+        }
+    }
+
+    private fun Connection.lock(
+        appId: Long,
+        acquire: Boolean,
+    ): Boolean =
+        prepareStatement("SELECT ${if (acquire) "pg_try_advisory_lock" else "pg_advisory_unlock"}(1094995020, ?)").use {
+            it.setInt(1, Math.toIntExact(appId))
+            it.executeQuery().use { rs ->
+                rs.next()
+                rs.getBoolean(1)
+            }
+        }
+}

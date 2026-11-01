@@ -202,6 +202,21 @@ class GitLabDeployManifestStore(
         }
     }
 
+    override fun findLatestCommit(path: String): ManifestCommit? =
+        call {
+            restClient
+                .get()
+                .uri(
+                    "/projects/{id}/repository/commits?ref_name={ref}&path={path}&per_page=1",
+                    properties.projectPath,
+                    properties.branch,
+                    path,
+                ).retrieve()
+                .body(Array<GitLabCommit>::class.java)
+                ?.firstOrNull()
+                ?.toManifestCommit()
+        }
+
     /** 설정이 없거나 네트워크 오류가 나면 ERR-COMMON-07로 바꿉니다. */
     private fun <T> call(block: () -> T): T {
         if (!isEnabled) {

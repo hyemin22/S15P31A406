@@ -92,7 +92,14 @@ data class LifecycleState(
         if (PlatformRole.ADMIN !in roles || currentOperation != null) return emptyList()
         return when (status) {
             AppStatus.DEVELOPING, AppStatus.OPERATING -> listOf(AppAction.STOP, AppAction.EXTEND, AppAction.CHANGE_OWNER)
-            AppStatus.STOPPED -> listOf(AppAction.RESTART)
+            AppStatus.STOPPED ->
+                if (nextStageOn?.isAfter(today) !=
+                    false
+                ) {
+                    listOf(AppAction.RESTART, AppAction.DELETE)
+                } else {
+                    listOf(AppAction.DELETE)
+                }
             // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없고, 다음 정리 배치가 폐기한다.
             AppStatus.ARCHIVED -> emptyList()
             AppStatus.DISPOSED -> if (canRestore(today)) listOf(AppAction.RESTORE) else emptyList()
@@ -170,6 +177,7 @@ data class StageCounts(
 
 /** 앱에 할 수 있는 동작(API 명세서 `Action`). */
 enum class AppAction {
+    DELETE,
     STOP,
     RESTART,
 

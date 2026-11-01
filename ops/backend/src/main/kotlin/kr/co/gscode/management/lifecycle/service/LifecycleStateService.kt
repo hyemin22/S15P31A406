@@ -16,6 +16,12 @@ import java.time.LocalDate
 class LifecycleStateService(
     private val lifecycleStateRepository: LifecycleStateRepository,
 ) {
+    /** 오늘 접속까지 포함해 자동 중단을 막을 최근 접속이 있는지 확인한다. */
+    fun hasRecentAccess(
+        appId: Long,
+        today: LocalDate,
+    ): Boolean = lifecycleStateRepository.hasRecentAccess(appId, today)
+
     /**
      * 앱 하나의 파생 상태를 조회한다.
      *

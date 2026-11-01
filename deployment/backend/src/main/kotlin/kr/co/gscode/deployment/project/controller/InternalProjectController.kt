@@ -50,7 +50,7 @@ class InternalProjectController(
     fun execution(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: ExecutionRequest,
-    ) = internalProjectService.setExecution(projectId, checkNotNull(request.env), checkNotNull(request.running))
+    ) = internalProjectService.setExecution(projectId, checkNotNull(request.env), checkNotNull(request.running), request.operationId)
 
     /** 실행 자원 제거(운영 관리 최종 정리). 비활성 앱도 두 환경을 한 번에 지웁니다. 성공하면 204입니다. */
     @DeleteMapping("/{projectId}/resources")
@@ -65,7 +65,7 @@ class InternalProjectController(
     fun cancelReview(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: CancelReviewRequest,
-    ) = internalProjectService.cancelReview(projectId, checkNotNull(request.reason), request.actorId)
+    ) = internalProjectService.cancelReview(projectId, checkNotNull(request.reason), request.actorId, request.operationId)
 
     private companion object {
         /** 운영 관리 앱 목록 한 페이지의 최대 크기와 같습니다. */

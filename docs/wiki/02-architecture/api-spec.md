@@ -905,3 +905,21 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.
 
 앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.
+
+## 앱 중단·복구·최종 삭제 내부 계약 (INT-07~10, S15P31A406-350·123)
+
+[ADR 0039](adr/0039-stop-backup-restore-delete.md). 운영 관리가 순서·재시도를 조율하고 배포 플랫폼이 앱 DB·역할·Pod Identity·GitOps·전용 리소스를 정리합니다. 공용 RDS·버킷·클러스터는 삭제하지 않습니다. 최종 성공 시 운영 관리가 `DISPOSED`·`PURGED`를 기록하며 감사 행은 보존합니다.
+
+| ID | 이름 | Method | URL | 권한 | MCP Tool |
+| --- | --- | --- | --- | --- | --- |
+| INT-07 | 실행 정지 반영·쓰기 차단 | POST | `/internal/v1/projects/{projectId}/quiesce` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 (`@McpExcluded`) |
+| INT-08 | 백업 검증 후 앱 DB 삭제 | POST | `/internal/v1/projects/{projectId}/database/delete` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
+| INT-09 | 중단 DB 복원 | POST | `/internal/v1/projects/{projectId}/database/restore` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
+| INT-10 | 앱 전용 리소스 영구 삭제 | DELETE | `/internal/v1/projects/{projectId}/purge` | 운영 관리 서비스 토큰 | 제외: 되돌릴 수 없는 내부 정리 |
+
+- 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-07·08은 STOP, INT-09는 RESTART·RESTORE, INT-10은 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
+- INT-08·09 본문은 `{backupKey}`입니다. 복구에는 공백 아닌 키가 필수이며, 삭제도 살아 있는 DB가 있으면 키가 필요합니다. 앱 경계는 `stopped/{projectId}/` 또는 이전 `backup/{projectId}/`로 확인합니다. 새 백업은 공개 DB 우선, 공개 전이면 테스트 DB입니다.
+- 성공 204, 입력 누락 400 ERR-COMMON-01, 앱 없음 404 ERR-PROJ-01, 작업 불일치 409 ERR-SVC-01입니다. 외부 실패·미반영은 성공 응답으로 숨기지 않습니다. 운영 관리가 열린 작업을 재시도합니다.
+- INT-03 실행 변경·INT-05 심사 취소 본문에 `operationId`를 추가합니다. 진행 중 작업이 있으면 시작 ID를 요구하고 검증합니다. 작업이 없는 이전 호출 계약만 ID 생략을 허용합니다.
+- 최종 삭제는 이관 저장소·다른 앱의 이미지 참조를 보존합니다. 앱 빌드·Jenkins Job·배포 정의·설정·Namespace·남은 DB·역할·Pod Identity·GitLab·ECR·S3 백업·정적 파일·썸네일의 전용 자원을 정리합니다. S3는 객체 버전·삭제 마커까지 제거합니다.
+- 운영 관리 LC-03은 `DELETE /api/v1/admin/services/{projectId}`, 관리자·사유 필수·중단 앱 대상·202 DISPOSE입니다. `allowedActions`에 DELETE가 추가됩니다. OPS-07은 DB 복원과 동일 digest 기동을 포함하는 중단 복구이며, 신규 삭제 앱은 복구할 수 없습니다. 이전 LC-04는 과거 비활성 앱의 복구 기한만 유지합니다.

@@ -25,6 +25,21 @@ import java.time.OffsetDateTime
 class LifecycleStateRepository(
     private val jdbcClient: JdbcClient,
 ) {
+    /** 일별 동기화 전인 오늘 접속도 자동 중단 직전에 확인한다. */
+    fun hasRecentAccess(
+        appId: Long,
+        today: LocalDate,
+    ): Boolean =
+        jdbcClient
+            .sql(
+                "SELECT EXISTS (SELECT 1 FROM app_daily_access a JOIN member m ON m.member_id = a.member_id " +
+                    "WHERE a.app_id = :id AND a.access_date BETWEEN :since AND :today AND m.role NOT IN ('ADMIN','REVIEWER'))",
+            ).param("id", appId)
+            .param("since", today.minusDays(29))
+            .param("today", today)
+            .query(Boolean::class.java)
+            .single()
+
     /**
      * 앱들의 파생 상태를 조회한다.
      *

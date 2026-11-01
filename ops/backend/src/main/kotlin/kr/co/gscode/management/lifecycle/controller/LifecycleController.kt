@@ -18,6 +18,7 @@ import kr.co.gscode.management.lifecycle.service.ExtensionService
 import kr.co.gscode.management.lifecycle.service.LifecycleActionService
 import kr.co.gscode.management.lifecycle.service.LifecycleQueryService
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -27,7 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "정리", description = "정리(Lifecycle): 정리 현황, 처리 이력, 중단·재시작 작업, 사용 기간 연장. 화면 이름은 STOPPED=중단, DISPOSED=비활성, INACTIVE=미접속")
+@Tag(name = "정리", description = "정리(Lifecycle): 정리 현황, 처리 이력, 중단·복구·영구 삭제 작업, 사용 기간 연장. 화면 이름은 STOPPED=중단, DISPOSED=삭제, INACTIVE=미접속")
 @RestController
 @RequestMapping("/api/v1")
 class LifecycleController(
@@ -35,6 +36,14 @@ class LifecycleController(
     private val lifecycleActionService: LifecycleActionService,
     private val extensionService: ExtensionService,
 ) {
+    @Operation(summary = "LC-03 앱 영구 삭제", description = "권한: 관리자. 중단 앱의 저장소와 전용 리소스를 영구 삭제합니다. 복구할 수 없습니다.")
+    @DeleteMapping("/admin/services/{projectId}")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun delete(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: StopRequest,
+    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.delete(projectId, checkNotNull(request.reason)))
+
     @Operation(
         summary = "LC-01 정리 현황",
         description =
@@ -73,10 +82,10 @@ class LifecycleController(
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.stop(projectId, checkNotNull(request.reason)))
 
     @Operation(
-        summary = "OPS-07 재시작",
+        summary = "OPS-07 중단 복구",
         description =
-            "권한: 관리자. 중단된 앱의 재시작 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
-                "기동 확인을 포함해 완료까지 최대 약 5분 40초 걸립니다. 중단(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+            "권한: 관리자. 중단된 앱의 DB 복원과 실행 재개를 시작하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
+                "DB 복원 후 실행을 재개하며, 기동 제한은 실행 재개 시점부터 계산합니다. 중단(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
     )
     @PostMapping("/services/{projectId}/restart")
     @ResponseStatus(HttpStatus.ACCEPTED)

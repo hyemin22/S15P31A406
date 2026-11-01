@@ -17,6 +17,36 @@ import org.springframework.stereotype.Component
 class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    override fun quiesceApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 실행 정지 반영을 확인하지 않습니다. projectId={}", projectId)
+    }
+
+    override fun deleteAppDatabases(
+        projectId: Long,
+        backupKey: String?,
+        operationId: Long,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 앱 DB를 삭제하지 않습니다. projectId={}", projectId)
+    }
+
+    override fun restoreAppDatabases(
+        projectId: Long,
+        backupKey: String,
+        operationId: Long,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 앱 DB를 복원하지 않습니다. projectId={}", projectId)
+    }
+
+    override fun purgeApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        log.warn("[가짜 배포 플랫폼] 앱 리소스를 최종 삭제하지 않습니다. projectId={}", projectId)
+    }
+
     override fun cancelReview(
         projectId: Long,
         reason: String,

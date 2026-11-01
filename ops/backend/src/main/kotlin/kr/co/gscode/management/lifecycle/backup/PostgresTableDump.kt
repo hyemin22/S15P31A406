@@ -3,12 +3,12 @@ package kr.co.gscode.management.lifecycle.backup
 import org.springframework.stereotype.Component
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 
 /** 셸을 거치지 않고 PostgreSQL 도구를 실행한다. 비밀번호는 인자가 아닌 자식 프로세스 환경으로만 전달한다. */
 @Component
 class PostgresTableDump(
     private val properties: BackupProperties,
+    private val process: PgBackupProcess = PgBackupProcess(properties),
 ) {
     fun precheck(tables: List<BackupTable>) {
         withDump(tables, schemaOnly = true) { }
@@ -68,35 +68,60 @@ class PostgresTableDump(
         )
     }
 
-    private fun run(command: List<String>) {
-        require(!properties.timeout.isNegative && !properties.timeout.isZero) { "백업 제한 시간은 양수여야 합니다" }
-        val process =
-            ProcessBuilder(command)
-                .apply {
-                    // 도구의 오류 출력에는 연결 정보 등이 포함될 수 있으므로 원문을 로그·예외에 싣지 않는다.
-                    redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    redirectError(ProcessBuilder.Redirect.DISCARD)
-                    environment().putAll(
-                        mapOf(
-                            "PGHOST" to properties.host,
-                            "PGPORT" to properties.port.toString(),
-                            "PGDATABASE" to properties.database,
-                            "PGUSER" to properties.username,
-                            "PGPASSWORD" to properties.password,
-                            "PGSSLMODE" to properties.sslMode,
-                            "PGCONNECT_TIMEOUT" to "10",
-                        ),
-                    )
-                }.start()
+    private fun run(command: List<String>) =
+        process.execute(
+            command,
+            mapOf(
+                "PGHOST" to properties.host,
+                "PGPORT" to properties.port.toString(),
+                "PGDATABASE" to properties.database,
+                "PGUSER" to properties.username,
+                "PGPASSWORD" to properties.password,
+                "PGSSLMODE" to properties.sslMode,
+                "PGCONNECT_TIMEOUT" to "10",
+            ),
+        )
+
+    /** 앱 DB 전체를 백업한다. 자격 증명은 자식 프로세스 환경으로만 넘긴다. */
+    fun <T> withDatabaseDump(
+        database: String,
+        username: String,
+        password: String,
+        sslMode: String,
+        schemaOnly: Boolean = false,
+        consume: (Path) -> T,
+    ): T {
+        val file = Files.createTempFile("gscode-app-backup-", ".dump")
         try {
-            check(process.waitFor(properties.timeout.toMillis(), TimeUnit.MILLISECONDS)) { "PostgreSQL 백업 도구 실행 시간이 초과되었습니다" }
-            check(process.exitValue() == 0) { "PostgreSQL 백업 도구가 실패했습니다(exit=${process.exitValue()})" }
+            val command =
+                mutableListOf(
+                    properties.pgDump,
+                    "--no-password",
+                    "--format=custom",
+                    "--no-owner",
+                    "--no-acl",
+                    "--exclude-schema=gscode_guard",
+                    "--lock-wait-timeout=10000",
+                    "--file=$file",
+                )
+            if (schemaOnly) command += "--schema-only"
+            process.execute(
+                command,
+                mapOf(
+                    "PGHOST" to properties.host,
+                    "PGPORT" to properties.port.toString(),
+                    "PGDATABASE" to database,
+                    "PGUSER" to username,
+                    "PGPASSWORD" to password,
+                    "PGSSLMODE" to sslMode,
+                    "PGCONNECT_TIMEOUT" to "10",
+                ),
+            )
+            check(Files.size(file) > 0) { "빈 백업 파일입니다" }
+            process.execute(listOf(properties.pgRestore, "--list", file.toString()), emptyMap())
+            return consume(file)
         } finally {
-            if (process.isAlive) {
-                process.descendants().forEach { it.destroyForcibly() }
-                process.destroyForcibly()
-                process.waitFor()
-            }
+            Files.deleteIfExists(file)
         }
     }
 }

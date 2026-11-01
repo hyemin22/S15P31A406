@@ -44,7 +44,7 @@ class RestoreProcedure(
             OperationStep("RESTORE_DATA", ::restoreData),
         )
 
-    /** 중단 상태로 돌린다. 복구한 날부터 다시 30일 뒤 비활성화 대상이 된다. */
+    /** 중단 상태로 돌린다. 복구한 날부터 다시 90일 뒤 최종 삭제 대상이 된다. */
     override fun complete(operation: RunningOperation): Completion {
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.STOPPED)
         val app = app(operation)
@@ -53,7 +53,7 @@ class RestoreProcedure(
             NotificationMessage.forApp(
                 NotificationMessage.title("비활성 복구", app.name),
                 "관리자가 백업으로 복구했습니다. 앱은 중단 상태이고, 재시작하면 다시 쓸 수 있습니다.\n" +
-                    "복구한 관리자: ${actor?.name ?: "-"}\n비활성 예정일: ${LocalDate.now(clock).plusDays(STOPPED_DAYS)}",
+                    "복구한 관리자: ${actor?.name ?: "-"}\n삭제 예정일: ${LocalDate.now(clock).plusDays(STOPPED_DAYS)}",
                 operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
@@ -109,7 +109,7 @@ class RestoreProcedure(
 
     private companion object {
         /** 중단 뒤 비활성화까지의 날 수(기능 명세서 9.3.9) */
-        const val STOPPED_DAYS = 30L
+        const val STOPPED_DAYS = 90L
 
         val FAILED_STEP_LABEL =
             mapOf(

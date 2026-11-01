@@ -92,4 +92,10 @@ enum class LifecycleEventType {
 
     /** 최종 정리(9.3.14). 비활성 앱의 백업 삭제일에 실행 자원을 지웠다. 이 뒤로는 복구할 수 없다. */
     PURGED,
+
+    /** 정상 복구를 커밋한 뒤 중단 백업을 삭제했다. */
+    BACKUP_DELETED,
+
+    /** DB 복원 뒤 최초 실행 재개 시각. 기동 유예는 이 기록부터 센다. */
+    EXECUTION_RESUMED,
 }

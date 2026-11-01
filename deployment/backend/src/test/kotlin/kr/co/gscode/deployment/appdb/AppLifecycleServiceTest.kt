@@ -1,0 +1,163 @@
+package kr.co.gscode.deployment.appdb
+
+import kr.co.gscode.common.rules.RuleStorageProperties
+import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
+import kr.co.gscode.deployment.jenkins.JenkinsClient
+import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.project.service.AppResourceService
+import kr.co.gscode.deployment.staticfile.StaticFileProperties
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.json.JsonMapper
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** 실제 플랫폼 DB와 가짜 외부 리소스로 앱 경계·작업 경계·이관 저장소 보존을 검증한다. */
+@IntegrationTest
+@Transactional
+class AppLifecycleServiceTest(
+    @Autowired private val jdbc: JdbcTemplate,
+    @Autowired private val apps: AppRepository,
+    @Autowired private val databases: AppDatabaseRepository,
+    @Autowired private val provider: AppDatabaseService,
+    @Autowired private val manifests: DeployManifestService,
+    @Autowired private val resources: AppResourceService,
+    @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val json: JsonMapper,
+) {
+    private val calls = mutableListOf<String>()
+    private var owner = 0L
+    private var template = 0L
+    private val purge =
+        object : AppPurgeResources(AppDbProperties(), jdbc, json, StaticFileProperties(), RuleStorageProperties(), "") {
+            override fun protect(
+                appId: Long,
+                images: List<String>,
+            ) {
+                calls += "protect $appId"
+            }
+
+            override fun removeNamespace(appId: Long) {
+                calls += "namespace $appId"
+            }
+
+            override fun removeArtifacts(
+                appId: Long,
+                images: List<String>,
+            ) {
+                calls += "artifacts $appId"
+            }
+
+            override fun removeFiles(
+                appId: Long,
+                jobName: String,
+            ) {
+                calls += "files $appId"
+            }
+        }
+    private val jenkins =
+        object : JenkinsClient by FakeJenkinsClient() {
+            override fun deleteAppJob(appJob: String) {
+                calls += "job $appJob"
+            }
+        }
+
+    private fun service() = AppLifecycleService(jdbc, apps, databases, provider, manifests, resources, gitLab, purge, jenkins)
+
+    @BeforeEach
+    fun setup() {
+        gitLab.reset()
+        owner =
+            id(
+                "INSERT INTO member(name,email,sso_subject,role) VALUES ('담당자','life@example.com','life-test','DEVELOPER') RETURNING member_id",
+            )
+        template = id("INSERT INTO template(name,repo_url) VALUES ('fullstack','templates/fullstack') RETURNING template_id")
+        calls.clear()
+    }
+
+    @Test
+    fun `지연된 이전 작업 ID로는 새 작업의 DB나 리소스를 지우지 못한다`() {
+        val app = app("delayed")
+        val operation = operation(app, "DISPOSE_STARTED")
+        val failure = assertFailsWith<BusinessException> { service().purge(app, operation - 1) }
+        assertEquals(ErrorCode.APP_IN_CLEANUP, failure.errorCode)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun `중단 작업의 ID로 최종 삭제를 요청해도 거절한다`() {
+        val app = app("wrong-operation")
+        val operation = operation(app, "STOP_STARTED")
+        assertFailsWith<BusinessException> { service().purge(app, operation) }
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun `자기 저장소와 전용 리소스만 지우고 앱 감사 행은 보존한다`() {
+        val app = app("purge")
+        gitLab.addProject("apps/purge")
+        service().purge(app, operation(app, "DISPOSE_STARTED"))
+        assertNull(gitLab.findProject("apps/purge"))
+        assertEquals(listOf("job purge-$app", "namespace $app", "artifacts $app", "files $app"), calls)
+        assertTrue(apps.existsById(app))
+    }
+
+    @Test
+    fun `이관된 새 앱이 쓰는 GitLab 저장소는 이전 앱 최종 삭제에서 보존한다`() {
+        val previous = app("previous", "apps/shared")
+        val next = app("next", "apps/shared")
+        gitLab.addProject("apps/shared")
+        service().purge(previous, operation(previous, "DISPOSE_STARTED"))
+        assertNotNull(gitLab.findProject("apps/shared"))
+        assertTrue(apps.existsById(next))
+        assertTrue(calls.none { it.contains(" $next") })
+    }
+
+    @Test
+    fun `백업 키가 없으면 살아 있는 앱 DB를 지우지 않는다`() {
+        val app = app("no-backup")
+        jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE')", app)
+        assertFailsWith<IllegalStateException> { service().deleteDatabases(app, null, operation(app, "STOP_STARTED")) }
+        assertNotNull(databases.findActive(app, AppDbEnv.PROD))
+    }
+
+    private fun app(
+        domain: String,
+        repo: String = "apps/$domain",
+    ): Long =
+        id(
+            "INSERT INTO app(name,domain,type,category,status,owner_id,template_id,repo_url) " +
+                "VALUES (?,?,'FE_BE','ETC','STOPPED',?,?,?) RETURNING app_id",
+            domain,
+            domain,
+            owner,
+            template,
+            repo,
+        )
+
+    private fun operation(
+        appId: Long,
+        type: String,
+    ): Long =
+        id(
+            "INSERT INTO lifecycle_event(app_id,event_type) VALUES (?,?::lifecycle_event_type) RETURNING lifecycle_event_id",
+            appId,
+            type,
+        )
+
+    private fun id(
+        sql: String,
+        vararg values: Any,
+    ): Long = checkNotNull(jdbc.queryForObject(sql, Long::class.java, *values))
+}

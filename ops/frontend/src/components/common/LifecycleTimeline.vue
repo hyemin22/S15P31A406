@@ -27,15 +27,18 @@ const EVENT_LABEL: Record<LifecycleEventType, string> = {
   RESTORE_STARTED: '백업 복구 시작',
   RESTORED: '백업 복구',
   RESTORE_FAILED: '백업 복구 실패',
-  DISPOSE_NOTIFIED: '비활성화 예고',
-  DISPOSE_STARTED: '비활성화 시작',
-  DISPOSED: '비활성화',
-  DISPOSE_FAILED: '비활성화 실패',
+  DISPOSE_NOTIFIED: '삭제 예고',
+  DISPOSE_STARTED: '삭제 시작',
+  DISPOSED: '삭제',
+  DISPOSE_FAILED: '삭제 실패',
   PURGED: '최종 정리',
+  BACKUP_DELETED: '복구한 중단 백업 삭제',
+  EXECUTION_RESUMED: '실행 재개',
 }
 
 const FAILED_STEP_LABEL: Record<FailedStep, string> = {
   CANCEL_REVIEW: '심사 취소',
+  QUIESCE: '실행 정지 반영·쓰기 차단',
   PRECHECK: '사전 점검',
   STOP_SERVING: '서빙 전환',
   BACKUP: '백업',

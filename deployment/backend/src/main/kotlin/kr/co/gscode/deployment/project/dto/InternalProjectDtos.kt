@@ -32,6 +32,7 @@ data class ExecutionRequest(
     val env: RouteEnv?,
     @field:NotNull(message = "필수 값입니다.")
     val running: Boolean?,
+    val operationId: Long? = null,
 )
 
 /** 운영 관리가 부르는 공개 심사 취소(`POST /internal/v1/projects/{projectId}/publish-requests/cancel`)의 본문입니다. */
@@ -41,6 +42,7 @@ data class CancelReviewRequest(
     val reason: String?,
     /** 앱 중지를 시작한 관리자. 시스템(정리 배치)이면 null */
     val actorId: Long?,
+    val operationId: Long? = null,
 )
 
 /** 운영 관리가 부르는 담당 현업자 변경(`PATCH /internal/v1/projects/{projectId}/owner`)의 본문입니다. */

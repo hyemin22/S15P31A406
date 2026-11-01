@@ -48,6 +48,8 @@ server:
     max-swallow-size: 8MB
 
 gscode:
+  app-cleanup:
+    registry: ${APP_IMAGE_REGISTRY:}
   internal-api:
     # ops가 호출할 때 붙이는 JWT와 같은 값. 비우면 /internal/** 호출을 모두 거절합니다(local 프로필 제외, ADR 0021).
     token: ${OPS_DEPLOYMENT_INTERNAL_TOKEN:}

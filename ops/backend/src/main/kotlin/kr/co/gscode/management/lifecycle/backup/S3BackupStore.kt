@@ -9,8 +9,10 @@ import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.services.s3.model.Delete
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.model.ServerSideEncryption
@@ -54,7 +56,7 @@ class S3BackupStore(
     private val client by clientDelegate
 
     /**
-     * 작은 객체를 올려 쓰기 권한을 확인한다. 지우지 않는다. 운영 관리 역할에는 삭제 권한이 없고,
+     * 작은 객체를 올려 쓰기 권한을 확인한다. 검사 객체는 즉시 지우지 않고,
      * 버킷 수명 주기가 `backup/.checks/`를 하루 뒤 지운다(infra/terraform/platform/s3.tf).
      */
     fun precheck() {
@@ -84,13 +86,14 @@ class S3BackupStore(
     fun put(
         operation: RunningOperation,
         file: Path,
+        metadata: Map<String, String> = emptyMap(),
     ): String {
         val size = Files.size(file)
         require(size > 0) { "빈 백업은 업로드할 수 없습니다" }
         val key = key(operation)
         try {
             client.putObject(
-                request(key).ifNoneMatch("*").metadata(mapOf(EVENT_ID to operation.startedEventId.toString())).build(),
+                request(key).ifNoneMatch("*").metadata(metadata + (EVENT_ID to operation.startedEventId.toString())).build(),
                 RequestBody.fromFile(file),
             )
         } catch (e: S3Exception) {
@@ -114,6 +117,41 @@ class S3BackupStore(
                 throw e
             }
         return head.contentLength() > 0
+    }
+
+    /** 복구 성공 뒤 해당 앱의 백업만 지운다. 재시도 중 이미 없으면 그대로 성공한다. */
+    fun delete(
+        appId: Long,
+        key: String,
+    ) {
+        require((key.startsWith("backup/$appId/") || key.startsWith("stopped/$appId/")) && !key.contains("..")) { "다른 앱의 백업은 지울 수 없습니다" }
+        if (key.startsWith("stopped/")) {
+            client.listObjectVersionsPaginator { it.bucket(properties.bucket).prefix(key) }.forEach { page ->
+                val objects =
+                    page.versions().filter { it.key() == key }.map {
+                        ObjectIdentifier
+                            .builder()
+                            .key(
+                                key,
+                            ).versionId(it.versionId())
+                            .build()
+                    } +
+                        page.deleteMarkers().filter { it.key() == key }.map {
+                            ObjectIdentifier
+                                .builder()
+                                .key(
+                                    key,
+                                ).versionId(it.versionId())
+                                .build()
+                        }
+                objects.chunked(1000).forEach { batch ->
+                    val deleted = client.deleteObjects { it.bucket(properties.bucket).delete(Delete.builder().objects(batch).build()) }
+                    check(deleted.errors().isEmpty()) { "복구한 백업 일부를 삭제하지 못했습니다" }
+                }
+            }
+        } else {
+            client.deleteObject { it.bucket(properties.bucket).key(key) }
+        }
     }
 
     /** 백업 객체를 임시 파일로 받아 [consume]에 넘기고, 끝나면 파일을 지운다(복구). */
@@ -150,7 +188,12 @@ class S3BackupStore(
             }
         }
 
-    private fun key(operation: RunningOperation): String = "backup/${operation.appId}/${KEY_TIME.format(operation.startedAt)}.dump"
+    private fun key(operation: RunningOperation): String =
+        if (properties.mode == "app-db") {
+            "stopped/${operation.appId}/${operation.startedEventId}.dump"
+        } else {
+            "backup/${operation.appId}/${KEY_TIME.format(operation.startedAt)}.dump"
+        }
 
     override fun close() {
         if (clientDelegate.isInitialized()) client.close()

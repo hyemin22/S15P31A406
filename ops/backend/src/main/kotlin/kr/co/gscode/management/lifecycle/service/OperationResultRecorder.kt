@@ -3,6 +3,7 @@ package kr.co.gscode.management.lifecycle.service
 import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
@@ -51,6 +52,7 @@ class OperationResultRecorder(
             detail = completion.detail,
             backupKey = completion.backupKey,
         )
+        if (completion.purged) lifecycleEventRecorder.record(operation.appId, LifecycleEventType.PURGED, operation.actorId)
         return true
     }
 

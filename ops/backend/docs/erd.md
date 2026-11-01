@@ -28,7 +28,7 @@
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인 뒤 앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) |
 | `template_status` | `ACTIVE`, `DEPRECATED` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` (`agent_client_connection.tool`) |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0014), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0014) (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` (`app_daily_access.env`, `app_health.env`) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` (운영 관리 전용) |
 
@@ -76,3 +76,7 @@
 ## 회원 프로필 저장(S15P31A406-316)
 
 검증된 OIDC `name`은 `이름(사번)/부서` 형식이며 이를 파싱해 `member.name`·`employee_no`·`department`에 각각 저장합니다(S15P31A406-316, DB 변경 0013). 별도 `employeeNo`·부서 클레임은 요구하지 않습니다. 회원은 `<tid>:<oid>`로 식별하며 사번·이메일·이름으로 계정을 합치지 않습니다. 개발용 Entra의 표시 이름도 `이름(SSAFY 학번)/SSAFY 프로젝트`로 맞춥니다. 이전 회원은 부서·사번이 NULL일 수 있고, 재로그인하면 같은 회원 ID·역할·담당 관계를 유지한 채 파싱한 프로필을 갱신합니다. 적용·복구 SQL과 상태는 [DB 변경 0013](../../../docs/wiki/02-architecture/db-changes/0013-2026-10-29-member-profile-from-display-name.md)을 따릅니다.
+
+### 2026-10-30 Lifecycle 변경(0014)
+
+새 정책은 미접속 30일 중단·중단 완료 후 90일 삭제입니다. 중단은 앱 DB를 백업·삭제하고 정의·이미지·설정을 보존합니다. RESTART는 DB 복원 후 같은 이미지로 실행합니다. EXECUTION_RESUMED는 최초 실행 재개 시각이며 리더가 바뀌어도 기동 기한을 늘리지 않습니다. 정상 복구 커밋 후 BACKUP_DELETED를 남깁니다. 최종 삭제는 DISPOSED와 PURGED를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 ENUM·ops_app_lifecycle 함수만 변경합니다. 운영 RDS 미적용입니다.

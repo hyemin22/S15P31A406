@@ -34,10 +34,13 @@ export type LifecycleEventType =
   | 'DISPOSED'
   | 'DISPOSE_FAILED'
   | 'PURGED'
+  | 'BACKUP_DELETED'
+  | 'EXECUTION_RESUMED'
 
 /** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12). `STOP_SERVING`·`RESUME_SERVING`·`DELETE_RESOURCES`·`REDEPLOY`·`TAG_BACKUP`은 지난 기록에만 있습니다. */
 export type FailedStep =
   | 'CANCEL_REVIEW'
+  | 'QUIESCE'
   | 'PRECHECK'
   | 'STOP_SERVING'
   | 'BACKUP'
@@ -187,6 +190,16 @@ export function stopService(projectId: number, reason: string): Promise<Operatio
 /** OPS-07 재시작(`STOPPED` → 가동) */
 export function restartService(projectId: number): Promise<OperationStarted> {
   return startOperation(`/api/v1/services/${projectId}/restart`)
+}
+
+/** LC-03 중단 앱 영구 삭제. 확인 창에서 사유를 받은 뒤 호출합니다. */
+export async function deleteService(projectId: number, reason: string): Promise<OperationStarted> {
+  const body = await request<{ data: OperationStarted }>(`/api/v1/admin/services/${projectId}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  })
+  return body.data
 }
 
 /** LC-04 백업 복구(`DISPOSED` → `STOPPED`). 백업 삭제일 전날까지 할 수 있습니다. */

@@ -10,6 +10,56 @@ import kr.co.gscode.management.health.domain.AppEnv
  * 앱 주소를 여닫는 서빙 전환은 두지 않는다. 인증 서버가 정리 기록(`lifecycle_event`)과 `app.status`로 중지 중·중지된 앱을 닫는다(기능 명세 미결 18).
  */
 interface DeploymentRuntimeClient {
+    /** 시작 이벤트에 묶인 실행 변경. 이전 가짜 구현은 기존 호출로 위임한다. */
+    fun setExecution(
+        projectId: Long,
+        env: AppEnv,
+        running: Boolean,
+        operationId: Long,
+    ) = setExecution(projectId, env, running)
+
+    /** 시작 이벤트에 묶인 심사 취소. */
+    fun cancelReview(
+        projectId: Long,
+        reason: String,
+        actorId: Long?,
+        operationId: Long,
+    ) = cancelReview(projectId, reason, actorId)
+
+    /** 실행 정지의 실제 반영을 확인하고 DB 접속을 차단한다. 미반영이면 실패해 재시도한다. */
+    fun quiesceApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        error("앱 실행 정지 확인 클라이언트가 설정되지 않았습니다")
+    }
+
+    /** 백업을 검증한 뒤 앱 DB·역할·접속 수단을 삭제한다. */
+    fun deleteAppDatabases(
+        projectId: Long,
+        backupKey: String?,
+        operationId: Long,
+    ) {
+        error("앱 DB 삭제 클라이언트가 설정되지 않았습니다")
+    }
+
+    /** 보존된 배포 정의가 참조하는 원래 DB 이름과 권한을 복원한다. */
+    fun restoreAppDatabases(
+        projectId: Long,
+        backupKey: String,
+        operationId: Long,
+    ) {
+        error("앱 DB 복구 클라이언트가 설정되지 않았습니다")
+    }
+
+    /** 저장소·이미지·백업을 포함한 앱 전용 리소스를 최종 삭제한다. */
+    fun purgeApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        error("앱 최종 삭제 클라이언트가 설정되지 않았습니다")
+    }
+
     /**
      * 승인 대기 중인 공개 요청을 취소(`CANCELED`)로 끝낸다. 요청자의 심사 회수(DEP-05)와 같은 상태이고, 심사 판정이 아니라
      * 승인자(`reviewer_id`)는 비운다. 반려(옛 APR-05)는 없앴다(S15P31A406-289).

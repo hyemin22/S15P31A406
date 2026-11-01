@@ -35,6 +35,65 @@ class RestJenkinsClientTest {
     private val builder = RestClient.builder()
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val client = RestJenkinsClient(JenkinsProperties(BASE_URL, USERNAME, API_TOKEN, DISPATCH_JOB, APP_FOLDER), builder)
+
+    @Test
+    fun `최종 삭제는 앱 폴더의 해당 Job만 지우고 이미 없으면 성공한다`() {
+        server
+            .expect(
+                RequestMatcher {
+                    assertEquals("/queue/api/json", it.uri.path)
+                },
+            ).andRespond(withSuccess("""{"items":[]}""", MediaType.APPLICATION_JSON))
+        server
+            .expect(
+                RequestMatcher {
+                    assertEquals("/job/$DISPATCH_JOB/api/json", it.uri.path)
+                },
+            ).andRespond(withSuccess("""{"allBuilds":[]}""", MediaType.APPLICATION_JSON))
+        server.expect(RequestMatcher { assertEquals("$APP_JOB_PATH/api/json", it.uri.path) }).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server
+            .expect(
+                org.springframework.test.web.client.match.MockRestRequestMatchers
+                    .requestTo("$BASE_URL$APP_JOB_PATH/doDelete"),
+            ).andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        client.deleteAppJob(APP_JOB)
+        server.verify()
+        assertFailsWith<IllegalArgumentException> { client.deleteAppJob("../gscode-dispatch") }
+    }
+
+    @Test
+    fun `실행 중인 앱 빌드는 멈추고 종료 반영 전에는 Job을 삭제하지 않는다`() {
+        server
+            .expect(
+                RequestMatcher {
+                    assertEquals("/queue/api/json", it.uri.path)
+                },
+            ).andRespond(withSuccess("""{"items":[]}""", MediaType.APPLICATION_JSON))
+        server
+            .expect(
+                RequestMatcher {
+                    assertEquals("/job/$DISPATCH_JOB/api/json", it.uri.path)
+                },
+            ).andRespond(withSuccess("""{"allBuilds":[]}""", MediaType.APPLICATION_JSON))
+        server
+            .expect(
+                RequestMatcher {
+                    assertEquals("$APP_JOB_PATH/api/json", it.uri.path)
+                },
+            ).andRespond(withSuccess("""{"allBuilds":[{"number":1,"inProgress":true}]}""", MediaType.APPLICATION_JSON))
+        server
+            .expect(
+                RequestMatcher {
+                    assertEquals("$APP_JOB_PATH/1/stop", it.uri.path)
+                },
+            ).andExpect(method(HttpMethod.POST))
+            .andRespond(withStatus(HttpStatus.FOUND))
+        assertErrorCode(ErrorCode.EXTERNAL_SYSTEM_ERROR) { client.deleteAppJob(APP_JOB) }
+        server.verify()
+    }
+
     private val request =
         PipelineTriggerRequest(
             APP_JOB,

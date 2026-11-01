@@ -114,7 +114,7 @@ export type Stage = 'ACTIVE' | 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB' | 'APP_DB'
 
 /** 요청한 사람이 지금 할 수 있는 동작. 승인자는 항상 빈 배열입니다. */
-export type AppAction = 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND' | 'CHANGE_OWNER'
+export type AppAction = 'STOP' | 'RESTART' | 'RESTORE' | 'DELETE' | 'EXTEND' | 'CHANGE_OWNER'
 
 /** OPS-10 상세의 환경 패널 하나 */
 export interface EnvironmentDetail {
