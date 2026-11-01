@@ -5,6 +5,7 @@
 #
 # 환경 변수: APP_TYPE(플랫폼에 등록된 앱 타입. 화면에서 직접 실행해 비어 있으면 gscode.yaml의 type을 따릅니다)
 # 실패 메시지는 가드레일 설계의 형식(규칙 ID, 위치, AI에게 보낼 요청)을 따릅니다.
+# 관리자가 G-04 자동 검사를 끈 묶음(CHECKED_RULES에 G-04 없음)이면 위반을 알리기만 하고 실패하지 않습니다. 앱 종류는 그대로 판정합니다.
 source "$(dirname "$0")/../lib.sh"
 
 cd src
@@ -12,6 +13,10 @@ violations=0
 
 violation() {
   local rule=$1 message=$2 location=$3 request=$4
+  if ! rule_checked "$rule"; then
+    log "[$rule 자동 검사 꺼짐] $message (위치: $location)"
+    return
+  fi
   violations=$((violations + 1))
   jq -nc --arg rule "$rule" --arg title "$message" --arg path "$location" --arg request "$request" \
     '{ruleId:$rule,title:$title,location:{path:$path,line:null},detail:$title,fixRequest:$request,secretExposed:false}' \

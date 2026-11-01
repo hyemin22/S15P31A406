@@ -372,7 +372,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 - `policies/<버전>/<영역>/<ID>.md`: 규칙 원문. 개별 파일 64 KiB, 최대 100개. 공개 본문 절 외의 내용은 거절합니다.
 - 관리자가 운영 관리에서 발행합니다(운영 관리 API 명세서 OPS-14~19). 버전 이름은 서버가 정하고(`policy-v1.1` 다음 `policy-v1.2`), 같은 버전은 덮어쓰지 않습니다(`If-None-Match`). 모든 객체를 올린 뒤 마지막에 current.json을 바꿉니다. 되돌리기는 새 버전을 만들지 않고 current.json만 지난 버전으로 바꿉니다. 이전 묶음은 남기고, 현재 버전이 아닌 묶음만 관리자가 지울 수 있습니다(지운 버전 이름은 다시 쓰지 않음). 빈 저장소의 첫 묶음만 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 Git에서 올립니다.
 - 현재 포인터는 5초마다 갱신하고 불변 묶음은 최대 16개 캐시합니다. 갱신 중 저장소 장애는 빈 규칙이나 임의 버전으로 대신하지 않습니다.
-- 배포 요청 때 현재 묶음 버전을 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 Jenkins 입구 Job·앱 Job에 전달합니다. verify.sh는 CHECK_REF(없으면 POLICY_REF)에 대응하는 검사 구현을 선택하고, 선택에 성공하면 POLICY_REF를 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 검사 버전은 policy-v1.0이며 다른 버전·누락은 검사 전에 실패합니다. 규칙 문장만 바꾼 묶음은 바탕 묶음의 검사 버전을 그대로 쓰므로 Jenkins 이미지를 다시 배포하지 않아도 됩니다. 새 검사 구현이 필요하면 Jenkins 이미지를 먼저 배포한 뒤 그 검사 버전으로 발행합니다.
+- 배포 요청 때 현재 묶음 버전을 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로, 그 묶음에서 관리자가 자동 검사를 켠 규칙(manifest의 checkedRuleIds)을 CHECKED_RULES(쉼표로 구분, 모두 끄면 none)로 Jenkins 입구 Job·앱 Job에 전달합니다. 검사 구현은 CHECKED_RULES에 있는 규칙만 검사하고, 비어 있으면(이전 배포 백엔드) 검사 버전의 규칙을 모두 검사합니다(S15P31A406-396). verify.sh는 CHECK_REF(없으면 POLICY_REF)에 대응하는 검사 구현을 선택하고, 선택에 성공하면 POLICY_REF를 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 검사 버전은 policy-v1.0·policy-v1.1이며 다른 버전·누락은 검사 전에 실패합니다. 운영 관리에서 발행하면 Jenkins가 지원하는 마지막 검사 버전이 붙으므로 규칙 문장만 바꿀 때 Jenkins 이미지를 다시 배포하지 않아도 됩니다. 새 검사 구현이 필요하면 Jenkins 이미지를 먼저 배포한 뒤 운영 관리를 배포합니다.
 - projectType의 frontend는 STATIC_WEBSITE·FE_ONLY, fullstack은 FE_BE·FE_BE_DB에 대응합니다. 기존 앱 열거형은 변경하지 않습니다. 새 프로젝트는 STATIC_WEBSITE·FE_BE만 만들고(PROJ-04), FE_ONLY·FE_BE_DB는 이미 저장된 앱의 지난 기록입니다.
 
 ### 배포 요청·CI/CD
@@ -732,10 +732,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 서비스를 중지하고 운영 데이터 읽기 전용 계정을 회수한다. 백업은 폐기 직전에 한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
 | OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
-| OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 고를 수 있는 Jenkins 검사 버전, 올린 묶음 목록을 조회한다(S15P31A406-263). 첫 묶음 전은 currentVersion null, 묶음 0개(S15P31A406-280). |
+| OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 발행하면 붙을 마지막 Jenkins 검사 버전(latestCheckRef)과 자동 검사를 켤 수 있는 규칙(checkableRuleIds), 올린 묶음 목록(묶음마다 autoCheckedRuleIds)을 조회한다(S15P31A406-263·396). 첫 묶음 전은 currentVersion null, 묶음 0개(S15P31A406-280). |
 | OPS-15 | 개발 규칙 묶음 상세 | GET | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 묶음의 규칙 원문과 자동 검사 여부를 조회한다. |
-| OPS-16 | 개발 규칙 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 선택 | | 초안(남길 규칙 전체)을 검증하고 AI가 받을 get_rules·get_rule 응답, 바뀐 점, 주의할 점을 돌려준다. 저장하지 않는다. body: baseVersion, files[path, source], checkRef |
-| OPS-17 | 개발 규칙 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 선택 | | 초안을 새 불변 버전으로 올리고 현재 버전으로 바꾼다. 바탕 묶음이 지금 버전이 아니면 ERR-RULE-04. 현재 버전이 없으면 baseVersion null로 첫 묶음을 발행한다. body: OPS-16과 같음 |
+| OPS-16 | 개발 규칙 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 선택 | | 초안(남길 규칙 전체)을 검증하고 AI가 받을 get_rules·get_rule 응답, 바뀐 점(autoCheckChanges 포함), 주의할 점을 돌려준다. 저장하지 않는다. 검사 버전은 서버가 마지막 검사 버전으로 정하고, 자동 검사는 규칙 파일 머리말 auto_check: true 중 검사 구현이 있는 규칙이다(S15P31A406-396). body: baseVersion, files[path, source] |
+| OPS-17 | 개발 규칙 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 선택 | | 초안을 새 불변 버전으로 올리고 현재 버전으로 바꾼다. 바탕 묶음이 지금 버전이 아니면 ERR-RULE-04. 현재 버전이 없으면 baseVersion null로 첫 묶음을 발행한다. 자동 검사만 바꿔도 발행할 수 있다. manifest의 checkedRuleIds는 켠 규칙 ∩ 검사 구현이다. body: OPS-16과 같음 |
 | OPS-18 | 개발 규칙 현재 버전 바꾸기 | PUT | `/api/v1/admin/rules/current` | 관리자 | 선택 | | 이미 올린 묶음을 현재 버전으로 다시 가리킨다(되돌리기). 새 버전을 만들지 않는다. body: policySetVersion |
 | OPS-19 | 지난 개발 규칙 묶음 삭제 | DELETE | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 현재 버전이 아닌 묶음을 지운다(204). 지운 버전은 RULE-02에서 ERR-RULE-02. 현재 버전은 ERR-RULE-05 |
 | AUDIT-01 | 감사 로그 조회 | GET | `/api/v1/admin/audit-logs?action={}&actorId={}&from={}&to={}&page={}&size={}` | 관리자 | 선택 | | 승인·보완 요청, 공개 배포, 롤백, 중지·폐기, 비밀정보 변경 기록을 조회한다. 1년 보관, 수정·삭제 불가. |

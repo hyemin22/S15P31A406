@@ -103,6 +103,7 @@ class DevDeploymentService(
                 appType = app.type,
                 policyRef = policy.policySetVersion,
                 checkRef = policy.checkRef,
+                checkedRules = policy.checkedRuleIds,
             ),
         )
         // 실행 요청이 실패하면 예외로 트랜잭션이 되돌려져 상태도 남지 않습니다.
