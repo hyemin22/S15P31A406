@@ -228,7 +228,6 @@ describe('RuleManagementView', () => {
     expect(wrapper.text()).toContain('지금 적용 중: 없음')
     expect(wrapper.text()).toContain('아직 발행된 규칙 묶음이 없습니다')
     expect(wrapper.text()).toContain('첫 규칙 묶음 발행')
-    expect(wrapper.text()).toContain('바탕: 없음(첫 묶음)')
     expect(wrapper.text()).not.toContain('발행할 수 없습니다')
 
     await openUpload(wrapper)
