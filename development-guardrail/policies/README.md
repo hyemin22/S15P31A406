@@ -44,6 +44,7 @@ auto_fix_allowed: false
 | `app_types` | 적용하는 앱 형태. `frontend`, `fullstack` 중 하나 이상 | `scope[]` |
 | `summary` | `get_rules` 목록에 보여 줄 요약 | `summary` |
 | `auto_fix_allowed` | AI가 사용자에게 묻지 않고 고쳐도 되는지 | `remediation.auto_fix_allowed` |
+| `auto_check`(선택) | Jenkins 자동 검사를 켤지. `true`·`false`, 없으면 `false`. 마지막 검사 버전에 검사 구현이 있는 규칙만 `true`로 쓸 수 있습니다. | 없음(AI에게 주지 않음) |
 
 | 본문 절 | `get_rule` 응답 |
 | --- | --- |
@@ -54,7 +55,7 @@ auto_fix_allowed: false
 
 규칙 묶음의 버전(`policy_set_version`)은 파일에 적지 않습니다. 운영 관리에서 발행할 때 서버가 정합니다(`policy-v1.0` 다음 `policy-v1.1`). 운영 관리는 규칙 내용을 바꾸면서 `version`을 올리지 않은 초안을 거절합니다.
 
-묶음마다 Jenkins **검사 버전**(`checkRef`)이 있습니다. 검사 버전의 검사 구현이 자동으로 확인하는 규칙은 「자동 검사」, 나머지는 「AI 안내만」입니다. 새로 추가한 규칙은 Jenkins에 새 검사 구현을 배포하기 전까지 AI 안내만 합니다.
+묶음마다 Jenkins **검사 버전**(`checkRef`)이 있습니다. 운영 관리에서 발행하면 Jenkins가 지원하는 마지막 검사 버전이 붙습니다. 그 검사 버전에 검사 구현이 있고 `auto_check: true`인 규칙은 「자동 검사」, 나머지는 「AI 안내만」입니다. 관리자는 운영 관리 화면에서 규칙마다 자동 검사를 켜고 끌 수 있고, 바꾼 값은 발행되는 파일의 `auto_check`에 남습니다. 새로 추가한 규칙은 Jenkins에 새 검사 구현을 배포하기 전까지 AI 안내만 합니다.
 
 ## 쓰지 않는 것
 

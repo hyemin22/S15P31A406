@@ -15,6 +15,8 @@ export interface RuleVersionItem {
   policySetVersion: string
   /** Jenkins가 이 묶음을 판정할 검사 버전 */
   checkRef: string
+  /** Jenkins가 자동 검사하는 규칙. 나머지는 AI 안내만 합니다. */
+  autoCheckedRuleIds: string[]
   basedOn: string | null
   publishedAt: string | null
   publishedBy: RulePublisher | null
@@ -25,7 +27,10 @@ export interface RuleVersionItem {
 export interface RuleOverview {
   /** 첫 묶음을 발행하기 전(빈 규칙 저장소)은 null입니다. */
   currentVersion: string | null
-  checkRefs: string[]
+  /** 발행하면 붙을 검사 버전(Jenkins가 지원하는 마지막 검사 버전) */
+  latestCheckRef: string
+  /** latestCheckRef에 검사 구현이 있어 자동 검사를 켤 수 있는 규칙 */
+  checkableRuleIds: string[]
   versions: RuleVersionItem[]
 }
 
@@ -58,6 +63,7 @@ export interface RuleDraftFile {
   source: string
 }
 
+/** 자동 검사는 규칙 파일 머리말의 `auto_check: true`로 켭니다. 검사 버전은 서버가 정합니다. */
 export interface RuleDraft {
   /** 바탕 묶음. 현재 버전이 없을 때 첫 묶음을 만드는 초안만 null입니다. */
   baseVersion: string | null
@@ -99,6 +105,8 @@ export interface RulePreview {
   rules: RuleDetail[]
   autoCheckedRuleIds: string[]
   changes: { ruleId: string; type: RuleChangeType }[]
+  /** 바탕 묶음과 자동 검사 여부가 달라진 규칙(지운 규칙은 빼고) */
+  autoCheckChanges: { ruleId: string; autoChecked: boolean }[]
   warnings: string[]
 }
 

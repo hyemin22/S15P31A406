@@ -8,12 +8,15 @@ import kr.co.gscode.common.rules.RulesResponse
 import java.time.OffsetDateTime
 
 /**
- * OPS-14 응답입니다. 지금 적용 중인 묶음, 고를 수 있는 검사 버전, 올린 묶음 목록(최근 발행 순)을 담습니다.
+ * OPS-14 응답입니다. 지금 적용 중인 묶음, 발행하면 붙을 검사 버전과 자동 검사를 켤 수 있는 규칙, 올린 묶음 목록(최근 발행 순)을 담습니다.
  * 첫 묶음을 발행하기 전(current.json 없음)은 `currentVersion`이 null입니다.
  */
 data class RuleOverviewResponse(
     val currentVersion: String?,
-    val checkRefs: List<String>,
+    /** Jenkins가 지원하는 마지막 검사 버전입니다. 발행하면 이 검사 버전이 붙습니다. */
+    val latestCheckRef: String,
+    /** [latestCheckRef]에 검사 구현이 있어 자동 검사를 켤 수 있는 규칙 ID입니다. */
+    val checkableRuleIds: List<String>,
     val versions: List<RuleVersionItem>,
 )
 
@@ -21,6 +24,8 @@ data class RuleOverviewResponse(
 data class RuleVersionItem(
     val policySetVersion: String,
     val checkRef: String,
+    /** Jenkins가 자동 검사하는 규칙 ID입니다. 나머지 규칙은 AI 안내만 합니다. */
+    val autoCheckedRuleIds: List<String>,
     val basedOn: String?,
     val publishedAt: OffsetDateTime?,
     val publishedBy: RulePublisher?,
@@ -57,15 +62,16 @@ data class RuleFileItem(
     val source: String,
 )
 
-/** OPS-16·17 요청입니다. 초안 전체(남길 규칙 모두)를 보냅니다. 빠진 규칙은 삭제입니다. */
+/**
+ * OPS-16·17 요청입니다. 초안 전체(남길 규칙 모두)를 보냅니다. 빠진 규칙은 삭제입니다.
+ * 자동 검사는 규칙 파일 머리말의 `auto_check: true`로 켭니다. 검사 버전은 서버가 마지막 검사 버전으로 정합니다.
+ */
 data class RuleDraftRequest(
     /** 바탕 묶음입니다. 현재 버전이 없는 빈 저장소에서 첫 묶음을 만들 때만 null입니다. */
     val baseVersion: String?,
     @field:NotEmpty
     @field:Valid
     val files: List<RuleDraftFile>,
-    /** 비우면 바탕 묶음의 검사 버전을 그대로 씁니다. 바탕이 없으면 Jenkins가 지원하는 마지막 검사 버전입니다. */
-    val checkRef: String? = null,
 )
 
 data class RuleDraftFile(
@@ -87,7 +93,14 @@ data class RulePreviewResponse(
     val rules: List<RuleResponse>,
     val autoCheckedRuleIds: List<String>,
     val changes: List<RuleChange>,
+    /** 바탕 묶음과 자동 검사 여부가 달라진 규칙입니다(지운 규칙은 빼고). 자동 검사만 바꿔도 발행할 수 있습니다. */
+    val autoCheckChanges: List<RuleAutoCheckChange>,
     val warnings: List<String>,
+)
+
+data class RuleAutoCheckChange(
+    val ruleId: String,
+    val autoChecked: Boolean,
 )
 
 data class RuleChange(
