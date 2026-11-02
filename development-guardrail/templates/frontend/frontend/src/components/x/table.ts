@@ -14,6 +14,8 @@ export interface XTableColumn {
   sortable?: boolean
   /** 줄바꿈하지 않습니다. */
   nowrap?: boolean
+  /** 이 저장소 추가: group이 같은 이웃 열을 머리글 위 칸 하나로 묶습니다. 묶지 않은 열의 머리글은 두 줄을 차지합니다. */
+  group?: string
 }
 
 export interface XTableSort {

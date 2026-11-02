@@ -41,6 +41,8 @@ const props = withDefaults(
     stickyHeader?: boolean
     /** 이 저장소 추가: 표 영역 최대 높이(CSS 길이). 넘치면 세로 스크롤 */
     maxHeight?: string
+    /** 이 저장소 추가: 샘플 그리드처럼 칸을 세로선으로 나누고 머리글을 가운데 둡니다. */
+    grid?: boolean
   }>(),
   {
     rowKey: 'id',
@@ -56,6 +58,7 @@ const props = withDefaults(
     manualSort: false,
     stickyHeader: false,
     maxHeight: undefined,
+    grid: false,
   },
 )
 
@@ -107,6 +110,34 @@ const entries = computed(() => {
 const columnCount = computed(
   () => props.columns.length + (props.checkbox ? 1 : 0) + (props.numbered ? 1 : 0),
 )
+
+// ── 머리글 줄: group이 있으면 위 줄에 묶음 칸, 아래 줄에 묶인 열을 둡니다. ──
+interface HeaderCell {
+  key: string
+  /** 묶음 칸이면 없습니다. */
+  column?: XTableColumn
+  group?: string
+  colspan?: number
+  rowspan?: number
+}
+
+const headerRows = computed<HeaderCell[][]>(() => {
+  if (!props.columns.some((column) => column.group))
+    return [props.columns.map((column) => ({ key: column.key, column }))]
+  const top: HeaderCell[] = []
+  const bottom: HeaderCell[] = []
+  for (const column of props.columns) {
+    if (!column.group) {
+      top.push({ key: column.key, column, rowspan: 2 })
+      continue
+    }
+    const last = top[top.length - 1]
+    if (last && !last.column && last.group === column.group) last.colspan = (last.colspan ?? 1) + 1
+    else top.push({ key: `group-${column.key}`, group: column.group, colspan: 1 })
+    bottom.push({ key: column.key, column })
+  }
+  return [top, bottom]
+})
 
 // ── 체크 선택 ──
 const checkedSet = computed(() => new Set(checked.value))
@@ -174,7 +205,11 @@ function cellClass(column: XTableColumn) {
 <template>
   <div
     class="x-table"
-    :class="{ 'x-table--sticky': stickyHeader, 'x-table--scroll-y': maxHeight }"
+    :class="{
+      'x-table--sticky': stickyHeader,
+      'x-table--scroll-y': maxHeight,
+      'x-table--grid': grid,
+    }"
     :style="{ maxHeight }"
   >
     <table class="x-table__table" :aria-busy="loading || undefined">
@@ -189,48 +224,73 @@ function cellClass(column: XTableColumn) {
         <col v-for="column in columns" :key="column.key" :style="{ width: column.width }" />
       </colgroup>
       <thead>
-        <tr>
-          <th v-if="checkbox" scope="col" class="x-table__check">
-            <input
-              type="checkbox"
-              class="x-table__checkbox"
-              aria-label="전체 선택"
-              :checked="allChecked"
-              :indeterminate="someChecked"
-              :disabled="loading || entries.length === 0"
-              @change="toggleAll"
-            />
-          </th>
-          <th v-if="numbered" scope="col" class="x-table__cell--center">No</th>
-          <th
-            v-for="column in columns"
-            :key="column.key"
-            scope="col"
-            :class="cellClass(column)"
-            :aria-sort="ariaSort(column)"
-          >
-            <span class="x-table__head">
-              <span v-if="column.required" class="x-table__required" aria-hidden="true">*</span>
-              <button
-                v-if="column.sortable"
-                type="button"
-                class="x-table__sort"
-                @click="toggleSort(column)"
-              >
-                <slot :name="`header-${column.key}`" :column="column">{{ column.label }}</slot>
-                <XIcon :icon="sortIcon(column)" size="xs" />
-              </button>
-              <slot v-else :name="`header-${column.key}`" :column="column">{{ column.label }}</slot>
-              <span v-if="column.required" class="sr-only">(필수)</span>
-              <XTooltipButton
-                v-if="column.info"
-                :text="column.info"
-                icon="info-circle"
-                size="xsmall"
-                :label="`${column.label} 설명`"
+        <tr v-for="(cells, rowIndex) in headerRows" :key="rowIndex">
+          <template v-if="rowIndex === 0">
+            <th v-if="checkbox" scope="col" class="x-table__check" :rowspan="headerRows.length">
+              <input
+                type="checkbox"
+                class="x-table__checkbox"
+                aria-label="전체 선택"
+                :checked="allChecked"
+                :indeterminate="someChecked"
+                :disabled="loading || entries.length === 0"
+                @change="toggleAll"
               />
-            </span>
-          </th>
+            </th>
+            <th
+              v-if="numbered"
+              scope="col"
+              class="x-table__cell--center"
+              :rowspan="headerRows.length"
+            >
+              No
+            </th>
+          </template>
+          <template v-for="cell in cells" :key="cell.key">
+            <th
+              v-if="!cell.column"
+              scope="colgroup"
+              class="x-table__cell--center"
+              :colspan="cell.colspan"
+            >
+              {{ cell.group }}
+            </th>
+            <th
+              v-else
+              scope="col"
+              :class="cellClass(cell.column)"
+              :rowspan="cell.rowspan"
+              :aria-sort="ariaSort(cell.column)"
+            >
+              <span class="x-table__head">
+                <span v-if="cell.column.required" class="x-table__required" aria-hidden="true"
+                  >*</span
+                >
+                <button
+                  v-if="cell.column.sortable"
+                  type="button"
+                  class="x-table__sort"
+                  @click="toggleSort(cell.column)"
+                >
+                  <slot :name="`header-${cell.column.key}`" :column="cell.column">{{
+                    cell.column.label
+                  }}</slot>
+                  <XIcon :icon="sortIcon(cell.column)" size="xs" />
+                </button>
+                <slot v-else :name="`header-${cell.column.key}`" :column="cell.column">{{
+                  cell.column.label
+                }}</slot>
+                <span v-if="cell.column.required" class="sr-only">(필수)</span>
+                <XTooltipButton
+                  v-if="cell.column.info"
+                  :text="cell.column.info"
+                  icon="info-circle"
+                  size="xsmall"
+                  :label="`${cell.column.label} 설명`"
+                />
+              </span>
+            </th>
+          </template>
         </tr>
       </thead>
       <tbody v-if="loading">
@@ -328,6 +388,10 @@ function cellClass(column: XTableColumn) {
   white-space: nowrap;
   vertical-align: middle;
 }
+/* 묶음 머리글의 아래 줄은 위쪽 primary 선을 두지 않습니다. */
+.x-table__table thead tr + tr th {
+  border-top: 0;
+}
 .x-table--sticky .x-table__table thead th {
   position: sticky;
   top: 0;
@@ -384,6 +448,19 @@ th[aria-sort] .x-table__sort {
 .x-table__table .x-table__cell--right {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* grid: 샘플 그리드처럼 칸을 세로선으로 나누고 머리글은 열 정렬과 관계없이 가운데 둡니다. */
+.x-table--grid .x-table__table th,
+.x-table--grid .x-table__table td {
+  border-right: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+/* 묶음 머리글의 아래 줄 첫 칸은 표 왼쪽 끝이 아니므로 첫 줄과 본문의 첫 칸에만 왼쪽 선을 둡니다. */
+.x-table--grid .x-table__table thead tr:first-child th:first-child,
+.x-table--grid .x-table__table td:first-child {
+  border-left: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.x-table--grid .x-table__table th {
+  text-align: center;
 }
 .x-table__table td.x-table__cell--nowrap,
 .x-table__table th.x-table__cell--nowrap {
