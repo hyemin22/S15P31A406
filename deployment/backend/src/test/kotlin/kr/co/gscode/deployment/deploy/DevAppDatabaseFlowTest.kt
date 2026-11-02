@@ -373,7 +373,10 @@ class DevAppDatabaseFlowTest(
             .post("/api/v1/projects/$projectId/deployments/release") {
                 auth(ownerId)
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"imageName": "${image("a")}", "changeLog": "게시판 추가", "dataSourceIds": [$dataSourceId]}"""
+                content =
+                    """{"imageName": "${image(
+                        "a",
+                    )}", "changeLog": "게시판 추가", "dataSourceIds": [$dataSourceId], "accessScope": {"companyWide": true}}"""
             }.andExpect { error(409, "ERR-ADB-01") }
         assertEquals(0, checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM publish_request", Int::class.java)))
 
@@ -382,7 +385,8 @@ class DevAppDatabaseFlowTest(
             .post("/api/v1/projects/$projectId/deployments/release") {
                 auth(ownerId)
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"imageName": "${image("a")}", "changeLog": "게시판 추가", "dataSourceIds": []}"""
+                content =
+                    """{"imageName": "${image("a")}", "changeLog": "게시판 추가", "dataSourceIds": [], "accessScope": {"companyWide": true}}"""
             }.andExpect { status { isAccepted() } }
     }
 

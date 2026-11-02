@@ -15,6 +15,7 @@ import type { DataSource } from '../api/dataSource'
 import type { ProjectDetail } from '../api/project'
 import router from '../router'
 import PublishRequestView from '../views/PublishRequestView.vue'
+import XMultiDropdown from '../components/x/XMultiDropdown.vue'
 
 const PROJECT: ProjectDetail = {
   projectId: 3,
@@ -90,6 +91,23 @@ function errorResponse(status: number, code: string, message: string): Response 
 }
 
 const COMMITS_URL = '/api/v1/projects/3/deployments/release/commits'
+const DEPARTMENTS_URL = '/api/v1/access-scope/departments'
+const MEMBERS_URL = '/api/v1/access-scope/members'
+
+/** 공개 범위로 고를 수 있는 부서 */
+const DEPARTMENTS = [
+  { department: '영업1팀', memberCount: 12 },
+  { department: '재무팀', memberCount: 5 },
+]
+
+/** 사용자 찾기 결과 */
+const MEMBERS = [
+  { memberId: 21, name: '김영희', department: '물류팀', email: 'younghee@example.com' },
+  { memberId: 22, name: '김철수', department: null, email: 'chulsoo@example.com' },
+]
+
+/** 사내 전체만 고른 공개 범위 */
+const COMPANY_WIDE = { companyWide: true, departments: [], memberIds: [] }
 
 /** 변경 커밋(DEP-15) 응답. 넣어 두지 않으면 커밋을 찾지 못한 것(ERR-DEP-11)으로 답합니다. */
 let commitResponses: Response[] = []
@@ -125,6 +143,12 @@ function fetchSequence(...responses: Response[]) {
     if (url === '/api/v1/data-sources') {
       return jsonResponse(200, { data: DATA_SOURCES })
     }
+    if (url === DEPARTMENTS_URL) {
+      return jsonResponse(200, { data: DEPARTMENTS })
+    }
+    if (url.startsWith(`${MEMBERS_URL}?`)) {
+      return jsonResponse(200, { data: MEMBERS })
+    }
     if (url === COMMITS_URL) {
       return (
         commitResponses.shift() ??
@@ -152,6 +176,11 @@ function submitButton(wrapper: Awaited<ReturnType<typeof mountView>>) {
     throw new Error('요청 보내기 버튼이 없습니다.')
   }
   return button
+}
+
+/** 공개 범위의 「사내 전체」를 고릅니다. 공개 범위를 고르지 않으면 요청을 보내지 않습니다. */
+async function chooseCompanyWide(wrapper: Awaited<ReturnType<typeof mountView>>) {
+  await wrapper.find('#scope-company-wide').setValue(true)
 }
 
 function changeLogValue(wrapper: Awaited<ReturnType<typeof mountView>>) {
@@ -226,7 +255,7 @@ describe('PublishRequestView', () => {
     )
   })
 
-  it('요청을 보내기 전에는 승인 진행 단계와 인증·공개 범위를 보여 주지 않는다', async () => {
+  it('요청을 보내기 전에는 승인 진행 단계와 인증을 보여 주지 않는다', async () => {
     const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
 
     expect(wrapper.find('ol[aria-label="진행 단계"]').exists()).toBe(false)
@@ -235,7 +264,6 @@ describe('PublishRequestView', () => {
     expect(wrapper.find('dl').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('인증')
     expect(wrapper.text()).not.toContain('회사 계정(SSO)')
-    expect(wrapper.text()).not.toContain('사내 전체')
   })
 
   it('제목 위에 앱 만들기 › 앱 이름 › 공개 요청 위치를 보여 준다', async () => {
@@ -292,6 +320,7 @@ describe('PublishRequestView', () => {
     expect(wrapper.find('#data-source-2').attributes('aria-pressed')).toBe('false')
     expect(wrapper.text()).not.toContain('새로 쓰는 데이터')
     await wrapper.find('textarea').setValue('  지역·기간 필터 추가  ')
+    await chooseCompanyWide(wrapper)
     await submitButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -303,6 +332,7 @@ describe('PublishRequestView', () => {
           imageName: 'gscode/sales-dashboard:1.3.8',
           changeLog: '지역·기간 필터 추가',
           dataSourceIds: [1],
+          accessScope: COMPANY_WIDE,
         }),
       }),
     )
@@ -332,6 +362,7 @@ describe('PublishRequestView', () => {
     await wrapper.find('#data-source-3').trigger('click')
     expect(wrapper.text()).toContain('새로 쓰는 데이터 2개')
     await wrapper.find('textarea').setValue('보고서 내려받기 추가')
+    await chooseCompanyWide(wrapper)
     await submitButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -342,6 +373,7 @@ describe('PublishRequestView', () => {
           imageName: 'gscode/sales-dashboard:1.3.8',
           changeLog: '보고서 내려받기 추가',
           dataSourceIds: [1, 2, 3],
+          accessScope: COMPANY_WIDE,
         }),
       }),
     )
@@ -369,6 +401,7 @@ describe('PublishRequestView', () => {
     const wrapper = await mountView(fetchMock)
 
     await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+    await chooseCompanyWide(wrapper)
     await submitButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -389,6 +422,7 @@ describe('PublishRequestView', () => {
     )
 
     await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+    await chooseCompanyWide(wrapper)
     await submitButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -494,6 +528,7 @@ describe('PublishRequestView', () => {
         ),
       )
 
+      await chooseCompanyWide(wrapper)
       await submitButton(wrapper).trigger('click')
       await flushPromises()
 
@@ -515,6 +550,7 @@ describe('PublishRequestView', () => {
       )
 
       await wrapper.find('textarea').setValue('- 기간 필터로 원하는 기간만 볼 수 있습니다.')
+      await chooseCompanyWide(wrapper)
       await submitButton(wrapper).trigger('click')
       await flushPromises()
 
@@ -605,6 +641,240 @@ describe('PublishRequestView', () => {
       expect(scrollArea.classes()).toContain('publish__sources')
       expect(scrollArea.find('#data-source-list').exists()).toBe(true)
       expect(scrollArea.find('[data-testid="selected-data-sources"]').exists()).toBe(false)
+    })
+  })
+
+  describe('공개 범위', () => {
+    const RELEASE_URL = '/api/v1/projects/3/deployments/release'
+
+    function releaseBodies(fetchMock: ReturnType<typeof fetchSequence>) {
+      return fetchMock.mock.calls
+        .filter(([url]) => String(url) === RELEASE_URL)
+        .map(([, init]) => JSON.parse(String(init?.body)))
+    }
+
+    function scopeSection(wrapper: Awaited<ReturnType<typeof mountView>>) {
+      const fieldset = wrapper
+        .findAll('fieldset')
+        .find((field) => field.find('legend').text() === '공개 범위')
+      if (!fieldset) {
+        throw new Error('공개 범위 칸이 없습니다.')
+      }
+      return fieldset
+    }
+
+    async function findMember(wrapper: Awaited<ReturnType<typeof mountView>>, keyword: string) {
+      const search = scopeSection(wrapper).find('input[type="search"]')
+      await search.setValue(keyword)
+      await search.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+    }
+
+    it('세 가지를 고르지 않은 채로 시작하고, 공개 주소에만 적용된다고 안내한다', async () => {
+      const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
+      const wrapper = await mountView(fetchMock)
+      const section = scopeSection(wrapper)
+
+      const boxes = section.findAll('input[type="checkbox"]')
+      expect(boxes.map((box) => (box.element as HTMLInputElement).checked)).toEqual([
+        false,
+        false,
+        false,
+      ])
+      expect(section.text()).toContain('사내 전체')
+      expect(section.text()).toContain('부서 선택')
+      expect(section.text()).toContain('사용자 선택')
+      expect(section.text()).toContain('공개 범위는 공개 주소에만 적용됩니다.')
+      expect(section.text()).toContain('승인자·관리자와 담당 현업자는 공개 범위와')
+      // 부서·사용자 칸은 켜기 전에는 그리지 않고, 부서 목록도 부르지 않습니다.
+      expect(section.find('[data-testid="scope-department-dropdown"]').exists()).toBe(false)
+      expect(section.find('input[type="search"]').exists()).toBe(false)
+      expect(fetchMock).not.toHaveBeenCalledWith(DEPARTMENTS_URL, expect.anything())
+    })
+
+    it('공개 범위를 고르지 않으면 보내지 않고, 고르면 안내를 지운다', async () => {
+      const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
+      const wrapper = await mountView(fetchMock)
+
+      await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(releaseBodies(fetchMock)).toHaveLength(0)
+      expect(wrapper.find('[role=alert]').text()).toBe('공개 범위를 확인해 주세요.')
+      expect(wrapper.find('#access-scope-error').text()).toBe('공개 범위를 하나 이상 고르세요.')
+
+      await chooseCompanyWide(wrapper)
+      expect(wrapper.find('#access-scope-error').exists()).toBe(false)
+    })
+
+    it('부서 선택 · 사용자 선택을 켜고 대상을 고르지 않으면 보내지 않는다', async () => {
+      const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
+      const wrapper = await mountView(fetchMock)
+
+      await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+      await wrapper.find('#scope-department').setValue(true)
+      await wrapper.find('#scope-member').setValue(true)
+      await flushPromises()
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(releaseBodies(fetchMock)).toHaveLength(0)
+      expect(scopeSection(wrapper).text()).toContain('공개할 부서를 하나 이상 고르세요.')
+      expect(scopeSection(wrapper).text()).toContain('공개할 사용자를 찾아 한 명 이상 더하세요.')
+    })
+
+    it('부서를 목록에서 고르고 사용자를 찾아 더한 대상만 accessScope로 보낸다', async () => {
+      const fetchMock = fetchSequence(
+        jsonResponse(200, { data: PROJECT }),
+        jsonResponse(202, {
+          data: {
+            publishRequestId: 14,
+            projectId: 3,
+            status: 'PENDING',
+            imageName: PROJECT.developImageName,
+            dataSourceIds: [1, 2],
+            requestedAt: '2026-11-02T11:02:00+09:00',
+          },
+        }),
+      )
+      vi.spyOn(router, 'push').mockResolvedValue(undefined)
+      const wrapper = await mountView(fetchMock)
+      await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+
+      // 부서 선택을 켜면 부서 목록을 불러와 고르게 합니다.
+      await wrapper.find('#scope-department').setValue(true)
+      await flushPromises()
+      expect(fetchMock).toHaveBeenCalledWith(DEPARTMENTS_URL, expect.anything())
+      const dropdown = wrapper.findComponent(XMultiDropdown)
+      expect(dropdown.props('items')).toEqual([
+        { text: '영업1팀 (12명)', value: '영업1팀' },
+        { text: '재무팀 (5명)', value: '재무팀' },
+      ])
+      dropdown.vm.$emit('update:modelValue', ['영업1팀', '재무팀'])
+      await flushPromises()
+      const departmentChips = wrapper.find('[aria-label="고른 부서"]')
+      expect(departmentChips.text()).toContain('영업1팀')
+      expect(departmentChips.text()).toContain('재무팀')
+
+      // 사용자 선택을 켜고 찾은 사용자를 더하고 뺍니다.
+      await wrapper.find('#scope-member').setValue(true)
+      await findMember(wrapper, ' 김 ')
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${MEMBERS_URL}?keyword=${encodeURIComponent('김')}`,
+        expect.anything(),
+      )
+      expect(wrapper.find('#member-result-list').text()).toContain('김영희(물류팀)')
+      expect(wrapper.find('#member-result-list').text()).toContain('younghee@example.com')
+
+      await wrapper.find('#member-21').trigger('click')
+      await wrapper.find('#member-22').trigger('click')
+      expect(wrapper.find('#member-21').attributes('disabled')).toBeDefined()
+      const memberChips = () => wrapper.find('[aria-label="고른 사용자"]')
+      expect(memberChips().text()).toContain('김영희(물류팀)')
+      expect(memberChips().text()).toContain('김철수')
+      await memberChips().find('[data-member-id="22"] button[aria-label="삭제"]').trigger('click')
+      expect(memberChips().text()).not.toContain('김철수')
+
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(releaseBodies(fetchMock)).toEqual([
+        {
+          imageName: 'gscode/sales-dashboard:1.3.8',
+          changeLog: '지역·기간 필터 추가',
+          dataSourceIds: [1, 2],
+          accessScope: { companyWide: false, departments: ['영업1팀', '재무팀'], memberIds: [21] },
+        },
+      ])
+    })
+
+    it('부서를 고른 뒤 부서 선택을 끄면 그 부서는 보내지 않는다', async () => {
+      const fetchMock = fetchSequence(
+        jsonResponse(200, { data: PROJECT }),
+        errorResponse(409, 'ERR-DEP-03', '이미 진행 중인 배포 요청이 있습니다.'),
+      )
+      const wrapper = await mountView(fetchMock)
+      await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+      await wrapper.find('#scope-department').setValue(true)
+      await flushPromises()
+      wrapper.findComponent(XMultiDropdown).vm.$emit('update:modelValue', ['재무팀'])
+      await wrapper.find('#scope-department').setValue(false)
+      await chooseCompanyWide(wrapper)
+
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(releaseBodies(fetchMock).map((body) => body.accessScope)).toEqual([COMPANY_WIDE])
+    })
+
+    it('서버가 부서 · 사용자 field error를 주면 해당 자리에 보여 준다', async () => {
+      const wrapper = await mountView(
+        fetchSequence(
+          jsonResponse(200, { data: PROJECT }),
+          jsonResponse(400, {
+            error: {
+              code: 'ERR-COMMON-01',
+              message: '입력 값을 확인해 주세요.',
+              fields: [
+                { field: 'accessScope.departments', reason: '없는 부서입니다: 영업1팀' },
+                { field: 'accessScope.memberIds', reason: '활동 중인 회원이 아닙니다: 21' },
+              ],
+            },
+          }),
+        ),
+      )
+      await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+      await wrapper.find('#scope-department').setValue(true)
+      await flushPromises()
+      wrapper.findComponent(XMultiDropdown).vm.$emit('update:modelValue', ['영업1팀'])
+      await wrapper.find('#scope-member').setValue(true)
+      await findMember(wrapper, '김영희')
+      await wrapper.find('#member-21').trigger('click')
+
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[role=alert]').text()).toBe('입력 값을 확인해 주세요.')
+      const errors = scopeSection(wrapper)
+        .findAll('.x-helper-text--error')
+        .map((error) => error.text())
+      expect(errors).toEqual(['없는 부서입니다: 영업1팀', '활동 중인 회원이 아닙니다: 21'])
+    })
+
+    it('서버가 accessScope를 거절하면 공개 범위 선택 아래에 보여 준다', async () => {
+      const wrapper = await mountView(
+        fetchSequence(
+          jsonResponse(200, { data: PROJECT }),
+          jsonResponse(400, {
+            error: {
+              code: 'ERR-COMMON-01',
+              message: '입력 값을 확인해 주세요.',
+              fields: [{ field: 'accessScope', reason: '필수 값입니다.' }],
+            },
+          }),
+        ),
+      )
+      await wrapper.find('textarea').setValue('지역·기간 필터 추가')
+      await chooseCompanyWide(wrapper)
+
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('#access-scope-error').text()).toBe('필수 값입니다.')
+    })
+
+    it('찾는 사용자가 없으면 알린다', async () => {
+      const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
+      await wrapper.find('#scope-member').setValue(true)
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async () => jsonResponse(200, { data: [] })),
+      )
+
+      await findMember(wrapper, '없는사람')
+
+      expect(scopeSection(wrapper).text()).toContain('「없는사람」에 맞는 사용자가 없습니다.')
     })
   })
 })

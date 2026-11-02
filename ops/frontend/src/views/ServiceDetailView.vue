@@ -77,12 +77,12 @@ const STAGE_INFO: Record<
     enteredOn: '예고 시작일',
     nextStageOn: '중단 예정일',
   },
-  STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
+  STOPPED: { label: '중단', tone: 'disabled', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
   // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 앱과 같이 다룹니다(재시작만 없음).
-  ARCHIVED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
+  ARCHIVED: { label: '중단', tone: 'disabled', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
   DISPOSED: {
     label: '삭제',
-    tone: 'neutral',
+    tone: 'disabled',
     enteredOn: '삭제일',
     nextStageOn: '이전 백업 만료일',
   },
@@ -936,7 +936,7 @@ watch(
           <StatusBadge :tone="STATUS_INFO[service.status].tone">
             {{ STATUS_INFO[service.status].label }}
           </StatusBadge>
-          <StatusBadge v-if="service.reviewing" tone="warning">심사 중</StatusBadge>
+          <StatusBadge v-if="service.reviewing" tone="challenge">심사 중</StatusBadge>
           <StatusBadge v-if="service.currentOperation" tone="info">
             {{ OPERATION_LABEL[service.currentOperation.operation] }} 진행 중
           </StatusBadge>
@@ -1152,7 +1152,7 @@ watch(
           <dt class="x-fc--secondary">담당자</dt>
           <dd class="info-grid__owner">
             {{ memberLabel(service.owner) }}
-            <StatusBadge v-if="service.owner.retired" tone="neutral">퇴사</StatusBadge>
+            <StatusBadge v-if="service.owner.retired" tone="disabled">퇴사</StatusBadge>
           </dd>
         </div>
         <div v-for="item in infoItems" :key="item.label" class="info-grid__item">

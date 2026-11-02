@@ -16,9 +16,9 @@ export const TYPE_LABEL: Record<AppType, string> = {
 export const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
   DEVELOPING: { label: '개발 중', tone: 'info' },
   OPERATING: { label: '운영 중', tone: 'success' },
-  STOPPED: { label: '중단', tone: 'neutral' },
-  ARCHIVED: { label: '중단', tone: 'neutral' },
-  DISPOSED: { label: '삭제', tone: 'neutral' },
+  STOPPED: { label: '중단', tone: 'disabled' },
+  ARCHIVED: { label: '중단', tone: 'disabled' },
+  DISPOSED: { label: '삭제', tone: 'disabled' },
 }
 
 /** 헬스(API 명세서 `Health`) 배지 */
@@ -26,8 +26,8 @@ export const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = 
   HEALTHY: { label: '정상', tone: 'success' },
   UNHEALTHY: { label: '장애', tone: 'danger' },
   STARTING: { label: '기동 중', tone: 'info' },
-  UNKNOWN: { label: '확인 불가', tone: 'warning' },
-  NOT_APPLICABLE: { label: '해당 없음', tone: 'neutral' },
+  UNKNOWN: { label: '확인 불가', tone: 'challenge' },
+  NOT_APPLICABLE: { label: '해당 없음', tone: 'disabled' },
 }
 
 /** 비동기 작업(API 명세서 `Operation`) 이름. `ARCHIVE`는 지난 기록에만 있습니다. */

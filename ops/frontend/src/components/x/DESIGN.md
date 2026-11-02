@@ -594,13 +594,14 @@ CSS 변수는 3단계다. 화면 코드에서는 **시맨틱 변수만** 쓴다.
 
 | `x-table` props | 설명 |
 |---|---|
-| `columns` | `[{ key, label, width?, align?, required?, info?, sortable?, nowrap? }]` |
+| `columns` | `[{ key, label, width?, align?, required?, info?, sortable?, nowrap?, group? }]`. `group`(이 저장소 추가)이 같은 이웃 열은 머리글 위 칸 하나로 묶는다 |
 | `rows`, `row-key` | 행 배열과 행 키(문자열 키 또는 함수) |
 | `checkbox` + `v-model:checked` | 첫 열 체크박스와 선택한 행 키 배열 |
 | `numbered` | `No` 열 |
 | `loading`, `empty-text` | 로딩 자리, 빈 목록 문구(기본 "조회된 데이터가 없습니다.") |
 | `clickable-rows` + `@row-click` | 행 클릭 |
 | `v-model:sort` | 정렬 `{ key, direction }` |
+| `grid` | 이 저장소 추가: 칸을 세로선으로 나누고 머리글을 가운데 둔다(샘플 그리드 모양) |
 | `#cell-{key}`, `#header-{key}` 슬롯 | 셀·헤더 내용 바꾸기 (`{ row, value, index }`) |
 
 - 기본 열: 맨 앞 행 상태 열(추가·수정·삭제 표시로 추정), 체크박스 열, `No`(줄번호) 열. 셋 다 켜고 끌 수 있다.

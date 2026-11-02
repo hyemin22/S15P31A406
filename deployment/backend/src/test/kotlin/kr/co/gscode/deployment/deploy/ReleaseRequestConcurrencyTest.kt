@@ -78,7 +78,8 @@ class ReleaseRequestConcurrencyTest(
                                 .post("/api/v1/projects/$projectId/deployments/release") {
                                     header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
                                     contentType = MediaType.APPLICATION_JSON
-                                    content = """{"imageName": "gscode/concurrent-release:1", "changeLog": "첫 공개"}"""
+                                    content =
+                                        """{"imageName": "gscode/concurrent-release:1", "changeLog": "첫 공개", "accessScope": {"companyWide": true}}"""
                                 }.andReturn()
                                 .response
                         val code = jsonMapper.readTree(response.contentAsString).path("error").path("code")

@@ -14,6 +14,9 @@ const NON_OPERATION_TYPES: LifecycleEventType[] = [
   'ADMIN_NOTIFIED',
   'EXTENDED',
   'OWNER_CHANGED',
+  'DISPOSE_NOTIFIED',
+  // 삭제 작업이 끝나면 DISPOSED 바로 뒤에 남는 최종 정리 기록입니다.
+  'PURGED',
 ]
 
 /**

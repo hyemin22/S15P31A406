@@ -113,6 +113,35 @@ afterEach(() => {
 })
 
 describe('ApprovalReviewView', () => {
+  it('요청 내용에 요청자가 고른 공개 범위를 읽기 전용으로 보여 준다', async () => {
+    stubApi([
+      {
+        ...PENDING,
+        accessScope: {
+          companyWide: true,
+          departments: ['영업1팀'],
+          members: [{ memberId: 21, name: '김영희', department: '물류팀' }],
+        },
+      },
+    ])
+    const wrapper = await mountReview()
+
+    const scope = wrapper.find('[data-testid="access-scope"]')
+    expect(scope.element.previousElementSibling?.textContent).toBe('공개 범위')
+    expect(scope.findAll('p').map((line) => line.text())).toEqual([
+      '사내 전체',
+      '부서: 영업1팀',
+      '사용자: 김영희(물류팀)',
+    ])
+  })
+
+  it('공개 범위가 없는 지난 요청은 「사내 전체」로 보여 준다', async () => {
+    stubApi([PENDING])
+    const wrapper = await mountReview()
+
+    expect(wrapper.find('[data-testid="access-scope"]').text()).toBe('사내 전체')
+  })
+
   it('요청 내용과 요청된 데이터 소스의 권한·신규 여부를 보여준다', async () => {
     const fetchMock = stubApi([PENDING])
     const wrapper = await mountReview()

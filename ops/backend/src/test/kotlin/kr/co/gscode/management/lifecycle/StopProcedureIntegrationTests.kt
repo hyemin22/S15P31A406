@@ -102,7 +102,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
+            "TRUNCATE lifecycle_event, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
                 "RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "admin")
@@ -239,6 +240,17 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(emptyList<String>(), calls)
             assertFailed(appId, "CANCEL_REVIEW", "배포 플랫폼에 심사 취소를 요청하지 못했습니다")
+        }
+
+        @Test
+        fun `공개 승인한 앱 DB를 전환하는 중이면 실행을 멈추거나 DB를 지우지 않고 실패로 닫는다`() {
+            val appId = insertApp(prod = true)
+            insertPromotingReview(appId)
+
+            stop(appId)
+
+            assertEquals(emptyList<String>(), calls)
+            assertFailed(appId, "CANCEL_REVIEW", "공개 승인한 앱 DB를 전환하는 중이라 중단할 수 없습니다. 전환이 끝난 뒤 다시 중단하세요")
         }
 
         @Test
@@ -624,6 +636,15 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     private fun insertPendingReview(appId: Long) {
         jdbcTemplate.update(
             "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status) VALUES (?, ?, 'img', '변경', 'PENDING')",
+            appId,
+            ownerId,
+        )
+    }
+
+    private fun insertPromotingReview(appId: Long) {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, promotion_step, " +
+                "promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'CLONE', now())",
             appId,
             ownerId,
         )

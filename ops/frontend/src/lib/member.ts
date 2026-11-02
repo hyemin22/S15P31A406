@@ -5,5 +5,5 @@ export function memberLabel(member: {
   department?: string | null
 }): string {
   const name = member.employeeNo ? `${member.name}(${member.employeeNo})` : member.name
-  return member.department ? `${name}/${member.department}` : name
+  return member.department ? `${name} / ${member.department}` : name
 }

@@ -11,7 +11,13 @@ import {
   SelectViewport,
 } from 'reka-ui'
 import XIcon from './XIcon.vue'
-import { itemText as readText, itemValue as readValue, useXField, type XRules } from './shared'
+import {
+  itemText as readText,
+  itemValue as readValue,
+  useExclusiveMenu,
+  useXField,
+  type XRules,
+} from './shared'
 
 defineOptions({ inheritAttrs: false })
 
@@ -54,6 +60,7 @@ const { error, isReadonly, isDisabled, inputId } = useXField(props, model, () =>
 // reka-ui Select는 빈 문자열 값을 받지 않아 항목 순번을 내부 값으로 쓰고, "선택 없음"은 센티널로 둡니다.
 const NO_SELECT = '__x_no_select__'
 const open = ref(false)
+const menu = useExclusiveMenu(open)
 
 const options = computed(() =>
   props.items.map((item, index) => {
@@ -120,7 +127,12 @@ function onOpenChange(value: boolean) {
         <XIcon class="x-dropdown__chevron" icon="chevron-down" size="sm" />
       </SelectTrigger>
       <SelectPortal>
-        <SelectContent class="x-menu x-dropdown__menu" position="popper" :side-offset="4">
+        <SelectContent
+          class="x-menu x-dropdown__menu"
+          position="popper"
+          :side-offset="4"
+          @close-auto-focus="menu.onCloseAutoFocus"
+        >
           <SelectViewport class="x-menu__viewport">
             <SelectItem v-if="noSelect" :value="NO_SELECT" class="x-menu__item">
               <SelectItemText>{{ msgNoSelect }}</SelectItemText>

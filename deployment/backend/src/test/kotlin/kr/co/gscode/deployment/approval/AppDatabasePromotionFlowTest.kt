@@ -332,7 +332,8 @@ class AppDatabasePromotionFlowTest(
             .post("/api/v1/projects/$projectId/deployments/release") {
                 auth(ownerId)
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"imageName": "${image()}", "changeLog": "게시판 추가", "dataSourceIds": [$dataSourceId]}"""
+                content =
+                    """{"imageName": "${image()}", "changeLog": "게시판 추가", "dataSourceIds": [$dataSourceId], "accessScope": {"companyWide": true}}"""
             }.andExpect { status { isAccepted() } }
         return checkNotNull(
             jdbcTemplate.queryForObject(

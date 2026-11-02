@@ -1,7 +1,9 @@
 package kr.co.gscode.deployment.publish.domain
 
 import jakarta.persistence.CascadeType
+import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -10,6 +12,8 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
+import jakarta.persistence.JoinTable
+import jakarta.persistence.ManyToMany
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.OneToMany
 import jakarta.persistence.Table
@@ -40,6 +44,9 @@ class PublishRequest(
     val imageName: String,
     @Column(name = "change_log", nullable = false)
     val changeLog: String,
+    /** 공개 범위: 사내 전체입니다. 부서·사용자 범위와 함께 고를 수 있습니다. 이 칸이 생기기 전 요청은 사내 전체입니다(DB 기본값). */
+    @Column(name = "access_company_wide", nullable = false)
+    val accessCompanyWide: Boolean = true,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -94,6 +101,24 @@ class PublishRequest(
     @Column(name = "promotion_error")
     var promotionError: String? = null
         protected set
+
+    /**
+     * 공개 범위로 고른 부서(`member.department` 값)입니다. 승인되면 운영 주소를 이 부서 회원에게 엽니다.
+     * 앱의 유효 공개 범위는 가장 최근에 승인된 요청의 범위이고, 인증 서버가 운영 주소를 판정할 때 읽습니다(S15P31A406-418).
+     */
+    @ElementCollection
+    @CollectionTable(name = "publish_request_access_department", joinColumns = [JoinColumn(name = "publish_request_id")])
+    @Column(name = "department", nullable = false)
+    val accessDepartments: MutableSet<String> = mutableSetOf()
+
+    /** 공개 범위로 고른 회원입니다. 승인되면 운영 주소를 이 회원에게 엽니다. */
+    @ManyToMany
+    @JoinTable(
+        name = "publish_request_access_member",
+        joinColumns = [JoinColumn(name = "publish_request_id")],
+        inverseJoinColumns = [JoinColumn(name = "member_id")],
+    )
+    val accessMembers: MutableSet<Member> = mutableSetOf()
 
     val requestedDataSources: List<DataSource>
         get() = dataSources.map { it.dataSource }

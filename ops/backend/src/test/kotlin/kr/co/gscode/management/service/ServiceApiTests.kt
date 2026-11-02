@@ -45,7 +45,8 @@ class ServiceApiTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE app_health, lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, " +
+            "TRUNCATE app_health, lifecycle_event, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, " +
                 "notification, app, template, member RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "관리자")
