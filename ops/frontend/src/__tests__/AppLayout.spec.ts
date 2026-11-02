@@ -204,6 +204,7 @@ describe('운영 관리 헤더', () => {
       '템플릿 관리',
       '사용자 · 역할',
       '개발 규칙',
+      '알림',
     ])
     for (const link of links) {
       expect(link.classes()).toEqual(expect.arrayContaining(['app-lnb__item']))
@@ -224,6 +225,8 @@ describe('운영 관리 헤더', () => {
     const bell = wrapper.get('header a[href="/notifications"]')
     expect(bell.attributes('aria-label')).toBe('알림, 읽지 않은 알림 4개')
     expect(bell.text()).toBe('4')
+    // 주 메뉴의 알림에는 수를 띄우지 않습니다.
+    expect(wrapper.get('nav[aria-label="주 메뉴"] a[href="/notifications"]').text()).toBe('알림')
 
     getNotifications.mockRejectedValue(new Error('down'))
     const failed = await mountLayout()
