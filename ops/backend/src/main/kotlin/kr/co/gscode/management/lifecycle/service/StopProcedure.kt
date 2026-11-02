@@ -122,9 +122,15 @@ class StopProcedure(
 
     private fun detailUrl(operation: RunningOperation) = "/services/${operation.appId}"
 
-    /** 심사 중(승인 대기)이면 공개 요청 취소를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 끝났으면 건너뛴다. */
+    /**
+     * 심사 중(승인 대기)이면 공개 요청 취소를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 끝났으면 건너뛴다.
+     * 승인 뒤 앱 DB 전환 중(`PROMOTING`)이면 되돌릴 수 없어 실행을 멈추기 전에 실패로 닫는다(9.3.6, 배포 플랫폼 ERR-ADB-12와 같은 계약).
+     * 중단 작업이 시작된 뒤에는 배포 플랫폼이 승인을 거절하므로 새 전환이 생기지 않는다.
+     */
     private fun cancelReview(operation: RunningOperation): StepResult {
-        if (alreadyStopping(operation) || !appRuntimeRepository.hasPendingReview(operation.appId)) return StepResult.Next
+        if (alreadyStopping(operation)) return StepResult.Next
+        val review = appRuntimeRepository.findOpenReviewStatus(operation.appId) ?: return StepResult.Next
+        if (review == PROMOTING) return StepResult.Fail(PROMOTING_FAILURE)
         val reason = listOfNotNull("앱 중단으로 자동 취소", operation.reason).joinToString(": ")
         return log.callStep(operation, "배포 플랫폼에 심사 취소를 요청하지 못했습니다") {
             deploymentRuntimeClient.cancelReview(operation.appId, reason, operation.actorId, operation.startedEventId)
@@ -201,6 +207,9 @@ class StopProcedure(
     private companion object {
         /** 중단이 끝난 뒤 삭제까지의 날 수(기능 명세서 9.3.9, `S + 90`) */
         const val DISPOSE_AFTER_DAYS = 90L
+
+        const val PROMOTING = "PROMOTING"
+        const val PROMOTING_FAILURE = "공개 승인한 앱 DB를 전환하는 중이라 중단할 수 없습니다. 전환이 끝난 뒤 다시 중단하세요"
 
         val FAILED_STEP_LABEL =
             mapOf(

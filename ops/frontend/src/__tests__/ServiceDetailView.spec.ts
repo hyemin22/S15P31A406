@@ -1180,6 +1180,31 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
     }
   })
 
+  it('삭제가 끝나 최종 정리 기록이 맨 위에 와도 삭제 완료를 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, status: 'STOPPED' })
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('DISPOSE_STARTED', 2)],
+        page: 1,
+        totalCount: 1,
+      })
+      const wrapper = await mountView()
+
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('PURGED', 4), event('DISPOSED', 3), event('DISPOSE_STARTED', 2)],
+        page: 1,
+        totalCount: 3,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').text()).toBe('서비스와 전용 리소스를 삭제했습니다.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('다른 작업이 먼저 시작됐으면(409) 대화상자를 닫고 화면 위쪽에 이유를 알린다', async () => {
     vi.mocked(stopService).mockRejectedValue(
       new ApiError(409, 'ERR-SVC-01', '현재 상태에서 수행할 수 없는 작업입니다.'),

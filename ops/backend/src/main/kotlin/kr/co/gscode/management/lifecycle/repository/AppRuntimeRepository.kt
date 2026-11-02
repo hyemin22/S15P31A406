@@ -87,17 +87,18 @@ class AppRuntimeRepository(
     }
 
     /**
-     * 승인 대기 중인 공개 요청이 있는지 확인한다.
+     * 끝나지 않은 공개 요청(승인 대기 `PENDING`, 승인 뒤 앱 DB 전환 중 `PROMOTING`)의 상태를 조회한다. 앱마다 하나뿐이다(`uk_publish_request_app_pending`).
      *
      * @param appId 앱 ID
-     * @return 있으면 true
+     * @return `PENDING`·`PROMOTING`. 없으면 null
      */
-    fun hasPendingReview(appId: Long): Boolean =
+    fun findOpenReviewStatus(appId: Long): String? =
         jdbcClient
-            .sql("SELECT EXISTS (SELECT 1 FROM publish_request WHERE app_id = :appId AND status = 'PENDING')")
+            .sql("SELECT status::text FROM publish_request WHERE app_id = :appId AND status IN ('PENDING', 'PROMOTING')")
             .param("appId", appId)
-            .query(Boolean::class.java)
-            .single()
+            .query(String::class.java)
+            .optional()
+            .orElse(null)
 
     /**
      * 앱의 데이터 권한을 회수한 것으로 기록한다. 행은 남기고 `granted_at`만 비운다(9.3.6).
