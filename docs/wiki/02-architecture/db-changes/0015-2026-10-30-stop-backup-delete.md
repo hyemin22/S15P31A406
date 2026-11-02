@@ -3,7 +3,7 @@
 - 날짜: 2026-10-30(2026-11-02 보완, develop의 0014 다음으로 번호 변경)
 - 담당자: 나건우 (raddu)
 - 관련: S15P31A406-350, [ADR 0039](../adr/0039-stop-backup-restore-delete.md), [0010](0010-2026-10-29-app-database.md), [0011](0011-2026-10-29-backup-target-keyless-tables.md), 운영 관리 기능 명세 9.3.2·9.3.7~9.3.9·9.3.14
-- 운영 적용 상태: 📅 계획(MR !333 병합 뒤, 배포 플랫폼·운영 관리 백엔드 배포 직전)
+- 운영 적용 상태: ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0014 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -449,8 +449,4 @@ GROUP BY 1, 2, 3, 4 ORDER BY 1;
 
 ## 운영 적용 상태
 
-- **📅 계획**: MR !333 병합 뒤 다음 순서로 사람이 적용합니다.
-  1. 자동 정리 배치가 돌지 않는 시간(00:30 KST 전후 제외)을 잡고, 미접속·중단 앱 목록을 확인합니다.
-  2. Terraform IAM(`infra/terraform/platform/app-db.tf`), Helm RBAC·승인 정책(`lifecycle-rbac.yaml`), Jenkins 권한(`casc/jenkins.yaml`, `jobs/apps.groovy`)을 먼저 적용합니다.
-  3. 이 up SQL을 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `db-init.sh --seed`로 적용합니다.
-  4. 배포 플랫폼·운영 관리 백엔드를 함께 배포하고, 검증용 앱으로 중단·재시작·삭제를 확인합니다.
+✅ 2026-11-02 운영에 적용했습니다(정예준, `infra/k8s/eks/db-init.sh --seed`, 0014 다음). 적용 뒤 `lifecycle_event_type`에 `BACKUP_DELETED`·`EXECUTION_RESUMED`·`EXECUTION_STOPPED`가 있고, `ops_app_lifecycle`이 0015·0016 판정을 담아 앱 14개를 오류 없이 돌려주는 것을 확인했습니다.
