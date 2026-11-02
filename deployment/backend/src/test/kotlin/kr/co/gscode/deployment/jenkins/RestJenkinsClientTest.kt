@@ -94,6 +94,36 @@ class RestJenkinsClientTest {
         server.verify()
     }
 
+    @Test
+    fun `앱 중단은 입구 대기열과 앱 Job 대기열을 모두 취소하고 다른 앱 대기열은 그대로 둔다`() {
+        server
+            .expect(path("/queue/api/json"))
+            .andRespond(
+                json(
+                    """{"items": [
+                      {"id": 1, "task": {"url": "$BASE_URL/job/$DISPATCH_JOB/"},
+                       "actions": [{"parameters": [{"name": "APP_JOB", "value": "$APP_JOB"}]}]},
+                      {"id": 2, "task": {"url": "$BASE_URL$APP_JOB_PATH/"}, "actions": ${parameters(REQUEST_ID)}},
+                      {"id": 3, "task": {"url": "$BASE_URL/job/$APP_FOLDER/job/$APP_JOB-0/"}, "actions": ${parameters(REQUEST_ID)}},
+                      {"id": 4, "task": {"url": "$BASE_URL/job/$DISPATCH_JOB/"},
+                       "actions": [{"parameters": [{"name": "APP_JOB", "value": "other-4"}]}]}
+                    ]}""",
+                ),
+            )
+        for (id in listOf(1, 2)) {
+            server
+                .expect(path("/queue/cancelItem"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect { assertEquals("id=$id", it.uri.query) }
+                .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        }
+        server.expect(path("/job/$DISPATCH_JOB/api/json")).andRespond(json(builds("allBuilds")))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds")))
+
+        client.stopAppPipelines(APP_JOB)
+        server.verify()
+    }
+
     private val request =
         PipelineTriggerRequest(
             APP_JOB,

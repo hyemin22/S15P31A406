@@ -132,6 +132,28 @@ class AppLifecycleServiceTest(
         assertNotNull(databases.findActive(app, AppDbEnv.PROD))
     }
 
+    @Test
+    fun `이번 중단 작업이 만든 백업이 아니면 살아 있는 앱 DB를 지우지 않는다`() {
+        val app = app("other-backup")
+        jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE')", app)
+        val operation = operation(app, "STOP_STARTED")
+        for (key in listOf("stopped/$app/${operation - 1}.dump", "backup/$app/old.dump")) {
+            assertFailsWith<IllegalArgumentException> { service().deleteDatabases(app, key, operation) }
+        }
+        assertNotNull(databases.findActive(app, AppDbEnv.PROD))
+    }
+
+    @Test
+    fun `최종 삭제 작업으로는 백업을 확인하는 DB 삭제를 요청할 수 없다`() {
+        val app = app("dispose-db")
+        jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE')", app)
+        val operation = operation(app, "DISPOSE_STARTED")
+        val failure =
+            assertFailsWith<BusinessException> { service().deleteDatabases(app, "stopped/$app/$operation.dump", operation) }
+        assertEquals(ErrorCode.APP_IN_CLEANUP, failure.errorCode)
+        assertNotNull(databases.findActive(app, AppDbEnv.PROD))
+    }
+
     private fun app(
         domain: String,
         repo: String = "apps/$domain",

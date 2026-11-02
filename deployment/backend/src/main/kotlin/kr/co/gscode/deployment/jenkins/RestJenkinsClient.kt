@@ -261,15 +261,23 @@ class RestJenkinsClient(
     override fun stopAppPipelines(appJob: String) =
         call {
             require(Regex("[a-z0-9-]+-[1-9][0-9]*").matches(appJob))
+            // 입구 Job 대기열은 APP_JOB 파라미터로, 입구가 넘긴 앱 Job 대기열은 Job 주소로 찾는다.
+            val appJobUrl = "/job/${properties.appFolder}/job/$appJob"
             val queued =
                 restClient
                     .get()
-                    .uri("/queue/api/json?tree={tree}", "items[id,actions[parameters[name,value]]]")
+                    .uri("/queue/api/json?tree={tree}", "items[id,task[url],actions[parameters[name,value]]]")
                     .retrieve()
                     .body(QueueJson::class.java)
                     ?.items
                     .orEmpty()
-                    .filter { it.parameter("APP_JOB") == appJob }
+                    .filter {
+                        it.parameter("APP_JOB") == appJob ||
+                            it.task
+                                ?.url
+                                ?.trimEnd('/')
+                                ?.endsWith(appJobUrl) == true
+                    }
             queued.mapNotNull { it.id }.forEach { stop("앱 대기열 취소", "/queue/cancelItem?id={id}", it) }
 
             fun builds(
@@ -424,8 +432,14 @@ internal data class QueueJson(
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class QueueItemJson(
     val id: Long? = null,
+    val task: QueueTaskJson? = null,
     override val actions: List<ActionJson?> = emptyList(),
 ) : HasParameters
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+internal data class QueueTaskJson(
+    val url: String? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class JobJson(

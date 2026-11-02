@@ -622,7 +622,7 @@ OPS-06은 백업·검증 후 Pod·DB를 회수하고 `STOPPED`에 중단 백업 
 | ID | Method | 경로 | 본문 | 성공 |
 | --- | --- | --- | --- | --- |
 | INT-07 | POST | `/internal/v1/projects/{projectId}/quiesce` | 없음 | 204 |
-| INT-08 | POST | `/internal/v1/projects/{projectId}/database/delete` | `{backupKey}`. DB가 있으면 필수 | 204 |
+| INT-08 | POST | `/internal/v1/projects/{projectId}/database/delete` | `{backupKey}`. ACTIVE DB가 있으면 이번 작업의 `stopped/{projectId}/{operationId}.dump` 필수 | 204 |
 | INT-09 | POST | `/internal/v1/projects/{projectId}/database/restore` | `{backupKey}` 필수 | 204 |
 | INT-10 | DELETE | `/internal/v1/projects/{projectId}/purge` | 없음 | 204 |
 

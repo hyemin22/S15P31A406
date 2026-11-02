@@ -38,14 +38,22 @@ class AppLifecycleService(
         provider.quiesce(appId)
     }
 
-    /** 검증한 중단 백업이 있을 때만 DB·역할·접속 수단을 지운다. */
+    /**
+     * 이번 중단 작업이 만든 백업을 검증한 뒤에만 DB·역할·접속 수단을 지운다.
+     * 운영 관리는 ACTIVE DB만 백업하므로, 만드는 중(CREATING)인 DB만 있으면 백업 없이 지운다.
+     * 최종 삭제는 백업 없이 지우는 [purge]를 쓴다.
+     */
     fun deleteDatabases(
         appId: Long,
         key: String?,
         operationId: Long,
-    ) = locked(appId, operationId, setOf("STOP", "DISPOSE")) { _ ->
+    ) = locked(appId, operationId, setOf("STOP")) { _ ->
         val live = databases.findLive(appId)
-        if (live.isNotEmpty()) provider.verifyBackup(appId, checkNotNull(key) { "삭제 전에 검증한 백업이 필요합니다" })
+        if (live.any { it.status == AppDatabaseStatus.ACTIVE }) {
+            val backup = checkNotNull(key) { "삭제 전에 검증한 백업이 필요합니다" }
+            require(backup == "stopped/$appId/$operationId.dump") { "이번 중단 작업의 백업이 아닙니다" }
+            provider.verifyBackup(appId, backup)
+        }
         if (provider.isEnabled) provider.deleteApp(appId) else check(live.isEmpty()) { "앱 DB 기능이 꺼져 있습니다" }
     }
 
