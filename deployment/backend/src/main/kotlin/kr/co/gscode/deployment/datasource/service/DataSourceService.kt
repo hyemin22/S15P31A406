@@ -1,8 +1,11 @@
 package kr.co.gscode.deployment.datasource.service
 
+import kr.co.gscode.deployment.datasource.domain.DataSchemaFormat
+import kr.co.gscode.deployment.datasource.domain.DataSchemas
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.datasource.dto.DataSourceDetailResponse
 import kr.co.gscode.deployment.datasource.dto.DataSourceRequest
 import kr.co.gscode.deployment.datasource.dto.DataSourceResponse
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
@@ -23,8 +26,11 @@ class DataSourceService(
     private val dataSourceRepository: DataSourceRepository,
     private val memberRepository: MemberRepository,
 ) {
-    /** DS-01 데이터 소스 목록. 종류, 표시명 순입니다. */
+    /** DS-01 데이터 소스 목록. 종류, 표시명 순입니다. 데이터 모양 원문은 빼고 형식만 담습니다. */
     fun list(): List<DataSourceResponse> = dataSourceRepository.findAllForList().map(DataSourceResponse::of)
+
+    /** DS-05 데이터 소스 상세. 목록과 같이 로그인한 누구나 보며, 데이터 모양 원문을 함께 돌려줍니다. */
+    fun get(dataSourceId: Long): DataSourceDetailResponse = DataSourceDetailResponse.of(findDataSource(dataSourceId))
 
     /**
      * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02입니다.
@@ -34,7 +40,7 @@ class DataSourceService(
     fun create(
         memberId: Long,
         request: DataSourceRequest,
-    ): DataSourceResponse {
+    ): DataSourceDetailResponse {
         checkAdmin(memberId)
         val values = Values.of(request)
         dataSourceRepository.lockForKeyCheck()
@@ -42,9 +48,17 @@ class DataSourceService(
 
         val saved =
             dataSourceRepository.save(
-                DataSource(values.target, values.key, values.permissions, values.displayName, values.description),
+                DataSource(
+                    values.target,
+                    values.key,
+                    values.permissions,
+                    values.displayName,
+                    values.description,
+                    values.dataSchema,
+                    values.dataSchemaFormat,
+                ),
             )
-        return DataSourceResponse.of(saved)
+        return DataSourceDetailResponse.of(saved)
     }
 
     /**
@@ -56,15 +70,23 @@ class DataSourceService(
         memberId: Long,
         dataSourceId: Long,
         request: DataSourceRequest,
-    ): DataSourceResponse {
+    ): DataSourceDetailResponse {
         checkAdmin(memberId)
         val values = Values.of(request)
         val dataSource = findDataSource(dataSourceId)
         dataSourceRepository.lockForKeyCheck()
         checkDuplicated(values, exceptId = dataSourceId)
 
-        dataSource.update(values.target, values.key, values.permissions, values.displayName, values.description)
-        return DataSourceResponse.of(dataSource)
+        dataSource.update(
+            values.target,
+            values.key,
+            values.permissions,
+            values.displayName,
+            values.description,
+            values.dataSchema,
+            values.dataSchemaFormat,
+        )
+        return DataSourceDetailResponse.of(dataSource)
     }
 
     /**
@@ -123,13 +145,18 @@ class DataSourceService(
     private fun findDataSource(dataSourceId: Long): DataSource =
         dataSourceRepository.findByIdOrNull(dataSourceId) ?: throw BusinessException(ErrorCode.DATA_SOURCE_NOT_REGISTERED)
 
-    /** 요청 값을 다듬은 결과입니다. 앞뒤 공백을 지우고, 빈 테이블명·설명은 null로, 세부 권한은 중복 없이 정렬해 둡니다. */
+    /**
+     * 요청 값을 다듬은 결과입니다. 앞뒤 공백을 지우고, 빈 테이블명·설명·데이터 모양은 null로, 세부 권한은 중복 없이 정렬해 둡니다.
+     * 데이터 모양 형식을 고르지 않았으면 원문으로 판별합니다(검증은 DataSchemaValidator가 먼저 했습니다).
+     */
     private data class Values(
         val target: DataSourceTarget,
         val key: String?,
         val permissions: List<DataSourcePermission>,
         val displayName: String,
         val description: String?,
+        val dataSchema: String?,
+        val dataSchemaFormat: DataSchemaFormat?,
     ) {
         companion object {
             fun of(request: DataSourceRequest): Values {
@@ -140,12 +167,15 @@ class DataSourceService(
                         listOf(ErrorResponse.FieldError("permissions", "형식이 올바르지 않습니다.")),
                     )
                 }
+                val dataSchema = request.dataSchema?.trim()?.ifEmpty { null }
                 return Values(
                     target = checkNotNull(request.target),
                     key = request.key?.trim()?.ifEmpty { null },
                     permissions = permissions.filterNotNull().distinct().sorted(),
                     displayName = checkNotNull(request.displayName).trim(),
                     description = request.description?.trim()?.ifEmpty { null },
+                    dataSchema = dataSchema,
+                    dataSchemaFormat = dataSchema?.let { request.dataSchemaFormat ?: DataSchemas.detect(it) },
                 )
             }
         }

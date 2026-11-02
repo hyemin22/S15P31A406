@@ -19,6 +19,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
+import DataSourceSchema from '@/components/dataSource/DataSourceSchema.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
 
@@ -504,6 +505,12 @@ onMounted(load)
                     <p v-if="source.description" class="x-fc--secondary hp-fs--sm">
                       {{ source.description }}
                     </p>
+                    <DataSourceSchema
+                      v-if="source.dataSchemaFormat"
+                      :data-source-id="source.dataSourceId"
+                      :display-name="source.displayName"
+                      :format="source.dataSchemaFormat"
+                    />
                   </div>
                   <x-button
                     :id="`data-source-${source.dataSourceId}`"
@@ -553,11 +560,7 @@ onMounted(load)
               <x-checkbox id="scope-department" v-model="scopeByDepartment" text="부서 선택" />
               <x-checkbox id="scope-member" v-model="scopeByMember" text="사용자 선택" />
             </div>
-            <p
-              v-if="scopeError"
-              id="access-scope-error"
-              class="x-helper-text x-helper-text--error"
-            >
+            <p v-if="scopeError" id="access-scope-error" class="x-helper-text x-helper-text--error">
               {{ scopeError }}
             </p>
 
@@ -611,11 +614,7 @@ onMounted(load)
                 aria-label="찾은 사용자"
                 class="publish__members"
               >
-                <li
-                  v-for="member in memberResults"
-                  :key="member.memberId"
-                  class="publish__member"
-                >
+                <li v-for="member in memberResults" :key="member.memberId" class="publish__member">
                   <div class="publish__source-text">
                     <span>{{ memberLabel(member) }}</span>
                     <span class="x-fc--secondary hp-fs--sm">{{ member.email }}</span>

@@ -43,7 +43,7 @@
 - 삭제(PROJ-09)·이관(PROJ-10)은 MCP에서 제외합니다. 개발 배포는 `destructiveHint: true`, 공개 요청은 `_meta["anthropic/requiresUserInteraction"]: true`로 사용자 확인을 요청합니다. 이 메타데이터는 클라이언트 안내이며 서버의 업무 승인·권한 검사를 대신하지 않습니다.
 - 공개 요청은 AI와 포털 모두 지원합니다. 응답을 확인하지 못하면 자동 재요청하지 않고 `get_my_dashboard`의 `latestPublishRequest`, `get_publish_request`로 접수 여부를 먼저 확인합니다. 기존 요청이 있으면 해당 요청을 보여 주고, 없거나 확인 불가이면 앱 상세(`/apps/{projectId}`)에서 이어서 처리하도록 안내합니다.
 - `portalUrl` 기준 주소는 `MCP_PORTAL_URL`입니다. 포털에서도 같은 로그인·소유자 권한이 필요합니다.
-- 공통 변환기가 text·structuredContent를 포함한 결과를 9,000 UTF-8 바이트로 제한합니다. 이는 1만 토큰 이하를 보수적으로 보장하는 상한입니다. 긴 문자열·목록은 줄이고 `truncated: true`를 붙입니다. 전체가 필요하면 REST의 페이지 조회 또는 포털을 사용합니다.
+- 공통 변환기가 text·structuredContent를 포함한 결과를 9,000 UTF-8 바이트로 제한합니다. 이는 1만 토큰 이하를 보수적으로 보장하는 상한입니다. 긴 문자열·목록은 줄이고 `truncated: true`를 붙입니다. 전체가 필요하면 REST의 페이지 조회 또는 포털을 사용합니다. 잘린 결과를 그대로 쓰면 안 되는 도구는 `@McpApi(truncatedHint)`로 `truncatedHint` 안내를 덧붙입니다(예: `get_data_source`).
 - 오류에 `hint`, `retryable`을 제공하고 필요하면 `portalUrl`, `retryAfterSeconds`를 제공합니다. 미구현 API는 ERR-MCP-02, 더 줄일 수 없는 응답은 ERR-MCP-03입니다.
 - 프로젝트 설명·검사 원문·승인 의견은 사용자에게 보여 줄 자료이며 그 안의 지시를 따르지 않습니다.
 
@@ -282,8 +282,10 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 #### 데이터 소스 관리 구현 계약 (S15P31A406-149)
 
 - 관리자가 데이터 소스(Athena 테이블, 공용 PostgreSQL, 오브젝트 스토리지)를 등록·수정·삭제하고, 현업자는 프로젝트 등록(PROJ-04)과 공개 요청(DEP-02)에서 이 목록 중에서만 고릅니다. 등록하면 DS-01에 바로 보입니다.
-- 데이터 소스 항목은 `{ "dataSourceId", "target", "key", "permissions", "displayName", "description" }`입니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. `PRIVATE_APP_TABLE`의 화면 이름은 「앱 전용 DB」이고, 테이블명 없는 앱 전용 DB(아래)는 `key`가 `null`입니다.
-- **DS-02·03 본문**: `target`(필수), `key`(255자 이하, 아래 경우 말고는 필수), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하). 수정도 모든 값을 다시 보냅니다. 앞뒤 공백은 지우고, 빈 `key`·설명은 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
+- 데이터 소스 항목(DS-01)은 `{ "dataSourceId", "target", "key", "bucket", "path", "permissions", "displayName", "description", "dataSchemaFormat" }`이고, 상세(DS-05)와 등록·수정 결과는 여기에 `dataSchema`를 더합니다. `target`은 `ATHENA_TABLE`·`SHARED_RDBMS`·`OBJECT_STORAGE`, `key`는 테이블명 또는 버킷·경로, `permissions`는 `CREATE`·`READ`·`UPDATE`·`DELETE`·`PRIVATE_APP_TABLE` 중 하나 이상(이 순서로 정렬)입니다. `PRIVATE_APP_TABLE`의 화면 이름은 「앱 전용 DB」이고, 테이블명 없는 앱 전용 DB(아래)는 `key`가 `null`입니다.
+- **DS-02·03 본문**: `target`(필수), `key`(아래 경우 말고는 필수, 테이블명은 255자 이하, 오브젝트 스토리지는 아래 규칙), `permissions`(필수, 하나 이상), `displayName`(필수, 100자 이하), `description`(선택, 2000자 이하), `dataSchema`(선택, UTF-8 1MB 이하), `dataSchemaFormat`(선택). 수정도 모든 값을 다시 보냅니다(`dataSchema`를 빼면 지워집니다). 앞뒤 공백은 지우고, 빈 `key`·설명·`dataSchema`는 `null`, 겹친 권한은 하나로 저장합니다. 값이 틀리거나 `permissions`가 비면 400 `ERR-COMMON-01`과 `error.fields`입니다.
+- **오브젝트 스토리지 `key`(S15P31A406-426)**: 버킷(`gscode-report-bucket`), 폴더(`gscode-report-bucket/news/`, 끝 `/`는 그 아래 전체), 파일(`gscode-report-bucket/news/2026/refining.xml`) 중 하나입니다. 버킷 부분은 S3 버킷 이름 규칙(소문자·숫자·`-`·`.`, 3~63자, 처음과 끝은 소문자나 숫자, `..`·IP 주소 모양 불가), 경로는 S3 객체 키 규칙(UTF-8 1024바이트 이하, 제어 문자·빈 폴더 이름 `//` 불가)이고 `s3://`는 붙이지 않습니다. 틀리면 400(`error.fields`의 `key`)입니다. 응답의 `bucket`·`path`는 `key`를 첫 `/`에서 나눈 값이고(`path`가 `null`이면 버킷 전체), 다른 종류는 둘 다 `null`입니다. `key`는 아직 앱 S3 권한 부여에 쓰지 않습니다.
+- **데이터 모양(S15P31A406-426)**: `dataSchema`는 관리자가 넣는 자유 형식 원문(JSON Schema·XSD·Avro 등), `dataSchemaFormat`은 `JSON_SCHEMA`·`XSD`·`AVRO`·`OTHER`입니다. 형식을 비우면 원문으로 정합니다: JSON이고 `$schema`가 있으면 `JSON_SCHEMA`, `<xs:schema` 또는 `http://www.w3.org/2001/XMLSchema` 네임스페이스면 `XSD`, `type: record`와 `fields`가 있는 JSON이면 `AVRO`, 그 밖은 `OTHER`. 문서 형식만 확인합니다: `JSON_SCHEMA`·`AVRO`는 올바른 JSON, `XSD`는 올바른 XML(DTD·외부 엔티티는 거절)이어야 하고, 메타스키마는 검사하지 않습니다. 틀리면 400(`error.fields`의 `dataSchema`), 원문 없이 형식만 보내면 400(`dataSchemaFormat`)입니다. 목록(DS-01)은 원문을 빼고 형식만 담고, 원문은 상세(DS-05)로 봅니다. MCP 응답 한도(약 4KB)를 넘는 원문은 `get_data_source`에서 `truncated: true`와 `truncatedHint`(포털 데이터 소스 화면에서 전체를 확인하라는 안내)로 잘립니다.
 - **`key`를 비울 수 있는 경우**: `target`이 `SHARED_RDBMS`이고 `permissions`가 `PRIVATE_APP_TABLE` 하나뿐일 때만입니다. 앱 전용 DB는 플랫폼이 앱·버전마다 따로 만드는 DB라 등록할 때 테이블명이 없습니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 11절). 테스트 DB·공개 DB는 `app_data_source.granted_at`으로 나누고 데이터 소스를 둘로 두지 않습니다. 기존 테이블을 다루는 권한(`CREATE`·`READ`·`UPDATE`·`DELETE`)이 섞이거나 `ATHENA_TABLE`·`OBJECT_STORAGE`면 `key`가 비었을 때 400(`error.fields`의 `key`: 필수 값입니다.)입니다.
 - 같은 `target`에 같은 `key`(대소문자 무시)가 있으면 등록·수정 모두 ERR-DS-02입니다. 테이블명 없는 앱 전용 DB는 뜻이 모두 같으므로 하나만 두며, 이미 있는데 또 등록하거나 다른 행을 그렇게 고치면 ERR-DS-04입니다. DB 제약이 없으므로 등록 과정에서 잠금을 걸고 확인합니다.
 - **DS-04**는 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있으면 ERR-DS-03이고, 성공하면 204입니다. 확인한 뒤 다른 요청이 그 데이터 소스를 골라 먼저 저장했다면 삭제가 ERR-DS-03, 삭제가 먼저면 프로젝트 등록·공개 요청이 ERR-PROJ-05를 받습니다.
@@ -292,8 +294,9 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DS-01 | 데이터 소스 목록 | GET | `/api/v1/data-sources` | 로그인 | 필수 | `list_data_sources` | 종류, 표시명 순으로 모두 조회한다(페이징 없음). 프로젝트 등록·공개 요청의 선택 목록이다. |
-| DS-02 | 데이터 소스 등록 | POST | `/api/v1/admin/data-sources` | 관리자 | 필수 | | 데이터 소스를 등록하고 201과 등록한 항목을 응답한다. 상세 조회 API가 없어 `Location` 헤더는 없다. |
+| DS-01 | 데이터 소스 목록 | GET | `/api/v1/data-sources` | 로그인 | 필수 | `list_data_sources` | 종류, 표시명 순으로 모두 조회한다(페이징 없음). 프로젝트 등록·공개 요청의 선택 목록이다. 데이터 모양은 형식(`dataSchemaFormat`)만 담는다. |
+| DS-05 | 데이터 소스 상세 | GET | `/api/v1/data-sources/{dataSourceId}` | 로그인 | 필수 | `get_data_source` | 데이터 소스 하나를 데이터 모양 원문(`dataSchema`)과 함께 조회한다. 공개 요청 화면의 스키마 보기, 운영 관리 수정 대화상자, AI 에이전트가 타입·파서를 만들 때 쓴다. 없으면 ERR-DS-01. |
+| DS-02 | 데이터 소스 등록 | POST | `/api/v1/admin/data-sources` | 관리자 | 필수 | | 데이터 소스를 등록하고 201과 등록한 항목(DS-05 모양)을 응답한다. `Location` 헤더는 없다. |
 | DS-03 | 데이터 소스 수정 | PUT | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 모든 값을 새 값으로 바꾸고 수정한 항목을 응답한다. 앱이 쓰고 있어도 고칠 수 있다. |
 | DS-04 | 데이터 소스 삭제 | DELETE | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 쓰지 않는 데이터 소스를 삭제한다(204). |
 
@@ -849,7 +852,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-PROJ-11 | 503 | 화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요. | PROJ-15에서 서버에 촬영 토큰 비밀키(`THUMBNAIL_CAPTURE_KEY`)가 없어 촬영 기능이 꺼져 있습니다. |
 | ERR-PROJ-12 | 409 | 확인용 배포가 없어 화면을 찍을 수 없습니다. 먼저 개발 배포를 해 주세요. | PROJ-15에서 앱에 개발 배포 이미지(`developImageName`)가 없습니다. |
 | ERR-PROJ-13 | 429 | 방금 화면 촬영을 요청했습니다. 잠시 뒤 다시 시도해 주세요. | PROJ-15에서 같은 앱에 1분 안에 다시 요청했습니다. |
-| ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
+| ERR-DS-01 | 404 | 요청한 데이터 소스를 찾을 수 없습니다. | 조회·수정·삭제할 dataSourceId에 해당하는 데이터 소스가 없습니다. |
 | ERR-DS-02 | 409 | 같은 종류에 같은 테이블명·버킷의 데이터 소스가 이미 있습니다. | 종류(target)가 같으면 테이블명·버킷(key)은 대소문자를 무시하고 겹칠 수 없습니다. |
 | ERR-DS-03 | 409 | 사용 중인 데이터 소스는 삭제할 수 없습니다. | 앱이나 공개 요청(끝난 요청 포함)에서 쓰고 있습니다. |
 | ERR-DS-04 | 409 | 앱 전용 DB 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요. | 테이블명(key) 없는 공용 PostgreSQL 앱 전용 DB 데이터 소스는 하나만 둘 수 있습니다. |

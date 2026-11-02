@@ -22,6 +22,8 @@ annotation class McpApi(
     val destructive: Boolean = false,
     /** 지원하는 AI 클라이언트가 호출마다 사용자 확인을 받게 하는 메타데이터입니다. */
     val requiresUserInteraction: Boolean = false,
+    /** 응답이 MCP 크기 한도로 잘렸을 때(`truncated: true`) 결과에 `truncatedHint`로 덧붙일 안내입니다. 비우면 붙이지 않습니다. */
+    val truncatedHint: String = "",
 )
 
 /** 이 API(또는 컨트롤러 전체)를 MCP 도구로 열지 않습니다. 현업자가 부를 수 없는 API(관리자·승인자 전용, 내부 연동)만 해당합니다. */

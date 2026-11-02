@@ -57,27 +57,54 @@ const DATA_SOURCES: DataSource[] = [
     dataSourceId: 1,
     target: 'ATHENA_TABLE',
     key: 'mart.sales_daily',
+    bucket: null,
+    path: null,
     permissions: ['READ'],
     displayName: '일별 판매 실적',
     description: null,
+    dataSchemaFormat: 'JSON_SCHEMA',
   },
   {
     dataSourceId: 2,
     target: 'SHARED_RDBMS',
     key: 'common.region',
+    bucket: null,
+    path: null,
     permissions: ['READ'],
     displayName: '지역 코드',
     description: null,
+    dataSchemaFormat: null,
   },
   {
     dataSourceId: 3,
     target: 'OBJECT_STORAGE',
-    key: 'report-bucket',
+    key: 'report-bucket/monthly/',
+    bucket: 'report-bucket',
+    path: 'monthly/',
     permissions: ['CREATE', 'READ'],
     displayName: '보고서 파일',
     description: '월간 판매 보고서 PDF',
+    dataSchemaFormat: 'XSD',
   },
 ]
+
+/** 데이터 모양 원문(DS-05). 1은 JSON Schema, 3은 XSD입니다. */
+const SALES_SCHEMA = JSON.stringify({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  type: 'array',
+  contentMediaType: 'text/csv',
+  items: {
+    type: 'object',
+    required: ['date'],
+    properties: {
+      date: { type: 'string', format: 'date', description: '판매일' },
+      amount: { type: ['number', 'null'] },
+    },
+  },
+})
+const REPORT_SCHEMA =
+  '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="report"/></xs:schema>'
+const DATA_SCHEMAS: Record<number, string> = { 1: SALES_SCHEMA, 3: REPORT_SCHEMA }
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -142,6 +169,13 @@ function fetchSequence(...responses: Response[]) {
     const url = String(input)
     if (url === '/api/v1/data-sources') {
       return jsonResponse(200, { data: DATA_SOURCES })
+    }
+    const detail = /^\/api\/v1\/data-sources\/(\d+)$/.exec(url)
+    if (detail) {
+      const source = DATA_SOURCES.find((item) => item.dataSourceId === Number(detail[1]))
+      return jsonResponse(200, {
+        data: { ...source, dataSchema: DATA_SCHEMAS[Number(detail[1])] ?? null },
+      })
     }
     if (url === DEPARTMENTS_URL) {
       return jsonResponse(200, { data: DEPARTMENTS })
@@ -379,6 +413,47 @@ describe('PublishRequestView', () => {
     )
   })
 
+  it('데이터 모양이 있는 데이터 소스는 펼치면 JSON Schema를 컬럼 표로, 나머지는 원문으로 보여 준다', async () => {
+    const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
+    const wrapper = await mountView(fetchMock)
+
+    const rows = dataSourceRows(wrapper)
+    // 데이터 모양이 없는 지역 코드에는 스키마 보기가 없습니다.
+    expect(rows[1]?.text()).not.toContain('스키마 보기')
+    expect(rows[2]?.text()).toContain('report-bucket/monthly/')
+
+    const salesToggle = rows[0]!.findAll('button').find((b) => b.text().includes('스키마 보기'))!
+    expect(salesToggle.attributes('aria-expanded')).toBe('false')
+    await salesToggle.trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/data-sources/1', expect.anything())
+    expect(salesToggle.attributes('aria-expanded')).toBe('true')
+    const schema = rows[0]!.get('[data-testid="data-source-schema"]')
+    expect(schema.get('[data-testid="data-source-schema-note"]').text()).toBe(
+      '한 행씩 담긴 목록입니다. 원본 형식: text/csv',
+    )
+    expect(
+      schema.findAll('tbody tr').map((row) => row.findAll('td').map((cell) => cell.text())),
+    ).toEqual([
+      ['date', 'string (date)', '필수', '판매일'],
+      ['amount', 'number | null', '', ''],
+    ])
+
+    const reportToggle = rows[2]!.findAll('button').find((b) => b.text().includes('스키마 보기'))!
+    await reportToggle.trigger('click')
+    await flushPromises()
+    expect(rows[2]!.get('[data-testid="data-source-schema"] pre').text()).toBe(REPORT_SCHEMA)
+
+    // 다시 누르면 접고, 또 펼쳐도 다시 부르지 않습니다.
+    await salesToggle.trigger('click')
+    expect(rows[0]!.find('[data-testid="data-source-schema"]').exists()).toBe(false)
+    await salesToggle.trigger('click')
+    await flushPromises()
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/data-sources/1'),
+    ).toHaveLength(1)
+  })
+
   it('변경 내역이 비어 있으면 보내지 않는다', async () => {
     const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
     const wrapper = await mountView(fetchMock)
@@ -556,7 +631,9 @@ describe('PublishRequestView', () => {
     })
 
     it('공개할 버전이 없거나 공개된 버전과 같은 버전이면 변경 커밋을 부르지 않는다', async () => {
-      const none = fetchSequence(jsonResponse(200, { data: { ...PROJECT, developImageName: null } }))
+      const none = fetchSequence(
+        jsonResponse(200, { data: { ...PROJECT, developImageName: null } }),
+      )
       await mountView(none)
       expect(none).not.toHaveBeenCalledWith(COMMITS_URL, expect.anything())
 
