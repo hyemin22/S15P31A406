@@ -41,14 +41,14 @@ const URGENT_DAYS = 3
 const ALL = 'ALL'
 
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
-// 상태 필터에서 고를 수 있는 상태. 비활성(DISPOSED)은 비활성 카드의 정리 단계 표로 봅니다.
+// 상태 필터에서 고를 수 있는 상태. 삭제(DISPOSED)된 앱은 할 수 있는 동작이 없어 목록에 보이지 않습니다(알림 링크로 상세만 엶).
 const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 
 // 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·헬스·정리 단계 쿼리만 씁니다(기능 명세서 9.1.1).
-// 중단·비활성 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
-type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED' | 'DISPOSED'
+// 중단 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
+type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED'
 type CardQueryKey = 'status' | 'health' | 'stage'
 const CARD_QUERY_KEYS: CardQueryKey[] = ['status', 'health', 'stage']
 const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
@@ -56,17 +56,15 @@ const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
   RUNNING: { status: 'DEVELOPING,OPERATING' },
   UNHEALTHY: { health: 'UNHEALTHY' },
   STOPPED: { stage: 'STOPPED' },
-  DISPOSED: { stage: 'DISPOSED' },
 }
-const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED', 'DISPOSED']
+const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED']
 
 /** 정리 단계 표의 열 이름: 단계 진입일, 다음 단계 예정일 */
 const STAGE_COLUMNS: Record<CleanupStageCard, { entered: string; next: string }> = {
   STOPPED: { entered: '중단일', next: '삭제 예정일' },
-  DISPOSED: { entered: '삭제일', next: '이전 백업 만료일' },
 }
-type CleanupStageCard = 'STOPPED' | 'DISPOSED'
-const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED', 'DISPOSED']
+type CleanupStageCard = 'STOPPED'
+const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED']
 
 const route = useRoute()
 const router = useRouter()
@@ -87,7 +85,7 @@ function pickAll<T extends string>(allowed: readonly T[], value: string): T[] {
   })
 }
 
-/** 중단·비활성 카드를 고르면 정리 단계 표를 보여 줍니다. */
+/** 중단 카드를 고르면 정리 단계 표를 보여 줍니다. */
 const stage = computed<CleanupStageCard | null>(
   () => pick(CLEANUP_STAGES, queryText('stage')) ?? null,
 )
@@ -217,10 +215,8 @@ function clearOwner() {
 const summary = ref<OverviewSummary | null>(null)
 const summaryError = ref<string | null>(null)
 const items = ref<ServiceListItem[]>([])
-/** 중단·비활성 카드의 정리 단계 표(LC-01) */
+/** 중단 카드의 정리 단계 표(LC-01) */
 const cleanupItems = ref<CleanupItem[]>([])
-/** 비활성(폐기) 앱 수. 요약(OPS-09)은 비활성을 세지 않아 정리 현황에서 셉니다. 실패하면 null */
-const disposedCount = ref<number | null>(null)
 const totalCount = ref(0)
 const listError = ref<string | null>(null)
 /** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
@@ -258,15 +254,6 @@ async function loadSummary() {
     summaryError.value = null
   } catch (error) {
     summaryError.value = errorMessage(error)
-  }
-}
-
-async function loadDisposedCount() {
-  try {
-    disposedCount.value = (await getCleanupList({ stage: 'DISPOSED', page: 1, size: 1 })).totalCount
-  } catch {
-    // 숫자 자리에 「-」를 둡니다. 목록을 고르면 표에 오류가 나옵니다.
-    disposedCount.value = null
   }
 }
 
@@ -311,10 +298,8 @@ async function loadList() {
 watch(stage, () => (listLoaded.value = false))
 watch([listQuery, stage], loadList, { immediate: true })
 loadSummary()
-loadDisposedCount()
 useIntervalFn(() => {
   loadSummary()
-  loadDisposedCount()
   loadList()
 }, REFRESH_MS)
 
@@ -407,25 +392,12 @@ function onRowClick(row: { projectId: number }) {
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"
     />
-    <KpiItem
-      label="삭제"
-      :value="disposedCount === null ? '-' : formatNumber(disposedCount)"
-      unit="개"
-      detail="전용 리소스 정리"
-      selectable
-      :active="activeCard === 'DISPOSED'"
-      @select="selectCard('DISPOSED')"
-    />
   </KpiStrip>
   <LoadingRegion v-else-if="!summaryError" label="운영 현황을 불러오는 중">
-    <SkeletonKpiStrip :count="5" />
+    <SkeletonKpiStrip :count="4" />
   </LoadingRegion>
 
-  <SectionCard
-    :title="
-      stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '삭제된 서비스' : '서비스'
-    "
-  >
+  <SectionCard :title="stage === 'STOPPED' ? '중단된 서비스' : '서비스'">
     <!-- 상태·타입·헬스·정렬은 고르면 바로 다시 불러오고, 검색어는 검색 버튼(Enter)으로 겁니다. -->
     <x-filter-box
       v-if="!stage"
