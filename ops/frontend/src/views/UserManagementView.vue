@@ -358,7 +358,7 @@ async function save() {
           />
         </template>
         <template #cell-status="{ row }">
-          <StatusBadge :tone="row.status === 'ACTIVE' ? 'success' : 'neutral'">
+          <StatusBadge :tone="row.status === 'ACTIVE' ? 'success' : 'disabled'">
             {{ row.status === 'ACTIVE' ? '활성' : '비활성' }}
           </StatusBadge>
         </template>
