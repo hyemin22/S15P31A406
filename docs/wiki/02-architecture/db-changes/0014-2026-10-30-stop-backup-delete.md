@@ -1,30 +1,44 @@
-# 0014. 중단 시 DB 백업·삭제와 중단 후 90일 최종 삭제
+# 0014. 중단 때 앱 DB 백업·삭제, 미접속 30일 중단·중단 90일 삭제와 7일 전 예고
 
-- 담당자: 운영 관리 담당(사용자 요청으로 Codex 구현)
-- 관련: S15P31A406-350, ADR 0039
-- 운영 적용 상태: **미적용. 사람이 승인 후 수동 적용합니다.**
+- 날짜: 2026-10-30(2026-11-02 보완)
+- 담당자: 나건우 (raddu)
+- 관련: S15P31A406-350, [ADR 0039](../adr/0039-stop-backup-restore-delete.md), [0010](0010-2026-10-29-app-database.md), [0011](0011-2026-10-29-backup-target-keyless-tables.md), 운영 관리 기능 명세 9.3.2·9.3.7~9.3.9·9.3.14
+- 운영 적용 상태: 📅 계획(MR !323 병합 뒤, 배포 플랫폼·운영 관리 백엔드 배포 직전)
 
-## 변경과 적용 순서
+## 무엇이 왜 바뀌나
 
-`lifecycle_event_type`에 `BACKUP_DELETED`·`EXECUTION_RESUMED`를 추가하고 `ops_app_lifecycle`의 자동 중단·삭제 예정일·백업 대상을 변경합니다. 테이블·컬럼 추가는 없습니다. 미접속 30일 당일 중단, 중단 90일 뒤 삭제이며 삭제 7일 전에 알립니다. 이전 중단 앱에도 90일 기준을 적용하고, 이전 비활성 앱은 기존 복구 기한을 유지합니다. `PURGED` 기록이 있으면 복구하지 않습니다.
+정리 정책을 「미접속 30일 중단(앱 DB를 S3로 백업한 뒤 삭제) → 중단 90일 뒤 저장소·이미지·백업까지 영구 삭제」로 바꿉니다. 중단과 삭제는 각각 7일 전에 담당자와 관리자에게 알리고, 알림 7일 뒤보다 앞당기지 않습니다. 테이블·컬럼은 그대로이고 이벤트 열거형 값과 `ops_app_lifecycle` 판정만 바뀝니다.
 
-1. 대상 앱과 접속 기록을 검토하고 자동 정리 배치가 실행되지 않는 작업 창을 잡습니다.
-2. Terraform IAM·Helm RBAC와 백업 모드를 먼저 준비합니다. 적용 명령은 사람이 실행합니다.
-3. 아래 up SQL을 적용합니다. ENUM 추가는 커밋한 뒤 새 애플리케이션을 실행합니다.
-4. 배포·운영 관리 백엔드를 함께 배포하고, 격리한 검증 앱으로 중단·복구·삭제를 확인한 뒤 자동 배치를 재개합니다.
+| 객체 | 바뀌는 것 | 이유 |
+| --- | --- | --- |
+| `lifecycle_event_type` | `BACKUP_DELETED`, `EXECUTION_RESUMED`, `EXECUTION_STOPPED` 추가 | 재시작 성공 뒤 중단 백업 삭제 완료, 재시작의 최초 실행 재개 시각(기동 기한), 중단의 실행 정지 진행 표식(리더가 바뀌어 다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음). 세 값 모두 작업 시작·결과 판정(`ops_lifecycle_operation`)에서 빠집니다 |
+| `ops_app_lifecycle`의 `inactive`·`entered_on` | 감지일(미접속 30일째) 7일 전부터 미접속(중단 예고 대상)이고, 단계 진입일은 감지일 - 7 | 중단 7일 전에 예고 |
+| `auto_stop_target`·`next_stage_on`(가동 중) | 유효한 예고가 있고 응답 기한(예고 + 7일)과 감지일이 모두 지났을 때 자동 중단. 예정일은 둘 중 늦은 날 | 예고 없이, 또는 예고 7일 전에 중단하지 않음 |
+| `next_stage_on`·`dispose_notice_due`(중단·이전 보관) | 삭제 예정일은 중단일 + 90이고, 중단 83일째부터 보낸 삭제 예고가 없으면 오늘 + 7(예고하면 예고일 + 7)로 미룸. 정책 변경 전 예고는 치지 않음 | 이전 정책으로 중단된 앱도 새 정책 예고를 다시 받음 |
+| `next_stage_on`·`dispose_notice_due`(이전 비활성) | 복구 기한(백업 만든 날 + 90) 7일 전에 삭제 예고. 기한은 미루지 않음 | `backup/` 수명 주기가 같은 날 백업을 지움 |
+| `latest_backup` | 중단(`STOPPED`) 백업도 대상으로 하고 `BACKUP_DELETED`로 지운 백업은 뺌. 비활성 앱은 복구할 수 있을 때만 백업 키를 보여 줌 | 재시작 때 복원할 중단 백업 |
+| `backup_target` | `APP_DB`는 앱 DB 기록이 있으면(중단 뒤 `DROPPED` 포함) | 중단한 앱도 백업 대상을 보여 줌. 실제 덤프 대상은 ACTIVE DB입니다(코드) |
 
-## Up SQL
+반환 열은 그대로라 `CREATE OR REPLACE`로 바꿉니다. 영향받는 모듈: 운영 관리(정리 배치, 파생 상태, 중단·재시작·삭제 절차), 배포 플랫폼(`ops_app_running_operation`으로 작업 확인. 열거형은 문자열로만 읽음). 인증 서버는 `ops_app_current_operation`만 읽어 바뀌지 않습니다.
 
-ENUM 추가를 먼저 실행하고 **커밋**한 뒤 함수를 적용합니다.
+## up
+
+열거형 값 추가는 같은 트랜잭션에서 새 값을 쓸 수 없어(함수 본문이 `BACKUP_DELETED`를 씀) 먼저 따로 실행합니다.
 
 ```sql
-ALTER TYPE lifecycle_event_type ADD VALUE IF NOT EXISTS 'BACKUP_DELETED';
-ALTER TYPE lifecycle_event_type ADD VALUE IF NOT EXISTS 'EXECUTION_RESUMED';
-```
+ALTER TYPE "lifecycle_event_type" ADD VALUE IF NOT EXISTS 'BACKUP_DELETED';
+ALTER TYPE "lifecycle_event_type" ADD VALUE IF NOT EXISTS 'EXECUTION_RESUMED';
+ALTER TYPE "lifecycle_event_type" ADD VALUE IF NOT EXISTS 'EXECUTION_STOPPED';
 
-커밋 후 실행:
-
-```sql
+BEGIN;
+-- 앱별 파생 상태(기능 명세서 0.2, 0.3). 목록·요약·상세·정리 현황·배치가 모두 이 함수 하나를 씁니다(9.3.1).
+-- p_today는 KST 기준 오늘입니다.
+-- 심사 중은 앱의 가장 최근 공개 요청으로 판정합니다(승인 대기, 승인 뒤 앱 DB 전환 중, 또는 보완 요청 후 30일 이내).
+-- 정리는 중단·삭제 2단계입니다(ADR 0039). 미접속 30일에 중단하고 중단 90일 뒤 삭제합니다.
+-- 중단·삭제 모두 7일 전에 담당자·관리자에게 알리고, 알림 7일 뒤보다 앞당기지 않습니다(알림이 늦으면 그만큼 미룹니다).
+-- 중단 예고 대상(inactive)은 미접속 23일째(감지일 - 7)부터입니다. 감지일은 미접속 30일째(사용 기한이 더 늦으면 그날)입니다.
+-- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 중단일 + 90일에 삭제합니다. 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
+-- 백업으로 복구(RESTORED)하면 중지 상태로 돌아가므로, 중지일은 마지막 중지·복구 날입니다.
 CREATE OR REPLACE FUNCTION "ops_app_lifecycle"("p_today" date)
 RETURNS TABLE (
   "app_id" bigint,
@@ -74,7 +88,7 @@ LANGUAGE sql STABLE AS $$
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED')) AS archived_on,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED')) AS disposed_on,
            max(e.lifecycle_event_id) FILTER (WHERE e.event_type IN ('STOPPED', 'RESTORED')) AS stopped_event_id,
-           max(e.lifecycle_event_id) FILTER (WHERE e.event_type = 'DISPOSE_NOTIFIED') AS dispose_notice_id
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSE_NOTIFIED')) AS dispose_notice_on
     FROM lifecycle_event e
     GROUP BY e.app_id
   ),
@@ -150,12 +164,13 @@ LANGUAGE sql STABLE AS $$
     LEFT JOIN latest_notice n ON n.app_id = a.app_id
     LEFT JOIN after_notice an ON an.app_id = a.app_id
   ),
+  -- 중단 예고 대상: 가동 중이고 심사 중이 아니며 감지일 7일 전이 됨
   judged AS (
     SELECT b.*,
-           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on <= p_today AS is_inactive
+           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on - 7 <= p_today AS is_inactive
     FROM base b
   ),
-  -- 비활성이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
+  -- 중단 예고 대상이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
   noticed AS (
     SELECT j.*,
            j.is_inactive AND j.notice_id IS NOT NULL AND j.base_on <= j.notified_on AND NOT j.notice_reset AS notified
@@ -169,19 +184,24 @@ LANGUAGE sql STABLE AS $$
          CASE WHEN j.notified THEN j.notified_on END,
          CASE WHEN j.notified THEN j.respond_until END,
          j.notified AND j.admin_notified,
-         j.is_inactive,
+         -- 자동 중단: 알림 7일 뒤(응답 기한)이고 감지일이 지남
+         j.notified AND GREATEST(j.respond_until, j.detected_on) <= p_today,
          j.notified AND j.auto_stop_failures >= 3,
          CASE j.status
            WHEN 'STOPPED' THEN s.stopped_on
            WHEN 'ARCHIVED' THEN s.archived_on
            WHEN 'DISPOSED' THEN s.disposed_on
-           ELSE CASE WHEN j.is_inactive THEN j.detected_on END
+           ELSE CASE WHEN j.is_inactive THEN j.detected_on - 7 END
          END,
-         CASE j.status
-           WHEN 'STOPPED' THEN s.stopped_on + 90
-           WHEN 'ARCHIVED' THEN s.stopped_on + 90
-           WHEN 'DISPOSED' THEN CASE WHEN ops_app_restorable(j.app_id) THEN COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90 END
-           ELSE CASE WHEN j.is_inactive THEN j.detected_on END
+         -- 중단·삭제 예정일. 중단 예고 전이면 없고, 삭제 예고 전이면 오늘 알릴 때의 날짜(오늘 + 7일 이후)입니다.
+         -- 이전 비활성 앱은 backup/ 수명 주기(만든 날 + 90일)에 맞춰 미루지 않습니다.
+         CASE
+           WHEN j.status IN ('STOPPED', 'ARCHIVED') THEN
+             GREATEST(s.stopped_on + 90,
+                      CASE WHEN s.dispose_notice_on >= s.stopped_on + 83 THEN s.dispose_notice_on ELSE p_today END + 7)
+           WHEN j.status = 'DISPOSED' THEN
+             CASE WHEN ops_app_restorable(j.app_id) THEN COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90 END
+           WHEN j.notified THEN GREATEST(j.respond_until, j.detected_on)
          END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.operation END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.created_at END,
@@ -194,10 +214,17 @@ LANGUAGE sql STABLE AS $$
          CASE WHEN j.status <> 'DISPOSED' OR ops_app_restorable(j.app_id) THEN lb.backup_key END,
          CASE WHEN j.status <> 'DISPOSED' OR ops_app_restorable(j.app_id) THEN COALESCE(lb.made_at, lb.created_at) END,
          j.backup_target,
-         -- 폐기 예고(9.3.8): 중지 23일째부터 폐기일 전까지, 진행 중 작업이 없고 이번 중지 뒤에 예고하지 않았으면
-         j.status = 'STOPPED' AND COALESCE(lo.result, '') <> 'IN_PROGRESS'
-           AND s.stopped_on + 83 <= p_today AND p_today < s.stopped_on + 90
-           AND COALESCE(s.dispose_notice_id < s.stopped_event_id, true),
+         -- 삭제 예고(9.3.8): 삭제 7일 전부터, 진행 중 작업이 없고 그 뒤로 예고하지 않았으면.
+         -- 정책 변경 전의 예고(중단 23일째 비활성 예고)는 이번 삭제 예고로 치지 않습니다.
+         COALESCE(lo.result, '') <> 'IN_PROGRESS' AND CASE
+           WHEN j.status IN ('STOPPED', 'ARCHIVED') THEN
+             s.stopped_on + 83 <= p_today AND NOT COALESCE(s.dispose_notice_on >= s.stopped_on + 83, false)
+           WHEN ops_app_restorable(j.app_id) THEN
+             COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 83 <= p_today
+               AND p_today < COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90
+               AND NOT COALESCE(s.dispose_notice_on >= COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 83, false)
+           ELSE false
+         END,
          ops_app_restorable(j.app_id)
   FROM noticed j
   LEFT JOIN stage_entry s ON s.app_id = j.app_id
@@ -205,13 +232,21 @@ LANGUAGE sql STABLE AS $$
   LEFT JOIN latest_done ld ON ld.app_id = j.app_id
   LEFT JOIN latest_backup lb ON lb.app_id = j.app_id
 $$;
+COMMIT;
 ```
 
-## Down SQL
+## down
 
-자동 배치를 멈추고 새 이벤트를 해석할 수 있는 호환 바이너리를 유지한 채 함수 정책을 되돌립니다. BACKUP_DELETED·EXECUTION_RESUMED 기록이 생성된 뒤에는 이 값을 모르는 이전 바이너리로 바로 되돌리지 않습니다. 이미 삭제한 DB·리소스는 down SQL로 복원되지 않습니다. 새 중단 백업이 있는 앱은 먼저 복구하거나 별도로 보존해야 합니다. PostgreSQL ENUM 값은 감사 이력 때문에 제거하지 않습니다.
+함수만 0013 상태로 되돌립니다. 열거형 값은 감사 이력(`lifecycle_event`)이 쓰고 PostgreSQL이 값 제거를 지원하지 않아 남깁니다. 이미 지운 앱 DB·리소스와 새 정책으로 보낸 알림은 down으로 되돌릴 수 없습니다. 새 값을 기록한 뒤에는 그 값을 모르는 이전 바이너리로 되돌리지 않고, 중단 백업(`stopped/`)이 있는 앱은 먼저 재시작하거나 백업을 따로 보존합니다.
 
 ```sql
+BEGIN;
+-- 앱별 파생 상태(기능 명세서 0.2, 0.3). 목록·요약·상세·정리 현황·배치가 모두 이 함수 하나를 씁니다(9.3.1).
+-- p_today는 KST 기준 오늘입니다.
+-- 심사 중은 앱의 가장 최근 공개 요청으로 판정합니다(승인 대기, 승인 뒤 앱 DB 전환 중, 또는 보완 요청 후 30일 이내).
+-- 정리는 중지·폐기 2단계입니다(ADR 0033). 중지 30일 뒤 폐기하고, 23일째부터 폐기 전까지 한 번 예고합니다.
+-- ARCHIVED는 2단계로 바꾸기 전의 앱에만 남고, 중지일 + 30일에 폐기 대상이 됩니다.
+-- 백업으로 복구(RESTORED)하면 중지 상태로 돌아가므로, 중지일은 마지막 중지·복구 날입니다.
 CREATE OR REPLACE FUNCTION "ops_app_lifecycle"("p_today" date)
 RETURNS TABLE (
   "app_id" bigint,
@@ -391,11 +426,32 @@ LANGUAGE sql STABLE AS $$
   LEFT JOIN latest_done ld ON ld.app_id = j.app_id
   LEFT JOIN latest_backup lb ON lb.app_id = j.app_id
 $$;
+COMMIT;
 ```
 
-## 로컬 검증
+## 적용 후 확인
 
-- 격리한 PostgreSQL 16에서 기존 `develop` 스키마 + up SQL의 `pg_dump --schema-only`가 새 `common/db/schema.sql`과 일치함을 확인했습니다.
-- up → down 후 `pg_get_functiondef(ops_app_lifecycle(date))`가 이전 정의와 일치함을 확인했습니다. 추가 ENUM 값은 문서의 롤백 제한대로 유지됩니다.
-- 실제 앱 데이터의 덤프·DB 삭제·원래 이름 복구, 제한 계정 쓰기 권한, 용량 예약 실패, 재시도 시 기존 데이터 보존을 통합 테스트로 검증했습니다.
-- 운영 RDS 적용·AWS/EKS 실제 리소스 삭제 검증은 수행하지 않았습니다.
+```sql
+SELECT enum_range(NULL::lifecycle_event_type);
+SELECT status, inactive, auto_stop_target, dispose_notice_due, count(*)
+FROM ops_app_lifecycle((now() AT TIME ZONE 'Asia/Seoul')::date)
+GROUP BY 1, 2, 3, 4 ORDER BY 1;
+```
+
+열거형에 세 값이 있고, 함수가 오류 없이 조회되면 됩니다. 적용 직후 `auto_stop_target`이 참인 앱이 없어야 합니다(새 정책은 예고 7일 뒤부터 중단). 이전 정책으로 이미 예고해 응답 기한과 감지일이 지난 앱은 참일 수 있으니 목록을 확인합니다.
+
+## 검증
+
+빈 PostgreSQL 16(postgres:16-alpine)에서 확인했습니다.
+
+- 「이전 원본(develop, 0013까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `\restrict` 토큰 줄만 다름).
+- 「이전 원본 + up + down」과 「이전 원본」의 `pg_dump --schema-only`는 열거형에 남긴 세 값만 다릅니다.
+- 판정은 운영 관리 통합 테스트(`LifecycleIntegrationTests`, `CleanupBatchIntegrationTests`, `LifecycleApiTests`)로 확인했습니다.
+
+## 운영 적용 상태
+
+- **📅 계획**: MR !323 병합 뒤 다음 순서로 사람이 적용합니다.
+  1. 자동 정리 배치가 돌지 않는 시간(00:30 KST 전후 제외)을 잡고, 미접속·중단 앱 목록을 확인합니다.
+  2. Terraform IAM(`infra/terraform/platform/app-db.tf`), Helm RBAC·승인 정책(`lifecycle-rbac.yaml`), Jenkins 권한(`casc/jenkins.yaml`, `jobs/apps.groovy`)을 먼저 적용합니다.
+  3. 이 up SQL을 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `db-init.sh --seed`로 적용합니다.
+  4. 배포 플랫폼·운영 관리 백엔드를 함께 배포하고, 검증용 앱으로 중단·재시작·삭제를 확인합니다.

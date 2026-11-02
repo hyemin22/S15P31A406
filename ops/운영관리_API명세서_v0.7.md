@@ -63,7 +63,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-13 | 회원 검색 | GET | `/api/v1/admin/members?keyword=` | 관리자 | 9.1.8 | 신규. OPS-12 화면의 후보 검색(USER-02 대신) |
 | OPS-06 | 수동 중단 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
 | OPS-07 | 중단에서 복구 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | DB 복원 → 동일 이미지 기동 → 성공 커밋 후 중단 백업 삭제. 삭제 예정일 당일부터 거절 |
-| LC-03 | 앱 영구 삭제 | DELETE | `/api/v1/admin/services/{projectId}` | 관리자 | 9.3.9 | `{reason}` 필수, 중단 앱만. 202 DISPOSE. 복구 불가 |
+| LC-03 | 앱 영구 삭제 | DELETE | `/api/v1/admin/services/{projectId}` | 관리자 | 9.3.9 | `{reason}` 필수, 중단 앱(이전 보관 포함)만. 202 DISPOSE. 복구 불가 |
 | LC-04 | 백업 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 9.3.12 | 202. 지난 판의 보관 복구를 비활성 앱 백업 복구로 바꿈(S15P31A406-373) |
 | LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자 | 9.3.13 | 단계(`stage`)별 조회 |
 | LC-02 | 사용 기간 연장 | POST | `/api/v1/services/{projectId}/extend` | 담당자, 관리자 | 9.3.4 | 200 |
@@ -174,7 +174,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - `artifact`는 컨테이너 앱이면 이미지, 정적 앱이면 OCI 아티팩트(ADR 0005). `domain`은 앱 도메인 이름이고 `url`은 환경별 전체 주소(DEV `{domain}.dev.gscode.co.kr`, PROD `{domain}.gscode.co.kr`).
-- `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`DISPOSED`. `nextStageOn`은 응답 기한 / 비활성 예정일(`S+30`) / 백업 삭제일(`P+90`), `ACTIVE`면 `null`.
+- `lifecycle.stage`는 `ACTIVE`·`INACTIVE`·`STOPPED`·`DISPOSED`. `nextStageOn`은 중단 예정일 / 삭제 예정일(`S+90`, 예고가 늦으면 예고 + 7) / 이전 백업 만료일(`P+90`), `ACTIVE`면 `null`.
 - `latestBackup`은 비활성화 직전에 만든 백업이라 비활성화 전에는 `null`입니다. `backupTarget`이 `NONE`이면 항상 `null`(화면에 "백업 없음").
 - `currentOperation`은 진행 중이면 `{ "operation", "status": "IN_PROGRESS", "startedAt", "actor" }`, 없으면 `null`. 비동기 작업 후 이 필드를 폴링합니다(5초 권장).
 - `allowedActions`는 상태(0.1)·진행 중 작업·요청자 역할을 반영한 값이고, 화면은 이 값으로 버튼을 그립니다. 이 API는 관리자 전용이라 서비스가 DB의 지금 역할도 확인하고, 관리자가 아니면 403입니다(S15P31A406-338).
@@ -190,7 +190,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 ```
 
 - 시스템이 기록한 이벤트는 `actor`가 `null`.
-- `detail`은 사유·원인 같은 사람이 읽는 설명, `failedStep`은 `*_FAILED`의 실패 단계, `backupKey`는 `STOPPED`·`RESTARTED`·`BACKUP_DELETED`의 중단 백업 키(이전 `DISPOSED` 백업도 유지), `respondUntil`은 `OWNER_NOTIFIED`의 응답 기한입니다. 해당하지 않으면 `null`.
+- `detail`은 사유·원인 같은 사람이 읽는 설명, `failedStep`은 `*_FAILED`의 실패 단계, `backupKey`는 `STOPPED`·`RESTARTED`·`BACKUP_DELETED`의 중단 백업 키(이전 `DISPOSED` 백업도 유지), `respondUntil`은 `OWNER_NOTIFIED`의 응답 기한(중단 예정일)입니다. 해당하지 않으면 `null`.
 - 오류: 앱 없음 404 `ERR-PROJ-01`, 관리자·승인자가 아니면 403 `ERR-COMMON-03`.
 
 ### OPS-02 헬스 조회
@@ -354,7 +354,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 } ], "page": 1, "totalCount": 5 }
 ```
 
-- `enteredOn` = 감지일 `D` / `S` / `P`, `nextStageOn` = 응답 기한 / `S+90`(영구 삭제) / 이전 `P+90`(호환 백업 만료). 미접속인데 알림 전이면 `notifiedOn`·`nextStageOn`·`daysLeft`가 `null`("알림 대기").
+- `enteredOn` = 예고 시작일 `D - 7` / `S` / `P`, `nextStageOn` = 중단 예정일 / `S+90`(영구 삭제, 예고가 늦으면 예고 + 7) / 이전 `P+90`(호환 백업 만료). 미접속인데 알림 전이면 `notifiedOn`·`nextStageOn`·`daysLeft`가 `null`("알림 대기").
 - 정렬: `daysLeft` 적은 순(`null`은 뒤), `DISPOSED`는 `enteredOn` 최신순.
 - 오류: 허용값 밖 `stage` 400 `ERR-COMMON-01`.
 
@@ -609,7 +609,7 @@ ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위
 
 ### LC-03 앱 영구 삭제 (현재 계약)
 
-`DELETE /api/v1/admin/services/{projectId}`. 관리자만 요청하며 본문 `{ "reason": "업무 종료" }`은 공백 불가·최대 500자입니다. 중단 앱의 최종 삭제를 비동기로 시작하고 기존 `OperationStartedResponse`(`operation: DISPOSE`, `status: IN_PROGRESS`)와 202를 반환합니다. 가동 중·진행 중 작업이면 409 ERR-SVC-01, 앱 없음은 404 ERR-PROJ-01, 담당자·승인자는 403입니다. 상세 `allowedActions`의 `DELETE`로 버튼을 표시합니다.
+`DELETE /api/v1/admin/services/{projectId}`. 관리자만 요청하며 본문 `{ "reason": "업무 종료" }`은 공백 불가·최대 500자입니다. 중단 앱(이전 보관 `ARCHIVED` 포함)의 최종 삭제를 비동기로 시작하고 기존 `OperationStartedResponse`(`operation: DISPOSE`, `status: IN_PROGRESS`)와 202를 반환합니다. 가동 중·진행 중 작업이거나 이전 비활성(`DISPOSED`) 앱이면 409 ERR-SVC-01(이전 비활성 앱은 복구 기한에 정리 배치가 지움), 앱 없음은 404 ERR-PROJ-01, 담당자·승인자는 403입니다. 상세 `allowedActions`의 `DELETE`로 버튼을 표시합니다.
 
 OPS-06은 백업·검증 후 Pod·DB를 회수하고 `STOPPED`에 중단 백업 키를 남깁니다. OPS-07은 DB 공간 확보·복원 후 기존 digest로 실행합니다. DB 복원 시간은 기동 유예에 포함하지 않으며 최초 `EXECUTION_RESUMED`부터 기동을 기다립니다. 성공 커밋 후 중단 백업 삭제가 실패하면 다음 정리 주기에 재시도하고 `BACKUP_DELETED`로 완료를 기록합니다. 두 이벤트는 작업 시작·완료 판정에서 제외합니다.
 
