@@ -1004,11 +1004,15 @@ describe('ServiceDetailView 재시작', () => {
     buttonByText('복구')?.click()
     await flushPromises()
 
-    expect(wrapper.find('[role="alert"]').text()).toBe(
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.find('.notice-box__text').text()).toBe(
       '재시작 전 점검에서 띄울 수 없는 환경이 있어 재시작하지 않았습니다.',
     )
-    expect(wrapper.find('.notice-details').text()).toBe(
-      '확인용 주소: 테스트 DB가 없습니다. 확인용 배포를 다시 해야 합니다.',
+    const items = alert.findAll('.notice-box__details li')
+    expect(items).toHaveLength(1)
+    expect(items[0]!.find('b').text()).toBe('확인용 주소')
+    expect(items[0]!.find('span').text()).toBe(
+      '테스트 DB가 없습니다. 확인용 배포를 다시 해야 합니다.',
     )
   })
 

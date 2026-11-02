@@ -309,15 +309,22 @@ const actionReason = ref('')
 const reasonError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
 const submitting = ref(false)
-/** details는 재시작 전 점검(ERR-SVC-03)에서 띄울 수 없는 환경마다의 이유와 할 일입니다(S15P31A406-398). */
-const notice = ref<{ text: string; failed: boolean; details?: string[] } | null>(null)
+/** 재시작 전 점검(ERR-SVC-03)이 알려 준, 띄울 수 없는 환경 하나의 이유와 할 일입니다(S15P31A406-398). */
+interface RestartBlocker {
+  env: string
+  reason: string
+}
+const notice = ref<{ text: string; failed: boolean; details?: RestartBlocker[] } | null>(null)
 
 /** 재시작 전 점검이 알려 준 환경 이름입니다. */
 const RESTART_ENV_LABELS: Record<string, string> = { DEV: '확인용 주소', PROD: '공개 주소' }
 
-function restartBlockers(error: ApiError): string[] {
+function restartBlockers(error: ApiError): RestartBlocker[] {
   if (error.code !== 'ERR-SVC-03') return []
-  return error.fields.map((f) => `${RESTART_ENV_LABELS[f.field] ?? f.field}: ${f.reason}`)
+  return error.fields.map((f) => ({
+    env: RESTART_ENV_LABELS[f.field] ?? f.field,
+    reason: f.reason,
+  }))
 }
 
 const visibleActions = computed(() =>
@@ -978,16 +985,27 @@ watch(
       </template>
     </x-modal>
 
-    <p
+    <div
       v-if="notice"
-      :class="notice.failed ? 'x-fc--error' : 'x-fc--success'"
+      class="notice-box"
+      :class="notice.failed ? 'notice-box--error' : 'notice-box--success'"
       :role="notice.failed ? 'alert' : 'status'"
     >
-      {{ notice.text }}
-    </p>
-    <ul v-if="notice?.details?.length" class="notice-details x-fc--error">
-      <li v-for="detail in notice.details" :key="detail">{{ detail }}</li>
-    </ul>
+      <x-icon
+        :icon="notice.failed ? 'alert-circle' : 'check-circle'"
+        size="sm"
+        class="notice-box__icon"
+      />
+      <div class="notice-box__body">
+        <p class="notice-box__text">{{ notice.text }}</p>
+        <ul v-if="notice.details?.length" class="notice-box__details">
+          <li v-for="detail in notice.details" :key="detail.env">
+            <b>{{ detail.env }}</b>
+            <span>{{ detail.reason }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
     <p v-if="lastFailure" class="failure-box" role="status">
       {{ lastFailure }}
     </p>
@@ -1485,9 +1503,50 @@ watch(
   justify-content: space-between;
   gap: var(--x-spacing-sm);
 }
-.notice-details {
+/* 작업 결과 안내: 데이터 소스 화면의 안내 상자와 같은 모양입니다. */
+.notice-box {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border-radius: var(--x-radius-lg);
+}
+.notice-box--success {
+  background: var(--x-color-badge-success-bg);
+  color: var(--x-color-badge-success-fg);
+}
+.notice-box--error {
+  background: var(--x-color-bg-error-tint);
+  color: var(--x-color-fg-error);
+}
+.notice-box__icon {
+  flex-shrink: 0;
+  margin-top: var(--x-spacing-2xs);
+}
+.notice-box__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+}
+.notice-box__text {
   margin: 0;
-  padding-left: var(--x-spacing-lg);
+  font-weight: 600;
+}
+.notice-box__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notice-box__details li {
+  display: flex;
+  gap: var(--x-spacing-sm);
+}
+.notice-box__details b {
+  flex-shrink: 0;
 }
 .failure-box {
   padding: var(--x-spacing-md) var(--x-spacing-lg);
