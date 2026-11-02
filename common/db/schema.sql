@@ -437,6 +437,37 @@ ALTER TABLE "publish_request_access_member" ADD CONSTRAINT "fk_pram_request" FOR
 ALTER TABLE "publish_request_access_member" ADD CONSTRAINT "fk_pram_member" FOREIGN KEY ("member_id") REFERENCES "member" ("member_id");
 
 -- ============================================================
+-- 공개 범위 판정(S15P31A406-418·424). 인증 서버(운영 주소)와 배포 플랫폼(앱 스토어·상세·즐겨찾기·썸네일·MCP)이 같은 규칙을 씁니다.
+-- 함수 본문을 바꿀 때도 db-changes 버전 문서를 더합니다(up에 CREATE OR REPLACE FUNCTION).
+-- ============================================================
+-- 앱의 유효 공개 범위를 정하는 공개 요청: 가장 최근에 승인된(APPROVED) 요청. 없으면 NULL이고 사내 전체입니다.
+CREATE OR REPLACE FUNCTION "app_access_publish_request"("p_app_id" bigint) RETURNS bigint
+LANGUAGE sql STABLE AS $$
+  SELECT r.publish_request_id FROM publish_request r
+  WHERE r.app_id = p_app_id AND r.status = 'APPROVED'
+  ORDER BY r.closed_at DESC NULLS LAST, r.publish_request_id DESC
+  LIMIT 1
+$$;
+-- 회원이 앱을 볼 수 있는지. 담당 현업자·승인자(REVIEWER)·관리자(ADMIN)는 늘 보고, 그 밖에는 유효 공개 범위가
+-- 사내 전체이거나 회원의 부서(member.department)·회원 ID가 범위에 있을 때 봅니다. 앱이나 회원이 없으면 false입니다.
+CREATE OR REPLACE FUNCTION "app_access_allowed"("p_app_id" bigint, "p_member_id" bigint) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT COALESCE((
+    SELECT a.owner_id = m.member_id
+        OR m.role IN ('REVIEWER', 'ADMIN')
+        OR COALESCE(r.access_company_wide, true)
+        OR EXISTS (SELECT 1 FROM publish_request_access_department d
+                   WHERE d.publish_request_id = r.publish_request_id AND d.department = m.department)
+        OR EXISTS (SELECT 1 FROM publish_request_access_member s
+                   WHERE s.publish_request_id = r.publish_request_id AND s.member_id = m.member_id)
+    FROM app a
+    JOIN member m ON m.member_id = p_member_id
+    LEFT JOIN publish_request r ON r.publish_request_id = app_access_publish_request(a.app_id)
+    WHERE a.app_id = p_app_id
+  ), false)
+$$;
+
+-- ============================================================
 -- 인증 서버 전용: 회원 수정일시 트리거
 -- 운영 RDS에는 인증 스키마를 배포 스키마 다음에 적용해, member_on_update와 이 트리거가 함께 있습니다(db-changes 0001).
 -- ============================================================

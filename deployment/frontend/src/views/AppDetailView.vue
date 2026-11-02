@@ -16,6 +16,7 @@ import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
+import AccessScopeBadge from '@/components/project/AccessScopeBadge.vue'
 import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppEnvSection from '@/components/project/AppEnvSection.vue'
 import AppDatabaseSection from '@/components/project/AppDatabaseSection.vue'
@@ -70,6 +71,15 @@ const editOpen = ref(false)
 const deleteOpen = ref(false)
 const withdrawOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
+/** 일부 공개 앱이 고른 대상(S15P31A406-424). 서버가 담당 현업자 · 관리자에게만 줍니다. 사용자는 수만 보여 줍니다. */
+const accessScopeTargetsText = computed(() => {
+  const targets = project.value?.accessScopeTargets
+  if (!targets) return ''
+  return [
+    ...targets.departments,
+    ...(targets.memberCount ? [`사용자 ${targets.memberCount}명`] : []),
+  ].join(', ')
+})
 
 // 단계별 버튼 문구. 제목 옆 주 버튼과 「내 앱 관리」가 같은 말을 씁니다.
 const appKind = computed(() => (project.value ? appKindLabel(project.value.type) : ''))
@@ -221,6 +231,11 @@ onMounted(load)
               :dev-deployed="devDeployed"
             />
             <AppCategoryBadge :category="project.category" />
+            <!-- 공개 범위(S15P31A406-424)는 운영에 공개한 적이 있는 앱만 보여 줍니다. -->
+            <AccessScopeBadge
+              v-if="project.deployImageName"
+              :scope="project.accessScope ?? 'COMPANY_WIDE'"
+            />
           </div>
         </template>
         <template #actions>
@@ -319,6 +334,10 @@ onMounted(load)
                 <dd class="hp-break">
                   <ExternalLink :href="project.serviceUrl" />
                 </dd>
+                <template v-if="accessScopeTargetsText">
+                  <dt>공개 대상</dt>
+                  <dd data-testid="access-scope-targets">{{ accessScopeTargetsText }}</dd>
+                </template>
                 <dt>사용 데이터</dt>
                 <dd>
                   <template v-if="project.dataSources.length">

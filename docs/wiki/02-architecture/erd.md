@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -250,6 +250,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 ### 공개 범위
 
 현업자가 공개 요청(DEP-02)마다 고른 운영 주소의 공개 범위입니다(S15P31A406-418, [0017](db-changes/0017-2026-11-02-publish-access-scope.md)). 사내 전체(`publish_request.access_company_wide`)·부서·사용자를 함께 고를 수 있고 하나 이상은 필수입니다. 앱의 유효 공개 범위는 그 앱의 `APPROVED` 요청 중 가장 최근 것(`closed_at DESC, publish_request_id DESC`)의 범위이고, 승인된 요청이 없으면 사내 전체입니다. 인증 서버는 운영 주소에서 이 범위와 회원의 `department`·`member_id`를 비교하며, 승인자·관리자·앱 담당 현업자는 범위와 상관없이 엽니다. 확인용(dev) 주소에는 쓰지 않습니다.
+
+유효 공개 범위를 고르는 규칙과 회원이 앱을 볼 수 있는지는 공유 DB 함수 두 개에만 둡니다([0018](db-changes/0018-2026-11-02-app-access-scope-functions.md), S15P31A406-424). 인증 서버(운영 주소)와 배포 플랫폼(앱 스토어 목록·검색·상세·즐겨찾기·썸네일·MCP)이 같은 함수를 씁니다.
+
+| 함수 | 반환 | 설명 |
+| --- | --- | --- |
+| `app_access_publish_request(p_app_id bigint)` | `bigint` | 앱의 유효 공개 범위를 정하는 공개 요청 ID. 가장 최근 `APPROVED` 요청이고 없으면 `NULL`(사내 전체) |
+| `app_access_allowed(p_app_id bigint, p_member_id bigint)` | `boolean` | 담당 현업자·`REVIEWER`·`ADMIN`이거나, 유효 범위가 사내 전체이거나, 회원의 `department`·`member_id`가 범위에 있으면 `true`. 앱·회원이 없으면 `false` |
 
 #### `publish_request_access_department` (공개 요청 - 공개 범위 부서, N:N)
 

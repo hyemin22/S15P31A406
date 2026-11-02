@@ -71,6 +71,7 @@ interface AppRepository : JpaRepository<App, Long> {
     /**
      * PROJ-01 프로젝트 목록. [pattern]은 이름·도메인·설명을 소문자로 바꿔 LIKE로 비교하며, `!`로 `%`·`_`를 이스케이프합니다.
      * 분류·상태는 고를 값을 모두 넘깁니다. 정렬은 [pageable]로 정합니다.
+     * [memberId]가 볼 수 없는 앱(공개 범위 밖, S15P31A406-424)은 빼며, 기준은 인증 서버와 같은 공유 DB 함수 `app_access_allowed`입니다.
      */
     @EntityGraph(attributePaths = ["owner"])
     @Query(
@@ -82,9 +83,11 @@ interface AppRepository : JpaRepository<App, Long> {
           AND (LOWER(a.name) LIKE :pattern ESCAPE '!'
                OR a.domain LIKE :pattern ESCAPE '!'
                OR LOWER(COALESCE(a.description, '')) LIKE :pattern ESCAPE '!')
+          AND CAST(FUNCTION('app_access_allowed', a.id, :memberId) AS Boolean) = TRUE
         """,
     )
     fun search(
+        memberId: Long,
         statuses: Collection<AppStatus>,
         categories: Collection<AppCategory>,
         pattern: String,

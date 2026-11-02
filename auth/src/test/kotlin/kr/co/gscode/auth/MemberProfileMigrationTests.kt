@@ -24,8 +24,15 @@ class MemberProfileMigrationTests {
             ).readText().replace("\r\n", "\n")
 
         fun sql(section: String) = migration.substringAfter("## $section\n").substringAfter("```sql\n").substringBefore("```")
+        // 0013 뒤의 공개 범위 판정 함수(0018)는 member.department를 읽으므로 0013 전 스키마에서 빼고, 0013 up 뒤에 더합니다.
+        val accessFunctions =
+            schema.substring(
+                schema.indexOf("-- 앱의 유효 공개 범위를 정하는 공개 요청"),
+                schema.indexOf("$$;", schema.indexOf("CREATE OR REPLACE FUNCTION \"app_access_allowed\"")) + 3,
+            )
         val legacy =
             schema
+                .replace(accessFunctions, "")
                 .replace(
                     "  \"employee_no\" varchar(50),",
                     "  \"employee_no\" varchar(50) NOT NULL,",
@@ -66,6 +73,7 @@ class MemberProfileMigrationTests {
                     assertEquals("synthetic-number", it.getString(1))
                 }
                 statement.execute(sql("up"))
+                statement.execute(accessFunctions)
                 val upgraded = dump()
                 statement.execute(
                     "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; COMMENT ON SCHEMA public IS 'standard public schema'",

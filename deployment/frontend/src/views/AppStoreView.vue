@@ -7,6 +7,7 @@ import { ApiError } from '@/api/http'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCardGrid from '@/components/common/skeleton/SkeletonCardGrid.vue'
+import AccessScopeBadge from '@/components/project/AccessScopeBadge.vue'
 import AppInfoDialog from '@/components/project/AppInfoDialog.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
@@ -168,6 +169,7 @@ onMounted(() => load())
                 <x-badge color="neutral" size="small">{{
                   APP_CATEGORY_LABELS[app.category]
                 }}</x-badge>
+                <AccessScopeBadge :scope="app.accessScope ?? 'COMPANY_WIDE'" size="small" />
                 <FavoriteToggle
                   :project-id="app.projectId"
                   :name="app.name"

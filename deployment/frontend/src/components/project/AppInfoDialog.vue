@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import type { AppCategory } from '@/api/project'
+import type { AccessScope, AppCategory } from '@/api/project'
 import { APP_CATEGORY_LABELS } from '@/api/project'
 import { formatDate } from '@/lib/format'
+import AccessScopeBadge from '@/components/project/AccessScopeBadge.vue'
 import AppThumbnail from '@/components/project/AppThumbnail.vue'
 
 /** 「상세」·「앱 정보」 창에 보여 줄 앱. PROJ-01 카드와 PROJ-02 상세 어느 쪽으로도 채울 수 있습니다. */
@@ -13,6 +14,8 @@ export interface AppInfo {
   thumbnailUrl: string | null
   /** 운영에 공개된 가장 최근 버전의 승인 일시. 줄 자체를 빼려면(확인용 앱 등) undefined로 둡니다. */
   lastPublishedAt?: string | null
+  /** 운영 주소의 공개 범위. 배지를 빼려면(확인용 앱 등) undefined로 둡니다. */
+  accessScope?: AccessScope
 }
 
 defineProps<{
@@ -26,7 +29,10 @@ const open = defineModel<boolean>('open', { required: true })
 <template>
   <x-modal v-model:open="open" :title="app?.name" size="small">
     <template v-if="app">
-      <p class="x-fc--tertiary hp-fs--sm">{{ APP_CATEGORY_LABELS[app.category] }}</p>
+      <div class="app-info__badges">
+        <x-badge color="neutral" size="small">{{ APP_CATEGORY_LABELS[app.category] }}</x-badge>
+        <AccessScopeBadge v-if="app.accessScope" :scope="app.accessScope" size="small" />
+      </div>
       <AppThumbnail :url="app.thumbnailUrl" :name="app.name" />
       <dl class="app-info hp-fs--sm">
         <dt>설명</dt>
@@ -46,6 +52,11 @@ const open = defineModel<boolean>('open', { required: true })
 </template>
 
 <style scoped>
+.app-info__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-xs);
+}
 .app-info {
   display: grid;
   grid-template-columns: 136px minmax(0, 1fr);
