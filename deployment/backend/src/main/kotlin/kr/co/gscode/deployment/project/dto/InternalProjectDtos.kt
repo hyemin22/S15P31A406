@@ -34,6 +34,21 @@ data class ExecutionRequest(
     val running: Boolean?,
 )
 
+/**
+ * 운영 관리 재시작 전 점검(`GET /internal/v1/projects/{projectId}/restart-check`)이 찾은, 띄울 수 없는 환경 하나입니다(S15P31A406-398).
+ * [reason]은 이유, [action]은 할 일입니다. 운영 관리가 그대로 관리자에게 보여 줍니다.
+ */
+data class RestartBlockerResponse(
+    val env: RouteEnv,
+    val reason: String,
+    val action: String,
+)
+
+/** 운영 관리 재시작·복구의 기동 실패 감지(`GET /internal/v1/projects/{projectId}/startup-failure`) 결과입니다. 실패를 찾지 못했으면 [reason]이 null입니다. */
+data class StartupFailureResponse(
+    val reason: String?,
+)
+
 /** 운영 관리가 부르는 공개 심사 취소(`POST /internal/v1/projects/{projectId}/publish-requests/cancel`)의 본문입니다. */
 data class CancelReviewRequest(
     @field:NotBlank(message = "필수 값입니다.")

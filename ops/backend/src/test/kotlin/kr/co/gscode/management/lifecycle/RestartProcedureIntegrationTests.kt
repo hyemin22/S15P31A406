@@ -25,6 +25,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -71,6 +72,9 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
     /** 이 문자열로 시작하는 호출은 실패시킨다(예: "execution PROD true"). */
     private val failing = mutableSetOf<String>()
+
+    /** 배포 플랫폼이 알려 줄 환경별 기동 실패 원인이다. */
+    private val startupFailures = mutableMapOf<AppEnv, String>()
     private lateinit var executor: OperationExecutor
     private var adminId = 0L
     private var ownerId = 0L
@@ -95,7 +99,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 listOf(
                     RestartProcedure(
                         RecordingDeployment(),
-                        StartupCheck(appHealthService, clock),
+                        StartupCheck(appHealthService, RecordingDeployment(), clock),
                         appRuntimeRepository,
                         notificationSender,
                         entityManager,
@@ -246,6 +250,21 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `배포 플랫폼이 기동 실패를 알려 주면 기한을 기다리지 않고 실행을 다시 멈춘다`() {
+            val appId = insertApp(dev = true, prod = true)
+
+            restart(appId)
+            startupFailures[AppEnv.DEV] = "앱 DB 마이그레이션 Job이 실패했습니다(종료 코드 1)."
+            pollAfter(Duration.ofSeconds(20))
+
+            assertEquals(
+                listOf("execution DEV true", "execution PROD true", "execution DEV false", "execution PROD false"),
+                calls,
+            )
+            assertFailed(appId, "STARTUP_TIMEOUT", "DEV 환경의 기동이 실패했습니다: 앱 DB 마이그레이션 Job이 실패했습니다(종료 코드 1).")
+        }
+
+        @Test
         fun `기준 환경이 장애가 되면 실행을 다시 멈춘다`() {
             val appId = insertApp(prod = true)
 
@@ -306,7 +325,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                     listOf(
                         RestartProcedure(
                             RecordingDeployment(),
-                            StartupCheck(appHealthService, clock),
+                            StartupCheck(appHealthService, RecordingDeployment(), clock),
                             flakyRepository,
                             notificationSender,
                             entityManager,
@@ -394,6 +413,14 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = error("재시작은 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("재시작은 앱 설정을 지우지 않습니다")
+
+        override fun checkRestart(projectId: Long) = error("재시작 전 점검은 시작 API(LifecycleActionService)가 합니다")
+
+        override fun startupFailure(
+            projectId: Long,
+            env: AppEnv,
+            since: OffsetDateTime,
+        ): String? = startupFailures[env]
     }
 
     /** 테스트가 앞으로 돌리는 시계. 실행기의 재시도 대기와 절차의 기동 기한이 이 시계를 쓴다. */

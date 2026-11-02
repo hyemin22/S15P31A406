@@ -31,6 +31,13 @@ object FakeDeploymentPlatform {
     @Volatile
     var respondRuntime: (OwnerChange) -> Int = { 204 }
 
+    /**
+     * 런타임 조회(재시작 전 점검·기동 실패 감지)의 200 응답 본문입니다. null이면 [respondRuntime]의 상태만 답합니다.
+     * 기본은 띄울 수 없는 환경도, 기동 실패도 없다는 응답입니다.
+     */
+    @Volatile
+    var respondRuntimeBody: (OwnerChange) -> String? = ::noRuntimeProblem
+
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress("localhost", 0), 0).apply {
             createContext("/internal/v1/projects/deploy-info") { exchange ->
@@ -52,18 +59,21 @@ object FakeDeploymentPlatform {
                 val body = exchange.requestBody.use { String(it.readAllBytes()) }
                 val authorization = exchange.requestHeaders.getFirst("Authorization")
                 val runtime = RUNTIME_PATH.matchEntire(path)
+                var responseBody: String? = null
                 val status =
                     if (runtime != null) {
+                        // 조회(GET)는 본문 대신 쿼리 문자열을 남깁니다.
                         val call =
                             OwnerChange(
                                 exchange.requestMethod,
                                 runtime.groupValues[1].toLong(),
-                                body,
+                                if (exchange.requestMethod == "GET") exchange.requestURI.rawQuery.orEmpty() else body,
                                 authorization,
                                 runtime.groupValues[2],
                             )
                         runtimeCalls += call
-                        respondRuntime(call)
+                        responseBody = respondRuntimeBody(call)
+                        if (responseBody != null) 200 else respondRuntime(call)
                     } else {
                         val projectId =
                             OWNER_PATH
@@ -75,8 +85,15 @@ object FakeDeploymentPlatform {
                         ownerChanges += change
                         if (projectId == null) 404 else respondOwner(change)
                     }
-                exchange.sendResponseHeaders(status, -1)
-                exchange.close()
+                val bytes = responseBody?.toByteArray()
+                if (bytes == null) {
+                    exchange.sendResponseHeaders(status, -1)
+                    exchange.close()
+                } else {
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    exchange.sendResponseHeaders(status, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
             }
             start()
         }
@@ -91,10 +108,19 @@ object FakeDeploymentPlatform {
         respondOwner = { 204 }
         runtimeCalls.clear()
         respondRuntime = { 204 }
+        respondRuntimeBody = ::noRuntimeProblem
     }
 
+    private fun noRuntimeProblem(call: OwnerChange): String? =
+        when (call.action) {
+            "restart-check" -> """{"data":[]}"""
+            "startup-failure" -> """{"data":{"reason":null}}"""
+            else -> null
+        }
+
     private val OWNER_PATH = Regex("^/internal/v1/projects/(\\d+)/owner$")
-    private val RUNTIME_PATH = Regex("^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel)$")
+    private val RUNTIME_PATH =
+        Regex("^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel|restart-check|startup-failure)$")
 
     /** 앱들의 배포 정보 응답입니다. 항목은 [project]로 만듭니다. */
     fun deployInfo(vararg projects: String): String = """{"data":[${projects.joinToString(",")}]}"""
@@ -126,9 +152,9 @@ object FakeDeploymentPlatform {
      *
      * @property method HTTP 메서드
      * @property projectId 경로의 앱 ID. 경로가 다르면 null
-     * @property body 요청 본문(JSON)
+     * @property body 요청 본문(JSON). 조회(GET)면 쿼리 문자열
      * @property authorization `Authorization` 헤더
-     * @property action 런타임 제어의 경로 끝(`execution`·`resources`·`publish-requests/cancel`). 담당 변경이면 null
+     * @property action 런타임 제어의 경로 끝(`execution`·`resources`·`publish-requests/cancel`·`restart-check`·`startup-failure`). 담당 변경이면 null
      */
     data class OwnerChange(
         val method: String,

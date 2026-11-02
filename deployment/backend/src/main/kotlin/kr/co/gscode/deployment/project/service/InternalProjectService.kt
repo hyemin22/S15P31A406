@@ -103,8 +103,10 @@ class InternalProjectService(
     /**
      * 환경 주소가 가리키는 release의 pod를 멈추거나 다시 켭니다(운영 관리 중지 6단계·재시작). 앱 행을 잠그고 배포 정의에 커밋합니다.
      * 정적 앱이나 주소가 없는 환경은 할 일이 없어 성공합니다. 이미 그 상태면 커밋하지 않습니다(멱등).
+     * 확인용 주소를 다시 켤 때는 마지막으로 정상 기동한 release로 띄우고, 다른 release로 바꿨으면 앱의 개발 배포 이미지도 그 release의 것으로 맞춥니다(S15P31A406-398).
      *
-     * @throws BusinessException 앱이 없거나 폐기됐을 때 (404, ERR-PROJ-01), 배포 정의 커밋이 실패했을 때 (502, ERR-COMMON-07)
+     * @throws BusinessException 앱이 없거나 폐기됐을 때 (404, ERR-PROJ-01), 확인용 주소에 띄울 정상 release가 없을 때 (409, ERR-DEP-13),
+     * 배포 정의 커밋이 실패했을 때 (502, ERR-COMMON-07)
      */
     @Transactional
     fun setExecution(
@@ -113,7 +115,10 @@ class InternalProjectService(
         running: Boolean,
     ) {
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
-        deployManifestService.setRunning(app, env, running)
+        deployManifestService.setRunning(app, env, running)?.reference?.let {
+            app.developImageName = it
+            accessCache.appsChanged()
+        }
     }
 
     /**
