@@ -19,7 +19,10 @@ import { formatDate, formatHourMinute } from '@/lib/format'
 import {
   parseRuleSource,
   RULE_FOLDERS,
+  ruleAutoCheck,
   ruleIdOfPath,
+  withAutoCheck,
+  withoutAutoCheck,
   type RuleFolder,
   type RuleSeverity,
 } from '@/lib/ruleSource'
@@ -43,10 +46,12 @@ const SEVERITY: Record<RuleSeverity, { label: string; tone: StatusTone }> = {
   INFO: { label: '안내', tone: 'neutral' },
 }
 
-type RowState = 'SAME' | 'ADDED' | 'MODIFIED' | 'DELETED'
+/** AUTO_CHECK는 내용은 그대로이고 자동 검사만 바꾼 규칙입니다. */
+type RowState = 'SAME' | 'ADDED' | 'MODIFIED' | 'AUTO_CHECK' | 'DELETED'
 const ROW_STATE: Record<Exclude<RowState, 'SAME'>, { label: string; tone: StatusTone }> = {
   ADDED: { label: '새 규칙', tone: 'info' },
   MODIFIED: { label: '바뀜', tone: 'warning' },
+  AUTO_CHECK: { label: '자동 검사 바뀜', tone: 'info' },
   DELETED: { label: '삭제 예정', tone: 'danger' },
 }
 
@@ -67,6 +72,7 @@ const UPLOAD_FOLDER_ITEMS = UPLOAD_FOLDERS.map((folder) => ({
 const VERSION_COLUMNS: XTableColumn[] = [
   { key: 'policySetVersion', label: '버전', nowrap: true },
   { key: 'checkRef', label: '검사 버전', nowrap: true },
+  { key: 'autoCheckedRuleIds', label: '자동 검사' },
   { key: 'ruleCount', label: '규칙 수', align: 'right', nowrap: true },
   { key: 'basedOn', label: '바탕', nowrap: true },
   { key: 'publishedAt', label: '발행' },
@@ -78,7 +84,7 @@ const DRAFT_COLUMNS: XTableColumn[] = [
   { key: 'title', label: '제목' },
   { key: 'severity', label: '등급', nowrap: true },
   { key: 'appTypes', label: '적용 앱' },
-  { key: 'autoChecked', label: '배포 검사', nowrap: true },
+  { key: 'autoChecked', label: '자동 검사', nowrap: true },
   { key: 'state', label: '초안', nowrap: true },
   { key: 'actions', label: '작업', align: 'right', nowrap: true },
 ]
@@ -91,7 +97,12 @@ interface DraftRow {
   title: string | null
   severity: RuleSeverity | null
   appTypes: string[]
+  /** Jenkins가 자동 검사할지. 검사 구현이 있고 머리말 auto_check가 true일 때만 true입니다. */
   autoChecked: boolean
+  /** 마지막 검사 버전에 검사 구현이 있어 자동 검사를 켤 수 있는지 */
+  checkable: boolean
+  /** 머리말 auto_check가 true인지(검사 구현이 없어도) */
+  requested: boolean
   state: RowState
 }
 
@@ -134,6 +145,9 @@ const draftIsCurrent = computed(
   () => draft.value !== null && draft.value.baseVersion === overview.value?.currentVersion,
 )
 
+/** 마지막 검사 버전에 검사 구현이 있어 자동 검사를 켤 수 있는 규칙 */
+const checkable = computed(() => new Set(overview.value?.checkableRuleIds ?? []))
+
 const rows = computed<DraftRow[]>(() => {
   const files = draft.value?.files ?? []
   const draftIds = new Set(files.map((file) => ruleIdOfPath(file.path)))
@@ -141,11 +155,17 @@ const rows = computed<DraftRow[]>(() => {
     const ruleId = ruleIdOfPath(file.path)
     const parsed = parseRuleSource(file.path, file.source)
     const before = baseById.value.get(ruleId)
+    const requested = ruleAutoCheck(file.source)
+    const autoChecked = requested && checkable.value.has(ruleId)
+    // 자동 검사 줄은 내용 변경으로 보지 않습니다(서버도 같은 기준으로 version을 올리라고 하지 않습니다).
     const state: RowState = !before
       ? 'ADDED'
-      : before.source !== file.source || before.path !== file.path
+      : withoutAutoCheck(before.source) !== withoutAutoCheck(file.source) ||
+          before.path !== file.path
         ? 'MODIFIED'
-        : 'SAME'
+        : before.autoChecked !== autoChecked
+          ? 'AUTO_CHECK'
+          : 'SAME'
     return {
       ruleId,
       path: file.path,
@@ -153,7 +173,9 @@ const rows = computed<DraftRow[]>(() => {
       title: parsed?.title ?? null,
       severity: parsed?.severity ?? null,
       appTypes: parsed?.appTypes ?? [],
-      autoChecked: before?.autoChecked ?? false,
+      autoChecked,
+      checkable: checkable.value.has(ruleId),
+      requested,
       state,
     }
   })
@@ -167,6 +189,8 @@ const rows = computed<DraftRow[]>(() => {
       severity: rule.severity,
       appTypes: rule.appTypes,
       autoChecked: rule.autoChecked,
+      checkable: checkable.value.has(rule.ruleId),
+      requested: rule.autoChecked,
       state: 'DELETED',
     }))
   return [...current, ...deleted].sort((a, b) => a.ruleId.localeCompare(b.ruleId))
@@ -181,6 +205,14 @@ function stateOf(row: DraftRow) {
 }
 
 const changed = computed(() => rows.value.some((row) => row.state !== 'SAME'))
+/** 바탕 묶음의 검사 버전이 마지막 검사 버전이 아니면 바뀐 규칙이 없어도 발행해 검사 버전을 올릴 수 있습니다. */
+const checkRefOutdated = computed(
+  () => !!base.value && !!overview.value && base.value.checkRef !== overview.value.latestCheckRef,
+)
+/** 머리말은 auto_check: true인데 검사 구현이 없어 AI 안내만 하는 규칙 */
+const unsupportedAutoChecks = computed(() =>
+  rows.value.filter((row) => row.state !== 'DELETED' && row.requested && !row.checkable),
+)
 /** 미리보기의 바뀐 점에는 폴더 이동이 없어서 따로 보여 줍니다. */
 const moves = computed(() =>
   rows.value.flatMap((row) => (row.movedFrom ? [{ from: row.movedFrom, to: row.path }] : [])),
@@ -221,11 +253,19 @@ function storedDraft(): RuleDraft | null {
   }
 }
 
+/**
+ * 묶음의 규칙을 초안 파일로 만듭니다. 운영 관리 이전 묶음의 파일에는 auto_check가 없어서,
+ * 묶음의 자동 검사 여부를 머리말에 적어 둡니다. 머리말이 초안의 자동 검사 선택입니다.
+ */
+function draftFile(rule: RuleBundle['rules'][number]): RuleDraftFile {
+  return { path: rule.path, source: withAutoCheck(rule.source, rule.autoChecked) }
+}
+
 /** 바탕 묶음이 없으면(첫 묶음 발행 전) 빈 초안입니다. */
 function freshDraft(bundle: RuleBundle | null): RuleDraft {
   return {
     baseVersion: bundle?.policySetVersion ?? null,
-    files: bundle?.rules.map((rule) => ({ path: rule.path, source: rule.source })) ?? [],
+    files: bundle?.rules.map(draftFile) ?? [],
   }
 }
 
@@ -291,6 +331,15 @@ function saveFile(file: RuleDraftFile) {
   draft.value.files = [...files, file].sort((a, b) => a.path.localeCompare(b.path))
 }
 
+/** 자동 검사를 켜고 끕니다. 규칙 파일 머리말의 auto_check를 바꾸므로 발행되는 파일에도 남습니다. */
+function setAutoCheck(path: string, enabled: boolean) {
+  clearMessages()
+  if (!draft.value) return
+  draft.value.files = draft.value.files.map((file) =>
+    file.path === path ? { ...file, source: withAutoCheck(file.source, enabled) } : file,
+  )
+}
+
 function removeFile(path: string) {
   clearMessages()
   if (draft.value) draft.value.files = draft.value.files.filter((file) => file.path !== path)
@@ -300,8 +349,8 @@ function restoreFile(ruleId: string) {
   clearMessages()
   const rule = baseById.value.get(ruleId)
   if (!draft.value || !rule) return
-  draft.value.files = [...draft.value.files, { path: rule.path, source: rule.source }].sort(
-    (a, b) => a.path.localeCompare(b.path),
+  draft.value.files = [...draft.value.files, draftFile(rule)].sort((a, b) =>
+    a.path.localeCompare(b.path),
   )
 }
 
@@ -535,14 +584,19 @@ async function draftFromVersion(bundle: RuleBundle) {
     const bumped: string[] = []
     const files = bundle.rules.map((rule): RuleDraftFile => {
       const other = now.get(rule.ruleId)
-      if (!other || other.source === rule.source || rule.ruleVersion > other.ruleVersion) {
-        return { path: rule.path, source: rule.source }
+      const file = draftFile(rule)
+      if (
+        !other ||
+        withoutAutoCheck(other.source) === withoutAutoCheck(rule.source) ||
+        rule.ruleVersion > other.ruleVersion
+      ) {
+        return file
       }
       const version = other.ruleVersion + 1
       bumped.push(`${rule.ruleId} → version ${version}`)
       return {
         path: rule.path,
-        source: rule.source.replace(/^version:[ \t]*\d+/m, `version: ${version}`),
+        source: file.source.replace(/^version:[ \t]*\d+/m, `version: ${version}`),
       }
     })
     base.value = current
@@ -585,6 +639,9 @@ async function draftFromVersion(bundle: RuleBundle) {
           <b>{{ row.policySetVersion }}</b>
           <StatusBadge v-if="row.current" tone="success">적용 중</StatusBadge>
         </span>
+      </template>
+      <template #cell-autoCheckedRuleIds="{ row }">
+        {{ row.autoCheckedRuleIds.join(', ') || '없음' }}
       </template>
       <template #cell-basedOn="{ row }">{{ row.basedOn ?? 'Git 원본' }}</template>
       <template #cell-publishedAt="{ row }">
@@ -637,10 +694,25 @@ async function draftFromVersion(bundle: RuleBundle) {
         shape="solid"
         color="primary"
         :text="previewing ? '확인 중…' : '미리보기 후 발행'"
-        :disabled="!changed || !draftIsCurrent || previewing"
+        :disabled="(!changed && !checkRefOutdated) || !draftIsCurrent || previewing"
         @click="openPreview"
       />
     </template>
+
+    <p v-if="overview" class="x-fc--secondary">
+      발행하면 Jenkins 검사 버전 {{ overview.latestCheckRef }}이 붙습니다. 자동 검사는 이 검사
+      버전에 검사 구현이 있는 규칙({{ overview.checkableRuleIds.join(', ') || '없음' }})만 켤 수
+      있고, 나머지 규칙은 AI 안내만 합니다.
+      <template v-if="checkRefOutdated">
+        지금 바탕({{ base?.policySetVersion }})의 검사 버전은 {{ base?.checkRef }}입니다.
+      </template>
+    </p>
+    <ul v-if="unsupportedAutoChecks.length" class="rule-page__bullets x-fc--warning" role="status">
+      <li v-for="row in unsupportedAutoChecks" :key="row.ruleId">
+        {{ row.ruleId }}는 머리말이 auto_check: true지만 검사 버전 {{ overview?.latestCheckRef }}에
+        검사 구현이 없어 AI 안내만 합니다.
+      </li>
+    </ul>
 
     <p v-if="!draftIsCurrent" class="x-fc--error" role="alert">
       이 초안의 바탕({{ draft.baseVersion ?? '없음' }})이 지금 적용 중인 버전({{
@@ -681,9 +753,26 @@ async function draftFromVersion(bundle: RuleBundle) {
       </template>
       <template #cell-appTypes="{ row }">{{ row.appTypes.join(', ') }}</template>
       <template #cell-autoChecked="{ row }">
-        <StatusBadge :tone="row.autoChecked ? 'success' : 'neutral'">
-          {{ row.autoChecked ? '자동 검사' : 'AI 안내만' }}
-        </StatusBadge>
+        <x-switch
+          v-if="row.checkable && row.state !== 'DELETED'"
+          :model-value="row.autoChecked"
+          :text="row.autoChecked ? '자동 검사' : 'AI 안내만'"
+          :aria-label="`${row.ruleId} 자동 검사`"
+          @update:model-value="setAutoCheck(row.path, $event)"
+        />
+        <x-switch
+          v-else
+          :model-value="row.autoChecked"
+          disabled
+          :text="
+            row.checkable
+              ? row.autoChecked
+                ? '자동 검사'
+                : 'AI 안내만'
+              : '검사 구현 없음, AI 안내만'
+          "
+          :aria-label="`${row.ruleId} 자동 검사`"
+        />
       </template>
       <template #cell-state="{ row }">
         <StatusBadge v-if="row.state !== 'SAME'" :tone="stateOf(row).tone">

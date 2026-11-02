@@ -48,7 +48,7 @@ class RuleServiceTest {
 
     @Test
     fun `검사 버전이 없는 묶음은 자기 버전으로, 운영 관리가 발행한 묶음은 적힌 검사 버전으로 판정한다`() {
-        assertEquals(CurrentPolicy("policy-test", "policy-test"), service.currentPolicy())
+        assertEquals(CurrentPolicy("policy-test", "policy-test", emptyList()), service.currentPolicy())
         val files = store.objects.toMap().filterKeys { it.startsWith("policies/policy-test/") && !it.endsWith("manifest.json") }
         files.forEach { (key, value) -> store.objects[key.replace("policy-test", "policy-v1.1")] = value }
         val legacy = mapper.readValue(store.objects.getValue("policies/policy-test/manifest.json"), PolicyManifest::class.java)
@@ -65,7 +65,8 @@ class RuleServiceTest {
             )
         store.objects["current.json"] = mapper.writeValueAsString(PolicyPointer("policy-v1.1"))
 
-        assertEquals(CurrentPolicy("policy-v1.1", "policy-v1.0"), service.currentPolicy())
+        // Jenkins에는 묶음 목록의 checkedRuleIds(관리자가 켠 규칙)만 검사하게 보냅니다.
+        assertEquals(CurrentPolicy("policy-v1.1", "policy-v1.0", listOf("G-04")), service.currentPolicy())
         assertEquals("policy-v1.1", service.list("frontend").policySetVersion)
     }
 

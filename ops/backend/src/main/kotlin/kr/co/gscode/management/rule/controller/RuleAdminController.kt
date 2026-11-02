@@ -31,7 +31,7 @@ class RuleAdminController(
     @Operation(
         summary = "OPS-14 규칙 묶음 목록",
         description =
-            "권한: 관리자. 지금 적용 중인 묶음 버전, 고를 수 있는 Jenkins 검사 버전, 올린 묶음 목록(최근 발행 순)입니다. " +
+            "권한: 관리자. 지금 적용 중인 묶음 버전, 발행하면 붙을 Jenkins 검사 버전(latestCheckRef)과 자동 검사를 켤 수 있는 규칙, 올린 묶음 목록(최근 발행 순, 묶음마다 자동 검사 규칙)입니다. " +
                 "첫 묶음을 발행하기 전(current.json 없음)은 currentVersion null, versions 빈 목록입니다. 저장소 장애는 502 ERR-COMMON-07.",
     )
     @GetMapping
@@ -61,6 +61,8 @@ class RuleAdminController(
         summary = "OPS-17 규칙 묶음 발행",
         description =
             "권한: 관리자. 초안을 새 버전(서버가 정함, 예: policy-v1.1)으로 올리고 현재 버전으로 바꿉니다. 다음 배포 요청부터 적용됩니다. " +
+                "검사 버전은 Jenkins가 지원하는 마지막 검사 버전이고, 머리말 auto_check: true 중 검사 구현이 있는 규칙만 자동 검사합니다. " +
+                "자동 검사만 바꿔도 발행할 수 있습니다. " +
                 "검증은 OPS-16과 같고, 바탕 묶음(baseVersion)이 지금 적용 중인 묶음이 아니면 409 ERR-RULE-04. " +
                 "현재 버전이 없으면 baseVersion을 null로 보내 첫 묶음(올린 버전이 없으면 policy-v1.0)을 발행합니다.",
     )

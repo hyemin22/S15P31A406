@@ -19,6 +19,7 @@ import kr.co.gscode.management.global.response.ErrorResponse
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.repository.MemberRepository
 import kr.co.gscode.management.member.service.CurrentMemberService
+import kr.co.gscode.management.rule.dto.RuleAutoCheckChange
 import kr.co.gscode.management.rule.dto.RuleBundleResponse
 import kr.co.gscode.management.rule.dto.RuleChange
 import kr.co.gscode.management.rule.dto.RuleChangeType
@@ -67,7 +68,8 @@ class RuleAdminService(
             val names = publisherNames(manifests)
             RuleOverviewResponse(
                 currentVersion = current,
-                checkRefs = RuleChecks.checkRefs,
+                latestCheckRef = RuleChecks.latestCheckRef,
+                checkableRuleIds = RuleChecks.implementedRuleIds(RuleChecks.latestCheckRef),
                 versions =
                     manifests
                         .sortedWith(compareByDescending<PolicyManifest> { it.publishedAt }.thenByDescending { it.policySetVersion })
@@ -75,6 +77,7 @@ class RuleAdminService(
                             RuleVersionItem(
                                 policySetVersion = it.policySetVersion,
                                 checkRef = it.effectiveCheckRef(),
+                                autoCheckedRuleIds = it.effectiveCheckedRuleIds(it.files.map(::ruleIdOf)),
                                 basedOn = it.basedOn,
                                 publishedAt = it.publishedAt?.let(::seoul),
                                 publishedBy = it.publishedBy?.let { id -> RulePublisher(id, names[id]) },
@@ -139,6 +142,7 @@ class RuleAdminService(
                 rules = draft.rules,
                 autoCheckedRuleIds = draft.checkedRuleIds,
                 changes = draft.changes,
+                autoCheckChanges = draft.autoCheckChanges,
                 warnings = draft.warnings,
             )
         }
@@ -181,7 +185,10 @@ class RuleAdminService(
         }
     }
 
-    /** OPS-18 현재 버전 바꾸기(되돌리기). 새 버전을 만들지 않고 포인터만 이미 올린 묶음으로 바꿉니다. */
+    /**
+     * OPS-18 현재 버전 바꾸기(되돌리기). 새 버전을 만들지 않고 포인터만 이미 올린 묶음으로 바꿉니다.
+     * 검사 버전과 자동 검사 규칙도 그 묶음의 것을 그대로 씁니다.
+     */
     fun activate(version: String): RuleCurrentResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
         if (!RuleBundles.validVersion(version)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
@@ -225,12 +232,15 @@ class RuleAdminService(
         val rules: List<RuleResponse>,
         val checkedRuleIds: List<String>,
         val changes: List<RuleChange>,
+        val autoCheckChanges: List<RuleAutoCheckChange>,
         val warnings: List<String>,
     )
 
     /**
      * 초안을 바탕 묶음과 비교해 검증합니다. 형식 오류와 규칙 version을 올리지 않은 변경은 400입니다.
-     * 바탕이 없는 첫 묶음은 모든 규칙이 새 규칙이고, 검사 버전을 고르지 않으면 Jenkins가 지원하는 마지막 검사 버전을 씁니다.
+     * 바탕이 없는 첫 묶음은 모든 규칙이 새 규칙입니다. 검사 버전은 바탕과 관계없이 Jenkins가 지원하는 마지막 검사 버전이고,
+     * 자동 검사 규칙은 머리말 `auto_check: true` 중 그 검사 버전에 구현이 있는 규칙입니다. 구현이 없는 규칙의 true는 경고하고
+     * AI 안내만 하도록 머리말을 false로 바꿔 올립니다. 자동 검사만 바꾼 규칙은 내용 변경이 아니어서 version을 올리지 않아도 됩니다.
      */
     private fun draft(request: RuleDraftRequest): Draft {
         val base: RuleBundle? =
@@ -239,24 +249,27 @@ class RuleAdminService(
                 bundles.load(it) ?: throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
             }
         val baseCheckRef = base?.manifest?.effectiveCheckRef()
-        val checkRef = request.checkRef?.takeIf { it.isNotBlank() } ?: baseCheckRef ?: RuleChecks.checkRefs.last()
-        if (!RuleChecks.supports(checkRef)) invalid("checkRef", "Jenkins가 지원하지 않는 검사 버전입니다: $checkRef")
+        val checkRef = RuleChecks.latestCheckRef
         val version = nextVersion()
-        val files = request.files.map { RuleFile(it.path.trim(), it.source.replace("\r\n", "\n")) }
+        val drafted = request.files.map { RuleFile(it.path.trim(), it.source.replace("\r\n", "\n")) }
         val rules =
             try {
-                bundles.validate(files, version)
+                bundles.validate(drafted, version)
             } catch (e: RuleFormatException) {
                 invalid(e.path ?: "files", e.reason)
             }
+        val requested = drafted.filter { RuleFileParser.autoCheck(it.source) }.map { ruleIdOf(it.path) }
+        val checked = RuleChecks.checkedRuleIds(checkRef, requested)
+        val files = drafted.map { it.copy(source = RuleFileParser.withAutoCheck(it.source, ruleIdOf(it.path) in checked)) }
         val baseRules = base?.rules.orEmpty().associateBy { it.ruleId }
-        val baseSources = base?.files.orEmpty().associate { file -> file.path.substringAfterLast('/').removeSuffix(".md") to file.source }
-        val sources = files.associate { it.path.substringAfterLast('/').removeSuffix(".md") to it }
+        val baseSources = base?.files.orEmpty().associate { ruleIdOf(it.path) to RuleFileParser.withoutAutoCheck(it.source) }
+        val baseChecked = base?.let { it.manifest.effectiveCheckedRuleIds(it.rules.map { rule -> rule.ruleId }) }.orEmpty()
+        val sources = files.associateBy { ruleIdOf(it.path) }
         val changes =
             rules.mapNotNull { rule ->
                 val before = baseRules[rule.ruleId] ?: return@mapNotNull RuleChange(rule.ruleId, RuleChangeType.ADDED)
                 val file = sources.getValue(rule.ruleId)
-                if (file.source == baseSources[rule.ruleId]) return@mapNotNull null
+                if (RuleFileParser.withoutAutoCheck(file.source) == baseSources[rule.ruleId]) return@mapNotNull null
                 if (rule.ruleVersion <= before.ruleVersion) {
                     invalid(file.path, "내용을 바꾸면 version을 ${before.ruleVersion}보다 크게 올려야 합니다.")
                 }
@@ -265,25 +278,43 @@ class RuleAdminService(
         val moved =
             files.any { file ->
                 base?.files.orEmpty().none { it.path == file.path } &&
-                    file.path.substringAfterLast('/').removeSuffix(".md") in baseRules
+                    ruleIdOf(file.path) in baseRules
             }
-        if (changes.isEmpty() && !moved && checkRef == baseCheckRef) invalid("files", "바탕 묶음과 바뀐 내용이 없습니다.")
-        val checked = RuleChecks.checkedRuleIds(checkRef, rules.map { it.ruleId })
-        val warnings =
+        val autoCheckChanges =
+            (checked - baseChecked.toSet()).map { RuleAutoCheckChange(it, true) } +
+                (baseChecked - checked.toSet()).filter { it in sources }.map { RuleAutoCheckChange(it, false) }
+        if (changes.isEmpty() && !moved && checkRef == baseCheckRef && autoCheckChanges.isEmpty()) {
+            invalid("files", "바탕 묶음과 바뀐 내용이 없습니다.")
+        }
+        val implemented = RuleChecks.implementedRuleIds(checkRef)
+        val unsupported =
+            requested.filter { it !in implemented }.sorted().map {
+                "${it}는 검사 버전 $checkRef 에 검사 구현이 없어 auto_check: true를 쓸 수 없습니다. 자동 검사 없이 AI 안내만 합니다."
+            }
+        val changeWarnings =
             changes.sortedBy { it.ruleId }.mapNotNull { change ->
-                val autoChecked = change.ruleId in RuleChecks.checkedRuleIds(checkRef, listOf(change.ruleId))
                 when {
-                    change.type == RuleChangeType.ADDED && !autoChecked ->
+                    change.type == RuleChangeType.ADDED && change.ruleId !in implemented && change.ruleId !in requested ->
                         "${change.ruleId}는 자동 검사가 없어 AI 안내만 합니다. 배포 검사에 넣으려면 Jenkins 검사 구현을 새 검사 버전으로 배포해야 합니다."
-                    change.type == RuleChangeType.DELETED && autoChecked ->
-                        "${change.ruleId}를 지워도 검사 버전 $checkRef 가 계속 자동 검사합니다. AI는 이 규칙을 받지 못합니다."
-                    change.type == RuleChangeType.MODIFIED && autoChecked ->
+                    change.type == RuleChangeType.MODIFIED && change.ruleId in checked ->
                         "${change.ruleId}는 자동 검사 규칙입니다. 문장을 바꿔도 검사 내용은 검사 버전 $checkRef 그대로입니다."
                     else -> null
                 }
             }
-        return Draft(version, checkRef, files, rules, checked, changes.sortedBy { it.ruleId }, warnings)
+        return Draft(
+            version = version,
+            checkRef = checkRef,
+            files = files,
+            rules = rules,
+            checkedRuleIds = checked,
+            changes = changes.sortedBy { it.ruleId },
+            autoCheckChanges = autoCheckChanges.sortedBy { it.ruleId },
+            warnings = unsupported + changeWarnings,
+        )
     }
+
+    /** `common/G-01.md` → `G-01` */
+    private fun ruleIdOf(path: String): String = path.substringAfterLast('/').removeSuffix(".md")
 
     /** 서버가 정하는 다음 버전 이름입니다. `policy-v<주>.<부>` 중 가장 큰 버전의 부 번호를 1 올립니다. 올리다 멈춘 버전도 피합니다. */
     private fun nextVersion(): String {

@@ -23,6 +23,8 @@ export interface RuleFields {
   appTypes: RuleAppType[]
   summary: string
   autoFixAllowed: boolean
+  /** 머리말 auto_check. Jenkins 자동 검사를 켤지이며, 검사 구현이 없는 규칙은 true여도 AI 안내만 합니다. */
+  autoCheck: boolean
   sections: Record<RuleSectionName, string>
 }
 
@@ -37,6 +39,7 @@ export function emptyRuleFields(id: string): RuleFields {
     appTypes: ['frontend', 'fullstack'],
     summary: '',
     autoFixAllowed: false,
+    autoCheck: false,
     sections: { 규칙: '', 이유: '', '지키는 예시': '', '어기는 예시': '', '고치는 방법': '' },
   }
 }
@@ -112,6 +115,7 @@ export function parseRuleSource(path: string, source: string): RuleFields | null
     appTypes: appTypes.filter(isAppType),
     summary: header.get('summary') ?? '',
     autoFixAllowed: header.get('auto_fix_allowed') === 'true',
+    autoCheck: header.get(AUTO_CHECK) === 'true',
     sections,
   }
 }
@@ -132,6 +136,7 @@ export function composeRuleSource(fields: RuleFields): string {
     `app_types: [${fields.appTypes.join(', ')}]`,
     `summary: ${oneLine(fields.summary)}`,
     `auto_fix_allowed: ${fields.autoFixAllowed}`,
+    ...(fields.autoCheck ? [`${AUTO_CHECK}: true`] : []),
     '---',
   ].join('\n')
   const body = RULE_SECTIONS.map((name) => `## ${name}\n\n${fields.sections[name].trim()}\n`).join(
@@ -143,4 +148,59 @@ export function composeRuleSource(fields: RuleFields): string {
 /** 규칙 파일의 경로입니다. */
 export function rulePath(fields: Pick<RuleFields, 'folder' | 'id'>): string {
   return `${fields.folder}/${oneLine(fields.id)}.md`
+}
+
+/** 자동 검사 여부를 적는 머리말 키입니다. 없으면 false입니다. */
+export const AUTO_CHECK = 'auto_check'
+const AUTO_CHECK_LINE = /^auto_check[ \t]*:.*$/
+
+/** 머리말 범위(--- 다음부터 닫는 --- 앞까지)입니다. 머리말이 없으면 null입니다. */
+function headerRange(normalized: string): number | null {
+  if (!normalized.startsWith('---\n')) return null
+  const end = normalized.indexOf('\n---\n', 4)
+  return end < 0 ? null : end
+}
+
+/** 규칙 파일 머리말의 auto_check가 true인지 봅니다. */
+export function ruleAutoCheck(source: string): boolean {
+  const normalized = source.replace(/\r\n/g, '\n')
+  const end = headerRange(normalized)
+  if (end === null) return false
+  return normalized
+    .slice(4, end)
+    .split('\n')
+    .some(
+      (line) => AUTO_CHECK_LINE.test(line) && line.slice(line.indexOf(':') + 1).trim() === 'true',
+    )
+}
+
+/**
+ * 머리말의 auto_check를 맞춘 원문입니다(서버 RuleFileParser.withAutoCheck와 같은 규칙).
+ * 켤 때 키가 없으면 auto_fix_allowed 다음 줄에 넣고, 끌 때 키가 없으면 그대로 둡니다.
+ */
+export function withAutoCheck(source: string, enabled: boolean): string {
+  const normalized = source.replace(/\r\n/g, '\n')
+  const end = headerRange(normalized)
+  if (end === null) return normalized
+  const lines = normalized.slice(4, end).split('\n')
+  const index = lines.findIndex((line) => AUTO_CHECK_LINE.test(line))
+  if (index >= 0) lines[index] = `${AUTO_CHECK}: ${enabled}`
+  else if (!enabled) return normalized
+  else {
+    const after = lines.findIndex((line) => line.split(':')[0]?.trim() === 'auto_fix_allowed')
+    lines.splice(after >= 0 ? after + 1 : lines.length, 0, `${AUTO_CHECK}: true`)
+  }
+  return `---\n${lines.join('\n')}${normalized.slice(end)}`
+}
+
+/** auto_check 줄을 뺀 원문입니다. 자동 검사만 바꾼 규칙을 내용이 바뀐 규칙으로 보지 않을 때 씁니다. */
+export function withoutAutoCheck(source: string): string {
+  const normalized = source.replace(/\r\n/g, '\n')
+  const end = headerRange(normalized)
+  if (end === null) return normalized
+  const lines = normalized
+    .slice(4, end)
+    .split('\n')
+    .filter((line) => !AUTO_CHECK_LINE.test(line))
+  return `---\n${lines.join('\n')}${normalized.slice(end)}`
 }
