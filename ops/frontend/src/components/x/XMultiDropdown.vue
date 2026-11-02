@@ -9,6 +9,7 @@ import {
   X_ITEM_KEY,
   itemText as readText,
   itemValue as readValue,
+  useExclusiveMenu,
   useXField,
   type XFormContext,
   type XItemContext,
@@ -66,6 +67,7 @@ provide(X_FORM_KEY, null as unknown as XFormContext)
 provide(X_ITEM_KEY, null as unknown as XItemContext)
 
 const open = ref(false)
+const menu = useExclusiveMenu(open)
 const draft = ref<unknown[]>([])
 
 const options = computed(() =>
@@ -177,7 +179,12 @@ function onOpenChange(value: boolean) {
         </button>
       </PopoverTrigger>
       <PopoverPortal>
-        <PopoverContent class="x-multi-dropdown__menu" align="start" :side-offset="4">
+        <PopoverContent
+          class="x-multi-dropdown__menu"
+          align="start"
+          :side-offset="4"
+          @close-auto-focus="menu.onCloseAutoFocus"
+        >
           <div
             class="x-multi-dropdown__list"
             role="group"
