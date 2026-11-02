@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AppManagementView from '@/views/AppManagementView.vue'
+import XDropdown from '@/components/x/XDropdown.vue'
 import { ApiError } from '@/api/client'
 import type * as appApi from '@/api/app'
 import { getAdminApps, type AdminApp } from '@/api/app'
@@ -55,13 +56,13 @@ async function mountView(path = '/apps') {
 
 type Wrapper = Awaited<ReturnType<typeof mountView>>['wrapper']
 
-async function press(wrapper: Wrapper, group: string, text: string) {
-  const button = wrapper
-    .get(`[aria-label="${group}"]`)
-    .findAll('button')
-    .find((item) => item.text() === text)
-  if (!button) throw new Error(`${group}에 ${text} 버튼이 없습니다.`)
-  await button.trigger('click')
+/** 조회 영역의 드롭다운에서 값을 고릅니다. */
+async function choose(wrapper: Wrapper, label: string, value: string) {
+  const dropdown = wrapper
+    .findAllComponents(XDropdown)
+    .find((item) => item.find(`[aria-label="${label}"]`).exists())
+  if (!dropdown) throw new Error(`${label} 드롭다운이 없습니다.`)
+  dropdown.vm.$emit('update:modelValue', value)
   await flushPromises()
 }
 
@@ -135,20 +136,25 @@ describe('AppManagementView', () => {
     expect(local.get('tbody tr td').text()).toBe('판매량 대시보드')
   })
 
-  it('검색 · 단계 · 분류 · 정렬은 주소 쿼리에 두고 첫 페이지부터 다시 부른다', async () => {
+  it('검색 · 단계 · 분류 · 정렬은 검색을 누르면 주소 쿼리에 두고 첫 페이지부터 다시 부른다', async () => {
     const { wrapper, router } = await mountView('/apps?page=2')
     expect(lastQuery()).toMatchObject({ page: 2 })
 
-    await press(wrapper, '단계 필터', '운영 중')
-    expect(lastQuery()).toMatchObject({ stage: 'OPERATING', page: 1 })
-    await press(wrapper, '분류 필터', '대시보드')
-    expect(lastQuery()).toMatchObject({ stage: 'OPERATING', category: 'DASHBOARD' })
-    await press(wrapper, '정렬', '이름순')
-    expect(lastQuery()).toMatchObject({ sort: 'NAME' })
+    await choose(wrapper, '단계', 'OPERATING')
+    await choose(wrapper, '분류', 'DASHBOARD')
+    await choose(wrapper, '정렬', 'NAME')
     await wrapper.get('input[aria-label="앱 검색"]').setValue('  판매  ')
+    // 고르기만 해서는 다시 부르지 않습니다.
+    expect(getAdminApps).toHaveBeenCalledTimes(1)
     await wrapper.get('form[role="search"]').trigger('submit')
     await flushPromises()
-    expect(lastQuery()).toMatchObject({ keyword: '판매', page: 1 })
+    expect(lastQuery()).toMatchObject({
+      keyword: '판매',
+      stage: 'OPERATING',
+      category: 'DASHBOARD',
+      sort: 'NAME',
+      page: 1,
+    })
     expect(router.currentRoute.value.query).toEqual({
       stage: 'OPERATING',
       category: 'DASHBOARD',
@@ -157,12 +163,22 @@ describe('AppManagementView', () => {
     })
     expect(wrapper.text()).toContain('검색 결과 12개')
 
-    // 필터 초기화는 정렬을 남깁니다.
-    const reset = wrapper.findAll('button').find((button) => button.text() === '필터 초기화')
-    await reset?.trigger('click')
+    // 초기화 버튼은 조건을 풀고 바로 다시 부르며, 정렬은 남깁니다.
+    await wrapper.get('form[role="search"] button[aria-label="초기화"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ sort: 'NAME' })
     expect(lastQuery()).toMatchObject({ keyword: '', stage: null, category: null, sort: 'NAME' })
+    expect(wrapper.get<HTMLInputElement>('input[aria-label="앱 검색"]').element.value).toBe('')
+  })
+
+  it('조건이 그대로여도 검색을 누르면 목록을 다시 부른다', async () => {
+    const { wrapper } = await mountView()
+    expect(getAdminApps).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+
+    expect(getAdminApps).toHaveBeenCalledTimes(2)
   })
 
   it('다음 · 이전 버튼으로 페이지를 넘긴다', async () => {
