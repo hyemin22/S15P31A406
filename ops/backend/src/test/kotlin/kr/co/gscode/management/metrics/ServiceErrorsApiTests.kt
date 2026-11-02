@@ -69,7 +69,7 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
                 jsonPath("$.data.env") { value("PROD") }
                 jsonPath("$.data.range") { value("1h") }
                 jsonPath("$.data.total5xx") { value(33) }
-                jsonPath("$.data.points.length()") { value(61) }
+                jsonPath("$.data.points.length()") { value(60) }
                 jsonPath("$.data.points[0].count") { value(3) }
                 jsonPath("$.data.points[1].count") { value(30) }
                 jsonPath("$.data.points[2].count") { value(0) }
@@ -91,7 +91,7 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
                 status { isOk() }
                 jsonPath("$.data.range") { value("24h") }
                 jsonPath("$.data.total5xx") { value(0) }
-                jsonPath("$.data.points.length()") { value(289) }
+                jsonPath("$.data.points.length()") { value(288) }
             }
 
         val prometheus = FakePrometheus.requests.single()
@@ -100,8 +100,8 @@ class ServiceErrorsApiTests : OpsIntegrationTest() {
             prometheus["query"],
         )
         assertEquals("300", prometheus["step"])
-        // 첫 점의 증가분을 세려고 한 점(5분) 앞에서부터 묻습니다.
-        assertEquals(86_400 + 300, prometheus.getValue("end").toLong() - prometheus.getValue("start").toLong())
+        // 첫 점은 시작 시각 5분 뒤이고, 그 증가분을 세려고 시작 시각부터 묻습니다. 합계는 기간(24시간)만큼입니다.
+        assertEquals(86_400, prometheus.getValue("end").toLong() - prometheus.getValue("start").toLong())
         val loki = FakeLoki.requests.single()
         assertEquals("""{app_id="$appId",level="error",source=~"FE|BE"} | image_digest="$PROD_DIGEST"""", loki["query"])
         assertEquals("50", loki["limit"])

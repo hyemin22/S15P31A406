@@ -119,8 +119,9 @@ class ServiceErrorsService(
         range: MetricsRange,
     ): List<ErrorCountPointResponse> {
         val filter = """$selector,status=~"5..",uri!~"/actuator.*""""
-        // 첫 점의 증가분을 셀 수 있게 한 점 앞에서부터 카운터 값을 받습니다.
-        val baseline = start.minus(range.step)
+        // 점은 시작 시각 다음 점부터 찍고, 첫 점의 증가분을 셀 수 있게 시작 시각(한 점 앞)부터 카운터 값을 받습니다.
+        // 시작 시각에도 점을 찍으면 그 앞 한 칸까지 세어 합계가 기간보다 한 칸 길어집니다.
+        val baseline = start
         val counters = prometheusClient.queryRange("http_server_requests_seconds_count{$filter}", baseline, end, range.step)
         val counts = mutableMapOf<Instant, Double>()
         for (series in counters) {
@@ -138,7 +139,7 @@ class ServiceErrorsService(
             }
         }
         // 5xx 시계열이 없는 구간은 5xx가 없던 것이라 0건입니다.
-        return generateSequence(start) { it.plus(range.step) }
+        return generateSequence(start.plus(range.step)) { it.plus(range.step) }
             .takeWhile { !it.isAfter(end) }
             .map { at -> ErrorCountPointResponse(OffsetDateTime.ofInstant(at, clock.zone), (counts[at] ?: 0.0).roundToLong()) }
             .toList()
