@@ -64,7 +64,7 @@ class LifecycleController(
     @GetMapping("/admin/services/{projectId}/events")
     fun events(
         @PathVariable projectId: Long,
-        @RequestParam(defaultValue = "1") @Min(1) page: Int,
+        @RequestParam(defaultValue = "1") @Min(1) @Max(PageResponse.MAX_PAGE) page: Int,
         @RequestParam(defaultValue = "20") @Min(1) @Max(100) size: Int,
     ): PageResponse<LifecycleEventItem> = lifecycleQueryService.events(projectId, page, size)
 
