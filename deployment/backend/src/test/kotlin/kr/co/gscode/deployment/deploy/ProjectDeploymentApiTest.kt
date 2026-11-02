@@ -136,11 +136,18 @@ class ProjectDeploymentApiTest(
     }
 
     @Test
-    fun `DEP-02 이미 공개된 이미지와 같으면 ERR-DEP-10이다`() {
+    fun `DEP-02 공개된 이미지와 같은 버전도 공개 범위·사용 데이터를 바꾸려고 요청할 수 있다`() {
         jdbcTemplate.update("UPDATE app SET deploy_image_name = develop_image_name, status = 'OPERATING' WHERE app_id = ?", projectId)
+        jdbcTemplate.update("UPDATE member SET department = '생산기획팀' WHERE member_id = ?", ownerId)
         entityManager.clear()
 
-        release(ownerId, releaseBody()).andExpect { error(409, "ERR-DEP-10") }
+        release(ownerId, releaseBody(dataSourceIds = "[$dataSourceId]", accessScope = """{"departments": ["생산기획팀"]}"""))
+            .andExpect {
+                status { isAccepted() }
+                jsonPath("$.data.imageName") { value("gscode/oil-stock:12") }
+                jsonPath("$.data.dataSourceIds[0]") { value(dataSourceId) }
+                jsonPath("$.data.accessScope.departments[0]") { value("생산기획팀") }
+            }
     }
 
     @Test

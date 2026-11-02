@@ -46,7 +46,6 @@ enum class ErrorCode(
     PUBLISH_REQUEST_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-05", "승인 전인 배포 요청만 취소할 수 있습니다."),
     DEV_DEPLOY_BLOCKED_BY_REVIEW(HttpStatus.CONFLICT, "ERR-DEP-08", "공개 심사 중에는 개발 배포를 할 수 없습니다."),
     RELEASE_VERSION_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-DEP-09", "개발 환경에 배포된 버전이 아닙니다."),
-    RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
     RELEASE_COMMITS_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-11", "공개할 버전의 커밋을 찾을 수 없습니다."),
     DEV_DEPLOY_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-12", "이미 확인용 주소에 반영 중이라 취소할 수 없습니다."),
     RESTART_RELEASE_NOT_FOUND(HttpStatus.CONFLICT, "ERR-DEP-13", "확인용 주소에서 정상으로 뜬 release가 없습니다. 확인용 배포를 다시 해야 합니다."),

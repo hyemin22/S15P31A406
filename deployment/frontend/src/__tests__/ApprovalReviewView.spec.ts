@@ -163,6 +163,26 @@ describe('ApprovalReviewView', () => {
     expect(wrapper.find('a[href="https://sales-dashboard.dev.gscode.co.kr"]').exists()).toBe(true)
   })
 
+  it('공개된 버전과 같은 버전의 요청이면 공개 범위 · 사용 데이터만 심사한다고 안내 상자로 알린다', async () => {
+    stubApi([{ ...PENDING, sameVersion: true }])
+    const wrapper = await mountReview()
+
+    const notice = wrapper.find('[data-testid="same-version-notice"]')
+    expect(notice.classes()).toContain('notice-box--info')
+    expect(notice.text()).toContain('코드는 공개된 버전과 같습니다')
+    expect(notice.text()).toContain('공개 범위와 데이터 권한만 바꿉니다')
+    expect(notice.text()).toContain('중지된 앱은 이 버전으로 다시 운영됩니다')
+    expect(wrapper.text()).toContain('같은 버전(코드 변경 없음)')
+  })
+
+  it('버전이 바뀐 요청에는 같은 버전 안내를 두지 않는다', async () => {
+    stubApi([{ ...PENDING, sameVersion: false }])
+    const wrapper = await mountReview()
+
+    expect(wrapper.find('[data-testid="same-version-notice"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('같은 버전')
+  })
+
   it('판정은 승인과 보완 요청 두 가지이고 반려 버튼은 없다', async () => {
     stubApi([PENDING])
     const wrapper = await mountReview()

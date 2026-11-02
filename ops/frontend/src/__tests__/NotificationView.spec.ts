@@ -121,6 +121,26 @@ describe('NotificationView', () => {
     expect(wrapper.text()).toContain('읽지 않은 알림 1개')
   })
 
+  it('필터를 바꾼 뒤 늦게 온 이전 응답은 목록을 덮지 않는다', async () => {
+    let resolveFirst: (page: typeof PAGE) => void = () => {}
+    vi.mocked(getNotifications).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve
+      }),
+    )
+    const { wrapper, router } = await mountView()
+    const unreadPage = { ...PAGE, items: [PAGE.items[0]!], totalCount: 1 }
+    vi.mocked(getNotifications).mockResolvedValueOnce(unreadPage)
+    await router.push('/notifications?unreadOnly=true&page=1')
+    await flushPromises()
+
+    resolveFirst(PAGE)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('[장애] 매출 대시보드 (PROD)')
+    expect(wrapper.text()).not.toContain('[복구] 매출 대시보드 (PROD)')
+  })
+
   it('알림 채널 확인과 함께 한 화면에 보이도록 내 알림을 5개씩 불러온다', async () => {
     await mountView()
 

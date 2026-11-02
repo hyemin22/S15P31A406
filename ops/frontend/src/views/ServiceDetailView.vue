@@ -90,6 +90,8 @@ const STAGE_INFO: Record<
 
 const service = ref<ServiceDetail | null>(null)
 const loadError = ref<string | null>(null)
+/** 보이던 상세를 다시 불러오다 실패한 이유. 일시 오류 하나로 상세와 방금 띄운 안내를 지우지 않습니다. */
+const reloadError = ref<string | null>(null)
 const healthByEnv = ref<Partial<Record<Env, EnvironmentHealth>>>({})
 const healthError = ref<string | null>(null)
 
@@ -112,9 +114,11 @@ async function load() {
   if (detail.status === 'fulfilled') {
     service.value = detail.value
     loadError.value = null
+    reloadError.value = null
     loadRestartCheck(seq)
+  } else if (service.value) {
+    reloadError.value = `최신 상세를 불러오지 못해 이전 내용을 보여 줍니다. ${errorMessage(detail.reason, '서비스를 찾을 수 없습니다.')}`
   } else {
-    service.value = null
     loadError.value = errorMessage(detail.reason, '서비스를 찾을 수 없습니다.')
   }
   if (health.status === 'fulfilled') {
@@ -546,11 +550,8 @@ async function submitOwner() {
   try {
     const result = await changeOwner(props.projectId, ownerId)
     ownerDialogOpen.value = false
-    // 배포 플랫폼 내부 API(S15P31A406-237) 전에는 PROJ-06이 가짜라 상세의 담당자가 그대로이므로 함께 알립니다. 연동되면 뒷문장을 지웁니다.
     notice.value = {
-      text:
-        `담당 현업자를 바꿨습니다. 새 담당자: ${result.owner.name}. ` +
-        '배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고, 처리 이력과 알림만 남습니다.',
+      text: `담당 현업자를 바꿨습니다. 새 담당자: ${result.owner.name}.`,
       failed: false,
     }
     await Promise.all([history.reload(), load()])
@@ -637,7 +638,11 @@ async function loadMetrics() {
   }
 }
 
-watch([() => service.value?.projectId, hasBackend, selectedEnv, selectedRange], loadMetrics)
+// 환경·기간을 바꾸면 새 응답이 올 때까지 이전 환경의 차트를 보이지 않습니다. 30초 갱신 때는 지우지 않습니다.
+watch([() => service.value?.projectId, hasBackend, selectedEnv, selectedRange], () => {
+  metrics.value = null
+  loadMetrics()
+})
 
 // 리소스 탭을 열어 두면 운영 현황과 같이 30초마다(Prometheus 수집 간격) 다시 불러옵니다.
 // 다른 탭을 보거나 브라우저 탭이 숨겨지면 멈추고, 다시 보이면 바로 최신 값으로 맞춥니다.
@@ -773,6 +778,9 @@ async function loadErrors() {
   }
 }
 
+watch([() => service.value?.projectId, selectedEnv, selectedRange], () => {
+  errors.value = null
+})
 watch([() => service.value?.projectId, tab, selectedEnv, selectedRange], loadErrors)
 
 // 한쪽만 실패하면 그 영역에 안내합니다(api.md §3).
@@ -920,6 +928,7 @@ watch(
   () => {
     service.value = null
     loadError.value = null
+    reloadError.value = null
     notice.value = null
     load()
   },
@@ -1142,6 +1151,7 @@ watch(
         </ul>
       </div>
     </div>
+    <p v-if="reloadError" class="x-fc--error" role="alert">{{ reloadError }}</p>
     <p v-if="lastFailure" class="failure-box" role="status">
       {{ lastFailure }}
     </p>

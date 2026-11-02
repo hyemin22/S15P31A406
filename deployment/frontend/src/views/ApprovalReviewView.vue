@@ -14,6 +14,7 @@ import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 
@@ -143,11 +144,29 @@ onMounted(async () => {
     <div class="approval-review__grid">
       <div class="approval-review__column">
         <SectionCard title="요청 내용">
+          <NoticeBox
+            v-if="detail.sameVersion"
+            title="코드는 공개된 버전과 같습니다"
+            data-testid="same-version-notice"
+          >
+            <p class="hp-fs--sm">
+              공개 범위 · 사용 데이터만 바뀌어 심사합니다. 승인하면 운영 중인 화면과 공개 DB는 그대로
+              두고 공개 범위와 데이터 권한만 바꿉니다. 중지된 앱은 이 버전으로 다시 운영됩니다.
+            </p>
+          </NoticeBox>
           <dl class="approval-review__facts">
             <dt>변경 내역</dt>
             <dd class="hp-pre">{{ detail.changeLog }}</dd>
             <dt>공개</dt>
-            <dd>{{ detail.firstRelease ? '최초 배포' : '업데이트' }}</dd>
+            <dd>
+              {{
+                detail.firstRelease
+                  ? '최초 배포'
+                  : detail.sameVersion
+                    ? '같은 버전(코드 변경 없음)'
+                    : '업데이트'
+              }}
+            </dd>
             <dt>인증</dt>
             <dd>회사 계정(SSO)</dd>
             <!-- 공개 주소를 열 수 있는 대상. 승인자·관리자·담당 현업자는 공개 범위와 상관없이 열 수 있습니다. -->

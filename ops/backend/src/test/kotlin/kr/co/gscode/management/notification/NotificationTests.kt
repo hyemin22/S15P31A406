@@ -435,6 +435,17 @@ class NotificationTests {
                     jsonPath("$.error.fields[0].field") { value("size") }
                 }
         }
+
+        @Test
+        fun `페이지 번호가 상한을 넘으면 500이 아니라 400이다`() {
+            mockMvc
+                .get("/api/v1/notifications?page=30000000&size=100") { header(HEADER, requireNotNull(owner.id)) }
+                .andExpect {
+                    status { isBadRequest() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                    jsonPath("$.error.fields[0].field") { value("page") }
+                }
+        }
     }
 
     private fun member(

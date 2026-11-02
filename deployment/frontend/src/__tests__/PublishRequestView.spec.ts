@@ -443,16 +443,66 @@ describe('PublishRequestView', () => {
     expect(wrapper.findAll('button').some((b) => b.text() === '요청 보내기')).toBe(false)
   })
 
-  it('확인용 버전이 이미 공개된 버전이면 다시 요청하지 않고 확인용 배포로 안내한다', async () => {
+  it('확인용 버전이 공개된 버전과 같아도 요청하고, 공개 범위 · 사용 데이터만 심사한다고 알린다', async () => {
+    const fetchMock = fetchSequence(
+      jsonResponse(200, { data: { ...PROJECT, developImageName: PROJECT.deployImageName } }),
+      jsonResponse(202, {
+        data: {
+          publishRequestId: 14,
+          projectId: 3,
+          status: 'PENDING',
+          imageName: PROJECT.deployImageName,
+          dataSourceIds: [1, 2],
+          requestedAt: '2026-11-02T11:02:00+09:00',
+        },
+      }),
+    )
+    vi.spyOn(router, 'push').mockResolvedValue(undefined)
+    const wrapper = await mountView(fetchMock)
+
+    const notice = wrapper.find('[data-testid="same-version-notice"]')
+    expect(notice.attributes('role')).toBe('status')
+    expect(notice.text()).toContain('코드는 공개된 버전과 같습니다')
+    expect(notice.text()).toContain('공개 범위 · 사용 데이터만 바뀌어 심사합니다.')
+    expect(notice.text()).toContain('승인되어도 운영 중인 화면과 데이터는 그대로입니다.')
+    expect(wrapper.text()).not.toContain('이미 공개된 버전입니다')
+
+    await wrapper.find('textarea').setValue('공개 범위를 사내 전체로 넓힘')
+    await chooseCompanyWide(wrapper)
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/projects/3/deployments/release',
+      expect.objectContaining({
+        body: JSON.stringify({
+          imageName: 'gscode/sales-dashboard:1.2.0',
+          changeLog: '공개 범위를 사내 전체로 넓힘',
+          dataSourceIds: [1, 2],
+          accessScope: COMPANY_WIDE,
+        }),
+      }),
+    )
+  })
+
+  it('중지된 앱이 같은 버전으로 요청하면 승인되면 다시 운영된다고 알린다', async () => {
     const wrapper = await mountView(
       fetchSequence(
-        jsonResponse(200, { data: { ...PROJECT, developImageName: PROJECT.deployImageName } }),
+        jsonResponse(200, {
+          data: { ...PROJECT, status: 'STOPPED', developImageName: PROJECT.deployImageName },
+        }),
       ),
     )
 
-    expect(wrapper.text()).toContain('이미 공개된 버전입니다')
-    expect(wrapper.find('a[href="/projects/3/dev-deploy"]').exists()).toBe(true)
-    expect(wrapper.findAll('button').some((b) => b.text() === '요청 보내기')).toBe(false)
+    const notice = wrapper.find('[data-testid="same-version-notice"]')
+    expect(notice.text()).toContain('승인되면 이 버전으로 다시 운영됩니다.')
+    expect(submitButton(wrapper).exists()).toBe(true)
+  })
+
+  it('버전이 바뀐 요청에는 같은 버전 안내를 두지 않는다', async () => {
+    const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
+
+    expect(wrapper.find('[data-testid="same-version-notice"]').exists()).toBe(false)
   })
 
   describe('변경 내역 기본값', () => {
@@ -505,13 +555,16 @@ describe('PublishRequestView', () => {
       expect(wrapper.find('[role=alert]').exists()).toBe(false)
     })
 
-    it('공개할 수 없는 상태면 변경 커밋을 부르지 않는다', async () => {
-      const fetchMock = fetchSequence(
+    it('공개할 버전이 없거나 공개된 버전과 같은 버전이면 변경 커밋을 부르지 않는다', async () => {
+      const none = fetchSequence(jsonResponse(200, { data: { ...PROJECT, developImageName: null } }))
+      await mountView(none)
+      expect(none).not.toHaveBeenCalledWith(COMMITS_URL, expect.anything())
+
+      const same = fetchSequence(
         jsonResponse(200, { data: { ...PROJECT, developImageName: PROJECT.deployImageName } }),
       )
-      await mountView(fetchMock)
-
-      expect(fetchMock).not.toHaveBeenCalledWith(COMMITS_URL, expect.anything())
+      await mountView(same)
+      expect(same).not.toHaveBeenCalledWith(COMMITS_URL, expect.anything())
     })
 
     it('확인용 버전이 바뀌면 고치지 않은 기본값만 새 버전 커밋으로 다시 채운다', async () => {

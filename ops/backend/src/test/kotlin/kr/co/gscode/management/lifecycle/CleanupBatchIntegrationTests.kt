@@ -189,6 +189,17 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `같은 날 다시 실행해도 오늘 실패한 자동 중지는 다시 시작하지 않는다`() {
+            val appId = notifiedApp(notifiedDaysAgo = 7, respondInDays = 0)
+            insertEvent(appId, "STOP_STARTED", today)
+            insertEvent(appId, "STOP_FAILED", today)
+
+            batch().run(today)
+
+            assertEquals(1, events(appId).count { it.type == "STOP_STARTED" })
+        }
+
+        @Test
         fun `수집 공백일이 있으면 중단 예고·자동 중단은 건너뛰고 삭제는 한다`() {
             access = Access.GAP
             val notNotified = insertApp(lastAccessDaysAgo = 40)

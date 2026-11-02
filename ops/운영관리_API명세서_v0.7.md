@@ -185,7 +185,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### OPS-11 처리 이력
 
-`GET /api/v1/admin/services/{projectId}/events?page=&size=` · 최신순 페이징.
+`GET /api/v1/admin/services/{projectId}/events?page=&size=` · 최신순 페이징. `page`는 1~1,000,000이고 넘으면 400 `ERR-COMMON-01`입니다.
 
 ```json
 { "data": [ { "eventId": 341, "type": "STOPPED", "actor": { "memberId": 1, "name": "박관리" }, "detail": null, "failedStep": null, "backupKey": null, "respondUntil": null, "createdAt": "2026-10-19T00:31:12+09:00" } ], "page": 1, "totalCount": 6 }
@@ -243,7 +243,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
   "warnings": [] } }
 ```
 
-- `points`는 점 간격마다의 5xx 건수(오래된 순)이고 `total5xx`는 그 합입니다. 마지막 점은 조회 시각을 점 간격 단위로 내린 시각입니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 Prometheus의 요청 지표에서 세고(`/actuator` 요청 제외), 5xx가 없던 구간은 0입니다. 건수는 카운터 값의 증가분이라 재시작 뒤 처음 난 5xx도 세고, 한 건을 두 점에 나눠 세지 않습니다(계산은 기능 명세 9.1.7, S15P31A406-386). 그 외 타입은 `total5xx: null`, `points: []`.
+- `points`는 점 간격마다의 5xx 건수(오래된 순)이고 `total5xx`는 그 합입니다. 첫 점은 기간 시작 시각의 한 점 뒤라 합계는 정확히 `range` 길이만큼을 셉니다. 마지막 점은 조회 시각을 점 간격 단위로 내린 시각입니다. 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 Prometheus의 요청 지표에서 세고(`/actuator` 요청 제외), 5xx가 없던 구간은 0입니다. 건수는 카운터 값의 증가분이라 재시작 뒤 처음 난 5xx도 세고, 한 건을 두 점에 나눠 세지 않습니다(계산은 기능 명세 9.1.7, S15P31A406-386). 그 외 타입은 `total5xx: null`, `points: []`.
 - `recentErrors`는 Loki의 FE·BE 오류 로그 최신 50건(최신순), `source`는 `FE`·`BE`. 기간은 `range`만큼 전부터 조회한 순간까지이고, `points`처럼 끝 시각을 점 간격에 맞춰 내리지 않습니다(S15P31A406-379). 로그 수집기 라벨 `app_id`·`level`·`source`로 고르고, 환경은 그 환경에 배포된 이미지의 digest(`image_digest`)로 거릅니다. 새로 배포하면 이전 이미지의 로그는 빠집니다. 정적 앱은 오류 로그가 없습니다(기능 명세 9.1.7).
 - `message`는 앱이 logstash 형식 JSON 한 줄(가드레일 G-11)로 남긴 로그면 그 `message` 값이고, 예외가 있으면 `stack_trace` 첫 줄을 ` — `로 이어 붙입니다(예: `주문 조회 실패 — java.lang.IllegalStateException: 재고 서비스 응답 없음`). JSON이 아니거나 `message`가 없는 줄은 원문 그대로입니다(S15P31A406-300).
 - 건수(Prometheus)와 로그(Loki) 중 한쪽만 실패하면 200에 `warnings: [{ "source": "COUNTS" | "LOGS", "message" }]`, 실패한 쪽은 빈 값(건수는 `total5xx: null`·`points: []`, 로그는 `[]`). 조회한 쪽이 모두 실패하면 502 `ERR-COMMON-07`이고, 정적 앱은 로그만 조회하므로 로그가 실패하면 502입니다.
@@ -420,7 +420,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 ### NOTI-01 내 알림 목록
 
-`GET /api/v1/notifications?unreadOnly=&page=&size=` · 로그인한 사람의 알림을 최신순으로. `unreadOnly` 기본 `false`.
+`GET /api/v1/notifications?unreadOnly=&page=&size=` · 로그인한 사람의 알림을 최신순으로. `unreadOnly` 기본 `false`. `page`는 1~1,000,000이고 넘으면 400 `ERR-COMMON-01`입니다.
 
 ```json
 { "data": [ { "notificationId": 88, "title": "[장애] 매출 대시보드 (PROD)", "content": "헬스체크 3회 연속 실패 …", "url": "/services/12", "createdAt": "2026-10-20T14:02:11+09:00", "checkedAt": null } ], "page": 1, "totalCount": 31, "unreadCount": 3 }

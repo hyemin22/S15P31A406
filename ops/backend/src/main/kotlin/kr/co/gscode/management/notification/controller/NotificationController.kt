@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import kr.co.gscode.management.global.response.ApiResponse
+import kr.co.gscode.management.global.response.PageResponse
 import kr.co.gscode.management.notification.dto.NotificationPageResponse
 import kr.co.gscode.management.notification.dto.TestChannel
 import kr.co.gscode.management.notification.dto.TestNotificationResponse
@@ -29,7 +30,7 @@ class NotificationController(
     @GetMapping("/notifications")
     fun getMyNotifications(
         @RequestParam(defaultValue = "false") unreadOnly: Boolean,
-        @RequestParam(defaultValue = "1") @Min(1) page: Int,
+        @RequestParam(defaultValue = "1") @Min(1) @Max(PageResponse.MAX_PAGE) page: Int,
         @RequestParam(defaultValue = "20") @Min(1) @Max(100) size: Int,
     ): NotificationPageResponse = notificationService.getMyNotifications(unreadOnly, page, size)
 

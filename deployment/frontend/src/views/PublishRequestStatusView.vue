@@ -13,6 +13,7 @@ import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -216,6 +217,16 @@ onMounted(load)
       <div class="request-status__columns">
         <x-page-contents>
           <x-box title="제출 내용">
+            <NoticeBox
+              v-if="detail.sameVersion"
+              title="코드는 공개된 버전과 같습니다"
+              data-testid="same-version-notice"
+            >
+              <p class="hp-fs--sm">
+                공개 범위 · 사용 데이터만 바뀌어 심사합니다. 중지된 앱은 승인되면 이 버전으로 다시
+                운영됩니다.
+              </p>
+            </NoticeBox>
             <dl class="request-status__info">
               <dt>변경 내역</dt>
               <dd class="hp-pre">{{ detail.changeLog }}</dd>

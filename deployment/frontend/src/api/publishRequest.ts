@@ -35,6 +35,8 @@ export interface PublishRequestDetail {
   status: ApprovalStatus
   /** 심사할 이미지(개발 환경에서 확인한 버전) */
   imageName: string
+  /** 직전 승인(지금 공개된 버전)과 같은 버전의 요청이면 true. 코드는 그대로이고 공개 범위·사용 데이터만 바꿉니다(S15P31A406-423). */
+  sameVersion?: boolean
   changeLog: string
   dataSources: RequestedDataSource[]
   /** 운영 주소를 열 수 있는 대상. 공개 범위를 받기 전의 지난 요청은 사내 전체입니다. */

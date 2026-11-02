@@ -20,6 +20,7 @@ import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
 import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 
 const props = defineProps<{
   projectId: number
@@ -71,11 +72,17 @@ const membersError = ref('')
 /** 이미 공개한 앱이면 업데이트입니다. 업데이트도 처음 공개와 같이 승인을 거칩니다. */
 const isUpdate = computed(() => project.value?.deployImageName != null)
 
-/** 공개를 요청할 수 있는 상태: 확인용 배포를 마쳤고, 그 버전이 아직 공개되지 않았습니다. */
-const canRequest = computed(
+/** 공개를 요청할 수 있는 상태: 확인용 배포를 마쳤습니다. 공개된 버전과 같은 버전도 요청할 수 있습니다. */
+const canRequest = computed(() => project.value?.developImageName != null)
+
+/**
+ * 확인용 버전이 지금 공개된 버전과 같습니다. 코드는 그대로이고 공개 범위 · 사용 데이터만 바뀌어 심사하며,
+ * 중지된 앱은 승인되면 지금 버전으로 다시 운영합니다(S15P31A406-423).
+ */
+const sameVersion = computed(
   () =>
     project.value?.developImageName != null &&
-    project.value.developImageName !== project.value.deployImageName,
+    project.value.developImageName === project.value.deployImageName,
 )
 
 /** 직전 승인에서 승인되어 운영 데이터 권한을 받은 데이터 소스 */
@@ -251,11 +258,11 @@ async function loadProject() {
 
 /**
  * 변경 내역 기본값을 이전 공개 이후 커밋 제목(DEP-15)으로 채웁니다. 사용자가 고친 내용은 덮어쓰지 않고,
- * 커밋을 찾지 못하면(오류) 비워 두고 직접 쓰게 합니다.
+ * 커밋을 찾지 못하면(오류) 비워 두고 직접 쓰게 합니다. 공개된 버전과 같은 버전이면 바뀐 커밋이 없어 부르지 않습니다.
  */
 async function fillChangeLog() {
   const imageName = project.value?.developImageName
-  if (!canRequest.value || !imageName) {
+  if (!canRequest.value || sameVersion.value || !imageName) {
     return
   }
   try {
@@ -388,22 +395,6 @@ onMounted(load)
           </x-box>
         </x-page-contents>
 
-        <x-page-contents v-else-if="project.developImageName === project.deployImageName">
-          <x-box title="이미 공개된 버전입니다" contents-gap="medium" align="start">
-            <p>
-              확인용 주소에 떠 있는 버전({{ imageVersion(project.developImageName) }})이 지금 공개된
-              버전과 같습니다. 고친 뒤 확인용 배포를 먼저 해 주세요.
-            </p>
-            <x-button
-              shape="solid"
-              color="primary"
-              icon="rocket-01"
-              text="확인용 배포하러 가기"
-              :to="{ name: 'dev-deploy', params: { projectId: project.projectId } }"
-            />
-          </x-box>
-        </x-page-contents>
-
         <x-page-contents v-else>
           <div class="publish__field">
             <div class="publish__field publish__field--tight">
@@ -417,6 +408,19 @@ onMounted(load)
                   · 운영 중 {{ imageVersion(project.deployImageName) }}
                 </template>
               </p>
+              <NoticeBox
+                v-if="sameVersion"
+                title="코드는 공개된 버전과 같습니다"
+                data-testid="same-version-notice"
+              >
+                <p class="hp-fs--sm">
+                  공개 범위 · 사용 데이터만 바뀌어 심사합니다.
+                  <template v-if="project.status === 'STOPPED'"
+                    >승인되면 이 버전으로 다시 운영됩니다.</template
+                  >
+                  <template v-else>승인되어도 운영 중인 화면과 데이터는 그대로입니다.</template>
+                </p>
+              </NoticeBox>
               <!-- 마이그레이션이 30초를 넘으면 공개 승인 때 쓰기 잠금이 길어진다고 알립니다(ADR 0035 14절). -->
               <p
                 v-if="project.appDatabase?.migrationWarning"
@@ -459,7 +463,11 @@ onMounted(load)
               counter
               helper-text="승인자가 심사할 때 읽습니다."
               :aria-invalid="changeLogInvalid ? 'true' : undefined"
-              placeholder="예: 지역·기간 필터 추가, 전년 동기 대비 증감률 열 추가"
+              :placeholder="
+                sameVersion
+                  ? '예: 공개 범위를 생산기획팀으로 좁히고 일별 재고 데이터를 더함'
+                  : '예: 지역·기간 필터 추가, 전년 동기 대비 증감률 열 추가'
+              "
             />
             <p v-if="changeLogNotice" class="x-fc--secondary hp-fs--sm">
               {{ changeLogNotice }}

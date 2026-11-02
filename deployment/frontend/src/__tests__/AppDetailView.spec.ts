@@ -260,9 +260,10 @@ describe('AppDetailView', () => {
     expect(other.text()).not.toContain('이관 · 삭제')
   })
 
-  it('확인용 버전이 공개된 버전과 같으면 공개 요청 링크를 숨기고, 새 버전이면 보여 준다', async () => {
+  it('확인용 버전이 공개된 버전과 같아도 새 버전처럼 공개 요청 링크를 보여 준다', async () => {
+    // 같은 버전으로도 공개 범위 · 사용 데이터를 바꾸려고 요청할 수 있습니다(S15P31A406-423).
     const same = await mountView(fetchFor())
-    expect(same.find('a[href="/projects/3/publish"]').exists()).toBe(false)
+    expect(same.find('a[href="/projects/3/publish"]').text()).toBe('전체 공개 요청하기')
     document.body.innerHTML = ''
 
     const newer = vi.fn<typeof fetch>(async () =>
@@ -364,7 +365,27 @@ describe('AppDetailView', () => {
     expect(notice.text()).toContain('삭제 예정일 2027.01.30')
     const header = headerActions(wrapper).querySelector('a[href="/projects/3/dev-deploy"]')
     expect(header?.textContent?.trim()).toBe('고쳐서 다시 배포')
-    expect(headerActions(wrapper).querySelector('a[href="/projects/3/publish"]')).toBeNull()
+    // 중단 뒤 다시 배포하기 전에는 같은 버전이어도 공개 요청을 받지 않으므로(ERR-DEP-14) 내 앱 관리에도 두지 않습니다.
+    expect(wrapper.find('a[href="/projects/3/publish"]').exists()).toBe(false)
+  })
+
+  it('중단된 앱을 코드 변경 없이 같은 버전으로 다시 배포했으면 공개 요청 버튼을 둔다', async () => {
+    const wrapper = await mountProject({
+      status: 'STOPPED',
+      deployImageName: 'gscode/sales@sha256:1',
+      developImageName: 'gscode/sales@sha256:1',
+      stop: {
+        stoppedAt: '2026-11-01T10:00:00+09:00',
+        byAdmin: false,
+        reason: null,
+        disposeOn: '2027-01-30',
+        redeployed: true,
+      },
+    })
+
+    expect(
+      headerActions(wrapper).querySelector('a[href="/projects/3/publish"]')?.textContent?.trim(),
+    ).toBe('전체 공개 요청하기')
   })
 
   it('중단된 앱을 다시 배포해 확인용 주소가 떴으면 제목 옆에 전체 공개 요청 버튼을 둔다', async () => {
