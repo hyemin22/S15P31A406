@@ -8,16 +8,19 @@ import jakarta.validation.constraints.Min
 import kr.co.gscode.management.global.response.ApiResponse
 import kr.co.gscode.management.global.response.PageResponse
 import kr.co.gscode.management.lifecycle.domain.Stage
+import kr.co.gscode.management.lifecycle.dto.DevReleaseRevertResponse
 import kr.co.gscode.management.lifecycle.dto.ExtendResponse
 import kr.co.gscode.management.lifecycle.dto.ExtensionResponse
 import kr.co.gscode.management.lifecycle.dto.LifecycleEventItem
 import kr.co.gscode.management.lifecycle.dto.LifecycleListItem
 import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
+import kr.co.gscode.management.lifecycle.dto.RestartCheckResponse
 import kr.co.gscode.management.lifecycle.dto.StopRequest
 import kr.co.gscode.management.lifecycle.service.ExtensionService
 import kr.co.gscode.management.lifecycle.service.LifecycleActionService
 import kr.co.gscode.management.lifecycle.service.LifecycleQueryService
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -27,7 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-@Tag(name = "정리", description = "정리(Lifecycle): 정리 현황, 처리 이력, 중단·재시작 작업, 사용 기간 연장. 화면 이름은 STOPPED=중단, DISPOSED=비활성, INACTIVE=미접속")
+@Tag(name = "정리", description = "정리(Lifecycle): 정리 현황, 처리 이력, 중단·복구·영구 삭제 작업, 사용 기간 연장. 화면 이름은 STOPPED=중단, DISPOSED=삭제, INACTIVE=미접속")
 @RestController
 @RequestMapping("/api/v1")
 class LifecycleController(
@@ -35,10 +38,18 @@ class LifecycleController(
     private val lifecycleActionService: LifecycleActionService,
     private val extensionService: ExtensionService,
 ) {
+    @Operation(summary = "LC-03 앱 영구 삭제", description = "권한: 관리자. 중단 앱의 저장소와 전용 리소스를 영구 삭제합니다. 복구할 수 없습니다.")
+    @DeleteMapping("/admin/services/{projectId}")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun delete(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: StopRequest,
+    ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.delete(projectId, checkNotNull(request.reason)))
+
     @Operation(
         summary = "LC-01 정리 현황",
         description =
-            "권한: 관리자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). 정리 2단계 전에 보관된 앱은 ARCHIVED로 조회합니다. " +
+            "권한: 관리자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). STOPPED는 정리 2단계 전에 보관된 앱(ARCHIVED)도 함께 줍니다. " +
                 "남은 일수 적은 순(알림 전이면 뒤), 비활성(DISPOSED)은 비활성일 최신순. 미접속(INACTIVE)인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
     )
     @GetMapping("/admin/services/lifecycle")
@@ -73,16 +84,41 @@ class LifecycleController(
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.stop(projectId, checkNotNull(request.reason)))
 
     @Operation(
-        summary = "OPS-07 재시작",
+        summary = "OPS-07 중단 복구",
         description =
-            "권한: 관리자. 중단된 앱의 재시작 시작을 기록하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
-                "기동 확인을 포함해 완료까지 최대 약 5분 40초 걸립니다. 중단(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
+            "권한: 관리자. 중단된 앱의 DB 복원과 실행 재개를 시작하고 202로 응답합니다. 진행·결과는 상세의 currentOperation·lastOperation으로 확인합니다. " +
+                "DB 복원 후 실행을 재개하며, 기동 제한은 실행 재개 시점부터 계산합니다. 중단(STOPPED) 상태가 아니거나 진행 중 작업이 있으면 409 ERR-SVC-01.",
     )
     @PostMapping("/services/{projectId}/restart")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun restart(
         @PathVariable projectId: Long,
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restart(projectId))
+
+    @Operation(
+        summary = "OPS-20 재시작 전 점검 조회",
+        description =
+            "권한: 관리자. 중단된 앱을 재시작하면 띄울 수 없는 환경과 이유·할 일을 줍니다(배포 플랫폼 INT-07, S15P31A406-399). " +
+                "ready가 false면 서비스 상세의 복구 버튼을 막습니다. 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 ready입니다. " +
+                "앱이 없으면 404 ERR-PROJ-01, 배포 플랫폼에 묻지 못하면 502 ERR-COMMON-07.",
+    )
+    @GetMapping("/admin/services/{projectId}/restart-check")
+    fun restartCheck(
+        @PathVariable projectId: Long,
+    ): ApiResponse<RestartCheckResponse> = ApiResponse(lifecycleActionService.restartCheck(projectId))
+
+    @Operation(
+        summary = "OPS-21 실패한 release 정리",
+        description =
+            "권한: 관리자. 확인용 주소가 실패한 확인용 배포의 release를 가리키면 배포 정의를 마지막으로 정상 기동한 release로 되돌립니다" +
+                "(배포 플랫폼 INT-13, S15P31A406-399). 바로 끝나는 요청(200)입니다. 이미 정상 release를 가리키거나, 정상 release·테스트 DB가 없거나, " +
+                "정리 작업·공개 심사·확인용 배포가 진행 중이면 409 ERR-SVC-04(fields에 배포 플랫폼 오류 코드와 이유). " +
+                "앱이 없으면 404 ERR-PROJ-01, 배포 플랫폼에 묻지 못하면 502 ERR-COMMON-07.",
+    )
+    @PostMapping("/admin/services/{projectId}/dev-release/revert")
+    fun revertDevRelease(
+        @PathVariable projectId: Long,
+    ): ApiResponse<DevReleaseRevertResponse> = ApiResponse(lifecycleActionService.revertDevRelease(projectId))
 
     @Operation(
         summary = "LC-04 백업 복구",

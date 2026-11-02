@@ -95,7 +95,7 @@ if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'mkcert/rootCA.pem')) {
     $previousCa = $env:CODEX_CA_CERTIFICATE
     try {
       $caRoot = Assert-GSCodeDirectory (Join-Path $testRoot 'local-ca-check')
-      Write-GSCodeJson (Join-Path $caRoot 'bundle.json') @{ portalUrl = 'https://localhost:5173'; mcpUrl = 'http://localhost:8080/mcp'; gitlabUrl = 'https://gitlab.example.com' }
+      Write-GSCodeJson (Join-Path $caRoot 'bundle.json') @{ portalUrl = 'https://gscode.localhost:5173'; mcpUrl = 'http://localhost:8080/mcp'; gitlabUrl = 'https://gitlab.example.com' }
       Set-GSCodeLocalCa $caRoot
       Equal (Test-Path -LiteralPath $env:CODEX_CA_CERTIFICATE) $true
       $firstCa = [IO.File]::ReadAllText($env:CODEX_CA_CERTIFICATE)

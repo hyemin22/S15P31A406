@@ -25,6 +25,21 @@ import java.time.OffsetDateTime
 class LifecycleStateRepository(
     private val jdbcClient: JdbcClient,
 ) {
+    /** 일별 동기화 전인 오늘 접속도 자동 중단 직전에 확인한다. */
+    fun hasRecentAccess(
+        appId: Long,
+        today: LocalDate,
+    ): Boolean =
+        jdbcClient
+            .sql(
+                "SELECT EXISTS (SELECT 1 FROM app_daily_access a JOIN member m ON m.member_id = a.member_id " +
+                    "WHERE a.app_id = :id AND a.access_date BETWEEN :since AND :today AND m.role NOT IN ('ADMIN','REVIEWER'))",
+            ).param("id", appId)
+            .param("since", today.minusDays(29))
+            .param("today", today)
+            .query(Boolean::class.java)
+            .single()
+
     /**
      * 앱들의 파생 상태를 조회한다.
      *
@@ -54,6 +69,19 @@ class LifecycleStateRepository(
     fun findUndisposed(today: LocalDate): List<LifecycleState> =
         jdbcClient
             .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE status <> 'DISPOSED' ORDER BY app_id")
+            .param("today", today)
+            .query { rs, _ -> rs.toLifecycleState() }
+            .list()
+
+    /**
+     * 삭제 예고(9.3.8) 대상을 조회한다. 중단 앱(지난 보관 포함)과 복구 기한이 남은 이전 비활성 앱이 모두 들어간다.
+     *
+     * @param today KST 기준 오늘
+     * @return 앱 ID 순서의 파생 상태
+     */
+    fun findDisposeNoticeDue(today: LocalDate): List<LifecycleState> =
+        jdbcClient
+            .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE dispose_notice_due ORDER BY app_id")
             .param("today", today)
             .query { rs, _ -> rs.toLifecycleState() }
             .list()
@@ -117,10 +145,14 @@ class LifecycleStateRepository(
             .query(Long::class.java)
             .single()
 
-    /** 비활성은 파생 상태로, 중지·폐기(지난 보관)는 저장 상태로 고른다. */
+    /** 미접속은 파생 상태로, 중단·삭제는 저장 상태로 고른다. 중단에는 이전 보관(ARCHIVED) 앱도 넣는다. */
     private fun stageCondition(stage: Stage): String {
         require(stage != Stage.ACTIVE) { "정리 단계가 아닙니다: $stage" }
-        return if (stage == Stage.INACTIVE) "inactive" else "status::text = :stage"
+        return when (stage) {
+            Stage.INACTIVE -> "inactive"
+            Stage.STOPPED -> "status IN ('STOPPED', 'ARCHIVED')"
+            else -> "status::text = :stage"
+        }
     }
 
     /**

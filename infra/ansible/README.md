@@ -139,7 +139,7 @@ sudo iptables -S GSCODE-JENKINS      # 허용 주소와 마지막 DROP
 
 플랫폼 저장소(`.gitlab-ci.yml`)의 파이프라인을 돌리는 프로젝트 전용 Runner입니다. 현업자 앱 빌드는 Jenkins가 맡습니다.
 
-1. GitLab 프로젝트 Settings → CI/CD → Runners → **New project runner**로 Runner를 만듭니다. 태그 `gscode-platform`, 「Run untagged jobs」 끔, 「Protected」 끔(MR 파이프라인도 돌려야 함).
+1. GitLab 프로젝트 Settings → CI/CD → Runners → **New project runner**로 Runner를 만듭니다. 태그 `gscode-platform`, `gscode-platform-light`(Testcontainers를 쓰지 않는 잡, 추가 Runner와 나눠 맡음, ADR 0023), 「Run untagged jobs」 끔, 「Protected」 끔(MR 파이프라인도 돌려야 함).
 2. 받은 인증 토큰을 `inventory/group_vars/gitlab_runner/vault.yml`에 `vault_gitlab_runner_token`으로 넣고 `ansible-vault encrypt`합니다(Jenkins vault와 다른 파일, 같은 비밀번호를 써도 됩니다).
 3. `hosts.yml`에 `gitlab_runner` 그룹이 있는지 봅니다(`hosts.example.yml` 참고).
 4. `ansible-playbook gitlab-runner.yml --check --diff --ask-vault-pass` → `ansible-playbook gitlab-runner.yml --ask-vault-pass`

@@ -5,14 +5,20 @@ import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.health.service.AppHealthService
+import kr.co.gscode.management.lifecycle.backup.AppBackup
+import kr.co.gscode.management.lifecycle.backup.FakeAppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
+import kr.co.gscode.management.lifecycle.service.ExecutionProgress
+import kr.co.gscode.management.lifecycle.service.LifecycleEventRecorder
 import kr.co.gscode.management.lifecycle.service.OperationExecutor
 import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
 import kr.co.gscode.management.lifecycle.service.OperationStarter
 import kr.co.gscode.management.lifecycle.service.RestartProcedure
+import kr.co.gscode.management.lifecycle.service.RestoredBackupCleanup
 import kr.co.gscode.management.lifecycle.service.StartupCheck
 import kr.co.gscode.management.notification.service.NotificationSender
 import org.junit.jupiter.api.BeforeEach
@@ -21,6 +27,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -65,6 +73,12 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var jdbcClient: JdbcClient
 
+    @Autowired lateinit var progress: ExecutionProgress
+
+    @Autowired lateinit var events: LifecycleEventRecorder
+
+    @Autowired lateinit var transactionManager: PlatformTransactionManager
+
     private val clock = MutableClock(Instant.now())
 
     /** 배포 플랫폼 가짜가 받은 호출을 순서대로 남긴다. */
@@ -72,6 +86,19 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
     /** 이 문자열로 시작하는 호출은 실패시킨다(예: "execution PROD true"). */
     private val failing = mutableSetOf<String>()
+    private val backup =
+        object : AppBackup by FakeAppBackup(clock) {
+            override fun restore(
+                appId: Long,
+                key: String,
+                target: BackupTarget,
+            ) = record("restore DB")
+
+            override fun deleteRestored(
+                appId: Long,
+                key: String,
+            ) = record("delete backup")
+        }
 
     /** 배포 플랫폼이 알려 줄 환경별 기동 실패 원인이다. */
     private val startupFailures = mutableMapOf<AppEnv, String>()
@@ -84,7 +111,8 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE lifecycle_event, app_health, notification, publish_request_data_source, publish_request, app_data_source, " +
+            "TRUNCATE lifecycle_event, app_health, notification, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, " +
                 "data_source, app, template, member RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "admin")
@@ -104,6 +132,8 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                         notificationSender,
                         entityManager,
                         clock,
+                        backup,
+                        progress,
                     ),
                 ),
                 { it.run() },
@@ -113,6 +143,99 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
 
     @Nested
     inner class Succeed {
+        @Test
+        fun `DB 복원 때문에 작업 시작이 오래됐어도 실행을 켠 뒤에는 새 기동 유예를 준다`() {
+            val appId = stoppedDatabaseApp()
+            jdbcTemplate.update(
+                "INSERT INTO lifecycle_event(app_id,event_type,actor_id,created_at) VALUES (?,'RESTART_STARTED',?,now()-interval '10 minutes')",
+                appId,
+                adminId,
+            )
+            executor.poll()
+            assertEquals(Operation.RESTART, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+            assertEquals(listOf("restore DB", "execution PROD true"), calls)
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            pollAfter(Duration.ofSeconds(30))
+            assertEquals(AppStatus.OPERATING, status(appId))
+        }
+
+        @Test
+        fun `같은 작업을 다시 실행해도 최초 실행 재개 기록과 기동 기한을 늘리지 않는다`() {
+            val appId = insertApp(prod = true)
+            restart(appId)
+            val operation = checkNotNull(lifecycleStateRepository.findRunningOperation(appId))
+            val started = progress.findStarted(operation)
+            assertEquals(started, progress.markStarted(operation))
+            assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM lifecycle_event WHERE app_id = ? AND event_type = 'EXECUTION_RESUMED'",
+                    Int::class.java,
+                    appId,
+                ),
+            )
+        }
+
+        @Test
+        fun `DB를 먼저 복구하고 정상 기동과 성공 커밋 뒤에만 중단 백업을 지운다`() {
+            val appId = stoppedDatabaseApp()
+            restart(appId)
+            cleanup().cleanup()
+            assertEquals(listOf("restore DB", "execution PROD true"), calls)
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            pollAfter(Duration.ofSeconds(30))
+            assertEquals(AppStatus.OPERATING, status(appId))
+            cleanup().cleanup()
+            cleanup().cleanup()
+            assertEquals(1, calls.count { it == "delete backup" })
+            assertEquals(
+                1,
+                jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event WHERE event_type = 'BACKUP_DELETED'", Int::class.java),
+            )
+        }
+
+        @Test
+        fun `S3 백업 삭제가 실패해도 복구는 유지하고 다음 주기에 다시 삭제한다`() {
+            val appId = stoppedDatabaseApp()
+            restart(appId)
+            setHealth(appId, AppEnv.PROD, "HEALTHY")
+            pollAfter(Duration.ofSeconds(30))
+            failing += "delete backup"
+            cleanup().cleanup()
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals(
+                0,
+                jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event WHERE event_type = 'BACKUP_DELETED'", Int::class.java),
+            )
+            failing.clear()
+            cleanup().cleanup()
+            assertEquals(1, calls.count { it == "delete backup" })
+        }
+
+        @Test
+        fun `DB 복구 실패는 Pod 실행이나 백업 삭제 없이 중단 상태로 남긴다`() {
+            val appId = stoppedDatabaseApp()
+            failing += "restore DB"
+            restart(appId)
+            cleanup().cleanup()
+            assertEquals(emptyList(), calls)
+            assertFailed(appId, "RESTORE_DATA", "앱 DB를 복구하지 못했습니다")
+        }
+
+        @Test
+        fun `실행 재개 뒤 리더가 바뀌어 다시 한 DB 복구가 실패하면 실행을 다시 멈춘다`() {
+            val appId = stoppedDatabaseApp()
+            // 실행 재개까지 끝난 재시작을 새 리더가 처음 단계부터 다시 실행한다.
+            jdbcTemplate.update("INSERT INTO lifecycle_event(app_id,event_type,actor_id) VALUES (?,'RESTART_STARTED',?)", appId, adminId)
+            insertExecutionMarker(appId)
+            failing += "restore DB"
+
+            executor.poll()
+
+            assertEquals(listOf("execution PROD false"), calls)
+            assertFailed(appId, "RESTORE_DATA", "앱 DB를 복구하지 못했습니다")
+        }
+
         @Test
         fun `실행을 재개하고 기준 환경이 정상이 되면 권한을 다시 부여해 OPERATING이 된다`() {
             val appId = insertApp(dev = true, prod = true)
@@ -219,6 +342,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 appId,
                 adminId,
             )
+            insertExecutionMarker(appId)
             jdbcTemplate.update(
                 "INSERT INTO app_health (app_id, env, health, changed_at) VALUES (?, 'PROD', 'HEALTHY', now() - interval '3 minutes')",
                 appId,
@@ -285,6 +409,7 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                 appId,
                 adminId,
             )
+            insertExecutionMarker(appId)
             jdbcTemplate.update("UPDATE app_data_source SET granted_at = now() WHERE app_id = ?", appId)
 
             executor.poll()
@@ -330,6 +455,8 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
                             notificationSender,
                             entityManager,
                             clock,
+                            backup,
+                            progress,
                         ),
                     ),
                     { it.run() },
@@ -440,9 +567,48 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
     }
 
     /** 관리자가 재시작을 시작하고 실행기를 한 번 돌린다. */
+    private fun insertExecutionMarker(appId: Long) {
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,detail,created_at) " +
+                "SELECT app_id,'EXECUTION_RESUMED','작업 #' || lifecycle_event_id,now()-interval '9 minutes' " +
+                "FROM lifecycle_event WHERE app_id = ? AND event_type = 'RESTART_STARTED' ORDER BY lifecycle_event_id DESC LIMIT 1",
+            appId,
+        )
+    }
+
+    private fun stoppedDatabaseApp(): Long {
+        val id = insertApp(prod = true)
+        jdbcTemplate.update("INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'STOPPED',?)", id, "stopped/$id/1.dump")
+        return id
+    }
+
+    @Test
+    fun `이전 중단 백업이나 이미 복구한 백업을 새 앱 DB 백업으로 다시 복원하지 않는다`() {
+        val id = insertApp(prod = true)
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'STOPPED',?)",
+            id,
+            "backup/$id/legacy.dump",
+        )
+        assertNull(appRuntimeRepository.findStoppedBackupKey(id))
+        jdbcTemplate.update("INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'STOPPED',?)", id, "stopped/$id/2.dump")
+        assertEquals("stopped/$id/2.dump", appRuntimeRepository.findStoppedBackupKey(id))
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'RESTORED',?)",
+            id,
+            "backup/$id/restored.dump",
+        )
+        assertNull(appRuntimeRepository.findStoppedBackupKey(id))
+    }
+
+    private fun cleanup() = RestoredBackupCleanup({ true }, jdbcClient, backup, events, TransactionTemplate(transactionManager))
+
     private fun restart(appId: Long) {
         operationStarter.start(appId, Operation.RESTART, adminId, null)
         executor.poll()
+        lifecycleStateRepository.findRunningOperation(appId)?.let { operation ->
+            progress.findStarted(operation)?.toInstant()?.let { if (clock.now.isBefore(it)) clock.now = it }
+        }
     }
 
     /** 시계를 [elapsed]만큼 돌린 뒤 실행기를 한 번 돌린다. 재시도 대기(15초)가 지나야 기다리던 단계를 다시 실행한다. */

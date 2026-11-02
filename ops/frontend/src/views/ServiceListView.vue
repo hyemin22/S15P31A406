@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { memberLabel } from '@/lib/member'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
-import type { AppType, CleanupItem, Operation } from '@/api/lifecycle'
+import type { AppType, CleanupItem, Env, Operation } from '@/api/lifecycle'
 import { getCleanupList } from '@/api/lifecycle'
 import type {
   AppStatus,
@@ -41,14 +41,15 @@ const ALL = 'ALL'
 const REVIEWING = 'REVIEWING'
 
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
-// 상태 필터에서 고를 수 있는 상태. 비활성(DISPOSED)은 비활성 카드의 정리 단계 표로 봅니다.
-const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED']
+// 상태 필터에서 고를 수 있는 상태. 삭제(DISPOSED)된 앱은 할 수 있는 동작이 없어 목록에 보이지 않습니다(알림 링크로 상세만 엶).
+// 이전 보관(ARCHIVED) 앱은 중단으로 보여 주고, 중단을 고르면 서버가 함께 조회합니다(OPS-01).
+const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 
 // 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·헬스·정리 단계 쿼리만 씁니다(기능 명세서 9.1.1).
-// 중단·비활성 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
-type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED' | 'DISPOSED'
+// 중단 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
+type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED'
 type CardQueryKey = 'status' | 'health' | 'stage'
 const CARD_QUERY_KEYS: CardQueryKey[] = ['status', 'health', 'stage']
 const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
@@ -56,17 +57,15 @@ const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
   RUNNING: { status: 'DEVELOPING,OPERATING' },
   UNHEALTHY: { health: 'UNHEALTHY' },
   STOPPED: { stage: 'STOPPED' },
-  DISPOSED: { stage: 'DISPOSED' },
 }
-const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED', 'DISPOSED']
+const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED']
 
 /** 정리 단계 표의 열 이름: 단계 진입일, 다음 단계 예정일 */
 const STAGE_COLUMNS: Record<CleanupStageCard, { entered: string; next: string }> = {
-  STOPPED: { entered: '중단일', next: '비활성 예정일' },
-  DISPOSED: { entered: '비활성일', next: '백업 삭제일' },
+  STOPPED: { entered: '중단일', next: '삭제 예정일' },
 }
-type CleanupStageCard = 'STOPPED' | 'DISPOSED'
-const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED', 'DISPOSED']
+type CleanupStageCard = 'STOPPED'
+const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED']
 
 const route = useRoute()
 const router = useRouter()
@@ -87,7 +86,7 @@ function pickAll<T extends string>(allowed: readonly T[], value: string): T[] {
   })
 }
 
-/** 중단·비활성 카드를 고르면 정리 단계 표를 보여 줍니다. */
+/** 중단 카드를 고르면 정리 단계 표를 보여 줍니다. */
 const stage = computed<CleanupStageCard | null>(
   () => pick(CLEANUP_STAGES, queryText('stage')) ?? null,
 )
@@ -184,10 +183,8 @@ async function resetFilter() {
 const summary = ref<OverviewSummary | null>(null)
 const summaryError = ref<string | null>(null)
 const items = ref<ServiceListItem[]>([])
-/** 중단·비활성 카드의 정리 단계 표(LC-01) */
+/** 중단 카드의 정리 단계 표(LC-01) */
 const cleanupItems = ref<CleanupItem[]>([])
-/** 비활성(폐기) 앱 수. 요약(OPS-09)은 비활성을 세지 않아 정리 현황에서 셉니다. 실패하면 null */
-const disposedCount = ref<number | null>(null)
 const totalCount = ref(0)
 const listError = ref<string | null>(null)
 /** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
@@ -205,6 +202,11 @@ function percent(value: number | null): string {
   return value === null ? '—' : `${value}%`
 }
 
+/** 환경 칸에 보일 그 환경의 요약. 배포가 없으면 빈 배열입니다. */
+function envSummaries(row: ServiceListItem, env: Env) {
+  return row.environments.filter((item) => item.env === env)
+}
+
 function openDetail(projectId: number) {
   router.push({ name: 'service-detail', params: { projectId } })
 }
@@ -215,15 +217,6 @@ async function loadSummary() {
     summaryError.value = null
   } catch (error) {
     summaryError.value = errorMessage(error)
-  }
-}
-
-async function loadDisposedCount() {
-  try {
-    disposedCount.value = (await getCleanupList({ stage: 'DISPOSED', page: 1, size: 1 })).totalCount
-  } catch {
-    // 숫자 자리에 「-」를 둡니다. 목록을 고르면 표에 오류가 나옵니다.
-    disposedCount.value = null
   }
 }
 
@@ -268,10 +261,8 @@ async function loadList() {
 watch(stage, () => (listLoaded.value = false))
 watch([listQuery, stage], loadList, { immediate: true })
 loadSummary()
-loadDisposedCount()
 useIntervalFn(() => {
   loadSummary()
-  loadDisposedCount()
   loadList()
 }, REFRESH_MS)
 
@@ -295,22 +286,28 @@ const REVIEWING_ITEMS = [
 
 // 표 셀은 기본으로 아무 글자에서나 줄을 바꿔, 창이 좁으면 이름·CPU·메모리가 한 글자씩 끊깁니다.
 // 모든 열을 줄바꿈하지 않게 두어 좁은 창에서는 표를 가로로 스크롤합니다.
+// 샘플 그리드처럼 짧은 값(상태·날짜·담당자)은 가운데, 서비스명·유형·환경은 칸 왼쪽에 맞춥니다.
+// 환경은 DEV · PROD 칸으로 나누고 머리글 위 칸 하나로 묶습니다.
+const ENVS: readonly Env[] = ['DEV', 'PROD']
+const ENV_GROUP = '환경별 헬스 · CPU · 메모리'
 const SERVICE_COLUMNS: XTableColumn[] = [
-  { key: 'name', label: '서비스', nowrap: true },
-  { key: 'status', label: '상태', nowrap: true },
-  { key: 'environments', label: '환경별 헬스 · CPU · 메모리', nowrap: true },
-  { key: 'lastAccessedAt', label: '마지막 접속', align: 'right', nowrap: true },
-  { key: 'owner', label: '담당자', nowrap: true },
+  { key: 'name', label: '서비스명', nowrap: true },
+  { key: 'type', label: '서비스 유형', nowrap: true },
+  { key: 'status', label: '상태', align: 'center', nowrap: true },
+  ...ENVS.map((env) => ({ key: env, label: env, group: ENV_GROUP, nowrap: true })),
+  { key: 'lastAccessedAt', label: '마지막 접속', width: '128px', align: 'center', nowrap: true },
+  { key: 'owner', label: '담당자', width: '240px', align: 'center', nowrap: true },
 ]
 
 const cleanupColumns = computed<XTableColumn[]>(() => {
   const labels = stage.value ? STAGE_COLUMNS[stage.value] : { entered: '', next: '' }
   return [
-    { key: 'name', label: '서비스', nowrap: true },
-    { key: 'owner', label: '담당자', nowrap: true },
-    { key: 'enteredOn', label: labels.entered, nowrap: true },
-    { key: 'nextStageOn', label: labels.next, nowrap: true },
-    { key: 'operation', label: '작업', nowrap: true },
+    { key: 'name', label: '서비스명', nowrap: true },
+    { key: 'type', label: '서비스 유형', nowrap: true },
+    { key: 'owner', label: '담당자', width: '240px', align: 'center', nowrap: true },
+    { key: 'enteredOn', label: labels.entered, align: 'center', nowrap: true },
+    { key: 'nextStageOn', label: labels.next, align: 'center', nowrap: true },
+    { key: 'operation', label: '작업', align: 'center', nowrap: true },
   ]
 })
 
@@ -363,23 +360,14 @@ function onRowClick(row: { projectId: number }) {
       label="중단"
       :value="formatNumber(summary.stopped.count)"
       unit="개"
-      detail="30일 뒤 비활성"
+      detail="90일 뒤 삭제"
       selectable
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"
     />
-    <KpiItem
-      label="비활성"
-      :value="disposedCount === null ? '-' : formatNumber(disposedCount)"
-      unit="개"
-      detail="백업 90일 보관"
-      selectable
-      :active="activeCard === 'DISPOSED'"
-      @select="selectCard('DISPOSED')"
-    />
   </KpiStrip>
   <LoadingRegion v-else-if="!summaryError" label="운영 현황을 불러오는 중">
-    <SkeletonKpiStrip :count="5" />
+    <SkeletonKpiStrip :count="4" />
   </LoadingRegion>
 
   <!-- 조건은 고르기만 하고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다. -->
@@ -434,11 +422,7 @@ function onRowClick(row: { projectId: number }) {
     </x-filter-item>
   </x-filter-box>
 
-  <SectionCard
-    :title="
-      stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '비활성 서비스' : '서비스'
-    "
-  >
+  <SectionCard :title="stage === 'STOPPED' ? '중단된 서비스' : '서비스'">
     <x-box contents-gap="small">
       <x-action-bar :total="listLoaded && !listError ? totalCount : undefined" />
 
@@ -453,52 +437,50 @@ function onRowClick(row: { projectId: number }) {
           :rows="items"
           row-key="projectId"
           :loading="!listLoaded"
+          grid
           clickable-rows
           :row-focusable="false"
           caption="서비스 목록"
           @row-click="onRowClick"
         >
           <template #cell-name="{ row }">
-            <x-box>
-              <RouterLink
-                :to="{ name: 'service-detail', params: { projectId: row.projectId } }"
-                class="service-list__name"
-              >
-                {{ row.name }}
-              </RouterLink>
-              <span class="x-fc--secondary">{{ TYPE_LABEL[row.type as AppType] }}</span>
-            </x-box>
+            <RouterLink
+              :to="{ name: 'service-detail', params: { projectId: row.projectId } }"
+              class="service-list__name"
+            >
+              {{ row.name }}
+            </RouterLink>
           </template>
+          <template #cell-type="{ row }">{{ TYPE_LABEL[row.type as AppType] }}</template>
           <template #cell-status="{ row }">
-            <x-box auto-layout="row" wrap contents-gap="xsmall">
+            <x-box auto-layout="row" justify="center" wrap contents-gap="xsmall">
               <StatusBadge :tone="STATUS_INFO[row.status as AppStatus].tone">
                 {{ STATUS_INFO[row.status as AppStatus].label }}
               </StatusBadge>
-              <StatusBadge v-if="row.reviewing" tone="warning">심사 중</StatusBadge>
+              <StatusBadge v-if="row.reviewing" tone="challenge">심사 중</StatusBadge>
               <StatusBadge v-if="row.currentOperation" tone="info">
                 {{ OPERATION_LABEL[row.currentOperation.operation as Operation] }} 진행 중
               </StatusBadge>
             </x-box>
           </template>
-          <template #cell-environments="{ row }">
-            <x-box v-if="row.environments.length > 0" contents-gap="xsmall">
-              <x-box
-                v-for="env in row.environments"
-                :key="env.env"
-                auto-layout="row"
-                align="center"
-                contents-gap="small"
-              >
-                <span class="service-list__env">{{ env.env }}</span>
-                <StatusBadge :tone="HEALTH_INFO[env.health as Health].tone">
-                  {{ HEALTH_INFO[env.health as Health].label }}
-                </StatusBadge>
-                <span v-if="row.type !== 'STATIC_WEBSITE'" class="x-fc--secondary hp-num">
-                  CPU {{ percent(env.cpuPercent) }} · 메모리 {{ percent(env.memoryPercent) }}
-                </span>
-              </x-box>
+          <template v-for="env in ENVS" :key="env" #[`cell-${env}`]="{ row }">
+            <x-box
+              v-for="summary in envSummaries(row, env)"
+              :key="summary.env"
+              auto-layout="row"
+              align="center"
+              contents-gap="small"
+            >
+              <StatusBadge :tone="HEALTH_INFO[summary.health as Health].tone">
+                {{ HEALTH_INFO[summary.health as Health].label }}
+              </StatusBadge>
+              <span v-if="row.type !== 'STATIC_WEBSITE'" class="x-fc--secondary hp-num">
+                CPU {{ percent(summary.cpuPercent) }} · 메모리 {{ percent(summary.memoryPercent) }}
+              </span>
             </x-box>
-            <span v-else class="x-fc--secondary">배포 없음</span>
+            <span v-if="envSummaries(row, env).length === 0" class="x-fc--secondary">
+              배포 없음
+            </span>
           </template>
           <template #cell-lastAccessedAt="{ row }">
             <span class="hp-num">
@@ -506,9 +488,9 @@ function onRowClick(row: { projectId: number }) {
             </span>
           </template>
           <template #cell-owner="{ row }">
-            <x-box auto-layout="row" align="center" wrap contents-gap="xsmall">
+            <x-box auto-layout="row" align="center" justify="center" wrap contents-gap="xsmall">
               <span>{{ memberLabel(row.owner) }}</span>
-              <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
+              <StatusBadge v-if="row.owner.retired" tone="disabled">퇴사</StatusBadge>
             </x-box>
           </template>
           <template #empty> 조건에 맞는 서비스가 없습니다. </template>
@@ -521,26 +503,25 @@ function onRowClick(row: { projectId: number }) {
           :rows="cleanupItems"
           row-key="projectId"
           :loading="!listLoaded"
+          grid
           clickable-rows
           :row-focusable="false"
           caption="정리 단계 서비스 목록"
           @row-click="onRowClick"
         >
           <template #cell-name="{ row }">
-            <x-box>
-              <RouterLink
-                :to="{ name: 'service-detail', params: { projectId: row.projectId } }"
-                class="service-list__name"
-              >
-                {{ row.name }}
-              </RouterLink>
-              <span class="x-fc--secondary">{{ TYPE_LABEL[row.type as AppType] }}</span>
-            </x-box>
+            <RouterLink
+              :to="{ name: 'service-detail', params: { projectId: row.projectId } }"
+              class="service-list__name"
+            >
+              {{ row.name }}
+            </RouterLink>
           </template>
+          <template #cell-type="{ row }">{{ TYPE_LABEL[row.type as AppType] }}</template>
           <template #cell-owner="{ row }">
-            <x-box auto-layout="row" align="center" wrap contents-gap="xsmall">
+            <x-box auto-layout="row" align="center" justify="center" wrap contents-gap="xsmall">
               <span>{{ row.owner.name }}</span>
-              <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
+              <StatusBadge v-if="row.owner.retired" tone="disabled">퇴사</StatusBadge>
             </x-box>
           </template>
           <template #cell-enteredOn="{ row }">
@@ -563,7 +544,7 @@ function onRowClick(row: { projectId: number }) {
             </span>
           </template>
           <template #cell-operation="{ row }">
-            <x-box auto-layout="row" wrap contents-gap="xsmall">
+            <x-box auto-layout="row" justify="center" wrap contents-gap="xsmall">
               <StatusBadge v-if="row.currentOperation" tone="info">
                 {{ OPERATION_LABEL[row.currentOperation.operation as Operation] }} 진행 중
               </StatusBadge>
@@ -575,7 +556,7 @@ function onRowClick(row: { projectId: number }) {
       </template>
     </x-box>
 
-    <x-box auto-layout="row" justify="end">
+    <x-box auto-layout="row" justify="center">
       <ListPagination :page="listQuery.page" :page-count="pageCount" @change="goToPage" />
     </x-box>
   </SectionCard>
@@ -587,10 +568,6 @@ function onRowClick(row: { projectId: number }) {
 }
 .service-list__name:hover {
   text-decoration: underline;
-}
-.service-list__env {
-  width: 40px;
-  flex: none;
 }
 .service-list__days-left {
   display: block;

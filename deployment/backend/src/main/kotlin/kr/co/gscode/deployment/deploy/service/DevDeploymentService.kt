@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
 
 /**
  * 개발 배포를 Jenkins 파이프라인으로 실행하고 진행 상황을 읽습니다.
@@ -61,7 +62,9 @@ class DevDeploymentService(
      * 같은 앱의 배포가 이미 진행 중이면 Jenkins가 앞의 배포가 끝날 때까지 기다렸다가 실행합니다.
      *
      * 공개 심사 중에는 개발 pod가 심사 대상이므로 바꿀 수 없습니다(ERR-DEP-08). 앱 행을 잠그고 확인해, 공개 배포 요청과 동시에 들어와도
-     * 심사 대상이 바뀌지 않습니다. 운영 관리가 중지했거나 정리 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
+     * 심사 대상이 바뀌지 않습니다. 운영 관리 정리 작업이 진행 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
+     * 중지를 마친(`STOPPED`) 앱은 받습니다(S15P31A406-399). 확인용 주소만 다시 뜨고 공개 주소는 닫힌 채이며, 이 요청을 앱을 쓴 것으로 보아
+     * 마지막 사용 일시를 지금으로 남깁니다. 고치는 동안 중단 앱 삭제 예정일(마지막 사용일 + 90일, 공유 DB 함수 `ops_app_lifecycle`)이 미뤄집니다.
      *
      * [appDatabase]는 앱 전용 DB(테스트 DB)를 켜거나 끕니다([DevAppDatabaseSettings]). 켜진 앱은 Jenkins를 실행하기 전에 앱 DB 공간을 확인하고
      * 모자라면 ERR-ADB-01입니다(ADR 0035 13절 1차 차단). 배포할 커밋의 `gscode.yaml`에 마이그레이션 전용 실행 표시가 없으면 ERR-ADB-13입니다.
@@ -107,6 +110,7 @@ class DevDeploymentService(
         )
         // 실행 요청이 실패하면 예외로 트랜잭션이 되돌려져 상태도 남지 않습니다.
         app.startDevelopDeploy(deploymentId.value)
+        app.markUsedWhileStopped(OffsetDateTime.now())
         return DeploymentStartedResponse(deploymentId.value, PipelineStatus.QUEUED)
     }
 

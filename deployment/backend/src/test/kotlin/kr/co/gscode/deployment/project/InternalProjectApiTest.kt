@@ -34,6 +34,7 @@ import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 
 /** 운영 관리가 부르는 프로젝트 내부 API(S15P31A406-237) 통합 테스트입니다. 서비스 토큰으로만 열리는지도 확인합니다. */
@@ -268,6 +269,163 @@ class InternalProjectApiTest(
     }
 
     @Test
+    fun `관리자가 중단한 앱은 중단 뒤에 시작한 확인용 배포가 정상으로 떠야 재시작 전 점검을 통과한다`() {
+        val appId = insertApp("app-fix", "FE_BE", status = "STOPPED")
+        manifests.enabled = true
+        val directory = "apps/app-fix-$appId"
+        manifests.files["$directory/routing.yaml"] = "dev:\n  release: $appId-r1\n"
+        manifests.files["$directory/releases/$appId-r1/values.yaml"] =
+            "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\nreplicas: 0\n"
+        jdbcTemplate.update(
+            "UPDATE app SET develop_deployment_id = ?, develop_deploy_status = 'SUCCEEDED', develop_healthy_deployment_id = ? WHERE app_id = ?",
+            "$appId-r1",
+            "$appId-r1",
+            appId,
+        )
+        jenkins.putRun("app-fix-$appId", "$appId-r1", PipelineRun(PipelineStatus.SUCCEEDED, startedAt = OffsetDateTime.now().minusDays(3)))
+        // 자동 중단(수행자 없음)은 다시 배포하지 않아도 재시작할 수 있습니다.
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", appId)
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(0) } }
+
+        // 관리자가 중단하면 중단 전 release로는 재시작하지 않습니다.
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type, actor_id) VALUES (?, 'STOPPED', ?)", appId, adminId)
+        restartCheck(appId).andExpect {
+            jsonPath("$.data.length()") { value(1) }
+            jsonPath("$.data[0].env") { value("DEV") }
+            jsonPath("$.data[0].reason") { value("관리자가 중단한 뒤 확인용 주소에서 정상으로 뜬 확인용 배포가 없습니다.") }
+            jsonPath("$.data[0].action") { value("담당자가 문제를 고쳐 확인용 배포를 성공시킨 뒤 재시작해야 합니다.") }
+        }
+
+        // 담당자가 중단 뒤에 고쳐 배포한 release가 정상으로 뜨면 통과합니다.
+        manifests.files["$directory/routing.yaml"] = "dev:\n  release: $appId-r2\n"
+        manifests.files["$directory/releases/$appId-r2/values.yaml"] =
+            "release: $appId-r2\nnamespace: app-$appId\nimage: img@sha256:${"b".repeat(64)}\n"
+        jdbcTemplate.update(
+            "UPDATE app SET develop_deployment_id = ?, develop_healthy_deployment_id = ? WHERE app_id = ?",
+            "$appId-r2",
+            "$appId-r2",
+            appId,
+        )
+        entityManager.clear()
+        jenkins.putRun(
+            "app-fix-$appId",
+            "$appId-r2",
+            PipelineRun(PipelineStatus.SUCCEEDED, startedAt = OffsetDateTime.now().plusMinutes(1)),
+        )
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(0) } }
+    }
+
+    @Test
+    fun `실패한 release 정리는 확인용 주소를 마지막 정상 release로 되돌리고 개발 배포 이미지를 맞춘다`() {
+        val appId = insertApp("app-rev", "FE_BE", developImage = "img@sha256:${"b".repeat(64)}")
+        manifests.enabled = true
+        val directory = "apps/app-rev-$appId"
+        val good = "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\n"
+        val failed = "release: $appId-r2\nnamespace: app-$appId\nimage: img@sha256:${"b".repeat(64)}\n"
+        manifests.commit("deploy r1", listOf(FileChange("$directory/releases/$appId-r1/values.yaml", good, null)))
+        manifests.commit(
+            "deploy r2",
+            listOf(
+                FileChange("$directory/routing.yaml", "dev:\n  release: $appId-r2\n", null),
+                FileChange("$directory/releases/$appId-r1/values.yaml", null, good),
+                FileChange("$directory/releases/$appId-r2/values.yaml", failed, null),
+            ),
+        )
+        jdbcTemplate.update(
+            "UPDATE app SET develop_deployment_id = ?, develop_deploy_status = 'FAILED', develop_healthy_deployment_id = ? WHERE app_id = ?",
+            "$appId-r2",
+            "$appId-r1",
+            appId,
+        )
+
+        revert(appId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.revertedFrom") { value("$appId-r2") }
+            jsonPath("$.data.revertedTo") { value("$appId-r1") }
+        }
+
+        assertEquals("dev:\n  release: $appId-r1\n", manifests.files["$directory/routing.yaml"])
+        assertEquals(good, manifests.files["$directory/releases/$appId-r1/values.yaml"])
+        assertEquals(null, manifests.files["$directory/releases/$appId-r2/values.yaml"])
+        entityManager.flush()
+        assertEquals(
+            "img@sha256:${"a".repeat(64)}",
+            jdbcTemplate.queryForObject("SELECT develop_image_name FROM app WHERE app_id = $appId", String::class.java),
+        )
+        // 이미 정상 release를 가리키면 정리할 것이 없습니다.
+        revert(appId).andExpect { error(409, "ERR-DEP-15") }
+    }
+
+    @Test
+    fun `실패한 release 정리는 멈춘 release를 멈춘 채로 되돌리고 작업·심사 중이거나 정상 release가 없으면 거절한다`() {
+        val appId = insertApp("app-halt", "FE_BE", status = "STOPPED")
+        manifests.enabled = true
+        val directory = "apps/app-halt-$appId"
+        manifests.files["$directory/routing.yaml"] = "dev:\n  release: $appId-r2\n"
+        manifests.files["$directory/releases/$appId-r1/values.yaml"] =
+            "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\n"
+        manifests.files["$directory/releases/$appId-r2/values.yaml"] =
+            "release: $appId-r2\nnamespace: app-$appId\nimage: img@sha256:${"b".repeat(64)}\nreplicas: 0\n"
+        jdbcTemplate.update(
+            "UPDATE app SET develop_deployment_id = ?, develop_deploy_status = 'FAILED' WHERE app_id = ?",
+            "$appId-r2",
+            appId,
+        )
+        // 정상 release 기록이 없고 지금 release가 실패한 최근 배포입니다.
+        revert(appId).andExpect { error(409, "ERR-DEP-13") }
+
+        jdbcTemplate.update("UPDATE app SET develop_healthy_deployment_id = ? WHERE app_id = ?", "$appId-r1", appId)
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'RESTART_STARTED')", appId)
+        entityManager.clear()
+        revert(appId).andExpect { error(409, "ERR-SVC-01") }
+
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'RESTART_FAILED', 'STARTUP_TIMEOUT')",
+            appId,
+        )
+        insertPublishRequest(appId, "PENDING", null)
+        revert(appId).andExpect { error(409, "ERR-DEP-08") }
+
+        jdbcTemplate.update("DELETE FROM publish_request WHERE app_id = ?", appId)
+        revert(appId).andExpect { status { isOk() } }
+        assertEquals(
+            "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\nreplicas: 0\n",
+            manifests.files["$directory/releases/$appId-r1/values.yaml"],
+        )
+        revert(999).andExpect { error(404, "ERR-PROJ-01") }
+    }
+
+    @Test
+    fun `중단 백업이 있으면 중단 때 지운 앱 DB는 재시작이 복원하므로 재시작 전 점검이 막지 않는다`() {
+        val appId = insertApp("app-db", "FE_BE", status = "STOPPED", repoUrl = "team/app-db")
+        manifests.enabled = true
+        val image = "img@sha256:${"d".repeat(64)}"
+        val dropped =
+            jdbcTemplate.queryForObject(
+                "INSERT INTO app_database (app_id, env, status, dropped_at) VALUES (?, 'DEV', 'DROPPED', now()) RETURNING name",
+                String::class.java,
+                appId,
+            )
+        putDatabaseRelease(appId, image, dropped)
+        gitLab.addProject("team/app-db")
+        gitLab.putFile("team/app-db", "gscode.yaml", FakeGitLabClient.MANIFEST_WITH_MIGRATE_ONLY)
+        jenkins.putRun(
+            "app-db-$appId",
+            "$appId-r1",
+            PipelineRun(PipelineStatus.SUCCEEDED, report = PipelineReport(commitSha = "abc1234", imageName = image)),
+        )
+        // 이전 정책으로 중단해 중단 백업이 없으면 지운 DB를 되살릴 수 없다.
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(1) } }
+
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event (app_id, event_type, backup_key) VALUES (?, 'STOPPED', ?)",
+            appId,
+            "stopped/$appId/1.dump",
+        )
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(0) } }
+    }
+
+    @Test
     fun `기동 실패 감지는 작업 시작 뒤 주소의 release에서 생긴 실패 원인을 주고, 없으면 null이다`() {
         val appId = insertApp("app-boot", "FE_BE", status = "STOPPED")
         manifests.enabled = true
@@ -345,6 +503,58 @@ class InternalProjectApiTest(
         assertEquals(ownerId, ownerOf(appId))
     }
 
+    @Test
+    fun `앱 Lifecycle 내부 변경 API는 관리자 JWT나 무인증 요청을 받지 않는다`() {
+        for (suffix in listOf("quiesce", "database/delete", "database/restore")) {
+            mockMvc
+                .post("/internal/v1/projects/999/$suffix") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = "{}"
+                }.andExpect { error(401, "ERR-COMMON-02") }
+            mockMvc
+                .post("/internal/v1/projects/999/$suffix") {
+                    header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(adminId, setOf(PlatformRole.ADMIN)))
+                    contentType = MediaType.APPLICATION_JSON
+                    content = "{}"
+                }.andExpect { error(401, "ERR-COMMON-02") }
+        }
+        mockMvc.delete("/internal/v1/projects/999/purge").andExpect { error(401, "ERR-COMMON-02") }
+    }
+
+    @Test
+    fun `앱 Lifecycle 내부 요청에는 시작 이벤트 ID와 복구 백업 키가 필요하다`() {
+        mockMvc
+            .post("/internal/v1/projects/999/quiesce") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            }.andExpect { status { isBadRequest() } }
+        mockMvc
+            .post("/internal/v1/projects/999/database/restore") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+                header("X-Operation-Id", "1")
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `이전 시작 이벤트로 실행을 변경하거나 심사를 취소하지 못한다`() {
+        val appId = insertApp("stale-request", "FE_BE")
+        val eventId =
+            queryForId("INSERT INTO lifecycle_event(app_id,event_type) VALUES ($appId,'STOP_STARTED') RETURNING lifecycle_event_id")
+        mockMvc
+            .put("/internal/v1/projects/$appId/execution") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"env":"PROD","running":false,"operationId":${eventId - 1}}"""
+            }.andExpect { error(409, "ERR-SVC-01") }
+        mockMvc
+            .post("/internal/v1/projects/$appId/publish-requests/cancel") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"reason":"중단","operationId":${eventId - 1}}"""
+            }.andExpect { error(409, "ERR-SVC-01") }
+    }
+
     private fun deployInfo(projectIds: String): ResultActionsDsl =
         mockMvc.get("/internal/v1/projects/deploy-info") {
             header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
@@ -364,6 +574,11 @@ class InternalProjectApiTest(
 
     private fun restartCheck(projectId: Long): ResultActionsDsl =
         mockMvc.get("/internal/v1/projects/$projectId/restart-check") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+        }
+
+    private fun revert(projectId: Long): ResultActionsDsl =
+        mockMvc.post("/internal/v1/projects/$projectId/dev-release/revert") {
             header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
         }
 

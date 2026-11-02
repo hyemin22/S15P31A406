@@ -38,6 +38,10 @@ object FakeDeploymentPlatform {
     @Volatile
     var respondRuntimeBody: (OwnerChange) -> String? = ::noRuntimeProblem
 
+    /** [respondRuntimeBody]가 본문을 줄 때의 상태 코드입니다. 기본은 200이고, 거절(409) 본문을 줄 때 바꿉니다. */
+    @Volatile
+    var respondRuntimeBodyStatus: (OwnerChange) -> Int = { 200 }
+
     private val server: HttpServer by lazy {
         HttpServer.create(InetSocketAddress("localhost", 0), 0).apply {
             createContext("/internal/v1/projects/deploy-info") { exchange ->
@@ -73,7 +77,7 @@ object FakeDeploymentPlatform {
                             )
                         runtimeCalls += call
                         responseBody = respondRuntimeBody(call)
-                        if (responseBody != null) 200 else respondRuntime(call)
+                        if (responseBody != null) respondRuntimeBodyStatus(call) else respondRuntime(call)
                     } else {
                         val projectId =
                             OWNER_PATH
@@ -109,18 +113,22 @@ object FakeDeploymentPlatform {
         runtimeCalls.clear()
         respondRuntime = { 204 }
         respondRuntimeBody = ::noRuntimeProblem
+        respondRuntimeBodyStatus = { 200 }
     }
 
     private fun noRuntimeProblem(call: OwnerChange): String? =
         when (call.action) {
             "restart-check" -> """{"data":[]}"""
             "startup-failure" -> """{"data":{"reason":null}}"""
+            "dev-release/revert" -> """{"data":{"revertedFrom":"${call.projectId}-r2","revertedTo":"${call.projectId}-r1"}}"""
             else -> null
         }
 
     private val OWNER_PATH = Regex("^/internal/v1/projects/(\\d+)/owner$")
     private val RUNTIME_PATH =
-        Regex("^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel|restart-check|startup-failure)$")
+        Regex(
+            "^/internal/v1/projects/(\\d+)/(execution|resources|publish-requests/cancel|restart-check|startup-failure|dev-release/revert)$",
+        )
 
     /** 앱들의 배포 정보 응답입니다. 항목은 [project]로 만듭니다. */
     fun deployInfo(vararg projects: String): String = """{"data":[${projects.joinToString(",")}]}"""

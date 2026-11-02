@@ -4,10 +4,15 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.lifecycle.backup.AppBackup
+import kr.co.gscode.management.lifecycle.backup.FakeAppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
+import kr.co.gscode.management.lifecycle.service.ExecutionProgress
 import kr.co.gscode.management.lifecycle.service.LifecycleStateService
 import kr.co.gscode.management.lifecycle.service.OperationExecutor
 import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
@@ -21,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -58,6 +64,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var entityManager: EntityManager
 
+    @Autowired
+    lateinit var progress: ExecutionProgress
+
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
     /** 배포 플랫폼·백업 가짜가 받은 호출을 순서대로 남긴다. */
@@ -66,6 +75,25 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     /** 이 문자열로 시작하는 호출은 실패시킨다(예: "cancel", "execution PROD false"). */
     private val failing = mutableSetOf<String>()
     private val deployment = RecordingDeployment()
+    private val snapshots = mutableMapOf<Long, String>()
+    private var failAfterDrop = false
+    private val backup =
+        object : AppBackup by FakeAppBackup(clock) {
+            override fun precheck(
+                appId: Long,
+                target: BackupTarget,
+            ) = record("precheck $target")
+
+            override fun backup(
+                operation: RunningOperation,
+                target: BackupTarget,
+            ): String {
+                record("backup $target")
+                return snapshots.getOrPut(operation.startedEventId) { "stopped/${operation.appId}/${operation.startedEventId}.dump" }
+            }
+
+            override fun findBackup(operation: RunningOperation): String? = snapshots[operation.startedEventId]
+        }
     private var adminId = 0L
     private var ownerId = 0L
     private var templateId = 0L
@@ -74,7 +102,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
+            "TRUNCATE lifecycle_event, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
                 "RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "admin")
@@ -85,6 +114,65 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     @Nested
     inner class Succeed {
+        @Test
+        fun `실행과 쓰기를 막고 백업을 만든 뒤 앱 DB를 지우고 중단 백업 키를 기록한다`() {
+            val appId = databaseApp()
+            stop(appId)
+            assertEquals(listOf("precheck APP_DB", "execution PROD false", "quiesce", "backup APP_DB", "delete DB"), calls)
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(1, snapshots.size)
+            assertEquals(snapshots.values.single(), lastEvent(appId).backupKey)
+            assertEquals(
+                "DROPPED",
+                jdbcTemplate.queryForObject("SELECT status::text FROM app_database WHERE app_id = ?", String::class.java, appId),
+            )
+        }
+
+        @Test
+        fun `DB 삭제 응답을 잃어도 같은 백업으로 역할과 접속 수단 정리를 다시 요청한다`() {
+            val appId = databaseApp()
+            failAfterDrop = true
+            stop(appId)
+            assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+            executor().poll()
+            assertEquals(1, calls.count { it == "backup APP_DB" })
+            assertEquals(2, calls.count { it == "delete DB" })
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(snapshots.values.single(), lastEvent(appId).backupKey)
+        }
+
+        @Test
+        fun `백업 실패는 DB를 지우거나 앱 접근을 다시 열지 않고 재시도한다`() {
+            val appId = databaseApp()
+            failing += "backup"
+            stop(appId)
+            assertFalse(calls.contains("delete DB"))
+            assertEquals(
+                "ACTIVE",
+                jdbcTemplate.queryForObject("SELECT status::text FROM app_database WHERE app_id = ?", String::class.java, appId),
+            )
+            assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+            failing.clear()
+            executor().poll()
+            assertEquals(AppStatus.STOPPED, status(appId))
+        }
+
+        @Test
+        fun `오늘 접속이 아직 앱 마지막 접속 시각에 반영되지 않았어도 자동 중단하지 않는다`() {
+            val appId = autoStopTarget()
+            jdbcTemplate.update(
+                "INSERT INTO app_daily_access(app_id,env,member_id,access_date,last_accessed_at) VALUES (?,'PROD',?,?,?)",
+                appId,
+                ownerId,
+                LocalDate.now(clock),
+                OffsetDateTime.now(clock),
+            )
+            stop(appId, actorId = null)
+            assertEquals(AppStatus.OPERATING, status(appId))
+            assertEquals("STOP_FAILED", lastEvent(appId).type)
+            assertEquals(emptyList(), calls)
+        }
+
         @Test
         fun `백업 대상이 있어도 백업하지 않고 실행을 멈추고 권한을 회수해 STOPPED가 된다`() {
             val appId = insertApp(type = "FE_BE", dev = true, prod = true)
@@ -155,6 +243,17 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `공개 승인한 앱 DB를 전환하는 중이면 실행을 멈추거나 DB를 지우지 않고 실패로 닫는다`() {
+            val appId = insertApp(prod = true)
+            insertPromotingReview(appId)
+
+            stop(appId)
+
+            assertEquals(emptyList<String>(), calls)
+            assertFailed(appId, "CANCEL_REVIEW", "공개 승인한 앱 DB를 전환하는 중이라 중단할 수 없습니다. 전환이 끝난 뒤 다시 중단하세요")
+        }
+
+        @Test
         fun `자동 중지 중에 대상에서 빠지면 실행을 멈추지 않고 실패로 닫는다`() {
             val appId = insertApp(prod = true, lastAccessedAt = kst(10, 19))
 
@@ -182,13 +281,43 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             assertEquals(AppStatus.STOPPED, status(appId))
             assertEquals(Event("STOPPED", adminId), lastEvent(appId))
         }
+
+        @Test
+        fun `실행 정지를 요청한 뒤 다시 실행하면 대상 재확인을 건너뛰고 실패로 닫지 않는다`() {
+            val appId = autoStopTarget()
+            failing += "execution PROD false"
+            stop(appId, actorId = null)
+            assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            // 실행 정지 요청 뒤 집계된 접속으로 자동 중단 대상에서 빠져도, 이미 멈춘 앱의 주소를 다시 열지 않는다.
+            jdbcTemplate.update(
+                "INSERT INTO app_daily_access(app_id,env,member_id,access_date,last_accessed_at) VALUES (?,'PROD',?,?,?)",
+                appId,
+                ownerId,
+                LocalDate.now(clock),
+                OffsetDateTime.now(clock),
+            )
+            failing.clear()
+            executor().poll()
+
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(Event("STOPPED", null), lastEvent(appId))
+            assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM lifecycle_event WHERE app_id = ? AND event_type = 'EXECUTION_STOPPED'",
+                    Int::class.java,
+                    appId,
+                ),
+            )
+        }
     }
 
     /** 중지 결과 알림(9.3.6 9단계, 9.3.7, 9.3.11). 알림은 결과 기록과 같은 트랜잭션에 남습니다. */
     @Nested
     inner class Notify {
         @Test
-        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·폐기 예정일을 알린다`() {
+        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·폐기 예정일과 고쳐서 다시 배포하는 할 일을 알린다`() {
             val appId = insertApp(prod = true)
 
             stop(appId)
@@ -199,7 +328,10 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                         ownerId,
                         "[중단] app-1",
                         "관리자가 중단했습니다.\n중단한 관리자: admin\n사유: 미사용\n" +
-                            "비활성 예정일: 2026-11-19(7일 전에 다시 알립니다. 비활성으로 바꾸면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
+                            "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
+                            "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
+                            "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
                     ),
                 ),
                 notices(),
@@ -213,7 +345,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(1, actorId = null)
 
             assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
-            assertTrue(notices().all { it.title == "[중단] app-1" && it.content.contains("사유: 무응답") })
+            assertTrue(notices().all { it.title == "[중단] app-1" && it.content.contains("30일간 사용되지 않아") })
         }
 
         @Test
@@ -267,6 +399,28 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     /** 배포 플랫폼 가짜. 호출을 "종류 대상 값" 문자열로 [calls]에 남긴다. */
     private inner class RecordingDeployment : DeploymentRuntimeClient {
+        override fun quiesceApp(
+            projectId: Long,
+            operationId: Long,
+        ) {
+            if (appRuntimeRepository.hasAppDatabase(projectId)) record("quiesce")
+        }
+
+        override fun deleteAppDatabases(
+            projectId: Long,
+            backupKey: String?,
+            operationId: Long,
+        ) {
+            if (backupKey == null && !appRuntimeRepository.hasAppDatabase(projectId)) return
+            assertTrue(backupKey in snapshots.values)
+            record("delete DB")
+            jdbcTemplate.update("UPDATE app_database SET status = 'DROPPED', dropped_at = now() WHERE app_id = ?", projectId)
+            if (failAfterDrop) {
+                failAfterDrop = false
+                error("삭제 응답 유실")
+            }
+        }
+
         override fun cancelReview(
             projectId: Long,
             reason: String,
@@ -307,13 +461,28 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         val backupKey: String? = null,
     )
 
+    private fun databaseApp(): Long {
+        val appId = insertApp(type = "FE_BE", prod = true)
+        jdbcTemplate.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE')", appId)
+        return appId
+    }
+
     private fun executor() =
         OperationExecutor(
             { true },
             lifecycleStateRepository,
             operationResultRecorder,
             listOf(
-                StopProcedure(deployment, appRuntimeRepository, lifecycleStateService, notificationSender, entityManager, clock),
+                StopProcedure(
+                    deployment,
+                    appRuntimeRepository,
+                    lifecycleStateService,
+                    notificationSender,
+                    entityManager,
+                    clock,
+                    backup,
+                    progress,
+                ),
             ),
             { it.run() },
             clock,
@@ -467,6 +636,15 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     private fun insertPendingReview(appId: Long) {
         jdbcTemplate.update(
             "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status) VALUES (?, ?, 'img', '변경', 'PENDING')",
+            appId,
+            ownerId,
+        )
+    }
+
+    private fun insertPromotingReview(appId: Long) {
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, promotion_step, " +
+                "promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'CLONE', now())",
             appId,
             ownerId,
         )

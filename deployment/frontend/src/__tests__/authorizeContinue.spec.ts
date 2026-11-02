@@ -7,7 +7,7 @@ import {
   takeAuthorizeContinue,
 } from '@/auth/authorizeContinue'
 
-const AUTH = 'https://localhost:8082'
+const AUTH = 'https://auth.gscode.localhost'
 const AUTHORIZE = `${AUTH}/oauth2/authorize?response_type=code&client_id=mcp-1&state=s`
 
 function loggedIn(session: ReturnType<typeof createSession>) {
@@ -28,6 +28,7 @@ afterEach(() => sessionStorage.clear())
 describe('AI 도구 연결 중 로그인 뒤 돌아갈 주소', () => {
   it('인증 서버의 인가 엔드포인트만 받는다', () => {
     expect(authorizeContinueUrl(AUTHORIZE, AUTH)).toBe(AUTHORIZE)
+    expect(authorizeContinueUrl('https://localhost:8082/oauth2/authorize', AUTH)).toBeNull()
     expect(authorizeContinueUrl('https://attacker.example/oauth2/authorize', AUTH)).toBeNull()
     expect(authorizeContinueUrl(`${AUTH}/api/v1/auth/logout`, AUTH)).toBeNull()
     expect(authorizeContinueUrl(`https://user:pw@localhost:8082/oauth2/authorize`, AUTH)).toBeNull()

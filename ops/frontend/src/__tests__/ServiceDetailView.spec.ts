@@ -5,10 +5,13 @@ import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import { ApiError } from '@/api/client'
 import type * as lifecycleApi from '@/api/lifecycle'
 import {
+  deleteService,
   extendService,
   getLifecycleEvents,
+  getRestartCheck,
   restartService,
   restoreService,
+  revertDevRelease,
   stopService,
   type LifecycleEvent,
   type OperationStarted,
@@ -61,11 +64,14 @@ vi.mock('@/api/member', () => ({
 }))
 
 vi.mock('@/api/lifecycle', () => ({
+  deleteService: vi.fn<typeof lifecycleApi.deleteService>(),
   getLifecycleEvents: vi.fn<typeof lifecycleApi.getLifecycleEvents>(),
   stopService: vi.fn<typeof lifecycleApi.stopService>(),
   restartService: vi.fn<typeof lifecycleApi.restartService>(),
   restoreService: vi.fn<typeof lifecycleApi.restoreService>(),
   extendService: vi.fn<typeof lifecycleApi.extendService>(),
+  getRestartCheck: vi.fn<typeof lifecycleApi.getRestartCheck>(),
+  revertDevRelease: vi.fn<typeof lifecycleApi.revertDevRelease>(),
 }))
 
 const DETAIL: ServiceDetail = {
@@ -268,6 +274,7 @@ beforeEach(() => {
   vi.mocked(getServiceErrors).mockResolvedValue(ERRORS)
   vi.mocked(getServiceUsage).mockResolvedValue(USAGE)
   vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
+  vi.mocked(getRestartCheck).mockResolvedValue({ ready: true, blockers: [] })
 })
 
 describe('ServiceDetailView 상세 정보', () => {
@@ -329,11 +336,11 @@ describe('ServiceDetailView 상세 정보', () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).not.toContain('정리 상태')
-    expect(wrapper.text()).not.toContain('감지일')
+    expect(wrapper.text()).not.toContain('예고 시작일')
     expect(wrapper.text()).not.toContain('미접속')
   })
 
-  it('중단된 앱은 비활성 예정일을 보여주고, 백업은 비활성 전이라 보여주지 않는다', async () => {
+  it('중단된 앱은 삭제 예정일을 보여주고, 백업은 비활성 전이라 보여주지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'STOPPED',
@@ -349,12 +356,12 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('비활성 예정일')
+    expect(wrapper.text()).toContain('삭제 예정일')
     expect(wrapper.text()).toContain('11.18 (D-30)')
-    expect(wrapper.text()).not.toContain('백업')
+    expect(wrapper.text()).toContain('백업 없음')
   })
 
-  it('백업 대상이 없는 앱이 비활성이 되면 백업 삭제일과 백업 없음을 보여준다', async () => {
+  it('백업 대상이 없는 앱이 비활성이 되면 이전 백업 만료일과 백업 없음을 보여준다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'DISPOSED',
@@ -370,8 +377,8 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('백업 삭제일')
-    expect(wrapper.text()).toContain('비활성 전 백업')
+    expect(wrapper.text()).toContain('이전 백업 만료일')
+    expect(wrapper.text()).toContain('보관한 데이터 백업')
     expect(wrapper.text()).toContain('백업 없음')
   })
 
@@ -829,6 +836,35 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
   })
 })
 
+describe('ServiceDetailView 영구 삭제', () => {
+  it('중단 앱의 삭제는 복구 불가를 안내하고 사유 확인 후 요청한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      status: 'STOPPED',
+      allowedActions: ['RESTART', 'DELETE'],
+    })
+    vi.mocked(deleteService).mockResolvedValue(started(12, 'DISPOSE'))
+    const wrapper = await mountView()
+    await openDialog('서비스 삭제')
+    expect(document.body.textContent).toContain('삭제 후에는 복구할 수 없습니다.')
+    buttonByText('영구 삭제')?.click()
+    await flushPromises()
+    expect(deleteService).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('삭제 사유를 입력하세요.')
+    await typeReason('  업무 종료  ')
+    buttonByText('영구 삭제')?.click()
+    await flushPromises()
+    expect(deleteService).toHaveBeenCalledWith(12, '업무 종료')
+    expect(wrapper.text()).toContain('영구 삭제를 시작했습니다.')
+  })
+
+  it('삭제 권한이 없는 앱에는 삭제 버튼을 그리지 않는다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, allowedActions: ['STOP'] })
+    await mountView()
+    expect(buttonByText('서비스 삭제')).toBeUndefined()
+  })
+})
+
 describe('ServiceDetailView 서비스 중지', () => {
   it('할 수 있는 동작에 중지가 없으면 중지 버튼을 그리지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, allowedActions: [] })
@@ -937,23 +973,70 @@ describe('ServiceDetailView 재시작', () => {
     vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
     await mountView()
 
-    expect(buttonByText('서비스 재시작')).toBeDefined()
+    expect(buttonByText('서비스 복구')).toBeDefined()
     expect(buttonByText('서비스 중단')).toBeUndefined()
     expect(buttonByText('사용 기간 연장')).toBeUndefined()
+  })
+
+  it('재시작 전 점검에서 막히면 복구 버튼을 막고 환경마다 이유와 할 일을 안내 상자로 보여 준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+    vi.mocked(getRestartCheck).mockResolvedValue({
+      ready: false,
+      blockers: [
+        {
+          env: 'DEV',
+          reason: '관리자가 중단한 뒤 확인용 주소에서 정상으로 뜬 확인용 배포가 없습니다.',
+          action: '담당자가 문제를 고쳐 확인용 배포를 성공시킨 뒤 재시작해야 합니다.',
+        },
+      ],
+    })
+    const wrapper = await mountView()
+
+    expect(getRestartCheck).toHaveBeenCalledWith(12)
+    expect(buttonByText('서비스 복구')?.disabled).toBe(true)
+    const box = wrapper.get('[data-testid="restart-blockers"]')
+    expect(box.classes()).toContain('notice-box--warning')
+    expect(box.find('.notice-box__text').text()).toBe(
+      '복구하기 전에 할 일이 있어 서비스 복구 버튼을 막았습니다.',
+    )
+    const items = box.findAll('.notice-box__details li')
+    expect(items[0]!.find('b').text()).toBe('확인용 주소')
+    expect(items[0]!.find('span').text()).toBe(
+      '관리자가 중단한 뒤 확인용 주소에서 정상으로 뜬 확인용 배포가 없습니다. 담당자가 문제를 고쳐 확인용 배포를 성공시킨 뒤 재시작해야 합니다.',
+    )
+  })
+
+  it('확인용 배포가 성공해 점검을 통과하면 복구 버튼을 켜고, 점검을 못 받아도 막지 않는다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+    const wrapper = await mountView()
+    expect(buttonByText('서비스 복구')?.disabled).toBe(false)
+    expect(wrapper.find('[data-testid="restart-blockers"]').exists()).toBe(false)
+
+    vi.mocked(getRestartCheck).mockRejectedValue(
+      new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류'),
+    )
+    wrapper.unmount()
+    await mountView()
+    expect(buttonByText('서비스 복구')?.disabled).toBe(false)
+  })
+
+  it('복구할 수 없는 앱은 재시작 전 점검을 묻지 않는다', async () => {
+    await mountView()
+    expect(getRestartCheck).not.toHaveBeenCalled()
   })
 
   it('재시작은 사유 없이 확인만 받고 요청한다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
     vi.mocked(restartService).mockResolvedValue(started(12, 'RESTART'))
     const wrapper = await mountView()
-    await openDialog('서비스 재시작')
+    await openDialog('서비스 복구')
 
     expect(document.querySelector('#action-reason')).toBeNull()
-    buttonByText('재시작')?.click()
+    buttonByText('복구')?.click()
     await flushPromises()
 
     expect(restartService).toHaveBeenCalledWith(12)
-    expect(wrapper.text()).toContain('재시작을 요청했습니다.')
+    expect(wrapper.text()).toContain('복구를 요청했습니다.')
   })
 
   it('재시작 전 점검에서 띄울 수 없는 환경이 있으면(409 ERR-SVC-03) 환경마다 이유와 할 일을 보여 준다', async () => {
@@ -968,16 +1051,20 @@ describe('ServiceDetailView 재시작', () => {
       ),
     )
     const wrapper = await mountView()
-    await openDialog('서비스 재시작')
+    await openDialog('서비스 복구')
 
-    buttonByText('재시작')?.click()
+    buttonByText('복구')?.click()
     await flushPromises()
 
-    expect(wrapper.find('[role="alert"]').text()).toBe(
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.find('.notice-box__text').text()).toBe(
       '재시작 전 점검에서 띄울 수 없는 환경이 있어 재시작하지 않았습니다.',
     )
-    expect(wrapper.find('.notice-details').text()).toBe(
-      '확인용 주소: 테스트 DB가 없습니다. 확인용 배포를 다시 해야 합니다.',
+    const items = alert.findAll('.notice-box__details li')
+    expect(items).toHaveLength(1)
+    expect(items[0]!.find('b').text()).toBe('확인용 주소')
+    expect(items[0]!.find('span').text()).toBe(
+      '테스트 DB가 없습니다. 확인용 배포를 다시 해야 합니다.',
     )
   })
 
@@ -1000,7 +1087,7 @@ describe('ServiceDetailView 재시작', () => {
       await flushPromises()
 
       expect(wrapper.find('[role="alert"]').text()).toBe(
-        '재시작하지 못했습니다. 처리 이력에서 실패 단계를 확인하세요.',
+        '복구하지 못했습니다. 처리 이력에서 실패 단계를 확인하세요.',
       )
     } finally {
       vi.useRealTimers()
@@ -1020,7 +1107,7 @@ describe('ServiceDetailView 백업 복구', () => {
     vi.mocked(restoreService).mockResolvedValue(started(12, 'RESTORE'))
     const wrapper = await mountView()
 
-    expect(buttonByText('서비스 재시작')).toBeUndefined()
+    expect(buttonByText('서비스 복구')).toBeUndefined()
     await openDialog('백업으로 복구')
     expect(document.body.textContent).toContain('재시작하면 다시 쓸 수 있습니다')
     expect(document.querySelector('#action-reason')).toBeNull()
@@ -1093,6 +1180,31 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
     }
   })
 
+  it('삭제가 끝나 최종 정리 기록이 맨 위에 와도 삭제 완료를 알린다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, status: 'STOPPED' })
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('DISPOSE_STARTED', 2)],
+        page: 1,
+        totalCount: 1,
+      })
+      const wrapper = await mountView()
+
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('PURGED', 4), event('DISPOSED', 3), event('DISPOSE_STARTED', 2)],
+        page: 1,
+        totalCount: 3,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.find('[role="status"]').text()).toBe('서비스와 전용 리소스를 삭제했습니다.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('다른 작업이 먼저 시작됐으면(409) 대화상자를 닫고 화면 위쪽에 이유를 알린다', async () => {
     vi.mocked(stopService).mockRejectedValue(
       new ApiError(409, 'ERR-SVC-01', '현재 상태에서 수행할 수 없는 작업입니다.'),
@@ -1124,5 +1236,53 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
     await flushPromises()
     expect(wrapper.find('[data-loading]').exists()).toBe(false)
     expect(wrapper.get('h2').text()).toBe(DETAIL.name)
+  })
+})
+
+describe('ServiceDetailView 실패한 release 정리', () => {
+  it('확인을 받고 정리한 뒤 되돌린 release를 알리고 상세를 다시 불러온다', async () => {
+    vi.mocked(revertDevRelease).mockResolvedValue({
+      projectId: 12,
+      revertedFrom: '12-r2',
+      revertedTo: '12-r1',
+    })
+    const wrapper = await mountView()
+    await openDialog('실패한 release 정리')
+
+    expect(document.body.textContent).toContain('마지막으로 정상 기동한 release로 되돌립니다')
+    buttonByText('정리')?.click()
+    await flushPromises()
+
+    expect(revertDevRelease).toHaveBeenCalledWith(12)
+    const status = wrapper.get('.notice-box--success')
+    expect(status.text()).toBe(
+      '확인용 주소를 마지막으로 정상 기동한 release(12-r1)로 되돌렸습니다. 정리한 release: 12-r2',
+    )
+    expect(getServiceDetail).toHaveBeenCalledTimes(2)
+  })
+
+  it('배포 플랫폼이 거절하면(409 ERR-SVC-04) 그 이유를 거절 안내 상자로 보여 준다', async () => {
+    vi.mocked(revertDevRelease).mockRejectedValue(
+      new ApiError(409, 'ERR-SVC-04', '실패한 release를 정리하지 않았습니다.', null, [
+        { field: 'ERR-DEP-15', reason: '정리할 실패한 release가 없습니다.' },
+      ]),
+    )
+    const wrapper = await mountView()
+    await openDialog('실패한 release 정리')
+    buttonByText('정리')?.click()
+    await flushPromises()
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.classes()).toContain('notice-box--error')
+    expect(alert.find('.notice-box__text').text()).toBe('정리할 실패한 release가 없습니다.')
+  })
+
+  it('확인용 주소가 없거나 관리할 수 없는 앱에는 버튼을 그리지 않는다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      environments: DETAIL.environments.filter((env) => env.env === 'PROD'),
+    })
+    await mountView()
+    expect(buttonByText('실패한 release 정리')).toBeUndefined()
   })
 })

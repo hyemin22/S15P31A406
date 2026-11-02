@@ -343,6 +343,52 @@ describe('AppDetailView', () => {
     },
   )
 
+  it('관리자가 중단한 앱이면 담당자에게 중단 사유 · 할 일 · 삭제 예정일을 안내 상자로 보여 주고 고쳐서 다시 배포하게 한다', async () => {
+    const wrapper = await mountProject({
+      status: 'STOPPED',
+      deployImageName: 'gscode/sales@sha256:1',
+      developImageName: 'gscode/sales@sha256:1',
+      stop: {
+        stoppedAt: '2026-11-01T10:00:00+09:00',
+        byAdmin: true,
+        reason: '로그인 오류',
+        disposeOn: '2027-01-30',
+        redeployed: false,
+      },
+    })
+
+    const notice = wrapper.get('.notice-box--warning')
+    expect(notice.text()).toContain('관리자가 이 앱을 중단했습니다')
+    expect(notice.text()).toContain('중단 사유 로그인 오류')
+    expect(notice.text()).toContain('문제를 고친 뒤 확인용 배포를 합니다')
+    expect(notice.text()).toContain('삭제 예정일 2027.01.30')
+    const header = headerActions(wrapper).querySelector('a[href="/projects/3/dev-deploy"]')
+    expect(header?.textContent?.trim()).toBe('고쳐서 다시 배포')
+    expect(headerActions(wrapper).querySelector('a[href="/projects/3/publish"]')).toBeNull()
+  })
+
+  it('중단된 앱을 다시 배포해 확인용 주소가 떴으면 제목 옆에 전체 공개 요청 버튼을 둔다', async () => {
+    const wrapper = await mountProject({
+      status: 'STOPPED',
+      deployImageName: 'gscode/sales@sha256:1',
+      developImageName: 'gscode/sales@sha256:2',
+      stop: {
+        stoppedAt: '2026-11-01T10:00:00+09:00',
+        byAdmin: false,
+        reason: null,
+        disposeOn: '2027-01-30',
+        redeployed: true,
+      },
+    })
+
+    expect(wrapper.get('.notice-box--warning').text()).toContain(
+      '오래 쓰지 않아 이 앱을 중단했습니다',
+    )
+    expect(
+      headerActions(wrapper).querySelector('a[href="/projects/3/publish"]')?.textContent?.trim(),
+    ).toBe('전체 공개 요청하기')
+  })
+
   it('확인용 배포 전이면 제목 옆과 내 앱 관리에서 플랫폼 확인 화면으로 보낸다', async () => {
     const wrapper = await mountProject({
       type: 'FE_BE',

@@ -168,26 +168,26 @@ describe('ServiceListView', () => {
       page: 1,
       totalCount: 2,
     })
-    vi.mocked(getCleanupList).mockImplementation(async ({ stage, size }) =>
-      size === 1
-        ? { items: [], page: 1, totalCount: stage === 'DISPOSED' ? 9 : 0 }
-        : { items: stage === 'STOPPED' ? [STOPPED_APP] : [], page: 1, totalCount: 1 },
-    )
+    vi.mocked(getCleanupList).mockImplementation(async ({ stage }) => ({
+      items: stage === 'STOPPED' ? [STOPPED_APP] : [],
+      page: 1,
+      totalCount: 1,
+    }))
   })
 
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('요약 카드는 전체·가동·장애·중단·비활성이고, 미접속 앱은 가동에 셉니다', async () => {
+  it('요약 카드는 전체·가동·장애·중단이고, 미접속 앱은 가동에 셉니다', async () => {
     const { wrapper } = await mountView()
 
     expect(
       wrapper
         .findAll('button[aria-pressed]')
-        .slice(0, 5)
+        .slice(0, 4)
         .map((button) => button.text().slice(0, 2)),
-    ).toEqual(['전체', '가동', '장애', '중단', '비활'])
+    ).toEqual(['전체', '가동', '장애', '중단'])
     expect(card(wrapper, '전체')?.text()).toContain('42')
     expect(card(wrapper, '전체')?.attributes('aria-pressed')).toBe('true')
     // 가동 30 + 미접속 5
@@ -195,7 +195,8 @@ describe('ServiceListView', () => {
     expect(card(wrapper, '가동')?.text()).toContain('심사 중 3')
     expect(card(wrapper, '장애')?.text()).toContain('확인 불가 1')
     expect(card(wrapper, '중단')?.text()).toContain('7')
-    expect(card(wrapper, '비활성')?.text()).toContain('9')
+    // 삭제된 앱은 할 수 있는 동작이 없어 카드를 두지 않고, 정리 현황도 부르지 않습니다.
+    expect(getCleanupList).not.toHaveBeenCalled()
     expect(wrapper.text()).not.toContain('미접속')
   })
 
@@ -267,7 +268,7 @@ describe('ServiceListView', () => {
     )
   })
 
-  it('중단 카드를 누르면 정리 현황으로 중단일·비활성 예정일 표를 보여준다', async () => {
+  it('중단 카드를 누르면 정리 현황으로 중단일·삭제 예정일 표를 보여준다', async () => {
     const { wrapper, router } = await mountView()
 
     await card(wrapper, '중단')?.trigger('click')
@@ -277,7 +278,7 @@ describe('ServiceListView', () => {
     expect(getCleanupList).toHaveBeenLastCalledWith({ stage: 'STOPPED', page: 1, size: 20 })
     expect(wrapper.text()).toContain('중단된 서비스')
     expect(wrapper.find('thead').text()).toContain('중단일')
-    expect(wrapper.find('thead').text()).toContain('비활성 예정일')
+    expect(wrapper.find('thead').text()).toContain('삭제 예정일')
     const row = wrapper.findAll('tbody tr')[0]
     expect(row?.text()).toContain('재고 대시보드')
     expect(row?.text()).toContain('10.01')
@@ -288,16 +289,11 @@ describe('ServiceListView', () => {
     expect(wrapper.find('form[role="search"]').exists()).toBe(false)
   })
 
-  it('비활성 카드를 누르면 비활성일·백업 삭제일 표를 보여준다', async () => {
-    const { wrapper } = await mountView()
+  it('삭제 단계 쿼리로 들어와도 정리 현황을 부르지 않고 서비스 목록을 보여준다', async () => {
+    await mountView('/services?stage=DISPOSED')
 
-    await card(wrapper, '비활성')?.trigger('click')
-    await flushPromises()
-
-    expect(getCleanupList).toHaveBeenLastCalledWith({ stage: 'DISPOSED', page: 1, size: 20 })
-    expect(wrapper.find('thead').text()).toContain('비활성일')
-    expect(wrapper.find('thead').text()).toContain('백업 삭제일')
-    expect(wrapper.text()).toContain('해당 단계의 서비스가 없습니다.')
+    expect(getCleanupList).not.toHaveBeenCalled()
+    expect(getServiceList).toHaveBeenCalled()
   })
 
   it('쿼리로 들어오면 그 조건과 페이지로 목록을 불러오고 맞는 카드를 표시한다', async () => {
@@ -333,6 +329,7 @@ describe('ServiceListView', () => {
     )
   })
 
+  // 로컬에서는 0.2초 남짓이지만 붐비는 CI 러너에서 기본 제한 5초를 넘긴 적이 있어 이 테스트만 15초로 둡니다.
   it('상태를 여러 개 고르고 검색하면 목록 순서대로 쿼리에 넣고, 개발 중·운영 중이면 가동 카드를 표시한다', async () => {
     const { wrapper, router } = await mountView()
 
@@ -347,7 +344,7 @@ describe('ServiceListView', () => {
       expect.objectContaining({ status: ['DEVELOPING', 'OPERATING'], page: 1 }),
     )
     expect(card(wrapper, '가동')?.attributes('aria-pressed')).toBe('true')
-  })
+  }, 15_000)
 
   it('앱 타입을 여러 개 고르고 검색하면 그 타입들로 다시 불러오고, 비활성은 상태 목록에 없다', async () => {
     const { wrapper, router } = await mountView()
@@ -359,12 +356,13 @@ describe('ServiceListView', () => {
     expect(getServiceList).toHaveBeenLastCalledWith(
       expect.objectContaining({ types: ['FE_BE', 'FE_BE_DB'] }),
     )
-    // 비활성(DISPOSED)은 비활성 카드의 정리 단계 표로 봅니다.
+    // 삭제(DISPOSED)된 앱은 상태 필터에서도 고를 수 없습니다.
     await checkOption(wrapper, '상태', [])
     const statusTexts = Array.from(
       document.querySelectorAll('.x-multi-dropdown__menu .x-checkbox'),
     ).map((element) => element.textContent?.trim())
-    expect(statusTexts).toContain('보관')
+    // 이전 보관 앱은 중단으로 보여 주므로 따로 고르지 않습니다.
+    expect(statusTexts).not.toContain('보관')
     expect(statusTexts).not.toContain('비활성')
   })
 

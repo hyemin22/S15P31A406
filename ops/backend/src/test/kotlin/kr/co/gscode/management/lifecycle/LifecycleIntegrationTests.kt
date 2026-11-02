@@ -65,7 +65,8 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
+            "TRUNCATE lifecycle_event, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
                 "RESTART IDENTITY CASCADE",
         )
         ownerId = insertMember("DEVELOPER", "owner")
@@ -77,15 +78,16 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Inactive {
         @Test
-        fun `마지막 접속 후 30일이 지나면 비활성이고 감지일은 접속일 + 30일이다`() {
+        fun `마지막 접속 후 23일이 지나면 미접속(중단 예고 대상)이고 감지일은 접속일 + 30일이다`() {
             val state = find(insertApp(lastAccessedAt = kst(9, 15)))
 
             assertTrue(state.inactive)
             assertEquals(Stage.INACTIVE, state.stage)
             assertEquals(date(10, 15), state.detectedOn)
-            assertEquals(date(10, 15), state.enteredOn)
+            assertEquals(date(10, 8), state.enteredOn)
             assertNull(state.notifiedOn)
             assertNull(state.nextStageOn)
+            assertFalse(state.autoStopTarget, "예고 전에는 감지일이 지나도 중단하지 않음")
         }
 
         @Test
@@ -94,9 +96,9 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `감지일이 오늘이면 비활성이고, 내일이면 아직 아니다`() {
-            assertTrue(find(insertApp(lastAccessedAt = kst(9, 20))).inactive)
-            assertFalse(find(insertApp(lastAccessedAt = kst(9, 21))).inactive)
+        fun `감지일 7일 전이 오늘이면 미접속이고, 8일 전이면 아직 아니다`() {
+            assertTrue(find(insertApp(lastAccessedAt = kst(9, 27))).inactive)
+            assertFalse(find(insertApp(lastAccessedAt = kst(9, 28))).inactive)
         }
 
         @Test
@@ -171,6 +173,19 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `예고 7일 뒤와 감지일 중 늦은 날에 자동 중단한다`() {
+            // 감지일(10/1)이 지난 뒤 늦게 예고했으면 예고 7일 뒤(10/22)까지 기다린다.
+            val late = find(notifiedApp(notifiedAt = kst(10, 15), respondUntil = date(10, 22)))
+            assertEquals(date(10, 22), late.nextStageOn)
+            assertFalse(late.autoStopTarget)
+            // 이전 정책의 응답 기한이 감지일보다 빨라도 감지일(10/25) 전에는 중단하지 않는다.
+            val early = insertApp(lastAccessedAt = kst(9, 25))
+            insertEvent(early, LifecycleEventType.OWNER_NOTIFIED, kst(10, 18), respondUntil = date(10, 20))
+            assertEquals(date(10, 25), find(early).nextStageOn)
+            assertFalse(find(early).autoStopTarget)
+        }
+
+        @Test
         fun `알림 뒤에 접속했으면 그 알림은 무효다`() {
             val appId = insertApp(lastAccessedAt = kst(9, 20))
             insertEvent(appId, LifecycleEventType.OWNER_NOTIFIED, kst(9, 10), respondUntil = date(9, 17))
@@ -179,7 +194,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertTrue(state.inactive)
             assertNull(state.notifiedOn)
-            assertFalse(state.autoStopTarget)
+            assertFalse(state.autoStopTarget, "새로 예고하고 7일 뒤에 중단함")
         }
 
         @Test
@@ -251,9 +266,25 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(Stage.STOPPED, state.stage)
             assertEquals(date(10, 19), state.enteredOn)
-            assertEquals(date(11, 18), state.nextStageOn)
+            assertEquals(LocalDate.of(2027, 1, 17), state.nextStageOn)
             assertEquals("backup/1/20261019003105.dump", state.latestBackup?.key)
             assertEquals(OperationStatus.SUCCEEDED, state.lastOperation?.status)
+        }
+
+        @Test
+        fun `중단 중에 확인용 배포를 하면 삭제 예정일과 삭제 예고를 그날 기준으로 미룬다`() {
+            // 10/19에 중단했고 중단 전 마지막 접속은 10/18입니다. 중단 전 접속은 기준일을 바꾸지 않습니다.
+            val appId = insertApp(status = AppStatus.STOPPED, lastAccessedAt = kst(10, 18))
+            insertEvent(appId, LifecycleEventType.STOPPED, kst(10, 19))
+            assertEquals(LocalDate.of(2027, 1, 17), find(appId).nextStageOn)
+
+            // 배포 플랫폼이 중단 중 확인용 배포 요청을 마지막 사용 일시로 남깁니다(S15P31A406-399).
+            jdbcTemplate.update("UPDATE app SET last_accessed_at = ? WHERE app_id = ?", kst(10, 25), appId)
+
+            val state = find(appId)
+            assertEquals(date(10, 19), state.enteredOn)
+            assertEquals(LocalDate.of(2027, 1, 23), state.nextStageOn)
+            assertFalse(state.disposeNoticeDue)
         }
 
         @Test
@@ -264,7 +295,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
             val disposed = insertApp(status = AppStatus.DISPOSED)
             insertEvent(disposed, LifecycleEventType.DISPOSED, kst(10, 1))
 
-            assertEquals(date(11, 30), find(archived).nextStageOn)
+            assertEquals(LocalDate.of(2027, 1, 29), find(archived).nextStageOn)
             assertEquals(date(12, 30), find(disposed).nextStageOn)
         }
 
@@ -318,7 +349,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(BackupTarget.APP_DB, find(published).backupTarget)
             // 공개 DB가 없으면 이전 판정이고, 테이블명이 없는 앱 전용 테이블은 백업할 데이터가 없습니다(0011).
-            assertEquals(BackupTarget.NONE, find(testOnly).backupTarget)
+            assertEquals(BackupTarget.APP_DB, find(testOnly).backupTarget)
         }
 
         @Test

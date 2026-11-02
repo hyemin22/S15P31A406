@@ -1,4 +1,4 @@
-# 프로젝트 Runner를 Docker Compose로 띄웁니다. Runner는 GitLab에서 먼저 만들고(태그 gscode-platform), 받은 인증 토큰을 Vault에 넣습니다.
+# 프로젝트 Runner를 Docker Compose로 띄웁니다. Runner는 GitLab에서 먼저 만들고(태그 gscode-platform, gscode-platform-light), 받은 인증 토큰을 Vault에 넣습니다.
 # 새 방식(GitLab 16+)의 인증 토큰은 config.toml에 그대로 넣으면 되므로 register 명령을 쓰지 않습니다.
 - name: 필수 값 확인
   ansible.builtin.assert:

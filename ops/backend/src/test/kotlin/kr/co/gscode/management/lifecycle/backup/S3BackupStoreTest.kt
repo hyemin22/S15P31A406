@@ -21,6 +21,38 @@ class S3BackupStoreTest {
     lateinit var directory: Path
     private val previous = mutableMapOf<String, String?>()
 
+    @Test
+    fun `복구한 중단 백업은 이전 객체 버전까지 지우고 다른 앱과 비슷한 키는 보존한다`() {
+        BackupS3Server().use { server ->
+            val properties = BackupProperties(mode = "app-db", bucket = "backups", endpoint = server.endpoint)
+            S3BackupStore(properties).use { store ->
+                val key = store.put(operation(), Files.write(directory.resolve("stopped.dump"), byteArrayOf(1, 2)))
+                server.previousVersions[key] = listOf("old-version")
+                server.objects["$key.extra"] = server.objects.getValue(key)
+                server.objects["stopped/8/other.dump"] = server.objects.getValue(key)
+                assertFailsWith<IllegalArgumentException> { store.delete(8, key) }
+                store.delete(7, key)
+                store.delete(7, key)
+                assertEquals(setOf("$key.extra", "stopped/8/other.dump"), server.objects.keys)
+                assertTrue(server.previousVersions[key].isNullOrEmpty())
+                assertEquals(2, server.deletes)
+            }
+        }
+    }
+
+    @Test
+    fun `백업 객체 버전 삭제 오류는 성공으로 숨기지 않는다`() {
+        BackupS3Server().use { server ->
+            val properties = BackupProperties(mode = "app-db", bucket = "backups", endpoint = server.endpoint)
+            S3BackupStore(properties).use { store ->
+                val key = store.put(operation(), Files.write(directory.resolve("stopped.dump"), byteArrayOf(1, 2)))
+                server.failDeletes = true
+                assertFailsWith<IllegalStateException> { store.delete(7, key) }
+                assertTrue(server.objects.containsKey(key))
+            }
+        }
+    }
+
     @BeforeEach
     fun credentials() {
         for (name in listOf("aws.accessKeyId", "aws.secretAccessKey")) {

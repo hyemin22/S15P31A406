@@ -1,0 +1,144 @@
+import type { LauncherClient } from './launcher'
+
+export const readinessTools = {
+  codexCli: 'Codex CLI',
+  codexDesktop: 'Codex 데스크톱',
+  claudeCli: 'Claude Code CLI',
+  claudeDesktop: 'Claude 데스크톱',
+  git: 'Git',
+  docker: 'Docker CLI',
+} as const
+export type ReadinessStatus = 'detected' | 'notDetected' | 'unknown'
+export type ReadinessReport = {
+  checkedAt: string
+  tools: Record<keyof typeof readinessTools, ReadinessStatus>
+  supportsPlanProgress?: boolean
+}
+export const readinessLabels: Record<ReadinessStatus, string> = {
+  detected: '설치 확인',
+  notDetected: '찾지 못함',
+  unknown: '확인하지 못함',
+}
+
+export function parseReadinessReport(text: string): ReadinessReport {
+  if (text.length > 16384) throw new Error('확인 결과가 너무 큽니다.')
+  const input = JSON.parse(text.replace(/^\uFEFF/, ''))
+  if (
+    !input ||
+    input.schemaVersion !== 1 ||
+    typeof input.checkedAt !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T/.test(input.checkedAt) ||
+    !Number.isFinite(Date.parse(input.checkedAt)) ||
+    !input.tools ||
+    typeof input.tools !== 'object'
+  )
+    throw new Error('설치 확인 결과가 올바르지 않습니다.')
+  if (input.supportsPlanProgress !== undefined && typeof input.supportsPlanProgress !== 'boolean')
+    throw new Error('진행 상태 지원 정보가 올바르지 않습니다.')
+  const tools = {} as ReadinessReport['tools']
+  for (const key of Object.keys(readinessTools) as (keyof typeof readinessTools)[]) {
+    const value = input.tools[key]
+    if (value !== 'detected' && value !== 'notDetected' && value !== 'unknown') {
+      throw new Error('확인 결과의 항목이 올바르지 않습니다.')
+    }
+    tools[key] = value
+  }
+  return {
+    checkedAt: new Date(input.checkedAt).toISOString(),
+    tools,
+    supportsPlanProgress: input.supportsPlanProgress === true,
+  }
+}
+
+export function readinessPort(): number {
+  return 49152 + (crypto.getRandomValues(new Uint16Array(1))[0]! % 16384)
+}
+
+export function readinessLaunchUrl(
+  requestId: string,
+  client: LauncherClient,
+  port: number,
+): string {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId) ||
+    !['codex', 'claude'].includes(client) ||
+    !Number.isInteger(port) ||
+    port < 49152 ||
+    port > 65535
+  )
+    throw new Error('설치 확인 요청이 올바르지 않습니다.')
+  return (
+    'gscode://check?' + new URLSearchParams({ requestId, client, port: String(port) }).toString()
+  )
+}
+
+/** 사용자 클릭 후에만 loopback을 조회한다. 인증 쿠키·리다이렉트·외부 호스트는 사용하지 않는다. */
+export function listenForReadiness(
+  requestId: string,
+  client: LauncherClient,
+  onResult: (report: ReadinessReport) => void,
+  onTimeout: () => void,
+  port: number,
+): () => void {
+  readinessLaunchUrl(requestId, client, port)
+  const startedAt = Date.now()
+  let stopped = false
+  let pending: AbortController | undefined
+  let retry: number | undefined
+  let requestTimeout: number | undefined
+  const close = () => {
+    stopped = true
+    window.clearTimeout(deadline)
+    window.clearTimeout(retry)
+    window.clearTimeout(requestTimeout)
+    pending?.abort()
+  }
+  const deadline = window.setTimeout(() => {
+    close()
+    onTimeout()
+  }, 90000)
+  const poll = async () => {
+    if (stopped) return
+    const controller = new AbortController()
+    pending = controller
+    requestTimeout = window.setTimeout(() => controller.abort(), 15000)
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/check/${requestId}`, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal,
+      })
+      if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json'))
+        throw new Error('Not ready')
+      const text = await response.text()
+      if (text.length > 16384) throw new Error('Invalid result')
+      const data = JSON.parse(text)
+      if (data?.requestId !== requestId || data?.client !== client)
+        throw new Error('Unexpected result')
+      const report = parseReadinessReport(JSON.stringify(data.report))
+      const checkedAt = Date.parse(report.checkedAt)
+      if (checkedAt < startedAt - 5000 || checkedAt > Date.now() + 5000)
+        throw new Error('Expired result')
+      if (!stopped) {
+        close()
+        onResult(report)
+      }
+    } catch {
+      /* 도우미 실행 승인·기동을 기다리며 제한된 시간 동안 재시도한다. */
+    } finally {
+      window.clearTimeout(requestTimeout)
+      if (!stopped)
+        retry = window.setTimeout(() => {
+          void poll()
+        }, 750)
+    }
+  }
+  retry = window.setTimeout(() => {
+    void poll()
+  }, 750)
+  return close
+}

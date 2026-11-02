@@ -92,7 +92,8 @@ livenessProbe:
 {{- $g := .Values.global -}}
 {{- $bucket := include "platform-apps.opsBucket" . -}}
 {{- if $bucket }}
-- {name: OPS_BACKUP_MODE, value: "shared-db"}
+- {name: OPS_BACKUP_MODE, value: {{ ternary "app-db" "shared-db" (eq (toString .Values.appDb.enabled) "true") | quote }}}
+- {name: OPS_BACKUP_DB_AUTH, value: "iam"}
 - {name: OPS_SHARED_TABLES_MODE, value: "jdbc"}
 - {name: OPS_BACKUP_DB_HOST, value: {{ $g.db.host | quote }}}
 - {name: OPS_BACKUP_DB_NAME, value: {{ $g.db.name | quote }}}

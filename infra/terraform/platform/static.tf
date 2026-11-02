@@ -77,13 +77,13 @@ resource "aws_s3_bucket_policy" "static" {
 data "aws_iam_policy_document" "platform_static_cleanup" {
   statement {
     sid       = "ListStaticBucket"
-    actions   = ["s3:ListBucket"]
+    actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
     resources = [aws_s3_bucket.static.arn]
   }
 
   statement {
     sid       = "DeleteStaticObjects"
-    actions   = ["s3:DeleteObject"]
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
     resources = ["${aws_s3_bucket.static.arn}/*"]
   }
 }

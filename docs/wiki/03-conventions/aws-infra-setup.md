@@ -638,8 +638,8 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 | RDS IAM 인증 | `iam_database_authentication_enabled = true`. 비밀번호 계정(`gscode_admin`, `gscode_app`)은 그대로 로그인됨 | `-var db_apply_immediately=true`면 바로(재부팅 없음), 아니면 다음 유지 관리 시간(토 04:10 UTC) |
 | RDS 로그 | CloudWatch Logs로 내보내지 않음(2026-10-29 결정). RDS가 인스턴스에 사흘 보관하고, 느린 쿼리는 `pg_stat_statements`로 봄(ADR 0035 14절) | — |
 | IAM 역할 `gscode-app-db-connect` | 앱 pod 공용 역할. Pod Identity 세션 태그로 `dbuser:<리소스 ID>/<Namespace>.<ServiceAccount>`에만 `rds-db:connect`(Namespace `app-*`, ServiceAccount `prod-rw`·`prod-admin`·`dev-rw`·`dev-admin`) | 바로 |
-| 배포 플랫폼 역할(`gscode-s3-guides-…`) 인라인 정책 `app-db` | 목적 태그(`gscode:purpose=app-db`)가 붙은 Pod Identity 연결 만들기·보기·지우기, 공용 역할 `iam:PassRole`(EKS Pod Identity에만), `rds-db:connect`(`app-*`, `gscode_app_provisioner`), `cloudwatch:GetMetricStatistics`, 운영 관리 버킷 `backup/*/db/*` 읽기·쓰기 | 바로 |
-| 운영 관리 역할(`gscode-s3-ops-…`) 인라인 정책 `app-db-backup` | `rds-db:connect`(`app-*.prod-admin`, 폐기 백업용) | 바로 |
+| 배포 플랫폼 역할(`gscode-s3-guides-…`) 인라인 정책 `app-db` | 목적 태그(`gscode:purpose=app-db`)가 붙은 Pod Identity 연결 만들기·보기·지우기, 공용 역할 `iam:PassRole`(EKS Pod Identity에만), `rds-db:connect`(`app-*`, `gscode_app_provisioner`), `cloudwatch:GetMetricStatistics`, 운영 관리 버킷 `backup/*/db/*` 읽기·쓰기, 중단 백업 `stopped/*` 읽기, 최종 삭제용 `backup/*`·`stopped/*` 버전 목록(접두사 조건)·삭제, 앱 ECR 저장소(`apps/*`) 이미지 보호 태그·저장소 삭제 | 바로 |
+| 운영 관리 역할(`gscode-s3-ops-…`) 인라인 정책 `app-db-backup` | `rds-db:connect`(`app-*.prod-admin`·`app-*.dev-admin`, 중단 백업용), 복구 뒤 중단 백업 `stopped/*` 버전 목록·삭제 | 바로 |
 | SNS 주제 `gscode-ops-alerts`, 경보 3개 | `gscode-rds-free-storage-warning`(남은 공간 10GiB 아래), `-critical`(5GiB 아래), `gscode-rds-connections-high`(연결 150 초과). 5분 단위, 알람·회복 모두 이메일 | 바로 |
 
 파라미터 그룹 값입니다. 앱 계정별 값(pgaudit 범위, 느린 쿼리, 임시 파일, 문장 시간)은 배포 플랫폼이 DB 제공 계정으로 `ALTER ROLE … SET`을 걸고, 아래 값은 역할에 아무것도 걸지 않았을 때의 기본값입니다.

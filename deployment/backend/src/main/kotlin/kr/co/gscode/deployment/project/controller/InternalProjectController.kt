@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.manifest.RouteEnv
 import kr.co.gscode.deployment.project.dto.CancelReviewRequest
 import kr.co.gscode.deployment.project.dto.ChangeOwnerRequest
 import kr.co.gscode.deployment.project.dto.DeployInfoResponse
+import kr.co.gscode.deployment.project.dto.DevReleaseRevertResponse
 import kr.co.gscode.deployment.project.dto.ExecutionRequest
 import kr.co.gscode.deployment.project.dto.RestartBlockerResponse
 import kr.co.gscode.deployment.project.dto.StartupFailureResponse
@@ -57,7 +58,7 @@ class InternalProjectController(
     fun execution(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: ExecutionRequest,
-    ) = internalProjectService.setExecution(projectId, checkNotNull(request.env), checkNotNull(request.running))
+    ) = internalProjectService.setExecution(projectId, checkNotNull(request.env), checkNotNull(request.running), request.operationId)
 
     /** 재시작 전 점검(S15P31A406-398). 재시작하면 띄울 release를 환경마다 점검해 띄울 수 없는 이유와 할 일을 돌려줍니다. 비어 있으면 재시작할 수 있습니다. */
     @GetMapping("/{projectId}/restart-check")
@@ -73,6 +74,12 @@ class InternalProjectController(
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) since: OffsetDateTime,
     ): ApiResponse<StartupFailureResponse> = ApiResponse(restartCheckService.startupFailure(projectId, env, since))
 
+    /** 실패한 release 정리(S15P31A406-399). 확인용 주소를 마지막으로 정상 기동한 release로 되돌리고 정리한·되돌린 release를 돌려줍니다. */
+    @PostMapping("/{projectId}/dev-release/revert")
+    fun revertDevRelease(
+        @PathVariable projectId: Long,
+    ): ApiResponse<DevReleaseRevertResponse> = ApiResponse(internalProjectService.revertDevRelease(projectId))
+
     /** 실행 자원 제거(운영 관리 최종 정리). 비활성 앱도 두 환경을 한 번에 지웁니다. 성공하면 204입니다. */
     @DeleteMapping("/{projectId}/resources")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -86,7 +93,7 @@ class InternalProjectController(
     fun cancelReview(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: CancelReviewRequest,
-    ) = internalProjectService.cancelReview(projectId, checkNotNull(request.reason), request.actorId)
+    ) = internalProjectService.cancelReview(projectId, checkNotNull(request.reason), request.actorId, request.operationId)
 
     private companion object {
         /** 운영 관리 앱 목록 한 페이지의 최대 크기와 같습니다. */

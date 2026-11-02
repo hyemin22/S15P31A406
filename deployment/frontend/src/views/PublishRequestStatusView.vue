@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { PublishRequestDetail } from '@/api/publishRequest'
 import { cancelPublishRequest, getPublishRequest, imageVersion } from '@/api/publishRequest'
+import { accessScopeLines } from '@/api/accessScope'
 import { promotionFailureLabel } from '@/api/approval'
 import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
@@ -226,6 +227,10 @@ onMounted(load)
                     <DataSourceSummary :data-source="source" :is-new="source.isNew" />
                   </li>
                 </ul>
+              </dd>
+              <dt>공개 범위</dt>
+              <dd data-testid="access-scope">
+                <p v-for="line in accessScopeLines(detail.accessScope)" :key="line">{{ line }}</p>
               </dd>
               <dt>{{ detail.status === 'APPROVED' ? '공개 주소' : '확인용 주소' }}</dt>
               <dd>

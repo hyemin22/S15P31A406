@@ -1,6 +1,7 @@
 // 배포 승인(APR-01 목록, APR-02 상세, APR-03·04 판정) API. 백엔드가 구현되어 있어 바로 호출합니다.
 // 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 상세에 더합니다.
 
+import type { AccessScope } from './accessScope'
 import { ApiError, get, getPage, post } from './http'
 import type { PublishRequestMember, RequestedDataSource } from './publishRequest'
 
@@ -74,6 +75,8 @@ export interface ApprovalDetail {
   firstRelease: boolean
   /** 요청된 데이터 소스 전부. 승인하면 전부를 허용하고, 하나라도 허용할 수 없으면 보완 요청합니다. */
   dataSources: RequestedDataSource[]
+  /** 운영 주소를 열 수 있는 대상. 공개 범위를 받기 전의 지난 요청은 사내 전체입니다. */
+  accessScope?: AccessScope | null
   status: ApprovalStatus
   requestedAt: string
   reviewer: Member | null

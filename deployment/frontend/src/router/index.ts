@@ -13,6 +13,7 @@ import ProjectTransferView from '@/views/ProjectTransferView.vue'
 import PublishRequestStatusView from '@/views/PublishRequestStatusView.vue'
 import PublishRequestView from '@/views/PublishRequestView.vue'
 import AccessDeniedView from '@/views/AccessDeniedView.vue'
+import AccountView from '@/views/AccountView.vue'
 import AiConnectionsView from '@/views/AiConnectionsView.vue'
 import OAuthConsentView from '@/views/OAuthConsentView.vue'
 import ErrorView from '@/views/ErrorView.vue'
@@ -75,10 +76,11 @@ const router = createRouter({
       children: [
         { path: '', redirect: { name: 'auth' } },
         // 내 정보. 헤더를 둔 채 보여 주어 포털 전환 · 메뉴로 돌아갈 수 있게 합니다(S15P31A406-388).
+        // 헤더의 내 정보는 사용자 정보 창으로 열고, 이 주소는 같은 내용을 화면으로 보여 줍니다(S15P31A406-417).
         {
           path: 'account',
           name: 'account',
-          component: AuthView,
+          component: AccountView,
           meta: { title: '내 정보' },
         },
         // HOME 앱 만들기(메뉴 이름만 바꾸고 주소 · 라우트 이름은 dashboard로 둡니다, S15P31A406-363). 내가 담당한 앱과 다음 할 일

@@ -20,6 +20,8 @@
 - 프론트는 `.local-certs/gscode-localhost.pem`과 키를 사용합니다. 인증서 SAN에 `gscode.localhost`, `*.gscode.localhost`, `*.dev.gscode.localhost`가 필요합니다. 인증 서버 내부 TLS 인증서는 `localhost`용을 유지합니다. CA 검증을 끄지 않습니다.
 - `AUTH_ALLOWED_ORIGINS`: 포털·관리자 두 출처만 지정합니다. `AUTH_SUCCESS_URL`은 포털의 `/auth/callback`입니다.
 - `AUTH_PUBLIC_ORIGIN`과 두 프론트의 `VITE_AUTH_BASE_URL`: `https://auth.gscode.localhost`입니다.
+- MCP 연결 중 로그인 후 돌아갈 인가 주소도 `AUTH_PUBLIC_ORIGIN`을 사용합니다. 플랫폼 JWT issuer와 내부 TLS 주소로 복귀 주소를 만들면 포털의 출처 검증에서 거절되어 연결 동의 대신 기본 화면으로 이동합니다.
+- 로컬 인증 HTTPRoute는 MCP 연결 동의에 쓰는 `/oauth2/authorize`와 도구 정보 조회 `/api/v1/oauth/clients`도 인증 서버로 전달합니다.
 - `VITE_OPS_URL`, `VITE_PORTAL_URL`, `AUTH_MCP_PORTAL_URL`, `MCP_PORTAL_URL`, `OPS_WEB_BASE_URL`을 위 표에 맞춥니다. 기존 `.env.https.local`은 기본값보다 우선하므로 과거 주소를 직접 갱신해야 합니다.
 - 두 프론트의 `OPS_API_TARGET`은 `http://localhost:18081`입니다. 포털 알림과 관리자 API가 같은 운영 백엔드를 사용해야 합니다.
 - Argo CD 루트 Application의 `env.platformOrigin`은 포털 출처로 맞춥니다. 실제 앱 HTTPRoute의 `frame-ancestors`가 변경된 것을 확인해야 합니다.

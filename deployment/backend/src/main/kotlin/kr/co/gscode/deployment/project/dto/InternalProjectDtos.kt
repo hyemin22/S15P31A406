@@ -32,6 +32,7 @@ data class ExecutionRequest(
     val env: RouteEnv?,
     @field:NotNull(message = "필수 값입니다.")
     val running: Boolean?,
+    val operationId: Long? = null,
 )
 
 /**
@@ -42,6 +43,15 @@ data class RestartBlockerResponse(
     val env: RouteEnv,
     val reason: String,
     val action: String,
+)
+
+/**
+ * 운영 관리 「실패한 release 정리」(`POST /internal/v1/projects/{projectId}/dev-release/revert`, S15P31A406-399) 결과입니다.
+ * [revertedFrom]은 정리한 실패한 release, [revertedTo]는 확인용 주소가 다시 가리키는 마지막 정상 release입니다.
+ */
+data class DevReleaseRevertResponse(
+    val revertedFrom: String,
+    val revertedTo: String,
 )
 
 /** 운영 관리 재시작·복구의 기동 실패 감지(`GET /internal/v1/projects/{projectId}/startup-failure`) 결과입니다. 실패를 찾지 못했으면 [reason]이 null입니다. */
@@ -56,6 +66,7 @@ data class CancelReviewRequest(
     val reason: String?,
     /** 앱 중지를 시작한 관리자. 시스템(정리 배치)이면 null */
     val actorId: Long?,
+    val operationId: Long? = null,
 )
 
 /** 운영 관리가 부르는 담당 현업자 변경(`PATCH /internal/v1/projects/{projectId}/owner`)의 본문입니다. */

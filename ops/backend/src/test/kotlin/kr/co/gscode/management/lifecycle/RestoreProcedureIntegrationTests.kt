@@ -69,7 +69,8 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE lifecycle_event, notification, publish_request_data_source, publish_request, app_data_source, data_source, app, " +
+            "TRUNCATE lifecycle_event, notification, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, app, " +
                 "template, member RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "admin")
@@ -96,7 +97,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
                 adminId,
                 "[비활성 복구] app-1",
                 "관리자가 백업으로 복구했습니다. 앱은 중단 상태이고, 재시작하면 다시 쓸 수 있습니다.\n" +
-                    "복구한 관리자: admin\n비활성 예정일: 2026-11-19",
+                    "복구한 관리자: admin\n삭제 예정일: 2027-01-18",
             ),
             notices().single { it.recipientId == adminId },
         )

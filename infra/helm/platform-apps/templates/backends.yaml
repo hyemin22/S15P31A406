@@ -110,6 +110,7 @@ spec:
             {{- include "platform-apps.opsBackupEnv" $ | nindent 12 }}
             {{- end }}
             {{- if eq .name "deployment-backend" }}
+            - {name: APP_IMAGE_REGISTRY, value: {{ $.Values.global.imageRegistry | quote }}}
             {{- include "platform-apps.appDbEnv" $ | nindent 12 }}
             {{- end }}
             {{- if and $.Values.opsDeploymentInternal.enabled (has .name (list "ops-backend" "deployment-backend")) }}

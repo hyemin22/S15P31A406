@@ -1,11 +1,16 @@
 package kr.co.gscode.management.lifecycle.service
 
+import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
 import kr.co.gscode.management.global.response.ErrorResponse
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.client.DevReleaseRevert
 import kr.co.gscode.management.lifecycle.domain.Operation
+import kr.co.gscode.management.lifecycle.dto.DevReleaseRevertResponse
 import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
+import kr.co.gscode.management.lifecycle.dto.RestartBlockerItem
+import kr.co.gscode.management.lifecycle.dto.RestartCheckResponse
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.service.CurrentMemberService
 import org.slf4j.LoggerFactory
@@ -44,7 +49,25 @@ class LifecycleActionService(
      * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
      * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01), 재시작 전 점검에서 띄울 수 없는 환경이 있을 때 (409, ERR-SVC-03)
      */
-    fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null, precheck = ::checkRestart)
+    fun restart(projectId: Long): OperationStartedResponse =
+        start(projectId, Operation.RESTART, reason = null, precheck = ::checkRestart) {
+            lifecycleStateService.find(projectId, LocalDate.now(clock))?.nextStageOn?.isAfter(LocalDate.now(clock)) != false
+        }
+
+    /**
+     * 중단된 앱과 전용 리소스를 영구 삭제한다(LC-03). 중단(`STOPPED`, 이전 보관 `ARCHIVED` 포함)된 앱만 받는다.
+     * 정리 배치는 복구 기한이 끝난 이전 비활성 앱(`DISPOSED`)도 같은 작업으로 지우지만, 관리자가 그 기한을 앞당기지는 않는다.
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 중단 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun delete(
+        projectId: Long,
+        reason: String,
+    ): OperationStartedResponse =
+        start(projectId, Operation.DISPOSE, reason) {
+            lifecycleStateService.find(projectId, LocalDate.now(clock))?.status in MANUALLY_DELETABLE
+        }
 
     /**
      * 비활성 앱의 백업 복구를 시작합니다(LC-04, 기능 명세서 9.3.12). 끝나면 중단(`STOPPED`) 상태가 되고, 재시작(OPS-07)하면 다시 쓸 수 있습니다.
@@ -59,6 +82,55 @@ class LifecycleActionService(
             Operation.RESTORE,
             reason = null,
         ) { lifecycleStateService.find(projectId, today)?.canRestore(today) == true }
+    }
+
+    /**
+     * 재시작 전 점검을 조회합니다(OPS-20, S15P31A406-399). 서비스 상세가 「서비스 복구」 버튼을 켤지 정하는 데 쓰고, 재시작(OPS-07)과 같은 점검(INT-07)입니다.
+     * 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시킬 때까지 확인용 주소 항목으로 막힙니다.
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01), 배포 플랫폼에 묻지 못했을 때 (502, ERR-COMMON-07)
+     */
+    fun restartCheck(projectId: Long): RestartCheckResponse {
+        currentMemberService.requireRole(MemberRole.ADMIN)
+        lifecycleStateService.find(projectId, LocalDate.now(clock)) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        val blockers =
+            try {
+                deploymentRuntimeClient.checkRestart(projectId)
+            } catch (e: Exception) {
+                log.warn("배포 플랫폼에 재시작 전 점검을 묻지 못했습니다. projectId={}", projectId, e)
+                throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+            }
+        return RestartCheckResponse(blockers.isEmpty(), blockers.map { RestartBlockerItem(it.env, it.reason, it.action) })
+    }
+
+    /**
+     * 실패한 release를 정리합니다(OPS-21, S15P31A406-399). 확인용 주소가 실패한 확인용 배포의 release를 가리키면 배포 정의를 마지막으로 정상 기동한
+     * release로 되돌립니다. 바로 끝나는 요청이라 정리 작업 기록(`lifecycle_event`)을 남기지 않고, 배포 플랫폼이 작업·심사·배포가 진행 중인지 확인합니다.
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 배포 플랫폼이 거절했을 때 (409, ERR-SVC-04, `fields`에 `{ field: 배포 플랫폼 오류 코드, reason: 이유 }`), 배포 플랫폼에 묻지 못했을 때 (502, ERR-COMMON-07)
+     */
+    fun revertDevRelease(projectId: Long): DevReleaseRevertResponse {
+        val admin = currentMemberService.requireRole(MemberRole.ADMIN)
+        lifecycleStateService.find(projectId, LocalDate.now(clock)) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        val result =
+            try {
+                deploymentRuntimeClient.revertDevRelease(projectId)
+            } catch (e: Exception) {
+                log.warn("배포 플랫폼에 실패한 release 정리를 요청하지 못했습니다. projectId={}", projectId, e)
+                throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_FAILED)
+            }
+        return when (result) {
+            is DevReleaseRevert.Reverted -> {
+                log.info("실패한 release를 정리했습니다. projectId={} from={} to={} adminId={}", projectId, result.from, result.to, admin.id)
+                DevReleaseRevertResponse(projectId, result.from, result.to)
+            }
+            is DevReleaseRevert.Refused ->
+                throw BusinessException(
+                    ErrorCode.DEV_RELEASE_NOT_REVERTED,
+                    listOf(ErrorResponse.FieldError(result.code, result.message)),
+                )
+        }
     }
 
     private fun start(
@@ -90,5 +162,10 @@ class LifecycleActionService(
             ErrorCode.RESTART_BLOCKED,
             blockers.map { ErrorResponse.FieldError(it.env.name, "${it.reason} ${it.action}") },
         )
+    }
+
+    private companion object {
+        /** 관리자가 영구 삭제할 수 있는 상태(LC-03) */
+        val MANUALLY_DELETABLE = setOf(AppStatus.STOPPED, AppStatus.ARCHIVED)
     }
 }

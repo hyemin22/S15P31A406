@@ -52,7 +52,7 @@ enum class Operation(
         LifecycleEventType.DISPOSE_STARTED,
         LifecycleEventType.DISPOSED,
         LifecycleEventType.DISPOSE_FAILED,
-        setOf(AppStatus.STOPPED, AppStatus.ARCHIVED),
+        setOf(AppStatus.STOPPED, AppStatus.ARCHIVED, AppStatus.DISPOSED),
     ),
 }
 

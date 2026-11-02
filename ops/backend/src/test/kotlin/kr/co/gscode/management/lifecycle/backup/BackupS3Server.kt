@@ -15,6 +15,8 @@ class BackupS3Server : AutoCloseable {
     )
 
     val objects = ConcurrentHashMap<String, Stored>()
+    val previousVersions = ConcurrentHashMap<String, List<String>>()
+    var failDeletes = false
     var failUploads = false
     var failHeads = false
     var puts = 0
@@ -29,6 +31,48 @@ class BackupS3Server : AutoCloseable {
     private fun respond(exchange: HttpExchange) {
         val key = exchange.requestURI.path.removePrefix("/backups/")
         when {
+            exchange.requestMethod == "GET" &&
+                exchange.requestURI.rawQuery
+                    .orEmpty()
+                    .split('&')
+                    .any { it.substringBefore('=') == "versions" } -> {
+                val prefix =
+                    exchange.requestURI.rawQuery
+                        .split('&')
+                        .firstOrNull { it.startsWith("prefix=") }
+                        ?.substringAfter('=')
+                        ?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }
+                        .orEmpty()
+                val versions =
+                    (objects.keys + previousVersions.keys).filter { it.startsWith(prefix) }.joinToString("") { name ->
+                        val ids = previousVersions[name].orEmpty() + if (objects.containsKey(name)) listOf("current") else emptyList()
+                        ids.joinToString(
+                            "",
+                        ) { "<Version><Key>$name</Key><VersionId>$it</VersionId><IsLatest>${it == "current"}</IsLatest></Version>" }
+                    }
+                xml(exchange, "<ListVersionsResult><IsTruncated>false</IsTruncated>$versions</ListVersionsResult>")
+            }
+            exchange.requestMethod == "POST" &&
+                exchange.requestURI.rawQuery
+                    .orEmpty()
+                    .startsWith("delete") -> {
+                val body = exchange.requestBody.bufferedReader().readText()
+                val entries = Regex("<Object>(.*?)</Object>").findAll(body).map { it.groupValues[1] }.toList()
+                val result =
+                    entries.joinToString("") { entry ->
+                        val name = checkNotNull(Regex("<Key>(.*?)</Key>").find(entry)).groupValues[1]
+                        val version = Regex("<VersionId>(.*?)</VersionId>").find(entry)?.groupValues?.get(1)
+                        if (failDeletes) {
+                            "<Error><Key>$name</Key><Code>AccessDenied</Code></Error>"
+                        } else {
+                            if (version == "current") objects.remove(name)
+                            previousVersions.computeIfPresent(name) { _, values -> values.filter { it != version } }
+                            deletes++
+                            "<Deleted><Key>$name</Key></Deleted>"
+                        }
+                    }
+                xml(exchange, "<DeleteResult>$result</DeleteResult>")
+            }
             exchange.requestMethod == "HEAD" -> {
                 if (failHeads) return exchange.sendResponseHeaders(403, -1)
                 val value = objects[key] ?: return exchange.sendResponseHeaders(404, -1)

@@ -251,6 +251,62 @@ class RestJenkinsClient(
             }
     }
 
+    override fun deleteAppJob(appJob: String) =
+        call {
+            require(Regex("[a-z0-9-]+-[1-9][0-9]*").matches(appJob)) { "앱 전용 Job 이름이 아닙니다" }
+            stopAppPipelines(appJob)
+            stop("앱 Job 삭제", "/job/{folder}/job/{job}/doDelete", properties.appFolder, appJob)
+        }
+
+    override fun stopAppPipelines(appJob: String) =
+        call {
+            require(Regex("[a-z0-9-]+-[1-9][0-9]*").matches(appJob))
+            // 입구 Job 대기열은 APP_JOB 파라미터로, 입구가 넘긴 앱 Job 대기열은 Job 주소로 찾는다.
+            val appJobUrl = "/job/${properties.appFolder}/job/$appJob"
+            val queued =
+                restClient
+                    .get()
+                    .uri("/queue/api/json?tree={tree}", "items[id,task[url],actions[parameters[name,value]]]")
+                    .retrieve()
+                    .body(QueueJson::class.java)
+                    ?.items
+                    .orEmpty()
+                    .filter {
+                        it.parameter("APP_JOB") == appJob ||
+                            it.task
+                                ?.url
+                                ?.trimEnd('/')
+                                ?.endsWith(appJobUrl) == true
+                    }
+            queued.mapNotNull { it.id }.forEach { stop("앱 대기열 취소", "/queue/cancelItem?id={id}", it) }
+
+            fun builds(
+                uri: String,
+                vararg values: Any,
+            ): List<BuildJson> =
+                restClient.get().uri(uri, *values).exchange { _, response ->
+                    when {
+                        response.statusCode.value() == 404 -> emptyList()
+                        response.statusCode.is2xxSuccessful ->
+                            response
+                                .bodyTo(
+                                    JobJson::class.java,
+                                )?.let { it.allBuilds ?: it.builds }
+                                .orEmpty()
+                        else -> throw failure("앱 빌드 조회", response.statusCode)
+                    }
+                }
+            val dispatch =
+                builds("/job/{job}/api/json?tree={tree}", properties.dispatchJob, "allBuilds$BUILD_FIELDS")
+                    .filter { it.inProgress && it.parameter("APP_JOB") == appJob }
+            dispatch.forEach { stop("앱 입구 빌드 중단", "/job/{job}/{number}/stop", properties.dispatchJob, it.number) }
+            val active =
+                builds("/job/{folder}/job/{job}/api/json?tree={tree}", properties.appFolder, appJob, "allBuilds$BUILD_FIELDS")
+                    .filter { it.inProgress }
+            active.forEach { stop("앱 빌드 중단", "/job/{folder}/job/{job}/{number}/stop", properties.appFolder, appJob, it.number) }
+            if (dispatch.isNotEmpty() || active.isNotEmpty()) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        }
+
     /** 첨부 파일이 없으면(파이프라인을 시작하기 전에 실패) null입니다. 형식이 틀려도 상태 조회는 되도록 null로 둡니다. */
     private fun findReport(
         appJob: String,
@@ -376,8 +432,14 @@ internal data class QueueJson(
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class QueueItemJson(
     val id: Long? = null,
+    val task: QueueTaskJson? = null,
     override val actions: List<ActionJson?> = emptyList(),
 ) : HasParameters
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+internal data class QueueTaskJson(
+    val url: String? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class JobJson(

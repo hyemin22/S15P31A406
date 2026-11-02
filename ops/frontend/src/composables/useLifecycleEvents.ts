@@ -7,10 +7,16 @@ const POLL_INTERVAL_MS = 5000
 
 /** 작업(중지·재시작·보관·복구·폐기)이 아닌 기록. 작업 도중에도 남을 수 있어 진행 여부 판단에서 뺍니다. */
 const NON_OPERATION_TYPES: LifecycleEventType[] = [
+  'BACKUP_DELETED',
+  'EXECUTION_RESUMED',
+  'EXECUTION_STOPPED',
   'OWNER_NOTIFIED',
   'ADMIN_NOTIFIED',
   'EXTENDED',
   'OWNER_CHANGED',
+  'DISPOSE_NOTIFIED',
+  // 삭제 작업이 끝나면 DISPOSED 바로 뒤에 남는 최종 정리 기록입니다.
+  'PURGED',
 ]
 
 /**

@@ -226,8 +226,9 @@ class AppServiceTokenTests {
                 ),
             ).andExpect(status().isNotFound)
         for (host in hosts) {
+            // 중지를 마친 앱의 확인용 주소는 작업이 없으면 열리므로(S15P31A406-399) 작업 중인 중지 앱으로 닫힘을 봅니다.
             for (unavailable in listOf(
-                app.copy(status = "STOPPED"),
+                app.copy(status = "STOPPED", inOperation = true),
                 app.copy(status = "ARCHIVED"),
                 app.copy(status = "DISPOSED"),
                 app.copy(developmentImage = null, publicImage = null),

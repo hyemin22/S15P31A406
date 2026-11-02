@@ -129,10 +129,10 @@ const linkAttrs = computed(() => {
 }
 
 /* border */
-.x-button--border:hover {
+.x-button--border:hover:not(:disabled) {
   background: #f1f1f1;
 }
-.x-button--border:active {
+.x-button--border:active:not(:disabled) {
   --x-button-border: #000000b3;
 }
 .x-button--border.x-button--primary {
@@ -143,7 +143,7 @@ const linkAttrs = computed(() => {
 .x-button--border.x-button--primary.x-button--has-icon {
   padding-left: var(--x-spacing-sm);
 }
-.x-button--border.x-button--primary:active {
+.x-button--border.x-button--primary:active:not(:disabled) {
   --x-button-fg: var(--x-color-bg-primary-active);
   --x-button-border: var(--x-color-bg-primary-active);
 }
@@ -175,17 +175,17 @@ const linkAttrs = computed(() => {
   --x-button-bg: var(--x-color-bg-primary);
   --x-button-fg: var(--x-color-fg-primary-invert);
 }
-.x-button--solid.x-button--primary:hover {
+.x-button--solid.x-button--primary:hover:not(:disabled) {
   --x-button-bg: var(--x-color-bg-primary-hover);
 }
-.x-button--solid.x-button--primary:active {
+.x-button--solid.x-button--primary:active:not(:disabled) {
   --x-button-bg: var(--x-color-bg-primary-active);
 }
 .x-button--solid.x-button--neutral {
   --x-button-bg: var(--x-color-fg-neutral-bold);
   --x-button-fg: var(--x-color-fg-primary-invert);
 }
-.x-button--solid.x-button--neutral:hover {
+.x-button--solid.x-button--neutral:hover:not(:disabled) {
   --x-button-bg: #000000;
 }
 .x-button--solid.x-button--error {
@@ -196,14 +196,14 @@ const linkAttrs = computed(() => {
   --x-button-bg: var(--x-color-bg-warning);
   --x-button-fg: var(--x-color-fg-neutral-bold);
 }
-.x-button--solid.x-button--warning:hover {
+.x-button--solid.x-button--warning:hover:not(:disabled) {
   --x-button-bg: var(--x-color-bg-warning-hover);
 }
 .x-button--solid.x-button--success {
   --x-button-bg: var(--x-color-fg-success);
   --x-button-fg: var(--x-color-fg-primary-invert);
 }
-.x-button--solid:not(.x-button--neutral, .x-button--warning, .x-button--primary):hover {
+.x-button--solid:not(.x-button--neutral, .x-button--warning, .x-button--primary):hover:not(:disabled) {
   filter: brightness(0.92);
 }
 
@@ -212,7 +212,7 @@ const linkAttrs = computed(() => {
   --x-button-border: transparent;
   --x-button-bg: transparent;
 }
-.x-button--borderless:hover {
+.x-button--borderless:hover:not(:disabled) {
   --x-button-bg: var(--x-color-bg-hover);
 }
 .x-button--borderless.x-button--primary {

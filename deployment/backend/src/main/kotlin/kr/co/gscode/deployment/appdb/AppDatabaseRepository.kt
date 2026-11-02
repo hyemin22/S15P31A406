@@ -64,6 +64,23 @@ class AppDatabaseRepository(
 
     fun get(id: Long): AppDatabase = find(id) ?: throw IllegalArgumentException("앱 DB가 없습니다: $id")
 
+    /** 보존된 배포 정의에 적힌 DB를 찾는다. 다른 앱의 DB는 반환하지 않는다. */
+    fun findByName(
+        appId: Long,
+        name: String,
+    ): AppDatabase? = jdbc.query("SELECT * FROM app_database WHERE app_id = ? AND name = ?", MAPPER, appId, name).singleOrNull()
+
+    /** 중단 복구 때 원래 이름으로 용량을 다시 예약한다. 예약 잠금 안에서만 부른다. */
+    fun reserveDropped(id: Long): AppDatabase {
+        val updated =
+            jdbc.update(
+                "UPDATE app_database SET status = 'CREATING', dropped_at = NULL WHERE app_database_id = ? AND status = 'DROPPED'",
+                id,
+            )
+        check(updated == 1) { "삭제한 앱 DB만 다시 예약할 수 있습니다" }
+        return get(id)
+    }
+
     fun findActive(
         appId: Long,
         env: AppDbEnv,

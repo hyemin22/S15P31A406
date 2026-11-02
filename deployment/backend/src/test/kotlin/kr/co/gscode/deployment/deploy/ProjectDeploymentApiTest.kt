@@ -92,6 +92,9 @@ class ProjectDeploymentApiTest(
             jsonPath("$.data.status") { value("PENDING") }
             jsonPath("$.data.imageName") { value("gscode/oil-stock:12") }
             jsonPath("$.data.dataSourceIds") { value(contains(dataSourceId.toInt())) }
+            jsonPath("$.data.accessScope.companyWide") { value(true) }
+            jsonPath("$.data.accessScope.departments") { isEmpty() }
+            jsonPath("$.data.accessScope.members") { isEmpty() }
             jsonPath("$.data.requestedAt") { isNotEmpty() }
         }
 
@@ -144,7 +147,7 @@ class ProjectDeploymentApiTest(
     fun `DEP-02 소유자만 요청할 수 있고, 없는 데이터 소스나 빈 값은 받지 않는다`() {
         release(otherId, releaseBody()).andExpect { error(403, "ERR-COMMON-03") }
         release(ownerId, releaseBody(dataSourceIds = "[999999]")).andExpect { error(404, "ERR-PROJ-05") }
-        release(ownerId, """{"imageName": "gscode/oil-stock:12", "changeLog": " "}""").andExpect {
+        release(ownerId, """{"imageName": "gscode/oil-stock:12", "changeLog": " ", "accessScope": {"companyWide": true}}""").andExpect {
             error(400, "ERR-COMMON-01")
             jsonPath("$.error.fields[0].field") { value("changeLog") }
         }
@@ -159,6 +162,77 @@ class ProjectDeploymentApiTest(
     }
 
     @Test
+    fun `DEP-02 공개 범위를 저장하고 이름순으로 돌려준다`() {
+        jdbcTemplate.update("UPDATE member SET department = '재무팀' WHERE member_id IN (?, ?)", ownerId, otherId)
+        val second = insertMember("가나다", department = "영업팀")
+        val inactive = insertMember("퇴사자", department = "인사팀")
+        jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", inactive)
+        val scope = """{"companyWide": false, "departments": [" 재무팀 ", "영업팀", "재무팀"], "memberIds": [$otherId, $second, $otherId]}"""
+
+        release(ownerId, releaseBody(accessScope = scope)).andExpect {
+            status { isAccepted() }
+            jsonPath("$.data.accessScope.companyWide") { value(false) }
+            jsonPath("$.data.accessScope.departments") { value(contains("영업팀", "재무팀")) }
+            // 이름순(other, 가나다)입니다.
+            jsonPath("$.data.accessScope.members[0].memberId") { value(otherId) }
+            jsonPath("$.data.accessScope.members[0].department") { value("재무팀") }
+            jsonPath("$.data.accessScope.members[1].memberId") { value(second) }
+            jsonPath("$.data.accessScope.members[1].name") { value("가나다") }
+            jsonPath("$.data.accessScope.members[1].department") { value("영업팀") }
+            jsonPath("$.data.accessScope.members.length()") { value(2) }
+        }
+
+        entityManager.flush()
+        assertEquals(false, jdbcTemplate.queryForObject("SELECT access_company_wide FROM publish_request", Boolean::class.java))
+        assertEquals(
+            listOf("영업팀", "재무팀"),
+            jdbcTemplate.queryForList("SELECT department FROM publish_request_access_department ORDER BY department", String::class.java),
+        )
+        assertEquals(
+            listOf(otherId, second).sorted(),
+            jdbcTemplate.queryForList("SELECT member_id FROM publish_request_access_member ORDER BY member_id", Long::class.java),
+        )
+    }
+
+    @Test
+    fun `DEP-02 공개 범위가 없거나 모두 비었거나 고를 수 없는 대상이면 400이고 저장하지 않는다`() {
+        jdbcTemplate.update("UPDATE member SET department = '재무팀' WHERE member_id = ?", otherId)
+        val inactive = insertMember("퇴사자", department = "인사팀")
+        jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", inactive)
+
+        release(ownerId, """{"imageName": "gscode/oil-stock:12", "changeLog": "로그인 추가"}""").andExpect {
+            invalidField("accessScope", "필수 값입니다.")
+        }
+        release(ownerId, releaseBody(accessScope = """{"companyWide": false, "departments": [], "memberIds": []}""")).andExpect {
+            invalidField("accessScope", "공개 범위를 하나 이상 고르세요.")
+        }
+        release(ownerId, releaseBody(accessScope = "{}")).andExpect { invalidField("accessScope", "공개 범위를 하나 이상 고르세요.") }
+        // 활동 중인 회원이 없는 부서(퇴사자만 있는 부서 포함)와 빈 부서 이름은 고를 수 없습니다.
+        release(ownerId, releaseBody(accessScope = """{"departments": ["재무팀", "없는팀", "인사팀"]}""")).andExpect {
+            invalidField("accessScope.departments", "활동 중인 회원이 없는 부서입니다: 없는팀, 인사팀")
+        }
+        release(ownerId, releaseBody(accessScope = """{"departments": [" "]}""")).andExpect {
+            invalidField("accessScope.departments", "부서 이름은 1~100자여야 합니다.")
+        }
+        release(ownerId, releaseBody(accessScope = """{"departments": ["${"가".repeat(101)}"]}""")).andExpect {
+            invalidField("accessScope.departments", "부서 이름은 1~100자여야 합니다.")
+        }
+        val tooManyDepartments = (1..51).joinToString { "\"팀$it\"" }
+        release(ownerId, releaseBody(accessScope = """{"departments": [$tooManyDepartments]}""")).andExpect {
+            invalidField("accessScope.departments", "부서는 50개까지 고를 수 있습니다.")
+        }
+        release(ownerId, releaseBody(accessScope = """{"memberIds": [$otherId, $inactive, 999999]}""")).andExpect {
+            invalidField("accessScope.memberIds", "활동 중인 회원이 아닙니다: $inactive, 999999")
+        }
+        val tooManyMembers = (1..201).joinToString()
+        release(ownerId, releaseBody(accessScope = """{"memberIds": [$tooManyMembers]}""")).andExpect {
+            invalidField("accessScope.memberIds", "사용자는 200명까지 고를 수 있습니다.")
+        }
+
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM publish_request", Int::class.java))
+    }
+
+    @Test
     fun `공개 심사 중에는 개발 배포를 요청할 수 없다`() {
         release(ownerId, releaseBody()).andExpect { status { isAccepted() } }
 
@@ -167,8 +241,8 @@ class ProjectDeploymentApiTest(
     }
 
     @Test
-    fun `중지된 앱이나 운영 관리가 정리 중인 앱에는 개발 배포와 공개 배포 요청을 받지 않는다`() {
-        jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", projectId)
+    fun `보관된 앱이나 운영 관리가 정리 중인 앱에는 개발 배포와 공개 배포 요청을 받지 않는다`() {
+        jdbcTemplate.update("UPDATE app SET status = 'ARCHIVED' WHERE app_id = ?", projectId)
         // JDBC로 바꾼 상태를 다시 읽도록 테스트 트랜잭션에 올라간 엔티티를 비운다(실제 요청은 요청마다 트랜잭션이 따로임).
         entityManager.clear()
         dev(ownerId, """{"gitRef": "main"}""").andExpect { error(409, "ERR-SVC-01") }
@@ -186,10 +260,49 @@ class ProjectDeploymentApiTest(
         dev(ownerId, """{"gitRef": "main"}""").andExpect { status { isAccepted() } }
     }
 
+    @Test
+    fun `중지를 마친 앱은 개발 배포를 받고 마지막 사용 일시를 남겨 삭제 예정일을 미룬다`() {
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", projectId)
+        jdbcTemplate.update(
+            "UPDATE app SET status = 'STOPPED', last_accessed_at = now() - interval '40 days' WHERE app_id = ?",
+            projectId,
+        )
+        entityManager.clear()
+
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { status { isAccepted() } }
+
+        assertEquals(listOf("main"), jenkins.triggered.map { it.gitRef })
+        entityManager.flush()
+        assertEquals(
+            true,
+            jdbcTemplate.queryForObject(
+                "SELECT last_accessed_at > now() - interval '1 minute' FROM app WHERE app_id = ?",
+                Boolean::class.java,
+                projectId,
+            ),
+        )
+        assertEquals("STOPPED", jdbcTemplate.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, projectId))
+
+        // 운영 관리 작업(삭제 등)이 진행 중이면 다시 받지 않습니다.
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'DISPOSE_STARTED')", projectId)
+        entityManager.clear()
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { error(409, "ERR-SVC-01") }
+    }
+
+    @Test
+    fun `폐기된 앱은 개발 배포와 공개 배포 요청을 받지 않는다`() {
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED' WHERE app_id = ?", projectId)
+        entityManager.clear()
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { error(404, "ERR-PROJ-01") }
+        release(ownerId, releaseBody()).andExpect { error(404, "ERR-PROJ-01") }
+        assertTrue(jenkins.triggered.isEmpty())
+    }
+
     private fun releaseBody(
         imageName: String = "gscode/oil-stock:12",
         dataSourceIds: String = "[]",
-    ) = """{"imageName": "$imageName", "changeLog": " 로그인 추가 ", "dataSourceIds": $dataSourceIds}"""
+        accessScope: String = """{"companyWide": true}""",
+    ) = """{"imageName": "$imageName", "changeLog": " 로그인 추가 ", "dataSourceIds": $dataSourceIds, "accessScope": $accessScope}"""
 
     private fun dev(
         memberId: Long,
@@ -220,12 +333,29 @@ class ProjectDeploymentApiTest(
         jsonPath("$.error.code") { value(code) }
     }
 
-    private fun insertMember(name: String): Long =
-        queryForId(
-            """
-            INSERT INTO member (name, sso_subject, email)
-            VALUES ('$name', 'sso-$name', '$name@example.com') RETURNING member_id
-            """.trimIndent(),
+    private fun MockMvcResultMatchersDsl.invalidField(
+        field: String,
+        reason: String,
+    ) {
+        error(400, "ERR-COMMON-01")
+        jsonPath("$.error.fields.length()") { value(1) }
+        jsonPath("$.error.fields[0].field") { value(field) }
+        jsonPath("$.error.fields[0].reason") { value(reason) }
+    }
+
+    private fun insertMember(
+        name: String,
+        department: String? = null,
+    ): Long =
+        checkNotNull(
+            jdbcTemplate.queryForObject(
+                "INSERT INTO member (name, sso_subject, email, department) VALUES (?, ?, ?, ?) RETURNING member_id",
+                Long::class.java,
+                name,
+                "sso-$name",
+                "$name@example.com",
+                department,
+            ),
         )
 
     private fun queryForId(sql: String): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java))

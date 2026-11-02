@@ -3,6 +3,20 @@
 // 파라미터 이름은 deployment/backend의 RestJenkinsClient와 맞춥니다.
 folder('apps') {
   description('앱마다 하나씩 두는 파이프라인 Job입니다. 입구 Job(gscode-dispatch)이 만들고 갱신하므로 화면에서 고치지 않습니다.')
+  // 배포 플랫폼은 앱 최종 삭제 때 이 폴더 안의 앱 Job만 지웁니다(INT-10). 나머지 권한은 전역 설정(casc/jenkins.yaml)을 그대로 받습니다.
+  properties {
+    authorizationMatrix {
+      inheritanceStrategy {
+        inheriting()
+      }
+      entries {
+        user {
+          name('gscode-platform')
+          permissions(['Job/Delete'])
+        }
+      }
+    }
+  }
 }
 
 pipelineJob('gscode-dispatch') {

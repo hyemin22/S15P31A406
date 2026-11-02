@@ -27,7 +27,16 @@ import {
 } from '@/api/service'
 import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { ApiError, errorMessage } from '@/api/client'
-import { extendService, restartService, restoreService, stopService } from '@/api/lifecycle'
+import {
+  deleteService,
+  extendService,
+  getRestartCheck,
+  restartService,
+  restoreService,
+  revertDevRelease,
+  stopService,
+  type RestartCheck,
+} from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
   formatDate,
@@ -62,11 +71,21 @@ const STAGE_INFO: Record<
   Exclude<Stage, 'ACTIVE'>,
   { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
 > = {
-  INACTIVE: { label: '미접속', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
-  STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '비활성 예정일' },
-  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 30일이 지나 다음 정리 배치에서 비활성이 됩니다.
-  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '비활성 예정일' },
-  DISPOSED: { label: '비활성', tone: 'neutral', enteredOn: '비활성일', nextStageOn: '백업 삭제일' },
+  INACTIVE: {
+    label: '미접속',
+    tone: 'warning',
+    enteredOn: '예고 시작일',
+    nextStageOn: '중단 예정일',
+  },
+  STOPPED: { label: '중단', tone: 'disabled', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
+  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 앱과 같이 다룹니다(재시작만 없음).
+  ARCHIVED: { label: '중단', tone: 'disabled', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
+  DISPOSED: {
+    label: '삭제',
+    tone: 'disabled',
+    enteredOn: '삭제일',
+    nextStageOn: '이전 백업 만료일',
+  },
 }
 
 const service = ref<ServiceDetail | null>(null)
@@ -93,6 +112,7 @@ async function load() {
   if (detail.status === 'fulfilled') {
     service.value = detail.value
     loadError.value = null
+    loadRestartCheck(seq)
   } else {
     service.value = null
     loadError.value = errorMessage(detail.reason, '서비스를 찾을 수 없습니다.')
@@ -171,7 +191,8 @@ const lifecycleRows = computed(() => {
     value: box.nextStageOn ? `${formatMonthDay(box.nextStageOn)}${daysText(box.daysLeft)}` : '—',
   })
   // 백업은 비활성으로 데이터를 지우기 직전에 만듭니다(기능 명세서 9.3.5).
-  if (box.stage === 'DISPOSED') rows.push({ label: '비활성 전 백업', value: backupText(box) })
+  if (box.stage === 'STOPPED' || box.stage === 'DISPOSED')
+    rows.push({ label: '보관한 데이터 백업', value: backupText(box) })
   return rows
 })
 
@@ -193,9 +214,9 @@ const lastFailure = computed(() => {
 // 정리 작업(OPS-06 중단, OPS-07 재시작, LC-04 백업 복구)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
 // 중단은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구·연장은 확인만 받습니다.
 // 연장은 바로 끝나는 요청(200)이라 결과 기록(done·failed)을 기다리지 않습니다.
-type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND'>
+type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'RESTORE' | 'DELETE' | 'EXTEND'>
 
-const ACTION_ORDER: LifecycleAction[] = ['RESTORE', 'RESTART', 'EXTEND', 'STOP']
+const ACTION_ORDER: LifecycleAction[] = ['RESTORE', 'RESTART', 'EXTEND', 'STOP', 'DELETE']
 
 const ACTIONS: Record<
   LifecycleAction,
@@ -222,7 +243,7 @@ const ACTIONS: Record<
     submit: '중단',
     destructive: true,
     description:
-      '을(를) 중단합니다. 주소를 닫고 실행을 멈춥니다(서버 다운). 코드와 데이터는 그대로 두며, 30일 안에 재시작하지 않으면 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.',
+      '을(를) 중단합니다. 데이터를 백업한 뒤 실행과 DB 공간을 회수합니다. 코드와 복구 설정은 보관하며, 중단 후 90일이 지나면 저장소와 백업을 포함한 전용 리소스를 영구 삭제합니다.',
     reasonLabel: '중단 사유',
     placeholder: '예: 사용 부서 요청으로 중단',
     start: stopService,
@@ -231,18 +252,18 @@ const ACTIONS: Record<
     failed: { type: 'STOP_FAILED', text: '중단하지 못했습니다.' },
   },
   RESTART: {
-    button: '서비스 재시작',
-    title: '서비스 재시작',
-    submit: '재시작',
+    button: '서비스 복구',
+    title: '서비스 복구',
+    submit: '복구',
     destructive: false,
     description:
-      '을(를) 다시 켭니다. 실행을 재개하고 기동을 확인한 뒤 주소를 다시 엽니다. 기동 확인까지 최대 약 6분 걸립니다.',
+      '을(를) 보관한 데이터와 기존 버전으로 복구합니다. 정상 동작을 확인한 뒤 주소를 열고 중단 백업을 삭제합니다. 복구 공간이 부족하거나 기동에 실패하면 백업을 보관합니다.',
     reasonLabel: null,
     placeholder: '',
     start: (projectId) => restartService(projectId),
-    started: '재시작을 요청했습니다.',
-    done: { type: 'RESTARTED', text: '재시작을 마쳤습니다.' },
-    failed: { type: 'RESTART_FAILED', text: '재시작하지 못했습니다.' },
+    started: '복구를 요청했습니다.',
+    done: { type: 'RESTARTED', text: '복구를 마쳤습니다.' },
+    failed: { type: 'RESTART_FAILED', text: '복구하지 못했습니다.' },
   },
   RESTORE: {
     button: '백업으로 복구',
@@ -250,13 +271,27 @@ const ACTIONS: Record<
     submit: '복구',
     destructive: false,
     description:
-      '을(를) 비활성화 때 만든 백업으로 복구합니다. 앱 데이터를 되살리고 중단 상태로 돌리며, 재시작하면 다시 쓸 수 있습니다. 복구한 날부터 30일 안에 재시작하지 않으면 다시 비활성으로 바꿉니다.',
+      '을(를) 비활성화 때 만든 백업으로 복구합니다. 앱 데이터를 되살리고 중단 상태로 돌리며, 재시작하면 다시 쓸 수 있습니다. 복구한 날부터 90일 안에 실행을 재개하지 않으면 전용 리소스를 영구 삭제합니다.',
     reasonLabel: null,
     placeholder: '',
     start: (projectId) => restoreService(projectId),
     started: '백업 복구를 요청했습니다.',
     done: { type: 'RESTORED', text: '백업 복구를 마쳤습니다. 재시작하면 다시 쓸 수 있습니다.' },
     failed: { type: 'RESTORE_FAILED', text: '백업으로 복구하지 못했습니다.' },
+  },
+  DELETE: {
+    button: '서비스 삭제',
+    title: '서비스 영구 삭제',
+    submit: '영구 삭제',
+    destructive: true,
+    description:
+      '의 저장소·이미지·데이터 백업과 전용 리소스를 영구 삭제합니다. 삭제 후에는 복구할 수 없습니다.',
+    reasonLabel: '삭제 사유',
+    placeholder: '예: 업무 종료로 영구 삭제',
+    start: deleteService,
+    started: '영구 삭제를 시작했습니다.',
+    done: { type: 'DISPOSED', text: '서비스와 전용 리소스를 삭제했습니다.' },
+    failed: { type: 'DISPOSE_FAILED', text: '삭제하지 못했습니다.' },
   },
   EXTEND: {
     button: '사용 기간 연장',
@@ -278,20 +313,106 @@ const actionReason = ref('')
 const reasonError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
 const submitting = ref(false)
-/** details는 재시작 전 점검(ERR-SVC-03)에서 띄울 수 없는 환경마다의 이유와 할 일입니다(S15P31A406-398). */
-const notice = ref<{ text: string; failed: boolean; details?: string[] } | null>(null)
+/** 재시작 전 점검(ERR-SVC-03)이 알려 준, 띄울 수 없는 환경 하나의 이유와 할 일입니다(S15P31A406-398). */
+interface RestartBlocker {
+  env: string
+  reason: string
+}
+const notice = ref<{ text: string; failed: boolean; details?: RestartBlocker[] } | null>(null)
 
 /** 재시작 전 점검이 알려 준 환경 이름입니다. */
 const RESTART_ENV_LABELS: Record<string, string> = { DEV: '확인용 주소', PROD: '공개 주소' }
 
-function restartBlockers(error: ApiError): string[] {
+function restartBlockers(error: ApiError): RestartBlocker[] {
   if (error.code !== 'ERR-SVC-03') return []
-  return error.fields.map((f) => `${RESTART_ENV_LABELS[f.field] ?? f.field}: ${f.reason}`)
+  return error.fields.map((f) => ({
+    env: RESTART_ENV_LABELS[f.field] ?? f.field,
+    reason: f.reason,
+  }))
 }
 
 const visibleActions = computed(() =>
   ACTION_ORDER.filter((action) => service.value?.allowedActions.includes(action)),
 )
+
+// 재시작 전 점검(OPS-20, S15P31A406-399). 복구할 수 있는 앱이면 미리 물어, 띄울 수 없는 환경이 있으면 복구 버튼을 막고 이유와 할 일을 보여 줍니다.
+// 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 켜집니다. 묻지 못하면 막지 않고, 복구 요청이 같은 점검을 다시 합니다.
+const restartCheck = ref<RestartCheck | null>(null)
+
+async function loadRestartCheck(seq: number) {
+  restartCheck.value = null
+  const detail = service.value
+  if (!detail?.allowedActions.includes('RESTART') || detail.currentOperation) return
+  try {
+    const check = await getRestartCheck(props.projectId)
+    if (seq === loadSeq) restartCheck.value = check
+  } catch {
+    // 점검을 못 받아도 복구 버튼은 그대로 둡니다.
+  }
+}
+
+const restartBlocked = computed(() => restartCheck.value?.ready === false)
+const pendingRestartBlockers = computed(() =>
+  (restartCheck.value?.blockers ?? []).map((b) => ({
+    env: RESTART_ENV_LABELS[b.env] ?? b.env,
+    reason: `${b.reason} ${b.action}`,
+  })),
+)
+
+function actionDisabled(action: LifecycleAction): boolean {
+  return (
+    history.inProgress.value ||
+    submitting.value ||
+    service.value?.currentOperation != null ||
+    (action === 'RESTART' && restartBlocked.value)
+  )
+}
+
+// 실패한 release 정리(OPS-21, S15P31A406-399). 확인용 주소가 실패한 확인용 배포를 가리키면 마지막 정상 release로 되돌립니다.
+// 관리자 화면(할 수 있는 작업이 있는 앱)이고 확인용 주소가 있을 때만 둡니다. 되돌릴 것이 없으면 서버가 이유와 함께 거절합니다.
+const revertDialogOpen = ref(false)
+const revertSubmitting = ref(false)
+const revertError = ref<string | null>(null)
+const canRevertDevRelease = computed(
+  () =>
+    (service.value?.allowedActions.length ?? 0) > 0 &&
+    (service.value?.environments.some((env) => env.env === 'DEV') ?? false),
+)
+
+function setRevertDialog(open: boolean) {
+  if (!open && revertSubmitting.value) return
+  revertDialogOpen.value = open
+  if (open) revertError.value = null
+}
+
+async function submitRevert() {
+  revertSubmitting.value = true
+  revertError.value = null
+  notice.value = null
+  try {
+    const result = await revertDevRelease(props.projectId)
+    revertDialogOpen.value = false
+    notice.value = {
+      text: `확인용 주소를 마지막으로 정상 기동한 release(${result.revertedTo})로 되돌렸습니다. 정리한 release: ${result.revertedFrom}`,
+      failed: false,
+    }
+    await load()
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      // 409: 되돌릴 것이 없거나 작업·심사·배포가 진행 중입니다. 배포 플랫폼이 준 이유를 화면 위쪽 안내로 보여 줍니다.
+      revertDialogOpen.value = false
+      notice.value = {
+        text: error.fields[0]?.reason ?? errorMessage(error, '서비스를 찾을 수 없습니다.'),
+        failed: true,
+      }
+      await load()
+    } else {
+      revertError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+    }
+  } finally {
+    revertSubmitting.value = false
+  }
+}
 
 const history = useLifecycleEvents(computed(() => props.projectId))
 
@@ -815,7 +936,7 @@ watch(
           <StatusBadge :tone="STATUS_INFO[service.status].tone">
             {{ STATUS_INFO[service.status].label }}
           </StatusBadge>
-          <StatusBadge v-if="service.reviewing" tone="warning">심사 중</StatusBadge>
+          <StatusBadge v-if="service.reviewing" tone="challenge">심사 중</StatusBadge>
           <StatusBadge v-if="service.currentOperation" tone="info">
             {{ OPERATION_LABEL[service.currentOperation.operation] }} 진행 중
           </StatusBadge>
@@ -830,11 +951,23 @@ watch(
             @click="setOwnerDialog(true)"
           />
           <x-button
+            v-if="canRevertDevRelease"
+            icon="reverse-left"
+            text="실패한 release 정리"
+            :disabled="
+              history.inProgress.value ||
+              submitting ||
+              revertSubmitting ||
+              service.currentOperation !== null
+            "
+            @click="setRevertDialog(true)"
+          />
+          <x-button
             v-for="action in visibleActions"
             :key="action"
             :text="ACTIONS[action].button"
             :color="ACTIONS[action].destructive ? 'error' : 'primary'"
-            :disabled="history.inProgress.value || submitting || service.currentOperation !== null"
+            :disabled="actionDisabled(action)"
             @click="setDialog(action, true)"
           />
         </x-box>
@@ -947,16 +1080,68 @@ watch(
       </template>
     </x-modal>
 
-    <p
+    <x-modal
+      v-if="canRevertDevRelease"
+      :open="revertDialogOpen"
+      title="실패한 release 정리"
+      size="medium"
+      alert
+      :closable="false"
+      @update:open="setRevertDialog"
+    >
+      <p>
+        {{ service.name }}의 확인용 주소가 실패한 확인용 배포를 가리키면, 배포 정의를 마지막으로
+        정상 기동한 release로 되돌립니다. 실패한 release는 지웁니다. 공개 주소와 앱 상태는 바꾸지
+        않습니다.
+      </p>
+      <p v-if="revertError" class="x-fc--error" role="alert">{{ revertError }}</p>
+      <template #action>
+        <x-button text="취소" :disabled="revertSubmitting" @click="setRevertDialog(false)" />
+        <x-button shape="solid" color="primary" :disabled="revertSubmitting" @click="submitRevert">
+          {{ revertSubmitting ? '요청 중…' : '정리' }}
+        </x-button>
+      </template>
+    </x-modal>
+
+    <div
+      v-if="restartBlocked && !notice"
+      class="notice-box notice-box--warning"
+      role="status"
+      data-testid="restart-blockers"
+    >
+      <x-icon icon="alert-triangle" size="sm" class="notice-box__icon" />
+      <div class="notice-box__body">
+        <p class="notice-box__text">복구하기 전에 할 일이 있어 서비스 복구 버튼을 막았습니다.</p>
+        <ul class="notice-box__details">
+          <li v-for="detail in pendingRestartBlockers" :key="detail.env + detail.reason">
+            <b>{{ detail.env }}</b>
+            <span>{{ detail.reason }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div
       v-if="notice"
-      :class="notice.failed ? 'x-fc--error' : 'x-fc--success'"
+      class="notice-box"
+      :class="notice.failed ? 'notice-box--error' : 'notice-box--success'"
       :role="notice.failed ? 'alert' : 'status'"
     >
-      {{ notice.text }}
-    </p>
-    <ul v-if="notice?.details?.length" class="notice-details x-fc--error">
-      <li v-for="detail in notice.details" :key="detail">{{ detail }}</li>
-    </ul>
+      <x-icon
+        :icon="notice.failed ? 'alert-circle' : 'check-circle'"
+        size="sm"
+        class="notice-box__icon"
+      />
+      <div class="notice-box__body">
+        <p class="notice-box__text">{{ notice.text }}</p>
+        <ul v-if="notice.details?.length" class="notice-box__details">
+          <li v-for="detail in notice.details" :key="detail.env">
+            <b>{{ detail.env }}</b>
+            <span>{{ detail.reason }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
     <p v-if="lastFailure" class="failure-box" role="status">
       {{ lastFailure }}
     </p>
@@ -967,7 +1152,7 @@ watch(
           <dt class="x-fc--secondary">담당자</dt>
           <dd class="info-grid__owner">
             {{ memberLabel(service.owner) }}
-            <StatusBadge v-if="service.owner.retired" tone="neutral">퇴사</StatusBadge>
+            <StatusBadge v-if="service.owner.retired" tone="disabled">퇴사</StatusBadge>
           </dd>
         </div>
         <div v-for="item in infoItems" :key="item.label" class="info-grid__item">
@@ -1454,9 +1639,54 @@ watch(
   justify-content: space-between;
   gap: var(--x-spacing-sm);
 }
-.notice-details {
+/* 작업 결과 안내: 데이터 소스 화면의 안내 상자와 같은 모양입니다. */
+.notice-box {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border-radius: var(--x-radius-lg);
+}
+.notice-box--success {
+  background: var(--x-color-badge-success-bg);
+  color: var(--x-color-badge-success-fg);
+}
+.notice-box--error {
+  background: var(--x-color-bg-error-tint);
+  color: var(--x-color-fg-error);
+}
+.notice-box--warning {
+  background: var(--x-color-badge-warning-bg);
+  color: var(--x-color-badge-warning-fg);
+}
+.notice-box__icon {
+  flex-shrink: 0;
+  margin-top: var(--x-spacing-2xs);
+}
+.notice-box__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-sm);
+  min-width: 0;
+}
+.notice-box__text {
   margin: 0;
-  padding-left: var(--x-spacing-lg);
+  font-weight: 600;
+}
+.notice-box__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notice-box__details li {
+  display: flex;
+  gap: var(--x-spacing-sm);
+}
+.notice-box__details b {
+  flex-shrink: 0;
 }
 .failure-box {
   padding: var(--x-spacing-md) var(--x-spacing-lg);

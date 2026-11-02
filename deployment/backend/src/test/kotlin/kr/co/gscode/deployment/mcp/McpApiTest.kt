@@ -81,7 +81,16 @@ class McpApiTest(
         rules.reset()
         appLogs.reset()
         appEnv.reset()
-        listOf("publish_request", "app_data_source", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        listOf(
+            "publish_request_access_member",
+            "publish_request_access_department",
+            "publish_request_data_source",
+            "publish_request",
+            "app_data_source",
+            "app",
+            "template",
+            "member",
+        ).forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test
@@ -254,12 +263,52 @@ class McpApiTest(
                 .path("destructiveHint")
                 .asBoolean(),
         )
+        val release = tools.single { it.path("name").asString() == "request_release_deploy" }
+        assertTrue(
+            release
+                .path("_meta")
+                .path("anthropic/requiresUserInteraction")
+                .asBoolean(),
+        )
+        // 공개 범위는 REST와 같은 모양의 필수 객체이고, 안의 필드도 도구 스키마로 알려 줍니다(S15P31A406-418).
+        val releaseSchema = release.path("inputSchema")
+        assertTrue(releaseSchema.path("required").values().any { it.asString() == "accessScope" })
+        val accessScope = releaseSchema.path("properties").path("accessScope")
+        assertEquals("object", accessScope.path("type").asString())
+        assertTrue(accessScope.path("description").asString().contains("search_members"))
+        assertEquals(setOf("companyWide", "departments", "memberIds"), accessScope.path("properties").propertyNames().toSet())
+        assertEquals(
+            "boolean",
+            accessScope
+                .path("properties")
+                .path("companyWide")
+                .path("type")
+                .asString(),
+        )
+        assertEquals(
+            "integer",
+            accessScope
+                .path("properties")
+                .path("memberIds")
+                .path("items")
+                .path("type")
+                .asString(),
+        )
+        assertEquals(
+            setOf("keyword"),
+            tools
+                .single { it.path("name").asString() == "search_members" }
+                .path("inputSchema")
+                .path("required")
+                .values()
+                .map { it.asString() }
+                .toSet(),
+        )
         assertTrue(
             tools
-                .single {
-                    it.path("name").asString() == "request_release_deploy"
-                }.path("_meta")
-                .path("anthropic/requiresUserInteraction")
+                .single { it.path("name").asString() == "list_departments" }
+                .path("annotations")
+                .path("readOnlyHint")
                 .asBoolean(),
         )
     }
@@ -332,6 +381,58 @@ class McpApiTest(
                 .asString()
                 .startsWith("ERR-COMMON-03"),
         )
+    }
+
+    @Test
+    fun `공개 범위의 부서·사용자를 도구로 찾고 공개 요청에 같은 모양으로 넣는다`() {
+        jdbcTemplate.update("UPDATE member SET department = '재무팀-mcp' WHERE member_id = ?", otherId)
+        jdbcTemplate.update(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain, develop_image_name)
+            VALUES ('유류 재고', 'FE_ONLY', 'DASHBOARD', ?, ?, 'oil-stock', 'gscode/oil-stock:12')
+            """.trimIndent(),
+            ownerId,
+            templateId,
+        )
+        val projectId = queryForId("SELECT app_id FROM app WHERE domain = 'oil-stock'")
+
+        val departments = tool("list_departments", "{}")
+        assertFalse(departments.path("isError").asBoolean(), departments.toString())
+        assertTrue(
+            departments
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .any { it.path("department").asString() == "재무팀-mcp" && it.path("memberCount").asLong() == 1L },
+        )
+        val members = tool("search_members", """{"keyword": "재무팀-MCP"}""")
+        assertEquals(
+            listOf(otherId),
+            members
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .map { it.path("memberId").asLong() },
+        )
+
+        val missing =
+            tool("request_release_deploy", """{"projectId": $projectId, "imageName": "gscode/oil-stock:12", "changeLog": "첫 공개"}""")
+        assertTrue(missing.path("isError").asBoolean())
+        assertTrue(missing.toString().contains("accessScope"))
+
+        val requested =
+            tool(
+                "request_release_deploy",
+                """
+                {"projectId": $projectId, "imageName": "gscode/oil-stock:12", "changeLog": "첫 공개",
+                 "accessScope": {"companyWide": false, "departments": ["재무팀-mcp"], "memberIds": [$otherId]}}
+                """.trimIndent(),
+            )
+        assertFalse(requested.path("isError").asBoolean(), requested.toString())
+        val scope = requested.path("structuredContent").path("data").path("accessScope")
+        assertFalse(scope.path("companyWide").asBoolean())
+        assertEquals(listOf("재무팀-mcp"), scope.path("departments").values().map { it.asString() })
+        assertEquals(listOf(otherId), scope.path("members").values().map { it.path("memberId").asLong() })
     }
 
     @Test
@@ -706,6 +807,8 @@ class McpApiTest(
                 "list_branches",
                 "list_templates",
                 "list_data_sources",
+                "list_departments",
+                "search_members",
                 "request_dev_deploy",
                 "request_release_deploy",
                 "get_pipeline_status",

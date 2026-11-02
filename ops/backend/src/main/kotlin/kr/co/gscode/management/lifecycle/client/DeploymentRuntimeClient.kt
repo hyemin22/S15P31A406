@@ -11,6 +11,56 @@ import java.time.OffsetDateTime
  * 앱 주소를 여닫는 서빙 전환은 두지 않는다. 인증 서버가 정리 기록(`lifecycle_event`)과 `app.status`로 중지 중·중지된 앱을 닫는다(기능 명세 미결 18).
  */
 interface DeploymentRuntimeClient {
+    /** 시작 이벤트에 묶인 실행 변경. 이전 가짜 구현은 기존 호출로 위임한다. */
+    fun setExecution(
+        projectId: Long,
+        env: AppEnv,
+        running: Boolean,
+        operationId: Long,
+    ) = setExecution(projectId, env, running)
+
+    /** 시작 이벤트에 묶인 심사 취소. */
+    fun cancelReview(
+        projectId: Long,
+        reason: String,
+        actorId: Long?,
+        operationId: Long,
+    ) = cancelReview(projectId, reason, actorId)
+
+    /** 실행 정지의 실제 반영을 확인하고 DB 접속을 차단한다. 미반영이면 실패해 재시도한다. */
+    fun quiesceApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        error("앱 실행 정지 확인 클라이언트가 설정되지 않았습니다")
+    }
+
+    /** 백업을 검증한 뒤 앱 DB·역할·접속 수단을 삭제한다. */
+    fun deleteAppDatabases(
+        projectId: Long,
+        backupKey: String?,
+        operationId: Long,
+    ) {
+        error("앱 DB 삭제 클라이언트가 설정되지 않았습니다")
+    }
+
+    /** 보존된 배포 정의가 참조하는 원래 DB 이름과 권한을 복원한다. */
+    fun restoreAppDatabases(
+        projectId: Long,
+        backupKey: String,
+        operationId: Long,
+    ) {
+        error("앱 DB 복구 클라이언트가 설정되지 않았습니다")
+    }
+
+    /** 저장소·이미지·백업을 포함한 앱 전용 리소스를 최종 삭제한다. */
+    fun purgeApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        error("앱 최종 삭제 클라이언트가 설정되지 않았습니다")
+    }
+
     /**
      * 승인 대기 중인 공개 요청을 취소(`CANCELED`)로 끝낸다. 요청자의 심사 회수(DEP-05)와 같은 상태이고, 심사 판정이 아니라
      * 승인자(`reviewer_id`)는 비운다. 반려(옛 APR-05)는 없앴다(S15P31A406-289).
@@ -47,6 +97,14 @@ interface DeploymentRuntimeClient {
     fun checkRestart(projectId: Long): List<RestartBlocker>
 
     /**
+     * 「실패한 release 정리」(S15P31A406-399). 확인용 주소가 실패한 release를 가리키면 배포 정의를 마지막으로 정상 기동한 release로 되돌린다.
+     * 배포 플랫폼이 거절하면(이미 정상 release, 정상 release·테스트 DB 없음, 심사·배포·작업 진행 중) [DevReleaseRevert.Refused]로 그 이유를 돌려준다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun revertDevRelease(projectId: Long): DevReleaseRevert = error("실패한 release 정리 클라이언트가 설정되지 않았습니다")
+
+    /**
      * 기동 실패 감지(S15P31A406-398). 재시작·복구를 시작한 [since] 뒤 [env] 주소의 release에서 생긴, 기다려도 풀리지 않는 실패
      * (마이그레이션 Job 실패, Argo CD 동기화 실패, 이미지 받기 실패, 반복 재시작)의 원인이다. 없으면 null이다.
      *
@@ -81,6 +139,21 @@ interface DeploymentRuntimeClient {
      * @param projectId 앱 ID
      */
     fun deleteConfig(projectId: Long)
+}
+
+/** 「실패한 release 정리」 결과다. */
+sealed interface DevReleaseRevert {
+    /** [from](실패한 release)을 정리하고 확인용 주소가 [to](마지막 정상 release)를 가리키게 했다. */
+    data class Reverted(
+        val from: String,
+        val to: String,
+    ) : DevReleaseRevert
+
+    /** 배포 플랫폼이 [code]·[message](사용자에게 보여 줄 문구)로 거절했다. */
+    data class Refused(
+        val code: String,
+        val message: String,
+    ) : DevReleaseRevert
 }
 
 /** 재시작 전 점검에서 띄울 수 없는 환경 하나다. [reason]은 이유, [action]은 할 일이다. */

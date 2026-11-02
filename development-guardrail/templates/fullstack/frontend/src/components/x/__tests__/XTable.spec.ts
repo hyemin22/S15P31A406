@@ -144,4 +144,33 @@ describe('XTable', () => {
     })
     expect(bodyTexts(wrapper, 0)).toEqual(['나', '가', '다'])
   })
+
+  it('group이 같은 이웃 열은 머리글 위 칸 하나로 묶고, 묶지 않은 열은 두 줄을 차지한다', () => {
+    const wrapper = mount(XTable, {
+      props: {
+        columns: [
+          { key: 'name', label: '이름' },
+          { key: 'dev', label: 'DEV', group: '환경' },
+          { key: 'prod', label: 'PROD', group: '환경' },
+        ],
+        rows: [{ id: 1, name: '가', dev: '정상', prod: '장애' }],
+        checkbox: true,
+      },
+    })
+    const [top, bottom] = wrapper.findAll('thead tr')
+    const topCells = top!.findAll('th')
+    expect(topCells.map((th) => th.text())).toEqual(['', '이름', '환경'])
+    expect(topCells[0]!.attributes('rowspan')).toBe('2')
+    expect(topCells[1]!.attributes('rowspan')).toBe('2')
+    expect(topCells[2]!.attributes()).toMatchObject({ colspan: '2', scope: 'colgroup' })
+    expect(bottom!.findAll('th').map((th) => th.text())).toEqual(['DEV', 'PROD'])
+    expect(wrapper.findAll('tbody td').map((td) => td.text())).toEqual(['', '가', '정상', '장애'])
+  })
+
+  it('grid면 샘플 그리드 모양 클래스를 붙인다', () => {
+    expect(mount(XTable, { props: { columns, rows } }).classes()).not.toContain('x-table--grid')
+    expect(mount(XTable, { props: { columns, rows, grid: true } }).classes()).toContain(
+      'x-table--grid',
+    )
+  })
 })

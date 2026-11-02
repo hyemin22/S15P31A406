@@ -51,6 +51,8 @@ import kotlin.test.assertTrue
         "gscode.notification.retry.delay=1ms",
         "gscode.auth.local-header-auth=true",
         "gscode.notification.portal-base-url=https://portal.example",
+        // 아래 FakeChannelConfiguration이 기본 실행기를 직접 넣으므로, Spring Boot가 같은 이름의 실행기를 또 만들지 않게 합니다.
+        "spring.task.execution.mode=auto",
     ],
 )
 @AutoConfigureMockMvc

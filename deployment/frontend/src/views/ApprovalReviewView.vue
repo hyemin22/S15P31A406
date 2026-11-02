@@ -5,6 +5,7 @@ import type { ApprovalDetail, ReviewDecision } from '@/api/approval'
 import { decide, getApproval, promotionFailureLabel } from '@/api/approval'
 import { ApiError } from '@/api/http'
 import { imageVersion } from '@/api/publishRequest'
+import { accessScopeLines } from '@/api/accessScope'
 import { formatDateTime } from '@/lib/format'
 import type { XRule } from '@/components/x'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -147,11 +148,13 @@ onMounted(async () => {
             <dd class="hp-pre">{{ detail.changeLog }}</dd>
             <dt>공개</dt>
             <dd>{{ detail.firstRelease ? '최초 배포' : '업데이트' }}</dd>
-            <!-- 공개 배포는 회사 계정으로 로그인한 사내 사용자 누구나 쓸 수 있습니다(기능 명세). -->
             <dt>인증</dt>
             <dd>회사 계정(SSO)</dd>
+            <!-- 공개 주소를 열 수 있는 대상. 승인자·관리자·담당 현업자는 공개 범위와 상관없이 열 수 있습니다. -->
             <dt>공개 범위</dt>
-            <dd>사내 전체</dd>
+            <dd data-testid="access-scope">
+              <p v-for="line in accessScopeLines(detail.accessScope)" :key="line">{{ line }}</p>
+            </dd>
           </dl>
         </SectionCard>
 

@@ -45,7 +45,8 @@ class ServiceApiTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE app_health, lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, " +
+            "TRUNCATE app_health, lifecycle_event, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, " +
                 "notification, app, template, member RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "관리자")
@@ -97,6 +98,16 @@ class ServiceApiTests : OpsIntegrationTest() {
             get("/api/v1/admin/services?status=DEVELOPING,OPERATING&inactive=false", adminId).andExpect {
                 jsonPath("$.totalCount") { value(2) }
             }
+        }
+
+        @Test
+        fun `중단 카드 숫자와 중단 상태 목록 건수가 같다(이전 보관 앱 포함)`() {
+            healthyApp("a")
+            insertApp("stopped", status = "STOPPED")
+            insertApp("archived", status = "ARCHIVED")
+
+            get("/api/v1/admin/services/summary", adminId).andExpect { jsonPath("$.data.stopped.count") { value(2) } }
+            get("/api/v1/admin/services?status=STOPPED", adminId).andExpect { jsonPath("$.totalCount") { value(2) } }
         }
 
         @Test

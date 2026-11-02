@@ -77,18 +77,18 @@ class JenkinsWebhookApiTest(
     }
 
     @Test
-    fun `운영 관리가 중지했거나 중지 중인 앱은 성공한 빌드라도 개발 배포 이미지를 바꾸지 않는다`() {
+    fun `중지 작업 도중에 끝난 빌드는 반영하지 않고 중지를 마친 뒤에 끝난 빌드는 반영한다`() {
         // 중지 전에 시작한 빌드가 중지 작업 도중에 끝난 경우
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOP_STARTED')", projectId)
         send(VALID_TOKEN, completed("SUCCESS")).andExpect { status { isNoContent() } }
         assertEquals("dummy/oil-stock:11", developImageName())
 
-        // 중지가 끝난 뒤에 끝난 경우
+        // 중지를 마친 뒤에 끝난 경우: 중지된 앱도 확인용 배포를 받으므로 반영합니다(S15P31A406-399).
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", projectId)
         jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", projectId)
         entityManager.clear()
         send(VALID_TOKEN, completed("SUCCESS")).andExpect { status { isNoContent() } }
-        assertEquals("dummy/oil-stock:11", developImageName())
+        assertEquals("dummy/oil-stock:12", developImageName())
     }
 
     @Test

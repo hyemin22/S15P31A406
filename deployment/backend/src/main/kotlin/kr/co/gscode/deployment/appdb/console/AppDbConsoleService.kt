@@ -433,7 +433,8 @@ class AppDbConsoleService(
                         Caller.ADMIN -> isAdmin
                     }
                 if (!allowed) throw BusinessException(ErrorCode.FORBIDDEN)
-                AppAccess(checkNotNull(app.id), usable = !app.type.isStatic, running = app.status !in STOPPED_STATUSES)
+                val idle = jdbcTemplate.queryForObject("SELECT ops_app_current_operation(?) IS NULL", Boolean::class.java, app.id) == true
+                AppAccess(checkNotNull(app.id), usable = !app.type.isStatic, running = app.status !in STOPPED_STATUSES && idle)
             },
         )
 

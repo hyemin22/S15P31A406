@@ -3,7 +3,7 @@
 사용법·서버 설정·실행 주소·검증 절차는 [시작 도우미 안내](../../docs/wiki/03-conventions/start-launcher.md)를 따릅니다. 관련 이슈: S15P31A406-214·107·109.
 
 - windows/: Windows PowerShell 5.1 설치·실행·기획서 전달·Clone. 한국어 문자열은 PowerShell 5.1이 읽도록 UTF-8 BOM을 유지합니다.
-- Install-GSCode-Claude.cmd / Install-GSCode-Codex.cmd: 각 도구 전용 ZIP에 해당 파일 하나만 포함합니다. 포털의 도구·Docker 선택을 manifest로 받아 선택 창 없이 설치합니다.
+- Install-GSCode-Claude.cmd / Install-GSCode-Codex.cmd: 설치 진입점 원본입니다. 다운로드 ZIP에는 선택한 도구의 파일 하나를 `GSCode-Claude-설치하기.cmd` 또는 `GSCode-Codex-설치하기.cmd`로 이름을 바꿔 담습니다. 포털의 도구·Docker 선택을 manifest로 받아 선택 창 없이 설치합니다.
 - tests/: 사용자 레지스트리·Codex 인증을 바꾸지 않는 자동 검증. 테스트 임시 폴더를 출력하고 보존합니다.
 - windows/Call-Mcp.ps1 (0.4.3): 대화에 GSCode 도구가 노출되지 않을 때 같은 OAuth·MCP를 공식 app-server로 호출합니다. 새 AI 대화는 실행하지 않습니다. `powershell -NoProfile -File tools/start-launcher/tests/mcp_tool_test.ps1`로 실제 격리 JSON-RPC·입력 경계·서버 주소 일치·생성 승인 전 차단·오류 출력 비노출을 검증합니다.
 

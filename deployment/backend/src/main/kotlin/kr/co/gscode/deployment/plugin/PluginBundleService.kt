@@ -56,7 +56,11 @@ class PluginBundleService(
         val mcpUrl = validUrl(mcp.resource.ifBlank { "$portal/mcp" })
         val files = source.toMutableMap()
         val installer = if (client == "claude") "Install-GSCode-Claude.cmd" else "Install-GSCode-Codex.cmd"
+        val installerContent = checkNotNull(files[installer])
         files.keys.removeIf { it.startsWith("Install-GSCode") && it != installer }
+        files.remove(installer)
+        val installerName = if (client == "claude") "GSCode-Claude-설치하기.cmd" else "GSCode-Codex-설치하기.cmd"
+        files[installerName] = installerContent
         // 도우미 전용 마켓 이름. 사용자가 수동으로 등록한 gscode 마켓을 덮어쓰지 않습니다.
         val marketplace = "plugins/.agents/plugins/marketplace.json"
         val catalog = mapper.readTree(checkNotNull(files[marketplace]))

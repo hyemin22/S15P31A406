@@ -1,5 +1,7 @@
 package kr.co.gscode.management.lifecycle.backup
 
+import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.client.FakeDeploymentRuntimeClient
 import org.junit.jupiter.api.Test
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
@@ -15,6 +17,15 @@ import kotlin.test.assertNull
 
 class BackupConfigurationTest {
     private val runner = ApplicationContextRunner().withUserConfiguration(Config::class.java)
+
+    @Test
+    fun `app-db 모드는 실제 앱 DB 백업 하나만 등록하고 IAM 서명은 사용할 때까지 실행하지 않는다`() {
+        runner.withPropertyValues("gscode.backup.mode=app-db").run { context ->
+            assertNull(context.startupFailure)
+            assertEquals(1, context.getBeansOfType(AppBackup::class.java).size)
+            assertIs<AppDatabaseBackup>(context.getBean(AppBackup::class.java))
+        }
+    }
 
     @Test
     fun `기본 설정은 기존 가짜 백업만 등록한다`() {
@@ -53,6 +64,8 @@ class BackupConfigurationTest {
     @Import(
         FakeAppBackup::class,
         SharedDatabaseAppBackup::class,
+        AppDatabaseBackup::class,
+        PgBackupProcess::class,
         SharedBackupTables::class,
         PostgresTableDump::class,
         S3BackupStore::class,
@@ -60,6 +73,9 @@ class BackupConfigurationTest {
         JdbcSharedAppTables::class,
     )
     class Config {
+        @Bean
+        fun runtime(): DeploymentRuntimeClient = FakeDeploymentRuntimeClient()
+
         @Bean
         fun clock(): Clock = Clock.systemUTC()
 

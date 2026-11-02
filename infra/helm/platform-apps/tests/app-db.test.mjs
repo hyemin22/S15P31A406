@@ -39,6 +39,25 @@ test('배포 플랫폼은 앱 DB를 켜고 운영 RDS IAM 인증 설정을 모�
   }
 })
 
+test('중단 백업은 앱 DB IAM 모드이며 최종 삭제에 필요한 Namespace 권한을 부여한다', () => {
+  const yaml = helmTemplate(...bootstrap)
+  const ops = deployment(yaml, 'ops-backend')
+  assert.equal(env(ops, 'OPS_BACKUP_MODE'), 'app-db')
+  assert.equal(env(ops, 'OPS_BACKUP_DB_AUTH'), 'iam')
+  assert.equal(env(deployment(yaml, 'deployment-backend'), 'APP_IMAGE_REGISTRY'), 'registry.example.invalid')
+  const role = yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ClusterRole\n') && part.includes('verification-app-lifecycle'))
+  assert.match(role, /resources: \["namespaces"\]/)
+  assert.match(role, /verbs: \["get", "delete"\]/)
+  assert.match(yaml, /name: gscode-platform\n\s+namespace: gscode/)
+  // RBAC로 좁힐 수 없는 Namespace 이름은 승인 정책이 app-<번호>로 제한한다.
+  const policy = yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ValidatingAdmissionPolicy\n'))
+  assert.match(policy, /request\.userInfo\.username == 'system:serviceaccount:gscode:gscode-platform'/)
+  assert.match(policy, /request\.name\.matches\('\^app-\[1-9\]\[0-9\]\*\$'\)/)
+  const binding = yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ValidatingAdmissionPolicyBinding\n'))
+  assert.match(binding, /policyName: verification-app-namespace-delete/)
+  assert.match(binding, /validationActions: \["Deny"\]/)
+})
+
 test('백업 버킷은 가이드 버킷 이름에서 만든 운영 관리 버킷을 쓰고, 값을 지정하면 그 값을 쓴다', () => {
   const derived = ['--set-string', 'global.aws.guidesBucket=gscode-guides-123456789012', ...bootstrap.slice(2)]
   assert.equal(env(deployment(helmTemplate(...derived), 'deployment-backend'), 'APP_DB_BACKUP_BUCKET'), 'gscode-ops-123456789012')

@@ -29,6 +29,9 @@ class Member(
     /** 회사 메일 주소입니다. 프로젝트 저장소에 이 주소로 초대합니다(ADR 0018). */
     @Column(nullable = false)
     val email: String = "",
+    /** 표시 이름에서 파싱한 부서입니다. 이전 회원은 비어 있을 수 있습니다. 공개 범위의 부서 선택(S15P31A406-418)에 씁니다. */
+    @Column(name = "department")
+    val department: String? = null,
 ) {
     val isActive: Boolean
         get() = status == MemberStatus.ACTIVE

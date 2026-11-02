@@ -19,9 +19,9 @@ class LifecycleStateTest {
         }
 
         @Test
-        fun `중지·보관·폐기는 상태 이름과 같은 단계다`() {
+        fun `중단·삭제는 상태 이름과 같은 단계이고, 이전 보관은 중단 단계다`() {
             assertEquals(Stage.STOPPED, state(AppStatus.STOPPED).stage)
-            assertEquals(Stage.ARCHIVED, state(AppStatus.ARCHIVED).stage)
+            assertEquals(Stage.STOPPED, state(AppStatus.ARCHIVED).stage)
             assertEquals(Stage.DISPOSED, state(AppStatus.DISPOSED).stage)
         }
     }
@@ -55,9 +55,9 @@ class LifecycleStateTest {
         }
 
         @Test
-        fun `중지된 앱은 재시작만, 2단계 전에 보관된 앱은 동작이 없다`() {
-            assertEquals(listOf(AppAction.RESTART), state(AppStatus.STOPPED).allowedActions(admin, today))
-            assertEquals(emptyList(), state(AppStatus.ARCHIVED).allowedActions(admin, today))
+        fun `중단된 앱은 재시작·삭제를, 2단계 전에 보관된 앱은 삭제만 할 수 있다`() {
+            assertEquals(listOf(AppAction.RESTART, AppAction.DELETE), state(AppStatus.STOPPED).allowedActions(admin, today))
+            assertEquals(listOf(AppAction.DELETE), state(AppStatus.ARCHIVED).allowedActions(admin, today))
         }
 
         @Test

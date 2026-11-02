@@ -15,7 +15,7 @@ $root = Assert-GSCodeDirectory (Join-Path $testRoot 'launcher')
 $env:CODEX_HOME = Assert-GSCodeDirectory (Join-Path $testRoot 'codex-home')
 $env:CODEX_CA_CERTIFICATE = Join-Path $root 'local-ca.pem'
 $dotenv = Join-Path $env:CODEX_HOME '.env'
-$localConfig = @{ version = '0.4.2'; portalUrl = 'https://localhost:5173'; mcpUrl = 'http://localhost:8080/mcp'; gitlabUrl = 'https://gitlab.example.test'; files = @{} }
+$localConfig = @{ version = '0.4.2'; portalUrl = 'https://gscode.localhost:5173'; mcpUrl = 'http://localhost:8080/mcp'; gitlabUrl = 'https://gitlab.example.test'; files = @{} }
 $utf8 = [Text.UTF8Encoding]::new($false)
 $publicCa = "-----BEGIN CERTIFICATE-----`nLOCAL-PUBLIC-FIXTURE`n-----END CERTIFICATE-----`n"
 Write-GSCodeJson (Join-Path $root 'bundle.json') $localConfig

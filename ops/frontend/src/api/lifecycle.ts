@@ -34,10 +34,14 @@ export type LifecycleEventType =
   | 'DISPOSED'
   | 'DISPOSE_FAILED'
   | 'PURGED'
+  | 'BACKUP_DELETED'
+  | 'EXECUTION_RESUMED'
+  | 'EXECUTION_STOPPED'
 
 /** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12). `STOP_SERVING`·`RESUME_SERVING`·`DELETE_RESOURCES`·`REDEPLOY`·`TAG_BACKUP`은 지난 기록에만 있습니다. */
 export type FailedStep =
   | 'CANCEL_REVIEW'
+  | 'QUIESCE'
   | 'PRECHECK'
   | 'STOP_SERVING'
   | 'BACKUP'
@@ -80,11 +84,11 @@ export interface CleanupItem {
   type: AppType
   environments: Env[]
   owner: Owner
-  /** 단계 진입일: 감지일 / 중지일 / 폐기일 (YYYY-MM-DD) */
+  /** 단계 진입일: 중단 예고 시작일(미접속 23일째) / 중단일 / 삭제일 (YYYY-MM-DD) */
   enteredOn: string | null
-  /** 현업자 알림일. 비활성이고 알림을 보낸 앱만 */
+  /** 중단 예고일. 미접속이고 예고를 보낸 앱만 */
   notifiedOn: string | null
-  /** 응답 기한 / 폐기 예정일 / 백업 삭제일. 비활성인데 알림 전이면 null("알림 대기") */
+  /** 중단 예정일 / 삭제 예정일 / 이전 백업 만료일. 미접속인데 예고 전이면 null("알림 대기") */
   nextStageOn: string | null
   daysLeft: number | null
   currentOperation: CurrentOperation | null
@@ -104,7 +108,7 @@ export interface LifecycleEvent {
   failedStep: FailedStep | null
   /** 백업 S3 키(`DISPOSED`와 백업 뒤 실패한 `DISPOSE_FAILED`, 지난 기록은 `STOPPED`) */
   backupKey: string | null
-  /** 응답 기한(`OWNER_NOTIFIED`만) */
+  /** 중단 예정일(`OWNER_NOTIFIED`만) */
   respondUntil: string | null
   createdAt: string
 }
@@ -187,6 +191,53 @@ export function stopService(projectId: number, reason: string): Promise<Operatio
 /** OPS-07 재시작(`STOPPED` → 가동) */
 export function restartService(projectId: number): Promise<OperationStarted> {
   return startOperation(`/api/v1/services/${projectId}/restart`)
+}
+
+/** 재시작하면 띄울 수 없는 환경 하나의 이유와 할 일(OPS-20) */
+export interface RestartBlocker {
+  env: Env
+  reason: string
+  action: string
+}
+
+/** OPS-20 재시작 전 점검. ready가 false면 복구 버튼을 막고 blockers를 보여 줍니다(S15P31A406-399). */
+export interface RestartCheck {
+  ready: boolean
+  blockers: RestartBlocker[]
+}
+
+/** OPS-20 재시작 전 점검 조회. 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 ready입니다. */
+export async function getRestartCheck(projectId: number): Promise<RestartCheck> {
+  const body = await request<{ data: RestartCheck }>(
+    `/api/v1/admin/services/${projectId}/restart-check`,
+  )
+  return body.data
+}
+
+/** OPS-21 실패한 release 정리 결과. 확인용 주소가 revertedFrom에서 revertedTo(마지막 정상 release)로 바뀌었습니다. */
+export interface DevReleaseRevert {
+  projectId: number
+  revertedFrom: string
+  revertedTo: string
+}
+
+/** OPS-21 실패한 release 정리. 바로 끝나는 요청(200)이고, 거절은 409 ERR-SVC-04입니다(fields에 배포 플랫폼 이유). */
+export async function revertDevRelease(projectId: number): Promise<DevReleaseRevert> {
+  const body = await request<{ data: DevReleaseRevert }>(
+    `/api/v1/admin/services/${projectId}/dev-release/revert`,
+    { method: 'POST' },
+  )
+  return body.data
+}
+
+/** LC-03 중단 앱 영구 삭제. 확인 창에서 사유를 받은 뒤 호출합니다. */
+export async function deleteService(projectId: number, reason: string): Promise<OperationStarted> {
+  const body = await request<{ data: OperationStarted }>(`/api/v1/admin/services/${projectId}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  })
+  return body.data
 }
 
 /** LC-04 백업 복구(`DISPOSED` → `STOPPED`). 백업 삭제일 전날까지 할 수 있습니다. */

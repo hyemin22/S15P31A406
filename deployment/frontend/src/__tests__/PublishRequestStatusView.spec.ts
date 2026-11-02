@@ -86,6 +86,50 @@ afterEach(() => {
 })
 
 describe('PublishRequestStatusView', () => {
+  it('제출 내용에 고른 공개 범위(사내 전체 · 부서 · 사용자(부서))를 읽기 전용으로 보여 준다', async () => {
+    const wrapper = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(200, {
+          data: {
+            ...PENDING,
+            accessScope: {
+              companyWide: false,
+              departments: ['영업1팀', '재무팀'],
+              members: [
+                { memberId: 21, name: '김영희', department: '물류팀' },
+                { memberId: 22, name: '이철수', department: null },
+              ],
+            },
+          },
+        }),
+      ),
+    )
+
+    const scope = wrapper.find('[data-testid="access-scope"]')
+    expect(scope.element.previousElementSibling?.textContent).toBe('공개 범위')
+    expect(scope.findAll('p').map((line) => line.text())).toEqual([
+      '부서: 영업1팀, 재무팀',
+      '사용자: 김영희(물류팀), 이철수',
+    ])
+    expect(scope.find('input').exists()).toBe(false)
+  })
+
+  it('공개 범위가 없는 지난 요청과 사내 전체만 고른 요청은 「사내 전체」로 보여 준다', async () => {
+    const legacy = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
+    )
+    expect(legacy.find('[data-testid="access-scope"]').text()).toBe('사내 전체')
+
+    const companyWide = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(200, {
+          data: { ...PENDING, accessScope: { companyWide: true, departments: [], members: [] } },
+        }),
+      ),
+    )
+    expect(companyWide.find('[data-testid="access-scope"]').text()).toBe('사내 전체')
+  })
+
   it('승인 대기 중인 요청은 심사 중 단계와 확인용 주소, 요청 취소 버튼을 보여준다', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING }))
     const wrapper = await mountStatus(fetchMock)

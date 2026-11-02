@@ -52,3 +52,5 @@
 | [0036](0036-app-logs-via-ops-internal-api.md) | 앱 제작자용 로그 조회는 배포 플랫폼이 운영 관리 내부 API로 묻고, 비밀값을 가리고 같은 오류를 묶어 MCP로도 연다 | 💬 제안 |
 | [0037](0037-entra-oidc-login.md) | Microsoft Entra 로그인은 SAML을 제거하고 OIDC를 사용한다(회사·개발용 두 테넌트 동시 지원, 개발용은 설정으로 끔) | ✅ 채택 (멘토 안내 반영) |
 | [0038](0038-gsc-x-design-system.md) | 모든 프론트엔드의 UI를 GSC X 디자인 기준(x- 컴포넌트)으로 만든다 | 💬 제안 |
+
+| [0039](0039-stop-backup-restore-delete.md) | 중단 시 앱 DB 백업·삭제, 같은 이미지로 복구, 중단 90일 뒤 최종 삭제 | 사용자 요청으로 구현·MR 검토 전 |

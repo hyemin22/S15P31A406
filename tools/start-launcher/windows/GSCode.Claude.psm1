@@ -34,7 +34,7 @@ function Get-GSCodeClaude {
 
 function Set-GSCodeClaudeLocalCa([string]$Root) {
   $config = Get-GSCodeConfig $Root
-  if (([Uri]$config.portalUrl).Host -notin @('localhost', '127.0.0.1') -or ([Uri]$config.mcpUrl).Host -notin @('localhost', '127.0.0.1')) { return }
+  if (([Uri]$config.portalUrl).Host -notin @('localhost', '127.0.0.1', 'gscode.localhost') -or ([Uri]$config.mcpUrl).Host -notin @('localhost', '127.0.0.1')) { return }
   $localCa = Join-Path $env:LOCALAPPDATA 'mkcert/rootCA.pem'
   if (-not (Test-Path -LiteralPath $localCa -PathType Leaf)) { return }
   $parts = @()

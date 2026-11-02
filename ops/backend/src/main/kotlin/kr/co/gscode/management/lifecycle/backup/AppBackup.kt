@@ -8,6 +8,12 @@ import kr.co.gscode.management.lifecycle.domain.RunningOperation
  * 대상이 [BackupTarget.NONE]인 앱에는 부르지 않는다.
  */
 interface AppBackup {
+    /** 정상 복구한 중단 백업을 정리한다. 이전 백업 구현은 기존 보관 정책을 따른다. */
+    fun deleteRestored(
+        appId: Long,
+        key: String,
+    ) = Unit
+
     /**
      * 사전 점검(9.3.9 폐기 2단계): 백업 대상에 접속할 수 있는지, S3에 쓸 수 있는지 확인한다.
      *
