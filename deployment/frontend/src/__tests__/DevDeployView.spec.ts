@@ -242,6 +242,45 @@ describe('DevDeployView', () => {
     expect(wrapper.find('[role=alert]').text()).toBe('공개 심사 중에는 개발 배포를 할 수 없습니다.')
   })
 
+  it('중단된 앱도 확인용 배포를 할 수 있고, 확인용 주소만 열린다고 안내한다', async () => {
+    const stopped: ProjectDetail = { ...PROJECT, status: 'STOPPED', developImageName: 'old' }
+    const wrapper = await mountView(
+      fetchFor({
+        projects: [stopped],
+        deploy: [jsonResponse(202, { data: { deploymentId: '3-5f0c2a7e', status: 'QUEUED' } })],
+      }),
+    )
+
+    const notice = wrapper.get('.notice-box--info')
+    expect(notice.attributes('role')).toBe('status')
+    expect(notice.text()).toContain('중단된 앱입니다')
+    expect(notice.text()).toContain('확인용 주소만 다시 열리고 공개 주소는 닫힌 채입니다')
+    expect(deployButton(wrapper).attributes('disabled')).toBeUndefined()
+
+    await deployButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('확인용 배포를 시작했습니다')
+  })
+
+  it('운영 관리 작업 중이라 거절되면(ERR-SVC-01) 서버 이유를 빨간 글자가 아닌 거절 안내 상자로 보여 준다', async () => {
+    const message =
+      '운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.'
+    const wrapper = await mountView(
+      fetchFor({
+        projects: [{ ...PROJECT, status: 'STOPPED' }],
+        deploy: [errorResponse(409, 'ERR-SVC-01', message)],
+      }),
+    )
+
+    await deployButton(wrapper).trigger('click')
+    await flushPromises()
+
+    const alert = wrapper.get('[role=alert]')
+    expect(alert.classes()).toContain('notice-box--error')
+    expect(alert.text()).toBe(message)
+    expect(wrapper.find('.x-fc--error').exists()).toBe(false)
+  })
+
   it('고른 브랜치가 없어졌으면(ERR-DEP-02) 브랜치를 다시 불러와 기본 브랜치로 돌아간다', async () => {
     const fetchMock = fetchFor({
       branches: [jsonResponse(200, { data: [MAIN, FEATURE] }), jsonResponse(200, { data: [MAIN] })],

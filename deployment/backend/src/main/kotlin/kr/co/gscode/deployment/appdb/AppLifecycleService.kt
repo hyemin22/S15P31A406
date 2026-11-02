@@ -6,7 +6,9 @@ import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.jenkins.JenkinsClient
 import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.manifest.RouteEnv
 import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.service.AppResourceService
 import org.springframework.jdbc.core.JdbcTemplate
@@ -68,6 +70,39 @@ class AppLifecycleService(
         provider.restoreStopped(appId, names, key)
     }
 
+    /**
+     * 중지된 앱의 확인용 배포(S15P31A406-399)가 테스트 DB를 만들기 전에, 중지 때 백업하고 지운 공개 DB를 같은 이름으로 되살린다.
+     * 테스트 DB는 공개 DB를 복제하므로 중지 전 데이터로 확인하고, 공개 승인 전환도 이 공개 DB를 복제하므로 승인해도 데이터가 이어진다.
+     * 마지막 중단의 백업(`stopped/`, 운영 관리 재시작이 복원하는 것과 같은 기준)이 없거나 공개 주소의 release가 앱 DB를 쓰지 않으면 할 일이 없다.
+     * 이미 쓰이는(`ACTIVE`) DB는 건너뛰므로 다시 불러도 같고, 재시작의 DB 복원(INT-11)도 되살린 DB를 건너뛴다.
+     * 운영 관리 작업과 같은 세션 잠금을 잡고, 그사이 작업이 시작됐으면 ERR-SVC-01이다.
+     */
+    fun restorePublicForDevDeploy(appId: Long) =
+        withLock(appId) { app ->
+            if (jdbc.queryForObject("SELECT ops_app_current_operation(?)", String::class.java, appId) != null) {
+                throw BusinessException(ErrorCode.APP_IN_CLEANUP)
+            }
+            if (app.status != AppStatus.STOPPED) return@withLock
+            val key = stoppedBackupKey(appId) ?: return@withLock
+            val name =
+                manifests
+                    .restartReleases(app)[RouteEnv.PROD]
+                    ?.manifest
+                    ?.database
+                    ?.name ?: return@withLock
+            provider.restoreStopped(appId, listOf(name), key)
+        }
+
+    /** 마지막 중단 작업의 백업이다. 그 뒤 백업으로 복구(RESTORED)했으면 이미 데이터를 되살렸으므로 없다. */
+    private fun stoppedBackupKey(appId: Long): String? =
+        jdbc
+            .queryForList(
+                "SELECT CASE WHEN event_type = 'STOPPED' AND backup_key LIKE 'stopped/%' THEN backup_key END " +
+                    "FROM lifecycle_event WHERE app_id = ? AND event_type IN ('STOPPED', 'RESTORED') ORDER BY lifecycle_event_id DESC LIMIT 1",
+                String::class.java,
+                appId,
+            ).firstOrNull()
+
     /** 다른 앱이 재사용하는 저장소는 보존하고 이 앱의 전용 리소스만 영구 삭제한다. */
     fun purge(
         appId: Long,
@@ -99,22 +134,30 @@ class AppLifecycleService(
         operationId: Long,
         operations: Set<String>,
         action: (App) -> T,
+    ): T =
+        withLock(appId) { app ->
+            val operation = jdbc.queryForObject("SELECT ops_app_current_operation(?)", String::class.java, appId)
+            val current =
+                jdbc
+                    .queryForList(
+                        "SELECT lifecycle_event_id FROM ops_app_running_operation(?)",
+                        Long::class.java,
+                        appId,
+                    ).singleOrNull()
+            if (operation !in operations || current != operationId) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
+            action(app)
+        }
+
+    /** 앱별 세션 잠금을 잡고 [action]을 실행한다. 운영 관리 작업의 내부 계약과 중지된 앱의 확인용 배포가 같은 잠금으로 직렬화된다. */
+    private fun <T> withLock(
+        appId: Long,
+        action: (App) -> T,
     ): T {
         val dataSource = checkNotNull(jdbc.dataSource)
         return dataSource.connection.use { connection ->
             if (!connection.lock(appId, acquire = true)) throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
             try {
-                val app = apps.findById(appId).orElseThrow { BusinessException(ErrorCode.PROJECT_NOT_FOUND) }
-                val operation = jdbc.queryForObject("SELECT ops_app_current_operation(?)", String::class.java, appId)
-                val current =
-                    jdbc
-                        .queryForList(
-                            "SELECT lifecycle_event_id FROM ops_app_running_operation(?)",
-                            Long::class.java,
-                            appId,
-                        ).singleOrNull()
-                if (operation !in operations || current != operationId) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
-                action(app)
+                action(apps.findById(appId).orElseThrow { BusinessException(ErrorCode.PROJECT_NOT_FOUND) })
             } finally {
                 connection.lock(appId, acquire = false)
             }

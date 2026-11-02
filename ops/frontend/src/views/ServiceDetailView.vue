@@ -30,9 +30,12 @@ import { ApiError, errorMessage } from '@/api/client'
 import {
   deleteService,
   extendService,
+  getRestartCheck,
   restartService,
   restoreService,
+  revertDevRelease,
   stopService,
+  type RestartCheck,
 } from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
@@ -109,6 +112,7 @@ async function load() {
   if (detail.status === 'fulfilled') {
     service.value = detail.value
     loadError.value = null
+    loadRestartCheck(seq)
   } else {
     service.value = null
     loadError.value = errorMessage(detail.reason, '서비스를 찾을 수 없습니다.')
@@ -330,6 +334,85 @@ function restartBlockers(error: ApiError): RestartBlocker[] {
 const visibleActions = computed(() =>
   ACTION_ORDER.filter((action) => service.value?.allowedActions.includes(action)),
 )
+
+// 재시작 전 점검(OPS-20, S15P31A406-399). 복구할 수 있는 앱이면 미리 물어, 띄울 수 없는 환경이 있으면 복구 버튼을 막고 이유와 할 일을 보여 줍니다.
+// 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 켜집니다. 묻지 못하면 막지 않고, 복구 요청이 같은 점검을 다시 합니다.
+const restartCheck = ref<RestartCheck | null>(null)
+
+async function loadRestartCheck(seq: number) {
+  restartCheck.value = null
+  const detail = service.value
+  if (!detail?.allowedActions.includes('RESTART') || detail.currentOperation) return
+  try {
+    const check = await getRestartCheck(props.projectId)
+    if (seq === loadSeq) restartCheck.value = check
+  } catch {
+    // 점검을 못 받아도 복구 버튼은 그대로 둡니다.
+  }
+}
+
+const restartBlocked = computed(() => restartCheck.value?.ready === false)
+const pendingRestartBlockers = computed(() =>
+  (restartCheck.value?.blockers ?? []).map((b) => ({
+    env: RESTART_ENV_LABELS[b.env] ?? b.env,
+    reason: `${b.reason} ${b.action}`,
+  })),
+)
+
+function actionDisabled(action: LifecycleAction): boolean {
+  return (
+    history.inProgress.value ||
+    submitting.value ||
+    service.value?.currentOperation != null ||
+    (action === 'RESTART' && restartBlocked.value)
+  )
+}
+
+// 실패한 release 정리(OPS-21, S15P31A406-399). 확인용 주소가 실패한 확인용 배포를 가리키면 마지막 정상 release로 되돌립니다.
+// 관리자 화면(할 수 있는 작업이 있는 앱)이고 확인용 주소가 있을 때만 둡니다. 되돌릴 것이 없으면 서버가 이유와 함께 거절합니다.
+const revertDialogOpen = ref(false)
+const revertSubmitting = ref(false)
+const revertError = ref<string | null>(null)
+const canRevertDevRelease = computed(
+  () =>
+    (service.value?.allowedActions.length ?? 0) > 0 &&
+    (service.value?.environments.some((env) => env.env === 'DEV') ?? false),
+)
+
+function setRevertDialog(open: boolean) {
+  if (!open && revertSubmitting.value) return
+  revertDialogOpen.value = open
+  if (open) revertError.value = null
+}
+
+async function submitRevert() {
+  revertSubmitting.value = true
+  revertError.value = null
+  notice.value = null
+  try {
+    const result = await revertDevRelease(props.projectId)
+    revertDialogOpen.value = false
+    notice.value = {
+      text: `확인용 주소를 마지막으로 정상 기동한 release(${result.revertedTo})로 되돌렸습니다. 정리한 release: ${result.revertedFrom}`,
+      failed: false,
+    }
+    await load()
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      // 409: 되돌릴 것이 없거나 작업·심사·배포가 진행 중입니다. 배포 플랫폼이 준 이유를 화면 위쪽 안내로 보여 줍니다.
+      revertDialogOpen.value = false
+      notice.value = {
+        text: error.fields[0]?.reason ?? errorMessage(error, '서비스를 찾을 수 없습니다.'),
+        failed: true,
+      }
+      await load()
+    } else {
+      revertError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
+    }
+  } finally {
+    revertSubmitting.value = false
+  }
+}
 
 const history = useLifecycleEvents(computed(() => props.projectId))
 
@@ -868,11 +951,23 @@ watch(
             @click="setOwnerDialog(true)"
           />
           <x-button
+            v-if="canRevertDevRelease"
+            icon="reverse-left"
+            text="실패한 release 정리"
+            :disabled="
+              history.inProgress.value ||
+              submitting ||
+              revertSubmitting ||
+              service.currentOperation !== null
+            "
+            @click="setRevertDialog(true)"
+          />
+          <x-button
             v-for="action in visibleActions"
             :key="action"
             :text="ACTIONS[action].button"
             :color="ACTIONS[action].destructive ? 'error' : 'primary'"
-            :disabled="history.inProgress.value || submitting || service.currentOperation !== null"
+            :disabled="actionDisabled(action)"
             @click="setDialog(action, true)"
           />
         </x-box>
@@ -984,6 +1079,47 @@ watch(
         </x-button>
       </template>
     </x-modal>
+
+    <x-modal
+      v-if="canRevertDevRelease"
+      :open="revertDialogOpen"
+      title="실패한 release 정리"
+      size="medium"
+      alert
+      :closable="false"
+      @update:open="setRevertDialog"
+    >
+      <p>
+        {{ service.name }}의 확인용 주소가 실패한 확인용 배포를 가리키면, 배포 정의를 마지막으로
+        정상 기동한 release로 되돌립니다. 실패한 release는 지웁니다. 공개 주소와 앱 상태는 바꾸지
+        않습니다.
+      </p>
+      <p v-if="revertError" class="x-fc--error" role="alert">{{ revertError }}</p>
+      <template #action>
+        <x-button text="취소" :disabled="revertSubmitting" @click="setRevertDialog(false)" />
+        <x-button shape="solid" color="primary" :disabled="revertSubmitting" @click="submitRevert">
+          {{ revertSubmitting ? '요청 중…' : '정리' }}
+        </x-button>
+      </template>
+    </x-modal>
+
+    <div
+      v-if="restartBlocked && !notice"
+      class="notice-box notice-box--warning"
+      role="status"
+      data-testid="restart-blockers"
+    >
+      <x-icon icon="alert-triangle" size="sm" class="notice-box__icon" />
+      <div class="notice-box__body">
+        <p class="notice-box__text">복구하기 전에 할 일이 있어 서비스 복구 버튼을 막았습니다.</p>
+        <ul class="notice-box__details">
+          <li v-for="detail in pendingRestartBlockers" :key="detail.env + detail.reason">
+            <b>{{ detail.env }}</b>
+            <span>{{ detail.reason }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
 
     <div
       v-if="notice"
@@ -1518,6 +1654,10 @@ watch(
 .notice-box--error {
   background: var(--x-color-bg-error-tint);
   color: var(--x-color-fg-error);
+}
+.notice-box--warning {
+  background: var(--x-color-badge-warning-bg);
+  color: var(--x-color-badge-warning-fg);
 }
 .notice-box__icon {
   flex-shrink: 0;

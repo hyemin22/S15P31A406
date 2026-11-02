@@ -167,8 +167,8 @@ class ProjectDeploymentApiTest(
     }
 
     @Test
-    fun `중지된 앱이나 운영 관리가 정리 중인 앱에는 개발 배포와 공개 배포 요청을 받지 않는다`() {
-        jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", projectId)
+    fun `보관된 앱이나 운영 관리가 정리 중인 앱에는 개발 배포와 공개 배포 요청을 받지 않는다`() {
+        jdbcTemplate.update("UPDATE app SET status = 'ARCHIVED' WHERE app_id = ?", projectId)
         // JDBC로 바꾼 상태를 다시 읽도록 테스트 트랜잭션에 올라간 엔티티를 비운다(실제 요청은 요청마다 트랜잭션이 따로임).
         entityManager.clear()
         dev(ownerId, """{"gitRef": "main"}""").andExpect { error(409, "ERR-SVC-01") }
@@ -184,6 +184,44 @@ class ProjectDeploymentApiTest(
 
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'STOP_FAILED', 'BACKUP')", projectId)
         dev(ownerId, """{"gitRef": "main"}""").andExpect { status { isAccepted() } }
+    }
+
+    @Test
+    fun `중지를 마친 앱은 개발 배포를 받고 마지막 사용 일시를 남겨 삭제 예정일을 미룬다`() {
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", projectId)
+        jdbcTemplate.update(
+            "UPDATE app SET status = 'STOPPED', last_accessed_at = now() - interval '40 days' WHERE app_id = ?",
+            projectId,
+        )
+        entityManager.clear()
+
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { status { isAccepted() } }
+
+        assertEquals(listOf("main"), jenkins.triggered.map { it.gitRef })
+        entityManager.flush()
+        assertEquals(
+            true,
+            jdbcTemplate.queryForObject(
+                "SELECT last_accessed_at > now() - interval '1 minute' FROM app WHERE app_id = ?",
+                Boolean::class.java,
+                projectId,
+            ),
+        )
+        assertEquals("STOPPED", jdbcTemplate.queryForObject("SELECT status::text FROM app WHERE app_id = ?", String::class.java, projectId))
+
+        // 운영 관리 작업(삭제 등)이 진행 중이면 다시 받지 않습니다.
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'DISPOSE_STARTED')", projectId)
+        entityManager.clear()
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { error(409, "ERR-SVC-01") }
+    }
+
+    @Test
+    fun `폐기된 앱은 개발 배포와 공개 배포 요청을 받지 않는다`() {
+        jdbcTemplate.update("UPDATE app SET status = 'DISPOSED' WHERE app_id = ?", projectId)
+        entityManager.clear()
+        dev(ownerId, """{"gitRef": "main"}""").andExpect { error(404, "ERR-PROJ-01") }
+        release(ownerId, releaseBody()).andExpect { error(404, "ERR-PROJ-01") }
+        assertTrue(jenkins.triggered.isEmpty())
     }
 
     private fun releaseBody(

@@ -468,6 +468,91 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
     }
 
+    /** 재시작 전 점검 조회(OPS-20)와 실패한 release 정리(OPS-21), S15P31A406-399 */
+    @Nested
+    inner class DevRelease {
+        @Test
+        fun `재시작 전 점검 조회는 띄울 수 없는 환경이 없으면 ready이고 있으면 이유와 할 일을 준다`() {
+            val appId = insertApp(status = "STOPPED")
+            mockMvc
+                .get("/api/v1/admin/services/$appId/restart-check") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.ready") { value(true) }
+                    jsonPath("$.data.blockers.length()") { value(0) }
+                }
+
+            FakeDeploymentPlatform.respondRuntimeBody = {
+                """{"data":[{"env":"DEV","reason":"관리자가 중단한 뒤 확인용 주소에서 정상으로 뜬 확인용 배포가 없습니다.",""" +
+                    """"action":"담당자가 문제를 고쳐 확인용 배포를 성공시킨 뒤 재시작해야 합니다."}]}"""
+            }
+            try {
+                mockMvc
+                    .get("/api/v1/admin/services/$appId/restart-check") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                    .andExpect {
+                        jsonPath("$.data.ready") { value(false) }
+                        jsonPath("$.data.blockers[0].env") { value("DEV") }
+                        jsonPath("$.data.blockers[0].action") { value("담당자가 문제를 고쳐 확인용 배포를 성공시킨 뒤 재시작해야 합니다.") }
+                    }
+            } finally {
+                FakeDeploymentPlatform.reset()
+            }
+            mockMvc
+                .get("/api/v1/admin/services/$appId/restart-check") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                .andExpect { status { isForbidden() } }
+            // 점검만 하므로 작업 기록을 남기지 않습니다.
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
+        }
+
+        @Test
+        fun `실패한 release 정리는 배포 플랫폼에 되돌리기를 요청하고 정리한 release와 되돌린 release를 준다`() {
+            val appId = insertApp(status = "STOPPED")
+            mockMvc
+                .post("/api/v1/admin/services/$appId/dev-release/revert") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.projectId") { value(appId) }
+                    jsonPath("$.data.revertedFrom") { value("$appId-r2") }
+                    jsonPath("$.data.revertedTo") { value("$appId-r1") }
+                }
+            assertEquals(
+                listOf("POST" to "dev-release/revert"),
+                FakeDeploymentPlatform.runtimeCalls.filter { it.projectId == appId }.map { it.method to it.action },
+            )
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
+        }
+
+        @Test
+        fun `배포 플랫폼이 거절하면 409 ERR-SVC-04로 그 이유를 주고, 승인자는 403이다`() {
+            val appId = insertApp(status = "DEVELOPING")
+            FakeDeploymentPlatform.respondRuntimeBody = {
+                """{"error":{"code":"ERR-DEP-15","message":"정리할 실패한 release가 없습니다."}}"""
+            }
+            FakeDeploymentPlatform.respondRuntimeBodyStatus = { 409 }
+            try {
+                mockMvc
+                    .post("/api/v1/admin/services/$appId/dev-release/revert") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                    .andExpect {
+                        status { isConflict() }
+                        jsonPath("$.error.code") { value("ERR-SVC-04") }
+                        jsonPath("$.error.fields[0].field") { value("ERR-DEP-15") }
+                        jsonPath("$.error.fields[0].reason") { value("정리할 실패한 release가 없습니다.") }
+                    }
+            } finally {
+                FakeDeploymentPlatform.reset()
+            }
+            mockMvc
+                .post("/api/v1/admin/services/$appId/dev-release/revert") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId)) }
+                .andExpect {
+                    status { isForbidden() }
+                    jsonPath("$.error.code") { value("ERR-COMMON-03") }
+                }
+            mockMvc
+                .post("/api/v1/admin/services/999/dev-release/revert") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect { jsonPath("$.error.code") { value("ERR-PROJ-01") } }
+        }
+    }
+
     @Nested
     inner class Restore {
         @Test
@@ -788,9 +873,10 @@ class LifecycleApiTests : OpsIntegrationTest() {
         return appId
     }
 
+    /** 중단된 앱은 중단 전에 마지막으로 접속했습니다. 중단 중의 사용 일시(확인용 배포)는 삭제 예정일을 미룹니다(S15P31A406-399). */
     private fun insertApp(
         status: String = "DEVELOPING",
-        lastAccessedDaysAgo: Long = 1,
+        lastAccessedDaysAgo: Long = if (status in setOf("STOPPED", "ARCHIVED")) 99 else 1,
     ): Long {
         appSeq += 1
         return insertReturningId(

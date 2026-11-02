@@ -69,6 +69,11 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
         return emptyList()
     }
 
+    override fun revertDevRelease(projectId: Long): DevReleaseRevert {
+        log.warn("[가짜 배포 플랫폼] 실패한 release 정리를 요청했지만 실제로 되돌리지 않습니다. projectId={}", projectId)
+        return DevReleaseRevert.Refused("ERR-DEP-15", "확인용 주소가 이미 마지막으로 정상 기동한 release를 가리킵니다. 정리할 실패한 release가 없습니다.")
+    }
+
     override fun startupFailure(
         projectId: Long,
         env: AppEnv,

@@ -193,6 +193,43 @@ export function restartService(projectId: number): Promise<OperationStarted> {
   return startOperation(`/api/v1/services/${projectId}/restart`)
 }
 
+/** 재시작하면 띄울 수 없는 환경 하나의 이유와 할 일(OPS-20) */
+export interface RestartBlocker {
+  env: Env
+  reason: string
+  action: string
+}
+
+/** OPS-20 재시작 전 점검. ready가 false면 복구 버튼을 막고 blockers를 보여 줍니다(S15P31A406-399). */
+export interface RestartCheck {
+  ready: boolean
+  blockers: RestartBlocker[]
+}
+
+/** OPS-20 재시작 전 점검 조회. 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 ready입니다. */
+export async function getRestartCheck(projectId: number): Promise<RestartCheck> {
+  const body = await request<{ data: RestartCheck }>(
+    `/api/v1/admin/services/${projectId}/restart-check`,
+  )
+  return body.data
+}
+
+/** OPS-21 실패한 release 정리 결과. 확인용 주소가 revertedFrom에서 revertedTo(마지막 정상 release)로 바뀌었습니다. */
+export interface DevReleaseRevert {
+  projectId: number
+  revertedFrom: string
+  revertedTo: string
+}
+
+/** OPS-21 실패한 release 정리. 바로 끝나는 요청(200)이고, 거절은 409 ERR-SVC-04입니다(fields에 배포 플랫폼 이유). */
+export async function revertDevRelease(projectId: number): Promise<DevReleaseRevert> {
+  const body = await request<{ data: DevReleaseRevert }>(
+    `/api/v1/admin/services/${projectId}/dev-release/revert`,
+    { method: 'POST' },
+  )
+  return body.data
+}
+
 /** LC-03 중단 앱 영구 삭제. 확인 창에서 사유를 받은 뒤 호출합니다. */
 export async function deleteService(projectId: number, reason: string): Promise<OperationStarted> {
   const body = await request<{ data: OperationStarted }>(`/api/v1/admin/services/${projectId}`, {

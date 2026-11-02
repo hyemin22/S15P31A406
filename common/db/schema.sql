@@ -564,6 +564,7 @@ $$;
 -- 중단 예고 대상(inactive)은 미접속 23일째(감지일 - 7)부터입니다. 감지일은 미접속 30일째(사용 기한이 더 늦으면 그날)입니다.
 -- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 다룹니다(단계 진입일도 중단일, 중단일 + 90일에 삭제). 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
 -- 백업으로 복구(RESTORED)하면 중지 상태로 돌아가므로, 중지일은 마지막 중지·복구 날입니다.
+-- 중단 중에 담당자가 고쳐 확인용 배포를 하면 배포 플랫폼이 마지막 사용 일시(last_accessed_at)를 남기므로, 삭제 기준일은 중지일과 그날 중 늦은 날입니다(S15P31A406-399).
 CREATE FUNCTION "ops_app_lifecycle"("p_today" date)
 RETURNS TABLE (
   "app_id" bigint,
@@ -721,8 +722,8 @@ LANGUAGE sql STABLE AS $$
          -- 이전 비활성 앱은 backup/ 수명 주기(만든 날 + 90일)에 맞춰 미루지 않습니다.
          CASE
            WHEN j.status IN ('STOPPED', 'ARCHIVED') THEN
-             GREATEST(s.stopped_on + 90,
-                      CASE WHEN s.dispose_notice_on >= s.stopped_on + 83 THEN s.dispose_notice_on ELSE p_today END + 7)
+             GREATEST(sb.stop_base + 90,
+                      CASE WHEN s.dispose_notice_on >= sb.stop_base + 83 THEN s.dispose_notice_on ELSE p_today END + 7)
            WHEN j.status = 'DISPOSED' THEN
              CASE WHEN ops_app_restorable(j.app_id) THEN COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90 END
            WHEN j.notified THEN GREATEST(j.respond_until, j.detected_on)
@@ -742,7 +743,7 @@ LANGUAGE sql STABLE AS $$
          -- 정책 변경 전의 예고(중단 23일째 비활성 예고)는 이번 삭제 예고로 치지 않습니다.
          COALESCE(lo.result, '') <> 'IN_PROGRESS' AND CASE
            WHEN j.status IN ('STOPPED', 'ARCHIVED') THEN
-             s.stopped_on + 83 <= p_today AND NOT COALESCE(s.dispose_notice_on >= s.stopped_on + 83, false)
+             sb.stop_base + 83 <= p_today AND NOT COALESCE(s.dispose_notice_on >= sb.stop_base + 83, false)
            WHEN ops_app_restorable(j.app_id) THEN
              COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 83 <= p_today
                AND p_today < COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90
@@ -752,6 +753,8 @@ LANGUAGE sql STABLE AS $$
          ops_app_restorable(j.app_id)
   FROM noticed j
   LEFT JOIN stage_entry s ON s.app_id = j.app_id
+  -- 중단 앱의 삭제 기준일: 중지일과 중단 중 마지막 사용일(확인용 배포) 중 늦은 날. 중지 기록이 없으면 없음
+  CROSS JOIN LATERAL (SELECT CASE WHEN s.stopped_on IS NOT NULL THEN GREATEST(s.stopped_on, j.base_on) END AS stop_base) sb
   LEFT JOIN latest_op lo ON lo.app_id = j.app_id
   LEFT JOIN latest_done ld ON ld.app_id = j.app_id
   LEFT JOIN latest_backup lb ON lb.app_id = j.app_id

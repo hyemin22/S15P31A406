@@ -305,7 +305,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Notify {
         @Test
-        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·폐기 예정일을 알린다`() {
+        fun `수동 중지가 끝나면 담당자에게만 관리자·사유·폐기 예정일과 고쳐서 다시 배포하는 할 일을 알린다`() {
             val appId = insertApp(prod = true)
 
             stop(appId)
@@ -316,7 +316,10 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                         ownerId,
                         "[중단] app-1",
                         "관리자가 중단했습니다.\n중단한 관리자: admin\n사유: 미사용\n" +
-                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n다시 쓰려면 관리자에게 복구를 요청하세요.",
+                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
+                            "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
+                            "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
+                            "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
                     ),
                 ),
                 notices(),

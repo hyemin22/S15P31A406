@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.manifest.RouteEnv
 import kr.co.gscode.deployment.project.dto.CancelReviewRequest
 import kr.co.gscode.deployment.project.dto.ChangeOwnerRequest
 import kr.co.gscode.deployment.project.dto.DeployInfoResponse
+import kr.co.gscode.deployment.project.dto.DevReleaseRevertResponse
 import kr.co.gscode.deployment.project.dto.ExecutionRequest
 import kr.co.gscode.deployment.project.dto.RestartBlockerResponse
 import kr.co.gscode.deployment.project.dto.StartupFailureResponse
@@ -72,6 +73,12 @@ class InternalProjectController(
         @RequestParam env: RouteEnv,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) since: OffsetDateTime,
     ): ApiResponse<StartupFailureResponse> = ApiResponse(restartCheckService.startupFailure(projectId, env, since))
+
+    /** 실패한 release 정리(S15P31A406-399). 확인용 주소를 마지막으로 정상 기동한 release로 되돌리고 정리한·되돌린 release를 돌려줍니다. */
+    @PostMapping("/{projectId}/dev-release/revert")
+    fun revertDevRelease(
+        @PathVariable projectId: Long,
+    ): ApiResponse<DevReleaseRevertResponse> = ApiResponse(internalProjectService.revertDevRelease(projectId))
 
     /** 실행 자원 제거(운영 관리 최종 정리). 비활성 앱도 두 환경을 한 번에 지웁니다. 성공하면 204입니다. */
     @DeleteMapping("/{projectId}/resources")
