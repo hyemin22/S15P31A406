@@ -112,7 +112,7 @@ class McpToolExecutor(
             )
         }
         if (json == null) return McpToolResult(isError = false, text = "완료했습니다.", structured = null)
-        return responses.success(json)
+        return responses.success(json, tool.annotation.truncatedHint.ifBlank { null })
     }
 
     private fun failureHint(tool: McpToolDefinition): String =

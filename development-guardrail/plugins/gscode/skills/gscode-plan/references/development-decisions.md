@@ -11,4 +11,6 @@
 
 시안은 GSC X 디자인을 흉내 낸 자체 정적 HTML/CSS이고, 실제 구현은 템플릿 `frontend/src/components/x/DESIGN.md`를 읽고 `x-` 컴포넌트로 만든다. 아이콘은 `ICONS.md`의 이름을 `icon` prop으로 쓰고 색·간격은 `var(--x-*)`만 쓴다. 앱에는 GNB/LNB/헤더를 넣지 않고 서비스 본문만 만들며 기본 범위는 PC 웹이다. 데이터 유실·보안 위험을 앱의 임의 배너로 해결하지 않는다.
 
+**회사 데이터를 읽는 코드**: 데이터 소스를 쓰는 코드(타입·DTO·엔티티·파서)를 만들거나 고치기 전에 `list_data_sources`의 `dataSchemaFormat`이 있는 데이터 소스는 `get_data_source`로 관리자가 적은 데이터 모양(`dataSchema`)을 읽고, 컬럼 이름·타입을 추측하지 않고 그 원문으로 타입과 파서를 만든다. `JSON_SCHEMA`는 `properties`·`required`·`format`을 타입으로 옮기고 `contentMediaType`(예: `application/xml`)이 있으면 그 원본 형식의 파서로 읽은 뒤 이 모양으로 바꾼다. `XSD`는 요소·속성을 타입으로 옮기고 XML 파서는 DTD·외부 엔티티를 끈다. `AVRO`는 `fields`의 이름·타입을 따른다. `OTHER`는 원문 설명을 읽되 해석한 부분을 추정으로 표시한다. 오브젝트 스토리지는 `bucket`·`path`(끝 `/`는 그 폴더 아래 전체, `null`은 버킷 전체)의 범위만 읽는다. 데이터 모양이 없거나 응답이 잘렸으면(`truncated`, `truncatedHint`) 잘린 원문으로 타입을 확정하지 말고 미확인으로 표시한 뒤 포털 데이터 소스 화면에서 전체 스키마를 확인해 달라고 안내한다.
+
 회사 G-06 검증은 /actuator/health·/actuator/prometheus 유지, Actuator 노출 범위와 pod 공통 태그를 확인한다. 정책 캐시·예외 로직 변경은 이번 범위에 포함하지 않는다.

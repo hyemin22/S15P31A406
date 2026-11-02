@@ -73,7 +73,7 @@ stores
 | OPS-03 | ~~비활성 서비스~~ → 운영 현황에 합침 | 관리자 | LC-01(운영 현황의 중단 카드) | `/services/inactive` → `/services?stage=STOPPED` | — |
 | — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
 | ADM-05 | 앱 관리 | 관리자 | PROJ-11(배포 플랫폼) | `/apps` | `AppManagementView.vue` |
-| ADM-04 | 데이터 소스 | 관리자 | DS-01~04(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
+| ADM-04 | 데이터 소스 | 관리자 | DS-01~05(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
 | ADM-06 | 템플릿 관리 | 관리자 | TMPL-04·05(배포 플랫폼) | `/templates` | `TemplateManagementView.vue` |
 | — | 권한 없음 | 관리자가 아닌 로그인 회원 | 없음 | `/forbidden` (운영 관리 레이아웃 밖) | `ForbiddenView.vue` |
 

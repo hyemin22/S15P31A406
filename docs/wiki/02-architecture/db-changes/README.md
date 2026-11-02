@@ -30,6 +30,7 @@
 | [0016](0016-2026-11-02-stopped-app-redeploy-dispose-date.md) | 2026-11-02 | 중단 중 확인용 배포를 하면 삭제 예정일 미루기(`ops_app_lifecycle`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0015 다음) |
 | [0017](0017-2026-11-02-publish-access-scope.md) | 2026-11-02 | 공개 요청의 공개 범위(`publish_request.access_company_wide`, `publish_request_access_department`, `publish_request_access_member`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0016 다음) |
 | [0018](0018-2026-11-02-app-access-scope-functions.md) | 2026-11-02 | 공개 범위 판정 함수(`app_access_publish_request`, `app_access_allowed`) | 정예준 (yejun614) | 📅 계획(S15P31A406-424 배포 플랫폼·인증 서버 릴리스 전) |
+| [0019](0019-2026-11-02-data-source-schema.md) | 2026-11-02 | 데이터 소스의 데이터 모양과 오브젝트 스토리지 경로(`data_source.data_schema`, `data_source.data_schema_format`, `key` 1100자) | 정예준 (yejun614) | 📅 계획(S15P31A406-426 배포 플랫폼 릴리스 전, 0018 다음) |
 
 ## 작성 규칙
 

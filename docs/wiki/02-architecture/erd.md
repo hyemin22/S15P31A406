@@ -41,6 +41,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `dev_deploy_db_step` | `PREPARE_APP`, `CREATE_DATABASE`, `MIGRATE`, `ACTIVATE` | `app.develop_deploy_db_step` ([최근 확인용 배포 상태](#최근-확인용-배포-상태)의 테스트 DB 단계) |
 | `data_source_target` | `ATHENA_TABLE`, `SHARED_RDBMS`, `OBJECT_STORAGE` | `data_source.target` |
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
+| `data_schema_format` | `JSON_SCHEMA`, `XSD`, `AVRO`, `OTHER` | `data_source.data_schema_format` ([데이터 모양](#data_source-데이터-소스), 0019) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인됨·앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) | `publish_request.status` |
@@ -177,14 +178,19 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(「앱 전용 DB」, 플랫폼이 앱마다 DB를 따로 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
+- **오브젝트 스토리지 경로**(0019): `OBJECT_STORAGE`의 `key`는 버킷(`gscode-report-bucket`), 폴더(`gscode-report-bucket/news/`, 끝 `/`는 그 아래 전체), 파일(`gscode-report-bucket/news/2026/refining.xml`) 중 하나입니다. 버킷 부분은 S3 버킷 이름 규칙(소문자·숫자·`-`·`.`, 3~63자), 경로는 S3 객체 키 규칙(1024바이트 이하)을 관리자 등록·수정 과정에서 확인합니다. 다른 종류의 `key`는 지금처럼 255자 이하입니다. `key`는 아직 앱의 S3 권한 부여에 쓰지 않습니다.
+- **데이터 모양**(0019): `data_schema`는 관리자가 넣는 자유 형식 원문(JSON Schema·XSD·Avro 등, 1MB 이하)이고, `data_schema_format`은 그 형식입니다. 둘은 함께 있거나 함께 없습니다(`ck_data_source_data_schema`). 형식은 저장할 때 원문으로 판별하고 관리자가 바꿀 수 있으며, 문서 형식(JSON·XML)만 확인하고 메타스키마는 검사하지 않습니다. AI 에이전트는 DS-05(`get_data_source`)로 읽어 타입·파서를 만듭니다.
+
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data_source_id` | BIGINT | ✔ | IDENTITY | 데이터 소스 ID (PK) |
 | `target` | `data_source_target` | ✔ | | 데이터 소스 종류 |
-| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 DB(`PRIVATE_APP_TABLE`만)면 `NULL` |
+| `key` | VARCHAR(1100) | | | 테이블명/버킷·경로. 테이블명 없는 앱 전용 DB(`PRIVATE_APP_TABLE`만)면 `NULL` |
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |
+| `data_schema` | TEXT | | | 데이터 모양 원문(JSON Schema·XSD·Avro 등). `data_schema_format`과 함께 있거나 함께 없습니다(`ck_data_source_data_schema`). |
+| `data_schema_format` | `data_schema_format` | | | 데이터 모양 원문의 형식 |
 
 ### `app_data_source` (앱 사용 데이터 소스, N:N)
 
@@ -417,6 +423,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | UNIQUE (부분) | `uk_app_name` | `app(name)`, `status <> 'DISPOSED'`인 행만 |
 | UNIQUE | `uk_template_name` | `template(name)` |
 | CHECK | `ck_data_source_permission` | `data_source.permission`이 하나 이상 |
+| CHECK | `ck_data_source_data_schema` | `data_source.data_schema`와 `data_schema_format`이 함께 있거나 함께 없음 |
 | INDEX | `ix_app_owner_id` | `app(owner_id)` |
 | INDEX | `ix_app_template_id` | `app(template_id)` |
 | INDEX | `ix_app_daily_access_access_date` | `app_daily_access(access_date)`. 기간 조회와 오래된 행 삭제 |

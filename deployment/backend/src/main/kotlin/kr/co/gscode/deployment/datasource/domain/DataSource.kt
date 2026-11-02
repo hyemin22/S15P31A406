@@ -25,13 +25,23 @@ class DataSource(
     @JdbcType(PostgreSQLEnumJdbcType::class)
     @Column(nullable = false)
     var target: DataSourceTarget,
-    /** 테이블명(Athena·공용 PostgreSQL) 또는 버킷(오브젝트 스토리지)입니다. 앱 전용 DB만 주는 공용 PostgreSQL은 비어 있을 수 있습니다. */
+    /**
+     * 테이블명(Athena·공용 PostgreSQL) 또는 버킷·경로(오브젝트 스토리지, [ObjectStorageLocation])입니다.
+     * 앱 전용 DB만 주는 공용 PostgreSQL은 비어 있을 수 있습니다.
+     */
     @Column(name = "key")
     var key: String?,
     permissions: Collection<DataSourcePermission>,
     @Column(name = "display_name", nullable = false)
     var displayName: String,
     var description: String?,
+    /** 데이터 모양 원문(JSON Schema·XSD·Avro 등)입니다. [dataSchemaFormat]과 함께 있거나 함께 없습니다(`ck_data_source_data_schema`). */
+    @Column(name = "data_schema")
+    var dataSchema: String? = null,
+    @Enumerated(EnumType.STRING)
+    @JdbcType(PostgreSQLEnumJdbcType::class)
+    @Column(name = "data_schema_format")
+    var dataSchemaFormat: DataSchemaFormat? = null,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -61,13 +71,21 @@ class DataSource(
         permissions: Collection<DataSourcePermission>,
         displayName: String,
         description: String?,
+        dataSchema: String?,
+        dataSchemaFormat: DataSchemaFormat?,
     ) {
         this.target = target
         this.key = key
         this.permissions = permissions.toList()
         this.displayName = displayName
         this.description = description
+        this.dataSchema = dataSchema
+        this.dataSchemaFormat = dataSchemaFormat
     }
+
+    /** 오브젝트 스토리지면 `key`를 버킷과 경로로 나눈 값이고, 다른 종류나 `key`가 없으면 null입니다. */
+    val objectStorageLocation: ObjectStorageLocation?
+        get() = key?.takeIf { target == DataSourceTarget.OBJECT_STORAGE }?.let(ObjectStorageLocation::of)
 
     companion object {
         /**

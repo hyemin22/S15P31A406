@@ -35,12 +35,17 @@ class McpResponsePolicy(
         return bounded(root, true, "$code ${message.take(500)}")
     }
 
-    fun success(json: JsonNode): McpToolResult = bounded(json, false)
+    /** [truncatedHint]는 응답을 잘랐을 때만 `truncatedHint`로 덧붙이는 도구별 안내입니다([McpApi.truncatedHint]). */
+    fun success(
+        json: JsonNode,
+        truncatedHint: String? = null,
+    ): McpToolResult = bounded(json, false, truncatedHint = truncatedHint)
 
     private fun bounded(
         json: JsonNode,
         isError: Boolean,
         prefix: String? = null,
+        truncatedHint: String? = null,
     ): McpToolResult {
         val root = mapper.readTree(mapper.writeValueAsString(json))
         val objectRoot = root as? ObjectNode ?: mapper.createObjectNode().set("data", root)
@@ -48,6 +53,7 @@ class McpResponsePolicy(
         fun result() = McpToolResult(isError, listOfNotNull(prefix, mapper.writeValueAsString(objectRoot)).joinToString("\n"), objectRoot)
         while (wireSize(result()) > MAX_WIRE_BYTES) {
             objectRoot.put("truncated", true)
+            truncatedHint?.let { objectRoot.put("truncatedHint", it) }
             if (!shrink(objectRoot)) {
                 return error("ERR-MCP-03", "도구 응답이 너무 큽니다.", "검색 범위나 목록 개수를 줄여 조회하거나 포털에서 확인하세요.", false)
             }
