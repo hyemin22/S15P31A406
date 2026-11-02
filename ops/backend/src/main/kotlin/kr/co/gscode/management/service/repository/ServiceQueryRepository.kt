@@ -120,8 +120,11 @@ class ServiceQueryRepository(
             conditions += "b.owner_id = :ownerId"
             params["ownerId"] = it
         }
+        // 키워드는 앱 이름이나 담당자 이름·사번 일부로 찾습니다.
         filter.keyword?.takeIf { it.isNotBlank() }?.let {
-            conditions += "strpos(lower(b.name), lower(:keyword)) > 0"
+            conditions += "(strpos(lower(b.name), lower(:keyword)) > 0 OR EXISTS (SELECT 1 FROM member kw " +
+                "WHERE kw.member_id = b.owner_id AND (strpos(lower(kw.name), lower(:keyword)) > 0 " +
+                "OR strpos(lower(kw.employee_no), lower(:keyword)) > 0)))"
             params["keyword"] = it.trim()
         }
         return conditions.joinToString(" AND ") to params

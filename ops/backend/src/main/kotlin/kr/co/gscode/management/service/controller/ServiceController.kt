@@ -53,6 +53,7 @@ class ServiceController(
         description =
             "권한: 관리자. 필터는 AND이고 status·type은 쉼표로 여러 개. 기본은 DISPOSED 제외. " +
                 "sort는 lastAccessedAt(오래된 순, 없으면 맨 앞, 기본) 또는 name. department는 담당 회원의 저장된 부서로 거릅니다. " +
+                "keyword는 앱 이름이나 담당자 이름·사번의 일부로 찾습니다(대소문자 무시). " +
                 "환경별 cpuPercent·memoryPercent는 5분 평균의 pod 하나 상한 대비 %이고, 정적 앱·STOPPED 이후·지표나 상한이 없거나 " +
                 "Prometheus·배포 플랫폼 조회가 실패하면 null입니다(목록은 200).",
     )
