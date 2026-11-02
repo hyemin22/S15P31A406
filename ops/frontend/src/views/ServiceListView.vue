@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { memberLabel } from '@/lib/member'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
@@ -13,7 +13,6 @@ import type {
   ServiceListQuery,
 } from '@/api/service'
 import { getOverviewSummary, getServiceList } from '@/api/service'
-import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { errorMessage } from '@/api/client'
 import { formatMonthDay, formatMonthDayTime, formatNumber } from '@/lib/format'
 import type { XTableColumn } from '@/components/x'
@@ -39,6 +38,7 @@ const PAGE_SIZE = 20
 const URGENT_DAYS = 3
 // 드롭다운의 '전체' 항목은 별도 값으로 둡니다.
 const ALL = 'ALL'
+const REVIEWING = 'REVIEWING'
 
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
 // 상태 필터에서 고를 수 있는 상태. 비활성(DISPOSED)은 비활성 카드의 정리 단계 표로 봅니다.
@@ -99,7 +99,6 @@ const listQuery = computed<ServiceListQuery>(() => {
     reviewing: queryText('reviewing') === 'true',
     inactive: null,
     health: pick(HEALTHS, queryText('health')) ?? null,
-    ownerId: Number(queryText('owner')) > 0 ? Math.floor(Number(queryText('owner'))) : null,
     keyword: queryText('keyword'),
     sort: queryText('sort') === 'name' ? 'name' : 'lastAccessedAt',
     page: Math.max(1, Math.floor(Number(queryText('page'))) || 1),
@@ -120,7 +119,7 @@ function updateQuery(changes: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries({ ...route.query, ...changes, page: undefined })) {
     if (typeof value === 'string' && value !== '') next[key] = value
   }
-  router.replace({ query: next })
+  return router.replace({ query: next })
 }
 
 function selectCard(card: Card) {
@@ -137,81 +136,49 @@ function goToPage(page: number) {
   router.replace({ query: { ...route.query, page: String(page) } })
 }
 
+// 조회 영역의 조건은 고르는 동안 화면에만 두고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다.
+// 카드를 누르거나 주소가 바뀌면 지금 걸린 조건으로 되돌립니다.
+// 검색어는 서비스 이름과 담당자 이름·사번에서 찾습니다(OPS-01 keyword).
+const draft = reactive({
+  keyword: '',
+  status: [] as string[],
+  types: [] as string[],
+  health: ALL as string,
+  reviewing: ALL as string,
+  sort: 'lastAccessedAt' as string,
+})
+function syncDraft(query: ServiceListQuery) {
+  Object.assign(draft, {
+    keyword: query.keyword,
+    status: [...query.status],
+    types: [...query.types],
+    health: query.health ?? ALL,
+    reviewing: query.reviewing ? REVIEWING : ALL,
+    sort: query.sort,
+  })
+}
+watch(listQuery, syncDraft, { immediate: true })
+
 // 상태·타입은 여러 개 고를 수 있고, 목록 순서대로 쉼표로 이어 쿼리에 둡니다(OPS-01 status·type).
-const statusFilter = computed({
-  get: (): string[] => listQuery.value.status,
-  set: (value: unknown[]) => updateQuery({ status: value.join(',') || undefined }),
-})
-const typeFilter = computed({
-  get: (): string[] => listQuery.value.types,
-  set: (value: unknown[]) => updateQuery({ type: value.join(',') || undefined }),
-})
-const healthFilter = computed({
-  get: (): string => listQuery.value.health ?? ALL,
-  set: (value: string) => updateQuery({ health: value === ALL ? undefined : value }),
-})
-const sort = computed({
-  get: (): string => listQuery.value.sort,
-  set: (value: string) => updateQuery({ sort: value === 'name' ? 'name' : undefined }),
-})
-const keyword = ref(listQuery.value.keyword)
-watch(
-  () => listQuery.value.keyword,
-  (value) => (keyword.value = value),
-)
-
-function search() {
-  updateQuery({ keyword: keyword.value.trim() || undefined })
+async function search() {
+  const before = route.fullPath
+  await updateQuery({
+    keyword: draft.keyword.trim() || undefined,
+    status: draft.status.join(',') || undefined,
+    type: draft.types.join(',') || undefined,
+    health: draft.health === ALL ? undefined : draft.health,
+    reviewing: draft.reviewing === REVIEWING ? 'true' : undefined,
+    sort: draft.sort === 'name' ? 'name' : undefined,
+  })
+  // 조건이 그대로면 주소가 바뀌지 않아 다시 부르지 않으므로, 검색을 누르면 직접 다시 불러옵니다.
+  if (route.fullPath === before) await loadList()
 }
 
-function toggleReviewing() {
-  updateQuery({ reviewing: listQuery.value.reviewing ? undefined : 'true' })
-}
-
-// 담당자 필터(owner 쿼리 = 회원 ID). 창에서 회원 검색(OPS-13)으로 찾아 고르면 바로 겁니다. 퇴사자는 검색에 나오지 않습니다.
-const ownerDialogOpen = ref(false)
-const ownerKeyword = ref('')
-const ownerCandidates = ref<MemberSearchItem[] | null>(null)
-const ownerSearching = ref(false)
-const ownerSearchError = ref<string | null>(null)
-/** 창에서 고른 담당자. 주소로 바로 들어오면 비어 있어 목록 행의 담당자에서 이름을 찾습니다. */
-const pickedOwner = ref<MemberSearchItem | null>(null)
-
-function setOwnerDialog(open: boolean) {
-  ownerDialogOpen.value = open
-  if (open) {
-    ownerKeyword.value = ''
-    ownerCandidates.value = null
-    ownerSearchError.value = null
-  }
-}
-
-async function searchOwners() {
-  const keyword = ownerKeyword.value.trim()
-  if (!keyword) {
-    ownerSearchError.value = '이름·사번·부서·이메일을 입력하세요.'
-    return
-  }
-  ownerSearching.value = true
-  ownerSearchError.value = null
-  try {
-    ownerCandidates.value = await searchMembers(keyword)
-  } catch (error) {
-    ownerCandidates.value = null
-    ownerSearchError.value = errorMessage(error)
-  } finally {
-    ownerSearching.value = false
-  }
-}
-
-function pickOwner(member: MemberSearchItem) {
-  pickedOwner.value = member
-  ownerDialogOpen.value = false
-  updateQuery({ owner: String(member.memberId) })
-}
-
-function clearOwner() {
-  updateQuery({ owner: undefined })
+/** 초기화 버튼: 조건을 모두 풀고 바로 다시 불러옵니다. 정렬은 필터가 아니라서 그대로 둡니다. */
+async function resetFilter() {
+  await router.replace({ query: route.query.sort ? { sort: route.query.sort } : {} })
+  // 이미 조건이 없어 주소가 그대로여도, 조회 칸이 처음 값으로 돌아간 것을 걸린 조건에 맞춥니다.
+  syncDraft(listQuery.value)
 }
 
 const summary = ref<OverviewSummary | null>(null)
@@ -226,16 +193,6 @@ const listError = ref<string | null>(null)
 /** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
 const listLoaded = ref(false)
 const pageCount = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
-
-/** 걸린 담당자 칩의 글자. 고른 회원이나 목록 행의 담당자에서 이름을 찾고, 없으면 일반 문구를 씁니다. */
-const ownerLabel = computed(() => {
-  const ownerId = listQuery.value.ownerId
-  if (ownerId === null) return null
-  const owner =
-    (pickedOwner.value?.memberId === ownerId ? pickedOwner.value : undefined) ??
-    items.value.find((item) => item.owner.memberId === ownerId)?.owner
-  return owner ? memberLabel(owner) : '고른 담당자'
-})
 
 /** 다음 단계 예정일 칸의 남은 일수 문구 */
 function daysLeftText(daysLeft: number): string {
@@ -331,6 +288,10 @@ const SORT_ITEMS = [
   { value: 'lastAccessedAt', text: '마지막 접속 오래된 순' },
   { value: 'name', text: '이름순' },
 ]
+const REVIEWING_ITEMS = [
+  { value: ALL, text: '전체' },
+  { value: REVIEWING, text: '심사 중만' },
+]
 
 // 표 셀은 기본으로 아무 글자에서나 줄을 바꿔, 창이 좁으면 이름·CPU·메모리가 한 글자씩 끊깁니다.
 // 모든 열을 줄바꿈하지 않게 두어 좁은 창에서는 표를 가로로 스크롤합니다.
@@ -421,73 +382,65 @@ function onRowClick(row: { projectId: number }) {
     <SkeletonKpiStrip :count="5" />
   </LoadingRegion>
 
+  <!-- 조건은 고르기만 하고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다. -->
+  <x-filter-box
+    v-if="!stage"
+    class="ops-filters"
+    :cols="6"
+    search-text="검색"
+    hide-reset
+    @search="search"
+  >
+    <template #actions>
+      <x-icon-button
+        class="ops-filters__reset"
+        shape="border"
+        icon="refresh-cw-01"
+        label="초기화"
+        @click="resetFilter"
+      />
+    </template>
+    <x-filter-item label="검색어">
+      <x-text-field
+        v-model="draft.keyword"
+        aria-label="서비스·담당자 검색"
+        placeholder="서비스 이름, 담당자"
+      />
+    </x-filter-item>
+    <x-filter-item label="상태">
+      <x-multi-dropdown
+        v-model="draft.status"
+        :items="STATUS_ITEMS"
+        placeholder="전체 상태"
+        aria-label="상태"
+      />
+    </x-filter-item>
+    <x-filter-item label="앱 타입">
+      <x-multi-dropdown
+        v-model="draft.types"
+        :items="TYPE_ITEMS"
+        placeholder="전체 타입"
+        aria-label="앱 타입"
+      />
+    </x-filter-item>
+    <x-filter-item label="헬스">
+      <x-dropdown v-model="draft.health" :items="HEALTH_ITEMS" aria-label="헬스" />
+    </x-filter-item>
+    <x-filter-item label="심사">
+      <x-dropdown v-model="draft.reviewing" :items="REVIEWING_ITEMS" aria-label="심사" />
+    </x-filter-item>
+    <x-filter-item label="정렬">
+      <x-dropdown v-model="draft.sort" :items="SORT_ITEMS" aria-label="정렬" />
+    </x-filter-item>
+  </x-filter-box>
+
   <SectionCard
     :title="
       stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '비활성 서비스' : '서비스'
     "
   >
-    <!-- 상태·타입·헬스·정렬은 고르면 바로 다시 불러오고, 검색어는 검색 버튼(Enter)으로 겁니다. -->
-    <x-filter-box
-      v-if="!stage"
-      class="service-list__filters"
-      transparent
-      :cols="5"
-      search-text="검색"
-      hide-reset
-      @search="search"
-    >
-      <x-filter-item no-label>
-        <x-text-field v-model="keyword" aria-label="서비스 이름 검색" />
-      </x-filter-item>
-      <x-filter-item no-label>
-        <x-multi-dropdown
-          v-model="statusFilter"
-          :items="STATUS_ITEMS"
-          placeholder="전체 상태"
-          aria-label="상태"
-        />
-      </x-filter-item>
-      <x-filter-item no-label>
-        <x-multi-dropdown
-          v-model="typeFilter"
-          :items="TYPE_ITEMS"
-          placeholder="전체 타입"
-          aria-label="앱 타입"
-        />
-      </x-filter-item>
-      <x-filter-item no-label>
-        <x-dropdown v-model="healthFilter" :items="HEALTH_ITEMS" aria-label="헬스" />
-      </x-filter-item>
-      <x-filter-item no-label>
-        <x-dropdown v-model="sort" :items="SORT_ITEMS" aria-label="정렬" />
-      </x-filter-item>
-    </x-filter-box>
-
     <x-box contents-gap="small">
-      <x-action-bar :total="listLoaded && !listError ? totalCount : undefined">
-        <template v-if="!stage">
-          <x-chip
-            v-if="ownerLabel"
-            :text="`담당자 ${ownerLabel}`"
-            remove-button
-            @delete="clearOwner"
-          />
-          <x-button
-            v-else
-            size="small"
-            icon="user-01"
-            text="담당자 고르기"
-            @click="setOwnerDialog(true)"
-          />
-          <x-button
-            size="small"
-            text="심사 중만"
-            :color="listQuery.reviewing ? 'primary' : 'neutral'"
-            :aria-pressed="listQuery.reviewing"
-            @click="toggleReviewing"
-          />
-        </template>
-      </x-action-bar>
+      <x-action-bar :total="listLoaded && !listError ? totalCount : undefined" />
 
       <p v-if="listError" class="x-fc--error" role="alert">{{ listError }}</p>
       <span v-if="!listLoaded" role="status" class="sr-only">서비스 목록을 불러오는 중</span>
@@ -626,44 +579,9 @@ function onRowClick(row: { projectId: number }) {
       <ListPagination :page="listQuery.page" :page-count="pageCount" @change="goToPage" />
     </x-box>
   </SectionCard>
-
-  <x-modal :open="ownerDialogOpen" title="담당자 고르기" size="small" @update:open="setOwnerDialog">
-    <x-box contents-gap="medium">
-      <p class="x-fc--secondary">고른 회원이 담당하는 서비스만 봅니다. 퇴사자는 나오지 않습니다.</p>
-      <form class="owner-search" @submit.prevent="searchOwners">
-        <x-text-field
-          v-model="ownerKeyword"
-          class="hp-grow"
-          aria-label="담당자 검색어"
-          placeholder="이름·사번·부서·이메일"
-        />
-        <x-button
-          type="submit"
-          :text="ownerSearching ? '찾는 중…' : '검색'"
-          :disabled="ownerSearching"
-        />
-      </form>
-      <p v-if="ownerSearchError" class="x-fc--error" role="alert">{{ ownerSearchError }}</p>
-      <p v-else-if="ownerCandidates && ownerCandidates.length === 0" class="x-fc--secondary">
-        찾는 회원이 없습니다. 퇴사자는 나오지 않습니다.
-      </p>
-      <ul v-else-if="ownerCandidates" class="owner-list" aria-label="담당자 후보">
-        <li v-for="member in ownerCandidates" :key="member.memberId">
-          <x-button class="hp-width--fil" :text="memberLabel(member)" @click="pickOwner(member)" />
-        </li>
-      </ul>
-    </x-box>
-    <template #action>
-      <x-button text="닫기" @click="setOwnerDialog(false)" />
-    </template>
-  </x-modal>
 </template>
 
 <style scoped>
-/* 조회 조건은 넓은 창에서 한 줄 5칸이고, 좁아지면 한 칸이 180px보다 작아지지 않게 여러 줄로 나눕니다. */
-.service-list__filters :deep(.x-filter-box__items) {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-}
 .service-list__name {
   font-weight: 600;
 }
@@ -676,16 +594,5 @@ function onRowClick(row: { projectId: number }) {
 }
 .service-list__days-left {
   display: block;
-}
-.owner-search {
-  display: flex;
-  gap: var(--x-spacing-sm);
-}
-.owner-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--x-spacing-xs);
-  max-height: 256px;
-  overflow-y: auto;
 }
 </style>

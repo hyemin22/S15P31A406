@@ -71,8 +71,7 @@ export interface ServiceListQuery {
   /** true면 비활성만, false면 비활성 제외 */
   inactive: boolean | null
   health: Health | null
-  /** 담당자 회원 ID */
-  ownerId: number | null
+  /** 서비스 이름이나 담당자 이름·사번의 일부 */
   keyword: string
   sort: ServiceSort
   page: number
@@ -99,7 +98,6 @@ export async function getServiceList(
   if (query.reviewing) params.set('reviewing', 'true')
   if (query.inactive !== null) params.set('inactive', String(query.inactive))
   if (query.health) params.set('health', query.health)
-  if (query.ownerId !== null) params.set('ownerId', String(query.ownerId))
   if (query.keyword) params.set('keyword', query.keyword)
   const body = await request<{ data: ServiceListItem[]; page: number; totalCount: number }>(
     `/api/v1/admin/services?${params}`,
