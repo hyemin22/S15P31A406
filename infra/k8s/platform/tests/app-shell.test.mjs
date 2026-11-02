@@ -119,8 +119,8 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
     '--set', 'backend.name=app', '--set', 'baseDomain=gscode.localhost'])
   const content = find(chart, 'HTTPRoute', 'fuel-content')
   assert.match(content, new RegExp('hostnames: \\["' + host.replaceAll('.', '\\.') + '"\\]'))
-  const [shellRule, appRule] = content.split(/^    - matches:$/m).slice(1)
-  assert.ok(shellRule && appRule, '머리말 규칙과 앱 규칙이 필요합니다')
+  const [shellRule, documentRule, appRule] = content.split(/^    - matches:$/m).slice(1)
+  assert.ok(shellRule && documentRule && appRule, '머리말 규칙, 앱 문서 규칙, 앱 규칙이 필요합니다')
   const shellHeaders = pairs(shellRule.split('filters:')[0])
   assert.deepEqual(shellHeaders, [
     { name: 'Sec-Fetch-Dest', value: 'document' },
@@ -138,6 +138,15 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
     { name: 'Content-Security-Policy', value: "frame-ancestors 'self' https://gscode.localhost" },
     { name: 'Vary', value: 'Sec-Fetch-Dest' },
   ])
+  // 앱 문서 규칙(S15P31A406-424): iframe·문서 요청만 받아 앱 규칙과 같은 헤더에 더해 Cache-Control을 no-store로 덮어씁니다.
+  const documentDests = documentRule.split('filters:')[0].split(/^        - path:/m).slice(1).map(pairs)
+  assert.deepEqual(documentDests, [[{ name: 'Sec-Fetch-Dest', value: 'iframe' }], [{ name: 'Sec-Fetch-Dest', value: 'document' }]])
+  assert.ok(!/method:/.test(documentRule))
+  const documentSet = pairs(documentRule.split('set:')[1].split('add:')[0])
+  assert.deepEqual(documentSet, [{ name: 'Cache-Control', value: 'no-store' }])
+  assert.deepEqual(documentRule.match(/remove: \[([^\]]+)\]/)[1].split(',').map((value) => value.trim()), responseRemoved)
+  assert.deepEqual(pairs(documentRule.split('add:')[1]), responseAdd)
+  assert.equal(documentRule.split('backendRefs:')[1].trim(), appRule.split('backendRefs:')[1].split('---')[0].trim())
   // 머리말 규칙도 같은 HTTPRoute라 외부 인증 정책이 함께 붙습니다.
   assert.match(find(chart, 'SecurityPolicy', 'fuel-authorization'), /name: fuel-content/)
   // 공통 파비콘은 content와 다른 HTTPRoute라 외부 인증이 붙지 않고, 쿠키·인증 헤더 없이 머리말 포트로 갑니다.
@@ -173,6 +182,8 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
   const appRequests = []
   const app = http.createServer((incoming, response) => {
     appRequests.push({ url: incoming.url, method: incoming.method, headers: incoming.headers })
+    // 템플릿 앱(Spring Boot 정적 파일)처럼 Cache-Control 없이 Last-Modified만 줍니다. 브라우저가 휴리스틱으로 캐시할 수 있는 응답입니다.
+    response.setHeader('Last-Modified', 'Mon, 02 Nov 2026 08:00:00 GMT')
     response.setHeader('X-Frame-Options', 'DENY')
     response.setHeader('Content-Security-Policy', "default-src 'self'")
     response.end('application:' + incoming.method + ' ' + incoming.url)
@@ -219,6 +230,15 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
       ...icons.map((name) => ({ match: { path: '/' + name }, request_headers_to_remove: iconRemoved, route: toShell })),
       shellRoute({ prefix: '/_gscode/shell/' }),
       shellRoute({ prefix: '/', headers: [exact(':method', 'GET'), ...shellHeaders.map(({ name, value }) => exact(name, value))] }),
+      ...documentDests.map((headers) => ({
+        match: { prefix: '/', headers: headers.map(({ name, value }) => exact(name, value)) },
+        response_headers_to_remove: responseRemoved,
+        response_headers_to_add: [
+          ...documentSet.map(({ name, value }) => ({ header: { key: name, value }, append_action: 'OVERWRITE_IF_EXISTS_OR_ADD' })),
+          ...responseAdd.map(({ name, value }) => ({ header: { key: name, value }, append_action: 'APPEND_IF_EXISTS_OR_ADD' })),
+        ],
+        route: { cluster: 'app' },
+      })),
       {
         match: { prefix: '/' },
         response_headers_to_remove: responseRemoved,
@@ -321,17 +341,18 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
     })
 
     await t.test('iframe 문서·정적 파일·API·헤더 없는 호출·POST 이동은 앱이 응답하고, 같은 출처와 포털 프레임만 허용한다', async () => {
+      // 마지막 값은 앱 문서라 브라우저에 저장하지 않는지(Cache-Control: no-store, S15P31A406-424)입니다.
       const cases = [
-        ['GET', '/reports/2026?tab=1', { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Mode': 'navigate' }],
-        ['GET', '/assets/index.js', { 'Sec-Fetch-Dest': 'script', 'Sec-Fetch-Mode': 'cors' }],
-        ['GET', '/api/items', { 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' }],
-        ['GET', '/actuator/health', { Authorization: 'Bearer synthetic' }],
-        ['GET', '/', {}],
-        ['GET', '/', { 'Sec-Fetch-Dest': 'document' }],
-        ['POST', '/form', navigation],
-        ['HEAD', '/', navigation],
+        ['GET', '/reports/2026?tab=1', { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Mode': 'navigate' }, true],
+        ['GET', '/assets/index.js', { 'Sec-Fetch-Dest': 'script', 'Sec-Fetch-Mode': 'cors' }, false],
+        ['GET', '/api/items', { 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' }, false],
+        ['GET', '/actuator/health', { Authorization: 'Bearer synthetic' }, false],
+        ['GET', '/', {}, false],
+        ['GET', '/', { 'Sec-Fetch-Dest': 'document' }, true],
+        ['POST', '/form', navigation, true],
+        ['HEAD', '/', navigation, true],
       ]
-      for (const [method, pathname, headers] of cases) {
+      for (const [method, pathname, headers, document] of cases) {
         const before = appRequests.length
         const response = await request(gateway, pathname, { method, headers })
         assert.equal(response.status, 200, method + ' ' + pathname)
@@ -340,6 +361,9 @@ test('앱 주소의 문서 이동은 머리말, 그 밖의 요청은 앱이 응�
         assert.deepEqual(all(response, 'x-frame-options'), [], '앱의 DENY를 지우고 CSP frame-ancestors로 정합니다')
         assert.deepEqual(all(response, 'content-security-policy'), ["default-src 'self'", "frame-ancestors 'self' https://gscode.localhost"])
         assert.deepEqual(all(response, 'vary'), ['Sec-Fetch-Dest'])
+        // 공개 범위가 바뀐 뒤 브라우저가 저장해 둔 앱 문서로 외부 인증을 건너뛰지 않게 합니다. 정적 파일·API는 앱의 캐시 설정을 그대로 둡니다.
+        assert.deepEqual(all(response, 'cache-control'), document ? ['no-store'] : [], method + ' ' + pathname)
+        assert.equal(response.headers['last-modified'], 'Mon, 02 Nov 2026 08:00:00 GMT')
       }
     })
 

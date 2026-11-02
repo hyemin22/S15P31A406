@@ -40,6 +40,7 @@ import {
   type Dashboard,
 } from '@/api/project'
 import { addFavorite, listFavorites, type FavoriteProject } from '@/api/favorite'
+import { ApiError } from '@/api/http'
 import { useFavorites } from '@/lib/favorites'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AppViewerView from '@/views/AppViewerView.vue'
@@ -156,6 +157,7 @@ async function open(path = '/apps/5/view?environment=preview') {
         path: '/',
         component: AppLayout,
         children: [
+          { path: 'apps', name: 'app-store', component: { template: '<div />' } },
           {
             path: 'apps/:projectId/view',
             name: 'app-viewer',
@@ -300,11 +302,11 @@ describe('포털 안의 앱 보기', () => {
     }
     const { wrapper, router } = await open()
     expect(wrapper.find('iframe').exists()).toBe(false)
-    expect(wrapper.get('[role=alert]').text()).toContain('담당자')
+    expect(wrapper.get('[data-testid=viewer-notice]').text()).toContain('담당자')
     await router.push('/apps/5/view?environment=live')
     await flushPromises()
     expect(wrapper.find('iframe').exists()).toBe(false)
-    expect(wrapper.get('[role=alert]').text()).toContain('배포 상태')
+    expect(wrapper.get('[data-testid=viewer-notice]').text()).toContain('배포 상태')
   })
 
   it('권한 있는 승인자는 확인용 앱을 직접 열 수 있다', async () => {
@@ -350,10 +352,10 @@ describe('포털 안의 앱 보기', () => {
       )
     send('https://other.gscode.co.kr')
     await flushPromises()
-    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=viewer-notice]').exists()).toBe(false)
     send('https://sales.dev.gscode.co.kr')
     await flushPromises()
-    expect(wrapper.get('[role=alert]').text()).toContain('권한')
+    expect(wrapper.get('[data-testid=viewer-notice]').text()).toContain('권한')
     expect(wrapper.find('iframe').exists()).toBe(false)
     expect(wrapper.get('nav').text()).toContain('앱 만들기')
   })
@@ -377,7 +379,7 @@ describe('포털 안의 앱 보기', () => {
     vi.mocked(getProject).mockResolvedValueOnce({ ...LIVE, status: 'STOPPED' })
     await router.push('/apps/10/view?environment=live&retry=1')
     await flushPromises()
-    expect(wrapper.get('[role=alert]').text()).toContain('배포 상태')
+    expect(wrapper.get('[data-testid=viewer-notice]').text()).toContain('배포 상태')
     expect(recent()).toEqual(['매출 비교확인용'])
   })
 
@@ -518,8 +520,48 @@ describe('앱 보기의 첫 방문 로그인(S15P31A406-362)', () => {
     const { wrapper } = await open()
     send(wrapper, AUTH, { status: 403 })
     await flushPromises()
-    expect(wrapper.get('[role=alert]').text()).toContain('권한')
+    expect(wrapper.get('[data-testid=viewer-notice]').text()).toContain('권한')
     expect(wrapper.find('iframe').exists()).toBe(false)
+  })
+
+  it('접근이 거절되면 빨간 글자 대신 안내 상자를 보이고 앱 정보 · 공유 · 다시 시도를 두지 않는다', async () => {
+    const { wrapper } = await open('/apps/10/view?environment=live')
+    send(wrapper, 'https://live.gscode.co.kr', { status: 403 })
+    await flushPromises()
+    const notice = wrapper.get('[data-testid=viewer-notice]')
+    expect(notice.find('.notice-box--info').exists()).toBe(true)
+    expect(notice.text()).toContain('이 앱에 접근할 권한이 없어요')
+    expect(notice.text()).toContain('공개 범위')
+    expect(wrapper.find('.x-fc--error').exists()).toBe(false)
+    const buttons = wrapper.findAll('button, a').map((b) => b.text())
+    expect(buttons).toContain('앱 스토어로 가기')
+    expect(buttons).not.toContain('앱 정보')
+    expect(buttons).not.toContain('다시 시도')
+  })
+
+  it('공개 범위 밖이거나 삭제된 앱(상세 404)은 앱 이름 · 정보 없이 안내만 보이고 최근 방문에서 뺀다', async () => {
+    const { wrapper, router } = await open('/apps/10/view?environment=live')
+    const recent = () =>
+      wrapper
+        .get('section[aria-labelledby="nav-recent-title"]')
+        .findAll('a')
+        .map((a) => a.text())
+    expect(recent()).toContain('운영 앱')
+
+    vi.mocked(getProject).mockRejectedValueOnce(
+      new ApiError(404, 'ERR-PROJ-01', '요청한 프로젝트를 찾을 수 없습니다.'),
+    )
+    await router.push('/apps/10/view?environment=live&retry=1')
+    await flushPromises()
+    const notice = wrapper.get('[data-testid=viewer-notice]')
+    expect(notice.text()).toContain('볼 수 없는 앱이에요')
+    expect(notice.text()).toContain('즐겨찾기와 최근 방문')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.find('.viewer__name').text()).toBe('앱 열기')
+    const buttons = wrapper.findAll('button, a').map((b) => b.text())
+    expect(buttons).toContain('앱 스토어로 가기')
+    expect(buttons).not.toContain('앱 정보')
+    expect(recent()).not.toContain('운영 앱')
   })
 
   it('2분 안에 다시 로그인 필요가 오면 창을 또 옮기지 않고 직접 열기를 안내한다', async () => {

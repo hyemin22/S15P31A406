@@ -1,6 +1,8 @@
 package kr.co.gscode.deployment.project.dto
 
 import io.swagger.v3.oas.annotations.media.Schema
+import kr.co.gscode.deployment.accessscope.AccessScopeTargets
+import kr.co.gscode.deployment.accessscope.AccessScopeType
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
 import kr.co.gscode.deployment.gitlab.GitLabProperties
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
@@ -66,6 +68,14 @@ data class ProjectDetailResponse(
                 "중단된 앱도 고쳐서 확인용 배포를 할 수 있고(확인용 주소만 열림), 공개 요청이 승인되면 새 버전으로 다시 운영합니다.",
     )
     val stop: StopSummary? = null,
+    @field:Schema(
+        description =
+            "운영 주소의 공개 범위입니다(S15P31A406-424). COMPANY_WIDE: 사내 전체(공개), LIMITED: 고른 부서·사용자만(일부 공개). " +
+                "가장 최근에 승인된 공개 요청의 범위이고, 승인된 적이 없으면 COMPANY_WIDE입니다.",
+    )
+    val accessScope: AccessScopeType = AccessScopeType.COMPANY_WIDE,
+    @field:Schema(description = "일부 공개(LIMITED) 앱이 고른 부서와 사용자 수입니다. 담당 현업자와 관리자에게만 주고, 그 밖에는 null입니다.")
+    val accessScopeTargets: AccessScopeTargets? = null,
 ) {
     /**
      * 중단 정보입니다. [byAdmin]은 관리자가 중단했는지(아니면 미접속 자동 중단·백업 복구), [reason]은 관리자가 적은 중단 사유,
@@ -138,6 +148,8 @@ data class ProjectDetailResponse(
             thumbnailCaptureEnabled: Boolean = false,
             appDatabase: AppDatabaseSummary? = null,
             stop: StopSummary? = null,
+            accessScope: AccessScopeType = AccessScopeType.COMPANY_WIDE,
+            accessScopeTargets: AccessScopeTargets? = null,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -183,6 +195,8 @@ data class ProjectDetailResponse(
             latestDevDeployment = LatestDevDeployment.of(app),
             appDatabase = appDatabase,
             stop = stop,
+            accessScope = accessScope,
+            accessScopeTargets = accessScopeTargets,
         )
     }
 }
@@ -242,6 +256,8 @@ data class ProjectSummaryResponse(
     val thumbnailUrl: String? = null,
     @field:Schema(description = "요청한 사람이 이 앱을 즐겨찾기(FAV-02)했으면 true입니다.")
     val favorite: Boolean = false,
+    @field:Schema(description = "운영 주소의 공개 범위입니다(S15P31A406-424). COMPANY_WIDE: 사내 전체(공개), LIMITED: 고른 부서·사용자만(일부 공개).")
+    val accessScope: AccessScopeType = AccessScopeType.COMPANY_WIDE,
 ) {
     companion object {
         fun of(
@@ -249,6 +265,7 @@ data class ProjectSummaryResponse(
             addresses: ServiceAddressProperties,
             lastPublishedAt: OffsetDateTime?,
             favorite: Boolean,
+            accessScope: AccessScopeType = AccessScopeType.COMPANY_WIDE,
         ) = ProjectSummaryResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -264,6 +281,7 @@ data class ProjectSummaryResponse(
             lastPublishedAt = lastPublishedAt,
             thumbnailUrl = ThumbnailKey.url(checkNotNull(app.id), app.thumbnailKey),
             favorite = favorite,
+            accessScope = accessScope,
         )
     }
 }

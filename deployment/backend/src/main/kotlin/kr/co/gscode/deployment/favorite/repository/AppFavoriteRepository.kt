@@ -50,7 +50,7 @@ class AppFavoriteRepository(
     }
 
     /**
-     * 운영 중(`OPERATING`)인 앱의 즐겨찾기를 조회수가 많은 순으로 봅니다. 조회수가 같으면 이름순, 이름도 같으면 앱 ID순입니다.
+     * 운영 중(`OPERATING`)이고 [memberId]가 볼 수 있는(공개 범위 안) 앱의 즐겨찾기를 조회수가 많은 순으로 봅니다. 조회수가 같으면 이름순, 이름도 같으면 앱 ID순입니다.
      * [pattern]은 이름·도메인을 소문자로 바꿔 LIKE로 비교하며, `!`로 `%`·`_`를 이스케이프합니다(PROJ-01과 같음).
      * 조회수는 앱마다 `app_daily_access`의 기본키 앞부분(app_id, env, access_date)으로 셉니다.
      */
@@ -67,7 +67,7 @@ class AppFavoriteRepository(
                      WHERE d.app_id = a.app_id AND d.env = 'PROD'
                        AND d.access_date > $TODAY_KST - $VIEW_COUNT_DAYS) AS view_count
             FROM app_favorite f JOIN app a ON a.app_id = f.app_id
-            WHERE f.member_id = :memberId AND a.status = 'OPERATING' AND $SEARCH
+            WHERE f.member_id = :memberId AND a.status = 'OPERATING' AND $SEARCH AND $ALLOWED
             ORDER BY view_count DESC, a.name, a.app_id
             LIMIT :limit OFFSET :offset
             """.trimIndent(),
@@ -81,7 +81,7 @@ class AppFavoriteRepository(
         jdbc.queryForObject(
             """
             SELECT count(*) FROM app_favorite f JOIN app a ON a.app_id = f.app_id
-            WHERE f.member_id = :memberId AND a.status = 'OPERATING' AND $SEARCH
+            WHERE f.member_id = :memberId AND a.status = 'OPERATING' AND $SEARCH AND $ALLOWED
             """.trimIndent(),
             mapOf("memberId" to memberId, "pattern" to pattern),
             Long::class.java,
@@ -104,6 +104,9 @@ class AppFavoriteRepository(
         /** `app_daily_access.access_date`와 같은 KST 날짜입니다. */
         private const val TODAY_KST = "(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Seoul')::date"
         private const val SEARCH = "(LOWER(a.name) LIKE :pattern ESCAPE '!' OR a.domain LIKE :pattern ESCAPE '!')"
+
+        /** 공개 범위 밖이 된 앱(S15P31A406-424)은 즐겨찾기를 지우지 않고 숨깁니다. 범위에 다시 들면 보입니다. */
+        private const val ALLOWED = "app_access_allowed(a.app_id, :memberId)"
     }
 }
 

@@ -34,6 +34,28 @@ spec:
         - name: {{ .Values.shell.name }}
           namespace: {{ .Values.shell.namespace }}
           port: {{ .Values.shell.port }}
+    # 앱 문서(머리말·포털 앱 보기의 iframe 문서, 머리말로 가지 않는 폼 POST 같은 문서 요청)는 브라우저가 저장하지 않게 합니다(S15P31A406-424).
+    # 앱이 Cache-Control 없이 Last-Modified만 주면 브라우저가 휴리스틱으로 캐시해, 공개 범위가 바뀐 뒤에도 외부 인증을 거치지 않고
+    # 이전 화면을 다시 띄웁니다. 앱이 보낸 Cache-Control은 덮어쓰고, 정적 파일·API는 앱의 캐시 설정을 그대로 둡니다.
+    - matches:
+        - path: { type: PathPrefix, value: / }
+          headers:
+            - { name: Sec-Fetch-Dest, value: iframe }
+        - path: { type: PathPrefix, value: / }
+          headers:
+            - { name: Sec-Fetch-Dest, value: document }
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            remove: [X-Frame-Options]
+            set:
+              - { name: Cache-Control, value: no-store }
+            add:
+              - { name: Content-Security-Policy, value: {{ printf "frame-ancestors 'self' %s" $portalOrigin | quote }} }
+              - { name: Vary, value: Sec-Fetch-Dest }
+      backendRefs:
+        - name: {{ required "backend.name이 필요합니다" .Values.backend.name }}
+          port: {{ .Values.backend.port }}
     - matches:
         - path: { type: PathPrefix, value: / }
       filters:

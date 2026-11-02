@@ -82,6 +82,7 @@ class McpApiTest(
         appLogs.reset()
         appEnv.reset()
         listOf(
+            "app_favorite",
             "publish_request_access_member",
             "publish_request_access_department",
             "publish_request_data_source",
@@ -381,6 +382,59 @@ class McpApiTest(
                 .asString()
                 .startsWith("ERR-COMMON-03"),
         )
+    }
+
+    @Test
+    fun `공개 범위 밖 사용자에게는 앱 목록·비슷한 앱·상세·즐겨찾기 도구에서도 앱이 보이지 않는다`() {
+        jdbcTemplate.update(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain, status)
+            VALUES ('유류 재고', 'FE_ONLY', 'DASHBOARD', ?, ?, 'oil-stock', 'OPERATING')
+            """.trimIndent(),
+            ownerId,
+            templateId,
+        )
+        val projectId = queryForId("SELECT app_id FROM app WHERE domain = 'oil-stock'")
+        val requestId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, access_company_wide)
+                VALUES ($projectId, $ownerId, 'gscode/oil-stock:1', '변경', 'APPROVED', now(), false) RETURNING publish_request_id
+                """.trimIndent(),
+            )
+        jdbcTemplate.update("INSERT INTO app_favorite (member_id, app_id) VALUES (?, ?)", otherId, projectId)
+
+        fun ids(result: JsonNode) =
+            result
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .map { it.path("projectId").asLong() }
+
+        assertEquals(emptyList(), ids(tool("list_projects", """{"status": ["OPERATING"]}""", asMember = otherId)))
+        assertEquals(emptyList(), ids(tool("search_similar_projects", """{"keyword": "유류"}""", asMember = otherId)))
+        assertEquals(emptyList(), ids(tool("list_favorite_projects", "{}", asMember = otherId)))
+        val detail = tool("get_project", """{"projectId": $projectId}""", asMember = otherId)
+        assertTrue(detail.path("isError").asBoolean(), detail.toString())
+        assertTrue(detail.toString().contains("ERR-PROJ-01"), detail.toString())
+        assertTrue(tool("add_favorite_project", """{"projectId": $projectId}""", asMember = otherId).path("isError").asBoolean())
+
+        // 담당 현업자와 범위에 든 사용자에게는 보이고, 공개 범위 종류도 함께 받습니다.
+        val owned = tool("list_projects", """{"status": ["OPERATING"]}""")
+        assertEquals(listOf(projectId), ids(owned))
+        assertEquals(
+            "LIMITED",
+            owned
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .single()
+                .path("accessScope")
+                .asString(),
+        )
+        jdbcTemplate.update("INSERT INTO publish_request_access_member VALUES (?, ?)", requestId, otherId)
+        assertEquals(listOf(projectId), ids(tool("list_favorite_projects", "{}", asMember = otherId)))
+        assertFalse(tool("get_project", """{"projectId": $projectId}""", asMember = otherId).path("isError").asBoolean())
     }
 
     @Test

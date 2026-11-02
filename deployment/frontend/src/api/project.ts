@@ -22,6 +22,18 @@ export const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
   ETC: '기타',
 }
 
+/**
+ * 운영 주소의 공개 범위(S15P31A406-424). COMPANY_WIDE는 사내 전체(「공개」), LIMITED는 고른 부서 · 사용자만(「일부 공개」)입니다.
+ * 가장 최근에 승인된 공개 요청의 범위이고, 승인된 적이 없으면 COMPANY_WIDE입니다.
+ */
+export type AccessScope = 'COMPANY_WIDE' | 'LIMITED'
+
+/** 일부 공개 앱이 고른 대상. 담당자 · 관리자에게만 옵니다. 사용자는 이름 대신 수만 옵니다. */
+export interface AccessScopeTargets {
+  departments: string[]
+  memberCount: number
+}
+
 /** 버튼 문구에 쓰는 앱 이름. 화면만 있는 앱은 대시보드, 서버가 있는 앱은 웹앱이라 부릅니다. */
 export function appKindLabel(type: AppType): string {
   return type === 'FE_BE' || type === 'FE_BE_DB' ? '웹앱' : '대시보드'
@@ -72,6 +84,10 @@ export interface ProjectDetail {
   appDatabase?: AppDatabaseSummary | null
   /** 운영 관리가 중단한(STOPPED) 앱의 중단 정보(S15P31A406-399). 담당자 · 관리자에게만 오고, 그 밖에는 null입니다. */
   stop?: ProjectStop | null
+  /** 운영 주소의 공개 범위. 공개 범위 밖 사용자는 이 앱을 받지 못합니다(404). */
+  accessScope?: AccessScope
+  /** 일부 공개 대상. 담당자 · 관리자에게만 오고, 그 밖이나 사내 전체면 null입니다. */
+  accessScopeTargets?: AccessScopeTargets | null
 }
 
 /** PROJ-02 중단 정보. 중단된 앱도 고쳐서 확인용 배포를 하고(확인용 주소만 열림), 공개 요청이 승인되면 다시 운영합니다. */
@@ -139,6 +155,8 @@ export interface ProjectSummary {
   thumbnailUrl: string | null
   /** 로그인한 사람이 즐겨찾기(FAV-02)한 앱이면 true. 앱 스토어 카드의 별표가 처음 상태로 씁니다. */
   favorite: boolean
+  /** 운영 주소의 공개 범위. 앱 스토어 카드의 「공개」 · 「일부 공개」 배지가 씁니다. */
+  accessScope?: AccessScope
 }
 
 export type ProjectSort = 'NAME' | 'LATEST'
