@@ -110,14 +110,21 @@ describe('UserManagementView', () => {
     expect(getUsers).toHaveBeenCalledWith({ keyword: '', role: null, page: 1, size: 10 })
   })
 
-  it('파싱한 이름·사번·부서를 네이밍 컨벤션으로 표시한다', async () => {
+  it('이름 · 사번 · 부서를 각각의 열에 보여 주고, 없는 값은 —로 둔다', async () => {
     vi.mocked(getUsers).mockResolvedValue({
-      items: [{ ...SELF, employeeNo: 'TEST-001', department: 'SSAFY 프로젝트' }],
+      items: [{ ...SELF, employeeNo: 'TEST-001', department: 'SSAFY 프로젝트' }, OTHER],
       page: 1,
-      totalCount: 1,
+      totalCount: 2,
     })
     const { wrapper } = await mountView()
-    expect(wrapper.text()).toContain('테스트 관리자(TEST-001)/SSAFY 프로젝트')
+    const headers = wrapper.findAll('thead th').map((th) => th.text())
+    expect(headers.slice(0, 3)).toEqual(['사용자', '사번', '부서'])
+    const [self, other] = wrapper
+      .findAll('tbody tr')
+      .map((tr) => tr.findAll('td').map((td) => td.text()))
+    expect(self!.slice(1, 3)).toEqual(['TEST-001', 'SSAFY 프로젝트'])
+    expect(self![0]).not.toContain('TEST-001')
+    expect(other!.slice(1, 3)).toEqual(['—', '—'])
   })
 
   it('회원마다 로그인한 Entra 테넌트를 회사·개발용·알 수 없음으로 보여 준다', async () => {
@@ -132,9 +139,9 @@ describe('UserManagementView', () => {
 
     expect(wrapper.findAll('th').map((th) => th.text())).toContain('로그인')
     const rows = wrapper.findAll('tbody tr')
-    expect(rows[0]?.findAll('td')[1]?.text()).toBe('회사')
-    expect(rows[1]?.findAll('td')[1]?.text()).toBe('개발용')
-    expect(rows[2]?.findAll('td')[1]?.text()).toBe('알 수 없음')
+    expect(rows[0]?.findAll('td')[3]?.text()).toBe('회사')
+    expect(rows[1]?.findAll('td')[3]?.text()).toBe('개발용')
+    expect(rows[2]?.findAll('td')[3]?.text()).toBe('알 수 없음')
 
     // 역할 변경 대화상자에도 대상 회원의 로그인 테넌트를 보여 줍니다.
     await openChangeFor(wrapper)
