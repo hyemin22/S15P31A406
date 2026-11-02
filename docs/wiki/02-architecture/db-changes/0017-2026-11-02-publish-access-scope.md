@@ -3,7 +3,7 @@
 - 날짜: 2026-11-02
 - 담당자: 정예준 (yejun614)
 - 관련 티켓: S15P31A406-418(공개 요청에서 공개 범위 고르기)
-- 운영 적용 상태: 📅 계획(S15P31A406-418 백엔드 릴리스 전, 0016 다음)
+- 운영 적용 상태: ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0016 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -89,4 +89,4 @@ SELECT access_company_wide, count(*) FROM publish_request GROUP BY access_compan
 
 ## 운영 적용 상태
 
-📅 계획: S15P31A406-418의 배포 플랫폼·인증 서버를 릴리스하기 전에, 0016 다음으로 적용합니다.
+✅ 2026-11-02 운영에 적용했습니다(정예준, `infra/k8s/eks/db-init.sh --seed`, 0016 다음). 적용 뒤 `publish_request.access_company_wide`(boolean, 기본 true, NOT NULL)와 `publish_request_access_department`·`publish_request_access_member`가 있고, 기존 공개 요청 14건이 모두 사내 전체인 것을 확인했습니다.

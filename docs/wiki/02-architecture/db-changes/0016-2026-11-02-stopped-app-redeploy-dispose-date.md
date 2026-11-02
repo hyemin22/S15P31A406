@@ -3,7 +3,7 @@
 - 날짜: 2026-11-02
 - 담당자: 정예준 (yejun614)
 - 관련: S15P31A406-399, [0015](0015-2026-10-30-stop-backup-delete.md), [ADR 0039](../adr/0039-stop-backup-restore-delete.md), 운영 관리 기능 명세 9.3.9
-- 운영 적용 상태: 📅 계획(0015 적용 뒤, S15P31A406-399 배포 플랫폼·운영 관리 백엔드 배포 직전)
+- 운영 적용 상태: ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0015 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -441,5 +441,4 @@ WHERE l.status IN ('STOPPED', 'ARCHIVED');
 
 ## 운영 적용 상태
 
-- **📅 계획**: 0015를 적용한 뒤, S15P31A406-399의 배포 플랫폼·운영 관리 백엔드를 배포하기 직전에 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `db-init.sh --seed`로 적용합니다.
-  앱보다 늦게 적용하면, 그사이 중단 중 확인용 배포를 한 앱의 삭제 예정일이 미뤄지지 않습니다(배포를 받는 기능 자체는 함수와 상관없이 동작).
+✅ 2026-11-02 운영에 적용했습니다(정예준, `infra/k8s/eks/db-init.sh --seed`, 0015 다음). 적용 뒤 `lifecycle_event_type`에 `BACKUP_DELETED`·`EXECUTION_RESUMED`·`EXECUTION_STOPPED`가 있고, `ops_app_lifecycle`이 0015·0016 판정을 담아 앱 14개를 오류 없이 돌려주는 것을 확인했습니다.
