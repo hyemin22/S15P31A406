@@ -10,6 +10,7 @@ import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
 import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
@@ -57,6 +58,12 @@ const showTestDb = computed(
 )
 /** 공개 DB가 있으면 끌 수 없으므로 선택을 막습니다. */
 const testDbLocked = computed(() => !!appDatabase.value?.publicDatabase && useTestDb.value)
+
+/**
+ * 중단된 앱도 고쳐서 확인용 배포를 할 수 있습니다(S15P31A406-399). 확인용 주소만 다시 열리고 공개 주소는 닫힌 채입니다.
+ * 운영 관리 작업(중단 · 복구 · 삭제)이 진행 중이면 서버가 ERR-SVC-01로 거절하고, 그 문구를 거절 안내로 보여 줍니다.
+ */
+const stopped = computed(() => project.value?.status === 'STOPPED')
 
 /** 승인 대기 중인 공개 요청이 있으면 요청 버튼을 막습니다. */
 const underReview = computed(() => !!project.value?.pendingPublishRequest)
@@ -230,12 +237,21 @@ onMounted(load)
             </p>
           </div>
 
-          <p v-if="underReview" role="status" class="x-fc--secondary hp-fs--sm">
-            {{ UNDER_REVIEW_REASON }}. 앱 상세에서 심사를 회수하면 다시 배포할 수 있습니다.
-          </p>
-          <p v-else-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">
-            {{ errorMessage }}
-          </p>
+          <NoticeBox v-if="stopped" title="중단된 앱입니다">
+            <p class="hp-fs--sm">
+              고쳐서 배포하면 확인용 주소만 다시 열리고 공개 주소는 닫힌 채입니다. 확인한 뒤 공개
+              요청이 승인되면 새 버전으로 다시 운영합니다. 중단 중에 배포하면 삭제 예정일이 90일
+              뒤로 미뤄집니다.
+            </p>
+          </NoticeBox>
+          <NoticeBox v-if="underReview">
+            <p class="hp-fs--sm">
+              {{ UNDER_REVIEW_REASON }}. 앱 상세에서 심사를 회수하면 다시 배포할 수 있습니다.
+            </p>
+          </NoticeBox>
+          <NoticeBox v-else-if="errorMessage" tone="error">
+            <p class="hp-fs--sm">{{ errorMessage }}</p>
+          </NoticeBox>
           <x-footer>
             <DisabledReasonButton v-if="underReview" :reason="UNDER_REVIEW_REASON">
               확인용 배포

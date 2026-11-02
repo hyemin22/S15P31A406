@@ -70,6 +70,21 @@ export interface ProjectDetail {
   thumbnailCaptureEnabled: boolean
   /** 앱 전용 DB(ADR 0035). 백엔드가 있는 앱(FE_BE)만 있고, 다른 앱은 null입니다. */
   appDatabase?: AppDatabaseSummary | null
+  /** 운영 관리가 중단한(STOPPED) 앱의 중단 정보(S15P31A406-399). 담당자 · 관리자에게만 오고, 그 밖에는 null입니다. */
+  stop?: ProjectStop | null
+}
+
+/** PROJ-02 중단 정보. 중단된 앱도 고쳐서 확인용 배포를 하고(확인용 주소만 열림), 공개 요청이 승인되면 다시 운영합니다. */
+export interface ProjectStop {
+  stoppedAt: string
+  /** 관리자가 중단했으면 true, 오래 쓰지 않아 자동으로 중단했거나 백업으로 복구했으면 false */
+  byAdmin: boolean
+  /** 관리자가 적은 중단 사유. 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다. */
+  reason: string | null
+  /** 저장소 · 백업을 영구 삭제할 예정일(YYYY-MM-DD). 중단 중에 확인용 배포를 하면 그날부터 90일 뒤로 미뤄집니다. */
+  disposeOn: string | null
+  /** 중단 뒤 확인용 배포를 다시 해 확인용 주소가 떠 있는지. true여야 공개 요청을 받습니다(ERR-DEP-14). */
+  redeployed: boolean
 }
 
 /** PROJ-02 앱 전용 DB(테스트 DB) 요약. DB 이름 · 호스트는 주지 않습니다. */
