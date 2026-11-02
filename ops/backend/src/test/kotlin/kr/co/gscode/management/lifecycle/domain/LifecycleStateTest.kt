@@ -55,9 +55,9 @@ class LifecycleStateTest {
         }
 
         @Test
-        fun `중지된 앱은 재시작만, 2단계 전에 보관된 앱은 동작이 없다`() {
+        fun `중단된 앱은 재시작·삭제를, 2단계 전에 보관된 앱은 삭제만 할 수 있다`() {
             assertEquals(listOf(AppAction.RESTART, AppAction.DELETE), state(AppStatus.STOPPED).allowedActions(admin, today))
-            assertEquals(emptyList(), state(AppStatus.ARCHIVED).allowedActions(admin, today))
+            assertEquals(listOf(AppAction.DELETE), state(AppStatus.ARCHIVED).allowedActions(admin, today))
         }
 
         @Test

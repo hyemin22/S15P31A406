@@ -101,8 +101,8 @@ data class LifecycleState(
                 } else {
                     listOf(AppAction.DELETE)
                 }
-            // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없고, 다음 정리 배치가 폐기한다.
-            AppStatus.ARCHIVED -> emptyList()
+            // 2단계(ADR 0033) 전에 보관된 앱은 실행 자원이 없어 재시작할 수 없다. 중단 앱처럼 영구 삭제만 할 수 있다(LC-03).
+            AppStatus.ARCHIVED -> listOf(AppAction.DELETE)
             AppStatus.DISPOSED -> if (canRestore(today)) listOf(AppAction.RESTORE) else emptyList()
         }
     }
