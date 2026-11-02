@@ -277,7 +277,7 @@ class McpApiTest(
         assertTrue(releaseSchema.path("required").values().any { it.asString() == "accessScope" })
         val accessScope = releaseSchema.path("properties").path("accessScope")
         assertEquals("object", accessScope.path("type").asString())
-        assertTrue(accessScope.path("description").asString().contains("search_members"))
+        assertTrue(accessScope.path("description").asString().contains("find_member"))
         assertEquals(setOf("companyWide", "departments", "memberIds"), accessScope.path("properties").propertyNames().toSet())
         assertEquals(
             "boolean",
@@ -297,9 +297,9 @@ class McpApiTest(
                 .asString(),
         )
         assertEquals(
-            setOf("keyword"),
+            setOf("name", "employeeNo"),
             tools
-                .single { it.path("name").asString() == "search_members" }
+                .single { it.path("name").asString() == "find_member" }
                 .path("inputSchema")
                 .path("required")
                 .values()
@@ -440,7 +440,7 @@ class McpApiTest(
 
     @Test
     fun `공개 범위의 부서·사용자를 도구로 찾고 공개 요청에 같은 모양으로 넣는다`() {
-        jdbcTemplate.update("UPDATE member SET department = '재무팀-mcp' WHERE member_id = ?", otherId)
+        jdbcTemplate.update("UPDATE member SET department = '재무팀-mcp', employee_no = 'MCP001' WHERE member_id = ?", otherId)
         jdbcTemplate.update(
             """
             INSERT INTO app (name, type, category, owner_id, template_id, domain, develop_image_name)
@@ -458,17 +458,31 @@ class McpApiTest(
                 .path("structuredContent")
                 .path("data")
                 .values()
-                .any { it.path("department").asString() == "재무팀-mcp" && it.path("memberCount").asLong() == 1L },
+                .any { it.path("department").asString() == "재무팀-mcp" && it.propertyNames().toSet() == setOf("department") },
         )
-        val members = tool("search_members", """{"keyword": "재무팀-MCP"}""")
-        assertEquals(
-            listOf(otherId),
-            members
-                .path("structuredContent")
-                .path("data")
-                .values()
-                .map { it.path("memberId").asLong() },
-        )
+        // 포털·REST와 같은 규칙입니다. 이름과 사번이 모두 맞아야 찾고, 이메일은 주지 않습니다(S15P31A406-428).
+        val found = tool("find_member", """{"name": " other ", "employeeNo": "mcp001"}""")
+        assertFalse(found.path("isError").asBoolean(), found.toString())
+        val data = found.path("structuredContent").path("data")
+        assertTrue(data.path("found").asBoolean())
+        assertEquals(otherId, data.path("member").path("memberId").asLong())
+        assertEquals("재무팀-mcp", data.path("member").path("department").asString())
+        assertEquals(setOf("memberId", "name", "department"), data.path("member").propertyNames().toSet())
+        listOf(
+            """{"name": "oth", "employeeNo": "MCP001"}""",
+            """{"name": "other", "employeeNo": "MCP00"}""",
+            """{"name": "재무팀-mcp", "employeeNo": "MCP001"}""",
+        ).forEach { arguments ->
+            val missed = tool("find_member", arguments)
+            assertFalse(missed.path("isError").asBoolean(), missed.toString())
+            assertFalse(
+                missed
+                    .path("structuredContent")
+                    .path("data")
+                    .path("found")
+                    .asBoolean(),
+            )
+        }
 
         val missing =
             tool("request_release_deploy", """{"projectId": $projectId, "imageName": "gscode/oil-stock:12", "changeLog": "첫 공개"}""")
@@ -923,7 +937,7 @@ class McpApiTest(
                 "list_data_sources",
                 "get_data_source",
                 "list_departments",
-                "search_members",
+                "find_member",
                 "request_dev_deploy",
                 "request_release_deploy",
                 "get_pipeline_status",

@@ -32,6 +32,9 @@ class Member(
     /** 표시 이름에서 파싱한 부서입니다. 이전 회원은 비어 있을 수 있습니다. 공개 범위의 부서 선택(S15P31A406-418)에 씁니다. */
     @Column(name = "department")
     val department: String? = null,
+    /** 표시 이름에서 파싱한 사번입니다. 이전 회원은 비어 있을 수 있습니다. 공개 범위의 사용자 확인(S15P31A406-428)에 씁니다. */
+    @Column(name = "employee_no")
+    val employeeNo: String? = null,
 ) {
     val isActive: Boolean
         get() = status == MemberStatus.ACTIVE

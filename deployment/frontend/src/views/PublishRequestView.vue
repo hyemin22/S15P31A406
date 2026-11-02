@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { AccessScopeDepartment, AccessScopeMember } from '@/api/accessScope'
-import { listDepartments, memberLabel, searchMembers } from '@/api/accessScope'
+import { findMember, listDepartments, memberLabel } from '@/api/accessScope'
 import type { DataSource } from '@/api/dataSource'
 import { listDataSources } from '@/api/dataSource'
 import type { ProjectDetail } from '@/api/project'
@@ -59,11 +59,12 @@ const scopeByMember = ref(false)
 const departments = ref<AccessScopeDepartment[] | null>(null)
 const departmentsLoadError = ref('')
 const selectedDepartments = ref<string[]>([])
-const memberKeyword = ref('')
-/** 마지막으로 찾은 검색어. 찾기 전이면 null입니다. */
-const searchedKeyword = ref<string | null>(null)
-const memberResults = ref<AccessScopeMember[]>([])
-const memberSearching = ref(false)
+/** 사용자 확인 입력. 직원 목록을 모으지 못하도록 이름과 사번이 모두 맞는 한 명만 찾습니다(S15P31A406-428). */
+const memberName = ref('')
+const memberEmployeeNo = ref('')
+/** 마지막 확인 결과. 확인 전이거나 입력을 바꾸면 null, 찾지 못하면 member가 null입니다. */
+const memberLookup = ref<{ member: AccessScopeMember | null } | null>(null)
+const memberLooking = ref(false)
 const selectedMembers = ref<AccessScopeMember[]>([])
 /** 공개 범위 자리별 오류. 서버 field error(accessScope, accessScope.departments, accessScope.memberIds)도 여기에 둡니다. */
 const scopeError = ref('')
@@ -124,7 +125,7 @@ const selectedDataSourceNames = computed(() => {
 
 const departmentItems = computed(() =>
   (departments.value ?? []).map((entry) => ({
-    text: `${entry.department} (${entry.memberCount}명)`,
+    text: entry.department,
     value: entry.department,
   })),
 )
@@ -190,29 +191,42 @@ watch([scopeByMember, selectedMembers], () => {
   membersError.value = ''
 })
 
-async function findMembers() {
-  const keyword = memberKeyword.value.trim()
-  if (keyword === '' || memberSearching.value) {
+const canLookupMember = computed(
+  () => memberName.value.trim() !== '' && memberEmployeeNo.value.trim() !== '',
+)
+
+// 입력을 바꾸면 지난 확인 결과는 지웁니다.
+watch([memberName, memberEmployeeNo], () => {
+  memberLookup.value = null
+})
+
+async function lookupMember() {
+  if (!canLookupMember.value || memberLooking.value) {
     return
   }
-  memberSearching.value = true
+  memberLooking.value = true
+  membersError.value = ''
   try {
-    memberResults.value = await searchMembers(keyword)
-    searchedKeyword.value = keyword
+    const result = await findMember(memberName.value, memberEmployeeNo.value)
+    memberLookup.value = { member: result.found ? result.member : null }
   } catch (error) {
-    memberResults.value = []
-    searchedKeyword.value = null
+    memberLookup.value = null
     membersError.value =
-      error instanceof ApiError ? error.message : '사용자를 찾지 못했습니다. 다시 시도해 주세요.'
+      error instanceof ApiError
+        ? error.message
+        : '사용자를 확인하지 못했습니다. 다시 시도해 주세요.'
   } finally {
-    memberSearching.value = false
+    memberLooking.value = false
   }
 }
 
+/** 확인한 사용자를 공개 범위에 더하고 다음 사람을 입력하도록 칸을 비웁니다. */
 function addMember(member: AccessScopeMember) {
   if (!selectedMemberIds.value.has(member.memberId)) {
     selectedMembers.value = [...selectedMembers.value, member]
   }
+  memberName.value = ''
+  memberEmployeeNo.value = ''
 }
 
 function removeMember(memberId: number) {
@@ -599,43 +613,60 @@ onMounted(load)
             </div>
 
             <div v-if="scopeByMember" class="publish__scope-target">
-              <span class="hp-fw--medium">사용자</span>
-              <x-search-field
-                v-model="memberKeyword"
-                aria-label="사용자 찾기"
-                aria-controls="member-result-list"
-                search-label="사용자 찾기"
-                placeholder="이름, 부서, 이메일로 찾기"
-                @search="findMembers"
-              />
-              <ul
-                v-if="searchedKeyword !== null && memberResults.length > 0"
-                id="member-result-list"
-                aria-label="찾은 사용자"
-                class="publish__members"
+              <span id="scope-member-label" class="hp-fw--medium">사용자</span>
+              <p class="x-fc--secondary hp-fs--sm">
+                더할 사람의 이름과 사번을 정확히 입력하고 확인을 누르세요. 둘 다 맞는 사용자만
+                찾습니다.
+              </p>
+              <div class="publish__member-lookup" data-testid="member-lookup">
+                <x-text-field
+                  v-model="memberName"
+                  class="publish__member-input"
+                  aria-label="이름"
+                  placeholder="이름"
+                  :maxlength="100"
+                  @enter="lookupMember"
+                />
+                <x-text-field
+                  v-model="memberEmployeeNo"
+                  class="publish__member-input"
+                  aria-label="사번"
+                  placeholder="사번"
+                  :maxlength="50"
+                  @enter="lookupMember"
+                />
+                <x-button
+                  id="member-lookup-button"
+                  text="확인"
+                  :disabled="!canLookupMember || memberLooking"
+                  @click="lookupMember"
+                />
+              </div>
+              <div
+                v-if="memberLookup?.member"
+                class="publish__member publish__member-found"
+                data-testid="member-lookup-found"
               >
-                <li v-for="member in memberResults" :key="member.memberId" class="publish__member">
-                  <div class="publish__source-text">
-                    <span>{{ memberLabel(member) }}</span>
-                    <span class="x-fc--secondary hp-fs--sm">{{ member.email }}</span>
-                  </div>
-                  <x-button
-                    :id="`member-${member.memberId}`"
-                    size="small"
-                    :icon="selectedMemberIds.has(member.memberId) ? 'check' : 'plus'"
-                    :disabled="selectedMemberIds.has(member.memberId)"
-                    @click="addMember(member)"
-                  >
-                    <span class="sr-only">{{ member.name }}</span>
-                    {{ selectedMemberIds.has(member.memberId) ? '더함' : '더하기' }}
-                  </x-button>
-                </li>
-              </ul>
+                <x-icon icon="user-01" size="sm" />
+                <span class="publish__source-text">{{ memberLabel(memberLookup.member) }}</span>
+                <x-button
+                  :id="`member-${memberLookup.member.memberId}`"
+                  size="small"
+                  :icon="selectedMemberIds.has(memberLookup.member.memberId) ? 'check' : 'plus'"
+                  :disabled="selectedMemberIds.has(memberLookup.member.memberId)"
+                  @click="addMember(memberLookup.member)"
+                >
+                  <span class="sr-only">{{ memberLookup.member.name }}</span>
+                  {{ selectedMemberIds.has(memberLookup.member.memberId) ? '더함' : '더하기' }}
+                </x-button>
+              </div>
               <p
-                v-else-if="searchedKeyword !== null"
-                class="publish__source-empty x-fc--secondary hp-fs--sm"
+                v-else-if="memberLookup"
+                class="publish__member-missing x-fc--secondary hp-fs--sm"
+                data-testid="member-lookup-missing"
+                role="status"
               >
-                「{{ searchedKeyword }}」에 맞는 사용자가 없습니다.
+                이름과 사번이 모두 맞는 사용자를 찾지 못했습니다. 이름과 사번을 다시 확인해 주세요.
               </p>
               <div
                 v-if="selectedMembers.length > 0"
@@ -792,20 +823,28 @@ onMounted(load)
   flex-wrap: wrap;
   gap: var(--x-spacing-xs);
 }
-.publish__members {
-  max-height: 224px;
-  overflow-y: auto;
-  border: var(--x-border-width-md) solid var(--x-color-border-base);
-  border-radius: var(--x-radius-lg);
+.publish__member-lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--x-spacing-xs);
 }
-.publish__members > li + li {
-  border-top: var(--x-border-width-md) solid var(--x-color-border-base);
+.publish__member-input {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 .publish__member {
   display: flex;
   align-items: center;
   gap: var(--x-spacing-md);
   padding: var(--x-spacing-sm) var(--x-spacing-lg);
+}
+.publish__member-found {
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+}
+.publish__member-missing {
+  padding: var(--x-spacing-xs) 0;
 }
 .publish__notice {
   display: flex;
