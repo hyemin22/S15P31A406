@@ -374,13 +374,14 @@ function cellClass(column: XTableColumn) {
 th[aria-sort] .x-table__sort {
   color: var(--x-color-fg-primary);
 }
-.x-table__cell--left {
+/* 머리글(th 기본 왼쪽 정렬)도 열의 align을 따르게 .x-table__table을 붙여 우선합니다. */
+.x-table__table .x-table__cell--left {
   text-align: left;
 }
-.x-table__cell--center {
+.x-table__table .x-table__cell--center {
   text-align: center;
 }
-.x-table__cell--right {
+.x-table__table .x-table__cell--right {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
