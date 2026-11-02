@@ -13,7 +13,7 @@ vault_jenkins_ecr_push_secret_access_key: ""
 
 # --- GitLab Runner(gitlab-runner.yml) -------------------------------------------------
 # 이 키는 inventory/group_vars/gitlab_runner/vault.yml로 따로 복사해 암호화합니다(Jenkins vault와 다른 파일).
-# GitLab 프로젝트 Settings → CI/CD → Runners → New project runner(태그 gscode-platform)로 만든 인증 토큰
+# GitLab 프로젝트 Settings → CI/CD → Runners → New project runner(태그 gscode-platform, gscode-platform-light)로 만든 인증 토큰
 vault_gitlab_runner_token: ""
 
 # --- 모니터링(monitoring.yml) ---------------------------------------------------------
