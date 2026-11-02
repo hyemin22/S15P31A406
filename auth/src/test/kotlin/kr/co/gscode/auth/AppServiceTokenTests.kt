@@ -16,6 +16,7 @@ import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
 import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
 import kr.co.gscode.auth.instrumentation.AppInstrumentationTokens
+import kr.co.gscode.auth.security.SecurityErrors
 import kr.co.gscode.auth.session.config.AuthProperties
 import kr.co.gscode.auth.session.service.SessionService
 import kr.co.gscode.common.auth.ThumbnailCaptureJwt
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.time.Clock
 import kotlin.test.assertEquals
@@ -76,6 +78,7 @@ class AppServiceTokenTests {
             .setControllerAdvice(
                 AppAccessErrors(
                     AppErrorPage(AuthProperties(listOf("https://portal.example.invalid"), "https://portal.example.invalid/callback")),
+                    SecurityErrors(JsonMapper.builder().build()),
                 ),
             ).build()
     }

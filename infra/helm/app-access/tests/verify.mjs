@@ -61,7 +61,7 @@ function configuration(yaml, port) {
   const backendHeaders = headers('headersToBackend')
   assert.match(security, /name: verification-content/)
   assert.ok(requestHeaders.includes('Authorization'), '서비스 토큰은 인증 서버에 전달해야 합니다')
-  for (const name of ['Cookie', 'Origin', 'Sec-Fetch-Mode', 'Sec-Fetch-Dest']) {
+  for (const name of ['Cookie', 'Origin', 'Sec-Fetch-Mode', 'Sec-Fetch-Dest', 'Accept']) {
     assert.ok(requestHeaders.includes(name), name + '은 인증·문서 판별을 위해 전달해야 합니다')
   }
   for (const name of ['Cookie', 'Authorization', 'X-GSCode-Member-Id']) {
