@@ -50,8 +50,8 @@ data class LifecycleState(
         get() =
             when (status) {
                 AppStatus.DEVELOPING, AppStatus.OPERATING -> if (inactive) Stage.INACTIVE else Stage.ACTIVE
-                AppStatus.STOPPED -> Stage.STOPPED
-                AppStatus.ARCHIVED -> Stage.ARCHIVED
+                // 이전 보관 앱은 중단과 같이 다룬다(삭제 기준·예고·조기 삭제 동일).
+                AppStatus.STOPPED, AppStatus.ARCHIVED -> Stage.STOPPED
                 AppStatus.DISPOSED -> Stage.DISPOSED
             }
 

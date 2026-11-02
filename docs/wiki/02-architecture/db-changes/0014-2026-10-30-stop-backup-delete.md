@@ -14,7 +14,7 @@
 | `lifecycle_event_type` | `BACKUP_DELETED`, `EXECUTION_RESUMED`, `EXECUTION_STOPPED` 추가 | 재시작 성공 뒤 중단 백업 삭제 완료, 재시작의 최초 실행 재개 시각(기동 기한), 중단의 실행 정지 진행 표식(리더가 바뀌어 다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음). 세 값 모두 작업 시작·결과 판정(`ops_lifecycle_operation`)에서 빠집니다 |
 | `ops_app_lifecycle`의 `inactive`·`entered_on` | 감지일(미접속 30일째) 7일 전부터 미접속(중단 예고 대상)이고, 단계 진입일은 감지일 - 7 | 중단 7일 전에 예고 |
 | `auto_stop_target`·`next_stage_on`(가동 중) | 유효한 예고가 있고 응답 기한(예고 + 7일)과 감지일이 모두 지났을 때 자동 중단. 예정일은 둘 중 늦은 날 | 예고 없이, 또는 예고 7일 전에 중단하지 않음 |
-| `next_stage_on`·`dispose_notice_due`(중단·이전 보관) | 삭제 예정일은 중단일 + 90이고, 중단 83일째부터 보낸 삭제 예고가 없으면 오늘 + 7(예고하면 예고일 + 7)로 미룸. 정책 변경 전 예고는 치지 않음 | 이전 정책으로 중단된 앱도 새 정책 예고를 다시 받음 |
+| `next_stage_on`·`dispose_notice_due`(중단·이전 보관) | 삭제 예정일은 중단일 + 90이고, 중단 83일째부터 보낸 삭제 예고가 없으면 오늘 + 7(예고하면 예고일 + 7)로 미룸. 정책 변경 전 예고는 치지 않음. 이전 보관 앱의 단계 진입일도 보관일이 아닌 중단일 | 이전 정책으로 중단된 앱도 새 정책 예고를 다시 받음. 보관을 중단에 합쳐 보여 줌 |
 | `next_stage_on`·`dispose_notice_due`(이전 비활성) | 복구 기한(백업 만든 날 + 90) 7일 전에 삭제 예고. 기한은 미루지 않음 | `backup/` 수명 주기가 같은 날 백업을 지움 |
 | `latest_backup` | 중단(`STOPPED`) 백업도 대상으로 하고 `BACKUP_DELETED`로 지운 백업은 뺌. 비활성 앱은 복구할 수 있을 때만 백업 키를 보여 줌 | 재시작 때 복원할 중단 백업 |
 | `backup_target` | `APP_DB`는 앱 DB 기록이 있으면(중단 뒤 `DROPPED` 포함) | 중단한 앱도 백업 대상을 보여 줌. 실제 덤프 대상은 ACTIVE DB입니다(코드) |
@@ -37,7 +37,7 @@ BEGIN;
 -- 정리는 중단·삭제 2단계입니다(ADR 0039). 미접속 30일에 중단하고 중단 90일 뒤 삭제합니다.
 -- 중단·삭제 모두 7일 전에 담당자·관리자에게 알리고, 알림 7일 뒤보다 앞당기지 않습니다(알림이 늦으면 그만큼 미룹니다).
 -- 중단 예고 대상(inactive)은 미접속 23일째(감지일 - 7)부터입니다. 감지일은 미접속 30일째(사용 기한이 더 늦으면 그날)입니다.
--- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 중단일 + 90일에 삭제합니다. 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
+-- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 다룹니다(단계 진입일도 중단일, 중단일 + 90일에 삭제). 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
 -- 백업으로 복구(RESTORED)하면 중지 상태로 돌아가므로, 중지일은 마지막 중지·복구 날입니다.
 CREATE OR REPLACE FUNCTION "ops_app_lifecycle"("p_today" date)
 RETURNS TABLE (
@@ -85,7 +85,6 @@ LANGUAGE sql STABLE AS $$
   stage_entry AS (
     SELECT e.app_id,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type IN ('STOPPED', 'RESTORED'))) AS stopped_on,
-           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED')) AS archived_on,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED')) AS disposed_on,
            max(e.lifecycle_event_id) FILTER (WHERE e.event_type IN ('STOPPED', 'RESTORED')) AS stopped_event_id,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSE_NOTIFIED')) AS dispose_notice_on
@@ -189,7 +188,7 @@ LANGUAGE sql STABLE AS $$
          j.notified AND j.auto_stop_failures >= 3,
          CASE j.status
            WHEN 'STOPPED' THEN s.stopped_on
-           WHEN 'ARCHIVED' THEN s.archived_on
+           WHEN 'ARCHIVED' THEN s.stopped_on
            WHEN 'DISPOSED' THEN s.disposed_on
            ELSE CASE WHEN j.is_inactive THEN j.detected_on - 7 END
          END,

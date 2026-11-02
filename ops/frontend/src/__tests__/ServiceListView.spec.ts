@@ -360,7 +360,8 @@ describe('ServiceListView', () => {
     const statusTexts = Array.from(
       document.querySelectorAll('.x-multi-dropdown__menu .x-checkbox'),
     ).map((element) => element.textContent?.trim())
-    expect(statusTexts).toContain('보관')
+    // 이전 보관 앱은 중단으로 보여 주므로 따로 고르지 않습니다.
+    expect(statusTexts).not.toContain('보관')
     expect(statusTexts).not.toContain('비활성')
   })
 

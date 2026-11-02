@@ -19,9 +19,9 @@ class LifecycleStateTest {
         }
 
         @Test
-        fun `중지·보관·폐기는 상태 이름과 같은 단계다`() {
+        fun `중단·삭제는 상태 이름과 같은 단계이고, 이전 보관은 중단 단계다`() {
             assertEquals(Stage.STOPPED, state(AppStatus.STOPPED).stage)
-            assertEquals(Stage.ARCHIVED, state(AppStatus.ARCHIVED).stage)
+            assertEquals(Stage.STOPPED, state(AppStatus.ARCHIVED).stage)
             assertEquals(Stage.DISPOSED, state(AppStatus.DISPOSED).stage)
         }
     }

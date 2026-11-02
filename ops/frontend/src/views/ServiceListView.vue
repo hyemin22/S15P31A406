@@ -42,7 +42,8 @@ const ALL = 'ALL'
 
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
 // 상태 필터에서 고를 수 있는 상태. 삭제(DISPOSED)된 앱은 할 수 있는 동작이 없어 목록에 보이지 않습니다(알림 링크로 상세만 엶).
-const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED']
+// 이전 보관(ARCHIVED) 앱은 중단으로 보여 주고, 중단을 고르면 서버가 함께 조회합니다(OPS-01).
+const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 

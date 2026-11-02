@@ -36,7 +36,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 | 이름 | 값 | 뜻 |
 | --- | --- | --- |
-| `AppStatus` | `DEVELOPING` `OPERATING` `STOPPED` `ARCHIVED` `DISPOSED` | 저장 상태(0.1). `ARCHIVED`는 지난 기록에만 있고 새로 쓰지 않음(기능 명세 변경 요약 38) |
+| `AppStatus` | `DEVELOPING` `OPERATING` `STOPPED` `ARCHIVED` `DISPOSED` | 저장 상태(0.1). `ARCHIVED`는 지난 기록에만 있고 새로 쓰지 않음(기능 명세 변경 요약 38). 중단과 같이 다룸: `lifecycle.stage`는 `STOPPED`, OPS-01 `status=STOPPED`와 LC-01 `stage=STOPPED`는 `ARCHIVED`도 줌, 화면 이름도 「중단」(S15P31A406-350) |
 | `AppType` | `STATIC_WEBSITE` `FE_ONLY` `FE_BE` `FE_BE_DB` | 앱 타입(팀 ERD `app.type`, 0.1.1) |
 | `Env` | `DEV` `PROD` | 환경 |
 | `Health` | `STARTING` `HEALTHY` `UNHEALTHY` `UNKNOWN` `NOT_APPLICABLE` | 기동 중 · 정상 · 장애 · 확인 불가 · 해당 없음(배포 없음, `STOPPED` 이후, 헬스체크를 하지 않는 정적 앱) |

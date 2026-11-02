@@ -75,8 +75,8 @@ const STAGE_INFO: Record<
     nextStageOn: '중단 예정일',
   },
   STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
-  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 앱처럼 삭제를 예고한 뒤 삭제합니다.
-  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '삭제 예정일' },
+  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 앱과 같이 다룹니다(재시작만 없음).
+  ARCHIVED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
   DISPOSED: {
     label: '삭제',
     tone: 'neutral',

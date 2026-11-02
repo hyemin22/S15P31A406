@@ -560,7 +560,7 @@ $$;
 -- 정리는 중단·삭제 2단계입니다(ADR 0039). 미접속 30일에 중단하고 중단 90일 뒤 삭제합니다.
 -- 중단·삭제 모두 7일 전에 담당자·관리자에게 알리고, 알림 7일 뒤보다 앞당기지 않습니다(알림이 늦으면 그만큼 미룹니다).
 -- 중단 예고 대상(inactive)은 미접속 23일째(감지일 - 7)부터입니다. 감지일은 미접속 30일째(사용 기한이 더 늦으면 그날)입니다.
--- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 중단일 + 90일에 삭제합니다. 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
+-- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 다룹니다(단계 진입일도 중단일, 중단일 + 90일에 삭제). 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
 -- 백업으로 복구(RESTORED)하면 중지 상태로 돌아가므로, 중지일은 마지막 중지·복구 날입니다.
 CREATE FUNCTION "ops_app_lifecycle"("p_today" date)
 RETURNS TABLE (
@@ -608,7 +608,6 @@ LANGUAGE sql STABLE AS $$
   stage_entry AS (
     SELECT e.app_id,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type IN ('STOPPED', 'RESTORED'))) AS stopped_on,
-           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED')) AS archived_on,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED')) AS disposed_on,
            max(e.lifecycle_event_id) FILTER (WHERE e.event_type IN ('STOPPED', 'RESTORED')) AS stopped_event_id,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSE_NOTIFIED')) AS dispose_notice_on
@@ -712,7 +711,7 @@ LANGUAGE sql STABLE AS $$
          j.notified AND j.auto_stop_failures >= 3,
          CASE j.status
            WHEN 'STOPPED' THEN s.stopped_on
-           WHEN 'ARCHIVED' THEN s.archived_on
+           WHEN 'ARCHIVED' THEN s.stopped_on
            WHEN 'DISPOSED' THEN s.disposed_on
            ELSE CASE WHEN j.is_inactive THEN j.detected_on - 7 END
          END,

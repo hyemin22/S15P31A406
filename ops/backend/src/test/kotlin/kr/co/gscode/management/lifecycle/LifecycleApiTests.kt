@@ -124,6 +124,24 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `중단 단계에는 이전 보관 앱도 중단일 기준으로 함께 나온다`() {
+            val stopped = insertApp(status = "STOPPED")
+            insertEvent(stopped, "STOPPED", today.minusDays(3))
+            val archived = insertApp(status = "ARCHIVED")
+            insertEvent(archived, "STOPPED", today.minusDays(10))
+            insertEvent(archived, "ARCHIVED", today.minusDays(2))
+
+            mockMvc
+                .get("/api/v1/admin/services/lifecycle?stage=STOPPED") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    jsonPath("$.totalCount") { value(2) }
+                    jsonPath("$.data[0].projectId") { value(archived) }
+                    jsonPath("$.data[0].enteredOn") { value(today.minusDays(10).toString()) }
+                    jsonPath("$.data[0].nextStageOn") { value(today.plusDays(80).toString()) }
+                }
+        }
+
+        @Test
         fun `폐기 단계는 폐기일 최신순이다`() {
             val older = insertApp(status = "DISPOSED")
             insertEvent(older, "DISPOSED", today.minusDays(20))

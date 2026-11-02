@@ -145,10 +145,14 @@ class LifecycleStateRepository(
             .query(Long::class.java)
             .single()
 
-    /** 비활성은 파생 상태로, 중지·폐기(지난 보관)는 저장 상태로 고른다. */
+    /** 미접속은 파생 상태로, 중단·삭제는 저장 상태로 고른다. 중단에는 이전 보관(ARCHIVED) 앱도 넣는다. */
     private fun stageCondition(stage: Stage): String {
         require(stage != Stage.ACTIVE) { "정리 단계가 아닙니다: $stage" }
-        return if (stage == Stage.INACTIVE) "inactive" else "status::text = :stage"
+        return when (stage) {
+            Stage.INACTIVE -> "inactive"
+            Stage.STOPPED -> "status IN ('STOPPED', 'ARCHIVED')"
+            else -> "status::text = :stage"
+        }
     }
 
     /**

@@ -47,7 +47,7 @@ class LifecycleController(
     @Operation(
         summary = "LC-01 정리 현황",
         description =
-            "권한: 관리자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). 정리 2단계 전에 보관된 앱은 ARCHIVED로 조회합니다. " +
+            "권한: 관리자. `stage`는 INACTIVE·STOPPED·DISPOSED(기본 INACTIVE). STOPPED는 정리 2단계 전에 보관된 앱(ARCHIVED)도 함께 줍니다. " +
                 "남은 일수 적은 순(알림 전이면 뒤), 비활성(DISPOSED)은 비활성일 최신순. 미접속(INACTIVE)인데 알림 전이면 notifiedOn·nextStageOn·daysLeft가 null입니다.",
     )
     @GetMapping("/admin/services/lifecycle")
