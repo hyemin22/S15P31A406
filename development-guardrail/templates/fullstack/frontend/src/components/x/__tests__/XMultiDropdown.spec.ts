@@ -1,6 +1,7 @@
 // x-multi-dropdown: 다중 선택, 전체 선택, 적용 버튼, 트리거 글자, readonly
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import XDropdown from '../XDropdown.vue'
 import XMultiDropdown from '../XMultiDropdown.vue'
 
 const items = [
@@ -97,5 +98,36 @@ describe('XMultiDropdown', () => {
     expect(document.body.querySelector('.x-multi-dropdown__menu')).toBeNull()
     expect(wrapper.get('button').classes()).toContain('x-input--readonly')
     wrapper.unmount()
+  })
+
+  it('x-dropdown 목록과 함께 열리지 않고, 나중에 연 목록만 남는다', async () => {
+    const pair = mount(
+      {
+        components: { XDropdown, XMultiDropdown },
+        data: () => ({ items, many: [], one: undefined }),
+        template: `<div>
+          <XMultiDropdown id="many" v-model="many" :items="items" />
+          <XDropdown id="one" v-model="one" :items="items" />
+        </div>`,
+      },
+      { attachTo: document.body },
+    )
+    const menus = () => ({
+      many: document.body.querySelector('.x-multi-dropdown__menu') !== null,
+      one: document.body.querySelector('.x-dropdown__menu') !== null,
+    })
+
+    await pair.get('#one').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(menus()).toEqual({ many: false, one: true })
+
+    await pair.get('#many').trigger('click')
+    await flushPromises()
+    expect(menus()).toEqual({ many: true, one: false })
+
+    await pair.get('#one').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(menus()).toEqual({ many: false, one: true })
+    pair.unmount()
   })
 })
