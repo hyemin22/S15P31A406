@@ -30,7 +30,9 @@ import kr.co.gscode.management.rule.dto.RulePreviewResponse
 import kr.co.gscode.management.rule.dto.RulePublisher
 import kr.co.gscode.management.rule.dto.RuleVersionItem
 import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionTemplate
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Instant
@@ -42,6 +44,7 @@ import java.time.ZoneId
  * 묶음은 S3의 불변 버전이고, 발행은 새 버전을 올린 뒤 현재 버전 포인터(current.json)를 바꾸며, 되돌리기는 포인터만 지난 버전으로 바꿉니다.
  * 현재 버전이 아닌 묶음은 지울 수 있고, 지운 버전 이름은 다시 쓰지 않습니다.
  * 초안은 브라우저에 두고 서버는 초안을 저장하지 않습니다. 모든 API는 관리자만 부를 수 있습니다.
+ * 발행·되돌리기·지우기는 현재 버전 확인과 쓰기 사이에 다른 관리자의 변경이 끼지 않게 DB 잠금으로 하나씩 합니다(인스턴스가 여럿이어도).
  */
 @Service
 class RuleAdminService(
@@ -50,6 +53,8 @@ class RuleAdminService(
     private val currentMemberService: CurrentMemberService,
     private val memberRepository: MemberRepository,
     private val clock: Clock,
+    private val transactionTemplate: TransactionTemplate,
+    private val jdbcTemplate: JdbcTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val bundles = RuleBundles(store, jsonMapper)
@@ -148,7 +153,7 @@ class RuleAdminService(
      */
     fun publish(request: RuleDraftRequest): RuleCurrentResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
-        return storageCall {
+        return exclusiveStorageCall {
             val draft = draft(request)
             if (bundles.currentVersion() != request.baseVersion) throw BusinessException(ErrorCode.RULE_BASE_CHANGED)
             try {
@@ -185,7 +190,7 @@ class RuleAdminService(
     fun activate(version: String): RuleCurrentResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
         if (!RuleBundles.validVersion(version)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
-        return storageCall {
+        return exclusiveStorageCall {
             try {
                 writer.activate(version)
             } catch (_: NoSuchElementException) {
@@ -206,7 +211,7 @@ class RuleAdminService(
     fun delete(version: String) {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
         if (!RuleBundles.validVersion(version)) throw BusinessException(ErrorCode.RULE_VERSION_NOT_FOUND)
-        storageCall {
+        exclusiveStorageCall {
             try {
                 writer.delete(version, admin.id, Instant.now(clock))
             } catch (_: NoSuchElementException) {
@@ -309,6 +314,15 @@ class RuleAdminService(
         reason: String,
     ): Nothing = throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError(field, reason)))
 
+    /** 현재 버전을 바꾸거나 묶음을 지우는 [storageCall]을 DB advisory 잠금 안에서 한 번에 하나씩 실행합니다. */
+    private fun <T : Any> exclusiveStorageCall(block: () -> T): T =
+        checkNotNull(
+            transactionTemplate.execute {
+                jdbcTemplate.execute("SELECT pg_advisory_xact_lock($WRITE_LOCK_KEY)")
+                storageCall(block)
+            },
+        )
+
     /** 규칙 저장소(S3) 장애는 502 ERR-COMMON-07입니다. 빈 묶음이나 임의 버전으로 대신하지 않습니다. */
     private fun <T> storageCall(block: () -> T): T =
         try {
@@ -325,5 +339,8 @@ class RuleAdminService(
     private companion object {
         val VERSION_PATTERN = Regex("policy-v(\\d+)\\.(\\d+)")
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+
+        /** 규칙 묶음 쓰기 잠금 키("GSRULEWR"). 리더 선출 키와 겹치지 않습니다. */
+        const val WRITE_LOCK_KEY = 0x4753_5255_4C45_5752L
     }
 }
