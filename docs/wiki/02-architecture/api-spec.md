@@ -331,7 +331,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 GUIDE-05의 선택 쿼리는 `client=codex|claude`(기본 codex), `includeDocker=true|false`(기본 false)입니다. client별로 다른 ZIP을 만들고 해당 도구의 CMD만 포함합니다. bundle.json의 client·includeDocker로 설치 대상을 고정하므로 로컬 도구 선택 창은 없습니다. 잘못된 값은 400(ERR-COMMON-01)입니다. 파일별 체크섬과 ZIP 전체 X-Content-SHA256은 각 변형의 실제 내용으로 계산합니다.
 
 
-GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, platforms([WINDOWS_CODEX, WINDOWS_CLAUDE]), downloadPath입니다. GUIDE-05는 application/zip, Content-Disposition: attachment; filename=GSCode-Start-Codex-Windows.zip 또는 GSCode-Start-Claude-Windows.zip, Cache-Control: no-store, X-Content-SHA256(파일 전체 SHA-256)을 반환합니다. 묶음의 bundle.json은 서버가 설정한 MCP·포털·GitLab 주소와 파일별 체크섬을 담습니다. 토큰·계정 비밀값은 포함하지 않습니다. 미등록 pluginId는 ERR-PLUGIN-01(404), 잘못되었거나 준비되지 않은 서버 주소 설정은 ERR-PLUGIN-02(503)입니다. 두 API는 인증이 필요하며 사용자 PC 설치용이므로 @McpExcluded입니다. [설치·실행 계약](../03-conventions/start-launcher.md), [ADR 0027](adr/0027-windows-start-launcher.md)을 따릅니다.
+GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, platforms([WINDOWS_CODEX, WINDOWS_CLAUDE]), downloadPath입니다. GUIDE-05는 application/zip, Content-Disposition: attachment; filename=GSCode-Start-Codex-Windows.zip 또는 GSCode-Start-Claude-Windows.zip, Cache-Control: no-store, X-Content-SHA256(파일 전체 SHA-256)을 반환합니다. ZIP 안에는 선택한 도구에 따라 GSCode-Codex-설치하기.cmd 또는 GSCode-Claude-설치하기.cmd 하나를 제공합니다. 묶음의 bundle.json은 서버가 설정한 MCP·포털·GitLab 주소와 파일별 체크섬을 담습니다. 토큰·계정 비밀값은 포함하지 않습니다. 미등록 pluginId는 ERR-PLUGIN-01(404), 잘못되었거나 준비되지 않은 서버 주소 설정은 ERR-PLUGIN-02(503)입니다. 두 API는 인증이 필요하며 사용자 PC 설치용이므로 @McpExcluded입니다. [설치·실행 계약](../03-conventions/start-launcher.md), [ADR 0027](adr/0027-windows-start-launcher.md)을 따릅니다.
 
 #### 개발 규칙 조회 구현 계약 (S15P31A406-170)
 

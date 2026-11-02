@@ -103,7 +103,7 @@ function Get-GSCodeMcpReadiness([string]$CodexPath) {
   $server = Get-GSCodeMcpInventory $CodexPath
   $errorText = if ($server.PSObject.Properties['toolsError']) { [string]$server.toolsError } else { '' }
   # TLS/네트워크 장애는 재로그인으로 해결하지 않는다. 로그인 복구는 명확한 인증 오류에만 한다.
-  if ($server.authStatus -eq 'notLoggedIn' -or $errorText -match 'OAuth authorization required|invalid_grant|invalid_token|reauthenticationRequired') {
+  if ($server.authStatus -eq 'notLoggedIn' -or $errorText -match 'OAuth authorization required|invalid_grant|invalid_token|invalid_client|reauthenticationRequired') {
     return [pscustomobject]@{ state = 'reauth'; missingTools = @() }
   }
   if ($errorText) { return [pscustomobject]@{ state = 'unavailable'; missingTools = @() } }

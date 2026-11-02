@@ -17,6 +17,8 @@ try {
   Set-GSCodeLocalCa $root
   if (Set-GSCodeDesktopLocalCa $root) { throw '로컬 서버 인증서를 Codex 앱에 설정했어요. Codex 앱을 완전히 종료한 뒤 다시 열고 포털에서 기획을 이어가 주세요.' }
   $codexPath = Get-GSCodeCodex
+  if (-not (Test-GSCodeDesktopInstalled)) { throw 'Codex 앱이 없어요. 포털에서 시작 도우미를 내려받아 다시 설치해 주세요.' }
+  Write-GSCodeJson $statusPath @{ state = 'plugins'; updatedAt = [DateTime]::UtcNow.ToString('o') }
   $config = Get-GSCodeConfig $root
   $readyPath = Join-Path $root 'ready.json'
   $ready = if (Test-Path -LiteralPath $readyPath) { Get-Content -LiteralPath $readyPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
@@ -29,6 +31,7 @@ try {
   $env:GSCODE_LAUNCHER_ROOT = $root
   Set-Location -LiteralPath (Assert-GSCodeDirectory $session.workspace)
   if (-not (Test-GSCodeDesktopInstalled)) { throw 'Codex 앱이 없어요. 포털에서 시작 도우미를 내려받아 다시 설치해 주세요.' }
+  Write-GSCodeJson $statusPath @{ state = 'opening'; updatedAt = [DateTime]::UtcNow.ToString('o') }
   Open-GSCodeDesktop $session.workspace $session.prompt $root
   Write-GSCodeJson $statusPath @{ state = 'requested'; updatedAt = [DateTime]::UtcNow.ToString('o') }
 } catch {

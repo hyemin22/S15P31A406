@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 
 function Set-GSCodeDesktopLocalCa([string]$Root) {
   $config = Get-GSCodeConfig $Root
-  if (([Uri]$config.portalUrl).Host -notin @('localhost', '127.0.0.1') -or ([Uri]$config.mcpUrl).Host -notin @('localhost', '127.0.0.1')) { return $false }
+  if (([Uri]$config.portalUrl).Host -notin @('localhost', '127.0.0.1', 'gscode.localhost') -or ([Uri]$config.mcpUrl).Host -notin @('localhost', '127.0.0.1')) { return $false }
   $bundlePath = Join-Path $Root 'local-ca.pem'
   if (-not $env:CODEX_CA_CERTIFICATE -or [IO.Path]::GetFullPath($env:CODEX_CA_CERTIFICATE) -ne [IO.Path]::GetFullPath($bundlePath)) { return $false }
   # 앱은 URL을 연 프로세스의 환경을 받지 않을 수 있다. 공식 Codex dotenv의 CA 한 키만 설정한다.

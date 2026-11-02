@@ -238,7 +238,7 @@ class McpAuthorizationServerTests {
 
         assertTrue(login.startsWith("https://gscode.localhost:5173/login?continue="), login)
         val continueUrl = URLDecoder.decode(login.substringAfter("continue="), Charsets.UTF_8)
-        assertTrue(continueUrl.startsWith("https://localhost:8082/oauth2/authorize?"), continueUrl)
+        assertTrue(continueUrl.startsWith("https://auth.gscode.localhost/oauth2/authorize?"), continueUrl)
         assertTrue(continueUrl.contains("client_id=$clientId"))
     }
 

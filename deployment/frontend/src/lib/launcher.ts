@@ -14,6 +14,7 @@ export function planLaunchUrl(
   requestId: string,
   saveOnly: boolean,
   client: LauncherClient = 'codex',
+  progressPort?: number,
 ): string {
   checkClient(client)
   if (!idea.trim() || idea.trim().length > 500) throw new Error('앱 설명은 1~500자로 적어 주세요.')
@@ -22,6 +23,11 @@ export function planLaunchUrl(
   }
   const query = new URLSearchParams({ requestId, idea: idea.trim(), saveOnly: String(saveOnly) })
   if (client === 'claude') query.set('client', client)
+  if (progressPort !== undefined) {
+    if (!Number.isInteger(progressPort) || progressPort < 49152 || progressPort > 65535)
+      throw new Error('진행 상태 연결 포트가 올바르지 않습니다.')
+    query.set('progressPort', String(progressPort))
+  }
   const url = 'gscode://plan?' + query.toString()
   if (url.length > 6000) throw new Error('앱 설명을 조금 줄여 주세요.')
   return url

@@ -1,0 +1,106 @@
+﻿import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ReadinessCheck from '../components/project/ReadinessCheck.vue'
+import { listenForReadiness, type ReadinessReport } from '../lib/readiness'
+
+vi.mock('../lib/readiness', async (original) => ({
+  ...(await original<object>()),
+  listenForReadiness: vi.fn<typeof listenForReadiness>(),
+}))
+afterEach(() => vi.resetAllMocks())
+const result: ReadinessReport = {
+  checkedAt: new Date().toISOString(),
+  tools: {
+    codexCli: 'detected',
+    codexDesktop: 'detected',
+    claudeCli: 'notDetected',
+    claudeDesktop: 'notDetected',
+    git: 'detected',
+    docker: 'unknown',
+  },
+}
+
+describe('도우미 설치 확인', () => {
+  it('확인된 응답의 진행 지원 여부만 부모에게 알린다', async () => {
+    vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })
+    for (const supported of [undefined, true]) {
+      await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+      expect(wrapper.emitted('progress-support')!.slice(-1)[0]).toEqual([false])
+      vi.mocked(listenForReadiness).mock.lastCall![2]({
+        ...result,
+        supportsPlanProgress: supported,
+      })
+      await flushPromises()
+      expect(wrapper.emitted('progress-support')!.slice(-1)[0]).toEqual([supported === true])
+    }
+    wrapper.unmount()
+  })
+  it('확인 버튼으로 도우미를 요청하고 자동 결과를 탭별 색상으로 표시한다', async () => {
+    const stop = vi.fn<() => void>()
+    vi.mocked(listenForReadiness).mockReturnValue(stop)
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(3)
+    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual(['Codex', 'Git', 'Docker'])
+    const link = wrapper.get('a[href^="gscode://check"]')
+    expect(new URL(link.attributes('href')!).searchParams.get('client')).toBe('codex')
+    await link.trigger('click.prevent')
+    expect(wrapper.text()).toContain('설치 확인 중')
+    vi.mocked(listenForReadiness).mock.calls[0]![2](result)
+    await flushPromises()
+    expect(wrapper.findAll('.x-badge--success')).toHaveLength(2)
+    expect(stop).toHaveBeenCalledOnce()
+    await wrapper.setProps({ client: 'claude' })
+    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual(['Claude', 'Git', 'Docker'])
+    expect(wrapper.findAll('.x-badge--error')).toHaveLength(1)
+    expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(1)
+    wrapper.unmount()
+  })
+  it.each(['codex', 'claude'] as const)(
+    '%s는 앱과 CLI가 모두 확인된 경우에만 설치 확인으로 표시한다',
+    async (client) => {
+      vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
+      const wrapper = mount(ReadinessCheck, { props: { client } })
+      for (const [cli, desktop, color] of [
+        ['notDetected', 'detected', 'error'],
+        ['detected', 'notDetected', 'error'],
+        ['unknown', 'detected', 'neutral'],
+        ['detected', 'unknown', 'neutral'],
+        ['detected', 'detected', 'success'],
+      ] as const) {
+        await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+        const calls = vi.mocked(listenForReadiness).mock.calls
+        calls[calls.length - 1]![2]({
+          ...result,
+          tools: { ...result.tools, [`${client}Cli`]: cli, [`${client}Desktop`]: desktop },
+        })
+        await flushPromises()
+        expect(wrapper.findAll('dd')[0]!.find(`.x-badge--${color}`).exists()).toBe(true)
+        expect(wrapper.findAll('dt')).toHaveLength(3)
+      }
+      wrapper.unmount()
+    },
+  )
+  it('응답이 없으면 성공으로 표시하지 않고 도우미 준비·재시도를 안내한다', async () => {
+    vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })
+    await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+    vi.mocked(listenForReadiness).mock.calls[0]![3]()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('응답을 받지 못했어요')
+    expect(wrapper.findAll('.x-badge--success')).toHaveLength(0)
+    wrapper.unmount()
+  })
+  it('탭 전환·화면 종료에서 대기 채널을 정리한다', async () => {
+    const stop = vi.fn<() => void>()
+    vi.mocked(listenForReadiness).mockReturnValue(stop)
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })
+    await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+    await wrapper.setProps({ client: 'claude' })
+    expect(stop).toHaveBeenCalledOnce()
+    await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+    wrapper.unmount()
+    expect(stop).toHaveBeenCalledTimes(2)
+  })
+})

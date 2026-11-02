@@ -150,7 +150,7 @@ describe('ProjectRepositoryView', () => {
     expect(wrapper.get('a[href="gscode://project?projectId=7&client=claude"]').text()).toContain(
       'Claude Code에서 개발 이어가기',
     )
-    expect(wrapper.text()).toContain('Install-GSCode-Claude.cmd')
+    expect(wrapper.text()).toContain('GSCode-Claude-설치하기.cmd')
     expect(wrapper.find('h1').text()).toBe('Claude Code로 시작')
     await button(wrapper, 'Codex').trigger('click')
     expect(wrapper.find('a[href="gscode://project?projectId=7"]').exists()).toBe(true)

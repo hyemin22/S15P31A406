@@ -27,14 +27,16 @@ class PluginBundleTest {
         assertEquals("https://gitlab.example.com", manifest.path("gitlabUrl").asString())
         assertEquals(service.list().single().version, manifest.path("version").asString())
         assertEquals(listOf("WINDOWS_CODEX", "WINDOWS_CLAUDE"), service.list().single().platforms)
-        assertNotNull(files["Install-GSCode-Codex.cmd"])
+        assertNotNull(files["GSCode-Codex-설치하기.cmd"])
+        assertEquals(listOf("GSCode-Codex-설치하기.cmd"), files.keys.filter { it.endsWith(".cmd") })
+        assertTrue(files.getValue("GSCode-Codex-설치하기.cmd").toString(Charsets.UTF_8).contains("-Client codex"))
         assertFalse(files.containsKey("Install-GSCode.cmd"))
-        assertFalse(files.containsKey("Install-GSCode-Claude.cmd"))
+        assertFalse(files.containsKey("GSCode-Claude-설치하기.cmd"))
         assertFalse(files.containsKey("windows/GSCode.InstallUi.psm1"))
         assertEquals("codex", manifest.path("client").asString())
         assertFalse(manifest.path("includeDocker").asBoolean())
         for (name in listOf(
-            "Install-GSCode-Codex.cmd",
+            "GSCode-Codex-설치하기.cmd",
             "windows/Run-Claude.ps1",
             "windows/GSCode.Claude.psm1",
         )) {
@@ -99,8 +101,10 @@ class PluginBundleTest {
         assertFalse(codex.contentEquals(claude))
         assertFalse(claude.contentEquals(withDocker))
         val files = unzip(withDocker)
-        assertNotNull(files["Install-GSCode-Claude.cmd"])
-        assertFalse(files.containsKey("Install-GSCode-Codex.cmd"))
+        assertNotNull(files["GSCode-Claude-설치하기.cmd"])
+        assertEquals(listOf("GSCode-Claude-설치하기.cmd"), files.keys.filter { it.endsWith(".cmd") })
+        assertTrue(files.getValue("GSCode-Claude-설치하기.cmd").toString(Charsets.UTF_8).contains("-Client claude"))
+        assertFalse(files.containsKey("GSCode-Codex-설치하기.cmd"))
         assertFalse(files.containsKey("Install-GSCode.cmd"))
         assertFalse(files.containsKey("windows/GSCode.InstallUi.psm1"))
         val manifest = mapper.readTree(files.getValue("bundle.json"))
