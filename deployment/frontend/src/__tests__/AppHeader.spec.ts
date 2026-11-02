@@ -88,19 +88,54 @@ function bell(wrapper: VueWrapper) {
 }
 
 describe('헤더', () => {
-  it('GS 심벌 로고와 이름·역할, 내 정보 링크, 로그아웃을 보여 준다', async () => {
+  it('GS 심벌 로고와 이름·역할, 내 정보 버튼, 로그아웃을 보여 준다', async () => {
     stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
     const wrapper = await mountAt('/apps')
     const header = wrapper.get('header')
 
     expect(header.get('img[alt=""]').attributes('src')).toContain('gs-symbol')
-    const account = header.get('a[aria-label="내 정보"]')
-    expect(account.attributes('href')).toBe('/account')
+    const account = header.get('button[aria-label="내 정보"]')
+    expect(account.attributes('aria-haspopup')).toBe('dialog')
     expect(account.text()).toContain('홍길동')
     expect(account.text()).toContain('현업자')
 
     await header.get('button[aria-label="로그아웃"]').trigger('click')
     expect(getSession().logout).toHaveBeenCalled()
+  })
+
+  // S15P31A406-417: 내 정보는 GSC X 사용자 정보 샘플처럼 읽기 전용 폼 창으로 엽니다.
+  it('내 정보를 누르면 사용자 정보 창을 열고, 닫기로 닫는다', async () => {
+    stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
+    getSession().info.value = {
+      memberId: '11',
+      name: '홍길동',
+      email: 'developer@example.invalid',
+      employeeNo: 'TEST-001',
+      department: 'SSAFY 프로젝트',
+      identityProvider: 'DEV',
+      roles: ['DEVELOPER'],
+      expiresAt: Date.now() + 900000,
+    }
+    const wrapper = await mountAt('/apps')
+
+    await wrapper.get('header button[aria-label="내 정보"]').trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog?.textContent).toContain('사용자 정보')
+    const value = (testId: string) =>
+      dialog?.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)?.value
+    expect(value('employee-number')).toBe('TEST-001')
+    expect(value('department')).toBe('SSAFY 프로젝트')
+    expect(value('account-type')).toBe('Microsoft 개발용 계정')
+    expect(dialog?.querySelector('input:not([readonly])')).toBeNull()
+    expect(dialog?.textContent).not.toContain('저장')
+
+    const close = [...dialog!.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '닫기',
+    )
+    close?.click()
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
   // S15P31A406-388: 로고는 운영 관리 헤더와 같이 바탕 없이 두고, 관리자도 운영 관리가 아닌 앱 스토어로 보냅니다.
@@ -147,8 +182,11 @@ describe('헤더', () => {
     const wrapper = await mountAt('/account')
 
     expect(wrapper.find('header [data-testid="switch-portal"]').exists()).toBe(true)
-    expect(wrapper.get('main .auth').classes()).toContain('auth--in-shell')
-    expect(wrapper.text()).toContain('로그인되었습니다')
+    expect(wrapper.get('main h1').text()).toBe('내 정보')
+    expect(wrapper.get<HTMLInputElement>('main [data-testid="account-type"]').element.value).toBe(
+      'Microsoft 계정',
+    )
+    expect(wrapper.text()).not.toContain('로그인되었습니다')
   })
 
   it('읽지 않은 알림 수를 알림 버튼에 표시한다', async () => {
@@ -190,7 +228,7 @@ describe('헤더', () => {
     const wrapper = await mountAt('/apps')
 
     expect(bell(wrapper).exists()).toBe(false)
-    expect(wrapper.find('header a[aria-label="내 정보"]').exists()).toBe(true)
+    expect(wrapper.find('header button[aria-label="내 정보"]').exists()).toBe(true)
     expect(getSession().invalidate).not.toHaveBeenCalled()
   })
 
