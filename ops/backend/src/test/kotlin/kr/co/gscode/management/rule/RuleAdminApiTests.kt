@@ -6,6 +6,7 @@ import kr.co.gscode.common.rules.MemoryRuleStore
 import kr.co.gscode.common.rules.PolicyManifest
 import kr.co.gscode.common.rules.PolicyPointer
 import kr.co.gscode.common.rules.RuleBundles
+import kr.co.gscode.common.rules.RuleFileParser
 import kr.co.gscode.common.rules.TestRuleFiles
 import kr.co.gscode.management.OpsIntegrationTest
 import org.junit.jupiter.api.BeforeEach
@@ -63,9 +64,11 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
             jsonPath("$.data.currentVersion") { value("policy-v1.0") }
-            jsonPath("$.data.checkRefs[0]") { value("policy-v1.0") }
+            jsonPath("$.data.latestCheckRef") { value("policy-v1.1") }
+            jsonPath("$.data.checkableRuleIds") { value(org.hamcrest.Matchers.contains("G-04", "G-05", "G-14")) }
             jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.0") }
             jsonPath("$.data.versions[0].checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.versions[0].autoCheckedRuleIds") { value(org.hamcrest.Matchers.contains("G-04", "G-05")) }
             jsonPath("$.data.versions[0].ruleCount") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.versions[0].current") { value(true) }
         }
@@ -91,7 +94,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         draft("/api/v1/admin/rules/preview", draftFiles(newRule = true, changeG01 = true, dropG10 = true)).andExpect {
             status { isOk() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
             jsonPath("$.data.getRules.frontend.policySetId") { value("gscode") }
             jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == '$NEW_RULE_ID')].title") { value("새 규칙") }
             jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == 'G-06')]") { isEmpty() }
@@ -99,6 +102,9 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             jsonPath("$.data.rules[?(@.ruleId == '$NEW_RULE_ID')].remediation.message") { value("고치는 방법") }
             jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
             jsonPath("$.data.autoCheckedRuleIds[1]") { value("G-05") }
+            jsonPath("$.data.autoCheckedRuleIds[2]") { value("G-14") }
+            jsonPath("$.data.autoCheckChanges[0].ruleId") { value("G-14") }
+            jsonPath("$.data.autoCheckChanges[0].autoChecked") { value(true) }
             jsonPath("$.data.changes[?(@.ruleId == 'G-01')].type") { value("MODIFIED") }
             jsonPath("$.data.changes[?(@.ruleId == 'G-10')].type") { value("DELETED") }
             jsonPath("$.data.changes[?(@.ruleId == '$NEW_RULE_ID')].type") { value("ADDED") }
@@ -134,15 +140,59 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("파일 이름과 id")) }
         }
+        val invalidAutoCheck = draftFiles(autoCheck = mapOf("G-01" to "yes"))
+        draft("/api/v1/admin/rules/preview", invalidAutoCheck).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("auto_check는 true 또는 false")) }
+        }
+        // 바탕이 이미 마지막 검사 버전과 같은 자동 검사 규칙이면 바뀐 것이 없습니다.
+        useLatestCheckManifest()
         draft("/api/v1/admin/rules/versions", draftFiles()).andExpect {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].reason") { value("바탕 묶음과 바뀐 내용이 없습니다.") }
         }
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true), checkRef = "policy-v2.0").andExpect {
-            status { isBadRequest() }
-            jsonPath("$.error.fields[0].field") { value("checkRef") }
-        }
         assertEquals("policy-v1.0", currentPointer())
+    }
+
+    @Test
+    fun `자동 검사만 바꿔도 발행하고 머리말에 남기며, 검사 구현이 없는 규칙의 true는 경고하고 AI 안내만 한다`() {
+        useLatestCheckManifest()
+        val files = draftFiles(autoCheck = mapOf("G-14" to "false", "G-01" to "true"))
+        draft("/api/v1/admin/rules/preview", files).andExpect {
+            status { isOk() }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
+            jsonPath("$.data.changes.length()") { value(0) }
+            jsonPath("$.data.autoCheckedRuleIds") { value(org.hamcrest.Matchers.contains("G-04", "G-05")) }
+            jsonPath("$.data.autoCheckChanges.length()") { value(1) }
+            jsonPath("$.data.autoCheckChanges[0].ruleId") { value("G-14") }
+            jsonPath("$.data.autoCheckChanges[0].autoChecked") { value(false) }
+            jsonPath("$.data.warnings[0]") { value(org.hamcrest.Matchers.containsString("G-01는 검사 버전 policy-v1.1 에 검사 구현이 없어")) }
+            // AI가 받는 get_rule 응답에는 자동 검사 여부가 없습니다.
+            jsonPath("$.data.rules[0].autoCheck") { doesNotExist() }
+        }
+        draft("/api/v1/admin/rules/versions", files).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
+        }
+        val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.1")), PolicyManifest::class.java)
+        assertEquals(listOf("G-04", "G-05"), manifest.checkedRuleIds)
+        assertTrue("auto_check: false\n" in storedSource("policies/policy-v1.1/backend/G-14.md"))
+        assertTrue("auto_check: false\n" in storedSource("policies/policy-v1.1/common/G-01.md"), "구현이 없는 규칙의 true는 false로 올립니다.")
+        assertTrue("auto_check: true\n" in storedSource("policies/policy-v1.1/common/G-04.md"))
+        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            jsonPath("$.data.versions[0].autoCheckedRuleIds") { value(org.hamcrest.Matchers.contains("G-04", "G-05")) }
+        }
+    }
+
+    @Test
+    fun `이전 묶음에서 시작해도 머리말이 없는 자동 검사 규칙은 끈 것으로 보고 발행한다`() {
+        // 운영 관리 이전 묶음(파일에 auto_check 없음)의 원문 그대로 보내면 자동 검사가 모두 꺼집니다. 화면은 초안을 만들 때 머리말을 채웁니다.
+        val files = TestRuleFiles.git().map { mapOf("path" to it.path, "source" to RuleFileParser.withoutAutoCheck(it.source)) }
+        draft("/api/v1/admin/rules/preview", files).andExpect {
+            status { isOk() }
+            jsonPath("$.data.autoCheckedRuleIds.length()") { value(0) }
+            jsonPath("$.data.autoCheckChanges.length()") { value(2) }
+        }
     }
 
     @Test
@@ -150,12 +200,13 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         draft("/api/v1/admin/rules/versions", draftFiles(newRule = true, changeG01 = true)).andExpect {
             status { isCreated() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
         }
         assertEquals("policy-v1.1", currentPointer())
         val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.1")), PolicyManifest::class.java)
-        assertEquals("policy-v1.0", manifest.checkRef)
-        assertEquals(listOf("G-04", "G-05"), manifest.checkedRuleIds)
+        // 바탕 묶음(policy-v1.0)의 검사 버전을 이어받지 않고 마지막 검사 버전을 씁니다.
+        assertEquals("policy-v1.1", manifest.checkRef)
+        assertEquals(listOf("G-04", "G-05", "G-14"), manifest.checkedRuleIds)
         assertEquals("policy-v1.0", manifest.basedOn)
         assertEquals(adminId, manifest.publishedBy)
         assertTrue("frontend/$NEW_RULE_ID.md" in manifest.files)
@@ -174,6 +225,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             }.andExpect {
                 status { isOk() }
                 jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
+                // 되돌리기는 그 묶음의 검사 버전을 그대로 씁니다.
                 jsonPath("$.data.checkRef") { value("policy-v1.0") }
             }
         assertEquals("policy-v1.0", currentPointer())
@@ -235,7 +287,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
             jsonPath("$.data.currentVersion") { value(null) }
-            jsonPath("$.data.checkRefs[0]") { value("policy-v1.0") }
+            jsonPath("$.data.latestCheckRef") { value("policy-v1.1") }
             jsonPath("$.data.versions.length()") { value(0) }
         }
         // 바탕으로 고른 묶음이 없으면 404, 바탕 없이 보내면 모든 규칙이 새 규칙입니다.
@@ -308,18 +360,28 @@ class RuleAdminApiTests : OpsIntegrationTest() {
     private fun currentPointer(): String =
         jsonMapper.readValue(store.objects.getValue(RuleBundles.CURRENT_KEY), PolicyPointer::class.java).policySetVersion
 
-    /** Git 규칙을 바탕으로 한 초안입니다. G-01을 고칠 때는 version을 올립니다. */
+    /** 바탕 묶음 policy-v1.0을 마지막 검사 버전으로 발행한 묶음처럼 바꿉니다. 자동 검사 규칙은 Git 원본의 auto_check와 같습니다. */
+    private fun useLatestCheckManifest() {
+        val files = TestRuleFiles.git().map { it.path }
+        store.objects[RuleBundles.manifestKey("policy-v1.0")] =
+            jsonMapper.writeValueAsString(PolicyManifest("policy-v1.0", files, "policy-v1.1", listOf("G-04", "G-05", "G-14")))
+    }
+
+    private fun storedSource(path: String): String = store.objects.getValue(path)
+
+    /** Git 규칙을 바탕으로 한 초안입니다. G-01을 고칠 때는 version을 올립니다. [autoCheck]는 규칙별 머리말 auto_check 값입니다. */
     private fun draftFiles(
         newRule: Boolean = false,
         changeG01: Boolean = false,
         dropG10: Boolean = false,
+        autoCheck: Map<String, String> = emptyMap(),
     ): List<Map<String, String>> {
         val files =
             TestRuleFiles
                 .git()
                 .filterNot { dropG10 && it.path == "backend/G-10.md" }
                 .map { file ->
-                    val source =
+                    var source =
                         if (changeG01 && file.path == "common/G-01.md") {
                             file.source
                                 .replace(
@@ -329,6 +391,9 @@ class RuleAdminApiTests : OpsIntegrationTest() {
                         } else {
                             file.source
                         }
+                    autoCheck[file.path.substringAfterLast('/').removeSuffix(".md")]?.let { value ->
+                        source = RuleFileParser.withAutoCheck(source, true).replace("auto_check: true", "auto_check: $value")
+                    }
                     mapOf("path" to file.path, "source" to source)
                 }
         return if (newRule) files + mapOf("path" to "frontend/$NEW_RULE_ID.md", "source" to NEW_RULE) else files
@@ -337,14 +402,13 @@ class RuleAdminApiTests : OpsIntegrationTest() {
     private fun draft(
         path: String,
         files: List<Map<String, String>>,
-        checkRef: String? = null,
         authorization: String = bearer(adminId),
         baseVersion: String? = "policy-v1.0",
     ): ResultActionsDsl =
         mockMvc.post(path) {
             header(HttpHeaders.AUTHORIZATION, authorization)
             contentType = MediaType.APPLICATION_JSON
-            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to baseVersion, "files" to files, "checkRef" to checkRef))
+            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to baseVersion, "files" to files))
         }
 
     private fun bearer(

@@ -88,6 +88,11 @@ data class PipelineTriggerRequest(
     val policyRef: String = "",
     /** Jenkins가 고를 검사 구현의 버전입니다. 규칙 문장만 바뀐 묶음은 이전 묶음과 같은 검사 버전을 씁니다(ADR 0025). */
     val checkRef: String = "",
+    /**
+     * Jenkins가 검사할 규칙(관리자가 켠 규칙 ∩ 검사 구현)입니다. 빈 목록은 `none`으로 보내 자동 검사를 모두 끕니다.
+     * null이면 보내지 않고, Jenkins는 이전처럼 검사 버전의 규칙을 모두 검사합니다.
+     */
+    val checkedRules: List<String>? = null,
 )
 
 data class QueuedPipeline(

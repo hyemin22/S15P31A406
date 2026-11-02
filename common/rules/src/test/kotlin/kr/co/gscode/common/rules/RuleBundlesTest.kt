@@ -146,6 +146,46 @@ class RuleBundlesTest {
     }
 
     @Test
+    fun `머리말의 auto_check는 선택이고 true·false만 받는다`() {
+        val g04 = TestRuleFiles.git().first { it.path == "common/G-04.md" }
+        assertTrue(RuleFileParser.autoCheck(g04.source))
+        val g01 = TestRuleFiles.git().first { it.path == "common/G-01.md" }
+        assertTrue(!RuleFileParser.autoCheck(g01.source))
+        val yes = RuleFileParser.withAutoCheck(g01.source, true).replace("auto_check: true", "auto_check: yes")
+        assertRejected("auto_check는 true 또는 false", g01.copy(source = yes))
+        assertRejected("머리말 키는", g01.copy(source = g01.source.replace("auto_fix_allowed:", "auto_checked: true\nauto_fix_allowed:")))
+        // AI가 받는 응답에는 자동 검사 여부를 넣지 않습니다.
+        val parsed = RuleFileParser().parse(RuleFileParser.withAutoCheck(g01.source, true), "policy-v1.0")
+        assertEquals(RuleFileParser().parse(g01.source, "policy-v1.0"), parsed)
+    }
+
+    @Test
+    fun `auto_check를 켜고 끄면 머리말 줄만 바뀐다`() {
+        val g01 =
+            TestRuleFiles
+                .git()
+                .first { it.path == "common/G-01.md" }
+                .source
+                .replace("\r\n", "\n")
+        val on = RuleFileParser.withAutoCheck(g01, true)
+        assertContains(on, "auto_fix_allowed: false\nauto_check: true\n---\n")
+        assertTrue(RuleFileParser.autoCheck(on))
+        val off = RuleFileParser.withAutoCheck(on, false)
+        assertContains(off, "auto_check: false\n---\n")
+        assertTrue(!RuleFileParser.autoCheck(off))
+        assertEquals(g01, RuleFileParser.withAutoCheck(g01, false), "키가 없으면 끌 때 그대로 둡니다.")
+        assertEquals(g01, RuleFileParser.withoutAutoCheck(off))
+        assertEquals(g01, RuleFileParser.withoutAutoCheck(on))
+    }
+
+    @Test
+    fun `마지막 검사 버전과 그 검사 구현이 있는 규칙`() {
+        assertEquals("policy-v1.1", RuleChecks.latestCheckRef)
+        assertEquals(listOf("G-04", "G-05", "G-14"), RuleChecks.implementedRuleIds(RuleChecks.latestCheckRef))
+        assertEquals(emptyList(), RuleChecks.implementedRuleIds("policy-v9.9"))
+    }
+
+    @Test
     fun `검사 버전 목록은 Jenkins verify_sh가 고르는 버전과 같다`() {
         val verify = Files.readString(TestRuleFiles.root.resolve("infra/jenkins/ci/verify.sh"))
         val cases = Regex("^\\s+([a-zA-Z0-9][a-zA-Z0-9._-]*)\\) verifier=", RegexOption.MULTILINE).findAll(verify).map { it.groupValues[1] }
