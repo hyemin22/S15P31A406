@@ -77,7 +77,8 @@ vi.mock('@/api/service', async (importOriginal) => ({
 }))
 
 async function mountAt(path: string) {
-  router.push(path)
+  // 운영 현황 밖의 화면은 들어갈 때 받아 오므로 이동이 끝날 때까지 기다립니다.
+  await router.push(path)
   await router.isReady()
   const wrapper = mount(App, {
     global: { plugins: [router, createPinia()] },

@@ -1,18 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ServiceListView from '@/views/ServiceListView.vue'
-import ServiceDetailView from '@/views/ServiceDetailView.vue'
-import NotificationView from '@/views/NotificationView.vue'
-import ForbiddenView from '@/views/ForbiddenView.vue'
-import RuleManagementView from '@/views/RuleManagementView.vue'
-import UserManagementView from '@/views/UserManagementView.vue'
-import AppManagementView from '@/views/AppManagementView.vue'
-import DataSourceView from '@/views/DataSourceView.vue'
-import TemplateManagementView from '@/views/TemplateManagementView.vue'
 import { checkAccess, FORBIDDEN_ROUTE } from '@/auth/guard'
 import { getSession } from '@/auth/session'
 import { trackPageTitle } from './title'
 
+// 첫 화면인 운영 현황만 처음 JS에 싣고, 나머지 화면은 들어갈 때 따로 받아 첫 로딩을 줄입니다.
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
@@ -37,7 +30,7 @@ const router = createRouter({
         {
           path: 'services/:projectId(\\d+)',
           name: 'service-detail',
-          component: ServiceDetailView,
+          component: () => import('@/views/ServiceDetailView.vue'),
           meta: { title: '서비스 상세' },
           props: (route) => ({ projectId: Number(route.params.projectId) }),
         },
@@ -45,42 +38,42 @@ const router = createRouter({
         {
           path: 'notifications',
           name: 'notifications',
-          component: NotificationView,
+          component: () => import('@/views/NotificationView.vue'),
           meta: { title: '알림' },
         },
         // ADM-05 앱 관리(배포 포털에서 옮김, S15P31A406-306). PROJ-11은 Gateway가 배포 플랫폼 백엔드로 보냅니다.
         {
           path: 'apps',
           name: 'app-management',
-          component: AppManagementView,
+          component: () => import('@/views/AppManagementView.vue'),
           meta: { title: '앱 관리' },
         },
         // USER-02·03 사용자 · 역할(배포 포털에서 옮김, S15P31A406-267). API는 인증 서버에 있습니다.
         {
           path: 'users',
           name: 'user-management',
-          component: UserManagementView,
+          component: () => import('@/views/UserManagementView.vue'),
           meta: { title: '사용자 · 역할' },
         },
         // ADM-04 데이터 소스(배포 포털에서 옮김, S15P31A406-306). DS-01~04는 Gateway가 배포 플랫폼 백엔드로 보냅니다.
         {
           path: 'data-sources',
           name: 'data-sources',
-          component: DataSourceView,
+          component: () => import('@/views/DataSourceView.vue'),
           meta: { title: '데이터 소스' },
         },
         // ADM-06 템플릿 관리(S15P31A406-358). TMPL-04 · 05는 Gateway가 배포 플랫폼 백엔드로 보냅니다.
         {
           path: 'templates',
           name: 'templates',
-          component: TemplateManagementView,
+          component: () => import('@/views/TemplateManagementView.vue'),
           meta: { title: '템플릿 관리' },
         },
         // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
         {
           path: 'rules',
           name: 'rules',
-          component: RuleManagementView,
+          component: () => import('@/views/RuleManagementView.vue'),
           meta: { title: '개발 규칙' },
         },
       ],
@@ -89,7 +82,7 @@ const router = createRouter({
     {
       path: '/forbidden',
       name: FORBIDDEN_ROUTE,
-      component: ForbiddenView,
+      component: () => import('@/views/ForbiddenView.vue'),
       meta: { title: '권한 없음' },
     },
   ],
