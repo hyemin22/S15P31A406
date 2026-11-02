@@ -25,7 +25,8 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
-const PAGE_SIZE = 20
+// 1080p 화면(100%)에서 내 알림과 알림 채널 확인이 스크롤 없이 함께 보이도록 5개씩 넘깁니다.
+const PAGE_SIZE = 5
 
 const CHANNEL_LABEL: Record<string, string> = {
   PLATFORM: '플랫폼 알림',
