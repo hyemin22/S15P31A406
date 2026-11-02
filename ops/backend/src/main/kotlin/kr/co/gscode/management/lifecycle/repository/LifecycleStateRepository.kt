@@ -74,6 +74,19 @@ class LifecycleStateRepository(
             .list()
 
     /**
+     * 삭제 예고(9.3.8) 대상을 조회한다. 중단 앱(지난 보관 포함)과 복구 기한이 남은 이전 비활성 앱이 모두 들어간다.
+     *
+     * @param today KST 기준 오늘
+     * @return 앱 ID 순서의 파생 상태
+     */
+    fun findDisposeNoticeDue(today: LocalDate): List<LifecycleState> =
+        jdbcClient
+            .sql("SELECT * FROM ops_app_lifecycle(:today) WHERE dispose_notice_due ORDER BY app_id")
+            .param("today", today)
+            .query { rs, _ -> rs.toLifecycleState() }
+            .list()
+
+    /**
      * 최종 정리(9.3.14) 후보를 조회한다. 복구할 수 있는 비활성 앱 중 백업 삭제일이 오늘이거나 지난 앱이다.
      * 진행 중인 작업은 [LifecycleState.purgeDue]로 거른다.
      *

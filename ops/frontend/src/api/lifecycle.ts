@@ -84,11 +84,11 @@ export interface CleanupItem {
   type: AppType
   environments: Env[]
   owner: Owner
-  /** 단계 진입일: 감지일 / 중지일 / 폐기일 (YYYY-MM-DD) */
+  /** 단계 진입일: 중단 예고 시작일(미접속 23일째) / 중단일 / 삭제일 (YYYY-MM-DD) */
   enteredOn: string | null
-  /** 현업자 알림일. 비활성이고 알림을 보낸 앱만 */
+  /** 중단 예고일. 미접속이고 예고를 보낸 앱만 */
   notifiedOn: string | null
-  /** 응답 기한 / 폐기 예정일 / 백업 삭제일. 비활성인데 알림 전이면 null("알림 대기") */
+  /** 중단 예정일 / 삭제 예정일 / 이전 백업 만료일. 미접속인데 예고 전이면 null("알림 대기") */
   nextStageOn: string | null
   daysLeft: number | null
   currentOperation: CurrentOperation | null
@@ -108,7 +108,7 @@ export interface LifecycleEvent {
   failedStep: FailedStep | null
   /** 백업 S3 키(`DISPOSED`와 백업 뒤 실패한 `DISPOSE_FAILED`, 지난 기록은 `STOPPED`) */
   backupKey: string | null
-  /** 응답 기한(`OWNER_NOTIFIED`만) */
+  /** 중단 예정일(`OWNER_NOTIFIED`만) */
   respondUntil: string | null
   createdAt: string
 }

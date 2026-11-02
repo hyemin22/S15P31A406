@@ -77,15 +77,16 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class Inactive {
         @Test
-        fun `마지막 접속 후 30일이 지나면 비활성이고 감지일은 접속일 + 30일이다`() {
+        fun `마지막 접속 후 23일이 지나면 미접속(중단 예고 대상)이고 감지일은 접속일 + 30일이다`() {
             val state = find(insertApp(lastAccessedAt = kst(9, 15)))
 
             assertTrue(state.inactive)
             assertEquals(Stage.INACTIVE, state.stage)
             assertEquals(date(10, 15), state.detectedOn)
-            assertEquals(date(10, 15), state.enteredOn)
+            assertEquals(date(10, 8), state.enteredOn)
             assertNull(state.notifiedOn)
-            assertEquals(state.detectedOn, state.nextStageOn)
+            assertNull(state.nextStageOn)
+            assertFalse(state.autoStopTarget, "예고 전에는 감지일이 지나도 중단하지 않음")
         }
 
         @Test
@@ -94,9 +95,9 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `감지일이 오늘이면 비활성이고, 내일이면 아직 아니다`() {
-            assertTrue(find(insertApp(lastAccessedAt = kst(9, 20))).inactive)
-            assertFalse(find(insertApp(lastAccessedAt = kst(9, 21))).inactive)
+        fun `감지일 7일 전이 오늘이면 미접속이고, 8일 전이면 아직 아니다`() {
+            assertTrue(find(insertApp(lastAccessedAt = kst(9, 27))).inactive)
+            assertFalse(find(insertApp(lastAccessedAt = kst(9, 28))).inactive)
         }
 
         @Test
@@ -165,9 +166,22 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertEquals(date(10, 13), state.notifiedOn)
             assertEquals(date(10, 20), state.respondUntil)
-            assertEquals(date(10, 1), state.nextStageOn)
-            assertEquals(-19, state.daysLeft(TODAY))
+            assertEquals(date(10, 20), state.nextStageOn)
+            assertEquals(0, state.daysLeft(TODAY))
             assertTrue(state.autoStopTarget)
+        }
+
+        @Test
+        fun `예고 7일 뒤와 감지일 중 늦은 날에 자동 중단한다`() {
+            // 감지일(10/1)이 지난 뒤 늦게 예고했으면 예고 7일 뒤(10/22)까지 기다린다.
+            val late = find(notifiedApp(notifiedAt = kst(10, 15), respondUntil = date(10, 22)))
+            assertEquals(date(10, 22), late.nextStageOn)
+            assertFalse(late.autoStopTarget)
+            // 이전 정책의 응답 기한이 감지일보다 빨라도 감지일(10/25) 전에는 중단하지 않는다.
+            val early = insertApp(lastAccessedAt = kst(9, 25))
+            insertEvent(early, LifecycleEventType.OWNER_NOTIFIED, kst(10, 18), respondUntil = date(10, 20))
+            assertEquals(date(10, 25), find(early).nextStageOn)
+            assertFalse(find(early).autoStopTarget)
         }
 
         @Test
@@ -179,7 +193,7 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
 
             assertTrue(state.inactive)
             assertNull(state.notifiedOn)
-            assertTrue(state.autoStopTarget)
+            assertFalse(state.autoStopTarget, "새로 예고하고 7일 뒤에 중단함")
         }
 
         @Test

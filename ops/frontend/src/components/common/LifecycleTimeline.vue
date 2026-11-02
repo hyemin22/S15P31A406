@@ -80,7 +80,7 @@ function dotClass(type: LifecycleEventType): string {
           백업 {{ event.backupKey }}
         </div>
         <div v-if="event.respondUntil" class="hp-fs--sm x-fc--secondary">
-          응답 기한 {{ formatMonthDay(event.respondUntil) }}
+          중단 예정일 {{ formatMonthDay(event.respondUntil) }}
         </div>
       </div>
     </li>

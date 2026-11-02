@@ -331,7 +331,7 @@ describe('ServiceDetailView 상세 정보', () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).not.toContain('정리 상태')
-    expect(wrapper.text()).not.toContain('감지일')
+    expect(wrapper.text()).not.toContain('예고 시작일')
     expect(wrapper.text()).not.toContain('미접속')
   })
 

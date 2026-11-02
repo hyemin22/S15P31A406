@@ -11,17 +11,18 @@ import java.time.temporal.ChronoUnit
  * 날짜는 모두 KST 날짜입니다.
  *
  * @property reviewing 심사 중. 가장 최근 공개 요청이 승인 대기이거나 보완 요청 후 30일 이내
- * @property inactive 비활성. 가동 상태이고 심사 중이 아니며 감지일이 지남
- * @property detectedOn 감지일 `D`. 비활성일 때만 값이 있음
- * @property notifiedOn 유효한 알림일 `N`. 비활성이고 알림 뒤 접속·연장·재시작(지난 복구 포함)이 없을 때만 값이 있음
- * @property respondUntil 응답 기한(`N + 7`). [notifiedOn]과 함께 채워짐
- * @property adminNotified [notifiedOn] 이후 관리자 알림을 보냈는지
- * @property autoStopTarget 자동 중지 대상(비활성, 유효한 알림, 응답 기한 지남)
+ * @property inactive 미접속(중단 예고 대상). 가동 상태이고 심사 중이 아니며 감지일 7일 전(미접속 23일째)이 지남
+ * @property detectedOn 감지일 `D`(미접속 30일째, 사용 기한이 더 늦으면 그날). 미접속일 때만 값이 있음
+ * @property notifiedOn 유효한 중단 예고일 `N`. 미접속이고 예고 뒤 접속·연장·재시작(지난 복구 포함)이 없을 때만 값이 있음
+ * @property respondUntil 응답 기한(중단 예정일, `max(N + 7, D)`). [notifiedOn]과 함께 채워짐
+ * @property adminNotified [notifiedOn] 이후 관리자 알림을 보냈는지. 이전 정책의 기록으로, 지금은 예고를 담당자·관리자에게 함께 보낸다
+ * @property autoStopTarget 자동 중단 대상(유효한 예고, 응답 기한과 감지일이 지남)
  * @property autoStopHalted 같은 알림에 대한 자동 중지가 3번 실패해 자동 재시도를 멈췄는지(9.3.7)
- * @property enteredOn 지금 단계에 들어온 날. 비활성이면 감지일, 중지·폐기(지난 보관 포함)면 그 기록의 날짜
- * @property nextStageOn 다음 단계 예정일. 비활성이면 응답 기한, 중지면 폐기 예정일(+30, 2단계 전에 보관된 앱도 중지일 + 30), 폐기면 백업 삭제일(+90)
- * @property backupTarget 폐기 전 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
- * @property disposeNoticeDue 폐기 예고 대상(9.3.8). 중지 23일째부터 폐기일 전까지이고 이번 중지 뒤에 예고하지 않았음
+ * @property enteredOn 지금 단계에 들어온 날. 미접속이면 감지일 - 7, 중단·비활성(지난 보관 포함)이면 그 기록의 날짜
+ * @property nextStageOn 다음 단계 예정일. 미접속이면 중단 예정일(예고 전이면 없음), 중단(지난 보관 포함)이면 삭제 예정일
+ * (중단일 + 90, 예고가 늦으면 예고일 + 7. 예고 전이면 오늘 예고할 때의 날짜), 이전 비활성이면 백업 삭제일(+90)
+ * @property backupTarget 중단 때 백업 대상(9.3.5). 앱 타입과 데이터 소스로 정해짐
+ * @property disposeNoticeDue 삭제 예고 대상(9.3.8). 삭제 7일 전부터이고 그 뒤로 예고하지 않았음
  * @property restorable 정리 배치가 비활성화했고 그 뒤 복구·최종 정리가 없음(DB 함수 `ops_app_restorable`). 백업 삭제일이 지났어도 최종 정리 전이면 true
  */
 data class LifecycleState(

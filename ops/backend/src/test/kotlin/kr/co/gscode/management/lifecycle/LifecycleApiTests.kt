@@ -70,10 +70,10 @@ class LifecycleApiTests : OpsIntegrationTest() {
                     status { isOk() }
                     jsonPath("$.totalCount") { value(3) }
                     jsonPath("$.page") { value(1) }
-                    jsonPath("$.data[*].projectId") { value(contains(later.toInt(), sooner.toInt(), notNotified.toInt())) }
-                    jsonPath("$.data[0].notifiedOn") { value(today.minusDays(1).toString()) }
-                    jsonPath("$.data[0].nextStageOn") { value(today.minusDays(10).toString()) }
-                    jsonPath("$.data[0].daysLeft") { value(-10) }
+                    jsonPath("$.data[*].projectId") { value(contains(sooner.toInt(), later.toInt(), notNotified.toInt())) }
+                    jsonPath("$.data[0].notifiedOn") { value(today.minusDays(5).toString()) }
+                    jsonPath("$.data[0].nextStageOn") { value(today.plusDays(2).toString()) }
+                    jsonPath("$.data[0].daysLeft") { value(2) }
                     jsonPath("$.data[0].type") { value("FE_BE") }
                     jsonPath("$.data[0].environments") { value(contains("DEV", "PROD")) }
                     jsonPath("$.data[0].owner.memberId") { value(ownerId) }
@@ -81,8 +81,8 @@ class LifecycleApiTests : OpsIntegrationTest() {
                     jsonPath("$.data[0].owner.department") { value(nullValue()) }
                     jsonPath("$.data[0].owner.retired") { value(false) }
                     jsonPath("$.data[2].notifiedOn") { value(nullValue()) }
-                    jsonPath("$.data[2].nextStageOn") { value(today.minusDays(5).toString()) }
-                    jsonPath("$.data[2].daysLeft") { value(-5) }
+                    jsonPath("$.data[2].nextStageOn") { value(nullValue()) }
+                    jsonPath("$.data[2].daysLeft") { value(nullValue()) }
                 }
         }
 
@@ -109,7 +109,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `중지 단계는 중지일과 보관 예정일(중지일 + 30일)을 준다`() {
+        fun `중단 단계는 중단일과 삭제 예정일(중단일 + 90일)을 준다`() {
             val stopped = insertApp(status = "STOPPED")
             insertEvent(stopped, "STOPPED", today.minusDays(3), backupKey = "backup/$stopped/1.dump")
 
@@ -138,8 +138,8 @@ class LifecycleApiTests : OpsIntegrationTest() {
         @Test
         fun `페이지 크기만큼 나눠 주고 전체 수는 그대로다`() {
             insertApp(lastAccessedDaysAgo = 35)
-            notifiedApp(notifiedDaysAgo = 1, respondInDays = 6)
-            val second = notifiedApp(notifiedDaysAgo = 5, respondInDays = 2)
+            val second = notifiedApp(notifiedDaysAgo = 1, respondInDays = 6)
+            notifiedApp(notifiedDaysAgo = 5, respondInDays = 2)
 
             mockMvc
                 .get("/api/v1/admin/services/lifecycle?page=2&size=1") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
@@ -354,9 +354,10 @@ class LifecycleApiTests : OpsIntegrationTest() {
     @Nested
     inner class Restart {
         @Test
-        fun `중단 후 90일째에는 새 복구를 시작하지 않는다`() {
+        fun `삭제 예정일(중단 90일째)에는 새 복구를 시작하지 않는다`() {
             val appId = insertApp(status = "STOPPED")
             insertEvent(appId, "STOPPED", today.minusDays(90))
+            insertEvent(appId, "DISPOSE_NOTIFIED", today.minusDays(7))
             mockMvc
                 .post("/api/v1/services/$appId/restart") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
                 .andExpect {

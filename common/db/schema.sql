@@ -557,8 +557,10 @@ $$;
 -- 앱별 파생 상태(기능 명세서 0.2, 0.3). 목록·요약·상세·정리 현황·배치가 모두 이 함수 하나를 씁니다(9.3.1).
 -- p_today는 KST 기준 오늘입니다.
 -- 심사 중은 앱의 가장 최근 공개 요청으로 판정합니다(승인 대기, 승인 뒤 앱 DB 전환 중, 또는 보완 요청 후 30일 이내).
--- 정리는 중단·삭제 2단계입니다(ADR 0039). 미접속 30일에 중단하고 중단 90일 뒤 삭제하며 83일째 한 번 예고합니다.
--- ARCHIVED는 이전 앱에만 남고, 중단일 + 90일에 삭제 대상이 됩니다.
+-- 정리는 중단·삭제 2단계입니다(ADR 0039). 미접속 30일에 중단하고 중단 90일 뒤 삭제합니다.
+-- 중단·삭제 모두 7일 전에 담당자·관리자에게 알리고, 알림 7일 뒤보다 앞당기지 않습니다(알림이 늦으면 그만큼 미룹니다).
+-- 중단 예고 대상(inactive)은 미접속 23일째(감지일 - 7)부터입니다. 감지일은 미접속 30일째(사용 기한이 더 늦으면 그날)입니다.
+-- ARCHIVED는 이전 앱에만 남고 STOPPED와 같이 중단일 + 90일에 삭제합니다. 이전 비활성(DISPOSED) 앱은 복구 기한까지 기다린 뒤 삭제합니다.
 -- 백업으로 복구(RESTORED)하면 중지 상태로 돌아가므로, 중지일은 마지막 중지·복구 날입니다.
 CREATE FUNCTION "ops_app_lifecycle"("p_today" date)
 RETURNS TABLE (
@@ -609,7 +611,7 @@ LANGUAGE sql STABLE AS $$
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'ARCHIVED')) AS archived_on,
            ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSED')) AS disposed_on,
            max(e.lifecycle_event_id) FILTER (WHERE e.event_type IN ('STOPPED', 'RESTORED')) AS stopped_event_id,
-           max(e.lifecycle_event_id) FILTER (WHERE e.event_type = 'DISPOSE_NOTIFIED') AS dispose_notice_id
+           ops_kst_date(max(e.created_at) FILTER (WHERE e.event_type = 'DISPOSE_NOTIFIED')) AS dispose_notice_on
     FROM lifecycle_event e
     GROUP BY e.app_id
   ),
@@ -685,12 +687,13 @@ LANGUAGE sql STABLE AS $$
     LEFT JOIN latest_notice n ON n.app_id = a.app_id
     LEFT JOIN after_notice an ON an.app_id = a.app_id
   ),
+  -- 중단 예고 대상: 가동 중이고 심사 중이 아니며 감지일 7일 전이 됨
   judged AS (
     SELECT b.*,
-           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on <= p_today AS is_inactive
+           b.status IN ('DEVELOPING', 'OPERATING') AND NOT b.reviewing AND b.detected_on - 7 <= p_today AS is_inactive
     FROM base b
   ),
-  -- 비활성이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
+  -- 중단 예고 대상이고, 알림 뒤에 접속·연장·재시작·복구가 없어 알림이 유효한 앱
   noticed AS (
     SELECT j.*,
            j.is_inactive AND j.notice_id IS NOT NULL AND j.base_on <= j.notified_on AND NOT j.notice_reset AS notified
@@ -704,19 +707,24 @@ LANGUAGE sql STABLE AS $$
          CASE WHEN j.notified THEN j.notified_on END,
          CASE WHEN j.notified THEN j.respond_until END,
          j.notified AND j.admin_notified,
-         j.is_inactive,
+         -- 자동 중단: 알림 7일 뒤(응답 기한)이고 감지일이 지남
+         j.notified AND GREATEST(j.respond_until, j.detected_on) <= p_today,
          j.notified AND j.auto_stop_failures >= 3,
          CASE j.status
            WHEN 'STOPPED' THEN s.stopped_on
            WHEN 'ARCHIVED' THEN s.archived_on
            WHEN 'DISPOSED' THEN s.disposed_on
-           ELSE CASE WHEN j.is_inactive THEN j.detected_on END
+           ELSE CASE WHEN j.is_inactive THEN j.detected_on - 7 END
          END,
-         CASE j.status
-           WHEN 'STOPPED' THEN s.stopped_on + 90
-           WHEN 'ARCHIVED' THEN s.stopped_on + 90
-           WHEN 'DISPOSED' THEN CASE WHEN ops_app_restorable(j.app_id) THEN COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90 END
-           ELSE CASE WHEN j.is_inactive THEN j.detected_on END
+         -- 중단·삭제 예정일. 중단 예고 전이면 없고, 삭제 예고 전이면 오늘 알릴 때의 날짜(오늘 + 7일 이후)입니다.
+         -- 이전 비활성 앱은 backup/ 수명 주기(만든 날 + 90일)에 맞춰 미루지 않습니다.
+         CASE
+           WHEN j.status IN ('STOPPED', 'ARCHIVED') THEN
+             GREATEST(s.stopped_on + 90,
+                      CASE WHEN s.dispose_notice_on >= s.stopped_on + 83 THEN s.dispose_notice_on ELSE p_today END + 7)
+           WHEN j.status = 'DISPOSED' THEN
+             CASE WHEN ops_app_restorable(j.app_id) THEN COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90 END
+           WHEN j.notified THEN GREATEST(j.respond_until, j.detected_on)
          END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.operation END,
          CASE WHEN lo.result = 'IN_PROGRESS' THEN lo.created_at END,
@@ -729,10 +737,17 @@ LANGUAGE sql STABLE AS $$
          CASE WHEN j.status <> 'DISPOSED' OR ops_app_restorable(j.app_id) THEN lb.backup_key END,
          CASE WHEN j.status <> 'DISPOSED' OR ops_app_restorable(j.app_id) THEN COALESCE(lb.made_at, lb.created_at) END,
          j.backup_target,
-         -- 폐기 예고(9.3.8): 중지 23일째부터 폐기일 전까지, 진행 중 작업이 없고 이번 중지 뒤에 예고하지 않았으면
-         j.status = 'STOPPED' AND COALESCE(lo.result, '') <> 'IN_PROGRESS'
-           AND s.stopped_on + 83 <= p_today AND p_today < s.stopped_on + 90
-           AND COALESCE(s.dispose_notice_id < s.stopped_event_id, true),
+         -- 삭제 예고(9.3.8): 삭제 7일 전부터, 진행 중 작업이 없고 그 뒤로 예고하지 않았으면.
+         -- 정책 변경 전의 예고(중단 23일째 비활성 예고)는 이번 삭제 예고로 치지 않습니다.
+         COALESCE(lo.result, '') <> 'IN_PROGRESS' AND CASE
+           WHEN j.status IN ('STOPPED', 'ARCHIVED') THEN
+             s.stopped_on + 83 <= p_today AND NOT COALESCE(s.dispose_notice_on >= s.stopped_on + 83, false)
+           WHEN ops_app_restorable(j.app_id) THEN
+             COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 83 <= p_today
+               AND p_today < COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 90
+               AND NOT COALESCE(s.dispose_notice_on >= COALESCE(ops_kst_date(lb.made_at), s.disposed_on) + 83, false)
+           ELSE false
+         END,
          ops_app_restorable(j.app_id)
   FROM noticed j
   LEFT JOIN stage_entry s ON s.app_id = j.app_id

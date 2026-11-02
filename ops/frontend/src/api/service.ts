@@ -131,9 +131,9 @@ export interface EnvironmentDetail {
 /** OPS-10 상세의 정리 박스 */
 export interface LifecycleBox {
   stage: Stage
-  /** 단계 진입일(비활성이면 감지일) */
+  /** 단계 진입일(미접속이면 중단 예고 시작일) */
   enteredOn: string | null
-  /** 응답 기한 / 보관 예정일 / 폐기 예정일 / 백업 삭제일. 가동 중이거나 알림 전이면 null */
+  /** 중단 예정일 / 삭제 예정일 / 이전 백업 만료일. 가동 중이거나 예고 전이면 null */
   nextStageOn: string | null
   daysLeft: number | null
   notifiedOn: string | null

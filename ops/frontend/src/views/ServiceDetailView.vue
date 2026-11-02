@@ -68,10 +68,15 @@ const STAGE_INFO: Record<
   Exclude<Stage, 'ACTIVE'>,
   { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
 > = {
-  INACTIVE: { label: '미접속', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
+  INACTIVE: {
+    label: '미접속',
+    tone: 'warning',
+    enteredOn: '예고 시작일',
+    nextStageOn: '중단 예정일',
+  },
   STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
-  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 90일이 지나 다음 정리 배치에서 삭제됩니다.
-  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '비활성 예정일' },
+  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 앱처럼 삭제를 예고한 뒤 삭제합니다.
+  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '삭제 예정일' },
   DISPOSED: {
     label: '삭제',
     tone: 'neutral',
