@@ -184,6 +184,44 @@ class AppDatabasePromotionFlowTest(
     }
 
     @Test
+    fun `같은 버전을 다시 승인하면 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB와 release를 그대로 쓴다`() {
+        val deployment = deploySuccessfully()
+        val first = requestPublish()
+        approve(first)
+        rolloutAfterNextCommit(deployment, exitCode = 0, operation = "Succeeded", health = "Healthy")
+        runTasks()
+        assertEquals("APPROVED", requestColumn(first, "status::text"))
+        val prod = checkNotNull(appDatabaseRepository.findActive(projectId, AppDbEnv.PROD))
+        val files = store.files.toMap()
+        val commits = store.commits.size
+        val databases = appDatabaseCount()
+
+        // 코드는 그대로 두고 공개 범위만 바꾸는 요청입니다(확인용 버전 = 공개된 버전).
+        val second = requestPublish()
+        mockMvc.get("/api/v1/approvals/$second") { auth(reviewerId) }.andExpect { jsonPath("$.data.sameVersion") { value(true) } }
+        mockMvc
+            .post("/api/v1/approvals/$second/approve") {
+                auth(reviewerId)
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.data.status") { value("APPROVED") }
+            }
+
+        assertTrue(tasks.isEmpty(), "공개 승인 전환을 시작하지 않습니다.")
+        assertNull(requestColumn(second, "promotion_step::text"))
+        assertEquals("OPERATING", appColumn("status::text"))
+        assertEquals(prod.id, appDatabaseRepository.findActive(projectId, AppDbEnv.PROD)?.id, "지금 공개 DB를 그대로 씁니다.")
+        assertEquals(1, databaseExists(prod.name))
+        assertEquals(databases, appDatabaseCount(), "새 공개 DB를 만들지 않습니다.")
+        assertTrue(writeGranted(), "쓰기를 잠그지 않습니다.")
+        assertEquals(files, store.files.toMap(), "release와 주소는 그대로입니다.")
+        assertEquals(commits, store.commits.size)
+        assertEquals(2, notificationCount(ownerId), "승인 알림은 바로 보냅니다.")
+    }
+
+    @Test
     fun `마이그레이션이 실패하면 공개 pod와 확인용 배포를 그대로 두고 승인되었으나 거부됨으로 끝내고 알린다`() {
         val deployment = deploySuccessfully()
         val testDatabase = checkNotNull(appDatabaseRepository.findActive(projectId, AppDbEnv.DEV))
@@ -435,6 +473,9 @@ class AppDatabasePromotionFlowTest(
             String::class.java,
             publishRequestId,
         )
+
+    private fun appDatabaseCount(): Int =
+        checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM app_database WHERE app_id = ?", Int::class.java, projectId))
 
     private fun notificationCount(memberId: Long): Int =
         checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE recipient_id = ?", Int::class.java, memberId))

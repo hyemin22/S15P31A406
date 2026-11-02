@@ -149,9 +149,14 @@ class ReleaseCommitApiTest(
     }
 
     @Test
-    fun `공개할 버전이 없거나 이미 공개된 버전이면 DEP-02와 같은 오류다`() {
+    fun `공개된 버전과 같은 버전이면 바뀐 커밋이 없고, 공개할 버전이 없으면 DEP-02와 같은 오류다`() {
         jdbcTemplate.update("UPDATE app SET develop_image_name = deploy_image_name WHERE app_id = ?", projectId)
-        commits(ownerId).andExpect { error(409, "ERR-DEP-10") }
+        commits(ownerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.firstRelease") { value(false) }
+            jsonPath("$.data.commits") { isEmpty() }
+            jsonPath("$.data.truncated") { value(false) }
+        }
 
         jdbcTemplate.update("UPDATE app SET develop_image_name = NULL WHERE app_id = ?", projectId)
         // 같은 트랜잭션에서 앞 요청이 읽어 둔 앱을 버리고 바뀐 값을 다시 읽게 합니다.

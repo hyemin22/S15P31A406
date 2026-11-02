@@ -55,6 +55,8 @@ export interface ApprovalSummary {
   requester: Member
   /** 같은 앱에 앞서 승인된 요청이 없는 첫 공개면 true */
   firstRelease: boolean
+  /** 직전 승인(지금 공개된 버전)과 같은 버전의 요청이면 true. 코드는 그대로이고 공개 범위·사용 데이터만 바꿉니다(S15P31A406-423). */
+  sameVersion?: boolean
   /** 직전 승인에서 승인되지 않았던 요청 데이터 소스 수(화면의 「데이터 +n」) */
   newDataSourceCount: number
   status: ApprovalStatus
@@ -73,6 +75,8 @@ export interface ApprovalDetail {
   changeLog: string
   requester: Member
   firstRelease: boolean
+  /** 직전 승인(지금 공개된 버전)과 같은 버전의 요청이면 true. 코드는 그대로이고 공개 범위·사용 데이터만 바꿉니다(S15P31A406-423). */
+  sameVersion?: boolean
   /** 요청된 데이터 소스 전부. 승인하면 전부를 허용하고, 하나라도 허용할 수 없으면 보완 요청합니다. */
   dataSources: RequestedDataSource[]
   /** 운영 주소를 열 수 있는 대상. 공개 범위를 받기 전의 지난 요청은 사내 전체입니다. */

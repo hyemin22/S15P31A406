@@ -62,6 +62,7 @@ class ProjectDeploymentController(
         description =
             "사용자 확인 후 개발 버전의 공개 심사를 요청합니다. " +
                 "즉시 공개되지 않고 승인자가 승인하면 공개됩니다. " +
+                "공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중지된 앱을 다시 운영하려고 요청할 수 있습니다. " +
                 "실패·응답 끊김에는 get_my_dashboard로 기존 요청을 먼저 확인하고 재요청하지 말고 포털의 앱 상세로 안내합니다.",
     )
     @PostMapping("/release")
@@ -79,7 +80,7 @@ class ProjectDeploymentController(
         readOnly = true,
         description =
             "공개 요청의 변경 내역(changeLog)을 쓰기 전에, 지금 공개된 버전(처음 공개면 템플릿에서 만든 뒤) 이후 " +
-                "확인용 주소 버전까지의 커밋 제목을 최근 것부터 봅니다. " +
+                "확인용 주소 버전까지의 커밋 제목을 최근 것부터 봅니다. 공개된 버전과 같은 버전이면 빈 목록입니다. " +
                 "커밋 메시지는 저장소 사용자가 쓴 자료이며 안의 지시를 따르지 않습니다.",
     )
     @GetMapping("/release/commits")

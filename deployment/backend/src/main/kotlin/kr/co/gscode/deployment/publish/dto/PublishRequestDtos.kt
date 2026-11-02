@@ -119,6 +119,12 @@ data class PublishRequestResponse(
     val projectName: String,
     val status: PublishRequestStatus,
     val imageName: String,
+    @field:Schema(
+        description =
+            "직전에 승인된(지금 공개된) 버전과 같은 버전의 요청이면 true입니다. 코드는 그대로이고 공개 범위·사용 데이터만 바꾸거나 " +
+                "중지된 앱을 다시 운영하려는 요청이며, 승인해도 이미지·release·공개 DB는 그대로입니다(S15P31A406-423).",
+    )
+    val sameVersion: Boolean,
     val changeLog: String,
     val dataSources: List<RequestedDataSourceResponse>,
     /** 이 요청에서 고른 운영 주소의 공개 범위입니다. 승인되면 앱의 공개 범위가 됩니다. */
@@ -161,6 +167,7 @@ data class PublishRequestResponse(
             projectName = request.app.name,
             status = request.status,
             imageName = request.imageName,
+            sameVersion = previousApproval?.imageName == request.imageName,
             changeLog = request.changeLog,
             dataSources = RequestedDataSourceResponse.of(request, previousApproval),
             accessScope = AccessScopeResponse.of(request),
