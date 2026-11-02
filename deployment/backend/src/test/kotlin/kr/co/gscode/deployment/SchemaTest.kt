@@ -48,6 +48,22 @@ class SchemaTest(
     }
 
     @Test
+    fun `데이터 모양 원문과 형식은 함께 있거나 함께 없어야 한다`() {
+        val insert =
+            "INSERT INTO data_source (target, key, permission, display_name, data_schema, data_schema_format) " +
+                "VALUES ('ATHENA_TABLE', ?, '{READ}', '판매', ?, ?::data_schema_format)"
+        jdbcTemplate.update(insert, "sales.none", null, null)
+        jdbcTemplate.update(insert, "sales.both", "{}", "OTHER")
+
+        // 위반하면 트랜잭션이 중단되므로 경우마다 savepoint로 되돌립니다.
+        listOf(arrayOf<Any?>("sales.schema", "{}", null), arrayOf<Any?>("sales.format", null, "JSON_SCHEMA")).forEach { args ->
+            jdbcTemplate.execute("SAVEPOINT ck_data_schema")
+            assertFailsWith<DataIntegrityViolationException> { jdbcTemplate.update(insert, *args) }
+            jdbcTemplate.execute("ROLLBACK TO SAVEPOINT ck_data_schema")
+        }
+    }
+
+    @Test
     fun `쓰고 있는 도메인은 중복될 수 없고, 폐기된 앱의 도메인은 다시 쓸 수 있다`() {
         val memberId = insertMember()
         val templateId = insertTemplate()

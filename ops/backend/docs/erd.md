@@ -23,6 +23,7 @@
 | `app_status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` |
 | `data_source_target` | `ATHENA_TABLE`, `SHARED_RDBMS`, `OBJECT_STORAGE` |
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` (`data_source.permission`은 이 타입의 배열) |
+| `data_schema_format` | `JSON_SCHEMA`, `XSD`, `AVRO`, `OTHER` (`data_source.data_schema_format`, 0019). 운영 관리 백엔드는 읽지 않고 같은 DB라 스키마만 맞춥니다. 등록·수정은 배포 플랫폼 API(DS-02·03)가 합니다 |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` |
 | `member_status` | `ACTIVE`, `INACTIVE` |
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인 뒤 앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) |

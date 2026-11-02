@@ -88,6 +88,7 @@ class McpApiTest(
             "publish_request_data_source",
             "publish_request",
             "app_data_source",
+            "data_source",
             "app",
             "template",
             "member",
@@ -575,6 +576,65 @@ class McpApiTest(
     }
 
     @Test
+    fun `데이터 소스 도구는 목록에 형식과 버킷·경로를, 상세에 데이터 모양 원문을 준다`() {
+        val schema = """{"${'$'}schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}"""
+        val dataSourceId =
+            queryForId(
+                """
+                INSERT INTO data_source (target, key, permission, display_name, data_schema, data_schema_format)
+                VALUES ('OBJECT_STORAGE', 'gscode-report-bucket/news/', '{READ}', '뉴스 폴더', '$schema', 'JSON_SCHEMA')
+                RETURNING data_source_id
+                """.trimIndent(),
+            )
+
+        val listed = tool("list_data_sources", "{}")
+        assertFalse(listed.path("isError").asBoolean(), listed.toString())
+        val item =
+            listed
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .single()
+        assertEquals("gscode-report-bucket", item.path("bucket").asString())
+        assertEquals("news/", item.path("path").asString())
+        assertEquals("JSON_SCHEMA", item.path("dataSchemaFormat").asString())
+        assertTrue(item.path("dataSchema").isMissingNode)
+
+        val detail = tool("get_data_source", """{"dataSourceId": $dataSourceId}""")
+        assertFalse(detail.path("isError").asBoolean(), detail.toString())
+        val data = detail.path("structuredContent").path("data")
+        assertEquals(schema, data.path("dataSchema").asString())
+        assertEquals("news/", data.path("path").asString())
+        assertTrue(detail.path("structuredContent").path("truncatedHint").isMissingNode)
+    }
+
+    @Test
+    fun `데이터 모양 원문이 MCP 한도를 넘으면 잘렸다고 표시하고 포털에서 확인하라고 안내한다`() {
+        val properties = (1..400).joinToString(",") { """"column_$it": {"type": "string", "description": "설명 $it"}""" }
+        val schema = """{"${'$'}schema": "https://json-schema.org/draft/2020-12/schema", "properties": {$properties}}"""
+        val dataSourceId =
+            queryForId(
+                """
+                INSERT INTO data_source (target, key, permission, display_name, data_schema, data_schema_format)
+                VALUES ('ATHENA_TABLE', 'sales.wide', '{READ}', '넓은 표', '$schema', 'JSON_SCHEMA') RETURNING data_source_id
+                """.trimIndent(),
+            )
+
+        val detail = tool("get_data_source", """{"dataSourceId": $dataSourceId}""")
+        assertFalse(detail.path("isError").asBoolean(), detail.toString())
+        val structured = detail.path("structuredContent")
+        assertTrue(structured.path("truncated").asBoolean())
+        assertTrue(structured.path("truncatedHint").asString().contains("포털 데이터 소스 화면에서 전체 스키마를 확인"))
+        assertTrue(
+            structured
+                .path("data")
+                .path("dataSchema")
+                .asString()
+                .length < schema.length,
+        )
+    }
+
+    @Test
     fun `실제 MCP 호출로 규칙 요약과 같은 버전의 원문을 읽는다`() {
         val rules = tool("get_rules", """{"projectType":"frontend"}""")
         assertFalse(rules.path("isError").asBoolean(), rules.toString())
@@ -875,6 +935,7 @@ class McpApiTest(
                 "list_branches",
                 "list_templates",
                 "list_data_sources",
+                "get_data_source",
                 "list_departments",
                 "find_member",
                 "request_dev_deploy",

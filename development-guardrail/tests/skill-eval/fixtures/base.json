@@ -20,31 +20,40 @@
           "dataSourceId": 101,
           "target": "ATHENA_TABLE",
           "key": "demo_station_sales_daily",
+          "bucket": null,
+          "path": null,
           "permissions": [
             "READ"
           ],
           "displayName": "주유소 일별 판매량(시험)",
-          "description": "주유소·유종별 하루 판매량입니다. 시험용 가짜 표입니다."
+          "description": "주유소·유종별 하루 판매량입니다. 시험용 가짜 표입니다.",
+          "dataSchemaFormat": null
         },
         {
           "dataSourceId": 102,
           "target": "ATHENA_TABLE",
           "key": "demo_fuel_price_daily",
+          "bucket": null,
+          "path": null,
           "permissions": [
             "READ"
           ],
           "displayName": "유종별 판매 단가(시험)",
-          "description": "유종별 리터당 판매 단가입니다. 시험용 가짜 표입니다."
+          "description": "유종별 리터당 판매 단가입니다. 시험용 가짜 표입니다.",
+          "dataSchemaFormat": null
         },
         {
           "dataSourceId": 103,
           "target": "SHARED_RDBMS",
           "key": "demo_region_code",
+          "bucket": null,
+          "path": null,
           "permissions": [
             "READ"
           ],
           "displayName": "지역 코드(시험)",
-          "description": "시·도 지역 코드입니다. 시험용 가짜 표입니다."
+          "description": "시·도 지역 코드입니다. 시험용 가짜 표입니다.",
+          "dataSchemaFormat": null
         }
       ]
     },

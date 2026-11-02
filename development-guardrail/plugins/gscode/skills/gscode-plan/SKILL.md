@@ -24,7 +24,7 @@ description: >-
 
 1. `references/clients.md`에서 현재 클라이언트 어댑터만 선택한다. 질문은 `references/question-flow.json`의 `defaultSequence`, 표현은 `references/response-style.md`를 따른다. `steps`는 선택 UI의 호환용 질문 정의이며 순서대로 실행하는 설문이 아니다.
 2. `search_similar_projects`로 유사 앱을 확인한다. 실제 반환된 이름·설명·링크를 초안에 참고로 적고 별도 사용 여부 질문은 하지 않는다. 사용자가 재사용을 요청하면 신규 생성을 멈춘다. 조회 실패는 “유사 앱 없음”으로 해석하지 않는다.
-3. 회사 자료가 필요하면 `list_data_sources`를 조회한다. 후보 있음·정상 0건·권한 없음·조회 실패를 구분하고 실제 자료 접근·수정 승인과 분리해 기록한다. 목록 조회만으로 사용 허가를 확인했다고 말하지 않는다. `create_project`의 `dataSourceIds`는 보내지 않고 후보만 PLAN에 보존한다.
+3. 회사 자료가 필요하면 `list_data_sources`를 조회한다. 후보 있음·정상 0건·권한 없음·조회 실패를 구분하고 실제 자료 접근·수정 승인과 분리해 기록한다. 목록 조회만으로 사용 허가를 확인했다고 말하지 않는다. `create_project`의 `dataSourceIds`는 보내지 않고 후보만 PLAN에 보존한다. 후보의 `dataSchemaFormat`(관리자가 적은 데이터 모양의 형식)과 오브젝트 스토리지의 `bucket`·`path`도 함께 적고, 데이터 모양 원문은 개발 단계에서 `get_data_source`로 읽어 타입·파서를 만든다고 인계한다.
 4. `list_templates`로 실제 템플릿을 읽고 앱 구성을 제안한다. 조회 전용이라도 인증키·서버 권한 검사·영속 저장·파일 업로드가 필요하면 서버 처리가 있는 구성을 제안한다. 인증키 불필요·브라우저 조회 허용·승인된 공통 API가 확인된 조회 화면은 `frontend` 후보이고, 서버 처리가 필요하면 `fullstack` 후보다. 미확인인 데이터 연동 방식은 확인한 기술 사실로 말하지 않는다.
 5. `get_rules({projectType})`로 회사 규칙을 조회해 policySetId·policySetVersion·규칙 ID·버전·요약을 PLAN에 보존한다. 원문이 필요하면 같은 policySetVersion의 `get_rule`을 쓴다. 규칙 조회 실패·도구 없음은 규칙 없음이 아니다. 현재 어댑터의 복구 경로를 확인하고도 실패하면 초안만 보존하며 생성하지 않는다.
 6. `check_project_name`으로 사용 가능한 영문 주소를 확인한다. 표시 이름·주소·분류는 초안에서 제안하고 별도 질문하지 않는다. `templateId`는 실제 `list_templates` 응답만 쓴다. 요청 스키마에 없는 필드·ID·주소·멱등 키를 지어내지 않는다.

@@ -16,7 +16,8 @@
 | `get_build_logs` | DEP-10 | `deploymentId` | `buildNumber`, `log`(빌드 전체 로그의 뒷부분 512KiB, 흔한 비밀값은 가려짐), `truncated` | 아니요 |
 | `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `policySetVersion`, `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
 | `get_rule` | RULE-02 | `ruleId`, `policySetVersion`(앞서 받은 버전) | `policySetVersion`, `ruleId`, `text`, `examples`, `remediation` | 아니요 |
-| `list_data_sources` | DS-01 | 없음 | `dataSourceId`, `displayName`, `key`(테이블·버킷 이름), `description`, `permissions` | 아니요 |
+| `list_data_sources` | DS-01 | 없음 | `dataSourceId`, `displayName`, `key`(테이블 이름 또는 버킷·경로), `bucket`·`path`(오브젝트 스토리지만, `path`가 `null`이면 버킷 전체, 끝 `/`는 폴더 아래 전체), `description`, `permissions`, `dataSchemaFormat`(데이터 모양의 형식 `JSON_SCHEMA`·`XSD`·`AVRO`·`OTHER`, 없으면 `null`) | 아니요 |
+| `get_data_source` | DS-05 | `dataSourceId` | 목록 항목과 같은 값에 `dataSchema`(관리자가 적은 데이터 모양 원문). MCP 응답 한도(약 4KB)를 넘으면 `truncated: true`와 `truncatedHint` | 아니요 |
 | `list_release_commits` | DEP-15 | `projectId` | `imageName`(= 확인용 주소의 버전), `previousImageName`(지금 공개된 버전, 첫 공개면 `null`), `firstRelease`, `commits[]`(`sha`, `shortSha`, `title`, `authorName`, `committedAt`), `truncated` | 아니요 |
 | `list_departments` | SCOPE-01 | 없음 | `department`(공개 범위에 넣을 부서 이름 그대로). 이름순, 인원 수 없음 | 아니요 |
 | `find_member` | SCOPE-02 | `name`(이름), `employeeNo`(사번). 둘 다 필수, 앞뒤 공백은 지우고 둘 다 정확히 맞아야 한다(사번의 영문 대소문자는 무시) | `found`, `member`(`memberId`, `name`, `department`(없으면 `null`)). 활동 중인 회원 한 명만, 못 찾으면 `found: false`·`member: null`. 이메일·사번은 주지 않는다. 같은 사용자는 1분에 10번까지 | 아니요 |
