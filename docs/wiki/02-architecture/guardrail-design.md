@@ -73,7 +73,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | 5. 로컬 검사 | B | Lint·빌드처럼 동작이 공개된 검사를 `npm run gscode:check`로 먼저 돌려 보고 고칩니다. | |
 | 6. 개발 배포 | A·B | 배포를 요청하고, 실패하면 사유를 받아 고친 뒤 다시 요청합니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
 | 7. CI 검사 | C | 린트, 테스트, 보안, 형식 검사로 통과 여부를 판정합니다. | |
-| 8. 공개 요청·승인 | A·C | 배포 스킬이 공개 범위(사내 전체·부서·사용자)를 묻고, 바뀐 내용과 사용 데이터를 정리해 동의를 받아 요청합니다. 포털에서 직접 요청해도 됩니다. 승인자가 판정합니다. | `gscode-deploy`, `list_departments`, `search_members`, `request_release_deploy`, `get_publish_request` |
+| 8. 공개 요청·승인 | A·C | 배포 스킬이 공개 범위(사내 전체·부서·사용자)를 묻고, 바뀐 내용과 사용 데이터를 정리해 동의를 받아 요청합니다. 포털에서 직접 요청해도 됩니다. 승인자가 판정합니다. | `gscode-deploy`, `list_departments`, `find_member`, `request_release_deploy`, `get_publish_request` |
 
 ## GSCode 플러그인
 
@@ -98,7 +98,7 @@ CI 검사 (로컬 검사 재실행 + 테스트·보안·형식) → 최종 판�
 | S3 | 구현 | "지역 필터를 추가해 줘"처럼 기능을 요청합니다. | 기능 요청은 맡지 않습니다. AI는 `PLAN.md`를 따르고, 템플릿 `AGENTS.md`의 안내대로 코드를 쓰기 전에 `get_rules`로 규칙을 받습니다. commit 전 Hook이 비밀정보를 막습니다. | `get_rules`, `get_rule`, (템플릿) |
 | S4 | 확인용 배포 | "배포해 줘"라고 말합니다. | 로컬 검사를 돌리고, 동의를 받아 commit·push한 뒤 그 커밋으로 개발 배포를 요청하고 끝날 때까지 진행 상황을 알려 줍니다. `.env`와 데이터 파일은 올리지 않습니다. | `gscode-deploy`, `request_dev_deploy`, `get_pipeline_status` |
 | S5 | 배포 실패 대응 | "배포가 왜 실패했어?"라고 묻습니다. | 실패한 단계, 규칙 ID, 위치를 사용자의 말로 설명하고, 동의를 받아 고친 뒤 다시 요청합니다. 구조화된 실패 사유와 적용 규칙 버전으로 원인을 확인하고, 정보가 없으면 같은 단계를 로컬에서 재현합니다. 전체 로그 조회는 구현 전입니다. | `gscode-deploy`, `get_pipeline_status`, `get_failure_reason`, `get_rule`·`get_rules`, `get_build_logs`(구현 전) |
-| S6 | 공개 요청 | "운영에 올려 줘"라고 말합니다. | 확인용 배포를 마친 버전인지 확인하고, 이번 요청의 공개 범위(사내 전체·부서·사용자, 여러 개 가능)를 묻고(11.02, S15P31A406-418), 바뀐 내용과 사용 데이터를 정리해 보여 준 뒤 동의를 받아 공개 요청을 보냅니다. "승인됐어?"라고 물으면 심사 상태와 승인자 의견을 알려 줍니다. 포털에서 직접 요청할 수도 있습니다(10.23). | `gscode-deploy`, `list_departments`, `search_members`, `request_release_deploy`, `get_publish_request` |
+| S6 | 공개 요청 | "운영에 올려 줘"라고 말합니다. | 확인용 배포를 마친 버전인지 확인하고, 이번 요청의 공개 범위(사내 전체·부서·사용자, 여러 개 가능)를 묻고(11.02, S15P31A406-418), 바뀐 내용과 사용 데이터를 정리해 보여 준 뒤 동의를 받아 공개 요청을 보냅니다. "승인됐어?"라고 물으면 심사 상태와 승인자 의견을 알려 줍니다. 포털에서 직접 요청할 수도 있습니다(10.23). | `gscode-deploy`, `list_departments`, `find_member`, `request_release_deploy`, `get_publish_request` |
 | S7 | 연결 정리, 플러그인 업데이트 | 7일 동안 쓰지 않아 연결이 정리되면 브라우저 동의를 다시 하고, 새 버전을 받습니다. | GSCode 도구가 인증 오류로 실패하면, 결과를 지어내지 않고 다시 연결(브라우저 동의)하라고 안내합니다. | MCP 인증, `claude plugin update` |
 
 ### 구조

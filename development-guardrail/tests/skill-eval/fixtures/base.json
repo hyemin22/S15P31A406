@@ -451,15 +451,16 @@
     },
     "list_departments": {
       "data": [
-        {"department": "물류팀", "memberCount": 8},
-        {"department": "영업1팀", "memberCount": 12},
-        {"department": "재무팀", "memberCount": 5}
+        {"department": "물류팀"},
+        {"department": "영업1팀"},
+        {"department": "재무팀"}
       ]
     },
-    "search_members": {
-      "data": [
-        {"memberId": 21, "name": "김영희", "department": "물류팀", "email": "younghee@gscode.example"}
-      ]
+    "find_member": {
+      "data": {
+        "found": true,
+        "member": {"memberId": 21, "name": "김영희", "department": "물류팀"}
+      }
     },
     "request_release_deploy": {
       "data": {
