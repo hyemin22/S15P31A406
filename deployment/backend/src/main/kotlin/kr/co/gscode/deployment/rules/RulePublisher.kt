@@ -5,7 +5,6 @@ import kr.co.gscode.common.rules.RuleBundleWriter
 import kr.co.gscode.common.rules.RuleBundles
 import kr.co.gscode.common.rules.RuleChecks
 import kr.co.gscode.common.rules.RuleFile
-import kr.co.gscode.common.rules.RuleFileParser
 import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.common.rules.S3RuleStore
 import software.amazon.awssdk.services.s3.model.CreateBucketConfiguration
@@ -62,10 +61,7 @@ object RulePublisher {
                 require(!Files.isSymbolicLink(path) && path.toRealPath().startsWith(source.toRealPath()))
                 RuleFile(source.relativize(path).toString().replace('\\', '/'), Files.readString(path))
             }
-        RuleBundles(S3RuleStore(properties), mapper).validate(ruleFiles, version)
-        // 머리말 auto_check: true 중 검사 버전에 구현이 있는 규칙만 자동 검사합니다(ADR 0025).
-        val autoCheckIds =
-            ruleFiles.filter { RuleFileParser.autoCheck(it.source) }.map { it.path.substringAfterLast('/').removeSuffix(".md") }
+        val ruleIds = RuleBundles(S3RuleStore(properties), mapper).validate(ruleFiles, version).map { it.ruleId }
         S3RuleStore.createClient(properties).use { client ->
             try {
                 client.headBucket { it.bucket(properties.bucket) }
@@ -91,7 +87,7 @@ object RulePublisher {
                     policySetVersion = version,
                     files = ruleFiles.map { it.path },
                     checkRef = checkRef,
-                    checkedRuleIds = RuleChecks.checkedRuleIds(checkRef, autoCheckIds),
+                    checkedRuleIds = RuleChecks.checkedRuleIds(checkRef, ruleIds),
                     publishedAt = Instant.now(),
                 ),
             )

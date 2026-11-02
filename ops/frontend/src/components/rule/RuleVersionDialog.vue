@@ -116,9 +116,7 @@ watch(
               @click="selectedId = rule.ruleId"
             >
               <span class="hp-fw--bold">{{ rule.ruleId }} {{ rule.title }}</span>
-              <span class="hp-fs--sm x-fc--secondary">
-                {{ rule.path }} · {{ rule.autoChecked ? '자동 검사' : 'AI 안내만' }}
-              </span>
+              <span class="hp-fs--sm x-fc--secondary">{{ rule.path }}</span>
             </button>
           </li>
         </ul>

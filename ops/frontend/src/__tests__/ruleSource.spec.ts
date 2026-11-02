@@ -1,15 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  composeRuleSource,
-  emptyRuleFields,
-  parseRuleSource,
-  ruleAutoCheck,
-  ruleIdOfPath,
-  withAutoCheck,
-  withoutAutoCheck,
-} from '@/lib/ruleSource'
+import { composeRuleSource, emptyRuleFields, parseRuleSource, ruleIdOfPath } from '@/lib/ruleSource'
 import { parseMarkdown } from '@/lib/markdown'
 
 // 저장소의 Git 규칙 파일(첫 규칙 묶음 원본)을 그대로 읽습니다. 테스트는 ops/frontend에서 실행합니다.
@@ -62,26 +54,5 @@ describe('parseMarkdown', () => {
       },
       { type: 'code', language: 'yaml', text: 'a: <b>1</b>' },
     ])
-  })
-})
-
-describe('auto_check', () => {
-  const base = composeRuleSource({ ...emptyRuleFields('G-04'), title: '제목', summary: '요약' })
-
-  it('켜면 auto_fix_allowed 다음 줄에 넣고, 끄면 false로 바꾸며, 없을 때 끄면 그대로 둔다', () => {
-    const on = withAutoCheck(base, true)
-    expect(on).toContain('auto_fix_allowed: false\nauto_check: true\n---\n')
-    expect(ruleAutoCheck(on)).toBe(true)
-    const off = withAutoCheck(on, false)
-    expect(off).toContain('auto_check: false\n---\n')
-    expect(ruleAutoCheck(off)).toBe(false)
-    expect(withAutoCheck(base, false)).toBe(base)
-    expect(withoutAutoCheck(off)).toBe(base)
-  })
-
-  it('편집기 항목으로 나눴다 합쳐도 auto_check를 지킨다', () => {
-    const fields = parseRuleSource('common/G-04.md', withAutoCheck(base, true))
-    expect(fields?.autoCheck).toBe(true)
-    expect(fields && composeRuleSource(fields)).toBe(withAutoCheck(base, true))
   })
 })

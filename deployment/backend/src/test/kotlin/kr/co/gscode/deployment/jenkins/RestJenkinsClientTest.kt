@@ -46,7 +46,6 @@ class RestJenkinsClientTest {
             AppType.FE_BE,
             policyRef = "policy-v1.1",
             checkRef = "policy-v1.0",
-            checkedRules = listOf("G-04", "G-05"),
         )
 
     @Test
@@ -68,7 +67,6 @@ class RestJenkinsClientTest {
                         "APP_TYPE" to "FE_BE",
                         "POLICY_REF" to "policy-v1.1",
                         "CHECK_REF" to "policy-v1.0",
-                        "CHECKED_RULES" to "G-04,G-05",
                     ),
                 ),
             ).andRespond(withStatus(HttpStatus.CREATED).location(URI.create("$BASE_URL/queue/item/42/")))
