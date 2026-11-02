@@ -3,7 +3,7 @@
 - 날짜: 2026-11-02
 - 담당자: 정예준 (yejun614)
 - 관련 티켓: S15P31A406-426(데이터 소스 스키마를 AI 에이전트에 제공)
-- 운영 적용 상태: 📅 계획(S15P31A406-426 배포 플랫폼 릴리스 전, 0018 다음)
+- 운영 적용 상태: ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0018 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -84,4 +84,4 @@ SELECT conname FROM pg_constraint WHERE conrelid = 'data_source'::regclass AND c
 
 ## 운영 적용 상태
 
-📅 계획: S15P31A406-426 배포 플랫폼 릴리스 전에 0018 다음으로 적용합니다. 이전 배포 플랫폼은 새 컬럼을 매핑하지 않으므로 먼저 적용해도 동작에 영향이 없습니다.
+✅ 2026-11-02 운영에 적용했습니다(정예준, `infra/k8s/eks/db-init.sh --seed`, 0018 다음). 열거형 `data_schema_format`(JSON_SCHEMA·XSD·AVRO·OTHER), `data_source.data_schema`·`data_schema_format`, `key` varchar(1100)을 확인했습니다.
