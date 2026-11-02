@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -41,6 +41,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `dev_deploy_db_step` | `PREPARE_APP`, `CREATE_DATABASE`, `MIGRATE`, `ACTIVATE` | `app.develop_deploy_db_step` ([최근 확인용 배포 상태](#최근-확인용-배포-상태)의 테스트 DB 단계) |
 | `data_source_target` | `ATHENA_TABLE`, `SHARED_RDBMS`, `OBJECT_STORAGE` | `data_source.target` |
 | `data_source_permission` | `CREATE`, `READ`, `UPDATE`, `DELETE`, `PRIVATE_APP_TABLE` | `data_source.permission` (배열) |
+| `data_schema_format` | `JSON_SCHEMA`, `XSD`, `AVRO`, `OTHER` | `data_source.data_schema_format` ([데이터 모양](#data_source-데이터-소스), 0019) |
 | `member_role` | `DEVELOPER`, `REVIEWER`, `ADMIN` | `member.role` |
 | `member_status` | `ACTIVE`, `INACTIVE` | `member.status` |
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인됨·앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) | `publish_request.status` |
@@ -177,14 +178,19 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 데이터 소스는 관리자만 등록·수정·삭제합니다(S15P31A406-149). 그래서 `key`의 필수 여부와 중복 제약은 DB에 두지 않고 관리자 등록·수정 과정에서 확인합니다. `key`는 `SHARED_RDBMS`에 `PRIVATE_APP_TABLE` 권한만 줄 때(「앱 전용 DB」, 플랫폼이 앱마다 DB를 따로 만듦)만 비울 수 있고(`NULL`), 그런 행은 하나만 둡니다. 같은 `target` 안에서 `key`는 대소문자를 구분하지 않고 겹칠 수 없으며, 동시에 등록해도 겹치지 않도록 트랜잭션 advisory lock(`1490149`)으로 확인을 하나씩 처리합니다. 앱(`app_data_source`)이나 공개 요청(`publish_request_data_source`, 끝난 요청 포함)이 참조하는 행은 삭제하지 않습니다.
 
+- **오브젝트 스토리지 경로**(0019): `OBJECT_STORAGE`의 `key`는 버킷(`gscode-report-bucket`), 폴더(`gscode-report-bucket/news/`, 끝 `/`는 그 아래 전체), 파일(`gscode-report-bucket/news/2026/refining.xml`) 중 하나입니다. 버킷 부분은 S3 버킷 이름 규칙(소문자·숫자·`-`·`.`, 3~63자), 경로는 S3 객체 키 규칙(1024바이트 이하)을 관리자 등록·수정 과정에서 확인합니다. 다른 종류의 `key`는 지금처럼 255자 이하입니다. `key`는 아직 앱의 S3 권한 부여에 쓰지 않습니다.
+- **데이터 모양**(0019): `data_schema`는 관리자가 넣는 자유 형식 원문(JSON Schema·XSD·Avro 등, 1MB 이하)이고, `data_schema_format`은 그 형식입니다. 둘은 함께 있거나 함께 없습니다(`ck_data_source_data_schema`). 형식은 저장할 때 원문으로 판별하고 관리자가 바꿀 수 있으며, 문서 형식(JSON·XML)만 확인하고 메타스키마는 검사하지 않습니다. AI 에이전트는 DS-05(`get_data_source`)로 읽어 타입·파서를 만듭니다.
+
 | 컬럼 | 타입 | NN | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `data_source_id` | BIGINT | ✔ | IDENTITY | 데이터 소스 ID (PK) |
 | `target` | `data_source_target` | ✔ | | 데이터 소스 종류 |
-| `key` | VARCHAR(255) | | | 테이블명/버킷. 테이블명 없는 앱 전용 DB(`PRIVATE_APP_TABLE`만)면 `NULL` |
+| `key` | VARCHAR(1100) | | | 테이블명/버킷·경로. 테이블명 없는 앱 전용 DB(`PRIVATE_APP_TABLE`만)면 `NULL` |
 | `permission` | `data_source_permission[]` | ✔ | | 세부 권한. 하나 이상이어야 합니다(`ck_data_source_permission`). |
 | `display_name` | VARCHAR(100) | ✔ | | 표시명 |
 | `description` | VARCHAR(2000) | | | 설명 |
+| `data_schema` | TEXT | | | 데이터 모양 원문(JSON Schema·XSD·Avro 등). `data_schema_format`과 함께 있거나 함께 없습니다(`ck_data_source_data_schema`). |
+| `data_schema_format` | `data_schema_format` | | | 데이터 모양 원문의 형식 |
 
 ### `app_data_source` (앱 사용 데이터 소스, N:N)
 
@@ -250,6 +256,13 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 ### 공개 범위
 
 현업자가 공개 요청(DEP-02)마다 고른 운영 주소의 공개 범위입니다(S15P31A406-418, [0017](db-changes/0017-2026-11-02-publish-access-scope.md)). 사내 전체(`publish_request.access_company_wide`)·부서·사용자를 함께 고를 수 있고 하나 이상은 필수입니다. 앱의 유효 공개 범위는 그 앱의 `APPROVED` 요청 중 가장 최근 것(`closed_at DESC, publish_request_id DESC`)의 범위이고, 승인된 요청이 없으면 사내 전체입니다. 인증 서버는 운영 주소에서 이 범위와 회원의 `department`·`member_id`를 비교하며, 승인자·관리자·앱 담당 현업자는 범위와 상관없이 엽니다. 확인용(dev) 주소에는 쓰지 않습니다.
+
+유효 공개 범위를 고르는 규칙과 회원이 앱을 볼 수 있는지는 공유 DB 함수 두 개에만 둡니다([0018](db-changes/0018-2026-11-02-app-access-scope-functions.md), S15P31A406-424). 인증 서버(운영 주소)와 배포 플랫폼(앱 스토어 목록·검색·상세·즐겨찾기·썸네일·MCP)이 같은 함수를 씁니다.
+
+| 함수 | 반환 | 설명 |
+| --- | --- | --- |
+| `app_access_publish_request(p_app_id bigint)` | `bigint` | 앱의 유효 공개 범위를 정하는 공개 요청 ID. 가장 최근 `APPROVED` 요청이고 없으면 `NULL`(사내 전체) |
+| `app_access_allowed(p_app_id bigint, p_member_id bigint)` | `boolean` | 담당 현업자·`REVIEWER`·`ADMIN`이거나, 유효 범위가 사내 전체이거나, 회원의 `department`·`member_id`가 범위에 있으면 `true`. 앱·회원이 없으면 `false` |
 
 #### `publish_request_access_department` (공개 요청 - 공개 범위 부서, N:N)
 
@@ -410,6 +423,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | UNIQUE (부분) | `uk_app_name` | `app(name)`, `status <> 'DISPOSED'`인 행만 |
 | UNIQUE | `uk_template_name` | `template(name)` |
 | CHECK | `ck_data_source_permission` | `data_source.permission`이 하나 이상 |
+| CHECK | `ck_data_source_data_schema` | `data_source.data_schema`와 `data_schema_format`이 함께 있거나 함께 없음 |
 | INDEX | `ix_app_owner_id` | `app(owner_id)` |
 | INDEX | `ix_app_template_id` | `app(template_id)` |
 | INDEX | `ix_app_daily_access_access_date` | `app_daily_access(access_date)`. 기간 조회와 오래된 행 삭제 |

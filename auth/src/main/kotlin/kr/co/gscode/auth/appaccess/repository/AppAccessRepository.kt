@@ -47,6 +47,7 @@ class AppAccessRepository(
             .query(
                 // 진행 중인 정리 작업은 운영 관리의 공유 DB 함수로 판단합니다(작업 기록 lifecycle_event 기준).
                 // 공개 범위는 가장 최근에 승인된 공개 요청의 값이고, 없으면 사내 전체입니다(이 기능 전에 공개된 앱 호환).
+                // 어느 요청인지는 배포 플랫폼(앱 스토어·상세)과 같은 공유 DB 함수로 고릅니다(S15P31A406-424).
                 """
                 SELECT a.app_id, a.owner_id, a.status::text AS status, a.develop_image_name, a.deploy_image_name,
                     ops_app_current_operation(a.app_id) AS operation,
@@ -56,12 +57,7 @@ class AppAccessRepository(
                     ARRAY(SELECT m.member_id FROM publish_request_access_member m
                           WHERE m.publish_request_id = scope.publish_request_id ORDER BY m.member_id) AS access_member_ids
                 FROM app a
-                LEFT JOIN LATERAL (
-                    SELECT r.publish_request_id, r.access_company_wide FROM publish_request r
-                    WHERE r.app_id = a.app_id AND r.status = 'APPROVED'
-                    ORDER BY r.closed_at DESC NULLS LAST, r.publish_request_id DESC
-                    LIMIT 1
-                ) scope ON true
+                LEFT JOIN publish_request scope ON scope.publish_request_id = app_access_publish_request(a.app_id)
                 WHERE a.domain = ? AND a.status <> 'DISPOSED'
                 """.trimIndent(),
                 {

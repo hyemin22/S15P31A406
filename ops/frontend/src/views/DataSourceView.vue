@@ -2,13 +2,18 @@
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, errorMessage } from '@/api/client'
 import {
+  DATA_SCHEMA_FORMAT_LABELS,
+  DATA_SCHEMA_MAX_BYTES,
   DATA_SOURCE_PERMISSION_LABELS,
   DATA_SOURCE_TARGET_LABELS,
   createDataSource,
   deleteDataSource,
+  detectDataSchemaFormat,
+  getDataSource,
   getDataSources,
   isDataSourceKeyRequired,
   updateDataSource,
+  type DataSchemaFormat,
   type DataSource,
   type DataSourcePermission,
   type DataSourceTarget,
@@ -20,13 +25,15 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 
 // 배포 포털 「데이터 소스」에서 옮긴 화면입니다(S15P31A406-306).
 
-// 서버(DataSourceRequest)와 같은 길이 제한
-const KEY_MAX_LENGTH = 255
+// 서버(DataSourceRequest)와 같은 길이 제한. 오브젝트 스토리지는 버킷(63자)·경로(1024바이트)를 함께 받습니다.
+const TABLE_KEY_MAX_LENGTH = 255
+const OBJECT_KEY_MAX_LENGTH = 1100
 const DISPLAY_NAME_MAX_LENGTH = 100
 const DESCRIPTION_MAX_LENGTH = 2000
 
 const TARGETS = Object.keys(DATA_SOURCE_TARGET_LABELS) as DataSourceTarget[]
 const PERMISSIONS = Object.keys(DATA_SOURCE_PERMISSION_LABELS) as DataSourcePermission[]
+const FORMATS = Object.keys(DATA_SCHEMA_FORMAT_LABELS) as DataSchemaFormat[]
 
 const dataSources = ref<DataSource[]>([])
 const loaded = ref(false)
@@ -48,7 +55,7 @@ async function load() {
 onMounted(load)
 
 // 등록 · 수정 대화상자. 열 때마다 고칠 데이터 소스의 값(등록이면 빈 값)으로 다시 채웁니다.
-type FormField = 'key' | 'permissions' | 'displayName'
+type FormField = 'key' | 'permissions' | 'displayName' | 'dataSchema'
 const formOpen = ref(false)
 const editing = ref<DataSource | null>(null)
 const target = ref<DataSourceTarget>('ATHENA_TABLE')
@@ -56,29 +63,81 @@ const key = ref('')
 const permissions = ref<DataSourcePermission[]>([])
 const displayName = ref('')
 const description = ref('')
+const dataSchema = ref('')
+// 관리자가 고른 형식. null이면 원문으로 판별한 형식을 씁니다.
+const chosenFormat = ref<DataSchemaFormat | null>(null)
 const submitting = ref(false)
-const invalidFields = ref<Set<FormField>>(new Set())
+// 수정할 때 데이터 모양 원문을 상세(DS-05)로 읽는 동안은 저장하지 않습니다.
+const detailLoading = ref(false)
+const fieldErrors = ref<Partial<Record<FormField, string>>>({})
 const formError = ref<string | null>(null)
 
-const keyLabel = computed(() => (target.value === 'OBJECT_STORAGE' ? '버킷' : '테이블명'))
+const isObjectStorage = computed(() => target.value === 'OBJECT_STORAGE')
+const keyLabel = computed(() => (isObjectStorage.value ? '버킷·경로' : '테이블명'))
+const keyMaxLength = computed(() =>
+  isObjectStorage.value ? OBJECT_KEY_MAX_LENGTH : TABLE_KEY_MAX_LENGTH,
+)
 // 공용 PostgreSQL에 앱 전용 DB 권한만 주면 테이블명을 비워 둘 수 있습니다.
 const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
 const keyPlaceholder = computed(() =>
-  target.value === 'OBJECT_STORAGE' ? '예: gscode-report-bucket' : '예: sales.daily_sales',
+  isObjectStorage.value ? '예: gscode-report-bucket/news/' : '예: sales.daily_sales',
 )
+const keyHelperText = computed(() => {
+  if (!keyRequired.value) {
+    return '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.'
+  }
+  return undefined
+})
 
-function openForm(source: DataSource | null) {
-  editing.value = source
+const hasDataSchema = computed(() => dataSchema.value.trim() !== '')
+const detectedFormat = computed(() =>
+  hasDataSchema.value ? detectDataSchemaFormat(dataSchema.value) : null,
+)
+const dataSchemaFormat = computed<DataSchemaFormat | null>(() =>
+  hasDataSchema.value ? (chosenFormat.value ?? detectedFormat.value) : null,
+)
+const formatItems = FORMATS.map((value) => ({ value, text: DATA_SCHEMA_FORMAT_LABELS[value] }))
+
+function selectFormat(value: unknown) {
+  const next = FORMATS.find((item) => item === value)
+  if (!next) return
+  // 판별한 형식을 다시 고르면 자동 판별로 돌아갑니다.
+  chosenFormat.value = next === detectedFormat.value ? null : next
+}
+
+function fillForm(source: DataSource | null, schema: string | null) {
   target.value = source?.target ?? 'ATHENA_TABLE'
   key.value = source?.key ?? ''
   permissions.value = [...(source?.permissions ?? [])]
   displayName.value = source?.displayName ?? ''
   description.value = source?.description ?? ''
-  invalidFields.value = new Set()
+  dataSchema.value = schema ?? ''
+  // 저장된 형식이 판별 결과와 다르면 관리자가 고른 것으로 봅니다.
+  const saved = source?.dataSchemaFormat ?? null
+  chosenFormat.value = saved && schema && saved !== detectDataSchemaFormat(schema) ? saved : null
+}
+
+async function openForm(source: DataSource | null) {
+  editing.value = source
+  fillForm(source, null)
+  fieldErrors.value = {}
   formError.value = null
   notice.value = null
   conflict.value = null
   formOpen.value = true
+  if (!source?.dataSchemaFormat) return
+  detailLoading.value = true
+  try {
+    const detail = await getDataSource(source.dataSourceId)
+    if (editing.value === source) fillForm(detail, detail.dataSchema)
+  } catch (error) {
+    formError.value = errorMessage(
+      error,
+      '데이터 소스를 찾을 수 없습니다. 목록을 새로고침해 주세요.',
+    )
+  } finally {
+    detailLoading.value = false
+  }
 }
 
 function onFormOpen(open: boolean) {
@@ -96,31 +155,83 @@ const permissionItems = PERMISSIONS.map((value) => ({
   text: DATA_SOURCE_PERMISSION_LABELS[value],
 }))
 
-// 빠진 항목은 x-form 검사로 입력칸에 오류 표시(aria-invalid)를 붙입니다. 표시는 다음 제출 때 다시 정합니다.
+// 틀린 항목은 x-form 검사로 입력칸 아래에 이유를 보여 줍니다(aria-invalid). 표시는 다음 제출 때 다시 정합니다.
 const formRef = ref<{ validate: () => boolean } | null>(null)
 const FIELD_REQUIRED_MESSAGE = '필수 입력 항목입니다.'
+const SCHEMA_RETRY = '원문을 확인하거나 형식을 「기타」로 고르세요.'
 
 function invalidRule(field: FormField) {
-  return () => (invalidFields.value.has(field) ? FIELD_REQUIRED_MESSAGE : true)
+  return () => fieldErrors.value[field] ?? true
+}
+
+/** 서버(DataSchemas.problem)와 같이 문서 형식만 봅니다. XML은 브라우저 파서가 외부 자원을 읽지 않습니다. */
+function dataSchemaProblem(): string | null {
+  const text = dataSchema.value.trim()
+  const format = dataSchemaFormat.value
+  if (!text || !format) return null
+  if (new TextEncoder().encode(text).length > DATA_SCHEMA_MAX_BYTES) {
+    return '1MB 이하로 입력해 주세요.'
+  }
+  if (format === 'JSON_SCHEMA' || format === 'AVRO') {
+    try {
+      JSON.parse(text)
+    } catch {
+      return `올바른 JSON이 아닙니다. ${SCHEMA_RETRY}`
+    }
+  }
+  if (format === 'XSD') {
+    if (/<!DOCTYPE/i.test(text))
+      return 'DTD(<!DOCTYPE>)는 넣을 수 없습니다. DOCTYPE 선언을 지워 주세요.'
+    const parsed = new DOMParser().parseFromString(text, 'application/xml')
+    if (parsed.getElementsByTagName('parsererror').length > 0) {
+      return `올바른 XML이 아닙니다. ${SCHEMA_RETRY}`
+    }
+  }
+  return null
 }
 
 function validate(): boolean {
-  const invalid = new Set<FormField>()
-  if (keyRequired.value && key.value.trim() === '') invalid.add('key')
-  if (permissions.value.length === 0) invalid.add('permissions')
-  if (displayName.value.trim() === '') invalid.add('displayName')
-  invalidFields.value = invalid
+  const errors: Partial<Record<FormField, string>> = {}
+  if (keyRequired.value && key.value.trim() === '') errors.key = FIELD_REQUIRED_MESSAGE
+  if (permissions.value.length === 0) errors.permissions = FIELD_REQUIRED_MESSAGE
+  if (displayName.value.trim() === '') errors.displayName = FIELD_REQUIRED_MESSAGE
+  const schemaProblem = dataSchemaProblem()
+  if (schemaProblem) errors.dataSchema = schemaProblem
+  fieldErrors.value = errors
   formRef.value?.validate()
-  if (invalid.has('permissions') && invalid.size === 1) {
+  const fields = Object.keys(errors)
+  if (fields.length === 1 && errors.permissions) {
     formError.value = '세부 권한을 하나 이상 골라 주세요.'
-  } else if (invalid.size > 0) {
+  } else if (fields.length > 0 && !schemaProblem) {
     formError.value = '표시 항목을 모두 입력해 주세요.'
+  } else if (fields.length > 0) {
+    formError.value = '표시한 항목을 고쳐 주세요.'
   }
-  return invalid.size === 0
+  return fields.length === 0
+}
+
+/** 서버가 알려 준 칸별 오류(400 error.fields)를 입력칸에 보여 줍니다. 보여 줄 칸이 없으면 false입니다. */
+function showServerFieldErrors(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 400) return false
+  const errors: Partial<Record<FormField, string>> = {}
+  for (const { field, reason } of error.fields) {
+    const formField: FormField | null =
+      field === 'dataSchemaFormat'
+        ? 'dataSchema'
+        : ((['key', 'permissions', 'displayName', 'dataSchema'] as const).find(
+            (f) => f === field,
+          ) ?? null)
+    if (formField && !errors[formField]) errors[formField] = reason
+  }
+  if (Object.keys(errors).length === 0) return false
+  fieldErrors.value = errors
+  formRef.value?.validate()
+  formError.value = '표시한 항목을 고쳐 주세요.'
+  return true
 }
 
 async function submit() {
-  if (submitting.value) return
+  if (submitting.value || detailLoading.value) return
   formError.value = null
   if (!validate()) return
   submitting.value = true
@@ -131,6 +242,8 @@ async function submit() {
     permissions: PERMISSIONS.filter((permission) => permissions.value.includes(permission)),
     displayName: displayName.value.trim(),
     description: description.value.trim() || null,
+    dataSchema: dataSchema.value.trim() || null,
+    dataSchemaFormat: dataSchemaFormat.value,
   }
   const source = editing.value
   try {
@@ -141,6 +254,8 @@ async function submit() {
     formOpen.value = false
     await load()
   } catch (error) {
+    // 칸별 오류(400)는 그 입력칸에 보여 줍니다.
+    if (showServerFieldErrors(error)) return
     // 같은 테이블명·버킷(ERR-DS-02 · 04, 409)은 입력을 고쳐야 하므로 창을 닫지 않고 이유를 보여 줍니다.
     formError.value = errorMessage(
       error,
@@ -154,8 +269,9 @@ async function submit() {
 const COLUMNS: XTableColumn[] = [
   { key: 'displayName', label: '표시명', width: '320px' },
   { key: 'target', label: '종류', nowrap: true },
-  { key: 'key', label: '테이블명 · 버킷' },
+  { key: 'key', label: '테이블명 · 버킷·경로' },
   { key: 'permissions', label: '세부 권한' },
+  { key: 'dataSchemaFormat', label: '데이터 모양', nowrap: true },
   { key: 'actions', label: '작업', align: 'right', nowrap: true },
 ]
 
@@ -268,6 +384,12 @@ async function confirmDelete() {
           </StatusBadge>
         </x-box>
       </template>
+      <template #cell-dataSchemaFormat="{ row }">
+        <StatusBadge v-if="row.dataSchemaFormat" tone="info">
+          {{ DATA_SCHEMA_FORMAT_LABELS[row.dataSchemaFormat as DataSchemaFormat] }}
+        </StatusBadge>
+        <span v-else class="x-fc--tertiary">없음</span>
+      </template>
       <template #header-actions><span class="sr-only">작업</span></template>
       <template #cell-actions="{ row }">
         <x-box auto-layout="row" justify="end" contents-gap="xsmall">
@@ -316,20 +438,29 @@ async function confirmDelete() {
             {{ keyLabel }}
             <span v-if="!keyRequired" class="ds-form__optional">선택</span>
           </template>
-          <!-- 테이블명이 필수에서 선택으로 바뀌면 입력칸을 새로 그려 지난 오류 대신 도움말을 보여 줍니다. -->
-          <x-text-field
-            :key="keyRequired ? 'key-required' : 'key-optional'"
-            v-model="key"
-            name="key"
-            :maxlength="KEY_MAX_LENGTH"
-            :placeholder="keyPlaceholder"
-            :rules="invalidRule('key')"
-            :helper-text="
-              keyRequired
-                ? undefined
-                : '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.'
-            "
-          />
+          <x-box contents-gap="small" class="ds-form__stack">
+            <!-- 테이블명이 필수에서 선택으로 바뀌면 입력칸을 새로 그려 지난 오류 대신 도움말을 보여 줍니다. -->
+            <x-text-field
+              :key="keyRequired ? 'key-required' : 'key-optional'"
+              v-model="key"
+              name="key"
+              :maxlength="keyMaxLength"
+              :placeholder="keyPlaceholder"
+              :rules="invalidRule('key')"
+              :helper-text="keyHelperText"
+            />
+            <div v-if="isObjectStorage" class="ds-guide hp-fs--sm" data-testid="object-key-guide">
+              <p>버킷 전체, 폴더, 파일 중 하나를 적습니다. s3://는 붙이지 않습니다.</p>
+              <dl class="ds-guide__examples">
+                <dt>버킷</dt>
+                <dd><code>gscode-report-bucket</code></dd>
+                <dt>폴더</dt>
+                <dd><code>gscode-report-bucket/news/</code> 끝의 /는 그 아래 전체</dd>
+                <dt>파일</dt>
+                <dd><code>gscode-report-bucket/news/2026/refining.xml</code></dd>
+              </dl>
+            </div>
+          </x-box>
         </x-form-item>
 
         <x-form-item>
@@ -367,6 +498,55 @@ async function confirmDelete() {
             :maxlength="DESCRIPTION_MAX_LENGTH"
           />
         </x-form-item>
+
+        <x-form-item>
+          <template #label>
+            데이터 모양
+            <span class="ds-form__optional">선택 · AI 에이전트가 읽는 스키마</span>
+          </template>
+          <x-box contents-gap="small" class="ds-form__stack">
+            <div class="ds-guide hp-fs--sm" data-testid="data-schema-guide">
+              <p>
+                AI 에이전트가 이 데이터를 읽는 코드를 만들 때 컬럼 이름과 타입을 이 원문으로
+                정합니다. JSON Schema·XSD·Avro 원문을 그대로 붙여 넣으세요.
+              </p>
+              <p>
+                XML처럼 JSON이 아닌 파일은 XSD를 그대로 넣거나, 읽은 결과의 모양을 JSON Schema로
+                적고 <code>contentMediaType</code>(예: <code>application/xml</code>)으로 원본 형식을
+                적어도 됩니다.
+              </p>
+              <p>
+                AI 에이전트에는 약 4KB까지 그대로 전달되므로 핵심 컬럼과 설명 위주로 적기를
+                권장합니다.
+              </p>
+            </div>
+            <x-text-area
+              v-model="dataSchema"
+              name="dataSchema"
+              class="ds-form__schema"
+              :rows="8"
+              :disabled="detailLoading"
+              :placeholder="
+                detailLoading
+                  ? '저장한 데이터 모양을 불러오는 중입니다…'
+                  : '예: { &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;, ... }'
+              "
+              :rules="invalidRule('dataSchema')"
+            />
+            <div v-if="hasDataSchema" class="ds-form__format" data-testid="data-schema-format">
+              <span class="ds-form__format-label">
+                형식
+                <StatusBadge v-if="chosenFormat === null" tone="info">자동 판별</StatusBadge>
+              </span>
+              <x-radio-field
+                :model-value="dataSchemaFormat"
+                :items="formatItems"
+                aria-label="데이터 모양 형식"
+                @update:model-value="selectFormat"
+              />
+            </div>
+          </x-box>
+        </x-form-item>
       </x-form>
 
       <p v-if="formError" role="alert" class="x-fc--error">{{ formError }}</p>
@@ -379,7 +559,7 @@ async function confirmDelete() {
         shape="solid"
         color="primary"
         :text="editing ? '저장' : '등록'"
-        :disabled="submitting"
+        :disabled="submitting || detailLoading"
       />
     </template>
   </x-modal>
@@ -434,6 +614,52 @@ async function confirmDelete() {
 }
 .ds-table__description {
   max-width: 320px;
+}
+.ds-form__stack {
+  width: 100%;
+  min-width: 0;
+}
+.ds-guide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-bg-accent-blue-tint);
+  color: var(--x-color-fg-accent-blue);
+}
+.ds-guide code {
+  font-family: monospace;
+  word-break: break-all;
+}
+.ds-guide__examples {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--x-spacing-2xs) var(--x-spacing-md);
+  margin: 0;
+}
+.ds-guide__examples dt {
+  font-weight: 600;
+}
+.ds-guide__examples dd {
+  margin: 0;
+}
+.ds-form__schema :deep(textarea) {
+  font-family: monospace;
+  font-size: 12px;
+}
+.ds-form__format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--x-spacing-xs) var(--x-spacing-lg);
+}
+.ds-form__format-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--x-spacing-xs);
+  color: var(--x-color-fg-secondary);
+  font-size: 13px;
 }
 .ds-form__optional {
   margin-left: var(--x-spacing-xs);

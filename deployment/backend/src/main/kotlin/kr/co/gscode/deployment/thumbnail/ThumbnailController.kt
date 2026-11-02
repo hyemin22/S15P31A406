@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.context.request.WebRequest
 import org.springframework.web.multipart.MultipartFile
-import java.time.Duration
 
 /**
  * PROJ-12~15 앱 썸네일 조회·올리기·지우기·자동 촬영 요청(S15P31A406-261·291). 앱 스토어 카드와 앱 상세가 씁니다.
@@ -35,7 +35,9 @@ class ThumbnailController(
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /**
-     * PROJ-12 썸네일 이미지. 본문은 이미지 그대로입니다. `v`가 지금 썸네일의 버전이면 브라우저가 오래 캐시합니다.
+     * PROJ-12 썸네일 이미지. 본문은 이미지 그대로입니다. 썸네일은 앱 화면을 찍은 것이라 공개 범위가 바뀌면 바로 숨겨야 하므로(S15P31A406-424)
+     * 오래 캐시하지 않고 쓸 때마다 다시 확인합니다(`private, no-cache`). 버전이 같으면 이미지를 읽지 않고 304로 답합니다(ETag).
+     * `v`는 썸네일을 바꾸면 주소가 달라지게 하는 값이라 서버는 읽지 않습니다.
      * 사용자가 올린 파일이므로 다른 형식으로 해석하지 않게 하고(nosniff), 주소를 문서로 열어도 아무것도 실행하지 않게 합니다(CSP).
      */
     @McpExcluded(FILE_ONLY)
@@ -43,18 +45,16 @@ class ThumbnailController(
     fun get(
         @PathVariable projectId: Long,
         @RequestParam(required = false) v: String?,
-    ): ResponseEntity<ByteArray> {
-        val content = thumbnailService.get(currentMemberProvider.currentMemberId(), projectId)
-        val cache =
-            if (v == content.version) {
-                CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable()
-            } else {
-                CacheControl.noCache().cachePrivate()
-            }
+        request: WebRequest,
+    ): ResponseEntity<ByteArray>? {
+        val memberId = currentMemberProvider.currentMemberId()
+        if (request.checkNotModified(etag(thumbnailService.version(memberId, projectId)))) return null
+        val content = thumbnailService.get(memberId, projectId)
         return ResponseEntity
             .ok()
             .contentType(MediaType.parseMediaType(content.type.contentType))
-            .cacheControl(cache)
+            .cacheControl(CacheControl.noCache().cachePrivate())
+            .eTag(etag(content.version))
             .header(
                 HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition
@@ -66,6 +66,8 @@ class ThumbnailController(
             .header("Content-Security-Policy", "default-src 'none'; sandbox")
             .body(content.bytes)
     }
+
+    private fun etag(version: String) = "\"" + version + "\""
 
     /** PROJ-13 썸네일 올리기. multipart의 `file` 하나(PNG·JPG·WebP, 2MB 이하)를 받아 이전 썸네일을 바꿉니다. */
     @McpExcluded(FILE_ONLY)

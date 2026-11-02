@@ -491,8 +491,16 @@ class AppAccessIntegrationTests {
                 .response.status
         }
 
+        // 배포 플랫폼(앱 스토어·상세·MCP)이 쓰는 공유 DB 함수도 같은 답을 내야 합니다(S15P31A406-424).
+        fun allowed(memberId: Long) = jdbc.queryForObject("SELECT app_access_allowed(?, ?)", Boolean::class.java, appId, memberId)
+
+        fun expectOpen(open: Boolean) {
+            assertEquals(if (open) 302 else 403, centralStatus())
+            assertEquals(open, allowed(otherId))
+        }
+
         // 승인된 공개 요청이 없거나 범위 기능 전 요청(기본값 사내 전체)만 있으면 사내 전체입니다.
-        assertEquals(302, centralStatus())
+        expectOpen(true)
         request("APPROVED", 10, companyWide = true)
         val cookie = appCookie(other, publicHost)
 
@@ -503,30 +511,31 @@ class AppAccessIntegrationTests {
                 header("Host", publicHost)
                 cookie(cookie)
             }.andExpect { status { isForbidden() } }
-        assertEquals(403, centralStatus())
+        expectOpen(false)
         // 심사 중·보완 요청·전환 실패 요청은 범위를 바꾸지 않습니다.
         request("PENDING", null, companyWide = true)
         request("CHANGE_REQUIRED", 1, companyWide = true)
         request("PROMOTION_FAILED", 1, companyWide = true)
-        assertEquals(403, centralStatus())
+        expectOpen(false)
 
         // 부서로 고르면 회원의 부서로 판정합니다(회원 캐시가 부서를 담음). 담당자는 범위와 상관없이 엽니다.
         jdbc.update("UPDATE publish_request SET status = 'CANCELED', closed_at = now() WHERE status = 'PENDING'")
         request("APPROVED", 4, companyWide = false, departments = listOf("재무팀"))
-        assertEquals(403, centralStatus())
+        expectOpen(false)
         jdbc.update("UPDATE member SET department = '재무팀' WHERE member_id = ?", otherId)
         cache.invalidateMembers()
-        assertEquals(302, centralStatus())
+        expectOpen(true)
         appCookie(owner, publicHost)
+        assertEquals(true, allowed(ownerId))
 
         // 기준은 승인(closed_at)이 가장 늦은 요청입니다. ID가 더 커도 먼저 승인된 요청이면 쓰지 않습니다.
         request("APPROVED", 6, companyWide = false, memberIds = listOf(ownerId))
-        assertEquals(302, centralStatus())
+        expectOpen(true)
         // 사용자로 고른 범위도 엽니다.
         jdbc.update("UPDATE member SET department = '영업팀' WHERE member_id = ?", otherId)
         cache.invalidateMembers()
         request("APPROVED", 3, companyWide = false, departments = listOf("재무팀"), memberIds = listOf(otherId))
-        assertEquals(302, centralStatus())
+        expectOpen(true)
     }
 
     @Test

@@ -4,6 +4,7 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
+import org.hamcrest.Matchers.startsWith
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.json.JsonMapper
 import kotlin.test.assertEquals
 
 /** DS-01~04 통합 테스트입니다. 테스트마다 트랜잭션을 되돌려 DB를 비웁니다. */
@@ -285,6 +287,121 @@ class DataSourceApiTest(
         assertEquals(2, count("data_source"))
     }
 
+    @Test
+    fun `데이터 모양을 넣으면 형식을 판별해 저장하고, 목록은 형식만, 상세는 원문까지 돌려준다`() {
+        create(body(dataSchema = DataSchemaTest.JSON_SCHEMA)).andExpect {
+            status { isCreated() }
+            jsonPath("$.data.dataSchemaFormat") { value("JSON_SCHEMA") }
+            jsonPath("$.data.dataSchema") { value(DataSchemaTest.JSON_SCHEMA) }
+        }
+        val dataSourceId = queryForId("SELECT max(data_source_id) FROM data_source")
+
+        list(developerId).andExpect {
+            jsonPath("$.data[0].dataSchemaFormat") { value("JSON_SCHEMA") }
+            jsonPath("$.data[0].dataSchema") { doesNotExist() }
+        }
+        // 현업자도 목록과 같이 상세를 봅니다.
+        detail(dataSourceId, developerId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.dataSourceId") { value(dataSourceId) }
+            jsonPath("$.data.displayName") { value("일별 판매 실적") }
+            jsonPath("$.data.dataSchemaFormat") { value("JSON_SCHEMA") }
+            jsonPath("$.data.dataSchema") { value(DataSchemaTest.JSON_SCHEMA) }
+            jsonPath("$.data.bucket") { value(null) }
+        }
+    }
+
+    @Test
+    fun `형식은 XSD·Avro·기타로 판별하고, 관리자가 고른 형식이 있으면 그것을 쓴다`() {
+        val xsdId = createAndGetId(body(key = "sales.xsd", dataSchema = DataSchemaTest.XSD))
+        val avroId = createAndGetId(body(key = "sales.avro", dataSchema = DataSchemaTest.AVRO))
+        val otherId = createAndGetId(body(key = "sales.other", dataSchema = "date: 기준일, amount: 금액"))
+        val chosenId = createAndGetId(body(key = "sales.chosen", dataSchema = DataSchemaTest.JSON_SCHEMA, dataSchemaFormat = "OTHER"))
+
+        mapOf(xsdId to "XSD", avroId to "AVRO", otherId to "OTHER", chosenId to "OTHER").forEach { (id, format) ->
+            detail(id, developerId).andExpect { jsonPath("$.data.dataSchemaFormat") { value(format) } }
+        }
+
+        // 원문을 지우면 형식도 지워집니다.
+        update(xsdId, body(key = "sales.xsd", dataSchema = "  ")).andExpect {
+            status { isOk() }
+            jsonPath("$.data.dataSchema") { value(null) }
+            jsonPath("$.data.dataSchemaFormat") { value(null) }
+        }
+    }
+
+    @Test
+    fun `원문이 고른 형식의 문서가 아니거나 DTD가 있거나 형식만 보내면 400이다`() {
+        create(body(dataSchema = """{"type": "record",""", dataSchemaFormat = "AVRO")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("dataSchema") }
+            jsonPath("$.error.fields[0].reason") { value(startsWith("올바른 JSON이 아닙니다")) }
+        }
+        create(body(dataSchema = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">""")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].reason") { value(startsWith("올바른 XML이 아닙니다")) }
+        }
+        val xxe =
+            """<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">&e;</xs:schema>"""
+        create(body(dataSchema = xxe, dataSchemaFormat = "XSD")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].reason") { value("DTD(<!DOCTYPE>)는 넣을 수 없습니다. DOCTYPE 선언을 지워 주세요.") }
+        }
+        create(body(dataSchemaFormat = "JSON_SCHEMA")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("dataSchemaFormat") }
+        }
+        create(body(dataSchema = "{}", dataSchemaFormat = "YAML")).andExpect { error(400, "ERR-COMMON-01") }
+        assertEquals(0, count("data_source"))
+    }
+
+    @Test
+    fun `오브젝트 스토리지는 버킷·폴더·파일을 받고 버킷과 경로를 나눠 돌려준다`() {
+        val bucketId = createAndGetId(body(target = "OBJECT_STORAGE", key = "gscode-report-bucket", displayName = "보고서 버킷"))
+        val folderId = createAndGetId(body(target = "OBJECT_STORAGE", key = "gscode-report-bucket/news/", displayName = "뉴스 폴더"))
+        val fileId =
+            createAndGetId(body(target = "OBJECT_STORAGE", key = "gscode-report-bucket/news/2026/refining.xml", displayName = "정제 보고서"))
+
+        list(developerId).andExpect {
+            jsonPath("$.data[?(@.dataSourceId == $bucketId)].bucket") { value("gscode-report-bucket") }
+            jsonPath("$.data[?(@.dataSourceId == $bucketId)].path") { value(null) }
+            jsonPath("$.data[?(@.dataSourceId == $folderId)].path") { value("news/") }
+            jsonPath("$.data[?(@.dataSourceId == $fileId)].path") { value("news/2026/refining.xml") }
+        }
+        detail(fileId, developerId).andExpect {
+            jsonPath("$.data.key") { value("gscode-report-bucket/news/2026/refining.xml") }
+            jsonPath("$.data.bucket") { value("gscode-report-bucket") }
+            jsonPath("$.data.path") { value("news/2026/refining.xml") }
+        }
+    }
+
+    @Test
+    fun `S3 규칙에 맞지 않는 버킷·경로와 255자를 넘는 테이블명은 400이다`() {
+        listOf("Report_Bucket/news/", "s3://gscode-report-bucket", "gscode-report-bucket//news", "ab").forEach { key ->
+            create(body(target = "OBJECT_STORAGE", key = key)).andExpect {
+                error(400, "ERR-COMMON-01")
+                jsonPath("$.error.fields[0].field") { value("key") }
+            }
+        }
+        create(body(key = "a".repeat(256))).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].reason") { value("255자 이하로 입력해야 합니다.") }
+        }
+        // 오브젝트 스토리지는 경로를 포함해 255자보다 길게 쓸 수 있습니다.
+        create(body(target = "OBJECT_STORAGE", key = "gscode-report-bucket/" + "a".repeat(300))).andExpect { status { isCreated() } }
+    }
+
+    @Test
+    fun `상세는 로그인해야 보고 없는 데이터 소스는 ERR-DS-01이다`() {
+        mockMvc.get("/api/v1/data-sources/1").andExpect { error(401, "ERR-COMMON-02") }
+        detail(999999, developerId).andExpect { error(404, "ERR-DS-01") }
+    }
+
+    private fun detail(
+        dataSourceId: Long,
+        asMember: Long,
+    ): ResultActionsDsl = mockMvc.get("/api/v1/data-sources/$dataSourceId") { header(HttpHeaders.AUTHORIZATION, bearer(asMember)) }
+
     private fun create(
         content: String,
         asMember: Long = adminId,
@@ -331,13 +448,17 @@ class DataSourceApiTest(
         permissions: String = """["READ"]""",
         displayName: String = "일별 판매 실적",
         description: String? = null,
+        dataSchema: String? = null,
+        dataSchemaFormat: String? = null,
     ) = """
         {
           "target": "$target",
           "key": ${key?.let { "\"$it\"" } ?: "null"},
           "permissions": $permissions,
           "displayName": "$displayName",
-          "description": ${description?.let { "\"$it\"" } ?: "null"}
+          "description": ${description?.let { "\"$it\"" } ?: "null"},
+          "dataSchema": ${dataSchema?.let { jsonMapper.writeValueAsString(it) } ?: "null"},
+          "dataSchemaFormat": ${dataSchemaFormat?.let { "\"$it\"" } ?: "null"}
         }
         """.trimIndent()
 
@@ -366,5 +487,6 @@ class DataSourceApiTest(
 
     private companion object {
         const val PRIVATE_APP_TABLE = """["PRIVATE_APP_TABLE"]"""
+        val jsonMapper: JsonMapper = JsonMapper.builder().build()
     }
 }

@@ -31,7 +31,7 @@ data class ReleaseDeployRequest(
     @field:Schema(
         description =
             "운영(공개) 주소를 열 대상입니다. 공개 요청마다 사용자에게 물어 정하고 이전 요청 값을 그대로 쓰지 않습니다. " +
-                "companyWide(사내 전체)·departments(부서, list_departments의 department)·memberIds(사용자, search_members의 memberId)를 " +
+                "companyWide(사내 전체)·departments(부서, list_departments의 department)·memberIds(사용자, find_member로 찾은 memberId)를 " +
                 "함께 고를 수 있고 하나 이상은 필수입니다. 승인자·관리자·앱 담당자는 범위와 상관없이 열 수 있습니다.",
     )
     @field:NotNull(message = REQUIRED)

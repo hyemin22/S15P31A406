@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.project.service
 
+import kr.co.gscode.deployment.accessscope.AccessScopeType
+import kr.co.gscode.deployment.accessscope.AppAccessScopeRepository
 import kr.co.gscode.deployment.datasource.repository.DataSourceRepository
 import kr.co.gscode.deployment.favorite.repository.AppFavoriteRepository
 import kr.co.gscode.deployment.gitlab.GitLabClient
@@ -70,11 +72,13 @@ class ProjectService(
     private val devAppDatabaseSettings: kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings,
     private val appStopRepository: AppStopRepository,
     private val deployManifestService: DeployManifestService,
+    private val accessScopes: AppAccessScopeRepository,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
      * [statuses]를 비우면 폐기되지 않은 앱 전부를 보고, 폐기(DISPOSED)된 앱은 어떤 경우에도 보여 주지 않습니다.
-     * 카드마다 [memberId]가 즐겨찾기했는지(`favorite`)를 붙입니다.
+     * 카드마다 [memberId]가 즐겨찾기했는지(`favorite`)와 공개 범위(`accessScope`)를 붙입니다.
+     * 공개 범위 밖 앱은 담당 현업자·승인자·관리자가 아니면 보여 주지 않습니다(S15P31A406-424, [AppAccessScopeRepository.allowed]).
      */
     fun list(
         memberId: Long,
@@ -94,6 +98,7 @@ class ProjectService(
             }
         val result =
             appRepository.search(
+                memberId = memberId,
                 statuses = wanted,
                 categories = category?.let(::setOf) ?: AppCategory.entries.toSet(),
                 pattern = likePattern(keyword),
@@ -173,6 +178,7 @@ class ProjectService(
     ): kr.co.gscode.deployment.project.dto.SimilarProjectsResponse {
         val result =
             appRepository.search(
+                memberId = memberId,
                 statuses = AppStatus.entries.toSet() - AppStatus.DISPOSED,
                 categories = category?.let(::setOf) ?: AppCategory.entries.toSet(),
                 pattern = likePattern(keyword),
@@ -200,7 +206,10 @@ class ProjectService(
                     .associate { it.appId to it.closedAt }
             }
         val favorites = favoriteRepository.findFavoriteAppIds(memberId, appIds)
-        return apps.map { ProjectSummaryResponse.of(it, addresses, lastPublishedAt[it.id], it.id in favorites) }
+        val scopes = accessScopes.types(appIds)
+        return apps.map {
+            ProjectSummaryResponse.of(it, addresses, lastPublishedAt[it.id], it.id in favorites, scopes.getValue(checkNotNull(it.id)))
+        }
     }
 
     fun checkDomain(domain: String): DomainCheckResponse {
@@ -278,7 +287,11 @@ class ProjectService(
         memberId: Long,
         projectId: Long,
     ): ProjectDetailResponse =
-        appRepository.findByIdOrNull(projectId)?.takeUnless { it.isDisposed }?.let { detail(it, memberId) }
+        appRepository
+            .findByIdOrNull(projectId)
+            ?.takeUnless { it.isDisposed }
+            ?.takeIf { accessScopes.allowed(projectId, memberId) }
+            ?.let { detail(it, memberId) }
             ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
 
     /**
@@ -445,6 +458,7 @@ class ProjectService(
      * 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 마지막 심사 결과는 판정이 끝난 요청 중 가장 최근 것입니다.
      * 새로 만든 앱은 요청이 없으므로 찾지 않습니다. `favorite`는 [memberId]가 즐겨찾기했는지입니다.
      * 중단된 앱의 중단 정보(`stop`, S15P31A406-399)는 담당자와 관리자에게만 줍니다. 관리자가 적은 사유가 들어 있기 때문입니다.
+     * 일부 공개 대상(`accessScopeTargets`, S15P31A406-424)도 담당자와 관리자에게만 줍니다.
      */
     private fun detail(
         app: App,
@@ -460,15 +474,17 @@ class ProjectService(
         appDatabase = devAppDatabaseSettings.summary(app),
         stop =
             app.id
-                ?.takeIf { app.status == AppStatus.STOPPED && canSeeStop(app, memberId) }
+                ?.takeIf { app.status == AppStatus.STOPPED && isOwnerOrAdmin(app, memberId) }
                 ?.let(appStopRepository::find)
                 ?.copy(redeployed = isDevRunning(app)),
+        accessScope = app.id?.let(accessScopes::type) ?: AccessScopeType.COMPANY_WIDE,
+        accessScopeTargets = app.id?.takeIf { isOwnerOrAdmin(app, memberId) }?.let(accessScopes::targets),
     )
 
     /** 배포 정의 저장소를 읽지 못하면 다시 배포하지 않은 것으로 봅니다. 상세는 그대로 보여 주고, 공개 요청이 다시 확인합니다. */
     private fun isDevRunning(app: App): Boolean = runCatching { deployManifestService.isDevRunning(app) }.getOrDefault(false)
 
-    private fun canSeeStop(
+    private fun isOwnerOrAdmin(
         app: App,
         memberId: Long,
     ): Boolean = app.owner.id == memberId || memberRepository.findByIdOrNull(memberId)?.role == MemberRole.ADMIN

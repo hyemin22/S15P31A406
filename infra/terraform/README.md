@@ -374,16 +374,54 @@ flowchart LR
 - 마스터 계정 `gscode_admin`: `/gscode/prod/rds/master-password`(`terraform output -raw rds_master_password_parameter`). 계정·권한·스키마 작업에만 씁니다.
 - 앱 DB 계정(`app-<ID>.<env>-<rw|admin>`)과 DB 제공 계정(`gscode_app_provisioner`)은 비밀번호가 없고 IAM 토큰으로만 로그인합니다([ADR 0035](../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)). 사람이 볼 때는 마스터 계정을 쓰거나 포털·운영 관리의 SQL 콘솔을 씁니다.
 
+#### 임시 psql 파드로 조회하기
+
+명령은 **Git Bash**에서 실행합니다. PowerShell에서는 `--overrides`의 JSON 따옴표가 깨집니다.
+로컬 Kubernetes(`docker-desktop`)를 기본 컨텍스트로 쓰는 경우가 많으므로, 운영 클러스터는 컨텍스트 이름을 정해 두고 명령마다 `--context`로 지정합니다.
+
 ```bash
-# gscode_app으로 psql 실행 (종료하면 파드가 삭제됩니다). 비밀번호는 Secret에서 바로 읽어 화면에 나오지 않습니다.
-kubectl -n gscode run psql --rm -it --restart=Never --image=postgres:16-alpine --overrides='{
+# 1. 운영 클러스터 컨텍스트를 gscode-eks라는 이름으로 받기 (한 번만)
+export AWS_PROFILE=gscode
+aws eks update-kubeconfig --region us-east-2 --name "$(terraform output -raw cluster_name)" --alias gscode-eks
+
+# 2. 접속 확인: platform 1대, service 2대가 나오면 됩니다
+kubectl --context gscode-eks get nodes -L gscode.kr/zone
+```
+
+```bash
+# 3. gscode_app으로 psql 실행 (\q로 나가면 파드가 삭제됩니다)
+#    비밀번호는 Secret에서 바로 읽어 화면에 나오지 않습니다.
+#    PGOPTIONS로 읽기 전용 세션을 열어 실수로 실행한 INSERT·UPDATE·DELETE·DDL을 거부합니다.
+kubectl --context gscode-eks -n gscode run psql --rm -it --restart=Never --image=postgres:16-alpine --overrides='{
   "spec": {"nodeSelector": {"gscode.kr/zone": "platform"}, "containers": [{
     "name": "psql", "image": "postgres:16-alpine", "stdin": true, "tty": true,
     "command": ["psql", "host=<rds_endpoint> dbname=gscode user=gscode_app sslmode=require"],
-    "env": [{"name": "PGPASSWORD", "valueFrom": {"secretKeyRef": {"name": "db-app", "key": "password"}}}]}]}}'
+    "env": [
+      {"name": "PGPASSWORD", "valueFrom": {"secretKeyRef": {"name": "db-app", "key": "password"}}},
+      {"name": "PGOPTIONS", "value": "-c default_transaction_read_only=on"}
+    ]}]}}'
 ```
 
+- `<rds_endpoint>`는 `terraform output -raw rds_endpoint`의 호스트 부분(`:5432` 앞)입니다.
+- 데이터를 고쳐야 할 때만 `PGOPTIONS` 줄을 빼고, 스키마 변경은 [db-changes](../../docs/wiki/02-architecture/db-changes/README.md) 절차를 따릅니다.
+- 연결이 끊겨 파드가 남으면 다음 실행이 `AlreadyExists`로 실패합니다. `kubectl --context gscode-eks -n gscode delete pod psql`로 지우고 다시 실행합니다.
+
 로컬 DB 도구(DBeaver 등)를 쓰려면 같은 방식으로 TCP 프록시 파드(예: `alpine/socat`)를 띄우고 `kubectl port-forward`로 연결합니다. 작업이 끝나면 파드를 지웁니다.
+
+#### 콘솔 CloudShell로는 접속할 수 없습니다
+
+RDS 콘솔의 「Connectivity & security → CloudShell」은 RDS와 같은 VPC·서브넷·보안 그룹으로 CloudShell VPC 환경을 만들지만 연결되지 않습니다. 위 4겹 가운데 두 겹이 막습니다.
+
+- 보안 그룹 `gscode-rds`는 EKS 노드 보안 그룹에서 오는 연결만 받고 egress가 없어, 이 보안 그룹을 단 CloudShell은 밖으로 연결을 열 수 없습니다.
+- database 서브넷 NACL은 private 서브넷에서 오는 5432만 허용해, 다른 서브넷에 생긴 CloudShell의 연결을 막습니다.
+
+CloudShell로 열려면 전용 보안 그룹·RDS 보안 그룹 규칙·NACL을 바꿔 격리를 풀어야 하므로 열지 않고, 위 임시 파드를 씁니다. CloudShell 자체는 요금이 없습니다.
+
+#### 앱 전용 DB(`app_<앱 ID>_<번호>`)는 이 방법으로 볼 수 없습니다
+
+앱 DB는 `PUBLIC`의 모든 권한을 회수하고 그 앱의 역할(`app-<ID>.<env>-rw|admin`)에만 `CONNECT`를 줍니다([ADR 0035](../../docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 2절). 그래서 `gscode_app`으로 `dbname=app_12_57`처럼 접속하면 `permission denied for database`로 거부됩니다. 의도한 동작입니다. 앱 역할은 IAM 토큰으로만 로그인하고, 그 토큰은 해당 앱 Namespace의 ServiceAccount만 만들 수 있습니다.
+
+pod 밖에서 앱 DB에 SQL을 실행하는 길은 플랫폼 **SQL 콘솔** 하나입니다(ADR 0035 10절). 담당 현업자는 배포 포털 앱 상세의 「앱 DB」 카드(DML만), 관리자는 운영 관리 서비스 상세(`/services/:projectId`)의 「앱 DB」 영역(모든 권한)을 씁니다. 콘솔은 실행 기록을 남기고, 공개 DB에 쓰는 문장은 확인 창을 거칩니다.
 
 ### 6. Jenkins 연동 (SSAFY EC2)
 

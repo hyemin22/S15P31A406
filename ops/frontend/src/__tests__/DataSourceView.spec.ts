@@ -10,29 +10,64 @@ const SALES: DataSource = {
   dataSourceId: 1,
   target: 'ATHENA_TABLE',
   key: 'sales.daily_sales',
+  bucket: null,
+  path: null,
   permissions: ['READ'],
   displayName: '일별 판매 실적',
   description: '주유소별 일 판매량',
+  dataSchemaFormat: null,
 }
 const BUCKET: DataSource = {
   dataSourceId: 2,
   target: 'OBJECT_STORAGE',
   key: 'gscode-report',
+  bucket: 'gscode-report',
+  path: null,
   permissions: ['CREATE', 'READ'],
   displayName: '보고서 파일',
   description: null,
+  dataSchemaFormat: null,
 }
 const PRIVATE_APP_TABLE: DataSource = {
   dataSourceId: 3,
   target: 'SHARED_RDBMS',
   key: null,
+  bucket: null,
+  path: null,
   permissions: ['PRIVATE_APP_TABLE'],
   displayName: '앱 전용 DB',
   description: null,
+  dataSchemaFormat: null,
+}
+const JSON_SCHEMA = JSON.stringify({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  type: 'object',
+  properties: { date: { type: 'string' } },
+})
+const NEWS: DataSource = {
+  dataSourceId: 4,
+  target: 'OBJECT_STORAGE',
+  key: 'gscode-report-bucket/news/',
+  bucket: 'gscode-report-bucket',
+  path: 'news/',
+  permissions: ['READ'],
+  displayName: '뉴스 보고서',
+  description: null,
+  dataSchemaFormat: 'JSON_SCHEMA',
 }
 
-function errorResponse(status: number, code: string, message: string): Response {
-  return Response.json({ error: { code, message, traceId: 'trace-1' } }, { status })
+function errorResponse(
+  status: number,
+  code: string,
+  message: string,
+  fields: { field: string; reason: string }[] = [],
+): Response {
+  return Response.json({ error: { code, message, traceId: 'trace-1', fields } }, { status })
+}
+
+/** 입력칸 아래 도움말·오류 글자(aria-describedby) */
+function helpOf(field: DOMWrapper<HTMLElement>): string {
+  return inBody(`#${field.attributes('aria-describedby')}`).text()
 }
 
 /** 응답을 차례로 돌려줍니다. 첫 응답은 데이터 소스 목록(DS-01)입니다. */
@@ -140,7 +175,11 @@ describe('DataSourceView', () => {
     const wrapper = await openCreate(await mountView(fetchMock))
 
     await choiceInBody('radio', '오브젝트 스토리지').trigger('click')
-    expect(labelOf(inBody('[name="key"]')).text()).toBe('버킷')
+    expect(labelOf(inBody('[name="key"]')).text()).toBe('버킷·경로')
+    // 버킷·폴더·파일 예시를 보여 줍니다.
+    expect(inBody('[data-testid="object-key-guide"]').text()).toContain(
+      'gscode-report-bucket/news/2026/refining.xml',
+    )
     await inBody('[name="key"]').setValue('  gscode-report ')
     await choiceInBody('checkbox', '읽기').trigger('click')
     await choiceInBody('checkbox', '생성').trigger('click')
@@ -159,6 +198,8 @@ describe('DataSourceView', () => {
           permissions: ['CREATE', 'READ'],
           displayName: '보고서 파일',
           description: null,
+          dataSchema: null,
+          dataSchemaFormat: null,
         }),
       }),
     )
@@ -224,6 +265,8 @@ describe('DataSourceView', () => {
           permissions: ['PRIVATE_APP_TABLE'],
           displayName: '앱 전용 DB',
           description: null,
+          dataSchema: null,
+          dataSchemaFormat: null,
         }),
       }),
     )
@@ -257,11 +300,132 @@ describe('DataSourceView', () => {
           permissions: ['READ'],
           displayName: '판매 실적',
           description: '주유소별 일 판매량',
+          dataSchema: null,
+          dataSchemaFormat: null,
         }),
       }),
     )
     expect(wrapper.get('[role="status"]').text()).toBe('판매 실적을(를) 수정했습니다.')
     expect(wrapper.findAll('tbody tr')[0]?.text()).toContain('판매 실적')
+  })
+
+  it('데이터 모양을 붙여 넣으면 형식을 자동 판별하고, 관리자가 바꾼 형식으로 보낸다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [] }),
+      Response.json({ data: { ...SALES, dataSchemaFormat: 'OTHER', dataSchema: JSON_SCHEMA } }),
+      Response.json({ data: [] }),
+    )
+    await openCreate(await mountView(fetchMock))
+    expect(document.body.querySelector('[data-testid="data-schema-format"]')).toBeNull()
+
+    await inBody('[name="key"]').setValue('sales.daily_sales')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await inBody('[name="displayName"]').setValue('일별 판매 실적')
+    await inBody('[name="dataSchema"]').setValue(JSON_SCHEMA)
+    expect(inBody('[data-testid="data-schema-format"]').text()).toContain('자동 판별')
+    expect(choiceInBody('radio', 'JSON Schema').element.checked).toBe(true)
+
+    await inBody('[name="dataSchema"]').setValue(
+      '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>',
+    )
+    expect(choiceInBody('radio', 'XSD').element.checked).toBe(true)
+    await inBody('[name="dataSchema"]').setValue(JSON_SCHEMA)
+    await choiceInBody('radio', '기타').trigger('click')
+    expect(inBody('[data-testid="data-schema-format"]').text()).not.toContain('자동 판별')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/admin/data-sources',
+      expect.objectContaining({
+        body: JSON.stringify({
+          target: 'ATHENA_TABLE',
+          key: 'sales.daily_sales',
+          permissions: ['READ'],
+          displayName: '일별 판매 실적',
+          description: null,
+          dataSchema: JSON_SCHEMA,
+          dataSchemaFormat: 'OTHER',
+        }),
+      }),
+    )
+  })
+
+  it('고른 형식의 문서가 아니면 요청하지 않고 데이터 모양 칸에 이유를 보여 준다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await inBody('[name="key"]').setValue('sales.daily_sales')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await inBody('[name="displayName"]').setValue('일별 판매 실적')
+    await inBody('[name="dataSchema"]').setValue('{"$schema": "x",')
+    // 올바른 JSON이 아니라 기타로 판별되므로 JSON Schema를 직접 고릅니다.
+    await choiceInBody('radio', 'JSON Schema').trigger('click')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(inBody('[name="dataSchema"]').attributes('aria-invalid')).toBe('true')
+    expect(helpOf(inBody('[name="dataSchema"]'))).toBe(
+      '올바른 JSON이 아닙니다. 원문을 확인하거나 형식을 「기타」로 고르세요.',
+    )
+    expect(dialogAlert()).toBe('표시한 항목을 고쳐 주세요.')
+
+    await inBody('[name="dataSchema"]').setValue(
+      '<!DOCTYPE x><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>',
+    )
+    // 직접 고른 형식은 원문을 바꿔도 그대로이므로 XSD를 다시 고릅니다.
+    await choiceInBody('radio', 'XSD').trigger('click')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(helpOf(inBody('[name="dataSchema"]'))).toBe(
+      'DTD(<!DOCTYPE>)는 넣을 수 없습니다. DOCTYPE 선언을 지워 주세요.',
+    )
+  })
+
+  it('서버가 칸별 오류(400)를 알려 주면 그 입력칸에 보여 준다', async () => {
+    await openCreate(
+      await mountView(
+        fetchSequence(
+          Response.json({ data: [] }),
+          errorResponse(400, 'ERR-COMMON-01', '잘못된 요청입니다.', [
+            { field: 'key', reason: '버킷 이름은 소문자·숫자·하이픈(-)·마침표(.)로 3~63자입니다.' },
+          ]),
+        ),
+      ),
+    )
+
+    await choiceInBody('radio', '오브젝트 스토리지').trigger('click')
+    await inBody('[name="key"]').setValue('Report_Bucket/news/')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await inBody('[name="displayName"]').setValue('보고서')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(inBody('[name="key"]').attributes('aria-invalid')).toBe('true')
+    expect(helpOf(inBody('[name="key"]'))).toBe(
+      '버킷 이름은 소문자·숫자·하이픈(-)·마침표(.)로 3~63자입니다.',
+    )
+    expect(dialogAlert()).toBe('표시한 항목을 고쳐 주세요.')
+  })
+
+  it('데이터 모양이 있는 데이터 소스를 고치면 상세(DS-05)로 원문을 불러와 채운다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [NEWS] }),
+      Response.json({ data: { ...NEWS, dataSchema: JSON_SCHEMA } }),
+    )
+    const wrapper = await mountView(fetchMock)
+    expect(wrapper.findAll('tbody tr')[0]?.text()).toContain('JSON Schema')
+
+    await wrapper.get('button[aria-label="뉴스 보고서 수정"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/data-sources/4', expect.anything())
+    expect(inBody('[name="key"]').element).toHaveProperty('value', 'gscode-report-bucket/news/')
+    expect(inBody('[name="dataSchema"]').element).toHaveProperty('value', JSON_SCHEMA)
+    expect(choiceInBody('radio', 'JSON Schema').element.checked).toBe(true)
   })
 
   it('같은 테이블명이 있으면(409) 서버의 안내를 대화상자에 보여 주고 창을 닫지 않는다', async () => {

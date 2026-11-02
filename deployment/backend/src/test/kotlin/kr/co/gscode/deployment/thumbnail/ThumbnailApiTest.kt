@@ -70,7 +70,13 @@ class ThumbnailApiTest(
         manifests.reset()
         staticFiles.reset()
         gitLab.reset()
-        listOf("publish_request", "app", "template", "member").forEach { jdbcTemplate.update("DELETE FROM $it") }
+        listOf(
+            "publish_request_access_member",
+            "publish_request",
+            "app",
+            "template",
+            "member",
+        ).forEach { jdbcTemplate.update("DELETE FROM $it") }
     }
 
     @Test
@@ -87,19 +93,53 @@ class ThumbnailApiTest(
         mockMvc
             .get("/api/v1/projects/$projectId") { auth(otherId) }
             .andExpect { jsonPath("$.data.thumbnailUrl") { value(url) } }
+        val version = key.substringAfterLast('/').substringBefore('.')
         mockMvc.get(url) { auth(otherId) }.andExpect {
             status { isOk() }
             content { contentType("image/png") }
             content { bytes(PNG) }
-            header { string(HttpHeaders.CACHE_CONTROL, "max-age=31536000, private, immutable") }
+            // 공개 범위가 바뀌면 바로 숨기도록 쓸 때마다 다시 확인합니다(S15P31A406-424). 버전이 같으면 304입니다.
+            header { string(HttpHeaders.CACHE_CONTROL, "no-cache, private") }
+            header { string(HttpHeaders.ETAG, "\"$version\"") }
             header { string("X-Content-Type-Options", "nosniff") }
             header { string("Content-Security-Policy", "default-src 'none'; sandbox") }
         }
-        // 버전이 다르거나 없으면 캐시하지 않습니다.
+        mockMvc
+            .get(url) {
+                auth(otherId)
+                header(HttpHeaders.IF_NONE_MATCH, "\"$version\"")
+            }.andExpect {
+                status { isNotModified() }
+                content { bytes(ByteArray(0)) }
+            }
         mockMvc.get("/api/v1/projects/$projectId/thumbnail") { auth(otherId) }.andExpect {
             status { isOk() }
             header { string(HttpHeaders.CACHE_CONTROL, "no-cache, private") }
         }
+    }
+
+    @Test
+    fun `공개 범위 밖 사용자는 썸네일을 받지 못하고, 이미 받은 버전으로 다시 확인해도 404다`() {
+        val url = uploadedUrl(ownerId, PNG)
+        val version = thumbnailKey()!!.substringAfterLast('/').substringBefore('.')
+        val requestId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, access_company_wide)
+                VALUES ($projectId, $ownerId, 'image', '변경', 'APPROVED', now(), false) RETURNING publish_request_id
+                """.trimIndent(),
+            )
+
+        mockMvc
+            .get(url) {
+                auth(otherId)
+                header(HttpHeaders.IF_NONE_MATCH, "\"$version\"")
+            }.andExpect { error(404, "ERR-PROJ-01") }
+        listOf(ownerId, reviewerId, adminId).forEach { member ->
+            mockMvc.get(url) { auth(member) }.andExpect { status { isOk() } }
+        }
+        jdbcTemplate.update("INSERT INTO publish_request_access_member VALUES (?, ?)", requestId, otherId)
+        mockMvc.get(url) { auth(otherId) }.andExpect { status { isOk() } }
     }
 
     @Test

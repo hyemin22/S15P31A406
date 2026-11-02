@@ -82,11 +82,13 @@ class McpApiTest(
         appLogs.reset()
         appEnv.reset()
         listOf(
+            "app_favorite",
             "publish_request_access_member",
             "publish_request_access_department",
             "publish_request_data_source",
             "publish_request",
             "app_data_source",
+            "data_source",
             "app",
             "template",
             "member",
@@ -275,7 +277,7 @@ class McpApiTest(
         assertTrue(releaseSchema.path("required").values().any { it.asString() == "accessScope" })
         val accessScope = releaseSchema.path("properties").path("accessScope")
         assertEquals("object", accessScope.path("type").asString())
-        assertTrue(accessScope.path("description").asString().contains("search_members"))
+        assertTrue(accessScope.path("description").asString().contains("find_member"))
         assertEquals(setOf("companyWide", "departments", "memberIds"), accessScope.path("properties").propertyNames().toSet())
         assertEquals(
             "boolean",
@@ -295,9 +297,9 @@ class McpApiTest(
                 .asString(),
         )
         assertEquals(
-            setOf("keyword"),
+            setOf("name", "employeeNo"),
             tools
-                .single { it.path("name").asString() == "search_members" }
+                .single { it.path("name").asString() == "find_member" }
                 .path("inputSchema")
                 .path("required")
                 .values()
@@ -384,8 +386,61 @@ class McpApiTest(
     }
 
     @Test
+    fun `공개 범위 밖 사용자에게는 앱 목록·비슷한 앱·상세·즐겨찾기 도구에서도 앱이 보이지 않는다`() {
+        jdbcTemplate.update(
+            """
+            INSERT INTO app (name, type, category, owner_id, template_id, domain, status)
+            VALUES ('유류 재고', 'FE_ONLY', 'DASHBOARD', ?, ?, 'oil-stock', 'OPERATING')
+            """.trimIndent(),
+            ownerId,
+            templateId,
+        )
+        val projectId = queryForId("SELECT app_id FROM app WHERE domain = 'oil-stock'")
+        val requestId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, access_company_wide)
+                VALUES ($projectId, $ownerId, 'gscode/oil-stock:1', '변경', 'APPROVED', now(), false) RETURNING publish_request_id
+                """.trimIndent(),
+            )
+        jdbcTemplate.update("INSERT INTO app_favorite (member_id, app_id) VALUES (?, ?)", otherId, projectId)
+
+        fun ids(result: JsonNode) =
+            result
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .map { it.path("projectId").asLong() }
+
+        assertEquals(emptyList(), ids(tool("list_projects", """{"status": ["OPERATING"]}""", asMember = otherId)))
+        assertEquals(emptyList(), ids(tool("search_similar_projects", """{"keyword": "유류"}""", asMember = otherId)))
+        assertEquals(emptyList(), ids(tool("list_favorite_projects", "{}", asMember = otherId)))
+        val detail = tool("get_project", """{"projectId": $projectId}""", asMember = otherId)
+        assertTrue(detail.path("isError").asBoolean(), detail.toString())
+        assertTrue(detail.toString().contains("ERR-PROJ-01"), detail.toString())
+        assertTrue(tool("add_favorite_project", """{"projectId": $projectId}""", asMember = otherId).path("isError").asBoolean())
+
+        // 담당 현업자와 범위에 든 사용자에게는 보이고, 공개 범위 종류도 함께 받습니다.
+        val owned = tool("list_projects", """{"status": ["OPERATING"]}""")
+        assertEquals(listOf(projectId), ids(owned))
+        assertEquals(
+            "LIMITED",
+            owned
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .single()
+                .path("accessScope")
+                .asString(),
+        )
+        jdbcTemplate.update("INSERT INTO publish_request_access_member VALUES (?, ?)", requestId, otherId)
+        assertEquals(listOf(projectId), ids(tool("list_favorite_projects", "{}", asMember = otherId)))
+        assertFalse(tool("get_project", """{"projectId": $projectId}""", asMember = otherId).path("isError").asBoolean())
+    }
+
+    @Test
     fun `공개 범위의 부서·사용자를 도구로 찾고 공개 요청에 같은 모양으로 넣는다`() {
-        jdbcTemplate.update("UPDATE member SET department = '재무팀-mcp' WHERE member_id = ?", otherId)
+        jdbcTemplate.update("UPDATE member SET department = '재무팀-mcp', employee_no = 'MCP001' WHERE member_id = ?", otherId)
         jdbcTemplate.update(
             """
             INSERT INTO app (name, type, category, owner_id, template_id, domain, develop_image_name)
@@ -403,17 +458,31 @@ class McpApiTest(
                 .path("structuredContent")
                 .path("data")
                 .values()
-                .any { it.path("department").asString() == "재무팀-mcp" && it.path("memberCount").asLong() == 1L },
+                .any { it.path("department").asString() == "재무팀-mcp" && it.propertyNames().toSet() == setOf("department") },
         )
-        val members = tool("search_members", """{"keyword": "재무팀-MCP"}""")
-        assertEquals(
-            listOf(otherId),
-            members
-                .path("structuredContent")
-                .path("data")
-                .values()
-                .map { it.path("memberId").asLong() },
-        )
+        // 포털·REST와 같은 규칙입니다. 이름과 사번이 모두 맞아야 찾고, 이메일은 주지 않습니다(S15P31A406-428).
+        val found = tool("find_member", """{"name": " other ", "employeeNo": "mcp001"}""")
+        assertFalse(found.path("isError").asBoolean(), found.toString())
+        val data = found.path("structuredContent").path("data")
+        assertTrue(data.path("found").asBoolean())
+        assertEquals(otherId, data.path("member").path("memberId").asLong())
+        assertEquals("재무팀-mcp", data.path("member").path("department").asString())
+        assertEquals(setOf("memberId", "name", "department"), data.path("member").propertyNames().toSet())
+        listOf(
+            """{"name": "oth", "employeeNo": "MCP001"}""",
+            """{"name": "other", "employeeNo": "MCP00"}""",
+            """{"name": "재무팀-mcp", "employeeNo": "MCP001"}""",
+        ).forEach { arguments ->
+            val missed = tool("find_member", arguments)
+            assertFalse(missed.path("isError").asBoolean(), missed.toString())
+            assertFalse(
+                missed
+                    .path("structuredContent")
+                    .path("data")
+                    .path("found")
+                    .asBoolean(),
+            )
+        }
 
         val missing =
             tool("request_release_deploy", """{"projectId": $projectId, "imageName": "gscode/oil-stock:12", "changeLog": "첫 공개"}""")
@@ -504,6 +573,65 @@ class McpApiTest(
                 .header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
                 .exchange { _, r -> r.statusCode.value() }
         assertEquals(405, status)
+    }
+
+    @Test
+    fun `데이터 소스 도구는 목록에 형식과 버킷·경로를, 상세에 데이터 모양 원문을 준다`() {
+        val schema = """{"${'$'}schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}"""
+        val dataSourceId =
+            queryForId(
+                """
+                INSERT INTO data_source (target, key, permission, display_name, data_schema, data_schema_format)
+                VALUES ('OBJECT_STORAGE', 'gscode-report-bucket/news/', '{READ}', '뉴스 폴더', '$schema', 'JSON_SCHEMA')
+                RETURNING data_source_id
+                """.trimIndent(),
+            )
+
+        val listed = tool("list_data_sources", "{}")
+        assertFalse(listed.path("isError").asBoolean(), listed.toString())
+        val item =
+            listed
+                .path("structuredContent")
+                .path("data")
+                .values()
+                .single()
+        assertEquals("gscode-report-bucket", item.path("bucket").asString())
+        assertEquals("news/", item.path("path").asString())
+        assertEquals("JSON_SCHEMA", item.path("dataSchemaFormat").asString())
+        assertTrue(item.path("dataSchema").isMissingNode)
+
+        val detail = tool("get_data_source", """{"dataSourceId": $dataSourceId}""")
+        assertFalse(detail.path("isError").asBoolean(), detail.toString())
+        val data = detail.path("structuredContent").path("data")
+        assertEquals(schema, data.path("dataSchema").asString())
+        assertEquals("news/", data.path("path").asString())
+        assertTrue(detail.path("structuredContent").path("truncatedHint").isMissingNode)
+    }
+
+    @Test
+    fun `데이터 모양 원문이 MCP 한도를 넘으면 잘렸다고 표시하고 포털에서 확인하라고 안내한다`() {
+        val properties = (1..400).joinToString(",") { """"column_$it": {"type": "string", "description": "설명 $it"}""" }
+        val schema = """{"${'$'}schema": "https://json-schema.org/draft/2020-12/schema", "properties": {$properties}}"""
+        val dataSourceId =
+            queryForId(
+                """
+                INSERT INTO data_source (target, key, permission, display_name, data_schema, data_schema_format)
+                VALUES ('ATHENA_TABLE', 'sales.wide', '{READ}', '넓은 표', '$schema', 'JSON_SCHEMA') RETURNING data_source_id
+                """.trimIndent(),
+            )
+
+        val detail = tool("get_data_source", """{"dataSourceId": $dataSourceId}""")
+        assertFalse(detail.path("isError").asBoolean(), detail.toString())
+        val structured = detail.path("structuredContent")
+        assertTrue(structured.path("truncated").asBoolean())
+        assertTrue(structured.path("truncatedHint").asString().contains("포털 데이터 소스 화면에서 전체 스키마를 확인"))
+        assertTrue(
+            structured
+                .path("data")
+                .path("dataSchema")
+                .asString()
+                .length < schema.length,
+        )
     }
 
     @Test
@@ -807,8 +935,9 @@ class McpApiTest(
                 "list_branches",
                 "list_templates",
                 "list_data_sources",
+                "get_data_source",
                 "list_departments",
-                "search_members",
+                "find_member",
                 "request_dev_deploy",
                 "request_release_deploy",
                 "get_pipeline_status",

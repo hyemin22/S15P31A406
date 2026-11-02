@@ -57,27 +57,54 @@ const DATA_SOURCES: DataSource[] = [
     dataSourceId: 1,
     target: 'ATHENA_TABLE',
     key: 'mart.sales_daily',
+    bucket: null,
+    path: null,
     permissions: ['READ'],
     displayName: '일별 판매 실적',
     description: null,
+    dataSchemaFormat: 'JSON_SCHEMA',
   },
   {
     dataSourceId: 2,
     target: 'SHARED_RDBMS',
     key: 'common.region',
+    bucket: null,
+    path: null,
     permissions: ['READ'],
     displayName: '지역 코드',
     description: null,
+    dataSchemaFormat: null,
   },
   {
     dataSourceId: 3,
     target: 'OBJECT_STORAGE',
-    key: 'report-bucket',
+    key: 'report-bucket/monthly/',
+    bucket: 'report-bucket',
+    path: 'monthly/',
     permissions: ['CREATE', 'READ'],
     displayName: '보고서 파일',
     description: '월간 판매 보고서 PDF',
+    dataSchemaFormat: 'XSD',
   },
 ]
+
+/** 데이터 모양 원문(DS-05). 1은 JSON Schema, 3은 XSD입니다. */
+const SALES_SCHEMA = JSON.stringify({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  type: 'array',
+  contentMediaType: 'text/csv',
+  items: {
+    type: 'object',
+    required: ['date'],
+    properties: {
+      date: { type: 'string', format: 'date', description: '판매일' },
+      amount: { type: ['number', 'null'] },
+    },
+  },
+})
+const REPORT_SCHEMA =
+  '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="report"/></xs:schema>'
+const DATA_SCHEMAS: Record<number, string> = { 1: SALES_SCHEMA, 3: REPORT_SCHEMA }
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -92,19 +119,22 @@ function errorResponse(status: number, code: string, message: string): Response 
 
 const COMMITS_URL = '/api/v1/projects/3/deployments/release/commits'
 const DEPARTMENTS_URL = '/api/v1/access-scope/departments'
-const MEMBERS_URL = '/api/v1/access-scope/members'
+const MEMBER_URL = '/api/v1/access-scope/member'
 
-/** 공개 범위로 고를 수 있는 부서 */
-const DEPARTMENTS = [
-  { department: '영업1팀', memberCount: 12 },
-  { department: '재무팀', memberCount: 5 },
-]
+/** 공개 범위로 고를 수 있는 부서. 이름만 옵니다. */
+const DEPARTMENTS = [{ department: '영업1팀' }, { department: '재무팀' }]
 
-/** 사용자 찾기 결과 */
-const MEMBERS = [
-  { memberId: 21, name: '김영희', department: '물류팀', email: 'younghee@example.com' },
-  { memberId: 22, name: '김철수', department: null, email: 'chulsoo@example.com' },
-]
+/** 이름·사번(SCOPE-02)으로 확인되는 사용자. 그 밖의 조합은 찾지 못합니다. */
+const MEMBERS: Record<string, { memberId: number; name: string; department: string | null }> = {
+  '김영희/A1001': { memberId: 21, name: '김영희', department: '물류팀' },
+  '김철수/A1002': { memberId: 22, name: '김철수', department: null },
+}
+
+function memberLookupResponse(url: string): Response {
+  const query = new URL(url, 'http://localhost').searchParams
+  const member = MEMBERS[`${query.get('name')}/${query.get('employeeNo')}`] ?? null
+  return jsonResponse(200, { data: { found: member !== null, member } })
+}
 
 /** 사내 전체만 고른 공개 범위 */
 const COMPANY_WIDE = { companyWide: true, departments: [], memberIds: [] }
@@ -143,11 +173,18 @@ function fetchSequence(...responses: Response[]) {
     if (url === '/api/v1/data-sources') {
       return jsonResponse(200, { data: DATA_SOURCES })
     }
+    const detail = /^\/api\/v1\/data-sources\/(\d+)$/.exec(url)
+    if (detail) {
+      const source = DATA_SOURCES.find((item) => item.dataSourceId === Number(detail[1]))
+      return jsonResponse(200, {
+        data: { ...source, dataSchema: DATA_SCHEMAS[Number(detail[1])] ?? null },
+      })
+    }
     if (url === DEPARTMENTS_URL) {
       return jsonResponse(200, { data: DEPARTMENTS })
     }
-    if (url.startsWith(`${MEMBERS_URL}?`)) {
-      return jsonResponse(200, { data: MEMBERS })
+    if (url.startsWith(`${MEMBER_URL}?`)) {
+      return memberLookupResponse(url)
     }
     if (url === COMMITS_URL) {
       return (
@@ -379,6 +416,47 @@ describe('PublishRequestView', () => {
     )
   })
 
+  it('데이터 모양이 있는 데이터 소스는 펼치면 JSON Schema를 컬럼 표로, 나머지는 원문으로 보여 준다', async () => {
+    const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
+    const wrapper = await mountView(fetchMock)
+
+    const rows = dataSourceRows(wrapper)
+    // 데이터 모양이 없는 지역 코드에는 스키마 보기가 없습니다.
+    expect(rows[1]?.text()).not.toContain('스키마 보기')
+    expect(rows[2]?.text()).toContain('report-bucket/monthly/')
+
+    const salesToggle = rows[0]!.findAll('button').find((b) => b.text().includes('스키마 보기'))!
+    expect(salesToggle.attributes('aria-expanded')).toBe('false')
+    await salesToggle.trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/data-sources/1', expect.anything())
+    expect(salesToggle.attributes('aria-expanded')).toBe('true')
+    const schema = rows[0]!.get('[data-testid="data-source-schema"]')
+    expect(schema.get('[data-testid="data-source-schema-note"]').text()).toBe(
+      '한 행씩 담긴 목록입니다. 원본 형식: text/csv',
+    )
+    expect(
+      schema.findAll('tbody tr').map((row) => row.findAll('td').map((cell) => cell.text())),
+    ).toEqual([
+      ['date', 'string (date)', '필수', '판매일'],
+      ['amount', 'number | null', '', ''],
+    ])
+
+    const reportToggle = rows[2]!.findAll('button').find((b) => b.text().includes('스키마 보기'))!
+    await reportToggle.trigger('click')
+    await flushPromises()
+    expect(rows[2]!.get('[data-testid="data-source-schema"] pre').text()).toBe(REPORT_SCHEMA)
+
+    // 다시 누르면 접고, 또 펼쳐도 다시 부르지 않습니다.
+    await salesToggle.trigger('click')
+    expect(rows[0]!.find('[data-testid="data-source-schema"]').exists()).toBe(false)
+    await salesToggle.trigger('click')
+    await flushPromises()
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/data-sources/1'),
+    ).toHaveLength(1)
+  })
+
   it('변경 내역이 비어 있으면 보내지 않는다', async () => {
     const fetchMock = fetchSequence(jsonResponse(200, { data: PROJECT }))
     const wrapper = await mountView(fetchMock)
@@ -556,7 +634,9 @@ describe('PublishRequestView', () => {
     })
 
     it('공개할 버전이 없거나 공개된 버전과 같은 버전이면 변경 커밋을 부르지 않는다', async () => {
-      const none = fetchSequence(jsonResponse(200, { data: { ...PROJECT, developImageName: null } }))
+      const none = fetchSequence(
+        jsonResponse(200, { data: { ...PROJECT, developImageName: null } }),
+      )
       await mountView(none)
       expect(none).not.toHaveBeenCalledWith(COMMITS_URL, expect.anything())
 
@@ -716,10 +796,20 @@ describe('PublishRequestView', () => {
       return fieldset
     }
 
-    async function findMember(wrapper: Awaited<ReturnType<typeof mountView>>, keyword: string) {
-      const search = scopeSection(wrapper).find('input[type="search"]')
-      await search.setValue(keyword)
-      await search.trigger('keydown', { key: 'Enter' })
+    function memberInput(wrapper: Awaited<ReturnType<typeof mountView>>, label: string) {
+      return scopeSection(wrapper).find(
+        `[data-testid="member-lookup"] input[aria-label="${label}"]`,
+      )
+    }
+
+    async function findMember(
+      wrapper: Awaited<ReturnType<typeof mountView>>,
+      name: string,
+      employeeNo: string,
+    ) {
+      await memberInput(wrapper, '이름').setValue(name)
+      await memberInput(wrapper, '사번').setValue(employeeNo)
+      await wrapper.find('#member-lookup-button').trigger('click')
       await flushPromises()
     }
 
@@ -741,7 +831,7 @@ describe('PublishRequestView', () => {
       expect(section.text()).toContain('승인자·관리자와 담당 현업자는 공개 범위와')
       // 부서·사용자 칸은 켜기 전에는 그리지 않고, 부서 목록도 부르지 않습니다.
       expect(section.find('[data-testid="scope-department-dropdown"]').exists()).toBe(false)
-      expect(section.find('input[type="search"]').exists()).toBe(false)
+      expect(section.find('[data-testid="member-lookup"]').exists()).toBe(false)
       expect(fetchMock).not.toHaveBeenCalledWith(DEPARTMENTS_URL, expect.anything())
     })
 
@@ -800,9 +890,10 @@ describe('PublishRequestView', () => {
       await flushPromises()
       expect(fetchMock).toHaveBeenCalledWith(DEPARTMENTS_URL, expect.anything())
       const dropdown = wrapper.findComponent(XMultiDropdown)
+      // 부서 인원 수는 받지도 보여 주지도 않습니다.
       expect(dropdown.props('items')).toEqual([
-        { text: '영업1팀 (12명)', value: '영업1팀' },
-        { text: '재무팀 (5명)', value: '재무팀' },
+        { text: '영업1팀', value: '영업1팀' },
+        { text: '재무팀', value: '재무팀' },
       ])
       dropdown.vm.$emit('update:modelValue', ['영업1팀', '재무팀'])
       await flushPromises()
@@ -810,19 +901,26 @@ describe('PublishRequestView', () => {
       expect(departmentChips.text()).toContain('영업1팀')
       expect(departmentChips.text()).toContain('재무팀')
 
-      // 사용자 선택을 켜고 찾은 사용자를 더하고 뺍니다.
+      // 사용자 선택을 켜고 이름·사번으로 확인한 사용자를 더하고 뺍니다.
       await wrapper.find('#scope-member').setValue(true)
-      await findMember(wrapper, ' 김 ')
+      await findMember(wrapper, ' 김영희 ', ' A1001 ')
       expect(fetchMock).toHaveBeenCalledWith(
-        `${MEMBERS_URL}?keyword=${encodeURIComponent('김')}`,
+        `${MEMBER_URL}?name=${encodeURIComponent('김영희')}&employeeNo=A1001`,
         expect.anything(),
       )
-      expect(wrapper.find('#member-result-list').text()).toContain('김영희(물류팀)')
-      expect(wrapper.find('#member-result-list').text()).toContain('younghee@example.com')
-
+      const found = wrapper.find('[data-testid="member-lookup-found"]')
+      expect(found.text()).toContain('김영희(물류팀)')
       await wrapper.find('#member-21').trigger('click')
-      await wrapper.find('#member-22').trigger('click')
+      // 더하면 다음 사람을 입력하도록 칸과 결과를 비웁니다.
+      expect((memberInput(wrapper, '이름').element as HTMLInputElement).value).toBe('')
+      expect((memberInput(wrapper, '사번').element as HTMLInputElement).value).toBe('')
+      expect(wrapper.find('[data-testid="member-lookup-found"]').exists()).toBe(false)
+
+      // 이미 더한 사람을 다시 확인하면 「더함」으로 막습니다.
+      await findMember(wrapper, '김영희', 'A1001')
       expect(wrapper.find('#member-21').attributes('disabled')).toBeDefined()
+      await findMember(wrapper, '김철수', 'A1002')
+      await wrapper.find('#member-22').trigger('click')
       const memberChips = () => wrapper.find('[aria-label="고른 사용자"]')
       expect(memberChips().text()).toContain('김영희(물류팀)')
       expect(memberChips().text()).toContain('김철수')
@@ -882,7 +980,7 @@ describe('PublishRequestView', () => {
       await flushPromises()
       wrapper.findComponent(XMultiDropdown).vm.$emit('update:modelValue', ['영업1팀'])
       await wrapper.find('#scope-member').setValue(true)
-      await findMember(wrapper, '김영희')
+      await findMember(wrapper, '김영희', 'A1001')
       await wrapper.find('#member-21').trigger('click')
 
       await submitButton(wrapper).trigger('click')
@@ -917,17 +1015,51 @@ describe('PublishRequestView', () => {
       expect(wrapper.find('#access-scope-error').text()).toBe('필수 값입니다.')
     })
 
-    it('찾는 사용자가 없으면 알린다', async () => {
+    it('이름과 사번이 모두 맞지 않으면 찾지 못했다고 알리고, 입력을 바꾸면 결과를 지운다', async () => {
+      const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
+      await wrapper.find('#scope-member').setValue(true)
+      await flushPromises()
+
+      // 이름이나 사번이 비면 확인하지 않습니다.
+      await memberInput(wrapper, '이름').setValue('김영희')
+      expect(wrapper.find('#member-lookup-button').attributes('disabled')).toBeDefined()
+
+      await findMember(wrapper, '김영희', 'A9999')
+
+      const missing = scopeSection(wrapper).find('[data-testid="member-lookup-missing"]')
+      expect(missing.text()).toBe(
+        '이름과 사번이 모두 맞는 사용자를 찾지 못했습니다. 이름과 사번을 다시 확인해 주세요.',
+      )
+      // 빨간 오류 글자가 아니라 안내 글자로 보여 줍니다.
+      expect(missing.classes()).toContain('x-fc--secondary')
+      expect(scopeSection(wrapper).find('.x-helper-text--error').exists()).toBe(false)
+
+      await memberInput(wrapper, '사번').setValue('A1001')
+      expect(scopeSection(wrapper).find('[data-testid="member-lookup-missing"]').exists()).toBe(
+        false,
+      )
+    })
+
+    it('확인 횟수를 넘으면(ERR-SCOPE-01) 서버 메시지를 사용자 칸 아래에 보여 준다', async () => {
       const wrapper = await mountView(fetchSequence(jsonResponse(200, { data: PROJECT })))
       await wrapper.find('#scope-member').setValue(true)
       vi.stubGlobal(
         'fetch',
-        vi.fn<typeof fetch>(async () => jsonResponse(200, { data: [] })),
+        vi.fn<typeof fetch>(async () =>
+          errorResponse(
+            429,
+            'ERR-SCOPE-01',
+            '사용자 확인을 너무 자주 했습니다. 1분 뒤 다시 시도해 주세요.',
+          ),
+        ),
       )
 
-      await findMember(wrapper, '없는사람')
+      await findMember(wrapper, '김영희', 'A1001')
 
-      expect(scopeSection(wrapper).text()).toContain('「없는사람」에 맞는 사용자가 없습니다.')
+      expect(scopeSection(wrapper).find('.x-helper-text--error').text()).toBe(
+        '사용자 확인을 너무 자주 했습니다. 1분 뒤 다시 시도해 주세요.',
+      )
+      expect(wrapper.find('[data-testid="member-lookup-found"]').exists()).toBe(false)
     })
   })
 })

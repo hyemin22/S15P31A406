@@ -6,6 +6,7 @@ import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import { appFrameStatus, appFrameUrl, authServerOrigin, PORTAL_RETURN_PARAM } from '@/lib/appFrame'
 import { useRecentApps } from '@/lib/recentApps'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 import FavoriteToggle from '@/components/project/FavoriteToggle.vue'
 import AppInfoDialog, { type AppInfo } from '@/components/project/AppInfoDialog.vue'
 import { pageTitle } from '@/router/title'
@@ -21,6 +22,18 @@ const loading = ref(false)
 const frameLoading = ref(false)
 const error = ref('')
 const denied = ref(false)
+/**
+ * 안내 상자의 종류. hidden: 상세(PROJ-02)가 404(삭제 · 공개 범위 밖, S15P31A406-424), denied: 앱 주소가 접근을 거절,
+ * unavailable: 중지 · 미배포, failed: 일시적인 오류. 앞의 둘은 다시 시도해도 같아서 앱 스토어로 안내합니다.
+ */
+const errorKind = ref<'hidden' | 'denied' | 'unavailable' | 'failed'>('failed')
+const NOTICE_TITLES = {
+  hidden: '볼 수 없는 앱이에요',
+  denied: '이 앱에 접근할 권한이 없어요',
+  unavailable: '지금은 열 수 없는 앱이에요',
+  failed: undefined,
+} as const
+const blocked = computed(() => errorKind.value === 'hidden' || errorKind.value === 'denied')
 const revision = ref(0)
 const infoOpen = ref(false)
 /** 운영 앱의 마지막 업데이트 일자. PROJ-02에는 없어서 「앱 정보」를 처음 열 때 PROJ-01에서 찾습니다. */
@@ -65,7 +78,11 @@ const preview = computed(() => route.query.environment === 'preview')
 // 확인용 앱은 앱 스토어에 공개된 버전이 아니라서 마지막 업데이트 일자를 빼고 보여 줍니다.
 const appInfo = computed<AppInfo | null>(() =>
   project.value
-    ? { ...project.value, lastPublishedAt: preview.value ? undefined : lastPublishedAt.value }
+    ? {
+        ...project.value,
+        lastPublishedAt: preview.value ? undefined : lastPublishedAt.value,
+        accessScope: preview.value ? undefined : project.value.accessScope,
+      }
     : null,
 )
 /** 플랫폼 밖에서 앱만 단독으로 여는 주소. 포털 경로나 복귀 파라미터 없이 검증된 앱 첫 화면 주소만 씁니다. */
@@ -87,6 +104,7 @@ async function load() {
   lastPublishedAt.value = undefined
   error.value = ''
   denied.value = false
+  errorKind.value = 'failed'
   loading.value = true
   /** 앱 상태로 보아 이 주소로는 더 이상 열 수 없는지(일시적인 통신 오류와 구분) */
   let unavailable = false
@@ -107,8 +125,10 @@ async function load() {
     unavailable = true
     if (preview.value && !owner && !privileged) {
       denied.value = true
+      errorKind.value = 'denied'
       throw new Error('확인용 앱은 담당자와 승인자·관리자만 볼 수 있어요.')
     }
+    errorKind.value = 'unavailable'
     if (
       preview.value
         ? !result.developImageName || !['DEVELOPING', 'OPERATING'].includes(result.status)
@@ -116,6 +136,7 @@ async function load() {
     )
       throw new Error('지금은 접속할 수 없는 앱입니다. 배포 상태를 확인해 주세요.')
     unavailable = false
+    errorKind.value = 'failed'
     project.value = result
     source.value = appFrameUrl(result, preview.value ? 'preview' : 'live', window.location.origin)
     remember(result)
@@ -129,7 +150,15 @@ async function load() {
   } catch (failure) {
     if (version !== generation) return
     // 더 이상 열 수 없는 앱(없음 · 폐기 · 중지, 권한 없음)은 최근 방문에서 뺍니다. 일시적인 오류는 그대로 둡니다.
-    if (unavailable || (failure instanceof ApiError && failure.status === 404)) forget()
+    const hidden = failure instanceof ApiError && failure.status === 404
+    if (unavailable || hidden) forget()
+    if (hidden) {
+      // 삭제된 앱과 공개 범위 밖 앱은 서버가 똑같이 404로 답합니다(앱이 있는지 알려 주지 않음). 즐겨찾기 · 최근 방문에 남은 링크로 와도 같습니다.
+      errorKind.value = 'hidden'
+      error.value =
+        '앱이 삭제되었거나 공개 범위에 들지 않아 지금 계정으로는 열 수 없어요. 즐겨찾기와 최근 방문에서도 보이지 않아요.'
+      return
+    }
     error.value =
       failure instanceof ApiError || failure instanceof Error
         ? failure.message
@@ -246,9 +275,12 @@ function onMessage(event: MessageEvent) {
   } else {
     denied.value = status === 403
     if (status === 403 || status === 404) forget()
+    errorKind.value = status === 403 ? 'denied' : status === 404 ? 'unavailable' : 'failed'
     error.value =
       status === 403
-        ? '이 앱에 접근할 권한이 없어요.'
+        ? preview.value
+          ? '확인용 앱은 담당자와 승인자·관리자만 볼 수 있어요.'
+          : '공개 범위에 들지 않아 열 수 없어요. 필요하면 앱 담당 현업자에게 공개 범위에 넣어 달라고 요청해 주세요.'
         : status === 404
           ? '앱이 중지되었거나 아직 배포되지 않았어요.'
           : '앱 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
@@ -278,7 +310,7 @@ watch(
           {{ project?.name || '앱 열기' }}
         </h2>
         <FavoriteToggle
-          v-if="project && !preview && project.status === 'OPERATING'"
+          v-if="project && !denied && !preview && project.status === 'OPERATING'"
           :project-id="project.projectId"
           :name="project.name"
           :favorite="project.favorite"
@@ -286,7 +318,14 @@ watch(
         <x-badge v-if="preview" color="warning" size="small">확인용</x-badge>
       </div>
       <div class="viewer__actions">
-        <x-button v-if="project" shape="borderless" size="small" text="앱 정보" @click="openInfo" />
+        <!-- 권한이 없으면 앱 정보 · 썸네일도 보여 주지 않습니다(S15P31A406-424). -->
+        <x-button
+          v-if="project && !denied"
+          shape="borderless"
+          size="small"
+          text="앱 정보"
+          @click="openInfo"
+        />
         <x-button
           v-if="source && !denied"
           shape="borderless"
@@ -326,9 +365,17 @@ watch(
       {{ shareNotice }}
     </p>
     <div class="viewer__body">
-      <div v-if="error" class="viewer__error">
-        <p role="alert" class="x-fc--error">{{ error }}</p>
-        <x-button text="다시 시도" @click="retry" />
+      <div v-if="error" class="viewer__error" data-testid="viewer-notice">
+        <NoticeBox
+          :tone="
+            errorKind === 'failed' ? 'error' : errorKind === 'unavailable' ? 'warning' : 'info'
+          "
+          :title="NOTICE_TITLES[errorKind]"
+        >
+          <p>{{ error }}</p>
+        </NoticeBox>
+        <x-button v-if="blocked" text="앱 스토어로 가기" :to="{ name: 'app-store' }" />
+        <x-button v-else text="다시 시도" @click="retry" />
       </div>
       <!-- 앱 내용의 모양은 알 수 없으니 스켈레톤 대신 본문 가운데에 스피너를 둡니다. iframe은 아래에 그대로 둡니다. -->
       <iframe
@@ -354,7 +401,7 @@ watch(
         <p class="x-fc--secondary hp-fs--sm">앱을 여는 중…</p>
       </div>
     </div>
-    <AppInfoDialog v-model:open="infoOpen" :app="appInfo" />
+    <AppInfoDialog v-model:open="infoOpen" :app="denied ? null : appInfo" />
     <x-modal v-model:open="shareFallbackOpen" size="small" title="공유 링크">
       <p class="x-fc--tertiary hp-fs--sm">
         자동으로 복사하지 못했어요. 아래 주소를 선택한 뒤 Ctrl+C로 복사해 주세요.

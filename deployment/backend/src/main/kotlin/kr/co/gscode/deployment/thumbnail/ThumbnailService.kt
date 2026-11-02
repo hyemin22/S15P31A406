@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.thumbnail
 
+import kr.co.gscode.deployment.accessscope.AppAccessScopeRepository
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -17,7 +18,7 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Instant
 
-/** 썸네일 이미지 응답입니다. [version]이 요청의 `v`와 같으면 오래 캐시해도 됩니다. */
+/** 썸네일 이미지 응답입니다. [version]은 브라우저 캐시 재검증(ETag)에 씁니다. */
 class ThumbnailContent(
     val bytes: ByteArray,
     val type: ThumbnailImageType,
@@ -33,7 +34,8 @@ data class ThumbnailResponse(
  * 앱 썸네일(S15P31A406-261)을 올리고 지우고 보여 줍니다. 이미지는 가이드 버킷에, 키는 `app.thumbnail_key`에 둡니다.
  *
  * - 보기: 운영 중(OPERATING)인 앱은 로그인한 사용자 모두, 그 밖의 앱은 담당 현업자·REVIEWER·ADMIN만 봅니다. 확인용 주소를 열 수 있는
- *   사람과 같아 개발 중인 화면이 사내 전체에 보이지 않습니다.
+ *   사람과 같아 개발 중인 화면이 사내 전체에 보이지 않습니다. 앱 화면을 찍은 이미지라, 공개 범위 밖 사용자(S15P31A406-424)에게는 앱이 없는 것처럼
+ *   ERR-PROJ-01(404)입니다.
  * - 올리기·지우기: 담당 현업자와 관리자가 합니다. 앱 행을 잠가 같은 앱에 동시에 올려도 하나씩 반영합니다.
  * - 새 이미지는 DB에 키를 쓰기 전에 올리고, 이전 이미지는 커밋한 뒤에 지웁니다. 되돌리면 새로 올린 이미지를 지웁니다. 커밋 뒤 지우기는
  *   실패해도 응답을 바꾸지 않고 로그만 남깁니다(가리키는 키가 없어 보이지 않는 파일).
@@ -45,23 +47,38 @@ class ThumbnailService(
     private val memberRepository: MemberRepository,
     private val store: ThumbnailStore,
     private val captureProperties: ThumbnailCaptureProperties,
+    private val accessScopes: AppAccessScopeRepository,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    /** 볼 수 있는지 확인한 뒤 지금 썸네일의 버전만 돌려줍니다. 이미지는 읽지 않습니다(브라우저 캐시 재검증용). */
+    fun version(
+        memberId: Long,
+        projectId: Long,
+    ): String = visibleKey(memberId, projectId).version
 
     fun get(
         memberId: Long,
         projectId: Long,
     ): ThumbnailContent {
+        val key = visibleKey(memberId, projectId)
+        val bytes = store.get(key.value) ?: throw BusinessException(ErrorCode.THUMBNAIL_NOT_FOUND)
+        return ThumbnailContent(bytes, key.type, key.version)
+    }
+
+    private fun visibleKey(
+        memberId: Long,
+        projectId: Long,
+    ): ThumbnailKey {
         val app =
             appRepository.findByIdOrNull(projectId)?.takeUnless { it.isDisposed } ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val member = activeMember(memberId)
+        if (!accessScopes.allowed(projectId, member.id)) throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         if (app.status != AppStatus.OPERATING && app.owner.id != member.id && member.role == MemberRole.DEVELOPER) {
             throw BusinessException(ErrorCode.FORBIDDEN)
         }
-        val key =
-            ThumbnailKey.parse(app.thumbnailKey)?.takeIf { it.appId == projectId } ?: throw BusinessException(ErrorCode.THUMBNAIL_NOT_FOUND)
-        val bytes = store.get(key.value) ?: throw BusinessException(ErrorCode.THUMBNAIL_NOT_FOUND)
-        return ThumbnailContent(bytes, key.type, key.version)
+        return ThumbnailKey.parse(app.thumbnailKey)?.takeIf { it.appId == projectId }
+            ?: throw BusinessException(ErrorCode.THUMBNAIL_NOT_FOUND)
     }
 
     /** 담당 현업자·관리자가 직접 올립니다. 이전 썸네일(직접 올린 것이든 자동 촬영이든)을 바꿉니다. */
