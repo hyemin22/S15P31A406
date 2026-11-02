@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.global.response.PageResponse
+import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.domain.App
@@ -32,6 +33,7 @@ import kr.co.gscode.deployment.project.dto.ProjectSummaryResponse
 import kr.co.gscode.deployment.project.dto.TransferProjectRequest
 import kr.co.gscode.deployment.project.dto.UpdateProjectRequest
 import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.project.repository.AppStopRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
@@ -66,6 +68,8 @@ class ProjectService(
     private val thumbnailCapture: ThumbnailCaptureProperties,
     private val appCleanupGuard: AppCleanupGuard,
     private val devAppDatabaseSettings: kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings,
+    private val appStopRepository: AppStopRepository,
+    private val deployManifestService: DeployManifestService,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -440,6 +444,7 @@ class ProjectService(
     /**
      * 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 마지막 심사 결과는 판정이 끝난 요청 중 가장 최근 것입니다.
      * 새로 만든 앱은 요청이 없으므로 찾지 않습니다. `favorite`는 [memberId]가 즐겨찾기했는지입니다.
+     * 중단된 앱의 중단 정보(`stop`, S15P31A406-399)는 담당자와 관리자에게만 줍니다. 관리자가 적은 사유가 들어 있기 때문입니다.
      */
     private fun detail(
         app: App,
@@ -453,7 +458,20 @@ class ProjectService(
         favorite = app.id?.let { it in favoriteRepository.findFavoriteAppIds(memberId, listOf(it)) } == true,
         thumbnailCaptureEnabled = thumbnailCapture.isEnabled,
         appDatabase = devAppDatabaseSettings.summary(app),
+        stop =
+            app.id
+                ?.takeIf { app.status == AppStatus.STOPPED && canSeeStop(app, memberId) }
+                ?.let(appStopRepository::find)
+                ?.copy(redeployed = isDevRunning(app)),
     )
+
+    /** 배포 정의 저장소를 읽지 못하면 다시 배포하지 않은 것으로 봅니다. 상세는 그대로 보여 주고, 공개 요청이 다시 확인합니다. */
+    private fun isDevRunning(app: App): Boolean = runCatching { deployManifestService.isDevRunning(app) }.getOrDefault(false)
+
+    private fun canSeeStop(
+        app: App,
+        memberId: Long,
+    ): Boolean = app.owner.id == memberId || memberRepository.findByIdOrNull(memberId)?.role == MemberRole.ADMIN
 
     /** 비활성이 아닌 앱이 쓰거나, 복구할 수 있는 비활성 앱이 잡아 둔 이름인지 */
     private fun isNameInUse(name: String) =

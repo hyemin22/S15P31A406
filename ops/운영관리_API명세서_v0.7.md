@@ -63,6 +63,8 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-13 | 회원 검색 | GET | `/api/v1/admin/members?keyword=` | 관리자 | 9.1.8 | 신규. OPS-12 화면의 후보 검색(USER-02 대신) |
 | OPS-06 | 수동 중단 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
 | OPS-07 | 중단에서 복구 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | DB 복원 → 동일 이미지 기동 → 성공 커밋 후 중단 백업 삭제. 삭제 예정일 당일부터 거절 |
+| OPS-20 | 재시작 전 점검 조회 | GET | `/api/v1/admin/services/{projectId}/restart-check` | 관리자 | 9.3.10 | 신규(S15P31A406-399). 복구 버튼을 켜고 끔 |
+| OPS-21 | 실패한 release 정리 | POST | `/api/v1/admin/services/{projectId}/dev-release/revert` | 관리자 | 9.3.10 | 신규(S15P31A406-399). 200, 작업 기록 없음 |
 | LC-03 | 앱 영구 삭제 | DELETE | `/api/v1/admin/services/{projectId}` | 관리자 | 9.3.9 | `{reason}` 필수, 중단 앱(이전 보관 포함)만. 202 DISPOSE. 복구 불가 |
 | LC-04 | 백업 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 9.3.12 | 202. 지난 판의 보관 복구를 비활성 앱 백업 복구로 바꿈(S15P31A406-373) |
 | LC-01 | 정리 현황 | GET | `/api/v1/admin/services/lifecycle?stage=&page=&size=` | 관리자 | 9.3.13 | 단계(`stage`)별 조회 |
@@ -337,6 +339,28 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 - 확인용 주소는 마지막으로 정상 기동한 release로 띄웁니다(배포 플랫폼 INT-03).
 - 기동 확인 중 배포 플랫폼 INT-08이 기동 실패(마이그레이션 Job 실패, Argo CD 동기화 실패, 이미지 받기 실패, 반복 재시작)를 알려 주면 기한을 기다리지 않고 `STARTUP_TIMEOUT`으로 실패합니다(`detail`: `<환경> 환경의 기동이 실패했습니다: <원인>`).
 
+- 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시킨 뒤에만 재시작할 수 있습니다(S15P31A406-399). 배포 플랫폼 INT-07이 확인용 주소의 정상 release가 중단을 마친 뒤에 시작한 빌드가 아니면 `DEV` 항목으로 막습니다.
+
+### OPS-20 재시작 전 점검 조회
+
+`GET /api/v1/admin/services/{projectId}/restart-check` · 관리자. 기능 명세 9.3.10, S15P31A406-399. OPS-07과 같은 배포 플랫폼 INT-07 점검 결과를 그대로 줍니다. 서비스 상세는 복구할 수 있는 앱(`allowedActions`에 `RESTART`)이면 이 API로 미리 물어, `ready`가 false면 「서비스 복구」 버튼을 막고 환경마다 이유와 할 일을 안내 상자로 보여 줍니다. 작업 기록을 남기지 않습니다.
+
+```json
+{ "data": { "ready": false, "blockers": [ { "env": "DEV", "reason": "관리자가 중단한 뒤 확인용 주소에서 정상으로 뜬 확인용 배포가 없습니다.", "action": "담당자가 문제를 고쳐 확인용 배포를 성공시킨 뒤 재시작해야 합니다." } ] } }
+```
+
+- 앱이 없으면 404 `ERR-PROJ-01`, 배포 플랫폼에 묻지 못하면 502 `ERR-COMMON-07`. 화면은 묻지 못하면 버튼을 막지 않고, OPS-07이 다시 점검합니다.
+
+### OPS-21 실패한 release 정리
+
+`POST /api/v1/admin/services/{projectId}/dev-release/revert` · 관리자 · 본문 없음. 기능 명세 9.3.10, S15P31A406-399. 확인용 주소가 실패한 확인용 배포의 release를 가리키면 배포 플랫폼 INT-13으로 배포 정의를 마지막으로 정상 기동한 release로 되돌립니다. 바로 끝나는 요청이라 200이고 정리 작업 기록(`lifecycle_event`)을 남기지 않습니다.
+
+```json
+{ "data": { "projectId": 12, "revertedFrom": "12-5f0c...", "revertedTo": "12-3a9b..." } }
+```
+
+- 배포 플랫폼이 거절하면(이미 정상 release를 가리킴, 정상 release·테스트 DB 없음, 정리 작업·공개 심사·확인용 배포 진행 중) 409 `ERR-SVC-04`이고 `fields`에 `{ field: 배포 플랫폼 오류 코드, reason: 이유 }`를 담습니다. 앱이 없으면 404 `ERR-PROJ-01`, 배포 플랫폼에 묻지 못하면 502 `ERR-COMMON-07`.
+
 ### LC-04 백업 복구
 
 `POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 응답은 공통 202(`"operation": "RESTORE"`). 기능 명세 9.3.12.
@@ -543,6 +567,7 @@ id: G-01
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 미접속이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
 | `ERR-SVC-03` | 409 | 재시작 전 점검에서 띄울 수 없는 환경이 있음(OPS-07). `fields`에 환경마다 이유와 할 일 | 신규(S15P31A406-398) |
+| `ERR-SVC-04` | 409 | 배포 플랫폼이 실패한 release 정리를 거절함(OPS-21). `fields`에 배포 플랫폼 오류 코드와 이유 | 신규(S15P31A406-399, 팀 API 명세에 반영함) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
 | `ERR-LOG-03` | 503 | Loki 주소가 없어 앱 로그(INT-06)를 조회할 수 없음 | 신규(팀 API 명세에 반영함, 배포 플랫폼 LOG-01과 같은 코드) |
 
@@ -558,13 +583,14 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 심사 취소 | **구현됨(S15P31A406-237)**(DEP-05는 요청자 전용 회수, 반려 APR-05는 없앰) | 중단 2단계 | `POST /internal/v1/projects/{projectId}/publish-requests/cancel` `{ reason, actorId }`(204). 승인 대기 요청을 DEP-05와 같은 `CANCELED`로 끝내고 `closed_at`을 남김. 심사 판정이 아니라 `reviewer_id`는 비움. `reason`·`actorId`(시스템이면 `null`)는 배포 플랫폼 로그에 남김. 승인 대기 요청이 없으면 아무것도 하지 않고 성공(멱등)(S15P31A406-289) |
 | 서빙 전환 | **만들지 않음**(10/28 결정) | — | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중단 진행 중인 앱을 막음(기능 명세 미결 18, 협의 #15). 배포 플랫폼 라우팅 차트에는 중단 안내 모드가 없음 |
 | 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중단 5단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6). 확인용 주소를 다시 켤 때는 마지막으로 정상 기동한 release로 띄움(S15P31A406-398) |
+| 실패한 release 정리 | **구현됨(S15P31A406-399)** | OPS-21 | `POST /internal/v1/projects/{projectId}/dev-release/revert`(팀 INT-13). 확인용 주소를 마지막으로 정상 기동한 release로 되돌리고 `{ revertedFrom, revertedTo }`(200). 거절은 409(ERR-DEP-15·16·13·08·03, ERR-SVC-01) |
 | 재시작 전 점검·기동 실패 감지 | **구현됨(S15P31A406-398)** | 재시작 시작 전, 기동 확인 | `GET /internal/v1/projects/{projectId}/restart-check`(띄울 수 없는 환경의 이유와 할 일), `GET /internal/v1/projects/{projectId}/startup-failure?env=&since=`(기동 실패 원인). 배포 플랫폼 INT-07·08 |
 | 런타임 상태 조회 | **만들지 않음**(10/28) | 정합화 | 서빙 전환을 인증 서버가 맡으므로 서빙 정합화가 필요 없음. 운영 관리의 서빙 정합화도 없앰(S15P31A406-237) |
 | 자원 제거 | **구현됨(S15P31A406-237)**, 비활성 앱도 받게 바꿈(S15P31A406-373) | 최종 정리(9.3.14) | `DELETE /internal/v1/projects/{projectId}/resources`(204, 팀 INT-04). 프로젝트 삭제와 같은 `AppResourceService`로 앱 디렉터리(두 환경의 pod·주소), 정적 앱 파일, 앱 환경 변수를 한 번에 지움. 데이터·이미지·저장소는 남김. 최종 정리 때 앱이 이미 `DISPOSED`이므로 비활성 앱도 지움(없는 앱만 404) |
 | 재배포 | **만들지 않음**(정리 2단계, [ADR 0033](../docs/wiki/02-architecture/adr/0033-two-stage-inactive-cleanup.md)) | — | 백업 복구(LC-04)는 비활성화 때 실행 자원을 남겨 두어 재시작(OPS-07)으로 돌아가므로 필요 없음 |
 | 앱 백업 실행 | **없음**(볼륨이 정해지면, 10/28 확인) | `FE_BE_DB` 비활성화 3단계 | 지금 앱 차트에 데이터 볼륨이 없어 pod 안 DB는 중단(pod 0개) 때 사라짐. 볼륨을 두기로 하면 비활성화 때 볼륨에서 덤프하는 방법을 그때 정함(기능 명세 미결 13) |
 | 데이터 볼륨·설정 삭제 | **없음**(지울 것 없음, 10/28 확인) | 비활성화(데이터 볼륨), 최종 정리(설정) | 지금 앱 차트에 데이터 볼륨과 앱 설정·비밀정보가 없음. 생기면 그때 정함 |
-| 배포 거부 규칙 | **구현됨(S15P31A406-318)** | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01(개발 배포)·DEP-02(공개 심사 요청)·APR-03(공개 승인)을 409 `ERR-SVC-01`로 거부. 승인은 `app.status`를 `OPERATING`으로 바꾸므로 앱 행 잠금 안에서 확인(앱 → 요청 순서로 잠금). 진행 중 여부는 공유 DB 함수 `ops_app_current_operation`(인증 서버와 같은 기준). 보완 요청은 받음 |
+| 배포 거부 규칙 | **구현됨(S15P31A406-318)** | — | `STOPPED` 이후·진행 중 작업이 있는 앱의 DEP-01(개발 배포)·DEP-02(공개 심사 요청)·APR-03(공개 승인)을 409 `ERR-SVC-01`로 거부. 승인은 `app.status`를 `OPERATING`으로 바꾸므로 앱 행 잠금 안에서 확인(앱 → 요청 순서로 잠금). 진행 중 여부는 공유 DB 함수 `ops_app_current_operation`(인증 서버와 같은 기준). 보완 요청은 받음 S15P31A406-399부터 중단을 마친(`STOPPED`) 앱은 거부하지 않음: 확인용 배포는 확인용 주소만 다시 띄우고, 공개 승인은 새 버전으로 다시 운영(`OPERATING`, 사용 기한 + 30일, 데이터 권한 재부여). 진행 중 작업·보관(`ARCHIVED`)만 409 |
 
 ADR 0011(제안)이 채택되면 Helm release가 배포 단위가 되므로, 위 런타임 제어 API의 `env` 파라미터는 "그 앱의 모든 pod"를 다루는 앱 단위로 바꿉니다(기능 명세 미결 17).
 

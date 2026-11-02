@@ -67,20 +67,39 @@ class ApprovalApiTest(
     }
 
     @Test
-    fun `중지된 앱이나 운영 관리가 정리 중인 앱은 승인하지 않고 보완 요청은 할 수 있다`() {
+    fun `보관된 앱이나 운영 관리가 정리 중인 앱은 승인하지 않고 보완 요청은 할 수 있다`() {
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOP_STARTED')", projectId)
         decide("approve", reviewerId).andExpect { error(409, "ERR-SVC-01") }
         assertEquals("PENDING", savedRequest()["status"])
 
         jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", projectId)
-        jdbcTemplate.update("UPDATE app SET status = 'STOPPED' WHERE app_id = ?", projectId)
+        jdbcTemplate.update("UPDATE app SET status = 'ARCHIVED' WHERE app_id = ?", projectId)
         // 앞 요청이 테스트 트랜잭션에 올린 앱 엔티티를 비워, JDBC로 바꾼 상태를 다시 읽게 한다(실제 요청은 요청마다 트랜잭션이 따로임).
         entityManager.clear()
         decide("approve", reviewerId).andExpect { error(409, "ERR-SVC-01") }
-        assertEquals(mapOf("status" to "STOPPED", "deploy_image_name" to null), savedApp())
+        assertEquals(mapOf("status" to "ARCHIVED", "deploy_image_name" to null), savedApp())
 
-        decide("request-changes", reviewerId, """{"reason": "중지된 앱입니다"}""").andExpect { status { isOk() } }
+        decide("request-changes", reviewerId, """{"reason": "보관된 앱입니다"}""").andExpect { status { isOk() } }
         assertEquals("CHANGE_REQUIRED", savedRequest()["status"])
+    }
+
+    @Test
+    fun `중지된 앱을 승인하면 새 버전으로 다시 운영하고 사용 기한을 30일로 새로 잡는다`() {
+        jdbcTemplate.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'STOPPED')", projectId)
+        jdbcTemplate.update("UPDATE app SET status = 'STOPPED', expires_at = now() - interval '60 days' WHERE app_id = ?", projectId)
+        entityManager.clear()
+
+        decide("approve", reviewerId).andExpect { status { isOk() } }
+
+        assertEquals("APPROVED", savedRequest()["status"])
+        assertEquals(mapOf("status" to "OPERATING", "deploy_image_name" to "gscode/oil-stock:1.0.0"), savedApp())
+        val days =
+            jdbcTemplate.queryForObject(
+                "SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int FROM app WHERE app_id = ?",
+                Int::class.java,
+                projectId,
+            )
+        assertEquals(30, days)
     }
 
     @Test

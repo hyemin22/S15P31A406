@@ -98,10 +98,19 @@ class StopProcedure(
                 "관리자가 중단했습니다.\n중단한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
             }
         val disposeOn = LocalDate.now(clock).plusDays(DISPOSE_AFTER_DAYS)
+        // 관리자가 중단한 앱은 담당자가 고쳐 다시 배포하는 절차를 안내한다(S15P31A406-399). 확인용 배포를 하면 삭제 예정일이 미뤄진다.
+        val next =
+            if (actor == null) {
+                "다시 쓰려면 관리자에게 복구를 요청하세요."
+            } else {
+                "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
+                    "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
+                    "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
+            }
         notificationSender.send(
             NotificationMessage.forApp(
                 NotificationMessage.title("중단", app.name),
-                "$cause\n앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: $disposeOn\n다시 쓰려면 관리자에게 복구를 요청하세요.",
+                "$cause\n앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: $disposeOn\n$next",
                 operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = actor == null),

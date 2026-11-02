@@ -77,7 +77,8 @@ class DevDeployStatusService(
      *
      * 커밋했고 Argo CD 반영 알림을 받을 수 있으면 반영 중, 아니면(배포 정의 저장소·Argo CD 웹훅 설정 없음, digest 없는 산출물) 바로 성공입니다.
      * 공개 심사 중에는 개발 pod가 심사 대상이므로 이미지를 바꾸지 않고 빌드만 성공으로 둡니다(DEP-06의 개발 배포 단계 NOT_RUN과 같음).
-     * 운영 관리가 중지했거나 정리 작업이 진행 중인 앱도 같습니다. 중지 전에 시작한 빌드가 중지 뒤에 끝나 새 release를 커밋하면 pod가 다시 뜨기 때문입니다([AppCleanupGuard]).
+     * 운영 관리 정리 작업이 진행 중인 앱도 같습니다. 중지 도중에 끝난 빌드가 새 release를 커밋하면 pod가 다시 뜨기 때문입니다([AppCleanupGuard]).
+     * 중지를 마친(`STOPPED`) 앱은 확인용 배포를 받으므로 반영합니다(S15P31A406-399). 새 release만 뜨고 공개 주소의 release는 멈춘 채입니다.
      * 사용자가 취소한 최근 배포는 취소 직전에 빌드가 끝났더라도 반영하지 않습니다.
      */
     fun applyBuildResult(
@@ -113,7 +114,7 @@ class DevDeployStatusService(
             return
         }
         if (appCleanupGuard.isInCleanup(app)) {
-            log.warn("운영 관리가 중지했거나 정리 중인 앱이라 개발 배포 이미지를 바꾸지 않습니다. projectId={} imageName={}", app.id, imageName)
+            log.warn("운영 관리 정리 작업이 진행 중인 앱이라 개발 배포 이미지를 바꾸지 않습니다. projectId={} imageName={}", app.id, imageName)
             app.advanceDevelopDeploy(id, DevelopDeployStatus.SUCCEEDED)
             return
         }

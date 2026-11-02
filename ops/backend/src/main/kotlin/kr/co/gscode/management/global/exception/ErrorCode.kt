@@ -24,6 +24,7 @@ enum class ErrorCode(
     INVALID_SERVICE_STATE(HttpStatus.CONFLICT, "ERR-SVC-01", "현재 상태에서 수행할 수 없는 작업입니다."),
     NOT_EXTENDABLE(HttpStatus.CONFLICT, "ERR-SVC-02", "연장 대상이 아닌 서비스입니다."),
     RESTART_BLOCKED(HttpStatus.CONFLICT, "ERR-SVC-03", "재시작 전 점검에서 띄울 수 없는 환경이 있어 재시작하지 않았습니다."),
+    DEV_RELEASE_NOT_REVERTED(HttpStatus.CONFLICT, "ERR-SVC-04", "실패한 release를 정리하지 않았습니다."),
 
     RULE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-02", "요청한 규칙 묶음 버전을 찾을 수 없습니다."),
     RULE_BASE_CHANGED(HttpStatus.CONFLICT, "ERR-RULE-04", "그사이 현재 규칙 묶음이 바뀌었습니다."),

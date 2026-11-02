@@ -148,7 +148,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app.dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
 | `deploy_image_name` | VARCHAR(255) | | | 운영 배포 이미지. 공개 배포를 승인하면 심사한 이미지(`publish_request.image_name`)로 바꿉니다. |
 | `develop_image_name` | VARCHAR(255) | | | 개발 배포 이미지 |
-| `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시 |
+| `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시. 운영 관리가 가동 중인 앱의 접속 기록으로 바꾸고, 중지된 앱에 확인용 배포를 요청하면 배포 플랫폼이 요청 시각으로 남깁니다(중단 앱 삭제 예정일 기준, S15P31A406-399) |
 | `expires_at` | TIMESTAMPTZ | | | 사용 기간 만료일(연장 시 갱신) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
@@ -444,4 +444,4 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 ### 2026-10-30 Lifecycle 변경(0015)
 
-새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다.
+새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다. 중단 중 확인용 배포를 하면 삭제 기준일이 중지일과 그 배포일(`app.last_accessed_at`) 중 늦은 날이 됩니다([DB 변경 0016](db-changes/0016-2026-11-02-stopped-app-redeploy-dispose-date.md), S15P31A406-399).

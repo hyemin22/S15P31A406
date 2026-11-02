@@ -121,3 +121,26 @@ data class OperationStartedResponse(
 ) {
     val status = OperationStatus.IN_PROGRESS
 }
+
+/**
+ * 재시작 전 점검 조회(OPS-20, S15P31A406-399)입니다. [ready]가 false면 서비스 상세의 「서비스 복구」 버튼을 막고 [blockers]를 보여 줍니다.
+ * 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 [ready]가 됩니다.
+ */
+data class RestartCheckResponse(
+    val ready: Boolean,
+    val blockers: List<RestartBlockerItem>,
+)
+
+/** 재시작하면 띄울 수 없는 환경 하나의 이유([reason])와 할 일([action])입니다. */
+data class RestartBlockerItem(
+    val env: AppEnv,
+    val reason: String,
+    val action: String,
+)
+
+/** 실패한 release 정리(OPS-21, S15P31A406-399) 결과입니다. 확인용 주소가 [revertedFrom]에서 [revertedTo](마지막 정상 release)로 바뀌었습니다. */
+data class DevReleaseRevertResponse(
+    val projectId: Long,
+    val revertedFrom: String,
+    val revertedTo: String,
+)

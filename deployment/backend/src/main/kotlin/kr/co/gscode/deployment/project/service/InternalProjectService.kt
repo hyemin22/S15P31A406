@@ -1,5 +1,7 @@
 package kr.co.gscode.deployment.project.service
 
+import kr.co.gscode.deployment.appdb.AppDatabaseRepository
+import kr.co.gscode.deployment.appdb.AppDatabaseStatus
 import kr.co.gscode.deployment.gitlab.GitLabAccessLevel
 import kr.co.gscode.deployment.gitlab.GitLabClient
 import kr.co.gscode.deployment.global.config.AccessCacheNotifications
@@ -13,6 +15,7 @@ import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.dto.DeployEnvironmentResponse
 import kr.co.gscode.deployment.project.dto.DeployInfoResponse
+import kr.co.gscode.deployment.project.dto.DevReleaseRevertResponse
 import kr.co.gscode.deployment.project.dto.ResourceLimitsResponse
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
@@ -37,6 +40,8 @@ class InternalProjectService(
     private val resourceLimits: AppResourceLimitsProperties,
     private val deployManifestService: DeployManifestService,
     private val appResourceService: AppResourceService,
+    private val appCleanupGuard: AppCleanupGuard,
+    private val appDatabaseRepository: AppDatabaseRepository,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -121,6 +126,34 @@ class InternalProjectService(
             app.developImageName = it
             accessCache.appsChanged()
         }
+    }
+
+    /**
+     * 운영 관리 「실패한 release 정리」(S15P31A406-399): 확인용 주소가 실패한 release를 가리키면 배포 정의를 마지막으로 정상 기동한 release로 되돌리고,
+     * 앱의 개발 배포 이미지도 그 release의 것으로 맞춥니다([DeployManifestService.revertDevRelease]). 앱 행을 잠그고 배포 정의에 커밋합니다.
+     * 되돌린 release를 띄우면 그 release의 테스트 DB가 지금 쓰이는(`ACTIVE`) DB여야 합니다. 중지된 앱처럼 멈춘 채 되돌리면 재시작의 DB 복원이 되살립니다.
+     *
+     * @throws BusinessException 앱이 없거나 폐기됐을 때 (404, ERR-PROJ-01), 운영 관리 작업이 진행 중일 때 (409, ERR-SVC-01),
+     * 공개 심사 중일 때 (409, ERR-DEP-08), 확인용 배포가 진행 중일 때 (409, ERR-DEP-03), 정상 release가 없을 때 (409, ERR-DEP-13),
+     * 이미 정상 release를 가리키거나 되돌릴 확인용 주소가 없을 때 (409, ERR-DEP-15), 되돌린 release의 테스트 DB가 없을 때 (409, ERR-DEP-16),
+     * 배포 정의 저장소를 읽거나 커밋하지 못했을 때 (502, ERR-COMMON-07)
+     */
+    @Transactional
+    fun revertDevRelease(projectId: Long): DevReleaseRevertResponse {
+        val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        appCleanupGuard.requireNoRunningOperation(app)
+        if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
+            throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)
+        }
+        if (app.developDeployStatus?.inProgress == true) throw BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS)
+        val revert =
+            deployManifestService.revertDevRelease(app) { database ->
+                appDatabaseRepository.findByName(projectId, database.name)?.status == AppDatabaseStatus.ACTIVE
+            } ?: throw BusinessException(ErrorCode.DEV_RELEASE_ALREADY_HEALTHY)
+        revert.manifest.reference?.let { app.developImageName = it }
+        accessCache.appsChanged()
+        log.info("확인용 주소의 실패한 release를 정리했습니다. projectId={} from={} to={}", projectId, revert.revertedFrom, revert.manifest.release)
+        return DevReleaseRevertResponse(revert.revertedFrom, revert.manifest.release)
     }
 
     /**
