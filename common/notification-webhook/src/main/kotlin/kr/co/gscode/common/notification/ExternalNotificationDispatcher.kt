@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClientResponseException
 /**
  * 외부 채널 발송을 맡습니다(기능 명세서 9.4.1). 운영 관리와 배포 플랫폼이 [NotificationWebhookConfiguration]으로 등록해 함께 씁니다.
  * 실제 알림은 커밋 뒤 비동기로 보내고 실패하면 재시도합니다. 끝내 실패해도 호출한 쪽 처리와 플랫폼 알림에는 영향이 없습니다.
+ * 받는 쪽이 요청을 거절한 실패(408·429를 뺀 4xx: 만료된 webhook URL, 잘못된 본문)는 다시 보내도 같으므로 재시도하지 않습니다.
  *
  * @param executor 발송을 맡길 실행기. 앱에서는 Spring Boot의 `applicationTaskExecutor`입니다.
  */
@@ -27,6 +28,7 @@ class ExternalNotificationDispatcher(
                 .builder()
                 .maxRetries(properties.retry.maxRetries)
                 .delay(properties.retry.delay)
+                .predicate(::retryable)
                 .build(),
         )
 
@@ -69,7 +71,7 @@ class ExternalNotificationDispatcher(
             retryTemplate.execute<Unit> { channel.send(message) }
         } catch (e: RetryException) {
             log.warn(
-                "{} 알림을 {}회 재시도했지만 보내지 못했습니다. 플랫폼 알림만 남습니다. title={}",
+                "{} 알림을 보내지 못했습니다(재시도 최대 {}회, 받는 쪽이 거절한 4xx는 재시도 안 함). 플랫폼 알림만 남습니다. title={}",
                 channel.name,
                 properties.retry.maxRetries,
                 message.title,
@@ -78,12 +80,22 @@ class ExternalNotificationDispatcher(
         }
     }
 
+    /** 다시 보내면 성공할 수 있는 실패인지 봅니다. 받는 쪽이 요청을 거절한 4xx는 408(시간 초과)·429(요청 과다)만 다시 보냅니다. */
+    private fun retryable(e: Throwable): Boolean {
+        val status = (e as? RestClientResponseException)?.statusCode ?: return true
+        return !status.is4xxClientError() || status.value() in RETRYABLE_CLIENT_ERRORS
+    }
+
     /** 응답에 담을 실패 원인입니다. webhook URL 같은 비밀값이 섞이지 않게 상태 코드나 예외 종류만 씁니다. */
     private fun failureSummary(e: Exception): String =
         when (e) {
             is RestClientResponseException -> "HTTP ${e.statusCode.value()}"
             else -> e.javaClass.simpleName
         }
+
+    private companion object {
+        val RETRYABLE_CLIENT_ERRORS = setOf(408, 429)
+    }
 }
 
 /** 채널 하나의 발송 결과입니다(NOTI-04 응답). */
