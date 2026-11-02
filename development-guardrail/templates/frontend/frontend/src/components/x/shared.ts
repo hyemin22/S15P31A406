@@ -12,12 +12,7 @@ import {
 } from 'vue'
 
 export type XButtonColor = 'primary' | 'neutral' | 'warning' | 'success' | 'error'
-export type XBadgeColor =
-  | XButtonColor
-  | 'info'
-  | 'serious'
-  | 'challenge'
-  | 'disabled'
+export type XBadgeColor = XButtonColor | 'info' | 'serious' | 'challenge' | 'disabled'
 export type XToastColor = 'blue' | 'warning' | 'success' | 'error'
 export type XSize = 'xsmall' | 'small' | 'medium' | 'large'
 export type XGap =
@@ -56,6 +51,36 @@ let uid = 0
 export function useXId(prefix = 'x'): string {
   uid += 1
   return `${prefix}-${uid}`
+}
+
+let closeOpenMenu: (() => void) | null = null
+/**
+ * 드롭다운 목록은 한 번에 하나만 엽니다. [open]이 켜지면 앞서 열린 다른 목록을 닫습니다.
+ * x-dropdown(선택 상자)과 x-multi-dropdown(팝오버)은 바깥 클릭을 다르게 처리해, 서로를 누르면 둘 다 열린 채 남을 때가 있습니다.
+ * 다른 목록 때문에 닫힐 때는 포커스를 제 트리거로 돌리지 않습니다. 돌리면 막 열린 목록이 바깥 포커스로 보고 닫힙니다.
+ * 반환한 onCloseAutoFocus를 목록 내용의 close-auto-focus에 겁니다.
+ */
+export function useExclusiveMenu(open: Ref<boolean>) {
+  let closedByOther = false
+  const close = () => {
+    closedByOther = true
+    open.value = false
+  }
+  watch(open, (value) => {
+    if (value) {
+      closedByOther = false
+      if (closeOpenMenu && closeOpenMenu !== close) closeOpenMenu()
+      closeOpenMenu = close
+    } else if (closeOpenMenu === close) closeOpenMenu = null
+  })
+  onBeforeUnmount(() => {
+    if (closeOpenMenu === close) closeOpenMenu = null
+  })
+  function onCloseAutoFocus(event: Event) {
+    if (closedByOther) event.preventDefault()
+    closedByOther = false
+  }
+  return { onCloseAutoFocus }
 }
 
 /** items의 글자·값 키를 item-text / item-value로 바꿀 수 있습니다. */

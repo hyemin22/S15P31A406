@@ -122,7 +122,8 @@ describe('AppManagementView', () => {
     const repo = rows[0]?.get(`a[href="${PENDING.repoWebUrl}"]`)
     expect(repo?.attributes('target')).toBe('_blank')
     expect(repo?.attributes('rel')).toBe('noopener noreferrer')
-    expect(wrapper.text()).toContain('1 / 2')
+    expect(wrapper.get('button[aria-label="1페이지"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('button[aria-label="2페이지"]').exists()).toBe(true)
   })
 
   it('앱 이름은 배포 포털의 앱 상세로 보내고, 포털 주소가 없으면 이름만 보여 준다', async () => {
@@ -181,14 +182,13 @@ describe('AppManagementView', () => {
     expect(getAdminApps).toHaveBeenCalledTimes(2)
   })
 
-  it('다음 · 이전 버튼으로 페이지를 넘긴다', async () => {
+  it('쪽 번호로 페이지를 넘긴다', async () => {
     const { wrapper } = await mountView()
 
-    const next = wrapper.findAll('button').find((button) => button.text() === '다음')
-    await next?.trigger('click')
+    await wrapper.get('button[aria-label="2페이지"]').trigger('click')
     await flushPromises()
     expect(lastQuery()).toMatchObject({ page: 2 })
-    expect(wrapper.text()).toContain('2 / 2')
+    expect(wrapper.get('button[aria-label="2페이지"]').attributes('aria-current')).toBe('page')
   })
 
   it('조건에 맞는 앱이 없으면 안내를 보여 준다', async () => {

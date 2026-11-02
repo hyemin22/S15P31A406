@@ -329,6 +329,7 @@ describe('ServiceListView', () => {
     )
   })
 
+  // 로컬에서는 0.2초 남짓이지만 붐비는 CI 러너에서 기본 제한 5초를 넘긴 적이 있어 이 테스트만 15초로 둡니다.
   it('상태를 여러 개 고르고 검색하면 목록 순서대로 쿼리에 넣고, 개발 중·운영 중이면 가동 카드를 표시한다', async () => {
     const { wrapper, router } = await mountView()
 
@@ -343,7 +344,7 @@ describe('ServiceListView', () => {
       expect.objectContaining({ status: ['DEVELOPING', 'OPERATING'], page: 1 }),
     )
     expect(card(wrapper, '가동')?.attributes('aria-pressed')).toBe('true')
-  })
+  }, 15_000)
 
   it('앱 타입을 여러 개 고르고 검색하면 그 타입들로 다시 불러오고, 비활성은 상태 목록에 없다', async () => {
     const { wrapper, router } = await mountView()

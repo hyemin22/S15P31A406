@@ -25,7 +25,8 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { StatusTone } from '@/components/common/StatusBadge.vue'
 
-const PAGE_SIZE = 20
+// 1080p 화면(100%)에서 내 알림과 알림 채널 확인이 스크롤 없이 함께 보이도록 5개씩 넘깁니다.
+const PAGE_SIZE = 5
 
 const CHANNEL_LABEL: Record<string, string> = {
   PLATFORM: '플랫폼 알림',
@@ -36,7 +37,7 @@ const CHANNEL_LABEL: Record<string, string> = {
 const CHANNEL_STATUS: Record<ChannelStatus, { label: string; tone: StatusTone }> = {
   SENT: { label: '보냄', tone: 'success' },
   FAILED: { label: '실패', tone: 'danger' },
-  DISABLED: { label: '설정 안 됨', tone: 'neutral' },
+  DISABLED: { label: '설정 안 됨', tone: 'disabled' },
 }
 
 // 알림 채널 확인 표의 줄입니다. 보내기 전에도 모두 보여 주고, 채널마다 따로 보낼 수 있습니다.
@@ -260,17 +261,18 @@ function channelDetail(result: ChannelResult): string {
   return result.detail ?? ''
 }
 
+// 샘플 그리드처럼 알림 · 내용(긴 글)만 칸 왼쪽에, 나머지 짧은 값은 가운데 맞춥니다.
 const NOTIFICATION_COLUMNS: XTableColumn[] = [
-  { key: 'status', label: '상태', width: '96px' },
+  { key: 'status', label: '상태', width: '96px', align: 'center' },
   { key: 'title', label: '알림' },
-  { key: 'createdAt', label: '받은 시각', width: '144px', nowrap: true },
+  { key: 'createdAt', label: '받은 시각', width: '144px', align: 'center', nowrap: true },
 ]
 
 const TEST_COLUMNS: XTableColumn[] = [
-  { key: 'channel', label: '채널', width: '144px' },
-  { key: 'result', label: '결과', width: '128px' },
+  { key: 'channel', label: '채널', width: '144px', align: 'center' },
+  { key: 'result', label: '결과', width: '128px', align: 'center' },
   { key: 'detail', label: '내용' },
-  { key: 'send', label: '따로 보내기', width: '160px', align: 'right' },
+  { key: 'send', label: '따로 보내기', width: '160px', align: 'center' },
 ]
 </script>
 
@@ -318,10 +320,11 @@ const TEST_COLUMNS: XTableColumn[] = [
         :loading="!loaded"
         :aria-busy="loading"
         :class="{ 'notification-table--stale': loading && loaded }"
+        grid
         caption="내 알림"
       >
         <template #cell-status="{ row }">
-          <StatusBadge :tone="row.checkedAt === null ? 'info' : 'neutral'">
+          <StatusBadge :tone="row.checkedAt === null ? 'primary' : 'disabled'">
             {{ row.checkedAt === null ? '안 읽음' : '읽음' }}
           </StatusBadge>
         </template>
@@ -348,7 +351,7 @@ const TEST_COLUMNS: XTableColumn[] = [
     </x-box>
 
     <!-- 마지막 쪽의 알림을 모두 읽어 쪽이 줄어도 돌아갈 수 있게 공통 쪽 이동을 씁니다. -->
-    <x-box auto-layout="row" justify="end">
+    <x-box auto-layout="row" justify="center">
       <ListPagination
         :page="page"
         :page-count="totalPages"
@@ -396,7 +399,13 @@ const TEST_COLUMNS: XTableColumn[] = [
       />
     </div>
     <p v-if="testError" role="alert" class="x-fc--error">{{ testError }}</p>
-    <x-table :columns="TEST_COLUMNS" :rows="testRows" row-key="channel" caption="알림 채널 확인">
+    <x-table
+      :columns="TEST_COLUMNS"
+      :rows="testRows"
+      row-key="channel"
+      grid
+      caption="알림 채널 확인"
+    >
       <template #cell-channel="{ row }">{{ channelLabel(row.channel) }}</template>
       <template #cell-result="{ row }">
         <StatusBadge

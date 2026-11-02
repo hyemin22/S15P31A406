@@ -8,6 +8,7 @@ import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
 import { useUnreadNotifications } from './unreadNotifications'
 import AppNavigation from './AppNavigation.vue'
+import UserInfoDialog from './UserInfoDialog.vue'
 
 interface NavItem {
   label: string
@@ -95,6 +96,7 @@ const route = useRoute()
 const router = useRouter()
 const session = getSession()
 const { info, loggingOut, error } = session
+const userInfoOpen = ref(false)
 const navigation = computed(() =>
   NAV_GROUPS.map((group) => ({
     ...group,
@@ -193,13 +195,20 @@ function isActive(item: NavItem): boolean {
             {{ unreadBadge }}
           </span>
         </RouterLink>
-        <RouterLink to="/account" class="app-gnb__item app-gnb__account" aria-label="내 정보">
+        <!-- 내 정보는 사용자 정보 창으로 엽니다(S15P31A406-417). /account 주소는 같은 내용을 화면으로 보여 줍니다. -->
+        <button
+          type="button"
+          class="app-gnb__item app-gnb__account"
+          aria-label="내 정보"
+          aria-haspopup="dialog"
+          @click="userInfoOpen = true"
+        >
           <span class="app-gnb__avatar"><x-icon icon="user-01" /></span>
           <span class="app-gnb__who"
             ><span class="app-gnb__member">{{ info?.name }}</span
             ><span class="app-gnb__role">{{ roleName }}</span></span
           >
-        </RouterLink>
+        </button>
         <x-button
           shape="borderless"
           icon="log-out-01"
@@ -242,6 +251,7 @@ function isActive(item: NavItem): boolean {
       </p>
       <RouterView />
     </main>
+    <UserInfoDialog v-model:open="userInfoOpen" :logging-out="loggingOut" @logout="logout" />
   </div>
 </template>
 
@@ -348,6 +358,10 @@ function isActive(item: NavItem): boolean {
 .app-gnb__account {
   min-width: 0;
   padding: 0 var(--x-spacing-sm) 0 var(--x-spacing-xs);
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 .app-gnb__avatar {
   display: inline-flex;
