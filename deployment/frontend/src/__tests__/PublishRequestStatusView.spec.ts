@@ -114,6 +114,22 @@ describe('PublishRequestStatusView', () => {
     expect(scope.find('input').exists()).toBe(false)
   })
 
+  it('공개된 버전과 같은 버전의 요청이면 공개 범위 · 사용 데이터만 심사한다고 알린다', async () => {
+    const same = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(200, { data: { ...PENDING, sameVersion: true } }),
+      ),
+    )
+    const notice = same.find('[data-testid="same-version-notice"]')
+    expect(notice.text()).toContain('코드는 공개된 버전과 같습니다')
+    expect(notice.text()).toContain('공개 범위 · 사용 데이터만 바뀌어 심사합니다.')
+
+    const updated = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
+    )
+    expect(updated.find('[data-testid="same-version-notice"]').exists()).toBe(false)
+  })
+
   it('공개 범위가 없는 지난 요청과 사내 전체만 고른 요청은 「사내 전체」로 보여 준다', async () => {
     const legacy = await mountStatus(
       vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),

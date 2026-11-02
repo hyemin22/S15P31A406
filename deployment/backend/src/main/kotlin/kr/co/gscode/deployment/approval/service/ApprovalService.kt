@@ -8,10 +8,12 @@ import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.manifest.RouteEnv
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.notification.service.ReviewResultNotifier
+import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
@@ -96,6 +98,10 @@ class ApprovalService(
      * ERR-COMMON-07(502)로 응답합니다. 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
      * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
      *
+     * 지금 공개된 버전과 같은 버전의 요청(S15P31A406-423)은 코드가 그대로이므로 이미지·release를 바꾸지 않고(승격 커밋 없음), 승인한 요청의
+     * 공개 범위(가장 최근 승인 요청의 값)와 데이터 권한만 반영합니다. 앱 DB를 쓰는 앱도 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB를 그대로 씁니다
+     * ([AppDatabasePromoter.applies]). 중지된 앱은 승인과 함께 지금 공개 release를 다시 켜([DeployManifestService.setRunning]) 운영합니다.
+     *
      * 앱 DB를 쓰는 앱([AppDatabasePromoter.applies])의 승인은 비동기 전환입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절).
      * 요청을 PROMOTING으로 두고 바로 돌려주며(APR-03 202), 공개 DB 복제·마이그레이션·재시작·주소 전환이 끝나면 승인(APPROVED)과 알림,
      * 실패하면 PROMOTION_FAILED와 실패 알림입니다. 앱은 전환을 마칠 때 운영 중이 됩니다.
@@ -127,8 +133,13 @@ class ApprovalService(
         }
         request.decide(decision, reviewer, comment, decidedAt)
         if (decision == ReviewDecision.APPROVE) {
-            request.app.publish(request.imageName, request.requestedDataSources, decidedAt)
-            deployManifestService.promote(request.app, request.imageName)
+            val sameVersion = request.imageName == app.deployImageName
+            val stopped = app.status == AppStatus.STOPPED
+            app.publish(request.imageName, request.requestedDataSources, decidedAt)
+            when {
+                !sameVersion -> deployManifestService.promote(app, request.imageName)
+                stopped -> deployManifestService.setRunning(app, RouteEnv.PROD, running = true)
+            }
             accessCache.appsChanged()
         }
         reviewResultNotifier.notify(request, decision)

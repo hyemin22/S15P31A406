@@ -43,6 +43,7 @@ class ReleaseCommitService(
 
     /**
      * 소유자와 관리자가 볼 수 있습니다. 머지 커밋은 머지한 커밋과 내용이 겹치므로 빼고, 최근 커밋부터 [MAX_COMMITS]개까지 줍니다.
+     * 확인용 버전이 공개된 버전과 같으면 바뀐 커밋이 없으므로 빈 목록입니다(S15P31A406-423).
      * 확인용 버전이나 이전 공개 버전의 커밋을 찾지 못하면 ERR-DEP-11입니다(배포 정의 저장소 설정이 없거나 Jenkins 빌드 기록 보관 기간이 지난 경우).
      */
     fun commits(
@@ -56,7 +57,10 @@ class ReleaseCommitService(
         val repoPath = app.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
         val imageName = app.developImageName ?: throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
         val previousImageName = app.deployImageName
-        if (previousImageName == imageName) throw BusinessException(ErrorCode.RELEASE_VERSION_ALREADY_PUBLISHED)
+        // 공개된 버전과 같은 버전의 공개 요청(공개 범위·사용 데이터만 바꿈, S15P31A406-423)은 바뀐 커밋이 없습니다.
+        if (previousImageName == imageName) {
+            return ReleaseCommitsResponse.of(projectId, imageName, previousImageName, commits = emptyList(), truncated = false)
+        }
 
         val head = builtCommit(app, imageName) ?: throw BusinessException(ErrorCode.RELEASE_COMMITS_NOT_FOUND)
         val commits =

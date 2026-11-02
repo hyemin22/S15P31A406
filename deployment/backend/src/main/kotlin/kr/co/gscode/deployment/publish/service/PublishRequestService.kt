@@ -49,7 +49,8 @@ class PublishRequestService(
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
      * 요청한 이미지가 지금 개발 환경에 배포된 이미지와 다르면 받지 않습니다(ERR-DEP-09). 화면을 연 뒤 다시 배포했거나, 아직 배포가 끝나지 않은 경우입니다.
-     * 이미 공개된 이미지와 같으면 바뀐 것이 없으므로 받지 않습니다(ERR-DEP-10). 승인 직후에는 개발·공개 환경이 같은 이미지를 가리킵니다.
+     * 이미 공개된 이미지와 같은 버전도 받습니다. 코드는 같아도 공개 범위나 사용 데이터를 바꾸거나, 중지된 앱을 코드 변경 없이 다시 운영하려는 요청입니다
+     * (S15P31A406-423). 승인하면 이미지·release는 그대로 두고 공개 범위·데이터 권한만 바꿉니다([kr.co.gscode.deployment.approval.service.ApprovalService.decide]).
      * 앱 행을 잠그고 확인하므로 같은 앱의 개발 배포 요청(DEP-01)이나 다른 공개 요청과 동시에 들어와도 규칙이 지켜집니다.
      * 운영 관리 정리 작업이 진행 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]). 중지를 마친 앱은 받습니다(S15P31A406-399).
      * 다만 확인용 주소의 release가 중지 때 멈춘 채면(중지 뒤 확인용 배포를 하지 않음) 심사할 화면이 없으므로 받지 않습니다(ERR-DEP-14).
@@ -74,7 +75,6 @@ class PublishRequestService(
         }
         val imageName = checkNotNull(request.imageName).trim()
         if (app.developImageName != imageName) throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
-        if (app.deployImageName == imageName) throw BusinessException(ErrorCode.RELEASE_VERSION_ALREADY_PUBLISHED)
         if (app.status == AppStatus.STOPPED && !deployManifestService.isDevRunning(app)) {
             throw BusinessException(ErrorCode.STOPPED_APP_NOT_REDEPLOYED)
         }

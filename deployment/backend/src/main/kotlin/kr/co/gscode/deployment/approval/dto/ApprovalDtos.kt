@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.approval.dto
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.Size
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.publish.domain.PromotionStep
@@ -50,7 +51,7 @@ data class ReviewResultResponse(
 
 /**
  * 승인 목록(APR-01)의 한 줄입니다. `newDataSourceCount`는 직전 승인에서 승인되지 않았던 요청 데이터 소스 수(화면의 「데이터 +n」)이고,
- * `firstRelease`는 같은 앱에 앞서 승인된 요청이 없는 첫 공개입니다.
+ * `firstRelease`는 같은 앱에 앞서 승인된 요청이 없는 첫 공개이고, `sameVersion`은 직전 승인과 같은 버전(공개 범위·사용 데이터만 바꿈)입니다.
  */
 data class ApprovalSummaryResponse(
     val publishRequestId: Long,
@@ -59,6 +60,12 @@ data class ApprovalSummaryResponse(
     val imageName: String,
     val requester: MemberSummary,
     val firstRelease: Boolean,
+    @field:Schema(
+        description =
+            "직전에 승인된(지금 공개된) 버전과 같은 버전의 요청이면 true입니다. 코드는 그대로이고 공개 범위·사용 데이터만 바꾸거나 " +
+                "중지된 앱을 다시 운영하려는 요청이며, 승인해도 이미지·release·공개 DB는 그대로입니다(S15P31A406-423).",
+    )
+    val sameVersion: Boolean,
     val newDataSourceCount: Int,
     val status: PublishRequestStatus,
     val requestedAt: OffsetDateTime,
@@ -77,6 +84,7 @@ data class ApprovalSummaryResponse(
             imageName = request.imageName,
             requester = MemberSummary(request.requester.id, request.requester.name),
             firstRelease = previousApproval == null,
+            sameVersion = previousApproval?.imageName == request.imageName,
             newDataSourceCount = RequestedDataSourceResponse.of(request, previousApproval).count { it.isNew },
             status = request.status,
             requestedAt = checkNotNull(request.createdAt),
@@ -100,6 +108,12 @@ data class ApprovalDetailResponse(
     val changeLog: String,
     val requester: MemberSummary,
     val firstRelease: Boolean,
+    @field:Schema(
+        description =
+            "직전에 승인된(지금 공개된) 버전과 같은 버전의 요청이면 true입니다. 코드는 그대로이고 공개 범위·사용 데이터만 바꾸거나 " +
+                "중지된 앱을 다시 운영하려는 요청이며, 승인해도 이미지·release·공개 DB는 그대로입니다(S15P31A406-423).",
+    )
+    val sameVersion: Boolean,
     val dataSources: List<RequestedDataSourceResponse>,
     val accessScope: AccessScopeResponse,
     val status: PublishRequestStatus,
@@ -135,6 +149,7 @@ data class ApprovalDetailResponse(
             changeLog = request.changeLog,
             requester = MemberSummary(request.requester.id, request.requester.name),
             firstRelease = previousApproval == null,
+            sameVersion = previousApproval?.imageName == request.imageName,
             dataSources = RequestedDataSourceResponse.of(request, previousApproval),
             accessScope = AccessScopeResponse.of(request),
             status = request.status,

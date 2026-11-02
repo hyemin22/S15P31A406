@@ -87,11 +87,19 @@ class AppDatabasePromoter(
     /** 작업을 별도 스레드에서 돌립니다. 테스트는 작업을 모았다가 직접 실행하도록 바꿉니다. */
     var dispatch: (Runnable) -> Unit = { executor.execute(it) }
 
-    /** 이 요청의 승인이 비동기 전환인지입니다. 기능 플래그가 켜져 있고, 백엔드가 있는 앱이 「앱 전용 DB」를 요청했을 때입니다. */
+    /**
+     * 이 요청의 승인이 비동기 전환인지입니다. 기능 플래그가 켜져 있고, 백엔드가 있는 앱이 「앱 전용 DB」를 요청했을 때입니다.
+     * 다만 지금 공개된 버전과 같은 버전의 요청은 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB를 그대로 쓰므로 전환하지 않습니다(S15P31A406-423, 데이터 유실 방지).
+     * 쓰고 있는 공개 DB가 없으면(같은 버전으로 앱 DB를 처음 요청) 공개 DB를 만들어야 하므로 전환합니다.
+     */
     fun applies(request: PublishRequest): Boolean =
         appDatabaseService.isEnabled &&
             request.app.type == AppType.FE_BE &&
-            request.requestedDataSources.any(DevAppDatabaseSettings::isAppDatabaseSource)
+            request.requestedDataSources.any(DevAppDatabaseSettings::isAppDatabaseSource) &&
+            !(
+                request.imageName == request.app.deployImageName &&
+                    appDatabaseRepository.findActive(checkNotNull(request.app.id), AppDbEnv.PROD) != null
+            )
 
     /**
      * APR-03에서 승인을 전환 중(PROMOTING)으로 기록합니다. 호출하는 쪽이 앱·요청 행을 잠그고 부릅니다.

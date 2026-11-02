@@ -94,15 +94,15 @@ const isRequester = computed(
 )
 
 /**
- * 확인용 버전이 있고 공개된 버전과 달라야 공개를 요청할 수 있습니다. 같으면 서버가 ERR-DEP-10으로 거절합니다.
- * 심사 중인 요청이 있으면 그 요청을 회수해야 새로 요청할 수 있습니다.
+ * 확인용 버전이 있으면 공개를 요청할 수 있습니다. 공개된 버전과 같아도 공개 범위 · 사용 데이터를 바꾸거나
+ * 중지된 앱을 다시 운영하려고 요청할 수 있습니다(S15P31A406-423).
+ * 심사 중인 요청이 있으면 그 요청을 회수해야 새로 요청할 수 있고, 중단된 앱은 중단 뒤 다시 배포해야 받습니다(ERR-DEP-14).
  */
-const canRequestPublish = computed(
-  () =>
-    !pendingRequest.value &&
-    !!project.value?.developImageName &&
-    project.value.developImageName !== project.value.deployImageName,
-)
+const canRequestPublish = computed(() => {
+  const app = project.value
+  if (!app?.developImageName || pendingRequest.value) return false
+  return app.status !== 'STOPPED' || app.stop?.redeployed === true
+})
 
 /**
  * 앱 단계(확인용 배포 › 공개 요청 › 운영)에서 지금 할 일 하나를 제목 옆에 둡니다.
@@ -132,8 +132,7 @@ const primaryAction = computed<PrimaryAction | null>(() => {
       ? { kind: 'withdraw', label: WITHDRAW_LABEL, icon: 'reverse-left' }
       : { kind: 'disabled', label: '공개 심사 중입니다', icon: 'hourglass-01' }
   }
-  // 중단된 앱은 중단 뒤 다시 배포해야 공개 요청을 받습니다(ERR-DEP-14).
-  if (canRequestPublish.value && (!stopped || app.stop?.redeployed === true)) {
+  if (canRequestPublish.value) {
     return {
       kind: 'link',
       label: PUBLISH_LABEL,

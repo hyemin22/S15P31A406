@@ -54,9 +54,14 @@ const DECIDED_COLUMNS: XTableColumn[] = [
   { key: 'action', label: '작업', align: 'right', width: '88px' },
 ]
 
-/** 변경 열의 배지: 최초 배포 또는 업데이트, 그리고 직전 승인에 없던 데이터 소스 수 */
+/**
+ * 변경 열의 배지: 최초 배포, 업데이트 또는 같은 버전(코드는 그대로이고 공개 범위 · 사용 데이터만 바뀜, S15P31A406-423),
+ * 그리고 직전 승인에 없던 데이터 소스 수
+ */
 function changeLabels(approval: ApprovalSummary): string[] {
-  const labels = [approval.firstRelease ? '최초 배포' : '업데이트']
+  const labels = [
+    approval.firstRelease ? '최초 배포' : approval.sameVersion ? '같은 버전' : '업데이트',
+  ]
   if (approval.newDataSourceCount > 0) {
     labels.push(`데이터 +${approval.newDataSourceCount}`)
   }

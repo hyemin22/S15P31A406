@@ -612,7 +612,7 @@ Swagger의 Authorize에 넣을 토큰은 배포 프론트의 개발자 도구 Ne
 | 9 | 권한 확인 | `DEVELOPER`인 채로 `POST /api/v1/approvals/{publishRequestId}/approve` | 403 (ERR-COMMON-03) |
 | 10 | 승인 준비 | [5절](#5-역할-전환과-테스트-데이터)의 SQL로 요청자를 1로, 내 역할을 `REVIEWER`로 바꾸고 배포 프론트 새로고침 | 헤더와 `/account`에 `승인자` 표시 |
 | 11 | 승인 | 화면 `/approvals` → 심사 화면에서 승인, 또는 `POST /api/v1/approvals/{publishRequestId}/approve` | 승인 처리, 프로젝트 상태 `OPERATING`. 앱 스토어(`/apps`)에 카드가 보임 |
-| 11-1 | 같은 버전 재요청 | 승인 직후 확인용 배포 없이 앱 상세·공개 요청 화면을 열거나 `request_release_deploy`를 다시 부름 | 앱 상세에 「공개 요청」이 없고, 공개 요청 화면은 「이미 공개된 버전입니다」. API는 409 ERR-DEP-10 |
+| 11-1 | 같은 버전 재요청 | 승인 직후 확인용 배포 없이 앱 상세의 「전체 공개 요청하기」로 공개 범위만 바꿔 요청(또는 `request_release_deploy`를 같은 `imageName`으로 부름)하고 승인 | 공개 요청 화면에 「코드는 공개된 버전과 같습니다」 안내, 승인 목록 배지 「같은 버전」. 승인하면 200 `APPROVED`, 배포 정의 저장소에 새 커밋이 없고 운영 주소는 새 공개 범위로 열림(S15P31A406-423) |
 | 12 | 관리자 화면 | 역할을 `ADMIN`으로 바꾸고 다시 로그인 → 운영 프론트 `https://admin.gscode.localhost:5174/apps`, `/data-sources`, `/templates`, `/users` | 로그인 후 운영 관리의 앱 관리로 이동, 전체 앱 목록(누르면 포털 앱 상세, 위치 표시 「앱 스토어」), 데이터 소스 등록·수정·삭제, 템플릿 설명·상태 수정(저장소 주소를 바꾸려면 GitLab 토큰 필요), 사용자 목록·역할 변경. 포털의 예전 주소 `/admin/apps`, `/admin/data-sources`, `/admin/users`는 `VITE_OPS_URL`이 있으면 운영 관리로 이동 |
 | 13 | 운영 관리 | 운영 프론트(https://admin.gscode.localhost:5174) 화면, ops Swagger에 토큰을 넣고 호출 | 화면이 열림, 잘못된 토큰은 401 |
 | 13-0 | 프로젝트 이관 | 앱 상세의 「이관」에서 서비스 주소·배포 방식을 바꿔 이관, 또는 `POST /api/v1/projects/{projectId}/transfer` | 201, 새 프로젝트 상세로 이동. 저장소 주소는 그대로이고 이름만 새 도메인, 이전 프로젝트의 두 주소는 404 |

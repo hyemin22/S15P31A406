@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
 import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.manifest.ReleaseManifest
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -25,10 +26,12 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /**
  * 중지된 앱의 수정·재배포(S15P31A406-399) 통합 테스트입니다. 중지를 마친 앱은 확인용 배포를 받아 확인용 주소만 다시 띄우고,
  * 공개 주소의 release는 멈춘 채 둡니다. 중지 뒤 다시 배포하지 않았으면 공개 요청을 받지 않고, 담당자에게 중단 사유와 삭제 예정일을 보여 줍니다.
+ * 코드를 고치지 않아 공개된 버전과 같은 버전이면 승인할 때 기존 공개 release를 다시 켭니다(S15P31A406-423).
  */
 @IntegrationTest
 @Transactional
@@ -120,6 +123,48 @@ class StoppedAppRedeployTest(
         jenkinsWebhook(id, image("a")).andExpect { status { isNoContent() } }
         detail(ownerId).andExpect { jsonPath("$.data.stop.redeployed") { value(true) } }
         release(image("a")).andExpect { status { isAccepted() } }
+    }
+
+    @Test
+    fun `코드를 고치지 않고 같은 버전으로 다시 배포해 공개 요청하면 받고, 승인하면 기존 공개 release를 다시 켜 운영한다`() {
+        val reviewerId = insertMember("reviewer", "REVIEWER")
+        val id = requestDev()
+        jenkinsWebhook(id, image("0")).andExpect { status { isNoContent() } }
+        entityManager.flush()
+        assertEquals(image("0"), appColumn("develop_image_name"))
+        assertEquals(image("0"), appColumn("deploy_image_name"))
+
+        release(image("0")).andExpect { status { isAccepted() } }
+        entityManager.flush()
+        val publishRequestId = queryForId("SELECT max(publish_request_id) FROM publish_request WHERE app_id = $projectId")
+        val commitsBefore = store.commits.size
+        mockMvc
+            .post("/api/v1/approvals/$publishRequestId/approve") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId, setOf(PlatformRole.REVIEWER)))
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.data.status") { value("APPROVED") }
+            }
+
+        entityManager.flush()
+        assertEquals("OPERATING", appColumn("status::text"))
+        assertEquals(image("0"), appColumn("deploy_image_name"))
+        // 공개 주소는 승격하지 않고 중지 전 release를 그대로 가리키며, 그 release만 다시 켭니다.
+        assertEquals("dev:\n  release: ${id.value}\nprod:\n  release: $projectId-r0\n", store.files["$directory/routing.yaml"])
+        val prodRelease = checkNotNull(ReleaseManifest.parse(store.files["$directory/releases/$projectId-r0/values.yaml"]))
+        assertEquals(image("0"), prodRelease.reference)
+        assertNull(prodRelease.replicas, "멈췄던 공개 release를 다시 켭니다.")
+        assertEquals(commitsBefore + 1, store.commits.size)
+        assertEquals("deploy: oil-stock-$projectId prod 실행 재개 $projectId-r0", store.commits.last().message)
+        val days =
+            jdbcTemplate.queryForObject(
+                "SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int FROM app WHERE app_id = ?",
+                Int::class.java,
+                projectId,
+            )
+        assertEquals(30, days)
     }
 
     @Test
