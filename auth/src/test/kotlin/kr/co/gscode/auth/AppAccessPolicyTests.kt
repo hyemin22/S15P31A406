@@ -52,9 +52,15 @@ class AppAccessPolicyTests {
             policy.instrumentable(address, starting)
             assertEquals(404, assertFailsWith<AppAccessFailure> { policy.deployed(address, starting) }.status)
             assertEquals(404, assertFailsWith<AppAccessFailure> { policy.authorize(address, starting, 7, PlatformRole.ADMIN, null) }.status)
-            // 작업 중이 아니면 중지된 앱은 서비스 토큰에도 닫혀 있습니다.
-            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.instrumentable(address, starting.copy(starting = false)) }.status)
         }
+        // 작업 중이 아니면 중지된 앱의 공개 주소는 서비스 토큰에도 닫혀 있습니다. 확인용 주소는 열려 있습니다(S15P31A406-399).
+        assertEquals(
+            404,
+            assertFailsWith<AppAccessFailure> {
+                policy.instrumentable(policy.address("sales.gscode.co.kr"), starting.copy(starting = false))
+            }.status,
+        )
+        policy.instrumentable(policy.address("sales.dev.gscode.co.kr"), starting.copy(starting = false))
         // 운영 배포가 없는 앱은 재시작 중에도 공개 주소를 열지 않습니다.
         val developmentOnly = starting.copy(publicImage = null)
         policy.instrumentable(policy.address("sales.dev.gscode.co.kr"), developmentOnly)
@@ -156,8 +162,14 @@ class AppAccessPolicyTests {
 
     @Test
     fun stoppedArchivedDisposedAndMissingArtifactsAreUnavailableEvenToAdmin() {
+        assertEquals(
+            404,
+            assertFailsWith<AppAccessFailure> {
+                policy.authorize(policy.address("sales.gscode.co.kr"), app.copy(status = "STOPPED"), 7, PlatformRole.ADMIN, null)
+            }.status,
+        )
         for (host in listOf("sales.gscode.co.kr", "sales.dev.gscode.co.kr")) {
-            for (status in listOf("STOPPED", "ARCHIVED", "DISPOSED", "UNKNOWN")) {
+            for (status in listOf("ARCHIVED", "DISPOSED", "UNKNOWN")) {
                 assertEquals(
                     404,
                     assertFailsWith<AppAccessFailure> {
@@ -174,6 +186,48 @@ class AppAccessPolicyTests {
         }
         policy.deployed(policy.address("sales.dev.gscode.co.kr"), app.copy(status = "DEVELOPING"))
         assertFailsWith<AppAccessFailure> { policy.deployed(policy.address("sales.gscode.co.kr"), app.copy(status = "DEVELOPING")) }
+    }
+
+    @Test
+    fun stoppedAppsOpenOnlyTheDevelopmentAddressToOwnerAndReviewersWhileNoOperationRuns() {
+        val stopped = app.copy(status = "STOPPED")
+        val dev = policy.address("sales.dev.gscode.co.kr")
+        // 중지를 마친 앱은 담당자가 고쳐 확인용 배포를 하므로 확인용 주소만 엽니다(S15P31A406-399).
+        policy.authorize(dev, stopped, 7, PlatformRole.DEVELOPER, null)
+        policy.authorize(dev, stopped, 99, PlatformRole.REVIEWER, null)
+        assertEquals(403, assertFailsWith<AppAccessFailure> { policy.authorize(dev, stopped, 99, PlatformRole.DEVELOPER, null) }.status)
+        assertEquals(
+            404,
+            assertFailsWith<AppAccessFailure> {
+                policy.authorize(policy.address("sales.gscode.co.kr"), stopped, 7, PlatformRole.ADMIN, null)
+            }.status,
+        )
+        // 삭제·복구처럼 운영 관리 작업이 진행 중이면 확인용 주소도 닫습니다.
+        assertEquals(
+            404,
+            assertFailsWith<AppAccessFailure> {
+                policy.authorize(
+                    dev,
+                    stopped.copy(inOperation = true),
+                    7,
+                    PlatformRole.ADMIN,
+                    null,
+                )
+            }.status,
+        )
+        // 확인용 배포가 없으면 열 것이 없습니다.
+        assertEquals(
+            404,
+            assertFailsWith<AppAccessFailure> {
+                policy.authorize(
+                    dev,
+                    stopped.copy(developmentImage = null),
+                    7,
+                    PlatformRole.ADMIN,
+                    null,
+                )
+            }.status,
+        )
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import tools.jackson.databind.JsonNode
 import java.time.Duration
@@ -122,6 +123,26 @@ class HttpDeploymentRuntimeClient(
             )
         }
     }
+
+    override fun revertDevRelease(projectId: Long): DevReleaseRevert =
+        try {
+            val data =
+                restClient
+                    .post()
+                    .uri("/internal/v1/projects/{projectId}/dev-release/revert", projectId)
+                    .retrieve()
+                    .body(JsonNode::class.java)
+                    ?.path("data")
+            check(data != null && data.isObject) { "실패한 release 정리 응답에 data가 없습니다. projectId=$projectId" }
+            DevReleaseRevert.Reverted(data.path("revertedFrom").stringValue(), data.path("revertedTo").stringValue())
+        } catch (e: HttpClientErrorException.Conflict) {
+            // 배포 플랫폼이 상태 때문에 거절한 것(409)은 관리자에게 그 이유를 그대로 보여 줍니다. 그 밖의 실패는 예외로 둡니다.
+            val error = runCatching { e.getResponseBodyAs(JsonNode::class.java) }.getOrNull()?.path("error")
+            DevReleaseRevert.Refused(
+                error?.path("code")?.stringValue() ?: "ERR-SVC-01",
+                error?.path("message")?.stringValue() ?: "배포 플랫폼이 실패한 release 정리를 거절했습니다.",
+            )
+        }
 
     override fun startupFailure(
         projectId: Long,

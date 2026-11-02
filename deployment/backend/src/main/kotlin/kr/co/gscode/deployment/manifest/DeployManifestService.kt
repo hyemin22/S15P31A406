@@ -351,7 +351,9 @@ class DeployManifestService(
         val target = (if (env == RouteEnv.PROD) routing.prod else routing.dev) ?: return null
         if (running && env == RouteEnv.DEV) {
             val healthy = healthyDevRelease(app, directory, target.release) ?: throw BusinessException(ErrorCode.RESTART_RELEASE_NOT_FOUND)
-            if (healthy.release != target.release) return switchDevRelease(app, directory, routingText, healthy)
+            if (healthy.release != target.release) {
+                return switchDevRelease(app, directory, routingText, healthy, replicas = null, action = "재시작")
+            }
         }
         val path = directory.releaseFile(target.release)
         val text = store.read(path) ?: return null
@@ -429,23 +431,64 @@ class DeployManifestService(
         return ReleaseManifest.parse(store.readAt(path, created.sha))
     }
 
-    /** 확인용 주소가 [healthy]를 가리키게 하고 그 release를 켭니다. 지금 release는 공개 주소가 가리키지 않으면 지웁니다. */
+    /**
+     * 확인용 주소가 [healthy]를 가리키게 하고 그 release의 pod 수를 [replicas](null이면 앱 차트 기본값, 0이면 멈춤)로 둡니다.
+     * 지금 release는 공개 주소가 가리키지 않으면 지웁니다. [action]은 커밋 메시지에 남길 까닭입니다.
+     */
     private fun switchDevRelease(
         app: App,
         directory: AppDirectory,
         routingText: String?,
         healthy: ReleaseManifest,
+        replicas: Int?,
+        action: String,
     ): ReleaseManifest {
         val path = directory.releaseFile(healthy.release)
         val text = store.read(path)
-        val content = healthy.withEnv(currentEnv(app)).copy(replicas = null)
+        val content = healthy.withEnv(currentEnv(app)).copy(replicas = replicas)
         val next = Routing.parse(routingText).copy(dev = RouteTarget(healthy.release))
         val changes =
             listOf(FileChange(directory.routingFile, next.render(), routingText), FileChange(path, content.render(), text)) +
                 unreferencedReleases(directory, next)
-        commitIfChanged(directory, "deploy: ${directory.name} dev 재시작 마지막 정상 release ${healthy.release}", changes)
-        log.info("확인용 주소를 마지막으로 정상 기동한 release로 재시작합니다. app={} release={}", directory.name, healthy.release)
+        commitIfChanged(directory, "deploy: ${directory.name} dev $action 마지막 정상 release ${healthy.release}", changes)
+        log.info("확인용 주소를 마지막으로 정상 기동한 release로 바꿉니다. app={} release={} action={}", directory.name, healthy.release, action)
         return content
+    }
+
+    /**
+     * 운영 관리 「실패한 release 정리」(S15P31A406-399): 확인용 주소가 마지막으로 정상 기동한 release([restartReleases]와 같은 기준)가 아닌
+     * release(실패한 확인용 배포)를 가리키면, 그 정상 release를 되살려(환경 변수는 지금 것) 확인용 주소가 가리키게 합니다.
+     * 지금 release는 공개 주소가 가리키지 않으면 같은 커밋에서 지웁니다. 지금 release가 멈춰 있으면(`replicas: 0`, 중지된 앱) 되돌린 release도 멈춘 채로 둡니다.
+     * [databaseUsable]은 되돌린 release를 띄울 때 그 release의 앱 DB를 쓸 수 있는지 묻습니다. 쓸 수 없으면 ERR-DEP-16(409)입니다.
+     *
+     * 정적 앱이거나 저장소 설정이 없거나 확인용 주소가 없으면 할 일이 없어 null입니다. 이미 정상 release를 가리키면 ERR-DEP-15(409),
+     * 정상 release가 없으면 ERR-DEP-13(409)입니다.
+     */
+    fun revertDevRelease(
+        app: App,
+        databaseUsable: (ReleaseDatabase) -> Boolean,
+    ): DevReleaseRevert? {
+        if (!store.isEnabled || app.type.isStatic) return null
+        val directory = AppDirectory(app)
+        val routingText = store.read(directory.routingFile)
+        val target = Routing.parse(routingText).dev ?: return null
+        val healthy = healthyDevRelease(app, directory, target.release) ?: throw BusinessException(ErrorCode.RESTART_RELEASE_NOT_FOUND)
+        if (healthy.release == target.release) throw BusinessException(ErrorCode.DEV_RELEASE_ALREADY_HEALTHY)
+        val stopped = ReleaseManifest.parse(store.read(directory.releaseFile(target.release)))?.replicas == 0
+        if (!stopped && healthy.database?.let(databaseUsable) == false) throw BusinessException(ErrorCode.DEV_RELEASE_DATABASE_MISSING)
+        val content = switchDevRelease(app, directory, routingText, healthy, replicas = if (stopped) 0 else null, action = "실패한 release 정리")
+        return DevReleaseRevert(target.release, content)
+    }
+
+    /**
+     * 확인용 주소의 release가 떠 있는지(멈춤 `replicas: 0`이 아닌지)입니다. 중지된 앱의 공개 요청(DEP-02)이 중지 뒤 다시 배포했는지 보는 데 씁니다(S15P31A406-399).
+     * 정적 앱이거나 저장소 설정이 없으면 pod가 없어 true, 확인용 주소가 없으면 false입니다.
+     */
+    fun isDevRunning(app: App): Boolean {
+        if (!store.isEnabled || app.type.isStatic) return true
+        val directory = AppDirectory(app)
+        val target = Routing.parse(store.read(directory.routingFile)).dev ?: return false
+        return ReleaseManifest.parse(store.read(directory.releaseFile(target.release)))?.replicas != 0
     }
 
     /**
@@ -597,6 +640,15 @@ data class DevReleaseRollback(
     val release: String?,
     val reference: String?,
     val commit: ManifestCommit?,
+)
+
+/**
+ * 「실패한 release 정리」 결과입니다([DeployManifestService.revertDevRelease]). [revertedFrom]은 정리한(실패한) release이고,
+ * [manifest]는 확인용 주소가 다시 가리키는 마지막 정상 release입니다.
+ */
+data class DevReleaseRevert(
+    val revertedFrom: String,
+    val manifest: ReleaseManifest,
 )
 
 /**

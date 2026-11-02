@@ -45,6 +45,15 @@ data class RestartBlockerResponse(
     val action: String,
 )
 
+/**
+ * 운영 관리 「실패한 release 정리」(`POST /internal/v1/projects/{projectId}/dev-release/revert`, S15P31A406-399) 결과입니다.
+ * [revertedFrom]은 정리한 실패한 release, [revertedTo]는 확인용 주소가 다시 가리키는 마지막 정상 release입니다.
+ */
+data class DevReleaseRevertResponse(
+    val revertedFrom: String,
+    val revertedTo: String,
+)
+
 /** 운영 관리 재시작·복구의 기동 실패 감지(`GET /internal/v1/projects/{projectId}/startup-failure`) 결과입니다. 실패를 찾지 못했으면 [reason]이 null입니다. */
 data class StartupFailureResponse(
     val reason: String?,

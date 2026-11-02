@@ -241,10 +241,10 @@ class AppAccessIntegrationTests {
         assertEquals(listOf(200, 200), statuses(InstrumentationTestTokens.health))
         assertEquals(listOf(200, 200), statuses(InstrumentationTestTokens.prometheus))
 
-        // 재시작이 실패해 끝나면 다시 닫습니다.
+        // 재시작이 실패해 끝나면 공개 주소는 다시 닫습니다. 중지된 앱의 확인용 주소는 작업이 없으면 열려 있습니다(S15P31A406-399).
         jdbc.update("INSERT INTO lifecycle_event (app_id, event_type, failed_step) VALUES (?, 'RESTART_FAILED', 'STARTUP_TIMEOUT')", appId)
         cache.invalidateApps()
-        assertEquals(listOf(404, 404), statuses(InstrumentationTestTokens.health))
+        assertEquals(listOf(200, 404), statuses(InstrumentationTestTokens.health))
 
         // 보관 복구는 정리 2단계(ADR 0033)에서 없앴으므로, 지난 RESTORE_STARTED가 남아 있어도 열지 않습니다.
         jdbc.update("INSERT INTO lifecycle_event (app_id, event_type) VALUES (?, 'RESTORE_STARTED')", appId)
@@ -289,7 +289,15 @@ class AppAccessIntegrationTests {
                 header("Host", "unknown.gscode.co.kr")
                 header("Authorization", token)
             }.andExpect { status { isNotFound() } }
+        // 중지된 앱은 공개 주소를 닫습니다. 확인용 주소는 담당자가 고쳐 다시 배포할 수 있게 열어 둡니다(S15P31A406-399).
         jdbc.update("UPDATE app SET status = 'STOPPED' WHERE domain = 'sales'")
+        cache.invalidateApps()
+        mvc
+            .get("/internal/v1/app-access/check/actuator/health") {
+                header("Host", host)
+                header("Authorization", token)
+            }.andExpect { status { isOk() } }
+        jdbc.update("UPDATE app SET status = 'ARCHIVED' WHERE domain = 'sales'")
         cache.invalidateApps()
         for (appHost in listOf(host, "sales.gscode.co.kr")) {
             mvc
@@ -551,7 +559,8 @@ class AppAccessIntegrationTests {
         callback(second).andExpect { status { isFound() } }
         callback(first).andExpect { status { isFound() } }
         val cookie = appCookie(owner)
-        jdbc.update("UPDATE app SET status = 'STOPPED' WHERE domain = 'sales'")
+        // 중지된 앱의 확인용 주소는 담당자에게 열려 있으므로(S15P31A406-399) 보관 상태로 닫히는지 봅니다.
+        jdbc.update("UPDATE app SET status = 'ARCHIVED' WHERE domain = 'sales'")
         cache.invalidateApps()
         mvc
             .get("/internal/v1/app-access/check/") {
@@ -603,7 +612,8 @@ class AppAccessIntegrationTests {
 
     @Test
     fun loggedOutBrowserIsSentToLoginBeforeLearningWhetherAppExistsOrIsStopped() {
-        jdbc.update("UPDATE app SET status = 'STOPPED' WHERE domain = 'sales'")
+        // 중지된 앱의 확인용 주소는 담당자에게 열리므로(S15P31A406-399) 닫힌 앱으로 보관된 앱을 씁니다.
+        jdbc.update("UPDATE app SET status = 'ARCHIVED' WHERE domain = 'sales'")
         cache.invalidateApps()
         for (appHost in listOf(host, "unknown.gscode.co.kr", "unknown.dev.gscode.co.kr")) {
             mvc.get("/internal/v1/app-access/check/") { header("Host", appHost) }.andExpect { status { isUnauthorized() } }

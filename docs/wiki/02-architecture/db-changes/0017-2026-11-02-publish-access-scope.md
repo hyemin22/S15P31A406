@@ -1,9 +1,9 @@
-# 0016. 공개 요청의 공개 범위(`publish_request.access_company_wide`, `publish_request_access_department`, `publish_request_access_member`)
+# 0017. 공개 요청의 공개 범위(`publish_request.access_company_wide`, `publish_request_access_department`, `publish_request_access_member`)
 
 - 날짜: 2026-11-02
 - 담당자: 정예준 (yejun614)
 - 관련 티켓: S15P31A406-418(공개 요청에서 공개 범위 고르기)
-- 운영 적용 상태: 📅 계획(S15P31A406-418 백엔드 릴리스 전, 0015 다음)
+- 운영 적용 상태: 📅 계획(S15P31A406-418 백엔드 릴리스 전, 0016 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -26,10 +26,10 @@
 
 ## up
 
-0015가 적용된 DB에 실행합니다. 다시 실행해도 같은 결과입니다. 상수 기본값이 있는 컬럼 추가는 PostgreSQL 11부터 테이블을 다시 쓰지 않으므로 `publish_request`에 아주 짧은 배타 잠금만 걸립니다.
+0016이 적용된 DB에 실행합니다. 다시 실행해도 같은 결과입니다. 상수 기본값이 있는 컬럼 추가는 PostgreSQL 11부터 테이블을 다시 쓰지 않으므로 `publish_request`에 아주 짧은 배타 잠금만 걸립니다.
 
 ```sql
--- 0016 up: 공개 요청의 공개 범위
+-- 0017 up: 공개 요청의 공개 범위
 BEGIN;
 ALTER TABLE "publish_request" ADD COLUMN IF NOT EXISTS "access_company_wide" boolean NOT NULL DEFAULT true;
 COMMENT ON COLUMN "publish_request"."access_company_wide" IS '공개 범위: 사내 전체. 부서·사용자 범위는 publish_request_access_department·publish_request_access_member. 앱의 유효 공개 범위는 가장 최근 APPROVED 요청의 값(없으면 사내 전체)';
@@ -89,4 +89,4 @@ SELECT access_company_wide, count(*) FROM publish_request GROUP BY access_compan
 
 ## 운영 적용 상태
 
-📅 계획: S15P31A406-418의 배포 플랫폼·인증 서버를 릴리스하기 전에, 0015 다음으로 적용합니다.
+📅 계획: S15P31A406-418의 배포 플랫폼·인증 서버를 릴리스하기 전에, 0016 다음으로 적용합니다.

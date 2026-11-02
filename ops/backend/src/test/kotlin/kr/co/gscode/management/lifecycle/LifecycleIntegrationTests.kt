@@ -272,6 +272,22 @@ class LifecycleIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `중단 중에 확인용 배포를 하면 삭제 예정일과 삭제 예고를 그날 기준으로 미룬다`() {
+            // 10/19에 중단했고 중단 전 마지막 접속은 10/18입니다. 중단 전 접속은 기준일을 바꾸지 않습니다.
+            val appId = insertApp(status = AppStatus.STOPPED, lastAccessedAt = kst(10, 18))
+            insertEvent(appId, LifecycleEventType.STOPPED, kst(10, 19))
+            assertEquals(LocalDate.of(2027, 1, 17), find(appId).nextStageOn)
+
+            // 배포 플랫폼이 중단 중 확인용 배포 요청을 마지막 사용 일시로 남깁니다(S15P31A406-399).
+            jdbcTemplate.update("UPDATE app SET last_accessed_at = ? WHERE app_id = ?", kst(10, 25), appId)
+
+            val state = find(appId)
+            assertEquals(date(10, 19), state.enteredOn)
+            assertEquals(LocalDate.of(2027, 1, 23), state.nextStageOn)
+            assertFalse(state.disposeNoticeDue)
+        }
+
+        @Test
         fun `2단계 전에 보관된 앱은 중지일 + 30일, 폐기는 폐기일 + 90일이 다음 단계다`() {
             val archived = insertApp(status = AppStatus.ARCHIVED)
             insertEvent(archived, LifecycleEventType.STOPPED, kst(10, 31))

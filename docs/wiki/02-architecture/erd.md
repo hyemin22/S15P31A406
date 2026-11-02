@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0016](db-changes/0016-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -148,7 +148,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `domain` | VARCHAR(30) | ✔ | | 배포 도메인. 서비스 주소의 앞부분만 저장합니다(예: `app` → `app.gscode.co.kr`, `app.dev.gscode.co.kr`). 폐기되지 않은 앱끼리 중복될 수 없습니다. |
 | `deploy_image_name` | VARCHAR(255) | | | 운영 배포 이미지. 공개 배포를 승인하면 심사한 이미지(`publish_request.image_name`)로 바꿉니다. |
 | `develop_image_name` | VARCHAR(255) | | | 개발 배포 이미지 |
-| `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시 |
+| `last_accessed_at` | TIMESTAMPTZ | | | 마지막 접속일시. 운영 관리가 가동 중인 앱의 접속 기록으로 바꾸고, 중지된 앱에 확인용 배포를 요청하면 배포 플랫폼이 요청 시각으로 남깁니다(중단 앱 삭제 예정일 기준, S15P31A406-399) |
 | `expires_at` | TIMESTAMPTZ | | | 사용 기간 만료일(연장 시 갱신) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
@@ -224,7 +224,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `promotion_step` | `promotion_step` | | | 앱 DB 전환의 지금 단계(`PROMOTING`) 또는 실패한 단계(`PROMOTION_FAILED`). 앱 DB가 없는 앱의 승인은 비어 있습니다. |
 | `promotion_step_at` | TIMESTAMPTZ | | | 지금 단계에 들어간 일시. 단계별 제한 시간과 중단 복구에 씁니다. |
 | `promotion_error` | TEXT | | | 전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림) |
-| `access_company_wide` | BOOLEAN | ✔ | `true` | 공개 범위: 사내 전체. 부서·사용자 범위는 아래 두 매핑 테이블에 둡니다([공개 범위](#공개-범위)). 0016 전 요청은 기본값(사내 전체)입니다. |
+| `access_company_wide` | BOOLEAN | ✔ | `true` | 공개 범위: 사내 전체. 부서·사용자 범위는 아래 두 매핑 테이블에 둡니다([공개 범위](#공개-범위)). 0017 전 요청은 기본값(사내 전체)입니다. |
 
 #### 공개 승인 전환
 
@@ -249,7 +249,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ### 공개 범위
 
-현업자가 공개 요청(DEP-02)마다 고른 운영 주소의 공개 범위입니다(S15P31A406-418, [0016](db-changes/0016-2026-11-02-publish-access-scope.md)). 사내 전체(`publish_request.access_company_wide`)·부서·사용자를 함께 고를 수 있고 하나 이상은 필수입니다. 앱의 유효 공개 범위는 그 앱의 `APPROVED` 요청 중 가장 최근 것(`closed_at DESC, publish_request_id DESC`)의 범위이고, 승인된 요청이 없으면 사내 전체입니다. 인증 서버는 운영 주소에서 이 범위와 회원의 `department`·`member_id`를 비교하며, 승인자·관리자·앱 담당 현업자는 범위와 상관없이 엽니다. 확인용(dev) 주소에는 쓰지 않습니다.
+현업자가 공개 요청(DEP-02)마다 고른 운영 주소의 공개 범위입니다(S15P31A406-418, [0017](db-changes/0017-2026-11-02-publish-access-scope.md)). 사내 전체(`publish_request.access_company_wide`)·부서·사용자를 함께 고를 수 있고 하나 이상은 필수입니다. 앱의 유효 공개 범위는 그 앱의 `APPROVED` 요청 중 가장 최근 것(`closed_at DESC, publish_request_id DESC`)의 범위이고, 승인된 요청이 없으면 사내 전체입니다. 인증 서버는 운영 주소에서 이 범위와 회원의 `department`·`member_id`를 비교하며, 승인자·관리자·앱 담당 현업자는 범위와 상관없이 엽니다. 확인용(dev) 주소에는 쓰지 않습니다.
 
 #### `publish_request_access_department` (공개 요청 - 공개 범위 부서, N:N)
 
@@ -467,4 +467,4 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 ### 2026-10-30 Lifecycle 변경(0015)
 
-새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다.
+새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다. 중단 중 확인용 배포를 하면 삭제 기준일이 중지일과 그 배포일(`app.last_accessed_at`) 중 늦은 날이 됩니다([DB 변경 0016](db-changes/0016-2026-11-02-stopped-app-redeploy-dispose-date.md), S15P31A406-399).
