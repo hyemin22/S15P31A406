@@ -6,6 +6,9 @@ import kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.global.error.ErrorResponse
+import kr.co.gscode.deployment.member.domain.Member
+import kr.co.gscode.deployment.member.domain.MemberStatus
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.repository.AppRepository
@@ -13,6 +16,7 @@ import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.dto.AccessScopeRequest
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse
 import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
@@ -47,6 +51,7 @@ class PublishRequestService(
      * 운영 관리가 중지했거나 정리 중인 앱은 받지 않습니다(ERR-SVC-01, [AppCleanupGuard]).
      * 「앱 전용 DB」 데이터 소스가 든 요청은 승인 때 공개 DB를 새로 만들므로, 앱 DB 공간이 모자라면 요청을 저장하기 전에 거절합니다
      * (ERR-ADB-01, [ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 13절 1차 차단). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
+     * 공개 범위는 요청마다 새로 고르고, 사내 전체·부서·사용자 중 하나 이상이 있어야 합니다([resolveAccessScope], S15P31A406-418).
      */
     @Transactional
     fun request(
@@ -70,6 +75,7 @@ class PublishRequestService(
         val dataSourceIds = request.dataSourceIds.distinct()
         val dataSources = dataSourceRepository.findAllById(dataSourceIds)
         if (dataSources.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
+        val accessScope = resolveAccessScope(checkNotNull(request.accessScope))
         if (appDatabaseService.isEnabled && app.type == AppType.FE_BE && dataSources.any(DevAppDatabaseSettings::isAppDatabaseSource)) {
             appDatabaseService.checkCapacity()
         }
@@ -80,8 +86,11 @@ class PublishRequestService(
                 requester = requester,
                 imageName = imageName,
                 changeLog = checkNotNull(request.changeLog).trim(),
+                accessCompanyWide = accessScope.companyWide,
             )
         dataSources.forEach(publishRequest::addDataSource)
+        publishRequest.accessDepartments.addAll(accessScope.departments)
+        publishRequest.accessMembers.addAll(accessScope.members)
         val saved =
             try {
                 publishRequestRepository.saveAndFlush(publishRequest)
@@ -119,6 +128,52 @@ class PublishRequestService(
         return toResponse(request)
     }
 
+    /**
+     * 공개 범위를 다듬고 확인합니다. 부서는 앞뒤 공백과 중복을 지우고, 사용자는 중복을 지웁니다.
+     * 하나도 고르지 않았거나, 부서 이름이 비었거나 100자를 넘거나 50개를 넘거나 활동 중인 회원이 없는 부서이거나, 사용자가 200명을 넘거나 활동 중인 회원이 아니면
+     * 400 `error.fields`(`accessScope`, `accessScope.departments`, `accessScope.memberIds`)입니다.
+     */
+    private fun resolveAccessScope(scope: AccessScopeRequest): ResolvedAccessScope {
+        val departments = scope.departments.map { it.trim() }.distinct()
+        val memberIds = scope.memberIds.distinct()
+        if (!scope.companyWide && departments.isEmpty() && memberIds.isEmpty()) {
+            throw invalidAccessScope(ACCESS_SCOPE, "공개 범위를 하나 이상 고르세요.")
+        }
+        if (departments.size > MAX_ACCESS_DEPARTMENTS) {
+            throw invalidAccessScope(ACCESS_DEPARTMENTS, "부서는 ${MAX_ACCESS_DEPARTMENTS}개까지 고를 수 있습니다.")
+        }
+        if (departments.any { it.isEmpty() || it.length > MAX_DEPARTMENT_LENGTH }) {
+            throw invalidAccessScope(ACCESS_DEPARTMENTS, "부서 이름은 1~${MAX_DEPARTMENT_LENGTH}자여야 합니다.")
+        }
+        if (memberIds.size > MAX_ACCESS_MEMBERS) {
+            throw invalidAccessScope(ACCESS_MEMBER_IDS, "사용자는 ${MAX_ACCESS_MEMBERS}명까지 고를 수 있습니다.")
+        }
+        if (departments.isNotEmpty()) {
+            val known = memberRepository.findDepartments(departments, MemberStatus.ACTIVE).toSet()
+            val unknown = departments.filterNot { it in known }
+            if (unknown.isNotEmpty()) {
+                throw invalidAccessScope(ACCESS_DEPARTMENTS, "활동 중인 회원이 없는 부서입니다: ${unknown.joinToString()}")
+            }
+        }
+        val members = if (memberIds.isEmpty()) emptyList() else memberRepository.findAllById(memberIds).filter { it.isActive }
+        if (members.size != memberIds.size) {
+            val found = members.map { it.id }.toSet()
+            throw invalidAccessScope(ACCESS_MEMBER_IDS, "활동 중인 회원이 아닙니다: ${memberIds.filterNot { it in found }.joinToString()}")
+        }
+        return ResolvedAccessScope(scope.companyWide, departments, members)
+    }
+
+    private fun invalidAccessScope(
+        field: String,
+        reason: String,
+    ) = BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError(field, reason)))
+
+    private data class ResolvedAccessScope(
+        val companyWide: Boolean,
+        val departments: List<String>,
+        val members: List<Member>,
+    )
+
     private fun toResponse(request: PublishRequest) =
         PublishRequestResponse.of(request, publishRequestRepository.findPreviousApproval(request), addresses)
 
@@ -135,5 +190,16 @@ class PublishRequestService(
             "fk_prds_ds" -> BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
             else -> e
         }
+    }
+
+    private companion object {
+        const val ACCESS_SCOPE = "accessScope"
+        const val ACCESS_DEPARTMENTS = "accessScope.departments"
+        const val ACCESS_MEMBER_IDS = "accessScope.memberIds"
+        const val MAX_ACCESS_DEPARTMENTS = 50
+        const val MAX_ACCESS_MEMBERS = 200
+
+        /** `member.department`·`publish_request_access_department.department`의 길이(varchar(100))입니다. */
+        const val MAX_DEPARTMENT_LENGTH = 100
     }
 }

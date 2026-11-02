@@ -1,5 +1,6 @@
 // 공개 배포 요청(DEP-02 요청, DEP-14 상세, DEP-05 취소) API. 백엔드가 구현되어 있어 바로 호출합니다.
 
+import type { AccessScope, AccessScopeRequest } from './accessScope'
 import type { ApprovalStatus, PromotionStep } from './approval'
 import type { DataSourcePermission, DataSourceTarget } from './dataSource'
 import { get, post } from './http'
@@ -36,6 +37,8 @@ export interface PublishRequestDetail {
   imageName: string
   changeLog: string
   dataSources: RequestedDataSource[]
+  /** 운영 주소를 열 수 있는 대상. 공개 범위를 받기 전의 지난 요청은 사내 전체입니다. */
+  accessScope?: AccessScope | null
   requester: PublishRequestMember
   /** 판정 전이거나 취소된 요청이면 null */
   reviewer: PublishRequestMember | null
@@ -53,13 +56,15 @@ export interface PublishRequestDetail {
   promotionError?: string | null
 }
 
-/** DEP-02 본문. 공개 범위와 인증 설정은 받지 않습니다(로그인한 사내 사용자 모두). */
+/** DEP-02 본문. 공개 범위는 요청마다 새로 고르고, 인증 설정은 받지 않습니다(회사 계정 로그인). */
 export interface ReleaseRequestBody {
   /** 개발 환경에서 확인한 버전. 프로젝트 상세의 developImageName을 그대로 보냅니다. */
   imageName: string
   changeLog: string
   /** 공개 후 쓸 데이터 소스. 데이터 소스 목록(DS-01)에 있는 것이면 앱에 등록하지 않은 것도 고를 수 있습니다. */
   dataSourceIds: number[]
+  /** 운영 주소를 열 수 있는 대상. 사내 전체·부서·사용자 중 하나 이상을 골라야 합니다. */
+  accessScope: AccessScopeRequest
 }
 
 /** DEP-02 응답. 요청은 승인 대기(PENDING)로 시작합니다. */
@@ -69,6 +74,7 @@ export interface ReleaseRequested {
   status: ApprovalStatus
   imageName: string
   dataSourceIds: number[]
+  accessScope?: AccessScope | null
   requestedAt: string
 }
 

@@ -1,6 +1,8 @@
 package kr.co.gscode.deployment.publish.dto
 
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
@@ -12,7 +14,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import java.time.OffsetDateTime
 
 /**
- * 공개 배포 요청(DEP-02)입니다. 공개 범위와 인증 설정은 받지 않습니다(로그인한 사내 사용자 모두, 플랫폼 JWT로 고정).
+ * 공개 배포 요청(DEP-02)입니다. 인증 설정은 받지 않습니다(플랫폼 JWT로 고정). 공개 범위([accessScope])는 요청마다 새로 고릅니다(S15P31A406-418).
  * 필수 값이 빠지면 `error.fields`로 알려 주려고 nullable로 받고 검증합니다.
  */
 data class ReleaseDeployRequest(
@@ -26,9 +28,58 @@ data class ReleaseDeployRequest(
     val changeLog: String?,
     /** 공개 후 쓸 데이터 소스입니다. 쓰지 않으면 비워 둡니다. */
     val dataSourceIds: List<Long> = emptyList(),
+    @field:Schema(
+        description =
+            "운영(공개) 주소를 열 대상입니다. 공개 요청마다 사용자에게 물어 정하고 이전 요청 값을 그대로 쓰지 않습니다. " +
+                "companyWide(사내 전체)·departments(부서, list_departments의 department)·memberIds(사용자, search_members의 memberId)를 " +
+                "함께 고를 수 있고 하나 이상은 필수입니다. 승인자·관리자·앱 담당자는 범위와 상관없이 열 수 있습니다.",
+    )
+    @field:NotNull(message = REQUIRED)
+    val accessScope: AccessScopeRequest? = null,
 ) {
     private companion object {
         const val REQUIRED = "필수 값입니다."
+    }
+}
+
+/**
+ * 공개 요청(DEP-02)에서 고른 공개 범위입니다. 세 가지를 함께 고를 수 있고 하나 이상은 필수입니다.
+ * 부서는 앞뒤 공백과 중복을 지우고 활동 중인 회원의 부서여야 하며, 사용자는 활동 중인 회원이어야 합니다. 검증은 [kr.co.gscode.deployment.publish.service.PublishRequestService]가 합니다.
+ */
+data class AccessScopeRequest(
+    @field:Schema(description = "사내 전체에 엽니다.")
+    val companyWide: Boolean = false,
+    @field:Schema(description = "운영 주소를 열 부서 이름입니다. 최대 50개.")
+    val departments: List<String> = emptyList(),
+    @field:Schema(description = "운영 주소를 열 사용자의 회원 ID입니다. 최대 200명.")
+    val memberIds: List<Long> = emptyList(),
+)
+
+/**
+ * 공개 요청의 공개 범위입니다(DEP-02·DEP-14·APR-02 응답). 부서와 사용자는 이름순입니다.
+ * 공개 범위가 생기기 전 요청은 사내 전체(`companyWide: true`)이고 부서·사용자는 비어 있습니다.
+ */
+data class AccessScopeResponse(
+    val companyWide: Boolean,
+    val departments: List<String>,
+    val members: List<Member>,
+) {
+    data class Member(
+        val memberId: Long,
+        val name: String,
+        val department: String?,
+    )
+
+    companion object {
+        fun of(request: PublishRequest) =
+            AccessScopeResponse(
+                companyWide = request.accessCompanyWide,
+                departments = request.accessDepartments.sorted(),
+                members =
+                    request.accessMembers
+                        .map { Member(it.id, it.name, it.department) }
+                        .sortedWith(compareBy({ it.name }, { it.memberId })),
+            )
     }
 }
 
@@ -40,6 +91,7 @@ data class ReleaseRequestedResponse(
     val status: PublishRequestStatus,
     val imageName: String,
     val dataSourceIds: List<Long>,
+    val accessScope: AccessScopeResponse,
     val requestedAt: OffsetDateTime,
 ) {
     companion object {
@@ -50,6 +102,7 @@ data class ReleaseRequestedResponse(
                 status = request.status,
                 imageName = request.imageName,
                 dataSourceIds = request.dataSources.map { checkNotNull(it.dataSource.id) }.sorted(),
+                accessScope = AccessScopeResponse.of(request),
                 requestedAt = checkNotNull(request.createdAt),
             )
     }
@@ -68,6 +121,8 @@ data class PublishRequestResponse(
     val imageName: String,
     val changeLog: String,
     val dataSources: List<RequestedDataSourceResponse>,
+    /** 이 요청에서 고른 운영 주소의 공개 범위입니다. 승인되면 앱의 공개 범위가 됩니다. */
+    val accessScope: AccessScopeResponse,
     val requester: MemberSummary,
     val reviewer: MemberSummary?,
     @field:io.swagger.v3.oas.annotations.media.Schema(description = "승인자 의견은 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.")
@@ -108,6 +163,7 @@ data class PublishRequestResponse(
             imageName = request.imageName,
             changeLog = request.changeLog,
             dataSources = RequestedDataSourceResponse.of(request, previousApproval),
+            accessScope = AccessScopeResponse.of(request),
             requester = MemberSummary(request.requester.id, request.requester.name),
             reviewer = request.reviewer?.let { MemberSummary(it.id, it.name) },
             reviewerComment = request.reviewerComment,

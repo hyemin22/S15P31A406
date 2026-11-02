@@ -109,6 +109,9 @@ class AppAccessIntegrationTests {
         jdbc.update("DELETE FROM app_daily_access")
         // 정리 기록은 지울 수 없는(append-only) 표라 TRUNCATE로 비웁니다.
         jdbc.update("TRUNCATE lifecycle_event")
+        for (table in listOf("publish_request_access_member", "publish_request_access_department", "publish_request")) {
+            jdbc.update("DELETE FROM $table")
+        }
         jdbc.update("DELETE FROM app")
         jdbc.update("DELETE FROM template")
         jdbc.update("DELETE FROM member")
@@ -426,6 +429,96 @@ class AppAccessIntegrationTests {
         jdbc.update("UPDATE member SET role = 'REVIEWER' WHERE sso_subject = 'other'")
         cache.invalidateMembers()
         appCookie(other)
+    }
+
+    @Test
+    fun publicAddressFollowsTheAccessScopeOfTheLatestApprovedPublishRequest() {
+        val publicHost = "sales.gscode.co.kr"
+        val other = login("other")
+        val otherId = requireNotNull(jdbc.queryForObject("SELECT member_id FROM member WHERE sso_subject = 'other'", Long::class.java))
+        val appId = requireNotNull(jdbc.queryForObject("SELECT app_id FROM app WHERE domain = 'sales'", Long::class.java))
+        val ownerId = requireNotNull(jdbc.queryForObject("SELECT owner_id FROM app WHERE app_id = ?", Long::class.java, appId))
+
+        fun request(
+            status: String,
+            closedHoursAgo: Long?,
+            companyWide: Boolean,
+            departments: List<String> = emptyList(),
+            memberIds: List<Long> = emptyList(),
+        ) {
+            val id =
+                requireNotNull(
+                    jdbc.queryForObject(
+                        """
+                        INSERT INTO publish_request
+                            (app_id, requester_id, image_name, change_log, status, closed_at, access_company_wide, promotion_step, promotion_error)
+                        VALUES (?, ?, 'public-image', '변경', ?::publish_request_status, now() - make_interval(hours => ?), ?,
+                            CASE WHEN ? = 'PROMOTION_FAILED' THEN 'MIGRATE'::promotion_step END,
+                            CASE WHEN ? = 'PROMOTION_FAILED' THEN '마이그레이션 실패' END)
+                        RETURNING publish_request_id
+                        """.trimIndent(),
+                        Long::class.java,
+                        appId,
+                        ownerId,
+                        status,
+                        closedHoursAgo?.toInt(),
+                        companyWide,
+                        status,
+                        status,
+                    ),
+                )
+            departments.forEach { jdbc.update("INSERT INTO publish_request_access_department VALUES (?, ?)", id, it) }
+            memberIds.forEach { jdbc.update("INSERT INTO publish_request_access_member VALUES (?, ?)", id, it) }
+            cache.invalidateApps()
+        }
+
+        fun centralStatus(): Int {
+            val start = mvc.get("/_gscode/auth/start") { header("Host", publicHost) }.andReturn().response
+            val location = URI(assertNotNull(start.redirectedUrl))
+            return mvc
+                .get(location.rawPath + "?" + location.rawQuery) {
+                    header("Host", "auth.gscode.co.kr")
+                    cookie(Cookie(BrowserCookies.NAME, assertNotNull(other.browserToken)))
+                }.andReturn()
+                .response.status
+        }
+
+        // 승인된 공개 요청이 없거나 범위 기능 전 요청(기본값 사내 전체)만 있으면 사내 전체입니다.
+        assertEquals(302, centralStatus())
+        request("APPROVED", 10, companyWide = true)
+        val cookie = appCookie(other, publicHost)
+
+        // 최근 승인 요청이 담당자만 고른 범위면, 이미 받은 앱 쿠키도 다음 요청부터 403입니다.
+        request("APPROVED", 5, companyWide = false, memberIds = listOf(ownerId))
+        mvc
+            .get("/internal/v1/app-access/check/") {
+                header("Host", publicHost)
+                cookie(cookie)
+            }.andExpect { status { isForbidden() } }
+        assertEquals(403, centralStatus())
+        // 심사 중·보완 요청·전환 실패 요청은 범위를 바꾸지 않습니다.
+        request("PENDING", null, companyWide = true)
+        request("CHANGE_REQUIRED", 1, companyWide = true)
+        request("PROMOTION_FAILED", 1, companyWide = true)
+        assertEquals(403, centralStatus())
+
+        // 부서로 고르면 회원의 부서로 판정합니다(회원 캐시가 부서를 담음). 담당자는 범위와 상관없이 엽니다.
+        jdbc.update("UPDATE publish_request SET status = 'CANCELED', closed_at = now() WHERE status = 'PENDING'")
+        request("APPROVED", 4, companyWide = false, departments = listOf("재무팀"))
+        assertEquals(403, centralStatus())
+        jdbc.update("UPDATE member SET department = '재무팀' WHERE member_id = ?", otherId)
+        cache.invalidateMembers()
+        assertEquals(302, centralStatus())
+        appCookie(owner, publicHost)
+
+        // 기준은 승인(closed_at)이 가장 늦은 요청입니다. ID가 더 커도 먼저 승인된 요청이면 쓰지 않습니다.
+        request("APPROVED", 6, companyWide = false, memberIds = listOf(ownerId))
+        assertEquals(302, centralStatus())
+        // 사용자로 고른 범위도 엽니다.
+        jdbc.update("UPDATE member SET department = '영업팀' WHERE member_id = ?", otherId)
+        cache.invalidateMembers()
+        request("APPROVED", 3, companyWide = false, departments = listOf("재무팀"), memberIds = listOf(otherId))
+        assertEquals(302, centralStatus())
     }
 
     @Test
@@ -804,7 +897,7 @@ class AppAccessIntegrationTests {
         val hotKey = "auth:{access-cache}:apps:hot"
         seedUsageCache(kind, "positive")
         seedUsageCache(kind, "negative", "__missing__")
-        val dataKey = "auth:{access-cache}:apps:data:v2:positive"
+        val dataKey = "auth:{access-cache}:apps:data:v3:positive"
         assertTrue(redis.expire(dataKey, java.time.Duration.ofSeconds(5)))
         val expiryBefore = redis.getExpire(dataKey, java.util.concurrent.TimeUnit.MILLISECONDS)
         val writesBefore = usageWriteCounts()
@@ -1046,7 +1139,7 @@ class AppAccessIntegrationTests {
     @Test
     fun oldAppCachePayloadIsNotReadAsTheNewAppIdModel() {
         val cookie = appCookie(owner)
-        redis.delete("auth:{access-cache}:apps:data:v2:sales")
+        redis.delete("auth:{access-cache}:apps:data:v3:sales")
         val kind = kr.co.gscode.auth.accesscache.repository.AccessCacheKind.APPS
         val generation = cacheStore.read(kind, "sales", System.currentTimeMillis()).generation
         val legacyKey = "auth:{access-cache}:apps:data:sales"

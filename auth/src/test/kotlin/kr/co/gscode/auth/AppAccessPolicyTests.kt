@@ -2,6 +2,7 @@ package kr.co.gscode.auth
 
 import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.repository.AppAccess
+import kr.co.gscode.auth.appaccess.repository.AppAccessScope
 import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.common.auth.PlatformRole
@@ -22,11 +23,11 @@ class AppAccessPolicyTests {
         assertEquals("sales-dev", policy.address("sales-dev.dev.gscode.co.kr").domain)
         assertEquals(true, policy.address("sales-dev.dev.gscode.co.kr").development)
         // 접미사가 비슷해도 공개 주소는 개발 권한으로 판단하지 않습니다.
-        policy.authorize(policy.address("sales-dev.gscode.co.kr"), app, 99, PlatformRole.DEVELOPER)
+        policy.authorize(policy.address("sales-dev.gscode.co.kr"), app, 99, PlatformRole.DEVELOPER, null)
         assertEquals(
             403,
             assertFailsWith<AppAccessFailure> {
-                policy.authorize(policy.address("sales-dev.dev.gscode.co.kr"), app, 99, PlatformRole.DEVELOPER)
+                policy.authorize(policy.address("sales-dev.dev.gscode.co.kr"), app, 99, PlatformRole.DEVELOPER, null)
             }.status,
         )
     }
@@ -38,7 +39,7 @@ class AppAccessPolicyTests {
             assertEquals(404, assertFailsWith<AppAccessFailure> { policy.deployed(policy.address(host), stopping) }.status)
             assertEquals(
                 404,
-                assertFailsWith<AppAccessFailure> { policy.authorize(policy.address(host), stopping, 7, PlatformRole.ADMIN) }.status,
+                assertFailsWith<AppAccessFailure> { policy.authorize(policy.address(host), stopping, 7, PlatformRole.ADMIN, null) }.status,
             )
         }
     }
@@ -50,7 +51,7 @@ class AppAccessPolicyTests {
             val address = policy.address(host)
             policy.instrumentable(address, starting)
             assertEquals(404, assertFailsWith<AppAccessFailure> { policy.deployed(address, starting) }.status)
-            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.authorize(address, starting, 7, PlatformRole.ADMIN) }.status)
+            assertEquals(404, assertFailsWith<AppAccessFailure> { policy.authorize(address, starting, 7, PlatformRole.ADMIN, null) }.status)
             // 작업 중이 아니면 중지된 앱은 서비스 토큰에도 닫혀 있습니다.
             assertEquals(404, assertFailsWith<AppAccessFailure> { policy.instrumentable(address, starting.copy(starting = false)) }.status)
         }
@@ -76,17 +77,81 @@ class AppAccessPolicyTests {
     @Test
     fun developmentRequiresOwnerOrReviewerOrAdminAndPublicAllowsEveryRole() {
         for (role in PlatformRole.entries) {
-            policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 7, role)
-            policy.authorize(policy.address("sales.gscode.co.kr"), app, 99, role)
+            policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 7, role, null)
+            policy.authorize(policy.address("sales.gscode.co.kr"), app, 99, role, null)
             if (role == PlatformRole.DEVELOPER) {
                 assertEquals(
                     403,
-                    assertFailsWith<AppAccessFailure> { policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 99, role) }.status,
+                    assertFailsWith<AppAccessFailure> {
+                        policy.authorize(
+                            policy.address("sales.dev.gscode.co.kr"),
+                            app,
+                            99,
+                            role,
+                            null,
+                        )
+                    }.status,
                 )
             } else {
-                policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 99, role)
+                policy.authorize(policy.address("sales.dev.gscode.co.kr"), app, 99, role, null)
             }
         }
+    }
+
+    @Test
+    fun publicAddressOpensOnlyTheApprovedAccessScopeExceptForOwnerReviewerAndAdmin() {
+        val public = policy.address("sales.gscode.co.kr")
+        val scoped = app.copy(accessScope = AppAccessScope(companyWide = false, departments = listOf("재무팀"), memberIds = listOf(42)))
+
+        fun status(
+            target: AppAccess,
+            memberId: Long,
+            role: PlatformRole,
+            department: String?,
+        ) = runCatching {
+            policy.authorize(
+                public,
+                target,
+                memberId,
+                role,
+                department,
+            )
+        }.exceptionOrNull()?.let { (it as AppAccessFailure).status }
+
+        // 범위 행이 없는 기존 앱(기본값)과 사내 전체는 누구나 엽니다.
+        assertEquals(null, status(app, 99, PlatformRole.DEVELOPER, null))
+        assertEquals(null, status(scoped.copy(accessScope = scoped.accessScope.copy(companyWide = true)), 99, PlatformRole.DEVELOPER, null))
+        // 부서 또는 사용자로 고른 대상만 엽니다. 부서는 정확히 같아야 합니다.
+        assertEquals(null, status(scoped, 99, PlatformRole.DEVELOPER, "재무팀"))
+        assertEquals(null, status(scoped, 42, PlatformRole.DEVELOPER, null))
+        assertEquals(403, status(scoped, 99, PlatformRole.DEVELOPER, "영업팀"))
+        assertEquals(403, status(scoped, 99, PlatformRole.DEVELOPER, "재무"))
+        assertEquals(403, status(scoped, 99, PlatformRole.DEVELOPER, null))
+        // 승인자·관리자·앱 담당자는 범위와 상관없이 엽니다.
+        assertEquals(null, status(scoped, 99, PlatformRole.REVIEWER, null))
+        assertEquals(null, status(scoped, 99, PlatformRole.ADMIN, null))
+        assertEquals(null, status(scoped, 7, PlatformRole.DEVELOPER, null))
+        // 아무도 고르지 않은 범위(저장될 수 없지만)는 담당자·승인자·관리자만 엽니다.
+        assertEquals(403, status(scoped.copy(accessScope = AppAccessScope(companyWide = false)), 42, PlatformRole.DEVELOPER, "재무팀"))
+        // 배포 상태 확인이 먼저입니다. 범위 밖 사용자도 중지된 앱은 404입니다.
+        assertEquals(404, status(scoped.copy(status = "STOPPED"), 99, PlatformRole.DEVELOPER, null))
+    }
+
+    @Test
+    fun developmentAddressIgnoresTheAccessScope() {
+        val development = policy.address("sales.dev.gscode.co.kr")
+        val everyone = app.copy(accessScope = AppAccessScope(companyWide = true, departments = listOf("재무팀"), memberIds = listOf(42)))
+        for ((memberId, department) in listOf(99L to null, 99L to "재무팀", 42L to null)) {
+            assertEquals(
+                403,
+                assertFailsWith<AppAccessFailure> {
+                    policy.authorize(development, everyone, memberId, PlatformRole.DEVELOPER, department)
+                }.status,
+            )
+        }
+        policy.authorize(development, everyone, 7, PlatformRole.DEVELOPER, null)
+        policy.authorize(development, everyone, 99, PlatformRole.REVIEWER, null)
+        policy.authorize(development, everyone, 99, PlatformRole.ADMIN, null)
     }
 
     @Test
@@ -96,7 +161,7 @@ class AppAccessPolicyTests {
                 assertEquals(
                     404,
                     assertFailsWith<AppAccessFailure> {
-                        policy.authorize(policy.address(host), app.copy(status = status), 7, PlatformRole.ADMIN)
+                        policy.authorize(policy.address(host), app.copy(status = status), 7, PlatformRole.ADMIN, null)
                     }.status,
                 )
             }

@@ -89,6 +89,42 @@ class PublishRequestApiTest(
             jsonPath("$.data.closedAt") { value(null) }
             jsonPath("$.data.serviceUrl") { value("https://oil-stock.gscode.co.kr") }
             jsonPath("$.data.devServiceUrl") { value("https://oil-stock.dev.gscode.co.kr") }
+            // 공개 범위 기능 전에 만든 요청(범위 행 없음)은 사내 전체입니다.
+            jsonPath("$.data.accessScope.companyWide") { value(true) }
+            jsonPath("$.data.accessScope.departments") { isEmpty() }
+            jsonPath("$.data.accessScope.members") { isEmpty() }
+        }
+    }
+
+    @Test
+    fun `DEP-14 요청에서 고른 공개 범위를 이름순으로 돌려준다`() {
+        jdbcTemplate.update("UPDATE member SET department = '재무팀' WHERE member_id = ?", otherId)
+        jdbcTemplate.update("UPDATE publish_request SET access_company_wide = false WHERE publish_request_id = ?", publishRequestId)
+        for (department in listOf("재무팀", "영업팀")) {
+            jdbcTemplate.update(
+                "INSERT INTO publish_request_access_department (publish_request_id, department) VALUES (?, ?)",
+                publishRequestId,
+                department,
+            )
+        }
+        for (memberId in listOf(otherId, adminId)) {
+            jdbcTemplate.update(
+                "INSERT INTO publish_request_access_member (publish_request_id, member_id) VALUES (?, ?)",
+                publishRequestId,
+                memberId,
+            )
+        }
+
+        detail(requesterId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.accessScope.companyWide") { value(false) }
+            jsonPath("$.data.accessScope.departments[0]") { value("영업팀") }
+            jsonPath("$.data.accessScope.departments[1]") { value("재무팀") }
+            jsonPath("$.data.accessScope.members[0].memberId") { value(adminId) }
+            jsonPath("$.data.accessScope.members[0].name") { value("admin") }
+            jsonPath("$.data.accessScope.members[0].department") { value(null) }
+            jsonPath("$.data.accessScope.members[1].memberId") { value(otherId) }
+            jsonPath("$.data.accessScope.members[1].department") { value("재무팀") }
         }
     }
 
@@ -145,7 +181,7 @@ class PublishRequestApiTest(
             .post("/api/v1/projects/$projectId/deployments/release") {
                 header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(requesterId))
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"imageName": "gscode/oil-stock:12", "changeLog": "다시 요청"}"""
+                content = """{"imageName": "gscode/oil-stock:12", "changeLog": "다시 요청", "accessScope": {"companyWide": true}}"""
             }.andExpect { status { isAccepted() } }
     }
 

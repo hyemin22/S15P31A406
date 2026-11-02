@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import type { AccessScopeDepartment, AccessScopeMember } from '@/api/accessScope'
+import { listDepartments, memberLabel, searchMembers } from '@/api/accessScope'
 import type { DataSource } from '@/api/dataSource'
 import { listDataSources } from '@/api/dataSource'
 import type { ProjectDetail } from '@/api/project'
@@ -46,6 +48,25 @@ const dataSourceIds = ref<number[]>([])
 const submitting = ref(false)
 const changeLogInvalid = ref(false)
 const errorMessage = ref('')
+
+/** 공개 범위. 이전 요청 값을 채우지 않고 요청할 때마다 비어 있는 상태로 시작합니다. */
+const scopeCompanyWide = ref(false)
+const scopeByDepartment = ref(false)
+const scopeByMember = ref(false)
+/** 고를 수 있는 부서. 「부서 선택」을 처음 켤 때 불러옵니다. */
+const departments = ref<AccessScopeDepartment[] | null>(null)
+const departmentsLoadError = ref('')
+const selectedDepartments = ref<string[]>([])
+const memberKeyword = ref('')
+/** 마지막으로 찾은 검색어. 찾기 전이면 null입니다. */
+const searchedKeyword = ref<string | null>(null)
+const memberResults = ref<AccessScopeMember[]>([])
+const memberSearching = ref(false)
+const selectedMembers = ref<AccessScopeMember[]>([])
+/** 공개 범위 자리별 오류. 서버 field error(accessScope, accessScope.departments, accessScope.memberIds)도 여기에 둡니다. */
+const scopeError = ref('')
+const departmentsError = ref('')
+const membersError = ref('')
 
 /** 이미 공개한 앱이면 업데이트입니다. 업데이트도 처음 공개와 같이 승인을 거칩니다. */
 const isUpdate = computed(() => project.value?.deployImageName != null)
@@ -93,6 +114,15 @@ const selectedDataSourceNames = computed(() => {
   return dataSourceIds.value.map((id) => names.get(id) ?? `데이터 소스 ${id}`)
 })
 
+const departmentItems = computed(() =>
+  (departments.value ?? []).map((entry) => ({
+    text: `${entry.department} (${entry.memberCount}명)`,
+    value: entry.department,
+  })),
+)
+
+const selectedMemberIds = computed(() => new Set(selectedMembers.value.map((m) => m.memberId)))
+
 /** 위치 표시. 확인용 배포 화면처럼 앱 만들기에서 시작하고, 앱을 받은 뒤 앱 이름을 잇습니다. */
 const breadcrumbs = computed(() => appSubpageBreadcrumbs(project.value))
 
@@ -121,6 +151,98 @@ function toggleDataSource(dataSourceId: number) {
   dataSourceIds.value = isSelected(dataSourceId)
     ? dataSourceIds.value.filter((id) => id !== dataSourceId)
     : [...dataSourceIds.value, dataSourceId]
+}
+
+async function loadDepartments() {
+  departmentsLoadError.value = ''
+  try {
+    departments.value = await listDepartments()
+  } catch (error) {
+    departmentsLoadError.value =
+      error instanceof ApiError
+        ? error.message
+        : '부서 목록을 불러오지 못했습니다. 다시 시도해 주세요.'
+  }
+}
+
+watch(scopeByDepartment, (enabled) => {
+  if (enabled && departments.value === null) {
+    void loadDepartments()
+  }
+})
+
+// 고친 자리의 오류는 지웁니다. 어느 것이든 고르면 「하나 이상 고르세요」도 지웁니다.
+watch([scopeCompanyWide, scopeByDepartment, scopeByMember], () => {
+  scopeError.value = ''
+})
+watch([scopeByDepartment, selectedDepartments], () => {
+  departmentsError.value = ''
+})
+watch([scopeByMember, selectedMembers], () => {
+  membersError.value = ''
+})
+
+async function findMembers() {
+  const keyword = memberKeyword.value.trim()
+  if (keyword === '' || memberSearching.value) {
+    return
+  }
+  memberSearching.value = true
+  try {
+    memberResults.value = await searchMembers(keyword)
+    searchedKeyword.value = keyword
+  } catch (error) {
+    memberResults.value = []
+    searchedKeyword.value = null
+    membersError.value =
+      error instanceof ApiError ? error.message : '사용자를 찾지 못했습니다. 다시 시도해 주세요.'
+  } finally {
+    memberSearching.value = false
+  }
+}
+
+function addMember(member: AccessScopeMember) {
+  if (!selectedMemberIds.value.has(member.memberId)) {
+    selectedMembers.value = [...selectedMembers.value, member]
+  }
+}
+
+function removeMember(memberId: number) {
+  selectedMembers.value = selectedMembers.value.filter((m) => m.memberId !== memberId)
+}
+
+function removeDepartment(department: string) {
+  selectedDepartments.value = selectedDepartments.value.filter((name) => name !== department)
+}
+
+/** 공개 범위를 검사해 자리마다 오류를 적고, 보낼 수 있으면 true입니다. */
+function validateScope(): boolean {
+  scopeError.value =
+    scopeCompanyWide.value || scopeByDepartment.value || scopeByMember.value
+      ? ''
+      : '공개 범위를 하나 이상 고르세요.'
+  departmentsError.value =
+    scopeByDepartment.value && selectedDepartments.value.length === 0
+      ? '공개할 부서를 하나 이상 고르세요.'
+      : ''
+  membersError.value =
+    scopeByMember.value && selectedMembers.value.length === 0
+      ? '공개할 사용자를 찾아 한 명 이상 더하세요.'
+      : ''
+  return scopeError.value === '' && departmentsError.value === '' && membersError.value === ''
+}
+
+/** 서버가 알려 준 공개 범위 field error를 해당 자리에 보여 줍니다. */
+function showScopeFieldErrors(error: ApiError) {
+  for (const { field, reason } of error.fields) {
+    if (field.startsWith('accessScope.departments')) {
+      departmentsError.value = reason
+    } else if (field.startsWith('accessScope.memberIds')) {
+      membersError.value = reason
+    } else if (field.startsWith('accessScope')) {
+      scopeError.value = reason
+    }
+  }
 }
 
 async function loadProject() {
@@ -188,13 +310,17 @@ async function submit() {
     return
   }
   const log = changeLog.value.trim()
-  if (log === '') {
-    changeLogInvalid.value = true
+  changeLogInvalid.value = log === ''
+  const scopeValid = validateScope()
+  if (changeLogInvalid.value) {
     errorMessage.value = '변경 내역을 적어 주세요. 승인자가 심사할 때 읽습니다.'
     return
   }
+  if (!scopeValid) {
+    errorMessage.value = '공개 범위를 확인해 주세요.'
+    return
+  }
 
-  changeLogInvalid.value = false
   errorMessage.value = ''
   submitting.value = true
   try {
@@ -202,6 +328,11 @@ async function submit() {
       imageName,
       changeLog: log,
       dataSourceIds: dataSourceIds.value,
+      accessScope: {
+        companyWide: scopeCompanyWide.value,
+        departments: scopeByDepartment.value ? selectedDepartments.value : [],
+        memberIds: scopeByMember.value ? selectedMembers.value.map((m) => m.memberId) : [],
+      },
     })
     await router.push({
       name: 'publish-request-status',
@@ -212,6 +343,9 @@ async function submit() {
       error instanceof ApiError
         ? error.message
         : '공개 요청을 보내지 못했습니다. 다시 시도해 주세요.'
+    if (error instanceof ApiError) {
+      showScopeFieldErrors(error)
+    }
     if (error instanceof ApiError && error.code === IMAGE_CHANGED) {
       // 확인용 버전이 바뀌었으므로 새 버전을 보여 주고 다시 확인하게 합니다. 고치지 않은 기본값은 새 버전 기준으로 다시 채웁니다.
       await loadProject()
@@ -401,6 +535,131 @@ onMounted(load)
             </div>
           </fieldset>
 
+          <fieldset class="publish__field publish__fieldset" aria-describedby="access-scope-help">
+            <legend class="publish__legend hp-fw--bold">공개 범위</legend>
+            <p id="access-scope-help" class="x-fc--secondary hp-fs--sm">
+              공개 주소를 열 수 있는 대상을 고릅니다. 여러 개 고를 수 있습니다.
+            </p>
+            <div class="publish__scope-options" data-testid="access-scope-options">
+              <x-checkbox id="scope-company-wide" v-model="scopeCompanyWide" text="사내 전체" />
+              <x-checkbox id="scope-department" v-model="scopeByDepartment" text="부서 선택" />
+              <x-checkbox id="scope-member" v-model="scopeByMember" text="사용자 선택" />
+            </div>
+            <p
+              v-if="scopeError"
+              id="access-scope-error"
+              class="x-helper-text x-helper-text--error"
+            >
+              {{ scopeError }}
+            </p>
+
+            <div v-if="scopeByDepartment" class="publish__scope-target">
+              <span id="scope-department-label" class="hp-fw--medium">부서</span>
+              <p v-if="departmentsLoadError" class="x-fc--error hp-fs--sm">
+                {{ departmentsLoadError }}
+              </p>
+              <x-multi-dropdown
+                v-else
+                v-model="selectedDepartments"
+                aria-labelledby="scope-department-label"
+                :items="departmentItems"
+                :placeholder="departments === null ? '부서 목록을 불러오는 중' : '부서 고르기'"
+                msg-no-data="고를 수 있는 부서가 없습니다."
+                data-testid="scope-department-dropdown"
+              />
+              <div
+                v-if="selectedDepartments.length > 0"
+                class="publish__chips"
+                aria-label="고른 부서"
+                role="list"
+              >
+                <span v-for="name in selectedDepartments" :key="name" role="listitem">
+                  <x-chip
+                    :text="name"
+                    leading-icon="building-01"
+                    remove-button
+                    @delete="removeDepartment(name)"
+                  />
+                </span>
+              </div>
+              <p v-if="departmentsError" class="x-helper-text x-helper-text--error">
+                {{ departmentsError }}
+              </p>
+            </div>
+
+            <div v-if="scopeByMember" class="publish__scope-target">
+              <span class="hp-fw--medium">사용자</span>
+              <x-search-field
+                v-model="memberKeyword"
+                aria-label="사용자 찾기"
+                aria-controls="member-result-list"
+                search-label="사용자 찾기"
+                placeholder="이름, 부서, 이메일로 찾기"
+                @search="findMembers"
+              />
+              <ul
+                v-if="searchedKeyword !== null && memberResults.length > 0"
+                id="member-result-list"
+                aria-label="찾은 사용자"
+                class="publish__members"
+              >
+                <li
+                  v-for="member in memberResults"
+                  :key="member.memberId"
+                  class="publish__member"
+                >
+                  <div class="publish__source-text">
+                    <span>{{ memberLabel(member) }}</span>
+                    <span class="x-fc--secondary hp-fs--sm">{{ member.email }}</span>
+                  </div>
+                  <x-button
+                    :id="`member-${member.memberId}`"
+                    size="small"
+                    :icon="selectedMemberIds.has(member.memberId) ? 'check' : 'plus'"
+                    :disabled="selectedMemberIds.has(member.memberId)"
+                    @click="addMember(member)"
+                  >
+                    <span class="sr-only">{{ member.name }}</span>
+                    {{ selectedMemberIds.has(member.memberId) ? '더함' : '더하기' }}
+                  </x-button>
+                </li>
+              </ul>
+              <p
+                v-else-if="searchedKeyword !== null"
+                class="publish__source-empty x-fc--secondary hp-fs--sm"
+              >
+                「{{ searchedKeyword }}」에 맞는 사용자가 없습니다.
+              </p>
+              <div
+                v-if="selectedMembers.length > 0"
+                class="publish__chips"
+                aria-label="고른 사용자"
+                role="list"
+              >
+                <span v-for="member in selectedMembers" :key="member.memberId" role="listitem">
+                  <x-chip
+                    :text="memberLabel(member)"
+                    leading-icon="user-01"
+                    remove-button
+                    :data-member-id="member.memberId"
+                    @delete="removeMember(member.memberId)"
+                  />
+                </span>
+              </div>
+              <p v-if="membersError" class="x-helper-text x-helper-text--error">
+                {{ membersError }}
+              </p>
+            </div>
+
+            <p class="publish__notice hp-fs--sm">
+              <x-icon icon="info-circle" size="sm" class="publish__notice-icon" />
+              <span>
+                공개 범위는 공개 주소에만 적용됩니다. 승인자·관리자와 담당 현업자는 공개 범위와
+                상관없이 늘 열 수 있습니다.
+              </span>
+            </p>
+          </fieldset>
+
           <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">
             {{ errorMessage }}
           </p>
@@ -507,6 +766,52 @@ onMounted(load)
 }
 .publish__source-empty {
   padding: var(--x-spacing-md) var(--x-spacing-lg);
+}
+.publish__scope-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-sm) var(--x-spacing-xl);
+}
+.publish__scope-target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+}
+.publish__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--x-spacing-xs);
+}
+.publish__members {
+  max-height: 224px;
+  overflow-y: auto;
+  border: var(--x-border-width-md) solid var(--x-color-border-base);
+  border-radius: var(--x-radius-lg);
+}
+.publish__members > li + li {
+  border-top: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.publish__member {
+  display: flex;
+  align-items: center;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-sm) var(--x-spacing-lg);
+}
+.publish__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--x-spacing-md);
+  padding: var(--x-spacing-md) var(--x-spacing-lg);
+  border-radius: var(--x-radius-lg);
+  background: var(--x-color-badge-info-bg);
+  color: var(--x-color-badge-info-fg);
+}
+.publish__notice-icon {
+  flex: none;
+  margin-top: var(--x-spacing-2xs);
 }
 .publish__selected {
   display: flex;
