@@ -288,6 +288,25 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | DS-03 | 데이터 소스 수정 | PUT | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 모든 값을 새 값으로 바꾸고 수정한 항목을 응답한다. 앱이 쓰고 있어도 고칠 수 있다. |
 | DS-04 | 데이터 소스 삭제 | DELETE | `/api/v1/admin/data-sources/{dataSourceId}` | 관리자 | 필수 | | 쓰지 않는 데이터 소스를 삭제한다(204). |
 
+### 공개 범위
+
+#### 공개 범위 구현 계약 (S15P31A406-418)
+
+현업자는 공개 요청(DEP-02)마다 운영(공개) 주소를 열 대상을 고릅니다. 지금까지의 「공개된 앱은 로그인한 사내 사용자 모두」 고정(S15P31A406-239)을 바꿉니다. DB는 [0017](db-changes/0017-2026-11-02-publish-access-scope.md)입니다.
+
+- **고르는 값**: 사내 전체(`companyWide`), 부서(`departments`, 회원 프로필의 `member.department` 값), 사용자(`memberIds`)를 함께 고를 수 있고 하나 이상은 필수입니다. 요청마다 새로 고르며 이전 요청 값을 자동으로 채우거나 생략하게 하지 않습니다. 검증은 [배포 요청 구현 계약](#배포-요청-구현-계약-s15p31a406-45)의 DEP-02를 봅니다.
+- **응답 모양**(DEP-02·DEP-14·APR-02): `"accessScope": { "companyWide", "departments": ["재무팀"], "members": [{ "memberId", "name", "department" }] }`입니다. 부서·사용자는 이름순입니다. 범위 기능 전 요청은 `companyWide: true`이고 부서·사용자는 빈 배열입니다. APR-01 목록 항목에는 넣지 않습니다.
+- **적용**: 승인(`APPROVED`)된 요청의 범위가 앱 운영 주소의 공개 범위가 됩니다. 앱의 `APPROVED` 요청 중 가장 최근 것(`closed_at`, `publish_request_id` 내림차순)이 기준이고, 승인된 요청이 없으면 사내 전체입니다. 보완 요청·취소·전환 실패(`PROMOTION_FAILED`)된 요청은 범위를 바꾸지 않습니다. 승인은 같은 트랜잭션에서 인증 서버 앱 캐시를 무효화합니다([앱 URL 인증 계약](#앱-url-인증-계약-s15p31a406-146)).
+- **누가 여나**: 운영 주소는 승인자·관리자·앱 담당 현업자는 범위와 상관없이, 그 밖의 사용자는 범위가 사내 전체이거나 자기 부서·회원 ID가 범위에 있을 때만 엽니다. 확인용 주소는 지금처럼 담당 현업자·승인자·관리자만 엽니다. 앱 스토어 목록과 공개 범위를 나중에 바꾸는 API는 두지 않습니다(바꾸려면 새 공개 요청).
+- **SCOPE-01** 응답은 `{ "data": [{ "department", "memberCount" }] }`입니다. 활동 중(ACTIVE)인 회원의 부서 중 비었거나 공백뿐인 값을 뺀 것을 이름순으로 주고, `memberCount`는 그 부서의 활동 중인 회원 수입니다.
+- **SCOPE-02** 쿼리는 `keyword`(필수)입니다. 활동 중인 회원을 이름·부서·이메일 부분 일치(대소문자 무시, `%`·`_`도 글자 그대로)로 찾아 이름순 최대 20명을 `{ "data": [{ "memberId", "name", "department", "email" }] }`로 줍니다. `department`는 이전 회원이면 `null`일 수 있습니다. `keyword`가 없으면 400 `keyword`: 필수 값입니다, 공백뿐이면 `keyword`: 검색어를 입력하세요., 100자를 넘으면 `keyword`: 100자 이하여야 합니다.(ERR-COMMON-01)입니다.
+- 두 API 모두 로그인한 사용자 누구나 부르고, AI 도구가 공개 요청서를 쓸 때 부서 이름과 회원 ID를 확인하도록 MCP 도구로도 엽니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SCOPE-01 | 공개 범위 부서 목록 | GET | `/api/v1/access-scope/departments` | 로그인 | 필수 | `list_departments` | 공개 요청에서 고를 수 있는 부서와 활동 중인 회원 수를 이름순으로 조회한다(페이징 없음). |
+| SCOPE-02 | 공개 범위 사용자 검색 | GET | `/api/v1/access-scope/members?keyword={}` | 로그인 | 필수 | `search_members` | 공개 요청에서 고를 활동 중인 사용자를 이름·부서·이메일로 찾는다(이름순 최대 20명). |
+
 ### 템플릿·저장소
 
 #### 템플릿 관리 구현 계약 (S15P31A406-358)
@@ -394,10 +413,11 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 - 두 API 모두 소유자만 요청할 수 있고, 끝까지 기다리지 않으므로 202 Accepted로 응답합니다. 공개 심사 규칙은 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)을 따릅니다.
 - **DEP-01** 본문은 `{ "gitRef": "main" }`이고, 앱 전용 DB를 켜거나 끌 때만 `appDatabase`(`true`·`false`)를 더합니다([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08, 운영 관리 정리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 중단을 마친(`STOPPED`) 앱은 받습니다(S15P31A406-399). 확인용 주소만 새 release로 다시 뜨고 공개 주소의 release는 멈춘 채이며, 테스트 DB는 중단 때 지운 공개 DB를 중단 백업으로 먼저 되살린 뒤 복제합니다. 이 요청을 앱을 쓴 것으로 보아 `app.last_accessed_at`을 지금으로 남겨 중단 앱 삭제 예정일을 그날 + 90일로 미룹니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다. 요청을 받으면 앱의 최근 확인용 배포를 이 배포 ID와 `BUILDING`으로 기록합니다(PROJ-02·PROJ-08의 `latestDevDeployment`). Jenkins 실행 요청이 실패하면 기록하지 않습니다.
-- **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2] }`입니다.
+- **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2], "accessScope": { "companyWide": false, "departments": ["재무팀"], "memberIds": [7] } }`입니다.
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같으면 바뀐 것이 없으므로 ERR-DEP-10입니다(승인 직후 다시 확인용 배포를 하지 않은 경우). 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 중단된(`STOPPED`) 앱은 받되, 중단 뒤 확인용 배포를 다시 하지 않아 확인용 주소의 release가 멈춰 있으면 ERR-DEP-14(409)입니다(S15P31A406-399).
-  - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 공개 범위와 인증 설정은 받지 않습니다.
-  - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~04)에 그대로 씁니다.
+  - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 인증 설정은 받지 않습니다(플랫폼 JWT로 고정).
+  - `accessScope`(필수)는 운영(공개) 주소를 열 공개 범위입니다([공개 범위](#공개-범위-구현-계약-s15p31a406-418)). 공개 요청마다 새로 고르며 이전 요청 값을 자동으로 채우지 않습니다. 없으면 400 `error.fields`의 `accessScope`: 필수 값입니다. 사내 전체(`companyWide`)·부서(`departments`)·사용자(`memberIds`)를 함께 고를 수 있고, 셋 다 비면 `accessScope`: 공개 범위를 하나 이상 고르세요. 부서는 앞뒤 공백과 중복을 지우고 1~100자·최대 50개이며 활동 중인 회원의 부서(SCOPE-01)여야 합니다(아니면 `accessScope.departments`). 사용자는 중복을 지우고 최대 200명이며 활동 중인 회원이어야 합니다(아니면 `accessScope.memberIds`). 모두 400 ERR-COMMON-01입니다.
+  - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "accessScope", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~04)에 그대로 씁니다.
   - 「앱 전용 DB」 데이터 소스가 든 요청은 승인 때 공개 DB를 새로 만들므로, 앱 DB 공간이 모자라면 요청을 저장하기 전에 ERR-ADB-01(409)로 거절합니다(ADR 0035 13절 1차 차단, S15P31A406-346). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
@@ -529,7 +549,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 #### 공개 배포 요청 상세·취소 구현 계약 (S15P31A406-111)
 
-- **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [요청 데이터 소스], "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 요청 데이터 소스의 모양은 아래 [공개 심사의 데이터 소스](#공개-심사의-데이터-소스-구현-계약-s15p31a406-150)를 봅니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
+- **DEP-14** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "status", "imageName", "changeLog", "dataSources": [요청 데이터 소스], "accessScope": 공개 범위, "requester": { "memberId", "name" }, "reviewer", "reviewerComment", "requestedAt", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 공개 범위의 모양은 [공개 범위](#공개-범위-구현-계약-s15p31a406-418)를 봅니다. 요청 데이터 소스의 모양은 아래 [공개 심사의 데이터 소스](#공개-심사의-데이터-소스-구현-계약-s15p31a406-150)를 봅니다. `reviewer`·`reviewerComment`는 판정 전이나 취소된 요청이면 `null`입니다. 로그인한 사용자 누구나 조회할 수 있고, 없는 요청은 ERR-DEP-01입니다.
 - **DEP-05**는 본문이 없습니다. 요청자는 승인 대기 중인 요청을 사유 없이 취소할 수 있습니다.
   - 요청자 본인만 취소할 수 있습니다. 다른 현업자와 관리자는 403입니다.
   - 승인 대기(`PENDING`)가 아니면 ERR-DEP-05입니다.
@@ -560,7 +580,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
-| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). body: imageName, changeLog, dataSourceIds |
+| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). body: imageName, changeLog, dataSourceIds, accessScope |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
@@ -699,7 +719,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 - APR-01·02는 승인자(`REVIEWER`)와 관리자(`ADMIN`)만 부를 수 있습니다(DB의 현재 역할로 확인, 아니면 403). 요청자는 공개 요청 상세(DEP-14)로 봅니다.
 - **APR-01** 쿼리: `status`(여러 개면 쉼표, 없으면 `PENDING`), `projectId`, `requesterId`(없으면 거르지 않음), `page`(1 이상, 기본 1), `size`(1~100, 기본 20). `PENDING`만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 줍니다. 응답은 `{ "data": [항목], "page", "totalCount" }`이고 항목은 `{ "publishRequestId", "projectId", "projectName", "imageName", "requester": { "memberId", "name" }, "firstRelease", "newDataSourceCount", "status", "requestedAt", "reviewer", "reviewerComment", "closedAt" }`입니다.
-- **APR-02** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "imageName", "changeLog", "requester", "firstRelease", "dataSources": [요청 데이터 소스], "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 없는 요청은 ERR-DEP-01입니다.
+- **APR-02** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "imageName", "changeLog", "requester", "firstRelease", "dataSources": [요청 데이터 소스], "accessScope": 공개 범위, "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 없는 요청은 ERR-DEP-01입니다.
 - `firstRelease`는 같은 앱에 앞서 승인된 요청이 없으면 `true`입니다.
 
 #### 공개 심사의 데이터 소스 구현 계약 (S15P31A406-150)
@@ -715,7 +735,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
-| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부)를 조회한다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
+| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부), 공개 범위를 조회한다. 승인하면 이 공개 범위가 운영 주소에 적용된다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
 | APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 앱 전용 DB를 쓰는 앱은 202와 `PROMOTING`으로 답하고 공개 DB 복제·마이그레이션·재시작·주소 전환을 비동기로 한다. 끝나면 `APPROVED`, 실패하면 `PROMOTION_FAILED`([앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). 그 밖의 앱은 200으로 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 앱 행을 잠그고, 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)이다(보완 요청은 받음). 중단된(`STOPPED`) 앱도 승인하며, 승인과 함께 새 버전으로 다시 운영한다(앱 `OPERATING`, 공개 주소를 심사한 release로, 사용 기한을 지금 + 30일로 새로 잡고 중단 때 회수한 데이터 권한을 다시 부여, S15P31A406-399). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 Teams·Outlook으로도 보낸다. 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
 | APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
 | ~~APR-05~~ | ~~반려~~ | ~~POST~~ | ~~`/api/v1/approvals/{publishRequestId}/reject`~~ | 승인자 | - | 삭제(2026-10-27 사용자 결정, S15P31A406-289). 공개 심사 결과는 승인(APR-03)·보완 요청(APR-04) 두 가지이고, 이 경로는 ERR-COMMON-04(404)다. 지난 반려 기록(`REJECTED`)은 조회 API에 그대로 나온다. |
@@ -905,7 +925,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - OIDC 성공 시 중앙 인증 호스트에 `__Host-gscode_browser`를 함께 설정합니다. 앱 쿠키도 같은 이름이지만 호스트별로 격리됩니다.
 - 플랫폼 프론트는 브라우저 액세스 발급 API를 사용합니다. 기존 Refresh API의 회전·재사용 탐지는 이전 클라이언트를 위해 유지합니다. SSO가 기존 로그인 세션을 재사용할 때는 Refresh 쿠키를 다시 발급하거나 덮어쓰지 않습니다.
 - 로그아웃은 중앙 브라우저 세션과 Refresh 세션을 폐기하고 두 중앙 쿠키를 지웁니다. 앱 쿠키가 남아 있어도 연결된 세션이 폐기되어 이후 요청은 거절됩니다.
-- 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다. 개발 주소는 만드는 중·운영 중인 앱과, 중단을 마친(`STOPPED`) 앱 중 운영 관리 작업이 진행 중이 아닌 앱에 열립니다. 중단된 앱은 담당자가 고쳐 확인용 배포를 하므로 개발 주소만 열고 공개 주소는 닫습니다(S15P31A406-399).
+- 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 소유자·REVIEWER·ADMIN과 앱의 공개 범위에 든 활성 사용자를 허용합니다. 공개 범위는 그 앱의 `APPROVED` 공개 요청 중 가장 최근 것(`closed_at`, `publish_request_id` 내림차순)에서 고른 사내 전체·부서(`member.department`와 같음)·사용자이고, 승인된 요청이 없거나 범위 기능 전에 승인된 앱은 사내 전체입니다(S15P31A406-418). 범위 밖이면 403 안내입니다. 개발·공개 산출물의 존재도 확인합니다. 개발 주소는 만드는 중·운영 중인 앱과, 중단을 마친(`STOPPED`) 앱 중 운영 관리 작업이 진행 중이 아닌 앱에 열립니다. 중단된 앱은 담당자가 고쳐 확인용 배포를 하므로 개발 주소만 열고 공개 주소는 닫습니다(S15P31A406-399).
 - OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
 - 서비스 호출(S15P31A406-173)은 로그인 쿠키가 없을 때만 인증 서버가 서명한 계측 JWT로 정확한 `GET /actuator/health` 또는 `GET /actuator/prometheus`를 허용합니다. RS256·iss·exp·iat·jti·`token_use=instrumentation`과 용도별 단일 aud·scope·sub, 현재 Secret의 JWT 일치를 함께 검증합니다. 쿼리(빈 쿼리 포함)·다른 경로·메서드·다른 용도 JWT는 401입니다. 개발·공개 주소의 앱 배포 확인(없으면 404)은 유지합니다. Authorization과 GSCode 인증 쿠키를 정리하고 회원 ID는 빈 값으로 덮어씁니다. Bearer 실패는 로그인으로 이동시키지 않습니다. 운영 관리의 `GET /internal/v1/metrics/targets`에는 별도 대상·용도의 JWT를 발급합니다. 클레임 표와 공통 검증 연결은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md), [인증 서버 README](../../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
 - 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않았으면 앱이 없거나 멈췄어도 미인증 문서 GET은 로그인으로 이동하고 API·변경 요청은 401입니다. fetch·XHR(`Sec-Fetch-Dest: empty`)이나 `Accept`에 `application/json`이 있는 요청의 401은 오류 화면 대신 `{ "error": { "code": "ERR-COMMON-02", "message", "traceId" } }`(no-store)이고, 템플릿 앱은 이 401에서 화면을 다시 열어 로그인합니다(S15P31A406-405). 로그인한 뒤에 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다. 서비스 호출은 지금처럼 배포 확인(404)이 먼저입니다.
@@ -914,7 +934,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
 - 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.
 
-앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.
+앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 앱 항목에는 공개 범위, 회원 항목에는 부서가 들어가며 형식이 바뀌어 키 버전을 앱 `v3:`, 회원 `v2:`로 올렸습니다(S15P31A406-418). 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.
 
 ## 앱 중단·복구·최종 삭제 내부 계약 (INT-09~12, S15P31A406-350·123)
 

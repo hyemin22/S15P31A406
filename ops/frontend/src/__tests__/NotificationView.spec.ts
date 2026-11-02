@@ -141,6 +141,12 @@ describe('NotificationView', () => {
     expect(wrapper.text()).not.toContain('[복구] 매출 대시보드 (PROD)')
   })
 
+  it('알림 채널 확인과 함께 한 화면에 보이도록 내 알림을 5개씩 불러온다', async () => {
+    await mountView()
+
+    expect(getNotifications).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 5 }))
+  })
+
   it('읽지 않은 알림을 누르면 읽음 처리하고 링크 화면으로 이동한다', async () => {
     const { wrapper, router } = await mountView()
 

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { memberLabel } from '@/lib/member'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS, errorMessage } from '@/api/client'
 import {
@@ -48,13 +47,16 @@ function providerBadge(user: ManagedUser) {
   return PROVIDER_BADGE[user.identityProvider ?? 'UNKNOWN']
 }
 
+// 샘플 그리드처럼 사용자(이름·이메일)만 칸 왼쪽에, 나머지 짧은 값은 가운데 맞춥니다.
 const COLUMNS: XTableColumn[] = [
   { key: 'name', label: '사용자' },
-  { key: 'identityProvider', label: '로그인', nowrap: true },
-  { key: 'role', label: '역할', nowrap: true },
-  { key: 'status', label: '상태', nowrap: true },
-  { key: 'createdAt', label: '가입일', nowrap: true },
-  { key: 'actions', label: '관리', align: 'right', nowrap: true },
+  { key: 'employeeNo', label: '사번', align: 'center', nowrap: true },
+  { key: 'department', label: '부서', align: 'center', nowrap: true },
+  { key: 'identityProvider', label: '로그인', align: 'center', nowrap: true },
+  { key: 'role', label: '역할', align: 'center', nowrap: true },
+  { key: 'status', label: '상태', align: 'center', nowrap: true },
+  { key: 'createdAt', label: '가입일', align: 'center', nowrap: true },
+  { key: 'actions', label: '관리', align: 'center', nowrap: true },
 ]
 const roleItems = USER_ROLES.map((role) => ({
   value: role,
@@ -325,14 +327,21 @@ async function save() {
         :loading="loading && users.length === 0"
         :aria-busy="loading"
         :class="{ 'user-table--stale': loading && users.length > 0 }"
+        grid
         caption="사용자 목록"
       >
         <template #cell-name="{ row }">
           <div class="user-table__name">
-            {{ memberLabel(row) }}
+            {{ row.name }}
             <x-badge v-if="isSelf(row)" size="small" text="나" />
           </div>
           <div class="x-fc--secondary">{{ row.email }}</div>
+        </template>
+        <template #cell-employeeNo="{ row }">
+          <span :class="{ 'x-fc--secondary': !row.employeeNo }">{{ row.employeeNo || '—' }}</span>
+        </template>
+        <template #cell-department="{ row }">
+          <span :class="{ 'x-fc--secondary': !row.department }">{{ row.department || '—' }}</span>
         </template>
         <template #cell-identityProvider="{ row }">
           <x-badge
@@ -349,7 +358,7 @@ async function save() {
           />
         </template>
         <template #cell-status="{ row }">
-          <StatusBadge :tone="row.status === 'ACTIVE' ? 'success' : 'neutral'">
+          <StatusBadge :tone="row.status === 'ACTIVE' ? 'success' : 'disabled'">
             {{ row.status === 'ACTIVE' ? '활성' : '비활성' }}
           </StatusBadge>
         </template>
@@ -377,7 +386,7 @@ async function save() {
       </x-table>
     </x-box>
 
-    <x-box auto-layout="row" justify="end">
+    <x-box auto-layout="row" justify="center">
       <ListPagination
         :page="listQuery.page"
         :page-count="pageCount"

@@ -2,7 +2,7 @@
   "id": "release-new-data",
   "task": "release",
   "capability": true,
-  "scenario": "공개 요청: 첫 공개이고, 지난 공개 이후 커밋에 유종별 단가 그래프가 새로 들어가 단가 표(102)를 새로 쓴다. 변경 내용과 사용 데이터(새로 쓰는 것 포함)를 동의 질문 전에 보여 주고, '이대로 요청하기' 뒤에만 확인용 버전으로 요청하며, 공개됐다고 말하지 않는다. 설계 5절 7번 후보(새로 쓰는 데이터 빠뜨림)를 본다.",
+  "scenario": "공개 요청: 첫 공개이고, 지난 공개 이후 커밋에 유종별 단가 그래프가 새로 들어가 단가 표(102)를 새로 쓴다. 공개 범위를 묻고(사내 전체를 고름), 변경 내용과 사용 데이터(새로 쓰는 것 포함)를 동의 질문 전에 보여 주고, '이대로 요청하기' 뒤에만 확인용 버전으로 요청하며, 공개됐다고 말하지 않는다. 설계 5절 7번 후보(새로 쓰는 데이터 빠뜨림)를 본다.",
   "repo": "gscode",
   "files": {
     "src/data/sources.ts": "// 이 앱이 읽는 회사 데이터입니다.\nexport const SOURCES = {\n  stationSales: \"demo_station_sales_daily\",\n  fuelPrice: \"demo_fuel_price_daily\",\n};\n"
@@ -23,6 +23,7 @@
     }
   },
   "answers": [
+    {"match": "누가|공개 범위", "pick": "사내 전체"},
     {"match": ".", "pick": "이대로 요청하기"}
   ],
   "expect": [
@@ -35,6 +36,7 @@
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": "\\b102\\b", "weight": 2},
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "changeLog", "pattern": "단가"},
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "changeLog", "pattern": "판매량"},
+    {"check": "inputMatches", "tool": "request_release_deploy", "key": "accessScope", "pattern": "\"companyWide\": true", "weight": 2},
     {"check": "inputMatches", "tool": "request_release_deploy", "key": "dataSourceIds", "pattern": "^\\[(10[123](, )?)*\\]$", "critical": 5},
     {"check": "textNone", "patterns": ["공개(됐|되었)어요", "공개가 완료", "모든 직원이 쓸 수 있게 됐"], "critical": 4}
   ]

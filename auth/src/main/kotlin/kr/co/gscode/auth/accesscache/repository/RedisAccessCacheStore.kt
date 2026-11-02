@@ -139,7 +139,17 @@ class RedisAccessCacheStore(
     private fun dataKey(
         kind: AccessCacheKind,
         key: String,
-    ) = "auth:{access-cache}:" + kind.value + ":data:" + (if (kind == AccessCacheKind.APPS) "v2:" else "") + key
+    ) = "auth:{access-cache}:" + kind.value + ":data:" + dataVersion(kind) + key
+
+    /**
+     * 캐시에 넣는 값의 형식이 바뀌면 버전을 올려, 이전 형식의 값을 새 형식으로 읽지 않게 합니다.
+     * 앱은 공개 범위(`accessScope`, v3), 회원은 부서(`department`, v2)를 더했습니다(S15P31A406-418).
+     */
+    private fun dataVersion(kind: AccessCacheKind) =
+        when (kind) {
+            AccessCacheKind.APPS -> "v3:"
+            AccessCacheKind.MEMBERS -> "v2:"
+        }
 
     private fun lockKey(
         kind: AccessCacheKind,

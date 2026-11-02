@@ -228,7 +228,7 @@ async function submit() {
         <template v-else>{{ row.repoUrl }}</template>
       </template>
       <template #cell-status="{ row }">
-        <StatusBadge :tone="row.status === 'ACTIVE' ? 'success' : 'neutral'">
+        <StatusBadge :tone="row.status === 'ACTIVE' ? 'success' : 'disabled'">
           {{ TEMPLATE_STATUS_LABELS[row.status as TemplateStatus] }}
         </StatusBadge>
       </template>

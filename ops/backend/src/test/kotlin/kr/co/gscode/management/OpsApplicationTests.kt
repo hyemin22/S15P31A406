@@ -63,7 +63,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
             )
 
         assertEquals(EXPECTED_TABLES, tables)
-        assertEquals(23, foreignKeyCount)
+        assertEquals(26, foreignKeyCount)
     }
 
     @Test
@@ -118,6 +118,8 @@ class OpsApplicationTests : OpsIntegrationTest() {
                 "member",
                 "notification",
                 "publish_request",
+                "publish_request_access_department",
+                "publish_request_access_member",
                 "publish_request_data_source",
                 "template",
             )

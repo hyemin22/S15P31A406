@@ -38,6 +38,8 @@ class SchemaTest(
                 "member",
                 "notification",
                 "publish_request",
+                "publish_request_access_department",
+                "publish_request_access_member",
                 "publish_request_data_source",
                 "template",
             ),

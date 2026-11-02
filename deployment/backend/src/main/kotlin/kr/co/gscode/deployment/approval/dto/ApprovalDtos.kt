@@ -5,6 +5,7 @@ import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.publish.domain.PromotionStep
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
+import kr.co.gscode.deployment.publish.dto.AccessScopeResponse
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse.MemberSummary
 import kr.co.gscode.deployment.publish.dto.RequestedDataSourceResponse
 import java.time.OffsetDateTime
@@ -88,6 +89,7 @@ data class ApprovalSummaryResponse(
 
 /**
  * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청합니다.
+ * 승인하면 요청의 공개 범위([accessScope])가 앱 운영 주소의 공개 범위가 되므로 함께 심사합니다(S15P31A406-418).
  * 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더합니다.
  */
 data class ApprovalDetailResponse(
@@ -99,6 +101,7 @@ data class ApprovalDetailResponse(
     val requester: MemberSummary,
     val firstRelease: Boolean,
     val dataSources: List<RequestedDataSourceResponse>,
+    val accessScope: AccessScopeResponse,
     val status: PublishRequestStatus,
     val requestedAt: OffsetDateTime,
     val reviewer: MemberSummary?,
@@ -133,6 +136,7 @@ data class ApprovalDetailResponse(
             requester = MemberSummary(request.requester.id, request.requester.name),
             firstRelease = previousApproval == null,
             dataSources = RequestedDataSourceResponse.of(request, previousApproval),
+            accessScope = AccessScopeResponse.of(request),
             status = request.status,
             requestedAt = checkNotNull(request.createdAt),
             reviewer = request.reviewer?.let { MemberSummary(it.id, it.name) },

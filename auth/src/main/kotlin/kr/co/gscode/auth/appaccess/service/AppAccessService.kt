@@ -131,7 +131,7 @@ class AppAccessService(
     ): Pair<AppAccess, Member> {
         val member = sessions.activeMember(identity.sessionId, identity.memberId) ?: throw AppAccessFailure(401)
         val app = deployedApp(address)
-        policy.authorize(address, app, member.id, member.role)
+        policy.authorize(address, app, member.id, member.role, member.department)
         return app to member
     }
 }

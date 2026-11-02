@@ -27,7 +27,7 @@ import kotlin.reflect.jvm.kotlinFunction
  * [McpApi]을 단 컨트롤러 메서드에서 MCP 도구 목록을 만듭니다. 도구를 따로 정의하지 않으므로 API를 고치면 도구도 함께 바뀝니다.
  *
  * - 경로 변수와 요청 파라미터, 요청 본문의 필드를 모두 도구 입력의 최상위 속성으로 펼칩니다.
- * - 필수 여부는 경로 변수, `required` 요청 파라미터, 본문의 `@NotBlank`·`@NotNull`·`@NotEmpty`로 정합니다.
+ * - 필수 여부는 경로 변수, `required` 요청 파라미터, 본문의 `@NotBlank`·`@NotNull`·`@NotEmpty`로 정합니다. 본문 안의 data class 필드도 같은 규칙으로 펼칩니다.
  * - 설명은 springdoc의 `@Schema(description)`이 있으면 씁니다.
  */
 @Component
@@ -127,6 +127,8 @@ class McpToolRegistry(
                     ?.type
                     ?.let { node.set("items", schemaOf(it)) }
             }
+            // 본문 안의 객체(예: DEP-02 accessScope)도 필드와 필수 여부를 알려 줍니다.
+            classifier.isData -> return inputSchema(bodyInputs(type))
             else -> node.put("type", "object")
         }
         return node

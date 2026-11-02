@@ -159,7 +159,7 @@ class StoppedAppRedeployTest(
         mockMvc.post("/api/v1/projects/$projectId/deployments/release") {
             header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
             contentType = MediaType.APPLICATION_JSON
-            content = """{"imageName": "$imageName", "changeLog": "로그인 오류 수정", "dataSourceIds": []}"""
+            content = """{"imageName": "$imageName", "changeLog": "로그인 오류 수정", "dataSourceIds": [], "accessScope": {"companyWide": true}}"""
         }
 
     private fun detail(
