@@ -11,7 +11,7 @@ import kr.co.gscode.management.health.domain.HealthState
  * @property reviewing true면 심사 중만, false면 심사 중 제외
  * @property inactive true면 비활성만, false면 비활성 제외(가동 카드)
  * @property health 앱 단위 헬스
- * @property keyword 앱 이름 부분 일치
+ * @property keyword 앱 이름이나 담당자 이름·사번 부분 일치
  */
 data class ServiceFilter(
     val statuses: Set<AppStatus>? = null,

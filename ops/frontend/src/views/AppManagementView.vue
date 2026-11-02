@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '@/api/client'
 import {
@@ -36,6 +36,16 @@ const STAGE_TONE: Record<AppStage, StatusTone> = {
 const CATEGORIES = Object.keys(APP_CATEGORY_LABELS) as AppCategory[]
 const SORT_LABEL: Record<AppSort, string> = { UPDATED: '최근 변경순', NAME: '이름순' }
 const PAGE_SIZE = 10
+const ALL = 'ALL'
+const STAGE_ITEMS = [
+  { value: ALL, text: '전체 단계' },
+  ...APP_STAGES.map((stage) => ({ value: stage, text: STAGE_LABEL[stage] })),
+]
+const CATEGORY_ITEMS = [
+  { value: ALL, text: '전체 분류' },
+  ...CATEGORIES.map((category) => ({ value: category, text: APP_CATEGORY_LABELS[category] })),
+]
+const SORT_ITEMS = APP_SORTS.map((sort) => ({ value: sort, text: SORT_LABEL[sort] }))
 
 const route = useRoute()
 const router = useRouter()
@@ -67,26 +77,48 @@ function updateQuery(changes: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries({ ...route.query, ...changes, page: undefined })) {
     if (typeof value === 'string' && value !== '') next[key] = value
   }
-  router.replace({ query: next })
+  return router.replace({ query: next })
 }
 
 function goToPage(page: number) {
   router.replace({ query: { ...route.query, page: String(page) } })
 }
 
-const keyword = ref(listQuery.value.keyword)
-watch(
-  () => listQuery.value.keyword,
-  (value) => (keyword.value = value),
-)
+// 조회 영역의 조건은 고르는 동안 화면에만 두고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다.
+// 주소가 바뀌면 지금 걸린 조건으로 되돌립니다.
+const draft = reactive({
+  keyword: '',
+  stage: ALL as string,
+  category: ALL as string,
+  sort: 'UPDATED' as string,
+})
+function syncDraft(query: typeof listQuery.value) {
+  Object.assign(draft, {
+    keyword: query.keyword,
+    stage: query.stage ?? ALL,
+    category: query.category ?? ALL,
+    sort: query.sort,
+  })
+}
+watch(listQuery, syncDraft, { immediate: true })
 
-function search() {
-  updateQuery({ keyword: keyword.value.trim() || undefined })
+async function search() {
+  const before = route.fullPath
+  await updateQuery({
+    keyword: draft.keyword.trim() || undefined,
+    stage: draft.stage === ALL ? undefined : draft.stage,
+    category: draft.category === ALL ? undefined : draft.category,
+    sort: draft.sort === 'UPDATED' ? undefined : draft.sort,
+  })
+  // 조건이 그대로면 주소가 바뀌지 않아 다시 부르지 않으므로, 검색을 누르면 직접 다시 불러옵니다.
+  if (route.fullPath === before) await loadList()
 }
 
-/** 정렬은 필터가 아니라서 초기화해도 그대로 둡니다. */
-function resetFilter() {
-  router.replace({ query: route.query.sort ? { sort: route.query.sort } : {} })
+/** 초기화 버튼: 조건을 모두 풀고 바로 다시 불러옵니다. 정렬은 필터가 아니라서 그대로 둡니다. */
+async function resetFilter() {
+  await router.replace({ query: route.query.sort ? { sort: route.query.sort } : {} })
+  // 이미 조건이 없어 주소가 그대로여도, 조회 칸이 처음 값으로 돌아간 것을 걸린 조건에 맞춥니다.
+  syncDraft(listQuery.value)
 }
 
 const apps = ref<AdminApp[]>([])
@@ -163,82 +195,40 @@ const COLUMNS: XTableColumn[] = [
 </script>
 
 <template>
-  <PageHeader title="앱 관리">
+  <PageHeader title="앱 관리" />
+
+  <!-- 조건은 고르기만 하고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다. -->
+  <x-filter-box class="ops-filters" :cols="4" search-text="검색" hide-reset @search="search">
     <template #actions>
-      <x-button icon="refresh-cw-01" text="새로고침" :disabled="loading" @click="loadList" />
+      <x-icon-button
+        class="ops-filters__reset"
+        shape="border"
+        icon="refresh-cw-01"
+        label="초기화"
+        @click="resetFilter"
+      />
     </template>
-  </PageHeader>
+    <x-filter-item label="검색어">
+      <x-text-field
+        v-model="draft.keyword"
+        type="search"
+        aria-label="앱 검색"
+        placeholder="앱 이름, 도메인, 담당자"
+        :maxlength="100"
+      />
+    </x-filter-item>
+    <x-filter-item label="단계">
+      <x-dropdown v-model="draft.stage" :items="STAGE_ITEMS" aria-label="단계" />
+    </x-filter-item>
+    <x-filter-item label="분류">
+      <x-dropdown v-model="draft.category" :items="CATEGORY_ITEMS" aria-label="분류" />
+    </x-filter-item>
+    <x-filter-item label="정렬">
+      <x-dropdown v-model="draft.sort" :items="SORT_ITEMS" aria-label="정렬" />
+    </x-filter-item>
+  </x-filter-box>
 
   <SectionCard title="앱">
-    <x-filter-box transparent search-text="검색" hide-reset @search="search">
-      <x-filter-item no-label>
-        <x-text-field
-          v-model="keyword"
-          type="search"
-          aria-label="앱 검색"
-          placeholder="앱 이름, 도메인, 담당자"
-          :maxlength="100"
-        />
-      </x-filter-item>
-    </x-filter-box>
-
-    <x-box contents-gap="small">
-      <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="small">
-        <x-box role="group" aria-label="단계 필터" auto-layout="row" wrap contents-gap="xsmall">
-          <x-button
-            size="small"
-            text="전체"
-            :shape="listQuery.stage === null ? 'border' : 'borderless'"
-            :color="listQuery.stage === null ? 'primary' : 'neutral'"
-            :aria-pressed="listQuery.stage === null"
-            @click="updateQuery({ stage: undefined })"
-          />
-          <x-button
-            v-for="stage in APP_STAGES"
-            :key="stage"
-            size="small"
-            :text="STAGE_LABEL[stage]"
-            :shape="listQuery.stage === stage ? 'border' : 'borderless'"
-            :color="listQuery.stage === stage ? 'primary' : 'neutral'"
-            :aria-pressed="listQuery.stage === stage"
-            @click="updateQuery({ stage })"
-          />
-        </x-box>
-        <x-box role="group" aria-label="정렬" auto-layout="row" contents-gap="xsmall">
-          <x-button
-            v-for="sort in APP_SORTS"
-            :key="sort"
-            size="small"
-            shape="borderless"
-            :text="SORT_LABEL[sort]"
-            :color="listQuery.sort === sort ? 'primary' : 'neutral'"
-            :aria-pressed="listQuery.sort === sort"
-            @click="updateQuery({ sort: sort === 'UPDATED' ? undefined : sort })"
-          />
-        </x-box>
-      </x-box>
-      <x-box role="group" aria-label="분류 필터" auto-layout="row" wrap contents-gap="xsmall">
-        <x-button
-          size="small"
-          text="전체"
-          :shape="listQuery.category === null ? 'border' : 'borderless'"
-          :color="listQuery.category === null ? 'primary' : 'neutral'"
-          :aria-pressed="listQuery.category === null"
-          @click="updateQuery({ category: undefined })"
-        />
-        <x-button
-          v-for="category in CATEGORIES"
-          :key="category"
-          size="small"
-          :text="APP_CATEGORY_LABELS[category]"
-          :shape="listQuery.category === category ? 'border' : 'borderless'"
-          :color="listQuery.category === category ? 'primary' : 'neutral'"
-          :aria-pressed="listQuery.category === category"
-          @click="updateQuery({ category })"
-        />
-      </x-box>
-    </x-box>
-
     <x-box contents-gap="small">
       <x-action-bar>
         <template #left>
@@ -250,13 +240,6 @@ const COLUMNS: XTableColumn[] = [
             </span>
           </span>
         </template>
-        <x-button
-          v-if="filtered"
-          size="small"
-          text="필터 초기화"
-          trailing-icon="x-close"
-          @click="resetFilter"
-        />
       </x-action-bar>
 
       <p v-if="listError" class="x-fc--error" role="alert">{{ listError }}</p>
@@ -321,10 +304,7 @@ const COLUMNS: XTableColumn[] = [
       </x-table>
     </x-box>
 
-    <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="medium">
-      <span class="x-fc--secondary">
-        삭제된 앱은 보이지 않습니다. 중지 · 재시작 같은 서비스 운영은 운영 현황에서 합니다.
-      </span>
+    <x-box auto-layout="row" justify="end">
       <ListPagination
         :page="listQuery.page"
         :page-count="pageCount"
