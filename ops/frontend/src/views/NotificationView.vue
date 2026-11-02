@@ -103,7 +103,11 @@ function errorMessage(error: unknown): string {
   return error.message
 }
 
+// 필터를 빠르게 바꾸거나 읽음 처리 직후 다시 불러올 때 늦게 온 이전 응답이 목록을 덮지 않게 마지막 요청만 반영합니다.
+let loadSeq = 0
+
 async function loadNotifications() {
+  const seq = ++loadSeq
   loading.value = true
   listError.value = null
   try {
@@ -112,16 +116,20 @@ async function loadNotifications() {
       page: page.value,
       size: PAGE_SIZE,
     })
+    if (seq !== loadSeq) return
     items.value = result.items
     totalCount.value = result.totalCount
     unreadCount.value = result.unreadCount
   } catch (error) {
+    if (seq !== loadSeq) return
     items.value = []
     totalCount.value = 0
     listError.value = errorMessage(error)
   } finally {
-    loading.value = false
-    loaded.value = true
+    if (seq === loadSeq) {
+      loading.value = false
+      loaded.value = true
+    }
   }
 }
 

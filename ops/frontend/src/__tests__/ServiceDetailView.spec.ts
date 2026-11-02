@@ -499,6 +499,17 @@ describe('ServiceDetailView 리소스 탭', () => {
     expect(getServiceMetrics).toHaveBeenLastCalledWith(12, 'DEV', '7d')
   })
 
+  it('환경을 바꾸면 새 지표가 올 때까지 이전 환경의 차트를 보이지 않는다', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('12.4')
+
+    vi.mocked(getServiceMetrics).mockReturnValue(new Promise(() => {}))
+    buttonByText('DEV')?.click()
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('12.4')
+  })
+
   it('지표 조회가 실패하면 다시 시도하라고 안내한다', async () => {
     vi.mocked(getServiceMetrics).mockRejectedValue(
       new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류', 'trace-1'),
@@ -771,7 +782,7 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
 
     expect(changeOwner).toHaveBeenCalledWith(12, 21)
     expect(wrapper.text()).toContain('새 담당자: 김철수')
-    expect(wrapper.text()).toContain('배포 플랫폼 연동 전이라 실제 담당자는 아직 바뀌지 않고')
+    expect(wrapper.text()).not.toContain('아직 바뀌지 않고')
     expect(getServiceDetail).toHaveBeenCalledTimes(2)
     expect(getLifecycleEvents).toHaveBeenCalledTimes(2)
   })
@@ -1175,6 +1186,35 @@ describe('ServiceDetailView 작업 진행 판단과 거절', () => {
       await flushPromises()
 
       expect(wrapper.find('[role="status"]').text()).toBe('중단을 마쳤습니다.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('작업이 끝난 뒤 상세를 다시 불러오다 실패해도 상세와 결과 안내를 지우지 않는다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('STOP_STARTED', 2)],
+        page: 1,
+        totalCount: 1,
+      })
+      const wrapper = await mountView()
+
+      vi.mocked(getServiceDetail).mockRejectedValue(
+        new ApiError(502, 'ERR-COMMON-07', '외부 시스템 오류', 'trace-9'),
+      )
+      vi.mocked(getLifecycleEvents).mockResolvedValue({
+        items: [event('STOPPED', 3), event('STOP_STARTED', 2)],
+        page: 1,
+        totalCount: 2,
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('데이터 API')
+      expect(wrapper.find('[role="status"]').text()).toBe('중단을 마쳤습니다.')
+      expect(wrapper.text()).toContain('최신 상세를 불러오지 못해 이전 내용을 보여 줍니다.')
     } finally {
       vi.useRealTimers()
     }

@@ -40,6 +40,20 @@ class LifecycleStateRepository(
             .query(Boolean::class.java)
             .single()
 
+    /** 오늘(KST) 자동 중단(수행자 없는 `STOP_STARTED`)을 이미 시작했는지 확인한다. 배치가 같은 날 다시 돌아도 실패한 자동 중단은 다음 날 다시 시도한다. */
+    fun autoStopStartedOn(
+        appId: Long,
+        today: LocalDate,
+    ): Boolean =
+        jdbcClient
+            .sql(
+                "SELECT EXISTS (SELECT 1 FROM lifecycle_event WHERE app_id = :id AND event_type = 'STOP_STARTED' " +
+                    "AND actor_id IS NULL AND ops_kst_date(created_at) = :today)",
+            ).param("id", appId)
+            .param("today", today)
+            .query(Boolean::class.java)
+            .single()
+
     /**
      * 앱들의 파생 상태를 조회한다.
      *

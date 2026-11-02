@@ -51,6 +51,16 @@ class AppHealthTest {
             assertEquals(HealthAlert.Unhealthy(null), appHealth.recordCheck(false, start.plusMinutes(5)))
             assertEquals(AppHealthStatus.UNHEALTHY, appHealth.health)
         }
+
+        @Test
+        fun `작업 중에 장애가 되면 알리지 않고 작업이 끝난 뒤 첫 검사에서 한 번 알린다`() {
+            val appHealth = starting()
+
+            assertNull(appHealth.recordCheck(false, start.plusMinutes(5), notify = false))
+            assertEquals(AppHealthStatus.UNHEALTHY, appHealth.health)
+            assertEquals(HealthAlert.Unhealthy(null), appHealth.recordCheck(false, start.plusMinutes(6)))
+            assertNull(appHealth.recordCheck(false, start.plusMinutes(7)))
+        }
     }
 
     @Nested

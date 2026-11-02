@@ -310,10 +310,7 @@ export interface OwnerChanged {
   owner: Owner
 }
 
-/**
- * OPS-12 담당 현업자 변경(관리자). 배포 플랫폼 연동(S15P31A406-237) 전에는 실제 담당자가 바뀌지 않고
- * 처리 이력과 알림만 남습니다.
- */
+/** OPS-12 담당 현업자 변경(관리자). 배포 플랫폼의 담당자도 함께 바꿉니다(S15P31A406-237). */
 export async function changeOwner(projectId: number, ownerId: number): Promise<OwnerChanged> {
   const body = await request<{ data: OwnerChanged }>(`/api/v1/admin/services/${projectId}/owner`, {
     method: 'PATCH',

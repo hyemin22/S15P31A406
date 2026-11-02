@@ -3,6 +3,8 @@ package kr.co.gscode.common.notification
 import org.junit.jupiter.api.Test
 import org.springframework.core.task.SyncTaskExecutor
 import org.springframework.core.task.TaskExecutor
+import org.springframework.http.HttpStatus
+import org.springframework.web.client.HttpClientErrorException
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
@@ -60,6 +62,18 @@ class ExternalNotificationDispatcherTest {
     }
 
     @Test
+    fun `받는 쪽이 요청을 거절한 4xx는 재시도하지 않고 429는 재시도한다`() {
+        val rejected = RecordingChannel("TEAMS", failTimes = Int.MAX_VALUE, failure = { HttpClientErrorException(HttpStatus.BAD_REQUEST) })
+        val throttled = RecordingChannel("OUTLOOK", failTimes = 1, failure = { HttpClientErrorException(HttpStatus.TOO_MANY_REQUESTS) })
+
+        dispatcher(rejected, throttled).onNotificationSent(NotificationSentEvent(message))
+
+        assertEquals(1, rejected.attempts)
+        assertEquals(2, throttled.attempts)
+        assertEquals(listOf(message), throttled.sent)
+    }
+
+    @Test
     fun `webhook URL이 비어 있는 채널은 건너뛰고 켜진 채널이 없으면 실행기에 맡기지 않는다`() {
         val executor = CountingExecutor()
         val dispatcher =
@@ -97,18 +111,19 @@ class ExternalNotificationDispatcherTest {
     private fun dispatcher(vararg channels: ExternalNotificationChannel) =
         ExternalNotificationDispatcher(channels.toList(), SyncTaskExecutor(), properties)
 
-    /** 받은 알림을 기록합니다. [failTimes]만큼 먼저 실패합니다. */
+    /** 받은 알림을 기록합니다. [failTimes]만큼 먼저 [failure]로 실패합니다. */
     private class RecordingChannel(
         override val name: String,
         private val failTimes: Int = 0,
         override val enabled: Boolean = true,
+        private val failure: () -> Exception = { IllegalStateException("가짜 채널 실패") },
     ) : ExternalNotificationChannel {
         val sent = CopyOnWriteArrayList<ExternalMessage>()
         var attempts = 0
 
         override fun send(message: ExternalMessage) {
             attempts++
-            check(attempts > failTimes) { "가짜 채널 실패" }
+            if (attempts <= failTimes) throw failure()
             sent += message
         }
     }
