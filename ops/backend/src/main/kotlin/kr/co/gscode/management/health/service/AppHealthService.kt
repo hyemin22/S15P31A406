@@ -51,8 +51,8 @@ class AppHealthService(
         at: OffsetDateTime,
     ) {
         val app = appRepository.findById(target.appId).orElse(null) ?: return
-        val alert = lockOrCreate(target.appId, target.env, at) { app }.recordCheck(success, at) ?: return
-        if (target.operationInProgress) return
+        val alert =
+            lockOrCreate(target.appId, target.env, at) { app }.recordCheck(success, at, notify = !target.operationInProgress) ?: return
         notificationSender.send(message(app, target, url, alert, at), recipients(app, target.env))
     }
 

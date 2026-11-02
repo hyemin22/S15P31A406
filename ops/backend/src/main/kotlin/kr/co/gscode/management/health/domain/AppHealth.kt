@@ -90,11 +90,13 @@ class AppHealth(
      *
      * @param success 검사가 성공했는지
      * @param at 검사한 시각
+     * @param notify 알림을 보낼 수 있는지. 재시작 작업 중에는 false로, 장애 알림을 보낸 것으로 치지 않고 작업이 끝난 뒤 첫 검사에서 알립니다.
      * @return 보내야 할 알림. 같은 장애에는 장애 알림을 한 번만 돌려주고, 복구 알림은 장애 알림을 보낸 장애가 끝날 때만 돌려줍니다.
      */
     fun recordCheck(
         success: Boolean,
         at: OffsetDateTime,
+        notify: Boolean = true,
     ): HealthAlert? {
         lastCheckedAt = at
         if (success) {
@@ -104,21 +106,29 @@ class AppHealth(
             consecutiveFailures++
             consecutiveSuccesses = 0
         }
-        return when (health) {
-            AppHealthStatus.STARTING ->
-                when {
-                    success -> becomeHealthy(at)
-                    !at.isBefore((startingSince ?: changedAt).plus(STARTING_GRACE)) -> becomeUnhealthy(at)
-                    else -> null
-                }
-            AppHealthStatus.HEALTHY, AppHealthStatus.UNKNOWN ->
-                when {
-                    success -> becomeHealthy(at)
-                    consecutiveFailures >= FAILURES_TO_UNHEALTHY -> becomeUnhealthy(at)
-                    else -> null
-                }
-            AppHealthStatus.UNHEALTHY -> if (consecutiveSuccesses >= SUCCESSES_TO_HEALTHY) becomeHealthy(at) else null
+        val recovered =
+            when (health) {
+                AppHealthStatus.STARTING ->
+                    when {
+                        success -> becomeHealthy(at)
+                        !at.isBefore((startingSince ?: changedAt).plus(STARTING_GRACE)) -> becomeUnhealthy(at)
+                        else -> null
+                    }
+                AppHealthStatus.HEALTHY, AppHealthStatus.UNKNOWN ->
+                    when {
+                        success -> becomeHealthy(at)
+                        consecutiveFailures >= FAILURES_TO_UNHEALTHY -> becomeUnhealthy(at)
+                        else -> null
+                    }
+                AppHealthStatus.UNHEALTHY -> if (consecutiveSuccesses >= SUCCESSES_TO_HEALTHY) becomeHealthy(at) else null
+            }
+        if (!notify) return null
+        // 장애 알림은 알릴 수 있을 때 한 번 보냅니다. 작업 중에 장애가 됐으면 작업이 끝난 뒤 첫 검사가 보냅니다.
+        if (health == AppHealthStatus.UNHEALTHY && !alertSent) {
+            alertSent = true
+            return HealthAlert.Unhealthy(lastHealthyAt)
         }
+        return recovered
     }
 
     /** 기동 유예(5분)가 끝나는 시각입니다. 기동 중일 때만 있습니다(API 명세서 OPS-02 `startingUntil`). */
@@ -148,11 +158,10 @@ class AppHealth(
         return if (unhealthySince != null && alerted) HealthAlert.Recovered(unhealthySince) else null
     }
 
+    /** 장애로 바꿉니다. 장애 알림은 [recordCheck]가 알릴 수 있을 때 돌려줍니다. */
     private fun becomeUnhealthy(at: OffsetDateTime): HealthAlert? {
         changeTo(AppHealthStatus.UNHEALTHY, at)
-        if (alertSent) return null
-        alertSent = true
-        return HealthAlert.Unhealthy(lastHealthyAt)
+        return null
     }
 
     private fun changeTo(
