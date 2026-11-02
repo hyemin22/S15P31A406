@@ -48,7 +48,7 @@ function source(id: string, version = 1) {
 
 const OVERVIEW: RuleOverview = {
   currentVersion: 'policy-v1.1',
-  checkRefs: ['policy-v1.0'],
+  latestCheckRef: 'policy-v1.0',
   versions: [
     {
       policySetVersion: 'policy-v1.1',
@@ -86,7 +86,6 @@ const BUNDLE: RuleBundle = {
       title: 'G-01 제목',
       severity: 'BLOCK',
       appTypes: ['frontend', 'fullstack'],
-      autoChecked: false,
       source: source('G-01'),
     },
     {
@@ -96,7 +95,6 @@ const BUNDLE: RuleBundle = {
       title: 'G-04 제목',
       severity: 'BLOCK',
       appTypes: ['frontend', 'fullstack'],
-      autoChecked: true,
       source: source('G-04'),
     },
   ],
@@ -122,7 +120,6 @@ const OLD_BUNDLE: RuleBundle = {
       title: 'G-10 제목',
       severity: 'BLOCK',
       appTypes: ['fullstack'],
-      autoChecked: false,
       source: source('G-10'),
     },
   ],
@@ -136,9 +133,8 @@ const PREVIEW: RulePreview = {
     fullstack: { policySetId: 'gscode', policySetVersion: 'policy-v1.2', rules: [] },
   },
   rules: [],
-  autoCheckedRuleIds: ['G-04'],
   changes: [{ ruleId: 'G-04', type: 'DELETED' }],
-  warnings: ['G-04를 지워도 검사 버전 policy-v1.0 가 계속 자동 검사합니다.'],
+  warnings: ['G-04를 지워도 Jenkins는 검사 버전 policy-v1.0 로 계속 검사합니다.'],
 }
 
 async function mountView() {
@@ -196,20 +192,30 @@ describe('RuleManagementView', () => {
     vi.mocked(getRuleBundle).mockResolvedValue(BUNDLE)
   })
 
-  it('현재 버전과 규칙의 자동 검사 여부를 보여 주고, 지난 버전에만 되돌리기 버튼을 둔다', async () => {
+  it('현재 버전을 보여 주고, 규칙별 배포 검사 칸 없이 지난 버전에만 되돌리기 버튼을 둔다', async () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('지금 적용 중: policy-v1.1')
-    expect(rowOf(wrapper, 'G-01').text()).toContain('AI 안내만')
-    expect(rowOf(wrapper, 'G-04').text()).toContain('자동 검사')
+    expect(wrapper.text()).toContain('발행하면 Jenkins 검사 버전 policy-v1.0이 붙습니다.')
+    expect(wrapper.text()).not.toContain('배포 검사')
+    expect(wrapper.text()).not.toContain('AI 안내만')
     const rollbacks = wrapper.findAll('button').filter((b) => b.text().includes('롤백'))
     expect(rollbacks).toHaveLength(1)
+  })
+
+  it('바탕 묶음의 검사 버전이 마지막 검사 버전이 아니면 바뀐 규칙이 없어도 발행할 수 있다', async () => {
+    vi.mocked(getRuleOverview).mockResolvedValue({ ...OVERVIEW, latestCheckRef: 'policy-v1.1' })
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('지금 바탕(policy-v1.1)의 검사 버전은 policy-v1.0입니다.')
+    const publish = wrapper.findAll('button').find((b) => b.text() === '미리보기 후 발행')
+    expect(publish?.attributes('disabled')).toBeUndefined()
   })
 
   it('발행된 묶음이 없으면 안내를 보여 주고 바탕 없이 첫 묶음을 발행한다', async () => {
     vi.mocked(getRuleOverview).mockResolvedValue({
       currentVersion: null,
-      checkRefs: ['policy-v1.0'],
+      latestCheckRef: 'policy-v1.0',
       versions: [],
     })
     vi.mocked(previewRuleDraft).mockResolvedValue({
@@ -285,7 +291,7 @@ describe('RuleManagementView', () => {
       .find((b) => b.text() === '미리보기 후 발행')
       ?.trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('계속 자동 검사합니다')
+    expect(document.body.textContent).toContain('계속 검사합니다')
     buttonByText('이대로 발행').click()
     await flushPromises()
     buttonByText('발행').click()

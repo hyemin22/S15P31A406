@@ -309,7 +309,16 @@ const actionReason = ref('')
 const reasonError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
 const submitting = ref(false)
-const notice = ref<{ text: string; failed: boolean } | null>(null)
+/** details는 재시작 전 점검(ERR-SVC-03)에서 띄울 수 없는 환경마다의 이유와 할 일입니다(S15P31A406-398). */
+const notice = ref<{ text: string; failed: boolean; details?: string[] } | null>(null)
+
+/** 재시작 전 점검이 알려 준 환경 이름입니다. */
+const RESTART_ENV_LABELS: Record<string, string> = { DEV: '확인용 주소', PROD: '공개 주소' }
+
+function restartBlockers(error: ApiError): string[] {
+  if (error.code !== 'ERR-SVC-03') return []
+  return error.fields.map((f) => `${RESTART_ENV_LABELS[f.field] ?? f.field}: ${f.reason}`)
+}
 
 const visibleActions = computed(() =>
   ACTION_ORDER.filter((action) => service.value?.allowedActions.includes(action)),
@@ -378,7 +387,11 @@ async function submitAction(action: LifecycleAction) {
       // 409: 다른 작업이 먼저 시작됐거나 상태가 바뀌었으므로 다시 불러옵니다(api.md §3).
       // 다시 불러오면 버튼(allowedActions)이 사라질 수 있으므로 대화상자를 닫고 안내를 화면 위쪽에 둡니다.
       dialogAction.value = null
-      notice.value = { text: errorMessage(error, '서비스를 찾을 수 없습니다.'), failed: true }
+      notice.value = {
+        text: errorMessage(error, '서비스를 찾을 수 없습니다.'),
+        failed: true,
+        details: restartBlockers(error),
+      }
       await Promise.all([history.reload(), load()])
     } else {
       actionError.value = errorMessage(error, '서비스를 찾을 수 없습니다.')
@@ -972,6 +985,9 @@ watch(
     >
       {{ notice.text }}
     </p>
+    <ul v-if="notice?.details?.length" class="notice-details x-fc--error">
+      <li v-for="detail in notice.details" :key="detail">{{ detail }}</li>
+    </ul>
     <p v-if="lastFailure" class="failure-box" role="status">
       {{ lastFailure }}
     </p>
@@ -1468,6 +1484,10 @@ watch(
   flex: 1;
   justify-content: space-between;
   gap: var(--x-spacing-sm);
+}
+.notice-details {
+  margin: 0;
+  padding-left: var(--x-spacing-lg);
 }
 .failure-box {
   padding: var(--x-spacing-md) var(--x-spacing-lg);

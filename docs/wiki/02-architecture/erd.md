@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error` 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id` 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -49,7 +49,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_db_account` | `RW`, `ADMIN` | `app_sql_audit.account` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0014), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0014), `EXECUTION_STOPPED`(중단의 실행 정지 진행 표식, 0014) | `lifecycle_event.event_type` (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0015), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0015), `EXECUTION_STOPPED`(중단의 실행 정지 진행 표식, 0015) | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용), `app_database.env`, `app_sql_audit.env` |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
@@ -77,7 +77,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `FAILED` | 실패(X, [오류]로 빌드 로그) | 빌드 실패 웹훅(HOOK-01), release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않음(HOOK-04) |
 | `CANCELED` | 취소됨 | 빌드 중 취소(DEP-16), 빌드 중단(Jenkins `ABORTED`) |
 
-앱 전용 DB를 켠 앱([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))은 빌드가 성공하면 `DEPLOYING`으로 두고 플랫폼이 테스트 DB를 먼저 준비합니다. 그 단계를 `app.develop_deploy_db_step`에, 플랫폼 쪽에서 실패로 끝낸 사유를 `app.develop_deploy_error`에 둡니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). 새 배포를 요청하면 두 값을 지웁니다.
+앱 전용 DB를 켠 앱([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))은 빌드가 성공하면 `DEPLOYING`으로 두고 플랫폼이 테스트 DB를 먼저 준비합니다. 그 단계를 `app.develop_deploy_db_step`에, 플랫폼 쪽에서 실패로 끝낸 사유를 `app.develop_deploy_error`에 둡니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). 새 배포를 요청하면 두 값을 지웁니다. 확인용 배포가 Argo CD에 반영돼 성공하면 그 배포 ID를 `app.develop_healthy_deployment_id`에 둡니다. 새 배포를 요청해도 지우지 않고, 운영 관리 재시작은 이 release로 띄웁니다([0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md)).
 
 | `develop_deploy_db_step` | 하는 일 | 실패하면 |
 | --- | --- | --- |
@@ -157,6 +157,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `develop_deployment_id` | VARCHAR(64) | | | 최근 확인용 배포 ID(`{앱 ID}-{UUID 32자리}`). Jenkins 빌드 파라미터 `REQUEST_ID`와 같고, 단계별 결과(DEP-06)·빌드 로그(DEP-10)를 이 값으로 봅니다. |
 | `develop_deploy_db_step` | `dev_deploy_db_step` | | | 최근 확인용 배포의 테스트 DB 단계([최근 확인용 배포 상태](#최근-확인용-배포-상태)). 앱 DB를 쓰지 않는 배포는 비어 있습니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). |
 | `develop_deploy_error` | TEXT | | | 최근 확인용 배포를 플랫폼 쪽에서 실패로 끝낸 사유(테스트 DB 단계 실패, 마이그레이션 로그 끝부분, 비밀값 가림). DEP-09가 보여 줍니다. |
+| `develop_healthy_deployment_id` | VARCHAR(64) | | | 확인용 주소에서 마지막으로 정상 기동한(Argo CD 반영 성공) release의 배포 ID. 운영 관리 재시작은 이 release로 띄웁니다([0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md)). |
 
 > 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
@@ -441,6 +442,6 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나입니다. ERD 도구에서 내보낸 DDL(공통 테이블)에 인증 서버의 회원 수정일시 트리거와 운영 관리 전용 객체를 더한 것이며, 빈 DB에 한 번 실행합니다(`CREATE TYPE`과 FK 추가는 다시 실행하면 실패합니다). 열거형은 `CREATE TYPE ... AS ENUM`으로 만들고, PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없어서 `updated_at`은 트리거로 갱신합니다. 이미 있는 DB에 적용할 변경 SQL은 [DB 변경 이력](db-changes/README.md)에 있습니다.
 
-### 2026-10-30 Lifecycle 변경(0014)
+### 2026-10-30 Lifecycle 변경(0015)
 
-새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0014](db-changes/0014-2026-10-30-stop-backup-delete.md)를 따릅니다.
+새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다.

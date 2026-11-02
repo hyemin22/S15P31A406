@@ -19,6 +19,12 @@ interface DeployManifestStore {
         commit: String,
     ): String?
 
+    /** [commit]이 끝난 뒤의 파일 내용입니다. 그때 없었으면 null입니다. 재시작할 때 지워진 release를 되살립니다. */
+    fun readAt(
+        path: String,
+        commit: String,
+    ): String?
+
     /** 디렉터리 아래의 파일 경로(하위 디렉터리 포함)입니다. 디렉터리가 없으면 빈 목록입니다. */
     fun listFiles(directory: String): List<String>
 

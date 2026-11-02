@@ -5,6 +5,7 @@ import kr.co.gscode.deployment.appenv.FakeAppEnvStore
 import kr.co.gscode.deployment.argocd.ArgoApplication
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.argocd.JobContainerState
+import kr.co.gscode.deployment.argocd.PodProblem
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -14,6 +15,7 @@ import kr.co.gscode.deployment.member.domain.MemberStatus
 import kr.co.gscode.deployment.project.domain.App
 import kr.co.gscode.deployment.project.domain.AppCategory
 import kr.co.gscode.deployment.project.domain.AppType
+import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import kr.co.gscode.deployment.template.domain.Template
 import kr.co.gscode.deployment.template.domain.TemplateStatus
 import org.junit.jupiter.api.BeforeEach
@@ -526,6 +528,112 @@ class DeployManifestServiceTest {
 
         assertNull(service.rollbackDevRelease(container, first))
         assertEquals(commits, store.commits.size)
+    }
+
+    @Test
+    fun `확인용 주소를 다시 켜면 마지막으로 정상 기동한 release를 되살려 띄우고 실패한 release를 지운다`() {
+        val good = deploymentId(3, 'a')
+        val failed = deploymentId(3, 'b')
+        service.deployDev(container, good, image("a"))
+        container.startDevelopDeploy(good.value)
+        container.recordHealthyDevelopRelease(good.value)
+        val goodRelease = checkNotNull(store.files["apps/oil-stock-3/releases/${good.value}/values.yaml"])
+        service.deployDev(container, failed, image("b"))
+        container.startDevelopDeploy(failed.value)
+        container.advanceDevelopDeploy(failed.value, DevelopDeployStatus.FAILED)
+        service.setRunning(container, RouteEnv.DEV, running = false)
+
+        val targets = service.restartReleases(container)
+        assertEquals(failed.value, targets[RouteEnv.DEV]?.current)
+        assertEquals(good.value, targets[RouteEnv.DEV]?.manifest?.release, "지운 release는 그 release를 만든 커밋에서 읽습니다.")
+
+        val restarted = assertNotNull(service.setRunning(container, RouteEnv.DEV, running = true))
+
+        assertEquals(image("a"), restarted.reference)
+        assertEquals("deploy: oil-stock-3 dev 재시작 마지막 정상 release ${good.value}", store.commits.last().message)
+        assertEquals("dev:\n  release: ${good.value}\n", store.files["apps/oil-stock-3/routing.yaml"])
+        assertEquals(goodRelease, store.files["apps/oil-stock-3/releases/${good.value}/values.yaml"])
+        assertEquals(setOf(good.value), releaseIds(container))
+
+        // 다시 불러도(리더가 바뀌어 처음 단계부터 다시 실행) 커밋하지 않습니다.
+        val commits = store.commits.size
+        assertNull(service.setRunning(container, RouteEnv.DEV, running = true))
+        assertEquals(commits, store.commits.size)
+    }
+
+    @Test
+    fun `정상 기동 기록이 없는 앱은 확인용 주소의 release가 실패한 최근 배포이면 재시작할 release가 없다`() {
+        val failed = deploymentId(3, 'b')
+        service.deployDev(container, failed, image("b"))
+        container.startDevelopDeploy(failed.value)
+        container.advanceDevelopDeploy(failed.value, DevelopDeployStatus.FAILED)
+
+        assertNull(service.restartReleases(container)[RouteEnv.DEV]?.manifest)
+        val commits = store.commits.size
+        val error = assertFailsWith<BusinessException> { service.setRunning(container, RouteEnv.DEV, running = true) }
+        assertEquals(ErrorCode.RESTART_RELEASE_NOT_FOUND, error.errorCode)
+        assertEquals(commits, store.commits.size)
+        // 실행 정지는 그대로 합니다.
+        service.setRunning(container, RouteEnv.DEV, running = false)
+        assertEquals(commits + 1, store.commits.size)
+    }
+
+    @Test
+    fun `정상 기동 기록이 없는 앱도 확인용 주소의 release가 실패한 배포가 아니면 그 release를 띄운다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        service.promote(container, image("a"))
+
+        val targets = service.restartReleases(container)
+        assertEquals(id.value, targets[RouteEnv.DEV]?.manifest?.release)
+        assertEquals(id.value, targets[RouteEnv.PROD]?.manifest?.release)
+        assertNull(service.setRunning(container, RouteEnv.DEV, running = true), "같은 release면 바꾸지 않습니다.")
+        assertTrue(service.restartReleases(static).isEmpty(), "정적 앱은 띄울 pod가 없습니다.")
+    }
+
+    @Test
+    fun `기동을 기다리는 동안 작업 시작 뒤의 마이그레이션 Job 실패, 동기화 실패, 앱 pod 문제를 찾는다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"), ReleaseDatabase("app_3_1", "dev"))
+        val since = store.now.plusMinutes(30)
+        val application = releaseApplication(container, id)
+        val jobKey = "$application/${DeployManifestService.migrationJobName(application)}/migrate"
+        assertNull(service.startupFailure(container, RouteEnv.DEV, since))
+        assertNull(service.startupFailure(container, RouteEnv.PROD, since), "공개 주소가 없습니다.")
+
+        // 작업 시작 전에 끝난 Job·동기화 실패는 이번 기동의 실패가 아닙니다.
+        argoCd.jobContainers[jobKey] = JobContainerState("app-3", "old", since.minusMinutes(5), since.minusMinutes(4), 1)
+        argoCd.applications[application] =
+            ArgoApplication(
+                "OutOfSync",
+                "x",
+                "Degraded",
+                "Failed",
+                "x",
+                operationStartedAt = since.minusMinutes(5),
+                operationMessage = "old",
+            )
+        assertNull(service.startupFailure(container, RouteEnv.DEV, since))
+
+        argoCd.podProblems[application] = listOf(PodProblem("pod-1", "ImagePullBackOff"))
+        assertEquals("앱 pod가 이미지를 받지 못합니다(ImagePullBackOff, pod-1).", service.startupFailure(container, RouteEnv.DEV, since))
+        argoCd.podProblems[application] = listOf(PodProblem("pod-1", "CrashLoopBackOff"))
+        assertEquals("앱 pod가 계속 다시 시작합니다(CrashLoopBackOff, pod-1).", service.startupFailure(container, RouteEnv.DEV, since))
+
+        argoCd.applications[application] =
+            ArgoApplication(
+                "OutOfSync",
+                "x",
+                "Degraded",
+                "Failed",
+                "x",
+                operationStartedAt = since.plusSeconds(10),
+                operationMessage = "hook failed",
+            )
+        assertEquals("Argo CD 동기화가 실패했습니다. hook failed", service.startupFailure(container, RouteEnv.DEV, since))
+
+        argoCd.jobContainers[jobKey] = JobContainerState("app-3", "new", since.plusSeconds(5), since.plusSeconds(20), 1)
+        assertEquals("앱 DB 마이그레이션 Job이 실패했습니다(종료 코드 1).", service.startupFailure(container, RouteEnv.DEV, since))
     }
 
     private fun deploymentId(

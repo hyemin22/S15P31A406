@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.DevelopDeployStatus
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -333,19 +334,28 @@ class DeployManifestService(
      * 환경 주소가 가리키는 release의 pod를 멈추거나(`replicas: 0`) 다시 켭니다(앱 차트 기본값). 운영 관리의 중지·재시작이 부릅니다.
      * 이미지·주소·release는 그대로 두므로 다시 켜면 같은 산출물로 뜹니다. 정적 앱은 pod가 없고, 주소가 없으면 할 일이 없어 아무것도 하지 않습니다.
      * 승격 직후처럼 개발·공개 주소가 같은 release를 가리키면 두 환경이 함께 멈추고 켜집니다. 이미 그 상태면 커밋하지 않습니다.
+     *
+     * 확인용 주소를 다시 켤 때는 마지막으로 정상 기동한 release([restartReleases])로 띄웁니다(S15P31A406-398). 지금 가리키는 release가 그것이
+     * 아니면 그 release를 되살려 확인용 주소가 가리키게 하고(환경 변수는 지금 것), 지금 release는 같은 커밋에서 지웁니다. 그 release를 돌려줍니다.
+     * 띄울 정상 release가 없으면 ERR-DEP-13(409)입니다.
      */
     fun setRunning(
         app: App,
         env: RouteEnv,
         running: Boolean,
-    ) {
-        if (!store.isEnabled || app.type.isStatic) return
+    ): ReleaseManifest? {
+        if (!store.isEnabled || app.type.isStatic) return null
         val directory = AppDirectory(app)
-        val routing = Routing.parse(store.read(directory.routingFile))
-        val target = (if (env == RouteEnv.PROD) routing.prod else routing.dev) ?: return
+        val routingText = store.read(directory.routingFile)
+        val routing = Routing.parse(routingText)
+        val target = (if (env == RouteEnv.PROD) routing.prod else routing.dev) ?: return null
+        if (running && env == RouteEnv.DEV) {
+            val healthy = healthyDevRelease(app, directory, target.release) ?: throw BusinessException(ErrorCode.RESTART_RELEASE_NOT_FOUND)
+            if (healthy.release != target.release) return switchDevRelease(app, directory, routingText, healthy)
+        }
         val path = directory.releaseFile(target.release)
-        val text = store.read(path) ?: return
-        val current = ReleaseManifest.parse(text) ?: return
+        val text = store.read(path) ?: return null
+        val current = ReleaseManifest.parse(text) ?: return null
         val updated = current.copy(replicas = if (running) null else 0)
         val action = if (running) "실행 재개" else "실행 정지"
         commitIfChanged(
@@ -353,6 +363,89 @@ class DeployManifestService(
             "deploy: ${directory.name} ${env.name.lowercase()} $action ${target.release}",
             listOf(FileChange(path, updated.render(), text)),
         )
+        return null
+    }
+
+    /**
+     * 운영 관리 재시작(S15P31A406-398)이 환경마다 띄울 release입니다. 정적 앱이거나 저장소 설정이 없으면 비어 있고, 주소가 없는 환경은 빠집니다.
+     * - 공개 주소는 승인 때 반영을 확인한 release만 가리키므로 지금 release를 띄웁니다.
+     * - 확인용 주소는 마지막으로 정상 기동한 release([App.developHealthyDeploymentId])를 띄웁니다. 지운 release면 그 release를 만든 커밋에서 읽습니다.
+     *   기록이 없는 앱(DB 변경 0014 전에 배포한 앱)은 지금 release가 실패로 끝난 최근 배포가 아니면 그 release를 띄웁니다.
+     */
+    fun restartReleases(app: App): Map<RouteEnv, RestartRelease> {
+        if (!store.isEnabled || app.type.isStatic) return emptyMap()
+        val directory = AppDirectory(app)
+        val routing = Routing.parse(store.read(directory.routingFile))
+        return buildMap {
+            routing.dev?.let { put(RouteEnv.DEV, RestartRelease(it.release, healthyDevRelease(app, directory, it.release))) }
+            routing.prod?.let {
+                put(RouteEnv.PROD, RestartRelease(it.release, ReleaseManifest.parse(store.read(directory.releaseFile(it.release)))))
+            }
+        }
+    }
+
+    /**
+     * 운영 관리 재시작·복구가 기동을 기다리는 동안 환경 주소의 release에서 기다려도 풀리지 않는 실패를 찾습니다(S15P31A406-398).
+     * [since](작업 시작) 뒤에 실패한 앱 DB 마이그레이션 Job, [since] 뒤에 시작해 실패한 Argo CD 동기화 작업, 이미지를 받지 못하거나 계속 다시 시작하는
+     * 앱 pod 순서로 보고 처음 찾은 원인을 돌려줍니다. 없거나 저장소·Argo CD 설정이 없으면 null입니다.
+     */
+    fun startupFailure(
+        app: App,
+        env: RouteEnv,
+        since: OffsetDateTime,
+    ): String? {
+        if (!store.isEnabled || !argoCd.isEnabled || app.type.isStatic) return null
+        val directory = AppDirectory(app)
+        val routing = Routing.parse(store.read(directory.routingFile))
+        val target = (if (env == RouteEnv.PROD) routing.prod else routing.dev) ?: return null
+        val name = directory.releaseApplication(target.release)
+        val job = argoCd.findJobContainer(name, migrationJobName(name), MIGRATE_CONTAINER)
+        if (job != null && job.isFinished && !job.isSucceeded && job.startedAt?.isBefore(since) == false) {
+            return "앱 DB 마이그레이션 Job이 실패했습니다(종료 코드 ${job.exitCode})."
+        }
+        val application = argoCd.findApplication(name)
+        if (application != null && application.isOperationFailed && application.operationStartedAt?.isBefore(since) == false) {
+            return "Argo CD 동기화가 실패했습니다." + (application.operationMessage?.let { " ${it.take(MESSAGE_LIMIT)}" } ?: "")
+        }
+        val pod = argoCd.findPodProblems(name).firstOrNull() ?: return null
+        val what = if (pod.reason == "CrashLoopBackOff") "계속 다시 시작합니다" else "이미지를 받지 못합니다"
+        return "앱 pod가 $what(${pod.reason}, ${pod.podName})."
+    }
+
+    /** 확인용 주소에서 띄울 정상 release입니다([restartReleases]). 없으면 null입니다. */
+    private fun healthyDevRelease(
+        app: App,
+        directory: AppDirectory,
+        current: String,
+    ): ReleaseManifest? {
+        val healthy =
+            app.developHealthyDeploymentId
+                ?: current.takeUnless { it == app.developDeploymentId && app.developDeployStatus != DevelopDeployStatus.SUCCEEDED }
+                ?: return null
+        val path = directory.releaseFile(healthy)
+        store.read(path)?.let { return ReleaseManifest.parse(it) }
+        // 주소가 가리키지 않아 지운 release는 그 release를 만든 커밋에서 읽습니다.
+        val created = store.findCreatingCommit(path) ?: return null
+        return ReleaseManifest.parse(store.readAt(path, created.sha))
+    }
+
+    /** 확인용 주소가 [healthy]를 가리키게 하고 그 release를 켭니다. 지금 release는 공개 주소가 가리키지 않으면 지웁니다. */
+    private fun switchDevRelease(
+        app: App,
+        directory: AppDirectory,
+        routingText: String?,
+        healthy: ReleaseManifest,
+    ): ReleaseManifest {
+        val path = directory.releaseFile(healthy.release)
+        val text = store.read(path)
+        val content = healthy.withEnv(currentEnv(app)).copy(replicas = null)
+        val next = Routing.parse(routingText).copy(dev = RouteTarget(healthy.release))
+        val changes =
+            listOf(FileChange(directory.routingFile, next.render(), routingText), FileChange(path, content.render(), text)) +
+                unreferencedReleases(directory, next)
+        commitIfChanged(directory, "deploy: ${directory.name} dev 재시작 마지막 정상 release ${healthy.release}", changes)
+        log.info("확인용 주소를 마지막으로 정상 기동한 release로 재시작합니다. app={} release={}", directory.name, healthy.release)
+        return content
     }
 
     /**
@@ -393,17 +486,15 @@ class DeployManifestService(
         return listOfNotNull(routing.dev?.let { RouteEnv.DEV to it.release }, routing.prod?.let { RouteEnv.PROD to it.release }).toMap()
     }
 
-    /** 중단 복구에 필요한 DB 이름이다. dev/prod가 같은 release를 쓰면 하나만 돌려준다. */
-    fun databaseNames(app: App): List<String> {
-        if (!store.isEnabled || app.type.isStatic) return emptyList()
-        val directory = AppDirectory(app)
-        return runningTargets(directory)
+    /**
+     * 중단 복구에 필요한 DB 이름이다. 재시작이 실제로 띄울 release([restartReleases], 확인용 주소는 마지막 정상 release)의 DB이고,
+     * dev/prod가 같은 DB를 쓰면 하나만 돌려준다.
+     */
+    fun databaseNames(app: App): List<String> =
+        restartReleases(app)
             .values
+            .mapNotNull { it.manifest?.database?.name }
             .distinct()
-            .mapNotNull { release ->
-                ReleaseManifest.parse(store.read(directory.releaseFile(release)))?.database?.name
-            }.distinct()
-    }
 
     /** 실행 정지 설정이 Argo CD에 반영됐는지 확인한다. DB를 지우기 전에 호출한다. */
     fun isStopped(app: App): Boolean {
@@ -474,6 +565,9 @@ class DeployManifestService(
         /** 앱 차트의 마이그레이션 Job 이름 `<Helm release 이름>-migrate`(63자에서 자름)입니다. Helm release 이름은 release Application 이름과 같습니다. */
         fun migrationJobName(releaseApplication: String): String = "$releaseApplication-migrate".take(63).trimEnd('-')
 
+        /** 기동 실패 원인에 넣는 Argo CD 메시지의 최대 길이입니다. */
+        const val MESSAGE_LIMIT = 500
+
         /** 커밋 뒤 이 시간 안에 반영되지 않으면 개발 배포를 실패로 봅니다. */
         val SYNC_TIMEOUT: Duration = Duration.ofMinutes(10)
 
@@ -514,6 +608,15 @@ data class PromotionRollout(
     val healthy: Boolean,
     val failed: Boolean = false,
     val job: JobContainerState? = null,
+)
+
+/**
+ * 재시작할 때 환경 하나에 띄울 release입니다([DeployManifestService.restartReleases]). [current]는 지금 주소가 가리키는 release이고,
+ * [manifest]는 띄울 release입니다. 띄울 정상 release가 없으면 [manifest]가 null입니다.
+ */
+data class RestartRelease(
+    val current: String,
+    val manifest: ReleaseManifest?,
 )
 
 /** 개발 배포 단계(Argo CD 반영)의 결과입니다. */

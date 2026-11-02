@@ -473,6 +473,14 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
         override fun deleteConfig(projectId: Long) = record("delete config $projectId")
 
+        override fun checkRestart(projectId: Long) = error("정리 배치는 재시작 전 점검을 하지 않습니다")
+
+        override fun startupFailure(
+            projectId: Long,
+            env: AppEnv,
+            since: OffsetDateTime,
+        ) = error("정리 배치는 기동을 기다리지 않습니다")
+
         private fun record(call: String) {
             check(!deploymentFails) { "$call 실패" }
             deploymentCalls += call

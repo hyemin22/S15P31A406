@@ -83,6 +83,23 @@ class GitLabDeployManifestStore(
         }
     }
 
+    override fun readAt(
+        path: String,
+        commit: String,
+    ): String? =
+        call {
+            restClient
+                .get()
+                .uri("/projects/{id}/repository/files/{path}/raw?ref={ref}", properties.projectPath, path, commit)
+                .exchange { _, response ->
+                    when {
+                        response.statusCode.is2xxSuccessful -> response.bodyTo(String::class.java).orEmpty()
+                        response.statusCode.value() == HttpStatus.NOT_FOUND.value() -> null
+                        else -> throw failure("커밋의 파일 조회", response.statusCode)
+                    }
+                }
+        }
+
     override fun listFiles(directory: String): List<String> =
         call {
             restClient

@@ -145,6 +145,7 @@ GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS를 명시적으로 컨트롤러에 
 - 인증 서버는 생성된 HTML·CSS를 메모리에 읽고 원래 오류 HTTP 상태를 유지해 응답합니다. 복귀 링크는 검증한 `AUTH_SUCCESS_URL`의 플랫폼 origin을 사용하며 요청 URL·Host·쿼리에서 만들지 않습니다.
 - 스타일·필요한 Pretendard 서브셋을 응답에 포함해 오류 화면 표시 자체에는 DB·Redis·API·스크립트·외부 파일 요청이 필요 없습니다. 폰트는 npm 패키지에서 가져오며 원 저작권·OFL 라이선스를 포함합니다.
 - 오류 화면은 `no-store`·`no-referrer`를 사용하고 CSP로 스크립트·외부 리소스를 막습니다. 인증 실패의 JSON API 응답 계약과 문서 GET의 SSO 리다이렉트는 유지합니다.
+- 폰트를 넣은 화면은 400KB가 넘으므로 화면 대신 데이터를 받는 요청의 401은 짧은 JSON(`ERR-COMMON-02`, no-store)으로 줍니다(S15P31A406-405). `Sec-Fetch-Dest: empty`(fetch·XHR)이거나 `Accept`에 `application/json`이 있으면 데이터 요청으로 봅니다. 그래서 SecurityPolicy의 `headersToExtAuth`에 `Accept`를 더합니다. 다른 상태(403·404·503)와 스크립트·이미지 같은 요청은 지금처럼 화면을 줍니다. 템플릿 앱은 이 401을 받으면 화면을 다시 열어 로그인으로 돌아옵니다(1분 안에 반복하지 않음).
 - 로컬 `npm run dev` 후 `http://127.0.0.1:5173/errors/403`에서 Vue 화면을 봅니다. `/__error-pages/403`은 같은 서버에서 실제 인증 서버용 정적 HTML을 HTTP 403으로 보여주는 개발 전용 경로이며 운영 번들에 이 경로는 없습니다. 404·503 등도 숫자를 바꿔 확인합니다. 이 미리보기는 로그인·DB 없이 열립니다.
 - 개발 서버·운영 빌드·테스트·에러 페이지 생성기는 각각 `node_modules/.vite-dev`, `.vite-build`, `.vite-test`, `.vite-error-pages` 캐시를 사용합니다. 생성 작업이나 테스트를 함께 실행해도 개발 서버의 Vue·Pinia 의존성 파일이 바뀌어 `504 Outdated Optimize Dep`가 발생하지 않도록 분리합니다.
 - HTTP ext_authz는 인증 서버의 5xx를 일반 거부 본문으로 전달하지 않습니다. SecurityPolicy의 `statusOnError: 503`으로 장애 상태를 보존하고, content HTTPRoute의 BackendTrafficPolicy가 `source: Local`인 503만 공통 화면으로 교체합니다. 권한 부족 403과 앱이 직접 반환한 503 본문은 유지합니다.

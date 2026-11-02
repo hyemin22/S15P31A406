@@ -1,6 +1,6 @@
-# 0014. 중단 때 앱 DB 백업·삭제, 미접속 30일 중단·중단 90일 삭제와 7일 전 예고
+# 0015. 중단 때 앱 DB 백업·삭제, 미접속 30일 중단·중단 90일 삭제와 7일 전 예고
 
-- 날짜: 2026-10-30(2026-11-02 보완)
+- 날짜: 2026-10-30(2026-11-02 보완, develop의 0014 다음으로 번호 변경)
 - 담당자: 나건우 (raddu)
 - 관련: S15P31A406-350, [ADR 0039](../adr/0039-stop-backup-restore-delete.md), [0010](0010-2026-10-29-app-database.md), [0011](0011-2026-10-29-backup-target-keyless-tables.md), 운영 관리 기능 명세 9.3.2·9.3.7~9.3.9·9.3.14
 - 운영 적용 상태: 📅 계획(MR !323 병합 뒤, 배포 플랫폼·운영 관리 백엔드 배포 직전)
@@ -236,7 +236,7 @@ COMMIT;
 
 ## down
 
-함수만 0013 상태로 되돌립니다. 열거형 값은 감사 이력(`lifecycle_event`)이 쓰고 PostgreSQL이 값 제거를 지원하지 않아 남깁니다. 이미 지운 앱 DB·리소스와 새 정책으로 보낸 알림은 down으로 되돌릴 수 없습니다. 새 값을 기록한 뒤에는 그 값을 모르는 이전 바이너리로 되돌리지 않고, 중단 백업(`stopped/`)이 있는 앱은 먼저 재시작하거나 백업을 따로 보존합니다.
+함수만 0014 상태로 되돌립니다. 열거형 값은 감사 이력(`lifecycle_event`)이 쓰고 PostgreSQL이 값 제거를 지원하지 않아 남깁니다. 이미 지운 앱 DB·리소스와 새 정책으로 보낸 알림은 down으로 되돌릴 수 없습니다. 새 값을 기록한 뒤에는 그 값을 모르는 이전 바이너리로 되돌리지 않고, 중단 백업(`stopped/`)이 있는 앱은 먼저 재시작하거나 백업을 따로 보존합니다.
 
 ```sql
 BEGIN;
@@ -443,7 +443,7 @@ GROUP BY 1, 2, 3, 4 ORDER BY 1;
 
 빈 PostgreSQL 16(postgres:16-alpine)에서 확인했습니다.
 
-- 「이전 원본(develop, 0013까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `\restrict` 토큰 줄만 다름).
+- 「이전 원본(develop, 0014까지) + up」과 「새 원본」의 `pg_dump --schema-only`가 같습니다(pg_dump가 매번 바꾸는 `\restrict` 토큰 줄만 다름).
 - 「이전 원본 + up + down」과 「이전 원본」의 `pg_dump --schema-only`는 열거형에 남긴 세 값만 다릅니다.
 - 판정은 운영 관리 통합 테스트(`LifecycleIntegrationTests`, `CleanupBatchIntegrationTests`, `LifecycleApiTests`)로 확인했습니다.
 

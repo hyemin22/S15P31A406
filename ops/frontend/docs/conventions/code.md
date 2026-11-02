@@ -42,7 +42,7 @@ const emit = defineEmits<{
 - **`src/components/x/`는 복사본입니다.** 원본은 배포 포털 `deployment/frontend/src/components/x/`입니다. 이 폴더를 직접 고치지 않고, 원본을 고친 뒤 `deployment/frontend`에서 `npm run sync:x`로 복사합니다. 컴포넌트에 없는 기능이 필요하면 화면에서 우회하지 말고 원본에 먼저 더합니다.
 - **화면 구성**은 DESIGN.md의 「표준 목록 화면」을 따릅니다.
   - 페이지 제목은 `PageHeader`(`x-header` h3 크기)로 씁니다.
-  - 흰 카드는 `SectionCard`(`x-page-contents`)이고, 조회 조건은 그 안의 `x-filter-box transparent`에 둡니다.
+  - 흰 카드는 `SectionCard`(`x-page-contents`)입니다. 조회 조건은 목록 카드 위에 `x-filter-box class="ops-filters"`로 따로 두고, 칸마다 `x-filter-item`의 `label`을 답니다. 조건이 3개를 넘으면 `cols`를 조건 수로 줍니다. 흰 배경·라벨 폭·칸 폭 규칙은 `src/assets/main.css` 한 곳에 있습니다.
   - 목록은 `x-action-bar` + `x-table` + `ListPagination` 순서로 둡니다. 상세 입력은 `x-form` + `x-form-item`으로 만듭니다.
   - 한 영역에 `shape="solid" color="primary"` 버튼은 주요 행동 하나만 둡니다.
 - **디자인 값은 화면에 쓰지 않고 참조합니다.** 값은 `src/components/x/styles/tokens.css` 한 곳에 있습니다.

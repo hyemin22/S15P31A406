@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 표준 파이프라인 단계 스크립트(infra/jenkins/ci) 중 Docker 없이 확인할 수 있는 부분의 테스트입니다.
-# - verify.sh: 검사 버전 선택, 표준 템플릿 구조 검사와 앱 종류 판정, 앱 DB 마이그레이션 정적 검사(policy-v1.1)
+# - verify.sh: 검사 버전 선택, 개발 규칙 설정과 상관없이 모두 검사, 표준 템플릿 구조 검사와 앱 종류 판정, 앱 DB 마이그레이션 정적 검사(policy-v1.1)
+# - test.sh: 개발 규칙 설정과 상관없이 테스트 실행(docker는 가짜)
 # - lib.sh의 limit_log: 로그 상한
 # - thumbnail.sh: 썸네일 촬영 입력 검사, 결과 검사, 업로드(docker·curl은 가짜)
 # 실행: bash infra/jenkins/tests/ci_test.sh  (저장소 어디서든, bash·git·jq가 필요합니다)
@@ -166,6 +167,26 @@ check "v1.1: G-14 위반도 알려 준다" output_has "$ws" "\[G-14\]"
 
 ws=$(make_workspace v11-frontend frontend true); mkdir_state "$ws"; run_verify "$ws" STATIC_WEBSITE policy-v1.1
 check "v1.1: 정적 앱은 G-14 검사 없이 통과한다" status_is "$ws" 0
+
+# 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). 예전 플랫폼이 CHECKED_RULES를 보내도 무시합니다.
+ws=$(make_workspace ignore-checked-rules fullstack sh -c "rm backend/gradlew && mkdir -p $M && printf 'VACUUM;
+' >$M/V1__v.sql"); mkdir_state "$ws"
+(
+  cd "$ws" || exit 1
+  CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" APP_TYPE=FE_BE_DB POLICY_REF=policy-v1.3 CHECK_REF=policy-v1.1 \
+    CHECKED_RULES=none bash "$CI/verify.sh" >"$ws/out.log" 2>&1
+)
+echo $? >"$ws/status"
+check "규칙 설정 무시: G-04·G-14 위반은 실패한다" status_is "$ws" 1
+check "규칙 설정 무시: G-04 위반을 알려 준다" output_has "$ws" "위치: backend/gradlew"
+check "규칙 설정 무시: G-14 위반을 알려 준다" output_has "$ws" "\[G-14\]"
+tbin="$WORK/test-bin"; mkdir -p "$tbin"
+printf '#!/usr/bin/env sh\necho "$*" >>"%s/docker.args"\nexit 0\n' "$tbin" >"$tbin/docker"
+chmod +x "$tbin/docker"
+echo container >"$ws/.gscode/app-kind"
+(cd "$ws" && PATH="$tbin:$PATH" CI_APP_JOB=test-1 CI_BUILD_NAME=test-1-1 CI_STATE="$ws/.gscode" CHECKED_RULES=G-04 bash "$CI/test.sh" >"$ws/out.log" 2>&1)
+check "규칙 설정 무시: G-05가 없어도 백엔드 테스트를 실행한다" grep -q "gradlew test" "$tbin/docker.args"
+check "규칙 설정 무시: G-05가 없어도 프론트엔드 테스트를 실행한다" grep -q "vitest run" "$tbin/docker.args"
 
 # 소스를 받기 전 검증 실패도 이전 빌드의 규칙 위반을 가져오지 않습니다. 네트워크는 호출하지 않습니다.
 run_rejected_checkout() {

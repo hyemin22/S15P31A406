@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS "app" (
   "develop_deployment_id" varchar(64),
   "develop_deploy_db_step" "dev_deploy_db_step",
   "develop_deploy_error" text,
+  "develop_healthy_deployment_id" varchar(64),
   PRIMARY KEY ("app_id")
 );
 COMMENT ON TABLE "app" IS '앱(프로젝트)';
@@ -90,6 +91,7 @@ COMMENT ON COLUMN "app"."develop_deploy_status" IS '최근 확인용(개발) 배
 COMMENT ON COLUMN "app"."develop_deployment_id" IS '최근 확인용(개발) 배포 ID({앱 ID}-{UUID 32자리}). 요청한 적이 없으면 NULL';
 COMMENT ON COLUMN "app"."develop_deploy_db_step" IS '최근 확인용 배포의 테스트 DB 단계(PREPARE_APP: 앱 DB 준비, CREATE_DATABASE: 테스트 DB 만들기·복제, MIGRATE: release 커밋·마이그레이션, ACTIVATE: 새 pod 기동·테스트 DB 교체). 실패했으면 실패한 단계, 성공했으면 ACTIVATE. 앱 DB를 쓰지 않는 배포는 NULL(ADR 0035)';
 COMMENT ON COLUMN "app"."develop_deploy_error" IS '최근 확인용 배포를 플랫폼 쪽에서 실패로 끝낸 사유(테스트 DB 단계 실패, 마이그레이션 로그 끝부분, 비밀값 가림). 없으면 NULL';
+COMMENT ON COLUMN "app"."develop_healthy_deployment_id" IS '확인용 주소에서 마지막으로 정상 기동한(Argo CD 반영 성공) release의 배포 ID. 운영 관리 재시작은 이 release로 띄운다. 기록한 적이 없으면 NULL';
 CREATE INDEX IF NOT EXISTS "ix_app_owner_id" ON "app" ("owner_id");
 CREATE INDEX IF NOT EXISTS "ix_app_template_id" ON "app" ("template_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "uk_app_domain" ON "app" ("domain") WHERE STATUS <> 'DISPOSED';

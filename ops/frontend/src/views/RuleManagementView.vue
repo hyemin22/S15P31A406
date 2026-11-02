@@ -78,7 +78,6 @@ const DRAFT_COLUMNS: XTableColumn[] = [
   { key: 'title', label: '제목' },
   { key: 'severity', label: '등급', nowrap: true },
   { key: 'appTypes', label: '적용 앱' },
-  { key: 'autoChecked', label: '배포 검사', nowrap: true },
   { key: 'state', label: '초안', nowrap: true },
   { key: 'actions', label: '작업', align: 'right', nowrap: true },
 ]
@@ -91,7 +90,6 @@ interface DraftRow {
   title: string | null
   severity: RuleSeverity | null
   appTypes: string[]
-  autoChecked: boolean
   state: RowState
 }
 
@@ -153,7 +151,6 @@ const rows = computed<DraftRow[]>(() => {
       title: parsed?.title ?? null,
       severity: parsed?.severity ?? null,
       appTypes: parsed?.appTypes ?? [],
-      autoChecked: before?.autoChecked ?? false,
       state,
     }
   })
@@ -166,7 +163,6 @@ const rows = computed<DraftRow[]>(() => {
       title: rule.title,
       severity: rule.severity,
       appTypes: rule.appTypes,
-      autoChecked: rule.autoChecked,
       state: 'DELETED',
     }))
   return [...current, ...deleted].sort((a, b) => a.ruleId.localeCompare(b.ruleId))
@@ -181,6 +177,10 @@ function stateOf(row: DraftRow) {
 }
 
 const changed = computed(() => rows.value.some((row) => row.state !== 'SAME'))
+/** 바탕 묶음의 검사 버전이 마지막 검사 버전이 아니면 바뀐 규칙이 없어도 발행해 검사 버전을 올릴 수 있습니다. */
+const checkRefOutdated = computed(
+  () => !!base.value && !!overview.value && base.value.checkRef !== overview.value.latestCheckRef,
+)
 /** 미리보기의 바뀐 점에는 폴더 이동이 없어서 따로 보여 줍니다. */
 const moves = computed(() =>
   rows.value.flatMap((row) => (row.movedFrom ? [{ from: row.movedFrom, to: row.path }] : [])),
@@ -637,10 +637,17 @@ async function draftFromVersion(bundle: RuleBundle) {
         shape="solid"
         color="primary"
         :text="previewing ? '확인 중…' : '미리보기 후 발행'"
-        :disabled="!changed || !draftIsCurrent || previewing"
+        :disabled="(!changed && !checkRefOutdated) || !draftIsCurrent || previewing"
         @click="openPreview"
       />
     </template>
+
+    <p v-if="overview" class="x-fc--secondary">
+      발행하면 Jenkins 검사 버전 {{ overview.latestCheckRef }}이 붙습니다.
+      <template v-if="checkRefOutdated">
+        지금 바탕({{ base?.policySetVersion }})의 검사 버전은 {{ base?.checkRef }}입니다.
+      </template>
+    </p>
 
     <p v-if="!draftIsCurrent" class="x-fc--error" role="alert">
       이 초안의 바탕({{ draft.baseVersion ?? '없음' }})이 지금 적용 중인 버전({{
@@ -680,11 +687,6 @@ async function draftFromVersion(bundle: RuleBundle) {
         </StatusBadge>
       </template>
       <template #cell-appTypes="{ row }">{{ row.appTypes.join(', ') }}</template>
-      <template #cell-autoChecked="{ row }">
-        <StatusBadge :tone="row.autoChecked ? 'success' : 'neutral'">
-          {{ row.autoChecked ? '자동 검사' : 'AI 안내만' }}
-        </StatusBadge>
-      </template>
       <template #cell-state="{ row }">
         <StatusBadge v-if="row.state !== 'SAME'" :tone="stateOf(row).tone">
           {{ stateOf(row).label }}

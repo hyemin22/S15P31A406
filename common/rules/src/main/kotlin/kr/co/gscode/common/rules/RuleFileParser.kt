@@ -24,7 +24,7 @@ class RuleFileParser {
             }
         val header = pairs.toMap()
         check(header.size == pairs.size) { "머리말에 같은 키가 두 번 있습니다." }
-        check(header.keys == HEADER_KEYS) { "머리말 키는 ${HEADER_KEYS.joinToString()}만 씁니다." }
+        check(header.keys - IGNORED_HEADER_KEYS == HEADER_KEYS) { "머리말 키는 ${HEADER_KEYS.joinToString()}만 씁니다." }
         val ruleId = header.getValue("id")
         check(ruleId.matches(RULE_ID)) { "id는 G- 뒤에 두 자리 숫자여야 합니다: $ruleId" }
         val version = header.getValue("version").toIntOrNull()?.takeIf { it > 0 } ?: fail("version은 1 이상의 정수여야 합니다.")
@@ -86,6 +86,12 @@ class RuleFileParser {
     companion object {
         val RULE_ID = Regex("G-\\d{2}")
         val HEADER_KEYS = linkedSetOf("id", "title", "version", "severity", "app_types", "summary", "auto_fix_allowed")
+
+        /**
+         * 예전에 운영 관리가 규칙별 자동 검사 선택으로 쓰던 키(`auto_check`)입니다. Jenkins는 규칙 설정과 상관없이 모두 검사하므로(S15P31A406-402)
+         * 이미 발행된 파일을 읽을 수 있게 받기만 하고 쓰지 않습니다.
+         */
+        val IGNORED_HEADER_KEYS = setOf("auto_check")
         val SECTIONS = linkedSetOf("규칙", "이유", "지키는 예시", "어기는 예시", "고치는 방법")
         val SEVERITIES = linkedSetOf("BLOCK", "WARN", "INFO")
         val APP_TYPES = linkedSetOf("frontend", "fullstack")

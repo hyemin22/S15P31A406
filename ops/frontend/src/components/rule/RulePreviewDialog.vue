@@ -96,12 +96,7 @@ function selectAppType(value: string | number | undefined) {
                   @click="selectedId = rule.ruleId"
                 >
                   <span class="hp-fw--bold">{{ rule.ruleId }} {{ rule.title }}</span>
-                  <span class="hp-fs--sm x-fc--secondary">
-                    {{ rule.severity }} ·
-                    {{
-                      preview.autoCheckedRuleIds.includes(rule.ruleId) ? '자동 검사' : 'AI 안내만'
-                    }}
-                  </span>
+                  <span class="hp-fs--sm x-fc--secondary">{{ rule.severity }}</span>
                   <span class="hp-fs--sm">{{ rule.summary }}</span>
                 </button>
               </li>

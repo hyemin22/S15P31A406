@@ -63,7 +63,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
             jsonPath("$.data.currentVersion") { value("policy-v1.0") }
-            jsonPath("$.data.checkRefs[0]") { value("policy-v1.0") }
+            jsonPath("$.data.latestCheckRef") { value("policy-v1.1") }
             jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.0") }
             jsonPath("$.data.versions[0].checkRef") { value("policy-v1.0") }
             jsonPath("$.data.versions[0].ruleCount") { value(TestRuleFiles.git().size) }
@@ -74,9 +74,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             jsonPath("$.data.rules.length()") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.rules[0].ruleId") { value("G-01") }
             jsonPath("$.data.rules[0].path") { value("common/G-01.md") }
-            jsonPath("$.data.rules[0].autoChecked") { value(false) }
-            jsonPath("$.data.rules[3].ruleId") { value("G-04") }
-            jsonPath("$.data.rules[3].autoChecked") { value(true) }
+            jsonPath("$.data.rules[0].autoChecked") { doesNotExist() }
             jsonPath("$.data.rules[0].source") { value(TestRuleFiles.git().first { it.path == "common/G-01.md" }.source) }
         }
         mockMvc.get("/api/v1/admin/rules/versions/policy-v9.9") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
@@ -91,18 +89,17 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         draft("/api/v1/admin/rules/preview", draftFiles(newRule = true, changeG01 = true, dropG10 = true)).andExpect {
             status { isOk() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
             jsonPath("$.data.getRules.frontend.policySetId") { value("gscode") }
             jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == '$NEW_RULE_ID')].title") { value("새 규칙") }
             jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == 'G-06')]") { isEmpty() }
             jsonPath("$.data.getRules.fullstack.rules[?(@.ruleId == 'G-10')]") { isEmpty() }
             jsonPath("$.data.rules[?(@.ruleId == '$NEW_RULE_ID')].remediation.message") { value("고치는 방법") }
-            jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
-            jsonPath("$.data.autoCheckedRuleIds[1]") { value("G-05") }
+            jsonPath("$.data.autoCheckedRuleIds") { doesNotExist() }
             jsonPath("$.data.changes[?(@.ruleId == 'G-01')].type") { value("MODIFIED") }
             jsonPath("$.data.changes[?(@.ruleId == 'G-10')].type") { value("DELETED") }
             jsonPath("$.data.changes[?(@.ruleId == '$NEW_RULE_ID')].type") { value("ADDED") }
-            jsonPath("$.data.warnings[0]") { value(org.hamcrest.Matchers.containsString("${NEW_RULE_ID}는 자동 검사가 없어 AI 안내만")) }
+            jsonPath("$.data.warnings.length()") { value(0) }
         }
         assertEquals(before, store.objects.toMap())
     }
@@ -134,15 +131,24 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("파일 이름과 id")) }
         }
+        // 바탕이 이미 마지막 검사 버전이면 바뀐 것이 없습니다.
+        useLatestCheckManifest()
         draft("/api/v1/admin/rules/versions", draftFiles()).andExpect {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].reason") { value("바탕 묶음과 바뀐 내용이 없습니다.") }
         }
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true), checkRef = "policy-v2.0").andExpect {
-            status { isBadRequest() }
-            jsonPath("$.error.fields[0].field") { value("checkRef") }
-        }
         assertEquals("policy-v1.0", currentPointer())
+    }
+
+    @Test
+    fun `Jenkins가 계속 검사하는 규칙을 지우면 경고한다`() {
+        draft("/api/v1/admin/rules/preview", draftFiles().filterNot { it["path"] == "common/G-05.md" }).andExpect {
+            status { isOk() }
+            jsonPath("$.data.changes[?(@.ruleId == 'G-05')].type") { value("DELETED") }
+            jsonPath(
+                "$.data.warnings[0]",
+            ) { value(org.hamcrest.Matchers.containsString("G-05를 지워도 Jenkins는 검사 버전 policy-v1.1 로 계속 검사합니다")) }
+        }
     }
 
     @Test
@@ -150,12 +156,13 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         draft("/api/v1/admin/rules/versions", draftFiles(newRule = true, changeG01 = true)).andExpect {
             status { isCreated() }
             jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.checkRef") { value("policy-v1.0") }
+            jsonPath("$.data.checkRef") { value("policy-v1.1") }
         }
         assertEquals("policy-v1.1", currentPointer())
         val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.1")), PolicyManifest::class.java)
-        assertEquals("policy-v1.0", manifest.checkRef)
-        assertEquals(listOf("G-04", "G-05"), manifest.checkedRuleIds)
+        // 바탕 묶음(policy-v1.0)의 검사 버전을 이어받지 않고 마지막 검사 버전을 씁니다.
+        assertEquals("policy-v1.1", manifest.checkRef)
+        assertEquals(listOf("G-04", "G-05", "G-14"), manifest.checkedRuleIds)
         assertEquals("policy-v1.0", manifest.basedOn)
         assertEquals(adminId, manifest.publishedBy)
         assertTrue("frontend/$NEW_RULE_ID.md" in manifest.files)
@@ -174,6 +181,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             }.andExpect {
                 status { isOk() }
                 jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
+                // 되돌리기는 그 묶음의 검사 버전을 그대로 씁니다.
                 jsonPath("$.data.checkRef") { value("policy-v1.0") }
             }
         assertEquals("policy-v1.0", currentPointer())
@@ -235,7 +243,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
             jsonPath("$.data.currentVersion") { value(null) }
-            jsonPath("$.data.checkRefs[0]") { value("policy-v1.0") }
+            jsonPath("$.data.latestCheckRef") { value("policy-v1.1") }
             jsonPath("$.data.versions.length()") { value(0) }
         }
         // 바탕으로 고른 묶음이 없으면 404, 바탕 없이 보내면 모든 규칙이 새 규칙입니다.
@@ -249,8 +257,7 @@ class RuleAdminApiTests : OpsIntegrationTest() {
             jsonPath("$.data.checkRef") { value("policy-v1.1") }
             jsonPath("$.data.changes.length()") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.changes[?(@.type != 'ADDED')]") { isEmpty() }
-            jsonPath("$.data.autoCheckedRuleIds[0]") { value("G-04") }
-            jsonPath("$.data.warnings[?(@ =~ /G-04.*/)]") { isEmpty() }
+            jsonPath("$.data.warnings.length()") { value(0) }
         }
         assertTrue(store.objects.isEmpty())
 
@@ -308,6 +315,13 @@ class RuleAdminApiTests : OpsIntegrationTest() {
     private fun currentPointer(): String =
         jsonMapper.readValue(store.objects.getValue(RuleBundles.CURRENT_KEY), PolicyPointer::class.java).policySetVersion
 
+    /** 바탕 묶음 policy-v1.0을 마지막 검사 버전으로 발행한 묶음처럼 바꿉니다. */
+    private fun useLatestCheckManifest() {
+        val files = TestRuleFiles.git().map { it.path }
+        store.objects[RuleBundles.manifestKey("policy-v1.0")] =
+            jsonMapper.writeValueAsString(PolicyManifest("policy-v1.0", files, "policy-v1.1", listOf("G-04", "G-05", "G-14")))
+    }
+
     /** Git 규칙을 바탕으로 한 초안입니다. G-01을 고칠 때는 version을 올립니다. */
     private fun draftFiles(
         newRule: Boolean = false,
@@ -337,14 +351,13 @@ class RuleAdminApiTests : OpsIntegrationTest() {
     private fun draft(
         path: String,
         files: List<Map<String, String>>,
-        checkRef: String? = null,
         authorization: String = bearer(adminId),
         baseVersion: String? = "policy-v1.0",
     ): ResultActionsDsl =
         mockMvc.post(path) {
             header(HttpHeaders.AUTHORIZATION, authorization)
             contentType = MediaType.APPLICATION_JSON
-            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to baseVersion, "files" to files, "checkRef" to checkRef))
+            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to baseVersion, "files" to files))
         }
 
     private fun bearer(

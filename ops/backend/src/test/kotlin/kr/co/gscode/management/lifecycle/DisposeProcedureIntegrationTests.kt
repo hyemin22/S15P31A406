@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Clock
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -62,6 +63,14 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             override fun deleteDataVolume(projectId: Long) = error("앱 DB 계약을 써야 함")
 
             override fun deleteConfig(projectId: Long) = error("최종 삭제 계약에 포함됨")
+
+            override fun checkRestart(projectId: Long) = error("최종 삭제는 재시작 전 점검을 하지 않음")
+
+            override fun startupFailure(
+                projectId: Long,
+                env: AppEnv,
+                since: OffsetDateTime,
+            ) = error("최종 삭제는 기동을 기다리지 않음")
 
             override fun purgeApp(
                 projectId: Long,

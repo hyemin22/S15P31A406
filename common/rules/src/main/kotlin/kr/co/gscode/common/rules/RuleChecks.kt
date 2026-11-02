@@ -3,7 +3,8 @@ package kr.co.gscode.common.rules
 /**
  * Jenkins에 들어 있는 검사 구현의 버전(검사 버전, `CHECK_REF`)과 그 검사가 자동으로 확인하는 규칙입니다.
  * 검사 구현은 Jenkins 이미지(infra/jenkins/ci/verify.sh의 case, ci/policies/<버전>.sh)에 있고, 이 목록과 같아야 합니다.
- * 규칙 문장만 바꾼 묶음은 이전 묶음의 검사 버전을 그대로 써서, 새 검사 구현 없이도 배포 검사가 멈추지 않습니다(ADR 0025).
+ * 운영 관리에서 발행하는 묶음은 늘 마지막 검사 버전([latestCheckRef])을 쓰고, Jenkins는 그 버전의 규칙을 개발 규칙 설정과
+ * 상관없이 모두 검사합니다(ADR 0025, S15P31A406-402). 새 검사 버전은 목록 맨 뒤에 더합니다.
  */
 object RuleChecks {
     private val CHECKED_RULES =
@@ -16,6 +17,9 @@ object RuleChecks {
 
     /** Jenkins가 지원하는 검사 버전입니다. */
     val checkRefs: List<String> get() = CHECKED_RULES.keys.sorted()
+
+    /** 가장 최근에 더한 검사 버전입니다. 운영 관리에서 발행하는 묶음은 이 버전을 씁니다. */
+    val latestCheckRef: String get() = CHECKED_RULES.keys.last()
 
     fun supports(checkRef: String): Boolean = checkRef in CHECKED_RULES
 

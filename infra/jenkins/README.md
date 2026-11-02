@@ -161,7 +161,7 @@ groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/g
 | 계정 | 권한 | 용도 |
 | --- | --- | --- |
 | `admin` (`JENKINS_ADMIN_ID`) | 전체 관리 | 사람이 화면에서 관리 |
-| `gscode-platform` | 읽기, Job 읽기·실행·취소, `apps` 폴더 안에서만 Job 삭제 | 배포 플랫폼의 API 호출. 취소는 확인용 배포 취소(DEP-16)와 앱 중단이 대기열 항목을 지우고 빌드를 멈출 때, 삭제는 앱 최종 삭제(INT-10)가 앱 Job을 지울 때 씁니다 |
+| `gscode-platform` | 읽기, Job 읽기·실행·취소, `apps` 폴더 안에서만 Job 삭제 | 배포 플랫폼의 API 호출. 취소는 확인용 배포 취소(DEP-16)와 앱 중단이 대기열 항목을 지우고 빌드를 멈출 때, 삭제는 앱 최종 삭제(INT-12)가 앱 Job을 지울 때 씁니다 |
 
 익명 사용자는 아무것도 볼 수 없습니다. 가입은 막혀 있습니다.
 
@@ -303,7 +303,9 @@ docker run --rm --entrypoint sh gscode-jenkins:local -c \
 
 플랫폼은 개발 배포 요청 시 현재 규칙 묶음 버전을 `POLICY_REF`로, 그 묶음의 검사 버전을 `CHECK_REF`로 보냅니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md), S15P31A406-263). 입구 Job은 앱 Job에 그대로 전달하고 `ci/verify.sh`는 `CHECK_REF`(없으면 `POLICY_REF`, 이전 배포 플랫폼 호환)로 검사 구현을 선택합니다. 현재는 검사 버전 `policy-v1.0`(`ci/policies/policy-v1.0.sh`, 표준 템플릿 구조 G-04)과 `policy-v1.1`(`ci/policies/policy-v1.1.sh`, v1.0 + 앱 DB 마이그레이션 정적 검사 G-14)을 지원하며 `POLICY_REF` 누락·미지원 검사 버전은 실패합니다. 검사 구현을 고르면 `POLICY_REF`를 `CI_STATE/policy-ref`에 기록하고 결과 파일의 `policyRef`는 이 값(AI가 받은 묶음 버전)을 사용합니다. 검사 구현을 선택하지 못하면 `policyRef`는 null입니다.
 
-규칙 묶음은 운영 관리에서 발행하고, 문장만 바꾼 묶음은 바탕 묶음의 검사 버전을 그대로 씁니다. 그래서 규칙을 발행할 때마다 Jenkins 이미지를 다시 배포하지 않습니다. 새 검사 구현이 필요하면 `ci/policies/<검사 버전>.sh`와 `verify.sh`의 case, 백엔드 공통 모듈의 `RuleChecks`(검사 버전별 자동 검사 규칙, 테스트가 `verify.sh`와 같은지 확인)를 함께 고쳐 Jenkins 이미지를 먼저 배포한 뒤 그 검사 버전으로 발행합니다. 현재 v1.0 검사는 기존 최소 템플릿 구조 검사(G-04)와 테스트 단계(G-05)이며, 전체 정책 검사 추가는 각 담당 작업에서 진행합니다.
+검사 구현은 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). 개발 규칙은 로컬 개발 에이전트가 읽는 문서이고, G-04 구조 위반·G-14 마이그레이션 위반은 Verify를, G-05 테스트 실패는 Test 단계를 늘 실패시킵니다. S15P31A406-396에서 더했던 `CHECKED_RULES` 파라미터(관리자가 켠 규칙만 검사)는 지웠습니다. Job 파라미터(`jobs/apps.groovy`, `jobs/app_job.groovy`, `pipelines/dispatch.Jenkinsfile`)가 바뀌므로 master에 반영된 뒤 Ansible `jenkins.yml`을 다시 실행합니다. 396이 들어간 Jenkins에서 이 수정 전에 `jenkins.yml`을 실행하면 관리자가 끈 규칙의 검사가 빠지므로, 그 전에는 실행하지 않습니다.
+
+규칙 묶음은 운영 관리에서 발행하고, 발행하면 Jenkins가 지원하는 마지막 검사 버전(`RuleChecks`의 마지막 항목)이 붙습니다. 그래서 규칙을 발행할 때마다 Jenkins 이미지를 다시 배포하지 않습니다. 새 검사 구현이 필요하면 `ci/policies/<검사 버전>.sh`와 `verify.sh`의 case, 백엔드 공통 모듈의 `RuleChecks`(검사 버전별 검사 구현이 있는 규칙, 맨 뒤에 더함, 테스트가 `verify.sh`와 같은지 확인)를 함께 고쳐 Jenkins 이미지를 먼저 배포한 뒤 운영 관리를 배포합니다. 그다음 발행부터 새 검사 버전이 붙습니다. 현재 v1.0 검사는 기존 최소 템플릿 구조 검사(G-04)와 테스트 단계(G-05)이며, 전체 정책 검사 추가는 각 담당 작업에서 진행합니다.
 
 `CI_STATE`는 `<workspace>/.gscode/<빌드 번호>`로 빌드마다 분리합니다. 소스를 받기 전 검증 실패도 실패 결과와 적용 버전 파일을 비우고, 보고서를 보관한 뒤 현재 빌드의 상태 폴더만 정리합니다. Verify는 Jenkins 전용 `CI_STATE/failures.jsonl`에 ruleId·title·location·detail·fixRequest·secretExposed를 남깁니다. 사용자 빌드 컨테이너는 이 경로를 마운트하지 않습니다. 파이프라인은 이 결과를 `pipeline-result.json.failures`에 포함하고, 구조화 결과가 없거나 비어 있는 단계 실패는 단계 이름만 남깁니다. API DEP-09가 이 정보를 읽고 플랫폼의 수정 안내를 생성합니다. G-01 상세 원문은 AI에게 보내지 않습니다.
 

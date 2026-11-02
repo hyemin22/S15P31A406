@@ -146,6 +146,19 @@ class RuleBundlesTest {
     }
 
     @Test
+    fun `예전 머리말 auto_check는 받기만 하고 응답에 넣지 않는다`() {
+        val g01 = TestRuleFiles.git().first { it.path == "common/G-01.md" }
+        val legacy = g01.source.replace("auto_fix_allowed: false", "auto_fix_allowed: false\nauto_check: true")
+        assertEquals(RuleFileParser().parse(g01.source, "policy-v1.0"), RuleFileParser().parse(legacy, "policy-v1.0"))
+        assertRejected("머리말 키는", g01.copy(source = g01.source.replace("auto_fix_allowed:", "auto_checked: true\nauto_fix_allowed:")))
+    }
+
+    @Test
+    fun `마지막 검사 버전`() {
+        assertEquals("policy-v1.1", RuleChecks.latestCheckRef)
+    }
+
+    @Test
     fun `검사 버전 목록은 Jenkins verify_sh가 고르는 버전과 같다`() {
         val verify = Files.readString(TestRuleFiles.root.resolve("infra/jenkins/ci/verify.sh"))
         val cases = Regex("^\\s+([a-zA-Z0-9][a-zA-Z0-9._-]*)\\) verifier=", RegexOption.MULTILINE).findAll(verify).map { it.groupValues[1] }

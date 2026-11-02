@@ -2,11 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ServiceListView from '@/views/ServiceListView.vue'
+import XDropdown from '@/components/x/XDropdown.vue'
 import { ApiError } from '@/api/client'
 import type * as lifecycleApi from '@/api/lifecycle'
 import { getCleanupList, type CleanupItem } from '@/api/lifecycle'
-import type * as memberApi from '@/api/member'
-import { searchMembers } from '@/api/member'
 import type * as serviceApi from '@/api/service'
 import {
   getOverviewSummary,
@@ -22,10 +21,6 @@ vi.mock('@/api/service', () => ({
 
 vi.mock('@/api/lifecycle', () => ({
   getCleanupList: vi.fn<typeof lifecycleApi.getCleanupList>(),
-}))
-
-vi.mock('@/api/member', () => ({
-  searchMembers: vi.fn<typeof memberApi.searchMembers>(),
 }))
 
 const SUMMARY: OverviewSummary = {
@@ -113,7 +108,7 @@ async function mountView(path = '/services') {
   })
   await router.push(path)
   await router.isReady()
-  // 드롭다운 목록과 담당자 고르기 창은 body로 옮겨 그려지므로 문서에 붙여 둡니다.
+  // 드롭다운 목록은 body로 옮겨 그려지므로 문서에 붙여 둡니다.
   const wrapper = mount(ServiceListView, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return { wrapper, router }
@@ -142,22 +137,23 @@ async function checkOption(
   }
 }
 
-/** 담당자 고르기 창을 열고 검색합니다. 창은 body로 옮겨 그려지므로 문서 전체에서 찾습니다. */
-async function searchOwner(
+/** 조회 영역의 검색 버튼을 누릅니다. */
+async function submit(wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) {
+  await wrapper.get('form[role="search"]').trigger('submit')
+  await flushPromises()
+}
+
+/** 조회 영역의 드롭다운에서 값을 고릅니다. */
+async function choose(
   wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'],
-  keyword: string,
+  label: string,
+  value: string,
 ) {
-  await wrapper
-    .findAll('button')
-    .find((button) => button.text() === '담당자 고르기')
-    ?.trigger('click')
-  await flushPromises()
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="담당자 검색어"]')
-  if (!input) throw new Error('검색어 입력칸이 없습니다')
-  input.value = keyword
-  input.dispatchEvent(new Event('input'))
-  await flushPromises()
-  document.querySelector('[role="dialog"] form')?.dispatchEvent(new Event('submit'))
+  const dropdown = wrapper
+    .findAllComponents(XDropdown)
+    .find((item) => item.find(`[aria-label="${label}"]`).exists())
+  if (!dropdown) throw new Error(`${label} 드롭다운이 없습니다.`)
+  dropdown.vm.$emit('update:modelValue', value)
   await flushPromises()
 }
 
@@ -247,7 +243,7 @@ describe('ServiceListView', () => {
     const cells = wrapper.findAll('tbody td')
     expect(cells.length).toBeGreaterThan(0)
     expect(cells.every((cell) => cell.classes('x-table__cell--nowrap'))).toBe(true)
-    expect(wrapper.find('form.x-filter-box').classes()).toContain('service-list__filters')
+    expect(wrapper.find('form.x-filter-box').classes()).toContain('ops-filters')
   })
 
   it('카드를 누르면 쿼리를 바꾸고 그 조건으로 목록을 다시 불러온다', async () => {
@@ -311,7 +307,6 @@ describe('ServiceListView', () => {
       reviewing: false,
       inactive: null,
       health: null,
-      ownerId: null,
       keyword: '판매',
       sort: 'name',
       page: 2,
@@ -324,7 +319,7 @@ describe('ServiceListView', () => {
   it('검색하면 검색어를 쿼리에 넣고 첫 페이지부터 다시 불러온다', async () => {
     const { wrapper, router } = await mountView('/services?page=3')
 
-    await wrapper.find('input[aria-label="서비스 이름 검색"]').setValue(' 데이터 ')
+    await wrapper.find('input[aria-label="서비스·담당자 검색"]').setValue(' 데이터 ')
     await wrapper.find('form[role="search"]').trigger('submit')
     await flushPromises()
 
@@ -334,10 +329,14 @@ describe('ServiceListView', () => {
     )
   })
 
-  it('상태를 여러 개 고르면 목록 순서대로 쿼리에 넣고, 개발 중·운영 중이면 가동 카드를 표시한다', async () => {
+  it('상태를 여러 개 고르고 검색하면 목록 순서대로 쿼리에 넣고, 개발 중·운영 중이면 가동 카드를 표시한다', async () => {
     const { wrapper, router } = await mountView()
 
     await checkOption(wrapper, '상태', ['운영 중', '개발 중'])
+    // 고르기만 해서는 걸지 않습니다.
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(getServiceList).toHaveBeenCalledTimes(1)
+    await submit(wrapper)
 
     expect(router.currentRoute.value.query).toEqual({ status: 'DEVELOPING,OPERATING' })
     expect(getServiceList).toHaveBeenLastCalledWith(
@@ -346,10 +345,11 @@ describe('ServiceListView', () => {
     expect(card(wrapper, '가동')?.attributes('aria-pressed')).toBe('true')
   })
 
-  it('앱 타입을 여러 개 고르면 그 타입들로 다시 불러오고, 비활성은 상태 목록에 없다', async () => {
+  it('앱 타입을 여러 개 고르고 검색하면 그 타입들로 다시 불러오고, 비활성은 상태 목록에 없다', async () => {
     const { wrapper, router } = await mountView()
 
     await checkOption(wrapper, '앱 타입', ['프론트엔드 + 백엔드', '프론트엔드 + 백엔드 + DB'])
+    await submit(wrapper)
 
     expect(router.currentRoute.value.query).toEqual({ type: 'FE_BE,FE_BE_DB' })
     expect(getServiceList).toHaveBeenLastCalledWith(
@@ -365,66 +365,46 @@ describe('ServiceListView', () => {
     expect(statusTexts).not.toContain('비활성')
   })
 
-  it('주소의 owner로 들어오면 그 담당자의 앱을 불러오고, 칩을 지우면 담당자 조건을 푼다', async () => {
-    const { wrapper, router } = await mountView('/services?owner=7')
-
-    expect(getServiceList).toHaveBeenLastCalledWith(expect.objectContaining({ ownerId: 7 }))
-    // 이름은 목록 행의 담당자에서 찾습니다.
-    expect(wrapper.find('.x-chip').text()).toBe('담당자 박민수')
-
-    await wrapper.get('.x-chip button[aria-label="삭제"]').trigger('click')
-    await flushPromises()
-
-    expect(router.currentRoute.value.query).toEqual({})
-    expect(getServiceList).toHaveBeenLastCalledWith(expect.objectContaining({ ownerId: null }))
-    expect(wrapper.find('.x-chip').exists()).toBe(false)
-  })
-
-  it('담당자 고르기 창에서 회원을 찾아 누르면 그 담당자로 거르고 창을 닫는다', async () => {
-    vi.mocked(searchMembers).mockResolvedValue([
-      {
-        memberId: 9,
-        name: '최지원',
-        email: 'owner@example.invalid',
-        employeeNo: 'TEST-009',
-        department: '테스트 부서',
-      },
-    ])
-    const { wrapper, router } = await mountView('/services?page=2')
-
-    await searchOwner(wrapper, ' 최지 ')
-    expect(searchMembers).toHaveBeenCalledWith('최지')
-    Array.from(document.querySelectorAll<HTMLButtonElement>('[aria-label="담당자 후보"] button'))
-      .find((button) => button.textContent?.trim() === '최지원(TEST-009)/테스트 부서')
-      ?.click()
-    await flushPromises()
-
-    expect(router.currentRoute.value.query).toEqual({ owner: '9' })
-    expect(getServiceList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ownerId: 9, page: 1 }),
-    )
-    expect(document.querySelector('[aria-label="담당자 후보"]')).toBeNull()
-    // 목록 행에 없는 담당자도 고른 회원의 이름으로 보여 줍니다.
-    expect(wrapper.find('.x-chip').text()).toBe('담당자 최지원(TEST-009)/테스트 부서')
-  })
-
-  it('담당자 검색어가 비면 검색하지 않고 안내한다', async () => {
+  it('조건이 그대로여도 검색을 누르면 목록을 다시 불러온다', async () => {
     const { wrapper } = await mountView()
+    expect(getServiceList).toHaveBeenCalledTimes(1)
 
-    await searchOwner(wrapper, '  ')
+    await submit(wrapper)
 
-    expect(searchMembers).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('이름·사번·부서·이메일을 입력하세요.')
+    expect(getServiceList).toHaveBeenCalledTimes(2)
   })
 
-  it('심사 중만 버튼을 누르면 심사 중인 앱만 불러온다', async () => {
+  it('초기화 버튼은 조건을 모두 풀고 바로 다시 불러오며, 정렬은 남긴다', async () => {
+    const { wrapper, router } = await mountView(
+      '/services?status=DEVELOPING&health=UNHEALTHY&reviewing=true&keyword=판매&sort=name',
+    )
+
+    await wrapper.get('form[role="search"] button[aria-label="초기화"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ sort: 'name' })
+    expect(getServiceList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: [], health: null, reviewing: false, keyword: '' }),
+    )
+    expect(
+      wrapper.get<HTMLInputElement>('input[aria-label="서비스·담당자 검색"]').element.value,
+    ).toBe('')
+    expect(card(wrapper, '전체')?.attributes('aria-pressed')).toBe('true')
+  })
+
+  it('심사에서 심사 중만을 고르고 검색하면 심사 중인 앱만 불러오고, 전체로 돌리면 조건을 푼다', async () => {
     const { wrapper, router } = await mountView()
 
-    await card(wrapper, '심사 중만')?.trigger('click')
-    await flushPromises()
-
+    await choose(wrapper, '심사', 'REVIEWING')
+    expect(router.currentRoute.value.query).toEqual({})
+    await submit(wrapper)
     expect(router.currentRoute.value.query).toEqual({ reviewing: 'true' })
     expect(getServiceList).toHaveBeenLastCalledWith(expect.objectContaining({ reviewing: true }))
+
+    await choose(wrapper, '심사', 'ALL')
+    await submit(wrapper)
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(getServiceList).toHaveBeenLastCalledWith(expect.objectContaining({ reviewing: false }))
   })
 
   it('목록을 불러오지 못하면 안내를 보여준다', async () => {

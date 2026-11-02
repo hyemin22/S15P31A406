@@ -372,7 +372,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 - `policies/<버전>/<영역>/<ID>.md`: 규칙 원문. 개별 파일 64 KiB, 최대 100개. 공개 본문 절 외의 내용은 거절합니다.
 - 관리자가 운영 관리에서 발행합니다(운영 관리 API 명세서 OPS-14~19). 버전 이름은 서버가 정하고(`policy-v1.1` 다음 `policy-v1.2`), 같은 버전은 덮어쓰지 않습니다(`If-None-Match`). 모든 객체를 올린 뒤 마지막에 current.json을 바꿉니다. 되돌리기는 새 버전을 만들지 않고 current.json만 지난 버전으로 바꿉니다. 이전 묶음은 남기고, 현재 버전이 아닌 묶음만 관리자가 지울 수 있습니다(지운 버전 이름은 다시 쓰지 않음). 빈 저장소의 첫 묶음만 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 Git에서 올립니다.
 - 현재 포인터는 5초마다 갱신하고 불변 묶음은 최대 16개 캐시합니다. 갱신 중 저장소 장애는 빈 규칙이나 임의 버전으로 대신하지 않습니다.
-- 배포 요청 때 현재 묶음 버전을 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 Jenkins 입구 Job·앱 Job에 전달합니다. verify.sh는 CHECK_REF(없으면 POLICY_REF)에 대응하는 검사 구현을 선택하고, 선택에 성공하면 POLICY_REF를 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 검사 버전은 policy-v1.0이며 다른 버전·누락은 검사 전에 실패합니다. 규칙 문장만 바꾼 묶음은 바탕 묶음의 검사 버전을 그대로 쓰므로 Jenkins 이미지를 다시 배포하지 않아도 됩니다. 새 검사 구현이 필요하면 Jenkins 이미지를 먼저 배포한 뒤 그 검사 버전으로 발행합니다.
+- 배포 요청 때 현재 묶음 버전을 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 Jenkins 입구 Job·앱 Job에 전달합니다. 검사 구현은 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). verify.sh는 CHECK_REF(없으면 POLICY_REF)에 대응하는 검사 구현을 선택하고, 선택에 성공하면 POLICY_REF를 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 검사 버전은 policy-v1.0·policy-v1.1이며 다른 버전·누락은 검사 전에 실패합니다. 운영 관리에서 발행하면 Jenkins가 지원하는 마지막 검사 버전이 붙으므로 규칙 문장만 바꿀 때 Jenkins 이미지를 다시 배포하지 않아도 됩니다. 새 검사 구현이 필요하면 Jenkins 이미지를 먼저 배포한 뒤 운영 관리를 배포합니다.
 - projectType의 frontend는 STATIC_WEBSITE·FE_ONLY, fullstack은 FE_BE·FE_BE_DB에 대응합니다. 기존 앱 열거형은 변경하지 않습니다. 새 프로젝트는 STATIC_WEBSITE·FE_BE만 만들고(PROJ-04), FE_ONLY·FE_BE_DB는 이미 저장된 앱의 지난 기록입니다.
 
 ### 배포 요청·CI/CD
@@ -589,7 +589,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. 커밋 직후의 일시적인 Degraded로는 실패를 확정하지 않고(release는 유예 5분, 주소는 시간 초과 10분), 반영 판정으로 실패한 최근 배포가 나중에 반영되면 `SUCCEEDED`로 바로잡는다(S15P31A406-372). Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
-| INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237) |
+| INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237). 확인용 주소를 다시 켤 때는 마지막으로 정상 기동한 release(`app.develop_healthy_deployment_id`, 기록이 없으면 실패한 최근 배포가 아닌 지금 release)로 띄운다. 지금 release가 그것이 아니면 그 release를 되살려(지웠으면 만든 커밋에서) 개발 주소가 가리키게 하고, 앱의 개발 배포 이미지를 그 release로 맞춘다. 띄울 정상 release가 없으면 409 ERR-DEP-13(S15P31A406-398) |
+| INT-07 | 재시작 전 점검(운영 관리용) | GET | `/internal/v1/projects/{projectId}/restart-check` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 재시작(OPS-07)이 시작 전에 부른다. 재시작하면 띄울 release를 환경마다 점검해 띄울 수 없는 것을 `[{ env, reason, action }]`으로 준다(비어 있으면 재시작 가능). 확인용 주소에 정상 기동한 release가 없을 때, 앱 DB release의 DB(테스트 DB·공개 DB)가 `ACTIVE`가 아닐 때(단, 마지막 중단에 중단 백업이 있고 그 DB가 `DROPPED`·`CREATING`이면 재시작의 DB 복원(INT-11)이 되살리므로 막지 않음, S15P31A406-350), 앱 DB release를 빌드한 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없거나 커밋을 찾지 못할 때다. 없거나 폐기된 앱 404(ERR-PROJ-01), Jenkins·GitLab·배포 정의 저장소 실패 502(ERR-COMMON-07)(S15P31A406-398) |
+| INT-08 | 기동 실패 감지(운영 관리용) | GET | `/internal/v1/projects/{projectId}/startup-failure?env={}&since={}` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 재시작·복구가 기동을 기다리는 동안 부른다. `env` 주소의 release에서 `since`(작업 시작, ISO 8601) 뒤에 실패한 앱 DB 마이그레이션 Job, `since` 뒤에 시작해 실패한 Argo CD 동기화 작업, 이미지를 받지 못하거나(`ImagePullBackOff`·`ErrImagePull`·`InvalidImageName`) 계속 다시 시작하는(`CrashLoopBackOff`) 앱 pod 순서로 보고 처음 찾은 원인을 `{ reason }`으로 준다. 없으면 `reason: null`(S15P31A406-398) |
 | INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 최종 정리가 비활성 앱의 백업 삭제일에 부른다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md), S15P31A406-373). 비활성(`DISPOSED`) 앱도 지운다. PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소), 정적 앱 파일, 앱 환경 변수를 지우고 데이터·이미지·저장소는 남긴다(204, 멱등). 없는 앱은 ERR-PROJ-01(404) |
 | INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
 | INT-06 | 앱 로그(배포 플랫폼용) | GET | `/internal/v1/apps/{projectId}/logs?env={}&range={}&level={}&limit={}` | 내부(배포 플랫폼 서비스 토큰) | 선택 | **운영 관리 백엔드**가 응답하는 반대 방향 내부 API다. LOG-01이 부른다. 그 환경 이미지(digest)의 FE·BE 로그 최신 `limit`줄(1~200, 기본 100)과 중요도별 건수(`counts`)를 원문 그대로 나눠 준다(`lines[]: at, level, source, logger, message, stackTrace`, `truncated`). 가리기·묶기는 배포 플랫폼이 한다. 배포 플랫폼 → 운영 관리 내부 호출 JWT(용도 `DEPLOYMENT_OPS_INTERNAL`)만 받고 바깥 경로로 열지 않는다. 배포 없는 환경·허용값 밖 400, 없는 앱 404, Loki 주소 없음 503 ERR-LOG-03, Loki 실패 502([ADR 0036](adr/0036-app-logs-via-ops-internal-api.md)) |
@@ -732,9 +734,9 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 서비스를 중지하고 운영 데이터 읽기 전용 계정을 회수한다. 백업은 폐기 직전에 한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
 | OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
-| OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 고를 수 있는 Jenkins 검사 버전, 올린 묶음 목록을 조회한다(S15P31A406-263). 첫 묶음 전은 currentVersion null, 묶음 0개(S15P31A406-280). |
-| OPS-15 | 개발 규칙 묶음 상세 | GET | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 묶음의 규칙 원문과 자동 검사 여부를 조회한다. |
-| OPS-16 | 개발 규칙 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 선택 | | 초안(남길 규칙 전체)을 검증하고 AI가 받을 get_rules·get_rule 응답, 바뀐 점, 주의할 점을 돌려준다. 저장하지 않는다. body: baseVersion, files[path, source], checkRef |
+| OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 발행하면 붙을 마지막 Jenkins 검사 버전(latestCheckRef), 올린 묶음 목록을 조회한다(S15P31A406-263·396). 첫 묶음 전은 currentVersion null, 묶음 0개(S15P31A406-280). |
+| OPS-15 | 개발 규칙 묶음 상세 | GET | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 묶음의 규칙 원문을 조회한다. |
+| OPS-16 | 개발 규칙 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 선택 | | 초안(남길 규칙 전체)을 검증하고 AI가 받을 get_rules·get_rule 응답, 바뀐 점, 주의할 점을 돌려준다. 저장하지 않는다. 검사 버전은 서버가 마지막 검사 버전으로 정한다(S15P31A406-396). body: baseVersion, files[path, source] |
 | OPS-17 | 개발 규칙 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 선택 | | 초안을 새 불변 버전으로 올리고 현재 버전으로 바꾼다. 바탕 묶음이 지금 버전이 아니면 ERR-RULE-04. 현재 버전이 없으면 baseVersion null로 첫 묶음을 발행한다. body: OPS-16과 같음 |
 | OPS-18 | 개발 규칙 현재 버전 바꾸기 | PUT | `/api/v1/admin/rules/current` | 관리자 | 선택 | | 이미 올린 묶음을 현재 버전으로 다시 가리킨다(되돌리기). 새 버전을 만들지 않는다. body: policySetVersion |
 | OPS-19 | 지난 개발 규칙 묶음 삭제 | DELETE | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 현재 버전이 아닌 묶음을 지운다(204). 지운 버전은 RULE-02에서 ERR-RULE-02. 현재 버전은 ERR-RULE-05 |
@@ -845,6 +847,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-DEP-10 | 409 | 이미 공개된 버전입니다. | 지금 공개된 이미지와 같은 버전은 다시 공개 요청할 수 없습니다. 고친 뒤 확인용 배포를 먼저 합니다. |
 | ERR-DEP-11 | 404 | 공개할 버전의 커밋을 찾을 수 없습니다. | 공개 요청 변경 커밋(DEP-15)에서 확인용·공개 버전을 빌드한 커밋을 배포 기록(배포 정의 저장소, Jenkins 빌드 기록)에서 찾지 못했거나 저장소에서 비교할 수 없습니다. 변경 내역은 직접 씁니다. |
 | ERR-DEP-12 | 409 | 이미 확인용 주소에 반영 중이라 취소할 수 없습니다. | 확인용 배포 취소(DEP-16)에서 빌드가 성공해 배포 정의를 이미 커밋했고 Argo CD가 아직 반영 중입니다. 반영 결과(DEP-06)를 기다립니다. |
+| ERR-DEP-13 | 409 | 확인용 주소에서 정상으로 뜬 release가 없어 재시작할 수 없습니다. 확인용 배포를 다시 해야 합니다. | 운영 관리 재시작의 실행 재개(INT-03)에서 확인용 주소에 띄울 정상 기동 release가 없습니다(S15P31A406-398). 운영 관리는 재시작 전 점검(INT-07)으로 먼저 거절합니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청(지난 기록은 반려)이 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청에는 reason이 필요합니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환. 배포 플랫폼은 중지됐거나 정리 작업이 진행 중인 앱의 개발 배포(DEP-01)·공개 배포 요청(DEP-02)·승인(APR-03)에 씁니다(문구: 중지되었거나 정리 중인 앱입니다. 다시 쓰려면 관리자에게 재시작을 요청해 주세요.) |
@@ -898,7 +901,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 개발 주소는 소유자·REVIEWER·ADMIN, 공개 주소는 운영 중인 앱에 대해 로그인한 활성 사내 사용자 전체를 허용합니다. 개발·공개 산출물의 존재도 확인합니다.
 - OPTIONS를 포함한 지원 메서드는 모두 권한 검사와 자격 증명 정리를 거칩니다. Envoy의 인증 저장소 장애·연결 오류는 503이며, Gateway가 자체 포함 공통 화면을 응답합니다.
 - 서비스 호출(S15P31A406-173)은 로그인 쿠키가 없을 때만 인증 서버가 서명한 계측 JWT로 정확한 `GET /actuator/health` 또는 `GET /actuator/prometheus`를 허용합니다. RS256·iss·exp·iat·jti·`token_use=instrumentation`과 용도별 단일 aud·scope·sub, 현재 Secret의 JWT 일치를 함께 검증합니다. 쿼리(빈 쿼리 포함)·다른 경로·메서드·다른 용도 JWT는 401입니다. 개발·공개 주소의 앱 배포 확인(없으면 404)은 유지합니다. Authorization과 GSCode 인증 쿠키를 정리하고 회원 ID는 빈 값으로 덮어씁니다. Bearer 실패는 로그인으로 이동시키지 않습니다. 운영 관리의 `GET /internal/v1/metrics/targets`에는 별도 대상·용도의 JWT를 발급합니다. 클레임 표와 공통 검증 연결은 [ADR 0021](adr/0021-app-monitoring-service-tokens.md), [인증 서버 README](../../../auth/README.md#앱-모니터링-서비스-토큰-173번)를 따릅니다.
-- 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않았으면 앱이 없거나 멈췄어도 미인증 문서 GET은 로그인으로 이동하고 API·변경 요청은 401입니다. 로그인한 뒤에 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다. 서비스 호출은 지금처럼 배포 확인(404)이 먼저입니다.
+- 브라우저 요청은 로그인 → 배포 상태 → 권한 순서로 판정합니다(S15P31A406-253). 로그인하지 않았으면 앱이 없거나 멈췄어도 미인증 문서 GET은 로그인으로 이동하고 API·변경 요청은 401입니다. fetch·XHR(`Sec-Fetch-Dest: empty`)이나 `Accept`에 `application/json`이 있는 요청의 401은 오류 화면 대신 `{ "error": { "code": "ERR-COMMON-02", "message", "traceId" } }`(no-store)이고, 템플릿 앱은 이 401에서 화면을 다시 열어 로그인합니다(S15P31A406-405). 로그인한 뒤에 권한 부족은 403 안내, 미등록·미배포·중지·보관·폐기는 404, 저장소·트랜잭션 장애는 503입니다. 서비스 호출은 지금처럼 배포 확인(404)이 먼저입니다.
 - 포털 본문의 iframe(S15P31A406-285)은 기존 앱 호스트 권한 검사를 그대로 거칩니다. 앱 쿠키가 없는 iframe 문서 이동(`GET`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: iframe`)도 문서 이동처럼 앱 로그인 시작으로 302 하며, 포털 세션이 있으면 start → apps/login → callback 왕복을 iframe 안에서 마칩니다(S15P31A406-362). 중앙 세션이 없으면 Entra를 프레임 안에서 열지 않고 `apps/login`이 401 HTML을 응답하며, 그 스크립트는 `{ type: 'gscode:app-status', status: 401, reason: 'login-required' }`를 보냅니다. 포털은 인증 서버 출처의 이 알림에서만 창 전체를 앱 주소로 옮깁니다. 오류 HTML은 해시로 허용한 고정 스크립트로 정확한 포털 출처에 상태 코드(와 위 사유)만 알리며, 포털은 현재 iframe 창과 앱·인증 서버 출처를 확인합니다. 앱 접근 경로의 리다이렉트 응답만 `frame-ancestors <포털 출처>`를 쓰고 그 밖의 응답은 `frame-ancestors 'none'`입니다. 인증된 GET/navigate의 iframe 문서도 기존 사용량 집계에 포함합니다. 새 REST/MCP 도구는 추가하지 않습니다([ADR 0028](adr/0028-portal-app-viewer.md)).
 - 앱 HTTPRoute가 없는 주소의 브라우저 주소창 이동은 Gateway가 플랫폼 포털의 `/errors/404`로 보내고, 포털이 로그인을 먼저 요구합니다. 인증 서버 주소의 `/internal/**`은 바깥에서 404 안내를 받습니다([ADR 0015](adr/0015-envoy-gateway-nginx-static-gateway.md)).
 - 경로·코드·쿠키는 캐시하지 않습니다. 인계 state·코드는 5분 TTL이며 한 번만 사용할 수 있습니다. 로그인 리다이렉트에는 액세스·브라우저 토큰을 넣지 않습니다.
@@ -906,19 +909,19 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.
 
-## 앱 중단·복구·최종 삭제 내부 계약 (INT-07~10, S15P31A406-350·123)
+## 앱 중단·복구·최종 삭제 내부 계약 (INT-09~12, S15P31A406-350·123)
 
 [ADR 0039](adr/0039-stop-backup-restore-delete.md). 운영 관리가 순서·재시도를 조율하고 배포 플랫폼이 앱 DB·역할·Pod Identity·GitOps·전용 리소스를 정리합니다. 공용 RDS·버킷·클러스터는 삭제하지 않습니다. 최종 성공 시 운영 관리가 `DISPOSED`·`PURGED`를 기록하며 감사 행은 보존합니다.
 
 | ID | 이름 | Method | URL | 권한 | MCP Tool |
 | --- | --- | --- | --- | --- | --- |
-| INT-07 | 실행 정지 반영·쓰기 차단 | POST | `/internal/v1/projects/{projectId}/quiesce` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 (`@McpExcluded`) |
-| INT-08 | 백업 검증 후 앱 DB 삭제 | POST | `/internal/v1/projects/{projectId}/database/delete` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
-| INT-09 | 중단 DB 복원 | POST | `/internal/v1/projects/{projectId}/database/restore` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
-| INT-10 | 앱 전용 리소스 영구 삭제 | DELETE | `/internal/v1/projects/{projectId}/purge` | 운영 관리 서비스 토큰 | 제외: 되돌릴 수 없는 내부 정리 |
+| INT-09 | 실행 정지 반영·쓰기 차단 | POST | `/internal/v1/projects/{projectId}/quiesce` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 (`@McpExcluded`) |
+| INT-10 | 백업 검증 후 앱 DB 삭제 | POST | `/internal/v1/projects/{projectId}/database/delete` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
+| INT-11 | 중단 DB 복원 | POST | `/internal/v1/projects/{projectId}/database/restore` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
+| INT-12 | 앱 전용 리소스 영구 삭제 | DELETE | `/internal/v1/projects/{projectId}/purge` | 운영 관리 서비스 토큰 | 제외: 되돌릴 수 없는 내부 정리 |
 
-- 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-07·08은 STOP, INT-09는 RESTART·RESTORE, INT-10은 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
-- INT-08·09 본문은 `{backupKey}`입니다. 복구에는 공백 아닌 키가 필수입니다. 삭제는 ACTIVE DB가 있으면 이번 중단 작업이 만든 `stopped/{projectId}/{operationId}.dump`만 받고, 만드는 중(CREATING)인 DB만 있으면 키 없이 지웁니다. 복구의 앱 경계는 `stopped/{projectId}/` 또는 이전 `backup/{projectId}/`로 확인합니다. 새 백업은 공개 DB 우선, 공개 전이면 테스트 DB입니다.
+- 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-09·10은 STOP, INT-11은 RESTART·RESTORE, INT-12는 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
+- INT-10·11 본문은 `{backupKey}`입니다. 복구에는 공백 아닌 키가 필수입니다. 삭제는 ACTIVE DB가 있으면 이번 중단 작업이 만든 `stopped/{projectId}/{operationId}.dump`만 받고, 만드는 중(CREATING)인 DB만 있으면 키 없이 지웁니다. 복구의 앱 경계는 `stopped/{projectId}/` 또는 이전 `backup/{projectId}/`로 확인합니다. 새 백업은 공개 DB 우선, 공개 전이면 테스트 DB입니다.
 - 성공 204, 입력 누락 400 ERR-COMMON-01, 앱 없음 404 ERR-PROJ-01, 작업 불일치 409 ERR-SVC-01입니다. 외부 실패·미반영은 성공 응답으로 숨기지 않습니다. 운영 관리가 열린 작업을 재시도합니다.
 - INT-03 실행 변경·INT-05 심사 취소 본문에 `operationId`를 추가합니다. 진행 중 작업이 있으면 시작 ID를 요구하고 검증합니다. 작업이 없는 이전 호출 계약만 ID 생략을 허용합니다.
 - 최종 삭제는 이관 저장소·다른 앱의 이미지 참조를 보존합니다. 앱 빌드·Jenkins Job·배포 정의·설정·Namespace·남은 DB·역할·Pod Identity·GitLab·ECR·S3 백업·정적 파일·썸네일의 전용 자원을 정리합니다. S3는 객체 버전·삭제 마커까지 제거합니다.

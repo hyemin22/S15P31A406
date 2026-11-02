@@ -4,11 +4,14 @@ import kr.co.gscode.management.app.FakeDeploymentPlatform
 import kr.co.gscode.management.app.client.DeploymentInfoProperties
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.client.HttpDeploymentRuntimeClient
+import kr.co.gscode.management.lifecycle.client.RestartBlocker
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 배포 플랫폼 런타임 제어 클라이언트(S15P31A406-237)를 가짜 배포 플랫폼([FakeDeploymentPlatform])으로 확인합니다. */
@@ -51,6 +54,27 @@ class HttpDeploymentRuntimeClientTest {
 
         assertFails { client.setExecution(7, AppEnv.PROD, running = false) }
         assertFails { client.deleteResources(7) }
+    }
+
+    @Test
+    fun `재시작 전 점검은 환경마다 이유와 할 일을 읽고, 기동 실패 감지는 시작 시각을 넘겨 원인을 읽는다`() {
+        val since = OffsetDateTime.parse("2026-11-02T10:00:00+09:00")
+        FakeDeploymentPlatform.respondRuntimeBody = { call ->
+            when (call.action) {
+                "restart-check" -> """{"data":[{"env":"DEV","reason":"테스트 DB가 없습니다.","action":"확인용 배포를 다시 해야 합니다."}]}"""
+                else -> """{"data":{"reason":"앱 pod가 계속 다시 시작합니다(CrashLoopBackOff, pod-1)."}}"""
+            }
+        }
+
+        assertEquals(listOf(RestartBlocker(AppEnv.DEV, "테스트 DB가 없습니다.", "확인용 배포를 다시 해야 합니다.")), client.checkRestart(7))
+        assertEquals("앱 pod가 계속 다시 시작합니다(CrashLoopBackOff, pod-1).", client.startupFailure(7, AppEnv.PROD, since))
+        assertEquals("env=PROD&since=2026-11-02T10%3A00%3A00%2B09%3A00", FakeDeploymentPlatform.runtimeCalls.last().body)
+
+        FakeDeploymentPlatform.respondRuntimeBody = { """{"data":{"reason":null}}""" }
+        assertNull(client.startupFailure(7, AppEnv.DEV, since))
+        FakeDeploymentPlatform.respondRuntimeBody = { null }
+        FakeDeploymentPlatform.respondRuntime = { 502 }
+        assertFails { client.checkRestart(7) }
     }
 
     @Test

@@ -9,7 +9,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import tools.jackson.databind.JsonNode
 import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * 배포 플랫폼 런타임 제어 내부 API(`/internal/v1/projects/{projectId}/...`, S15P31A406-237)를 부릅니다.
@@ -99,6 +102,49 @@ class HttpDeploymentRuntimeClient(
             .body(mapOf("env" to env.name, "running" to running))
             .retrieve()
             .toBodilessEntity()
+    }
+
+    override fun checkRestart(projectId: Long): List<RestartBlocker> {
+        val body =
+            restClient
+                .get()
+                .uri("/internal/v1/projects/{projectId}/restart-check", projectId)
+                .retrieve()
+                .body(JsonNode::class.java)
+        val items = body?.path("data")
+        check(items != null && items.isArray) { "재시작 전 점검 응답에 data 목록이 없습니다. projectId=$projectId" }
+        // JsonNode의 map은 Jackson 멤버 함수라, 목록으로 바꾼 뒤 Kotlin 함수를 씁니다.
+        return items.toList().map { item ->
+            RestartBlocker(
+                AppEnv.valueOf(item.path("env").stringValue()),
+                item.path("reason").stringValue(),
+                item.path("action").stringValue(),
+            )
+        }
+    }
+
+    override fun startupFailure(
+        projectId: Long,
+        env: AppEnv,
+        since: OffsetDateTime,
+    ): String? {
+        val body =
+            restClient
+                .get()
+                .uri {
+                    it
+                        .path(
+                            "/internal/v1/projects/{projectId}/startup-failure",
+                        ).queryParam("env", env.name)
+                        .queryParam("since", "{since}")
+                        .build(projectId, since.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
+                }.retrieve()
+                .body(JsonNode::class.java)
+        return body
+            ?.path("data")
+            ?.path("reason")
+            ?.takeIf { it.isString }
+            ?.stringValue()
     }
 
     override fun deleteResources(projectId: Long) {

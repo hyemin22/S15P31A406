@@ -5,9 +5,18 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.TestInternalTokens
+import kr.co.gscode.deployment.argocd.FakeArgoCdClient
+import kr.co.gscode.deployment.argocd.PodProblem
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.GitLabAccessLevel
+import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
+import kr.co.gscode.deployment.jenkins.PipelineReport
+import kr.co.gscode.deployment.jenkins.PipelineRun
+import kr.co.gscode.deployment.jenkins.PipelineStatus
+import kr.co.gscode.deployment.manifest.AppDirectory
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.manifest.FileChange
+import kr.co.gscode.deployment.project.domain.App
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
@@ -36,6 +45,8 @@ class InternalProjectApiTest(
     @Autowired private val gitLab: FakeGitLabClient,
     @Autowired private val entityManager: EntityManager,
     @Autowired private val manifests: FakeDeployManifestStore,
+    @Autowired private val jenkins: FakeJenkinsClient,
+    @Autowired private val argoCd: FakeArgoCdClient,
 ) {
     private var adminId = 0L
     private var ownerId = 0L
@@ -46,6 +57,8 @@ class InternalProjectApiTest(
     fun setUp() {
         gitLab.reset()
         manifests.reset()
+        jenkins.reset()
+        argoCd.reset()
         adminId = insertMember("관리자", "ADMIN")
         ownerId = insertMember("김현업", "DEVELOPER")
         nextOwnerId = insertMember("박담당", "DEVELOPER")
@@ -150,6 +163,156 @@ class InternalProjectApiTest(
         )
         execution(999, "PROD", running = false).andExpect { error(404, "ERR-PROJ-01") }
         execution(appId, "STAGE", running = false).andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `확인용 주소를 다시 켜면 마지막으로 정상 기동한 release로 띄우고 개발 배포 이미지를 그 release로 맞춘다`() {
+        val appId = insertApp("app-again", "FE_BE", status = "STOPPED", developImage = "img@sha256:${"b".repeat(64)}")
+        manifests.enabled = true
+        val directory = "apps/app-again-$appId"
+        val good = "release: $appId-r1\nnamespace: app-$appId\nimage: img@sha256:${"a".repeat(64)}\n"
+        val failed = "release: $appId-r2\nnamespace: app-$appId\nimage: img@sha256:${"b".repeat(64)}\nreplicas: 0\n"
+        manifests.commit("deploy r1", listOf(FileChange("$directory/releases/$appId-r1/values.yaml", good, null)))
+        // 다음 확인용 배포가 이전 release를 지웠습니다.
+        manifests.commit(
+            "deploy r2",
+            listOf(
+                FileChange("$directory/routing.yaml", "dev:\n  release: $appId-r2\n", null),
+                FileChange("$directory/releases/$appId-r1/values.yaml", null, good),
+                FileChange("$directory/releases/$appId-r2/values.yaml", failed, null),
+            ),
+        )
+        jdbcTemplate.update(
+            "UPDATE app SET develop_deployment_id = ?, develop_deploy_status = 'FAILED', develop_healthy_deployment_id = ? WHERE app_id = ?",
+            "$appId-r2",
+            "$appId-r1",
+            appId,
+        )
+
+        restartCheck(appId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.length()") { value(0) }
+        }
+        execution(appId, "DEV", running = true).andExpect { status { isNoContent() } }
+
+        assertEquals("dev:\n  release: $appId-r1\n", manifests.files["$directory/routing.yaml"])
+        assertEquals(good, manifests.files["$directory/releases/$appId-r1/values.yaml"])
+        assertEquals(null, manifests.files["$directory/releases/$appId-r2/values.yaml"])
+        entityManager.flush()
+        assertEquals(
+            "img@sha256:${"a".repeat(64)}",
+            jdbcTemplate.queryForObject("SELECT develop_image_name FROM app WHERE app_id = $appId", String::class.java),
+        )
+    }
+
+    @Test
+    fun `재시작 전 점검은 정상 release가 없거나 앱 DB release의 DB·마이그레이션 전용 실행이 없으면 이유와 할 일을 준다`() {
+        val failedApp = insertApp("app-failed", "FE_BE", status = "STOPPED")
+        val dbApp = insertApp("app-db", "FE_BE", status = "STOPPED", repoUrl = "team/app-db")
+        manifests.enabled = true
+        manifests.files["apps/app-failed-$failedApp/routing.yaml"] = "dev:\n  release: $failedApp-r1\n"
+        manifests.files["apps/app-failed-$failedApp/releases/$failedApp-r1/values.yaml"] =
+            "release: $failedApp-r1\nnamespace: app-$failedApp\nimage: img@sha256:${"a".repeat(64)}\n"
+        jdbcTemplate.update(
+            "UPDATE app SET develop_deployment_id = ?, develop_deploy_status = 'FAILED' WHERE app_id = ?",
+            "$failedApp-r1",
+            failedApp,
+        )
+
+        restartCheck(failedApp).andExpect {
+            status { isOk() }
+            jsonPath("$.data[0].env") { value("DEV") }
+            jsonPath("$.data[0].action") { value("확인용 배포를 다시 해야 합니다.") }
+        }
+        execution(failedApp, "DEV", running = true).andExpect { error(409, "ERR-DEP-13") }
+
+        // 앱 DB release: 테스트 DB가 지워졌고(DROPPED), 빌드한 커밋을 아직 모릅니다.
+        val image = "img@sha256:${"c".repeat(64)}"
+        val dropped =
+            jdbcTemplate.queryForObject(
+                "INSERT INTO app_database (app_id, env, status, dropped_at) VALUES (?, 'DEV', 'DROPPED', now()) RETURNING name",
+                String::class.java,
+                dbApp,
+            )
+        putDatabaseRelease(dbApp, image, dropped)
+        restartCheck(dbApp).andExpect {
+            jsonPath("$.data.length()") { value(2) }
+            jsonPath("$.data[0].action") { value("확인용 배포를 다시 해 테스트 DB를 새로 만들어야 합니다.") }
+            jsonPath("$.data[1].reason") {
+                value("release $dbApp-r1를 빌드한 커밋을 찾지 못해 앱 DB 마이그레이션 전용 실행을 지원하는지 확인할 수 없습니다.")
+            }
+        }
+
+        // 빌드한 커밋의 gscode.yaml에 마이그레이션 전용 실행 표시가 없습니다.
+        gitLab.addProject("team/app-db")
+        gitLab.putFile("team/app-db", "gscode.yaml", "type: fullstack\n")
+        jenkins.putRun(
+            "app-db-$dbApp",
+            "$dbApp-r1",
+            PipelineRun(PipelineStatus.SUCCEEDED, report = PipelineReport(commitSha = "abc1234", imageName = image)),
+        )
+        restartCheck(dbApp).andExpect {
+            jsonPath("$.data[1].action") { value("저장소를 표준 템플릿으로 갱신한 뒤 확인용 배포를 다시 해야 합니다.") }
+        }
+
+        val active =
+            jdbcTemplate.queryForObject(
+                "INSERT INTO app_database (app_id, env, status) VALUES (?, 'DEV', 'ACTIVE') RETURNING name",
+                String::class.java,
+                dbApp,
+            )
+        putDatabaseRelease(dbApp, image, active)
+        gitLab.putFile("team/app-db", "gscode.yaml", FakeGitLabClient.MANIFEST_WITH_MIGRATE_ONLY)
+        restartCheck(dbApp).andExpect { jsonPath("$.data.length()") { value(0) } }
+        restartCheck(999).andExpect { error(404, "ERR-PROJ-01") }
+    }
+
+    @Test
+    fun `중단 백업이 있으면 중단 때 지운 앱 DB는 재시작이 복원하므로 재시작 전 점검이 막지 않는다`() {
+        val appId = insertApp("app-db", "FE_BE", status = "STOPPED", repoUrl = "team/app-db")
+        manifests.enabled = true
+        val image = "img@sha256:${"d".repeat(64)}"
+        val dropped =
+            jdbcTemplate.queryForObject(
+                "INSERT INTO app_database (app_id, env, status, dropped_at) VALUES (?, 'DEV', 'DROPPED', now()) RETURNING name",
+                String::class.java,
+                appId,
+            )
+        putDatabaseRelease(appId, image, dropped)
+        gitLab.addProject("team/app-db")
+        gitLab.putFile("team/app-db", "gscode.yaml", FakeGitLabClient.MANIFEST_WITH_MIGRATE_ONLY)
+        jenkins.putRun(
+            "app-db-$appId",
+            "$appId-r1",
+            PipelineRun(PipelineStatus.SUCCEEDED, report = PipelineReport(commitSha = "abc1234", imageName = image)),
+        )
+        // 이전 정책으로 중단해 중단 백업이 없으면 지운 DB를 되살릴 수 없다.
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(1) } }
+
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event (app_id, event_type, backup_key) VALUES (?, 'STOPPED', ?)",
+            appId,
+            "stopped/$appId/1.dump",
+        )
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(0) } }
+    }
+
+    @Test
+    fun `기동 실패 감지는 작업 시작 뒤 주소의 release에서 생긴 실패 원인을 주고, 없으면 null이다`() {
+        val appId = insertApp("app-boot", "FE_BE", status = "STOPPED")
+        manifests.enabled = true
+        argoCd.enabled = true
+        manifests.files["apps/app-boot-$appId/routing.yaml"] = "dev:\n  release: $appId-r1\n"
+        startupFailure(appId, "DEV").andExpect {
+            status { isOk() }
+            jsonPath("$.data.reason") { value(nullValue()) }
+        }
+
+        val application = AppDirectory(entityManager.find(App::class.java, appId)).releaseApplication("$appId-r1")
+        argoCd.podProblems[application] = listOf(PodProblem("pod-1", "CrashLoopBackOff"))
+        startupFailure(appId, "DEV").andExpect {
+            jsonPath("$.data.reason") { value("앱 pod가 계속 다시 시작합니다(CrashLoopBackOff, pod-1).") }
+        }
     }
 
     @Test
@@ -280,6 +443,32 @@ class InternalProjectApiTest(
             contentType = MediaType.APPLICATION_JSON
             content = """{"env": "$env", "running": $running}"""
         }
+
+    private fun restartCheck(projectId: Long): ResultActionsDsl =
+        mockMvc.get("/internal/v1/projects/$projectId/restart-check") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+        }
+
+    private fun startupFailure(
+        projectId: Long,
+        env: String,
+    ): ResultActionsDsl =
+        mockMvc.get("/internal/v1/projects/$projectId/startup-failure") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            param("env", env)
+            param("since", "2026-11-02T10:00:00+09:00")
+        }
+
+    /** 개발 주소가 앱 DB를 쓰는 release 하나를 가리키게 둡니다. */
+    private fun putDatabaseRelease(
+        appId: Long,
+        image: String,
+        database: String?,
+    ) {
+        manifests.files["apps/app-db-$appId/routing.yaml"] = "dev:\n  release: $appId-r1\n"
+        manifests.files["apps/app-db-$appId/releases/$appId-r1/values.yaml"] =
+            "release: $appId-r1\nnamespace: app-$appId\nimage: $image\ndatabase:\n  name: $database\n  env: dev\n"
+    }
 
     private fun deleteResources(projectId: Long): ResultActionsDsl =
         mockMvc.delete("/internal/v1/projects/$projectId/resources") {

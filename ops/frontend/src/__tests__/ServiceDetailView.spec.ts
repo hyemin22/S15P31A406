@@ -987,6 +987,31 @@ describe('ServiceDetailView 재시작', () => {
     expect(wrapper.text()).toContain('복구를 요청했습니다.')
   })
 
+  it('재시작 전 점검에서 띄울 수 없는 환경이 있으면(409 ERR-SVC-03) 환경마다 이유와 할 일을 보여 준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
+    vi.mocked(restartService).mockRejectedValue(
+      new ApiError(
+        409,
+        'ERR-SVC-03',
+        '재시작 전 점검에서 띄울 수 없는 환경이 있어 재시작하지 않았습니다.',
+        null,
+        [{ field: 'DEV', reason: '테스트 DB가 없습니다. 확인용 배포를 다시 해야 합니다.' }],
+      ),
+    )
+    const wrapper = await mountView()
+    await openDialog('서비스 복구')
+
+    buttonByText('복구')?.click()
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').text()).toBe(
+      '재시작 전 점검에서 띄울 수 없는 환경이 있어 재시작하지 않았습니다.',
+    )
+    expect(wrapper.find('.notice-details').text()).toBe(
+      '확인용 주소: 테스트 DB가 없습니다. 확인용 배포를 다시 해야 합니다.',
+    )
+  })
+
   it('재시작이 실패하면 실패 단계를 확인하라고 알린다', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {

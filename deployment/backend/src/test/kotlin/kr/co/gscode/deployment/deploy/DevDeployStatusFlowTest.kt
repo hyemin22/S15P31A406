@@ -149,10 +149,12 @@ class DevDeployStatusFlowTest(
         argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Healthy")
         argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
         assertEquals("DEPLOYING", status(), "주소 Application이 반영되기 전입니다.")
+        assertNull(appColumn("develop_healthy_deployment_id"), "반영을 확인하기 전에는 정상 기동한 release로 기록하지 않습니다.")
 
         argoCd.applications["$appJob-routing"] = ArgoApplication("Synced", head, "Healthy")
         repeat(2) { argoWebhook("$appJob-routing").andExpect { status { isNoContent() } } }
         assertEquals("SUCCEEDED", status())
+        assertEquals(id.value, appColumn("develop_healthy_deployment_id"), "재시작은 이 release로 띄웁니다(S15P31A406-398).")
 
         // 끝난 배포에 늦게 온 알림은 상태를 바꾸지 않습니다.
         argoCd.applications[releaseApplication(id)] = ArgoApplication("Synced", head, "Degraded")
@@ -171,6 +173,7 @@ class DevDeployStatusFlowTest(
         argoWebhook(releaseApplication(id)).andExpect { status { isNoContent() } }
 
         assertEquals("FAILED", status())
+        assertNull(appColumn("develop_healthy_deployment_id"))
     }
 
     @Test
@@ -244,6 +247,7 @@ class DevDeployStatusFlowTest(
         argoWebhook("$appJob-routing").andExpect { status { isNoContent() } }
 
         assertEquals("SUCCEEDED", status())
+        assertEquals(id.value, appColumn("develop_healthy_deployment_id"))
     }
 
     @Test

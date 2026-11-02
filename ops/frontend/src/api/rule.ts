@@ -25,11 +25,12 @@ export interface RuleVersionItem {
 export interface RuleOverview {
   /** 첫 묶음을 발행하기 전(빈 규칙 저장소)은 null입니다. */
   currentVersion: string | null
-  checkRefs: string[]
+  /** 발행하면 붙을 검사 버전(Jenkins가 지원하는 마지막 검사 버전) */
+  latestCheckRef: string
   versions: RuleVersionItem[]
 }
 
-/** 묶음 안의 규칙 하나. autoChecked가 false면 자동 검사 없이 AI 안내만 합니다. */
+/** 묶음 안의 규칙 하나 */
 export interface RuleFileItem {
   path: string
   ruleId: string
@@ -37,7 +38,6 @@ export interface RuleFileItem {
   title: string
   severity: RuleSeverity
   appTypes: RuleAppType[]
-  autoChecked: boolean
   /** 규칙 파일 원문(Markdown) */
   source: string
 }
@@ -97,7 +97,6 @@ export interface RulePreview {
   checkRef: string
   getRules: Record<RuleAppType, RulesResponse>
   rules: RuleDetail[]
-  autoCheckedRuleIds: string[]
   changes: { ruleId: string; type: RuleChangeType }[]
   warnings: string[]
 }

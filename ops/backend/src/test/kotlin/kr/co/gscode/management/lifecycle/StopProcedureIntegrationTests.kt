@@ -423,6 +423,14 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = error("중지는 데이터 볼륨을 지우지 않습니다")
 
         override fun deleteConfig(projectId: Long) = error("중지는 앱 설정을 지우지 않습니다")
+
+        override fun checkRestart(projectId: Long) = error("중지는 재시작 전 점검을 하지 않습니다")
+
+        override fun startupFailure(
+            projectId: Long,
+            env: AppEnv,
+            since: OffsetDateTime,
+        ) = error("중지는 기동을 기다리지 않습니다")
     }
 
     private fun record(call: String) {

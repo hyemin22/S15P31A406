@@ -25,7 +25,8 @@
 | [0011](0011-2026-10-29-backup-target-keyless-tables.md) | 2026-10-29 | 테이블명 없는 앱 전용 테이블과 `FE_BE_DB`는 비활성화 백업 대상에서 빼기(`ops_app_lifecycle`) | 나건우 (raddu) | ✅ 적용됨(2026-10-29 `db-init.sh --seed`) |
 | [0012](0012-2026-10-29-app-develop-deploy-db-step.md) | 2026-10-29 | 확인용 배포의 테스트 DB 단계와 실패 사유(`app.develop_deploy_db_step`, `app.develop_deploy_error`) | 정예준 (yejun614) | ✅ 적용됨(2026-10-30 `db-init.sh --seed`) |
 | [0013](0013-2026-10-29-member-profile-from-display-name.md) | 2026-10-29 | 표시 이름에서 이름·사번·부서 저장: 부서 추가·사번 NULL 허용·전역 고유 인덱스 제거 | 유정균 (ujklove1217) | ✅ 적용됨(2026-10-30 `db-init.sh --seed`) |
-| [0014](0014-2026-10-30-stop-backup-delete.md) | 2026-10-30 | 중단 때 앱 DB 백업·삭제, 미접속 30일 중단·중단 90일 삭제와 7일 전 예고(`BACKUP_DELETED`·`EXECUTION_RESUMED`·`EXECUTION_STOPPED`, `ops_app_lifecycle`) | 나건우 (raddu) | 📅 계획(MR !323 병합 뒤, 백엔드 배포 직전) |
+| [0014](0014-2026-11-02-app-develop-healthy-deployment.md) | 2026-11-02 | 확인용 주소에서 마지막으로 정상 기동한 release(`app.develop_healthy_deployment_id`) | 정예준 (yejun614) | 📅 계획(S15P31A406-398 릴리스 전) |
+| [0015](0015-2026-10-30-stop-backup-delete.md) | 2026-10-30 | 중단 때 앱 DB 백업·삭제, 미접속 30일 중단·중단 90일 삭제와 7일 전 예고(`BACKUP_DELETED`·`EXECUTION_RESUMED`·`EXECUTION_STOPPED`, `ops_app_lifecycle`) | 나건우 (raddu) | 📅 계획(MR !323 병합 뒤, 백엔드 배포 직전) |
 
 ## 작성 규칙
 
