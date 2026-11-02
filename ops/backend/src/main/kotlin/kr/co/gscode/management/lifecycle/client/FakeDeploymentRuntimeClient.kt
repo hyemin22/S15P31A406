@@ -6,6 +6,7 @@ import kr.co.gscode.management.service.client.CONFIGURED
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.stereotype.Component
+import java.time.OffsetDateTime
 
 /**
  * 배포 플랫폼 주소나 내부 호출 토큰을 설정하지 않았을 때(로컬) 쓰는 가짜 클라이언트. 실제로는 아무것도 바꾸지 않는다.
@@ -32,6 +33,17 @@ class FakeDeploymentRuntimeClient : DeploymentRuntimeClient {
     ) {
         log.warn("[가짜 배포 플랫폼] 실행 정지·재개를 요청했지만 실제로 바꾸지 않습니다. projectId={}, env={}, running={}", projectId, env, running)
     }
+
+    override fun checkRestart(projectId: Long): List<RestartBlocker> {
+        log.warn("[가짜 배포 플랫폼] 재시작 전 점검을 요청했지만 실제로 점검하지 않습니다. projectId={}", projectId)
+        return emptyList()
+    }
+
+    override fun startupFailure(
+        projectId: Long,
+        env: AppEnv,
+        since: OffsetDateTime,
+    ): String? = null
 
     override fun deleteResources(projectId: Long) {
         log.warn("[가짜 배포 플랫폼] 자원 제거를 요청했지만 실제로 지우지 않습니다. projectId={}", projectId)

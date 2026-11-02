@@ -27,6 +27,13 @@ interface ArgoCdClient {
         container: String,
     ): JobContainerState? = null
 
+    /**
+     * Application이 만든 pod 중 Job이 만들지 않은 pod(앱 pod)의 대기 사유입니다. 이미지를 받지 못하거나(`ImagePullBackOff`, `ErrImagePull`,
+     * `InvalidImageName`) 계속 다시 시작하는(`CrashLoopBackOff`) pod만 돌려줍니다. 운영 관리 재시작의 기동 실패 감지(S15P31A406-398)에 씁니다.
+     * 읽지 못하면 빈 목록입니다.
+     */
+    fun findPodProblems(application: String): List<PodProblem> = emptyList()
+
     /** pod 컨테이너 로그의 끝 [tailLines]줄입니다. 읽을 권한(Argo CD RBAC `logs, get`)이 없거나 실패하면 null입니다. */
     fun readLogs(
         application: String,
@@ -47,6 +54,10 @@ data class ArgoApplication(
     val operationPhase: String? = null,
     /** 마지막 동기화 작업이 대상으로 한 커밋입니다. */
     val operationRevision: String? = null,
+    /** 마지막 동기화 작업을 시작한 시각입니다. */
+    val operationStartedAt: OffsetDateTime? = null,
+    /** 마지막 동기화 작업의 결과 메시지입니다(실패 원인 등). */
+    val operationMessage: String? = null,
 ) {
     val isSynced: Boolean
         get() = syncStatus == "Synced"
@@ -80,4 +91,15 @@ data class JobContainerState(
     /** 성공해서 시작·종료 시각이 모두 있으면 걸린 시간입니다. */
     val duration: Duration?
         get() = if (isSucceeded && startedAt != null && finishedAt != null) Duration.between(startedAt, finishedAt) else null
+}
+
+/** 앱 pod 하나의 문제입니다. [reason]은 Kubernetes의 컨테이너 대기 사유(`CrashLoopBackOff` 등) 그대로입니다. */
+data class PodProblem(
+    val podName: String,
+    val reason: String,
+) {
+    companion object {
+        /** 기다려도 풀리지 않는 대기 사유입니다. 이미지 받기 실패와 반복 재시작입니다. */
+        val FATAL_REASONS = setOf("CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "InvalidImageName")
+    }
 }

@@ -109,6 +109,14 @@ class App(
     var developDeployError: String? = null
         protected set
 
+    /**
+     * 확인용 주소에서 마지막으로 정상 기동한(Argo CD 반영이 성공한) release의 배포 ID입니다(DB 변경 0014, S15P31A406-398).
+     * 운영 관리 재시작은 이 release로 띄웁니다. 새 배포를 요청해도 지우지 않습니다. 기록한 적이 없으면 null입니다.
+     */
+    @Column(name = "develop_healthy_deployment_id")
+    var developHealthyDeploymentId: String? = null
+        protected set
+
     /** DB 기본값으로 정해지고, 저장한 뒤 다시 읽어 옵니다. */
     @Generated(event = [EventType.INSERT])
     @Column(name = "created_at", insertable = false, updatable = false)
@@ -194,6 +202,11 @@ class App(
         if (developDeploymentId != deploymentId || developDeployStatus != DevelopDeployStatus.FAILED) return false
         developDeployStatus = DevelopDeployStatus.SUCCEEDED
         return true
+    }
+
+    /** 확인용 배포 [deploymentId]의 release가 확인용 주소에서 정상으로 떴다고 기록합니다. 재시작이 이 release로 띄웁니다. */
+    fun recordHealthyDevelopRelease(deploymentId: String) {
+        developHealthyDeploymentId = deploymentId
     }
 
     /** 등록할 때 고른 데이터 소스입니다. 운영 데이터 권한은 공개 배포 승인 때 따로 부여합니다. */

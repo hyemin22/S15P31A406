@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error` 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id` 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -77,7 +77,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `FAILED` | 실패(X, [오류]로 빌드 로그) | 빌드 실패 웹훅(HOOK-01), release가 Degraded이거나 커밋 뒤 10분 안에 반영되지 않음(HOOK-04) |
 | `CANCELED` | 취소됨 | 빌드 중 취소(DEP-16), 빌드 중단(Jenkins `ABORTED`) |
 
-앱 전용 DB를 켠 앱([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))은 빌드가 성공하면 `DEPLOYING`으로 두고 플랫폼이 테스트 DB를 먼저 준비합니다. 그 단계를 `app.develop_deploy_db_step`에, 플랫폼 쪽에서 실패로 끝낸 사유를 `app.develop_deploy_error`에 둡니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). 새 배포를 요청하면 두 값을 지웁니다.
+앱 전용 DB를 켠 앱([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md))은 빌드가 성공하면 `DEPLOYING`으로 두고 플랫폼이 테스트 DB를 먼저 준비합니다. 그 단계를 `app.develop_deploy_db_step`에, 플랫폼 쪽에서 실패로 끝낸 사유를 `app.develop_deploy_error`에 둡니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). 새 배포를 요청하면 두 값을 지웁니다. 확인용 배포가 Argo CD에 반영돼 성공하면 그 배포 ID를 `app.develop_healthy_deployment_id`에 둡니다. 새 배포를 요청해도 지우지 않고, 운영 관리 재시작은 이 release로 띄웁니다([0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md)).
 
 | `develop_deploy_db_step` | 하는 일 | 실패하면 |
 | --- | --- | --- |
@@ -157,6 +157,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `develop_deployment_id` | VARCHAR(64) | | | 최근 확인용 배포 ID(`{앱 ID}-{UUID 32자리}`). Jenkins 빌드 파라미터 `REQUEST_ID`와 같고, 단계별 결과(DEP-06)·빌드 로그(DEP-10)를 이 값으로 봅니다. |
 | `develop_deploy_db_step` | `dev_deploy_db_step` | | | 최근 확인용 배포의 테스트 DB 단계([최근 확인용 배포 상태](#최근-확인용-배포-상태)). 앱 DB를 쓰지 않는 배포는 비어 있습니다([0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md)). |
 | `develop_deploy_error` | TEXT | | | 최근 확인용 배포를 플랫폼 쪽에서 실패로 끝낸 사유(테스트 DB 단계 실패, 마이그레이션 로그 끝부분, 비밀값 가림). DEP-09가 보여 줍니다. |
+| `develop_healthy_deployment_id` | VARCHAR(64) | | | 확인용 주소에서 마지막으로 정상 기동한(Argo CD 반영 성공) release의 배포 ID. 운영 관리 재시작은 이 release로 띄웁니다([0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md)). |
 
 > 이미지 컬럼(`deploy_image_name`, `develop_image_name`, `publish_request.image_name`)에는 digest로 고정한 산출물 참조 하나(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)를 기록합니다. 정적 앱은 ECR의 OCI 아티팩트 참조입니다. 앱마다 산출물이 하나라서 FE·BE를 따로 기록하지 않습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 
