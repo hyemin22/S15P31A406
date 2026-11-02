@@ -3,7 +3,7 @@
 - 날짜: 2026-11-02
 - 담당자: 정예준 (yejun614)
 - 관련 티켓: S15P31A406-398(재시작을 마지막 정상 release로, 재시작 전 점검과 기동 실패 감지)
-- 운영 적용 상태: 📅 계획(이 컬럼을 쓰는 배포 플랫폼을 master에 릴리스하기 전에 적용)
+- 운영 적용 상태: ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0013 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -56,4 +56,4 @@ WHERE table_name = 'app' AND column_name = 'develop_healthy_deployment_id';
 
 ## 운영 적용 상태
 
-- **📅 계획**: S15P31A406-398을 담은 배포 플랫폼을 master에 릴리스하기 전에 `db-init.sh --seed`로 up을 적용합니다(0013 다음).
+✅ 2026-11-02 운영에 적용했습니다(정예준, `infra/k8s/eks/db-init.sh --seed`). S15P31A406-398 릴리스 전에 적용했고, 적용 뒤 `information_schema.columns`에서 `develop_healthy_deployment_id`(varchar 64, NULL 허용)를 확인했습니다. 기존 행은 채우지 않았습니다.
