@@ -126,10 +126,22 @@ class RestartProcedure(
 
     private fun restoreData(operation: RunningOperation): StepResult {
         val key = appRuntimeRepository.findStoppedBackupKey(operation.appId) ?: return StepResult.Next
-        return log.callStep(operation, "앱 DB를 복구하지 못했습니다") {
+        // 리더가 바뀌어 실행 재개 뒤에 다시 실행될 수 있다.
+        return log.callStep(operation, "앱 DB를 복구하지 못했습니다", { failure(operation, it) }) {
             appBackup.restore(operation.appId, key, BackupTarget.APP_DB)
         }
     }
+
+    /** 이번 작업이 실행을 아직 재개하지 않았으면 그대로 실패로 닫고, 재개했으면 [rollback]한다. */
+    private fun failure(
+        operation: RunningOperation,
+        detail: String,
+    ): StepResult =
+        if (progress.findStarted(operation) == null) {
+            StepResult.Fail(detail)
+        } else {
+            rollback(runtime(operation), detail, operation.startedEventId)
+        }
 
     /**
      * 중지 상태로 되돌리고 작업을 [detail]로 실패로 닫는다. 실행을 다시 멈춘다.
@@ -164,6 +176,7 @@ class RestartProcedure(
 
         val FAILED_STEP_LABEL =
             mapOf(
+                "RESTORE_DATA" to "앱 DB 복구",
                 "RESUME_EXECUTION" to "실행 재개",
                 "STARTUP_TIMEOUT" to "기동 확인",
                 // 지난 기록의 실패 단계(서빙 재개 단계는 인증 서버가 맡으며 없앰)

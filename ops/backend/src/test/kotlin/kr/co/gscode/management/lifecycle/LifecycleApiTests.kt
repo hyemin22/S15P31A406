@@ -333,11 +333,14 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `가동 중이거나 복구 중인 앱을 삭제하면 409로 거절한다`() {
+        fun `가동 중이거나 복구 중이거나 이전 비활성 앱을 삭제하면 409로 거절한다`() {
             val running = insertApp(status = "OPERATING")
             val restoring = insertApp(status = "STOPPED")
             insertEvent(restoring, "RESTART_STARTED", today, actorId = adminId)
-            for (id in listOf(running, restoring)) {
+            // 이전 비활성 앱은 복구 기한까지 기다린 뒤 정리 배치가 지운다.
+            val disposed = insertApp(status = "DISPOSED")
+            insertEvent(disposed, "DISPOSED", today.minusDays(10))
+            for (id in listOf(running, restoring, disposed)) {
                 mockMvc
                     .delete("/api/v1/admin/services/$id") { stopBody(adminId, "업무 종료") }
                     .andExpect {

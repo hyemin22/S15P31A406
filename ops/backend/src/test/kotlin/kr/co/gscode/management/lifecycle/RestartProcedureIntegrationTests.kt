@@ -218,6 +218,20 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `실행 재개 뒤 리더가 바뀌어 다시 한 DB 복구가 실패하면 실행을 다시 멈춘다`() {
+            val appId = stoppedDatabaseApp()
+            // 실행 재개까지 끝난 재시작을 새 리더가 처음 단계부터 다시 실행한다.
+            jdbcTemplate.update("INSERT INTO lifecycle_event(app_id,event_type,actor_id) VALUES (?,'RESTART_STARTED',?)", appId, adminId)
+            insertExecutionMarker(appId)
+            failing += "restore DB"
+
+            executor.poll()
+
+            assertEquals(listOf("execution PROD false"), calls)
+            assertFailed(appId, "RESTORE_DATA", "앱 DB를 복구하지 못했습니다")
+        }
+
+        @Test
         fun `실행을 재개하고 기준 환경이 정상이 되면 권한을 다시 부여해 OPERATING이 된다`() {
             val appId = insertApp(dev = true, prod = true)
 

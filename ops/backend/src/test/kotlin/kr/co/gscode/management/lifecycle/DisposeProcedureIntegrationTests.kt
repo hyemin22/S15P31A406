@@ -1,5 +1,6 @@
 package kr.co.gscode.management.lifecycle
 
+import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.health.domain.AppEnv
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
@@ -34,7 +35,11 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     @Autowired lateinit var apps: AppRuntimeRepository
 
     @Autowired lateinit var notifications: NotificationSender
+
+    @Autowired lateinit var entityManager: EntityManager
     private var appId = 0L
+    private var ownerId = 0L
+    private var adminId = 0L
     private var calls = 0
     private var failing = false
     private val clock = Clock.systemUTC()
@@ -71,10 +76,19 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setup() {
         jdbc.execute("TRUNCATE lifecycle_event, notification, app, template, member RESTART IDENTITY CASCADE")
-        val owner =
-            jdbc.queryForObject(
-                "INSERT INTO member(email,name,role,sso_subject) VALUES ('owner@example.com','담당자','DEVELOPER','test-owner') RETURNING member_id",
-                Long::class.java,
+        ownerId =
+            checkNotNull(
+                jdbc.queryForObject(
+                    "INSERT INTO member(email,name,role,sso_subject) VALUES ('owner@example.com','담당자','DEVELOPER','test-owner') RETURNING member_id",
+                    Long::class.java,
+                ),
+            )
+        adminId =
+            checkNotNull(
+                jdbc.queryForObject(
+                    "INSERT INTO member(email,name,role,sso_subject) VALUES ('admin@example.com','관리자','ADMIN','test-admin') RETURNING member_id",
+                    Long::class.java,
+                ),
             )
         val template =
             jdbc.queryForObject(
@@ -86,7 +100,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
                 jdbc.queryForObject(
                     "INSERT INTO app(name,domain,type,category,status,owner_id,template_id) VALUES ('삭제 앱','delete-app','FE_BE','ETC','STOPPED',?,?) RETURNING app_id",
                     Long::class.java,
-                    owner,
+                    ownerId,
                     template,
                 ),
             )
@@ -103,6 +117,12 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         assertEquals(listOf("DISPOSE_STARTED", "DISPOSED", "PURGED"), events())
         assertEquals(false, jdbc.queryForObject("SELECT ops_app_restorable(?)", Boolean::class.java, appId))
         assertNull(states.findRunningOperation(appId))
+        assertEquals(
+            setOf(ownerId to "[삭제] 삭제 앱", adminId to "[삭제] 삭제 앱"),
+            jdbc
+                .query("SELECT recipient_id, title FROM notification", { rs, _ -> rs.getLong(1) to rs.getString(2) })
+                .toSet(),
+        )
     }
 
     @Test
@@ -130,7 +150,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
             { true },
             states,
             recorder,
-            listOf(DisposeProcedure(runtime, apps, notifications)),
+            listOf(DisposeProcedure(runtime, apps, notifications, entityManager)),
             { it.run() },
             clock,
         )

@@ -12,6 +12,7 @@ import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import kr.co.gscode.management.lifecycle.repository.AppRuntimeRepository
 import kr.co.gscode.management.lifecycle.repository.LifecycleStateRepository
+import kr.co.gscode.management.lifecycle.service.ExecutionProgress
 import kr.co.gscode.management.lifecycle.service.LifecycleStateService
 import kr.co.gscode.management.lifecycle.service.OperationExecutor
 import kr.co.gscode.management.lifecycle.service.OperationResultRecorder
@@ -62,6 +63,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
     @Autowired
     lateinit var entityManager: EntityManager
+
+    @Autowired
+    lateinit var progress: ExecutionProgress
 
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
@@ -265,6 +269,36 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             assertEquals(AppStatus.STOPPED, status(appId))
             assertEquals(Event("STOPPED", adminId), lastEvent(appId))
         }
+
+        @Test
+        fun `실행 정지를 요청한 뒤 다시 실행하면 대상 재확인을 건너뛰고 실패로 닫지 않는다`() {
+            val appId = autoStopTarget()
+            failing += "execution PROD false"
+            stop(appId, actorId = null)
+            assertEquals(Operation.STOP, lifecycleStateRepository.findRunningOperation(appId)?.operation)
+
+            // 실행 정지 요청 뒤 집계된 접속으로 자동 중단 대상에서 빠져도, 이미 멈춘 앱의 주소를 다시 열지 않는다.
+            jdbcTemplate.update(
+                "INSERT INTO app_daily_access(app_id,env,member_id,access_date,last_accessed_at) VALUES (?,'PROD',?,?,?)",
+                appId,
+                ownerId,
+                LocalDate.now(clock),
+                OffsetDateTime.now(clock),
+            )
+            failing.clear()
+            executor().poll()
+
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(Event("STOPPED", null), lastEvent(appId))
+            assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM lifecycle_event WHERE app_id = ? AND event_type = 'EXECUTION_STOPPED'",
+                    Int::class.java,
+                    appId,
+                ),
+            )
+        }
     }
 
     /** 중지 결과 알림(9.3.6 9단계, 9.3.7, 9.3.11). 알림은 결과 기록과 같은 트랜잭션에 남습니다. */
@@ -416,7 +450,16 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             lifecycleStateRepository,
             operationResultRecorder,
             listOf(
-                StopProcedure(deployment, appRuntimeRepository, lifecycleStateService, notificationSender, entityManager, clock, backup),
+                StopProcedure(
+                    deployment,
+                    appRuntimeRepository,
+                    lifecycleStateService,
+                    notificationSender,
+                    entityManager,
+                    clock,
+                    backup,
+                    progress,
+                ),
             ),
             { it.run() },
             clock,

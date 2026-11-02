@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.backup.AppBackup
+import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
@@ -87,7 +88,7 @@ class RestoreProcedure(
         }
         val key = backupKey(operation) ?: return StepResult.Next
         return log.callStep(operation, "백업 파일이나 복구할 테이블을 확인하지 못했습니다") {
-            appBackup.precheckRestore(operation.appId, key, state.backupTarget)
+            appBackup.precheckRestore(operation.appId, key, restoreTarget(key))
         }
     }
 
@@ -95,9 +96,16 @@ class RestoreProcedure(
     private fun restoreData(operation: RunningOperation): StepResult {
         val key = backupKey(operation) ?: return StepResult.Next
         return log.callStep(operation, "백업으로 데이터를 되살리지 못했습니다") {
-            appBackup.restore(operation.appId, key, state(operation).backupTarget)
+            appBackup.restore(operation.appId, key, restoreTarget(key))
         }
     }
+
+    /**
+     * 되살릴 백업의 형식. 이 복구(LC-04)는 이전 정책의 비활성 앱에만 남아 있고, 그 백업은 공용 DB 앱 전용 테이블 덤프(`backup/`)다.
+     * 지금 판정의 백업 대상은 앱 DB 행만 보고 `APP_DB`가 될 수 있어, 백업 키로 정한다.
+     */
+    private fun restoreTarget(key: String): BackupTarget =
+        if (key.startsWith("stopped/")) BackupTarget.APP_DB else BackupTarget.SHARED_DB_TABLES
 
     private fun backupKey(operation: RunningOperation): String? = appRuntimeRepository.findDisposedBackupKey(operation.appId)
 

@@ -34,6 +34,7 @@ const EVENT_LABEL: Record<LifecycleEventType, string> = {
   PURGED: '최종 정리',
   BACKUP_DELETED: '복구한 중단 백업 삭제',
   EXECUTION_RESUMED: '실행 재개',
+  EXECUTION_STOPPED: '실행 정지',
 }
 
 const FAILED_STEP_LABEL: Record<FailedStep, string> = {

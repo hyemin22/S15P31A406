@@ -22,7 +22,7 @@ class AppRuntimeRepository(
     /** 아직 회수되지 않은 앱 DB가 있는지 확인한다. 재시도 백업은 별도로 조회한다. */
     fun hasAppDatabase(appId: Long): Boolean =
         jdbcClient
-            .sql("SELECT EXISTS (SELECT 1 FROM app_database WHERE app_id = :id AND status <> 'DROPPED')")
+            .sql("SELECT EXISTS (SELECT 1 FROM app_database WHERE app_id = :id AND status = 'ACTIVE')")
             .param("id", appId)
             .query(Boolean::class.java)
             .single()

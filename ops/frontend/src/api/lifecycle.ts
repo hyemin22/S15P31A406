@@ -36,6 +36,7 @@ export type LifecycleEventType =
   | 'PURGED'
   | 'BACKUP_DELETED'
   | 'EXECUTION_RESUMED'
+  | 'EXECUTION_STOPPED'
 
 /** 실패 단계(API 명세서 `failedStep`, 기능 명세서 9.3.6~9.3.12). `STOP_SERVING`·`RESUME_SERVING`·`DELETE_RESOURCES`·`REDEPLOY`·`TAG_BACKUP`은 지난 기록에만 있습니다. */
 export type FailedStep =

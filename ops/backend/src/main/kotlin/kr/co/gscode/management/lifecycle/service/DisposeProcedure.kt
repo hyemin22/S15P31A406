@@ -1,5 +1,7 @@
 package kr.co.gscode.management.lifecycle.service
 
+import jakarta.persistence.EntityManager
+import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.Operation
@@ -17,6 +19,7 @@ class DisposeProcedure(
     private val deploymentRuntimeClient: DeploymentRuntimeClient,
     private val appRuntimeRepository: AppRuntimeRepository,
     private val notificationSender: NotificationSender,
+    private val entityManager: EntityManager,
 ) : OperationProcedure {
     private val log = LoggerFactory.getLogger(javaClass)
     override val operation = Operation.DISPOSE
@@ -31,9 +34,14 @@ class DisposeProcedure(
 
     override fun complete(operation: RunningOperation): Completion {
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.DISPOSED)
+        val app = checkNotNull(entityManager.find(App::class.java, operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
         notificationSender.send(
-            NotificationMessage.forApp("[삭제] 앱 삭제 완료", "저장소와 앱 전용 리소스를 삭제했습니다. 복구할 수 없습니다.", operation.appId),
-            NotificationRecipients(admins = true),
+            NotificationMessage.forApp(
+                NotificationMessage.title("삭제", app.name),
+                "저장소·이미지·백업과 앱 전용 리소스를 삭제했습니다. 복구할 수 없습니다.",
+                operation.appId,
+            ),
+            NotificationRecipients(owners = listOf(app.owner), admins = true),
         )
         return Completion(purged = true)
     }
