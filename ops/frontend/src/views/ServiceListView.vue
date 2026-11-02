@@ -548,7 +548,7 @@ function onRowClick(row: { projectId: number }) {
       </template>
     </x-box>
 
-    <x-box auto-layout="row" justify="end">
+    <x-box auto-layout="row" justify="center">
       <ListPagination :page="listQuery.page" :page-count="pageCount" @change="goToPage" />
     </x-box>
   </SectionCard>

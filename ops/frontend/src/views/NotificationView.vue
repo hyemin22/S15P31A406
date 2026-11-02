@@ -348,7 +348,7 @@ const TEST_COLUMNS: XTableColumn[] = [
     </x-box>
 
     <!-- 마지막 쪽의 알림을 모두 읽어 쪽이 줄어도 돌아갈 수 있게 공통 쪽 이동을 씁니다. -->
-    <x-box auto-layout="row" justify="end">
+    <x-box auto-layout="row" justify="center">
       <ListPagination
         :page="page"
         :page-count="totalPages"
