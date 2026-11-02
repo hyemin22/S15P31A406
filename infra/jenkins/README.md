@@ -161,11 +161,12 @@ groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/g
 | 계정 | 권한 | 용도 |
 | --- | --- | --- |
 | `admin` (`JENKINS_ADMIN_ID`) | 전체 관리 | 사람이 화면에서 관리 |
-| `gscode-platform` | 읽기, Job 읽기·실행·취소 | 배포 플랫폼의 API 호출. 취소는 확인용 배포 취소(DEP-16)가 대기열 항목을 지우고 빌드를 멈출 때 씁니다 |
+| `gscode-platform` | 읽기, Job 읽기·실행·취소, `apps` 폴더 안에서만 Job 삭제 | 배포 플랫폼의 API 호출. 취소는 확인용 배포 취소(DEP-16)와 앱 중단이 대기열 항목을 지우고 빌드를 멈출 때, 삭제는 앱 최종 삭제(INT-10)가 앱 Job을 지울 때 씁니다 |
 
 익명 사용자는 아무것도 볼 수 없습니다. 가입은 막혀 있습니다.
 
 - 플랫폼 계정에 Job 생성 권한을 주지 않습니다. Job을 만든 계정에는 matrix-auth가 그 Job의 Configure 권한을 자동으로 주므로, 플랫폼 토큰이 새면 파이프라인을 바꿔 Credential을 꺼낼 수 있기 때문입니다. 앱 Job은 입구 Job이 만듭니다.
+- Job 삭제 권한은 전역이 아니라 `apps` 폴더의 권한(`jobs/apps.groovy`)으로 줍니다. 폴더 권한이 적용되도록 전역 전략은 `projectMatrix`입니다. 입구 Job(`gscode-dispatch`)·썸네일 Job은 지울 수 없습니다. 폴더 권한이라 `apps` 폴더 자체도 지울 수 있지만, 배포 플랫폼은 `apps/<앱 Job>`만 부르고 폴더는 Jenkins가 시작할 때 다시 만듭니다.
 - 입구 Job이 jobDsl 단계를 쓰도록 Job DSL 스크립트 승인을 껐습니다(`casc/jenkins.yaml`의 `globalJobDslSecurityConfiguration`). Job 설정은 관리자만 바꿀 수 있고, jobDsl을 쓰는 Job은 입구 Job뿐입니다.
 
 ## 환경 변수

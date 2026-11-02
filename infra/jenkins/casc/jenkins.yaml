@@ -16,8 +16,9 @@ jenkins:
         - id: "gscode-platform"
           name: "GSCode Platform"
           password: "${JENKINS_PLATFORM_PASSWORD}"
+  # 아래 전역 권한에 더해 폴더 권한(apps 폴더의 Job/Delete, jobs/apps.groovy)을 함께 적용하도록 projectMatrix를 씁니다.
   authorizationStrategy:
-    globalMatrix:
+    projectMatrix:
       entries:
         - user:
             name: "${JENKINS_ADMIN_ID}"
@@ -31,8 +32,7 @@ jenkins:
               - "Job/Build"
               # 확인용 배포 취소(DEP-16): 대기열 항목을 지우고 실행 중인 빌드를 멈춥니다. Job 설정은 바꿀 수 없습니다.
               - "Job/Cancel"
-              # 최종 삭제는 앱 전용 Job을 제거해 저장소·이미지 재생성을 막습니다.
-              - "Job/Delete"
+              # 최종 삭제에 쓰는 Job/Delete는 앱 Job 폴더(apps)에만 줍니다(jobs/apps.groovy). 입구 Job은 지울 수 없습니다.
   globalNodeProperties:
     - envVars:
         env:

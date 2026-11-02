@@ -49,6 +49,13 @@ test('중단 백업은 앱 DB IAM 모드이며 최종 삭제에 필요한 Namesp
   assert.match(role, /resources: \["namespaces"\]/)
   assert.match(role, /verbs: \["get", "delete"\]/)
   assert.match(yaml, /name: gscode-platform\n\s+namespace: gscode/)
+  // RBAC로 좁힐 수 없는 Namespace 이름은 승인 정책이 app-<번호>로 제한한다.
+  const policy = yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ValidatingAdmissionPolicy\n'))
+  assert.match(policy, /request\.userInfo\.username == 'system:serviceaccount:gscode:gscode-platform'/)
+  assert.match(policy, /request\.name\.matches\('\^app-\[1-9\]\[0-9\]\*\$'\)/)
+  const binding = yaml.split(/^---\s*$/m).find((part) => part.includes('\nkind: ValidatingAdmissionPolicyBinding\n'))
+  assert.match(binding, /policyName: verification-app-namespace-delete/)
+  assert.match(binding, /validationActions: \["Deny"\]/)
 })
 
 test('백업 버킷은 가이드 버킷 이름에서 만든 운영 관리 버킷을 쓰고, 값을 지정하면 그 값을 쓴다', () => {
