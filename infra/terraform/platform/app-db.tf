@@ -194,7 +194,7 @@ data "aws_iam_policy_document" "platform_app_db" {
   }
 
   # 이전 공개 DB를 백업하고(공개 승인 전환) 롤백 때 복원합니다. 운영 관리 버킷의 backup/{프로젝트 ID}/db/ 아래만 쓰고 읽습니다.
-  # 지우지 않고, 버킷 수명 주기(backup/ 90일)가 정리합니다.
+  # 이전 버전 백업은 backup/ 90일 수명 주기로 정리합니다.
   statement {
     sid = "AppDbBackups"
     actions = [
@@ -204,6 +204,40 @@ data "aws_iam_policy_document" "platform_app_db" {
       "s3:ListMultipartUploadParts",
     ]
     resources = ["${aws_s3_bucket.this["ops"].arn}/backup/*/db/*"]
+  }
+
+  # 중단 백업(stopped/)은 운영 관리가 만들고, 배포 플랫폼은 DB 삭제 전 검증과 재시작 복원에서 읽기만 합니다(ADR 0039).
+  statement {
+    sid       = "ReadStoppedBackups"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.this["ops"].arn}/stopped/*"]
+  }
+
+  # 최종 삭제(INT-10)는 앱의 backup/{프로젝트 ID}/·stopped/{프로젝트 ID}/ 아래 모든 버전을 지웁니다.
+  statement {
+    sid       = "ListAppBackups"
+    actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.this["ops"].arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["backup/*", "stopped/*"]
+    }
+  }
+  statement {
+    sid       = "DeleteAppBackups"
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["${aws_s3_bucket.this["ops"].arn}/backup/*", "${aws_s3_bucket.this["ops"].arn}/stopped/*"]
+  }
+  statement {
+    sid       = "ProtectAndDeleteAppImages"
+    actions   = ["ecr:BatchGetImage", "ecr:PutImage", "ecr:DeleteRepository"]
+    resources = ["arn:aws:ecr:${var.region}:${local.account_id}:repository/${var.app_ecr_prefix}/*"]
+  }
+  statement {
+    sid       = "FindAppImageRepositories"
+    actions   = ["ecr:DescribeRepositories"]
+    resources = ["*"]
   }
 }
 
@@ -221,7 +255,17 @@ data "aws_iam_policy_document" "ops_app_db_backup" {
   statement {
     sid       = "ConnectAppProdAdminForBackup"
     actions   = ["rds-db:connect"]
-    resources = ["${local.rds_dbuser_arn_prefix}/app-*.prod-admin"]
+    resources = ["${local.rds_dbuser_arn_prefix}/app-*.prod-admin", "${local.rds_dbuser_arn_prefix}/app-*.dev-admin"]
+  }
+  statement {
+    sid       = "ListStoppedBackupVersions"
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.this["ops"].arn]
+  }
+  statement {
+    sid       = "DeleteRestoredStoppedBackups"
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["${aws_s3_bucket.this["ops"].arn}/stopped/*"]
   }
 }
 

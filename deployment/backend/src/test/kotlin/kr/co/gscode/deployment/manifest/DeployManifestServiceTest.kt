@@ -25,6 +25,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -51,6 +52,25 @@ class DeployManifestServiceTest {
     fun setUp() {
         store.files.clear()
         store.commits.clear()
+    }
+
+    @Test
+    fun `중단 설정 이전 커밋의 Healthy는 DB 삭제를 허용하지 않는다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        val runningCommit = checkNotNull(store.head)
+        service.setRunning(container, RouteEnv.DEV, running = false)
+        val application = releaseApplication(container, id)
+        argoCd.applications[application] = ArgoApplication("Synced", runningCommit, "Healthy")
+        assertFalse(service.isStopped(container))
+
+        argoCd.applications[application] = ArgoApplication("Synced", store.head, "Healthy", "Running")
+        assertFalse(service.isStopped(container))
+        argoCd.applications[application] = ArgoApplication("Synced", store.head, "Healthy", "Succeeded")
+        assertTrue(service.isStopped(container))
+
+        service.setRunning(container, RouteEnv.DEV, running = true)
+        assertFalse(service.isStopped(container))
     }
 
     @Test

@@ -28,7 +28,7 @@
 | `publish_request_status` | `PENDING`, `APPROVED`, `CHANGE_REQUIRED`, `REJECTED`, `CANCELED`, `PROMOTING`(승인 뒤 앱 DB 전환 중, 0010), `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨, 0010) |
 | `template_status` | `ACTIVE`, `DEPRECATED` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` (`agent_client_connection.tool`) |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0015), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0015), `EXECUTION_STOPPED`(중단의 실행 정지 진행 표식, 0015) (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` (`app_daily_access.env`, `app_health.env`) |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` (운영 관리 전용) |
 
@@ -45,7 +45,7 @@
 | `lifecycle_event` | 정리 단계 진입 시각(`S`·`A`·`P`), 수행자, 진행 중 작업, 처리 이력(OPS-11) | 행은 추가만 하고 수정·삭제하지 않습니다 |
 | `app_health` | 앱·환경별 헬스 상태(OPS-02, 목록의 헬스 필터, 요약의 장애 수, 장애 알림 1회) | 헬스체크 배치가 30초마다 갱신합니다. 헬스체크하는 환경에만 행이 있습니다 |
 
-- **백업 키**: 폐기 직전에 만든 백업의 S3 키는 `DISPOSED`(백업 뒤 실패하면 `DISPOSE_FAILED`) 이벤트의 `backup_key`에 둡니다. 다시 폐기할 때는 이번 중지 뒤의 `DISPOSE_FAILED` 백업을 재사용합니다. 2단계(ADR 0033) 전 기록은 `STOPPED`에 있습니다. 상세의 "백업"은 이 중 가장 최근 값입니다.
+- **백업 키**: 중단 때 만든 앱 DB 백업의 S3 키(`stopped/{앱 ID}/{작업 ID}.dump`)는 `STOPPED`(백업 뒤 실패하면 `STOP_FAILED`) 이벤트의 `backup_key`에 둡니다. 재시작이 성공하면 백업을 지우고 같은 키로 `BACKUP_DELETED`를 남깁니다. 이전 정책의 비활성 백업은 `DISPOSED`·`DISPOSE_FAILED`에 있습니다. 상세의 "백업"은 아직 지우지 않은 가장 최근 값입니다.
 - **실패 단계**: `*_FAILED` 이벤트의 실패 단계 이름(API의 `failedStep`, 예: `BACKUP`)은 `failed_step`에, 원인 설명은 `detail`에 둡니다.
 - **`NOT_APPLICABLE`은 저장하지 않습니다**: API의 `Health.NOT_APPLICABLE`(배포 없음, `STOPPED` 이후)은 `app`에서 계산합니다. 그 환경의 `app_health` 행이 없거나 앱이 `STOPPED` 이후면 `NOT_APPLICABLE`로 응답합니다.
 - **조회 인덱스**: `(app_id, created_at)`으로 앱의 최신 이벤트, 진행 중 작업, 단계 진입 시각, 이력 페이징을 처리합니다.
@@ -65,7 +65,7 @@
 | `ops_app_health_checked(app_id)` | 함수 | 지금 헬스체크 대상인지(기능 명세서 9.1.4). 백엔드가 있는 앱이고, 가동 중이면서 진행 중 작업이 없거나 재시작 작업 중이면 true(백업 복구는 중단으로 끝나 대상 아님). 헬스체크·헬스 조회(OPS-02)·목록·요약이 씁니다 |
 | `ops_app_health(app_id)` | 함수 | 앱 단위 헬스(기능 명세서 0.4, API `Health`). 대상이 아니거나 배포가 없으면 `NOT_APPLICABLE`, 대상이면 PROD(없으면 DEV)의 `app_health`, 첫 검사 전이면 `STARTING`. 목록의 헬스 필터와 요약의 장애 수가 씁니다 |
 | `ops_app_restorable(app_id)` | 함수 | 비활성 앱을 백업으로 복구할 수 있는지(기능 명세서 9.3.12). 정리 배치가 비활성화했고(`DISPOSED` 기록) 그 뒤 복구(`RESTORED`)·최종 정리(`PURGED`)가 없으면 true(복구한 뒤 배포 플랫폼에서 삭제한 앱은 false). 배포 플랫폼도 이 함수로 복구할 수 있는 앱의 이름·도메인을 다른 앱에 주지 않습니다 |
-| `ops_app_lifecycle(today)` | 함수 | 앱별 파생 상태(심사 중, 비활성, 감지일·알림일·응답 기한, 관리자 알림 여부, 자동 중지 대상·자동 재시도 중단, 단계 진입일·다음 단계 예정일, 진행 중·직전 작업, 최근 백업, 백업 대상, 비활성 예고 대상, 복구 가능). `today`는 KST 날짜. 반환 열을 바꾸는 버전 문서는 `DROP FUNCTION` 뒤 `CREATE`합니다 |
+| `ops_app_lifecycle(today)` | 함수 | 앱별 파생 상태(심사 중, 미접속(중단 예고 대상), 감지일·예고일·중단 예정일, 관리자 알림 여부(이전 정책), 자동 중단 대상·자동 재시도 중단, 단계 진입일·다음 단계 예정일, 진행 중·직전 작업, 최근 백업, 백업 대상, 삭제 예고 대상, 복구 가능). `today`는 KST 날짜. 반환 열을 바꾸는 버전 문서는 `DROP FUNCTION` 뒤 `CREATE`합니다 |
 
 - 헬스 판정(`ops_app_health_checked`, `ops_app_health`)은 `app_health`와 진행 중 작업으로 계산합니다. 헬스체크 대상 규칙을 바꾸면 이 두 함수만 고칩니다.
 - 기록 순서는 `lifecycle_event_id`로 정합니다. 한 트랜잭션 안의 기록은 `created_at`이 같기 때문입니다.
@@ -76,3 +76,7 @@
 ## 회원 프로필 저장(S15P31A406-316)
 
 검증된 OIDC `name`은 `이름(사번)/부서` 형식이며 이를 파싱해 `member.name`·`employee_no`·`department`에 각각 저장합니다(S15P31A406-316, DB 변경 0013). 별도 `employeeNo`·부서 클레임은 요구하지 않습니다. 회원은 `<tid>:<oid>`로 식별하며 사번·이메일·이름으로 계정을 합치지 않습니다. 개발용 Entra의 표시 이름도 `이름(SSAFY 학번)/SSAFY 프로젝트`로 맞춥니다. 이전 회원은 부서·사번이 NULL일 수 있고, 재로그인하면 같은 회원 ID·역할·담당 관계를 유지한 채 파싱한 프로필을 갱신합니다. 적용·복구 SQL과 상태는 [DB 변경 0013](../../../docs/wiki/02-architecture/db-changes/0013-2026-10-29-member-profile-from-display-name.md)을 따릅니다.
+
+### 2026-10-30 Lifecycle 변경(0015)
+
+새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](../../../docs/wiki/02-architecture/db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다.

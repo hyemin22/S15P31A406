@@ -1,0 +1,76 @@
+# 앱 최종 삭제 전 Argo CD Application 제거를 확인하고, 전용 Namespace를 지웁니다.
+# 앱 경계(app-<양의 정수>)와 운영 관리 DISPOSE 작업은 AppLifecycleService·AppPurgeResources가 확인합니다.
+# RBAC는 지울 Namespace 이름을 미리 정할 수 없어, 아래 ValidatingAdmissionPolicy가 app-<양의 정수> 밖의 삭제를 거절합니다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-app-lifecycle
+subjects:
+  - kind: ServiceAccount
+    name: gscode-platform
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+  namespace: argocd
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-app-lifecycle
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-app-lifecycle
+subjects:
+  - kind: ServiceAccount
+    name: gscode-platform
+    namespace: {{ .Release.Namespace }}
+---
+# 배포 플랫폼 서비스 계정의 Namespace 삭제는 앱 전용 Namespace(app-<양의 정수>)만 허용합니다(Kubernetes 1.30+).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Release.Name }}-app-namespace-delete
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["namespaces"]
+  matchConditions:
+    - name: platform-service-account
+      expression: "request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:gscode-platform'"
+  validations:
+    - expression: "request.name.matches('^app-[1-9][0-9]*$')"
+      message: "배포 플랫폼은 앱 전용 Namespace(app-<번호>)만 삭제할 수 있습니다."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Release.Name }}-app-namespace-delete
+spec:
+  policyName: {{ .Release.Name }}-app-namespace-delete
+  validationActions: ["Deny"]

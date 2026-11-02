@@ -100,6 +100,16 @@ class ServiceApiTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `중단 카드 숫자와 중단 상태 목록 건수가 같다(이전 보관 앱 포함)`() {
+            healthyApp("a")
+            insertApp("stopped", status = "STOPPED")
+            insertApp("archived", status = "ARCHIVED")
+
+            get("/api/v1/admin/services/summary", adminId).andExpect { jsonPath("$.data.stopped.count") { value(2) } }
+            get("/api/v1/admin/services?status=STOPPED", adminId).andExpect { jsonPath("$.totalCount") { value(2) } }
+        }
+
+        @Test
         fun `현업자는 403이다`() {
             get("/api/v1/admin/services/summary", ownerId).andExpect { status { isForbidden() } }
         }

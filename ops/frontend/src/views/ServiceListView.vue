@@ -41,14 +41,15 @@ const ALL = 'ALL'
 const REVIEWING = 'REVIEWING'
 
 const APP_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED', 'DISPOSED']
-// 상태 필터에서 고를 수 있는 상태. 비활성(DISPOSED)은 비활성 카드의 정리 단계 표로 봅니다.
-const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED', 'ARCHIVED']
+// 상태 필터에서 고를 수 있는 상태. 삭제(DISPOSED)된 앱은 할 수 있는 동작이 없어 목록에 보이지 않습니다(알림 링크로 상세만 엶).
+// 이전 보관(ARCHIVED) 앱은 중단으로 보여 주고, 중단을 고르면 서버가 함께 조회합니다(OPS-01).
+const FILTER_STATUSES: AppStatus[] = ['DEVELOPING', 'OPERATING', 'STOPPED']
 const APP_TYPES: AppType[] = ['STATIC_WEBSITE', 'FE_ONLY', 'FE_BE', 'FE_BE_DB']
 const HEALTHS: Health[] = ['HEALTHY', 'UNHEALTHY', 'STARTING', 'UNKNOWN', 'NOT_APPLICABLE']
 
 // 카드를 누르면 거는 조건. 카드끼리 섞이지 않게 상태·헬스·정리 단계 쿼리만 씁니다(기능 명세서 9.1.1).
-// 중단·비활성 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
-type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED' | 'DISPOSED'
+// 중단 카드는 정리 현황(LC-01)으로 단계 날짜와 함께 보여 줍니다(stage 쿼리). 미접속 단계는 화면에 보이지 않습니다.
+type Card = 'ALL' | 'RUNNING' | 'UNHEALTHY' | 'STOPPED'
 type CardQueryKey = 'status' | 'health' | 'stage'
 const CARD_QUERY_KEYS: CardQueryKey[] = ['status', 'health', 'stage']
 const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
@@ -56,17 +57,15 @@ const CARD_QUERY: Record<Card, Partial<Record<CardQueryKey, string>>> = {
   RUNNING: { status: 'DEVELOPING,OPERATING' },
   UNHEALTHY: { health: 'UNHEALTHY' },
   STOPPED: { stage: 'STOPPED' },
-  DISPOSED: { stage: 'DISPOSED' },
 }
-const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED', 'DISPOSED']
+const CARDS: Card[] = ['ALL', 'RUNNING', 'UNHEALTHY', 'STOPPED']
 
 /** 정리 단계 표의 열 이름: 단계 진입일, 다음 단계 예정일 */
 const STAGE_COLUMNS: Record<CleanupStageCard, { entered: string; next: string }> = {
-  STOPPED: { entered: '중단일', next: '비활성 예정일' },
-  DISPOSED: { entered: '비활성일', next: '백업 삭제일' },
+  STOPPED: { entered: '중단일', next: '삭제 예정일' },
 }
-type CleanupStageCard = 'STOPPED' | 'DISPOSED'
-const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED', 'DISPOSED']
+type CleanupStageCard = 'STOPPED'
+const CLEANUP_STAGES: CleanupStageCard[] = ['STOPPED']
 
 const route = useRoute()
 const router = useRouter()
@@ -87,7 +86,7 @@ function pickAll<T extends string>(allowed: readonly T[], value: string): T[] {
   })
 }
 
-/** 중단·비활성 카드를 고르면 정리 단계 표를 보여 줍니다. */
+/** 중단 카드를 고르면 정리 단계 표를 보여 줍니다. */
 const stage = computed<CleanupStageCard | null>(
   () => pick(CLEANUP_STAGES, queryText('stage')) ?? null,
 )
@@ -184,10 +183,8 @@ async function resetFilter() {
 const summary = ref<OverviewSummary | null>(null)
 const summaryError = ref<string | null>(null)
 const items = ref<ServiceListItem[]>([])
-/** 중단·비활성 카드의 정리 단계 표(LC-01) */
+/** 중단 카드의 정리 단계 표(LC-01) */
 const cleanupItems = ref<CleanupItem[]>([])
-/** 비활성(폐기) 앱 수. 요약(OPS-09)은 비활성을 세지 않아 정리 현황에서 셉니다. 실패하면 null */
-const disposedCount = ref<number | null>(null)
 const totalCount = ref(0)
 const listError = ref<string | null>(null)
 /** 목록을 처음 받기 전에만 스켈레톤을 보여 줍니다. 조건 변경 · 주기적 갱신 중에는 지난 목록을 그대로 둡니다. */
@@ -215,15 +212,6 @@ async function loadSummary() {
     summaryError.value = null
   } catch (error) {
     summaryError.value = errorMessage(error)
-  }
-}
-
-async function loadDisposedCount() {
-  try {
-    disposedCount.value = (await getCleanupList({ stage: 'DISPOSED', page: 1, size: 1 })).totalCount
-  } catch {
-    // 숫자 자리에 「-」를 둡니다. 목록을 고르면 표에 오류가 나옵니다.
-    disposedCount.value = null
   }
 }
 
@@ -268,10 +256,8 @@ async function loadList() {
 watch(stage, () => (listLoaded.value = false))
 watch([listQuery, stage], loadList, { immediate: true })
 loadSummary()
-loadDisposedCount()
 useIntervalFn(() => {
   loadSummary()
-  loadDisposedCount()
   loadList()
 }, REFRESH_MS)
 
@@ -363,23 +349,14 @@ function onRowClick(row: { projectId: number }) {
       label="중단"
       :value="formatNumber(summary.stopped.count)"
       unit="개"
-      detail="30일 뒤 비활성"
+      detail="90일 뒤 삭제"
       selectable
       :active="activeCard === 'STOPPED'"
       @select="selectCard('STOPPED')"
     />
-    <KpiItem
-      label="비활성"
-      :value="disposedCount === null ? '-' : formatNumber(disposedCount)"
-      unit="개"
-      detail="백업 90일 보관"
-      selectable
-      :active="activeCard === 'DISPOSED'"
-      @select="selectCard('DISPOSED')"
-    />
   </KpiStrip>
   <LoadingRegion v-else-if="!summaryError" label="운영 현황을 불러오는 중">
-    <SkeletonKpiStrip :count="5" />
+    <SkeletonKpiStrip :count="4" />
   </LoadingRegion>
 
   <!-- 조건은 고르기만 하고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다. -->
@@ -434,11 +411,7 @@ function onRowClick(row: { projectId: number }) {
     </x-filter-item>
   </x-filter-box>
 
-  <SectionCard
-    :title="
-      stage === 'STOPPED' ? '중단된 서비스' : stage === 'DISPOSED' ? '비활성 서비스' : '서비스'
-    "
-  >
+  <SectionCard :title="stage === 'STOPPED' ? '중단된 서비스' : '서비스'">
     <x-box contents-gap="small">
       <x-action-bar :total="listLoaded && !listError ? totalCount : undefined" />
 

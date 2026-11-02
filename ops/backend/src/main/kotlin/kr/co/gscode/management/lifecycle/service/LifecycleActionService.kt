@@ -1,5 +1,6 @@
 package kr.co.gscode.management.lifecycle.service
 
+import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
 import kr.co.gscode.management.global.response.ErrorResponse
@@ -44,7 +45,25 @@ class LifecycleActionService(
      * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
      * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01), 재시작 전 점검에서 띄울 수 없는 환경이 있을 때 (409, ERR-SVC-03)
      */
-    fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null, precheck = ::checkRestart)
+    fun restart(projectId: Long): OperationStartedResponse =
+        start(projectId, Operation.RESTART, reason = null, precheck = ::checkRestart) {
+            lifecycleStateService.find(projectId, LocalDate.now(clock))?.nextStageOn?.isAfter(LocalDate.now(clock)) != false
+        }
+
+    /**
+     * 중단된 앱과 전용 리소스를 영구 삭제한다(LC-03). 중단(`STOPPED`, 이전 보관 `ARCHIVED` 포함)된 앱만 받는다.
+     * 정리 배치는 복구 기한이 끝난 이전 비활성 앱(`DISPOSED`)도 같은 작업으로 지우지만, 관리자가 그 기한을 앞당기지는 않는다.
+     *
+     * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
+     * 중단 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun delete(
+        projectId: Long,
+        reason: String,
+    ): OperationStartedResponse =
+        start(projectId, Operation.DISPOSE, reason) {
+            lifecycleStateService.find(projectId, LocalDate.now(clock))?.status in MANUALLY_DELETABLE
+        }
 
     /**
      * 비활성 앱의 백업 복구를 시작합니다(LC-04, 기능 명세서 9.3.12). 끝나면 중단(`STOPPED`) 상태가 되고, 재시작(OPS-07)하면 다시 쓸 수 있습니다.
@@ -90,5 +109,10 @@ class LifecycleActionService(
             ErrorCode.RESTART_BLOCKED,
             blockers.map { ErrorResponse.FieldError(it.env.name, "${it.reason} ${it.action}") },
         )
+    }
+
+    private companion object {
+        /** 관리자가 영구 삭제할 수 있는 상태(LC-03) */
+        val MANUALLY_DELETABLE = setOf(AppStatus.STOPPED, AppStatus.ARCHIVED)
     }
 }

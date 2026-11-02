@@ -16,6 +16,7 @@ import kr.co.gscode.deployment.project.dto.RestartBlockerResponse
 import kr.co.gscode.deployment.project.dto.StartupFailureResponse
 import kr.co.gscode.deployment.project.repository.AppRepository
 import org.springframework.data.repository.findByIdOrNull
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -31,11 +32,13 @@ class RestartCheckService(
     private val appDatabaseRepository: AppDatabaseRepository,
     private val jenkinsClient: JenkinsClient,
     private val gitLabClient: GitLabClient,
+    private val jdbc: JdbcTemplate,
 ) {
     /**
      * 재시작하면 띄울 release를 환경마다 점검하고, 띄울 수 없는 이유와 할 일을 돌려줍니다. 비어 있으면 재시작할 수 있습니다.
      * - 확인용 주소에 정상 기동한 release가 없습니다.
      * - 앱 DB를 쓰는 release인데 그 DB(테스트 DB·공개 DB)가 지금 쓰이는(`ACTIVE`) DB가 아닙니다. 마이그레이션 Job이 지운 DB를 향해 끝나지 않습니다.
+     *   단, 마지막 중단에 중단 백업이 있고 그 DB가 중단 때 지운(`DROPPED`)·복원하다 멈춘(`CREATING`) DB면 재시작의 DB 복원 단계가 되살리므로 막지 않습니다(ADR 0039).
      * - 앱 DB를 쓰는 release인데 그 release를 빌드한 커밋의 `gscode.yaml`이 마이그레이션 전용 실행을 지원하지 않거나, 커밋을 찾지 못해 확인할 수 없습니다.
      *   지원하지 않는 이미지는 마이그레이션 Job에서 웹 서버가 떠 끝나지 않습니다(ADR 0035 4·16절).
      *
@@ -44,7 +47,8 @@ class RestartCheckService(
     @Transactional(readOnly = true)
     fun check(projectId: Long): List<RestartBlockerResponse> {
         val app = findApp(projectId)
-        val live by lazy { appDatabaseRepository.findLive(checkNotNull(app.id)) }
+        val appId = checkNotNull(app.id)
+        val stopBackup by lazy { hasStopBackup(appId) }
         return deployManifestService.restartReleases(app).flatMap { (env, target) ->
             val manifest =
                 target.manifest
@@ -66,7 +70,7 @@ class RestartCheckService(
                     env,
                     "release ${manifest.release}가 쓰는 $dbLabel(${database.name})가 없습니다.",
                     if (env == RouteEnv.PROD) "확인용 배포와 공개 요청을 다시 해야 합니다." else "확인용 배포를 다시 해 테스트 DB를 새로 만들어야 합니다.",
-                ).takeIf { live.none { it.name == database.name && it.status == AppDatabaseStatus.ACTIVE } },
+                ).takeUnless { usable(appDatabaseRepository.findByName(appId, database.name)?.status, stopBackup) },
                 migrateOnlyBlocker(app, env, manifest),
             )
         }
@@ -83,6 +87,23 @@ class RestartCheckService(
         env: RouteEnv,
         since: OffsetDateTime,
     ): StartupFailureResponse = StartupFailureResponse(deployManifestService.startupFailure(findApp(projectId), env, since))
+
+    /** 띄울 release의 DB가 지금 쓰이거나, 중단 백업으로 재시작이 복원할 DB인지 봅니다. */
+    private fun usable(
+        status: AppDatabaseStatus?,
+        stopBackup: Boolean,
+    ): Boolean = status == AppDatabaseStatus.ACTIVE || (stopBackup && status in RESTORABLE)
+
+    /** 마지막 중단 기록에 중단 백업이 있는지 봅니다. 운영 관리가 재시작 때 복원하는 백업과 같은 기준입니다(그 뒤 복구했으면 없음). */
+    private fun hasStopBackup(appId: Long): Boolean =
+        jdbc
+            .queryForList(
+                "SELECT backup_key FROM lifecycle_event WHERE app_id = ? AND event_type IN ('STOPPED', 'RESTORED') " +
+                    "ORDER BY lifecycle_event_id DESC LIMIT 1",
+                String::class.java,
+                appId,
+            ).firstOrNull()
+            ?.startsWith("stopped/") == true
 
     private fun migrateOnlyBlocker(
         app: App,
@@ -121,4 +142,9 @@ class RestartCheckService(
 
     private fun findApp(projectId: Long): App =
         appRepository.findByIdOrNull(projectId)?.takeUnless { it.isDisposed } ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+
+    private companion object {
+        /** 중단 백업으로 복원할 수 있는 DB 상태([kr.co.gscode.deployment.appdb.AppDatabaseService.restoreStopped]와 같음) */
+        val RESTORABLE = setOf(AppDatabaseStatus.DROPPED, AppDatabaseStatus.CREATING)
+    }
 }

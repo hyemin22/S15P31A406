@@ -27,7 +27,13 @@ import {
 } from '@/api/service'
 import { searchMembers, type MemberSearchItem } from '@/api/member'
 import { ApiError, errorMessage } from '@/api/client'
-import { extendService, restartService, restoreService, stopService } from '@/api/lifecycle'
+import {
+  deleteService,
+  extendService,
+  restartService,
+  restoreService,
+  stopService,
+} from '@/api/lifecycle'
 import { useLifecycleEvents } from '@/composables/useLifecycleEvents'
 import {
   formatDate,
@@ -62,11 +68,21 @@ const STAGE_INFO: Record<
   Exclude<Stage, 'ACTIVE'>,
   { label: string; tone: StatusTone; enteredOn: string; nextStageOn: string }
 > = {
-  INACTIVE: { label: '미접속', tone: 'warning', enteredOn: '감지일', nextStageOn: '응답 기한' },
-  STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '비활성 예정일' },
-  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 30일이 지나 다음 정리 배치에서 비활성이 됩니다.
-  ARCHIVED: { label: '보관', tone: 'neutral', enteredOn: '보관일', nextStageOn: '비활성 예정일' },
-  DISPOSED: { label: '비활성', tone: 'neutral', enteredOn: '비활성일', nextStageOn: '백업 삭제일' },
+  INACTIVE: {
+    label: '미접속',
+    tone: 'warning',
+    enteredOn: '예고 시작일',
+    nextStageOn: '중단 예정일',
+  },
+  STOPPED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
+  // 정리 2단계(ADR 0033) 전에 보관된 앱. 중단 앱과 같이 다룹니다(재시작만 없음).
+  ARCHIVED: { label: '중단', tone: 'neutral', enteredOn: '중단일', nextStageOn: '삭제 예정일' },
+  DISPOSED: {
+    label: '삭제',
+    tone: 'neutral',
+    enteredOn: '삭제일',
+    nextStageOn: '이전 백업 만료일',
+  },
 }
 
 const service = ref<ServiceDetail | null>(null)
@@ -171,7 +187,8 @@ const lifecycleRows = computed(() => {
     value: box.nextStageOn ? `${formatMonthDay(box.nextStageOn)}${daysText(box.daysLeft)}` : '—',
   })
   // 백업은 비활성으로 데이터를 지우기 직전에 만듭니다(기능 명세서 9.3.5).
-  if (box.stage === 'DISPOSED') rows.push({ label: '비활성 전 백업', value: backupText(box) })
+  if (box.stage === 'STOPPED' || box.stage === 'DISPOSED')
+    rows.push({ label: '보관한 데이터 백업', value: backupText(box) })
   return rows
 })
 
@@ -193,9 +210,9 @@ const lastFailure = computed(() => {
 // 정리 작업(OPS-06 중단, OPS-07 재시작, LC-04 백업 복구)과 연장(LC-02). 버튼은 allowedActions에 있는 것만 그립니다(api.md §4).
 // 중단은 사유가 필수이고 500자까지입니다(기능 명세서 9.3.11). 재시작·복구·연장은 확인만 받습니다.
 // 연장은 바로 끝나는 요청(200)이라 결과 기록(done·failed)을 기다리지 않습니다.
-type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND'>
+type LifecycleAction = Extract<AppAction, 'STOP' | 'RESTART' | 'RESTORE' | 'DELETE' | 'EXTEND'>
 
-const ACTION_ORDER: LifecycleAction[] = ['RESTORE', 'RESTART', 'EXTEND', 'STOP']
+const ACTION_ORDER: LifecycleAction[] = ['RESTORE', 'RESTART', 'EXTEND', 'STOP', 'DELETE']
 
 const ACTIONS: Record<
   LifecycleAction,
@@ -222,7 +239,7 @@ const ACTIONS: Record<
     submit: '중단',
     destructive: true,
     description:
-      '을(를) 중단합니다. 주소를 닫고 실행을 멈춥니다(서버 다운). 코드와 데이터는 그대로 두며, 30일 안에 재시작하지 않으면 데이터를 백업한 뒤 지우고 비활성으로 바꿉니다.',
+      '을(를) 중단합니다. 데이터를 백업한 뒤 실행과 DB 공간을 회수합니다. 코드와 복구 설정은 보관하며, 중단 후 90일이 지나면 저장소와 백업을 포함한 전용 리소스를 영구 삭제합니다.',
     reasonLabel: '중단 사유',
     placeholder: '예: 사용 부서 요청으로 중단',
     start: stopService,
@@ -231,18 +248,18 @@ const ACTIONS: Record<
     failed: { type: 'STOP_FAILED', text: '중단하지 못했습니다.' },
   },
   RESTART: {
-    button: '서비스 재시작',
-    title: '서비스 재시작',
-    submit: '재시작',
+    button: '서비스 복구',
+    title: '서비스 복구',
+    submit: '복구',
     destructive: false,
     description:
-      '을(를) 다시 켭니다. 실행을 재개하고 기동을 확인한 뒤 주소를 다시 엽니다. 기동 확인까지 최대 약 6분 걸립니다.',
+      '을(를) 보관한 데이터와 기존 버전으로 복구합니다. 정상 동작을 확인한 뒤 주소를 열고 중단 백업을 삭제합니다. 복구 공간이 부족하거나 기동에 실패하면 백업을 보관합니다.',
     reasonLabel: null,
     placeholder: '',
     start: (projectId) => restartService(projectId),
-    started: '재시작을 요청했습니다.',
-    done: { type: 'RESTARTED', text: '재시작을 마쳤습니다.' },
-    failed: { type: 'RESTART_FAILED', text: '재시작하지 못했습니다.' },
+    started: '복구를 요청했습니다.',
+    done: { type: 'RESTARTED', text: '복구를 마쳤습니다.' },
+    failed: { type: 'RESTART_FAILED', text: '복구하지 못했습니다.' },
   },
   RESTORE: {
     button: '백업으로 복구',
@@ -250,13 +267,27 @@ const ACTIONS: Record<
     submit: '복구',
     destructive: false,
     description:
-      '을(를) 비활성화 때 만든 백업으로 복구합니다. 앱 데이터를 되살리고 중단 상태로 돌리며, 재시작하면 다시 쓸 수 있습니다. 복구한 날부터 30일 안에 재시작하지 않으면 다시 비활성으로 바꿉니다.',
+      '을(를) 비활성화 때 만든 백업으로 복구합니다. 앱 데이터를 되살리고 중단 상태로 돌리며, 재시작하면 다시 쓸 수 있습니다. 복구한 날부터 90일 안에 실행을 재개하지 않으면 전용 리소스를 영구 삭제합니다.',
     reasonLabel: null,
     placeholder: '',
     start: (projectId) => restoreService(projectId),
     started: '백업 복구를 요청했습니다.',
     done: { type: 'RESTORED', text: '백업 복구를 마쳤습니다. 재시작하면 다시 쓸 수 있습니다.' },
     failed: { type: 'RESTORE_FAILED', text: '백업으로 복구하지 못했습니다.' },
+  },
+  DELETE: {
+    button: '서비스 삭제',
+    title: '서비스 영구 삭제',
+    submit: '영구 삭제',
+    destructive: true,
+    description:
+      '의 저장소·이미지·데이터 백업과 전용 리소스를 영구 삭제합니다. 삭제 후에는 복구할 수 없습니다.',
+    reasonLabel: '삭제 사유',
+    placeholder: '예: 업무 종료로 영구 삭제',
+    start: deleteService,
+    started: '영구 삭제를 시작했습니다.',
+    done: { type: 'DISPOSED', text: '서비스와 전용 리소스를 삭제했습니다.' },
+    failed: { type: 'DISPOSE_FAILED', text: '삭제하지 못했습니다.' },
   },
   EXTEND: {
     button: '사용 기간 연장',

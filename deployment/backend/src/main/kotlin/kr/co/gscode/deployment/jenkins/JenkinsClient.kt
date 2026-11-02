@@ -9,6 +9,16 @@ import java.time.OffsetDateTime
  * 배포 기록은 Jenkins 빌드 기록이 원본입니다. 플랫폼은 배포 ID([PipelineTriggerRequest.requestId])를 빌드 파라미터로 넘기고, 그 값으로 다시 찾습니다.
  */
 interface JenkinsClient {
+    /** 앱의 대기·실행 중인 모든 빌드를 멈춘다. 종료 반영 전이면 실패해 재시도한다. */
+    fun stopAppPipelines(appJob: String) {
+        error("앱 빌드 전체 중단 구현이 없습니다")
+    }
+
+    /** 최종 삭제 때 앱 전용 Job을 지운다. 이미 없으면 성공한다. */
+    fun deleteAppJob(appJob: String) {
+        error("앱 Job 삭제 구현이 없습니다")
+    }
+
     /**
      * 입구 Job(gscode-dispatch)을 실행 대기열에 넣습니다. 입구 Job이 앱 Job([PipelineTriggerRequest.appJob])을 만들거나 갱신한 뒤 실행합니다.
      * 파이프라인이 끝나면 Jenkins가 웹훅(HOOK-01)으로 배포 ID와 결과를 보냅니다.

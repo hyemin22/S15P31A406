@@ -13,6 +13,18 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 
 interface AppRepository : JpaRepository<App, Long> {
+    /** 지연된 이전 실행 제어 요청이 새 작업에 반영되지 않도록 시작 이벤트를 확인한다. */
+    @Query(
+        value =
+            "SELECT CASE WHEN CAST(:operationId AS bigint) IS NULL THEN ops_app_current_operation(:id) IS NULL " +
+                "ELSE EXISTS (SELECT 1 FROM ops_app_running_operation(:id) WHERE lifecycle_event_id = CAST(:operationId AS bigint)) END",
+        nativeQuery = true,
+    )
+    fun matchesLifecycleOperation(
+        id: Long,
+        operationId: Long?,
+    ): Boolean
+
     /** 상태가 [excluded]가 아닌 앱 행을 잠가 읽습니다. 보통은 [findByIdForUpdate]를 씁니다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM App a WHERE a.id = :id AND a.status <> :excluded")

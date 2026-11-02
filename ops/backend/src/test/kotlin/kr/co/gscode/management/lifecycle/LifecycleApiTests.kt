@@ -15,6 +15,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.time.LocalDate
@@ -109,7 +110,7 @@ class LifecycleApiTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `중지 단계는 중지일과 보관 예정일(중지일 + 30일)을 준다`() {
+        fun `중단 단계는 중단일과 삭제 예정일(중단일 + 90일)을 준다`() {
             val stopped = insertApp(status = "STOPPED")
             insertEvent(stopped, "STOPPED", today.minusDays(3), backupKey = "backup/$stopped/1.dump")
 
@@ -118,8 +119,26 @@ class LifecycleApiTests : OpsIntegrationTest() {
                 .andExpect {
                     jsonPath("$.data[0].projectId") { value(stopped) }
                     jsonPath("$.data[0].enteredOn") { value(today.minusDays(3).toString()) }
-                    jsonPath("$.data[0].nextStageOn") { value(today.plusDays(27).toString()) }
-                    jsonPath("$.data[0].daysLeft") { value(27) }
+                    jsonPath("$.data[0].nextStageOn") { value(today.plusDays(87).toString()) }
+                    jsonPath("$.data[0].daysLeft") { value(87) }
+                }
+        }
+
+        @Test
+        fun `중단 단계에는 이전 보관 앱도 중단일 기준으로 함께 나온다`() {
+            val stopped = insertApp(status = "STOPPED")
+            insertEvent(stopped, "STOPPED", today.minusDays(3))
+            val archived = insertApp(status = "ARCHIVED")
+            insertEvent(archived, "STOPPED", today.minusDays(10))
+            insertEvent(archived, "ARCHIVED", today.minusDays(2))
+
+            mockMvc
+                .get("/api/v1/admin/services/lifecycle?stage=STOPPED") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    jsonPath("$.totalCount") { value(2) }
+                    jsonPath("$.data[0].projectId") { value(archived) }
+                    jsonPath("$.data[0].enteredOn") { value(today.minusDays(10).toString()) }
+                    jsonPath("$.data[0].nextStageOn") { value(today.plusDays(80).toString()) }
                 }
         }
 
@@ -304,7 +323,68 @@ class LifecycleApiTests : OpsIntegrationTest() {
     }
 
     @Nested
+    inner class Delete {
+        @Test
+        fun `관리자는 중단 앱의 영구 삭제를 사유와 함께 시작한다`() {
+            val appId = insertApp(status = "STOPPED")
+            mockMvc
+                .delete("/api/v1/admin/services/$appId") { stopBody(adminId, "업무 종료") }
+                .andExpect {
+                    status { isAccepted() }
+                    jsonPath("$.data.operation") { value("DISPOSE") }
+                }
+            assertEquals(
+                "DISPOSE_STARTED",
+                jdbcTemplate.queryForObject("SELECT event_type::text FROM lifecycle_event WHERE app_id = ?", String::class.java, appId),
+            )
+        }
+
+        @Test
+        fun `삭제는 사유가 필수이고 담당자는 요청할 수 없다`() {
+            val appId = insertApp(status = "STOPPED")
+            mockMvc
+                .delete("/api/v1/admin/services/$appId") { stopBody(adminId, " ") }
+                .andExpect { status { isBadRequest() } }
+            mockMvc
+                .delete("/api/v1/admin/services/$appId") { stopBody(ownerId, "업무 종료") }
+                .andExpect { status { isForbidden() } }
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
+        }
+
+        @Test
+        fun `가동 중이거나 복구 중이거나 이전 비활성 앱을 삭제하면 409로 거절한다`() {
+            val running = insertApp(status = "OPERATING")
+            val restoring = insertApp(status = "STOPPED")
+            insertEvent(restoring, "RESTART_STARTED", today, actorId = adminId)
+            // 이전 비활성 앱은 복구 기한까지 기다린 뒤 정리 배치가 지운다.
+            val disposed = insertApp(status = "DISPOSED")
+            insertEvent(disposed, "DISPOSED", today.minusDays(10))
+            for (id in listOf(running, restoring, disposed)) {
+                mockMvc
+                    .delete("/api/v1/admin/services/$id") { stopBody(adminId, "업무 종료") }
+                    .andExpect {
+                        status { isConflict() }
+                        jsonPath("$.error.code") { value("ERR-SVC-01") }
+                    }
+            }
+        }
+    }
+
+    @Nested
     inner class Restart {
+        @Test
+        fun `삭제 예정일(중단 90일째)에는 새 복구를 시작하지 않는다`() {
+            val appId = insertApp(status = "STOPPED")
+            insertEvent(appId, "STOPPED", today.minusDays(90))
+            insertEvent(appId, "DISPOSE_NOTIFIED", today.minusDays(7))
+            mockMvc
+                .post("/api/v1/services/$appId/restart") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                .andExpect {
+                    status { isConflict() }
+                    jsonPath("$.error.code") { value("ERR-SVC-01") }
+                }
+        }
+
         @Test
         fun `관리자가 중지된 앱을 재시작하면 202로 시작을 알리고 시작 기록을 남긴다`() {
             val appId = insertApp(status = "STOPPED")

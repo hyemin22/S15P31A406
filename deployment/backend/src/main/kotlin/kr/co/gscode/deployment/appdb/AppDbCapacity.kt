@@ -67,6 +67,18 @@ class AppDbCapacity(
         }
     }
 
+    /** 중단 전 DB 이름을 유지하며 공간을 다시 예약한다. 재시도 시 이미 예약된 DB는 중복 계산하지 않는다. */
+    fun reserveDropped(id: Long): AppDatabase =
+        checkNotNull(
+            transactions.execute {
+                jdbc.execute("SELECT pg_advisory_xact_lock($RESERVE_LOCK_KEY)")
+                val target = repository.get(id)
+                if (target.status != AppDatabaseStatus.DROPPED) return@execute target
+                evaluate(1)
+                repository.reserveDropped(id)
+            },
+        )
+
     companion object {
         /** 앱 DB 예약용 advisory lock 키("GSADBRSV")입니다. 플랫폼 DB에서 이 용도로만 씁니다. */
         const val RESERVE_LOCK_KEY = 0x47534144_42525356L

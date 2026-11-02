@@ -40,6 +40,9 @@ interface DeployManifestStore {
      */
     fun findCreatingCommit(path: String): ManifestCommit?
 
+    /** 파일을 마지막으로 바꾼 커밋. 중단 설정을 반영하기 전의 Synced 응답을 구별한다. */
+    fun findLatestCommit(path: String): ManifestCommit? = null
+
     /** [ancestor] 커밋이 [descendant] 커밋과 같거나 그 이전 이력에 있는지입니다. */
     fun isAncestor(
         ancestor: String,

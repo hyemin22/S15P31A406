@@ -44,6 +44,7 @@ class AppDbProvisioner(
                             "ALTER ROLE ${quote(role)} LOGIN CONNECTION LIMIT ${connectionLimit(account)}${passwordClause(role)}",
                         )
                         if (credentials.auth == AppDbAuth.IAM) connection.execute("GRANT rds_iam TO ${quote(role)}")
+                        connection.execute("ALTER ROLE ${quote(role)} RESET default_transaction_read_only")
                         roleSettings(account, pgaudit).forEach { (name, value) ->
                             connection.execute("ALTER ROLE ${quote(role)} SET $name = '$value'")
                         }
@@ -131,6 +132,22 @@ class AppDbProvisioner(
     }
 
     fun databaseExists(name: String): Boolean = maintenance { it.databaseExists(AppDbNames.requireDatabaseName(name)) }
+
+    /** 중단 백업 전에 앱 연결을 닫고 남은 관리 작업도 끊는다. 이후 백업 연결만 관리 계정으로 새로 연다. */
+    fun quiesce(
+        appId: Long,
+        env: AppDbEnv,
+        name: String,
+    ) {
+        closeForApp(appId, env, name)
+        val admin = AppDbNames.role(appId, env, AppDbAccount.ADMIN)
+        maintenance { connection ->
+            connection.execute("ALTER ROLE ${quote(admin)} SET default_transaction_read_only = 'on'")
+            connection
+                .queryLongs("SELECT pid FROM pg_stat_activity WHERE usename = ? AND datname = ?", admin, name)
+                .forEach { connection.terminate(it) }
+        }
+    }
 
     /**
      * 공개 DB 쓰기 잠금(5절): 공개 제한 계정에서 쓰기 묶음을 뺍니다. 열린 세션도 다음 문장부터 쓰기가 막히고(42501) 읽기는 계속됩니다.

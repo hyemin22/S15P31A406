@@ -590,7 +590,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
 | INT-03 | 실행 정지·재개(운영 관리용) | PUT | `/internal/v1/projects/{projectId}/execution` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "env": "DEV" \| "PROD", "running" }`. 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적거나(정지) 지워(재개, 앱 차트 기본값 1) 배포 정의 저장소에 커밋한다(204). 이미지·주소는 그대로. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 행을 잠그고, 이미 그 상태면 커밋하지 않는다(S15P31A406-237). 확인용 주소를 다시 켤 때는 마지막으로 정상 기동한 release(`app.develop_healthy_deployment_id`, 기록이 없으면 실패한 최근 배포가 아닌 지금 release)로 띄운다. 지금 release가 그것이 아니면 그 release를 되살려(지웠으면 만든 커밋에서) 개발 주소가 가리키게 하고, 앱의 개발 배포 이미지를 그 release로 맞춘다. 띄울 정상 release가 없으면 409 ERR-DEP-13(S15P31A406-398) |
-| INT-07 | 재시작 전 점검(운영 관리용) | GET | `/internal/v1/projects/{projectId}/restart-check` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 재시작(OPS-07)이 시작 전에 부른다. 재시작하면 띄울 release를 환경마다 점검해 띄울 수 없는 것을 `[{ env, reason, action }]`으로 준다(비어 있으면 재시작 가능). 확인용 주소에 정상 기동한 release가 없을 때, 앱 DB release의 DB(테스트 DB·공개 DB)가 `ACTIVE`가 아닐 때, 앱 DB release를 빌드한 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없거나 커밋을 찾지 못할 때다. 없거나 폐기된 앱 404(ERR-PROJ-01), Jenkins·GitLab·배포 정의 저장소 실패 502(ERR-COMMON-07)(S15P31A406-398) |
+| INT-07 | 재시작 전 점검(운영 관리용) | GET | `/internal/v1/projects/{projectId}/restart-check` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 재시작(OPS-07)이 시작 전에 부른다. 재시작하면 띄울 release를 환경마다 점검해 띄울 수 없는 것을 `[{ env, reason, action }]`으로 준다(비어 있으면 재시작 가능). 확인용 주소에 정상 기동한 release가 없을 때, 앱 DB release의 DB(테스트 DB·공개 DB)가 `ACTIVE`가 아닐 때(단, 마지막 중단에 중단 백업이 있고 그 DB가 `DROPPED`·`CREATING`이면 재시작의 DB 복원(INT-11)이 되살리므로 막지 않음, S15P31A406-350), 앱 DB release를 빌드한 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없거나 커밋을 찾지 못할 때다. 없거나 폐기된 앱 404(ERR-PROJ-01), Jenkins·GitLab·배포 정의 저장소 실패 502(ERR-COMMON-07)(S15P31A406-398) |
 | INT-08 | 기동 실패 감지(운영 관리용) | GET | `/internal/v1/projects/{projectId}/startup-failure?env={}&since={}` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 재시작·복구가 기동을 기다리는 동안 부른다. `env` 주소의 release에서 `since`(작업 시작, ISO 8601) 뒤에 실패한 앱 DB 마이그레이션 Job, `since` 뒤에 시작해 실패한 Argo CD 동기화 작업, 이미지를 받지 못하거나(`ImagePullBackOff`·`ErrImagePull`·`InvalidImageName`) 계속 다시 시작하는(`CrashLoopBackOff`) 앱 pod 순서로 보고 처음 찾은 원인을 `{ reason }`으로 준다. 없으면 `reason: null`(S15P31A406-398) |
 | INT-04 | 실행 자원 제거(운영 관리용) | DELETE | `/internal/v1/projects/{projectId}/resources` | 내부(운영 관리 서비스 토큰) | 선택 | 운영 관리 최종 정리가 비활성 앱의 백업 삭제일에 부른다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md), S15P31A406-373). 비활성(`DISPOSED`) 앱도 지운다. PROJ-09와 같이 앱 디렉터리(두 환경의 pod·주소), 정적 앱 파일, 앱 환경 변수를 지우고 데이터·이미지·저장소는 남긴다(204, 멱등). 없는 앱은 ERR-PROJ-01(404) |
 | INT-05 | 공개 심사 취소(운영 관리용) | POST | `/internal/v1/projects/{projectId}/publish-requests/cancel` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "reason", "actorId" }`(시스템이면 `actorId` `null`). 운영 관리 중지가 승인 대기 요청을 `CANCELED`로 끝낸다(204). 대기 요청이 없으면 아무것도 하지 않는다(S15P31A406-289) |
@@ -908,3 +908,21 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 적용 방법과 동시성·분산 트랜잭션의 한계는 [ADR 0016](adr/0016-app-host-authentication-envoy.md), [Gateway 차트](../../../infra/helm/app-access/README.md)를 따릅니다.
 
 앱·회원 권한 캐시는 정상 30초·미등록 5초 TTL이며 사용 중인 항목은 10초마다 갱신합니다. 역할 변경 커밋 후 직접 무효화하고 앱 변경은 DB 커밋 알림으로 무효화합니다. 알림 유실 시 반영 지연이 생길 수 있으며 TTL로 보정합니다. 로그아웃은 Redis 세션 삭제로 다음 요청부터 차단합니다. 자세한 조건은 [캐시 계약](adr/0016-app-host-authentication-envoy.md#앱회원-권한-redis-캐시-146번)에 있습니다.
+
+## 앱 중단·복구·최종 삭제 내부 계약 (INT-09~12, S15P31A406-350·123)
+
+[ADR 0039](adr/0039-stop-backup-restore-delete.md). 운영 관리가 순서·재시도를 조율하고 배포 플랫폼이 앱 DB·역할·Pod Identity·GitOps·전용 리소스를 정리합니다. 공용 RDS·버킷·클러스터는 삭제하지 않습니다. 최종 성공 시 운영 관리가 `DISPOSED`·`PURGED`를 기록하며 감사 행은 보존합니다.
+
+| ID | 이름 | Method | URL | 권한 | MCP Tool |
+| --- | --- | --- | --- | --- | --- |
+| INT-09 | 실행 정지 반영·쓰기 차단 | POST | `/internal/v1/projects/{projectId}/quiesce` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 (`@McpExcluded`) |
+| INT-10 | 백업 검증 후 앱 DB 삭제 | POST | `/internal/v1/projects/{projectId}/database/delete` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
+| INT-11 | 중단 DB 복원 | POST | `/internal/v1/projects/{projectId}/database/restore` | 운영 관리 서비스 토큰 | 제외: 서비스 간 내부 작업 |
+| INT-12 | 앱 전용 리소스 영구 삭제 | DELETE | `/internal/v1/projects/{projectId}/purge` | 운영 관리 서비스 토큰 | 제외: 되돌릴 수 없는 내부 정리 |
+
+- 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-09·10은 STOP, INT-11은 RESTART·RESTORE, INT-12는 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
+- INT-10·11 본문은 `{backupKey}`입니다. 복구에는 공백 아닌 키가 필수입니다. 삭제는 ACTIVE DB가 있으면 이번 중단 작업이 만든 `stopped/{projectId}/{operationId}.dump`만 받고, 만드는 중(CREATING)인 DB만 있으면 키 없이 지웁니다. 복구의 앱 경계는 `stopped/{projectId}/` 또는 이전 `backup/{projectId}/`로 확인합니다. 새 백업은 공개 DB 우선, 공개 전이면 테스트 DB입니다.
+- 성공 204, 입력 누락 400 ERR-COMMON-01, 앱 없음 404 ERR-PROJ-01, 작업 불일치 409 ERR-SVC-01입니다. 외부 실패·미반영은 성공 응답으로 숨기지 않습니다. 운영 관리가 열린 작업을 재시도합니다.
+- INT-03 실행 변경·INT-05 심사 취소 본문에 `operationId`를 추가합니다. 진행 중 작업이 있으면 시작 ID를 요구하고 검증합니다. 작업이 없는 이전 호출 계약만 ID 생략을 허용합니다.
+- 최종 삭제는 이관 저장소·다른 앱의 이미지 참조를 보존합니다. 앱 빌드·Jenkins Job·배포 정의·설정·Namespace·남은 DB·역할·Pod Identity·GitLab·ECR·S3 백업·정적 파일·썸네일의 전용 자원을 정리합니다. S3는 객체 버전·삭제 마커까지 제거합니다.
+- 운영 관리 LC-03은 `DELETE /api/v1/admin/services/{projectId}`, 관리자·사유 필수·중단 앱 대상·202 DISPOSE입니다. `allowedActions`에 DELETE가 추가됩니다. OPS-07은 DB 복원과 동일 digest 기동을 포함하는 중단 복구이며, 신규 삭제 앱은 복구할 수 없습니다. 이전 LC-04는 과거 비활성 앱의 복구 기한만 유지합니다.

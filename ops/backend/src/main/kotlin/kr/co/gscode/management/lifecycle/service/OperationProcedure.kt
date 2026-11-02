@@ -106,4 +106,5 @@ internal inline fun Logger.callStep(
 data class Completion(
     val detail: String? = null,
     val backupKey: String? = null,
+    val purged: Boolean = false,
 )

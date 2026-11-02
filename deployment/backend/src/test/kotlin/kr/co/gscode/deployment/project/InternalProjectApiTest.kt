@@ -268,6 +268,36 @@ class InternalProjectApiTest(
     }
 
     @Test
+    fun `중단 백업이 있으면 중단 때 지운 앱 DB는 재시작이 복원하므로 재시작 전 점검이 막지 않는다`() {
+        val appId = insertApp("app-db", "FE_BE", status = "STOPPED", repoUrl = "team/app-db")
+        manifests.enabled = true
+        val image = "img@sha256:${"d".repeat(64)}"
+        val dropped =
+            jdbcTemplate.queryForObject(
+                "INSERT INTO app_database (app_id, env, status, dropped_at) VALUES (?, 'DEV', 'DROPPED', now()) RETURNING name",
+                String::class.java,
+                appId,
+            )
+        putDatabaseRelease(appId, image, dropped)
+        gitLab.addProject("team/app-db")
+        gitLab.putFile("team/app-db", "gscode.yaml", FakeGitLabClient.MANIFEST_WITH_MIGRATE_ONLY)
+        jenkins.putRun(
+            "app-db-$appId",
+            "$appId-r1",
+            PipelineRun(PipelineStatus.SUCCEEDED, report = PipelineReport(commitSha = "abc1234", imageName = image)),
+        )
+        // 이전 정책으로 중단해 중단 백업이 없으면 지운 DB를 되살릴 수 없다.
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(1) } }
+
+        jdbcTemplate.update(
+            "INSERT INTO lifecycle_event (app_id, event_type, backup_key) VALUES (?, 'STOPPED', ?)",
+            appId,
+            "stopped/$appId/1.dump",
+        )
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(0) } }
+    }
+
+    @Test
     fun `기동 실패 감지는 작업 시작 뒤 주소의 release에서 생긴 실패 원인을 주고, 없으면 null이다`() {
         val appId = insertApp("app-boot", "FE_BE", status = "STOPPED")
         manifests.enabled = true
@@ -343,6 +373,58 @@ class InternalProjectApiTest(
                 content = """{"ownerId": $nextOwnerId}"""
             }.andExpect { error(401, "ERR-COMMON-02") }
         assertEquals(ownerId, ownerOf(appId))
+    }
+
+    @Test
+    fun `앱 Lifecycle 내부 변경 API는 관리자 JWT나 무인증 요청을 받지 않는다`() {
+        for (suffix in listOf("quiesce", "database/delete", "database/restore")) {
+            mockMvc
+                .post("/internal/v1/projects/999/$suffix") {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = "{}"
+                }.andExpect { error(401, "ERR-COMMON-02") }
+            mockMvc
+                .post("/internal/v1/projects/999/$suffix") {
+                    header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(adminId, setOf(PlatformRole.ADMIN)))
+                    contentType = MediaType.APPLICATION_JSON
+                    content = "{}"
+                }.andExpect { error(401, "ERR-COMMON-02") }
+        }
+        mockMvc.delete("/internal/v1/projects/999/purge").andExpect { error(401, "ERR-COMMON-02") }
+    }
+
+    @Test
+    fun `앱 Lifecycle 내부 요청에는 시작 이벤트 ID와 복구 백업 키가 필요하다`() {
+        mockMvc
+            .post("/internal/v1/projects/999/quiesce") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+            }.andExpect { status { isBadRequest() } }
+        mockMvc
+            .post("/internal/v1/projects/999/database/restore") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+                header("X-Operation-Id", "1")
+                contentType = MediaType.APPLICATION_JSON
+                content = "{}"
+            }.andExpect { error(400, "ERR-COMMON-01") }
+    }
+
+    @Test
+    fun `이전 시작 이벤트로 실행을 변경하거나 심사를 취소하지 못한다`() {
+        val appId = insertApp("stale-request", "FE_BE")
+        val eventId =
+            queryForId("INSERT INTO lifecycle_event(app_id,event_type) VALUES ($appId,'STOP_STARTED') RETURNING lifecycle_event_id")
+        mockMvc
+            .put("/internal/v1/projects/$appId/execution") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"env":"PROD","running":false,"operationId":${eventId - 1}}"""
+            }.andExpect { error(409, "ERR-SVC-01") }
+        mockMvc
+            .post("/internal/v1/projects/$appId/publish-requests/cancel") {
+                header(HttpHeaders.AUTHORIZATION, "Bearer ${TestInternalTokens.ops}")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"reason":"중단","operationId":${eventId - 1}}"""
+            }.andExpect { error(409, "ERR-SVC-01") }
     }
 
     private fun deployInfo(projectIds: String): ResultActionsDsl =

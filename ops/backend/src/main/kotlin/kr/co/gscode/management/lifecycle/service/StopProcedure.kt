@@ -3,8 +3,10 @@ package kr.co.gscode.management.lifecycle.service
 import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
+import kr.co.gscode.management.lifecycle.domain.BackupTarget
 import kr.co.gscode.management.lifecycle.domain.LifecycleState
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
@@ -22,9 +24,12 @@ import java.time.LocalDate
  * 중지 절차(기능 명세서 9.3.6). 자동 중지(수행자 없음)와 수동 중지(OPS-06)가 같은 절차를 쓴다.
  *
  * 인증 서버가 중지 시작 기록(`STOP_STARTED`)을 보고 앱 주소를 닫아 사용자 요청과 쓰기를 먼저 막으므로, 서빙 전환 단계는 없다(미결 18).
- * 그 뒤 실행을 멈추고 데이터 권한을 회수한다. 백업은 하지 않는다. 중지된 앱은 데이터가 바뀌지 않으므로 폐기 직전에 백업한다(9.3.5, ADR 0033).
+ * 그 뒤 실행 정지를 확인하고 쓰기를 차단한 뒤 앱 DB를 S3로 백업하고 DB·접속 권한을 회수한다(ADR 0039).
  * 실패로 끝나면 인증 서버가 실패 기록(`STOP_FAILED`)을 보고 주소를 다시 연다.
  * 실행 정지·권한 회수는 주소가 이미 닫혔으므로, 실패하면 작업을 열어 둔 채 재시도한다.
+ * 실행 정지를 요청하기 직전에 진행 표식([ExecutionProgress.markStopped])을 남긴다. 리더가 바뀌어 처음 단계부터 다시 실행해도
+ * 표식이 있으면 대상 재확인·심사 취소·사전 점검을 건너뛰므로, 이미 멈추거나 DB를 지운 앱을 실패로 닫아 주소를 다시 열지 않는다.
+ * 그 뒤 단계는 모두 재시도로만 끝난다.
  * 알림(9단계)은 결과 기록과 같은 트랜잭션에서 보낸다. 성공은 [complete], 실패는 [failed]에서 보내므로 기록이 롤백되면 알림도 남지 않는다.
  */
 @Component
@@ -35,6 +40,8 @@ class StopProcedure(
     private val notificationSender: NotificationSender,
     private val entityManager: EntityManager,
     private val clock: Clock,
+    private val appBackup: AppBackup,
+    private val progress: ExecutionProgress,
 ) : OperationProcedure {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -42,17 +49,23 @@ class StopProcedure(
 
     override val steps =
         listOf(
-            OperationStep("CANCEL_REVIEW", ::cancelReview),
             OperationStep("CONFIRM_TARGET", ::confirmTarget),
+            OperationStep("CANCEL_REVIEW", ::cancelReview),
+            OperationStep("PRECHECK", ::precheck),
             OperationStep("STOP_EXECUTION", ::stopExecution),
+            OperationStep("QUIESCE", ::quiesce),
+            OperationStep("BACKUP", ::backup),
+            OperationStep("DELETE_DATA", ::deleteData),
             OperationStep("REVOKE_ACCESS", ::revokeAccess),
         )
 
     override fun complete(operation: RunningOperation): Completion {
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.STOPPED)
         notifyStopped(operation)
-        return Completion()
+        return Completion(backupKey = appBackup.findBackup(operation))
     }
+
+    override fun failureBackupKey(operation: RunningOperation): String? = appBackup.findBackup(operation)
 
     /**
      * 실패 알림(9.3.6): 관리자에게 실패 단계와 원인을 보낸다.
@@ -80,7 +93,7 @@ class StopProcedure(
         val actor = operation.actorId?.let { checkNotNull(entityManager.find(Member::class.java, it)) }
         val cause =
             if (actor == null) {
-                "사용 확인에 응답이 없어 자동으로 중단했습니다.\n사유: 무응답"
+                "30일간 사용되지 않아 자동으로 중단했습니다."
             } else {
                 "관리자가 중단했습니다.\n중단한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
             }
@@ -88,7 +101,7 @@ class StopProcedure(
         notificationSender.send(
             NotificationMessage.forApp(
                 NotificationMessage.title("중단", app.name),
-                "$cause\n비활성 예정일: $disposeOn(7일 전에 다시 알립니다. 비활성으로 바꾸면 데이터를 백업한 뒤 지웁니다)\n다시 쓰려면 관리자에게 재시작을 요청하세요.",
+                "$cause\n앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: $disposeOn\n다시 쓰려면 관리자에게 복구를 요청하세요.",
                 operation.appId,
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = actor == null),
@@ -102,10 +115,10 @@ class StopProcedure(
 
     /** 심사 중(승인 대기)이면 공개 요청 취소를 요청한다. 보완 요청 뒤라 승인 대기가 없거나 이미 끝났으면 건너뛴다. */
     private fun cancelReview(operation: RunningOperation): StepResult {
-        if (!appRuntimeRepository.hasPendingReview(operation.appId)) return StepResult.Next
+        if (alreadyStopping(operation) || !appRuntimeRepository.hasPendingReview(operation.appId)) return StepResult.Next
         val reason = listOfNotNull("앱 중단으로 자동 취소", operation.reason).joinToString(": ")
         return log.callStep(operation, "배포 플랫폼에 심사 취소를 요청하지 못했습니다") {
-            deploymentRuntimeClient.cancelReview(operation.appId, reason, operation.actorId)
+            deploymentRuntimeClient.cancelReview(operation.appId, reason, operation.actorId, operation.startedEventId)
         }
     }
 
@@ -114,21 +127,61 @@ class StopProcedure(
      * 주소가 닫힌 뒤라 이후로는 접속이 생기지 않고 연장은 진행 중 작업이라 막히므로, 이 뒤로는 대상이 바뀌지 않는다.
      */
     private fun confirmTarget(operation: RunningOperation): StepResult {
-        if (operation.actorId != null) return StepResult.Next
-        if (state(operation).autoStopTarget) return StepResult.Next
+        if (operation.actorId != null || alreadyStopping(operation)) return StepResult.Next
+        if (state(operation).autoStopTarget &&
+            !lifecycleStateService.hasRecentAccess(operation.appId, LocalDate.now(clock))
+        ) {
+            return StepResult.Next
+        }
         return StepResult.Fail("자동 중단 대상이 아닙니다(접속·연장·심사 등)")
     }
 
     private fun stopExecution(operation: RunningOperation): StepResult {
+        // 실행 정지·DB 삭제처럼 되돌리기 어려운 단계에 들어선다는 표식. 이 뒤로는 앞 단계가 작업을 실패로 닫지 않는다.
+        progress.markStopped(operation)
         val app = runtime(operation)
         if (!app.hasExecution) return StepResult.Next
         return log.callStep(operation, "배포 플랫폼에 실행 정지를 요청하지 못했습니다", { StepResult.Retry(it) }) {
-            app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = false) }
+            app.environments.forEach { deploymentRuntimeClient.setExecution(app.appId, it, running = false, operation.startedEventId) }
         }
     }
 
     private fun revokeAccess(operation: RunningOperation): StepResult =
         log.callStep(operation, "데이터 권한을 회수하지 못했습니다", { StepResult.Retry(it) }) { appRuntimeRepository.revokeDataAccess(operation.appId) }
+
+    private fun precheck(operation: RunningOperation): StepResult {
+        if (alreadyStopping(operation) ||
+            !appRuntimeRepository.hasAppDatabase(operation.appId) ||
+            appBackup.findBackup(operation) != null
+        ) {
+            return StepResult.Next
+        }
+        return log.callStep(operation, "앱 DB 백업 사전 점검에 실패했습니다") { appBackup.precheck(operation.appId, BackupTarget.APP_DB) }
+    }
+
+    private fun quiesce(operation: RunningOperation): StepResult =
+        log.callStep(operation, "실행 정지 반영과 쓰기 차단을 기다립니다", { StepResult.Retry(it) }) {
+            deploymentRuntimeClient.quiesceApp(operation.appId, operation.startedEventId)
+        }
+
+    private fun backup(operation: RunningOperation): StepResult {
+        if (!appRuntimeRepository.hasAppDatabase(operation.appId) || appBackup.findBackup(operation) != null) return StepResult.Next
+        return log.callStep(operation, "앱 DB 백업에 실패했습니다", { StepResult.Retry(it) }) {
+            appBackup.backup(operation, BackupTarget.APP_DB)
+        }
+    }
+
+    private fun deleteData(operation: RunningOperation): StepResult =
+        log.callStep(operation, "백업한 앱 DB를 삭제하지 못했습니다", { StepResult.Retry(it) }) {
+            deploymentRuntimeClient.deleteAppDatabases(
+                operation.appId,
+                appBackup.findBackup(operation),
+                operation.startedEventId,
+            )
+        }
+
+    /** 이 작업이 이미 실행 정지를 요청했는지. 리더가 바뀌어 다시 실행할 때 앞 단계를 건너뛰는 기준이다. */
+    private fun alreadyStopping(operation: RunningOperation): Boolean = progress.findStopped(operation) != null
 
     private fun state(operation: RunningOperation): LifecycleState =
         checkNotNull(lifecycleStateService.find(operation.appId, LocalDate.now(clock))) { "앱이 없습니다. appId=${operation.appId}" }
@@ -137,8 +190,8 @@ class StopProcedure(
         checkNotNull(appRuntimeRepository.find(operation.appId)) { "앱이 없습니다. appId=${operation.appId}" }
 
     private companion object {
-        /** 중지가 끝난 뒤 폐기까지의 날 수(기능 명세서 9.3.9, `S + 30`) */
-        const val DISPOSE_AFTER_DAYS = 30L
+        /** 중단이 끝난 뒤 삭제까지의 날 수(기능 명세서 9.3.9, `S + 90`) */
+        const val DISPOSE_AFTER_DAYS = 90L
 
         val FAILED_STEP_LABEL =
             mapOf(

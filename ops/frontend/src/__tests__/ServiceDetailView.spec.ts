@@ -5,6 +5,7 @@ import ServiceDetailView from '@/views/ServiceDetailView.vue'
 import { ApiError } from '@/api/client'
 import type * as lifecycleApi from '@/api/lifecycle'
 import {
+  deleteService,
   extendService,
   getLifecycleEvents,
   restartService,
@@ -61,6 +62,7 @@ vi.mock('@/api/member', () => ({
 }))
 
 vi.mock('@/api/lifecycle', () => ({
+  deleteService: vi.fn<typeof lifecycleApi.deleteService>(),
   getLifecycleEvents: vi.fn<typeof lifecycleApi.getLifecycleEvents>(),
   stopService: vi.fn<typeof lifecycleApi.stopService>(),
   restartService: vi.fn<typeof lifecycleApi.restartService>(),
@@ -329,11 +331,11 @@ describe('ServiceDetailView 상세 정보', () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).not.toContain('정리 상태')
-    expect(wrapper.text()).not.toContain('감지일')
+    expect(wrapper.text()).not.toContain('예고 시작일')
     expect(wrapper.text()).not.toContain('미접속')
   })
 
-  it('중단된 앱은 비활성 예정일을 보여주고, 백업은 비활성 전이라 보여주지 않는다', async () => {
+  it('중단된 앱은 삭제 예정일을 보여주고, 백업은 비활성 전이라 보여주지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'STOPPED',
@@ -349,12 +351,12 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('비활성 예정일')
+    expect(wrapper.text()).toContain('삭제 예정일')
     expect(wrapper.text()).toContain('11.18 (D-30)')
-    expect(wrapper.text()).not.toContain('백업')
+    expect(wrapper.text()).toContain('백업 없음')
   })
 
-  it('백업 대상이 없는 앱이 비활성이 되면 백업 삭제일과 백업 없음을 보여준다', async () => {
+  it('백업 대상이 없는 앱이 비활성이 되면 이전 백업 만료일과 백업 없음을 보여준다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({
       ...DETAIL,
       status: 'DISPOSED',
@@ -370,8 +372,8 @@ describe('ServiceDetailView 상세 정보', () => {
     })
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('백업 삭제일')
-    expect(wrapper.text()).toContain('비활성 전 백업')
+    expect(wrapper.text()).toContain('이전 백업 만료일')
+    expect(wrapper.text()).toContain('보관한 데이터 백업')
     expect(wrapper.text()).toContain('백업 없음')
   })
 
@@ -829,6 +831,35 @@ describe('ServiceDetailView 담당 현업자 변경', () => {
   })
 })
 
+describe('ServiceDetailView 영구 삭제', () => {
+  it('중단 앱의 삭제는 복구 불가를 안내하고 사유 확인 후 요청한다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      status: 'STOPPED',
+      allowedActions: ['RESTART', 'DELETE'],
+    })
+    vi.mocked(deleteService).mockResolvedValue(started(12, 'DISPOSE'))
+    const wrapper = await mountView()
+    await openDialog('서비스 삭제')
+    expect(document.body.textContent).toContain('삭제 후에는 복구할 수 없습니다.')
+    buttonByText('영구 삭제')?.click()
+    await flushPromises()
+    expect(deleteService).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('삭제 사유를 입력하세요.')
+    await typeReason('  업무 종료  ')
+    buttonByText('영구 삭제')?.click()
+    await flushPromises()
+    expect(deleteService).toHaveBeenCalledWith(12, '업무 종료')
+    expect(wrapper.text()).toContain('영구 삭제를 시작했습니다.')
+  })
+
+  it('삭제 권한이 없는 앱에는 삭제 버튼을 그리지 않는다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, allowedActions: ['STOP'] })
+    await mountView()
+    expect(buttonByText('서비스 삭제')).toBeUndefined()
+  })
+})
+
 describe('ServiceDetailView 서비스 중지', () => {
   it('할 수 있는 동작에 중지가 없으면 중지 버튼을 그리지 않는다', async () => {
     vi.mocked(getServiceDetail).mockResolvedValue({ ...DETAIL, allowedActions: [] })
@@ -937,7 +968,7 @@ describe('ServiceDetailView 재시작', () => {
     vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
     await mountView()
 
-    expect(buttonByText('서비스 재시작')).toBeDefined()
+    expect(buttonByText('서비스 복구')).toBeDefined()
     expect(buttonByText('서비스 중단')).toBeUndefined()
     expect(buttonByText('사용 기간 연장')).toBeUndefined()
   })
@@ -946,14 +977,14 @@ describe('ServiceDetailView 재시작', () => {
     vi.mocked(getServiceDetail).mockResolvedValue(STOPPED_DETAIL)
     vi.mocked(restartService).mockResolvedValue(started(12, 'RESTART'))
     const wrapper = await mountView()
-    await openDialog('서비스 재시작')
+    await openDialog('서비스 복구')
 
     expect(document.querySelector('#action-reason')).toBeNull()
-    buttonByText('재시작')?.click()
+    buttonByText('복구')?.click()
     await flushPromises()
 
     expect(restartService).toHaveBeenCalledWith(12)
-    expect(wrapper.text()).toContain('재시작을 요청했습니다.')
+    expect(wrapper.text()).toContain('복구를 요청했습니다.')
   })
 
   it('재시작 전 점검에서 띄울 수 없는 환경이 있으면(409 ERR-SVC-03) 환경마다 이유와 할 일을 보여 준다', async () => {
@@ -968,9 +999,9 @@ describe('ServiceDetailView 재시작', () => {
       ),
     )
     const wrapper = await mountView()
-    await openDialog('서비스 재시작')
+    await openDialog('서비스 복구')
 
-    buttonByText('재시작')?.click()
+    buttonByText('복구')?.click()
     await flushPromises()
 
     expect(wrapper.find('[role="alert"]').text()).toBe(
@@ -1000,7 +1031,7 @@ describe('ServiceDetailView 재시작', () => {
       await flushPromises()
 
       expect(wrapper.find('[role="alert"]').text()).toBe(
-        '재시작하지 못했습니다. 처리 이력에서 실패 단계를 확인하세요.',
+        '복구하지 못했습니다. 처리 이력에서 실패 단계를 확인하세요.',
       )
     } finally {
       vi.useRealTimers()
@@ -1020,7 +1051,7 @@ describe('ServiceDetailView 백업 복구', () => {
     vi.mocked(restoreService).mockResolvedValue(started(12, 'RESTORE'))
     const wrapper = await mountView()
 
-    expect(buttonByText('서비스 재시작')).toBeUndefined()
+    expect(buttonByText('서비스 복구')).toBeUndefined()
     await openDialog('백업으로 복구')
     expect(document.body.textContent).toContain('재시작하면 다시 쓸 수 있습니다')
     expect(document.querySelector('#action-reason')).toBeNull()

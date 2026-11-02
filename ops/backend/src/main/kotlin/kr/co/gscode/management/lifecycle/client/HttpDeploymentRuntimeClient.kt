@@ -29,6 +29,38 @@ class HttpDeploymentRuntimeClient(
 ) : DeploymentRuntimeClient {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    override fun setExecution(
+        projectId: Long,
+        env: AppEnv,
+        running: Boolean,
+        operationId: Long,
+    ) {
+        restClient
+            .put()
+            .uri("/internal/v1/projects/{projectId}/execution", projectId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("env" to env.name, "running" to running, "operationId" to operationId))
+            .retrieve()
+            .toBodilessEntity()
+    }
+
+    override fun cancelReview(
+        projectId: Long,
+        reason: String,
+        actorId: Long?,
+        operationId: Long,
+    ) {
+        restClient
+            .post()
+            .uri(
+                "/internal/v1/projects/{projectId}/publish-requests/cancel",
+                projectId,
+            ).contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("reason" to reason, "actorId" to actorId, "operationId" to operationId))
+            .retrieve()
+            .toBodilessEntity()
+    }
+
     private val restClient =
         RestClient
             .builder()
@@ -36,6 +68,12 @@ class HttpDeploymentRuntimeClient(
             .requestFactory(
                 timeoutRequestFactory(CONNECT_TIMEOUT, READ_TIMEOUT),
             ).defaultHeaders { it.setBearerAuth(properties.internalToken) }
+            .build()
+
+    private val databaseClient =
+        restClient
+            .mutate()
+            .requestFactory(timeoutRequestFactory(CONNECT_TIMEOUT, Duration.ofMinutes(12)))
             .build()
 
     override fun cancelReview(
@@ -113,6 +151,60 @@ class HttpDeploymentRuntimeClient(
         restClient
             .delete()
             .uri("/internal/v1/projects/{projectId}/resources", projectId)
+            .retrieve()
+            .toBodilessEntity()
+    }
+
+    override fun deleteAppDatabases(
+        projectId: Long,
+        backupKey: String?,
+        operationId: Long,
+    ) {
+        databaseClient
+            .post()
+            .uri("/internal/v1/projects/{projectId}/database/delete", projectId)
+            .header("X-Operation-Id", operationId.toString())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("backupKey" to backupKey))
+            .retrieve()
+            .toBodilessEntity()
+    }
+
+    override fun quiesceApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        restClient
+            .post()
+            .uri("/internal/v1/projects/{projectId}/quiesce", projectId)
+            .header("X-Operation-Id", operationId.toString())
+            .retrieve()
+            .toBodilessEntity()
+    }
+
+    override fun restoreAppDatabases(
+        projectId: Long,
+        backupKey: String,
+        operationId: Long,
+    ) {
+        databaseClient
+            .post()
+            .uri("/internal/v1/projects/{projectId}/database/restore", projectId)
+            .header("X-Operation-Id", operationId.toString())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(mapOf("backupKey" to backupKey))
+            .retrieve()
+            .toBodilessEntity()
+    }
+
+    override fun purgeApp(
+        projectId: Long,
+        operationId: Long,
+    ) {
+        databaseClient
+            .delete()
+            .uri("/internal/v1/projects/{projectId}/purge", projectId)
+            .header("X-Operation-Id", operationId.toString())
             .retrieve()
             .toBodilessEntity()
     }

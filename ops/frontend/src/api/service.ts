@@ -112,7 +112,7 @@ export type Stage = 'ACTIVE' | 'INACTIVE' | 'STOPPED' | 'ARCHIVED' | 'DISPOSED'
 export type BackupTarget = 'NONE' | 'SHARED_DB_TABLES' | 'POD_DB' | 'APP_DB'
 
 /** 요청한 사람이 지금 할 수 있는 동작. 승인자는 항상 빈 배열입니다. */
-export type AppAction = 'STOP' | 'RESTART' | 'RESTORE' | 'EXTEND' | 'CHANGE_OWNER'
+export type AppAction = 'STOP' | 'RESTART' | 'RESTORE' | 'DELETE' | 'EXTEND' | 'CHANGE_OWNER'
 
 /** OPS-10 상세의 환경 패널 하나 */
 export interface EnvironmentDetail {
@@ -129,9 +129,9 @@ export interface EnvironmentDetail {
 /** OPS-10 상세의 정리 박스 */
 export interface LifecycleBox {
   stage: Stage
-  /** 단계 진입일(비활성이면 감지일) */
+  /** 단계 진입일(미접속이면 중단 예고 시작일) */
   enteredOn: string | null
-  /** 응답 기한 / 보관 예정일 / 폐기 예정일 / 백업 삭제일. 가동 중이거나 알림 전이면 null */
+  /** 중단 예정일 / 삭제 예정일 / 이전 백업 만료일. 가동 중이거나 예고 전이면 null */
   nextStageOn: string | null
   daysLeft: number | null
   notifiedOn: string | null

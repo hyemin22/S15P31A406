@@ -12,13 +12,13 @@ export const TYPE_LABEL: Record<AppType, string> = {
   FE_BE_DB: '프론트엔드 + 백엔드 + DB',
 }
 
-/** 저장 상태(API 명세서 `AppStatus`) 배지. `ARCHIVED`는 정리 2단계 전에 보관된 앱입니다. */
+/** 저장 상태(API 명세서 `AppStatus`) 배지. `ARCHIVED`는 정리 2단계 전에 보관된 앱으로, 지금은 중단과 같이 다뤄 「중단」으로 보여 줍니다. */
 export const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
   DEVELOPING: { label: '개발 중', tone: 'info' },
   OPERATING: { label: '운영 중', tone: 'success' },
   STOPPED: { label: '중단', tone: 'neutral' },
-  ARCHIVED: { label: '보관', tone: 'neutral' },
-  DISPOSED: { label: '비활성', tone: 'neutral' },
+  ARCHIVED: { label: '중단', tone: 'neutral' },
+  DISPOSED: { label: '삭제', tone: 'neutral' },
 }
 
 /** 헬스(API 명세서 `Health`) 배지 */
@@ -33,8 +33,8 @@ export const HEALTH_INFO: Record<Health, { label: string; tone: StatusTone }> = 
 /** 비동기 작업(API 명세서 `Operation`) 이름. `ARCHIVE`는 지난 기록에만 있습니다. */
 export const OPERATION_LABEL: Record<Operation, string> = {
   STOP: '중단',
-  RESTART: '재시작',
+  RESTART: '복구',
   ARCHIVE: '보관',
   RESTORE: '백업 복구',
-  DISPOSE: '비활성화',
+  DISPOSE: '삭제',
 }

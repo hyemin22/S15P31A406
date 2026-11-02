@@ -50,6 +50,85 @@ class AppDatabaseIntegrationTest(
     private var templateId = 0L
     private var ownerId = 0L
 
+    @Test
+    fun `중단 백업은 원래 공개와 확인용 DB 이름 및 제한 계정 권한으로 복구하고 재시도해도 덮어쓰지 않는다`() {
+        requirePgTools()
+        val service = service()
+        val appId = insertApp()
+        service.prepareApp(appId)
+        val dev = service.createTestDatabase(appId, "$appId-stopped")
+        connect(dev.name, appId, AppDbEnv.DEV, AppDbAccount.ADMIN).use {
+            it.execute("CREATE TABLE items(id int PRIMARY KEY)")
+            it.execute("INSERT INTO items VALUES (1)")
+        }
+        service.activate(dev.id)
+        val prod = service.reserve(appId, AppDbEnv.PROD)
+        service.build(prod.id, dev.id)
+        service.activate(prod.id)
+        connect(prod.name, appId, AppDbEnv.PROD, AppDbAccount.RW).use { it.execute("INSERT INTO items VALUES (2)") }
+        service.quiesce(appId)
+        val key = "stopped/$appId/999.dump"
+        val file = Files.createTempFile("stopped-roundtrip-", ".dump")
+        try {
+            runtime().tools.dump(runtime().connector.endpoint(prod.name, AppDbNames.role(appId, AppDbEnv.PROD, AppDbAccount.ADMIN)), file)
+            runtime().tools.verify(file)
+            backups.put(key, file)
+        } finally {
+            Files.deleteIfExists(file)
+        }
+        service.deleteApp(appId)
+        service.restoreStopped(appId, listOf(prod.name, dev.name), key)
+        assertEquals(AppDatabaseStatus.ACTIVE, repository().get(prod.id).status)
+        assertEquals(AppDatabaseStatus.ACTIVE, repository().get(dev.id).status)
+        connect(dev.name, appId, AppDbEnv.DEV, AppDbAccount.RW).use { assertEquals(2, it.count("SELECT count(*) FROM items")) }
+        connect(prod.name, appId, AppDbEnv.PROD, AppDbAccount.RW).use {
+            assertEquals(2, it.count("SELECT count(*) FROM items"))
+            it.execute("INSERT INTO items VALUES (3)")
+        }
+        service.restoreStopped(appId, listOf(prod.name, dev.name), key)
+        connect(prod.name, appId, AppDbEnv.PROD, AppDbAccount.RW).use { assertEquals(3, it.count("SELECT count(*) FROM items")) }
+        assertTrue(backups.objects.containsKey(key)) // 백업 삭제는 운영 관리의 성공 커밋 뒤 별도 정리기가 한다.
+    }
+
+    @Test
+    fun `중단 DB 재예약도 용량 한도를 검사하고 실패하면 DROPPED 상태를 유지한다`() {
+        val service = service()
+        val appId = insertApp()
+        service.prepareApp(appId)
+        val target = service.createTestDatabase(appId, "$appId-restore-full")
+        service.activate(target.id)
+        service.deleteApp(appId)
+        val limited = service(appShare = DataSize.ofMegabytes(500))
+        val other = insertApp()
+        limited.prepareApp(other)
+        limited.createTestDatabase(other, "$other-occupy")
+        val failure = assertFailsWith<BusinessException> { limited.restoreStopped(appId, listOf(target.name), "stopped/$appId/999.dump") }
+        assertEquals(ErrorCode.APP_DB_SPACE_EXHAUSTED, failure.errorCode)
+        assertEquals(AppDatabaseStatus.DROPPED, repository().get(target.id).status)
+        assertFalse(runtime().provisioner.databaseExists(target.name))
+    }
+
+    @Test
+    fun `중단 백업 전 앱 연결을 끊고 늦게 열린 관리자 연결의 쓰기도 차단한다`() {
+        val service = service()
+        val appId = insertApp()
+        service.prepareApp(appId)
+        val database = service.createTestDatabase(appId, "$appId-stop")
+        connect(database.name, appId, AppDbEnv.DEV, AppDbAccount.ADMIN).use {
+            it.execute("CREATE TABLE items(id int)")
+            it.execute("INSERT INTO items VALUES (1)")
+        }
+        service.activate(database.id)
+        service.quiesce(appId)
+        assertSqlState("42501") { connect(database.name, appId, AppDbEnv.DEV, AppDbAccount.RW).close() }
+        connect(database.name, appId, AppDbEnv.DEV, AppDbAccount.ADMIN).use {
+            assertEquals(1, it.count("SELECT count(*) FROM items"))
+            assertSqlState("25006") { it.execute("INSERT INTO items VALUES (2)") }
+        }
+        service.deleteApp(appId)
+        assertEquals(AppDatabaseStatus.DROPPED, repository().get(database.id).status)
+    }
+
     @BeforeEach
     fun setUp() {
         ensureProvisioner()

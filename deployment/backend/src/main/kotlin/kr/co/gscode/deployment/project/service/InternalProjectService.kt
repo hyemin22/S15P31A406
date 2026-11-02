@@ -113,8 +113,10 @@ class InternalProjectService(
         projectId: Long,
         env: RouteEnv,
         running: Boolean,
+        operationId: Long? = null,
     ) {
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        if (!appRepository.matchesLifecycleOperation(projectId, operationId)) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
         deployManifestService.setRunning(app, env, running)?.reference?.let {
             app.developImageName = it
             accessCache.appsChanged()
@@ -147,8 +149,10 @@ class InternalProjectService(
         projectId: Long,
         reason: String,
         actorId: Long?,
+        operationId: Long? = null,
     ) {
         appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
+        if (!appRepository.matchesLifecycleOperation(projectId, operationId)) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
             throw BusinessException(ErrorCode.APP_DB_PROMOTION_IN_PROGRESS)
         }

@@ -49,7 +49,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_db_account` | `RW`, `ADMIN` | `app_sql_audit.account` |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
-| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009) | `lifecycle_event.event_type` (운영 관리 전용) |
+| `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0015), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0015), `EXECUTION_STOPPED`(중단의 실행 정지 진행 표식, 0015) | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용), `app_database.env`, `app_sql_audit.env` |
 | `app_health_status` | `STARTING`, `HEALTHY`, `UNHEALTHY`, `UNKNOWN` | `app_health.health` (운영 관리 전용) |
 
@@ -63,7 +63,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `OPERATING` | 운영 중 | 공개 배포 완료. 인증 서버는 운영 중인 앱의 공개 주소를 로그인한 사내 사용자 모두에게 엽니다. | 첫 공개 배포 승인(개발 pod를 운영 pod로 승격), 재시작 |
 | `STOPPED` | 중지 | 서비스를 내렸지만 바로 재시작할 수 있습니다. 데이터·자원은 그대로 남습니다. | 관리자 수동 중지, 비활성 알림 후 7일 무응답 |
 | `ARCHIVED` | 보관 | 쓰지 않습니다. 지난 기록에만 남습니다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). | — |
-| `DISPOSED` | 폐기 | 마지막 단계. 백업한 뒤 실행 자원·앱 데이터·비밀정보를 지웁니다. 도메인·저장소는 폐기 자원 정리(#123)가 회수합니다. | 중지 30일 후, 프로젝트 삭제·이관 |
+| `DISPOSED` | 삭제 | 신규 정책은 전용 리소스를 정리하고 PURGED도 기록해 복구 불가. 이전 비활성 앱은 기존 복구 기한 유지 | 중단 90일 후 또는 관리자 영구 삭제, 프로젝트 삭제·이관 |
 
 ### 최근 확인용 배포 상태
 
@@ -266,7 +266,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `size_bytes` | BIGINT | | | 마지막으로 잰 크기(`pg_database_size`, 바이트). 1분마다 잽니다. |
 | `size_measured_at` | TIMESTAMPTZ | | | 크기를 잰 일시 |
 | `migration_duration_ms` | INTEGER | | | 마이그레이션이 걸린 시간(밀리초, Flyway initContainer 시작~종료). 적용할 마이그레이션이 없었으면 비어 있습니다. 30초를 넘으면 경고합니다(ADR 14절). |
-| `backup_key` | VARCHAR(500) | | | 지우기 전 백업의 S3 키(`backup/{앱 ID}/db/{DB 이름}.dump`). 공개 DB만 백업합니다. |
+| `backup_key` | VARCHAR(500) | | | 지우기 전 백업의 S3 키(`backup/{앱 ID}/db/{DB 이름}.dump`). 공개 DB만 백업합니다. 중단 때 지운 DB는 비어 있고, 중단 백업 키는 `lifecycle_event.backup_key`에 둡니다. |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 만든(예약한) 일시 |
 | `dropped_at` | TIMESTAMPTZ | | | 지운 일시. `DROPPED`일 때만 있습니다(`ck_app_database_dropped`). |
 
@@ -307,8 +307,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `event_type` | `lifecycle_event_type` | ✔ | | 이벤트 종류 |
 | `actor_id` | BIGINT | | | 수행자 회원 ID (FK → `member`). 시스템이 기록하면 비어 있습니다. |
 | `detail` | TEXT | | | 사유·실패 단계·이전/새 담당자 등 |
-| `backup_key` | VARCHAR(500) | | | 폐기 직전에 만든 백업의 S3 키(`DISPOSED`, 백업 뒤 실패한 `DISPOSE_FAILED`). 2단계(ADR 0033) 전 기록은 `STOPPED`에 있습니다. 상세의 "백업"은 이 중 가장 최근 값입니다. |
-| `respond_until` | DATE | | | 응답 기한(`OWNER_NOTIFIED`만, KST 날짜) |
+| `backup_key` | VARCHAR(500) | | | 중단 때 만든 앱 DB 백업의 S3 키(`STOPPED`, 백업 뒤 실패한 `STOP_FAILED`. `stopped/{앱 ID}/{작업 ID}.dump`)와, 재시작 뒤 그 백업을 지운 `BACKUP_DELETED`의 대상 키. 이전 정책의 비활성 백업은 `DISPOSED`·`DISPOSE_FAILED`(`backup/…`)에 있습니다. 상세의 "백업"은 아직 지우지 않은 가장 최근 값입니다. |
+| `respond_until` | DATE | | | 중단 예정일(`OWNER_NOTIFIED`만, KST 날짜. 예고 + 7일과 미접속 30일째 중 늦은 날) |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 기록 일시(단계 진입 시각) |
 | `failed_step` | VARCHAR(50) | | | 실패 단계(`*_FAILED`만, API의 `failedStep` 값). 원인 설명은 `detail` |
 
@@ -441,3 +441,7 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 ## 원본 DDL
 
 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나입니다. ERD 도구에서 내보낸 DDL(공통 테이블)에 인증 서버의 회원 수정일시 트리거와 운영 관리 전용 객체를 더한 것이며, 빈 DB에 한 번 실행합니다(`CREATE TYPE`과 FK 추가는 다시 실행하면 실패합니다). 열거형은 `CREATE TYPE ... AS ENUM`으로 만들고, PostgreSQL에는 컬럼 단위 `ON UPDATE`가 없어서 `updated_at`은 트리거로 갱신합니다. 이미 있는 DB에 적용할 변경 SQL은 [DB 변경 이력](db-changes/README.md)에 있습니다.
+
+### 2026-10-30 Lifecycle 변경(0015)
+
+새 정책은 미접속 30일 중단·중단 90일 뒤 삭제이고, 중단·삭제 모두 7일 전에 담당자와 관리자에게 알린 뒤 알림 7일 뒤보다 앞당기지 않습니다. 중단은 앱 DB를 `stopped/`로 백업한 뒤 지우고 정의·이미지·설정을 보존합니다. 재시작(RESTART)은 DB를 복원한 뒤 같은 이미지로 실행하고, 성공하면 중단 백업을 지운 뒤 `BACKUP_DELETED`를 남깁니다. `EXECUTION_RESUMED`는 재시작의 최초 실행 재개 시각(리더가 바뀌어도 기동 기한을 늘리지 않음), `EXECUTION_STOPPED`는 중단의 실행 정지 진행 표식(다시 실행해도 이미 멈춘 앱을 실패로 닫지 않음)입니다. 최종 삭제는 `DISPOSED`와 `PURGED`를 함께 기록하므로 복구할 수 없습니다. 새 테이블·컬럼은 없고 이벤트 열거형과 `ops_app_lifecycle` 판정만 바뀝니다. 운영 적용 상태는 [DB 변경 0015](db-changes/0015-2026-10-30-stop-backup-delete.md)를 따릅니다.

@@ -104,7 +104,12 @@ class ServiceQueryRepository(
             conditions += "b.status <> 'DISPOSED'"
         } else {
             conditions += "b.status IN (:statuses)"
-            params["statuses"] = filter.statuses.map { it.name }
+            // 이전 보관(ARCHIVED) 앱은 중단과 같이 다루므로 중단을 고르면 함께 준다.
+            params["statuses"] =
+                filter.statuses
+                    .flatMap { if (it == AppStatus.STOPPED) listOf(it, AppStatus.ARCHIVED) else listOf(it) }
+                    .distinct()
+                    .map { it.name }
         }
         filter.types?.let {
             conditions += "b.type IN (:types)"

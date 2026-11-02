@@ -75,6 +75,8 @@ class FakeDeployManifestStore : DeployManifestStore {
 
     override fun findCreatingCommit(path: String): ManifestCommit? = commits.firstOrNull { path in it.paths }?.commit
 
+    override fun findLatestCommit(path: String): ManifestCommit? = commits.lastOrNull { path in it.paths }?.commit
+
     override fun isAncestor(
         ancestor: String,
         descendant: String,
