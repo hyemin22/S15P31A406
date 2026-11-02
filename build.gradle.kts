@@ -41,6 +41,9 @@ subprojects {
 
         tasks.withType<Test>().configureEach {
             useJUnitPlatform()
+            // 테스트가 모듈 밖 파일(common/db/schema.sql, development-guardrail/policies 등)을 읽어 입력을 모두 선언하지 못했으므로,
+            // 빌드 캐시(CI, S15P31A406-416)에서 결과를 가져오지 않고 늘 실행합니다. 컴파일·ktlint만 캐시합니다.
+            outputs.cacheIf { false }
         }
     }
 }
