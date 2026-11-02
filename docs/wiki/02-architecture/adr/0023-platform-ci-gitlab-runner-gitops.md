@@ -30,9 +30,9 @@
 ## 결정
 
 - 플랫폼 자체의 CI/CD는 **GitLab CI**로 하고, Runner는 **SSAFY EC2에 Ansible로 띄운 프로젝트 전용 Runner**(Docker executor, 태그 `gscode-platform`·`gscode-platform-light`)를 씁니다. 현업자 앱의 CI는 지금처럼 Jenkins가 맡습니다.
-  - 대기를 줄이려고 팀원 맥북(Apple Silicon, Docker Desktop)을 추가 Runner로 둡니다. 태그는 `gscode-platform-light`만 붙입니다(S15P31A406-414, 2026-11-02).
-  - 맥북 Docker Desktop에서는 Testcontainers의 Ryuk 연결이 간헐적으로 실패합니다. 그래서 Testcontainers를 쓰는 잡(`auth`, `deployment-backend`, `ops-backend`, `deployment-app-db-tests`)은 기본 태그 `gscode-platform`으로 EC2만 맡습니다.
-  - 나머지 잡(프론트엔드·가드레일·이미지 빌드·release·배포)은 `gscode-platform-light`로 두 Runner가 나눠 맡습니다.
+  - 대기를 줄이려고 팀원 맥북(Apple Silicon, Docker Desktop, 동시 4)을 추가 Runner로 둡니다. 태그는 EC2와 같이 둘 다 붙여 모든 잡을 나눠 맡습니다(S15P31A406-414, 2026-11-02).
+  - Testcontainers를 쓰지 않는 잡(프론트엔드·가드레일·이미지 빌드·release·배포)에는 `gscode-platform-light`를 붙여 둡니다. 어느 Runner에서 Testcontainers가 안 되면 그 Runner의 태그를 `gscode-platform-light`만 남겨 백엔드 테스트 잡(`auth`, `deployment-backend`, `ops-backend`, `deployment-app-db-tests`)을 뺍니다.
+  - 맥북 Docker Desktop에서는 Testcontainers가 호스트 포트를 비워 연 포트를 VM이 아니라 macOS 쪽에 엽니다. 그래서 job 컨테이너(host 네트워크)에서 `127.0.0.1`로는 닿지 않아 Ryuk 연결이 실패했습니다. 맥북 Runner의 `config.toml`에 `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`을 넣어 해결했습니다.
 - MR과 `develop`: 바뀐 모듈만 컴파일·ktlint·테스트(Testcontainers), 프론트 린트·타입 검사·단위 테스트·빌드를 돌립니다. Dockerfile을 고친 MR은 arm64 이미지가 빌드되는지도 봅니다.
   - 가드레일(`development-guardrail/`)을 고친 MR은 가드레일 자체 테스트(`development-guardrail/tests/`: 배포 스킬 계약, 규칙 파일 형식, 템플릿 동기화 스크립트)를 Python 표준 라이브러리로 돌립니다(`guardrail-tests`, S15P31A406-248). 배포 스킬 계약 테스트가 읽는 배포 플랫폼 백엔드 소스(`deployment/backend/src/main/kotlin/`)와 Jenkins 파이프라인·CI 스크립트(`infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile`, `infra/jenkins/ci/`의 `build.sh`·`test.sh`·`verify.sh`·`policies/policy-v1.0.sh`)만 바뀐 MR에서도 돌려 스킬과 플랫폼의 어긋남을 잡습니다.
 - `master`: 검증한 뒤 이미지를 커밋 SHA 태그로 ECR에 올리고, **배포 정의 저장소의 플랫폼 앱 값에 이미지 태그를 커밋**합니다. Argo CD가 그 커밋을 반영합니다(ADR 0014와 같은 GitOps). Runner에는 클러스터 접근 권한을 주지 않습니다.
