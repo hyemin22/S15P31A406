@@ -13,10 +13,6 @@ from pathlib import Path
 POLICIES = Path(__file__).resolve().parents[2] / "policies"
 
 REQUIRED_KEYS = ["id", "title", "version", "severity", "app_types", "summary", "auto_fix_allowed"]
-# 선택 머리말입니다. auto_check는 Jenkins 자동 검사를 켠 규칙만 true로 적습니다(ADR 0025).
-OPTIONAL_KEYS = ["auto_check"]
-# 마지막 검사 버전(common/rules RuleChecks)에 검사 구현이 있는 규칙입니다. 검사 구현을 더하면 함께 고칩니다.
-CHECKABLE = {"G-04", "G-05", "G-14"}
 SEVERITIES = {"BLOCK", "WARN", "INFO"}
 APP_TYPES = {"frontend", "fullstack"}
 SECTIONS = ["규칙", "이유", "지키는 예시", "어기는 예시", "고치는 방법"]
@@ -74,7 +70,7 @@ class PolicyFileTest(unittest.TestCase):
             with self.subTest(path.name):
                 meta, _ = parse(path)
                 self.assertEqual([k for k in REQUIRED_KEYS if k not in meta], [], "빠진 머리말")
-                self.assertEqual(set(meta) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS), set(), "정하지 않은 머리말")
+                self.assertEqual(set(meta) - set(REQUIRED_KEYS), set(), "정하지 않은 머리말")
                 self.assertRegex(meta["id"], r"^G-\d{2}$")
                 self.assertEqual(path.stem, meta["id"], "파일 이름과 id가 다릅니다.")
                 self.assertNotIn(meta["id"], seen, "id가 겹칩니다.")
@@ -89,13 +85,6 @@ class PolicyFileTest(unittest.TestCase):
                     self.assertEqual(meta["app_types"], ["fullstack"], "백엔드 규칙은 fullstack에만 적용합니다.")
                 self.assertTrue(meta["title"] and meta["summary"])
                 self.assertIn(meta["auto_fix_allowed"], {"true", "false"})
-                self.assertIn(meta.get("auto_check", "false"), {"true", "false"})
-                if meta.get("auto_check") == "true":
-                    self.assertIn(meta["id"], CHECKABLE, "검사 구현이 없는 규칙은 auto_check: true를 쓰지 않습니다.")
-
-    def test_검사_구현이_있는_규칙은_자동_검사를_켠다(self):
-        checked = {parse(path)[0]["id"] for path in rule_files() if parse(path)[0].get("auto_check") == "true"}
-        self.assertEqual(checked, CHECKABLE)
 
     def test_본문_절(self):
         for path in rule_files():

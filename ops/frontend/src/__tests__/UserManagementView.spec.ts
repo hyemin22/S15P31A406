@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import UserManagementView from '@/views/UserManagementView.vue'
+import XDropdown from '@/components/x/XDropdown.vue'
 import { ApiError } from '@/api/client'
 import type * as userApi from '@/api/user'
 import {
@@ -139,6 +140,16 @@ describe('UserManagementView', () => {
     expect(dialog()?.textContent).toContain('개발용')
   })
 
+  it('조건이 그대로여도 검색을 누르면 목록을 다시 부른다', async () => {
+    const { wrapper } = await mountView()
+    expect(getUsers).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(getUsers).toHaveBeenCalledTimes(2)
+  })
+
   it('검색어·역할 필터·페이지를 라우트 쿼리에 두고 API로 넘긴다', async () => {
     const { wrapper, router } = await mountView()
 
@@ -148,7 +159,14 @@ describe('UserManagementView', () => {
     expect(router.currentRoute.value.query).toEqual({ keyword: '테스트' })
     expect(getUsers).toHaveBeenLastCalledWith({ keyword: '테스트', role: null, page: 1, size: 10 })
 
-    await buttonIn(wrapper.get('[aria-label="역할 필터"]').element, '관리자').click()
+    wrapper
+      .findAllComponents(XDropdown)
+      .find((item) => item.find('[aria-label="역할"]').exists())
+      ?.vm.$emit('update:modelValue', 'ADMIN')
+    await flushPromises()
+    // 역할은 고르기만 해서는 걸지 않고 검색을 눌러야 겁니다.
+    expect(router.currentRoute.value.query).toEqual({ keyword: '테스트' })
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(getUsers).toHaveBeenLastCalledWith({
       keyword: '테스트',
@@ -228,14 +246,17 @@ describe('UserManagementView', () => {
     expect(wrapper.text()).not.toContain('아직 등록된 사용자가 없습니다')
   })
 
-  it('검색 결과가 없으면 빈 목록 안내와 필터 초기화를 보여 준다', async () => {
+  it('검색 결과가 없으면 빈 목록 안내를 보여 주고, 초기화 버튼으로 조건을 푼다', async () => {
     vi.mocked(getUsers).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
     const { wrapper, router } = await mountView('/users?keyword=없는사람')
 
     expect(wrapper.text()).toContain('검색 결과가 없습니다.')
-    await buttonIn(wrapper.element, '필터 초기화').click()
+    await wrapper.get('form[role="search"] button[aria-label="초기화"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({})
+    expect(
+      wrapper.get<HTMLInputElement>('input[aria-label="이름·사번·부서·이메일 검색"]').element.value,
+    ).toBe('')
   })
 
   it('인증 서버 주소가 없으면 사용자 API를 부르지 않고 안내한다', async () => {

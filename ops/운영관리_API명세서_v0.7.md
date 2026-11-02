@@ -117,7 +117,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `health` | 앱 단위 `Health` | — |
 | `ownerId` | 담당자 `memberId` | — |
 | `department` | 담당 회원에 저장된 부서 이름과 일치하는 앱 | — |
-| `keyword` | 앱 이름 부분 일치 | — |
+| `keyword` | 앱 이름이나 담당자 이름·사번 부분 일치(대소문자 무시) | — |
 | `sort` | `lastAccessedAt`(오래된 순, 없으면 맨 앞) 또는 `name`. CPU·메모리 정렬 없음 | `lastAccessedAt` |
 | `page`, `size` | 1부터, 1~100 | 1, 20 |
 
@@ -331,6 +331,10 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 
 `POST /api/v1/services/{projectId}/restart` · 본문 없음. 응답은 공통 202(`"operation": "RESTART"`). 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)은 실행 재개 → 기동 확인 → 권한 재부여, `FE_ONLY`는 실행 재개 → 권한 재부여, 정적 앱은 권한 재부여만 합니다(헬스체크하지 않는 타입은 기동 확인 없음, 기능 명세 9.3.10). 앱 주소는 상태가 바뀌면 인증 서버가 엽니다. 기동 기한은 시작 기록부터 5분 30초라 완료까지 최대 약 5분 40초 걸립니다.
 
+- 재시작 전 점검(S15P31A406-398): 시작 기록을 남기기 전에 배포 플랫폼 INT-07로 점검합니다. 띄울 수 없는 환경이 있으면 시작하지 않고 409 `ERR-SVC-03`으로 거절하며, `fields`에 환경마다 `{ field: "DEV"|"PROD", reason: "이유 할 일" }`을 담습니다. 배포 플랫폼에 묻지 못하면 점검 없이 시작합니다.
+- 확인용 주소는 마지막으로 정상 기동한 release로 띄웁니다(배포 플랫폼 INT-03).
+- 기동 확인 중 배포 플랫폼 INT-08이 기동 실패(마이그레이션 Job 실패, Argo CD 동기화 실패, 이미지 받기 실패, 반복 재시작)를 알려 주면 기한을 기다리지 않고 `STARTUP_TIMEOUT`으로 실패합니다(`detail`: `<환경> 환경의 기동이 실패했습니다: <원인>`).
+
 ### LC-04 백업 복구
 
 `POST /api/v1/admin/services/{projectId}/restore` · 본문 없음. 응답은 공통 202(`"operation": "RESTORE"`). 기능 명세 9.3.12.
@@ -438,23 +442,21 @@ AI가 받는 개발 규칙 묶음을 관리자가 고쳐 발행하는 API입니�
 { "data": {
   "currentVersion": "policy-v1.1",
   "latestCheckRef": "policy-v1.1",
-  "checkableRuleIds": ["G-04", "G-05", "G-14"],
   "versions": [
-    { "policySetVersion": "policy-v1.1", "checkRef": "policy-v1.1", "autoCheckedRuleIds": ["G-04", "G-05", "G-14"],
-      "basedOn": "policy-v1.0",
+    { "policySetVersion": "policy-v1.1", "checkRef": "policy-v1.1", "basedOn": "policy-v1.0",
       "publishedAt": "2026-10-27T10:53:57+09:00", "publishedBy": { "memberId": 1, "name": "관리자" },
       "ruleCount": 11, "current": true },
-    { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0", "autoCheckedRuleIds": ["G-04", "G-05"], "basedOn": null,
+    { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0", "basedOn": null,
       "publishedAt": "2026-10-27T10:52:00+09:00", "publishedBy": null, "ruleCount": 10, "current": false }
   ] } }
 ```
 
-- `latestCheckRef`는 Jenkins가 지원하는 마지막 검사 버전이고, 발행하면 이 검사 버전이 붙습니다. `checkableRuleIds`는 그 검사 버전에 검사 구현이 있어 자동 검사를 켤 수 있는 규칙입니다. 묶음마다 `autoCheckedRuleIds`(Jenkins가 자동 검사하는 규칙)를 줍니다(S15P31A406-396). `versions`는 최근 발행 순이고, 올리다 멈춘(묶음 목록이 없는) 버전은 빠집니다. Git에서 올린 첫 묶음은 `basedOn`·`publishedBy`가 없습니다.
-- 첫 묶음을 발행하기 전(`current.json` 없음)은 200 `{ "currentVersion": null, "latestCheckRef": "policy-v1.1", "checkableRuleIds": [...], "versions": [] }`입니다. 오류가 아닙니다(S15P31A406-280).
+- `latestCheckRef`는 Jenkins가 지원하는 마지막 검사 버전이고, 발행하면 이 검사 버전이 붙습니다. Jenkins는 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사하므로 규칙별 자동 검사 여부는 주지 않습니다(S15P31A406-396·402). `versions`는 최근 발행 순이고, 올리다 멈춘(묶음 목록이 없는) 버전은 빠집니다. Git에서 올린 첫 묶음은 `basedOn`·`publishedBy`가 없습니다.
+- 첫 묶음을 발행하기 전(`current.json` 없음)은 200 `{ "currentVersion": null, "latestCheckRef": "policy-v1.1", "versions": [] }`입니다. 오류가 아닙니다(S15P31A406-280).
 
 ### OPS-15 규칙 묶음 상세
 
-`GET /api/v1/admin/rules/versions/{policySetVersion}`. 응답은 OPS-14 항목의 필드에 `rules[]`(`path`, `ruleId`, `ruleVersion`, `title`, `severity`, `appTypes`, `autoChecked`, `source`)를 더합니다. `source`는 규칙 파일 원문이고 화면은 이것으로 초안을 시작합니다. `autoChecked`가 false면 AI 안내만 합니다. 없는 버전은 404 `ERR-RULE-02`.
+`GET /api/v1/admin/rules/versions/{policySetVersion}`. 응답은 OPS-14 항목의 필드에 `rules[]`(`path`, `ruleId`, `ruleVersion`, `title`, `severity`, `appTypes`, `source`)를 더합니다. `source`는 규칙 파일 원문이고 화면은 이것으로 초안을 시작합니다. 없는 버전은 404 `ERR-RULE-02`.
 
 ### OPS-16 초안 미리보기 · OPS-17 발행
 
@@ -469,15 +471,15 @@ id: G-01
 
 - `files`는 남길 규칙 전체입니다. 빠진 규칙은 삭제입니다.
 - 검사 버전은 서버가 정합니다. 바탕 묶음의 검사 버전을 이어받지 않고 늘 `latestCheckRef`를 씁니다. 요청의 `checkRef`는 받지 않습니다(S15P31A406-396).
-- 자동 검사는 규칙 파일 머리말의 선택 키 `auto_check: true`로 켭니다(없으면 `false`). 묶음의 `checkedRuleIds`는 `auto_check: true`인 규칙 중 마지막 검사 버전에 검사 구현이 있는 규칙입니다. 구현이 없는 규칙의 `true`는 `warnings`로 알리고, 발행되는 파일에는 `auto_check: false`로 올립니다. `auto_check` 줄만 바꾼 규칙은 내용 변경이 아니어서 `version`을 올리지 않아도 되고, 자동 검사만 바꿔도 발행할 수 있습니다. 내용·폴더·검사 버전·자동 검사가 모두 바탕과 같으면 400(`바탕 묶음과 바뀐 내용이 없습니다.`).
+- 규칙별 자동 검사 선택은 없습니다. Jenkins는 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). 묶음의 `checkedRuleIds`는 형식 호환을 위해 남기며, 그 검사 버전에 검사 구현이 있는 규칙입니다. 396 때 발행된 파일의 머리말 `auto_check`는 받기만 하고 쓰지 않습니다. 내용·폴더·검사 버전이 모두 바탕과 같으면 400(`바탕 묶음과 바뀐 내용이 없습니다.`).
 - `baseVersion`은 현재 버전이 없을 때(첫 묶음) `null`로 보냅니다. 바탕이 없으면 모든 규칙이 `ADDED`입니다. 발행하면 `basedOn`이 없는 묶음이 됩니다. 현재 버전이 생긴 뒤 `null`로 발행하면 409 `ERR-RULE-04`.
-- 검증은 기능 명세 9.5와 같고, 틀리면 400 `ERR-COMMON-01`(`fields: [{ "field": "common/G-01.md", "reason": "빠진 절이 있습니다: ## 이유" }]`). `auto_check`가 `true`·`false`가 아니어도 400입니다. 없는 `baseVersion`은 404 `ERR-RULE-02`.
-- OPS-16 응답: `policySetVersion`(지금 발행하면 붙을 버전), `checkRef`, `getRules`(`frontend`·`fullstack`별 RULE-01 응답), `rules[]`(RULE-02 응답), `autoCheckedRuleIds`, `changes[]`(`ruleId`, `type`: `ADDED`·`MODIFIED`·`DELETED`), `autoCheckChanges[]`(바탕과 자동 검사 여부가 달라진 규칙의 `ruleId`, `autoChecked`. 지운 규칙은 빼고), `warnings[]`. 아무것도 저장하지 않습니다.
+- 검증은 기능 명세 9.5와 같고, 틀리면 400 `ERR-COMMON-01`(`fields: [{ "field": "common/G-01.md", "reason": "빠진 절이 있습니다: ## 이유" }]`). 없는 `baseVersion`은 404 `ERR-RULE-02`.
+- OPS-16 응답: `policySetVersion`(지금 발행하면 붙을 버전), `checkRef`, `getRules`(`frontend`·`fullstack`별 RULE-01 응답), `rules[]`(RULE-02 응답), `changes[]`(`ruleId`, `type`: `ADDED`·`MODIFIED`·`DELETED`), `warnings[]`(Jenkins가 계속 검사하는 규칙을 지울 때 알림). 아무것도 저장하지 않습니다.
 - OPS-17은 201 `{ "data": { "policySetVersion": "policy-v1.2", "checkRef": "policy-v1.1" } }`. 바탕이 지금 적용 중인 묶음이 아니거나 같은 버전을 그사이 다른 관리자가 올렸으면 409 `ERR-RULE-04`.
 
 ### OPS-18 현재 버전 바꾸기(되돌리기)
 
-`PUT /api/v1/admin/rules/current` · body `{ "policySetVersion": "policy-v1.0" }` → 200 `{ "data": { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0" } }`. 묶음을 끝까지 읽어 검증한 뒤 `current.json`만 바꿉니다. 새 버전을 만들지 않고, 그 묶음의 검사 버전과 자동 검사 규칙을 그대로 씁니다. 없는 버전은 404 `ERR-RULE-02`, Jenkins가 지원하지 않는 검사 버전의 묶음은 400 `ERR-COMMON-01`.
+`PUT /api/v1/admin/rules/current` · body `{ "policySetVersion": "policy-v1.0" }` → 200 `{ "data": { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0" } }`. 묶음을 끝까지 읽어 검증한 뒤 `current.json`만 바꿉니다. 새 버전을 만들지 않고, 그 묶음의 검사 버전을 그대로 씁니다. 없는 버전은 404 `ERR-RULE-02`, Jenkins가 지원하지 않는 검사 버전의 묶음은 400 `ERR-COMMON-01`.
 
 ### OPS-19 지난 규칙 묶음 지우기
 
@@ -538,6 +540,7 @@ id: G-01
 | `ERR-RULE-05` | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없음(OPS-19) | 신규(팀 API 명세에 반영함) |
 | `ERR-SVC-01` | 409 | 전제 상태가 아님, 같은 앱에 다른 작업이 진행 중 | 의미 확장(진행 중 포함) |
 | `ERR-SVC-02` | 409 | 담당자의 연장 요청인데 미접속이 아님 | **400 → 409로 변경**(팀 API 명세에 반영, S15P31A406-213) |
+| `ERR-SVC-03` | 409 | 재시작 전 점검에서 띄울 수 없는 환경이 있음(OPS-07). `fields`에 환경마다 이유와 할 일 | 신규(S15P31A406-398) |
 | `ERR-NOTI-01` | 404 | 내 알림이 아니거나 없는 알림(NOTI-02) | 같음 |
 | `ERR-LOG-03` | 503 | Loki 주소가 없어 앱 로그(INT-06)를 조회할 수 없음 | 신규(팀 API 명세에 반영함, 배포 플랫폼 LOG-01과 같은 코드) |
 
@@ -552,7 +555,8 @@ ops는 다른 모듈의 테이블이나 사용자 앱 자원을 직접 바꾸지
 | 배포 정보(마지막 배포 시각·리소스 상한) | **구현됨(S15P31A406-237)** | OPS-10 `lastDeployedAt`, OPS-03 `limits`, OPS-01 사용률(S15P31A406-207) | `GET /internal/v1/projects/deploy-info?projectIds=1,2,3`(여러 앱을 한 번에, 최대 100개) → `{ data: [ { projectId, environments: [ { env, lastDeployedAt } ], limits: { cpuMillicores, memoryMiB } \| null } ] }`. 없는 앱은 목록에서 빠짐. `PROD`는 마지막 공개 승인 시각, `DEV`는 배포 플랫폼이 시각을 기록하지 않아 `null`. `limits`는 앱마다 저장하지 않아 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)에 앱 차트 기본값(500m·512Mi, 배포 플랫폼 설정 `gscode.app-resources`)을 주고 나머지는 `null`. 운영 관리는 실패하면 그 값만 `null`(S15P31A406-206) |
 | 심사 취소 | **구현됨(S15P31A406-237)**(DEP-05는 요청자 전용 회수, 반려 APR-05는 없앰) | 중단 2단계 | `POST /internal/v1/projects/{projectId}/publish-requests/cancel` `{ reason, actorId }`(204). 승인 대기 요청을 DEP-05와 같은 `CANCELED`로 끝내고 `closed_at`을 남김. 심사 판정이 아니라 `reviewer_id`는 비움. `reason`·`actorId`(시스템이면 `null`)는 배포 플랫폼 로그에 남김. 승인 대기 요청이 없으면 아무것도 하지 않고 성공(멱등)(S15P31A406-289) |
 | 서빙 전환 | **만들지 않음**(10/28 결정) | — | 인증 서버가 `STOPPED`·`ARCHIVED` 앱과 중단 진행 중인 앱을 막음(기능 명세 미결 18, 협의 #15). 배포 플랫폼 라우팅 차트에는 중단 안내 모드가 없음 |
-| 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중단 5단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6) |
+| 실행 정지·재개 | **구현됨(S15P31A406-237)** | 중단 5단계, 재시작 | `PUT /internal/v1/projects/{projectId}/execution` `{ env, running }`(204). 그 환경 주소가 가리키는 release의 `values.yaml`에 `replicas: 0`을 적고(정지) 지움(재개, 앱 차트 기본값 1). 이미지·주소는 그대로. 승격 직후처럼 두 환경이 같은 release면 함께 멈춤. 정적 앱·주소 없는 환경은 할 일 없이 성공. 앱 차트의 `replicas` 값은 배포 정의 저장소 MR(gscode-deploy-manifests !6). 확인용 주소를 다시 켤 때는 마지막으로 정상 기동한 release로 띄움(S15P31A406-398) |
+| 재시작 전 점검·기동 실패 감지 | **구현됨(S15P31A406-398)** | 재시작 시작 전, 기동 확인 | `GET /internal/v1/projects/{projectId}/restart-check`(띄울 수 없는 환경의 이유와 할 일), `GET /internal/v1/projects/{projectId}/startup-failure?env=&since=`(기동 실패 원인). 배포 플랫폼 INT-07·08 |
 | 런타임 상태 조회 | **만들지 않음**(10/28) | 정합화 | 서빙 전환을 인증 서버가 맡으므로 서빙 정합화가 필요 없음. 운영 관리의 서빙 정합화도 없앰(S15P31A406-237) |
 | 자원 제거 | **구현됨(S15P31A406-237)**, 비활성 앱도 받게 바꿈(S15P31A406-373) | 최종 정리(9.3.14) | `DELETE /internal/v1/projects/{projectId}/resources`(204, 팀 INT-04). 프로젝트 삭제와 같은 `AppResourceService`로 앱 디렉터리(두 환경의 pod·주소), 정적 앱 파일, 앱 환경 변수를 한 번에 지움. 데이터·이미지·저장소는 남김. 최종 정리 때 앱이 이미 `DISPOSED`이므로 비활성 앱도 지움(없는 앱만 404) |
 | 재배포 | **만들지 않음**(정리 2단계, [ADR 0033](../docs/wiki/02-architecture/adr/0033-two-stage-inactive-cleanup.md)) | — | 백업 복구(LC-04)는 비활성화 때 실행 자원을 남겨 두어 재시작(OPS-07)으로 돌아가므로 필요 없음 |

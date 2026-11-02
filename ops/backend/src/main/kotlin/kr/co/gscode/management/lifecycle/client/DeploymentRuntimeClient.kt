@@ -1,6 +1,7 @@
 package kr.co.gscode.management.lifecycle.client
 
 import kr.co.gscode.management.health.domain.AppEnv
+import java.time.OffsetDateTime
 
 /**
  * 배포 플랫폼의 런타임 제어 내부 API(API 명세서 "다른 모듈에 필요한 API", 기능 명세서 9.4.4).
@@ -38,6 +39,28 @@ interface DeploymentRuntimeClient {
     )
 
     /**
+     * 재시작 전 점검(S15P31A406-398). 재시작하면 띄울 release를 환경마다 점검해 띄울 수 없는 이유와 할 일을 돌려준다. 비어 있으면 재시작할 수 있다.
+     * 배포 플랫폼은 확인용 주소를 마지막으로 정상 기동한 release로 띄우고, 그런 release가 없거나 앱 DB release의 DB·마이그레이션 전용 실행이 없으면 알려 준다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun checkRestart(projectId: Long): List<RestartBlocker>
+
+    /**
+     * 기동 실패 감지(S15P31A406-398). 재시작·복구를 시작한 [since] 뒤 [env] 주소의 release에서 생긴, 기다려도 풀리지 않는 실패
+     * (마이그레이션 Job 실패, Argo CD 동기화 실패, 이미지 받기 실패, 반복 재시작)의 원인이다. 없으면 null이다.
+     *
+     * @param projectId 앱 ID
+     * @param env 환경
+     * @param since 작업을 시작한 시각
+     */
+    fun startupFailure(
+        projectId: Long,
+        env: AppEnv,
+        since: OffsetDateTime,
+    ): String?
+
+    /**
      * 앱의 실행 자원을 두 환경 모두 지운다(최종 정리 9.3.14). 배포 정의의 앱 디렉터리(pod와 주소), 정적 앱 파일, 앱 환경 변수를 지우고,
      * 앱 데이터·이미지·저장소는 남긴다. 비활성(`DISPOSED`) 앱도 지운다. 이미 없으면 그대로 성공한다.
      *
@@ -59,3 +82,10 @@ interface DeploymentRuntimeClient {
      */
     fun deleteConfig(projectId: Long)
 }
+
+/** 재시작 전 점검에서 띄울 수 없는 환경 하나다. [reason]은 이유, [action]은 할 일이다. */
+data class RestartBlocker(
+    val env: AppEnv,
+    val reason: String,
+    val action: String,
+)

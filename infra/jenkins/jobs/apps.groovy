@@ -13,7 +13,6 @@ pipelineJob('gscode-dispatch') {
   parameters {
     stringParam('POLICY_REF', '', '배포 요청 시점의 규칙 묶음 버전. 앱 Job에 그대로 넘깁니다.')
     stringParam('CHECK_REF', '', '그 규칙 묶음을 판정할 검사 버전. 앱 Job에 그대로 넘깁니다. 비우면 POLICY_REF를 씁니다.')
-    stringParam('CHECKED_RULES', '', '검사 버전 중 관리자가 켠 자동 검사 규칙(쉼표로 구분, 모두 끄면 none). 앱 Job에 그대로 넘깁니다. 비우면 검사 버전의 규칙을 모두 검사합니다.')
     stringParam('APP_JOB', '', '앱 Job 이름(apps 폴더 안). 배포 플랫폼이 도메인과 프로젝트 ID로 만듭니다.')
     stringParam('REQUEST_ID', '', '배포 플랫폼이 만든 배포 ID입니다. 앱 Job과 웹훅으로 그대로 넘깁니다.')
     stringParam('PROJECT_ID', '', '프로젝트(앱) ID')

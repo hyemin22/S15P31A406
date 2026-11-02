@@ -169,6 +169,17 @@ class ServiceApiTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `키워드는 앱 이름과 담당자 이름·사번에서 찾는다`() {
+            val mine = insertApp("mine")
+            val others = insertApp("others", owner = otherOwnerId)
+            jdbcTemplate.update("UPDATE member SET employee_no='TEST-777' WHERE member_id=?", otherOwnerId)
+
+            get("/api/v1/admin/services?keyword=MINE", adminId).ids(mine)
+            get("/api/v1/admin/services?keyword=다른", adminId).ids(others)
+            get("/api/v1/admin/services?keyword=test-777", adminId).ids(others)
+        }
+
+        @Test
         fun `이름순 정렬과 페이지를 지원한다`() {
             insertApp("b-app")
             val first = insertApp("a-app")

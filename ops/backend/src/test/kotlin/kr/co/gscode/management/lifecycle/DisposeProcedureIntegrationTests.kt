@@ -27,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -303,6 +304,14 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         override fun deleteDataVolume(projectId: Long) = record("delete volume")
 
         override fun deleteConfig(projectId: Long) = error("비활성화는 앱 설정을 지우지 않습니다")
+
+        override fun checkRestart(projectId: Long) = error("비활성화는 재시작 전 점검을 하지 않습니다")
+
+        override fun startupFailure(
+            projectId: Long,
+            env: AppEnv,
+            since: OffsetDateTime,
+        ) = error("비활성화는 기동을 기다리지 않습니다")
     }
 
     /** 공용 DB 가짜. */

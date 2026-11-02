@@ -2,10 +2,13 @@ package kr.co.gscode.management.lifecycle.service
 
 import kr.co.gscode.management.global.exception.BusinessException
 import kr.co.gscode.management.global.exception.ErrorCode
+import kr.co.gscode.management.global.response.ErrorResponse
+import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
 import kr.co.gscode.management.member.domain.MemberRole
 import kr.co.gscode.management.member.service.CurrentMemberService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.LocalDate
@@ -16,8 +19,11 @@ class LifecycleActionService(
     private val currentMemberService: CurrentMemberService,
     private val operationStarter: OperationStarter,
     private val lifecycleStateService: LifecycleStateService,
+    private val deploymentRuntimeClient: DeploymentRuntimeClient,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * 수동 중지를 시작합니다(OPS-06, 기능 명세서 9.3.11). 심사 중이면 중지 절차에서 공개 심사 요청이 자동 취소됩니다.
      *
@@ -32,11 +38,13 @@ class LifecycleActionService(
 
     /**
      * 중지된 앱의 재시작을 시작합니다(OPS-07, 기능 명세서 9.3.10).
+     * 시작하기 전에 배포 플랫폼에 재시작 전 점검을 묻고, 띄울 수 없는 환경이 있으면 시작하지 않고 환경마다 이유와 할 일을 `fields`에 담아 거절합니다
+     * (S15P31A406-398). 배포 플랫폼에 묻지 못하면 점검 없이 시작하고, 기동 확인이 실패를 잡습니다.
      *
      * @throws BusinessException 관리자가 아닐 때 (403, ERR-COMMON-03), 앱이 없을 때 (404, ERR-PROJ-01),
-     * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     * 중지(`STOPPED`) 상태가 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01), 재시작 전 점검에서 띄울 수 없는 환경이 있을 때 (409, ERR-SVC-03)
      */
-    fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null)
+    fun restart(projectId: Long): OperationStartedResponse = start(projectId, Operation.RESTART, reason = null, precheck = ::checkRestart)
 
     /**
      * 비활성 앱의 백업 복구를 시작합니다(LC-04, 기능 명세서 9.3.12). 끝나면 중단(`STOPPED`) 상태가 되고, 재시작(OPS-07)하면 다시 쓸 수 있습니다.
@@ -57,13 +65,30 @@ class LifecycleActionService(
         projectId: Long,
         operation: Operation,
         reason: String?,
+        precheck: (Long) -> Unit = {},
         startable: () -> Boolean = { true },
     ): OperationStartedResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
+        precheck(projectId)
         return when (val result = operationStarter.start(projectId, operation, admin.id, reason, startable)) {
             is StartResult.Started -> OperationStartedResponse(projectId, operation, result.eventId, result.startedAt)
             is StartResult.Busy, is StartResult.NotStartable -> throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
             StartResult.NotFound -> throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         }
+    }
+
+    private fun checkRestart(projectId: Long) {
+        val blockers =
+            try {
+                deploymentRuntimeClient.checkRestart(projectId)
+            } catch (e: Exception) {
+                log.warn("배포 플랫폼에 재시작 전 점검을 묻지 못해 점검 없이 시작합니다. projectId={}", projectId, e)
+                return
+            }
+        if (blockers.isEmpty()) return
+        throw BusinessException(
+            ErrorCode.RESTART_BLOCKED,
+            blockers.map { ErrorResponse.FieldError(it.env.name, "${it.reason} ${it.action}") },
+        )
     }
 }

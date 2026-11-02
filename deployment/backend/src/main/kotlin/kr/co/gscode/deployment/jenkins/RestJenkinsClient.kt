@@ -53,7 +53,6 @@ class RestJenkinsClient(
                     add("APP_TYPE", request.appType.name)
                     add("POLICY_REF", request.policyRef)
                     add("CHECK_REF", request.checkRef)
-                    request.checkedRules?.let { add("CHECKED_RULES", it.joinToString(",").ifEmpty { "none" }) }
                 }
             restClient
                 .post()

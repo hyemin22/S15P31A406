@@ -44,6 +44,16 @@ class FakeDeployManifestStore : DeployManifestStore {
         commit: String,
     ): String? = commits.firstOrNull { it.commit.sha == commit }?.before?.get(path)
 
+    override fun readAt(
+        path: String,
+        commit: String,
+    ): String? {
+        val index = commits.indexOfFirst { it.commit.sha == commit }
+        if (index < 0) return null
+        // 다음 커밋 전의 파일이 이 커밋 뒤의 파일입니다. 마지막 커밋이면 지금 파일입니다.
+        return if (index + 1 < commits.size) commits[index + 1].before[path] else files[path]
+    }
+
     override fun listFiles(directory: String): List<String> = files.keys.filter { it.startsWith("$directory/") }.sorted()
 
     override fun commit(

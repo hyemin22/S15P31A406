@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClient
 import tools.jackson.databind.json.JsonMapper
 import java.io.IOException
 import java.time.Duration
+import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -88,15 +89,51 @@ class RestArgoCdClientTest {
                 withSuccess(
                     """{"status": {"sync": {"status": "OutOfSync", "revision": "c2"}, "health": {"status": "Missing"},
                         "operationState": {"phase": "Failed", "message": "one or more synchronization tasks completed unsuccessfully",
-                                           "syncResult": {"revision": "c2"}}}}""",
+                                           "startedAt": "2026-11-02T01:00:00Z", "syncResult": {"revision": "c2"}}}}""",
                     MediaType.APPLICATION_JSON,
                 ),
             )
 
         val application = client.findApplication("a-r1")
 
-        assertEquals(ArgoApplication("OutOfSync", "c2", "Missing", "Failed", "c2"), application)
+        assertEquals(
+            ArgoApplication(
+                "OutOfSync",
+                "c2",
+                "Missing",
+                "Failed",
+                "c2",
+                OffsetDateTime.parse("2026-11-02T01:00:00Z"),
+                "one or more synchronization tasks completed unsuccessfully",
+            ),
+            application,
+        )
         assertTrue(checkNotNull(application).isOperationFailed)
+    }
+
+    @Test
+    fun `리소스 트리에서 Job이 만들지 않은 앱 pod의 이미지 받기 실패와 반복 재시작만 찾는다`() {
+        server
+            .expect(requestTo("$BASE_URL/api/v1/applications/a-r1/resource-tree"))
+            .andRespond(
+                withSuccess(
+                    """{"nodes": [
+                         {"kind": "Pod", "name": "a-r1-migrate-x", "parentRefs": [{"kind": "Job", "name": "a-r1-migrate"}],
+                          "info": [{"name": "Status Reason", "value": "CrashLoopBackOff"}]},
+                         {"kind": "Pod", "name": "a-r1-web-1", "parentRefs": [{"kind": "ReplicaSet", "name": "a-r1"}],
+                          "info": [{"name": "Status Reason", "value": "ImagePullBackOff"}, {"name": "Containers", "value": "0/1"}]},
+                         {"kind": "Pod", "name": "a-r1-web-2", "parentRefs": [{"kind": "ReplicaSet", "name": "a-r1"}],
+                          "info": [{"name": "Status Reason", "value": "ContainerCreating"}]},
+                         {"kind": "Pod", "name": "a-r1-web-3", "parentRefs": [{"kind": "ReplicaSet", "name": "a-r1"}],
+                          "info": [{"name": "Status Reason", "value": "CrashLoopBackOff"}]}]}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        assertEquals(
+            listOf(PodProblem("a-r1-web-1", "ImagePullBackOff"), PodProblem("a-r1-web-3", "CrashLoopBackOff")),
+            client.findPodProblems("a-r1"),
+        )
     }
 
     @Test

@@ -158,7 +158,8 @@ class DevDeployStatusService(
         // Argo CD가 반영 결과를 웹훅으로 알려 줄 수 있을 때만 반영 중으로 둡니다. 알림을 받지 않는 환경에서 반영 중에 머물지 않게 합니다.
         val notified = argoCd.isEnabled && argoCdProperties.webhookToken.isNotBlank()
         val next = if (committed && notified) DevelopDeployStatus.DEPLOYING else DevelopDeployStatus.SUCCEEDED
-        app.advanceDevelopDeploy(id, next)
+        // Argo CD 알림을 받지 않는 환경은 반영을 확인할 수 없으므로, 커밋한 release를 정상으로 봅니다.
+        if (app.advanceDevelopDeploy(id, next) && committed && next == DevelopDeployStatus.SUCCEEDED) app.recordHealthyDevelopRelease(id)
         accessCache.appsChanged()
         if (next == DevelopDeployStatus.DEPLOYING) recheckAfterCommit(checkNotNull(app.id), deploymentId, database != null)
         // 커밋 뒤 Argo CD 반영을 기다렸다가 확인용 주소의 첫 화면을 썸네일로 찍습니다(직접 올린 썸네일이 없을 때만).
@@ -183,13 +184,16 @@ class DevDeployStatusService(
             DevelopDeployStatus.DEPLOYING -> {
                 // 테스트 DB를 준비하는 동안은 release를 아직 커밋하지 않았습니다. 앱 DB를 켜는 커밋의 알림으로 끝내지 않습니다.
                 if (app.developDeployDbStep in PREPARING_DATABASE) return
+                val stage = deployManifestService.devDeployStage(app, deploymentId)
                 val next =
-                    when (deployManifestService.devDeployStage(app, deploymentId)) {
+                    when (stage) {
                         null, DevDeployStage.SUCCEEDED, DevDeployStage.NOT_DEPLOYED -> DevelopDeployStatus.SUCCEEDED
                         DevDeployStage.FAILED -> DevelopDeployStatus.FAILED
                         DevDeployStage.IN_PROGRESS -> return
                     }
                 if (!app.advanceDevelopDeploy(id, next)) return
+                // 배포 정의에 넣지 않은 배포(NOT_DEPLOYED)는 확인용 주소에 뜬 적이 없으므로 기록하지 않습니다(S15P31A406-398).
+                if (stage == DevDeployStage.SUCCEEDED) app.recordHealthyDevelopRelease(id)
                 if (next == DevelopDeployStatus.FAILED) {
                     log.warn("확인용 배포가 Argo CD에 반영되지 않아 실패로 끝냅니다. projectId={} deploymentId={}", app.id, id)
                 }
@@ -200,6 +204,7 @@ class DevDeployStatusService(
                 if (app.developDeployDbStep != null) return
                 if (deployManifestService.devDeployStage(app, deploymentId) != DevDeployStage.SUCCEEDED) return
                 if (!app.correctFailedDevelopDeploy(id)) return
+                app.recordHealthyDevelopRelease(id)
                 log.warn("실패로 기록한 확인용 배포가 반영돼 성공으로 바로잡습니다. projectId={} deploymentId={}", app.id, id)
                 app.developImageName?.let { thumbnailCapture.requestAfterCommit(checkNotNull(app.id), deploymentId, it) }
             }

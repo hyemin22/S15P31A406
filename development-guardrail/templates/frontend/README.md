@@ -33,4 +33,5 @@ npm run build
 
 - `gscode.yaml`의 `type`
 - 폴더 구조 (`frontend/`)
+- 앱 안의 파일을 `fetch`로 읽으면 응답을 `frontend/src/lib/session.ts`의 `reloginOnUnauthorized`에 먼저 넘깁니다. 로그인이 끝나 401을 받으면 화면을 다시 열어 GSCode 로그인으로 보내고 같은 주소로 돌아옵니다.
 - 비밀번호, API 키, 서버용 토큰은 코드나 `VITE_` 환경 변수에 넣지 않습니다. `VITE_` 값은 빌드할 때 화면 코드에 들어가 브라우저에서 누구나 볼 수 있습니다. 키가 필요한 API를 불러야 하면 백엔드가 있는 FE+BE+DB 앱(`fullstack`)으로 만듭니다.

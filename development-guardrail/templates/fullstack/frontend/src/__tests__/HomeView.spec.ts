@@ -34,4 +34,17 @@ describe('HomeView', () => {
 
     expect(wrapper.text()).toContain('샘플 데이터를 불러오지 못했습니다')
   })
+
+  it('로그인이 끝나 401을 받으면 오류 대신 다시 로그인한다', async () => {
+    const reload = vi.fn<() => void>()
+    sessionStorage.clear()
+    vi.stubGlobal('location', { ...window.location, reload })
+    stubFetch(Response.json({ error: { code: 'ERR-COMMON-02' } }, { status: 401 }))
+
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    expect(reload).toHaveBeenCalledOnce()
+    expect(wrapper.text()).not.toContain('샘플 데이터를 불러오지 못했습니다')
+  })
 })

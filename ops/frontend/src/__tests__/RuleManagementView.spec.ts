@@ -49,12 +49,10 @@ function source(id: string, version = 1) {
 const OVERVIEW: RuleOverview = {
   currentVersion: 'policy-v1.1',
   latestCheckRef: 'policy-v1.0',
-  checkableRuleIds: ['G-04', 'G-05'],
   versions: [
     {
       policySetVersion: 'policy-v1.1',
       checkRef: 'policy-v1.0',
-      autoCheckedRuleIds: ['G-04'],
       basedOn: 'policy-v1.0',
       publishedAt: '2026-10-27T10:00:00+09:00',
       publishedBy: { memberId: 1, name: '관리자' },
@@ -64,7 +62,6 @@ const OVERVIEW: RuleOverview = {
     {
       policySetVersion: 'policy-v1.0',
       checkRef: 'policy-v1.0',
-      autoCheckedRuleIds: ['G-04'],
       basedOn: null,
       publishedAt: null,
       publishedBy: null,
@@ -89,7 +86,6 @@ const BUNDLE: RuleBundle = {
       title: 'G-01 제목',
       severity: 'BLOCK',
       appTypes: ['frontend', 'fullstack'],
-      autoChecked: false,
       source: source('G-01'),
     },
     {
@@ -99,7 +95,6 @@ const BUNDLE: RuleBundle = {
       title: 'G-04 제목',
       severity: 'BLOCK',
       appTypes: ['frontend', 'fullstack'],
-      autoChecked: true,
       source: source('G-04'),
     },
   ],
@@ -125,7 +120,6 @@ const OLD_BUNDLE: RuleBundle = {
       title: 'G-10 제목',
       severity: 'BLOCK',
       appTypes: ['fullstack'],
-      autoChecked: false,
       source: source('G-10'),
     },
   ],
@@ -139,21 +133,14 @@ const PREVIEW: RulePreview = {
     fullstack: { policySetId: 'gscode', policySetVersion: 'policy-v1.2', rules: [] },
   },
   rules: [],
-  autoCheckedRuleIds: ['G-04'],
   changes: [{ ruleId: 'G-04', type: 'DELETED' }],
-  autoCheckChanges: [],
-  warnings: ['G-11는 자동 검사가 없어 AI 안내만 합니다.'],
+  warnings: ['G-04를 지워도 Jenkins는 검사 버전 policy-v1.0 로 계속 검사합니다.'],
 }
 
 async function mountView() {
   const wrapper = mount(RuleManagementView, { attachTo: document.body })
   await flushPromises()
   return wrapper
-}
-
-/** 초안은 묶음의 자동 검사 여부를 머리말 auto_check에 적어 둡니다. */
-function autoChecked(text: string, value = true) {
-  return text.replace('auto_fix_allowed: false', `auto_fix_allowed: false\nauto_check: ${value}`)
 }
 
 function rowOf(wrapper: Awaited<ReturnType<typeof mountView>>, ruleId: string) {
@@ -205,61 +192,30 @@ describe('RuleManagementView', () => {
     vi.mocked(getRuleBundle).mockResolvedValue(BUNDLE)
   })
 
-  it('현재 버전과 규칙의 자동 검사 여부를 보여 주고, 지난 버전에만 되돌리기 버튼을 둔다', async () => {
+  it('현재 버전을 보여 주고, 규칙별 배포 검사 칸 없이 지난 버전에만 되돌리기 버튼을 둔다', async () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('지금 적용 중: policy-v1.1')
-    expect(rowOf(wrapper, 'G-01').text()).toContain('AI 안내만')
-    expect(rowOf(wrapper, 'G-04').text()).toContain('자동 검사')
+    expect(wrapper.text()).toContain('발행하면 Jenkins 검사 버전 policy-v1.0이 붙습니다.')
+    expect(wrapper.text()).not.toContain('배포 검사')
+    expect(wrapper.text()).not.toContain('AI 안내만')
     const rollbacks = wrapper.findAll('button').filter((b) => b.text().includes('롤백'))
     expect(rollbacks).toHaveLength(1)
   })
 
-  it('검사 구현이 있는 규칙만 자동 검사를 켜고 끄며, 자동 검사만 바꿔도 발행할 수 있다', async () => {
-    vi.mocked(previewRuleDraft).mockResolvedValue({
-      ...PREVIEW,
-      changes: [],
-      autoCheckedRuleIds: [],
-      autoCheckChanges: [{ ruleId: 'G-04', autoChecked: false }],
-      warnings: [],
-    })
+  it('바탕 묶음의 검사 버전이 마지막 검사 버전이 아니면 바뀐 규칙이 없어도 발행할 수 있다', async () => {
+    vi.mocked(getRuleOverview).mockResolvedValue({ ...OVERVIEW, latestCheckRef: 'policy-v1.1' })
     const wrapper = await mountView()
-    const publish = () => wrapper.findAll('button').find((b) => b.text() === '미리보기 후 발행')
 
-    // 검사 구현이 없는 G-01은 고를 수 없고 이유를 보여 줍니다.
-    expect(rowOf(wrapper, 'G-01').text()).toContain('검사 구현 없음, AI 안내만')
-    expect(rowOf(wrapper, 'G-01').find('[role="switch"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('G-04, G-05')
-    expect(publish()?.attributes('disabled')).toBeDefined()
-
-    await rowOf(wrapper, 'G-04').find('[role="switch"]').trigger('click')
-
-    expect(rowOf(wrapper, 'G-04').text()).toContain('자동 검사 바뀜')
-    expect(rowOf(wrapper, 'G-04').text()).toContain('AI 안내만')
-    expect(draftFiles()).toContainEqual({
-      path: 'common/G-04.md',
-      source: autoChecked(source('G-04'), false),
-    })
-    expect(publish()?.attributes('disabled')).toBeUndefined()
-    await publish()?.trigger('click')
-    await flushPromises()
-    expect(document.body.textContent).toContain('G-04 자동 검사 끔')
-  })
-
-  it('검사 구현이 없는 규칙의 auto_check: true는 경고하고 AI 안내만 한다', async () => {
-    const wrapper = await mountView()
-    await openUpload(wrapper)
-    await choose('규칙 파일 올리기', [{ path: 'G-01.md', source: autoChecked(source('G-01', 2)) }])
-
-    expect(rowOf(wrapper, 'G-01').text()).toContain('검사 구현 없음, AI 안내만')
-    expect(wrapper.text()).toContain('G-01는 머리말이 auto_check: true지만')
+    expect(wrapper.text()).toContain('지금 바탕(policy-v1.1)의 검사 버전은 policy-v1.0입니다.')
+    const publish = wrapper.findAll('button').find((b) => b.text() === '미리보기 후 발행')
+    expect(publish?.attributes('disabled')).toBeUndefined()
   })
 
   it('발행된 묶음이 없으면 안내를 보여 주고 바탕 없이 첫 묶음을 발행한다', async () => {
     vi.mocked(getRuleOverview).mockResolvedValue({
       currentVersion: null,
       latestCheckRef: 'policy-v1.0',
-      checkableRuleIds: ['G-04', 'G-05'],
       versions: [],
     })
     vi.mocked(previewRuleDraft).mockResolvedValue({
@@ -316,10 +272,7 @@ describe('RuleManagementView', () => {
     expect(JSON.parse(localStorage.getItem('gscode-ops:rule-draft') ?? 'null')?.files).toHaveLength(
       1,
     )
-    await rowOf(wrapper, 'G-04')
-      .findAll('button')
-      .find((b) => b.text() === '되살리기')
-      ?.trigger('click')
+    await rowOf(wrapper, 'G-04').find('button').trigger('click')
     expect(rowOf(wrapper, 'G-04').text()).not.toContain('삭제 예정')
     expect(localStorage.getItem('gscode-ops:rule-draft')).toBeNull()
   })
@@ -338,7 +291,7 @@ describe('RuleManagementView', () => {
       .find((b) => b.text() === '미리보기 후 발행')
       ?.trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('자동 검사가 없어 AI 안내만')
+    expect(document.body.textContent).toContain('계속 검사합니다')
     buttonByText('이대로 발행').click()
     await flushPromises()
     buttonByText('발행').click()
@@ -415,7 +368,7 @@ describe('RuleManagementView', () => {
 
     expect(draftFiles()).toEqual([
       { path: 'common/G-01.md', source: source('G-01', 2) },
-      { path: 'common/G-04.md', source: autoChecked(source('G-04')) },
+      { path: 'common/G-04.md', source: source('G-04') },
       { path: 'common/G-11.md', source: source('G-11') },
     ])
     expect(wrapper.text()).toContain('규칙 파일 2개를 초안에 넣었습니다.')
