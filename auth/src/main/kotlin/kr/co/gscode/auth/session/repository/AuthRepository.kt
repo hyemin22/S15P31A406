@@ -4,10 +4,12 @@ import kr.co.gscode.common.auth.PlatformRole
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 
+/** [department]는 앱 운영 주소의 공개 범위(부서) 판정에 씁니다. 이전 회원은 비어 있을 수 있습니다. */
 data class Member(
     val id: Long,
     val role: PlatformRole,
     val active: Boolean,
+    val department: String? = null,
 )
 
 @Repository
@@ -44,14 +46,8 @@ class AuthRepository(
         )
         return jdbc
             .query(
-                "SELECT member_id, role, status FROM member WHERE sso_subject = ?",
-                { rs, _ ->
-                    Member(
-                        rs.getLong("member_id"),
-                        PlatformRole.valueOf(rs.getString("role")),
-                        rs.getString("status") == "ACTIVE",
-                    )
-                },
+                "SELECT member_id, role, status, department FROM member WHERE sso_subject = ?",
+                { rs, _ -> member(rs) },
                 subject,
             ).single()
     }
@@ -59,14 +55,16 @@ class AuthRepository(
     fun member(id: Long): Member? =
         jdbc
             .query(
-                "SELECT member_id, role, status FROM member WHERE member_id = ?",
-                { rs, _ ->
-                    Member(
-                        rs.getLong("member_id"),
-                        PlatformRole.valueOf(rs.getString("role")),
-                        rs.getString("status") == "ACTIVE",
-                    )
-                },
+                "SELECT member_id, role, status, department FROM member WHERE member_id = ?",
+                { rs, _ -> member(rs) },
                 id,
             ).singleOrNull()
+
+    private fun member(rs: java.sql.ResultSet) =
+        Member(
+            rs.getLong("member_id"),
+            PlatformRole.valueOf(rs.getString("role")),
+            rs.getString("status") == "ACTIVE",
+            rs.getString("department"),
+        )
 }

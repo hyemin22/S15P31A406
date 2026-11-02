@@ -102,7 +102,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @BeforeEach
     fun setUp() {
         jdbcTemplate.execute(
-            "TRUNCATE lifecycle_event, publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
+            "TRUNCATE lifecycle_event, publish_request_access_member, publish_request_access_department, " +
+                "publish_request_data_source, publish_request, app_data_source, data_source, app, template, member " +
                 "RESTART IDENTITY CASCADE",
         )
         adminId = insertMember("ADMIN", "admin")

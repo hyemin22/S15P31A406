@@ -71,6 +71,29 @@ class ApprovalDataSourceApiTest(
             jsonPath("$.data.dataSources[1].target") { value("SHARED_RDBMS") }
             jsonPath("$.data.dataSources[1].permissions[0]") { value("READ") }
             jsonPath("$.data.dataSources[1].permissions[1]") { value("UPDATE") }
+            jsonPath("$.data.accessScope.companyWide") { value(true) }
+            jsonPath("$.data.accessScope.departments") { isEmpty() }
+            jsonPath("$.data.accessScope.members") { isEmpty() }
+        }
+    }
+
+    @Test
+    fun `승인 상세는 요청에서 고른 공개 범위를 보여 준다`() {
+        val requestId = insertPublishRequest(projectId, "1.0.0")
+        jdbcTemplate.update("UPDATE publish_request SET access_company_wide = false WHERE publish_request_id = ?", requestId)
+        jdbcTemplate.update("INSERT INTO publish_request_access_department (publish_request_id, department) VALUES (?, '재무팀')", requestId)
+        jdbcTemplate.update(
+            "INSERT INTO publish_request_access_member (publish_request_id, member_id) VALUES (?, ?)",
+            requestId,
+            requesterId,
+        )
+
+        approval(requestId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.accessScope.companyWide") { value(false) }
+            jsonPath("$.data.accessScope.departments[0]") { value("재무팀") }
+            jsonPath("$.data.accessScope.members[0].memberId") { value(requesterId) }
+            jsonPath("$.data.accessScope.members[0].name") { value("requester") }
         }
     }
 
