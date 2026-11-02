@@ -3,7 +3,7 @@
 - 날짜: 2026-10-30(2026-11-02 보완, develop의 0014 다음으로 번호 변경)
 - 담당자: 나건우 (raddu)
 - 관련: S15P31A406-350, [ADR 0039](../adr/0039-stop-backup-restore-delete.md), [0010](0010-2026-10-29-app-database.md), [0011](0011-2026-10-29-backup-target-keyless-tables.md), 운영 관리 기능 명세 9.3.2·9.3.7~9.3.9·9.3.14
-- 운영 적용 상태: 📅 계획(MR !323 병합 뒤, 배포 플랫폼·운영 관리 백엔드 배포 직전)
+- 운영 적용 상태: 📅 계획(MR !333 병합 뒤, 배포 플랫폼·운영 관리 백엔드 배포 직전)
 
 ## 무엇이 왜 바뀌나
 
@@ -449,7 +449,7 @@ GROUP BY 1, 2, 3, 4 ORDER BY 1;
 
 ## 운영 적용 상태
 
-- **📅 계획**: MR !323 병합 뒤 다음 순서로 사람이 적용합니다.
+- **📅 계획**: MR !333 병합 뒤 다음 순서로 사람이 적용합니다.
   1. 자동 정리 배치가 돌지 않는 시간(00:30 KST 전후 제외)을 잡고, 미접속·중단 앱 목록을 확인합니다.
   2. Terraform IAM(`infra/terraform/platform/app-db.tf`), Helm RBAC·승인 정책(`lifecycle-rbac.yaml`), Jenkins 권한(`casc/jenkins.yaml`, `jobs/apps.groovy`)을 먼저 적용합니다.
   3. 이 up SQL을 [운영 수동 적용 절차](README.md#운영-수동-적용-절차)대로 `db-init.sh --seed`로 적용합니다.
