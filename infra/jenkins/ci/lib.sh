@@ -102,17 +102,6 @@ run_helper() {
     "$IMAGE_HELPER" sh -euc "$1"
 }
 
-# 관리자가 자동 검사를 켠 규칙인지 봅니다. 플랫폼은 묶음의 checkedRuleIds를 CHECKED_RULES(쉼표로 구분, 모두 끄면 none)로 보냅니다.
-# CHECKED_RULES가 없으면(이전 배포 플랫폼) 검사 버전의 규칙을 모두 검사합니다(ADR 0025).
-# 사용법: rule_checked G-04
-rule_checked() {
-  [ -z "${CHECKED_RULES:-}" ] && return 0
-  case ",$CHECKED_RULES," in
-    *",$1,"*) return 0 ;;
-  esac
-  return 1
-}
-
 # Verify 단계가 남긴 앱 종류(static: 정적 앱, container: 컨테이너 앱)입니다.
 app_kind() {
   cat "$CI_STATE/app-kind"

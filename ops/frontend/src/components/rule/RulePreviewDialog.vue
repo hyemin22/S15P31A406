@@ -59,8 +59,7 @@ function selectAppType(value: string | number | undefined) {
   <x-modal v-model:open="open" size="xlarge" title="AI가 받을 규칙 미리보기">
     <p v-if="preview" class="x-fc--secondary">
       발행하면 {{ preview.policySetVersion }}이 되고, 다음 배포 요청부터 Jenkins는 검사 버전
-      {{ preview.checkRef }}로 판정합니다. 자동 검사:
-      {{ preview.autoCheckedRuleIds.join(', ') || '없음(모두 AI 안내만)' }}
+      {{ preview.checkRef }}로 판정합니다.
     </p>
 
     <template v-if="preview">
@@ -72,18 +71,10 @@ function selectAppType(value: string | number | undefined) {
               {{ change.ruleId }} {{ CHANGE[change.type].label }}
             </StatusBadge>
           </li>
-          <li v-for="change in preview.autoCheckChanges" :key="`auto-${change.ruleId}`">
-            <StatusBadge :tone="change.autoChecked ? 'success' : 'neutral'">
-              {{ change.ruleId }} 자동 검사 {{ change.autoChecked ? '켬' : '끔' }}
-            </StatusBadge>
-          </li>
           <li v-for="move in moves" :key="move.to">
             <StatusBadge tone="warning">폴더 옮김 {{ move.from }} → {{ move.to }}</StatusBadge>
           </li>
-          <li
-            v-if="!preview.changes.length && !preview.autoCheckChanges.length && !moves.length"
-            class="x-fc--secondary"
-          >
+          <li v-if="!preview.changes.length && !moves.length" class="x-fc--secondary">
             규칙은 그대로입니다.
           </li>
         </ul>
@@ -105,12 +96,7 @@ function selectAppType(value: string | number | undefined) {
                   @click="selectedId = rule.ruleId"
                 >
                   <span class="hp-fw--bold">{{ rule.ruleId }} {{ rule.title }}</span>
-                  <span class="hp-fs--sm x-fc--secondary">
-                    {{ rule.severity }} ·
-                    {{
-                      preview.autoCheckedRuleIds.includes(rule.ruleId) ? '자동 검사' : 'AI 안내만'
-                    }}
-                  </span>
+                  <span class="hp-fs--sm x-fc--secondary">{{ rule.severity }}</span>
                   <span class="hp-fs--sm">{{ rule.summary }}</span>
                 </button>
               </li>

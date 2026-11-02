@@ -29,7 +29,7 @@ pipeline {
           job: "apps/${params.APP_JOB}",
           wait: false,
           quietPeriod: 0,
-          parameters: ['REQUEST_ID', 'PROJECT_ID', 'REQUESTER_ID', 'REPO_URL', 'GIT_REF', 'APP_TYPE', 'POLICY_REF', 'CHECK_REF', 'CHECKED_RULES'].collect {
+          parameters: ['REQUEST_ID', 'PROJECT_ID', 'REQUESTER_ID', 'REPO_URL', 'GIT_REF', 'APP_TYPE', 'POLICY_REF', 'CHECK_REF'].collect {
             string(name: it, value: params[it] ?: '')
           },
         )

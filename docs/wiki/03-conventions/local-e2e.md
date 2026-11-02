@@ -478,7 +478,7 @@ SeaweedFS는 버킷마다 볼륨을 7개씩 잡으므로 compose에서 볼륨 �
 
 백엔드를 위 `.env`를 읽도록 실행한 뒤 로그인해 `GET /api/v1/rules?projectType=frontend`와 `GET /api/v1/rules/G-01?policySetVersion=policy-v1.0`을 확인합니다. MCP 도구는 get_rules/get_rule이며 camelCase 입력을 씁니다. frontend에는 백엔드 전용 G-06·G-10이 없고 fullstack에는 있습니다. 저장소 장애는 빈 목록이 아니라 ERR-RULE-03이고, 첫 묶음을 올리기 전의 빈 버킷은 ERR-RULE-06(규칙이 아직 준비되지 않음)입니다.
 
-개발 배포는 규칙 묶음을 읽을 수 있어야 시작되며 Jenkins에 POLICY_REF(묶음 버전), CHECK_REF(검사 버전), CHECKED_RULES(관리자가 자동 검사를 켠 규칙)가 전달됩니다. 현재 Jenkins는 검사 버전 `policy-v1.0`·`policy-v1.1`의 검사 구현을 지원하며, 누락·미지원 버전은 실패합니다. 운영 관리에서 발행한 묶음에는 마지막 검사 버전이 붙으므로 규칙만 바꿀 때 Jenkins를 다시 빌드하지 않아도 됩니다. 단, CHECK_REF·CHECKED_RULES를 받는 Job 정의와 검사 구현이 들어간 Jenkins 이미지로 다시 띄운 뒤에 발행합니다. 테스트는 `./gradlew :deployment:test`에서 임시 PostgreSQL·SeaweedFS 컨테이너로 검증하며 기존 로컬 DB·볼륨은 수정하지 않습니다.
+개발 배포는 규칙 묶음을 읽을 수 있어야 시작되며 Jenkins에 POLICY_REF(묶음 버전), CHECK_REF(검사 버전)가 전달됩니다. 현재 Jenkins는 검사 버전 `policy-v1.0`·`policy-v1.1`의 검사 구현을 지원하며, 누락·미지원 버전은 실패합니다. 운영 관리에서 발행한 묶음에는 마지막 검사 버전이 붙으므로 규칙만 바꿀 때 Jenkins를 다시 빌드하지 않아도 됩니다. 단, CHECK_REF를 받는 Job 정의와 검사 구현이 들어간 Jenkins 이미지로 다시 띄운 뒤에 발행합니다. 테스트는 `./gradlew :deployment:test`에서 임시 PostgreSQL·SeaweedFS 컨테이너로 검증하며 기존 로컬 DB·볼륨은 수정하지 않습니다.
 
 ## 4. 실행
 
