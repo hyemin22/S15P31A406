@@ -29,9 +29,9 @@ const STAGE_LABEL: Record<AppStage, string> = {
 }
 const STAGE_TONE: Record<AppStage, StatusTone> = {
   DEVELOPING: 'info',
-  PENDING_REVIEW: 'warning',
+  PENDING_REVIEW: 'challenge',
   OPERATING: 'success',
-  STOPPED: 'neutral',
+  STOPPED: 'disabled',
 }
 const CATEGORIES = Object.keys(APP_CATEGORY_LABELS) as AppCategory[]
 const SORT_LABEL: Record<AppSort, string> = { UPDATED: '최근 변경순', NAME: '이름순' }
