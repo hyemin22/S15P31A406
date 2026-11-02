@@ -38,6 +38,7 @@ import java.time.LocalTime
  * 대상은 시작할 때 한 번 고르고, 알림은 앱 행을 잠근 뒤 다시 확인해 기록과 알림을 한 트랜잭션으로 남긴다.
  * 중지·폐기는 시작 기록만 남기고 [OperationExecutor]가 진행한다. 한 앱이 실패해도 나머지 앱은 계속한다.
  * 같은 날 다시 실행해도 알림은 유효한 알림이 있으면, 작업은 진행 중이거나 상태가 바뀌었으면 건너뛰므로 중복되지 않는다.
+ * 오늘 이미 시작했다가 실패한 자동 중단도 다시 시작하지 않고 다음 날 시도한다(실패 3회는 날마다 한 번씩 쌓인다).
  * 그래서 00:30에 리더가 없었거나 서버가 꺼져 있었으면 그날 나중에 따라잡는다([runDaily]).
  */
 @Component
@@ -189,6 +190,7 @@ class CleanupBatch(
             val state = lockAndFind(appId, today) ?: return@executeWithoutResult
             if (!state.autoStopTarget ||
                 state.autoStopHalted ||
+                lifecycleStateRepository.autoStopStartedOn(appId, today) ||
                 lifecycleStateRepository.hasRecentAccess(appId, today)
             ) {
                 return@executeWithoutResult
