@@ -98,7 +98,8 @@ describe('UserManagementView', () => {
     expect(wrapper.text()).toContain('테스트 현업자')
     expect(wrapper.text()).toContain('등록 사용자 12명')
     expect(wrapper.text()).toContain('2026.01.02')
-    expect(wrapper.text()).toContain('1 / 2')
+    expect(wrapper.get('button[aria-label="1페이지"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('button[aria-label="2페이지"]').exists()).toBe(true)
     expect(
       wrapper.get('[aria-label="테스트 관리자 역할 변경"]').attributes('disabled'),
     ).toBeDefined()
@@ -175,7 +176,7 @@ describe('UserManagementView', () => {
       size: 10,
     })
 
-    await buttonIn(wrapper.element, '다음').click()
+    wrapper.get<HTMLButtonElement>('button[aria-label="다음 페이지"]').element.click()
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ keyword: '테스트', role: 'ADMIN', page: '2' })
     expect(getUsers).toHaveBeenLastCalledWith({
