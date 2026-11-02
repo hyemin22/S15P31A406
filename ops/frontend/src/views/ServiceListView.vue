@@ -457,7 +457,7 @@ function onRowClick(row: { projectId: number }) {
               <StatusBadge :tone="STATUS_INFO[row.status as AppStatus].tone">
                 {{ STATUS_INFO[row.status as AppStatus].label }}
               </StatusBadge>
-              <StatusBadge v-if="row.reviewing" tone="warning">심사 중</StatusBadge>
+              <StatusBadge v-if="row.reviewing" tone="challenge">심사 중</StatusBadge>
               <StatusBadge v-if="row.currentOperation" tone="info">
                 {{ OPERATION_LABEL[row.currentOperation.operation as Operation] }} 진행 중
               </StatusBadge>
@@ -490,7 +490,7 @@ function onRowClick(row: { projectId: number }) {
           <template #cell-owner="{ row }">
             <x-box auto-layout="row" align="center" justify="center" wrap contents-gap="xsmall">
               <span>{{ memberLabel(row.owner) }}</span>
-              <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
+              <StatusBadge v-if="row.owner.retired" tone="disabled">퇴사</StatusBadge>
             </x-box>
           </template>
           <template #empty> 조건에 맞는 서비스가 없습니다. </template>
@@ -521,7 +521,7 @@ function onRowClick(row: { projectId: number }) {
           <template #cell-owner="{ row }">
             <x-box auto-layout="row" align="center" justify="center" wrap contents-gap="xsmall">
               <span>{{ row.owner.name }}</span>
-              <StatusBadge v-if="row.owner.retired" tone="neutral">퇴사</StatusBadge>
+              <StatusBadge v-if="row.owner.retired" tone="disabled">퇴사</StatusBadge>
             </x-box>
           </template>
           <template #cell-enteredOn="{ row }">
