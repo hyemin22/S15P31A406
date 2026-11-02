@@ -47,15 +47,16 @@ function providerBadge(user: ManagedUser) {
   return PROVIDER_BADGE[user.identityProvider ?? 'UNKNOWN']
 }
 
+// 샘플 그리드처럼 사용자(이름·이메일)만 칸 왼쪽에, 나머지 짧은 값은 가운데 맞춥니다.
 const COLUMNS: XTableColumn[] = [
   { key: 'name', label: '사용자' },
-  { key: 'employeeNo', label: '사번', nowrap: true },
-  { key: 'department', label: '부서', nowrap: true },
-  { key: 'identityProvider', label: '로그인', nowrap: true },
-  { key: 'role', label: '역할', nowrap: true },
-  { key: 'status', label: '상태', nowrap: true },
-  { key: 'createdAt', label: '가입일', nowrap: true },
-  { key: 'actions', label: '관리', align: 'right', nowrap: true },
+  { key: 'employeeNo', label: '사번', align: 'center', nowrap: true },
+  { key: 'department', label: '부서', align: 'center', nowrap: true },
+  { key: 'identityProvider', label: '로그인', align: 'center', nowrap: true },
+  { key: 'role', label: '역할', align: 'center', nowrap: true },
+  { key: 'status', label: '상태', align: 'center', nowrap: true },
+  { key: 'createdAt', label: '가입일', align: 'center', nowrap: true },
+  { key: 'actions', label: '관리', align: 'center', nowrap: true },
 ]
 const roleItems = USER_ROLES.map((role) => ({
   value: role,
@@ -326,6 +327,7 @@ async function save() {
         :loading="loading && users.length === 0"
         :aria-busy="loading"
         :class="{ 'user-table--stale': loading && users.length > 0 }"
+        grid
         caption="사용자 목록"
       >
         <template #cell-name="{ row }">

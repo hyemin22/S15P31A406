@@ -185,12 +185,12 @@ const rowKey = (row: AppRow) => row.app.projectId
 
 const COLUMNS: XTableColumn[] = [
   { key: 'name', label: '앱 이름', width: '200px' },
-  { key: 'stage', label: '단계', nowrap: true },
-  { key: 'category', label: '분류', nowrap: true },
+  { key: 'stage', label: '단계', align: 'center', nowrap: true },
+  { key: 'category', label: '분류', align: 'center', nowrap: true },
   { key: 'domain', label: '도메인', width: '176px' },
   { key: 'repo', label: '저장소' },
-  { key: 'owner', label: '담당 현업자', nowrap: true },
-  { key: 'updatedAt', label: '최근 변경', nowrap: true },
+  { key: 'owner', label: '담당 현업자', width: '160px', align: 'center', nowrap: true },
+  { key: 'updatedAt', label: '최근 변경', align: 'center', nowrap: true },
 ]
 </script>
 
@@ -252,6 +252,7 @@ const COLUMNS: XTableColumn[] = [
         :row-key="rowKey"
         :loading="loading && apps.length === 0"
         :class="{ 'app-table--stale': loading && apps.length > 0 }"
+        grid
         caption="앱 목록"
       >
         <template #cell-name="{ row }">
