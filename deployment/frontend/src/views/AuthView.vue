@@ -42,8 +42,6 @@ const roleLabels: Record<string, string> = {
   REVIEWER: '승인자',
   ADMIN: '관리자',
 }
-// 내 정보(/account)는 앱 셸 안에서 보여 주므로 화면 전체를 채우지 않습니다. 포털 전환은 헤더 버튼이 맡습니다(S15P31A406-388).
-const inShell = computed(() => route.name === 'account')
 const roles = computed(() => info.value?.roles.map((role) => roleLabels[role] || role).join(', '))
 const expiresAt = computed(() =>
   info.value ? new Date(info.value.expiresAt).toLocaleTimeString('ko-KR') : '',
@@ -56,7 +54,7 @@ async function logout() {
 </script>
 
 <template>
-  <component :is="inShell ? 'div' : 'main'" class="auth" :class="{ 'auth--in-shell': inShell }">
+  <main class="auth">
     <section class="auth__card" aria-labelledby="page-title" :aria-busy="busy">
       <header class="auth__header">
         <div class="auth__brand">
@@ -149,7 +147,7 @@ async function logout() {
         </p>
       </div>
     </section>
-  </component>
+  </main>
 </template>
 
 <style scoped>
@@ -160,11 +158,6 @@ async function logout() {
   min-height: 100svh;
   padding: var(--x-spacing-5xl) var(--x-spacing-lg-xl);
   background: var(--x-color-bg-page);
-}
-.auth--in-shell {
-  min-height: 0;
-  padding: 0;
-  background: transparent;
 }
 .auth__card {
   width: 100%;
