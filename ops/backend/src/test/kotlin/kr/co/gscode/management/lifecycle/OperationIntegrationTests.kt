@@ -2,6 +2,7 @@ package kr.co.gscode.management.lifecycle
 
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.global.config.OperationTaskExecutorConfig
 import kr.co.gscode.management.global.leader.LeaderElection
 import kr.co.gscode.management.lifecycle.domain.LifecycleEventType
 import kr.co.gscode.management.lifecycle.domain.Operation
@@ -19,15 +20,24 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
+import org.springframework.test.util.ReflectionTestUtils
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /** 작업 시작과 실행기(기능 명세서 0.7)를 실제 PostgreSQL과 가짜 절차로 검증합니다. 실행기는 테스트마다 직접 만들어 동기로 실행합니다. */
 class OperationIntegrationTests : OpsIntegrationTest() {
@@ -42,6 +52,17 @@ class OperationIntegrationTests : OpsIntegrationTest() {
 
     @Autowired
     lateinit var operationResultRecorder: OperationResultRecorder
+
+    @Autowired
+    lateinit var operationExecutor: OperationExecutor
+
+    @Autowired
+    @Qualifier(OperationTaskExecutorConfig.OPERATION_TASK_EXECUTOR)
+    lateinit var operationTaskExecutor: ThreadPoolTaskExecutor
+
+    @Autowired
+    @Qualifier(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)
+    lateinit var applicationTaskExecutor: ThreadPoolTaskExecutor
 
     private val clock = MutableClock(Instant.parse("2026-10-20T01:00:00Z"))
     private var adminId = 0L
@@ -249,6 +270,40 @@ class OperationIntegrationTests : OpsIntegrationTest() {
             executor(FakeStop("PRECHECK")).poll()
 
             assertEquals(listOf("RESTART_STARTED"), events(appId).map { it.type })
+        }
+    }
+
+    @Nested
+    inner class TaskExecutor {
+        @Test
+        fun `실행기 빈은 알림 발송과 다른 전용 스레드 풀을 쓴다`() {
+            assertSame(operationTaskExecutor, ReflectionTestUtils.getField(operationExecutor, "taskExecutor"))
+            assertNotSame(applicationTaskExecutor, operationTaskExecutor)
+        }
+
+        @Test
+        fun `알림 발송 실행기의 스레드가 모두 막혀도 작업 단계를 실행한다`() {
+            val appId = startStop()
+            var thread = ""
+            val procedure = FakeStop("PRECHECK", onStep = { thread = Thread.currentThread().name })
+            val release = CountDownLatch(1)
+            val done = CountDownLatch(1)
+            repeat(applicationTaskExecutor.corePoolSize) { applicationTaskExecutor.execute { release.await() } }
+            try {
+                executor(procedure, taskExecutor = { task ->
+                    operationTaskExecutor.execute {
+                        task.run()
+                        done.countDown()
+                    }
+                }).poll()
+
+                assertTrue(done.await(5, TimeUnit.SECONDS))
+            } finally {
+                release.countDown()
+            }
+
+            assertTrue(thread.startsWith("operation-"))
+            assertEquals(AppStatus.STOPPED, status(appId))
         }
     }
 
