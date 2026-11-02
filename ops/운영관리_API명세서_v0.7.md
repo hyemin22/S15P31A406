@@ -438,23 +438,21 @@ AI가 받는 개발 규칙 묶음을 관리자가 고쳐 발행하는 API입니�
 { "data": {
   "currentVersion": "policy-v1.1",
   "latestCheckRef": "policy-v1.1",
-  "checkableRuleIds": ["G-04", "G-05", "G-14"],
   "versions": [
-    { "policySetVersion": "policy-v1.1", "checkRef": "policy-v1.1", "autoCheckedRuleIds": ["G-04", "G-05", "G-14"],
-      "basedOn": "policy-v1.0",
+    { "policySetVersion": "policy-v1.1", "checkRef": "policy-v1.1", "basedOn": "policy-v1.0",
       "publishedAt": "2026-10-27T10:53:57+09:00", "publishedBy": { "memberId": 1, "name": "관리자" },
       "ruleCount": 11, "current": true },
-    { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0", "autoCheckedRuleIds": ["G-04", "G-05"], "basedOn": null,
+    { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0", "basedOn": null,
       "publishedAt": "2026-10-27T10:52:00+09:00", "publishedBy": null, "ruleCount": 10, "current": false }
   ] } }
 ```
 
-- `latestCheckRef`는 Jenkins가 지원하는 마지막 검사 버전이고, 발행하면 이 검사 버전이 붙습니다. `checkableRuleIds`는 그 검사 버전에 검사 구현이 있어 자동 검사를 켤 수 있는 규칙입니다. 묶음마다 `autoCheckedRuleIds`(Jenkins가 자동 검사하는 규칙)를 줍니다(S15P31A406-396). `versions`는 최근 발행 순이고, 올리다 멈춘(묶음 목록이 없는) 버전은 빠집니다. Git에서 올린 첫 묶음은 `basedOn`·`publishedBy`가 없습니다.
-- 첫 묶음을 발행하기 전(`current.json` 없음)은 200 `{ "currentVersion": null, "latestCheckRef": "policy-v1.1", "checkableRuleIds": [...], "versions": [] }`입니다. 오류가 아닙니다(S15P31A406-280).
+- `latestCheckRef`는 Jenkins가 지원하는 마지막 검사 버전이고, 발행하면 이 검사 버전이 붙습니다. Jenkins는 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사하므로 규칙별 자동 검사 여부는 주지 않습니다(S15P31A406-396·402). `versions`는 최근 발행 순이고, 올리다 멈춘(묶음 목록이 없는) 버전은 빠집니다. Git에서 올린 첫 묶음은 `basedOn`·`publishedBy`가 없습니다.
+- 첫 묶음을 발행하기 전(`current.json` 없음)은 200 `{ "currentVersion": null, "latestCheckRef": "policy-v1.1", "versions": [] }`입니다. 오류가 아닙니다(S15P31A406-280).
 
 ### OPS-15 규칙 묶음 상세
 
-`GET /api/v1/admin/rules/versions/{policySetVersion}`. 응답은 OPS-14 항목의 필드에 `rules[]`(`path`, `ruleId`, `ruleVersion`, `title`, `severity`, `appTypes`, `autoChecked`, `source`)를 더합니다. `source`는 규칙 파일 원문이고 화면은 이것으로 초안을 시작합니다. `autoChecked`가 false면 AI 안내만 합니다. 없는 버전은 404 `ERR-RULE-02`.
+`GET /api/v1/admin/rules/versions/{policySetVersion}`. 응답은 OPS-14 항목의 필드에 `rules[]`(`path`, `ruleId`, `ruleVersion`, `title`, `severity`, `appTypes`, `source`)를 더합니다. `source`는 규칙 파일 원문이고 화면은 이것으로 초안을 시작합니다. 없는 버전은 404 `ERR-RULE-02`.
 
 ### OPS-16 초안 미리보기 · OPS-17 발행
 
@@ -469,15 +467,15 @@ id: G-01
 
 - `files`는 남길 규칙 전체입니다. 빠진 규칙은 삭제입니다.
 - 검사 버전은 서버가 정합니다. 바탕 묶음의 검사 버전을 이어받지 않고 늘 `latestCheckRef`를 씁니다. 요청의 `checkRef`는 받지 않습니다(S15P31A406-396).
-- 자동 검사는 규칙 파일 머리말의 선택 키 `auto_check: true`로 켭니다(없으면 `false`). 묶음의 `checkedRuleIds`는 `auto_check: true`인 규칙 중 마지막 검사 버전에 검사 구현이 있는 규칙입니다. 구현이 없는 규칙의 `true`는 `warnings`로 알리고, 발행되는 파일에는 `auto_check: false`로 올립니다. `auto_check` 줄만 바꾼 규칙은 내용 변경이 아니어서 `version`을 올리지 않아도 되고, 자동 검사만 바꿔도 발행할 수 있습니다. 내용·폴더·검사 버전·자동 검사가 모두 바탕과 같으면 400(`바탕 묶음과 바뀐 내용이 없습니다.`).
+- 규칙별 자동 검사 선택은 없습니다. Jenkins는 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). 묶음의 `checkedRuleIds`는 형식 호환을 위해 남기며, 그 검사 버전에 검사 구현이 있는 규칙입니다. 396 때 발행된 파일의 머리말 `auto_check`는 받기만 하고 쓰지 않습니다. 내용·폴더·검사 버전이 모두 바탕과 같으면 400(`바탕 묶음과 바뀐 내용이 없습니다.`).
 - `baseVersion`은 현재 버전이 없을 때(첫 묶음) `null`로 보냅니다. 바탕이 없으면 모든 규칙이 `ADDED`입니다. 발행하면 `basedOn`이 없는 묶음이 됩니다. 현재 버전이 생긴 뒤 `null`로 발행하면 409 `ERR-RULE-04`.
-- 검증은 기능 명세 9.5와 같고, 틀리면 400 `ERR-COMMON-01`(`fields: [{ "field": "common/G-01.md", "reason": "빠진 절이 있습니다: ## 이유" }]`). `auto_check`가 `true`·`false`가 아니어도 400입니다. 없는 `baseVersion`은 404 `ERR-RULE-02`.
-- OPS-16 응답: `policySetVersion`(지금 발행하면 붙을 버전), `checkRef`, `getRules`(`frontend`·`fullstack`별 RULE-01 응답), `rules[]`(RULE-02 응답), `autoCheckedRuleIds`, `changes[]`(`ruleId`, `type`: `ADDED`·`MODIFIED`·`DELETED`), `autoCheckChanges[]`(바탕과 자동 검사 여부가 달라진 규칙의 `ruleId`, `autoChecked`. 지운 규칙은 빼고), `warnings[]`. 아무것도 저장하지 않습니다.
+- 검증은 기능 명세 9.5와 같고, 틀리면 400 `ERR-COMMON-01`(`fields: [{ "field": "common/G-01.md", "reason": "빠진 절이 있습니다: ## 이유" }]`). 없는 `baseVersion`은 404 `ERR-RULE-02`.
+- OPS-16 응답: `policySetVersion`(지금 발행하면 붙을 버전), `checkRef`, `getRules`(`frontend`·`fullstack`별 RULE-01 응답), `rules[]`(RULE-02 응답), `changes[]`(`ruleId`, `type`: `ADDED`·`MODIFIED`·`DELETED`), `warnings[]`(Jenkins가 계속 검사하는 규칙을 지울 때 알림). 아무것도 저장하지 않습니다.
 - OPS-17은 201 `{ "data": { "policySetVersion": "policy-v1.2", "checkRef": "policy-v1.1" } }`. 바탕이 지금 적용 중인 묶음이 아니거나 같은 버전을 그사이 다른 관리자가 올렸으면 409 `ERR-RULE-04`.
 
 ### OPS-18 현재 버전 바꾸기(되돌리기)
 
-`PUT /api/v1/admin/rules/current` · body `{ "policySetVersion": "policy-v1.0" }` → 200 `{ "data": { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0" } }`. 묶음을 끝까지 읽어 검증한 뒤 `current.json`만 바꿉니다. 새 버전을 만들지 않고, 그 묶음의 검사 버전과 자동 검사 규칙을 그대로 씁니다. 없는 버전은 404 `ERR-RULE-02`, Jenkins가 지원하지 않는 검사 버전의 묶음은 400 `ERR-COMMON-01`.
+`PUT /api/v1/admin/rules/current` · body `{ "policySetVersion": "policy-v1.0" }` → 200 `{ "data": { "policySetVersion": "policy-v1.0", "checkRef": "policy-v1.0" } }`. 묶음을 끝까지 읽어 검증한 뒤 `current.json`만 바꿉니다. 새 버전을 만들지 않고, 그 묶음의 검사 버전을 그대로 씁니다. 없는 버전은 404 `ERR-RULE-02`, Jenkins가 지원하지 않는 검사 버전의 묶음은 400 `ERR-COMMON-01`.
 
 ### OPS-19 지난 규칙 묶음 지우기
 

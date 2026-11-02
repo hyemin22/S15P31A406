@@ -12,7 +12,6 @@ pipelineJob("apps/${APP_JOB}") {
   parameters {
     stringParam('POLICY_REF', '', '플랫폼이 고정한 규칙 묶음 버전. 결과의 policyRef로 남깁니다.')
     stringParam('CHECK_REF', '', '검사 구현을 고를 검사 버전. 지원하는 버전의 검사 구현만 실행합니다. 비우면 POLICY_REF를 씁니다.')
-    stringParam('CHECKED_RULES', '', '실제로 검사할 규칙(쉼표로 구분, 모두 끄면 none). 관리자가 끈 규칙은 검사하지 않습니다. 비우면 검사 버전의 규칙을 모두 검사합니다(이전 배포 플랫폼).')
     stringParam('REQUEST_ID', '', '배포 플랫폼이 만든 배포 ID입니다. 웹훅으로 그대로 돌려줍니다.')
     stringParam('PROJECT_ID', '', '프로젝트(앱) ID')
     stringParam('REQUESTER_ID', '', '배포를 요청한 회원 ID')

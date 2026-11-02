@@ -7,12 +7,6 @@ source "$(dirname "$0")/../lib.sh"
 structure_failed=0
 bash "$(dirname "$0")/policy-v1.0.sh" || structure_failed=1
 
-# 관리자가 G-14 자동 검사를 끈 묶음이면 마이그레이션 검사를 건너뜁니다.
-if ! rule_checked G-14; then
-  log "G-14 자동 검사를 끈 규칙 묶음이라 앱 DB 마이그레이션 검사를 건너뜁니다."
-  exit "$structure_failed"
-fi
-
 cd src
 violations=0
 

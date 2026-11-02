@@ -2,12 +2,6 @@
 # Test 단계: Build 단계의 볼륨에서 일회용 컨테이너로 테스트를 실행합니다. 백엔드가 실패해도 프론트엔드 테스트까지 돌려 결과를 함께 남깁니다.
 source "$(dirname "$0")/lib.sh"
 
-# 관리자가 G-05(테스트 통과) 자동 검사를 끈 묶음이면 테스트를 실행하지 않습니다.
-if ! rule_checked G-05; then
-  log "G-05 자동 검사를 끈 규칙 묶음이라 테스트를 건너뜁니다."
-  exit 0
-fi
-
 kind=$(app_kind)
 failed=()
 
