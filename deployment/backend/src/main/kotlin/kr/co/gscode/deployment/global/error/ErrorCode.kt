@@ -49,6 +49,7 @@ enum class ErrorCode(
     RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
     RELEASE_COMMITS_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-11", "공개할 버전의 커밋을 찾을 수 없습니다."),
     DEV_DEPLOY_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-12", "이미 확인용 주소에 반영 중이라 취소할 수 없습니다."),
+    RESTART_RELEASE_NOT_FOUND(HttpStatus.CONFLICT, "ERR-DEP-13", "확인용 주소에서 정상으로 뜬 release가 없어 재시작할 수 없습니다. 확인용 배포를 다시 해야 합니다."),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
     APP_IN_CLEANUP(HttpStatus.CONFLICT, "ERR-SVC-01", "중지되었거나 정리 중인 앱입니다. 다시 쓰려면 관리자에게 재시작을 요청해 주세요."),

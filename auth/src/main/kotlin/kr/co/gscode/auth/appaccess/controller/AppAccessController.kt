@@ -9,6 +9,7 @@ import kr.co.gscode.auth.appaccess.service.AppAccessFailure
 import kr.co.gscode.auth.appaccess.service.AppAccessPolicy
 import kr.co.gscode.auth.appaccess.service.AppAccessService
 import kr.co.gscode.auth.appaccess.service.AppDailyAccessRecorder
+import kr.co.gscode.auth.security.SecurityErrors
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataAccessException
 import org.springframework.security.authentication.BadCredentialsException
@@ -176,26 +177,52 @@ class AppLoginRequired : RuntimeException()
 @RestControllerAdvice(assignableTypes = [AppAccessController::class, AppShellController::class])
 class AppAccessErrors(
     private val page: AppErrorPage,
+    private val errors: SecurityErrors,
 ) {
     @ExceptionHandler(AppAccessFailure::class)
     fun failure(
         failure: AppAccessFailure,
+        request: HttpServletRequest,
         response: HttpServletResponse,
-    ) = write(response, failure.status)
+    ) = write(request, response, failure.status)
 
     @ExceptionHandler(AppLoginRequired::class)
     fun loginRequired(response: HttpServletResponse) = page.loginRequired(response)
 
     @ExceptionHandler(BadCredentialsException::class)
-    fun invalid(response: HttpServletResponse) = write(response, 401)
+    fun invalid(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) = write(request, response, 401)
 
     @ExceptionHandler(DataAccessException::class, TransactionException::class)
     fun unavailable(response: HttpServletResponse) = write(response, 503)
 
+    /** 브라우저 로그인 흐름(SSO 시작·복귀)처럼 늘 화면을 보여 주는 응답입니다. */
     fun write(
         response: HttpServletResponse,
         status: Int,
     ) {
         page.write(response, status)
     }
+
+    /**
+     * 화면 대신 데이터를 받는 요청(Accept가 JSON이거나 fetch·XHR의 `Sec-Fetch-Dest: empty`)의 401은 짧은 JSON으로 줍니다(S15P31A406-405).
+     * 오류 화면은 폰트를 넣어 400KB가 넘으므로 API 호출마다 내려보내지 않습니다. 템플릿 앱은 이 401을 받으면 다시 로그인합니다.
+     */
+    fun write(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        status: Int,
+    ) {
+        if (status == 401 && wantsJson(request)) {
+            errors.write(response, 401, "ERR-COMMON-02", "로그인이 필요합니다.")
+        } else {
+            page.write(response, status)
+        }
+    }
+
+    private fun wantsJson(request: HttpServletRequest) =
+        request.getHeader("Sec-Fetch-Dest") == "empty" ||
+            request.getHeaders("Accept").toList().any { it.contains("application/json", ignoreCase = true) }
 }

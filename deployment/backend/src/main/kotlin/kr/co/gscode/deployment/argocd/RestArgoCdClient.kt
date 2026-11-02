@@ -137,6 +137,34 @@ class RestArgoCdClient(
         }
     }
 
+    /**
+     * 리소스 트리의 Pod 노드 중 Job이 만들지 않은 것에서 Argo CD가 적어 둔 대기 사유(`info`의 `Status Reason`)를 읽습니다.
+     * 실패해도 기동 판단은 헬스체크로 하므로 예외를 던지지 않고 빈 목록입니다.
+     */
+    override fun findPodProblems(application: String): List<PodProblem> {
+        if (!isEnabled) return emptyList()
+        return try {
+            val tree = getJson("/applications/{name}/resource-tree", application) ?: return emptyList()
+            tree
+                .path("nodes")
+                .filter { node ->
+                    node.path("kind").asString() == "Pod" &&
+                        node.path("parentRefs").none { it.path("kind").asString() == "Job" }
+                }.mapNotNull { node ->
+                    val reason =
+                        node
+                            .path("info")
+                            .firstOrNull { it.path("name").asString() == "Status Reason" }
+                            ?.path("value")
+                            ?.asString()
+                    if (reason in PodProblem.FATAL_REASONS) PodProblem(node.path("name").asString(), checkNotNull(reason)) else null
+                }
+        } catch (e: RuntimeException) {
+            log.warn("Argo CD에서 pod 상태를 읽지 못했습니다. application={}", application, e)
+            emptyList()
+        }
+    }
+
     /** 로그 API는 한 줄에 JSON 하나(`{"result": {"content": …}}`)씩 돌려줍니다. */
     override fun readLogs(
         application: String,
@@ -209,6 +237,8 @@ class RestArgoCdClient(
                 status?.health?.status,
                 status?.operationState?.phase,
                 status?.operationState?.syncResult?.revision,
+                status?.operationState?.startedAt?.let(OffsetDateTime::parse),
+                status?.operationState?.message,
             )
 
         @JsonIgnoreProperties(ignoreUnknown = true)
@@ -222,6 +252,8 @@ class RestArgoCdClient(
         data class OperationState(
             val phase: String? = null,
             val syncResult: SyncResult? = null,
+            val startedAt: String? = null,
+            val message: String? = null,
         )
 
         @JsonIgnoreProperties(ignoreUnknown = true)

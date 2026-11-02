@@ -115,7 +115,7 @@ spec:
     failOpen: false
     statusOnError: 503
     timeout: 5s
-    headersToExtAuth: [Cookie, Authorization, Origin, Sec-Fetch-Mode, Sec-Fetch-Dest]
+    headersToExtAuth: [Cookie, Authorization, Origin, Sec-Fetch-Mode, Sec-Fetch-Dest, Accept]
     http:
       path: /internal/v1/app-access/check
       backendRefs:

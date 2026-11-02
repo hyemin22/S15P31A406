@@ -48,6 +48,8 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'notification-text',
     routeNames: ['rules'],
   },
+  // 헤더 알림 버튼과 같은 화면입니다. 읽지 않은 수는 헤더 배지에만 보여 줍니다.
+  { label: '알림', to: '/notifications', icon: 'bell-01', routeNames: ['notifications'] },
 ]
 
 const route = useRoute()

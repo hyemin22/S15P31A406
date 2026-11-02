@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { memberLabel } from '@/lib/member'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS, errorMessage } from '@/api/client'
@@ -61,6 +61,11 @@ const roleItems = USER_ROLES.map((role) => ({
   text: ROLE_LABEL[role],
   description: ROLE_DESCRIPTION[role],
 }))
+const ALL = 'ALL'
+const ROLE_FILTER_ITEMS = [
+  { value: ALL, text: '전체 역할' },
+  ...USER_ROLES.map((role) => ({ value: role, text: ROLE_LABEL[role] })),
+]
 const PAGE_SIZE = 10
 
 const route = useRoute()
@@ -86,29 +91,36 @@ function updateQuery(changes: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries({ ...route.query, ...changes, page: undefined })) {
     if (typeof value === 'string' && value !== '') next[key] = value
   }
-  router.replace({ query: next })
+  return router.replace({ query: next })
 }
 
 function goToPage(page: number) {
   router.replace({ query: { ...route.query, page: String(page) } })
 }
 
-const keyword = ref(listQuery.value.keyword)
-watch(
-  () => listQuery.value.keyword,
-  (value) => (keyword.value = value),
-)
+// 조회 영역의 조건은 고르는 동안 화면에만 두고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다.
+// 주소가 바뀌면 지금 걸린 조건으로 되돌립니다.
+const draft = reactive({ keyword: '', role: ALL as string })
+function syncDraft(query: typeof listQuery.value) {
+  Object.assign(draft, { keyword: query.keyword, role: query.role ?? ALL })
+}
+watch(listQuery, syncDraft, { immediate: true })
 
-function search() {
-  updateQuery({ keyword: keyword.value.trim() || undefined })
+async function search() {
+  const before = route.fullPath
+  await updateQuery({
+    keyword: draft.keyword.trim() || undefined,
+    role: draft.role === ALL ? undefined : draft.role,
+  })
+  // 조건이 그대로면 주소가 바뀌지 않아 다시 부르지 않으므로, 검색을 누르면 직접 다시 불러옵니다.
+  if (route.fullPath === before) await loadList()
 }
 
-function filterRole(role: UserRole | null) {
-  updateQuery({ role: role ?? undefined })
-}
-
-function resetFilter() {
-  router.replace({ query: {} })
+/** 초기화 버튼: 조건을 모두 풀고 바로 다시 불러옵니다. */
+async function resetFilter() {
+  await router.replace({ query: {} })
+  // 이미 조건이 없어 주소가 그대로여도, 조회 칸이 처음 값으로 돌아간 것을 걸린 조건에 맞춥니다.
+  syncDraft(listQuery.value)
 }
 
 const available = isUserApiAvailable()
@@ -188,10 +200,10 @@ function changeErrorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'ERR-USER-04') return '자신의 역할은 변경할 수 없습니다.'
     if (error.status === NETWORK_ERROR_STATUS) {
-      return '변경 결과를 확인하지 못했습니다. 창을 닫고 목록을 새로고침해 현재 역할을 확인해 주세요.'
+      return '변경 결과를 확인하지 못했습니다. 창을 닫고 검색을 눌러 현재 역할을 확인해 주세요.'
     }
   }
-  return errorMessage(error, '사용자를 찾을 수 없습니다. 목록을 새로고침해 주세요.')
+  return errorMessage(error, '사용자를 찾을 수 없습니다. 검색을 눌러 목록을 다시 불러와 주세요.')
 }
 
 async function save() {
@@ -223,16 +235,7 @@ async function save() {
 </script>
 
 <template>
-  <PageHeader title="사용자 · 역할">
-    <template #actions>
-      <x-button
-        icon="refresh-cw-01"
-        text="새로고침"
-        :disabled="!available || loading || saving"
-        @click="loadList"
-      />
-    </template>
-  </PageHeader>
+  <PageHeader title="사용자 · 역할" />
 
   <p v-if="!available" class="user-notice user-notice--warning" role="alert">
     인증 서버 주소(VITE_AUTH_BASE_URL)가 없어 사용자 목록을 불러올 수 없습니다. 로그인 확인을 켠
@@ -266,41 +269,38 @@ async function save() {
     {{ conflict }}
   </p>
 
+  <!-- 조건은 고르기만 하고 검색 버튼(Enter)을 누르면 한꺼번에 겁니다. -->
+  <x-filter-box
+    class="ops-filters"
+    search-text="검색"
+    :disabled="saving"
+    hide-reset
+    @search="search"
+  >
+    <template #actions>
+      <x-icon-button
+        class="ops-filters__reset"
+        shape="border"
+        icon="refresh-cw-01"
+        label="초기화"
+        :disabled="saving"
+        @click="resetFilter"
+      />
+    </template>
+    <x-filter-item label="검색어">
+      <x-text-field
+        v-model="draft.keyword"
+        aria-label="이름·사번·부서·이메일 검색"
+        placeholder="이름·사번·부서·이메일"
+        :maxlength="100"
+      />
+    </x-filter-item>
+    <x-filter-item label="역할">
+      <x-dropdown v-model="draft.role" :items="ROLE_FILTER_ITEMS" aria-label="역할" />
+    </x-filter-item>
+  </x-filter-box>
+
   <SectionCard title="사용자">
-    <x-filter-box transparent search-text="검색" hide-reset :disabled="saving" @search="search">
-      <x-filter-item no-label>
-        <x-text-field
-          v-model="keyword"
-          aria-label="이름·사번·부서·이메일 검색"
-          placeholder="이름·사번·부서·이메일"
-          :maxlength="100"
-        />
-      </x-filter-item>
-    </x-filter-box>
-
-    <x-box role="group" aria-label="역할 필터" auto-layout="row" wrap contents-gap="xsmall">
-      <x-button
-        size="small"
-        text="전체"
-        :shape="listQuery.role === null ? 'border' : 'borderless'"
-        :color="listQuery.role === null ? 'primary' : 'neutral'"
-        :aria-pressed="listQuery.role === null"
-        :disabled="saving"
-        @click="filterRole(null)"
-      />
-      <x-button
-        v-for="role in USER_ROLES"
-        :key="role"
-        size="small"
-        :text="ROLE_LABEL[role]"
-        :shape="listQuery.role === role ? 'border' : 'borderless'"
-        :color="listQuery.role === role ? 'primary' : 'neutral'"
-        :aria-pressed="listQuery.role === role"
-        :disabled="saving"
-        @click="filterRole(role)"
-      />
-    </x-box>
-
     <x-box contents-gap="small">
       <x-action-bar>
         <template #left>
@@ -312,13 +312,6 @@ async function save() {
             </span>
           </span>
         </template>
-        <x-button
-          v-if="filtered"
-          size="small"
-          text="필터 초기화"
-          trailing-icon="x-close"
-          @click="resetFilter"
-        />
       </x-action-bar>
 
       <p v-if="listError" class="x-fc--error" role="alert">{{ listError }}</p>
@@ -384,10 +377,7 @@ async function save() {
       </x-table>
     </x-box>
 
-    <x-box auto-layout="row" align="center" justify="between" wrap contents-gap="medium">
-      <span class="x-fc--secondary">
-        최초 로그인 시 현업자로 등록됩니다. 자신의 역할은 변경할 수 없습니다.
-      </span>
+    <x-box auto-layout="row" justify="end">
       <ListPagination
         :page="listQuery.page"
         :page-count="pageCount"

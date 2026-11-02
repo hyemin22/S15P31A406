@@ -3,6 +3,7 @@ package kr.co.gscode.management.lifecycle
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.management.OpsIntegrationTest
+import kr.co.gscode.management.app.FakeDeploymentPlatform
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.nullValue
 import org.hamcrest.Matchers.startsWith
@@ -326,6 +327,29 @@ class LifecycleApiTests : OpsIntegrationTest() {
                     appId,
                 ),
             )
+        }
+
+        @Test
+        fun `재시작 전 점검에서 띄울 수 없는 환경이 있으면 시작하지 않고 409 ERR-SVC-03으로 환경마다 이유와 할 일을 준다`() {
+            val appId = insertApp(status = "STOPPED")
+            FakeDeploymentPlatform.respondRuntimeBody = {
+                """{"data":[{"env":"DEV","reason":"확인용 주소에서 정상으로 뜬 release가 없습니다.","action":"확인용 배포를 다시 해야 합니다."}]}"""
+            }
+            try {
+                mockMvc
+                    .post("/api/v1/services/$appId/restart") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }
+                    .andExpect {
+                        status { isConflict() }
+                        jsonPath("$.error.code") { value("ERR-SVC-03") }
+                        jsonPath("$.error.fields[0].field") { value("DEV") }
+                        jsonPath("$.error.fields[0].reason") {
+                            value("확인용 주소에서 정상으로 뜬 release가 없습니다. 확인용 배포를 다시 해야 합니다.")
+                        }
+                    }
+            } finally {
+                FakeDeploymentPlatform.reset()
+            }
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM lifecycle_event", Int::class.java))
         }
 
         @Test

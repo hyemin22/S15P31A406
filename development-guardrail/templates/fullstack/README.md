@@ -44,6 +44,7 @@ cd backend && ./gradlew build && cd ..
 - 헬스체크 주소 `/actuator/health`와 지표 주소 `/actuator/prometheus`. 운영 관리가 이 두 주소로 앱의 상태와 TPS·응답 시간·CPU·메모리를 확인합니다. 지표 이름을 바꾸거나 지표를 끄지 않습니다.
 - 지표의 공통 태그(`management.metrics.tags`)는 pod 이름(`pod`) 하나만 둡니다. 지우거나 다른 공통 태그를 더하지 않습니다.
 - 화면에서 백엔드를 부를 때는 상대 경로 `/api`만 씁니다. API 주소를 코드에 적지 않습니다.
+- 백엔드 호출은 `frontend/src/lib/api.ts`를 거칩니다. 로그인이 끝나 401을 받으면 화면을 다시 열어 GSCode 로그인으로 보내고 같은 주소로 돌아옵니다(`src/lib/session.ts`). 직접 `fetch`를 쓸 때도 응답을 `reloginOnUnauthorized`에 먼저 넘깁니다.
 - 비밀번호, API 키, 서버용 토큰은 화면 코드와 `VITE_` 환경 변수에 넣지 않습니다. 키가 필요한 외부 API는 백엔드가 환경 변수로 키를 받아 호출합니다. 값은 포털 「환경 변수·비밀정보」에 등록합니다(아래 「환경 변수」).
 
 ## 환경 변수
