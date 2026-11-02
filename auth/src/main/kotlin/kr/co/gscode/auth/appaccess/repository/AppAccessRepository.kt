@@ -16,6 +16,7 @@ data class AppShellNames(
  *   `STOPPED`와 같이 닫습니다(운영 관리 기능 명세 9.3.6, 미결 18).
  * @property starting 운영 관리가 앱을 재시작하는 중(`RESTART_STARTED` 뒤 결과 없음). 헬스체크·지표 서비스 토큰만
  *   상태가 바뀌기 전에 통과시켜 작업이 기동을 확인하게 합니다(운영 관리 기능 명세 9.3.10).
+ * @property inOperation 운영 관리 정리 작업(중지·재시작·삭제·복구 등)이 진행 중. 중지된 앱의 확인용 주소는 작업이 없을 때만 엽니다(S15P31A406-399).
  */
 data class AppAccess(
     val appId: Long,
@@ -25,6 +26,7 @@ data class AppAccess(
     val publicImage: String?,
     val stopping: Boolean = false,
     val starting: Boolean = false,
+    val inOperation: Boolean = false,
 )
 
 @Repository
@@ -50,6 +52,7 @@ class AppAccessRepository(
                         rs.getString("deploy_image_name"),
                         rs.getString("operation") == "STOP",
                         rs.getString("operation") == "RESTART",
+                        rs.getString("operation") != null,
                     )
                 },
                 domain,

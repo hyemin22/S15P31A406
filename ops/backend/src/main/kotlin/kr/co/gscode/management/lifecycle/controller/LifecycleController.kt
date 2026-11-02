@@ -8,11 +8,13 @@ import jakarta.validation.constraints.Min
 import kr.co.gscode.management.global.response.ApiResponse
 import kr.co.gscode.management.global.response.PageResponse
 import kr.co.gscode.management.lifecycle.domain.Stage
+import kr.co.gscode.management.lifecycle.dto.DevReleaseRevertResponse
 import kr.co.gscode.management.lifecycle.dto.ExtendResponse
 import kr.co.gscode.management.lifecycle.dto.ExtensionResponse
 import kr.co.gscode.management.lifecycle.dto.LifecycleEventItem
 import kr.co.gscode.management.lifecycle.dto.LifecycleListItem
 import kr.co.gscode.management.lifecycle.dto.OperationStartedResponse
+import kr.co.gscode.management.lifecycle.dto.RestartCheckResponse
 import kr.co.gscode.management.lifecycle.dto.StopRequest
 import kr.co.gscode.management.lifecycle.service.ExtensionService
 import kr.co.gscode.management.lifecycle.service.LifecycleActionService
@@ -92,6 +94,31 @@ class LifecycleController(
     fun restart(
         @PathVariable projectId: Long,
     ): ApiResponse<OperationStartedResponse> = ApiResponse(lifecycleActionService.restart(projectId))
+
+    @Operation(
+        summary = "OPS-20 재시작 전 점검 조회",
+        description =
+            "권한: 관리자. 중단된 앱을 재시작하면 띄울 수 없는 환경과 이유·할 일을 줍니다(배포 플랫폼 INT-07, S15P31A406-399). " +
+                "ready가 false면 서비스 상세의 복구 버튼을 막습니다. 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 ready입니다. " +
+                "앱이 없으면 404 ERR-PROJ-01, 배포 플랫폼에 묻지 못하면 502 ERR-COMMON-07.",
+    )
+    @GetMapping("/admin/services/{projectId}/restart-check")
+    fun restartCheck(
+        @PathVariable projectId: Long,
+    ): ApiResponse<RestartCheckResponse> = ApiResponse(lifecycleActionService.restartCheck(projectId))
+
+    @Operation(
+        summary = "OPS-21 실패한 release 정리",
+        description =
+            "권한: 관리자. 확인용 주소가 실패한 확인용 배포의 release를 가리키면 배포 정의를 마지막으로 정상 기동한 release로 되돌립니다" +
+                "(배포 플랫폼 INT-13, S15P31A406-399). 바로 끝나는 요청(200)입니다. 이미 정상 release를 가리키거나, 정상 release·테스트 DB가 없거나, " +
+                "정리 작업·공개 심사·확인용 배포가 진행 중이면 409 ERR-SVC-04(fields에 배포 플랫폼 오류 코드와 이유). " +
+                "앱이 없으면 404 ERR-PROJ-01, 배포 플랫폼에 묻지 못하면 502 ERR-COMMON-07.",
+    )
+    @PostMapping("/admin/services/{projectId}/dev-release/revert")
+    fun revertDevRelease(
+        @PathVariable projectId: Long,
+    ): ApiResponse<DevReleaseRevertResponse> = ApiResponse(lifecycleActionService.revertDevRelease(projectId))
 
     @Operation(
         summary = "LC-04 백업 복구",

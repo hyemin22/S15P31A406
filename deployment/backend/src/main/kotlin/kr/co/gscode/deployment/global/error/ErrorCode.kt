@@ -49,10 +49,29 @@ enum class ErrorCode(
     RELEASE_VERSION_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "ERR-DEP-10", "이미 공개된 버전입니다."),
     RELEASE_COMMITS_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-DEP-11", "공개할 버전의 커밋을 찾을 수 없습니다."),
     DEV_DEPLOY_NOT_CANCELABLE(HttpStatus.CONFLICT, "ERR-DEP-12", "이미 확인용 주소에 반영 중이라 취소할 수 없습니다."),
-    RESTART_RELEASE_NOT_FOUND(HttpStatus.CONFLICT, "ERR-DEP-13", "확인용 주소에서 정상으로 뜬 release가 없어 재시작할 수 없습니다. 확인용 배포를 다시 해야 합니다."),
+    RESTART_RELEASE_NOT_FOUND(HttpStatus.CONFLICT, "ERR-DEP-13", "확인용 주소에서 정상으로 뜬 release가 없습니다. 확인용 배포를 다시 해야 합니다."),
+    STOPPED_APP_NOT_REDEPLOYED(
+        HttpStatus.CONFLICT,
+        "ERR-DEP-14",
+        "중단된 앱은 확인용 배포를 다시 해 확인용 주소에서 확인한 뒤 공개 요청할 수 있습니다.",
+    ),
+    DEV_RELEASE_ALREADY_HEALTHY(
+        HttpStatus.CONFLICT,
+        "ERR-DEP-15",
+        "확인용 주소가 이미 마지막으로 정상 기동한 release를 가리킵니다. 정리할 실패한 release가 없습니다.",
+    ),
+    DEV_RELEASE_DATABASE_MISSING(
+        HttpStatus.CONFLICT,
+        "ERR-DEP-16",
+        "마지막으로 정상 기동한 release가 쓰는 테스트 DB가 없어 되돌릴 수 없습니다. 확인용 배포를 다시 해야 합니다.",
+    ),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
-    APP_IN_CLEANUP(HttpStatus.CONFLICT, "ERR-SVC-01", "중지되었거나 정리 중인 앱입니다. 다시 쓰려면 관리자에게 재시작을 요청해 주세요."),
+    APP_IN_CLEANUP(
+        HttpStatus.CONFLICT,
+        "ERR-SVC-01",
+        "운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.",
+    ),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
 
     DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),

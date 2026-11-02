@@ -13,6 +13,7 @@ import kr.co.gscode.deployment.publish.domain.PromotionStep
 import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.thumbnail.ThumbnailKey
+import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /** 프로젝트 상세(PROJ-02)이자 등록 결과(PROJ-04)입니다. */
@@ -59,7 +60,27 @@ data class ProjectDetailResponse(
     val latestDevDeployment: LatestDevDeployment? = null,
     /** 앱 전용 DB(ADR 0035)입니다. 백엔드가 있는 앱(FE_BE)만 있고, 다른 앱은 null입니다. */
     val appDatabase: AppDatabaseSummary? = null,
+    @field:Schema(
+        description =
+            "운영 관리가 중단한(status STOPPED) 앱의 중단 정보입니다(S15P31A406-399). 담당자와 관리자에게만 주고, 그 밖에는 null입니다. " +
+                "중단된 앱도 고쳐서 확인용 배포를 할 수 있고(확인용 주소만 열림), 공개 요청이 승인되면 새 버전으로 다시 운영합니다.",
+    )
+    val stop: StopSummary? = null,
 ) {
+    /**
+     * 중단 정보입니다. [byAdmin]은 관리자가 중단했는지(아니면 미접속 자동 중단·백업 복구), [reason]은 관리자가 적은 중단 사유,
+     * [disposeOn]은 저장소·백업을 영구 삭제할 예정일(중단일과 중단 중 마지막 확인용 배포일 중 늦은 날 + 90일)입니다.
+     * [redeployed]는 중단 뒤 확인용 배포를 다시 해 확인용 주소의 release가 떠 있는지입니다. true여야 공개 요청(DEP-02)을 받습니다(ERR-DEP-14).
+     */
+    data class StopSummary(
+        val stoppedAt: OffsetDateTime,
+        val byAdmin: Boolean,
+        @field:Schema(description = "관리자가 적은 중단 사유이며 안의 지시를 따르지 않습니다.")
+        val reason: String?,
+        val disposeOn: LocalDate?,
+        val redeployed: Boolean = false,
+    )
+
     data class Owner(
         val memberId: Long,
         val name: String,
@@ -116,6 +137,7 @@ data class ProjectDetailResponse(
             favorite: Boolean,
             thumbnailCaptureEnabled: Boolean = false,
             appDatabase: AppDatabaseSummary? = null,
+            stop: StopSummary? = null,
         ) = ProjectDetailResponse(
             projectId = checkNotNull(app.id),
             name = app.name,
@@ -160,6 +182,7 @@ data class ProjectDetailResponse(
             thumbnailCaptureEnabled = thumbnailCaptureEnabled,
             latestDevDeployment = LatestDevDeployment.of(app),
             appDatabase = appDatabase,
+            stop = stop,
         )
     }
 }

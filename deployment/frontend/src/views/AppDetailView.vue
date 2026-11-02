@@ -25,6 +25,7 @@ import AppLogsSection from '@/components/project/AppLogsSection.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
 import ProjectEditDialog from '@/components/project/ProjectEditDialog.vue'
 import ProjectThumbnailCard from '@/components/project/ProjectThumbnailCard.vue'
+import StoppedAppNotice from '@/components/project/StoppedAppNotice.vue'
 import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from '@/components/layout/appOwnerView'
 import { moveToOps } from '@/router/movedToOps'
@@ -120,7 +121,9 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   }
   if (!isOwner.value) return null
   // 확인용 배포와 공개 요청은 저장소가 있는 담당 현업자만 합니다(「내 앱 관리」와 같은 조건).
-  if (app.status !== 'DEVELOPING' || !app.repoUrl) {
+  // 중단된 앱도 고쳐서 다시 배포하고 공개 요청할 수 있습니다(S15P31A406-399).
+  const stopped = app.status === 'STOPPED'
+  if ((app.status !== 'DEVELOPING' && !stopped) || !app.repoUrl) {
     return { kind: 'disabled', label: '아직 공개 전입니다', icon: 'lock-01' }
   }
   const params = { projectId: props.projectId }
@@ -129,7 +132,8 @@ const primaryAction = computed<PrimaryAction | null>(() => {
       ? { kind: 'withdraw', label: WITHDRAW_LABEL, icon: 'reverse-left' }
       : { kind: 'disabled', label: '공개 심사 중입니다', icon: 'hourglass-01' }
   }
-  if (canRequestPublish.value) {
+  // 중단된 앱은 중단 뒤 다시 배포해야 공개 요청을 받습니다(ERR-DEP-14).
+  if (canRequestPublish.value && (!stopped || app.stop?.redeployed === true)) {
     return {
       kind: 'link',
       label: PUBLISH_LABEL,
@@ -139,7 +143,7 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   }
   return {
     kind: 'link',
-    label: devDeployLabel.value,
+    label: stopped ? '고쳐서 다시 배포' : devDeployLabel.value,
     to: { name: 'dev-deploy', params },
     icon: 'rocket-01',
   }
@@ -277,6 +281,9 @@ onMounted(load)
         :publish-request-id="pendingRequest?.publishRequestId ?? null"
         @changed="load"
       />
+
+      <!-- 중단 사유와 할 일은 서버가 담당 현업자와 관리자에게만 줍니다(S15P31A406-399). -->
+      <StoppedAppNotice v-if="project.stop" :stop="project.stop" />
 
       <!-- 확인용 주소와 승인자 의견은 「내 앱 관리」 · 「관리 정보」처럼 담당 현업자와 관리자에게만 보여 줍니다. -->
       <AppProgressDiagram

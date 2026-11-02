@@ -97,6 +97,14 @@ interface DeploymentRuntimeClient {
     fun checkRestart(projectId: Long): List<RestartBlocker>
 
     /**
+     * 「실패한 release 정리」(S15P31A406-399). 확인용 주소가 실패한 release를 가리키면 배포 정의를 마지막으로 정상 기동한 release로 되돌린다.
+     * 배포 플랫폼이 거절하면(이미 정상 release, 정상 release·테스트 DB 없음, 심사·배포·작업 진행 중) [DevReleaseRevert.Refused]로 그 이유를 돌려준다.
+     *
+     * @param projectId 앱 ID
+     */
+    fun revertDevRelease(projectId: Long): DevReleaseRevert = error("실패한 release 정리 클라이언트가 설정되지 않았습니다")
+
+    /**
      * 기동 실패 감지(S15P31A406-398). 재시작·복구를 시작한 [since] 뒤 [env] 주소의 release에서 생긴, 기다려도 풀리지 않는 실패
      * (마이그레이션 Job 실패, Argo CD 동기화 실패, 이미지 받기 실패, 반복 재시작)의 원인이다. 없으면 null이다.
      *
@@ -131,6 +139,21 @@ interface DeploymentRuntimeClient {
      * @param projectId 앱 ID
      */
     fun deleteConfig(projectId: Long)
+}
+
+/** 「실패한 release 정리」 결과다. */
+sealed interface DevReleaseRevert {
+    /** [from](실패한 release)을 정리하고 확인용 주소가 [to](마지막 정상 release)를 가리키게 했다. */
+    data class Reverted(
+        val from: String,
+        val to: String,
+    ) : DevReleaseRevert
+
+    /** 배포 플랫폼이 [code]·[message](사용자에게 보여 줄 문구)로 거절했다. */
+    data class Refused(
+        val code: String,
+        val message: String,
+    ) : DevReleaseRevert
 }
 
 /** 재시작 전 점검에서 띄울 수 없는 환경 하나다. [reason]은 이유, [action]은 할 일이다. */

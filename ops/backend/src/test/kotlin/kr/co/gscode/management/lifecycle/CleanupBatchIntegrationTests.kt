@@ -567,9 +567,10 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         )
     }
 
+    /** 중단된 앱은 중단 전에 마지막으로 접속했습니다. 중단 중의 사용 일시(확인용 배포)는 삭제 예정일을 미룹니다(S15P31A406-399). */
     private fun insertApp(
         status: String = "DEVELOPING",
-        lastAccessDaysAgo: Long = 1,
+        lastAccessDaysAgo: Long = if (status in setOf("STOPPED", "ARCHIVED")) 99 else 1,
     ): Long {
         appSeq += 1
         val name = "app-$appSeq"

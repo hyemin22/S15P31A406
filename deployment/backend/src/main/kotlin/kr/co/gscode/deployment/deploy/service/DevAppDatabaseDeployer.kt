@@ -6,6 +6,7 @@ import kr.co.gscode.deployment.appdb.AppDatabaseRepository
 import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.AppDatabaseStatus
 import kr.co.gscode.deployment.appdb.AppDbEnv
+import kr.co.gscode.deployment.appdb.AppLifecycleService
 import kr.co.gscode.deployment.argocd.JobContainerState
 import kr.co.gscode.deployment.deploy.domain.BuildLogMasker
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
@@ -42,6 +43,7 @@ import java.util.concurrent.Executors
  * 1. `PREPARE_APP`: 처음이면 `app.yaml`의 `appDatabase: true`를 커밋하고 `<앱>-routing`이 Synced·Healthy가 될 때까지 기다린 뒤,
  *    DB 역할과 pod 접속 수단(운영 Pod Identity 연결, 로컬 Secret)을 만듭니다([AppDatabaseService.prepareApp], 「커밋 순서」 1~3).
  * 2. `CREATE_DATABASE`: 용량을 예약하고(2차 차단) 테스트 DB를 만듭니다. 공개 DB가 있으면 잠그지 않고 그 최신본을 복제하고, 없으면 빈 DB입니다.
+ *    중지된(`STOPPED`) 앱은 중지 때 백업하고 지운 공개 DB를 먼저 되살린 뒤 복제합니다([AppLifecycleService.restorePublicForDevDeploy], S15P31A406-399).
  * 3. `MIGRATE`: release에 `database: {name, env: dev}`를 적어 커밋합니다(「커밋 순서」 4). Argo CD가 PreSync 마이그레이션 Job을 돌립니다.
  * 4. `ACTIVATE`: 반영이 성공하면 마이그레이션 걸린 시간을 남기고 새 테스트 DB를 쓰는 것으로 바꾼 뒤(activate) 이전 테스트 DB를 지웁니다.
  *    반영이 실패하면 마이그레이션 로그 끝부분을 실패 사유로 남기고, 배포 정의를 이전 확인용 release로 되돌린 뒤(없으면 이번 release만 지움) 새 테스트 DB를 지웁니다(discard).
@@ -59,6 +61,7 @@ class DevAppDatabaseDeployer(
     private val devDeployStatusService: DevDeployStatusService,
     private val publishRequestRepository: PublishRequestRepository,
     private val appCleanupGuard: AppCleanupGuard,
+    private val appLifecycleService: AppLifecycleService,
     private val transactionTemplate: TransactionTemplate,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -116,6 +119,10 @@ class DevAppDatabaseDeployer(
         // 2. 테스트 DB 만들기(예약 → 만들기 → 공개 DB가 있으면 복제)
         inLock(projectId, deploymentId) { app -> app.moveDevelopDeployDbStep(deploymentId.value, DevelopDeployDbStep.CREATE_DATABASE) }
             ?: return
+        // 중지된 앱은 중지 때 지운 공개 DB를 먼저 되살려, 테스트 DB가 중지 전 데이터를 복제하게 합니다(S15P31A406-399).
+        attemptOutside(projectId, deploymentId, DevelopDeployDbStep.CREATE_DATABASE) {
+            appLifecycleService.restorePublicForDevDeploy(projectId)
+        } ?: return
         val database =
             attemptOutside(projectId, deploymentId, DevelopDeployDbStep.CREATE_DATABASE) {
                 appDatabaseService.createTestDatabase(projectId, deploymentId.value)
@@ -365,7 +372,7 @@ class DevAppDatabaseDeployer(
         deploymentId: DeploymentId,
     ): Boolean = app.developDeploymentId == deploymentId.value && app.developDeployStatus == DevelopDeployStatus.DEPLOYING
 
-    /** 공개 심사 중이거나 운영 관리가 중지·정리 중이면 확인용 pod를 바꾸지 않습니다([DevDeployStatusService.applyBuildResult]와 같음). */
+    /** 공개 심사 중이거나 운영 관리 정리 작업이 진행 중이면 확인용 pod를 바꾸지 않습니다([DevDeployStatusService.applyBuildResult]와 같음). */
     private fun isBlocked(app: App): Boolean =
         publishRequestRepository.existsByAppIdAndStatusIn(checkNotNull(app.id), PublishRequestStatus.IN_REVIEW) ||
             appCleanupGuard.isInCleanup(app)

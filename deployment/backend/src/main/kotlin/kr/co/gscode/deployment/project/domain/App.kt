@@ -209,6 +209,17 @@ class App(
         developHealthyDeploymentId = deploymentId
     }
 
+    /**
+     * 중지된(`STOPPED`) 앱에 확인용 배포를 요청하면 앱을 쓴 것으로 보아 마지막 사용 일시를 [now]로 남깁니다(S15P31A406-399).
+     * 운영 관리는 중단 앱의 삭제 예정일을 중단일과 마지막 사용일 중 늦은 날 + 90일로 잡으므로(공유 DB 함수 `ops_app_lifecycle`), 고치는 동안 삭제되지 않습니다.
+     * 다른 상태의 앱이나 더 늦은 기록은 바꾸지 않습니다.
+     */
+    fun markUsedWhileStopped(now: OffsetDateTime) {
+        if (status != AppStatus.STOPPED) return
+        if (lastAccessedAt?.isAfter(now) == true) return
+        lastAccessedAt = now
+    }
+
     /** 등록할 때 고른 데이터 소스입니다. 운영 데이터 권한은 공개 배포 승인 때 따로 부여합니다. */
     fun addDataSource(dataSource: DataSource) {
         dataSources.add(AppDataSource(this, dataSource))
@@ -220,12 +231,17 @@ class App(
      *
      * 앱의 데이터 소스는 승인된 요청의 데이터 소스([approvedDataSources])와 같게 맞춥니다. 요청에서 빠진 데이터 소스는 앱에서 지우고,
      * 새로 승인된 데이터 소스는 [grantedAt]에 권한을 받은 것으로 기록합니다. 이미 권한을 받은 데이터 소스는 처음 받은 일시를 그대로 둡니다.
+     * 중지 때 회수한(`granted_at`을 비운) 권한도 이때 다시 받습니다.
+     *
+     * 중지된(`STOPPED`) 앱은 승인과 함께 새 버전으로 다시 운영합니다(S15P31A406-399). 운영 관리 재시작(9.3.10)과 같이 사용 기한을
+     * 지금부터 [RESTART_EXPIRES_AFTER_DAYS]일로 새로 잡아, 중지 전의 미접속 알림으로 바로 다시 중단 대상이 되지 않게 합니다.
      */
     fun publish(
         imageName: String,
         approvedDataSources: Collection<DataSource>,
         grantedAt: OffsetDateTime,
     ) {
+        if (status == AppStatus.STOPPED) expiresAt = grantedAt.plusDays(RESTART_EXPIRES_AFTER_DAYS)
         status = AppStatus.OPERATING
         deployImageName = imageName
 
@@ -236,6 +252,11 @@ class App(
         approvedDataSources
             .filterNot { it.id in currentIds }
             .forEach { dataSources.add(AppDataSource(this, it).apply { this.grantedAt = grantedAt }) }
+    }
+
+    private companion object {
+        /** 중지된 앱을 다시 운영할 때의 사용 기한(운영 관리 기능 명세서 9.3.10, 지금 + 30일) */
+        const val RESTART_EXPIRES_AFTER_DAYS = 30L
     }
 }
 
