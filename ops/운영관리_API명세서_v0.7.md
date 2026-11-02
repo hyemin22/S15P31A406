@@ -117,7 +117,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | `health` | 앱 단위 `Health` | — |
 | `ownerId` | 담당자 `memberId` | — |
 | `department` | 담당 회원에 저장된 부서 이름과 일치하는 앱 | — |
-| `keyword` | 앱 이름 부분 일치 | — |
+| `keyword` | 앱 이름이나 담당자 이름·사번 부분 일치(대소문자 무시) | — |
 | `sort` | `lastAccessedAt`(오래된 순, 없으면 맨 앞) 또는 `name`. CPU·메모리 정렬 없음 | `lastAccessedAt` |
 | `page`, `size` | 1부터, 1~100 | 1, 20 |
 
