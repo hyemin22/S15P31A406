@@ -37,7 +37,7 @@ const CHANNEL_LABEL: Record<string, string> = {
 const CHANNEL_STATUS: Record<ChannelStatus, { label: string; tone: StatusTone }> = {
   SENT: { label: '보냄', tone: 'success' },
   FAILED: { label: '실패', tone: 'danger' },
-  DISABLED: { label: '설정 안 됨', tone: 'neutral' },
+  DISABLED: { label: '설정 안 됨', tone: 'disabled' },
 }
 
 // 알림 채널 확인 표의 줄입니다. 보내기 전에도 모두 보여 주고, 채널마다 따로 보낼 수 있습니다.
@@ -324,7 +324,7 @@ const TEST_COLUMNS: XTableColumn[] = [
         caption="내 알림"
       >
         <template #cell-status="{ row }">
-          <StatusBadge :tone="row.checkedAt === null ? 'info' : 'neutral'">
+          <StatusBadge :tone="row.checkedAt === null ? 'primary' : 'disabled'">
             {{ row.checkedAt === null ? '안 읽음' : '읽음' }}
           </StatusBadge>
         </template>
