@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { memberLabel } from '@/lib/member'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS, errorMessage } from '@/api/client'
 import {
@@ -50,6 +49,8 @@ function providerBadge(user: ManagedUser) {
 
 const COLUMNS: XTableColumn[] = [
   { key: 'name', label: '사용자' },
+  { key: 'employeeNo', label: '사번', nowrap: true },
+  { key: 'department', label: '부서', nowrap: true },
   { key: 'identityProvider', label: '로그인', nowrap: true },
   { key: 'role', label: '역할', nowrap: true },
   { key: 'status', label: '상태', nowrap: true },
@@ -329,10 +330,16 @@ async function save() {
       >
         <template #cell-name="{ row }">
           <div class="user-table__name">
-            {{ memberLabel(row) }}
+            {{ row.name }}
             <x-badge v-if="isSelf(row)" size="small" text="나" />
           </div>
           <div class="x-fc--secondary">{{ row.email }}</div>
+        </template>
+        <template #cell-employeeNo="{ row }">
+          <span :class="{ 'x-fc--secondary': !row.employeeNo }">{{ row.employeeNo || '—' }}</span>
+        </template>
+        <template #cell-department="{ row }">
+          <span :class="{ 'x-fc--secondary': !row.department }">{{ row.department || '—' }}</span>
         </template>
         <template #cell-identityProvider="{ row }">
           <x-badge
