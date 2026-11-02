@@ -2,6 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import NewAppGuideDialog from '../components/project/NewAppGuideDialog.vue'
 import { ApiError } from '../api/http'
+import { listenForLaunchProgress } from '../lib/launchProgress'
+import ReadinessCheck from '../components/project/ReadinessCheck.vue'
+
+vi.mock('../lib/launchProgress', async (original) => ({
+  ...(await original<object>()),
+  listenForLaunchProgress: vi.fn<typeof listenForLaunchProgress>(),
+}))
 
 vi.mock('../api/plugin', () => ({
   downloadStarter: vi.fn<(client: string, docker: boolean) => Promise<void>>(),
@@ -9,9 +16,13 @@ vi.mock('../api/plugin', () => ({
 import { downloadStarter } from '../api/plugin'
 
 let wrapper: VueWrapper | undefined
-async function openGuide() {
+async function openGuide(withProgress = false) {
   wrapper = mount(NewAppGuideDialog, { props: { open: true }, attachTo: document.body })
   await flushPromises()
+  if (withProgress) {
+    wrapper.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
+    await flushPromises()
+  }
   return new DOMWrapper(document.body)
 }
 afterEach(() => {
@@ -22,6 +33,92 @@ afterEach(() => {
 })
 
 describe('NewAppGuideDialog', () => {
+  it('지원 여부를 확인하기 전에는 기존 도우미가 받는 주소로 실행한다', async () => {
+    const view = await openGuide()
+    await view.get('#gscode-app-idea').setValue('매출 앱')
+    const link = view.get('a[href^="gscode://plan"]')
+    expect(new URL(link.attributes('href')!).searchParams.has('progressPort')).toBe(false)
+    await link.trigger('click.prevent')
+    expect(listenForLaunchProgress).not.toHaveBeenCalled()
+    expect(view.get('[role="status"]').text()).toContain('앱 열기를 요청')
+    expect(view.text()).not.toContain('Codex 준비 중')
+  })
+  it('확인된 지원 정보는 도구 변경·모달 재진입에서 재사용하지 않는다', async () => {
+    const view = await openGuide(true)
+    await view.get('#gscode-app-idea').setValue('매출 앱')
+    expect(
+      new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
+        'progressPort',
+      ),
+    ).toBe(true)
+    await wrapper!.setProps({ open: false })
+    await wrapper!.setProps({ open: true })
+    expect(
+      new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
+        'progressPort',
+      ),
+    ).toBe(false)
+    wrapper!.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
+    await flushPromises()
+    await view
+      .findAll('button')
+      .find((b) => b.text() === 'Claude Code')!
+      .trigger('click')
+    expect(
+      new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
+        'progressPort',
+      ),
+    ).toBe(false)
+  })
+  it('시작 실패는 존재하지 않는 안내창 대신 실행 권한·재설치를 안내한다', async () => {
+    vi.mocked(listenForLaunchProgress).mockReturnValue(vi.fn())
+    const view = await openGuide(true)
+    await view.get('#gscode-app-idea').setValue('매출 앱')
+    await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
+    vi.mocked(listenForLaunchProgress).mock.calls[0]![3]('startFailed')
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toContain('실행 권한')
+    expect(view.get('[role="alert"]').text()).not.toContain('안내창의 원인')
+    expect(view.text()).toContain('다시 시도')
+  })
+  it('실제 준비·로그인·실패 상태를 표시하고 중복 실행과 닫힌 화면의 조회를 막는다', async () => {
+    const stop = vi.fn<() => void>()
+    vi.mocked(listenForLaunchProgress).mockReturnValue(stop)
+    const view = await openGuide(true)
+    await view.get('#gscode-app-idea').setValue('매출 앱')
+    await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
+    expect(view.text()).toContain('Codex 준비 중')
+    expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
+    expect(
+      view
+        .findAll('button')
+        .find((button) => button.text().includes('Codex 준비 중'))!
+        .attributes('disabled'),
+    ).toBeDefined()
+    expect(listenForLaunchProgress).toHaveBeenCalledOnce()
+    const onState = vi.mocked(listenForLaunchProgress).mock.calls[0]![3]
+    onState('connecting')
+    await flushPromises()
+    expect(view.get('[role="status"]').text()).toContain('인증과 연결 동의')
+    onState('failed')
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toContain('도우미 안내창')
+    expect(view.text()).toContain('다시 시도')
+    expect(stop).toHaveBeenCalledOnce()
+    await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
+    await wrapper!.setProps({ open: false })
+    expect(stop).toHaveBeenCalledTimes(2)
+  })
+  it('설치 안내는 기획 입력보다 먼저 나오고 접을 수 있다', async () => {
+    const view = await openGuide()
+    const installation = view.get('details')
+    expect(installation.get('summary').text()).toBe('처음 사용하시나요?')
+    expect(installation.attributes('open')).toBeDefined()
+    expect(view.text().indexOf('처음 사용하시나요?')).toBeLessThan(
+      view.text().indexOf('만들고 싶은 앱'),
+    )
+    expect(installation.text()).toContain('설치 여부 확인')
+  })
   it('앱 설명을 넣으면 경로·명령어 없이 기획 시작 주소를 제공한다', async () => {
     const view = await openGuide()
     expect(view.find('a[href^="gscode://plan"]').exists()).toBe(false)
@@ -30,19 +127,14 @@ describe('NewAppGuideDialog', () => {
     const url = new URL(link.attributes('href') ?? '')
     expect(url.searchParams.get('idea')).toBe('팀 매출 + 재고 & 현황')
     expect(url.searchParams.get('saveOnly')).toBe('false')
-    await view.get('input[type="checkbox"]').trigger('click')
-    expect(
-      new URL(view.get('a[href^="gscode://plan"]').attributes('href') ?? '').searchParams.get(
-        'saveOnly',
-      ),
-    ).toBe('true')
+    expect(view.text()).not.toContain('기획만 저장')
     expect(view.find('#gscode-plugin-folder').exists()).toBe(false)
     expect(view.text()).toContain('Codex 데스크톱 앱')
     expect(view.text()).toContain('문구를 전송하면')
-    expect(view.text()).toContain('Codex 앱과 Git이 없으면 다운로드·설치')
+    expect(view.text()).not.toContain('시작 도우미를 처음 한 번만 실행해 주세요')
   })
   it('실행 요청을 연결 완료로 표현하지 않고 중복 클릭에 같은 요청 ID를 쓴다', async () => {
-    const view = await openGuide()
+    const view = await openGuide(true)
     await view.get('#gscode-app-idea').setValue('매출 앱')
     const link = view.get('a[href^="gscode://plan"]')
     const original = link.attributes('href')
@@ -50,6 +142,8 @@ describe('NewAppGuideDialog', () => {
     expect(view.get('[role="status"]').text()).toContain('열도록 요청')
     expect(view.text()).not.toContain('연결 완료')
     expect(link.attributes('href')).toBe(original)
+    vi.mocked(listenForLaunchProgress).mock.calls[0]![3]('requested')
+    await flushPromises()
     await view.get('#gscode-app-idea').setValue('새 매출 앱')
     expect(view.get('a[href^="gscode://plan"]').attributes('href')).not.toBe(original)
   })
@@ -61,7 +155,7 @@ describe('NewAppGuideDialog', () => {
       .find((b) => b.text() === 'Codex 설치 파일 다운로드')!
       .trigger('click')
     await flushPromises()
-    expect(view.text()).toContain('Install-GSCode-Codex.cmd')
+    expect(view.text()).toContain('GSCode-Codex-설치하기.cmd')
     expect(downloadStarter).toHaveBeenCalledExactlyOnceWith('codex', false)
     expect(view.text()).not.toContain('Install-GSCode.cmd')
     expect(view.text()).not.toContain('설치 완료')
@@ -79,11 +173,15 @@ describe('NewAppGuideDialog', () => {
     expect(after.searchParams.get('client')).toBe('claude')
     expect(after.searchParams.get('requestId')).not.toBe(before.searchParams.get('requestId'))
     expect(view.find('[role="status"]').exists()).toBe(false)
-    expect(view.text()).toContain('Install-GSCode-Claude.cmd')
+    expect(view.text()).toContain('GSCode-Claude-설치하기.cmd')
     expect(view.text()).toContain('Claude Code에서 기획 시작')
     expect(view.text()).toContain('Docker')
     expect(view.text()).not.toContain('Codex 앱과 Git')
-    await view.findAll('input[type="checkbox"]')[1]!.trigger('click')
+    await view
+      .findAll('label')
+      .find((label) => label.text().includes('Docker도 함께'))!
+      .get('input')
+      .setValue(true)
     await view
       .findAll('button')
       .find((b) => b.text() === 'Claude Code 설치 파일 다운로드')!

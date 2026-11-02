@@ -22,7 +22,7 @@ const route = useRoute()
 const client = ref<LauncherClient>(route.query.client === 'claude' ? 'claude' : 'codex')
 const toolName = computed(() => clientName(client.value))
 const installerName = computed(() =>
-  client.value === 'claude' ? 'Install-GSCode-Claude.cmd' : 'Install-GSCode-Codex.cmd',
+  client.value === 'claude' ? 'GSCode-Claude-설치하기.cmd' : 'GSCode-Codex-설치하기.cmd',
 )
 watch(client, () => {
   launchRequested.value = false

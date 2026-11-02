@@ -1,0 +1,215 @@
+﻿$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot '../windows/GSCode.Readiness.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '../windows/GSCode.Launcher.psm1') -Force
+function Equal($Expected, $Actual) { if ($Expected -ne $Actual) { throw "Expected $Expected; received $Actual" } }
+function Reject([scriptblock]$Action) { $rejected=$false; try { & $Action } catch { $rejected=$true }; Equal $true $rejected }
+Equal 'detected' (Get-GSCodeCheckStatus { $true })
+Equal 'notDetected' (Get-GSCodeCheckStatus { $false })
+Equal 'unknown' (Get-GSCodeCheckStatus { throw 'access denied' })
+$id = [Guid]::NewGuid().ToString('D')
+$uri = 'gscode://check?requestId=' + $id + '&client=claude&port=55001'
+Equal 55001 (Read-GSCodeRequest $uri).port
+foreach ($bad in @(($uri + '&command=calc'), ($uri + '&returnUrl=https%3A%2F%2Fevil.example'), ($uri + '&port=55002'), ($uri.Replace('55001','80')), ($uri.Replace('55001','65536')), ($uri.Replace($id,'bad')), ($uri.Replace('claude','other')))) { Reject { Read-GSCodeRequest $bad } }
+$fixture = Join-Path $env:TEMP ('gscode-readiness-http-' + [Guid]::NewGuid().ToString('N'))
+$windows = Join-Path $fixture 'windows'
+$null = New-Item -ItemType Directory -Path $windows
+foreach ($name in @('Open-Uri.ps1','GSCode.Launcher.psm1','GSCode.Readiness.psm1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('../windows/'+$name)) -Destination $windows }
+@{ portalUrl='https://portal.example.com'; mcpUrl='https://api.example.com/mcp'; gitlabUrl='https://gitlab.example.com' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixture 'bundle.json') -Encoding UTF8
+function Free-Port {
+  $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0)
+  $listener.Start()
+  try { $port=$listener.LocalEndpoint.Port } finally { $listener.Stop() }
+  if ($port -lt 49152) { throw 'Expected ephemeral port' }
+  return $port
+}
+function Wait-Listener($Process, [int]$Port) {
+  for ($i=0; $i -lt 80; $i++) {
+    if ($Process.HasExited) { throw 'Listener exited before startup' }
+    $probe=New-Object Net.Sockets.TcpClient
+    try { $probe.Connect('127.0.0.1',$Port); return } catch { Start-Sleep -Milliseconds 100 } finally { $probe.Dispose() }
+  }
+  throw 'Listener did not start'
+}
+function Http-Request([int]$Port,[string]$Request) {
+  $client=New-Object Net.Sockets.TcpClient
+  try {
+    $client.Connect('127.0.0.1',$Port)
+    $stream=$client.GetStream(); $stream.ReadTimeout=3000
+    $bytes=[Text.Encoding]::ASCII.GetBytes($Request)
+    $stream.Write($bytes,0,$bytes.Length)
+    $reader=New-Object IO.StreamReader($stream,[Text.Encoding]::UTF8)
+    return $reader.ReadToEnd()
+  } finally { $client.Dispose() }
+}
+$port=Free-Port
+$occupied = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
+$occupied.Server.ExclusiveAddressUse = $true
+$occupied.Start()
+try {
+  $script:unexpectedStart = $false
+  $message = ''
+  try { Invoke-GSCodeCheckServer 'https://portal.example.com' ([pscustomobject]@{ requestId=$id; client='codex'; port=$port }) $null -OnStart { $script:unexpectedStart = $true } } catch { $message = $_.Exception.Message }
+  Equal $true $message.StartsWith('이전 확인 작업이 실행 중이거나')
+  Equal $false $script:unexpectedStart
+  Write-Host 'PASS 포트 충돌은 사용자 안내로 변환하고 작업을 실행하지 않음'
+} finally { $occupied.Stop() }
+$launchUri='gscode://check?requestId='+$id+'&client=claude&port='+$port
+$entry=Join-Path $windows 'Open-Uri.ps1'
+$process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$entry+'"'),$launchUri) -RedirectStandardError (Join-Path $fixture 'stderr.log')
+$null = $process.Handle
+try {
+  Wait-Listener $process $port
+  $path='/check/'+$id
+  $hostLine="Host: 127.0.0.1:$port"
+  $originLine='Origin: https://portal.example.com'
+  foreach ($bad in @(
+    "GET $path HTTP/1.1`r`n$hostLine`r`nOrigin: https://evil.example`r`n`r`n",
+    "GET /check/wrong HTTP/1.1`r`n$hostLine`r`n$originLine`r`n`r`n",
+    "GET $path HTTP/1.1`r`nHost: evil.example`r`n$originLine`r`n`r`n",
+    "GET $path HTTP/1.1`r`n$hostLine`r`n`r`n"
+  )) {
+    $response=Http-Request $port $bad
+    Equal $true $response.StartsWith('HTTP/1.1 403')
+    Equal $false $response.Contains('Access-Control-Allow-Origin:')
+    Equal $false $response.Contains('checkedAt')
+  }
+  $response=Http-Request $port "GET $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`n$originLine`r`n`r`n"
+  Equal $true $response.StartsWith('HTTP/1.1 400')
+  $response=Http-Request $port "GET $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`nContent-Length: 10`r`n`r`n"
+  Equal $true $response.StartsWith('HTTP/1.1 400')
+  $response=Http-Request $port "OPTIONS $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`nAccess-Control-Request-Method: POST`r`n`r`n"
+  Equal $true $response.StartsWith('HTTP/1.1 403')
+  $response=Http-Request $port "OPTIONS $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`nAccess-Control-Request-Method: GET`r`nAccess-Control-Request-Private-Network: true`r`n`r`n"
+  Equal $true $response.StartsWith('HTTP/1.1 204')
+  Equal $true $response.Contains('Access-Control-Allow-Origin: https://portal.example.com')
+  $response=Http-Request $port "GET $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`n`r`n"
+  Equal $true $response.StartsWith('HTTP/1.1 200')
+  $body=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
+  Equal $id $body.requestId
+  Equal 'claude' $body.client
+  Equal 6 @($body.report.tools.PSObject.Properties).Count
+  Equal $true $body.report.supportsPlanProgress
+  Equal $true $process.WaitForExit(4000)
+  Equal 0 $process.ExitCode
+  Equal $false (Test-Path -LiteralPath (Join-Path $fixture 'sessions'))
+} finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+
+$worker=Join-Path $fixture 'timeout.ps1'
+Equal 55001 (Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort=55001')).progressPort
+Reject { Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort=80') }
+$progressWorker=Join-Path $fixture 'progress.ps1'
+@'
+param([int]$Port,[string]$Id)
+Import-Module (Join-Path $PSScriptRoot 'windows/GSCode.Launcher.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'windows/GSCode.Readiness.psm1') -Force
+$statusPath=Join-Path $PSScriptRoot 'progress.status.json'
+Invoke-GSCodeCheckServer 'https://portal.example.com' ([pscustomobject]@{requestId=$Id;client='claude';port=$Port}) $null -TimeoutSeconds 20 -StatusPath $statusPath -OnStart {
+  Write-GSCodeJson $statusPath @{state='plugins';updatedAt=[DateTime]::UtcNow.ToString('o');message='private-token-do-not-send'}
+}
+'@ | Set-Content -LiteralPath $progressWorker -Encoding UTF8
+$port=Free-Port
+$process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$progressWorker+'"'),$port,$id)
+$null=$process.Handle
+try {
+  Wait-Listener $process $port
+  $request="GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: https://portal.example.com`r`n`r`n"
+  $response=Http-Request $port $request
+  Equal $true $response.StartsWith('HTTP/1.1 200')
+  Equal $false $response.Contains('private-token')
+  Equal 'plugins' (($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json).state
+  Equal $false $process.HasExited
+  foreach ($state in @('connecting','requested')) {
+    Write-GSCodeJson (Join-Path $fixture 'progress.status.json') @{state=$state;updatedAt=[DateTime]::UtcNow.ToString('o')}
+    $response=Http-Request $port $request
+    Equal $state (($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json).state
+  }
+  Equal $true $process.WaitForExit(4000)
+  Equal 0 $process.ExitCode
+} finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+
+@'
+param([int]$Port,[string]$Id)
+Import-Module (Join-Path $PSScriptRoot 'windows/GSCode.Readiness.psm1') -Force
+Invoke-GSCodeCheckServer 'https://portal.example.com' ([pscustomobject]@{requestId=$Id;client='codex';port=$Port}) @{} -TimeoutSeconds 2
+'@ | Set-Content -LiteralPath $worker -Encoding UTF8
+$port=Free-Port
+$process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$worker+'"'),$port,$id)
+$null = $process.Handle
+try {
+  Wait-Listener $process $port
+  Equal $true $process.WaitForExit(5000)
+  Equal 0 $process.ExitCode
+} finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+Write-Host 'Readiness probes, URI boundaries, actual HTTP/CORS, one-shot completion and expiry passed.'
+
+# 실제 plan URI 진입점을 통과한다. 앱 실행 작업만 대체하여 브라우저 상태 연결을 검증한다.
+@'
+param([string]$SessionFile)
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1') -Force
+$status=[IO.Path]::ChangeExtension($SessionFile,'status.json')
+Write-GSCodeJson $status @{state='connecting';updatedAt=[DateTime]::UtcNow.ToString('o')}
+Start-Sleep -Milliseconds 1500
+Write-GSCodeJson $status @{state='requested';updatedAt=[DateTime]::UtcNow.ToString('o')}
+'@ | Set-Content -LiteralPath (Join-Path $windows 'Run-Codex.ps1') -Encoding UTF8
+$port=Free-Port
+$planUri='gscode://plan?requestId='+$id+'&idea=test&progressPort='+$port
+$process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$entry+'"'),$planUri)
+$null=$process.Handle
+try {
+  Wait-Listener $process $port
+  $request="GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: https://portal.example.com`r`n`r`n"
+  $states=@()
+  for($i=0;$i -lt 20;$i++) {
+    $response=Http-Request $port $request
+    $result=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
+    $states+=$result.state
+    Equal 'codex' $result.client
+    if($result.state -eq 'requested'){break}
+    Start-Sleep -Milliseconds 150
+  }
+  Equal $true ($states -contains 'connecting')
+  Equal 'requested' $states[-1]
+  Equal $true $process.WaitForExit(4000)
+  Equal 0 $process.ExitCode
+} finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+Write-Host 'Plan URI -> session worker -> browser progress passed (app launch stubbed).'
+
+@'
+param([int]$Port,[string]$Id)
+Import-Module (Join-Path $PSScriptRoot 'windows/GSCode.Readiness.psm1') -Force
+Invoke-GSCodeCheckServer 'https://portal.example.com' ([pscustomobject]@{requestId=$Id;client='codex';port=$Port}) $null -StatusPath (Join-Path $PSScriptRoot 'missing-status.json') -OnStart { $false }
+'@ | Set-Content -LiteralPath $worker -Encoding UTF8
+$port=Free-Port
+$process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$worker+'"'),$port,$id)
+$null=$process.Handle
+try {
+  Wait-Listener $process $port
+  $response=Http-Request $port "GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: https://portal.example.com`r`n`r`n"
+  $result=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
+  Equal 'busy' $result.state
+  Equal $true $process.WaitForExit(4000)
+  Equal 0 $process.ExitCode
+} finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+Write-Host 'PASS duplicate worker returns busy and closes listener'
+
+# 시작 실패의 원인은 로컬에 남기고 브라우저에는 고정 상태만 보낸다.
+@'
+param([int]$Port,[string]$Id)
+Import-Module (Join-Path $PSScriptRoot 'windows/GSCode.Launcher.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'windows/GSCode.Readiness.psm1') -Force
+Invoke-GSCodeCheckServer 'https://portal.example.com' ([pscustomobject]@{requestId=$Id;client='codex';port=$Port}) $null -StatusPath (Join-Path $PSScriptRoot 'start-failed.json') -OnStart { throw 'private-startup-cause-do-not-send' }
+'@ | Set-Content -LiteralPath $worker -Encoding UTF8
+$port=Free-Port
+$process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$worker+'"'),$port,$id)
+$null=$process.Handle
+try {
+  Wait-Listener $process $port
+  $response=Http-Request $port "GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: https://portal.example.com`r`n`r`n"
+  $result=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
+  Equal 'startFailed' $result.state
+  Equal $false $response.Contains('private-startup-cause')
+  Equal 'private-startup-cause-do-not-send' (Get-Content -LiteralPath (Join-Path $fixture 'start-failed.json') -Raw | ConvertFrom-Json).message
+  Equal $true $process.WaitForExit(4000)
+  Equal 0 $process.ExitCode
+} finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+Write-Host 'PASS startup failure preserves local cause and returns only startFailed'

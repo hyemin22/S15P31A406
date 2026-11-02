@@ -61,8 +61,12 @@ function Read-GSCodeRequest([string]$LaunchUri) {
   }
   $client = if ($values.ContainsKey('client')) { $values.client } else { 'codex' }
   if ($client -notin @('codex', 'claude')) { throw '지원하지 않는 AI 도구입니다.' }
+  if ($uri.Host -eq 'check') {
+    if (@($values.Keys | Where-Object { $_ -notin @('requestId', 'client', 'port') }).Count -gt 0 -or -not $values.ContainsKey('requestId') -or $values.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or -not $values.ContainsKey('port') -or $values.port -notmatch '^[0-9]{5}$' -or [int]$values.port -lt 49152 -or [int]$values.port -gt 65535) { throw '설치 확인 요청이 올바르지 않아요.' }
+    return [pscustomobject]@{ action = 'check'; requestId = $values.requestId.ToLowerInvariant(); client = $client; port = [int]$values.port }
+  }
   if ($uri.Host -eq 'plan') {
-    if (@($values.Keys | Where-Object { $_ -notin @('requestId', 'idea', 'saveOnly', 'client') }).Count -gt 0 -or -not $values.ContainsKey('requestId') -or -not $values.ContainsKey('idea')) { throw '기획 실행 정보가 올바르지 않아요.' }
+    if (@($values.Keys | Where-Object { $_ -notin @('requestId', 'idea', 'saveOnly', 'client', 'progressPort') }).Count -gt 0 -or -not $values.ContainsKey('requestId') -or -not $values.ContainsKey('idea')) { throw '기획 실행 정보가 올바르지 않아요.' }
     $requestGuid = [Guid]::Empty
     if (-not [Guid]::TryParseExact($values.requestId, 'D', [ref]$requestGuid) -or [string]::IsNullOrWhiteSpace($values.idea) -or $values.idea.Length -gt 500) { throw '앱 설명은 1~500자로 적어 주세요.' }
     $saveOnly = $false
@@ -72,6 +76,10 @@ function Read-GSCodeRequest([string]$LaunchUri) {
     }
     $request = [pscustomobject]@{ action = 'plan'; requestId = $requestGuid.ToString('D'); idea = $values.idea.Trim(); saveOnly = $saveOnly }
     if ($values.ContainsKey('client')) { $request | Add-Member -NotePropertyName client -NotePropertyValue $client }
+    if ($values.ContainsKey('progressPort')) {
+      if ($values.progressPort -notmatch '^[0-9]{5}$' -or [int]$values.progressPort -lt 49152 -or [int]$values.progressPort -gt 65535) { throw '진행 상태 포트가 올바르지 않아요.' }
+      $request | Add-Member -NotePropertyName progressPort -NotePropertyValue ([int]$values.progressPort)
+    }
     return $request
   }
   if ($uri.Host -eq 'project' -and @($values.Keys | Where-Object { $_ -notin @('projectId', 'client') }).Count -eq 0 -and $values.ContainsKey('projectId') -and $values.projectId -match '^[1-9][0-9]{0,14}$') {
@@ -108,7 +116,7 @@ function Assert-GSCodeBundle([string]$Root) {
 function Set-GSCodeLocalCa([string]$Root) {
   $config = Get-GSCodeConfig $Root
   # 로컬 E2E에서 이미 신뢰한 mkcert 공개 CA만 이 프로세스에 추가한다. OS 신뢰 저장소는 바꾸지 않는다.
-  if (([Uri]$config.portalUrl).Host -notin @('localhost', '127.0.0.1') -or ([Uri]$config.mcpUrl).Host -notin @('localhost', '127.0.0.1')) { return }
+  if (([Uri]$config.portalUrl).Host -notin @('localhost', '127.0.0.1', 'gscode.localhost') -or ([Uri]$config.mcpUrl).Host -notin @('localhost', '127.0.0.1')) { return }
   $localCa = Join-Path $env:LOCALAPPDATA 'mkcert/rootCA.pem'
   if (-not (Test-Path -LiteralPath $localCa -PathType Leaf)) { return }
   $parts = @()
@@ -205,6 +213,7 @@ function Start-GSCodeSession([string]$Root, $Session, [string]$SessionKey) {
       if ($running -and $running.StartTime.ToUniversalTime().Ticks.ToString() -eq $previous.startedAt) { return $false }
     }
     Write-GSCodeJson $sessionFile @{ root = $Root; workspace = $Session.workspace; prompt = $Session.prompt; client = $client }
+    Write-GSCodeJson ([IO.Path]::ChangeExtension($sessionFile, 'status.json')) @{ state = 'preparing'; updatedAt = [DateTime]::UtcNow.ToString('o') }
     $runner = if ($client -eq 'claude') { 'windows/Run-Claude.ps1' } else { 'windows/Run-Codex.ps1' }
     $encoded = Get-GSCodeEncodedCommand (Join-Path $Root $runner) $sessionFile
     # 짧게 열린 터미널이 닫히며 다음 콘솔 초기화와 경합하지 않도록 콘솔 없이 실행한다.

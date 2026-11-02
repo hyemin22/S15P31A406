@@ -6,6 +6,7 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.proc.SecurityContext
 import jakarta.servlet.http.HttpServletRequest
+import kr.co.gscode.auth.appaccess.config.AppAccessProperties
 import kr.co.gscode.auth.appaccess.controller.BrowserCookies
 import kr.co.gscode.auth.session.repository.AuthRepository
 import kr.co.gscode.auth.session.service.SessionService
@@ -115,7 +116,7 @@ class McpAuthorizationServerConfiguration {
     fun mcpAuthorizationServerFilterChain(
         http: HttpSecurity,
         properties: McpOAuthProperties,
-        jwt: JwtProperties,
+        appAccess: AppAccessProperties,
         cookies: BrowserCookies,
         sessions: SessionService,
         clients: RegisteredClientRepository,
@@ -183,7 +184,7 @@ class McpAuthorizationServerConfiguration {
             .addFilterBefore(BrowserSessionAuthenticationFilter(cookies, sessions), LogoutFilter::class.java)
             .exceptionHandling {
                 it.defaultAuthenticationEntryPointFor(
-                    portalLoginEntryPoint(properties, jwt),
+                    portalLoginEntryPoint(properties, appAccess),
                     PathPatternRequestMatcher.withDefaults().matcher(BrowserSessionAuthenticationFilter.AUTHORIZATION_PATH),
                 )
             }
@@ -193,10 +194,10 @@ class McpAuthorizationServerConfiguration {
     /** 로그인하지 않은 사람을 포털 로그인으로 보냅니다. 돌아올 주소는 요청 Host 대신 설정한 인증 서버 주소로 만듭니다. */
     private fun portalLoginEntryPoint(
         properties: McpOAuthProperties,
-        jwt: JwtProperties,
+        appAccess: AppAccessProperties,
     ) = AuthenticationEntryPoint { request: HttpServletRequest, response, _ ->
         val authorizeUrl =
-            jwt.issuer.trimEnd('/') + BrowserSessionAuthenticationFilter.AUTHORIZATION_PATH + (request.queryString?.let { "?$it" } ?: "")
+            appAccess.authOrigin + BrowserSessionAuthenticationFilter.AUTHORIZATION_PATH + (request.queryString?.let { "?$it" } ?: "")
         val login =
             UriComponentsBuilder
                 .fromUriString(properties.loginPageUrl)

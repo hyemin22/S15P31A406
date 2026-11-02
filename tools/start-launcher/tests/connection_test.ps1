@@ -117,6 +117,13 @@ Check '로그인 뒤에도 연결 실패면 기획 실행을 거절하고 반복
   Reject { Confirm-GSCodeMcpConnection 'unused' $statusFile }
   Equal (& $connection { $script:loginCalls }) 1
 }
+Check '저장된 OAuth 클라이언트가 유효하지 않으면 로그인 후 실제 연결을 재검사' {
+  $invalidClient = [pscustomobject]@{ name = 'gscode-start'; authStatus = 'oAuth'; tools = [pscustomobject]@{}; toolsError = 'OAuth token refresh failed: Server returned error response: invalid_client' }
+  Configure @($invalidClient, $ready)
+  Confirm-GSCodeMcpConnection 'unused' $statusFile
+  Equal (& $connection { $script:loginCalls }) 1
+  Equal (& $connection { $script:probeCalls }) 2
+}
 Check '로그인 취소 시 재검사나 앱 실행으로 진행하지 않음' {
   Configure @($expired) $true
   Reject { Confirm-GSCodeMcpConnection 'unused' $statusFile }
