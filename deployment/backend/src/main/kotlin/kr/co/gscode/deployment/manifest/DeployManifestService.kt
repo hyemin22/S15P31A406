@@ -278,6 +278,88 @@ class DeployManifestService(
     ): String? = argoCd.readLogs(AppDirectory(app).releaseApplication(release), job.namespace, job.podName, MIGRATE_CONTAINER, tailLines)
 
     /**
+     * 롤백(DEP-13, S15P31A406-56·351)의 첫 커밋입니다. 되돌릴 산출물([imageName])로 새 release([release])를 추가하고 공개 주소는 아직 바꾸지 않습니다.
+     * Argo CD가 release Application을 만들어 새 pod를 띄우고, 앱 DB를 쓰는 앱은 [database](복원한 공개 DB, `env: prod`)에 PreSync 마이그레이션 Job을 먼저 돌립니다.
+     * 환경 변수는 지금 것을 적습니다. 컨테이너 앱만 부르고, 정적 앱은 [switchProdRelease]가 release와 주소를 한 커밋에 바꿉니다.
+     * 이 release는 아직 주소가 가리키지 않으므로, 주소를 바꿀 때까지 같은 앱의 다른 커밋(확인용 배포 등)을 받지 않습니다(ERR-DEP-17).
+     * 커밋했으면 그 커밋, 저장소 설정이 없거나 digest가 없는 산출물이면 null입니다.
+     */
+    fun addRollbackRelease(
+        app: App,
+        release: String,
+        imageName: String,
+        database: ReleaseDatabase?,
+    ): ManifestCommit? {
+        if (!store.isEnabled) return null
+        val artifact = Artifact.parse(imageName) ?: return null
+        val directory = AppDirectory(app)
+        val path = directory.releaseFile(release)
+        val content =
+            ReleaseManifest(
+                release,
+                directory.namespace,
+                image = artifact.reference,
+                database = database,
+            ).withEnv(currentEnv(app))
+        return commitIfChanged(
+            directory,
+            "deploy: ${directory.name} 롤백 release 추가 $release",
+            listOf(FileChange(path, content.render(), store.read(path))),
+        )
+    }
+
+    /**
+     * 롤백의 공개 주소 전환입니다. 공개 주소가 [release]를 가리키게 하고, 이제 어느 주소도 가리키지 않는 이전 공개 release는 같은 커밋에서 지웁니다.
+     * 정적 앱은 release(산출물)와 주소(S3 경로)를 이 커밋에서 함께 적습니다. 컨테이너 앱은 [addRollbackRelease]로 넣은 release가 있어야 합니다.
+     */
+    fun switchProdRelease(
+        app: App,
+        release: String,
+        imageName: String,
+    ) {
+        if (!store.isEnabled) return
+        val artifact = Artifact.parse(imageName) ?: return
+        val directory = AppDirectory(app)
+        val path = directory.releaseFile(release)
+        val text = store.read(path)
+        val releaseChange =
+            if (app.type.isStatic) {
+                FileChange(path, ReleaseManifest(release, directory.namespace, artifact = artifact.reference).render(), text)
+            } else {
+                checkNotNull(text) { "롤백 release가 배포 정의에 없습니다: $release" }
+                null
+            }
+        val routingText = store.read(directory.routingFile)
+        val routing =
+            Routing
+                .parse(routingText)
+                .copy(prod = RouteTarget(release, directory.staticRoot(artifact).takeIf { app.type.isStatic }))
+        val changes =
+            listOfNotNull(FileChange(directory.routingFile, routing.render(), routingText), releaseChange) +
+                unreferencedReleases(directory, routing)
+        commitIfChanged(directory, "deploy: ${directory.name} 롤백 공개 주소 전환 $release", changes)
+    }
+
+    /**
+     * 롤백이 공개 주소를 바꾸기 전에 실패했을 때, [addRollbackRelease]로 넣은 release를 지웁니다. Argo CD가 그 release Application과 pod를 지웁니다.
+     * 주소가 그 release를 가리키면(이미 바꿈) 지우지 않습니다. 이미 없으면 커밋하지 않습니다.
+     */
+    fun removeRollbackRelease(
+        app: App,
+        release: String,
+    ) {
+        if (!store.isEnabled) return
+        val directory = AppDirectory(app)
+        if (release in Routing.parse(store.read(directory.routingFile)).releases) return
+        val changes =
+            store
+                .listFiles(directory.releasesPath)
+                .filter { it.removePrefix("${directory.releasesPath}/").substringBefore('/') == release }
+                .map { FileChange(it, null, store.read(it)) }
+        commitIfChanged(directory, "deploy: ${directory.name} 롤백 실패 release 지우기 $release", changes)
+    }
+
+    /**
      * 개발 배포 단계(DEP-06의 `Deploy Dev`) 결과입니다. 저장소나 Argo CD 설정이 없으면 null이고, 그때는 Jenkins 결과만 봅니다.
      *
      * release를 추가한 커밋 이후의 리비전으로 release와 주소 Application이 모두 Synced·Healthy이면 성공입니다. Argo CD는 이전 커밋 기준으로도
@@ -400,7 +482,17 @@ class DeployManifestService(
         val directory = AppDirectory(app)
         val routing = Routing.parse(store.read(directory.routingFile))
         val target = (if (env == RouteEnv.PROD) routing.prod else routing.dev) ?: return null
-        val name = directory.releaseApplication(target.release)
+        return releaseStartupFailure(app, target.release, since)
+    }
+
+    /** [startupFailure]와 같은 기준으로 [release]에서 기다려도 풀리지 않는 실패를 찾습니다. 롤백(DEP-13)이 주소를 바꾸기 전 새 release를 볼 때도 씁니다. */
+    fun releaseStartupFailure(
+        app: App,
+        release: String,
+        since: OffsetDateTime,
+    ): String? {
+        if (!store.isEnabled || !argoCd.isEnabled || app.type.isStatic) return null
+        val name = AppDirectory(app).releaseApplication(release)
         val job = argoCd.findJobContainer(name, migrationJobName(name), MIGRATE_CONTAINER)
         if (job != null && job.isFinished && !job.isSucceeded && job.startedAt?.isBefore(since) == false) {
             return "앱 DB 마이그레이션 Job이 실패했습니다(종료 코드 ${job.exitCode})."

@@ -24,6 +24,7 @@ import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
+import kr.co.gscode.deployment.rollback.RollbackGuard
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.repository.findByIdOrNull
@@ -45,6 +46,7 @@ class PublishRequestService(
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabaseService: AppDatabaseService,
     private val deployManifestService: DeployManifestService,
+    private val rollbackGuard: RollbackGuard,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
@@ -73,6 +75,7 @@ class PublishRequestService(
         if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS)
         }
+        rollbackGuard.requireNotRollingBack(projectId)
         val imageName = checkNotNull(request.imageName).trim()
         if (app.developImageName != imageName) throw BusinessException(ErrorCode.RELEASE_VERSION_NOT_DEPLOYED)
         if (app.status == AppStatus.STOPPED && !deployManifestService.isDevRunning(app)) {

@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -25,6 +25,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
 | 즐겨찾기(배포 플랫폼) | `app_favorite` ([`app_favorite`](#app_favorite-앱-즐겨찾기)) |
 | 공개·심사 | `publish_request`, `publish_request_data_source`, `publish_request_access_department`, `publish_request_access_member` ([공개 범위](#공개-범위)) |
+| 공개 버전 롤백(배포 플랫폼, DEP-13) | `app_rollback` ([`app_rollback`](#app_rollback-공개-버전-롤백)) |
 | 앱 전용 DB(배포 플랫폼, ADR 0035) | `app_database`, `app_sql_audit` ([앱 전용 DB 테이블](#앱-전용-db-테이블)) |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection` ([AI 도구 연결 테이블](#ai-도구-연결-테이블)) |
@@ -48,6 +49,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `promotion_step` | `RESERVE_SPACE`, `LOCK_WRITES`, `CLONE`, `MIGRATE`, `RESTART`, `SWITCH_ROUTE`, `UNLOCK_WRITES` (순서대로) | `publish_request.promotion_step` ([공개 승인 전환](#공개-승인-전환)) |
 | `app_database_status` | `CREATING`, `ACTIVE`, `RETIRED`, `DROPPED` | `app_database.status` |
 | `app_db_account` | `RW`, `ADMIN` | `app_sql_audit.account` |
+| `app_rollback_status` | `IN_PROGRESS`, `SUCCEEDED`, `FAILED` | `app_rollback.status` (0020) |
+| `app_rollback_step` | `RESERVE_SPACE`, `LOCK_WRITES`, `RESTORE`, `DEPLOY`, `SWITCH_ROUTE`, `UNLOCK_WRITES` (순서대로) | `app_rollback.step` ([`app_rollback`](#app_rollback-공개-버전-롤백), 0020) |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0015), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0015), `EXECUTION_STOPPED`(중단의 실행 정지 진행 표식, 0015) | `lifecycle_event.event_type` (운영 관리 전용) |
@@ -293,8 +296,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `env` | `app_env` | ✔ | | 환경. `DEV`는 확인용 pod의 테스트 DB, `PROD`는 공개 pod의 공개 DB |
 | `name` | VARCHAR(63) | | 생성 열 | RDS의 DB 이름 `app_{앱 ID}_{앱 DB ID}`. 행을 넣으면 정해지므로 `INSERT … RETURNING name`으로 받습니다. |
 | `status` | `app_database_status` | ✔ | `CREATING` | `CREATING`(예약·만들기·복제·마이그레이션 중) → `ACTIVE`(그 환경 pod가 씀) → `RETIRED`(교체·전환 실패로 백업·삭제 대기) → `DROPPED`(지움). 만들다 실패하면 바로 `DROPPED` |
-| `deployment_id` | VARCHAR(64) | | | 이 DB를 쓰는 release의 배포 ID(`{앱 ID}-{UUID 32자리}`, 배포 정의 저장소 `releases/` 아래 이름) |
-| `publish_request_id` | BIGINT | | | 이 DB를 만든 공개 요청 ID (FK → `publish_request`). 공개 승인 전환의 복제본만 있습니다. |
+| `deployment_id` | VARCHAR(64) | | | 이 DB를 쓰는 release의 배포 ID(`{앱 ID}-{UUID 32자리}`, 배포 정의 저장소 `releases/` 아래 이름). 롤백이 복원한 공개 DB는 그 롤백이 만든 release(`app_rollback.deployment_id`) |
+| `publish_request_id` | BIGINT | | | 이 DB를 만든 공개 요청 ID (FK → `publish_request`). 공개 승인 전환의 복제본만 있습니다. 롤백이 복원한 공개 DB는 비어 있고, 버전은 `deployment_id`로 이은 `app_rollback`에서 찾습니다. |
 | `size_bytes` | BIGINT | | | 마지막으로 잰 크기(`pg_database_size`, 바이트). 1분마다 잽니다. |
 | `size_measured_at` | TIMESTAMPTZ | | | 크기를 잰 일시 |
 | `migration_duration_ms` | INTEGER | | | 마이그레이션이 걸린 시간(밀리초, Flyway initContainer 시작~종료). 적용할 마이그레이션이 없었으면 비어 있습니다. 30초를 넘으면 경고합니다(ADR 14절). |
@@ -303,6 +306,29 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `dropped_at` | TIMESTAMPTZ | | | 지운 일시. `DROPPED`일 때만 있습니다(`ck_app_database_dropped`). |
 
 - 앱·환경마다 `ACTIVE`는 하나입니다(`uk_app_database_active`). 공개 승인 전환은 주소를 바꿀 때 한 트랜잭션에서 이전 행을 `RETIRED`, 새 행을 `ACTIVE`로 바꿉니다.
+
+### `app_rollback` (공개 버전 롤백)
+
+운영 중인 앱의 공개 주소를 이전에 승인된 버전으로 되돌린 기록입니다(DEP-13, S15P31A406-56·351, [0020](db-changes/0020-2026-11-03-app-rollback.md)). 배포 플랫폼이 쓰고 읽습니다. 롤백은 비동기라 진행 단계를 이 행에 남기고, 진행 중인 롤백이 있는 앱에는 배포 정의를 바꾸는 다른 요청을 받지 않습니다(ERR-DEP-17). 앱 DB를 쓰는 앱은 그 버전이 쓰던 공개 DB 백업을 복원합니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6·18절).
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `app_rollback_id` | BIGINT | ✔ | IDENTITY | 롤백 ID (PK) |
+| `app_id` | BIGINT | ✔ | | 앱 ID (FK → `app`) |
+| `requester_id` | BIGINT | ✔ | | 요청한 회원 ID (FK → `member`). 담당 현업자 또는 관리자 |
+| `publish_request_id` | BIGINT | ✔ | | 되돌릴 버전을 공개한 승인 요청 ID (FK → `publish_request`, `APPROVED`) |
+| `image_name` | VARCHAR(255) | ✔ | | 되돌릴 산출물(digest로 고정한 이미지·정적 아티팩트) |
+| `from_image_name` | VARCHAR(255) | ✔ | | 롤백 전에 공개돼 있던 산출물 |
+| `deployment_id` | VARCHAR(64) | ✔ | | 되돌린 버전으로 새로 만든 release의 배포 ID. 복원한 공개 DB의 `app_database.deployment_id`와 같습니다(`uk_app_rollback_deployment_id`). |
+| `backup_key` | VARCHAR(500) | | | 복원한 공개 DB 백업의 S3 키. 앱 DB를 쓰지 않는 앱은 비어 있습니다. |
+| `status` | `app_rollback_status` | ✔ | `IN_PROGRESS` | `IN_PROGRESS` → `SUCCEEDED`(공개 주소를 되돌림) 또는 `FAILED`(지금 공개 버전을 그대로 둠). 앱마다 진행 중은 하나입니다(`uk_app_rollback_in_progress`). |
+| `step` | `app_rollback_step` | ✔ | | 지금(진행 중) 또는 마지막 단계. `RESERVE_SPACE`·`LOCK_WRITES`·`RESTORE`·`UNLOCK_WRITES`는 앱 DB를 쓰는 앱만 거칩니다. `SWITCH_ROUTE` 전이면 배포 플랫폼이 다시 뜰 때 실패로 끝내고, 뒤면 이어 갑니다. |
+| `step_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 지금 단계에 들어간 일시 |
+| `error` | TEXT | | | 실패 사유. `FAILED`일 때만 있습니다(`ck_app_rollback_error`). |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 요청 일시 |
+| `finished_at` | TIMESTAMPTZ | | | 끝난 일시. 진행 중이 아닐 때만 있습니다(`ck_app_rollback_finished`). |
+
+- 버전의 공개 DB 백업은 `app_database`(`PROD`, `DROPPED`, `backup_key` 있음, 90일 이내)에서 찾습니다. 공개 승인 전환이 만든 행은 `publish_request_id`의 산출물로, 롤백이 복원한 행은 `deployment_id`로 이은 이 테이블의 `image_name`으로 버전을 정합니다.
 
 ### `app_sql_audit` (앱 DB SQL 콘솔 실행 기록)
 
@@ -439,6 +465,13 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | INDEX | `ix_app_database_publish_request_id` | `app_database(publish_request_id)` |
 | UNIQUE (부분) | `uk_app_database_active` | `app_database(app_id, env)`, `status = 'ACTIVE'`인 행만. 앱·환경마다 쓰는 DB는 하나 |
 | CHECK | `ck_app_database_dropped` | `status = 'DROPPED'`이면 `dropped_at`이 있고, 아니면 없음 |
+| INDEX | `ix_app_rollback_app_id` | `app_rollback(app_id)`. 앱의 가장 최근 롤백(DEP-12) |
+| INDEX | `ix_app_rollback_requester_id` | `app_rollback(requester_id)` |
+| INDEX | `ix_app_rollback_publish_request_id` | `app_rollback(publish_request_id)` |
+| UNIQUE | `uk_app_rollback_deployment_id` | `app_rollback(deployment_id)`. 복원한 공개 DB(`app_database.deployment_id`)와 잇습니다. |
+| UNIQUE (부분) | `uk_app_rollback_in_progress` | `app_rollback(app_id)`, `status = 'IN_PROGRESS'`인 행만. 앱마다 진행 중인 롤백은 하나 |
+| CHECK | `ck_app_rollback_finished` | `status = 'IN_PROGRESS'`이면 `finished_at`이 없고, 아니면 있음 |
+| CHECK | `ck_app_rollback_error` | `status = 'FAILED'`이면 `error`가 있고, 아니면 없음 |
 | INDEX | `ix_app_sql_audit_app_id_executed_at` | `app_sql_audit(app_id, executed_at)`. 앱별 실행 기록(SQL-03) |
 | INDEX | `ix_app_sql_audit_app_database_id` | `app_sql_audit(app_database_id)` |
 | INDEX | `ix_app_sql_audit_member_id` | `app_sql_audit(member_id)` |
@@ -464,6 +497,9 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | FK | `fk_pram_member` | `publish_request_access_member.member_id` → `member.member_id` |
 | FK | `fk_app_database_app` | `app_database.app_id` → `app.app_id` |
 | FK | `fk_app_database_publish_request` | `app_database.publish_request_id` → `publish_request.publish_request_id` |
+| FK | `fk_app_rollback_app` | `app_rollback.app_id` → `app.app_id` |
+| FK | `fk_app_rollback_requester` | `app_rollback.requester_id` → `member.member_id` |
+| FK | `fk_app_rollback_publish_request` | `app_rollback.publish_request_id` → `publish_request.publish_request_id` |
 | FK | `fk_app_sql_audit_app` | `app_sql_audit.app_id` → `app.app_id` |
 | FK | `fk_app_sql_audit_app_database` | `app_sql_audit.app_database_id` → `app_database.app_database_id` |
 | FK | `fk_app_sql_audit_member` | `app_sql_audit.member_id` → `member.member_id` |

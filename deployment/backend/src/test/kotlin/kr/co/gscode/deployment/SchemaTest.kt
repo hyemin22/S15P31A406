@@ -32,6 +32,7 @@ class SchemaTest(
                 "app_database",
                 "app_favorite",
                 "app_health",
+                "app_rollback",
                 "app_sql_audit",
                 "data_source",
                 "lifecycle_event",
