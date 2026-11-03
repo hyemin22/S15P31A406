@@ -34,7 +34,7 @@
 | [7](#7-eks-배포-경로-설치) | Load Balancer Controller·Cluster Autoscaler·Envoy Gateway·Argo CD | EKS | **Deploy Token 2개** |
 | [8](#8-앱-주소-dns) | `*.gscode.co.kr`, `*.dev.gscode.co.kr` → ALB | AWS | ALB 주소 |
 | [9](#9-jenkins-ssafy-ec2) | Jenkins 구성, ECR Push 키 | SSAFY EC2 | **Jenkins IAM 액세스 키**, Jenkins 비밀값 |
-| [10](#10-플랫폼-앱-운영-배포) | 인증·배포·운영 앱, 비밀값(Parameter Store), DB 준비, 첫 규칙 묶음 발행, 앱 전용 DB 인프라(10-10, RDS 재부팅) | AWS, EKS, RDS, S3 | **GitLab 그룹 토큰**, Jenkins 토큰, SAML 값, Argo CD 토큰 |
+| [10](#10-플랫폼-앱-운영-배포) | 인증·배포·운영 앱, 비밀값(Parameter Store), DB 준비, 개발 규칙 업로드, 앱 전용 DB 인프라(10-10, RDS 재부팅) | AWS, EKS, RDS, S3 | **GitLab 그룹 토큰**, Jenkins 토큰, SAML 값, Argo CD 토큰 |
 | [11](#11-확인) | 전체 확인 | | |
 | [14](#14-ip-접근-제한) | 팀원 IP 더하기(EKS API, Jenkins) | AWS, SSAFY EC2 | 팀원 공인 IP |
 
@@ -517,23 +517,20 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 - 토큰을 바꿀 때는 새로 발급한 파일로 SSM(`--overwrite`)과 Prometheus 서버 파일을 함께 바꾸고 앱을 다시 시작합니다. 검증하는 쪽과 부르는 쪽 적용 시점이 다르면 그사이 401이 날 수 있습니다(ADR 0021).
 - 키를 끄면 ExternalSecret에서 빠지고, 운영 관리 값을 모두 끄면 `ops-env`와 `ops-backend`의 `envFrom`이 함께 사라집니다.
 
-### 10-6. 첫 규칙 묶음 발행
+### 10-6. 개발 규칙 업로드
 
-새 환경의 규칙 버킷(Terraform `s3_buckets`의 `guides`, 차트 값 `global.aws.guidesBucket`)은 비어 있습니다. 첫 규칙 묶음을 발행하기 전에는 배포 플랫폼의 `get_rules`·`get_rule`과 개발 배포 요청이 503 `ERR-RULE-06`(개발 규칙이 아직 준비되지 않음)으로 답하고, 운영 관리 「개발 규칙」 화면은 「아직 발행된 규칙 묶음이 없습니다」를 보여 줍니다([API 명세](../02-architecture/api-spec.md#개발-규칙-조회-구현-계약-s15p31a406-170)). 앱을 띄운 뒤 한 번 발행합니다.
+개발 규칙은 master에 병합될 때 GitLab CI `upload-rules`가 가이드 버킷(Terraform `s3_buckets`의 `guides`, 차트 값 `global.aws.guidesBucket`)의 `rules/`에 올립니다([ADR 0040](../02-architecture/adr/0040-rules-from-git-separate-from-jenkins.md)). 올리기 전에는 배포 플랫폼의 `get_rules`·`get_rule`이 503 `ERR-RULE-06`(개발 규칙이 아직 준비되지 않음)으로 답합니다([API 명세](../02-architecture/api-spec.md#개발-규칙-조회-구현-계약-s15p31a406-170)). 배포는 규칙과 상관없이 동작합니다.
 
-> **상태**: 운영은 2026-10-27에 `policy-v1.0`(검사 버전 `policy-v1.0`)을 발행했습니다. 그 전에는 운영 관리 규칙 화면이 502 `ERR-COMMON-07`로 열리지 않았습니다(S15P31A406-280).
+> **상태**: 운영은 2026-10-27에 이전 방식의 첫 묶음 `policy-v1.0`(`current.json`, `policies/`)을 발행했습니다(S15P31A406-280). `rules/`로 바꾼 뒤(S15P31A406-436·437) 이전 객체는 사람이 지웁니다.
 
-Git의 [`development-guardrail/policies/`](../../../development-guardrail/policies/README.md)를 그대로 올립니다. 저장소 루트에서 버킷에 `s3:PutObject` 권한이 있는 관리자 자격 증명으로 실행합니다. 로컬 `.env`의 SeaweedFS 값(`RULES_ENDPOINT`, `RULES_ACCESS_KEY`, `RULES_SECRET_KEY`)이 끼면 운영 버킷 대신 로컬로 가므로 세 값을 **빈 값으로 지정**합니다. 빈 값이면 AWS 자격 증명 체인(`AWS_PROFILE`)을 씁니다.
+1. Terraform을 적용해 CI 계정(`gscode-platform-ci`)에 `rules/` 쓰기 권한(`rules-upload`)을 줍니다(4단계와 같은 승인 절차).
+2. GitLab CI/CD 변수에 `RULES_BUCKET`(가이드 버킷 이름, 보호)을 넣습니다. AWS 키는 release와 같은 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`를 씁니다.
 
-```sh
-RULES_BUCKET=$(terraform -chdir=infra/terraform/platform output -json s3_buckets | sed -nE 's/.*"guides":"([^"]+)".*/\1/p') \
-AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
-  ./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0
-```
+   ```sh
+   terraform -chdir=infra/terraform/platform output -json s3_buckets   # guides 값을 RULES_BUCKET에 넣습니다
+   ```
 
-- 같은 버전은 덮어쓰지 않습니다. 이미 있으면 실패하고 현재 버전도 바꾸지 않습니다.
-- 운영 관리 「개발 규칙」 화면에서도 첫 묶음을 만들 수 있습니다. 묶음이 없으면 초안이 바탕 없이 시작하고, 「규칙 파일 올리기」의 「폴더째 올리기」로 `development-guardrail/policies`를 올려 미리보기 후 발행하면 `policy-v1.0`이 됩니다.
-- 확인: 운영 관리 「개발 규칙」에 `policy-v1.0`이 「적용 중」으로 보이고, AI 도구의 `get_rules({"projectType":"frontend"})`가 `policySetVersion: policy-v1.0`을 돌려줍니다. 이후 규칙 변경은 운영 관리 화면에서 발행합니다([ADR 0025](../02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)).
+3. master 파이프라인의 `upload-rules`가 성공하면 운영 관리 「개발 규칙」에 올린 커밋이 보이고, AI 도구의 `get_rules({"projectType":"frontend"})`가 규칙 목록을 돌려줍니다. `development-guardrail/policies/`·`common/rules`·업로드 도구가 바뀐 반영에서만 돌므로, 다시 올리려면 master에서 파이프라인을 수동으로 실행합니다(Build → Pipelines → Run pipeline).
 
 ### 10-7. 로그 수집기(Fluent Bit) 켜기
 
@@ -757,6 +754,25 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
     끄기: `appDb.enabled: false`로 바꿔 릴리스합니다(앱 DB를 쓰는 확인용 배포는 ERR-ADB-11). 크기 확인 단계만 끄려면 배포 정의 저장소의 `platform/size-guard.yaml`을 지웁니다(다음 플랫폼 릴리스가 다시 만듦).
 
 되돌리기: IAM 인증은 `false`로 바꾸면 재부팅 없이 꺼집니다(앱 DB 계정은 접속하지 못하게 됨). 파라미터 그룹을 `default.postgres16`으로 되돌리면 다시 재부팅해야 합니다. 경보·역할·정책은 지워도 플랫폼 앱에 영향이 없습니다.
+
+### 10-11. 공용 데이터 DB 켜기 (S15P31A406-433)
+
+회사 데이터를 두는 읽기 전용 공용 데이터 DB([ADR 0041](../02-architecture/adr/0041-shared-data-database.md))를 운영 RDS에 한 번 만듭니다. 10-10(IAM 인증·DB 제공 계정)이 먼저 있어야 합니다. 재부팅·Terraform 변경은 없습니다.
+
+1. [RDS 접속](../../../infra/terraform/README.md#5-rds-접속)처럼 임시 psql pod에서 마스터 계정(`gscode_admin`)으로 기본 DB `postgres`에 접속해 ADR 0041 1절 「운영 계정 SQL」을 실행합니다. 앞 묶음은 `postgres`에서, 뒤 묶음은 `\c gscode_data`로 옮긴 뒤 실행합니다.
+2. 확인합니다.
+
+   ```sql
+   SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'gscode_data';   -- gscode_data_owner
+   SELECT has_database_privilege('gscode_app_provisioner', 'gscode_data', 'CONNECT WITH GRANT OPTION');   -- t
+   -- gscode_data에서: 기본 권한이 SELECT만인지(r*)
+   SELECT defaclacl FROM pg_default_acl WHERE defaclrole = 'gscode_data_owner'::regrole;   -- {gscode_app_provisioner=r*/gscode_data_owner}
+   ```
+
+3. 회사 데이터 테이블은 마스터 계정으로 `SET ROLE gscode_data_owner;` 한 뒤 `public`에 만들고 채웁니다. 소유 역할로 만들어야 DB 제공 계정이 기본 권한(`SELECT`)을 받습니다. 앱은 읽기만 하므로 데이터를 고치는 것도 이 방법뿐입니다. 다른 역할로 만든 테이블은 `ALTER TABLE … OWNER TO gscode_data_owner`로 넘깁니다. GS칼텍스 제공 데이터는 저장소에 올리지 않습니다.
+4. 배포 정의 저장소 차트가 `sharedData`를 그리는지(ADR 0041 4절) 확인한 뒤, platform-apps 차트 값 `appDb.sharedDataDatabase`를 `gscode_data`로 넣어 배포 백엔드를 다시 배포합니다. 로그에 `앱 DB 기능을 켭니다. … sharedData=gscode_data`와 `공용 데이터 권한 정리를 시작합니다.`가 나오면 켜진 것입니다.
+
+끄려면 `appDb.sharedDataDatabase`를 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 준 권한은 그대로 남습니다. 함께 거두려면 끄기 전에 그 앱들의 공용 데이터 데이터 소스를 빼거나, 공용 데이터 DB에서 `REVOKE`로 직접 거둡니다.
 
 ## 11. 확인
 

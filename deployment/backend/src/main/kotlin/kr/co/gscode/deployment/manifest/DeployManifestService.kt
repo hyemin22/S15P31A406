@@ -220,12 +220,14 @@ class DeployManifestService(
     /**
      * [release]의 `database`를 [database]로 바꿔 커밋합니다. 공개 승인 전환의 3·4단계(`database: {새 공개 DB, env: prod}`)와
      * 실패 처리 1(테스트 DB로 되돌리기)이 부릅니다. 이미지는 그대로라 같은 이미지 pod가 다른 계정·DB로 다시 뜨고, 그 전에 PreSync 마이그레이션 Job이 돕니다.
+     * 공용 데이터 DB([sharedData], ADR 0041)도 함께 적습니다. 공개 DB로 바꿀 때만 넘기고, 테스트 DB로 되돌릴 때는 비워 지웁니다.
      * 커밋했으면 그 커밋, 이미 같거나 release가 없으면 null입니다.
      */
     fun setReleaseDatabase(
         app: App,
         release: String,
         database: ReleaseDatabase?,
+        sharedData: ReleaseSharedData? = null,
     ): ManifestCommit? {
         if (!store.isEnabled) return null
         val directory = AppDirectory(app)
@@ -236,7 +238,35 @@ class DeployManifestService(
         return commitIfChanged(
             directory,
             "deploy: ${directory.name} release $release 앱 DB ${database?.name ?: "없음"}($target)",
-            listOf(FileChange(path, current.copy(database = database).render(), text)),
+            listOf(FileChange(path, current.copy(database = database, sharedData = sharedData).render(), text)),
+        )
+    }
+
+    /**
+     * 공개 주소가 가리키는 release의 공용 데이터 DB(`sharedData`, [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md))를
+     * [sharedData]로 바꿔 커밋합니다. 앱 DB 전환이 없는 공개 승인이 부릅니다. 켤 때는 `app.yaml`에 `sharedData: true`도 적어
+     * 라우팅 차트가 공개 제한 계정 ServiceAccount를 만들게 합니다(ServiceAccount가 늦게 생기면 ReplicaSet이 pod 만들기를 다시 시도).
+     * 공개 주소가 없거나 이미 같으면 커밋하지 않고 null입니다.
+     */
+    fun setProdSharedData(
+        app: App,
+        sharedData: ReleaseSharedData?,
+    ): ManifestCommit? {
+        if (!store.isEnabled) return null
+        val directory = AppDirectory(app)
+        val prod = Routing.parse(store.read(directory.routingFile)).prod ?: return null
+        val path = directory.releaseFile(prod.release)
+        val text = store.read(path) ?: return null
+        val current = ReleaseManifest.parse(text) ?: return null
+        val appText = store.read(directory.appFile)
+        val appManifest = AppManifest.of(app, directory, appText, sharedData = sharedData != null)
+        return commitIfChanged(
+            directory,
+            "deploy: ${directory.name} release ${prod.release} 공용 데이터 ${sharedData?.database ?: "없음"}",
+            listOf(
+                FileChange(directory.appFile, appManifest.render(), appText),
+                FileChange(path, current.copy(sharedData = sharedData).render(), text),
+            ),
         )
     }
 
