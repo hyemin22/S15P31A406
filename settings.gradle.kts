@@ -10,6 +10,12 @@ include("auth-token", "rules", "notification-webhook", "auth", "deployment", "op
 include("oidc-probe")
 project(":oidc-probe").projectDir = file("tools/oidc-probe")
 
+// Node/PGlite 검증은 명시적으로 선택한 경우에만 일반 빌드에 포함합니다.
+if (providers.gradleProperty("pgliteProbe").isPresent) {
+    include("pglite-probe")
+    project(":pglite-probe").projectDir = file("tools/pglite-probe")
+}
+
 project(":auth-token").projectDir = file("common/auth-token")
 project(":rules").projectDir = file("common/rules")
 project(":notification-webhook").projectDir = file("common/notification-webhook")
