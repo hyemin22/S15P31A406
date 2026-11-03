@@ -33,7 +33,12 @@ class AppDbConfiguration {
             log.info("앱 DB 기능이 꺼져 있습니다(APP_DB_ENABLED=false).")
             return AppDatabaseService(repository, transactions, null)
         }
-        log.info("앱 DB 기능을 켭니다. auth={} host={}", properties.auth, properties.host)
+        log.info(
+            "앱 DB 기능을 켭니다. auth={} host={} sharedData={}",
+            properties.auth,
+            properties.host,
+            properties.sharedDataDatabase.ifBlank { "(없음)" },
+        )
         return AppDatabaseService(repository, transactions, runtime(properties, repository, jdbcTemplate, transactions, jsonMapper))
     }
 
@@ -93,6 +98,10 @@ class AppDbConfiguration {
                 tools = PgTools(properties.pgBin, properties.toolTimeout),
                 backups = S3AppDbBackupStore(properties.backup, properties.region),
                 workloadAccess = access,
+                sharedData =
+                    properties.sharedDataDatabase
+                        .takeIf { it.isNotBlank() }
+                        ?.let { SharedDataGrants(connector, properties.provisionerUser, it) },
             )
         }
     }

@@ -12,10 +12,10 @@
 | `get_project` | PROJ-02 | `projectId` | `name`, `type`, `status`, `repoUrl`, `repoCloneUrl`, `devServiceUrl`, `serviceUrl`, `developImageName`, `deployImageName`, `dataSources[]`(`dataSourceId`, `displayName`), `thumbnailUrl`(대표 이미지 주소, 없으면 `null`), `thumbnailCaptureEnabled` | 아니요 |
 | `request_dev_deploy` | DEP-01 | `projectId`, `gitRef`(브랜치 이름 또는 커밋 SHA, 255자 이하) | `deploymentId`, `status`(`QUEUED`) | **예** (동의 뒤) |
 | `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber`, `platformFailure` | 아니요 |
-| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `policySetVersion`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
+| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
 | `get_build_logs` | DEP-10 | `deploymentId` | `buildNumber`, `log`(빌드 전체 로그의 뒷부분 512KiB, 흔한 비밀값은 가려짐), `truncated` | 아니요 |
-| `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `policySetVersion`, `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
-| `get_rule` | RULE-02 | `ruleId`, `policySetVersion`(앞서 받은 버전) | `policySetVersion`, `ruleId`, `text`, `examples`, `remediation` | 아니요 |
+| `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
+| `get_rule` | RULE-02 | `ruleId` | `ruleId`, `text`, `examples`, `remediation` | 아니요 |
 | `list_data_sources` | DS-01 | 없음 | `dataSourceId`, `displayName`, `key`(테이블 이름 또는 버킷·경로), `bucket`·`path`(오브젝트 스토리지만, `path`가 `null`이면 버킷 전체, 끝 `/`는 폴더 아래 전체), `description`, `permissions`, `dataSchemaFormat`(데이터 모양의 형식 `JSON_SCHEMA`·`XSD`·`AVRO`·`OTHER`, 없으면 `null`) | 아니요 |
 | `get_data_source` | DS-05 | `dataSourceId` | 목록 항목과 같은 값에 `dataSchema`(관리자가 적은 데이터 모양 원문). MCP 응답 한도(약 4KB)를 넘으면 `truncated: true`와 `truncatedHint` | 아니요 |
 | `list_release_commits` | DEP-15 | `projectId` | `imageName`(= 확인용 주소의 버전), `previousImageName`(지금 공개된 버전, 첫 공개면 `null`), `firstRelease`, `commits[]`(`sha`, `shortSha`, `title`, `authorName`, `committedAt`), `truncated` | 아니요 |
@@ -82,7 +82,7 @@ API 명세에는 있지만 지금 플랫폼에 구현되지 않은 도구다. **
 | `ERR-COMMON-03` | 권한 없음(담당자가 아님) | 멈춘다. 앱 담당자에게 요청하라고 알린다 |
 | `ERR-COMMON-07` | 외부 시스템 실패 또는 응답 확인 불가 | 접수되지 않았다고 단정하지 않는다. 상태 변경 요청이면 접수 여부부터 조회하고 포털에서 이어 간다 |
 | `ERR-RULE-03` | 규칙 저장소 조회 실패 | 규칙 없음으로 해석하지 않는다. 규칙을 확인하지 못했다고 알리고 규칙에 따른 코드 수정을 멈춘다 |
-| `ERR-RULE-06` | 개발 규칙이 아직 준비되지 않음(첫 규칙 묶음 발행 전) | 규칙 없음으로 해석하지 않고 다시 부르지 않는다. 확인용 배포도 받지 않는다. 관리자에게 문의하라고 알리고 규칙에 따른 코드 수정·배포를 멈춘다 |
+| `ERR-RULE-06` | 개발 규칙이 아직 준비되지 않음(플랫폼에 규칙이 올라가기 전) | 규칙 없음으로 해석하지 않고 다시 부르지 않는다. 관리자에게 문의하라고 알리고 규칙에 따른 코드 수정을 멈춘다 |
 | `ERR-MCP-01` | 호출 한도 초과 | `retryAfterSeconds` 뒤에 조회한다. 상태 변경 요청은 자동 재요청하지 않는다 |
 | `ERR-MCP-02` | 아직 지원하지 않는 기능 | 같은 요청을 반복하지 않고 포털에서 확인한다 |
 | `ERR-MCP-03` | 응답이 너무 큼 | 조회 범위를 줄이거나 포털에서 확인한다 |

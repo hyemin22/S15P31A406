@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.mock.http.client.MockClientHttpRequest
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.RequestMatcher
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
@@ -133,8 +134,6 @@ class RestJenkinsClientTest {
             "https://gitlab.example.com/gscode-apps/oil-stock.git",
             "main",
             AppType.FE_BE,
-            policyRef = "policy-v1.1",
-            checkRef = "policy-v1.0",
         )
 
     @Test
@@ -154,11 +153,13 @@ class RestJenkinsClientTest {
                         "REPO_URL" to "https://gitlab.example.com/gscode-apps/oil-stock.git",
                         "GIT_REF" to "main",
                         "APP_TYPE" to "FE_BE",
-                        "POLICY_REF" to "policy-v1.1",
-                        "CHECK_REF" to "policy-v1.0",
                     ),
                 ),
-            ).andRespond(withStatus(HttpStatus.CREATED).location(URI.create("$BASE_URL/queue/item/42/")))
+            ).andExpect { request ->
+                // 개발 규칙과 Jenkins 검사는 별개라 규칙 버전을 넘기지 않습니다(ADR 0040).
+                val body = (request as MockClientHttpRequest).bodyAsString
+                assertFalse("POLICY_REF" in body || "CHECK_REF" in body, body)
+            }.andRespond(withStatus(HttpStatus.CREATED).location(URI.create("$BASE_URL/queue/item/42/")))
 
         assertEquals(QueuedPipeline(REQUEST_ID, 42), client.triggerPipeline(request))
         server.verify()

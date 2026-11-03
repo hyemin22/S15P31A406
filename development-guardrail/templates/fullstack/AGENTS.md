@@ -55,4 +55,5 @@
 | `frontend/` | 화면 (Vue 3 + TypeScript, x- 컴포넌트. 디자인 기준은 `frontend/src/components/x/DESIGN.md`). 백엔드 API를 상대 경로 `/api`로 부릅니다. |
 | `backend/` | API 서버 (Spring Boot + Kotlin, 포트 8080) |
 | `backend/src/main/resources/db/migration/` | 앱 전용 DB를 켠 앱의 Flyway SQL 마이그레이션. 스키마는 이 파일로만 바꾸고, 자세한 방법은 회사 규칙과 `README.md` 「앱 전용 DB」를 따릅니다. 앱 DB를 쓰지 않으면 만들지 않습니다. |
+| `backend/src/main/kotlin/**/global/db/SharedData.kt` | 공용 데이터 DB(회사 데이터 테이블) 읽기 전용 연결. 공개 승인된 공개 pod에서만 쓸 수 있고 확인용 배포에는 없습니다. 저장은 앱 전용 DB에 합니다. 쓰는 방법은 `README.md` 「공용 데이터 DB」를 따릅니다. |
 | `README.md` | 로컬 실행, 커밋 전 검사 명령, 환경 변수와 로그 |

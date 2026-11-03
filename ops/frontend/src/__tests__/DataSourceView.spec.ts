@@ -272,6 +272,38 @@ describe('DataSourceView', () => {
     )
   })
 
+  it('공용 PostgreSQL에 읽기를 고르면 공용 데이터 DB의 테이블명을 적고 읽기만 고르라고 안내한다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', '공용 PostgreSQL').trigger('click')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+
+    expect(inBody('[name="key"]').attributes('placeholder')).toBe('예: station_sales')
+    const hintId = inBody('[name="key"]').attributes('aria-describedby')
+    expect(inBody(`#${hintId}`).text()).toBe(
+      '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.',
+    )
+  })
+
+  it('공용 PostgreSQL 테이블에 쓰기 권한을 고르면 요청하지 않고 읽기만 고를 수 있다고 알린다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', '공용 PostgreSQL').trigger('click')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await choiceInBody('checkbox', '수정').trigger('click')
+    await inBody('[name="key"]').setValue('station_sales')
+    await inBody('[name="displayName"]').setValue('주유소 판매')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dialogAlert()).toBe(
+      '공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.',
+    )
+  })
+
   it('수정 대화상자는 지금 값으로 채워지고, 고친 값으로 수정한다', async () => {
     const renamed = { ...SALES, displayName: '판매 실적' }
     const fetchMock = fetchSequence(
