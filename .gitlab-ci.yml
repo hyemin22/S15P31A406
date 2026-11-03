@@ -355,7 +355,7 @@ image-ops-frontend:
         paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore]
 
 # 설치기 빌드는 master의 관련 소스 변경 시 자동, 그 외에는 수동 실행한다.
-# 검증한 설치기를 기존 비공개 guides 버킷에 발행한다.
+# 검증한 설치기를 비공개 설치기 버킷(gscode-launcher, Terraform s3.tf)에 발행한다.
 launcher-build:
   inherit:
     default: false

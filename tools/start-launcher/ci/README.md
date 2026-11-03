@@ -10,7 +10,7 @@ master push에서 도우미·NSIS·플러그인·아이콘·관련 빌드 설정
 
 자식 파이프라인은 `launcher-bundle` → `launcher-package` → `launcher-publish` 순서다. 업로드는 보호된 master에서만 허용한다. EXE·메타데이터·원본 ZIP·빌드 출처는 GitLab artifact로 90일 보관한다.
 
-## 담당자가 확인할 변수·권한
+## 변수·권한
 
 | 위치 | 설정 | 내용 |
 | --- | --- | --- |
@@ -21,11 +21,11 @@ master push에서 도우미·NSIS·플러그인·아이콘·관련 빌드 설정
 | GitLab CI | `AWS_DEFAULT_REGION` | 버킷 리전. 기본값 `us-east-2` |
 | 공통 | `LAUNCHER_S3_PREFIX` | 기본값 `launchers/production`. 바꾸면 CI·서버 모두 맞출 것 |
 
-GitLab 변수는 보호된 master에서 접근할 수 있게 설정한다. URL에는 토큰·계정·쿼리·fragment·localhost를 넣지 않는다. AWS 인증은 Runner의 기존 인증을 사용한다. 실제 job이 사용하는 계정에 대상 버킷의 `launchers/production/*`에 대한 `s3:PutObject`, `s3:GetObject`가 필요하다. Runner 호스트의 권한과 컨테이너에 전달되는 인증은 다를 수 있으므로 실제 job 기준으로 확인한다. 저장소의 platform-ci Terraform은 ECR 권한만 선언하고 있어 실제 추가 권한이 있다고 단정하지 않는다. 새 권한 적용은 이 코드 변경에서 수행하지 않는다.
+GitLab 변수는 보호된 master에서 접근할 수 있게 설정한다. URL에는 토큰·계정·쿼리·fragment·localhost를 넣지 않는다. AWS 인증은 release job과 같은 CI/CD 변수 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`(IAM 사용자 `gscode-platform-ci`)를 사용한다. 이 사용자에는 Terraform `platform-ci.tf`의 `launcher-publish` 정책으로 설치기 버킷 `launchers/production/*`의 `s3:PutObject`·`s3:GetObject`만 있다(삭제·목록 조회 없음).
 
 ## 저장 위치
 
-설치기 전용 버킷 `gscode-launcher`를 사용한다. CI 변수와 Helm `global.aws.launcherBucket`을 같은 이름으로 맞춘다. 기존 규칙·썸네일의 `RULES_BUCKET`은 변경하지 않는다. 배포 서버의 Pod Identity에는 전용 버킷 `launchers/production/*`의 `s3:GetObject` 권한이 필요하고, CI에는 같은 경로의 `s3:PutObject`·`s3:GetObject` 권한이 필요하다. 기존 guides 버킷 권한으로 전용 버킷에도 접근할 수 있다고 가정하지 않는다. 실제 버킷 생성·권한 적용은 담당자가 수행한다.
+설치기 전용 버킷 `gscode-launcher`를 사용한다. CI 변수와 Helm `global.aws.launcherBucket`을 같은 이름으로 맞춘다. 기존 규칙·썸네일의 `RULES_BUCKET`은 변경하지 않는다. 배포 서버의 Pod Identity에는 전용 버킷 `launchers/production/*`의 `s3:GetObject` 권한이 필요하고, CI에는 같은 경로의 `s3:PutObject`·`s3:GetObject` 권한이 필요하다. 버킷은 Terraform `s3.tf`의 `aws_s3_bucket.launcher`(버전 관리·암호화·퍼블릭 차단)이고, 배포 서버 권한은 가이드 버킷 Pod Identity 역할에 더한 `launcher-read` 정책이다. 2026-11-03 운영에 적용했다(S15P31A406-450).
 
 ```text
 s3://gscode-launcher/launchers/production/1.0.0/<원본 ZIP SHA-256>/
