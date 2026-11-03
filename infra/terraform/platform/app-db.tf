@@ -229,6 +229,10 @@ data "aws_iam_policy_document" "platform_app_db" {
     actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
     resources = ["${aws_s3_bucket.this["ops"].arn}/backup/*", "${aws_s3_bucket.this["ops"].arn}/stopped/*"]
   }
+  # 앱 이미지에 보호 태그를 더합니다(BatchGetImage로 manifest를 읽어 PutImage로 태그만 더 붙임, 다시 빌드하지 않음).
+  # - 공개 승인한 산출물의 release-{공개 요청 ID}(ADR 0014, S15P31A406-445). 같은 태그가 있는지도 BatchGetImage로 봅니다.
+  # - 중단 이미지의 release-stopped-{digest}(ADR 0039).
+  # release- 태그는 수명 주기 정책 1번 규칙이 지킵니다(ecr.tf). 최종 삭제(INT-10)는 앱 저장소를 지웁니다.
   statement {
     sid       = "ProtectAndDeleteAppImages"
     actions   = ["ecr:BatchGetImage", "ecr:PutImage", "ecr:DeleteRepository"]

@@ -569,7 +569,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 운영 중인 앱의 공개 주소를 이전에 승인된 버전으로 되돌립니다. 이전 공개 release는 승인 때 지웠으므로 되돌릴 산출물로 release를 새로 만들어 띄운 뒤 주소를 바꿉니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 앱 DB를 쓰는 앱은 이전 이미지가 이전 스키마만 알기 때문에 그 버전이 쓰던 공개 DB 백업으로 함께 되돌립니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 6절 「롤백」·18절). 기록은 `app_rollback`([DB 변경 0020](db-changes/0020-2026-11-03-app-rollback.md))입니다.
 
-- **버전**: 승인된(`APPROVED`) 공개 요청의 산출물입니다. 같은 산출물을 다시 승인한 요청(S15P31A406-423)은 가장 최근 것 하나로 보고, 지금 공개 버전을 뺀 최근 5개를 승인한 차례의 반대로 줍니다. digest로 고정되지 않은 산출물은 고를 수 없습니다.
+- **버전**: 승인된(`APPROVED`) 공개 요청의 산출물입니다. 같은 산출물을 다시 승인한 요청(S15P31A406-423)은 가장 최근 것 하나로 보고, 지금 공개 버전을 뺀 최근 5개를 승인한 차례의 반대로 줍니다. digest로 고정되지 않은 산출물은 고를 수 없습니다. 승인한 산출물에는 ECR `release-` 태그가 붙어 수명 주기 정리에서 지켜집니다(APR-03).
 - **앱 DB를 쓰는 앱**(공개 DB가 있음)은 그 버전이 쓰던 공개 DB의 S3 백업이 90일 안에 있어야 고를 수 있습니다. 백업은 그 버전이 다음 공개나 롤백으로 교체될 때 만든 것이므로, 되돌리면 그 뒤 들어온 데이터가 사라집니다(지금 공개 DB는 지우기 전에 백업). 앱 DB를 쓰기 전 버전은 백업이 없어 고를 수 없습니다.
 - **DEP-12** 응답은 `{ "data": { "projectId", "currentImageName", "appDatabase", "blockedReason", "versions": [{ "publishRequestId", "imageName", "changeLog", "approvedAt", "available", "unavailableReason", "backupCreatedAt", "backupExpiresAt" }], "rollback": 가장 최근 롤백 또는 null } }`입니다. `blockedReason`이 있으면 지금은 어느 버전으로도 되돌릴 수 없습니다(운영 중이 아님, 롤백·공개 심사·확인용 배포·운영 관리 정리 진행 중, 앱 DB 기능 꺼짐). 변경 내용(`changeLog`)은 현업자가 쓴 글이라 자료로만 씁니다.
 - **DEP-13**은 앱 행을 잠그고 위 조건을 다시 본 뒤 롤백을 기록하고 202로 `{ "data": { "rollbackId", "publishRequestId", "imageName", "fromImageName", "restoresDatabase", "status", "step", "error", "requestedAt", "finishedAt" } }`를 줍니다. 앱 DB를 쓰는 앱은 앱 DB 공간을 먼저 확인합니다(ERR-ADB-01, 1차 차단). 트랜잭션이 커밋되면 작업 스레드가 진행하고, 화면은 DEP-12의 `rollback`을 다시 읽습니다. 알림은 보내지 않습니다.
@@ -736,6 +736,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 두 API 모두 본문은 `{ "reason": "..." }`(2000자 이하)이고 의견으로 저장합니다. 보완 요청은 필수(없거나 공백이면 ERR-APR-02), 승인은 본문을 생략할 수 있습니다.
 - 응답은 200 `{ "data": { "publishRequestId", "projectId", "status", "reviewer": { "memberId", "name" }, "reviewerComment", "closedAt" } }`입니다.
 - 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청은 앱을 바꾸지 않습니다.
+- 승인이 커밋되면(앱 DB 공개 승인 전환은 `APPROVED`로 끝날 때) 승인한 ECR 산출물에 `release-{publishRequestId}` 태그를 하나 더 붙입니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md#갱신-2026-11-03-공개-승인-이미지-태그-구현), S15P31A406-445). ECR 수명 주기 정책이 이 이미지를 지우지 않아 롤백(DEP-12·13)할 수 있습니다. 응답 전에 기다리지 않고, 붙이지 못해도 승인 결과는 그대로입니다(배포 플랫폼이 나중에 다시 붙임). ECR이 아닌 산출물(로컬 Harbor)은 건너뜁니다.
 - 아직 하지 않는 일: 공개 주소 라우팅 변경과 이전 운영 pod 삭제(배포 정의 구조가 정해지면 연결, 실패하면 승인을 되돌리고 ERR-COMMON-07), 운영 데이터 읽기 전용 계정 발급([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116)).
 
 #### 앱 DB 공개 승인 비동기 전환 (S15P31A406-347)

@@ -50,6 +50,12 @@ server:
 gscode:
   app-cleanup:
     registry: ${APP_IMAGE_REGISTRY:}
+  release-image-tag:
+    # 공개 승인한 ECR 산출물에 release-{공개 요청 ID} 태그를 붙여 수명 주기 정리에서 지키고 롤백할 수 있게 합니다(ADR 0014, S15P31A406-445).
+    # ECR이 아닌 산출물(로컬 Harbor)은 켜져 있어도 건너뜁니다. 붙이지 못하면 retry-interval마다 retry-window 안의 승인 요청을 다시 확인합니다.
+    enabled: ${RELEASE_IMAGE_TAG_ENABLED:true}
+    retry-interval: ${RELEASE_IMAGE_TAG_RETRY_INTERVAL:1h}
+    retry-window: ${RELEASE_IMAGE_TAG_RETRY_WINDOW:7d}
   internal-api:
     # ops가 호출할 때 붙이는 JWT와 같은 값. 비우면 /internal/** 호출을 모두 거절합니다(local 프로필 제외, ADR 0021).
     token: ${OPS_DEPLOYMENT_INTERNAL_TOKEN:}
