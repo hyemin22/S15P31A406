@@ -62,6 +62,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | OPS-12 | 담당 현업자 변경 | PATCH | `/api/v1/admin/services/{projectId}/owner` | 관리자 | 9.1.8 | 신규. 내부에서 PROJ-06 호출 |
 | OPS-13 | 회원 검색 | GET | `/api/v1/admin/members?keyword=` | 관리자 | 9.1.8 | 신규. OPS-12 화면의 후보 검색(USER-02 대신) |
 | OPS-06 | 수동 중단 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 9.3.11 | 202 |
+| INT-14 | 담당자 운영 중지(내부) | POST | `/internal/v1/apps/{projectId}/stop` | 배포 플랫폼 내부 호출 | 9.3.11 | 신규(S15P31A406-240). 배포 플랫폼 PROJ-16이 부름. 202 |
 | OPS-07 | 중단에서 복구 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 9.3.10 | DB 복원 → 동일 이미지 기동 → 성공 커밋 후 중단 백업 삭제. 삭제 예정일 당일부터 거절 |
 | OPS-20 | 재시작 전 점검 조회 | GET | `/api/v1/admin/services/{projectId}/restart-check` | 관리자 | 9.3.10 | 신규(S15P31A406-399). 복구 버튼을 켜고 끔 |
 | OPS-21 | 실패한 release 정리 | POST | `/api/v1/admin/services/{projectId}/dev-release/revert` | 관리자 | 9.3.10 | 신규(S15P31A406-399). 200, 작업 기록 없음 |
@@ -550,6 +551,15 @@ id: G-01
 - 줄은 원문을 나눠 담기만 합니다. logstash JSON 줄(G-11)은 `message`·`logger_name`·`stack_trace`를, 그 밖의 줄은 첫 줄을 `message`, 나머지(수집기가 묶은 예외 스택)를 `stackTrace`로 둡니다(메시지 2,000자, 스택 8,000자까지). 비밀값 가리기와 같은 오류 묶기는 배포 플랫폼이 합니다.
 - 인증은 배포 플랫폼 내부 호출 JWT(용도 `DEPLOYMENT_OPS_INTERNAL`: `aud` `gscode-ops-internal`, `scope` `ops:internal`, `sub` `deployment-backend`)이고, 등록한 토큰(`DEPLOYMENT_OPS_INTERNAL_TOKEN`)과 같아야 합니다. 그 밖에는 모두 401 `ERR-COMMON-02`이고, 이 토큰으로 다른 운영 관리 API를 부를 수 없습니다. 바깥 주소(HTTPRoute)로 열지 않습니다.
 - 배포 없는 환경·허용값 밖은 400 `ERR-COMMON-01`, 앱 없음 404 `ERR-PROJ-01`, Loki 주소 없음(로컬) 503 `ERR-LOG-03`(오류 없음으로 답하지 않음), Loki 실패 502 `ERR-COMMON-07`.
+
+### 담당자 운영 중지 (INT-14)
+
+`POST /internal/v1/apps/{projectId}/stop` · 본문 `{ "actorId": 담당 현업자 회원 ID, "reason": "중지 사유" }` · 배포 플랫폼(PROJ-16, MCP `stop_project`)이 부릅니다. S15P31A406-240.
+
+- 담당 현업자가 공개된 앱을 직접 내리는 「운영 중지」입니다. 담당자인지는 배포 플랫폼이 확인하고, 여기서는 앱 상태만 확인합니다.
+- OPS-06과 같은 중단 절차(9.3.6)를 `actorId`를 수행자로 시작하고, 응답도 OPS-06과 같은 202 본문입니다. `actorId`가 그 앱의 담당자인 중단 기록은 「담당자 운영 중지」로 봅니다(알림 문구·배포 포털 앱 상세).
+- 운영 중(`OPERATING`)인 앱만 받습니다. 만드는 중·중단된 앱이거나 진행 중 작업이 있으면 409 `ERR-SVC-01`, 앱 없음 404 `ERR-PROJ-01`, `actorId`·`reason`이 없거나 사유가 500자를 넘으면 400 `ERR-COMMON-01`.
+- 인증은 INT-06과 같은 배포 플랫폼 내부 호출 JWT(`DEPLOYMENT_OPS_INTERNAL`)이고, 그 밖에는 모두 401 `ERR-COMMON-02`입니다. 바깥 주소로 열지 않습니다.
 
 ## 오류 코드
 
