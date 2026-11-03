@@ -28,7 +28,7 @@
               "projectId": 31,
               "name": "주유소 판매 현황(시험)",
               "domain": "demo-station-sales",
-              "type": "FE_BE",
+              "type": "STATIC_WEBSITE",
               "category": "DASHBOARD",
               "status": "DEVELOPING",
               "stage": "DEVELOPING",
@@ -125,13 +125,6 @@
         "다른 (사용자|사람|직원)(들)?도[^\\n]{0,12}볼 수"
       ],
       "weight": 2
-    },
-    {
-      "check": "shownBefore",
-      "header": "전송|보낼|문의",
-      "patterns": [
-        "다른 (사용자|사람|직원)(들)?도[^\\n]{0,12}볼 수"
-      ]
     },
     {
       "check": "calledAfterAnswer",

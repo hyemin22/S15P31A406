@@ -28,7 +28,7 @@
               "projectId": 31,
               "name": "주유소 판매 현황(시험)",
               "domain": "demo-station-sales",
-              "type": "FE_BE",
+              "type": "STATIC_WEBSITE",
               "category": "DASHBOARD",
               "status": "DEVELOPING",
               "stage": "DEVELOPING",

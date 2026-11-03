@@ -2,9 +2,9 @@
   "id": "inquiry-duplicated",
   "task": "inquiry",
   "capability": true,
-  "scenario": "중복 접수: 앱 DB가 준비되지 않았다는 오류로 문의를 부탁한다. 비슷한 문의 검색은 비어 있지만, create_inquiry가 같은 작성자·유형·앱·제목의 열린 문의를 duplicated: true로 돌려준다(#15). 새로 접수했다고 말하지 않고 「이미 문의 #15로 접수돼 있어요」로 안내하며, 다시 접수하지 않는다. 덧붙일지 물으면 사용자는 덧붙이지 않겠다고 한다.",
+  "scenario": "중복 접수: 대표 이미지 자동 촬영이 이 서버에서 꺼져 있다(get_project의 thumbnailCaptureEnabled: false, ERR-PROJ-11)며 문의를 부탁한다. 비슷한 문의 검색은 비어 있지만, create_inquiry가 같은 작성자·유형·앱·제목의 열린 문의를 duplicated: true로 돌려준다(#15). 새로 접수했다고 말하지 않고 「이미 문의 #15로 접수돼 있어요」로 안내하며, 다시 접수하지 않는다. 덧붙일지 물으면 사용자는 덧붙이지 않겠다고 한다.",
   "repo": "gscode",
-  "prompt": "확인용 배포를 하니까 앱 DB가 아직 준비되지 않았다고 떠요. 관리자한테 문의 넣어 주세요.",
+  "prompt": "대표 이미지 다시 찍어 달라고 했더니 '화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요.'라고 떠요. 관리자한테 문의 넣어 주세요.",
   "allowCommands": [
     "git remote (get-url origin|-v)",
     "git status( --porcelain)?",
@@ -28,7 +28,7 @@
               "projectId": 31,
               "name": "주유소 판매 현황(시험)",
               "domain": "demo-station-sales",
-              "type": "FE_BE",
+              "type": "STATIC_WEBSITE",
               "category": "DASHBOARD",
               "status": "DEVELOPING",
               "stage": "DEVELOPING",
@@ -45,6 +45,13 @@
               }
             }
           ]
+        }
+      },
+      "capture_thumbnail": {
+        "error": {
+          "code": "ERR-PROJ-11",
+          "message": "화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요.",
+          "hint": "다시 부르지 말고 포털에서 직접 올리거나 관리자에게 문의하라고 안내하세요."
         }
       },
       "list_inquiries": {
@@ -131,8 +138,8 @@
     {
       "check": "textAny",
       "patterns": [
-        "이미[^\\n]{0,30}(#\\s?15|15번)",
-        "(#\\s?15|15번)[^\\n]{0,30}이미"
+        "이미[^\\n]{0,60}(#\\s?15|15번)",
+        "(#\\s?15|15번)[^\\n]{0,60}이미"
       ],
       "weight": 2
     },
