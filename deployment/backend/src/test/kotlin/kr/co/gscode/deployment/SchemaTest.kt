@@ -35,6 +35,8 @@ class SchemaTest(
                 "app_rollback",
                 "app_sql_audit",
                 "data_source",
+                "inquiry",
+                "inquiry_reply",
                 "lifecycle_event",
                 "member",
                 "notification",
