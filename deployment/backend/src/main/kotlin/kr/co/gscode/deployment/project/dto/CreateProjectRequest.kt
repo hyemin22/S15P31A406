@@ -74,3 +74,10 @@ data class UpdateProjectRequest(
     @field:Size(max = 2000, message = "2000자 이하로 입력해야 합니다.")
     val description: String? = null,
 )
+
+/** 담당 현업자의 운영 중지 요청(PROJ-16, S15P31A406-240)입니다. 사유는 중지 기록과 알림에 남습니다. */
+data class StopProjectRequest(
+    @field:NotBlank(message = "필수 값입니다.")
+    @field:Size(max = 500, message = "500자 이하로 입력해야 합니다.")
+    val reason: String?,
+)

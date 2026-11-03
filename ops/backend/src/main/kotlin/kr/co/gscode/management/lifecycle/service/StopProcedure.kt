@@ -90,25 +90,32 @@ class StopProcedure(
         notificationSender.send(NotificationMessage(title, content, detailUrl(operation)), NotificationRecipients(admins = true))
     }
 
-    /** 중지 알림: 자동 중지는 담당자와 관리자(9.3.7), 수동 중지는 담당자만(9.3.11). 퇴사한 담당자 몫은 관리자에게 간다. */
+    /**
+     * 중지 알림: 자동 중지는 담당자와 관리자(9.3.7), 관리자 수동 중지와 담당자 운영 중지(INT-14)는 담당자만(9.3.11). 퇴사한 담당자 몫은 관리자에게 간다.
+     * 수행자가 담당자면 담당자가 직접 운영을 중지한 것이다(S15P31A406-240).
+     */
     private fun notifyStopped(operation: RunningOperation) {
         val app = app(operation)
         val actor = operation.actorId?.let { checkNotNull(entityManager.find(Member::class.java, it)) }
+        val byOwner = actor != null && actor.id == app.owner.id
         val cause =
-            if (actor == null) {
-                "30일간 사용되지 않아 자동으로 중단했습니다."
-            } else {
-                "관리자가 중단했습니다.\n중단한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
+            when {
+                actor == null -> "30일간 사용되지 않아 자동으로 중단했습니다."
+                byOwner -> "담당자가 운영을 중지했습니다.\n사유: ${operation.reason ?: "-"}"
+                else -> "관리자가 중단했습니다.\n중단한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
             }
         val disposeOn = LocalDate.now(clock).plusDays(DISPOSE_AFTER_DAYS)
         // 관리자가 중단한 앱은 담당자가 고쳐 다시 배포하는 절차를 안내한다(S15P31A406-399). 확인용 배포를 하면 삭제 예정일이 미뤄진다.
         val next =
-            if (actor == null) {
-                "다시 쓰려면 관리자에게 복구를 요청하세요."
-            } else {
-                "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
-                    "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
-                    "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
+            when {
+                actor == null -> "다시 쓰려면 관리자에게 복구를 요청하세요."
+                byOwner ->
+                    "할 일: 다시 운영하려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. " +
+                        "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
+                else ->
+                    "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
+                        "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
+                        "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
             }
         notificationSender.send(
             NotificationMessage.forApp(

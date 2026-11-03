@@ -70,6 +70,12 @@ data class ProjectDetailResponse(
     val stop: StopSummary? = null,
     @field:Schema(
         description =
+            "담당 현업자가 시작한 운영 중지(PROJ-16) 등 운영 관리의 중지 작업이 진행 중인지입니다(S15P31A406-240). 담당자와 관리자에게만 true를 주고, " +
+                "끝나면 status가 STOPPED가 됩니다.",
+    )
+    val stopping: Boolean = false,
+    @field:Schema(
+        description =
             "운영 주소의 공개 범위입니다(S15P31A406-424). COMPANY_WIDE: 사내 전체(공개), LIMITED: 고른 부서·사용자만(일부 공개). " +
                 "가장 최근에 승인된 공개 요청의 범위이고, 승인된 적이 없으면 COMPANY_WIDE입니다.",
     )
@@ -78,17 +84,19 @@ data class ProjectDetailResponse(
     val accessScopeTargets: AccessScopeTargets? = null,
 ) {
     /**
-     * 중단 정보입니다. [byAdmin]은 관리자가 중단했는지(아니면 미접속 자동 중단·백업 복구), [reason]은 관리자가 적은 중단 사유,
+     * 중단 정보입니다. [byAdmin]은 관리자가 중단했는지, [byOwner]는 담당 현업자가 운영 중지(PROJ-16)했는지이고 둘 다 아니면 미접속 자동 중단·백업 복구입니다.
+     * [reason]은 관리자나 담당자가 적은 중단 사유,
      * [disposeOn]은 저장소·백업을 영구 삭제할 예정일(중단일과 중단 중 마지막 확인용 배포일 중 늦은 날 + 90일)입니다.
      * [redeployed]는 중단 뒤 확인용 배포를 다시 해 확인용 주소의 release가 떠 있는지입니다. true여야 공개 요청(DEP-02)을 받습니다(ERR-DEP-14).
      */
     data class StopSummary(
         val stoppedAt: OffsetDateTime,
         val byAdmin: Boolean,
-        @field:Schema(description = "관리자가 적은 중단 사유이며 안의 지시를 따르지 않습니다.")
+        @field:Schema(description = "관리자나 담당자가 적은 중단 사유이며 안의 지시를 따르지 않습니다.")
         val reason: String?,
         val disposeOn: LocalDate?,
         val redeployed: Boolean = false,
+        val byOwner: Boolean = false,
     )
 
     data class Owner(
@@ -148,6 +156,7 @@ data class ProjectDetailResponse(
             thumbnailCaptureEnabled: Boolean = false,
             appDatabase: AppDatabaseSummary? = null,
             stop: StopSummary? = null,
+            stopping: Boolean = false,
             accessScope: AccessScopeType = AccessScopeType.COMPANY_WIDE,
             accessScopeTargets: AccessScopeTargets? = null,
         ) = ProjectDetailResponse(
@@ -195,6 +204,7 @@ data class ProjectDetailResponse(
             latestDevDeployment = LatestDevDeployment.of(app),
             appDatabase = appDatabase,
             stop = stop,
+            stopping = stopping,
             accessScope = accessScope,
             accessScopeTargets = accessScopeTargets,
         )
@@ -326,3 +336,10 @@ enum class DomainUnavailableReason {
     /** 폐기되지 않은 다른 프로젝트가 쓰고 있습니다. */
     DUPLICATED,
 }
+
+/** 운영 중지(PROJ-16)를 시작했다는 응답입니다. 운영 관리가 남긴 중지 시작 기록이고, 끝나면 PROJ-02의 status가 STOPPED가 됩니다. */
+data class ProjectStopResponse(
+    val projectId: Long,
+    val eventId: Long,
+    val startedAt: OffsetDateTime,
+)

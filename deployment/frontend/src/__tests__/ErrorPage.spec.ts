@@ -4,6 +4,9 @@ import ErrorPage from '@/errors/ErrorPage.vue'
 import { errorPages, errorStatus, gatewayNotFoundPage } from '@/errors/error-pages'
 import { checkAccess } from '@/auth/guard'
 import { createSession } from '@/auth/session'
+import { getSession } from '@/auth/runtime'
+// 라우터는 모든 화면을 불러오므로 테스트 안에서 처음 import하면 전체 실행 중 제한 시간(5초)을 넘길 수 있습니다.
+import router from '@/router'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -70,8 +73,6 @@ describe('공통 에러 페이지', () => {
   })
 
   it('실제 403·404 경로는 로그인 전에는 로그인 화면, 로그인 뒤에는 오류 화면을 연다', async () => {
-    const router = (await import('@/router')).default
-    const { getSession } = await import('@/auth/runtime')
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
     for (const path of ['/errors/403', '/this-page-does-not-exist']) {
       await router.push(path)

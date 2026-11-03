@@ -359,6 +359,27 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `담당자가 운영을 중지하면 담당자에게만 사유·폐기 예정일과 다시 공개 요청하는 할 일을 알린다`() {
+            val appId = insertApp(prod = true)
+
+            stop(appId, actorId = ownerId)
+
+            assertEquals(
+                listOf(
+                    Notice(
+                        ownerId,
+                        "[중단] app-1",
+                        "담당자가 운영을 중지했습니다.\n사유: 미사용\n" +
+                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
+                            "할 일: 다시 운영하려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. " +
+                            "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
+                    ),
+                ),
+                notices(),
+            )
+        }
+
+        @Test
         fun `자동 중지가 끝나면 담당자와 관리자에게 무응답 중지를 알린다`() {
             autoStopTarget()
 
