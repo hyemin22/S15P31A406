@@ -439,7 +439,7 @@ describe('AppDetailView', () => {
     expect(header.querySelector('a[href="/projects/3/dev-deploy"]')).toBeNull()
     expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
     expect(wrapper.text()).not.toContain('화면을 플랫폼에서 확인하기')
-    expect(wrapper.text()).not.toContain('비공개 전환하기')
+    expect(wrapper.text()).not.toContain('운영 중지하기')
   })
 
   it('제목 옆 주 버튼과 내 앱 관리 버튼은 같은 일에 같은 아이콘을 글자 앞에 둔다', async () => {
@@ -529,7 +529,7 @@ describe('AppDetailView', () => {
       for (const path of ['repository', 'dev-deploy', 'publish']) {
         expect(wrapper.find(`a[href="/projects/3/${path}"]`).exists()).toBe(false)
       }
-      expect(wrapper.text()).not.toContain('비공개 전환하기')
+      expect(wrapper.text()).not.toContain('운영 중지하기')
       // 제목 옆에는 관리자 수정 버튼만 둡니다.
       const header = headerActions(wrapper)
       expect([...header.querySelectorAll('a, button')].map((el) => el.textContent?.trim())).toEqual(
@@ -558,13 +558,95 @@ describe('AppDetailView', () => {
     expect(before.find('.x-badge').text()).toBe('만드는 중')
   })
 
-  it('공개된 앱의 내 앱 관리에 준비 중인 비공개 전환 버튼을 누를 수 없게 둔다', async () => {
-    const wrapper = await mountView(fetchFor())
+  it('공개된 앱의 내 앱 관리에서 사유를 적어 운영 중지를 시작하고, 진행 중이면 안내하고 다시 누를 수 없게 한다', async () => {
+    let stopping = false
+    const stopBodies: unknown[] = []
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === '/api/v1/projects/3/stop' && init?.method === 'POST') {
+        stopBodies.push(JSON.parse(String(init.body)))
+        stopping = true
+        return jsonResponse(202, {
+          data: { projectId: 3, eventId: 41, startedAt: '2026-11-03T10:00:00+09:00' },
+        })
+      }
+      return jsonResponse(200, { data: { ...PROJECT, stopping } })
+    })
+    const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
 
-    const unpublish = wrapper.findAll('button').find((b) => b.text() === '비공개 전환하기')!
-    expect(unpublish.attributes('aria-disabled')).toBe('true')
-    const noteId = unpublish.attributes('aria-describedby')!
-    expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('준비 중')
+    const stopButton = wrapper.findAll('button').find((b) => b.text() === '운영 중지하기')!
+    expect(stopButton.attributes('aria-disabled')).toBeUndefined()
+    await stopButton.trigger('click')
+    await flushPromises()
+
+    const submit = document.querySelector<HTMLButtonElement>('button[form=app-stop-form]')!
+    expect(document.body.textContent).toContain('판매량 대시보드의 운영을 중지할까요?')
+    expect(submit.disabled).toBe(true)
+    const reason = document.querySelector<HTMLTextAreaElement>('#app-stop-reason')!
+    reason.value = '업무 종료'
+    reason.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(submit.disabled).toBe(false)
+    submit.click()
+    await flushPromises()
+
+    expect(stopBodies).toEqual([{ reason: '업무 종료' }])
+    expect(wrapper.text()).toContain('운영을 중지하고 있습니다')
+    const disabled = wrapper.findAll('button').find((b) => b.text() === '운영 중지하기')!
+    expect(disabled.attributes('aria-disabled')).toBe('true')
+    const noteId = disabled.attributes('aria-describedby')!
+    expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('운영 중지가 진행 중입니다')
+  })
+
+  it('운영 중지가 실패하면 창을 닫지 않고 서버 이유를 보여 준다', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === '/api/v1/projects/3/stop' && init?.method === 'POST') {
+        return jsonResponse(502, {
+          error: { code: 'ERR-COMMON-07', message: '외부 시스템 연동에 실패했습니다.' },
+        })
+      }
+      return jsonResponse(200, { data: PROJECT })
+    })
+    const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '운영 중지하기')!
+      .trigger('click')
+    await flushPromises()
+    const reason = document.querySelector<HTMLTextAreaElement>('#app-stop-reason')!
+    reason.value = '업무 종료'
+    reason.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('button[form=app-stop-form]')!.click()
+    await flushPromises()
+
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(
+      '외부 시스템 연동에 실패했습니다.',
+    )
+    expect(document.querySelector('button[form=app-stop-form]')).not.toBeNull()
+  })
+
+  it('담당자가 운영을 중지한 앱이면 중지 사유와 다시 배포해 공개 요청하는 할 일을 보여 준다', async () => {
+    const wrapper = await mountProject({
+      status: 'STOPPED',
+      stop: {
+        stoppedAt: '2026-11-01T10:00:00+09:00',
+        byAdmin: false,
+        byOwner: true,
+        reason: '업무 종료',
+        disposeOn: '2027-01-30',
+        redeployed: false,
+      },
+    })
+
+    const notice = wrapper.get('.notice-box--warning')
+    expect(notice.text()).toContain('운영을 중지한 앱입니다')
+    expect(notice.text()).toContain('중지 사유 업무 종료')
+    expect(notice.text()).toContain('확인용 배포를 다시 합니다')
+    expect(notice.text()).not.toContain('문제를 고친 뒤')
+    const header = headerActions(wrapper).querySelector('a[href="/projects/3/dev-deploy"]')
+    expect(header?.textContent?.trim()).toBe('다시 배포')
+    expect(wrapper.text()).not.toContain('운영 중지하기')
   })
 
   it('위치 표시 첫 항목은 제작자에게 앱 만들기, 다른 사람에게 앱 스토어로 둔다', async () => {

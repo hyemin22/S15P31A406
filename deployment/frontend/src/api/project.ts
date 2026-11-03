@@ -84,6 +84,8 @@ export interface ProjectDetail {
   appDatabase?: AppDatabaseSummary | null
   /** 운영 관리가 중단한(STOPPED) 앱의 중단 정보(S15P31A406-399). 담당자 · 관리자에게만 오고, 그 밖에는 null입니다. */
   stop?: ProjectStop | null
+  /** 운영 중지(PROJ-16) 등 운영 관리의 중지 작업이 진행 중인지(S15P31A406-240). 담당자 · 관리자에게만 true가 옵니다. */
+  stopping?: boolean
   /** 운영 주소의 공개 범위. 공개 범위 밖 사용자는 이 앱을 받지 못합니다(404). */
   accessScope?: AccessScope
   /** 일부 공개 대상. 담당자 · 관리자에게만 오고, 그 밖이나 사내 전체면 null입니다. */
@@ -93,9 +95,11 @@ export interface ProjectDetail {
 /** PROJ-02 중단 정보. 중단된 앱도 고쳐서 확인용 배포를 하고(확인용 주소만 열림), 공개 요청이 승인되면 다시 운영합니다. */
 export interface ProjectStop {
   stoppedAt: string
-  /** 관리자가 중단했으면 true, 오래 쓰지 않아 자동으로 중단했거나 백업으로 복구했으면 false */
+  /** 관리자가 중단했으면 true. byAdmin · byOwner가 모두 false면 오래 쓰지 않아 자동으로 중단했거나 백업으로 복구한 앱입니다. */
   byAdmin: boolean
-  /** 관리자가 적은 중단 사유. 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다. */
+  /** 담당자가 운영 중지(PROJ-16)했으면 true(S15P31A406-240) */
+  byOwner?: boolean
+  /** 관리자나 담당자가 적은 중단 사유. 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다. */
   reason: string | null
   /** 저장소 · 백업을 영구 삭제할 예정일(YYYY-MM-DD). 중단 중에 확인용 배포를 하면 그날부터 90일 뒤로 미뤄집니다. */
   disposeOn: string | null
@@ -338,6 +342,21 @@ export function deleteThumbnail(projectId: number): Promise<void> {
  */
 export function captureThumbnail(projectId: number): Promise<{ requestId: string }> {
   return post<{ requestId: string }>(`/projects/${projectId}/thumbnail/capture`)
+}
+
+/** PROJ-16 운영 중지 응답(202). 운영 관리가 남긴 중지 시작 기록입니다. */
+export interface ProjectStopStarted {
+  projectId: number
+  eventId: number
+  startedAt: string
+}
+
+/**
+ * PROJ-16 운영 중지(S15P31A406-240). 담당 현업자가 운영 중인 앱을 내립니다. 공개 주소가 닫히고 앱 DB는 백업한 뒤 지우며,
+ * 끝나면 PROJ-02의 status가 STOPPED가 됩니다. 운영 중이 아니면 ERR-PROJ-14, 운영 관리 작업이 진행 중이면 ERR-SVC-01(409)입니다.
+ */
+export function stopProject(projectId: number, reason: string): Promise<ProjectStopStarted> {
+  return post<ProjectStopStarted>(`/projects/${projectId}/stop`, { reason })
 }
 
 /** PROJ-08 내 대시보드 */
