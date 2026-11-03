@@ -26,8 +26,8 @@
 | --- | --- |
 | `isError`, `structuredContent` 없음, `플랫폼 API를 부르지 못했습니다` | **접수 여부 모름.** 다시 보내지 않는다. `list_projects`로 그 주소의 프로젝트를 찾고, 있으면 `get_project`로 확인해 생성된 것으로 본다. 없으면 `requestUnknown`으로 알린다 |
 | `isError`, `structuredContent` 없음, `input validation failed` | 요청 모양 오류(클라이언트 잘못). 아무것도 만들어지지 않았다. 멈춘다 |
-| `structuredContent.error.code` = `ERR-COMMON-01` + `fields[{field, reason}]` | 필드별로 4절대로 처리 |
-| 그 밖의 `error.code` | 4절 표 |
+| `structuredContent.error.code` = `ERR-COMMON-01` + `fields[{field, reason}]` | `fields`에 반환된 각 필드의 오류를 아래 「4. 필드·코드별 처리」 표에 따라 처리한다. |
+| 그 밖의 `error.code` | 아래 「필드·코드별 처리」 표를 따른다. |
 
 `reason`은 사용자에게 그대로 보여 주지 않는다.
 
@@ -53,6 +53,6 @@
 - 사용자가 초대를 수락했다고 하면 사용자의 Git 로그인으로 `git ls-remote <repoCloneUrl>`을 실행해 접근을 확인한다. 되면 `inviteAccepted`로 알리고 개발 단계로 넘어간다. 안 되면 `inviteNotYet`으로 수락을 다시 부탁한다. **수락 확인 전에는 개발을 시작하지 않는다.**
 - GitLab 저장소를 직접 만들거나 초대를 보내지 않는다. 둘 다 배포 플랫폼의 일이다.
 
-## 6. 사용자에게 하는 말
+## 6. 결과 안내 방식
 
-`response-style.md` 5.7·5.10을 따른다. 오류 코드, 필드 이름, 검증 방식, 영문 주소 규칙은 말하지 않는다.
+처리 결과와 다음 행동은 [응답 스타일](response-style.md)의 「생성 결과와 실패」에 따라 안내한다.

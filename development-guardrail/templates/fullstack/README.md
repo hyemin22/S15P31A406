@@ -81,6 +81,27 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 - 연결 풀은 pod마다 연결 하나입니다(`maximum-pool-size: 1`). 앱 계정의 연결 한도가 작으니 늘리지 않습니다.
 - 로컬에서 DB를 붙여 실행하려면 PostgreSQL 16을 띄우고 URL을 `jdbc:aws-wrapper:postgresql://localhost:5432/<DB>?wrapperPlugins=`(플러그인을 끈 비밀번호 접속)로 넘깁니다. 마이그레이션만 돌릴 때는 `GSCODE_DB_MIGRATE_ONLY=true`를 함께 줍니다.
 
+## 공용 데이터 DB
+
+회사 데이터는 관리자가 공용 데이터 DB(PostgreSQL 16)에 테이블로 두고 데이터 소스(공용 PostgreSQL, 테이블명)로 등록합니다. 앱 전용 DB와는 다른 DB입니다.
+
+- **공개 요청이 승인된 공개 pod만 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_SHARED_DATA_URL`·`GSCODE_SHARED_DATA_USERNAME`(로컬 E2E는 `GSCODE_SHARED_DATA_PASSWORD`도)을 넣습니다. 확인용 배포와 로컬 실행에는 값이 없으므로, 그 화면은 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
+- 코드는 `global/db/SharedData`의 `jdbcClient()`로 조회합니다. 쓸 수 없는 pod에서는 `SharedDataUnavailableException`이니 `isAvailable`을 먼저 봅니다. JPA 엔티티로 매핑하지 않습니다(JPA는 앱 전용 DB용).
+- **읽기 전용입니다.** 데이터 소스로 받은 테이블을 `SELECT`만 할 수 있고, `INSERT`·`UPDATE`·`DELETE`는 권한 오류(`42501`)입니다. 앱이 저장할 데이터는 앱 전용 DB에 둡니다. 테이블 이름은 데이터 소스의 테이블명 그대로이고, 컬럼은 데이터 소스의 데이터 모양(`get_data_source`)을 따릅니다.
+- 연결은 pod마다 하나이고 처음 쓸 때 맺습니다. 늘리지 않습니다.
+
+## Athena 테이블·오브젝트 스토리지
+
+회사 데이터 중 Athena 테이블(데이터 레이크 SQL 조회)과 오브젝트 스토리지(S3 파일)는 관리자가 데이터 소스로 등록합니다.
+
+- **공개 요청이 승인된 공개 pod만 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_DATA_LAKE_REGION`·`GSCODE_DATA_LAKE_WORKGROUP`·`GSCODE_DATA_LAKE_DATABASE`·`GSCODE_DATA_LAKE_OUTPUT_LOCATION`을 넣고, AWS 자격은 pod의 Pod Identity로 받습니다. 비밀값이나 AWS 키를 코드·설정에 넣지 않습니다. 확인용 배포와 로컬 실행에는 값이 없으므로, 그 화면은 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
+- 코드는 `global/aws/DataLake`를 씁니다. Athena는 `query(sql)`(테이블명은 데이터 소스의 테이블명 그대로), 오브젝트 스토리지는 `s3()`입니다. 쓸 수 없는 pod에서는 `DataLakeUnavailableException`이니 `isAvailable`을 먼저 봅니다.
+- **Athena 테이블은 읽기 전용**입니다. 오브젝트 스토리지는 데이터 소스의 세부 권한(읽기·생성·수정·삭제)대로, 받은 버킷·경로 안에서만 씁니다. 다른 경로는 권한 오류(`AccessDenied`)입니다.
+- **Athena는 조회할 때마다 요금이 듭니다**(조회마다 최소 10MB). `query`는 같은 SQL의 결과를 5분 동안 기억합니다. 화면을 자주 새로 고쳐도 캐시를 지우거나 짧게 바꾸지 않고, 필요한 열·조건·`LIMIT`을 넣어 조회합니다. 조회 1회는 100MB까지만 스캔하고, 결과는 1만 줄까지 읽습니다.
+- **업로드 한도가 있습니다.** 쓰기 권한을 받은 폴더 하나에 용량 1GB(지난 버전 포함)·하루 업로드 1,000건·파일 1만 개 중 하나라도 넘으면 그 폴더의 업로드가 막혀 `PutObject`가 권한 오류(`AccessDenied`)입니다. 읽기·삭제는 됩니다. 파일 하나는 10MB 이하로 올리고, 같은 파일을 반복해 올리지 않습니다.
+- **하루 조회 한도가 있습니다.** 앱 하나가 하루(한국 시간) 5GB(약 500건)를 넘게 조회하면 다음 날 0시까지 조회가 막히고 `query`는 `AthenaQuotaExceededException`입니다. 그 화면은 「오늘 조회 한도를 넘었다」고 안내합니다.
+- 사용자 입력을 SQL 문자열에 이어 붙이지 않습니다. 화면에서 고를 수 있는 값만 코드에서 정해 넣습니다.
+
 ## 로그
 
 - 배포된 백엔드는 표준 출력에 Spring Boot logstash 형식의 JSON 한 줄 로그를 남깁니다. 배포 플랫폼이 백엔드 컨테이너에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`를 주입하므로, `application.yaml`에 이 값을 넣지 않습니다. 로컬에서는 사람이 읽는 로그 형식을 유지합니다.

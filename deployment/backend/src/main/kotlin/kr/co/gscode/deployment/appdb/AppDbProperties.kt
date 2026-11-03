@@ -22,6 +22,11 @@ data class AppDbProperties(
     val region: String = "us-east-2",
     /** DB 제공 계정이 `CREATE DATABASE`·`DROP DATABASE`·역할 관리를 할 때 접속하는 기본 DB입니다. */
     val maintenanceDatabase: String = "postgres",
+    /**
+     * 회사 데이터를 두는 공용 데이터 DB 이름입니다(같은 서버, [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)).
+     * 비우면 공용 데이터 기능이 꺼지고, 테이블명이 있는 공용 PostgreSQL 데이터 소스는 지금처럼 등록·심사만 됩니다.
+     */
+    val sharedDataDatabase: String = "",
     /** DB 제공 계정(`CREATEDB`, `CREATEROLE`, `pg_signal_backend`)입니다. 운영은 IAM 토큰으로만 로그인합니다. */
     val provisionerUser: String = "gscode_app_provisioner",
     /** 로컬 E2E: DB 제공 계정의 비밀번호입니다. 운영은 비웁니다. */

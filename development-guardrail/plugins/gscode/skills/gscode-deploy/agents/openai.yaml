@@ -1,6 +1,6 @@
 interface:
-  display_name: "GSCode 배포"
-  short_description: "로컬 검사 후 확인용 배포를 요청하고, 실패 원인과 공개 요청을 도와줍니다"
-  default_prompt: "$gscode-deploy 로 지금 코드를 확인용 주소에 배포해 줘."
+  display_name: "GSCode 앱 올리기"
+  short_description: "앱을 확인용 페이지에 올리고, 오류 수정과 직원 사용 승인 요청을 도와줍니다"
+  default_prompt: "$gscode-deploy 로 앱을 확인용 페이지에 올려 줘."
 policy:
   allow_implicit_invocation: true

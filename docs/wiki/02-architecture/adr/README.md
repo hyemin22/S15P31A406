@@ -38,7 +38,7 @@
 | [0022](0022-eks-node-autoscaling.md) | EKS 노드를 Cluster Autoscaler로 늘리고 줄이며, VPC CNI prefix delegation으로 노드당 pod 수를 늘린다 | 💬 제안 |
 | [0023](0023-platform-ci-gitlab-runner-gitops.md) | 플랫폼 자체의 CI/CD는 GitLab CI(SSAFY EC2 Runner)로 하고, 운영 반영은 배포 정의 저장소 커밋(GitOps)으로 한다 | 💬 제안 |
 | [0024](0024-app-shell-iframe.md) | 앱 주소는 플랫폼 머리말을 먼저 띄우고, 앱은 같은 주소의 iframe으로 보여 준다 | 💬 제안 |
-| [0025](0025-rules-managed-in-ops-check-ref.md) | 개발 규칙의 원본을 운영 관리로 옮기고, Jenkins 검사 버전을 규칙 묶음 버전과 나눈다 | 💬 제안 |
+| [0025](0025-rules-managed-in-ops-check-ref.md) | 개발 규칙의 원본을 운영 관리로 옮기고, Jenkins 검사 버전을 규칙 묶음 버전과 나눈다 | 🔄 대체됨 → 0040 |
 | [0026](0026-shared-db-schema-source-and-versioned-changes.md) | 공통 DB 스키마 원본을 하나로 두고, 변경은 버전 문서로 운영에 수동 적용한다 | 💬 제안 |
 | [0027](0027-windows-start-launcher.md) | Windows 시작 도우미로 포털에서 선택한 AI 도구를 열고 기획·저장소 다운로드를 잇는다 | 💬 제안 |
 | [0028](0028-portal-app-viewer.md) | 포털의 헤더·사이드바를 유지하며 별도 출처의 배포 앱을 본문에 표시한다 | 💬 제안 |
@@ -54,4 +54,8 @@
 | [0038](0038-gsc-x-design-system.md) | 모든 프론트엔드의 UI를 GSC X 디자인 기준(x- 컴포넌트)으로 만든다 | 💬 제안 |
 
 | [0039](0039-stop-backup-restore-delete.md) | 중단 시 앱 DB 백업·삭제, 같은 이미지로 복구, 중단 90일 뒤 최종 삭제 | 사용자 요청으로 구현·MR 검토 전 |
-| [0040](0040-governance-rag-plan-review-local-embedding.md) | 거버넌스 RAG는 기획서를 기능별로 보안 검토해 FAIL이면 프로젝트 생성을 막고, 임베딩은 배포 백엔드 안의 로컬 모델로 만들어 pgvector에 둔다 | 💬 제안 |
+| [0040](0040-rules-from-git-separate-from-jenkins.md) | 개발 규칙은 Git에서 고쳐 CI가 S3에 올리고, Jenkins 검사와 완전히 나눈다 | ✅ 채택 |
+| [0041](0041-shared-data-database.md) | 회사 데이터는 같은 RDS의 읽기 전용 공용 데이터 DB에 두고, 공개 승인된 앱의 공개 제한 계정에만 데이터 소스로 받은 테이블의 읽기 권한을 준다 | 💬 제안 |
+| [0042](0042-unified-nsis-start-installer.md) | Windows 시작 도우미를 단일 NSIS 설치 프로그램으로 제공한다 | 💬 제안 (S15P31A406-412 로컬 구현·검증) |
+| [0043](0043-athena-s3-pod-identity-session-policy.md) | Athena 테이블·오브젝트 스토리지는 공용 역할 하나에 앱별 Pod Identity 세션 정책을 넣어, 공개 승인된 앱의 공개 pod에만 준다 | 💬 제안 (S15P31A406-443, Terraform·데이터 이전 적용 2026-11-03, 기능은 릴리스 뒤 켬) |
+| [0044](0044-governance-rag-plan-review-local-embedding.md) | 거버넌스 RAG는 기획서를 기능별로 보안 검토해 FAIL이면 프로젝트 생성을 막고, 임베딩은 배포 백엔드 안의 로컬 모델로 만들어 pgvector에 둔다 | 💬 제안 |

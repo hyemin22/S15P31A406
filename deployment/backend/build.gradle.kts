@@ -14,15 +14,14 @@ springBoot {
 
 tasks.register<JavaExec>("publishRules") {
     group = "application"
-    description = "Git의 규칙을 첫 규칙 묶음으로 S3 또는 로컬 SeaweedFS에 올립니다. -PpolicyVersion 필수, -PcheckRef 선택"
+    description = "Git의 규칙을 지금 규칙으로 S3 또는 로컬 SeaweedFS의 rules/에 올립니다(ADR 0040). -PcommitSha 선택(없으면 CI_COMMIT_SHA)"
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("kr.co.gscode.deployment.rules.RulePublisher")
     workingDir = rootProject.projectDir
     doFirst {
         args(
-            providers.gradleProperty("policyVersion").get(),
             rootProject.file("development-guardrail/policies").absolutePath,
-            providers.gradleProperty("checkRef").getOrElse(""),
+            providers.gradleProperty("commitSha").getOrElse(""),
         )
     }
 }
@@ -33,7 +32,7 @@ val launcherBundle =
         archiveFileName.set("gscode-start.zip")
         destinationDirectory.set(layout.buildDirectory.dir("launcher-bundle"))
         from(rootProject.file("tools/start-launcher")) {
-            include("windows/*.ps1", "windows/*.psm1", "Install-GSCode*.cmd")
+            include("windows/*.ps1", "windows/*.psm1", "Install-GSCode*.cmd", "launcher.json")
         }
         from(rootProject.file("development-guardrail/plugins")) {
             into("plugins")
@@ -133,6 +132,17 @@ dependencies {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
     implementation("software.amazon.awssdk:eks") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    // Athena 테이블 데이터 소스의 Glue 위치 확인, 앱별 Athena 작업 그룹과 하루 사용량(ADR 0043)
+    implementation("software.amazon.awssdk:glue") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:athena") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    // 오브젝트 스토리지 업로드 차단 정책(고객 관리 IAM 정책 하나의 버전만 바꿈, ADR 0043)
+    implementation("software.amazon.awssdk:iam") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")

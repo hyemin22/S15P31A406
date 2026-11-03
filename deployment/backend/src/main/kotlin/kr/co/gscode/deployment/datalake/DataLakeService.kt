@@ -1,0 +1,408 @@
+package kr.co.gscode.deployment.datalake
+
+import jakarta.annotation.PreDestroy
+import kr.co.gscode.deployment.appdb.AppDatabaseService
+import kr.co.gscode.deployment.datasource.domain.DataSource
+import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
+import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
+import kr.co.gscode.deployment.datasource.domain.ObjectStorageLocation
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.manifest.ReleaseDataLake
+import kr.co.gscode.deployment.project.domain.App
+import kr.co.gscode.deployment.project.domain.AppType
+import org.slf4j.LoggerFactory
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.context.event.EventListener
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.event.TransactionalEventListener
+import java.time.Duration
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/** 앱의 Athena·오브젝트 스토리지 권한이 바뀌었습니다. 트랜잭션이 커밋된 뒤 [DataLakeService]가 실제 권한을 다시 맞춥니다. */
+data class DataLakeChanged(
+    val appId: Long,
+)
+
+/** 데이터 소스 한 행에서 권한을 정하는 데 쓰는 값입니다. */
+private data class GrantSource(
+    val target: DataSourceTarget,
+    val key: String?,
+    val permissions: Set<DataSourcePermission>,
+)
+
+/**
+ * Athena 테이블·오브젝트 스토리지 데이터 소스를 앱에 연결합니다([ADR 0043](docs/wiki/02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md)).
+ *
+ * - 공개 요청이 승인된(`app_data_source.granted_at`이 있는) 데이터 소스만, 공개 제한 계정 ServiceAccount `prod-rw`에만 줍니다.
+ *   확인용 pod(심사 전 코드)는 받지 않습니다. 공용 데이터 DB([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md))와 같은 원칙입니다.
+ * - 앱마다 IAM 역할을 만들지 않습니다. 공용 역할 하나를 두고, 앱의 Pod Identity 연결에 넣는 세션 정책([DataLakePolicy])으로 앱이 받은 것만 남깁니다.
+ * - Athena 테이블은 읽기만, 오브젝트 스토리지는 세부 권한대로 줍니다. 백엔드가 있는 앱(`FE_BE`)만 쓰고, 앱 전용 DB가 없어도 앱 DB 역할·접속 수단을 함께 만듭니다.
+ * - Athena는 앱마다 작업 그룹을 두고, 조회 1회 스캔 한도와 하루 과금량 한도([AthenaUsageMeter])로 막습니다.
+ * - 승인 때 바로 맞추고 [RECONCILE_INTERVAL]마다 다시 맞춥니다. 운영 관리의 권한 회수·재부여, 관리자의 데이터 소스 수정이 이 안에 반영됩니다.
+ * - 설정([DataLakeProperties.roleArn])이 없거나 앱 DB 기능이 운영 IAM 방식으로 켜져 있지 않으면 아무것도 하지 않습니다.
+ */
+class DataLakeService(
+    private val appDatabaseService: AppDatabaseService,
+    private val deployManifestService: DeployManifestService,
+    private val jdbcTemplate: JdbcTemplate,
+    private val eventPublisher: ApplicationEventPublisher,
+    private val runtime: Runtime?,
+) {
+    /** 켜진 때만 있는 구성 요소입니다. */
+    class Runtime(
+        val properties: DataLakeProperties,
+        val region: String,
+        val catalog: AthenaTableCatalog,
+        val access: DataLakeAccess,
+        val workgroups: AthenaWorkgroups,
+        /** 업로드 한도를 세는 수단입니다. 업로드 차단 정책을 설정하지 않으면 둘 다 null입니다. */
+        val uploadUsage: ObjectStorageUsage? = null,
+        val uploadBlockPolicy: UploadBlockPolicy? = null,
+    ) {
+        val policy = DataLakePolicy(properties.resultsBucket)
+        val meter = AthenaUsageMeter(workgroups, properties.dailyQuota.toBytes())
+    }
+
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val scheduler: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { Thread(it, "data-lake-reconcile").apply { isDaemon = true } }
+
+    val isEnabled: Boolean get() = runtime != null
+
+    /** 오브젝트 스토리지 업로드 한도입니다(ADR 0043 4절). 업로드 차단 정책을 설정하지 않으면 null입니다. */
+    val uploads: UploadQuota? =
+        runtime?.let { r ->
+            val usage = r.uploadUsage ?: return@let null
+            val blockPolicy = r.uploadBlockPolicy ?: return@let null
+            UploadQuota(
+                usage,
+                blockPolicy,
+                r.properties.bucket,
+                r.properties.uploadFolderQuota.toBytes(),
+                r.properties.uploadDailyLimit,
+                r.properties.uploadMaxFiles,
+                ::writableFolders,
+            )
+        }
+
+    /** 공개 release에 적을 Athena 설정입니다. 기능이 꺼져 있으면 null입니다. */
+    fun releaseValue(appId: Long): ReleaseDataLake? =
+        runtime?.let {
+            ReleaseDataLake(
+                region = it.region,
+                workgroup = AthenaWorkgroups.name(appId),
+                database = it.properties.glueDatabase,
+                outputLocation = "s3://${it.properties.resultsBucket}/${DataLakePolicy.resultPrefix(appId)}",
+            )
+        }
+
+    /** [app]이 [dataSources]로 Athena·오브젝트 스토리지를 쓰는지입니다. 기능이 꺼져 있거나 백엔드가 없는 앱이면 false입니다. */
+    fun uses(
+        app: App,
+        dataSources: Collection<DataSource>,
+    ): Boolean = isEnabled && app.type == AppType.FE_BE && dataSources.map(::sourceOf).any(::isDataLake)
+
+    /**
+     * 데이터 소스 등록·수정(DS-02·03)의 확인입니다. 문제가 있으면 `error.fields`에 넣을 (필드, 이유)이고 없으면 null입니다.
+     * - Athena 테이블은 읽기 전용이라 세부 권한은 「읽기」 하나여야 합니다. 기능이 꺼져 있어도 봅니다.
+     * - 기능이 켜져 있으면 Athena 테이블은 Glue에 있고 데이터 위치가 회사 데이터 버킷 안이어야 하며, 오브젝트 스토리지는 그 버킷이어야 합니다.
+     */
+    fun registrationProblem(
+        target: DataSourceTarget,
+        key: String?,
+        permissions: Collection<DataSourcePermission>,
+    ): Pair<String, String>? {
+        if (target == DataSourceTarget.ATHENA_TABLE && permissions.toSet() != ATHENA_PERMISSIONS) {
+            return "permissions" to "Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다."
+        }
+        val runtime = runtime ?: return null
+        val bucket = runtime.properties.bucket
+        return when {
+            key == null -> null
+            target == DataSourceTarget.ATHENA_TABLE -> {
+                val name =
+                    AthenaTableName.parse(key, runtime.properties.glueDatabase)
+                        ?: return "key" to "Athena 테이블명은 테이블 또는 DB.테이블 형식의 영문 소문자·숫자·밑줄이어야 합니다."
+                val location =
+                    external("Athena 테이블 확인") { runtime.catalog.freshLocation(name) }
+                        ?: return "key" to "Glue 데이터 카탈로그에 없는 테이블입니다. DB.테이블 이름을 확인해 주세요."
+                ("key" to "테이블 데이터가 회사 데이터 버킷($bucket) 밖에 있어 앱이 읽을 수 없습니다.").takeIf { location.bucket != bucket }
+            }
+            target == DataSourceTarget.OBJECT_STORAGE ->
+                ("key" to "회사 데이터 버킷($bucket) 안의 경로만 등록할 수 있습니다.").takeIf { ObjectStorageLocation.of(key).bucket != bucket }
+            else -> null
+        }
+    }
+
+    /**
+     * 공개 승인에서 배포 정의를 커밋하기 전에 부릅니다. [dataSources]의 세션 정책이 상한을 넘으면 ERR-DS-05입니다.
+     * 커밋 뒤에 실패하면 DB만 되돌아가고 커밋은 남기 때문입니다. 쓰지 않으면 아무것도 하지 않습니다.
+     */
+    fun check(
+        app: App,
+        dataSources: Collection<DataSource>,
+    ) {
+        if (!uses(app, dataSources)) return
+        render(checkNotNull(app.id), grants(dataSources.map(::sourceOf)))
+    }
+
+    /**
+     * 공개 승인 전에 [dataSources]대로 공개 제한 계정을 준비하고 권한을 맞춥니다. 앱 DB 역할·Pod Identity 연결을 먼저 만들고(멱등) 세션 정책을 넣습니다.
+     * pod가 새 값으로 뜨기 전에 불러야 합니다. 쓰지 않거나, 골랐어도 줄 수 있는 것이 없으면(Glue에 없는 테이블 등) 아무것도 하지 않습니다.
+     * 실패하면 ERR-COMMON-07, 정책이 상한을 넘으면 ERR-DS-05이고 부르는 쪽의 승인이 되돌려집니다.
+     */
+    fun prepare(
+        app: App,
+        dataSources: Collection<DataSource>,
+    ) {
+        if (!uses(app, dataSources)) return
+        val runtime = checkNotNull(runtime)
+        val appId = checkNotNull(app.id)
+        val grants = grants(dataSources.map(::sourceOf))
+        if (grants.isEmpty) return
+        val policy = render(appId, grants)
+        external("Athena·오브젝트 스토리지 권한 준비") {
+            appDatabaseService.prepareApp(appId)
+            if (grants.tables.isNotEmpty()) runtime.workgroups.ensure(appId)
+            runtime.access.apply(appId, policy)
+        }
+    }
+
+    /**
+     * 앱 DB 전환이 없는 공개 승인(APR-03)에서 부릅니다. 호출하는 쪽이 앱 행을 잠그고, 앱의 데이터 소스를 승인한 것으로 맞춘 뒤 부릅니다.
+     * 승인된 데이터 소스에 Athena·오브젝트 스토리지가 있으면 권한을 준비하고 공개 release에 `dataLake`를 커밋합니다. 없으면 값을 지웁니다.
+     * 커밋된 뒤 다시 한 번 실제 권한을 맞춥니다([DataLakeChanged]).
+     */
+    fun applyToProd(app: App) {
+        if (!isEnabled || app.type != AppType.FE_BE) return
+        val appId = checkNotNull(app.id)
+        val granted = app.dataSources.filter { it.grantedAt != null }.map { it.dataSource }
+        if (uses(app, granted)) {
+            prepare(app, granted)
+            deployManifestService.setProdDataLake(app, releaseValue(appId))
+        } else {
+            deployManifestService.setProdDataLake(app, null)
+        }
+        eventPublisher.publishEvent(DataLakeChanged(appId))
+    }
+
+    @TransactionalEventListener(fallbackExecution = true)
+    fun onChanged(event: DataLakeChanged) {
+        quietly(event.appId) { syncGranted(event.appId) }
+    }
+
+    /**
+     * 앱의 권한을 승인 상태(`granted_at`이 있는 데이터 소스)대로 맞춥니다. 받을 권한이 있는데 연결이 없으면(중단 삭제로 지운 뒤 다시 운영 등)
+     * 앱 DB 역할·연결부터 만듭니다. 받을 것이 없으면 연결을 앱 DB 역할로 되돌립니다. 전환 중인 앱은 건너뜁니다.
+     */
+    fun syncGranted(appId: Long) {
+        val runtime = runtime ?: return
+        if (isPromoting(appId)) return
+        val grants = grants(grantedSources(appId))
+        if (grants.isEmpty) {
+            runtime.access.apply(appId, null)
+            return
+        }
+        val policy = render(appId, grants)
+        if (runtime.access.currentPolicy(appId) == null) appDatabaseService.prepareApp(appId)
+        if (grants.tables.isNotEmpty() && runtime.workgroups.isEnabled(appId) == null) runtime.workgroups.ensure(appId)
+        runtime.access.apply(appId, policy)
+    }
+
+    /** 앱 폐기(최종 삭제)에서 앱 작업 그룹과 조회 기록을 지웁니다. Pod Identity 연결은 앱 DB 삭제가 지웁니다. 기능이 꺼져 있으면 아무것도 하지 않습니다. */
+    fun deleteApp(appId: Long) {
+        runtime?.workgroups?.delete(appId)
+    }
+
+    /** 오늘(한국 시간) [appId]가 쓴 Athena 과금량(바이트)입니다. 기능이 꺼져 있으면 0입니다. */
+    fun billedBytesToday(appId: Long): Long = runtime?.meter?.billedBytes(appId) ?: 0
+
+    /** 데이터 소스를 쓰는 모든 백엔드 앱의 권한을 다시 맞춥니다. 승인이 회수된 앱도 되돌리도록 승인 여부와 관계없이 봅니다. */
+    fun reconcile() {
+        if (runtime == null) return
+        candidateAppIds().forEach { appId -> quietly(appId) { syncGranted(appId) } }
+    }
+
+    @EventListener(ApplicationReadyEvent::class)
+    fun start() {
+        val runtime = runtime ?: return
+        scheduler.scheduleWithFixedDelay(
+            { runCatching { reconcile() }.onFailure { log.warn("Athena·오브젝트 스토리지 권한을 정리하지 못했습니다.", it) } },
+            RECONCILE_INTERVAL.toSeconds(),
+            RECONCILE_INTERVAL.toSeconds(),
+            TimeUnit.SECONDS,
+        )
+        scheduler.scheduleWithFixedDelay(
+            { runCatching { runtime.meter.check() }.onFailure { log.warn("Athena 사용량을 세지 못했습니다.", it) } },
+            USAGE_INTERVAL.toSeconds(),
+            USAGE_INTERVAL.toSeconds(),
+            TimeUnit.SECONDS,
+        )
+        uploads?.let { quota ->
+            scheduler.scheduleWithFixedDelay(
+                { runCatching { quota.check() }.onFailure { log.warn("오브젝트 스토리지 업로드 한도를 세지 못했습니다.", it) } },
+                UploadQuota.INTERVAL.toSeconds(),
+                UploadQuota.INTERVAL.toSeconds(),
+                TimeUnit.SECONDS,
+            )
+        } ?: log.warn("업로드 차단 정책(DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN)이 없어 오브젝트 스토리지 업로드 한도를 세지 않습니다.")
+        log.info(
+            "Athena·오브젝트 스토리지 권한 정리와 사용량 확인을 시작합니다. interval={} dailyQuota={}",
+            RECONCILE_INTERVAL,
+            runtime.properties.dailyQuota,
+        )
+    }
+
+    @PreDestroy
+    fun shutdown() {
+        scheduler.shutdownNow()
+    }
+
+    private fun render(
+        appId: Long,
+        grants: DataLakeGrants,
+    ): String =
+        try {
+            checkNotNull(runtime).policy.render(appId, grants)
+        } catch (e: DataLakePolicyTooLargeException) {
+            log.warn("세션 정책이 상한을 넘습니다. appId={} length={}", appId, e.length)
+            throw BusinessException(ErrorCode.DATA_LAKE_POLICY_TOO_LARGE)
+        }
+
+    /**
+     * 데이터 소스를 권한으로 바꿉니다. Athena 테이블은 「읽기」가 있는 것만 읽기로 줍니다(쓰기 권한이 남은 예전 행도 읽기만).
+     * Glue에 없거나 회사 데이터 버킷 밖의 테이블, 그 버킷이 아닌 오브젝트 스토리지는 건너뜁니다(공용 역할도 막음).
+     */
+    private fun grants(sources: Collection<GrantSource>): DataLakeGrants {
+        val runtime = checkNotNull(runtime)
+        val bucket = runtime.properties.bucket
+        val tables =
+            sources
+                .filter { it.target == DataSourceTarget.ATHENA_TABLE && DataSourcePermission.READ in it.permissions }
+                .mapNotNull { source -> AthenaTableName.parse(checkNotNull(source.key), runtime.properties.glueDatabase) }
+                .distinct()
+                .mapNotNull { name ->
+                    val location = external("Athena 테이블 확인") { runtime.catalog.location(name) }
+                    if (location?.bucket != bucket) {
+                        log.warn("권한을 줄 수 없는 Athena 테이블을 건너뜁니다. table={}.{} location={}", name.database, name.table, location)
+                        return@mapNotNull null
+                    }
+                    AthenaTableGrant(name.database, name.table, location)
+                }
+        val objects =
+            sources
+                .filter { it.target == DataSourceTarget.OBJECT_STORAGE }
+                .map { ObjectStorageGrant(ObjectStorageLocation.of(checkNotNull(it.key)), it.permissions intersect OBJECT_PERMISSIONS) }
+                .filter { it.location.bucket == bucket && it.permissions.isNotEmpty() }
+        return DataLakeGrants(tables, objects)
+    }
+
+    private fun grantedSources(appId: Long): List<GrantSource> =
+        jdbcTemplate.query(
+            """
+            SELECT ds.target::text AS target, ds.key, ds.permission::text[] AS permission
+              FROM app_data_source ads
+              JOIN data_source ds ON ds.data_source_id = ads.data_source_id
+              JOIN app a ON a.app_id = ads.app_id
+             WHERE ads.app_id = ? AND ads.granted_at IS NOT NULL AND a.type = 'FE_BE'
+               AND ds.target IN ('ATHENA_TABLE', 'OBJECT_STORAGE') AND ds.key IS NOT NULL
+            """.trimIndent(),
+            { rs, _ ->
+                @Suppress("UNCHECKED_CAST")
+                val permissions = (rs.getArray("permission").array as Array<String>).map(DataSourcePermission::valueOf).toSet()
+                GrantSource(DataSourceTarget.valueOf(rs.getString("target")), rs.getString("key"), permissions)
+            },
+            appId,
+        )
+
+    /** 쓰기 권한(생성·수정)으로 공개 승인된 오브젝트 스토리지 폴더입니다. 같은 폴더를 여러 앱이 받아도 하나로 셉니다. */
+    private fun writableFolders(): List<ObjectStorageLocation> =
+        jdbcTemplate
+            .queryForList(
+                """
+                SELECT DISTINCT ds.key
+                  FROM app_data_source ads
+                  JOIN data_source ds ON ds.data_source_id = ads.data_source_id
+                  JOIN app a ON a.app_id = ads.app_id
+                 WHERE ads.granted_at IS NOT NULL AND a.type = 'FE_BE'
+                   AND ds.target = 'OBJECT_STORAGE' AND ds.key IS NOT NULL
+                   AND ('CREATE' = ANY (ds.permission) OR 'UPDATE' = ANY (ds.permission))
+                """.trimIndent(),
+                String::class.java,
+            ).filterNotNull()
+            .map(ObjectStorageLocation::of)
+
+    private fun candidateAppIds(): List<Long> =
+        jdbcTemplate
+            .queryForList(
+                """
+                SELECT DISTINCT ads.app_id
+                  FROM app_data_source ads
+                  JOIN app a ON a.app_id = ads.app_id
+                 WHERE a.type = 'FE_BE'
+                 ORDER BY ads.app_id
+                """.trimIndent(),
+                Long::class.java,
+            ).filterNotNull()
+
+    private fun isPromoting(appId: Long): Boolean =
+        jdbcTemplate.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM publish_request WHERE app_id = ? AND status = 'PROMOTING')",
+            Boolean::class.java,
+            appId,
+        ) == true
+
+    private fun <T> external(
+        action: String,
+        block: () -> T,
+    ): T =
+        try {
+            block()
+        } catch (e: BusinessException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("{}에 실패했습니다.", action, e)
+            throw BusinessException(ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        }
+
+    private fun quietly(
+        appId: Long,
+        block: () -> Unit,
+    ) {
+        try {
+            block()
+        } catch (e: Exception) {
+            log.warn("Athena·오브젝트 스토리지 권한을 맞추지 못했습니다. 다음 정리에서 다시 합니다. appId={}", appId, e)
+        }
+    }
+
+    companion object {
+        val RECONCILE_INTERVAL: Duration = Duration.ofMinutes(1)
+
+        /** 앱별 Athena 사용량을 세는 간격입니다. 한도를 넘은 뒤 막힐 때까지 이만큼 더 쓸 수 있습니다. */
+        val USAGE_INTERVAL: Duration = Duration.ofMinutes(1)
+
+        /** Athena 테이블에 줄 수 있는 세부 권한입니다(읽기 전용, ADR 0043). */
+        val ATHENA_PERMISSIONS: Set<DataSourcePermission> = setOf(DataSourcePermission.READ)
+
+        /** 오브젝트 스토리지에서 쓰는 세부 권한입니다. 「앱 전용 DB」는 공용 PostgreSQL 전용이라 뺍니다. */
+        private val OBJECT_PERMISSIONS: Set<DataSourcePermission> =
+            setOf(DataSourcePermission.CREATE, DataSourcePermission.READ, DataSourcePermission.UPDATE, DataSourcePermission.DELETE)
+
+        private fun sourceOf(dataSource: DataSource) = GrantSource(dataSource.target, dataSource.key, dataSource.permissions.toSet())
+
+        /** Athena 테이블(읽기)이나 오브젝트 스토리지이고 `key`가 있는지입니다. 버킷·Glue 확인 전의 판단입니다. */
+        private fun isDataLake(source: GrantSource): Boolean =
+            source.key != null &&
+                when (source.target) {
+                    DataSourceTarget.ATHENA_TABLE -> DataSourcePermission.READ in source.permissions
+                    DataSourceTarget.OBJECT_STORAGE -> (source.permissions intersect OBJECT_PERMISSIONS).isNotEmpty()
+                    DataSourceTarget.SHARED_RDBMS -> false
+                }
+    }
+}

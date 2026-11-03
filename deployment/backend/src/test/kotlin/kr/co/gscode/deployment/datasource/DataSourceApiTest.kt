@@ -41,11 +41,18 @@ class DataSourceApiTest(
 
     @Test
     fun `관리자가 등록하면 201과 등록한 값을 응답하고 목록에 바로 보인다`() {
-        create(body(permissions = """["READ", "CREATE", "READ"]""", description = "  ")).andExpect {
+        create(
+            body(
+                target = "OBJECT_STORAGE",
+                key = "report-bucket/sales/",
+                permissions = """["READ", "CREATE", "READ"]""",
+                description = "  ",
+            ),
+        ).andExpect {
             status { isCreated() }
             jsonPath("$.data.dataSourceId") { isNumber() }
-            jsonPath("$.data.target") { value("ATHENA_TABLE") }
-            jsonPath("$.data.key") { value("sales.daily_sales") }
+            jsonPath("$.data.target") { value("OBJECT_STORAGE") }
+            jsonPath("$.data.key") { value("report-bucket/sales/") }
             jsonPath("$.data.permissions.length()") { value(2) }
             jsonPath("$.data.permissions[0]") { value("CREATE") }
             jsonPath("$.data.permissions[1]") { value("READ") }
@@ -60,6 +67,15 @@ class DataSourceApiTest(
             jsonPath("$.data[0].displayName") { value("일별 판매 실적") }
             jsonPath("$.data[0].permissions[1]") { value("READ") }
         }
+    }
+
+    @Test
+    fun `Athena 테이블은 읽기 전용이라 다른 세부 권한이 있으면 400이다`() {
+        create(body(permissions = """["CREATE", "READ"]""")).andExpect {
+            error(400, "ERR-COMMON-01")
+            jsonPath("$.error.fields[0].field") { value("permissions") }
+        }
+        assertEquals(0, count("data_source"))
     }
 
     @Test

@@ -158,13 +158,9 @@ function Initialize-GSCodeCodex([string]$Root) {
   if ($LASTEXITCODE -ne 0) { throw 'AI 연결 설정을 확인하지 못했어요.' }
   $existing = @($servers | Where-Object { $_.name -eq 'gscode-start' })
   if ($existing.Count -gt 0 -and $existing[0].transport.url.TrimEnd('/') -ne $config.mcpUrl.TrimEnd('/')) { throw '다른 GSCode 서버가 연결되어 있어요. 기존 연결을 확인한 뒤 다시 설치해 주세요.' }
-  if ($existing.Count -eq 0) {
-    & $codexPath mcp add gscode-start --url $config.mcpUrl | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'GSCode 연결을 등록하지 못했어요.' }
-  }
   # 호출한 실행 스크립트에도 같은 모듈이 있다. 강제 재로딩하면 호출 범위의 앱 실행 함수가 사라진다.
   Import-Module (Join-Path $PSScriptRoot 'GSCode.Desktop.psm1')
-  Set-GSCodeDesktopPolicy $codexPath
+  Set-GSCodeDesktopPolicy $codexPath $config.mcpUrl
   Write-GSCodeJson (Join-Path $Root 'ready.json') @{ version = $config.version; codexPath = $codexPath; interface = 'desktop' }
   return $codexPath
 }

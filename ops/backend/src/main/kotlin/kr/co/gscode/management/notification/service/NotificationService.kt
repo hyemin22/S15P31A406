@@ -105,7 +105,7 @@ class NotificationService(
         val recipient = if (memberId == null || memberId == member.id) member else testRecipient(memberId)
         val to = TestRecipient(checkNotNull(recipient.id), recipient.name)
 
-        val message = NotificationMessage(TEST_TITLE, "운영 관리 알림 채널 연동을 확인하는 테스트 알림입니다. 보낸 사람: ${member.name}", TEST_URL)
+        val message = NotificationMessage(TEST_TITLE, "GSCode 알림 채널 연동을 확인하는 테스트 알림입니다. 보낸 사람: ${member.name}", TEST_URL)
         val external = ExternalMessage(message.title, message.content, message.url, listOf(recipient.name), listOf(recipient.email))
         val externalOnly = channel?.takeIf { it != TestChannel.PLATFORM }
         if (externalOnly != null) return TestNotificationResponse(null, to, dispatcher.sendOnce(external, externalOnly.name))

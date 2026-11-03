@@ -8,7 +8,7 @@ loader.parseClass('package org.jenkinsci.plugins.workflow.steps; class FlowInter
 def createPipeline = { String number, Map files ->
   def env = [WORKSPACE: '/workspace/app', BUILD_NUMBER: number, JOB_BASE_NAME: 'app', BUILD_URL: 'http://example.invalid/build']
   def binding = new Binding([
-    params: [POLICY_REF: 'unverified-requested-version'], env: env, any: 'any',
+    params: [:], env: env, any: 'any',
     currentBuild: [currentResult: 'FAILURE', number: number.toInteger(), startTimeInMillis: System.currentTimeMillis()],
   ])
   def script = new GroovyShell(loader, binding).parse(new File(args[0]).getText('UTF-8'), 'GSCodePipeline.groovy')
@@ -40,29 +40,24 @@ def report = { context, List stages ->
 def files = [:]
 def previous = createPipeline('1', files)
 files["${previous.env.CI_STATE}/failures.jsonl".toString()] = '{"ruleId":"G-04","title":"previous failure","location":{"path":"old-file"}}'
-files["${previous.env.CI_STATE}/policy-ref".toString()] = 'policy-v1.0\n'
 def result = report(previous, [[name: 'Verify', status: 'FAILURE', durationMs: 1]])
-assert result.policyRef == 'policy-v1.0'
+assert !result.containsKey('policyRef')
 assert result.failures[0].ruleId == 'G-04'
 
 def current = createPipeline('2', files)
 assert current.env.CI_STATE != previous.env.CI_STATE
 result = report(current, [[name: 'Verify', status: 'FAILURE', durationMs: 1]])
-assert result.policyRef == null
 assert result.failures[0].ruleId == null
 assert result.failures[0].title == 'Verify 단계 실패'
 assert !result.toString().contains('old-file')
 
 files["${current.env.CI_STATE}/failures.jsonl".toString()] = ''
-files["${current.env.CI_STATE}/policy-ref".toString()] = 'policy-v1.0\n'
 result = report(current, [[name: 'Verify', status: 'SUCCESS'], [name: 'Build', status: 'FAILURE']])
-assert result.policyRef == 'policy-v1.0'
+assert !result.containsKey('policyRef')
 assert result.failures[0].title == 'Build 단계 실패'
 assert result.stages.size() == 4
 
-files["${current.env.CI_STATE}/policy-ref".toString()] = ''
 result = report(current, [[name: 'Verify', status: 'FAILURE']])
-assert result.policyRef == null
 assert result.failures[0].title == 'Verify 단계 실패'
 
 result = report(current, [[name: 'Build', status: 'ABORTED']])
@@ -70,4 +65,4 @@ assert result.failures[0].title == 'Build 단계 실패'
 
 result = report(current, [[name: 'Verify', status: 'SUCCESS'], [name: 'Build', status: 'SUCCESS'], [name: 'Test', status: 'SUCCESS'], [name: 'Push Image', status: 'SUCCESS']])
 assert result.failures.isEmpty()
-println '통과: 실제 적용 버전, 빌드별 상태 분리, 이전 실패 배제, 빈 결과·중단·성공 처리'
+println '통과: 규칙 버전 없음, 빌드별 상태 분리, 이전 실패 배제, 빈 결과·중단·성공 처리'

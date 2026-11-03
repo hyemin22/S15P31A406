@@ -21,6 +21,7 @@ import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.rollback.RollbackGuard
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -42,6 +43,7 @@ class InternalProjectService(
     private val appResourceService: AppResourceService,
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabaseRepository: AppDatabaseRepository,
+    private val rollbackGuard: RollbackGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -122,6 +124,7 @@ class InternalProjectService(
     ) {
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         if (!appRepository.matchesLifecycleOperation(projectId, operationId)) throw BusinessException(ErrorCode.APP_IN_CLEANUP)
+        rollbackGuard.requireNotRollingBack(projectId)
         deployManifestService.setRunning(app, env, running)?.reference?.let {
             app.developImageName = it
             accessCache.appsChanged()
@@ -146,6 +149,7 @@ class InternalProjectService(
             throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)
         }
         if (app.developDeployStatus?.inProgress == true) throw BusinessException(ErrorCode.DEPLOYMENT_ALREADY_IN_PROGRESS)
+        rollbackGuard.requireNotRollingBack(projectId)
         val revert =
             deployManifestService.revertDevRelease(app) { database ->
                 appDatabaseRepository.findByName(projectId, database.name)?.status == AppDatabaseStatus.ACTIVE

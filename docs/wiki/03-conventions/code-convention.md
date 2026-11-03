@@ -6,7 +6,7 @@
 
 - 들여쓰기, 줄 끝, 인코딩은 [`.editorconfig`](../../../.editorconfig)를 따릅니다.
 - 식별자는 영어, 주석과 문서는 한국어로 씁니다.
-- Windows PowerShell 5.1용 시작 도우미(`tools/start-launcher`)의 PS1·PSM1만 UTF-8 BOM을 씁니다. 한국어 인코딩 호환을 위한 예외이며 `.editorconfig`에 해당 경로로 한정합니다.
+- Windows PowerShell 5.1용 시작 도우미(`tools/start-launcher`)의 PS1·PSM1과 기획 미리보기 생성기(`development-guardrail/plugins/gscode/skills/gscode-plan/scripts/dynamic-preview.ps1`)는 UTF-8 BOM을 씁니다. 한국어 인코딩 호환을 위한 예외이며 `.editorconfig`에 해당 경로로 한정합니다.
 - 비밀값은 코드에 넣지 않고 환경 변수 또는 Kubernetes Secret으로 주입합니다.
 - 죽은 코드와 주석 처리한 코드는 커밋하지 않습니다.
 
@@ -33,6 +33,7 @@
   - 필요한 컴포넌트가 없으면 원본 `deployment/frontend/src/components/x/`에 `DESIGN.md`의 이름·props대로 구현하고 `npm run sync:x`로 운영 관리·템플릿에 복사합니다. 복사본을 직접 고치지 않습니다.
   - 알림·확인은 `useGlobal()`의 `alert`·`confirm`·`notify`, 입력 창은 `<x-modal v-model:open>` 또는 `modal(Component, { props })`를 씁니다.
 - 폰트는 **Pretendard**만 씁니다. npm 패키지 `pretendard`의 CSS를 import하고, Google Fonts 등 외부 웹 폰트 URL을 쓰지 않습니다.
+- 사용자 앱은 [화면 기획의 디자인 적용 범위](../01-project/screens.md#사용자-앱의-디자인-적용-범위)를 따릅니다. 시안·개발·확인용·운영 화면은 포털과 같은 디자인 토큰을 적용하며 앱 본문만 표시합니다. 상단 내비게이션 바·사이드 메뉴바·플랫폼 헤더·로고·계정 메뉴·GS 그라디언트 띠는 앱에 추가하지 않습니다.
 - 파비콘은 플랫폼·템플릿·앱 모두 GS 심벌 공통 아이콘(`public/`의 `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`)을 씁니다. 사용자 앱 주소의 이 세 경로는 앱 대신 플랫폼이 응답합니다(S15P31A406-378). 원본과 다시 만드는 법은 [`docs/assets/brand`](../../assets/brand/README.md)에 있습니다.
 - 페이지 제목(`<title>`)은 `<화면 이름> | <서비스 이름>`입니다. 배포 포털은 `GSCode 배포 포털`, 운영 관리는 `GSCode 운영 관리`를 서비스 이름으로 쓰고, 화면 이름은 라우트 `meta.title`에 둡니다(없으면 서비스 이름만). 오류 화면은 `<상태 코드> · <오류 제목> | GSCode`입니다.
 - 테스트: Vitest(단위), Playwright(E2E)

@@ -20,11 +20,31 @@ class TeamsWorkflowChannel(
     internal fun card(message: ExternalMessage): Map<String, Any?> {
         val body =
             buildList {
-                add(mapOf("type" to "TextBlock", "text" to message.title, "weight" to "Bolder", "size" to "Medium", "wrap" to true))
+                add(mapOf("type" to "TextBlock", "text" to SENDER, "isSubtle" to true, "size" to "Small", "weight" to "Bolder"))
+                add(
+                    mapOf(
+                        "type" to "TextBlock",
+                        "text" to message.title,
+                        "weight" to "Bolder",
+                        "size" to "Medium",
+                        "color" to COLOR.getValue(NotificationTone.of(message.title)),
+                        "spacing" to "None",
+                        "wrap" to true,
+                    ),
+                )
                 add(mapOf("type" to "TextBlock", "text" to message.content, "wrap" to true))
                 if (message.recipientNames.isNotEmpty()) {
                     val names = message.recipientNames.joinToString(", ")
-                    add(mapOf("type" to "TextBlock", "text" to "받는 사람: $names", "isSubtle" to true, "size" to "Small", "wrap" to true))
+                    add(
+                        mapOf(
+                            "type" to "TextBlock",
+                            "text" to "받는 사람: $names",
+                            "isSubtle" to true,
+                            "size" to "Small",
+                            "separator" to true,
+                            "wrap" to true,
+                        ),
+                    )
                 }
             }
         val link = properties.absoluteLink(message.url)
@@ -34,7 +54,10 @@ class TeamsWorkflowChannel(
                 put("type", "AdaptiveCard")
                 put("version", CARD_VERSION)
                 put("body", body)
-                if (link != null) put("actions", listOf(mapOf("type" to "Action.OpenUrl", "title" to properties.linkLabel, "url" to link)))
+                if (link != null) {
+                    val label = message.linkLabel ?: properties.linkLabel
+                    put("actions", listOf(mapOf("type" to "Action.OpenUrl", "title" to label, "url" to link)))
+                }
             }
         return mapOf(
             "type" to "message",
@@ -48,5 +71,14 @@ class TeamsWorkflowChannel(
         const val NAME = "TEAMS"
 
         private const val CARD_VERSION = "1.4"
+
+        /** 제목 글자색(Adaptive Card `color`)입니다. */
+        private val COLOR =
+            mapOf(
+                NotificationTone.ATTENTION to "Attention",
+                NotificationTone.WARNING to "Warning",
+                NotificationTone.GOOD to "Good",
+                NotificationTone.DEFAULT to "Default",
+            )
     }
 }

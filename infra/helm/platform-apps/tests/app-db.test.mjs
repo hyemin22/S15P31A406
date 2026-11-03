@@ -39,6 +39,35 @@ test('배포 플랫폼은 앱 DB를 켜고 운영 RDS IAM 인증 설정을 모�
   }
 })
 
+test('공용 데이터 DB는 이름을 넣었을 때만 배포 플랫폼에 넘긴다', () => {
+  assert.doesNotMatch(deployment(helmTemplate(...bootstrap), 'deployment-backend'), /name: APP_DB_SHARED_DATA_DATABASE\b/)
+  const on = deployment(helmTemplate(...bootstrap, '--set-string', 'appDb.sharedDataDatabase=gscode_data'), 'deployment-backend')
+  assert.equal(env(on, 'APP_DB_SHARED_DATA_DATABASE'), 'gscode_data')
+})
+
+test('Athena·오브젝트 스토리지는 공용 역할을 넣었을 때만 버킷·작업 그룹과 함께 배포 플랫폼에 넘긴다', () => {
+  assert.doesNotMatch(deployment(helmTemplate(...bootstrap), 'deployment-backend'), /name: DATA_LAKE_ROLE_ARN/)
+  const on = deployment(helmTemplate(...bootstrap,
+    '--set-string', 'dataLake.roleArn=arn:aws:iam::123456789012:role/gscode-app-data',
+    '--set-string', 'dataLake.bucket=gscode-data-123456789012',
+    '--set-string', 'dataLake.resultsBucket=gscode-athena-results-123456789012',
+    '--set-string', 'dataLake.uploadBlockPolicyArn=arn:aws:iam::123456789012:policy/gscode-app-data-upload-block'), 'deployment-backend')
+  assert.equal(env(on, 'DATA_LAKE_ROLE_ARN'), 'arn:aws:iam::123456789012:role/gscode-app-data')
+  assert.equal(env(on, 'DATA_LAKE_BUCKET'), 'gscode-data-123456789012')
+  assert.equal(env(on, 'DATA_LAKE_RESULTS_BUCKET'), 'gscode-athena-results-123456789012')
+  assert.equal(env(on, 'DATA_LAKE_GLUE_DATABASE'), 'gscode_data')
+  assert.equal(env(on, 'DATA_LAKE_BYTES_PER_QUERY'), '100MB')
+  assert.equal(env(on, 'DATA_LAKE_DAILY_QUOTA'), '5GB')
+  assert.equal(env(on, 'DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN'), 'arn:aws:iam::123456789012:policy/gscode-app-data-upload-block')
+  assert.equal(env(on, 'DATA_LAKE_UPLOAD_FOLDER_QUOTA'), '1GB')
+  assert.equal(env(on, 'DATA_LAKE_UPLOAD_DAILY_LIMIT'), '1000')
+  assert.equal(env(on, 'DATA_LAKE_UPLOAD_MAX_FILES'), '10000')
+  // 앱 DB의 Pod Identity 연결을 같이 쓰므로 앱 DB를 끄면 넘기지 않습니다.
+  const off = deployment(helmTemplate(...bootstrap, '--set', 'appDb.enabled=false',
+    '--set-string', 'dataLake.roleArn=arn:aws:iam::123456789012:role/gscode-app-data'), 'deployment-backend')
+  assert.doesNotMatch(off, /name: DATA_LAKE_ROLE_ARN/)
+})
+
 test('중단 백업은 앱 DB IAM 모드이며 최종 삭제에 필요한 Namespace 권한을 부여한다', () => {
   const yaml = helmTemplate(...bootstrap)
   const ops = deployment(yaml, 'ops-backend')

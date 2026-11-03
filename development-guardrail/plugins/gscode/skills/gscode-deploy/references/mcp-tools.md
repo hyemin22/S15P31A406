@@ -12,10 +12,10 @@
 | `get_project` | PROJ-02 | `projectId` | `name`, `type`, `status`, `repoUrl`, `repoCloneUrl`, `devServiceUrl`, `serviceUrl`, `developImageName`, `deployImageName`, `dataSources[]`(`dataSourceId`, `displayName`), `thumbnailUrl`(대표 이미지 주소, 없으면 `null`), `thumbnailCaptureEnabled` | 아니요 |
 | `request_dev_deploy` | DEP-01 | `projectId`, `gitRef`(브랜치 이름 또는 커밋 SHA, 255자 이하) | `deploymentId`, `status`(`QUEUED`) | **예** (동의 뒤) |
 | `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber`, `platformFailure` | 아니요 |
-| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `policySetVersion`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
+| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
 | `get_build_logs` | DEP-10 | `deploymentId` | `buildNumber`, `log`(빌드 전체 로그의 뒷부분 512KiB, 흔한 비밀값은 가려짐), `truncated` | 아니요 |
-| `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `policySetVersion`, `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
-| `get_rule` | RULE-02 | `ruleId`, `policySetVersion`(앞서 받은 버전) | `policySetVersion`, `ruleId`, `text`, `examples`, `remediation` | 아니요 |
+| `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
+| `get_rule` | RULE-02 | `ruleId` | `ruleId`, `text`, `examples`, `remediation` | 아니요 |
 | `list_data_sources` | DS-01 | 없음 | `dataSourceId`, `displayName`, `key`(테이블 이름 또는 버킷·경로), `bucket`·`path`(오브젝트 스토리지만, `path`가 `null`이면 버킷 전체, 끝 `/`는 폴더 아래 전체), `description`, `permissions`, `dataSchemaFormat`(데이터 모양의 형식 `JSON_SCHEMA`·`XSD`·`AVRO`·`OTHER`, 없으면 `null`) | 아니요 |
 | `get_data_source` | DS-05 | `dataSourceId` | 목록 항목과 같은 값에 `dataSchema`(관리자가 적은 데이터 모양 원문). MCP 응답 한도(약 4KB)를 넘으면 `truncated: true`와 `truncatedHint` | 아니요 |
 | `list_release_commits` | DEP-15 | `projectId` | `imageName`(= 확인용 주소의 버전), `previousImageName`(지금 공개된 버전, 첫 공개면 `null`), `firstRelease`, `commits[]`(`sha`, `shortSha`, `title`, `authorName`, `committedAt`), `truncated` | 아니요 |
@@ -42,7 +42,7 @@
 | 앱 `status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` |
 
 - 단계별 결과는 파이프라인이 끝난 뒤에 채워진다. 진행 중에는 `stages`가 비어 있을 수 있다.
-- `Platform`은 앱 단계(`Verify`~`Push Image`)가 모두 성공했는데 그 뒤 플랫폼 쪽 처리에서 실패했을 때만 `FAILURE`로 붙고, 이때 `failedStage`도 `Platform`, `platformFailure`는 `true`다. 앱 코드 문제가 아니다([failure-guide.md](failure-guide.md) 1절).
+- `Platform`은 앱 단계(`Verify`~`Push Image`)가 모두 성공했는데 그 뒤 플랫폼 쪽 처리에서 실패했을 때만 `FAILURE`로 붙고, 이때 `failedStage`도 `Platform`, `platformFailure`는 `true`다. 앱 코드 문제가 아니다([단계별 설명](failure-guide.md#1-단계별-설명)).
 - `SUCCEEDED`이고 `Deploy Dev`가 `SUCCESS`일 때만 확인용 주소에 반영된 것이다. `Deploy Dev`가 `NOT_RUN`인 성공은 빌드만 된 것이다.
 - 배포 기록은 플랫폼 DB가 아니라 빌드 기록에 있으므로, 배포 ID를 잃으면 다시 찾을 도구가 없다. 대화 안에서 보존한다.
 - `capture_thumbnail`은 지금 확인용 주소의 첫 화면을 찍는 작업을 시작만 하고 바로 돌아온다. 1~2분 뒤 결과가 오면 직접 올린 대표 이미지도 바뀌고, `get_project`의 `thumbnailUrl`이 달라진다. 찍는 작업이 실패하면 대표 이미지는 그대로다. 같은 앱은 1분 안에 다시 요청할 수 없다. 확인용 배포 뒤 대표 이미지는 플랫폼이 자동으로 찍으므로(직접 올린 이미지가 있으면 찍지 않음) 배포할 때마다 부를 필요는 없다.
@@ -67,7 +67,7 @@ API 명세에는 있지만 지금 플랫폼에 구현되지 않은 도구다. **
 | 성공 | `structuredContent.data` |
 | 입력 스키마 오류(모르는 입력, 필수 누락) | `isError: true`, 글자만(`input validation failed`). 요청을 잘못 만든 것이다. 아무것도 바뀌지 않았다 |
 | 업무 검증 오류 | `isError: true`, `structuredContent.error = {code: "ERR-COMMON-01", message, fields: [{field, reason}]}` |
-| 서비스 오류 | `isError: true`, `structuredContent.error = {code, message, hint, retryable, portalUrl}` (일부 필드는 선택, 4절) |
+| 서비스 오류 | `isError: true`, `structuredContent.error = {code, message, hint, retryable, portalUrl}` (일부 필드는 선택, [오류 처리](#4-오류-처리)) |
 | 전달 실패 | `ERR-COMMON-07`과 안내(`hint`) — **접수 여부를 알 수 없다** |
 | 호출 한도 | `isError: true`, `ERR-MCP-01`, `retryAfterSeconds`. 도구 호출은 연결당 분당 30회 |
 | 결과 일부 생략 | 응답 루트 또는 `data.truncated`가 `true`면 전체를 확인했다고 말하지 않고 포털에서 나머지를 확인한다 |
@@ -77,36 +77,36 @@ API 명세에는 있지만 지금 플랫폼에 구현되지 않은 도구다. **
 
 | 코드 | 뜻 | 처리 |
 | --- | --- | --- |
-| `ERR-COMMON-01` | 입력 값 검증 실패 | `fields`를 보고 고칠 수 있는 것(`changeLog` 길이 등)만 고쳐 한 번 다시 보낸다. 공개 범위(`accessScope`, `accessScope.departments`, `accessScope.memberIds`)가 거절되면 고쳐 보내지 않고 사용자에게 공개 범위를 다시 고르게 한 뒤 동의를 다시 받는다(SKILL.md 5.2). 아니면 멈춘다 |
-| `ERR-COMMON-02` | 로그인 필요 | SKILL.md 6절대로 다시 연결 안내 |
+| `ERR-COMMON-01` | 입력 값 검증 실패 | `fields`를 보고 고칠 수 있는 것(`changeLog` 길이 등)만 고쳐 한 번 다시 보낸다. 공개 범위(`accessScope`, `accessScope.departments`, `accessScope.memberIds`)가 거절되면 고쳐 보내지 않고 사용자에게 공개 범위를 다시 고르게 한 뒤 동의를 다시 받는다([공개 범위 선택](../SKILL.md#52-공개-범위-질문-하나-부서사용자는-이어서-고르기)). 아니면 멈춘다 |
+| `ERR-COMMON-02` | 로그인 필요 | [장애와 연결](../SKILL.md#6-장애와-연결)대로 다시 연결 안내 |
 | `ERR-COMMON-03` | 권한 없음(담당자가 아님) | 멈춘다. 앱 담당자에게 요청하라고 알린다 |
 | `ERR-COMMON-07` | 외부 시스템 실패 또는 응답 확인 불가 | 접수되지 않았다고 단정하지 않는다. 상태 변경 요청이면 접수 여부부터 조회하고 포털에서 이어 간다 |
 | `ERR-RULE-03` | 규칙 저장소 조회 실패 | 규칙 없음으로 해석하지 않는다. 규칙을 확인하지 못했다고 알리고 규칙에 따른 코드 수정을 멈춘다 |
-| `ERR-RULE-06` | 개발 규칙이 아직 준비되지 않음(첫 규칙 묶음 발행 전) | 규칙 없음으로 해석하지 않고 다시 부르지 않는다. 확인용 배포도 받지 않는다. 관리자에게 문의하라고 알리고 규칙에 따른 코드 수정·배포를 멈춘다 |
+| `ERR-RULE-06` | 개발 규칙이 아직 준비되지 않음(플랫폼에 규칙이 올라가기 전) | 규칙 없음으로 해석하지 않고 다시 부르지 않는다. 관리자에게 문의하라고 알리고 규칙에 따른 코드 수정을 멈춘다 |
 | `ERR-MCP-01` | 호출 한도 초과 | `retryAfterSeconds` 뒤에 조회한다. 상태 변경 요청은 자동 재요청하지 않는다 |
 | `ERR-MCP-02` | 아직 지원하지 않는 기능 | 같은 요청을 반복하지 않고 포털에서 확인한다 |
 | `ERR-MCP-03` | 응답이 너무 큼 | 조회 범위를 줄이거나 포털에서 확인한다 |
 | `ERR-SCOPE-01` | 사용자 확인(`find_member`)을 1분에 10번 넘게 부름 | 이름·사번을 바꿔 가며 다시 부르지 않는다. 고를 사람의 이름과 사번을 사용자에게 정확히 확인받고 1분 뒤 이어서 한다 |
-| `ERR-PROJ-01` | 앱 없음 | 멈춘다. 2절의 앱 찾기를 다시 한다 |
+| `ERR-PROJ-01` | 앱 없음 | 멈춘다. [프로젝트 찾기](../SKILL.md#2-프로젝트-찾기-질문-없음)를 따라 앱을 다시 찾는다 |
 | `ERR-PROJ-05` | 데이터 번호 없음 | 목록을 다시 읽어 그 데이터를 빼고 다시 동의를 받는다 |
 | `ERR-PROJ-11` | 이 서버는 화면 자동 촬영이 꺼져 있음 | 다시 부르지 않는다. 포털의 앱 상세에서 대표 이미지를 직접 올리거나 관리자에게 문의하라고 알린다 |
-| `ERR-PROJ-12` | 확인용 배포가 없어 찍을 화면이 없음 | 다시 부르지 않는다. 확인용 배포부터 할지 묻는다(SKILL.md 3.6) |
+| `ERR-PROJ-12` | 확인용 배포가 없어 찍을 화면이 없음 | 다시 부르지 않는다. 확인용 배포부터 할지 묻는다([대표 이미지 다시 찍기](../SKILL.md#36-대표-이미지-다시-찍기)) |
 | `ERR-PROJ-13` | 방금 같은 앱의 촬영을 요청함(1분 안) | 다시 부르지 않는다. 이미 찍고 있으니 1~2분 뒤 바뀐다고 알린다 |
-| `ERR-LOG-01` | 정적 앱이라 서버 로그가 없음(`get_app_logs`) | 다시 부르지 않는다. 브라우저 콘솔의 오류 문장을 알려 달라고 한다(SKILL.md 4.5) |
+| `ERR-LOG-01` | 정적 앱이라 서버 로그가 없음(`get_app_logs`) | 다시 부르지 않는다. 브라우저 콘솔의 오류 문장을 알려 달라고 한다([배포한 앱에서 오류가 날 때 (서버 로그)](../SKILL.md#45-배포한-앱에서-오류가-날-때-서버-로그)) |
 | `ERR-LOG-02` | 그 환경에 배포한 버전이 없음 | 다시 부르지 않는다. 확인용이면 확인용 배포부터 할지 묻는다 |
 | `ERR-LOG-03` | 로그 저장소가 준비되지 않음 | 다시 부르지 않는다. 지금은 서버 로그를 볼 수 없다고 알리고 로컬 재현으로 원인을 찾는다 |
-| `ERR-ENV-01` | 정적 앱이라 환경 변수를 쓸 수 없음 | 다시 부르지 않는다. 키가 필요하면 백엔드가 있는 앱이어야 한다고 알린다(SKILL.md 4.4) |
+| `ERR-ENV-01` | 정적 앱이라 환경 변수를 쓸 수 없음 | 다시 부르지 않는다. 키가 필요하면 백엔드가 있는 앱이어야 한다고 알린다([비밀정보가 들어간 경우](../SKILL.md#44-비밀정보가-들어간-경우)) |
 | `ERR-ENV-02` | 환경 변수가 앱마다 50개를 넘음 | 다시 부르지 않는다. 쓰지 않는 변수를 포털에서 정리하라고 알린다 |
 | `ERR-ENV-03` | 비밀정보로 보이는 이름이거나 이미 비밀정보인 변수 | 다시 부르지 않고 값도 묻지 않는다. 포털 「환경 변수」에서 비밀정보로 등록하라고 안내한다 |
 | `ERR-ENV-04` | 이 서버에 환경 변수 저장소가 준비되지 않음 | 다시 부르지 않는다. 관리자에게 문의하라고 알린다 |
 | `ERR-REPO-03` | 저장소가 연결되지 않음 | 멈춘다. 포털에서 저장소를 확인하라고 알린다 |
 | `ERR-DEP-01` | 배포·공개 요청 ID 없음 | 보존한 ID가 틀렸다. 지어내지 않고, 다시 배포하거나 포털에서 확인하라고 알린다 |
-| `ERR-DEP-02` | 브랜치·커밋이 원격에 없음 | push가 끝났는지 확인한다. push하지 않았으면 3.3의 동의부터 다시 |
+| `ERR-DEP-02` | 브랜치·커밋이 원격에 없음 | push가 끝났는지 확인한다. push하지 않았으면 [확인용 배포 동의](../SKILL.md#33-동의-질문-하나)부터 다시 |
 | `ERR-DEP-03` | 이미 심사 중인 공개 요청이 있음 | 새로 요청하지 않고 기존 요청 상태를 알려 준다 |
 | `ERR-DEP-05` | 이미 끝난 공개 요청이라 취소할 수 없음 | 상태를 다시 읽어 알려 준다 |
 | `ERR-DEP-08` | 공개 심사 중이라 확인용 배포를 할 수 없음 | 심사 취소 여부를 묻는다(`cancel_review`) |
 | `ERR-DEP-09` | 확인용 주소의 버전이 바뀜 | `get_project`를 다시 읽고 바뀐 버전으로 다시 동의를 받는다 |
-| `ERR-DEP-11` | 변경 커밋을 찾을 수 없음(`list_release_commits`, 404). 배포 기록에서 버전을 빌드한 커밋을 찾지 못했거나 저장소에서 비교할 수 없다 | 다시 부르지 않는다. 커밋 목록을 지어내지 않고 commit 기록으로 변경 내용과 사용 데이터를 정리한다(SKILL.md 5.1). 공개 요청은 이어 간다 |
+| `ERR-DEP-11` | 변경 커밋을 찾을 수 없음(`list_release_commits`, 404). 배포 기록에서 버전을 빌드한 커밋을 찾지 못했거나 저장소에서 비교할 수 없다 | 다시 부르지 않는다. 커밋 목록을 지어내지 않고 commit 기록으로 변경 내용과 사용 데이터를 정리한다([공개 요청 준비](../SKILL.md#51-준비-질문-없음)). 공개 요청은 이어 간다 |
 
 - 사용자에게 오류 코드, 필드 이름, 검증 방식을 말하지 않는다. 행동할 수 있는 한두 줄로만 알린다.
 - 상태를 바꾸는 도구의 응답이 불확실하면 자동 재요청하지 않는다. `get_my_dashboard`와 `get_project`, 공개 요청이 있으면 `get_publish_request`로 처리 여부를 먼저 확인하고, 응답의 `portalUrl`에서 이어 가도록 안내한다. 읽기 조회만 `retryable`과 `retryAfterSeconds` 안내에 따라 다시 시도한다.

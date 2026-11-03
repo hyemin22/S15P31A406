@@ -50,6 +50,12 @@ server:
 gscode:
   app-cleanup:
     registry: ${APP_IMAGE_REGISTRY:}
+  release-image-tag:
+    # 공개 승인한 ECR 산출물에 release-{공개 요청 ID} 태그를 붙여 수명 주기 정리에서 지키고 롤백할 수 있게 합니다(ADR 0014, S15P31A406-445).
+    # ECR이 아닌 산출물(로컬 Harbor)은 켜져 있어도 건너뜁니다. 붙이지 못하면 retry-interval마다 retry-window 안의 승인 요청을 다시 확인합니다.
+    enabled: ${RELEASE_IMAGE_TAG_ENABLED:true}
+    retry-interval: ${RELEASE_IMAGE_TAG_RETRY_INTERVAL:1h}
+    retry-window: ${RELEASE_IMAGE_TAG_RETRY_WINDOW:7d}
   internal-api:
     # ops가 호출할 때 붙이는 JWT와 같은 값. 비우면 /internal/** 호출을 모두 거절합니다(local 프로필 제외, ADR 0021).
     token: ${OPS_DEPLOYMENT_INTERNAL_TOKEN:}
@@ -129,6 +135,8 @@ gscode:
     port: ${APP_DB_PORT:5432}
     region: ${AWS_REGION:us-east-2}
     provisioner-user: ${APP_DB_PROVISIONER_USER:gscode_app_provisioner}
+    # 회사 데이터를 두는 공용 데이터 DB(ADR 0041, 운영·로컬 gscode_data). 비우면 테이블명 있는 공용 PostgreSQL 데이터 소스에 권한을 주지 않습니다.
+    shared-data-database: ${APP_DB_SHARED_DATA_DATABASE:}
     # 로컬 E2E만: DB 제공 계정 비밀번호와 앱 역할 비밀번호(HMAC)를 만드는 키(16자 이상). 운영은 비웁니다.
     provisioner-password: ${APP_DB_PROVISIONER_PASSWORD:}
     local-password-key: ${APP_DB_LOCAL_PASSWORD_KEY:}
@@ -147,6 +155,28 @@ gscode:
       endpoint: ${APP_DB_BACKUP_ENDPOINT:}
       access-key: ${APP_DB_BACKUP_ACCESS_KEY:}
       secret-key: ${APP_DB_BACKUP_SECRET_KEY:}
+  data-lake:
+    # Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 pod에 연결합니다(ADR 0043). 운영 IAM 방식의 앱 DB 기능이 켜져 있어야 합니다.
+    # 공용 역할(Terraform 출력 data_lake_app_role_arn)을 비우면 꺼지고, 두 종류는 등록·심사만 됩니다. 로컬 E2E는 비웁니다(Athena 없음).
+    role-arn: ${DATA_LAKE_ROLE_ARN:}
+    # 회사 데이터 버킷(Athena 테이블 위치와 오브젝트 스토리지 데이터 소스), 앱 조회 결과 버킷, 기본 Glue DB
+    bucket: ${DATA_LAKE_BUCKET:}
+    results-bucket: ${DATA_LAKE_RESULTS_BUCKET:}
+    glue-database: ${DATA_LAKE_GLUE_DATABASE:gscode_data}
+    # 앱 작업 그룹(gscode-app-<앱 ID>)의 조회 1회 스캔 한도와 앱 하나의 하루(한국 시간) 과금량 한도(조회마다 최소 10MB, 5GB는 약 500건)
+    bytes-per-query: ${DATA_LAKE_BYTES_PER_QUERY:100MB}
+    daily-quota: ${DATA_LAKE_DAILY_QUOTA:5GB}
+    # 오브젝트 스토리지 업로드 한도(쓰기 권한으로 승인된 폴더마다 5분마다 셈). 넘으면 공용 역할의 업로드 차단 정책(Terraform 출력
+    # data_lake_upload_block_policy_arn)에 그 폴더를 넣습니다. 정책 ARN을 비우면 세지 않습니다.
+    upload-block-policy-arn: ${DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN:}
+    upload-folder-quota: ${DATA_LAKE_UPLOAD_FOLDER_QUOTA:1GB}
+    upload-daily-limit: ${DATA_LAKE_UPLOAD_DAILY_LIMIT:1000}
+    upload-max-files: ${DATA_LAKE_UPLOAD_MAX_FILES:10000}
+  launcher:
+    # 로컬 파일이 지정되면 우선 사용합니다. 전용 버킷 미설정 환경만 RULES_BUCKET을 사용합니다.
+    installer-path: ${LAUNCHER_INSTALLER_PATH:}
+    s3-bucket: ${LAUNCHER_S3_BUCKET:}
+    s3-prefix: ${LAUNCHER_S3_PREFIX:launchers/production}
   rules:
     # 규칙은 익명 읽기가 가능한 정적 앱 버킷과 분리합니다. 로컬은 SeaweedFS, 운영은 S3입니다.
     # 앱 썸네일(PROJ-12~14)도 같은 버킷의 thumbnails/ 아래에 둡니다. 비우면 썸네일을 올릴 수 없고 모든 앱이 기본 그림입니다.
