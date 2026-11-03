@@ -61,6 +61,7 @@ val verifyLauncherBundle =
                         "windows/Run-Codex.ps1",
                         "windows/Run-Claude.ps1",
                         "windows/GSCode.Launcher.psm1",
+                        "launcher.json",
                         "plugins/.agents/plugins/marketplace.json",
                         "plugins/.claude-plugin/marketplace.json",
                         "plugins/gscode/plugin.json",
