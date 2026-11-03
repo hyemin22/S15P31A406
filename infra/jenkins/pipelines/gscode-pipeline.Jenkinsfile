@@ -111,9 +111,7 @@ def reportResult() {
   def failures = fileExists("${env.CI_STATE}/failures.jsonl")
     ? readFile("${env.CI_STATE}/failures.jsonl").readLines().findAll { it.trim() }.collect { new groovy.json.JsonSlurperClassic().parseText(it) }
     : []
-  def appliedPolicy = fileExists("${env.CI_STATE}/policy-ref") ? readFile("${env.CI_STATE}/policy-ref").trim() : null
   def result = [
-    policyRef  : appliedPolicy ?: null,
     requestId  : params.REQUEST_ID?.trim() ?: null,
     projectId  : params.PROJECT_ID?.trim() ? params.PROJECT_ID.toLong() : null,
     requesterId: params.REQUESTER_ID?.trim() ? params.REQUESTER_ID.toLong() : null,
