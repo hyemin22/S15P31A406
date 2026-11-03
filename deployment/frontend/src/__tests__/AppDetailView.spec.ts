@@ -18,7 +18,7 @@ vi.mock('../api/appDatabase', () => ({
 }))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
 import router from '../router'
@@ -89,8 +89,22 @@ async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
     global: { plugins: [router] },
     attachTo: document.body,
   })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
+}
+
+const mounted: VueWrapper[] = []
+
+/**
+ * 띄운 화면을 모두 내린 뒤 body를 비웁니다.
+ * DOM만 비우면 살아 있는 화면이 세션 변경에 다시 그려지다 사라진 노드를 만나 오류가 납니다.
+ */
+function unmountAll() {
+  mounted.splice(0).forEach((wrapper) => {
+    if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
+  })
+  document.body.innerHTML = ''
 }
 
 /** 서버가 있는 앱의 환경 변수 카드가 부르는 ENV-01 응답(비어 있음) */
@@ -139,7 +153,7 @@ async function setDialogValue(selector: string, value: string) {
 afterEach(() => {
   sessionInfo.value = { memberId: '11', roles: ['DEVELOPER'] }
   vi.unstubAllGlobals()
-  document.body.innerHTML = ''
+  unmountAll()
 })
 
 describe('AppDetailView', () => {
@@ -197,7 +211,7 @@ describe('AppDetailView', () => {
   it('담당자가 아니면 수정 버튼이 없고, 관리자는 있다', async () => {
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     expect(editButton(await mountView(fetchFor()))).toBeUndefined()
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
     expect(editButton(await mountView(fetchFor()))).toBeDefined()
@@ -253,7 +267,7 @@ describe('AppDetailView', () => {
   it('담당 현업자에게 이관 링크를 보여 주고, 담당자가 아니면 이관 · 삭제 카드가 없다', async () => {
     const owner = await mountView(fetchFor())
     expect(owner.find('a[href="/projects/3/transfer"]').text()).toBe('이관')
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     const other = await mountView(fetchFor())
@@ -264,7 +278,7 @@ describe('AppDetailView', () => {
     // 같은 버전으로도 공개 범위 · 사용 데이터를 바꾸려고 요청할 수 있습니다(S15P31A406-423).
     const same = await mountView(fetchFor())
     expect(same.find('a[href="/projects/3/publish"]').text()).toBe('전체 공개 요청하기')
-    document.body.innerHTML = ''
+    unmountAll()
 
     const newer = vi.fn<typeof fetch>(async () =>
       jsonResponse(200, {
@@ -320,12 +334,12 @@ describe('AppDetailView', () => {
     )!
     expect(open.textContent).toContain('대시보드 접속하기')
     expect(open.target).toBe('')
-    document.body.innerHTML = ''
+    unmountAll()
 
     for (const type of ['FE_BE', 'FE_BE_DB'] as const) {
       const webApp = headerActions(await mountProject({ type }))
       expect(webApp.textContent).toContain('웹앱 접속하기')
-      document.body.innerHTML = ''
+      unmountAll()
     }
     expect(headerActions(await mountProject({ type: 'FE_ONLY' })).textContent).toContain(
       '대시보드 접속하기',
@@ -494,7 +508,7 @@ describe('AppDetailView', () => {
       developImageName: null,
     })
     expect(headerActions(developing).querySelectorAll('a, button')).toHaveLength(0)
-    document.body.innerHTML = ''
+    unmountAll()
 
     const operating = headerActions(await mountView(fetchFor()))
     expect(operating.querySelectorAll('a, button')).toHaveLength(1)
@@ -535,7 +549,7 @@ describe('AppDetailView', () => {
       expect([...header.querySelectorAll('a, button')].map((el) => el.textContent?.trim())).toEqual(
         ['수정'],
       )
-      document.body.innerHTML = ''
+      unmountAll()
     }
 
     const repo = (await mountView(fetchFor())).find(
@@ -548,7 +562,7 @@ describe('AppDetailView', () => {
   it('확인용 배포를 마친 만드는 중 앱의 단계 배지를 확인용 배포 완료로 부른다', async () => {
     const devDeployed = await mountProject({ status: 'DEVELOPING', deployImageName: null })
     expect(devDeployed.find('.x-badge').text()).toBe('확인용 배포 완료')
-    document.body.innerHTML = ''
+    unmountAll()
 
     const before = await mountProject({
       status: 'DEVELOPING',
@@ -703,13 +717,13 @@ describe('AppDetailView', () => {
     it('단계 배지를 승인 대기로 부르고, 운영 중인 앱의 업데이트 심사도 승인 대기다', async () => {
       const developing = await mountProject(UNDER_REVIEW)
       expect(developing.find('.x-badge').text()).toBe('승인 대기')
-      document.body.innerHTML = ''
+      unmountAll()
 
       const operating = await mountProject({
         pendingPublishRequest: UNDER_REVIEW.pendingPublishRequest!,
       })
       expect(operating.find('.x-badge').text()).toBe('승인 대기')
-      document.body.innerHTML = ''
+      unmountAll()
 
       // 중지된 앱은 요청이 남아 있어도 대시보드처럼 중지로 봅니다.
       const stopped = await mountProject({
@@ -822,14 +836,14 @@ describe('AppDetailView', () => {
       )!
       expect(notice.textContent?.trim()).toBe('공개 심사 중입니다')
       expect(notice.disabled).toBe(true)
-      document.body.innerHTML = ''
+      unmountAll()
 
       for (const roles of [['DEVELOPER'], ['ADMIN']]) {
         sessionInfo.value = { memberId: '99', roles }
         const other = await mountProject(UNDER_REVIEW)
         expect(withdrawButtons(other)).toHaveLength(0)
         expect(other.find('.x-badge').text()).toBe('승인 대기')
-        document.body.innerHTML = ''
+        unmountAll()
       }
     })
   })
@@ -877,12 +891,12 @@ describe('AppDetailView', () => {
     expect(owner.findAll('h3').map((h) => h.text())).toContain('환경 변수')
     expect(owner.text()).toContain('화면만 있는 앱은 환경 변수를 쓸 수 없습니다')
     expect(fetchMock.mock.calls.every(([input]) => !String(input).endsWith('/env'))).toBe(true)
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     const visitor = await mountProject({ type: 'FE_BE' })
     expect(visitor.findAll('h3').map((h) => h.text())).not.toContain('환경 변수')
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
     const admin = await mountProject({ type: 'FE_BE' })
