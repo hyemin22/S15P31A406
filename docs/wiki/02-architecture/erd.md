@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`), [0021](db-changes/0021-2026-11-03-member-project-limit.md) 회원별 프로젝트 상한(`member.project_limit`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`이 없고, DB Studio 「ERD 초안」에는 반영했습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`), [0021](db-changes/0021-2026-11-03-inquiry.md) 문의 게시판(`inquiry`·`inquiry_reply`), [0022](db-changes/0022-2026-11-03-member-project-limit.md) 회원별 프로젝트 상한(`member.project_limit`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`·`inquiry`·`inquiry_reply`가 없고, DB Studio 「ERD 초안」에는 `app_rollback`까지 반영했습니다. `inquiry`·`inquiry_reply`는 ERD 도구 담당자에게 반영을 요청합니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -24,6 +24,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 회원 | `member`, `notification` |
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
 | 즐겨찾기(배포 플랫폼) | `app_favorite` ([`app_favorite`](#app_favorite-앱-즐겨찾기)) |
+| 문의(배포 플랫폼) | `inquiry`, `inquiry_reply` ([문의 테이블](#문의-테이블)) |
 | 공개·심사 | `publish_request`, `publish_request_data_source`, `publish_request_access_department`, `publish_request_access_member` ([공개 범위](#공개-범위)) |
 | 공개 버전 롤백(배포 플랫폼, DEP-13) | `app_rollback` ([`app_rollback`](#app_rollback-공개-버전-롤백)) |
 | 앱 전용 DB(배포 플랫폼, ADR 0035) | `app_database`, `app_sql_audit` ([앱 전용 DB 테이블](#앱-전용-db-테이블)) |
@@ -52,6 +53,9 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_rollback_status` | `IN_PROGRESS`, `SUCCEEDED`, `FAILED` | `app_rollback.status` (0020) |
 | `app_rollback_step` | `RESERVE_SPACE`, `LOCK_WRITES`, `RESTORE`, `DEPLOY`, `SWITCH_ROUTE`, `UNLOCK_WRITES` (순서대로) | `app_rollback.step` ([`app_rollback`](#app_rollback-공개-버전-롤백), 0020) |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
+| `inquiry_type` | `SECURITY_INCIDENT`, `SECURITY_POLICY`, `LOGIN_ACCESS`, `APP_SETUP`, `DEVELOP_CHECK`, `DEV_DEPLOY`, `PUBLISH_REVIEW`, `APP_RUNTIME`, `PLATFORM_POLICY`, `DATA_CONNECTION`, `DATA_PROVISION`, `DATA_POLICY`, `OTHER`, `TRIAGE_NEEDED` | `inquiry.inquiry_type` ([문의 테이블](#문의-테이블), 0021) |
+| `inquiry_status` | `RECEIVED`, `IN_PROGRESS`, `NEED_INFO`, `ANSWERED`, `CLOSED` | `inquiry.status` (0021) |
+| `inquiry_source` | `MCP`, `PORTAL` | `inquiry.source` (0021) |
 | `ai_tool` | `CODEX`, `CLAUDE_CODE`, `ETC` | `agent_client_connection.tool` |
 | `lifecycle_event_type` | `OWNER_NOTIFIED`, `ADMIN_NOTIFIED`, `EXTENDED`, `OWNER_CHANGED`, `STOP_STARTED`, `STOPPED`, `STOP_FAILED`, `RESTART_STARTED`, `RESTARTED`, `RESTART_FAILED`, `ARCHIVE_STARTED`, `ARCHIVED`, `ARCHIVE_FAILED`, `RESTORE_STARTED`, `RESTORED`, `RESTORE_FAILED`, `DISPOSE_STARTED`, `DISPOSED`, `DISPOSE_FAILED`, `DISPOSE_NOTIFIED`(폐기 예고, 0006), `PURGED`(최종 정리, 0009), `BACKUP_DELETED`(복구 후 중단 백업 삭제, 0015), `EXECUTION_RESUMED`(최초 실행 재개 시각, 0015), `EXECUTION_STOPPED`(중단의 실행 정지 진행 표식, 0015) | `lifecycle_event.event_type` (운영 관리 전용) |
 | `app_env` | `DEV`, `PROD` | `app_daily_access.env`, `app_health.env` (운영 관리 전용), `app_database.env`, `app_sql_audit.env` |
@@ -119,7 +123,7 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `status` | `member_status` | ✔ | `ACTIVE` | 상태 |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 생성일시 |
 | `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` (수정 시 갱신) | 수정일시 |
-| `project_limit` | INTEGER | ✔ | `5` | 폐기되지 않은 프로젝트를 담당할 수 있는 최대 개수(0~100, `ck_member_project_limit`). 관리자가 사용자별로 바꿈(USER-06, [0021](db-changes/0021-2026-11-03-member-project-limit.md)) |
+| `project_limit` | INTEGER | ✔ | `5` | 폐기되지 않은 프로젝트를 담당할 수 있는 최대 개수(0~100, `ck_member_project_limit`). 관리자가 사용자별로 바꿈(USER-06, [0022](db-changes/0022-2026-11-03-member-project-limit.md)) |
 
 회원 역할은 현재 값만 저장하며 변경 이력 테이블과 인증 버전 컬럼을 두지 않습니다. 사용자별 세션 폐기 표식(epoch)과 세션·리프레시 상태는 Redis에서 관리합니다. 적용 DDL과 기존 DB 정리 절차는 [권한 개발 가이드](../03-conventions/authorization-development.md)를 따릅니다.
 
@@ -441,6 +445,41 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 
 요청 시각 캡처·비동기 작업 제한·실패 후 재시도·배포 순서는 [인증 서버 구현 계약](../../../auth/README.md#앱-일별-접속-기록-189번-후속-구현)을 따릅니다.
 
+## 문의 테이블
+
+배포 포털 문의 게시판(S15P31A406-434, [0021](db-changes/0021-2026-11-03-inquiry.md))이 씁니다. 배포 플랫폼만 읽고 씁니다. 기록을 남기려고 글을 고치거나 지우지 않습니다. 로그인한 사용자는 모두 볼 수 있고, `SECURITY_INCIDENT` 문의만 작성자와 관리자가 봅니다(API가 거름).
+
+### `inquiry` (문의)
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `inquiry_id` | BIGINT | ✔ | IDENTITY | 문의 ID(PK). 화면의 문의 번호(「문의 #123」) |
+| `author_id` | BIGINT | ✔ | | 작성자 회원 ID (FK → `member`) |
+| `app_id` | BIGINT | | | 관련 앱 ID (FK → `app`, 앱 행을 지우면 NULL). 앱 만들기 전 · 플랫폼 전체 문의는 NULL |
+| `inquiry_type` | `inquiry_type` | ✔ | | 문의 유형. 카테고리(보안 · 배포 플랫폼 · 데이터 · 기타)는 유형에서 정합니다. 관리자가 바꿀 수 있습니다. |
+| `title` | VARCHAR(100) | ✔ | | 제목(앞뒤 공백을 뺀 값) |
+| `content` | TEXT | ✔ | | 내용(4000자 이하) |
+| `error_code` | VARCHAR(50) | | | 오류 코드 |
+| `error_message` | VARCHAR(300) | | | 민감정보를 뺀 오류 메시지 한 줄 |
+| `status` | `inquiry_status` | ✔ | `'RECEIVED'` | 상태(접수 · 처리 중 · 추가 정보 요청 · 답변 완료 · 종료) |
+| `source` | `inquiry_source` | ✔ | | 접수 경로(MCP · 포털) |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 접수 일시 |
+| `updated_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 마지막으로 답 · 상태 · 분류가 바뀐 일시(목록 정렬) |
+| `closed_at` | TIMESTAMPTZ | | | 종료 일시. `CLOSED`일 때만 있음 |
+
+- **중복 접수 막기**: 부분 고유 인덱스 `uk_inquiry_open_duplicate`가 종료되지 않은 문의 가운데 (작성자, 문의 유형, 관련 앱, 제목)이 같은 행을 하나만 허용합니다. 관련 앱이 없으면 0으로 봅니다. MCP 재시도가 동시에 와도 한 건만 생기고, API는 기존 문의를 돌려줍니다.
+
+### `inquiry_reply` (문의 답 · 변경 기록)
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `inquiry_reply_id` | BIGINT | ✔ | IDENTITY | 답 ID (PK) |
+| `inquiry_id` | BIGINT | ✔ | | 문의 ID (FK → `inquiry`, 문의 행을 지우면 함께 지움) |
+| `author_id` | BIGINT | ✔ | | 쓴 회원 ID (FK → `member`). 변경 기록은 바꾼 관리자 |
+| `content` | TEXT | ✔ | | 답 내용(4000자 이하) 또는 변경 기록 문장 |
+| `system` | BOOLEAN | ✔ | `false` | 관리자가 문의 유형 · 상태를 바꾼 기록이면 `true` |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 쓴 일시 |
+
 ## 인덱스와 외래 키
 
 | 종류 | 이름 | 대상 |
@@ -478,6 +517,13 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | INDEX | `ix_app_sql_audit_member_id` | `app_sql_audit(member_id)` |
 | INDEX | `ix_app_sql_audit_executed_at` | `app_sql_audit(executed_at)`. 1년 지난 행 정리 |
 | INDEX | `ix_publish_request_data_source_data_source_id` | `publish_request_data_source(data_source_id)` |
+| INDEX | `ix_inquiry_author_id_status` | `inquiry(author_id, status)`. 내 문의(INQ-02 `mine=true`)와 중복 검사 |
+| INDEX | `ix_inquiry_status_updated_at` | `inquiry(status, updated_at)`. 문의 목록(INQ-02)의 상태 필터 · 최근 변경순 |
+| INDEX | `ix_inquiry_app_id` | `inquiry(app_id)`. 앱 행을 지울 때 NULL로 바꿈 |
+| UNIQUE (부분) | `uk_inquiry_open_duplicate` | `inquiry(author_id, inquiry_type, COALESCE(app_id, 0), title)`, `status <> 'CLOSED'`인 행만. 중복 접수 막기 |
+| CHECK | `ck_inquiry_closed` | `status = 'CLOSED'`이면 `closed_at`이 있고, 아니면 없음 |
+| INDEX | `ix_inquiry_reply_inquiry_id` | `inquiry_reply(inquiry_id)` |
+| INDEX | `ix_inquiry_reply_author_id` | `inquiry_reply(author_id)` |
 | INDEX | `ix_publish_request_access_member_member_id` | `publish_request_access_member(member_id)` |
 | FK | `fk_app_owner` | `app.owner_id` → `member.member_id` |
 | FK | `fk_app_template` | `app.template_id` → `template.template_id` |
@@ -504,6 +550,10 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | FK | `fk_app_sql_audit_app` | `app_sql_audit.app_id` → `app.app_id` |
 | FK | `fk_app_sql_audit_app_database` | `app_sql_audit.app_database_id` → `app_database.app_database_id` |
 | FK | `fk_app_sql_audit_member` | `app_sql_audit.member_id` → `member.member_id` |
+| FK | `fk_inquiry_author` | `inquiry.author_id` → `member.member_id` |
+| FK | `fk_inquiry_app` | `inquiry.app_id` → `app.app_id`, `ON DELETE SET NULL` |
+| FK | `fk_inquiry_reply_inquiry` | `inquiry_reply.inquiry_id` → `inquiry.inquiry_id`, `ON DELETE CASCADE` |
+| FK | `fk_inquiry_reply_author` | `inquiry_reply.author_id` → `member.member_id` |
 | INDEX | `ix_lifecycle_event_app_id_created_at` | `lifecycle_event(app_id, created_at)` (운영 관리 전용) |
 | INDEX | `ix_lifecycle_event_actor_id` | `lifecycle_event(actor_id)` (운영 관리 전용) |
 | FK | `fk_lifecycle_event_app` | `lifecycle_event.app_id` → `app.app_id` (운영 관리 전용) |

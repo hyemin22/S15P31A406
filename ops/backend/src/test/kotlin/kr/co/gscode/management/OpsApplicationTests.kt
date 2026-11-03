@@ -49,7 +49,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `공통 스키마 원본으로 테이블 13개와 외래키 18개가 만들어진다`() {
+    fun `공통 스키마 원본으로 테이블 20개와 외래키 33개가 만들어진다`() {
         val tables =
             jdbcTemplate.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public' order by table_name",
@@ -63,7 +63,7 @@ class OpsApplicationTests : OpsIntegrationTest() {
             )
 
         assertEquals(EXPECTED_TABLES, tables)
-        assertEquals(29, foreignKeyCount)
+        assertEquals(33, foreignKeyCount)
     }
 
     @Test
@@ -115,6 +115,8 @@ class OpsApplicationTests : OpsIntegrationTest() {
                 "app_rollback",
                 "app_sql_audit",
                 "data_source",
+                "inquiry",
+                "inquiry_reply",
                 "lifecycle_event",
                 "member",
                 "notification",

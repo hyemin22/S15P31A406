@@ -83,7 +83,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 | 상태 코드 | 사용하는 경우 | 응답 본문 | 해당 API(예) |
 | --- | --- | --- | --- |
 | 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03(앱 DB가 없는 앱), OPS-06 |
-| 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01 |
+| 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01, INQ-01(새 문의), INQ-04 |
 | 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, PROJ-15, RAG-03, APR-03(앱 DB를 쓰는 앱) |
 | 204 No Content | 삭제, 웹훅 수신, 멱등 추가(PUT) | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03, HOOK-04, FAV-02, FAV-03 |
 
@@ -184,7 +184,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 USER-02·03은 `auth/`에서 구현합니다. 관리자용 상세 조회는 `GET /api/v1/users/{userId}`(USER-05)입니다. 기본 현업 기능은 세 역할 모두, 승인 기능은 REVIEWER·ADMIN, 사용자 관리는 ADMIN에게 허용하며 소유권·본인 승인 제한은 별도로 적용합니다. 요청·응답 필드와 역할 변경의 전체 플랫폼 세션 무효화 정책은 [권한 개발 가이드](../03-conventions/authorization-development.md)에 있습니다. ALB 연동과 다른 모듈의 적용은 후속 작업입니다.
 
-프로젝트 상한(USER-06): USER-02 항목과 USER-05·USER-03·USER-06 응답에 `projectLimit`(정수, `member.project_limit`, 기본 5)을 둡니다. USER-06 본문은 `{"projectLimit": 10}`이고 0~100이 아니거나 없으면 400 `ERR-COMMON-01`(`fields`: `projectLimit`), 사용자가 없으면 404 `ERR-USER-01`입니다. 역할을 바꾸지 않으므로 대상의 로그인을 끝내지 않고, 자기 상한도 바꿀 수 있습니다. 배포 플랫폼은 프로젝트 등록(PROJ-04) 때 이 값으로 개수를 확인하고 내 대시보드(PROJ-08)에 돌려줍니다. DB 변경은 [0021](db-changes/0021-2026-11-03-member-project-limit.md)입니다.
+프로젝트 상한(USER-06): USER-02 항목과 USER-05·USER-03·USER-06 응답에 `projectLimit`(정수, `member.project_limit`, 기본 5)을 둡니다. USER-06 본문은 `{"projectLimit": 10}`이고 0~100이 아니거나 없으면 400 `ERR-COMMON-01`(`fields`: `projectLimit`), 사용자가 없으면 404 `ERR-USER-01`입니다. 역할을 바꾸지 않으므로 대상의 로그인을 끝내지 않고, 자기 상한도 바꿀 수 있습니다. 배포 플랫폼은 프로젝트 등록(PROJ-04) 때 이 값으로 개수를 확인하고 내 대시보드(PROJ-08)에 돌려줍니다. DB 변경은 [0022](db-changes/0022-2026-11-03-member-project-limit.md)입니다.
 
 로그인 테넌트(S15P31A406-366): USER-02 항목과 USER-05(USER-03 변경 결과도 같은 사용자 응답) 응답에 `identityProvider`를 둡니다. 값은 `CORP`·`DEV`·`null`이며 USER-01과 같이 회원 식별자(`<tid>:<oid>`)의 `tid`로 정합니다. 옛 형식이거나 지금 설정에 없는 테넌트면 `null`입니다. DB 스키마는 바꾸지 않았습니다.
 
@@ -820,6 +820,53 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | LC-03 | 서비스 생명주기 전환 | POST | `/api/v1/admin/services/{projectId}/lifecycle` | 관리자 | 선택 | **두지 않음**([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). 중지는 OPS-06, 폐기는 정리 배치만 한다. |
 | LC-04 | 비활성 서비스 복구 | POST | `/api/v1/admin/services/{projectId}/restore` | 관리자 | 선택 | 비활성(`DISPOSED`) 서비스를 백업 삭제일 전날까지 마지막 비활성화 백업으로 복구해 중단(`STOPPED`)으로 돌린다(202, 비동기 작업 `RESTORE`). 다시 쓰려면 OPS-07로 재시작한다. 정리 배치가 비활성화한 앱이 아니거나 백업 삭제일이 됐거나 진행 중 작업이 있으면 ERR-SVC-01(409). 중단된 서비스는 OPS-07 재시작으로 복구한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md) 갱신, S15P31A406-373). |
 
+### 문의
+
+#### 문의 게시판 구현 계약 (S15P31A406-434)
+
+AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달하는 배포 포털 게시판입니다. 화면은 [INQ-01~03](../01-project/screens.md#inq-01-문의-목록), 기능은 [기능 명세 「문의」](../01-project/feature-spec.md#문의)에 있습니다.
+
+- **저장**: 문의 한 건은 `inquiry`, 답과 분류 · 상태 변경 기록은 `inquiry_reply`에 둡니다([db-changes 0021](db-changes/0021-2026-11-03-inquiry.md)). 기록을 남기려고 글 고치기 · 지우기 API는 두지 않습니다.
+- **문의 번호 · 링크**: `inquiryId`가 문의 번호이고 화면은 「문의 #123」으로 씁니다. 상세 응답의 `portalUrl`은 포털 상세 주소(`MCP_PORTAL_URL` + `/inquiries/{inquiryId}`)입니다.
+- **분류**: `inquiryType` 하나만 받고 `category`는 응답에만 둡니다. 보안(`SECURITY`): `SECURITY_INCIDENT` · `SECURITY_POLICY` / 배포 플랫폼(`PLATFORM`): `LOGIN_ACCESS` · `APP_SETUP` · `DEVELOP_CHECK` · `DEV_DEPLOY` · `PUBLISH_REVIEW` · `APP_RUNTIME` · `PLATFORM_POLICY` / 데이터(`DATA`): `DATA_CONNECTION` · `DATA_PROVISION` · `DATA_POLICY` / 기타 · 분류 어려움(`OTHER`): `OTHER` · `TRIAGE_NEEDED`.
+- **열람**: 로그인한 사용자는 모두 문의 목록 · 상세를 봅니다. 단, `SECURITY_INCIDENT`(보안 사고 · 접근 통제 이상) 문의는 작성자와 관리자(`ADMIN`)만 보고, 다른 사용자에게는 목록에서 빼고 상세는 없는 문의처럼 ERR-INQ-01(404)입니다. 관리자가 유형을 바꾸면 바뀐 유형으로 판단합니다.
+- **쓰기 권한**: 답 달기(INQ-04)는 작성자와 관리자, 닫기(INQ-05)는 작성자, 처리(INQ-06)는 관리자만 합니다. 그 밖의 사람이 부르면 ERR-COMMON-03(403)입니다. 승인자는 현업자와 같습니다.
+- **입력**: `title` 1~100자, `content` 1~4000자(앞뒤 공백 제외), `errorCode` 50자 이하, `errorMessage` 300자 이하 한 줄(줄바꿈이 있으면 ERR-COMMON-01). `projectId`는 내가 담당한 앱만 고를 수 있고(관리자는 모든 앱) 아니면 ERR-INQ-04, 없거나 폐기된 앱이면 ERR-PROJ-01입니다.
+- **접수 경로**: MCP 도구로 부르면 `source`가 `MCP`, 포털에서 부르면 `PORTAL`입니다.
+- **중복 접수**: 같은 작성자에게 종료되지 않은(`CLOSED`가 아닌) 문의 중 `inquiryType` · `projectId` · `title`(앞뒤 공백 제외)이 같은 것이 있으면 새로 만들지 않고 그 문의를 `200 OK`와 `duplicated: true`로 돌려줍니다. 새로 만들면 `201 Created`, `duplicated: false`입니다. MCP 재시도로 같은 요청이 두 번 와도 한 건만 생깁니다.
+- **상태**: `RECEIVED`(접수) → `IN_PROGRESS`(처리 중) → `NEED_INFO`(추가 정보 요청) · `ANSWERED`(답변 완료) → `CLOSED`(종료).
+
+  | 누가 | 동작 | 상태 |
+  | --- | --- | --- |
+  | 관리자 | 상태 없이 답만 달기(INQ-04 · 06) | `RECEIVED`면 `IN_PROGRESS`, 나머지는 그대로 |
+  | 관리자 | `NEED_INFO` · `ANSWERED`로 바꾸기(INQ-06) | 같은 요청에 `reply`가 있어야 함(ERR-INQ-03) |
+  | 관리자 | `IN_PROGRESS` · `CLOSED`로 바꾸기(INQ-06) | 답 없이도 됨 |
+  | 작성자 | 답 달기(INQ-04) | `NEED_INFO` · `ANSWERED`면 `IN_PROGRESS` |
+  | 작성자 | 닫기(INQ-05) | `CLOSED` |
+
+  `CLOSED`가 되면 `closedAt`을 기록하고 다시 열 수 없습니다. 종료된 문의에 답 · 상태 · 분류를 바꾸면 ERR-INQ-02입니다. 자동 종료는 없습니다.
+- **변경 기록**: 관리자가 문의 유형이나 상태를 바꾸면 `inquiry_reply`에 `system: true` 기록(「문의 유형을 확인용 배포에서 공개 요청 · 심사로 바꿨습니다」, 「상태를 답변 완료로 바꿨습니다」)을 그 관리자 이름으로 남깁니다.
+- **알림**: 플랫폼 알림(`notification`)을 같은 트랜잭션에 남기고, 외부 채널은 커밋 뒤 보냅니다(아래 외부 채널 알림 규칙).
+
+  | 일 | 받는 사람 | 채널 |
+  | --- | --- | --- |
+  | 새 문의(INQ-01, 중복은 제외) | 활성 관리자 모두 | 플랫폼 알림 + Teams |
+  | 관리자 답 · 상태 변경(INQ-04 · 06) | 작성자 | 플랫폼 알림 + Outlook |
+  | 작성자 답(INQ-04) | 활성 관리자 모두 | 플랫폼 알림 |
+
+  알림 제목은 「[문의 #123] {제목}」, 링크는 포털 `/inquiries/{inquiryId}`입니다. 분류만 바꾸거나 작성자가 닫으면 알리지 않습니다.
+- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`입니다. 상세(INQ-01 · 03)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"portalUrl"`, `"replies": [{ "replyId", "author": { "memberId", "name", "admin" }, "content", "system", "createdAt" }]`을 더하고, INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
+- **MCP**: 현업자가 부르고 되돌릴 수 있는 INQ-01~04만 MCP 도구로 엽니다. 닫기(INQ-05)는 되돌릴 수 없어 포털에서만, 처리(INQ-06)는 관리자 전용이라 `@McpExcluded`입니다. AI 도구의 접수 절차(초안 확인 · 동의, 대화 전체 · 비밀값 · 회사 데이터 · 로그 원문 금지)는 플러그인 쪽에서 정합니다.
+
+| ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| INQ-01 | 문의 접수 | POST | `/api/v1/inquiries` | 로그인 | 선택 | `create_inquiry` | body: `{ "inquiryType", "title", "content", "projectId"?, "errorCode"?, "errorMessage"? }`. 새 문의는 201, 같은 문의가 있으면 그 문의를 200 · `duplicated: true`로 돌려준다. 새 문의는 관리자에게 알린다. |
+| INQ-02 | 문의 목록 | GET | `/api/v1/inquiries?mine={}&status={}&category={}&inquiryType={}&keyword={}&page={}&size={}` | 로그인 | 선택 | `list_inquiries` | 문의를 최근 변경순으로 조회한다. `mine=true`면 내가 올린 문의만, `keyword`는 제목 · 작성자 이름에서 찾는다. 남이 쓴 보안 사고 문의는 빠진다. |
+| INQ-03 | 문의 상세 | GET | `/api/v1/inquiries/{inquiryId}` | 로그인 | 선택 | `get_inquiry` | 본문 · 오류 정보 · 답 목록(변경 기록 포함)을 조회한다. 남이 쓴 보안 사고 문의는 ERR-INQ-01. |
+| INQ-04 | 답 달기 | POST | `/api/v1/inquiries/{inquiryId}/replies` | 작성자 · 관리자 | 선택 | `add_inquiry_reply` | body: `{ "content" }`(1~4000자). 상태는 위 표대로 바뀌고, 답 쪽 상대에게 알린다. 종료된 문의면 ERR-INQ-02. |
+| INQ-05 | 문의 닫기 | POST | `/api/v1/inquiries/{inquiryId}/close` | 작성자 | 선택 | | 내 문의를 종료한다. 이미 종료됐으면 ERR-INQ-02. |
+| INQ-06 | 문의 처리 | PATCH | `/api/v1/admin/inquiries/{inquiryId}` | 관리자 | 선택 | | body: `{ "status"?, "inquiryType"?, "reply"? }`(하나 이상). 상태 · 문의 유형 변경과 답을 한 번에 남기고 상세를 돌려준다. |
+
 ### 알림 · 거버넌스 RAG
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
@@ -839,7 +886,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 관리자 몫은 Teams 운영 채널에, 담당자·요청자 몫은 Outlook 메일로 나눠 보내고, 받는 사람이 화면에서 결과를 보거나 할 일이 없는 알림은 플랫폼 알림만 남깁니다(S15P31A406-444).
 - 웹훅 URL(`TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`)이 비어 있으면 그 채널은 조용히 건너뜁니다. 운영은 두 백엔드가 같은 SSM 값을 읽습니다([운영 인프라 매뉴얼 10-5](../03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
 - 운영 관리: 기능 명세서 9.4.1의 표대로 보냅니다(장애·복구, 중단·삭제 예고 등). 링크는 운영 관리 화면 주소(`OPS_WEB_BASE_URL`) 기준이고, 담당자 메일은 포털 주소입니다.
-- 배포 플랫폼: 공개 요청 접수(DEP-02)는 관리자 Teams로, 공개 심사 결과(APR-03·04)는 요청자·담당자 메일로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 승인 상세 `/approvals/{publishRequestId}`·앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다.
+- 배포 플랫폼: 공개 요청 접수(DEP-02)는 관리자 Teams로, 공개 심사 결과(APR-03·04)는 요청자·담당자 메일로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 승인 상세 `/approvals/{publishRequestId}`·앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다. 문의 알림(S15P31A406-434)은 새 문의를 관리자 Teams로, 관리자 답 · 상태 변경을 작성자 메일로 보내고 작성자 답은 플랫폼 알림만 남깁니다. 링크는 포털 `/inquiries/{inquiryId}`입니다([문의](#문의)).
 
 ## 오류 코드
 
@@ -930,6 +977,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-SVC-02 | 409 | 연장 대상이 아닌 서비스입니다. | 소유자가 연장을 요청했는데 서비스가 비활성이 아닙니다. 중지가 이미 시작됐거나 중지된 서비스는 ERR-SVC-01입니다. |
 | ERR-SVC-04 | 409 | 실패한 release를 정리하지 않았습니다. | 운영 관리 실패한 release 정리(OPS-21)를 배포 플랫폼이 거절했습니다. `fields`에 배포 플랫폼 오류 코드(ERR-DEP-15·16 등)와 이유를 담습니다(S15P31A406-399). |
 | ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |
+| ERR-INQ-01 | 404 | 요청한 문의를 찾을 수 없습니다. | inquiryId에 해당하는 문의가 없거나, 남이 쓴 보안 사고 · 접근 통제 이상 문의입니다(INQ-03~06). |
+| ERR-INQ-02 | 409 | 종료된 문의입니다. 새 문의를 써 주세요. | 종료된 문의에 답을 달거나(INQ-04), 다시 닫거나(INQ-05), 상태 · 분류를 바꾸려 했습니다(INQ-06). |
+| ERR-INQ-03 | 400 | 이 상태로 바꾸려면 답을 함께 남겨 주세요. | INQ-06에서 `NEED_INFO` · `ANSWERED`로 바꾸며 `reply`가 없습니다. |
+| ERR-INQ-04 | 403 | 내가 만든 앱만 문의에 연결할 수 있습니다. | INQ-01의 `projectId`가 내가 담당한 앱이 아닙니다(관리자는 모든 앱). |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |

@@ -18,6 +18,9 @@ import AiConnectionsView from '@/views/AiConnectionsView.vue'
 import OAuthConsentView from '@/views/OAuthConsentView.vue'
 import ErrorView from '@/views/ErrorView.vue'
 import NotificationView from '@/views/NotificationView.vue'
+import InquiryListView from '@/views/InquiryListView.vue'
+import InquiryNewView from '@/views/InquiryNewView.vue'
+import InquiryDetailView from '@/views/InquiryDetailView.vue'
 import { getSession } from '@/auth/runtime'
 import { checkAccess } from '@/auth/guard'
 import { trackPageTitle } from './title'
@@ -176,6 +179,27 @@ const router = createRouter({
           name: 'notifications',
           component: NotificationView,
           meta: { title: '알림' },
+        },
+        // INQ-01~03 문의 게시판(S15P31A406-434). 로그인한 사용자는 모두 봅니다(보안 사고 문의는 작성자 · 관리자만).
+        // 문의 알림의 링크(/inquiries/{번호})도 이 화면으로 옵니다.
+        {
+          path: 'inquiries',
+          name: 'inquiry-list',
+          component: InquiryListView,
+          meta: { title: '문의' },
+        },
+        {
+          path: 'inquiries/new',
+          name: 'inquiry-new',
+          component: InquiryNewView,
+          meta: { title: '문의 쓰기' },
+        },
+        {
+          path: 'inquiries/:inquiryId(\\d+)',
+          name: 'inquiry-detail',
+          component: InquiryDetailView,
+          meta: { title: '문의 상세' },
+          props: (route) => ({ inquiryId: Number(route.params.inquiryId) }),
         },
       ],
     },

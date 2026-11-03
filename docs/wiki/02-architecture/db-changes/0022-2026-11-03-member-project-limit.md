@@ -1,4 +1,4 @@
-# 0021. 회원별 프로젝트 상한(`member.project_limit`)
+# 0022. 회원별 프로젝트 상한(`member.project_limit`)
 
 - 날짜: 2026-11-03
 - 담당자: 정예준 (yejun614)
@@ -23,12 +23,12 @@
 
 ## up
 
-0020이 적용된 DB에 실행합니다. 다시 실행해도 같은 결과입니다. 상수 기본값이 있는 컬럼 추가는 PostgreSQL 11부터 테이블을 다시 쓰지 않으므로 `member`에 아주 짧은 배타 잠금만 걸립니다. 제약 추가는 기존 행을 한 번 훑지만 회원은 몇백 행입니다.
+0021이 적용된 DB에 실행합니다. 다시 실행해도 같은 결과입니다. 상수 기본값이 있는 컬럼 추가는 PostgreSQL 11부터 테이블을 다시 쓰지 않으므로 `member`에 아주 짧은 배타 잠금만 걸립니다. 제약 추가는 기존 행을 한 번 훑지만 회원은 몇백 행입니다.
 
 **배포 순서**: 이 up을 먼저 적용한 뒤 새 인증 서버·배포 플랫폼을 배포합니다. 새 배포 플랫폼은 기동할 때 이 컬럼이 없으면 실패합니다.
 
 ```sql
--- 0021 up: 회원별 프로젝트 상한
+-- 0022 up: 회원별 프로젝트 상한
 BEGIN;
 ALTER TABLE "member" ADD COLUMN IF NOT EXISTS "project_limit" integer NOT NULL DEFAULT 5;
 ALTER TABLE "member" DROP CONSTRAINT IF EXISTS "ck_member_project_limit";

@@ -992,6 +992,10 @@ class McpApiTest(
                 "get_app_database_tables",
                 "list_rollback_versions",
                 "rollback_project",
+                "create_inquiry",
+                "list_inquiries",
+                "get_inquiry",
+                "add_inquiry_reply",
             )
     }
 }
