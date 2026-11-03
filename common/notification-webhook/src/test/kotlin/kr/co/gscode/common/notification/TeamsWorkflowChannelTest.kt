@@ -34,7 +34,7 @@ class TeamsWorkflowChannelTest {
     fun stopServer() = server.stop(0)
 
     @Test
-    fun `Adaptive Card로 제목·내용·받는 사람과 운영 관리 링크를 보낸다`() {
+    fun `Adaptive Card로 제목·내용·받는 사람과 링크를 보낸다`() {
         channel().send(ExternalMessage("[장애] 매출 대시보드 (PROD)", "헬스체크 3회 연속 실패", "/services/12", listOf("홍길동", "관리자"), emptyList()))
 
         assertTrue(receivedBody.contains("\"contentType\":\"application/vnd.microsoft.card.adaptive\""))
@@ -42,6 +42,20 @@ class TeamsWorkflowChannelTest {
         assertTrue(receivedBody.contains("[장애] 매출 대시보드 (PROD)"))
         assertTrue(receivedBody.contains("받는 사람: 홍길동, 관리자"))
         assertTrue(receivedBody.contains("\"url\":\"http://ops.example.com/services/12\""))
+        assertTrue(receivedBody.contains("\"title\":\"자세히 보기\""))
+        // 첫 줄은 GSCode(화면 이름은 적지 않음), 장애는 빨간 제목
+        assertTrue(receivedBody.contains("\"text\":\"GSCode\""))
+        assertFalse(receivedBody.contains("운영 관리"))
+        assertTrue(receivedBody.contains("\"color\":\"Attention\""))
+    }
+
+    @Test
+    fun `알림에 링크 글자가 있으면 버튼에 그 글자를 쓰고, 복구는 초록 제목이다`() {
+        channel().send(ExternalMessage("[복구] 매출 대시보드 (PROD)", "내용", "/services/12", emptyList(), emptyList(), "포털에서 열기"))
+
+        assertTrue(receivedBody.contains("\"title\":\"포털에서 열기\""))
+        assertTrue(receivedBody.contains("\"color\":\"Good\""))
+        assertFalse(receivedBody.contains("받는 사람"))
     }
 
     @Test
@@ -76,7 +90,7 @@ class TeamsWorkflowChannelTest {
             NotificationWebhookProperties(
                 teams = NotificationWebhookProperties.Teams(url),
                 webBaseUrl = "http://ops.example.com/",
-                linkLabel = "운영 관리에서 열기",
+                linkLabel = "자세히 보기",
             ),
         )
     }
