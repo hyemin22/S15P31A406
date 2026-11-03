@@ -665,6 +665,27 @@ describe('AppDetailView', () => {
     expect(wrapper.text()).not.toContain('운영 중지하기')
   })
 
+  it('오래 쓰지 않아 자동으로 중단한 앱이면 코드를 고치지 않고 다시 배포해 공개 요청하는 할 일을 보여 준다', async () => {
+    const wrapper = await mountProject({
+      status: 'STOPPED',
+      stop: {
+        stoppedAt: '2026-11-01T10:00:00+09:00',
+        byAdmin: false,
+        byOwner: false,
+        reason: null,
+        disposeOn: '2027-01-30',
+        redeployed: false,
+      },
+    })
+
+    const notice = wrapper.get('.notice-box--warning')
+    expect(notice.text()).toContain('오래 쓰지 않아 이 앱을 중단했습니다')
+    expect(notice.text()).toContain('코드를 고치지 않아도 됩니다. 확인용 배포를 다시 합니다.')
+    expect(notice.text()).not.toContain('문제를 고친 뒤')
+    const header = headerActions(wrapper).querySelector('a[href="/projects/3/dev-deploy"]')
+    expect(header?.textContent?.trim()).toBe('다시 배포')
+  })
+
   it('위치 표시 첫 항목은 제작자에게 앱 만들기, 다른 사람에게 앱 스토어로 둔다', async () => {
     const owner = await mountView(fetchFor())
     const ownerCrumb = owner.find('nav[aria-label="위치"] a')
