@@ -461,6 +461,40 @@ deploy-platform:
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
 
+# --- 개발 규칙 업로드: master의 Git 규칙(development-guardrail/policies)을 가이드 버킷 rules/에 덮어씁니다(ADR 0040, S15P31A406-436) ----
+# 규칙 버전은 두지 않고, 목록(rules/manifest.json)에 올린 커밋과 시각을 남깁니다. 올리기 전에 모든 파일을 다시 검증하고, 틀리면 아무것도 올리지 않습니다.
+# 형식은 MR의 deployment-backend(:rules 테스트)와 guardrail-tests(policies 테스트)가 먼저 검증합니다. 개발 규칙은 Jenkins 검사와 상관이 없습니다.
+# CI/CD 변수(보호, master에서만 보임): AWS_ACCESS_KEY_ID·AWS_SECRET_ACCESS_KEY(위 release와 같은 IAM gscode-platform-ci),
+# RULES_BUCKET(가이드 버킷 이름, Terraform 출력 s3_buckets.guides).
+upload-rules:
+  tags: *light-runner
+  stage: sync
+  image: eclipse-temurin:21-jdk-jammy
+  interruptible: false
+  # 두 master 파이프라인이 겹쳐도 차례로 올려 목록과 파일이 섞이지 않게 합니다.
+  resource_group: rules-upload
+  variables:
+    AWS_REGION: us-east-2
+  before_script:
+    - chmod +x gradlew
+  cache:
+    key: gradle-$CI_JOB_NAME
+    fallback_keys: [gradle]
+    paths:
+      - .gradle-home/caches/
+      - .gradle-home/wrapper/
+  script:
+    - '[ -n "${RULES_BUCKET:-}" ] || { echo "CI/CD 변수 RULES_BUCKET이 없습니다."; exit 1; }'
+    - ./gradlew :deployment:publishRules
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+      changes:
+        paths:
+          - development-guardrail/policies/**/*
+          # 업로드 도구나 형식이 바뀌어도 다시 올립니다(이 잡을 처음 넣은 반영 포함).
+          - deployment/backend/src/main/kotlin/kr/co/gscode/deployment/rules/RulePublisher.kt
+          - common/rules/src/main/**/*
+
 # --- 템플릿 저장소 동기화: master의 표준 템플릿을 현업자가 Fork하는 저장소에 스냅샷 커밋으로 올립니다 ----
 # frontend → gscode/template-dashboard, fullstack → gscode/template-fullstack. 스크립트는 sync-template.sh에 있습니다.
 # 쓰기 토큰은 사람이 CI/CD 변수 TEMPLATE_SYNC_TOKEN(보호·마스킹)에 넣습니다. gscode 그룹 Access Token이며,

@@ -14,15 +14,21 @@ data class RuleSummary(
     val summary: String,
 )
 
+/**
+ * [policySetVersion]은 운영 관리의 묶음 버전(ADR 0025)에만 있습니다. CI가 올린 지금 규칙(ADR 0040, `get_rules`·`get_rule`)은 버전이 없어
+ * 응답에서 빠집니다. 운영 관리 편집 기능을 지우면(S15P31A406-437) 필드도 지웁니다.
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 data class RulesResponse(
     val policySetId: String = "gscode",
-    val policySetVersion: String,
+    val policySetVersion: String? = null,
     val rules: List<RuleSummary>,
 )
 
+@JsonInclude(JsonInclude.Include.NON_NULL)
 data class RuleResponse(
     val policySetId: String = "gscode",
-    val policySetVersion: String,
+    val policySetVersion: String? = null,
     val ruleId: String,
     val ruleVersion: Int,
     val title: String,

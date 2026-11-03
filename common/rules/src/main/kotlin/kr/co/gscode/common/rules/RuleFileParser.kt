@@ -10,7 +10,7 @@ class RuleFormatException(
 class RuleFileParser {
     fun parse(
         source: String,
-        policySetVersion: String,
+        policySetVersion: String? = null,
     ): RuleResponse {
         val normalized = source.replace("\r\n", "\n")
         check(normalized.startsWith("---\n")) { "파일 맨 위에 머리말(---)이 없습니다." }

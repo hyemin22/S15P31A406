@@ -1,14 +1,9 @@
 package kr.co.gscode.deployment.rules
 
-import kr.co.gscode.common.rules.PolicyManifest
-import kr.co.gscode.common.rules.RuleBundleWriter
-import kr.co.gscode.common.rules.RuleBundles
-import kr.co.gscode.common.rules.RuleChecks
+import kr.co.gscode.common.rules.DeployedRules
 import kr.co.gscode.common.rules.RuleFile
 import kr.co.gscode.common.rules.RuleStorageProperties
 import kr.co.gscode.common.rules.S3RuleStore
-import software.amazon.awssdk.services.s3.model.CreateBucketConfiguration
-import software.amazon.awssdk.services.s3.model.CreateBucketRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
@@ -17,18 +12,16 @@ import java.time.Instant
 import java.util.Properties
 
 /**
- * Git의 `development-guardrail/policies/`를 첫 규칙 묶음으로 올리는 도구입니다. 빈 저장소(새 환경)를 준비할 때만 씁니다.
- * 그 뒤의 규칙 변경은 운영 관리 화면에서 발행합니다(ADR 0025). 검사 버전은 `-PcheckRef`가 없으면 묶음 버전과 같습니다.
+ * Git의 `development-guardrail/policies/`를 지금 규칙으로 S3(로컬은 SeaweedFS) `rules/`에 올리는 도구입니다(ADR 0040).
+ * 운영은 master에 병합될 때 GitLab CI(`rules-upload`)가 실행하고, 로컬 E2E는 사람이 실행합니다. 버전 없이 같은 위치에 덮어씁니다.
+ * 올린 커밋은 두 번째 인자로 받고, 없으면 환경 변수 `CI_COMMIT_SHA`를 씁니다.
  */
 object RulePublisher {
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size in 2..3) { "사용법: RulePublisher <규칙 묶음 버전> <policies 경로> [검사 버전]" }
-        val version = args[0]
-        require(RuleBundles.validVersion(version)) { "규칙 묶음 버전 형식이 올바르지 않습니다." }
-        val source = Path.of(args[1]).toAbsolutePath().normalize()
-        val checkRef = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: version
-        require(RuleChecks.supports(checkRef)) { "Jenkins가 지원하지 않는 검사 버전입니다: $checkRef (지원: ${RuleChecks.checkRefs})" }
+        require(args.size in 1..2) { "사용법: RulePublisher <policies 경로> [커밋]" }
+        val source = Path.of(args[0]).toAbsolutePath().normalize()
+        val commitSha = args.getOrNull(1)?.takeIf { it.isNotBlank() } ?: System.getenv("CI_COMMIT_SHA")
         val local = Properties()
         Path.of(".env").takeIf(Files::isRegularFile)?.let { Files.newBufferedReader(it).use(local::load) }
 
@@ -61,37 +54,20 @@ object RulePublisher {
                 require(!Files.isSymbolicLink(path) && path.toRealPath().startsWith(source.toRealPath()))
                 RuleFile(source.relativize(path).toString().replace('\\', '/'), Files.readString(path))
             }
-        val ruleIds = RuleBundles(S3RuleStore(properties), mapper).validate(ruleFiles, version).map { it.ruleId }
-        S3RuleStore.createClient(properties).use { client ->
-            try {
-                client.headBucket { it.bucket(properties.bucket) }
-            } catch (e: S3Exception) {
-                if (e.statusCode() != 404) throw e
-                client.createBucket(
-                    CreateBucketRequest
-                        .builder()
-                        .bucket(properties.bucket)
-                        .apply {
-                            if (properties.endpoint.isBlank() && properties.region != "us-east-1") {
-                                createBucketConfiguration(CreateBucketConfiguration.builder().locationConstraint(properties.region).build())
-                            }
-                        }.build(),
-                )
+        // 올리기 전에 모든 파일을 검증합니다. 하나라도 틀리면 아무것도 올리지 않습니다.
+        DeployedRules(S3RuleStore(properties), mapper).validate(ruleFiles)
+        // 로컬 SeaweedFS만 버킷을 만듭니다. 운영 버킷은 Terraform이 만들고, CI 계정에는 버킷을 확인하거나 만드는 권한이 없습니다.
+        if (properties.endpoint.isNotBlank()) {
+            S3RuleStore.createClient(properties).use { client ->
+                try {
+                    client.headBucket { it.bucket(properties.bucket) }
+                } catch (e: S3Exception) {
+                    if (e.statusCode() != 404) throw e
+                    client.createBucket { it.bucket(properties.bucket) }
+                }
             }
         }
-        // 같은 버전은 덮어쓰지 않습니다. 다시 올릴 때는 새 버전 이름을 씁니다.
-        S3RuleStore(properties).use { store ->
-            RuleBundleWriter(store, mapper).publish(
-                ruleFiles,
-                PolicyManifest(
-                    policySetVersion = version,
-                    files = ruleFiles.map { it.path },
-                    checkRef = checkRef,
-                    checkedRuleIds = RuleChecks.checkedRuleIds(checkRef, ruleIds),
-                    publishedAt = Instant.now(),
-                ),
-            )
-        }
-        println("규칙 묶음 $version(검사 버전 $checkRef) 업로드와 현재 버전 적용을 완료했습니다(${files.size}개).")
+        val manifest = S3RuleStore(properties).use { store -> DeployedRules(store, mapper).upload(ruleFiles, commitSha, Instant.now()) }
+        println("개발 규칙 ${manifest.files.size}개를 rules/에 올렸습니다(커밋 ${manifest.commitSha ?: "없음"}).")
     }
 }

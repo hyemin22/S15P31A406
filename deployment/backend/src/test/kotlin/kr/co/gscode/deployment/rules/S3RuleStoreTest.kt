@@ -49,7 +49,7 @@ class S3RuleStoreTest {
                         .values
                         .count { fullstack.containsMatchIn(it) }
                 assertEquals(fullstackRules, service.list("fullstack").rules.size)
-                assertEquals("G-01", service.get("G-01", "policy-test").ruleId)
+                assertEquals("G-01", service.get("G-01").ruleId)
                 assertNull(store.read("missing.json"))
                 client.putObject(
                     { it.bucket(properties.bucket).key("large") },

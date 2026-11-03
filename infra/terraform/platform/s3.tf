@@ -1,6 +1,7 @@
 # 용도별 S3 버킷 두 개를 만듭니다.
 # - ops   : 운영 관리. 배포 로그(logs/), 이전 DB 백업(backup/)·중단 백업(stopped/), 소스 아카이브(source/), 빌드 산출물(builds/)
-# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙 묶음(current.json, policies/), 앱 썸네일(thumbnails/)
+# - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙(rules/, master 병합 때 CI가 올림. ADR 0040), 앱 썸네일(thumbnails/)
+#   이전 규칙 묶음(current.json, policies/)은 운영 관리 편집 기능을 지운 뒤(S15P31A406-437) 사람이 지웁니다.
 # 모든 버킷은 버전 관리, 서버 측 암호화, 퍼블릭 차단을 켭니다.
 
 locals {
@@ -158,6 +159,13 @@ data "aws_iam_policy_document" "ops_rules_management" {
       "${aws_s3_bucket.this["guides"].arn}/current.json",
       "${aws_s3_bucket.this["guides"].arn}/policies/*",
     ]
+  }
+
+  # 운영 관리 「개발 규칙」 메뉴는 CI가 올린 지금 규칙(rules/)을 조회합니다(ADR 0040, S15P31A406-437).
+  statement {
+    sid       = "ReadDeployedRules"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.this["guides"].arn}/rules/*"]
   }
 
   statement {
