@@ -19,7 +19,12 @@ APPLY=false
 if ! command -v aws >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
   export PATH="$PATH:$(cygpath "$LOCALAPPDATA")/Microsoft/WinGet/Links:/c/Program Files/Amazon/AWSCLIV2"
 fi
-PYTHON=$(command -v python3 || command -v python)
+# Windows의 python3는 Microsoft Store 안내 바로 가기일 수 있어, 실제로 실행되는 것을 고릅니다.
+PYTHON=
+for candidate in python3 python; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import json' >/dev/null 2>&1; then PYTHON=$candidate; break; fi
+done
+[ -n "$PYTHON" ] || { echo "Python 3이 필요합니다."; exit 1; }
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 SOURCE_BUCKET=${SOURCE_BUCKET:-gscode-dummy-data-$ACCOUNT}
