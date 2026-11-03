@@ -168,7 +168,7 @@ RAG-05 응답은 `reviewId`, `result`, `pass`(`result`가 `PASS`일 때만 `true
 
 - 로컬 DB와 통합 테스트 이미지(루트 `compose.yml`, `deployment/backend/compose.yaml`, `ops/backend/compose.yaml`, 각 모듈 Testcontainers)를 `postgres:16-alpine`에서 `pgvector/pgvector:pg16`으로 바꿔야 한다. 공통 `schema.sql`에 확장이 들어가 모든 모듈이 영향을 받는다. 이미지 기반이 alpine(musl)에서 Debian(glibc)으로 바뀌므로, 기존 로컬 DB 볼륨은 새로 만드는 편이 안전하다.
 - 운영 RDS(PostgreSQL 16)에는 버전 문서의 up SQL(확장 포함)을 사람이 승인받아 적용한다. `CREATE EXTENSION`은 `rds_superuser` 권한이 있는 계정으로 실행해야 한다.
-- 배포 백엔드 이미지가 모델(약 135MB)과 ONNX Runtime jar(약 133MB, 모든 플랫폼 네이티브 포함)만큼 커진다. 메모리 요청이 늘지만, 플랫폼 노드의 과다 요청을 정리해(S15P31A406-478) 배포 백엔드를 약 1.2Gi로 올려도 플랫폼 노드 2대(그룹 최대) 안에 들어간다.
+- 배포 백엔드 이미지가 모델(약 135MB)과 ONNX Runtime jar(약 133MB, 모든 플랫폼 네이티브 포함)만큼 커진다. 메모리 요청이 늘지만, 플랫폼 노드의 과다 요청을 정리해(S15P31A406-478) 배포 백엔드를 약 1.2Gi로 올려도 플랫폼 노드 2대 안에 들어간다(그룹 최대는 여유분으로 3대).
 - 프로젝트 등록(PROJ-04)의 요청 형식이 바뀌어, gscode-plan과 포털의 프로젝트 생성 흐름도 `planReviewId`를 넘겨야 한다.
 - 토크나이저 메모리를 줄일 후보로 SentencePiece 토크나이저가 있지만 시험하지 않았다.
 - S15P31A406-62(질문 화면)는 보류하고, S15P31A406-63은 검색 평가(hit@k)와 판정 평가(PLAN.md 샘플의 기대 판정)로 바꾼다.
