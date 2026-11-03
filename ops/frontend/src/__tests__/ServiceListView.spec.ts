@@ -66,6 +66,7 @@ const DATA_API: ServiceListItem = {
   ],
   lastAccessedAt: '2026-09-11T17:42:10+09:00',
   owner: OWNER,
+  usesAppDatabase: false,
 }
 
 const NOTICE_PAGE: ServiceListItem = {
@@ -217,6 +218,7 @@ describe('ServiceListView', () => {
     const row = wrapper.findAll('tbody tr')[0]
     expect(row?.text()).toContain('데이터 API')
     expect(row?.text()).toContain('프론트엔드 + 백엔드')
+    expect(row?.text()).not.toContain('프론트엔드 + 백엔드 + DB')
     expect(row?.text()).toContain('운영 중')
     expect(row?.text()).toContain('심사 중')
     expect(row?.text()).not.toContain('D-1')
@@ -225,6 +227,17 @@ describe('ServiceListView', () => {
     expect(row?.text()).toContain('CPU — · 메모리 —')
     expect(row?.text()).toContain('09.11')
     expect(row?.text()).toContain('박민수')
+  })
+
+  it('앱 DB를 쓰는 FE_BE 앱은 서비스 유형을 프론트엔드 + 백엔드 + DB로 보여준다', async () => {
+    vi.mocked(getServiceList).mockResolvedValue({
+      items: [{ ...DATA_API, usesAppDatabase: true }],
+      page: 1,
+      totalCount: 1,
+    })
+    const { wrapper } = await mountView()
+
+    expect(wrapper.findAll('tbody tr')[0]?.text()).toContain('프론트엔드 + 백엔드 + DB')
   })
 
   it('정적 앱은 CPU·메모리 없이 해당 없음으로, 퇴사한 담당자는 배지로 보여준다', async () => {

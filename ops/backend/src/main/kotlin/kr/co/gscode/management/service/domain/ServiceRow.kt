@@ -12,6 +12,7 @@ import java.time.OffsetDateTime
  * @property environments 배포가 있는 환경. PROD, DEV 순서입니다.
  * @property appHealth 앱 단위 헬스(DB 함수 `ops_app_health`)
  * @property healthChecked 지금 헬스체크 대상인지(DB 함수 `ops_app_health_checked`)
+ * @property usesAppDatabase 앱 데이터를 저장하는 앱인지. 지난 `FE_BE_DB`이거나 앱 전용 DB·테이블 데이터 소스가 있는 `FE_BE`(S15P31A406-476)
  */
 data class ServiceRow(
     val appId: Long,
@@ -23,6 +24,7 @@ data class ServiceRow(
     val owner: Owner,
     val appHealth: HealthState,
     val healthChecked: Boolean,
+    val usesAppDatabase: Boolean = false,
 ) {
     /** 담당 현업자입니다. [retired]는 퇴사자(`member.status = INACTIVE`)인지입니다. */
     data class Owner(
