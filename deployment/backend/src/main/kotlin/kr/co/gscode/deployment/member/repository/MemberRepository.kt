@@ -15,8 +15,8 @@ interface MemberRepository : JpaRepository<Member, Long> {
     @Query("SELECT m FROM Member m WHERE m.id = :id")
     fun findByIdForUpdate(id: Long): Member?
 
-    /** [role]이고 [status]인 회원입니다. 새 문의 알림(INQ-01)을 받을 활성 관리자를 찾습니다. */
-    fun findByRoleAndStatus(
+    /** [role]이고 [status]인 회원입니다. 공개 요청 · 문의 알림을 받을 관리자를 찾을 때 씁니다(S15P31A406-444, 434). */
+    fun findAllByRoleAndStatus(
         role: MemberRole,
         status: MemberStatus,
     ): List<Member>

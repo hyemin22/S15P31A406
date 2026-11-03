@@ -28,8 +28,15 @@ dependencies {
     // 운영은 RDS IAM 인증(IAM 플러그인 + AWS SDK rds, 자격 증명은 pod의 Pod Identity), 로컬은 비밀번호로 접속합니다.
     implementation("software.amazon.jdbc:aws-advanced-jdbc-wrapper:4.5.0")
     runtimeOnly("org.postgresql:postgresql")
-    runtimeOnly(platform("software.amazon.awssdk:bom:2.57.7"))
+    implementation(platform("software.amazon.awssdk:bom:2.57.7"))
     runtimeOnly("software.amazon.awssdk:rds")
+    // 회사 데이터의 Athena 테이블 조회와 오브젝트 스토리지(ADR 0043). 공개 승인된 공개 pod만 Pod Identity로 자격을 받습니다.
+    implementation("software.amazon.awssdk:athena") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:s3") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.jetbrains.kotlin:kotlin-reflect")

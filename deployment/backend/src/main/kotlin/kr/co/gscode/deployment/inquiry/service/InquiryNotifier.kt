@@ -62,7 +62,7 @@ class InquiryNotifier(
     }
 
     private fun activeAdmins(except: Long): List<Member> =
-        memberRepository.findByRoleAndStatus(MemberRole.ADMIN, MemberStatus.ACTIVE).filter { it.id != except }
+        memberRepository.findAllByRoleAndStatus(MemberRole.ADMIN, MemberStatus.ACTIVE).filter { it.id != except }
 
     /** [channel]이 null이면 플랫폼 알림만 남깁니다. */
     private fun send(

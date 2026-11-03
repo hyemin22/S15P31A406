@@ -2,7 +2,7 @@ package kr.co.gscode.deployment.notification.service
 
 import kr.co.gscode.common.notification.ExternalMessage
 import kr.co.gscode.common.notification.NotificationSentEvent
-import kr.co.gscode.deployment.member.domain.Member
+import kr.co.gscode.common.notification.OutlookWorkflowChannel
 import kr.co.gscode.deployment.notification.domain.Notification
 import kr.co.gscode.deployment.notification.repository.NotificationRepository
 import kr.co.gscode.deployment.publish.domain.PromotionStep
@@ -16,10 +16,11 @@ import org.springframework.stereotype.Component
  *
  * 플랫폼 알림은 판정과 같은 트랜잭션에서 저장하므로 승인이 롤백되면 알림도 남지 않습니다.
  * 받는 사람은 요청자와 앱 담당자이고, 같은 사람이면 한 건만 남깁니다. 퇴사 등으로 활동 중이 아닌 회원과 판정한 승인자 본인은 뺍니다.
- * Teams·Outlook은 같은 제목·내용·링크를 판정이 커밋된 뒤 비동기로 보냅니다(공통 모듈 `common/notification-webhook`).
+ * 외부 채널은 받는 사람에게 메일(Outlook)로만 판정이 커밋된 뒤 비동기로 보냅니다(공통 모듈 `common/notification-webhook`).
+ * Teams 운영 채널은 관리자가 할 일만 받으므로 심사 결과는 올리지 않습니다(S15P31A406-444).
  * 운영 관리 알림과 같이 받는 사람이 없으면 보내지 않고, 발송이 실패해도 판정에는 영향이 없습니다.
  *
- * 앱 DB를 쓰는 앱의 승인은 공개 DB 전환이 끝난 뒤 승인 알림을 보내고, 전환이 실패하면 승인자에게도 실패를 알립니다(ADR 0035 6절).
+ * 앱 DB를 쓰는 앱의 승인은 공개 DB 전환이 끝난 뒤 승인 알림을 보내고, 전환이 실패하면 승인자에게도 플랫폼 알림으로 실패를 알립니다(ADR 0035 6절).
  */
 @Component
 class ReviewResultNotifier(
@@ -42,14 +43,17 @@ class ReviewResultNotifier(
         val saved = notificationRepository.saveAll(recipients.map { Notification(it, title, content, url) })
         if (recipients.isNotEmpty()) {
             val emails = recipients.map { it.email }.filter { it.isNotBlank() }
-            eventPublisher.publishEvent(NotificationSentEvent(ExternalMessage(title, content, url, recipients.map { it.name }, emails)))
+            eventPublisher.publishEvent(
+                NotificationSentEvent(ExternalMessage(title, content, url, recipients.map { it.name }, emails), MAIL_ONLY),
+            )
         }
         return saved
     }
 
     /**
      * 공개 승인 전환이 실패해 「승인되었으나 … 실패로 거부됨」으로 끝난 [request]를 요청자·앱 담당자·승인자에게 알립니다.
-     * 승인자는 승인 상세, 나머지는 앱 상세로 이동합니다. 같은 트랜잭션에서 플랫폼 알림을 남기고, 커밋된 뒤 Teams·Outlook으로 보냅니다.
+     * 승인자는 승인 상세, 나머지는 앱 상세로 이동합니다. 같은 트랜잭션에서 플랫폼 알림을 남기고, 커밋된 뒤 요청자·담당자에게만 메일로 보냅니다.
+     * 승인자는 승인 뒤 할 일이 없으므로 플랫폼 알림만 받습니다(S15P31A406-444).
      */
     fun notifyPromotionFailed(request: PublishRequest): List<Notification> {
         val app = request.app
@@ -64,11 +68,10 @@ class ReviewResultNotifier(
                 makers.map { Notification(it, title, content, "/apps/${app.id}") } +
                     listOfNotNull(reviewer).map { Notification(it, title, content, "/approvals/${request.id}") },
             )
-        val recipients: List<Member> = makers + listOfNotNull(reviewer)
-        if (recipients.isNotEmpty()) {
-            val emails = recipients.map { it.email }.filter { it.isNotBlank() }
+        if (makers.isNotEmpty()) {
+            val emails = makers.map { it.email }.filter { it.isNotBlank() }
             eventPublisher.publishEvent(
-                NotificationSentEvent(ExternalMessage(title, content, "/apps/${app.id}", recipients.map { it.name }, emails)),
+                NotificationSentEvent(ExternalMessage(title, content, "/apps/${app.id}", makers.map { it.name }, emails), MAIL_ONLY),
             )
         }
         return saved
@@ -98,6 +101,7 @@ class ReviewResultNotifier(
 
     companion object {
         private const val COMMENT_PREVIEW_LENGTH = 200
+        private val MAIL_ONLY = setOf(OutlookWorkflowChannel.NAME)
 
         /** 앱 상세·승인 상세와 같은 「승인되었으나 … 실패로 거부됨」 문구입니다. */
         fun promotionFailureLabel(step: PromotionStep?): String = "승인되었으나 ${promotionFailureReason(step)}로 거부됨"

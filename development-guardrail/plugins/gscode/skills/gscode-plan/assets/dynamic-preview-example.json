@@ -1,9 +1,9 @@
 {
-  "title": "사내 익명 게시판",
+  "title": "앱 화면 예시",
   "layout": "grid",
   "features": [
-    {"id":"write-post","name":"익명 글 작성","description":"이름 없이 글을 올립니다.","uiType":"form"},
-    {"id":"read-posts","name":"게시글 목록","description":"최근 글을 찾아 읽습니다.","uiType":"list"},
-    {"id":"react-post","name":"댓글·공감","description":"글에 의견을 남깁니다.","uiType":"detail"}
+    {"id":"sample-input","name":"입력 화면 예시","description":"입력 항목은 해당 앱의 기획에 맞춰 정합니다.","uiType":"form"},
+    {"id":"sample-list","name":"목록 화면 예시","description":"목록에 표시할 자료는 해당 앱의 기획에 맞춰 정합니다.","uiType":"list"},
+    {"id":"sample-detail","name":"상세 화면 예시","description":"선택한 항목의 내용을 보여 주는 배치 예시입니다.","uiType":"detail"}
   ]
 }

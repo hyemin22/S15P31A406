@@ -1,6 +1,8 @@
 package kr.co.gscode.management.lifecycle
 
 import jakarta.persistence.EntityManager
+import kr.co.gscode.common.notification.NotificationSentEvent
+import kr.co.gscode.common.notification.TeamsWorkflowChannel
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
@@ -25,6 +27,8 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -40,7 +44,11 @@ import kotlin.test.assertTrue
  * 중지 절차(기능 명세서 9.3.6)를 실제 PostgreSQL과 가짜 배포 플랫폼·백업으로 검증합니다. 앱 주소는 인증 서버가 닫으므로 서빙 전환 호출이 없습니다.
  * 오늘은 2026-10-20(KST)로 고정하고, 실행기는 테스트마다 직접 만들어 동기로 실행합니다.
  */
+@RecordApplicationEvents
 class StopProcedureIntegrationTests : OpsIntegrationTest() {
+    @Autowired
+    lateinit var applicationEvents: ApplicationEvents
+
     @Autowired
     lateinit var jdbcTemplate: JdbcTemplate
 
@@ -350,7 +358,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                         "관리자가 중단했습니다.\n중단한 관리자: admin\n사유: 미사용\n" +
                             "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
                             "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
-                            "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
+                            "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영됩니다. " +
                             "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
                     ),
                 ),
@@ -380,13 +388,14 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `자동 중지가 끝나면 담당자와 관리자에게 무응답 중지를 알린다`() {
+        fun `자동 중지가 끝나면 담당자에게만 무응답 중지와 공개 요청으로 다시 쓰는 방법을 알린다`() {
             autoStopTarget()
 
             stop(1, actorId = null)
 
-            assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
+            assertEquals(listOf(ownerId), notices().map { it.recipientId })
             assertTrue(notices().all { it.title == "[중단] app-1" && it.content.contains("30일간 사용되지 않아") })
+            assertTrue(notices().single().content.contains("확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. 코드를 고치지 않아도 됩니다."))
         }
 
         @Test
@@ -401,6 +410,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                 listOf(Notice(adminId, "[중단 실패] app-1", "실패 단계: 심사 취소\n원인: 배포 플랫폼에 심사 취소를 요청하지 못했습니다")),
                 notices(),
             )
+            // 중단한 관리자가 화면에서 실패를 보므로 Teams·메일로는 보내지 않는다(S15P31A406-444).
+            assertEquals(0, applicationEvents.stream(NotificationSentEvent::class.java).count())
         }
 
         @Test
@@ -425,6 +436,11 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             val notice = notices().single()
             assertEquals("[중단 실패] app-1 — 수동 조치 필요", notice.title)
             assertTrue(notice.content.contains("자동 재시도를 멈췄습니다"))
+            // 사람이 손대야 풀리므로 관리자 Teams에 보낸다(S15P31A406-444).
+            assertEquals(
+                listOf(setOf(TeamsWorkflowChannel.NAME)),
+                applicationEvents.stream(NotificationSentEvent::class.java).map { it.channels }.toList(),
+            )
         }
 
         @Test

@@ -63,7 +63,10 @@ class RestartProcedure(
         return Completion(backupKey = appRuntimeRepository.findStoppedBackupKey(operation.appId))
     }
 
-    /** 실패 알림(9.3.10, 9.4.1): 재시작 실패는 담당자와 관리자가 받는다. */
+    /**
+     * 실패 알림(9.3.10, 9.4.1): 재시작 실패는 담당자와 관리자가 플랫폼 알림으로 받는다.
+     * 재시작한 관리자는 운영 관리 상세에서 실패를 보고, 담당자는 할 일이 없으므로 외부로 보내지 않는다(S15P31A406-444).
+     */
     override fun failed(
         operation: RunningOperation,
         failedStep: String,
@@ -72,7 +75,7 @@ class RestartProcedure(
         // 되돌리기 중 다시 부여했을 수 있는 권한을 회수한다. 실패 기록과 같은 트랜잭션이라, 실패하면 단계를 다시 실행하지 않고 기록만 다시 시도한다.
         appRuntimeRepository.revokeDataAccess(operation.appId)
         val app = app(operation)
-        notificationSender.send(
+        notificationSender.record(
             NotificationMessage.forApp(
                 NotificationMessage.title("재시작 실패", app.name),
                 "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n앱은 중단 상태로 남아 있습니다.",
@@ -94,7 +97,8 @@ class RestartProcedure(
                 "관리자가 재시작했습니다.\n재시작한 관리자: ${actor?.name ?: "-"}\n사용 기한: ${expiresAt.atZoneSameInstant(clock.zone).toLocalDate()}",
                 operation.appId,
             ),
-            NotificationRecipients(owners = listOf(app.owner), admins = true),
+            // 재시작한 관리자는 화면에서 결과를 보므로 담당자만 받는다(S15P31A406-444).
+            NotificationRecipients(owners = listOf(app.owner)),
         )
     }
 

@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.approval.service
 import kr.co.gscode.deployment.approval.dto.ApprovalDetailResponse
 import kr.co.gscode.deployment.approval.dto.ApprovalSummaryResponse
 import kr.co.gscode.deployment.approval.dto.ReviewResultResponse
+import kr.co.gscode.deployment.datalake.DataLakeService
 import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
@@ -21,7 +22,9 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
+import kr.co.gscode.deployment.releasetag.ReleaseApproved
 import kr.co.gscode.deployment.shareddata.SharedDataService
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
@@ -46,6 +49,8 @@ class ApprovalService(
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabasePromoter: AppDatabasePromoter,
     private val sharedDataService: SharedDataService,
+    private val dataLakeService: DataLakeService,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -99,8 +104,10 @@ class ApprovalService(
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
      * ERR-COMMON-07(502)로 응답합니다.
      * 승인한 데이터 소스에 공용 데이터 DB 테이블이 있으면 공개 제한 계정에 그 권한을 주고 공개 release에 공용 데이터 DB를 적습니다
-     * ([SharedDataService.applyToProd], [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). 확인용 pod는 받지 않습니다.
+     * ([SharedDataService.applyToProd], [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). Athena 테이블·오브젝트 스토리지도
+     * 같이 공개 제한 계정의 Pod Identity 세션 정책과 공개 release의 `dataLake`로 줍니다([DataLakeService.applyToProd], ADR 0043). 확인용 pod는 받지 않습니다.
      * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
+     * 승인이 커밋되면 승인한 산출물에 ECR `release-{공개 요청 ID}` 태그를 붙입니다([ReleaseApproved], S15P31A406-445). 붙이지 못해도 승인은 그대로입니다.
      *
      * 지금 공개된 버전과 같은 버전의 요청(S15P31A406-423)은 코드가 그대로이므로 이미지·release를 바꾸지 않고(승격 커밋 없음), 승인한 요청의
      * 공개 범위(가장 최근 승인 요청의 값)와 데이터 권한만 반영합니다. 앱 DB를 쓰는 앱도 공개 DB를 새로 복제·교체하지 않고 지금 공개 DB를 그대로 씁니다
@@ -135,6 +142,7 @@ class ApprovalService(
             appDatabasePromoter.start(request, reviewer, comment, decidedAt)
             return ReviewResultResponse.of(request)
         }
+        if (decision == ReviewDecision.APPROVE) dataLakeService.check(app, request.requestedDataSources)
         request.decide(decision, reviewer, comment, decidedAt)
         if (decision == ReviewDecision.APPROVE) {
             val sameVersion = request.imageName == app.deployImageName
@@ -145,7 +153,9 @@ class ApprovalService(
                 stopped -> deployManifestService.setRunning(app, RouteEnv.PROD, running = true)
             }
             sharedDataService.applyToProd(app)
+            dataLakeService.applyToProd(app)
             accessCache.appsChanged()
+            eventPublisher.publishEvent(ReleaseApproved(checkNotNull(request.id), request.imageName))
         }
         reviewResultNotifier.notify(request, decision)
         return ReviewResultResponse.of(request)

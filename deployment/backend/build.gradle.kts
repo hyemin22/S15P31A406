@@ -134,6 +134,17 @@ dependencies {
     implementation("software.amazon.awssdk:eks") {
         exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
     }
+    // Athena 테이블 데이터 소스의 Glue 위치 확인, 앱별 Athena 작업 그룹과 하루 사용량(ADR 0043)
+    implementation("software.amazon.awssdk:glue") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    implementation("software.amazon.awssdk:athena") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
+    // 오브젝트 스토리지 업로드 차단 정책(고객 관리 IAM 정책 하나의 버전만 바꿈, ADR 0043)
+    implementation("software.amazon.awssdk:iam") {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     runtimeOnly("org.postgresql:postgresql")

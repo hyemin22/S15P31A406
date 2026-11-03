@@ -117,15 +117,16 @@ class ServiceOwnerService(
             admin.id,
             detail = "${label(previous)} → ${label(newOwner)}",
         )
-        notificationSender.send(
+        val message =
             NotificationMessage.forApp(
                 NotificationMessage.title("담당 변경", change.appName),
                 "담당 현업자가 바뀌었습니다.\n이전: ${label(previous)}\n새 담당자: ${label(newOwner)}\n변경한 관리자: ${admin.name}",
                 projectId,
-            ),
-            // 담당 변경은 이전·새 담당자에게만 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다(9.4.1).
-            NotificationRecipients(owners = listOf(previous, newOwner), redirectInactiveOwnersToAdmins = false),
-        )
+            )
+        // 담당 변경은 이전·새 담당자에게만 보냅니다. 이전 담당자가 퇴사했어도 관리자에게 돌리지 않습니다(9.4.1).
+        // 메일은 새 담당자만 받고, 이전 담당자는 할 일이 없어 플랫폼 알림만 남깁니다(S15P31A406-444).
+        notificationSender.send(message, NotificationRecipients(owners = listOf(newOwner), redirectInactiveOwnersToAdmins = false))
+        notificationSender.record(message, NotificationRecipients(owners = listOf(previous), redirectInactiveOwnersToAdmins = false))
         return newOwner
     }
 

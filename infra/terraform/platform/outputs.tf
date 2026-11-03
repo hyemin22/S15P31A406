@@ -39,6 +39,11 @@ output "s3_buckets" {
   value       = { for k, b in aws_s3_bucket.this : k => b.bucket }
 }
 
+output "launcher_bucket" {
+  description = "시작 도우미 설치기 버킷 이름 (CI 변수 LAUNCHER_S3_BUCKET, Helm global.aws.launcherBucket과 같아야 함)"
+  value       = aws_s3_bucket.launcher.bucket
+}
+
 output "route53_name_servers" {
   description = "가비아에 등록할 네임서버"
   value       = aws_route53_zone.main.name_servers
@@ -106,4 +111,24 @@ output "app_db_connect_role_arn" {
 output "ops_alerts_topic_arn" {
   description = "운영 경보(RDS 저장공간·연결 수)를 보내는 SNS 주제"
   value       = aws_sns_topic.ops_alerts.arn
+}
+
+output "data_lake_app_role_arn" {
+  description = "앱 공개 pod가 Athena·오브젝트 스토리지를 쓰는 공용 역할. 배포 플랫폼이 앱의 Pod Identity 연결에 세션 정책과 함께 넘깁니다(ADR 0043)."
+  value       = aws_iam_role.app_data.arn
+}
+
+output "data_lake_bucket" {
+  description = "회사 데이터 버킷. Athena 테이블 데이터(tables/)와 오브젝트 스토리지 데이터 소스(files/)를 둡니다(ADR 0043)."
+  value       = aws_s3_bucket.data_lake["data"].bucket
+}
+
+output "data_lake_results_bucket" {
+  description = "사용자 앱 Athena 조회 결과 버킷. 앱마다 app-<앱 ID>/ 아래에 쓰고 7일 뒤 지웁니다(ADR 0043)."
+  value       = aws_s3_bucket.data_lake["athena-results"].bucket
+}
+
+output "data_lake_upload_block_policy_arn" {
+  description = "오브젝트 스토리지 업로드 차단 정책. 배포 플랫폼이 한도를 넘은 폴더의 업로드 거부로 내용을 바꿉니다(ADR 0043)."
+  value       = aws_iam_policy.app_data_upload_block.arn
 }

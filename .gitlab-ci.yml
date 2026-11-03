@@ -314,6 +314,9 @@ image-deployment-backend:
     # 설정 없이 실행하면 size-guard는 「PGHOST 환경 변수가 없습니다」로 종료 코드 1입니다(진입점을 찾았다는 뜻).
     - docker run --rm --entrypoint java "$IMAGE" -cp /app/app.jar -Dloader.main=kr.co.gscode.deployment.appdb.guard.SizeGuardMainKt org.springframework.boot.loader.launch.PropertiesLauncher > guard.out 2>&1 || true
     - cat guard.out && grep -F "PGHOST" guard.out
+    # 공개 승인 이미지 태그 소급 적용(S15P31A406-445)도 설정 없이 실행하면 「DB_URL 환경 변수가 없습니다」로 종료 코드 1입니다.
+    - docker run --rm --entrypoint java "$IMAGE" -cp /app/app.jar -Dloader.main=kr.co.gscode.deployment.releasetag.ReleaseImageTagBackfillKt org.springframework.boot.loader.launch.PropertiesLauncher > backfill.out 2>&1 || true
+    - cat backfill.out && grep -F "DB_URL" backfill.out
   after_script:
     - docker image rm "gscode-deployment-check:$CI_JOB_ID" || true
   variables: {DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
@@ -352,7 +355,7 @@ image-ops-frontend:
         paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore]
 
 # 설치기 빌드는 master의 관련 소스 변경 시 자동, 그 외에는 수동 실행한다.
-# 검증한 설치기를 기존 비공개 guides 버킷에 발행한다.
+# 검증한 설치기를 비공개 설치기 버킷(gscode-launcher, Terraform s3.tf)에 발행한다.
 launcher-build:
   inherit:
     default: false

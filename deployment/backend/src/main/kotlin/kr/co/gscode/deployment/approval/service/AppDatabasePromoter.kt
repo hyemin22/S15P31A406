@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.AppDatabaseStatus
 import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.argocd.JobContainerState
+import kr.co.gscode.deployment.datalake.DataLakeService
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.deploy.domain.BuildLogMasker
 import kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings
@@ -27,6 +28,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.releasetag.ReleaseApproved
 import kr.co.gscode.deployment.shareddata.SharedDataService
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -60,6 +62,7 @@ data class AppDatabasePromotionStarted(
  * 5. `RESTART`: 마이그레이션이 끝나면 같은 이미지 pod가 공개 계정으로 다시 떠 Healthy가 되기를 기다립니다.
  * 6. `SWITCH_ROUTE`: 새 공개 DB를 쓰는 것으로 바꾸고(이전 공개 DB는 `RETIRED`) 공개 주소를 그 release로 돌립니다. 앱은 운영 중이 됩니다.
  * 7. `UNLOCK_WRITES`: 이전 공개 DB에서 제한 계정을 닫고 쓰기 잠금을 푼 뒤 승인(APPROVED)으로 끝내고 알립니다.
+ *    커밋되면 승인한 산출물에 ECR `release-{공개 요청 ID}` 태그를 붙입니다([ReleaseApproved], S15P31A406-445).
  *    이전 공개 DB는 S3에 백업·검증한 뒤 지우고, 심사에 쓴 테스트 DB도 지웁니다. 지우지 못하면 다음 정리에서 다시 지웁니다.
  *
  * 1~5단계에서 실패하거나 제한 시간([stepTimeout])을 넘으면 release를 테스트 DB로 되돌리고, 새 복제본을 지우고, 쓰기 잠금을 푼 뒤
@@ -80,6 +83,7 @@ class AppDatabasePromoter(
     private val eventPublisher: ApplicationEventPublisher,
     private val transactionTemplate: TransactionTemplate,
     private val sharedDataService: SharedDataService,
+    private val dataLakeService: DataLakeService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
@@ -134,13 +138,15 @@ class AppDatabasePromoter(
         val target = load(publishRequestId) ?: return
         if (target.step != PromotionStep.RESERVE_SPACE) return
 
-        // 1. 앱 DB 역할·접속 수단(멱등)과 심사한 release를 확인하고 새 공개 DB 몫을 예약합니다. 공용 데이터 권한도 먼저 줍니다.
+        // 1. 앱 DB 역할·접속 수단(멱등)과 심사한 release를 확인하고 새 공개 DB 몫을 예약합니다. 공용 데이터·Athena·오브젝트 스토리지 권한도 먼저 줍니다.
         val requested = requestedDataSources(publishRequestId)
         val sharedData = sharedDataService.releaseValue?.takeIf { sharedDataService.uses(target.app, requested) }
+        val dataLake = dataLakeService.releaseValue(target.appId)?.takeIf { dataLakeService.uses(target.app, requested) }
         val reserved =
             attempt(target, MESSAGE_RESERVE_FAILED) {
                 appDatabaseService.prepareApp(target.appId)
                 sharedDataService.prepare(target.app, requested)
+                dataLakeService.prepare(target.app, requested)
                 appDatabaseService.reserve(target.appId, AppDbEnv.PROD, publishRequestId = publishRequestId)
             } ?: return
         val previous = appDatabaseRepository.findActive(target.appId, AppDbEnv.PROD)
@@ -167,6 +173,7 @@ class AppDatabasePromoter(
                             it,
                             ReleaseDatabase(reserved.name, AppDbEnv.PROD.code),
                             sharedData,
+                            dataLake,
                         )
                     },
                 )
@@ -216,11 +223,13 @@ class AppDatabasePromoter(
                 request.completePromotion()
                 accessCache.appsChanged()
                 reviewResultNotifier.notify(request, ReviewDecision.APPROVE)
+                eventPublisher.publishEvent(ReleaseApproved(publishRequestId, request.imageName))
                 // 심사에 쓴 테스트 DB는 이제 아무 pod도 쓰지 않습니다(확인용 주소도 승격한 release를 가리킴).
                 appDatabaseRepository.findActive(target.appId, AppDbEnv.DEV)?.also { appDatabaseRepository.retire(it.id) }
             }
         log.info("공개 승인 전환을 마쳤습니다. projectId={} publishRequestId={}", target.appId, publishRequestId)
         quietly("공용 데이터 권한 맞추기", publishRequestId) { sharedDataService.syncGranted(target.appId) }
+        quietly("Athena·오브젝트 스토리지 권한 맞추기", publishRequestId) { dataLakeService.syncGranted(target.appId) }
         (retired + listOfNotNull(testDatabase)).forEach(::dropRetiredQuietly)
     }
 
@@ -346,8 +355,9 @@ class AppDatabasePromoter(
             request.failPromotion(error.take(MAX_ERROR_LENGTH))
             reviewResultNotifier.notifyPromotionFailed(request)
         }
-        // 1단계에서 먼저 준 공용 데이터 권한을 승인 전 상태(`granted_at`)로 되돌립니다. 실패하면 주기 정리가 다시 합니다.
+        // 1단계에서 먼저 준 공용 데이터·Athena·오브젝트 스토리지 권한을 승인 전 상태(`granted_at`)로 되돌립니다. 실패하면 주기 정리가 다시 합니다.
         quietly("공용 데이터 권한 되돌리기", publishRequestId) { sharedDataService.syncGranted(target.appId) }
+        quietly("Athena·오브젝트 스토리지 권한 되돌리기", publishRequestId) { dataLakeService.syncGranted(target.appId) }
     }
 
     /** 요청한 데이터 소스입니다. 트랜잭션 밖에서 쓰도록 읽어 둡니다(이름·종류·권한만 씀). */

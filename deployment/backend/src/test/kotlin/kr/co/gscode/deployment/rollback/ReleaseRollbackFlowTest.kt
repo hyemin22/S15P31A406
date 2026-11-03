@@ -14,6 +14,7 @@ import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.manifest.AppDirectory
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.manifest.ReleaseDataLake
 import kr.co.gscode.deployment.manifest.ReleaseManifest
 import kr.co.gscode.deployment.manifest.ReleaseSharedData
 import kr.co.gscode.deployment.manifest.RouteTarget
@@ -113,7 +114,13 @@ class ReleaseRollbackFlowTest(
         operatingApp()
         // 공용 데이터 권한(ADR 0041)은 버전이 아니라 앱의 지금 승인 상태라, 새 release도 지금 공개 release의 값을 이어받습니다.
         store.files["apps/$appJob/releases/$currentRelease/values.yaml"] =
-            ReleaseManifest(currentRelease, "app-$projectId", image = image('b'), sharedData = ReleaseSharedData("shared_data")).render()
+            ReleaseManifest(
+                currentRelease,
+                "app-$projectId",
+                image = image('b'),
+                sharedData = ReleaseSharedData("shared_data"),
+                dataLake = DATA_LAKE,
+            ).render()
         versions(ownerId).andExpect {
             status { isOk() }
             jsonPath("$.data.currentImageName") { value(image('b')) }
@@ -170,6 +177,7 @@ class ReleaseRollbackFlowTest(
         assertEquals(image('a'), manifest.image)
         assertNull(manifest.database)
         assertEquals(ReleaseSharedData("shared_data"), manifest.sharedData)
+        assertEquals(DATA_LAKE, manifest.dataLake, "Athena·오브젝트 스토리지 권한도 지금 승인 상태라 이어받습니다(ADR 0043).")
         assertTrue(store.files.containsKey("apps/$appJob/releases/$currentRelease/values.yaml"), "확인용 주소가 가리키는 release는 남깁니다.")
         assertEquals(2, store.commits.size, "release 추가와 주소 전환입니다.")
 
@@ -472,4 +480,8 @@ class ReleaseRollbackFlowTest(
         sql: String,
         vararg args: Any?,
     ): Long = checkNotNull(jdbcTemplate.queryForObject(sql, Long::class.java, *args))
+
+    private companion object {
+        val DATA_LAKE = ReleaseDataLake("us-east-2", "gscode-app-1", "gscode_data", "s3://gscode-athena-results-1/app-1/")
+    }
 }

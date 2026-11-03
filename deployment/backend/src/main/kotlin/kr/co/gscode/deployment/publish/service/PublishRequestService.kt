@@ -11,6 +11,7 @@ import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberStatus
 import kr.co.gscode.deployment.member.repository.MemberRepository
+import kr.co.gscode.deployment.notification.service.PublishRequestNotifier
 import kr.co.gscode.deployment.project.domain.AppStatus
 import kr.co.gscode.deployment.project.domain.AppType
 import kr.co.gscode.deployment.project.repository.AppRepository
@@ -47,6 +48,7 @@ class PublishRequestService(
     private val appDatabaseService: AppDatabaseService,
     private val deployManifestService: DeployManifestService,
     private val rollbackGuard: RollbackGuard,
+    private val publishRequestNotifier: PublishRequestNotifier,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
@@ -59,6 +61,7 @@ class PublishRequestService(
      * 「앱 전용 DB」 데이터 소스가 든 요청은 승인 때 공개 DB를 새로 만들므로, 앱 DB 공간이 모자라면 요청을 저장하기 전에 거절합니다
      * (ERR-ADB-01, [ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 13절 1차 차단). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
      * 공개 범위는 요청마다 새로 고르고, 사내 전체·부서·사용자 중 하나 이상이 있어야 합니다([resolveAccessScope], S15P31A406-418).
+     * 저장하면 관리자에게 알립니다. 중단된 앱이면 「복구 요청」으로 알립니다([PublishRequestNotifier], S15P31A406-444).
      */
     @Transactional
     fun request(
@@ -107,6 +110,7 @@ class PublishRequestService(
             } catch (e: DataIntegrityViolationException) {
                 throw pendingDuplicateError(e)
             }
+        publishRequestNotifier.notifyRequested(saved)
         return ReleaseRequestedResponse.of(saved)
     }
 

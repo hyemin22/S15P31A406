@@ -398,9 +398,11 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 
 | 변수 | 값 | 마스킹 |
 | --- | --- | --- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM 사용자 `gscode-platform-ci`(Terraform `platform-ci.tf`, 플랫폼 이미지 저장소 Push만)의 액세스 키. `aws iam create-access-key`로 발급해 변수에만 둡니다 | ✔ |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM 사용자 `gscode-platform-ci`(Terraform `platform-ci.tf`, 플랫폼 이미지 저장소 Push, 가이드 버킷 `rules/` 업로드, 설치기 버킷 `launchers/production/` 발행만)의 액세스 키. `aws iam create-access-key`로 발급해 변수에만 둡니다 | ✔ |
 | `ECR_REGISTRY` | `terraform output -raw ecr_registry` | |
 | `DEPLOY_REPO_TOKEN` | 배포 정의 저장소의 Project Access Token `gscode-platform-ci`(Maintainer, `write_repository`). `master` 보호 브랜치에 push할 수 있어야 합니다 | ✔ |
+| `RULES_BUCKET` | 가이드 버킷 이름(`terraform output -json s3_buckets`의 `guides`). 개발 규칙 업로드(10-6) | |
+| `LAUNCHER_S3_BUCKET` | 설치기 버킷 이름(`terraform output -raw launcher_bucket`, `gscode-launcher`). 차트 `global.aws.launcherBucket`과 같아야 합니다. 나머지 `LAUNCHER_*` 주소 변수는 [설치기 CI 문서](../../../tools/start-launcher/ci/README.md)를 따릅니다 | |
 
 - 되돌리기: 배포 정의 저장소에서 `platform/values.yaml`의 태그를 이전 값으로 커밋하면 Argo CD가 그 이미지로 돌아갑니다.
 - 전체를 다시 배포하려면 `master`에서 파이프라인을 수동 실행합니다(Build → Pipelines → Run pipeline). 이미 있는 이미지는 다시 만들지 않습니다.
@@ -521,7 +523,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 개발 규칙은 master에 병합될 때 GitLab CI `upload-rules`가 가이드 버킷(Terraform `s3_buckets`의 `guides`, 차트 값 `global.aws.guidesBucket`)의 `rules/`에 올립니다([ADR 0040](../02-architecture/adr/0040-rules-from-git-separate-from-jenkins.md)). 올리기 전에는 배포 플랫폼의 `get_rules`·`get_rule`이 503 `ERR-RULE-06`(개발 규칙이 아직 준비되지 않음)으로 답합니다([API 명세](../02-architecture/api-spec.md#개발-규칙-조회-구현-계약-s15p31a406-170)). 배포는 규칙과 상관없이 동작합니다.
 
-> **상태**: 운영은 2026-10-27에 이전 방식의 첫 묶음 `policy-v1.0`(`current.json`, `policies/`)을 발행했습니다(S15P31A406-280). `rules/`로 바꾼 뒤(S15P31A406-436·437) 이전 객체는 사람이 지웁니다.
+> **상태**: 운영은 2026-10-27에 이전 방식의 첫 묶음 `policy-v1.0`(`current.json`, `policies/`)을 발행했습니다(S15P31A406-280). `rules/`로 바꾼 뒤(S15P31A406-436·437) 이전 객체는 사람이 지웁니다. 2026-11-03 아래 1·2를 마쳤습니다(S15P31A406-450).
 
 1. Terraform을 적용해 CI 계정(`gscode-platform-ci`)에 `rules/` 쓰기 권한(`rules-upload`)을 줍니다(4단계와 같은 승인 절차).
 2. GitLab CI/CD 변수에 `RULES_BUCKET`(가이드 버킷 이름, 보호)을 넣습니다. AWS 키는 release와 같은 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`를 씁니다.
@@ -773,6 +775,58 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 4. 배포 정의 저장소 차트가 `sharedData`를 그리는지(ADR 0041 4절) 확인한 뒤, platform-apps 차트 값 `appDb.sharedDataDatabase`를 `gscode_data`로 넣어 배포 백엔드를 다시 배포합니다. 로그에 `앱 DB 기능을 켭니다. … sharedData=gscode_data`와 `공용 데이터 권한 정리를 시작합니다.`가 나오면 켜진 것입니다.
 
 끄려면 `appDb.sharedDataDatabase`를 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 준 권한은 그대로 남습니다. 함께 거두려면 끄기 전에 그 앱들의 공용 데이터 데이터 소스를 빼거나, 공용 데이터 DB에서 `REVOKE`로 직접 거둡니다.
+
+### 10-12. 공개 승인 이미지 태그 소급 적용 (S15P31A406-445)
+
+배포 플랫폼은 공개 승인한 ECR 산출물에 `release-{공개 요청 ID}` 태그를 붙입니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md) 흐름 5). ECR 수명 주기 정책([`ecr.tf`](../../../infra/terraform/platform/ecr.tf))은 이 태그가 붙은 이미지를 지우지 않으므로, 확인용 배포가 30번을 넘어도 롤백(DEP-12·13)할 버전이 남습니다. 이 기능 전에 승인한 요청에는 태그가 없으므로 한 번 소급해 붙입니다.
+
+1. **권한**: 배포 플랫폼 역할(`module.s3_pod_identity["guides"]`)의 정책 `app-db`에 앱 저장소(`apps/*`)의 `ecr:BatchGetImage`·`ecr:PutImage`가 있어야 합니다([`app-db.tf`](../../../infra/terraform/platform/app-db.tf)의 `ProtectAndDeleteAppImages`). 운영에 이미 있는지 먼저 봅니다. 없으면 그 정책만 적용합니다.
+
+   ```sh
+   terraform -chdir=infra/terraform/platform plan -target=aws_iam_role_policy.platform_app_db    # 바뀔 내용이 없으면 적용하지 않음
+   terraform -chdir=infra/terraform/platform apply -target=aws_iam_role_policy.platform_app_db   # 팀원 확인 뒤
+   ```
+
+2. **릴리스**: 이 기능이 들어간 배포 플랫폼을 운영에 올립니다. 이후 승인은 커밋될 때 태그를 붙이고, 붙이지 못하면 1시간마다 최근 7일 승인 요청을 다시 확인합니다(설정은 [배포 백엔드 README](../../../deployment/backend/README.md#공개-승인-이미지-태그-s15p31a406-445)). 실패하면 배포 백엔드 로그에 `공개 승인 이미지에 태그를 붙이지 못했습니다.`가 남습니다.
+3. **소급 적용**: 운영 중인 배포 플랫폼 이미지로 `gscode` Namespace에 임시 Job을 띄워, 승인된(`APPROVED`) 모든 요청에 같은 코드로 태그를 붙입니다. 먼저 미리보기로 확인하고, 팀원 확인 뒤 `--yes`로 붙입니다. 이미 붙은 태그는 건너뛰므로 다시 실행해도 됩니다. Job은 끝나면 지웁니다.
+
+   ```sh
+   bash infra/k8s/eks/release-image-tags.sh --context gscode-eks          # 미리보기(ECR·DB 읽기만)
+   bash infra/k8s/eks/release-image-tags.sh --context gscode-eks --yes    # 팀원 확인 뒤
+   ```
+
+   요청마다 `publishRequestId=… tag=release-… image=… → 결과`가 한 줄씩 나오고, 끝에 합계가 나옵니다.
+
+   | 결과 | 뜻 |
+   | --- | --- |
+   | 태그 붙일 예정 / 태그 붙임 | 미리보기에서 붙일 대상 / 붙였음 |
+   | 이미 태그 있음 | 할 일 없음 |
+   | ECR 아님, 건너뜀 | ECR digest 참조가 아닌 산출물 |
+   | 이미지 없음 | 수명 주기 정책이 이미 지운 이미지입니다. 이 버전으로는 롤백할 수 없습니다 |
+   | 저장소 없음 | 폐기해 저장소를 지운 앱 |
+   | 실패(…) | 권한(`AccessDeniedException`) 등. 하나라도 있으면 종료 코드 1입니다. 원인을 고친 뒤 다시 실행합니다 |
+
+4. **확인**: 앱 저장소 하나에서 태그를 봅니다. 수명 주기 정책 1번 규칙이 지키는 태그입니다.
+
+   ```sh
+   aws ecr describe-images --repository-name apps/<도메인>-<프로젝트 ID> --query 'imageDetails[].imageTags' --output text
+   ```
+
+### 10-13. Athena 테이블·오브젝트 스토리지 켜기 (S15P31A406-443)
+
+> 운영 상태(2026-11-03): 1(Terraform)·4(데이터 이전)를 마쳤습니다. 2(배포 정의 저장소 차트)·3(bootstrap)과 릴리스가 남았습니다. 이전 버킷 `gscode-dummy-data-<계정>`·Glue DB `gscode_dummy`·관리자 작업 그룹 `gscode-dummy`는 아직 남아 있습니다.
+
+Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된 앱에 연결합니다([ADR 0043](../02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md)). 10-10(앱 DB 기능, IAM)이 먼저 있어야 합니다. 비용은 [예산](../04-team/budget.md)의 「Athena·회사 데이터 버킷」 줄입니다.
+
+1. **Terraform**(사람이 확인 후 적용): `terraform.tfvars`의 `alarm_emails`가 하나 이상인지 확인합니다(월 예산 알림·동작이 받음). `infra/terraform/platform`에서 `terraform plan`으로 `app-data.tf`의 자원(버킷 둘, Glue DB, 역할 `gscode-app-data`와 권한 경계, 업로드 차단 정책, 배포 플랫폼 정책 `data-lake`, Athena 월 예산과 동작, 거부 정책, 예산 실행 역할)만 추가되는지 본 뒤 `-target`으로 적용합니다. `terraform output data_lake_app_role_arn`이 나오면 됩니다.
+2. **배포 정의 저장소 차트**: ADR 0043 5절(라우팅 차트의 `dataLake: true` ServiceAccount, 앱 차트의 `GSCODE_DATA_LAKE_*`)이 들어갔는지 확인합니다.
+3. **bootstrap 다시 실행**: `infra/k8s/eks/bootstrap.sh`가 Terraform 출력으로 `dataLake.roleArn`·`bucket`·`resultsBucket`·`uploadBlockPolicyArn`을 platform-apps 차트에 넣습니다. 출력이 없으면 비워 두어 기능이 꺼진 채입니다. 배포 백엔드 로그에 `Athena·오브젝트 스토리지 연결을 켭니다.`와 `Athena·오브젝트 스토리지 권한 정리를 시작합니다.`가 나오면 켜진 것입니다.
+4. **회사 데이터 옮기기**: `bash infra/terraform/data-lake-migrate.sh`로 할 일(복사할 파일, 만들 테이블과 새 위치)을 확인한 뒤 `--yes`로 실행합니다. 이전 버킷 `gscode-dummy-data-<계정>`의 파일과 Glue DB `gscode_dummy`의 테이블을 `gscode-data-<계정>`·`gscode_data`로 옮깁니다. 관리자 작업 그룹 `gscode-dummy`에서 `SELECT count(*) FROM gscode_data.<테이블>`로 확인하고, 운영 관리 데이터 소스 화면에 새 테이블명으로 등록합니다. 새 데이터는 Athena 테이블이면 `data/<테이블>/`, 파일이면 `objects/` 아래에 올립니다. GS칼텍스 제공 데이터는 저장소에 올리지 않습니다. 이전 버킷·DB는 새 쪽을 확인한 뒤 따로 승인을 받아 지웁니다.
+5. **확인**: 테스트 앱의 공개 요청을 승인한 뒤 `aws eks describe-pod-identity-association`으로 그 앱 `prod-rw` 연결의 역할이 `gscode-app-data`이고 `disableSessionTags: true`, `policy`가 있는지 봅니다. `aws athena get-work-group --work-group gscode-app-<앱 ID>`로 작업 그룹(결과 위치, 조회 1회 100MB)이 생겼는지 봅니다. 공개 pod에서 Athena 조회가 되고, 확인용 pod에는 `GSCODE_DATA_LAKE_*`가 없어야 합니다.
+6. **업로드가 막혔을 때**: 배포 플랫폼 로그 `업로드 한도를 넘어 폴더 업로드를 막습니다. folder=…`로 폴더와 이유(용량·파일 수·오늘 업로드 수)를 봅니다. 업로드 수는 다음 날 0시에 풀리고, 용량·파일 수는 그 폴더에서 필요 없는 파일과 지난 버전을 지우면 5분 안에 풀립니다. 정책 내용은 `aws iam get-policy-version`으로 볼 수 있지만 직접 고치지 않습니다(배포 플랫폼이 5분마다 덮어씀).
+7. **월 예산으로 막혔을 때**: 예산 알림 메일과 함께 공용 역할 `gscode-app-data`에 `gscode-app-data-over-budget`이 붙습니다. Cost Explorer로 원인(어느 앱 작업 그룹이 많이 썼는지, CloudWatch `AWS/Athena` `ProcessedBytes`의 `WorkGroup`별)을 확인하고, 그 앱의 데이터 소스를 빼거나 하루 한도를 낮춘 뒤 Budgets 콘솔에서 동작을 되돌리거나 `aws iam detach-role-policy --role-name gscode-app-data --policy-arn <거부 정책 ARN>`으로 뗍니다.
+
+끄려면 platform-apps 값 `dataLake.roleArn`을 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 넣은 세션 정책은 남습니다. 함께 거두려면 끄기 전에 그 앱들의 데이터 소스에서 Athena 테이블·오브젝트 스토리지를 빼 주기 정리가 앱 DB 역할로 되돌리게 합니다.
 
 ## 11. 확인
 

@@ -2,6 +2,7 @@ param(
   [ValidateSet('Start', 'Status', 'Wait', 'Cancel', 'Serve')][string]$Action = 'Start',
   [ValidateSet('features', 'data_sources', 'data_input', 'design')][string]$QuestionId = 'features',
   [string]$Selected = '',
+  [string]$OptionsPath = '',
   [string]$Custom = '',
   [string]$SessionId = '',
   [string]$SessionRoot = '',
@@ -81,9 +82,31 @@ if ($Action -eq 'Start') {
   $SessionId = [Guid]::NewGuid().ToString('N')
   $directory = Get-SelectionDirectory $SessionId
   $null = [IO.Directory]::CreateDirectory($directory)
-  $flow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../references/question-flow.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-  $step = @($flow.steps | Where-Object { $_.id -eq $QuestionId })[0]
-  $question = if ($QuestionId -eq 'data_sources') { $step.fallback } else { $step }
+  $library = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../references/selection-questions.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $question = @($library.questions | Where-Object { $_.id -eq $QuestionId })[0]
+  if ($QuestionId -eq 'features') {
+    if (-not $OptionsPath) { throw 'Dynamic feature options are required.' }
+    if (-not [IO.Path]::IsPathRooted($OptionsPath)) { throw 'Feature options path must be absolute.' }
+    $optionsPathFull = [IO.Path]::GetFullPath($OptionsPath)
+    if (-not (Test-Path -LiteralPath $optionsPathFull -PathType Leaf)) { throw 'Feature options file is missing.' }
+    $parsedOptions = Get-Content -LiteralPath $optionsPathFull -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($parsedOptions.PSObject.Properties['options']) {
+      $dynamicOptions = @($parsedOptions.options)
+    } elseif ($parsedOptions.PSObject.Properties['features']) {
+      $dynamicOptions = @($parsedOptions.features | ForEach-Object { [PSCustomObject]@{label=$_.name; value=$_.id; description=$_.description; uiType=$_.uiType} })
+    } else {
+      $dynamicOptions = @($parsedOptions)
+    }
+    if ($dynamicOptions.Count -lt 2 -or $dynamicOptions.Count -gt 4) { throw 'Feature options must contain 2 to 4 items.' }
+    $seenValues = @{}
+    foreach ($option in $dynamicOptions) {
+      if (-not $option.PSObject.Properties['label'] -or -not $option.PSObject.Properties['value'] -or -not $option.PSObject.Properties['description'] -or -not $option.PSObject.Properties['uiType']) { throw 'Feature options must contain label, value, description, and uiType.' }
+      if (-not [string]$option.value -or $seenValues.ContainsKey([string]$option.value)) { throw 'Feature option values must be unique and non-empty.' }
+      if ([string]$option.uiType -notin @('form', 'list', 'detail', 'approval', 'chart', 'cards', 'table', 'other')) { throw 'Feature option uiType is invalid.' }
+      $seenValues[[string]$option.value] = $true
+    }
+    $question.options = $dynamicOptions
+  }
   $values = @($Selected.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
   $allowed = @($question.options | ForEach-Object { $_.value })
   # An empty array emitted by an if pipeline becomes null/AutomationNull in Windows PowerShell.

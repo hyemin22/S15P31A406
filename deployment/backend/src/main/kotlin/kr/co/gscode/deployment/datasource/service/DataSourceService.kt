@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.datasource.service
 
+import kr.co.gscode.deployment.datalake.DataLakeService
 import kr.co.gscode.deployment.datasource.domain.DataSchemaFormat
 import kr.co.gscode.deployment.datasource.domain.DataSchemas
 import kr.co.gscode.deployment.datasource.domain.DataSource
@@ -27,6 +28,7 @@ class DataSourceService(
     private val dataSourceRepository: DataSourceRepository,
     private val memberRepository: MemberRepository,
     private val sharedDataService: SharedDataService,
+    private val dataLakeService: DataLakeService,
 ) {
     /** DS-01 데이터 소스 목록. 종류, 표시명 순입니다. 데이터 모양 원문은 빼고 형식만 담습니다. */
     fun list(): List<DataSourceResponse> = dataSourceRepository.findAllForList().map(DataSourceResponse::of)
@@ -38,6 +40,7 @@ class DataSourceService(
      * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02입니다.
      * 테이블명 없는 공용 PostgreSQL(앱 전용 DB)은 뜻이 모두 같아서 하나만 두고, 또 등록하면 ERR-DS-04입니다.
      * 테이블명이 있는 공용 PostgreSQL은 읽기 권한만 받고, 공용 데이터 DB에 그 테이블이 있어야 합니다([checkSharedData]).
+     * Athena 테이블은 읽기 권한만 받고, 기능이 켜져 있으면 Athena 테이블·오브젝트 스토리지가 회사 데이터 버킷 안이어야 합니다([checkDataLake]).
      */
     @Transactional
     fun create(
@@ -47,6 +50,7 @@ class DataSourceService(
         checkAdmin(memberId)
         val values = Values.of(request)
         checkSharedData(values)
+        checkDataLake(values)
         dataSourceRepository.lockForKeyCheck()
         checkDuplicated(values, exceptId = null)
 
@@ -80,6 +84,7 @@ class DataSourceService(
         val values = Values.of(request)
         val dataSource = findDataSource(dataSourceId)
         checkSharedData(values)
+        checkDataLake(values)
         dataSourceRepository.lockForKeyCheck()
         checkDuplicated(values, exceptId = dataSourceId)
 
@@ -160,6 +165,16 @@ class DataSourceService(
             ErrorCode.INVALID_REQUEST,
             listOf(ErrorResponse.FieldError("key", "공용 데이터 DB에 없는 테이블입니다. 스키마 public의 테이블 이름을 그대로 적어 주세요.")),
         )
+    }
+
+    /**
+     * Athena 테이블·오브젝트 스토리지([ADR 0043](docs/wiki/02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md))의 확인입니다.
+     * Athena 테이블은 읽기 전용이라 세부 권한은 「읽기」만 받고(`permissions`), 기능이 켜져 있으면 Glue에 있는 테이블이고 데이터가
+     * 회사 데이터 버킷 안이어야 하며, 오브젝트 스토리지는 그 버킷이어야 합니다(`key`). 모두 400입니다.
+     */
+    private fun checkDataLake(values: Values) {
+        val (field, reason) = dataLakeService.registrationProblem(values.target, values.key, values.permissions) ?: return
+        throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(ErrorResponse.FieldError(field, reason)))
     }
 
     private fun checkAdmin(memberId: Long) {

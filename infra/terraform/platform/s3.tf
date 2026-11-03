@@ -1,4 +1,4 @@
-# 용도별 S3 버킷 두 개를 만듭니다.
+# 용도별 S3 버킷 두 개(ops, guides)와 시작 도우미 설치기 버킷(launcher, 아래)을 만듭니다.
 # - ops   : 운영 관리. 배포 로그(logs/), 이전 DB 백업(backup/)·중단 백업(stopped/), 소스 아카이브(source/), 빌드 산출물(builds/)
 # - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙(rules/, master 병합 때 CI가 올림. ADR 0040), 앱 썸네일(thumbnails/)
 #   이전 규칙 묶음(current.json, policies/)은 쓰지 않으며 사람이 지웁니다(S15P31A406-437).
@@ -185,4 +185,73 @@ resource "aws_iam_role_policy" "ops_rules_management" {
   name   = "rules-management"
   role   = module.s3_pod_identity["ops"].iam_role_name
   policy = data.aws_iam_policy_document.ops_rules_management.json
+}
+
+# ---------------------------------------------------------------------------
+# 시작 도우미 설치기 전용 버킷 (ADR 0042, S15P31A406-412·450)
+# master CI가 검증한 설치기 EXE를 launchers/production/<버전>/<원본 ZIP SHA-256>/에 올리고, 배포 플랫폼이 읽어 로그인 사용자에게 전달합니다.
+# 이름은 CI 변수 LAUNCHER_S3_BUCKET과 Helm global.aws.launcherBucket(gscode-launcher)에 맞춥니다.
+# 같은 경로는 다시 쓰지 않으므로(조건부 쓰기) 수명 주기 만료를 두지 않고, 이전 버전만 30일 뒤 지웁니다.
+# ---------------------------------------------------------------------------
+
+resource "aws_s3_bucket" "launcher" {
+  bucket = "${local.name}-launcher"
+}
+
+resource "aws_s3_bucket_versioning" "launcher" {
+  bucket = aws_s3_bucket.launcher.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "launcher" {
+  bucket = aws_s3_bucket.launcher.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "launcher" {
+  bucket = aws_s3_bucket.launcher.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "launcher" {
+  bucket = aws_s3_bucket.launcher.id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+  }
+}
+
+# 배포 플랫폼(gscode-platform)이 자기 버전의 설치기를 읽습니다. 쓰기·삭제 권한은 없습니다(설치기는 CI가 올림, platform-ci.tf).
+# 서비스 계정 하나에는 Pod Identity 역할을 하나만 연결할 수 있어, 배포 플랫폼이 이미 쓰는 가이드 버킷 역할에 권한을 더합니다.
+data "aws_iam_policy_document" "platform_launcher_read" {
+  statement {
+    sid       = "ReadLauncherInstallers"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.launcher.arn}/launchers/production/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "platform_launcher_read" {
+  name   = "launcher-read"
+  role   = module.s3_pod_identity["guides"].iam_role_name
+  policy = data.aws_iam_policy_document.platform_launcher_read.json
 }

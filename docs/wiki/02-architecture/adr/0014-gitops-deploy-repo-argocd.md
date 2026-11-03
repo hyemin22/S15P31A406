@@ -76,7 +76,7 @@ gscode-deploy-manifests/
 2. 플랫폼은 앱 행을 잠그고 개발 배포 이미지를 기록한 뒤, 같은 잠금 안에서 커밋 하나로 `releases/{배포 ID}`를 추가하고 `routing.yaml`의 `dev`를 바꿉니다. 이전 개발 release가 운영 release가 아니면 같은 커밋에서 지웁니다.
 3. Argo CD가 커밋을 반영해 개발 pod를 띄우거나, 정적 앱의 개발 주소를 새 S3 경로로 바꿉니다.
 4. 승인(APR-03)하면 플랫폼이 커밋 하나로 `routing.yaml`의 `prod`를 심사한 배포 ID로 바꾸고 이전 운영 release를 지웁니다. 승격 직후 `dev`도 그 release를 계속 가리키므로 `app.develop_image_name`은 바뀌지 않습니다.
-5. 승인한 산출물에는 ECR에서 `release-{공개 요청 ID}` 태그를 하나 더 붙입니다. ECR 수명 주기 정책은 이 태그가 붙은 산출물을 지우지 않습니다.
+5. 승인한 산출물에는 ECR에서 `release-{공개 요청 ID}` 태그를 하나 더 붙입니다. ECR 수명 주기 정책은 이 태그가 붙은 산출물을 지우지 않습니다. 2026-11-03에 구현했습니다([갱신](#갱신-2026-11-03-공개-승인-이미지-태그-구현)).
 
 ### 커밋 규칙
 
@@ -125,10 +125,22 @@ Jenkins 빌드가 성공한 것만으로는 성공이 아닙니다. 마지막 �
 
 - Jenkins 파이프라인에서 `Deploy Dev` 단계를 빼고, 정적 앱은 `Push Image` 단계에서 OCI 아티팩트 Push와 S3 업로드를 함께 합니다(S15P31A406-52). 웹훅의 `imageName`은 digest 참조로 채웁니다.
 - 플랫폼에 GitLab 배포 정의 저장소 쓰기 토큰, Argo CD 읽기 전용 토큰, ECR 태그 추가 권한(Pod Identity)이 필요합니다.
-- Terraform: 정적 파일 버킷(`static.tf`), Jenkins의 그 버킷 업로드 권한, `release-` 태그 보존 규칙, Gateway ALB의 DNS 레코드를 추가했습니다(적용 전). "최신 30개 보관" 규칙만 있으면 개발 배포를 30번 넘게 했을 때 운영 중인 이미지가 지워지므로, 승인할 때 `release-` 태그를 붙이는 기능이 필요합니다(아직 없음).
+- Terraform: 정적 파일 버킷(`static.tf`), Jenkins의 그 버킷 업로드 권한, `release-` 태그 보존 규칙, Gateway ALB의 DNS 레코드를 추가했습니다(적용 전). "최신 30개 보관" 규칙만 있으면 개발 배포를 30번 넘게 했을 때 운영 중인 이미지가 지워지므로, 승인할 때 `release-` 태그를 붙이는 기능이 필요합니다(2026-11-03 구현, [갱신](#갱신-2026-11-03-공개-승인-이미지-태그-구현)).
 - 운영 EKS 설치(AWS Load Balancer Controller, Envoy Gateway, Argo CD, ALB Ingress, 루트 Application)는 `infra/k8s/eks`에 있습니다(적용 전, [순서](../../../infra/k8s/README.md)).
 - 배포 정의 저장소가 클러스터 상태의 원본이 됩니다. 사람이 이 저장소를 직접 고치지 않습니다. 고쳐야 하면 플랫폼 기능으로 만듭니다.
 - 앱마다 Namespace를 두는 결정은 개발·공개 Namespace 분리 계획(S15P31A406-55)을 대체합니다.
 - 지운 release의 S3 정적 파일은 남습니다. 정리는 폐기 자원 정리(S15P31A406-123)에서 다룹니다.
 - 롤백(DEP-13)은 ECR의 이전 산출물로 release를 새로 추가하고 `prod`를 바꾸는 방식으로 할 수 있습니다.
 - [ADR 0011](0011-promote-dev-pod-on-approval.md)의 미결 "승격 직후 개발 주소가 무엇을 가리킬지"는 흐름 4번으로 정합니다.
+
+## 갱신 (2026-11-03): 공개 승인 이미지 태그 구현
+
+흐름 5번을 S15P31A406-445로 구현했습니다. 공개 버전 롤백(DEP-12·13, [ADR 0035](0035-app-database-rds-iam-versioned-clone.md) 18절)이 예전 승인 산출물로 되돌리므로, 그 이미지가 수명 주기 정책의 「최신 30개」 규칙에 지워지면 롤백이 실패하기 때문입니다.
+
+- **위치**: 배포 플랫폼(`kr.co.gscode.deployment.releasetag`)입니다. 승인 시점과 공개 요청 ID를 아는 곳이 플랫폼이고, 이미 쓰는 AWS SDK ECR 모듈(`software.amazon.awssdk:ecr`, 중단 이미지 보호 태그와 같은 것)로 충분해 새 라이브러리·ADR이 필요 없습니다. Jenkins는 승인 뒤에 돌지 않으므로 맡기지 않았습니다.
+- **시점**: 앱 DB 전환이 없는 승인(APR-03)은 승인 트랜잭션이 커밋된 뒤, 앱 DB 공개 승인 전환([ADR 0035](0035-app-database-rds-iam-versioned-clone.md) 6절)은 전환을 마쳐 `APPROVED`가 커밋된 뒤입니다. 전환이 실패한 요청(`PROMOTION_FAILED`)에는 붙이지 않습니다. 같은 산출물을 다시 승인한 요청(S15P31A406-423)도 새 요청 ID의 태그를 하나 더 붙입니다(이미지 하나에 태그 여러 개).
+- **방식**: 다시 빌드하지 않고 `BatchGetImage`로 digest의 manifest를 읽어 `PutImage`로 태그만 더합니다. `PutImage`에 digest를 함께 넘겨 다른 이미지가 생기지 않게 하고, 멀티 아키텍처 목록·OCI 형식을 그대로 받도록 받을 형식을 모두 적습니다. 같은 태그가 이미 그 이미지에 있으면 성공으로 봅니다(`IMMUTABLE` 저장소의 `ImageAlreadyExists`·`ImageTagAlreadyExists` 포함).
+- **실패 처리**: 태그는 별도 스레드에서 붙이고, 실패해도 승인은 그대로입니다. 경고 로그를 남기고, 1시간마다 최근 7일 안에 승인된 요청을 모두 다시 확인해 빠진 태그를 붙입니다(`RELEASE_IMAGE_TAG_RETRY_INTERVAL`·`RELEASE_IMAGE_TAG_RETRY_WINDOW`). 배포 플랫폼이 다시 떠 잃은 작업도 이 재시도가 붙입니다. 태그 여부는 ECR 자체가 기록이므로 DB 스키마를 바꾸지 않았습니다.
+- **로컬 E2E**: 산출물이 Harbor에 있으므로 ECR digest 참조(`<계정>.dkr.ecr.<리전>.amazonaws.com/apps/...@sha256:...`)가 아니면 건너뜁니다. 기능 플래그 `RELEASE_IMAGE_TAG_ENABLED`(기본 `true`)로 끌 수도 있습니다.
+- **권한**: 배포 플랫폼 Pod Identity 역할의 정책 `app-db`에 이미 있는 앱 저장소(`apps/*`)의 `ecr:BatchGetImage`·`ecr:PutImage`(중단 이미지 보호용, `ProtectAndDeleteAppImages`)를 함께 씁니다. 새 IAM 작업은 없습니다.
+- **소급 적용**: 이 기능 전에 승인한 요청은 같은 코드(`ReleaseImageTagBackfillKt`)를 운영 배포 플랫폼 이미지의 임시 Job으로 돌려 붙입니다. 기본은 미리보기이고 `--yes`일 때만 붙입니다([운영 매뉴얼 10-12](../../03-conventions/aws-infra-setup.md#10-12-공개-승인-이미지-태그-소급-적용-s15p31a406-445)). 이미 지워진 이미지는 「이미지 없음」으로 알려 줍니다.

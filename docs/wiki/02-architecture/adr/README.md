@@ -57,3 +57,4 @@
 | [0040](0040-rules-from-git-separate-from-jenkins.md) | 개발 규칙은 Git에서 고쳐 CI가 S3에 올리고, Jenkins 검사와 완전히 나눈다 | ✅ 채택 |
 | [0041](0041-shared-data-database.md) | 회사 데이터는 같은 RDS의 읽기 전용 공용 데이터 DB에 두고, 공개 승인된 앱의 공개 제한 계정에만 데이터 소스로 받은 테이블의 읽기 권한을 준다 | 💬 제안 |
 | [0042](0042-unified-nsis-start-installer.md) | Windows 시작 도우미를 단일 NSIS 설치 프로그램으로 제공한다 | 💬 제안 (S15P31A406-412 로컬 구현·검증) |
+| [0043](0043-athena-s3-pod-identity-session-policy.md) | Athena 테이블·오브젝트 스토리지는 공용 역할 하나에 앱별 Pod Identity 세션 정책을 넣어, 공개 승인된 앱의 공개 pod에만 준다 | 💬 제안 (S15P31A406-443, Terraform·데이터 이전 적용 2026-11-03, 기능은 릴리스 뒤 켬) |

@@ -159,7 +159,7 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   return {
     kind: 'link',
     // 담당자가 스스로 운영을 중지한 앱은 고칠 문제가 없으므로 「다시 배포」라고 부릅니다(S15P31A406-240).
-    label: stopped && !app.stop?.byOwner ? '고쳐서 다시 배포' : devDeployLabel.value,
+    label: stopped && app.stop?.byAdmin ? '고쳐서 다시 배포' : devDeployLabel.value,
     to: { name: 'dev-deploy', params },
     icon: 'rocket-01',
   }

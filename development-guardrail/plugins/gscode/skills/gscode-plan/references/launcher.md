@@ -26,7 +26,7 @@ Windows에서 시작 요청의 「시작 도우미 정보(JSON)」에 root가 �
 
 ## 생성 후 기획서 보존
 
-create_project가 성공해 실제 projectId가 생기면, 이번에 직접 저장한 기획서의 절대 경로와 프로젝트 번호로 Save-PlanHandoff.ps1 -ProjectId <번호> -PlanPath <기획서>를 호출한다. 인자는 PowerShell 변수로 넘기며 명령어 문자열을 조합하지 않는다. 기획만 저장했거나 생성 응답이 불확실하면 호출하지 않는다. 이 단계는 Clone·코드 작성·Codex 실행을 하지 않는다. 실패하면 기획서는 원래 위치에 보존하고 자동 전달을 준비하지 못했다고 알린다.
+create_project가 성공해 실제 projectId가 생기면, 이번에 직접 저장한 기획서의 절대 경로와 프로젝트 번호로 Save-PlanHandoff.ps1 -ProjectId <번호> -PlanPath <기획서>를 호출한다. 인자는 PowerShell 변수로 넘기며 명령어 문자열을 조합하지 않는다. 기획만 저장했거나 생성 응답이 불확실하면 호출하지 않는다. 이 단계는 Clone·코드 작성·Codex 실행을 하지 않는다. 실패하면 기획서는 원래 위치에 보존하고 기획서를 다음 개발 대화로 전달하지 못했다고 알린다.
 
 ## 초대 수락 후
 
