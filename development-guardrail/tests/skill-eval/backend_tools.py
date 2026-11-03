@@ -75,7 +75,8 @@ def enum_values(src, name):
     if not match:
         return None
     body = strip_comments(src[match.end():src.index("}", match.end())]).split(";")[0]
-    return [re.match(r"\w+", v.strip()).group(0) for v in body.split(",") if v.strip()]
+    # 값마다 생성자 인자가 여럿일 수 있어(`DEV_DEPLOY(InquiryCategory.PLATFORM, "확인용 배포")`) 괄호 · 문자열 밖의 쉼표로 나눕니다.
+    return [re.match(r"\w+", v).group(0) for v in split_top(body)]
 
 
 def schema(src, kotlin_type):

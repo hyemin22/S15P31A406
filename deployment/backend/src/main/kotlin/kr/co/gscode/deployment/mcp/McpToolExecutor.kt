@@ -67,8 +67,10 @@ class McpToolExecutor(
             restClient
                 .method(tool.httpMethod)
                 .uri(java.net.URI.create(uri))
-                .headers { headers -> forwardedHeaders.forEach { (name, value) -> headers.set(name, value) } }
-                .apply { if (body != null) contentType(MediaType.APPLICATION_JSON).body(jsonMapper.writeValueAsString(body)) }
+                .headers { headers ->
+                    forwardedHeaders.forEach { (name, value) -> headers.set(name, value) }
+                    headers.set(CLIENT_HEADER, CLIENT_MCP)
+                }.apply { if (body != null) contentType(MediaType.APPLICATION_JSON).body(jsonMapper.writeValueAsString(body)) }
                 .accept(MediaType.APPLICATION_JSON)
                 .exchange { _, response ->
                     val text = response.bodyTo(String::class.java).orEmpty()
@@ -212,6 +214,10 @@ class McpToolExecutor(
 
         /** API로 넘길 요청 헤더입니다. 운영은 Bearer 토큰, local 프로필은 임시 회원 헤더(`X-Member-Id`)를 씁니다. */
         val FORWARDED_HEADERS = listOf(HttpHeaders.AUTHORIZATION, "X-Member-Id")
+
+        /** MCP 도구가 부른 API 요청에 붙이는 헤더입니다. 문의 접수(INQ-01)가 접수 경로(`MCP`)를 남길 때 씁니다. 권한 판단에는 쓰지 않습니다. */
+        const val CLIENT_HEADER = "X-GSCode-Client"
+        const val CLIENT_MCP = "mcp"
     }
 }
 
