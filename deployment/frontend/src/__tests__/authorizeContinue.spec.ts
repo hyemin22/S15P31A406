@@ -90,4 +90,47 @@ describe('AI 도구 연결 중 로그인 뒤 돌아갈 주소', () => {
     expect(navigate).not.toHaveBeenCalled()
     session.dispose()
   })
+
+  describe('운영 관리에서 로그인하러 온 경우(S15P31A406-431)', () => {
+    const OPS = 'https://admin.gscode.localhost:5174'
+    const SERVICE = `${OPS}/services/12?tab=errors#top`
+
+    it('운영 관리와 출처가 같은 주소만 받는다', () => {
+      expect(authorizeContinueUrl(SERVICE, AUTH, OPS)).toBe(SERVICE)
+      expect(authorizeContinueUrl(`${OPS}/`, AUTH, `${OPS}/`)).toBe(`${OPS}/`)
+      expect(authorizeContinueUrl('https://admin.gscode.localhost/services', AUTH, OPS)).toBeNull()
+      expect(authorizeContinueUrl('http://admin.gscode.localhost:5174/services', AUTH, OPS)).toBeNull()
+      expect(authorizeContinueUrl('https://admin.gscode.localhost:5174.attacker.example/', AUTH, OPS)).toBeNull()
+      expect(authorizeContinueUrl('https://user@admin.gscode.localhost:5174/', AUTH, OPS)).toBeNull()
+      expect(authorizeContinueUrl('/services/12', AUTH, OPS)).toBeNull()
+      // 운영 관리 주소가 없거나 https가 아니면 받지 않습니다.
+      expect(authorizeContinueUrl(SERVICE, AUTH, '')).toBeNull()
+      expect(authorizeContinueUrl('http://admin.example/', AUTH, 'http://admin.example')).toBeNull()
+    })
+
+    it('로그인을 마치면 관리자도 앱 관리 대신 보던 운영 관리 화면으로 돌아간다', async () => {
+      const session = createSession(AUTH)
+      session.initialized.value = true
+      const navigate = vi.fn<(url: string) => void>()
+
+      expect(
+        await checkAccess(
+          session,
+          { name: 'auth', meta: {}, query: { continue: SERVICE } },
+          AUTH,
+          navigate,
+          OPS,
+        ),
+      ).toBe(true)
+
+      loggedIn(session)
+      session.info.value!.roles = ['ADMIN']
+      expect(
+        await checkAccess(session, { name: 'auth-callback', meta: {} }, AUTH, navigate, OPS),
+      ).toBe(false)
+      expect(navigate).toHaveBeenCalledTimes(1)
+      expect(navigate).toHaveBeenCalledWith(SERVICE)
+      session.dispose()
+    })
+  })
 })

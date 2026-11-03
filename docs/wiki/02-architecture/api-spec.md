@@ -53,7 +53,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 1. 토큰 없이 `/mcp`를 부르면 401과 `WWW-Authenticate: Bearer resource_metadata="<배포 플랫폼 주소>/.well-known/oauth-protected-resource/mcp"`를 받습니다.
 2. 도구는 보호 자원 메타데이터(RFC 9728: `resource`=`<배포 플랫폼 주소>/mcp`, `authorization_servers`=[인증 서버], `scopes_supported`=[`mcp`])와 인증 서버 메타데이터를 읽고, 동적 클라이언트 등록(RFC 7591)으로 자신을 등록합니다. 공개 클라이언트(`token_endpoint_auth_method`=`none`)만 받고, 리다이렉트 주소는 루프백 http(`localhost`, `127.0.0.1`, `[::1]`)만 최대 5개입니다.
-3. 도구가 브라우저로 인가 요청을 엽니다. 인가 코드 + PKCE(S256)만 받고 `resource`는 MCP 자원이어야 합니다. 인증 서버는 브라우저 세션 쿠키(`__Host-gscode_browser`)로 로그인한 사용자를 알아보고, 로그인 전이면 포털 `/login?continue=<인가 주소>`로 보냅니다. 포털은 SSO 로그인 뒤 그 주소로 돌아갑니다(인증 서버의 `/oauth2/authorize` 주소만, 10분 동안 sessionStorage에 보관).
+3. 도구가 브라우저로 인가 요청을 엽니다. 인가 코드 + PKCE(S256)만 받고 `resource`는 MCP 자원이어야 합니다. 인증 서버는 브라우저 세션 쿠키(`__Host-gscode_browser`)로 로그인한 사용자를 알아보고, 로그인 전이면 포털 `/login?continue=<인가 주소>`로 보냅니다. 포털은 SSO 로그인 뒤 그 주소로 돌아갑니다(인증 서버의 `/oauth2/authorize` 주소와 운영 관리 출처의 주소만, 10분 동안 sessionStorage에 보관. 운영 관리 주소는 S15P31A406-431).
 4. 인증 서버가 포털 동의 화면 `/oauth/consent?client_id&scope&state`로 보냅니다. 동의하면 포털이 `client_id`, `state`, `scope`를 인증 서버 `/oauth2/authorize`로 form POST하고, 거절하면 `scope` 없이 보내 도구가 `access_denied`를 받습니다.
 5. 도구는 localhost 콜백으로 받은 코드를 PKCE와 함께 `/oauth2/token`에서 바꿉니다.
    - 액세스 토큰: 플랫폼 JWT(RS256, 15분, `sub`=회원 ID, `roles`, `sid`=연결 ID, `aud`=`<배포 플랫폼 주소>/mcp`)
