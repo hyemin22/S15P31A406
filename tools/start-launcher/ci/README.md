@@ -14,7 +14,7 @@ master push에서 도우미·NSIS·플러그인·아이콘·관련 빌드 설정
 
 | 위치 | 설정 | 내용 |
 | --- | --- | --- |
-| GitLab CI | `LAUNCHER_S3_BUCKET` | 운영 배포 서버의 `RULES_BUCKET`과 같은 버킷 이름 |
+| GitLab CI·배포 서버 | `LAUNCHER_S3_BUCKET` | 전용 버킷 `gscode-launcher`. 서버는 Helm `global.aws.launcherBucket`에서 전달 |
 | GitLab CI | `LAUNCHER_PORTAL_URL` | 서버 `MCP_PORTAL_URL`과 같은 운영 HTTPS 주소 |
 | GitLab CI | `LAUNCHER_MCP_URL` | 서버 `MCP_RESOURCE_URL`과 같은 운영 HTTPS 주소 |
 | GitLab CI | `LAUNCHER_GITLAB_URL` | 서버 `GITLAB_BASE_URL`과 같은 HTTPS 주소 |
@@ -25,10 +25,10 @@ GitLab 변수는 보호된 master에서 접근할 수 있게 설정한다. URL�
 
 ## 저장 위치
 
-Terraform `s3.tf`의 **guides 버킷**을 사용한다. 플랫폼 Helm은 이를 `RULES_BUCKET`으로 배포 서버에 전달하고, `gscode-platform` Pod Identity에는 해당 버킷 읽기 권한이 설정되어 있다. S3는 EKS 내부가 아닌 별도 AWS 서비스다. 실제 운영 버킷명은 환경 값으로만 설정한다.
+설치기 전용 버킷 `gscode-launcher`를 사용한다. CI 변수와 Helm `global.aws.launcherBucket`을 같은 이름으로 맞춘다. 기존 규칙·썸네일의 `RULES_BUCKET`은 변경하지 않는다. 배포 서버의 Pod Identity에는 전용 버킷 `launchers/production/*`의 `s3:GetObject` 권한이 필요하고, CI에는 같은 경로의 `s3:PutObject`·`s3:GetObject` 권한이 필요하다. 기존 guides 버킷 권한으로 전용 버킷에도 접근할 수 있다고 가정하지 않는다. 실제 버킷 생성·권한 적용은 담당자가 수행한다.
 
 ```text
-s3://<운영 RULES_BUCKET>/launchers/production/1.0.0/<원본 ZIP SHA-256>/
+s3://gscode-launcher/launchers/production/1.0.0/<원본 ZIP SHA-256>/
   GSCode-Setup-1.0.0.exe
   GSCode-Setup-1.0.0.json
   release.json
@@ -44,7 +44,7 @@ s3://<운영 RULES_BUCKET>/launchers/production/1.0.0/<원본 ZIP SHA-256>/
 
 로그인한 사용자가 기존 `/api/v1/plugins/gscode/download?format=exe`를 호출한다. 서버는 자기 JAR의 도우미 버전과 원본 ZIP SHA-256으로 S3 키를 계산한다. 완료 마커와 메타데이터·환경 주소·두 버전·파일 체크섬을 검증한 후 EXE를 API 응답으로 전달한다. 버킷은 비공개이며 브라우저에 S3 URL·AWS 키를 주지 않는다. 이전 서버 인스턴스도 자기 묶음의 파일을 읽으므로 배포 전환 중 버전이 섞이지 않는다.
 
-운영에는 기존 `RULES_BUCKET`·AWS 리전·Pod Identity만 사용하므로 다운로드용 추가 버킷 설정은 필요 없다. 로컬에서 `LAUNCHER_INSTALLER_PATH` 또는 `gscode.launcher.installer-path`를 지정하면 기존 로컬 EXE·JSON을 우선 읽는다. 파일 누락·미완료 발행·권한 문제·체크섬 불일치는 503으로 응답하며 다른 버전을 대신 내려주지 않는다. 서버가 새 설치기를 빌드하지는 않는다.
+운영은 `LAUNCHER_S3_BUCKET`과 기존 AWS 리전·인증 설정을 사용한다. 전용 버킷이 미설정된 기존 환경만 `RULES_BUCKET`으로 호환한다. 전용 버킷을 지정한 뒤에는 누락·권한 오류가 나도 다른 버킷으로 대체하지 않는다. 로컬 `LAUNCHER_INSTALLER_PATH`는 기존 EXE·JSON을 우선 읽는다. 파일 누락·미완료 발행·권한 문제·체크섬 불일치는 503이며 서버가 설치기를 빌드하지 않는다.
 
 ## 검증 범위
 

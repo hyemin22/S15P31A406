@@ -34,6 +34,8 @@ global:
     # 정적 앱 버킷(배포 플랫폼이 프로젝트를 지울 때 파일 정리), 가이드라인·규칙 버킷(bootstrap.sh)
     staticBucket: ""
     guidesBucket: ""
+    # 시작 도우미 설치기 전용 버킷. CI의 LAUNCHER_S3_BUCKET과 같아야 합니다.
+    launcherBucket: gscode-launcher
     # 운영 관리 버킷(폐기 전 앱 백업, bootstrap.sh). 비우면 가이드 버킷 이름에서 만듭니다(_helpers.tpl platform-apps.opsBackupEnv).
     opsBucket: ""
   jwt:

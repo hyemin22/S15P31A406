@@ -19,6 +19,7 @@ class S3LauncherInstallerStoreTest {
     private val exe = byteArrayOf(1, 2, 3)
     private val objects = mutableMapOf<String, ByteArray>()
     private val requested = mutableListOf<String>()
+    private var expectedBucket = "guides-test"
     private val client =
         object : S3Client {
             override fun serviceName() = "s3"
@@ -26,7 +27,7 @@ class S3LauncherInstallerStoreTest {
             override fun close() = Unit
 
             override fun getObject(request: GetObjectRequest): ResponseInputStream<GetObjectResponse> {
-                assertEquals("guides-test", request.bucket())
+                assertEquals(expectedBucket, request.bucket())
                 requested += request.key()
                 val data = checkNotNull(objects[request.key()])
                 return ResponseInputStream(
@@ -61,6 +62,16 @@ class S3LauncherInstallerStoreTest {
         requested.clear()
         assertFails { store.get("1.0.0", hash) }
         assertEquals(listOf("$base/release.json"), requested)
+    }
+
+    @Test
+    fun usesDedicatedBucketWithoutChangingRulesBucket() {
+        fixture()
+        expectedBucket = "launcher-test"
+        val properties = RuleStorageProperties(bucket = "guides-test")
+        val dedicated = S3LauncherInstallerStore(properties, mapper, bucket = expectedBucket) { client }
+        assertContentEquals(exe, dedicated.get("1.0.0", hash).executable)
+        assertEquals("guides-test", properties.bucket)
     }
 
     @Test

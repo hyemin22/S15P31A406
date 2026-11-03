@@ -365,7 +365,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 GUIDE-05의 선택 쿼리는 `format=zip|exe`(기본 zip), `client=codex|claude`(ZIP 기본 codex), `includeDocker=true|false`(ZIP 기본 false)입니다. 기존 ZIP은 client별 CMD와 고정한 설치 옵션을 유지합니다. 공통 EXE는 도구·Docker 선택에 관계없이 같은 파일이며 NSIS에서 설치 항목을 고릅니다. 등록하지 않은 format은 400(ERR-COMMON-01)입니다. 두 형식 모두 실제 파일 전체의 SHA-256을 X-Content-SHA256으로 반환합니다.
 
-`format=exe`는 로컬 `gscode.launcher.installer-path`가 지정되면 EXE·같은 이름의 JSON을 읽고, 미지정 시 기존 RULES_BUCKET의 `launchers/production/<도우미 버전>/<원본 ZIP SHA-256>/`에서 읽습니다. S3는 release.json 완료 마커를 먼저 확인합니다. 환경 주소·두 버전·원본 ZIP·EXE 체크섬이 모두 일치해야 인증된 사용자에게 제공합니다. 미설정·누락·미완료·손상·불일치는 ERR-PLUGIN-02(503)입니다. 파일명은 `GSCode-Setup-<도우미 버전>.exe`, Content-Type은 application/vnd.microsoft.portable-executable입니다. 요청 중 컴파일하지 않으며 S3 URL·AWS 자격 증명을 브라우저에 노출하지 않습니다. 공개 API 계약과 MCP 제외 사유는 유지합니다.
+`format=exe`는 로컬 `gscode.launcher.installer-path`가 지정되면 EXE·같은 이름의 JSON을 읽고, 미지정 시 LAUNCHER_S3_BUCKET(미설정 환경은 RULES_BUCKET)의 `launchers/production/<도우미 버전>/<원본 ZIP SHA-256>/`에서 읽습니다. S3는 release.json 완료 마커를 먼저 확인합니다. 환경 주소·두 버전·원본 ZIP·EXE 체크섬이 모두 일치해야 인증된 사용자에게 제공합니다. 미설정·누락·미완료·손상·불일치는 ERR-PLUGIN-02(503)입니다. 파일명은 `GSCode-Setup-<도우미 버전>.exe`, Content-Type은 application/vnd.microsoft.portable-executable입니다. 요청 중 컴파일하지 않으며 S3 URL·AWS 자격 증명을 브라우저에 노출하지 않습니다. 공개 API 계약과 MCP 제외 사유는 유지합니다.
 
 GUIDE-04에는 기존 `version`(AI 플러그인 버전)과 별도로 `launcherVersion`(도우미 버전), `installerDownloadPath`(`/api/v1/plugins/gscode/download?format=exe`)를 추가합니다. 기존 `downloadPath`는 ZIP 경로로 유지합니다.
 
