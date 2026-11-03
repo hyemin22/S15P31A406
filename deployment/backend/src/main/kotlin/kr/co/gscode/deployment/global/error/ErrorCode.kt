@@ -32,6 +32,7 @@ enum class ErrorCode(
     THUMBNAIL_CAPTURE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-PROJ-11", "화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요."),
     THUMBNAIL_CAPTURE_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-PROJ-12", "확인용 배포가 없어 화면을 찍을 수 없습니다. 먼저 개발 배포를 해 주세요."),
     THUMBNAIL_CAPTURE_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "ERR-PROJ-13", "방금 화면 촬영을 요청했습니다. 잠시 뒤 다시 시도해 주세요."),
+    APP_NOT_OPERATING(HttpStatus.CONFLICT, "ERR-PROJ-14", "운영 중인 앱만 운영을 중지할 수 있습니다."),
 
     MEMBER_LOOKUP_TOO_MANY(HttpStatus.TOO_MANY_REQUESTS, "ERR-SCOPE-01", "사용자 확인을 너무 자주 했습니다. 1분 뒤 다시 시도해 주세요."),
 
