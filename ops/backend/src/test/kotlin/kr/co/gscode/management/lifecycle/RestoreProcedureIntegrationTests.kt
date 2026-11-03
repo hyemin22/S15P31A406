@@ -95,8 +95,8 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
             Notice(
                 ownerId,
                 "[비활성 복구] app-1",
-                "관리자가 백업으로 복구했습니다. 앱은 중단 상태이고, 재시작하면 다시 쓸 수 있습니다.\n" +
-                    "복구한 관리자: admin\n삭제 예정일: 2027-01-18",
+                "관리자가 삭제된 앱을 되살렸습니다. 아직 중단 상태이고, 관리자가 다시 열면 쓸 수 있습니다.\n" +
+                    "2027-01-18에 다시 삭제됩니다.",
             ),
             notices().single(),
         )
@@ -144,8 +144,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
                 Notice(
                     adminId,
                     "[비활성 복구 실패] app-1",
-                    "실패 단계: 데이터 복구\n원인: 백업으로 데이터를 되살리지 못했습니다\n" +
-                        "앱은 비활성 상태로 남아 있고, 백업 삭제일 전날까지 다시 복구할 수 있습니다.",
+                    "백업 복구에 실패해 비활성 상태로 남았습니다.\n원인: 백업으로 데이터를 되살리지 못했습니다 (데이터 복구)",
                 ),
             ),
             notices(),

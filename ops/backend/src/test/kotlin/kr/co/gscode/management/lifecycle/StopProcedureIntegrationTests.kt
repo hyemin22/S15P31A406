@@ -355,11 +355,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                     Notice(
                         ownerId,
                         "[중단] app-1",
-                        "관리자가 중단했습니다.\n중단한 관리자: admin\n사유: 미사용\n" +
-                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
-                            "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
-                            "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영됩니다. " +
-                            "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
+                        "관리자가 중단했습니다.\n사유: 미사용\n2027-01-18에 삭제됩니다.\n" +
+                            "다시 쓰려면 문제를 고쳐 확인용 배포를 한 뒤 공개 요청을 올리세요.",
                     ),
                 ),
                 notices(),
@@ -377,10 +374,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                     Notice(
                         ownerId,
                         "[중단] app-1",
-                        "담당자가 운영을 중지했습니다.\n사유: 미사용\n" +
-                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
-                            "할 일: 다시 운영하려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. " +
-                            "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
+                        "운영을 중지했습니다.\n사유: 미사용\n2027-01-18에 삭제됩니다.\n" +
+                            "다시 쓰려면 확인용 배포를 한 뒤 공개 요청을 올리세요.",
                     ),
                 ),
                 notices(),
@@ -394,8 +389,8 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
             stop(1, actorId = null)
 
             assertEquals(listOf(ownerId), notices().map { it.recipientId })
-            assertTrue(notices().all { it.title == "[중단] app-1" && it.content.contains("30일간 사용되지 않아") })
-            assertTrue(notices().single().content.contains("확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. 코드를 고치지 않아도 됩니다."))
+            assertTrue(notices().all { it.title == "[중단] app-1" && it.content.contains("오래 쓰지 않아 중단했습니다.") })
+            assertTrue(notices().single().content.contains("확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다."))
         }
 
         @Test
@@ -435,7 +430,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
 
             val notice = notices().single()
             assertEquals("[중단 실패] app-1 — 수동 조치 필요", notice.title)
-            assertTrue(notice.content.contains("자동 재시도를 멈췄습니다"))
+            assertTrue(notice.content.startsWith("자동 중단이 3번 실패해 멈췄습니다. 직접 중단하거나 사용 기간을 연장하세요.\n실패 단계: "))
             // 사람이 손대야 풀리므로 관리자 Teams에 보낸다(S15P31A406-444).
             assertEquals(
                 listOf(setOf(TeamsWorkflowChannel.NAME)),

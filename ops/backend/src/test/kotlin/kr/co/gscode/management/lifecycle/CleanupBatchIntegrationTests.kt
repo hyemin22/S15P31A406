@@ -125,9 +125,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
                 notices(),
             )
             assertEquals(
-                "app-1을(를) 30일간 사용하지 않으면 2026-10-27에 앱 DB를 백업한 뒤 중단합니다.\n마지막 접속: 2026-09-27\n" +
-                    "계속 쓰려면 중단 예정일 전에 앱에 접속하거나 사용 기간을 연장하세요. " +
-                    "중단 후 90일이 지나면 저장소·이미지·백업과 전용 리소스를 영구 삭제합니다.",
+                "2026-10-27에 중단됩니다.\n계속 쓰려면 그 전에 앱에 접속하거나 사용 기간을 연장하세요.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
         }
@@ -288,10 +286,8 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
                 notices(),
             )
             assertEquals(
-                "app-1을(를) 2026-10-27에 영구 삭제합니다.\n" +
-                    "저장소·이미지·백업과 전용 리소스를 삭제하면 복구할 수 없습니다.\n" +
-                    "계속 쓰려면 삭제 예정일 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드를 고치지 않아도 됩니다. " +
-                    "확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
+                "2026-10-27에 삭제됩니다. 삭제되면 되살릴 수 없습니다.\n" +
+                    "계속 쓰려면 그 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
         }
