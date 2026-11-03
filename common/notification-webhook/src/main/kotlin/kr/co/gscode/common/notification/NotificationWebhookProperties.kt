@@ -10,7 +10,7 @@ import java.time.Duration
  * @property outlook Outlook 메일 워크플로 webhook 설정. URL을 비우면 Outlook 발송을 건너뜁니다.
  * @property webBaseUrl 알림 링크가 가리키는 화면 주소(운영 관리는 운영 관리 화면, 배포 플랫폼은 포털). Teams 카드의 버튼과 Outlook 메일의 링크가
  *   알림 링크(`/services/12`, `/apps/3` 등) 앞에 붙입니다.
- * @property linkLabel Teams 카드 버튼과 Outlook 메일 링크의 글자(예: `운영 관리에서 열기`)
+ * @property linkLabel Teams 카드 버튼과 Outlook 메일 링크의 글자(예: `자세히 보기`, `포털에서 열기`)
  * @property retry 외부 채널 실패 시 재시도. 기능 명세서 9.4.1은 1분 간격 3회입니다.
  */
 @ConfigurationProperties("gscode.notification")

@@ -91,7 +91,8 @@ class ReviewResultWebhookTest(
             val mail = received.single().body
             assertEquals("requester@example.com;owner@example.com", mail.path("to").asString(), action)
             assertEquals(title, mail.path("subject").asString(), action)
-            assertTrue(mail.path("body").asString().contains("<a href=\"$link\">포털에서 열기</a>"), action)
+            assertTrue(mail.path("body").asString().contains("<a href=\"$link\" style="), action)
+            assertTrue(mail.path("body").asString().contains(">포털에서 열기</a>"), action)
             assertTrue(mail.path("body").asString().contains(content.substringBefore("\n")), action)
         }
     }
@@ -123,7 +124,7 @@ class ReviewResultWebhookTest(
                     .asSequence()
                     .map { it.path("text").asString() }
                     .toList()
-            assertEquals(title, texts.first(), title)
+            assertEquals(listOf("GSCode", title), texts.take(2), title)
             assertTrue(texts.contains("받는 사람: admin"), title)
             assertEquals(
                 listOf(adminId to "/approvals/$requestId"),

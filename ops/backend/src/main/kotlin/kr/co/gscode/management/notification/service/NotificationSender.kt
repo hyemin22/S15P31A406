@@ -59,7 +59,7 @@ class NotificationSender(
         val (portalOwners, adminOwners) = owners.partition { message.usesOwnerUrl(it) }
         if (adminOwners.isNotEmpty()) publish(message, message.url, adminOwners, adminOwners, OutlookWorkflowChannel.NAME)
         if (portalOwners.isNotEmpty()) {
-            publish(message, portalLink(message.ownerUrl), portalOwners, portalOwners, OutlookWorkflowChannel.NAME)
+            publish(message, portalLink(message.ownerUrl), portalOwners, portalOwners, OutlookWorkflowChannel.NAME, PORTAL_LINK_LABEL)
         }
         return saved
     }
@@ -70,9 +70,10 @@ class NotificationSender(
         named: List<Member>,
         mailed: List<Member>,
         channel: String,
+        linkLabel: String? = null,
     ) = eventPublisher.publishEvent(
         NotificationSentEvent(
-            ExternalMessage(message.title, message.content, url, named.map { it.name }, mailed.map { it.email }),
+            ExternalMessage(message.title, message.content, url, named.map { it.name }, mailed.map { it.email }, linkLabel),
             setOf(channel),
         ),
     )
@@ -123,6 +124,11 @@ class NotificationSender(
         val needAdmins = recipients.admins || (recipients.redirectInactiveOwnersToAdmins && ownerLeft)
         val admins = if (needAdmins) memberRepository.findAllByRoleAndStatus(MemberRole.ADMIN, MemberStatus.ACTIVE) else emptyList()
         return activeOwners to admins
+    }
+
+    private companion object {
+        /** 담당자 메일의 링크 글자. 설정의 링크 글자(`자세히 보기`)는 관리자가 여는 운영 관리 링크용입니다. */
+        const val PORTAL_LINK_LABEL = "포털에서 열기"
     }
 }
 
