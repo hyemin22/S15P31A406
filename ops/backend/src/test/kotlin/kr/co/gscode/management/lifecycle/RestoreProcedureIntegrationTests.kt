@@ -80,7 +80,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
     }
 
     @Test
-    fun `마지막 비활성화의 백업으로 데이터를 되살려 중단 상태로 돌리고 담당자와 관리자에게 알린다`() {
+    fun `마지막 비활성화의 백업으로 데이터를 되살려 중단 상태로 돌리고 담당자에게만 알린다`() {
         val appId = disposedApp(backupKey = "backup/1/20261001003000.dump")
 
         restore(appId)
@@ -91,15 +91,14 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
         )
         assertEquals(AppStatus.STOPPED, status(appId))
         assertEquals("RESTORED" to "backup/1/20261001003000.dump", lastEvent(appId).let { it.type to it.backupKey })
-        assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
         assertEquals(
             Notice(
-                adminId,
+                ownerId,
                 "[비활성 복구] app-1",
                 "관리자가 백업으로 복구했습니다. 앱은 중단 상태이고, 재시작하면 다시 쓸 수 있습니다.\n" +
                     "복구한 관리자: admin\n삭제 예정일: 2027-01-18",
             ),
-            notices().single { it.recipientId == adminId },
+            notices().single(),
         )
     }
 

@@ -113,16 +113,16 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class OwnerNotice {
         @Test
-        fun `미접속 23일째 앱의 담당자와 관리자에게 중단을 예고하고 중단 예정일을 미접속 30일째로 기록한다`() {
+        fun `미접속 23일째 앱의 담당자에게만 중단을 예고하고 중단 예정일을 미접속 30일째로 기록한다`() {
             val due = insertApp(lastAccessDaysAgo = 23)
             insertApp(lastAccessDaysAgo = 22)
 
             batch().run(today)
 
-            assertEquals(listOf(Event(due, "OWNER_NOTIFIED", "수신: 담당자 owner·관리자", today.plusDays(7))), events())
+            assertEquals(listOf(Event(due, "OWNER_NOTIFIED", "수신: 담당자 owner", today.plusDays(7))), events())
             assertEquals(
-                listOf(Notice(adminId, "[중단 예고] app-1"), Notice(ownerId, "[중단 예고] app-1")),
-                notices().sortedBy { it.recipientId },
+                listOf(Notice(ownerId, "[중단 예고] app-1")),
+                notices(),
             )
             assertEquals(
                 "app-1을(를) 30일간 사용하지 않으면 2026-10-27에 앱 DB를 백업한 뒤 중단합니다.\n마지막 접속: 2026-09-27\n" +
@@ -138,7 +138,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
             batch().run(today)
 
-            assertEquals(listOf(Event(appId, "OWNER_NOTIFIED", "수신: 담당자 owner·관리자", today.plusDays(7))), events())
+            assertEquals(listOf(Event(appId, "OWNER_NOTIFIED", "수신: 담당자 owner", today.plusDays(7))), events())
         }
 
         @Test
@@ -163,7 +163,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             batch().run(today)
 
             assertEquals(1, events().size)
-            assertEquals(2, notices().size)
+            assertEquals(1, notices().size)
         }
     }
 
@@ -274,7 +274,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class NoticeAndDispose {
         @Test
-        fun `중단 83일째에 담당자와 관리자에게 삭제를 한 번 예고한다`() {
+        fun `중단 83일째에 담당자에게만 삭제를 한 번 예고하고 확인용 배포로 미루는 방법을 안내한다`() {
             val due = stoppedApp(stoppedDaysAgo = 83)
             val notYet = stoppedApp(stoppedDaysAgo = 82)
 
@@ -284,13 +284,14 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(due).map { it.type })
             assertEquals(listOf("STOPPED"), events(notYet).map { it.type })
             assertEquals(
-                listOf(Notice(adminId, "[삭제 예고] app-1"), Notice(ownerId, "[삭제 예고] app-1")),
-                notices().sortedBy { it.recipientId },
+                listOf(Notice(ownerId, "[삭제 예고] app-1")),
+                notices(),
             )
             assertEquals(
                 "app-1을(를) 2026-10-27에 영구 삭제합니다.\n" +
                     "저장소·이미지·백업과 전용 리소스를 삭제하면 복구할 수 없습니다.\n" +
-                    "계속 쓰려면 삭제 예정일 전에 관리자에게 복구를 요청하세요.",
+                    "계속 쓰려면 삭제 예정일 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드를 고치지 않아도 됩니다. " +
+                    "확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
         }
@@ -358,7 +359,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             batch().run(today)
 
             assertEquals(Event(appId, "DISPOSE_NOTIFIED", null, null), events(appId).last())
-            assertEquals(2, notices().size)
+            assertEquals(1, notices().size)
         }
 
         @Test
@@ -388,8 +389,8 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf("DISPOSED", "DISPOSE_NOTIFIED"), events(notYet).map { it.type })
             // 결과 알림은 비동기 삭제 절차가 보내고, 백업 삭제일은 backup/ 수명 주기라 미루지 않는다.
             assertEquals(
-                listOf(Notice(adminId, "[삭제 예고] app-2"), Notice(ownerId, "[삭제 예고] app-2")),
-                notices().sortedBy { it.recipientId },
+                listOf(Notice(ownerId, "[삭제 예고] app-2")),
+                notices(),
             )
         }
 

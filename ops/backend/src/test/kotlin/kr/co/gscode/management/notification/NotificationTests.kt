@@ -97,13 +97,34 @@ class NotificationTests {
     @Nested
     inner class Recipients {
         @Test
-        fun `담당자와 관리자에게 보내면 각자 플랫폼 알림이 남고 외부 채널에는 한 번 게시한다`() {
+        fun `담당자와 관리자에게 보내면 각자 플랫폼 알림이 남고 관리자 몫은 Teams에, 담당자 몫은 메일로 보낸다`() {
             sender.send(message(), NotificationRecipients(owners = listOf(owner), admins = true))
 
             assertEquals(setOf(owner.id, admin.id), notificationRepository.findAll().map { it.recipient.id }.toSet())
-            assertEquals(1, fakeChannel.sent.size)
-            assertEquals(listOf("담당자", "관리자"), fakeChannel.sent.single().recipientNames)
-            assertEquals(listOf("m1001@example.com", "m9001@example.com"), fakeChannel.sent.single().recipientEmails)
+            val (teams, mail) = sentEvents()
+            assertEquals(setOf(TeamsWorkflowChannel.NAME), teams.channels)
+            assertEquals(listOf("관리자"), teams.message.recipientNames)
+            assertEquals(emptyList(), teams.message.recipientEmails)
+            assertEquals(setOf(OutlookWorkflowChannel.NAME), mail.channels)
+            assertEquals(listOf("담당자"), mail.message.recipientNames)
+            assertEquals(listOf("m1001@example.com"), mail.message.recipientEmails)
+        }
+
+        @Test
+        fun `관리자만 받으면 Teams에만 게시하고 메일은 보내지 않는다`() {
+            sender.send(message(), NotificationRecipients(admins = true))
+
+            val event = applicationEvents.stream(NotificationSentEvent::class.java).toList().single()
+            assertEquals(setOf(TeamsWorkflowChannel.NAME), event.channels)
+            assertEquals(listOf("관리자"), event.message.recipientNames)
+        }
+
+        @Test
+        fun `플랫폼 알림만 남기면 외부 채널로 보내지 않는다`() {
+            sender.record(message(), NotificationRecipients(owners = listOf(owner), admins = true))
+
+            assertEquals(2, notificationRepository.count())
+            assertEquals(0, applicationEvents.stream(NotificationSentEvent::class.java).count())
         }
 
         @Test
@@ -113,6 +134,15 @@ class NotificationTests {
             sender.send(message(), NotificationRecipients(owners = listOf(left)))
 
             assertEquals(listOf(admin.id), notificationRepository.findAll().map { it.recipient.id })
+            // 돌린 몫은 관리자 몫이라 Teams로 갑니다.
+            assertEquals(
+                setOf(TeamsWorkflowChannel.NAME),
+                applicationEvents
+                    .stream(NotificationSentEvent::class.java)
+                    .toList()
+                    .single()
+                    .channels,
+            )
         }
 
         @Test
@@ -138,57 +168,60 @@ class NotificationTests {
     @Nested
     inner class OwnerLink {
         @Test
-        fun `담당자는 포털 링크를, 관리자는 운영 관리 링크를 받고 Outlook 메일은 나눠 보낸다`() {
+        fun `담당자는 포털 링크를, 관리자는 운영 관리 링크를 받는다`() {
             sender.send(appMessage(), NotificationRecipients(owners = listOf(owner), admins = true))
 
             assertEquals(
                 mapOf(owner.id to "/apps/1", admin.id to "/services/1"),
                 notificationRepository.findAll().associate { it.recipient.id to it.url },
             )
-            val (all, owners) = sentEvents()
-            // Teams·Outlook(관리자): 받는 사람 모두를 적고 운영 관리 링크, 메일은 관리자만
-            assertEquals(null, all.channels)
-            assertEquals("/services/1", all.message.url)
-            assertEquals(listOf("담당자", "관리자"), all.message.recipientNames)
-            assertEquals(listOf("m9001@example.com"), all.message.recipientEmails)
+            val (teams, mail) = sentEvents()
+            // Teams(관리자): 운영 관리 링크
+            assertEquals(setOf(TeamsWorkflowChannel.NAME), teams.channels)
+            assertEquals("/services/1", teams.message.url)
             // Outlook(담당자): 포털 주소
-            assertEquals(setOf(OutlookWorkflowChannel.NAME), owners.channels)
-            assertEquals("https://portal.example/apps/1", owners.message.url)
-            assertEquals(listOf("m1001@example.com"), owners.message.recipientEmails)
+            assertEquals(setOf(OutlookWorkflowChannel.NAME), mail.channels)
+            assertEquals("https://portal.example/apps/1", mail.message.url)
+            assertEquals(listOf("m1001@example.com"), mail.message.recipientEmails)
         }
 
         @Test
-        fun `담당자만 받으면 Teams에는 한 번 게시하고 메일은 담당자에게 포털 링크로만 보낸다`() {
+        fun `담당자만 받으면 Teams에는 게시하지 않고 메일만 포털 링크로 보낸다`() {
             sender.send(appMessage(), NotificationRecipients(owners = listOf(owner)))
 
-            val (teams, owners) = sentEvents()
-            assertEquals(setOf(TeamsWorkflowChannel.NAME), teams.channels)
-            assertEquals(listOf("담당자"), teams.message.recipientNames)
-            assertEquals(setOf(OutlookWorkflowChannel.NAME), owners.channels)
-            assertEquals("https://portal.example/apps/1", owners.message.url)
+            val event = applicationEvents.stream(NotificationSentEvent::class.java).toList().single()
+            assertEquals(setOf(OutlookWorkflowChannel.NAME), event.channels)
+            assertEquals(listOf("담당자"), event.message.recipientNames)
+            assertEquals("https://portal.example/apps/1", event.message.url)
         }
 
         @Test
-        fun `관리자인 담당자는 운영 관리 링크를 받고 발송을 나누지 않는다`() {
-            sender.send(appMessage(), NotificationRecipients(owners = listOf(admin), admins = true))
+        fun `관리자인 담당자는 메일도 운영 관리 링크로 받는다`() {
+            sender.send(appMessage(), NotificationRecipients(owners = listOf(admin)))
 
             assertEquals(listOf("/services/1"), notificationRepository.findAll().map { it.url })
             val event = applicationEvents.stream(NotificationSentEvent::class.java).toList().single()
-            assertEquals(null, event.channels)
+            assertEquals(setOf(OutlookWorkflowChannel.NAME), event.channels)
             assertEquals("/services/1", event.message.url)
         }
 
         private fun appMessage() = NotificationMessage.forApp("[중단] 매출 대시보드", "관리자가 중단했습니다.", 1)
-
-        private fun sentEvents(): Pair<NotificationSentEvent, NotificationSentEvent> {
-            val events = applicationEvents.stream(NotificationSentEvent::class.java).toList()
-            assertEquals(2, events.size)
-            return events[0] to events[1]
-        }
     }
 
+    private fun sentEvents(): Pair<NotificationSentEvent, NotificationSentEvent> {
+        val events = applicationEvents.stream(NotificationSentEvent::class.java).toList()
+        assertEquals(2, events.size)
+        return events[0] to events[1]
+    }
+
+    /** 담당자에게만 보내 메일(Outlook)로 가는 알림을 가짜 채널이 받게 합니다. */
     @Nested
     inner class ExternalChannel {
+        @BeforeEach
+        fun actAsOutlook() {
+            fakeChannel.channelName = OutlookWorkflowChannel.NAME
+        }
+
         @Test
         fun `호출한 트랜잭션이 롤백되면 플랫폼 알림도 외부 채널 발송도 없다`() {
             transactionTemplate.executeWithoutResult { status ->
@@ -198,6 +231,13 @@ class NotificationTests {
 
             assertEquals(0, notificationRepository.count())
             assertTrue(fakeChannel.sent.isEmpty())
+        }
+
+        @Test
+        fun `담당자에게 보낸 알림은 메일 채널로 간다`() {
+            sender.send(message(), NotificationRecipients(owners = listOf(owner)))
+
+            assertEquals(listOf("m1001@example.com"), fakeChannel.sent.single().recipientEmails)
         }
 
         @Test
@@ -459,7 +499,8 @@ class NotificationTests {
 
     /** 외부 채널 대신 받은 알림을 기록합니다. [failTimes]만큼 먼저 실패합니다. */
     class RecordingChannel : ExternalNotificationChannel {
-        override val name = "FAKE"
+        var channelName = "FAKE"
+        override val name get() = channelName
         override val enabled = true
         val sent = CopyOnWriteArrayList<ExternalMessage>()
         var attempts = 0
@@ -472,6 +513,7 @@ class NotificationTests {
         }
 
         fun reset() {
+            channelName = "FAKE"
             sent.clear()
             attempts = 0
             failTimes = 0

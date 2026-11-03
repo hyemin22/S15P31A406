@@ -124,12 +124,12 @@ class CleanupBatch(
                 LifecycleEvent(
                     app = app,
                     type = LifecycleEventType.OWNER_NOTIFIED,
-                    // 수신자를 남긴다(0.3). 담당자가 퇴사했으면 알림은 관리자에게 간다.
+                    // 수신자를 남긴다(0.3). 담당자가 퇴사했으면 알림은 관리자에게 간다. 관리자는 운영 관리 화면으로 보므로 함께 받지 않는다(S15P31A406-444).
                     detail =
                         if (ownerRetired) {
                             "수신: 관리자(담당자 퇴사, 담당 변경 또는 연장 필요)"
                         } else {
-                            "수신: 담당자 ${app.owner.name}·관리자"
+                            "수신: 담당자 ${app.owner.name}"
                         },
                     respondUntil = respondUntil,
                 ),
@@ -147,7 +147,7 @@ class CleanupBatch(
                         "중단 후 90일이 지나면 저장소·이미지·백업과 전용 리소스를 영구 삭제합니다.",
                     appId,
                 ),
-                NotificationRecipients(owners = listOf(app.owner), admins = true),
+                NotificationRecipients(owners = listOf(app.owner)),
             )
         }
     }
@@ -170,10 +170,11 @@ class CleanupBatch(
                     NotificationMessage.title("삭제 예고", app.name),
                     "${app.name}을(를) ${state.nextStageOn}에 영구 삭제합니다.\n" +
                         "저장소·이미지·백업과 전용 리소스를 삭제하면 복구할 수 없습니다.\n" +
-                        "계속 쓰려면 삭제 예정일 전에 관리자에게 복구를 요청하세요.",
+                        "계속 쓰려면 삭제 예정일 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드를 고치지 않아도 됩니다. " +
+                        "확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
                     appId,
                 ),
-                NotificationRecipients(owners = listOf(app.owner), admins = true),
+                NotificationRecipients(owners = listOf(app.owner)),
             )
         }
     }

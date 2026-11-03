@@ -41,7 +41,8 @@ class DisposeProcedure(
                 "저장소·이미지·백업과 앱 전용 리소스를 삭제했습니다. 복구할 수 없습니다.",
                 operation.appId,
             ),
-            NotificationRecipients(owners = listOf(app.owner), admins = true),
+            // 삭제는 담당자만 받는다. 관리자는 운영 관리 화면으로 본다(S15P31A406-444).
+            NotificationRecipients(owners = listOf(app.owner)),
         )
         return Completion(purged = true)
     }
