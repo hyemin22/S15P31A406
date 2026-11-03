@@ -53,8 +53,8 @@ class RestoreProcedure(
         notificationSender.send(
             NotificationMessage.forApp(
                 NotificationMessage.title("비활성 복구", app.name),
-                "관리자가 백업으로 복구했습니다. 앱은 중단 상태이고, 재시작하면 다시 쓸 수 있습니다.\n" +
-                    "복구한 관리자: ${actor?.name ?: "-"}\n삭제 예정일: ${LocalDate.now(clock).plusDays(STOPPED_DAYS)}",
+                "관리자가 삭제된 앱을 되살렸습니다. 아직 중단 상태이고, 관리자가 다시 열면 쓸 수 있습니다.\n" +
+                    "${LocalDate.now(clock).plusDays(STOPPED_DAYS)}에 다시 삭제됩니다.",
                 operation.appId,
             ),
             // 복구한 관리자는 화면에서 결과를 보므로 담당자만 받는다(S15P31A406-444).

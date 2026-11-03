@@ -59,7 +59,14 @@ class NotificationSender(
         val (portalOwners, adminOwners) = owners.partition { message.usesOwnerUrl(it) }
         if (adminOwners.isNotEmpty()) publish(message, message.url, adminOwners, adminOwners, OutlookWorkflowChannel.NAME)
         if (portalOwners.isNotEmpty()) {
-            publish(message, portalLink(message.ownerUrl), portalOwners, portalOwners, OutlookWorkflowChannel.NAME, PORTAL_LINK_LABEL)
+            publish(
+                message.copy(content = message.ownerContent ?: message.content),
+                portalLink(message.ownerUrl),
+                portalOwners,
+                portalOwners,
+                OutlookWorkflowChannel.NAME,
+                PORTAL_LINK_LABEL,
+            )
         }
         return saved
     }
@@ -110,7 +117,7 @@ class NotificationSender(
                 Notification(
                     it,
                     message.title,
-                    message.content,
+                    if (message.usesOwnerUrl(it)) message.ownerContent ?: message.content else message.content,
                     if (message.usesOwnerUrl(it)) message.ownerUrl else message.url,
                 )
             },
@@ -137,12 +144,15 @@ class NotificationSender(
  *
  * @property url 운영 관리 화면 안의 경로(예: `/services/12`). 관리자가 받는 링크입니다.
  * @property ownerUrl 관리자가 아닌 담당자가 받는 포털 화면 안의 경로(예: `/apps/12`). null이면 모두 [url]을 받습니다.
+ * @property ownerContent 담당자용 내용. 관리자와 담당자가 함께 받는 알림(장애·복구)에서 담당자에게 기술적인 설명 없이 보낼 때 줍니다.
+ *   [ownerUrl]을 받는 사람(관리자가 아닌 담당자)이 받고, null이면 [content]를 씁니다(S15P31A406-432).
  */
 data class NotificationMessage(
     val title: String,
     val content: String,
     val url: String? = null,
     val ownerUrl: String? = null,
+    val ownerContent: String? = null,
 ) {
     /** 이 받는 사람에게 담당자용 링크를 줄지입니다. 운영 관리 화면을 열 수 없는(관리자가 아닌) 사람이 받습니다. */
     fun usesOwnerUrl(member: Member): Boolean = ownerUrl != null && member.role != MemberRole.ADMIN
@@ -156,7 +166,8 @@ data class NotificationMessage(
             title: String,
             content: String,
             projectId: Long,
-        ): NotificationMessage = NotificationMessage(title, content, "/services/$projectId", "/apps/$projectId")
+            ownerContent: String? = null,
+        ): NotificationMessage = NotificationMessage(title, content, "/services/$projectId", "/apps/$projectId", ownerContent)
 
         /** 기능 명세서 9.4.1의 제목 형식 `[종류] {앱}` 또는 `[종류] {앱} ({환경})`입니다. */
         fun title(

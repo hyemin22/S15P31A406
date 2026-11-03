@@ -208,6 +208,22 @@ class NotificationTests {
             assertEquals("/services/1", event.message.url)
         }
 
+        @Test
+        fun `담당자용 내용이 있으면 담당자는 플랫폼 알림과 메일 모두 그 내용을, 관리자는 원래 내용을 받는다`() {
+            sender.send(
+                NotificationMessage.forApp("[장애] 매출 대시보드 (PROD)", "검사 주소 http://x · 감지 10:01", 1, "공개 주소가 열리지 않습니다."),
+                NotificationRecipients(owners = listOf(owner), admins = true),
+            )
+
+            assertEquals(
+                mapOf(owner.id to "공개 주소가 열리지 않습니다.", admin.id to "검사 주소 http://x · 감지 10:01"),
+                notificationRepository.findAll().associate { it.recipient.id to it.content },
+            )
+            val (teams, mail) = sentEvents()
+            assertEquals("검사 주소 http://x · 감지 10:01", teams.message.content)
+            assertEquals("공개 주소가 열리지 않습니다.", mail.message.content)
+        }
+
         private fun appMessage() = NotificationMessage.forApp("[중단] 매출 대시보드", "관리자가 중단했습니다.", 1)
     }
 

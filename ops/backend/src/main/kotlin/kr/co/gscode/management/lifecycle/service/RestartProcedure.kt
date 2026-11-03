@@ -80,6 +80,7 @@ class RestartProcedure(
                 NotificationMessage.title("재시작 실패", app.name),
                 "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n앱은 중단 상태로 남아 있습니다.",
                 operation.appId,
+                "관리자가 앱을 다시 열지 못했습니다. 앱은 계속 중단 상태입니다.",
             ),
             NotificationRecipients(owners = listOf(app.owner), admins = true),
         )
@@ -94,7 +95,7 @@ class RestartProcedure(
         notificationSender.send(
             NotificationMessage.forApp(
                 NotificationMessage.title("재시작", app.name),
-                "관리자가 재시작했습니다.\n재시작한 관리자: ${actor?.name ?: "-"}\n사용 기한: ${expiresAt.atZoneSameInstant(clock.zone).toLocalDate()}",
+                "관리자가 앱을 다시 열었습니다. 지금부터 쓸 수 있습니다.\n사용 기한: ${expiresAt.atZoneSameInstant(clock.zone).toLocalDate()}",
                 operation.appId,
             ),
             // 재시작한 관리자는 화면에서 결과를 보므로 담당자만 받는다(S15P31A406-444).

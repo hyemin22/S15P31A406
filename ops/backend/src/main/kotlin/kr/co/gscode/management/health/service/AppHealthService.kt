@@ -131,12 +131,15 @@ class AppHealthService(
                     NotificationMessage.title("장애", app.name, target.env.name),
                     "검사 주소 $url · 감지 ${format(at)} · 마지막 정상 ${alert.lastHealthyAt?.let(::format) ?: "없음"}",
                     target.appId,
+                    "${addressLabel(target.env)}가 ${format(at)}부터 열리지 않습니다.\n" +
+                        (if (target.env == AppEnv.PROD) "관리자에게도 알렸습니다. " else "") + "다시 열리면 알려 드립니다.",
                 )
             is HealthAlert.Recovered ->
                 NotificationMessage.forApp(
                     NotificationMessage.title("복구", app.name, target.env.name),
                     "검사 주소 $url · 복구 ${format(at)} · 장애 지속 ${durationText(alert.unhealthySince, at)}",
                     target.appId,
+                    "${addressLabel(target.env)}가 ${format(at)}에 다시 열렸습니다.",
                 )
         }
 
@@ -150,6 +153,9 @@ class AppHealthService(
         } else {
             NotificationRecipients(listOf(app.owner), redirectInactiveOwnersToAdmins = false)
         }
+
+    /** 담당자용 장애·복구 알림의 주소 이름입니다. 포털 화면의 「공개 주소」「확인용 주소」와 맞춥니다. */
+    private fun addressLabel(env: AppEnv): String = if (env == AppEnv.PROD) "공개 주소" else "확인용 주소"
 
     private fun format(at: OffsetDateTime): String = at.atZoneSameInstant(clock.zone).format(TIME_FORMAT)
 
