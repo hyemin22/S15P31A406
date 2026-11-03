@@ -229,6 +229,50 @@ class UserManagementTests {
     }
 
     @Test
+    fun adminChangesProjectLimitWithoutEndingSessions() {
+        val developer = login("developer")
+        val admin = privileged("admin")
+        val id = memberId("developer")
+        val previousEpoch = epoch(id)
+
+        fun changeLimit(
+            token: String,
+            target: Long,
+            body: String,
+        ) = mvc.patch("/api/v1/users/" + target + "/project-limit") {
+            header("Authorization", "Bearer " + token)
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+        mvc
+            .get("/api/v1/users/" + id) { header("Authorization", "Bearer " + admin.accessToken) }
+            .andExpect { jsonPath("$.data.projectLimit") { value(5) } }
+        changeLimit(developer.accessToken, id, "{\"projectLimit\":10}").andExpect { status { isForbidden() } }
+        changeLimit(admin.accessToken, id, "{\"projectLimit\":10}").andExpect {
+            status { isOk() }
+            jsonPath("$.data.userId") { value(id) }
+            jsonPath("$.data.projectLimit") { value(10) }
+        }
+        assertEquals(10, jdbc.queryForObject("SELECT project_limit FROM member WHERE member_id = ?", Int::class.java, id))
+        assertEquals(previousEpoch, epoch(id))
+        decoder.decode(developer.accessToken)
+        // 자기 상한도 바꿀 수 있고, 0은 새 프로젝트를 막는 값입니다.
+        changeLimit(admin.accessToken, memberId("admin"), "{\"projectLimit\":0}").andExpect { status { isOk() } }
+        for (body in listOf("{\"projectLimit\":-1}", "{\"projectLimit\":101}", "{}")) {
+            changeLimit(admin.accessToken, id, body).andExpect {
+                status { isBadRequest() }
+                jsonPath("$.error.code") { value("ERR-COMMON-01") }
+                jsonPath("$.error.fields[0].field") { value("projectLimit") }
+            }
+        }
+        changeLimit(admin.accessToken, Long.MAX_VALUE, "{\"projectLimit\":3}").andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code") { value("ERR-USER-01") }
+        }
+    }
+
+    @Test
     fun concurrentDemotionsLeaveOneAdminAndRejectRevokedActor() {
         val first = privileged("first")
         val second = privileged("second")

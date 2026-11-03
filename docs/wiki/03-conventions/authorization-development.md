@@ -24,17 +24,18 @@
 
 ## 사용자 관리 API
 
-세 API 모두 Bearer 플랫폼 JWT와 ADMIN 권한이 필요합니다. 요청 헤더의 사용자 ID·역할을 직접 신뢰하지 않습니다.
+네 API 모두 Bearer 플랫폼 JWT와 ADMIN 권한이 필요합니다. 요청 헤더의 사용자 ID·역할을 직접 신뢰하지 않습니다.
 
 | Method | 경로 | 입력·응답 |
 | --- | --- | --- |
 | GET | `/api/v1/users` | keyword(이름·이메일 부분 검색, 최대 100자), role, page(기본 1), size(기본 20, 최대 100). `{data: [...], page, totalCount}` |
 | GET | `/api/v1/users/{userId}` | `{data: 사용자}` |
 | PATCH | `/api/v1/users/{userId}/role` | 본문 `{"role":"REVIEWER"}`. 변경 후 `{data: 사용자}` |
+| PATCH | `/api/v1/users/{userId}/project-limit` | 본문 `{"projectLimit":10}`(0~100). 변경 후 `{data: 사용자}`. 로그인은 유지하며 자기 상한도 바꿀 수 있습니다 |
 
-사용자 응답: `userId`, `name`, `email`, `role`, `status`, `identityProvider`, `createdAt`, `updatedAt`. `identityProvider`는 로그인한 Entra 테넌트(`CORP`·`DEV`)로, 회원 식별자의 `tid`로 정하며 옛 형식이거나 지금 설정에 없는 테넌트면 `null`입니다(S15P31A406-366). 일시는 ISO 8601 `+09:00`이며 세션 폐기 표식·SSO 식별자·토큰은 노출하지 않습니다. 목록은 사용자 ID 오름차순이고 검색어의 `%`, `_`는 일반 문자입니다.
+사용자 응답: `userId`, `name`, `email`, `role`, `status`, `identityProvider`, `projectLimit`, `createdAt`, `updatedAt`. `projectLimit`은 담당할 수 있는 폐기되지 않은 프로젝트 개수(기본 5)입니다. `identityProvider`는 로그인한 Entra 테넌트(`CORP`·`DEV`)로, 회원 식별자의 `tid`로 정하며 옛 형식이거나 지금 설정에 없는 테넌트면 `null`입니다(S15P31A406-366). 일시는 ISO 8601 `+09:00`이며 세션 폐기 표식·SSO 식별자·토큰은 노출하지 않습니다. 목록은 사용자 ID 오름차순이고 검색어의 `%`, `_`는 일반 문자입니다.
 
-- 400: `ERR-COMMON-01` 요청 형식·페이지 오류, `ERR-USER-02` 지원하지 않는 역할. 가능한 경우 `error.fields`에 필드와 사유를 제공합니다.
+- 400: `ERR-COMMON-01` 요청 형식·페이지 오류·프로젝트 상한 범위 밖, `ERR-USER-02` 지원하지 않는 역할. 가능한 경우 `error.fields`에 필드와 사유를 제공합니다.
 - 401: 미인증·만료·폐기된 세션. 역할 변경 잠금 대기 중 호출자의 권한이 회수되어도 401입니다.
 - 403: `ERR-COMMON-03` 관리자 권한 없음, `ERR-USER-04` 자기 역할 변경.
 - 404: `ERR-USER-01` 사용자 없음.

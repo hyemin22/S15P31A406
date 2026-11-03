@@ -1,4 +1,4 @@
-// 사용자 · 역할(USER-01~03) API. 플랫폼 API 명세서의 USER가 기준입니다(docs/wiki/02-architecture/api-spec.md).
+// 사용자 · 역할(USER-01~03, USER-06) API. 플랫폼 API 명세서의 USER가 기준입니다(docs/wiki/02-architecture/api-spec.md).
 // 사용자 API는 운영 관리 백엔드가 아니라 인증 서버에 있으므로 /api 상대 경로가 아니라 인증 서버 주소로 부릅니다.
 // 로그인 토큰을 받는 auth/session.ts와 같은 주소(VITE_AUTH_BASE_URL)이고, 인증 서버 CORS가 운영 관리 출처를 허용합니다.
 import { request } from '@/api/client'
@@ -23,6 +23,8 @@ export interface ManagedUser {
   status: UserStatus
   /** 회원 식별자의 테넌트로 정합니다. 옛 형식이거나 지금 켜지지 않은 테넌트면 null입니다. */
   identityProvider: IdentityProvider | null
+  /** 폐기되지 않은 프로젝트를 담당할 수 있는 최대 개수. 기본 5개입니다. */
+  projectLimit: number
   createdAt: string
   updatedAt: string
 }
@@ -75,6 +77,23 @@ export async function changeUserRole(userId: number, role: UserRole): Promise<Ma
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ role }),
+  })
+  return body.data
+}
+
+/** 프로젝트 상한으로 저장할 수 있는 범위(DB 제약 ck_member_project_limit과 같음). */
+export const PROJECT_LIMIT_MIN = 0
+export const PROJECT_LIMIT_MAX = 100
+
+/** USER-06 사용자 프로젝트 상한 변경(관리자). 이미 담당한 프로젝트는 그대로 두고 다음 등록부터 적용합니다. */
+export async function changeUserProjectLimit(
+  userId: number,
+  projectLimit: number,
+): Promise<ManagedUser> {
+  const body = await request<{ data: ManagedUser }>(usersUrl(`/${userId}/project-limit`), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectLimit }),
   })
   return body.data
 }

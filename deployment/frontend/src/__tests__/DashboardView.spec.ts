@@ -67,12 +67,13 @@ const PROJECTS: DashboardProject[] = [
   }),
 ]
 
-function dashboardOf(projects: DashboardProject[]): Dashboard {
+function dashboardOf(projects: DashboardProject[], projectLimit = 5): Dashboard {
   const count = (stage: DashboardProject['stage']) =>
     projects.filter((item) => item.stage === stage).length
   return {
     summary: {
       total: projects.length,
+      projectLimit,
       developing: count('DEVELOPING'),
       pendingReview: count('PENDING_REVIEW'),
       operating: count('OPERATING'),
@@ -364,7 +365,21 @@ describe('DashboardView', () => {
 
     const create = wrapper.findAll('button').find((b) => b.text() === '새 앱 만들기')!
     expect(create.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('한 사람당 5개까지')
+    expect(wrapper.text()).toContain('앱은 5개까지 만들 수 있습니다.')
+  })
+
+  it('관리자가 정한 내 프로젝트 상한으로 새 앱 만들기를 막는다', async () => {
+    const five = [1, 2, 3, 4, 5].map((id) => project({ projectId: id, name: `앱 ${id}` }))
+    const raised = await mountView(dashboardOf(five, 8))
+    const create = raised.findAll('button').find((b) => b.text() === '새 앱 만들기')!
+    expect(create.attributes('disabled')).toBeUndefined()
+    raised.unmount()
+
+    const two = [1, 2].map((id) => project({ projectId: id, name: `앱 ${id}` }))
+    const lowered = await mountView(dashboardOf(two, 2))
+    const blocked = lowered.findAll('button').find((b) => b.text() === '새 앱 만들기')!
+    expect(blocked.attributes('disabled')).toBeDefined()
+    expect(lowered.text()).toContain('앱은 2개까지 만들 수 있습니다.')
   })
   it('최근 확인용 배포 상태를 배지 옆에 아이콘과 글로 보여 준다', async () => {
     const statuses = ['BUILDING', 'DEPLOYING', 'SUCCEEDED', 'FAILED', 'CANCELED'] as const

@@ -12,6 +12,7 @@ import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.manifest.DeployManifestService
+import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.domain.App
@@ -162,12 +163,16 @@ class ProjectService(
         )
     }
 
-    /** PROJ-08 내 대시보드. 내가 담당한 폐기되지 않은 앱(최대 5개)과 앱마다 가장 최근 공개 배포 요청을 함께 봅니다. */
+    /**
+     * PROJ-08 내 대시보드. 내가 담당한 폐기되지 않은 앱과 앱마다 가장 최근 공개 배포 요청을 함께 봅니다.
+     * 화면이 새 앱을 만들 수 있는지 보이도록 내 프로젝트 상한도 함께 줍니다.
+     */
     fun dashboard(memberId: Long): DashboardResponse =
         DashboardResponse.of(
             appRepository
                 .findAllByOwnerIdAndStatusNotOrderByCreatedAtDescIdDesc(memberId, AppStatus.DISPOSED)
                 .map { DashboardProject.of(it, publishRequestRepository.findFirstByAppIdOrderByIdDesc(checkNotNull(it.id)), addresses) },
+            memberRepository.findByIdOrNull(memberId)?.projectLimit ?: Member.DEFAULT_PROJECT_LIMIT,
         )
 
     /** PROJ-07은 기존 이름·설명·도메인 검색을 재사용하며, 같은 데이터 소스를 쓰는 앱으로 좁힐 수 있습니다. */
@@ -251,7 +256,7 @@ class ProjectService(
         val dataSources = dataSourceRepository.findAllById(dataSourceIds)
         if (dataSources.size != dataSourceIds.size) throw BusinessException(ErrorCode.DATA_SOURCE_NOT_FOUND)
 
-        if (appRepository.countByOwnerIdAndStatusNot(owner.id, AppStatus.DISPOSED) >= MAX_PROJECTS_PER_OWNER) {
+        if (appRepository.countByOwnerIdAndStatusNot(owner.id, AppStatus.DISPOSED) >= owner.projectLimit) {
             throw BusinessException(ErrorCode.PROJECT_LIMIT_EXCEEDED)
         }
         val name = checkNotNull(request.name).trim()
@@ -529,8 +534,6 @@ class ProjectService(
     }
 
     private companion object {
-        const val MAX_PROJECTS_PER_OWNER = 5
-
         /** 승인자가 판정한 공개 배포 요청의 상태입니다. 반려는 새로 생기지 않지만 지난 기록을 보여 주려고 넣고, 취소는 판정이 아니라 빼고 찾습니다. */
         val REVIEWED_STATUSES =
             listOf(

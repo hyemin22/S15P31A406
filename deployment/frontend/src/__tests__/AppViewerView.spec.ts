@@ -81,7 +81,14 @@ const LIVE: ProjectDetail = {
 }
 function dashboard(): Dashboard {
   return {
-    summary: { total: 2, developing: 2, pendingReview: 0, operating: 0, stopped: 0 },
+    summary: {
+      total: 2,
+      projectLimit: 5,
+      developing: 2,
+      pendingReview: 0,
+      operating: 0,
+      stopped: 0,
+    },
     projects: [
       {
         ...PREVIEW,

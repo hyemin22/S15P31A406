@@ -63,4 +63,30 @@ class UserService(
         cache.invalidateMembersAfterCommit()
         return detail(userId)
     }
+
+    /**
+     * USER-06 사용자가 담당할 수 있는 프로젝트 개수의 상한을 바꿉니다. 이미 담당한 프로젝트는 그대로 두고,
+     * 상한보다 많으면 다음 등록부터 막습니다. 역할이 바뀌지 않으므로 로그인은 유지합니다.
+     */
+    @Transactional(timeout = 10)
+    fun changeProjectLimit(
+        userId: Long,
+        projectLimit: Int?,
+    ): UserResponse {
+        if (projectLimit == null || projectLimit !in PROJECT_LIMIT_RANGE) {
+            throw UserException(
+                400,
+                "ERR-COMMON-01",
+                "프로젝트 상한은 ${PROJECT_LIMIT_RANGE.first}~${PROJECT_LIMIT_RANGE.last}개여야 합니다.",
+                "projectLimit",
+            )
+        }
+        if (!users.changeProjectLimit(userId, projectLimit)) throw UserException(404, "ERR-USER-01", "사용자를 찾을 수 없습니다.")
+        return detail(userId)
+    }
+
+    private companion object {
+        /** DB 제약 `ck_member_project_limit`과 같은 범위입니다. */
+        val PROJECT_LIMIT_RANGE = 0..100
+    }
 }

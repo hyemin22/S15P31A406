@@ -22,9 +22,6 @@ import ReviewCommentDialog, {
   type ReviewComment,
 } from '@/components/project/ReviewCommentDialog.vue'
 
-// 1인당 폐기되지 않은 앱은 최대 5개입니다(PROJ-04). 다 차면 새 앱 만들기를 막습니다.
-const MAX_PROJECTS = 5
-
 /** 새 앱은 포털에서 만들지 않고 Codex · Claude Code의 기획 스킬로 만들므로, 버튼은 안내 창을 엽니다. */
 const guideOpen = ref(false)
 
@@ -59,7 +56,11 @@ const projects = computed(() =>
     })),
 )
 
-const limitReached = computed(() => (dashboard.value?.summary.total ?? 0) >= MAX_PROJECTS)
+// 폐기되지 않은 앱은 내 프로젝트 상한까지 만들 수 있습니다(PROJ-04, 기본 5개). 다 차면 새 앱 만들기를 막습니다.
+const projectLimit = computed(() => dashboard.value?.summary.projectLimit ?? 0)
+const limitReached = computed(
+  () => dashboard.value !== null && dashboard.value.summary.total >= projectLimit.value,
+)
 
 /**
  * 공개된 앱(운영 중, 업데이트 승인 대기 포함)은 공개 주소를, 아직 공개 전이면 확인용 주소를 엽니다.
@@ -204,7 +205,7 @@ onMounted(load)
           <template v-else>
             <x-button shape="solid" color="primary" icon="plus" text="새 앱 만들기" disabled />
             <span class="x-fc--secondary hp-fs--sm">
-              앱은 한 사람당 {{ MAX_PROJECTS }}개까지 만들 수 있습니다.
+              앱은 {{ projectLimit }}개까지 만들 수 있습니다. 더 필요하면 관리자에게 요청하세요.
             </span>
           </template>
         </div>
