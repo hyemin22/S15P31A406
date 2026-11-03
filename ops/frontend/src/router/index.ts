@@ -69,7 +69,7 @@ const router = createRouter({
           component: () => import('@/views/TemplateManagementView.vue'),
           meta: { title: '템플릿 관리' },
         },
-        // OPS-14~19 개발 규칙(get_rules가 돌려주는 규칙 묶음) 관리
+        // OPS-14 개발 규칙(get_rules가 돌려주는 지금 규칙) 조회
         {
           path: 'rules',
           name: 'rules',

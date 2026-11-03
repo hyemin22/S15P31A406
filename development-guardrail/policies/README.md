@@ -1,8 +1,8 @@
 # policies
 
-개발 규칙 G-01~의 **첫 규칙 묶음 원본**입니다. 사용자 프로젝트에는 복사하지 않습니다. AI는 MCP 도구 `get_rules`·`get_rule`(API RULE-01·02)로 규칙을 받고, Jenkins는 같은 묶음 버전으로 판정합니다.
+개발 규칙 G-01~의 **원본**입니다. 사용자 프로젝트에는 복사하지 않습니다. AI는 MCP 도구 `get_rules`·`get_rule`(API RULE-01·02)로 규칙을 받습니다. 개발 규칙은 AI 에이전트를 위한 안내이고, Jenkins 검사는 이 폴더와 상관없이 `infra/jenkins`에 정의된 대로 동작합니다.
 
-> 규칙의 원본은 운영 관리입니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 관리자가 운영 관리 「개발 규칙」 화면에서 고쳐 새 묶음 버전으로 발행하고, 지난 버전으로 되돌리거나 지난 버전을 지웁니다. 이 폴더는 새 환경을 준비할 때 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 첫 묶음을 올릴 때만 씁니다. 발행된 규칙과 이 폴더는 달라질 수 있으며, 이 폴더를 고쳐도 운영 중인 규칙은 바뀌지 않습니다. 운영 관리 편집기도 아래 형식을 그대로 씁니다.
+> 규칙을 고치려면 이 폴더를 고쳐 MR을 올립니다([ADR 0040](../../docs/wiki/02-architecture/adr/0040-rules-from-git-separate-from-jenkins.md)). MR 파이프라인이 형식을 검증하고, master에 병합되면 CI(`upload-rules`)가 S3 `rules/`에 버전 없이 덮어씁니다. 지금 올라간 규칙과 커밋은 운영 관리 「개발 규칙」 메뉴에서 봅니다. 로컬 E2E는 `./gradlew :deployment:publishRules`로 올립니다.
 
 ```text
 policies/
@@ -52,9 +52,9 @@ auto_fix_allowed: false
 | `## 어기는 예시` | `examples.invalid` |
 | `## 고치는 방법` | `remediation.message` |
 
-규칙 묶음의 버전(`policy_set_version`)은 파일에 적지 않습니다. 운영 관리에서 발행할 때 서버가 정합니다(`policy-v1.0` 다음 `policy-v1.1`). 운영 관리는 규칙 내용을 바꾸면서 `version`을 올리지 않은 초안을 거절합니다.
+규칙 전체의 버전은 없습니다. 이력은 Git이 남깁니다. 규칙 내용을 바꾸면 그 규칙의 `version`을 올립니다.
 
-묶음마다 Jenkins **검사 버전**(`checkRef`)이 있습니다. 운영 관리에서 발행하면 Jenkins가 지원하는 마지막 검사 버전이 붙습니다. 규칙 묶음은 AI가 받는 문서이고, Jenkins는 규칙 묶음 내용과 상관없이 그 검사 버전의 검사(지금 G-04 구조, G-05 테스트, G-14 앱 DB 마이그레이션)를 모두 실행합니다(S15P31A406-402). 새 규칙을 Jenkins에서도 검사하려면 새 검사 구현을 배포해야 합니다.
+Jenkins는 이 폴더를 읽지 않고 `infra/jenkins/ci/checks/`의 검사(지금 G-04 구조, G-14 앱 DB 마이그레이션)와 Test 단계(G-05)를 늘 실행합니다. 새 규칙을 Jenkins에서도 검사하려면 `infra/jenkins`에 검사를 더해 Jenkins 이미지를 배포합니다.
 
 ## 쓰지 않는 것
 

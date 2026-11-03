@@ -11,6 +11,7 @@ import { ApiError } from '@/api/http'
 import { getSession } from '@/auth/runtime'
 import DisabledReasonButton from '@/components/common/DisabledReasonButton.vue'
 import ExternalLink from '@/components/common/ExternalLink.vue'
+import NoticeBox from '@/components/common/NoticeBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
@@ -21,6 +22,8 @@ import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppEnvSection from '@/components/project/AppEnvSection.vue'
 import AppDatabaseSection from '@/components/project/AppDatabaseSection.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
+import AppRollbackSection from '@/components/project/AppRollbackSection.vue'
+import AppStopDialog from '@/components/project/AppStopDialog.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import AppLogsSection from '@/components/project/AppLogsSection.vue'
 import ProjectDeleteDialog from '@/components/project/ProjectDeleteDialog.vue'
@@ -70,7 +73,10 @@ const breadcrumbs = computed(() => [
 const editOpen = ref(false)
 const deleteOpen = ref(false)
 const withdrawOpen = ref(false)
+const stopOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
+/** 운영 중지(PROJ-16)가 진행 중인지. 서버가 담당자 · 관리자에게만 true를 줍니다(S15P31A406-240). */
+const isStopping = computed(() => isOperating.value && project.value?.stopping === true)
 /** 일부 공개 앱이 고른 대상(S15P31A406-424). 서버가 담당 현업자 · 관리자에게만 줍니다. 사용자는 수만 보여 줍니다. */
 const accessScopeTargetsText = computed(() => {
   const targets = project.value?.accessScopeTargets
@@ -152,7 +158,8 @@ const primaryAction = computed<PrimaryAction | null>(() => {
   }
   return {
     kind: 'link',
-    label: stopped ? '고쳐서 다시 배포' : devDeployLabel.value,
+    // 담당자가 스스로 운영을 중지한 앱은 고칠 문제가 없으므로 「다시 배포」라고 부릅니다(S15P31A406-240).
+    label: stopped && app.stop?.byAdmin ? '고쳐서 다시 배포' : devDeployLabel.value,
     to: { name: 'dev-deploy', params },
     icon: 'rocket-01',
   }
@@ -192,11 +199,12 @@ async function refresh() {
 }
 
 // 확인용 배포가 빌드 · 반영 중인 동안 앱을 다시 읽어 진행 단계의 상태를 바꿉니다(S15P31A406-290).
+// 운영 중지가 진행 중인 동안에도 다시 읽어, 끝나면 중지된 앱의 안내로 바꿉니다(S15P31A406-240).
 useStatusPolling(() => {
   const latest = project.value?.latestDevDeployment
-  return latest && isDevDeployInProgress(latest.status)
-    ? `${latest.deploymentId}:${latest.status}`
-    : null
+  if (latest && isDevDeployInProgress(latest.status))
+    return `${latest.deploymentId}:${latest.status}`
+  return isStopping.value ? 'stopping' : null
 }, refresh)
 
 /**
@@ -295,6 +303,13 @@ onMounted(load)
         :publish-request-id="pendingRequest?.publishRequestId ?? null"
         @changed="load"
       />
+      <AppStopDialog v-if="isOwner" v-model:open="stopOpen" :project="project" @changed="refresh" />
+
+      <NoticeBox v-if="isStopping" title="운영을 중지하고 있습니다">
+        <p class="hp-fs--sm">
+          서비스 주소를 닫고 앱 DB를 백업하는 중입니다. 끝나면 담당 현업자에게 알림을 보냅니다.
+        </p>
+      </NoticeBox>
 
       <!-- 중단 사유와 할 일은 서버가 담당 현업자와 관리자에게만 줍니다(S15P31A406-399). -->
       <StoppedAppNotice v-if="project.stop" :stop="project.stop" />
@@ -322,6 +337,12 @@ onMounted(load)
           <AppEnvSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
           <!-- 앱 DB(S15P31A406-348)는 담당 현업자가 SQL을 실행하고, 관리자는 상태 · 스키마 · 기록만 봅니다. 앱 DB를 쓸 수 없는 앱이면 그리지 않습니다. -->
           <AppDatabaseSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
+          <!-- 이전 버전으로 되돌리기(DEP-12 · 13)는 운영 중인 앱의 담당 현업자와 관리자가 합니다. -->
+          <AppRollbackSection
+            v-if="(isOwner || isAdmin) && isOperating"
+            :project="project"
+            @changed="refresh"
+          />
         </div>
 
         <div class="app-detail__column">
@@ -416,10 +437,17 @@ onMounted(load)
                       :to="{ name: 'publish-request', params: { projectId } }"
                     />
                   </template>
-                  <!-- 비공개 전환은 아직 없는 기능이라 공개된 앱에만 누를 수 없게 보여 줍니다(S15P31A406-240). -->
-                  <DisabledReasonButton v-if="isOperating" reason="준비 중">
-                    <x-icon icon="eye-off" />비공개 전환하기
+                  <!-- 운영 중지(PROJ-16, S15P31A406-240)는 운영 중인 앱에만 둡니다. 진행 중이면 다시 누를 수 없습니다. -->
+                  <DisabledReasonButton v-if="isStopping" reason="운영 중지가 진행 중입니다">
+                    <x-icon icon="stop-circle" />운영 중지하기
                   </DisabledReasonButton>
+                  <x-button
+                    v-else-if="isOperating"
+                    color="error"
+                    icon="stop-circle"
+                    text="운영 중지하기"
+                    @click="stopOpen = true"
+                  />
                 </div>
               </template>
             </x-box>

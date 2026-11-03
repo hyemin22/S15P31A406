@@ -17,9 +17,12 @@ import kr.co.gscode.deployment.project.dto.CreateProjectRequest
 import kr.co.gscode.deployment.project.dto.DomainCheckResponse
 import kr.co.gscode.deployment.project.dto.ProjectDetailResponse
 import kr.co.gscode.deployment.project.dto.ProjectSort
+import kr.co.gscode.deployment.project.dto.ProjectStopResponse
 import kr.co.gscode.deployment.project.dto.ProjectSummaryResponse
+import kr.co.gscode.deployment.project.dto.StopProjectRequest
 import kr.co.gscode.deployment.project.dto.TransferProjectRequest
 import kr.co.gscode.deployment.project.dto.UpdateProjectRequest
+import kr.co.gscode.deployment.project.service.AppStopService
 import kr.co.gscode.deployment.project.service.ProjectService
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -39,6 +42,7 @@ import java.net.URI
 @RequestMapping("/api/v1/projects")
 class ProjectController(
     private val projectService: ProjectService,
+    private val appStopService: AppStopService,
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /** PROJ-01 프로젝트 목록. `status`는 여러 개를 쉼표로 줄 수 있고, 주지 않으면 폐기되지 않은 앱 전부를 봅니다. */
@@ -133,6 +137,28 @@ class ProjectController(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: UpdateProjectRequest,
     ): ApiResponse<ProjectDetailResponse> = ApiResponse(projectService.update(currentMemberProvider.currentMemberId(), projectId, request))
+
+    /**
+     * PROJ-16 운영 중지(S15P31A406-240). 담당 현업자가 공개된 앱을 직접 내립니다. 운영 관리가 중지 절차를 진행하므로 시작 기록만 남기고 202로 응답합니다.
+     * 현업자 AI 도구도 사용자의 동의를 받아 부를 수 있게 MCP 도구로 엽니다.
+     */
+    @McpApi(
+        name = "stop_project",
+        apiId = "PROJ-16",
+        destructive = true,
+        requiresUserInteraction = true,
+        description =
+            "사용자 동의 후 운영 중(OPERATING)인 내 앱의 운영을 중지합니다. 공개 주소가 닫히고 앱 스토어에서 빠지며, 앱 DB는 백업한 뒤 지우고 " +
+                "중지 90일 뒤 앱을 삭제합니다(그 전에 확인용 배포를 하면 그날부터 90일 뒤로 미뤄짐). 다시 운영하려면 확인용 배포를 한 뒤 공개 요청(심사)을 거칩니다. " +
+                "비동기라 몇 분 뒤 get_project의 status가 STOPPED가 됩니다. reason에 중지 사유를 적습니다.",
+    )
+    @PostMapping("/{projectId}/stop")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun stop(
+        @PathVariable projectId: Long,
+        @Valid @RequestBody request: StopProjectRequest,
+    ): ApiResponse<ProjectStopResponse> =
+        ApiResponse(appStopService.stop(currentMemberProvider.currentMemberId(), projectId, checkNotNull(request.reason)))
 
     /** PROJ-10 프로젝트 이관. 저장소만 두고 새 프로젝트로 옮기며, 201과 새 프로젝트 상세로 응답합니다. */
     @McpExcluded(reason = "이관은 기존 앱과 주소를 폐기하므로 포털에서만 실행합니다.")

@@ -53,7 +53,12 @@ class AppHealthService(
         val app = appRepository.findById(target.appId).orElse(null) ?: return
         val alert =
             lockOrCreate(target.appId, target.env, at) { app }.recordCheck(success, at, notify = !target.operationInProgress) ?: return
-        notificationSender.send(message(app, target, url, alert, at), recipients(app, target.env))
+        // 확인용(DEV) 주소는 만드는 중인 화면이라 외부로 보내지 않고 플랫폼 알림만 남깁니다(S15P31A406-444).
+        if (target.env == AppEnv.PROD) {
+            notificationSender.send(message(app, target, url, alert, at), recipients(app, target.env))
+        } else {
+            notificationSender.record(message(app, target, url, alert, at), recipients(app, target.env))
+        }
     }
 
     /**
@@ -77,6 +82,18 @@ class AppHealthService(
         val health = lockOrCreate(appId, env, now) { appRepository.getReferenceById(appId) }
         if (unlessChangedSince != null && !health.changedAt.isBefore(unlessChangedSince)) return
         health.markStarting(now)
+    }
+
+    /**
+     * 앱의 헬스 기록을 지운다. 중단을 마칠 때 부른다. 중단된 앱은 헬스체크하지 않으므로 기록이 그대로 남는데,
+     * 공개 승인으로 다시 운영되면(S15P31A406-399) 재시작([markStarting])을 거치지 않아 중단 전 장애·알림 여부를 이어받는다.
+     * 지우면 다시 운영될 때 첫 검사가 기동 중으로 새로 시작한다(기동 유예 5분).
+     *
+     * @param appId 앱 ID
+     */
+    @Transactional
+    fun forget(appId: Long) {
+        appHealthRepository.deleteAllByAppId(appId)
     }
 
     /**

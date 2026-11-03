@@ -22,8 +22,11 @@ import org.springframework.transaction.annotation.Transactional
  * 플랫폼 알림(`notification` 행)은 호출한 쪽 트랜잭션 안에서 저장하므로, 이벤트 기록과 함께 커밋되고 함께 롤백됩니다.
  * 외부 채널(Teams·Outlook)은 커밋된 뒤에만 비동기로 보냅니다.
  *
+ * 외부 채널은 받는 사람에 따라 나눕니다(S15P31A406-444). 관리자 몫은 Teams 운영 채널에 한 번 게시하고, 담당자 몫은 Outlook 메일로만 보냅니다.
+ * 외부로 알릴 필요가 없는 알림(관리자가 화면에서 결과를 보는 실패, 본인이 한 연장 등)은 [record]로 플랫폼 알림만 남깁니다.
+ *
  * 운영 관리 화면은 관리자만 열 수 있으므로, 담당자용 링크([NotificationMessage.ownerUrl])가 있으면 관리자가 아닌 받는 사람에게는 포털 링크를 줍니다.
- * 플랫폼 알림은 그 링크로 남기고, Outlook 메일은 포털 주소로 따로 보냅니다. Teams는 운영 채널 하나라 그대로 한 번 게시합니다.
+ * 플랫폼 알림은 그 링크로 남기고, Outlook 메일도 포털 주소로 보냅니다.
  *
  * @param portalBaseUrl 포털 주소(`PORTAL_WEB_BASE_URL`). 비우면 담당자에게 보내는 메일에 링크를 달지 않습니다.
  */
@@ -37,10 +40,10 @@ class NotificationSender(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * 플랫폼 알림을 남기고, 커밋된 뒤 외부 채널로 보냅니다.
+     * 플랫폼 알림을 남기고, 커밋된 뒤 외부 채널로 보냅니다. 관리자 몫은 Teams에, 담당자 몫은 담당자에게 메일로 보냅니다.
      *
      * @param message 제목·내용·링크. 제목은 [NotificationMessage.title]로 형식을 맞춥니다.
-     * @param recipients 받는 사람. 퇴사자는 빼고, 필요하면 관리자에게 돌립니다.
+     * @param recipients 받는 사람. 퇴사자는 빼고, 필요하면 관리자에게 돌립니다(돌린 몫은 Teams로 갑니다).
      * @return 남긴 플랫폼 알림. 받을 사람이 없으면 빈 목록이고 외부 채널로도 보내지 않습니다.
      */
     @Transactional
@@ -48,31 +51,16 @@ class NotificationSender(
         message: NotificationMessage,
         recipients: NotificationRecipients,
     ): List<Notification> {
-        val saved = record(message, recipients)
+        val (owners, admins) = resolveGroups(recipients)
+        val saved = save(message, (owners + admins).distinctBy { it.id })
         if (saved.isEmpty()) return saved
-        val members = saved.map { it.recipient }
-        val portalMembers = members.filter { message.usesOwnerUrl(it) }
-        if (portalMembers.isEmpty()) {
-            publish(message, message.url, members, members)
-            return saved
+        if (admins.isNotEmpty()) publish(message, message.url, admins, emptyList(), TeamsWorkflowChannel.NAME)
+        // 관리자인 담당자는 운영 관리 링크로, 나머지 담당자는 포털 링크로 메일을 받습니다.
+        val (portalOwners, adminOwners) = owners.partition { message.usesOwnerUrl(it) }
+        if (adminOwners.isNotEmpty()) publish(message, message.url, adminOwners, adminOwners, OutlookWorkflowChannel.NAME)
+        if (portalOwners.isNotEmpty()) {
+            publish(message, portalLink(message.ownerUrl), portalOwners, portalOwners, OutlookWorkflowChannel.NAME, PORTAL_LINK_LABEL)
         }
-        // Teams에는 받는 사람 모두를 적어 한 번 게시하고, Outlook은 관리자에게 운영 관리 링크로, 담당자에게 포털 링크로 나눠 보냅니다.
-        val adminMembers = members - portalMembers.toSet()
-        publish(
-            message,
-            message.url,
-            members,
-            adminMembers,
-            channels = if (adminMembers.isEmpty()) setOf(TeamsWorkflowChannel.NAME) else null,
-        )
-        publish(
-            message,
-            portalLink(message.ownerUrl),
-            portalMembers,
-            portalMembers,
-            channels = setOf(OutlookWorkflowChannel.NAME),
-            linkLabel = PORTAL_LINK_LABEL,
-        )
         return saved
     }
 
@@ -81,12 +69,12 @@ class NotificationSender(
         url: String?,
         named: List<Member>,
         mailed: List<Member>,
-        channels: Set<String>? = null,
+        channel: String,
         linkLabel: String? = null,
     ) = eventPublisher.publishEvent(
         NotificationSentEvent(
             ExternalMessage(message.title, message.content, url, named.map { it.name }, mailed.map { it.email }, linkLabel),
-            channels,
+            setOf(channel),
         ),
     )
 
@@ -96,13 +84,23 @@ class NotificationSender(
         return if (path == null || base.isEmpty()) null else base + path
     }
 
-    /** 외부 채널 없이 플랫폼 알림만 남깁니다. 결과를 바로 확인해야 하는 테스트 알림(NOTI-04)이 씁니다. */
+    /**
+     * 외부 채널 없이 플랫폼 알림만 남깁니다. 결과를 바로 확인해야 하는 테스트 알림(NOTI-04)과,
+     * 받는 사람이 화면에서 결과를 보거나 할 일이 없어 외부로 알리지 않는 알림이 씁니다(S15P31A406-444).
+     */
     @Transactional
     fun record(
         message: NotificationMessage,
         recipients: NotificationRecipients,
     ): List<Notification> {
-        val members = resolve(recipients)
+        val (owners, admins) = resolveGroups(recipients)
+        return save(message, (owners + admins).distinctBy { it.id })
+    }
+
+    private fun save(
+        message: NotificationMessage,
+        members: List<Member>,
+    ): List<Notification> {
         if (members.isEmpty()) {
             log.info("받을 사람이 없어 알림을 남기지 않습니다. title={}", message.title)
             return emptyList()
@@ -119,12 +117,13 @@ class NotificationSender(
         )
     }
 
-    private fun resolve(recipients: NotificationRecipients): List<Member> {
-        val activeOwners = recipients.owners.filter { it.status == MemberStatus.ACTIVE }
+    /** 활동 중인 담당자와, 받아야 하면 모든 관리자를 나눠 돌려줍니다. 관리자인 담당자는 양쪽에 모두 들어갈 수 있습니다. */
+    private fun resolveGroups(recipients: NotificationRecipients): Pair<List<Member>, List<Member>> {
+        val activeOwners = recipients.owners.filter { it.status == MemberStatus.ACTIVE }.distinctBy { it.id }
         val ownerLeft = recipients.owners.any { it.status != MemberStatus.ACTIVE }
         val needAdmins = recipients.admins || (recipients.redirectInactiveOwnersToAdmins && ownerLeft)
         val admins = if (needAdmins) memberRepository.findAllByRoleAndStatus(MemberRole.ADMIN, MemberStatus.ACTIVE) else emptyList()
-        return (activeOwners + admins).distinctBy { it.id }
+        return activeOwners to admins
     }
 
     private companion object {

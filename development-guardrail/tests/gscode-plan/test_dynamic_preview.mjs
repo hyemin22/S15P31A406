@@ -31,61 +31,109 @@ function open(result) {
   return new JSDOM(readFileSync(result.path, 'utf8'))
 }
 
-const spec = {
-  title: '업무 게시판',
-  layout: 'grid',
-  features: [
-    { id: 'write', name: '글 작성', description: '새 글을 작성합니다.', uiType: 'form' },
-    { id: 'list', name: '글 목록', description: '등록된 글을 확인합니다.', uiType: 'list' },
-    { id: 'detail', name: '글 상세', description: '선택한 글의 내용을 봅니다.', uiType: 'detail' },
-    { id: 'approval', name: '승인 요청', description: '요청을 검토합니다.', uiType: 'approval' },
-    { id: 'chart', name: '추이 차트', description: '기간별 변화를 봅니다.', uiType: 'chart' },
-    { id: 'cards', name: '요약 카드', description: '핵심 상태를 요약합니다.', uiType: 'cards' },
-    { id: 'table', name: '상세 표', description: '항목별 값을 봅니다.', uiType: 'table' },
-  ],
+// 입력에서 HTML로 전달되는 내용을 확인한다. 입력 JSON 자체를 사용자 요구의 정답으로 판정하지 않는다.
+// 업무 이름 대신 화면 유형·개수·배치를 바꿔 같은 렌더링 계약을 확인한다.
+const uiTypes = ['form', 'list', 'detail', 'approval', 'chart', 'cards', 'table', 'other']
+function makeSpec(prefix, layout, types) {
+  return {
+    title: `${prefix} 앱 시안`,
+    layout,
+    features: types.map((uiType, index) => ({
+      id: `${prefix}-${index + 1}`, name: `${prefix} 기능 ${index + 1}`,
+      description: `${prefix}에서 요청한 기능 ${index + 1}의 설명입니다.`, uiType,
+    })),
+  }
+}
+const cases = [
+  { name: '전체 화면 유형·격자 배치', spec: makeSpec('all-types', 'grid', uiTypes) },
+  { name: '단일 입력 기능·세로 배치', spec: makeSpec('single-input', 'stack', ['form']) },
+  { name: '서로 다른 세 기능·탭 배치', spec: makeSpec('mixed', 'tabs', ['table', 'other', 'detail']) },
+]
+const spec = cases[0].spec
+if (process.env.GSCODE_PREVIEW_TEST_SPEC) {
+  const optionsPath = path.resolve(process.env.GSCODE_PREVIEW_TEST_SPEC)
+  const specContents = readFileSync(optionsPath, 'utf8')
+  const appSpec = JSON.parse(specContents.replace(/^\uFEFF/, ''))
+  assert.ok(typeof appSpec.title === 'string' && appSpec.title.length, '앱 시안에는 title이 필요합니다.')
+  assert.ok(Array.isArray(appSpec.features) && appSpec.features.length, '앱 시안에는 비어 있지 않은 features 배열이 필요합니다.')
+  for (const feature of appSpec.features) {
+    assert.ok(typeof feature.name === 'string' && feature.name.length, '기능에는 name이 필요합니다.')
+    assert.equal(typeof feature.description, 'string', '기능에는 description이 필요합니다.')
+  }
+  cases.push({ name: '지정한 앱의 기능', spec: appSpec, specPath: optionsPath, specContents })
 }
 
-test('앱별 기능 uiType으로 한 개의 PC 미리보기를 만든다', () => {
-  const result = render('-Spec', writeSpec('preview.json', spec), '-OutDir', fixtures)
+function assertPreview(result, input) {
   const dom = open(result)
   const doc = dom.window.document
-
-  assert.equal(result.created, true)
-  assert.equal(result.layout, 'grid')
-  assert.equal(result.featureCount, 7)
-  assert.equal(doc.querySelectorAll('.feature').length, 7)
-  assert.ok(doc.querySelector('.field-label'))
-  assert.ok(doc.querySelector('.list-row'))
-  assert.ok(doc.querySelector('.metrics'))
-  assert.ok(doc.querySelector('.bars'))
-  assert.ok(doc.querySelector('table'))
-  assert.equal(doc.querySelector('header'), null, '플랫폼 공통 헤더를 앱 미리보기에 만들지 않음')
+  // HTML 파서의 표준 줄바꿈 정규화는 내용 변경으로 취급하지 않는다.
+  const text = value => value.replace(/\r\n?/g, '\n')
+  const layout = ['grid', 'stack', 'tabs'].includes(input.layout) ? input.layout : 'grid'
+  assert.equal(result.layout, layout)
+  assert.equal(result.featureCount, input.features.length)
+  assert.equal(doc.querySelector('title').textContent, text(input.title))
+  assert.equal(doc.querySelector('h1').textContent, text(input.title))
+  const features = [...doc.querySelectorAll('.feature')]
+  assert.deepEqual(features.map(feature => feature.querySelector('h2').textContent), input.features.map(feature => text(feature.name)))
+  assert.deepEqual(features.map(feature => feature.querySelector('.feature-head p').textContent), input.features.map(feature => text(feature.description)))
+  assert.ok(doc.querySelector(`.features.${layout === 'tabs' ? 'tabs-layout' : layout}`))
+  assert.equal(Boolean(doc.querySelector('.tabs')), layout === 'tabs')
+  if (layout === 'tabs') {
+    assert.deepEqual([...doc.querySelectorAll('.tab')].map(tab => tab.textContent), input.features.map(feature => text(feature.name)))
+  }
+  const selectors = {
+    form: '.x-form input', list: '.x-filter-box', detail: '.x-form',
+    approval: '.x-footer .x-button', chart: '.bars', cards: '.metrics',
+    table: '.x-table', other: '.muted',
+  }
+  for (const [index, feature] of input.features.entries()) {
+    const type = uiTypes.includes(feature.uiType) ? feature.uiType : 'other'
+    assert.ok(features[index].querySelector(selectors[type]), `${feature.name}: ${type} 화면 유형`)
+    if (type === 'form' || type === 'detail') assert.ok(features[index].querySelector('.field-label'))
+    if (type === 'list') {
+      assert.ok(features[index].querySelector('.list-row'))
+      assert.ok(features[index].querySelector('.x-action-bar + .x-table'))
+    }
+    assert.ok(features[index].querySelectorAll('.x-button.solid').length <= 1)
+  }
+  for (const [type, selector] of [['chart', '.bars'], ['cards', '.metrics'], ['list', '.x-filter-box']]) {
+    if (!input.features.some(feature => feature.uiType === type)) assert.equal(doc.querySelector(selector), null, `요청하지 않은 ${type} 화면을 추가하지 않음`)
+  }
+  if (!input.features.some(feature => ['list', 'table'].includes(feature.uiType))) assert.equal(doc.querySelector('table'), null, '요청하지 않은 표를 추가하지 않음')
+  assert.equal(doc.querySelector('nav, aside, header'), null, '서비스 본문만 그림')
   assert.match(doc.querySelector('.lead').textContent, /PC 화면/)
   assert.match(doc.querySelector('.foot').textContent, /실제 데이터는 저장하지 않습니다/)
-  dom.window.close()
+  return dom
+}
+
+for (const [index, scenario] of cases.entries()) {
+  test(`${scenario.name}: 받은 기능·설명·순서·화면 유형으로 시안을 만든다`, () => {
+    const result = render('-Spec', scenario.specPath ?? writeSpec(`preview-${index}.json`, scenario.spec), '-OutDir', fixtures)
+    assert.equal(result.created, true)
+    const dom = assertPreview(result, scenario.spec)
+    if (scenario.specPath) assert.equal(readFileSync(scenario.specPath, 'utf8'), scenario.specContents, '지정한 앱의 원본 시안 파일을 바꾸지 않음')
+    dom.window.close()
+  })
+}
+
+test('같은 입력·미리보기 파일에 다른 앱 기능을 넣었다 되돌려도 이전 구성은 남지 않는다', () => {
+  const specPath = writeSpec('update.json', cases[0].spec)
+  const first = render('-Spec', specPath, '-OutDir', fixtures)
+  for (const scenario of [...cases.slice(1), cases[0]]) {
+    writeFileSync(specPath, JSON.stringify(scenario.spec), 'utf8')
+    const updated = render('-Spec', specPath, '-Preview', first.path)
+    assert.equal(updated.path, first.path)
+    assert.equal(updated.created, false)
+    const dom = assertPreview(updated, scenario.spec)
+    dom.window.close()
+  }
 })
 
-test('같은 미리보기 파일을 다른 레이아웃과 기능으로 갱신한다', () => {
-  const first = render('-Spec', writeSpec('update-first.json', spec), '-OutDir', fixtures)
-  const updatedSpec = {
-    title: '업무 게시판 수정',
-    layout: 'tabs',
-    features: [
-      { id: 'one', name: '요청 목록', description: '요청을 확인합니다.', uiType: 'list' },
-      { id: 'two', name: '요청 승인', description: '요청을 승인합니다.', uiType: 'approval' },
-    ],
-  }
-  const updated = render('-Spec', writeSpec('update-second.json', updatedSpec), '-Preview', first.path)
-  const dom = open(updated)
-
-  assert.equal(updated.path, first.path)
-  assert.equal(updated.created, false)
-  assert.equal(updated.layout, 'tabs')
-  assert.equal(updated.featureCount, 2)
-  assert.equal(dom.window.document.title, '업무 게시판 수정')
-  assert.equal(dom.window.document.querySelectorAll('.feature').length, 2)
-  assert.ok(dom.window.document.querySelector('.tabs'))
-  assert.match(dom.window.document.body.textContent, /요청 승인/)
+test('화면 유형이 없거나 지원하지 않는 값이면 업무 기능을 추측하지 않고 일반 설명을 표시한다', () => {
+  const input = makeSpec('unrecognized', 'unknown-layout', ['unknown-type', undefined])
+  const result = render('-Spec', writeSpec('fallback.json', input), '-OutDir', fixtures)
+  const dom = assertPreview(result, input)
+  assert.equal(dom.window.document.querySelector('input, table, .x-footer'), null)
   dom.window.close()
 })
 
@@ -103,10 +151,12 @@ test('제목과 기능 설명의 HTML은 실행되지 않고 텍스트로 보존
   assert.doesNotMatch(doc.querySelector('script').textContent, /alert\(1\)/)
   assert.equal(doc.querySelector('h1').textContent, unsafe.title)
   assert.equal(doc.querySelector('h2').textContent, unsafe.features[0].name)
+  assert.equal(doc.querySelector('.feature-head p').textContent, unsafe.features[0].description)
   dom.window.close()
 })
 
 test('정리 요청은 해당 GSCode 미리보기 폴더만 제거한다', () => {
+  const sibling = writeSpec('keep-this.json', { note: '다른 파일은 보존한다' })
   const result = render('-Spec', writeSpec('cleanup.json', spec), '-OutDir', fixtures)
   const dir = path.dirname(result.path)
   assert.equal(existsSync(result.path), true)
@@ -115,6 +165,7 @@ test('정리 요청은 해당 GSCode 미리보기 폴더만 제거한다', () =>
     '-File', script, '-Cleanup', result.path,
   ], { encoding: 'utf8', windowsHide: true, timeout: 20000 })
   assert.equal(existsSync(dir), false)
+  assert.equal(existsSync(sibling), true)
 })
 
 

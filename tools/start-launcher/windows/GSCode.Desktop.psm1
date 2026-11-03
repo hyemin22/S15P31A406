@@ -1,6 +1,7 @@
 ﻿
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1')
 
 function Set-GSCodeDesktopLocalCa([string]$Root) {
   $config = Get-GSCodeConfig $Root
@@ -38,7 +39,7 @@ function Set-GSCodeDesktopLocalCa([string]$Root) {
   return $true
 }
 
-function Set-GSCodeDesktopPolicy([string]$CodexPath) {
+function Set-GSCodeDesktopPolicy([string]$CodexPath, [string]$McpUrl) {
   # 공식 설정 API로 GSCode 관련 키만 원자적으로 수정한다. 인증 파일은 읽지 않는다.
   $start = New-Object Diagnostics.ProcessStartInfo
   $start.FileName = $CodexPath
@@ -73,15 +74,20 @@ function Set-GSCodeDesktopPolicy([string]$CodexPath) {
     Send-ConfigRequest @{ id = 0; method = 'initialize'; params = @{ clientInfo = @{ name = 'gscode_start'; title = 'GSCode Start'; version = '0.4.8' } } }
     Read-ConfigResponse 0
     Send-ConfigRequest @{ method = 'initialized'; params = @{} }
+    $edits = @(
+      @{ keyPath = 'plugins."gscode@gscode-start".enabled'; value = $true; mergeStrategy = 'upsert' },
+      @{ keyPath = 'plugins."gscode@gscode-start".mcp_servers.gscode.enabled'; value = $false; mergeStrategy = 'upsert' },
+      @{ keyPath = 'plugins."gscode@gscode".enabled'; value = $false; mergeStrategy = 'upsert' }
+    )
+    if ($McpUrl) {
+      # mcp add는 OAuth 로그인을 바로 시작할 수 있다. 설치는 공개 주소 등록까지만 한다.
+      $edits += @{ keyPath = 'mcp_servers.gscode-start.url'; value = $McpUrl; mergeStrategy = 'upsert' }
+    }
     Send-ConfigRequest @{
       id = 1
       method = 'config/batchWrite'
       params = @{
-        edits = @(
-          @{ keyPath = 'plugins."gscode@gscode-start".enabled'; value = $true; mergeStrategy = 'upsert' },
-          @{ keyPath = 'plugins."gscode@gscode-start".mcp_servers.gscode.enabled'; value = $false; mergeStrategy = 'upsert' },
-          @{ keyPath = 'plugins."gscode@gscode".enabled'; value = $false; mergeStrategy = 'upsert' }
-        )
+        edits = $edits
       }
     }
     Read-ConfigResponse 1
@@ -108,4 +114,4 @@ function Open-GSCodeDesktop([string]$Workspace, [string]$Prompt, [string]$Root) 
   Start-Process -FilePath $uri -ErrorAction Stop
 }
 
-Export-ModuleMember -Function *-GSCode*
+Export-ModuleMember -Function *-GSCodeDesktop*

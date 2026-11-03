@@ -190,7 +190,8 @@ class AppDatabaseIntegrationTest(
         service().prepareApp(appId)
         service().prepareApp(appId)
 
-        assertEquals(3, connLimit(AppDbNames.role(appId, AppDbEnv.PROD, AppDbAccount.RW)))
+        assertEquals(5, connLimit(AppDbNames.role(appId, AppDbEnv.PROD, AppDbAccount.RW)))
+        assertEquals(3, connLimit(AppDbNames.role(appId, AppDbEnv.DEV, AppDbAccount.RW)))
         assertEquals(4, connLimit(AppDbNames.role(appId, AppDbEnv.DEV, AppDbAccount.ADMIN)))
         assertEquals(
             setOf("statement_timeout=30s", "temp_file_limit=256MB", "log_min_duration_statement=1s"),

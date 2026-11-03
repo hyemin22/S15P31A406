@@ -478,16 +478,16 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
     }
 
-    /** 재시작 결과 알림(9.3.10, 9.4.1). 성공·실패 모두 담당자와 관리자가 받는다. */
+    /** 재시작 결과 알림(9.3.10, 9.4.1). 성공은 담당자가, 실패는 담당자와 관리자가 플랫폼 알림으로 받는다(S15P31A406-444). */
     @Nested
     inner class Notify {
         @Test
-        fun `재시작이 끝나면 담당자와 관리자에게 재시작한 관리자와 사용 기한을 알린다`() {
+        fun `재시작이 끝나면 담당자에게만 재시작한 관리자와 사용 기한을 알린다`() {
             val appId = insertApp(type = "STATIC_WEBSITE", prod = true)
 
             restart(appId)
 
-            assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
+            assertEquals(listOf(ownerId), notices().map { it.recipientId })
             assertEquals(
                 "관리자가 재시작했습니다.\n재시작한 관리자: admin\n사용 기한: ${LocalDate.now(clock).plusDays(30)}",
                 notices().first().content,

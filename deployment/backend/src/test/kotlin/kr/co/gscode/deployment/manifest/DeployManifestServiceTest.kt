@@ -428,6 +428,25 @@ class DeployManifestServiceTest {
     ) = AppDirectory(app).releaseApplication(id.value)
 
     @Test
+    fun `공용 데이터는 공개 주소의 release에만 적고, 테스트 DB로 되돌리면 지운다`() {
+        val id = deploymentId(3, 'a')
+        service.deployDev(container, id, image("a"))
+        assertNull(service.setProdSharedData(container, ReleaseSharedData("gscode_data")), "공개 주소가 없으면 적지 않습니다.")
+
+        service.promote(container, image("a"))
+        assertNotNull(service.setProdSharedData(container, ReleaseSharedData("gscode_data")))
+        val path = "apps/oil-stock-3/releases/${id.value}/values.yaml"
+        assertEquals("gscode_data", ReleaseManifest.parse(store.files[path])?.sharedData?.database)
+        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]))
+        assertNull(service.setProdSharedData(container, ReleaseSharedData("gscode_data")), "이미 같으면 커밋하지 않습니다.")
+
+        // 앱 DB 전환 실패 처리처럼 release를 테스트 DB로 되돌리면 공용 데이터도 빠집니다.
+        service.setReleaseDatabase(container, id.value, ReleaseDatabase("app_3_1", "dev"))
+        assertNull(ReleaseManifest.parse(store.files[path])?.sharedData)
+        assertEquals(true, AppManifest.isSharedDataOn(store.files["apps/oil-stock-3/app.yaml"]), "ServiceAccount는 남깁니다.")
+    }
+
+    @Test
     fun `공개 승인 전환은 심사한 release의 DB만 바꿔 커밋하고, 그 커밋 뒤의 마이그레이션과 기동을 따로 본다`() {
         val id = deploymentId(3, 'a')
         service.deployDev(container, id, image("a"), ReleaseDatabase("app_3_1", "dev"))

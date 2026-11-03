@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "note": "사용자가 특정 항목의 선택을 직접 요청했을 때만 사용하는 독립 질문 정의다. questions 배열은 실행 순서가 아니며 기본 기획 설문으로 실행하지 않는다. 자료 종류와 입력 방식은 서로 독립적이다. 이전 질문의 응답이 없어도 필요한 질문을 바로 사용할 수 있다.",
+  "answerRules": [
+    "사용자가 이번 요청에서 명시한 값만 기존 답으로 유지한다. AI 추천·사전 선택·화면 표시는 사용자 답변이 아니다.",
+    "선택한 값과 직접 입력은 해당 항목에만 반영한다. 입력 역할이나 데이터 접근 권한·공개 범위를 자동 확정하지 않는다.",
+    "기능 선택·디자인 선택은 프로젝트 생성이나 공개 요청에 대한 동의가 아니다."
+  ],
+  "questions": [
+    {
+      "id": "features",
+      "title": "어떤 기능이 필요할까요?",
+      "explain": "만들려는 앱에 맞춰 기능을 추천했어요. 필요한 것을 여러 개 선택하거나 직접 추가해 주세요.",
+      "multiSelect": true,
+      "options": [],
+      "dynamicOptions": true,
+      "optionsRule": "이번 요청과 기획의 기능으로 2~4개를 작성한다. 고유 value와 label·description·uiType을 포함하고 다른 앱의 선택지는 재사용하지 않는다."
+    },
+    {
+      "id": "design",
+      "title": "미리보기 화면을 어떻게 할까요?",
+      "explain": "추천 디자인을 확인하고 그대로 진행하거나 바꾸고 싶은 점을 알려 주세요.",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "이대로 진행",
+          "value": "accept",
+          "description": "현재 시안으로 개발을 진행합니다."
+        },
+        {
+          "label": "다른 시안 보기",
+          "value": "alternative",
+          "description": "같은 기능을 다른 배치로 보여 줍니다."
+        },
+        {
+          "label": "디자인 수정",
+          "value": "revise",
+          "description": "바꾸고 싶은 부분을 직접 입력합니다."
+        }
+      ]
+    },
+    {
+      "id": "data_sources",
+      "title": "어떤 자료를 사용할까요?",
+      "explain": "화면에 보여 줄 자료가 어디에 있는지 골라 주세요. 여러 개를 고를 수 있어요.",
+      "multiSelect": true,
+      "exclusive": [
+        "none"
+      ],
+      "options": [
+        {
+          "label": "회사 내부 자료",
+          "value": "internal",
+          "description": "사내 시스템의 자료를 씁니다. 실제 사용은 별도 승인이 필요해요."
+        },
+        {
+          "label": "가지고 있는 파일",
+          "value": "file",
+          "description": "이번 앱에 필요한 파일 자료를 사용합니다."
+        },
+        {
+          "label": "외부 공개 자료",
+          "value": "public_api",
+          "description": "외부에 공개된 자료를 가져옵니다."
+        },
+        {
+          "label": "자료 연결 안 함",
+          "value": "none",
+          "description": "기존 자료를 연결하지 않습니다. 앱에서 직접 입력하는 기능과는 별개예요."
+        }
+      ]
+    },
+    {
+      "id": "data_input",
+      "title": "앱에서 입력하거나 올릴 게 있나요?",
+      "explain": "앱에서 보기만 할지, 자료를 입력·수정하거나 파일을 올릴지 알려 주세요. 여러 개를 고를 수 있어요.",
+      "multiSelect": true,
+      "exclusive": [
+        "read_only"
+      ],
+      "options": [
+        {
+          "label": "보기만 해요",
+          "value": "read_only",
+          "description": "앱에서는 자료를 조회만 합니다."
+        },
+        {
+          "label": "자료 입력",
+          "value": "record_input",
+          "description": "앱에서 새 자료를 입력합니다. 입력할 내용과 대상은 기획에 따라 정해요."
+        },
+        {
+          "label": "자료 수정·메모",
+          "value": "record_update",
+          "description": "기존 자료를 고치거나 메모를 남깁니다. 수정 권한은 별도로 확인해요."
+        },
+        {
+          "label": "파일 올리기",
+          "value": "file_upload",
+          "description": "앱에서 필요한 파일을 올립니다. 파일 종류와 올릴 사람은 기획에 따라 정해요."
+        }
+      ]
+    }
+  ]
+}

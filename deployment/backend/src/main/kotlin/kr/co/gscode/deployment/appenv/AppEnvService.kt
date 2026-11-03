@@ -12,6 +12,7 @@ import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.rollback.RollbackGuard
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -34,6 +35,7 @@ class AppEnvService(
     private val store: AppEnvStore,
     private val deployManifestService: DeployManifestService,
     private val publishRequestRepository: PublishRequestRepository,
+    private val rollbackGuard: RollbackGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -160,7 +162,7 @@ class AppEnvService(
 
     /**
      * 폐기되지 않은 앱 행을 잠그고 담당 현업자인지 확인합니다. 관리자도 값을 바꾸지 않습니다(ADR 0034).
-     * 앱 DB 공개 승인 전환 중이면 release 커밋이 겹치므로 ERR-ADB-12입니다(ADR 0035).
+     * 앱 DB 공개 승인 전환 중이면 release 커밋이 겹치므로 ERR-ADB-12, 롤백 중이면 띄우는 release에 적은 값과 어긋나므로 ERR-DEP-17입니다(ADR 0035).
      */
     private fun lockForOwner(
         memberId: Long,
@@ -172,6 +174,7 @@ class AppEnvService(
         if (publishRequestRepository.existsByAppIdAndStatus(projectId, PublishRequestStatus.PROMOTING)) {
             throw BusinessException(ErrorCode.APP_DB_PROMOTION_IN_PROGRESS)
         }
+        rollbackGuard.requireNotRollingBack(projectId)
         return app
     }
 

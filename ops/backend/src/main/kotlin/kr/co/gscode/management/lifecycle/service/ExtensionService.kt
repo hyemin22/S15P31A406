@@ -62,15 +62,16 @@ class ExtensionService(
         val expiresOn = expiresAt.atZoneSameInstant(clock.zone).toLocalDate()
         appRuntimeRepository.updateExpiresAt(projectId, expiresAt)
         lifecycleEventRecorder.record(projectId, LifecycleEventType.EXTENDED, member.id, detail = "사용 기한 $expiresOn")
-        notificationSender.send(
+        val message =
             NotificationMessage.forApp(
                 NotificationMessage.title("연장 완료", app.name),
                 "사용 기간을 ${EXTEND_DAYS}일 연장했습니다.\n새 사용 기한: $expiresOn\n연장한 사람: ${member.name}",
                 projectId,
-            ),
-            // 연장 완료는 담당자만 받습니다(9.4.1). 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
-            NotificationRecipients(owners = listOf(app.owner), redirectInactiveOwnersToAdmins = false),
-        )
+            )
+        // 연장 완료는 담당자만 받습니다(9.4.1). 담당자가 퇴사했어도 관리자에게 돌리지 않습니다.
+        val recipients = NotificationRecipients(owners = listOf(app.owner), redirectInactiveOwnersToAdmins = false)
+        // 담당자가 직접 연장했으면 메일 없이 플랫폼 알림만 남깁니다(S15P31A406-444).
+        if (member.id == app.owner.id) notificationSender.record(message, recipients) else notificationSender.send(message, recipients)
         return ExtendResponse(projectId, expiresAt)
     }
 

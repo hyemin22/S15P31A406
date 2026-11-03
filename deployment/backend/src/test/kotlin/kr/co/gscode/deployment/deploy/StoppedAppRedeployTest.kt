@@ -137,6 +137,11 @@ class StoppedAppRedeployTest(
         release(image("0")).andExpect { status { isAccepted() } }
         entityManager.flush()
         val publishRequestId = queryForId("SELECT max(publish_request_id) FROM publish_request WHERE app_id = $projectId")
+        // 중단된 앱의 공개 요청은 관리자에게 복구 요청으로 알립니다(S15P31A406-444).
+        assertEquals(
+            listOf(mapOf("recipient_id" to adminId, "title" to "「유류 재고 대시보드」 복구 요청", "url" to "/approvals/$publishRequestId")),
+            jdbcTemplate.queryForList("SELECT recipient_id, title, url FROM notification"),
+        )
         val commitsBefore = store.commits.size
         mockMvc
             .post("/api/v1/approvals/$publishRequestId/approve") {

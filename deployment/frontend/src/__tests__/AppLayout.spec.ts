@@ -14,6 +14,8 @@ vi.mock('@/auth/runtime', async () => {
   }
   return { getSession: () => session }
 })
+// 앱 상세의 이전 버전으로 되돌리기 카드(DEP-12)는 AppRollbackSection.spec.ts에서 검증합니다. 여기서는 응답을 기다리게 둡니다.
+vi.mock('@/api/rollback', () => ({ getRollbackVersions: () => new Promise(() => {}) }))
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'

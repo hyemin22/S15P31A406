@@ -94,10 +94,6 @@ data class PipelineTriggerRequest(
     val gitRef: String,
     /** 앱 타입입니다. 파이프라인은 이 값으로 빌드 방식(정적 앱, 컨테이너 앱)을 고르고 저장소의 gscode.yaml과 맞는지 검사합니다. */
     val appType: AppType,
-    /** AI가 받은 규칙 묶음 버전입니다. 결과의 policyRef로 돌아옵니다. */
-    val policyRef: String = "",
-    /** Jenkins가 고를 검사 구현의 버전입니다. 규칙 문장만 바뀐 묶음은 이전 묶음과 같은 검사 버전을 씁니다(ADR 0025). */
-    val checkRef: String = "",
 )
 
 data class QueuedPipeline(
@@ -133,7 +129,6 @@ data class PipelineReport(
     val commitSha: String? = null,
     val imageName: String? = null,
     val stages: List<StageReport> = emptyList(),
-    val policyRef: String? = null,
     val failures: List<PipelineFailure> = emptyList(),
 )
 

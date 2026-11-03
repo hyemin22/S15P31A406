@@ -1,6 +1,8 @@
 package kr.co.gscode.deployment.plugin
 
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.mcp.McpExcluded
 import org.springframework.http.ContentDisposition
@@ -31,18 +33,29 @@ class PluginController(
         @PathVariable pluginId: String,
         @RequestParam(defaultValue = "codex") client: String,
         @RequestParam(defaultValue = "false") includeDocker: Boolean,
+        @RequestParam(defaultValue = "zip") format: String,
     ): ResponseEntity<ByteArray> {
         member.currentMemberId()
-        val bytes = bundles.download(pluginId, client, includeDocker)
+        if (format !in setOf("zip", "exe")) throw BusinessException(ErrorCode.INVALID_REQUEST)
+        val bytes = if (format == "exe") bundles.downloadInstaller(pluginId) else bundles.download(pluginId, client, includeDocker)
         val tool = if (client == "claude") "Claude" else "Codex"
         return ResponseEntity
             .ok()
-            .contentType(MediaType.parseMediaType("application/zip"))
-            .header(
+            .contentType(
+                MediaType.parseMediaType(
+                    if (format ==
+                        "exe"
+                    ) {
+                        "application/vnd.microsoft.portable-executable"
+                    } else {
+                        "application/zip"
+                    },
+                ),
+            ).header(
                 HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition
                     .attachment()
-                    .filename("GSCode-Start-$tool-Windows.zip")
+                    .filename(if (format == "exe") "GSCode-Setup-${bundles.launcherVersion()}.exe" else "GSCode-Start-$tool-Windows.zip")
                     .build()
                     .toString(),
             ).header(HttpHeaders.CACHE_CONTROL, "no-store")

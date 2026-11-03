@@ -2,6 +2,55 @@
 
 관련: S15P31A406-214·107·109, [ADR 0027](../02-architecture/adr/0027-windows-start-launcher.md).
 
+## 공통 Windows 설치 프로그램 (S15P31A406-412)
+
+새 포털의 「GSCode 설치 프로그램 다운로드」는 로그인 후 `format=exe`로 공통 NSIS 설치기를 받습니다. 받은 `GSCode-Setup-<도우미 버전>.exe`를 실행하면 시작 화면에서 기존 GSCode 설치를 자동으로 확인합니다.
+
+- 처음 설치: 유지관리 화면을 건너뛰고 설치 항목 선택으로 자동 이동합니다. Codex·Claude는 기본 선택이고 하나 이상 선택합니다. Git과 도우미는 필수이며 Docker Desktop은 선택입니다. 실제 프로그램 설치는 항목 선택 후 시작합니다.
+- 기존 설치: 설치된 버전과 이 설치 파일의 버전을 보여 주고 「복구·업데이트」를 기본 선택합니다. 다음 화면에서 기존에 설정한 AI를 기본 선택하고 도구를 추가할 수 있습니다. 복구는 이 설치 파일의 버전을 적용하며 인터넷에서 최신 도우미를 자동 검색하지 않습니다.
+  손상된 `bundle.json`은 실행 주소 등록으로 소유 위치를 확인할 수 있을 때 복구합니다. 읽을 수 있는 기존 설정이 다른 서버를 가리키면 덮어쓰지 않습니다. 연결 등록 단계가 실패하면 도우미 파일과 Windows 실행 주소·제거 목록을 설치 전 상태로 되돌립니다.
+- 제거: 유지관리 화면에서 「GSCode 시작 도우미 제거」를 선택하고 확인하면 도구 설치 검사를 건너뛰고 도우미 파일과 등록만 제거합니다. 프로젝트·PLAN·AI 설정·인증과 Git·Codex·Claude·Docker는 유지합니다. Windows의 설치된 앱에서도 제거할 수 있습니다.
+
+파일이 일부 없거나 손상된 설치는 유지관리 대상으로 취급합니다. 경로·실행 정책 등으로 설치 상태 자체를 확인하지 못하면 미설치로 처리하지 않습니다. 기존 도우미가 다른 서버를 가리키는 경우 복구로 연결 주소를 자동 전환하지 않습니다.
+
+이전 ZIP 설치에는 Windows의 제거 목록 항목이 없을 수 있습니다. 제거 시 이미 없는 등록은 완료로 취급하고, 실제로 남아 있거나 접근할 수 없는 등록만 실패로 표시합니다. 제거 목록부터 지운 뒤 실행 주소 등록을 지워 실패 후에도 소유 위치를 확인해 재시도할 수 있게 합니다.
+
+이미 설치된 외부 프로그램은 재사용하고 설치·약관·관리자 승인·로그인은 사용자가 직접 진행합니다. 설치·복구가 끝나면 포털에서 설치 여부를 확인하고 기획할 AI를 드롭다운에서 고릅니다.
+
+NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주소 등록·제거를 관리합니다. PowerShell 런타임은 기획·MCP 실행에 계속 사용하며, 설치기의 OS 조회와 기존 AI 연결 설정에도 사용합니다. Codex CLI의 공식 설치 스크립트는 게시자 서명을 검증하고 검증한 릴리스를 지정해 호출합니다. 기존 `Install-GSCode.ps1` 전체를 감싸서 실행하는 방식은 아닙니다.
+
+도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 첫 NSIS 버전은 1.0.0이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
+
+### 릴리스 CI
+
+GitLab CI가 원본 ZIP 생성 → NSIS 빌드·검증 → 비공개 S3 발행을 수행합니다. master의 관련 변경은 자동, 일반 서비스 변경은 수동 launcher-build 버튼으로 실행합니다. 설치기 전용 버킷의 `launchers/production/<버전>/<원본 ZIP SHA-256>/`에 저장하고 서버는 자기 묶음에 맞는 EXE를 읽습니다. [설정·다운로드 흐름](../../../tools/start-launcher/ci/README.md)을 참고하세요. 운영 버킷(`gscode-launcher`)과 CI·서버 권한은 Terraform으로 적용했고(S15P31A406-450), 실제 업로드 확인과 코드 서명은 미완료입니다.
+
+### 로컬 빌드와 서버 연결
+
+NSIS 컴파일러가 필요합니다. 컴파일러는 공식 배포판 또는 Tauri 공식 빌드 도구 배포 저장소의 원본 미러에서 작업 폴더에 받아 사용하며 Tauri 프레임워크를 추가하지 않습니다. 현재 로컬 검증에는 NSIS 3.13을 사용했습니다.
+
+```powershell
+.\gradlew.bat :deployment:bootJar
+powershell -NoProfile -File tools/start-launcher/build-installer.ps1 `
+  -MakensisPath '<NSIS 컴파일러 경로>\makensis.exe' `
+  -BackendJarPath 'deployment/backend/build/libs/deployment-0.0.1-SNAPSHOT.jar' `
+  -ConfigPath '.env'
+```
+
+빌드는 `.env`의 공개 연결 설정 `MCP_PORTAL_URL`·`MCP_RESOURCE_URL`·`GITLAB_BASE_URL`만 읽습니다. 설치 대상 선택은 빌드 옵션에 넣지 않습니다. 백엔드 JAR에서 고정한 도우미 ZIP을 꺼내 같은 묶음으로 EXE를 만듭니다. 결과는 `deployment/backend/build/launcher-installer/GSCode-Setup.exe`와 `GSCode-Setup.json`이며 Git에 넣지 않습니다.
+
+로컬은 `gscode.launcher.installer-path`로 EXE를 지정하며, 미지정 시 `LAUNCHER_S3_BUCKET`(미설정 환경은 `RULES_BUCKET`)의 S3에서 읽습니다. 완료 마커(S3), 환경 주소, 두 버전, 원본 ZIP·EXE 체크섬이 일치할 때만 인증된 API로 전달합니다. 파일 누락·설정 누락·불일치는 503입니다. 기존 ZIP API는 유지하며 실제 새 PC 설치·로그인과 코드 서명은 별도 검증이 필요합니다.
+
+검사는 `tools/start-launcher/tests/setup_test.ps1`과 `nsis_test.ps1 -MakensisPath <경로>`로 실행합니다. 후자는 같은 NSIS 원본을 임시 폴더와 전용 테스트 레지스트리로 컴파일하고, 외부 설치·AI 설정만 fixture로 대체해 실제 설치·실패 복구·재설치·제거와 PLAN·프로젝트 보존을 확인합니다. 실제 사용자 gscode 프로토콜·AI 인증은 바꾸지 않습니다.
+
+`setup_clients_test.ps1`은 실제 `Setup-Support.ps1 -Action Configure`를 새 PowerShell 프로세스에서 두 AI 각각 두 번 호출합니다. 공통 모듈을 전역으로 먼저 불러오지 않아도 설정이 완료되는지 검사하고 실제 CLI의 등록·기존 설정 보존을 확인합니다. Desktop·Claude 모듈은 필요한 Launcher 함수를 직접 import하며 자신이 정의한 API만 export합니다. 설정 실패 화면은 Codex·Claude·설치 정보 기록 등 실패한 단계를 표시하며 외부 CLI 원문은 노출하지 않습니다.
+
+이미 Git·두 AI의 CLI와 데스크톱 앱이 설치된 Windows에서는 `nsis_test.ps1 -MakensisPath <경로> -RealClients`로 실제 NSIS와 실제 AI 설정까지 연결해 신규 설치·재설치·제거를 확인합니다. 실제 사용자 설정 대신 임시 `CODEX_HOME`·`CLAUDE_CONFIG_DIR`·플러그인 캐시와 테스트 레지스트리를 사용하며, 모든 지원 자식 프로세스가 해당 임시 경로인지 설정 함수 호출 전에 강제로 검증합니다. 이 모드는 외부 프로그램의 최초 설치나 로그인을 검증하지 않습니다.
+
+Windows 대화형 세션에서는 `nsis_ui_test.ps1 -FixturePath <nsis_test가 출력한 임시 폴더>`로 자동 검사 후 신규 설치·복구 기본 선택·제거 확인과 완료 화면까지 실제 컨트롤을 조작해 검사합니다. 테스트가 시작한 fixture 프로세스만 대상으로 합니다.
+
+아래 도구별 ZIP·CMD 절차는 이전 포털과 직접 설치의 호환 안내입니다. 새 공통 설치기의 선택은 NSIS에서 진행합니다.
+
 포털에서 Codex 또는 Claude Code를 골라 기획·개발을 시작합니다. Git·저장소 검증·PLAN 보존은 공통이고, 앱 설치·플러그인·MCP 인증·질문 UI·실행 상태는 도구별로 분리합니다. Claude 경로는 Codex를 설치하거나 Codex 인증·app-server·설정에 의존하지 않습니다. [플러그인 구조](../02-architecture/guardrail-design.md#구조)를 따릅니다.
 
 ## Claude 처음 사용하기와 Docker 준비
@@ -65,9 +114,11 @@ GUIDE-04는 지원 환경·플러그인 버전·다운로드 경로를, GUIDE-05
 
 설치 위치는 %LOCALAPPDATA%/GSCode입니다. windows·plugins·bundle.json은 설치 관리 파일이고 workspaces·projects·handoffs·sessions는 사용자 작업 상태입니다. 설치 재실행 시 사용자 작업 폴더를 지우지 않습니다. HKCU/Software/Classes/gscode에 사용자 범위 실행 주소를 등록합니다. 설치 명령의 실행 정책은 해당 프로세스에만 적용하며 조직 정책은 유지합니다.
 
+실행 주소의 PowerShell은 `%WINDIR%\System32\WindowsPowerShell\v1.0\powershell.exe`를 사용합니다. `Sysnative`는 32비트 NSIS가 내부에서 64비트 PowerShell을 호출할 때만 사용하고 영구 실행 주소에는 기록하지 않습니다. 64비트 브라우저·Windows 셸은 이 가상 경로를 사용할 수 없습니다. 설치 확인은 숨김 실행이므로 PowerShell 창이 보이지 않아도 정상이며, 검증 시 스크립트 직접 호출과 실제 `gscode://check` 실행을 구분합니다. NSIS 검사는 등록된 실행 파일이 64비트 검사 프로세스에서도 존재하는지 확인합니다.
+
 로컬 E2E에서는 포털 호스트가 `localhost`, `127.0.0.1`, `gscode.localhost`이고 MCP 호스트가 `localhost` 또는 `127.0.0.1`인 경우에만 이미 설치된 mkcert 공개 CA와 기존 CA 묶음을 합쳐 도우미·Codex 프로세스의 CODEX_CA_CERTIFICATE에 적용합니다. 실제 MCP 검사와 재로그인도 같은 환경을 상속합니다. 앱은 셸 환경을 받지 않을 수 있어 공식 Codex dotenv(`CODEX_HOME/.env`, 기본 `%USERPROFILE%/.codex/.env`)의 CODEX_CA_CERTIFICATE 한 키도 설정합니다. 기존 공개 CA·다른 설정·주석은 보존하고, 중복 설정·없는 CA·개인키는 거절합니다. 앱용 CA 설정이 처음 생기거나 바뀐 실행은 성공으로 넘기지 않고 앱 완전 종료·재시작을 안내합니다. 운영 서버에는 이 설정을 쓰지 않으며 OS 신뢰 저장소·Windows 환경 변수·TLS 검증은 변경하지 않습니다. CLI 검사 성공과 앱 안 도구 사용 가능 여부는 구분하며 실제 앱에서 재시작·MCP 재연결·전체 왕복을 추가 확인합니다.
 
-전용 마켓은 gscode-start, 플러그인은 gscode@gscode-start, 전용 MCP 연결은 gscode-start입니다. 기존 gscode 마켓과 다른 MCP 설정을 덮어쓰지 않습니다. Codex 공식 로컬 설정 API(config/batchWrite)로 새 플러그인을 활성화하고 기존 gscode@gscode 플러그인과 새 플러그인의 중복 MCP 연결을 비활성화하여 전용 연결을 사용합니다. 이 세 가지 GSCode 설정만 원자적으로 바꾸고 다른 플러그인·MCP·사용자 설정과 주석은 유지합니다. 인증 파일을 직접 읽지 않고 codex mcp login을 사용합니다.
+전용 마켓은 gscode-start, 플러그인은 gscode@gscode-start, 전용 MCP 연결은 gscode-start입니다. 기존 gscode 마켓과 다른 MCP 설정을 덮어쓰지 않습니다. Codex 공식 로컬 설정 API(config/batchWrite)로 새 플러그인을 활성화하고 기존 gscode@gscode 플러그인과 새 플러그인의 중복 MCP 연결을 비활성화하여 전용 연결을 사용합니다. 전용 MCP의 공개 URL도 같은 API로 등록하며, 설치 중 OAuth 대기를 시작할 수 있는 `codex mcp add`를 호출하지 않습니다. 이 GSCode 설정만 원자적으로 바꾸고 다른 플러그인·MCP·사용자 설정과 주석은 유지합니다. 인증 파일을 직접 읽지 않고 기획 실행의 연결 확인 단계에서 codex mcp login을 사용합니다.
 
 앱 전달은 공식 codex://new?path=<절대 폴더>&prompt=<인코딩한 문구>를 사용합니다. 명시적인 GSCode 플러그인 언급과 도우미 root를 문구에 함께 전달하므로 이미 열린 앱에서도 환경 변수 없이 기획서를 인계할 수 있습니다. 문구는 자동 전송하지 않습니다.
 

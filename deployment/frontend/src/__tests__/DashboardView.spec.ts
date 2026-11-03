@@ -353,7 +353,7 @@ describe('DashboardView', () => {
       .trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('어떤 앱을 만들고 싶으세요?')
-    expect(document.body.textContent).toContain('Codex 설치 파일 다운로드')
+    expect(document.body.textContent).toContain('GSCode 설치 프로그램 다운로드')
     expect(document.querySelector('#gscode-plugin-folder')).toBeNull()
     expect(document.querySelector('a[href="/projects/new"]')).toBeNull()
   })

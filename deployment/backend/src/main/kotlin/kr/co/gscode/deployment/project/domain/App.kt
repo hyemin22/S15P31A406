@@ -254,6 +254,15 @@ class App(
             .forEach { dataSources.add(AppDataSource(this, it).apply { this.grantedAt = grantedAt }) }
     }
 
+    /**
+     * 롤백(DEP-13)으로 공개 주소를 이전에 승인된 버전([imageName])으로 되돌렸습니다. 공개 이미지만 바꾸고, 데이터 소스 권한과 공개 범위는
+     * 가장 최근 승인 그대로 둡니다. 운영 중인 앱만 되돌리므로 상태도 그대로입니다.
+     */
+    fun rollBackTo(imageName: String) {
+        check(status == AppStatus.OPERATING) { "운영 중인 앱만 되돌릴 수 있습니다. status=$status" }
+        deployImageName = imageName
+    }
+
     private companion object {
         /** 중지된 앱을 다시 운영할 때의 사용 기한(운영 관리 기능 명세서 9.3.10, 지금 + 30일) */
         const val RESTART_EXPIRES_AFTER_DAYS = 30L

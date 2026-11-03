@@ -39,6 +39,11 @@ output "s3_buckets" {
   value       = { for k, b in aws_s3_bucket.this : k => b.bucket }
 }
 
+output "launcher_bucket" {
+  description = "시작 도우미 설치기 버킷 이름 (CI 변수 LAUNCHER_S3_BUCKET, Helm global.aws.launcherBucket과 같아야 함)"
+  value       = aws_s3_bucket.launcher.bucket
+}
+
 output "route53_name_servers" {
   description = "가비아에 등록할 네임서버"
   value       = aws_route53_zone.main.name_servers

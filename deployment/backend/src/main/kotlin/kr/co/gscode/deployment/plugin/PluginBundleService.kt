@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service
 import tools.jackson.databind.json.JsonMapper
 import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -21,6 +23,8 @@ class PluginBundleService(
     private val gitlab: GitLabProperties,
     private val mcp: McpResourceProperties,
     @Value("\${gscode.mcp.portal-url:https://localhost:5173}") private val portalUrl: String,
+    @Value("\${gscode.launcher.installer-path:}") private val installerPath: String = "",
+    private val installerStore: LauncherInstallerStore? = null,
 ) {
     private val source: Map<String, ByteArray> by lazy {
         ZipInputStream(ClassPathResource("launcher/gscode-start.zip").inputStream).use { zip ->
@@ -41,6 +45,8 @@ class PluginBundleService(
                 version(),
                 listOf("WINDOWS_CODEX", "WINDOWS_CLAUDE"),
                 "/api/v1/plugins/gscode/download",
+                launcherVersion(),
+                "/api/v1/plugins/gscode/download?format=exe",
             ),
         )
 
@@ -71,6 +77,7 @@ class PluginBundleService(
             mapOf(
                 "schemaVersion" to 1,
                 "version" to version(),
+                "launcherVersion" to launcherVersion(),
                 "client" to client,
                 "includeDocker" to includeDocker,
                 "portalUrl" to portal,
@@ -92,6 +99,37 @@ class PluginBundleService(
     }
 
     private fun version(): String = mapper.readTree(checkNotNull(source["plugins/gscode/plugin.json"])).path("version").asString()
+
+    fun launcherVersion(): String = mapper.readTree(checkNotNull(source["launcher.json"])).path("version").asString()
+
+    fun downloadInstaller(pluginId: String): ByteArray {
+        if (pluginId != "gscode") throw BusinessException(ErrorCode.PLUGIN_NOT_FOUND)
+        return runCatching {
+            val sourceHash = sha256(ClassPathResource("launcher/gscode-start.zip").inputStream.use { it.readAllBytes() })
+            val artifact =
+                if (installerPath.isNotBlank()) {
+                    val path = Path.of(installerPath)
+                    check(Files.isRegularFile(path) && Files.size(path) in 64..(64L * 1024 * 1024))
+                    val metadataPath = path.resolveSibling(path.fileName.toString().removeSuffix(".exe") + ".json")
+                    check(Files.isRegularFile(metadataPath) && Files.size(metadataPath) <= 16384)
+                    LauncherArtifact(Files.readAllBytes(metadataPath), Files.readAllBytes(path))
+                } else {
+                    checkNotNull(installerStore).get(launcherVersion(), sourceHash)
+                }
+            check(artifact.executable.size in 64..(64 * 1024 * 1024))
+            val metadata = mapper.readTree(artifact.metadata)
+            check(metadata.path("portalUrl").asString() == validUrl(portalUrl))
+            check(metadata.path("mcpUrl").asString() == validUrl(mcp.resource.ifBlank { "${validUrl(portalUrl)}/mcp" }))
+            check(metadata.path("gitlabUrl").asString() == validUrl(gitlab.baseUrl))
+            check(metadata.path("launcherVersion").asString() == launcherVersion())
+            check(metadata.path("pluginVersion").asString() == version())
+            check(metadata.path("sourceSha256").asString() == sourceHash)
+            artifact.executable.also { bytes ->
+                check(bytes[0] == 0x4d.toByte() && bytes[1] == 0x5a.toByte())
+                check(metadata.path("sha256").asString() == sha256(bytes))
+            }
+        }.getOrElse { throw BusinessException(ErrorCode.PLUGIN_BUNDLE_UNAVAILABLE) }
+    }
 
     private fun validUrl(value: String): String {
         val uri = runCatching { URI.create(value) }.getOrNull()
@@ -119,4 +157,6 @@ data class PluginSummary(
     val version: String,
     val platforms: List<String>,
     val downloadPath: String,
+    val launcherVersion: String,
+    val installerDownloadPath: String,
 )

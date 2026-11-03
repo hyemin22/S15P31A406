@@ -57,18 +57,22 @@ class RestoreProcedure(
                     "복구한 관리자: ${actor?.name ?: "-"}\n삭제 예정일: ${LocalDate.now(clock).plusDays(STOPPED_DAYS)}",
                 operation.appId,
             ),
-            NotificationRecipients(owners = listOf(app.owner), admins = true),
+            // 복구한 관리자는 화면에서 결과를 보므로 담당자만 받는다(S15P31A406-444).
+            NotificationRecipients(owners = listOf(app.owner)),
         )
         return Completion(backupKey = backupKey(operation))
     }
 
-    /** 실패 알림(9.3.12, 9.4.1): 관리자에게 원인을 보낸다. 데이터 복구는 한 트랜잭션이라 바뀐 것이 없다. */
+    /**
+     * 실패 알림(9.3.12, 9.4.1): 관리자에게 원인을 플랫폼 알림으로 남긴다. 데이터 복구는 한 트랜잭션이라 바뀐 것이 없다.
+     * 복구한 관리자가 운영 관리 상세에서 실패를 보므로 외부로 보내지 않는다(S15P31A406-444).
+     */
     override fun failed(
         operation: RunningOperation,
         failedStep: String,
         detail: String,
     ) {
-        notificationSender.send(
+        notificationSender.record(
             NotificationMessage.forApp(
                 NotificationMessage.title("비활성 복구 실패", app(operation).name),
                 "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n" +

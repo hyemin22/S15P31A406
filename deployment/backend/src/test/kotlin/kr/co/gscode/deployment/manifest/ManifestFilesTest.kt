@@ -85,4 +85,29 @@ class ManifestFilesTest {
         assertEquals(false, AppManifest.isAppDatabaseOn(off.render()))
         assertEquals(false, AppManifest.isAppDatabaseOn(null))
     }
+
+    @Test
+    fun `공용 데이터를 쓰는 release는 sharedData를 적고, app yaml의 sharedData는 한 번 켜면 남는다`() {
+        val image = "registry.example.com/apps/a@sha256:${"a".repeat(64)}"
+        val manifest =
+            ReleaseManifest(
+                "3-a",
+                "app-3",
+                image = image,
+                database = ReleaseDatabase("app_3_58", "prod"),
+                sharedData = ReleaseSharedData("gscode_data"),
+            )
+
+        assertEquals(
+            "release: 3-a\nnamespace: app-3\nimage: $image\ndatabase:\n  name: app_3_58\n  env: prod\nsharedData:\n  database: gscode_data\n",
+            manifest.render(),
+        )
+        assertEquals(manifest, ReleaseManifest.parse(manifest.render()))
+        assertNull(ReleaseManifest.parse(manifest.copy(sharedData = null).render())?.sharedData)
+
+        val app = AppManifest("oil-stock-3", "oil-stock", kr.co.gscode.deployment.project.domain.AppType.FE_BE, "app-3", sharedData = true)
+        assertEquals("name: oil-stock-3\ndomain: oil-stock\ntype: FE_BE\nnamespace: app-3\nsharedData: true\n", app.render())
+        assertEquals(true, AppManifest.isSharedDataOn(app.render()))
+        assertEquals(false, AppManifest.isSharedDataOn(app.copy(sharedData = false).render()))
+    }
 }

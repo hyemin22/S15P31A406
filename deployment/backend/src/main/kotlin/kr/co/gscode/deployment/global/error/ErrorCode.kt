@@ -32,6 +32,7 @@ enum class ErrorCode(
     THUMBNAIL_CAPTURE_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-PROJ-11", "화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요."),
     THUMBNAIL_CAPTURE_NOT_DEPLOYED(HttpStatus.CONFLICT, "ERR-PROJ-12", "확인용 배포가 없어 화면을 찍을 수 없습니다. 먼저 개발 배포를 해 주세요."),
     THUMBNAIL_CAPTURE_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "ERR-PROJ-13", "방금 화면 촬영을 요청했습니다. 잠시 뒤 다시 시도해 주세요."),
+    APP_NOT_OPERATING(HttpStatus.CONFLICT, "ERR-PROJ-14", "운영 중인 앱만 운영을 중지할 수 있습니다."),
 
     MEMBER_LOOKUP_TOO_MANY(HttpStatus.TOO_MANY_REQUESTS, "ERR-SCOPE-01", "사용자 확인을 너무 자주 했습니다. 1분 뒤 다시 시도해 주세요."),
 
@@ -65,6 +66,21 @@ enum class ErrorCode(
         HttpStatus.CONFLICT,
         "ERR-DEP-16",
         "마지막으로 정상 기동한 release가 쓰는 테스트 DB가 없어 되돌릴 수 없습니다. 확인용 배포를 다시 해야 합니다.",
+    ),
+    ROLLBACK_IN_PROGRESS(
+        HttpStatus.CONFLICT,
+        "ERR-DEP-17",
+        "공개 버전을 이전 버전으로 되돌리는 중이라 받을 수 없습니다. 롤백이 끝난 뒤 다시 시도해 주세요.",
+    ),
+    ROLLBACK_NOT_ALLOWED(
+        HttpStatus.CONFLICT,
+        "ERR-DEP-18",
+        "지금은 되돌릴 수 없습니다. 운영 중인 앱이고, 공개 심사·확인용 배포가 진행 중이 아닐 때 되돌릴 수 있습니다.",
+    ),
+    ROLLBACK_VERSION_UNAVAILABLE(
+        HttpStatus.CONFLICT,
+        "ERR-DEP-19",
+        "되돌릴 수 없는 버전입니다. 버전 목록(DEP-12)에서 되돌릴 수 있는 버전을 골라 주세요.",
     ),
 
     APPROVAL_ALREADY_DECIDED(HttpStatus.CONFLICT, "ERR-APR-01", "이미 처리된 승인 요청입니다."),
@@ -137,7 +153,6 @@ enum class ErrorCode(
     PLUGIN_BUNDLE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-PLUGIN-02", "설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요."),
 
     RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-01", "요청한 개발 규칙을 찾을 수 없습니다."),
-    RULE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-02", "요청한 규칙 묶음 버전을 찾을 수 없습니다."),
     RULE_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-03", "개발 규칙을 불러올 수 없습니다."),
     RULES_NOT_PUBLISHED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-06", "개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요."),
 }

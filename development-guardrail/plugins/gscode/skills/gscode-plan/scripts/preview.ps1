@@ -1,6 +1,6 @@
 # GSCode planning preview (Windows PowerShell 5.1+ / PowerShell 7). No packages, no admin rights, no network.
 # Fills the one HTML template (assets/preview-template.html) with the current choices and writes ONE static page.
-# All user-facing (Korean) text comes from UTF-8 JSON (assets/preview-default.json, optional -Spec overrides),
+# All user-facing (Korean) text comes from UTF-8 JSON (assets/legacy-dashboard-preview-example.json, optional -Spec overrides),
 # so this file stays ASCII-only and parses the same under any console code page.
 # The page follows the GSC X design (template frontend/src/components/x/DESIGN.md): assets/preview-theme.css supplies the --x-* tokens,
 # and it shows only the service body (no top navigation bar, side menu, platform header, logo or account menu).
@@ -83,14 +83,14 @@ if ($Preview) {
   $views = if ($old.PSObject.Properties['designViews']) { @($old.designViews) } else { @() }
   $rev = [int]$old.revision; $path = $file.FullName; $created = $false
 } else {
-  $S = Read-JsonFile (Join-Path $assets 'preview-default.json')
+  $S = Read-JsonFile (Join-Path $assets 'legacy-dashboard-preview-example.json')
   $compareV = 'switch'
   $views = @()
   $stageV = 'features'; $feats = $AllFeatures; $designV = ''; $noteV = ''; $rev = 0; $path = $null; $created = $true
 }
 
 # Old preview pages may not have newly added comparison text.
-$defaults = Read-JsonFile (Join-Path $assets 'preview-default.json')
+$defaults = Read-JsonFile (Join-Path $assets 'legacy-dashboard-preview-example.json')
 foreach ($property in $defaults.text.PSObject.Properties) {
   if (-not $S.text.PSObject.Properties[$property.Name]) { $S.text | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value }
 }

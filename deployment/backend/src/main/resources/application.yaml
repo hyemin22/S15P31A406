@@ -50,6 +50,12 @@ server:
 gscode:
   app-cleanup:
     registry: ${APP_IMAGE_REGISTRY:}
+  release-image-tag:
+    # 공개 승인한 ECR 산출물에 release-{공개 요청 ID} 태그를 붙여 수명 주기 정리에서 지키고 롤백할 수 있게 합니다(ADR 0014, S15P31A406-445).
+    # ECR이 아닌 산출물(로컬 Harbor)은 켜져 있어도 건너뜁니다. 붙이지 못하면 retry-interval마다 retry-window 안의 승인 요청을 다시 확인합니다.
+    enabled: ${RELEASE_IMAGE_TAG_ENABLED:true}
+    retry-interval: ${RELEASE_IMAGE_TAG_RETRY_INTERVAL:1h}
+    retry-window: ${RELEASE_IMAGE_TAG_RETRY_WINDOW:7d}
   internal-api:
     # ops가 호출할 때 붙이는 JWT와 같은 값. 비우면 /internal/** 호출을 모두 거절합니다(local 프로필 제외, ADR 0021).
     token: ${OPS_DEPLOYMENT_INTERNAL_TOKEN:}
@@ -129,6 +135,8 @@ gscode:
     port: ${APP_DB_PORT:5432}
     region: ${AWS_REGION:us-east-2}
     provisioner-user: ${APP_DB_PROVISIONER_USER:gscode_app_provisioner}
+    # 회사 데이터를 두는 공용 데이터 DB(ADR 0041, 운영·로컬 gscode_data). 비우면 테이블명 있는 공용 PostgreSQL 데이터 소스에 권한을 주지 않습니다.
+    shared-data-database: ${APP_DB_SHARED_DATA_DATABASE:}
     # 로컬 E2E만: DB 제공 계정 비밀번호와 앱 역할 비밀번호(HMAC)를 만드는 키(16자 이상). 운영은 비웁니다.
     provisioner-password: ${APP_DB_PROVISIONER_PASSWORD:}
     local-password-key: ${APP_DB_LOCAL_PASSWORD_KEY:}
@@ -147,6 +155,11 @@ gscode:
       endpoint: ${APP_DB_BACKUP_ENDPOINT:}
       access-key: ${APP_DB_BACKUP_ACCESS_KEY:}
       secret-key: ${APP_DB_BACKUP_SECRET_KEY:}
+  launcher:
+    # 로컬 파일이 지정되면 우선 사용합니다. 전용 버킷 미설정 환경만 RULES_BUCKET을 사용합니다.
+    installer-path: ${LAUNCHER_INSTALLER_PATH:}
+    s3-bucket: ${LAUNCHER_S3_BUCKET:}
+    s3-prefix: ${LAUNCHER_S3_PREFIX:launchers/production}
   rules:
     # 규칙은 익명 읽기가 가능한 정적 앱 버킷과 분리합니다. 로컬은 SeaweedFS, 운영은 S3입니다.
     # 앱 썸네일(PROJ-12~14)도 같은 버킷의 thumbnails/ 아래에 둡니다. 비우면 썸네일을 올릴 수 없고 모든 앱이 기본 그림입니다.

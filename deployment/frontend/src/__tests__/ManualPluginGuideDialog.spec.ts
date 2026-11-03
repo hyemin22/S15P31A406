@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ManualPluginGuideDialog from '../components/project/ManualPluginGuideDialog.vue'
+import AiClientSelector from '../components/project/AiClientSelector.vue'
 
 let wrapper: VueWrapper | undefined
 
@@ -51,10 +52,8 @@ describe('ManualPluginGuideDialog', () => {
     await view.get('button[aria-label="Codex 플러그인 목록 열기 문구 복사"]').trigger('click')
     expect(writeText).toHaveBeenLastCalledWith('/plugins')
 
-    await view
-      .findAll('button')
-      .find((button) => button.text() === 'Claude Code')!
-      .trigger('click')
+    wrapper!.findComponent(AiClientSelector).vm.$emit('update:modelValue', 'claude')
+    await flushPromises()
     expect(view.find('button[aria-label="Codex 플러그인 목록 열기 문구 복사"]').exists()).toBe(
       false,
     )
