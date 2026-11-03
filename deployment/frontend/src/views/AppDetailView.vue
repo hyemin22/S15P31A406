@@ -437,6 +437,12 @@ onMounted(load)
                       :to="{ name: 'publish-request', params: { projectId } }"
                     />
                   </template>
+                  <!-- 고칠 수 없는 문제는 이 앱이 골라진 문의 쓰기로 관리자에게 알립니다(S15P31A406-434). -->
+                  <x-button
+                    icon="message-question-circle"
+                    text="관리자에게 문의"
+                    :to="{ name: 'inquiry-new', query: { projectId } }"
+                  />
                   <!-- 운영 중지(PROJ-16, S15P31A406-240)는 운영 중인 앱에만 둡니다. 진행 중이면 다시 누를 수 없습니다. -->
                   <DisabledReasonButton v-if="isStopping" reason="운영 중지가 진행 중입니다">
                     <x-icon icon="stop-circle" />운영 중지하기

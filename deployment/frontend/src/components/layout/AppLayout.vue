@@ -64,6 +64,14 @@ const NAV_GROUPS: NavGroup[] = [
         ownerRouteNames: ['app-detail'],
         roles: ALL_ROLES,
       },
+      // 문의 게시판(S15P31A406-434). AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달합니다.
+      {
+        label: '문의',
+        to: '/inquiries',
+        icon: 'message-question-circle',
+        routeNames: ['inquiry-list', 'inquiry-new', 'inquiry-detail'],
+        roles: ALL_ROLES,
+      },
     ],
   },
   {
