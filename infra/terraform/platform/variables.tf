@@ -115,6 +115,12 @@ variable "db_apply_immediately" {
   default     = false
 }
 
+variable "athena_monthly_budget_usd" {
+  description = "사용자 앱 Athena 월 예산(USD). 80%면 alarm_emails로 알리고, 100%면 AWS Budgets가 gscode-app-data 역할에 거부 정책을 붙입니다(ADR 0043). alarm_emails가 하나 이상 있어야 합니다."
+  type        = string
+  default     = "5"
+}
+
 variable "alarm_emails" {
   description = "운영 경보(RDS 저장공간·연결 수)를 받을 이메일. SNS가 확인 메일을 보내고, 받은 사람이 확인해야 알림이 갑니다. 개인 주소라 terraform.tfvars에만 적습니다."
   type        = list(string)

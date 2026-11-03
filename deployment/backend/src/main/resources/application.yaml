@@ -155,6 +155,23 @@ gscode:
       endpoint: ${APP_DB_BACKUP_ENDPOINT:}
       access-key: ${APP_DB_BACKUP_ACCESS_KEY:}
       secret-key: ${APP_DB_BACKUP_SECRET_KEY:}
+  data-lake:
+    # Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 pod에 연결합니다(ADR 0043). 운영 IAM 방식의 앱 DB 기능이 켜져 있어야 합니다.
+    # 공용 역할(Terraform 출력 data_lake_app_role_arn)을 비우면 꺼지고, 두 종류는 등록·심사만 됩니다. 로컬 E2E는 비웁니다(Athena 없음).
+    role-arn: ${DATA_LAKE_ROLE_ARN:}
+    # 회사 데이터 버킷(Athena 테이블 위치와 오브젝트 스토리지 데이터 소스), 앱 조회 결과 버킷, 기본 Glue DB
+    bucket: ${DATA_LAKE_BUCKET:}
+    results-bucket: ${DATA_LAKE_RESULTS_BUCKET:}
+    glue-database: ${DATA_LAKE_GLUE_DATABASE:gscode_data}
+    # 앱 작업 그룹(gscode-app-<앱 ID>)의 조회 1회 스캔 한도와 앱 하나의 하루(한국 시간) 과금량 한도(조회마다 최소 10MB, 5GB는 약 500건)
+    bytes-per-query: ${DATA_LAKE_BYTES_PER_QUERY:100MB}
+    daily-quota: ${DATA_LAKE_DAILY_QUOTA:5GB}
+    # 오브젝트 스토리지 업로드 한도(쓰기 권한으로 승인된 폴더마다 5분마다 셈). 넘으면 공용 역할의 업로드 차단 정책(Terraform 출력
+    # data_lake_upload_block_policy_arn)에 그 폴더를 넣습니다. 정책 ARN을 비우면 세지 않습니다.
+    upload-block-policy-arn: ${DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN:}
+    upload-folder-quota: ${DATA_LAKE_UPLOAD_FOLDER_QUOTA:1GB}
+    upload-daily-limit: ${DATA_LAKE_UPLOAD_DAILY_LIMIT:1000}
+    upload-max-files: ${DATA_LAKE_UPLOAD_MAX_FILES:10000}
   launcher:
     # 로컬 파일이 지정되면 우선 사용합니다. 전용 버킷 미설정 환경만 RULES_BUCKET을 사용합니다.
     installer-path: ${LAUNCHER_INSTALLER_PATH:}

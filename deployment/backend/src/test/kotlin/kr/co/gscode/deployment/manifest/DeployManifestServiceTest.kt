@@ -447,6 +447,25 @@ class DeployManifestServiceTest {
     }
 
     @Test
+    fun `Athena 설정은 공개 주소의 release에만 적고, app yaml의 dataLake는 지워도 남긴다`() {
+        val id = deploymentId(3, 'a')
+        val dataLake = ReleaseDataLake("us-east-2", "gscode-app-3", "gscode_data", "s3://gscode-athena-results-1/app-3/")
+        service.deployDev(container, id, image("a"))
+        assertNull(service.setProdDataLake(container, dataLake), "공개 주소가 없으면 적지 않습니다.")
+
+        service.promote(container, image("a"))
+        assertNotNull(service.setProdDataLake(container, dataLake))
+        val path = "apps/oil-stock-3/releases/${id.value}/values.yaml"
+        assertEquals(dataLake, ReleaseManifest.parse(store.files[path])?.dataLake)
+        assertTrue(store.files["apps/oil-stock-3/app.yaml"].orEmpty().contains("dataLake: true"))
+        assertNull(service.setProdDataLake(container, dataLake), "이미 같으면 커밋하지 않습니다.")
+
+        assertNotNull(service.setProdDataLake(container, null))
+        assertNull(ReleaseManifest.parse(store.files[path])?.dataLake)
+        assertTrue(store.files["apps/oil-stock-3/app.yaml"].orEmpty().contains("dataLake: true"), "ServiceAccount는 남깁니다.")
+    }
+
+    @Test
     fun `공개 승인 전환은 심사한 release의 DB만 바꿔 커밋하고, 그 커밋 뒤의 마이그레이션과 기동을 따로 본다`() {
         val id = deploymentId(3, 'a')
         service.deployDev(container, id, image("a"), ReleaseDatabase("app_3_1", "dev"))

@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.manifest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** 배포 정의 파일 형식 테스트입니다. 로컬 샘플 스크립트(publish-sample.sh)가 쓴 파일도 같은 결과로 읽어야 합니다. */
 class ManifestFilesTest {
@@ -109,5 +110,23 @@ class ManifestFilesTest {
         assertEquals("name: oil-stock-3\ndomain: oil-stock\ntype: FE_BE\nnamespace: app-3\nsharedData: true\n", app.render())
         assertEquals(true, AppManifest.isSharedDataOn(app.render()))
         assertEquals(false, AppManifest.isSharedDataOn(app.copy(sharedData = false).render()))
+    }
+
+    @Test
+    fun `Athena·오브젝트 스토리지를 쓰는 release는 dataLake를 적고, app yaml에 dataLake를 켠다`() {
+        val dataLake = ReleaseDataLake("us-east-2", "gscode-app-3", "gscode_data", "s3://gscode-athena-results-1/app-3/")
+        val manifest = ReleaseManifest("3-a", "app-3", image = "registry.example.com/apps/a@sha256:${"a".repeat(64)}", dataLake = dataLake)
+
+        assertTrue(
+            manifest.render().endsWith(
+                "dataLake:\n  region: us-east-2\n  workgroup: gscode-app-3\n  database: gscode_data\n" +
+                    "  outputLocation: s3://gscode-athena-results-1/app-3/\n",
+            ),
+        )
+        assertEquals(manifest, ReleaseManifest.parse(manifest.render()))
+        assertNull(ReleaseManifest.parse(manifest.copy(dataLake = null).render())?.dataLake)
+
+        val app = AppManifest("oil-stock-3", "oil-stock", kr.co.gscode.deployment.project.domain.AppType.FE_BE, "app-3", dataLake = true)
+        assertTrue(app.render().endsWith("dataLake: true\n"))
     }
 }
