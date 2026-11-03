@@ -260,7 +260,11 @@ describe('AppShell', () => {
     expect(iframe.attributes('sandbox')).toBeUndefined()
     expect(wrapper.get('[data-testid="app-name"]').text()).toBe('유가 대시보드')
     expect(wrapper.text()).toContain('GSCode')
-    expect(wrapper.get('header img[alt=""]').attributes('src')).toContain('gs-symbol')
+    const logo = wrapper.get('header img[alt=""]')
+    expect(logo.attributes('src')).toContain('gs-symbol')
+    // 포털 GNB와 같이 심벌을 흰 바탕 상자 없이 둡니다(S15P31A406-388).
+    expect(logo.classes()).toContain('shell__logo')
+    expect(wrapper.find('span.shell__logo').exists()).toBe(false)
     expect(wrapper.text()).toContain('김현업')
     expect(wrapper.text()).toContain('현업자')
     expect(wrapper.get('a').attributes('href')).toBe('https://gscode.co.kr/')
