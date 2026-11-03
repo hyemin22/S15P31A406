@@ -127,7 +127,7 @@ class DisposeProcedureIntegrationTests : OpsIntegrationTest() {
         assertEquals(false, jdbc.queryForObject("SELECT ops_app_restorable(?)", Boolean::class.java, appId))
         assertNull(states.findRunningOperation(appId))
         assertEquals(
-            setOf(ownerId to "[삭제] 삭제 앱", adminId to "[삭제] 삭제 앱"),
+            setOf(ownerId to "[삭제] 삭제 앱"),
             jdbc
                 .query("SELECT recipient_id, title FROM notification", { rs, _ -> rs.getLong(1) to rs.getString(2) })
                 .toSet(),

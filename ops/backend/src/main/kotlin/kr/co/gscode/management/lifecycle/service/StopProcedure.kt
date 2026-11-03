@@ -73,6 +73,8 @@ class StopProcedure(
     /**
      * 실패 알림(9.3.6): 관리자에게 실패 단계와 원인을 보낸다.
      * 같은 알림에 대한 자동 중지가 이번으로 3번 실패했으면 자동 재시도가 멈추므로 "수동 조치 필요"로 보낸다(9.3.7).
+     * 외부 채널(Teams)에는 수동 조치가 필요할 때만 보낸다. 그 전 자동 중지 실패는 다음 날 다시 시도하고,
+     * 사람이 직접 중단한 실패는 그 사람이 화면에서 보므로 플랫폼 알림만 남긴다(S15P31A406-444).
      */
     override fun failed(
         operation: RunningOperation,
@@ -87,12 +89,17 @@ class StopProcedure(
                 append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail")
                 if (halted) append("\n같은 알림에 대한 자동 중단이 3번 실패해 자동 재시도를 멈췄습니다. 수동으로 중단하거나 사용 기간을 연장하세요.")
             }
-        notificationSender.send(NotificationMessage(title, content, detailUrl(operation)), NotificationRecipients(admins = true))
+        val message = NotificationMessage(title, content, detailUrl(operation))
+        if (halted) {
+            notificationSender.send(message, NotificationRecipients(admins = true))
+        } else {
+            notificationSender.record(message, NotificationRecipients(admins = true))
+        }
     }
 
     /**
-     * 중지 알림: 자동 중지는 담당자와 관리자(9.3.7), 관리자 수동 중지와 담당자 운영 중지(INT-14)는 담당자만(9.3.11). 퇴사한 담당자 몫은 관리자에게 간다.
-     * 수행자가 담당자면 담당자가 직접 운영을 중지한 것이다(S15P31A406-240).
+     * 중지 알림은 담당자만 받는다(9.3.7, 9.3.11). 관리자는 운영 관리 화면으로 본다(S15P31A406-444). 퇴사한 담당자 몫은 관리자에게 간다.
+     * 수행자가 담당자면 담당자가 직접 운영을 중지한 것이다(S15P31A406-240). 본인이 한 일이라 메일 없이 플랫폼 알림만 남긴다.
      */
     private fun notifyStopped(operation: RunningOperation) {
         val app = app(operation)
@@ -108,23 +115,25 @@ class StopProcedure(
         // 관리자가 중단한 앱은 담당자가 고쳐 다시 배포하는 절차를 안내한다(S15P31A406-399). 확인용 배포를 하면 삭제 예정일이 미뤄진다.
         val next =
             when {
-                actor == null -> "다시 쓰려면 관리자에게 복구를 요청하세요."
+                actor == null ->
+                    "할 일: 다시 쓰려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. 코드를 고치지 않아도 됩니다. " +
+                        "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
                 byOwner ->
                     "할 일: 다시 운영하려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. " +
                         "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
                 else ->
                     "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
-                        "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영되고, 관리자에게 복구를 요청할 수도 있습니다. " +
+                        "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영됩니다. " +
                         "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
             }
-        notificationSender.send(
+        val message =
             NotificationMessage.forApp(
                 NotificationMessage.title("중단", app.name),
                 "$cause\n앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: $disposeOn\n$next",
                 operation.appId,
-            ),
-            NotificationRecipients(owners = listOf(app.owner), admins = actor == null),
-        )
+            )
+        val recipients = NotificationRecipients(owners = listOf(app.owner))
+        if (byOwner) notificationSender.record(message, recipients) else notificationSender.send(message, recipients)
     }
 
     private fun app(operation: RunningOperation): App =

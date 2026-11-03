@@ -53,7 +53,12 @@ class AppHealthService(
         val app = appRepository.findById(target.appId).orElse(null) ?: return
         val alert =
             lockOrCreate(target.appId, target.env, at) { app }.recordCheck(success, at, notify = !target.operationInProgress) ?: return
-        notificationSender.send(message(app, target, url, alert, at), recipients(app, target.env))
+        // 확인용(DEV) 주소는 만드는 중인 화면이라 외부로 보내지 않고 플랫폼 알림만 남깁니다(S15P31A406-444).
+        if (target.env == AppEnv.PROD) {
+            notificationSender.send(message(app, target, url, alert, at), recipients(app, target.env))
+        } else {
+            notificationSender.record(message(app, target, url, alert, at), recipients(app, target.env))
+        }
     }
 
     /**
