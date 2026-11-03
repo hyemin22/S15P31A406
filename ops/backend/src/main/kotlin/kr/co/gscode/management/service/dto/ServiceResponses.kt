@@ -63,6 +63,7 @@ data class ServiceSummaryResponse(
  *
  * @property inactive 비활성이면 감지일·알림일·응답 기한·남은 일수. 비활성이 아니면 null
  * @property environments 배포가 있는 환경. PROD, DEV 순서
+ * @property usesAppDatabase 앱 데이터를 저장하는 앱인지. 앱 DB를 쓰는 앱도 `type`은 `FE_BE`라, 화면은 이 값으로 「프론트엔드 + 백엔드 + DB」를 표시합니다(S15P31A406-476)
  */
 data class ServiceListItem(
     val projectId: Long,
@@ -76,6 +77,7 @@ data class ServiceListItem(
     val environments: List<EnvironmentSummaryResponse>,
     val lastAccessedAt: OffsetDateTime?,
     val owner: OwnerResponse,
+    val usesAppDatabase: Boolean,
 )
 
 /** 비활성 정보입니다. 알림 전이면 [notifiedOn]·[respondUntil]·[daysLeft]가 null입니다("알림 대기"). */

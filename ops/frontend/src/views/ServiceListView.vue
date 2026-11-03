@@ -29,6 +29,7 @@ import {
   OPERATION_LABEL,
   STATUS_INFO,
   TYPE_LABEL,
+  serviceTypeLabel,
 } from '@/components/common/serviceLabels'
 
 // 기능 명세서 9.1.1·9.1.2: 요약 카드와 목록은 30초마다 갱신하고, 필터·정렬·페이지는 URL 쿼리에 둡니다(code.md §3).
@@ -451,7 +452,9 @@ function onRowClick(row: { projectId: number }) {
               {{ row.name }}
             </RouterLink>
           </template>
-          <template #cell-type="{ row }">{{ TYPE_LABEL[row.type as AppType] }}</template>
+          <template #cell-type="{ row }">{{
+            serviceTypeLabel(row.type as AppType, row.usesAppDatabase as boolean)
+          }}</template>
           <template #cell-status="{ row }">
             <x-box auto-layout="row" justify="center" wrap contents-gap="xsmall">
               <StatusBadge :tone="STATUS_INFO[row.status as AppStatus].tone">

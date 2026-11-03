@@ -86,8 +86,8 @@ class StopProcedure(
         val title = NotificationMessage.title("중단 실패", app.name) + if (halted) " — 수동 조치 필요" else ""
         val content =
             buildString {
+                if (halted) append("자동 중단이 3번 실패해 멈췄습니다. 직접 중단하거나 사용 기간을 연장하세요.\n")
                 append("실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail")
-                if (halted) append("\n같은 알림에 대한 자동 중단이 3번 실패해 자동 재시도를 멈췄습니다. 수동으로 중단하거나 사용 기간을 연장하세요.")
             }
         val message = NotificationMessage(title, content, detailUrl(operation))
         if (halted) {
@@ -107,29 +107,22 @@ class StopProcedure(
         val byOwner = actor != null && actor.id == app.owner.id
         val cause =
             when {
-                actor == null -> "30일간 사용되지 않아 자동으로 중단했습니다."
-                byOwner -> "담당자가 운영을 중지했습니다.\n사유: ${operation.reason ?: "-"}"
-                else -> "관리자가 중단했습니다.\n중단한 관리자: ${actor.name}\n사유: ${operation.reason ?: "-"}"
+                actor == null -> "오래 쓰지 않아 중단했습니다."
+                byOwner -> "운영을 중지했습니다.\n사유: ${operation.reason ?: "-"}"
+                else -> "관리자가 중단했습니다.\n사유: ${operation.reason ?: "-"}"
             }
         val disposeOn = LocalDate.now(clock).plusDays(DISPOSE_AFTER_DAYS)
         // 관리자가 중단한 앱은 담당자가 고쳐 다시 배포하는 절차를 안내한다(S15P31A406-399). 확인용 배포를 하면 삭제 예정일이 미뤄진다.
         val next =
             when {
-                actor == null ->
-                    "할 일: 다시 쓰려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. 코드를 고치지 않아도 됩니다. " +
-                        "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
-                byOwner ->
-                    "할 일: 다시 운영하려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. " +
-                        "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
-                else ->
-                    "할 일: 문제를 고쳐 확인용 배포를 하면 확인용 주소만 다시 열립니다(공개 주소는 닫힌 채). " +
-                        "확인한 뒤 공개 요청이 승인되면 새 버전으로 다시 운영됩니다. " +
-                        "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다."
+                actor == null -> "다시 쓰려면 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다."
+                byOwner -> "다시 쓰려면 확인용 배포를 한 뒤 공개 요청을 올리세요."
+                else -> "다시 쓰려면 문제를 고쳐 확인용 배포를 한 뒤 공개 요청을 올리세요."
             }
         val message =
             NotificationMessage.forApp(
                 NotificationMessage.title("중단", app.name),
-                "$cause\n앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: $disposeOn\n$next",
+                "$cause\n${disposeOn}에 삭제됩니다.\n$next",
                 operation.appId,
             )
         val recipients = NotificationRecipients(owners = listOf(app.owner))

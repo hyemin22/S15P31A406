@@ -143,13 +143,15 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `장애 알림에 검사 주소와 한국 시각의 감지·마지막 정상 시각을 넣는다`() {
+        fun `장애 알림은 담당자와 관리자 모두 열리지 않는 한국 시각만 짧게 받는다`() {
             insertApp("sales", AppStatus.OPERATING, prod = true)
 
             healthyThenDown("sales", checksAfterDown = 3)
 
-            val content = jdbcTemplate.queryForList("SELECT content FROM notification", String::class.java).first()
-            assertEquals("검사 주소 ${url("sales")} · 감지 2026-10-20 10:01 · 마지막 정상 2026-10-20 10:00", content)
+            assertEquals(
+                listOf("공개 주소가 2026-10-20 10:01부터 열리지 않습니다."),
+                jdbcTemplate.queryForList("SELECT DISTINCT content FROM notification", String::class.java),
+            )
         }
 
         @Test

@@ -121,8 +121,7 @@ class ServiceOwnerApiTests : OpsIntegrationTest() {
         assertEquals(2, contents.size)
         contents.forEach { storedContent ->
             val content = checkNotNull(storedContent)
-            assertContains(content, "이전: 동명이인(회원 ID: $ownerId)")
-            assertContains(content, "새 담당자: 동명이인(회원 ID: $newOwnerId)")
+            assertContains(content, "담당자가 동명이인(회원 ID: $ownerId)에서 동명이인(회원 ID: $newOwnerId)(으)로 바뀌었습니다.")
         }
     }
 

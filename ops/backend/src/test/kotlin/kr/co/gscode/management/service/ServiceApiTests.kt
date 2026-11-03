@@ -180,6 +180,27 @@ class ServiceApiTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `앱 DB를 쓰는 FE_BE 앱은 FE_BE_DB 필터로 거르고 usesAppDatabase로 알린다`() {
+            val plain = insertApp("plain", type = "FE_BE")
+            val withDb = insertApp("with-db", type = "FE_BE")
+            useAppDatabase(withDb)
+            val legacy = insertApp("legacy", type = "FE_BE_DB")
+            val static = insertApp("site", type = "STATIC_WEBSITE")
+            useAppDatabase(static)
+
+            get("/api/v1/admin/services?type=FE_BE&sort=name", adminId).ids(plain)
+            get("/api/v1/admin/services?type=FE_BE_DB&sort=name", adminId).ids(legacy, withDb)
+            get("/api/v1/admin/services?type=FE_BE,STATIC_WEBSITE&sort=name", adminId).ids(plain, static)
+            get("/api/v1/admin/services?keyword=with-db", adminId).andExpect {
+                jsonPath("$.data[0].type") { value("FE_BE") }
+                jsonPath("$.data[0].usesAppDatabase") { value(true) }
+            }
+            get("/api/v1/admin/services?keyword=plain", adminId).andExpect {
+                jsonPath("$.data[0].usesAppDatabase") { value(false) }
+            }
+        }
+
+        @Test
         fun `키워드는 앱 이름과 담당자 이름·사번에서 찾는다`() {
             val mine = insertApp("mine")
             val others = insertApp("others", owner = otherOwnerId)
@@ -463,6 +484,16 @@ class ServiceApiTests : OpsIntegrationTest() {
             lastAccessedDaysAgo?.let { kst(today.minusDays(it)) },
             kst(today.minusDays(100)),
         )
+
+    /** 앱 전용 DB 데이터 소스(공용 RDBMS의 `PRIVATE_APP_TABLE`, 테이블명 없음)를 붙입니다. */
+    private fun useAppDatabase(appId: Long) {
+        val dataSourceId =
+            insertReturningId(
+                "INSERT INTO data_source (target, permission, display_name) " +
+                    "VALUES ('SHARED_RDBMS', ARRAY['PRIVATE_APP_TABLE']::data_source_permission[], '앱 전용 DB') RETURNING data_source_id",
+            )
+        jdbcTemplate.update("INSERT INTO app_data_source (app_id, data_source_id) VALUES (?, ?)", appId, dataSourceId)
+    }
 
     private fun insertHealth(
         appId: Long,

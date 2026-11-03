@@ -59,6 +59,8 @@ export interface ServiceListItem {
   environments: EnvironmentSummary[]
   lastAccessedAt: string | null
   owner: Owner
+  /** 앱 데이터를 저장하는 앱인지. 앱 DB를 쓰는 앱도 type은 FE_BE입니다(S15P31A406-476). */
+  usesAppDatabase: boolean
 }
 
 export type ServiceSort = 'lastAccessedAt' | 'name'

@@ -233,8 +233,8 @@ class OperationIntegrationTests : OpsIntegrationTest() {
             assertEquals(3, procedure.calls.size)
             assertEquals(listOf(adminId to "[작업 지연] app"), notices().map { it.first to it.second })
             assertEquals(
-                "중단 작업이 STOP_EXECUTION 단계를 계속 다시 시도하고 있습니다.\n마지막 원인: 배포 플랫폼 응답 없음\n" +
-                    "끝날 때까지 이 앱의 다른 작업·연장·담당 변경은 거절됩니다. 배포 플랫폼 상태와 서버 로그를 확인하세요.",
+                "중단 작업이 STOP_EXECUTION 단계에서 계속 다시 시도 중입니다. 배포 플랫폼 상태와 서버 로그를 확인하세요.\n" +
+                    "원인: 배포 플랫폼 응답 없음",
                 notices().single().third,
             )
         }

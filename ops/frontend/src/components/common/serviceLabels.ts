@@ -12,6 +12,11 @@ export const TYPE_LABEL: Record<AppType, string> = {
   FE_BE_DB: '프론트엔드 + 백엔드 + DB',
 }
 
+/** 서비스 유형 이름. 앱 DB를 쓰는 FE_BE 앱은 「프론트엔드 + 백엔드 + DB」로 보여 줍니다(OPS-01 `usesAppDatabase`, S15P31A406-476). */
+export function serviceTypeLabel(type: AppType, usesAppDatabase: boolean): string {
+  return type === 'FE_BE' && usesAppDatabase ? TYPE_LABEL.FE_BE_DB : TYPE_LABEL[type]
+}
+
 /** 저장 상태(API 명세서 `AppStatus`) 배지. `ARCHIVED`는 정리 2단계 전에 보관된 앱으로, 지금은 중단과 같이 다뤄 「중단」으로 보여 줍니다. */
 export const STATUS_INFO: Record<AppStatus, { label: string; tone: StatusTone }> = {
   DEVELOPING: { label: '개발 중', tone: 'info' },
