@@ -320,6 +320,24 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `대상을 고른 뒤 확인용 배포로 삭제 예정일이 미뤄졌으면 삭제를 시작하지 않는다`() {
+            val appId = stoppedApp(stoppedDaysAgo = 90)
+            insertEvent(appId, "DISPOSE_NOTIFIED", today.minusDays(7))
+            // 배치가 대상을 고른 직후, 담당자가 중단 중에 확인용 배포를 해 사용 일시가 오늘로 남는다(S15P31A406-399).
+            val redeployedMeanwhile =
+                object : LifecycleStateRepository(jdbcClient) {
+                    override fun findUndisposed(today: LocalDate): List<LifecycleState> =
+                        super.findUndisposed(today).also {
+                            jdbcTemplate.update("UPDATE app SET last_accessed_at = ? WHERE app_id = ?", kst(today), appId)
+                        }
+                }
+
+            batch(stateRepository = redeployedMeanwhile).run(today)
+
+            assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(appId).map { it.type })
+        }
+
+        @Test
         fun `예고 없이 90일이 지난 이전 중단 앱은 새로 예고하고 7일 뒤에 삭제한다`() {
             val appId = stoppedApp(stoppedDaysAgo = 100)
             // 정책 변경 전의 예고(중단 23일째 비활성 예고)는 삭제 예고로 치지 않는다.
