@@ -40,8 +40,8 @@
 | --- | --- | --- |
 | 장애, 실패, 거부 | 빨강 `#dd0404` | Attention |
 | 예고, 지연, 보완 요청 | 노랑 `#eaaa08` | Warning |
-| 복구, 완료, 승인 | 초록 `#0a8342` | Good |
-| 그 밖 | GSC X primary `#12a3ab` | Default |
+| 복구, 완료, 승인 (「요청」이 든 것 제외) | 초록 `#0a8342` | Good |
+| 그 밖 (공개 요청, 중단된 앱의 복구 요청 포함) | GSC X primary `#12a3ab` | Default |
 
 웹훅 URL을 만드는 방법은 [운영 관리 README 「알림 확인 (로컬)」](../../ops/backend/README.md#알림-확인-로컬)에, 운영 SSM 경로와 차트 값은 [운영 인프라 매뉴얼 10-5](../../docs/wiki/03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)에 있습니다.
 

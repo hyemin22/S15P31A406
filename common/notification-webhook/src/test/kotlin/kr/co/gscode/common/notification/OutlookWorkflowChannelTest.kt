@@ -98,6 +98,9 @@ class OutlookWorkflowChannelTest {
         assertEquals("#0a8342", accent("[복구] 매출 대시보드 (PROD)"))
         assertEquals("#0a8342", accent("「매출 대시보드」 공개 승인"))
         assertEquals("#12a3ab", accent("[담당 변경] 매출 대시보드"))
+        // 관리자에게 온 요청은 끝난 일이 아니므로 「복구」가 들어도 초록이 아닙니다.
+        assertEquals("#12a3ab", accent("「매출 대시보드」 공개 요청"))
+        assertEquals("#12a3ab", accent("「매출 대시보드」 복구 요청"))
         // 앱 이름에 든 말로는 색이 바뀌지 않습니다.
         assertEquals("#12a3ab", accent("[담당 변경] 장애 신고 앱"))
         assertEquals("#12a3ab", accent("「장애 신고」 공개 대기"))

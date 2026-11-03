@@ -38,6 +38,7 @@ internal const val SENDER = "GSCode"
 /**
  * 메일·카드의 강조색입니다. 제목의 종류(기능 명세서 9.4.1 `[종류] {앱}`, 공개 심사 결과 `「앱」 결과`)에 든 말로 정합니다.
  * 앱 이름에 든 말로 색이 바뀌지 않도록 종류 부분만 봅니다. 실패·장애가 먼저이므로 `[비활성 복구 실패]`는 [ATTENTION]입니다.
+ * 관리자에게 온 요청(`「앱」 공개 요청`, 중단된 앱의 `「앱」 복구 요청`, S15P31A406-444)은 아직 끝난 일이 아니므로 [GOOD]이 아닌 [DEFAULT]입니다.
  */
 internal enum class NotificationTone {
     ATTENTION,
@@ -57,6 +58,7 @@ internal enum class NotificationTone {
             return when {
                 listOf("장애", "실패", "거부").any { it in kind } -> ATTENTION
                 listOf("예고", "지연", "보완 요청").any { it in kind } -> WARNING
+                "요청" in kind -> DEFAULT
                 listOf("복구", "완료", "승인").any { it in kind } -> GOOD
                 else -> DEFAULT
             }
