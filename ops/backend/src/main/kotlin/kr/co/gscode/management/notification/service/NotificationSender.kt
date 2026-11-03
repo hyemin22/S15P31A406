@@ -65,7 +65,14 @@ class NotificationSender(
             adminMembers,
             channels = if (adminMembers.isEmpty()) setOf(TeamsWorkflowChannel.NAME) else null,
         )
-        publish(message, portalLink(message.ownerUrl), portalMembers, portalMembers, channels = setOf(OutlookWorkflowChannel.NAME))
+        publish(
+            message,
+            portalLink(message.ownerUrl),
+            portalMembers,
+            portalMembers,
+            channels = setOf(OutlookWorkflowChannel.NAME),
+            linkLabel = PORTAL_LINK_LABEL,
+        )
         return saved
     }
 
@@ -75,9 +82,10 @@ class NotificationSender(
         named: List<Member>,
         mailed: List<Member>,
         channels: Set<String>? = null,
+        linkLabel: String? = null,
     ) = eventPublisher.publishEvent(
         NotificationSentEvent(
-            ExternalMessage(message.title, message.content, url, named.map { it.name }, mailed.map { it.email }),
+            ExternalMessage(message.title, message.content, url, named.map { it.name }, mailed.map { it.email }, linkLabel),
             channels,
         ),
     )
@@ -117,6 +125,11 @@ class NotificationSender(
         val needAdmins = recipients.admins || (recipients.redirectInactiveOwnersToAdmins && ownerLeft)
         val admins = if (needAdmins) memberRepository.findAllByRoleAndStatus(MemberRole.ADMIN, MemberStatus.ACTIVE) else emptyList()
         return (activeOwners + admins).distinctBy { it.id }
+    }
+
+    private companion object {
+        /** 담당자 메일의 링크 글자. 설정의 링크 글자(`자세히 보기`)는 관리자가 여는 운영 관리 링크용입니다. */
+        const val PORTAL_LINK_LABEL = "포털에서 열기"
     }
 }
 

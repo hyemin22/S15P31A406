@@ -149,12 +149,15 @@ class NotificationTests {
             // Teams·Outlook(관리자): 받는 사람 모두를 적고 운영 관리 링크, 메일은 관리자만
             assertEquals(null, all.channels)
             assertEquals("/services/1", all.message.url)
+            assertEquals(null, all.message.linkLabel)
             assertEquals(listOf("담당자", "관리자"), all.message.recipientNames)
             assertEquals(listOf("m9001@example.com"), all.message.recipientEmails)
             // Outlook(담당자): 포털 주소
             assertEquals(setOf(OutlookWorkflowChannel.NAME), owners.channels)
             assertEquals("https://portal.example/apps/1", owners.message.url)
             assertEquals(listOf("m1001@example.com"), owners.message.recipientEmails)
+            // 포털 링크이므로 설정의 「자세히 보기」 대신 포털 글자를 씁니다.
+            assertEquals("포털에서 열기", owners.message.linkLabel)
         }
 
         @Test
@@ -222,7 +225,7 @@ class NotificationTests {
 
         @Test
         fun `공통 모듈의 Teams·Outlook 링크는 운영 관리 화면을 가리킨다`() {
-            assertEquals("운영 관리에서 열기", webhookProperties.linkLabel)
+            assertEquals("자세히 보기", webhookProperties.linkLabel)
             assertEquals("http://localhost:5173/services/1", webhookProperties.absoluteLink("/services/1"))
         }
     }
