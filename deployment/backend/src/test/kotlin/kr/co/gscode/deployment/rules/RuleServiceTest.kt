@@ -10,7 +10,6 @@ import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RuleServiceTest {
@@ -23,12 +22,10 @@ class RuleServiceTest {
         val frontend = service.list("frontend")
         val fullstack = service.list("fullstack")
         assertEquals("gscode", frontend.policySetId)
-        assertNull(frontend.policySetVersion)
         assertEquals(frontend.rules.map { it.ruleId }.sorted(), frontend.rules.map { it.ruleId })
         assertFalse(frontend.rules.any { it.ruleId in setOf("G-06", "G-10") })
         assertTrue(fullstack.rules.any { it.ruleId == "G-06" })
         val rule = service.get("G-01")
-        assertNull(rule.policySetVersion)
         assertTrue(rule.text.contains("## 규칙"))
         assertTrue(rule.examples.valid.isNotBlank())
         assertTrue(rule.remediation.message.isNotBlank())

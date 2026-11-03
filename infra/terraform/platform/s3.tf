@@ -1,7 +1,7 @@
 # 용도별 S3 버킷 두 개를 만듭니다.
 # - ops   : 운영 관리. 배포 로그(logs/), 이전 DB 백업(backup/)·중단 백업(stopped/), 소스 아카이브(source/), 빌드 산출물(builds/)
 # - guides: 배포 플랫폼. 개발 가이드라인 문서(guides/), 거버넌스 RAG 문서 원본(rag/), 개발 규칙(rules/, master 병합 때 CI가 올림. ADR 0040), 앱 썸네일(thumbnails/)
-#   이전 규칙 묶음(current.json, policies/)은 운영 관리 편집 기능을 지운 뒤(S15P31A406-437) 사람이 지웁니다.
+#   이전 규칙 묶음(current.json, policies/)은 쓰지 않으며 사람이 지웁니다(S15P31A406-437).
 # 모든 버킷은 버전 관리, 서버 측 암호화, 퍼블릭 차단을 켭니다.
 
 locals {
@@ -138,40 +138,24 @@ module "s3_pod_identity" {
   }
 }
 
-# 운영 관리(gscode-ops)가 개발 규칙 묶음을 발행하고 현재 버전을 바꿉니다(ADR 0025). 규칙 묶음은 가이드 버킷의 current.json과 policies/ 아래에 있고,
-# 배포 플랫폼(gscode-platform)은 같은 객체를 읽습니다. 서비스 계정 하나에는 Pod Identity 역할을 하나만 연결할 수 있어,
-# 운영 관리가 이미 쓰는 운영 관리 버킷 역할에 권한을 더합니다. 지난 묶음 지우기(OPS-19)에 policies/ 아래 삭제 권한만 주고, current.json은 지울 수 없습니다.
+# 운영 관리(gscode-ops)의 「개발 규칙」 메뉴가 master CI가 올린 지금 규칙(가이드 버킷 rules/)을 조회합니다(ADR 0040, S15P31A406-437).
+# 쓰기·삭제 권한은 없습니다(규칙은 CI 계정이 올림, platform-ci.tf). 서비스 계정 하나에는 Pod Identity 역할을 하나만 연결할 수 있어,
+# 운영 관리가 이미 쓰는 운영 관리 버킷 역할에 권한을 더합니다.
 # 목록 조회에는 s3:prefix 조건을 두지 않습니다. S3는 버킷 ListBucket 권한이 없으면 없는 객체에 404 대신 403을 주는데,
-# GetObject를 판정할 때의 ListBucket 확인에는 s3:prefix 값이 없어 조건이 있으면 거절됩니다. 그러면 없을 수 있는 객체
-# (지운 묶음의 policies/<버전>/manifest.json, 지우지 않은 묶음의 deleted.json)를 '없음'으로 읽지 못해 개발 규칙 화면이 실패합니다(S15P31A406-279).
-# 대신 가이드 버킷의 다른 객체 이름(guides/, rag/)이 운영 관리에 보이지만, 내용을 읽는 권한(GetObject)은 여전히 current.json과 policies/ 뿐입니다.
+# GetObject를 판정할 때의 ListBucket 확인에는 s3:prefix 값이 없어 조건이 있으면 거절됩니다. 그러면 아직 올리지 않은
+# rules/manifest.json을 '없음'으로 읽지 못해 개발 규칙 화면이 실패합니다(S15P31A406-279).
+# 대신 가이드 버킷의 다른 객체 이름(guides/, rag/)이 운영 관리에 보이지만, 내용을 읽는 권한(GetObject)은 rules/ 뿐입니다.
 data "aws_iam_policy_document" "ops_rules_management" {
   statement {
-    sid       = "ListRuleVersions"
+    sid       = "ListRules"
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.this["guides"].arn]
   }
 
   statement {
-    sid     = "ReadWriteRuleBundles"
-    actions = ["s3:GetObject", "s3:PutObject"]
-    resources = [
-      "${aws_s3_bucket.this["guides"].arn}/current.json",
-      "${aws_s3_bucket.this["guides"].arn}/policies/*",
-    ]
-  }
-
-  # 운영 관리 「개발 규칙」 메뉴는 CI가 올린 지금 규칙(rules/)을 조회합니다(ADR 0040, S15P31A406-437).
-  statement {
     sid       = "ReadDeployedRules"
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.this["guides"].arn}/rules/*"]
-  }
-
-  statement {
-    sid       = "DeleteOldRuleBundles"
-    actions   = ["s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.this["guides"].arn}/policies/*"]
   }
 }
 

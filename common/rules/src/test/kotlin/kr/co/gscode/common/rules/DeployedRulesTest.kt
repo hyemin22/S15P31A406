@@ -29,7 +29,6 @@ class DeployedRulesTest {
         assertEquals("abc123", loaded.manifest.commitSha)
         assertEquals(uploadedAt, loaded.manifest.uploadedAt)
         assertEquals(loaded.rules.map { it.ruleId }.sorted(), loaded.rules.map { it.ruleId })
-        assertTrue(loaded.rules.all { it.policySetVersion == null })
         assertTrue(store.objects.keys.all { it.startsWith(DeployedRules.PREFIX) })
         assertNull(store.objects["current.json"])
     }
