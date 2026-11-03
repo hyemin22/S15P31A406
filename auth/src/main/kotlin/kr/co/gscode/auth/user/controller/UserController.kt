@@ -1,6 +1,7 @@
 package kr.co.gscode.auth.user.controller
 
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import kr.co.gscode.auth.user.dto.ChangeProjectLimitRequest
 import kr.co.gscode.auth.user.dto.ChangeRoleRequest
 import kr.co.gscode.auth.user.dto.UserData
 import kr.co.gscode.auth.user.service.UserException
@@ -47,4 +48,10 @@ class UserController(
                 ?: throw UserException(400, "ERR-USER-02", "지원하지 않는 역할입니다.", "role")
         return UserData(users.changeRole(requireNotNull(jwt.subject).toLong(), UUID.fromString(jwt.getClaimAsString("sid")), userId, role))
     }
+
+    @PatchMapping("/{userId}/project-limit")
+    fun changeProjectLimit(
+        @PathVariable userId: Long,
+        @RequestBody request: ChangeProjectLimitRequest,
+    ) = UserData(users.changeProjectLimit(userId, request.projectLimit))
 }

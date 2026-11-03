@@ -3,7 +3,10 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, NETWORK_ERROR_STATUS, errorMessage } from '@/api/client'
 import {
+  PROJECT_LIMIT_MAX,
+  PROJECT_LIMIT_MIN,
   USER_ROLES,
+  changeUserProjectLimit,
   changeUserRole,
   getMyMemberId,
   getUsers,
@@ -55,6 +58,7 @@ const COLUMNS: XTableColumn[] = [
   { key: 'identityProvider', label: '로그인', align: 'center', nowrap: true },
   { key: 'role', label: '역할', align: 'center', nowrap: true },
   { key: 'status', label: '상태', align: 'center', nowrap: true },
+  { key: 'projectLimit', label: '프로젝트 상한', align: 'center', nowrap: true },
   { key: 'createdAt', label: '가입일', align: 'center', nowrap: true },
   { key: 'actions', label: '관리', align: 'center', nowrap: true },
 ]
@@ -234,6 +238,53 @@ async function save() {
     saving.value = false
   }
 }
+
+// 프로젝트 상한(USER-06)은 역할과 달리 로그인을 끝내지 않으므로 본인 계정도 바꿀 수 있습니다.
+const limitTarget = ref<ManagedUser | null>(null)
+const limitDraft = ref<number | string>('')
+const limitError = ref<string | null>(null)
+
+const limitValue = computed(() =>
+  typeof limitDraft.value === 'number' ? limitDraft.value : Number.NaN,
+)
+const limitValid = computed(
+  () =>
+    Number.isInteger(limitValue.value) &&
+    limitValue.value >= PROJECT_LIMIT_MIN &&
+    limitValue.value <= PROJECT_LIMIT_MAX,
+)
+
+function openLimitChange(user: ManagedUser) {
+  limitTarget.value = user
+  limitDraft.value = user.projectLimit
+  limitError.value = null
+  notice.value = null
+  conflict.value = null
+}
+
+function onLimitDialogOpen(open: boolean) {
+  if (!open && !saving.value) limitTarget.value = null
+}
+
+async function saveLimit() {
+  const user = limitTarget.value
+  if (!user || saving.value || !limitValid.value || limitValue.value === user.projectLimit) return
+  saving.value = true
+  limitError.value = null
+  try {
+    await changeUserProjectLimit(user.userId, limitValue.value)
+    notice.value = `${user.name}님의 프로젝트 상한을 ${limitValue.value}개로 변경했습니다. 다음 프로젝트 등록부터 적용됩니다.`
+    limitTarget.value = null
+    await loadList()
+  } catch (error) {
+    limitError.value =
+      error instanceof ApiError && error.status === NETWORK_ERROR_STATUS
+        ? '변경 결과를 확인하지 못했습니다. 창을 닫고 검색을 눌러 현재 상한을 확인해 주세요.'
+        : errorMessage(error, '사용자를 찾을 수 없습니다. 검색을 눌러 목록을 다시 불러와 주세요.')
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
@@ -362,19 +413,29 @@ async function save() {
             {{ row.status === 'ACTIVE' ? '활성' : '비활성' }}
           </StatusBadge>
         </template>
+        <template #cell-projectLimit="{ row }">{{ row.projectLimit }}개</template>
         <template #cell-createdAt="{ row }">
           <span class="x-fc--secondary">{{ formatDate(row.createdAt) }}</span>
         </template>
         <template #cell-actions="{ row }">
-          <x-button
-            size="small"
-            :icon="isSelf(row) ? 'lock-keyhole-circle' : undefined"
-            :text="isSelf(row) ? '본인 계정' : '역할 변경'"
-            :disabled="isSelf(row) || loading || saving"
-            :aria-label="`${row.name} 역할 변경`"
-            :title="isSelf(row) ? '자신의 역할은 변경할 수 없습니다.' : undefined"
-            @click="openChange(row)"
-          />
+          <div class="user-table__actions">
+            <x-button
+              size="small"
+              :icon="isSelf(row) ? 'lock-keyhole-circle' : undefined"
+              :text="isSelf(row) ? '본인 계정' : '역할 변경'"
+              :disabled="isSelf(row) || loading || saving"
+              :aria-label="`${row.name} 역할 변경`"
+              :title="isSelf(row) ? '자신의 역할은 변경할 수 없습니다.' : undefined"
+              @click="openChange(row)"
+            />
+            <x-button
+              size="small"
+              text="상한 변경"
+              :disabled="loading || saving"
+              :aria-label="`${row.name} 프로젝트 상한 변경`"
+              @click="openLimitChange(row)"
+            />
+          </div>
         </template>
         <template #empty>
           {{
@@ -449,6 +510,52 @@ async function save() {
       />
     </template>
   </x-modal>
+
+  <x-modal
+    :open="limitTarget !== null"
+    alert
+    title="프로젝트 상한 변경"
+    size="medium"
+    :closable="false"
+    @update:open="onLimitDialogOpen"
+  >
+    <x-box contents-gap="medium">
+      <p class="x-fc--secondary">
+        <b class="x-fc--base">{{ limitTarget?.name }}</b
+        >님이 담당할 수 있는 프로젝트(폐기되지 않은 앱) 개수를 정하세요. 기본은 5개입니다.
+      </p>
+      <x-form-item label="프로젝트 상한">
+        <x-text-field
+          v-model="limitDraft"
+          type="number"
+          regex="numeric"
+          :maxlength="3"
+          aria-label="프로젝트 상한"
+          :disabled="saving"
+          :helper-text="`${PROJECT_LIMIT_MIN}~${PROJECT_LIMIT_MAX}개`"
+          @enter="saveLimit"
+        />
+      </x-form-item>
+      <p class="user-notice user-notice--warning">
+        이미 담당한 프로젝트는 그대로 두고, 다음 프로젝트 등록부터 적용됩니다. 상한보다 많이
+        담당하고 있으면 상한 아래로 정리해야 새로 만들 수 있습니다.
+      </p>
+      <p v-if="limitDraft !== '' && !limitValid" class="x-fc--error" role="alert">
+        {{ PROJECT_LIMIT_MIN }}~{{ PROJECT_LIMIT_MAX }} 사이의 숫자를 입력하세요.
+      </p>
+      <p v-if="limitError" class="x-fc--error" role="alert">{{ limitError }}</p>
+    </x-box>
+    <template #action>
+      <x-button text="취소" :disabled="saving" @click="onLimitDialogOpen(false)" />
+      <x-button
+        shape="solid"
+        color="primary"
+        :text="saving ? '변경 중…' : '상한 변경 적용'"
+        :disabled="saving || !limitValid || limitValue === limitTarget?.projectLimit"
+        @click="saveLimit"
+      />
+    </template>
+  </x-modal>
 </template>
 
 <style scoped>
@@ -503,6 +610,11 @@ async function save() {
   align-items: center;
   gap: var(--x-spacing-sm);
   font-weight: 600;
+}
+.user-table__actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--x-spacing-sm);
 }
 .role-change {
   padding: var(--x-spacing-md) var(--x-spacing-lg);

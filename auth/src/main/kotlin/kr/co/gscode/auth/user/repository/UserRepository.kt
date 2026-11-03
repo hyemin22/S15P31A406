@@ -27,6 +27,7 @@ class UserRepository(
                 PlatformRole.valueOf(rs.getString("role")),
                 rs.getString("status"),
                 oidc.identityProviderOf(rs.getString("sso_subject")),
+                rs.getInt("project_limit"),
                 rs.getObject("created_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.ofHours(9)),
                 rs.getObject("updated_at", OffsetDateTime::class.java).withOffsetSameInstant(ZoneOffset.ofHours(9)),
             )
@@ -102,4 +103,9 @@ class UserRepository(
                 1,
         )
     }
+
+    fun changeProjectLimit(
+        userId: Long,
+        projectLimit: Int,
+    ): Boolean = jdbc.update("UPDATE member SET project_limit = ? WHERE member_id = ?", projectLimit, userId) == 1
 }

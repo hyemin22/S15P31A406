@@ -125,6 +125,7 @@ class ProjectListApiTest(
             .andExpect {
                 status { isOk() }
                 jsonPath("$.data.summary.total") { value(5) }
+                jsonPath("$.data.summary.projectLimit") { value(5) }
                 jsonPath("$.data.summary.developing") { value(1) }
                 jsonPath("$.data.summary.pendingReview") { value(2) }
                 jsonPath("$.data.summary.operating") { value(1) }
@@ -146,11 +147,13 @@ class ProjectListApiTest(
 
     @Test
     fun `앱이 없으면 대시보드의 개수가 모두 0이다`() {
+        jdbcTemplate.update("UPDATE member SET project_limit = 8 WHERE member_id = ?", otherId)
         mockMvc
             .get("/api/v1/dashboard/me") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(otherId)) }
             .andExpect {
                 status { isOk() }
                 jsonPath("$.data.summary.total") { value(0) }
+                jsonPath("$.data.summary.projectLimit") { value(8) }
                 jsonPath("$.data.projects.length()") { value(0) }
             }
     }

@@ -238,6 +238,8 @@ export interface DashboardProject {
 export interface Dashboard {
   summary: {
     total: number
+    /** 내가 담당할 수 있는 폐기되지 않은 앱의 최대 개수(기본 5, 관리자가 사용자별로 바꿈). total이 이만큼이면 새 앱을 만들 수 없습니다. */
+    projectLimit: number
     developing: number
     pendingReview: number
     operating: number

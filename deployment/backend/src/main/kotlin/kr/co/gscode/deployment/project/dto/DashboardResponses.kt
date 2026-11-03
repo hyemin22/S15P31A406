@@ -14,9 +14,13 @@ data class DashboardResponse(
     val summary: Summary,
     val projects: List<DashboardProject>,
 ) {
-    /** 진행 단계([AppStage])별 앱 수입니다. 앱마다 단계가 하나뿐이라 네 값의 합이 [total]과 같습니다. */
+    /**
+     * 진행 단계([AppStage])별 앱 수입니다. 앱마다 단계가 하나뿐이라 네 값의 합이 [total]과 같습니다.
+     * [projectLimit]은 내가 담당할 수 있는 폐기되지 않은 앱의 최대 개수로, [total]이 이만큼이면 새 앱을 만들 수 없습니다.
+     */
     data class Summary(
         val total: Int,
+        val projectLimit: Int,
         val developing: Int,
         val pendingReview: Int,
         val operating: Int,
@@ -24,12 +28,16 @@ data class DashboardResponse(
     )
 
     companion object {
-        fun of(projects: List<DashboardProject>): DashboardResponse {
+        fun of(
+            projects: List<DashboardProject>,
+            projectLimit: Int,
+        ): DashboardResponse {
             val counts = projects.groupingBy { it.stage }.eachCount()
             return DashboardResponse(
                 summary =
                     Summary(
                         total = projects.size,
+                        projectLimit = projectLimit,
                         developing = counts[AppStage.DEVELOPING] ?: 0,
                         pendingReview = counts[AppStage.PENDING_REVIEW] ?: 0,
                         operating = counts[AppStage.OPERATING] ?: 0,

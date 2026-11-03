@@ -67,7 +67,7 @@ class SecurityConfiguration {
                     .authenticated()
                     .requestMatchers(HttpMethod.GET, "/api/v1/users", "/api/v1/users/*")
                     .hasRole("ADMIN")
-                    .requestMatchers(HttpMethod.PATCH, "/api/v1/users/*/role")
+                    .requestMatchers(HttpMethod.PATCH, "/api/v1/users/*/role", "/api/v1/users/*/project-limit")
                     .hasRole("ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/service-tokens")
                     .hasRole("ADMIN")

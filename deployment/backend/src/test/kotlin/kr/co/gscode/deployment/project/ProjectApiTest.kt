@@ -274,7 +274,27 @@ class ProjectApiTest(
     }
 
     @Test
-    fun `1인당 폐기되지 않은 프로젝트는 5개까지 등록할 수 있다`() {
+    fun `관리자가 정한 회원별 상한까지 등록할 수 있다`() {
+        jdbcTemplate.update("UPDATE member SET project_limit = 1 WHERE member_id = ?", memberId)
+        createProject(body(name = "앱 0", domain = "app-0")).andExpect { status { isCreated() } }
+        createProject(body(name = "앱 1", domain = "app-1")).andExpect { error(409, "ERR-PROJ-06") }
+
+        // 테스트는 한 트랜잭션이라, SQL로 바꾼 상한을 읽도록 이미 읽은 회원을 비웁니다(요청마다 새로 읽는 운영과 같게).
+        entityManager.flush()
+        jdbcTemplate.update("UPDATE member SET project_limit = 2 WHERE member_id = ?", memberId)
+        entityManager.clear()
+        createProject(body(name = "앱 1", domain = "app-1")).andExpect { status { isCreated() } }
+
+        // 상한을 이미 담당한 개수보다 낮춰도 기존 프로젝트는 그대로 두고 새 등록만 막습니다.
+        entityManager.flush()
+        jdbcTemplate.update("UPDATE member SET project_limit = 0 WHERE member_id = ?", memberId)
+        entityManager.clear()
+        createProject(body(name = "앱 2", domain = "app-2")).andExpect { error(409, "ERR-PROJ-06") }
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM app WHERE status <> 'DISPOSED'", Int::class.java))
+    }
+
+    @Test
+    fun `상한을 바꾸지 않은 회원은 폐기되지 않은 프로젝트를 5개까지 등록할 수 있다`() {
         repeat(5) { createProject(body(name = "앱 $it", domain = "app-$it")).andExpect { status { isCreated() } } }
 
         createProject(body(name = "앱 6", domain = "app-6")).andExpect { error(409, "ERR-PROJ-06") }
