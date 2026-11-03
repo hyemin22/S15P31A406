@@ -50,7 +50,6 @@ class DevDeploymentService(
     private val gitLabClient: GitLabClient,
     private val gitLab: GitLabProperties,
     private val deployManifestService: DeployManifestService,
-    private val ruleService: kr.co.gscode.deployment.rules.RuleService,
     private val devDeployStatusService: DevDeployStatusService,
     private val appCleanupGuard: AppCleanupGuard,
     private val devAppDatabaseSettings: DevAppDatabaseSettings,
@@ -97,7 +96,6 @@ class DevDeploymentService(
         }
 
         val deploymentId = DeploymentId.create(projectId)
-        val policy = ruleService.currentPolicy()
         jenkinsClient.triggerPipeline(
             PipelineTriggerRequest(
                 appJob = app.pipelineJobName,
@@ -107,8 +105,6 @@ class DevDeploymentService(
                 repoUrl = cloneUrl(repoPath),
                 gitRef = gitRef,
                 appType = app.type,
-                policyRef = policy.policySetVersion,
-                checkRef = policy.checkRef,
             ),
         )
         // 실행 요청이 실패하면 예외로 트랜잭션이 되돌려져 상태도 남지 않습니다.
@@ -222,7 +218,6 @@ class DevDeploymentService(
             deploymentId,
             state.status,
             state.failedStage,
-            run.report?.policyRef,
             failures,
             reported.size > 50,
             state.platformFailure,

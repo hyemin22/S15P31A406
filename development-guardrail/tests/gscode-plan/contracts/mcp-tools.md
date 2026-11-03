@@ -6,7 +6,7 @@
 
 - 배포 백엔드 `POST /mcp`, Stateless Streamable HTTP. OAuth 2.1 브라우저 동의로 연결하고 사용자 토큰을 API 호출에 그대로 전달합니다([ADR 0020](../../../../docs/wiki/02-architecture/adr/0020-mcp-oauth-browser-consent.md)).
 - 로컬 인증 우회 프로필은 `X-Member-Id`를 사용합니다. 운영·다른 개발 환경으로 확대하지 않습니다.
-- 도구 입력은 REST와 같은 camelCase입니다. 모르는 입력은 거절합니다. 규칙 조회는 projectType=frontend/fullstack, 상세 조회는 ruleId·policySetVersion을 씁니다.
+- 도구 입력은 REST와 같은 camelCase입니다. 모르는 입력은 거절합니다. 규칙 조회는 projectType=frontend/fullstack, 상세 조회는 ruleId를 씁니다(규칙 묶음 버전은 없어짐, ADR 0040).
 
 ## 상태 변경과 포털 연결
 
@@ -25,9 +25,9 @@
 
 ## 규칙과 앱 타입
 
-기획 확정 전과 코드 작성 전에 get_rules로 규칙과 policySetVersion을 읽고 보존합니다. 원문을 인용할 때는 같은 버전의 get_rule 결과만 사용합니다. 새 프로젝트의 앱 타입은 템플릿이 정해 frontend → STATIC_WEBSITE, fullstack → FE_BE입니다. create_project의 type은 생략할 수 있고, 보내면 이 짝과 같아야 하며 FE_ONLY·FE_BE_DB는 거절됩니다(S15P31A406-340). 규칙 묶음의 projectType으로는 이미 저장된 FE_ONLY가 frontend, FE_BE_DB가 fullstack에 대응합니다.
+기획 확정 전과 코드 작성 전에 get_rules로 규칙을 읽고 보존합니다. 원문을 인용할 때는 get_rule 결과만 사용합니다. 새 프로젝트의 앱 타입은 템플릿이 정해 frontend → STATIC_WEBSITE, fullstack → FE_BE입니다. create_project의 type은 생략할 수 있고, 보내면 이 짝과 같아야 하며 FE_ONLY·FE_BE_DB는 거절됩니다(S15P31A406-340). 규칙의 projectType으로는 이미 저장된 FE_ONLY가 frontend, FE_BE_DB가 fullstack에 대응합니다.
 
-규칙 원본은 운영 관리에서 발행하는 S3(로컬 SeaweedFS)의 버전별 비공개 묶음이고, Git `policies/`는 첫 묶음의 원본입니다([ADR 0025](../../../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md)). 탐지 코드는 규칙 응답에 포함하지 않습니다.
+규칙 원본은 플랫폼 Git의 `policies/`이고, master에 병합되면 CI가 S3(로컬 SeaweedFS)의 비공개 `rules/`에 버전 없이 올립니다([ADR 0040](../../../../docs/wiki/02-architecture/adr/0040-rules-from-git-separate-from-jenkins.md)). 탐지 코드는 규칙 응답에 포함하지 않습니다.
 
 ## 검증
 

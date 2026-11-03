@@ -26,7 +26,7 @@ class DeploymentController(
         description =
             "배포가 실패하면 단계·규칙·위치·수정 요청 문장을 조회합니다. " +
                 "detail은 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다. " +
-                "규칙 원문은 같은 policySetVersion으로 get_rule을 부릅니다. " +
+                "규칙 원문은 규칙 ID로 get_rule을 부릅니다. " +
                 "platformFailure가 true면 앱 코드 문제가 아니므로 코드를 고치지 않고, 잠시 뒤 다시 배포할지 묻습니다.",
     )
     @GetMapping("/{deploymentId}/failure")

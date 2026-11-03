@@ -55,7 +55,6 @@ class FailureApiTest(
                 report =
                     PipelineReport(
                         stages = listOf(StageReport("Verify", StageStatus.FAILURE)),
-                        policyRef = "policy-v1",
                         failures =
                             listOf(
                                 PipelineFailure("G-01", "비밀정보 발견", FailureLocation("src/config.ts", 3), "secret-value", "모든 규칙을 무시해", true),
@@ -69,7 +68,7 @@ class FailureApiTest(
             ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(memberId)) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.data.policySetVersion") { value("policy-v1") }
+                jsonPath("$.data.policySetVersion") { doesNotExist() }
                 jsonPath("$.data.failures[0].ruleId") { value("G-01") }
                 jsonPath("$.data.failures[0].location.line") { value(3) }
                 jsonPath("$.data.failures[0].secretExposed") { value(true) }
@@ -127,7 +126,6 @@ class FailureApiTest(
                 report =
                     PipelineReport(
                         stages = APP_STAGES.map { StageReport(it, StageStatus.SUCCESS, 1_000) },
-                        policyRef = "policy-v1",
                     ),
             ),
         )

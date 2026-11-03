@@ -26,9 +26,5 @@ enum class ErrorCode(
     RESTART_BLOCKED(HttpStatus.CONFLICT, "ERR-SVC-03", "재시작 전 점검에서 띄울 수 없는 환경이 있어 재시작하지 않았습니다."),
     DEV_RELEASE_NOT_REVERTED(HttpStatus.CONFLICT, "ERR-SVC-04", "실패한 release를 정리하지 않았습니다."),
 
-    RULE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-02", "요청한 규칙 묶음 버전을 찾을 수 없습니다."),
-    RULE_BASE_CHANGED(HttpStatus.CONFLICT, "ERR-RULE-04", "그사이 현재 규칙 묶음이 바뀌었습니다."),
-    RULE_VERSION_IN_USE(HttpStatus.CONFLICT, "ERR-RULE-05", "현재 적용 중인 규칙 묶음은 지울 수 없습니다."),
-
     LOG_STORE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-LOG-03", "로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다."),
 }

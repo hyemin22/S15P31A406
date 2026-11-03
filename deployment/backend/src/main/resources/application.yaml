@@ -129,6 +129,8 @@ gscode:
     port: ${APP_DB_PORT:5432}
     region: ${AWS_REGION:us-east-2}
     provisioner-user: ${APP_DB_PROVISIONER_USER:gscode_app_provisioner}
+    # 회사 데이터를 두는 공용 데이터 DB(ADR 0041, 운영·로컬 gscode_data). 비우면 테이블명 있는 공용 PostgreSQL 데이터 소스에 권한을 주지 않습니다.
+    shared-data-database: ${APP_DB_SHARED_DATA_DATABASE:}
     # 로컬 E2E만: DB 제공 계정 비밀번호와 앱 역할 비밀번호(HMAC)를 만드는 키(16자 이상). 운영은 비웁니다.
     provisioner-password: ${APP_DB_PROVISIONER_PASSWORD:}
     local-password-key: ${APP_DB_LOCAL_PASSWORD_KEY:}

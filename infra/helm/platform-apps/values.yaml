@@ -146,6 +146,9 @@ appDb:
   connectRoleArn: ""
   # 이전 공개 DB 백업 버킷. 비우면 운영 관리 버킷(global.aws.opsBucket, 운영 관리 폐기 백업과 같은 규칙)입니다.
   backupBucket: ""
+  # 회사 데이터를 두는 공용 데이터 DB(ADR 0041). 운영 RDS에 aws-infra-setup.md 「공용 데이터 DB」 SQL을 적용한 뒤 gscode_data로 켭니다.
+  # 비우면 테이블명 있는 공용 PostgreSQL 데이터 소스는 지금처럼 등록·심사만 되고 앱에 권한을 주지 않습니다.
+  sharedDataDatabase: ""
 
 # 앱별 pod 수.
 replicas:

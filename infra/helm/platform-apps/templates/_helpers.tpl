@@ -121,5 +121,8 @@ livenessProbe:
 - {name: APP_DB_EKS_CLUSTER, value: {{ required "appDb.eksCluster가 필요합니다(bootstrap.sh, Terraform cluster_name)" $a.eksCluster | quote }}}
 - {name: APP_DB_CONNECT_ROLE_ARN, value: {{ required "appDb.connectRoleArn이 필요합니다(bootstrap.sh, Terraform app_db_connect_role_arn)" $a.connectRoleArn | quote }}}
 - {name: APP_DB_BACKUP_BUCKET, value: {{ required "appDb.backupBucket 또는 운영 관리 버킷(global.aws.opsBucket)이 필요합니다(bootstrap.sh)" ($a.backupBucket | default (include "platform-apps.opsBucket" .)) | quote }}}
+{{- with $a.sharedDataDatabase }}
+- {name: APP_DB_SHARED_DATA_DATABASE, value: {{ . | quote }}}
+{{- end }}
 {{- end }}
 {{- end -}}
