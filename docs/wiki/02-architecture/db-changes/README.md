@@ -33,7 +33,7 @@
 | [0019](0019-2026-11-02-data-source-schema.md) | 2026-11-02 | 데이터 소스의 데이터 모양과 오브젝트 스토리지 경로(`data_source.data_schema`, `data_source.data_schema_format`, `key` 1100자) | 정예준 (yejun614) | ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0018 다음) |
 | [0020](0020-2026-11-03-app-rollback.md) | 2026-11-03 | 공개 버전 롤백(`app_rollback`, `app_rollback_status`, `app_rollback_step`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 0019 다음) |
 | [0021](0021-2026-11-03-inquiry.md) | 2026-11-03 | 문의 게시판(`inquiry`, `inquiry_reply`, `inquiry_type`, `inquiry_status`, `inquiry_source`) | 송현규 (songhyeongyu) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 정예준, 0020 다음) |
-| [0022](0022-2026-11-03-member-project-limit.md) | 2026-11-03 | 회원별 프로젝트 상한(`member.project_limit`) | 정예준 (yejun614) | 📅 계획 |
+| [0022](0022-2026-11-03-member-project-limit.md) | 2026-11-03 | 회원별 프로젝트 상한(`member.project_limit`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 0021 다음) |
 
 ## 작성 규칙
 
