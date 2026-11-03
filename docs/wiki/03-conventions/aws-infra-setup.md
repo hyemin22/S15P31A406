@@ -814,6 +814,8 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 ### 10-13. Athena 테이블·오브젝트 스토리지 켜기 (S15P31A406-443)
 
+> 운영 상태(2026-11-03): 1(Terraform)·4(데이터 이전)를 마쳤습니다. 2(배포 정의 저장소 차트)·3(bootstrap)과 릴리스가 남았습니다. 이전 버킷 `gscode-dummy-data-<계정>`·Glue DB `gscode_dummy`·관리자 작업 그룹 `gscode-dummy`는 아직 남아 있습니다.
+
 Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된 앱에 연결합니다([ADR 0043](../02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md)). 10-10(앱 DB 기능, IAM)이 먼저 있어야 합니다. 비용은 [예산](../04-team/budget.md)의 「Athena·회사 데이터 버킷」 줄입니다.
 
 1. **Terraform**(사람이 확인 후 적용): `terraform.tfvars`의 `alarm_emails`가 하나 이상인지 확인합니다(월 예산 알림·동작이 받음). `infra/terraform/platform`에서 `terraform plan`으로 `app-data.tf`의 자원(버킷 둘, Glue DB, 역할 `gscode-app-data`와 권한 경계, 업로드 차단 정책, 배포 플랫폼 정책 `data-lake`, Athena 월 예산과 동작, 거부 정책, 예산 실행 역할)만 추가되는지 본 뒤 `-target`으로 적용합니다. `terraform output data_lake_app_role_arn`이 나오면 됩니다.
