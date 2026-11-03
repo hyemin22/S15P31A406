@@ -143,15 +143,15 @@ class HealthCheckIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `장애 알림은 관리자에게 검사 주소와 한국 시각을, 담당자에게는 기술 설명 없이 열리지 않는 시각만 넣는다`() {
+        fun `장애 알림은 담당자와 관리자 모두 열리지 않는 한국 시각만 짧게 받는다`() {
             insertApp("sales", AppStatus.OPERATING, prod = true)
 
             healthyThenDown("sales", checksAfterDown = 3)
 
-            fun content(memberId: Long) =
-                jdbcTemplate.queryForObject("SELECT content FROM notification WHERE recipient_id = ?", String::class.java, memberId)
-            assertEquals("검사 주소 ${url("sales")} · 감지 2026-10-20 10:01 · 마지막 정상 2026-10-20 10:00", content(adminId))
-            assertEquals("공개 주소가 2026-10-20 10:01부터 열리지 않습니다.\n관리자에게도 알렸습니다. 다시 열리면 알려 드립니다.", content(ownerId))
+            assertEquals(
+                listOf("공개 주소가 2026-10-20 10:01부터 열리지 않습니다."),
+                jdbcTemplate.queryForList("SELECT DISTINCT content FROM notification", String::class.java),
+            )
         }
 
         @Test

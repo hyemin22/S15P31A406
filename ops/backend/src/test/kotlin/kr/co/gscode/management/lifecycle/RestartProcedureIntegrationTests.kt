@@ -496,20 +496,18 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
-        fun `재시작이 실패하면 관리자에게 실패 단계와 원인을, 담당자에게는 결과만 알린다`() {
+        fun `재시작이 실패하면 담당자와 관리자에게 결과와 원인을 알린다`() {
             val appId = insertApp(prod = true)
             failing += "execution PROD true"
 
             restart(appId)
 
             assertEquals(listOf(adminId, ownerId), notices().map { it.recipientId }.sorted())
-            assertTrue(notices().all { it.title == "[재시작 실패] app-1" })
-            assertEquals(
-                mapOf(
-                    adminId to "실패 단계: 실행 재개\n원인: 배포 플랫폼에 실행 재개를 요청하지 못했습니다\n앱은 중단 상태로 남아 있습니다.",
-                    ownerId to "관리자가 앱을 다시 열지 못했습니다. 앱은 계속 중단 상태입니다.",
-                ),
-                notices().associate { it.recipientId to it.content },
+            assertTrue(
+                notices().all {
+                    it.title == "[재시작 실패] app-1" &&
+                        it.content == "앱을 다시 열지 못해 중단 상태로 남았습니다.\n원인: 배포 플랫폼에 실행 재개를 요청하지 못했습니다 (실행 재개)"
+                },
             )
         }
 

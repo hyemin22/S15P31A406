@@ -144,8 +144,7 @@ class RestoreProcedureIntegrationTests : OpsIntegrationTest() {
                 Notice(
                     adminId,
                     "[비활성 복구 실패] app-1",
-                    "실패 단계: 데이터 복구\n원인: 백업으로 데이터를 되살리지 못했습니다\n" +
-                        "앱은 비활성 상태로 남아 있고, 백업 삭제일 전날까지 다시 복구할 수 있습니다.",
+                    "백업 복구에 실패해 비활성 상태로 남았습니다.\n원인: 백업으로 데이터를 되살리지 못했습니다 (데이터 복구)",
                 ),
             ),
             notices(),

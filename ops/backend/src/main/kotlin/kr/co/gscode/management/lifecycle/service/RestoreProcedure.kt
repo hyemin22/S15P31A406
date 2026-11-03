@@ -75,8 +75,7 @@ class RestoreProcedure(
         notificationSender.record(
             NotificationMessage.forApp(
                 NotificationMessage.title("비활성 복구 실패", app(operation).name),
-                "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n" +
-                    "앱은 비활성 상태로 남아 있고, 백업 삭제일 전날까지 다시 복구할 수 있습니다.",
+                "백업 복구에 실패해 비활성 상태로 남았습니다.\n원인: $detail (${FAILED_STEP_LABEL[failedStep] ?: failedStep})",
                 operation.appId,
             ),
             NotificationRecipients(admins = true),
