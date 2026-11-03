@@ -92,10 +92,17 @@ class SkillFileTest(unittest.TestCase):
         self.assertTrue(0 < len(description) <= 1024, f"description이 {len(description)}자입니다.")
 
     def test_참고_문서를_모두_쓰고_모두_있다(self):
-        linked = set(re.findall(r"references/([\w-]+\.md)", read(SKILL / "SKILL.md")))
+        skill = read(SKILL / "SKILL.md")
+        # 다른 스킬의 공유 문서는 로컬 목록과 구분하고 실제 링크 대상을 검사한다.
+        linked = set(re.findall(r"(?<![\w./-])references/([\w-]+\.md)", skill))
         files = {p.name for p in REFERENCES.glob("*.md")}
         self.assertEqual(linked - files, set(), "SKILL.md가 가리키는 참고 문서가 없습니다.")
         self.assertEqual(files - linked, set(), "SKILL.md가 쓰지 않는 참고 문서가 있습니다.")
+        for relative in re.findall(r"\[[^\]]+\]\(([^)#]+\.md)(?:#[^)]*)?\)", skill):
+            target = (SKILL / relative).resolve()
+            with self.subTest(reference=relative):
+                self.assertTrue(target.is_relative_to(SKILL.parent.resolve()), "참조는 설치되는 스킬 묶음 안에 있어야 합니다.")
+                self.assertTrue(target.is_file(), "SKILL.md의 참고 문서 링크 대상이 없습니다.")
 
     def test_질문_이름이_응답_스타일에_있다(self):
         # SKILL.md는 질문을 (`fix_local`)이나 `deploy_confirm`을 묻는다처럼 부르고, response-style.md 5절 표가 문구를 정합니다.

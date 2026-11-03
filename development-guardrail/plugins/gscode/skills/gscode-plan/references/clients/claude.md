@@ -1,10 +1,10 @@
 # Claude Code · Desktop 기획 어댑터
 
-Claude 환경에서만 읽는다. 질문 순서·업무 선택지·PLAN·규칙 조회·생성 승인 조건은 공통 SKILL.md와 question-flow.json을 그대로 따른다.
+Claude 환경에서만 읽는다. 기본 흐름·공통 확인 질문·PLAN·규칙 조회·생성 승인 조건은 공통 SKILL.md와 question-flow.json을 따른다. 사용자가 특정 항목을 직접 고르기를 요청한 경우에만 selection-questions.json의 해당 질문을 읽고, 목록을 순차 설문으로 실행하지 않는다.
 
 ## 질문
 
-기존 AskUserQuestion으로 한 번에 하나씩 묻는다. 질문마다 공통 흐름의 multiSelect를 그대로 넘겨 단일·복수 선택을 구분한다. 같은 메시지에 공통 형식 본문을 먼저 쓰고 질문을 호출한다. 도구가 없으면 clients.md 2절의 번호형으로 받으며 다른 클라이언트의 질문 도구나 선택 화면을 대신 실행하지 않는다.
+기존 AskUserQuestion으로 한 번에 하나씩 묻는다. 질문마다 공통 흐름의 multiSelect를 그대로 넘겨 단일·복수 선택을 구분한다. 같은 메시지에 공통 형식 본문을 먼저 쓰고 질문을 호출한다. 도구가 없으면 [답변](../clients.md#2-답변)의 번호형으로 받으며 다른 클라이언트의 질문 도구나 선택 화면을 대신 실행하지 않는다.
 
 - 호출 한 번에 질문 1개(`questions` 길이 1). 의사결정 하나만 묻는다.
 - `question`: 본문 제목과 같은 문장. 복수 선택이면 끝에 `(여러 개 선택 가능)`을 붙인다.
@@ -12,14 +12,16 @@ Claude 환경에서만 읽는다. 질문 순서·업무 선택지·PLAN·규칙 
 - `options`: 2~4개. `label`은 1~5단어의 쉬운 말, `description`은 한 문장. 추천이 있으면 첫 번째에 두고 label 끝에 `(추천)`을 붙인다.
 - 직접 입력(Other)은 도구가 자동으로 제공한다. 이름처럼 자유 입력이 자연스러운 질문은 설명에 "원하는 이름은 직접 입력으로 적어 주세요"라고 알려 준다.
 - `multiSelect`는 기능·입력·올리기처럼 여러 개를 함께 고를 수 있을 때만 `true`.
-- `preview` 필드는 쓰지 않는다. Claude Desktop Code에서 화면 표시가 확인되지 않았다. 시각 자료는 HTML 화면 미리보기로 보여 준다(3절).
+- `preview` 필드는 쓰지 않는다. Claude Desktop Code에서 화면 표시가 확인되지 않았다. 시각 자료는 HTML 화면 미리보기로 보여 준다([화면 미리보기](#화면-미리보기)).
 - 응답이 `[No preference]`이거나 비어 있으면 결정으로 기록하지 않는다. 같은 질문을 한 번 더 묻거나, 필수가 아니면 추천값을 제안하고 확인받는다.
 
 ## 화면 미리보기
 
-공통 scripts/dynamic-preview.ps1로 같은 HTML 한 장을 갱신한다. 내장 Browser pane의 preview_start를 사용할 수 있으면 보존한 file URL로 열고, 갱신 시 같은 탭에 navigate한다. 해당 도구가 없으면 공통 링크 안내를 쓴다. AskUserQuestion의 preview 필드에는 의존하지 않는다.
+시안을 그리는 JSON 입력과 앱별 JSON 테스트를 구분한다([확인 범위](../verification-scope.md#시안-입력-json과-도구-테스트-구분하기)). 아래 표시 절차에 별도 요구 채점·앱별 회귀 테스트·사용자 승인을 추가하지 않는다.
 
-Claude Desktop의 프로젝트 밖 미리보기가 정적 스냅샷이면 -CompareMode all로 세 시안을 함께 보여 준다. 파일 전송마다 새 탭을 만들거나 외부 브라우저·임의 로컬 서버를 실행하지 않는다. 기획이 끝나면 공통 정리 절차를 따른다.
+공통 scripts/dynamic-preview.ps1로 같은 HTML 한 장을 갱신한다. 내장 Browser pane의 preview_start를 사용할 수 있으면 보존한 file URL로 열고, 갱신 시 같은 탭에 navigate한다. 해당 도구가 없으면 공통 링크 안내를 쓴다. AskUserQuestion의 preview 필드에는 의존하지 않는다. 새 기획은 기능별 한 개 시안만 보여 주며 A/B/C 강제 선택을 만들지 않는다.
+
+파일 전송마다 새 탭을 만들거나 외부 브라우저·임의 로컬 서버를 실행하지 않는다. 기획이 끝나면 공통 정리 절차를 따른다.
 
 ## MCP 연결
 
