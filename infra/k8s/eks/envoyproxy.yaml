@@ -38,3 +38,9 @@ spec:
         pod:
           nodeSelector:
             gscode.kr/zone: platform
+        # 요청은 실사용(2026-11-03 프록시당 약 60Mi, CPU 10m 미만)에 맞춥니다. 비워 두면 Envoy Gateway 기본값(100m/512Mi)이
+        # 들어가 프록시 2개가 플랫폼 노드 메모리 1Gi를 잡아 노드가 하나 더 떴습니다(S15P31A406-478).
+        container:
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}

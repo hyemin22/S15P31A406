@@ -46,7 +46,7 @@
   - `skip-nodes-with-local-storage=false`로 둡니다. Argo CD처럼 emptyDir을 쓰는 pod가 있어도 노드를 줄이기 위해서입니다.
   - `scale-down-unneeded-time=10m`으로 둡니다.
 - **노드 그룹 범위**
-  - platform `1~3`, service `1~3`이고 처음 만들 때 `desired`는 1입니다.
+  - platform `1~2`, service `1~3`이고 처음 만들 때 `desired`는 1입니다. platform 최대는 2026-11-03에 3에서 2로 줄였습니다(S15P31A406-478, 플랫폼 pod 메모리 요청을 실사용에 맞춤).
   - 노드 수는 Cluster Autoscaler가 정하고, Terraform은 `min`·`max`만 관리합니다.
 
 ## 영향
@@ -55,5 +55,5 @@
 - Cluster Autoscaler는 pod의 `resources.requests`로 자리를 판단합니다. 플랫폼 앱과 사용자 앱 차트에 requests가 없으면 CPU나 메모리 부족으로는 늘지 않고, pod 수 한도에 닿을 때만 늡니다. 플랫폼 앱 배포(S15P31A406-26)에서 requests를 정합니다.
 - 노드를 줄일 때 pod가 다른 노드로 옮겨지며 잠깐 재시작됩니다. 끊기면 안 되는 pod는 PodDisruptionBudget으로 막습니다.
 - Cluster Autoscaler는 PDB가 없는 `kube-system` pod가 있는 노드를 줄이지 않습니다. 그래서 Load Balancer Controller에도 PDB(`maxUnavailable: 1`)를 둡니다. `kube-system`에 컨트롤러를 더하면 PDB도 함께 둡니다.
-- 비용은 노드 그룹별 `max`(각 3대)를 넘지 않습니다. 평소에는 각 1대라 지금(platform 2, service 2)보다 줄어듭니다.
+- 비용은 노드 그룹별 `max`(platform 2대, service 3대)를 넘지 않습니다. 평소에는 각 1대라 지금(platform 2, service 2)보다 줄어듭니다.
 - 노드가 1대일 때는 그 노드가 내려가면 그 그룹의 pod가 모두 잠깐 멈춥니다. 가용성이 더 필요해지면 `min`을 2로 올립니다.

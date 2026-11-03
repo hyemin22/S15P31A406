@@ -4,3 +4,8 @@ deployment:
   pod:
     nodeSelector:
       gscode.kr/zone: platform
+  # 요청은 실사용(2026-11-03 약 70Mi)에 맞추고 한도는 차트 기본값을 둡니다(S15P31A406-478). 차트 기본 요청은 100m/256Mi입니다.
+  envoyGateway:
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 1024Mi}
