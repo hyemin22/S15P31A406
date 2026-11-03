@@ -96,6 +96,14 @@ test('EKS 인프라는 개요 아래에 노드 그룹별 pod 수와 앱 pod 수�
   assert.match(panel('노드 그룹별 pod 상한 사용률').targets[0].expr, /kube_node_status_allocatable\{cluster="gscode-eks",resource="pods"\}/)
   assert.match(panel('노드 그룹별 pod 수 추이').targets[0].expr, /namespace=~"\$namespace"[^}]*\}.*node=~"\$node"/)
   assert.equal(panel('노드 그룹별 노드 수').targets[0].expr, 'count by (nodegroup) (kube_node_labels{cluster="gscode-eks"})')
+  // 노드 수 변화는 Cluster Autoscaler가 늘리고 줄인 시점을 보려고 계단형으로 그립니다(S15P31A406-481).
+  const nodes = panel('노드 그룹별 노드 수 변화')
+  assert.ok(nodes.gridPos.y < panel('노드').gridPos.y, '노드 그룹별 노드 수 변화: 노드 칸보다 위에 둡니다')
+  assert.deepEqual(nodes.targets.map((t) => [t.expr, t.legendFormat]), [
+    ['count by (nodegroup) (kube_node_labels{cluster="gscode-eks"})', '{{nodegroup}}'],
+    ['count(kube_node_labels{cluster="gscode-eks"})', '전체'],
+  ])
+  assert.equal(nodes.fieldConfig.defaults.custom.lineInterpolation, 'stepAfter')
   // 사용자 앱은 app-<프로젝트 ID> 네임스페이스입니다.
   assert.match(panel('실행 중 앱 pod').targets[0].expr, /namespace=~"app-\.\*",phase="Running"/)
   assert.deepEqual(panel('앱별 pod 수').targets.map((t) => t.expr.match(/^sum by \(namespace, app_id\) \((kube_pod_status_\w+)\{[^}]*namespace=~"app-\.\*",namespace=~"\$namespace"/)?.[1]),

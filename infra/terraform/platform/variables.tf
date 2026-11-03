@@ -61,6 +61,7 @@ variable "node_instance_type" {
 
 # 노드 수는 Cluster Autoscaler가 min~max 안에서 정합니다(ADR 0022). desired는 노드 그룹을 처음 만들 때만 쓰이고,
 # 그 뒤에는 EKS 모듈이 변경을 무시합니다(ignore_changes). min·max를 바꾸면 apply로 반영됩니다.
+# 플랫폼 pod 요청은 평소 2대 안에 들도록 실사용에 맞췄고(S15P31A406-478), 최대 3은 자원이 모자라 플랫폼이 멈추지 않게 둔 여유분입니다(S15P31A406-480).
 variable "platform_node_count" {
   description = "플랫폼 운영 영역 노드 수"
   type = object({

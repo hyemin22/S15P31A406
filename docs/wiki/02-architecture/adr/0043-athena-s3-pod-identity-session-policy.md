@@ -141,6 +141,7 @@ S3는 저장 용량보다 업로드 요청이 위험합니다(1,000건당 0.005 
 
 - `infra/terraform/data-lake-migrate.sh`가 `gscode-dummy-data-<계정>`의 파일을 같은 경로로 `gscode-data-<계정>`에 복사하고(관리자 조회 결과 `athena-results/`는 뺌), `gscode_dummy`의 테이블 정의를 `gscode_data`에 같은 이름으로 만들면서 위치의 버킷만 바꿉니다. 기본은 미리 보기이고 `--yes`로 실행합니다.
 - 이전 버킷·Glue DB·관리자 작업 그룹 `gscode-dummy`는 지우지 않습니다. 새 쪽을 확인하고 데이터 소스를 새 테이블명으로 등록한 뒤 사람이 지웁니다. 관리자 작업 그룹의 결과 위치는 이전 버킷이라 그때 함께 바꿉니다.
+- 2026-11-03 새 쪽(파일 sha256, 테이블 행 수)을 확인하고 데이터 소스를 등록한 뒤 이전 버킷과 Glue DB `gscode_dummy`를 지웠습니다. 관리자 작업 그룹 `gscode-dummy`는 결과 위치만 조회 결과 버킷의 `admin/`으로 옮겼습니다.
 
 ## 영향
 

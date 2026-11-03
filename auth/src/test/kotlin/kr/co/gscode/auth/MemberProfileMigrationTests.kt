@@ -24,6 +24,14 @@ class MemberProfileMigrationTests {
             ).readText().replace("\r\n", "\n")
 
         fun sql(section: String) = migration.substringAfter("## $section\n").substringAfter("```sql\n").substringBefore("```")
+        // 0013 뒤의 프로젝트 상한(0022)은 member 끝에 컬럼을 더하므로, 0013 전 스키마에서 빼고 0013 up 뒤에 0022 up으로 더합니다.
+        val projectLimitUp =
+            requireNotNull(javaClass.getResource("/db/0022-2026-11-03-member-project-limit.md"))
+                .readText()
+                .replace("\r\n", "\n")
+                .substringAfter("## up\n")
+                .substringAfter("```sql\n")
+                .substringBefore("```")
         // 0013 뒤의 공개 범위 판정 함수(0018)는 member.department를 읽으므로 0013 전 스키마에서 빼고, 0013 up 뒤에 더합니다.
         val accessFunctions =
             schema.substring(
@@ -33,6 +41,9 @@ class MemberProfileMigrationTests {
         val legacy =
             schema
                 .replace(accessFunctions, "")
+                .replace("  \"project_limit\" integer NOT NULL DEFAULT 5,\n", "")
+                .replace(",\n  CONSTRAINT \"ck_member_project_limit\" CHECK (\"project_limit\" BETWEEN 0 AND 100)", "")
+                .replace(Regex("COMMENT ON COLUMN \"member\"\\.\"project_limit\" IS '[^']*';\n"), "")
                 .replace(
                     "  \"employee_no\" varchar(50),",
                     "  \"employee_no\" varchar(50) NOT NULL,",
@@ -74,6 +85,7 @@ class MemberProfileMigrationTests {
                 }
                 statement.execute(sql("up"))
                 statement.execute(accessFunctions)
+                statement.execute(projectLimitUp)
                 val upgraded = dump()
                 statement.execute(
                     "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; COMMENT ON SCHEMA public IS 'standard public schema'",

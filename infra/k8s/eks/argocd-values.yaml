@@ -21,8 +21,28 @@ configs:
 dex:
   enabled: false
 
+# 요청은 실사용(2026-11-03)보다 조금 크게 둡니다. 차트 기본값은 요청이 없어, 스케줄러와 Cluster Autoscaler가 Argo CD 메모리(약 520Mi)를
+# 빼고 계산해 플랫폼 노드를 실제보다 여유 있게 봤습니다(S15P31A406-478). 한도는 두지 않습니다(앱이 늘면 컨트롤러 메모리가 커짐).
+controller:
+  resources:
+    requests: {cpu: 50m, memory: 320Mi}
+repoServer:
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+server:
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+applicationSet:
+  resources:
+    requests: {cpu: 10m, memory: 80Mi}
+redis:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+
 notifications:
   enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
   # 배포 플랫폼 Service(platform-apps 차트, gscode Namespace)로 보냅니다. 토큰 Secret은 eks/argocd-notifications-secret.yaml(External Secrets)이 만듭니다.
   # 확인용 배포 반영 결과 알림(HOOK-04, S15P31A406-290). 사용자 앱 Application(gscode-apps 프로젝트)이 동기화되어 Healthy가 되거나
   # Degraded가 되면 배포 플랫폼 웹훅으로 Application 이름을 보냅니다. 플랫폼은 이름으로 앱을 찾아 Argo CD를 다시 읽어 판정하므로,

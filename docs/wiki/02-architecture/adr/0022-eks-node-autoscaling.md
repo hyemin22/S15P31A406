@@ -46,7 +46,7 @@
   - `skip-nodes-with-local-storage=false`로 둡니다. Argo CD처럼 emptyDir을 쓰는 pod가 있어도 노드를 줄이기 위해서입니다.
   - `scale-down-unneeded-time=10m`으로 둡니다.
 - **노드 그룹 범위**
-  - platform `1~3`, service `1~3`이고 처음 만들 때 `desired`는 1입니다.
+  - platform `1~3`, service `1~3`이고 처음 만들 때 `desired`는 1입니다. 2026-11-03 플랫폼 pod 메모리 요청을 실사용에 맞춰 평소 platform 2대 안에 들게 했습니다(S15P31A406-478). platform 최대를 2로 줄였다가, 자원이 모자라 플랫폼이 멈추지 않도록 같은 날 3으로 되돌렸습니다(S15P31A406-480). 2대로 안정적으로 유지되는지 관찰합니다.
   - 노드 수는 Cluster Autoscaler가 정하고, Terraform은 `min`·`max`만 관리합니다.
 
 ## 영향

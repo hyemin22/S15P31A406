@@ -6,6 +6,7 @@ import XDropdown from '@/components/x/XDropdown.vue'
 import { ApiError } from '@/api/client'
 import type * as userApi from '@/api/user'
 import {
+  changeUserProjectLimit,
   changeUserRole,
   getMyMemberId,
   getUsers,
@@ -19,6 +20,7 @@ vi.mock('@/api/user', async (importOriginal) => ({
   getMyMemberId: vi.fn<typeof userApi.getMyMemberId>(),
   getUsers: vi.fn<typeof userApi.getUsers>(),
   changeUserRole: vi.fn<typeof userApi.changeUserRole>(),
+  changeUserProjectLimit: vi.fn<typeof userApi.changeUserProjectLimit>(),
 }))
 
 const SELF: ManagedUser = {
@@ -30,6 +32,7 @@ const SELF: ManagedUser = {
   role: 'ADMIN',
   status: 'ACTIVE',
   identityProvider: 'CORP',
+  projectLimit: 5,
   createdAt: '2026-01-02T09:00:00+09:00',
   updatedAt: '2026-01-02T09:00:00+09:00',
 }
@@ -242,6 +245,56 @@ describe('UserManagementView', () => {
     expect(dialog()).toBeNull()
     expect(wrapper.get('[role="alert"]').text()).toContain(
       '마지막 관리자의 역할은 변경할 수 없습니다.',
+    )
+    expect(vi.mocked(getUsers).mock.calls.length).toBe(callsBefore + 1)
+  })
+
+  it('프로젝트 상한을 보여 주고, 본인 계정도 상한을 바꿀 수 있다', async () => {
+    vi.mocked(getUsers).mockResolvedValue({
+      items: [SELF, { ...OTHER, projectLimit: 8 }],
+      page: 1,
+      totalCount: 2,
+    })
+    const { wrapper } = await mountView()
+
+    const headers = wrapper.findAll('thead th').map((th) => th.text())
+    const column = headers.indexOf('프로젝트 상한')
+    const cells = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td')[column]!.text())
+    expect(cells).toEqual(['5개', '8개'])
+    expect(
+      wrapper.get('[aria-label="테스트 관리자 프로젝트 상한 변경"]').attributes('disabled'),
+    ).toBeUndefined()
+  })
+
+  it('입력한 프로젝트 상한으로 바꾸고 결과를 알린 뒤 목록을 다시 불러온다', async () => {
+    vi.mocked(changeUserProjectLimit).mockResolvedValue({ ...OTHER, projectLimit: 10 })
+    const { wrapper } = await mountView()
+
+    await wrapper.get('[aria-label="테스트 현업자 프로젝트 상한 변경"]').trigger('click')
+    await flushPromises()
+    expect(dialog()?.textContent).toContain('기본은 5개입니다.')
+    const input = dialog()!.querySelector<HTMLInputElement>('input[aria-label="프로젝트 상한"]')!
+    expect(input.value).toBe('5')
+    // 같은 값이면 적용할 수 없습니다.
+    expect(buttonIn(document, '상한 변경 적용').disabled).toBe(true)
+
+    input.value = '101'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('0~100 사이')
+    expect(buttonIn(document, '상한 변경 적용').disabled).toBe(true)
+
+    input.value = '10'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const callsBefore = vi.mocked(getUsers).mock.calls.length
+    buttonIn(document, '상한 변경 적용').click()
+    await flushPromises()
+
+    expect(changeUserProjectLimit).toHaveBeenCalledWith(2, 10)
+    expect(dialog()).toBeNull()
+    expect(wrapper.get('[role="status"]').text()).toContain(
+      '테스트 현업자님의 프로젝트 상한을 10개로 변경했습니다.',
     )
     expect(vi.mocked(getUsers).mock.calls.length).toBe(callsBefore + 1)
   })

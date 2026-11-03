@@ -72,7 +72,7 @@ async function logout() {
         :href="session?.homeUrl ?? undefined"
         class="shell__brand"
       >
-        <span class="shell__logo"><GscLogo class="shell__logo-image" /></span>
+        <GscLogo class="shell__logo" />
         <span class="shell__name">GSCode</span>
       </component>
       <div class="shell__app">
@@ -147,20 +147,11 @@ async function logout() {
   gap: var(--x-spacing-sm);
   min-width: 0;
 }
-/* GS 심벌은 색이 있는 그림이라 primary 배경 위에 흰 바탕을 깔아 둡니다(포털 GNB와 같음). */
+/* 포털 GNB와 같이 GS 심벌을 바탕 없이 둡니다(S15P31A406-388). */
 .shell__logo {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
   width: var(--x-size-base-sm-md);
   height: var(--x-size-base-sm-md);
-  border-radius: var(--x-radius-sm);
-  background: var(--x-color-bg-base);
-}
-.shell__logo-image {
-  width: var(--x-size-base-xs-sm);
-  height: var(--x-size-base-xs-sm);
 }
 .shell__name {
   font-size: 15px;

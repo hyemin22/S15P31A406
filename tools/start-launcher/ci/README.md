@@ -6,7 +6,7 @@ GitLab CI가 원본 ZIP 생성 → NSIS EXE 빌드·검증 → 비공개 S3 발�
 
 ## 트리거
 
-master push에서 도우미·NSIS·플러그인·아이콘·관련 빌드 설정이 바뀌면 `launcher-build`가 자동 실행된다. 그 외 master 파이프라인에서는 수동 버튼을 제공한다. develop·MR은 관련 Python 테스트만 수행한다. 자동 실행 실패는 상위 CI를 실패시킨다. 수동 실행은 선택 사항이므로 운영 반영 전 자식 `launcher-publish` 성공을 직접 확인한다.
+master push에서 설치기 내용(도우미 `windows/`·`Install-GSCode*.cmd`·`launcher.json`, NSIS `installer/`, `build-installer.ps1`, 플러그인, 아이콘)이 바뀌면 `launcher-build`가 자동 실행된다. 그 외 master 파이프라인에서는 수동 버튼을 제공한다. Gradle·CI 설정과 이 폴더의 발행 스크립트만 바뀐 반영은 자동 실행하지 않는다. 같은 원본을 다시 빌드하면 EXE 바이트만 달라 발행이 충돌하고, 이 잡이 상위 CI의 verify 단계라 플랫폼 이미지 배포까지 막히기 때문이다(S15P31A406-474). NSIS 원본·아이콘·빌드 스크립트는 원본 체크섬에 들어가지 않으므로 도우미 버전을 올리지 않고 바꾸면 자동 실행된 발행이 충돌로 실패한다. 이때 버전을 올린다. develop·MR은 관련 Python 테스트만 수행한다. 자동 실행 실패는 상위 CI를 실패시킨다. 수동 실행은 선택 사항이므로 운영 반영 전 자식 `launcher-publish` 성공을 직접 확인한다.
 
 자식 파이프라인은 `launcher-bundle` → `launcher-package` → `launcher-publish` 순서다. 업로드는 보호된 master에서만 허용한다. EXE·메타데이터·원본 ZIP·빌드 출처는 GitLab artifact로 90일 보관한다.
 

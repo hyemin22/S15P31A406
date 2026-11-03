@@ -356,7 +356,9 @@ CREATE TABLE IF NOT EXISTS "member" (
   "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "department" varchar(100),
-  PRIMARY KEY ("member_id")
+  "project_limit" integer NOT NULL DEFAULT 5,
+  PRIMARY KEY ("member_id"),
+  CONSTRAINT "ck_member_project_limit" CHECK ("project_limit" BETWEEN 0 AND 100)
 );
 COMMENT ON TABLE "member" IS '회원';
 COMMENT ON COLUMN "member"."member_id" IS '회원 ID';
@@ -369,6 +371,7 @@ COMMENT ON COLUMN "member"."role" IS '역할(DEVELOPER/REVIEWER/ADMIN)';
 COMMENT ON COLUMN "member"."status" IS '상태(ACTIVE/INACTIVE)';
 COMMENT ON COLUMN "member"."created_at" IS '생성일시';
 COMMENT ON COLUMN "member"."updated_at" IS '수정일시';
+COMMENT ON COLUMN "member"."project_limit" IS '폐기되지 않은 프로젝트를 담당할 수 있는 최대 개수(기본 5, 0~100). 관리자가 사용자별로 바꾼다(USER-06)';
 CREATE UNIQUE INDEX IF NOT EXISTS "uk_member_sso_subject" ON "member" ("sso_subject");
 -- ON UPDATE 를 대신하는 트리거 함수 (PostgreSQL 에는 컬럼의 ON UPDATE 가 없습니다)
 CREATE OR REPLACE FUNCTION "member_on_update"() RETURNS trigger AS $$

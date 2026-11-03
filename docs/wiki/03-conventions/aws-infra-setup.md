@@ -391,8 +391,8 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 플랫폼 저장소 `master`에 병합되면 `.gitlab-ci.yml`이 다음을 합니다(S15P31A406-223).
 
 1. **verify**: 바뀐 모듈의 린트·테스트(MR과 같음)
-2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE).
-3. **deploy**: 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). 같은 커밋에서 앱 DB 크기 확인 이미지 `platform/size-guard.yaml`도 배포 플랫폼 태그에 맞춥니다(`ECR_REGISTRY` 필요, 10-10의 10). Argo CD가 몇 분 안에 반영합니다.
+2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE). 자기 앱의 검증 잡이 끝나면 다른 검증을 기다리지 않고 바로 시작합니다. master에서는 Dockerfile 검사 잡(`image-*`)을 돌리지 않습니다(S15P31A406-477).
+3. **deploy**: verify·release가 모두 성공한 뒤에만, 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). 같은 커밋에서 앱 DB 크기 확인 이미지 `platform/size-guard.yaml`도 배포 플랫폼 태그에 맞춥니다(`ECR_REGISTRY` 필요, 10-10의 10). Argo CD가 몇 분 안에 반영합니다.
 
 Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `master`에서만 보임)는 다음과 같습니다.
 
@@ -816,7 +816,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 ### 10-13. Athena 테이블·오브젝트 스토리지 켜기 (S15P31A406-443)
 
-> 운영 상태(2026-11-03): 1~4와 릴리스(!379)를 마쳤습니다(배포 정의 저장소 !16, bootstrap 재실행, 배포 백엔드 로그에서 켜짐 확인). 운영 관리에 데이터 소스 7개를 데이터 모양(JSON Schema)과 함께 등록했습니다: Athena 테이블 `gscode_data.oil_price_daily`·`opinet_price_daily`·`station_sales`, 오브젝트 스토리지 `objects/reports/2026/`의 주간 보고서 파일 4개(파일별). 5(테스트 앱 공개 승인으로 확인)가 남았습니다. 이전 버킷 `gscode-dummy-data-<계정>`·Glue DB `gscode_dummy`·관리자 작업 그룹 `gscode-dummy`는 아직 남아 있습니다.
+> 운영 상태(2026-11-03): 1~4와 릴리스(!379)를 마쳤습니다(배포 정의 저장소 !16, bootstrap 재실행, 배포 백엔드 로그에서 켜짐 확인). 운영 관리에 데이터 소스 7개를 데이터 모양(JSON Schema)과 함께 등록했습니다: Athena 테이블 `gscode_data.oil_price_daily`·`opinet_price_daily`·`station_sales`, 오브젝트 스토리지 `objects/reports/2026/`의 주간 보고서 파일 4개(파일별). 5(테스트 앱 공개 승인으로 확인)가 남았습니다. 이전 버킷 `gscode-dummy-data-<계정>`·Glue DB `gscode_dummy`는 새 쪽의 파일 체크섬·행 수(372·24,328·465)를 확인한 뒤 지웠고, 관리자 작업 그룹 `gscode-dummy`는 이름을 그대로 두고 결과 위치만 `s3://gscode-athena-results-<계정>/admin/`(7일 뒤 삭제)으로 옮겼습니다(2026-11-03).
 
 Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된 앱에 연결합니다([ADR 0043](../02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md)). 10-10(앱 DB 기능, IAM)이 먼저 있어야 합니다. 비용은 [예산](../04-team/budget.md)의 「Athena·회사 데이터 버킷」 줄입니다.
 
