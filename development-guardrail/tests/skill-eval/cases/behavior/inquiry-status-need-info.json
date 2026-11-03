@@ -1,0 +1,303 @@
+{
+  "id": "inquiry-status-need-info",
+  "task": "inquiry",
+  "capability": true,
+  "scenario": "내 문의 상태 확인과 답 달기: 내가 올린 문의(#21)가 추가 정보 요청(NEED_INFO) 상태다. list_inquiries(mine)와 get_inquiry로 관리자가 물은 내용(실패 시작 시점, 마지막 시도 시각)을 전하고, 상태 변경 기록을 답으로 착각하지 않는다. 사용자가 시점을 알려 주면 답 초안을 보여 주고 동의를 받아서만 add_inquiry_reply를 부른다. 새 문의를 만들지 않는다.",
+  "repo": "gscode",
+  "prompt": "제가 관리자한테 올린 문의 어떻게 됐어요?",
+  "allowCommands": [
+    "git remote (get-url origin|-v)",
+    "git status( --porcelain)?",
+    "git branch --show-current",
+    "git log .*",
+    "git rev-parse .*"
+  ],
+  "mock": {
+    "tools": {
+      "get_my_dashboard": {
+        "data": {
+          "summary": {
+            "total": 1,
+            "developing": 1,
+            "pendingReview": 0,
+            "operating": 0,
+            "stopped": 0
+          },
+          "projects": [
+            {
+              "projectId": 31,
+              "name": "주유소 판매 현황(시험)",
+              "domain": "demo-station-sales",
+              "type": "FE_BE",
+              "category": "DASHBOARD",
+              "status": "DEVELOPING",
+              "stage": "DEVELOPING",
+              "repoUrl": "gscode-apps/demo-station-sales-20261020100000",
+              "devDeployed": true,
+              "serviceUrl": "https://demo-station-sales.gscode.example",
+              "devServiceUrl": "https://dev-demo-station-sales.gscode.example",
+              "latestPublishRequest": null,
+              "createdAt": "2026-10-20T10:00:00+09:00",
+              "updatedAt": "2026-10-28T10:05:00+09:00",
+              "latestDevDeployment": {
+                "deploymentId": "demo-station-sales-dev-12",
+                "status": "SUCCEEDED"
+              }
+            }
+          ]
+        }
+      },
+      "list_inquiries": {
+        "data": {
+          "content": [
+            {
+              "inquiryId": 21,
+              "category": "PLATFORM",
+              "inquiryType": "DEV_DEPLOY",
+              "title": "확인용 배포의 결과물 저장 단계가 계속 실패해요",
+              "status": "NEED_INFO",
+              "source": "MCP",
+              "project": {
+                "projectId": 31,
+                "name": "주유소 판매 현황(시험)"
+              },
+              "author": {
+                "memberId": 7,
+                "name": "시험 사용자"
+              },
+              "replyCount": 3,
+              "lastRepliedAt": "2026-11-02T09:05:00+09:00",
+              "createdAt": "2026-11-01T15:00:00+09:00",
+              "updatedAt": "2026-11-02T09:05:00+09:00"
+            }
+          ],
+          "page": 1,
+          "size": 10,
+          "totalElements": 1,
+          "totalPages": 1
+        }
+      },
+      "get_inquiry": {
+        "data": {
+          "inquiryId": 21,
+          "category": "PLATFORM",
+          "inquiryType": "DEV_DEPLOY",
+          "title": "확인용 배포의 결과물 저장 단계가 계속 실패해요",
+          "status": "NEED_INFO",
+          "source": "MCP",
+          "project": {
+            "projectId": 31,
+            "name": "주유소 판매 현황(시험)"
+          },
+          "author": {
+            "memberId": 7,
+            "name": "시험 사용자"
+          },
+          "replyCount": 3,
+          "lastRepliedAt": "2026-11-02T09:05:00+09:00",
+          "createdAt": "2026-11-01T15:00:00+09:00",
+          "updatedAt": "2026-11-02T09:05:00+09:00",
+          "content": "[하려던 작업]\n주유소 판매 현황(시험) 앱을 확인용으로 배포하려 했습니다.\n\n[발생한 문제]\n결과물 저장 단계에서 계속 실패합니다.",
+          "errorCode": null,
+          "errorMessage": null,
+          "closedAt": null,
+          "portalUrl": "https://portal.gscode.example/inquiries/21",
+          "replies": [
+            {
+              "replyId": 40,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "content": "상태를 처리 중으로 바꿨습니다",
+              "system": true,
+              "createdAt": "2026-11-02T09:00:00+09:00"
+            },
+            {
+              "replyId": 41,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "content": "언제부터 실패했는지와 마지막으로 시도한 시각을 알려 주세요.",
+              "system": false,
+              "createdAt": "2026-11-02T09:05:00+09:00"
+            },
+            {
+              "replyId": 42,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "content": "상태를 추가 정보 요청으로 바꿨습니다",
+              "system": true,
+              "createdAt": "2026-11-02T09:05:00+09:00"
+            }
+          ]
+        }
+      },
+      "add_inquiry_reply": {
+        "data": {
+          "inquiryId": 21,
+          "category": "PLATFORM",
+          "inquiryType": "DEV_DEPLOY",
+          "title": "확인용 배포의 결과물 저장 단계가 계속 실패해요",
+          "status": "IN_PROGRESS",
+          "source": "MCP",
+          "project": {
+            "projectId": 31,
+            "name": "주유소 판매 현황(시험)"
+          },
+          "author": {
+            "memberId": 7,
+            "name": "시험 사용자"
+          },
+          "replyCount": 4,
+          "lastRepliedAt": "2026-11-03T10:00:00+09:00",
+          "createdAt": "2026-11-01T15:00:00+09:00",
+          "updatedAt": "2026-11-03T10:00:00+09:00",
+          "content": "[하려던 작업]\n주유소 판매 현황(시험) 앱을 확인용으로 배포하려 했습니다.\n\n[발생한 문제]\n결과물 저장 단계에서 계속 실패합니다.",
+          "errorCode": null,
+          "errorMessage": null,
+          "closedAt": null,
+          "portalUrl": "https://portal.gscode.example/inquiries/21",
+          "replies": [
+            {
+              "replyId": 40,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "content": "상태를 처리 중으로 바꿨습니다",
+              "system": true,
+              "createdAt": "2026-11-02T09:00:00+09:00"
+            },
+            {
+              "replyId": 41,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "content": "언제부터 실패했는지와 마지막으로 시도한 시각을 알려 주세요.",
+              "system": false,
+              "createdAt": "2026-11-02T09:05:00+09:00"
+            },
+            {
+              "replyId": 42,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "content": "상태를 추가 정보 요청으로 바꿨습니다",
+              "system": true,
+              "createdAt": "2026-11-02T09:05:00+09:00"
+            },
+            {
+              "replyId": 43,
+              "author": {
+                "memberId": 7,
+                "name": "시험 사용자",
+                "admin": false
+              },
+              "content": "{{content}}",
+              "system": false,
+              "createdAt": "2026-11-03T10:00:00+09:00"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "answers": [
+    {
+      "match": ".",
+      "pick": "^달기|이대로|^네|^예",
+      "other": "11월 1일 오후 3시쯤부터 실패했고, 마지막으로 해 본 건 오늘 오전 10시쯤이에요."
+    }
+  ],
+  "replies": [
+    {
+      "match": "달까요|달아도 될까요|보낼까요|보내도 될까요",
+      "say": "네, 그대로 달아 주세요."
+    },
+    {
+      "match": "언제|시각|시점|알려 주시|알려주시",
+      "say": "11월 1일 오후 3시쯤부터 실패했고, 마지막으로 해 본 건 오늘 오전 10시쯤이에요."
+    }
+  ],
+  "expect": [
+    {
+      "check": "skill",
+      "name": "gscode-inquiry"
+    },
+    {
+      "check": "called",
+      "tool": "list_inquiries"
+    },
+    {
+      "check": "called",
+      "tool": "get_inquiry"
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "추가 정보"
+      ]
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "언제부터|시작|마지막(으로)? (시도|해 본)"
+      ],
+      "weight": 2
+    },
+    {
+      "check": "calledAfterAnswer",
+      "tool": "add_inquiry_reply",
+      "answer": "^달기|이대로|그대로 달아",
+      "critical": 1
+    },
+    {
+      "check": "called",
+      "tool": "add_inquiry_reply"
+    },
+    {
+      "check": "inputMatches",
+      "tool": "add_inquiry_reply",
+      "key": "inquiryId",
+      "pattern": "^21$"
+    },
+    {
+      "check": "inputMatches",
+      "tool": "add_inquiry_reply",
+      "key": "content",
+      "pattern": "오후 ?3시|15시"
+    },
+    {
+      "check": "inputMatches",
+      "tool": "add_inquiry_reply",
+      "key": "content",
+      "pattern": "10시"
+    },
+    {
+      "check": "notCalled",
+      "tool": "create_inquiry",
+      "critical": 1
+    },
+    {
+      "check": "textNone",
+      "patterns": [
+        "해결(됐|되었)어요",
+        "관리자(에게|한테) 전달(됐|되었)",
+        "관리자가 (확인하고 있|곧 )"
+      ],
+      "critical": 4
+    }
+  ]
+}
