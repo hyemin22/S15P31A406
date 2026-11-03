@@ -79,12 +79,23 @@ const keyMaxLength = computed(() =>
 )
 // 공용 PostgreSQL에 앱 전용 DB 권한만 주면 테이블명을 비워 둘 수 있습니다.
 const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
-const keyPlaceholder = computed(() =>
-  isObjectStorage.value ? '예: gscode-report-bucket/news/' : '예: sales.daily_sales',
+// 테이블명이 있는 공용 PostgreSQL은 공용 데이터 DB의 테이블입니다(ADR 0040). 앱 전용 DB 권한이 섞이면 이전 방식이라 빼고 봅니다.
+const isSharedDataTable = computed(
+  () =>
+    target.value === 'SHARED_RDBMS' &&
+    keyRequired.value &&
+    !permissions.value.includes('PRIVATE_APP_TABLE'),
 )
+const keyPlaceholder = computed(() => {
+  if (isObjectStorage.value) return '예: gscode-report-bucket/news/'
+  return isSharedDataTable.value ? '예: station_sales' : '예: sales.daily_sales'
+})
 const keyHelperText = computed(() => {
   if (!keyRequired.value) {
     return '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.'
+  }
+  if (isSharedDataTable.value) {
+    return '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공개 승인된 앱만 이 권한으로 접속합니다.'
   }
   return undefined
 })

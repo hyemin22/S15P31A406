@@ -33,9 +33,14 @@ class AppDatabaseService(
         val tools: PgTools,
         val backups: AppDbBackupStore,
         val workloadAccess: AppDbWorkloadAccess,
+        /** 공용 데이터 DB 권한입니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)). DB 이름을 설정하지 않으면 null입니다. */
+        val sharedData: SharedDataGrants? = null,
     )
 
     val isEnabled: Boolean get() = runtime != null
+
+    /** 공용 데이터 DB 권한입니다. 앱 DB 기능이 꺼져 있거나 공용 데이터 DB를 설정하지 않으면 null입니다. */
+    val sharedData: SharedDataGrants? get() = runtime?.sharedData
 
     private val r: Runtime get() = runtime ?: throw AppDbDisabledException()
 
@@ -179,7 +184,7 @@ class AppDatabaseService(
     }
 
     /**
-     * 앱 폐기(INT-06 「앱 DB 삭제」, 12절): 남은 앱 DB를 모두 지우고 역할 여섯 개와 pod 접속 수단을 지웁니다.
+     * 앱 폐기(INT-06 「앱 DB 삭제」, 12절): 남은 앱 DB를 모두 지우고 공용 데이터 권한을 거둔 뒤 역할 여섯 개와 pod 접속 수단을 지웁니다.
      * 공개 DB 백업은 운영 관리가 먼저 해 둡니다. 여기서는 백업하지 않습니다.
      */
     fun deleteApp(appId: Long) {
@@ -188,6 +193,8 @@ class AppDatabaseService(
             runtime.provisioner.dropDatabase(database.name)
             repository.markDropped(database.id, AppDatabaseStatus.entries.toSet() - AppDatabaseStatus.DROPPED, null)
         }
+        // 다른 DB에 권한이 남은 역할은 지울 수 없으므로 공용 데이터 권한부터 거둡니다(ADR 0040).
+        runtime.sharedData?.revokeAll(appId)
         runtime.provisioner.dropRoles(appId)
         runtime.workloadAccess.revoke(appId)
         log.info("앱의 앱 DB를 모두 지웠습니다. appId={}", appId)

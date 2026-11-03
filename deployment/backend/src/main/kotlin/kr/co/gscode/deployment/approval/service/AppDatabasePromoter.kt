@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.AppDatabaseStatus
 import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.argocd.JobContainerState
+import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.deploy.domain.BuildLogMasker
 import kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings
 import kr.co.gscode.deployment.global.config.AccessCacheNotifications
@@ -26,6 +27,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.shareddata.SharedDataService
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
@@ -50,9 +52,11 @@ data class AppDatabasePromotionStarted(
  * 승인은 요청을 PROMOTING으로 두고 202로 답하며, 트랜잭션이 커밋된 뒤 이 서비스가 단계를 차례로 진행합니다. 단계는 `publish_request.promotion_step`에 남깁니다.
  *
  * 1. `RESERVE_SPACE`: 앱 DB 역할·접속 수단을 확인하고 새 공개 DB 몫을 예약합니다(2차 차단). 모자라면 잠그지 않고 실패로 끝냅니다.
+ *    요청에 공용 데이터(ADR 0040)가 있으면 공개 제한 계정에 그 권한을 먼저 줍니다. 새 pod가 뜰 때 접속할 수 있어야 하기 때문입니다.
  * 2. `LOCK_WRITES`: 이전 공개 DB가 있으면 쓰기를 잠급니다(읽기는 계속).
  * 3. `CLONE`: 새 공개 DB를 만들고 이전 공개 DB를 `pg_dump | pg_restore`로 복제합니다(첫 공개면 빈 DB).
- * 4. `MIGRATE`: 심사한 release의 `database`를 새 공개 DB(`env: prod`)로 커밋합니다. Argo CD가 PreSync 마이그레이션 Job을 돌립니다.
+ * 4. `MIGRATE`: 심사한 release의 `database`를 새 공개 DB(`env: prod`)로, 공용 데이터를 쓰면 `sharedData`도 함께 커밋합니다.
+ *    Argo CD가 PreSync 마이그레이션 Job을 돌립니다.
  * 5. `RESTART`: 마이그레이션이 끝나면 같은 이미지 pod가 공개 계정으로 다시 떠 Healthy가 되기를 기다립니다.
  * 6. `SWITCH_ROUTE`: 새 공개 DB를 쓰는 것으로 바꾸고(이전 공개 DB는 `RETIRED`) 공개 주소를 그 release로 돌립니다. 앱은 운영 중이 됩니다.
  * 7. `UNLOCK_WRITES`: 이전 공개 DB에서 제한 계정을 닫고 쓰기 잠금을 푼 뒤 승인(APPROVED)으로 끝내고 알립니다.
@@ -60,6 +64,7 @@ data class AppDatabasePromotionStarted(
  *
  * 1~5단계에서 실패하거나 제한 시간([stepTimeout])을 넘으면 release를 테스트 DB로 되돌리고, 새 복제본을 지우고, 쓰기 잠금을 푼 뒤
  * PROMOTION_FAILED(승인되었으나 전환 실패로 거부됨)로 끝내고 요청자·담당자·승인자에게 알립니다. 공개 pod·공개 DB와 확인용 pod·테스트 DB는 그대로입니다.
+ * 먼저 준 공용 데이터 권한도 승인 전 상태로 되돌립니다.
  * 배포 플랫폼이 다시 뜨면 `SWITCH_ROUTE` 전에 멈춘 전환은 실패로 끝내고, 그 뒤면 남은 단계를 이어 갑니다.
  * 전환 중에는 확인용 배포·새 공개 요청·환경 변수 쓰기·운영 관리 중지를 받지 않으므로 같은 앱의 release를 이 작업만 바꿉니다.
  */
@@ -74,6 +79,7 @@ class AppDatabasePromoter(
     private val accessCache: AccessCacheNotifications,
     private val eventPublisher: ApplicationEventPublisher,
     private val transactionTemplate: TransactionTemplate,
+    private val sharedDataService: SharedDataService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
@@ -128,10 +134,13 @@ class AppDatabasePromoter(
         val target = load(publishRequestId) ?: return
         if (target.step != PromotionStep.RESERVE_SPACE) return
 
-        // 1. 앱 DB 역할·접속 수단(멱등)과 심사한 release를 확인하고 새 공개 DB 몫을 예약합니다.
+        // 1. 앱 DB 역할·접속 수단(멱등)과 심사한 release를 확인하고 새 공개 DB 몫을 예약합니다. 공용 데이터 권한도 먼저 줍니다.
+        val requested = requestedDataSources(publishRequestId)
+        val sharedData = sharedDataService.releaseValue?.takeIf { sharedDataService.uses(target.app, requested) }
         val reserved =
             attempt(target, MESSAGE_RESERVE_FAILED) {
                 appDatabaseService.prepareApp(target.appId)
+                sharedDataService.prepare(target.app, requested)
                 appDatabaseService.reserve(target.appId, AppDbEnv.PROD, publishRequestId = publishRequestId)
             } ?: return
         val previous = appDatabaseRepository.findActive(target.appId, AppDbEnv.PROD)
@@ -153,7 +162,12 @@ class AppDatabasePromoter(
             attempt(target, MESSAGE_COMMIT_FAILED) {
                 Holder(
                     target.release?.let {
-                        deployManifestService.setReleaseDatabase(target.app, it, ReleaseDatabase(reserved.name, AppDbEnv.PROD.code))
+                        deployManifestService.setReleaseDatabase(
+                            target.app,
+                            it,
+                            ReleaseDatabase(reserved.name, AppDbEnv.PROD.code),
+                            sharedData,
+                        )
                     },
                 )
             } ?: return
@@ -206,6 +220,7 @@ class AppDatabasePromoter(
                 appDatabaseRepository.findActive(target.appId, AppDbEnv.DEV)?.also { appDatabaseRepository.retire(it.id) }
             }
         log.info("공개 승인 전환을 마쳤습니다. projectId={} publishRequestId={}", target.appId, publishRequestId)
+        quietly("공용 데이터 권한 맞추기", publishRequestId) { sharedDataService.syncGranted(target.appId) }
         (retired + listOfNotNull(testDatabase)).forEach(::dropRetiredQuietly)
     }
 
@@ -331,7 +346,20 @@ class AppDatabasePromoter(
             request.failPromotion(error.take(MAX_ERROR_LENGTH))
             reviewResultNotifier.notifyPromotionFailed(request)
         }
+        // 1단계에서 먼저 준 공용 데이터 권한을 승인 전 상태(`granted_at`)로 되돌립니다. 실패하면 주기 정리가 다시 합니다.
+        quietly("공용 데이터 권한 되돌리기", publishRequestId) { sharedDataService.syncGranted(target.appId) }
     }
+
+    /** 요청한 데이터 소스입니다. 트랜잭션 밖에서 쓰도록 읽어 둡니다(이름·종류·권한만 씀). */
+    private fun requestedDataSources(publishRequestId: Long): List<DataSource> =
+        transactionTemplate
+            .execute {
+                publishRequestRepository
+                    .findById(publishRequestId)
+                    .orElse(null)
+                    ?.requestedDataSources
+                    ?.toList()
+            }.orEmpty()
 
     private fun migrationFailure(
         target: Target,

@@ -21,6 +21,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
+import kr.co.gscode.deployment.shareddata.SharedDataService
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.data.repository.findByIdOrNull
@@ -44,6 +45,7 @@ class ApprovalService(
     private val appRepository: AppRepository,
     private val appCleanupGuard: AppCleanupGuard,
     private val appDatabasePromoter: AppDatabasePromoter,
+    private val sharedDataService: SharedDataService,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -95,7 +97,9 @@ class ApprovalService(
      * 지금 떠 있는 개발 pod가 승인한 이미지입니다. 요청된 데이터 소스는 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춥니다.
      * 일부라도 허용할 수 없으면 승인하지 않고 보완 요청합니다.
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
-     * ERR-COMMON-07(502)로 응답합니다. 운영 데이터 계정 발급(S15P31A406-116)은 아직 하지 않습니다.
+     * ERR-COMMON-07(502)로 응답합니다.
+     * 승인한 데이터 소스에 공용 데이터 DB 테이블이 있으면 공개 제한 계정에 그 권한을 주고 공개 release에 공용 데이터 DB를 적습니다
+     * ([SharedDataService.applyToProd], [ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)). 확인용 pod는 받지 않습니다.
      * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
      *
      * 지금 공개된 버전과 같은 버전의 요청(S15P31A406-423)은 코드가 그대로이므로 이미지·release를 바꾸지 않고(승격 커밋 없음), 승인한 요청의
@@ -140,6 +144,7 @@ class ApprovalService(
                 !sameVersion -> deployManifestService.promote(app, request.imageName)
                 stopped -> deployManifestService.setRunning(app, RouteEnv.PROD, running = true)
             }
+            sharedDataService.applyToProd(app)
             accessCache.appsChanged()
         }
         reviewResultNotifier.notify(request, decision)

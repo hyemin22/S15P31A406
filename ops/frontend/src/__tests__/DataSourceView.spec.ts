@@ -272,6 +272,20 @@ describe('DataSourceView', () => {
     )
   })
 
+  it('공용 PostgreSQL에 테이블을 다루는 권한을 고르면 공용 데이터 DB의 테이블명을 적으라고 안내한다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', '공용 PostgreSQL').trigger('click')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+
+    expect(inBody('[name="key"]').attributes('placeholder')).toBe('예: station_sales')
+    const hintId = inBody('[name="key"]').attributes('aria-describedby')
+    expect(inBody(`#${hintId}`).text()).toBe(
+      '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공개 승인된 앱만 이 권한으로 접속합니다.',
+    )
+  })
+
   it('수정 대화상자는 지금 값으로 채워지고, 고친 값으로 수정한다', async () => {
     const renamed = { ...SALES, displayName: '판매 실적' }
     const fetchMock = fetchSequence(

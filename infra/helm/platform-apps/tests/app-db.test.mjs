@@ -39,6 +39,12 @@ test('배포 플랫폼은 앱 DB를 켜고 운영 RDS IAM 인증 설정을 모�
   }
 })
 
+test('공용 데이터 DB는 이름을 넣었을 때만 배포 플랫폼에 넘긴다', () => {
+  assert.doesNotMatch(deployment(helmTemplate(...bootstrap), 'deployment-backend'), /name: APP_DB_SHARED_DATA_DATABASE\b/)
+  const on = deployment(helmTemplate(...bootstrap, '--set-string', 'appDb.sharedDataDatabase=gscode_data'), 'deployment-backend')
+  assert.equal(env(on, 'APP_DB_SHARED_DATA_DATABASE'), 'gscode_data')
+})
+
 test('중단 백업은 앱 DB IAM 모드이며 최종 삭제에 필요한 Namespace 권한을 부여한다', () => {
   const yaml = helmTemplate(...bootstrap)
   const ops = deployment(yaml, 'ops-backend')
