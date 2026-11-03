@@ -3,6 +3,7 @@ package kr.co.gscode.app.global.db
 import kr.co.gscode.app.Application
 import org.junit.jupiter.api.Test
 import org.springframework.boot.SpringApplication
+import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -13,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * 공용 데이터 DB 연결(ADR 0040)은 접속 정보가 있는 pod에서만 쓰고, 앱 DB(DataSource) 자동 구성을 건드리지 않습니다. Docker가 없으면 건너뜁니다.
+ * 공용 데이터 DB 연결(ADR 0040)은 접속 정보가 있는 pod에서만 쓰는 읽기 전용 연결이고, 앱 DB(DataSource) 자동 구성을 건드리지 않습니다. Docker가 없으면 건너뜁니다.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class SharedDataTest {
@@ -56,6 +57,10 @@ class SharedDataTest {
                         .query(Int::class.java)
                         .single(),
                 )
+                // 읽기 전용 연결이라 권한이 있는 계정이어도 쓰지 못합니다.
+                assertFailsWith<DataAccessException> {
+                    sharedData.jdbcClient().sql("CREATE TABLE shared_write_test (id int)").update()
+                }
                 // 앱 DB의 DataSource 자동 구성은 그대로입니다.
                 assertEquals(1, context.getBean(JdbcTemplate::class.java).queryForObject("SELECT 1", Int::class.java))
             }

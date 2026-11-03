@@ -86,8 +86,8 @@ data class WeatherProperties(val apiKey: String = "", val baseUrl: String = "")
 회사 데이터는 관리자가 공용 데이터 DB(PostgreSQL 16)에 테이블로 두고 데이터 소스(공용 PostgreSQL, 테이블명)로 등록합니다. 앱 전용 DB와는 다른 DB입니다.
 
 - **공개 요청이 승인된 공개 pod만 씁니다.** 배포 플랫폼이 그 pod에만 `GSCODE_SHARED_DATA_URL`·`GSCODE_SHARED_DATA_USERNAME`(로컬 E2E는 `GSCODE_SHARED_DATA_PASSWORD`도)을 넣습니다. 확인용 배포와 로컬 실행에는 값이 없으므로, 그 화면은 「공개 승인 뒤에 쓸 수 있는 데이터」라고 안내합니다.
-- 코드는 `global/db/SharedData`의 `jdbcClient()`로 SQL을 실행합니다. 쓸 수 없는 pod에서는 `SharedDataUnavailableException`이니 `isAvailable`을 먼저 봅니다. JPA 엔티티로 매핑하지 않습니다(JPA는 앱 전용 DB용).
-- 받은 테이블과 권한(읽기 `SELECT`·생성 `INSERT`·수정 `UPDATE`·삭제 `DELETE`)만 쓸 수 있습니다. 테이블 이름은 데이터 소스의 테이블명 그대로이고, 컬럼은 데이터 소스의 데이터 모양(`get_data_source`)을 따릅니다. 수정·삭제에 `WHERE`를 쓰려면 읽기 권한도 필요합니다.
+- 코드는 `global/db/SharedData`의 `jdbcClient()`로 조회합니다. 쓸 수 없는 pod에서는 `SharedDataUnavailableException`이니 `isAvailable`을 먼저 봅니다. JPA 엔티티로 매핑하지 않습니다(JPA는 앱 전용 DB용).
+- **읽기 전용입니다.** 데이터 소스로 받은 테이블을 `SELECT`만 할 수 있고, `INSERT`·`UPDATE`·`DELETE`는 권한 오류(`42501`)입니다. 앱이 저장할 데이터는 앱 전용 DB에 둡니다. 테이블 이름은 데이터 소스의 테이블명 그대로이고, 컬럼은 데이터 소스의 데이터 모양(`get_data_source`)을 따릅니다.
 - 연결은 pod마다 하나이고 처음 쓸 때 맺습니다. 늘리지 않습니다.
 
 ## 로그

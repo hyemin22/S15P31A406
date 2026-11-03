@@ -760,7 +760,7 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
 
 ### 10-11. 공용 데이터 DB 켜기 (S15P31A406-433)
 
-회사 데이터를 두는 공용 데이터 DB([ADR 0040](../02-architecture/adr/0040-shared-data-database.md))를 운영 RDS에 한 번 만듭니다. 10-10(IAM 인증·DB 제공 계정)이 먼저 있어야 합니다. 재부팅·Terraform 변경은 없습니다.
+회사 데이터를 두는 읽기 전용 공용 데이터 DB([ADR 0040](../02-architecture/adr/0040-shared-data-database.md))를 운영 RDS에 한 번 만듭니다. 10-10(IAM 인증·DB 제공 계정)이 먼저 있어야 합니다. 재부팅·Terraform 변경은 없습니다.
 
 1. [RDS 접속](../../../infra/terraform/README.md#5-rds-접속)처럼 임시 psql pod에서 마스터 계정(`gscode_admin`)으로 기본 DB `postgres`에 접속해 ADR 0040 1절 「운영 계정 SQL」을 실행합니다. 앞 묶음은 `postgres`에서, 뒤 묶음은 `\c gscode_data`로 옮긴 뒤 실행합니다.
 2. 확인합니다.
@@ -768,9 +768,11 @@ AWS_REGION=us-east-2 RULES_ENDPOINT= RULES_ACCESS_KEY= RULES_SECRET_KEY= \
    ```sql
    SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'gscode_data';   -- gscode_data_owner
    SELECT has_database_privilege('gscode_app_provisioner', 'gscode_data', 'CONNECT WITH GRANT OPTION');   -- t
+   -- gscode_data에서: 기본 권한이 SELECT만인지(r*)
+   SELECT defaclacl FROM pg_default_acl WHERE defaclrole = 'gscode_data_owner'::regrole;   -- {gscode_app_provisioner=r*/gscode_data_owner}
    ```
 
-3. 회사 데이터 테이블은 마스터 계정으로 `SET ROLE gscode_data_owner;` 한 뒤 `public`에 만들고 채웁니다. 소유 역할로 만들어야 DB 제공 계정이 기본 권한을 받습니다. 다른 역할로 만든 테이블은 `ALTER TABLE … OWNER TO gscode_data_owner`로 넘깁니다. GS칼텍스 제공 데이터는 저장소에 올리지 않습니다.
+3. 회사 데이터 테이블은 마스터 계정으로 `SET ROLE gscode_data_owner;` 한 뒤 `public`에 만들고 채웁니다. 소유 역할로 만들어야 DB 제공 계정이 기본 권한(`SELECT`)을 받습니다. 앱은 읽기만 하므로 데이터를 고치는 것도 이 방법뿐입니다. 다른 역할로 만든 테이블은 `ALTER TABLE … OWNER TO gscode_data_owner`로 넘깁니다. GS칼텍스 제공 데이터는 저장소에 올리지 않습니다.
 4. 배포 정의 저장소 차트가 `sharedData`를 그리는지(ADR 0040 4절) 확인한 뒤, platform-apps 차트 값 `appDb.sharedDataDatabase`를 `gscode_data`로 넣어 배포 백엔드를 다시 배포합니다. 로그에 `앱 DB 기능을 켭니다. … sharedData=gscode_data`와 `공용 데이터 권한 정리를 시작합니다.`가 나오면 켜진 것입니다.
 
 끄려면 `appDb.sharedDataDatabase`를 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 준 권한은 그대로 남습니다. 함께 거두려면 끄기 전에 그 앱들의 공용 데이터 데이터 소스를 빼거나, 공용 데이터 DB에서 `REVOKE`로 직접 거둡니다.

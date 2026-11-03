@@ -3,7 +3,6 @@ package kr.co.gscode.deployment.shareddata
 import jakarta.annotation.PreDestroy
 import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.SharedDataGrants
-import kr.co.gscode.deployment.appdb.SharedTablePrivilege
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.datasource.domain.DataSourcePermission
 import kr.co.gscode.deployment.datasource.domain.DataSourceTarget
@@ -34,7 +33,7 @@ data class SharedDataChanged(
  * 공용 데이터 DB(회사 데이터)의 테이블을 데이터 소스로 앱에 연결합니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)).
  *
  * - 대상 데이터 소스: 공용 PostgreSQL(`SHARED_RDBMS`)이고 테이블명(`key`)이 있으며 「앱 전용 DB」 권한이 없는 것입니다.
- *   세부 권한 읽기·생성·수정·삭제가 `SELECT`·`INSERT`·`UPDATE`·`DELETE`가 됩니다.
+ *   공용 데이터 DB는 읽기 전용이라 세부 권한은 「읽기」뿐이고(등록에서 막음), 앱은 그 테이블을 `SELECT`만 합니다.
  * - 권한은 공개 요청이 승인된(`app_data_source.granted_at`이 있는) 데이터 소스만, 공개 제한 계정 `app-<앱 ID>.prod-rw`에만 줍니다.
  *   확인용 pod(심사 전 코드)는 공용 데이터에 접속하지 못합니다(사용자 결정 2026-11-03).
  * - 백엔드가 있는 앱(`FE_BE`)만 씁니다. 앱 전용 DB를 켜지 않은 앱도 쓸 수 있고, 그때도 앱 DB 역할·접속 수단을 함께 만듭니다.
@@ -150,25 +149,23 @@ class SharedDataService(
         scheduler.shutdownNow()
     }
 
-    private fun grantedTables(appId: Long): Map<String, Set<SharedTablePrivilege>> =
+    /** 승인된 데이터 소스 중 읽을 수 있는 공용 데이터 테이블입니다. 쓰기 권한이 남은 예전 행도 읽기만 줍니다. */
+    private fun grantedTables(appId: Long): Set<String> =
         jdbcTemplate
-            .query(
+            .queryForList(
                 """
-                SELECT ds.key, ds.permission::text[] AS permission
+                SELECT DISTINCT ds.key
                   FROM app_data_source ads
                   JOIN data_source ds ON ds.data_source_id = ads.data_source_id
                   JOIN app a ON a.app_id = ads.app_id
                  WHERE ads.app_id = ? AND ads.granted_at IS NOT NULL AND a.type = 'FE_BE'
-                   AND ds.target = 'SHARED_RDBMS' AND ds.key IS NOT NULL AND NOT ('PRIVATE_APP_TABLE' = ANY (ds.permission))
+                   AND ds.target = 'SHARED_RDBMS' AND ds.key IS NOT NULL
+                   AND 'READ' = ANY (ds.permission) AND NOT ('PRIVATE_APP_TABLE' = ANY (ds.permission))
                 """.trimIndent(),
-                { rs, _ ->
-                    val permissions = (rs.getArray("permission").array as Array<*>).map { DataSourcePermission.valueOf(it.toString()) }
-                    rs.getString("key") to privileges(permissions)
-                },
+                String::class.java,
                 appId,
-            ).groupBy({ it.first }, { it.second })
-            .mapValues { (_, values) -> values.flatten().toSet() }
-            .filterValues { it.isNotEmpty() }
+            ).filterNotNull()
+            .toSet()
 
     private fun grantedAppIds(): Set<Long> =
         jdbcTemplate
@@ -224,31 +221,20 @@ class SharedDataService(
     companion object {
         val RECONCILE_INTERVAL: Duration = Duration.ofMinutes(1)
 
-        /** 데이터 소스 세부 권한을 테이블 권한으로 바꿉니다. 「앱 전용 DB」는 공용 데이터 권한이 아닙니다. */
-        fun privileges(permissions: Collection<DataSourcePermission>): Set<SharedTablePrivilege> =
-            permissions
-                .mapNotNull {
-                    when (it) {
-                        DataSourcePermission.READ -> SharedTablePrivilege.SELECT
-                        DataSourcePermission.CREATE -> SharedTablePrivilege.INSERT
-                        DataSourcePermission.UPDATE -> SharedTablePrivilege.UPDATE
-                        DataSourcePermission.DELETE -> SharedTablePrivilege.DELETE
-                        DataSourcePermission.PRIVATE_APP_TABLE -> null
-                    }
-                }.toSet()
-
         /** 공용 데이터 데이터 소스인지입니다. 테이블명이 있는 공용 PostgreSQL이고 「앱 전용 DB」 권한이 섞이지 않아야 합니다. */
         fun isSharedData(dataSource: DataSource): Boolean =
             dataSource.target == DataSourceTarget.SHARED_RDBMS &&
                 dataSource.key != null &&
                 DataSourcePermission.PRIVATE_APP_TABLE !in dataSource.permissions
 
-        /** 테이블 이름 → 권한입니다. 같은 테이블을 가리키는 데이터 소스가 여럿이면 권한을 합칩니다. */
-        fun tables(dataSources: Collection<DataSource>): Map<String, Set<SharedTablePrivilege>> =
+        /** 읽을 공용 데이터 테이블 이름입니다. 공용 데이터 DB는 읽기 전용이라 「읽기」 권한이 있는 데이터 소스만 셉니다. */
+        fun tables(dataSources: Collection<DataSource>): Set<String> =
             dataSources
-                .filter(::isSharedData)
-                .groupBy({ checkNotNull(it.key) }, { privileges(it.permissions) })
-                .mapValues { (_, values) -> values.flatten().toSet() }
-                .filterValues { it.isNotEmpty() }
+                .filter { isSharedData(it) && DataSourcePermission.READ in it.permissions }
+                .map { checkNotNull(it.key) }
+                .toSet()
+
+        /** 공용 데이터 DB는 읽기 전용이라 공용 데이터 데이터 소스에 줄 수 있는 세부 권한은 「읽기」뿐입니다(ADR 0040). */
+        val ALLOWED_PERMISSIONS: Set<DataSourcePermission> = setOf(DataSourcePermission.READ)
     }
 }

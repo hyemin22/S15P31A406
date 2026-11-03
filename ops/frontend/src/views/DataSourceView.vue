@@ -80,6 +80,7 @@ const keyMaxLength = computed(() =>
 // 공용 PostgreSQL에 앱 전용 DB 권한만 주면 테이블명을 비워 둘 수 있습니다.
 const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
 // 테이블명이 있는 공용 PostgreSQL은 공용 데이터 DB의 테이블입니다(ADR 0040). 앱 전용 DB 권한이 섞이면 이전 방식이라 빼고 봅니다.
+// 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 받습니다.
 const isSharedDataTable = computed(
   () =>
     target.value === 'SHARED_RDBMS' &&
@@ -95,7 +96,7 @@ const keyHelperText = computed(() => {
     return '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.'
   }
   if (isSharedDataTable.value) {
-    return '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공개 승인된 앱만 이 권한으로 접속합니다.'
+    return '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.'
   }
   return undefined
 })
@@ -169,6 +170,8 @@ const permissionItems = PERMISSIONS.map((value) => ({
 // 틀린 항목은 x-form 검사로 입력칸 아래에 이유를 보여 줍니다(aria-invalid). 표시는 다음 제출 때 다시 정합니다.
 const formRef = ref<{ validate: () => boolean } | null>(null)
 const FIELD_REQUIRED_MESSAGE = '필수 입력 항목입니다.'
+const SHARED_DATA_READ_ONLY_MESSAGE =
+  '공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.'
 const SCHEMA_RETRY = '원문을 확인하거나 형식을 「기타」로 고르세요.'
 
 function invalidRule(field: FormField) {
@@ -205,13 +208,18 @@ function validate(): boolean {
   const errors: Partial<Record<FormField, string>> = {}
   if (keyRequired.value && key.value.trim() === '') errors.key = FIELD_REQUIRED_MESSAGE
   if (permissions.value.length === 0) errors.permissions = FIELD_REQUIRED_MESSAGE
+  else if (isSharedDataTable.value && permissions.value.some((it) => it !== 'READ')) {
+    errors.permissions = SHARED_DATA_READ_ONLY_MESSAGE
+  }
   if (displayName.value.trim() === '') errors.displayName = FIELD_REQUIRED_MESSAGE
   const schemaProblem = dataSchemaProblem()
   if (schemaProblem) errors.dataSchema = schemaProblem
   fieldErrors.value = errors
   formRef.value?.validate()
   const fields = Object.keys(errors)
-  if (fields.length === 1 && errors.permissions) {
+  if (fields.length === 1 && errors.permissions === SHARED_DATA_READ_ONLY_MESSAGE) {
+    formError.value = SHARED_DATA_READ_ONLY_MESSAGE
+  } else if (fields.length === 1 && errors.permissions) {
     formError.value = '세부 권한을 하나 이상 골라 주세요.'
   } else if (fields.length > 0 && !schemaProblem) {
     formError.value = '표시 항목을 모두 입력해 주세요.'

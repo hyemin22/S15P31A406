@@ -46,7 +46,7 @@ import kotlin.test.assertTrue
 /**
  * 공용 데이터 DB 테이블을 데이터 소스로 앱에 연결하는 흐름(ADR 0040)을 실제 PostgreSQL 16에서 봅니다.
  * 앱 DB가 없는 앱의 공개 승인(APR-03) → 공개 제한 계정 권한·공개 release의 `sharedData`·`app.yaml`의 `sharedData: true`,
- * 운영 관리의 권한 회수(`granted_at` 비움) → 주기 정리로 권한 회수, 관리자 등록(DS-02)의 테이블 확인을 확인합니다.
+ * 운영 관리의 권한 회수(`granted_at` 비움) → 주기 정리로 권한 회수, 관리자 등록(DS-02)의 테이블·읽기 전용 확인을 확인합니다.
  */
 @IntegrationTest
 @Import(SharedDataApprovalFlowTest.SharedDataConfiguration::class)
@@ -164,7 +164,7 @@ class SharedDataApprovalFlowTest(
     }
 
     @Test
-    fun `관리자가 공용 데이터 DB에 없는 테이블을 등록하면 테이블명 칸의 오류로 거절한다`() {
+    fun `관리자가 공용 데이터 DB에 없는 테이블이나 쓰기 권한을 등록하면 그 칸의 오류로 거절한다`() {
         mockMvc
             .post("/api/v1/admin/data-sources") {
                 auth(adminId)
@@ -175,11 +175,22 @@ class SharedDataApprovalFlowTest(
                 jsonPath("$.error.fields[0].field") { value("key") }
             }
 
+        // 공용 데이터 DB는 읽기 전용이라 쓰기 권한은 받지 않습니다.
         mockMvc
             .post("/api/v1/admin/data-sources") {
                 auth(adminId)
                 contentType = MediaType.APPLICATION_JSON
                 content = """{"target": "SHARED_RDBMS", "key": "fuel_price", "permissions": ["READ", "CREATE"], "displayName": "유가"}"""
+            }.andExpect {
+                status { isBadRequest() }
+                jsonPath("$.error.fields[0].field") { value("permissions") }
+            }
+
+        mockMvc
+            .post("/api/v1/admin/data-sources") {
+                auth(adminId)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"target": "SHARED_RDBMS", "key": "fuel_price", "permissions": ["READ"], "displayName": "유가"}"""
             }.andExpect { status { isCreated() } }
 
         // 앱 전용 DB 권한이 섞이면 공용 데이터가 아니므로 확인하지 않습니다(이전 방식의 앱 전용 테이블).

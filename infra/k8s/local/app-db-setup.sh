@@ -3,7 +3,7 @@
 # - 루트 compose의 PostgreSQL에 DB 제공 계정 gscode_app_provisioner를 비밀번호 로그인으로 만들고(rds_iam 없음),
 #   PUBLIC의 CONNECT·TEMP를 회수합니다. DB 변경 0010 「운영 계정 SQL」의 로컬판입니다.
 # - 공용 데이터 DB gscode_data(회사 데이터 자리, ADR 0040)와 소유 역할 gscode_data_owner, 예시 테이블 sample_station_sales를 만들고
-#   DB 제공 계정이 앱 역할에 테이블 권한을 나눠 줄 수 있게 합니다(WITH GRANT OPTION). 예시 데이터는 지어낸 값입니다.
+#   DB 제공 계정이 앱 역할에 읽기(SELECT)만 나눠 줄 수 있게 합니다(WITH GRANT OPTION, 공용 데이터 DB는 읽기 전용). 예시 데이터는 지어낸 값입니다.
 # - SeaweedFS에 이전 공개 DB 백업 버킷(운영의 운영 관리 버킷 자리)을 만듭니다.
 # - .env에 앱 DB 키를 넣고 APP_DB_ENABLED=true로 바꿉니다. 비밀값(APP_DB_PROVISIONER_PASSWORD, APP_DB_LOCAL_PASSWORD_KEY)은
 #   비어 있을 때만 무작위로 만들고 출력하지 않습니다. 이미 값이 있는 키는 그대로 둡니다.
@@ -117,10 +117,9 @@ compose exec -T postgres psql -q -X -U gscode -d "$SHARED_DATA_DB" -v ON_ERROR_S
 ALTER SCHEMA public OWNER TO gscode_data_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
+-- 공용 데이터 DB는 읽기 전용이라 DB 제공 계정도 SELECT만 나눠 줄 수 있습니다.
 ALTER DEFAULT PRIVILEGES FOR ROLE gscode_data_owner IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO gscode_app_provisioner WITH GRANT OPTION;
-ALTER DEFAULT PRIVILEGES FOR ROLE gscode_data_owner IN SCHEMA public
-  GRANT USAGE ON SEQUENCES TO gscode_app_provisioner WITH GRANT OPTION;
+  GRANT SELECT ON TABLES TO gscode_app_provisioner WITH GRANT OPTION;
 -- 테이블은 소유 역할로 만듭니다. 그래야 위 기본 권한이 붙습니다.
 SET ROLE gscode_data_owner;
 CREATE TABLE IF NOT EXISTS sample_station_sales (
@@ -137,8 +136,7 @@ SELECT d::date, s, f, round((random() * 900 + 100)::numeric, 2)
  WHERE NOT EXISTS (SELECT 1 FROM sample_station_sales);
 RESET ROLE;
 -- 이미 있던 테이블에도 같은 권한을 맞춥니다.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO gscode_app_provisioner WITH GRANT OPTION;
 SELECT format('테이블 %s (%s행)', 'sample_station_sales', count(*)) FROM sample_station_sales;
 SQL
 

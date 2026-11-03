@@ -37,7 +37,7 @@ class DataSourceService(
     /**
      * DS-02 데이터 소스 등록. 같은 종류에 같은 테이블명·버킷이 있으면 ERR-DS-02입니다.
      * 테이블명 없는 공용 PostgreSQL(앱 전용 DB)은 뜻이 모두 같아서 하나만 두고, 또 등록하면 ERR-DS-04입니다.
-     * 테이블명이 있는 공용 PostgreSQL은 공용 데이터 DB에 그 테이블이 있어야 합니다([checkSharedDataTable]).
+     * 테이블명이 있는 공용 PostgreSQL은 읽기 권한만 받고, 공용 데이터 DB에 그 테이블이 있어야 합니다([checkSharedData]).
      */
     @Transactional
     fun create(
@@ -46,7 +46,7 @@ class DataSourceService(
     ): DataSourceDetailResponse {
         checkAdmin(memberId)
         val values = Values.of(request)
-        checkSharedDataTable(values)
+        checkSharedData(values)
         dataSourceRepository.lockForKeyCheck()
         checkDuplicated(values, exceptId = null)
 
@@ -68,7 +68,7 @@ class DataSourceService(
     /**
      * DS-03 데이터 소스 수정. 모든 값을 새로 받은 값으로 바꿉니다.
      * 앱이 쓰고 있는 데이터 소스도 고칠 수 있습니다. 중복·테이블 확인은 등록과 같습니다(ERR-DS-02·04).
-     * 공용 데이터 테이블의 세부 권한을 바꾸면 그 데이터 소스를 승인받은 앱의 실제 DB 권한도 주기 정리에서 바뀝니다(ADR 0040).
+     * 공용 데이터 테이블의 이름을 바꾸면 그 데이터 소스를 승인받은 앱의 실제 DB 권한도 주기 정리에서 바뀝니다(ADR 0040).
      */
     @Transactional
     fun update(
@@ -79,7 +79,7 @@ class DataSourceService(
         checkAdmin(memberId)
         val values = Values.of(request)
         val dataSource = findDataSource(dataSourceId)
-        checkSharedDataTable(values)
+        checkSharedData(values)
         dataSourceRepository.lockForKeyCheck()
         checkDuplicated(values, exceptId = dataSourceId)
 
@@ -142,12 +142,19 @@ class DataSourceService(
     }
 
     /**
-     * 테이블명이 있는 공용 PostgreSQL(앱 전용 DB 권한 없음)은 공용 데이터 DB 스키마 `public`에 그 테이블이 있어야 합니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)).
-     * 없으면 400(`error.fields`의 `key`)입니다. 공용 데이터 기능이 꺼져 있으면 확인하지 않습니다.
+     * 테이블명이 있는 공용 PostgreSQL(앱 전용 DB 권한 없음)은 공용 데이터 DB의 테이블입니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)).
+     * 공용 데이터 DB는 읽기 전용이라 세부 권한은 「읽기」만 받고(`error.fields`의 `permissions`), 기능이 켜져 있으면 스키마 `public`에
+     * 그 테이블이 있어야 합니다(`error.fields`의 `key`). 둘 다 400입니다.
      */
-    private fun checkSharedDataTable(values: Values) {
+    private fun checkSharedData(values: Values) {
         val key = values.key ?: return
         if (values.target != DataSourceTarget.SHARED_RDBMS || DataSourcePermission.PRIVATE_APP_TABLE in values.permissions) return
+        if (values.permissions.toSet() != SharedDataService.ALLOWED_PERMISSIONS) {
+            throw BusinessException(
+                ErrorCode.INVALID_REQUEST,
+                listOf(ErrorResponse.FieldError("permissions", "공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.")),
+            )
+        }
         if (sharedDataService.tableExists(key) != false) return
         throw BusinessException(
             ErrorCode.INVALID_REQUEST,
