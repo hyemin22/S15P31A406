@@ -41,6 +41,10 @@ variables:
   # 병렬: 한 잡이 여러 모듈(:rules·:notification-webhook·:deployment 등)을 빌드할 때 서로 기다리지 않습니다.
   GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
   npm_config_cache: $CI_PROJECT_DIR/.npm
+  # 캐시·artifact를 빠른 압축으로 주고받습니다. Gradle 캐시 내려받기·올리기가 잡마다 10~30초 걸리던 부분입니다(S15P31A406-477).
+  FF_USE_FASTZIP: "true"
+  CACHE_COMPRESSION_LEVEL: fastest
+  ARTIFACT_COMPRESSION_LEVEL: fast
 
 # --- 백엔드: 컴파일, ktlint, 테스트(./gradlew :<모듈>:build) ------------------------------
 .gradle:
@@ -288,6 +292,11 @@ guardrail-tests:
           - infra/jenkins/ci/checks/structure.sh
 
 # --- 이미지: Dockerfile을 고친 MR에서 운영 아키텍처(arm64)로 빌드되는지만 봅니다(올리지 않음) ----
+# master에서는 같은 Dockerfile을 release 잡이 다시 빌드해 올리므로 돌리지 않습니다(MR·develop에서 이미 검사함, S15P31A406-477).
+.image-skip-master: &image-skip-master
+  if: $CI_COMMIT_BRANCH == "master"
+  when: never
+
 .image:
   tags: *light-runner
   stage: verify
@@ -299,6 +308,7 @@ image-auth:
   extends: .image
   variables: {DOCKERFILE: auth/Dockerfile, CONTEXT: .}
   rules:
+    - *image-skip-master
     - changes:
         paths: [auth/Dockerfile*]
 
@@ -321,6 +331,7 @@ image-deployment-backend:
     - docker image rm "gscode-deployment-check:$CI_JOB_ID" || true
   variables: {DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
   rules:
+    - *image-skip-master
     - changes:
         paths: [deployment/backend/Dockerfile*, deployment/backend/build.gradle.kts, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
 
@@ -337,6 +348,7 @@ image-ops-backend:
     - docker image rm "gscode-ops-backup-check:$CI_JOB_ID" || true
   variables: {DOCKERFILE: ops/backend/Dockerfile, CONTEXT: .}
   rules:
+    - *image-skip-master
     - changes:
         paths: [ops/backend/Dockerfile*]
 
@@ -344,6 +356,7 @@ image-deployment-frontend:
   extends: .image
   variables: {DOCKERFILE: deployment/frontend/Dockerfile, CONTEXT: deployment/frontend}
   rules:
+    - *image-skip-master
     - changes:
         paths: [deployment/frontend/Dockerfile, deployment/frontend/nginx.conf, deployment/frontend/.dockerignore]
 
@@ -351,6 +364,7 @@ image-ops-frontend:
   extends: .image
   variables: {DOCKERFILE: ops/frontend/Dockerfile, CONTEXT: ops/frontend}
   rules:
+    - *image-skip-master
     - changes:
         paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore]
 
@@ -400,6 +414,9 @@ launcher-release-tests:
 # 태그는 커밋 앞 8자리(CI_COMMIT_SHORT_SHA)입니다. ECR은 같은 태그를 덮어쓰지 않으므로(IMMUTABLE), 다시 돌리면 이미 있는 이미지는 건너뜁니다.
 # CI/CD 변수(보호·마스킹, master에서만 보임): AWS_ACCESS_KEY_ID·AWS_SECRET_ACCESS_KEY(IAM gscode-platform-ci, 플랫폼 저장소 Push만),
 # ECR_REGISTRY, DEPLOY_REPO_TOKEN(배포 정의 저장소 프로젝트 토큰, write_repository).
+# 이미지는 자기 앱의 검증 잡이 끝나면 바로 빌드해 올립니다(needs). 다른 앱·프론트·설치기 검증을 기다리지 않습니다(S15P31A406-477).
+# 운영 반영(deploy-platform)은 needs 없이 verify·release 단계가 모두 끝나야 시작하므로, 검증이 하나라도 실패하면 배포하지 않습니다.
+# 올렸지만 배포하지 않은 이미지는 커밋 태그로 ECR에 남고, 다음 실행에서 이미 있으면 다시 만들지 않습니다.
 .release:
   tags: *light-runner
   stage: release
@@ -427,6 +444,8 @@ launcher-release-tests:
 
 release-auth:
   extends: .release
+  needs:
+    - {job: auth, optional: true, artifacts: false}
   variables: {APP: auth, VALUES_KEY: auth, DOCKERFILE: auth/Dockerfile, CONTEXT: .}
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
@@ -438,6 +457,9 @@ release-auth:
 
 release-deployment-backend:
   extends: .release
+  needs:
+    - {job: deployment-backend, optional: true, artifacts: false}
+    - {job: deployment-app-db-tests, optional: true, artifacts: false}
   variables: {APP: deployment-backend, VALUES_KEY: deploymentBackend, DOCKERFILE: deployment/backend/Dockerfile, CONTEXT: .}
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
@@ -449,6 +471,9 @@ release-deployment-backend:
 
 release-ops-backend:
   extends: .release
+  needs:
+    - {job: ops-backend, optional: true, artifacts: false}
+    - {job: ops-backup-tests, optional: true, artifacts: false}
   variables: {APP: ops-backend, VALUES_KEY: opsBackend, DOCKERFILE: ops/backend/Dockerfile, CONTEXT: .}
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
@@ -460,6 +485,8 @@ release-ops-backend:
 
 release-deployment-frontend:
   extends: .release
+  needs:
+    - {job: deployment-frontend, optional: true, artifacts: false}
   variables: {APP: deployment-frontend, VALUES_KEY: deploymentFrontend, DOCKERFILE: deployment/frontend/Dockerfile, CONTEXT: deployment/frontend}
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
@@ -472,6 +499,8 @@ release-deployment-frontend:
 
 release-ops-frontend:
   extends: .release
+  needs:
+    - {job: ops-frontend, optional: true, artifacts: false}
   variables: {APP: ops-frontend, VALUES_KEY: opsFrontend, DOCKERFILE: ops/frontend/Dockerfile, CONTEXT: ops/frontend}
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
@@ -489,12 +518,7 @@ deploy-platform:
   interruptible: false
   # 태그 커밋은 한 번에 하나씩만 합니다.
   resource_group: platform-deploy
-  needs:
-    - {job: release-auth, optional: true}
-    - {job: release-deployment-backend, optional: true}
-    - {job: release-ops-backend, optional: true}
-    - {job: release-deployment-frontend, optional: true}
-    - {job: release-ops-frontend, optional: true}
+  # needs를 두지 않습니다. verify·release 단계가 모두 성공해야 시작하고, 앞 단계 release 잡의 release/ artifact를 모두 받습니다.
   variables:
     GIT_DEPTH: "1"
   before_script:
@@ -516,6 +540,11 @@ upload-rules:
   stage: sync
   image: eclipse-temurin:21-jdk-jammy
   interruptible: false
+  # 규칙 형식을 검증하는 잡(:rules 테스트, 가드레일 policies 테스트)만 기다리고 이미지 release·배포와 함께 돕니다(S15P31A406-477).
+  # 규칙은 배포 플랫폼 이미지와 상관없이 S3에서 읽으므로 배포 뒤까지 기다릴 필요가 없습니다.
+  needs:
+    - {job: deployment-backend, optional: true, artifacts: false}
+    - {job: guardrail-tests, optional: true, artifacts: false}
   # 두 master 파이프라인이 겹쳐도 차례로 올려 목록과 파일이 섞이지 않게 합니다.
   resource_group: rules-upload
   variables:
