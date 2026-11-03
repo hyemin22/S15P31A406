@@ -19,4 +19,4 @@ API의 다운로드 ZIP은 Gradle이 원본을 빌드 리소스로 포함해 만
 
 검사 순서: prerequisites_test.ps1 → 백엔드 PluginApiTest → launcher_test.ps1 → connection_test.ps1 → desktop_ca_test.ps1 → repository_test.ps1 → bundle_test.ps1 → codex_setup_test.ps1 → session_test.ps1. connection 검사는 격리된 실제 JSON-RPC 프로세스와 인증 복구 상태 전이를, desktop_ca 검사는 격리한 CODEX_HOME의 앱 CA 설정·보존을 확인합니다. codex_setup 검사는 별도 설정을 가진 자식 프로세스에서 실제 Codex CLI로 플러그인 설치와 MCP 등록·기존 설정 보존을 검증합니다. session 검사는 외부 CLI·설정 API·OAuth 전송·OS 앱 실행을 대체해 실제 Run-Codex.ps1의 연결 검사·데스크톱 URL·작업 위치·프롬프트·플러그인 언급 전달을 확인합니다. 준비 완료 상태뿐 아니라 첫 설치·버전 갱신으로 실제 Initialize-GSCodeCodex가 실행되는 상태에서도 앱 열기 요청이 이어지는지 검사하며, 실제 작업 프로세스의 콘솔 미생성·종료 후 같은 요청 3회 재실행도 확인합니다. 실제 사용자 로그인·LLM 호출·전역 레지스트리 변경은 하지 않습니다.
 
-1.0.0 설치기는 [GitLab CI에서 빌드·검증하고 비공개 S3에 발행](ci/README.md)합니다. master의 관련 변경은 자동, 나머지는 수동 실행합니다. 기존 guides 버킷의 버전/원본 ZIP 체크섬 경로에 저장하고 포털 API가 서버와 맞는 EXE를 검증해 전달합니다. 서버 재기동 때 빌드하지 않습니다.
+1.0.0 설치기는 [GitLab CI에서 빌드·검증하고 비공개 S3에 발행](ci/README.md)합니다. master의 관련 변경은 자동, 나머지는 수동 실행합니다. 설치기 전용 버킷의 버전/원본 ZIP 체크섬 경로에 저장하고 포털 API가 서버와 맞는 EXE를 검증해 전달합니다. 서버 재기동 때 빌드하지 않습니다.

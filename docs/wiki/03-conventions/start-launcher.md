@@ -23,7 +23,7 @@ NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주�
 
 ### 릴리스 CI
 
-GitLab CI가 원본 ZIP 생성 → NSIS 빌드·검증 → 비공개 S3 발행을 수행합니다. master의 관련 변경은 자동, 일반 서비스 변경은 수동 launcher-build 버튼으로 실행합니다. 기존 guides 버킷의 `launchers/production/<버전>/<원본 ZIP SHA-256>/`에 저장하고 서버는 자기 묶음에 맞는 EXE를 읽습니다. [설정·다운로드 흐름](../../../tools/start-launcher/ci/README.md)을 참고하세요. 실제 운영 버킷명·Runner 권한 확인과 업로드·코드 서명은 미완료입니다.
+GitLab CI가 원본 ZIP 생성 → NSIS 빌드·검증 → 비공개 S3 발행을 수행합니다. master의 관련 변경은 자동, 일반 서비스 변경은 수동 launcher-build 버튼으로 실행합니다. 설치기 전용 버킷의 `launchers/production/<버전>/<원본 ZIP SHA-256>/`에 저장하고 서버는 자기 묶음에 맞는 EXE를 읽습니다. [설정·다운로드 흐름](../../../tools/start-launcher/ci/README.md)을 참고하세요. 실제 운영 버킷명·Runner 권한 확인과 업로드·코드 서명은 미완료입니다.
 
 ### 로컬 빌드와 서버 연결
 
@@ -39,7 +39,7 @@ powershell -NoProfile -File tools/start-launcher/build-installer.ps1 `
 
 빌드는 `.env`의 공개 연결 설정 `MCP_PORTAL_URL`·`MCP_RESOURCE_URL`·`GITLAB_BASE_URL`만 읽습니다. 설치 대상 선택은 빌드 옵션에 넣지 않습니다. 백엔드 JAR에서 고정한 도우미 ZIP을 꺼내 같은 묶음으로 EXE를 만듭니다. 결과는 `deployment/backend/build/launcher-installer/GSCode-Setup.exe`와 `GSCode-Setup.json`이며 Git에 넣지 않습니다.
 
-로컬은 `gscode.launcher.installer-path`로 EXE를 지정하며, 미지정 시 기존 `RULES_BUCKET`의 S3에서 읽습니다. 완료 마커(S3), 환경 주소, 두 버전, 원본 ZIP·EXE 체크섬이 일치할 때만 인증된 API로 전달합니다. 파일 누락·설정 누락·불일치는 503입니다. 기존 ZIP API는 유지하며 실제 새 PC 설치·로그인과 코드 서명은 별도 검증이 필요합니다.
+로컬은 `gscode.launcher.installer-path`로 EXE를 지정하며, 미지정 시 `LAUNCHER_S3_BUCKET`(미설정 환경은 `RULES_BUCKET`)의 S3에서 읽습니다. 완료 마커(S3), 환경 주소, 두 버전, 원본 ZIP·EXE 체크섬이 일치할 때만 인증된 API로 전달합니다. 파일 누락·설정 누락·불일치는 503입니다. 기존 ZIP API는 유지하며 실제 새 PC 설치·로그인과 코드 서명은 별도 검증이 필요합니다.
 
 검사는 `tools/start-launcher/tests/setup_test.ps1`과 `nsis_test.ps1 -MakensisPath <경로>`로 실행합니다. 후자는 같은 NSIS 원본을 임시 폴더와 전용 테스트 레지스트리로 컴파일하고, 외부 설치·AI 설정만 fixture로 대체해 실제 설치·실패 복구·재설치·제거와 PLAN·프로젝트 보존을 확인합니다. 실제 사용자 gscode 프로토콜·AI 인증은 바꾸지 않습니다.
 

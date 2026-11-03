@@ -43,6 +43,7 @@
       "AWS_REGION" $g.aws.region
       "STATIC_FILES_BUCKET" $g.aws.staticBucket
       "RULES_BUCKET" $g.aws.guidesBucket
+      "LAUNCHER_S3_BUCKET" ($g.aws.launcherBucket | default "")
       "APP_ENV_SSM_PREFIX" $g.appEnvSsmPrefix)
     "dbPasswordEnv" "DB_PASSWORD")
   (dict

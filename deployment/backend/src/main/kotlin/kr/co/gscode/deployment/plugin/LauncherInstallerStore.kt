@@ -20,12 +20,13 @@ fun interface LauncherInstallerStore {
     ): LauncherArtifact
 }
 
-/** 기존 비공개 guides 버킷과 Pod Identity를 사용한다. 요청에서 S3 키를 받지 않는다. */
+/** 전용 설치기 버킷과 기존 AWS 인증을 사용한다. 요청에서 S3 키를 받지 않는다. */
 @Component
 class S3LauncherInstallerStore(
     private val properties: RuleStorageProperties,
     private val mapper: JsonMapper,
     @Value("\${gscode.launcher.s3-prefix:launchers/production}") private val prefix: String = "launchers/production",
+    @Value("\${gscode.launcher.s3-bucket:}") private val bucket: String = "",
     clientFactory: (RuleStorageProperties) -> S3Client = S3RuleStore::createClient,
 ) : LauncherInstallerStore {
     private val client: S3Client by lazy { clientFactory(properties) }
@@ -34,7 +35,7 @@ class S3LauncherInstallerStore(
         version: String,
         sourceSha256: String,
     ): LauncherArtifact {
-        check(properties.bucket.isNotBlank())
+        check(storageBucket.isNotBlank())
         check(Regex("launchers/[a-z0-9][a-z0-9/_-]*").matches(prefix) && !prefix.contains("//") && !prefix.endsWith('/'))
         check(Regex("\\d+\\.\\d+\\.\\d+").matches(version))
         check(Regex("[a-f0-9]{64}").matches(sourceSha256))
@@ -59,11 +60,13 @@ class S3LauncherInstallerStore(
             .getObject(
                 GetObjectRequest
                     .builder()
-                    .bucket(properties.bucket)
+                    .bucket(storageBucket)
                     .key(key)
                     .build(),
             ).use { stream ->
                 check(stream.response().contentLength() in 1..maxBytes.toLong())
                 stream.readNBytes(maxBytes + 1).also { check(it.size in 1..maxBytes) }
             }
+
+    private val storageBucket: String get() = bucket.ifBlank { properties.bucket }
 }
