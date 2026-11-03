@@ -146,13 +146,16 @@ describe('ProjectRepositoryView', () => {
 
   it('Claude로 개발을 전환하면 별도 실행 URI와 안내를 제공한다', async () => {
     const wrapper = await mountView(fetchFor({}))
-    await button(wrapper, 'Claude Code').trigger('click')
+    wrapper.findComponent({ name: 'AiClientSelector' }).vm.$emit('update:modelValue', 'claude')
+    await flushPromises()
     expect(wrapper.get('a[href="gscode://project?projectId=7&client=claude"]').text()).toContain(
       'Claude Code에서 개발 이어가기',
     )
-    expect(wrapper.text()).toContain('GSCode-Claude-설치하기.cmd')
+    expect(wrapper.text()).toContain('GSCode 설치 프로그램 다운로드')
+    expect(wrapper.text()).not.toContain('설치하기.cmd')
     expect(wrapper.find('h1').text()).toBe('Claude Code로 시작')
-    await button(wrapper, 'Codex').trigger('click')
+    wrapper.findComponent({ name: 'AiClientSelector' }).vm.$emit('update:modelValue', 'codex')
+    await flushPromises()
     expect(wrapper.find('a[href="gscode://project?projectId=7"]').exists()).toBe(true)
   })
   it('기존 저장소를 연결하는 입력은 없다', async () => {

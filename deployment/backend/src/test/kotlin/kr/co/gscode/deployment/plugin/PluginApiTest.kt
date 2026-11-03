@@ -18,6 +18,7 @@ class PluginApiTest(
     fun authenticatedDownloadReturnsZipAndChecksum() {
         mvc.get("/api/v1/plugins").andExpect { status { isUnauthorized() } }
         mvc.get("/api/v1/plugins/gscode/download").andExpect { status { isUnauthorized() } }
+        mvc.get("/api/v1/plugins/gscode/download?format=exe").andExpect { status { isUnauthorized() } }
         mvc.get("/api/v1/plugins") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }.andExpect {
             status { isOk() }
             jsonPath("$.data[0].pluginId") { value("gscode") }
@@ -72,6 +73,17 @@ class PluginApiTest(
         mvc.get("/api/v1/plugins/missing/download") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }.andExpect {
             status { isNotFound() }
             jsonPath("$.error.code") { value("ERR-PLUGIN-01") }
+        }
+        mvc
+            .get(
+                "/api/v1/plugins/gscode/download?format=other",
+            ) { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }
+            .andExpect {
+                status { isBadRequest() }
+            }
+        mvc.get("/api/v1/plugins/gscode/download?format=exe") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(1)) }.andExpect {
+            status { isServiceUnavailable() }
+            jsonPath("$.error.code") { value("ERR-PLUGIN-02") }
         }
     }
 }

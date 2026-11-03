@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-
-const TOOL_ITEMS = [
-  { value: 'codex', text: 'Codex' },
-  { value: 'claude', text: 'Claude Code' },
-]
+import AiClientSelector from './AiClientSelector.vue'
 
 const props = defineProps<{ initialClient?: 'codex' | 'claude' }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -56,15 +52,7 @@ async function copyText(text: string, id: string) {
       프로젝트를 만들 수도 있어요.
     </p>
 
-    <div class="guide__group">
-      <p id="ai-tool-label" class="hp-fs--sm hp-fw--bold">어떤 AI 도구를 사용하시나요?</p>
-      <x-segment-button
-        :model-value="selectedTool"
-        :items="TOOL_ITEMS"
-        aria-labelledby="ai-tool-label"
-        @update:model-value="selectedTool = $event as 'codex' | 'claude'"
-      />
-    </div>
+    <AiClientSelector v-model="selectedTool" label="직접 설정할 AI" />
 
     <ol class="guide__steps">
       <li class="guide__step">

@@ -4,6 +4,7 @@ import NewAppGuideDialog from '../components/project/NewAppGuideDialog.vue'
 import { ApiError } from '../api/http'
 import { listenForLaunchProgress } from '../lib/launchProgress'
 import ReadinessCheck from '../components/project/ReadinessCheck.vue'
+import AiClientSelector from '../components/project/AiClientSelector.vue'
 
 vi.mock('../lib/launchProgress', async (original) => ({
   ...(await original<object>()),
@@ -11,9 +12,9 @@ vi.mock('../lib/launchProgress', async (original) => ({
 }))
 
 vi.mock('../api/plugin', () => ({
-  downloadStarter: vi.fn<(client: string, docker: boolean) => Promise<void>>(),
+  downloadInstaller: vi.fn<() => Promise<string>>(),
 }))
-import { downloadStarter } from '../api/plugin'
+import { downloadInstaller } from '../api/plugin'
 
 let wrapper: VueWrapper | undefined
 async function openGuide(withProgress = false) {
@@ -60,10 +61,8 @@ describe('NewAppGuideDialog', () => {
     ).toBe(false)
     wrapper!.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
     await flushPromises()
-    await view
-      .findAll('button')
-      .find((b) => b.text() === 'Claude Code')!
-      .trigger('click')
+    wrapper!.findComponent(AiClientSelector).vm.$emit('update:modelValue', 'claude')
+    await flushPromises()
     expect(
       new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
         'progressPort',
@@ -112,12 +111,22 @@ describe('NewAppGuideDialog', () => {
   it('설치 안내는 기획 입력보다 먼저 나오고 접을 수 있다', async () => {
     const view = await openGuide()
     const installation = view.get('details')
-    expect(installation.get('summary').text()).toBe('처음 사용하시나요?')
+    expect(installation.get('summary').text()).toBe('1. GSCode 설치하기')
     expect(installation.attributes('open')).toBeDefined()
-    expect(view.text().indexOf('처음 사용하시나요?')).toBeLessThan(
+    expect(view.text().indexOf('1. GSCode 설치하기')).toBeLessThan(
       view.text().indexOf('만들고 싶은 앱'),
     )
     expect(installation.text()).toContain('설치 여부 확인')
+    expect(installation.find('[role="combobox"]').exists()).toBe(false)
+    expect(installation.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(installation.findAll('dt').map((item) => item.text())).toEqual([
+      'Git',
+      'Codex',
+      'Claude',
+      'Docker',
+    ])
+    expect(view.find('.x-segment-button').exists()).toBe(false)
+    expect(view.get('[role="combobox"]').attributes('aria-label')).toBe('기획에 사용할 AI')
   })
   it('앱 설명을 넣으면 경로·명령어 없이 기획 시작 주소를 제공한다', async () => {
     const view = await openGuide()
@@ -148,53 +157,52 @@ describe('NewAppGuideDialog', () => {
     expect(view.get('a[href^="gscode://plan"]').attributes('href')).not.toBe(original)
   })
   it('인증된 다운로드를 요청하고 설치 완료라고 단정하지 않는다', async () => {
-    vi.mocked(downloadStarter).mockResolvedValue()
+    vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
     const view = await openGuide()
     await view
       .findAll('button')
-      .find((b) => b.text() === 'Codex 설치 파일 다운로드')!
+      .find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
       .trigger('click')
     await flushPromises()
-    expect(view.text()).toContain('GSCode-Codex-설치하기.cmd')
-    expect(downloadStarter).toHaveBeenCalledExactlyOnceWith('codex', false)
+    expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
+    expect(downloadInstaller).toHaveBeenCalledExactlyOnceWith()
     expect(view.text()).not.toContain('Install-GSCode.cmd')
     expect(view.text()).not.toContain('설치 완료')
   })
-  it('Claude 선택 시 전용 설치·실행 안내로 바꾸고 요청을 분리한다', async () => {
+  it('기획할 AI를 바꿔도 공통 설치 파일을 유지하고 실행 요청만 분리한다', async () => {
+    vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
     const view = await openGuide()
+    await view
+      .findAll('button')
+      .find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
+      .trigger('click')
+    await flushPromises()
     await view.get('#gscode-app-idea').setValue('매출 앱')
     const before = new URL(view.get('a[href^="gscode://plan"]').attributes('href')!)
     await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
-    await view
-      .findAll('button')
-      .find((b) => b.text() === 'Claude Code')!
-      .trigger('click')
+    wrapper!.findComponent(AiClientSelector).vm.$emit('update:modelValue', 'claude')
+    await flushPromises()
     const after = new URL(view.get('a[href^="gscode://plan"]').attributes('href')!)
     expect(after.searchParams.get('client')).toBe('claude')
     expect(after.searchParams.get('requestId')).not.toBe(before.searchParams.get('requestId'))
-    expect(view.find('[role="status"]').exists()).toBe(false)
-    expect(view.text()).toContain('GSCode-Claude-설치하기.cmd')
+    expect(view.find('.new-app__notice').exists()).toBe(false)
+    expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
     expect(view.text()).toContain('Claude Code에서 기획 시작')
     expect(view.text()).toContain('Docker')
-    expect(view.text()).not.toContain('Codex 앱과 Git')
-    await view
-      .findAll('label')
-      .find((label) => label.text().includes('Docker도 함께'))!
-      .get('input')
-      .setValue(true)
+    expect(view.text()).not.toContain('설치하기.cmd')
     await view
       .findAll('button')
-      .find((b) => b.text() === 'Claude Code 설치 파일 다운로드')!
+      .find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
       .trigger('click')
     await flushPromises()
-    expect(downloadStarter).toHaveBeenCalledWith('claude', true)
+    expect(downloadInstaller).toHaveBeenLastCalledWith()
   })
   it('다운로드 실패는 서버 오류와 재시도 버튼으로 안내한다', async () => {
-    vi.mocked(downloadStarter).mockRejectedValue(
+    vi.mocked(downloadInstaller).mockRejectedValue(
       new ApiError(503, 'ERR-PLUGIN-02', '설치 파일 준비 중입니다.'),
     )
     const view = await openGuide()
-    const button = view.findAll('button').find((b) => b.text() === 'Codex 설치 파일 다운로드')!
+    const button = view.findAll('button').find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
     await button.trigger('click')
     await flushPromises()
     expect(view.get('[role="alert"]').text()).toBe('설치 파일 준비 중입니다.')

@@ -21,6 +21,23 @@ const result: ReadinessReport = {
 }
 
 describe('도우미 설치 확인', () => {
+  it('공통 설치 안내는 두 AI와 공통 도구의 실제 확인 결과를 함께 표시한다', async () => {
+    vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex', allTools: true } })
+    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual([
+      'Git',
+      'Codex',
+      'Claude',
+      'Docker',
+    ])
+    await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+    vi.mocked(listenForReadiness).mock.lastCall![2](result)
+    await flushPromises()
+    expect(wrapper.findAll('.x-badge--success')).toHaveLength(2)
+    expect(wrapper.findAll('.x-badge--error')).toHaveLength(1)
+    expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(1)
+    wrapper.unmount()
+  })
   it('확인된 응답의 진행 지원 여부만 부모에게 알린다', async () => {
     vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
     const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })

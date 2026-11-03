@@ -149,6 +149,10 @@ gscode:
       endpoint: ${APP_DB_BACKUP_ENDPOINT:}
       access-key: ${APP_DB_BACKUP_ACCESS_KEY:}
       secret-key: ${APP_DB_BACKUP_SECRET_KEY:}
+  launcher:
+    # 로컬 파일이 지정되면 우선 사용하고, 운영은 기존 RULES_BUCKET에서 해당 묶음을 읽습니다.
+    installer-path: ${LAUNCHER_INSTALLER_PATH:}
+    s3-prefix: ${LAUNCHER_S3_PREFIX:launchers/production}
   rules:
     # 규칙은 익명 읽기가 가능한 정적 앱 버킷과 분리합니다. 로컬은 SeaweedFS, 운영은 S3입니다.
     # 앱 썸네일(PROJ-12~14)도 같은 버킷의 thumbnails/ 아래에 둡니다. 비우면 썸네일을 올릴 수 없고 모든 앱이 기본 그림입니다.

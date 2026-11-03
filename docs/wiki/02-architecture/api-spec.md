@@ -123,7 +123,7 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 ### JSON 본문이 아닌 응답
 
 - **리다이렉트(AUTH-01, AUTH-02)**: `302 Found`와 `Location` 헤더로 이동시키고 본문은 없습니다. AUTH-02는 리프레시 토큰만 `Set-Cookie`(HttpOnly)로 전달합니다. 프론트는 AUTH-03으로 액세스 토큰을 받아 메모리에 보관하고 `Authorization: Bearer`로 전달합니다. 토큰을 URL에 넣지 않습니다.
-- **파일 다운로드(GUIDE-05)**: `Content-Type: application/zip`, `Content-Disposition` 헤더와 함께 파일 바이너리를 반환합니다.
+- **파일 다운로드(GUIDE-05)**: 기본 ZIP은 `Content-Type: application/zip`, 공통 NSIS 설치기(`format=exe`)는 `application/vnd.microsoft.portable-executable`로 파일 바이너리를 반환합니다. `Content-Disposition`에 파일명을 넣습니다.
 - 이 API들도 실패하면 위 오류 응답 형식(JSON)으로 응답합니다.
 
 ### 필드 표기 규칙
@@ -355,7 +355,7 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-02 | 개발 가이드 상세 | GET | `/api/v1/guides/{guideId}` | 로그인 | 필수 | `get_guide` | 가이드 본문을 조회한다. |
 | GUIDE-03 | 공통 모듈 샘플 코드 목록 | GET | `/api/v1/guides/samples` | 로그인 | 필수 | `list_sample_codes` | SSO 로그인, 공통 UI 컴포넌트, PostgreSQL·Athena 연계 샘플 코드 목록과 저장소 경로를 조회한다. |
 | GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | 시작 도우미의 버전·지원 환경·다운로드 경로. PC 설치 안내용이므로 MCP 제외(S15P31A406-214). |
-| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 Windows 시작 도우미·플러그인 ZIP. 파일 다운로드이므로 MCP 제외(S15P31A406-214). |
+| GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 공통 NSIS EXE(`format=exe`) 또는 기존 ZIP(기본). 파일 다운로드이므로 MCP 제외(S15P31A406-214·412). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
 | RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 지금 개발 규칙(G-01~)의 목록과 요약을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
@@ -363,7 +363,11 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 
 #### 시작 도우미 다운로드 구현 계약 (S15P31A406-214)
 
-GUIDE-05의 선택 쿼리는 `client=codex|claude`(기본 codex), `includeDocker=true|false`(기본 false)입니다. client별로 다른 ZIP을 만들고 해당 도구의 CMD만 포함합니다. bundle.json의 client·includeDocker로 설치 대상을 고정하므로 로컬 도구 선택 창은 없습니다. 잘못된 값은 400(ERR-COMMON-01)입니다. 파일별 체크섬과 ZIP 전체 X-Content-SHA256은 각 변형의 실제 내용으로 계산합니다.
+GUIDE-05의 선택 쿼리는 `format=zip|exe`(기본 zip), `client=codex|claude`(ZIP 기본 codex), `includeDocker=true|false`(ZIP 기본 false)입니다. 기존 ZIP은 client별 CMD와 고정한 설치 옵션을 유지합니다. 공통 EXE는 도구·Docker 선택에 관계없이 같은 파일이며 NSIS에서 설치 항목을 고릅니다. 등록하지 않은 format은 400(ERR-COMMON-01)입니다. 두 형식 모두 실제 파일 전체의 SHA-256을 X-Content-SHA256으로 반환합니다.
+
+`format=exe`는 로컬 `gscode.launcher.installer-path`가 지정되면 EXE·같은 이름의 JSON을 읽고, 미지정 시 기존 RULES_BUCKET의 `launchers/production/<도우미 버전>/<원본 ZIP SHA-256>/`에서 읽습니다. S3는 release.json 완료 마커를 먼저 확인합니다. 환경 주소·두 버전·원본 ZIP·EXE 체크섬이 모두 일치해야 인증된 사용자에게 제공합니다. 미설정·누락·미완료·손상·불일치는 ERR-PLUGIN-02(503)입니다. 파일명은 `GSCode-Setup-<도우미 버전>.exe`, Content-Type은 application/vnd.microsoft.portable-executable입니다. 요청 중 컴파일하지 않으며 S3 URL·AWS 자격 증명을 브라우저에 노출하지 않습니다. 공개 API 계약과 MCP 제외 사유는 유지합니다.
+
+GUIDE-04에는 기존 `version`(AI 플러그인 버전)과 별도로 `launcherVersion`(도우미 버전), `installerDownloadPath`(`/api/v1/plugins/gscode/download?format=exe`)를 추가합니다. 기존 `downloadPath`는 ZIP 경로로 유지합니다.
 
 
 GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, platforms([WINDOWS_CODEX, WINDOWS_CLAUDE]), downloadPath입니다. GUIDE-05는 application/zip, Content-Disposition: attachment; filename=GSCode-Start-Codex-Windows.zip 또는 GSCode-Start-Claude-Windows.zip, Cache-Control: no-store, X-Content-SHA256(파일 전체 SHA-256)을 반환합니다. ZIP 안에는 선택한 도구에 따라 GSCode-Codex-설치하기.cmd 또는 GSCode-Claude-설치하기.cmd 하나를 제공합니다. 묶음의 bundle.json은 서버가 설정한 MCP·포털·GitLab 주소와 파일별 체크섬을 담습니다. 토큰·계정 비밀값은 포함하지 않습니다. 미등록 pluginId는 ERR-PLUGIN-01(404), 잘못되었거나 준비되지 않은 서버 주소 설정은 ERR-PLUGIN-02(503)입니다. 두 API는 인증이 필요하며 사용자 PC 설치용이므로 @McpExcluded입니다. [설치·실행 계약](../03-conventions/start-launcher.md), [ADR 0027](adr/0027-windows-start-launcher.md)을 따릅니다.

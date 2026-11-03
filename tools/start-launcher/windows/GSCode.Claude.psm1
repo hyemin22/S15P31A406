@@ -1,5 +1,6 @@
 ﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1')
 
 function ConvertTo-GSCodeClaudeArgument([string]$Value) {
   if ($Value -match '[\x00-\x1f]') { throw 'Claude 실행 인자를 확인해 주세요.' }
@@ -172,4 +173,4 @@ function Open-GSCodeClaudeDesktop([string]$Workspace, [string]$Prompt, [string]$
   Start-Process -FilePath (Get-GSCodeClaudeDesktopUri $Workspace $Prompt $Root) -ErrorAction Stop
 }
 
-Export-ModuleMember -Function *-GSCode*
+Export-ModuleMember -Function *-GSCodeClaude*
