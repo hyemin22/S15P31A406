@@ -176,7 +176,7 @@ describe('AppRollbackSection', () => {
     confirmButton().click()
     await flushPromises()
 
-    expect(rollbackBodies(fetchMock)).toEqual([{ targetVersion: 21 }])
+    expect(rollbackBodies(fetchMock)).toEqual([{ targetVersion: 21, confirmDataLoss: false }])
     expect(wrapper.get('[data-testid=rollback-progress]').text()).toContain('이전 버전 띄우기')
   })
 
@@ -209,7 +209,7 @@ describe('AppRollbackSection', () => {
     expect(confirmButton().disabled).toBe(false)
     confirmButton().click()
     await flushPromises()
-    expect(rollbackBodies(fetchMock)).toEqual([{ targetVersion: 21 }])
+    expect(rollbackBodies(fetchMock)).toEqual([{ targetVersion: 21, confirmDataLoss: true }])
   })
 
   it('시작하지 못하면 창을 닫지 않고 서버의 이유를 보여 준다', async () => {

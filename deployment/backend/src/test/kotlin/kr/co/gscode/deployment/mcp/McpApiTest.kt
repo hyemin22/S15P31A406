@@ -272,6 +272,34 @@ class McpApiTest(
                 .path("anthropic/requiresUserInteraction")
                 .asBoolean(),
         )
+        // 롤백은 데이터가 사라질 수 있어 사용자 확인을 받게 하고, 앱 DB를 쓰는 앱의 확인 값은 선택 입력입니다(S15P31A406-351).
+        val rollback = tools.single { it.path("name").asString() == "rollback_project" }
+        assertTrue(rollback.path("annotations").path("destructiveHint").asBoolean())
+        assertTrue(rollback.path("_meta").path("anthropic/requiresUserInteraction").asBoolean())
+        val rollbackSchema = rollback.path("inputSchema")
+        assertEquals(
+            setOf("projectId", "targetVersion"),
+            rollbackSchema
+                .path("required")
+                .values()
+                .map { it.asString() }
+                .toSet(),
+        )
+        assertEquals(
+            "boolean",
+            rollbackSchema
+                .path("properties")
+                .path("confirmDataLoss")
+                .path("type")
+                .asString(),
+        )
+        assertTrue(
+            tools
+                .single { it.path("name").asString() == "list_rollback_versions" }
+                .path("annotations")
+                .path("readOnlyHint")
+                .asBoolean(),
+        )
         // 공개 범위는 REST와 같은 모양의 필수 객체이고, 안의 필드도 도구 스키마로 알려 줍니다(S15P31A406-418).
         val releaseSchema = release.path("inputSchema")
         assertTrue(releaseSchema.path("required").values().any { it.asString() == "accessScope" })
@@ -961,6 +989,8 @@ class McpApiTest(
                 "delete_env_variable",
                 "get_app_database",
                 "get_app_database_tables",
+                "list_rollback_versions",
+                "rollback_project",
             )
     }
 }

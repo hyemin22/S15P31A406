@@ -107,7 +107,11 @@ async function submit() {
   submitting.value = true
   submitError.value = ''
   try {
-    const started = await requestRollback(props.project.projectId, target.value.publishRequestId)
+    const started = await requestRollback(
+      props.project.projectId,
+      target.value.publishRequestId,
+      !!state.value?.appDatabase && dataLossConfirmed.value,
+    )
     if (state.value) state.value = { ...state.value, rollback: started }
     confirmOpen.value = false
     void load()

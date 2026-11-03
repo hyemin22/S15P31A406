@@ -168,7 +168,7 @@ class AppDatabaseRollbackFlowTest(
             .post("/api/v1/projects/$projectId/rollback") {
                 auth()
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"targetVersion": $version}"""
+                content = """{"targetVersion": $version, "confirmDataLoss": true}"""
             }.andExpect { status { isAccepted() } }
         val release = checkNotNull(rollbackColumn("deployment_id"))
         val next = "commit-${store.commits.size + 1}"

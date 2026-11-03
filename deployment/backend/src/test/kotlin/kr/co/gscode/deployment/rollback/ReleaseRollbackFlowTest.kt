@@ -15,6 +15,7 @@ import kr.co.gscode.deployment.manifest.AppDirectory
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.manifest.ReleaseManifest
+import kr.co.gscode.deployment.manifest.ReleaseSharedData
 import kr.co.gscode.deployment.manifest.RouteTarget
 import kr.co.gscode.deployment.manifest.Routing
 import kr.co.gscode.deployment.project.repository.AppRepository
@@ -110,6 +111,9 @@ class ReleaseRollbackFlowTest(
     @Test
     fun `앱 DB가 없는 컨테이너 앱은 이전 승인 버전으로 새 release를 띄운 뒤 공개 주소를 바꾼다`() {
         operatingApp()
+        // 공용 데이터 권한(ADR 0041)은 버전이 아니라 앱의 지금 승인 상태라, 새 release도 지금 공개 release의 값을 이어받습니다.
+        store.files["apps/$appJob/releases/$currentRelease/values.yaml"] =
+            ReleaseManifest(currentRelease, "app-$projectId", image = image('b'), sharedData = ReleaseSharedData("shared_data")).render()
         versions(ownerId).andExpect {
             status { isOk() }
             jsonPath("$.data.currentImageName") { value(image('b')) }
@@ -155,6 +159,7 @@ class ReleaseRollbackFlowTest(
         val manifest = assertNotNull(ReleaseManifest.parse(store.files["apps/$appJob/releases/$release/values.yaml"]))
         assertEquals(image('a'), manifest.image)
         assertNull(manifest.database)
+        assertEquals(ReleaseSharedData("shared_data"), manifest.sharedData)
         assertTrue(store.files.containsKey("apps/$appJob/releases/$currentRelease/values.yaml"), "확인용 주소가 가리키는 release는 남깁니다.")
         assertEquals(2, store.commits.size, "release 추가와 주소 전환입니다.")
 
@@ -270,6 +275,15 @@ class ReleaseRollbackFlowTest(
             jsonPath("$.error.code") { value("ERR-DEP-19") }
         }
 
+        // 앱 DB를 쓰는 앱은 데이터가 사라진다는 사용자 확인이 있어야 합니다(포털 확인 창·MCP 도구 공통).
+        rollback(versionA, confirmDataLoss = null).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.error.code") { value("ERR-COMMON-01") }
+            jsonPath("$.error.fields[0].field") { value("confirmDataLoss") }
+        }
+        rollback(versionA, confirmDataLoss = false).andExpect { status { isBadRequest() } }
+        assertEquals(0, rollbackCount())
+
         rollback(versionA).andExpect {
             status { isAccepted() }
             jsonPath("$.data.step") { value("RESERVE_SPACE") }
@@ -370,14 +384,16 @@ class ReleaseRollbackFlowTest(
 
     private fun versions(memberId: Long): ResultActionsDsl = mockMvc.get("/api/v1/projects/$projectId/versions") { auth(memberId) }
 
+    /** 포털처럼 「데이터가 사라짐」 확인을 함께 보냅니다. 앱 DB가 없는 앱은 서버가 이 값을 보지 않습니다. */
     private fun rollback(
         targetVersion: Long,
         memberId: Long = ownerId,
+        confirmDataLoss: Boolean? = true,
     ): ResultActionsDsl =
         mockMvc.post("/api/v1/projects/$projectId/rollback") {
             auth(memberId)
             contentType = MediaType.APPLICATION_JSON
-            content = """{"targetVersion": $targetVersion}"""
+            content = """{"targetVersion": $targetVersion, "confirmDataLoss": $confirmDataLoss}"""
         }
 
     private fun dev() =

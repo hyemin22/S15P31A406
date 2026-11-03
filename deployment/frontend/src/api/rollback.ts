@@ -50,6 +50,14 @@ export function getRollbackVersions(projectId: number): Promise<RollbackVersions
   return get<RollbackVersions>(`/projects/${projectId}/versions`)
 }
 
-export function requestRollback(projectId: number, targetVersion: number): Promise<Rollback> {
-  return post<Rollback>(`/projects/${projectId}/rollback`, { targetVersion })
+/**
+ * DEP-13. confirmDataLoss는 확인 창의 「데이터가 사라짐」 확인입니다.
+ * 앱 DB를 쓰는 앱은 서버도 true를 요구하고(아니면 400), 다른 앱은 보지 않습니다.
+ */
+export function requestRollback(
+  projectId: number,
+  targetVersion: number,
+  confirmDataLoss: boolean,
+): Promise<Rollback> {
+  return post<Rollback>(`/projects/${projectId}/rollback`, { targetVersion, confirmDataLoss })
 }

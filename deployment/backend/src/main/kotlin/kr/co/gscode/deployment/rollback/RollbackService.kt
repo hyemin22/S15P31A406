@@ -6,6 +6,7 @@ import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.manifest.Artifact
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
@@ -38,7 +39,8 @@ data class RollbackStarted(
  *   이전 이미지는 이전 스키마만 알기 때문입니다. 백업이 남은([BACKUP_RETENTION] 이내) 버전만 고를 수 있고, 그 버전이 교체된 뒤 들어온 데이터는 사라집니다.
  *   지금 공개 DB는 지우기 전에 S3에 백업합니다.
  * - 데이터 소스 권한과 공개 범위는 가장 최근 승인 그대로 둡니다.
- * - 담당 현업자와 관리자가 할 수 있습니다. 데이터가 사라질 수 있어 MCP 도구로 열지 않고 포털 확인 창에서만 받습니다.
+ * - 담당 현업자와 관리자가 할 수 있습니다. 포털 확인 창과 MCP 도구(사용자 동의 후)로 받습니다. 앱 DB를 쓰는 앱은 데이터가 사라지므로
+ *   요청에 「데이터가 사라짐」 확인(`confirmDataLoss`)이 있어야 합니다.
  */
 @Service
 class RollbackService(
@@ -92,6 +94,7 @@ class RollbackService(
         memberId: Long,
         projectId: Long,
         targetVersion: Long,
+        confirmDataLoss: Boolean = false,
     ): RollbackResponse {
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         requireOwnerOrAdmin(memberId, app)
@@ -105,6 +108,10 @@ class RollbackService(
         val version =
             candidates(app, appDatabase).firstOrNull { it.publishRequestId == targetVersion && it.available }
                 ?: throw BusinessException(ErrorCode.ROLLBACK_VERSION_UNAVAILABLE)
+        if (appDatabase && !confirmDataLoss) {
+            val field = ErrorResponse.FieldError("confirmDataLoss", MESSAGE_CONFIRM_DATA_LOSS)
+            throw BusinessException(ErrorCode.INVALID_REQUEST, listOf(field))
+        }
         val backupKey =
             if (appDatabase) {
                 appDatabaseService.checkCapacity()
@@ -207,5 +214,7 @@ class RollbackService(
 
         /** 이전 공개 DB 백업을 보관하는 기간입니다. 운영 관리 버킷 수명 주기(만든 날 + 90일, ADR 0033)와 같습니다. */
         val BACKUP_RETENTION: Duration = Duration.ofDays(90)
+
+        const val MESSAGE_CONFIRM_DATA_LOSS = "앱 DB를 쓰는 앱은 그 버전의 백업 뒤에 쌓인 데이터가 사라집니다. 사용자가 동의했으면 true로 보내 주세요."
     }
 }

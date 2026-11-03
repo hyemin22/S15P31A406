@@ -310,7 +310,8 @@ class DeployManifestService(
     /**
      * 롤백(DEP-13, S15P31A406-56·351)의 첫 커밋입니다. 되돌릴 산출물([imageName])로 새 release([release])를 추가하고 공개 주소는 아직 바꾸지 않습니다.
      * Argo CD가 release Application을 만들어 새 pod를 띄우고, 앱 DB를 쓰는 앱은 [database](복원한 공개 DB, `env: prod`)에 PreSync 마이그레이션 Job을 먼저 돌립니다.
-     * 환경 변수는 지금 것을 적습니다. 컨테이너 앱만 부르고, 정적 앱은 [switchProdRelease]가 release와 주소를 한 커밋에 바꿉니다.
+     * 환경 변수와 공용 데이터 DB(`sharedData`, ADR 0041)는 지금 공개 release의 것을 적습니다. 공용 데이터 권한은 버전이 아니라 앱의 지금 승인 상태를 따르기 때문입니다.
+     * 컨테이너 앱만 부르고, 정적 앱은 [switchProdRelease]가 release와 주소를 한 커밋에 바꿉니다.
      * 이 release는 아직 주소가 가리키지 않으므로, 주소를 바꿀 때까지 같은 앱의 다른 커밋(확인용 배포 등)을 받지 않습니다(ERR-DEP-17).
      * 커밋했으면 그 커밋, 저장소 설정이 없거나 digest가 없는 산출물이면 null입니다.
      */
@@ -324,12 +325,19 @@ class DeployManifestService(
         val artifact = Artifact.parse(imageName) ?: return null
         val directory = AppDirectory(app)
         val path = directory.releaseFile(release)
+        val sharedData =
+            Routing
+                .parse(store.read(directory.routingFile))
+                .prod
+                ?.let { ReleaseManifest.parse(store.read(directory.releaseFile(it.release))) }
+                ?.sharedData
         val content =
             ReleaseManifest(
                 release,
                 directory.namespace,
                 image = artifact.reference,
                 database = database,
+                sharedData = sharedData,
             ).withEnv(currentEnv(app))
         return commitIfChanged(
             directory,
