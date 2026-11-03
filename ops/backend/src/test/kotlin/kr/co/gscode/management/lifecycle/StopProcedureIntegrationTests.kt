@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.backup.FakeAppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
@@ -67,6 +68,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var progress: ExecutionProgress
 
+    @Autowired
+    lateinit var appHealthService: AppHealthService
+
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
     /** 배포 플랫폼·백업 가짜가 받은 호출을 순서대로 남긴다. */
@@ -126,6 +130,22 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                 "DROPPED",
                 jdbcTemplate.queryForObject("SELECT status::text FROM app_database WHERE app_id = ?", String::class.java, appId),
             )
+        }
+
+        @Test
+        fun `중단을 마치면 헬스 기록을 지워 다시 운영될 때 기동 중부터 시작한다`() {
+            val appId = databaseApp()
+            // 장애 알림까지 보낸 PROD 헬스 기록
+            jdbcTemplate.update(
+                "INSERT INTO app_health (app_id, env, health, consecutive_failures, changed_at, alert_sent) " +
+                    "VALUES (?, 'PROD', 'UNHEALTHY', 5, now(), true)",
+                appId,
+            )
+
+            stop(appId)
+
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM app_health WHERE app_id = ?", Int::class.java, appId))
         }
 
         @Test
@@ -482,6 +502,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                     clock,
                     backup,
                     progress,
+                    appHealthService,
                 ),
             ),
             { it.run() },

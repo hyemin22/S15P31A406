@@ -3,6 +3,7 @@ package kr.co.gscode.management.lifecycle.service
 import jakarta.persistence.EntityManager
 import kr.co.gscode.management.app.domain.App
 import kr.co.gscode.management.app.domain.AppStatus
+import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.domain.AppRuntime
@@ -42,6 +43,7 @@ class StopProcedure(
     private val clock: Clock,
     private val appBackup: AppBackup,
     private val progress: ExecutionProgress,
+    private val appHealthService: AppHealthService,
 ) : OperationProcedure {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -61,6 +63,7 @@ class StopProcedure(
 
     override fun complete(operation: RunningOperation): Completion {
         appRuntimeRepository.updateStatus(operation.appId, AppStatus.STOPPED)
+        appHealthService.forget(operation.appId)
         notifyStopped(operation)
         return Completion(backupKey = appBackup.findBackup(operation))
     }
