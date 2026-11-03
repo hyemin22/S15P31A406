@@ -22,6 +22,7 @@ import AppCategoryBadge from '@/components/project/AppCategoryBadge.vue'
 import AppEnvSection from '@/components/project/AppEnvSection.vue'
 import AppDatabaseSection from '@/components/project/AppDatabaseSection.vue'
 import AppProgressDiagram from '@/components/project/AppProgressDiagram.vue'
+import AppRollbackSection from '@/components/project/AppRollbackSection.vue'
 import AppStopDialog from '@/components/project/AppStopDialog.vue'
 import AppStageBadge, { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import AppLogsSection from '@/components/project/AppLogsSection.vue'
@@ -336,6 +337,12 @@ onMounted(load)
           <AppEnvSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
           <!-- 앱 DB(S15P31A406-348)는 담당 현업자가 SQL을 실행하고, 관리자는 상태 · 스키마 · 기록만 봅니다. 앱 DB를 쓸 수 없는 앱이면 그리지 않습니다. -->
           <AppDatabaseSection v-if="isOwner || isAdmin" :project="project" :editable="isOwner" />
+          <!-- 이전 버전으로 되돌리기(DEP-12 · 13)는 운영 중인 앱의 담당 현업자와 관리자가 합니다. -->
+          <AppRollbackSection
+            v-if="(isOwner || isAdmin) && isOperating"
+            :project="project"
+            @changed="refresh"
+          />
         </div>
 
         <div class="app-detail__column">

@@ -16,6 +16,8 @@ vi.mock('../api/appDatabase', () => ({
   WRITE_CONFIRM_REQUIRED: 'ERR-ADB-03',
   getAppDatabase: () => new Promise(() => {}),
 }))
+// 이전 버전으로 되돌리기 카드(DEP-12)는 AppRollbackSection.spec.ts에서 검증합니다. 이 화면 테스트에서는 응답을 기다리게 둡니다.
+vi.mock('../api/rollback', () => ({ getRollbackVersions: () => new Promise(() => {}) }))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'

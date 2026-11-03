@@ -39,6 +39,7 @@ import kr.co.gscode.deployment.project.repository.AppStopRepository
 import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.rollback.RollbackGuard
 import kr.co.gscode.deployment.template.domain.Template
 import kr.co.gscode.deployment.template.repository.TemplateRepository
 import kr.co.gscode.deployment.thumbnail.ThumbnailCaptureProperties
@@ -73,6 +74,7 @@ class ProjectService(
     private val appStopRepository: AppStopRepository,
     private val deployManifestService: DeployManifestService,
     private val accessScopes: AppAccessScopeRepository,
+    private val rollbackGuard: RollbackGuard,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -338,6 +340,7 @@ class ProjectService(
         if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
+        rollbackGuard.requireNotRollingBack(projectId)
         appResourceService.removeResources(app)
         app.repoUrl?.let(gitLabClient::deleteProject)
         thumbnailService.discard(app)
@@ -366,6 +369,7 @@ class ProjectService(
         if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.PROJECT_UNDER_REVIEW)
         }
+        rollbackGuard.requireNotRollingBack(projectId)
         val repoUrl = source.repoUrl ?: throw BusinessException(ErrorCode.REPO_NOT_LINKED)
         val template =
             templateRepository.findByIdOrNull(checkNotNull(request.templateId))?.takeIf { it.isActive }

@@ -28,6 +28,7 @@ import kr.co.gscode.deployment.project.repository.findByIdForUpdate
 import kr.co.gscode.deployment.project.service.AppCleanupGuard
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.rollback.RollbackGuard
 import org.slf4j.LoggerFactory
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
@@ -53,6 +54,7 @@ class DevDeploymentService(
     private val appCleanupGuard: AppCleanupGuard,
     private val devAppDatabaseSettings: DevAppDatabaseSettings,
     private val appDatabaseRepository: AppDatabaseRepository,
+    private val rollbackGuard: RollbackGuard,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -87,6 +89,7 @@ class DevDeploymentService(
         if (publishRequestRepository.existsByAppIdAndStatusIn(projectId, PublishRequestStatus.IN_REVIEW)) {
             throw BusinessException(ErrorCode.DEV_DEPLOY_BLOCKED_BY_REVIEW)
         }
+        rollbackGuard.requireNotRollingBack(projectId)
         val commit = gitLabClient.findCommit(repoPath, gitRef) ?: throw BusinessException(ErrorCode.GIT_REF_NOT_FOUND)
         devAppDatabaseSettings.apply(app, appDatabase) {
             gitLabClient.readFile(repoPath, commit.id, DevAppDatabaseSettings.MANIFEST_PATH)
