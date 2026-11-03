@@ -71,6 +71,13 @@ APP_ENV_PREFIX=$($TF output -raw app_env_prefix)
 APP_ENV_READER_ROLE_ARN=$($TF output -raw app_env_reader_role_arn)
 # 앱 pod가 앱 DB에 IAM 인증으로 접속할 공용 역할(app-db.tf). 배포 플랫폼이 Pod Identity 연결을 만들 때 넘깁니다(ADR 0035).
 APP_DB_CONNECT_ROLE_ARN=$($TF output -raw app_db_connect_role_arn)
+# Athena·오브젝트 스토리지(app-data.tf, ADR 0043). 아직 적용하지 않았으면 비워 두고, 차트는 기능을 끈 채로 그립니다.
+DATA_LAKE_ROLE_ARN=$($TF output -raw data_lake_app_role_arn 2>/dev/null || true)
+DATA_LAKE_BUCKET=$($TF output -raw data_lake_bucket 2>/dev/null || true)
+DATA_LAKE_RESULTS_BUCKET=$($TF output -raw data_lake_results_bucket 2>/dev/null || true)
+DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN=$($TF output -raw data_lake_upload_block_policy_arn 2>/dev/null || true)
+case "$DATA_LAKE_ROLE_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_ROLE_ARN= DATA_LAKE_BUCKET= DATA_LAKE_RESULTS_BUCKET= ;; esac
+case "$DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN" in arn:aws:iam::*) ;; *) DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN= ;; esac
 CURRENT_CLUSTER=$($K config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 
 # ALB 접속 허용 대역(S15P31A406-389). 사내 IP 대역은 Git에 두지 않고 Parameter Store에서 읽어 Ingress의 inbound-cidrs로 넣습니다.
@@ -323,6 +330,11 @@ spec:
           # 배포 플랫폼의 앱 전용 DB(ADR 0035 15절). 주소·리전·백업 버킷은 위 global 값을 씁니다.
           - {name: appDb.eksCluster, value: "$CLUSTER_NAME"}
           - {name: appDb.connectRoleArn, value: "$APP_DB_CONNECT_ROLE_ARN"}
+          # Athena·오브젝트 스토리지(ADR 0043). 비어 있으면 기능이 꺼집니다.
+          - {name: dataLake.roleArn, value: "$DATA_LAKE_ROLE_ARN"}
+          - {name: dataLake.bucket, value: "$DATA_LAKE_BUCKET"}
+          - {name: dataLake.resultsBucket, value: "$DATA_LAKE_RESULTS_BUCKET"}
+          - {name: dataLake.uploadBlockPolicyArn, value: "$DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN"}
     - repoURL: $DEPLOY_REPO_URL
       targetRevision: $DEPLOY_REPO_BRANCH
       ref: values

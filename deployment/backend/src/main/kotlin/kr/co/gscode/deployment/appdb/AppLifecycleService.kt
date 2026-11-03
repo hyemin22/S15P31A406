@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.appdb
 
+import kr.co.gscode.deployment.datalake.DataLakeService
 import kr.co.gscode.deployment.deploy.domain.pipelineJobName
 import kr.co.gscode.deployment.gitlab.GitLabClient
 import kr.co.gscode.deployment.global.error.BusinessException
@@ -27,6 +28,7 @@ class AppLifecycleService(
     private val gitLab: GitLabClient,
     private val purgeResources: AppPurgeResources,
     private val jenkins: JenkinsClient,
+    private val dataLake: DataLakeService? = null,
 ) {
     /** 실행 정지 반영을 확인한 다음 앱 DB의 연결을 닫는다. */
     fun quiesce(
@@ -112,6 +114,7 @@ class AppLifecycleService(
         resources.removeResources(app)
         purgeResources.removeNamespace(appId)
         if (provider.isEnabled) provider.deleteApp(appId) else check(databases.findLive(appId).isEmpty())
+        dataLake?.deleteApp(appId)
         app.repoUrl?.let { path ->
             val referenced =
                 jdbc.queryForObject(

@@ -812,6 +812,20 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
    aws ecr describe-images --repository-name apps/<도메인>-<프로젝트 ID> --query 'imageDetails[].imageTags' --output text
    ```
 
+### 10-13. Athena 테이블·오브젝트 스토리지 켜기 (S15P31A406-443)
+
+Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된 앱에 연결합니다([ADR 0043](../02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md)). 10-10(앱 DB 기능, IAM)이 먼저 있어야 합니다. 비용은 [예산](../04-team/budget.md)의 「Athena·회사 데이터 버킷」 줄입니다.
+
+1. **Terraform**(사람이 확인 후 적용): `terraform.tfvars`의 `alarm_emails`가 하나 이상인지 확인합니다(월 예산 알림·동작이 받음). `infra/terraform/platform`에서 `terraform plan`으로 `app-data.tf`의 자원(버킷 둘, Glue DB, 역할 `gscode-app-data`와 권한 경계, 업로드 차단 정책, 배포 플랫폼 정책 `data-lake`, Athena 월 예산과 동작, 거부 정책, 예산 실행 역할)만 추가되는지 본 뒤 `-target`으로 적용합니다. `terraform output data_lake_app_role_arn`이 나오면 됩니다.
+2. **배포 정의 저장소 차트**: ADR 0043 5절(라우팅 차트의 `dataLake: true` ServiceAccount, 앱 차트의 `GSCODE_DATA_LAKE_*`)이 들어갔는지 확인합니다.
+3. **bootstrap 다시 실행**: `infra/k8s/eks/bootstrap.sh`가 Terraform 출력으로 `dataLake.roleArn`·`bucket`·`resultsBucket`·`uploadBlockPolicyArn`을 platform-apps 차트에 넣습니다. 출력이 없으면 비워 두어 기능이 꺼진 채입니다. 배포 백엔드 로그에 `Athena·오브젝트 스토리지 연결을 켭니다.`와 `Athena·오브젝트 스토리지 권한 정리를 시작합니다.`가 나오면 켜진 것입니다.
+4. **회사 데이터 옮기기**: `bash infra/terraform/data-lake-migrate.sh`로 할 일(복사할 파일, 만들 테이블과 새 위치)을 확인한 뒤 `--yes`로 실행합니다. 이전 버킷 `gscode-dummy-data-<계정>`의 파일과 Glue DB `gscode_dummy`의 테이블을 `gscode-data-<계정>`·`gscode_data`로 옮깁니다. 관리자 작업 그룹 `gscode-dummy`에서 `SELECT count(*) FROM gscode_data.<테이블>`로 확인하고, 운영 관리 데이터 소스 화면에 새 테이블명으로 등록합니다. 새 데이터는 Athena 테이블이면 `data/<테이블>/`, 파일이면 `objects/` 아래에 올립니다. GS칼텍스 제공 데이터는 저장소에 올리지 않습니다. 이전 버킷·DB는 새 쪽을 확인한 뒤 따로 승인을 받아 지웁니다.
+5. **확인**: 테스트 앱의 공개 요청을 승인한 뒤 `aws eks describe-pod-identity-association`으로 그 앱 `prod-rw` 연결의 역할이 `gscode-app-data`이고 `disableSessionTags: true`, `policy`가 있는지 봅니다. `aws athena get-work-group --work-group gscode-app-<앱 ID>`로 작업 그룹(결과 위치, 조회 1회 100MB)이 생겼는지 봅니다. 공개 pod에서 Athena 조회가 되고, 확인용 pod에는 `GSCODE_DATA_LAKE_*`가 없어야 합니다.
+6. **업로드가 막혔을 때**: 배포 플랫폼 로그 `업로드 한도를 넘어 폴더 업로드를 막습니다. folder=…`로 폴더와 이유(용량·파일 수·오늘 업로드 수)를 봅니다. 업로드 수는 다음 날 0시에 풀리고, 용량·파일 수는 그 폴더에서 필요 없는 파일과 지난 버전을 지우면 5분 안에 풀립니다. 정책 내용은 `aws iam get-policy-version`으로 볼 수 있지만 직접 고치지 않습니다(배포 플랫폼이 5분마다 덮어씀).
+7. **월 예산으로 막혔을 때**: 예산 알림 메일과 함께 공용 역할 `gscode-app-data`에 `gscode-app-data-over-budget`이 붙습니다. Cost Explorer로 원인(어느 앱 작업 그룹이 많이 썼는지, CloudWatch `AWS/Athena` `ProcessedBytes`의 `WorkGroup`별)을 확인하고, 그 앱의 데이터 소스를 빼거나 하루 한도를 낮춘 뒤 Budgets 콘솔에서 동작을 되돌리거나 `aws iam detach-role-policy --role-name gscode-app-data --policy-arn <거부 정책 ARN>`으로 뗍니다.
+
+끄려면 platform-apps 값 `dataLake.roleArn`을 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 넣은 세션 정책은 남습니다. 함께 거두려면 끄기 전에 그 앱들의 데이터 소스에서 Athena 테이블·오브젝트 스토리지를 빼 주기 정리가 앱 DB 역할로 되돌리게 합니다.
+
 ## 11. 확인
 
 | 확인 | 기대 |

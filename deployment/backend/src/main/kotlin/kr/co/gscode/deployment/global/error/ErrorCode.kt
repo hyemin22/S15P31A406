@@ -99,6 +99,11 @@ enum class ErrorCode(
         "ERR-DS-04",
         "앱 전용 DB 데이터 소스는 이미 있습니다. 기존 항목을 고쳐 쓰세요.",
     ),
+    DATA_LAKE_POLICY_TOO_LARGE(
+        HttpStatus.CONFLICT,
+        "ERR-DS-05",
+        "Athena 테이블·오브젝트 스토리지 데이터 소스가 너무 많아 권한을 줄 수 없습니다. 폴더로 묶거나 줄여서 다시 요청해 주세요.",
+    ),
 
     TEMPLATE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-TMPL-01", "요청한 템플릿을 찾을 수 없습니다."),
     LAST_ACTIVE_TEMPLATE(HttpStatus.CONFLICT, "ERR-TMPL-02", "지원 중인 템플릿이 하나는 있어야 합니다. 다른 템플릿을 먼저 지원 중으로 바꿔 주세요."),

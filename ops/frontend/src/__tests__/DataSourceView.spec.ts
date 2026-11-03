@@ -304,6 +304,26 @@ describe('DataSourceView', () => {
     )
   })
 
+  it('Athena 테이블은 Glue 테이블명을 적고 읽기만 고르라고 안내하고, 쓰기 권한을 고르면 요청하지 않는다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', 'Athena 테이블').trigger('click')
+    const hintId = inBody('[name="key"]').attributes('aria-describedby')
+    expect(inBody(`#${hintId}`).text()).toBe(
+      'Glue 데이터 카탈로그의 테이블 이름(테이블 또는 DB.테이블)을 적습니다. Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.',
+    )
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await choiceInBody('checkbox', '삭제').trigger('click')
+    await inBody('[name="key"]').setValue('station_sales')
+    await inBody('[name="displayName"]').setValue('주유소 판매')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dialogAlert()).toBe('Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.')
+  })
+
   it('수정 대화상자는 지금 값으로 채워지고, 고친 값으로 수정한다', async () => {
     const renamed = { ...SALES, displayName: '판매 실적' }
     const fetchMock = fetchSequence(

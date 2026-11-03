@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.appdb.AppDatabaseService
 import kr.co.gscode.deployment.appdb.AppDatabaseStatus
 import kr.co.gscode.deployment.appdb.AppDbEnv
 import kr.co.gscode.deployment.argocd.JobContainerState
+import kr.co.gscode.deployment.datalake.DataLakeService
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.deploy.domain.BuildLogMasker
 import kr.co.gscode.deployment.deploy.service.DevAppDatabaseSettings
@@ -82,6 +83,7 @@ class AppDatabasePromoter(
     private val eventPublisher: ApplicationEventPublisher,
     private val transactionTemplate: TransactionTemplate,
     private val sharedDataService: SharedDataService,
+    private val dataLakeService: DataLakeService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val executor: ExecutorService =
@@ -136,13 +138,15 @@ class AppDatabasePromoter(
         val target = load(publishRequestId) ?: return
         if (target.step != PromotionStep.RESERVE_SPACE) return
 
-        // 1. 앱 DB 역할·접속 수단(멱등)과 심사한 release를 확인하고 새 공개 DB 몫을 예약합니다. 공용 데이터 권한도 먼저 줍니다.
+        // 1. 앱 DB 역할·접속 수단(멱등)과 심사한 release를 확인하고 새 공개 DB 몫을 예약합니다. 공용 데이터·Athena·오브젝트 스토리지 권한도 먼저 줍니다.
         val requested = requestedDataSources(publishRequestId)
         val sharedData = sharedDataService.releaseValue?.takeIf { sharedDataService.uses(target.app, requested) }
+        val dataLake = dataLakeService.releaseValue(target.appId)?.takeIf { dataLakeService.uses(target.app, requested) }
         val reserved =
             attempt(target, MESSAGE_RESERVE_FAILED) {
                 appDatabaseService.prepareApp(target.appId)
                 sharedDataService.prepare(target.app, requested)
+                dataLakeService.prepare(target.app, requested)
                 appDatabaseService.reserve(target.appId, AppDbEnv.PROD, publishRequestId = publishRequestId)
             } ?: return
         val previous = appDatabaseRepository.findActive(target.appId, AppDbEnv.PROD)
@@ -169,6 +173,7 @@ class AppDatabasePromoter(
                             it,
                             ReleaseDatabase(reserved.name, AppDbEnv.PROD.code),
                             sharedData,
+                            dataLake,
                         )
                     },
                 )
@@ -224,6 +229,7 @@ class AppDatabasePromoter(
             }
         log.info("공개 승인 전환을 마쳤습니다. projectId={} publishRequestId={}", target.appId, publishRequestId)
         quietly("공용 데이터 권한 맞추기", publishRequestId) { sharedDataService.syncGranted(target.appId) }
+        quietly("Athena·오브젝트 스토리지 권한 맞추기", publishRequestId) { dataLakeService.syncGranted(target.appId) }
         (retired + listOfNotNull(testDatabase)).forEach(::dropRetiredQuietly)
     }
 
@@ -349,8 +355,9 @@ class AppDatabasePromoter(
             request.failPromotion(error.take(MAX_ERROR_LENGTH))
             reviewResultNotifier.notifyPromotionFailed(request)
         }
-        // 1단계에서 먼저 준 공용 데이터 권한을 승인 전 상태(`granted_at`)로 되돌립니다. 실패하면 주기 정리가 다시 합니다.
+        // 1단계에서 먼저 준 공용 데이터·Athena·오브젝트 스토리지 권한을 승인 전 상태(`granted_at`)로 되돌립니다. 실패하면 주기 정리가 다시 합니다.
         quietly("공용 데이터 권한 되돌리기", publishRequestId) { sharedDataService.syncGranted(target.appId) }
+        quietly("Athena·오브젝트 스토리지 권한 되돌리기", publishRequestId) { dataLakeService.syncGranted(target.appId) }
     }
 
     /** 요청한 데이터 소스입니다. 트랜잭션 밖에서 쓰도록 읽어 둡니다(이름·종류·권한만 씀). */
