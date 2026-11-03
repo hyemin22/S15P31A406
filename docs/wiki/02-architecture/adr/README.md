@@ -54,3 +54,4 @@
 | [0038](0038-gsc-x-design-system.md) | 모든 프론트엔드의 UI를 GSC X 디자인 기준(x- 컴포넌트)으로 만든다 | 💬 제안 |
 
 | [0039](0039-stop-backup-restore-delete.md) | 중단 시 앱 DB 백업·삭제, 같은 이미지로 복구, 중단 90일 뒤 최종 삭제 | 사용자 요청으로 구현·MR 검토 전 |
+| [0040](0040-governance-rag-plan-review-local-embedding.md) | 거버넌스 RAG는 기획서를 기능별로 보안 검토해 FAIL이면 프로젝트 생성을 막고, 임베딩은 배포 백엔드 안의 로컬 모델로 만들어 pgvector에 둔다 | 💬 제안 |
