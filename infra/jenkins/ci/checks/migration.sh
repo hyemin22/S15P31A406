@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Verify 단계(검사 버전 policy-v1.1): policy-v1.0의 표준 템플릿 구조 검사(G-04)에
-# 앱 DB 마이그레이션 정적 검사(G-14, ADR 0035 14)를 더합니다. 사용자 코드를 실행하지 않고 파일만 읽습니다.
+# Verify 단계: 앱 DB 마이그레이션 정적 검사(G-14, ADR 0035 14)입니다. 사용자 코드를 실행하지 않고 파일만 읽습니다.
 # DB에 실제로 적용하는 검증은 확인용 배포의 마이그레이션 Job이 합니다.
 source "$(dirname "$0")/../lib.sh"
-
-structure_failed=0
-bash "$(dirname "$0")/policy-v1.0.sh" || structure_failed=1
 
 cd src
 violations=0
@@ -104,5 +100,4 @@ if [ "$violations" -gt 0 ]; then
   echo
   fail "앱 DB 마이그레이션 검사에서 위반 ${violations}건을 찾았습니다. 위 내용을 고친 뒤 다시 배포하세요."
 fi
-[ "$structure_failed" -eq 0 ] || exit 1
 log "앱 DB 마이그레이션 검사를 통과했습니다."

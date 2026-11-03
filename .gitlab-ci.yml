@@ -285,7 +285,7 @@ guardrail-tests:
           - deployment/backend/src/main/kotlin/**/*
           - infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
           - infra/jenkins/ci/{build,test,verify}.sh
-          - infra/jenkins/ci/policies/policy-v1.0.sh
+          - infra/jenkins/ci/checks/structure.sh
 
 # --- 이미지: Dockerfile을 고친 MR에서 운영 아키텍처(arm64)로 빌드되는지만 봅니다(올리지 않음) ----
 .image:
