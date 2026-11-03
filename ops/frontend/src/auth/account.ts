@@ -109,6 +109,7 @@ export async function logout(authBaseUrl = import.meta.env.VITE_AUTH_BASE_URL): 
     channel.postMessage('logout')
     channel.close()
   }
-  getSession().redirectToLogin()
+  // 직접 로그아웃했으니 다음에 로그인하는 사람을 이 화면으로 되돌리지 않습니다.
+  getSession().redirectToLogin(null)
   return true
 }

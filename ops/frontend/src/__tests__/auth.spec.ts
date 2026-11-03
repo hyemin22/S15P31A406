@@ -53,10 +53,32 @@ describe('로그인 확인', () => {
       'https://auth.example.invalid',
       'https://portal.example.invalid/',
       navigate,
+      () => 'https://admin.example.invalid/services',
     )
     await expect(target.accessToken()).rejects.toBeInstanceOf(LoginRequiredError)
-    expect(await checkAccess(target, home)).toBe(false)
-    expect(navigate).toHaveBeenCalledWith('https://portal.example.invalid/login')
+    expect(await checkAccess(target, { ...home, fullPath: '/services/12?tab=errors' })).toBe(false)
+    // 로그인한 뒤 열려던 화면으로 돌아오도록 그 주소를 continue로 넘깁니다(S15P31A406-431).
+    expect(navigate).toHaveBeenCalledWith(
+      'https://portal.example.invalid/login?continue=' +
+        encodeURIComponent('https://admin.example.invalid/services/12?tab=errors'),
+    )
+  })
+
+  it('돌아올 주소를 주지 않으면 지금 주소를, null이면 아무 주소도 넘기지 않는다', () => {
+    const navigate = vi.fn<(url: string) => void>()
+    const target = createSession(
+      'https://auth.example.invalid',
+      'https://portal.example.invalid',
+      navigate,
+      () => 'https://admin.example.invalid/notifications?page=2',
+    )
+    target.redirectToLogin()
+    expect(navigate).toHaveBeenLastCalledWith(
+      'https://portal.example.invalid/login?continue=' +
+        encodeURIComponent('https://admin.example.invalid/notifications?page=2'),
+    )
+    target.redirectToLogin(null)
+    expect(navigate).toHaveBeenLastCalledWith('https://portal.example.invalid/login')
   })
 
   it('인증 서버에 닿지 않아도 화면을 열지 않는다', async () => {
@@ -75,6 +97,72 @@ describe('로그인 확인', () => {
     const fetch = vi.spyOn(globalThis, 'fetch')
     expect(await checkAccess(createSession('', ''), home)).toBe(true)
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('다른 앱에서 로그아웃(S15P31A406-431)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  function watched(fetch: ReturnType<typeof vi.spyOn>) {
+    const navigate = vi.fn<(url: string) => void>()
+    const target = createSession(
+      'https://auth.example.invalid',
+      'https://portal.example.invalid',
+      navigate,
+      () => 'https://admin.example.invalid/services/3',
+    )
+    return { target, navigate, fetch, stop: target.watchLogout() }
+  }
+
+  it('탭이 다시 보일 때 세션이 끝났으면 토큰이 남아 있어도 로그인으로 보낸다', async () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: jwt(Date.now() + 900_000) } }))
+      .mockResolvedValue(new Response(null, { status: 401 }))
+    const { target, navigate, stop } = watched(fetch)
+    await target.accessToken()
+
+    // 방금 확인했으면 다시 부르지 않습니다.
+    window.dispatchEvent(new Event('focus'))
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(Date.now() + 31_000)
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce())
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(navigate).toHaveBeenCalledWith(
+      'https://portal.example.invalid/login?continue=' +
+        encodeURIComponent('https://admin.example.invalid/services/3'),
+    )
+    stop()
+  })
+
+  it('세션이 남아 있거나 인증 서버에 닿지 않으면 화면을 그대로 둔다', async () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: jwt(Date.now() + 900_000) } }))
+      .mockResolvedValueOnce(Response.json({ data: { accessToken: jwt(Date.now() + 900_000) } }))
+      .mockRejectedValue(new TypeError('network'))
+    const { target, navigate, stop } = watched(fetch)
+    await target.accessToken()
+
+    vi.setSystemTime(Date.now() + 31_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    // 다시 받은 토큰 처리가 끝날 때까지 기다립니다.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    vi.setSystemTime(Date.now() + 31_000)
+    window.dispatchEvent(new Event('focus'))
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(navigate).not.toHaveBeenCalled()
+
+    stop()
+    vi.setSystemTime(Date.now() + 31_000)
+    window.dispatchEvent(new Event('focus'))
+    expect(fetch).toHaveBeenCalledTimes(3)
   })
 })
 
