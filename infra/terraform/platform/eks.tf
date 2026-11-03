@@ -94,12 +94,8 @@ module "eks" {
     eks-pod-identity-agent = {
       before_compute = true
     }
-    aws-ebs-csi-driver = {
-      pod_identity_association = [{
-        role_arn        = module.ebs_csi_pod_identity.iam_role_arn
-        service_account = "ebs-csi-controller-sa"
-      }]
-    }
+    # aws-ebs-csi-driver는 지웠습니다. 플랫폼과 앱 모두 PVC를 쓰지 않는데(데이터는 RDS·S3) 컨트롤러 2개와 노드마다 데몬셋이
+    # 메모리 약 0.8Gi를 요청했습니다(S15P31A406-478). PVC가 필요해지면 애드온과 Pod Identity 역할을 다시 더합니다.
   }
 
   vpc_id     = module.vpc.vpc_id
@@ -129,15 +125,6 @@ module "eks" {
 # ---------------------------------------------------------------------------
 # Pod Identity: 클러스터 애드온·컨트롤러용 IAM 역할
 # ---------------------------------------------------------------------------
-
-module "ebs_csi_pod_identity" {
-  source  = "terraform-aws-modules/eks-pod-identity/aws"
-  version = "~> 2.0"
-
-  name = "${local.name}-ebs-csi"
-
-  attach_aws_ebs_csi_policy = true
-}
 
 # AWS Load Balancer Controller 자체는 Helm으로 설치합니다 (infra/helm 예정).
 # 여기서는 컨트롤러가 쓸 IAM 역할과 서비스 계정 연결만 만듭니다.
