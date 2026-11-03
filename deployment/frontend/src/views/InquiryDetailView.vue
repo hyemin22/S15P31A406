@@ -1,0 +1,323 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { getSession } from '@/auth/runtime'
+import {
+  closeInquiry,
+  getInquiry,
+  INQUIRY_STATUS,
+  INQUIRY_TYPES,
+  inquiryCategoryLabel,
+  inquiryTypeLabel,
+  processInquiry,
+  replyInquiry,
+  type InquiryDetail,
+  type InquiryStatus,
+  type InquiryType,
+} from '@/api/inquiry'
+import { ApiError } from '@/api/http'
+import { formatDateTime } from '@/lib/format'
+import { notify } from '@/components/x'
+import PageHeader from '@/components/common/PageHeader.vue'
+import SectionCard from '@/components/common/SectionCard.vue'
+
+// INQ-03 문의 상세(S15P31A406-434). 로그인한 사용자는 모두 읽고, 답은 작성자와 관리자, 닫기는 작성자,
+// 상태 · 문의 유형 변경은 관리자만 합니다. 실제 권한은 API가 다시 확인합니다.
+const props = defineProps<{ inquiryId: number }>()
+
+const REPLY_MAX = 4000
+/** 관리자가 고를 수 있는 다음 상태. 접수로 되돌릴 수는 없습니다. */
+const NEXT_STATUSES: InquiryStatus[] = ['IN_PROGRESS', 'NEED_INFO', 'ANSWERED', 'CLOSED']
+/** 이 상태로 바꿀 때는 답이 있어야 합니다. */
+const REPLY_REQUIRED: InquiryStatus[] = ['NEED_INFO', 'ANSWERED']
+
+const { info } = getSession()
+const isAdmin = info.value?.roles.includes('ADMIN') === true
+
+const inquiry = ref<InquiryDetail | null>(null)
+const notFound = ref(false)
+const loadError = ref('')
+const reply = ref('')
+const nextStatus = ref<InquiryStatus | undefined>(undefined)
+const nextType = ref<InquiryType | undefined>(undefined)
+const saving = ref(false)
+const saveError = ref('')
+const closeOpen = ref(false)
+
+const isAuthor = computed(
+  () => inquiry.value !== null && info.value?.memberId === String(inquiry.value.author.memberId),
+)
+const closed = computed(() => inquiry.value?.status === 'CLOSED')
+const canReply = computed(() => !closed.value && (isAuthor.value || isAdmin))
+
+const statusItems = computed(() =>
+  NEXT_STATUSES.filter((status) => status !== inquiry.value?.status).map((status) => ({
+    value: status,
+    text: INQUIRY_STATUS[status].label,
+  })),
+)
+const typeItems = computed(() =>
+  INQUIRY_TYPES.filter((item) => item.value !== inquiry.value?.inquiryType).map((item) => ({
+    value: item.value,
+    text: `${inquiryCategoryLabel(item.category)} · ${item.text}`,
+  })),
+)
+
+const rows = computed(() => {
+  const value = inquiry.value
+  if (!value) return []
+  return [
+    { label: '문의 번호', text: `#${value.inquiryId}` },
+    {
+      label: '분류',
+      text: `${inquiryCategoryLabel(value.category)} · ${inquiryTypeLabel(value.inquiryType)}`,
+    },
+    { label: '작성자', text: value.author.name },
+    { label: '접수 시각', text: formatDateTime(value.createdAt) },
+    { label: '접수 경로', text: value.source === 'MCP' ? 'AI 도구' : '포털' },
+    { label: '오류 코드', text: value.errorCode ?? '—' },
+    { label: '오류 메시지', text: value.errorMessage ?? '—' },
+  ]
+})
+
+async function load() {
+  notFound.value = false
+  loadError.value = ''
+  try {
+    inquiry.value = await getInquiry(props.inquiryId)
+  } catch (e) {
+    inquiry.value = null
+    if (e instanceof ApiError && e.status === 404) notFound.value = true
+    else loadError.value = '문의를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
+  }
+}
+
+watch(() => props.inquiryId, load, { immediate: true })
+
+/** 작성자는 답만, 관리자는 답 · 상태 · 문의 유형을 한 번에 남깁니다(INQ-04 · 06). */
+async function save() {
+  const text = reply.value.trim()
+  saveError.value = ''
+  if (nextStatus.value && REPLY_REQUIRED.includes(nextStatus.value) && !text) {
+    saveError.value = `${INQUIRY_STATUS[nextStatus.value].label}(으)로 바꾸려면 답을 함께 써 주세요.`
+    return
+  }
+  if (!text && !nextStatus.value && !nextType.value) {
+    saveError.value = '답을 써 주세요.'
+    return
+  }
+  saving.value = true
+  try {
+    inquiry.value = isAdmin
+      ? await processInquiry(props.inquiryId, {
+          status: nextStatus.value,
+          inquiryType: nextType.value,
+          reply: text || undefined,
+        })
+      : await replyInquiry(props.inquiryId, text)
+    reply.value = ''
+    nextStatus.value = undefined
+    nextType.value = undefined
+    notify({ text: '저장했습니다.', color: 'success' })
+  } catch (e) {
+    saveError.value =
+      e instanceof ApiError ? e.message : '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmClose() {
+  saving.value = true
+  saveError.value = ''
+  try {
+    inquiry.value = await closeInquiry(props.inquiryId)
+    notify({ text: '문의를 닫았습니다.', color: 'success' })
+  } catch (e) {
+    saveError.value =
+      e instanceof ApiError ? e.message : '문의를 닫지 못했습니다. 잠시 후 다시 시도해 주세요.'
+  } finally {
+    saving.value = false
+    closeOpen.value = false
+  }
+}
+</script>
+
+<template>
+  <PageHeader
+    :title="inquiry ? inquiry.title : '문의'"
+    :breadcrumbs="[{ label: '문의', to: { name: 'inquiry-list' } }]"
+  >
+    <template v-if="inquiry && isAuthor && !closed" #actions>
+      <x-button text="문의 닫기" :disabled="saving" @click="closeOpen = true" />
+    </template>
+  </PageHeader>
+
+  <SectionCard v-if="notFound">
+    <p>문의를 찾을 수 없습니다. 지워졌거나 볼 수 없는 문의입니다.</p>
+    <x-box auto-layout="row">
+      <x-button text="문의 목록으로" :to="{ name: 'inquiry-list' }" />
+    </x-box>
+  </SectionCard>
+  <p v-else-if="loadError" role="alert" class="inquiry-detail__error">{{ loadError }}</p>
+  <span v-else-if="!inquiry" role="status" class="sr-only">문의를 불러오는 중</span>
+
+  <template v-if="inquiry">
+    <SectionCard title="문의 정보">
+      <template #actions>
+        <x-status-badge
+          :color="INQUIRY_STATUS[inquiry.status].color"
+          :text="INQUIRY_STATUS[inquiry.status].label"
+        />
+      </template>
+      <x-form readonly label-width="short">
+        <x-form-item v-for="row in rows" :key="row.label" :label="row.label">
+          <span>{{ row.text }}</span>
+        </x-form-item>
+        <x-form-item label="관련 앱">
+          <RouterLink
+            v-if="inquiry.project"
+            :to="{ name: 'app-detail', params: { projectId: inquiry.project.projectId } }"
+          >
+            {{ inquiry.project.name }}
+          </RouterLink>
+          <span v-else class="x-fc--secondary">—</span>
+        </x-form-item>
+      </x-form>
+    </SectionCard>
+
+    <SectionCard title="내용">
+      <p class="hp-pre inquiry-detail__content">{{ inquiry.content }}</p>
+    </SectionCard>
+
+    <SectionCard :title="`답 ${inquiry.replyCount}`">
+      <ol v-if="inquiry.replies.length" class="inquiry-detail__replies">
+        <li
+          v-for="item in inquiry.replies"
+          :key="item.replyId"
+          class="inquiry-detail__reply"
+          :class="{ 'inquiry-detail__reply--system': item.system }"
+        >
+          <template v-if="item.system">
+            <x-icon icon="info-circle" size="xs" />
+            <span>{{ item.author.name }} · {{ item.content }}</span>
+            <span class="inquiry-detail__time">{{ formatDateTime(item.createdAt) }}</span>
+          </template>
+          <template v-else>
+            <x-box auto-layout="row" align="center" contents-gap="xsmall">
+              <b>{{ item.author.name }}</b>
+              <x-badge v-if="item.author.admin" size="small" color="primary" text="관리자" />
+              <span class="inquiry-detail__time">{{ formatDateTime(item.createdAt) }}</span>
+            </x-box>
+            <p class="hp-pre">{{ item.content }}</p>
+          </template>
+        </li>
+      </ol>
+      <p v-else class="x-fc--secondary">아직 답이 없습니다.</p>
+
+      <template v-if="canReply">
+        <x-box v-if="isAdmin" auto-layout="row" contents-gap="small" wrap>
+          <x-dropdown
+            v-model="nextStatus"
+            class="inquiry-detail__select"
+            :items="statusItems"
+            no-select
+            msg-no-select="상태 그대로"
+            placeholder="상태 그대로"
+            aria-label="상태 바꾸기"
+          />
+          <x-dropdown
+            v-model="nextType"
+            class="inquiry-detail__select"
+            :items="typeItems"
+            no-select
+            msg-no-select="문의 유형 그대로"
+            placeholder="문의 유형 그대로"
+            aria-label="문의 유형 바꾸기"
+          />
+        </x-box>
+        <x-text-area
+          v-model="reply"
+          :rows="4"
+          :maxlength="REPLY_MAX"
+          counter
+          aria-label="답"
+          :placeholder="
+            isAdmin
+              ? '처리 내용이나 추가로 필요한 정보를 써 주세요.'
+              : '관리자에게 덧붙일 내용을 써 주세요. 비밀값 · 회사 데이터 · 로그 원문은 넣지 마세요.'
+          "
+        />
+        <p v-if="saveError" role="alert" class="inquiry-detail__error">{{ saveError }}</p>
+        <x-box auto-layout="row" justify="end">
+          <x-button
+            shape="solid"
+            color="primary"
+            :text="isAdmin ? '저장' : '답 달기'"
+            :disabled="saving"
+            @click="save"
+          />
+        </x-box>
+      </template>
+      <x-box v-else-if="closed" auto-layout="row" align="center" contents-gap="small" wrap>
+        <span class="x-fc--secondary"
+          >종료된 문의입니다. 더 문의할 내용이 있으면 새 문의를 써 주세요.</span
+        >
+        <x-button size="small" text="새 문의 쓰기" :to="{ name: 'inquiry-new' }" />
+      </x-box>
+      <p v-else class="x-fc--secondary">작성자와 관리자만 답할 수 있습니다.</p>
+    </SectionCard>
+  </template>
+
+  <x-modal v-model:open="closeOpen" title="문의 닫기" alert block-outside>
+    <p>닫으면 다시 열 수 없고 답도 더 달 수 없습니다. 문의를 닫을까요?</p>
+    <template #action>
+      <x-button text="취소" @click="closeOpen = false" />
+      <x-button
+        shape="solid"
+        color="primary"
+        text="닫기"
+        :disabled="saving"
+        @click="confirmClose"
+      />
+    </template>
+  </x-modal>
+</template>
+
+<style scoped>
+.inquiry-detail__error {
+  color: var(--x-color-fg-error);
+}
+.inquiry-detail__content {
+  line-height: 22px;
+}
+.inquiry-detail__replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inquiry-detail__reply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
+  padding-bottom: var(--x-spacing-md);
+  border-bottom: var(--x-border-width-md) solid var(--x-color-border-base);
+}
+.inquiry-detail__reply--system {
+  flex-direction: row;
+  align-items: center;
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+}
+.inquiry-detail__select {
+  flex: none;
+  width: 280px;
+  max-width: 100%;
+}
+.inquiry-detail__time {
+  color: var(--x-color-fg-secondary);
+  font-size: 12px;
+}
+</style>
