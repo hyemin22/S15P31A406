@@ -52,7 +52,7 @@ data class AppDatabasePromotionStarted(
  * 승인은 요청을 PROMOTING으로 두고 202로 답하며, 트랜잭션이 커밋된 뒤 이 서비스가 단계를 차례로 진행합니다. 단계는 `publish_request.promotion_step`에 남깁니다.
  *
  * 1. `RESERVE_SPACE`: 앱 DB 역할·접속 수단을 확인하고 새 공개 DB 몫을 예약합니다(2차 차단). 모자라면 잠그지 않고 실패로 끝냅니다.
- *    요청에 공용 데이터(ADR 0040)가 있으면 공개 제한 계정에 그 권한을 먼저 줍니다. 새 pod가 뜰 때 접속할 수 있어야 하기 때문입니다.
+ *    요청에 공용 데이터(ADR 0041)가 있으면 공개 제한 계정에 그 권한을 먼저 줍니다. 새 pod가 뜰 때 접속할 수 있어야 하기 때문입니다.
  * 2. `LOCK_WRITES`: 이전 공개 DB가 있으면 쓰기를 잠급니다(읽기는 계속).
  * 3. `CLONE`: 새 공개 DB를 만들고 이전 공개 DB를 `pg_dump | pg_restore`로 복제합니다(첫 공개면 빈 DB).
  * 4. `MIGRATE`: 심사한 release의 `database`를 새 공개 DB(`env: prod`)로, 공용 데이터를 쓰면 `sharedData`도 함께 커밋합니다.

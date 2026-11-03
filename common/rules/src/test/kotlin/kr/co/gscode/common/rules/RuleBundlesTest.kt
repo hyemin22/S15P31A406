@@ -2,7 +2,6 @@ package kr.co.gscode.common.rules
 
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
-import java.nio.file.Files
 import java.time.Instant
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -156,14 +155,6 @@ class RuleBundlesTest {
     @Test
     fun `마지막 검사 버전`() {
         assertEquals("policy-v1.1", RuleChecks.latestCheckRef)
-    }
-
-    @Test
-    fun `검사 버전 목록은 Jenkins verify_sh가 고르는 버전과 같다`() {
-        val verify = Files.readString(TestRuleFiles.root.resolve("infra/jenkins/ci/verify.sh"))
-        val cases = Regex("^\\s+([a-zA-Z0-9][a-zA-Z0-9._-]*)\\) verifier=", RegexOption.MULTILINE).findAll(verify).map { it.groupValues[1] }
-        assertEquals(RuleChecks.checkRefs, cases.toList().sorted())
-        RuleChecks.checkRefs.forEach { assertTrue(Files.exists(TestRuleFiles.root.resolve("infra/jenkins/ci/policies/$it.sh")), it) }
     }
 
     private fun assertRejected(

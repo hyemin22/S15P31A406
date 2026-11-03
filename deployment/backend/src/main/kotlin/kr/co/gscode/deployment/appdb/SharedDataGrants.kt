@@ -5,7 +5,7 @@ import org.slf4j.LoggerFactory
 import java.sql.Connection
 
 /**
- * 공용 데이터 DB(회사 데이터, [ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md))에서 앱의 공개 제한 계정
+ * 공용 데이터 DB(회사 데이터, [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md))에서 앱의 공개 제한 계정
  * `app-<앱 ID>.prod-rw`가 읽을 수 있는 테이블을 원하는 모양으로 맞춥니다. 공용 데이터 DB는 읽기 전용이라 `SELECT`만 주고,
  * 확인용 계정(`dev-*`)에는 주지 않습니다.
  *

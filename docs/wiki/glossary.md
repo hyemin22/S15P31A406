@@ -15,7 +15,7 @@
 | 공개 요청 / 배포 승인 | 개발 배포에서 확인한 버전을 운영에 올려 달라는 요청과, 승인자가 이를 판정하는 단계. "공개 심사"라고도 합니다. 앱마다 진행 중인 심사는 하나뿐이고, 심사 중에는 개발 배포를 할 수 없습니다. |
 | 공개 범위 | 공개 주소(운영)를 열 수 있는 대상. 공개 요청마다 사내 전체·부서·사용자 중 하나 이상을 새로 고르고, 앱에는 가장 최근에 승인된 요청의 범위가 적용됩니다. 승인자·관리자와 담당 현업자는 공개 범위와 상관없이 늘 열 수 있고, 확인용 주소에는 적용하지 않습니다(S15P31A406-418). 그 전에는 공개된 앱을 로그인한 사내 사용자 모두에게 열었습니다(S15P31A406-239). |
 | 승격 | 승인된 개발 pod로 공개 주소의 라우팅을 바꿔 운영 pod로 쓰는 것. 이전 운영 pod는 삭제합니다. |
-| 공용 데이터 DB | (제안) 관리자가 회사 데이터를 테이블로 두는 공용 RDS 안의 읽기 전용 DB(`gscode_data`). 데이터 소스(공용 PostgreSQL, 테이블명, 읽기)로 등록하고, 공개 승인된 앱의 공개 pod만 읽습니다. 확인용 pod는 쓰지 못합니다([ADR 0040](02-architecture/adr/0040-shared-data-database.md)). |
+| 공용 데이터 DB | (제안) 관리자가 회사 데이터를 테이블로 두는 공용 RDS 안의 읽기 전용 DB(`gscode_data`). 데이터 소스(공용 PostgreSQL, 테이블명, 읽기)로 등록하고, 공개 승인된 앱의 공개 pod만 읽습니다. 확인용 pod는 쓰지 못합니다([ADR 0041](02-architecture/adr/0041-shared-data-database.md)). |
 | 앱 전용 DB (공개 DB / 테스트 DB) | (제안) 현업자 앱이 데이터를 저장하는 공용 RDS 안의 앱별 DB. 공개 주소의 pod가 쓰는 공개 DB와, 확인용 배포마다 공개 DB를 복제해 만드는 테스트 DB가 있습니다. 공개 승인 때 공개 DB를 새로 복제해 마이그레이션한 뒤 전환합니다([ADR 0035](02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md)). |
 | 배포 정의 저장소 | 앱마다 지금 떠 있는 release와 개발·공개 주소가 가리킬 release를 적어 두는 GitLab 저장소(`gscode-deploy-manifests`). 배포 플랫폼만 커밋하고 Argo CD가 클러스터에 반영합니다 ([ADR 0014](02-architecture/adr/0014-gitops-deploy-repo-argocd.md)). |
 | Nginx 정적 게이트웨이 | 모든 정적 앱이 함께 쓰는 Nginx. Envoy Gateway가 인증을 마친 요청을 받아 비공개 S3의 정적 파일을 제공합니다 ([ADR 0015](02-architecture/adr/0015-envoy-gateway-nginx-static-gateway.md)). |

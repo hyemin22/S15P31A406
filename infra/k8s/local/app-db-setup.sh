@@ -2,7 +2,7 @@
 # 로컬 E2E에서 앱 전용 DB(ADR 0035 9절)를 쓸 수 있게 준비합니다. 여러 번 실행해도 결과가 같습니다.
 # - 루트 compose의 PostgreSQL에 DB 제공 계정 gscode_app_provisioner를 비밀번호 로그인으로 만들고(rds_iam 없음),
 #   PUBLIC의 CONNECT·TEMP를 회수합니다. DB 변경 0010 「운영 계정 SQL」의 로컬판입니다.
-# - 공용 데이터 DB gscode_data(회사 데이터 자리, ADR 0040)와 소유 역할 gscode_data_owner, 예시 테이블 sample_station_sales를 만들고
+# - 공용 데이터 DB gscode_data(회사 데이터 자리, ADR 0041)와 소유 역할 gscode_data_owner, 예시 테이블 sample_station_sales를 만들고
 #   DB 제공 계정이 앱 역할에 읽기(SELECT)만 나눠 줄 수 있게 합니다(WITH GRANT OPTION, 공용 데이터 DB는 읽기 전용). 예시 데이터는 지어낸 값입니다.
 # - SeaweedFS에 이전 공개 DB 백업 버킷(운영의 운영 관리 버킷 자리)을 만듭니다.
 # - .env에 앱 DB 키를 넣고 APP_DB_ENABLED=true로 바꿉니다. 비밀값(APP_DB_PROVISIONER_PASSWORD, APP_DB_LOCAL_PASSWORD_KEY)은
@@ -94,7 +94,7 @@ else
 fi
 
 # --- 공용 데이터 DB -------------------------------------------------------------
-# ADR 0040 「운영 계정 SQL」의 로컬판입니다. 이미 있으면 권한만 다시 맞춥니다. 실제 회사 데이터는 넣지 않습니다.
+# ADR 0041 「운영 계정 SQL」의 로컬판입니다. 이미 있으면 권한만 다시 맞춥니다. 실제 회사 데이터는 넣지 않습니다.
 SHARED_DATA_DB=$(env_value APP_DB_SHARED_DATA_DATABASE)
 log "공용 데이터 DB $SHARED_DATA_DB"
 case "$SHARED_DATA_DB" in

@@ -33,7 +33,7 @@ class AppDatabaseService(
         val tools: PgTools,
         val backups: AppDbBackupStore,
         val workloadAccess: AppDbWorkloadAccess,
-        /** 공용 데이터 DB 권한입니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)). DB 이름을 설정하지 않으면 null입니다. */
+        /** 공용 데이터 DB 권한입니다([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). DB 이름을 설정하지 않으면 null입니다. */
         val sharedData: SharedDataGrants? = null,
     )
 
@@ -193,7 +193,7 @@ class AppDatabaseService(
             runtime.provisioner.dropDatabase(database.name)
             repository.markDropped(database.id, AppDatabaseStatus.entries.toSet() - AppDatabaseStatus.DROPPED, null)
         }
-        // 다른 DB에 권한이 남은 역할은 지울 수 없으므로 공용 데이터 권한부터 거둡니다(ADR 0040).
+        // 다른 DB에 권한이 남은 역할은 지울 수 없으므로 공용 데이터 권한부터 거둡니다(ADR 0041).
         runtime.sharedData?.revokeAll(appId)
         runtime.provisioner.dropRoles(appId)
         runtime.workloadAccess.revoke(appId)

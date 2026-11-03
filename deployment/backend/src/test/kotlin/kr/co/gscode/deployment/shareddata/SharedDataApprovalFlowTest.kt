@@ -44,7 +44,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * 공용 데이터 DB 테이블을 데이터 소스로 앱에 연결하는 흐름(ADR 0040)을 실제 PostgreSQL 16에서 봅니다.
+ * 공용 데이터 DB 테이블을 데이터 소스로 앱에 연결하는 흐름(ADR 0041)을 실제 PostgreSQL 16에서 봅니다.
  * 앱 DB가 없는 앱의 공개 승인(APR-03) → 공개 제한 계정 권한·공개 release의 `sharedData`·`app.yaml`의 `sharedData: true`,
  * 운영 관리의 권한 회수(`granted_at` 비움) → 주기 정리로 권한 회수, 관리자 등록(DS-02)의 테이블·읽기 전용 확인을 확인합니다.
  */

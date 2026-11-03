@@ -247,7 +247,7 @@ class AppDbProvisioner(
         private val DRAIN_POLL: Duration = Duration.ofMillis(200)
 
         /**
-         * 역할별 연결 한도(7절)입니다. 공개 제한 계정은 공용 데이터 DB 연결(pod마다 하나 더, ADR 0040)까지 쓰므로
+         * 역할별 연결 한도(7절)입니다. 공개 제한 계정은 공용 데이터 DB 연결(pod마다 하나 더, ADR 0041)까지 쓰므로
          * pod 1 + 롤링 재시작 중 새 pod 1에 연결 둘씩과 SQL 콘솔 1을 더해 5입니다.
          */
         fun connectionLimit(

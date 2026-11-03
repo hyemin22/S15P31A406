@@ -99,7 +99,7 @@ class ApprovalService(
      * 공개 주소를 그 pod로 돌리는 라우팅 변경은 배포 정의 저장소 커밋입니다([DeployManifestService.promote]). 커밋에 실패하면 승인을 되돌리고
      * ERR-COMMON-07(502)로 응답합니다.
      * 승인한 데이터 소스에 공용 데이터 DB 테이블이 있으면 공개 제한 계정에 그 권한을 주고 공개 release에 공용 데이터 DB를 적습니다
-     * ([SharedDataService.applyToProd], [ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)). 확인용 pod는 받지 않습니다.
+     * ([SharedDataService.applyToProd], [ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). 확인용 pod는 받지 않습니다.
      * 판정 결과는 같은 트랜잭션에서 요청자와 앱 담당자에게 플랫폼 알림으로 남기고, 커밋된 뒤 Teams·Outlook으로도 보냅니다([ReviewResultNotifier]).
      *
      * 지금 공개된 버전과 같은 버전의 요청(S15P31A406-423)은 코드가 그대로이므로 이미지·release를 바꾸지 않고(승격 커밋 없음), 승인한 요청의

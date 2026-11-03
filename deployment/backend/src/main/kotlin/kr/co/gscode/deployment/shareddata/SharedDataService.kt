@@ -30,7 +30,7 @@ data class SharedDataChanged(
 )
 
 /**
- * 공용 데이터 DB(회사 데이터)의 테이블을 데이터 소스로 앱에 연결합니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)).
+ * 공용 데이터 DB(회사 데이터)의 테이블을 데이터 소스로 앱에 연결합니다([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)).
  *
  * - 대상 데이터 소스: 공용 PostgreSQL(`SHARED_RDBMS`)이고 테이블명(`key`)이 있으며 「앱 전용 DB」 권한이 없는 것입니다.
  *   공용 데이터 DB는 읽기 전용이라 세부 권한은 「읽기」뿐이고(등록에서 막음), 앱은 그 테이블을 `SELECT`만 합니다.
@@ -234,7 +234,7 @@ class SharedDataService(
                 .map { checkNotNull(it.key) }
                 .toSet()
 
-        /** 공용 데이터 DB는 읽기 전용이라 공용 데이터 데이터 소스에 줄 수 있는 세부 권한은 「읽기」뿐입니다(ADR 0040). */
+        /** 공용 데이터 DB는 읽기 전용이라 공용 데이터 데이터 소스에 줄 수 있는 세부 권한은 「읽기」뿐입니다(ADR 0041). */
         val ALLOWED_PERMISSIONS: Set<DataSourcePermission> = setOf(DataSourcePermission.READ)
     }
 }

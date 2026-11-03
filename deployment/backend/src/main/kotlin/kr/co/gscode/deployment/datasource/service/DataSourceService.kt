@@ -68,7 +68,7 @@ class DataSourceService(
     /**
      * DS-03 데이터 소스 수정. 모든 값을 새로 받은 값으로 바꿉니다.
      * 앱이 쓰고 있는 데이터 소스도 고칠 수 있습니다. 중복·테이블 확인은 등록과 같습니다(ERR-DS-02·04).
-     * 공용 데이터 테이블의 이름을 바꾸면 그 데이터 소스를 승인받은 앱의 실제 DB 권한도 주기 정리에서 바뀝니다(ADR 0040).
+     * 공용 데이터 테이블의 이름을 바꾸면 그 데이터 소스를 승인받은 앱의 실제 DB 권한도 주기 정리에서 바뀝니다(ADR 0041).
      */
     @Transactional
     fun update(
@@ -142,7 +142,7 @@ class DataSourceService(
     }
 
     /**
-     * 테이블명이 있는 공용 PostgreSQL(앱 전용 DB 권한 없음)은 공용 데이터 DB의 테이블입니다([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)).
+     * 테이블명이 있는 공용 PostgreSQL(앱 전용 DB 권한 없음)은 공용 데이터 DB의 테이블입니다([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)).
      * 공용 데이터 DB는 읽기 전용이라 세부 권한은 「읽기」만 받고(`error.fields`의 `permissions`), 기능이 켜져 있으면 스키마 `public`에
      * 그 테이블이 있어야 합니다(`error.fields`의 `key`). 둘 다 400입니다.
      */

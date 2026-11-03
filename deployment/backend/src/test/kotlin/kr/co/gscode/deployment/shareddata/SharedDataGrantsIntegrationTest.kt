@@ -29,7 +29,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * 공용 데이터 DB 권한([SharedDataGrants], ADR 0040)을 실제 PostgreSQL 16에서 봅니다. 로컬 E2E처럼 비밀번호 경로이고,
+ * 공용 데이터 DB 권한([SharedDataGrants], ADR 0041)을 실제 PostgreSQL 16에서 봅니다. 로컬 E2E처럼 비밀번호 경로이고,
  * 앱 역할로 직접 접속해 받은 테이블만 읽고 쓰기는 못 하는지, 확인용 계정은 접속하지 못하는지 확인합니다.
  */
 @IntegrationTest

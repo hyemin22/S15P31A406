@@ -73,7 +73,7 @@ val AppType.isStatic: Boolean
  * `app.yaml`. 포트·헬스체크·리소스는 차트 기본값을 씁니다.
  * [appDatabase]가 true면 라우팅 차트가 앱 DB용 ServiceAccount 넷을 만듭니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3절).
  * [sharedData]가 true면 앱 DB가 없어도 공용 데이터 DB에 접속할 공개 제한 계정 ServiceAccount(`prod-rw`)를 만듭니다
- * ([ADR 0040](docs/wiki/02-architecture/adr/0040-shared-data-database.md)).
+ * ([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)).
  * 둘 다 한 번 켜면 끄지 않습니다. false면 줄을 쓰지 않아 쓰지 않는 앱의 파일은 그대로입니다.
  */
 data class AppManifest(
@@ -126,7 +126,7 @@ data class ReleaseDatabase(
 )
 
 /**
- * release가 쓰는 공용 데이터 DB입니다(`sharedData: {database}`, ADR 0040). 공용 데이터 권한을 받은 공개 release에만 적고,
+ * release가 쓰는 공용 데이터 DB입니다(`sharedData: {database}`, ADR 0041). 공용 데이터 권한을 받은 공개 release에만 적고,
  * 앱 차트는 그 pod를 공개 제한 계정(`prod-rw`)으로 띄워 공용 데이터 DB 접속 환경 변수를 넣습니다.
  */
 data class ReleaseSharedData(
@@ -138,7 +138,7 @@ data class ReleaseSharedData(
  * [replicas]는 운영 관리가 실행을 멈출 때만 0으로 적고, 비어 있으면 앱 차트 기본값(1)입니다.
  * [envKeys]·[envVersion]은 앱 환경 변수의 이름(쉼표로 이음)과 버전이고 값은 적지 않습니다(ADR 0034). 변수가 없으면 비어 있습니다.
  * [database]는 앱 DB를 쓰는 release만 적습니다(ADR 0035). 앱 차트가 DB 환경 변수와 PreSync 마이그레이션 Job을 그립니다.
- * [sharedData]는 공용 데이터 권한을 받은 공개 release만 적습니다(ADR 0040). 확인용 배포의 release에는 적지 않습니다.
+ * [sharedData]는 공용 데이터 권한을 받은 공개 release만 적습니다(ADR 0041). 확인용 배포의 release에는 적지 않습니다.
  */
 data class ReleaseManifest(
     val release: String,

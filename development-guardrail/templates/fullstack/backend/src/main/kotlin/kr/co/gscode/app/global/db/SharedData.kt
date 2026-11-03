@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 
 /**
- * 회사 데이터가 있는 공용 데이터 DB 연결입니다(ADR 0040). 앱 전용 DB(JPA)와 다른 DB입니다.
+ * 회사 데이터가 있는 공용 데이터 DB 연결입니다(ADR 0041). 앱 전용 DB(JPA)와 다른 DB입니다.
  *
  * - 배포 플랫폼은 공개 요청이 승인된 공개 pod에만 `GSCODE_SHARED_DATA_URL`·`USERNAME`(로컬은 `PASSWORD`)을 넣습니다.
  *   확인용 배포와 로컬 실행에는 값이 없으므로 [isAvailable]이 false이고 [jdbcClient]는 [SharedDataUnavailableException]을 던집니다.

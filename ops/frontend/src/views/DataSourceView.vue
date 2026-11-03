@@ -79,7 +79,7 @@ const keyMaxLength = computed(() =>
 )
 // 공용 PostgreSQL에 앱 전용 DB 권한만 주면 테이블명을 비워 둘 수 있습니다.
 const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
-// 테이블명이 있는 공용 PostgreSQL은 공용 데이터 DB의 테이블입니다(ADR 0040). 앱 전용 DB 권한이 섞이면 이전 방식이라 빼고 봅니다.
+// 테이블명이 있는 공용 PostgreSQL은 공용 데이터 DB의 테이블입니다(ADR 0041). 앱 전용 DB 권한이 섞이면 이전 방식이라 빼고 봅니다.
 // 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 받습니다.
 const isSharedDataTable = computed(
   () =>

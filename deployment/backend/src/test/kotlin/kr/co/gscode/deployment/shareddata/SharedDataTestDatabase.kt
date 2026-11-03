@@ -6,7 +6,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * 테스트 컨테이너에 DB 제공 계정과 공용 데이터 DB를 만듭니다. ADR 0040 「운영 계정 SQL」과 같은 순서이고, 컨테이너는 테스트 전체가 함께 쓰므로
+ * 테스트 컨테이너에 DB 제공 계정과 공용 데이터 DB를 만듭니다. ADR 0041 「운영 계정 SQL」과 같은 순서이고, 컨테이너는 테스트 전체가 함께 쓰므로
  * 이미 있으면 그대로 둡니다. 테이블은 공용 데이터 소유 역할로 만들어 DB 제공 계정이 기본 권한으로 `SELECT`를 `WITH GRANT OPTION`으로 받게 합니다.
  */
 object SharedDataTestDatabase {

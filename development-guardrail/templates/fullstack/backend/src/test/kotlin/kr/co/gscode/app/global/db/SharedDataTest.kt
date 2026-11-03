@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * 공용 데이터 DB 연결(ADR 0040)은 접속 정보가 있는 pod에서만 쓰는 읽기 전용 연결이고, 앱 DB(DataSource) 자동 구성을 건드리지 않습니다. Docker가 없으면 건너뜁니다.
+ * 공용 데이터 DB 연결(ADR 0041)은 접속 정보가 있는 pod에서만 쓰는 읽기 전용 연결이고, 앱 DB(DataSource) 자동 구성을 건드리지 않습니다. Docker가 없으면 건너뜁니다.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class SharedDataTest {
