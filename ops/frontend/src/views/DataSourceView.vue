@@ -67,8 +67,11 @@ const dataSchema = ref('')
 // 관리자가 고른 형식. null이면 원문으로 판별한 형식을 씁니다.
 const chosenFormat = ref<DataSchemaFormat | null>(null)
 const submitting = ref(false)
-// 수정할 때 데이터 모양 원문을 상세(DS-05)로 읽는 동안은 저장하지 않습니다.
+// 수정할 때 데이터 모양 원문을 상세(DS-05)로 읽는 동안이나 읽지 못했으면 저장하지 않습니다.
+// 빈 원문으로 저장하면 서버에 있던 원문이 지워집니다.
 const detailLoading = ref(false)
+const detailFailed = ref(false)
+let detailRequest = 0
 const fieldErrors = ref<Partial<Record<FormField, string>>>({})
 const formError = ref<string | null>(null)
 
@@ -125,18 +128,22 @@ async function openForm(source: DataSource | null) {
   notice.value = null
   conflict.value = null
   formOpen.value = true
+  // 창을 닫고 다른 데이터 소스를 열면 앞 요청의 응답·완료는 버립니다.
+  const request = ++detailRequest
+  detailLoading.value = false
+  detailFailed.value = false
   if (!source?.dataSchemaFormat) return
   detailLoading.value = true
   try {
     const detail = await getDataSource(source.dataSourceId)
-    if (editing.value === source) fillForm(detail, detail.dataSchema)
+    if (request === detailRequest) fillForm(detail, detail.dataSchema)
   } catch (error) {
-    formError.value = errorMessage(
-      error,
-      '데이터 소스를 찾을 수 없습니다. 목록을 새로고침해 주세요.',
-    )
+    if (request !== detailRequest) return
+    detailFailed.value = true
+    const reason = errorMessage(error, '데이터 소스를 찾을 수 없습니다. 목록을 새로고침해 주세요.')
+    formError.value = `${reason} 저장한 데이터 모양을 불러오지 못해 지금은 저장할 수 없습니다. 창을 닫고 다시 열어 주세요.`
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -231,7 +238,7 @@ function showServerFieldErrors(error: unknown): boolean {
 }
 
 async function submit() {
-  if (submitting.value || detailLoading.value) return
+  if (submitting.value || detailLoading.value || detailFailed.value) return
   formError.value = null
   if (!validate()) return
   submitting.value = true
@@ -525,7 +532,7 @@ async function confirmDelete() {
               name="dataSchema"
               class="ds-form__schema"
               :rows="8"
-              :disabled="detailLoading"
+              :disabled="detailLoading || detailFailed"
               :placeholder="
                 detailLoading
                   ? '저장한 데이터 모양을 불러오는 중입니다…'
@@ -559,7 +566,7 @@ async function confirmDelete() {
         shape="solid"
         color="primary"
         :text="editing ? '저장' : '등록'"
-        :disabled="submitting || detailLoading"
+        :disabled="submitting || detailLoading || detailFailed"
       />
     </template>
   </x-modal>

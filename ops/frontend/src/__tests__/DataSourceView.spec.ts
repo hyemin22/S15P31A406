@@ -428,6 +428,54 @@ describe('DataSourceView', () => {
     expect(choiceInBody('radio', 'JSON Schema').element.checked).toBe(true)
   })
 
+  it('상세(DS-05)를 불러오지 못하면 데이터 모양 원문이 지워지지 않도록 저장을 막는다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [NEWS] }),
+      errorResponse(500, 'ERR-COMMON-99', '서버 오류가 발생했습니다.'),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="뉴스 보고서 수정"]').trigger('click')
+    await flushPromises()
+
+    expect(dialogAlert()).toContain('저장한 데이터 모양을 불러오지 못해 지금은 저장할 수 없습니다.')
+    expect(buttonInBody('저장').attributes('disabled')).toBeDefined()
+    await inBody('#data-source-form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('앞서 연 데이터 소스의 상세가 늦게 와도 지금 연 창의 원문을 받기 전에는 저장할 수 없다', async () => {
+    const WEATHER: DataSource = {
+      ...NEWS,
+      dataSourceId: 5,
+      key: 'gscode-report-bucket/weather/',
+      path: 'weather/',
+      displayName: '날씨 보고서',
+    }
+    const answers: ((response: Response) => void)[] = []
+    const fetchMock = fetchSequence(Response.json({ data: [NEWS, WEATHER] }))
+    fetchMock.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="뉴스 보고서 수정"]').trigger('click')
+    await flushPromises()
+    await buttonInBody('취소').trigger('click')
+    await wrapper.get('button[aria-label="날씨 보고서 수정"]').trigger('click')
+    await flushPromises()
+    // 뉴스 보고서의 상세가 늦게 옵니다. 날씨 보고서의 원문은 아직 오지 않았습니다.
+    answers[0]?.(Response.json({ data: { ...NEWS, dataSchema: JSON_SCHEMA } }))
+    await flushPromises()
+
+    expect(inBody('[name="key"]').element).toHaveProperty('value', 'gscode-report-bucket/weather/')
+    expect(buttonInBody('저장').attributes('disabled')).toBeDefined()
+
+    answers[1]?.(Response.json({ data: { ...WEATHER, dataSchema: JSON_SCHEMA } }))
+    await flushPromises()
+    expect(inBody('[name="dataSchema"]').element).toHaveProperty('value', JSON_SCHEMA)
+    expect(buttonInBody('저장').attributes('disabled')).toBeUndefined()
+  })
+
   it('같은 테이블명이 있으면(409) 서버의 안내를 대화상자에 보여 주고 창을 닫지 않는다', async () => {
     const wrapper = await mountView(
       fetchSequence(
