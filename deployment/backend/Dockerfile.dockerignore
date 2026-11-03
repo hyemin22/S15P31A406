@@ -22,6 +22,7 @@
 !tools/start-launcher/Install-GSCode*.cmd
 !tools/start-launcher/windows/*.ps1
 !tools/start-launcher/windows/*.psm1
+!tools/start-launcher/launcher.json
 !development-guardrail/plugins/**/*.json
 !development-guardrail/plugins/**/*.md
 !development-guardrail/plugins/**/*.ps1

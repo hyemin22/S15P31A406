@@ -111,9 +111,16 @@ class ServiceQueryRepository(
                     .distinct()
                     .map { it.name }
         }
-        filter.types?.let {
-            conditions += "b.type IN (:types)"
-            params["types"] = it.map(AppType::name)
+        // 앱 DB를 쓰는 FE_BE 앱은 「프론트엔드 + 백엔드 + DB」(FE_BE_DB)로 거릅니다(S15P31A406-476).
+        filter.types?.let { types ->
+            conditions +=
+                types.joinToString(" OR ", "(", ")") {
+                    when (it) {
+                        AppType.FE_BE -> "(b.type = 'FE_BE' AND NOT b.uses_app_database)"
+                        AppType.FE_BE_DB -> "b.uses_app_database"
+                        else -> "b.type = '${it.name}'"
+                    }
+                }
         }
         filter.reviewing?.let { conditions += if (it) "b.reviewing" else "NOT b.reviewing" }
         filter.inactive?.let { conditions += if (it) "b.inactive" else "NOT b.inactive" }
@@ -166,16 +173,25 @@ class ServiceQueryRepository(
                 ),
             appHealth = HealthState.valueOf(getString("app_health")),
             healthChecked = getBoolean("health_checked"),
+            usesAppDatabase = getBoolean("uses_app_database"),
         )
 
     private companion object {
-        /** 앱마다 파생 상태와 앱 단위 헬스를 붙인 기본 행. 필터는 이 행 위에서 겁니다. */
+        /**
+         * 앱마다 파생 상태와 앱 단위 헬스를 붙인 기본 행. 필터는 이 행 위에서 겁니다.
+         * `uses_app_database`는 앱 데이터를 저장하는 앱인지입니다. 지난 `FE_BE_DB`이거나, 앱 전용 DB·테이블 데이터 소스
+         * (공용 RDBMS의 `PRIVATE_APP_TABLE` 권한)가 있는 `FE_BE`입니다(S15P31A406-476).
+         */
         val BASE =
             """
             WITH base AS (
               SELECT a.app_id, a.name, a.type::text AS type, a.status::text AS status, a.develop_image_name, a.deploy_image_name,
                      a.last_accessed_at, a.owner_id, l.reviewing, l.inactive,
-                     ops_app_health(a.app_id) AS app_health, ops_app_health_checked(a.app_id) AS health_checked
+                     ops_app_health(a.app_id) AS app_health, ops_app_health_checked(a.app_id) AS health_checked,
+                     a.type = 'FE_BE_DB' OR (a.type = 'FE_BE' AND EXISTS (
+                       SELECT 1 FROM app_data_source ads JOIN data_source ds ON ds.data_source_id = ads.data_source_id
+                       WHERE ads.app_id = a.app_id AND ds.target = 'SHARED_RDBMS' AND 'PRIVATE_APP_TABLE' = ANY (ds.permission)
+                     )) AS uses_app_database
               FROM ops_app_lifecycle(:today) l
               JOIN app a ON a.app_id = l.app_id
             )

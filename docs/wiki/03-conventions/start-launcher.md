@@ -2,6 +2,8 @@
 
 관련: S15P31A406-214·107·109, [ADR 0027](../02-architecture/adr/0027-windows-start-launcher.md).
 
+> Tray 전환 1단계(S15P31A406-460): [ADR 0045](../02-architecture/adr/0045-tray-host-and-pglite-local-runtime.md)에 단일 프로세스·브라우저/IPC 규약을, [PGlite 검증 도구](../../../tools/pglite-probe/README.md)에 JDBC 호환성 결과를 기록합니다. 현재 설치·실행 절차는 아래 PowerShell 도우미를 따릅니다. Tray·JDK·Node·PGlite 설치 통합은 후속 단계입니다.
+
 ## 공통 Windows 설치 프로그램 (S15P31A406-412)
 
 새 포털의 「GSCode 설치 프로그램 다운로드」는 로그인 후 `format=exe`로 공통 NSIS 설치기를 받습니다. 받은 `GSCode-Setup-<도우미 버전>.exe`를 실행하면 시작 화면에서 기존 GSCode 설치를 자동으로 확인합니다.
