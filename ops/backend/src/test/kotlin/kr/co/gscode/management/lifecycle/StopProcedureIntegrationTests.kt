@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.management.OpsIntegrationTest
 import kr.co.gscode.management.app.domain.AppStatus
 import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.health.service.AppHealthService
 import kr.co.gscode.management.lifecycle.backup.AppBackup
 import kr.co.gscode.management.lifecycle.backup.FakeAppBackup
 import kr.co.gscode.management.lifecycle.client.DeploymentRuntimeClient
@@ -67,6 +68,9 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
     @Autowired
     lateinit var progress: ExecutionProgress
 
+    @Autowired
+    lateinit var appHealthService: AppHealthService
+
     private val clock = Clock.fixed(Instant.parse("2026-10-20T01:00:00Z"), ZoneId.of("Asia/Seoul"))
 
     /** 배포 플랫폼·백업 가짜가 받은 호출을 순서대로 남긴다. */
@@ -126,6 +130,22 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                 "DROPPED",
                 jdbcTemplate.queryForObject("SELECT status::text FROM app_database WHERE app_id = ?", String::class.java, appId),
             )
+        }
+
+        @Test
+        fun `중단을 마치면 헬스 기록을 지워 다시 운영될 때 기동 중부터 시작한다`() {
+            val appId = databaseApp()
+            // 장애 알림까지 보낸 PROD 헬스 기록
+            jdbcTemplate.update(
+                "INSERT INTO app_health (app_id, env, health, consecutive_failures, changed_at, alert_sent) " +
+                    "VALUES (?, 'PROD', 'UNHEALTHY', 5, now(), true)",
+                appId,
+            )
+
+            stop(appId)
+
+            assertEquals(AppStatus.STOPPED, status(appId))
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM app_health WHERE app_id = ?", Int::class.java, appId))
         }
 
         @Test
@@ -339,6 +359,27 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `담당자가 운영을 중지하면 담당자에게만 사유·폐기 예정일과 다시 공개 요청하는 할 일을 알린다`() {
+            val appId = insertApp(prod = true)
+
+            stop(appId, actorId = ownerId)
+
+            assertEquals(
+                listOf(
+                    Notice(
+                        ownerId,
+                        "[중단] app-1",
+                        "담당자가 운영을 중지했습니다.\n사유: 미사용\n" +
+                            "앱 DB는 S3에 백업한 뒤 삭제했습니다(앱 DB가 없는 앱은 해당 없음).\n삭제 예정일: 2027-01-18\n" +
+                            "할 일: 다시 운영하려면 확인용 배포를 한 뒤 공개 요청을 내고 승인을 받으세요. " +
+                            "중단 중에 확인용 배포를 하면 삭제 예정일이 그날부터 90일 뒤로 미뤄집니다.",
+                    ),
+                ),
+                notices(),
+            )
+        }
+
+        @Test
         fun `자동 중지가 끝나면 담당자와 관리자에게 무응답 중지를 알린다`() {
             autoStopTarget()
 
@@ -482,6 +523,7 @@ class StopProcedureIntegrationTests : OpsIntegrationTest() {
                     clock,
                     backup,
                     progress,
+                    appHealthService,
                 ),
             ),
             { it.run() },

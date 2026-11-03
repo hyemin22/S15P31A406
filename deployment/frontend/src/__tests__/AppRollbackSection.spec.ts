@@ -8,7 +8,7 @@ vi.mock('@/auth/runtime', () => ({
 }))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
 import type { Rollback, RollbackVersions } from '../api/rollback'
@@ -91,8 +91,19 @@ async function mountSection(fetchMock: ReturnType<typeof fetchFor>) {
     props: { project: PROJECT },
     attachTo: document.body,
   })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
+}
+
+const mounted: VueWrapper[] = []
+
+/** 띄운 카드를 모두 내린 뒤 body를 비웁니다. DOM만 비우면 살아 있는 카드가 다시 그려지다 사라진 노드를 만나 오류가 납니다. */
+function unmountAll() {
+  mounted.splice(0).forEach((wrapper) => {
+    if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
+  })
+  document.body.innerHTML = ''
 }
 
 function rollbackBodies(fetchMock: ReturnType<typeof fetchFor>) {
@@ -107,8 +118,8 @@ function confirmButton() {
 
 afterEach(() => {
   vi.useRealTimers()
+  unmountAll()
   vi.unstubAllGlobals()
-  document.body.innerHTML = ''
 })
 
 describe('AppRollbackSection', () => {

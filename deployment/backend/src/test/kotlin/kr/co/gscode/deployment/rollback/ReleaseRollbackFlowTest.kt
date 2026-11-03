@@ -137,6 +137,16 @@ class ReleaseRollbackFlowTest(
             status { isConflict() }
             jsonPath("$.error.code") { value("ERR-DEP-17") }
         }
+        // 담당자 운영 중지(PROJ-16)도 운영 관리를 부르기 전에 받지 않습니다.
+        mockMvc
+            .post("/api/v1/projects/$projectId/stop") {
+                auth(ownerId)
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"reason": "그만 운영합니다"}"""
+            }.andExpect {
+                status { isConflict() }
+                jsonPath("$.error.code") { value("ERR-DEP-17") }
+            }
         rollback(versionA).andExpect {
             status { isConflict() }
             jsonPath("$.error.code") { value("ERR-DEP-17") }

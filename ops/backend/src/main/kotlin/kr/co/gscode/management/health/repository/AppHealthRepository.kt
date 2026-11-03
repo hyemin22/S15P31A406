@@ -5,6 +5,7 @@ import kr.co.gscode.management.health.domain.AppHealth
 import kr.co.gscode.management.health.domain.AppHealthId
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
 interface AppHealthRepository : JpaRepository<AppHealth, AppHealthId> {
@@ -14,6 +15,11 @@ interface AppHealthRepository : JpaRepository<AppHealth, AppHealthId> {
 
     /** 앱의 모든 환경의 헬스 행을 읽습니다. */
     fun findAllByIdAppId(appId: Long): List<AppHealth>
+
+    /** 앱의 모든 환경의 헬스 행을 지웁니다. 중단을 마칠 때 부릅니다. */
+    @Modifying
+    @Query("DELETE FROM AppHealth h WHERE h.id.appId = :appId")
+    fun deleteAllByAppId(appId: Long): Int
 
     /** 여러 앱의 헬스 행을 한 번에 읽습니다(목록의 환경별 헬스). */
     fun findAllByIdAppIdIn(appIds: Collection<Long>): List<AppHealth>

@@ -20,7 +20,7 @@ vi.mock('../api/appDatabase', () => ({
 vi.mock('../api/rollback', () => ({ getRollbackVersions: () => new Promise(() => {}) }))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import type { ProjectDetail } from '../api/project'
 import router from '../router'
@@ -91,8 +91,22 @@ async function mountView(fetchMock: ReturnType<typeof fetchFor>) {
     global: { plugins: [router] },
     attachTo: document.body,
   })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
+}
+
+const mounted: VueWrapper[] = []
+
+/**
+ * 띄운 화면을 모두 내린 뒤 body를 비웁니다.
+ * DOM만 비우면 살아 있는 화면이 세션 변경에 다시 그려지다 사라진 노드를 만나 오류가 납니다.
+ */
+function unmountAll() {
+  mounted.splice(0).forEach((wrapper) => {
+    if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
+  })
+  document.body.innerHTML = ''
 }
 
 /** 서버가 있는 앱의 환경 변수 카드가 부르는 ENV-01 응답(비어 있음) */
@@ -141,7 +155,7 @@ async function setDialogValue(selector: string, value: string) {
 afterEach(() => {
   sessionInfo.value = { memberId: '11', roles: ['DEVELOPER'] }
   vi.unstubAllGlobals()
-  document.body.innerHTML = ''
+  unmountAll()
 })
 
 describe('AppDetailView', () => {
@@ -199,7 +213,7 @@ describe('AppDetailView', () => {
   it('담당자가 아니면 수정 버튼이 없고, 관리자는 있다', async () => {
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     expect(editButton(await mountView(fetchFor()))).toBeUndefined()
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
     expect(editButton(await mountView(fetchFor()))).toBeDefined()
@@ -255,7 +269,7 @@ describe('AppDetailView', () => {
   it('담당 현업자에게 이관 링크를 보여 주고, 담당자가 아니면 이관 · 삭제 카드가 없다', async () => {
     const owner = await mountView(fetchFor())
     expect(owner.find('a[href="/projects/3/transfer"]').text()).toBe('이관')
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     const other = await mountView(fetchFor())
@@ -266,7 +280,7 @@ describe('AppDetailView', () => {
     // 같은 버전으로도 공개 범위 · 사용 데이터를 바꾸려고 요청할 수 있습니다(S15P31A406-423).
     const same = await mountView(fetchFor())
     expect(same.find('a[href="/projects/3/publish"]').text()).toBe('전체 공개 요청하기')
-    document.body.innerHTML = ''
+    unmountAll()
 
     const newer = vi.fn<typeof fetch>(async () =>
       jsonResponse(200, {
@@ -322,12 +336,12 @@ describe('AppDetailView', () => {
     )!
     expect(open.textContent).toContain('대시보드 접속하기')
     expect(open.target).toBe('')
-    document.body.innerHTML = ''
+    unmountAll()
 
     for (const type of ['FE_BE', 'FE_BE_DB'] as const) {
       const webApp = headerActions(await mountProject({ type }))
       expect(webApp.textContent).toContain('웹앱 접속하기')
-      document.body.innerHTML = ''
+      unmountAll()
     }
     expect(headerActions(await mountProject({ type: 'FE_ONLY' })).textContent).toContain(
       '대시보드 접속하기',
@@ -441,7 +455,7 @@ describe('AppDetailView', () => {
     expect(header.querySelector('a[href="/projects/3/dev-deploy"]')).toBeNull()
     expect(wrapper.find('a[href="/projects/3/dev-deploy"]').text()).toBe('다시 배포')
     expect(wrapper.text()).not.toContain('화면을 플랫폼에서 확인하기')
-    expect(wrapper.text()).not.toContain('비공개 전환하기')
+    expect(wrapper.text()).not.toContain('운영 중지하기')
   })
 
   it('제목 옆 주 버튼과 내 앱 관리 버튼은 같은 일에 같은 아이콘을 글자 앞에 둔다', async () => {
@@ -496,7 +510,7 @@ describe('AppDetailView', () => {
       developImageName: null,
     })
     expect(headerActions(developing).querySelectorAll('a, button')).toHaveLength(0)
-    document.body.innerHTML = ''
+    unmountAll()
 
     const operating = headerActions(await mountView(fetchFor()))
     expect(operating.querySelectorAll('a, button')).toHaveLength(1)
@@ -531,13 +545,13 @@ describe('AppDetailView', () => {
       for (const path of ['repository', 'dev-deploy', 'publish']) {
         expect(wrapper.find(`a[href="/projects/3/${path}"]`).exists()).toBe(false)
       }
-      expect(wrapper.text()).not.toContain('비공개 전환하기')
+      expect(wrapper.text()).not.toContain('운영 중지하기')
       // 제목 옆에는 관리자 수정 버튼만 둡니다.
       const header = headerActions(wrapper)
       expect([...header.querySelectorAll('a, button')].map((el) => el.textContent?.trim())).toEqual(
         ['수정'],
       )
-      document.body.innerHTML = ''
+      unmountAll()
     }
 
     const repo = (await mountView(fetchFor())).find(
@@ -550,7 +564,7 @@ describe('AppDetailView', () => {
   it('확인용 배포를 마친 만드는 중 앱의 단계 배지를 확인용 배포 완료로 부른다', async () => {
     const devDeployed = await mountProject({ status: 'DEVELOPING', deployImageName: null })
     expect(devDeployed.find('.x-badge').text()).toBe('확인용 배포 완료')
-    document.body.innerHTML = ''
+    unmountAll()
 
     const before = await mountProject({
       status: 'DEVELOPING',
@@ -560,13 +574,95 @@ describe('AppDetailView', () => {
     expect(before.find('.x-badge').text()).toBe('만드는 중')
   })
 
-  it('공개된 앱의 내 앱 관리에 준비 중인 비공개 전환 버튼을 누를 수 없게 둔다', async () => {
-    const wrapper = await mountView(fetchFor())
+  it('공개된 앱의 내 앱 관리에서 사유를 적어 운영 중지를 시작하고, 진행 중이면 안내하고 다시 누를 수 없게 한다', async () => {
+    let stopping = false
+    const stopBodies: unknown[] = []
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === '/api/v1/projects/3/stop' && init?.method === 'POST') {
+        stopBodies.push(JSON.parse(String(init.body)))
+        stopping = true
+        return jsonResponse(202, {
+          data: { projectId: 3, eventId: 41, startedAt: '2026-11-03T10:00:00+09:00' },
+        })
+      }
+      return jsonResponse(200, { data: { ...PROJECT, stopping } })
+    })
+    const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
 
-    const unpublish = wrapper.findAll('button').find((b) => b.text() === '비공개 전환하기')!
-    expect(unpublish.attributes('aria-disabled')).toBe('true')
-    const noteId = unpublish.attributes('aria-describedby')!
-    expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('준비 중')
+    const stopButton = wrapper.findAll('button').find((b) => b.text() === '운영 중지하기')!
+    expect(stopButton.attributes('aria-disabled')).toBeUndefined()
+    await stopButton.trigger('click')
+    await flushPromises()
+
+    const submit = document.querySelector<HTMLButtonElement>('button[form=app-stop-form]')!
+    expect(document.body.textContent).toContain('판매량 대시보드의 운영을 중지할까요?')
+    expect(submit.disabled).toBe(true)
+    const reason = document.querySelector<HTMLTextAreaElement>('#app-stop-reason')!
+    reason.value = '업무 종료'
+    reason.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(submit.disabled).toBe(false)
+    submit.click()
+    await flushPromises()
+
+    expect(stopBodies).toEqual([{ reason: '업무 종료' }])
+    expect(wrapper.text()).toContain('운영을 중지하고 있습니다')
+    const disabled = wrapper.findAll('button').find((b) => b.text() === '운영 중지하기')!
+    expect(disabled.attributes('aria-disabled')).toBe('true')
+    const noteId = disabled.attributes('aria-describedby')!
+    expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('운영 중지가 진행 중입니다')
+  })
+
+  it('운영 중지가 실패하면 창을 닫지 않고 서버 이유를 보여 준다', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === '/api/v1/projects/3/stop' && init?.method === 'POST') {
+        return jsonResponse(502, {
+          error: { code: 'ERR-COMMON-07', message: '외부 시스템 연동에 실패했습니다.' },
+        })
+      }
+      return jsonResponse(200, { data: PROJECT })
+    })
+    const wrapper = await mountView(fetchMock as unknown as ReturnType<typeof fetchFor>)
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '운영 중지하기')!
+      .trigger('click')
+    await flushPromises()
+    const reason = document.querySelector<HTMLTextAreaElement>('#app-stop-reason')!
+    reason.value = '업무 종료'
+    reason.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('button[form=app-stop-form]')!.click()
+    await flushPromises()
+
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(
+      '외부 시스템 연동에 실패했습니다.',
+    )
+    expect(document.querySelector('button[form=app-stop-form]')).not.toBeNull()
+  })
+
+  it('담당자가 운영을 중지한 앱이면 중지 사유와 다시 배포해 공개 요청하는 할 일을 보여 준다', async () => {
+    const wrapper = await mountProject({
+      status: 'STOPPED',
+      stop: {
+        stoppedAt: '2026-11-01T10:00:00+09:00',
+        byAdmin: false,
+        byOwner: true,
+        reason: '업무 종료',
+        disposeOn: '2027-01-30',
+        redeployed: false,
+      },
+    })
+
+    const notice = wrapper.get('.notice-box--warning')
+    expect(notice.text()).toContain('운영을 중지한 앱입니다')
+    expect(notice.text()).toContain('중지 사유 업무 종료')
+    expect(notice.text()).toContain('확인용 배포를 다시 합니다')
+    expect(notice.text()).not.toContain('문제를 고친 뒤')
+    const header = headerActions(wrapper).querySelector('a[href="/projects/3/dev-deploy"]')
+    expect(header?.textContent?.trim()).toBe('다시 배포')
+    expect(wrapper.text()).not.toContain('운영 중지하기')
   })
 
   it('위치 표시 첫 항목은 제작자에게 앱 만들기, 다른 사람에게 앱 스토어로 둔다', async () => {
@@ -623,13 +719,13 @@ describe('AppDetailView', () => {
     it('단계 배지를 승인 대기로 부르고, 운영 중인 앱의 업데이트 심사도 승인 대기다', async () => {
       const developing = await mountProject(UNDER_REVIEW)
       expect(developing.find('.x-badge').text()).toBe('승인 대기')
-      document.body.innerHTML = ''
+      unmountAll()
 
       const operating = await mountProject({
         pendingPublishRequest: UNDER_REVIEW.pendingPublishRequest!,
       })
       expect(operating.find('.x-badge').text()).toBe('승인 대기')
-      document.body.innerHTML = ''
+      unmountAll()
 
       // 중지된 앱은 요청이 남아 있어도 대시보드처럼 중지로 봅니다.
       const stopped = await mountProject({
@@ -742,14 +838,14 @@ describe('AppDetailView', () => {
       )!
       expect(notice.textContent?.trim()).toBe('공개 심사 중입니다')
       expect(notice.disabled).toBe(true)
-      document.body.innerHTML = ''
+      unmountAll()
 
       for (const roles of [['DEVELOPER'], ['ADMIN']]) {
         sessionInfo.value = { memberId: '99', roles }
         const other = await mountProject(UNDER_REVIEW)
         expect(withdrawButtons(other)).toHaveLength(0)
         expect(other.find('.x-badge').text()).toBe('승인 대기')
-        document.body.innerHTML = ''
+        unmountAll()
       }
     })
   })
@@ -797,12 +893,12 @@ describe('AppDetailView', () => {
     expect(owner.findAll('h3').map((h) => h.text())).toContain('환경 변수')
     expect(owner.text()).toContain('화면만 있는 앱은 환경 변수를 쓸 수 없습니다')
     expect(fetchMock.mock.calls.every(([input]) => !String(input).endsWith('/env'))).toBe(true)
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['DEVELOPER'] }
     const visitor = await mountProject({ type: 'FE_BE' })
     expect(visitor.findAll('h3').map((h) => h.text())).not.toContain('환경 변수')
-    document.body.innerHTML = ''
+    unmountAll()
 
     sessionInfo.value = { memberId: '99', roles: ['ADMIN'] }
     const admin = await mountProject({ type: 'FE_BE' })

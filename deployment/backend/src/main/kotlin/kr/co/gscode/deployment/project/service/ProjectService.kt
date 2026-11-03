@@ -462,6 +462,7 @@ class ProjectService(
      * 앱마다 승인 대기 요청은 하나뿐입니다(uk_publish_request_app_pending). 마지막 심사 결과는 판정이 끝난 요청 중 가장 최근 것입니다.
      * 새로 만든 앱은 요청이 없으므로 찾지 않습니다. `favorite`는 [memberId]가 즐겨찾기했는지입니다.
      * 중단된 앱의 중단 정보(`stop`, S15P31A406-399)는 담당자와 관리자에게만 줍니다. 관리자가 적은 사유가 들어 있기 때문입니다.
+     * 운영 중인 앱의 중지가 진행 중인지(`stopping`, S15P31A406-240)도 담당자와 관리자에게만 줍니다.
      * 일부 공개 대상(`accessScopeTargets`, S15P31A406-424)도 담당자와 관리자에게만 줍니다.
      */
     private fun detail(
@@ -481,6 +482,7 @@ class ProjectService(
                 ?.takeIf { app.status == AppStatus.STOPPED && isOwnerOrAdmin(app, memberId) }
                 ?.let(appStopRepository::find)
                 ?.copy(redeployed = isDevRunning(app)),
+        stopping = app.status == AppStatus.OPERATING && isOwnerOrAdmin(app, memberId) && appCleanupGuard.isStopping(app),
         accessScope = app.id?.let(accessScopes::type) ?: AccessScopeType.COMPANY_WIDE,
         accessScopeTargets = app.id?.takeIf { isOwnerOrAdmin(app, memberId) }?.let(accessScopes::targets),
     )

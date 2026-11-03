@@ -959,6 +959,7 @@ class McpApiTest(
                 "create_project",
                 "get_project",
                 "update_project",
+                "stop_project",
                 "get_my_dashboard",
                 "create_repository",
                 "list_branches",

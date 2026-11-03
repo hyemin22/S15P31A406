@@ -41,10 +41,16 @@ class AppCleanupGuard(
     /** 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱인지 봅니다. 중지를 마친(`STOPPED`) 앱은 아닙니다. */
     fun isInCleanup(app: App): Boolean = app.status in CLEANUP_STATUSES || runningOperation(checkNotNull(app.id)) != null
 
+    /** 운영 관리의 중지 작업(관리자 OPS-06·담당자 INT-14·자동 중지)이 진행 중인지 봅니다(S15P31A406-240). */
+    fun isStopping(app: App): Boolean = runningOperation(checkNotNull(app.id)) == STOP
+
     private fun runningOperation(appId: Long): String? =
         jdbcTemplate.queryForObject("SELECT ops_app_current_operation(?)", String::class.java, appId)
 
     private companion object {
         val CLEANUP_STATUSES = setOf(AppStatus.ARCHIVED)
+
+        /** `ops_app_current_operation`이 돌려주는 중지 작업 이름 */
+        const val STOP = "STOP"
     }
 }
