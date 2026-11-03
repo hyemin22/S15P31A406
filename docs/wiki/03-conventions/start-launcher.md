@@ -23,7 +23,7 @@ NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주�
 
 ### 릴리스 CI
 
-GitLab CI가 원본 ZIP 생성 → NSIS 빌드·검증 → 비공개 S3 발행을 수행합니다. master의 관련 변경은 자동, 일반 서비스 변경은 수동 launcher-build 버튼으로 실행합니다. 설치기 전용 버킷의 `launchers/production/<버전>/<원본 ZIP SHA-256>/`에 저장하고 서버는 자기 묶음에 맞는 EXE를 읽습니다. [설정·다운로드 흐름](../../../tools/start-launcher/ci/README.md)을 참고하세요. 실제 운영 버킷명·Runner 권한 확인과 업로드·코드 서명은 미완료입니다.
+GitLab CI가 원본 ZIP 생성 → NSIS 빌드·검증 → 비공개 S3 발행을 수행합니다. master의 관련 변경은 자동, 일반 서비스 변경은 수동 launcher-build 버튼으로 실행합니다. 설치기 전용 버킷의 `launchers/production/<버전>/<원본 ZIP SHA-256>/`에 저장하고 서버는 자기 묶음에 맞는 EXE를 읽습니다. [설정·다운로드 흐름](../../../tools/start-launcher/ci/README.md)을 참고하세요. 운영 버킷(`gscode-launcher`)과 CI·서버 권한은 Terraform으로 적용했고(S15P31A406-450), 실제 업로드 확인과 코드 서명은 미완료입니다.
 
 ### 로컬 빌드와 서버 연결
 

@@ -398,9 +398,11 @@ Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `m
 
 | 변수 | 값 | 마스킹 |
 | --- | --- | --- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM 사용자 `gscode-platform-ci`(Terraform `platform-ci.tf`, 플랫폼 이미지 저장소 Push만)의 액세스 키. `aws iam create-access-key`로 발급해 변수에만 둡니다 | ✔ |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM 사용자 `gscode-platform-ci`(Terraform `platform-ci.tf`, 플랫폼 이미지 저장소 Push, 가이드 버킷 `rules/` 업로드, 설치기 버킷 `launchers/production/` 발행만)의 액세스 키. `aws iam create-access-key`로 발급해 변수에만 둡니다 | ✔ |
 | `ECR_REGISTRY` | `terraform output -raw ecr_registry` | |
 | `DEPLOY_REPO_TOKEN` | 배포 정의 저장소의 Project Access Token `gscode-platform-ci`(Maintainer, `write_repository`). `master` 보호 브랜치에 push할 수 있어야 합니다 | ✔ |
+| `RULES_BUCKET` | 가이드 버킷 이름(`terraform output -json s3_buckets`의 `guides`). 개발 규칙 업로드(10-6) | |
+| `LAUNCHER_S3_BUCKET` | 설치기 버킷 이름(`terraform output -raw launcher_bucket`, `gscode-launcher`). 차트 `global.aws.launcherBucket`과 같아야 합니다. 나머지 `LAUNCHER_*` 주소 변수는 [설치기 CI 문서](../../../tools/start-launcher/ci/README.md)를 따릅니다 | |
 
 - 되돌리기: 배포 정의 저장소에서 `platform/values.yaml`의 태그를 이전 값으로 커밋하면 Argo CD가 그 이미지로 돌아갑니다.
 - 전체를 다시 배포하려면 `master`에서 파이프라인을 수동 실행합니다(Build → Pipelines → Run pipeline). 이미 있는 이미지는 다시 만들지 않습니다.
@@ -521,7 +523,7 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 개발 규칙은 master에 병합될 때 GitLab CI `upload-rules`가 가이드 버킷(Terraform `s3_buckets`의 `guides`, 차트 값 `global.aws.guidesBucket`)의 `rules/`에 올립니다([ADR 0040](../02-architecture/adr/0040-rules-from-git-separate-from-jenkins.md)). 올리기 전에는 배포 플랫폼의 `get_rules`·`get_rule`이 503 `ERR-RULE-06`(개발 규칙이 아직 준비되지 않음)으로 답합니다([API 명세](../02-architecture/api-spec.md#개발-규칙-조회-구현-계약-s15p31a406-170)). 배포는 규칙과 상관없이 동작합니다.
 
-> **상태**: 운영은 2026-10-27에 이전 방식의 첫 묶음 `policy-v1.0`(`current.json`, `policies/`)을 발행했습니다(S15P31A406-280). `rules/`로 바꾼 뒤(S15P31A406-436·437) 이전 객체는 사람이 지웁니다.
+> **상태**: 운영은 2026-10-27에 이전 방식의 첫 묶음 `policy-v1.0`(`current.json`, `policies/`)을 발행했습니다(S15P31A406-280). `rules/`로 바꾼 뒤(S15P31A406-436·437) 이전 객체는 사람이 지웁니다. 2026-11-03 아래 1·2를 마쳤습니다(S15P31A406-450).
 
 1. Terraform을 적용해 CI 계정(`gscode-platform-ci`)에 `rules/` 쓰기 권한(`rules-upload`)을 줍니다(4단계와 같은 승인 절차).
 2. GitLab CI/CD 변수에 `RULES_BUCKET`(가이드 버킷 이름, 보호)을 넣습니다. AWS 키는 release와 같은 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`를 씁니다.
