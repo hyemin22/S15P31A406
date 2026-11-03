@@ -635,17 +635,18 @@ class McpApiTest(
     }
 
     @Test
-    fun `실제 MCP 호출로 규칙 요약과 같은 버전의 원문을 읽는다`() {
+    fun `실제 MCP 호출로 규칙 요약과 원문을 읽고 이전 플러그인이 넘기는 버전은 무시한다`() {
         val rules = tool("get_rules", """{"projectType":"frontend"}""")
         assertFalse(rules.path("isError").asBoolean(), rules.toString())
-        val version =
+        assertTrue(
             rules
                 .path("structuredContent")
                 .path("data")
                 .path("policySetVersion")
-                .asString()
-        assertEquals("policy-test", version)
-        val rule = tool("get_rule", """{"ruleId":"G-01","policySetVersion":"$version"}""")
+                .isMissingNode,
+        )
+        assertFalse(tool("get_rule", """{"ruleId":"G-01"}""").path("isError").asBoolean())
+        val rule = tool("get_rule", """{"ruleId":"G-01","policySetVersion":"policy-v1.3"}""")
         assertFalse(rule.path("isError").asBoolean(), rule.toString())
         assertTrue(
             rule
@@ -659,7 +660,7 @@ class McpApiTest(
     }
 
     @Test
-    fun `첫 규칙 묶음을 발행하기 전이면 다시 부르지 말고 관리자에게 문의하라고 알린다`() {
+    fun `규칙이 아직 올라가지 않았으면 다시 부르지 말고 관리자에게 문의하라고 알린다`() {
         rules.objects.clear()
         val result = tool("get_rules", """{"projectType":"frontend"}""")
         assertTrue(result.path("isError").asBoolean(), result.toString())

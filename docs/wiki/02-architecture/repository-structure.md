@@ -17,7 +17,7 @@
 │   ├── auth-token/           # 플랫폼 JWT 공통 모듈: 역할·클레임·검증·사용자 정보, 테스트용 토큰 발급기 — 추가됨
 │   ├── db/                   # 공통 DB 스키마 원본 schema.sql: 인증·배포·운영 관리 전체 DDL. Gradle 프로젝트가 아니라 파일만 둠 (ADR 0026) — 추가됨
 │   ├── notification-webhook/ # 외부 알림 공통 모듈: Teams·Outlook 워크플로 웹훅 발송, 커밋 뒤 비동기 발송·재시도. 운영 관리·배포 플랫폼이 씀 — 추가됨
-│   └── rules/                # 개발 규칙 묶음 공통 모듈: 규칙 파일 형식·검증, S3 묶음 읽기·발행, 검사 버전 (ADR 0025) — 추가됨
+│   └── rules/                # 개발 규칙 공통 모듈: 규칙 파일 형식·검증, S3 rules/ 읽기·업로드 (ADR 0040) — 추가됨
 ├── auth/                     # 인증 서버: OIDC, JWT, Redis 세션 (포트 8082, Dockerfile 포함) — 추가됨
 ├── ops/                      # 운영 관리 (모니터링, 활용도 분석, Lifecycle) — 추가됨
 │   ├── frontend/             #   Vue 3 + TypeScript + Vite, Vue Router, Pinia (포트 5173)

@@ -52,7 +52,7 @@ class RuleBundles(
      */
     fun validate(
         files: List<RuleFile>,
-        version: String,
+        version: String? = null,
     ): List<RuleResponse> {
         if (files.size !in 1..MAX_FILES) throw RuleFormatException("규칙 파일은 1개 이상 ${MAX_FILES}개 이하여야 합니다.")
         val ids = mutableSetOf<String>()

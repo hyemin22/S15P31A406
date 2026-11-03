@@ -16,7 +16,7 @@
 
 ## 도구와 자료
 
-실제 계약은 mcp-tools.md와 플랫폼 도구 스키마를 따른다. 유사 앱은 search_similar_projects 결과를 초안 참고로 제시하며 별도 재사용 설문을 강제하지 않는다. 자료 목록은 found / none / forbidden / unavailable을 구분하고 접근 허가와 분리한다. get_rules의 실제 성공과 policySetVersion 보존, list_templates의 templateId, check_project_name의 사용 가능한 domain이 생성 전 필수다.
+실제 계약은 mcp-tools.md와 플랫폼 도구 스키마를 따른다. 유사 앱은 search_similar_projects 결과를 초안 참고로 제시하며 별도 재사용 설문을 강제하지 않는다. 자료 목록은 found / none / forbidden / unavailable을 구분하고 접근 허가와 분리한다. get_rules의 실제 성공과 규칙 ID·버전 보존, list_templates의 templateId, check_project_name의 사용 가능한 domain이 생성 전 필수다.
 
 자료 미승인·목록 조회 실패는 생성 요청 자체를 막지 않지만 실제 자료 연결은 승인 전 진행하지 않는다. dataSourceIds는 생성 때 보내지 않고 후보를 PLAN에 보존한다. 인증키·영속 저장·서버 권한 검사가 필요하면 해당 조건에 맞는 템플릿을 제안한다. 샘플 화면으로 대체하려면 중요한 변경으로 설명해 확인받는다.
 

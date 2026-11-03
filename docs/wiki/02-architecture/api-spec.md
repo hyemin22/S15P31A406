@@ -356,8 +356,8 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 Windows 시작 도우미·플러그인 ZIP. 파일 다운로드이므로 MCP 제외(S15P31A406-214). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
-| RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 현재 개발 규칙(G-01~)의 목록과 요약, 규칙 묶음 버전을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
-| RULE-02 | 개발 규칙 상세 | GET | `/api/v1/rules/{ruleId}?policySetVersion={}` | 로그인 | 필수 | `get_rule` | 규칙 하나의 원문, 지키는 예시와 어기는 예시, 고치는 방법을 조회한다. |
+| RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 지금 개발 규칙(G-01~)의 목록과 요약을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
+| RULE-02 | 개발 규칙 상세 | GET | `/api/v1/rules/{ruleId}` | 로그인 | 필수 | `get_rule` | 지금 규칙 하나의 원문, 지키는 예시와 어기는 예시, 고치는 방법을 조회한다. 이전 플러그인이 넘기는 `policySetVersion`은 무시한다. |
 
 #### 시작 도우미 다운로드 구현 계약 (S15P31A406-214)
 
@@ -368,44 +368,42 @@ GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, plat
 
 #### 개발 규칙 조회 구현 계약 (S15P31A406-170)
 
-규칙의 원본은 운영 관리에서 발행한 규칙 묶음이고, 첫 묶음은 가드레일 저장소의 `development-guardrail/policies/`에서 올렸습니다([ADR 0025](adr/0025-rules-managed-in-ops-check-ref.md)). 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다. 배포 백엔드가 원본을 어디에 올려 두고 읽는지(S3 등)와 새 규칙 묶음을 적용하는 방법은 구현(S15P31A406-169)에서 정하며, 이 계약은 저장 위치와 관계없이 같습니다.
+규칙의 원본은 플랫폼 Git 저장소의 `development-guardrail/policies/`이고, master에 병합되면 CI가 S3에 올립니다([ADR 0040](adr/0040-rules-from-git-separate-from-jenkins.md), S15P31A406-436). 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다.
 
-- **규칙 묶음 버전 `policySetVersion`**: 중앙에 올린 규칙 묶음의 이름(예: `policy-v1.2`)입니다. RULE-01은 지금 적용 중인 묶음을 돌려주고, RULE-02는 RULE-01이 준 버전으로 조회합니다. 이전 버전도 조회할 수 있어야 하므로 올린 묶음은 남기고, 관리자가 운영 관리에서 지운 지난 묶음(OPS-19)만 ERR-RULE-02로 찾을 수 없습니다. 배포를 요청하면 Jenkins도 같은 버전으로 판정합니다.
+- **규칙 버전은 없습니다.** RULE-01·02는 지금 올라가 있는 규칙을 돌려줍니다. 이력은 Git이 남기며, 지금 규칙이 어느 커밋인지는 운영 관리 「개발 규칙」에서 봅니다. 이전 플러그인이 RULE-02에 `policySetVersion`을 넘겨도 무시합니다(MCP 입력에는 호환용으로 남김).
+- **개발 규칙은 배포와 상관이 없습니다.** AI 에이전트가 개발하는 동안 읽는 안내이고, 배포 요청(DEP-01)은 규칙을 읽지 않으며 Jenkins에도 규칙을 넘기지 않습니다. Jenkins는 `infra/jenkins`에 정의된 검사를 늘 모두 실행합니다.
 - **`projectType`**: `frontend` 또는 `fullstack`입니다. 사용자 저장소의 `gscode.yaml` `type`과 같은 값이라 대문자 열거형 규칙의 예외입니다. 기획 중에는 프로젝트 ID가 없고, 프로젝트를 만든 뒤에도 사용자 저장소에는 `type`만 있으므로 `projectId`는 받지 않습니다. 값이 없거나 다르면 ERR-COMMON-01입니다.
 - **탐지 방법은 주지 않습니다.** 응답에는 규칙 문장, 이유, 예시, 고치는 방법만 담고, 검사가 위반을 찾는 방법(정규식, 검사 대상 파일, 기준값)은 담지 않습니다. 탐지 방법을 알면 AI가 검사를 피하는 코드를 쓸 수 있기 때문입니다.
-- **조회 실패는 빈 목록이 아닙니다.** 규칙 묶음을 읽지 못하면 빈 `rules`를 돌려주지 않고 ERR-RULE-03(503)으로 응답합니다. AI는 이것을 "규칙 없음"으로 해석하지 않고, 사용자에게 규칙을 불러오지 못했다고 알립니다.
-- **첫 묶음을 발행하기 전은 ERR-RULE-06입니다.** 규칙 저장소에 현재 버전 포인터(`current.json`)가 없으면(새 환경) RULE-01, 버전을 생략한 RULE-02, 개발 배포 요청(DEP-01)이 503 ERR-RULE-06 「개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요.」로 응답합니다. 다시 불러도 같으므로 MCP 오류는 `retryable: false`이고, AI는 다시 부르지 않고 관리자에게 문의하라고 안내합니다. 관리자가 운영 관리에서 첫 묶음을 발행하면(OPS-17) 풀립니다(S15P31A406-280).
+- **조회 실패는 빈 목록이 아닙니다.** 규칙을 한 번도 읽지 못했으면 빈 `rules`를 돌려주지 않고 ERR-RULE-03(503)으로 응답합니다. AI는 이것을 "규칙 없음"으로 해석하지 않고, 사용자에게 규칙을 불러오지 못했다고 알립니다. 한 번 읽은 뒤의 저장소 장애나 CI가 올리는 도중의 빈틈에는 마지막으로 읽은 규칙을 계속 돌려줍니다.
+- **아직 올리지 않았으면 ERR-RULE-06입니다.** 규칙 저장소에 목록(`rules/manifest.json`)이 없으면(새 환경, CI가 처음 올리기 전) RULE-01·02가 503 ERR-RULE-06 「개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요.」로 응답합니다. 다시 불러도 같으므로 MCP 오류는 `retryable: false`이고, AI는 다시 부르지 않고 관리자에게 문의하라고 안내합니다. master CI가 규칙을 올리면 풀립니다.
 
 RULE-01 응답 (`data`):
 
 | 필드 | 설명 |
 | --- | --- |
-| `policySetId` | 규칙 묶음 이름. 규칙 묶음이 하나뿐이라 `gscode`로 고정 |
-| `policySetVersion` | 지금 적용 중인 규칙 묶음 버전 |
+| `policySetId` | 규칙 이름. 규칙이 한 벌뿐이라 `gscode`로 고정 |
 | `rules[]` | `ruleId`, `ruleVersion`, `title`, `severity`(`BLOCK`/`WARN`/`INFO`), `appTypes[]`, `summary`. `ruleId` 순서로 준다. |
 
-RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `policySetVersion`을 생략하면 지금 적용 중인 버전으로 조회합니다.
+RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다.
 
 | 필드 | 규칙 파일에서 가져오는 곳 |
 | --- | --- |
-| `policySetId`, `policySetVersion` | 조회한 규칙 묶음 |
+| `policySetId` | `gscode` |
 | `text` | `## 규칙`, `## 이유` 절 (Markdown) |
 | `examples.valid`, `examples.invalid` | `## 지키는 예시`, `## 어기는 예시` 절 (Markdown) |
 | `remediation.message` | `## 고치는 방법` 절 (Markdown) |
 | `remediation.autoFixAllowed` | 머리말 `auto_fix_allowed`. AI가 사용자에게 묻지 않고 고쳐도 되는지 |
 
-오류: 없는 규칙은 ERR-RULE-01, 없는 규칙 묶음 버전은 ERR-RULE-02, 규칙 묶음을 읽지 못하면 ERR-RULE-03, 첫 묶음을 발행하기 전이면 ERR-RULE-06입니다.
+오류: 없는 규칙은 ERR-RULE-01, 규칙을 읽지 못하면 ERR-RULE-03, 아직 올리지 않았으면 ERR-RULE-06입니다.
 
-#### 규칙 묶음 저장·배포 (S15P31A406-169)
+#### 개발 규칙 저장·업로드 (S15P31A406-169, S15P31A406-436)
 
-원본은 운영 관리에서 발행한 S3 호환 저장소의 묶음입니다(S15P31A406-263). 로컬은 기존 SeaweedFS의 비공개 `gscode-rules` 버킷을 사용하며 정적 앱 버킷과 분리합니다. 배포 백엔드(읽기)와 운영 관리 백엔드(발행)가 같은 RULES_BUCKET·RULES_ENDPOINT·RULES_ACCESS_KEY·RULES_SECRET_KEY로 설정하고, 운영은 endpoint와 키를 비워 AWS 자격 증명 체인(Pod Identity)을 사용합니다. 형식·검증·저장 코드는 백엔드 공통 모듈 `common/rules`에 있습니다.
+S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니다. 운영은 가이드 버킷, 로컬은 SeaweedFS의 비공개 `gscode-rules` 버킷이며 정적 앱 버킷과 분리합니다. 배포 백엔드와 운영 관리 백엔드는 읽기만 하고 같은 RULES_BUCKET·RULES_ENDPOINT·RULES_ACCESS_KEY·RULES_SECRET_KEY로 설정하며, 운영은 endpoint와 키를 비워 AWS 자격 증명 체인(Pod Identity)을 사용합니다. 형식·검증·저장 코드는 백엔드 공통 모듈 `common/rules`(`DeployedRules`)에 있습니다.
 
-- `current.json`: `{ "policySetVersion": "policy-v1.2" }`
-- `policies/<버전>/manifest.json`: `{ "policySetVersion": "policy-v1.2", "files": ["common/G-01.md", "backend/G-06.md"], "checkRef": "policy-v1.0", "checkedRuleIds": ["G-04", "G-05"], "basedOn": "policy-v1.1", "publishedAt": "…", "publishedBy": 1 }`. `checkRef`는 Jenkins 검사 버전이고 없으면(운영 관리 이전 묶음) 묶음 버전과 같습니다. `checkedRuleIds`는 그 검사가 자동으로 확인하는 규칙이고, 나머지는 AI 안내만 합니다.
-- `policies/<버전>/<영역>/<ID>.md`: 규칙 원문. 개별 파일 64 KiB, 최대 100개. 공개 본문 절 외의 내용은 거절합니다.
-- 관리자가 운영 관리에서 발행합니다(운영 관리 API 명세서 OPS-14~19). 버전 이름은 서버가 정하고(`policy-v1.1` 다음 `policy-v1.2`), 같은 버전은 덮어쓰지 않습니다(`If-None-Match`). 모든 객체를 올린 뒤 마지막에 current.json을 바꿉니다. 되돌리기는 새 버전을 만들지 않고 current.json만 지난 버전으로 바꿉니다. 이전 묶음은 남기고, 현재 버전이 아닌 묶음만 관리자가 지울 수 있습니다(지운 버전 이름은 다시 쓰지 않음). 빈 저장소의 첫 묶음만 `./gradlew :deployment:publishRules -PpolicyVersion=policy-v1.0`으로 Git에서 올립니다.
-- 현재 포인터는 5초마다 갱신하고 불변 묶음은 최대 16개 캐시합니다. 갱신 중 저장소 장애는 빈 규칙이나 임의 버전으로 대신하지 않습니다.
-- 배포 요청 때 현재 묶음 버전을 POLICY_REF로, 그 묶음의 검사 버전을 CHECK_REF로 Jenkins 입구 Job·앱 Job에 전달합니다. 검사 구현은 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). verify.sh는 CHECK_REF(없으면 POLICY_REF)에 대응하는 검사 구현을 선택하고, 선택에 성공하면 POLICY_REF를 pipeline-result.json의 policyRef에 기록합니다. 현재 지원 검사 버전은 policy-v1.0·policy-v1.1이며 다른 버전·누락은 검사 전에 실패합니다. 운영 관리에서 발행하면 Jenkins가 지원하는 마지막 검사 버전이 붙으므로 규칙 문장만 바꿀 때 Jenkins 이미지를 다시 배포하지 않아도 됩니다. 새 검사 구현이 필요하면 Jenkins 이미지를 먼저 배포한 뒤 운영 관리를 배포합니다.
+- `rules/manifest.json`: `{ "files": ["backend/G-06.md", "common/G-01.md"], "commitSha": "…", "uploadedAt": "…" }`. `commitSha`는 올린 플랫폼 저장소 커밋이고, 로컬에서 커밋 없이 올리면 없습니다.
+- `rules/<영역>/<ID>.md`: 규칙 원문. 개별 파일 64 KiB, 최대 100개. 공개 본문 절 외의 내용은 거절합니다.
+- master에 병합되면 GitLab CI `upload-rules`가 `./gradlew :deployment:publishRules`로 올립니다. 모든 파일을 검증한 뒤 규칙 파일을 덮어쓰고, 마지막에 목록을 바꾸고, 목록에 없는 이전 파일을 지웁니다. 버전은 두지 않습니다. 로컬 E2E도 같은 명령으로 올립니다.
+- 배포 백엔드는 목록과 파일을 5초마다 다시 읽습니다. 읽지 못하면 마지막으로 읽은 규칙을 계속 쓰고, 빈 규칙으로 대신하지 않습니다.
 - projectType의 frontend는 STATIC_WEBSITE·FE_ONLY, fullstack은 FE_BE·FE_BE_DB에 대응합니다. 기존 앱 열거형은 변경하지 않습니다. 새 프로젝트는 STATIC_WEBSITE·FE_BE만 만들고(PROJ-04), FE_ONLY·FE_BE_DB는 이미 저장된 앱의 지난 기록입니다.
 
 ### 배포 요청·CI/CD
@@ -473,7 +471,7 @@ RULE-02 응답 (`data`): RULE-01 항목의 필드에 아래를 더합니다. `po
 
 #### 실패 사유 조회 (DEP-09, S15P31A406-169)
 
-응답 `data`는 deploymentId, status, failedStage, policySetVersion, failures[], truncated, platformFailure입니다. 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV/PLATFORM), 한국어 label을 함께 반환합니다.
+응답 `data`는 deploymentId, status, failedStage, failures[], truncated, platformFailure입니다. 개발 규칙과 Jenkins 검사는 별개라 규칙 버전(`policySetVersion`)은 없습니다(ADR 0040). 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV/PLATFORM), 한국어 label을 함께 반환합니다.
 
 #### 플랫폼 쪽 실패 구분 (DEP-06·DEP-09, S15P31A406-243)
 
@@ -593,7 +591,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 첫 규칙 묶음을 발행하기 전이면 ERR-RULE-06. `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
+| DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 개발 규칙은 읽지 않는다(ADR 0040). `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
 | DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). body: imageName, changeLog, dataSourceIds, accessScope |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
@@ -866,14 +864,14 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-MCP-01 | 도구 오류 | MCP 도구 호출 한도를 넘었습니다. | 연결별 분당 30회, retryAfterSeconds 이후 재시도합니다. |
 | ERR-MCP-02 | 도구 오류 | 해당 기능은 아직 구현되지 않았습니다. | API가 없거나 501이면 도구 오류로 변환합니다. |
 | ERR-MCP-03 | 도구 오류 | 도구 응답이 너무 큽니다. | 검색 범위·개수를 줄이거나 포털에서 확인합니다. |
-| ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 그 규칙 묶음에 없습니다(RULE-02). |
-| ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | policySetVersion에 해당하는 규칙 묶음이 없습니다(RULE-02). |
+| ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 지금 규칙에 없습니다(RULE-02). |
+| ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | 운영 관리 OPS-15~19의 없는 규칙 묶음 버전입니다. 배포 플랫폼(RULE-02)은 규칙 버전이 없어져 쓰지 않습니다(ADR 0040). |
 | ERR-PLUGIN-01 | 404 | 요청한 플러그인을 찾을 수 없습니다. | GUIDE-05의 pluginId가 등록되지 않았습니다. |
 | ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 배포용 포털·MCP·GitLab 주소가 없거나 허용되지 않습니다. |
-| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙 묶음을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14~19)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
+| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14~19)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
 | ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
 | ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
-| ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 현재 버전(`current.json`)이 없어 첫 규칙 묶음을 발행하기 전입니다(RULE-01·02, DEP-01). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「현재 버전 없음, 묶음 0개」로 보여 줍니다. |
+| ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 목록(`rules/manifest.json`)이 없어 CI가 아직 규칙을 올리기 전입니다(RULE-01·02). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「현재 버전 없음, 묶음 0개」로 보여 줍니다. |
 | ERR-ENV-01 | 409 | 정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요. | 정적 앱(`STATIC_WEBSITE`)은 실행할 pod가 없습니다(ENV-01~04). |
 | ERR-ENV-02 | 409 | 환경 변수는 앱마다 최대 50개까지 등록할 수 있습니다. | ENV-02·03 결과가 50개를 넘습니다. |
 | ERR-ENV-03 | 400 | 비밀정보는 AI 도구로 받지 않습니다. 포털의 앱 관리 「환경 변수」에서 비밀정보로 등록해 주세요. | ENV-03에서 이름이 비밀정보로 보이거나 이미 비밀정보인 변수를 일반 값으로 덮어쓰려 했습니다. |
