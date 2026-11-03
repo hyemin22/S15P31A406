@@ -809,6 +809,127 @@
       "panels": []
     },
     {
+      "id": 37,
+      "type": "timeseries",
+      "title": "노드 그룹별 노드 수 변화",
+      "description": "노드 그룹(platform·service)과 전체 노드 수입니다. Cluster Autoscaler가 노드를 늘리고 줄인 시점이 계단으로 보입니다. 점선은 노드 그룹 최대(각 3대, ADR 0022)입니다. 플랫폼 릴리스 때 백엔드 롤아웃이 겹치면 platform이 잠깐 늘었다가 10분쯤 뒤 줄 수 있습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "gscode-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 11
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "count by (nodegroup) (kube_node_labels{cluster=\"gscode-eks\"})",
+          "legendFormat": "{{nodegroup}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "gscode-prometheus"
+          },
+          "expr": "count(kube_node_labels{cluster=\"gscode-eks\"})",
+          "legendFormat": "전체",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "max": 7,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 3
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "전체"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 35,
       "type": "timeseries",
       "title": "노드 그룹별 pod 수 추이",
@@ -821,7 +942,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 11
+        "y": 19
       },
       "targets": [
         {
@@ -883,7 +1004,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 11
+        "y": 19
       },
       "targets": [
         {
@@ -1006,7 +1127,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 19
+        "y": 27
       },
       "panels": []
     },
@@ -1023,7 +1144,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 20
+        "y": 28
       },
       "targets": [
         {
@@ -1085,7 +1206,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 20
+        "y": 28
       },
       "targets": [
         {
@@ -1147,7 +1268,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 28
+        "y": 36
       },
       "targets": [
         {
@@ -1209,7 +1330,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 28
+        "y": 36
       },
       "targets": [
         {
@@ -1267,7 +1388,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 44
       },
       "panels": []
     },
@@ -1283,7 +1404,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 37
+        "y": 45
       },
       "targets": [
         {
@@ -1344,7 +1465,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 37
+        "y": 45
       },
       "targets": [
         {
@@ -1404,7 +1525,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 45
+        "y": 53
       },
       "targets": [
         {
@@ -1465,7 +1586,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 45
+        "y": 53
       },
       "targets": [
         {
@@ -1522,7 +1643,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 61
       },
       "panels": []
     },
@@ -1539,7 +1660,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 54
+        "y": 62
       },
       "targets": [
         {
@@ -1609,7 +1730,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 54
+        "y": 62
       },
       "targets": [
         {
@@ -1681,7 +1802,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 62
+        "y": 70
       },
       "targets": [
         {
@@ -1754,7 +1875,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 62
+        "y": 70
       },
       "targets": [
         {
@@ -1824,7 +1945,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 70
+        "y": 78
       },
       "panels": []
     },
@@ -1840,7 +1961,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 71
+        "y": 79
       },
       "targets": [
         {
@@ -1974,7 +2095,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 81
+        "y": 89
       },
       "panels": []
     },
@@ -1990,7 +2111,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 82
+        "y": 90
       },
       "targets": [
         {
@@ -2094,7 +2215,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 82
+        "y": 90
       },
       "targets": [
         {
@@ -2155,7 +2276,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 82
+        "y": 90
       },
       "targets": [
         {
@@ -2219,7 +2340,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 86
+        "y": 94
       },
       "targets": [
         {
