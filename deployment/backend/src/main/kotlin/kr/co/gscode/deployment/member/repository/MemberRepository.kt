@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.member.repository
 
 import jakarta.persistence.LockModeType
 import kr.co.gscode.deployment.member.domain.Member
+import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.domain.MemberStatus
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
@@ -13,6 +14,12 @@ interface MemberRepository : JpaRepository<Member, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM Member m WHERE m.id = :id")
     fun findByIdForUpdate(id: Long): Member?
+
+    /** [role]이고 [status]인 회원입니다. 새 문의 알림(INQ-01)을 받을 활성 관리자를 찾습니다. */
+    fun findByRoleAndStatus(
+        role: MemberRole,
+        status: MemberStatus,
+    ): List<Member>
 
     /** [status]인 회원의 부서 이름입니다. 비었거나 공백뿐인 부서는 뺍니다. 공개 범위의 부서 선택 목록(SCOPE-01)입니다. */
     @Query(
