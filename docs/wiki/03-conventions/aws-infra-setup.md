@@ -391,8 +391,8 @@ bash infra/k8s/eks/db-init.sh --context gscode-eks --seed deployment/backend/db/
 플랫폼 저장소 `master`에 병합되면 `.gitlab-ci.yml`이 다음을 합니다(S15P31A406-223).
 
 1. **verify**: 바뀐 모듈의 린트·테스트(MR과 같음)
-2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE).
-3. **deploy**: 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). 같은 커밋에서 앱 DB 크기 확인 이미지 `platform/size-guard.yaml`도 배포 플랫폼 태그에 맞춥니다(`ECR_REGISTRY` 필요, 10-10의 10). Argo CD가 몇 분 안에 반영합니다.
+2. **release**: 소스·Dockerfile이 바뀐 앱만 arm64 이미지를 만들어 ECR(`gscode/<앱>:<커밋 앞 8자리>`)에 올립니다. 이미 있는 태그는 건너뜁니다(ECR IMMUTABLE). 자기 앱의 검증 잡이 끝나면 다른 검증을 기다리지 않고 바로 시작합니다. master에서는 Dockerfile 검사 잡(`image-*`)을 돌리지 않습니다(S15P31A406-477).
+3. **deploy**: verify·release가 모두 성공한 뒤에만, 새로 올린 앱의 태그를 배포 정의 저장소 `platform/values.yaml`에 커밋합니다(`infra/k8s/eks/deploy-platform-tags.sh`). 같은 커밋에서 앱 DB 크기 확인 이미지 `platform/size-guard.yaml`도 배포 플랫폼 태그에 맞춥니다(`ECR_REGISTRY` 필요, 10-10의 10). Argo CD가 몇 분 안에 반영합니다.
 
 Runner에는 클러스터 권한이 없습니다. GitLab CI/CD 변수(보호, `master`에서만 보임)는 다음과 같습니다.
 
