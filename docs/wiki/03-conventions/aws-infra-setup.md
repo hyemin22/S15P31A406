@@ -774,6 +774,42 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 끄려면 `appDb.sharedDataDatabase`를 비우고 다시 배포합니다. 끄면 주기 정리도 멈추므로 이미 준 권한은 그대로 남습니다. 함께 거두려면 끄기 전에 그 앱들의 공용 데이터 데이터 소스를 빼거나, 공용 데이터 DB에서 `REVOKE`로 직접 거둡니다.
 
+### 10-12. 공개 승인 이미지 태그 소급 적용 (S15P31A406-445)
+
+배포 플랫폼은 공개 승인한 ECR 산출물에 `release-{공개 요청 ID}` 태그를 붙입니다([ADR 0014](../02-architecture/adr/0014-gitops-deploy-repo-argocd.md) 흐름 5). ECR 수명 주기 정책([`ecr.tf`](../../../infra/terraform/platform/ecr.tf))은 이 태그가 붙은 이미지를 지우지 않으므로, 확인용 배포가 30번을 넘어도 롤백(DEP-12·13)할 버전이 남습니다. 이 기능 전에 승인한 요청에는 태그가 없으므로 한 번 소급해 붙입니다.
+
+1. **권한**: 배포 플랫폼 역할(`module.s3_pod_identity["guides"]`)의 정책 `app-db`에 앱 저장소(`apps/*`)의 `ecr:BatchGetImage`·`ecr:PutImage`가 있어야 합니다([`app-db.tf`](../../../infra/terraform/platform/app-db.tf)의 `ProtectAndDeleteAppImages`). 운영에 이미 있는지 먼저 봅니다. 없으면 그 정책만 적용합니다.
+
+   ```sh
+   terraform -chdir=infra/terraform/platform plan -target=aws_iam_role_policy.platform_app_db    # 바뀔 내용이 없으면 적용하지 않음
+   terraform -chdir=infra/terraform/platform apply -target=aws_iam_role_policy.platform_app_db   # 팀원 확인 뒤
+   ```
+
+2. **릴리스**: 이 기능이 들어간 배포 플랫폼을 운영에 올립니다. 이후 승인은 커밋될 때 태그를 붙이고, 붙이지 못하면 1시간마다 최근 7일 승인 요청을 다시 확인합니다(설정은 [배포 백엔드 README](../../../deployment/backend/README.md#공개-승인-이미지-태그-s15p31a406-445)). 실패하면 배포 백엔드 로그에 `공개 승인 이미지에 태그를 붙이지 못했습니다.`가 남습니다.
+3. **소급 적용**: 운영 중인 배포 플랫폼 이미지로 `gscode` Namespace에 임시 Job을 띄워, 승인된(`APPROVED`) 모든 요청에 같은 코드로 태그를 붙입니다. 먼저 미리보기로 확인하고, 팀원 확인 뒤 `--yes`로 붙입니다. 이미 붙은 태그는 건너뛰므로 다시 실행해도 됩니다. Job은 끝나면 지웁니다.
+
+   ```sh
+   bash infra/k8s/eks/release-image-tags.sh --context gscode-eks          # 미리보기(ECR·DB 읽기만)
+   bash infra/k8s/eks/release-image-tags.sh --context gscode-eks --yes    # 팀원 확인 뒤
+   ```
+
+   요청마다 `publishRequestId=… tag=release-… image=… → 결과`가 한 줄씩 나오고, 끝에 합계가 나옵니다.
+
+   | 결과 | 뜻 |
+   | --- | --- |
+   | 태그 붙일 예정 / 태그 붙임 | 미리보기에서 붙일 대상 / 붙였음 |
+   | 이미 태그 있음 | 할 일 없음 |
+   | ECR 아님, 건너뜀 | ECR digest 참조가 아닌 산출물 |
+   | 이미지 없음 | 수명 주기 정책이 이미 지운 이미지입니다. 이 버전으로는 롤백할 수 없습니다 |
+   | 저장소 없음 | 폐기해 저장소를 지운 앱 |
+   | 실패(…) | 권한(`AccessDeniedException`) 등. 하나라도 있으면 종료 코드 1입니다. 원인을 고친 뒤 다시 실행합니다 |
+
+4. **확인**: 앱 저장소 하나에서 태그를 봅니다. 수명 주기 정책 1번 규칙이 지키는 태그입니다.
+
+   ```sh
+   aws ecr describe-images --repository-name apps/<도메인>-<프로젝트 ID> --query 'imageDetails[].imageTags' --output text
+   ```
+
 ## 11. 확인
 
 | 확인 | 기대 |

@@ -27,6 +27,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequest
 import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.releasetag.ReleaseApproved
 import kr.co.gscode.deployment.shareddata.SharedDataService
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -60,6 +61,7 @@ data class AppDatabasePromotionStarted(
  * 5. `RESTART`: 마이그레이션이 끝나면 같은 이미지 pod가 공개 계정으로 다시 떠 Healthy가 되기를 기다립니다.
  * 6. `SWITCH_ROUTE`: 새 공개 DB를 쓰는 것으로 바꾸고(이전 공개 DB는 `RETIRED`) 공개 주소를 그 release로 돌립니다. 앱은 운영 중이 됩니다.
  * 7. `UNLOCK_WRITES`: 이전 공개 DB에서 제한 계정을 닫고 쓰기 잠금을 푼 뒤 승인(APPROVED)으로 끝내고 알립니다.
+ *    커밋되면 승인한 산출물에 ECR `release-{공개 요청 ID}` 태그를 붙입니다([ReleaseApproved], S15P31A406-445).
  *    이전 공개 DB는 S3에 백업·검증한 뒤 지우고, 심사에 쓴 테스트 DB도 지웁니다. 지우지 못하면 다음 정리에서 다시 지웁니다.
  *
  * 1~5단계에서 실패하거나 제한 시간([stepTimeout])을 넘으면 release를 테스트 DB로 되돌리고, 새 복제본을 지우고, 쓰기 잠금을 푼 뒤
@@ -216,6 +218,7 @@ class AppDatabasePromoter(
                 request.completePromotion()
                 accessCache.appsChanged()
                 reviewResultNotifier.notify(request, ReviewDecision.APPROVE)
+                eventPublisher.publishEvent(ReleaseApproved(publishRequestId, request.imageName))
                 // 심사에 쓴 테스트 DB는 이제 아무 pod도 쓰지 않습니다(확인용 주소도 승격한 release를 가리킴).
                 appDatabaseRepository.findActive(target.appId, AppDbEnv.DEV)?.also { appDatabaseRepository.retire(it.id) }
             }
