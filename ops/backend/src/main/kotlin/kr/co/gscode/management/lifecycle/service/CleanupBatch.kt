@@ -96,7 +96,7 @@ class CleanupBatch(
             states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중단") { startAutoStop(it.appId, today) } }
         }
         lifecycleStateRepository.findDisposeNoticeDue(today).forEach { each(it, "삭제 예고") { notifyDisposal(it.appId, today) } }
-        states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
+        states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { startDispose(it, today) }
         lifecycleStateRepository
             .findPurgeDue(
                 today,
@@ -222,18 +222,23 @@ class CleanupBatch(
         return lifecycleStateRepository.findByAppIds(listOf(appId), today).firstOrNull()
     }
 
-    /** 자동 작업(수행자 없음)의 시작 기록을 남긴다. 진행 중이거나 상태가 바뀌었으면 시작하지 않는다. */
-    private fun start(
+    /**
+     * 자동 삭제(9.3.8)의 시작 기록을 남긴다. 진행 중이거나 상태가 바뀌었으면 시작하지 않는다.
+     * 대상은 배치 시작 때 골랐으므로, 그사이 중단 중 확인용 배포로 삭제 예정일이 미뤄졌으면 앱 행을 잠근 뒤 다시 확인해 지우지 않는다.
+     */
+    private fun startDispose(
         state: LifecycleState,
-        operation: Operation,
-        reason: String? = null,
-    ) = each(state, "자동 ${operation.name}") {
-        val result = operationStarter.start(state.appId, operation, actorId = null, reason = reason)
+        today: LocalDate,
+    ) = each(state, "자동 ${Operation.DISPOSE.name}") {
+        val result =
+            operationStarter.start(state.appId, Operation.DISPOSE, actorId = null, reason = null) {
+                lifecycleStateRepository.findByAppIds(listOf(state.appId), today).firstOrNull()?.nextStageReached(today) == true
+            }
         if (result !is StartResult.Started) {
             log.info(
                 "정리 배치가 작업을 시작하지 않았습니다. appId={}, operation={}, result={}",
                 state.appId,
-                operation,
+                Operation.DISPOSE,
                 result,
             )
         }
