@@ -112,7 +112,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 쿼리 | 값 | 기본 |
 | --- | --- | --- |
 | `status` | `AppStatus`, 쉼표로 여러 개 | `DISPOSED` 제외 전부 |
-| `type` | `AppType`, 쉼표로 여러 개 | 전부 |
+| `type` | `AppType`, 쉼표로 여러 개. `FE_BE_DB`는 앱 데이터를 저장하는 앱(`usesAppDatabase`), `FE_BE`는 그렇지 않은 `FE_BE` 앱 | 전부 |
 | `reviewing` | `true`면 심사 중만 | — |
 | `inactive` | `true`면 미접속만, `false`면 미접속 제외(가동 카드) | — |
 | `health` | 앱 단위 `Health` | — |
@@ -133,10 +133,12 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
     { "env": "DEV", "health": "HEALTHY", "cpuPercent": null, "memoryPercent": null }
   ],
   "lastAccessedAt": "2026-09-11T17:42:10+09:00",
-  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "TEST-001", "department": "Synthetic Department", "retired": false }
+  "owner": { "memberId": 7, "name": "박민수", "employeeNo": "TEST-001", "department": "Synthetic Department", "retired": false },
+  "usesAppDatabase": true
 } ], "page": 1, "totalCount": 42 }
 ```
 
+- `usesAppDatabase`는 앱 데이터를 저장하는 앱인지입니다. 지난 `FE_BE_DB` 앱이거나, 앱 전용 DB·테이블 데이터 소스(공용 RDBMS의 `PRIVATE_APP_TABLE` 권한)가 있는 `FE_BE` 앱이면 `true`입니다. 앱 DB를 쓰는 앱도 `type`은 `FE_BE`라(ADR 0035), 화면은 이 값으로 서비스 유형을 「프론트엔드 + 백엔드 + DB」로 보여 주고 `type` 필터도 같은 기준으로 거릅니다(S15P31A406-476).
 - `inactive`는 미접속이 아니면 `null`. 알림 전이면 `notifiedOn`·`respondUntil`·`daysLeft`가 `null`(화면에 "알림 대기").
 - `cpuPercent`·`memoryPercent`는 5분 평균의 pod 하나 상한 대비 %(정수)입니다. 메모리는 JVM 메모리 사용량(OPS-03과 같음)이고, 상한은 배포 플랫폼 배포 정보(`deploy-info`)에서 받습니다. 앱 하나는 pod 하나로 돌지만 재배포 중처럼 잠깐 pod가 둘이면 더 높은 pod 값을 씁니다(S15P31A406-207).
 - 정적 앱(`STATIC_WEBSITE`)·`STOPPED` 이후·지표나 상한이 없음·Prometheus나 배포 플랫폼 조회 실패는 `null`이고, 화면은 `type`으로 "해당 없음"과 `—`를 구분합니다. 어느 쪽이 실패해도 목록은 200입니다. 현재 페이지 앱들을 배포 플랫폼 호출 한 번과 Prometheus 현재 값 질의 두 번(CPU·메모리)으로 가져오고, 상한을 하나도 모르면 Prometheus를 부르지 않습니다.

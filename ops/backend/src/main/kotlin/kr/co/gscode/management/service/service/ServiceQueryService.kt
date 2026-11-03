@@ -209,6 +209,7 @@ class ServiceQueryService(
                 },
             lastAccessedAt = row.lastAccessedAt,
             owner = OwnerResponse(row.owner.memberId, row.owner.name, row.owner.department, row.owner.retired, row.owner.employeeNo),
+            usesAppDatabase = row.usesAppDatabase,
         )
     }
 
