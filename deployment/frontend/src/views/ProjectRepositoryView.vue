@@ -6,7 +6,7 @@ import { forkRepository, getProject } from '@/api/project'
 import { ApiError } from '@/api/http'
 import { appSubpageBreadcrumbs } from '@/lib/breadcrumbs'
 import { clientName, projectLaunchUrl, type LauncherClient } from '@/lib/launcher'
-import { downloadStarter } from '@/api/plugin'
+import { downloadInstaller } from '@/api/plugin'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingRegion from '@/components/common/skeleton/LoadingRegion.vue'
 import SkeletonCard from '@/components/common/skeleton/SkeletonCard.vue'
@@ -21,9 +21,6 @@ const props = defineProps<{
 const route = useRoute()
 const client = ref<LauncherClient>(route.query.client === 'claude' ? 'claude' : 'codex')
 const toolName = computed(() => clientName(client.value))
-const installerName = computed(() =>
-  client.value === 'claude' ? 'GSCode-Claude-설치하기.cmd' : 'GSCode-Codex-설치하기.cmd',
-)
 watch(client, () => {
   launchRequested.value = false
 })
@@ -36,7 +33,7 @@ const errorMessage = ref('')
 const copied = ref(false)
 const launchRequested = ref(false)
 const downloadingStarter = ref(false)
-const includeDocker = ref(false)
+const downloadedInstaller = ref('')
 const starterError = ref('')
 
 async function download() {
@@ -44,7 +41,7 @@ async function download() {
   downloadingStarter.value = true
   starterError.value = ''
   try {
-    await downloadStarter(client.value, includeDocker.value)
+    downloadedInstaller.value = await downloadInstaller()
   } catch (error) {
     starterError.value = messageOf(error, '설치 파일을 받지 못했어요. 다시 시도해 주세요.')
   } finally {
@@ -151,20 +148,19 @@ onMounted(load)
                 <summary class="repository__summary hp-fw--medium">도우미가 열리지 않나요?</summary>
                 <div class="repository__details-body">
                   <p>
-                    처음 한 번 시작 도우미를 설치해야 해요. 방금 받은 ZIP을 새 폴더에 풀고
-                    {{ installerName }}를 실행한 뒤 다시 눌러 주세요.
+                    GSCode 설치 프로그램에서 필요한 프로그램을 설치한 뒤 다시 눌러 주세요.
+                    Codex·Claude와 Docker는 설치 과정에서 선택할 수 있어요.
                   </p>
-                  <x-checkbox
-                    v-model="includeDocker"
-                    text="Docker도 함께 준비하기 (앱 로컬 실행용)"
-                  />
                   <x-button
                     class="hp-fit"
                     icon="download-02"
                     :disabled="downloadingStarter"
-                    :text="downloadingStarter ? '파일 준비 중' : `${toolName} 설치 파일 다운로드`"
+                    :text="downloadingStarter ? '파일 준비 중' : 'GSCode 설치 프로그램 다운로드'"
                     @click="download"
                   />
+                  <p v-if="downloadedInstaller" role="status">
+                    {{ downloadedInstaller }} 파일을 실행해 설치해 주세요.
+                  </p>
                   <p v-if="starterError" role="alert" class="x-fc--error">{{ starterError }}</p>
                 </div>
               </details>

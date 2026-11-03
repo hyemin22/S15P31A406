@@ -32,7 +32,7 @@ val launcherBundle =
         archiveFileName.set("gscode-start.zip")
         destinationDirectory.set(layout.buildDirectory.dir("launcher-bundle"))
         from(rootProject.file("tools/start-launcher")) {
-            include("windows/*.ps1", "windows/*.psm1", "Install-GSCode*.cmd")
+            include("windows/*.ps1", "windows/*.psm1", "Install-GSCode*.cmd", "launcher.json")
         }
         from(rootProject.file("development-guardrail/plugins")) {
             into("plugins")

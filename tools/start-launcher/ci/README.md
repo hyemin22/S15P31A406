@@ -1,0 +1,51 @@
+# 설치기 빌드·S3 발행·포털 다운로드
+
+관련: S15P31A406-412, [ADR 0042](../../../docs/wiki/02-architecture/adr/0042-unified-nsis-start-installer.md).
+
+GitLab CI가 원본 ZIP 생성 → NSIS EXE 빌드·검증 → 비공개 S3 발행을 수행한다. Jenkins 인계나 별도 IAM 사용자는 필요 없다. Runner가 이미 사용하는 AWS 인증을 사용한다.
+
+## 트리거
+
+master push에서 도우미·NSIS·플러그인·아이콘·관련 빌드 설정이 바뀌면 `launcher-build`가 자동 실행된다. 그 외 master 파이프라인에서는 수동 버튼을 제공한다. develop·MR은 관련 Python 테스트만 수행한다. 자동 실행 실패는 상위 CI를 실패시킨다. 수동 실행은 선택 사항이므로 운영 반영 전 자식 `launcher-publish` 성공을 직접 확인한다.
+
+자식 파이프라인은 `launcher-bundle` → `launcher-package` → `launcher-publish` 순서다. 업로드는 보호된 master에서만 허용한다. EXE·메타데이터·원본 ZIP·빌드 출처는 GitLab artifact로 90일 보관한다.
+
+## 담당자가 확인할 변수·권한
+
+| 위치 | 설정 | 내용 |
+| --- | --- | --- |
+| GitLab CI | `LAUNCHER_S3_BUCKET` | 운영 배포 서버의 `RULES_BUCKET`과 같은 버킷 이름 |
+| GitLab CI | `LAUNCHER_PORTAL_URL` | 서버 `MCP_PORTAL_URL`과 같은 운영 HTTPS 주소 |
+| GitLab CI | `LAUNCHER_MCP_URL` | 서버 `MCP_RESOURCE_URL`과 같은 운영 HTTPS 주소 |
+| GitLab CI | `LAUNCHER_GITLAB_URL` | 서버 `GITLAB_BASE_URL`과 같은 HTTPS 주소 |
+| GitLab CI | `AWS_DEFAULT_REGION` | 버킷 리전. 기본값 `us-east-2` |
+| 공통 | `LAUNCHER_S3_PREFIX` | 기본값 `launchers/production`. 바꾸면 CI·서버 모두 맞출 것 |
+
+GitLab 변수는 보호된 master에서 접근할 수 있게 설정한다. URL에는 토큰·계정·쿼리·fragment·localhost를 넣지 않는다. AWS 인증은 Runner의 기존 인증을 사용한다. 실제 job이 사용하는 계정에 대상 버킷의 `launchers/production/*`에 대한 `s3:PutObject`, `s3:GetObject`가 필요하다. Runner 호스트의 권한과 컨테이너에 전달되는 인증은 다를 수 있으므로 실제 job 기준으로 확인한다. 저장소의 platform-ci Terraform은 ECR 권한만 선언하고 있어 실제 추가 권한이 있다고 단정하지 않는다. 새 권한 적용은 이 코드 변경에서 수행하지 않는다.
+
+## 저장 위치
+
+Terraform `s3.tf`의 **guides 버킷**을 사용한다. 플랫폼 Helm은 이를 `RULES_BUCKET`으로 배포 서버에 전달하고, `gscode-platform` Pod Identity에는 해당 버킷 읽기 권한이 설정되어 있다. S3는 EKS 내부가 아닌 별도 AWS 서비스다. 실제 운영 버킷명은 환경 값으로만 설정한다.
+
+```text
+s3://<운영 RULES_BUCKET>/launchers/production/1.0.0/<원본 ZIP SHA-256>/
+  GSCode-Setup-1.0.0.exe
+  GSCode-Setup-1.0.0.json
+  release.json
+```
+
+버전은 `tools/start-launcher/launcher.json`에서 읽는다. 버전 아래에 원본 ZIP 체크섬을 두므로 플러그인·도우미 내용이 달라진 빌드가 섞이지 않는다. `release.json`은 EXE와 메타데이터가 모두 올라간 뒤 마지막에 쓴다. 빌드 커밋은 이 파일과 GitLab `build-origin.json`에 기록한다. 업로드 중 실패한 파일은 완료 표시가 없어 서버가 제공하지 않는다.
+
+기존 객체는 덮어쓰지 않는다. 같은 artifact의 업로드 재시도는 내용·크기·체크섬이 모두 같을 때 허용한다. 같은 원본을 다시 빌드했는데 EXE 바이트 또는 발행 커밋이 달라지면 충돌로 실패한다. 이때 기존 성공 artifact를 재사용하거나 도우미 버전을 올려 새 릴리스를 만든다. NSIS 원본·아이콘 변경 때도 배포할 도우미 버전을 올린다. latest 포인터를 자동 변경하지 않는다.
+
+발행 완료 기록 `release.json`과 GitLab artifact의 `release-result.json`에 최초 발행 시각 `publishedAt`을 UTC ISO 8601 형식(예: `2026-11-03T01:02:03Z`)으로 기록한다. EXE·메타데이터 업로드가 끝난 뒤 완료 마커를 작성할 때의 CI 시각이다. 같은 artifact를 재시도하면 기존 완료 기록의 내용·체크섬을 검증하고 최초 시각을 유지한다. 저장 경로에는 시각을 넣지 않아 서버의 버전·원본 체크섬 기반 다운로드와 일치한다.
+
+## 사용자가 다운로드할 때
+
+로그인한 사용자가 기존 `/api/v1/plugins/gscode/download?format=exe`를 호출한다. 서버는 자기 JAR의 도우미 버전과 원본 ZIP SHA-256으로 S3 키를 계산한다. 완료 마커와 메타데이터·환경 주소·두 버전·파일 체크섬을 검증한 후 EXE를 API 응답으로 전달한다. 버킷은 비공개이며 브라우저에 S3 URL·AWS 키를 주지 않는다. 이전 서버 인스턴스도 자기 묶음의 파일을 읽으므로 배포 전환 중 버전이 섞이지 않는다.
+
+운영에는 기존 `RULES_BUCKET`·AWS 리전·Pod Identity만 사용하므로 다운로드용 추가 버킷 설정은 필요 없다. 로컬에서 `LAUNCHER_INSTALLER_PATH` 또는 `gscode.launcher.installer-path`를 지정하면 기존 로컬 EXE·JSON을 우선 읽는다. 파일 누락·미완료 발행·권한 문제·체크섬 불일치는 503으로 응답하며 다른 버전을 대신 내려주지 않는다. 서버가 새 설치기를 빌드하지는 않는다.
+
+## 검증 범위
+
+Python 발행·출처 검사는 `python3 -m unittest discover -s tools/start-launcher/ci/tests`, 서버 검사는 `gradlew :deployment:test --tests '*LauncherInstaller*' --tests '*Plugin*'`로 수행한다. S3의 미완료 발행·손상·크기 제한과 인증된 EXE API를 검사한다. 실제 운영 AWS 조회·업로드는 이 PC에 자격 증명이 없어 확인하지 못했다. CI 변수와 Runner 권한은 담당자 확인이 필요하다. EXE 코드 서명은 아직 구성하지 않았다.

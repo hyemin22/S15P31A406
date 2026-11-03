@@ -351,6 +351,48 @@ image-ops-frontend:
     - changes:
         paths: [ops/frontend/Dockerfile, ops/frontend/nginx.conf, ops/frontend/.dockerignore]
 
+# 설치기 빌드는 master의 관련 소스 변경 시 자동, 그 외에는 수동 실행한다.
+# 검증한 설치기를 기존 비공개 guides 버킷에 발행한다.
+launcher-build:
+  inherit:
+    default: false
+  stage: verify
+  trigger:
+    include:
+      - local: tools/start-launcher/ci/launcher-build.yml
+    strategy: mirror
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "push"'
+      changes:
+        paths:
+          - tools/start-launcher/windows/**/*
+          - tools/start-launcher/Install-GSCode*.cmd
+          - tools/start-launcher/installer/**/*
+          - tools/start-launcher/launcher.json
+          - tools/start-launcher/build-installer.ps1
+          - tools/start-launcher/ci/**/*
+          - development-guardrail/plugins/**/*
+          - deployment/frontend/public/favicon.ico
+          - deployment/backend/build.gradle.kts
+          - build.gradle.kts
+          - settings.gradle.kts
+          - gradle/**/*
+          - gradlew
+          - .gitlab-ci.yml
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      when: manual
+      allow_failure: true
+
+launcher-release-tests:
+  tags: *light-runner
+  stage: verify
+  image: python:3.12-alpine
+  script:
+    - python -m unittest discover -s tools/start-launcher/ci/tests
+  rules:
+    - changes:
+        paths: [tools/start-launcher/ci/**/*, deployment/frontend/public/favicon.ico, .gitlab-ci.yml]
+
 # --- master 자동 배포: 바뀐 앱의 이미지를 ECR에 올리고 배포 정의 저장소에 태그를 커밋합니다(S15P31A406-223) ----
 # 태그는 커밋 앞 8자리(CI_COMMIT_SHORT_SHA)입니다. ECR은 같은 태그를 덮어쓰지 않으므로(IMMUTABLE), 다시 돌리면 이미 있는 이미지는 건너뜁니다.
 # CI/CD 변수(보호·마스킹, master에서만 보임): AWS_ACCESS_KEY_ID·AWS_SECRET_ACCESS_KEY(IAM gscode-platform-ci, 플랫폼 저장소 Push만),
