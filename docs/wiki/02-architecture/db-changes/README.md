@@ -32,7 +32,7 @@
 | [0018](0018-2026-11-02-app-access-scope-functions.md) | 2026-11-02 | 공개 범위 판정 함수(`app_access_publish_request`, `app_access_allowed`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0017 다음) |
 | [0019](0019-2026-11-02-data-source-schema.md) | 2026-11-02 | 데이터 소스의 데이터 모양과 오브젝트 스토리지 경로(`data_source.data_schema`, `data_source.data_schema_format`, `key` 1100자) | 정예준 (yejun614) | ✅ 적용됨(2026-11-02 `db-init.sh --seed`, 0018 다음) |
 | [0020](0020-2026-11-03-app-rollback.md) | 2026-11-03 | 공개 버전 롤백(`app_rollback`, `app_rollback_status`, `app_rollback_step`) | 정예준 (yejun614) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 0019 다음) |
-| [0021](0021-2026-11-03-inquiry.md) | 2026-11-03 | 문의 게시판(`inquiry`, `inquiry_reply`, `inquiry_type`, `inquiry_status`, `inquiry_source`) | 송현규 (songhyeongyu) | 📅 계획(문의 게시판을 넣은 배포 플랫폼 릴리스 전, 0020 다음) |
+| [0021](0021-2026-11-03-inquiry.md) | 2026-11-03 | 문의 게시판(`inquiry`, `inquiry_reply`, `inquiry_type`, `inquiry_status`, `inquiry_source`) | 송현규 (songhyeongyu) | ✅ 적용됨(2026-11-03 `db-init.sh --seed`, 정예준, 0020 다음) |
 
 ## 작성 규칙
 
