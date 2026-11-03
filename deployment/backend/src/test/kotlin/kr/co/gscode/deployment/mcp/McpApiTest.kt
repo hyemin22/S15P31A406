@@ -272,6 +272,34 @@ class McpApiTest(
                 .path("anthropic/requiresUserInteraction")
                 .asBoolean(),
         )
+        // 롤백은 데이터가 사라질 수 있어 사용자 확인을 받게 하고, 앱 DB를 쓰는 앱의 확인 값은 선택 입력입니다(S15P31A406-351).
+        val rollback = tools.single { it.path("name").asString() == "rollback_project" }
+        assertTrue(rollback.path("annotations").path("destructiveHint").asBoolean())
+        assertTrue(rollback.path("_meta").path("anthropic/requiresUserInteraction").asBoolean())
+        val rollbackSchema = rollback.path("inputSchema")
+        assertEquals(
+            setOf("projectId", "targetVersion"),
+            rollbackSchema
+                .path("required")
+                .values()
+                .map { it.asString() }
+                .toSet(),
+        )
+        assertEquals(
+            "boolean",
+            rollbackSchema
+                .path("properties")
+                .path("confirmDataLoss")
+                .path("type")
+                .asString(),
+        )
+        assertTrue(
+            tools
+                .single { it.path("name").asString() == "list_rollback_versions" }
+                .path("annotations")
+                .path("readOnlyHint")
+                .asBoolean(),
+        )
         // 공개 범위는 REST와 같은 모양의 필수 객체이고, 안의 필드도 도구 스키마로 알려 줍니다(S15P31A406-418).
         val releaseSchema = release.path("inputSchema")
         assertTrue(releaseSchema.path("required").values().any { it.asString() == "accessScope" })
@@ -635,17 +663,18 @@ class McpApiTest(
     }
 
     @Test
-    fun `실제 MCP 호출로 규칙 요약과 같은 버전의 원문을 읽는다`() {
+    fun `실제 MCP 호출로 규칙 요약과 원문을 읽고 이전 플러그인이 넘기는 버전은 무시한다`() {
         val rules = tool("get_rules", """{"projectType":"frontend"}""")
         assertFalse(rules.path("isError").asBoolean(), rules.toString())
-        val version =
+        assertTrue(
             rules
                 .path("structuredContent")
                 .path("data")
                 .path("policySetVersion")
-                .asString()
-        assertEquals("policy-test", version)
-        val rule = tool("get_rule", """{"ruleId":"G-01","policySetVersion":"$version"}""")
+                .isMissingNode,
+        )
+        assertFalse(tool("get_rule", """{"ruleId":"G-01"}""").path("isError").asBoolean())
+        val rule = tool("get_rule", """{"ruleId":"G-01","policySetVersion":"policy-v1.3"}""")
         assertFalse(rule.path("isError").asBoolean(), rule.toString())
         assertTrue(
             rule
@@ -659,7 +688,7 @@ class McpApiTest(
     }
 
     @Test
-    fun `첫 규칙 묶음을 발행하기 전이면 다시 부르지 말고 관리자에게 문의하라고 알린다`() {
+    fun `규칙이 아직 올라가지 않았으면 다시 부르지 말고 관리자에게 문의하라고 알린다`() {
         rules.objects.clear()
         val result = tool("get_rules", """{"projectType":"frontend"}""")
         assertTrue(result.path("isError").asBoolean(), result.toString())
@@ -930,6 +959,7 @@ class McpApiTest(
                 "create_project",
                 "get_project",
                 "update_project",
+                "stop_project",
                 "get_my_dashboard",
                 "create_repository",
                 "list_branches",
@@ -960,6 +990,12 @@ class McpApiTest(
                 "delete_env_variable",
                 "get_app_database",
                 "get_app_database_tables",
+                "list_rollback_versions",
+                "rollback_project",
+                "create_inquiry",
+                "list_inquiries",
+                "get_inquiry",
+                "add_inquiry_reply",
             )
     }
 }

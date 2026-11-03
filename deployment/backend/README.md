@@ -129,6 +129,21 @@ curl -X POST -H "X-Member-Id: 2" -H "Content-Type: application/json" -d '{"reaso
 - 요청 행을 잠근 뒤 상태를 확인하므로 같은 요청을 동시에 처리해도 판정은 하나만 남습니다.
 - 승인하면 심사한 개발 pod를 운영 pod로 승격합니다([ADR 0011](../../docs/wiki/02-architecture/adr/0011-promote-dev-pod-on-approval.md)). 앱을 `OPERATING`으로 바꾸고 `deploy_image_name`을 기록한 뒤, 배포 정의 저장소에 공개 주소를 바꾸는 커밋을 합니다([배포 정의 저장소와 Argo CD](#배포-정의-저장소와-argo-cd)).
 
+### 공개 승인 이미지 태그 (S15P31A406-445)
+
+승인(앱 DB 공개 승인 전환은 전환을 마칠 때)이 커밋되면 승인한 ECR 산출물에 `release-{공개 요청 ID}` 태그를 하나 더 붙입니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md) 흐름 5). ECR 수명 주기 정책은 이 태그가 붙은 이미지를 지우지 않으므로, 확인용 배포가 30번을 넘어도 롤백(DEP-12·13)할 버전이 남습니다. 코드는 `releasetag` 패키지에 있습니다.
+
+- 다시 빌드하지 않고 같은 manifest에 태그만 더합니다(`ecr:BatchGetImage` → `ecr:PutImage`, 배포 플랫폼 Pod Identity 역할). 같은 태그가 이미 있으면 성공으로 봅니다.
+- 붙이지 못해도 승인은 그대로입니다. 경고 로그를 남기고, `RELEASE_IMAGE_TAG_RETRY_INTERVAL`마다 `RELEASE_IMAGE_TAG_RETRY_WINDOW` 안에 승인된 요청을 다시 확인해 빠진 태그를 붙입니다.
+- ECR digest 참조가 아닌 산출물(로컬 E2E의 Harbor)은 건너뜁니다.
+- 기능 전에 승인된 요청은 소급 적용 Job(`infra/k8s/eks/release-image-tags.sh`, 같은 코드)으로 붙입니다([운영 매뉴얼](../../docs/wiki/03-conventions/aws-infra-setup.md#10-12-공개-승인-이미지-태그-소급-적용-s15p31a406-445)).
+
+| 환경 변수 | 내용 |
+| --- | --- |
+| `RELEASE_IMAGE_TAG_ENABLED` | 기본 `true`. `false`면 승인 때 태그를 붙이지 않고 재시도도 하지 않음 |
+| `RELEASE_IMAGE_TAG_RETRY_INTERVAL` | 재시도 간격(기본 `1h`). `0s`면 재시도하지 않음 |
+| `RELEASE_IMAGE_TAG_RETRY_WINDOW` | 재시도 범위(기본 `7d`). 이보다 먼저 승인된 요청은 소급 적용으로 붙임 |
+
 ## 인증
 
 local이 아닌 프로필(test 포함)은 인증 서버가 발급한 플랫폼 JWT로 인증합니다(`Authorization: Bearer`).

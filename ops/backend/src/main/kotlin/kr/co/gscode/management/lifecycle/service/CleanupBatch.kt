@@ -27,9 +27,9 @@ import java.time.LocalTime
 /**
  * 00:30 정리 배치(기능 명세서 0.5). 리더만 실행하고, 다음 순서로 진행한다.
  * 1. 접속 반영(9.2.1, 관측 담당의 [AccessSyncService])
- * 2. 중단 예고(9.3.2). 중단 7일 전(미접속 23일째)에 담당자와 관리자에게 알린다.
+ * 2. 중단 예고(9.3.2). 중단 7일 전(미접속 23일째)에 담당자에게 알린다.
  * 3. 자동 중단(9.3.7). 예고 7일 뒤이고 미접속 30일이 지났을 때
- * 4. 삭제 예고(9.3.8). 삭제 7일 전에 담당자와 관리자에게 알린다.
+ * 4. 삭제 예고(9.3.8). 삭제 7일 전에 담당자에게 알린다.
  * 5. 삭제(9.3.9). 중단 90일 뒤(예고가 늦었으면 예고 7일 뒤)이고, 이전 보관 앱도 같은 기한을 적용한다.
  * 6. 이전 비활성 앱 삭제(9.3.14). 복구 기한이 끝난 앱을 같은 삭제 작업으로 지운다.
  * 7. 100일 지난 접속 기록 삭제(9.2.1, [AccessSyncService]). 실패해도 다른 단계에 영향이 없다.
@@ -96,7 +96,7 @@ class CleanupBatch(
             states.filter { it.autoStopTarget && !it.autoStopHalted }.forEach { each(it, "자동 중단") { startAutoStop(it.appId, today) } }
         }
         lifecycleStateRepository.findDisposeNoticeDue(today).forEach { each(it, "삭제 예고") { notifyDisposal(it.appId, today) } }
-        states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { start(it, Operation.DISPOSE) }
+        states.filter { it.status in DISPOSABLE && it.nextStageReached(today) }.forEach { startDispose(it, today) }
         lifecycleStateRepository
             .findPurgeDue(
                 today,
@@ -124,30 +124,23 @@ class CleanupBatch(
                 LifecycleEvent(
                     app = app,
                     type = LifecycleEventType.OWNER_NOTIFIED,
-                    // 수신자를 남긴다(0.3). 담당자가 퇴사했으면 알림은 관리자에게 간다.
+                    // 수신자를 남긴다(0.3). 담당자가 퇴사했으면 알림은 관리자에게 간다. 관리자는 운영 관리 화면으로 보므로 함께 받지 않는다(S15P31A406-444).
                     detail =
                         if (ownerRetired) {
                             "수신: 관리자(담당자 퇴사, 담당 변경 또는 연장 필요)"
                         } else {
-                            "수신: 담당자 ${app.owner.name}·관리자"
+                            "수신: 담당자 ${app.owner.name}"
                         },
                     respondUntil = respondUntil,
                 ),
             )
-            val lastAccess =
-                app.lastAccessedAt
-                    ?.atZoneSameInstant(clock.zone)
-                    ?.toLocalDate()
-                    ?.toString() ?: "접속 없음"
             notificationSender.send(
                 NotificationMessage.forApp(
                     NotificationMessage.title("중단 예고", app.name),
-                    "${app.name}을(를) 30일간 사용하지 않으면 ${respondUntil}에 앱 DB를 백업한 뒤 중단합니다.\n마지막 접속: $lastAccess\n" +
-                        "계속 쓰려면 중단 예정일 전에 앱에 접속하거나 사용 기간을 연장하세요. " +
-                        "중단 후 90일이 지나면 저장소·이미지·백업과 전용 리소스를 영구 삭제합니다.",
+                    "${respondUntil}에 중단됩니다.\n계속 쓰려면 그 전에 앱에 접속하거나 사용 기간을 연장하세요.",
                     appId,
                 ),
-                NotificationRecipients(owners = listOf(app.owner), admins = true),
+                NotificationRecipients(owners = listOf(app.owner)),
             )
         }
     }
@@ -168,12 +161,11 @@ class CleanupBatch(
             notificationSender.send(
                 NotificationMessage.forApp(
                     NotificationMessage.title("삭제 예고", app.name),
-                    "${app.name}을(를) ${state.nextStageOn}에 영구 삭제합니다.\n" +
-                        "저장소·이미지·백업과 전용 리소스를 삭제하면 복구할 수 없습니다.\n" +
-                        "계속 쓰려면 삭제 예정일 전에 관리자에게 복구를 요청하세요.",
+                    "${state.nextStageOn}에 삭제됩니다. 삭제되면 되살릴 수 없습니다.\n" +
+                        "계속 쓰려면 그 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다.",
                     appId,
                 ),
-                NotificationRecipients(owners = listOf(app.owner), admins = true),
+                NotificationRecipients(owners = listOf(app.owner)),
             )
         }
     }
@@ -222,18 +214,23 @@ class CleanupBatch(
         return lifecycleStateRepository.findByAppIds(listOf(appId), today).firstOrNull()
     }
 
-    /** 자동 작업(수행자 없음)의 시작 기록을 남긴다. 진행 중이거나 상태가 바뀌었으면 시작하지 않는다. */
-    private fun start(
+    /**
+     * 자동 삭제(9.3.8)의 시작 기록을 남긴다. 진행 중이거나 상태가 바뀌었으면 시작하지 않는다.
+     * 대상은 배치 시작 때 골랐으므로, 그사이 중단 중 확인용 배포로 삭제 예정일이 미뤄졌으면 앱 행을 잠근 뒤 다시 확인해 지우지 않는다.
+     */
+    private fun startDispose(
         state: LifecycleState,
-        operation: Operation,
-        reason: String? = null,
-    ) = each(state, "자동 ${operation.name}") {
-        val result = operationStarter.start(state.appId, operation, actorId = null, reason = reason)
+        today: LocalDate,
+    ) = each(state, "자동 ${Operation.DISPOSE.name}") {
+        val result =
+            operationStarter.start(state.appId, Operation.DISPOSE, actorId = null, reason = null) {
+                lifecycleStateRepository.findByAppIds(listOf(state.appId), today).firstOrNull()?.nextStageReached(today) == true
+            }
         if (result !is StartResult.Started) {
             log.info(
                 "정리 배치가 작업을 시작하지 않았습니다. appId={}, operation={}, result={}",
                 state.appId,
-                operation,
+                Operation.DISPOSE,
                 result,
             )
         }

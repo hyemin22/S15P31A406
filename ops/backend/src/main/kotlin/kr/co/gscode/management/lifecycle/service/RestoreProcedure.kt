@@ -53,26 +53,29 @@ class RestoreProcedure(
         notificationSender.send(
             NotificationMessage.forApp(
                 NotificationMessage.title("비활성 복구", app.name),
-                "관리자가 백업으로 복구했습니다. 앱은 중단 상태이고, 재시작하면 다시 쓸 수 있습니다.\n" +
-                    "복구한 관리자: ${actor?.name ?: "-"}\n삭제 예정일: ${LocalDate.now(clock).plusDays(STOPPED_DAYS)}",
+                "관리자가 삭제된 앱을 되살렸습니다. 아직 중단 상태이고, 관리자가 다시 열면 쓸 수 있습니다.\n" +
+                    "${LocalDate.now(clock).plusDays(STOPPED_DAYS)}에 다시 삭제됩니다.",
                 operation.appId,
             ),
-            NotificationRecipients(owners = listOf(app.owner), admins = true),
+            // 복구한 관리자는 화면에서 결과를 보므로 담당자만 받는다(S15P31A406-444).
+            NotificationRecipients(owners = listOf(app.owner)),
         )
         return Completion(backupKey = backupKey(operation))
     }
 
-    /** 실패 알림(9.3.12, 9.4.1): 관리자에게 원인을 보낸다. 데이터 복구는 한 트랜잭션이라 바뀐 것이 없다. */
+    /**
+     * 실패 알림(9.3.12, 9.4.1): 관리자에게 원인을 플랫폼 알림으로 남긴다. 데이터 복구는 한 트랜잭션이라 바뀐 것이 없다.
+     * 복구한 관리자가 운영 관리 상세에서 실패를 보므로 외부로 보내지 않는다(S15P31A406-444).
+     */
     override fun failed(
         operation: RunningOperation,
         failedStep: String,
         detail: String,
     ) {
-        notificationSender.send(
+        notificationSender.record(
             NotificationMessage.forApp(
                 NotificationMessage.title("비활성 복구 실패", app(operation).name),
-                "실패 단계: ${FAILED_STEP_LABEL[failedStep] ?: failedStep}\n원인: $detail\n" +
-                    "앱은 비활성 상태로 남아 있고, 백업 삭제일 전날까지 다시 복구할 수 있습니다.",
+                "백업 복구에 실패해 비활성 상태로 남았습니다.\n원인: $detail (${FAILED_STEP_LABEL[failedStep] ?: failedStep})",
                 operation.appId,
             ),
             NotificationRecipients(admins = true),

@@ -113,21 +113,19 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class OwnerNotice {
         @Test
-        fun `미접속 23일째 앱의 담당자와 관리자에게 중단을 예고하고 중단 예정일을 미접속 30일째로 기록한다`() {
+        fun `미접속 23일째 앱의 담당자에게만 중단을 예고하고 중단 예정일을 미접속 30일째로 기록한다`() {
             val due = insertApp(lastAccessDaysAgo = 23)
             insertApp(lastAccessDaysAgo = 22)
 
             batch().run(today)
 
-            assertEquals(listOf(Event(due, "OWNER_NOTIFIED", "수신: 담당자 owner·관리자", today.plusDays(7))), events())
+            assertEquals(listOf(Event(due, "OWNER_NOTIFIED", "수신: 담당자 owner", today.plusDays(7))), events())
             assertEquals(
-                listOf(Notice(adminId, "[중단 예고] app-1"), Notice(ownerId, "[중단 예고] app-1")),
-                notices().sortedBy { it.recipientId },
+                listOf(Notice(ownerId, "[중단 예고] app-1")),
+                notices(),
             )
             assertEquals(
-                "app-1을(를) 30일간 사용하지 않으면 2026-10-27에 앱 DB를 백업한 뒤 중단합니다.\n마지막 접속: 2026-09-27\n" +
-                    "계속 쓰려면 중단 예정일 전에 앱에 접속하거나 사용 기간을 연장하세요. " +
-                    "중단 후 90일이 지나면 저장소·이미지·백업과 전용 리소스를 영구 삭제합니다.",
+                "2026-10-27에 중단됩니다.\n계속 쓰려면 그 전에 앱에 접속하거나 사용 기간을 연장하세요.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
         }
@@ -138,7 +136,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
 
             batch().run(today)
 
-            assertEquals(listOf(Event(appId, "OWNER_NOTIFIED", "수신: 담당자 owner·관리자", today.plusDays(7))), events())
+            assertEquals(listOf(Event(appId, "OWNER_NOTIFIED", "수신: 담당자 owner", today.plusDays(7))), events())
         }
 
         @Test
@@ -163,7 +161,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             batch().run(today)
 
             assertEquals(1, events().size)
-            assertEquals(2, notices().size)
+            assertEquals(1, notices().size)
         }
     }
 
@@ -274,7 +272,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
     @Nested
     inner class NoticeAndDispose {
         @Test
-        fun `중단 83일째에 담당자와 관리자에게 삭제를 한 번 예고한다`() {
+        fun `중단 83일째에 담당자에게만 삭제를 한 번 예고하고 확인용 배포로 미루는 방법을 안내한다`() {
             val due = stoppedApp(stoppedDaysAgo = 83)
             val notYet = stoppedApp(stoppedDaysAgo = 82)
 
@@ -284,13 +282,12 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(due).map { it.type })
             assertEquals(listOf("STOPPED"), events(notYet).map { it.type })
             assertEquals(
-                listOf(Notice(adminId, "[삭제 예고] app-1"), Notice(ownerId, "[삭제 예고] app-1")),
-                notices().sortedBy { it.recipientId },
+                listOf(Notice(ownerId, "[삭제 예고] app-1")),
+                notices(),
             )
             assertEquals(
-                "app-1을(를) 2026-10-27에 영구 삭제합니다.\n" +
-                    "저장소·이미지·백업과 전용 리소스를 삭제하면 복구할 수 없습니다.\n" +
-                    "계속 쓰려면 삭제 예정일 전에 관리자에게 복구를 요청하세요.",
+                "2026-10-27에 삭제됩니다. 삭제되면 되살릴 수 없습니다.\n" +
+                    "계속 쓰려면 그 전에 확인용 배포를 한 뒤 공개 요청을 올리세요. 코드는 고치지 않아도 됩니다.",
                 jdbcTemplate.queryForObject("SELECT DISTINCT content FROM notification", String::class.java),
             )
         }
@@ -320,6 +317,24 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `대상을 고른 뒤 확인용 배포로 삭제 예정일이 미뤄졌으면 삭제를 시작하지 않는다`() {
+            val appId = stoppedApp(stoppedDaysAgo = 90)
+            insertEvent(appId, "DISPOSE_NOTIFIED", today.minusDays(7))
+            // 배치가 대상을 고른 직후, 담당자가 중단 중에 확인용 배포를 해 사용 일시가 오늘로 남는다(S15P31A406-399).
+            val redeployedMeanwhile =
+                object : LifecycleStateRepository(jdbcClient) {
+                    override fun findUndisposed(today: LocalDate): List<LifecycleState> =
+                        super.findUndisposed(today).also {
+                            jdbcTemplate.update("UPDATE app SET last_accessed_at = ? WHERE app_id = ?", kst(today), appId)
+                        }
+                }
+
+            batch(stateRepository = redeployedMeanwhile).run(today)
+
+            assertEquals(listOf("STOPPED", "DISPOSE_NOTIFIED"), events(appId).map { it.type })
+        }
+
+        @Test
         fun `예고 없이 90일이 지난 이전 중단 앱은 새로 예고하고 7일 뒤에 삭제한다`() {
             val appId = stoppedApp(stoppedDaysAgo = 100)
             // 정책 변경 전의 예고(중단 23일째 비활성 예고)는 삭제 예고로 치지 않는다.
@@ -340,7 +355,7 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             batch().run(today)
 
             assertEquals(Event(appId, "DISPOSE_NOTIFIED", null, null), events(appId).last())
-            assertEquals(2, notices().size)
+            assertEquals(1, notices().size)
         }
 
         @Test
@@ -370,8 +385,8 @@ class CleanupBatchIntegrationTests : OpsIntegrationTest() {
             assertEquals(listOf("DISPOSED", "DISPOSE_NOTIFIED"), events(notYet).map { it.type })
             // 결과 알림은 비동기 삭제 절차가 보내고, 백업 삭제일은 backup/ 수명 주기라 미루지 않는다.
             assertEquals(
-                listOf(Notice(adminId, "[삭제 예고] app-2"), Notice(ownerId, "[삭제 예고] app-2")),
-                notices().sortedBy { it.recipientId },
+                listOf(Notice(ownerId, "[삭제 예고] app-2")),
+                notices(),
             )
         }
 

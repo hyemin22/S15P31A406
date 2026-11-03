@@ -79,7 +79,7 @@ class AccessSyncService(
             notificationSender.send(
                 NotificationMessage(
                     title = FAILURE_TITLE,
-                    content = "$today 접속 반영(최근 30일 마지막 접속 갱신)에 실패해 오늘 현업자 알림·자동 중단을 건너뜁니다. 원인은 서버 로그에 있습니다.",
+                    content = "$today 접속 기록 반영에 실패해 오늘 중단 예고·자동 중단을 건너뜁니다. 원인은 서버 로그에서 확인하세요.",
                 ),
                 NotificationRecipients(admins = true),
             )

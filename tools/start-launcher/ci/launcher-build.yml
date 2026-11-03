@@ -1,0 +1,67 @@
+# GitLab에서 EXE 빌드·검증 후 Runner의 기존 AWS 인증으로 비공개 S3에 발행한다.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "parent_pipeline" && $CI_COMMIT_BRANCH == "master"'
+
+stages: [bundle, package, publish]
+
+default:
+  tags: [gscode-platform-light]
+  interruptible: true
+
+variables:
+  GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  AWS_DEFAULT_REGION: us-east-2
+  AWS_PAGER: ""
+  LAUNCHER_S3_PREFIX: launchers/production
+
+launcher-bundle:
+  stage: bundle
+  image: eclipse-temurin:21-jdk-jammy
+  script:
+    - bash gradlew :deployment:launcherBundle :deployment:verifyLauncherBundle
+  cache:
+    key: gradle-launcher-build
+    paths: [.gradle-home/caches/, .gradle-home/wrapper/]
+  artifacts:
+    paths: [deployment/backend/build/launcher-bundle/gscode-start.zip]
+    expire_in: 7 days
+
+launcher-package:
+  stage: package
+  image:
+    name: mcr.microsoft.com/powershell:7.4-ubuntu-22.04@sha256:62300a213a9293916333df2b014cd3a8f22fb0b0b65f2bb446aaf436bcf8c868
+    entrypoint: [""]
+    docker:
+      platform: linux/amd64
+  needs: [launcher-bundle]
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends nsis python3 >/dev/null
+  script:
+    - python3 -m unittest discover -s tools/start-launcher/ci/tests
+    - bash tools/start-launcher/ci/package.sh
+    - python3 tools/start-launcher/ci/release.py verify --directory release/launcher --bundle deployment/backend/build/launcher-bundle/gscode-start.zip --production --record-build
+  artifacts:
+    name: launcher-$CI_COMMIT_SHORT_SHA-$CI_JOB_ID
+    paths:
+      - release/launcher/
+      - deployment/backend/build/launcher-bundle/gscode-start.zip
+    expire_in: 90 days
+
+launcher-publish:
+  stage: publish
+  image: alpine:3.22
+  needs: [launcher-package]
+  interruptible: false
+  resource_group: launcher-s3-publish
+  before_script:
+    - apk add --no-cache bash python3 aws-cli git >/dev/null
+  script:
+    - bash tools/start-launcher/ci/publish.sh
+  artifacts:
+    paths: [release/launcher/release-result.json]
+    expire_in: 90 days
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master" && $CI_COMMIT_REF_PROTECTED == "true"'

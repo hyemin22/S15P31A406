@@ -54,3 +54,7 @@ cd deployment/frontend && npm run build:error-pages   # 오류 화면에 넣은 
 - `npm run check:error-pages`(CI)는 오류 화면에 넣은 아이콘이 `deployment/frontend/public/favicon.svg`와 같은지도 확인합니다.
 - 정적 게이트웨이의 아이콘(`infra/k8s/platform/static-gateway/icons`)은 `gscode-gateway`를 반영할 때 함께 바뀝니다.
 - 표준 템플릿의 아이콘을 바꾸면 `master` 병합 때 템플릿 저장소에 반영됩니다. 이미 만든 사용자 프로젝트의 파일은 바뀌지 않지만, 위 세 경로는 플랫폼이 응답합니다.
+
+## Windows 설치 프로그램
+
+`tools/start-launcher/installer/GSCode-Setup.nsi`는 `deployment/frontend/public/favicon.ico`를 설치·제거 EXE 아이콘으로 사용합니다(S15P31A406-412). CI에서 원본 ICO의 모든 크기 프레임이 EXE에 포함되는지 확인합니다.

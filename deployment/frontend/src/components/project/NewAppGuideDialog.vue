@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ApiError } from '@/api/http'
-import { downloadStarter } from '@/api/plugin'
+import { downloadInstaller } from '@/api/plugin'
 import { clientName, planLaunchUrl, type LauncherClient } from '@/lib/launcher'
 import ManualPluginGuideDialog from './ManualPluginGuideDialog.vue'
 import AiClientSelector from './AiClientSelector.vue'
@@ -71,18 +70,11 @@ function startPlanning(event: MouseEvent) {
 }
 onBeforeUnmount(stopWatchingProgress)
 const downloading = ref(false)
-const downloaded = ref(false)
-const includeDocker = ref(false)
+const downloadedFile = ref('')
 const errorMessage = ref('')
 const manualOpen = ref(false)
 const client = ref<LauncherClient>('codex')
-watch([client, includeDocker], () => {
-  downloaded.value = false
-})
 const toolName = computed(() => clientName(client.value))
-const installerName = computed(() =>
-  client.value === 'claude' ? 'GSCode-Claude-설치하기.cmd' : 'GSCode-Codex-설치하기.cmd',
-)
 const launchUrl = computed(() => {
   try {
     return planLaunchUrl(
@@ -126,15 +118,13 @@ watch(open, (value) => {
 async function download() {
   if (downloading.value) return
   errorMessage.value = ''
+  downloadedFile.value = ''
   downloading.value = true
   try {
-    const selected = client.value
-    const docker = includeDocker.value
-    await downloadStarter(selected, docker)
-    downloaded.value = client.value === selected && includeDocker.value === docker
+    downloadedFile.value = await downloadInstaller()
   } catch (error) {
     errorMessage.value =
-      error instanceof ApiError
+      error instanceof Error
         ? error.message
         : '설치 파일을 받지 못했어요. 잠시 후 다시 시도해 주세요.'
   } finally {
@@ -147,42 +137,49 @@ async function download() {
   <x-modal v-model:open="open" title="어떤 앱을 만들고 싶으세요?">
     <details class="new-app__panel" open>
       <summary class="new-app__summary hp-fw--bold">
-        처음 사용하시나요?
+        1. GSCode 설치하기
         <x-icon class="new-app__chevron" icon="chevron-down" size="sm" />
       </summary>
-      <div class="new-app__group new-app__details">
-        <div :inert="preparing"><AiClientSelector v-model="client" /></div>
-        <ReadinessCheck
-          v-if="open"
-          :client="client"
-          @progress-support="supportsProgress = $event"
-        />
-        <x-checkbox v-model="includeDocker" text="Docker도 함께 준비하기 (앱 로컬 실행용)" />
+      <x-box contents-gap="medium" class="new-app__details">
+        <p class="x-fc--secondary hp-fs--sm">
+          처음 한 번 설치해 주세요. 설치 프로그램에서 Git, Codex·Claude, Docker를 확인하고 필요한
+          프로그램을 선택해 설치해요.
+        </p>
         <x-button
+          class="hp-fit"
           :icon="downloading ? 'loading-01' : 'download-02'"
           :disabled="downloading"
-          :text="downloading ? '파일 준비 중' : `${toolName} 설치 파일 다운로드`"
+          :text="downloading ? '파일 준비 중' : 'GSCode 설치 프로그램 다운로드'"
           @click="download"
         />
-        <p :role="downloaded ? 'status' : undefined" class="hp-fs--sm">
-          {{
-            downloaded
-              ? '방금 받은 ZIP 파일을 새 폴더에 풀고'
-              : '다운로드 후 ZIP 파일을 새 폴더에 풀고'
-          }}
-          <strong>{{ installerName }}</strong
-          >를 실행하세요. 설치가 끝나면 아래 기획 시작 버튼을 눌러 주세요.
+        <p v-if="downloadedFile" role="status" class="hp-fs--sm">
+          <strong>{{ downloadedFile }}</strong> 파일을 받았어요. 파일을 실행해 설치한 뒤 아래에서
+          설치 여부를 확인해 주세요.
+        </p>
+        <p v-else class="x-fc--secondary hp-fs--sm">
+          Windows용 설치 파일을 실행하고 안내에 따라 진행해 주세요. 이미 설치했다면 아래에서 확인해
+          보세요.
         </p>
         <p v-if="errorMessage" role="alert" class="x-fc--error hp-fs--sm">
           {{ errorMessage }}
         </p>
-      </div>
+        <ReadinessCheck
+          v-if="open"
+          :client="client"
+          all-tools
+          @progress-support="supportsProgress = $event"
+        />
+      </x-box>
     </details>
-    <p class="x-fc--tertiary">
-      앱을 설명하면 {{ toolName }} 데스크톱 앱이 열려요. 준비된 문구를 전송하면 질문하며 기획을
-      도와줘요.
-    </p>
-    <div class="new-app__group">
+    <x-box contents-gap="medium">
+      <p class="hp-fw--bold">2. AI와 기획 시작하기</p>
+      <div class="new-app__client" :inert="preparing">
+        <AiClientSelector v-model="client" label="기획에 사용할 AI" />
+      </div>
+      <p class="x-fc--tertiary hp-fs--sm">
+        앱을 설명하면 {{ toolName }} 데스크톱 앱이 열려요. 준비된 문구를 전송하면 질문하며 기획을
+        도와줘요.
+      </p>
       <x-input-label for="gscode-app-idea">만들고 싶은 앱</x-input-label>
       <x-text-field
         id="gscode-app-idea"
@@ -236,7 +233,7 @@ async function download() {
         기획을 확인한 뒤 동의해야 프로젝트가 만들어져요. 로그인·연결 동의 화면이 나오면 직접 진행해
         주세요.
       </p>
-    </div>
+    </x-box>
     <details class="new-app__panel hp-fs--sm">
       <summary class="new-app__summary hp-fw--bold">
         실행되지 않거나 다른 도구를 사용하시나요?
@@ -267,6 +264,9 @@ async function download() {
 </template>
 
 <style scoped>
+.new-app__client {
+  max-width: 18rem;
+}
 .new-app__group {
   display: flex;
   flex-direction: column;

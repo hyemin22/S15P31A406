@@ -1,0 +1,227 @@
+﻿param([Parameter(Mandatory)][string]$MakensisPath, [switch]$RealClients)
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Windows is required for native NSIS tests' }
+$launcherRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$build = Get-Content -LiteralPath (Join-Path $launcherRoot 'build/latest-build.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$id = [Guid]::NewGuid().ToString('N')
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('gscode-nsis-test-' + $id)
+$payload = Join-Path $fixture 'payload'
+$generated = Join-Path $fixture 'generated'
+$target = Join-Path $fixture 'installed'
+$null = New-Item -ItemType Directory -Path $fixture, $generated, $target
+Copy-Item -LiteralPath $build.payload -Destination $payload -Recurse
+$utf8 = [Text.UTF8Encoding]::new($false)
+$stub = @'
+param($Action, $InstallRoot, $ResultPath, $Client, $Clients)
+$ErrorActionPreference = 'Stop'
+if ($env:GSCODE_NSIS_TEST_LOG) { [IO.File]::AppendAllText($env:GSCODE_NSIS_TEST_LOG, ($Action + [Environment]::NewLine)) }
+if ($Action -eq 'Inspect') {
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'inspect') { exit 1 }
+  $record = Join-Path $InstallRoot 'installation.json'
+  $state = 'absent'; $installedClients = ''
+  if (Test-Path -LiteralPath $record) {
+    $state = if (Test-Path -LiteralPath (Join-Path $InstallRoot 'windows/Open-Uri.ps1')) { 'installed' } else { 'damaged' }
+    $installedClients = (@((Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).clients | Sort-Object -Unique) -join ',')
+  }
+  [IO.File]::WriteAllLines($ResultPath, @('[installation]', ('state=' + $state), 'version=0.1.0', ('clients=' + $installedClients)), [Text.Encoding]::Unicode)
+}
+if ($Action -eq 'Probe') {
+  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', 'codexCli=detected', 'codexDesktop=detected', 'claudeCli=detected', 'claudeDesktop=detected', 'docker=detected', 'dockerEngine=running', 'wingetPath='), [Text.Encoding]::Unicode)
+}
+if ($Action -eq 'Configure' -and $env:GSCODE_NSIS_TEST_FAIL -eq $Client) { exit 1 }
+if ($Action -eq 'Record') {
+  [IO.File]::WriteAllText((Join-Path $InstallRoot 'installation.json'), (@{clients=@($Clients.Split(','));launcherVersion='fixture'} | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+}
+exit 0
+'@
+$protocol = 'Software\GSCodeInstallerTests\' + $id + '\Protocol'
+$uninstall = 'Software\GSCodeInstallerTests\' + $id + '\Uninstall'
+if ($RealClients) {
+  # 레지스트리 소유 위치만 격리하고 탐지·설정·기록은 실제 구현을 사용한다.
+  $setupModule = Join-Path $payload 'windows/GSCode.Setup.psm1'
+  $source = [IO.File]::ReadAllText($setupModule)
+  if (-not $source.Contains('HKCU:\Software\Classes\gscode')) { throw 'Unexpected registry owner implementation' }
+  [IO.File]::WriteAllText($setupModule, $source.Replace('HKCU:\Software\Classes\gscode', ('HKCU:\' + $protocol)), [Text.UTF8Encoding]::new($true))
+  Import-Module $setupModule -Force
+  $report = Get-GSCodeSetupReport
+  foreach ($tool in @('git', 'codexCli', 'codexDesktop', 'claudeCli', 'claudeDesktop')) {
+    if ($report[$tool] -ne 'detected') { throw ('Real-client tests require already-installed ' + $tool) }
+  }
+  $null = New-Item -ItemType Directory -Path (Join-Path $fixture 'codex-home'), (Join-Path $fixture 'claude-home')
+  function Quote-FixtureValue([string]$Value) { return "'" + $Value.Replace("'", "''") + "'" }
+  $supportPath = Join-Path $payload 'windows/Setup-Support.ps1'
+  $supportSource = [IO.File]::ReadAllText($supportPath)
+  $guard = @(
+    ('$expectedCodex = ' + (Quote-FixtureValue (Join-Path $fixture 'codex-home'))),
+    ('$expectedClaude = ' + (Quote-FixtureValue (Join-Path $fixture 'claude-home'))),
+    ('$expectedCache = ' + (Quote-FixtureValue (Join-Path $fixture 'claude-home/plugins'))),
+    ('$expectedRoot = ' + (Quote-FixtureValue $target)),
+    'if ($env:CODEX_HOME -ne $expectedCodex -or $env:CLAUDE_CONFIG_DIR -ne $expectedClaude -or $env:CLAUDE_CODE_PLUGIN_CACHE_DIR -ne $expectedCache) { throw "Fixture AI settings are not isolated" }',
+    'if ($InstallRoot -and [IO.Path]::GetFullPath($InstallRoot) -ne $expectedRoot) { throw "Fixture install root is not isolated" }'
+  ) -join [Environment]::NewLine
+  $anchor = '$ErrorActionPreference = ''Stop'''
+  if (-not $supportSource.Contains($anchor)) { throw 'Expected support entrypoint guard location' }
+  # 모든 nsExec 자식이 실제 설정 함수에 진입하기 전에 격리를 직접 검증한다.
+  [IO.File]::WriteAllText($supportPath, $supportSource.Replace($anchor, ($anchor + [Environment]::NewLine + $guard)), [Text.UTF8Encoding]::new($true))
+  Write-Host 'Verified fixture guard: every support child must use temporary CODEX_HOME, CLAUDE_CONFIG_DIR, plugin cache and install root'
+} else {
+  [IO.File]::WriteAllText((Join-Path $payload 'windows/Setup-Support.ps1'), $stub, [Text.UTF8Encoding]::new($true))
+}
+$configPath = Join-Path $payload 'bundle.json'
+$config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$config.files.'windows/Setup-Support.ps1' = (Get-FileHash -LiteralPath (Join-Path $payload 'windows/Setup-Support.ps1') -Algorithm SHA256).Hash.ToLowerInvariant()
+$config.files.'windows/GSCode.Setup.psm1' = (Get-FileHash -LiteralPath (Join-Path $payload 'windows/GSCode.Setup.psm1') -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 30), $utf8)
+foreach ($name in @('backup', 'install', 'restore', 'uninstall')) {
+  $content = [IO.File]::ReadAllText((Join-Path $build.generated ($name + '.nsh'))).Replace([string]$build.payload, $payload)
+  [IO.File]::WriteAllText((Join-Path $generated ($name + '.nsh')), $content, $utf8)
+}
+$exe = Join-Path $fixture 'GSCode-Setup-Fixture.exe'
+& $MakensisPath /V2 ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $exe) ('/DGS_VERSION=' + $config.launcherVersion) ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) (Join-Path $launcherRoot 'installer/GSCode-Setup.nsi')
+if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed' }
+
+if (-not $RealClients) {
+  # 배포 설치기에 테스트 스위치를 넣지 않고, 복사한 소스에서 등록 직후 실패를 주입한다.
+  $faultSource = [IO.File]::ReadAllText((Join-Path $launcherRoot 'installer/GSCode-Setup.nsi'))
+  $anchor = '  WriteRegDWORD HKCU "${GS_UNINSTALL_KEY}" "NoRepair" 1'
+  if (-not $faultSource.Contains($anchor)) { throw 'Registration fault anchor missing' }
+  $faultSource = $faultSource.Replace($anchor, ($anchor + [Environment]::NewLine + '  SetErrors'))
+  $faultScript = Join-Path $fixture 'registration-failure.nsi'
+  [IO.File]::WriteAllText($faultScript, $faultSource, [Text.UTF8Encoding]::new($true))
+  $faultExe = Join-Path $fixture 'GSCode-Setup-Failure.exe'
+  & $MakensisPath /V2 ('/DGS_ICON=' + (Join-Path $launcherRoot '../../deployment/frontend/public/favicon.ico')) ('/DGS_PAYLOAD=' + $payload) ('/DGS_GENERATED=' + $generated) ('/DGS_OUTPUT=' + $faultExe) /DGS_VERSION=9.9.9 ('/DGS_PROTOCOL_KEY=' + $protocol) ('/DGS_UNINSTALL_KEY=' + $uninstall) $faultScript
+  if ($LASTEXITCODE -ne 0) { throw 'Failure fixture compilation failed' }
+}
+
+function Run-Installer([string]$File, [string]$Arguments, [string]$FailClient = '') {
+  [IO.File]::WriteAllText((Join-Path $fixture 'actions.log'), '')
+  $start = New-Object Diagnostics.ProcessStartInfo
+  $start.FileName = $File
+  $start.Arguments = $Arguments
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.WorkingDirectory = $fixture
+  $start.EnvironmentVariables['GSCODE_NSIS_TEST_FAIL'] = $FailClient
+  $start.EnvironmentVariables['GSCODE_NSIS_TEST_LOG'] = Join-Path $fixture 'actions.log'
+  if ($RealClients) {
+    $start.EnvironmentVariables['CODEX_HOME'] = Join-Path $fixture 'codex-home'
+    $start.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = Join-Path $fixture 'claude-home'
+    $start.EnvironmentVariables['CLAUDE_CODE_PLUGIN_CACHE_DIR'] = Join-Path $fixture 'claude-home/plugins'
+    foreach ($name in @('CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN')) { $start.EnvironmentVariables[$name] = '' }
+  }
+  $process = [Diagnostics.Process]::Start($start)
+  try {
+    if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'Installer fixture timed out' }
+    return $process.ExitCode
+  } finally { $process.Dispose() }
+}
+function Assert-Equal($Actual, $Expected) { if ($Actual -cne $Expected) { throw ('Expected [' + $Expected + '], got [' + $Actual + ']') } }
+function Assert-RegisteredExecutable {
+  $command = (Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol + '\shell\open\command')).'(default)'
+  $match = [regex]::Match($command, '^"([^"]+)"')
+  Assert-Equal $match.Success $true
+  Assert-Equal $match.Groups[1].Value (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe')
+  Assert-Equal ([IO.File]::Exists($match.Groups[1].Value)) $true
+}
+$null = New-Item -ItemType Directory -Path (Join-Path $target 'workspaces/plan'), (Join-Path $target 'projects/sample')
+[IO.File]::WriteAllText((Join-Path $target 'workspaces/plan/PLAN.md'), 'preserve-plan')
+[IO.File]::WriteAllText((Join-Path $target 'projects/sample/main.ts'), 'preserve-code')
+[IO.File]::WriteAllText((Join-Path $target 'user-note.txt'), 'preserve-note')
+$argsText = '/S /D=' + $target
+if ($RealClients) {
+  Assert-Equal (Run-Installer $exe $argsText) 0
+  $record = Get-Content -LiteralPath (Join-Path $target 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  Assert-Equal ($record.clients -join ',') 'claude,codex'
+  Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'ready.json')) $true
+  Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'ready-claude.json')) $true
+  Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).GSCodeOwner) $target
+  Assert-RegisteredExecutable
+  Write-Host 'PASS 실제 NSIS + 실제 Codex·Claude CLI 신규 설치'
+  Assert-Equal (Run-Installer $exe $argsText) 0
+  Write-Host 'PASS 실제 NSIS + 실제 Codex·Claude CLI 복구·재설치'
+  Assert-Equal (Run-Installer (Join-Path $target 'Uninstall.exe') ('/S _?=' + $target)) 0
+  Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
+  Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
+  Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
+  Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'projects/sample/main.ts'))) 'preserve-code'
+  Write-Host 'PASS 실제 제거와 PLAN·프로젝트 보존'
+  Write-Host ('3 real-client NSIS scenarios passed; fixtures: ' + $fixture)
+  exit 0
+}
+Assert-Equal (Run-Installer $faultExe $argsText) 1
+Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
+Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $uninstall)) $false
+Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'Uninstall.exe')) $false
+Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
+Write-Host 'PASS 신규 설치 등록 실패 시 실행 주소·제거 목록·파일 정리'
+
+Assert-Equal (Run-Installer $exe $argsText) 0
+Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $true
+Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).GSCodeOwner) $target
+Assert-RegisteredExecutable
+Write-Host 'PASS 실제 NSIS 설치 실행과 격리한 실행 주소 등록'
+
+$oldVersion = (Get-ItemProperty -LiteralPath ('HKCU:\' + $uninstall)).DisplayVersion
+Set-ItemProperty -LiteralPath ('HKCU:\' + $uninstall) -Name DisplayName -Value 'previous-name'
+Set-ItemProperty -LiteralPath ('HKCU:\' + $protocol) -Name '(default)' -Value 'previous-protocol'
+$oldUninstallerHash = (Get-FileHash -LiteralPath (Join-Path $target 'Uninstall.exe')).Hash
+Assert-Equal (Run-Installer $faultExe $argsText) 1
+Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $uninstall)).DisplayVersion) $oldVersion
+Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $uninstall)).DisplayName) 'previous-name'
+Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).'(default)') 'previous-protocol'
+Assert-Equal ((Get-FileHash -LiteralPath (Join-Path $target 'Uninstall.exe')).Hash) $oldUninstallerHash
+Assert-RegisteredExecutable
+Write-Host 'PASS 갱신 등록 실패 시 이전 버전·제거 정보·실행 주소·제거 파일 복원'
+
+$runtime = Join-Path $target 'windows/Open-Uri.ps1'
+[IO.File]::WriteAllText($runtime, 'old-runtime-marker')
+Assert-Equal (Run-Installer $exe $argsText 'claude') 1
+Assert-Equal ([IO.File]::ReadAllText($runtime)) 'old-runtime-marker'
+Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).GSCodeOwner) $target
+Write-Host 'PASS 두 번째 AI 설정 실패 시 기존 도우미 파일·등록 복구'
+
+Assert-Equal (Run-Installer $exe $argsText) 0
+Assert-Equal ([IO.File]::ReadAllText($runtime)) ([IO.File]::ReadAllText((Join-Path $payload 'windows/Open-Uri.ps1')))
+Write-Host 'PASS 실패 뒤 재설치와 도우미 갱신'
+
+$recordPath = Join-Path $target 'installation.json'
+[IO.File]::WriteAllText($recordPath, '{"clients":["codex"]}')
+Assert-Equal (Run-Installer $exe $argsText 'claude') 0
+Assert-Equal (((Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json).clients) -join ',') 'codex'
+Write-Host 'PASS 기존 AI 선택을 복구 기본값으로 유지'
+
+Remove-Item -LiteralPath $runtime
+Assert-Equal (Run-Installer $exe $argsText) 0
+Assert-Equal (Test-Path -LiteralPath $runtime) $true
+Write-Host 'PASS 도우미 파일 누락 상태에서 복구'
+
+Assert-Equal (Run-Installer $exe ('/S /MAINTENANCE=remove /D=' + $target)) 0
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $fixture 'actions.log'))) ('Inspect' + [Environment]::NewLine + 'ValidateRemoval' + [Environment]::NewLine)
+Assert-Equal (Test-Path -LiteralPath $runtime) $false
+Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'projects/sample/main.ts'))) 'preserve-code'
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'user-note.txt'))) 'preserve-note'
+Write-Host 'PASS 제거 시 사용자 PLAN·프로젝트·임의 파일 보존'
+
+Assert-Equal (Run-Installer $exe $argsText 'inspect') 1
+Assert-Equal (Test-Path -LiteralPath $runtime) $false
+Write-Host 'PASS 설치 상태 확인 실패를 미설치로 처리하지 않음'
+
+Assert-Equal (Run-Installer $exe ('/S /MAINTENANCE=remove /D=' + $target)) 1
+Assert-Equal (Run-Installer $exe $argsText) 0
+
+# 이전 ZIP 설치에는 Windows 제거 목록이 없다. 없는 키를 실패로 표시하면 안 된다.
+[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($uninstall, $false)
+Assert-Equal (Run-Installer $exe ('/S /MAINTENANCE=remove /D=' + $target)) 0
+Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'projects/sample/main.ts'))) 'preserve-code'
+Write-Host 'PASS 이전 ZIP 설치처럼 Windows 제거 목록이 없어도 제거 성공'
+
+Assert-Equal (Run-Installer $exe $argsText) 0
+[IO.File]::WriteAllText((Join-Path $target 'windows/Setup-Support.ps1'), 'damaged-support-script')
+Assert-Equal (Run-Installer (Join-Path $target 'Uninstall.exe') ('/S _?=' + $target)) 0
+Assert-Equal (Test-Path -LiteralPath $runtime) $false
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
+Write-Host 'PASS 제거 후 재설치와 손상된 설치의 Windows 제거'
+Write-Host ('11 NSIS scenarios passed; fixtures: ' + $fixture)

@@ -67,8 +67,11 @@ const dataSchema = ref('')
 // 관리자가 고른 형식. null이면 원문으로 판별한 형식을 씁니다.
 const chosenFormat = ref<DataSchemaFormat | null>(null)
 const submitting = ref(false)
-// 수정할 때 데이터 모양 원문을 상세(DS-05)로 읽는 동안은 저장하지 않습니다.
+// 수정할 때 데이터 모양 원문을 상세(DS-05)로 읽는 동안이나 읽지 못했으면 저장하지 않습니다.
+// 빈 원문으로 저장하면 서버에 있던 원문이 지워집니다.
 const detailLoading = ref(false)
+const detailFailed = ref(false)
+let detailRequest = 0
 const fieldErrors = ref<Partial<Record<FormField, string>>>({})
 const formError = ref<string | null>(null)
 
@@ -79,12 +82,31 @@ const keyMaxLength = computed(() =>
 )
 // 공용 PostgreSQL에 앱 전용 DB 권한만 주면 테이블명을 비워 둘 수 있습니다.
 const keyRequired = computed(() => isDataSourceKeyRequired(target.value, permissions.value))
-const keyPlaceholder = computed(() =>
-  isObjectStorage.value ? '예: gscode-report-bucket/news/' : '예: sales.daily_sales',
+// 테이블명이 있는 공용 PostgreSQL은 공용 데이터 DB의 테이블입니다(ADR 0041). 앱 전용 DB 권한이 섞이면 이전 방식이라 빼고 봅니다.
+// 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 받습니다.
+const isSharedDataTable = computed(
+  () =>
+    target.value === 'SHARED_RDBMS' &&
+    keyRequired.value &&
+    !permissions.value.includes('PRIVATE_APP_TABLE'),
 )
+const keyPlaceholder = computed(() => {
+  if (isObjectStorage.value) return '예: gscode-report-bucket/news/'
+  return isSharedDataTable.value ? '예: station_sales' : '예: sales.daily_sales'
+})
 const keyHelperText = computed(() => {
   if (!keyRequired.value) {
     return '앱 전용 DB는 플랫폼이 앱마다 따로 만들므로 테이블명을 비워 둘 수 있습니다.'
+  }
+  if (isSharedDataTable.value) {
+    return '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.'
+  }
+  // Athena·오브젝트 스토리지는 회사 데이터 버킷 안이어야 공개 승인된 앱에 권한이 갑니다(ADR 0043).
+  if (target.value === 'ATHENA_TABLE') {
+    return 'Glue 데이터 카탈로그의 테이블 이름(테이블 또는 DB.테이블)을 적습니다. Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.'
+  }
+  if (isObjectStorage.value) {
+    return '회사 데이터 버킷 안의 경로를 적습니다(끝이 /이면 그 폴더 전체). 공개 승인된 앱만 고른 세부 권한대로 읽고 씁니다.'
   }
   return undefined
 })
@@ -125,18 +147,22 @@ async function openForm(source: DataSource | null) {
   notice.value = null
   conflict.value = null
   formOpen.value = true
+  // 창을 닫고 다른 데이터 소스를 열면 앞 요청의 응답·완료는 버립니다.
+  const request = ++detailRequest
+  detailLoading.value = false
+  detailFailed.value = false
   if (!source?.dataSchemaFormat) return
   detailLoading.value = true
   try {
     const detail = await getDataSource(source.dataSourceId)
-    if (editing.value === source) fillForm(detail, detail.dataSchema)
+    if (request === detailRequest) fillForm(detail, detail.dataSchema)
   } catch (error) {
-    formError.value = errorMessage(
-      error,
-      '데이터 소스를 찾을 수 없습니다. 목록을 새로고침해 주세요.',
-    )
+    if (request !== detailRequest) return
+    detailFailed.value = true
+    const reason = errorMessage(error, '데이터 소스를 찾을 수 없습니다. 목록을 새로고침해 주세요.')
+    formError.value = `${reason} 저장한 데이터 모양을 불러오지 못해 지금은 저장할 수 없습니다. 창을 닫고 다시 열어 주세요.`
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -158,6 +184,15 @@ const permissionItems = PERMISSIONS.map((value) => ({
 // 틀린 항목은 x-form 검사로 입력칸 아래에 이유를 보여 줍니다(aria-invalid). 표시는 다음 제출 때 다시 정합니다.
 const formRef = ref<{ validate: () => boolean } | null>(null)
 const FIELD_REQUIRED_MESSAGE = '필수 입력 항목입니다.'
+const SHARED_DATA_READ_ONLY_MESSAGE =
+  '공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.'
+const ATHENA_READ_ONLY_MESSAGE =
+  'Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.'
+// 읽기만 받는 종류(공용 데이터 DB 테이블, Athena 테이블)의 안내입니다. 다른 종류는 null입니다.
+const readOnlyMessage = computed(() => {
+  if (isSharedDataTable.value) return SHARED_DATA_READ_ONLY_MESSAGE
+  return target.value === 'ATHENA_TABLE' ? ATHENA_READ_ONLY_MESSAGE : null
+})
 const SCHEMA_RETRY = '원문을 확인하거나 형식을 「기타」로 고르세요.'
 
 function invalidRule(field: FormField) {
@@ -194,13 +229,18 @@ function validate(): boolean {
   const errors: Partial<Record<FormField, string>> = {}
   if (keyRequired.value && key.value.trim() === '') errors.key = FIELD_REQUIRED_MESSAGE
   if (permissions.value.length === 0) errors.permissions = FIELD_REQUIRED_MESSAGE
+  else if (readOnlyMessage.value && permissions.value.some((it) => it !== 'READ')) {
+    errors.permissions = readOnlyMessage.value
+  }
   if (displayName.value.trim() === '') errors.displayName = FIELD_REQUIRED_MESSAGE
   const schemaProblem = dataSchemaProblem()
   if (schemaProblem) errors.dataSchema = schemaProblem
   fieldErrors.value = errors
   formRef.value?.validate()
   const fields = Object.keys(errors)
-  if (fields.length === 1 && errors.permissions) {
+  if (fields.length === 1 && errors.permissions && errors.permissions === readOnlyMessage.value) {
+    formError.value = readOnlyMessage.value
+  } else if (fields.length === 1 && errors.permissions) {
     formError.value = '세부 권한을 하나 이상 골라 주세요.'
   } else if (fields.length > 0 && !schemaProblem) {
     formError.value = '표시 항목을 모두 입력해 주세요.'
@@ -231,7 +271,7 @@ function showServerFieldErrors(error: unknown): boolean {
 }
 
 async function submit() {
-  if (submitting.value || detailLoading.value) return
+  if (submitting.value || detailLoading.value || detailFailed.value) return
   formError.value = null
   if (!validate()) return
   submitting.value = true
@@ -525,7 +565,7 @@ async function confirmDelete() {
               name="dataSchema"
               class="ds-form__schema"
               :rows="8"
-              :disabled="detailLoading"
+              :disabled="detailLoading || detailFailed"
               :placeholder="
                 detailLoading
                   ? '저장한 데이터 모양을 불러오는 중입니다…'
@@ -559,7 +599,7 @@ async function confirmDelete() {
         shape="solid"
         color="primary"
         :text="editing ? '저장' : '등록'"
-        :disabled="submitting || detailLoading"
+        :disabled="submitting || detailLoading || detailFailed"
       />
     </template>
   </x-modal>

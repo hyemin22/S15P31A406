@@ -137,8 +137,8 @@ class OperationResultRecorder(
         notificationSender.send(
             NotificationMessage(
                 NotificationMessage.title("작업 지연", app.name),
-                "${OPERATION_LABEL[operation.operation]} 작업이 $step 단계를 계속 다시 시도하고 있습니다.\n마지막 원인: $reason\n" +
-                    "끝날 때까지 이 앱의 다른 작업·연장·담당 변경은 거절됩니다. 배포 플랫폼 상태와 서버 로그를 확인하세요.",
+                "${OPERATION_LABEL[operation.operation]} 작업이 $step 단계에서 계속 다시 시도 중입니다. 배포 플랫폼 상태와 서버 로그를 확인하세요.\n" +
+                    "원인: $reason",
                 "/services/${operation.appId}",
             ),
             NotificationRecipients(admins = true),

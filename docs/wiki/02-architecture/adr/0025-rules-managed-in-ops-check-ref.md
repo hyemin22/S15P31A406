@@ -1,6 +1,6 @@
 # 0025. 개발 규칙의 원본을 운영 관리로 옮기고, Jenkins 검사 버전을 규칙 묶음 버전과 나눈다
 
-- 상태: 제안
+- 상태: 대체됨(→ [0040](0040-rules-from-git-separate-from-jenkins.md)). 2026-11-03 팀 논의로 규칙 원본을 Git으로 되돌리고, S3 버전 관리와 검사 버전을 없애고, Jenkins 검사와 완전히 나눴습니다.
 - 날짜: 2026-10-27
 - 결정자: 팀 OS
 - 관련: 가드레일 정책 관리(기능 명세, 관리자, #124), S15P31A406-263, S15P31A406-169·170, [ADR 0008](0008-backend-multi-project-shared-jwt.md), [ADR 0019](0019-mcp-tools-from-rest-api.md), [가드레일 설계 「정책과 규칙」](../guardrail-design.md#정책과-규칙)

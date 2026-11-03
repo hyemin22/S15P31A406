@@ -21,7 +21,8 @@ infra/jenkins/
 │   └── thumbnail.Jenkinsfile           # 썸네일 촬영 Job: 확인용 주소의 첫 화면을 찍어 배포 플랫폼에 올림
 ├── ci/                                 # 표준 파이프라인의 단계 스크립트
 │   ├── lib.sh                          # 공통 설정(빌드 도구 이미지, 자원·로그 상한)과 일회용 컨테이너 실행 함수
-│   ├── checkout.sh, verify.sh          # Verify: 소스 받기, 표준 템플릿 구조 검사
+│   ├── checkout.sh, verify.sh          # Verify: 소스 받기, checks/의 검사 실행
+│   ├── checks/                         # Verify 검사: structure.sh(G-04 표준 템플릿 구조), migration.sh(G-14 앱 DB 마이그레이션)
 │   ├── build.sh, test.sh, push.sh      # Build, Test, Push Image
 │   ├── cleanup.sh                      # 끝날 때 이 빌드의 컨테이너·볼륨 정리
 │   ├── thumbnail.sh                    # 썸네일 촬영 Job의 동작(입력 검사, 촬영 컨테이너 실행, HOOK-03 업로드)
@@ -112,7 +113,7 @@ sequenceDiagram
 
 | 단계 | 하는 일 |
 | --- | --- |
-| Verify | `GIT_REF`의 커밋을 받고(`checkout.sh`), 표준 템플릿 구조를 검사합니다(`verify.sh`). 위반이 있으면 뒤 단계를 실행하지 않습니다 |
+| Verify | `GIT_REF`의 커밋을 받고(`checkout.sh`), 표준 템플릿 구조와 앱 DB 마이그레이션을 검사합니다(`verify.sh`). 위반이 있으면 뒤 단계를 실행하지 않습니다 |
 | Build | 프론트엔드를 `npm ci` → `vue-tsc --build` → `vite build`로 빌드합니다. 컨테이너 앱은 그 결과를 백엔드 `src/main/resources/static/`에 넣고 `gradlew bootJar`로 실행 jar를 만듭니다 |
 | Test | 컨테이너 앱은 `gradlew test`, 모든 앱은 `vitest run --silent`. 한쪽이 실패해도 다른 쪽까지 실행해 결과를 함께 남깁니다 |
 | Push Image | 산출물을 ECR `apps/<앱 Job>`에 배포 ID 태그로 올립니다. 컨테이너 앱은 표준 Dockerfile(`ci/app.Dockerfile`)로 만든 ARM64 이미지, 정적 앱은 `frontend/dist`의 ORAS OCI 아티팩트입니다. 정적 앱은 같은 파일을 S3 `<앱 Job>/sha256-<digest>/`에도 올리고, 이미 있는 경로는 다시 올리지 않습니다 |
@@ -299,14 +300,21 @@ docker run --rm --entrypoint sh gscode-jenkins:local -c \
   'cd /usr/share/jenkins/ref/plugins && for p in *.jpi; do unzip -p $p META-INF/MANIFEST.MF | grep -E "^(Short-Name|Plugin-Version)"; done'
 ```
 
-## MCP 실패 사유와 규칙 버전 (S15P31A406-169)
+## 검사와 MCP 실패 사유 (S15P31A406-169, S15P31A406-435)
 
-플랫폼은 개발 배포 요청 시 현재 규칙 묶음 버전을 `POLICY_REF`로, 그 묶음의 검사 버전을 `CHECK_REF`로 보냅니다([ADR 0025](../../docs/wiki/02-architecture/adr/0025-rules-managed-in-ops-check-ref.md), S15P31A406-263). 입구 Job은 앱 Job에 그대로 전달하고 `ci/verify.sh`는 `CHECK_REF`(없으면 `POLICY_REF`, 이전 배포 플랫폼 호환)로 검사 구현을 선택합니다. 현재는 검사 버전 `policy-v1.0`(`ci/policies/policy-v1.0.sh`, 표준 템플릿 구조 G-04)과 `policy-v1.1`(`ci/policies/policy-v1.1.sh`, v1.0 + 앱 DB 마이그레이션 정적 검사 G-14)을 지원하며 `POLICY_REF` 누락·미지원 검사 버전은 실패합니다. 검사 구현을 고르면 `POLICY_REF`를 `CI_STATE/policy-ref`에 기록하고 결과 파일의 `policyRef`는 이 값(AI가 받은 묶음 버전)을 사용합니다. 검사 구현을 선택하지 못하면 `policyRef`는 null입니다.
+Jenkins 검사는 개발 규칙과 완전히 별개입니다([ADR 0040](../../docs/wiki/02-architecture/adr/0040-rules-from-git-separate-from-jenkins.md)). 개발 규칙은 AI 에이전트가 MCP(`get_rules`·`get_rule`)로 읽는 안내이고, 규칙을 바꿔도 Jenkins 동작은 바뀌지 않습니다. 배포 플랫폼은 규칙 버전을 넘기지 않고, Jenkins는 이 폴더에 정의된 검사를 늘 모두 실행합니다. 이전 배포 플랫폼이 `POLICY_REF`·`CHECK_REF`를 보내도 Job에 없는 파라미터라 무시됩니다. 결과 파일에는 규칙 버전(`policyRef`)을 남기지 않습니다.
 
-검사 구현은 개발 규칙 설정과 상관없이 검사 버전의 규칙을 모두 검사합니다(S15P31A406-402). 개발 규칙은 로컬 개발 에이전트가 읽는 문서이고, G-04 구조 위반·G-14 마이그레이션 위반은 Verify를, G-05 테스트 실패는 Test 단계를 늘 실패시킵니다. S15P31A406-396에서 더했던 `CHECKED_RULES` 파라미터(관리자가 켠 규칙만 검사)는 지웠습니다. Job 파라미터(`jobs/apps.groovy`, `jobs/app_job.groovy`, `pipelines/dispatch.Jenkinsfile`)가 바뀌므로 master에 반영된 뒤 Ansible `jenkins.yml`을 다시 실행합니다. 396이 들어간 Jenkins에서 이 수정 전에 `jenkins.yml`을 실행하면 관리자가 끈 규칙의 검사가 빠지므로, 그 전에는 실행하지 않습니다.
+`ci/verify.sh`는 `ci/checks/`의 검사를 차례로 실행합니다.
 
-규칙 묶음은 운영 관리에서 발행하고, 발행하면 Jenkins가 지원하는 마지막 검사 버전(`RuleChecks`의 마지막 항목)이 붙습니다. 그래서 규칙을 발행할 때마다 Jenkins 이미지를 다시 배포하지 않습니다. 새 검사 구현이 필요하면 `ci/policies/<검사 버전>.sh`와 `verify.sh`의 case, 백엔드 공통 모듈의 `RuleChecks`(검사 버전별 검사 구현이 있는 규칙, 맨 뒤에 더함, 테스트가 `verify.sh`와 같은지 확인)를 함께 고쳐 Jenkins 이미지를 먼저 배포한 뒤 운영 관리를 배포합니다. 그다음 발행부터 새 검사 버전이 붙습니다. 현재 v1.0 검사는 기존 최소 템플릿 구조 검사(G-04)와 테스트 단계(G-05)이며, 전체 정책 검사 추가는 각 담당 작업에서 진행합니다.
+| 검사 | 규칙 | 내용 |
+| --- | --- | --- |
+| `checks/structure.sh` | G-04 | 표준 템플릿 구조(필수 파일, `gscode.yaml`의 type, 심볼릭 링크·서브모듈)와 앱 종류(`CI_STATE/app-kind`) |
+| `checks/migration.sh` | G-14 | 앱 DB 마이그레이션 정적 검사(ADR 0035 14). fullstack 앱에만 적용 |
 
-`CI_STATE`는 `<workspace>/.gscode/<빌드 번호>`로 빌드마다 분리합니다. 소스를 받기 전 검증 실패도 실패 결과와 적용 버전 파일을 비우고, 보고서를 보관한 뒤 현재 빌드의 상태 폴더만 정리합니다. Verify는 Jenkins 전용 `CI_STATE/failures.jsonl`에 ruleId·title·location·detail·fixRequest·secretExposed를 남깁니다. 사용자 빌드 컨테이너는 이 경로를 마운트하지 않습니다. 파이프라인은 이 결과를 `pipeline-result.json.failures`에 포함하고, 구조화 결과가 없거나 비어 있는 단계 실패는 단계 이름만 남깁니다. API DEP-09가 이 정보를 읽고 플랫폼의 수정 안내를 생성합니다. G-01 상세 원문은 AI에게 보내지 않습니다.
+구조 검사가 실패해도 마이그레이션 검사를 이어서 실행해 위반을 한 번에 알리고, 하나라도 실패하면 Verify를 실패시킵니다. G-05 테스트 실패는 Test 단계(`test.sh`)를 실패시킵니다. 검사를 더하거나 바꾸려면 `ci/checks/`와 `verify.sh`를 고치고 Jenkins 이미지를 다시 배포합니다. 규칙 문장(`development-guardrail/policies/`)도 함께 맞추는 것이 좋지만, Jenkins는 규칙 파일을 읽지 않습니다.
+
+Job 파라미터(`jobs/apps.groovy`, `jobs/app_job.groovy`, `pipelines/dispatch.Jenkinsfile`)에서 `POLICY_REF`·`CHECK_REF`를 지웠으므로 master에 반영된 뒤 Ansible `jenkins.yml`을 다시 실행합니다.
+
+`CI_STATE`는 `<workspace>/.gscode/<빌드 번호>`로 빌드마다 분리합니다. 소스를 받기 전 검증 실패도 실패 결과 파일을 비우고, 보고서를 보관한 뒤 현재 빌드의 상태 폴더만 정리합니다. Verify는 Jenkins 전용 `CI_STATE/failures.jsonl`에 ruleId·title·location·detail·fixRequest·secretExposed를 남깁니다. 사용자 빌드 컨테이너는 이 경로를 마운트하지 않습니다. 파이프라인은 이 결과를 `pipeline-result.json.failures`에 포함하고, 구조화 결과가 없거나 비어 있는 단계 실패는 단계 이름만 남깁니다. API DEP-09가 이 정보를 읽고 플랫폼의 수정 안내를 생성합니다. G-01 상세 원문은 AI에게 보내지 않습니다.
 
 Jenkins 이미지에는 JSON 문자열을 안전하게 이스케이프하는 jq를 포함합니다. 기존 Jenkins에 적용할 때는 이미지를 다시 빌드합니다.

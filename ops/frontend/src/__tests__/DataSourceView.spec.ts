@@ -272,6 +272,58 @@ describe('DataSourceView', () => {
     )
   })
 
+  it('공용 PostgreSQL에 읽기를 고르면 공용 데이터 DB의 테이블명을 적고 읽기만 고르라고 안내한다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', '공용 PostgreSQL').trigger('click')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+
+    expect(inBody('[name="key"]').attributes('placeholder')).toBe('예: station_sales')
+    const hintId = inBody('[name="key"]').attributes('aria-describedby')
+    expect(inBody(`#${hintId}`).text()).toBe(
+      '공용 데이터 DB에 있는 테이블 이름(스키마 public)을 그대로 적습니다. 공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.',
+    )
+  })
+
+  it('공용 PostgreSQL 테이블에 쓰기 권한을 고르면 요청하지 않고 읽기만 고를 수 있다고 알린다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', '공용 PostgreSQL').trigger('click')
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await choiceInBody('checkbox', '수정').trigger('click')
+    await inBody('[name="key"]').setValue('station_sales')
+    await inBody('[name="displayName"]').setValue('주유소 판매')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dialogAlert()).toBe(
+      '공용 데이터 DB는 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.',
+    )
+  })
+
+  it('Athena 테이블은 Glue 테이블명을 적고 읽기만 고르라고 안내하고, 쓰기 권한을 고르면 요청하지 않는다', async () => {
+    const fetchMock = fetchSequence(Response.json({ data: [] }))
+    await openCreate(await mountView(fetchMock))
+
+    await choiceInBody('radio', 'Athena 테이블').trigger('click')
+    const hintId = inBody('[name="key"]').attributes('aria-describedby')
+    expect(inBody(`#${hintId}`).text()).toBe(
+      'Glue 데이터 카탈로그의 테이블 이름(테이블 또는 DB.테이블)을 적습니다. Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고르고, 공개 승인된 앱만 읽습니다.',
+    )
+    await choiceInBody('checkbox', '읽기').trigger('click')
+    await choiceInBody('checkbox', '삭제').trigger('click')
+    await inBody('[name="key"]').setValue('station_sales')
+    await inBody('[name="displayName"]').setValue('주유소 판매')
+    await buttonInBody('등록').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dialogAlert()).toBe('Athena 테이블은 읽기 전용이라 세부 권한은 읽기만 고를 수 있습니다.')
+  })
+
   it('수정 대화상자는 지금 값으로 채워지고, 고친 값으로 수정한다', async () => {
     const renamed = { ...SALES, displayName: '판매 실적' }
     const fetchMock = fetchSequence(
@@ -426,6 +478,54 @@ describe('DataSourceView', () => {
     expect(inBody('[name="key"]').element).toHaveProperty('value', 'gscode-report-bucket/news/')
     expect(inBody('[name="dataSchema"]').element).toHaveProperty('value', JSON_SCHEMA)
     expect(choiceInBody('radio', 'JSON Schema').element.checked).toBe(true)
+  })
+
+  it('상세(DS-05)를 불러오지 못하면 데이터 모양 원문이 지워지지 않도록 저장을 막는다', async () => {
+    const fetchMock = fetchSequence(
+      Response.json({ data: [NEWS] }),
+      errorResponse(500, 'ERR-COMMON-99', '서버 오류가 발생했습니다.'),
+    )
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="뉴스 보고서 수정"]').trigger('click')
+    await flushPromises()
+
+    expect(dialogAlert()).toContain('저장한 데이터 모양을 불러오지 못해 지금은 저장할 수 없습니다.')
+    expect(buttonInBody('저장').attributes('disabled')).toBeDefined()
+    await inBody('#data-source-form').trigger('submit')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('앞서 연 데이터 소스의 상세가 늦게 와도 지금 연 창의 원문을 받기 전에는 저장할 수 없다', async () => {
+    const WEATHER: DataSource = {
+      ...NEWS,
+      dataSourceId: 5,
+      key: 'gscode-report-bucket/weather/',
+      path: 'weather/',
+      displayName: '날씨 보고서',
+    }
+    const answers: ((response: Response) => void)[] = []
+    const fetchMock = fetchSequence(Response.json({ data: [NEWS, WEATHER] }))
+    fetchMock.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const wrapper = await mountView(fetchMock)
+
+    await wrapper.get('button[aria-label="뉴스 보고서 수정"]').trigger('click')
+    await flushPromises()
+    await buttonInBody('취소').trigger('click')
+    await wrapper.get('button[aria-label="날씨 보고서 수정"]').trigger('click')
+    await flushPromises()
+    // 뉴스 보고서의 상세가 늦게 옵니다. 날씨 보고서의 원문은 아직 오지 않았습니다.
+    answers[0]?.(Response.json({ data: { ...NEWS, dataSchema: JSON_SCHEMA } }))
+    await flushPromises()
+
+    expect(inBody('[name="key"]').element).toHaveProperty('value', 'gscode-report-bucket/weather/')
+    expect(buttonInBody('저장').attributes('disabled')).toBeDefined()
+
+    answers[1]?.(Response.json({ data: { ...WEATHER, dataSchema: JSON_SCHEMA } }))
+    await flushPromises()
+    expect(inBody('[name="dataSchema"]').element).toHaveProperty('value', JSON_SCHEMA)
+    expect(buttonInBody('저장').attributes('disabled')).toBeUndefined()
   })
 
   it('같은 테이블명이 있으면(409) 서버의 안내를 대화상자에 보여 주고 창을 닫지 않는다', async () => {

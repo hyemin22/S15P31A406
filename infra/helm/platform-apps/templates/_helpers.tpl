@@ -121,5 +121,25 @@ livenessProbe:
 - {name: APP_DB_EKS_CLUSTER, value: {{ required "appDb.eksCluster가 필요합니다(bootstrap.sh, Terraform cluster_name)" $a.eksCluster | quote }}}
 - {name: APP_DB_CONNECT_ROLE_ARN, value: {{ required "appDb.connectRoleArn이 필요합니다(bootstrap.sh, Terraform app_db_connect_role_arn)" $a.connectRoleArn | quote }}}
 - {name: APP_DB_BACKUP_BUCKET, value: {{ required "appDb.backupBucket 또는 운영 관리 버킷(global.aws.opsBucket)이 필요합니다(bootstrap.sh)" ($a.backupBucket | default (include "platform-apps.opsBucket" .)) | quote }}}
+{{- with $a.sharedDataDatabase }}
+- {name: APP_DB_SHARED_DATA_DATABASE, value: {{ . | quote }}}
+{{- end }}
+{{- /* Athena·오브젝트 스토리지(ADR 0043). 앱 DB의 Pod Identity 연결을 같이 쓰므로 앱 DB가 켜져 있을 때만, 공용 역할이 있을 때만 넣습니다. */}}
+{{- with $.Values.dataLake }}
+{{- if .roleArn }}
+- {name: DATA_LAKE_ROLE_ARN, value: {{ .roleArn | quote }}}
+- {name: DATA_LAKE_BUCKET, value: {{ required "dataLake.bucket이 필요합니다(bootstrap.sh, Terraform data_lake_bucket)" .bucket | quote }}}
+- {name: DATA_LAKE_RESULTS_BUCKET, value: {{ required "dataLake.resultsBucket이 필요합니다(bootstrap.sh, Terraform data_lake_results_bucket)" .resultsBucket | quote }}}
+- {name: DATA_LAKE_GLUE_DATABASE, value: {{ .glueDatabase | quote }}}
+- {name: DATA_LAKE_BYTES_PER_QUERY, value: {{ .bytesPerQuery | quote }}}
+- {name: DATA_LAKE_DAILY_QUOTA, value: {{ .dailyQuota | quote }}}
+{{- with .uploadBlockPolicyArn }}
+- {name: DATA_LAKE_UPLOAD_BLOCK_POLICY_ARN, value: {{ . | quote }}}
+{{- end }}
+- {name: DATA_LAKE_UPLOAD_FOLDER_QUOTA, value: {{ .uploadFolderQuota | quote }}}
+- {name: DATA_LAKE_UPLOAD_DAILY_LIMIT, value: {{ .uploadDailyLimit | toString | quote }}}
+- {name: DATA_LAKE_UPLOAD_MAX_FILES, value: {{ .uploadMaxFiles | toString | quote }}}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end -}}

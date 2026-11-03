@@ -93,9 +93,6 @@ class DevDeploymentTest(
                     repoUrl = "https://gitlab.example.com/gscode-apps/oil-stock.git",
                     gitRef = "feature/login",
                     appType = AppType.FE_ONLY,
-                    policyRef = "policy-test",
-                    // Git에서 올린 묶음(검사 버전 없음)은 자기 버전으로 검사합니다.
-                    checkRef = "policy-test",
                 ),
             ),
             jenkins.triggered,

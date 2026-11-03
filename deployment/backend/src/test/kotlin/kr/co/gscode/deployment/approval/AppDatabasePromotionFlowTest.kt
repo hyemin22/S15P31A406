@@ -33,6 +33,9 @@ import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.manifest.ReleaseManifest
 import kr.co.gscode.deployment.manifest.Routing
 import kr.co.gscode.deployment.project.repository.AppRepository
+import kr.co.gscode.deployment.releasetag.ReleaseImageTagService
+import kr.co.gscode.deployment.releasetag.ReleaseImageTagger
+import kr.co.gscode.deployment.releasetag.ReleaseTagOutcome
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.AfterEach
@@ -83,8 +86,11 @@ class AppDatabasePromotionFlowTest(
     @Autowired private val appDatabaseRepository: AppDatabaseRepository,
     @Autowired private val deployer: DevAppDatabaseDeployer,
     @Autowired private val promoter: AppDatabasePromoter,
+    @Autowired private val releaseImageTags: ReleaseImageTagService,
 ) {
     private val tasks = CopyOnWriteArrayList<Runnable>()
+    private val taggedReleases = CopyOnWriteArrayList<Long>()
+    private val originalTagger = releaseImageTags.tagger
     private var ownerId = 0L
     private var reviewerId = 0L
     private var projectId = 0L
@@ -106,6 +112,13 @@ class AppDatabasePromotionFlowTest(
         tasks.clear()
         deployer.dispatch = { tasks += it }
         promoter.dispatch = { tasks += it }
+        taggedReleases.clear()
+        releaseImageTags.tagger =
+            ReleaseImageTagger { id, _, _ ->
+                taggedReleases += id
+                ReleaseTagOutcome.TAGGED
+            }
+        releaseImageTags.dispatch = { it.run() }
         promoter.pollInterval = Duration.ofMillis(10)
         promoter.stepTimeout = Duration.ofMillis(300)
 
@@ -132,6 +145,7 @@ class AppDatabasePromotionFlowTest(
     fun cleanUp() {
         deployer.dispatch = { it.run() }
         promoter.dispatch = { it.run() }
+        releaseImageTags.tagger = originalTagger
         runCatching { appDatabaseService.deleteApp(projectId) }
         store.reset()
         argoCd.reset()
@@ -153,6 +167,7 @@ class AppDatabasePromotionFlowTest(
         assertEquals("RESERVE_SPACE", requestColumn(publishRequestId, "promotion_step::text"))
         assertEquals("DEVELOPING", appColumn("status::text"), "앱은 전환을 마칠 때 운영 중이 됩니다.")
         assertEquals(0, notificationCount(ownerId), "승인 알림은 전환을 마친 뒤 보냅니다.")
+        assertEquals(emptyList(), taggedReleases, "공개 승인 이미지 태그는 전환을 마친 뒤 붙입니다.")
         // 전환 중에는 확인용 배포를 받지 않습니다.
         dev().andExpect {
             status { isConflict() }
@@ -177,6 +192,7 @@ class AppDatabasePromotionFlowTest(
         assertEquals(AppDatabaseStatus.DROPPED, appDatabaseRepository.get(testDatabase.id).status, "심사에 쓴 테스트 DB는 지웁니다.")
         assertEquals(0, databaseExists(testDatabase.name))
         assertEquals(1, notificationCount(ownerId))
+        assertEquals(listOf(publishRequestId), taggedReleases, "승인한 산출물에 release-공개요청ID 태그를 붙입니다(S15P31A406-445).")
         mockMvc.get("/api/v1/projects/$projectId") { auth(ownerId) }.andExpect {
             jsonPath("$.data.latestReview.status") { value("APPROVED") }
             jsonPath("$.data.pendingPublishRequest") { value(null) }
@@ -234,6 +250,7 @@ class AppDatabasePromotionFlowTest(
 
         assertEquals("PROMOTION_FAILED", requestColumn(publishRequestId, "status::text"))
         assertEquals("MIGRATE", requestColumn(publishRequestId, "promotion_step::text"))
+        assertEquals(emptyList(), taggedReleases, "전환이 실패한 요청에는 공개 승인 태그를 붙이지 않습니다.")
         val error = checkNotNull(requestColumn(publishRequestId, "promotion_error"))
         assertTrue(error.startsWith("마이그레이션(Flyway)이 새 공개 DB에서 실패했습니다(종료 코드 1)."), error)
         assertTrue("duplicate key value" in error)

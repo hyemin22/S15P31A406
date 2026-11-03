@@ -10,25 +10,34 @@ import {
   type ReadinessStatus,
 } from '@/lib/readiness'
 
-const props = defineProps<{ client: LauncherClient }>()
+const props = defineProps<{ client: LauncherClient; allTools?: boolean }>()
 const emit = defineEmits<{ 'progress-support': [supported: boolean] }>()
 const report = ref<ReadinessReport | null>(null)
 const visibleTools = computed(() => {
   const tools = report.value?.tools
-  const statuses =
-    props.client === 'claude'
-      ? [tools?.claudeCli, tools?.claudeDesktop]
-      : [tools?.codexCli, tools?.codexDesktop]
   // 도우미는 CLI로 연결을 준비하고 데스크톱 앱에서 대화를 시작한다.
-  const aiStatus: ReadinessStatus | undefined = !tools
-    ? undefined
-    : statuses.includes('notDetected')
+  function aiStatus(client: LauncherClient): ReadinessStatus | undefined {
+    if (!tools) return undefined
+    const statuses =
+      client === 'claude'
+        ? [tools.claudeCli, tools.claudeDesktop]
+        : [tools.codexCli, tools.codexDesktop]
+    return statuses.includes('notDetected')
       ? 'notDetected'
       : statuses.every((status) => status === 'detected')
         ? 'detected'
         : 'unknown'
+  }
+  if (props.allTools) {
+    return [
+      { label: 'Git', status: tools?.git },
+      { label: 'Codex', status: aiStatus('codex') },
+      { label: 'Claude', status: aiStatus('claude') },
+      { label: 'Docker', status: tools?.docker },
+    ]
+  }
   return [
-    { label: props.client === 'claude' ? 'Claude' : 'Codex', status: aiStatus },
+    { label: props.client === 'claude' ? 'Claude' : 'Codex', status: aiStatus(props.client) },
     { label: 'Git', status: tools?.git },
     { label: 'Docker', status: tools?.docker },
   ]
@@ -67,7 +76,7 @@ function check(event: MouseEvent) {
       () => {
         stop()
         error.value =
-          '응답을 받지 못했어요. 시작 도우미 열기와 브라우저의 로컬 연결을 허용했는지 확인해 주세요. 처음 사용하거나 이전 버전이면 아래 설치 파일로 도우미를 준비한 뒤 다시 확인해 주세요.'
+          '응답을 받지 못했어요. 이 사이트에서 받은 도우미인지 확인해 주세요. 로컬 테스트용과 운영용은 연결 주소가 달라요. 시작 도우미 열기와 브라우저의 로컬 연결도 허용한 뒤 다시 확인해 주세요.'
       },
       port.value,
     )

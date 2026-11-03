@@ -42,6 +42,23 @@ class LifecycleActionService(
     ): OperationStartedResponse = start(projectId, Operation.STOP, reason)
 
     /**
+     * 담당 현업자가 공개된 앱의 운영 중지를 시작합니다(INT-14, S15P31A406-240). 배포 플랫폼이 담당자인지 확인한 뒤 내부 호출로 부르고,
+     * 관리자 수동 중지(OPS-06)와 같은 중지 절차를 담당자를 수행자로 남겨 진행합니다. 운영 중(`OPERATING`)인 앱만 받습니다.
+     *
+     * @param ownerId 중지를 요청한 담당 현업자
+     * @param reason 중지 사유
+     * @throws BusinessException 앱이 없을 때 (404, ERR-PROJ-01), 운영 중이 아니거나 진행 중 작업이 있을 때 (409, ERR-SVC-01)
+     */
+    fun stopByOwner(
+        projectId: Long,
+        ownerId: Long,
+        reason: String,
+    ): OperationStartedResponse =
+        startBy(ownerId, projectId, Operation.STOP, reason) {
+            lifecycleStateService.find(projectId, LocalDate.now(clock))?.status == AppStatus.OPERATING
+        }
+
+    /**
      * 중지된 앱의 재시작을 시작합니다(OPS-07, 기능 명세서 9.3.10).
      * 시작하기 전에 배포 플랫폼에 재시작 전 점검을 묻고, 띄울 수 없는 환경이 있으면 시작하지 않고 환경마다 이유와 할 일을 `fields`에 담아 거절합니다
      * (S15P31A406-398). 배포 플랫폼에 묻지 못하면 점검 없이 시작하고, 기동 확인이 실패를 잡습니다.
@@ -142,12 +159,21 @@ class LifecycleActionService(
     ): OperationStartedResponse {
         val admin = currentMemberService.requireRole(MemberRole.ADMIN)
         precheck(projectId)
-        return when (val result = operationStarter.start(projectId, operation, admin.id, reason, startable)) {
+        return startBy(admin.id, projectId, operation, reason, startable)
+    }
+
+    private fun startBy(
+        actorId: Long?,
+        projectId: Long,
+        operation: Operation,
+        reason: String?,
+        startable: () -> Boolean,
+    ): OperationStartedResponse =
+        when (val result = operationStarter.start(projectId, operation, actorId, reason, startable)) {
             is StartResult.Started -> OperationStartedResponse(projectId, operation, result.eventId, result.startedAt)
             is StartResult.Busy, is StartResult.NotStartable -> throw BusinessException(ErrorCode.INVALID_SERVICE_STATE)
             StartResult.NotFound -> throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         }
-    }
 
     private fun checkRestart(projectId: Long) {
         val blockers =

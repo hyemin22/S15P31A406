@@ -231,7 +231,6 @@ data class FailureResponse(
     val deploymentId: String,
     val status: PipelineStatus,
     val failedStage: String?,
-    val policySetVersion: String?,
     val failures: List<Failure>,
     val truncated: Boolean,
     /** 앱 코드가 아니라 플랫폼 쪽 처리에서 실패했으면 true입니다([PipelineResponse.platformFailure]). */

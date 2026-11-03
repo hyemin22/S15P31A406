@@ -72,7 +72,10 @@ val AppType.isStatic: Boolean
 /**
  * `app.yaml`. 포트·헬스체크·리소스는 차트 기본값을 씁니다.
  * [appDatabase]가 true면 라우팅 차트가 앱 DB용 ServiceAccount 넷을 만듭니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 3절).
- * 한 번 켜면 끄지 않습니다. false면 줄을 쓰지 않아 앱 DB를 쓰지 않는 앱의 파일은 그대로입니다.
+ * [sharedData]가 true면 앱 DB가 없어도 공용 데이터 DB에 접속할 공개 제한 계정 ServiceAccount(`prod-rw`)를 만듭니다
+ * ([ADR 0041](docs/wiki/02-architecture/adr/0041-shared-data-database.md)). [dataLake]도 같은 ServiceAccount를 만들게 합니다
+ * (Athena·오브젝트 스토리지, [ADR 0043](docs/wiki/02-architecture/adr/0043-athena-s3-pod-identity-session-policy.md)).
+ * 셋 다 한 번 켜면 끄지 않습니다. false면 줄을 쓰지 않아 쓰지 않는 앱의 파일은 그대로입니다.
  */
 data class AppManifest(
     val name: String,
@@ -80,6 +83,8 @@ data class AppManifest(
     val type: AppType,
     val namespace: String,
     val appDatabase: Boolean = false,
+    val sharedData: Boolean = false,
+    val dataLake: Boolean = false,
 ) {
     fun render(): String =
         renderFlat(
@@ -88,19 +93,39 @@ data class AppManifest(
             "type" to type.name,
             "namespace" to namespace,
             "appDatabase" to "true".takeIf { appDatabase },
+            "sharedData" to "true".takeIf { sharedData },
+            "dataLake" to "true".takeIf { dataLake },
         )
 
     companion object {
-        /** 지금 파일([current])에 `appDatabase: true`가 있으면 그대로 둡니다. */
+        /** 지금 파일([current])에 `appDatabase: true`·`sharedData: true`·`dataLake: true`가 있으면 그대로 둡니다. */
         fun of(
             app: App,
             directory: AppDirectory,
             current: String? = null,
             appDatabase: Boolean = false,
-        ) = AppManifest(directory.name, app.domain, app.type, directory.namespace, appDatabase || isAppDatabaseOn(current))
+            sharedData: Boolean = false,
+            dataLake: Boolean = false,
+        ) = AppManifest(
+            directory.name,
+            app.domain,
+            app.type,
+            directory.namespace,
+            appDatabase || isAppDatabaseOn(current),
+            sharedData || isSharedDataOn(current),
+            dataLake || isOn(current, "dataLake"),
+        )
 
         /** `app.yaml`에 `appDatabase: true`가 있는지입니다. */
         fun isAppDatabaseOn(text: String?): Boolean = text != null && SimpleYaml.parse(text)["appDatabase"] == "true"
+
+        /** `app.yaml`에 `sharedData: true`가 있는지입니다. */
+        fun isSharedDataOn(text: String?): Boolean = isOn(text, "sharedData")
+
+        private fun isOn(
+            text: String?,
+            key: String,
+        ): Boolean = text != null && SimpleYaml.parse(text)[key] == "true"
     }
 }
 
@@ -111,10 +136,31 @@ data class ReleaseDatabase(
 )
 
 /**
+ * release가 쓰는 공용 데이터 DB입니다(`sharedData: {database}`, ADR 0041). 공용 데이터 권한을 받은 공개 release에만 적고,
+ * 앱 차트는 그 pod를 공개 제한 계정(`prod-rw`)으로 띄워 공용 데이터 DB 접속 환경 변수를 넣습니다.
+ */
+data class ReleaseSharedData(
+    val database: String,
+)
+
+/**
+ * release가 쓰는 Athena 설정입니다(`dataLake: {region, workgroup, database, outputLocation}`, ADR 0043). Athena·오브젝트 스토리지 권한을 받은
+ * 공개 release에만 적고, 앱 차트는 그 pod를 공개 제한 계정(`prod-rw`)으로 띄워 환경 변수 `GSCODE_DATA_LAKE_*`를 넣습니다. 비밀값은 없습니다.
+ */
+data class ReleaseDataLake(
+    val region: String,
+    val workgroup: String,
+    val database: String,
+    val outputLocation: String,
+)
+
+/**
  * `releases/<배포 ID>/values.yaml`. 컨테이너 앱은 [image], 정적 앱은 [artifact]만 적습니다.
  * [replicas]는 운영 관리가 실행을 멈출 때만 0으로 적고, 비어 있으면 앱 차트 기본값(1)입니다.
  * [envKeys]·[envVersion]은 앱 환경 변수의 이름(쉼표로 이음)과 버전이고 값은 적지 않습니다(ADR 0034). 변수가 없으면 비어 있습니다.
  * [database]는 앱 DB를 쓰는 release만 적습니다(ADR 0035). 앱 차트가 DB 환경 변수와 PreSync 마이그레이션 Job을 그립니다.
+ * [sharedData]는 공용 데이터 권한을 받은 공개 release만 적습니다(ADR 0041). 확인용 배포의 release에는 적지 않습니다.
+ * [dataLake]도 같습니다(Athena·오브젝트 스토리지, ADR 0043).
  */
 data class ReleaseManifest(
     val release: String,
@@ -125,6 +171,8 @@ data class ReleaseManifest(
     val envKeys: String? = null,
     val envVersion: String? = null,
     val database: ReleaseDatabase? = null,
+    val sharedData: ReleaseSharedData? = null,
+    val dataLake: ReleaseDataLake? = null,
 ) {
     /** 환경 변수를 [env]로 바꿉니다. null이면 지웁니다. */
     fun withEnv(env: AppEnvRelease?) = copy(envKeys = env?.keys?.joinToString(","), envVersion = env?.version)
@@ -142,7 +190,14 @@ data class ReleaseManifest(
             "replicas" to replicas?.toString(),
             "envKeys" to envKeys,
             "envVersion" to envVersion,
-        ) + (database?.let { "database:\n  name: ${it.name}\n  env: ${it.env}\n" } ?: "")
+        ) + (database?.let { "database:\n  name: ${it.name}\n  env: ${it.env}\n" } ?: "") +
+            (sharedData?.let { "sharedData:\n  database: ${it.database}\n" } ?: "") +
+            (
+                dataLake?.let {
+                    "dataLake:\n  region: ${it.region}\n  workgroup: ${it.workgroup}\n  database: ${it.database}\n" +
+                        "  outputLocation: ${it.outputLocation}\n"
+                } ?: ""
+            )
 
     companion object {
         fun parse(text: String?): ReleaseManifest? {
@@ -160,6 +215,18 @@ data class ReleaseManifest(
                     val name = database["name"] as? String
                     val env = database["env"] as? String
                     if (name != null && env != null) ReleaseDatabase(name, env) else null
+                },
+                ((values["sharedData"] as? Map<*, *>)?.get("database") as? String)?.let(::ReleaseSharedData),
+                (values["dataLake"] as? Map<*, *>)?.let { dataLake ->
+                    val region = dataLake["region"] as? String
+                    val workgroup = dataLake["workgroup"] as? String
+                    val database = dataLake["database"] as? String
+                    val outputLocation = dataLake["outputLocation"] as? String
+                    if (region != null && workgroup != null && database != null && outputLocation != null) {
+                        ReleaseDataLake(region, workgroup, database, outputLocation)
+                    } else {
+                        null
+                    }
                 },
             )
         }

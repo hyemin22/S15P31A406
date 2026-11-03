@@ -92,10 +92,17 @@ class SkillFileTest(unittest.TestCase):
         self.assertTrue(0 < len(description) <= 1024, f"description이 {len(description)}자입니다.")
 
     def test_참고_문서를_모두_쓰고_모두_있다(self):
-        linked = set(re.findall(r"references/([\w-]+\.md)", read(SKILL / "SKILL.md")))
+        skill = read(SKILL / "SKILL.md")
+        # 다른 스킬의 공유 문서는 로컬 목록과 구분하고 실제 링크 대상을 검사한다.
+        linked = set(re.findall(r"(?<![\w./-])references/([\w-]+\.md)", skill))
         files = {p.name for p in REFERENCES.glob("*.md")}
         self.assertEqual(linked - files, set(), "SKILL.md가 가리키는 참고 문서가 없습니다.")
         self.assertEqual(files - linked, set(), "SKILL.md가 쓰지 않는 참고 문서가 있습니다.")
+        for relative in re.findall(r"\[[^\]]+\]\(([^)#]+\.md)(?:#[^)]*)?\)", skill):
+            target = (SKILL / relative).resolve()
+            with self.subTest(reference=relative):
+                self.assertTrue(target.is_relative_to(SKILL.parent.resolve()), "참조는 설치되는 스킬 묶음 안에 있어야 합니다.")
+                self.assertTrue(target.is_file(), "SKILL.md의 참고 문서 링크 대상이 없습니다.")
 
     def test_질문_이름이_응답_스타일에_있다(self):
         # SKILL.md는 질문을 (`fix_local`)이나 `deploy_confirm`을 묻는다처럼 부르고, response-style.md 5절 표가 문구를 정합니다.
@@ -203,10 +210,10 @@ class LocalCheckTest(unittest.TestCase):
 
     def test_기본_구조_검사_파일을_안다(self):
         # Verify 실패를 재현할 때 commit됐는지 보는 파일입니다. 탐지 규칙 자체는 옮기지 않습니다.
-        policy = CI_SCRIPTS / "policies" / "policy-v1.0.sh"
-        self.assertIn('policy-v1.0)', read(CI_SCRIPTS / "verify.sh"))
+        policy = CI_SCRIPTS / "checks" / "structure.sh"
+        self.assertIn("checks/structure.sh", read(CI_SCRIPTS / "verify.sh"))
         required = re.findall(r"require_file (\S+)", read(policy))
-        self.assertTrue(required, "선택된 정책의 필수 파일 검사가 없습니다.")
+        self.assertTrue(required, "구조 검사의 필수 파일 검사가 없습니다.")
         for path in required:
             # 백엔드 파일은 `backend/` 아래라고 한 번 적고 `gradlew`, `gradle/wrapper/`처럼 줄여 씁니다.
             short = path.removeprefix("backend/")
