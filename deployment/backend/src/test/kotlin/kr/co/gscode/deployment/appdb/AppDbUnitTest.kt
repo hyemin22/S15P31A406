@@ -86,8 +86,10 @@ class AppDbUnitTest {
 
     @Test
     fun `역할 설정은 제한 계정에 문장 시간을 걸고 pgaudit 범위를 계정별로 나눈다`() {
-        assertEquals(3, AppDbProvisioner.connectionLimit(AppDbAccount.RW))
-        assertEquals(4, AppDbProvisioner.connectionLimit(AppDbAccount.ADMIN))
+        assertEquals(3, AppDbProvisioner.connectionLimit(AppDbEnv.DEV, AppDbAccount.RW))
+        assertEquals(5, AppDbProvisioner.connectionLimit(AppDbEnv.PROD, AppDbAccount.RW))
+        assertEquals(4, AppDbProvisioner.connectionLimit(AppDbEnv.DEV, AppDbAccount.ADMIN))
+        assertEquals(4, AppDbProvisioner.connectionLimit(AppDbEnv.PROD, AppDbAccount.ADMIN))
         assertEquals(
             listOf(
                 "statement_timeout" to "30s",
