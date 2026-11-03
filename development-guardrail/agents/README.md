@@ -1,6 +1,6 @@
 # agents
 
-AI 안내 파일과 Git Hook의 설계를 두는 곳입니다. 규칙 문장은 넣지 않습니다. 규칙의 원본은 운영 관리에서 발행하는 규칙 묶음이고(첫 묶음은 [`policies/`](../policies/README.md)), AI는 MCP 도구 `get_rules`로 받습니다(10.22 결정). 스킬은 여기에 두지 않고 [GSCode 플러그인](../plugins/README.md)에 둡니다.
+AI 안내 파일과 Git Hook의 설계를 두는 곳입니다. 규칙 문장은 넣지 않습니다. 규칙의 원본은 [`policies/`](../policies/README.md)이고 master에 병합되면 CI가 플랫폼에 올리며, AI는 MCP 도구 `get_rules`로 받습니다(10.22 결정). 스킬은 여기에 두지 않고 [GSCode 플러그인](../plugins/README.md)에 둡니다.
 
 | 파일 | 실제 위치 | 내용 |
 | --- | --- | --- |

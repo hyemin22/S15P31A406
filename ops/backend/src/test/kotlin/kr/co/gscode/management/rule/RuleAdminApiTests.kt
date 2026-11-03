@@ -2,29 +2,23 @@ package kr.co.gscode.management.rule
 
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
+import kr.co.gscode.common.rules.DeployedRules
 import kr.co.gscode.common.rules.MemoryRuleStore
-import kr.co.gscode.common.rules.PolicyManifest
-import kr.co.gscode.common.rules.PolicyPointer
-import kr.co.gscode.common.rules.RuleBundles
 import kr.co.gscode.common.rules.TestRuleFiles
 import kr.co.gscode.management.OpsIntegrationTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
-import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
-import org.springframework.test.web.servlet.put
 import tools.jackson.databind.json.JsonMapper
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import java.time.Instant
 
-/** 개발 규칙 관리(OPS-14~19, 기능 명세서 9.5)를 메모리 규칙 저장소와 실제 PostgreSQL(회원)로 검증합니다. */
+/** 개발 규칙 조회(OPS-14, 기능 명세서 9.5)를 메모리 규칙 저장소와 실제 PostgreSQL(회원)로 검증합니다. */
 class RuleAdminApiTests : OpsIntegrationTest() {
     @Autowired
     lateinit var mockMvc: MockMvc
@@ -48,317 +42,72 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         )
         adminId = insertMember("관리자", "A-0001", "ADMIN")
         reviewerId = insertMember("박승인", "R-0001", "REVIEWER")
-        // Git에서 올린 첫 묶음(운영 관리 이전 형식: 버전과 파일 목록만 있음)
         store.objects.clear()
         store.unavailable = false
-        val files = TestRuleFiles.git()
-        files.forEach { store.objects["policies/policy-v1.0/${it.path}"] = it.source }
-        store.objects[RuleBundles.manifestKey("policy-v1.0")] =
-            jsonMapper.writeValueAsString(PolicyManifest("policy-v1.0", files.map { it.path }))
-        store.objects[RuleBundles.CURRENT_KEY] = jsonMapper.writeValueAsString(PolicyPointer("policy-v1.0"))
+        // master CI가 올린 지금 규칙
+        DeployedRules(store, jsonMapper).upload(TestRuleFiles.git(), COMMIT_SHA, Instant.parse("2026-11-03T01:00:00Z"))
     }
 
     @Test
-    fun `현재 버전과 묶음 목록, 묶음의 원문과 자동 검사 여부를 준다`() {
+    fun `지금 규칙의 목록과 원문, 올린 커밋과 시각을 준다`() {
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
-            jsonPath("$.data.currentVersion") { value("policy-v1.0") }
-            jsonPath("$.data.latestCheckRef") { value("policy-v1.1") }
-            jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.0") }
-            jsonPath("$.data.versions[0].checkRef") { value("policy-v1.0") }
-            jsonPath("$.data.versions[0].ruleCount") { value(TestRuleFiles.git().size) }
-            jsonPath("$.data.versions[0].current") { value(true) }
-        }
-        mockMvc.get("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            status { isOk() }
+            jsonPath("$.data.uploaded") { value(true) }
+            jsonPath("$.data.commitSha") { value(COMMIT_SHA) }
+            jsonPath("$.data.uploadedAt") { value("2026-11-03T10:00:00+09:00") }
             jsonPath("$.data.rules.length()") { value(TestRuleFiles.git().size) }
             jsonPath("$.data.rules[0].ruleId") { value("G-01") }
             jsonPath("$.data.rules[0].path") { value("common/G-01.md") }
-            jsonPath("$.data.rules[0].autoChecked") { doesNotExist() }
             jsonPath("$.data.rules[0].source") { value(TestRuleFiles.git().first { it.path == "common/G-01.md" }.source) }
-        }
-        mockMvc.get("/api/v1/admin/rules/versions/policy-v9.9") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            status { isNotFound() }
-            jsonPath("$.error.code") { value("ERR-RULE-02") }
+            jsonPath("$.data.currentVersion") { doesNotExist() }
+            jsonPath("$.data.latestCheckRef") { doesNotExist() }
         }
     }
 
     @Test
-    fun `미리보기는 AI가 받을 모양과 바뀐 점을 주고 아무것도 저장하지 않는다`() {
-        val before = store.objects.toMap()
-        draft("/api/v1/admin/rules/preview", draftFiles(newRule = true, changeG01 = true, dropG10 = true)).andExpect {
-            status { isOk() }
-            jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.checkRef") { value("policy-v1.1") }
-            jsonPath("$.data.getRules.frontend.policySetId") { value("gscode") }
-            jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == '$NEW_RULE_ID')].title") { value("새 규칙") }
-            jsonPath("$.data.getRules.frontend.rules[?(@.ruleId == 'G-06')]") { isEmpty() }
-            jsonPath("$.data.getRules.fullstack.rules[?(@.ruleId == 'G-10')]") { isEmpty() }
-            jsonPath("$.data.rules[?(@.ruleId == '$NEW_RULE_ID')].remediation.message") { value("고치는 방법") }
-            jsonPath("$.data.autoCheckedRuleIds") { doesNotExist() }
-            jsonPath("$.data.changes[?(@.ruleId == 'G-01')].type") { value("MODIFIED") }
-            jsonPath("$.data.changes[?(@.ruleId == 'G-10')].type") { value("DELETED") }
-            jsonPath("$.data.changes[?(@.ruleId == '$NEW_RULE_ID')].type") { value("ADDED") }
-            jsonPath("$.data.warnings.length()") { value(0) }
-        }
-        assertEquals(before, store.objects.toMap())
-    }
-
-    @Test
-    fun `형식이 틀리거나 version을 올리지 않거나 바뀐 것이 없으면 400이다`() {
-        val files = draftFiles().map { if (it["path"] == "common/G-01.md") it + ("source" to "---\nid: G-01\n---\n") else it }
-        draft("/api/v1/admin/rules/versions", files).andExpect {
-            status { isBadRequest() }
-            jsonPath("$.error.code") { value("ERR-COMMON-01") }
-            jsonPath("$.error.fields[0].field") { value("common/G-01.md") }
-        }
-        val unbumped =
-            draftFiles().map {
-                if (it["path"] ==
-                    "common/G-01.md"
-                ) {
-                    it + ("source" to it.getValue("source").replace("## 이유\n", "## 이유\n바꾼 문장\n"))
-                } else {
-                    it
-                }
-            }
-        draft("/api/v1/admin/rules/versions", unbumped).andExpect {
-            status { isBadRequest() }
-            jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("version")) }
-        }
-        val renamed = draftFiles().map { if (it["path"] == "common/G-01.md") it + ("path" to "common/$NEW_RULE_ID.md") else it }
-        draft("/api/v1/admin/rules/preview", renamed).andExpect {
-            status { isBadRequest() }
-            jsonPath("$.error.fields[0].reason") { value(org.hamcrest.Matchers.containsString("파일 이름과 id")) }
-        }
-        // 바탕이 이미 마지막 검사 버전이면 바뀐 것이 없습니다.
-        useLatestCheckManifest()
-        draft("/api/v1/admin/rules/versions", draftFiles()).andExpect {
-            status { isBadRequest() }
-            jsonPath("$.error.fields[0].reason") { value("바탕 묶음과 바뀐 내용이 없습니다.") }
-        }
-        assertEquals("policy-v1.0", currentPointer())
-    }
-
-    @Test
-    fun `Jenkins가 계속 검사하는 규칙을 지우면 경고한다`() {
-        draft("/api/v1/admin/rules/preview", draftFiles().filterNot { it["path"] == "common/G-05.md" }).andExpect {
-            status { isOk() }
-            jsonPath("$.data.changes[?(@.ruleId == 'G-05')].type") { value("DELETED") }
-            jsonPath(
-                "$.data.warnings[0]",
-            ) { value(org.hamcrest.Matchers.containsString("G-05를 지워도 Jenkins는 검사 버전 policy-v1.1 로 계속 검사합니다")) }
-        }
-    }
-
-    @Test
-    fun `발행하면 새 버전을 올리고 현재 버전을 바꾸며, 되돌리기는 포인터만 바꾼다`() {
-        draft("/api/v1/admin/rules/versions", draftFiles(newRule = true, changeG01 = true)).andExpect {
-            status { isCreated() }
-            jsonPath("$.data.policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.checkRef") { value("policy-v1.1") }
-        }
-        assertEquals("policy-v1.1", currentPointer())
-        val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.1")), PolicyManifest::class.java)
-        // 바탕 묶음(policy-v1.0)의 검사 버전을 이어받지 않고 마지막 검사 버전을 씁니다.
-        assertEquals("policy-v1.1", manifest.checkRef)
-        assertEquals(listOf("G-04", "G-05", "G-14"), manifest.checkedRuleIds)
-        assertEquals("policy-v1.0", manifest.basedOn)
-        assertEquals(adminId, manifest.publishedBy)
-        assertTrue("frontend/$NEW_RULE_ID.md" in manifest.files)
-
-        // 바탕 묶음이 지금 적용 중인 묶음이 아니면 다른 관리자의 발행을 덮어쓰지 않습니다.
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true)).andExpect {
-            status { isConflict() }
-            jsonPath("$.error.code") { value("ERR-RULE-04") }
-        }
-
-        mockMvc
-            .put("/api/v1/admin/rules/current") {
-                header(HttpHeaders.AUTHORIZATION, bearer(adminId))
-                contentType = MediaType.APPLICATION_JSON
-                content = """{"policySetVersion":"policy-v1.0"}"""
-            }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
-                // 되돌리기는 그 묶음의 검사 버전을 그대로 씁니다.
-                jsonPath("$.data.checkRef") { value("policy-v1.0") }
-            }
-        assertEquals("policy-v1.0", currentPointer())
-        assertEquals(listOf("policy-v1.0", "policy-v1.1"), store.versionNames())
-
-        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.1") }
-            jsonPath("$.data.versions[0].publishedBy.name") { value("관리자") }
-            jsonPath("$.data.versions[0].current") { value(false) }
-        }
-        // 되돌린 뒤 다시 발행해도 이미 있는 버전 이름은 쓰지 않습니다.
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true)).andExpect {
-            jsonPath("$.data.policySetVersion") { value("policy-v1.2") }
-        }
-        mockMvc
-            .put("/api/v1/admin/rules/current") {
-                header(HttpHeaders.AUTHORIZATION, bearer(adminId))
-                contentType = MediaType.APPLICATION_JSON
-                content = """{"policySetVersion":"policy-v9.9"}"""
-            }.andExpect { status { isNotFound() } }
-    }
-
-    @Test
-    fun `지난 묶음은 지우고 현재 버전은 409로 거절하며 지운 버전 이름은 다시 쓰지 않는다`() {
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true)).andExpect { status { isCreated() } }
-
-        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.1") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            status { isConflict() }
-            jsonPath("$.error.code") { value("ERR-RULE-05") }
-        }
-        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            status { isNoContent() }
-        }
-        assertEquals(listOf(RuleBundles.tombstoneKey("policy-v1.0")), store.keys("policies/policy-v1.0/"))
-        assertEquals("policy-v1.1", currentPointer())
-
-        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            jsonPath("$.data.versions.length()") { value(1) }
-            jsonPath("$.data.versions[0].policySetVersion") { value("policy-v1.1") }
-        }
-        mockMvc.get("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            status { isNotFound() }
-        }
-        mockMvc
-            .put("/api/v1/admin/rules/current") {
-                header(HttpHeaders.AUTHORIZATION, bearer(adminId))
-                contentType = MediaType.APPLICATION_JSON
-                content = """{"policySetVersion":"policy-v1.0"}"""
-            }.andExpect { status { isNotFound() } }
-        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
-            status { isNotFound() }
-            jsonPath("$.error.code") { value("ERR-RULE-02") }
-        }
-    }
-
-    @Test
-    fun `빈 저장소는 묶음 0개로 보여 주고 바탕 없이 첫 묶음을 발행한다`() {
+    fun `아직 올리지 않았으면 오류가 아니라 빈 목록으로 보여 준다`() {
         store.objects.clear()
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isOk() }
-            jsonPath("$.data.currentVersion") { value(null) }
-            jsonPath("$.data.latestCheckRef") { value("policy-v1.1") }
-            jsonPath("$.data.versions.length()") { value(0) }
-        }
-        // 바탕으로 고른 묶음이 없으면 404, 바탕 없이 보내면 모든 규칙이 새 규칙입니다.
-        draft("/api/v1/admin/rules/preview", draftFiles()).andExpect {
-            status { isNotFound() }
-            jsonPath("$.error.code") { value("ERR-RULE-02") }
-        }
-        draft("/api/v1/admin/rules/preview", draftFiles(), baseVersion = null).andExpect {
-            status { isOk() }
-            jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
-            jsonPath("$.data.checkRef") { value("policy-v1.1") }
-            jsonPath("$.data.changes.length()") { value(TestRuleFiles.git().size) }
-            jsonPath("$.data.changes[?(@.type != 'ADDED')]") { isEmpty() }
-            jsonPath("$.data.warnings.length()") { value(0) }
-        }
-        assertTrue(store.objects.isEmpty())
-
-        draft("/api/v1/admin/rules/versions", draftFiles(), baseVersion = null).andExpect {
-            status { isCreated() }
-            jsonPath("$.data.policySetVersion") { value("policy-v1.0") }
-            jsonPath("$.data.checkRef") { value("policy-v1.1") }
-        }
-        assertEquals("policy-v1.0", currentPointer())
-        val manifest = jsonMapper.readValue(store.objects.getValue(RuleBundles.manifestKey("policy-v1.0")), PolicyManifest::class.java)
-        assertEquals(null, manifest.basedOn)
-        assertEquals(listOf("G-04", "G-05", "G-14"), manifest.checkedRuleIds)
-        assertEquals(adminId, manifest.publishedBy)
-
-        // 첫 묶음이 생긴 뒤에는 바탕 없는 초안을 발행하지 않습니다.
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true), baseVersion = null).andExpect {
-            status { isConflict() }
-            jsonPath("$.error.code") { value("ERR-RULE-04") }
+            jsonPath("$.data.uploaded") { value(false) }
+            jsonPath("$.data.commitSha") { value(null) }
+            jsonPath("$.data.rules.length()") { value(0) }
         }
     }
 
     @Test
-    fun `관리자가 아니면 모든 규칙 관리 API가 403이고 저장소 장애는 502다`() {
-        val reviewer = bearer(reviewerId, PlatformRole.REVIEWER)
-        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, reviewer) }.andExpect {
+    fun `규칙을 고치는 API는 없다`() {
+        val admin = bearer(adminId)
+        mockMvc.post("/api/v1/admin/rules/preview") { header(HttpHeaders.AUTHORIZATION, admin) }.andExpect { status { is4xxClientError() } }
+        mockMvc
+            .post(
+                "/api/v1/admin/rules/versions",
+            ) { header(HttpHeaders.AUTHORIZATION, admin) }
+            .andExpect { status { is4xxClientError() } }
+        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, admin) }.andExpect {
+            status { is4xxClientError() }
+        }
+    }
+
+    @Test
+    fun `관리자가 아니면 403이고 저장소 장애나 틀린 파일은 502다`() {
+        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(reviewerId, PlatformRole.REVIEWER)) }.andExpect {
             status { isForbidden() }
             jsonPath("$.error.code") { value("ERR-COMMON-03") }
         }
-        mockMvc
-            .get("/api/v1/admin/rules/versions/policy-v1.0") {
-                header(HttpHeaders.AUTHORIZATION, reviewer)
-            }.andExpect { status { isForbidden() } }
-        draft("/api/v1/admin/rules/preview", draftFiles(changeG01 = true), authorization = reviewer).andExpect { status { isForbidden() } }
-        draft("/api/v1/admin/rules/versions", draftFiles(changeG01 = true), authorization = reviewer).andExpect { status { isForbidden() } }
-        mockMvc
-            .put("/api/v1/admin/rules/current") {
-                header(HttpHeaders.AUTHORIZATION, reviewer)
-                contentType = MediaType.APPLICATION_JSON
-                content = """{"policySetVersion":"policy-v1.0"}"""
-            }.andExpect { status { isForbidden() } }
-        mockMvc.delete("/api/v1/admin/rules/versions/policy-v1.0") { header(HttpHeaders.AUTHORIZATION, reviewer) }.andExpect {
-            status { isForbidden() }
-        }
-        assertTrue(store.objects.containsKey(RuleBundles.manifestKey("policy-v1.0")))
         mockMvc.get("/api/v1/admin/rules").andExpect { status { isUnauthorized() } }
-        assertEquals("policy-v1.0", currentPointer())
 
+        store.objects.remove("${DeployedRules.PREFIX}common/G-01.md")
+        mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
+            status { isBadGateway() }
+            jsonPath("$.error.code") { value("ERR-COMMON-07") }
+        }
         store.unavailable = true
         mockMvc.get("/api/v1/admin/rules") { header(HttpHeaders.AUTHORIZATION, bearer(adminId)) }.andExpect {
             status { isBadGateway() }
             jsonPath("$.error.code") { value("ERR-COMMON-07") }
         }
     }
-
-    private fun currentPointer(): String =
-        jsonMapper.readValue(store.objects.getValue(RuleBundles.CURRENT_KEY), PolicyPointer::class.java).policySetVersion
-
-    /** 바탕 묶음 policy-v1.0을 마지막 검사 버전으로 발행한 묶음처럼 바꿉니다. */
-    private fun useLatestCheckManifest() {
-        val files = TestRuleFiles.git().map { it.path }
-        store.objects[RuleBundles.manifestKey("policy-v1.0")] =
-            jsonMapper.writeValueAsString(PolicyManifest("policy-v1.0", files, "policy-v1.1", listOf("G-04", "G-05", "G-14")))
-    }
-
-    /** Git 규칙을 바탕으로 한 초안입니다. G-01을 고칠 때는 version을 올립니다. */
-    private fun draftFiles(
-        newRule: Boolean = false,
-        changeG01: Boolean = false,
-        dropG10: Boolean = false,
-    ): List<Map<String, String>> {
-        val files =
-            TestRuleFiles
-                .git()
-                .filterNot { dropG10 && it.path == "backend/G-10.md" }
-                .map { file ->
-                    val source =
-                        if (changeG01 && file.path == "common/G-01.md") {
-                            file.source
-                                .replace(
-                                    Regex("version: (\\d+)"),
-                                ) { "version: ${it.groupValues[1].toInt() + 1}" }
-                                .replace("## 이유\n", "## 이유\n바꾼 문장\n")
-                        } else {
-                            file.source
-                        }
-                    mapOf("path" to file.path, "source" to source)
-                }
-        return if (newRule) files + mapOf("path" to "frontend/$NEW_RULE_ID.md", "source" to NEW_RULE) else files
-    }
-
-    private fun draft(
-        path: String,
-        files: List<Map<String, String>>,
-        authorization: String = bearer(adminId),
-        baseVersion: String? = "policy-v1.0",
-    ): ResultActionsDsl =
-        mockMvc.post(path) {
-            header(HttpHeaders.AUTHORIZATION, authorization)
-            contentType = MediaType.APPLICATION_JSON
-            content = jsonMapper.writeValueAsString(mapOf("baseVersion" to baseVersion, "files" to files))
-        }
 
     private fun bearer(
         memberId: Long,
@@ -383,35 +132,6 @@ class RuleAdminApiTests : OpsIntegrationTest() {
         )
 
     private companion object {
-        /** 운영 관리에서 더하는 새 규칙의 id입니다. Git 규칙이 늘어도 겹치지 않습니다. */
-        val NEW_RULE_ID = TestRuleFiles.unusedRuleId()
-
-        val NEW_RULE =
-            """
-            ---
-            id: $NEW_RULE_ID
-            title: 새 규칙
-            version: 1
-            severity: WARN
-            app_types: [frontend, fullstack]
-            summary: 운영 관리에서 추가한 규칙
-            auto_fix_allowed: true
-            ---
-
-            ## 규칙
-            규칙 문장
-
-            ## 이유
-            이유
-
-            ## 지키는 예시
-            지키는 예시
-
-            ## 어기는 예시
-            어기는 예시
-
-            ## 고치는 방법
-            고치는 방법
-            """.trimIndent() + "\n"
+        const val COMMIT_SHA = "0123456789abcdef0123456789abcdef01234567"
     }
 }

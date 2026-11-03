@@ -15,21 +15,19 @@ class DeployedRules(
     private val store: RuleStore,
     private val jsonMapper: JsonMapper,
 ) {
-    private val validator = RuleBundles(store, jsonMapper)
-
     /** 지금 규칙을 읽고 모든 파일을 다시 검증합니다. 아직 올린 적이 없으면(목록 없음) null입니다. */
     fun load(): DeployedRuleSet? {
         val manifest = jsonMapper.readValue(store.read(MANIFEST_KEY) ?: return null, DeployedRulesManifest::class.java)
         val files =
             manifest.files.map { path ->
-                check(path.matches(RuleBundles.FILE_PATH)) { "${MANIFEST_KEY}의 파일 경로 형식이 올바르지 않습니다: $path" }
+                check(path.matches(RuleFiles.FILE_PATH)) { "${MANIFEST_KEY}의 파일 경로 형식이 올바르지 않습니다: $path" }
                 RuleFile(path, checkNotNull(store.read("$PREFIX$path")) { "목록에 있는 규칙 파일이 없습니다: $path" })
             }
-        return DeployedRuleSet(manifest, files, validator.validate(files))
+        return DeployedRuleSet(manifest, files, RuleFiles.validate(files))
     }
 
     /** 올릴 파일을 검증하고 규칙을 ID 순서로 돌려줍니다. 틀리면 [RuleFormatException]을 던집니다. */
-    fun validate(files: List<RuleFile>): List<RuleResponse> = validator.validate(files)
+    fun validate(files: List<RuleFile>): List<RuleResponse> = RuleFiles.validate(files)
 
     /**
      * 규칙 파일을 올리고 목록을 바꾼 뒤, 목록에 없는 이전 파일을 지웁니다. 검증에 실패하면 아무것도 올리지 않습니다.

@@ -370,7 +370,7 @@ GUIDE-04 응답은 data 배열이고 각 항목은 pluginId, name, version, plat
 
 규칙의 원본은 플랫폼 Git 저장소의 `development-guardrail/policies/`이고, master에 병합되면 CI가 S3에 올립니다([ADR 0040](adr/0040-rules-from-git-separate-from-jenkins.md), S15P31A406-436). 파일 형식은 [`policies/README.md`](../../../development-guardrail/policies/README.md)에 있습니다.
 
-- **규칙 버전은 없습니다.** RULE-01·02는 지금 올라가 있는 규칙을 돌려줍니다. 이력은 Git이 남기며, 지금 규칙이 어느 커밋인지는 운영 관리 「개발 규칙」에서 봅니다. 이전 플러그인이 RULE-02에 `policySetVersion`을 넘겨도 무시합니다(MCP 입력에는 호환용으로 남김).
+- **규칙 버전은 없습니다.** RULE-01·02는 지금 올라가 있는 규칙을 돌려줍니다. 이력은 Git이 남기며, 지금 규칙이 어느 커밋인지는 운영 관리 「개발 규칙」(OPS-14)에서 봅니다. 이전 플러그인이 RULE-02에 `policySetVersion`을 넘겨도 무시합니다(MCP 입력에는 호환용으로 남김).
 - **개발 규칙은 배포와 상관이 없습니다.** AI 에이전트가 개발하는 동안 읽는 안내이고, 배포 요청(DEP-01)은 규칙을 읽지 않으며 Jenkins에도 규칙을 넘기지 않습니다. Jenkins는 `infra/jenkins`에 정의된 검사를 늘 모두 실행합니다.
 - **`projectType`**: `frontend` 또는 `fullstack`입니다. 사용자 저장소의 `gscode.yaml` `type`과 같은 값이라 대문자 열거형 규칙의 예외입니다. 기획 중에는 프로젝트 ID가 없고, 프로젝트를 만든 뒤에도 사용자 저장소에는 `type`만 있으므로 `projectId`는 받지 않습니다. 값이 없거나 다르면 ERR-COMMON-01입니다.
 - **탐지 방법은 주지 않습니다.** 응답에는 규칙 문장, 이유, 예시, 고치는 방법만 담고, 검사가 위반을 찾는 방법(정규식, 검사 대상 파일, 기준값)은 담지 않습니다. 탐지 방법을 알면 AI가 검사를 피하는 코드를 쓸 수 있기 때문입니다.
@@ -777,12 +777,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | OPS-06 | 서비스 중지 | POST | `/api/v1/services/{projectId}/stop` | 관리자 | 선택 | | 서비스를 중지하고 운영 데이터 읽기 전용 계정을 회수한다. 백업은 폐기 직전에 한다([ADR 0033](adr/0033-two-stage-inactive-cleanup.md)). |
 | OPS-07 | 서비스 재시작 | POST | `/api/v1/services/{projectId}/restart` | 관리자 | 선택 | | 중지된 서비스를 재시작한다. |
 | OPS-08 | 서비스 리소스 한도 변경 | PATCH | `/api/v1/admin/services/{projectId}/resources` | 관리자 | 선택 | | CPU·메모리 요청/상한과 복제 수를 변경한다. 기본값 CPU 0.25/0.5 core, 메모리 256/512MiB, 복제 1. |
-| OPS-14 | 개발 규칙 묶음 목록 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | 지금 적용 중인 규칙 묶음 버전, 발행하면 붙을 마지막 Jenkins 검사 버전(latestCheckRef), 올린 묶음 목록을 조회한다(S15P31A406-263·396). 첫 묶음 전은 currentVersion null, 묶음 0개(S15P31A406-280). |
-| OPS-15 | 개발 규칙 묶음 상세 | GET | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 묶음의 규칙 원문을 조회한다. |
-| OPS-16 | 개발 규칙 초안 미리보기 | POST | `/api/v1/admin/rules/preview` | 관리자 | 선택 | | 초안(남길 규칙 전체)을 검증하고 AI가 받을 get_rules·get_rule 응답, 바뀐 점, 주의할 점을 돌려준다. 저장하지 않는다. 검사 버전은 서버가 마지막 검사 버전으로 정한다(S15P31A406-396). body: baseVersion, files[path, source] |
-| OPS-17 | 개발 규칙 발행 | POST | `/api/v1/admin/rules/versions` | 관리자 | 선택 | | 초안을 새 불변 버전으로 올리고 현재 버전으로 바꾼다. 바탕 묶음이 지금 버전이 아니면 ERR-RULE-04. 현재 버전이 없으면 baseVersion null로 첫 묶음을 발행한다. body: OPS-16과 같음 |
-| OPS-18 | 개발 규칙 현재 버전 바꾸기 | PUT | `/api/v1/admin/rules/current` | 관리자 | 선택 | | 이미 올린 묶음을 현재 버전으로 다시 가리킨다(되돌리기). 새 버전을 만들지 않는다. body: policySetVersion |
-| OPS-19 | 지난 개발 규칙 묶음 삭제 | DELETE | `/api/v1/admin/rules/versions/{policySetVersion}` | 관리자 | 선택 | | 현재 버전이 아닌 묶음을 지운다(204). 지운 버전은 RULE-02에서 ERR-RULE-02. 현재 버전은 ERR-RULE-05 |
+| OPS-14 | 지금 개발 규칙 | GET | `/api/v1/admin/rules` | 관리자 | 선택 | | master CI가 S3 `rules/`에 올린 지금 규칙의 목록·원문과 올린 커밋·시각을 조회한다(배포 확인용, ADR 0040). 규칙은 플랫폼 Git 저장소에서 고치며 운영 관리는 쓰지 않는다. 아직 올리지 않았으면 `uploaded: false`. |
 | OPS-20 | 재시작 전 점검 조회 | GET | `/api/v1/admin/services/{projectId}/restart-check` | 관리자 | 선택 | | 재시작하면 띄울 수 없는 환경과 이유·할 일(`{ ready, blockers: [{ env, reason, action }] }`, 배포 플랫폼 INT-07). 서비스 상세가 복구 버튼을 켜고 끈다. 관리자가 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시켜야 `ready`다(S15P31A406-399). |
 | OPS-21 | 실패한 release 정리 | POST | `/api/v1/admin/services/{projectId}/dev-release/revert` | 관리자 | 선택 | | 확인용 주소가 실패한 확인용 배포를 가리키면 배포 정의를 마지막으로 정상 기동한 release로 되돌린다(배포 플랫폼 INT-13). 거절하면 409 ERR-SVC-04(`fields`에 배포 플랫폼 오류 코드와 이유)(S15P31A406-399). |
 | AUDIT-01 | 감사 로그 조회 | GET | `/api/v1/admin/audit-logs?action={}&actorId={}&from={}&to={}&page={}&size={}` | 관리자 | 선택 | | 승인·보완 요청, 공개 배포, 롤백, 중지·폐기, 비밀정보 변경 기록을 조회한다. 1년 보관, 수정·삭제 불가. |
@@ -865,13 +860,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ERR-MCP-02 | 도구 오류 | 해당 기능은 아직 구현되지 않았습니다. | API가 없거나 501이면 도구 오류로 변환합니다. |
 | ERR-MCP-03 | 도구 오류 | 도구 응답이 너무 큽니다. | 검색 범위·개수를 줄이거나 포털에서 확인합니다. |
 | ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 지금 규칙에 없습니다(RULE-02). |
-| ERR-RULE-02 | 404 | 요청한 규칙 묶음 버전을 찾을 수 없습니다. | 운영 관리 OPS-15~19의 없는 규칙 묶음 버전입니다. 배포 플랫폼(RULE-02)은 규칙 버전이 없어져 쓰지 않습니다(ADR 0040). |
 | ERR-PLUGIN-01 | 404 | 요청한 플러그인을 찾을 수 없습니다. | GUIDE-05의 pluginId가 등록되지 않았습니다. |
 | ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 배포용 포털·MCP·GitLab 주소가 없거나 허용되지 않습니다. |
-| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14~19)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
-| ERR-RULE-04 | 409 | 그사이 현재 규칙 묶음이 바뀌었습니다. | 초안의 바탕 묶음이 지금 적용 중인 묶음이 아니거나, 같은 버전을 그사이 다른 관리자가 발행했습니다(OPS-17). 초안을 다시 시작합니다. |
-| ERR-RULE-05 | 409 | 현재 적용 중인 규칙 묶음은 지울 수 없습니다. | 지울 묶음이 지금 적용 중인 묶음입니다(OPS-19). 다른 버전으로 롤백한 뒤 지웁니다. |
-| ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 목록(`rules/manifest.json`)이 없어 CI가 아직 규칙을 올리기 전입니다(RULE-01·02). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「현재 버전 없음, 묶음 0개」로 보여 줍니다. |
+| ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
+| ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 목록(`rules/manifest.json`)이 없어 CI가 아직 규칙을 올리기 전입니다(RULE-01·02). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「아직 올라간 규칙이 없습니다」로 보여 줍니다. |
 | ERR-ENV-01 | 409 | 정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요. | 정적 앱(`STATIC_WEBSITE`)은 실행할 pod가 없습니다(ENV-01~04). |
 | ERR-ENV-02 | 409 | 환경 변수는 앱마다 최대 50개까지 등록할 수 있습니다. | ENV-02·03 결과가 50개를 넘습니다. |
 | ERR-ENV-03 | 400 | 비밀정보는 AI 도구로 받지 않습니다. 포털의 앱 관리 「환경 변수」에서 비밀정보로 등록해 주세요. | ENV-03에서 이름이 비밀정보로 보이거나 이미 비밀정보인 변수를 일반 값으로 덮어쓰려 했습니다. |

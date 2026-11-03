@@ -37,7 +37,7 @@ templates/
 | `gscode.yaml` (`type`, `data`, `fullstack`만 `resources`) | DB 연결, SSO, 공통 UI, PostgreSQL·Athena 연계 샘플 (#36) |
 | `.gitignore`, `.gitattributes`, `.editorconfig` | 통합·E2E 테스트, `npm run gscode:check`, commit 전 Hook (#37) |
 
-- `AGENTS.md`는 Codex가, `CLAUDE.md`는 Claude Code가 읽습니다. `CLAUDE.md`는 `@AGENTS.md`로 같은 안내를 불러오고 Claude Code에만 필요한 내용만 더합니다. 회사 규칙의 문장은 두 파일에 옮기지 않습니다. 규칙의 원본은 운영 관리에서 발행하는 규칙 묶음이고, AI는 `get_rules`로 받습니다. 두 템플릿의 안내는 `projectType`과 폴더 설명만 다르므로, 고칠 때 두 곳을 함께 고칩니다.
+- `AGENTS.md`는 Codex가, `CLAUDE.md`는 Claude Code가 읽습니다. `CLAUDE.md`는 `@AGENTS.md`로 같은 안내를 불러오고 Claude Code에만 필요한 내용만 더합니다. 회사 규칙의 문장은 두 파일에 옮기지 않습니다. 규칙의 원본은 플랫폼 Git의 `policies/`이고, AI는 `get_rules`로 받습니다. 두 템플릿의 안내는 `projectType`과 폴더 설명만 다르므로, 고칠 때 두 곳을 함께 고칩니다.
 - 템플릿에는 `PLAN.md`를 넣지 않습니다. `PLAN.md`는 프로젝트를 만든 뒤 기획 스킬(`gscode-plan`)이 만들어 저장하는 파일입니다.
 - 프론트엔드에는 Nginx 설정과 Dockerfile을 두지 않습니다. 프론트엔드는 빌드 결과물(`dist`)을 OCI 아티팩트로 ECR에 보관하고, 승인된 digest의 아티팩트를 S3에 올려 CloudFront로 제공합니다. 패키징과 업로드는 표준 파이프라인이 합니다.
 - 백엔드에는 아직 DB 의존성이 없습니다. 지금은 DB와 Docker 없이 실행하고 테스트할 수 있습니다. DB를 붙이는 방식은 #36에서 정합니다.
