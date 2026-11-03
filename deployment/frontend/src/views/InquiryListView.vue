@@ -33,7 +33,13 @@ const COLUMNS: XTableColumn[] = [
   { key: 'project', label: '관련 앱', nowrap: true },
   { key: 'author', label: '작성자', align: 'center', nowrap: true },
   { key: 'status', label: '상태', align: 'center', nowrap: true },
-  { key: 'source', label: '접수 경로', align: 'center', nowrap: true },
+  {
+    key: 'source',
+    label: '접수 경로',
+    align: 'center',
+    nowrap: true,
+    info: 'AI 도구는 Codex · Claude Code에서 GSCode MCP로 접수한 문의입니다.',
+  },
   { key: 'createdAt', label: '접수일', align: 'center', nowrap: true },
 ]
 
@@ -194,15 +200,6 @@ function detailLink(row: InquirySummary) {
         먼저 찾아보세요.
       </p>
     </template>
-    <template #actions>
-      <x-button
-        shape="solid"
-        color="primary"
-        icon="edit-05"
-        text="문의 쓰기"
-        :to="{ name: 'inquiry-new' }"
-      />
-    </template>
   </PageHeader>
 
   <x-filter-box class="inquiries__filters" :cols="4" search-text="검색" hide-reset @search="search">
@@ -210,10 +207,14 @@ function detailLink(row: InquirySummary) {
       <x-icon-button shape="border" icon="refresh-cw-01" label="초기화" @click="resetFilter" />
     </template>
     <x-filter-item label="검색어">
-      <x-text-field
+      <x-search-field
         v-model="draft.keyword"
+        icon="search-md"
+        class="hp-width--fil"
         aria-label="제목 · 작성자 검색"
+        search-label="검색어로 검색"
         placeholder="제목, 작성자"
+        @search="search"
       />
     </x-filter-item>
     <x-filter-item label="카테고리">
@@ -239,8 +240,10 @@ function detailLink(row: InquirySummary) {
 
     <p v-if="error" role="alert" class="inquiries__error">{{ error }}</p>
 
-    <x-action-bar v-if="loaded" :total="totalCount" />
-    <span v-else role="status" class="sr-only">문의를 불러오는 중</span>
+    <x-action-bar :total="loaded ? totalCount : undefined">
+      <x-button color="primary" icon="edit-05" text="문의 쓰기" :to="{ name: 'inquiry-new' }" />
+    </x-action-bar>
+    <span v-if="!loaded" role="status" class="sr-only">문의를 불러오는 중</span>
     <x-table
       :columns="COLUMNS"
       :rows="items"
@@ -257,10 +260,22 @@ function detailLink(row: InquirySummary) {
       <template #cell-category="{ row }">{{ inquiryCategoryLabel(row.category) }}</template>
       <template #cell-inquiryType="{ row }">{{ inquiryTypeLabel(row.inquiryType) }}</template>
       <template #cell-title="{ row }">
-        <RouterLink :to="detailLink(row)" class="inquiries__title">{{ row.title }}</RouterLink>
+        <x-button
+          shape="hyperlink"
+          class="inquiries__link"
+          :text="row.title"
+          :to="detailLink(row)"
+        />
       </template>
       <template #cell-project="{ row }">
-        <span :class="{ 'x-fc--secondary': !row.project }">{{ row.project?.name ?? '—' }}</span>
+        <x-button
+          v-if="row.project"
+          shape="hyperlink"
+          class="inquiries__link"
+          :text="row.project.name"
+          :to="{ name: 'app-detail', params: { projectId: row.project.projectId } }"
+        />
+        <span v-else class="x-fc--secondary">—</span>
       </template>
       <template #cell-author="{ row }">{{ row.author.name }}</template>
       <template #cell-status="{ row }">
@@ -298,13 +313,12 @@ function detailLink(row: InquirySummary) {
   opacity: 0.6;
   transition: opacity 0.15s;
 }
-.inquiries__title {
-  color: var(--x-color-fg-base);
-  font-weight: 600;
-  text-decoration: none;
-}
-.inquiries__title:hover {
-  text-decoration: underline;
+/* 표 안 링크(파란 밑줄)는 긴 제목도 칸 안에서 줄을 바꿉니다. */
+.inquiries__link {
+  justify-content: flex-start;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
 }
 .inquiries__pagination {
   align-self: center;

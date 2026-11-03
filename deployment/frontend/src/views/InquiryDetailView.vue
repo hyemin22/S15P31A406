@@ -74,8 +74,6 @@ const rows = computed(() => {
     { label: '작성자', text: value.author.name },
     { label: '접수 시각', text: formatDateTime(value.createdAt) },
     { label: '접수 경로', text: value.source === 'MCP' ? 'AI 도구' : '포털' },
-    { label: '오류 코드', text: value.errorCode ?? '—' },
-    { label: '오류 메시지', text: value.errorMessage ?? '—' },
   ]
 })
 
@@ -169,24 +167,34 @@ async function confirmClose() {
           :text="INQUIRY_STATUS[inquiry.status].label"
         />
       </template>
-      <x-form readonly label-width="short">
+      <!-- 넓은 화면에서는 조회 영역처럼 한 줄에 세 항목씩, 내용은 한 줄 전체로 둡니다. -->
+      <x-form readonly label-width="short" class="inquiry-detail__info">
         <x-form-item v-for="row in rows" :key="row.label" :label="row.label">
           <span>{{ row.text }}</span>
         </x-form-item>
         <x-form-item label="관련 앱">
-          <RouterLink
+          <x-button
             v-if="inquiry.project"
+            shape="hyperlink"
+            :text="inquiry.project.name"
             :to="{ name: 'app-detail', params: { projectId: inquiry.project.projectId } }"
-          >
-            {{ inquiry.project.name }}
-          </RouterLink>
+          />
           <span v-else class="x-fc--secondary">—</span>
         </x-form-item>
+        <x-form-item label="오류 코드">
+          <span :class="{ 'x-fc--secondary': !inquiry.errorCode }">
+            {{ inquiry.errorCode ?? '—' }}
+          </span>
+        </x-form-item>
+        <x-form-item label="오류 메시지" class="inquiry-detail__span-2">
+          <span :class="{ 'x-fc--secondary': !inquiry.errorMessage }">
+            {{ inquiry.errorMessage ?? '—' }}
+          </span>
+        </x-form-item>
+        <x-form-item label="내용" class="inquiry-detail__span-all">
+          <p class="hp-pre inquiry-detail__content">{{ inquiry.content }}</p>
+        </x-form-item>
       </x-form>
-    </SectionCard>
-
-    <SectionCard title="내용">
-      <p class="hp-pre inquiry-detail__content">{{ inquiry.content }}</p>
     </SectionCard>
 
     <SectionCard :title="`답 ${inquiry.replyCount}`">
@@ -215,40 +223,49 @@ async function confirmClose() {
       <p v-else class="x-fc--secondary">아직 답이 없습니다.</p>
 
       <template v-if="canReply">
-        <x-box v-if="isAdmin" auto-layout="row" contents-gap="small" wrap>
-          <x-dropdown
-            v-model="nextStatus"
-            class="inquiry-detail__select"
-            :items="statusItems"
-            no-select
-            msg-no-select="상태 그대로"
-            placeholder="상태 그대로"
-            aria-label="상태 바꾸기"
-          />
-          <x-dropdown
-            v-model="nextType"
-            class="inquiry-detail__select"
-            :items="typeItems"
-            no-select
-            msg-no-select="문의 유형 그대로"
-            placeholder="문의 유형 그대로"
-            aria-label="문의 유형 바꾸기"
-          />
-        </x-box>
-        <x-text-area
-          v-model="reply"
-          :rows="4"
-          :maxlength="REPLY_MAX"
-          counter
-          aria-label="답"
-          :placeholder="
-            isAdmin
-              ? '처리 내용이나 추가로 필요한 정보를 써 주세요.'
-              : '관리자에게 덧붙일 내용을 써 주세요. 비밀값 · 회사 데이터 · 로그 원문은 넣지 마세요.'
-          "
-        />
+        <x-form label-width="short">
+          <template v-if="isAdmin">
+            <x-form-item
+              label="상태"
+              info="추가 정보 요청 · 답변 완료로 바꿀 때는 답을 함께 씁니다."
+            >
+              <x-dropdown
+                v-model="nextStatus"
+                :items="statusItems"
+                no-select
+                msg-no-select="상태 그대로"
+                placeholder="상태 그대로"
+                aria-label="상태 바꾸기"
+              />
+            </x-form-item>
+            <x-form-item label="문의 유형">
+              <x-dropdown
+                v-model="nextType"
+                :items="typeItems"
+                no-select
+                msg-no-select="문의 유형 그대로"
+                placeholder="문의 유형 그대로"
+                aria-label="문의 유형 바꾸기"
+              />
+            </x-form-item>
+          </template>
+          <x-form-item label="답">
+            <x-text-area
+              v-model="reply"
+              :rows="4"
+              :maxlength="REPLY_MAX"
+              counter
+              aria-label="답"
+              :placeholder="
+                isAdmin
+                  ? '처리 내용이나 추가로 필요한 정보를 써 주세요.'
+                  : '관리자에게 덧붙일 내용을 써 주세요. 비밀값 · 회사 데이터 · 로그 원문은 넣지 마세요.'
+              "
+            />
+          </x-form-item>
+        </x-form>
         <p v-if="saveError" role="alert" class="inquiry-detail__error">{{ saveError }}</p>
-        <x-box auto-layout="row" justify="end">
+        <x-action-bar>
           <x-button
             shape="solid"
             color="primary"
@@ -256,7 +273,7 @@ async function confirmClose() {
             :disabled="saving"
             @click="save"
           />
-        </x-box>
+        </x-action-bar>
       </template>
       <x-box v-else-if="closed" auto-layout="row" align="center" contents-gap="small" wrap>
         <span class="x-fc--secondary"
@@ -288,7 +305,20 @@ async function confirmClose() {
   color: var(--x-color-fg-error);
 }
 .inquiry-detail__content {
+  margin: 0;
+  padding: var(--x-spacing-sm) 0;
   line-height: 22px;
+}
+.inquiry-detail__span-all {
+  grid-column: 1 / -1;
+}
+@media (min-width: 1024px) {
+  .inquiry-detail__info {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .inquiry-detail__span-2 {
+    grid-column: span 2;
+  }
 }
 .inquiry-detail__replies {
   display: flex;
@@ -310,11 +340,6 @@ async function confirmClose() {
   align-items: center;
   color: var(--x-color-fg-secondary);
   font-size: 12px;
-}
-.inquiry-detail__select {
-  flex: none;
-  width: 280px;
-  max-width: 100%;
 }
 .inquiry-detail__time {
   color: var(--x-color-fg-secondary);

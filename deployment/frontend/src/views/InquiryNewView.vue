@@ -152,7 +152,10 @@ async function submit() {
           aria-label="문의 유형"
         />
       </x-form-item>
-      <x-form-item label="관련 앱">
+      <x-form-item
+        label="관련 앱"
+        info="내가 담당한 앱에서 고릅니다. 앱을 만들기 전이거나 플랫폼 전체 문의면 비워 둡니다."
+      >
         <x-dropdown
           v-model="projectId"
           :items="projects"
@@ -162,7 +165,7 @@ async function submit() {
           aria-label="관련 앱"
         />
       </x-form-item>
-      <x-form-item label="오류 코드">
+      <x-form-item label="오류 코드" info="화면이나 AI 도구가 보여 준 오류 코드를 그대로 씁니다.">
         <x-text-field
           v-model="errorCode"
           :maxlength="ERROR_CODE_MAX"
@@ -178,7 +181,11 @@ async function submit() {
           aria-label="오류 메시지"
         />
       </x-form-item>
-      <x-form-item label="내용" required>
+      <x-form-item
+        label="내용"
+        required
+        info="다섯 단계 머리말 뒤에 이어서 씁니다. 머리말만 두면 접수되지 않습니다."
+      >
         <x-text-area
           v-model="content"
           :rows="12"
@@ -195,7 +202,7 @@ async function submit() {
     </p>
     <p v-if="submitError" role="alert" class="inquiry-new__error">{{ submitError }}</p>
 
-    <x-box auto-layout="row" justify="end" contents-gap="small">
+    <x-action-bar>
       <x-button text="취소" :to="{ name: 'inquiry-list' }" />
       <x-button
         shape="solid"
@@ -205,7 +212,7 @@ async function submit() {
         :disabled="submitting"
         @click="submit"
       />
-    </x-box>
+    </x-action-bar>
   </SectionCard>
 </template>
 
