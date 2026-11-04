@@ -175,6 +175,11 @@ enum class ErrorCode(
         "이 앱은 앱 전용 DB의 마이그레이션 전용 실행을 지원하지 않습니다. 저장소의 gscode.yaml에 " +
             "capabilities: [app-db-migrate-only]가 있는 표준 템플릿으로 갱신한 뒤 다시 요청해 주세요.",
     ),
+    APP_DB_SOURCE_REQUIRED(
+        HttpStatus.CONFLICT,
+        "ERR-ADB-14",
+        "심사한 버전이 앱 전용 DB를 쓰는데 공개 요청에 「앱 전용 DB」가 없습니다. 보완 요청으로 돌려보내 「앱 전용 DB」를 넣어 다시 요청하게 해 주세요.",
+    ),
 
     WEBHOOK_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "ERR-HOOK-01", "웹훅 인증에 실패했습니다."),
 
