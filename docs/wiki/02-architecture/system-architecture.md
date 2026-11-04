@@ -2,7 +2,7 @@
 
 > 상태: **인프라 아키텍처 확정** (10.16). 확정된 결정은 [ADR](adr/README.md)에 기록합니다.
 
-> 로컬 개발 환경 변경 제안(11.03): 사용자 세션의 단일 Tray 본체가 브라우저·에이전트 요청과 개발 프로세스를 관리하고, 로컬 앱 DB에 PGlite를 사용합니다. 현재는 [ADR 0045](adr/0045-tray-host-and-pglite-local-runtime.md) 설계·JDBC 격리 검증 단계이며 기존 시작 도우미와 운영 PostgreSQL 16 구성은 유지합니다.
+> 로컬 개발 환경 변경 제안(11.03): [ADR 0045](adr/0045-tray-host-and-pglite-local-runtime.md)에 따라 `tools/tray-host/`에 사용자 세션의 단일 Tray 본체·Named Pipe·영속 요청 상태·Job Object 수명 관리를 로컬 구현했습니다. 브라우저·AI 연결과 설치 전환은 후속 단계이며, PGlite 검증·실행법은 [Tray 안내](../../../tools/tray-host/README.md)를 따릅니다. 운영 PostgreSQL 16과 기존 도우미의 배포 경로는 유지합니다.
 
 ## 1. 전체 개요
 
