@@ -120,9 +120,6 @@
   padding-inline: var(--x-spacing-lg-xl);
   font-size: 14px;
 }
-.error-actions .error-button.x-button--has-icon {
-  padding-left: var(--x-spacing-lg);
-}
 .error-actions .error-home-button > .x-icon:last-child {
   margin-left: var(--x-spacing-md);
 }
