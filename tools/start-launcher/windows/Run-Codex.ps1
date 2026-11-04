@@ -31,9 +31,12 @@ try {
   $env:GSCODE_LAUNCHER_ROOT = $root
   Set-Location -LiteralPath (Assert-GSCodeDirectory $session.workspace)
   if (-not (Test-GSCodeDesktopInstalled)) { throw 'Codex 앱이 없어요. 포털에서 시작 도우미를 내려받아 다시 설치해 주세요.' }
-  Write-GSCodeJson $statusPath @{ state = 'opening'; updatedAt = [DateTime]::UtcNow.ToString('o') }
-  Open-GSCodeDesktop $session.workspace $session.prompt $root
-  Write-GSCodeJson $statusPath @{ state = 'requested'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+  $launchGuard = [IO.File]::Open(($statusPath + '.launch.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try {
+    Write-GSCodeJson $statusPath @{ state = 'opening'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+    Open-GSCodeDesktop $session.workspace $session.prompt $root
+    Write-GSCodeJson $statusPath @{ state = 'requested'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+  } finally { $launchGuard.Dispose() }
 } catch {
   $message = $_.Exception.Message
   if ($statusPath) { Write-GSCodeJson $statusPath @{ state = 'failed'; updatedAt = [DateTime]::UtcNow.ToString('o'); message = $message } }

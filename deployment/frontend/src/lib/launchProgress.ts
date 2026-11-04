@@ -2,6 +2,7 @@ import type { LauncherClient } from './launcher'
 import { readinessLaunchUrl } from './readiness'
 
 export const launchProgressLabels = {
+  cancelled: '준비를 취소했어요.',
   preparing: '설치 확인 중',
   plugins: 'GSCode 플러그인 준비 중',
   checking: 'GSCode 연결 확인 중',
@@ -21,6 +22,7 @@ export function listenForLaunchProgress(
   port: number,
   onState: (state: LaunchState) => void,
   onTimeout: () => void,
+  resume = false,
 ): () => void {
   readinessLaunchUrl(requestId, client, port)
   const startedAt = Date.now()
@@ -67,13 +69,13 @@ export function listenForLaunchProgress(
         data.client !== client ||
         !Object.prototype.hasOwnProperty.call(launchProgressLabels, data.state) ||
         !Number.isFinite(updatedAt) ||
-        updatedAt < startedAt - 5000 ||
+        updatedAt < startedAt - (resume ? 600000 : 5000) ||
         updatedAt > Date.now() + 5000
       )
         throw new Error('Unexpected status')
       if (!stopped) {
         clearTimeout(startupDeadline)
-        if (['requested', 'failed', 'startFailed', 'busy'].includes(data.state)) stop()
+        if (['requested', 'failed', 'startFailed', 'busy', 'cancelled'].includes(data.state)) stop()
         onState(data.state)
       }
     } catch {
