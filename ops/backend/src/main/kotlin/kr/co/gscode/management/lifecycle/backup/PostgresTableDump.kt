@@ -82,7 +82,7 @@ class PostgresTableDump(
             ),
         )
 
-    /** 앱 DB 전체를 백업한다. 자격 증명은 자식 프로세스 환경으로만 넘긴다. */
+    /** 앱 DB 전체를 백업한다. 자격 증명은 자식 프로세스 환경으로만 넘기고, 감사에서 구분하도록 접속 이름을 붙인다. */
     fun <T> withDatabaseDump(
         database: String,
         username: String,
@@ -115,6 +115,7 @@ class PostgresTableDump(
                     "PGPASSWORD" to password,
                     "PGSSLMODE" to sslMode,
                     "PGCONNECT_TIMEOUT" to "10",
+                    "PGAPPNAME" to APP_DB_APPLICATION_NAME,
                 ),
             )
             check(Files.size(file) > 0) { "빈 백업 파일입니다" }
@@ -123,5 +124,9 @@ class PostgresTableDump(
         } finally {
             Files.deleteIfExists(file)
         }
+    }
+
+    companion object {
+        const val APP_DB_APPLICATION_NAME = "gscode-ops-backup"
     }
 }

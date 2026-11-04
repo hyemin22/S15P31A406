@@ -6,6 +6,8 @@ import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.rds.RdsUtilities
 import java.nio.file.Path
@@ -20,9 +22,17 @@ class AppDatabaseBackup(
     private val runtime: DeploymentRuntimeClient,
     private val legacyTables: SharedBackupTables,
     private val legacyDump: PostgresTableDump,
+    /** IAM 토큰 서명용. 운영은 Pod Identity(기본 자격 증명 체인)를 쓴다. */
+    private val credentials: AwsCredentialsProvider = DefaultCredentialsProvider.builder().build(),
 ) : AppBackup {
     private val legacy by lazy { SharedDatabaseAppBackup(legacyTables, legacyDump, store) }
-    private val rds by lazy { RdsUtilities.builder().region(Region.of(properties.region)).build() }
+    private val rds by lazy {
+        RdsUtilities
+            .builder()
+            .region(Region.of(properties.region))
+            .credentialsProvider(credentials)
+            .build()
+    }
 
     init {
         require(properties.auth in setOf("iam", "password")) { "앱 DB 백업 인증 방식은 iam 또는 password입니다" }
