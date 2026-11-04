@@ -8,15 +8,22 @@ import { SIDEBAR_FAVORITE_LIMIT, useFavorites } from '@/lib/favorites'
 import { useRecentApps } from '@/lib/recentApps'
 import SkeletonNavRows from '@/components/common/skeleton/SkeletonNavRows.vue'
 import FavoriteAppsDialog from './FavoriteAppsDialog.vue'
+import { useLnbIconOnly } from './lnbMedia'
 
 // 사이드바 맨 끝의 「즐겨찾기」(서버, 조회수 순 5개 + 전체 보기 창)와 「최근 방문」(이 브라우저, 최근 5개).
-// md 이상은 사이드바에 펼쳐 보이고, md 미만(주 메뉴가 가로 한 줄)은 아이콘 메뉴 항목 두 개만 두고 누르면 서브 메뉴로 엽니다.
+// 1280px 이상은 사이드바에 펼쳐 보이고, 그보다 좁으면(주 메뉴가 가로 한 줄 · 아이콘 세로 줄) 아이콘 메뉴 항목 두 개만 두고 누르면 서브 메뉴로 엽니다.
 const route = useRoute()
 const session = getSession()
 const { favorites, totalCount, loading, failed, refreshFavorites, setFavoriteOwner } =
   useFavorites()
 const { recentApps, loadRecentApps, onStorage } = useRecentApps()
 const allOpen = ref(false)
+const favoriteMenuOpen = ref(false)
+const recentMenuOpen = ref(false)
+// 아이콘 메뉴 항목의 이름 팝오버. 주 메뉴와 같은 방향으로 띄우고, 서브 메뉴가 열려 있을 때는 띄우지 않습니다(S15P31A406-497).
+// 서브 메뉴는 가로 메뉴에서는 아래로, 아이콘 세로 메뉴에서는 메뉴 옆(오른쪽)으로 펼칩니다.
+const { iconOnly, vertical, popoverDirection } = useLnbIconOnly()
+const menuSide = computed(() => (vertical.value ? 'right' : 'bottom'))
 const memberId = computed(() => session.info.value?.memberId ?? null)
 const hasMore = computed(() => totalCount.value > SIDEBAR_FAVORITE_LIMIT)
 let loadedAt = 0
@@ -46,7 +53,7 @@ function openAll() {
   setTimeout(() => (allOpen.value = true))
 }
 
-// md 미만 서브 메뉴 항목: 앱은 링크, 그 밖은 다시 불러오기 · 안내 · 전체 보기입니다.
+// 서브 메뉴 항목: 앱은 링크, 그 밖은 다시 불러오기 · 안내 · 전체 보기입니다.
 const favoriteMenu = computed<XDropHolderItem[]>(() => {
   const items: XDropHolderItem[] = favorites.value.map((app) => ({
     value: app.projectId,
@@ -55,7 +62,8 @@ const favoriteMenu = computed<XDropHolderItem[]>(() => {
     to: appViewRoute(app.projectId, 'live'),
     current: isCurrent(app.projectId, 'live'),
   }))
-  if (failed.value) items.push({ value: 'retry', text: '즐겨찾기를 불러오지 못했어요. 다시 불러오기' })
+  if (failed.value)
+    items.push({ value: 'retry', text: '즐겨찾기를 불러오지 못했어요. 다시 불러오기' })
   else if (!favorites.value.length)
     items.push({
       value: 'empty',
@@ -80,7 +88,8 @@ const recentMenu = computed<XDropHolderItem[]>(() =>
         icon: 'layout-alt-01',
         to: appViewRoute(app.projectId, app.environment),
         current: isCurrent(app.projectId, app.environment),
-        badge: app.environment === 'preview' ? { text: '확인용', color: 'warning' as const } : undefined,
+        badge:
+          app.environment === 'preview' ? { text: '확인용', color: 'warning' as const } : undefined,
       }))
     : [{ value: 'empty', text: '최근에 연 앱이 없습니다.', disabled: true }],
 )
@@ -108,7 +117,7 @@ watch(
 </script>
 
 <template>
-  <!-- md 이상: 사이드바에 펼쳐 둡니다. 앱 항목은 LNB 2depth(36px · 13px/400) 모양입니다. -->
+  <!-- 1280px 이상: 사이드바에 펼쳐 둡니다. 앱 항목은 LNB 2depth(36px · 13px/400) 모양입니다. -->
   <section aria-labelledby="nav-favorites-title" class="lnb-section lnb-section--first">
     <div class="lnb-section__head">
       <h2 id="nav-favorites-title" class="lnb-section__title">즐겨찾기</h2>
@@ -167,26 +176,48 @@ watch(
     <p v-if="!recentApps.length" class="lnb-section__note">최근에 연 앱이 없습니다.</p>
   </section>
 
-  <!-- md 미만: 가로 메뉴 끝에 두 메뉴만 두고, 누르면 목록을 서브 메뉴로 엽니다. -->
-  <x-drop-holder :items="favoriteMenu" @click-menu="onFavoriteMenu">
-    <button type="button" title="즐겨찾기" class="lnb-menu-trigger">
-      <x-icon icon="star-01" size="sm-md" />
-      <span class="sr-only">즐겨찾기</span>
-    </button>
-  </x-drop-holder>
+  <!-- 1280px 미만: 메뉴 끝에 두 메뉴만 두고, 누르면 목록을 서브 메뉴로 엽니다.
+       팝오버는 서브 메뉴 버튼의 id(서브 메뉴가 이름으로 씀)를 바꾸지 않게 감싼 요소에 붙입니다. -->
+  <span id="lnb-menu-favorites" class="lnb-menu">
+    <x-drop-holder
+      v-model:open="favoriteMenuOpen"
+      :items="favoriteMenu"
+      :side="menuSide"
+      @click-menu="onFavoriteMenu"
+    >
+      <button type="button" class="lnb-menu-trigger">
+        <x-icon icon="star-01" size="sm-md" />
+        <span class="sr-only">즐겨찾기</span>
+      </button>
+    </x-drop-holder>
+  </span>
+  <x-tooltip
+    v-if="iconOnly && !favoriteMenuOpen"
+    target-id="lnb-menu-favorites"
+    content="즐겨찾기"
+    :direction="popoverDirection"
+  />
 
-  <x-drop-holder :items="recentMenu">
-    <button type="button" title="최근 방문" class="lnb-menu-trigger">
-      <x-icon icon="clock-rewind" size="sm-md" />
-      <span class="sr-only">최근 방문</span>
-    </button>
-  </x-drop-holder>
+  <span id="lnb-menu-recent" class="lnb-menu">
+    <x-drop-holder v-model:open="recentMenuOpen" :items="recentMenu" :side="menuSide">
+      <button type="button" class="lnb-menu-trigger">
+        <x-icon icon="clock-rewind" size="sm-md" />
+        <span class="sr-only">최근 방문</span>
+      </button>
+    </x-drop-holder>
+  </span>
+  <x-tooltip
+    v-if="iconOnly && !recentMenuOpen"
+    target-id="lnb-menu-recent"
+    content="최근 방문"
+    :direction="popoverDirection"
+  />
 
   <FavoriteAppsDialog v-model:open="allOpen" />
 </template>
 
 <style scoped>
-/* 펼친 구역은 md 이상에서만 보입니다. 다크 LNB 위 글자색은 AppLayout과 같습니다. */
+/* 펼친 구역은 1280px 이상에서만 보입니다. 다크 LNB 위 글자색은 AppLayout과 같습니다. */
 .lnb-section {
   display: none;
   flex-direction: column;
@@ -261,7 +292,11 @@ watch(
   white-space: nowrap;
 }
 
-/* md 미만 가로 메뉴에만 보이며, 주 메뉴 항목처럼 아이콘만 보입니다(글자는 sr-only, 이름은 title 툴팁). */
+/* 1280px 미만(가로 메뉴 · 아이콘 세로 메뉴)에만 보이며, 주 메뉴 항목처럼 아이콘만 보입니다(글자는 sr-only, 이름은 팝오버). */
+.lnb-menu {
+  display: flex;
+  flex: none;
+}
 .lnb-menu-trigger {
   display: flex;
   flex: none;
@@ -286,11 +321,11 @@ watch(
   outline-offset: -2px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1280px) {
   .lnb-section {
     display: flex;
   }
-  .lnb-menu-trigger {
+  .lnb-menu {
     display: none;
   }
 }

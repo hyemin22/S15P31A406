@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 
 import App from '../App.vue'
-import router from '../router'
+import router, { leaveForPortalNotifications } from '../router'
 import type * as serviceApi from '@/api/service'
 
 // 운영 현황과 서비스 상세는 실제 API를 부르므로 응답을 바꿔 둡니다.
@@ -110,6 +110,32 @@ describe('App', () => {
     expect(router.currentRoute.value.name).toBe('service-list')
     expect(router.currentRoute.value.query).toEqual({ stage: 'STOPPED' })
     expect(wrapper.find('h2').text()).toBe('운영 현황')
+  })
+
+  it('알림 보내기 화면을 연다', async () => {
+    const wrapper = await mountAt('/notifications/send')
+
+    expect(router.currentRoute.value.name).toBe('notification-send')
+    expect(wrapper.find('h2').text()).toBe('알림 보내기')
+    expect(document.title).toBe('알림 보내기 | GSCode 운영 관리')
+  })
+
+  // 내 알림은 배포 포털로 옮겼습니다. 예전 주소 · 알림 링크가 깨지지 않게 옮겨 줍니다.
+  it('포털 주소가 없으면 예전 내 알림 주소는 알림 보내기로 보낸다', async () => {
+    vi.stubEnv('VITE_PORTAL_URL', '')
+    await mountAt('/notifications')
+
+    expect(router.currentRoute.value.name).toBe('notification-send')
+    vi.unstubAllEnvs()
+  })
+
+  it('포털 주소가 있으면 예전 내 알림 주소는 배포 포털의 내 알림으로 옮긴다', () => {
+    vi.stubEnv('VITE_PORTAL_URL', 'https://portal.example.invalid')
+    const navigate = vi.fn<(url: string) => void>()
+
+    expect(leaveForPortalNotifications(navigate)).toBe(false)
+    expect(navigate).toHaveBeenCalledWith('https://portal.example.invalid/notifications')
+    vi.unstubAllEnvs()
   })
 
   it('이름이 있는 화면은 모두 탭 제목을 정한다', () => {

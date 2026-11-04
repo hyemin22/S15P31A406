@@ -13,6 +13,7 @@ import kr.co.gscode.deployment.inquiry.dto.InquiryDetailResponse
 import kr.co.gscode.deployment.inquiry.dto.InquirySummaryResponse
 import kr.co.gscode.deployment.inquiry.dto.ProcessInquiryRequest
 import kr.co.gscode.deployment.inquiry.repository.INQUIRY_EDIT_RECORD
+import kr.co.gscode.deployment.inquiry.repository.InquiryAttachmentRepository
 import kr.co.gscode.deployment.inquiry.repository.InquiryFilter
 import kr.co.gscode.deployment.inquiry.repository.InquiryLockRow
 import kr.co.gscode.deployment.inquiry.repository.InquiryRepository
@@ -39,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional
 @Transactional(readOnly = true)
 class InquiryService(
     private val inquiryRepository: InquiryRepository,
+    private val attachmentRepository: InquiryAttachmentRepository,
     private val memberRepository: MemberRepository,
     private val appRepository: AppRepository,
     private val notifier: InquiryNotifier,
@@ -284,6 +286,7 @@ class InquiryService(
     ) = InquiryDetailResponse.of(
         row,
         inquiryRepository.findReplies(row.inquiryId),
+        attachmentRepository.findByInquiry(row.inquiryId),
         "${portalUrl.trimEnd('/')}/inquiries/${row.inquiryId}",
         duplicated,
     )

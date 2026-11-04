@@ -1,5 +1,6 @@
 package kr.co.gscode.deployment.global.error
 
+import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -28,8 +29,22 @@ class GlobalExceptionHandler {
     fun handleMissingHeader(e: MissingRequestHeaderException): ResponseEntity<ErrorResponse> =
         respondInvalid(listOf(ErrorResponse.FieldError(e.headerName, REQUIRED_VALUE)))
 
+    /** 다시 시도하면 되는 대기(ERR-SVC-05)는 진짜 실패와 구분되게 WARN 한 줄로 남긴다. 그 밖의 업무 오류는 로그 없이 응답한다. */
     @ExceptionHandler(BusinessException::class)
-    fun handleBusiness(e: BusinessException): ResponseEntity<ErrorResponse> = respond(e.errorCode, e.fields)
+    fun handleBusiness(
+        e: BusinessException,
+        request: HttpServletRequest,
+    ): ResponseEntity<ErrorResponse> {
+        if (e.errorCode == ErrorCode.APP_LIFECYCLE_PENDING) {
+            log.warn(
+                "다시 시도할 대기 상태입니다. code={} path={} reason={}",
+                e.errorCode.code,
+                request.requestURI,
+                e.fields?.joinToString { it.reason },
+            )
+        }
+        return respond(e.errorCode, e.fields)
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleInvalidBody(e: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> =
@@ -60,9 +75,22 @@ class GlobalExceptionHandler {
     fun handleMissingPart(e: MissingServletRequestPartException): ResponseEntity<ErrorResponse> =
         respondInvalid(listOf(ErrorResponse.FieldError(e.requestPartName, REQUIRED_VALUE)))
 
-    /** 올린 파일이 업로드 한도(spring.servlet.multipart)를 넘었습니다. 파일을 받는 API는 썸네일(PROJ-13)뿐입니다. */
+    /** 올린 파일이 업로드 한도(spring.servlet.multipart, 100MB)를 넘었습니다. 문의 첨부(INQ-08)와 썸네일(PROJ-13)의 오류 코드를 경로로 고릅니다. */
     @ExceptionHandler(MaxUploadSizeExceededException::class)
-    fun handleTooLarge(e: MaxUploadSizeExceededException): ResponseEntity<ErrorResponse> = respond(ErrorCode.THUMBNAIL_TOO_LARGE)
+    fun handleTooLarge(
+        e: MaxUploadSizeExceededException,
+        request: HttpServletRequest,
+    ): ResponseEntity<ErrorResponse> =
+        respond(
+            if (request.requestURI.startsWith(
+                    "/api/v1/inquiries/",
+                )
+            ) {
+                ErrorCode.INQUIRY_ATTACHMENT_TOO_LARGE
+            } else {
+                ErrorCode.THUMBNAIL_TOO_LARGE
+            },
+        )
 
     /** 본문이 JSON이 아니거나, 필수 필드가 없거나, 열거형에 없는 값이 들어온 경우입니다. */
     @ExceptionHandler(HttpMessageNotReadableException::class, HttpMediaTypeNotSupportedException::class)

@@ -63,9 +63,14 @@ export function putForm<T>(path: string, form: FormData): Promise<T> {
   return request<T>(path, { method: 'PUT', body: form })
 }
 
+/** multipart로 파일을 POST합니다(문의 첨부 등). 큰 파일은 [timeoutMs]를 늘려 보냅니다. */
+export function postForm<T>(path: string, form: FormData, timeoutMs?: number): Promise<T> {
+  return request<T>(path, { method: 'POST', body: form }, timeoutMs)
+}
+
 /** 본문이 JSON이 아닌 이미지 같은 파일을 받습니다. url은 `/api/v1`부터 쓴 전체 경로입니다. */
-export async function getBlob(url: string): Promise<Blob> {
-  return (await authorizedFetch(url, { method: 'GET' })).blob()
+export async function getBlob(url: string, timeoutMs?: number): Promise<Blob> {
+  return (await authorizedFetch(url, { method: 'GET' }, { timeoutMs })).blob()
 }
 
 /** 삭제는 본문 없이 204로 응답합니다. */
@@ -81,27 +86,42 @@ function withBody(method: string, body: unknown): RequestInit {
   }
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await authorizedFetch(`${BASE_URL}${path}`, init)
+async function request<T>(path: string, init: RequestInit, timeoutMs?: number): Promise<T> {
+  const response = await authorizedFetch(`${BASE_URL}${path}`, init, { timeoutMs })
   if (response.status === 204) return undefined as T
   return ((await response.json()) as { data: T }).data
 }
 
-export async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+export interface RequestObservation {
+  timeoutMs?: number
+  onTiming?: (timing: { authenticationMs: number; responseHeadersMs: number }) => void
+}
+
+/** 기본 12초 안에 응답이 없으면 끊습니다. 큰 파일은 observation.timeoutMs를 늘립니다. */
+export async function authorizedFetch(
+  url: string,
+  init: RequestInit = {},
+  observation: RequestObservation = {},
+): Promise<Response> {
+  const started = performance.now()
   const session = getSession()
   await session.ensure()
   const token = session.getAccessToken()
   if (!token) throw new ApiError(401, 'ERR-AUTH-03', '다시 로그인해 주세요.')
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
+  const authenticated = performance.now()
+  const timeout = AbortSignal.timeout(observation.timeoutMs ?? 12000)
   const response = await fetch(url, {
     ...init,
     headers,
     credentials: 'omit',
     cache: 'no-store',
-    signal: init.signal
-      ? AbortSignal.any([init.signal, AbortSignal.timeout(12000)])
-      : AbortSignal.timeout(12000),
+    signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+  })
+  observation.onTiming?.({
+    authenticationMs: authenticated - started,
+    responseHeadersMs: performance.now() - authenticated,
   })
   if (response.status === 401) session.invalidate()
   if (!response.ok) throw await toApiError(response)

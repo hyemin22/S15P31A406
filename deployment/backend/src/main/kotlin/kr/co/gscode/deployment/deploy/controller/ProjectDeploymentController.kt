@@ -12,6 +12,7 @@ import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
 import kr.co.gscode.deployment.publish.service.PublishRequestService
 import kr.co.gscode.deployment.publish.service.ReleaseCommitService
+import kr.co.gscode.deployment.rag.PublishSecurityCheck
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -28,6 +29,7 @@ class ProjectDeploymentController(
     private val devDeploymentService: DevDeploymentService,
     private val publishRequestService: PublishRequestService,
     private val releaseCommitService: ReleaseCommitService,
+    private val publishSecurityCheck: PublishSecurityCheck,
     private val currentMemberProvider: CurrentMemberProvider,
 ) {
     /** DEP-01 개발 배포 요청. 진행 상황은 DEP-06으로 봅니다. */
@@ -63,6 +65,8 @@ class ProjectDeploymentController(
             "사용자 확인 후 개발 버전의 공개 심사를 요청합니다. " +
                 "즉시 공개되지 않고 승인자가 승인하면 공개됩니다. " +
                 "공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중지된 앱을 다시 운영하려고 요청할 수 있습니다. " +
+                "보안 검사가 켜져 있으면 공개할 버전의 PLAN.md를 회사 보안 문서 기준으로 검사하며 최대 60초 걸립니다. " +
+                "ERR-RAG-05(FAIL)는 error.fields의 기능별 수정 제안을 사용자에게 보여 주고, 고친 뒤 확인용 배포부터 다시 합니다. " +
                 "실패·응답 끊김에는 get_my_dashboard로 기존 요청을 먼저 확인하고 재요청하지 말고 포털의 앱 상세로 안내합니다.",
     )
     @PostMapping("/release")
@@ -70,8 +74,12 @@ class ProjectDeploymentController(
     fun release(
         @PathVariable projectId: Long,
         @Valid @RequestBody request: ReleaseDeployRequest,
-    ): ApiResponse<ReleaseRequestedResponse> =
-        ApiResponse(publishRequestService.request(currentMemberProvider.currentMemberId(), projectId, request))
+    ): ApiResponse<ReleaseRequestedResponse> {
+        val memberId = currentMemberProvider.currentMemberId()
+        // 보안 검사는 LLM을 부르느라 오래 걸리므로 공개 요청 트랜잭션(앱 행 잠금) 전에 합니다(ADR 0044).
+        publishSecurityCheck.check(memberId, projectId, checkNotNull(request.imageName).trim())
+        return ApiResponse(publishRequestService.request(memberId, projectId, request))
+    }
 
     /** DEP-15 공개 요청의 변경 커밋. 공개 요청 화면이 변경 내역 기본값을 채울 때 씁니다. */
     @McpApi(

@@ -69,10 +69,10 @@ stores
 | 화면 ID | 화면 | 권한 | 주요 API | 경로 | view |
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | 운영 현황 | 관리자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
-| OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` | `ServiceDetailView.vue` |
+| OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` (앱 상세 탭은 `?view=app`) | `ServiceDetailView.vue` |
 | OPS-03 | ~~비활성 서비스~~ → 운영 현황에 합침 | 관리자 | LC-01(운영 현황의 중단 카드) | `/services/inactive` → `/services?stage=STOPPED` | — |
-| — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
-| ADM-05 | 앱 관리 | 관리자 | PROJ-11(배포 플랫폼) | `/apps` | `AppManagementView.vue` |
+| — | 알림 보내기 | 관리자 | NOTI-05, OPS-13 | `/notifications/send` (예전 `/notifications`는 배포 포털 내 알림으로, 포털 주소가 없으면 여기로) | `NotificationSendView.vue` |
+| ADM-05 | ~~앱 관리~~ → 운영 현황에 합침 | 관리자 | 서비스 상세의 앱 상세 탭(배포 포털 앱 상세 iframe) | `/apps` → `/services` | — |
 | ADM-04 | 데이터 소스 | 관리자 | DS-01~05(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
 | ADM-06 | 템플릿 관리 | 관리자 | TMPL-04·05(배포 플랫폼) | `/templates` | `TemplateManagementView.vue` |
 | — | 권한 없음 | 관리자가 아닌 로그인 회원 | 없음 | `/forbidden` (운영 관리 레이아웃 밖) | `ForbiddenView.vue` |
@@ -81,7 +81,8 @@ stores
 - 현업자의 연장 화면(LC-05, LC-02)을 어느 앱에 둘지는 기능 명세 미결 4입니다(기본값: 배포 포털). 정해지기 전에는 만들지 않습니다.
 
 - **사용자 · 역할(ADM-01)**: 관리자 · USER-01~03 · USER-06(프로젝트 상한) · `/users` · `UserManagementView.vue`. 배포 포털에서 옮긴 화면입니다(S15P31A406-267). 사용자 API는 운영 관리 백엔드가 아니라 인증 서버에 있어 `api/user.ts`가 인증 서버 주소로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
-- **앱 관리(ADM-05) · 데이터 소스(ADM-04)**: 배포 포털에서 옮긴 화면입니다(S15P31A406-306). API는 배포 플랫폼 백엔드에 있지만 Gateway가 운영 관리 주소의 그 경로만 배포 플랫폼 백엔드로 보내므로 `api/app.ts`·`api/dataSource.ts`가 다른 API처럼 상대 경로로 부릅니다([API 연동 규칙](../conventions/api.md) §1). 앱 이름은 배포 포털의 앱 상세(`VITE_PORTAL_URL` + `/apps/{projectId}`)로 보내고, 수정 · 이관 · 삭제는 거기서 합니다.
+- **데이터 소스(ADM-04)**: 배포 포털에서 옮긴 화면입니다(S15P31A406-306). API는 배포 플랫폼 백엔드에 있지만 Gateway가 운영 관리 주소의 그 경로만 배포 플랫폼 백엔드로 보내므로 `api/dataSource.ts`가 다른 API처럼 상대 경로로 부릅니다([API 연동 규칙](../conventions/api.md) §1).
+- **앱 상세 탭(예전 앱 관리 ADM-05)**: 앱 관리는 운영 현황에 합쳤습니다(S15P31A406-497). 서비스 상세의 「앱 상세」 탭(`?view=app`)이 `components/service/AppDetailFrame.vue`로 배포 포털의 앱 상세(`VITE_PORTAL_URL` + `/embed/apps/{projectId}`, 메뉴 · 헤더 없음)를 iframe에 열고, 수정 · 이관 · 삭제는 그 안에서 합니다. 포털이 앱을 지웠다고 알리면(`postMessage`, 포털 출처만 받음) 운영 현황으로 돌아갑니다. iframe 높이는 포털이 알려 준 문서 높이(`gscode:embed-height`)에 맞춰 iframe 안 스크롤 없이 페이지 전체로 스크롤하고, 포털 대화상자가 화면 안 가운데에 뜨도록 스크롤 · 창 크기 · iframe 높이 변경 · iframe load 때마다 iframe 안에서 보이는 영역(`gscode:embed-viewport`)을 포털에 보냅니다.
 - **템플릿 관리(ADM-06)**: 표준 템플릿의 설명 · 저장소 주소 · 상태를 고칩니다(S15P31A406-358). 같은 방식으로 `api/template.ts`가 배포 플랫폼 API를 상대 경로로 부릅니다. 이름은 앱 타입의 기준이라 읽기 전용이고, 추가 · 삭제는 화면에 두지 않습니다.
 - 화면 디자인은 GSC X 디자인 기준(`src/components/x/DESIGN.md`, ADR 0038)을 따릅니다. 앱 셸은 상단 GNB(primary 배경), 왼쪽 다크 LNB, 회색 본문이고, 색은 `var(--x-*)` 시맨틱 변수와 `x-fc--` 글자색 클래스로만 씁니다. 화면에 무엇을 보여 줄지가 프로토타입과 기능 명세서에서 다르면 기능 명세서를 따릅니다(예: 서비스 상세는 9.1.3의 환경 패널·정리 박스·탭 구성).
 - 백엔드 API가 아직 없는 기능은 표본 데이터를 만들지 않고 "준비 중"으로 둡니다. 서비스 상세의 활용도 탭은 OPS-05로 연결했습니다.

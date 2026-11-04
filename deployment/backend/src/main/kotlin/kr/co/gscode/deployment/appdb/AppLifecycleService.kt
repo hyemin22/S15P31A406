@@ -30,14 +30,14 @@ class AppLifecycleService(
     private val jenkins: JenkinsClient,
     private val dataLake: DataLakeService? = null,
 ) {
-    /** 실행 정지 반영을 확인한 다음 앱 DB의 연결을 닫는다. */
+    /** 실행 정지 반영을 확인한 다음 앱 DB의 연결을 닫는다. 확인용 배포나 Argo CD 반영을 기다리는 동안은 409 ERR-SVC-05로 다시 시도하게 한다. */
     fun quiesce(
         appId: Long,
         operationId: Long,
     ) = locked(appId, operationId, setOf("STOP")) { app ->
         jenkins.stopAppPipelines(app.pipelineJobName)
-        check(app.developDeployStatus?.inProgress != true) { "확인용 배포 종료를 기다립니다" }
-        check(manifests.isStopped(app)) { "실행 정지가 아직 반영되지 않았습니다" }
+        checkPending(app.developDeployStatus?.inProgress != true) { "확인용 배포 종료를 기다립니다" }
+        checkPending(manifests.isStopped(app)) { "실행 정지가 아직 반영되지 않았습니다" }
         purgeResources.protect(appId, listOfNotNull(app.developImageName, app.deployImageName))
         provider.quiesce(appId)
     }
@@ -73,26 +73,29 @@ class AppLifecycleService(
     }
 
     /**
-     * 중지된 앱의 확인용 배포(S15P31A406-399)가 테스트 DB를 만들기 전에, 중지 때 백업하고 지운 공개 DB를 같은 이름으로 되살린다.
-     * 테스트 DB는 공개 DB를 복제하므로 중지 전 데이터로 확인하고, 공개 승인 전환도 이 공개 DB를 복제하므로 승인해도 데이터가 이어진다.
-     * 마지막 중단의 백업(`stopped/`, 운영 관리 재시작이 복원하는 것과 같은 기준)이 없거나 공개 주소의 release가 앱 DB를 쓰지 않으면 할 일이 없다.
+     * 중지된 앱의 확인용 배포(S15P31A406-399)가 테스트 DB를 만들기 전에, 공개 이력과 상관없이 중지 전 데이터를 중단 백업에서 가져온다(S15P31A406-504).
+     * - 공개 주소의 release가 앱 DB를 쓰면, 중지 때 백업하고 지운 공개 DB를 같은 이름으로 되살린다. 테스트 DB는 이 공개 DB를 복제하고,
+     *   공개 승인 전환도 이 공개 DB를 복제하므로 승인해도 데이터가 이어진다.
+     * - 공개 DB가 없으면(공개 전 앱) 중단 백업은 확인용 DB의 것이므로, 되살릴 DB 없이 그 백업 키를 돌려준다. 테스트 DB를 이 백업으로 만든다.
+     * 마지막 중단의 백업(`stopped/`, 운영 관리 재시작이 복원하는 것과 같은 기준)이 없으면 할 일이 없다.
      * 이미 쓰이는(`ACTIVE`) DB는 건너뛰므로 다시 불러도 같고, 재시작의 DB 복원(INT-11)도 되살린 DB를 건너뛴다.
      * 운영 관리 작업과 같은 세션 잠금을 잡고, 그사이 작업이 시작됐으면 ERR-SVC-01이다.
      */
-    fun restorePublicForDevDeploy(appId: Long) =
+    fun restoreStoppedForDevDeploy(appId: Long): StoppedDataRestore =
         withLock(appId) { app ->
             if (jdbc.queryForObject("SELECT ops_app_current_operation(?)", String::class.java, appId) != null) {
                 throw BusinessException(ErrorCode.APP_IN_CLEANUP)
             }
-            if (app.status != AppStatus.STOPPED) return@withLock
-            val key = stoppedBackupKey(appId) ?: return@withLock
+            if (app.status != AppStatus.STOPPED) return@withLock StoppedDataRestore(null)
+            val key = stoppedBackupKey(appId) ?: return@withLock StoppedDataRestore(null)
             val name =
                 manifests
                     .restartReleases(app)[RouteEnv.PROD]
                     ?.manifest
                     ?.database
-                    ?.name ?: return@withLock
+                    ?.name ?: return@withLock StoppedDataRestore(key)
             provider.restoreStopped(appId, listOf(name), key)
+            StoppedDataRestore(null)
         }
 
     /** 마지막 중단 작업의 백업이다. 그 뒤 백업으로 복구(RESTORED)했으면 이미 데이터를 되살렸으므로 없다. */
@@ -179,3 +182,8 @@ class AppLifecycleService(
             }
         }
 }
+
+/** 중지된 앱의 확인용 배포가 테스트 DB를 만들 방법. [backupKey]가 있으면 테스트 DB를 그 중단 백업으로 만든다(S15P31A406-504). */
+data class StoppedDataRestore(
+    val backupKey: String?,
+)

@@ -213,7 +213,7 @@ const STARTED: LifecycleEvent = {
   createdAt: '2026-10-19T14:02:11+09:00',
 }
 
-async function mountView() {
+async function mountView(path = '/services/12') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -221,7 +221,7 @@ async function mountView() {
       { path: '/services', name: 'service-list', component: ServiceDetailView },
     ],
   })
-  await router.push('/services/12')
+  await router.push(path)
   await router.isReady()
   const wrapper = mount(ServiceDetailView, {
     props: { projectId: 12 },
@@ -275,6 +275,64 @@ beforeEach(() => {
   vi.mocked(getServiceUsage).mockResolvedValue(USAGE)
   vi.mocked(getLifecycleEvents).mockResolvedValue({ items: [], page: 1, totalCount: 0 })
   vi.mocked(getRestartCheck).mockResolvedValue({ ready: true, blockers: [] })
+})
+
+// 운영 상세와 앱 상세(배포 포털 앱 상세 iframe)를 탭으로 바꿉니다(S15P31A406-497).
+describe('ServiceDetailView 운영 상세 · 앱 상세 탭', () => {
+  const PORTAL = 'https://portal.example.invalid'
+  beforeEach(() => vi.stubEnv('VITE_PORTAL_URL', PORTAL))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('처음엔 운영 상세를 보여 주고, 앱 상세 탭을 누르면 페이지 이동 없이 view=app으로 포털 앱 상세를 연다', async () => {
+    const wrapper = await mountView()
+    const tabs = wrapper.findAll('[role="tablist"][aria-label="상세 보기"] [role="tab"]')
+    expect(tabs.map((tab) => tab.text())).toEqual(['운영 상세', '앱 상세'])
+    expect(tabs[0]!.attributes('aria-selected')).toBe('true')
+    expect(wrapper.text()).toContain('처리 이력')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+
+    await tabs[1]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.vm.$route.fullPath).toBe('/services/12?view=app')
+    expect(wrapper.get('iframe').attributes('src')).toBe(`${PORTAL}/embed/apps/12`)
+    expect(wrapper.get('iframe').attributes('title')).toBe('데이터 API 앱 상세')
+    expect(wrapper.text()).not.toContain('처리 이력')
+
+    await wrapper
+      .findAll('[role="tablist"][aria-label="상세 보기"] [role="tab"]')[0]!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.fullPath).toBe('/services/12')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+  })
+
+  it('view=app으로 들어오면 앱 상세를 열고, 포털이 앱을 지웠다고 알리면 운영 현황으로 돌아간다', async () => {
+    const wrapper = await mountView('/services/12?view=app')
+    expect(wrapper.get('iframe').attributes('src')).toBe(`${PORTAL}/embed/apps/12`)
+
+    // 다른 출처나 다른 앱의 알림은 무시합니다.
+    const deleted = { type: 'gscode:app-deleted', projectId: 12 }
+    window.dispatchEvent(
+      new MessageEvent('message', { origin: 'https://evil.example.invalid', data: deleted }),
+    )
+    window.dispatchEvent(
+      new MessageEvent('message', { origin: PORTAL, data: { ...deleted, projectId: 99 } }),
+    )
+    await flushPromises()
+    expect(wrapper.vm.$route.name).toBe('service-detail')
+
+    window.dispatchEvent(new MessageEvent('message', { origin: PORTAL, data: deleted }))
+    await flushPromises()
+    expect(wrapper.vm.$route.name).toBe('service-list')
+  })
+
+  it('포털 주소가 없으면 앱 상세 대신 안내를 보여 준다', async () => {
+    vi.stubEnv('VITE_PORTAL_URL', '')
+    const wrapper = await mountView('/services/12?view=app')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect(wrapper.text()).toContain('배포 포털 주소(VITE_PORTAL_URL)가 없어')
+  })
 })
 
 describe('ServiceDetailView 상세 정보', () => {

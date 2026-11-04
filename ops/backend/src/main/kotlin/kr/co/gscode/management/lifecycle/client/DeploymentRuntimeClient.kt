@@ -27,7 +27,7 @@ interface DeploymentRuntimeClient {
         operationId: Long,
     ) = cancelReview(projectId, reason, actorId)
 
-    /** 실행 정지의 실제 반영을 확인하고 DB 접속을 차단한다. 미반영이면 실패해 재시도한다. */
+    /** 실행 정지의 실제 반영을 확인하고 DB 접속을 차단한다. 미반영이면 [DeploymentPendingException]을 던져 재시도한다. */
     fun quiesceApp(
         projectId: Long,
         operationId: Long,
@@ -53,7 +53,7 @@ interface DeploymentRuntimeClient {
         error("앱 DB 복구 클라이언트가 설정되지 않았습니다")
     }
 
-    /** 저장소·이미지·백업을 포함한 앱 전용 리소스를 최종 삭제한다. */
+    /** 저장소·이미지·백업을 포함한 앱 전용 리소스를 최종 삭제한다. Argo CD가 아직 앱 자원을 지우는 중이면 [DeploymentPendingException]을 던진다. */
     fun purgeApp(
         projectId: Long,
         operationId: Long,
@@ -140,6 +140,15 @@ interface DeploymentRuntimeClient {
      */
     fun deleteConfig(projectId: Long)
 }
+
+/**
+ * 배포 플랫폼이 앞 단계가 아직 반영되지 않았다고 답했다(INT-09~12의 409 ERR-SVC-05). 실패가 아니라 대기이므로 단계는 WARN 한 줄로 남기고 다시 시도한다.
+ *
+ * @property reason 배포 플랫폼이 알려 준 대기 이유(예: 실행 정지가 아직 반영되지 않았습니다)
+ */
+class DeploymentPendingException(
+    val reason: String,
+) : RuntimeException(reason)
 
 /** 「실패한 release 정리」 결과다. */
 sealed interface DevReleaseRevert {

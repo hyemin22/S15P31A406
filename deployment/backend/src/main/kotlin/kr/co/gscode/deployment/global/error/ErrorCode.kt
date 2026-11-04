@@ -43,6 +43,13 @@ enum class ErrorCode(
     INQUIRY_REPLY_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-INQ-03", "이 상태로 바꾸려면 답을 함께 남겨 주세요."),
     INQUIRY_APP_NOT_OWNED(HttpStatus.FORBIDDEN, "ERR-INQ-04", "내가 만든 앱만 문의에 연결할 수 있습니다."),
     INQUIRY_DUPLICATED(HttpStatus.CONFLICT, "ERR-INQ-05", "같은 문의가 이미 있습니다."),
+    INQUIRY_ATTACHMENT_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "ERR-INQ-06", "첨부 파일은 글 · 답마다 합계 100MB까지 올릴 수 있습니다."),
+    INQUIRY_ATTACHMENT_INVALID_TYPE(
+        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+        "ERR-INQ-07",
+        "이미지(PNG · JPG · GIF · WebP), PDF, TXT 파일만 올릴 수 있습니다.",
+    ),
+    INQUIRY_ATTACHMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-INQ-08", "요청한 첨부 파일이나 답을 찾을 수 없습니다."),
 
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
@@ -94,6 +101,11 @@ enum class ErrorCode(
         HttpStatus.CONFLICT,
         "ERR-SVC-01",
         "운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.",
+    ),
+    APP_LIFECYCLE_PENDING(
+        HttpStatus.CONFLICT,
+        "ERR-SVC-05",
+        "앞 단계가 아직 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
     ),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
 
@@ -162,8 +174,14 @@ enum class ErrorCode(
 
     PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),
     PLUGIN_BUNDLE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-PLUGIN-02", "설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+    PLUGIN_DOWNLOAD_TICKET_INVALID(HttpStatus.FORBIDDEN, "ERR-PLUGIN-03", "다운로드 주소가 만료되었거나 유효하지 않습니다. 포털에서 다운로드를 다시 눌러 주세요."),
 
     RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-01", "요청한 개발 규칙을 찾을 수 없습니다."),
     RULE_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-03", "개발 규칙을 불러올 수 없습니다."),
     RULES_NOT_PUBLISHED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-06", "개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요."),
+
+    RAG_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RAG-03", "보안 검토 기능이 준비되지 않았습니다. 관리자에게 문의해 주세요."),
+    PUBLISH_PLAN_NOT_FOUND(HttpStatus.CONFLICT, "ERR-RAG-04", "공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다."),
+    SECURITY_CHECK_FAILED(HttpStatus.CONFLICT, "ERR-RAG-05", "보안 검사를 통과하지 못했습니다. 기능별 수정 제안대로 고친 뒤 확인용 배포부터 다시 해 주세요."),
+    SECURITY_CHECK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RAG-06", "보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요."),
 }

@@ -1,6 +1,6 @@
 # ERD
 
-> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`), [0021](db-changes/0021-2026-11-03-inquiry.md) 문의 게시판(`inquiry`·`inquiry_reply`), [0022](db-changes/0022-2026-11-03-member-project-limit.md) 회원별 프로젝트 상한(`member.project_limit`), [0023](db-changes/0023-2026-11-03-governance-rag.md) 거버넌스 RAG(`rag_chunk`·`plan_review`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`·`inquiry`·`inquiry_reply`가 없고, DB Studio 「ERD 초안」에는 `app_rollback`까지 반영했습니다. `inquiry`·`inquiry_reply`는 ERD 도구 담당자에게 반영을 요청합니다. 거버넌스 RAG 테이블은 그림과 DB Studio에 아직 없습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
+> 상태: **초안** (2026-10-27, [`common/db/schema.sql`](../../../common/db/schema.sql)과 DB Studio ERD 동기화, [0003](db-changes/0003-2026-10-27-app-thumbnail.md) `app.thumbnail_key`, [0004](db-changes/0004-2026-10-27-app-develop-deploy-status.md) `app.develop_deploy_status`·`app.develop_deployment_id`, [0005](db-changes/0005-2026-10-27-app-favorite.md) `app_favorite`, [0010](db-changes/0010-2026-10-29-app-database.md) 앱 전용 DB(`app_database`·`app_sql_audit`, 공개 승인 전환 상태), [0012](db-changes/0012-2026-10-29-app-develop-deploy-db-step.md) `app.develop_deploy_db_step`·`app.develop_deploy_error`, [0014](db-changes/0014-2026-11-02-app-develop-healthy-deployment.md) `app.develop_healthy_deployment_id`, [0017](db-changes/0017-2026-11-02-publish-access-scope.md) 공개 범위(`publish_request.access_company_wide`·`publish_request_access_department`·`publish_request_access_member`), [0018](db-changes/0018-2026-11-02-app-access-scope-functions.md) 공개 범위 판정 함수(`app_access_publish_request`·`app_access_allowed`), [0020](db-changes/0020-2026-11-03-app-rollback.md) 공개 버전 롤백(`app_rollback`), [0021](db-changes/0021-2026-11-03-inquiry.md) 문의 게시판(`inquiry`·`inquiry_reply`), [0022](db-changes/0022-2026-11-03-member-project-limit.md) 회원별 프로젝트 상한(`member.project_limit`), [0023](db-changes/0023-2026-11-03-governance-rag.md) 거버넌스 RAG(`rag_chunk`), [0024](db-changes/0024-2026-11-04-inquiry-attachment.md) 문의 첨부(`inquiry_attachment`) 반영. 아래 그림에는 아직 `app_favorite`·`app_database`·`app_sql_audit`·`app_rollback`·`inquiry`·`inquiry_reply`·`inquiry_attachment`가 없고, DB Studio 「ERD 초안」에는 `app_rollback`까지 반영했습니다. `inquiry`·`inquiry_reply`는 ERD 도구 담당자에게 반영을 요청합니다. 거버넌스 RAG 테이블은 그림과 DB Studio에 아직 없습니다). PostgreSQL 16 문법이며, 스키마 변경은 DDL을 수동으로 적용합니다.
 >
 > **이 문서와 DB 변경 이력의 관계**: 이 문서에는 ERD 그림과 테이블·컬럼·관계의 표(지금 모습)를 둡니다. 실행하는 DDL은 인증·배포·운영 관리 공통 원본 [`common/db/schema.sql`](../../../common/db/schema.sql) 하나이고, 버전별 변경 이유와 up·down SQL, 운영 적용 상태는 [DB 변경 이력](db-changes/README.md)에 둡니다([ADR 0026](adr/0026-shared-db-schema-source-and-versioned-changes.md)).
 >
@@ -24,11 +24,11 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | 회원 | `member`, `notification` |
 | 앱 기반 | `app`, `template`, `data_source`, `app_data_source` |
 | 즐겨찾기(배포 플랫폼) | `app_favorite` ([`app_favorite`](#app_favorite-앱-즐겨찾기)) |
-| 문의(배포 플랫폼) | `inquiry`, `inquiry_reply` ([문의 테이블](#문의-테이블)) |
+| 문의(배포 플랫폼) | `inquiry`, `inquiry_reply`, `inquiry_attachment` ([문의 테이블](#문의-테이블)) |
 | 공개·심사 | `publish_request`, `publish_request_data_source`, `publish_request_access_department`, `publish_request_access_member` ([공개 범위](#공개-범위)) |
 | 공개 버전 롤백(배포 플랫폼, DEP-13) | `app_rollback` ([`app_rollback`](#app_rollback-공개-버전-롤백)) |
 | 앱 전용 DB(배포 플랫폼, ADR 0035) | `app_database`, `app_sql_audit` ([앱 전용 DB 테이블](#앱-전용-db-테이블)) |
-| 거버넌스 RAG(배포 플랫폼, ADR 0044) | `rag_chunk`, `plan_review` ([거버넌스 RAG 테이블](#거버넌스-rag-테이블)) |
+| 거버넌스 RAG(배포 플랫폼, ADR 0044) | `rag_chunk` ([거버넌스 RAG 테이블](#거버넌스-rag-테이블)) |
 | 운영 관리 전용 | `lifecycle_event`, `app_health` ([운영 관리 전용 테이블](#운영-관리-전용-테이블)) |
 | AI 도구 연결(인증 서버) | `agent_client_connection` ([AI 도구 연결 테이블](#ai-도구-연결-테이블)) |
 | 접속 기록(인증 서버가 쓰고 운영 관리가 읽음) | `app_daily_access` ([접속 기록 테이블](#접속-기록-테이블)) |
@@ -53,7 +53,6 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 | `app_db_account` | `RW`, `ADMIN` | `app_sql_audit.account` |
 | `app_rollback_status` | `IN_PROGRESS`, `SUCCEEDED`, `FAILED` | `app_rollback.status` (0020) |
 | `app_rollback_step` | `RESERVE_SPACE`, `LOCK_WRITES`, `RESTORE`, `DEPLOY`, `SWITCH_ROUTE`, `UNLOCK_WRITES` (순서대로) | `app_rollback.step` ([`app_rollback`](#app_rollback-공개-버전-롤백), 0020) |
-| `plan_review_result` | `PASS`, `FAIL`, `NEEDS_REVIEW` | `plan_review.result` ([`plan_review`](#plan_review-기획서-보안-검토), 0023) |
 | `template_status` | `ACTIVE`, `DEPRECATED` | `template.status` |
 | `inquiry_type` | `SECURITY_INCIDENT`, `SECURITY_POLICY`, `LOGIN_ACCESS`, `APP_SETUP`, `DEVELOP_CHECK`, `DEV_DEPLOY`, `PUBLISH_REVIEW`, `APP_RUNTIME`, `PLATFORM_POLICY`, `DATA_CONNECTION`, `DATA_PROVISION`, `DATA_POLICY`, `OTHER`, `TRIAGE_NEEDED` | `inquiry.inquiry_type` ([문의 테이블](#문의-테이블), 0021) |
 | `inquiry_status` | `RECEIVED`, `IN_PROGRESS`, `NEED_INFO`, `ANSWERED`, `CLOSED` | `inquiry.status` (0021) |
@@ -359,8 +358,8 @@ Redis 구조와 복구 정책은 [ADR 0007](adr/0007-redis-auth-session.md)을 �
 
 ## 거버넌스 RAG 테이블
 
-기획서(PLAN.md) 보안 검토에 쓰는 정책 문서 청크 벡터와 검토 결과입니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md), [0023](db-changes/0023-2026-11-03-governance-rag.md)). 배포 플랫폼만 읽고 씁니다. 벡터 타입은 pgvector 확장(`vector`)이 제공합니다.
-검색·비교·확인에 쓰는 값만 컬럼으로 두고, 나머지는 jsonb 한 컬럼에 둡니다.
+공개 요청 때 기획서(PLAN.md) 보안 검사에 쓰는 정책 문서 청크 벡터입니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md), [0023](db-changes/0023-2026-11-03-governance-rag.md)). 배포 플랫폼만 읽고 씁니다. 벡터 타입은 pgvector 확장(`vector`)이 제공합니다.
+검색·비교에 쓰는 값만 컬럼으로 두고, 나머지는 jsonb 한 컬럼에 둡니다. 검사 결과와 PLAN.md 원문은 저장하지 않습니다.
 
 ### `rag_chunk` (정책 문서 청크)
 
@@ -381,22 +380,9 @@ Spring AI `vector_store`와 같은 모양입니다. 문서 단위 테이블은 �
 | `contentHash` | 문서 원문 전체의 SHA-256. 같은 문서의 청크는 모두 같습니다. |
 | `embeddingModel` | 벡터를 만든 임베딩 모델 이름. 바뀌면 다시 임베딩합니다. |
 | `heading` | 섹션 제목 |
-| `platformHandled` | 플랫폼이 대신 처리하는 항목(로그인·비밀번호·세션 등)이면 `true`. 이 청크만 근거로 든 `FAIL`은 `NEEDS_REVIEW`로 낮춥니다. |
+| `platformHandled` | 플랫폼이 대신 처리하는 항목(로그인·비밀번호·세션 등)이면 `true`. 이 청크만 근거로 든 `FAIL`은 `PASS`로 낮춥니다. |
 
 - 청크가 수백 개 수준이라 벡터 인덱스는 두지 않고, `embedding <=> 질의` 순으로 전체를 비교합니다.
-
-### `plan_review` (기획서 보안 검토)
-
-RAG-05가 남기는 검토 결과입니다. 프로젝트 등록(PROJ-04)이 확인하는 값(요청자·결과·등록한 앱)만 컬럼으로 두고, 응답에만 쓰는 값은 `detail`에 둡니다. PLAN.md 원문은 저장하지 않습니다. PROJ-04는 요청자 본인의, `FAIL`이 아닌, 아직 쓰지 않은 검토만 받고 `app_id`를 채웁니다.
-
-| 컬럼 | 타입 | NN | 기본값 | 설명 |
-| --- | --- | --- | --- | --- |
-| `plan_review_id` | BIGINT | ✔ | IDENTITY | 검토 ID (PK) |
-| `member_id` | BIGINT | ✔ | | 요청한 회원 ID (FK → `member`) |
-| `result` | `plan_review_result` | ✔ | | 전체 결과. `FAIL`이 하나라도 있으면 `FAIL`, 없고 `NEEDS_REVIEW`가 있으면 `NEEDS_REVIEW`, 나머지는 `PASS` |
-| `detail` | JSONB | ✔ | | `projectType`(템플릿 종류), `planHash`(PLAN.md의 SHA-256), `items`(기능별 판정·설명·수정 제안·인용), `documentVersions`(문서 ID → 내용 해시), `llmAvailable`(판정 LLM을 부를 수 있었는지) |
-| `app_id` | BIGINT | | | 이 검토로 등록한 앱 ID (FK → `app`, 고유). 아직 쓰지 않았으면 NULL |
-| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 검토 일시 |
 
 ## 운영 관리 전용 테이블
 
@@ -520,8 +506,25 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | `inquiry_id` | BIGINT | ✔ | | 문의 ID (FK → `inquiry`, 문의 행을 지우면 함께 지움) |
 | `author_id` | BIGINT | ✔ | | 쓴 회원 ID (FK → `member`). 변경 기록은 바꾼 관리자 |
 | `content` | TEXT | ✔ | | 답 내용(4000자 이하) 또는 변경 기록 문장 |
-| `system` | BOOLEAN | ✔ | `false` | 관리자가 문의 유형 · 상태를 바꾼 기록이면 `true` |
+| `system` | BOOLEAN | ✔ | `false` | 관리자가 문의 유형 · 상태를 바꾸거나 작성자가 글을 고친 기록이면 `true` |
 | `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 쓴 일시 |
+
+### `inquiry_attachment` (문의 첨부)
+
+글과 답에 붙인 스크린샷 · 파일의 메타데이터입니다([0024](db-changes/0024-2026-11-04-inquiry-attachment.md), S15P31A406-491). 파일은 가이드 버킷 `inquiries/{inquiryId}/{UUID}`에 있습니다.
+
+| 컬럼 | 타입 | NN | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `inquiry_attachment_id` | BIGINT | ✔ | IDENTITY | 첨부 ID (PK) |
+| `inquiry_id` | BIGINT | ✔ | | 문의 ID (FK → `inquiry`, 문의 행을 지우면 함께 지움) |
+| `inquiry_reply_id` | BIGINT | | | 답 ID (FK → `inquiry_reply`, 답 행을 지우면 함께 지움). NULL이면 글에 붙은 첨부 |
+| `uploader_id` | BIGINT | ✔ | | 올린 회원 ID (FK → `member`) |
+| `file_name` | VARCHAR(255) | ✔ | | 올린 파일 이름(경로 · 제어 문자를 뺀 값) |
+| `content_type` | VARCHAR(100) | ✔ | | 서버가 파일 앞부분으로 정한 형식(`image/png` 등) |
+| `size_bytes` | BIGINT | ✔ | | 파일 크기(바이트, 1 이상) |
+| `storage_key` | VARCHAR(300) | ✔ | | S3 객체 키(고유) |
+| `created_at` | TIMESTAMPTZ | ✔ | `CURRENT_TIMESTAMP` | 올린 일시 |
+| `removed_at` | TIMESTAMPTZ | | | 뺀 일시. 있으면 응답 · 내려받기에서 빠지고, S3 파일은 남습니다 |
 
 ## 인덱스와 외래 키
 
@@ -567,6 +570,11 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | CHECK | `ck_inquiry_closed` | `status = 'CLOSED'`이면 `closed_at`이 있고, 아니면 없음 |
 | INDEX | `ix_inquiry_reply_inquiry_id` | `inquiry_reply(inquiry_id)` |
 | INDEX | `ix_inquiry_reply_author_id` | `inquiry_reply(author_id)` |
+| INDEX | `ix_inquiry_attachment_inquiry_id` | `inquiry_attachment(inquiry_id)`. 상세의 글 · 답 첨부 |
+| INDEX | `ix_inquiry_attachment_inquiry_reply_id` | `inquiry_attachment(inquiry_reply_id)` |
+| INDEX | `ix_inquiry_attachment_uploader_id` | `inquiry_attachment(uploader_id)` |
+| UNIQUE | `uk_inquiry_attachment_storage_key` | `inquiry_attachment(storage_key)` |
+| CHECK | `ck_inquiry_attachment_size` | `size_bytes > 0` |
 | INDEX | `ix_publish_request_access_member_member_id` | `publish_request_access_member(member_id)` |
 | FK | `fk_app_owner` | `app.owner_id` → `member.member_id` |
 | FK | `fk_app_template` | `app.template_id` → `template.template_id` |
@@ -597,10 +605,9 @@ DB에는 연결만 둡니다. 나머지는 수명이 정해진 Redis 값입니�
 | FK | `fk_inquiry_app` | `inquiry.app_id` → `app.app_id`, `ON DELETE SET NULL` |
 | FK | `fk_inquiry_reply_inquiry` | `inquiry_reply.inquiry_id` → `inquiry.inquiry_id`, `ON DELETE CASCADE` |
 | FK | `fk_inquiry_reply_author` | `inquiry_reply.author_id` → `member.member_id` |
-| INDEX | `ix_plan_review_member_id` | `plan_review(member_id)` (거버넌스 RAG) |
-| UNIQUE | `uk_plan_review_app_id` | `plan_review(app_id)`. 검토 하나는 프로젝트 하나에만 (거버넌스 RAG) |
-| FK | `fk_plan_review_member` | `plan_review.member_id` → `member.member_id` |
-| FK | `fk_plan_review_app` | `plan_review.app_id` → `app.app_id` |
+| FK | `fk_inquiry_attachment_inquiry` | `inquiry_attachment.inquiry_id` → `inquiry.inquiry_id`, `ON DELETE CASCADE` |
+| FK | `fk_inquiry_attachment_reply` | `inquiry_attachment.inquiry_reply_id` → `inquiry_reply.inquiry_reply_id`, `ON DELETE CASCADE` |
+| FK | `fk_inquiry_attachment_uploader` | `inquiry_attachment.uploader_id` → `member.member_id` |
 | INDEX | `ix_lifecycle_event_app_id_created_at` | `lifecycle_event(app_id, created_at)` (운영 관리 전용) |
 | INDEX | `ix_lifecycle_event_actor_id` | `lifecycle_event(actor_id)` (운영 관리 전용) |
 | FK | `fk_lifecycle_event_app` | `lifecycle_event.app_id` → `app.app_id` (운영 관리 전용) |

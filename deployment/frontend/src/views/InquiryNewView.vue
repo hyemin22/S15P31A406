@@ -3,23 +3,35 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSession } from '@/auth/runtime'
 import {
+  ATTACHMENT_ACCEPT,
+  ATTACHMENT_EXTENSIONS,
+  ATTACHMENT_MAX_BYTES,
   createInquiry,
   getInquiry,
   INQUIRY_CATEGORIES,
   INQUIRY_TYPES,
   RESTRICTED_INQUIRY_TYPE,
   updateInquiry,
+  type InquiryAttachment,
   type InquiryType,
 } from '@/api/inquiry'
 import { ApiError } from '@/api/http'
 import { getDashboard, getProject } from '@/api/project'
-import { notify, type XRule } from '@/components/x'
+import { notify, type XFileItem, type XRule } from '@/components/x'
+import {
+  attachmentItem,
+  notifyAttachmentFailures,
+  notifyRejected,
+  pastedFiles,
+  syncAttachments,
+} from '@/lib/inquiryAttachments'
 import NoticeBox from '@/components/common/NoticeBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 
 // INQ-02 문의 쓰기(S15P31A406-434). ?projectId=로 오면(확인용 배포 · 앱 상세의 「관리자에게 문의」) 관련 앱이 골라져 있습니다.
 // inquiryId가 있으면 작성자의 글 고치기(INQ-07, S15P31A406-490)입니다. 지금 글로 채우고 보낸 값으로 모두 바꿉니다.
+// 첨부(S15P31A406-491)는 글을 저장한 뒤 하나씩 올리고, 고치기에서 뺀 첨부는 그때 뺍니다.
 const props = defineProps<{ inquiryId?: number }>()
 
 const TITLE_MAX = 100
@@ -49,6 +61,11 @@ const projectId = ref<number | null | undefined>(null)
 const errorCode = ref('')
 const errorMessage = ref('')
 const projects = ref<{ value: number; text: string }[]>([])
+/** 첨부 목록(S15P31A406-491). 글을 저장한 뒤 새 파일을 올리고 뺀 첨부를 뺍니다. */
+const attachments = ref<XFileItem[]>([])
+/** 고치기 전에 올라가 있던 첨부 */
+const savedAttachments = ref<InquiryAttachment[]>([])
+const uploader = ref<{ add: (files: File[]) => void } | null>(null)
 /** 고치기는 지금 글을 받은 뒤에 폼을 보여 줍니다. */
 const ready = ref(props.inquiryId == null)
 const submitting = ref(false)
@@ -104,6 +121,8 @@ async function loadForEdit(inquiryId: number) {
   projectId.value = inquiry.project?.projectId ?? null
   errorCode.value = inquiry.errorCode ?? ''
   errorMessage.value = inquiry.errorMessage ?? ''
+  savedAttachments.value = inquiry.attachments
+  attachments.value = inquiry.attachments.map(attachmentItem)
   await loadProjects().catch(() => {})
   if (inquiry.project) includeProject(inquiry.project)
   ready.value = true
@@ -144,7 +163,13 @@ async function submit() {
   try {
     if (props.inquiryId != null) {
       await updateInquiry(props.inquiryId, body)
+      const failed = await syncAttachments(
+        props.inquiryId,
+        attachments.value,
+        savedAttachments.value,
+      )
       notify({ text: '고쳤습니다.', color: 'success' })
+      notifyAttachmentFailures(failed)
       await router.push({ name: 'inquiry-detail', params: { inquiryId: props.inquiryId } })
       return
     }
@@ -155,6 +180,15 @@ async function submit() {
         : `문의 #${inquiry.inquiryId}으로 접수했습니다.`,
       color: inquiry.duplicated ? 'warning' : 'success',
     })
+    // 이미 있던 문의를 돌려받았으면 첨부를 그 문의에 섞지 않습니다. 필요하면 그 문의를 고쳐서 붙입니다.
+    if (inquiry.duplicated && attachments.value.length) {
+      notify({
+        text: '첨부는 올리지 않았습니다. 그 문의의 글 고치기에서 붙여 주세요.',
+        color: 'warning',
+      })
+    } else {
+      notifyAttachmentFailures(await syncAttachments(inquiry.inquiryId, attachments.value))
+    }
     await router.push({ name: 'inquiry-detail', params: { inquiryId: inquiry.inquiryId } })
   } catch (e) {
     if (e instanceof ApiError) {
@@ -166,6 +200,14 @@ async function submit() {
   } finally {
     submitting.value = false
   }
+}
+
+/** 내용 칸에 스크린샷 · 파일을 붙여 넣으면 첨부로 더합니다. 글자 붙여 넣기는 그대로입니다. */
+function onPaste(event: ClipboardEvent) {
+  const files = pastedFiles(event)
+  if (!files.length) return
+  event.preventDefault()
+  uploader.value?.add(files)
 }
 </script>
 
@@ -186,7 +228,8 @@ async function submit() {
 
   <NoticeBox tone="info" title="다른 사용자도 이 문의를 볼 수 있습니다">
     보안 사고 · 접근 통제 이상 문의는 작성자와 관리자만 봅니다. 비밀번호 · 키 · 토큰, 회사 데이터,
-    로그 원문은 붙여 넣지 마세요. AI 도구에서도 접수할 수 있습니다.
+    로그 원문은 붙여 넣지 마세요. 이런 값이 보이는 화면이나 파일도 올리지 마세요. AI 도구에서도
+    접수할 수 있습니다.
   </NoticeBox>
 
   <span v-if="!ready" role="status" class="sr-only">문의를 불러오는 중</span>
@@ -261,6 +304,21 @@ async function submit() {
           counter
           :rules="[CONTENT_RULE]"
           aria-label="내용"
+          @paste="onPaste"
+        />
+      </x-form-item>
+      <x-form-item
+        label="첨부파일"
+        info="이미지(PNG · JPG · GIF · WebP), PDF, TXT를 합계 100MB까지 붙입니다. 스크린샷은 내용 칸에 붙여 넣어도 됩니다."
+      >
+        <x-file-uploader
+          ref="uploader"
+          v-model="attachments"
+          :max-total-bytes="ATTACHMENT_MAX_BYTES"
+          :extensions="ATTACHMENT_EXTENSIONS"
+          :accept="ATTACHMENT_ACCEPT"
+          :disabled="submitting"
+          @reject="notifyRejected"
         />
       </x-form-item>
     </x-form>

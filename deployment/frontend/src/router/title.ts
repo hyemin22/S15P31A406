@@ -8,6 +8,8 @@ declare module 'vue-router' {
     errorPage?: boolean
     /** 배포된 앱을 헤더·사이드바 안에서 표시하는 화면입니다. */
     appViewer?: boolean
+    /** 운영 관리가 iframe으로 여는 화면입니다(router/embed.ts). 다른 화면으로 가는 링크는 새 탭으로 엽니다. */
+    embed?: boolean
   }
 }
 

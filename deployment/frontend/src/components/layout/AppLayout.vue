@@ -8,6 +8,7 @@ import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from './appOwnerView'
 import GscLogo from './GscLogo.vue'
 import { useUnreadNotifications } from './unreadNotifications'
 import AppNavigation from './AppNavigation.vue'
+import { useLnbIconOnly } from './lnbMedia'
 import UserInfoDialog from './UserInfoDialog.vue'
 
 interface NavItem {
@@ -33,10 +34,10 @@ interface NavGroup {
 const ALL_ROLES = ['DEVELOPER', 'REVIEWER', 'ADMIN']
 
 // 화면을 만들면서 메뉴를 하나씩 더합니다(앱 스토어 · 앱 만들기 · 배포관리 · 가이드 · 설정).
-// 앱 스토어를 맨 위에 둡니다(S15P31A406-363).
+// 앱 스토어를 맨 위에 둡니다(S15P31A406-363). 첫 그룹도 운영 · 설정처럼 그룹 이름 「포털」을 보입니다(S15P31A406-497).
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: '',
+    label: '포털',
     items: [
       {
         label: '앱 스토어',
@@ -65,8 +66,9 @@ const NAV_GROUPS: NavGroup[] = [
         roles: ALL_ROLES,
       },
       // 문의 게시판(S15P31A406-434). AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달합니다.
+      // 메뉴 이름만 「문의하기」이고 화면 제목은 「문의」입니다(S15P31A406-497).
       {
-        label: '문의',
+        label: '문의하기',
         to: '/inquiries',
         icon: 'message-question-circle',
         routeNames: ['inquiry-list', 'inquiry-new', 'inquiry-detail'],
@@ -103,6 +105,12 @@ const NAV_GROUPS: NavGroup[] = [
 const route = useRoute()
 const router = useRouter()
 const session = getSession()
+// 메뉴 글자가 숨는 폭(1280px 미만)에서는 마우스를 올리거나 포커스하면 메뉴 이름을 팝오버로 보여 줍니다(S15P31A406-497).
+const { iconOnly, popoverDirection } = useLnbIconOnly()
+/** 팝오버(x-tooltip)를 붙일 메뉴 항목의 id */
+function itemId(item: NavItem): string {
+  return `app-lnb${item.to.replace(/\//g, '-')}`
+}
 const { info, loggingOut, error } = session
 const userInfoOpen = ref(false)
 const navigation = computed(() =>
@@ -124,6 +132,10 @@ const opsHome = computed(() =>
 )
 const roleName = computed(() =>
   info.value?.roles.map((role) => roleLabels[role as UserRole] || role).join(', '),
+)
+// 오른쪽 버튼은 화면 폭과 관계없이 아이콘만 두고, 이름·역할은 팝오버와 화면 읽기용 이름으로 알려 줍니다(S15P31A406-497).
+const accountLabel = computed(() =>
+  info.value ? `내 정보(${info.value.name} · ${roleName.value})` : '내 정보',
 )
 // 헤더 알림 버튼. 화면이 바뀔 때와 30초마다 읽지 않은 알림 수를 다시 셉니다(운영 관리 헤더와 같음).
 // 알림 API가 실패하면 버튼을 숨기고, 숨긴 동안은 30초 갱신을 건너뛰어 화면을 옮길 때만 다시 확인합니다.
@@ -178,54 +190,58 @@ function isActive(item: NavItem): boolean {
         <span class="app-gnb__service">GS칼텍스 개발 플랫폼</span>
       </RouterLink>
       <div class="app-gnb__end">
-        <a
-          v-if="opsHome"
-          :href="opsHome"
-          class="app-gnb__item app-gnb__switch"
-          aria-label="운영 관리로 전환"
-          title="운영 관리로 전환"
-          data-testid="switch-portal"
-        >
-          <x-icon icon="switch-horizontal" size="sm" /><span class="app-gnb__switch-text"
-            >운영 관리</span
+        <!-- 버튼 이름은 aria-label과, 마우스를 올리거나 포커스하면 아래에 뜨는 팝오버(x-tooltip)로 알립니다(S15P31A406-497).
+             오른쪽 끝에 몰린 버튼이라 팝오버 오른쪽 끝을 버튼에 맞춰 화면 밖으로 넘치지 않게 합니다. -->
+        <template v-if="opsHome">
+          <a
+            id="app-gnb-switch"
+            :href="opsHome"
+            class="app-gnb__item app-gnb__switch"
+            aria-label="운영 관리로 전환"
+            data-testid="switch-portal"
           >
-        </a>
-        <RouterLink
-          v-if="available"
-          :to="{ name: 'notifications' }"
-          :aria-label="bellLabel"
-          :title="bellLabel"
-          :aria-current="route.name === 'notifications' ? 'page' : undefined"
-          class="app-gnb__item app-gnb__bell"
-        >
-          <x-icon icon="bell-01" size="sm-md" />
-          <span v-if="unreadBadge" class="app-gnb__badge" aria-hidden="true">
-            {{ unreadBadge }}
-          </span>
-        </RouterLink>
+            <x-icon icon="switch-horizontal" size="sm-md" />
+          </a>
+          <x-tooltip target-id="app-gnb-switch" content="운영 관리로 전환" direction="bottom-end" />
+        </template>
+        <template v-if="available">
+          <RouterLink
+            id="app-gnb-bell"
+            :to="{ name: 'notifications' }"
+            :aria-label="bellLabel"
+            :aria-current="route.name === 'notifications' ? 'page' : undefined"
+            class="app-gnb__item app-gnb__bell"
+          >
+            <x-icon icon="bell-01" size="sm-md" />
+            <span v-if="unreadBadge" class="app-gnb__badge" aria-hidden="true">
+              {{ unreadBadge }}
+            </span>
+          </RouterLink>
+          <x-tooltip target-id="app-gnb-bell" :content="bellLabel" direction="bottom-end" />
+        </template>
         <!-- 내 정보는 사용자 정보 창으로 엽니다(S15P31A406-417). /account 주소는 같은 내용을 화면으로 보여 줍니다. -->
         <button
+          id="app-gnb-account"
           type="button"
           class="app-gnb__item app-gnb__account"
-          aria-label="내 정보"
+          :aria-label="accountLabel"
           aria-haspopup="dialog"
           @click="userInfoOpen = true"
         >
-          <span class="app-gnb__avatar"><x-icon icon="user-01" /></span>
-          <span class="app-gnb__who"
-            ><span class="app-gnb__member">{{ info?.name }}</span
-            ><span class="app-gnb__role">{{ roleName }}</span></span
-          >
+          <x-icon icon="user-02" size="sm-md" />
         </button>
-        <x-button
-          shape="borderless"
-          icon="log-out-01"
-          class="app-gnb__logout"
+        <x-tooltip target-id="app-gnb-account" :content="accountLabel" direction="bottom-end" />
+        <button
+          id="app-gnb-logout"
+          type="button"
+          class="app-gnb__item app-gnb__logout"
           aria-label="로그아웃"
           :disabled="loggingOut"
           @click="logout"
-          ><span class="app-gnb__logout-text">로그아웃</span></x-button
         >
+          <x-icon icon="log-out-01" size="sm-md" />
+        </button>
+        <x-tooltip target-id="app-gnb-logout" content="로그아웃" direction="bottom-end" />
       </div>
     </header>
 
@@ -234,20 +250,26 @@ function isActive(item: NavItem): boolean {
         <div v-if="group.label" class="app-lnb__group">
           {{ group.label }}
         </div>
-        <RouterLink
-          v-for="item in group.items"
-          :key="item.to"
-          :to="item.to"
-          :aria-current="isActive(item) ? 'page' : undefined"
-          :title="item.label"
-          class="app-lnb__item"
-          :class="{ 'app-lnb__item--active': isActive(item) }"
-        >
-          <x-icon :icon="item.icon" size="sm-md" />
-          <!-- 가로 메뉴(md 미만)는 가로 스크롤이 생기지 않게 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
-               승인자 · 관리자는 글자를 다 보이려면 sm(640px)보다 넓은 폭이 필요하므로 운영 관리와 같이 md를 기준으로 합니다. -->
-          <span class="app-lnb__label">{{ item.label }}</span>
-        </RouterLink>
+        <template v-for="item in group.items" :key="item.to">
+          <RouterLink
+            :id="itemId(item)"
+            :to="item.to"
+            :aria-current="isActive(item) ? 'page' : undefined"
+            class="app-lnb__item"
+            :class="{ 'app-lnb__item--active': isActive(item) }"
+          >
+            <x-icon :icon="item.icon" size="sm-md" />
+            <!-- 가로 메뉴(md 미만)와 아이콘 세로 메뉴(md~xl 미만)는 아이콘만 보이고, 글자는 화면 읽기 프로그램용으로 남깁니다.
+                 승인자 · 관리자는 글자를 다 보이려면 sm(640px)보다 넓은 폭이 필요하므로 운영 관리와 같이 md를 기준으로 합니다. -->
+            <span class="app-lnb__label">{{ item.label }}</span>
+          </RouterLink>
+          <x-tooltip
+            v-if="iconOnly"
+            :target-id="itemId(item)"
+            :content="item.label"
+            :direction="popoverDirection"
+          />
+        </template>
       </template>
       <!-- 즐겨찾기 · 최근 방문은 모든 메뉴 뒤에 둡니다. -->
       <AppNavigation />
@@ -265,7 +287,7 @@ function isActive(item: NavItem): boolean {
 
 <style scoped>
 /* 앱 셸(DESIGN.md「Layout」): 위 GNB 48px(primary), 왼쪽 LNB 240px(다크), 회색 본문.
-   md(768px) 미만은 LNB가 GNB 아래 가로 한 줄 아이콘 메뉴가 됩니다. */
+   md(768px) 미만은 LNB가 GNB 아래 가로 한 줄 아이콘 메뉴, 1280px 미만은 아이콘 세로 메뉴가 됩니다. */
 .app-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -318,33 +340,33 @@ function isActive(item: NavItem): boolean {
   min-width: 0;
   margin-left: auto;
 }
+/* 오른쪽 아이콘 버튼(전환 · 알림 · 내 정보 · 로그아웃): 32px 정사각형 · 20px 아이콘 · 4px 간격으로 맞춥니다(운영 관리 헤더와 같음). */
 .app-gnb__item {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--x-spacing-sm);
+  justify-content: center;
+  width: var(--x-size-base-md);
   height: var(--x-size-base-md);
+  padding: 0;
+  border: 0;
   border-radius: var(--x-radius-sm);
+  background: transparent;
   color: var(--x-color-fg-on-dark);
+  font: inherit;
+  cursor: pointer;
 }
 .app-gnb__item:hover,
 .app-gnb__item[aria-current='page'],
 .app-gnb__item.router-link-active {
   background: var(--x-color-bg-on-dark-selected);
 }
-.app-gnb__switch {
-  padding: 0 var(--x-spacing-sm);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.app-gnb__switch-text {
-  display: none;
+.app-gnb__item:disabled {
+  opacity: var(--x-opacity-disabled);
+  cursor: not-allowed;
 }
 .app-gnb__bell {
   position: relative;
-  justify-content: center;
-  width: var(--x-size-base-md);
 }
 /* 읽지 않은 수: 흰 알약 + primary 글자 */
 .app-gnb__badge {
@@ -362,56 +384,6 @@ function isActive(item: NavItem): boolean {
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
-}
-.app-gnb__account {
-  min-width: 0;
-  padding: 0 var(--x-spacing-sm) 0 var(--x-spacing-xs);
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-.app-gnb__avatar {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--x-size-base-sm);
-  height: var(--x-size-base-sm);
-  border-radius: var(--x-radius-full);
-  background: var(--x-color-bg-on-dark-selected);
-}
-.app-gnb__who {
-  display: none;
-  flex-direction: column;
-  min-width: 0;
-}
-.app-gnb__member {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.app-gnb__role {
-  color: var(--x-color-fg-on-dark-secondary);
-  font-size: 12px;
-  line-height: 14px;
-  white-space: nowrap;
-}
-/* 로그아웃: x-button borderless의 글자·hover 색만 GNB 위 흰 글자로 바꿉니다. */
-.app-gnb__logout:not(.x-button--disabled) {
-  --x-button-fg: var(--x-color-fg-on-dark);
-}
-.app-gnb__logout:not(.x-button--disabled):hover {
-  --x-button-bg: var(--x-color-bg-on-dark-selected);
-}
-.app-gnb__logout.x-button--disabled {
-  --x-button-fg: var(--x-color-fg-on-dark-tertiary);
-}
-.app-gnb__logout-text {
-  display: none;
 }
 
 /* LNB */
@@ -459,7 +431,7 @@ function isActive(item: NavItem): boolean {
   outline: 2px solid var(--x-color-fg-on-dark);
   outline-offset: -2px;
 }
-/* md 미만: 글자는 화면 읽기 프로그램에만 남깁니다(sr-only와 같은 값). */
+/* 1280px 미만: 글자는 화면 읽기 프로그램에만 남깁니다(sr-only와 같은 값). */
 .app-lnb__label {
   position: absolute;
   width: 1px;
@@ -495,19 +467,11 @@ function isActive(item: NavItem): boolean {
   color: var(--x-color-fg-error);
 }
 
-@media (min-width: 640px) {
-  .app-gnb__who {
-    display: flex;
-  }
-  .app-gnb__logout-text,
-  .app-gnb__switch-text {
-    display: inline;
-  }
-}
-
+/* md(768px)~1279px는 운영 관리와 같이 왼쪽 메뉴를 아이콘만 있는 세로 줄로 접어 본문 폭을 넓힙니다(S15P31A406-497).
+   메뉴 이름은 팝오버(x-tooltip)와 화면 읽기용 글자로 알리고, 1280px부터 그룹 이름 · 메뉴 이름을 함께 보입니다. */
 @media (min-width: 768px) {
   .app-shell {
-    grid-template-columns: var(--x-size-lnb-width) minmax(0, 1fr);
+    grid-template-columns: calc(44px + 2 * var(--x-spacing-sm)) minmax(0, 1fr);
     grid-template-rows: var(--x-size-gnb-height) minmax(0, 1fr);
   }
   .app-gnb {
@@ -521,11 +485,27 @@ function isActive(item: NavItem): boolean {
     top: var(--x-size-gnb-height);
     flex-direction: column;
     align-self: start;
-    gap: 0;
     height: calc(100vh - var(--x-size-gnb-height));
-    padding: var(--x-spacing-sm) 0;
+    padding: var(--x-spacing-sm);
     overflow-x: hidden;
     overflow-y: auto;
+  }
+  .app-main {
+    padding: var(--x-spacing-lg-xl) var(--x-spacing-lg-xl) var(--x-spacing-5xl);
+  }
+  .app-main--viewer {
+    height: calc(100dvh - var(--x-size-gnb-height));
+    min-height: 0;
+    padding: 0;
+  }
+}
+@media (min-width: 1280px) {
+  .app-shell {
+    grid-template-columns: var(--x-size-lnb-width) minmax(0, 1fr);
+  }
+  .app-lnb {
+    gap: 0;
+    padding: var(--x-spacing-sm) 0;
   }
   .app-lnb__group {
     display: block;
@@ -543,14 +523,6 @@ function isActive(item: NavItem): boolean {
     margin: 0;
     overflow: visible;
     clip: auto;
-  }
-  .app-main {
-    padding: var(--x-spacing-lg-xl) var(--x-spacing-lg-xl) var(--x-spacing-5xl);
-  }
-  .app-main--viewer {
-    height: calc(100dvh - var(--x-size-gnb-height));
-    min-height: 0;
-    padding: 0;
   }
 }
 </style>

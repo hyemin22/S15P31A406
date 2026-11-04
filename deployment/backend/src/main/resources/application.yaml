@@ -34,9 +34,10 @@ spring:
       ddl-auto: validate
   servlet:
     multipart:
-      # 파일을 받는 API는 앱 썸네일 올리기(PROJ-13)뿐입니다. 한 장 2MB(ThumbnailService.MAX_BYTES)까지 받습니다.
-      max-file-size: 2MB
-      max-request-size: 3MB
+      # 파일을 받는 API는 앱 썸네일 올리기(PROJ-13, 2MB)와 문의 첨부 올리기(INQ-08, 100MB)입니다. 한도는 큰 쪽에 맞추고,
+      # 썸네일은 ThumbnailController가 2MB(ThumbnailService.MAX_BYTES)를 먼저 확인합니다. 받은 파일은 메모리가 아니라 임시 파일에 둡니다.
+      max-file-size: 100MB
+      max-request-size: 101MB
   jackson:
     # API 일시는 한국 시간대 오프셋(+09:00)으로 응답합니다.
     time-zone: Asia/Seoul
@@ -48,6 +49,12 @@ server:
     max-swallow-size: 8MB
 
 gscode:
+  rag:
+    # 거버넌스 RAG(공개 요청 보안 검사, ADR 0044). 켜면 기동할 때 multilingual-e5-small을 올리고(힙 밖 약 550MB) 정책 문서를 DB에 맞춥니다.
+    # DB에 vector 확장과 rag_chunk(db-changes 0023)가 있어야 합니다. 끄면 RAG-01은 ERR-RAG-03이고 공개 요청(DEP-02)은 검사하지 않습니다.
+    # 켜면 판정 LLM 없이는 공개 요청이 모두 ERR-RAG-06으로 거절되므로, LLM(S15P31A406-447)을 붙인 뒤에 켭니다.
+    enabled: ${RAG_ENABLED:false}
+    model-dir: ${RAG_MODEL_DIR:/app/models/e5-small}
   app-cleanup:
     registry: ${APP_IMAGE_REGISTRY:}
   release-image-tag:
@@ -173,6 +180,8 @@ gscode:
     upload-daily-limit: ${DATA_LAKE_UPLOAD_DAILY_LIMIT:1000}
     upload-max-files: ${DATA_LAKE_UPLOAD_MAX_FILES:10000}
   launcher:
+    # 독립 키가 없으면 기존 공유 키에서 다운로드 전용 키를 파생한다. 둘 다 없으면 503이다.
+    download-ticket-key: ${LAUNCHER_DOWNLOAD_TICKET_KEY:}
     # 로컬 파일이 지정되면 우선 사용합니다. 전용 버킷 미설정 환경만 RULES_BUCKET을 사용합니다.
     installer-path: ${LAUNCHER_INSTALLER_PATH:}
     s3-bucket: ${LAUNCHER_S3_BUCKET:}

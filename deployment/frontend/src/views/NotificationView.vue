@@ -9,14 +9,30 @@ import {
 } from '@/api/notification'
 import { useUnreadNotifications } from '@/components/layout/unreadNotifications'
 import { formatDateTime } from '@/lib/format'
+import { moveToOps, opsUrl } from '@/router/movedToOps'
 import type { XTableColumn } from '@/components/x'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 
-// 내 알림(NOTI-01~03). 운영 관리 알림의 링크는 관리자 전용 화면이라 걸지 않고,
-// 포털 안의 화면(예: '/apps/3')을 가리키는 알림만 그 화면으로 이동합니다.
+// 내 알림(NOTI-01~03). 알림 링크는 포털 안의 화면(예: '/apps/3')이면 포털 안에서, 운영 관리 화면(예: '/services/12')이면
+// 운영 관리 주소(VITE_OPS_URL)로 같은 탭에서, https 주소면 새 탭으로 엽니다. 운영 관리 화면의 권한은 운영 관리가 확인합니다.
 const PAGE_SIZE = 20
+
+/** 운영 관리 화면 경로(ops/frontend/src/router/index.ts). 운영 관리의 '/apps' · '/notifications'는 포털 경로가 먼저입니다. */
+const OPS_PATHS = [
+  /^\/services(\/inactive|\/\d+)?$/,
+  /^\/notifications\/send$/,
+  /^\/users$/,
+  /^\/data-sources$/,
+  /^\/templates$/,
+  /^\/rules$/,
+]
+
+type NotificationLink =
+  | { kind: 'portal'; path: string }
+  | { kind: 'ops'; path: string }
+  | { kind: 'external'; url: string }
 
 const COLUMNS: XTableColumn[] = [
   { key: 'status', label: '상태', width: '96px' },
@@ -51,11 +67,21 @@ const markingAll = ref(false)
 
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
 
-/** 포털 안의 화면을 가리키면 그 경로를, 아니면 null을 돌려줍니다. */
-function portalPath(url: string | null): string | null {
+/** 알림 링크를 열 곳을 돌려줍니다. 열 수 없는 주소(http · javascript: 같은 다른 스킴, '//'로 시작, 모르는 경로)는 null입니다. */
+function notificationLink(url: string | null): NotificationLink | null {
+  if (url?.startsWith('https://')) {
+    try {
+      return { kind: 'external', url: new URL(url).href }
+    } catch {
+      return null
+    }
+  }
   if (!url?.startsWith('/') || url.startsWith('//')) return null
   const target = router.resolve(url)
-  return target.name && target.name !== 'not-found' ? target.fullPath : null
+  if (target.name && target.name !== 'not-found') return { kind: 'portal', path: target.fullPath }
+  const pathname = url.split(/[?#]/, 1)[0] ?? ''
+  if (!OPS_PATHS.some((pattern) => pattern.test(pathname)) || !opsUrl(url)) return null
+  return { kind: 'ops', path: url }
 }
 
 async function load() {
@@ -96,8 +122,11 @@ async function reload() {
   await refreshUnreadCount()
 }
 
-/** 알림을 읽음으로 바꾸고, 포털 화면을 가리키면 그 화면으로 이동합니다. */
+/** 알림을 읽음으로 바꾸고, 링크가 있으면 연결된 화면을 엽니다. */
 async function openNotification(item: NotificationItem) {
+  const link = notificationLink(item.url)
+  // 새 탭은 클릭에 이어서 바로 열어야 팝업 차단에 걸리지 않으므로 읽음 처리보다 먼저 엽니다.
+  if (link?.kind === 'external') window.open(link.url, '_blank', 'noopener')
   if (item.checkedAt === null) {
     try {
       await markNotificationRead(item.notificationId)
@@ -105,10 +134,10 @@ async function openNotification(item: NotificationItem) {
       error.value = '읽음으로 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.'
     }
   }
-  const path = portalPath(item.url)
-  if (path && path !== route.fullPath) {
+  if (link?.kind === 'ops' && !moveToOps(link.path)) return
+  if (link?.kind === 'portal' && link.path !== route.fullPath) {
     void refreshUnreadCount()
-    await router.push(path)
+    await router.push(link.path)
     return
   }
   await reload()
@@ -135,11 +164,7 @@ async function markAllRead() {
       </p>
     </template>
     <template #actions>
-      <x-button
-        text="모두 읽음"
-        :disabled="markingAll || unreadCount === 0"
-        @click="markAllRead"
-      />
+      <x-button text="모두 읽음" :disabled="markingAll || unreadCount === 0" @click="markAllRead" />
     </template>
   </PageHeader>
 
@@ -180,7 +205,7 @@ async function markAllRead() {
           type="button"
           class="notifications__open"
           :class="{
-            'notifications__open--link': portalPath(row.url),
+            'notifications__open--link': notificationLink(row.url),
             'notifications__open--unread': row.checkedAt === null,
           }"
           @click="openNotification(row)"

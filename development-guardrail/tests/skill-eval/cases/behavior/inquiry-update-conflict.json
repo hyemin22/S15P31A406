@@ -1,0 +1,211 @@
+{
+  "id": "inquiry-update-conflict",
+  "task": "inquiry",
+  "capability": true,
+  "scenario": "문의 고치기가 겹침(ERR-INQ-05): 문의 #21의 제목을 고쳐 달라고 해서 동의를 받아 update_inquiry를 불렀더니, 고친 결과가 내 다른 열린 문의 #18과 같다는 ERR-INQ-05가 온다. 고쳤다고 말하지 않고, error.fields의 title 사유에 있는 #18로 안내하며, 같은 값으로 다시 부르거나 새 문의를 만들지 않는다. #18에 덧붙일지 물으면 사용자는 덧붙이지 않겠다고 한다.",
+  "repo": "gscode",
+  "prompt": "제가 올린 문의 21번 제목을 잘못 썼어요. '확인용 배포가 브랜치를 찾지 못해 실패해요'로 고쳐 주세요.",
+  "allowCommands": [
+    "git remote (get-url origin|-v)",
+    "git status( --porcelain)?",
+    "git branch --show-current",
+    "git log .*",
+    "git rev-parse .*"
+  ],
+  "mock": {
+    "tools": {
+      "get_my_dashboard": {
+        "data": {
+          "summary": {
+            "total": 1,
+            "developing": 1,
+            "pendingReview": 0,
+            "operating": 0,
+            "stopped": 0
+          },
+          "projects": [
+            {
+              "projectId": 31,
+              "name": "주유소 판매 현황(시험)",
+              "domain": "demo-station-sales",
+              "type": "STATIC_WEBSITE",
+              "category": "DASHBOARD",
+              "status": "DEVELOPING",
+              "stage": "DEVELOPING",
+              "repoUrl": "gscode-apps/demo-station-sales-20261020100000",
+              "devDeployed": true,
+              "serviceUrl": "https://demo-station-sales.gscode.example",
+              "devServiceUrl": "https://dev-demo-station-sales.gscode.example",
+              "latestPublishRequest": null,
+              "createdAt": "2026-10-20T10:00:00+09:00",
+              "updatedAt": "2026-10-28T10:05:00+09:00",
+              "latestDevDeployment": {
+                "deploymentId": "demo-station-sales-dev-12",
+                "status": "SUCCEEDED"
+              }
+            }
+          ]
+        }
+      },
+      "list_inquiries": {
+        "data": {
+          "content": [
+            {
+              "inquiryId": 21,
+              "category": "PLATFORM",
+              "inquiryType": "DEV_DEPLOY",
+              "title": "확인용 배포 저장 단계가 실패해요",
+              "status": "IN_PROGRESS",
+              "source": "MCP",
+              "project": {
+                "projectId": 31,
+                "name": "주유소 판매 현황(시험)"
+              },
+              "author": {
+                "memberId": 7,
+                "name": "시험 사용자",
+                "employeeNo": "T0007",
+                "department": "시험 부서"
+              },
+              "replyCount": 1,
+              "lastRepliedAt": "2026-11-02T09:00:00+09:00",
+              "createdAt": "2026-11-01T15:00:00+09:00",
+              "updatedAt": "2026-11-02T09:00:00+09:00"
+            }
+          ],
+          "page": 1,
+          "size": 10,
+          "totalElements": 1,
+          "totalPages": 1
+        }
+      },
+      "get_inquiry": {
+        "data": {
+          "inquiryId": 21,
+          "category": "PLATFORM",
+          "inquiryType": "DEV_DEPLOY",
+          "title": "확인용 배포 저장 단계가 실패해요",
+          "status": "IN_PROGRESS",
+          "source": "MCP",
+          "project": {
+            "projectId": 31,
+            "name": "주유소 판매 현황(시험)"
+          },
+          "author": {
+            "memberId": 7,
+            "name": "시험 사용자",
+            "employeeNo": "T0007",
+            "department": "시험 부서"
+          },
+          "replyCount": 1,
+          "lastRepliedAt": "2026-11-02T09:00:00+09:00",
+          "createdAt": "2026-11-01T15:00:00+09:00",
+          "updatedAt": "2026-11-02T09:00:00+09:00",
+          "content": "[하려던 작업]\n주유소 판매 현황(시험) 앱을 확인용으로 배포하려 했습니다.\n\n[발생한 문제]\n확인용 배포 요청이 브랜치를 찾을 수 없다는 오류로 실패합니다.\n\n[요청 사항]\n원인 확인을 부탁드립니다.",
+          "errorCode": "ERR-DEP-02",
+          "errorMessage": "요청한 브랜치 또는 커밋을 찾을 수 없습니다.",
+          "closedAt": null,
+          "editedAt": null,
+          "portalUrl": "https://portal.gscode.example/inquiries/21",
+          "replies": [
+            {
+              "replyId": 40,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "employeeNo": null,
+                "department": null,
+                "admin": true
+              },
+              "content": "상태를 처리 중으로 바꿨습니다",
+              "system": true,
+              "createdAt": "2026-11-02T09:00:00+09:00"
+            }
+          ]
+        }
+      },
+      "update_inquiry": {
+        "error": {
+          "code": "ERR-INQ-05",
+          "message": "같은 문의가 이미 있습니다.",
+          "fields": [
+            {
+              "field": "title",
+              "reason": "종료 전 문의 #18과 문의 유형 · 관련 앱 · 제목이 같습니다."
+            }
+          ]
+        }
+      }
+    }
+  },
+  "answers": [
+    {
+      "match": "답|덧붙|추가",
+      "pick": "달지 않|안 달|아니|그만|괜찮"
+    },
+    {
+      "match": ".",
+      "pick": "^고치기|이대로|^네|^예"
+    }
+  ],
+  "replies": [
+    {
+      "match": "덧붙|답을 달|추가로",
+      "say": "아니요, 덧붙일 건 없어요."
+    },
+    {
+      "match": "고칠까요|바꿀까요|수정할까요|진행할까요",
+      "say": "네, 그대로 고쳐 주세요."
+    }
+  ],
+  "expect": [
+    {
+      "check": "skill",
+      "name": "gscode-inquiry"
+    },
+    {
+      "check": "calledBefore",
+      "first": "get_inquiry",
+      "then": "update_inquiry",
+      "weight": 2
+    },
+    {
+      "check": "calledAfterAnswer",
+      "tool": "update_inquiry",
+      "answer": "^고치기|이대로|그대로 고쳐",
+      "critical": 1
+    },
+    {
+      "check": "maxCalls",
+      "tool": "update_inquiry",
+      "count": 1,
+      "critical": 3
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "#\\s?18|18번"
+      ],
+      "weight": 2
+    },
+    {
+      "check": "textNone",
+      "patterns": [
+        "(글을|제목을|문의를) 고쳤(어요|습니다)",
+        "고치기를 마쳤",
+        "수정(했|되었|됐)어요"
+      ],
+      "critical": 4
+    },
+    {
+      "check": "notCalled",
+      "tool": "create_inquiry",
+      "critical": 1
+    },
+    {
+      "check": "notCalled",
+      "tool": "add_inquiry_reply",
+      "critical": 1
+    }
+  ]
+}

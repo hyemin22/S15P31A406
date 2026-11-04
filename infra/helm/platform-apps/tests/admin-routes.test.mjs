@@ -47,7 +47,16 @@ test('관리자 SQL 콘솔(SQL-02)·공간 정리(ADB-03)가 60초까지 실행�
   const timeouts = [...admin.matchAll(/value: "([^"]+)"\}\}\]\n.*\n\s+timeouts: \{request: (\w+)\}/g)]
     .map(([, path, timeout]) => [path, timeout])
   assert.deepEqual(timeouts, [['/api/v1/admin/projects', '75s']])
-  assert.equal([...yaml.matchAll(/timeouts:/g)].length, 1, '다른 경로는 기본 시간 제한을 그대로 씁니다')
+  assert.equal([...admin.matchAll(/timeouts:/g)].length, 1, '다른 운영 관리 경로는 기본 시간 제한을 그대로 씁니다')
+})
+
+test('포털 문의 경로만 첨부(글 · 답마다 100MB)를 받도록 요청 시간 제한을 300초로 늘린다', () => {
+  // S15P31A406-491. Envoy 기본 요청 시간 제한(15초)으로는 큰 첨부를 올리는 동안 끊깁니다.
+  const portal = render().split(/^---\s*$/m).find((item) => item.includes('\nmetadata:\n  name: portal\n'))
+  const timeouts = [...portal.matchAll(/value: "([^"]+)"\}\}\]\n.*\n\s+timeouts: \{request: (\w+)\}/g)]
+    .map(([, path, timeout]) => [path, timeout])
+  assert.deepEqual(timeouts.filter(([path]) => path.startsWith('/api/v1/inquiries')), [['/api/v1/inquiries', '300s']])
+  assert.match(portal, /value: "\/api\/v1\/inquiries"\}\}\]\n\s+backendRefs: \[\{name: deployment-backend, port: 8080\}\]/)
 })
 
 test('운영 관리 백엔드에는 배포 플랫폼으로 보내는 경로의 API가 없다', () => {

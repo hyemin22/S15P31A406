@@ -213,6 +213,21 @@ class RestartProcedureIntegrationTests : OpsIntegrationTest() {
         }
 
         @Test
+        fun `공개 승인한 앱 DB를 전환하는 중이면 DB 복원과 실행 재개 없이 실패로 닫는다`() {
+            val appId = stoppedDatabaseApp()
+            jdbcTemplate.update(
+                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
+                    "promotion_step, promotion_step_at) VALUES (?, ?, 'img', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
+                appId,
+                ownerId,
+            )
+            restart(appId)
+            cleanup().cleanup()
+            assertEquals(emptyList(), calls)
+            assertFailed(appId, "CHECK_PROMOTION", "공개 승인한 앱 DB를 전환하는 중이라 재시작할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요")
+        }
+
+        @Test
         fun `DB 복구 실패는 Pod 실행이나 백업 삭제 없이 중단 상태로 남긴다`() {
             val appId = stoppedDatabaseApp()
             failing += "restore DB"

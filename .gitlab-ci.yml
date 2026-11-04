@@ -98,11 +98,12 @@ oidc-probe:
 deployment-backend:
   extends: .gradle
   script:
-    - ./gradlew :rules:build :notification-webhook:build :deployment:build
+    - ./gradlew :rules:build :notification-webhook:build :rag:build :deployment:build
   rules:
     - changes:
         # 규칙 테스트(:rules, 규칙 API)는 Git 규칙 파일(development-guardrail/policies)을 테스트 데이터로 읽습니다.
-        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, common/db/**/*, development-guardrail/policies/**/*, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
+        # 거버넌스 RAG(:rag, ADR 0044)는 배포 백엔드가 포함하는 모듈입니다.
+        paths: [deployment/backend/src/**/*, deployment/backend/db/**/*, deployment/backend/build.gradle.kts, rag/**/*, common/db/**/*, development-guardrail/policies/**/*, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
     - changes:
         paths: *backend-shared-changes
 
@@ -321,6 +322,8 @@ image-deployment-backend:
     - docker buildx build --load -t "$IMAGE" -f "$DOCKERFILE" "$CONTEXT"
     - docker image inspect -f '{{json .Config.Entrypoint}}' "$IMAGE" | grep -Fx '["java","-jar","/app/app.jar"]'
     - docker run --rm --entrypoint /bin/sh "$IMAGE" -c 'test "$(id -u)" = 10001 && pg_dump --version | grep -E "PostgreSQL\) 16\." && pg_restore --version | grep -E "PostgreSQL\) 16\."'
+    # 거버넌스 RAG 모델 파일(ADR 0044)이 이미지에 있고 실행 계정이 읽을 수 있는지 확인합니다.
+    - docker run --rm --entrypoint /bin/sh "$IMAGE" -c 'test -r /app/models/e5-small/model_quantized.onnx && test -r /app/models/e5-small/tokenizer.json'
     # 설정 없이 실행하면 size-guard는 「PGHOST 환경 변수가 없습니다」로 종료 코드 1입니다(진입점을 찾았다는 뜻).
     - docker run --rm --entrypoint java "$IMAGE" -cp /app/app.jar -Dloader.main=kr.co.gscode.deployment.appdb.guard.SizeGuardMainKt org.springframework.boot.loader.launch.PropertiesLauncher > guard.out 2>&1 || true
     - cat guard.out && grep -F "PGHOST" guard.out
@@ -333,7 +336,7 @@ image-deployment-backend:
   rules:
     - *image-skip-master
     - changes:
-        paths: [deployment/backend/Dockerfile*, deployment/backend/build.gradle.kts, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
+        paths: [deployment/backend/Dockerfile*, deployment/backend/build.gradle.kts, rag/build.gradle.kts, tools/start-launcher/**/*, development-guardrail/plugins/**/*]
 
 image-ops-backend:
   extends: .image

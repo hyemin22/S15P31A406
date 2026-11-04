@@ -33,6 +33,9 @@ interface MemberRepository : JpaRepository<Member, Long> {
         status: MemberStatus,
     ): List<Member>
 
+    /** 관리자 알림(NOTI-05)의 전체 회원처럼, 상태로만 회원을 찾습니다. */
+    fun findAllByStatus(status: MemberStatus): List<Member>
+
     /** 접속에서 뺄 관리자·승인자처럼, 역할로만 회원을 찾습니다(퇴사자 포함). */
     fun findAllByRoleIn(roles: Collection<MemberRole>): List<Member>
 }

@@ -44,6 +44,7 @@ class RestartCheckService(
      *   지원하지 않는 이미지는 마이그레이션 Job에서 웹 서버가 떠 끝나지 않습니다(ADR 0035 4·16절).
      * - 관리자가 중단한 앱인데, 확인용 주소에서 띄울 정상 release가 중단 뒤에 시작한 확인용 배포가 아닙니다(S15P31A406-399).
      *   관리자가 문제를 보고 중단한 앱은 담당자가 고쳐 확인용 배포를 성공시킨 뒤에 재시작합니다. 자동 중단(미접속)은 해당하지 않습니다.
+     * - 공개 승인한 앱 DB를 전환하는 중(`PROMOTING`)입니다. 재시작의 DB 복원이 전환이 만드는 공개 DB를 덮어쓰지 않게 합니다(S15P31A406-506).
      *
      * @throws BusinessException 앱이 없거나 폐기됐을 때 (404, ERR-PROJ-01), Jenkins·GitLab·배포 정의 저장소를 읽지 못했을 때 (502, ERR-COMMON-07)
      */
@@ -54,7 +55,13 @@ class RestartCheckService(
         val stopBackup by lazy { hasStopBackup(appId) }
         val releases = deployManifestService.restartReleases(app)
         val adminStop = adminStopBlocker(app, releases[RouteEnv.DEV]?.manifest)
-        return listOfNotNull(adminStop) +
+        val promoting =
+            RestartBlockerResponse(
+                RouteEnv.PROD,
+                "공개 승인한 앱 DB를 전환하는 중입니다.",
+                "전환이 끝난 뒤 앱 상태를 확인해야 합니다.",
+            ).takeIf { isPromoting(appId) }
+        return listOfNotNull(promoting, adminStop) +
             releases.flatMap { (env, target) ->
                 val manifest =
                     target.manifest
@@ -93,6 +100,13 @@ class RestartCheckService(
         env: RouteEnv,
         since: OffsetDateTime,
     ): StartupFailureResponse = StartupFailureResponse(deployManifestService.startupFailure(findApp(projectId), env, since))
+
+    private fun isPromoting(appId: Long): Boolean =
+        jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM publish_request WHERE app_id = ? AND status = 'PROMOTING')",
+            Boolean::class.java,
+            appId,
+        ) == true
 
     /** 띄울 release의 DB가 지금 쓰이거나, 중단 백업으로 재시작이 복원할 DB인지 봅니다. */
     private fun usable(

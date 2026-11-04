@@ -71,6 +71,8 @@ class AppLifecycleServiceTest(
             override fun deleteAppJob(appJob: String) {
                 calls += "job $appJob"
             }
+
+            override fun stopAppPipelines(appJob: String) = Unit
         }
 
     private fun service() = AppLifecycleService(jdbc, apps, databases, provider, manifests, resources, gitLab, purge, jenkins)
@@ -125,6 +127,16 @@ class AppLifecycleServiceTest(
     }
 
     @Test
+    fun `확인용 배포가 끝나기 전이면 쓰기를 막지 않고 다시 시도할 대기로 알린다`() {
+        val app = app("quiesce-wait")
+        jdbc.update("UPDATE app SET develop_deploy_status = 'BUILDING' WHERE app_id = ?", app)
+        val pending = assertFailsWith<AppLifecyclePendingException> { service().quiesce(app, operation(app, "STOP_STARTED")) }
+        assertEquals(ErrorCode.APP_LIFECYCLE_PENDING, pending.errorCode)
+        assertEquals("확인용 배포 종료를 기다립니다", pending.reason)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
     fun `백업 키가 없으면 살아 있는 앱 DB를 지우지 않는다`() {
         val app = app("no-backup")
         jdbc.update("INSERT INTO app_database(app_id,env,status) VALUES (?,'PROD','ACTIVE')", app)
@@ -152,6 +164,36 @@ class AppLifecycleServiceTest(
             assertFailsWith<BusinessException> { service().deleteDatabases(app, "stopped/$app/$operation.dump", operation) }
         assertEquals(ErrorCode.APP_IN_CLEANUP, failure.errorCode)
         assertNotNull(databases.findActive(app, AppDbEnv.PROD))
+    }
+
+    @Test
+    fun `공개 DB가 없는 중지된 앱의 확인용 배포는 테스트 DB를 만들 중단 백업을 받는다`() {
+        val app = app("stopped-dev-only")
+        val key = "stopped/$app/${operation(app, "STOP_STARTED")}.dump"
+        stopped(app, key)
+        assertEquals(StoppedDataRestore(key), service().restoreStoppedForDevDeploy(app))
+    }
+
+    @Test
+    fun `중단 백업이 없거나 그 뒤 복구했거나 중지된 앱이 아니면 테스트 DB를 백업으로 만들지 않는다`() {
+        val noBackup = app("stopped-no-backup")
+        operation(noBackup, "STOPPED")
+        val restored = app("stopped-restored")
+        stopped(restored, "stopped/$restored/1.dump")
+        jdbc.update("INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'RESTORED','backup/$restored/1.dump')", restored)
+        val running = app("running")
+        stopped(running, "stopped/$running/1.dump")
+        jdbc.update("UPDATE app SET status = 'DEVELOPING' WHERE app_id = ?", running)
+        for (app in listOf(noBackup, restored, running)) {
+            assertEquals(StoppedDataRestore(null), service().restoreStoppedForDevDeploy(app), "appId=$app")
+        }
+    }
+
+    private fun stopped(
+        appId: Long,
+        key: String,
+    ) {
+        jdbc.update("INSERT INTO lifecycle_event(app_id,event_type,backup_key) VALUES (?,'STOPPED',?)", appId, key)
     }
 
     private fun app(
