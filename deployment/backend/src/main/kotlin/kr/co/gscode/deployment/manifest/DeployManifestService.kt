@@ -218,6 +218,27 @@ class DeployManifestService(
     }
 
     /**
+     * 앱 DB 전환 없이 공개 승인(APR-03)할 때, 공개할 release가 테스트 DB(`database.env: dev`)를 쓰면 ERR-ADB-14(409)입니다.
+     * 그대로 승격하면 공개 pod가 확인용 계정으로 테스트 DB에 붙고, 앱 차트가 공개 release에만 받는 공용 데이터·Athena 설정을 거부해
+     * 공개 pod가 데이터를 받지 못합니다(S15P31A406-511). 배포 정의를 바꾸기 전에 부릅니다.
+     * 공개된 버전과 같은 버전([imageName])이면 공개 주소의 release를, 아니면 개발 주소의 release를 봅니다.
+     */
+    fun requireNoTestDatabase(
+        app: App,
+        imageName: String,
+    ) {
+        if (!store.isEnabled || Artifact.parse(imageName) == null) return
+        val directory = AppDirectory(app)
+        val routing = Routing.parse(store.read(directory.routingFile))
+        val target = (if (imageName == app.deployImageName) routing.prod else routing.dev) ?: return
+        val release = ReleaseManifest.parse(store.read(directory.releaseFile(target.release))) ?: return
+        if (release.database?.env == "dev") {
+            log.warn("공개할 release가 테스트 DB를 씁니다. projectId={} release={}", app.id, target.release)
+            throw BusinessException(ErrorCode.APP_DB_SOURCE_REQUIRED)
+        }
+    }
+
+    /**
      * [release]의 `database`를 [database]로 바꿔 커밋합니다. 공개 승인 전환의 3·4단계(`database: {새 공개 DB, env: prod}`)와
      * 실패 처리 1(테스트 DB로 되돌리기)이 부릅니다. 이미지는 그대로라 같은 이미지 pod가 다른 계정·DB로 다시 뜨고, 그 전에 PreSync 마이그레이션 Job이 돕니다.
      * 공용 데이터 DB([sharedData], ADR 0041)와 Athena 설정([dataLake], ADR 0043)도 함께 적습니다. 공개 DB로 바꿀 때만 넘기고,

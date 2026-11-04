@@ -8,6 +8,7 @@ import kr.co.gscode.deployment.global.config.ServiceAddressProperties
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.response.PageResponse
+import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
@@ -37,6 +38,7 @@ class ApprovalService(
     private val publishRequestRepository: PublishRequestRepository,
     private val memberRepository: MemberRepository,
     private val addresses: ServiceAddressProperties,
+    private val deployManifestService: DeployManifestService,
     private val reviewResultNotifier: ReviewResultNotifier,
     private val appRepository: AppRepository,
     private val appCleanupGuard: AppCleanupGuard,
@@ -105,6 +107,8 @@ class ApprovalService(
      * 앱 DB 전환이 없는 승인은 [ApprovalPublisher]가 반영합니다. 앱을 운영 중으로 바꾸고 승인한 이미지를 공개 이미지로 기록한 뒤,
      * 지금 떠 있는 개발 pod(승인한 이미지)로 공개 주소를 돌리고 공용 데이터·Athena·오브젝트 스토리지 권한을 줍니다.
      * 반영하지 못하면 승인 대기로 되돌립니다. 데이터 권한 검사(ERR-DS-05)와 개발 주소의 release 확인(ERR-DEP-09)은 여기서 먼저 해 바로 거절합니다.
+     * 공개할 release가 테스트 DB를 쓰면(요청에 「앱 전용 DB」가 빠짐) 아무것도 바꾸지 않고 ERR-ADB-14(409)입니다
+     * ([DeployManifestService.requireNoTestDatabase], S15P31A406-511).
      *
      * 앱 DB를 쓰는 앱([AppDatabasePromoter.applies])의 승인은 [AppDatabasePromoter]가 공개 DB 복제·마이그레이션·재시작·주소 전환까지 합니다
      * ([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절). 실패하면 PROMOTION_FAILED와 실패 알림입니다.
@@ -135,6 +139,7 @@ class ApprovalService(
             if (appDatabasePromoter.applies(request)) {
                 appDatabasePromoter.start(request, reviewer, comment, decidedAt)
             } else {
+                deployManifestService.requireNoTestDatabase(app, request.imageName)
                 dataLakeService.check(app, request.requestedDataSources)
                 approvalPublisher.start(app, request, reviewer, comment, decidedAt)
             }

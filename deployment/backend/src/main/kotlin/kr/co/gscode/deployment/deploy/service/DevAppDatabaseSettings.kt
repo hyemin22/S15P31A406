@@ -40,6 +40,10 @@ class DevAppDatabaseSettings(
     /** 이번 확인용 배포에서 테스트 DB를 만드는지입니다. */
     fun isOn(app: App): Boolean = appDatabaseService.isEnabled && app.type == AppType.FE_BE && hasAppDatabaseSource(app)
 
+    /** 켜져 있으면 앱의 「앱 전용 DB」 데이터 소스이고, 아니면 null입니다. 공개 요청(DEP-02)이 빠뜨린 것을 채울 때 씁니다(S15P31A406-511). */
+    fun appDatabaseSource(app: App): DataSource? =
+        if (isOn(app)) app.dataSources.map { it.dataSource }.firstOrNull(::isAppDatabaseSource) else null
+
     /**
      * DEP-01의 `appDatabase`를 앱에 반영하고, 이번 배포에서 테스트 DB를 만드는지 돌려줍니다. 호출하는 쪽이 앱 행을 잠그고 부릅니다.
      * 켜진 채로 배포하면 배포할 커밋의 `gscode.yaml`([manifest], 없으면 null)이 마이그레이션 전용 실행을 지원하는지 보고(ERR-ADB-13),
