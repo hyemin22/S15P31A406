@@ -379,32 +379,47 @@ flowchart LR
 명령은 **Git Bash**에서 실행합니다. PowerShell에서는 `--overrides`의 JSON 따옴표가 깨집니다.
 로컬 Kubernetes(`docker-desktop`)를 기본 컨텍스트로 쓰는 경우가 많으므로, 운영 클러스터는 컨텍스트 이름을 정해 두고 명령마다 `--context`로 지정합니다.
 
+아래 명령은 Terraform 폴더가 아니어도 어디서나 그대로 복사해 실행할 수 있습니다. 클러스터 이름은 `gscode`이고, RDS 주소는 AWS CLI로 읽어 저장소에 적지 않습니다.
+
 ```bash
 # 1. 운영 클러스터 컨텍스트를 gscode-eks라는 이름으로 받기 (한 번만)
 export AWS_PROFILE=gscode
-aws eks update-kubeconfig --region us-east-2 --name "$(terraform output -raw cluster_name)" --alias gscode-eks
+aws eks update-kubeconfig --region us-east-2 --name gscode --alias gscode-eks
 
-# 2. 접속 확인: platform 1대, service 2대가 나오면 됩니다
-kubectl --context gscode-eks get nodes -L gscode.kr/zone
+# 2. 접속 확인: gscode Namespace의 pod 목록이 나오면 됩니다
+kubectl --context gscode-eks -n gscode get pods
 ```
 
 ```bash
-# 3. gscode_app으로 psql 실행 (\q로 나가면 파드가 삭제됩니다)
+# 3. RDS 주소를 셸 변수에 넣기 (터미널을 새로 열면 다시 실행)
+RDS_HOST=$(aws rds describe-db-instances --region us-east-2 --db-instance-identifier gscode \
+  --query 'DBInstances[0].Endpoint.Address' --output text)
+
+# 4. gscode_app으로 psql 실행 (\q로 나가면 파드가 삭제됩니다)
 #    비밀번호는 Secret에서 바로 읽어 화면에 나오지 않습니다.
 #    PGOPTIONS로 읽기 전용 세션을 열어 실수로 실행한 INSERT·UPDATE·DELETE·DDL을 거부합니다.
 kubectl --context gscode-eks -n gscode run psql --rm -it --restart=Never --image=postgres:16-alpine --overrides='{
   "spec": {"nodeSelector": {"gscode.kr/zone": "platform"}, "containers": [{
     "name": "psql", "image": "postgres:16-alpine", "stdin": true, "tty": true,
-    "command": ["psql", "host=<rds_endpoint> dbname=gscode user=gscode_app sslmode=require"],
+    "command": ["psql", "host='"$RDS_HOST"' dbname=gscode user=gscode_app sslmode=require"],
     "env": [
       {"name": "PGPASSWORD", "valueFrom": {"secretKeyRef": {"name": "db-app", "key": "password"}}},
       {"name": "PGOPTIONS", "value": "-c default_transaction_read_only=on"}
     ]}]}}'
 ```
 
-- `<rds_endpoint>`는 `terraform output -raw rds_endpoint`의 호스트 부분(`:5432` 앞)입니다.
-- 데이터를 고쳐야 할 때만 `PGOPTIONS` 줄을 빼고, 스키마 변경은 [db-changes](../../docs/wiki/02-architecture/db-changes/README.md) 절차를 따릅니다.
+- `gscode=>` 프롬프트가 나오면 SQL을 입력합니다(예: `SELECT app_id, status, env, name FROM app_database ORDER BY app_database_id DESC LIMIT 10;`). 프롬프트가 보이지 않으면 Enter를 한 번 누릅니다.
+- `host='"$RDS_HOST"'`의 따옴표는 JSON 안에 셸 변수를 넣기 위한 것이므로 그대로 둡니다.
+- 데이터를 고쳐야 할 때만 `PGOPTIONS` 줄과 그 앞 줄 끝의 쉼표를 지우고, 스키마 변경은 [db-changes](../../docs/wiki/02-architecture/db-changes/README.md) 절차를 따릅니다.
 - 연결이 끊겨 파드가 남으면 다음 실행이 `AlreadyExists`로 실패합니다. `kubectl --context gscode-eks -n gscode delete pod psql`로 지우고 다시 실행합니다.
+- **조회 결과가 로그로 남을 수 있습니다.** psql 화면 출력은 컨테이너 로그가 되고, 운영에서는 Fluent Bit가 `gscode` Namespace의 컨테이너 로그를 Loki로 보냅니다. 회원 정보처럼 개인정보가 담긴 테이블은 필요한 컬럼만 조회합니다. 비밀번호는 Secret에서 읽으므로 남지 않습니다.
+
+| 증상 | 원인 | 조치 |
+| --- | --- | --- |
+| `You must be logged in to the server (Unauthorized)` | 내 IAM 사용자가 EKS 접근 항목에 없음. IAM 사용자 **이름을 바꿔도** 접근 항목은 옛 ARN을 가리켜 이렇게 됨 | 새 ARN으로 접근 항목을 다시 등록(`cluster_admin_principal_arns`, [AWS CLI 세팅 6절](../../docs/wiki/03-conventions/aws-cli-setup.md#6-eks-연결-선택)) |
+| `nodes is forbidden`, `cannot list resource "nodes"` | 접근 정책이 `AmazonEKSAdminPolicy`라 노드 같은 클러스터 범위 자원은 볼 수 없음 | psql 파드에는 영향 없음. 노드까지 보려면 `AmazonEKSClusterAdminPolicy`를 연결 |
+| `i/o timeout`(오류 없이 멈춤) | 내 공인 IP가 EKS API 허용 목록에 없음 | `cluster_endpoint_public_access_cidrs`([구축 매뉴얼 14절](../../docs/wiki/03-conventions/aws-infra-setup.md#14-ip-접근-제한)) |
+| JSON 오류, `invalid character` | PowerShell에서 실행 | Git Bash에서 실행 |
 
 로컬 DB 도구(DBeaver 등)를 쓰려면 같은 방식으로 TCP 프록시 파드(예: `alpine/socat`)를 띄우고 `kubectl port-forward`로 연결합니다. 작업이 끝나면 파드를 지웁니다.
 
