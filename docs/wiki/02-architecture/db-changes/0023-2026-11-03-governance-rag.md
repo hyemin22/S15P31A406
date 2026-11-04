@@ -3,7 +3,7 @@
 - 날짜: 2026-11-03 (2026-11-04 `plan_review` 제거)
 - 담당자: 강민수 (minsu42)
 - 관련 티켓: S15P31A406-375(거버넌스 RAG 1차 구현), S15P31A406-489(공개 요청 보안 검사), S15P31A406-58(GSC 거버넌스 RAG)
-- 운영 적용 상태: 📅 계획(거버넌스 RAG를 켠 배포 플랫폼을 릴리스하기 전, 0022 다음)
+- 운영 적용 상태: ✅ 적용됨(2026-11-04, 정예준, 확장은 마스터 계정 · 나머지는 `db-init.sh --seed`, 0025 다음)
 
 ## 무엇이 왜 바뀌나
 
@@ -77,4 +77,4 @@ SELECT table_name FROM information_schema.tables WHERE table_name = 'rag_chunk';
 
 ## 운영 적용 상태
 
-📅 계획: 거버넌스 RAG를 켠(`RAG_ENABLED=true`) 배포 플랫폼을 릴리스하기 전에 0022 다음으로 적용합니다. 적용은 인프라 담당이 승인을 받아 진행합니다. RAG를 끈 채로 릴리스하면 배포 플랫폼은 이 테이블을 읽지 않습니다.
+✅ 적용됨: 2026-11-04, 정예준. 거버넌스 RAG를 켠 배포 플랫폼을 릴리스하기 전에 적용했습니다. 0024·0025를 먼저 적용했고, 이 up은 그 객체를 쓰지 않아 순서와 상관없습니다. 운영 RDS의 vector는 0.8.1이고, 앱 계정(`gscode_app`)으로는 `permission denied to create extension "vector"`(rds_superuser 필요)여서 마스터 계정으로 `CREATE EXTENSION IF NOT EXISTS vector;`만 먼저 실행한 뒤(확장 소유자 `rdsadmin`), 이 up 전체를 `infra/k8s/eks/db-init.sh --seed`로 앱 계정에서 실행했습니다. 적용 후 확인 쿼리로 확장 `vector`와 `rag_chunk`(소유자 `gscode_app`)를 확인했습니다.

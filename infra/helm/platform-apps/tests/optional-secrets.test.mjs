@@ -49,8 +49,8 @@ const deploymentKeys = {
   // 거버넌스 RAG 판정 LLM key(ADR 0048).
   ragLlmApiKey: ['RAG_LLM_API_KEY', 'deployment/rag-llm-api-key'],
 }
-// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다.
-const deploymentOffByDefault = ['ragLlmApiKey']
+// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다(없음).
+const deploymentOffByDefault = []
 // deployment-env에 늘 있는 값입니다.
 const deploymentBase = [
   ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
@@ -166,15 +166,16 @@ test('썸네일 촬영 비밀키는 인증 서버와 배포 플랫폼이 같은 
   const capture = ['THUMBNAIL_CAPTURE_KEY', '/gscode/prod/service-tokens/thumbnail-capture-key']
   const yaml = render()
   assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'auth-env')).at(-1), capture)
-  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')).at(-1), capture)
+  assert.ok(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')).some(([env, path]) => env === capture[0] && path === capture[1]))
 
   const captureOnly = renderFromOff(...on('deployment.thumbnailCaptureKey'))
   assert.deepEqual(secretData(resource(captureOnly, 'ExternalSecret', 'deployment-env')), [...deploymentBase, capture])
   assert.ok(!resource(captureOnly, 'ExternalSecret', 'auth-env').includes('thumbnail-capture-key'))
 })
 
-test('RAG 판정 LLM key는 운영 기본값에서 꺼져 있고, 켜면 deployment-env에만 RAG_LLM_API_KEY를 더한다', () => {
-  for (const app of ['auth-env', 'deployment-env', 'ops-env']) {
+test('RAG 판정 LLM key는 운영 기본값에서 켜져 있고, 켜면 deployment-env에만 RAG_LLM_API_KEY를 더한다', () => {
+  assert.ok(resource(render(), 'ExternalSecret', 'deployment-env').includes('RAG_LLM_API_KEY'))
+  for (const app of ['auth-env', 'ops-env']) {
     assert.ok(!resource(render(), 'ExternalSecret', app).includes('RAG_LLM_API_KEY'), app)
   }
   const yaml = renderFromOff(...on('deployment.ragLlmApiKey'))
