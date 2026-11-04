@@ -55,7 +55,8 @@ class ApprovalController(
 
     /**
      * APR-03 배포 승인. 요청된 데이터 소스 전부를 승인합니다.
-     * 앱 DB를 쓰는 앱은 공개 DB 전환을 비동기로 하므로 202와 상태 PROMOTING을 돌려주고, 그 밖에는 200과 APPROVED입니다(ADR 0035).
+     * 반영(공개 주소 전환·데이터 권한, 앱 DB를 쓰면 공개 DB 전환까지)을 비동기로 하므로 202와 상태 PROMOTING을 돌려줍니다.
+     * 반영을 마치면 APPROVED, 앱 DB 전환에 실패하면 PROMOTION_FAILED, 그 밖의 반영에 실패하면 승인 대기(PENDING)로 되돌아갑니다(ADR 0035).
      */
     @PostMapping("/{publishRequestId}/approve")
     fun approve(

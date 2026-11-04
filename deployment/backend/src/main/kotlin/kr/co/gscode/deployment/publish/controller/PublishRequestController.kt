@@ -24,7 +24,7 @@ class PublishRequestController(
         apiId = "DEP-14",
         description =
             "공개 요청의 상태(승인 대기, 승인, 보완 요청, 취소. 지난 요청은 반려도 있음), 변경 내역, 사용 데이터, 승인자 의견을 봅니다. " +
-                "앱 전용 DB를 쓰는 앱은 승인 뒤 공개 전환 중(PROMOTING)을 거칩니다. PROMOTION_FAILED는 승인되었으나 마이그레이션·새 버전 기동 실패로 " +
+                "승인 뒤 공개 전환 중(PROMOTING)을 거쳐 승인이 되고, 반영하지 못하면 승인 대기로 돌아갑니다. 앱 전용 DB를 쓰는 앱의 PROMOTION_FAILED는 승인되었으나 마이그레이션·새 버전 기동 실패로 " +
                 "거부된 것이고, 공개 중인 버전과 확인용 배포는 그대로입니다. promotionError의 원인을 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다.",
         readOnly = true,
     )

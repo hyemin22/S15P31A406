@@ -117,8 +117,8 @@ class SharedDataApprovalFlowTest(
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
             }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
+                status { isAccepted() }
+                jsonPath("$.data.status") { value("PROMOTING") }
             }
 
         val values = assertNotNull(ReleaseManifest.parse(store.files[releaseFile()]))
@@ -158,7 +158,7 @@ class SharedDataApprovalFlowTest(
                 auth(reviewerId)
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
-            }.andExpect { status { isOk() } }
+            }.andExpect { status { isAccepted() } }
 
         assertNull(ReleaseManifest.parse(store.files[releaseFile()])?.sharedData)
         assertTrue(!store.files["apps/$appJob/app.yaml"].orEmpty().contains("sharedData"))

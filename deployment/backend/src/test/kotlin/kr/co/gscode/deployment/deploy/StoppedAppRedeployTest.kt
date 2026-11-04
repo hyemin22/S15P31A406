@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
+import kr.co.gscode.deployment.approval.service.ApprovalPublisher
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient
 import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
@@ -43,6 +44,7 @@ class StoppedAppRedeployTest(
     @Autowired private val store: FakeDeployManifestStore,
     @Autowired private val jenkins: FakeJenkinsClient,
     @Autowired private val gitLab: FakeGitLabClient,
+    @Autowired private val approvalPublisher: ApprovalPublisher,
 ) {
     private var ownerId = 0L
     private var otherId = 0L
@@ -152,9 +154,11 @@ class StoppedAppRedeployTest(
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
             }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
+                status { isAccepted() }
+                jsonPath("$.data.status") { value("PROMOTING") }
             }
+        // 테스트 트랜잭션 안의 승인은 커밋되지 않아 반영이 시작되지 않으므로 직접 반영합니다.
+        approvalPublisher.publish(publishRequestId)
 
         entityManager.flush()
         assertEquals("OPERATING", appColumn("status::text"))

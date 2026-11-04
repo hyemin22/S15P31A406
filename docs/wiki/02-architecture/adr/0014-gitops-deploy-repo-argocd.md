@@ -138,7 +138,7 @@ Jenkins 빌드가 성공한 것만으로는 성공이 아닙니다. 마지막 �
 흐름 5번을 S15P31A406-445로 구현했습니다. 공개 버전 롤백(DEP-12·13, [ADR 0035](0035-app-database-rds-iam-versioned-clone.md) 18절)이 예전 승인 산출물로 되돌리므로, 그 이미지가 수명 주기 정책의 「최신 30개」 규칙에 지워지면 롤백이 실패하기 때문입니다.
 
 - **위치**: 배포 플랫폼(`kr.co.gscode.deployment.releasetag`)입니다. 승인 시점과 공개 요청 ID를 아는 곳이 플랫폼이고, 이미 쓰는 AWS SDK ECR 모듈(`software.amazon.awssdk:ecr`, 중단 이미지 보호 태그와 같은 것)로 충분해 새 라이브러리·ADR이 필요 없습니다. Jenkins는 승인 뒤에 돌지 않으므로 맡기지 않았습니다.
-- **시점**: 앱 DB 전환이 없는 승인(APR-03)은 승인 트랜잭션이 커밋된 뒤, 앱 DB 공개 승인 전환([ADR 0035](0035-app-database-rds-iam-versioned-clone.md) 6절)은 전환을 마쳐 `APPROVED`가 커밋된 뒤입니다. 전환이 실패한 요청(`PROMOTION_FAILED`)에는 붙이지 않습니다. 같은 산출물을 다시 승인한 요청(S15P31A406-423)도 새 요청 ID의 태그를 하나 더 붙입니다(이미지 하나에 태그 여러 개).
+- **시점**: 앱 DB 전환이 없는 승인(APR-03)은 승인 반영을 마쳐 `APPROVED`가 커밋된 뒤([API 명세](../api-spec.md#공개-승인-비동기-반영)), 앱 DB 공개 승인 전환([ADR 0035](0035-app-database-rds-iam-versioned-clone.md) 6절)은 전환을 마쳐 `APPROVED`가 커밋된 뒤입니다. 전환이 실패한 요청(`PROMOTION_FAILED`)에는 붙이지 않습니다. 같은 산출물을 다시 승인한 요청(S15P31A406-423)도 새 요청 ID의 태그를 하나 더 붙입니다(이미지 하나에 태그 여러 개).
 - **방식**: 다시 빌드하지 않고 `BatchGetImage`로 digest의 manifest를 읽어 `PutImage`로 태그만 더합니다. `PutImage`에 digest를 함께 넘겨 다른 이미지가 생기지 않게 하고, 멀티 아키텍처 목록·OCI 형식을 그대로 받도록 받을 형식을 모두 적습니다. 같은 태그가 이미 그 이미지에 있으면 성공으로 봅니다(`IMMUTABLE` 저장소의 `ImageAlreadyExists`·`ImageTagAlreadyExists` 포함).
 - **실패 처리**: 태그는 별도 스레드에서 붙이고, 실패해도 승인은 그대로입니다. 경고 로그를 남기고, 1시간마다 최근 7일 안에 승인된 요청을 모두 다시 확인해 빠진 태그를 붙입니다(`RELEASE_IMAGE_TAG_RETRY_INTERVAL`·`RELEASE_IMAGE_TAG_RETRY_WINDOW`). 배포 플랫폼이 다시 떠 잃은 작업도 이 재시도가 붙입니다. 태그 여부는 ECR 자체가 기록이므로 DB 스키마를 바꾸지 않았습니다.
 - **로컬 E2E**: 산출물이 Harbor에 있으므로 ECR digest 참조(`<계정>.dkr.ecr.<리전>.amazonaws.com/apps/...@sha256:...`)가 아니면 건너뜁니다. 기능 플래그 `RELEASE_IMAGE_TAG_ENABLED`(기본 `true`)로 끌 수도 있습니다.

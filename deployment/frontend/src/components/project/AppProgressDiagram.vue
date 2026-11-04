@@ -4,7 +4,7 @@ import type { LatestDevDeployment } from '@/api/deployment'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
-import { promotionFailureLabel } from '@/api/approval'
+import { isAppDatabaseStep, promotionFailureLabel } from '@/api/approval'
 
 /**
  * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
@@ -158,10 +158,14 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     reviewStep.summary = project.status === 'OPERATING' ? '업데이트 심사 중' : '심사 중'
     reviewStep.notes = [`${formatDateTime(pending.requestedAt)} 요청`]
   } else if (review?.status === 'PROMOTING') {
-    // 앱 DB를 쓰는 앱은 승인 뒤 공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 동안 전환 중입니다(ADR 0035).
+    // 승인 뒤 공개 주소 · 데이터 권한을 반영하는 동안 전환 중입니다. 앱 DB를 쓰는 앱은 공개 DB도 복제 · 마이그레이션합니다(ADR 0035).
     reviewStep.state = 'running'
     reviewStep.summary = REVIEW_LABELS.PROMOTING
-    reviewStep.notes = ['공개 DB를 복제 · 마이그레이션하는 중입니다.']
+    reviewStep.notes = [
+      isAppDatabaseStep(review.promotionStep)
+        ? '공개 DB를 복제 · 마이그레이션하는 중입니다.'
+        : '공개 주소와 데이터 권한에 승인을 반영하는 중입니다.',
+    ]
   } else if (review) {
     const result =
       review.status === 'PROMOTION_FAILED'

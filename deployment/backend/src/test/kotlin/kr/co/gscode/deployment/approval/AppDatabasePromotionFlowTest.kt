@@ -254,8 +254,8 @@ class AppDatabasePromotionFlowTest(
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
             }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
+                status { isAccepted() }
+                jsonPath("$.data.status") { value("PROMOTING") }
             }
 
         assertTrue(tasks.isEmpty(), "공개 승인 전환을 시작하지 않습니다.")

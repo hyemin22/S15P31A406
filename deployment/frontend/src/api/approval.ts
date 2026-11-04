@@ -12,8 +12,9 @@ import type {
 
 /**
  * 공개 배포 요청의 상태. PENDING·PROMOTING 말고는 끝난 상태입니다. 반려(REJECTED)는 없앤 판정이라 지난 기록에만 있습니다.
- * 앱 전용 DB를 쓰는 앱은 승인하면 PROMOTING(승인됨 · 공개 전환 중)을 거쳐 APPROVED나
- * PROMOTION_FAILED(승인되었으나 마이그레이션 · 기동 실패로 거부됨)로 끝납니다(ADR 0035).
+ * 승인하면 PROMOTING(승인됨 · 공개 전환 중)을 거칩니다. 앱 전용 DB를 쓰는 앱은 APPROVED나
+ * PROMOTION_FAILED(승인되었으나 마이그레이션 · 기동 실패로 거부됨)로 끝나고(ADR 0035),
+ * 그 밖의 앱은 APPROVED로 끝나거나 반영하지 못하면 PENDING으로 되돌아갑니다.
  */
 export type ApprovalStatus =
   | 'PENDING'
@@ -24,7 +25,10 @@ export type ApprovalStatus =
   | 'PROMOTING'
   | 'PROMOTION_FAILED'
 
-/** 앱 DB 공개 승인 전환의 단계. 전환 중이면 지금 단계, 실패했으면 실패한 단계입니다. */
+/**
+ * 공개 승인 전환의 단계. 전환 중이면 지금 단계, 실패했으면 실패한 단계입니다.
+ * 앱 DB 전환이 없는 승인은 반영하는 동안 SWITCH_ROUTE입니다.
+ */
 export type PromotionStep =
   | 'RESERVE_SPACE'
   | 'LOCK_WRITES'
@@ -33,6 +37,19 @@ export type PromotionStep =
   | 'RESTART'
   | 'SWITCH_ROUTE'
   | 'UNLOCK_WRITES'
+
+const APP_DATABASE_STEPS: readonly PromotionStep[] = [
+  'RESERVE_SPACE',
+  'LOCK_WRITES',
+  'CLONE',
+  'MIGRATE',
+  'RESTART',
+]
+
+/** 앱 DB 공개 전환에서 공개 주소를 바꾸기 전 단계인지. 이 단계들은 공개 DB를 준비 · 복제 · 마이그레이션하고 새 버전을 띄웁니다. */
+export function isAppDatabaseStep(step: PromotionStep | null | undefined): boolean {
+  return step != null && APP_DATABASE_STEPS.includes(step)
+}
 
 /** 전환이 실패한 까닭을 쉬운 말로. 마이그레이션 실패와 새 버전 기동 실패를 나누고, 나머지는 공개 DB 준비 실패입니다. */
 export function promotionFailureLabel(step: PromotionStep | null | undefined): string {
@@ -218,7 +235,8 @@ const DECISION_PATHS: Record<ReviewDecision, string> = {
 
 /**
  * APR-03 승인 · APR-04 보완 요청. reason은 승인자 의견으로 저장합니다(2000자 이하).
- * 앱 전용 DB를 쓰는 앱의 승인은 202와 상태 PROMOTING이고, 전환을 마치면 APPROVED나 PROMOTION_FAILED가 됩니다.
+ * 승인은 202와 상태 PROMOTING이고, 반영을 마치면 APPROVED가 됩니다. 앱 전용 DB 전환에 실패하면 PROMOTION_FAILED,
+ * 그 밖의 반영에 실패하면 PENDING으로 되돌아갑니다.
  */
 export function decide(
   publishRequestId: number,

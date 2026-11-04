@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Import
  * 문의 첨부 저장소는 [kr.co.gscode.deployment.inquiry.FakeInquiryAttachmentStore],
  * 앱 환경 변수 저장소는 [kr.co.gscode.deployment.appenv.FakeAppEnvStore]로 바꿉니다.
  * 운영 관리 앱 로그(INT-06)는 [kr.co.gscode.deployment.applog.FakeAppLogClient]로, 운영 중지(INT-14)는 [kr.co.gscode.deployment.project.FakeOpsStopClient]로 바꿉니다.
+ * 공개 승인 반영은 [kr.co.gscode.deployment.approval.InlineApprovalPublishConfiguration]으로 승인 요청 안에서 끝냅니다.
  * 거버넌스 RAG는 test 프로필에서 꺼 두고(켜는 테스트만 켬), 임베딩은 [kr.co.gscode.rag.FakeEmbeddingModel], 판정 LLM은 [kr.co.gscode.deployment.rag.FakePlanSecurityLlm]으로 바꿉니다.
  */
 @Target(AnnotationTarget.CLASS)
@@ -39,5 +40,6 @@ import org.springframework.context.annotation.Import
     kr.co.gscode.deployment.project.FakeOpsStopConfiguration::class,
     FakeAppEnvConfiguration::class,
     kr.co.gscode.deployment.rag.FakeRagConfiguration::class,
+    kr.co.gscode.deployment.approval.InlineApprovalPublishConfiguration::class,
 )
 annotation class IntegrationTest
