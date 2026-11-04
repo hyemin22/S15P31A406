@@ -10,6 +10,7 @@ import kr.co.gscode.deployment.inquiry.domain.InquiryCategory
 import kr.co.gscode.deployment.inquiry.domain.InquirySource
 import kr.co.gscode.deployment.inquiry.domain.InquiryStatus
 import kr.co.gscode.deployment.inquiry.domain.InquiryType
+import kr.co.gscode.deployment.inquiry.repository.InquiryAttachmentRow
 import kr.co.gscode.deployment.inquiry.repository.InquiryReplyRow
 import kr.co.gscode.deployment.inquiry.repository.InquiryRow
 import java.time.OffsetDateTime
@@ -116,6 +117,21 @@ data class InquirySummaryResponse(
     }
 }
 
+/** 글 · 답의 첨부(INQ-08, S15P31A406-491)입니다. 내려받기는 INQ-09입니다. */
+data class InquiryAttachmentResponse(
+    val attachmentId: Long,
+    val fileName: String,
+    @field:Schema(description = "서버가 파일 앞부분으로 정한 형식(image/png, image/jpeg, image/gif, image/webp, application/pdf, text/plain)")
+    val contentType: String,
+    val sizeBytes: Long,
+    val createdAt: OffsetDateTime,
+) {
+    companion object {
+        fun of(row: InquiryAttachmentRow) =
+            InquiryAttachmentResponse(row.attachmentId, row.fileName, row.contentType, row.sizeBytes, row.createdAt)
+    }
+}
+
 data class InquiryReplyResponse(
     val replyId: Long,
     val author: InquiryReplyAuthor,
@@ -123,16 +139,21 @@ data class InquiryReplyResponse(
     @field:Schema(description = "관리자가 문의 유형·상태를 바꾸거나 작성자가 글을 고친 기록이면 true")
     val system: Boolean,
     val createdAt: OffsetDateTime,
+    @field:Schema(description = "이 답의 첨부(올린 순서). 변경 기록은 늘 비어 있음")
+    val attachments: List<InquiryAttachmentResponse>,
 ) {
     companion object {
-        fun of(row: InquiryReplyRow) =
-            InquiryReplyResponse(
-                replyId = row.replyId,
-                author = InquiryReplyAuthor(row.authorId, row.authorName, row.authorEmployeeNo, row.authorDepartment, row.authorAdmin),
-                content = row.content,
-                system = row.system,
-                createdAt = row.createdAt,
-            )
+        fun of(
+            row: InquiryReplyRow,
+            attachments: List<InquiryAttachmentRow>,
+        ) = InquiryReplyResponse(
+            replyId = row.replyId,
+            author = InquiryReplyAuthor(row.authorId, row.authorName, row.authorEmployeeNo, row.authorDepartment, row.authorAdmin),
+            content = row.content,
+            system = row.system,
+            createdAt = row.createdAt,
+            attachments = attachments.map(InquiryAttachmentResponse::of),
+        )
     }
 }
 
@@ -167,6 +188,8 @@ data class InquiryDetailResponse(
     val editedAt: OffsetDateTime?,
     @field:Schema(description = "배포 포털의 문의 상세 주소")
     val portalUrl: String,
+    @field:Schema(description = "글의 첨부(올린 순서). 답의 첨부는 replies[].attachments")
+    val attachments: List<InquiryAttachmentResponse>,
     val replies: List<InquiryReplyResponse>,
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     @field:Schema(description = "접수(INQ-01)에서 이미 접수된 같은 문의를 돌려주면 true")
@@ -176,6 +199,7 @@ data class InquiryDetailResponse(
         fun of(
             row: InquiryRow,
             replies: List<InquiryReplyRow>,
+            attachments: List<InquiryAttachmentRow>,
             portalUrl: String,
             duplicated: Boolean? = null,
         ) = InquiryDetailResponse(
@@ -197,7 +221,8 @@ data class InquiryDetailResponse(
             closedAt = row.closedAt,
             editedAt = row.editedAt,
             portalUrl = portalUrl,
-            replies = replies.map(InquiryReplyResponse::of),
+            attachments = attachments.filter { it.replyId == null }.map(InquiryAttachmentResponse::of),
+            replies = replies.map { reply -> InquiryReplyResponse.of(reply, attachments.filter { it.replyId == reply.replyId }) },
             duplicated = duplicated,
         )
     }
