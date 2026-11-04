@@ -212,8 +212,8 @@ async function download() {
       </summary>
       <x-box contents-gap="medium" class="new-app__details">
         <p class="x-fc--secondary hp-fs--sm">
-          처음 한 번 설치해 주세요. 설치 프로그램에서 Git, Codex·Claude, Docker를 확인하고 필요한
-          프로그램을 선택해 설치해요.
+          처음 한 번 설치해 주세요. 설치 프로그램이 WSL2, Docker Desktop, Git을 준비하고 선택한
+          Codex·Claude를 설치해요. WSL2 준비 중 Windows 재시작이 필요할 수 있어요.
         </p>
         <x-button
           class="hp-fit"

@@ -33,12 +33,14 @@ const visibleTools = computed(() => {
       { label: 'Git', status: tools?.git },
       { label: 'Codex', status: aiStatus('codex') },
       { label: 'Claude', status: aiStatus('claude') },
+      { label: 'WSL2', status: tools?.wsl },
       { label: 'Docker', status: tools?.docker },
     ]
   }
   return [
     { label: props.client === 'claude' ? 'Claude' : 'Codex', status: aiStatus(props.client) },
     { label: 'Git', status: tools?.git },
+    { label: 'WSL2', status: tools?.wsl },
     { label: 'Docker', status: tools?.docker },
   ]
 })

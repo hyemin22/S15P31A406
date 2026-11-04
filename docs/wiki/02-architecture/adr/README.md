@@ -59,7 +59,8 @@
 | [0042](0042-unified-nsis-start-installer.md) | Windows 시작 도우미를 단일 NSIS 설치 프로그램으로 제공한다 | 💬 제안 (S15P31A406-412 로컬 구현·검증) |
 | [0043](0043-athena-s3-pod-identity-session-policy.md) | Athena 테이블·오브젝트 스토리지는 공용 역할 하나에 앱별 Pod Identity 세션 정책을 넣어, 공개 승인된 앱의 공개 pod에만 준다 | 💬 제안 (S15P31A406-443, Terraform·데이터 이전 적용 2026-11-03, 기능은 릴리스 뒤 켬) |
 | [0044](0044-governance-rag-plan-review-local-embedding.md) | 거버넌스 RAG는 공개 요청 때 기획서를 기능별로 보안 검사해 FAIL이면 공개 요청을 받지 않고, 임베딩은 배포 백엔드 안의 로컬 모델로 만들어 pgvector에 둔다 | 💬 제안 |
-| [0045](0045-tray-host-and-pglite-local-runtime.md) | Windows 로컬 실행은 단일 Tray 본체가 관리하고 앱 개발 DB는 PGlite를 사용한다 | 💬 제안 (S15P31A406-460 설계·격리 검증) |
+| [0045](0045-tray-host-and-pglite-local-runtime.md) | Windows 로컬 실행은 단일 Tray 본체가 관리하고 앱 개발 DB는 PGlite를 사용한다 | Tray 제안 철회, PGlite 검증 보존 (0049으로 대체) |
 | [0046](0046-launcher-download-ticket-cache.md) | 설치기는 단기 티켓으로 직접 다운로드하고 검증한 불변 릴리스를 캐시한다 | 💬 제안 (S15P31A406-500 구현·격리 검증) |
 | [0047](0047-app-build-lint-trivy-and-publish-review-results.md) | 확인용 배포 빌드에서 Lint·Trivy로 확실한 위반을 막고, 공개 요청 때 Trivy를 다시 돌려 거버넌스 RAG 결과와 함께 공개 요청에 남겨 승인자가 판단한다 | 💬 제안 (S15P31A406-505 설계, 0044 결정 1·2 일부 변경) |
 | [0048](0048-governance-rag-openai-compatible-llm.md) | 거버넌스 RAG의 판정 LLM은 OpenAI 호환 API로 연결하고, 당분간 Ollama 클라우드 모델을 쓴다 | 💬 제안 (S15P31A406-447, 0044 결정 4의 LLM 구현) |
+| [0049](0049-wsl-docker-local-runtime.md) | C# Tray를 철회하고 기존 도우미와 Docker Desktop·WSL2를 사용한다 | 사용자 요청으로 구현, MR·팀 검토 전 (S15P31A406-470) |

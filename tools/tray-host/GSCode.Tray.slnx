@@ -1,7 +1,0 @@
-<Solution>
-  <Project Path="src/GSCode.Local/GSCode.Local.csproj" />
-  <Project Path="src/GSCode.Tray/GSCode.Tray.csproj" />
-  <Project Path="src/GSCode.LocalCli/GSCode.LocalCli.csproj" />
-  <Project Path="tests/GSCode.Tray.Tests/GSCode.Tray.Tests.csproj" />
-  <Project Path="tests/GSCode.ProcessFixture/GSCode.ProcessFixture.csproj" />
-</Solution>

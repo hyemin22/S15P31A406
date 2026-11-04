@@ -49,7 +49,6 @@
 ├── tools/
 │   ├── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
 │   ├── pglite-probe/         #   PGlite ↔ Spring/JDBC 격리 검증 (-PpgliteProbe로만 포함, ADR 0045)
-│   ├── tray-host/            #   C#/.NET 10 Tray 본체·사용자 IPC·요청/프로세스 수명 관리 (S15P31A406-461·462·464)
 │   └── start-launcher/        #   Windows 시작 도우미: 설치·실행 주소·Codex·저장소 인계 (S15P31A406-214)
 └── docs/                     # 지식 저장소 (스키마 변경 이력은 wiki/02-architecture/db-changes/)
 ```
@@ -60,7 +59,7 @@ DB 스키마 원본은 `common/db/schema.sql` 하나입니다. 세 백엔드가 
 
 루트 `compose.yml`, `infra/k8s/local/`, `tools/local-login/`의 사용법은 [로컬 통합 테스트](../03-conventions/local-e2e.md)에 있습니다.
 회사 안내의 localhost:3000 콜백을 독립적으로 시험하는 도구는 [`tools/oidc-probe/`](../../../tools/oidc-probe/README.md)입니다. Gradle `:oidc-probe`로 실행하며 DB 없이 검증된 ID 토큰의 클레임을 일회성으로 표시합니다. 플랫폼 배포에는 포함하지 않습니다.
-Tray의 로컬 앱 DB 후보 검증은 [`tools/pglite-probe/`](../../../tools/pglite-probe/README.md)에 있습니다. `-PpgliteProbe`로 선택한 경우만 Gradle에 포함되며 일반 빌드·배포·플랫폼 PostgreSQL 설정은 바꾸지 않습니다.
+로컬 앱 DB 후보의 호환성 검증은 [`tools/pglite-probe/`](../../../tools/pglite-probe/README.md)에 있습니다. `-PpgliteProbe`로 선택한 경우만 Gradle에 포함되며 일반 빌드·배포·플랫폼 PostgreSQL 설정은 바꾸지 않습니다. C# Tray 본체는 철회했으며, NSIS의 WSL2·Docker 준비는 `tools/start-launcher/`에서 관리합니다([ADR 0049](adr/0049-wsl-docker-local-runtime.md)).
 Codex 스킬은 `.agents/skills/<이름>/SKILL.md`에 두며, `$local-e2e-up`처럼 요청하거나 작업 설명에 따라 선택됩니다. Claude Code용 원본은 `.claude/skills/`에 있습니다. 공통 테스트 절차가 바뀌면 두 경로의 해당 스킬을 함께 갱신합니다.
 사용자 앱의 차트와 앱별 배포 정의는 이 저장소가 아니라 별도 저장소 [`gscode-deploy-manifests`](https://lab.ssafy.com/gscode/gscode-deploy-manifests)에 있습니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)).
 

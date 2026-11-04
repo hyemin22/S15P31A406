@@ -10,6 +10,14 @@ function report() {
 }
 
 describe('설치 확인 결과', () => {
+  it('WSL 결과가 없는 이전 도우미는 다른 결과를 유지하고 WSL만 미확인으로 표시한다', () => {
+    const legacy = report()
+    delete legacy.tools.wsl
+    const parsed = parseReadinessReport(JSON.stringify(legacy))
+    expect(parsed.tools.wsl).toBe('unknown')
+    expect(parsed.tools.git).toBe('detected')
+    expect(parsed.tools.codexCli).toBe('detected')
+  })
   it('기존 결과는 진행 상태 미지원으로 취급하고 명시적 true만 허용한다', () => {
     expect(parseReadinessReport(JSON.stringify(report())).supportsPlanProgress).toBe(false)
     expect(
