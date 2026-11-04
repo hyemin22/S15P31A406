@@ -3,14 +3,18 @@ package kr.co.gscode.management.lifecycle
 import kr.co.gscode.management.app.FakeDeploymentPlatform
 import kr.co.gscode.management.app.client.DeploymentInfoProperties
 import kr.co.gscode.management.health.domain.AppEnv
+import kr.co.gscode.management.lifecycle.client.DeploymentPendingException
 import kr.co.gscode.management.lifecycle.client.HttpDeploymentRuntimeClient
 import kr.co.gscode.management.lifecycle.client.RestartBlocker
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.HttpServerErrorException
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -75,6 +79,25 @@ class HttpDeploymentRuntimeClientTest {
         FakeDeploymentPlatform.respondRuntimeBody = { null }
         FakeDeploymentPlatform.respondRuntime = { 502 }
         assertFails { client.checkRestart(7) }
+    }
+
+    @Test
+    fun `중단·최종 삭제 내부 계약의 409 ERR-SVC-05는 대기 예외로 바꾸고 이전 작업 거절과 서버 오류는 그대로 던진다`() {
+        FakeDeploymentPlatform.respondRuntimeBodyStatus = { 409 }
+        FakeDeploymentPlatform.respondRuntimeBody = {
+            """{"error":{"code":"ERR-SVC-05","message":"앞 단계가 아직 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.",""" +
+                """"fields":[{"field":"state","reason":"실행 정지가 아직 반영되지 않았습니다"}]}}"""
+        }
+        assertEquals("실행 정지가 아직 반영되지 않았습니다", assertFailsWith<DeploymentPendingException> { client.quiesceApp(7, 3) }.reason)
+        assertFailsWith<DeploymentPendingException> { client.purgeApp(7, 3) }
+        assertEquals(listOf("quiesce", "purge"), FakeDeploymentPlatform.runtimeCalls.map { it.action })
+
+        FakeDeploymentPlatform.respondRuntimeBody = { """{"error":{"code":"ERR-SVC-01","message":"운영 관리 작업이 진행 중입니다."}}""" }
+        assertFailsWith<HttpClientErrorException.Conflict> { client.quiesceApp(7, 3) }
+
+        FakeDeploymentPlatform.respondRuntimeBody = { null }
+        FakeDeploymentPlatform.respondRuntime = { 500 }
+        assertFailsWith<HttpServerErrorException> { client.quiesceApp(7, 3) }
     }
 
     @Test

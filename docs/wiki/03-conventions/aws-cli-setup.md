@@ -115,7 +115,7 @@ export AWS_PROFILE=gscode     # macOS·Git Bash. 계속 쓰려면 ~/.zshrc 또�
 
 ```sh
 aws eks update-kubeconfig --profile gscode --region us-east-2 --name gscode --alias gscode-eks
-kubectl get nodes
+kubectl --context gscode-eks -n gscode get pods
 ```
 
 `kubectl`이 동작하려면 두 가지가 더 필요하고, 둘 다 이미 세팅된 팀원이 Terraform으로 바꿉니다.
@@ -127,6 +127,35 @@ kubectl get nodes
 
 공인 IP는 `curl -s https://checkip.amazonaws.com`으로 확인합니다.
 
+EKS 관리자 목록은 IAM 사용자 **ARN**으로 등록됩니다. IAM 사용자 이름을 바꾸면(`aws iam update-user --new-user-name`) 키는 그대로 쓰여도 ARN이 바뀌어 `kubectl`이 `Unauthorized`로 막히므로, 새 ARN을 다시 등록하고 옛 ARN 항목은 지웁니다.
+
+접근 정책이 `AmazonEKSAdminPolicy`면 Namespace 안의 자원(pod·Secret 등)은 다룰 수 있지만 노드 목록(`kubectl get nodes`)은 `forbidden`입니다. 위 확인 명령이 `get pods`인 이유입니다.
+
+### 운영 DB 조회 (임시 psql 파드)
+
+운영 RDS는 VPC 밖에서 직접 연결할 수 없어, 클러스터 안에 임시 psql 파드를 띄워 앱 계정 `gscode_app`으로 접속합니다. **Git Bash**에서 실행합니다(PowerShell에서는 JSON 따옴표가 깨집니다). RDS 주소는 AWS CLI로 읽으므로 저장소에 적지 않습니다.
+
+```sh
+export AWS_PROFILE=gscode
+RDS_HOST=$(aws rds describe-db-instances --region us-east-2 --db-instance-identifier gscode \
+  --query 'DBInstances[0].Endpoint.Address' --output text)
+
+kubectl --context gscode-eks -n gscode run psql --rm -it --restart=Never --image=postgres:16-alpine --overrides='{
+  "spec": {"nodeSelector": {"gscode.kr/zone": "platform"}, "containers": [{
+    "name": "psql", "image": "postgres:16-alpine", "stdin": true, "tty": true,
+    "command": ["psql", "host='"$RDS_HOST"' dbname=gscode user=gscode_app sslmode=require"],
+    "env": [
+      {"name": "PGPASSWORD", "valueFrom": {"secretKeyRef": {"name": "db-app", "key": "password"}}},
+      {"name": "PGOPTIONS", "value": "-c default_transaction_read_only=on"}
+    ]}]}}'
+```
+
+- 읽기 전용 세션입니다(`PGOPTIONS`). `\q`로 나가면 파드도 지워지고, 프롬프트가 보이지 않으면 Enter를 한 번 누릅니다.
+- 파드가 남아 `AlreadyExists`가 나면 `kubectl --context gscode-eks -n gscode delete pod psql`로 지우고 다시 실행합니다.
+- 조회 결과는 컨테이너 로그로 Loki에 남을 수 있으니 개인정보가 담긴 테이블은 필요한 컬럼만 조회합니다.
+- 앱 전용 DB(`app_<앱 ID>_<번호>`)는 이 방법으로 접속할 수 없고, 운영 관리 서비스 상세의 「앱 DB」 SQL 콘솔을 씁니다.
+- 데이터 수정, 마스터 계정 접속, 문제 해결은 [인프라 README 「RDS 접속」](../../../infra/terraform/README.md#5-rds-접속)을 따릅니다.
+
 ## 7. 문제 해결
 
 | 증상 | 원인 | 조치 |
@@ -136,6 +165,8 @@ kubectl get nodes
 | `InvalidClientTokenId`, `SignatureDoesNotMatch` | 키를 잘못 붙여 넣었거나 지워진 키 | 3단계를 다시 실행. 계속되면 1단계에서 키를 새로 발급 |
 | Lens에서 `executable aws not found` | AWS CLI 설치 전에 켠 Lens | Lens를 완전히 종료한 뒤 다시 켬([트러블슈팅 기록 12번](aws-infra-troubleshooting.md#12-그-밖에)) |
 | Git Bash에서 `/gscode/...` 같은 SSM 경로가 `C:/Program Files/Git/gscode/...`로 바뀜 | Git Bash의 경로 자동 변환 | 명령 앞에 `MSYS_NO_PATHCONV=1`을 붙임 |
+| 어제까지 되던 `kubectl`이 `You must be logged in to the server (Unauthorized)` | IAM 사용자 이름이 바뀌어 EKS 관리자 목록이 옛 ARN을 가리킴 | 새 ARN을 EKS 관리자 목록에 다시 등록(6단계) |
+| `kubectl get nodes`가 `nodes is forbidden` | 접근 정책이 `AmazonEKSAdminPolicy`(Namespace 자원만) | `-n gscode get pods`로 확인. psql 파드에는 영향 없음 |
 
 ## 8. 키 교체와 회수
 

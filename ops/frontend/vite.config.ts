@@ -18,9 +18,49 @@ const DEPLOYMENT_API_PATHS = [
   '/api/v1/admin/templates',
 ]
 
+// 운영 연결 모드(npm run dev:prod, S15P31A406-502): 운영 백엔드와 운영 로그인을 그대로 씁니다. 저장 · 삭제가 운영 데이터를 바꿉니다.
+// hosts 파일의 local.gscode.co.kr(127.0.0.1)로 열어 auth.gscode.co.kr과 같은 사이트가 되므로 운영 로그인 쿠키가 그대로 갑니다.
+// 운영 인증 서버는 이 주소의 5173(포털) · 5174(운영 관리)만 받습니다(platform-apps global.localDevOrigins). 절차는 .claude/skills/local-prod-frontend.
+const PROD_LOCAL_HOST = 'local.gscode.co.kr'
+const PROD_ADMIN = 'https://admin.gscode.co.kr'
+
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), ['OPS_', 'LOCAL_TLS_', 'VITE_'])
+  if (command === 'serve' && mode === 'prod') {
+    return {
+      plugins: [vue(), vueDevTools()],
+      resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+      define: {
+        'import.meta.env.VITE_AUTH_BASE_URL': JSON.stringify('https://auth.gscode.co.kr'),
+        'import.meta.env.VITE_PORTAL_URL': JSON.stringify(`https://${PROD_LOCAL_HOST}:5173`),
+      },
+      server: {
+        host: '127.0.0.1',
+        port: 5174,
+        strictPort: true,
+        allowedHosts: [PROD_LOCAL_HOST],
+        https: {
+          cert: readFileSync(new URL('../../.local-certs/local-gscode.pem', import.meta.url)),
+          key: readFileSync(new URL('../../.local-certs/local-gscode-key.pem', import.meta.url)),
+        },
+        proxy: {
+          // 운영 Gateway가 /api를 운영 관리 백엔드(배포 플랫폼 경로는 배포 백엔드)로 나눕니다.
+          // 운영 백엔드는 운영 출처만 받으므로 Origin을 바꿉니다.
+          '/api': {
+            target: PROD_ADMIN,
+            changeOrigin: true,
+            configure: (proxy) => {
+              proxy.on('proxyReq', (request) => {
+                if (request.getHeader('origin')) request.setHeader('origin', PROD_ADMIN)
+                request.removeHeader('referer')
+              })
+            },
+          },
+        },
+      },
+    }
+  }
   const authHttps = command === 'serve' && mode === 'https'
   // 로컬 모드(백엔드에 JWT 공개키 없음)에서 요청한 회원을 정합니다. 브라우저 번들에는 들어가지 않습니다.
   // 배포 플랫폼 백엔드의 local 프로필도 같은 X-Member-Id 헤더를 씁니다.

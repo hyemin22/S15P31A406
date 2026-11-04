@@ -47,6 +47,7 @@
 ├── tools/
 │   ├── local-login/          #   로컬 통합 테스트용 임시 로그인 페이지 (포트 5175, 배포하지 않음) — 추가됨
 │   ├── pglite-probe/         #   PGlite ↔ Spring/JDBC 격리 검증 (-PpgliteProbe로만 포함, ADR 0045)
+│   ├── tray-host/            #   C#/.NET 10 Tray 본체·사용자 IPC·요청/프로세스 수명 관리 (S15P31A406-461·462·464)
 │   └── start-launcher/        #   Windows 시작 도우미: 설치·실행 주소·Codex·저장소 인계 (S15P31A406-214)
 └── docs/                     # 지식 저장소 (스키마 변경 이력은 wiki/02-architecture/db-changes/)
 ```

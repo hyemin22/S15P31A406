@@ -8,10 +8,10 @@ Claude + Windows 전용이다. 시작 요청의 「시작 도우미 정보(JSON)
 
 ## 기획서 전달
 
-create_project 성공으로 projectId를 확인한 뒤, 이번에 저장한 기획서의 절대 경로와 번호를 변수로 전달한다.
+create_project 성공으로 projectId를 확인한 뒤, 이번에 저장한 기획서의 절대 경로와 번호·응답의 name을 변수로 전달한다.
 
 ```powershell
-& (Join-Path $launcherRoot 'windows/Save-PlanHandoff.ps1') -ProjectId $projectId -PlanPath $planPath
+& (Join-Path $launcherRoot 'windows/Save-PlanHandoff.ps1') -ProjectId $projectId -PlanPath $planPath -ProjectName $projectName
 ```
 
 기획만 저장했거나 생성 결과가 불확실하면 호출하지 않는다. 실패해도 원래 기획서는 보존한다. 이 단계는 Clone·코드 작성·앱 실행을 하지 않는다.
@@ -23,7 +23,7 @@ create_project 성공으로 projectId를 확인한 뒤, 이번에 저장한 기�
 개발 폴더가 아직 열려 있지 않으면 get_project의 실제 repoCloneUrl과 사용자 Git 접근을 확인한 뒤 다음을 호출한다. ‘개발해 줘’는 필요한 다운로드·Claude 열기를 포함하므로 별도 승인을 추가하지 않는다. 같은 기획 대화라면 이번 기획서의 -PlanPath도 전달한다. 초대 수락만 알린 경우에는 실제 접근 결과만 전달하고 코드 수정을 시작하지 않는다.
 
 ```powershell
-& (Join-Path $launcherRoot 'windows/Open-Project.ps1') -ProjectId $projectId -CloneUrl $cloneUrl -Client claude
+& (Join-Path $launcherRoot 'windows/Open-Project.ps1') -ProjectId $projectId -CloneUrl $cloneUrl -ProjectName $projectName -Client claude
 ```
 
 도우미는 저장소 주소·origin을 검사하고 기존 코드·기획서를 보존한다. Claude Desktop의 Code 탭에 폴더와 시작 문구를 준비하며, 폴더 열기 확인과 문구 전송은 사용자가 한다. opened=true는 실행 요청이지 개발·로그인 완료가 아니다. 새 대화에서도 AGENTS.md·CLAUDE.md와 회사 규칙을 확인하고 디자인·레이아웃 시안을 보여 주어 한 번 승인받는다. 별도 구현 계획 승인은 추가하지 않으며 승인 후 범위 내 구현·검사는 자율 수행한다.

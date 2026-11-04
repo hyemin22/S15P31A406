@@ -1,5 +1,5 @@
-// 배포 포털 문의 게시판(INQ-01~06, S15P31A406-434) API.
-// 로그인한 사용자는 모두 문의를 보고(보안 사고 문의는 작성자 · 관리자만), 답은 작성자와 관리자, 닫기는 작성자, 처리는 관리자만 합니다.
+// 배포 포털 문의 게시판(INQ-01~07, S15P31A406-434 · 490) API.
+// 로그인한 사용자는 모두 문의를 보고(보안 사고 문의는 작성자 · 관리자만), 답은 작성자와 관리자, 닫기 · 고치기는 작성자, 처리는 관리자만 합니다.
 
 import type { XBadgeColor } from '@/components/x'
 import { get, getPage, patch, post, type Page } from './http'
@@ -73,6 +73,20 @@ export function inquiryTypeLabel(type: InquiryType): string {
   return INQUIRY_TYPES.find((item) => item.value === type)?.text ?? type
 }
 
+/** 문의 작성자 · 답한 사람. 사번 · 부서가 없으면 null입니다(S15P31A406-490). */
+export interface InquiryMember {
+  memberId: number
+  name: string
+  employeeNo: string | null
+  department: string | null
+}
+
+/** 「이름(사번) / 부서」. 사번 · 부서가 없으면 그 부분을 뺍니다(운영 관리 담당자 표시와 같은 형식). */
+export function inquiryMemberLabel(member: InquiryMember): string {
+  const name = member.employeeNo ? `${member.name}(${member.employeeNo})` : member.name
+  return member.department ? `${name} / ${member.department}` : name
+}
+
 /** INQ-02 문의 목록의 한 줄. inquiryId가 화면의 문의 번호입니다. */
 export interface InquirySummary {
   inquiryId: number
@@ -82,7 +96,7 @@ export interface InquirySummary {
   status: InquiryStatus
   source: InquirySource
   project: { projectId: number; name: string } | null
-  author: { memberId: number; name: string }
+  author: InquiryMember
   /** 답 수(관리자의 분류 · 상태 변경 기록은 빼고 셈) */
   replyCount: number
   lastRepliedAt: string | null
@@ -92,19 +106,21 @@ export interface InquirySummary {
 
 export interface InquiryReply {
   replyId: number
-  author: { memberId: number; name: string; admin: boolean }
+  author: InquiryMember & { admin: boolean }
   content: string
-  /** 관리자가 문의 유형 · 상태를 바꾼 기록이면 true */
+  /** 관리자가 문의 유형 · 상태를 바꾸거나 작성자가 글을 고친 기록이면 true */
   system: boolean
   createdAt: string
 }
 
-/** INQ-01·03·04·05·06 문의 상세. duplicated는 접수(INQ-01)에만 있습니다. */
+/** INQ-01·03·04·05·06·07 문의 상세. duplicated는 접수(INQ-01)에만 있습니다. */
 export interface InquiryDetail extends InquirySummary {
   content: string
   errorCode: string | null
   errorMessage: string | null
   closedAt: string | null
+  /** 작성자가 마지막으로 글을 고친 일시. 고친 적이 없으면 null */
+  editedAt: string | null
   portalUrl: string
   replies: InquiryReply[]
   duplicated?: boolean
@@ -157,6 +173,14 @@ export function getInquiry(inquiryId: number): Promise<InquiryDetail> {
 /** INQ-01 문의 접수. 같은 문의가 이미 있으면 새로 만들지 않고 그 문의를 duplicated: true로 돌려줍니다. */
 export function createInquiry(body: CreateInquiryBody): Promise<InquiryDetail> {
   return post<InquiryDetail>('/inquiries', body)
+}
+
+/**
+ * INQ-07 문의 고치기(작성자, 종료 전). 보낸 값으로 모두 바꾸므로 선택 항목을 빼면 비웁니다.
+ * 내 다른 열린 문의와 같아지면 ERR-INQ-05(409)이고 fields의 title 사유에 그 문의 번호가 있습니다.
+ */
+export function updateInquiry(inquiryId: number, body: CreateInquiryBody): Promise<InquiryDetail> {
+  return patch<InquiryDetail>(`/inquiries/${inquiryId}`, body)
 }
 
 /** INQ-04 답 달기(작성자 · 관리자). 종료된 문의면 ERR-INQ-02(409)입니다. */

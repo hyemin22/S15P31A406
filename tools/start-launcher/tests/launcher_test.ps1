@@ -40,6 +40,7 @@ foreach ($bad in @(
 Check '기획 재실행은 기존 파일 보존, 요청 내용 변경 거절' {
   $request = Read-GSCodeRequest ('gscode://plan?requestId=' + $requestId + '&idea=sales')
   $first = Get-GSCodeSession $testRoot $request
+  Equal ([IO.Path]::GetFileName($first.workspace)) 'sales'
   [IO.File]::WriteAllText((Join-Path $first.workspace 'PLAN.md'), 'existing')
   $second = Get-GSCodeSession $testRoot $request
   Equal $second.workspace $first.workspace
@@ -47,6 +48,39 @@ Check '기획 재실행은 기존 파일 보존, 요청 내용 변경 거절' {
   Equal ($second.prompt -match 'get_project') $false
   $request.idea = 'changed'
   Reject { Get-GSCodeSession $testRoot $request }
+}
+Check '같은 설명의 기획은 UUID별로 분리하고 Codex에 읽을 수 있는 폴더를 전달' {
+  Import-Module (Join-Path $PSScriptRoot '../windows/GSCode.Desktop.psm1') -Force
+  $idea = '월별 매출 대시보드'
+  $first = Get-GSCodeSession $testRoot (Read-GSCodeRequest ('gscode://plan?requestId=' + [Guid]::NewGuid().ToString() + '&idea=' + [Uri]::EscapeDataString($idea)))
+  $second = Get-GSCodeSession $testRoot (Read-GSCodeRequest ('gscode://plan?requestId=' + [Guid]::NewGuid().ToString() + '&idea=' + [Uri]::EscapeDataString($idea)))
+  Equal ([IO.Path]::GetFileName($first.workspace)) $idea
+  Equal ($first.workspace -eq $second.workspace) $false
+  $uri = [Uri](Get-GSCodeDesktopUri $first.workspace $first.prompt $testRoot)
+  $encodedPath = ($uri.Query.TrimStart('?').Split('&')[0] -split '=', 2)[1]
+  Equal ([Uri]::UnescapeDataString($encodedPath)) $first.workspace
+}
+Check '기존 UUID 기획 폴더는 이동하지 않고 기획서를 보존' {
+  $legacyRequest = Read-GSCodeRequest ('gscode://plan?requestId=' + [Guid]::NewGuid().ToString() + '&idea=legacy')
+  $legacy = Assert-GSCodeDirectory (Join-Path $testRoot ('workspaces/' + $legacyRequest.requestId))
+  Write-GSCodeJson (Join-Path $legacy 'GSCode.request.json') $legacyRequest
+  [IO.File]::WriteAllText((Join-Path $legacy 'PLAN.md'), 'legacy plan')
+  Equal (Get-GSCodeSession $testRoot $legacyRequest).workspace $legacy
+  Equal ([IO.File]::ReadAllText((Join-Path $legacy 'PLAN.md'))) 'legacy plan'
+}
+Check '폴더명은 Windows 금지 문자·예약어·빈 이름·긴 이름을 안전하게 처리' {
+  foreach ($name in @('월별/매출: "요약"?', '../outside', 'CON', 'NUL.txt', 'CONIN$', 'LPT¹', '.', '.git', '  ', 'GSCode.workspace.json', ('긴 이름 ' * 30))) {
+    $safe = ConvertTo-GSCodeFolderName $name
+    Equal (ConvertTo-GSCodeFolderName $safe) $safe
+    Equal ($safe -match '[<>:"/\\|?*]') $false
+    Equal ($safe.Length -le 60) $true
+    $container = Assert-GSCodeDirectory (Join-Path $testRoot ([Guid]::NewGuid().ToString()))
+    $path = Get-GSCodeNamedWorkspace $container $name
+    Equal ([IO.Path]::GetDirectoryName($path)) $container
+    Equal (Get-GSCodeNamedWorkspace $container 'renamed') $path
+  }
+  Write-GSCodeJson (Join-Path $container 'GSCode.workspace.json') @{ directoryName = '../outside' }
+  Reject { Get-GSCodeNamedWorkspace $container 'sample' }
 }
 Check '셸용 경로에서 따옴표·메타문자를 실행하지 않음' {
   $scriptPath = Join-Path $testRoot "team's & data.ps1"

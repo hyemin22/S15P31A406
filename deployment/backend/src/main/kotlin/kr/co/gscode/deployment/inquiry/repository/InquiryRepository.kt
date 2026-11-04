@@ -10,9 +10,12 @@ import java.sql.ResultSet
 import java.sql.Types
 import java.time.OffsetDateTime
 
+/** 작성자가 글을 고쳤을 때 남기는 변경 기록입니다(INQ-07). 상세의 `editedAt`은 이 기록의 마지막 시각입니다. */
+const val INQUIRY_EDIT_RECORD = "작성자가 글을 고쳤습니다."
+
 /**
- * 문의(`inquiry`)와 답 · 변경 기록(`inquiry_reply`)을 읽고 씁니다(INQ-01~06, S15P31A406-434).
- * 글은 고치거나 지우지 않고, 상태 · 문의 유형과 마지막 변경 일시만 바꿉니다.
+ * 문의(`inquiry`)와 답 · 변경 기록(`inquiry_reply`)을 읽고 씁니다(INQ-01~07, S15P31A406-434 · 490).
+ * 글은 지우지 않습니다. 작성자가 고치면 글 내용을 바꾸고, 이전 내용은 남기지 않습니다.
  */
 @Repository
 class InquiryRepository(
@@ -44,22 +47,53 @@ class InquiryRepository(
             ) { rs, _ -> rs.getLong(1) }
             .firstOrNull()
 
-    /** [insertIfAbsent]가 막은 종료 전 같은 문의의 ID입니다. */
-    fun findOpenDuplicate(inquiry: NewInquiry): Long? =
+    /** 종료 전 같은 문의의 ID입니다. [insertIfAbsent]가 막은 문의를 찾거나, 고치기(INQ-07)에서 [exceptId] 문의를 빼고 겹치는지 봅니다. */
+    fun findOpenDuplicate(
+        inquiry: NewInquiry,
+        exceptId: Long? = null,
+    ): Long? =
         jdbc
             .queryForList(
                 """
                 SELECT inquiry_id FROM inquiry
                 WHERE author_id = :authorId AND inquiry_type = CAST(:type AS inquiry_type)
                   AND COALESCE(app_id, 0) = COALESCE(:appId, 0) AND title = :title AND status <> 'CLOSED'
+                  AND inquiry_id <> COALESCE(:exceptId, 0)
                 """.trimIndent(),
                 MapSqlParameterSource()
                     .addValue("authorId", inquiry.authorId)
                     .addValue("type", inquiry.type.name)
                     .addValue("appId", inquiry.appId, Types.BIGINT)
-                    .addValue("title", inquiry.title),
+                    .addValue("title", inquiry.title)
+                    .addValue("exceptId", exceptId, Types.BIGINT),
                 Long::class.java,
             ).firstOrNull()
+
+    /**
+     * 작성자가 고친 글로 바꾸고 마지막 변경 일시를 지금으로 둡니다(INQ-07). 작성자 · 접수 경로 · 상태는 그대로입니다.
+     * 다른 열린 문의와 같아지면 부분 고유 인덱스 `uk_inquiry_open_duplicate`가 막습니다.
+     */
+    fun edit(
+        inquiryId: Long,
+        inquiry: NewInquiry,
+    ) {
+        jdbc.update(
+            """
+            UPDATE inquiry
+            SET app_id = :appId, inquiry_type = CAST(:type AS inquiry_type), title = :title, content = :content,
+                error_code = :errorCode, error_message = :errorMessage, updated_at = clock_timestamp()
+            WHERE inquiry_id = :inquiryId
+            """.trimIndent(),
+            MapSqlParameterSource()
+                .addValue("inquiryId", inquiryId)
+                .addValue("appId", inquiry.appId, Types.BIGINT)
+                .addValue("type", inquiry.type.name)
+                .addValue("title", inquiry.title)
+                .addValue("content", inquiry.content)
+                .addValue("errorCode", inquiry.errorCode, Types.VARCHAR)
+                .addValue("errorMessage", inquiry.errorMessage, Types.VARCHAR),
+        )
+    }
 
     fun find(inquiryId: Long): InquiryRow? =
         jdbc
@@ -70,13 +104,14 @@ class InquiryRepository(
     fun lock(inquiryId: Long): InquiryLockRow? =
         jdbc
             .query(
-                "SELECT author_id, inquiry_type, status FROM inquiry WHERE inquiry_id = :inquiryId FOR UPDATE",
+                "SELECT author_id, inquiry_type, status, source FROM inquiry WHERE inquiry_id = :inquiryId FOR UPDATE",
                 mapOf("inquiryId" to inquiryId),
             ) { rs, _ ->
                 InquiryLockRow(
                     authorId = rs.getLong("author_id"),
                     type = InquiryType.valueOf(rs.getString("inquiry_type")),
                     status = InquiryStatus.valueOf(rs.getString("status")),
+                    source = InquirySource.valueOf(rs.getString("source")),
                 )
             }.firstOrNull()
 
@@ -106,7 +141,7 @@ class InquiryRepository(
     fun findReplies(inquiryId: Long): List<InquiryReplyRow> =
         jdbc.query(
             """
-            SELECT r.inquiry_reply_id, r.author_id, m.name, m.role, r.content, r.system, r.created_at
+            SELECT r.inquiry_reply_id, r.author_id, m.name, m.employee_no, m.department, m.role, r.content, r.system, r.created_at
             FROM inquiry_reply r JOIN member m ON m.member_id = r.author_id
             WHERE r.inquiry_id = :inquiryId
             ORDER BY r.created_at, r.inquiry_reply_id
@@ -117,6 +152,8 @@ class InquiryRepository(
                 replyId = rs.getLong("inquiry_reply_id"),
                 authorId = rs.getLong("author_id"),
                 authorName = rs.getString("name"),
+                authorEmployeeNo = rs.getString("employee_no"),
+                authorDepartment = rs.getString("department"),
                 authorAdmin = rs.getString("role") == "ADMIN",
                 content = rs.getString("content"),
                 system = rs.getBoolean("system"),
@@ -161,6 +198,8 @@ class InquiryRepository(
             inquiryId = getLong("inquiry_id"),
             authorId = getLong("author_id"),
             authorName = getString("author_name"),
+            authorEmployeeNo = getString("author_employee_no"),
+            authorDepartment = getString("author_department"),
             appId = getObject("app_id", java.lang.Long::class.java)?.toLong(),
             appName = getString("app_name"),
             type = InquiryType.valueOf(getString("inquiry_type")),
@@ -175,15 +214,18 @@ class InquiryRepository(
             createdAt = getObject("created_at", OffsetDateTime::class.java),
             updatedAt = getObject("updated_at", OffsetDateTime::class.java),
             closedAt = getObject("closed_at", OffsetDateTime::class.java),
+            editedAt = getObject("edited_at", OffsetDateTime::class.java),
         )
 
     private companion object {
-        /** 답 수와 마지막 답 일시는 변경 기록(`system`)을 빼고 셉니다. */
+        /** 답 수와 마지막 답 일시는 변경 기록(`system`)을 빼고 셉니다. 마지막으로 고친 일시는 고치기 기록에서 읽습니다. */
         val SELECT_ROW =
             """
-            SELECT i.*, m.name AS author_name, a.name AS app_name,
+            SELECT i.*, m.name AS author_name, m.employee_no AS author_employee_no, m.department AS author_department, a.name AS app_name,
                    (SELECT count(*) FROM inquiry_reply r WHERE r.inquiry_id = i.inquiry_id AND NOT r.system) AS reply_count,
-                   (SELECT max(r.created_at) FROM inquiry_reply r WHERE r.inquiry_id = i.inquiry_id AND NOT r.system) AS last_replied_at
+                   (SELECT max(r.created_at) FROM inquiry_reply r WHERE r.inquiry_id = i.inquiry_id AND NOT r.system) AS last_replied_at,
+                   (SELECT max(r.created_at) FROM inquiry_reply r
+                    WHERE r.inquiry_id = i.inquiry_id AND r.system AND r.content = '$INQUIRY_EDIT_RECORD') AS edited_at
             FROM inquiry i JOIN member m ON m.member_id = i.author_id LEFT JOIN app a ON a.app_id = i.app_id
             """.trimIndent()
     }
@@ -241,6 +283,8 @@ data class InquiryRow(
     val inquiryId: Long,
     val authorId: Long,
     val authorName: String,
+    val authorEmployeeNo: String?,
+    val authorDepartment: String?,
     val appId: Long?,
     val appName: String?,
     val type: InquiryType,
@@ -255,18 +299,22 @@ data class InquiryRow(
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
     val closedAt: OffsetDateTime?,
+    val editedAt: OffsetDateTime?,
 )
 
 data class InquiryLockRow(
     val authorId: Long,
     val type: InquiryType,
     val status: InquiryStatus,
+    val source: InquirySource,
 )
 
 data class InquiryReplyRow(
     val replyId: Long,
     val authorId: Long,
     val authorName: String,
+    val authorEmployeeNo: String?,
+    val authorDepartment: String?,
     val authorAdmin: Boolean,
     val content: String,
     val system: Boolean,

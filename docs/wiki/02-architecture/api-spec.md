@@ -826,14 +826,14 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달하는 배포 포털 게시판입니다. 화면은 [INQ-01~03](../01-project/screens.md#inq-01-문의-목록), 기능은 [기능 명세 「문의」](../01-project/feature-spec.md#문의)에 있습니다.
 
-- **저장**: 문의 한 건은 `inquiry`, 답과 분류 · 상태 변경 기록은 `inquiry_reply`에 둡니다([db-changes 0021](db-changes/0021-2026-11-03-inquiry.md)). 기록을 남기려고 글 고치기 · 지우기 API는 두지 않습니다.
+- **저장**: 문의 한 건은 `inquiry`, 답과 분류 · 상태 변경 기록은 `inquiry_reply`에 둡니다([db-changes 0021](db-changes/0021-2026-11-03-inquiry.md)). 작성자는 종료 전까지 글을 고칠 수 있고(INQ-07, S15P31A406-490), 고친 사실은 변경 기록으로 남기되 이전 내용은 보관하지 않습니다. 지우기 API는 두지 않습니다.
 - **문의 번호 · 링크**: `inquiryId`가 문의 번호이고 화면은 「문의 #123」으로 씁니다. 상세 응답의 `portalUrl`은 포털 상세 주소(`MCP_PORTAL_URL` + `/inquiries/{inquiryId}`)입니다.
 - **분류**: `inquiryType` 하나만 받고 `category`는 응답에만 둡니다. 보안(`SECURITY`): `SECURITY_INCIDENT` · `SECURITY_POLICY` / 배포 플랫폼(`PLATFORM`): `LOGIN_ACCESS` · `APP_SETUP` · `DEVELOP_CHECK` · `DEV_DEPLOY` · `PUBLISH_REVIEW` · `APP_RUNTIME` · `PLATFORM_POLICY` / 데이터(`DATA`): `DATA_CONNECTION` · `DATA_PROVISION` · `DATA_POLICY` / 기타 · 분류 어려움(`OTHER`): `OTHER` · `TRIAGE_NEEDED`.
 - **열람**: 로그인한 사용자는 모두 문의 목록 · 상세를 봅니다. 단, `SECURITY_INCIDENT`(보안 사고 · 접근 통제 이상) 문의는 작성자와 관리자(`ADMIN`)만 보고, 다른 사용자에게는 목록에서 빼고 상세는 없는 문의처럼 ERR-INQ-01(404)입니다. 관리자가 유형을 바꾸면 바뀐 유형으로 판단합니다.
-- **쓰기 권한**: 답 달기(INQ-04)는 작성자와 관리자, 닫기(INQ-05)는 작성자, 처리(INQ-06)는 관리자만 합니다. 그 밖의 사람이 부르면 ERR-COMMON-03(403)입니다. 승인자는 현업자와 같습니다.
+- **쓰기 권한**: 답 달기(INQ-04)는 작성자와 관리자, 닫기(INQ-05) · 고치기(INQ-07)는 작성자, 처리(INQ-06)는 관리자만 합니다. 그 밖의 사람이 부르면 ERR-COMMON-03(403)입니다. 승인자는 현업자와 같습니다.
 - **입력**: `title` 1~100자, `content` 1~4000자(앞뒤 공백 제외), `errorCode` 50자 이하, `errorMessage` 300자 이하 한 줄(줄바꿈이 있으면 ERR-COMMON-01). `projectId`는 내가 담당한 앱만 고를 수 있고(관리자는 모든 앱) 아니면 ERR-INQ-04, 없거나 폐기된 앱이면 ERR-PROJ-01입니다.
 - **접수 경로**: MCP 도구로 부르면 `source`가 `MCP`, 포털에서 부르면 `PORTAL`입니다.
-- **중복 접수**: 같은 작성자에게 종료되지 않은(`CLOSED`가 아닌) 문의 중 `inquiryType` · `projectId` · `title`(앞뒤 공백 제외)이 같은 것이 있으면 새로 만들지 않고 그 문의를 `200 OK`와 `duplicated: true`로 돌려줍니다. 새로 만들면 `201 Created`, `duplicated: false`입니다. MCP 재시도로 같은 요청이 두 번 와도 한 건만 생깁니다.
+- **중복 접수**: 같은 작성자에게 종료되지 않은(`CLOSED`가 아닌) 문의 중 `inquiryType` · `projectId` · `title`(앞뒤 공백 제외)이 같은 것이 있으면 새로 만들지 않고 그 문의를 `200 OK`와 `duplicated: true`로 돌려줍니다. 새로 만들면 `201 Created`, `duplicated: false`입니다. MCP 재시도로 같은 요청이 두 번 와도 한 건만 생깁니다. 고치기(INQ-07)로 내 다른 열린 문의와 같아지면 저장하지 않고 ERR-INQ-05(409)이며, `error.fields`의 `title` 사유에 그 문의 번호를 적습니다.
 - **상태**: `RECEIVED`(접수) → `IN_PROGRESS`(처리 중) → `NEED_INFO`(추가 정보 요청) · `ANSWERED`(답변 완료) → `CLOSED`(종료).
 
   | 누가 | 동작 | 상태 |
@@ -843,9 +843,10 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
   | 관리자 | `IN_PROGRESS` · `CLOSED`로 바꾸기(INQ-06) | 답 없이도 됨 |
   | 작성자 | 답 달기(INQ-04) | `NEED_INFO` · `ANSWERED`면 `IN_PROGRESS` |
   | 작성자 | 닫기(INQ-05) | `CLOSED` |
+  | 작성자 | 고치기(INQ-07) | 그대로 |
 
-  `CLOSED`가 되면 `closedAt`을 기록하고 다시 열 수 없습니다. 종료된 문의에 답 · 상태 · 분류를 바꾸면 ERR-INQ-02입니다. 자동 종료는 없습니다.
-- **변경 기록**: 관리자가 문의 유형이나 상태를 바꾸면 `inquiry_reply`에 `system: true` 기록(「문의 유형을 확인용 배포에서 공개 요청 · 심사로 바꿨습니다」, 「상태를 답변 완료로 바꿨습니다」)을 그 관리자 이름으로 남깁니다.
+  `CLOSED`가 되면 `closedAt`을 기록하고 다시 열 수 없습니다. 종료된 문의에 답 · 상태 · 분류를 바꾸거나 글을 고치면 ERR-INQ-02입니다. 자동 종료는 없습니다.
+- **변경 기록**: 관리자가 문의 유형이나 상태를 바꾸면 `inquiry_reply`에 `system: true` 기록(「문의 유형을 확인용 배포에서 공개 요청 · 심사로 바꿨습니다」, 「상태를 답변 완료로 바꿨습니다」)을 그 관리자 이름으로 남깁니다. 작성자가 글을 고치면(INQ-07) 「작성자가 글을 고쳤습니다.」 기록을 작성자 이름으로 남기고, 상세의 `editedAt`이 마지막으로 고친 시각입니다(고친 적이 없으면 `null`).
 - **알림**: 플랫폼 알림(`notification`)을 같은 트랜잭션에 남기고, 외부 채널은 커밋 뒤 보냅니다(아래 외부 채널 알림 규칙).
 
   | 일 | 받는 사람 | 채널 |
@@ -853,10 +854,11 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
   | 새 문의(INQ-01, 중복은 제외) | 활성 관리자 모두 | 플랫폼 알림 + Teams |
   | 관리자 답 · 상태 변경(INQ-04 · 06) | 작성자 | 플랫폼 알림 + Outlook |
   | 작성자 답(INQ-04) | 활성 관리자 모두 | 플랫폼 알림 |
+  | 작성자 글 고치기(INQ-07) | 활성 관리자 모두 | 플랫폼 알림 |
 
   알림 제목은 「[문의 #123] {제목}」, 링크는 포털 `/inquiries/{inquiryId}`입니다. 분류만 바꾸거나 작성자가 닫으면 알리지 않습니다.
-- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`입니다. 상세(INQ-01 · 03)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"portalUrl"`, `"replies": [{ "replyId", "author": { "memberId", "name", "admin" }, "content", "system", "createdAt" }]`을 더하고, INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
-- **MCP**: 현업자가 부르고 되돌릴 수 있는 INQ-01~04만 MCP 도구로 엽니다. 닫기(INQ-05)는 되돌릴 수 없어 포털에서만, 처리(INQ-06)는 관리자 전용이라 `@McpExcluded`입니다. AI 도구의 접수 절차(초안 확인 · 동의, 대화 전체 · 비밀값 · 회사 데이터 · 로그 원문 금지)는 플러그인 쪽에서 정합니다.
+- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name", "employeeNo", "department" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`, 사번 · 부서가 없으면 그 값이 `null`입니다(S15P31A406-490). 상세(INQ-01 · 03 · 04 · 06 · 07)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"editedAt"`, `"portalUrl"`, `"replies": [{ "replyId", "author": { "memberId", "name", "employeeNo", "department", "admin" }, "content", "system", "createdAt" }]`을 더하고, INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
+- **MCP**: 현업자가 부르고 되돌릴 수 있는 INQ-01~04 · 07만 MCP 도구로 엽니다(고치기는 사용자 확인 뒤). 닫기(INQ-05)는 되돌릴 수 없어 포털에서만, 처리(INQ-06)는 관리자 전용이라 `@McpExcluded`입니다. AI 도구의 접수 절차(초안 확인 · 동의, 대화 전체 · 비밀값 · 회사 데이터 · 로그 원문 금지)는 플러그인 쪽에서 정합니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -866,6 +868,7 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | INQ-04 | 답 달기 | POST | `/api/v1/inquiries/{inquiryId}/replies` | 작성자 · 관리자 | 선택 | `add_inquiry_reply` | body: `{ "content" }`(1~4000자). 상태는 위 표대로 바뀌고, 답 쪽 상대에게 알린다. 종료된 문의면 ERR-INQ-02. |
 | INQ-05 | 문의 닫기 | POST | `/api/v1/inquiries/{inquiryId}/close` | 작성자 | 선택 | | 내 문의를 종료한다. 이미 종료됐으면 ERR-INQ-02. |
 | INQ-06 | 문의 처리 | PATCH | `/api/v1/admin/inquiries/{inquiryId}` | 관리자 | 선택 | | body: `{ "status"?, "inquiryType"?, "reply"? }`(하나 이상). 상태 · 문의 유형 변경과 답을 한 번에 남기고 상세를 돌려준다. |
+| INQ-07 | 문의 고치기 | PATCH | `/api/v1/inquiries/{inquiryId}` | 작성자 | 선택 | `update_inquiry` | body는 INQ-01과 같고 보낸 값으로 모두 바꾼다(선택 항목을 빼면 비움). 입력 검증 · 관련 앱 규칙도 INQ-01과 같다. 상태는 그대로이고, 변경 기록을 남기며 관리자에게 알린다. 종료된 문의면 ERR-INQ-02, 내 다른 열린 문의와 같아지면 ERR-INQ-05. |
 
 ### 알림 · 거버넌스 RAG
 
@@ -976,11 +979,13 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환. 배포 플랫폼은 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱의 개발 배포(DEP-01)·공개 배포 요청(DEP-02)·승인(APR-03)에 씁니다(문구: 운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.). 중단을 마친(`STOPPED`) 앱은 거절하지 않습니다(S15P31A406-399). 담당자 운영 중지(PROJ-16)도 운영 관리 작업이 진행 중이면 이 코드로 거절합니다(S15P31A406-240). |
 | ERR-SVC-02 | 409 | 연장 대상이 아닌 서비스입니다. | 소유자가 연장을 요청했는데 서비스가 비활성이 아닙니다. 중지가 이미 시작됐거나 중지된 서비스는 ERR-SVC-01입니다. |
 | ERR-SVC-04 | 409 | 실패한 release를 정리하지 않았습니다. | 운영 관리 실패한 release 정리(OPS-21)를 배포 플랫폼이 거절했습니다. `fields`에 배포 플랫폼 오류 코드(ERR-DEP-15·16 등)와 이유를 담습니다(S15P31A406-399). |
+| ERR-SVC-05 | 409 | 앞 단계가 아직 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요. | 배포 플랫폼의 중단·최종 삭제 내부 계약(INT-09·12)이 실패가 아니라 앞 단계(확인용 배포 종료, Argo CD의 실행 정지·자원 제거 반영, Namespace 삭제)를 기다리는 중입니다. `fields`의 `state`에 대기 이유를 담습니다. 운영 관리는 WARN으로 남기고 그 단계를 다시 시도합니다(S15P31A406-501). |
 | ERR-NOTI-01 | 404 | 요청한 알림을 찾을 수 없습니다. | notificationId에 해당하는 내 알림이 없습니다. |
 | ERR-INQ-01 | 404 | 요청한 문의를 찾을 수 없습니다. | inquiryId에 해당하는 문의가 없거나, 남이 쓴 보안 사고 · 접근 통제 이상 문의입니다(INQ-03~06). |
-| ERR-INQ-02 | 409 | 종료된 문의입니다. 새 문의를 써 주세요. | 종료된 문의에 답을 달거나(INQ-04), 다시 닫거나(INQ-05), 상태 · 분류를 바꾸려 했습니다(INQ-06). |
+| ERR-INQ-02 | 409 | 종료된 문의입니다. 새 문의를 써 주세요. | 종료된 문의에 답을 달거나(INQ-04), 다시 닫거나(INQ-05), 상태 · 분류를 바꾸거나(INQ-06), 글을 고치려 했습니다(INQ-07). |
 | ERR-INQ-03 | 400 | 이 상태로 바꾸려면 답을 함께 남겨 주세요. | INQ-06에서 `NEED_INFO` · `ANSWERED`로 바꾸며 `reply`가 없습니다. |
-| ERR-INQ-04 | 403 | 내가 만든 앱만 문의에 연결할 수 있습니다. | INQ-01의 `projectId`가 내가 담당한 앱이 아닙니다(관리자는 모든 앱). |
+| ERR-INQ-04 | 403 | 내가 만든 앱만 문의에 연결할 수 있습니다. | INQ-01 · 07의 `projectId`가 내가 담당한 앱이 아닙니다(관리자는 모든 앱). |
+| ERR-INQ-05 | 409 | 같은 문의가 이미 있습니다. | INQ-07로 고친 문의 유형 · 관련 앱 · 제목이 내 다른 열린 문의와 같습니다. `error.fields`의 `title` 사유에 그 문의 번호가 있습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |
@@ -1051,6 +1056,7 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 - 모두 `X-Operation-Id`로 현재 시작 이벤트 ID를 전달합니다. INT-09·10은 STOP, INT-11은 RESTART·RESTORE, INT-12는 DISPOSE와 일치해야 합니다. 앱별 세션 잠금으로 중복 요청을 직렬화하고 늦게 도착한 이전 작업 ID는 409 ERR-SVC-01로 거절합니다.
 - INT-10·11 본문은 `{backupKey}`입니다. 복구에는 공백 아닌 키가 필수입니다. 삭제는 ACTIVE DB가 있으면 이번 중단 작업이 만든 `stopped/{projectId}/{operationId}.dump`만 받고, 만드는 중(CREATING)인 DB만 있으면 키 없이 지웁니다. 복구의 앱 경계는 `stopped/{projectId}/` 또는 이전 `backup/{projectId}/`로 확인합니다. 새 백업은 공개 DB 우선, 공개 전이면 테스트 DB입니다.
 - 성공 204, 입력 누락 400 ERR-COMMON-01, 앱 없음 404 ERR-PROJ-01, 작업 불일치 409 ERR-SVC-01입니다. 외부 실패·미반영은 성공 응답으로 숨기지 않습니다. 운영 관리가 열린 작업을 재시도합니다.
+- 앞 단계가 아직 반영되지 않아 다시 부르면 되는 대기는 409 ERR-SVC-05이고 `fields`의 `state`에 이유를 담습니다(S15P31A406-501). INT-09는 확인용 배포가 진행 중일 때(「확인용 배포 종료를 기다립니다」)와 Argo CD가 실행 정지(replicas 0)를 아직 반영하지 않았을 때(「실행 정지가 아직 반영되지 않았습니다」), INT-12는 Argo CD가 앱 Application을 아직 지우는 중일 때(「Argo CD가 앱 자원을 아직 제거하고 있습니다」)와 Namespace가 아직 지워지는 중일 때(「앱 Namespace 삭제가 아직 끝나지 않았습니다」)입니다. 배포 플랫폼은 WARN 한 줄(경로·이유, 스택 없음)만 남기고, 운영 관리는 그 단계를 WARN 한 줄로 남긴 뒤 지금처럼 다시 시도합니다. ECR·Argo CD·클러스터 조회 실패, 백업 검증 실패, 설정 오류 같은 진짜 실패는 지금처럼 500 ERR-COMMON-05(서버 로그 ERROR·traceId)나 502이고, 운영 관리도 ERROR와 스택으로 남깁니다.
 - INT-03 실행 변경·INT-05 심사 취소 본문에 `operationId`를 추가합니다. 진행 중 작업이 있으면 시작 ID를 요구하고 검증합니다. 작업이 없는 이전 호출 계약만 ID 생략을 허용합니다.
 - 최종 삭제는 이관 저장소·다른 앱의 이미지 참조를 보존합니다. 앱 빌드·Jenkins Job·배포 정의·설정·Namespace·남은 DB·역할·Pod Identity·GitLab·ECR·S3 백업·정적 파일·썸네일의 전용 자원을 정리합니다. S3는 객체 버전·삭제 마커까지 제거합니다.
 - 운영 관리 LC-03은 `DELETE /api/v1/admin/services/{projectId}`, 관리자·사유 필수·중단 앱 대상·202 DISPOSE입니다. `allowedActions`에 DELETE가 추가됩니다. OPS-07은 DB 복원과 동일 digest 기동을 포함하는 중단 복구이며, 신규 삭제 앱은 복구할 수 없습니다. 이전 LC-04는 과거 비활성 앱의 복구 기한만 유지합니다.

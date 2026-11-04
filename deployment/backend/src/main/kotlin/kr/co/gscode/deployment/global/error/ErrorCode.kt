@@ -42,6 +42,7 @@ enum class ErrorCode(
     INQUIRY_CLOSED(HttpStatus.CONFLICT, "ERR-INQ-02", "종료된 문의입니다. 새 문의를 써 주세요."),
     INQUIRY_REPLY_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-INQ-03", "이 상태로 바꾸려면 답을 함께 남겨 주세요."),
     INQUIRY_APP_NOT_OWNED(HttpStatus.FORBIDDEN, "ERR-INQ-04", "내가 만든 앱만 문의에 연결할 수 있습니다."),
+    INQUIRY_DUPLICATED(HttpStatus.CONFLICT, "ERR-INQ-05", "같은 문의가 이미 있습니다."),
 
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),
@@ -93,6 +94,11 @@ enum class ErrorCode(
         HttpStatus.CONFLICT,
         "ERR-SVC-01",
         "운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.",
+    ),
+    APP_LIFECYCLE_PENDING(
+        HttpStatus.CONFLICT,
+        "ERR-SVC-05",
+        "앞 단계가 아직 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
     ),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
 

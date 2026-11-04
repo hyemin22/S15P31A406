@@ -11,6 +11,9 @@ trim_trailing_whitespace = true
 [*.{kt,kts}]
 indent_size = 4
 
+[tools/tray-host/**/*.cs]
+indent_size = 4
+
 [*.md]
 trim_trailing_whitespace = false
 

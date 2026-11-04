@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync } from 'node:fs'
 
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin, type UserConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
@@ -38,9 +38,50 @@ function errorPagePreview(): Plugin {
   }
 }
 
+// 운영 연결 모드(npm run dev:prod, S15P31A406-502): 운영 백엔드와 운영 로그인을 그대로 씁니다. 저장 · 삭제가 운영 데이터를 바꿉니다.
+// hosts 파일의 local.gscode.co.kr(127.0.0.1)로 열어 auth.gscode.co.kr과 같은 사이트가 되므로 운영 로그인 쿠키가 그대로 갑니다.
+// 운영 인증 서버는 이 주소의 5173(포털) · 5174(운영 관리)만 받습니다(platform-apps global.localDevOrigins). 절차는 .claude/skills/local-prod-frontend.
+const PROD_LOCAL_HOST = 'local.gscode.co.kr'
+const PROD_PORTAL = 'https://gscode.co.kr'
+
 // https://vite.dev/config/
-export default defineConfig(({ mode, command }) => {
+export default defineConfig(({ mode, command }): UserConfig => {
   const env = loadEnv(mode, process.cwd(), ['LOCAL_TLS_', 'OPS_', 'VITE_'])
+  const prodBackend = command === 'serve' && mode === 'prod'
+  if (prodBackend) {
+    return {
+      cacheDir: fileURLToPath(new URL('./node_modules/.vite-dev', import.meta.url)),
+      plugins: [vue(), vueDevTools()],
+      resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+      define: {
+        'import.meta.env.VITE_AUTH_BASE_URL': JSON.stringify('https://auth.gscode.co.kr'),
+        'import.meta.env.VITE_OPS_URL': JSON.stringify(`https://${PROD_LOCAL_HOST}:5174`),
+      },
+      server: {
+        host: '127.0.0.1',
+        port: 5173,
+        strictPort: true,
+        allowedHosts: [PROD_LOCAL_HOST],
+        https: {
+          cert: readFileSync(new URL('../../.local-certs/local-gscode.pem', import.meta.url)),
+          key: readFileSync(new URL('../../.local-certs/local-gscode-key.pem', import.meta.url)),
+        },
+        proxy: {
+          // 운영 Gateway가 /api를 배포 백엔드(알림은 운영 관리 백엔드)로 나눕니다. 운영 백엔드는 운영 출처만 받으므로 Origin을 바꿉니다.
+          '/api': {
+            target: PROD_PORTAL,
+            changeOrigin: true,
+            configure: (proxy) => {
+              proxy.on('proxyReq', (request) => {
+                if (request.getHeader('origin')) request.setHeader('origin', PROD_PORTAL)
+                request.removeHeader('referer')
+              })
+            },
+          },
+        },
+      },
+    }
+  }
   const authHttps = command === 'serve' && mode === 'https'
   return {
     // 실행 중인 개발 서버의 의존성 캐시를 빌드·테스트 작업이 덮어쓰지 않게 분리합니다.
