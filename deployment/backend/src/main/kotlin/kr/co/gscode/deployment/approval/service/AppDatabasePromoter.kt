@@ -30,6 +30,7 @@ import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.releasetag.ReleaseApproved
 import kr.co.gscode.deployment.shareddata.SharedDataService
+import org.hibernate.Hibernate
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
@@ -360,7 +361,10 @@ class AppDatabasePromoter(
         quietly("Athena·오브젝트 스토리지 권한 되돌리기", publishRequestId) { dataLakeService.syncGranted(target.appId) }
     }
 
-    /** 요청한 데이터 소스입니다. 트랜잭션 밖에서 쓰도록 읽어 둡니다(이름·종류·권한만 씀). */
+    /**
+     * 요청한 데이터 소스입니다. 트랜잭션 밖에서 쓰도록 읽어 둡니다(이름·종류·권한만 씀).
+     * 요청-데이터 소스 연결은 지연 로딩이라 원소가 프록시이므로, 트랜잭션 안에서 실제 엔티티로 풀어 둡니다(S15P31A406-483).
+     */
     private fun requestedDataSources(publishRequestId: Long): List<DataSource> =
         transactionTemplate
             .execute {
@@ -368,7 +372,7 @@ class AppDatabasePromoter(
                     .findById(publishRequestId)
                     .orElse(null)
                     ?.requestedDataSources
-                    ?.toList()
+                    ?.map { Hibernate.unproxy(it, DataSource::class.java) }
             }.orEmpty()
 
     private fun migrationFailure(
