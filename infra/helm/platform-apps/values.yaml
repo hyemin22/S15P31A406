@@ -181,7 +181,7 @@ dataLake:
   uploadMaxFiles: 10000
 
 # 배포 플랫폼의 거버넌스 RAG(공개 요청 보안 검사, ADR 0044·0047·0048, gscode.rag.*). 끄면 공개 요청은 검사 없이 받고 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
-# 켜면 FAIL이어도 공개 요청을 받아 결과를 남기지만, 판정 LLM이 실패하면 공개 요청을 ERR-RAG-06으로 거절합니다. 켜는 순서는 운영 인프라 매뉴얼 10-14(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
+# 켜면 공개 요청 때 PLAN.md를 검사하고(FAIL 처리는 ADR 0047), 판정 LLM이 실패하면 공개 요청을 ERR-RAG-06으로 거절합니다. 켜는 순서는 운영 인프라 매뉴얼 10-14(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
 # 켜기 전에 운영 RDS에 DB 변경 0023(vector 확장, rag_chunk)을 적용하고, 판정 LLM key를 SSM에 등록해 secrets.deployment.ragLlmApiKey를 켭니다.
 rag:
   enabled: false

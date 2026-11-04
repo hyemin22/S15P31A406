@@ -845,7 +845,7 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 - **판정 LLM 장애**: 켜 둔 동안 판정 LLM이 멈추거나 key가 만료되면 공개 요청이 모두 ERR-RAG-06으로 거절됩니다(ADR 0047 결정 3). 장애가 길어지면 `rag.enabled`를 `false`로 바꿔 다시 배포합니다.
 - **메모리**: 켜면 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 더 씁니다. 그래서 차트는 배포 백엔드에만 힙을 768MB(`-Xmx`, 끌 때와 같은 크기)로 고정하고, 메모리 요청량을 640Mi에서 1200Mi로, 한도를 1Gi에서 1600Mi로 늘립니다(값 `rag.heap`·`rag.resources`, ADR 0044 결정 9). platform 노드에 자리가 없으면 Cluster Autoscaler가 노드를 늘리므로 비용이 늘 수 있습니다.
 
-1. **DB 변경**: 운영 RDS에 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md)(vector 확장, `rag_chunk`)과 [0025](../02-architecture/db-changes/0025-2026-11-04-publish-request-rag-result.md)(`publish_request.rag_result`)를 적용합니다. 0025는 RAG를 끈 배포 플랫폼도 공개 요청 상세를 읽을 때 조회하므로, 이 기능이 들어간 배포 플랫폼을 릴리스하기 전에 먼저 적용합니다.
+1. **DB 변경**: 운영 RDS에 [DB 변경 0023](../02-architecture/db-changes/0023-2026-11-03-governance-rag.md)(vector 확장, `rag_chunk`)과 [0025](../02-architecture/db-changes/0025-2026-11-04-publish-review-results.md)(`publish_request.trivy_result`·`rag_result`, S15P31A406-76)를 적용합니다. 0025는 RAG를 끈 배포 플랫폼도 공개 요청 상세를 읽을 때 조회하므로, 이 기능이 들어간 배포 플랫폼을 릴리스하기 전에 먼저 적용합니다.
 2. **key 등록**: 판정 LLM의 API key를 10-5 「2) 나머지 값 등록」처럼 화면·셸 기록에 남지 않게 넣습니다. 값이 없는 채로 켜면 ExternalSecret `deployment-env`가 실패해 배포 백엔드가 뜨지 못합니다.
 
    ```sh

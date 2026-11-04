@@ -3,10 +3,10 @@ package kr.co.gscode.deployment.rag
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
-/** 거버넌스 RAG(공개 요청 보안 검사, ADR 0044·0047·0048) 설정입니다. */
+/** 거버넌스 RAG(공개 요청 보안 검사, ADR 0044·0048) 설정입니다. */
 @ConfigurationProperties("gscode.rag")
 data class RagProperties(
-    /** 끄면 모델을 올리지 않고, RAG-01은 ERR-RAG-03(503)으로 답하며, 공개 요청(DEP-02)은 보안 검사 없이 받습니다(`ragResult`는 null). */
+    /** 끄면 모델을 올리지 않고, RAG-01은 ERR-RAG-03(503)으로 답하며, 공개 요청(DEP-02)은 보안 검사 없이 받습니다. */
     val enabled: Boolean = false,
     /** multilingual-e5-small 모델 파일(`model_quantized.onnx`, `tokenizer.json`)이 있는 폴더입니다. 이미지에는 `/app/models/e5-small`에 들어 있습니다. */
     val modelDir: String = "/app/models/e5-small",

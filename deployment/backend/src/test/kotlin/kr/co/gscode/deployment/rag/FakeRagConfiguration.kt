@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Bean
 
 /**
  * 통합 테스트의 거버넌스 RAG입니다. 모델 파일 없이 [FakeEmbeddingModel]로 임베딩하고, 판정 LLM은 [FakePlanSecurityLlm]으로 바꿉니다.
- * RAG를 켠 테스트는 컨텍스트가 뜰 때 리소스의 정책 문서가 가짜 벡터로 DB에 들어갑니다.
+ * test 프로필은 RAG를 켜 두므로(application-test.yaml), 컨텍스트가 뜰 때 리소스의 정책 문서가 가짜 벡터로 DB에 들어갑니다.
  */
 @TestConfiguration(proxyBeanMethods = false)
 class FakeRagConfiguration {

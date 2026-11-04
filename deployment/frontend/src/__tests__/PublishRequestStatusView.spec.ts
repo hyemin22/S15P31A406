@@ -13,7 +13,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import type { PublishRequestDetail } from '../api/publishRequest'
 import { imageVersion } from '../api/publishRequest'
-import type { RagResult } from '../api/ragResult'
 import router from '../router'
 import PublishRequestStatusView from '../views/PublishRequestStatusView.vue'
 
@@ -309,70 +308,6 @@ describe('PublishRequestStatusView', () => {
     expect(wrapper.findAll('nav[aria-label="위치"] a').map((link) => link.text())).toEqual([
       '앱 만들기',
     ])
-  })
-})
-
-describe('PublishRequestStatusView 거버넌스 보안 검사', () => {
-  const FAILED: RagResult = {
-    status: 'FAIL',
-    checkedAt: '2026-10-13T11:02:05+09:00',
-    commitSha: 'abc1234',
-    features: [
-      { name: '판매량 조회', verdict: 'PASS', description: null, suggestion: null, citations: [] },
-      {
-        name: '직원 연락처 엑셀 내보내기',
-        verdict: 'FAIL',
-        description: '개인정보를 파일로 내보내는데 접근 권한 제한이 없습니다.',
-        suggestion: null,
-        citations: [],
-      },
-    ],
-  }
-
-  async function mountWithResult(ragResult: RagResult | null) {
-    const wrapper = await mountStatus(
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(jsonResponse(200, { data: { ...PENDING, ragResult } })),
-    )
-    return wrapper.find('[data-testid="rag-result"]')
-  }
-
-  it('FAIL이면 승인자가 함께 본다고 알리고, FAIL 기능과 통과한 기능 수를 보여 준다', async () => {
-    const card = await mountWithResult(FAILED)
-
-    expect(card.find('[data-testid="rag-result-fail"]').text()).toBe(
-      '보안 검사에서 확인이 필요한 기능이 있어 승인자가 함께 봅니다.',
-    )
-    expect(card.text()).toContain('AI가 회사 보안 문서를 근거로 만든 결과입니다')
-    const features = card.findAll('[data-testid="rag-result-feature"]')
-    expect(features).toHaveLength(1)
-    expect(features[0]!.text()).toContain('직원 연락처 엑셀 내보내기')
-    expect(card.text()).not.toContain('수정 제안')
-    expect(card.text()).toContain('확인할 점이 없는 기능 1개')
-  })
-
-  it('PASS면 「확인이 필요한 기능이 없습니다」를 보여 준다', async () => {
-    const card = await mountWithResult({
-      ...FAILED,
-      status: 'PASS',
-      features: [FAILED.features[0]!],
-    })
-
-    expect(card.find('[data-testid="rag-result-fail"]').exists()).toBe(false)
-    expect(card.text()).toContain('확인이 필요한 기능이 없습니다.')
-  })
-
-  it('검사할 기능이 없으면 따로 알린다', async () => {
-    const card = await mountWithResult({ ...FAILED, status: 'PASS', features: [] })
-
-    expect(card.text()).toContain('기획서에서 검사할 기능을 찾지 못했습니다.')
-  })
-
-  it('보안 검사를 하지 않은 요청이면 짧게 알린다', async () => {
-    const card = await mountWithResult(null)
-
-    expect(card.text()).toBe('보안 검사를 하지 않은 요청입니다.')
   })
 })
 

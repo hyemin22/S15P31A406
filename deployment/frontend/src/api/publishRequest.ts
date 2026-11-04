@@ -4,7 +4,6 @@ import type { AccessScope, AccessScopeRequest } from './accessScope'
 import type { ApprovalStatus, PromotionStep } from './approval'
 import type { DataSourcePermission, DataSourceTarget } from './dataSource'
 import { get, post } from './http'
-import type { RagResult } from './ragResult'
 
 export interface PublishRequestMember {
   memberId: number
@@ -57,8 +56,6 @@ export interface PublishRequestDetail {
   promotionStep?: PromotionStep | null
   /** 전환 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림) */
   promotionError?: string | null
-  /** 거버넌스 보안 검사 결과. FAIL이어도 요청은 저장되고 승인자가 함께 봅니다. 보안 검사를 하지 않은 요청이면 null */
-  ragResult?: RagResult | null
 }
 
 /** DEP-02 본문. 공개 범위는 요청마다 새로 고르고, 인증 설정은 받지 않습니다(회사 계정 로그인). */
@@ -81,8 +78,6 @@ export interface ReleaseRequested {
   dataSourceIds: number[]
   accessScope?: AccessScope | null
   requestedAt: string
-  /** 저장 전에 한 거버넌스 보안 검사 결과. RAG가 꺼진 서버면 null */
-  ragResult?: RagResult | null
 }
 
 /** DEP-02 공개 배포 요청. 업데이트도 항상 승인을 거칩니다. */

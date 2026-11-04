@@ -17,7 +17,6 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
-import RagResultPanel from '@/components/publish/RagResultPanel.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -200,12 +199,9 @@ onMounted(async () => {
       </div>
 
       <div class="approval-review__column">
-        <!-- 공개 요청 저장 전에 기획서를 회사 보안 문서 기준으로 검사한 결과입니다. FAIL이어도 승인할 수 있습니다(ADR 0047 결정 3). -->
-        <SectionCard title="거버넌스 보안 검사">
-          <template #actions>
-            <StatusBadge tone="neutral">참고용</StatusBadge>
-          </template>
-          <RagResultPanel :result="detail.ragResult" />
+        <SectionCard title="검사 결과">
+          <!-- 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 이 카드에 보여 줍니다. -->
+          <p class="approval-review__muted">아직 검사 결과를 받지 않았습니다.</p>
         </SectionCard>
 
         <SectionCard v-if="isPending" title="판정">

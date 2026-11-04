@@ -14,7 +14,6 @@ import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
-import RagResultPanel from '@/components/publish/RagResultPanel.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -269,12 +268,6 @@ onMounted(load)
             <p v-if="detail.promotionError" class="hp-pre request-status__promotion-error">
               {{ detail.promotionError }}
             </p>
-          </x-box>
-        </x-page-contents>
-
-        <x-page-contents>
-          <x-box title="거버넌스 보안 검사">
-            <RagResultPanel :result="detail.ragResult" />
           </x-box>
         </x-page-contents>
 

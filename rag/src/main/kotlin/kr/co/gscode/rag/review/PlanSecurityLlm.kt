@@ -3,8 +3,8 @@ package kr.co.gscode.rag.review
 /**
  * 기획서 보안 검토에 쓰는 LLM입니다(ADR 0044 결정 4). 모델·프롬프트·호출 방식은 구현이 정합니다.
  * 운영 구현은 OpenAI 호환 API를 부르는 [kr.co.gscode.rag.llm.OpenAiPlanSecurityLlm]입니다(S15P31A406-447, ADR 0048).
- * 검색어는 플랫폼이 만들고(tool calling 없음), 출력은 플랫폼이 [OpinionValidator]로 검증합니다.
- * 부를 수 없거나 실패하면 예외를 던집니다. 플랫폼은 판정하지 못한 것으로 보고 공개 요청을 받지 않습니다(ERR-RAG-06, ADR 0047 결정 3).
+ * 검색어는 플랫폼이 만들고(tool calling 없음), 출력은 플랫폼이 [VerdictValidator]로 검증합니다.
+ * 부를 수 없거나 실패하면 예외를 던집니다. 플랫폼은 판정하지 못한 것으로 보고 공개 요청을 받지 않습니다.
  */
 interface PlanSecurityLlm {
     /** PLAN.md에서 기능마다 보안 관련 사실(관심사)을 뽑습니다. [projectType]은 템플릿 종류(frontend, fullstack)입니다. */
@@ -13,7 +13,7 @@ interface PlanSecurityLlm {
         projectType: String,
     ): List<PlanFeature>
 
-    /** 기능별 사실과 정책 조각만 근거로 의견을 내거나 내지 않습니다. 근거로 든 조각이 없는 의견은 플랫폼이 버립니다. */
+    /** 기능별 사실과 정책 조각만 근거로 판정합니다. 근거로 든 조각이 없으면 PASS입니다. */
     fun judge(evidence: List<FeatureEvidence>): List<Judgment>
 }
 

@@ -22,7 +22,6 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
-import kr.co.gscode.deployment.rag.RagResultStore
 import kr.co.gscode.deployment.releasetag.ReleaseApproved
 import kr.co.gscode.deployment.shareddata.SharedDataService
 import org.springframework.context.ApplicationEventPublisher
@@ -52,7 +51,6 @@ class ApprovalService(
     private val sharedDataService: SharedDataService,
     private val dataLakeService: DataLakeService,
     private val eventPublisher: ApplicationEventPublisher,
-    private val ragResultStore: RagResultStore,
 ) {
     /**
      * APR-01 승인 목록. 승인 대기만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 보여 줍니다.
@@ -91,12 +89,7 @@ class ApprovalService(
         val request =
             publishRequestRepository.findByIdOrNull(publishRequestId)
                 ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
-        return ApprovalDetailResponse.of(
-            request,
-            publishRequestRepository.findPreviousApproval(request),
-            addresses,
-            ragResultStore.find(publishRequestId),
-        )
+        return ApprovalDetailResponse.of(request, publishRequestRepository.findPreviousApproval(request), addresses)
     }
 
     /**

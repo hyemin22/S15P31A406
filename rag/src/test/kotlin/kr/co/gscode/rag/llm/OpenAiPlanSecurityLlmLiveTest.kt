@@ -5,10 +5,12 @@ import kr.co.gscode.rag.embedding.E5EmbeddingModel
 import kr.co.gscode.rag.embedding.RagEmbedder
 import kr.co.gscode.rag.review.Concern
 import kr.co.gscode.rag.review.FeatureEvidence
+import kr.co.gscode.rag.review.FeatureResult
 import kr.co.gscode.rag.review.Judgment
 import kr.co.gscode.rag.review.PlanFeature
 import kr.co.gscode.rag.review.PlanReviewer
 import kr.co.gscode.rag.review.PlanSecurityLlm
+import kr.co.gscode.rag.review.Verdict
 import kr.co.gscode.rag.search.PolicyLookup
 import kr.co.gscode.rag.store.PolicyChunk
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -52,7 +54,7 @@ class OpenAiPlanSecurityLlmLiveTest {
             val outcome = PlanReviewer(llm, lookup, timeout = Duration.ofMinutes(5)).review(PLAN, "fullstack")
 
             val elapsed = Duration.ofNanos(System.nanoTime() - started)
-            writeReport(settings, elapsed, llm, outcome.items)
+            writeReport(settings, elapsed, llm, outcome.result, outcome.items)
             assertTrue(llm.features.isNotEmpty(), "기획서에서 기능을 하나도 찾지 못했습니다.")
             assertTrue(llm.features.any { it.concerns.isNotEmpty() }, "보안 관심사를 하나도 찾지 못했습니다.")
             assertTrue(outcome.items.map { it.featureId } == llm.features.map { it.featureId })
@@ -135,7 +137,8 @@ class OpenAiPlanSecurityLlmLiveTest {
         settings: OpenAiChatSettings,
         elapsed: Duration,
         llm: RecordingLlm,
-        items: List<kr.co.gscode.rag.review.FeatureResult>,
+        result: Verdict,
+        items: List<FeatureResult>,
     ) {
         val report =
             buildString {
@@ -163,18 +166,15 @@ class OpenAiPlanSecurityLlmLiveTest {
                 }
                 appendLine()
                 appendLine("## ③ LLM 판정 원본")
-                llm.judgments.forEach { appendLine("- ${it.featureId}: ${it.opinion ?: "의견 없음"}") }
+                llm.judgments.forEach { appendLine("- ${it.featureId}: ${it.verdict} ${it.finding} (근거 조각 ${it.citedChunkIds})") }
                 appendLine()
-                appendLine("## ④ 검증 후 최종 의견")
+                appendLine("## ④ 검증 후 최종 판정 (전체 $result)")
                 items.forEach { item ->
-                    val opinion = item.opinion
-                    if (opinion == null) {
-                        appendLine("- ${item.featureId} ${item.featureName}: 의견 없음")
-                    } else {
-                        appendLine("- ${item.featureId} ${item.featureName}")
-                        appendLine("  - 설명: ${opinion.finding}")
-                        appendLine("  - 수정 제안: ${opinion.suggestion ?: "-"}")
-                        appendLine("  - 근거: ${opinion.citations.joinToString { "${it.documentTitle} › ${it.heading}" }}")
+                    appendLine("- ${item.featureId} ${item.featureName}: ${item.verdict}")
+                    appendLine("  - 설명: ${item.finding}")
+                    if (item.verdict == Verdict.FAIL) {
+                        appendLine("  - 수정 제안: ${item.suggestion ?: "-"}")
+                        appendLine("  - 근거: ${item.citations.joinToString { "${it.documentTitle} › ${it.heading}" }}")
                     }
                 }
             }

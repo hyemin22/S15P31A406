@@ -1,12 +1,12 @@
 package kr.co.gscode.rag.llm
 
 import kr.co.gscode.rag.review.Concern
-import kr.co.gscode.rag.review.DraftOpinion
 import kr.co.gscode.rag.review.FeatureEvidence
 import kr.co.gscode.rag.review.Judgment
 import kr.co.gscode.rag.review.PlanFeature
 import kr.co.gscode.rag.review.PlanSecurityLlm
 import kr.co.gscode.rag.review.SecurityTopic
+import kr.co.gscode.rag.review.Verdict
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -18,11 +18,11 @@ import tools.jackson.databind.json.JsonMapper
  * 작은 모델은 JSON을 자주 틀리게 내므로 너그럽게 읽습니다.
  * - 코드 블록 표시나 앞뒤 설명을 걷어내고 처음 `{`부터 마지막 `}`까지만 읽습니다.
  * - 모르는 주제와 빈 문장은 버리고, 추출에서 기능 ID가 없으면 순서대로 `F1`, `F2`를 붙입니다. 판정에서 기능 ID가 없으면 그 판정을 버립니다.
- * - `opinion`이 객체가 아니거나 설명이 비었으면 의견 없음(null)으로 읽습니다.
+ * - 판정은 기능마다 의견 또는 `null`로 받아, 의견이 있으면 FAIL, 없으면 PASS로 바꿉니다. `opinion`이 객체가 아니거나 설명이 비었으면 의견 없음입니다.
  * - 글 길이와 개수에 상한을 둡니다.
  * - 최상위에 `features`·`judgments` 배열이 없으면 형식이 틀린 것으로 보고 [LlmCallFailedException]을 던집니다.
  *
- * 의견을 보여 줄지는 플랫폼의 [kr.co.gscode.rag.review.OpinionValidator]가 다시 정합니다.
+ * FAIL을 믿을지는 플랫폼의 [kr.co.gscode.rag.review.VerdictValidator]가 다시 정합니다(근거 조각이 없으면 PASS로 낮춤).
  */
 class OpenAiPlanSecurityLlm(
     private val chat: LlmChat,
@@ -50,18 +50,26 @@ class OpenAiPlanSecurityLlm(
         val root = readObject(chat.complete(PlanSecurityPrompts.JUDGE_SYSTEM, PlanSecurityPrompts.judgeUser(evidence)))
         return root.array("judgments").mapNotNull { node ->
             val featureId = node.text("featureId", MAX_ID_LENGTH) ?: return@mapNotNull null
-            Judgment(featureId, toOpinion(node.path("opinion")))
+            toJudgment(featureId, node.path("opinion"))
         }
     }
 
-    /** `opinion`이 객체이고 설명(`finding`)이 있을 때만 의견입니다. null·빈 설명·다른 모양은 의견 없음입니다. */
-    private fun toOpinion(node: JsonNode): DraftOpinion? {
-        if (!node.isObject) return null
-        val finding = node.text("finding", MAX_FINDING_LENGTH) ?: return null
-        return DraftOpinion(
+    /**
+     * LLM은 기능마다 의견(`opinion`) 또는 `null`을 냅니다. 의견이 있으면 [Verdict.FAIL], 없으면 [Verdict.PASS]로 바꿉니다.
+     * `opinion`이 객체가 아니거나 설명(`finding`)이 비었으면 의견 없음입니다. 근거가 맞는지는 [kr.co.gscode.rag.review.VerdictValidator]가 다시 봅니다.
+     */
+    private fun toJudgment(
+        featureId: String,
+        opinion: JsonNode,
+    ): Judgment {
+        val finding = if (opinion.isObject) opinion.text("finding", MAX_FINDING_LENGTH) else null
+        if (finding == null) return Judgment(featureId, Verdict.PASS, NO_OPINION, null, emptyList())
+        return Judgment(
+            featureId = featureId,
+            verdict = Verdict.FAIL,
             finding = finding,
-            suggestion = node.text("suggestion", MAX_SUGGESTION_LENGTH),
-            citedChunkIds = node.arrayOrEmpty("citedChunkIds").mapNotNull(::toChunkId),
+            suggestion = opinion.text("suggestion", MAX_SUGGESTION_LENGTH),
+            citedChunkIds = opinion.arrayOrEmpty("citedChunkIds").mapNotNull(::toChunkId),
         )
     }
 
@@ -126,5 +134,8 @@ class OpenAiPlanSecurityLlm(
         const val MAX_STATEMENT_LENGTH = 300
         const val MAX_FINDING_LENGTH = 1000
         const val MAX_SUGGESTION_LENGTH = 500
+
+        /** 의견이 없는 기능(PASS)의 설명입니다. 승인 상세에 그대로 보입니다. */
+        const val NO_OPINION = "회사 보안 문서 기준으로 확인할 점이 없습니다."
     }
 }

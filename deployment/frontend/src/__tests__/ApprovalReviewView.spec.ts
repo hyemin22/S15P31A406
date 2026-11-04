@@ -12,8 +12,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import type { ApprovalDetail, ReviewResult } from '../api/approval'
-import type { RagResult, RagResultFeature } from '../api/ragResult'
-import { formatDateTime } from '../lib/format'
 import router from '../router'
 import ApprovalReviewView from '../views/ApprovalReviewView.vue'
 
@@ -357,105 +355,5 @@ describe('ApprovalReviewView', () => {
     const wrapper = await mountReview(9999)
 
     expect(wrapper.find('h1').text()).toBe('요청을 찾을 수 없습니다')
-  })
-})
-
-describe('ApprovalReviewView 거버넌스 보안 검사', () => {
-  const FAIL_FEATURE: RagResultFeature = {
-    name: '직원 연락처 엑셀 내보내기',
-    verdict: 'FAIL',
-    description: '개인정보를 파일로 내보내는데 접근 권한 제한이 없습니다.',
-    suggestion: '내보내기를 담당자 권한으로 제한하세요.',
-    citations: ['개인정보의 안전성 확보조치 기준 - 접근 권한의 관리 (고시)'],
-  }
-  const PASS_FEATURE: RagResultFeature = {
-    name: '판매량 조회',
-    verdict: 'PASS',
-    description: null,
-    suggestion: null,
-    citations: [],
-  }
-  const PASSED: RagResult = {
-    status: 'PASS',
-    checkedAt: '2026-10-20T09:00:05+09:00',
-    commitSha: 'abc1234',
-    features: [PASS_FEATURE],
-  }
-
-  async function mountWithResult(ragResult: RagResult | null) {
-    stubApi([{ ...PENDING, ragResult }])
-    const wrapper = await mountReview()
-    const card = wrapper.find('[data-testid="rag-result"]')
-    return { wrapper, card }
-  }
-
-  it('FAIL이면 맨 위에 경고를 두고, FAIL 기능의 설명 · 수정 제안 · 근거와 통과한 기능 수를 보여 준다', async () => {
-    const { wrapper, card } = await mountWithResult({
-      ...PASSED,
-      status: 'FAIL',
-      features: [PASS_FEATURE, FAIL_FEATURE, { ...PASS_FEATURE, name: '공지 보기' }],
-    })
-
-    expect(wrapper.text()).toContain('거버넌스 보안 검사')
-    const notice = card.find('[data-testid="rag-result-fail"]')
-    expect(notice.classes()).toContain('notice-box--warning')
-    expect(notice.text()).toBe('보안 검사에서 확인이 필요한 기능이 있어 승인자가 함께 봅니다.')
-    expect(card.text()).toContain('공개 여부는 승인자가 정합니다')
-    expect(card.text()).toContain(`검사 시각 ${formatDateTime(PASSED.checkedAt)}`)
-    const features = card.findAll('[data-testid="rag-result-feature"]')
-    expect(features).toHaveLength(1)
-    expect(features[0]!.text()).toContain('직원 연락처 엑셀 내보내기')
-    expect(features[0]!.text()).toContain('접근 권한 제한이 없습니다')
-    expect(features[0]!.text()).toContain('수정 제안 내보내기를 담당자 권한으로 제한하세요.')
-    expect(features[0]!.text()).toContain(
-      '근거: 개인정보의 안전성 확보조치 기준 - 접근 권한의 관리 (고시)',
-    )
-    expect(card.text()).toContain('확인할 점이 없는 기능 2개')
-    expect(card.text()).not.toContain('판매량 조회')
-  })
-
-  it('FAIL이어도 승인 버튼을 막지 않는다', async () => {
-    const { wrapper } = await mountWithResult({
-      ...PASSED,
-      status: 'FAIL',
-      features: [FAIL_FEATURE],
-    })
-
-    const approve = wrapper.findAll('button').find((button) => button.text() === '승인')
-    expect(approve?.attributes('disabled')).toBeUndefined()
-  })
-
-  it('AI가 만든 글은 HTML로 해석하지 않고 글자로 보여 준다', async () => {
-    const { card } = await mountWithResult({
-      ...PASSED,
-      status: 'FAIL',
-      features: [{ ...FAIL_FEATURE, description: '<b>굵게</b> <img src=x onerror=alert(1)>' }],
-    })
-
-    expect(card.find('b').exists()).toBe(false)
-    expect(card.find('img').exists()).toBe(false)
-    expect(card.text()).toContain('<b>굵게</b>')
-  })
-
-  it('PASS면 경고 없이 「확인이 필요한 기능이 없습니다」를 보여 준다', async () => {
-    const { card } = await mountWithResult(PASSED)
-
-    expect(card.find('[data-testid="rag-result-fail"]').exists()).toBe(false)
-    expect(card.text()).toContain('확인이 필요한 기능이 없습니다.')
-    expect(card.text()).toContain('확인할 점이 없는 기능 1개')
-    expect(card.findAll('[data-testid="rag-result-feature"]')).toHaveLength(0)
-  })
-
-  it('검사할 기능이 없으면 따로 알린다', async () => {
-    const { card } = await mountWithResult({ ...PASSED, features: [] })
-
-    expect(card.text()).toContain('기획서에서 검사할 기능을 찾지 못했습니다.')
-    expect(card.text()).not.toContain('확인이 필요한 기능이 없습니다.')
-  })
-
-  it('보안 검사를 하지 않은 요청이면 짧게 알린다', async () => {
-    const { card } = await mountWithResult(null)
-
-    expect(card.text()).toBe('보안 검사를 하지 않은 요청입니다.')
   })
 })

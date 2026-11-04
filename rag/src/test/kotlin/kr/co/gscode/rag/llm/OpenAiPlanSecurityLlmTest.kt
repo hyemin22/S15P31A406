@@ -4,11 +4,11 @@ import kr.co.gscode.rag.review.Concern
 import kr.co.gscode.rag.review.FeatureEvidence
 import kr.co.gscode.rag.review.PlanFeature
 import kr.co.gscode.rag.review.SecurityTopic
+import kr.co.gscode.rag.review.Verdict
 import kr.co.gscode.rag.store.PolicyChunk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class OpenAiPlanSecurityLlmTest {
@@ -51,7 +51,7 @@ class OpenAiPlanSecurityLlmTest {
     }
 
     @Test
-    fun `판정은 기능별 사실과 정책 조각을 넘기고, 의견 객체만 의견으로 읽는다`() {
+    fun `판정은 기능별 사실과 정책 조각을 넘기고, 의견이 있으면 FAIL, 없으면 PASS로 읽는다`() {
         val llm =
             llm(
                 """
@@ -78,10 +78,10 @@ class OpenAiPlanSecurityLlmTest {
         assertTrue(user.contains("[다운로드와 내보내기] 고객 명단을 엑셀로 내려받는다"))
         assertTrue(user.contains("<chunk id=\"7\" document=\"개인정보 보호법\" heading=\"내려받기\" platformHandled=\"true\">"))
         assertEquals(listOf("F2", "F3", "F4", "F5"), judgments.map { it.featureId })
-        val opinion = assertNotNull(judgments[0].opinion)
-        assertEquals("필요한 열만 내려받게 합니다.", opinion.suggestion)
-        assertEquals(listOf(7L, 8L), opinion.citedChunkIds)
-        assertTrue(judgments.drop(1).all { it.opinion == null })
+        assertEquals(listOf(Verdict.FAIL, Verdict.PASS, Verdict.PASS, Verdict.PASS), judgments.map { it.verdict })
+        assertEquals("필요한 열만 내려받게 합니다.", judgments[0].suggestion)
+        assertEquals(listOf(7L, 8L), judgments[0].citedChunkIds)
+        assertTrue(judgments.drop(1).all { it.suggestion == null && it.citedChunkIds.isEmpty() })
     }
 
     @Test

@@ -447,7 +447,6 @@ CREATE TABLE IF NOT EXISTS "publish_request" (
   "promotion_step_at" timestamptz,
   "promotion_error" text,
   "access_company_wide" boolean NOT NULL DEFAULT true,
-  "rag_result" jsonb,
   PRIMARY KEY ("publish_request_id"),
   CONSTRAINT "ck_publish_request_promotion" CHECK (CASE "status"
     WHEN 'PROMOTING' THEN "promotion_step" IS NOT NULL AND "promotion_step_at" IS NOT NULL
@@ -471,7 +470,6 @@ COMMENT ON COLUMN "publish_request"."promotion_step" IS '앱 DB 전환의 지금
 COMMENT ON COLUMN "publish_request"."promotion_step_at" IS '지금 단계에 들어간 일시. 단계별 제한 시간과 중단 복구에 쓴다';
 COMMENT ON COLUMN "publish_request"."promotion_error" IS '전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림). PROMOTION_FAILED일 때 필수';
 COMMENT ON COLUMN "publish_request"."access_company_wide" IS '공개 범위: 사내 전체. 부서·사용자 범위는 publish_request_access_department·publish_request_access_member. 앱의 유효 공개 범위는 가장 최근 APPROVED 요청의 값(없으면 사내 전체)';
-COMMENT ON COLUMN "publish_request"."rag_result" IS '거버넌스 RAG 결과(ADR 0047 결정 5). 공개 요청을 저장하기 전에 검사해 요청과 함께 저장한다. status(PASS·FAIL), checkedAt, commitSha(PLAN.md를 읽은 커밋), features(기능별 name·verdict(PASS·FAIL)·description·suggestion·citations). FAIL이어도 요청은 받고 승인자가 판단한다. RAG가 꺼진 서버에서 받은 요청은 NULL';
 CREATE INDEX IF NOT EXISTS "ix_publish_request_app_id" ON "publish_request" ("app_id");
 CREATE INDEX IF NOT EXISTS "ix_publish_request_requester_id" ON "publish_request" ("requester_id");
 CREATE INDEX IF NOT EXISTS "ix_publish_request_reviewer_id" ON "publish_request" ("reviewer_id");

@@ -25,8 +25,6 @@ import kr.co.gscode.deployment.publish.dto.ReleaseDeployRequest
 import kr.co.gscode.deployment.publish.dto.ReleaseRequestedResponse
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
 import kr.co.gscode.deployment.publish.repository.findPreviousApproval
-import kr.co.gscode.deployment.rag.RagResult
-import kr.co.gscode.deployment.rag.RagResultStore
 import kr.co.gscode.deployment.rollback.RollbackGuard
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
@@ -51,7 +49,6 @@ class PublishRequestService(
     private val deployManifestService: DeployManifestService,
     private val rollbackGuard: RollbackGuard,
     private val publishRequestNotifier: PublishRequestNotifier,
-    private val ragResultStore: RagResultStore,
 ) {
     /**
      * DEP-02. 소유자만 할 수 있고, 앱마다 승인 대기 요청은 하나뿐입니다(ERR-DEP-03).
@@ -65,14 +62,12 @@ class PublishRequestService(
      * (ERR-ADB-01, [ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 13절 1차 차단). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
      * 공개 범위는 요청마다 새로 고르고, 사내 전체·부서·사용자 중 하나 이상이 있어야 합니다([resolveAccessScope], S15P31A406-418).
      * 저장하면 관리자에게 알립니다. 중단된 앱이면 「복구 요청」으로 알립니다([PublishRequestNotifier], S15P31A406-444).
-     * [ragResult]는 저장하기 전에 마친 거버넌스 RAG 결과입니다(RAG가 꺼져 있으면 null). FAIL이어도 요청과 같은 트랜잭션에 저장하고 응답에 담습니다(ADR 0047 결정 3).
      */
     @Transactional
     fun request(
         memberId: Long,
         projectId: Long,
         request: ReleaseDeployRequest,
-        ragResult: RagResult? = null,
     ): ReleaseRequestedResponse {
         val app = appRepository.findByIdForUpdate(projectId) ?: throw BusinessException(ErrorCode.PROJECT_NOT_FOUND)
         val requester =
@@ -115,12 +110,11 @@ class PublishRequestService(
             } catch (e: DataIntegrityViolationException) {
                 throw pendingDuplicateError(e)
             }
-        ragResult?.let { ragResultStore.save(checkNotNull(saved.id), it) }
         publishRequestNotifier.notifyRequested(saved)
-        return ReleaseRequestedResponse.of(saved, ragResult)
+        return ReleaseRequestedResponse.of(saved)
     }
 
-    /** DEP-14 공개 배포 요청 상세. 요청 현황 화면과 MCP가 상태·승인자 의견·거버넌스 RAG 결과를 볼 때 씁니다. */
+    /** DEP-14 공개 배포 요청 상세. 요청 현황 화면과 MCP가 상태·승인자 의견을 볼 때 씁니다. */
     fun get(publishRequestId: Long): PublishRequestResponse =
         publishRequestRepository.findByIdOrNull(publishRequestId)?.let(::toResponse)
             ?: throw BusinessException(ErrorCode.DEPLOYMENT_NOT_FOUND)
@@ -195,12 +189,7 @@ class PublishRequestService(
     )
 
     private fun toResponse(request: PublishRequest) =
-        PublishRequestResponse.of(
-            request,
-            publishRequestRepository.findPreviousApproval(request),
-            addresses,
-            ragResultStore.find(checkNotNull(request.id)),
-        )
+        PublishRequestResponse.of(request, publishRequestRepository.findPreviousApproval(request), addresses)
 
     /** 앱 행을 잠가 먼저 막지만, 그래도 승인 대기 요청이 겹치면 DB의 부분 UNIQUE 제약 위반을 409로 바꿉니다. */
     private fun pendingDuplicateError(e: DataIntegrityViolationException): Exception {
