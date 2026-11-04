@@ -292,6 +292,35 @@ guardrail-tests:
           - infra/jenkins/ci/{build,test,verify}.sh
           - infra/jenkins/ci/checks/structure.sh
 
+# --- Jenkins 앱 파이프라인: 단계 스크립트(Verify·Lint·Security Scan 판정, 공개 요청 보안 검사 Job)와 결과 수집 테스트 ----
+# docker·curl은 가짜로 바꾸고 Trivy·Lint 도구 결과는 고정한 JSON으로 줍니다(ADR 0047). 템플릿의 Lint 설정이 바뀌면
+# Jenkins의 허용 목록(infra/jenkins/ci/lint-config.sha256)과 맞는지도 이 잡이 봅니다.
+jenkins-ci-tests:
+  tags: *light-runner
+  stage: verify
+  image: debian:bookworm-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git jq ca-certificates >/dev/null
+  script:
+    - bash infra/jenkins/tests/ci_test.sh
+  rules:
+    - changes:
+        paths:
+          - infra/jenkins/**/*
+          - development-guardrail/templates/**/*
+
+jenkins-pipeline-report-test:
+  tags: *light-runner
+  stage: verify
+  image: groovy:4.0-jdk21
+  script:
+    - groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
+  rules:
+    - changes:
+        paths:
+          - infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
+          - infra/jenkins/tests/pipeline_report_test.groovy
+
 # --- 이미지: Dockerfile을 고친 MR에서 운영 아키텍처(arm64)로 빌드되는지만 봅니다(올리지 않음) ----
 # master에서는 같은 Dockerfile을 release 잡이 다시 빌드해 올리므로 돌리지 않습니다(MR·develop에서 이미 검사함, S15P31A406-477).
 .image-skip-master: &image-skip-master

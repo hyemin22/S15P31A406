@@ -1,4 +1,5 @@
-// 앱 Job(apps/<도메인>-<프로젝트 ID>)이 모두 함께 쓰는 표준 파이프라인입니다. Verify → Build → Test → Push Image 순서로 실행합니다.
+// 앱 Job(apps/<도메인>-<프로젝트 ID>)이 모두 함께 쓰는 표준 파이프라인입니다. Verify → Build → Lint → Test → Push Image → Security Scan 순서로 실행합니다.
+// Lint와 Trivy 검사(비밀정보는 Verify, 취약점은 Security Scan)는 확실한 위반만 실패시키고 나머지는 경고로 남깁니다(ADR 0047).
 // 단계의 실제 동작은 ci/ 스크립트에 있습니다. 사용자 코드(빌드 스크립트, 테스트)는 Jenkins가 아니라 단계마다 새로 띄우는 일회용 컨테이너에서 실행합니다(ADR 0013).
 // 빌드·테스트 명령과 로그 수준은 이 파이프라인이 정합니다. 사용자 저장소의 Jenkinsfile, Dockerfile, package.json scripts는 쓰지 않습니다.
 // 개발 배포는 웹훅을 받은 배포 플랫폼과 Argo CD가 하므로 이 파이프라인에는 배포 단계가 없습니다(S15P31A406-147).
@@ -6,7 +7,9 @@
 // 배포 플랫폼은 진행 상황(DEP-06)을 이 첨부 파일에서 읽으므로, 필드를 바꾸면 deployment/backend의 PipelineReport도 함께 고칩니다.
 
 // 아래 stage 이름과 같은 순서로 둡니다. 실패로 실행하지 못한 단계는 NOT_RUN으로 남깁니다.
-PIPELINE_STAGES = ['Verify', 'Build', 'Test', 'Push Image']
+PIPELINE_STAGES = ['Verify', 'Build', 'Lint', 'Test', 'Push Image', 'Security Scan']
+// 결과 파일에 남기는 경고 수의 상한입니다. 전체 건수는 warningCount에 남깁니다.
+MAX_WARNINGS = 100
 stageResults = []
 
 pipeline {
@@ -43,6 +46,13 @@ pipeline {
         }
       }
     }
+    stage('Lint') {
+      steps {
+        script {
+          runStage('Lint') { sh 'bash "$CI_SCRIPTS/lint.sh"' }
+        }
+      }
+    }
     stage('Test') {
       steps {
         script {
@@ -62,6 +72,21 @@ pipeline {
               sh 'bash "$CI_SCRIPTS/push.sh"'
             }
             env.IMAGE_NAME = readFile("${env.CI_STATE}/image-name").trim()
+          }
+        }
+      }
+    }
+    stage('Security Scan') {
+      steps {
+        script {
+          runStage('Security Scan') {
+            // 올린 이미지를 레지스트리에서 받아 검사하므로 Push Image와 같은 읽기 자격 증명을 씁니다.
+            withCredentials([
+              usernamePassword(credentialsId: 'gscode-ecr-push', usernameVariable: 'AWS_ACCESS_KEY_ID', passwordVariable: 'AWS_SECRET_ACCESS_KEY'),
+              usernamePassword(credentialsId: 'gscode-registry-login', usernameVariable: 'IMAGE_REGISTRY_USERNAME', passwordVariable: 'IMAGE_REGISTRY_PASSWORD'),
+            ]) {
+              sh 'bash "$CI_SCRIPTS/security-scan.sh"'
+            }
           }
         }
       }
@@ -104,13 +129,20 @@ def runStage(String name, Closure body) {
   }
 }
 
+// 검사 스크립트가 Jenkins 전용 CI_STATE에 남긴 JSON Lines 파일을 읽습니다. 없으면 빈 목록입니다.
+def readJsonLines(String path) {
+  if (!fileExists(path)) {
+    return []
+  }
+  return readFile(path).readLines().findAll { it.trim() }.collect { new groovy.json.JsonSlurperClassic().parseText(it) }
+}
+
 // 결과를 첨부 파일로 남기고, 배포 플랫폼이 실행한 빌드(REQUEST_ID 있음)면 웹훅으로 보냅니다.
 def reportResult() {
   def ran = stageResults.collect { it.name }
   def stages = stageResults + PIPELINE_STAGES.findAll { !ran.contains(it) }.collect { [name: it, status: 'NOT_RUN', durationMs: null] }
-  def failures = fileExists("${env.CI_STATE}/failures.jsonl")
-    ? readFile("${env.CI_STATE}/failures.jsonl").readLines().findAll { it.trim() }.collect { new groovy.json.JsonSlurperClassic().parseText(it) }
-    : []
+  def failures = readJsonLines("${env.CI_STATE}/failures.jsonl")
+  def warnings = readJsonLines("${env.CI_STATE}/warnings.jsonl")
   def result = [
     requestId  : params.REQUEST_ID?.trim() ?: null,
     projectId  : params.PROJECT_ID?.trim() ? params.PROJECT_ID.toLong() : null,
@@ -129,6 +161,9 @@ def reportResult() {
     failures   : failures ?: stageResults.findAll { it.status in ['FAILURE', 'ABORTED'] }.collect {
           [ruleId: null, title: "${it.name} 단계 실패", location: null, detail: null, secretExposed: false]
         },
+    // 빌드를 막지 않은 경고(Lint 경고, MEDIUM 이하 취약점 등)입니다. 항목은 failures와 같은 모양이고 MAX_WARNINGS건까지만 남깁니다.
+    warnings   : warnings.size() > MAX_WARNINGS ? warnings.subList(0, MAX_WARNINGS) : warnings,
+    warningCount: warnings.size(),
   ]
   writeFile(file: 'pipeline-result.json', text: groovy.json.JsonOutput.toJson(result))
   archiveArtifacts(artifacts: 'pipeline-result.json')

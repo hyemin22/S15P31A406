@@ -41,27 +41,12 @@ aws_cli() {
     "$IMAGE_AWS" "${endpoint[@]}" "$@"
 }
 
-is_ecr() {
-  [[ $IMAGE_REGISTRY == *.dkr.ecr.*.amazonaws.com ]]
-}
-
 region=us-east-1
 if registry_enabled; then
-  if is_ecr; then
-    : "${AWS_ACCESS_KEY_ID:?Jenkins에 ECR Push용 AWS 키가 설정되지 않았습니다}"
-    : "${AWS_SECRET_ACCESS_KEY:?Jenkins에 ECR Push용 AWS 키가 설정되지 않았습니다}"
-    # 레지스트리 호스트(<계정>.dkr.ecr.<리전>.amazonaws.com)에서 리전을 읽습니다.
-    region=${IMAGE_REGISTRY#*.dkr.ecr.}
-    region=${region%%.*}
-    pull_image "$IMAGE_AWS"
-    username=AWS
-    password=$(aws_cli ecr get-login-password) || fail "ECR 로그인에 실패했습니다. Jenkins의 ECR Push용 AWS 키를 확인하세요."
-  else
-    : "${IMAGE_REGISTRY_USERNAME:?ECR이 아닌 레지스트리의 계정(IMAGE_REGISTRY_USERNAME)이 설정되지 않았습니다}"
-    : "${IMAGE_REGISTRY_PASSWORD:?ECR이 아닌 레지스트리의 비밀번호(IMAGE_REGISTRY_PASSWORD)가 설정되지 않았습니다}"
-    username=$IMAGE_REGISTRY_USERNAME
-    password=$IMAGE_REGISTRY_PASSWORD
-  fi
+  is_ecr && region=$(ecr_region)
+  registry_credentials
+  username=$REGISTRY_USERNAME
+  password=$REGISTRY_PASSWORD
   # docker login은 Docker 엔진을 거치므로 HTTP 레지스트리에서 실패합니다. BuildKit이 읽는 설정 파일에 바로 씁니다.
   printf '{"auths":{"%s":{"auth":"%s"}}}' "$IMAGE_REGISTRY" "$(printf '%s:%s' "$username" "$password" | base64 | tr -d '\n')" \
     >"$DOCKER_CONFIG/config.json"

@@ -80,7 +80,7 @@ class McpResponsePolicy(
                 is ObjectNode ->
                     node.properties().forEach { (name, child) ->
                         if (child is ArrayNode &&
-                            name in setOf("data", "rules", "projects", "failures", "items", "fields", "entries")
+                            name in setOf("data", "rules", "projects", "failures", "warnings", "items", "fields", "entries")
                         ) {
                             arrays += child
                         }
