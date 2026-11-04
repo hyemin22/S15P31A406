@@ -17,7 +17,7 @@ import {
 } from '@/api/inquiry'
 import { ApiError } from '@/api/http'
 import { formatDateTime } from '@/lib/format'
-import { notify, type XTableColumn } from '@/components/x'
+import { notify } from '@/components/x'
 import NoticeBox from '@/components/common/NoticeBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
@@ -31,11 +31,6 @@ const REPLY_MAX = 4000
 const NEXT_STATUSES: InquiryStatus[] = ['IN_PROGRESS', 'NEED_INFO', 'ANSWERED', 'CLOSED']
 /** 이 상태로 바꿀 때는 답이 있어야 합니다. */
 const REPLY_REQUIRED: InquiryStatus[] = ['NEED_INFO', 'ANSWERED']
-const REPLY_COLUMNS: XTableColumn[] = [
-  { key: 'author', label: '작성자', nowrap: true },
-  { key: 'content', label: '내용' },
-  { key: 'createdAt', label: '일시', align: 'center', nowrap: true },
-]
 
 const { info } = getSession()
 const isAdmin = info.value?.roles.includes('ADMIN') === true
@@ -55,6 +50,7 @@ const isAuthor = computed(
 )
 const closed = computed(() => inquiry.value?.status === 'CLOSED')
 const canReply = computed(() => !closed.value && (isAuthor.value || isAdmin))
+const hasReply = computed(() => inquiry.value?.replies.some((item) => !item.system) === true)
 
 const statusItems = computed(() =>
   NEXT_STATUSES.filter((status) => status !== inquiry.value?.status).map((status) => ({
@@ -217,33 +213,29 @@ async function confirmClose() {
     </SectionCard>
 
     <SectionCard :title="`답변 (${inquiry.replyCount}건)`">
-      <!-- 사람이 쓴 답과 관리자의 변경 기록(system)을 시간순으로 한 표에 둡니다. -->
-      <x-table
-        :columns="REPLY_COLUMNS"
-        :rows="inquiry.replies"
-        row-key="replyId"
-        grid
-        caption="답변"
-        empty-text="아직 답이 없습니다."
-      >
-        <template #cell-author="{ row }">
-          <span v-if="row.system" class="x-fc--secondary">{{ row.author.name }}</span>
-          <x-box v-else auto-layout="row" align="center" contents-gap="xsmall">
-            <span>{{ inquiryMemberLabel(row.author) }}</span>
-            <x-badge v-if="row.author.admin" size="small" color="primary" text="관리자" />
-          </x-box>
-        </template>
-        <template #cell-content="{ row }">
-          <span v-if="row.system" class="x-fc--secondary inquiry-detail__system">
+      <!-- 사람이 쓴 답은 문의 정보와 같은 항목형 표로 하나씩, 관리자의 변경 기록(system)은 그 사이에 한 줄로 시간순으로 둡니다. -->
+      <div v-if="inquiry.replies.length" class="inquiry-detail__replies">
+        <template v-for="item in inquiry.replies" :key="item.replyId">
+          <p v-if="item.system" class="x-fc--secondary hp-fs--sm inquiry-detail__system">
             <x-icon icon="info-circle" size="xs" />
-            {{ row.content }}
-          </span>
-          <p v-else class="hp-pre inquiry-detail__reply">{{ row.content }}</p>
+            <span>{{ item.author.name }} · {{ item.content }}</span>
+            <span class="hp-num">{{ formatDateTime(item.createdAt) }}</span>
+          </p>
+          <x-form v-else readonly label-width="short" class="inquiry-detail__info">
+            <x-form-item label="작성자" class="inquiry-detail__span-2">
+              <span>{{ inquiryMemberLabel(item.author) }}</span>
+              <x-badge v-if="item.author.admin" size="small" color="primary" text="관리자" />
+            </x-form-item>
+            <x-form-item label="작성 시각">
+              <span>{{ formatDateTime(item.createdAt) }}</span>
+            </x-form-item>
+            <x-form-item label="내용" class="inquiry-detail__span-all">
+              <p class="hp-pre inquiry-detail__content">{{ item.content }}</p>
+            </x-form-item>
+          </x-form>
         </template>
-        <template #cell-createdAt="{ row }">
-          <span class="hp-num">{{ formatDateTime(row.createdAt) }}</span>
-        </template>
-      </x-table>
+      </div>
+      <p v-if="!hasReply" class="x-fc--secondary">아직 답이 없습니다.</p>
 
       <template v-if="canReply">
         <x-form label-width="short">
@@ -345,13 +337,16 @@ async function confirmClose() {
     grid-column: span 2;
   }
 }
-.inquiry-detail__reply {
-  margin: 0;
-  line-height: 20px;
+.inquiry-detail__replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xl);
 }
 .inquiry-detail__system {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--x-spacing-xs);
+  gap: var(--x-spacing-xs) var(--x-spacing-sm);
+  margin: 0;
 }
 </style>
