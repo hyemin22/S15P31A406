@@ -200,7 +200,7 @@ function isActive(item: NavItem): boolean {
             aria-label="운영 관리로 전환"
             data-testid="switch-portal"
           >
-            <x-icon icon="switch-horizontal" size="sm" />
+            <x-icon icon="switch-horizontal" size="sm-md" />
           </a>
           <x-tooltip target-id="app-gnb-switch" content="운영 관리로 전환" direction="bottom-end" />
         </template>
@@ -228,18 +228,19 @@ function isActive(item: NavItem): boolean {
           aria-haspopup="dialog"
           @click="userInfoOpen = true"
         >
-          <span class="app-gnb__avatar"><x-icon icon="user-02" /></span>
+          <x-icon icon="user-02" size="sm-md" />
         </button>
         <x-tooltip target-id="app-gnb-account" :content="accountLabel" direction="bottom-end" />
-        <x-button
+        <button
           id="app-gnb-logout"
-          shape="borderless"
-          icon="log-out-01"
-          class="app-gnb__logout"
+          type="button"
+          class="app-gnb__item app-gnb__logout"
           aria-label="로그아웃"
           :disabled="loggingOut"
           @click="logout"
-        />
+        >
+          <x-icon icon="log-out-01" size="sm-md" />
+        </button>
         <x-tooltip target-id="app-gnb-logout" content="로그아웃" direction="bottom-end" />
       </div>
     </header>
@@ -339,27 +340,33 @@ function isActive(item: NavItem): boolean {
   min-width: 0;
   margin-left: auto;
 }
+/* 오른쪽 아이콘 버튼(전환 · 알림 · 내 정보 · 로그아웃): 32px 정사각형 · 20px 아이콘 · 4px 간격으로 맞춥니다(운영 관리 헤더와 같음). */
 .app-gnb__item {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--x-spacing-sm);
+  justify-content: center;
+  width: var(--x-size-base-md);
   height: var(--x-size-base-md);
+  padding: 0;
+  border: 0;
   border-radius: var(--x-radius-sm);
+  background: transparent;
   color: var(--x-color-fg-on-dark);
+  font: inherit;
+  cursor: pointer;
 }
 .app-gnb__item:hover,
 .app-gnb__item[aria-current='page'],
 .app-gnb__item.router-link-active {
   background: var(--x-color-bg-on-dark-selected);
 }
-.app-gnb__switch {
-  padding: 0 var(--x-spacing-sm);
+.app-gnb__item:disabled {
+  opacity: var(--x-opacity-disabled);
+  cursor: not-allowed;
 }
 .app-gnb__bell {
   position: relative;
-  justify-content: center;
-  width: var(--x-size-base-md);
 }
 /* 읽지 않은 수: 흰 알약 + primary 글자 */
 .app-gnb__badge {
@@ -377,34 +384,6 @@ function isActive(item: NavItem): boolean {
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
-}
-.app-gnb__account {
-  min-width: 0;
-  padding: 0 var(--x-spacing-sm) 0 var(--x-spacing-xs);
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-.app-gnb__avatar {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--x-size-base-sm);
-  height: var(--x-size-base-sm);
-  border-radius: var(--x-radius-full);
-  background: var(--x-color-bg-on-dark-selected);
-}
-/* 로그아웃: x-button borderless의 글자·hover 색만 GNB 위 흰 글자로 바꿉니다. */
-.app-gnb__logout:not(.x-button--disabled) {
-  --x-button-fg: var(--x-color-fg-on-dark);
-}
-.app-gnb__logout:not(.x-button--disabled):hover {
-  --x-button-bg: var(--x-color-bg-on-dark-selected);
-}
-.app-gnb__logout.x-button--disabled {
-  --x-button-fg: var(--x-color-fg-on-dark-tertiary);
 }
 
 /* LNB */

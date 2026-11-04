@@ -147,7 +147,7 @@ watch(
             aria-label="배포 포털로 전환"
             data-testid="switch-portal"
           >
-            <x-icon icon="switch-horizontal" size="sm" />
+            <x-icon icon="switch-horizontal" size="sm-md" />
           </a>
           <x-tooltip target-id="app-gnb-switch" content="배포 포털로 전환" direction="bottom-end" />
         </template>
@@ -185,7 +185,7 @@ watch(
             :disabled="loggingOut"
             @click="signOut"
           >
-            <x-icon icon="log-out-01" size="sm" />
+            <x-icon icon="log-out-01" size="sm-md" />
           </button>
           <x-tooltip target-id="app-gnb-logout" content="로그아웃" direction="bottom-end" />
         </template>
@@ -282,13 +282,15 @@ watch(
   min-width: 0;
   margin-left: auto;
 }
+/* 오른쪽 아이콘 버튼(전환 · 알림 · 내 정보 · 로그아웃): 32px 정사각형 · 20px 아이콘 · 4px 간격으로 맞춥니다(배포 포털 헤더와 같음). */
 .app-gnb__item {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: var(--x-spacing-sm);
-  height: var(--x-size-base-lg);
-  padding: 0 var(--x-spacing-sm);
+  justify-content: center;
+  width: var(--x-size-base-md);
+  height: var(--x-size-base-md);
+  padding: 0;
   border: 0;
   border-radius: var(--x-radius-sm);
   background: transparent;
@@ -306,14 +308,11 @@ watch(
 }
 .app-gnb__bell {
   position: relative;
-  justify-content: center;
-  width: var(--x-size-base-lg);
-  padding: 0;
 }
 .app-gnb__badge {
   position: absolute;
-  top: 2px;
-  right: 0;
+  top: calc(-1 * var(--x-spacing-2xs));
+  right: calc(-1 * var(--x-spacing-xs));
   display: grid;
   place-items: center;
   min-width: 18px;
@@ -325,10 +324,6 @@ watch(
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
-}
-.app-gnb__account {
-  min-width: 0;
-  cursor: pointer;
 }
 span.app-gnb__account,
 span.app-gnb__bell {

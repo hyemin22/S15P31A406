@@ -164,7 +164,7 @@ describe('헤더', () => {
   })
 
   // S15P31A406-497: 오른쪽 버튼은 넓은 화면에서도 모바일과 같이 아이콘만 두고, 이름은 aria-label과 팝오버로 알려 준다
-  it('헤더 오른쪽 버튼은 글자 없이 아이콘만 두고 aria-label을 단다(브라우저 기본 툴팁은 두지 않음)', async () => {
+  it('헤더 오른쪽 버튼은 글자 없이 같은 크기의 아이콘만 두고 aria-label을 단다(브라우저 기본 툴팁은 두지 않음)', async () => {
     vi.stubEnv('VITE_OPS_URL', 'https://ops.example.invalid')
     stubFetch(() => jsonResponse(200, { data: [], page: 1, totalCount: 0, unreadCount: 0 }))
     signInAs(['ADMIN'])
@@ -180,7 +180,9 @@ describe('헤더', () => {
     for (const button of buttons) {
       expect(button.attributes('title')).toBeUndefined()
       expect(button.text()).toBe('')
-      expect(button.find('.x-icon').exists()).toBe(true)
+      // 네 버튼은 같은 아이콘 버튼 모양(.app-gnb__item)이고, 아이콘은 바탕 없이 같은 크기(sm-md)로 바로 둡니다.
+      expect(button.classes()).toContain('app-gnb__item')
+      expect(button.get(':scope > .x-icon').attributes('style')).toContain('--x-size-icon-sm-md')
     }
   })
 
