@@ -2,7 +2,7 @@
 // 로그인한 사용자는 모두 문의를 보고(보안 사고 문의는 작성자 · 관리자만), 답은 작성자와 관리자, 닫기 · 고치기는 작성자, 처리는 관리자만 합니다.
 
 import type { XBadgeColor } from '@/components/x'
-import { get, getPage, patch, post, type Page } from './http'
+import { del, get, getBlob, getPage, patch, post, postForm, type Page } from './http'
 
 export type InquiryCategory = 'SECURITY' | 'PLATFORM' | 'DATA' | 'OTHER'
 
@@ -104,6 +104,15 @@ export interface InquirySummary {
   updatedAt: string
 }
 
+/** 글 · 답의 첨부(INQ-08, S15P31A406-491). contentType은 서버가 파일 앞부분으로 정한 형식입니다. */
+export interface InquiryAttachment {
+  attachmentId: number
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  createdAt: string
+}
+
 export interface InquiryReply {
   replyId: number
   author: InquiryMember & { admin: boolean }
@@ -111,6 +120,8 @@ export interface InquiryReply {
   /** 관리자가 문의 유형 · 상태를 바꾸거나 작성자가 글을 고친 기록이면 true */
   system: boolean
   createdAt: string
+  /** 이 답의 첨부(올린 순서) */
+  attachments: InquiryAttachment[]
 }
 
 /** INQ-01·03·04·05·06·07 문의 상세. duplicated는 접수(INQ-01)에만 있습니다. */
@@ -122,9 +133,20 @@ export interface InquiryDetail extends InquirySummary {
   /** 작성자가 마지막으로 글을 고친 일시. 고친 적이 없으면 null */
   editedAt: string | null
   portalUrl: string
+  /** 글의 첨부(올린 순서). 답의 첨부는 replies[].attachments */
+  attachments: InquiryAttachment[]
   replies: InquiryReply[]
   duplicated?: boolean
 }
+
+/** 글 하나, 답 하나에 붙일 수 있는 첨부 합계(100MB)입니다. */
+export const ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024
+/** 받는 첨부 확장자: 이미지(PNG · JPG · GIF · WebP), PDF, TXT */
+export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt']
+export const ATTACHMENT_ACCEPT =
+  'image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt'
+/** 첨부 올리기 · 내려받기는 큰 파일이라 응답을 오래 기다립니다(게이트웨이 시간 제한과 같은 300초). */
+const ATTACHMENT_TIMEOUT_MS = 300_000
 
 export interface InquiryListQuery {
   mine?: boolean
@@ -199,4 +221,55 @@ export function processInquiry(
   body: ProcessInquiryBody,
 ): Promise<InquiryDetail> {
   return patch<InquiryDetail>(`/admin/inquiries/${inquiryId}`, body)
+}
+
+/**
+ * INQ-08 첨부 올리기. replyId가 없으면 글, 있으면 그 답에 붙입니다(그 글 · 답의 작성자만, 종료 전).
+ * 합계 100MB 초과는 ERR-INQ-06, 허용하지 않는 형식은 ERR-INQ-07입니다.
+ */
+export function uploadInquiryAttachment(
+  inquiryId: number,
+  file: File,
+  replyId?: number,
+): Promise<InquiryAttachment> {
+  const form = new FormData()
+  form.append('file', file)
+  const query = replyId == null ? '' : `?replyId=${replyId}`
+  return postForm<InquiryAttachment>(
+    `/inquiries/${inquiryId}/attachments${query}`,
+    form,
+    ATTACHMENT_TIMEOUT_MS,
+  )
+}
+
+/** INQ-09 첨부 내려받기. 인증 헤더가 필요해 링크 대신 파일 본문을 받아 저장합니다. */
+export function downloadInquiryAttachment(inquiryId: number, attachmentId: number): Promise<Blob> {
+  return getBlob(
+    `/api/v1/inquiries/${inquiryId}/attachments/${attachmentId}`,
+    ATTACHMENT_TIMEOUT_MS,
+  )
+}
+
+/** INQ-10 첨부 빼기(올린 사람, 종료 전). 파일은 서버에 남고 목록 · 내려받기에서 빠집니다. */
+export function removeInquiryAttachment(inquiryId: number, attachmentId: number): Promise<void> {
+  return del(`/inquiries/${inquiryId}/attachments/${attachmentId}`)
+}
+
+/** 첨부를 받아 브라우저의 내려받기로 저장합니다. 파일 이름은 올린 이름 그대로입니다. */
+export async function saveInquiryAttachment(
+  inquiryId: number,
+  attachment: Pick<InquiryAttachment, 'attachmentId' | 'fileName'>,
+): Promise<void> {
+  const blob = await downloadInquiryAttachment(inquiryId, attachment.attachmentId)
+  const url = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = attachment.fileName
+    document.body.append(link)
+    link.click()
+    link.remove()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 }

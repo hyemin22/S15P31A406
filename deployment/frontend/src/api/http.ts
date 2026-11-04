@@ -63,9 +63,14 @@ export function putForm<T>(path: string, form: FormData): Promise<T> {
   return request<T>(path, { method: 'PUT', body: form })
 }
 
+/** multipart로 파일을 POST합니다(문의 첨부 등). 큰 파일은 [timeoutMs]를 늘려 보냅니다. */
+export function postForm<T>(path: string, form: FormData, timeoutMs?: number): Promise<T> {
+  return request<T>(path, { method: 'POST', body: form }, timeoutMs)
+}
+
 /** 본문이 JSON이 아닌 이미지 같은 파일을 받습니다. url은 `/api/v1`부터 쓴 전체 경로입니다. */
-export async function getBlob(url: string): Promise<Blob> {
-  return (await authorizedFetch(url, { method: 'GET' })).blob()
+export async function getBlob(url: string, timeoutMs?: number): Promise<Blob> {
+  return (await authorizedFetch(url, { method: 'GET' }, timeoutMs)).blob()
 }
 
 /** 삭제는 본문 없이 204로 응답합니다. */
@@ -81,13 +86,18 @@ function withBody(method: string, body: unknown): RequestInit {
   }
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await authorizedFetch(`${BASE_URL}${path}`, init)
+async function request<T>(path: string, init: RequestInit, timeoutMs?: number): Promise<T> {
+  const response = await authorizedFetch(`${BASE_URL}${path}`, init, timeoutMs)
   if (response.status === 204) return undefined as T
   return ((await response.json()) as { data: T }).data
 }
 
-export async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+/** 기본 12초 안에 응답이 없으면 끊습니다. 큰 파일을 주고받을 때만 [timeoutMs]를 늘립니다. */
+export async function authorizedFetch(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 12000,
+): Promise<Response> {
   const session = getSession()
   await session.ensure()
   const token = session.getAccessToken()
@@ -100,8 +110,8 @@ export async function authorizedFetch(url: string, init: RequestInit = {}): Prom
     credentials: 'omit',
     cache: 'no-store',
     signal: init.signal
-      ? AbortSignal.any([init.signal, AbortSignal.timeout(12000)])
-      : AbortSignal.timeout(12000),
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs),
   })
   if (response.status === 401) session.invalidate()
   if (!response.ok) throw await toApiError(response)

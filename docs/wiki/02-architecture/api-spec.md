@@ -827,6 +827,12 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달하는 배포 포털 게시판입니다. 화면은 [INQ-01~03](../01-project/screens.md#inq-01-문의-목록), 기능은 [기능 명세 「문의」](../01-project/feature-spec.md#문의)에 있습니다.
 
 - **저장**: 문의 한 건은 `inquiry`, 답과 분류 · 상태 변경 기록은 `inquiry_reply`에 둡니다([db-changes 0021](db-changes/0021-2026-11-03-inquiry.md)). 작성자는 종료 전까지 글을 고칠 수 있고(INQ-07, S15P31A406-490), 고친 사실은 변경 기록으로 남기되 이전 내용은 보관하지 않습니다. 지우기 API는 두지 않습니다.
+- **첨부(S15P31A406-491)**: 글과 답에 스크린샷 · 파일을 붙입니다. 메타데이터는 `inquiry_attachment`([db-changes 0024](db-changes/0024-2026-11-04-inquiry-attachment.md)), 파일은 비공개 가이드 버킷 `inquiries/{inquiryId}/{UUID}`에 둡니다(썸네일과 같은 버킷 · 권한, 키에 파일 이름을 넣지 않음). 올리기 · 내려받기 모두 배포 플랫폼 백엔드를 거칩니다.
+  - 형식: PNG · JPEG · GIF · WebP 이미지, PDF, TXT만 받습니다. 파일 앞부분(시그니처)으로 서버가 형식을 정하고, 확장자가 맞지 않거나 다른 형식이면 ERR-INQ-07(415)입니다. TXT는 앞부분에 NUL 바이트가 없어야 합니다.
+  - 용량: 글 하나, 답 하나마다 빼지 않은 첨부의 합계가 100MB(104,857,600바이트) 이하여야 하고, 넘으면 ERR-INQ-06(413)입니다. 요청 하나가 100MB를 넘으면 받는 단계에서 같은 오류입니다. 빈 파일은 ERR-COMMON-01입니다.
+  - 권한: 올리기 · 빼기는 그 글(작성자) · 답(쓴 사람)의 작성자만, 문의가 종료되기 전까지 합니다. 변경 기록(`system`)에는 붙이지 않습니다. 내려받기는 그 문의를 볼 수 있는 사람(위 「열람」)입니다.
+  - 빼기는 `removed_at`만 기록하고 S3 파일은 남깁니다(Terraform에 `inquiries/*` 삭제 권한이 없음). 뺀 첨부는 응답과 내려받기에서 빠집니다.
+  - 버킷 설정(`RULES_BUCKET`)이 없거나 S3가 실패하면 ERR-COMMON-07입니다. 첨부는 포털에서만 다루므로 INQ-08~10은 `@McpExcluded`입니다. 알림은 보내지 않습니다.
 - **문의 번호 · 링크**: `inquiryId`가 문의 번호이고 화면은 「문의 #123」으로 씁니다. 상세 응답의 `portalUrl`은 포털 상세 주소(`MCP_PORTAL_URL` + `/inquiries/{inquiryId}`)입니다.
 - **분류**: `inquiryType` 하나만 받고 `category`는 응답에만 둡니다. 보안(`SECURITY`): `SECURITY_INCIDENT` · `SECURITY_POLICY` / 배포 플랫폼(`PLATFORM`): `LOGIN_ACCESS` · `APP_SETUP` · `DEVELOP_CHECK` · `DEV_DEPLOY` · `PUBLISH_REVIEW` · `APP_RUNTIME` · `PLATFORM_POLICY` / 데이터(`DATA`): `DATA_CONNECTION` · `DATA_PROVISION` · `DATA_POLICY` / 기타 · 분류 어려움(`OTHER`): `OTHER` · `TRIAGE_NEEDED`.
 - **열람**: 로그인한 사용자는 모두 문의 목록 · 상세를 봅니다. 단, `SECURITY_INCIDENT`(보안 사고 · 접근 통제 이상) 문의는 작성자와 관리자(`ADMIN`)만 보고, 다른 사용자에게는 목록에서 빼고 상세는 없는 문의처럼 ERR-INQ-01(404)입니다. 관리자가 유형을 바꾸면 바뀐 유형으로 판단합니다.
@@ -857,7 +863,7 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
   | 작성자 글 고치기(INQ-07) | 활성 관리자 모두 | 플랫폼 알림 |
 
   알림 제목은 「[문의 #123] {제목}」, 링크는 포털 `/inquiries/{inquiryId}`입니다. 분류만 바꾸거나 작성자가 닫으면 알리지 않습니다.
-- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name", "employeeNo", "department" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`, 사번 · 부서가 없으면 그 값이 `null`입니다(S15P31A406-490). 상세(INQ-01 · 03 · 04 · 06 · 07)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"editedAt"`, `"portalUrl"`, `"replies": [{ "replyId", "author": { "memberId", "name", "employeeNo", "department", "admin" }, "content", "system", "createdAt" }]`을 더하고, INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
+- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name", "employeeNo", "department" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`, 사번 · 부서가 없으면 그 값이 `null`입니다(S15P31A406-490). 상세(INQ-01 · 03 · 04 · 06 · 07)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"editedAt"`, `"portalUrl"`, `"attachments"`, `"replies": [{ "replyId", "author": { "memberId", "name", "employeeNo", "department", "admin" }, "content", "system", "createdAt", "attachments" }]`을 더하고(첨부는 `[{ "attachmentId", "fileName", "contentType", "sizeBytes", "createdAt" }]`, 올린 순서, S15P31A406-491), INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
 - **MCP**: 현업자가 부르고 되돌릴 수 있는 INQ-01~04 · 07만 MCP 도구로 엽니다(고치기는 사용자 확인 뒤). 닫기(INQ-05)는 되돌릴 수 없어 포털에서만, 처리(INQ-06)는 관리자 전용이라 `@McpExcluded`입니다. AI 도구의 접수 절차(초안 확인 · 동의, 대화 전체 · 비밀값 · 회사 데이터 · 로그 원문 금지)는 플러그인 쪽에서 정합니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
@@ -869,6 +875,9 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | INQ-05 | 문의 닫기 | POST | `/api/v1/inquiries/{inquiryId}/close` | 작성자 | 선택 | | 내 문의를 종료한다. 이미 종료됐으면 ERR-INQ-02. |
 | INQ-06 | 문의 처리 | PATCH | `/api/v1/admin/inquiries/{inquiryId}` | 관리자 | 선택 | | body: `{ "status"?, "inquiryType"?, "reply"? }`(하나 이상). 상태 · 문의 유형 변경과 답을 한 번에 남기고 상세를 돌려준다. |
 | INQ-07 | 문의 고치기 | PATCH | `/api/v1/inquiries/{inquiryId}` | 작성자 | 선택 | `update_inquiry` | body는 INQ-01과 같고 보낸 값으로 모두 바꾼다(선택 항목을 빼면 비움). 입력 검증 · 관련 앱 규칙도 INQ-01과 같다. 상태는 그대로이고, 변경 기록을 남기며 관리자에게 알린다. 종료된 문의면 ERR-INQ-02, 내 다른 열린 문의와 같아지면 ERR-INQ-05. |
+| INQ-08 | 첨부 올리기 | POST | `/api/v1/inquiries/{inquiryId}/attachments?replyId={}` | 글 · 답 작성자 | 선택 | | `multipart/form-data`의 `file` 하나. `replyId`가 없으면 글, 있으면 그 답에 붙인다. 201과 `{ "attachmentId", "fileName", "contentType", "sizeBytes", "createdAt" }`. 종료된 문의면 ERR-INQ-02, 없는 답이나 변경 기록이면 ERR-INQ-08, 형식은 ERR-INQ-07, 합계 100MB 초과는 ERR-INQ-06. |
+| INQ-09 | 첨부 내려받기 | GET | `/api/v1/inquiries/{inquiryId}/attachments/{attachmentId}` | 로그인 | 선택 | | 파일 본문. `Content-Type`은 서버가 정한 형식, `Content-Disposition: attachment`(UTF-8 파일 이름), `X-Content-Type-Options: nosniff`. 볼 수 없는 문의는 ERR-INQ-01, 없거나 뺀 첨부는 ERR-INQ-08. |
+| INQ-10 | 첨부 빼기 | DELETE | `/api/v1/inquiries/{inquiryId}/attachments/{attachmentId}` | 올린 사람 | 선택 | | 204. S3 파일은 남긴다. 종료된 문의면 ERR-INQ-02, 남이 올린 첨부면 ERR-COMMON-03. |
 
 ### 알림 · 거버넌스 RAG
 
@@ -986,6 +995,9 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | ERR-INQ-03 | 400 | 이 상태로 바꾸려면 답을 함께 남겨 주세요. | INQ-06에서 `NEED_INFO` · `ANSWERED`로 바꾸며 `reply`가 없습니다. |
 | ERR-INQ-04 | 403 | 내가 만든 앱만 문의에 연결할 수 있습니다. | INQ-01 · 07의 `projectId`가 내가 담당한 앱이 아닙니다(관리자는 모든 앱). |
 | ERR-INQ-05 | 409 | 같은 문의가 이미 있습니다. | INQ-07로 고친 문의 유형 · 관련 앱 · 제목이 내 다른 열린 문의와 같습니다. `error.fields`의 `title` 사유에 그 문의 번호가 있습니다. |
+| ERR-INQ-06 | 413 | 첨부 파일은 글 · 답마다 합계 100MB까지 올릴 수 있습니다. | INQ-08에서 그 글 · 답의 첨부 합계가 100MB를 넘거나, 요청 하나가 100MB를 넘었습니다. |
+| ERR-INQ-07 | 415 | 이미지(PNG · JPG · GIF · WebP), PDF, TXT 파일만 올릴 수 있습니다. | INQ-08에서 파일 내용이 허용 형식이 아니거나 확장자와 맞지 않습니다. |
+| ERR-INQ-08 | 404 | 요청한 첨부 파일이나 답을 찾을 수 없습니다. | INQ-08의 `replyId`가 이 문의의 답이 아니거나 변경 기록이고, INQ-09 · 10의 첨부가 없거나 이미 뺐습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |

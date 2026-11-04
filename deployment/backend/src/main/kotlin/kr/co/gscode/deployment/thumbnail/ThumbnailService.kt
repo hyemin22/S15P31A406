@@ -195,7 +195,7 @@ class ThumbnailService(
     }
 
     companion object {
-        /** 썸네일 한 장의 최대 크기(2MB)입니다. 업로드 한도(spring.servlet.multipart.max-file-size)와 같게 둡니다. */
+        /** 썸네일 한 장의 최대 크기(2MB)입니다. 업로드 한도(spring.servlet.multipart)는 문의 첨부에 맞춰 더 크므로 컨트롤러가 먼저 확인합니다. */
         const val MAX_BYTES = 2 * 1024 * 1024
     }
 }
