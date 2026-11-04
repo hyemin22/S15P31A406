@@ -1,4 +1,4 @@
-// 문의 상세(INQ-03 화면, S15P31A406-434): 사람마다 답 · 닫기 · 처리를 보이는지와 각 API 호출을 봅니다.
+// 문의 상세(INQ-03 화면, S15P31A406-434 · 490): 사람마다 답 · 닫기 · 고치기 · 처리를 보이는지와 각 API 호출을 봅니다.
 const session = vi.hoisted(() => ({ info: { value: { memberId: '1', roles: ['DEVELOPER'] } } }))
 
 vi.mock('@/auth/runtime', () => ({
@@ -27,7 +27,7 @@ function inquiry(overrides: Partial<InquiryDetail> = {}): InquiryDetail {
     status: 'RECEIVED',
     source: 'MCP',
     project: { projectId: 3, name: '채용 현황' },
-    author: { memberId: 1, name: '홍길동' },
+    author: { memberId: 1, name: '홍길동', employeeNo: '1546285', department: '회계팀' },
     replyCount: 1,
     lastRepliedAt: '2026-11-03T11:00:00+09:00',
     createdAt: '2026-11-03T10:00:00+09:00',
@@ -36,18 +36,31 @@ function inquiry(overrides: Partial<InquiryDetail> = {}): InquiryDetail {
     errorCode: 'ERR-COMMON-07',
     errorMessage: '환경 변수 목록을 읽지 못했습니다',
     closedAt: null,
+    editedAt: null,
     portalUrl: 'https://localhost:5173/inquiries/7',
     replies: [
       {
         replyId: 1,
-        author: { memberId: 9, name: '관리자', admin: true },
+        author: {
+          memberId: 9,
+          name: '관리자',
+          employeeNo: '1000001',
+          department: null,
+          admin: true,
+        },
         content: '배포 시각을 알려 주세요.',
         system: false,
         createdAt: '2026-11-03T11:00:00+09:00',
       },
       {
         replyId: 2,
-        author: { memberId: 9, name: '관리자', admin: true },
+        author: {
+          memberId: 9,
+          name: '관리자',
+          employeeNo: '1000001',
+          department: null,
+          admin: true,
+        },
         content: '상태를 추가 정보 요청(으)로 바꿨습니다.',
         system: true,
         createdAt: '2026-11-03T11:00:00+09:00',
@@ -124,11 +137,27 @@ describe('InquiryDetailView', () => {
     expect(wrapper.text()).toContain('작성자와 관리자만 답할 수 있습니다.')
     expect(wrapper.find('textarea').exists()).toBe(false)
     expect(button(wrapper, '문의 닫기')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('글 고치기')
+  })
+
+  it('작성자와 답한 사람을 「이름(사번) / 부서」로 보여 주고, 고친 글에는 수정됨을 붙인다', async () => {
+    stubApi(inquiry({ editedAt: '2026-11-03T12:00:00+09:00' }))
+    const wrapper = await mountDetail('5')
+
+    expect(wrapper.text()).toContain('홍길동(1546285) / 회계팀')
+    expect(
+      wrapper.find('.inquiry-detail__reply:not(.inquiry-detail__reply--system)').text(),
+    ).toContain('관리자(1000001)')
+    expect(wrapper.text()).toContain('수정됨')
   })
 
   it('작성자는 답을 달고 확인 창을 거쳐 문의를 닫는다', async () => {
     stubApi(inquiry({ status: 'NEED_INFO' }), inquiry({ status: 'IN_PROGRESS' }))
     const wrapper = await mountDetail('1')
+
+    const editLink = wrapper.findAll('a').find((item) => item.text() === '글 고치기')
+    expect(editLink?.attributes('href')).toBe('/inquiries/7/edit')
+    expect(wrapper.text()).not.toContain('수정됨')
 
     await wrapper.get('textarea').setValue('  오후 3시에 배포했습니다.  ')
     await button(wrapper, '답 달기')!.trigger('click')
@@ -149,7 +178,7 @@ describe('InquiryDetailView', () => {
   })
 
   it('관리자는 상태 · 답을 한 번에 저장하고, 추가 정보 요청 · 답변 완료는 답 없이 보내지 않는다', async () => {
-    stubApi(inquiry({ author: { memberId: 1, name: '홍길동' } }))
+    stubApi(inquiry())
     const wrapper = await mountDetail('9', ['ADMIN'])
     const status = wrapper
       .findAllComponents(XDropdown)
