@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../src/GSCode.Local/GSCode.Local.csproj" />
-    <ProjectReference Include="../../src/GSCode.Tray/GSCode.Tray.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="../GSCode.ProcessFixture/GSCode.ProcessFixture.csproj" ReferenceOutputAssembly="false" />
-  </ItemGroup>
-</Project>

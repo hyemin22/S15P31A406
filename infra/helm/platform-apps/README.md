@@ -79,7 +79,7 @@ deploymentOpsInternal:
 
 ## 거버넌스 RAG
 
-배포 플랫폼의 공개 요청 보안 검토([ADR 0044](../../../docs/wiki/02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md)·[0046](../../../docs/wiki/02-architecture/adr/0046-governance-rag-advisory-review-openai-compatible-llm.md))는 기본값이 꺼짐입니다. 켜는 순서(DB 변경 0023·0025, SSM 등록, 노드 여유 확인)는 [운영 인프라 매뉴얼 10-14](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-14-거버넌스-rag-켜기-s15p31a406-447)에 있습니다.
+배포 플랫폼의 공개 요청 보안 검사([ADR 0044](../../../docs/wiki/02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md)·[0047](../../../docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md)·[0048](../../../docs/wiki/02-architecture/adr/0048-governance-rag-openai-compatible-llm.md))는 기본값이 꺼짐입니다. 켜는 순서(DB 변경 0023·0025, SSM 등록, 노드 여유 확인)는 [운영 인프라 매뉴얼 10-14](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-14-거버넌스-rag-켜기-s15p31a406-447)에 있습니다.
 
 ```yaml
 secrets:
@@ -89,7 +89,7 @@ rag:
   enabled: true          # RAG_ENABLED
   llm:
     baseUrl: https://ollama.com/v1   # RAG_LLM_BASE_URL
-    model: gemma4:31b                # RAG_LLM_MODEL. 비우면 넣지 않아 검토는 모두 「검토하지 못함」
+    model: gemma4:31b                # RAG_LLM_MODEL. 비우면 넣지 않아 RAG를 켜도 공개 요청이 ERR-RAG-06으로 거절됨
 ```
 
 - 판정 LLM 주소·모델 이름은 비밀이 아니라 Deployment 환경 변수로, key는 Secret `deployment-env`로 넣습니다. 둘은 따로 켜므로 key 없이 주소만 바꿔 클러스터 안 LLM을 쓸 수도 있습니다.

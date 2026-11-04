@@ -1,5 +1,5 @@
 ﻿param(
-  [Parameter(Mandatory)][ValidateSet('ConnectionPlan', 'BeginConnection', 'RollbackConnection', 'Inspect', 'Probe', 'ValidateTarget', 'ValidateRemoval', 'DownloadCodex', 'Configure', 'Record')][string]$Action,
+  [Parameter(Mandatory)][ValidateSet('Inspect', 'Probe', 'PrepareWsl', 'StartDocker', 'ValidateTarget', 'ValidateRemoval', 'DownloadCodex', 'Configure', 'Record', 'ConnectionPlan', 'BeginConnection', 'RollbackConnection')][string]$Action,
   [string]$InstallRoot,
   [string]$ResultPath,
   [ValidateSet('codex', 'claude')][string]$Client,
@@ -12,6 +12,14 @@ try {
   Import-Module (Join-Path $PSScriptRoot 'GSCode.Setup.psm1') -Force
   Import-Module (Join-Path $PSScriptRoot 'GSCode.SetupConnection.psm1')
   switch ($Action) {
+    'PrepareWsl' {
+      Import-Module (Join-Path $PSScriptRoot 'GSCode.Wsl.psm1') -Force
+      exit (Initialize-GSCodeWsl)
+    }
+    'StartDocker' {
+      Import-Module (Join-Path $PSScriptRoot 'GSCode.Prerequisites.psm1')
+      Start-GSCodeDockerDesktop
+    }
     'ConnectionPlan' { Write-GSCodeSetupConnection (Split-Path -Parent $PSScriptRoot) $InstallRoot $Clients $ResultPath }
     'BeginConnection' { Start-GSCodeSetupConnection (Split-Path -Parent $PSScriptRoot) $InstallRoot $Clients $Transaction -AllowConnectionChange:$AllowConnectionChange -PlanPath $ResultPath }
     'RollbackConnection' { Restore-GSCodeSetupConnection $Transaction }

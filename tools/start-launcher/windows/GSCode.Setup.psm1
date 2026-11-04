@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'GSCode.Launcher.psm1')
 Import-Module (Join-Path $PSScriptRoot 'GSCode.Prerequisites.psm1')
 Import-Module (Join-Path $PSScriptRoot 'GSCode.Readiness.psm1')
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Wsl.psm1')
+Import-Module (Join-Path $PSScriptRoot 'GSCode.ContainerRuntime.psm1')
 
 function Get-GSCodeSetupOwner {
   $key = 'HKCU:\Software\Classes\gscode'
@@ -97,14 +99,17 @@ function Get-GSCodeSetupReport {
   Update-GSCodeToolPath
   $report = Get-GSCodeCheckReport
   $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue
-  $docker = Get-GSCodeDockerState
+  $docker = Get-GSCodeContainerRuntime
+  $wsl = Get-GSCodeWslState
   return [ordered]@{
     git = $report.tools.git
     codexCli = $report.tools.codexCli
     codexDesktop = $report.tools.codexDesktop
     claudeCli = $report.tools.claudeCli
     claudeDesktop = $report.tools.claudeDesktop
-    docker = $report.tools.docker
+    wsl = $wsl.state
+    wslVersion = $wsl.version
+    docker = $(if ($docker.installed) { 'detected' } else { 'notDetected' })
     dockerEngine = $(if ($docker.running) { 'running' } else { 'notRunning' })
     wingetPath = $(if ($winget) { $winget.Source } else { '' })
   }

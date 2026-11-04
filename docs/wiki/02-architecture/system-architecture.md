@@ -2,7 +2,7 @@
 
 > 상태: **인프라 아키텍처 확정** (10.16). 확정된 결정은 [ADR](adr/README.md)에 기록합니다.
 
-> 로컬 개발 환경 변경 제안(11.03): [ADR 0045](adr/0045-tray-host-and-pglite-local-runtime.md)에 따라 `tools/tray-host/`에 사용자 세션의 단일 Tray 본체·Named Pipe·영속 요청 상태·Job Object 수명 관리를 로컬 구현했습니다. 브라우저·AI 연결과 설치 전환은 후속 단계이며, PGlite 검증·실행법은 [Tray 안내](../../../tools/tray-host/README.md)를 따릅니다. 운영 PostgreSQL 16과 기존 도우미의 배포 경로는 유지합니다.
+> 로컬 개발 환경 변경(11.04): C# Tray 제안을 철회하고 기존 PowerShell 시작 도우미를 유지합니다. 공통 NSIS가 WSL2와 Docker Desktop을 필수로 준비합니다([ADR 0049](adr/0049-wsl-docker-local-runtime.md)). PGlite 호환성 검증 도구와 운영 PostgreSQL 16 구성은 유지합니다.
 
 ## 1. 전체 개요
 
@@ -357,4 +357,4 @@ flowchart LR
 로그인 세션과 리프레시 세대 및 액세스 차단 목록은 Redis에 저장합니다. 회원은 RDS PostgreSQL에 유지합니다.
 [ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 운영은 EKS 안 Redis pod(플랫폼 앱 차트)로 배치했습니다(S15P31A406-26).
 
-접속량과 수집 상태는 분리합니다. 인증 서버는 같은 수집 작업 큐에서 Redis·DB 점검 결과를 매분 남기고, 운영 관리는 점검 실패·5분 초과 공백으로만 자동 정리를 보류합니다. DB 복구기와 권한 동기화는 앱 행 잠금·작업 상태 확인으로 전환·중단과 충돌하지 않습니다([ADR 0048](adr/0048-lifecycle-safety-and-collection-health.md)).
+접속량과 수집 상태는 분리합니다. 인증 서버는 같은 수집 작업 큐에서 Redis·DB 점검 결과를 매분 남기고, 운영 관리는 점검 실패·5분 초과 공백으로만 자동 정리를 보류합니다. DB 복구기와 권한 동기화는 앱 행 잠금·작업 상태 확인으로 전환·중단과 충돌하지 않습니다([ADR 0050](adr/0050-lifecycle-safety-and-collection-health.md)).

@@ -55,6 +55,12 @@ gscode:
     # 켜면 판정 LLM 없이는 공개 요청이 모두 ERR-RAG-06으로 거절되므로, LLM(S15P31A406-447)을 붙인 뒤에 켭니다.
     enabled: ${RAG_ENABLED:false}
     model-dir: ${RAG_MODEL_DIR:/app/models/e5-small}
+    llm:
+      # 판정 LLM(OpenAI 호환 Chat Completions API, ADR 0048). 기본 주소는 Ollama 클라우드라 모델 이름(예: gemma4:31b)과 key만 넣으면 됩니다.
+      # 모델 이름이 비어 있으면 LLM을 연결하지 않으므로 RAG를 켜지 않습니다. key는 Secret 또는 로컬 .env로만 넣습니다.
+      base-url: ${RAG_LLM_BASE_URL:https://ollama.com/v1}
+      model: ${RAG_LLM_MODEL:}
+      api-key: ${RAG_LLM_API_KEY:}
   app-cleanup:
     registry: ${APP_IMAGE_REGISTRY:}
   release-image-tag:

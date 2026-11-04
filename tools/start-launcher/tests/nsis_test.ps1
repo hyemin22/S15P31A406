@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$MakensisPath, [switch]$RealClients, [switch]$RecoveryOnly)
+﻿param([Parameter(Mandatory)][string]$MakensisPath, [switch]$RealClients, [switch]$RecoveryOnly, [switch]$ConnectionOnly)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Windows is required for native NSIS tests' }
 $launcherRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -29,8 +29,16 @@ if ($Action -eq 'ConnectionPlan') {
   $required = if ($env:GSCODE_NSIS_TEST_SWITCH -eq '1') { '1' } else { '0' }
   [IO.File]::WriteAllLines($ResultPath, @('[connection]', ('required=' + $required), 'previous=Codex: http://localhost:8080', 'next=https://new.example.org'), [Text.Encoding]::Unicode)
 }
+if ($env:GSCODE_NSIS_TEST_SWITCH -eq '1' -and $Action -in @('ValidateTarget','BeginConnection') -and -not $AllowConnectionChange) { exit 3 }
 if ($Action -eq 'Probe') {
-  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', 'codexCli=detected', 'codexDesktop=detected', 'claudeCli=detected', 'claudeDesktop=detected', 'docker=detected', 'dockerEngine=running', 'wingetPath='), [Text.Encoding]::Unicode)
+  $wslState = if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-verify') { 'notReady' } else { 'ready' }
+  $dockerState = if ($env:GSCODE_NSIS_TEST_FAIL -eq 'docker-engine') { 'notRunning' } else { 'running' }
+  [IO.File]::WriteAllLines($ResultPath, @('[tools]', 'git=detected', 'codexCli=detected', 'codexDesktop=detected', 'claudeCli=detected', 'claudeDesktop=detected', 'docker=detected', ('dockerEngine=' + $dockerState), ('wsl=' + $wslState), 'wingetPath='), [Text.Encoding]::Unicode)
+}
+if ($Action -eq 'PrepareWsl') {
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-reboot') { exit 3010 }
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-cancel') { exit 1223 }
+  if ($env:GSCODE_NSIS_TEST_FAIL -eq 'wsl-failure') { exit 1 }
 }
 if ($Action -eq 'Configure' -and ($env:GSCODE_NSIS_TEST_FAIL -eq $Client -or $env:GSCODE_NSIS_TEST_FAIL -eq 'rollback')) { exit 1 }
 if ($Action -eq 'RollbackConnection' -and $env:GSCODE_NSIS_TEST_FAIL -in @('rollback','rollback-register')) { exit 1 }
@@ -53,6 +61,7 @@ if ($RealClients) {
   [IO.File]::WriteAllText($setupModule, $source.Replace('HKCU:\Software\Classes\gscode', ('HKCU:\' + $protocol)), [Text.UTF8Encoding]::new($true))
   Import-Module $setupModule -Force
   $report = Get-GSCodeSetupReport
+  if ($report.wsl -ne 'ready' -or $report.dockerEngine -ne 'running') { throw 'Real-client tests require already-running WSL2 and Docker Desktop; tests never install OS prerequisites' }
   foreach ($tool in @('git', 'codexCli', 'codexDesktop', 'claudeCli', 'claudeDesktop')) {
     if ($report[$tool] -ne 'detected') { throw ('Real-client tests require already-installed ' + $tool) }
   }
@@ -195,11 +204,39 @@ if ($RealClients) {
   Write-Host ('4 real-client NSIS scenarios passed; fixtures: ' + $fixture)
   exit 0
 }
+if (-not $ConnectionOnly) {
+  foreach ($case in @(@('wsl-reboot', 3010), @('wsl-cancel', 1223), @('wsl-failure', 1), @('wsl-verify', 1), @('docker-engine', 1))) {
+    Assert-Equal (Run-Installer $exe $argsText $case[0]) $case[1]
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
+    Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
+    $actions = [IO.File]::ReadAllText((Join-Path $fixture 'actions.log'))
+    if ($actions -match '(?m)^(Configure|Record)\r?$') { throw 'Prerequisite failure must not change AI settings' }
+  }
+  Write-Host 'PASS WSL 재부팅·권한 취소·설치 실패·재검증 실패와 Docker 엔진 미준비에서 연결 설정 전 중단'
+}
 $env:GSCODE_NSIS_TEST_SWITCH = '1'
-Assert-Equal (Run-Installer $exe $argsText) 2
-Assert-Equal (Test-Path -LiteralPath (Join-Path $target 'windows/Open-Uri.ps1')) $false
-$env:GSCODE_NSIS_TEST_SWITCH = ''
-Write-Host 'PASS 서버 전환은 무인 설치에서 자동 승인하지 않으며 파일을 변경하지 않음'
+try {
+  Assert-Equal (Run-Installer $exe $argsText) 0
+  $runtimePath = Join-Path $target 'windows/Open-Uri.ps1'
+  Assert-Equal (Test-Path -LiteralPath $runtimePath) $true
+  $runtimeHash = (Get-FileHash -LiteralPath $runtimePath).Hash
+  Write-Host 'PASS 별도 서버 변경 확인 없이 설치 파일의 연결 설정으로 업데이트'
+  Assert-Equal (Run-Installer $exe $argsText 'claude') 1
+  Assert-Equal (Get-FileHash -LiteralPath $runtimePath).Hash $runtimeHash
+  Assert-Equal ((Get-ItemProperty -LiteralPath ('HKCU:\' + $protocol)).GSCodeOwner) $target
+  if ([IO.File]::ReadAllText((Join-Path $fixture 'actions.log')) -notmatch '(?m)^RollbackConnection\r?$') { throw 'Connection failure did not restore settings' }
+  Write-Host 'PASS 자동 연결 업데이트 실패 시 이전 도우미·등록·설정 복구'
+  Assert-Equal (Run-Installer $exe ('/S /MAINTENANCE=remove /D=' + $target)) 0
+  Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
+  Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'projects/sample/main.ts'))) 'preserve-code'
+  Write-Host 'PASS 자동 업데이트 후 제거에서도 PLAN·프로젝트 보존'
+} finally {
+  $env:GSCODE_NSIS_TEST_SWITCH = ''
+}
+if ($ConnectionOnly) {
+  Write-Host ('3 automatic connection NSIS scenarios passed; fixtures: ' + $fixture)
+  exit 0
+}
 
 Assert-Equal (Run-Installer $faultExe $argsText) 1
 Assert-Equal (Test-Path -LiteralPath ('HKCU:\' + $protocol)) $false
@@ -283,4 +320,4 @@ Assert-Equal (Run-Installer (Join-Path $target 'Uninstall.exe') ('/S _?=' + $tar
 Assert-Equal (Test-Path -LiteralPath $runtime) $false
 Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'workspaces/plan/PLAN.md'))) 'preserve-plan'
 Write-Host 'PASS 제거 후 재설치와 손상된 설치의 Windows 제거'
-Write-Host ('13 NSIS scenarios passed; fixtures: ' + $fixture)
+Write-Host ('20 NSIS scenarios passed; fixtures: ' + $fixture)
