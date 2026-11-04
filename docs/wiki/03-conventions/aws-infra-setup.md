@@ -837,7 +837,7 @@ Athena 테이블·오브젝트 스토리지 데이터 소스를 공개 승인된
 
 ### 10-14. 거버넌스 RAG 켜기 (S15P31A406-447)
 
-> 운영 상태(2026-11-04): 차트에 설정 통로만 만들었고 운영에서는 꺼져 있습니다(`rag.enabled: false`, `secrets.deployment.ragLlmApiKey: false`). 아래 1~5를 하지 않았습니다.
+> 운영 상태(2026-11-04): 운영에서 켰습니다(S15P31A406-447). 0023·0025 적용, key 등록, 차트 `rag.enabled: true`·`secrets.deployment.ragLlmApiKey: true`·`rag.llm.model: gemma4:31b`(Ollama 클라우드). 기획서 외부 전송은 팀 결정으로 진행했습니다.
 
 배포 플랫폼이 공개 요청을 저장하기 전에 기획서를 정책 문서와 비교해 보안 검사하고, 결과를 공개 요청에 남기게 합니다([ADR 0044](../02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md), [ADR 0047](../02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md), [ADR 0048](../02-architecture/adr/0048-governance-rag-openai-compatible-llm.md)). FAIL이어도 공개 요청은 받고 승인자가 판단합니다. 끄면 공개 요청은 검사 없이 받고, 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
 
