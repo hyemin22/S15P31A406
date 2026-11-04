@@ -125,6 +125,8 @@ class ApprovalService(
      * 앱 DB를 쓰는 앱([AppDatabasePromoter.applies])의 승인은 비동기 전환입니다([ADR 0035](docs/wiki/02-architecture/adr/0035-app-database-rds-iam-versioned-clone.md) 6절).
      * 요청을 PROMOTING으로 두고 바로 돌려주며(APR-03 202), 공개 DB 복제·마이그레이션·재시작·주소 전환이 끝나면 승인(APPROVED)과 알림,
      * 실패하면 PROMOTION_FAILED와 실패 알림입니다. 앱은 전환을 마칠 때 운영 중이 됩니다.
+     * 전환하지 않는 승인인데 공개할 release가 테스트 DB를 쓰면(요청에 「앱 전용 DB」가 빠짐) 아무것도 바꾸지 않고 ERR-ADB-14(409)입니다
+     * ([DeployManifestService.requireNoTestDatabase], S15P31A406-511).
      */
     @Transactional
     fun decide(
@@ -152,7 +154,10 @@ class ApprovalService(
             appDatabasePromoter.start(request, reviewer, comment, decidedAt)
             return ReviewResultResponse.of(request)
         }
-        if (decision == ReviewDecision.APPROVE) dataLakeService.check(app, request.requestedDataSources)
+        if (decision == ReviewDecision.APPROVE) {
+            deployManifestService.requireNoTestDatabase(app, request.imageName)
+            dataLakeService.check(app, request.requestedDataSources)
+        }
         request.decide(decision, reviewer, comment, decidedAt)
         if (decision == ReviewDecision.APPROVE) {
             val sameVersion = request.imageName == app.deployImageName
