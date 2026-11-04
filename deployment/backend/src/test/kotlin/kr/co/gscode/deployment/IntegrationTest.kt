@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Import
  * 인증은 테스트용 키로 만든 플랫폼 JWT([kr.co.gscode.common.auth.TestPlatformJwts])로 하고, GitLab과 Jenkins는 실제로 호출하지 않고 [kr.co.gscode.deployment.gitlab.FakeGitLabClient], [kr.co.gscode.deployment.jenkins.FakeJenkinsClient]로 바꿉니다.
  * 배포 정의 저장소와 Argo CD도 [kr.co.gscode.deployment.manifest.FakeDeployManifestStore], [kr.co.gscode.deployment.argocd.FakeArgoCdClient]로 바꾸며, 기본은 꺼져 있습니다.
  * 정적 앱 파일 저장소는 [kr.co.gscode.deployment.staticfile.FakeStaticFileStore], 썸네일 저장소는 [kr.co.gscode.deployment.thumbnail.FakeThumbnailStore],
+ * 문의 첨부 저장소는 [kr.co.gscode.deployment.inquiry.FakeInquiryAttachmentStore],
  * 앱 환경 변수 저장소는 [kr.co.gscode.deployment.appenv.FakeAppEnvStore]로 바꿉니다.
  * 운영 관리 앱 로그(INT-06)는 [kr.co.gscode.deployment.applog.FakeAppLogClient]로, 운영 중지(INT-14)는 [kr.co.gscode.deployment.project.FakeOpsStopClient]로 바꿉니다.
  */
@@ -32,6 +33,7 @@ import org.springframework.context.annotation.Import
     FakeStaticFileConfiguration::class,
     kr.co.gscode.deployment.rules.FakeRuleConfiguration::class,
     kr.co.gscode.deployment.thumbnail.FakeThumbnailConfiguration::class,
+    kr.co.gscode.deployment.inquiry.FakeInquiryAttachmentConfiguration::class,
     kr.co.gscode.deployment.applog.FakeAppLogConfiguration::class,
     kr.co.gscode.deployment.project.FakeOpsStopConfiguration::class,
     FakeAppEnvConfiguration::class,
