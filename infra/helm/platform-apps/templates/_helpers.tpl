@@ -32,7 +32,8 @@ jdbc:postgresql://{{ required "global.db.host가 필요합니다(bootstrap.sh)" 
     (list "teamsWebhookUrl" "TEAMS_WEBHOOK_URL" "ops/teams-webhook-url")
     (list "outlookWebhookUrl" "OUTLOOK_WEBHOOK_URL" "ops/outlook-webhook-url")
     (list "argocdWebhookToken" "ARGOCD_WEBHOOK_TOKEN" "deployment/argocd-webhook-token")
-    (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key"))
+    (list "thumbnailCaptureKey" "THUMBNAIL_CAPTURE_KEY" "service-tokens/thumbnail-capture-key")
+    (list "ragLlmApiKey" "RAG_LLM_API_KEY" "deployment/rag-llm-api-key"))
   "ops" (list
     (list "healthCheckToken" "HEALTH_CHECK_TOKEN" "service-tokens/health-check")
     (list "metricsTargetsToken" "METRICS_TARGETS_TOKEN" "service-tokens/metrics-targets")
@@ -140,6 +141,20 @@ livenessProbe:
 - {name: DATA_LAKE_UPLOAD_DAILY_LIMIT, value: {{ .uploadDailyLimit | toString | quote }}}
 - {name: DATA_LAKE_UPLOAD_MAX_FILES, value: {{ .uploadMaxFiles | toString | quote }}}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* 배포 플랫폼의 거버넌스 RAG(gscode.rag.*, ADR 0044·0046). rag.enabled가 기능 플래그이고, 켜면 판정 LLM 주소와 모델 이름을 넣습니다.
+     모델 이름이 비어 있으면 넣지 않아 검토는 모두 「검토하지 못함」으로 남습니다. 판정 LLM key는 비밀값이라 여기 넣지 않고
+     Secret deployment-env(secrets.deployment.ragLlmApiKey)로 넣습니다. */}}
+{{- define "platform-apps.ragEnv" -}}
+{{- $r := .Values.rag -}}
+- {name: RAG_ENABLED, value: {{ ternary "true" "false" (eq (toString $r.enabled) "true") | quote }}}
+{{- if eq (toString $r.enabled) "true" }}
+- {name: RAG_LLM_BASE_URL, value: {{ required "rag.llm.baseUrl이 필요합니다" $r.llm.baseUrl | quote }}}
+{{- with $r.llm.model }}
+- {name: RAG_LLM_MODEL, value: {{ . | quote }}}
 {{- end }}
 {{- end }}
 {{- end -}}

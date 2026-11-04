@@ -103,7 +103,7 @@ deploymentOpsInternal:
 # Parameter Store(<global.ssmPrefix>/<경로>) 값을 환경 변수로 넣을지 키마다 정합니다(S15P31A406-271).
 # 값을 등록하기 전에 켜면 ExternalSecret이 실패해 pod가 뜨지 못합니다. 등록 → 켜기 → 릴리스 순서로 합니다.
 # 경로·만드는 방법은 운영 인프라 매뉴얼 10-5(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
-# 운영 SSM 등록 완료(2026-10-27). 아래 키를 모두 켭니다.
+# 운영 SSM 등록 완료(2026-10-27). 아래 키는 등록 전인 deployment.ragLlmApiKey를 빼고 모두 켭니다.
 secrets:
   # 인증 서버 auth-env에 더합니다. 앱 주소의 /actuator/health·/actuator/prometheus 서비스 토큰 검증(ADR 0021).
   auth:
@@ -118,6 +118,8 @@ secrets:
     # Argo CD 반영 결과 웹훅(HOOK-04) 토큰(S15P31A406-290, 2026-10-28 SSM 등록). 끄면 확인용 배포를 빌드 성공으로 끝냅니다(반영 중 단계 없음).
     argocdWebhookToken: true    # ARGOCD_WEBHOOK_TOKEN ← deployment/argocd-webhook-token
     thumbnailCaptureKey: true   # THUMBNAIL_CAPTURE_KEY ← service-tokens/thumbnail-capture-key (인증 서버와 같은 값)
+    # 거버넌스 RAG 판정 LLM(OpenAI 호환 API)의 Bearer key(ADR 0046). SSM에 등록한 뒤 켭니다(운영 인프라 매뉴얼 10-14).
+    ragLlmApiKey: false         # RAG_LLM_API_KEY ← deployment/rag-llm-api-key
   # 운영 관리 ops-env에 넣습니다. 하나라도 켜면 ops-env를 만들고 ops-backend가 envFrom으로 읽습니다.
   ops:
     healthCheckToken: true      # HEALTH_CHECK_TOKEN ← service-tokens/health-check (인증 서버와 같은 값)
@@ -177,6 +179,23 @@ dataLake:
   uploadFolderQuota: 1GB
   uploadDailyLimit: 1000
   uploadMaxFiles: 10000
+
+# 배포 플랫폼의 거버넌스 RAG(공개 요청 보안 검토, ADR 0044·0046, gscode.rag.*). 끄면 공개 요청은 검토 없이 받고 관리자 검색(RAG-01)은 ERR-RAG-03입니다.
+# 켜도 검토는 참고 의견이라 공개 요청을 막지 않습니다. 켜는 순서는 운영 인프라 매뉴얼 10-14(docs/wiki/03-conventions/aws-infra-setup.md)에 있습니다.
+# 켜기 전에 운영 RDS에 DB 변경 0023(vector 확장, rag_chunk)을 적용하고, 판정 LLM key를 SSM에 등록해 secrets.deployment.ragLlmApiKey를 켭니다.
+rag:
+  enabled: false
+  llm:
+    # OpenAI 호환 Chat Completions API의 /chat/completions 앞 주소입니다. 기본값은 Ollama 클라우드입니다.
+    baseUrl: https://ollama.com/v1
+    # 모델 이름(예: gemma4:31b). 비우면 판정 LLM을 연결하지 않아 검토는 모두 「검토하지 못함」으로 남습니다.
+    model: ""
+  # 켜면 배포 백엔드에만 쓰는 힙과 메모리입니다(ADR 0044 결정 9). 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 더 쓰므로,
+  # 힙은 끌 때와 같은 768MB(기본 한도 1Gi의 75%)로 고정하고 요청량과 한도에 그만큼 더합니다.
+  heap: 768m
+  resources:
+    requests: {cpu: 100m, memory: 1200Mi}
+    limits: {memory: 1600Mi}
 
 # 앱별 pod 수.
 replicas:

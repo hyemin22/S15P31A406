@@ -46,9 +46,11 @@ const deploymentKeys = {
   argocdWebhookToken: ['ARGOCD_WEBHOOK_TOKEN', 'deployment/argocd-webhook-token'],
   // 썸네일 자동 촬영 토큰(ADR 0029) 서명 키. 인증 서버와 같은 SSM 값입니다.
   thumbnailCaptureKey: ['THUMBNAIL_CAPTURE_KEY', 'service-tokens/thumbnail-capture-key'],
+  // 거버넌스 RAG 판정 LLM key(ADR 0046).
+  ragLlmApiKey: ['RAG_LLM_API_KEY', 'deployment/rag-llm-api-key'],
 }
-// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다(지금은 없음).
-const deploymentOffByDefault = []
+// SSM에 값을 등록하기 전이라 운영 기본값에서 끈 키입니다.
+const deploymentOffByDefault = ['ragLlmApiKey']
 // deployment-env에 늘 있는 값입니다.
 const deploymentBase = [
   ['GITLAB_TOKEN', '/gscode/prod/deployment/gitlab-token'],
@@ -169,6 +171,17 @@ test('썸네일 촬영 비밀키는 인증 서버와 배포 플랫폼이 같은 
   const captureOnly = renderFromOff(...on('deployment.thumbnailCaptureKey'))
   assert.deepEqual(secretData(resource(captureOnly, 'ExternalSecret', 'deployment-env')), [...deploymentBase, capture])
   assert.ok(!resource(captureOnly, 'ExternalSecret', 'auth-env').includes('thumbnail-capture-key'))
+})
+
+test('RAG 판정 LLM key는 운영 기본값에서 꺼져 있고, 켜면 deployment-env에만 RAG_LLM_API_KEY를 더한다', () => {
+  for (const app of ['auth-env', 'deployment-env', 'ops-env']) {
+    assert.ok(!resource(render(), 'ExternalSecret', app).includes('RAG_LLM_API_KEY'), app)
+  }
+  const yaml = renderFromOff(...on('deployment.ragLlmApiKey'))
+  assert.deepEqual(secretData(resource(yaml, 'ExternalSecret', 'deployment-env')),
+    [...deploymentBase, ['RAG_LLM_API_KEY', '/gscode/prod/deployment/rag-llm-api-key']])
+  assert.ok(!resource(yaml, 'ExternalSecret', 'auth-env').includes('RAG_LLM_API_KEY'))
+  assert.equal(resource(yaml, 'ExternalSecret', 'ops-env'), undefined)
 })
 
 test('없는 비밀값 키를 켜면 렌더링을 멈춘다', () => {
