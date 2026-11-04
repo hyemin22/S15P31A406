@@ -7,6 +7,7 @@ import {
   INQUIRY_STATUS,
   INQUIRY_TYPES,
   inquiryCategoryLabel,
+  inquiryMemberLabel,
   inquiryTypeLabel,
   processInquiry,
   replyInquiry,
@@ -71,7 +72,7 @@ const rows = computed(() => {
       label: '분류',
       text: `${inquiryCategoryLabel(value.category)} · ${inquiryTypeLabel(value.inquiryType)}`,
     },
-    { label: '작성자', text: value.author.name },
+    { label: '작성자', text: inquiryMemberLabel(value.author) },
     { label: '접수 시각', text: formatDateTime(value.createdAt) },
     { label: '접수 경로', text: value.source === 'MCP' ? 'AI 도구' : '포털' },
   ]
@@ -146,6 +147,11 @@ async function confirmClose() {
     :breadcrumbs="[{ label: '문의', to: { name: 'inquiry-list' } }]"
   >
     <template v-if="inquiry && isAuthor && !closed" #actions>
+      <x-button
+        icon="edit-05"
+        text="글 고치기"
+        :to="{ name: 'inquiry-edit', params: { inquiryId: inquiry.inquiryId } }"
+      />
       <x-button text="문의 닫기" :disabled="saving" @click="closeOpen = true" />
     </template>
   </PageHeader>
@@ -162,6 +168,13 @@ async function confirmClose() {
   <template v-if="inquiry">
     <SectionCard title="문의 정보">
       <template #actions>
+        <x-badge
+          v-if="inquiry.editedAt"
+          size="small"
+          color="neutral"
+          text="수정됨"
+          :title="`${formatDateTime(inquiry.editedAt)}에 고침`"
+        />
         <x-status-badge
           :color="INQUIRY_STATUS[inquiry.status].color"
           :text="INQUIRY_STATUS[inquiry.status].label"
@@ -212,7 +225,7 @@ async function confirmClose() {
           </template>
           <template v-else>
             <x-box auto-layout="row" align="center" contents-gap="xsmall">
-              <b>{{ item.author.name }}</b>
+              <b>{{ inquiryMemberLabel(item.author) }}</b>
               <x-badge v-if="item.author.admin" size="small" color="primary" text="관리자" />
               <span class="inquiry-detail__time">{{ formatDateTime(item.createdAt) }}</span>
             </x-box>
