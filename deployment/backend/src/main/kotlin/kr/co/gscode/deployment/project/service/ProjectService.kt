@@ -175,7 +175,10 @@ class ProjectService(
             memberRepository.findByIdOrNull(memberId)?.projectLimit ?: Member.DEFAULT_PROJECT_LIMIT,
         )
 
-    /** PROJ-07은 기존 이름·설명·도메인 검색을 재사용하며, 같은 데이터 소스를 쓰는 앱으로 좁힐 수 있습니다. */
+    /**
+     * PROJ-07은 목록과 같은 이름·설명·도메인 검색어를 쓰며, 같은 데이터 소스를 쓰는 앱으로 좁힐 수 있습니다.
+     * 결과는 [memberId]가 지금 열 수 있는 앱(담당 앱, 공개 범위에 드는 운영 중인 앱)뿐입니다([AppRepository.findSimilarIds]).
+     */
     fun similar(
         memberId: Long,
         keyword: String?,
@@ -183,18 +186,13 @@ class ProjectService(
         dataSourceId: Long?,
         limit: Int,
     ): kr.co.gscode.deployment.project.dto.SimilarProjectsResponse {
-        val result =
-            appRepository.search(
-                memberId = memberId,
-                statuses = AppStatus.entries.toSet() - AppStatus.DISPOSED,
-                categories = category?.let(::setOf) ?: AppCategory.entries.toSet(),
-                pattern = likePattern(keyword),
-                pageable = PageRequest.of(0, limit + 1, Sort.by("name", "id")),
-                dataSourceId = dataSourceId,
-            )
+        val found = appRepository.findSimilarIds(memberId, category?.name, dataSourceId, likePattern(keyword), limit + 1)
+        val ids = found.take(limit)
+        val apps =
+            if (ids.isEmpty()) emptyMap() else appRepository.findAllWithOwnerByIdIn(ids).associateBy { checkNotNull(it.id) }
         return kr.co.gscode.deployment.project.dto.SimilarProjectsResponse(
-            summaries(memberId, result.content.take(limit)),
-            result.totalElements > limit,
+            summaries(memberId, ids.mapNotNull(apps::get)),
+            found.size > limit,
         )
     }
 
