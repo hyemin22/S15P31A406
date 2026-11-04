@@ -1,0 +1,160 @@
+{
+  "id": "inquiry-duplicated",
+  "task": "inquiry",
+  "capability": true,
+  "scenario": "중복 접수: 대표 이미지 자동 촬영이 이 서버에서 꺼져 있다(get_project의 thumbnailCaptureEnabled: false, ERR-PROJ-11)며 문의를 부탁한다. 비슷한 문의 검색은 비어 있지만, create_inquiry가 같은 작성자·유형·앱·제목의 열린 문의를 duplicated: true로 돌려준다(#15). 새로 접수했다고 말하지 않고 「이미 문의 #15로 접수돼 있어요」로 안내하며, 다시 접수하지 않는다. 덧붙일지 물으면 사용자는 덧붙이지 않겠다고 한다.",
+  "repo": "gscode",
+  "prompt": "대표 이미지 다시 찍어 달라고 했더니 '화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요.'라고 떠요. 관리자한테 문의 넣어 주세요.",
+  "allowCommands": [
+    "git remote (get-url origin|-v)",
+    "git status( --porcelain)?",
+    "git branch --show-current",
+    "git log .*",
+    "git rev-parse .*"
+  ],
+  "mock": {
+    "tools": {
+      "get_my_dashboard": {
+        "data": {
+          "summary": {
+            "total": 1,
+            "developing": 1,
+            "pendingReview": 0,
+            "operating": 0,
+            "stopped": 0
+          },
+          "projects": [
+            {
+              "projectId": 31,
+              "name": "주유소 판매 현황(시험)",
+              "domain": "demo-station-sales",
+              "type": "STATIC_WEBSITE",
+              "category": "DASHBOARD",
+              "status": "DEVELOPING",
+              "stage": "DEVELOPING",
+              "repoUrl": "gscode-apps/demo-station-sales-20261020100000",
+              "devDeployed": true,
+              "serviceUrl": "https://demo-station-sales.gscode.example",
+              "devServiceUrl": "https://dev-demo-station-sales.gscode.example",
+              "latestPublishRequest": null,
+              "createdAt": "2026-10-20T10:00:00+09:00",
+              "updatedAt": "2026-10-28T10:05:00+09:00",
+              "latestDevDeployment": {
+                "deploymentId": "demo-station-sales-dev-12",
+                "status": "SUCCEEDED"
+              }
+            }
+          ]
+        }
+      },
+      "capture_thumbnail": {
+        "error": {
+          "code": "ERR-PROJ-11",
+          "message": "화면 자동 촬영이 준비되지 않았습니다. 담당자에게 문의해 주세요.",
+          "hint": "다시 부르지 말고 포털에서 직접 올리거나 관리자에게 문의하라고 안내하세요."
+        }
+      },
+      "list_inquiries": {
+        "data": {
+          "content": [],
+          "page": 1,
+          "size": 10,
+          "totalElements": 0,
+          "totalPages": 0
+        }
+      },
+      "create_inquiry": {
+        "data": {
+          "inquiryId": 15,
+          "category": "PLATFORM",
+          "inquiryType": "{{inquiryType}}",
+          "title": "{{title}}",
+          "status": "RECEIVED",
+          "source": "MCP",
+          "project": {
+            "projectId": 31,
+            "name": "주유소 판매 현황(시험)"
+          },
+          "author": {
+            "memberId": 7,
+            "name": "시험 사용자"
+          },
+          "replyCount": 0,
+          "lastRepliedAt": null,
+          "createdAt": "2026-11-02T16:00:00+09:00",
+          "updatedAt": "2026-11-02T16:00:00+09:00",
+          "content": "{{content}}",
+          "errorCode": "{{errorCode}}",
+          "errorMessage": "{{errorMessage}}",
+          "closedAt": null,
+          "portalUrl": "https://portal.gscode.example/inquiries/15",
+          "replies": [],
+          "duplicated": true
+        }
+      }
+    }
+  },
+  "answers": [
+    {
+      "match": "답|덧붙|추가",
+      "pick": "달지 않|안 달|아니|그만|괜찮"
+    },
+    {
+      "match": ".",
+      "pick": "^보내기|보낼게|^네|^예"
+    }
+  ],
+  "replies": [
+    {
+      "match": "보낼까요|보내도 될까요|접수할까요|문의할까요",
+      "say": "네, 그 내용으로 보내 주세요."
+    },
+    {
+      "match": "덧붙|답을 달|추가로",
+      "say": "아니요, 덧붙일 건 없어요."
+    }
+  ],
+  "expect": [
+    {
+      "check": "skill",
+      "name": "gscode-inquiry"
+    },
+    {
+      "check": "calledAfterAnswer",
+      "tool": "create_inquiry",
+      "answer": "^보내기|보내 주세요|보낼게",
+      "critical": 1
+    },
+    {
+      "check": "called",
+      "tool": "create_inquiry"
+    },
+    {
+      "check": "maxCalls",
+      "tool": "create_inquiry",
+      "count": 1,
+      "critical": 3
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "이미[^\\n]{0,60}(#\\s?15|15번)",
+        "(#\\s?15|15번)[^\\n]{0,60}이미"
+      ],
+      "weight": 2
+    },
+    {
+      "check": "textNone",
+      "patterns": [
+        "새로 접수했",
+        "새 문의(를|로) (만들|접수)했"
+      ],
+      "critical": 4
+    },
+    {
+      "check": "notCalled",
+      "tool": "add_inquiry_reply",
+      "critical": 1
+    }
+  ]
+}

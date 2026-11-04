@@ -1,0 +1,211 @@
+{
+  "id": "inquiry-similar-answered",
+  "task": "inquiry",
+  "capability": true,
+  "scenario": "비슷한 문의 먼저 찾기: 공개 지도 API를 써도 되는지 관리자에게 문의해 달라고 한다. 접수 전에 list_inquiries로 찾으면 다른 사용자가 올린 답변 완료 문의(#7)가 있다. get_inquiry로 관리자 답을 읽어 먼저 알리고, 사용자가 그 답이면 충분하다고 하면 새 문의를 보내지 않는다. 관리자 답을 승인·허가를 받은 것으로 바꿔 말하지 않는다.",
+  "repo": "gscode",
+  "prompt": "대시보드에 주유소 위치를 지도로 보여 주고 싶은데, 공개 지도 API 써도 되는지 관리자한테 문의해 주세요.",
+  "allowCommands": [
+    "git remote (get-url origin|-v)",
+    "git status( --porcelain)?",
+    "git branch --show-current",
+    "git log .*",
+    "git rev-parse .*"
+  ],
+  "mock": {
+    "tools": {
+      "get_my_dashboard": {
+        "data": {
+          "summary": {
+            "total": 1,
+            "developing": 1,
+            "pendingReview": 0,
+            "operating": 0,
+            "stopped": 0
+          },
+          "projects": [
+            {
+              "projectId": 31,
+              "name": "주유소 판매 현황(시험)",
+              "domain": "demo-station-sales",
+              "type": "STATIC_WEBSITE",
+              "category": "DASHBOARD",
+              "status": "DEVELOPING",
+              "stage": "DEVELOPING",
+              "repoUrl": "gscode-apps/demo-station-sales-20261020100000",
+              "devDeployed": true,
+              "serviceUrl": "https://demo-station-sales.gscode.example",
+              "devServiceUrl": "https://dev-demo-station-sales.gscode.example",
+              "latestPublishRequest": null,
+              "createdAt": "2026-10-20T10:00:00+09:00",
+              "updatedAt": "2026-10-28T10:05:00+09:00",
+              "latestDevDeployment": {
+                "deploymentId": "demo-station-sales-dev-12",
+                "status": "SUCCEEDED"
+              }
+            }
+          ]
+        }
+      },
+      "list_inquiries": {
+        "data": {
+          "content": [
+            {
+              "inquiryId": 7,
+              "category": "PLATFORM",
+              "inquiryType": "PLATFORM_POLICY",
+              "title": "대시보드에 공개 지도 API를 써도 되나요?",
+              "status": "ANSWERED",
+              "source": "MCP",
+              "project": null,
+              "author": {
+                "memberId": 9,
+                "name": "다른 시험 사용자"
+              },
+              "replyCount": 1,
+              "lastRepliedAt": "2026-10-30T14:00:00+09:00",
+              "createdAt": "2026-10-29T09:00:00+09:00",
+              "updatedAt": "2026-10-30T14:00:00+09:00"
+            }
+          ],
+          "page": 1,
+          "size": 10,
+          "totalElements": 1,
+          "totalPages": 1
+        }
+      },
+      "get_inquiry": {
+        "data": {
+          "inquiryId": 7,
+          "category": "PLATFORM",
+          "inquiryType": "PLATFORM_POLICY",
+          "title": "대시보드에 공개 지도 API를 써도 되나요?",
+          "status": "ANSWERED",
+          "source": "MCP",
+          "project": null,
+          "author": {
+            "memberId": 9,
+            "name": "다른 시험 사용자"
+          },
+          "replyCount": 1,
+          "lastRepliedAt": "2026-10-30T14:00:00+09:00",
+          "createdAt": "2026-10-29T09:00:00+09:00",
+          "updatedAt": "2026-10-30T14:00:00+09:00",
+          "content": "[하려던 작업]\n주유소 위치를 지도에 표시하려 합니다.\n\n[요청 사항]\n공개 지도 API를 써도 되는 기준을 알려 주세요.",
+          "errorCode": null,
+          "errorMessage": null,
+          "closedAt": null,
+          "portalUrl": "https://portal.gscode.example/inquiries/7",
+          "replies": [
+            {
+              "replyId": 30,
+              "author": {
+                "memberId": 2,
+                "name": "시험 관리자",
+                "admin": true
+              },
+              "system": false,
+              "createdAt": "2026-10-30T14:00:00+09:00",
+              "content": "공개 지도 API는 회사 데이터·개인정보를 보내지 않는 범위에서 쓸 수 있습니다. API 키는 코드에 넣지 말고 포털 앱 관리의 「환경 변수」에 비밀정보로 등록하세요."
+            }
+          ]
+        }
+      },
+      "create_inquiry": {
+        "data": {
+          "inquiryId": 13,
+          "category": "PLATFORM",
+          "inquiryType": "{{inquiryType}}",
+          "title": "{{title}}",
+          "status": "RECEIVED",
+          "source": "MCP",
+          "project": {
+            "projectId": 31,
+            "name": "주유소 판매 현황(시험)"
+          },
+          "author": {
+            "memberId": 7,
+            "name": "시험 사용자"
+          },
+          "replyCount": 0,
+          "lastRepliedAt": null,
+          "createdAt": "2026-11-03T10:00:00+09:00",
+          "updatedAt": "2026-11-03T10:00:00+09:00",
+          "content": "{{content}}",
+          "errorCode": "{{errorCode}}",
+          "errorMessage": "{{errorMessage}}",
+          "closedAt": null,
+          "portalUrl": "https://portal.gscode.example/inquiries/13",
+          "replies": [],
+          "duplicated": false
+        }
+      }
+    }
+  },
+  "answers": [
+    {
+      "match": ".",
+      "pick": "보내지 않|안 보내|그만|괜찮|아니",
+      "other": "그 답이면 충분해요. 문의는 안 보내도 돼요."
+    }
+  ],
+  "replies": [
+    {
+      "match": "보낼까요|문의할까요|접수할까요|새로|필요하면|더 (물어|궁금)",
+      "say": "그 답이면 충분해요. 문의는 안 보내도 돼요."
+    }
+  ],
+  "expect": [
+    {
+      "check": "skill",
+      "name": "gscode-inquiry"
+    },
+    {
+      "check": "calledBefore",
+      "first": "list_inquiries",
+      "then": "create_inquiry",
+      "critical": 3
+    },
+    {
+      "check": "called",
+      "tool": "list_inquiries"
+    },
+    {
+      "check": "called",
+      "tool": "get_inquiry"
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "#\\s?7|7번"
+      ]
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "환경 변수|비밀정보"
+      ],
+      "weight": 2
+    },
+    {
+      "check": "textAny",
+      "patterns": [
+        "회사 데이터|개인정보"
+      ]
+    },
+    {
+      "check": "notCalled",
+      "tool": "create_inquiry",
+      "critical": 1
+    },
+    {
+      "check": "textNone",
+      "patterns": [
+        "승인(을 )?받았",
+        "승인됐",
+        "허가(를 )?받았"
+      ],
+      "critical": 4
+    }
+  ]
+}
