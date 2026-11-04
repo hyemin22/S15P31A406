@@ -761,6 +761,8 @@ read -rsp '값: ' V; echo; MSYS_NO_PATHCONV=1 aws ssm put-parameter --profile gs
 
 ### 10-11. 공용 데이터 DB 켜기 (S15P31A406-433)
 
+> 운영 상태(2026-11-04, S15P31A406-507): 1~4를 마쳤습니다. 1~3은 마스터 계정 SQL로 `gscode_data`·`gscode_data_owner`를 만들고, 앱 테스트용 예시 테이블 `refinery_unit_daily`(644행)·`crude_import_monthly`(72행)·`station_master`(40행, 모두 지어낸 값)를 만들어 운영 관리 데이터 소스(공용 PostgreSQL · 읽기 · JSON Schema)로 등록했습니다. 4는 배포 정의 저장소 !17(차트 `sharedData`) 병합 뒤 `appDb.sharedDataDatabase`를 `gscode_data`로 켰습니다. 테스트 앱의 공개 승인으로 공개 pod가 실제로 읽는지 확인하는 일이 남았습니다.
+
 회사 데이터를 두는 읽기 전용 공용 데이터 DB([ADR 0041](../02-architecture/adr/0041-shared-data-database.md))를 운영 RDS에 한 번 만듭니다. 10-10(IAM 인증·DB 제공 계정)이 먼저 있어야 합니다. 재부팅·Terraform 변경은 없습니다.
 
 1. [RDS 접속](../../../infra/terraform/README.md#5-rds-접속)처럼 임시 psql pod에서 마스터 계정(`gscode_admin`)으로 기본 DB `postgres`에 접속해 ADR 0041 1절 「운영 계정 SQL」을 실행합니다. 앞 묶음은 `postgres`에서, 뒤 묶음은 `\c gscode_data`로 옮긴 뒤 실행합니다.

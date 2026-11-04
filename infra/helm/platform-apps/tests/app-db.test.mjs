@@ -39,10 +39,10 @@ test('배포 플랫폼은 앱 DB를 켜고 운영 RDS IAM 인증 설정을 모�
   }
 })
 
-test('공용 데이터 DB는 이름을 넣었을 때만 배포 플랫폼에 넘긴다', () => {
-  assert.doesNotMatch(deployment(helmTemplate(...bootstrap), 'deployment-backend'), /name: APP_DB_SHARED_DATA_DATABASE\b/)
-  const on = deployment(helmTemplate(...bootstrap, '--set-string', 'appDb.sharedDataDatabase=gscode_data'), 'deployment-backend')
-  assert.equal(env(on, 'APP_DB_SHARED_DATA_DATABASE'), 'gscode_data')
+test('공용 데이터 DB는 운영 기본값 gscode_data로 배포 플랫폼에 넘기고, 비우면 넘기지 않는다', () => {
+  assert.equal(env(deployment(helmTemplate(...bootstrap), 'deployment-backend'), 'APP_DB_SHARED_DATA_DATABASE'), 'gscode_data')
+  const off = deployment(helmTemplate(...bootstrap, '--set-string', 'appDb.sharedDataDatabase='), 'deployment-backend')
+  assert.doesNotMatch(off, /name: APP_DB_SHARED_DATA_DATABASE\b/)
 })
 
 test('Athena·오브젝트 스토리지는 공용 역할을 넣었을 때만 버킷·작업 그룹과 함께 배포 플랫폼에 넘긴다', () => {
