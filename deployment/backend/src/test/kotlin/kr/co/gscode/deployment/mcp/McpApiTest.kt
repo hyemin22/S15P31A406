@@ -51,6 +51,7 @@ import kotlin.test.assertTrue
     kr.co.gscode.deployment.thumbnail.FakeThumbnailConfiguration::class,
     FakeAppLogConfiguration::class,
     FakeAppEnvConfiguration::class,
+    kr.co.gscode.deployment.rag.FakeRagConfiguration::class,
 )
 class McpApiTest(
     @LocalServerPort private val port: Int,
@@ -996,6 +997,8 @@ class McpApiTest(
                 "list_inquiries",
                 "get_inquiry",
                 "add_inquiry_reply",
+                "review_plan_security",
+                "get_plan_review",
             )
     }
 }

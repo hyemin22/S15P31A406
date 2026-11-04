@@ -11,10 +11,12 @@
 !common/auth-token/build.gradle.kts
 !common/rules/build.gradle.kts
 !common/notification-webhook/build.gradle.kts
+!rag/build.gradle.kts
 !tools/oidc-probe/build.gradle.kts
 !common/auth-token/src/main/**
 !common/rules/src/main/**
 !common/notification-webhook/src/main/**
+!rag/src/main/**
 !auth/build.gradle.kts
 !deployment/backend/build.gradle.kts
 !ops/backend/build.gradle.kts

@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Import
  * 정적 앱 파일 저장소는 [kr.co.gscode.deployment.staticfile.FakeStaticFileStore], 썸네일 저장소는 [kr.co.gscode.deployment.thumbnail.FakeThumbnailStore],
  * 앱 환경 변수 저장소는 [kr.co.gscode.deployment.appenv.FakeAppEnvStore]로 바꿉니다.
  * 운영 관리 앱 로그(INT-06)는 [kr.co.gscode.deployment.applog.FakeAppLogClient]로, 운영 중지(INT-14)는 [kr.co.gscode.deployment.project.FakeOpsStopClient]로 바꿉니다.
+ * 거버넌스 RAG는 켜 두고, 임베딩은 [kr.co.gscode.rag.FakeEmbeddingModel], 판정 LLM은 [kr.co.gscode.deployment.rag.FakePlanSecurityLlm]으로 바꿉니다.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
@@ -35,5 +36,6 @@ import org.springframework.context.annotation.Import
     kr.co.gscode.deployment.applog.FakeAppLogConfiguration::class,
     kr.co.gscode.deployment.project.FakeOpsStopConfiguration::class,
     FakeAppEnvConfiguration::class,
+    kr.co.gscode.deployment.rag.FakeRagConfiguration::class,
 )
 annotation class IntegrationTest

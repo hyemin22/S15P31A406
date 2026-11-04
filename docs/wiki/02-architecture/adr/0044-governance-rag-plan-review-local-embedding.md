@@ -3,7 +3,7 @@
 - 상태: 제안
 - 날짜: 2026-11-03
 - 결정자: 강민수 (거버넌스 RAG 담당). 검토 시점과 FAIL 차단은 팀·멘토 공유 전
-- 관련: 거버넌스 RAG(S15P31A406-58), S15P31A406-11·59·60·61·63·375·446·447, ADR 0008·0019·0025·0026
+- 관련: 거버넌스 RAG(S15P31A406-58), S15P31A406-11·63·375(스키마)·489(구현)·446·447, ADR 0008·0019·0025·0026
 
 ## 배경
 
@@ -92,7 +92,8 @@ LLM 담당은 `PlanSecurityLlm`(`extract`, `judge`) 구현 하나만 만든다. 
 ### 5. 배포 백엔드 안의 라이브러리 모듈로 만든다
 
 - 코드는 `rag/`(Gradle `:rag`)에 두고, `common/rules`처럼 배포 백엔드가 포함한다. 새 서비스·Helm 차트·파이프라인을 만들지 않는다.
-- 임베딩은 선택지 "ONNX Runtime 직접 호출"로 하고, Spring AI의 `EmbeddingModel` 인터페이스를 구현해 나중에 Bedrock 등으로 바꿀 수 있게 한다. `spring-ai-transformers`와 `PgVectorStore`는 쓰지 않는다. `PgVectorStore`는 기본 설정에서 테이블을 직접 만들어 ADR 0026과 맞지 않는다.
+- 임베딩은 선택지 "ONNX Runtime 직접 호출"로 하고, Spring AI의 `EmbeddingModel` 인터페이스를 구현해 나중에 Bedrock 등으로 바꿀 수 있게 한다. `spring-ai-transformers`와 `PgVectorStore` 클래스는 쓰지 않는다. 청크 테이블은 `PgVectorStore`의 `vector_store`와 같은 모양(원문·메타데이터·벡터)으로 두되, 검색은 `NamedParameterJdbcTemplate`으로 pgvector SQL 한 문장을 직접 쓴다. 클래스를 쓰면 의존성(`spring-ai-pgvector-store`)이 늘고, ID가 UUID라 판정 결과의 인용에 쓰는 청크 ID를 정수로 둘 수 없으며, 문서 단위로 지우고 다시 넣는 일도 메타데이터 조건으로 따로 구현해야 한다.
+- 모델을 바꾸면 차원(`vector(384)`)과 저장된 벡터가 모두 바뀐다. 코드는 `EmbeddingModel` 빈만 바꾸면 되지만, 스키마 변경과 전체 재임베딩이 함께 필요하다. 기동할 때 청크 `metadata`의 임베딩 모델 이름이 지금 모델과 다르면 그 문서를 다시 임베딩한다. e5 전용 `query: `·`passage: ` 접두어는 감싸기 클래스 한 곳에만 둔다.
 - 질의에는 `query: `, 청크에는 `passage: ` 접두어를 붙인다. 청크는 Markdown `## ` 제목 단위로 나누고 앞에 "문서 제목 - 섹션 제목"을 붙인다. 한 청크가 512토큰을 넘으면 문단 단위로 다시 나눈다.
 - 배포 백엔드가 기동할 때 내용 해시가 바뀐 문서만 다시 임베딩하고, 여러 pod가 동시에 하지 않도록 advisory lock을 건다. 관리자 문서 등록과 S3 원본 보관은 이번 범위에서 만들지 않는다.
 - `gscode.rag.enabled`가 꺼져 있으면 모델을 올리지 않는다.
@@ -117,14 +118,19 @@ LLM 담당은 `PlanSecurityLlm`(`extract`, `judge`) 구현 하나만 만든다. 
 | --- | --- | --- | --- | --- |
 | RAG-05 | `POST /api/v1/rag/plan-reviews` | 로그인 | `review_plan_security` | body: `planMarkdown`(64KB 이하), `projectType`. 동기 응답, 서버 제한 60초 |
 | RAG-06 | `GET /api/v1/rag/plan-reviews/{reviewId}` | 요청자·관리자 | `get_plan_review` | 저장된 검토 결과 |
-| RAG-01 | `POST /api/v1/rag/search` (질의응답에서 변경) | 관리자 | `@McpExcluded` | 검색 결과만 반환. 평가·디버그용 |
+| RAG-01 | `POST /api/v1/admin/rag/search` (질의응답에서 변경) | 관리자 | `@McpExcluded` | 검색 결과만 반환. 임계값 아래 결과도 표시해 평가·디버그에 씀. 관리자 API 경로 규칙(`/api/v1/admin/**`)을 따름 |
 | PROJ-04 | `POST /api/v1/projects` (변경) | 기존과 같음 | `create_project` | body에 `planReviewId`를 더한다. 결정 2의 조건을 어기면 생성하지 않는다 |
 
 RAG-05 응답은 `reviewId`, `result`, `pass`(`result`가 `PASS`일 때만 `true`), 기능별 `items`(판정·설명·수정 제안·인용 문서와 섹션·출처), `documentVersions`, `llmAvailable`이다. RAG-02~04(관리자 문서 관리)는 명세에 남기되 이번에 구현하지 않는다.
 
 ### 8. 스키마
 
-`CREATE EXTENSION vector`와 `rag_document`(문서 ID·제목·출처·발행일·내용 해시·임베딩 모델), `rag_chunk`(문서·순서·섹션·원문·`vector(384)`), `plan_review`(요청자·PLAN.md 해시·결과·기능별 결과 jsonb·문서 버전·LLM 사용 여부·생성에 쓴 프로젝트 ID)를 더한다. PLAN.md 원문은 저장하지 않는다. 청크가 수백 개 수준이라 벡터 인덱스는 만들지 않는다. 절차는 ADR 0026을 따른다.
+`CREATE EXTENSION vector`와 테이블 2개를 더한다. 검색·비교·확인에 쓰는 값만 컬럼으로 두고 나머지는 jsonb 한 컬럼에 둔다.
+
+- `rag_chunk`(`chunk_id`, `content`, `metadata` jsonb, `embedding` `vector(384)`): Spring AI `vector_store`와 같은 모양이다. 문서 단위 테이블은 두지 않고 문서 ID·순서·제목·출처·내용 해시·임베딩 모델·섹션 제목·플랫폼 처리 여부를 `metadata`에 둔다. 바뀐 문서는 `metadata`의 `documentId`·`contentHash`·`embeddingModel`로 찾는다.
+- `plan_review`(`plan_review_id`, `member_id`, `result`, `detail` jsonb, `app_id`, `created_at`): PROJ-04가 확인하는 요청자·결과·등록한 앱만 컬럼이고, 응답에만 쓰는 템플릿 종류·PLAN.md 해시·기능별 결과·문서 버전·LLM 사용 여부는 `detail`에 둔다. PLAN.md 원문은 저장하지 않는다.
+
+청크가 수백 개 수준이라 벡터 인덱스는 만들지 않는다. 절차는 ADR 0026을 따른다.
 
 ### 9. 모델 파일과 메모리
 
@@ -166,7 +172,7 @@ RAG-05 응답은 `reviewId`, `result`, `pass`(`result`가 `PASS`일 때만 `true
 
 ## 영향
 
-- 로컬 DB와 통합 테스트 이미지(루트 `compose.yml`, `deployment/backend/compose.yaml`, `ops/backend/compose.yaml`, 각 모듈 Testcontainers)를 `postgres:16-alpine`에서 `pgvector/pgvector:pg16`으로 바꿔야 한다. 공통 `schema.sql`에 확장이 들어가 모든 모듈이 영향을 받는다. 이미지 기반이 alpine(musl)에서 Debian(glibc)으로 바뀌므로, 기존 로컬 DB 볼륨은 새로 만드는 편이 안전하다.
+- 로컬 DB와 통합 테스트 이미지(루트 `compose.yml`, `deployment/backend/compose.yaml`, `ops/backend/compose.yaml`, 각 모듈 Testcontainers)를 `postgres:16-alpine`에서 `pgvector/pgvector:pg16`으로 바꿔야 한다. 공통 `schema.sql`에 확장이 들어가 모든 모듈이 영향을 받는다. 이미지 기반이 alpine(musl)에서 Debian(glibc)으로 바뀌고 glibc의 `en_US.utf8`은 한글을 가나다순으로 정렬하지 않으므로, 컨테이너를 `--locale=C.UTF-8`로 초기화해 이전과 같은 정렬을 유지한다. 기존 로컬 DB 볼륨은 새로 만든다.
 - 운영 RDS(PostgreSQL 16)에는 버전 문서의 up SQL(확장 포함)을 사람이 승인받아 적용한다. `CREATE EXTENSION`은 `rds_superuser` 권한이 있는 계정으로 실행해야 한다.
 - 배포 백엔드 이미지가 모델(약 135MB)과 ONNX Runtime jar(약 133MB, 모든 플랫폼 네이티브 포함)만큼 커진다. 메모리 요청이 늘지만, 플랫폼 노드의 과다 요청을 정리해(S15P31A406-478) 배포 백엔드를 약 1.2Gi로 올려도 플랫폼 노드 2대 안에 들어간다(그룹 최대는 여유분으로 3대).
 - 프로젝트 등록(PROJ-04)의 요청 형식이 바뀌어, gscode-plan과 포털의 프로젝트 생성 흐름도 `planReviewId`를 넘겨야 한다.

@@ -32,6 +32,12 @@ data class CreateProjectRequest(
     @field:NotNull(message = REQUIRED)
     val templateId: Long?,
     val dataSourceIds: List<Long> = emptyList(),
+    @field:Schema(
+        description =
+            "기획서 보안 검토(RAG-05)의 reviewId. 거버넌스 RAG가 켜져 있으면 요청자 본인의, FAIL이 아닌, 아직 쓰지 않은 검토여야 합니다. " +
+                "검토를 필수로 켠 환경에서는 없으면 거절됩니다(ADR 0044).",
+    )
+    val planReviewId: Long? = null,
 ) {
     private companion object {
         const val REQUIRED = "필수 값입니다."

@@ -76,6 +76,7 @@ class ProjectService(
     private val deployManifestService: DeployManifestService,
     private val accessScopes: AppAccessScopeRepository,
     private val rollbackGuard: RollbackGuard,
+    private val planReviewGate: kr.co.gscode.deployment.rag.PlanReviewGate,
 ) {
     /**
      * PROJ-01 프로젝트 목록. [keyword]는 이름·도메인·설명에서 대소문자를 가리지 않고 찾습니다.
@@ -267,6 +268,8 @@ class ProjectService(
         if (isDomainInUse(domain)) {
             throw BusinessException(ErrorCode.PROJECT_DOMAIN_DUPLICATED)
         }
+        // 기획서 보안 검토가 FAIL이면 등록하지 않습니다(ADR 0044). 검토 행을 잠가 같은 검토를 두 번 쓰지 못하게 합니다.
+        val planReviewId = planReviewGate.claim(memberId, request.planReviewId)
 
         val app =
             App(
@@ -285,6 +288,8 @@ class ProjectService(
             } catch (e: DataIntegrityViolationException) {
                 throw duplicateError(e)
             }
+        // 저장소를 만들기 전에 검토에 앱을 기록해, 기록이 실패하면 저장소 없이 등록을 되돌립니다.
+        planReviewGate.link(planReviewId, checkNotNull(saved.id))
         saved.repoUrl = repositoryProvisioner.provision(saved).pathWithNamespace
         accessCache.appsChanged()
         return detail(saved, memberId)
