@@ -44,6 +44,7 @@ const FAILED_STEP_LABEL: Record<FailedStep, string> = {
   STOP_SERVING: '서빙 전환',
   BACKUP: '백업',
   CONFIRM_TARGET: '자동 중단 대상 확인',
+  CHECK_PROMOTION: '공개 승인 전환 확인',
   RESUME_EXECUTION: '실행 재개',
   STARTUP_TIMEOUT: '기동 시간 초과',
   RESUME_SERVING: '서빙 재개',

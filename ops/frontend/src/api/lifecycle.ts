@@ -46,6 +46,7 @@ export type FailedStep =
   | 'STOP_SERVING'
   | 'BACKUP'
   | 'CONFIRM_TARGET'
+  | 'CHECK_PROMOTION'
   | 'RESUME_EXECUTION'
   | 'STARTUP_TIMEOUT'
   | 'RESUME_SERVING'

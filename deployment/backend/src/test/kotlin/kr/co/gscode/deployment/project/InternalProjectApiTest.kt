@@ -269,6 +269,25 @@ class InternalProjectApiTest(
     }
 
     @Test
+    fun `공개 승인한 앱 DB를 전환하는 중이면 재시작 전 점검이 막는다`() {
+        val appId = insertApp("app-promoting", "FE_BE", status = "STOPPED")
+        restartCheck(appId).andExpect { jsonPath("$.data.length()") { value(0) } }
+
+        jdbcTemplate.update(
+            "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, status, closed_at, " +
+                "promotion_step, promotion_step_at) VALUES (?, ?, 'img:1', '변경', 'PROMOTING', now(), 'MIGRATE', now())",
+            appId,
+            ownerId,
+        )
+        restartCheck(appId).andExpect {
+            jsonPath("$.data.length()") { value(1) }
+            jsonPath("$.data[0].env") { value("PROD") }
+            jsonPath("$.data[0].reason") { value("공개 승인한 앱 DB를 전환하는 중입니다.") }
+            jsonPath("$.data[0].action") { value("전환이 끝난 뒤 앱 상태를 확인해야 합니다.") }
+        }
+    }
+
+    @Test
     fun `관리자가 중단한 앱은 중단 뒤에 시작한 확인용 배포가 정상으로 떠야 재시작 전 점검을 통과한다`() {
         val appId = insertApp("app-fix", "FE_BE", status = "STOPPED")
         manifests.enabled = true
