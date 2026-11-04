@@ -10,6 +10,10 @@
 콜백은 인증 호스트의 `/login/oauth2/code/entra-dev`, `/login/oauth2/code/entra-corp`이며 각 Entra 앱의 Web Redirect URI에 같은 주소를 등록합니다.
 기존 SAML SSM 값을 새 키로 자동 변환하지 않습니다. 이 변경은 차트·Terraform 소스만 갱신하며 실제 인프라에는 적용하지 않습니다.
 
+## 로컬 개발 출처 허용
+
+로컬 프론트를 운영 백엔드에 붙여 볼 때 로컬 화면에서도 운영 로그인을 쓰도록, 인증 서버의 `AUTH_ALLOWED_ORIGINS`(CORS와 쿠키 API의 Origin 확인)에 `global.localDevOrigins`를 포털 · 운영 관리 출처 뒤에 붙입니다(S15P31A406-499). 기본값은 `https://local.gscode.co.kr:5173`(포털) · `:5174`(운영 관리)이고, 비우면 두 운영 출처만 받습니다. 인증 서버는 정확한 출처가 아니면 뜨지 않으므로, 경로 · http · 와일드카드가 섞이면 렌더링을 멈춥니다. 로그인 완료 주소(`AUTH_SUCCESS_URL`)와 Entra Redirect URI는 바꾸지 않습니다. 사용 방법은 [로컬 URL 컨벤션](../../../docs/wiki/03-conventions/local-domains.md#운영-백엔드에-로컬-프론트-붙이기)에 있습니다.
+
 ## 운영 관리 가짜 구현 허용
 
 운영 관리 API에는 가짜 구현(배포 플랫폼 런타임 제어·담당 변경, 앱 백업, 공용 DB 앱 테이블 삭제)이 남아 있습니다. `FakeImplementationGuard`는 플랫폼 JWT를 검증하는 환경에서 `OPS_ALLOW_FAKES=true`가 없으면 기동을 막으므로, 차트는 `ops.allowFakes`(기본 true)를 ops 컨테이너의 `OPS_ALLOW_FAKES`로 넣고 `replicas.opsBackend: 1`로 띄웁니다(S15P31A406-269). 실제 구현 전까지 중지·보관·폐기와 담당 변경은 기록만 바뀝니다. 남은 가짜 목록은 [운영 인프라 매뉴얼 10-3](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-3-배포와-argo-cd-토큰)에 있습니다. 가짜가 모두 실제 구현으로 바뀌면 false로 돌립니다.
