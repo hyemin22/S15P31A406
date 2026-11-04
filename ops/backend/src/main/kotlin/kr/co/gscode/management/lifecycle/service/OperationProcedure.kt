@@ -1,5 +1,6 @@
 package kr.co.gscode.management.lifecycle.service
 
+import kr.co.gscode.management.lifecycle.client.DeploymentPendingException
 import kr.co.gscode.management.lifecycle.domain.Operation
 import kr.co.gscode.management.lifecycle.domain.RunningOperation
 import org.slf4j.Logger
@@ -83,6 +84,7 @@ sealed interface StepResult {
 /**
  * 단계 안의 외부 호출을 실행하고 성공하면 다음 단계로 간다. 예외가 나면 원인을 로그에만 남기고 [failure] 설명으로 [onFailure] 결과를 정한다.
  * 실패 기록의 설명은 화면(OPS-10)에 그대로 보이므로 예외 메시지(내부 주소, SQL 등)를 넣지 않는다.
+ * 배포 플랫폼이 앞 단계를 기다린다고 답한 것([DeploymentPendingException])은 실패가 아니므로 스택 없이 WARN 한 줄로 남기고, 결과는 같게 [onFailure]로 정한다.
  */
 internal inline fun Logger.callStep(
     operation: RunningOperation,
@@ -93,6 +95,9 @@ internal inline fun Logger.callStep(
     try {
         block()
         StepResult.Next
+    } catch (e: DeploymentPendingException) {
+        warn("{}. appId={} reason={}", failure, operation.appId, e.reason)
+        onFailure(failure)
     } catch (e: Exception) {
         error("{}. appId={}", failure, operation.appId, e)
         onFailure(failure)
