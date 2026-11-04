@@ -33,10 +33,10 @@ interface NavGroup {
 const ALL_ROLES = ['DEVELOPER', 'REVIEWER', 'ADMIN']
 
 // 화면을 만들면서 메뉴를 하나씩 더합니다(앱 스토어 · 앱 만들기 · 배포관리 · 가이드 · 설정).
-// 앱 스토어를 맨 위에 둡니다(S15P31A406-363).
+// 앱 스토어를 맨 위에 둡니다(S15P31A406-363). 첫 그룹도 운영 · 설정처럼 그룹 이름 「앱」을 보입니다(S15P31A406-495).
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: '',
+    label: '앱',
     items: [
       {
         label: '앱 스토어',
