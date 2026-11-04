@@ -311,7 +311,7 @@ v0.6에서 바뀐 점: 경로·식별자를 팀 API 명세(`/services`·`project
 | 작업 | 실패 단계 |
 | --- | --- |
 | 중단 | `CANCEL_REVIEW` · `CONFIRM_TARGET` · `PRECHECK` |
-| 중단 복구 | `RESTORE_DATA` · `RESUME_EXECUTION` · `STARTUP_TIMEOUT` |
+| 중단 복구 | `CHECK_PROMOTION` · `RESTORE_DATA` · `RESUME_EXECUTION` · `STARTUP_TIMEOUT` |
 | 영구 삭제 | `DELETE_RESOURCES` 실패 시 진행 중으로 재시도 |
 | 백업 복구 | `PRECHECK` · `RESTORE_DATA` |
 

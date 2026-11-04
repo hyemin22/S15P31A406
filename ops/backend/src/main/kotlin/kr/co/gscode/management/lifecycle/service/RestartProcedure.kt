@@ -47,6 +47,7 @@ class RestartProcedure(
 
     override val steps =
         listOf(
+            OperationStep("CHECK_PROMOTION", ::checkPromotion),
             OperationStep("RESTORE_DATA", ::restoreData),
             OperationStep("RESUME_EXECUTION", ::resumeExecution),
             OperationStep("STARTUP_TIMEOUT", ::awaitStartup),
@@ -128,6 +129,14 @@ class RestartProcedure(
             appRuntimeRepository.grantDataAccess(operation.appId)
         }
 
+    /**
+     * 공개 승인한 앱 DB를 전환하는 중(`PROMOTING`)이면 DB 복원·실행 재개 전에 실패로 닫는다(S15P31A406-506).
+     * 전환이 만드는 공개 DB를 재시작의 DB 복원이 중단 백업으로 덮어쓰지 않게 한다. 중단의 심사 취소 단계와 같은 계약이다.
+     * 재시작 작업이 시작된 뒤에는 배포 플랫폼이 승인을 거절하므로 새 전환이 생기지 않고, 다시 실행해도 같다.
+     */
+    private fun checkPromotion(operation: RunningOperation): StepResult =
+        if (appRuntimeRepository.findOpenReviewStatus(operation.appId) == PROMOTING) StepResult.Fail(PROMOTING_FAILURE) else StepResult.Next
+
     private fun restoreData(operation: RunningOperation): StepResult {
         val key = appRuntimeRepository.findStoppedBackupKey(operation.appId) ?: return StepResult.Next
         // 리더가 바뀌어 실행 재개 뒤에 다시 실행될 수 있다.
@@ -178,8 +187,12 @@ class RestartProcedure(
         /** 재시작 뒤 사용 기한(기능 명세서 9.3.10, 지금 + 30일) */
         const val EXPIRES_AFTER_DAYS = 30L
 
+        const val PROMOTING = "PROMOTING"
+        const val PROMOTING_FAILURE = "공개 승인한 앱 DB를 전환하는 중이라 재시작할 수 없습니다. 전환이 끝난 뒤 앱 상태를 확인하세요"
+
         val FAILED_STEP_LABEL =
             mapOf(
+                "CHECK_PROMOTION" to "공개 승인 전환 확인",
                 "RESTORE_DATA" to "앱 DB 복구",
                 "RESUME_EXECUTION" to "실행 재개",
                 "STARTUP_TIMEOUT" to "기동 확인",
