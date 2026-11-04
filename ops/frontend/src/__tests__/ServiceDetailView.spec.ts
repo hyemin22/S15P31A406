@@ -232,10 +232,12 @@ async function mountView(path = '/services/12') {
   return wrapper
 }
 
-/** 대화상자는 body로 옮겨 그려지므로 문서 전체에서 찾습니다. */
+/** 대화상자는 body로 옮겨 그려지므로 문서 전체에서 찾습니다. 제목 옆 아이콘 버튼은 aria-label로 찾습니다. */
 function buttonByText(text: string): HTMLButtonElement | undefined {
   return Array.from(document.querySelectorAll('button')).find(
-    (button) => button.textContent?.trim() === text,
+    (button) =>
+      button.textContent?.trim() === text ||
+      (!button.textContent?.trim() && button.getAttribute('aria-label') === text),
   )
 }
 
@@ -695,7 +697,7 @@ describe('ServiceDetailView 활용도 탭', () => {
     expect(wrapper.text()).toContain('12명')
     expect(wrapper.text()).toContain('0명')
     // 막대마다 보이는 막대와 마우스를 올리는 칸이 하나씩 있고, 0명인 날도 막대(회색 줄)를 그립니다.
-    expect(wrapper.findAll('rect')).toHaveLength(6)
+    expect(wrapper.findAll('.usage-chart rect')).toHaveLength(6)
   })
 
   it('막대가 많으면 월요일마다 날짜를 적고, 마우스를 올린 날의 인원을 툴팁으로 보여준다', async () => {
@@ -763,6 +765,108 @@ describe('ServiceDetailView 활용도 탭', () => {
     await openTab(wrapper, '활용도')
 
     expect(wrapper.text()).toContain('활용도는 관리자·승인자만 볼 수 있습니다.')
+  })
+})
+
+describe('ServiceDetailView 제목 옆 운영 동작 버튼', () => {
+  /** 팝오버(x-tooltip)는 body로 옮겨 그려지고, 대상의 aria-describedby로 이어집니다. */
+  function popoverOf(label: string): HTMLElement | null {
+    const anchor = buttonByText(label)?.closest<HTMLElement>('.service-action')
+    const id = anchor?.getAttribute('aria-describedby')
+    return id ? document.getElementById(id) : null
+  }
+
+  it('운영 동작을 이름이 aria-label인 아이콘 버튼으로 그리고, 위치 표시 아래 줄에 둔다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      allowedActions: ['CHANGE_OWNER', 'EXTEND', 'STOP', 'DELETE'],
+    })
+    const wrapper = await mountView()
+
+    const buttons = wrapper.findAll('.page-header__actions .x-icon-button')
+    expect(buttons.map((button) => button.attributes('aria-label'))).toEqual([
+      '담당 현업자 변경',
+      '실패한 release 정리',
+      '사용 기간 연장',
+      '서비스 중단',
+      '서비스 삭제',
+    ])
+    expect(buttons.every((button) => button.text() === '')).toBe(true)
+    // 브라우저 기본 말풍선은 팝오버와 겹치므로 두지 않습니다.
+    expect(buttons.every((button) => !button.attributes('title'))).toBe(true)
+    expect(buttons.map((button) => button.classes('x-icon-button--error'))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+    ])
+    expect(buttons[2]?.classes()).toContain('x-icon-button--primary')
+    // 위치 표시는 제목 줄 오른쪽에, 버튼은 그 아래 줄에 둡니다.
+    expect(wrapper.find('.x-header__breadcrumb').exists()).toBe(true)
+    expect(wrapper.find('.x-header .x-icon-button').exists()).toBe(false)
+  })
+
+  it('마우스를 올리거나 포커스하면 버튼 아래에 같은 이름의 팝오버를 띄운다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      allowedActions: ['EXTEND', 'STOP'],
+    })
+    await mountView()
+
+    const extend = popoverOf('사용 기간 연장')
+    const stop = popoverOf('서비스 중단')
+    expect(extend?.textContent?.trim()).toBe('사용 기간 연장')
+    expect(extend?.classList).toContain('x-tooltip-float--bottom')
+    // 오른쪽 끝 버튼은 팝오버 오른쪽 끝을 버튼에 맞춥니다.
+    expect(stop?.classList).toContain('x-tooltip-float--bottom-end')
+
+    const anchor = buttonByText('사용 기간 연장')!.closest('.service-action')!
+    anchor.dispatchEvent(new MouseEvent('mouseenter'))
+    await flushPromises()
+    expect(extend?.style.display).not.toBe('none')
+    anchor.dispatchEvent(new MouseEvent('mouseleave'))
+    await flushPromises()
+    expect(extend?.style.display).toBe('none')
+
+    buttonByText('서비스 중단')!.focus()
+    await flushPromises()
+    expect(stop?.style.display).not.toBe('none')
+  })
+
+  it('아이콘 버튼을 누르면 같은 확인 대화상자를 연다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      allowedActions: ['EXTEND', 'STOP'],
+    })
+    await mountView()
+
+    await openDialog('사용 기간 연장')
+    expect(document.body.textContent).toContain('의 사용 기한을 지금부터 90일 뒤로 바꿉니다.')
+  })
+
+  it('누를 수 없는 버튼도 감싼 자리에 마우스를 올리면 팝오버로 이름을 보여 준다', async () => {
+    vi.mocked(getServiceDetail).mockResolvedValue({
+      ...DETAIL,
+      allowedActions: ['STOP'],
+      currentOperation: {
+        operation: 'STOP',
+        status: 'IN_PROGRESS',
+        startedAt: '2026-10-19T14:02:11+09:00',
+        actor: null,
+      },
+    })
+    await mountView()
+
+    const stop = buttonByText('서비스 중단')!
+    expect(stop.disabled).toBe(true)
+    expect(buttonByText('실패한 release 정리')?.disabled).toBe(true)
+    const anchor = stop.closest('.service-action')!
+    expect(anchor.classList).toContain('service-action--disabled')
+    anchor.dispatchEvent(new MouseEvent('mouseenter'))
+    await flushPromises()
+    expect(popoverOf('서비스 중단')?.style.display).not.toBe('none')
+    expect(popoverOf('서비스 중단')?.textContent?.trim()).toBe('서비스 중단')
   })
 })
 
