@@ -3,7 +3,7 @@ package kr.co.gscode.rag.review
 /**
  * 기획서 보안 검토에 쓰는 LLM입니다(ADR 0044 결정 4). 모델·프롬프트·호출 방식은 구현이 정합니다(S15P31A406-447).
  * 검색어는 플랫폼이 만들고(tool calling 없음), 출력은 플랫폼이 [VerdictValidator]로 검증합니다.
- * 부를 수 없거나 실패하면 예외를 던집니다. 플랫폼은 전체를 NEEDS_REVIEW로 저장합니다.
+ * 부를 수 없거나 실패하면 예외를 던집니다. 플랫폼은 판정하지 못한 것으로 보고 공개 요청을 받지 않습니다.
  */
 interface PlanSecurityLlm {
     /** PLAN.md에서 기능마다 보안 관련 사실(관심사)을 뽑습니다. [projectType]은 템플릿 종류(frontend, fullstack)입니다. */
@@ -12,7 +12,7 @@ interface PlanSecurityLlm {
         projectType: String,
     ): List<PlanFeature>
 
-    /** 기능별 사실과 정책 조각만 근거로 판정합니다. 근거가 없으면 NEEDS_REVIEW입니다. */
+    /** 기능별 사실과 정책 조각만 근거로 판정합니다. 근거로 든 조각이 없으면 PASS입니다. */
     fun judge(evidence: List<FeatureEvidence>): List<Judgment>
 }
 
@@ -27,3 +27,9 @@ class UnavailablePlanSecurityLlm : PlanSecurityLlm {
 }
 
 class PlanSecurityLlmUnavailableException : RuntimeException("판정 LLM이 연결되지 않았습니다.")
+
+/** LLM이 없거나 실패·시간 초과로 판정하지 못했습니다. [reason]은 사용자에게 보여 줄 수 있는 문장입니다. */
+class PlanReviewUnavailableException(
+    val reason: String,
+    cause: Throwable? = null,
+) : RuntimeException(reason, cause)

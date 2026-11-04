@@ -5,7 +5,7 @@ import kr.co.gscode.rag.store.PolicyChunk
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class PlanReviewerTest {
@@ -23,7 +23,7 @@ class PlanReviewerTest {
         )
 
     @Test
-    fun `관심사 없는 기능은 PASS, 조각 없는 기능은 확인 필요, 나머지는 판정을 검증해 기획서 순서로 돌려준다`() {
+    fun `관심사나 정책 조각이 없는 기능은 PASS, 나머지는 판정을 검증해 기획서 순서로 돌려준다`() {
         var judged: List<FeatureEvidence> = emptyList()
         val llm =
             fakeLlm(features) { evidence ->
@@ -35,9 +35,8 @@ class PlanReviewerTest {
 
         assertEquals(listOf("export"), judged.map { it.feature.featureId })
         assertEquals(listOf("chart", "export", "log"), outcome.items.map { it.featureId })
-        assertEquals(listOf(Verdict.PASS, Verdict.FAIL, Verdict.NEEDS_REVIEW), outcome.items.map { it.verdict })
+        assertEquals(listOf(Verdict.PASS, Verdict.FAIL, Verdict.PASS), outcome.items.map { it.verdict })
         assertEquals(Verdict.FAIL, outcome.result)
-        assertTrue(outcome.llmAvailable)
     }
 
     @Test
@@ -50,16 +49,17 @@ class PlanReviewerTest {
     }
 
     @Test
-    fun `LLM이 연결되지 않으면 기획서 전체를 확인 필요로 돌려준다`() {
-        val outcome = PlanReviewer(UnavailablePlanSecurityLlm(), lookup).review("PLAN", "frontend")
+    fun `LLM이 연결되지 않으면 판정하지 못했다는 예외를 던진다`() {
+        val e =
+            assertFailsWith<PlanReviewUnavailableException> {
+                PlanReviewer(UnavailablePlanSecurityLlm(), lookup).review("PLAN", "frontend")
+            }
 
-        assertEquals(Verdict.NEEDS_REVIEW, outcome.result)
-        assertEquals(listOf(PlanReviewer.WHOLE_PLAN_ID), outcome.items.map { it.featureId })
-        assertFalse(outcome.llmAvailable)
+        assertTrue(e.reason.contains("연결되지 않아"))
     }
 
     @Test
-    fun `LLM이 실패하거나 시간을 넘기면 LLM을 쓰지 못한 것으로 본다`() {
+    fun `LLM이 실패하거나 시간을 넘기면 판정하지 못했다는 예외를 던진다`() {
         val failing = fakeLlm(features) { throw IllegalStateException("모델 오류") }
         val slow =
             fakeLlm(features) {
@@ -67,23 +67,20 @@ class PlanReviewerTest {
                 emptyList()
             }
 
-        assertFalse(PlanReviewer(failing, lookup).review("PLAN", "frontend").llmAvailable)
-        val timedOut = PlanReviewer(slow, lookup, timeout = Duration.ofMillis(200)).review("PLAN", "frontend")
-        assertFalse(timedOut.llmAvailable)
-        assertTrue(
-            timedOut.items
-                .single()
-                .finding
-                .contains("초 안에"),
-        )
+        assertFailsWith<PlanReviewUnavailableException> { PlanReviewer(failing, lookup).review("PLAN", "frontend") }
+        val timedOut =
+            assertFailsWith<PlanReviewUnavailableException> {
+                PlanReviewer(slow, lookup, timeout = Duration.ofMillis(200)).review("PLAN", "frontend")
+            }
+        assertTrue(timedOut.reason.contains("초 안에"))
     }
 
     @Test
-    fun `기능을 찾지 못하면 확인 필요다`() {
+    fun `기능을 찾지 못하면 막을 근거가 없으므로 PASS다`() {
         val outcome = PlanReviewer(fakeLlm(emptyList()) { emptyList() }, lookup).review("PLAN", "frontend")
 
-        assertEquals(Verdict.NEEDS_REVIEW, outcome.result)
-        assertTrue(outcome.llmAvailable)
+        assertEquals(Verdict.PASS, outcome.result)
+        assertTrue(outcome.items.isEmpty())
     }
 
     private fun fakeLlm(

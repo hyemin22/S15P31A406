@@ -22,19 +22,19 @@ class VerdictValidatorTest {
     }
 
     @Test
-    fun `넘기지 않은 조각을 인용하면 버리고 근거가 없는 FAIL은 확인 필요로 낮춘다`() {
+    fun `넘기지 않은 조각을 인용하면 버리고 근거가 없는 FAIL은 PASS로 낮춘다`() {
         val result = validator.apply(evidence, listOf(judgment(Verdict.FAIL, 999))).single()
 
-        assertEquals(Verdict.NEEDS_REVIEW, result.verdict)
+        assertEquals(Verdict.PASS, result.verdict)
         assertTrue(result.citations.isEmpty())
         assertTrue(result.finding.contains("정책 근거를 확인하지 못해"))
     }
 
     @Test
-    fun `플랫폼이 처리하는 조각만 든 FAIL은 확인 필요로 낮춘다`() {
+    fun `플랫폼이 처리하는 조각만 든 FAIL은 PASS로 낮춘다`() {
         val result = validator.apply(evidence, listOf(judgment(Verdict.FAIL, 11))).single()
 
-        assertEquals(Verdict.NEEDS_REVIEW, result.verdict)
+        assertEquals(Verdict.PASS, result.verdict)
         assertEquals(listOf(11L), result.citations.map { it.chunkId })
     }
 
@@ -44,17 +44,20 @@ class VerdictValidatorTest {
     }
 
     @Test
-    fun `판정에서 빠진 기능은 확인 필요이고 모르는 기능의 판정은 버린다`() {
+    fun `판정에서 빠진 기능은 PASS이고 모르는 기능의 판정은 버린다`() {
         val results = validator.apply(evidence, listOf(judgment(Verdict.PASS).copy(featureId = "unknown")))
 
         assertEquals(listOf("f1"), results.map { it.featureId })
-        assertEquals(Verdict.NEEDS_REVIEW, results.single().verdict)
+        assertEquals(Verdict.PASS, results.single().verdict)
+        assertTrue(results.single().finding.contains("빠져 있어"))
     }
 
     @Test
-    fun `PASS와 NEEDS_REVIEW는 근거가 없어도 그대로 둔다`() {
-        assertEquals(Verdict.PASS, validator.apply(evidence, listOf(judgment(Verdict.PASS))).single().verdict)
-        assertEquals(Verdict.NEEDS_REVIEW, validator.apply(evidence, listOf(judgment(Verdict.NEEDS_REVIEW))).single().verdict)
+    fun `PASS는 근거가 없어도 그대로 둔다`() {
+        val result = validator.apply(evidence, listOf(judgment(Verdict.PASS))).single()
+
+        assertEquals(Verdict.PASS, result.verdict)
+        assertEquals("설명", result.finding)
     }
 
     private fun judgment(

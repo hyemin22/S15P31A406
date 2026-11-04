@@ -92,9 +92,6 @@ class RagRepository(
             mapOf("query" to query.toPgVector(), "limit" to limit),
         ) { rs, _ -> rs.toChunk() }
 
-    /** 검토에 쓴 문서 버전(문서 ID → 내용 해시)입니다. */
-    fun documentVersions(): Map<String, String> = findDocumentStates().mapValues { it.value.contentHash }
-
     fun countChunks(): Long = jdbc.queryForObject("SELECT count(*) FROM rag_chunk", emptyMap<String, Any>(), Long::class.java) ?: 0
 
     private fun deleteDocuments(ids: Collection<String>) {

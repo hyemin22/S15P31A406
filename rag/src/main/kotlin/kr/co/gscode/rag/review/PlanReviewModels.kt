@@ -19,10 +19,10 @@ enum class SecurityTopic(
     STORAGE("데이터 저장"),
 }
 
+/** 판정은 두 가지입니다. 정책 조각을 근거로 든 판정만 FAIL이 될 수 있습니다([VerdictValidator]). */
 enum class Verdict {
     PASS,
     FAIL,
-    NEEDS_REVIEW,
 }
 
 /** 기능 하나에서 뽑은 보안 관련 사실입니다. */
@@ -71,25 +71,13 @@ data class FeatureResult(
     val citations: List<Citation>,
 )
 
-/** 검토 결과입니다. [result]는 FAIL이 하나라도 있으면 FAIL, 없고 NEEDS_REVIEW가 있으면 NEEDS_REVIEW, 나머지는 PASS입니다. */
+/** 검토 결과입니다. [result]는 FAIL이 하나라도 있으면 FAIL, 아니면 PASS입니다. */
 data class PlanReviewOutcome(
     val result: Verdict,
     val items: List<FeatureResult>,
-    val llmAvailable: Boolean,
 ) {
     companion object {
-        fun of(
-            items: List<FeatureResult>,
-            llmAvailable: Boolean,
-        ): PlanReviewOutcome {
-            val verdicts = items.map { it.verdict }.toSet()
-            val result =
-                when {
-                    Verdict.FAIL in verdicts -> Verdict.FAIL
-                    Verdict.NEEDS_REVIEW in verdicts || items.isEmpty() -> Verdict.NEEDS_REVIEW
-                    else -> Verdict.PASS
-                }
-            return PlanReviewOutcome(result, items, llmAvailable)
-        }
+        fun of(items: List<FeatureResult>): PlanReviewOutcome =
+            PlanReviewOutcome(if (items.any { it.verdict == Verdict.FAIL }) Verdict.FAIL else Verdict.PASS, items)
     }
 }

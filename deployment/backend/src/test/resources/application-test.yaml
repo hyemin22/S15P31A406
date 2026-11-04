@@ -1,8 +1,9 @@
 # test 프로필 설정. GitLab과 Jenkins는 FakeGitLabClient, FakeJenkinsClient로 바꾸므로 실제로 호출하지 않습니다.
 gscode:
   rag:
-    # 거버넌스 RAG를 켜고 임베딩·판정 LLM은 FakeRagConfiguration의 가짜로 씁니다. 모델 파일을 읽지 않습니다.
-    enabled: true
+    # 거버넌스 RAG는 꺼 두고, 공개 요청 보안 검사 테스트(PublishSecurityCheckApiTest)만 켭니다. 켜면 판정 LLM 없이는 공개 요청이 모두 거절되기 때문입니다.
+    # 임베딩·판정 LLM은 FakeRagConfiguration의 가짜로 씁니다. 모델 파일을 읽지 않습니다.
+    enabled: false
     # 가짜 임베딩(글자 두 개씩 해시)은 실제 모델보다 유사도가 낮으므로, 검색 결과가 판정까지 이어지도록 임계값을 낮춥니다.
     similarity-threshold: 0.1
   auth:

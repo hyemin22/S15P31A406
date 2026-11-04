@@ -167,8 +167,7 @@ enum class ErrorCode(
     RULES_NOT_PUBLISHED(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-06", "개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요."),
 
     RAG_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RAG-03", "보안 검토 기능이 준비되지 않았습니다. 관리자에게 문의해 주세요."),
-    PLAN_REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RAG-04", "요청한 보안 검토를 찾을 수 없습니다."),
-    PLAN_REVIEW_FAILED(HttpStatus.CONFLICT, "ERR-RAG-05", "보안 검토를 통과하지 못한 기획입니다. 수정 제안대로 기획을 고친 뒤 다시 검토받아 주세요."),
-    PLAN_REVIEW_USED(HttpStatus.CONFLICT, "ERR-RAG-06", "이미 다른 프로젝트 등록에 쓴 보안 검토입니다. 기획서를 다시 검토받아 주세요."),
-    PLAN_REVIEW_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-RAG-07", "프로젝트를 등록하려면 기획서 보안 검토(planReviewId)가 필요합니다."),
+    PUBLISH_PLAN_NOT_FOUND(HttpStatus.CONFLICT, "ERR-RAG-04", "공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다."),
+    SECURITY_CHECK_FAILED(HttpStatus.CONFLICT, "ERR-RAG-05", "보안 검사를 통과하지 못했습니다. 기능별 수정 제안대로 고친 뒤 확인용 배포부터 다시 해 주세요."),
+    SECURITY_CHECK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RAG-06", "보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요."),
 }

@@ -997,8 +997,6 @@ class McpApiTest(
                 "list_inquiries",
                 "get_inquiry",
                 "add_inquiry_reply",
-                "review_plan_security",
-                "get_plan_review",
             )
     }
 }

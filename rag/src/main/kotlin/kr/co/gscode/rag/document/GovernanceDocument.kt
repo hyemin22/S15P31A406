@@ -19,7 +19,7 @@ data class DocumentChunk(
     val seq: Int,
     val heading: String,
     val text: String,
-    /** 로그인·비밀번호·세션처럼 플랫폼이 대신 처리하는 항목입니다. 이 청크만 근거로 든 FAIL은 NEEDS_REVIEW로 낮춥니다. */
+    /** 로그인·비밀번호·세션처럼 플랫폼이 대신 처리하는 항목입니다. 이 청크만 근거로 든 FAIL은 PASS로 낮춥니다. */
     val platformHandled: Boolean,
 )
 
