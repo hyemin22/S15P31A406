@@ -35,6 +35,7 @@ import XRadioField from './XRadioField.vue'
 import XSearchField from './XSearchField.vue'
 import XSegmentButton from './XSegmentButton.vue'
 import XSkeleton from './XSkeleton.vue'
+import XSpinner from './XSpinner.vue'
 import XStatusBadge from './XStatusBadge.vue'
 import XSwitch from './XSwitch.vue'
 import XTab from './XTab.vue'
@@ -81,6 +82,7 @@ export const X_COMPONENTS: Record<string, Component> = {
   XSearchField,
   XSegmentButton,
   XSkeleton,
+  XSpinner,
   XStatusBadge,
   XSwitch,
   XTab,
