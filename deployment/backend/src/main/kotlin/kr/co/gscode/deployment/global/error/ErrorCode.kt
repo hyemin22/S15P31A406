@@ -42,6 +42,7 @@ enum class ErrorCode(
     INQUIRY_CLOSED(HttpStatus.CONFLICT, "ERR-INQ-02", "종료된 문의입니다. 새 문의를 써 주세요."),
     INQUIRY_REPLY_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-INQ-03", "이 상태로 바꾸려면 답을 함께 남겨 주세요."),
     INQUIRY_APP_NOT_OWNED(HttpStatus.FORBIDDEN, "ERR-INQ-04", "내가 만든 앱만 문의에 연결할 수 있습니다."),
+    INQUIRY_DUPLICATED(HttpStatus.CONFLICT, "ERR-INQ-05", "같은 문의가 이미 있습니다."),
 
     REPO_ALREADY_LINKED(HttpStatus.CONFLICT, "ERR-REPO-01", "이미 저장소가 연결된 프로젝트입니다."),
     REPO_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-REPO-02", "GitLab 저장소를 찾을 수 없습니다."),

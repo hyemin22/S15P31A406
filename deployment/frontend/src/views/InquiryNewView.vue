@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { getSession } from '@/auth/runtime'
 import {
   createInquiry,
+  getInquiry,
   INQUIRY_CATEGORIES,
   INQUIRY_TYPES,
   RESTRICTED_INQUIRY_TYPE,
+  updateInquiry,
   type InquiryType,
 } from '@/api/inquiry'
 import { ApiError } from '@/api/http'
@@ -16,6 +19,9 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 
 // INQ-02 문의 쓰기(S15P31A406-434). ?projectId=로 오면(확인용 배포 · 앱 상세의 「관리자에게 문의」) 관련 앱이 골라져 있습니다.
+// inquiryId가 있으면 작성자의 글 고치기(INQ-07, S15P31A406-490)입니다. 지금 글로 채우고 보낸 값으로 모두 바꿉니다.
+const props = defineProps<{ inquiryId?: number }>()
+
 const TITLE_MAX = 100
 const CONTENT_MAX = 4000
 const ERROR_CODE_MAX = 50
@@ -37,12 +43,14 @@ const form = ref<{ validate: () => boolean } | null>(null)
 const title = ref('')
 const category = ref<string | null>(null)
 const inquiryType = ref<string | null>(null)
-const content = ref(CONTENT_TEMPLATE)
+const content = ref(props.inquiryId == null ? CONTENT_TEMPLATE : '')
 /** 「선택 안 함」을 고르면 x-dropdown이 undefined를 넣습니다. */
 const projectId = ref<number | null | undefined>(null)
 const errorCode = ref('')
 const errorMessage = ref('')
 const projects = ref<{ value: number; text: string }[]>([])
+/** 고치기는 지금 글을 받은 뒤에 폼을 보여 줍니다. */
+const ready = ref(props.inquiryId == null)
 const submitting = ref(false)
 const submitError = ref('')
 
@@ -63,19 +71,55 @@ const REQUIRED: XRule = (value) =>
 const CONTENT_RULE: XRule = (value) =>
   String(value ?? '').trim() === CONTENT_TEMPLATE.trim() ? '내용을 써 주세요.' : REQUIRED(value)
 
-/** 내 앱(앱 만들기 목록)을 관련 앱으로 고릅니다. 다른 사람의 앱으로 들어온 관리자는 그 앱을 더합니다. */
+/** 내 앱(앱 만들기 목록)을 관련 앱으로 고릅니다. 목록에 없는 앱(관리자가 들어온 남의 앱, 고칠 글의 앱)은 더합니다. */
+async function loadProjects() {
+  const dashboard = await getDashboard()
+  projects.value = dashboard.projects.map((project) => ({
+    value: project.projectId,
+    text: project.name,
+  }))
+}
+
+function includeProject(project: { projectId: number; name: string }) {
+  if (projects.value.some((item) => item.value === project.projectId)) return
+  projects.value.unshift({ value: project.projectId, text: project.name })
+}
+
+/** 고치기: 지금 글로 채웁니다. 작성자가 아니거나 종료됐거나 볼 수 없는 문의면 상세로 돌려보냅니다. */
+async function loadForEdit(inquiryId: number) {
+  const back = () => router.replace({ name: 'inquiry-detail', params: { inquiryId } })
+  const inquiry = await getInquiry(inquiryId).catch(() => null)
+  if (
+    !inquiry ||
+    inquiry.status === 'CLOSED' ||
+    getSession().info.value?.memberId !== String(inquiry.author.memberId)
+  ) {
+    await back()
+    return
+  }
+  title.value = inquiry.title
+  category.value = inquiry.category
+  inquiryType.value = inquiry.inquiryType
+  content.value = inquiry.content
+  projectId.value = inquiry.project?.projectId ?? null
+  errorCode.value = inquiry.errorCode ?? ''
+  errorMessage.value = inquiry.errorMessage ?? ''
+  await loadProjects().catch(() => {})
+  if (inquiry.project) includeProject(inquiry.project)
+  ready.value = true
+}
+
 onMounted(async () => {
+  if (props.inquiryId != null) {
+    await loadForEdit(props.inquiryId)
+    return
+  }
   const requested = Number(route.query.projectId)
   try {
-    const dashboard = await getDashboard()
-    projects.value = dashboard.projects.map((project) => ({
-      value: project.projectId,
-      text: project.name,
-    }))
+    await loadProjects()
     if (Number.isInteger(requested) && requested > 0) {
       if (!projects.value.some((item) => item.value === requested)) {
-        const project = await getProject(requested)
-        projects.value.unshift({ value: project.projectId, text: project.name })
+        includeProject(await getProject(requested))
       }
       projectId.value = requested
       category.value = 'PLATFORM'
@@ -89,15 +133,22 @@ async function submit() {
   submitError.value = ''
   if (!form.value?.validate()) return
   submitting.value = true
+  const body = {
+    inquiryType: inquiryType.value as InquiryType,
+    title: title.value.trim(),
+    content: content.value.trim(),
+    projectId: projectId.value ?? null,
+    errorCode: errorCode.value.trim() || null,
+    errorMessage: errorMessage.value.trim() || null,
+  }
   try {
-    const inquiry = await createInquiry({
-      inquiryType: inquiryType.value as InquiryType,
-      title: title.value.trim(),
-      content: content.value.trim(),
-      projectId: projectId.value ?? null,
-      errorCode: errorCode.value.trim() || null,
-      errorMessage: errorMessage.value.trim() || null,
-    })
+    if (props.inquiryId != null) {
+      await updateInquiry(props.inquiryId, body)
+      notify({ text: '고쳤습니다.', color: 'success' })
+      await router.push({ name: 'inquiry-detail', params: { inquiryId: props.inquiryId } })
+      return
+    }
+    const inquiry = await createInquiry(body)
     notify({
       text: inquiry.duplicated
         ? `이미 문의 #${inquiry.inquiryId}으로 접수돼 있습니다.`
@@ -106,8 +157,12 @@ async function submit() {
     })
     await router.push({ name: 'inquiry-detail', params: { inquiryId: inquiry.inquiryId } })
   } catch (e) {
-    submitError.value =
-      e instanceof ApiError ? e.message : '문의를 접수하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    if (e instanceof ApiError) {
+      // 고친 글이 내 다른 열린 문의와 같으면(ERR-INQ-05) 그 문의 번호가 title 사유에 있습니다.
+      submitError.value = (e.code === 'ERR-INQ-05' && e.fields[0]?.reason) || e.message
+    } else {
+      submitError.value = `문의를 ${props.inquiryId == null ? '접수하지' : '고치지'} 못했습니다. 잠시 후 다시 시도해 주세요.`
+    }
   } finally {
     submitting.value = false
   }
@@ -115,14 +170,27 @@ async function submit() {
 </script>
 
 <template>
-  <PageHeader title="문의 쓰기" :breadcrumbs="[{ label: '문의', to: { name: 'inquiry-list' } }]" />
+  <PageHeader
+    v-if="inquiryId == null"
+    title="문의 쓰기"
+    :breadcrumbs="[{ label: '문의', to: { name: 'inquiry-list' } }]"
+  />
+  <PageHeader
+    v-else
+    title="문의 고치기"
+    :breadcrumbs="[
+      { label: '문의', to: { name: 'inquiry-list' } },
+      { label: `문의 #${inquiryId}`, to: { name: 'inquiry-detail', params: { inquiryId } } },
+    ]"
+  />
 
   <NoticeBox tone="info" title="다른 사용자도 이 문의를 볼 수 있습니다">
     보안 사고 · 접근 통제 이상 문의는 작성자와 관리자만 봅니다. 비밀번호 · 키 · 토큰, 회사 데이터,
     로그 원문은 붙여 넣지 마세요. AI 도구에서도 접수할 수 있습니다.
   </NoticeBox>
 
-  <SectionCard>
+  <span v-if="!ready" role="status" class="sr-only">문의를 불러오는 중</span>
+  <SectionCard v-else>
     <x-form ref="form" label-width="short">
       <x-form-item label="제목" required>
         <x-text-field
@@ -203,12 +271,19 @@ async function submit() {
     <p v-if="submitError" role="alert" class="inquiry-new__error">{{ submitError }}</p>
 
     <x-action-bar>
-      <x-button text="취소" :to="{ name: 'inquiry-list' }" />
+      <x-button
+        text="취소"
+        :to="
+          inquiryId == null
+            ? { name: 'inquiry-list' }
+            : { name: 'inquiry-detail', params: { inquiryId } }
+        "
+      />
       <x-button
         shape="solid"
         color="primary"
-        :icon="submitting ? 'loading-01' : 'send-01'"
-        text="접수"
+        :icon="submitting ? 'loading-01' : inquiryId == null ? 'send-01' : 'save-01'"
+        :text="inquiryId == null ? '접수' : '저장'"
         :disabled="submitting"
         @click="submit"
       />

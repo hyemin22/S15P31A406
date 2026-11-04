@@ -201,6 +201,14 @@ const router = createRouter({
           meta: { title: '문의 상세' },
           props: (route) => ({ inquiryId: Number(route.params.inquiryId) }),
         },
+        // 작성자의 글 고치기(S15P31A406-490). 쓰기 화면을 고치기 모드로 씁니다.
+        {
+          path: 'inquiries/:inquiryId(\\d+)/edit',
+          name: 'inquiry-edit',
+          component: InquiryNewView,
+          meta: { title: '문의 고치기' },
+          props: (route) => ({ inquiryId: Number(route.params.inquiryId) }),
+        },
       ],
     },
     {
