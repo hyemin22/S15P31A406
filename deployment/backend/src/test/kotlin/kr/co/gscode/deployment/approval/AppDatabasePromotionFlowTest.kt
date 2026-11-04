@@ -15,6 +15,7 @@ import kr.co.gscode.deployment.approval.service.AppDatabasePromoter
 import kr.co.gscode.deployment.argocd.ArgoApplication
 import kr.co.gscode.deployment.argocd.FakeArgoCdClient
 import kr.co.gscode.deployment.argocd.JobContainerState
+import kr.co.gscode.deployment.datalake.DataLakeApprovalFlowTest
 import kr.co.gscode.deployment.deploy.DevAppDatabaseFlowTest
 import kr.co.gscode.deployment.deploy.domain.DeploymentId
 import kr.co.gscode.deployment.deploy.service.DevAppDatabaseDeployer
@@ -30,6 +31,7 @@ import kr.co.gscode.deployment.jenkins.StageStatus
 import kr.co.gscode.deployment.manifest.AppDirectory
 import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.manifest.ReleaseDataLake
 import kr.co.gscode.deployment.manifest.ReleaseManifest
 import kr.co.gscode.deployment.manifest.Routing
 import kr.co.gscode.deployment.project.repository.AppRepository
@@ -71,9 +73,10 @@ import kotlin.test.assertTrue
  * → 주소 전환 → 잠금 해제·승인 순서와 마이그레이션 실패, 복제 실패(잠금 해제), 중단 복구를 확인합니다.
  *
  * 비동기 작업은 모았다가 테스트가 차례로 실행합니다. 복제는 PG 도구를 없는 경로로 두어 늘 실패하게 합니다(첫 공개는 복제하지 않음).
+ * 운영처럼 Athena·오브젝트 스토리지 기능(ADR 0043)을 켜 둡니다. 전환이 트랜잭션 밖에서 데이터 소스를 읽는 경로도 지나가게 합니다(S15P31A406-483).
  */
 @IntegrationTest
-@Import(AppDatabasePromotionFlowTest.PromotionAppDbConfiguration::class)
+@Import(AppDatabasePromotionFlowTest.PromotionAppDbConfiguration::class, DataLakeApprovalFlowTest.DataLakeTestConfiguration::class)
 class AppDatabasePromotionFlowTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val jdbcTemplate: JdbcTemplate,
@@ -87,6 +90,7 @@ class AppDatabasePromotionFlowTest(
     @Autowired private val deployer: DevAppDatabaseDeployer,
     @Autowired private val promoter: AppDatabasePromoter,
     @Autowired private val releaseImageTags: ReleaseImageTagService,
+    @Autowired private val dataLakeAccess: DataLakeApprovalFlowTest.RecordingDataLakeAccess,
 ) {
     private val tasks = CopyOnWriteArrayList<Runnable>()
     private val taggedReleases = CopyOnWriteArrayList<Long>()
@@ -110,6 +114,7 @@ class AppDatabasePromotionFlowTest(
         store.now = OffsetDateTime.now()
         argoCd.enabled = true
         tasks.clear()
+        dataLakeAccess.policies.clear()
         deployer.dispatch = { tasks += it }
         promoter.dispatch = { tasks += it }
         taggedReleases.clear()
@@ -197,6 +202,32 @@ class AppDatabasePromotionFlowTest(
             jsonPath("$.data.latestReview.status") { value("APPROVED") }
             jsonPath("$.data.pendingPublishRequest") { value(null) }
         }
+    }
+
+    @Test
+    fun `앱 DB와 Athena 테이블을 함께 요청해도 전환을 마치고 공개 release에 앱 DB와 Athena 설정을 함께 적는다`() {
+        val deployment = deploySuccessfully()
+        val table =
+            queryForId(
+                "INSERT INTO data_source (target, key, permission, display_name) " +
+                    "VALUES ('ATHENA_TABLE', 'station_sales', '{READ}', '주유소 판매') RETURNING data_source_id",
+            )
+        val publishRequestId = requestPublish(table)
+
+        approve(publishRequestId)
+        rolloutAfterNextCommit(deployment, exitCode = 0, operation = "Succeeded", health = "Healthy")
+        runTasks()
+
+        assertEquals("APPROVED", requestColumn(publishRequestId, "status::text"))
+        assertNull(requestColumn(publishRequestId, "promotion_error"))
+        val prod = assertNotNull(appDatabaseRepository.findActive(projectId, AppDbEnv.PROD))
+        val release = assertNotNull(ReleaseManifest.parse(store.files["apps/$appJob/releases/${deployment.value}/values.yaml"]))
+        assertEquals(prod.name, release.database?.name)
+        assertEquals(
+            ReleaseDataLake("us-east-2", "gscode-app-$projectId", "gscode_data", "s3://gscode-athena-results-1/app-$projectId/"),
+            release.dataLake,
+        )
+        assertTrue("table/gscode_data/station_sales" in assertNotNull(dataLakeAccess.policies[projectId]))
     }
 
     @Test
@@ -382,13 +413,14 @@ class AppDatabasePromotionFlowTest(
         return job
     }
 
-    private fun requestPublish(): Long {
+    private fun requestPublish(vararg extraDataSourceIds: Long): Long {
+        val dataSourceIds = (listOf(dataSourceId) + extraDataSourceIds.toList()).joinToString()
         mockMvc
             .post("/api/v1/projects/$projectId/deployments/release") {
                 auth(ownerId)
                 contentType = MediaType.APPLICATION_JSON
                 content =
-                    """{"imageName": "${image()}", "changeLog": "게시판 추가", "dataSourceIds": [$dataSourceId], "accessScope": {"companyWide": true}}"""
+                    """{"imageName": "${image()}", "changeLog": "게시판 추가", "dataSourceIds": [$dataSourceIds], "accessScope": {"companyWide": true}}"""
             }.andExpect { status { isAccepted() } }
         return checkNotNull(
             jdbcTemplate.queryForObject(
