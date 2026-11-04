@@ -360,12 +360,18 @@ USER-01 현재 구현(S15P31A406-30): 인증 서버가 검증된 Bearer의 회�
 | GUIDE-03 | 공통 모듈 샘플 코드 목록 | GET | `/api/v1/guides/samples` | 로그인 | 필수 | `list_sample_codes` | SSO 로그인, 공통 UI 컴포넌트, PostgreSQL·Athena 연계 샘플 코드 목록과 저장소 경로를 조회한다. |
 | GUIDE-04 | AI 코딩 플러그인 목록 | GET | `/api/v1/plugins` | 로그인 | 선택 | | 시작 도우미의 버전·지원 환경·다운로드 경로. PC 설치 안내용이므로 MCP 제외(S15P31A406-214). |
 | GUIDE-05 | 플러그인 다운로드 | GET | `/api/v1/plugins/{pluginId}/download` | 로그인 | 선택 | | pluginId=gscode의 공통 NSIS EXE(`format=exe`) 또는 기존 ZIP(기본). 파일 다운로드이므로 MCP 제외(S15P31A406-214·412). |
+| GUIDE-05 | 설치기 다운로드 티켓 발급 | POST | `/api/v1/plugins/{pluginId}/download-tickets` | 로그인(Bearer) | 선택 | | 검증한 공통 EXE 한 릴리스에 대한 120초 권한. PC 설치용이므로 MCP 제외(S15P31A406-500). |
+| GUIDE-05 | 브라우저 설치기 다운로드 | POST | `/api/v1/plugins/gscode/installer` | 설치기 전용 단기 티켓 | 선택 | | 폼 본문의 ticket을 검증하고 EXE를 반환. 액세스 토큰·티켓을 URL에 넣지 않는다. PC 설치용이므로 MCP 제외(S15P31A406-500). |
 | POLICY-01 | 가드레일 정책 조회 | GET | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 배포 전 체크리스트 항목, 보안 검사 차단 등급, AI 코딩 규칙 파일 버전을 조회한다. |
 | POLICY-02 | 가드레일 정책 변경 | PATCH | `/api/v1/admin/guardrail-policy` | 관리자 | 선택 | | 위 항목을 변경한다. 기존 프로젝트 현업자에게 안내하고 다음 배포부터 적용한다. |
 | RULE-01 | 개발 규칙 목록 | GET | `/api/v1/rules?projectType={}` | 로그인 | 필수 | `get_rules` | 앱 형태에 적용되는 지금 개발 규칙(G-01~)의 목록과 요약을 조회한다. AI가 기획을 확정하기 전과 코드를 쓰기 전에 부른다. |
 | RULE-02 | 개발 규칙 상세 | GET | `/api/v1/rules/{ruleId}` | 로그인 | 필수 | `get_rule` | 지금 규칙 하나의 원문, 지키는 예시와 어기는 예시, 고치는 방법을 조회한다. 이전 플러그인이 넘기는 `policySetVersion`은 무시한다. |
 
 #### 시작 도우미 다운로드 구현 계약 (S15P31A406-214)
+
+포털의 공통 EXE 다운로드는 Bearer 인증으로 `POST /api/v1/plugins/gscode/download-tickets`를 먼저 호출합니다(S15P31A406-500). 응답 `data`는 `downloadUrl`(고정된 같은 Origin의 installer 경로), `ticket`, `filename`, `sha256`, `expiresAt`입니다. 발급 전에 릴리스·메타데이터·EXE를 검증합니다. 프론트는 전체 EXE를 Blob으로 받지 않고 숨은 같은 Origin iframe을 대상으로 `application/x-www-form-urlencoded` POST를 제출합니다. 티켓은 폼 본문에만 넣으며 쿼리는 거절합니다. 이 POST 하나만 기존 JWT 필터 대신 설치기 전용 티켓을 검증하며 나머지 API는 Bearer 인증을 유지합니다. 오류 JSON은 attachment 없이 반환하고 포털에서 재시도 안내를 표시합니다. 해당 POST만 `X-Frame-Options: SAMEORIGIN`을 사용하며 다른 응답의 framing 정책은 유지합니다.
+
+티켓은 EXE 한 릴리스의 도우미 버전·원본 ZIP 해시·EXE 해시와 유효기간을 묶으며 다른 릴리스·용도로 사용할 수 없습니다. 동일한 공유 키를 사용하는 모든 pod에서 검증하고 120초 안의 재시도는 허용합니다(일회용 티켓 아님). 만료·변조·다른 릴리스는 ERR-PLUGIN-03(403), 키 미설정·설치 파일 검증 실패는 ERR-PLUGIN-02(503)입니다. 발급·다운로드·오류는 no-store이며 인증값·티켓을 로그에 쓰지 않습니다. [상세 계약·측정](../03-conventions/launcher-download.md), [ADR 0046](adr/0046-launcher-download-ticket-cache.md)을 따릅니다. 기존 GET 파일 API는 이전 클라이언트 호환을 위해 유지합니다.
 
 GUIDE-05의 선택 쿼리는 `format=zip|exe`(기본 zip), `client=codex|claude`(ZIP 기본 codex), `includeDocker=true|false`(ZIP 기본 false)입니다. 기존 ZIP은 client별 CMD와 고정한 설치 옵션을 유지합니다. 공통 EXE는 도구·Docker 선택에 관계없이 같은 파일이며 NSIS에서 설치 항목을 고릅니다. 등록하지 않은 format은 400(ERR-COMMON-01)입니다. 두 형식 모두 실제 파일 전체의 SHA-256을 X-Content-SHA256으로 반환합니다.
 
@@ -958,7 +964,8 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | ERR-MCP-03 | 도구 오류 | 도구 응답이 너무 큽니다. | 검색 범위·개수를 줄이거나 포털에서 확인합니다. |
 | ERR-RULE-01 | 404 | 요청한 개발 규칙을 찾을 수 없습니다. | ruleId에 해당하는 규칙이 지금 규칙에 없습니다(RULE-02). |
 | ERR-PLUGIN-01 | 404 | 요청한 플러그인을 찾을 수 없습니다. | GUIDE-05의 pluginId가 등록되지 않았습니다. |
-| ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 배포용 포털·MCP·GitLab 주소가 없거나 허용되지 않습니다. |
+| ERR-PLUGIN-02 | 503 | 설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요. | 릴리스·파일·주소·버전·해시 검증 실패 또는 다운로드 티켓 키 미설정. |
+| ERR-PLUGIN-03 | 403 | 다운로드 주소가 만료되었거나 유효하지 않습니다. 포털에서 다운로드를 다시 눌러 주세요. | 설치기 전용 티켓의 만료·변조·다른 릴리스. 파일 첨부 헤더 없이 오류 JSON을 반환합니다. |
 | ERR-RULE-03 | 503 | 개발 규칙을 불러오지 못했습니다. | 규칙을 읽지 못했습니다. 빈 규칙 목록으로 대신 응답하지 않습니다(RULE-01·02). 운영 관리(OPS-14)는 저장소 장애를 ERR-COMMON-07(502)로 응답합니다. |
 | ERR-RULE-06 | 503 | 개발 규칙이 아직 준비되지 않았습니다. 관리자에게 문의해 주세요. | 규칙 저장소에 목록(`rules/manifest.json`)이 없어 CI가 아직 규칙을 올리기 전입니다(RULE-01·02). 저장소 장애(ERR-RULE-03)와 달리 다시 불러도 같으므로 관리자에게 문의합니다. 운영 관리(OPS-14)는 이 상태를 오류 없이 「아직 올라간 규칙이 없습니다」로 보여 줍니다. |
 | ERR-ENV-01 | 409 | 정적 앱은 환경 변수를 쓸 수 없습니다. 키가 필요하면 백엔드가 있는 앱으로 만들어 주세요. | 정적 앱(`STATIC_WEBSITE`)은 실행할 pod가 없습니다(ENV-01~04). |

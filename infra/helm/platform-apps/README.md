@@ -27,6 +27,10 @@ ops:
   allowFakes: true
 ```
 
+## 설치기 다운로드 시간 제한
+
+GUIDE-05 다운로드의 S3 최초 읽기·검증과 파일 전송이 Envoy 기본 15초에 잘리지 않도록, 포털 HTTPRoute의 `download-tickets`는 65초, `installer`와 기존 `download`는 600초를 사용합니다(S15P31A406-500). 일반 `/api`와 다른 서비스의 제한·인증 정책은 바꾸지 않습니다. 포털·백엔드와 이 HTTPRoute 차트를 함께 반영해야 합니다. 실제 Envoy 재현 명령과 운영 확인 범위는 [다운로드 검증](../../../docs/wiki/03-conventions/launcher-download.md#운영-경계-추가-검증)을 참고하세요.
+
 ## API 문서 끔
 
 세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 바깥에서는 Gateway 경로상 이미 닿지 않지만, 경로 설정이 바뀌어도 문서가 새지 않게 하는 이중 안전장치입니다. 이 차트는 운영에서만 쓰므로 로컬·테스트에서는 그대로 열립니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.

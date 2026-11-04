@@ -174,6 +174,7 @@ enum class ErrorCode(
 
     PLUGIN_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-PLUGIN-01", "요청한 플러그인을 찾을 수 없습니다."),
     PLUGIN_BUNDLE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-PLUGIN-02", "설치 파일의 서버 설정이 준비되지 않았습니다. 담당자에게 문의해 주세요."),
+    PLUGIN_DOWNLOAD_TICKET_INVALID(HttpStatus.FORBIDDEN, "ERR-PLUGIN-03", "다운로드 주소가 만료되었거나 유효하지 않습니다. 포털에서 다운로드를 다시 눌러 주세요."),
 
     RULE_NOT_FOUND(HttpStatus.NOT_FOUND, "ERR-RULE-01", "요청한 개발 규칙을 찾을 수 없습니다."),
     RULE_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR-RULE-03", "개발 규칙을 불러올 수 없습니다."),
