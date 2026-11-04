@@ -30,6 +30,7 @@ class PublishRequestApiTest(
     private var requesterId = 0L
     private var otherId = 0L
     private var adminId = 0L
+    private var reviewerId = 0L
     private var projectId = 0L
     private var dataSourceId = 0L
     private var publishRequestId = 0L
@@ -39,6 +40,7 @@ class PublishRequestApiTest(
         requesterId = insertMember("requester", "DEVELOPER")
         otherId = insertMember("other", "DEVELOPER")
         adminId = insertMember("admin", "ADMIN")
+        reviewerId = insertMember("reviewer", "REVIEWER")
         val templateId = queryForId("INSERT INTO template (name, repo_url) VALUES ('frontend', 'templates/frontend') RETURNING template_id")
         projectId =
             queryForId(
@@ -71,7 +73,7 @@ class PublishRequestApiTest(
 
     @Test
     fun `DEP-14 요청 내용, 상태, 공개·확인용 주소를 돌려준다`() {
-        detail(otherId).andExpect {
+        detail(requesterId).andExpect {
             status { isOk() }
             jsonPath("$.data.publishRequestId") { value(publishRequestId) }
             jsonPath("$.data.projectId") { value(projectId) }
@@ -155,6 +157,33 @@ class PublishRequestApiTest(
             .get("/api/v1/publish-requests/999999") { header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(requesterId)) }
             .andExpect { error(404, "ERR-DEP-01") }
         mockMvc.get("/api/v1/publish-requests/$publishRequestId").andExpect { error(401, "ERR-COMMON-02") }
+    }
+
+    @Test
+    fun `DEP-14 요청자, 승인자, 관리자는 보고 관계없는 현업자는 ERR-COMMON-03이다`() {
+        for (viewer in listOf(requesterId, reviewerId, adminId)) {
+            detail(viewer).andExpect {
+                status { isOk() }
+                jsonPath("$.data.publishRequestId") { value(publishRequestId) }
+            }
+        }
+        detail(otherId).andExpect { error(403, "ERR-COMMON-03") }
+    }
+
+    @Test
+    fun `DEP-14 앱을 넘겨받은 담당 현업자는 보고 앱을 넘긴 요청자도 계속 본다`() {
+        val newOwnerId = insertMember("new-owner", "DEVELOPER")
+        jdbcTemplate.update("UPDATE app SET owner_id = ? WHERE app_id = ?", newOwnerId, projectId)
+
+        detail(newOwnerId).andExpect { status { isOk() } }
+        detail(requesterId).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `DEP-14 활동 중이 아닌 회원은 ERR-COMMON-02다`() {
+        jdbcTemplate.update("UPDATE member SET status = 'INACTIVE' WHERE member_id = ?", requesterId)
+
+        detail(requesterId).andExpect { error(401, "ERR-COMMON-02") }
     }
 
     @Test
