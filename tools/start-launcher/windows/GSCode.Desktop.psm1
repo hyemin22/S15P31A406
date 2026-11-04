@@ -61,15 +61,15 @@ function Set-GSCodeDesktopPolicy([string]$CodexPath, [string]$McpUrl) {
       $timer = [Diagnostics.Stopwatch]::StartNew()
       while ($timer.ElapsedMilliseconds -lt 30000) {
         $line = $process.StandardOutput.ReadLineAsync()
-        if (-not $line.Wait([int][Math]::Max(1, 30000 - $timer.ElapsedMilliseconds))) { throw 'Codex 설정 준비 시간이 초과됐어요. 다시 실행해 주세요.' }
-        if ($null -eq $line.Result) { throw 'Codex 설정 연결이 종료됐어요. Codex를 업데이트한 뒤 다시 실행해 주세요.' }
+        if (-not $line.Wait([int][Math]::Max(1, 30000 - $timer.ElapsedMilliseconds))) { throw 'GSSETUP: Codex 설정 준비 시간이 초과됐어요. 다시 실행해 주세요.' }
+        if ($null -eq $line.Result) { throw 'GSSETUP: Codex 설정 연결이 종료됐어요. Codex를 업데이트한 뒤 다시 실행해 주세요.' }
         $response = $line.Result | ConvertFrom-Json
         if ($response.PSObject.Properties['id'] -and $response.id -eq $Id) {
-          if ($response.PSObject.Properties['error']) { throw 'Codex가 GSCode 설정을 적용하지 못했어요. 회사 PC 정책과 Codex 버전을 확인해 주세요.' }
+          if ($response.PSObject.Properties['error']) { throw 'GSSETUP: Codex가 GSCode 설정을 적용하지 못했어요. 회사 PC 정책과 Codex 버전을 확인해 주세요.' }
           return
         }
       }
-      throw 'Codex 설정 준비 시간이 초과됐어요. 다시 실행해 주세요.'
+      throw 'GSSETUP: Codex 설정 준비 시간이 초과됐어요. 다시 실행해 주세요.'
     }
     Send-ConfigRequest @{ id = 0; method = 'initialize'; params = @{ clientInfo = @{ name = 'gscode_start'; title = 'GSCode Start'; version = '0.4.8' } } }
     Read-ConfigResponse 0

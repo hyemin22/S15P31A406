@@ -28,6 +28,25 @@ export type XGap =
   | '5xlarge'
 export type XItem = { value: unknown; text: string; disabled?: boolean } & Record<string, unknown>
 
+/**
+ * 이 저장소 추가: x-file-uploader · x-file-downloader의 파일 한 줄. [key]로 행을 구분합니다.
+ * 새로 고른 파일은 [file]이 있고, 이미 올린 파일은 화면이 정한 [id](서버 ID 등)가 있습니다.
+ */
+export type XFileItem = { key: string; name: string; size: number; file?: File; id?: number }
+
+/** 이 저장소 추가: 파일 크기를 「0 B」, 「1.5 KB」, 「100 MB」처럼 씁니다(1024 단위, 소수 한 자리). */
+export function formatFileSize(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  const text = unit === 0 ? String(value) : String(Math.round(value * 10) / 10)
+  return `${text} ${units[unit]}`
+}
+
 /** 크기 prop 값을 간격 변수로 바꿉니다. xsmall 4 · small 8 · medium 12 · large 16 · xlarge 24 */
 export const GAP_VAR: Record<XGap, string> = {
   none: 'var(--x-spacing-none)',

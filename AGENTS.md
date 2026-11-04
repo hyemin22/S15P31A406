@@ -38,7 +38,7 @@ GS칼텍스 기업연계 프로젝트 **GSCode**: AI 코딩 결과물이 사내 
 
 현재는 문서, 인증 서버(`auth/`), 운영 관리 모듈(`ops/`), 배포 플랫폼 모듈(`deployment/`), 백엔드 공통 모듈(`common/`), 가드레일의 GSCode 플러그인(`development-guardrail/plugins/`)과 표준 템플릿(`development-guardrail/templates/`: 정적 앱 `frontend`, FE+BE+DB `fullstack`), 로컬 통합 테스트 인프라(루트 `compose.yml`)와 임시 로그인 페이지(`tools/local-login/`)가 있습니다. 나머지 모듈은 아래 구조로 추가할 예정이며, 확정되면 이 섹션과
 [`repository-structure.md`](docs/wiki/02-architecture/repository-structure.md)를 함께 갱신합니다.
-백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`, `common/rules`, `common/notification-webhook`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
+백엔드(`auth`, `deployment/backend`, `ops/backend`, `common/auth-token`, `common/rules`, `common/notification-webhook`, `rag`)는 저장소 루트의 Gradle 멀티 프로젝트로 빌드합니다. 루트에서 `./gradlew :<모듈>:<태스크>`로 실행합니다([ADR 0008](docs/wiki/02-architecture/adr/0008-backend-multi-project-shared-jwt.md)).
 
 ```text
 auth/                   # 인증 서버: OIDC 연동, JWT 발급·검증, Redis 로그인 세션
@@ -46,7 +46,7 @@ common/                 # 백엔드 공통: auth-token (플랫폼 JWT 역할·�
 ops/                    # 운영 관리: frontend/ (Vue 3 + TS), backend/ (Spring Boot + Kotlin)
 deployment/             # 배포 플랫폼: frontend/ (배포 포털, Vue 3 + TS), backend/ (플랫폼 API, Spring Boot + Kotlin)
 development-guardrail/  # 하네스 가드레일: GSCode 플러그인, 표준 템플릿, 정책, AI 규칙 파일, 로컬 검사
-rag/                    # GSC 거버넌스 RAG
+rag/                    # GSC 거버넌스 RAG: 정책 문서 임베딩(e5-small)·pgvector 검색·공개 요청 때 기획서 보안 검사. 배포 백엔드가 라이브러리로 포함 (ADR 0044)
 infra/                  # Helm 차트, k8s 매니페스트(k8s/platform 공용, k8s/local 로컬 Kubernetes, k8s/eks 운영 EKS), Jenkins 설정·파이프라인, IaC(Terraform, Ansible)
 samples/                # 가드레일 검증용 샘플 대시보드 3종
 tools/                  # 개발 보조 도구: local-login (로컬 임시 로그인), oidc-probe (회사 OIDC 진단), start-launcher (기존 Windows 도우미), pglite-probe (선택 실행하는 로컬 DB 호환성 검증), tray-host (C#/.NET Windows Tray 본체·로컬 IPC)

@@ -434,7 +434,7 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
 #### 배포 요청 구현 계약 (S15P31A406-45)
 
 - 두 API 모두 소유자만 요청할 수 있고, 끝까지 기다리지 않으므로 202 Accepted로 응답합니다. 공개 심사 규칙은 [ADR 0011](adr/0011-promote-dev-pod-on-approval.md)을 따릅니다.
-- **DEP-01** 본문은 `{ "gitRef": "main" }`이고, 앱 전용 DB를 켜거나 끌 때만 `appDatabase`(`true`·`false`)를 더합니다([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08, 운영 관리 정리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 중단을 마친(`STOPPED`) 앱은 받습니다(S15P31A406-399). 확인용 주소만 새 release로 다시 뜨고 공개 주소의 release는 멈춘 채이며, 테스트 DB는 중단 때 지운 공개 DB를 중단 백업으로 먼저 되살린 뒤 복제합니다. 이 요청을 앱을 쓴 것으로 보아 `app.last_accessed_at`을 지금으로 남겨 중단 앱 삭제 예정일을 그날 + 90일로 미룹니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다. 요청을 받으면 앱의 최근 확인용 배포를 이 배포 ID와 `BUILDING`으로 기록합니다(PROJ-02·PROJ-08의 `latestDevDeployment`). Jenkins 실행 요청이 실패하면 기록하지 않습니다.
+- **DEP-01** 본문은 `{ "gitRef": "main" }`이고, 앱 전용 DB를 켜거나 끌 때만 `appDatabase`(`true`·`false`)를 더합니다([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). `gitRef`는 브랜치 이름이나 커밋 SHA이고, GitLab 저장소에 없으면 ERR-DEP-02입니다. 저장소를 연결하지 않았으면 ERR-REPO-03, 승인 대기 중인 공개 심사가 있으면 ERR-DEP-08, 운영 관리 정리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 중단을 마친(`STOPPED`) 앱은 받습니다(S15P31A406-399). 확인용 주소만 새 release로 다시 뜨고 공개 주소의 release는 멈춘 채이며, 테스트 DB는 중단 때 지운 공개 DB를 중단 백업으로 먼저 되살린 뒤 복제하고, 공개 DB가 없는(공개 전) 앱은 테스트 DB를 중단 백업으로 만듭니다. 공개 이력과 상관없이 중지 전 데이터로 다시 시작합니다(S15P31A406-504). 이 요청을 앱을 쓴 것으로 보아 `app.last_accessed_at`을 지금으로 남겨 중단 앱 삭제 예정일을 그날 + 90일로 미룹니다. 응답은 `{ "data": { "deploymentId": "3-5f0c...", "status": "QUEUED" } }`이고, 진행 상황은 DEP-06으로 봅니다. 요청을 받으면 앱의 최근 확인용 배포를 이 배포 ID와 `BUILDING`으로 기록합니다(PROJ-02·PROJ-08의 `latestDevDeployment`). Jenkins 실행 요청이 실패하면 기록하지 않습니다.
 - **DEP-02** 본문은 `{ "imageName": "...", "changeLog": "...", "dataSourceIds": [1, 2], "accessScope": { "companyWide": false, "departments": ["재무팀"], "memberIds": [7] } }`입니다.
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같은 버전도 받습니다. 코드는 그대로 두고 공개 범위·사용 데이터만 바꾸거나 중단된 앱을 코드 변경 없이 다시 운영하려는 요청이며, 승인하면 이미지·release는 그대로이고 공개 범위·데이터 권한만 바뀝니다(APR-03, S15P31A406-423). 예전에 쓰던 ERR-DEP-10은 더 이상 쓰지 않습니다. 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 중단된(`STOPPED`) 앱은 받되, 중단 뒤 확인용 배포를 다시 하지 않아 확인용 주소의 release가 멈춰 있으면 ERR-DEP-14(409)입니다(S15P31A406-399).
   - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 인증 설정은 받지 않습니다(플랫폼 JWT로 고정).
@@ -618,7 +618,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 개발 규칙은 읽지 않는다(ADR 0040). `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
-| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). 저장하면 같은 트랜잭션에서 모든 관리자에게 플랫폼 알림(`「{앱}」 공개 요청`, 중단된 앱은 `「{앱}」 복구 요청`, 링크 `/approvals/{publishRequestId}`)을 남기고, 커밋된 뒤 Teams 운영 채널에 게시한다(S15P31A406-444). body: imageName, changeLog, dataSourceIds, accessScope |
+| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). 저장하면 같은 트랜잭션에서 모든 관리자에게 플랫폼 알림(`「{앱}」 공개 요청`, 중단된 앱은 `「{앱}」 복구 요청`, 링크 `/approvals/{publishRequestId}`)을 남기고, 커밋된 뒤 Teams 운영 채널에 게시한다(S15P31A406-444). body: imageName, changeLog, dataSourceIds, accessScope 거버넌스 RAG가 켜져 있으면 요청을 저장하기 전에 공개할 이미지를 빌드한 커밋의 `PLAN.md`를 보안 검사한다([공개 요청 보안 검사](#공개-요청-보안-검사-dep-02-s15p31a406-489)). `FAIL`이면 요청을 저장하지 않고 ERR-RAG-05, 판정하지 못하면 ERR-RAG-06이다. |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
@@ -827,6 +827,12 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달하는 배포 포털 게시판입니다. 화면은 [INQ-01~03](../01-project/screens.md#inq-01-문의-목록), 기능은 [기능 명세 「문의」](../01-project/feature-spec.md#문의)에 있습니다.
 
 - **저장**: 문의 한 건은 `inquiry`, 답과 분류 · 상태 변경 기록은 `inquiry_reply`에 둡니다([db-changes 0021](db-changes/0021-2026-11-03-inquiry.md)). 작성자는 종료 전까지 글을 고칠 수 있고(INQ-07, S15P31A406-490), 고친 사실은 변경 기록으로 남기되 이전 내용은 보관하지 않습니다. 지우기 API는 두지 않습니다.
+- **첨부(S15P31A406-491)**: 글과 답에 스크린샷 · 파일을 붙입니다. 메타데이터는 `inquiry_attachment`([db-changes 0024](db-changes/0024-2026-11-04-inquiry-attachment.md)), 파일은 비공개 가이드 버킷 `inquiries/{inquiryId}/{UUID}`에 둡니다(썸네일과 같은 버킷 · 권한, 키에 파일 이름을 넣지 않음). 올리기 · 내려받기 모두 배포 플랫폼 백엔드를 거칩니다.
+  - 형식: PNG · JPEG · GIF · WebP 이미지, PDF, TXT만 받습니다. 파일 앞부분(시그니처)으로 서버가 형식을 정하고, 확장자가 맞지 않거나 다른 형식이면 ERR-INQ-07(415)입니다. TXT는 앞부분에 NUL 바이트가 없어야 합니다.
+  - 용량: 글 하나, 답 하나마다 빼지 않은 첨부의 합계가 100MB(104,857,600바이트) 이하여야 하고, 넘으면 ERR-INQ-06(413)입니다. 요청 하나가 100MB를 넘으면 받는 단계에서 같은 오류입니다. 빈 파일은 ERR-COMMON-01입니다.
+  - 권한: 올리기 · 빼기는 그 글(작성자) · 답(쓴 사람)의 작성자만, 문의가 종료되기 전까지 합니다. 변경 기록(`system`)에는 붙이지 않습니다. 내려받기는 그 문의를 볼 수 있는 사람(위 「열람」)입니다.
+  - 빼기는 `removed_at`만 기록하고 S3 파일은 남깁니다(Terraform에 `inquiries/*` 삭제 권한이 없음). 뺀 첨부는 응답과 내려받기에서 빠집니다.
+  - 버킷 설정(`RULES_BUCKET`)이 없거나 S3가 실패하면 ERR-COMMON-07입니다. 첨부는 포털에서만 다루므로 INQ-08~10은 `@McpExcluded`입니다. 알림은 보내지 않습니다.
 - **문의 번호 · 링크**: `inquiryId`가 문의 번호이고 화면은 「문의 #123」으로 씁니다. 상세 응답의 `portalUrl`은 포털 상세 주소(`MCP_PORTAL_URL` + `/inquiries/{inquiryId}`)입니다.
 - **분류**: `inquiryType` 하나만 받고 `category`는 응답에만 둡니다. 보안(`SECURITY`): `SECURITY_INCIDENT` · `SECURITY_POLICY` / 배포 플랫폼(`PLATFORM`): `LOGIN_ACCESS` · `APP_SETUP` · `DEVELOP_CHECK` · `DEV_DEPLOY` · `PUBLISH_REVIEW` · `APP_RUNTIME` · `PLATFORM_POLICY` / 데이터(`DATA`): `DATA_CONNECTION` · `DATA_PROVISION` · `DATA_POLICY` / 기타 · 분류 어려움(`OTHER`): `OTHER` · `TRIAGE_NEEDED`.
 - **열람**: 로그인한 사용자는 모두 문의 목록 · 상세를 봅니다. 단, `SECURITY_INCIDENT`(보안 사고 · 접근 통제 이상) 문의는 작성자와 관리자(`ADMIN`)만 보고, 다른 사용자에게는 목록에서 빼고 상세는 없는 문의처럼 ERR-INQ-01(404)입니다. 관리자가 유형을 바꾸면 바뀐 유형으로 판단합니다.
@@ -857,7 +863,7 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
   | 작성자 글 고치기(INQ-07) | 활성 관리자 모두 | 플랫폼 알림 |
 
   알림 제목은 「[문의 #123] {제목}」, 링크는 포털 `/inquiries/{inquiryId}`입니다. 분류만 바꾸거나 작성자가 닫으면 알리지 않습니다.
-- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name", "employeeNo", "department" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`, 사번 · 부서가 없으면 그 값이 `null`입니다(S15P31A406-490). 상세(INQ-01 · 03 · 04 · 06 · 07)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"editedAt"`, `"portalUrl"`, `"replies": [{ "replyId", "author": { "memberId", "name", "employeeNo", "department", "admin" }, "content", "system", "createdAt" }]`을 더하고, INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
+- **항목**: 목록(INQ-02)은 `{ "inquiryId", "category", "inquiryType", "title", "status", "source", "project": { "projectId", "name" }, "author": { "memberId", "name", "employeeNo", "department" }, "replyCount", "lastRepliedAt", "createdAt", "updatedAt" }`이고 관련 앱이 없으면 `project`가 `null`, 사번 · 부서가 없으면 그 값이 `null`입니다(S15P31A406-490). 상세(INQ-01 · 03 · 04 · 06 · 07)는 여기에 `"content"`, `"errorCode"`, `"errorMessage"`, `"closedAt"`, `"editedAt"`, `"portalUrl"`, `"attachments"`, `"replies": [{ "replyId", "author": { "memberId", "name", "employeeNo", "department", "admin" }, "content", "system", "createdAt", "attachments" }]`을 더하고(첨부는 `[{ "attachmentId", "fileName", "contentType", "sizeBytes", "createdAt" }]`, 올린 순서, S15P31A406-491), INQ-01은 `"duplicated"`를 더합니다. 목록은 최근 변경순(`updatedAt` 내림차순)이고 페이징은 공통 규칙(`page` 1부터, `size` 기본 10 · 최대 100)입니다.
 - **MCP**: 현업자가 부르고 되돌릴 수 있는 INQ-01~04 · 07만 MCP 도구로 엽니다(고치기는 사용자 확인 뒤). 닫기(INQ-05)는 되돌릴 수 없어 포털에서만, 처리(INQ-06)는 관리자 전용이라 `@McpExcluded`입니다. AI 도구의 접수 절차(초안 확인 · 동의, 대화 전체 · 비밀값 · 회사 데이터 · 로그 원문 금지)는 플러그인 쪽에서 정합니다.
 
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
@@ -869,6 +875,9 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | INQ-05 | 문의 닫기 | POST | `/api/v1/inquiries/{inquiryId}/close` | 작성자 | 선택 | | 내 문의를 종료한다. 이미 종료됐으면 ERR-INQ-02. |
 | INQ-06 | 문의 처리 | PATCH | `/api/v1/admin/inquiries/{inquiryId}` | 관리자 | 선택 | | body: `{ "status"?, "inquiryType"?, "reply"? }`(하나 이상). 상태 · 문의 유형 변경과 답을 한 번에 남기고 상세를 돌려준다. |
 | INQ-07 | 문의 고치기 | PATCH | `/api/v1/inquiries/{inquiryId}` | 작성자 | 선택 | `update_inquiry` | body는 INQ-01과 같고 보낸 값으로 모두 바꾼다(선택 항목을 빼면 비움). 입력 검증 · 관련 앱 규칙도 INQ-01과 같다. 상태는 그대로이고, 변경 기록을 남기며 관리자에게 알린다. 종료된 문의면 ERR-INQ-02, 내 다른 열린 문의와 같아지면 ERR-INQ-05. |
+| INQ-08 | 첨부 올리기 | POST | `/api/v1/inquiries/{inquiryId}/attachments?replyId={}` | 글 · 답 작성자 | 선택 | | `multipart/form-data`의 `file` 하나. `replyId`가 없으면 글, 있으면 그 답에 붙인다. 201과 `{ "attachmentId", "fileName", "contentType", "sizeBytes", "createdAt" }`. 종료된 문의면 ERR-INQ-02, 없는 답이나 변경 기록이면 ERR-INQ-08, 형식은 ERR-INQ-07, 합계 100MB 초과는 ERR-INQ-06. |
+| INQ-09 | 첨부 내려받기 | GET | `/api/v1/inquiries/{inquiryId}/attachments/{attachmentId}` | 로그인 | 선택 | | 파일 본문. `Content-Type`은 서버가 정한 형식, `Content-Disposition: attachment`(UTF-8 파일 이름), `X-Content-Type-Options: nosniff`. 볼 수 없는 문의는 ERR-INQ-01, 없거나 뺀 첨부는 ERR-INQ-08. |
+| INQ-10 | 첨부 빼기 | DELETE | `/api/v1/inquiries/{inquiryId}/attachments/{attachmentId}` | 올린 사람 | 선택 | | 204. S3 파일은 남긴다. 종료된 문의면 ERR-INQ-02, 남이 올린 첨부면 ERR-COMMON-03. |
 
 ### 알림 · 거버넌스 RAG
 
@@ -878,19 +887,25 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
 | NOTI-05 | 관리자 알림 발송 | POST | `/api/v1/admin/notifications` | 관리자 | 선택 | | 운영 관리 「알림 보내기」. body: `{ "target": "ALL"\|"MEMBERS", "memberIds", "channels": ["PLATFORM","TEAMS","OUTLOOK"], "title", "content", "url"? }`. 고른 회원(최대 100명) 또는 퇴사자를 뺀 전체 회원에게 플랫폼 알림을 남기고 Teams(운영 채널 한 번) · Outlook(받는 사람마다)은 커밋 뒤 비동기로 보낸다. 응답은 받는 사람 수와 채널별 `status`(`SENT`·`QUEUED`·`FAILED`·`DISABLED`)·`sentCount`·`failedCount`. 없는 회원·퇴사자는 ERR-COMMON-01. 운영 관리 백엔드가 응답한다(운영 관리 API 명세서 NOTI-05, S15P31A406-497). |
-| RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |
+| RAG-01 | 정책 문서 검색 | POST | `/api/v1/admin/rag/search` | 관리자 | 선택 | | 질의를 임베딩해 정책 문서 조각을 유사도 순으로 돌려준다. 임계값 아래 결과도 `aboveThreshold: false`로 함께 돌려주므로 임계값을 정하고 검색 품질을 평가할 때 쓴다. MCP 제외(평가·디버그용, [ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)). 현업자 질의응답에서 바꿨다. body: query, limit(1~20, 기본 5) |
 | RAG-02 | RAG 문서 목록 | GET | `/api/v1/rag/documents?page={}&size={}` | 관리자 | 선택 | | 등록된 정책·가이드 문서와 임베딩 상태를 조회한다. |
 | RAG-03 | RAG 문서 등록 | POST | `/api/v1/rag/documents` | 관리자 | 선택 | | 문서를 업로드(multipart)해 수집·임베딩을 시작한다. |
 | RAG-04 | RAG 문서 삭제 | DELETE | `/api/v1/rag/documents/{documentId}` | 관리자 | 선택 | | 문서와 임베딩을 삭제한다. |
 
-외부 채널(Teams·Outlook) 알림은 API가 아니라 서버가 보냅니다. 운영 관리와 배포 플랫폼이 공통 모듈 [`common/notification-webhook`](../../../common/notification-webhook/README.md)을 함께 씁니다.
+RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았습니다. 1차 정책 문서는 배포 백엔드에 들어 있는 `governance/*.md`이고, 기동할 때 DB에 맞춥니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)).
 
-- 플랫폼 알림(`notification` 행)을 남긴 트랜잭션이 커밋된 뒤 비동기로 보내고, 실패하면 1분 간격으로 3회 재시도합니다. 받는 쪽이 거절한 4xx(408·429 제외)는 재시도하지 않습니다. 끝내 실패해도 로그만 남고 플랫폼 알림과 원래 처리(판정 등)는 그대로입니다. 롤백되면 보내지 않습니다.
-- Teams는 채널 하나에 Adaptive Card(「GSCode」 머리말, 결과별 색의 제목, 내용, 받는 사람 이름, 링크 버튼)를 게시하고, Outlook은 받는 사람 모두에게 같은 구성의 HTML 메일 한 통을 보냅니다(S15P31A406-432, 형식은 `common/notification-webhook` README). 링크 글자는 운영 관리 「자세히 보기」(담당자 메일은 「포털에서 열기」), 배포 플랫폼 「포털에서 열기」입니다. 받는 사람이 없으면(모두 비활성 등) 외부 채널로도 보내지 않습니다.
-- 관리자 몫은 Teams 운영 채널에, 담당자·요청자 몫은 Outlook 메일로 나눠 보내고, 받는 사람이 화면에서 결과를 보거나 할 일이 없는 알림은 플랫폼 알림만 남깁니다(S15P31A406-444).
-- 웹훅 URL(`TEAMS_WEBHOOK_URL`, `OUTLOOK_WEBHOOK_URL`)이 비어 있으면 그 채널은 조용히 건너뜁니다. 운영은 두 백엔드가 같은 SSM 값을 읽습니다([운영 인프라 매뉴얼 10-5](../03-conventions/aws-infra-setup.md#10-5-모니터링알림-비밀값-켜기)).
-- 운영 관리: 기능 명세서 9.4.1의 표대로 보냅니다(장애·복구, 중단·삭제 예고 등). 링크는 운영 관리 화면 주소(`OPS_WEB_BASE_URL`) 기준이고, 담당자 메일은 포털 주소입니다.
-- 배포 플랫폼: 공개 요청 접수(DEP-02)는 관리자 Teams로, 공개 심사 결과(APR-03·04)는 요청자·담당자 메일로 보냅니다. 링크는 포털 주소(`MCP_PORTAL_URL`)의 승인 상세 `/approvals/{publishRequestId}`·앱 상세 `/apps/{projectId}`입니다. 빌드 실패 알림(S15P31A406-244)도 같은 모듈로 보냅니다. 문의 알림(S15P31A406-434)은 새 문의를 관리자 Teams로, 관리자 답 · 상태 변경을 작성자 메일로 보내고 작성자 답은 플랫폼 알림만 남깁니다. 링크는 포털 `/inquiries/{inquiryId}`입니다([문의](#문의)).
+#### 공개 요청 보안 검사 (DEP-02, S15P31A406-489)
+
+공개 요청(DEP-02)을 저장하기 전에 플랫폼이 직접 검사합니다. 별도 API·MCP 도구는 없고, AI 도구와 포털은 `request_release_deploy`(DEP-02)만 부릅니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)).
+
+- **입력**: 공개할 이미지(`imageName`)를 빌드한 커밋을 배포 기록(DEP-15와 같은 방법)으로 찾아 그 커밋의 `PLAN.md`를 GitLab에서 읽습니다. 커밋을 찾지 못하면 ERR-DEP-11, `PLAN.md`가 없으면 ERR-RAG-04, UTF-8 64KB를 넘으면 ERR-COMMON-01(`fields`: `PLAN.md`)입니다. 템플릿 종류는 앱 타입으로 정합니다(`STATIC_WEBSITE` → `frontend`, 나머지 → `fullstack`).
+- **흐름**: 추출(LLM) → 검색(플랫폼, pgvector) → 판정(LLM) → 검증(플랫폼). 판정은 `PASS`·`FAIL` 두 가지이고, `FAIL`인 기능이 하나라도 있으면 전체가 `FAIL`입니다.
+- **플랫폼 검증**: 관심사가 없거나 정책 조각을 찾지 못한 기능은 `PASS`입니다. 넘기지 않은 조각을 인용하면 버리고, 유효한 인용이 없거나 플랫폼이 처리하는 항목(로그인·비밀번호·세션)만 인용한 `FAIL`은 `PASS`로 낮춥니다. 판정에서 빠진 기능도 `PASS`입니다. 공개 요청을 막는 판정은 정책 문서 조각을 근거로 든 `FAIL`뿐입니다.
+- **`FAIL`일 때**: 공개 요청을 저장하지 않고 409 ERR-RAG-05로 응답합니다. `error.fields`에 `FAIL`인 기능마다 `field`(기능 이름)와 `reason`(설명, `수정 제안:`, `근거:` 문서 제목·섹션·출처)을 담습니다. 고친 뒤 확인용 배포부터 다시 합니다.
+- **판정하지 못할 때**: 판정 LLM이 연결되지 않았거나 실패·시간 초과(60초)면 공개 요청을 저장하지 않고 503 ERR-RAG-06으로 응답합니다. 검사 없이 심사로 넘기지 않습니다.
+- **저장하지 않는 것**: 플랫폼은 `PLAN.md` 원문과 검사 결과를 저장하지 않습니다. 원문은 사용자 저장소의 커밋에 있습니다.
+- **검사하지 않는 요청**: 남의 앱, 확인용 버전이 아닌 이미지, 이미 심사 중인 앱의 요청은 검사하지 않고 공개 요청 검증이 원래 오류(403, ERR-DEP-09, ERR-DEP-03)로 거절합니다. RAG가 꺼져 있으면(`RAG_ENABLED`, 기본 꺼짐) 검사하지 않습니다.
+- **트랜잭션**: 검사는 공개 요청 트랜잭션(앱 행 잠금) 밖에서 합니다. 검사 뒤 확인용 배포를 다시 했으면 공개 요청 검증이 ERR-DEP-09로 거절하므로, 검사한 버전과 심사받는 버전은 같습니다.
 
 ## 오류 코드
 
@@ -987,8 +1002,15 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | ERR-INQ-03 | 400 | 이 상태로 바꾸려면 답을 함께 남겨 주세요. | INQ-06에서 `NEED_INFO` · `ANSWERED`로 바꾸며 `reply`가 없습니다. |
 | ERR-INQ-04 | 403 | 내가 만든 앱만 문의에 연결할 수 있습니다. | INQ-01 · 07의 `projectId`가 내가 담당한 앱이 아닙니다(관리자는 모든 앱). |
 | ERR-INQ-05 | 409 | 같은 문의가 이미 있습니다. | INQ-07로 고친 문의 유형 · 관련 앱 · 제목이 내 다른 열린 문의와 같습니다. `error.fields`의 `title` 사유에 그 문의 번호가 있습니다. |
+| ERR-INQ-06 | 413 | 첨부 파일은 글 · 답마다 합계 100MB까지 올릴 수 있습니다. | INQ-08에서 그 글 · 답의 첨부 합계가 100MB를 넘거나, 요청 하나가 100MB를 넘었습니다. |
+| ERR-INQ-07 | 415 | 이미지(PNG · JPG · GIF · WebP), PDF, TXT 파일만 올릴 수 있습니다. | INQ-08에서 파일 내용이 허용 형식이 아니거나 확장자와 맞지 않습니다. |
+| ERR-INQ-08 | 404 | 요청한 첨부 파일이나 답을 찾을 수 없습니다. | INQ-08의 `replyId`가 이 문의의 답이 아니거나 변경 기록이고, INQ-09 · 10의 첨부가 없거나 이미 뺐습니다. |
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
+| ERR-RAG-03 | 503 | 보안 검토 기능이 준비되지 않았습니다. 관리자에게 문의해 주세요. | 배포 플랫폼에서 거버넌스 RAG가 꺼져 있습니다(`RAG_ENABLED`). RAG-01에 씁니다. |
+| ERR-RAG-04 | 409 | 공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다. | DEP-02 보안 검사에서 공개할 이미지를 빌드한 커밋에 `PLAN.md`가 없습니다. |
+| ERR-RAG-05 | 409 | 보안 검사를 통과하지 못했습니다. 기능별 수정 제안대로 고친 뒤 확인용 배포부터 다시 해 주세요. | DEP-02 보안 검사 결과가 `FAIL`입니다. `error.fields`에 기능별 설명·수정 제안·근거가 있습니다. |
+| ERR-RAG-06 | 503 | 보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요. | DEP-02 보안 검사에서 판정 LLM이 연결되지 않았거나 실패·시간 초과했습니다. |
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |
 | ERR-LOG-02 | 409 | 이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요. | LOG-01에서 그 환경(`DEV`·`PROD`)의 배포 이미지가 없습니다. |
 | ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |

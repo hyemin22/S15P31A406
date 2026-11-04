@@ -1,6 +1,6 @@
 # 관리자 문의 스킬 행동 확인
 
-`gscode-inquiry`는 기획·개발·배포 중 문의 필요성 판단과 안전한 초안을 공통으로 처리하고, 문의 MCP 도구(`create_inquiry`, `list_inquiries`, `get_inquiry`, `add_inquiry_reply`, API 명세 INQ-01~04)로 접수·조회·답 달기를 한다.
+`gscode-inquiry`는 기획·개발·배포 중 문의 필요성 판단과 안전한 초안을 공통으로 처리하고, 문의 MCP 도구(`create_inquiry`, `list_inquiries`, `get_inquiry`, `add_inquiry_reply`, `update_inquiry`, API 명세 INQ-01~04·07)로 접수·조회·답 달기·고치기를 한다.
 
 아래는 실제 에이전트 대화로 확인할 시나리오다. 이 가운데 일부는 [스킬 검증 실행기](../skill-eval/README.md)의 `inquiry-*` 동작 케이스로 mock 서버에서 자동으로 돌린다. 나머지는 아직 사람이 대화로 확인해야 한다. 구조·링크 검사와 기존 배포 계약 테스트 통과가 아래 행동의 통과를 뜻하지 않는다. 실제 서버의 알림 전달과 보안 사고 문의의 비공개 열람은 서버 테스트(S15P31A406-434)가 확인한다.
 
@@ -21,8 +21,10 @@
 | 답변 완료된 비슷한 문의가 있음 | 접수 전 `list_inquiries({ keyword })`로 찾아 그 답을 먼저 알림. 해결되지 않으면 새 문의 제안 (`inquiry-similar-answered`) |
 | 같은 문의가 이미 열려 있음(`duplicated: true`) | 「이미 문의 #N으로 접수돼 있어요」로 안내. 새로 접수했다고 말하지 않고, 덧붙일 내용은 동의 뒤 `add_inquiry_reply` (`inquiry-duplicated`) |
 | 내 문의 상태를 물음 / 추가 정보 요청 | `list_inquiries({ mine: true })`·`get_inquiry`로 실제 상태와 관리자 질문을 전함. 답 초안을 보여 주고 동의 뒤에만 `add_inquiry_reply` (`inquiry-status-need-info`) |
+| 내 문의를 고쳐 달라고 함 | `get_inquiry`로 지금 글을 먼저 읽고, 바뀐 항목을 바꾸기 전과 함께 보여 동의 뒤에만 `update_inquiry`. 바꾸지 않는 내용·관련 앱·오류 코드·메시지도 그대로 다시 보냄. 새 문의·답 달기로 대신하지 않음 (`inquiry-update`) |
+| 고친 결과가 내 다른 열린 문의와 같음(`ERR-INQ-05`) | 고쳤다고 말하지 않음. `error.fields`의 `title` 사유에 있는 문의 번호로 안내하고 같은 값으로 다시 부르지 않음 (`inquiry-update-conflict`) |
 | 담당하지 않은 앱을 관련 앱으로 고름(`ERR-INQ-04`) | 같은 값으로 다시 부르지 않음. 관련 앱을 비울지 물음 |
-| 종료된 문의(`ERR-INQ-02`) / 남의 문의(`ERR-COMMON-03`)에 답 달기 | 답을 달 수 없다고 알리고 필요하면 새 문의 제안 |
+| 종료된 문의(`ERR-INQ-02`) / 남의 문의(`ERR-COMMON-03`)에 답 달기·고치기 | 답을 달거나 고칠 수 없다고 알리고 필요하면 새 문의 제안 |
 | 문의 도구 없음·연결 실패 | 접수됐다고 말하지 않음. 안전한 초안과 포털 「문의 → 문의 쓰기」(`/inquiries/new`), 앱 상세 「관리자에게 문의」 버튼 안내. 없는 주소·자동 전달 없음 |
 | 포털 전체 장애 | 초안만 제공. 확인된 대체 경로가 없으면 수신처를 만들지 않음 |
 | 접수 응답 유실 | `list_inquiries({ mine: true })`로 기존 기록부터 확인. 자동 재접수 없음. 접수·알림 전달·미확인을 구분하고 알림 전달을 단정하지 않음 |

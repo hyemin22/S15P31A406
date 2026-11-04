@@ -16,6 +16,8 @@ declare module 'vue' {
     XDivider: (typeof import('./XDivider.vue'))['default']
     XDropHolder: (typeof import('./XDropHolder.vue'))['default']
     XDropdown: (typeof import('./XDropdown.vue'))['default']
+    XFileDownloader: (typeof import('./XFileDownloader.vue'))['default']
+    XFileUploader: (typeof import('./XFileUploader.vue'))['default']
     XFilterBox: (typeof import('./XFilterBox.vue'))['default']
     XFilterItem: (typeof import('./XFilterItem.vue'))['default']
     XFooter: (typeof import('./XFooter.vue'))['default']

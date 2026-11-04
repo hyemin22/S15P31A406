@@ -33,7 +33,9 @@
 │   ├── checks/               #   개발 단계 간단 검증 (structure, lint, build, secret)
 │   ├── samples/              #   가드레일 검증용 샘플 앱 (통합 테스트용)
 │   └── tests/                #   가드레일 자체 테스트
-├── rag/                      # GSC 거버넌스 RAG
+├── rag/                      # GSC 거버넌스 RAG (Gradle :rag, 배포 백엔드가 포함, ADR 0044) — 추가됨
+│   ├── src/main/kotlin/      #   e5-small 임베딩(Spring AI EmbeddingModel), 정책 문서 수집, pgvector 검색, 공개 요청 기획서 보안 검사
+│   └── src/main/resources/governance/  # 1차 보안 문서 (개인정보 보호법·고시 조문, 개발보안 가이드 요약)
 ├── infra/
 │   ├── helm/                 #   플랫폼·앱 공통 Helm 차트
 │   ├── k8s/                  #   클러스터 매니페스트 — 추가됨
