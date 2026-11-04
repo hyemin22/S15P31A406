@@ -2,9 +2,7 @@
 
 팀원 모두가 같은 버전으로 개발하기 위한 기준입니다. 버전을 바꾸면 이 문서와 [기술 스택](../02-architecture/tech-stack.md#버전-확정-시-기입)을 함께 갱신합니다.
 
-## Windows Tray 개발 도구
-
-`tools/tray-host/`는 Windows x64, .NET SDK 10.0.4xx를 사용합니다(`global.json`, 현재 검증 10.0.403). 루트 Gradle과 독립적인 C# 솔루션이며 [Tray README](../../../tools/tray-host/README.md)의 빌드·Windows 검증 명령을 사용합니다. 최종 사용자 SDK 설치·설치기 배포는 별도 단계입니다.
+사용자 PC의 GSCode 시작 도우미는 C#/.NET Tray 대신 기존 PowerShell을 사용합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비하며, 가상화 활성화·필요한 UAC 승인·Windows 재부팅 후 재실행이 필요할 수 있습니다. Ubuntu 배포판이나 호스트 JDK·Node.js·.NET을 자동으로 추가하지 않습니다. 상세 흐름은 [시작 도우미](start-launcher.md#wsl2docker-필수-준비-110-s15p31a406-470)와 [ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)을 따릅니다. 아래 플랫폼 개발자용 버전 기준은 유지합니다.
 
 ## Frontend (운영 관리 `ops/frontend`)
 

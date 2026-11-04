@@ -3,7 +3,7 @@
 관련: S15P31A406-460(1단계), S15P31A406-468(후속 DB 관리), [ADR 0045](../../docs/wiki/02-architecture/adr/0045-tray-host-and-pglite-local-runtime.md).
 요구사항의 개발 가드레일·표준 템플릿·개발 테스트 환경에 해당한다.
 
-Tray 본체 구현 전에 Windows에서 PGlite의 파일 저장·PostgreSQL 소켓과 현재 앱 템플릿의 JDBC 구성을 시험하는 **격리 검증 도구**다. 설치기나 일반 앱 실행에 연결하지 않는다. 플랫폼·운영 PostgreSQL 16과 공용 DB 스키마도 변경하지 않는다.
+Windows에서 PGlite의 파일 저장·PostgreSQL 소켓과 현재 앱 템플릿의 JDBC 구성을 시험하는 **격리 검증 도구**다. C# Tray 제안은 철회했으며([ADR 0046](../../docs/wiki/02-architecture/adr/0046-wsl-docker-local-runtime.md)), 이 호환성 검증만 선택 도구로 보존한다. 설치기나 일반 앱 실행에 연결하지 않는다. 플랫폼·운영 PostgreSQL 16과 공용 DB 스키마도 변경하지 않는다.
 
 ## 실행
 

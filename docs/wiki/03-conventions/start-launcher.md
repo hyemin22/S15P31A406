@@ -2,19 +2,13 @@
 
 관련: S15P31A406-214·107·109, [ADR 0027](../02-architecture/adr/0027-windows-start-launcher.md).
 
-> Tray 전환 1단계(S15P31A406-460): [ADR 0045](../02-architecture/adr/0045-tray-host-and-pglite-local-runtime.md)에 단일 프로세스·브라우저/IPC 규약을, [PGlite 검증 도구](../../../tools/pglite-probe/README.md)에 JDBC 호환성 결과를 기록합니다. 현재 설치·실행 절차는 아래 PowerShell 도우미를 따릅니다. Tray·JDK·Node·PGlite 설치 통합은 후속 단계입니다.
+> 방향 변경(2026-11-04, S15P31A406-470): C# Tray 제안과 후속 설치 통합을 철회하고 기존 PowerShell 도우미를 유지합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비합니다([ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)). [PGlite 호환성 검증 도구](../../../tools/pglite-probe/README.md)는 선택 도구로 보존합니다.
 
 ## 공통 Windows 설치 프로그램 (S15P31A406-412)
 
-### Tray 2단계 로컬 실행
-
-`tools/tray-host/`에 별도 메인 창 없는 Tray 본체와 사용자 세션당 단일 실행·요청 전달·작업 중복 방지·복구·관리 자식 종료를 추가했습니다. [빌드·실행·테스트 안내](../../../tools/tray-host/README.md)를 따릅니다. 우클릭 메뉴에서 작업 수·상태 폴더·종료를 확인할 수 있습니다. 기존 설치기의 URI 등록은 이 단계에서 바꾸지 않으며 포털 버튼 연결은 3단계입니다.
-
-### 기존 설치 동작
-
 새 포털의 「GSCode 설치 프로그램 다운로드」는 로그인 후 `format=exe`로 공통 NSIS 설치기를 받습니다. 받은 `GSCode-Setup-<도우미 버전>.exe`를 실행하면 시작 화면에서 기존 GSCode 설치를 자동으로 확인합니다.
 
-- 처음 설치: 유지관리 화면을 건너뛰고 설치 항목 선택으로 자동 이동합니다. Codex·Claude는 기본 선택이고 하나 이상 선택합니다. Git과 도우미는 필수이며 Docker Desktop은 선택입니다. 실제 프로그램 설치는 항목 선택 후 시작합니다.
+- 처음 설치: 유지관리 화면을 건너뛰고 설치 항목 선택으로 자동 이동합니다. Codex·Claude는 기본 선택이고 하나 이상 선택합니다. WSL2·Docker Desktop·Git·도우미는 필수입니다. 실제 프로그램 설치는 항목 선택 후 시작합니다.
 - 기존 설치: 설치된 버전과 이 설치 파일의 버전을 보여 주고 「복구·업데이트」를 기본 선택합니다. 다음 화면에서 기존에 설정한 AI를 기본 선택하고 도구를 추가할 수 있습니다. 복구는 이 설치 파일의 버전을 적용하며 인터넷에서 최신 도우미를 자동 검색하지 않습니다.
   손상된 `bundle.json`은 실행 주소 등록으로 소유 위치를 확인할 수 있을 때 복구합니다. 읽을 수 있는 기존 설정이 다른 서버를 가리키면 아래 연결 전환 안내와 동의를 먼저 받습니다. 연결 등록 단계가 실패하면 AI 설정·도우미 파일·Windows 실행 주소·제거 목록을 설치 전 상태로 되돌립니다.
 - 제거: 유지관리 화면에서 「GSCode 시작 도우미 제거」를 선택하고 확인하면 도구 설치 검사를 건너뛰고 도우미 파일과 등록만 제거합니다. 프로젝트·PLAN·AI 설정·인증과 Git·Codex·Claude·Docker는 유지합니다. Windows의 설치된 앱에서도 제거할 수 있습니다.
@@ -27,11 +21,23 @@
 
 NSIS가 설치 항목·공식 설치 호출·진행·파일 배치·실행 주소 등록·제거를 관리합니다. PowerShell 런타임은 기획·MCP 실행에 계속 사용하며, 설치기의 OS 조회와 기존 AI 연결 설정에도 사용합니다. Codex CLI의 공식 설치 스크립트는 게시자 서명을 검증하고 검증한 릴리스를 지정해 호출합니다. 기존 `Install-GSCode.ps1` 전체를 감싸서 실행하는 방식은 아닙니다.
 
-도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.0.1이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
+도우미 버전 원본은 `tools/start-launcher/launcher.json`입니다. 현재 NSIS 버전은 1.1.3이고, AI 플러그인 버전과 독립적으로 관리합니다. `bundle.json`의 `launcherVersion`·`version`과 설치 후 `installation.json`의 `launcherVersion`·`pluginVersion`·도구별 설치 기록을 구분합니다. 선택하지 않은 기존 AI나 사용자 작업 폴더·PLAN·프로젝트·AI 설정·인증은 제거하지 않습니다. 도우미 파일 교체·연결 설정 실패는 관리 파일을 이전 상태로 돌리며, 이미 설치한 외부 프로그램을 자동 제거하지 않습니다.
 
+### WSL2·Docker 필수 준비 (1.1.0, S15P31A406-470)
+
+1. WSL 2.1.5 이상과 VirtualMachinePlatform을 확인하고 필요할 때만 UAC 동의를 받아 공식 WSL 설치·업데이트를 실행합니다. `--no-distribution`을 사용하므로 Ubuntu를 자동 설치하지 않습니다. Windows 가상화 지원과 Docker Desktop의 지원 OS 조건이 필요합니다.
+2. 기능을 새로 켜거나 재부팅 대기이면 설치기를 3010으로 중단합니다. 작업을 저장하고 직접 Windows를 재시작한 뒤 같은 설치 파일을 다시 실행하세요. 자동 재부팅이나 로그인 후 자동 재개는 등록하지 않습니다. 권한 취소(1223)·다운로드 실패·조회 실패는 별도로 중단합니다.
+3. Docker Desktop이 없으면 공식 WinGet 사용자 범위 설치를 실행합니다. 사용자가 이용 조건을 확인하고 Settings → General의 **Use the WSL 2 based engine**을 사용해 Linux 엔진을 시작합니다. 설치기가 설정이나 Docker context를 강제로 바꾸지 않습니다.
+4. Desktop의 로컬 Linux 엔진과 실행 중인 `docker-desktop` WSL 배포판을 확인한 뒤 Git·AI 도구·연결 설정으로 넘어갑니다. 원격 Docker나 Windows/Hyper-V 엔진만 실행된 상태는 통과하지 않습니다.
+
+기존 WSL 배포판과 Docker 이미지·컨테이너·데이터는 유지합니다. WSL 준비 실패 시 AI 연결 설정이나 GSCode 실행 주소를 새로 쓰지 않습니다. NSIS 전체는 사용자 권한으로 실행하고 WSL 준비 자식 프로세스만 관리자 권한을 요청합니다. 호스트 JDK·Node.js·.NET 설치는 추가하지 않습니다. 아래 Docker 선택 안내는 이전 ZIP 설치에만 적용합니다.
+
+자동 검증: `tests/wsl_runtime_test.ps1`은 OS 명령을 대체하고, `tests/nsis_test.ps1`은 격리된 레지스트리·작업 폴더와 대체된 OS 설치 작업으로 실제 NSIS 실행을 검사합니다. `-RealClients`는 이미 WSL2·Docker 엔진이 준비된 PC에서만 실행되며 테스트가 OS 환경을 설치하지 않습니다. 미설치 PC의 UAC·재부팅·Docker 공식 다운로드는 별도 수동 확인 대상입니다.
 ### 다른 서버로 연결 전환 (S15P31A406-486)
 
-설치 항목 선택 후 도우미와 선택한 AI의 기존 GSCode 연결을 읽어 기존 서버와 새 서버를 구분해 표시합니다. 서버 주소는 인증 정보를 포함하지 않는 origin만 표시합니다. 「연결을 변경할까요?」에서 동의해야 전환하며 기본값과 무인 설치 기본값은 취소입니다(종료 코드 2). 취소는 파일 배치·AI 설정 변경 전에 끝납니다. 안내 후 설정이 바뀌면 다시 시작해야 합니다. 다른 설치·제거 창은 동시에 실행할 수 없습니다.
+WSL2·Docker 설치 흐름의 1.1.0에는 이 수정이 빠져 기존 운영 도우미를 로컬용 설치기로 복구할 때 차단됐다. 1.1.1에서 486의 연결 전환·설정 복구 수정을 반영했고, 1.1.2부터 사용자 요청에 따라 별도 서버 변경 확인창 없이 업데이트한다. 1.1.2는 로컬 포털 `gscode.localhost`의 설치 확인 응답도 허용한다.
+
+설치·복구·업데이트와 무인 설치는 해당 설치 파일의 서버 설정으로 자동 전환합니다. 별도의 서버 변경 확인창은 띄우지 않고 기존·새 서버의 origin만 설치 진행 로그에 표시합니다. 전환 전 백업과 선택한 AI의 GSCode 전용 항목만 변경하는 범위는 유지합니다. 설정을 확인한 뒤 외부에서 내용이 바뀌면 다시 시작해야 합니다. 다른 설치·제거 창은 동시에 실행할 수 없습니다.
 
 Codex의 `gscode-start`, Claude의 user 범위 `gscode-start-claude`라는 전용 이름만 대상으로 합니다. Claude MCP가 없어도 플러그인 `server_url`이 남아 있으면 전환 동의를 받습니다. 호스트는 정규화하고 MCP 경로는 대소문자를 구분합니다. URL만 있는 표준 HTTP MCP 설정을 지원하며 사용자 지정 헤더·명령·추가 옵션·인식하지 못한 TOML 표현은 자동 변경하지 않습니다. 기존 서버 불일치 검사는 일반 실행과 직접 ZIP 설치 경로에서 계속 유지합니다. 설치기가 백업한 전환 작업에서만 기존 전용 MCP 항목을 비우고 원래 등록 함수를 호출합니다. Claude의 플러그인 서버 설정과 전용 user MCP를 함께 갱신하며 선택하지 않은 AI는 변경하지 않습니다.
 
@@ -41,7 +47,7 @@ AI 앱을 완전히 종료하고 설치하세요. 설치 전 선택한 AI의 설
 
 복원이 실패하면 실패 사실을 별도로 알리고 `%LOCALAPPDATA%\GSCode-Recovery`의 설치별 하위 폴더에 백업을 보존합니다. 이 백업에는 사용자 설정이 들어 있으므로 공유하거나 저장소에 올리지 않습니다. 담당자는 해당 `ai-backup`과 같은 버전 `Setup-Support.ps1 -Action RollbackConnection -Transaction <ai-backup 절대 경로>`로 재시도할 수 있습니다. 백업·설치 후 체크포인트를 모두 검증하고 복원 내용을 준비한 뒤 파일을 원자적으로 교체합니다. 누락·손상된 백업이나 파일 교체 실패로 기존 파일을 먼저 지우지 않습니다. GSCode 소유 항목 자체가 외부에서 변경되면 덮어쓰지 않고 자동 복원을 중단하며, NSIS도 도우미 파일을 유지해 AI가 참조하는 마켓 경로가 사라지지 않게 합니다. 이 경우에도 Windows 등록은 별도로 이전 값 복원을 시도합니다. 디스크 고장·강제 종료는 수동 복구가 필요할 수 있습니다.
 
-검증은 `setup_connection_test.ps1 -PayloadPath <검증한 설치 묶음>`으로 실행합니다. `-RealClients`는 임시 CODEX_HOME·CLAUDE_CONFIG_DIR·플러그인 캐시에서 실제 CLI로 최초 설치, 같은 서버 재설치, 삭제된 동일 마켓 경로 복원, 로컬→운영 동의·취소, 제거 후 잔여 설정, 두 AI 각각/함께 선택, 후속 단계 실패 복원, 관계없는 설정·로그인·프로젝트·PLAN 보존을 확인합니다. `nsis_test.ps1`은 별도 테스트 레지스트리에서 파일·등록 롤백과 무인 전환 거절을 확인합니다. 운영 설치기 배포·사용자 PC 설치·실제 OAuth 로그인을 수행하는 검사가 아닙니다.
+검증은 `setup_connection_test.ps1 -PayloadPath <검증한 설치 묶음>`으로 실행합니다. `-RealClients`는 임시 CODEX_HOME·CLAUDE_CONFIG_DIR·플러그인 캐시에서 실제 CLI로 최초 설치, 같은 서버 재설치, 삭제된 동일 마켓 경로 복원, 로컬→운영 동의·취소, 제거 후 잔여 설정, 두 AI 각각/함께 선택, 후속 단계 실패 복원, 관계없는 설정·로그인·프로젝트·PLAN 보존을 확인합니다. `nsis_test.ps1`은 별도 테스트 레지스트리에서 파일·등록 롤백과 추가 확인 없는 자동 전환·실패 복원을 확인합니다. -ConnectionOnly로 이 변경의 3개 시나리오만 실행할 수 있습니다. 운영 설치기 배포·사용자 PC 설치·실제 OAuth 로그인을 수행하는 검사가 아닙니다.
 
 ### 설치 단계 확장 계약
 
@@ -50,7 +56,7 @@ NSIS는 화면·항목 선택·공식 외부 설치·파일/레지스트리 수�
 새 관리 설정이나 런타임 설치 단계를 추가할 때는 다음을 같은 변경에서 반영합니다.
 
 1. `GSCode.SetupConnection.psm1`의 `Get-GSCodeSetupResources`에 고유 id, 소유 단계(client), 절대 경로, 형식, GSCode 소유 키를 선언합니다. JSON·TOML·dotenv 공유 설정은 키 단위이며, 전용 파일·디렉터리는 전체 소유로 선언합니다. 프로젝트·인증 파일은 등록하지 않습니다.
-2. 새 서버 정보가 들어가는 설정은 `Get-GSCodeSetupConnection`의 전환 검사·안내·fingerprint에도 포함합니다. 동의 → 전체 백업 완료 → 파일/관리 설정 변경 순서를 지킵니다.
+2. 새 서버 정보가 들어가는 설정은 `Get-GSCodeSetupConnection`의 전환 검사·진행 로그·fingerprint에도 포함합니다. 설치/업데이트 선택 → 전체 백업 완료 → 파일/관리 설정 변경 순서를 지킵니다.
 3. 설정 적용 직전에 변경 여부를 확인하고 적용 성공·부분 실패 후 `Save-GSCodeSetupCheckpoint`로 실제 변경 상태를 기록합니다. 현재 `Setup-Support Configure`가 이 계약을 수행합니다. 체크포인트를 기록하지 못하면 추측해서 되돌리지 않고 현재 상태와 백업을 보존합니다.
 4. 새 단계는 실패 시 `install_failed`로 연결합니다. 단계별 실패·복원 실패·재시도·관계없는 설정 동시 변경을 fixture에서 검증합니다. 상태 포맷은 `formatVersion`으로 구분하며 알 수 없는 버전은 변경 전에 거절합니다.
 
@@ -62,7 +68,17 @@ NSIS는 화면·항목 선택·공식 외부 설치·파일/레지스트리 수�
 
 GitLab CI가 원본 ZIP 생성 → NSIS 빌드·검증 → 비공개 S3 발행을 수행합니다. master의 관련 변경은 자동, 일반 서비스 변경은 수동 launcher-build 버튼으로 실행합니다. 설치기 전용 버킷의 `launchers/production/<버전>/<원본 ZIP SHA-256>/`에 저장하고 서버는 자기 묶음에 맞는 EXE를 읽습니다. [설정·다운로드 흐름](../../../tools/start-launcher/ci/README.md)을 참고하세요. 운영 버킷(`gscode-launcher`)과 CI·서버 권한은 Terraform으로 적용했고(S15P31A406-450), 실제 업로드 확인과 코드 서명은 미완료입니다.
 
-### 로컬 빌드와 서버 연결
+### 운영 주소 검증과 반영 순서
+
+운영 포털은 `https://gscode.co.kr`, MCP는 같은 출처의 `/mcp`를 사용합니다. 설치기 CI의 `LAUNCHER_PORTAL_URL`·`LAUNCHER_MCP_URL`·`LAUNCHER_GITLAB_URL`과 서버의 `MCP_PORTAL_URL`·`MCP_RESOURCE_URL`·`GITLAB_BASE_URL`을 맞춥니다. 로컬용 설치기를 운영 설치기로 재사용하지 않습니다.
+
+- 설치 확인: 운영 Origin을 보낸 실제 loopback GET은 200, 허용 헤더를 요청한 OPTIONS는 204입니다. 유사 도메인·HTTP 운영 주소·다른 포트·잘못된 Host·요청 ID는 거절하고 CORS 허용 헤더를 반환하지 않습니다.
+- 기획 진행·취소: 설치기에 지정한 포털 출처만 허용합니다. 설치 확인의 localhost 허용 정책을 실행 권한으로 확대하지 않습니다. `readiness_test.ps1`은 운영 주소와 명시적 기본 포트 `:443`이 설정된 경우도 검사합니다. 브라우저가 보내는 Origin에서는 기본 포트가 생략됩니다.
+- `local.gscode.co.kr:5173`의 운영 연결 개발 모드는 운영 포털과 다른 Origin입니다. 운영 인증 서버의 허용 목록과 도우미의 허용 목록은 별개이므로, 운영 설치기 E2E는 실제 운영 포털에서 수행합니다.
+- master의 설치기 발행 완료 후 해당 서버의 다운로드를 확인합니다. 서버 ZIP과 설치기 원본 SHA-256이 달라지거나 S3 발행이 아직 끝나지 않으면 다운로드가 503이 됩니다. 같은 버전이라도 ZIP 내용이 바뀌면 새 설치기 발행이 필요합니다.
+- 최신 Chrome은 운영 HTTPS 페이지에서 loopback에 연결할 때 별도의 로컬 네트워크 권한을 요구합니다. CORS 성공만으로 이 권한이 허용되지는 않습니다. 브라우저의 열기·로컬 연결을 허용하고, 이미 차단했다면 사이트 설정에서 해당 권한을 변경한 뒤 다시 검사합니다([Chrome 공식 문서](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)). 권한 승인·거절과 WSL 미설치 PC의 UAC·재부팅은 수동 E2E 확인 대상입니다.
+
+### 로컬 설치기 빌드
 
 NSIS 컴파일러가 필요합니다. 컴파일러는 공식 배포판 또는 Tauri 공식 빌드 도구 배포 저장소의 원본 미러에서 작업 폴더에 받아 사용하며 Tauri 프레임워크를 추가하지 않습니다. 현재 로컬 검증에는 NSIS 3.13을 사용했습니다.
 
@@ -200,8 +216,8 @@ GUIDE-04는 지원 환경·플러그인 버전·다운로드 경로를, GUIDE-05
 「설치 여부 확인」 → 브라우저의 시작 도우미 열기 허용 → PowerShell 조회 → 같은 모달의 상태등 갱신 순서입니다. 결과 파일 선택·새 탭·페이지 이동은 없습니다. 최초 1회 시작 도우미 설치와 구버전 갱신은 필요합니다.
 
 - `gscode://check?requestId=<UUID>&client=codex|claude&port=<49152~65535>`만 받습니다. 명령·경로·반환 URL은 받지 않습니다. 요청마다 브라우저가 UUID와 동적 포트 범위의 무작위 포트를 정합니다. 도우미가 없는 PC에서 웹페이지가 PowerShell을 직접 실행할 수는 없습니다.
-- `Open-Uri.ps1`은 인증·AI 세션에 들어가지 않고 `GSCode.Readiness.psm1`에서 `Get-AppxPackage`, `Get-Command -CommandType Application`, 정해진 경로의 `Test-Path`로 설치 여부를 조회합니다. 프로그램 실행·설치·설정 변경은 하지 않습니다.
-- 화면에는 선택한 AI 도구(Codex 또는 Claude)·Git·Docker 세 항목을 표시합니다. AI 도구는 도우미가 사용하는 CLI와 데스크톱 앱을 모두 탐지해야 초록 「설치 확인」이며, 하나라도 없으면 빨강 「찾지 못함」, 없다고 확인된 항목 없이 탐지 결과가 불확실하면 회색으로 표시합니다. Git·Docker는 CLI 탐지 결과를 사용합니다. 비표준 설치 위치는 탐지하지 못할 수 있고 버전·실행 가능 여부·Docker 엔진·로그인·MCP 연결까지 확인하는 것은 아닙니다.
+- `Open-Uri.ps1`은 인증·AI 세션에 들어가지 않고 `GSCode.Readiness.psm1`에서 설치 여부를 조회합니다. 기존 도구는 `Get-AppxPackage`, `Get-Command -CommandType Application`, 정해진 경로의 `Test-Path`를 사용합니다. 1.1.3부터 WSL은 `wsl --version`과 Windows 기능 상태를 읽기 전용으로 조회합니다. 설치·설정 변경·AI 앱 실행은 하지 않습니다.
+- 공통 설치 화면에는 Git·Codex·Claude·WSL2·Docker를 표시하고, 도구별 안내에는 선택한 AI·Git·WSL2·Docker를 표시합니다. AI 도구는 CLI와 데스크톱 앱을 모두 탐지해야 초록 「설치 확인」이며, 하나라도 없으면 빨강 「찾지 못함」, 결과가 불확실하면 회색입니다. WSL2는 설치기와 같은 `Get-GSCodeWslState`를 사용해 2.1.5 이상·VirtualMachinePlatform 활성 상태일 때만 설치 확인으로 표시합니다. 구버전·기능 미활성·미지원은 미준비, 조회 실패는 미확인입니다. WSL 결과가 없는 이전 도우미의 응답은 나머지 항목을 유지하고 WSL만 미확인으로 표시합니다. Git·Docker는 CLI 탐지이며, Docker 엔진·로그인·MCP 연결까지 확인하는 것은 아닙니다.
 - 도우미는 IPv4 `127.0.0.1`에만 일회성 TCP listener를 열고 `/check/<UUID>`의 HTTP GET/OPTIONS만 처리합니다. Host는 정확히 `127.0.0.1:<port>`여야 합니다. 1.0.1부터 읽기 전용 설치 확인은 설치 출처·bundle.json과 무관한 공통 정책을 사용합니다(S15P31A406-486). 운영 포털 `https://gscode.co.kr`의 정확한 Origin과 HTTP/HTTPS `localhost`·`127.0.0.1`·`[::1]`의 임의 포트를 허용합니다. localhost 전체 허용은 PC에서 실행하는 다른 로컬 웹앱에도 설치 정보 조회를 허용하는 정책이며 AI 실행·설정 변경 권한은 주지 않습니다. 다른 출처·유사 호스트·null Origin·경로·중복 헤더·요청 본문·과도한 헤더를 거절합니다. 검증한 요청 Origin만 CORS 응답에 반영하고 `Vary: Origin`을 유지합니다. 와일드카드 바인딩·출처 허용·인증 쿠키를 사용하지 않습니다.
 - 정상 GET 결과를 전송하면 listener를 종료합니다. 연결 요청이 없으면 최대 90초 후 종료합니다. 포트 충돌 시 다른 프로세스를 종료하거나 재사용하지 않습니다. URL ACL·방화벽 규칙·상주 서비스·새 프로토콜은 추가하지 않습니다. 취소·모달 닫기·도구 선택 변경 시 프론트 요청을 중단하고, 이미 실행된 도우미는 자체 만료 시 종료합니다.
 - 프론트는 loopback의 고정 주소 형식만 조회하고 쿠키·리다이렉트를 사용하지 않습니다. 응답 크기·스키마·요청 ID·선택 도구·조회 시각을 검증한 뒤 상태를 갱신합니다. 결과에는 사용자명·경로·토큰·패키지 목록을 넣지 않으며 서버 업로드·결과 파일·로컬 저장소 저장을 하지 않습니다. 결과는 안내용이지 권한 승인 근거가 아닙니다.

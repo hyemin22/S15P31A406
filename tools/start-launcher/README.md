@@ -2,10 +2,15 @@
 
 사용법·서버 설정·실행 주소·검증 절차는 [시작 도우미 안내](../../docs/wiki/03-conventions/start-launcher.md)를 따릅니다. 관련 이슈: S15P31A406-214·107·109.
 
-- installer/GSCode-Setup.nsi: 공통 NSIS 설치기 원본입니다. 시작 시 기존 설치를 자동 확인하고 신규 설치 또는 복구·제거로 안내합니다. 두 AI와 Docker를 설치 단계에서 고르며 기존 외부 프로그램을 재사용합니다(S15P31A406-412).
+- installer/GSCode-Setup.nsi: 공통 NSIS 설치기 원본입니다. 기존 설치를 확인하고 신규 설치 또는 복구·제거로 안내합니다. 1.1.0은 WSL2·Docker Desktop·Git을 필수로 준비하고 Codex·Claude 중 하나 이상을 선택합니다. 기존 외부 프로그램을 재사용합니다(S15P31A406-470).
 - build-installer.ps1: NSIS 컴파일러와 백엔드 JAR·공개 연결 설정으로 사전 빌드 EXE와 검증 메타데이터를 만듭니다. 생성 결과·컴파일러는 build/에 두고 커밋하지 않습니다.
 - launcher.json: AI 플러그인과 분리한 도우미 버전·프로토콜·지원 기능의 원본입니다.
 - windows/GSCode.Setup.psm1·Setup-Support.ps1: NSIS가 호출하는 OS 조회·설치 위치 검증·기존 CLI 설정 연결입니다. 설치 순서와 화면은 NSIS가 관리합니다.
+- windows/GSCode.Wsl.psm1·Prepare-Wsl.ps1: 필요한 경우에만 UAC로 공식 WSL 설치·업데이트를 실행하고 재부팅 필요·권한 취소를 구분합니다. 배포판을 자동 설치하지 않습니다. GSCode.ContainerRuntime.psm1은 로컬 Docker Desktop WSL2 Linux 엔진을 검사합니다.
+- tests/wsl_runtime_test.ps1: OS 설치를 대체해 기존 WSL 재사용·설치·업데이트·재부팅·권한 취소·실패와 Docker 엔진 판정을 검사합니다.
+- 1.1.1: 486의 서버 전환 동의·선택한 AI의 설정 백업/복구·설치 확인 수정을 WSL 흐름에 통합했습니다. setup_connection_test.ps1·setup_state_test.ps1로 기존/새 서버·취소·복원·사용자 설정 보존을 검증합니다.
+- 1.1.2: 서버 변경 확인창 없이 설치 파일의 설정으로 업데이트하고, 로컬 포털 gscode.localhost의 설치 확인 응답을 허용합니다. nsis_test.ps1 -ConnectionOnly는 자동 전환·실패 복구·사용자 파일 보존만 집중 검사합니다.
+- 1.1.3: 웹 설치 확인에도 WSL2 항목을 추가했습니다. 설치기와 동일한 버전·Windows 기능 기준을 사용하며, 이전 도우미의 응답에 WSL이 없으면 해당 항목만 미확인으로 표시합니다.
 - tests/setup_test.ps1·nsis_test.ps1: 독립 버전·다중 도구 기록·경로 검증과 실제 NSIS의 격리 설치·실패 복구·재설치·제거를 검사합니다.
 - tests/nsis_ui_test.ps1: nsis_test가 출력한 fixture에서 자동 확인·신규 설치·복구 기본 선택·제거의 실제 화면 이동을 검사합니다. Windows 대화형 세션에서 실행합니다.
 - tests/setup_clients_test.ps1: 새 PowerShell의 실제 NSIS 설정 진입점과 Codex·Claude CLI로 설정·재실행·등록·기존 설정 보존을 검사합니다. nsis_test.ps1의 -RealClients는 실제 EXE까지 포함하며 두 검사 모두 임시 AI 설정을 사용합니다.

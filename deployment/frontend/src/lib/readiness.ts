@@ -6,6 +6,7 @@ export const readinessTools = {
   claudeCli: 'Claude Code CLI',
   claudeDesktop: 'Claude 데스크톱',
   git: 'Git',
+  wsl: 'WSL2',
   docker: 'Docker CLI',
 } as const
 export type ReadinessStatus = 'detected' | 'notDetected' | 'unknown'
@@ -38,6 +39,11 @@ export function parseReadinessReport(text: string): ReadinessReport {
   const tools = {} as ReadinessReport['tools']
   for (const key of Object.keys(readinessTools) as (keyof typeof readinessTools)[]) {
     const value = input.tools[key]
+    // 이전 도우미의 응답은 WSL 검사 결과가 없다. 준비 완료로 추정하지 않는다.
+    if (key === 'wsl' && value === undefined) {
+      tools.wsl = 'unknown'
+      continue
+    }
     if (value !== 'detected' && value !== 'notDetected' && value !== 'unknown') {
       throw new Error('확인 결과의 항목이 올바르지 않습니다.')
     }
