@@ -102,11 +102,21 @@ function Stop-GSCodePlanningProcess([string]$StatusPath, $ExpectedProcess) {
   } finally { $guard.Dispose() }
 }
 
-function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [ValidateRange(1, 600)][int]$TimeoutSeconds = 90, [string]$StatusPath = '', [scriptblock]$OnStart) {
+function Test-GSCodeReadinessOrigin([string]$Origin) {
+  # 읽기 전용 설치 확인의 공통 정책. 설치 출처나 DNS 해석 결과를 신뢰하지 않는다.
+  $uri = $null
+  if (-not [Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$uri)) { return $false }
+  # PS 5.1의 Uri는 IPv6를 확장하므로 브라우저가 보내는 Origin의 정확한 형식도 검사한다.
+  return $Origin -ceq 'https://gscode.co.kr' -or $Origin -cmatch '^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$'
+}
+
+function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [ValidateRange(1, 600)][int]$TimeoutSeconds = 90, [string]$StatusPath = '', [scriptblock]$OnStart, [switch]$InstallationCheck) {
   $portal = $null
-  if (-not [Uri]::TryCreate($PortalUrl, [UriKind]::Absolute, [ref]$portal) -or $portal.UserInfo -or $portal.Query -or $portal.Fragment -or ($portal.Scheme -ne 'https' -and -not ($portal.Scheme -eq 'http' -and $portal.Host -in @('localhost', '127.0.0.1')))) { throw 'Invalid portal URL' }
+  if ($InstallationCheck) {
+    if ($StatusPath -or $OnStart) { throw 'Installation check must be read-only' }
+  } elseif (-not [Uri]::TryCreate($PortalUrl, [UriKind]::Absolute, [ref]$portal) -or $portal.UserInfo -or $portal.Query -or $portal.Fragment -or ($portal.Scheme -ne 'https' -and -not ($portal.Scheme -eq 'http' -and $portal.Host -in @('localhost', '127.0.0.1')))) { throw 'Invalid portal URL' }
   if ($Request.requestId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or $Request.client -notin @('codex', 'claude') -or $Request.port -lt 49152 -or $Request.port -gt 65535) { throw 'Invalid check request' }
-  $origin = $portal.GetLeftPart([UriPartial]::Authority)
+  $origin = if ($InstallationCheck) { '' } else { $portal.GetLeftPart([UriPartial]::Authority) }
   $path = '/check/' + $Request.requestId
   $hostHeader = '127.0.0.1:' + $Request.port
   $body = @{ requestId = $Request.requestId; client = $Request.client; report = $Report } | ConvertTo-Json -Depth 4 -Compress
@@ -151,7 +161,9 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
           try { Send-GSCodeCheckResponse $stream 400 '{}' } catch { }
           continue
         }
-        if ($http.headers['host'] -cne $hostHeader -or $http.headers['origin'] -cne $origin -or ($http.path -cne $path -and -not ($StatusPath -and $http.path -ceq ($path + '/cancel')))) {
+        $requestOrigin = [string]$http.headers['origin']
+        $allowedOrigin = if ($InstallationCheck) { Test-GSCodeReadinessOrigin $requestOrigin } else { $requestOrigin -ceq $origin }
+        if ($http.headers['host'] -cne $hostHeader -or -not $allowedOrigin -or ($http.path -cne $path -and -not ($StatusPath -and $http.path -ceq ($path + '/cancel')))) {
           Send-GSCodeCheckResponse $stream 403 '{}'
           continue
         }
@@ -160,7 +172,7 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
           if ($http.headers.ContainsKey('access-control-request-headers')) { $requestedHeaders = @($http.headers['access-control-request-headers'].ToLowerInvariant().Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -notin @('cache-control', 'pragma') }) }
           $allowedMethod = if ($StatusPath -and $http.path -ceq ($path + '/cancel')) { 'POST' } else { 'GET' }
           if ($http.headers['access-control-request-method'] -cne $allowedMethod -or $requestedHeaders.Count -gt 0) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
-          Send-GSCodeCheckResponse $stream 204 '' $origin
+          Send-GSCodeCheckResponse $stream 204 '' $requestOrigin
           continue
         }
         if ($StatusPath -and $http.method -eq 'POST' -and $http.path -ceq ($path + '/cancel') -and -not $alreadyRunning) {
@@ -177,7 +189,7 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
           if ($status.state -notin @('preparing', 'plugins', 'checking', 'connecting', 'opening', 'requested', 'failed', 'startFailed', 'busy', 'cancelled')) { throw 'Unknown progress state' }
           $body = @{ requestId = $Request.requestId; client = $Request.client; state = $status.state; updatedAt = $status.updatedAt } | ConvertTo-Json -Compress
         }
-        Send-GSCodeCheckResponse $stream 200 $body $origin
+        Send-GSCodeCheckResponse $stream 200 $body $requestOrigin
         if (-not $StatusPath -or $alreadyRunning) { return }
       } catch { continue } finally { $connection.Dispose() }
     }
@@ -187,4 +199,4 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
   }
 }
 
-Export-ModuleMember -Function Get-GSCodeCheckStatus, Test-GSCodeCheckCommand, Get-GSCodeCheckReport, Invoke-GSCodeCheckServer
+Export-ModuleMember -Function Get-GSCodeCheckStatus, Test-GSCodeCheckCommand, Get-GSCodeCheckReport, Test-GSCodeReadinessOrigin, Invoke-GSCodeCheckServer

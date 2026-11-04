@@ -6,6 +6,10 @@ function Reject([scriptblock]$Action) { $rejected=$false; try { & $Action } catc
 Equal 'detected' (Get-GSCodeCheckStatus { $true })
 Equal 'notDetected' (Get-GSCodeCheckStatus { $false })
 Equal 'unknown' (Get-GSCodeCheckStatus { throw 'access denied' })
+foreach ($origin in @('https://gscode.co.kr', 'http://localhost:5173', 'https://localhost:5174', 'http://127.0.0.1:3000', 'https://[::1]:4443')) { Equal $true (Test-GSCodeReadinessOrigin $origin) }
+foreach ($origin in @('', 'null', 'https://evil.example', 'http://gscode.co.kr', 'https://gscode.co.kr:444', 'https://sub.gscode.co.kr', 'http://localhost.evil.example', 'http://127.0.0.2:3000', 'http://localhost/path', 'http://localhost/', 'http://user@localhost', 'http://localhost?x=1', 'http://localhost#x', 'ftp://localhost', 'http://127.1:3000')) { Equal $false (Test-GSCodeReadinessOrigin $origin) }
+Reject { Invoke-GSCodeCheckServer '' ([pscustomobject]@{}) @{} -InstallationCheck -StatusPath 'unused' }
+Reject { Invoke-GSCodeCheckServer '' ([pscustomobject]@{}) @{} -InstallationCheck -OnStart {} }
 $id = [Guid]::NewGuid().ToString('D')
 $uri = 'gscode://check?requestId=' + $id + '&client=claude&port=55001'
 Equal 55001 (Read-GSCodeRequest $uri).port
@@ -61,7 +65,7 @@ try {
   Wait-Listener $process $port
   $path='/check/'+$id
   $hostLine="Host: 127.0.0.1:$port"
-  $originLine='Origin: https://portal.example.com'
+  $originLine='Origin: https://gscode.co.kr'
   foreach ($bad in @(
     "GET $path HTTP/1.1`r`n$hostLine`r`nOrigin: https://evil.example`r`n`r`n",
     "GET /check/wrong HTTP/1.1`r`n$hostLine`r`n$originLine`r`n`r`n",
@@ -81,7 +85,7 @@ try {
   Equal $true $response.StartsWith('HTTP/1.1 403')
   $response=Http-Request $port "OPTIONS $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`nAccess-Control-Request-Method: GET`r`nAccess-Control-Request-Private-Network: true`r`n`r`n"
   Equal $true $response.StartsWith('HTTP/1.1 204')
-  Equal $true $response.Contains('Access-Control-Allow-Origin: https://portal.example.com')
+  Equal $true $response.Contains('Access-Control-Allow-Origin: https://gscode.co.kr')
   $response=Http-Request $port "GET $path HTTP/1.1`r`n$hostLine`r`n$originLine`r`n`r`n"
   Equal $true $response.StartsWith('HTTP/1.1 200')
   $body=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
@@ -93,6 +97,30 @@ try {
   Equal 0 $process.ExitCode
   Equal $false (Test-Path -LiteralPath (Join-Path $fixture 'sessions'))
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+
+# 설치 출처와 무관하며 bundle.json이 없어도 읽기 전용 확인은 가능하다.
+$bundlePath = Join-Path $fixture 'bundle.json'
+$bundleText = [IO.File]::ReadAllText($bundlePath)
+[IO.File]::Delete($bundlePath)
+foreach ($origin in @('http://localhost:5173', 'https://localhost:5174', 'http://127.0.0.1:3000', 'https://[::1]:4443')) {
+  $port=Free-Port
+  $launchUri='gscode://check?requestId='+$id+'&client=codex&port='+$port
+  $process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',('"'+$entry+'"'),$launchUri)
+  $null=$process.Handle
+  try {
+    Wait-Listener $process $port
+    $request="OPTIONS /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: $origin`r`nAccess-Control-Request-Method: GET`r`n`r`n"
+    Equal $true (Http-Request $port $request).Contains(('Access-Control-Allow-Origin: ' + $origin))
+    $request="GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: $origin`r`n`r`n"
+    $response=Http-Request $port $request
+    Equal $true $response.StartsWith('HTTP/1.1 200')
+    Equal $true $response.Contains(('Access-Control-Allow-Origin: ' + $origin))
+    Equal $true $process.WaitForExit(4000)
+    Equal 0 $process.ExitCode
+  } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
+}
+[IO.File]::WriteAllText($bundlePath,$bundleText,[Text.UTF8Encoding]::new($false))
+Write-Host 'PASS 공통 운영·localhost 정책, 실제 CORS 응답과 설치 설정 없는 조회'
 
 $worker=Join-Path $fixture 'timeout.ps1'
 Equal 55001 (Read-GSCodeRequest ('gscode://plan?requestId='+$id+'&idea=test&progressPort=55001')).progressPort
@@ -112,6 +140,9 @@ $process=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentLis
 $null=$process.Handle
 try {
   Wait-Listener $process $port
+  # 설치 확인의 localhost 허용을 기획 실행·취소 권한으로 확대하지 않는다.
+  $denied="GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: http://localhost:5173`r`n`r`n"
+  Equal $true (Http-Request $port $denied).StartsWith('HTTP/1.1 403')
   $request="GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: https://portal.example.com`r`n`r`n"
   $response=Http-Request $port $request
   Equal $true $response.StartsWith('HTTP/1.1 200')

@@ -90,7 +90,7 @@ function Initialize-GSCodeClaude([string]$Root) {
     if (-not $entry.Name.StartsWith('plugins/') -or $entry.Name.StartsWith('plugins/.agents/')) { continue }
     $target = Get-GSCodeChildPath $marketplace $entry.Name.Substring('plugins/'.Length)
     $null = Assert-GSCodeDirectory ([IO.Path]::GetDirectoryName($target))
-    if ((Test-Path -LiteralPath $target) -and ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Claude 설치 폴더에 연결 파일이 있어요.' }
+    if ((Test-Path -LiteralPath $target) -and ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'GSSETUP: Claude 설치 폴더에 연결 파일이 있어요.' }
     [IO.File]::Copy((Get-GSCodeChildPath $Root $entry.Name), $target, $true)
   }
   $catalogPath = Join-Path $marketplace '.claude-plugin/marketplace.json'
@@ -100,29 +100,29 @@ function Initialize-GSCodeClaude([string]$Root) {
   # 전용 user-scope MCP 하나만 사용한다. 원본·Codex·기존 Claude 플러그인 설정은 수정하지 않는다.
   Write-GSCodeJson (Join-Path $marketplace 'gscode/.mcp.json') @{ mcpServers = @{} }
   $markets = Invoke-GSCodeClaudeCli $cli @('plugin', 'marketplace', 'list', '--json')
-  if ($markets.exitCode -ne 0) { throw 'Claude 설치 목록을 확인하지 못했어요.' }
+  if ($markets.exitCode -ne 0) { throw 'GSSETUP: Claude 설치 목록을 확인하지 못했어요.' }
   $registered = @(($markets.output | ConvertFrom-Json) | Where-Object { $_.name -eq 'gscode-start-claude' })
   if ($registered.Count) {
     $saved = $registered[0]
     $path = if ($saved.PSObject.Properties['installLocation']) { [string]$saved.installLocation } elseif ($saved.PSObject.Properties['source'] -and $saved.source.PSObject.Properties['path']) { [string]$saved.source.path } else { '' }
-    if (-not $path -or [IO.Path]::GetFullPath($path) -ne [IO.Path]::GetFullPath($marketplace)) { throw '다른 Claude 시작 도우미가 등록돼 있어요. 설치 위치를 확인해 주세요.' }
+    if (-not $path -or (Get-GSCodeNormalizedPath $path) -ne (Get-GSCodeNormalizedPath $marketplace)) { throw 'GSSETUP: 다른 Claude 시작 도우미가 등록돼 있어요. 설치 위치를 확인해 주세요.' }
     $updated = Invoke-GSCodeClaudeCli $cli @('plugin', 'marketplace', 'update', 'gscode-start-claude')
-    if ($updated.exitCode -ne 0) { throw 'Claude 전용 설치 목록을 갱신하지 못했어요.' }
+    if ($updated.exitCode -ne 0) { throw 'GSSETUP: Claude 전용 설치 목록을 갱신하지 못했어요.' }
   } else {
     $added = Invoke-GSCodeClaudeCli $cli @('plugin', 'marketplace', 'add', $marketplace)
-    if ($added.exitCode -ne 0) { throw 'Claude 전용 설치 목록을 등록하지 못했어요.' }
+    if ($added.exitCode -ne 0) { throw 'GSSETUP: Claude 전용 설치 목록을 등록하지 못했어요.' }
   }
   $installed = Invoke-GSCodeClaudeCli $cli @('plugin', 'install', 'gscode@gscode-start-claude', '--scope', 'user', '--config', ('server_url=' + $config.mcpUrl))
-  if ($installed.exitCode -ne 0) { throw 'Claude GSCode 플러그인을 설치하지 못했어요. Claude 버전과 회사 정책을 확인해 주세요.' }
+  if ($installed.exitCode -ne 0) { throw 'GSSETUP: Claude GSCode 플러그인을 설치하지 못했어요. Claude 버전과 회사 정책을 확인해 주세요.' }
   $updated = Invoke-GSCodeClaudeCli $cli @('plugin', 'update', 'gscode@gscode-start-claude', '--scope', 'user')
-  if ($updated.exitCode -ne 0) { throw 'Claude GSCode 플러그인을 갱신하지 못했어요.' }
+  if ($updated.exitCode -ne 0) { throw 'GSSETUP: Claude GSCode 플러그인을 갱신하지 못했어요.' }
   $server = Invoke-GSCodeClaudeCli $cli @('mcp', 'get', 'gscode-start-claude')
   if ($server.exitCode -eq 0) {
     $urlMatch = [regex]::Match($server.output, '(?im)^\s*URL:\s*(\S+)\s*$')
-    if (-not $urlMatch.Success -or $urlMatch.Groups[1].Value.TrimEnd('/') -ne $config.mcpUrl.TrimEnd('/')) { throw 'Claude의 GSCode 서버가 달라요. 기존 연결을 확인해 주세요.' }
+    if (-not $urlMatch.Success -or ([Uri]$urlMatch.Groups[1].Value).AbsoluteUri.TrimEnd('/') -cne ([Uri]$config.mcpUrl).AbsoluteUri.TrimEnd('/')) { throw 'GSSETUP: Claude의 GSCode 서버가 달라요. 기존 연결을 확인해 주세요.' }
   } else {
     $added = Invoke-GSCodeClaudeCli $cli @('mcp', 'add', '--transport', 'http', '--scope', 'user', 'gscode-start-claude', $config.mcpUrl)
-    if ($added.exitCode -ne 0) { throw 'Claude 전용 GSCode 연결을 등록하지 못했어요.' }
+    if ($added.exitCode -ne 0) { throw 'GSSETUP: Claude 전용 GSCode 연결을 등록하지 못했어요.' }
   }
   Write-GSCodeJson (Join-Path $Root 'ready-claude.json') @{ version = $config.version; claudePath = $cli; interface = 'desktop'; client = 'claude' }
   return $cli
