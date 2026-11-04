@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import { appViewRoute } from '@/lib/appFrame'
@@ -33,7 +33,7 @@ import StoppedAppNotice from '@/components/project/StoppedAppNotice.vue'
 import PublishWithdrawDialog from '@/components/project/PublishWithdrawDialog.vue'
 import { APP_OWNER_VIEW_KEY, type AppDetailViewer } from '@/components/layout/appOwnerView'
 import { moveToOps } from '@/router/movedToOps'
-import { notifyOpsAppDeleted } from '@/router/embed'
+import { installEmbedFrame, notifyOpsAppDeleted } from '@/router/embed'
 
 const props = defineProps<{
   projectId: number
@@ -235,6 +235,13 @@ async function onDeleted() {
 }
 
 onMounted(load)
+
+// 운영 관리 iframe 안이면 iframe 높이를 내용에 맞추고 대화상자를 보이는 영역에 띄우도록 운영 관리와 주고받습니다(S15P31A406-497).
+let uninstallEmbedFrame: (() => void) | null = null
+onMounted(() => {
+  if (embedded) uninstallEmbedFrame = installEmbedFrame(props.projectId)
+})
+onBeforeUnmount(() => uninstallEmbedFrame?.())
 </script>
 
 <template>
