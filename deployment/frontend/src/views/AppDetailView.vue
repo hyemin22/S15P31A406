@@ -77,6 +77,12 @@ const stopOpen = ref(false)
 const isOperating = computed(() => project.value?.status === 'OPERATING')
 /** 운영 중지(PROJ-16)가 진행 중인지. 서버가 담당자 · 관리자에게만 true를 줍니다(S15P31A406-240). */
 const isStopping = computed(() => isOperating.value && project.value?.stopping === true)
+/** 운영 중지 안내 문구. 앱 DB가 없으면 백업을 건너뛰므로 백업 이야기를 빼고 알립니다. */
+const stoppingNotice = computed(() =>
+  project.value?.appDatabase?.enabled === true
+    ? '서비스 주소를 닫고 앱 DB를 백업하는 중입니다. 끝나면 담당 현업자에게 알림을 보냅니다.'
+    : '서비스 주소를 닫고 실행을 멈추는 중입니다. 끝나면 담당 현업자에게 알림을 보냅니다.',
+)
 /** 일부 공개 앱이 고른 대상(S15P31A406-424). 서버가 담당 현업자 · 관리자에게만 줍니다. 사용자는 수만 보여 줍니다. */
 const accessScopeTargetsText = computed(() => {
   const targets = project.value?.accessScopeTargets
@@ -306,9 +312,7 @@ onMounted(load)
       <AppStopDialog v-if="isOwner" v-model:open="stopOpen" :project="project" @changed="refresh" />
 
       <NoticeBox v-if="isStopping" title="운영을 중지하고 있습니다">
-        <p class="hp-fs--sm">
-          서비스 주소를 닫고 앱 DB를 백업하는 중입니다. 끝나면 담당 현업자에게 알림을 보냅니다.
-        </p>
+        <p class="hp-fs--sm">{{ stoppingNotice }}</p>
       </NoticeBox>
 
       <!-- 중단 사유와 할 일은 서버가 담당 현업자와 관리자에게만 줍니다(S15P31A406-399). -->

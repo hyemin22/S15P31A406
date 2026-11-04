@@ -613,6 +613,47 @@ describe('AppDetailView', () => {
     expect(wrapper.find(`[id="${noteId}"]`).text()).toBe('운영 중지가 진행 중입니다')
   })
 
+  it('운영 중지 중인 앱에 앱 DB가 있으면 앱 DB를 백업하는 중이라고 안내한다', async () => {
+    const wrapper = await mountProject({
+      stopping: true,
+      appDatabase: {
+        enabled: true,
+        available: true,
+        publicDatabase: false,
+        migrationDurationMs: null,
+        migrationWarning: null,
+      },
+    })
+
+    const notice = wrapper
+      .findAll('.notice-box')
+      .find((n) => n.text().includes('운영을 중지하고 있습니다'))!
+    expect(notice.text()).toContain(
+      '서비스 주소를 닫고 앱 DB를 백업하는 중입니다. 끝나면 담당 현업자에게 알림을 보냅니다.',
+    )
+  })
+
+  it('운영 중지 중인 앱에 앱 DB가 없으면 백업 이야기 없이 실행을 멈추는 중이라고 안내한다', async () => {
+    const wrapper = await mountProject({
+      stopping: true,
+      appDatabase: {
+        enabled: false,
+        available: true,
+        publicDatabase: false,
+        migrationDurationMs: null,
+        migrationWarning: null,
+      },
+    })
+
+    const notice = wrapper
+      .findAll('.notice-box')
+      .find((n) => n.text().includes('운영을 중지하고 있습니다'))!
+    expect(notice.text()).toContain(
+      '서비스 주소를 닫고 실행을 멈추는 중입니다. 끝나면 담당 현업자에게 알림을 보냅니다.',
+    )
+    expect(notice.text()).not.toContain('백업')
+  })
+
   it('운영 중지가 실패하면 창을 닫지 않고 서버 이유를 보여 준다', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       if (String(input) === '/api/v1/projects/3/stop' && init?.method === 'POST') {
