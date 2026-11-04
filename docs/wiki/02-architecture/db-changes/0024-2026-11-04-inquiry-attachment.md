@@ -3,7 +3,7 @@
 - 날짜: 2026-11-04
 - 담당자: 송현규 (songhyeongyu)
 - 관련 티켓: S15P31A406-491(문의 게시판 스크린샷 · 파일 첨부)
-- 운영 적용 상태: 📅 계획(문의 첨부를 넣은 배포 플랫폼을 릴리스하기 전에, 0023 다음)
+- 운영 적용 상태: ✅ 적용됨(2026-11-04, 정예준, `db-init.sh --seed`, 0022 다음 · 0023은 미적용)
 
 ## 무엇이 왜 바뀌나
 
@@ -95,4 +95,4 @@ SELECT indexname FROM pg_indexes WHERE tablename = 'inquiry_attachment' AND inde
 
 ## 운영 적용 상태
 
-📅 계획: 문의 첨부를 넣은 배포 플랫폼을 릴리스하기 전에 사람이 승인을 받아 위 up을 수동으로 적용합니다(0023 다음).
+✅ 적용됨: 2026-11-04, 정예준, `infra/k8s/eks/db-init.sh --seed`. 문의 첨부를 넣은 배포 플랫폼을 릴리스(!425)하기 전에 먼저 적용했습니다. 거버넌스 RAG는 운영에서 꺼 둔 채 릴리스하므로 0023(pgvector, `rag_chunk`)은 적용하지 않았습니다. 이 up은 0023의 객체를 쓰지 않아 0022가 적용된 DB에 바로 적용했습니다. 적용 후 확인 쿼리로 제약 6개(`ck_inquiry_attachment_size`, FK 3개, `inquiry_attachment_pkey`, `uk_inquiry_attachment_storage_key`), 인덱스 4개, 소유자 `gscode_app`을 확인했습니다.
