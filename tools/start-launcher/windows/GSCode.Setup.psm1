@@ -103,9 +103,7 @@ function Get-GSCodeSetupReport {
   $wsl = Get-GSCodeWslState
   return [ordered]@{
     git = $report.tools.git
-    codexCli = $report.tools.codexCli
     codexDesktop = $report.tools.codexDesktop
-    claudeCli = $report.tools.claudeCli
     claudeDesktop = $report.tools.claudeDesktop
     wsl = $wsl.state
     wslVersion = $wsl.version
