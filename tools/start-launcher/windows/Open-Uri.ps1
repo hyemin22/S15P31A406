@@ -6,9 +6,8 @@ try {
   $root = Assert-GSCodeDirectory (Split-Path -Parent $PSScriptRoot)
   $request = Read-GSCodeRequest $LaunchArguments[0]
   if ($request.action -eq 'check') {
-    $config = Get-GSCodeConfig $root
     Import-Module (Join-Path $PSScriptRoot 'GSCode.Readiness.psm1') -Force
-    Invoke-GSCodeCheckServer $config.portalUrl $request (Get-GSCodeCheckReport)
+    Invoke-GSCodeCheckServer '' $request (Get-GSCodeCheckReport) -InstallationCheck
     return
   }
   if ($request.action -eq 'plan' -and $request.PSObject.Properties['progressPort']) {

@@ -21,6 +21,10 @@ RequestExecutionLevel user
   !define GS_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GSCode"
 !endif
 
+!ifndef GS_RECOVERY_ROOT
+  !define GS_RECOVERY_ROOT "$LOCALAPPDATA\GSCode-Recovery"
+!endif
+
 Name "GSCode 시작 도우미"
 OutFile "${GS_OUTPUT}"
 InstallDir "$LOCALAPPDATA\GSCode"
@@ -51,6 +55,9 @@ Var SetupStep
 Var RegistryTool
 Var RegistrationTouched
 Var RegistryRestoreFailed
+Var ConnectionConsent
+Var ConnectionError
+Var AiRestoreFailed
 
 !macro BackupRegistration Key Name
   StrCpy $2 1
@@ -122,6 +129,26 @@ Page custom MaintenancePage MaintenanceLeave
   nsExec::ExecToStack /TIMEOUT=180000 '"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\payload\windows\Setup-Support.ps1" -Action ${Action} ${Arguments}'
   Pop $ExitCode
   Pop $Output
+!macroend
+
+; 관리 설정을 바꾸는 후속 단계는 이 진입점과 자원/체크포인트 계약을 함께 사용한다.
+!macro ManagedStep Label Action Arguments
+  StrCpy $SetupStep "${Label}"
+  !insertmacro Support "${Action}" '${Arguments}'
+  ${If} $ExitCode != "0"
+    Goto install_failed
+  ${EndIf}
+!macroend
+
+!macro AcquireSetupLock
+  System::Call 'kernel32::CreateMutex(p 0, i 0, t "Local\GSCodeSetup") p.r0 ?e'
+  Pop $1
+  ${If} $0 == 0
+  ${OrIf} $1 == 183
+    MessageBox MB_OK|MB_ICONSTOP "다른 GSCode 설치·제거 창을 닫은 뒤 다시 실행하세요." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
 !macroend
 
 !macro RemoveRegistration Key Label
@@ -223,12 +250,7 @@ Section "!GSCode 시작 도우미 (필수)" SecCore
     Goto core_done
   ${EndIf}
   Call CheckSelection
-  !insertmacro Support "ValidateTarget" '-InstallRoot "$INSTDIR"'
-  ${If} $ExitCode != "0"
-    MessageBox MB_OK|MB_ICONSTOP "설치 위치나 기존 연결 설정을 확인하지 못했습니다. 기존 GSCode 설치 위치를 사용하고 다른 서버의 도우미가 설치되어 있는지 확인하세요." /SD IDOK
-    SetErrorLevel 1
-    Abort
-  ${EndIf}
+  Call CheckConnection
 core_done:
 SectionEnd
 
@@ -340,24 +362,21 @@ Section "-GSCode 연결 설정"
   StrCpy $SetupStep "도우미 파일 설치"
   ClearErrors
   !include "backup.nsh"
+  !insertmacro Support "BeginConnection" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients" -Transaction "$PLUGINSDIR\ai-backup" -ResultPath "$PLUGINSDIR\connection.ini" $ConnectionConsent'
+  ${If} $ExitCode != "0"
+    MessageBox MB_OK|MB_ICONSTOP "$Output" /SD IDOK
+    Goto backup_failed
+  ${EndIf}
   !include "install.nsh"
   StrCpy $SelectedClients ""
   ${If} ${SectionIsSelected} ${SecCodex}
-    StrCpy $SetupStep "Codex 연결 설정"
     DetailPrint "Codex의 GSCode 플러그인·연결 설정을 등록합니다."
-    !insertmacro Support "Configure" '-InstallRoot "$INSTDIR" -Client codex'
-    ${If} $ExitCode != "0"
-      Goto install_failed
-    ${EndIf}
+    !insertmacro ManagedStep "Codex 연결 설정" "Configure" '-InstallRoot "$INSTDIR" -Client codex -Transaction "$PLUGINSDIR\ai-backup"'
     StrCpy $SelectedClients "codex"
   ${EndIf}
   ${If} ${SectionIsSelected} ${SecClaude}
-    StrCpy $SetupStep "Claude 연결 설정"
     DetailPrint "Claude의 GSCode 플러그인·연결 설정을 등록합니다."
-    !insertmacro Support "Configure" '-InstallRoot "$INSTDIR" -Client claude'
-    ${If} $ExitCode != "0"
-      Goto install_failed
-    ${EndIf}
+    !insertmacro ManagedStep "Claude 연결 설정" "Configure" '-InstallRoot "$INSTDIR" -Client claude -Transaction "$PLUGINSDIR\ai-backup"'
     ${If} $SelectedClients == ""
       StrCpy $SelectedClients "claude"
     ${Else}
@@ -368,11 +387,7 @@ Section "-GSCode 연결 설정"
   StrCpy $SetupStep "제거 프로그램 생성"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_failed
-  StrCpy $SetupStep "설치 정보 기록"
-  !insertmacro Support "Record" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients"'
-  ${If} $ExitCode != "0"
-    Goto install_failed
-  ${EndIf}
+  !insertmacro ManagedStep "설치 정보 기록" "Record" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients"'
   StrCpy $SetupStep "Windows 실행 주소 등록"
   StrCpy $RegistrationTouched "1"
   ClearErrors
@@ -396,7 +411,28 @@ backup_failed:
   SetErrorLevel 1
   Abort
 install_failed:
+  StrCpy $AiRestoreFailed "0"
+  StrCpy $ConnectionError "$Output"
+  !insertmacro Support "RollbackConnection" '-Transaction "$PLUGINSDIR\ai-backup"'
+  ${If} $ExitCode != "0"
+    ClearErrors
+    CreateDirectory "${GS_RECOVERY_ROOT}"
+    ${GetFileName} "$PLUGINSDIR" $0
+    CreateDirectory "${GS_RECOVERY_ROOT}\$0"
+    CopyFiles /SILENT "$PLUGINSDIR\ai-backup" "${GS_RECOVERY_ROOT}\$0"
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONSTOP "복구 백업을 보존하지 못했습니다. 현재 도우미와 AI 설정을 유지했습니다. 설치 창을 닫기 전에 담당자에게 복구를 요청하세요." /SD IDOK
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP "$Output$\r$\nAI 설정 자동 복원을 중단했습니다. 현재 도우미 파일과 AI 설정을 유지했습니다. GSCode-Recovery의 백업 복원을 담당자에게 요청하세요." /SD IDOK
+    ${EndIf}
+    StrCpy $AiRestoreFailed "1"
+    Goto restore_registration
+  ${EndIf}
   !include "restore.nsh"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "도우미 파일을 모두 복원하지 못했습니다. 파일 사용·쓰기 권한을 확인한 뒤 담당자에게 복구를 요청하세요." /SD IDOK
+  ${EndIf}
+restore_registration:
   ${If} $RegistrationTouched == "1"
     StrCpy $RegistryRestoreFailed "0"
     !insertmacro RestoreRegistration "${GS_PROTOCOL_KEY}" "protocol"
@@ -405,13 +441,52 @@ install_failed:
       MessageBox MB_OK|MB_ICONSTOP "Windows 연결·제거 등록을 이전 상태로 복원하지 못했습니다. 담당자에게 문의하세요." /SD IDOK
     ${EndIf}
   ${EndIf}
-  MessageBox MB_OK|MB_ICONSTOP "$SetupStep 단계에서 설치를 완료하지 못해 도우미 파일을 이전 상태로 돌렸습니다.$\r$\n$\r$\n설치 파일을 다시 내려받아 시도하세요. 문제가 계속되면 실패한 단계를 담당자에게 알려 주세요. 이미 설치한 외부 프로그램과 사용자 작업 폴더는 유지됩니다." /SD IDOK
+  ${If} $AiRestoreFailed == "0"
+    MessageBox MB_OK|MB_ICONSTOP "$SetupStep 단계에서 설치를 완료하지 못해 이전 상태 복원을 시도했습니다.$\r$\n$\r$\n$ConnectionError$\r$\nAI 앱을 닫고 해당 단계의 CLI 버전·쓰기 권한·마켓 경로를 확인한 뒤 다시 실행하세요. 이미 설치한 외부 프로그램과 사용자 작업 폴더는 유지됩니다." /SD IDOK
+  ${EndIf}
   SetErrorLevel 1
   Abort
 setup_done:
 SectionEnd
 
+Function CheckConnection
+  StrCpy $SelectedClients ""
+  ${If} ${SectionIsSelected} ${SecCodex}
+    StrCpy $SelectedClients "codex"
+  ${EndIf}
+  ${If} ${SectionIsSelected} ${SecClaude}
+    ${If} $SelectedClients == ""
+      StrCpy $SelectedClients "claude"
+    ${Else}
+      StrCpy $SelectedClients "$SelectedClients,claude"
+    ${EndIf}
+  ${EndIf}
+  !insertmacro Support "ConnectionPlan" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients" -ResultPath "$PLUGINSDIR\connection.ini"'
+  ${If} $ExitCode != "0"
+    MessageBox MB_OK|MB_ICONSTOP "$Output" /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  StrCpy $ConnectionConsent ""
+  ReadINIStr $0 "$PLUGINSDIR\connection.ini" "connection" "required"
+  ${If} $0 == "1"
+    ReadINIStr $1 "$PLUGINSDIR\connection.ini" "connection" "previous"
+    ReadINIStr $2 "$PLUGINSDIR\connection.ini" "connection" "next"
+    MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "GSCode 연결을 변경할까요?$\r$\n$\r$\n기존 연결: $1$\r$\n새 연결: $2$\r$\n$\r$\n선택한 AI의 GSCode 전용 MCP·마켓·플러그인을 변경합니다. 프로젝트·PLAN·로그인은 유지합니다. AI 앱을 완전히 종료한 뒤 진행하세요." /SD IDNO IDYES +3
+    SetErrorLevel 2
+    Abort
+    StrCpy $ConnectionConsent "-AllowConnectionChange"
+  ${EndIf}
+  !insertmacro Support "ValidateTarget" '-InstallRoot "$INSTDIR" $ConnectionConsent'
+  ${If} $ExitCode != "0"
+    MessageBox MB_OK|MB_ICONSTOP "$Output" /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
+  !insertmacro AcquireSetupLock
   SetShellVarContext current
   StrCpy $RegistryTool "$SYSDIR\reg.exe"
   ${If} ${RunningX64}
@@ -632,6 +707,7 @@ Section "Uninstall"
 SectionEnd
 
 Function un.onInit
+  !insertmacro AcquireSetupLock
   SetShellVarContext current
   ${If} ${RunningX64}
     SetRegView 64

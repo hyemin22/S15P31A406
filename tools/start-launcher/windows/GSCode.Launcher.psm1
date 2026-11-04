@@ -130,34 +130,60 @@ function Set-GSCodeLocalCa([string]$Root) {
   $env:CODEX_CA_CERTIFICATE = $bundlePath
 }
 
+function Invoke-GSCodeCodexCommand([string]$Executable, [string[]]$Arguments) {
+  $start = New-Object Diagnostics.ProcessStartInfo
+  $start.FileName = $Executable
+  $start.Arguments = (@($Arguments | ForEach-Object { '"' + [regex]::Replace([regex]::Replace($_, '(\\*)"', '$1$1\"'), '(\\+)$', '$1$1') + '"' }) -join ' ')
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.RedirectStandardOutput = $true
+  $start.RedirectStandardError = $true
+  $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+  $process = [Diagnostics.Process]::Start($start)
+  $output = $process.StandardOutput.ReadToEndAsync()
+  $errors = $process.StandardError.ReadToEndAsync()
+  try {
+    if (-not $process.WaitForExit(40000)) { $process.Kill(); throw 'GSSETUP: Codex 응답 시간이 초과됐습니다. CLI 상태를 확인한 뒤 다시 실행해 주세요.' }
+    return [pscustomobject]@{ exitCode = $process.ExitCode; output = $output.Result }
+  } finally { $process.Dispose() }
+}
+
 function Get-GSCodeCodex {
   $command = Get-Command codex -ErrorAction SilentlyContinue
-  if ($null -eq $command) { throw 'Codex가 없어요. https://developers.openai.com/codex/cli 에서 설치한 뒤 다시 실행해 주세요.' }
-  $help = (& $command.Source plugin add --help | Out-String)
-  if ($LASTEXITCODE -ne 0 -or $help -notmatch 'marketplace') { throw 'Codex를 업데이트한 뒤 다시 실행해 주세요. 플러그인 자동 설치를 지원하는 버전이 필요해요.' }
+  if ($null -eq $command) { throw 'GSSETUP: Codex가 없어요. https://developers.openai.com/codex/cli 에서 설치한 뒤 다시 실행해 주세요.' }
+  $result = Invoke-GSCodeCodexCommand $command.Source @('plugin', 'add', '--help')
+  $help = $result.output
+  if ($result.exitCode -ne 0 -or $help -notmatch 'marketplace') { throw 'GSSETUP: Codex를 업데이트한 뒤 다시 실행해 주세요. 플러그인 자동 설치를 지원하는 버전이 필요해요.' }
   return $command.Source
+}
+
+function Get-GSCodeNormalizedPath([string]$Path) {
+  if ($Path.StartsWith('\\?\')) { $Path = $Path.Substring(4) }
+  return [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
 }
 
 function Initialize-GSCodeCodex([string]$Root) {
   $config = Get-GSCodeConfig $Root
   $codexPath = Get-GSCodeCodex
-  if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git이 없어요. https://git-scm.com/downloads/win 에서 설치한 뒤 다시 실행해 주세요.' }
+  if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'GSSETUP: Git이 없어요. https://git-scm.com/downloads/win 에서 설치한 뒤 다시 실행해 주세요.' }
   $marketplacePath = Join-Path $Root 'plugins'
-  $markets = (& $codexPath plugin marketplace list --json | Out-String | ConvertFrom-Json)
-  if ($LASTEXITCODE -ne 0) { throw 'Codex 설치 목록을 확인하지 못했어요.' }
+  $result = Invoke-GSCodeCodexCommand $codexPath @('plugin', 'marketplace', 'list', '--json')
+  if ($result.exitCode -ne 0) { throw 'GSSETUP: Codex 마켓을 읽지 못했습니다. 삭제된 GSCode 경로 또는 다른 마켓의 manifest를 확인해 주세요.' }
+  $markets = $result.output | ConvertFrom-Json
   # 같은 이름의 사용자 마켓을 지우거나 덮어쓰지 않는다. 설치 묶음은 전용 이름을 사용한다.
   $registered = @($markets.marketplaces | Where-Object { $_.name -eq 'gscode-start' })
-  if ($registered.Count -gt 0 -and [IO.Path]::GetFullPath($registered[0].root) -ne [IO.Path]::GetFullPath($marketplacePath)) { throw '다른 위치의 시작 도우미가 등록되어 있어요. 담당자에게 설치 위치를 확인해 주세요.' }
+  if ($registered.Count -gt 0 -and (Get-GSCodeNormalizedPath $registered[0].root) -ne (Get-GSCodeNormalizedPath $marketplacePath)) { throw 'GSSETUP: 다른 위치의 시작 도우미가 등록되어 있어요. 담당자에게 설치 위치를 확인해 주세요.' }
   if ($registered.Count -eq 0) {
-    & $codexPath plugin marketplace add $marketplacePath | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'GSCode 설치 목록을 등록하지 못했어요.' }
+    $result = Invoke-GSCodeCodexCommand $codexPath @('plugin', 'marketplace', 'add', $marketplacePath)
+    if ($result.exitCode -ne 0) { throw 'GSSETUP: GSCode 설치 목록을 등록하지 못했어요.' }
   }
-  & $codexPath plugin add gscode@gscode-start | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'GSCode 플러그인을 설치하지 못했어요. 설치 파일을 다시 실행해 주세요.' }
-  $servers = @((& $codexPath mcp list --json | Out-String | ConvertFrom-Json))
-  if ($LASTEXITCODE -ne 0) { throw 'AI 연결 설정을 확인하지 못했어요.' }
+  $result = Invoke-GSCodeCodexCommand $codexPath @('plugin', 'add', 'gscode@gscode-start')
+  if ($result.exitCode -ne 0) { throw 'GSSETUP: GSCode 플러그인을 설치하지 못했어요. 설치 파일을 다시 실행해 주세요.' }
+  $result = Invoke-GSCodeCodexCommand $codexPath @('mcp', 'list', '--json')
+  if ($result.exitCode -ne 0) { throw 'GSSETUP: Codex MCP 설정을 읽지 못했습니다. config.toml 형식과 권한을 확인해 주세요.' }
+  $servers = @($result.output | ConvertFrom-Json)
   $existing = @($servers | Where-Object { $_.name -eq 'gscode-start' })
-  if ($existing.Count -gt 0 -and $existing[0].transport.url.TrimEnd('/') -ne $config.mcpUrl.TrimEnd('/')) { throw '다른 GSCode 서버가 연결되어 있어요. 기존 연결을 확인한 뒤 다시 설치해 주세요.' }
+  if ($existing.Count -gt 0 -and ([Uri]$existing[0].transport.url).AbsoluteUri.TrimEnd('/') -cne ([Uri]$config.mcpUrl).AbsoluteUri.TrimEnd('/')) { throw 'GSSETUP: 다른 GSCode 서버가 연결되어 있어요. 기존 연결을 확인한 뒤 다시 설치해 주세요.' }
   # 호출한 실행 스크립트에도 같은 모듈이 있다. 강제 재로딩하면 호출 범위의 앱 실행 함수가 사라진다.
   Import-Module (Join-Path $PSScriptRoot 'GSCode.Desktop.psm1')
   Set-GSCodeDesktopPolicy $codexPath $config.mcpUrl
