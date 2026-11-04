@@ -240,6 +240,8 @@ const ACTIONS: Record<
   LifecycleAction,
   {
     button: string
+    /** 제목 옆 아이콘 버튼의 아이콘(ICONS.md 이름) */
+    icon: string
     title: string
     submit: string
     destructive: boolean
@@ -257,6 +259,7 @@ const ACTIONS: Record<
 > = {
   STOP: {
     button: '서비스 중단',
+    icon: 'stop-circle',
     title: '서비스 중단',
     submit: '중단',
     destructive: true,
@@ -271,6 +274,7 @@ const ACTIONS: Record<
   },
   RESTART: {
     button: '서비스 복구',
+    icon: 'play-circle',
     title: '서비스 복구',
     submit: '복구',
     destructive: false,
@@ -285,6 +289,7 @@ const ACTIONS: Record<
   },
   RESTORE: {
     button: '백업으로 복구',
+    icon: 'clock-rewind',
     title: '백업으로 복구',
     submit: '복구',
     destructive: false,
@@ -299,6 +304,7 @@ const ACTIONS: Record<
   },
   DELETE: {
     button: '서비스 삭제',
+    icon: 'trash-01',
     title: '서비스 영구 삭제',
     submit: '영구 삭제',
     destructive: true,
@@ -313,6 +319,7 @@ const ACTIONS: Record<
   },
   EXTEND: {
     button: '사용 기간 연장',
+    icon: 'calendar-plus-01',
     title: '사용 기간 연장',
     submit: '연장',
     destructive: false,
@@ -522,6 +529,51 @@ const ownerSubmitting = ref(false)
 const canChangeOwner = computed(
   () => service.value?.allowedActions.includes('CHANGE_OWNER') ?? false,
 )
+
+// 제목 옆 운영 동작은 아이콘 버튼으로 두고, 이름은 aria-label과 마우스를 올리거나 포커스하면 아래에 뜨는 팝오버(x-tooltip)로 알립니다(S15P31A406-497).
+interface HeaderAction {
+  id: string
+  label: string
+  icon: string
+  color: 'neutral' | 'primary' | 'error'
+  disabled: boolean
+  open: () => void
+}
+
+const headerActions = computed<HeaderAction[]>(() => {
+  const s = service.value
+  if (!s) return []
+  const busy = history.inProgress.value || submitting.value || s.currentOperation !== null
+  const items: HeaderAction[] = []
+  if (canChangeOwner.value)
+    items.push({
+      id: 'change-owner',
+      label: '담당 현업자 변경',
+      icon: 'user-edit',
+      color: 'neutral',
+      disabled: busy,
+      open: () => setOwnerDialog(true),
+    })
+  if (canRevertDevRelease.value)
+    items.push({
+      id: 'revert-release',
+      label: '실패한 release 정리',
+      icon: 'reverse-left',
+      color: 'neutral',
+      disabled: busy || revertSubmitting.value,
+      open: () => setRevertDialog(true),
+    })
+  for (const action of visibleActions.value)
+    items.push({
+      id: action.toLowerCase(),
+      label: ACTIONS[action].button,
+      icon: ACTIONS[action].icon,
+      color: ACTIONS[action].destructive ? 'error' : 'primary',
+      disabled: actionDisabled(action),
+      open: () => setDialog(action, true),
+    })
+  return items
+})
 
 function setOwnerDialog(open: boolean) {
   // 요청 중에는 닫지 않습니다(다른 작업 대화상자와 같은 이유).
@@ -966,33 +1018,30 @@ watch(
         </x-box>
       </template>
       <template #actions>
-        <x-box auto-layout="row" align="center" wrap contents-gap="small">
-          <x-button
-            v-if="canChangeOwner"
-            text="담당 현업자 변경"
-            :disabled="history.inProgress.value || submitting || service.currentOperation !== null"
-            @click="setOwnerDialog(true)"
-          />
-          <x-button
-            v-if="canRevertDevRelease"
-            icon="reverse-left"
-            text="실패한 release 정리"
-            :disabled="
-              history.inProgress.value ||
-              submitting ||
-              revertSubmitting ||
-              service.currentOperation !== null
-            "
-            @click="setRevertDialog(true)"
-          />
-          <x-button
-            v-for="action in visibleActions"
-            :key="action"
-            :text="ACTIONS[action].button"
-            :color="ACTIONS[action].destructive ? 'error' : 'primary'"
-            :disabled="actionDisabled(action)"
-            @click="setDialog(action, true)"
-          />
+        <!-- 누를 수 없는 버튼에도 팝오버가 뜨도록 감싼 자리에 붙입니다. 브라우저 기본 말풍선(title)은 팝오버와 겹치므로 지웁니다.
+             오른쪽 끝 버튼의 팝오버는 오른쪽 끝을 버튼에 맞춰 화면 밖으로 넘치지 않게 합니다. -->
+        <x-box auto-layout="row" align="center" wrap contents-gap="xsmall">
+          <template v-for="(item, index) in headerActions" :key="item.id">
+            <span
+              :id="`service-action-${item.id}`"
+              class="service-action"
+              :class="{ 'service-action--disabled': item.disabled }"
+            >
+              <x-icon-button
+                :icon="item.icon"
+                :label="item.label"
+                :color="item.color"
+                :disabled="item.disabled"
+                title=""
+                @click="item.open()"
+              />
+            </span>
+            <x-tooltip
+              :target-id="`service-action-${item.id}`"
+              :content="item.label"
+              :direction="index === headerActions.length - 1 ? 'bottom-end' : 'bottom'"
+            />
+          </template>
         </x-box>
       </template>
     </PageHeader>
@@ -1694,6 +1743,17 @@ watch(
 </template>
 
 <style scoped>
+/* 누를 수 없는 버튼은 포인터 이벤트를 감싼 자리가 받게 해 팝오버를 띄웁니다. */
+.service-action {
+  display: inline-flex;
+  flex: none;
+}
+.service-action--disabled {
+  cursor: not-allowed;
+}
+.service-action--disabled :deep(.x-icon-button) {
+  pointer-events: none;
+}
 .owner-search {
   display: flex;
   gap: var(--x-spacing-sm);

@@ -51,10 +51,82 @@ function Set-GSCodeSetupJsonSlot($Object, [string[]]$Keys, $Slot) {
   } elseif ($exact.Count) { $cursor.PSObject.Properties.Remove($key) }
 }
 
-function Get-GSCodeSetupOwnedText([string]$Text, [string]$Kind, [string]$Key) {
-  if ($Kind -eq 'dotenv') { $pattern = '(?m)^[ \t]*(?:export[ \t]+)?' + [regex]::Escape($Key) + '[ \t]*=[^\r\n]*(?:\r?\n|$)' }
-  else { $pattern = '(?ms)^\[' + [regex]::Escape($Key) + '(?:\.[^\]\r\n]+)?\][ \t]*\r?\n.*?(?=^\[|\z)' }
-  return @{ pattern = $pattern; value = ((@([regex]::Matches($Text, $pattern) | ForEach-Object { $_.Value })) -join '') }
+function Get-GSCodeSetupTomlItems([string]$Text) {
+  # 문자열·주석을 먼저 소비한다. 여러 줄 안내문 안의 [table]은 설정 테이블이 아니다.
+  $key = '(?:[A-Za-z0-9_-]+|"(?:\\.|[^"\\\r\n])*"|''[^''\r\n]*'')'
+  $keyPath = $key + '(?:[ \t]*\.[ \t]*' + $key + ')*'
+  $header = '(?<header>^[ \t]*\[\[?[ \t]*(?<key>' + $keyPath + ')[ \t]*\]\]?[ \t]*(?:#[^\r\n]*)?(?:\r?\n|$))'
+  $assignment = '(?<assignment>^[ \t]*(?<assignmentKey>' + $keyPath + ')[ \t]*=)'
+  $values = '"""(?s:(?:\\.|(?!""").)*?)""""{0,2}|''''''(?s:.*?)''''''''{0,2}|"(?:\\[^\r\n]|[^"\\\r\n])*"|''[^''\r\n]*''|#[^\r\n]*'
+  $brackets = '(?<bracket>[\[\]{}])'
+  $tokens = '(?m)' + $values + '|' + $header + '|' + $assignment + '|' + $brackets + '|(?<invalid>["''])'
+  $scope = ''
+  $depth = 0
+  foreach ($token in [regex]::Matches($Text, $tokens)) {
+    if ($token.Groups['invalid'].Success) { throw 'GSSETUP: Codex 설정 문자열의 형식을 확인하지 못했습니다. 기존 설정은 유지했습니다.' }
+    if ($token.Groups['bracket'].Success) {
+      $depth += $(if ($token.Value -in @('[','{')) { 1 } else { -1 })
+      if ($depth -lt 0) { throw 'GSSETUP: Codex 설정 괄호의 형식을 확인하지 못했습니다. 기존 설정은 유지했습니다.' }
+      continue
+    }
+    $isHeader = $token.Groups['header'].Success
+    if (-not $isHeader -and -not $token.Groups['assignment'].Success) { continue }
+    if ($depth -gt 0) {
+      # 중첩 배열의 ["value"] 줄도 테이블 제목처럼 보일 수 있다.
+      if ($isHeader) {
+        foreach ($value in [regex]::Matches($token.Value, ($values + '|' + $brackets))) {
+          if ($value.Groups['bracket'].Success) { $depth += $(if ($value.Value -in @('[','{')) { 1 } else { -1 }) }
+        }
+      }
+      continue
+    }
+    $rawKey = if ($isHeader) { $token.Groups['key'].Value } else { $token.Groups['assignmentKey'].Value }
+    $segments = @([regex]::Matches($rawKey, $key) | ForEach-Object {
+      $part = $_.Value
+      if ($part.StartsWith('"')) {
+        try { ConvertFrom-Json $part } catch { throw 'GSSETUP: Codex 설정 키의 형식을 확인하지 못했습니다. 기존 설정은 유지했습니다.' }
+      } elseif ($part.StartsWith("'")) { $part.Substring(1, $part.Length - 2) }
+      else { $part }
+    })
+    $name = $segments -join [char]31
+    if ($isHeader) {
+      $scope = $name
+      [pscustomobject]@{ Kind='table'; Index=$token.Index; Name=$name; Array=$token.Value.TrimStart().StartsWith('[[') }
+    } else {
+      [pscustomobject]@{ Kind='assignment'; Name=($(if ($scope) { $scope + [char]31 } else { '' }) + $name); Scope=$scope }
+    }
+  }
+  if ($depth -ne 0) { throw 'GSSETUP: Codex 설정 괄호의 형식을 확인하지 못했습니다. 기존 설정은 유지했습니다.' }
+}
+
+function Get-GSCodeSetupOwnedText([string]$Text, [string]$Kind, [string]$Key, [switch]$Exact) {
+  if ($Kind -eq 'dotenv') {
+    $pattern = '(?m)^[ \t]*(?:export[ \t]+)?' + [regex]::Escape($Key) + '[ \t]*=[^\r\n]*(?:\r?\n|$)'
+    $parts = @([regex]::Matches($Text, $pattern))
+  } else {
+    $items = @(Get-GSCodeSetupTomlItems $Text)
+    $headers = @($items | Where-Object { $_.Kind -eq 'table' })
+    $name = (@($Key.Split('.') | ForEach-Object { $_.Trim('"', "'") }) -join [char]31)
+    foreach ($item in @($items | Where-Object { $_.Kind -eq 'assignment' })) {
+      $insideOwned = $item.Scope -ceq $name -or $item.Scope.StartsWith(($name + [char]31), [StringComparison]::Ordinal)
+      if ($item.Name -ceq $name -or $name.StartsWith(($item.Name + [char]31), [StringComparison]::Ordinal) -or (-not $insideOwned -and $item.Name.StartsWith(($name + [char]31), [StringComparison]::Ordinal))) {
+        throw 'GSSETUP: GSCode 설정의 인라인·점 표기 형식은 자동 변경할 수 없습니다. 기존 설정을 유지했습니다. 일반 테이블 형식으로 확인해 주세요.'
+      }
+    }
+    $parts = @(for ($index=0; $index -lt $headers.Count; $index++) {
+      $item = $headers[$index]
+      if ($item.Name -cne $name -and ($Exact -or -not $item.Name.StartsWith(($name + [char]31), [StringComparison]::Ordinal))) { continue }
+      if ($item.Array) { throw 'GSSETUP: GSCode 설정은 일반 TOML 테이블이어야 합니다. 기존 설정은 유지했습니다.' }
+      $end = if ($index + 1 -lt $headers.Count) { $headers[$index + 1].Index } else { $Text.Length }
+      [pscustomobject]@{ Index=$item.Index; Length=($end-$item.Index); Value=$Text.Substring($item.Index, $end-$item.Index) }
+    })
+  }
+  return @{ parts=$parts; value=((@($parts | ForEach-Object { $_.Value })) -join '') }
+}
+
+function Remove-GSCodeSetupOwnedText([string]$Text, $Owned) {
+  foreach ($part in @($Owned.parts | Sort-Object Index -Descending)) { $Text = $Text.Remove($part.Index, $part.Length) }
+  return $Text
 }
 
 function Get-GSCodeSetupRollbackContent($Entry, [string]$Before, [string]$After, [string]$Current) {
@@ -86,14 +158,14 @@ function Get-GSCodeSetupRollbackContent($Entry, [string]$Before, [string]$After,
     $installed = Get-GSCodeSetupOwnedText $After $Entry.kind $key
     $now = Get-GSCodeSetupOwnedText $result $Entry.kind $key
     if ($now.value.Trim() -cne $installed.value.Trim() -and $now.value.Trim() -cne $old.value.Trim()) { throw 'GSSETUP: GSCode 설정에 외부 변경이 있어 자동 복원을 중단했습니다. 현재 설정과 백업을 확인해 주세요.' }
-    $result = [regex]::Replace($result, $now.pattern, '')
+    $result = Remove-GSCodeSetupOwnedText $result $now
     if ($old.value) { $result = $result.TrimEnd() + [Environment]::NewLine + $old.value }
   }
   # 동일 내용은 원래 바이트·주석·배치를 사용한다.
   $oldOther = $Before; $newOther = $Current
   foreach ($key in $Entry.keys) {
-    $part = Get-GSCodeSetupOwnedText $oldOther $Entry.kind $key; $oldOther = [regex]::Replace($oldOther, $part.pattern, '')
-    $part = Get-GSCodeSetupOwnedText $newOther $Entry.kind $key; $newOther = [regex]::Replace($newOther, $part.pattern, '')
+    $part = Get-GSCodeSetupOwnedText $oldOther $Entry.kind $key; $oldOther = Remove-GSCodeSetupOwnedText $oldOther $part
+    $part = Get-GSCodeSetupOwnedText $newOther $Entry.kind $key; $newOther = Remove-GSCodeSetupOwnedText $newOther $part
   }
   if ($oldOther.Trim() -ceq $newOther.Trim()) { return $Before }
   return $result

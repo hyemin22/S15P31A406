@@ -14,6 +14,7 @@ import SkeletonPageHeader from '@/components/common/skeleton/SkeletonPageHeader.
 import ApprovalStatusBadge from '@/components/approval/ApprovalStatusBadge.vue'
 import DataSourceSummary from '@/components/dataSource/DataSourceSummary.vue'
 import NoticeBox from '@/components/common/NoticeBox.vue'
+import PublishSecurityScanCard from '@/components/project/PublishSecurityScanCard.vue'
 
 const props = defineProps<{
   publishRequestId: number
@@ -259,6 +260,29 @@ onMounted(load)
           </x-box>
         </x-page-contents>
 
+        <PublishSecurityScanCard :publish-request-id="detail.publishRequestId" />
+
+        <x-page-contents v-if="detail.ragResult?.status === 'FAIL'" data-testid="rag-fail">
+          <x-box title="거버넌스 보안 검사">
+            <NoticeBox tone="warning" title="승인자가 함께 볼 항목이 있습니다">
+              <p class="hp-fs--sm">
+                공개 요청은 접수되었습니다. 기획서(PLAN.md)를 회사 보안 문서에 비춰 검사했더니
+                확인이 필요한 기능이 있어, 승인자가 아래 내용을 함께 보고 승인하거나 보완
+                요청합니다. 법률 검토나 동의서가 필요하면 보완 요청으로 안내받습니다.
+              </p>
+            </NoticeBox>
+            <ul class="request-status__rag" aria-label="승인자가 함께 볼 기능">
+              <li v-for="feature in detail.ragResult.failedFeatures" :key="feature.name">
+                <p class="hp-fw--medium">{{ feature.name }}</p>
+                <p class="hp-pre hp-fs--sm">{{ feature.description }}</p>
+                <p v-if="feature.suggestion" class="hp-pre hp-fs--sm x-fc--secondary">
+                  수정 제안: {{ feature.suggestion }}
+                </p>
+              </li>
+            </ul>
+          </x-box>
+        </x-page-contents>
+
         <x-page-contents v-if="detail.status === 'PROMOTION_FAILED'">
           <x-box :title="promotionFailureLabel(detail.promotionStep)">
             <p class="x-fc--secondary hp-fs--sm">
@@ -414,6 +438,17 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--x-spacing-sm);
+}
+.request-status__rag {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-md);
+  margin-top: var(--x-spacing-md);
+}
+.request-status__rag li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--x-spacing-xs);
 }
 .request-status__link {
   display: inline-flex;

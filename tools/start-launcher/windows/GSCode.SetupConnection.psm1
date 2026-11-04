@@ -32,9 +32,9 @@ function Assert-GSCodeSetupConnectionPath([string]$Path) {
 }
 
 function Get-GSCodeSetupTomlBlock([string]$Text, [string]$Name) {
-  # 관리하는 단순 테이블만 지원한다. 별도 사용자 옵션·다른 TOML 표현은 추측하여 변경하지 않는다.
-  $pattern = '(?ms)^\[' + [regex]::Escape($Name) + '\][ \t]*\r?\n.*?(?=^\[|\z)'
-  $blocks = [regex]::Matches($Text, $pattern)
+  # 문자열 속 가짜 제목을 제외하고 공백·주석·인용 키를 같은 테이블로 읽는다.
+  $blocks = (Get-GSCodeSetupOwnedText $Text 'toml' $Name -Exact).parts
+  if ((Get-GSCodeSetupOwnedText $Text 'toml' $Name).parts.Count -gt $blocks.Count) { throw 'GSSETUP: GSCode 연결에 사용자 지정 하위 설정이 있습니다. 기존 설정을 확인해 주세요.' }
   if ($blocks.Count -gt 1) { throw 'GSSETUP: GSCode 설정이 중복됩니다. AI 설정의 중복 등록을 확인해 주세요.' }
   if ($blocks.Count) { return $blocks[0] }
   return $null
@@ -64,7 +64,7 @@ function Get-GSCodeSetupConnection([string]$SourceRoot, [string]$InstallRoot, [s
       $block = Get-GSCodeSetupTomlBlock $text 'mcp_servers.gscode-start'
       if ($block) {
         $active = @($block.Value -split '\r?\n' | Where-Object { $_.Trim() -and $_ -notmatch '^\s*(#|\[)' })
-        if ($active.Count -ne 1 -or $active[0] -notmatch '^\s*url\s*=\s*["'']([^"'']+)["'']\s*$') { throw 'GSSETUP: Codex GSCode 연결에 사용자 지정 옵션이 있습니다. 기존 설정을 확인해 주세요.' }
+        if ($active.Count -ne 1 -or $active[0] -notmatch '^[ \t]*url[ \t]*=[ \t]*["'']([^"'']+)["''][ \t]*(?:#.*)?$') { throw 'GSSETUP: Codex GSCode 연결에 사용자 지정 옵션이 있습니다. 기존 설정을 확인해 주세요.' }
         $url = Get-GSCodeSetupSafeUrl $Matches[1]
         if ($url -cne $next) { $changes += 'Codex: ' + ([Uri]$url).GetLeftPart([UriPartial]::Authority) }
       } elseif ($text -match '(?m)^\s*\[.*gscode-start.*\]' -and $text -match 'mcp_servers.*gscode-start') {
@@ -259,6 +259,7 @@ function Set-GSCodeSetupConnection([string]$Root, [string]$Client, [string]$Tran
   if ([IO.Path]::GetFullPath($Root) -ne $state.plan.root -or $Client -notin $state.plan.clients.Split(',') -or (Get-GSCodeSetupSafeUrl (Get-GSCodeConfig $Root).mcpUrl) -cne $state.plan.next) { throw 'GSSETUP: 연결 전환 대상이 바뀌었습니다. 설치를 다시 시작해 주세요.' }
   Assert-GSCodeSetupClientUnchanged $Transaction $Client
   $homes = Get-GSCodeSetupHomes
+  try {
   if ($Client -eq 'codex') {
     $path = Join-Path $homes.codex 'config.toml'
     $text = Get-GSCodeSetupText $path
@@ -267,6 +268,10 @@ function Set-GSCodeSetupConnection([string]$Root, [string]$Client, [string]$Tran
   } else {
     $path = $homes.claudeConfig
     $text = Get-GSCodeSetupText $path
+    $settingsPath = Join-Path $homes.claude 'settings.json'
+    $settingsText = Get-GSCodeSetupText $settingsPath
+    $settings = if ($settingsText) { $settingsText | ConvertFrom-Json } else { $null }
+    $pluginUrl = if ($null -ne $settings) { Get-GSCodeSetupJsonSlot $settings @('pluginConfigs','gscode@gscode-start-claude','options','server_url') } else { @{exists=$false} }
     if ($text) {
       $json = $text | ConvertFrom-Json
       if ($json.PSObject.Properties['mcpServers']) {
@@ -274,8 +279,12 @@ function Set-GSCodeSetupConnection([string]$Root, [string]$Client, [string]$Tran
         Set-GSCodeSetupAtomicFile $path ([Text.UTF8Encoding]::new($false).GetBytes(($json | ConvertTo-Json -Depth 100)))
       }
     }
+    if ($pluginUrl.exists) {
+      Set-GSCodeSetupJsonSlot $settings @('pluginConfigs','gscode@gscode-start-claude','options','server_url') @{exists=$true;value=$state.plan.next}
+      Set-GSCodeSetupAtomicFile $settingsPath ([Text.UTF8Encoding]::new($false).GetBytes(($settings | ConvertTo-Json -Depth 100)))
+    }
   }
-  Save-GSCodeSetupCheckpoint $Transaction $Client
+  } finally { Save-GSCodeSetupCheckpoint $Transaction $Client }
 }
 
 Export-ModuleMember -Function *-GSCodeSetup*

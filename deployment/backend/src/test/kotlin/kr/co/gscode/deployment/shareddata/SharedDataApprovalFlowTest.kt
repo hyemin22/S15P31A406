@@ -15,6 +15,7 @@ import kr.co.gscode.deployment.appdb.PasswordAppDbCredentials
 import kr.co.gscode.deployment.deploy.DevAppDatabaseFlowTest
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.manifest.ReleaseManifest
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -116,8 +117,8 @@ class SharedDataApprovalFlowTest(
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
             }.andExpect {
-                status { isOk() }
-                jsonPath("$.data.status") { value("APPROVED") }
+                status { isAccepted() }
+                jsonPath("$.data.status") { value("PROMOTING") }
             }
 
         val values = assertNotNull(ReleaseManifest.parse(store.files[releaseFile()]))
@@ -157,7 +158,7 @@ class SharedDataApprovalFlowTest(
                 auth(reviewerId)
                 contentType = MediaType.APPLICATION_JSON
                 content = "{}"
-            }.andExpect { status { isOk() } }
+            }.andExpect { status { isAccepted() } }
 
         assertNull(ReleaseManifest.parse(store.files[releaseFile()])?.sharedData)
         assertTrue(!store.files["apps/$appJob/app.yaml"].orEmpty().contains("sharedData"))
@@ -208,8 +209,8 @@ class SharedDataApprovalFlowTest(
     private fun insertPublishRequest(dataSourceId: Long): Long {
         val id =
             queryForId(
-                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log) " +
-                    "VALUES ($projectId, $ownerId, '$image', '첫 공개') RETURNING publish_request_id",
+                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result) " +
+                    "VALUES ($projectId, $ownerId, '$image', '첫 공개', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id",
             )
         jdbcTemplate.update("INSERT INTO publish_request_data_source (publish_request_id, data_source_id) VALUES (?, ?)", id, dataSourceId)
         return id

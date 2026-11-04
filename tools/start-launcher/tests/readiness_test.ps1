@@ -26,7 +26,7 @@ foreach ($bad in @(($uri + '&command=calc'), ($uri + '&returnUrl=https%3A%2F%2Fe
 $fixture = Join-Path $env:TEMP ('gscode-readiness-http-' + [Guid]::NewGuid().ToString('N'))
 $windows = Join-Path $fixture 'windows'
 $null = New-Item -ItemType Directory -Path $windows
-foreach ($name in @('Open-Uri.ps1','GSCode.Launcher.psm1','GSCode.Readiness.psm1','GSCode.Wsl.psm1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('../windows/'+$name)) -Destination $windows }
+foreach ($name in @('Open-Uri.ps1','GSCode.Launcher.psm1','GSCode.Readiness.psm1','GSCode.Wsl.psm1','GSCode.Apps.psm1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('../windows/'+$name)) -Destination $windows }
 @{ portalUrl='https://gscode.co.kr:443/'; mcpUrl='https://api.example.com/mcp'; gitlabUrl='https://gitlab.example.com' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $fixture 'bundle.json') -Encoding UTF8
 function Free-Port {
   $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,0)
@@ -106,7 +106,9 @@ try {
   $body=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
   Equal $id $body.requestId
   Equal 'claude' $body.client
-  Equal 7 @($body.report.tools.PSObject.Properties).Count
+  Equal 5 @($body.report.tools.PSObject.Properties).Count
+  Equal 2 $body.report.schemaVersion
+  Equal 'claudeDesktop,codexDesktop,docker,git,wsl' ((@($body.report.tools.PSObject.Properties.Name) | Sort-Object) -join ',')
   Equal $true ($body.report.tools.wsl -in @('detected','notDetected','unknown'))
   Equal $true $body.report.supportsPlanProgress
   Equal $true $process.WaitForExit(35000)

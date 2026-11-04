@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.jenkins.PipelineReport
 import kr.co.gscode.deployment.jenkins.PipelineRun
 import kr.co.gscode.deployment.jenkins.PipelineStatus
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import kr.co.gscode.rag.document.GovernanceDocumentLoader
 import kr.co.gscode.rag.ingest.GovernanceIngestor
 import kr.co.gscode.rag.review.Concern
@@ -28,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
@@ -111,7 +113,7 @@ class PublishSecurityCheckApiTest(
     }
 
     @Test
-    fun `근거를 든 FAIL이면 공개 요청을 저장하지 않고 기능별 수정 제안을 돌려준다`() {
+    fun `근거를 든 FAIL이어도 공개 요청을 저장하고 결과를 남겨 승인자가 볼 기능을 돌려준다`() {
         var judged: List<FeatureEvidence> = emptyList()
         llm.features = listOf(chartFeature, exportFeature)
         llm.judge = { evidence ->
@@ -122,26 +124,96 @@ class PublishSecurityCheckApiTest(
         }
 
         release().andExpect {
-            status { isConflict() }
-            jsonPath("$.error.code") { value("ERR-RAG-05") }
-            jsonPath("$.error.fields.length()") { value(1) }
-            jsonPath("$.error.fields[0].field") { value("고객 명단 내려받기") }
-            jsonPath("$.error.fields[0].reason") { value(containsString("수정 제안: 필요한 열만 내려받게 합니다.")) }
-            jsonPath("$.error.fields[0].reason") { value(containsString("근거: ")) }
+            status { isAccepted() }
+            jsonPath("$.data.ragResult.status") { value("FAIL") }
+            jsonPath("$.data.ragResult.failedFeatures.length()") { value(1) }
+            jsonPath("$.data.ragResult.failedFeatures[0].name") { value("고객 명단 내려받기") }
+            jsonPath("$.data.ragResult.failedFeatures[0].description") { value("명단 전체를 내려받습니다.") }
+            jsonPath("$.data.ragResult.failedFeatures[0].suggestion") { value("필요한 열만 내려받게 합니다.") }
+            jsonPath("$.data.ragResult.failedFeatures[0].citations[0]") { value(containsString(" - ")) }
         }
 
         assertEquals(listOf("export"), judged.map { it.feature.featureId })
-        assertEquals(0L, publishRequests())
+        assertEquals(1L, publishRequests())
+        val stored = json.readTree(jdbcTemplate.queryForObject("SELECT rag_result::text FROM publish_request", String::class.java))
+        assertEquals("FAIL", stored["status"].asString())
+        assertEquals(HEAD_SHA, stored["commitSha"].asString())
+        assertEquals(
+            listOf("PASS", "FAIL"),
+            stored["features"]
+                .iterator()
+                .asSequence()
+                .map { it["verdict"].asString() }
+                .toList(),
+        )
+        assertTrue(stored["checkedAt"].isString)
+        // RAG가 PLAN.md를 읽은 커밋으로 Trivy 보안 검사 Job을 실행합니다.
+        val (job, trigger) = jenkins.securityScans.single()
+        assertEquals("gscode-security-scan", job)
+        assertEquals(HEAD_SHA, trigger.gitRef)
+        assertEquals("static", trigger.appKind)
+        assertEquals(DEV_IMAGE, trigger.imageName)
+        assertEquals("https://gitlab.example.com/$REPO.git", trigger.repoUrl)
+        assertTrue(trigger.scanId.matches(Regex("[0-9a-f]{32}")))
     }
 
     @Test
-    fun `PASS면 공개 요청을 저장한다`() {
+    fun `PASS면 공개 요청과 결과를 저장한다`() {
         llm.features = listOf(chartFeature, exportFeature)
         llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, Verdict.PASS, "필요한 열만 내려받습니다.", null, emptyList()) } }
 
-        release().andExpect { status { isAccepted() } }
+        release().andExpect {
+            status { isAccepted() }
+            jsonPath("$.data.ragResult.status") { value("PASS") }
+            jsonPath("$.data.ragResult.failedFeatures.length()") { value(0) }
+        }
 
         assertEquals(1L, publishRequests())
+        assertEquals("PASS", jdbcTemplate.queryForObject("SELECT rag_result->>'status' FROM publish_request", String::class.java))
+    }
+
+    @Test
+    fun `RAG가 켜져 있으면 RAG 결과가 없는 요청은 승인하지 않고 다시 검사하면 기획서를 판정해 남긴다`() {
+        val reviewerId = insertMember("reviewer", "REVIEWER")
+        // ADR 0047 전이나 RAG를 켜기 전의 요청입니다. Trivy 결과는 이미 있습니다.
+        val publishRequestId =
+            queryForId(
+                """
+                INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+                VALUES ($projectId, $ownerId, '$DEV_IMAGE', '첫 공개', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id
+                """.trimIndent(),
+            )
+        llm.features = listOf(exportFeature)
+        llm.judge = { evidence ->
+            evidence.map { Judgment(it.feature.featureId, Verdict.FAIL, "명단 전체를 내려받습니다.", null, listOf(it.chunks.first().chunkId)) }
+        }
+
+        reviewerGet("/api/v1/approvals/$publishRequestId", reviewerId).andExpect {
+            jsonPath("$.data.approvalBlock") { value("RAG_MISSING") }
+            jsonPath("$.data.ragResult") { value(null) }
+        }
+        reviewerPost("/api/v1/approvals/$publishRequestId/approve", reviewerId).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-APR-03") }
+        }
+
+        reviewerPost("/api/v1/approvals/$publishRequestId/security-scan", reviewerId).andExpect {
+            status { isAccepted() }
+            jsonPath("$.data.ragResult.status") { value("FAIL") }
+            jsonPath("$.data.trivyResult.status") { value("PASS") }
+        }
+        // Trivy 결과는 그대로 두고 Job을 다시 실행하지 않습니다.
+        assertTrue(jenkins.securityScans.isEmpty())
+        reviewerGet("/api/v1/approvals/$publishRequestId", reviewerId).andExpect {
+            jsonPath("$.data.approvalBlock") { value(null) }
+            jsonPath("$.data.ragResult.features[0].verdict") { value("FAIL") }
+        }
+        reviewerPost("/api/v1/approvals/$publishRequestId/security-scan", reviewerId).andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-APR-04") }
+        }
+        // RAG FAIL이어도 결과가 있으면 승인할 수 있습니다(승인자 판단).
+        reviewerPost("/api/v1/approvals/$publishRequestId/approve", reviewerId).andExpect { status { isAccepted() } }
     }
 
     @Test
@@ -160,6 +232,7 @@ class PublishSecurityCheckApiTest(
         }
 
         assertEquals(0L, publishRequests())
+        assertTrue(jenkins.securityScans.isEmpty())
     }
 
     @Test
@@ -238,6 +311,22 @@ class PublishSecurityCheckApiTest(
                         "accessScope" to mapOf("companyWide" to true),
                     ),
                 )
+        }
+
+    private fun reviewerGet(
+        path: String,
+        reviewerId: Long,
+    ): ResultActionsDsl =
+        mockMvc.get(path) {
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId, setOf(PlatformRole.REVIEWER)))
+        }
+
+    private fun reviewerPost(
+        path: String,
+        reviewerId: Long,
+    ): ResultActionsDsl =
+        mockMvc.post(path) {
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId, setOf(PlatformRole.REVIEWER)))
         }
 
     private fun publishRequests(): Long =

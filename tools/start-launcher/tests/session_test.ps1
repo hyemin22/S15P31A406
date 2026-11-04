@@ -1,37 +1,28 @@
 ﻿param([string]$BundlePath = (Join-Path $PSScriptRoot '../../../deployment/backend/build/test-artifacts/GSCode-Start-Windows.zip'))
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('gscode-session-test-' + [Guid]::NewGuid().ToString('N'))
-Expand-Archive -LiteralPath $BundlePath -DestinationPath $fixtureRoot
+if (Test-Path -LiteralPath $BundlePath) { Expand-Archive -LiteralPath $BundlePath -DestinationPath $fixtureRoot }
+else {
+  $payload = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../build/latest-build.json') -Raw -Encoding UTF8 | ConvertFrom-Json).payload
+  Copy-Item -LiteralPath $payload -Destination $fixtureRoot -Recurse
+}
 Import-Module (Join-Path $fixtureRoot 'windows/GSCode.Launcher.psm1') -Force
 $workspace = Assert-GSCodeDirectory (Join-Path $fixtureRoot 'workspaces/한글 공백')
 $sessions = Assert-GSCodeDirectory (Join-Path $fixtureRoot 'sessions')
 $bin = Assert-GSCodeDirectory (Join-Path $fixtureRoot 'bin')
 $record = Join-Path $fixtureRoot 'arguments.json'
-Write-GSCodeJson (Join-Path $fixtureRoot 'ready.json') @{ version = (Get-GSCodeConfig $fixtureRoot).version; interface = 'desktop' }
+Write-GSCodeJson (Join-Path $fixtureRoot 'ready.json') @{ version = (Get-GSCodeConfig $fixtureRoot).version; interface = 'desktop'; preparation = 'settings' }
 $prompt = '기획만 저장해줘. 특수문자 & + " $()는 데이터야.'
 $sessionPath = Join-Path $sessions 'test.json'
 Write-GSCodeJson $sessionPath @{ root = $fixtureRoot; workspace = $workspace; prompt = $prompt }
-$fakeCodex = @'
-$CliArgs = @($args)
-$global:LASTEXITCODE = 0
-if (($CliArgs -join ' ') -eq 'plugin add --help') { Write-Output 'Install plugin from marketplace'; return }
-if (($CliArgs -join ' ') -eq 'plugin marketplace list --json') { Write-Output '{"marketplaces":[]}'; return }
-if ($CliArgs.Count -eq 4 -and ($CliArgs[0..2] -join ' ') -eq 'plugin marketplace add') { return }
-if (($CliArgs -join ' ') -eq 'plugin add gscode@gscode-start') { return }
-if (($CliArgs -join ' ') -eq 'mcp list --json') { Write-Output '[{"name":"gscode-start","transport":{"url":"https://deploy.test.gscode/mcp"},"auth_status":"o_auth"}]'; return }
-throw ('Unexpected interactive CLI call: ' + ($CliArgs -join ' '))
-'@
-[IO.File]::WriteAllText((Join-Path $bin 'codex.ps1'), $fakeCodex, [Text.UTF8Encoding]::new($true))
-# OAuth 네트워크 경계와 OS 앱 실행을 대체하고, 실제 준비 순서와 URL 생성은 실행한다.
-$connectionModule = Join-Path $fixtureRoot 'windows/GSCode.Connection.psm1'
-[IO.File]::AppendAllText($connectionModule, [Environment]::NewLine + @'
-function Get-GSCodeMcpInventory([string]$CodexPath) {
-  $tools = [ordered]@{}
-  foreach ($name in @('list_projects', 'get_project', 'search_similar_projects', 'list_data_sources', 'list_templates', 'get_rules', 'get_rule', 'check_project_name', 'create_project')) { $tools[$name] = @{} }
-  return [pscustomobject]@{ name = 'gscode-start'; authStatus = 'oAuth'; tools = [pscustomobject]$tools; toolsError = $null }
-}
-Export-ModuleMember -Function *-GSCode*
-'@)
+$savedCodexHome=$env:CODEX_HOME
+$savedClaudeHome=$env:CLAUDE_CONFIG_DIR
+$savedClaudeCache=$env:CLAUDE_CODE_PLUGIN_CACHE_DIR
+$env:CODEX_HOME=Assert-GSCodeDirectory (Join-Path $fixtureRoot 'codex-home')
+$env:CLAUDE_CONFIG_DIR=Assert-GSCodeDirectory (Join-Path $fixtureRoot 'claude-home')
+$env:CLAUDE_CODE_PLUGIN_CACHE_DIR=Join-Path $env:CLAUDE_CONFIG_DIR 'plugins'
+$appModule=Join-Path $fixtureRoot 'windows/GSCode.Apps.psm1'
+[IO.File]::AppendAllText($appModule, "`nfunction Test-GSCodeDesktopApp { return `$true }; function Get-GSCodeChatGptEngine { throw 'No standalone engine may be used to start the app' }; Export-ModuleMember -Function *-GSCode*", [Text.UTF8Encoding]::new($true))
 $desktopModule = Join-Path $fixtureRoot 'windows/GSCode.Desktop.psm1'
 $desktopSource = [IO.File]::ReadAllText($desktopModule)
 $desktopSource += [Environment]::NewLine + @'
@@ -41,14 +32,11 @@ function Start-Process {
   if ([GSCodeConsoleProbe]::GetConsoleWindow() -ne [IntPtr]::Zero) { throw 'Worker created an unwanted console window' }
   [IO.File]::WriteAllText($env:GSCODE_TEST_ARGUMENTS, $FilePath)
 }
-function Set-GSCodeDesktopPolicy([string]$CodexPath) {
-  [IO.File]::WriteAllText($env:GSCODE_TEST_POLICY, 'applied')
-}
 Export-ModuleMember -Function *-GSCode*
 '@
 [IO.File]::WriteAllText($desktopModule, $desktopSource, [Text.UTF8Encoding]::new($true))
 $prerequisitesModule = Join-Path $fixtureRoot 'windows/GSCode.Prerequisites.psm1'
-[IO.File]::AppendAllText($prerequisitesModule, [Environment]::NewLine + 'function Test-GSCodeDesktopInstalled { return $true }; Export-ModuleMember -Function *-GSCode*')
+[IO.File]::AppendAllText($prerequisitesModule, [Environment]::NewLine + 'function Test-GSCodeDesktopInstalled { return $true }; function Update-GSCodeToolPath { }; Export-ModuleMember -Function *-GSCode*')
 $startInfo = New-Object Diagnostics.ProcessStartInfo
 $startInfo.FileName = Join-Path $PSHOME 'powershell.exe'
 $startInfo.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $fixtureRoot 'windows/Run-Codex.ps1') + '" -SessionFile "' + $sessionPath + '"'
@@ -56,7 +44,7 @@ $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true
 $startInfo.RedirectStandardOutput = $true
 $startInfo.RedirectStandardError = $true
-$startInfo.EnvironmentVariables['PATH'] = $bin + ';' + $env:PATH
+$startInfo.EnvironmentVariables['PATH'] = (Join-Path $env:WINDIR 'System32')
 $startInfo.EnvironmentVariables['GSCODE_TEST_ARGUMENTS'] = $record
 $startInfo.EnvironmentVariables['GSCODE_TEST_POLICY'] = Join-Path $fixtureRoot 'policy.txt'
 $process = [Diagnostics.Process]::Start($startInfo)
@@ -73,7 +61,7 @@ try {
   if (-not $fields.prompt.Contains($prompt) -or -not $fields.prompt.StartsWith('[@GSCode](plugin://gscode@gscode-start)')) { throw 'Desktop plugin mention or prompt changed' }
   $context = $fields.prompt.Split([string[]]@('시작 도우미 정보(JSON): '), [StringSplitOptions]::None)[-1] | ConvertFrom-Json
   if ($context.root -ne $fixtureRoot) { throw 'Launcher root missing for already-running app' }
-  Write-Host 'PASS 실제 Run-Codex 진입점: 연결 검사·Codex 앱 URL·폴더·한글/특수문자·도우미 경로 (OAuth 전송·OS 앱 실행 대체)'
+  Write-Host 'PASS 실제 Run-Codex 진입점: ChatGPT 앱 URL·폴더·한글/특수문자·도우미 경로 (앱 설치 탐지·OS 앱 실행 대체)'
   Write-Host ('1 session entrypoint scenario passed; fixtures: ' + $fixtureRoot)
 } finally { $process.Dispose() }
 
@@ -94,10 +82,10 @@ foreach ($setupState in @('missing', 'outdated')) {
     $status = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($sessionPath, 'status.json')) -Raw -Encoding UTF8 | ConvertFrom-Json
     $ready = Get-Content -LiteralPath $readyPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($status.state -ne 'requested' -or $ready.version -ne (Get-GSCodeConfig $fixtureRoot).version) { throw ('Initialization did not finish: ' + $setupState) }
-    if (-not (Test-Path -LiteralPath $policyRecord)) { throw ('Actual initialization was skipped: ' + $setupState) }
+    if ($ready.preparation -ne 'settings' -or -not (Test-Path -LiteralPath (Join-Path $env:CODEX_HOME 'config.toml'))) { throw ('Actual app settings preparation was skipped: ' + $setupState) }
     $received = [Uri][IO.File]::ReadAllText($record)
     if ($received.Scheme -ne 'codex' -or -not ([Uri]::UnescapeDataString($received.Query)).Contains($prompt)) { throw ('Initialized session lost the desktop request: ' + $setupState) }
-    Write-Host ('PASS 실제 초기화 뒤 첫 실행: ' + $setupState + ' (외부 CLI·설정 API·OAuth·OS 앱 실행 대체)')
+    Write-Host ('PASS 실제 초기화 뒤 첫 실행: ' + $setupState + ' (독립 CLI 없음·앱 설치 탐지와 OS 앱 실행만 대체)')
   } finally { $process.Dispose() }
 }
 
@@ -105,7 +93,7 @@ foreach ($setupState in @('missing', 'outdated')) {
 $previousPath = $env:PATH
 $previousRecord = $env:GSCODE_TEST_ARGUMENTS
 try {
-  $env:PATH = $bin + ';' + $env:PATH
+  $env:PATH = (Join-Path $env:WINDIR 'System32')
   $env:GSCODE_TEST_ARGUMENTS = $record
   $repeatSession = [pscustomobject]@{ workspace = $workspace; prompt = $prompt }
   foreach ($attempt in 1..3) {
@@ -131,5 +119,8 @@ try {
   }
 } finally {
   $env:PATH = $previousPath
+  $env:CODEX_HOME=$savedCodexHome
+  $env:CLAUDE_CONFIG_DIR=$savedClaudeHome
+  $env:CLAUDE_CODE_PLUGIN_CACHE_DIR=$savedClaudeCache
   $env:GSCODE_TEST_ARGUMENTS = $previousRecord
 }

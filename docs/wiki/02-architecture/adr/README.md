@@ -64,4 +64,5 @@
 | [0047](0047-app-build-lint-trivy-and-publish-review-results.md) | 확인용 배포 빌드에서 Lint·Trivy로 확실한 위반을 막고, 공개 요청 때 Trivy를 다시 돌려 거버넌스 RAG 결과와 함께 공개 요청에 남겨 승인자가 판단한다 | 💬 제안 (S15P31A406-505 설계, 0044 결정 1·2 일부 변경) |
 | [0048](0048-governance-rag-openai-compatible-llm.md) | 거버넌스 RAG의 판정 LLM은 OpenAI 호환 API로 연결하고, 당분간 Ollama 클라우드 모델을 쓴다 | 💬 제안 (S15P31A406-447, 0044 결정 4의 LLM 구현) |
 | [0049](0049-wsl-docker-local-runtime.md) | C# Tray를 철회하고 기존 도우미와 Docker Desktop·WSL2를 사용한다 | 사용자 요청으로 구현, MR·팀 검토 전 (S15P31A406-470) |
-| [0050](0050-lifecycle-safety-and-collection-health.md) | 접속 수집 정상 여부 분리와 Lifecycle 데이터 보존 | 사용자 요청으로 구현·운영 적용 전 |
+| [0050](0050-desktop-app-prerequisites-without-cli.md) | Windows AI 준비는 데스크톱 앱을 기준으로 확인하고 독립 CLI 설치·탐지 의존성을 제거한다 | 채택 (S15P31A406-509) |
+| [0051](0051-lifecycle-safety-and-collection-health.md) | 접속 수집 정상 여부 분리와 Lifecycle 데이터 보존 | 사용자 요청으로 구현·운영 적용 전 |

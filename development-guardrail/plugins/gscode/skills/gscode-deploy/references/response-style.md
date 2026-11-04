@@ -65,7 +65,7 @@
 | commit, push | 저장, 올리기 ("바꾼 내용을 저장해 올려요") |
 | branch | 기본 안내에서는 생략. 사용자가 묻거나 작업 위치를 선택해야 할 때 설명 |
 | pipeline, CI | 앱을 만들고 잘 작동하는지 확인한 뒤 확인용 페이지에 올리는 과정 |
-| Verify / Build / Test / Push Image / Deploy Dev | 앱에 필요한 파일 확인 / 앱 만들기 / 앱 기능 확인 / 완성된 앱 저장 / 확인용 페이지에 올리기 |
+| Verify / Build / Lint / Test / Push Image / Security Scan / Deploy Dev | 앱에 필요한 파일 확인 / 앱 만들기 / 코드 규칙 확인 / 앱 기능 확인 / 완성된 앱 저장 / 보안 확인 / 확인용 페이지에 올리기 |
 | dev 배포, 개발 배포 | 확인용 페이지에 앱 올리기 |
 | release, 공개 배포 | 요청 단계는 “고른 사람들이 쓸 수 있도록 승인 요청”, 공개 완료가 확인되면 “승인된 사람들이 쓸 수 있도록 공개됐어요” |
 | devServiceUrl / serviceUrl | 확인용 주소 / 서비스 주소 |

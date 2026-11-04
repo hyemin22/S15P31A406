@@ -522,6 +522,7 @@ backend/src/main/kotlin/.../UserService.kt:42
 - 승인(APR-03)은 Trivy와 거버넌스 RAG 결과가 모두 나온 뒤에만 받습니다. 결과가 `FAIL`이어도 승인할 수 있지만, 검사 중이거나 시스템 문제로 검사하지 못한(`ERROR`) 요청은 승인할 수 없습니다. Trivy는 시스템을 고친 뒤 「보안 검사 다시 하기」로 다시 돌리고, RAG가 판정하지 못하면 공개 요청 자체를 받지 않으므로 요청자가 다시 요청합니다.
 - 법률 검토나 동의서가 필요한 앱은 승인자가 보완 요청으로 돌려보냅니다. 요청자는 문의 게시판으로 절차를 진행한 뒤, 코드를 바꾸지 않았으면 같은 버전으로 다시 공개 요청합니다(DEP-02는 같은 버전 재요청을 받습니다).
 - 개발 규칙 G-16~G-19처럼 판정에 사람의 판단이 필요한 규칙은 Jenkins가 실패로 판정하지 않습니다. 거버넌스 RAG와 승인자가 봅니다.
+- **구현 위치(S15P31A406-76)**: 앱 Job의 검사는 `infra/jenkins/ci/`(`checks/lint-config.sh`, `checks/secrets.sh`, `lint.sh`, `security-scan.sh`), 공개 요청 검사는 Jenkins Job `gscode-security-scan`(`pipelines/security-scan.Jenkinsfile`, `ci/publish-scan.sh`)이고, 두 Job이 Trivy 공통 함수(`ci/trivy.sh`)를 함께 씁니다. 탐지 규칙(`ci/trivy-secret.yaml`)과 Lint 설정 허용 목록(`ci/lint-config.sha256`)도 `infra/jenkins`에만 둡니다. 템플릿의 Lint 설정을 바꾸면 허용 목록에 새 해시를 더해야 Jenkins 테스트가 통과합니다. 경고는 `pipeline-result.json`의 `warnings`로 남고 DEP-09가 돌려줍니다. 자세한 동작은 [Jenkins README](../../../infra/jenkins/README.md#lint보안-검사-s15p31a406-76)에 있습니다.
 
 ### commit 전 비밀정보 검사
 

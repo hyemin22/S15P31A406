@@ -7,6 +7,7 @@ import kr.co.gscode.deployment.approval.service.ApprovalService
 import kr.co.gscode.deployment.notification.service.PublishRequestNotifier
 import kr.co.gscode.deployment.publish.domain.ReviewDecision
 import kr.co.gscode.deployment.publish.repository.PublishRequestRepository
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -192,7 +193,7 @@ class ReviewResultWebhookTest(
                 header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId))
                 contentType = MediaType.APPLICATION_JSON
                 content = body
-            }.andExpect { status { isOk() } }
+            }.andExpect { status { if (action == "approve") isAccepted() else isOk() } }
     }
 
     private fun insertApp(
@@ -209,8 +210,8 @@ class ReviewResultWebhookTest(
     private fun insertPublishRequest(appId: Long): Long =
         queryForId(
             """
-            INSERT INTO publish_request (app_id, requester_id, image_name, change_log)
-            VALUES ($appId, $requesterId, 'gscode/webhook:1.0.0', '첫 공개 배포') RETURNING publish_request_id
+            INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result)
+            VALUES ($appId, $requesterId, 'gscode/webhook:1.0.0', '첫 공개 배포', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id
             """.trimIndent(),
         )
 

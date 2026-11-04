@@ -82,10 +82,10 @@ Codex·Claude Code는 브라우저 동의(OAuth 2.1 인가 코드 + PKCE)로 MCP
 
 | 상태 코드 | 사용하는 경우 | 응답 본문 | 해당 API(예) |
 | --- | --- | --- | --- |
-| 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(승인·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-03(앱 DB가 없는 앱), OPS-06 |
+| 200 OK | 조회, 수정, 상태를 바꾸는 POST 요청(보완 요청·취소·중지 등) | `{ "data": ... }` | USER-01, PROJ-05, APR-04, OPS-06 |
 | 201 Created | 자원 생성 | `{ "data": 생성한 자원 }` | PROJ-04, PROJ-10, REPO-01, INQ-01(새 문의), INQ-04 |
-| 202 Accepted | 비동기 작업 시작(배포·롤백·문서 임베딩) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, PROJ-15, RAG-03, APR-03(앱 DB를 쓰는 앱) |
-| 204 No Content | 삭제, 웹훅 수신, 멱등 추가(PUT) | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03, HOOK-04, FAV-02, FAV-03 |
+| 202 Accepted | 비동기 작업 시작(배포·롤백·승인 반영·문서 임베딩·보안 검사) | `{ "data": 작업 ID와 현재 상태 }` | DEP-01, DEP-02, DEP-13, PROJ-15, RAG-03, APR-03, APR-06 |
+| 204 No Content | 삭제, 웹훅 수신, 멱등 추가(PUT) | 본문 없음 | CONN-02, RAG-04, HOOK-01, HOOK-02, HOOK-03, HOOK-04, HOOK-05, FAV-02, FAV-03 |
 
 - **단건 응답**: `data`에 객체를 담습니다.
 
@@ -431,8 +431,8 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
 
 | ID | 가리키는 것 | 모양 | 원본 | 쓰는 API |
 | --- | --- | --- | --- | --- |
-| `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 앱마다 최근 한 건은 DB `app.develop_deployment_id`([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10, DEP-16, PROJ-02·PROJ-08의 `latestDevDeployment` |
-| `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, APR-01~04 |
+| `deploymentId` | 개발 배포 한 번(Jenkins 파이프라인 실행) | 문자열 `"3-5f0c2a7e…"` (`{프로젝트 ID}-{UUID}`) | Jenkins 빌드 기록([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). 앱마다 최근 한 건은 DB `app.develop_deployment_id`([ADR 0031](adr/0031-dev-deploy-status-summary-in-db.md)) | DEP-01 응답, DEP-04, DEP-06, DEP-08~10, DEP-16, DEP-17, PROJ-02·PROJ-08의 `latestDevDeployment` |
+| `publishRequestId` | 공개 배포 요청(공개 심사) 한 건 | 숫자 `12` | DB `publish_request.publish_request_id` | DEP-02 응답, DEP-05, DEP-14, DEP-18, APR-01~04, APR-06, HOOK-05 |
 
 - 공개 배포는 승인 시점에 개발 pod를 승격할 뿐 따로 배포를 실행하지 않으므로([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)) `deploymentId`가 없습니다.
 - 공개 심사를 `app_id`로 가리키지 않습니다. 한 앱에는 심사 기록(보완 요청, 취소, 업데이트, 지난 반려)이 쌓이고, 승인자가 본 요청과 다른 요청이 처리되면 안 되기 때문입니다.
@@ -446,11 +446,14 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
   - `imageName`은 개발 환경에서 확인한 버전으로, 프로젝트 상세(PROJ-02)의 `developImageName`을 그대로 보냅니다. 지금 개발 환경에 떠 있는 이미지와 다르면 ERR-DEP-09입니다(화면을 연 뒤 다시 배포한 경우, 아직 개발 배포를 마치지 않은 경우). 이미 공개된 이미지(`deployImageName`)와 같은 버전도 받습니다. 코드는 그대로 두고 공개 범위·사용 데이터만 바꾸거나 중단된 앱을 코드 변경 없이 다시 운영하려는 요청이며, 승인하면 이미지·release는 그대로이고 공개 범위·데이터 권한만 바뀝니다(APR-03, S15P31A406-423). 예전에 쓰던 ERR-DEP-10은 더 이상 쓰지 않습니다. 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)입니다(S15P31A406-318). 중단된(`STOPPED`) 앱은 받되, 중단 뒤 확인용 배포를 다시 하지 않아 확인용 주소의 release가 멈춰 있으면 ERR-DEP-14(409)입니다(S15P31A406-399).
   - `changeLog`(2000자 이하)는 승인자가 읽을 변경 내용이고, `dataSourceIds`는 공개 후 쓸 데이터 소스(비워도 됨, 데이터 소스 목록 DS-01에 없는 ID는 ERR-PROJ-05)입니다. 화면은 앱에 등록된 데이터 소스를 기본으로 고르고, 현업자가 DS-01 목록에서 더하거나 뺍니다. 인증 설정은 받지 않습니다(플랫폼 JWT로 고정).
   - `accessScope`(필수)는 운영(공개) 주소를 열 공개 범위입니다([공개 범위](#공개-범위-구현-계약-s15p31a406-418)). 공개 요청마다 새로 고르며 이전 요청 값을 자동으로 채우지 않습니다. 없으면 400 `error.fields`의 `accessScope`: 필수 값입니다. 사내 전체(`companyWide`)·부서(`departments`)·사용자(`memberIds`)를 함께 고를 수 있고, 셋 다 비면 `accessScope`: 공개 범위를 하나 이상 고르세요. 부서는 앞뒤 공백과 중복을 지우고 1~100자·최대 50개이며 활동 중인 회원의 부서(SCOPE-01)여야 합니다(아니면 `accessScope.departments`). 사용자는 중복을 지우고 최대 200명이며 활동 중인 회원이어야 합니다(아니면 `accessScope.memberIds`). 모두 400 ERR-COMMON-01입니다.
-  - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "accessScope", "requestedAt" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~04)에 그대로 씁니다.
+  - 승인 대기 요청이 이미 있으면 ERR-DEP-03입니다. 응답은 `{ "data": { "publishRequestId": 12, "projectId", "status": "PENDING", "imageName", "dataSourceIds", "accessScope", "requestedAt", "ragResult" } }`이며, `publishRequestId`를 공개 요청 상세(DEP-14)와 승인 API(APR-02~04)에 그대로 씁니다.
+  - `ragResult`는 기획서 보안 검사 요약 `{ "status": "PASS" | "FAIL", "failedFeatures": [{ "name", "verdict", "description", "suggestion", "citations" }] }`이고 RAG가 꺼져 있으면 `null`입니다. `FAIL`이어도 요청은 접수된 것이며, AI 도구와 포털은 `failedFeatures`를 「승인자가 함께 볼 항목」으로 요청자에게 알립니다([공개 요청 보안 검사](#공개-요청-보안-검사-dep-02-s15p31a406-489)). DEP-14 응답에도 같은 모양의 `ragResult`가 있습니다.
+  - 요청을 저장한 뒤 Trivy 보안 검사 Job을 실행합니다(`trivy_result`는 비운 채, 결과는 승인자가 APR-02로 봄). 실행하지 못해도 요청은 그대로입니다([공개 요청 Trivy 검사](#공개-요청-trivy-검사-hook-05-apr-06-s15p31a406-76)).
   - 「앱 전용 DB」 데이터 소스가 든 요청은 승인 때 공개 DB를 새로 만들므로, 앱 DB 공간이 모자라면 요청을 저장하기 전에 ERR-ADB-01(409)로 거절합니다(ADR 0035 13절 1차 차단, S15P31A406-346). 앱 DB 기능이 꺼진 서버는 보지 않습니다.
+  - 앱 전용 DB를 켠 앱(DEP-01 `appDatabase: true`)은 `dataSourceIds`에 「앱 전용 DB」가 없어도 요청에 넣습니다. 심사한 pod가 테스트 DB를 쓰므로, 빠지면 승인이 공개 DB 전환 없이 테스트 DB째 공개해 공개 pod가 공용 데이터·Athena 값을 받지 못하기 때문입니다(S15P31A406-511). 응답의 `dataSourceIds`에도 들어갑니다.
 - 앱 행을 잠그고 확인하므로 DEP-01, DEP-02, 웹훅(HOOK-01)이 같은 앱에 동시에 들어와도 규칙이 지켜집니다. DB에도 앱마다 승인 대기 요청을 하나로 막는 부분 UNIQUE 인덱스(`uk_publish_request_app_pending`)가 있습니다.
 - 심사 요청 전에 시작한 개발 배포가 심사 도중 끝나면, 웹훅은 그 이미지를 개발 배포 이미지로 기록하지 않습니다. 심사 대상이 바뀌지 않게 하기 위해서이며, 새 이미지를 올리려면 심사를 취소하고 다시 배포합니다.
-- 운영 관리 작업이 진행 중일 때 끝난 빌드는 이미지를 기록·배포하지 않습니다. 중단 완료 뒤 담당자가 새로 요청한 확인용 배포는 허용하며 앱은 STOPPED로 유지하고 확인용 주소만 엽니다(S15P31A406-399). 관리자 중단 앱의 복구에는 중단 뒤 성공한 확인용 배포가 필요합니다. Jenkins 대기열만 취소한 경우에는 완료 웹훅이 없으므로 중단 절차가 BUILDING을 CANCELED로 정리합니다(ADR 0050).
+- 운영 관리 작업이 진행 중일 때 끝난 빌드는 이미지를 기록·배포하지 않습니다. 중단 완료 뒤 담당자가 새로 요청한 확인용 배포는 허용하며 앱은 STOPPED로 유지하고 확인용 주소만 엽니다(S15P31A406-399). 관리자 중단 앱의 복구에는 중단 뒤 성공한 확인용 배포가 필요합니다. Jenkins 대기열만 취소한 경우에는 완료 웹훅이 없으므로 중단 절차가 BUILDING을 CANCELED로 정리합니다(ADR 0051).
 
 #### 확인용 배포 상태·취소·빌드 로그 구현 계약 (S15P31A406-290)
 
@@ -488,13 +491,15 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
 
 #### 실패 사유 조회 (DEP-09, S15P31A406-169)
 
-응답 `data`는 deploymentId, status, failedStage, failures[], truncated, platformFailure입니다. 개발 규칙과 Jenkins 검사는 별개라 규칙 버전(`policySetVersion`)은 없습니다(ADR 0040). 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/TEST/PUSH_IMAGE/DEPLOY_DEV/PLATFORM), 한국어 label을 함께 반환합니다.
+응답 `data`는 deploymentId, status, failedStage, failures[], truncated, platformFailure, warnings[], warningCount입니다. 개발 규칙과 Jenkins 검사는 별개라 규칙 버전(`policySetVersion`)은 없습니다(ADR 0040). 실패 항목은 ruleId(없으면 null), title, location({path,line} 또는 null), detail(검사 원문, 최대 4,000자), fixRequest(플랫폼이 만든 수정 요청), secretExposed를 담습니다. 실패가 아니면 빈 failures, 결과 파일이 없는 실패는 단계 단위 안내를 반환합니다. 최대 50개이며 초과는 truncated입니다. G-01 원문은 숨기고 이미 push된 비밀정보는 키 폐기·재발급을 안내합니다. 위치가 없는 G-07(기반 이미지 OS 패키지의 취약점)은 코드를 고치지 말고 플랫폼 관리자에게 기반 이미지 갱신을 요청하라고 안내합니다. 단계에는 기존 name과 고정 key(VERIFY/BUILD/LINT/TEST/PUSH_IMAGE/SECURITY_SCAN/DEPLOY_DEV/PLATFORM), 한국어 label(`규칙 검증`·`빌드`·`Lint 검사`·`테스트`·`이미지 저장`·`보안 검사`·`개발 배포`·`플랫폼 처리`)을 함께 반환합니다.
+
+**경고(S15P31A406-76, [ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md))**: `warnings[]`는 빌드를 막지 않은 검사 결과(Lint 경고와 줄 단위 Lint 끄기 주석, MEDIUM 이하·고칠 버전이 없는 취약점, 확실하지 않은 개인정보 모양, 취약점 DB 갱신 실패)입니다. 항목은 실패 항목과 같은 모양이고 최대 50개입니다. `warningCount`는 결과 파일의 전체 경고 건수입니다(Jenkins는 결과 파일에 앞 100건만 남김). 빌드가 성공해도 경고가 있을 수 있습니다. fixRequest는 Jenkins 문구가 아니라 「규칙을 확인하고 사용자가 원할 때만 고쳐라, 배포를 막지 않는다」는 플랫폼 안내입니다. DEP-06은 `warningCount`만 줍니다.
 
 #### 플랫폼 쪽 실패 구분 (DEP-06·DEP-09, S15P31A406-243)
 
 앱 단계가 모두 끝난 뒤 플랫폼 쪽 처리(결과 알림 웹훅 등)가 실패해 Jenkins가 빌드를 실패로 끝내면, 앱 코드 문제가 아니라고 알립니다. 새 판정 기록을 두지 않고 이미 읽는 Jenkins 빌드 기록과 결과 파일(pipeline-result.json)로 정합니다.
 
-- **판정 기준**: 배포 상태가 `FAILED`이고, 결과 파일이 있고, 결과 파일의 앱 단계(`Verify`, `Build`, `Test`, `Push Image`)가 모두 `SUCCESS`이며 실패·중단된 단계와 실패 항목(`failures`)이 없으면 플랫폼 쪽 실패입니다.
+- **판정 기준**: 배포 상태가 `FAILED`이고, 결과 파일이 있고, 결과 파일의 앱 단계(`Verify`, `Build`, `Lint`, `Test`, `Push Image`, `Security Scan`)가 모두 `SUCCESS`이며 실패·중단된 단계와 실패 항목(`failures`)이 없으면 플랫폼 쪽 실패입니다. Lint·Security Scan이 생기기 전(S15P31A406-76) 결과 파일은 두 단계가 없어도 나머지 네 단계가 모두 성공이면 같은 판정입니다.
 - 앱 단계가 하나라도 실패·중단됐거나, 결과 파일이 없거나, 단계가 빠져 판정할 수 없거나, 상태가 `CANCELED`면 지금처럼 응답합니다(`platformFailure: false`).
 - **DEP-06**: `platformFailure: true`를 더하고, 마지막 단계로 `Platform`(key `PLATFORM`, label `플랫폼 처리`, `FAILURE`)을 붙이며 `failedStage`를 `Platform`으로 둡니다. 다른 경우 `platformFailure`는 `false`이고 기존 필드의 의미는 그대로입니다.
 - **DEP-09**: 같은 `platformFailure`, `failedStage`를 담고, 실패 항목은 코드 수정 대신 다시 요청·문의를 안내합니다. 빌드 로그 원문은 담지 않습니다.
@@ -510,8 +515,10 @@ S3 호환 저장소의 고정 위치 `rules/`에 지금 규칙 한 벌만 둡니
     "stages": [
       { "name": "Verify", "key": "VERIFY", "label": "규칙 검증", "status": "SUCCESS", "durationMs": 21000 },
       { "name": "Build", "key": "BUILD", "label": "빌드", "status": "SUCCESS", "durationMs": 48000 },
+      { "name": "Lint", "key": "LINT", "label": "Lint 검사", "status": "SUCCESS", "durationMs": 7000 },
       { "name": "Test", "key": "TEST", "label": "테스트", "status": "SUCCESS", "durationMs": 15000 },
       { "name": "Push Image", "key": "PUSH_IMAGE", "label": "이미지 저장", "status": "SUCCESS", "durationMs": 9000 },
+      { "name": "Security Scan", "key": "SECURITY_SCAN", "label": "보안 검사", "status": "SUCCESS", "durationMs": 12000 },
       { "name": "Platform", "key": "PLATFORM", "label": "플랫폼 처리", "status": "FAILURE", "durationMs": null }
     ]
   }
@@ -625,20 +632,22 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | MCP Tool | 설명 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | DEP-01 | 개발 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/dev` | 소유자 | 필수 | `request_dev_deploy` | 브랜치/커밋을 지정해 개발 배포를 요청하고 Jenkins 파이프라인(검사→빌드→테스트→아티팩트 저장→개발 배포)을 시작한다. 승인 대기 중인 공개 심사가 있으면 거절한다(ERR-DEP-08). 개발 규칙은 읽지 않는다(ADR 0040). `appDatabase`로 앱 전용 DB(테스트 DB)를 켜고 끈다. 켜진 앱은 확인용 배포마다 테스트 DB를 공개 데이터로 새로 만들고 지금 테스트 DB의 데이터는 지워진다(MCP 설명에도 적음). 공간이 모자라면 ERR-ADB-01, 백엔드 없는 앱은 ERR-ADB-09, 공개 DB가 있는데 끄면 ERR-ADB-10, 준비되지 않은 서버는 ERR-ADB-11, 배포할 커밋의 `gscode.yaml`에 `capabilities: [app-db-migrate-only]`가 없으면 ERR-ADB-13([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). body: gitRef, appDatabase |
-| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). 저장하면 같은 트랜잭션에서 모든 관리자에게 플랫폼 알림(`「{앱}」 공개 요청`, 중단된 앱은 `「{앱}」 복구 요청`, 링크 `/approvals/{publishRequestId}`)을 남기고, 커밋된 뒤 Teams 운영 채널에 게시한다(S15P31A406-444). body: imageName, changeLog, dataSourceIds, accessScope 거버넌스 RAG가 켜져 있으면 요청을 저장하기 전에 공개할 이미지를 빌드한 커밋의 `PLAN.md`를 보안 검사한다([공개 요청 보안 검사](#공개-요청-보안-검사-dep-02-s15p31a406-489)). `FAIL`이면 요청을 저장하지 않고 ERR-RAG-05, 판정하지 못하면 ERR-RAG-06이다. |
+| DEP-02 | 공개 배포 요청 | POST | `/api/v1/projects/{projectId}/deployments/release` | 소유자 | 필수 | `request_release_deploy` | 개발 환경에서 확인한 버전과 사용 데이터를 입력해 공개 배포를 요청한다. 심사 대상은 지금 떠 있는 개발 pod의 이미지다. 업데이트를 포함한 모든 공개 배포는 승인을 거친다. 앱마다 승인 대기 중인 요청은 하나뿐이다(ERR-DEP-03). 공개 범위(`accessScope`)는 요청마다 새로 고르고 하나 이상 필수다(MCP 설명에도 적음, S15P31A406-418). 공개된 버전과 같은 버전도 공개 범위·사용 데이터를 바꾸거나 중단된 앱을 다시 운영하려고 요청할 수 있다(MCP 설명에도 적음, S15P31A406-423). 저장하면 같은 트랜잭션에서 모든 관리자에게 플랫폼 알림(`「{앱}」 공개 요청`, 중단된 앱은 `「{앱}」 복구 요청`, 링크 `/approvals/{publishRequestId}`)을 남기고, 커밋된 뒤 Teams 운영 채널에 게시한다(S15P31A406-444). body: imageName, changeLog, dataSourceIds, accessScope 거버넌스 RAG가 켜져 있으면 요청을 저장하기 전에 공개할 이미지를 빌드한 커밋의 `PLAN.md`를 보안 검사한다([공개 요청 보안 검사](#공개-요청-보안-검사-dep-02-s15p31a406-489)). `FAIL`이어도 요청을 저장하고 결과를 남기며 응답의 `ragResult`로 알린다(MCP 설명에도 적음). 판정하지 못하면 ERR-RAG-06이다. 저장한 뒤 Trivy 보안 검사 Job을 실행한다([공개 요청 Trivy 검사](#공개-요청-trivy-검사-hook-05-apr-06-s15p31a406-76)). |
 | DEP-03 | 내 배포 요청 현황 | GET | `/api/v1/deployments?projectId={}&type={}&status={}&page={}&size={}` | 로그인 | 필수 | `list_my_deployments` | 쿼리: type(dev/release), status(진행 중/승인 대기/승인/보완 요청/실패). 항목마다 `type`과 `deploymentId`(dev) 또는 `publishRequestId`(release)를 담는다. |
 | DEP-04 | 개발 배포 상세 | GET | `/api/v1/deployments/{deploymentId}` | 로그인 | 필수 | `get_deployment` | 개발 배포 한 건의 요청 정보(브랜치·커밋, 요청자, 일시), 현재 상태, 개발 배포 주소를 조회한다. |
 | DEP-05 | 공개 배포 요청 취소 | POST | `/api/v1/publish-requests/{publishRequestId}/cancel` | 요청자 | 선택 | `cancel_publish_request` | 승인 전인 공개 배포 요청을 사유 없이 취소한다. 심사 중에 다시 개발 배포하려면 먼저 심사를 취소한다. |
-| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·테스트·이미지 저장·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 앱 단계가 모두 성공했는데 빌드가 실패하면 플랫폼 쪽 실패로 보고 `platformFailure: true`, `failedStage: "Platform"`을 준다([플랫폼 쪽 실패 구분](#플랫폼-쪽-실패-구분-dep-06dep-09-s15p31a406-243)). 앱 전용 DB를 쓰는 최근 배포는 테스트 DB 단계(`database`, 단계 `App Database`)와 마이그레이션 걸린 시간·30초 경고를 준다([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
+| DEP-06 | 파이프라인 진행 상황 | GET | `/api/v1/deployments/{deploymentId}/pipeline` | 로그인 | 필수 | `get_pipeline_status` | 배포 상태(`QUEUED`, `IN_PROGRESS`, `SUCCEEDED`, `FAILED`, `CANCELED`)와 검증·빌드·Lint·테스트·이미지 저장·보안 검사·개발 배포 단계별 결과, 소요 시간, 처음 실패한 단계, 빌드를 막지 않은 경고 건수(`warningCount`, 내용은 DEP-09)를 조회한다. 개발 배포 전 단계는 Jenkins 빌드 기록에서, 개발 배포 단계는 Argo CD에서 읽는다. Argo CD가 그 배포의 커밋 이후로 동기화(Synced)하고 앱이 Healthy이면 `SUCCEEDED`, release(pod)가 Degraded이거나 커밋 뒤 10분 안에 Healthy가 되지 않으면 `FAILED`다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 반영 중인 개발 배포 단계의 상태는 `IN_PROGRESS`다. 배포 정의를 커밋하지 않은 성공 빌드(공개 심사 중에 끝난 빌드 등)는 `SUCCEEDED`이고 개발 배포 단계는 `NOT_RUN`이며, 다음 개발 배포로 바뀐 배포는 커밋까지 됐으므로 `SUCCEEDED`로 본다. 배포 정의 저장소나 Argo CD 설정이 없으면 Jenkins 결과만 본다. 앱 단계가 모두 성공했는데 빌드가 실패하면 플랫폼 쪽 실패로 보고 `platformFailure: true`, `failedStage: "Platform"`을 준다([플랫폼 쪽 실패 구분](#플랫폼-쪽-실패-구분-dep-06dep-09-s15p31a406-243)). 앱 전용 DB를 쓰는 최근 배포는 테스트 DB 단계(`database`, 단계 `App Database`)와 마이그레이션 걸린 시간·30초 경고를 준다([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). 단계별 결과는 파이프라인이 끝난 뒤에 채운다. 실시간 스트림(SSE)은 두지 않는다([ADR 0010](adr/0010-jenkins-build-record-dispatch-job.md)). |
 | DEP-08 | 검사 결과 조회 | GET | `/api/v1/deployments/{deploymentId}/checks` | 로그인 | 필수 | `get_check_results` | Lint·SonarQube·Trivy·템플릿 형식 검사·배포 전 체크리스트 결과와 AI 코드 검수 결과(참고용)를 조회한다. |
-| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. 플랫폼 쪽 실패(`platformFailure: true`)면 코드 수정 대신 다시 요청하고 계속되면 플랫폼 관리자에게 문의하도록 안내한다. 테스트 DB 단계 실패는 그 사유(마이그레이션 실패면 Flyway 로그 끝부분, 비밀값 가림)를 실패 항목으로 준다. |
+| DEP-09 | 실패 사유 조회 | GET | `/api/v1/deployments/{deploymentId}/failure` | 로그인 | 필수 | `get_failure_reason` | 실패한 단계와 사유, 수정 힌트를 반환한다. MCP 도구가 같은 응답으로 AI 도구에서 바로 수정하게 한다. 플랫폼 쪽 실패(`platformFailure: true`)면 코드 수정 대신 다시 요청하고 계속되면 플랫폼 관리자에게 문의하도록 안내한다. 테스트 DB 단계 실패는 그 사유(마이그레이션 실패면 Flyway 로그 끝부분, 비밀값 가림)를 실패 항목으로 준다. 빌드를 막지 않은 경고(Lint 경고, MEDIUM 이하 취약점 등)는 `warnings`·`warningCount`로 함께 준다(성공한 빌드도, [실패 사유 조회](#실패-사유-조회-dep-09-s15p31a406-169)). |
 | DEP-10 | 빌드 로그 조회 | GET | `/api/v1/deployments/{deploymentId}/logs` | 소유자, 관리자 | 필수 | `get_build_logs` | 빌드의 전체 로그를 Jenkins `consoleText`에서 읽어 `{ "deploymentId", "buildNumber", "log", "truncated" }`로 반환한다. 단계별로 나누지 않고, 뒷부분 512KiB만 준다(`truncated`). 흔한 형식의 비밀값을 한 번 더 가린다. 포털은 확인용 배포가 실패하면 [오류] 버튼으로 이 로그를 창에 보여 준다. 진행 중인 로그를 실시간으로 보내지 않는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | DEP-11 | 배포 이력 조회 | GET | `/api/v1/projects/{projectId}/deployments?page={}&size={}` | 로그인 | 필수 | | 배포 이력(버전, 요청 현업자, 승인자, 일시, 결과)을 조회한다. |
 | DEP-12 | 버전 목록 | GET | `/api/v1/projects/{projectId}/versions` | 소유자, 관리자 | 필수 | `list_rollback_versions` | 롤백(DEP-13) 대상을 고른다. 지금 공개 버전을 뺀 최근 승인 버전(승인된 공개 요청의 산출물, 최대 5개)마다 되돌릴 수 있는지와 까닭, 앱 DB를 쓰는 앱은 그 버전이 쓰던 공개 DB 백업 일시를 주고, 가장 최근 롤백(진행 상황)도 준다([공개 버전 롤백](#공개-버전-롤백-dep-1213-s15p31a406-56351)). 공개 배포 요청은 지금 개발 환경의 이미지만 받으므로 버전을 고르지 않는다. |
 | DEP-13 | 롤백 | POST | `/api/v1/projects/{projectId}/rollback` | 소유자, 관리자 | 선택 | `rollback_project` | 운영 중인 서비스의 공개 주소를 최근 5개 승인 버전 중 하나로 되돌린다(202, 비동기). 되돌릴 산출물로 release를 새로 띄운 뒤 주소를 바꾸고, 앱 DB를 쓰는 앱은 그 버전이 쓰던 공개 DB 백업을 복원해 함께 되돌린다(그 뒤 데이터는 사라짐). 데이터가 사라질 수 있어 앱 DB를 쓰는 앱은 사용자 확인(`confirmDataLoss: true`)이 없으면 400(ERR-COMMON-01)이고, MCP 도구는 사용자 확인을 받은 뒤 부른다. 진행 중이면 ERR-DEP-17, 운영 중이 아니거나 공개 심사·확인용 배포 중이면 ERR-DEP-18, 고를 수 없는 버전이면 ERR-DEP-19, 앱 DB 공간이 모자라면 ERR-ADB-01([공개 버전 롤백](#공개-버전-롤백-dep-1213-s15p31a406-56351)). body: targetVersion(DEP-12의 publishRequestId), confirmDataLoss(앱 DB를 쓰는 앱은 true 필수) |
-| DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. 앱 DB를 쓰는 앱은 `PROMOTING`·`PROMOTION_FAILED`와 `promotionStep`·`promotionError`(MCP 설명에도 적음, [앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). |
+| DEP-14 | 공개 배포 요청 상세 | GET | `/api/v1/publish-requests/{publishRequestId}` | 로그인 | 필수 | `get_publish_request` | 공개 배포 요청의 내용(이미지, 변경 내용, 사용 데이터), 상태, 승인자 의견, 처리 일시, 공개 주소를 조회한다. 앱 DB를 쓰는 앱은 `PROMOTING`·`PROMOTION_FAILED`와 `promotionStep`·`promotionError`(MCP 설명에도 적음, [앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). 기획서 보안 검사 요약 `ragResult`(DEP-02와 같은 모양)도 담는다. |
 | DEP-15 | 공개 요청 변경 커밋 | GET | `/api/v1/projects/{projectId}/deployments/release/commits` | 소유자, 관리자 | 선택 | `list_release_commits` | 이전 공개 버전(처음 공개면 템플릿 Fork) 이후 이번에 공개할 확인용 버전까지의 커밋을 GitLab에서 읽는다. 공개 요청 화면(DEP-03)이 변경 내역 기본값을 채우고, AI 도구가 변경 내역을 쓸 때 참고한다. 머지 커밋은 빼고 최근 커밋부터 최대 50개를 준다([공개 요청 변경 커밋](#공개-요청-변경-커밋-dep-15-s15p31a406-247)). 공개된 버전과 같은 버전이면 빈 목록이다(MCP 설명에도 적음, S15P31A406-423). |
 | DEP-16 | 확인용 배포 취소 | POST | `/api/v1/deployments/{deploymentId}/cancel` | 소유자, 관리자 | 선택 | `cancel_dev_deploy` | 빌드 중인 확인용 배포의 Jenkins 실행을 멈추고 `CANCELED`로 둔다. 이미 끝났으면 멈추지 않고 실제 결과로 바로잡아 돌려준다(웹훅 누락 복구). 확인용 주소에 반영 중이면 ERR-DEP-12. 응답 `{ "deploymentId", "status" }`. 사용자 요청으로 추가한 기능이다(S15P31A406-290, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
+| DEP-17 | 확인용 배포 보안 검사 결과 | GET | `/api/v1/deployments/{deploymentId}/security-scan` | 소유자, 관리자 | 선택 | `get_dev_security_scan` | 확인용 배포 빌드의 Security Scan 단계가 남긴 Trivy 결과를 DEP-10과 같은 방식(Jenkins `consoleText` 뒷부분)으로 읽어 `{ "deploymentId", "buildNumber", "state", "result" }`로 반환한다. `state`는 `RUNNING`·`DONE`·`NOT_RUN`·`UNAVAILABLE`, `result`는 공개 요청의 `trivy_result`와 같은 모양이다. 포털은 앱 상세의 확인용 배포 단계에서 [보안 검사] 창으로 보여 준다([구현 계약](#확인용-배포공개-요청-보안-검사-결과-dep-1718)). |
+| DEP-18 | 공개 요청 보안 검사 결과 | GET | `/api/v1/publish-requests/{publishRequestId}/security-scan` | 요청자, 소유자, 승인자, 관리자 | 선택 | `get_publish_security_scan` | 공개 요청 때 다시 돌려 DB(`publish_request.trivy_result`)에 남긴 Trivy 결과를 `{ "publishRequestId", "projectId", "requestStatus", "state", "result" }`로 반환한다. 승인자가 APR-02에서 보는 결과와 같고 Jenkins 빌드 주소만 뺀다. 포털은 공개 요청 현황 화면에 보여 준다([구현 계약](#확인용-배포공개-요청-보안-검사-결과-dep-1718)). |
 | ENV-01 | 환경 변수·비밀정보 목록 조회 | GET | `/api/v1/projects/{projectId}/env` | 소유자, 관리자 | 선택 | `get_env_variables` | 앱 환경 변수와 다시 뜰 환경(`runningEnvs`)을 이름 순으로 조회한다. 비밀정보는 `value`가 `null`이다(쓰기 전용). 정적 앱은 ERR-ENV-01([구현 계약](#환경-변수비밀정보-구현-계약-env-0104-s15p31a406-115)). |
 | ENV-02 | 환경 변수·비밀정보 등록·수정·삭제 | PATCH | `/api/v1/projects/{projectId}/env` | 소유자 | 선택 | | 포털 전용. 여러 변수를 한 번에 등록·수정·삭제한다. 값은 Parameter Store(비밀정보 SecureString)에 두고, 떠 있는 확인용·공개 release에 이름·버전을 커밋해 실행할 때 Kubernetes Secret으로 넣는다. ENV-01과 같은 본문으로 응답한다. 비밀정보 값을 받으므로 MCP로 열지 않는다. body: variables(key, value, secret, delete) |
 | ENV-03 | 일반 환경 변수 등록·수정 | PUT | `/api/v1/projects/{projectId}/env/{key}` | 소유자 | 선택 | `set_env_variable` | AI 도구용. 일반 값 하나를 등록하거나 고친다. 비밀정보로 보이는 이름이나 이미 비밀정보인 이름은 ERR-ENV-03. ENV-01과 같은 본문으로 응답한다. body: value |
@@ -651,6 +660,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | HOOK-01 | Jenkins 웹훅 수신 | POST | `/api/v1/webhooks/jenkins` | 내부 | 필수 | 파이프라인이 끝나면 결과를 받아 성공한 빌드의 이미지(digest 참조)를 앱의 개발 배포 이미지로 기록하고, 배포 정의 저장소에 release와 개발 주소를 커밋한 뒤 알림을 보낸다(알림은 S15P31A406-78). 최근 확인용 배포의 상태를 빌드 결과로 바꾼다(실패 `FAILED`, 중단 `CANCELED`, 성공 `DEPLOYING`, 반영 알림을 받지 않으면 `SUCCEEDED`). 앱 환경 변수 목록을 읽지 못하거나 배포 정의 저장소 호출이 실패하면(ERR-COMMON-07) 다시 보내도 해결되지 않으므로 이미지를 기록하지 않고 확인용 배포를 플랫폼 실패(`FAILED`, DEP-06·DEP-09 `platformFailure`)로 끝낸 뒤 204로 응답해 Jenkins가 다시 보내지 않게 한다(S15P31A406-371, [구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). 그 밖의 처리 오류(DB 등)는 오류로 응답해 Jenkins가 다시 보낸다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). digest가 없는 이미지는 기록만 하고 커밋하지 않는다. 앱 전용 DB를 켠 앱은 커밋하지 않고 `DEPLOYING`으로 바로 응답한 뒤 테스트 DB를 비동기로 준비하고 커밋한다([확인용 배포 테스트 DB](#확인용-배포-테스트-db-dep-010609-s15p31a406-346)). 단계별 이벤트는 받지 않는다. 플랫폼 JWT 대신 `X-GSCode-Webhook-Token` 헤더로 인증한다([본문](../../../infra/jenkins/README.md#웹훅-본문-hook-01)). |
 | HOOK-02 | GitLab 웹훅 수신 | POST | `/api/v1/webhooks/gitlab` | 내부 | 선택 | GitLab 푸시·MR 이벤트를 받아 브랜치·커밋 정보를 갱신한다. |
 | HOOK-03 | 썸네일 촬영 결과 수신 | PUT | `/api/v1/webhooks/thumbnails` | 내부 | 선택 | Jenkins 썸네일 촬영 Job(gscode-thumbnail)이 찍은 확인용 주소의 첫 화면을 `multipart/form-data`(`projectId`, `requestId`, `file`)로 받아 자동 썸네일(`thumbnails/<프로젝트 ID>/auto-<UUID>.webp`, JPEG면 `.jpg`)로 등록한다(204). 형식·크기는 PROJ-13과 같다(ERR-PROJ-09·10). 직접 올린(`manual-`) 썸네일이 있거나(단, PROJ-15로 요청한 결과는 요청 뒤 썸네일이 그대로면 바꾼다), 배포 ID의 프로젝트가 다르거나, 앱이 없으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 촬영 흐름은 [ADR 0029](adr/0029-thumbnail-capture-token-playwright.md). |
+| HOOK-05 | 공개 요청 보안 검사 결과 수신 | PUT | `/api/v1/webhooks/security-scans` | 내부 | 필수 | Jenkins 보안 검사 Job(`gscode-security-scan`)이 공개 요청의 Trivy 결과를 JSON으로 보낸다(S15P31A406-76, [공개 요청 Trivy 검사](#공개-요청-trivy-검사-hook-05-apr-06-s15p31a406-76)). `publish_request.trivy_result`가 비어 있을 때만 기록하고(먼저 온 결과가 남음), 공개 요청이 없거나 이미 결과가 있으면 바꾸지 않고 204로 받아 다시 보내지 않게 한다. HOOK-01과 같은 `X-GSCode-Webhook-Token` 헤더로 인증한다(ERR-HOOK-01). 본문이 형식에 맞지 않으면 ERR-COMMON-01. |
 | HOOK-04 | Argo CD 웹훅 수신 | POST | `/api/v1/webhooks/argocd` | 내부 | 필수 | Argo CD Notifications가 사용자 앱 Application이 동기화·Healthy가 되거나 Degraded가 되면 보낸다. 반영 중인 최근 확인용 배포의 release·주소 Application이면 DEP-06과 같은 판정으로 `SUCCEEDED`·`FAILED`로 바꾼다. 커밋 직후의 일시적인 Degraded로는 실패를 확정하지 않고(release는 유예 5분, 주소는 시간 초과 10분), 반영 판정으로 실패한 최근 배포가 나중에 반영되면 `SUCCEEDED`로 바로잡는다(S15P31A406-372). Jenkins 웹훅과 다른 토큰(`ARGOCD_WEBHOOK_TOKEN`)을 `X-GSCode-Webhook-Token` 헤더로 받는다([구현 계약](#확인용-배포-상태취소빌드-로그-구현-계약-s15p31a406-290)). |
 | INT-01 | 앱 배포 정보(운영 관리용) | GET | `/internal/v1/projects/deploy-info?projectIds={}` | 내부(운영 관리 서비스 토큰) | 필수 | 앱들(1~100개)의 환경별 마지막 배포 시각과 pod 하나의 리소스 상한을 한 번에 준다. 운영(PROD)은 마지막 공개 승인 시각, 개발(DEV)은 시각을 기록하지 않아 `null`이다. 상한은 백엔드가 있는 앱(`FE_BE`·`FE_BE_DB`)만 앱 차트 기본값(`gscode.app-resources`, 500m·512Mi)이고 나머지는 `null`. 없는 앱은 목록에서 빠진다(S15P31A406-237). |
 | INT-02 | 담당 현업자 변경(운영 관리용) | PATCH | `/internal/v1/projects/{projectId}/owner` | 내부(운영 관리 서비스 토큰) | 선택 | 본문 `{ "ownerId" }`. 운영 관리 OPS-12가 부르는 PROJ-06 내부 경로로, 앱 행을 잠그고 새 담당자를 GitLab 저장소에 Developer로 초대한 뒤 담당자를 바꾼다(204). 이미 그 담당자면 아무것도 하지 않는다(멱등). 이전 담당자 권한 회수는 후속(ADR 0018). 없거나 폐기된 앱 404(ERR-PROJ-01), 없는 회원·퇴사자 400(ERR-COMMON-01, `fields: ownerId`), GitLab 초대 실패 502(ERR-COMMON-07, 담당자를 바꾸지 않음) |
@@ -745,29 +755,42 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 - 판정은 승인과 보완 요청 두 가지입니다. 반려(옛 APR-05 `POST /api/v1/approvals/{publishRequestId}/reject`)는 사용자 결정으로 없앴고(2026-10-27, S15P31A406-289), 그 경로는 다른 없는 API처럼 ERR-COMMON-04(404)입니다. `publish_request_status`의 `REJECTED`는 지난 기록을 보여 주려고 남겨 두며 새로 만들지 않습니다. 목록(APR-01)·상세(APR-02, DEP-14)·PROJ-02 `latestReview`·PROJ-08은 지난 `REJECTED` 요청을 그대로 돌려줍니다.
 - 승인 대기(`PENDING`)인 요청만 처리합니다. 판정에 따라 `APPROVED`, `CHANGE_REQUIRED`로 바꾸고 승인자(`reviewer_id`), 의견(`reviewer_comment`), 처리 일시(`closed_at`)를 남깁니다. 이미 처리됐거나 취소된 요청은 ERR-APR-01(409)입니다. 여러 승인자가 동시에 처리해도 하나만 성공합니다.
 - 두 API 모두 본문은 `{ "reason": "..." }`(2000자 이하)이고 의견으로 저장합니다. 보완 요청은 필수(없거나 공백이면 ERR-APR-02), 승인은 본문을 생략할 수 있습니다.
+- **승인 조건(ADR 0047 결정 4)**: 승인(APR-03)은 `trivy_result.status`가 `PASS`·`WARN`·`FAIL`이고, 거버넌스 RAG가 켜져 있으면 `rag_result`가 있을 때만 받습니다. Trivy 결과가 없거나(검사 중) `ERROR`이거나, RAG가 켜졌는데 RAG 결과가 없으면 ERR-APR-03(409)입니다. 결과가 `FAIL`이어도 결과가 있으면 승인할 수 있습니다(승인자 판단). 보완 요청(APR-04)은 결과와 관계없이 받습니다. 요청 행을 잠근 뒤 확인하므로 보안 검사 다시 하기(APR-06)·결과 수신(HOOK-05)과 겹쳐도 하나만 반영됩니다.
 - 응답은 200 `{ "data": { "publishRequestId", "projectId", "status", "reviewer": { "memberId", "name" }, "reviewerComment", "closedAt" } }`입니다.
 - 승인하면 같은 트랜잭션에서 앱을 운영 중(`app.status = OPERATING`)으로, 공개 이미지(`app.deploy_image_name`)를 요청의 `image_name`으로 바꿉니다. 보완 요청은 앱을 바꾸지 않습니다.
 - 승인이 커밋되면(앱 DB 공개 승인 전환은 `APPROVED`로 끝날 때) 승인한 ECR 산출물에 `release-{publishRequestId}` 태그를 하나 더 붙입니다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md#갱신-2026-11-03-공개-승인-이미지-태그-구현), S15P31A406-445). ECR 수명 주기 정책이 이 이미지를 지우지 않아 롤백(DEP-12·13)할 수 있습니다. 응답 전에 기다리지 않고, 붙이지 못해도 승인 결과는 그대로입니다(배포 플랫폼이 나중에 다시 붙임). ECR이 아닌 산출물(로컬 Harbor)은 건너뜁니다.
 - 아직 하지 않는 일: 공개 주소 라우팅 변경과 이전 운영 pod 삭제(배포 정의 구조가 정해지면 연결, 실패하면 승인을 되돌리고 ERR-COMMON-07), 운영 데이터 읽기 전용 계정 발급([S15P31A406-116](https://ssafy.atlassian.net/browse/S15P31A406-116)).
 
+#### 공개 승인 비동기 반영
+
+승인(APR-03)은 판정만 바로 저장하고 202로 답합니다(S15P31A406-512). 앱 DB 전환이 없는 승인도 배포 정의 저장소 커밋(승격, 공용 데이터 `sharedData`, Athena `dataLake`)이 하나에 몇 초씩 걸려, 요청 안에서 기다리면 포털의 제한 시간(12초)을 넘겼기 때문입니다. 앱 전용 DB를 쓰는 앱은 [앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)을 따릅니다.
+
+- **APR-03 응답**: 202 Accepted와 `status: "PROMOTING"`(승인됨·공개 전환 중), `promotionStep: "SWITCH_ROUTE"`입니다. 승인자·의견·`closedAt`(승인한 일시)은 이때 남깁니다. 보안 검사 결과(ERR-APR-03), 운영 관리 정리 중(ERR-SVC-01), Athena·오브젝트 스토리지 세션 정책 상한(ERR-DS-05), 새 버전이면 개발 주소의 release가 심사한 이미지인지(ERR-DEP-09)는 저장하기 전에 확인해 바로 거절합니다.
+- **반영**: 승인이 커밋되면 작업 스레드가 앱·요청 행을 잠그고 앱을 `OPERATING`으로 바꾼 뒤, 새 버전이면 공개 주소를 승격하고(같은 버전이면 중단된 앱만 다시 켬) 공용 데이터·Athena·오브젝트 스토리지 권한을 반영합니다. 끝나면 `APPROVED`(`promotionStep`은 `null`), 승인 알림과 ECR `release-` 태그는 이 때입니다.
+- **실패**: 배포 정의 저장소·AWS·공용 데이터 DB 장애로 반영하지 못하면 승인을 되돌려 승인 대기(`PENDING`, 승인자·의견·`closedAt` 비움)로 돌립니다. 알림은 보내지 않고, 포털 승인 화면이 「승인을 반영하지 못해 승인 대기로 되돌렸습니다」를 보여 줍니다. 이미 커밋한 배포 정의는 남지만 같은 내용이면 다시 커밋하지 않으므로 승인자가 다시 승인하면 됩니다.
+- **중단 복구**: 배포 플랫폼이 반영 중에 다시 뜨면 이 요청(`PROMOTING`·`SWITCH_ROUTE`이고 공개 승인 전환이 만든 앱 DB가 없음)을 승인 대기로 되돌립니다.
+- **반영 중에 막는 일**: 앱 DB 공개 승인 전환과 같습니다(`PROMOTING`).
+
 #### 앱 DB 공개 승인 비동기 전환 (S15P31A406-347)
 
-앱 전용 DB를 쓰는 앱의 승인은 공개 DB를 새로 만들어 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 5·6·17절). 앱 DB 기능이 켜져 있고(`APP_DB_ENABLED`), `FE_BE` 앱이 「앱 전용 DB」 데이터 소스를 요청했을 때입니다. 공개된 버전과 같은 버전의 요청은 쓰고 있는 공개 DB가 있으면 전환하지 않습니다([같은 버전 공개 요청](#같은-버전-공개-요청-s15p31a406-423)). 그 밖의 앱은 위 계약 그대로 200입니다.
+앱 전용 DB를 쓰는 앱의 승인은 공개 DB를 새로 만들어 마이그레이션하는 비동기 작업입니다([ADR 0035](adr/0035-app-database-rds-iam-versioned-clone.md) 5·6·17절). 앱 DB 기능이 켜져 있고(`APP_DB_ENABLED`), `FE_BE` 앱이 「앱 전용 DB」 데이터 소스를 요청했을 때입니다. 공개된 버전과 같은 버전의 요청은 쓰고 있는 공개 DB가 있으면 전환하지 않습니다([같은 버전 공개 요청](#같은-버전-공개-요청-s15p31a406-423)). 그 밖의 앱은 [공개 승인 비동기 반영](#공개-승인-비동기-반영)입니다.
 
-- **공용 데이터(ADR 0041)**: 승인한 데이터 소스에 공용 데이터 DB 테이블이 있으면 공개 제한 계정 `app-<ID>.prod-rw`에 그 테이블의 읽기(`SELECT`) 권한을 주고 공개 release에 `sharedData`를 적습니다. 앱 DB 전환이 없는 승인은 같은 요청 안에서 하고, 공용 데이터 DB에 접속하지 못하면 ERR-COMMON-07(502)로 승인하지 않습니다. 앱 DB 전환은 `RESERVE_SPACE`에서 권한을 주고 `MIGRATE`에서 `database`와 함께 커밋하며, 실패하면 승인 전 권한으로 되돌립니다. 공개 pod가 새 값으로 다시 뜹니다.
+- **공용 데이터(ADR 0041)**: 승인한 데이터 소스에 공용 데이터 DB 테이블이 있으면 공개 제한 계정 `app-<ID>.prod-rw`에 그 테이블의 읽기(`SELECT`) 권한을 주고 공개 release에 `sharedData`를 적습니다. 앱 DB 전환이 없는 승인은 반영 작업에서 하고, 공용 데이터 DB에 접속하지 못하면 승인 대기로 되돌립니다. 앱 DB 전환은 `RESERVE_SPACE`에서 권한을 주고 `MIGRATE`에서 `database`와 함께 커밋하며, 실패하면 승인 전 권한으로 되돌립니다. 공개 pod가 새 값으로 다시 뜹니다.
 - **APR-03 응답**: 202 Accepted와 `status: "PROMOTING"`(승인됨·공개 전환 중)입니다. 승인자·의견·`closedAt`(승인한 일시)은 이때 남깁니다. 승인하기 전에 1차 용량 확인(ERR-ADB-01)과 개발 주소의 release가 심사한 이미지인지(ERR-DEP-09)를 보고, 안 되면 승인하지 않습니다.
 - **전환 순서**(`promotionStep`): `RESERVE_SPACE`(새 공개 DB 예약, 2차 차단) → `LOCK_WRITES`(이전 공개 DB 쓰기 잠금, 읽기는 계속) → `CLONE`(새 공개 DB를 만들고 이전 공개 DB 복제, 첫 공개면 빈 DB) → `MIGRATE`(심사한 release의 DB를 새 공개 DB·`env: prod`로 커밋, PreSync Flyway Job) → `RESTART`(같은 이미지 pod가 공개 계정으로 다시 떠 Healthy) → `SWITCH_ROUTE`(새 공개 DB 사용, 공개 주소 전환, 앱을 `OPERATING`으로) → `UNLOCK_WRITES`(이전 공개 DB를 닫고 잠금 해제). 끝나면 `APPROVED`와 승인 알림(지금 APR-03 알림과 같음)이고, 이전 공개 DB는 S3 백업·검증 뒤 지우고 심사에 쓴 테스트 DB도 지웁니다. 마이그레이션·재시작은 단계마다 10분 제한입니다.
 - **실패**: `SWITCH_ROUTE` 전 단계가 실패하거나 시간을 넘으면 release를 테스트 DB로 되돌리고, 새 공개 DB를 지우고, 쓰기 잠금을 푼 뒤 `PROMOTION_FAILED`(승인되었으나 전환 실패로 거부됨)로 끝냅니다. 공개 pod·공개 DB와 확인용 pod·테스트 DB는 그대로이고, Flyway 트랜잭션은 롤백됩니다. `promotionStep`은 실패한 단계, `promotionError`는 사유(마이그레이션 로그 끝 100줄, 비밀값 가림)입니다. 같은 요청을 다시 시도하지 않고, 제작자가 고친 뒤 확인용 배포부터 다시 해 공개 요청을 새로 올립니다.
 - **실패 알림**: 요청자·앱 담당자(앱 상세 `/apps/{projectId}`)와 승인자(승인 상세 `/approvals/{publishRequestId}`)에게 플랫폼 알림을 남기고, 요청자·앱 담당자에게만 Outlook 메일로 보냅니다(S15P31A406-444). 제목은 `「{앱}」 승인되었으나 {마이그레이션 실패·새 버전 기동 실패·공개 DB 준비 실패}로 거부됨`입니다(`MIGRATE`는 마이그레이션, `RESTART`·`SWITCH_ROUTE`는 기동, 나머지는 공개 DB 준비).
-- **조회**: APR-01·02, DEP-14, PROJ-02 `latestReview`에 `status`(`PROMOTING`·`PROMOTION_FAILED`)와 `promotionStep`·`promotionError`가 나옵니다. 앱 DB가 없는 앱은 둘 다 `null`입니다.
+- **조회**: APR-01·02, DEP-14, PROJ-02 `latestReview`에 `status`(`PROMOTING`·`PROMOTION_FAILED`)와 `promotionStep`·`promotionError`가 나옵니다. 앱 DB 전환이 없는 승인은 반영 중에만 `promotionStep`이 `SWITCH_ROUTE`이고, 그 밖에는 둘 다 `null`입니다.
 - **전환 중에 막는 일**: 확인용 배포(ERR-DEP-08), 새 공개 요청(ERR-DEP-03), 요청 취소(ERR-DEP-05, 승인 대기가 아님), 프로젝트 삭제·이관(ERR-PROJ-07), 환경 변수 쓰기 ENV-02~04와 운영 관리 중지의 심사 취소 단계(INT, ERR-ADB-12).
 - **중단 복구**: 배포 플랫폼이 다시 뜨면 `PROMOTING` 요청을 찾아, `SWITCH_ROUTE` 전이면 위 실패 처리(사유: 배포 플랫폼 재시작)로 끝내고, 그 뒤면 남은 단계를 이어 가 승인으로 끝냅니다. 작업 스레드는 배포 플랫폼 pod마다 있어 복제 수 1을 전제로 합니다.
 
 #### 승인 목록·상세 구현 계약
 
 - APR-01·02는 승인자(`REVIEWER`)와 관리자(`ADMIN`)만 부를 수 있습니다(DB의 현재 역할로 확인, 아니면 403). 요청자는 공개 요청 상세(DEP-14)로 봅니다.
-- **APR-01** 쿼리: `status`(여러 개면 쉼표, 없으면 `PENDING`), `projectId`, `requesterId`(없으면 거르지 않음), `page`(1 이상, 기본 1), `size`(1~100, 기본 20). `PENDING`만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 줍니다. 응답은 `{ "data": [항목], "page", "totalCount" }`이고 항목은 `{ "publishRequestId", "projectId", "projectName", "imageName", "requester": { "memberId", "name" }, "firstRelease", "sameVersion", "newDataSourceCount", "status", "requestedAt", "reviewer", "reviewerComment", "closedAt" }`입니다.
-- **APR-02** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "imageName", "changeLog", "requester", "firstRelease", "sameVersion", "dataSources": [요청 데이터 소스], "accessScope": 공개 범위, "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "serviceUrl", "devServiceUrl" } }`입니다. 없는 요청은 ERR-DEP-01입니다.
+- **APR-01** 쿼리: `status`(여러 개면 쉼표, 없으면 `PENDING`), `projectId`, `requesterId`(없으면 거르지 않음), `page`(1 이상, 기본 1), `size`(1~100, 기본 20). `PENDING`만 고르면 오래 기다린 요청부터, 그 밖에는 최근에 처리한 요청부터 줍니다. 응답은 `{ "data": [항목], "page", "totalCount" }`이고 항목은 `{ "publishRequestId", "projectId", "projectName", "imageName", "requester": { "memberId", "name" }, "firstRelease", "sameVersion", "newDataSourceCount", "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "trivyStatus", "ragStatus" }`입니다. `trivyStatus`(`PASS`·`WARN`·`FAIL`·`ERROR`, 검사 중이면 `null`)와 `ragStatus`(`PASS`·`FAIL`, 없으면 `null`)는 보안 검사 결과의 상태만 담습니다.
+- **APR-02** 응답은 `{ "data": { "publishRequestId", "projectId", "projectName", "imageName", "changeLog", "requester", "firstRelease", "sameVersion", "dataSources": [요청 데이터 소스], "accessScope": 공개 범위, "status", "requestedAt", "reviewer", "reviewerComment", "closedAt", "serviceUrl", "devServiceUrl", "trivyResult", "ragResult", "approvalBlock" } }`입니다. 없는 요청은 ERR-DEP-01입니다.
+  - `trivyResult`는 저장한 Trivy 결과 전체(`status`, `scanId`, `scannedAt`, `trivyVersion`, `dbUpdatedAt`, `summary`, `findings`, `buildUrl`, `error`)이고 검사 중이면 `null`입니다. `ragResult`는 기획서 보안 검사 결과 전체(`status`, `checkedAt`, `commitSha`, `features`)이고 RAG가 꺼져 있었거나 이 기능 전의 요청이면 `null`입니다.
+  - `approvalBlock`은 심사 중인 요청을 지금 승인할 수 없는 까닭입니다. `TRIVY_RUNNING`(Trivy 결과 없음, 검사 중), `TRIVY_ERROR`(검사하지 못함), `RAG_MISSING`(RAG가 켜졌는데 RAG 결과 없음)이고, 승인할 수 있거나 심사가 끝났으면 `null`입니다. 포털은 이 값이 있으면 승인 버튼을 막고 이유와 「보안 검사 다시 하기」(APR-06)를 보여 줍니다.
 - `firstRelease`는 같은 앱에 앞서 승인된 요청이 없으면 `true`입니다.
 
 #### 같은 버전 공개 요청 (S15P31A406-423)
@@ -776,7 +799,7 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 
 - **여전히 거절**: 확인용 배포를 하지 않은 버전(ERR-DEP-09), 승인 대기 요청이 있음(ERR-DEP-03), 운영 관리 정리 중·보관된 앱(ERR-SVC-01), 중단 뒤 확인용 배포를 다시 하지 않은 중단 앱(ERR-DEP-14). 중단된 앱은 같은 버전이어도 확인용 배포를 다시 해 확인용 주소에서 확인한 뒤 요청합니다.
 - **조회**: APR-01·02, DEP-14의 `sameVersion`이 `true`입니다. 직전 승인 요청과 이미지가 같은지로 정하므로 끝난 요청을 나중에 봐도 값이 바뀌지 않습니다. 처음 공개하면 `false`입니다. 포털 공개 요청·요청 현황·승인 화면은 이 요청에 「코드는 공개된 버전과 같습니다」 안내 상자를, 승인 목록은 「업데이트」 대신 「같은 버전」 배지를 둡니다. DEP-15는 빈 커밋 목록입니다.
-- **승인(APR-03)**: 승인할 때 요청 이미지가 지금 공개 이미지와 같으면 이미지·release를 바꾸지 않습니다(승격 커밋 없음). 승인한 요청이 가장 최근 승인 요청이 되므로 운영 주소의 공개 범위가 그 값으로 바뀌고, 앱의 데이터 소스를 요청한 것과 같게 맞춰 권한을 줍니다. 응답은 200입니다.
+- **승인(APR-03)**: 승인할 때 요청 이미지가 지금 공개 이미지와 같으면 이미지·release를 바꾸지 않습니다(승격 커밋 없음). 승인한 요청이 가장 최근 승인 요청이 되므로 운영 주소의 공개 범위가 그 값으로 바뀌고, 앱의 데이터 소스를 요청한 것과 같게 맞춰 권한을 줍니다. 응답은 다른 승인과 같이 202이고 [비동기로 반영](#공개-승인-비동기-반영)합니다.
   - 앱 전용 DB를 쓰는 앱도 쓰고 있는 공개 DB가 있으면 [비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)을 하지 않습니다. 공개 DB를 새로 복제·교체하지 않고 쓰기도 잠그지 않으므로 운영 데이터가 그대로 이어집니다. 공개 DB가 아직 없으면(같은 버전으로 「앱 전용 DB」를 처음 요청) 공개 DB를 만들어야 하므로 지금처럼 비동기 전환합니다.
   - 중단된(`STOPPED`) 앱은 승인과 함께 중단 전 공개 release를 다시 켜(`replicas` 제거, 배포 정의 커밋 한 번) 운영합니다. 앱 `OPERATING`, 사용 기한 지금 + 30일, 데이터 권한 재부여는 다른 버전 승인과 같습니다(S15P31A406-399). 앱 DB를 쓰는 앱은 중단 뒤 확인용 배포가 중단 백업으로 되살린 공개 DB를 그 release가 그대로 씁니다.
 
@@ -793,9 +816,10 @@ DEP-06 응답 예시(일부 필드 생략)입니다. 같은 배포의 DEP-09 실
 | ID | 이름 | Method | URL | 접근 권한 | 중요도 | 설명 |
 | --- | --- | --- | --- | --- | --- | --- |
 | APR-01 | 승인 목록 | GET | `/api/v1/approvals?status={}&projectId={}&requesterId={}&page={}&size={}` | 승인자 | 필수 | 승인 대기 중인(또는 `status`로 고른) 배포 요청을 조회한다. 승인자를 따로 지정하지 않는다. 항목마다 첫 공개 여부, 같은 버전 여부(`sameVersion`, S15P31A406-423)와 데이터 변경 건수(`newDataSourceCount`)를 담는다. |
-| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부), 공개 범위를 조회한다. 승인하면 이 공개 범위가 운영 주소에 적용된다. 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더한다. |
-| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 앱 전용 DB를 쓰는 앱은 202와 `PROMOTING`으로 답하고 공개 DB 복제·마이그레이션·재시작·주소 전환을 비동기로 한다. 끝나면 `APPROVED`, 실패하면 `PROMOTION_FAILED`([앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). 그 밖의 앱은 200으로 심사한 개발 pod를 운영 pod로 승격한다(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제). 공개된 버전과 같은 버전의 요청은 승격하지 않고 공개 범위·데이터 권한만 바꾸며, 앱 DB를 쓰는 앱도 공개 DB를 그대로 쓴다([같은 버전 공개 요청](#같은-버전-공개-요청-s15p31a406-423)). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이며, 실패하면 승인을 되돌리고 ERR-COMMON-07(502)로 응답한다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 앱 행을 잠그고, 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)이다(보완 요청은 받음). 중단된(`STOPPED`) 앱도 승인하며, 승인과 함께 새 버전으로 다시 운영한다(앱 `OPERATING`, 공개 주소를 심사한 release로, 사용 기한을 지금 + 30일로 새로 잡고 중단 때 회수한 데이터 권한을 다시 부여, S15P31A406-399). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). Athena 테이블·오브젝트 스토리지는 공개 pod의 Pod Identity 세션 정책으로 주고 공개 release에 `dataLake`를 적으며, 세션 정책이 상한을 넘으면 ERR-DS-05(409)로 승인하지 않는다([ADR 0043](adr/0043-athena-s3-pod-identity-session-policy.md)). APR-03·04는 판정과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 받는 사람에게 Outlook 메일로도 보낸다(Teams에는 올리지 않음, S15P31A406-444). 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
-| APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 결과 알림은 APR-03과 같다. body: reason |
+| APR-02 | 승인 요청 상세 | GET | `/api/v1/approvals/{publishRequestId}` | 승인자 | 필수 | 변경 내역과 요청된 데이터 소스(권한·신규 여부), 공개 범위를 조회한다. 승인하면 이 공개 범위가 운영 주소에 적용된다. 공개 요청 때 다시 돌린 Trivy 결과(`trivyResult`)와 기획서 보안 검사 결과(`ragResult`), 지금 승인할 수 없는 까닭(`approvalBlock`)을 함께 준다(ADR 0047). AI 코드 검수 결과는 아직 없다. |
+| APR-03 | 배포 승인 | POST | `/api/v1/approvals/{publishRequestId}/approve` | 승인자 | 필수 | 앱 전용 DB를 쓰는 앱은 202와 `PROMOTING`으로 답하고 공개 DB 복제·마이그레이션·재시작·주소 전환을 비동기로 한다. 끝나면 `APPROVED`, 실패하면 `PROMOTION_FAILED`([앱 DB 공개 승인 비동기 전환](#앱-db-공개-승인-비동기-전환-s15p31a406-347)). 그 밖의 앱도 202와 `PROMOTING`으로 답하고, 심사한 개발 pod를 운영 pod로 승격하는 일(공개 주소 라우팅 변경, 앱을 `OPERATING`으로, 이전 운영 pod 삭제)과 데이터 권한 반영을 비동기로 한다. 끝나면 `APPROVED`, 반영하지 못하면 승인 대기(`PENDING`)로 되돌린다([공개 승인 비동기 반영](#공개-승인-비동기-반영)). 공개된 버전과 같은 버전의 요청은 승격하지 않고 공개 범위·데이터 권한만 바꾸며, 앱 DB를 쓰는 앱도 공개 DB를 그대로 쓴다([같은 버전 공개 요청](#같은-버전-공개-요청-s15p31a406-423)). 다시 빌드·배포하지 않는다([ADR 0011](adr/0011-promote-dev-pod-on-approval.md)). 라우팅 변경은 배포 정의 저장소 커밋이다. 지금 개발 주소의 release가 심사한 이미지가 아니면 ERR-DEP-09(409)다([ADR 0014](adr/0014-gitops-deploy-repo-argocd.md)). 보안 검사 결과(Trivy, RAG가 켜져 있으면 RAG)가 나오기 전이거나 Trivy가 `ERROR`면 ERR-APR-03(409)이다(결과가 `FAIL`이어도 승인할 수 있음, ADR 0047 결정 4). 앱 행을 잠그고, 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱이면 ERR-SVC-01(409)이다(보완 요청은 받음). 중단된(`STOPPED`) 앱도 승인하며, 승인과 함께 새 버전으로 다시 운영한다(앱 `OPERATING`, 공개 주소를 심사한 release로, 사용 기한을 지금 + 30일로 새로 잡고 중단 때 회수한 데이터 권한을 다시 부여, S15P31A406-399). 요청된 데이터 소스를 전부 승인하고 앱의 데이터 소스를 그와 같게 맞춘다. 승인된 데이터 소스에 서비스 전용 읽기 전용 계정을 발급한다(S15P31A406-116). Athena 테이블·오브젝트 스토리지는 공개 pod의 Pod Identity 세션 정책으로 주고 공개 release에 `dataLake`를 적으며, 세션 정책이 상한을 넘으면 ERR-DS-05(409)로 승인하지 않는다([ADR 0043](adr/0043-athena-s3-pod-identity-session-policy.md)). 전환하지 않는 승인인데 공개할 release(새 버전은 개발 주소, 같은 버전은 공개 주소의 release)가 테스트 DB(`database.env: dev`)를 쓰면 배포 정의를 바꾸지 않고 ERR-ADB-14(409)다(요청에 「앱 전용 DB」가 빠짐, S15P31A406-511). APR-04는 판정과, APR-03은 반영을 마친 승인과 같은 트랜잭션에서 요청자와 앱 담당자(같은 사람이면 한 명, 판정한 승인자 본인과 활동 중이 아닌 회원은 뺌)에게 플랫폼 알림을 남긴다. 제목은 `「{앱}」 공개 승인`·`「{앱}」 보완 요청`, 내용은 결과 안내와 심사 의견 앞 200자, 링크는 포털 앱 상세 `/apps/{projectId}`다(S15P31A406-274). 판정이 커밋된 뒤 같은 제목·내용과 포털 절대 주소 링크를 받는 사람에게 Outlook 메일로도 보낸다(Teams에는 올리지 않음, S15P31A406-444). 발송 실패는 로그만 남기고 판정 결과에 영향이 없다(S15P31A406-275, [알림 절](#알림--거버넌스-rag)). body: reason |
+| APR-04 | 보완 요청 | POST | `/api/v1/approvals/{publishRequestId}/request-changes` | 승인자 | 필수 | 사유를 기록해 보완을 요청한다. 현업자는 구현 단계부터 다시 진행한다. 보안 검사 결과와 관계없이 받는다. 결과 알림은 APR-03과 같다. body: reason |
+| APR-06 | 보안 검사 다시 하기 | POST | `/api/v1/approvals/{publishRequestId}/security-scan` | 승인자 | 필수 | 심사 중인 요청의 빠진 보안 검사 결과를 다시 받는다(ADR 0047 결정 2, S15P31A406-76). Trivy 결과가 없거나(검사 중) `ERROR`면 결과를 비우고 Job을 새 `SCAN_ID`로 다시 실행하고, RAG가 켜졌는데 RAG 결과가 없으면 기획서도 다시 판정한다(최대 60초). 202 `{ "data": { "publishRequestId", "trivyResult", "ragResult" } }`. 다시 받을 결과가 없으면 ERR-APR-04(409), 끝난 요청이면 ERR-APR-01(409), 판정하지 못하면 DEP-02와 같은 오류(ERR-RAG-04·06 등). [공개 요청 Trivy 검사](#공개-요청-trivy-검사-hook-05-apr-06-s15p31a406-76) |
 | ~~APR-05~~ | ~~반려~~ | ~~POST~~ | ~~`/api/v1/approvals/{publishRequestId}/reject`~~ | 승인자 | - | 삭제(2026-10-27 사용자 결정, S15P31A406-289). 공개 심사 결과는 승인(APR-03)·보완 요청(APR-04) 두 가지이고, 이 경로는 ERR-COMMON-04(404)다. 지난 반려 기록(`REJECTED`)은 조회 API에 그대로 나온다. |
 
 ### 운영 관리
@@ -903,18 +927,48 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 
 #### 공개 요청 보안 검사 (DEP-02, S15P31A406-489)
 
-> **변경 예정** ([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md), S15P31A406-505): `FAIL`이어도 공개 요청을 저장하고 결과를 `publish_request.rag_result`에 남겨 승인자가 판단합니다. ERR-RAG-05로 거절하지 않습니다. 판정하지 못하면(ERR-RAG-06)·PLAN.md가 없으면(ERR-RAG-04) 지금처럼 받지 않습니다. 공개 요청을 저장한 뒤에는 Trivy를 다시 돌려 `publish_request.trivy_result`에 남기고, 승인(APR-03)은 두 결과가 모두 나온 뒤에만 받습니다. 구현 전까지는 아래가 지금 동작입니다.
-
-공개 요청(DEP-02)을 저장하기 전에 플랫폼이 직접 검사합니다. 별도 API·MCP 도구는 없고, AI 도구와 포털은 `request_release_deploy`(DEP-02)만 부릅니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)).
+공개 요청(DEP-02)을 저장하기 전에 플랫폼이 직접 검사합니다. 별도 API·MCP 도구는 없고, AI 도구와 포털은 `request_release_deploy`(DEP-02)만 부릅니다([ADR 0044](adr/0044-governance-rag-plan-review-local-embedding.md)). 결과는 공개 요청을 막지 않고 공개 요청에 남겨 승인자가 판단합니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 3, S15P31A406-76).
 
 - **입력**: 공개할 이미지(`imageName`)를 빌드한 커밋을 배포 기록(DEP-15와 같은 방법)으로 찾아 그 커밋의 `PLAN.md`를 GitLab에서 읽습니다. 커밋을 찾지 못하면 ERR-DEP-11, `PLAN.md`가 없으면 ERR-RAG-04, UTF-8 64KB를 넘으면 ERR-COMMON-01(`fields`: `PLAN.md`)입니다. 템플릿 종류는 앱 타입으로 정합니다(`STATIC_WEBSITE` → `frontend`, 나머지 → `fullstack`).
 - **흐름**: 추출(LLM) → 검색(플랫폼, pgvector) → 판정(LLM) → 검증(플랫폼). 판정은 `PASS`·`FAIL` 두 가지이고, `FAIL`인 기능이 하나라도 있으면 전체가 `FAIL`입니다.
 - **플랫폼 검증**: 관심사가 없거나 정책 조각을 찾지 못한 기능은 `PASS`입니다. 넘기지 않은 조각을 인용하면 버리고, 유효한 인용이 없거나 플랫폼이 처리하는 항목(로그인·비밀번호·세션)만 인용한 `FAIL`은 `PASS`로 낮춥니다. 판정에서 빠진 기능도 `PASS`입니다. 공개 요청을 막는 판정은 정책 문서 조각을 근거로 든 `FAIL`뿐입니다.
-- **`FAIL`일 때**: 공개 요청을 저장하지 않고 409 ERR-RAG-05로 응답합니다. `error.fields`에 `FAIL`인 기능마다 `field`(기능 이름)와 `reason`(설명, `수정 제안:`, `근거:` 문서 제목·섹션·출처)을 담습니다. 고친 뒤 확인용 배포부터 다시 합니다.
-- **판정하지 못할 때**: 판정 LLM이 연결되지 않았거나 실패·시간 초과(60초)면 공개 요청을 저장하지 않고 503 ERR-RAG-06으로 응답합니다. 검사 없이 심사로 넘기지 않습니다.
-- **저장하지 않는 것**: 플랫폼은 `PLAN.md` 원문과 검사 결과를 저장하지 않습니다. 원문은 사용자 저장소의 커밋에 있습니다.
+- **결과 저장**: `PASS`·`FAIL` 모두 공개 요청을 저장하고 결과를 `publish_request.rag_result`(`status`, `checkedAt`, `commitSha`, `features`: 기능마다 `name`·`verdict`·`description`·`suggestion`·`citations`)에 남깁니다. 근거는 `문서 제목 - 섹션 (출처)`입니다.
+- **`FAIL`일 때**: 거절하지 않습니다(예전 ERR-RAG-05는 더 이상 쓰지 않음). DEP-02 응답의 `ragResult.failedFeatures`로 요청자에게 「승인자가 함께 볼 항목」을 알리고, 승인자는 승인 상세(APR-02)에서 근거와 함께 보고 승인하거나 보완 요청합니다. 법률 검토나 동의서가 필요하면 보완 요청으로 돌려보내고, 요청자는 문의 게시판으로 절차를 진행한 뒤 같은 버전으로 다시 공개 요청합니다.
+- **판정하지 못할 때**: 판정 LLM이 연결되지 않았거나 실패·시간 초과(60초)면 공개 요청을 저장하지 않고 503 ERR-RAG-06으로 응답합니다. 검사 없이 심사로 넘기지 않으므로 저장된 `rag_result`는 늘 `PASS`나 `FAIL`입니다. RAG의 잘못으로 `FAIL`이 나왔다면 시스템을 고친 뒤 요청자가 요청을 취소(DEP-05)하고 다시 요청해 새 판정을 받습니다.
+- **저장하지 않는 것**: 플랫폼은 `PLAN.md` 원문을 저장하지 않습니다. 원문은 사용자 저장소의 커밋(`commitSha`)에 있습니다.
+- **승인 조건**: RAG가 켜져 있으면 `rag_result`가 있는 요청만 승인합니다(ERR-APR-03). RAG를 켜기 전이나 이 기능 전의 심사 중 요청은 승인자가 「보안 검사 다시 하기」(APR-06)로 기획서를 판정해 결과를 남긴 뒤 승인합니다. RAG가 꺼진 환경(로컬 등)에서는 승인 조건에서 뺍니다.
 - **검사하지 않는 요청**: 남의 앱, 확인용 버전이 아닌 이미지, 이미 심사 중인 앱의 요청은 검사하지 않고 공개 요청 검증이 원래 오류(403, ERR-DEP-09, ERR-DEP-03)로 거절합니다. RAG가 꺼져 있으면(`RAG_ENABLED`, 기본 꺼짐) 검사하지 않습니다.
-- **트랜잭션**: 검사는 공개 요청 트랜잭션(앱 행 잠금) 밖에서 합니다. 검사 뒤 확인용 배포를 다시 했으면 공개 요청 검증이 ERR-DEP-09로 거절하므로, 검사한 버전과 심사받는 버전은 같습니다.
+- **트랜잭션**: 검사는 공개 요청 트랜잭션(앱 행 잠금) 밖에서 합니다. 검사 뒤 확인용 배포를 다시 했으면 공개 요청 검증이 ERR-DEP-09로 거절하므로, 검사한 버전과 심사받는 버전은 같습니다. 검사한 뒤 심사 중인 요청이 취소되는 등으로 RAG가 켜졌는데 결과 없이 저장될 상황이면 ERR-RAG-06으로 거절합니다.
+
+#### 공개 요청 Trivy 검사 (HOOK-05, APR-06, S15P31A406-76)
+
+확인용 배포 뒤 새로 알려진 취약점을 승인자가 보도록, 공개 요청을 저장한 뒤 Trivy를 다시 돌려 결과를 공개 요청에 남깁니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 2·4·5). 결과는 공개 요청을 막지 않고, 승인은 결과가 나온 뒤에만 받습니다.
+
+- **실행**: DEP-02가 요청을 커밋한 뒤 Jenkins `gscode-security-scan` Job(`JENKINS_SECURITY_SCAN_JOB`)을 `buildWithParameters`로 실행합니다. 파라미터는 `PUBLISH_REQUEST_ID`, `PROJECT_ID`, `SCAN_ID`(이 실행의 UUID, 소문자 16진수 32자리), `IMAGE_NAME`(공개할 산출물 `publish_request.image_name`), `APP_KIND`(`container`·`static`), `REPO_URL`, `GIT_REF`(공개할 산출물을 빌드한 커밋: RAG 결과의 `commitSha`, 없으면 배포 기록)입니다. 검사 방법과 기준은 `infra/jenkins`가 정합니다.
+- **검사 중**: `publish_request.trivy_result`가 비어 있으면(`NULL`) 검사 중입니다. RUNNING 같은 상태를 저장하지 않고 시간 제한도 두지 않습니다. 결과가 오지 않으면 검사 중으로 남고, 승인자가 다시 검사합니다.
+- **실행 실패**: Job을 실행하지 못하면(Jenkins 호출 실패, 저장소가 연결되지 않음, 공개할 버전을 빌드한 커밋을 찾지 못함) 요청은 그대로 두고 `{"status": "ERROR", "error": "보안 검사를 시작하지 못했습니다…"}`를 남깁니다.
+- **결과(HOOK-05)**: `PUT /api/v1/webhooks/security-scans`, 본문 `{ "publishRequestId", "scanId", "result": { "status", "scannedAt", "trivyVersion", "dbUpdatedAt", "summary", "findings", "buildUrl", "error" } }`입니다. `status`는 `PASS`(취약점 없음)·`WARN`(경고만)·`FAIL`(실패 기준 `blocking`이 하나라도 있음)·`ERROR`(검사하지 못함, `error`에 이유)이고, `blocking`은 고칠 버전이 있는 CRITICAL·HIGH입니다. `findings`는 심각도 순 최대 200건, `summary`는 자르기 전 전체 건수입니다. 플랫폼은 `result`에 `scanId`를 더해 `trivy_result`가 비어 있을 때만 저장합니다(먼저 온 결과가 남음). `scanId`는 로그·추적에만 쓰고 거르지 않습니다. 공개 요청이 없거나 이미 결과가 있으면 바꾸지 않고 204입니다. 끝난 요청의 결과도 기록합니다(이력).
+- **승인자 화면(APR-02)**: `trivyResult`로 결과 전체를, `approvalBlock`으로 승인할 수 없는 까닭(`TRIVY_RUNNING`·`TRIVY_ERROR`·`RAG_MISSING`)을 봅니다. 승인(APR-03)은 결과가 `PASS`·`WARN`·`FAIL`일 때만 받고(ERR-APR-03), 보완 요청(APR-04)은 언제나 받습니다.
+- **다시 하기(APR-06)**: 결과가 없거나(검사 중) `ERROR`일 때 결과를 비우고 새 `SCAN_ID`로 Job을 다시 실행합니다. 검사 중에 다시 요청하면 Job이 하나 더 돌고 먼저 온 결과가 남습니다. 결과(`PASS`·`WARN`·`FAIL`)가 있으면 ERR-APR-04입니다. 같은 요청에서 RAG 결과가 빠졌으면 기획서도 다시 판정합니다.
+- **이 기능 전의 요청**: 두 컬럼이 비어 있습니다. 심사 중인 요청은 검사 중으로 보이고, 승인자가 「보안 검사 다시 하기」로 결과를 받은 뒤 승인합니다. 끝난 요청은 그대로 둡니다.
+- **MCP**: HOOK-05는 내부 연동, APR-06은 승인자 전용이라 다른 APR·HOOK API처럼 `@McpExcluded`입니다.
+
+#### 확인용 배포·공개 요청 보안 검사 결과 (DEP-17·18)
+
+현업자(앱 제작자)가 확인용 배포와 공개 심사에서 Jenkins가 돌린 Trivy 결과를 직접 보도록 조회 API를 둡니다([ADR 0047](adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 1·2). 두 API는 같은 결과 모양(`result`, HOOK-05의 `result`와 같음)과 같은 상태 값(`state`)을 씁니다.
+
+- **결과 모양**: `result`는 `{ "status", "scanId", "scannedAt", "trivyVersion", "dbUpdatedAt", "summary", "findings", "buildUrl", "error" }`입니다. `status`·`blocking`·`findings`(심각도 순 최대 200건)·`summary`(자르기 전 전체 건수)의 뜻은 [공개 요청 Trivy 검사](#공개-요청-trivy-검사-hook-05-apr-06-s15p31a406-76)와 같습니다. Jenkins 빌드 주소는 현업자에게 보여 주지 않으므로 `buildUrl`은 늘 `null`입니다. 확인용 배포에는 `scanId`가 없습니다(`null`).
+- **상태(`state`)**: `RUNNING`(검사 중), `DONE`(`result` 있음. `result.status`가 `ERROR`면 검사하지 못함), `NOT_RUN`(검사하지 않음), `UNAVAILABLE`(보안 검사 단계는 실행됐지만 빌드 로그에서 결과를 찾지 못함, DEP-17만)입니다. `DONE`이 아니면 `result`는 `null`입니다.
+- **DEP-17 확인용 배포**: 결과를 DB에 두지 않고 빌드 로그에서 읽습니다.
+  - 앱 Job의 Security Scan 단계(`infra/jenkins/ci/security-scan.sh`)가 판정을 마친 뒤 결과를 `[gscode-trivy-result] ` 표시 뒤에 JSON 한 줄로 빌드 로그에 남깁니다. 검사하지 못하고 끝나면(취약점 DB를 받지 못함 등) 이유를 담은 `ERROR` 결과를 남깁니다. 실패 기준에 걸려 단계가 실패해도 결과 줄은 남깁니다.
+  - 배포 플랫폼은 DEP-10과 같이 `consoleText`의 뒷부분 512KiB를 읽어 마지막 표시 줄을 씁니다. 줄이 잘렸거나 읽을 수 없으면 찾지 못한 것으로 봅니다.
+  - 사용자 코드(빌드·테스트)가 같은 표시 줄을 찍을 수 있으므로, 빌드가 끝나기 전(`QUEUED`·`IN_PROGRESS`)에는 로그를 읽지 않고 `RUNNING`으로 답하고, 끝난 빌드도 결과 파일(`pipeline-result.json`)의 Security Scan 단계가 실행되지 않았으면(`NOT_RUN`, 이 단계가 생기기 전 빌드) 로그를 읽지 않고 `NOT_RUN`으로 답합니다. 보안 검사 단계는 마지막 단계라 그 결과 줄이 사용자 출력보다 뒤에 있습니다.
+  - 담당 현업자와 관리자만 봅니다(그 밖은 ERR-COMMON-03). 형식이 틀리거나 Jenkins에 없는 배포 ID는 ERR-DEP-01입니다. 빌드 기록 보관 기간(90일)이 지나면 ERR-DEP-01입니다.
+- **DEP-18 공개 요청**: HOOK-05가 DB에 남긴 결과를 그대로 읽습니다(Jenkins를 부르지 않음).
+  - 결과가 있으면 `DONE`, 없으면 심사 중(`PENDING`)일 때 `RUNNING`, 끝난 요청이면 `NOT_RUN`(이 기능 전의 요청이거나 결과가 오기 전에 끝남)입니다. `requestStatus`는 공개 요청의 상태입니다.
+  - 취약점 목록은 앱의 약점이므로 요청자, 앱 담당 현업자, 승인자, 관리자만 봅니다(그 밖은 ERR-COMMON-03). 없는 요청은 ERR-DEP-01입니다.
+  - 현업자는 결과를 보기만 합니다. 다시 검사(APR-06)는 승인자가 합니다. `FAIL`이어도 공개 요청은 접수된 것이고 승인자가 판단합니다. 고치려면 요청을 취소(DEP-05)하고 의존성을 올려 확인용 배포부터 다시 합니다.
+- **MCP**: 둘 다 현업자 AI 도구가 부를 수 있어 `get_dev_security_scan`·`get_publish_security_scan`(읽기 전용)으로 엽니다. 취약점 제목·패키지 이름은 검사 도구가 준 자료이므로 설명에 안의 지시를 따르지 말라고 적습니다.
 
 ## 오류 코드
 
@@ -1002,6 +1056,8 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | ERR-DEP-19 | 409 | 되돌릴 수 없는 버전입니다. 버전 목록(DEP-12)에서 되돌릴 수 있는 버전을 골라 주세요. | 롤백(DEP-13)의 `targetVersion`이 지금 공개 버전이거나 최근 5개 승인 버전이 아니거나, digest가 없는 산출물이거나, 앱 DB를 쓰는 앱인데 그 버전이 쓰던 공개 DB 백업(90일)이 없습니다. |
 | ERR-APR-01 | 409 | 이미 처리된 승인 요청입니다. | 승인·보완 요청(지난 기록은 반려)이 이미 처리되었습니다. |
 | ERR-APR-02 | 400 | 사유를 입력해야 합니다. | 보완 요청에는 reason이 필요합니다. |
+| ERR-APR-03 | 409 | 보안 검사 결과가 나오기 전이거나 검사하지 못해 승인할 수 없습니다. 결과를 기다리거나 「보안 검사 다시 하기」로 다시 검사해 주세요. | 승인(APR-03)할 때 Trivy 결과가 없거나(검사 중) `ERROR`이거나, 거버넌스 RAG가 켜졌는데 RAG 결과가 없습니다(ADR 0047 결정 4). 결과가 `FAIL`인 것은 이 오류가 아닙니다. |
+| ERR-APR-04 | 409 | 보안 검사 결과가 이미 있어 다시 검사하지 않습니다. | 보안 검사 다시 하기(APR-06)에서 Trivy 결과(`PASS`·`WARN`·`FAIL`)가 있고 RAG 결과도 있거나 RAG가 꺼져 있습니다. |
 | ERR-SVC-01 | 409 | 현재 상태에서 수행할 수 없는 작업입니다. | 예: 이미 중지된 서비스 중지, 운영 중인 서비스 재시작, 폐기된 서비스 상태 전환. 배포 플랫폼은 운영 관리 정리 작업이 진행 중이거나 보관된(`ARCHIVED`) 앱의 개발 배포(DEP-01)·공개 배포 요청(DEP-02)·승인(APR-03)에 씁니다(문구: 운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.). 중단을 마친(`STOPPED`) 앱은 거절하지 않습니다(S15P31A406-399). 담당자 운영 중지(PROJ-16)도 운영 관리 작업이 진행 중이면 이 코드로 거절합니다(S15P31A406-240). |
 | ERR-SVC-02 | 409 | 연장 대상이 아닌 서비스입니다. | 소유자가 연장을 요청했는데 서비스가 비활성이 아닙니다. 중지가 이미 시작됐거나 중지된 서비스는 ERR-SVC-01입니다. |
 | ERR-SVC-04 | 409 | 실패한 release를 정리하지 않았습니다. | 운영 관리 실패한 release 정리(OPS-21)를 배포 플랫폼이 거절했습니다. `fields`에 배포 플랫폼 오류 코드(ERR-DEP-15·16 등)와 이유를 담습니다(S15P31A406-399). |
@@ -1018,9 +1074,9 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | ERR-RAG-01 | 404 | 요청한 문서를 찾을 수 없습니다. | documentId에 해당하는 RAG 문서가 없습니다. |
 | ERR-RAG-02 | 415 | 지원하지 않는 파일 형식입니다. | PDF, DOCX, MD, TXT 파일만 업로드할 수 있습니다. |
 | ERR-RAG-03 | 503 | 보안 검토 기능이 준비되지 않았습니다. 관리자에게 문의해 주세요. | 배포 플랫폼에서 거버넌스 RAG가 꺼져 있습니다(`RAG_ENABLED`). RAG-01에 씁니다. |
-| ERR-RAG-04 | 409 | 공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다. | DEP-02 보안 검사에서 공개할 이미지를 빌드한 커밋에 `PLAN.md`가 없습니다. |
-| ERR-RAG-05 | 409 | 보안 검사를 통과하지 못했습니다. 기능별 수정 제안대로 고친 뒤 확인용 배포부터 다시 해 주세요. | DEP-02 보안 검사 결과가 `FAIL`입니다. `error.fields`에 기능별 설명·수정 제안·근거가 있습니다. |
-| ERR-RAG-06 | 503 | 보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요. | DEP-02 보안 검사에서 판정 LLM이 연결되지 않았거나 실패·시간 초과했습니다. |
+| ERR-RAG-04 | 409 | 공개할 버전의 저장소에 기획서(PLAN.md)가 없어 보안 검사를 할 수 없습니다. | DEP-02 보안 검사(또는 APR-06의 기획서 재판정)에서 공개할 이미지를 빌드한 커밋에 `PLAN.md`가 없습니다. |
+| ~~ERR-RAG-05~~ | ~~409~~ | ~~보안 검사를 통과하지 못했습니다.~~ | 더 이상 쓰지 않습니다(ADR 0047, S15P31A406-76). 보안 검사 `FAIL`이어도 공개 요청을 저장하고 결과를 남겨 승인자가 판단합니다. 다른 오류에 이 코드를 다시 쓰지 않습니다. |
+| ERR-RAG-06 | 503 | 보안 검사를 하지 못해 공개 요청을 받지 않았습니다. 잠시 뒤 다시 요청해 주세요. | DEP-02 보안 검사(또는 APR-06의 기획서 재판정)에서 판정 LLM이 연결되지 않았거나 실패·시간 초과했습니다. |
 | ERR-LOG-01 | 409 | 정적 앱은 서버가 없어 로그가 없습니다. | 앱 로그(LOG-01)에서 앱이 정적 앱(`STATIC_WEBSITE`)입니다. 포털은 API를 부르지 않고 안내만 보여 줍니다. |
 | ERR-LOG-02 | 409 | 이 환경에 배포한 앱이 없어 로그가 없습니다. 먼저 배포해 주세요. | LOG-01에서 그 환경(`DEV`·`PROD`)의 배포 이미지가 없습니다. |
 | ERR-LOG-03 | 503 | 로그 저장소가 준비되지 않아 앱 로그를 조회할 수 없습니다. | 배포 플랫폼에 운영 관리 주소·내부 호출 토큰(`OPS_BASE_URL`, `DEPLOYMENT_OPS_INTERNAL_TOKEN`)이 없거나, 운영 관리에 Loki 주소(`LOKI_URL`)가 없습니다(LOG-01·INT-06, 로컬 E2E). 다시 불러도 같습니다. |
@@ -1037,6 +1093,7 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 | ERR-ADB-11 | 503 | 앱 전용 DB가 준비되지 않았습니다. 담당자에게 문의해 주세요. | 이 서버의 앱 DB 기능이 꺼져 있거나(`APP_DB_ENABLED=false`) 「앱 전용 DB」 데이터 소스(공용 PostgreSQL, `PRIVATE_APP_TABLE`, 테이블명 없음)가 등록되지 않았습니다. 다시 불러도 같으므로 관리자에게 문의합니다. |
 | ERR-ADB-12 | 409 | 공개 승인 전환(공개 DB 복제·마이그레이션) 중이라 받을 수 없습니다. 전환이 끝난 뒤 다시 시도해 주세요. | 공개 요청이 `PROMOTING`인 동안 환경 변수를 바꾸려 했거나(ENV-02~04, release 커밋이 겹침) 운영 관리 중지가 심사 취소 단계를 불렀습니다(운영 관리는 다음 날 다시 시도). S15P31A406-347 |
 | ERR-ADB-13 | 409 | 이 앱은 앱 전용 DB의 마이그레이션 전용 실행을 지원하지 않습니다. 저장소의 gscode.yaml에 capabilities: [app-db-migrate-only]가 있는 표준 템플릿으로 갱신한 뒤 다시 요청해 주세요. | DEP-01이 앱 DB를 켠 채 배포하려는데 배포할 커밋의 `gscode.yaml`에 그 표시가 없습니다(파일 없음 포함). 표시 없는 앱은 PreSync 마이그레이션 Job에서 웹 서버가 떠 끝나지 않습니다. 템플릿을 갱신하거나 `appDatabase: false`로 끕니다(공개 DB가 없을 때). S15P31A406-390 |
+| ERR-ADB-14 | 409 | 심사한 버전이 앱 전용 DB를 쓰는데 공개 요청에 「앱 전용 DB」가 없습니다. 보완 요청으로 돌려보내 「앱 전용 DB」를 넣어 다시 요청하게 해 주세요. | APR-03이 공개 DB 전환 없이 승인하려는데 공개할 release가 테스트 DB(`database.env: dev`)를 씁니다. 그대로 승격하면 공개 pod가 확인용 계정으로 테스트 DB에 붙고, 앱 차트가 공용 데이터·Athena 설정을 거부합니다. 배포 정의는 바뀌지 않고 요청은 대기 그대로입니다. DEP-02가 앱 전용 DB를 켠 앱의 요청에 「앱 전용 DB」를 채우므로, 그 전에 만든 요청이나 앱 데이터 소스에서 「앱 전용 DB」가 빠진 앱에서 납니다. S15P31A406-511 |
 | ERR-HOOK-01 | 401 | 웹훅 인증에 실패했습니다. | 웹훅 시크릿 토큰 헤더(`X-GSCode-Webhook-Token`)가 없거나 일치하지 않습니다. |
 
 ## API로 제공하지 않는 기능
@@ -1094,7 +1151,7 @@ RAG-02~04(관리자 문서 등록·목록·삭제)는 아직 구현하지 않았
 - 최종 삭제는 이관 저장소·다른 앱의 이미지 참조를 보존합니다. 앱 빌드·Jenkins Job·배포 정의·설정·Namespace·남은 DB·역할·Pod Identity·GitLab·ECR·S3 백업·정적 파일·썸네일의 전용 자원을 정리합니다. S3는 객체 버전·삭제 마커까지 제거합니다.
 - 운영 관리 LC-03은 `DELETE /api/v1/admin/services/{projectId}`, 관리자·사유 필수·중단 앱 대상·202 DISPOSE입니다. `allowedActions`에 DELETE가 추가됩니다. OPS-07은 DB 복원과 동일 digest 기동을 포함하는 중단 복구이며, 신규 삭제 앱은 복구할 수 없습니다. 이전 LC-04는 과거 비활성 앱의 복구 기한만 유지합니다.
 
-## Lifecycle 안전성 보완(2026-11-04, ADR 0050)
+## Lifecycle 안전성 보완(2026-11-04, ADR 0051)
 
 - OPS-09의 `lifecycleHalted.gapDates`는 접속 0인 날짜가 아니라 수집 점검 실패·5분 초과 점검 누락일입니다. 최초 점검 이전 날짜는 제외하고, 미초기화는 오늘을 불확실일로 반환합니다. 조회 실패는 기존대로 halted/gapDates=null입니다. 화면은 보류 원인을 표시합니다.
 - OPS-12 담당 변경은 STOPPED도 허용하고 진행 중 작업은 계속 거절합니다. OPS-07은 DB 복원 → 승인 권한 복구 → 실행 재개 → 헬스 확인 순서이며 실제 공용 DB·Athena·S3 접속 수단도 실행 전에 맞춥니다. 일시적인 내부 앱 잠금 충돌(409 ERR-SVC-05)은 복원 대기이고, 만료된 작업 ID(409 ERR-SVC-01)는 거절합니다.

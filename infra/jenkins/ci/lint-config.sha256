@@ -1,0 +1,10 @@
+# Lint 설정 보호(checks/lint-config.sh, G-04)가 허용하는 템플릿 Lint 설정입니다. 형식: <보호 파일 경로> <SHA-256> <처음 쓰인 템플릿 커밋·날짜>
+# 해시는 `bash infra/jenkins/ci/checks/lint-config.sh digest <파일> <보호 파일 경로>`로 만듭니다(줄 끝 CRLF는 보지 않고, build.gradle.kts는 ktlint 설정만).
+# development-guardrail/templates(frontend·fullstack)의 Lint 설정을 바꾸면 같은 MR에서 새 해시를 더합니다. 지난 템플릿 버전의 해시는 지우지 않습니다.
+# tests/ci_test.sh가 지금 템플릿의 내용이 이 목록에 있는지 확인하므로, 더하지 않으면 테스트가 실패합니다.
+.editorconfig 8eb6719ffd7688da9128677cd7f92327f4c276809c441c7df714bf5364cd3c50 f2d79651 2026-10-19
+frontend/.editorconfig 140a3af47b162217409f8e635fc70d0b01caf0ee81612d8904412366e83a1063 f2d79651 2026-10-19
+frontend/.oxlintrc.json e7c18b68f304584ec9a4899d28d35a0b51bebf6f4dfa7e3383ce7f6e7c700a90 f2d79651 2026-10-19
+frontend/eslint.config.ts 89315dc9cf5a6fee36a3369120b74a2e5ebd27b32beb2c05d9457ff9931d0661 f2d79651 2026-10-19
+frontend/eslint.config.ts 6f4ef465789ed23459313ea5dfe8f9c1c2cad4ea872738a2bde38dd0c952e927 e06e564f 2026-10-29
+backend/build.gradle.kts aba644d6298bb12babc94f55bfcf7cdc37d1688998954b8edfce2c245bed0bc9 7cc0f207 2026-10-19

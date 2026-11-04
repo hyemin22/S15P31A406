@@ -447,6 +447,8 @@ CREATE TABLE IF NOT EXISTS "publish_request" (
   "promotion_step_at" timestamptz,
   "promotion_error" text,
   "access_company_wide" boolean NOT NULL DEFAULT true,
+  "trivy_result" jsonb,
+  "rag_result" jsonb,
   PRIMARY KEY ("publish_request_id"),
   CONSTRAINT "ck_publish_request_promotion" CHECK (CASE "status"
     WHEN 'PROMOTING' THEN "promotion_step" IS NOT NULL AND "promotion_step_at" IS NOT NULL
@@ -470,6 +472,8 @@ COMMENT ON COLUMN "publish_request"."promotion_step" IS '앱 DB 전환의 지금
 COMMENT ON COLUMN "publish_request"."promotion_step_at" IS '지금 단계에 들어간 일시. 단계별 제한 시간과 중단 복구에 쓴다';
 COMMENT ON COLUMN "publish_request"."promotion_error" IS '전환 실패 사유(마이그레이션 로그 끝 100줄 등, 비밀값 가림). PROMOTION_FAILED일 때 필수';
 COMMENT ON COLUMN "publish_request"."access_company_wide" IS '공개 범위: 사내 전체. 부서·사용자 범위는 publish_request_access_department·publish_request_access_member. 앱의 유효 공개 범위는 가장 최근 APPROVED 요청의 값(없으면 사내 전체)';
+COMMENT ON COLUMN "publish_request"."trivy_result" IS '공개 요청 때 다시 돌린 Trivy 취약점 검사 결과(ADR 0047). NULL이면 검사 중(이 결정 전의 요청 포함). status: PASS·WARN·FAIL·ERROR, scanId, scannedAt, trivyVersion, dbUpdatedAt, summary, findings(최대 200건), buildUrl, error. 먼저 온 결과가 남는다';
+COMMENT ON COLUMN "publish_request"."rag_result" IS '공개 요청 때 거버넌스 RAG가 PLAN.md를 검사한 결과(ADR 0047). status: PASS·FAIL, checkedAt, commitSha, features(기능별 판정·설명·수정 제안·근거). NULL이면 RAG가 꺼져 있었거나 이 결정 전의 요청';
 CREATE INDEX IF NOT EXISTS "ix_publish_request_app_id" ON "publish_request" ("app_id");
 CREATE INDEX IF NOT EXISTS "ix_publish_request_requester_id" ON "publish_request" ("requester_id");
 CREATE INDEX IF NOT EXISTS "ix_publish_request_reviewer_id" ON "publish_request" ("reviewer_id");

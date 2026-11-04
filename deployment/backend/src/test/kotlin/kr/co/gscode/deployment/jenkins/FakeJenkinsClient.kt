@@ -15,6 +15,12 @@ class FakeJenkinsClient : JenkinsClient {
 
     @Volatile
     var failOnCapture = false
+
+    /** 보안 검사 Job 실행 요청입니다(Job 이름, 파라미터). */
+    val securityScans = CopyOnWriteArrayList<Pair<String, SecurityScanTrigger>>()
+
+    @Volatile
+    var failOnSecurityScan = false
     private val runs = ConcurrentHashMap<Pair<String, String>, PipelineRun>()
     private val logs = ConcurrentHashMap<Pair<String, String>, BuildLog>()
 
@@ -29,6 +35,8 @@ class FakeJenkinsClient : JenkinsClient {
         runs.clear()
         captures.clear()
         failOnCapture = false
+        securityScans.clear()
+        failOnSecurityScan = false
         logs.clear()
         canceled.clear()
         lastLogMaxBytes = null
@@ -64,6 +72,17 @@ class FakeJenkinsClient : JenkinsClient {
                 .BusinessException(kr.co.gscode.deployment.global.error.ErrorCode.EXTERNAL_SYSTEM_ERROR)
         }
         captures.add(job to request)
+    }
+
+    override fun triggerSecurityScan(
+        job: String,
+        request: SecurityScanTrigger,
+    ) {
+        if (failOnSecurityScan) {
+            throw kr.co.gscode.deployment.global.error
+                .BusinessException(kr.co.gscode.deployment.global.error.ErrorCode.EXTERNAL_SYSTEM_ERROR)
+        }
+        securityScans.add(job to request)
     }
 
     override fun findRun(

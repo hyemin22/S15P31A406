@@ -4,7 +4,7 @@ import type { LatestDevDeployment } from '@/api/deployment'
 import { formatDateTime } from '@/lib/format'
 import { stageOfStatus } from '@/components/project/AppStageBadge.vue'
 import { REVIEW_LABELS, type ReviewComment } from '@/components/project/ReviewCommentDialog.vue'
-import { promotionFailureLabel } from '@/api/approval'
+import { isAppDatabaseStep, promotionFailureLabel } from '@/api/approval'
 
 /**
  * 완료 · 지금 단계 · 진행 중(확인용 배포의 빌드 · 반영) · 아직 안 온 단계,
@@ -158,10 +158,14 @@ export function progressSteps(project: ProjectDetail, showPrivate: boolean): Pro
     reviewStep.summary = project.status === 'OPERATING' ? '업데이트 심사 중' : '심사 중'
     reviewStep.notes = [`${formatDateTime(pending.requestedAt)} 요청`]
   } else if (review?.status === 'PROMOTING') {
-    // 앱 DB를 쓰는 앱은 승인 뒤 공개 DB를 복제 · 마이그레이션하고 새 버전을 띄우는 동안 전환 중입니다(ADR 0035).
+    // 승인 뒤 공개 주소 · 데이터 권한을 반영하는 동안 전환 중입니다. 앱 DB를 쓰는 앱은 공개 DB도 복제 · 마이그레이션합니다(ADR 0035).
     reviewStep.state = 'running'
     reviewStep.summary = REVIEW_LABELS.PROMOTING
-    reviewStep.notes = ['공개 DB를 복제 · 마이그레이션하는 중입니다.']
+    reviewStep.notes = [
+      isAppDatabaseStep(review.promotionStep)
+        ? '공개 DB를 복제 · 마이그레이션하는 중입니다.'
+        : '공개 주소와 데이터 권한에 승인을 반영하는 중입니다.',
+    ]
   } else if (review) {
     const result =
       review.status === 'PROMOTION_FAILED'
@@ -220,12 +224,17 @@ import { computed, ref } from 'vue'
 import ReviewCommentDialog from '@/components/project/ReviewCommentDialog.vue'
 import BuildLogDialog from '@/components/project/BuildLogDialog.vue'
 import DevDeployCancelDialog from '@/components/project/DevDeployCancelDialog.vue'
+import DevSecurityScanDialog from '@/components/project/DevSecurityScanDialog.vue'
+import type { DevDeployStatus } from '@/api/deployment'
+
+/** 빌드가 끝나 보안 검사 결과를 볼 수 있는 확인용 배포 상태입니다. 실패한 빌드는 검사 전에 멈췄으면 그렇다고 알려 줍니다. */
+const SCANNED_DEPLOY_STATUSES: DevDeployStatus[] = ['DEPLOYING', 'SUCCEEDED', 'FAILED']
 
 const props = defineProps<{
   project: ProjectDetail
   /**
-   * 담당 현업자 · 관리자에게만 확인용 주소와 승인자 의견, 확인용 배포의 취소 · 빌드 로그 버튼을 보여 줍니다.
-   * 취소(DEP-16)와 빌드 로그(DEP-10)도 담당 현업자와 관리자만 할 수 있습니다.
+   * 담당 현업자 · 관리자에게만 확인용 주소와 승인자 의견, 확인용 배포의 취소 · 빌드 로그 · 보안 검사 버튼을 보여 줍니다.
+   * 취소(DEP-16), 빌드 로그(DEP-10), 보안 검사 결과(DEP-17)도 담당 현업자와 관리자만 할 수 있습니다.
    */
   showPrivate: boolean
 }>()
@@ -374,6 +383,23 @@ function lineDone(index: number) {
                   </x-button>
                 </template>
               </BuildLogDialog>
+              <!-- 빌드가 끝난 확인용 배포는 보안 검사(Trivy) 결과를 창으로 봅니다(DEP-17). -->
+              <DevSecurityScanDialog
+                v-if="step.deployment && SCANNED_DEPLOY_STATUSES.includes(step.deployment.status)"
+                :deployment-id="step.deployment.deploymentId"
+              >
+                <template #trigger>
+                  <x-button
+                    class="progress__action"
+                    size="small"
+                    trailing-icon="shield-tick"
+                    aria-haspopup="dialog"
+                    data-testid="dev-security-scan-button"
+                  >
+                    보안 검사<span class="sr-only">결과 보기</span>
+                  </x-button>
+                </template>
+              </DevSecurityScanDialog>
               <template v-if="step.deployment?.status === 'BUILDING'">
                 <x-button
                   class="progress__action"

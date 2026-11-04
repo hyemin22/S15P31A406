@@ -23,7 +23,7 @@
 | 현업자 / 승인자 / 관리자 | 플랫폼 권한 역할. 코드는 `DEVELOPER` / `REVIEWER` / `ADMIN` ([요구사항](01-project/requirements.md#3-역할권한-정의) 참고) |
 | 요청자 | 현업자와 같은 뜻. 배포를 요청하는 사람 |
 | 앱 스토어 | 사내에 공개된 앱을 찾아보는 포털 화면. 중복 개발을 막기 위해 새 앱을 만들기 전에 먼저 봅니다. |
-| Lifecycle 관리(정리) | 미접속 23일째 중단 예고 → 예고 7일 뒤와 미접속 30일째 중 늦은 날 백업·검증 후 중단(`STOPPED`) → 중단 90일 뒤 전용 리소스 삭제(`DISPOSED`·`PURGED`). 삭제도 7일 전에 예고하며 늦은 예고는 기한을 미룬다. [ADR 0039](02-architecture/adr/0039-stop-backup-restore-delete.md), [안전성 보완](02-architecture/adr/0050-lifecycle-safety-and-collection-health.md) |
+| Lifecycle 관리(정리) | 미접속 23일째 중단 예고 → 예고 7일 뒤와 미접속 30일째 중 늦은 날 백업·검증 후 중단(`STOPPED`) → 중단 90일 뒤 전용 리소스 삭제(`DISPOSED`·`PURGED`). 삭제도 7일 전에 예고하며 늦은 예고는 기한을 미룬다. [ADR 0039](02-architecture/adr/0039-stop-backup-restore-delete.md), [안전성 보완](02-architecture/adr/0051-lifecycle-safety-and-collection-health.md) |
 | 미접속 서비스 | 30일 연속 접속이 없는 서비스(헬스체크·관리자 접속 제외). 예전 화면에서는 「비활성 서비스」라 불렀습니다(S15P31A406-370) |
 | 비활성 서비스 | 이전 정책의 `DISPOSED` 앱을 가리키는 호환 용어. 기존 백업 만료일 전 관리자 백업 복구(LC-04)만 가능하다. 신규 정리는 중단·삭제 두 단계이며 최종 삭제 후 복구할 수 없다. |
 | 최종 정리 | 비활성 서비스의 백업 삭제일에 실행 자원·주소·정적 앱 파일을 지우는 것(`PURGED`). 이 뒤로는 복구할 수 없고, 이름·도메인을 새 프로젝트가 쓸 수 있습니다 |

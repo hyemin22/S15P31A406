@@ -357,4 +357,4 @@ flowchart LR
 로그인 세션과 리프레시 세대 및 액세스 차단 목록은 Redis에 저장합니다. 회원은 RDS PostgreSQL에 유지합니다.
 [ADR 0007](adr/0007-redis-auth-session.md)에 결정과 장애 정책을 기록했습니다. 운영은 EKS 안 Redis pod(플랫폼 앱 차트)로 배치했습니다(S15P31A406-26).
 
-접속량과 수집 상태는 분리합니다. 인증 서버는 같은 수집 작업 큐에서 Redis·DB 점검 결과를 매분 남기고, 운영 관리는 점검 실패·5분 초과 공백으로만 자동 정리를 보류합니다. DB 복구기와 권한 동기화는 앱 행 잠금·작업 상태 확인으로 전환·중단과 충돌하지 않습니다([ADR 0050](adr/0050-lifecycle-safety-and-collection-health.md)).
+접속량과 수집 상태는 분리합니다. 인증 서버는 같은 수집 작업 큐에서 Redis·DB 점검 결과를 매분 남기고, 운영 관리는 점검 실패·5분 초과 공백으로만 자동 정리를 보류합니다. DB 복구기와 권한 동기화는 앱 행 잠금·작업 상태 확인으로 전환·중단과 충돌하지 않습니다([ADR 0051](adr/0051-lifecycle-safety-and-collection-health.md)).

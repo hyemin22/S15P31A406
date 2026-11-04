@@ -20,6 +20,12 @@ IMAGE_JDK=eclipse-temurin:21.0.12.1_1-jdk-noble
 IMAGE_HELPER=alpine:3.22.2
 IMAGE_AWS=amazon/aws-cli:2.38.2
 IMAGE_ORAS=ghcr.io/oras-project/oras:v1.3.0
+# 비밀정보·취약점 검사 도구입니다(ADR 0047). 태그와 함께 digest로 고정합니다. 올릴 때는 tests/ci_test.sh의 실제 Trivy 검사를 돌려 봅니다.
+IMAGE_TRIVY=aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+# 백엔드 Lint(ktlint)는 사용자 빌드 스크립트가 아니라 Jenkins 이미지에 넣은 이 버전의 CLI로 실행합니다.
+# 템플릿 build.gradle.kts의 ktlint { version }과 같은 값으로 둡니다(tests/ci_test.sh가 확인합니다). jar는 Jenkins Dockerfile이 받습니다.
+KTLINT_VERSION=1.5.0
+KTLINT_JAR=${KTLINT_JAR:-/opt/gscode/tools/ktlint-cli-${KTLINT_VERSION}-all.jar}
 
 # 일회용 컨테이너 하나가 쓸 수 있는 자원입니다. Jenkins는 빌드를 동시에 둘까지 실행합니다(casc의 numExecutors).
 CI_CPUS=${CI_CPUS:-2}
@@ -131,4 +137,65 @@ run_gradle() {
 # 프론트엔드 명령을 실행합니다. 명령은 파이프라인에 고정하고 package.json의 scripts를 쓰지 않습니다.
 run_npm_tool() {
   run_user_step "$IMAGE_NODE" frontend "$@" </dev/null
+}
+
+# jq 배열을 한 줄로 냅니다. 필드는 단위 구분 문자(0x1f)로 나누므로 IFS=$'\x1f' read로 읽습니다(빈 필드도 자리를 지킵니다).
+# 필드 안의 줄바꿈·탭·구분 문자는 공백으로 바꿉니다.
+JQ_FIELDS='map(if . == null then "" else tostring | gsub("[\u001f\r\n\t]+"; " ") end) | join("\u001f")'
+
+# ECR 레지스트리 호스트(<계정>.dkr.ecr.<리전>.amazonaws.com)인지 봅니다.
+is_ecr() {
+  [[ ${IMAGE_REGISTRY:-} == *.dkr.ecr.*.amazonaws.com ]]
+}
+
+# 레지스트리 호스트에서 ECR 리전을 읽습니다.
+ecr_region() {
+  local region=${IMAGE_REGISTRY#*.dkr.ecr.}
+  echo "${region%%.*}"
+}
+
+# 레지스트리 계정을 REGISTRY_USERNAME, REGISTRY_PASSWORD에 채웁니다. Push Image와 Trivy 이미지 검사가 함께 씁니다.
+# ECR이면 AWS 키(AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)로 로그인 비밀번호를 받고, 그 밖(로컬 Harbor)은 IMAGE_REGISTRY_USERNAME·PASSWORD를 씁니다.
+registry_credentials() {
+  if is_ecr; then
+    : "${AWS_ACCESS_KEY_ID:?Jenkins에 ECR용 AWS 키가 설정되지 않았습니다}"
+    : "${AWS_SECRET_ACCESS_KEY:?Jenkins에 ECR용 AWS 키가 설정되지 않았습니다}"
+    pull_image "$IMAGE_AWS"
+    REGISTRY_USERNAME=AWS
+    REGISTRY_PASSWORD=$(docker run --rm --label "$BUILD_LABEL" \
+      -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION="$(ecr_region)" \
+      "$IMAGE_AWS" ecr get-login-password) || fail "ECR 로그인에 실패했습니다. Jenkins의 ECR용 AWS 키를 확인하세요."
+  else
+    : "${IMAGE_REGISTRY_USERNAME:?ECR이 아닌 레지스트리의 계정(IMAGE_REGISTRY_USERNAME)이 설정되지 않았습니다}"
+    : "${IMAGE_REGISTRY_PASSWORD:?ECR이 아닌 레지스트리의 비밀번호(IMAGE_REGISTRY_PASSWORD)가 설정되지 않았습니다}"
+    REGISTRY_USERNAME=$IMAGE_REGISTRY_USERNAME
+    REGISTRY_PASSWORD=$IMAGE_REGISTRY_PASSWORD
+  fi
+}
+
+# 검사 결과 한 건을 남깁니다. 실패는 $CI_STATE/failures.jsonl, 경고는 $CI_STATE/warnings.jsonl에 같은 모양으로 쌓습니다.
+# 파이프라인이 둘을 pipeline-result.json의 failures·warnings로 옮깁니다. 콘솔에는 실패를 가드레일 설계의 형식(규칙 ID, 위치, AI에게 할 요청)으로,
+# 경고는 한 줄로 알립니다. 비밀정보·개인정보 원문은 넘기지 않습니다(제목·위치만).
+# 사용법: report_item <failure|warning> <규칙 ID(없으면 빈 값)> <제목> <경로(없으면 빈 값)> <줄(없으면 빈 값)> <AI에게 할 요청(없으면 빈 값)> [secretExposed]
+report_item() {
+  local kind=$1 rule=$2 title=$3 path=$4 line=$5 request=$6 secret=${7:-false}
+  local file="$CI_STATE/failures.jsonl"
+  [ "$kind" = warning ] && file="$CI_STATE/warnings.jsonl"
+  jq -nc --arg rule "$rule" --arg title "$title" --arg path "$path" --arg line "$line" --arg request "$request" --argjson secret "$secret" \
+    '{ruleId:(if $rule == "" then null else $rule end),title:$title,
+      location:(if $path == "" then null else {path:$path,line:($line|tonumber? // null)} end),
+      detail:$title,fixRequest:(if $request == "" then null else $request end),secretExposed:$secret}' >>"$file"
+  local where=${path:+$path${line:+:$line}}
+  if [ "$kind" = warning ]; then
+    echo "[경고${rule:+ $rule}] $title${where:+ (위치: $where)}"
+    return 0
+  fi
+  echo
+  echo "[${rule:-실패}] $title"
+  [ -n "$where" ] && echo "위치: $where"
+  if [ -n "$request" ]; then
+    echo "AI에게 이렇게 요청하세요:"
+    echo "\"$request\""
+  fi
+  return 0
 }

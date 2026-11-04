@@ -36,6 +36,7 @@ declare module 'vue' {
     XSearchField: (typeof import('./XSearchField.vue'))['default']
     XSegmentButton: (typeof import('./XSegmentButton.vue'))['default']
     XSkeleton: (typeof import('./XSkeleton.vue'))['default']
+    XSpinner: (typeof import('./XSpinner.vue'))['default']
     XStatusBadge: (typeof import('./XStatusBadge.vue'))['default']
     XSwitch: (typeof import('./XSwitch.vue'))['default']
     XTab: (typeof import('./XTab.vue'))['default']

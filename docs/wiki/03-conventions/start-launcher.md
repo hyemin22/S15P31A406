@@ -4,6 +4,20 @@
 
 > 방향 변경(2026-11-04, S15P31A406-470): C# Tray 제안과 후속 설치 통합을 철회하고 기존 PowerShell 도우미를 유지합니다. NSIS 1.1.0부터 WSL2·Docker Desktop을 필수로 준비합니다([ADR 0049](../02-architecture/adr/0049-wsl-docker-local-runtime.md)). [PGlite 호환성 검증 도구](../../../tools/pglite-probe/README.md)는 선택 도구로 보존합니다.
 
+## 데스크톱 앱 기준 설치·확인 (S15P31A406-509)
+
+ChatGPT(Codex)와 Claude는 **데스크톱 앱 설치 여부**로 확인합니다. 독립 `codex`·`claude` 명령이 없어도 앱이 설치되어 있으면 재사용하며, CLI 다운로드·설치·버전 검사를 요구하지 않습니다. ChatGPT는 `OpenAI.Codex` 앱 패키지, Claude는 앱 패키지 또는 공식 데스크톱 실행 파일로 확인합니다. URL 등록만 남은 상태는 앱 설치로 취급하지 않습니다.
+
+ChatGPT가 없으면 Microsoft Store의 제품 `9PLM9XGG6VKS`를 열고 설치·동의를 기다립니다. 설치 후 앱을 다시 탐지하며 취소·Store 실행 실패·미설치 상태에서 성공으로 진행하지 않습니다. Claude가 없으면 WinGet의 `Anthropic.Claude` 데스크톱 앱을 설치하고 재탐지합니다. 사내 PC 정책을 일괄 원인으로 표시하지 않고 실패한 동작을 안내합니다.
+
+연결 설정은 앱이 읽는 GSCode 전용 사용자 설정에 준비합니다. ChatGPT의 `config.toml`에 전용 로컬 마켓·플러그인·MCP를, Claude Code 탭의 `.claude.json`·`.claude/settings.json`에 전용 MCP·마켓·플러그인을 선언합니다. 사용자가 실행한 설치기의 서버 주소로 GSCode 전용 연결을 자동 전환하고 백업·롤백·변경 계획 재검증을 유지합니다. 다른 AI 설정·인증·프로젝트·PLAN은 보존합니다. 설정 준비와 실제 인증 완료는 다릅니다. 앱이 열려 있으면 다시 시작하고 앱에서 플러그인 로딩·로그인·연결 동의를 완료합니다.
+
+설치 확인 보고서 2에는 `codexDesktop`, `claudeDesktop`, `git`, `wsl`, `docker`가 있습니다. 포털은 보고서 1도 받아들이지만 이전 `codexCli`·`claudeCli` 상태로 앱 설치를 판단하지 않습니다. 새 도우미와 포털을 함께 반영해야 합니다. 설치 후 이미 열려 있던 포털은 새로고침하여 새 보고서 형식을 읽는 화면을 사용합니다. Codex 대화의 MCP 도구가 없을 때 사용하는 보완 호출은 앱 패키지에 포함된 엔진만 사용하며 설치 확인·앱 열기의 필수 조건이 아닙니다.
+
+509는 470의 WSL2·Docker 변경을 병합한 상태로 검사합니다. 설치기는 WSL 버전·Windows 기능과 로컬 Docker Desktop WSL2 Linux 엔진까지 확인합니다. 포털은 AI 앱·Git·WSL2·Docker 설치 상태를 표시하며, 이전 도우미에 WSL 항목이 없으면 해당 항목만 미확인으로 표시합니다. 사용자 TOML의 들여쓰기·인용 키·주석·여러 줄 문자열·중첩 배열은 구분하여 보존하고, 자동 변경할 수 없는 GSCode 설정 표현은 기존 파일을 유지한 채 안내합니다.
+
+검증은 `desktop_apps_test.ps1`, `desktop_settings_test.ps1`, `prerequisites_test.ps1` 및 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`를 사용합니다. 앱 미설치/CLI 없음부터 Store 진입·완료·취소·실패·재시도와 설정 보존을 검사합니다. NSIS fixture에서는 Store 호출만 기록기로 바꿉니다. 실제 사용자 앱을 제거하거나 설치하지 않습니다. 실제 사내 PC의 Store 설치·로그인·조직 정책은 별도 QA입니다.
+
 ## 공통 Windows 설치 프로그램 (S15P31A406-412)
 
 새 포털의 「GSCode 설치 프로그램 다운로드」는 로그인 후 `format=exe`로 공통 NSIS 설치기를 받습니다. 받은 `GSCode-Setup-<도우미 버전>.exe`를 실행하면 시작 화면에서 기존 GSCode 설치를 자동으로 확인합니다.

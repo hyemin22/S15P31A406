@@ -247,6 +247,7 @@ async function confirmClose() {
           <x-button
             v-if="inquiry.project"
             shape="hyperlink"
+            class="inquiry-detail__project"
             :text="inquiry.project.name"
             :to="{ name: 'app-detail', params: { projectId: inquiry.project.projectId } }"
           />
@@ -258,7 +259,7 @@ async function confirmClose() {
           </span>
         </x-form-item>
         <x-form-item label="오류 메시지" class="inquiry-detail__span-2">
-          <span :class="{ 'x-fc--secondary': !inquiry.errorMessage }">
+          <span class="hp-break" :class="{ 'x-fc--secondary': !inquiry.errorMessage }">
             {{ inquiry.errorMessage ?? '—' }}
           </span>
         </x-form-item>
@@ -414,10 +415,20 @@ async function confirmClose() {
 .inquiry-detail__error {
   color: var(--x-color-fg-error);
 }
+/* 띄어쓰기 없는 긴 주소 · 오류 문구도 칸 안에서 줄을 바꿔 페이지 전체에 가로 스크롤이 생기지 않게 합니다. */
 .inquiry-detail__content {
   margin: 0;
   padding: var(--x-spacing-sm) 0;
   line-height: 22px;
+  overflow-wrap: anywhere;
+}
+/* x-button은 한 줄로 그리므로 긴 앱 이름 링크는 칸 폭에 맞춰 줄을 바꿉니다. */
+.inquiry-detail__project {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .inquiry-detail__span-all {
   grid-column: 1 / -1;

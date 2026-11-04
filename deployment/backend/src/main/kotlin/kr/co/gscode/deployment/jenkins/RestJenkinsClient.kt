@@ -84,6 +84,30 @@ class RestJenkinsClient(
             }
     }
 
+    override fun triggerSecurityScan(
+        job: String,
+        request: SecurityScanTrigger,
+    ) = call {
+        val parameters =
+            LinkedMultiValueMap<String, String>().apply {
+                add("PUBLISH_REQUEST_ID", request.publishRequestId.toString())
+                add("PROJECT_ID", request.projectId.toString())
+                add("SCAN_ID", request.scanId)
+                add("IMAGE_NAME", request.imageName)
+                add("APP_KIND", request.appKind)
+                add("REPO_URL", request.repoUrl)
+                add(GIT_REF, request.gitRef)
+            }
+        restClient
+            .post()
+            .uri("/job/{job}/buildWithParameters?delay=0sec", job)
+            .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+            .body(parameters)
+            .exchange { _, response ->
+                if (!response.statusCode.is2xxSuccessful) throw failure("보안 검사 실행", response.statusCode)
+            }
+    }
+
     /**
      * 대기열 → 앱 Job → 입구 Job 순서로 찾습니다. 실행은 이 순서로 옮겨 가므로, 조회하는 사이에 다음 단계로 넘어가도 놓치지 않습니다.
      * 입구 Job의 빌드는 7일, 앱 Job의 빌드는 90일 보관합니다.

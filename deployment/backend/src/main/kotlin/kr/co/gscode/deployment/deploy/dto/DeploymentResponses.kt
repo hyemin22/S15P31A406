@@ -59,12 +59,17 @@ data class PipelineResponse(
     val failedStage: String?,
     val stages: List<StageResponse>,
     /**
-     * 앱 단계(검사·빌드·테스트·이미지 저장)는 모두 성공했는데 그 뒤 플랫폼 쪽 처리(결과 알림, 배포 정의 반영 등)에서 실패했으면 true입니다.
+     * 앱 단계(검사·빌드·Lint·테스트·이미지 저장·보안 검사)는 모두 성공했는데 그 뒤 플랫폼 쪽 처리(결과 알림, 배포 정의 반영 등)에서 실패했으면 true입니다.
      * 앱 코드 문제가 아니므로 코드를 고치지 않고 다시 배포를 요청합니다.
      */
     val platformFailure: Boolean = false,
     /** 앱 전용 DB를 쓰는 배포의 테스트 DB 단계입니다(ADR 0035 6·14절). 앱 DB를 쓰지 않거나 최근 배포가 아니면 null입니다. */
     val database: DatabaseStageResponse? = null,
+    /**
+     * 빌드를 막지 않은 경고(Lint 경고, MEDIUM 이하 취약점 등, ADR 0047)의 건수입니다. 내용은 실패 사유 조회(DEP-09)의 `warnings`로 봅니다.
+     * 결과 파일이 없거나 진행 중이면 0입니다.
+     */
+    val warningCount: Int = 0,
 ) {
     /** 테스트 DB 단계(DB 단계)입니다. 마이그레이션이 [MIGRATION_WARNING_THRESHOLD]를 넘으면 [migrationWarning]이 있습니다. */
     data class DatabaseStageResponse(
@@ -188,7 +193,10 @@ data class PipelineResponse(
         }
 
         /** Jenkinsfile의 PIPELINE_STAGES와 같은 앱 단계입니다. */
-        private val APP_STAGES = listOf("Verify", "Build", "Test", "Push Image")
+        private val APP_STAGES = listOf("Verify", "Build", "Lint", "Test", "Push Image", "Security Scan")
+
+        /** Lint·Security Scan(ADR 0047) 전부터 모든 결과 파일에 있던 앱 단계입니다. 플랫폼 쪽 실패를 판정할 때 이 단계가 모두 있어야 합니다. */
+        private val REQUIRED_APP_STAGES = listOf("Verify", "Build", "Test", "Push Image")
 
         fun of(
             deploymentId: String,
@@ -212,17 +220,21 @@ data class PipelineResponse(
                     stages.map(StageResponse::of) +
                         listOfNotNull(StageResponse(PLATFORM_STAGE, StageStatus.FAILURE, null).takeIf { platformFailure }),
                 platformFailure = platformFailure,
+                warningCount = run.report?.let { it.warningCount ?: it.warnings.size } ?: 0,
             )
         }
 
         /**
          * Jenkins 빌드는 실패인데 결과 파일에 앱 단계가 모두 성공으로 남았고 실패 항목도 없으면 플랫폼 쪽 실패로 봅니다.
          * 앱 단계가 끝난 뒤의 처리(결과 알림 웹훅 등)가 빌드를 실패로 끝낸 경우입니다. 결과 파일이 없으면 판정하지 않습니다.
+         * Lint·Security Scan 단계가 생기기 전 결과 파일에는 두 단계가 없으므로, 있는 앱 단계가 모두 성공이고 예전부터 있던 단계가 빠지지 않았으면 됩니다.
          */
         private fun isPlatformFailure(run: PipelineRun): Boolean {
             val report = run.report ?: return false
             if (run.status != PipelineStatus.FAILED || report.failures.isNotEmpty()) return false
-            return APP_STAGES.all { name -> report.stages.any { it.name == name && it.status == StageStatus.SUCCESS } }
+            val appStages = report.stages.filter { it.name in APP_STAGES }
+            return appStages.all { it.status == StageStatus.SUCCESS } &&
+                REQUIRED_APP_STAGES.all { name -> appStages.any { it.name == name } }
         }
     }
 }
@@ -235,6 +247,13 @@ data class FailureResponse(
     val truncated: Boolean,
     /** 앱 코드가 아니라 플랫폼 쪽 처리에서 실패했으면 true입니다([PipelineResponse.platformFailure]). */
     val platformFailure: Boolean = false,
+    /**
+     * 빌드를 막지 않은 경고(Lint 경고, MEDIUM 이하 취약점, 확실하지 않은 개인정보 모양 등, ADR 0047)입니다. 실패 항목과 같은 모양이고 최대 50개입니다.
+     * 빌드가 성공해도 있을 수 있습니다. 수정 요청(fixRequest)은 배포를 막지 않는다는 플랫폼 안내입니다.
+     */
+    val warnings: List<Failure> = emptyList(),
+    /** 결과 파일에 남은 경고 전체 건수입니다. [warnings]보다 많으면 나머지는 건수로만 압니다. */
+    val warningCount: Int = 0,
 ) {
     data class Failure(
         val ruleId: String?,
@@ -251,8 +270,10 @@ private fun stageKey(name: String): String =
     when (name) {
         "Verify" -> "VERIFY"
         "Build" -> "BUILD"
+        "Lint" -> "LINT"
         "Test" -> "TEST"
         "Push Image" -> "PUSH_IMAGE"
+        "Security Scan" -> "SECURITY_SCAN"
         "Deploy Dev" -> "DEPLOY_DEV"
         "App Database" -> "APP_DATABASE"
         "Platform" -> "PLATFORM"
@@ -263,8 +284,10 @@ private fun stageLabel(name: String): String =
     when (name) {
         "Verify" -> "규칙 검증"
         "Build" -> "빌드"
+        "Lint" -> "Lint 검사"
         "Test" -> "테스트"
         "Push Image" -> "이미지 저장"
+        "Security Scan" -> "보안 검사"
         "Deploy Dev" -> "개발 배포"
         "App Database" -> "테스트 DB"
         "Platform" -> "플랫폼 처리"
