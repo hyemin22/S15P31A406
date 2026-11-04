@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -62,6 +65,7 @@ class AppDatabaseBackupTest : OpsIntegrationTest() {
                 assertEquals("stopped/$appId/${operation.startedEventId}.dump", key)
                 assertEquals("app_${appId}_$prod", process.environments.first().getValue("PGDATABASE"))
                 assertEquals("app-$appId.prod-admin", process.environments.first().getValue("PGUSER"))
+                assertEquals("gscode-ops-backup", process.environments.first().getValue("PGAPPNAME"))
                 val dump = process.commands.first()
                 assertTrue("--exclude-schema=gscode_guard" in dump)
                 assertTrue("--no-owner" in dump && "--no-acl" in dump)
@@ -84,6 +88,27 @@ class AppDatabaseBackupTest : OpsIntegrationTest() {
                 assertEquals("app_${appId}_$dev", process.environments.first().getValue("PGDATABASE"))
                 assertEquals("app-$appId.dev-admin", process.environments.first().getValue("PGUSER"))
             }
+        }
+    }
+
+    @Test
+    fun `IAM 인증은 주입한 자격 증명으로 RDS 토큰을 서명해 덤프 환경으로만 넘긴다`() {
+        database("PROD")
+        BackupS3Server().use { server ->
+            val properties = properties(server.endpoint, auth = "iam")
+            val process = RecordingProcess(properties)
+            val credentials = StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIATESTONLY", "test-secret"))
+            S3BackupStore(properties).use { store ->
+                service(properties, process, store, credentials).precheck(appId, BackupTarget.APP_DB)
+            }
+            val environment = process.environments.first()
+            val token = environment.getValue("PGPASSWORD")
+            assertTrue(token.startsWith("${properties.host}:${properties.port}/?"))
+            assertTrue("Action=connect" in token && "X-Amz-Signature=" in token && "AKIATESTONLY" in token)
+            assertEquals("require", environment.getValue("PGSSLMODE"))
+            assertEquals("app-$appId.prod-admin", environment.getValue("PGUSER"))
+            assertEquals("gscode-ops-backup", environment.getValue("PGAPPNAME"))
+            assertTrue(process.commands.flatten().none { it.contains("X-Amz-Signature") })
         }
     }
 
@@ -133,6 +158,7 @@ class AppDatabaseBackupTest : OpsIntegrationTest() {
         properties: BackupProperties,
         process: PgBackupProcess,
         store: S3BackupStore,
+        credentials: AwsCredentialsProvider = StaticCredentialsProvider.create(AwsBasicCredentials.create("unused", "unused")),
     ) = AppDatabaseBackup(
         client,
         properties,
@@ -140,16 +166,19 @@ class AppDatabaseBackupTest : OpsIntegrationTest() {
         FakeDeploymentRuntimeClient(),
         SharedBackupTables(client),
         PostgresTableDump(properties, process),
+        credentials,
     )
 
-    private fun properties(endpoint: String) =
-        BackupProperties(
-            mode = "app-db",
-            auth = "password",
-            localPasswordKey = "test-local-password-key",
-            bucket = "backups",
-            endpoint = endpoint,
-        )
+    private fun properties(
+        endpoint: String,
+        auth: String = "password",
+    ) = BackupProperties(
+        mode = "app-db",
+        auth = auth,
+        localPasswordKey = "test-local-password-key",
+        bucket = "backups",
+        endpoint = endpoint,
+    )
 
     private fun database(env: String): Long =
         id("INSERT INTO app_database(app_id,env,status) VALUES (?,?::app_env,'ACTIVE') RETURNING app_database_id", appId, env)
