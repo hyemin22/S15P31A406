@@ -129,3 +129,38 @@ trivy_findings() {
 trivy_summary() {
   jq '{CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0,UNKNOWN:0} + (group_by(.severity) | map({(.[0].severity): length}) | add // {})' "$1"
 }
+
+# 검사 결과 하나를 만들어 표준 출력으로 냅니다. 공개 요청의 trivy_result(ADR 0047 결정 5)와 같은 모양이고,
+# 공개 요청 Job은 HOOK-05로 보내고 앱 Job의 Security Scan은 빌드 로그에 남깁니다(trivy_print_result).
+# findings는 심각도 순으로 최대 TRIVY_MAX_FINDINGS건, summary는 자르기 전 전체 건수입니다. 버전 파일을 못 만들었으면 '{}'를 넘깁니다.
+# 사용법: trivy_result <취약점 목록 JSON 파일> <trivy version JSON 파일> [빌드 주소]
+trivy_result() {
+  jq -n --slurpfile findings "$1" --slurpfile version "$2" \
+    --argjson summary "$(trivy_summary "$1")" --argjson max "$TRIVY_MAX_FINDINGS" \
+    --arg buildUrl "${3:-}" --arg scannedAt "$(date -Iseconds)" '
+    $findings[0] as $all
+    | {status: (if any($all[]; .blocking) then "FAIL" elif ($all | length) > 0 then "WARN" else "PASS" end),
+       scannedAt: $scannedAt,
+       trivyVersion: ($version[0].Version // null),
+       dbUpdatedAt: ($version[0].VulnerabilityDB.UpdatedAt // null),
+       summary: $summary,
+       findings: [$all[:$max][] | {id, severity, target, package, installedVersion, fixedVersion, title: (.title // .id), blocking}],
+       buildUrl: (if $buildUrl == "" then null else $buildUrl end),
+       error: null}'
+}
+
+# 검사하지 못한 결과(ERROR)를 만들어 표준 출력으로 냅니다. 이유는 사람이 읽을 문구이며 내부 주소·토큰을 넣지 않습니다.
+# 사용법: trivy_error_result <이유> [빌드 주소]
+trivy_error_result() {
+  jq -n --arg error "$1" --arg buildUrl "${2:-}" --arg scannedAt "$(date -Iseconds)" \
+    '{status: "ERROR", scannedAt: $scannedAt, trivyVersion: null, dbUpdatedAt: null, summary: {}, findings: [],
+      buildUrl: (if $buildUrl == "" then null else $buildUrl end), error: $error}'
+}
+
+# 확인용 배포의 검사 결과를 빌드 로그에 한 줄(표시 + JSON)로 남깁니다. 배포 플랫폼이 빌드 로그(consoleText)의 마지막 표시 줄을 읽어
+# 현업자에게 보여 줍니다(DEP-17). 표시는 deployment/backend의 TrivyResultLog.MARKER와 맞춥니다.
+TRIVY_RESULT_MARKER='[gscode-trivy-result] '
+# 사용법: trivy_print_result <결과 JSON 파일>
+trivy_print_result() {
+  printf '%s%s\n' "$TRIVY_RESULT_MARKER" "$(jq -c . "$1")"
+}

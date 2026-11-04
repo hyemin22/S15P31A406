@@ -3,7 +3,7 @@
 # - verify.sh: 개발 규칙과 상관없이 모두 검사, 표준 템플릿 구조 검사와 앱 종류 판정, 앱 DB 마이그레이션 정적 검사,
 #   Lint 설정 보호(G-04)와 허용 목록·템플릿 일치, 비밀정보(G-01)·주민등록번호(G-15) 판정(Trivy는 가짜)
 # - lint.sh: Lint 도구 결과의 실패·경고 판정, Lint 끄기 주석(docker는 가짜)
-# - security-scan.sh: 취약점 판정(고칠 버전이 있는 CRITICAL·HIGH만 실패), 취약점 DB 갱신 실패 경고(Trivy는 가짜)
+# - security-scan.sh: 취약점 판정(고칠 버전이 있는 CRITICAL·HIGH만 실패), 취약점 DB 갱신 실패 경고, 빌드 로그의 결과 줄(DEP-17)(Trivy는 가짜)
 # - publish-scan.sh: 공개 요청 보안 검사 결과(HOOK-05) 본문과 ERROR 보내기(docker·curl은 가짜)
 # - test.sh: 개발 규칙 설정과 상관없이 테스트 실행(docker는 가짜)
 # - lib.sh의 limit_log: 로그 상한
@@ -545,9 +545,15 @@ run_scan() {
   )
   echo $? >"$ws/status"
 }
+# 빌드 로그에 남긴 결과 줄(DEP-17)입니다. 결과 줄이 하나뿐이고 jq 조건을 만족하는지 봅니다.
+scan_result_is() {
+  [ "$(grep -c '^\[gscode-trivy-result\] ' "$1/out.log")" = 1 ] &&
+    grep '^\[gscode-trivy-result\] ' "$1/out.log" | sed 's/^\[gscode-trivy-result\] //' | jq -e "$2" >/dev/null
+}
 
 ws=$(make_workspace scan-clean frontend true); run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST"
 check "Security Scan: 취약점이 없으면 통과하고 경고도 없다" status_and_no_warnings "$ws" 0
+check "Security Scan: 빌드 로그에 PASS 결과 줄을 남긴다(Trivy 버전, 빌드 주소 없음)" scan_result_is "$ws"   '.status == "PASS" and .findings == [] and .summary.CRITICAL == 0 and .trivyVersion == "0.76.1" and .buildUrl == null and .error == null'
 check "Security Scan: 정적 앱은 이미지를 검사하지 않는다" bash -c "! grep -q -- '--image-src\|--input' '$ws/docker.args'"
 
 ws=$(make_workspace scan-high frontend true)
@@ -556,6 +562,7 @@ run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_LOCKFILE="$ws/lock
 check "Security Scan: 고칠 버전이 있는 HIGH는 실패한다" status_is "$ws" 1
 check "Security Scan: 실패는 잠금 파일의 패키지와 고칠 버전을 알려 준다" output_has "$ws" "frontend/package-lock.json의 example-lib 를 1.2.5 이상으로"
 check "Security Scan: 실패 항목은 G-07과 잠금 파일 위치를 남긴다" failure_at "$ws" G-07 frontend/package-lock.json
+check "Security Scan: 실패해도 결과 줄은 FAIL 하나만 남긴다(ERROR를 덧붙이지 않음)" scan_result_is "$ws"   '.status == "FAIL" and .findings[0].id == "CVE-2026-0001" and .findings[0].blocking == true and .findings[0].fixedVersion == "1.2.5" and .summary.HIGH == 1'
 
 ws=$(make_workspace scan-warn frontend true)
 vuln_report frontend/package-lock.json lang-pkgs "$(vuln CVE-2026-0002 CRITICAL nofix-lib 2.0.0 '')" "$(vuln CVE-2026-0003 MEDIUM mid-lib 1.0.0 1.0.1)" \
@@ -565,12 +572,14 @@ check "Security Scan: 고칠 버전이 없는 CRITICAL과 MEDIUM·LOW만 있으�
 check "Security Scan: 고칠 버전이 없는 CRITICAL은 경고로 남긴다" grep -q 'nofix-lib.*아직 고칠 버전 없음' "$ws/.gscode/warnings.jsonl"
 check "Security Scan: MEDIUM은 경고로 남긴다" grep -q 'CVE-2026-0003' "$ws/.gscode/warnings.jsonl"
 check "Security Scan: LOW는 건수만 경고로 남긴다" bash -c "grep -q 'LOW 취약점이 2건' '$ws/.gscode/warnings.jsonl' && ! grep -q 'CVE-2026-0004' '$ws/.gscode/warnings.jsonl'"
+check "Security Scan: 결과 줄은 경고만 있으면 WARN이고 LOW도 항목으로 담는다" scan_result_is "$ws"   '.status == "WARN" and (.findings | length) == 4 and .findings[0].id == "CVE-2026-0002" and .findings[0].fixedVersion == null and .summary.LOW == 2'
 
 ws=$(make_workspace scan-stale-db frontend true); run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_DB_STATUS=3
 check "Security Scan: 취약점 DB를 갱신하지 못하면 있는 DB로 검사하고 경고한다" bash -c "[ \"\$(cat '$ws/status')\" = 0 ] && grep -q '취약점 DB를 새로 받지 못해' '$ws/.gscode/warnings.jsonl'"
 
 ws=$(make_workspace scan-no-db frontend true); run_scan "$ws" static "gscode-local/apps/test-1@$DIGEST" FAKE_DB_STATUS=4
 check "Security Scan: 취약점 DB가 하나도 없으면 실패한다" status_is "$ws" 1
+check "Security Scan: 검사하지 못하면 이유를 담은 ERROR 결과 줄을 남긴다" scan_result_is "$ws"   '.status == "ERROR" and (.error | contains("취약점 DB를 받지 못했습니다")) and .findings == []'
 
 REGISTRY=registry.example.com:5000
 ws=$(make_workspace scan-image fullstack true)

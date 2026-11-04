@@ -485,6 +485,40 @@ describe('AppProgressDiagram', () => {
       expect(dialog.get('pre').text()).toBe('npm ERR!')
     })
 
+    it('빌드가 끝난 확인용 배포에만 「보안 검사」를 두고, 담당 현업자 · 관리자에게만 보여 준다', () => {
+      for (const status of ['DEPLOYING', 'SUCCEEDED', 'FAILED'] as const) {
+        const wrapper = render({ latestDevDeployment: deployment(status) })
+        expect(devButton(wrapper, '보안 검사')).toBeDefined()
+        wrapper.unmount()
+      }
+      for (const status of ['BUILDING', 'CANCELED'] as const) {
+        const wrapper = render({ latestDevDeployment: deployment(status) })
+        expect(devButton(wrapper, '보안 검사')).toBeUndefined()
+        wrapper.unmount()
+      }
+      const other = render({ latestDevDeployment: deployment('SUCCEEDED') }, false)
+      expect(devButton(other, '보안 검사')).toBeUndefined()
+    })
+
+    it('「보안 검사」를 누르면 확인용 배포의 보안 검사 결과 창을 연다', async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, {
+          data: { deploymentId: DEPLOYMENT_ID, buildNumber: 4, state: 'NOT_RUN', result: null },
+        }),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const wrapper = render({ latestDevDeployment: deployment('FAILED') })
+
+      await devButton(wrapper, '보안 검사')!.trigger('click')
+      await flushPromises()
+      expect(String(fetchMock.mock.calls[0]![0])).toBe(
+        `/api/v1/deployments/${DEPLOYMENT_ID}/security-scan`,
+      )
+      const dialog = new DOMWrapper(document.body).get('[role="dialog"]')
+      expect(dialog.text()).toContain('보안 검사(Trivy)')
+      expect(dialog.text()).toContain('보안 검사를 하지 않았습니다')
+    })
+
     it('「취소」를 누르고 확인하면 배포를 취소하고 다시 불러오게 알린다', async () => {
       const fetchMock = vi.fn<typeof fetch>(async () =>
         jsonResponse(200, { data: { deploymentId: DEPLOYMENT_ID, status: 'CANCELED' } }),
