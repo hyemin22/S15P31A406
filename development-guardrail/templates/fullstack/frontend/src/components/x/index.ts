@@ -14,6 +14,8 @@ import XDateTimePicker from './XDateTimePicker.vue'
 import XDivider from './XDivider.vue'
 import XDropHolder from './XDropHolder.vue'
 import XDropdown from './XDropdown.vue'
+import XFileDownloader from './XFileDownloader.vue'
+import XFileUploader from './XFileUploader.vue'
 import XFilterBox from './XFilterBox.vue'
 import XFilterItem from './XFilterItem.vue'
 import XFooter from './XFooter.vue'
@@ -59,6 +61,8 @@ export const X_COMPONENTS: Record<string, Component> = {
   XDivider,
   XDropHolder,
   XDropdown,
+  XFileDownloader,
+  XFileUploader,
   XFilterBox,
   XFilterItem,
   XFooter,
@@ -102,6 +106,15 @@ export const XComponents = {
 
 export { alert, confirm, loading, modal, notify, useGlobal, useModal } from './global'
 export type { XModalResult } from './global'
-export type { XBadgeColor, XButtonColor, XItem, XRule, XRules, XToastColor } from './shared'
+export type {
+  XBadgeColor,
+  XButtonColor,
+  XFileItem,
+  XItem,
+  XRule,
+  XRules,
+  XToastColor,
+} from './shared'
+export { formatFileSize } from './shared'
 export type { XTableColumn } from './table'
 export type { XDropHolderItem } from './XDropHolder.vue'
