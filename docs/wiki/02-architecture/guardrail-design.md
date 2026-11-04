@@ -510,13 +510,16 @@ backend/src/main/kotlin/.../UserService.kt:42
 | 시점 | 단계 | 검사 | 실패 | 경고 |
 | --- | --- | --- | --- | --- |
 | 확인용 배포 | Verify | 비밀정보(Trivy, 소스) | API 키·토큰·비밀 키 같은 비밀정보(G-01), 형식이 확실한 주민등록번호·외국인등록번호(G-15) | 개인정보처럼 보이지만 확실하지 않은 값 |
-| 확인용 배포 | Lint (Build 뒤) | oxlint·ESLint, ktlint (자동 수정 없이) | Lint 오류(G-08) | Lint 경고 |
-| 확인용 배포 | Security Scan (Push Image 뒤) | 취약점(Trivy, 의존성 잠금 파일·이미지) | 고칠 버전이 있는 Critical·High(G-07) | Medium 이하, 고칠 버전이 없는 Critical·High **[제안]** |
+| 확인용 배포 | Verify | Lint 설정 보호 | Lint 설정 파일이 템플릿 내용과 다름(G-04) | |
+| 확인용 배포 | Lint (Build 뒤) | oxlint·ESLint, ktlint (자동 수정 없이) | Lint 오류, 파일 전체에서 Lint를 끄는 주석(G-08) | Lint 경고, 줄 단위로 끄는 주석 |
+| 확인용 배포 | Security Scan (Push Image 뒤) | 취약점(Trivy, 의존성 잠금 파일·이미지) | 고칠 버전이 있는 Critical·High(G-07) | Medium 이하, 고칠 버전이 없는 Critical·High |
 | 공개 요청 | Jenkins `gscode-security-scan` | 취약점(Trivy, 공개할 이미지) | 없음(막지 않음) | 모든 결과를 `publish_request.trivy_result`(JSONB)에 남기고, 실패 기준에 해당하는 것은 승인 상세에서 눈에 띄게 표시 |
 | 공개 요청 | DEP-02 | 거버넌스 RAG(PLAN.md) | 없음(막지 않음) | 결과를 `publish_request.rag_result`(JSONB)에 남겨 승인자가 판단 |
 
 - 실패는 지금과 같은 실패 메시지 형식(규칙 ID, 위치, AI에게 할 요청)으로 알려, 현업자가 AI에게 그대로 수정을 맡길 수 있게 합니다. 비밀정보 실패는 키를 폐기하고 새로 발급하라는 안내를 함께 줍니다([commit 전 비밀정보 검사](#commit-전-비밀정보-검사)).
-- Jenkins는 사용자 저장소의 `.trivyignore`·`trivy.yaml`과 바꾼 Lint 설정을 판정에 쓰지 않습니다. 검사 설정과 탐지 규칙은 `infra/jenkins`에만 둡니다.
+- Jenkins는 사용자 저장소의 `.trivyignore`·`trivy.yaml`을 판정에 쓰지 않습니다. 검사 설정과 탐지 규칙은 `infra/jenkins`에만 둡니다. Lint 설정 파일은 보호 파일이라 바꾸면 빌드가 실패하므로, 바꾼 설정이 저장소에 남은 채로 배포되지 않습니다.
+- 고칠 버전이 없는 Critical·High 취약점은 현업자가 고칠 수 없어 경고입니다. 기반 이미지의 취약점은 플랫폼 팀이 기반 이미지를 올려 고칩니다.
+- 승인(APR-03)은 Trivy와 거버넌스 RAG 결과가 모두 나온 뒤에만 받습니다. 결과가 `FAIL`이어도 승인할 수 있지만, 검사 중이거나 시스템 문제로 검사하지 못한(`ERROR`) 요청은 승인할 수 없습니다. Trivy는 시스템을 고친 뒤 「보안 검사 다시 하기」로 다시 돌리고, RAG가 판정하지 못하면 공개 요청 자체를 받지 않으므로 요청자가 다시 요청합니다.
 - 법률 검토나 동의서가 필요한 앱은 승인자가 보완 요청으로 돌려보냅니다. 요청자는 문의 게시판으로 절차를 진행한 뒤, 코드를 바꾸지 않았으면 같은 버전으로 다시 공개 요청합니다(DEP-02는 같은 버전 재요청을 받습니다).
 - 개발 규칙 G-16~G-19처럼 판정에 사람의 판단이 필요한 규칙은 Jenkins가 실패로 판정하지 않습니다. 거버넌스 RAG와 승인자가 봅니다.
 
