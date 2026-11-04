@@ -5,6 +5,7 @@
 | [Git 컨벤션](git-convention.md) | 브랜치 전략, 커밋 메시지, MR 규칙 |
 | [코드 컨벤션](code-convention.md) | Kotlin, TypeScript/Vue, REST API, DB 규칙 |
 | [개발 환경](dev-environment.md) | 팀 공통 버전(Node, npm 등), 의존성 설치 방법, 로컬 세팅 |
+| [Windows 설치기 다운로드](launcher-download.md) | 단기 다운로드 권한·검증 캐시·격리 Chrome 측정 방법 |
 | [로컬 통합 테스트](local-e2e.md) | 인증·배포·운영을 함께 띄워 실제 로그인부터 배포 승인까지 확인하는 방법 |
 | [로컬 Kubernetes와 Harbor 연결](local-k8s-harbor.md) | Docker Desktop Kubernetes가 Harbor 이미지를 받게 한 방법, 실험 기록, 확인 스크립트 |
 | [AWS 인프라 구축 매뉴얼](aws-infra-setup.md) | Terraform으로 AWS 계정 자원을 만들고 EKS 배포 경로·Jenkins·배포 플랫폼 연결까지 하는 순서, 단계별 키와 값 |

@@ -42,6 +42,9 @@ class LauncherInstallerTest {
             ByteArray(128).apply {
                 this[0] = 0x4d
                 this[1] = 0x5a
+                this[60] = 64
+                this[64] = 80
+                this[65] = 69
             }
         val summary = service().list().single()
         val metadata =
@@ -89,7 +92,17 @@ class LauncherInstallerTest {
     @Test
     fun controllerReturnsExeHeadersAndKeepsLegacyZip() {
         val bytes = writeFixture()
-        val mvc = MockMvcBuilders.standaloneSetup(PluginController(service(), CurrentMemberProvider { 1L })).build()
+        val mvc =
+            MockMvcBuilders
+                .standaloneSetup(
+                    PluginController(
+                        service(),
+                        CurrentMemberProvider {
+                            1L
+                        },
+                        LauncherDownloadTickets("fixture-download-key-32-characters-long"),
+                    ),
+                ).build()
         val response =
             mvc
                 .get("/api/v1/plugins/gscode/download?format=exe")
@@ -135,6 +148,79 @@ class LauncherInstallerTest {
                 }.errorCode,
                 field,
             )
+        }
+    }
+
+    @Test
+    fun immutableStoreIsLoadedOnceAndCallersCannotModifyCachedBytes() {
+        val bytes = writeFixture()
+        val metadata = Files.readAllBytes(directory.resolve("GSCode-Setup.json"))
+        val calls =
+            java.util.concurrent.atomic
+                .AtomicInteger()
+        val expected = bytes.copyOf()
+        val cached =
+            service(
+                "",
+                LauncherInstallerStore { _, _ ->
+                    calls.incrementAndGet()
+                    LauncherArtifact(metadata, bytes)
+                },
+            )
+        val pool =
+            java.util.concurrent.Executors
+                .newFixedThreadPool(4)
+        try {
+            val results = pool.invokeAll((1..8).map { java.util.concurrent.Callable { cached.installer("gscode") } }).map { it.get() }
+            assertEquals(1, calls.get())
+            assertEquals(1, results.count { !it.cacheHit })
+            results.first().executable[0] = 0
+            val again = cached.installer("gscode")
+            assertEquals(true, again.cacheHit)
+            assertContentEquals(expected, again.executable)
+            println(
+                "installer fixture cache: coldLoadMs=${results.single {
+                    !it.cacheHit
+                }.loadMillis}, verifyMs=${results.single { !it.cacheHit }.validationMillis}, storeLoads=${calls.get()}",
+            )
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun failedLoadsCanBeRetriedAndZipOrFakeMzIsNeverCachedAsExe() {
+        val bytes = writeFixture()
+        val metadata = Files.readAllBytes(directory.resolve("GSCode-Setup.json"))
+        var valid = false
+        var calls = 0
+        val cached =
+            service(
+                "",
+                LauncherInstallerStore {
+                    _,
+                    _,
+                    ->
+                    calls++
+                    LauncherArtifact(metadata, if (valid) bytes else ByteArray(128))
+                },
+            )
+        assertFailsWith<BusinessException> { cached.installer("gscode") }
+        valid = true
+        assertContentEquals(bytes, cached.installer("gscode").executable)
+        cached.installer("gscode")
+        assertEquals(2, calls)
+        for (bad in listOf(
+            byteArrayOf(80, 75),
+            ByteArray(128).also {
+                it[0] = 77
+                it[1] = 90
+            },
+        )) {
+            val badMeta = mapper.readTree(metadata) as tools.jackson.databind.node.ObjectNode
+            badMeta.put("sha256", PluginBundleService.sha256(bad))
+            val rejected = service("", LauncherInstallerStore { _, _ -> LauncherArtifact(mapper.writeValueAsBytes(badMeta), bad) })
+            assertFailsWith<BusinessException> { rejected.installer("gscode") }
         }
     }
 }
