@@ -77,10 +77,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function mountAt(path: string) {
+/** 화면 폭에 맞는 미디어 쿼리 결과를 돌려주도록 matchMedia를 바꿉니다(jsdom에는 없음). */
+function stubViewport(width: number) {
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    return {
+      matches: (!min || width >= Number(min[1])) && (!max || width <= Number(max[1])),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+  })
+}
+
+async function mountAt(path: string, options: { attachTo?: HTMLElement } = {}) {
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(App, { global: { plugins: [router] } })
+  const wrapper = mount(App, { attachTo: options.attachTo, global: { plugins: [router] } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
@@ -168,7 +182,8 @@ describe('AppLayout 주 메뉴', () => {
   })
 
   // S15P31A406-294: 가로 메뉴(md 미만)는 가로 스크롤 대신 아이콘만 보여 준다
-  it('주 메뉴는 md 미만에서 글자를 sr-only로 숨기고 툴팁으로 이름을 알려 준다', async () => {
+  // S15P31A406-497: 768~1279px는 운영 관리와 같은 아이콘 세로 메뉴(같은 클래스 · 강조, 그룹 이름은 CSS로 숨김)
+  it('주 메뉴는 1280px 미만에서 글자를 sr-only로 숨기고 화면 읽기 프로그램에 이름을 남긴다', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async () => jsonResponse(200, { data: [], page: 1, totalCount: 0 })),
@@ -176,18 +191,19 @@ describe('AppLayout 주 메뉴', () => {
     const wrapper = await mountAt('/apps')
     const links = wrapper.get('nav[aria-label="주 메뉴"]').findAll('a')
 
-    expect(links.map((link) => link.attributes('title'))).toEqual([
+    expect(links.map((link) => link.text())).toEqual([
       '앱 스토어',
       '앱 만들기',
       '문의하기',
       'AI 도구 연결',
     ])
     for (const link of links) {
-      // 아이콘(x-icon)과 글자. 글자는 md 미만에서 sr-only 값으로 숨기는 클래스를 씁니다.
+      // 아이콘(x-icon)과 글자. 글자는 1280px 미만에서 sr-only 값으로 숨기는 클래스를 씁니다.
       expect(link.classes()).toContain('app-lnb__item')
       expect(link.find('.x-icon').exists()).toBe(true)
-      const label = link.get('.app-lnb__label')
-      expect(label.text()).toBe(link.attributes('title'))
+      expect(link.get('.app-lnb__label').classes()).toEqual(['app-lnb__label'])
+      // 브라우저 기본 툴팁(title)은 팝오버와 겹치지 않게 두지 않습니다.
+      expect(link.attributes('title')).toBeUndefined()
     }
     const current = links.find((link) => link.attributes('aria-current') === 'page')!
     expect(current.text()).toBe('앱 스토어')
@@ -197,6 +213,64 @@ describe('AppLayout 주 메뉴', () => {
       '포털',
       '설정',
     ])
+  })
+
+  // S15P31A406-497: 메뉴 글자가 숨는 폭에서는 마우스를 올리거나 포커스하면 메뉴 이름을 팝오버로 보여 준다
+  describe('아이콘 메뉴 이름 팝오버', () => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async () => jsonResponse(200, { data: [], page: 1, totalCount: 0 })),
+      )
+    })
+    function popoverOf(link: Element): HTMLElement {
+      return document.getElementById(link.getAttribute('aria-describedby')!)!
+    }
+
+    it('아이콘 세로 메뉴(768~1279px)는 호버 · 포커스하면 오른쪽에 메뉴 이름을 띄운다', async () => {
+      stubViewport(1024)
+      const wrapper = await mountAt('/apps', { attachTo: document.body })
+      const link = wrapper.get('nav[aria-label="주 메뉴"] a[href="/dashboard"]')
+      const popover = popoverOf(link.element)
+
+      expect(popover.getAttribute('role')).toBe('tooltip')
+      expect(popover.textContent?.trim()).toBe('앱 만들기')
+      expect(popover.classList).toContain('x-tooltip-float--right')
+      expect(popover.style.display).toBe('none')
+
+      await link.trigger('mouseenter')
+      expect(popover.style.display).toBe('')
+      await link.trigger('mouseleave')
+      expect(popover.style.display).toBe('none')
+
+      await link.trigger('focusin')
+      expect(popover.style.display).toBe('')
+      await link.trigger('focusout')
+      expect(popover.style.display).toBe('none')
+      // 메뉴마다 하나씩 둡니다.
+      const links = wrapper.get('nav[aria-label="주 메뉴"]').findAll('a')
+      expect(links.map((item) => popoverOf(item.element).textContent?.trim())).toEqual(
+        links.map((item) => item.text()),
+      )
+    })
+
+    it('가로 메뉴(768px 미만)는 아래로 띄운다', async () => {
+      stubViewport(375)
+      const wrapper = await mountAt('/apps', { attachTo: document.body })
+      const popover = popoverOf(wrapper.get('nav[aria-label="주 메뉴"] a[href="/apps"]').element)
+
+      expect(popover.textContent?.trim()).toBe('앱 스토어')
+      expect(popover.classList).toContain('x-tooltip-float--bottom')
+    })
+
+    it('글자가 보이는 1280px 이상에서는 띄우지 않는다', async () => {
+      stubViewport(1440)
+      const wrapper = await mountAt('/apps', { attachTo: document.body })
+      const links = wrapper.get('nav[aria-label="주 메뉴"]').findAll('a')
+
+      expect(links.length).toBeGreaterThan(0)
+      for (const link of links) expect(link.attributes('aria-describedby')).toBeUndefined()
+    })
   })
 
   // 앱 관리 · 데이터 소스는 운영 관리로 옮겼습니다(S15P31A406-306). 사용자 · 역할은 S15P31A406-267에서 옮겼습니다.

@@ -42,10 +42,12 @@ const props = withDefaults(
     showSelected?: boolean
     /** 목록을 트리거의 어느 쪽 끝에 맞출지 */
     align?: 'start' | 'end'
+    /** 이 저장소 추가: 목록을 트리거의 어느 쪽에 펼칠지(기본 아래) */
+    side?: 'top' | 'right' | 'bottom' | 'left'
     /** 이 저장소 추가: 트리거를 막습니다. */
     disabled?: boolean
   }>(),
-  { items: () => [], showSelected: false, align: 'start', disabled: false },
+  { items: () => [], showSelected: false, align: 'start', side: 'bottom', disabled: false },
 )
 
 const model = defineModel<unknown>()
@@ -85,6 +87,7 @@ function close() {
       <DropdownMenuContent
         class="x-drop-holder__menu"
         :align="align"
+        :side="side"
         :side-offset="4"
         :collision-padding="8"
       >

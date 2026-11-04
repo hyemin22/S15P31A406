@@ -166,8 +166,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
+/* 이 저장소 추가: 고정 위치 상자가 대상 오른쪽 남은 폭으로 줄어 글자가 한 자씩 꺾이지 않게 내용 폭을 씁니다(최대 폭은 .x-tooltip). */
 .x-tooltip-float {
   position: fixed;
+  width: max-content;
   pointer-events: none;
 }
 .x-tooltip-float__arrow {

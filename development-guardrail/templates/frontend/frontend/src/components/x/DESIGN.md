@@ -538,7 +538,7 @@ CSS 변수는 3단계다. 화면 코드에서는 **시맨틱 변수만** 쓴다.
 | `x-auto-multi-dropdown` | 자동완성 다중 선택 | `select-all`, `apply-btn`, `ignore-case` |
 | `x-auto-complete` | 텍스트 입력 + 목록 제안 | `items`, `no-select` (TODO: 가이드 미수령) |
 | `x-tree-dropdown` | 트리 선택 | `items`(트리 데이터), `mode="multi"` (TODO: 가이드 미수령) |
-| `x-drop-holder` | 임의 트리거 + 메뉴 목록 | `items`, `@click-menu`, `show-selected`, default 슬롯 `{opened}` |
+| `x-drop-holder` | 임의 트리거 + 메뉴 목록 | `items`, `@click-menu`, `show-selected`, `align`, `side`(이 저장소 추가, 펼칠 쪽), default 슬롯 `{opened}` |
 | `x-checkbox` | 체크 하나 | `text`, `shape`(`basic` · `circle`), `indeterminate`, `true-value` / `false-value` |
 | `x-checkbox-field` | 체크박스 그룹 (다중) | `items`, `vertical`, `essential` |
 | `x-radio` | 라디오 하나 | `text`, `toggle`(다시 클릭 시 해제) |
