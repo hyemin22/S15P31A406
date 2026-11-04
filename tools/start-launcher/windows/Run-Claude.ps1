@@ -25,9 +25,12 @@ try {
   Set-Location -LiteralPath (Assert-GSCodeDirectory $session.workspace)
   Set-GSCodeClaudeWorkspace $root $session.workspace
   if (-not (Test-GSCodeClaudeDesktopInstalled)) { throw 'Claude 앱이 없어요. Claude용 설치 도우미를 실행해 주세요.' }
-  Write-GSCodeJson $statusPath @{ state = 'opening'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o') }
-  Open-GSCodeClaudeDesktop $session.workspace $session.prompt $root
-  Write-GSCodeJson $statusPath @{ state = 'requested'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+  $launchGuard = [IO.File]::Open(($statusPath + '.launch.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try {
+    Write-GSCodeJson $statusPath @{ state = 'opening'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+    Open-GSCodeClaudeDesktop $session.workspace $session.prompt $root
+    Write-GSCodeJson $statusPath @{ state = 'requested'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+  } finally { $launchGuard.Dispose() }
 } catch {
   $message = $_.Exception.Message
   if ($statusPath) { Write-GSCodeJson $statusPath @{ state = 'failed'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o'); message = $message } }

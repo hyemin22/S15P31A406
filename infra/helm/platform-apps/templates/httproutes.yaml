@@ -9,6 +9,8 @@
 # 운영 관리 서비스 상세의 관리자 SQL 콘솔(SQL-02)·공간 정리(ADB-03)도 /api/v1/admin/projects/{id}/database 아래라 같은 규칙을 탑니다(S15P31A406-349).
 # 이 둘은 문장 하나를 60초까지 실행하므로 앱 관리 규칙만 요청 시간 제한을 75초로 늘립니다(Envoy 기본 15초). ALB 유휴 시간 제한(기본 60초)은 그대로라,
 # 60초 가까이 걸린 문장은 응답 전에 ALB가 끊을 수 있습니다(DB는 문장 시간 제한으로 끊고 감사 기록은 남음).
+# 포털의 문의(INQ-01~10)는 첨부를 글 · 답마다 100MB까지 받으므로(S15P31A406-491) 요청 시간 제한을 300초로 늘립니다.
+# 올리는 동안에는 데이터가 오가므로 ALB 유휴 시간 제한(60초)에 걸리지 않습니다.
 # SSAFY EC2 Prometheus가 앱 지표 수집 대상을 받는 운영 관리 목록 API(METRICS_TARGETS 계측 JWT, ADR 0021)만 /internal 가운데 밖으로 엽니다
 # (S15P31A406-313). 그 밖의 운영 관리 /internal 경로는 이 규칙에 없어 운영 관리 화면으로 갑니다.
 {{- $g := .Values.global }}
@@ -16,6 +18,7 @@
 {{- $routes := list
   (dict "name" "portal" "host" $g.hosts.portal "rules" (list
     (dict "path" "/api/v1/notifications" "service" "ops-backend" "port" 8080)
+    (dict "path" "/api/v1/inquiries" "service" "deployment-backend" "port" 8080 "timeout" "300s")
     (dict "path" "/api" "service" "deployment-backend" "port" 8080)
     (dict "path" "/mcp" "service" "deployment-backend" "port" 8080)
     (dict "path" "/.well-known" "service" "deployment-backend" "port" 8080)

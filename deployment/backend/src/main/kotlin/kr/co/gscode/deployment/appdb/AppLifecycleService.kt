@@ -30,14 +30,14 @@ class AppLifecycleService(
     private val jenkins: JenkinsClient,
     private val dataLake: DataLakeService? = null,
 ) {
-    /** 실행 정지 반영을 확인한 다음 앱 DB의 연결을 닫는다. */
+    /** 실행 정지 반영을 확인한 다음 앱 DB의 연결을 닫는다. 확인용 배포나 Argo CD 반영을 기다리는 동안은 409 ERR-SVC-05로 다시 시도하게 한다. */
     fun quiesce(
         appId: Long,
         operationId: Long,
     ) = locked(appId, operationId, setOf("STOP")) { app ->
         jenkins.stopAppPipelines(app.pipelineJobName)
-        check(app.developDeployStatus?.inProgress != true) { "확인용 배포 종료를 기다립니다" }
-        check(manifests.isStopped(app)) { "실행 정지가 아직 반영되지 않았습니다" }
+        checkPending(app.developDeployStatus?.inProgress != true) { "확인용 배포 종료를 기다립니다" }
+        checkPending(manifests.isStopped(app)) { "실행 정지가 아직 반영되지 않았습니다" }
         purgeResources.protect(appId, listOfNotNull(app.developImageName, app.deployImageName))
         provider.quiesce(appId)
     }

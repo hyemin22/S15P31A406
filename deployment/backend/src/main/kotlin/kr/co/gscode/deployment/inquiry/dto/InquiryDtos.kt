@@ -10,13 +10,17 @@ import kr.co.gscode.deployment.inquiry.domain.InquiryCategory
 import kr.co.gscode.deployment.inquiry.domain.InquirySource
 import kr.co.gscode.deployment.inquiry.domain.InquiryStatus
 import kr.co.gscode.deployment.inquiry.domain.InquiryType
+import kr.co.gscode.deployment.inquiry.repository.InquiryAttachmentRow
 import kr.co.gscode.deployment.inquiry.repository.InquiryReplyRow
 import kr.co.gscode.deployment.inquiry.repository.InquiryRow
 import java.time.OffsetDateTime
 
 private const val REQUIRED = "필수 값입니다."
 
-/** 문의 접수(INQ-01)입니다. 필수 값이 빠지면 `error.fields`로 알려 주려고 nullable로 받고 검증합니다. */
+/**
+ * 문의 접수(INQ-01)와 고치기(INQ-07)입니다. 필수 값이 빠지면 `error.fields`로 알려 주려고 nullable로 받고 검증합니다.
+ * 고치기는 보낸 값으로 모두 바꾸므로 선택 항목을 빼면 비웁니다.
+ */
 data class CreateInquiryRequest(
     @field:NotNull(message = REQUIRED)
     @field:Schema(
@@ -70,9 +74,12 @@ data class InquiryProjectRef(
     val name: String,
 )
 
+/** 작성자입니다. 화면은 「이름(사번) / 부서」로 보이고, 사번 · 부서가 없으면 null입니다(S15P31A406-490). */
 data class InquiryMemberRef(
     val memberId: Long,
     val name: String,
+    val employeeNo: String?,
+    val department: String?,
 )
 
 /** 문의 목록(INQ-02)의 한 줄입니다. `inquiryId`가 화면의 문의 번호입니다. */
@@ -101,7 +108,7 @@ data class InquirySummaryResponse(
                 status = row.status,
                 source = row.source,
                 project = row.project(),
-                author = InquiryMemberRef(row.authorId, row.authorName),
+                author = row.author(),
                 replyCount = row.replyCount,
                 lastRepliedAt = row.lastRepliedAt,
                 createdAt = row.createdAt,
@@ -110,34 +117,56 @@ data class InquirySummaryResponse(
     }
 }
 
+/** 글 · 답의 첨부(INQ-08, S15P31A406-491)입니다. 내려받기는 INQ-09입니다. */
+data class InquiryAttachmentResponse(
+    val attachmentId: Long,
+    val fileName: String,
+    @field:Schema(description = "서버가 파일 앞부분으로 정한 형식(image/png, image/jpeg, image/gif, image/webp, application/pdf, text/plain)")
+    val contentType: String,
+    val sizeBytes: Long,
+    val createdAt: OffsetDateTime,
+) {
+    companion object {
+        fun of(row: InquiryAttachmentRow) =
+            InquiryAttachmentResponse(row.attachmentId, row.fileName, row.contentType, row.sizeBytes, row.createdAt)
+    }
+}
+
 data class InquiryReplyResponse(
     val replyId: Long,
     val author: InquiryReplyAuthor,
     val content: String,
-    @field:Schema(description = "관리자가 문의 유형·상태를 바꾼 기록이면 true")
+    @field:Schema(description = "관리자가 문의 유형·상태를 바꾸거나 작성자가 글을 고친 기록이면 true")
     val system: Boolean,
     val createdAt: OffsetDateTime,
+    @field:Schema(description = "이 답의 첨부(올린 순서). 변경 기록은 늘 비어 있음")
+    val attachments: List<InquiryAttachmentResponse>,
 ) {
     companion object {
-        fun of(row: InquiryReplyRow) =
-            InquiryReplyResponse(
-                replyId = row.replyId,
-                author = InquiryReplyAuthor(row.authorId, row.authorName, row.authorAdmin),
-                content = row.content,
-                system = row.system,
-                createdAt = row.createdAt,
-            )
+        fun of(
+            row: InquiryReplyRow,
+            attachments: List<InquiryAttachmentRow>,
+        ) = InquiryReplyResponse(
+            replyId = row.replyId,
+            author = InquiryReplyAuthor(row.authorId, row.authorName, row.authorEmployeeNo, row.authorDepartment, row.authorAdmin),
+            content = row.content,
+            system = row.system,
+            createdAt = row.createdAt,
+            attachments = attachments.map(InquiryAttachmentResponse::of),
+        )
     }
 }
 
 data class InquiryReplyAuthor(
     val memberId: Long,
     val name: String,
+    val employeeNo: String?,
+    val department: String?,
     @field:Schema(description = "쓴 사람이 지금 관리자인지")
     val admin: Boolean,
 )
 
-/** 문의 상세(INQ-01·03·04·06)입니다. `duplicated`는 접수(INQ-01)에만 있습니다. */
+/** 문의 상세(INQ-01·03·04·06·07)입니다. `duplicated`는 접수(INQ-01)에만 있습니다. */
 data class InquiryDetailResponse(
     val inquiryId: Long,
     val category: InquiryCategory,
@@ -155,8 +184,12 @@ data class InquiryDetailResponse(
     val errorCode: String?,
     val errorMessage: String?,
     val closedAt: OffsetDateTime?,
+    @field:Schema(description = "작성자가 마지막으로 글을 고친 일시. 고친 적이 없으면 null")
+    val editedAt: OffsetDateTime?,
     @field:Schema(description = "배포 포털의 문의 상세 주소")
     val portalUrl: String,
+    @field:Schema(description = "글의 첨부(올린 순서). 답의 첨부는 replies[].attachments")
+    val attachments: List<InquiryAttachmentResponse>,
     val replies: List<InquiryReplyResponse>,
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     @field:Schema(description = "접수(INQ-01)에서 이미 접수된 같은 문의를 돌려주면 true")
@@ -166,6 +199,7 @@ data class InquiryDetailResponse(
         fun of(
             row: InquiryRow,
             replies: List<InquiryReplyRow>,
+            attachments: List<InquiryAttachmentRow>,
             portalUrl: String,
             duplicated: Boolean? = null,
         ) = InquiryDetailResponse(
@@ -176,7 +210,7 @@ data class InquiryDetailResponse(
             status = row.status,
             source = row.source,
             project = row.project(),
-            author = InquiryMemberRef(row.authorId, row.authorName),
+            author = row.author(),
             replyCount = row.replyCount,
             lastRepliedAt = row.lastRepliedAt,
             createdAt = row.createdAt,
@@ -185,12 +219,16 @@ data class InquiryDetailResponse(
             errorCode = row.errorCode,
             errorMessage = row.errorMessage,
             closedAt = row.closedAt,
+            editedAt = row.editedAt,
             portalUrl = portalUrl,
-            replies = replies.map(InquiryReplyResponse::of),
+            attachments = attachments.filter { it.replyId == null }.map(InquiryAttachmentResponse::of),
+            replies = replies.map { reply -> InquiryReplyResponse.of(reply, attachments.filter { it.replyId == reply.replyId }) },
             duplicated = duplicated,
         )
     }
 }
+
+private fun InquiryRow.author() = InquiryMemberRef(authorId, authorName, authorEmployeeNo, authorDepartment)
 
 private fun InquiryRow.project(): InquiryProjectRef? {
     val id = appId ?: return null

@@ -34,9 +34,10 @@ spring:
       ddl-auto: validate
   servlet:
     multipart:
-      # 파일을 받는 API는 앱 썸네일 올리기(PROJ-13)뿐입니다. 한 장 2MB(ThumbnailService.MAX_BYTES)까지 받습니다.
-      max-file-size: 2MB
-      max-request-size: 3MB
+      # 파일을 받는 API는 앱 썸네일 올리기(PROJ-13, 2MB)와 문의 첨부 올리기(INQ-08, 100MB)입니다. 한도는 큰 쪽에 맞추고,
+      # 썸네일은 ThumbnailController가 2MB(ThumbnailService.MAX_BYTES)를 먼저 확인합니다. 받은 파일은 메모리가 아니라 임시 파일에 둡니다.
+      max-file-size: 100MB
+      max-request-size: 101MB
   jackson:
     # API 일시는 한국 시간대 오프셋(+09:00)으로 응답합니다.
     time-zone: Asia/Seoul

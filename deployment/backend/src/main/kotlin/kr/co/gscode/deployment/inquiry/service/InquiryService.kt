@@ -2,6 +2,7 @@ package kr.co.gscode.deployment.inquiry.service
 
 import kr.co.gscode.deployment.global.error.BusinessException
 import kr.co.gscode.deployment.global.error.ErrorCode
+import kr.co.gscode.deployment.global.error.ErrorResponse
 import kr.co.gscode.deployment.global.response.PageResponse
 import kr.co.gscode.deployment.inquiry.domain.InquiryCategory
 import kr.co.gscode.deployment.inquiry.domain.InquirySource
@@ -11,6 +12,8 @@ import kr.co.gscode.deployment.inquiry.dto.CreateInquiryRequest
 import kr.co.gscode.deployment.inquiry.dto.InquiryDetailResponse
 import kr.co.gscode.deployment.inquiry.dto.InquirySummaryResponse
 import kr.co.gscode.deployment.inquiry.dto.ProcessInquiryRequest
+import kr.co.gscode.deployment.inquiry.repository.INQUIRY_EDIT_RECORD
+import kr.co.gscode.deployment.inquiry.repository.InquiryAttachmentRepository
 import kr.co.gscode.deployment.inquiry.repository.InquiryFilter
 import kr.co.gscode.deployment.inquiry.repository.InquiryLockRow
 import kr.co.gscode.deployment.inquiry.repository.InquiryRepository
@@ -21,21 +24,23 @@ import kr.co.gscode.deployment.member.domain.MemberRole
 import kr.co.gscode.deployment.member.repository.MemberRepository
 import kr.co.gscode.deployment.project.repository.AppRepository
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 /**
- * 배포 포털 문의 게시판(INQ-01~06, S15P31A406-434). AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달합니다.
+ * 배포 포털 문의 게시판(INQ-01~07, S15P31A406-434 · 490). AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달합니다.
  *
  * - 로그인한 사용자는 모두 문의를 보고, 보안 사고 문의([InquiryType.restricted])는 작성자와 관리자만 봅니다. 볼 수 없으면 없는 문의처럼 ERR-INQ-01입니다.
- * - 답은 작성자와 관리자, 닫기는 작성자, 처리(상태 · 문의 유형)는 관리자만 합니다. 종료된 문의는 바꿀 수 없습니다(ERR-INQ-02).
+ * - 답은 작성자와 관리자, 닫기 · 고치기는 작성자, 처리(상태 · 문의 유형)는 관리자만 합니다. 종료된 문의는 바꿀 수 없습니다(ERR-INQ-02).
  * - 같은 작성자의 종료 전 같은 문의(문의 유형 · 관련 앱 · 제목)는 새로 만들지 않고 그 문의를 돌려줍니다.
  */
 @Service
 @Transactional(readOnly = true)
 class InquiryService(
     private val inquiryRepository: InquiryRepository,
+    private val attachmentRepository: InquiryAttachmentRepository,
     private val memberRepository: MemberRepository,
     private val appRepository: AppRepository,
     private val notifier: InquiryNotifier,
@@ -49,18 +54,7 @@ class InquiryService(
         source: InquirySource,
     ): InquiryDetailResponse {
         val member = activeMember(memberId)
-        val appId = request.projectId?.also { checkOwnApp(member, it) }
-        val inquiry =
-            NewInquiry(
-                authorId = member.id,
-                appId = appId,
-                type = checkNotNull(request.inquiryType),
-                title = checkNotNull(request.title).trim(),
-                content = checkNotNull(request.content).trim(),
-                errorCode = request.errorCode?.trim()?.ifEmpty { null },
-                errorMessage = request.errorMessage?.trim()?.ifEmpty { null },
-                source = source,
-            )
+        val inquiry = newInquiry(member, request, source)
         val createdId = inquiryRepository.insertIfAbsent(inquiry)
         if (createdId == null) {
             val existingId = checkNotNull(inquiryRepository.findOpenDuplicate(inquiry)) { "중복으로 막힌 문의를 찾지 못했습니다." }
@@ -151,6 +145,34 @@ class InquiryService(
         return detailOf(row)
     }
 
+    /**
+     * INQ-07 문의 고치기(S15P31A406-490). 작성자만 종료 전까지 접수와 같은 항목 · 검증으로 고칩니다. 보낸 값으로 모두 바꾸고(빠진 선택 항목은 비움)
+     * 상태는 그대로 둡니다. 내 다른 열린 문의와 같아지면 ERR-INQ-05이고 `title` 사유에 그 문의 번호를 적습니다. 고친 기록을 남기고 관리자에게 알립니다.
+     */
+    @Transactional
+    fun edit(
+        memberId: Long,
+        inquiryId: Long,
+        request: CreateInquiryRequest,
+    ): InquiryDetailResponse {
+        val member = activeMember(memberId)
+        val locked = lockVisible(member, inquiryId)
+        if (locked.authorId != member.id) throw BusinessException(ErrorCode.FORBIDDEN)
+        if (locked.status == InquiryStatus.CLOSED) throw BusinessException(ErrorCode.INQUIRY_CLOSED)
+        val inquiry = newInquiry(member, request, locked.source)
+        inquiryRepository.findOpenDuplicate(inquiry, exceptId = inquiryId)?.let { throw duplicated(it) }
+        try {
+            inquiryRepository.edit(inquiryId, inquiry)
+        } catch (_: DuplicateKeyException) {
+            // 확인한 뒤 같은 문의가 새로 접수됐습니다. 실패한 문장 뒤라 그 번호는 다시 읽지 못합니다.
+            throw BusinessException(ErrorCode.INQUIRY_DUPLICATED)
+        }
+        inquiryRepository.insertReply(inquiryId, member.id, INQUIRY_EDIT_RECORD, system = true)
+        val row = requireRow(inquiryId)
+        notifier.edited(row)
+        return detailOf(row)
+    }
+
     /** INQ-05 문의 닫기. 작성자만 닫고, 알리지 않습니다. */
     @Transactional
     fun close(
@@ -211,6 +233,28 @@ class InquiryService(
     private fun activeMember(memberId: Long): Member =
         memberRepository.findByIdOrNull(memberId)?.takeIf { it.isActive } ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
+    /** 접수(INQ-01)와 고치기(INQ-07)에 쓰는 글입니다. 관련 앱을 확인하고 앞뒤 공백을 뺍니다. */
+    private fun newInquiry(
+        member: Member,
+        request: CreateInquiryRequest,
+        source: InquirySource,
+    ) = NewInquiry(
+        authorId = member.id,
+        appId = request.projectId?.also { checkOwnApp(member, it) },
+        type = checkNotNull(request.inquiryType),
+        title = checkNotNull(request.title).trim(),
+        content = checkNotNull(request.content).trim(),
+        errorCode = request.errorCode?.trim()?.ifEmpty { null },
+        errorMessage = request.errorMessage?.trim()?.ifEmpty { null },
+        source = source,
+    )
+
+    private fun duplicated(inquiryId: Long) =
+        BusinessException(
+            ErrorCode.INQUIRY_DUPLICATED,
+            listOf(ErrorResponse.FieldError("title", "종료 전 문의 #${inquiryId}과 문의 유형 · 관련 앱 · 제목이 같습니다.")),
+        )
+
     /** 관련 앱은 내가 만든(담당한) 앱만 고릅니다(관리자는 모든 앱). 없거나 폐기된 앱은 ERR-PROJ-01입니다. */
     private fun checkOwnApp(
         member: Member,
@@ -242,6 +286,7 @@ class InquiryService(
     ) = InquiryDetailResponse.of(
         row,
         inquiryRepository.findReplies(row.inquiryId),
+        attachmentRepository.findByInquiry(row.inquiryId),
         "${portalUrl.trimEnd('/')}/inquiries/${row.inquiryId}",
         duplicated,
     )

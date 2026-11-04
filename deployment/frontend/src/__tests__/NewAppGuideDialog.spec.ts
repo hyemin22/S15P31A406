@@ -17,9 +17,13 @@ vi.mock('../api/plugin', () => ({
 import { downloadInstaller } from '../api/plugin'
 
 let wrapper: VueWrapper | undefined
-async function openGuide(withProgress = false) {
+async function openGuide(withProgress = false, client: 'codex' | 'claude' = 'codex') {
   wrapper = mount(NewAppGuideDialog, { props: { open: true }, attachTo: document.body })
   await flushPromises()
+  if (client === 'claude') {
+    wrapper.findComponent(AiClientSelector).vm.$emit('update:modelValue', client)
+    await flushPromises()
+  }
   if (withProgress) {
     wrapper.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
     await flushPromises()
@@ -29,11 +33,65 @@ async function openGuide(withProgress = false) {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  sessionStorage.clear()
+  vi.unstubAllGlobals()
   vi.resetAllMocks()
   document.body.innerHTML = ''
 })
 
 describe('NewAppGuideDialog', () => {
+  it.each(['codex', 'claude'] as const)(
+    '%s 준비 취소는 현재 요청에 POST하고 종료 상태를 확인한다',
+    async (client) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      vi.mocked(listenForLaunchProgress).mockReturnValue(vi.fn<() => void>())
+      const view = await openGuide(true, client)
+      await view.get('#gscode-app-idea').setValue('취소할 앱')
+      await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
+      const args = vi.mocked(listenForLaunchProgress).mock.calls[0]!
+      expect(args[1]).toBe(client)
+      await view
+        .findAll('button')
+        .find((button) => button.text() === '준비 취소')!
+        .trigger('click')
+      expect(fetchMock).toHaveBeenCalledWith(
+        `http://127.0.0.1:${args[2]}/check/${args[0]}/cancel`,
+        expect.objectContaining({ method: 'POST' }),
+      )
+      args[3]('cancelled')
+      await flushPromises()
+      expect(view.text()).toContain('준비를 취소했어요.')
+    },
+  )
+  it.each(['codex', 'claude'] as const)(
+    '%s 새로고침 복원은 같은 작업에 연결하고 실행 요청을 만들지 않는다',
+    async (client) => {
+      vi.mocked(listenForLaunchProgress).mockReturnValue(vi.fn<() => void>())
+      const view = await openGuide(true, client)
+      await view.get('#gscode-app-idea').setValue('복원할 앱')
+      await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
+      await flushPromises()
+      const first = vi.mocked(listenForLaunchProgress).mock.calls[0]!
+      wrapper!.unmount()
+      wrapper = undefined
+      document.body.innerHTML = ''
+      await openGuide()
+      const resumed = vi.mocked(listenForLaunchProgress).mock.calls[1]!
+      expect(resumed[1]).toBe(client)
+      expect(resumed.slice(0, 3)).toEqual(first.slice(0, 3))
+      expect(resumed[5]).toBe(true)
+      expect(document.body.textContent).toContain('준비 중')
+    },
+  )
+  it('잘못된 저장 정보로 도우미를 실행하지 않는다', async () => {
+    sessionStorage.setItem(
+      'gscode.active-planning.v1',
+      JSON.stringify({ idea: '앱', requestId: '../invalid', savedAt: Date.now() }),
+    )
+    await openGuide()
+    expect(listenForLaunchProgress).not.toHaveBeenCalled()
+  })
   it('지원 여부를 확인하기 전에는 기존 도우미가 받는 주소로 실행한다', async () => {
     const view = await openGuide()
     await view.get('#gscode-app-idea').setValue('매출 앱')
@@ -44,7 +102,7 @@ describe('NewAppGuideDialog', () => {
     expect(view.get('[role="status"]').text()).toContain('앱 열기를 요청')
     expect(view.text()).not.toContain('Codex 준비 중')
   })
-  it('확인된 지원 정보는 도구 변경·모달 재진입에서 재사용하지 않는다', async () => {
+  it('모달 재진입은 지원 정보를 유지하고 도구 변경 시 다시 확인한다', async () => {
     const view = await openGuide(true)
     await view.get('#gscode-app-idea').setValue('매출 앱')
     expect(
@@ -58,7 +116,7 @@ describe('NewAppGuideDialog', () => {
       new URL(view.get('a[href^="gscode://plan"]').attributes('href')!).searchParams.has(
         'progressPort',
       ),
-    ).toBe(false)
+    ).toBe(true)
     wrapper!.findComponent(ReadinessCheck).vm.$emit('progress-support', true)
     await flushPromises()
     wrapper!.findComponent(AiClientSelector).vm.$emit('update:modelValue', 'claude')
@@ -70,7 +128,7 @@ describe('NewAppGuideDialog', () => {
     ).toBe(false)
   })
   it('시작 실패는 존재하지 않는 안내창 대신 실행 권한·재설치를 안내한다', async () => {
-    vi.mocked(listenForLaunchProgress).mockReturnValue(vi.fn())
+    vi.mocked(listenForLaunchProgress).mockReturnValue(vi.fn<() => void>())
     const view = await openGuide(true)
     await view.get('#gscode-app-idea').setValue('매출 앱')
     await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
@@ -80,7 +138,7 @@ describe('NewAppGuideDialog', () => {
     expect(view.get('[role="alert"]').text()).not.toContain('안내창의 원인')
     expect(view.text()).toContain('다시 시도')
   })
-  it('실제 준비·로그인·실패 상태를 표시하고 중복 실행과 닫힌 화면의 조회를 막는다', async () => {
+  it('중복 실행을 막고 모달을 닫아도 진행 상태 조회를 유지한다', async () => {
     const stop = vi.fn<() => void>()
     vi.mocked(listenForLaunchProgress).mockReturnValue(stop)
     const view = await openGuide(true)
@@ -106,7 +164,7 @@ describe('NewAppGuideDialog', () => {
     expect(stop).toHaveBeenCalledOnce()
     await view.get('a[href^="gscode://plan"]').trigger('click.prevent')
     await wrapper!.setProps({ open: false })
-    expect(stop).toHaveBeenCalledTimes(2)
+    expect(stop).toHaveBeenCalledTimes(1)
   })
   it('설치 안내는 기획 입력보다 먼저 나오고 접을 수 있다', async () => {
     const view = await openGuide()

@@ -36,6 +36,7 @@ class SchemaTest(
                 "app_sql_audit",
                 "data_source",
                 "inquiry",
+                "inquiry_attachment",
                 "inquiry_reply",
                 "lifecycle_event",
                 "member",

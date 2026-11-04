@@ -314,7 +314,11 @@ components:
 - 아이콘: 사내 아이콘 폰트 대신 `x-icon`이 이름을 Lucide 아이콘으로 바꿔 그린다. 그릴 수 있는 이름은 `icons.ts`의 대응표에 있는 것뿐이다. 필요한 이름이 없으면 `ICONS.md`에 있는 이름으로 대응표에 더한다.
 - 표: 사내 `x-real-grid` 대신 같은 모양의 `x-table`(`columns`, `rows`, `checkbox`, `numbered`, `#cell-{key}` 슬롯)을 쓴다.
 - 이 저장소에서 더한 것: `x-page-contents`(흰 콘텐츠 카드), `x-skeleton`(로딩 자리), `x-button`·`x-icon-button`의 `to`·`href`(화면 이동), `x-box`의 `align`·`justify`·`wrap`, `x-header`의 `as`·`#breadcrumb`·`#action` 슬롯, `x-badge`의 `size="small"`, `x-text-field`의 `type`·`helper-text`.
-- 아직 없는 것: `x-auto-dropdown`, `x-auto-multi-dropdown`, `x-auto-complete`, `x-tree`, `x-tree-dropdown`, `x-file-uploader`, `x-file-downloader`, `file-upload`, `x-avatar`, `x-slider`, `x-list`. 필요하면 원본에 먼저 구현한다.
+- 첨부파일 표(S15P31A406-491): `x-file-uploader`·`x-file-downloader`는 샘플의 표 형식(`table-mode`)만 만들었다. 둘 다 `x-table`(`grid`)로 파일명·파일크기를 그린다.
+  - `x-file-uploader`: `v-model`(파일 목록 `XFileItem[]`), `max-total-bytes`(필수, 합계 상한), `extensions`(받을 확장자), `accept`, `placeholder`(기본 「첨부할 파일을 여기에 놓으세요.」), `disabled`, `@reject(file, 'size' | 'type')`, 노출 함수 `add(files)`(붙여 넣기 등). 위 줄에 「총 N (사용량 / 상한)」·「빼기」(체크했을 때)·「파일찾기」(border primary), 끌어다 놓기를 받는다. 서버로 올리지는 않고 화면이 올린다.
+  - `x-file-downloader`: `files`, `placeholder`(기본 「첨부 파일이 없습니다.」), `@download(file)`. 파일명은 `hyperlink`이고 내려받기(인증 헤더 등)는 화면이 한다.
+  - 크기 표시는 `formatFileSize()`(1024 단위, 「1.5 MB」)를 쓴다.
+- 아직 없는 것: `x-auto-dropdown`, `x-auto-multi-dropdown`, `x-auto-complete`, `x-tree`, `x-tree-dropdown`, `file-upload`, `x-avatar`, `x-slider`, `x-list`, `x-file-uploader`·`x-file-downloader`의 표가 아닌 형식(`checkbox`·`append` 등 사내 props 전체). 필요하면 원본에 먼저 구현한다.
 - 배치: Tailwind를 쓰지 않는다. `x-box`로 배치하고, 모자라면 화면 파일의 `<style scoped>`에서 `var(--x-*)` 변수로 쓴다.
 
 ## Colors
@@ -584,8 +588,8 @@ CSS 변수는 3단계다. 화면 코드에서는 **시맨틱 변수만** 쓴다.
 | `x-chip` | 태그·필터 항목 | `text`, `clickable` + `@click`, `remove-button` + `@delete`, `leading-icon` |
 | `x-tooltip` | 마우스 오버 설명 | `target-id`(대상 요소 `id`), `content`, `direction`(8방향), `light`, `:arrow` |
 | `x-icon` | 아이콘 | `icon` (TODO: 가이드 미수령) |
-| `x-file-downloader` | 업로드된 파일 목록·다운로드 | `:files`, `placeholder`, `checkbox`, `table-mode` |
-| `x-file-uploader` | 클릭/드래그 업로드 | `:files`, `placeholder`, `multiple`, `append`, `checkbox`, `table-mode` |
+| `x-file-downloader` | 업로드된 파일 목록·다운로드 | `:files`, `placeholder`, `checkbox`, `table-mode` (이 저장소는 표 형식만, 위 「이 저장소의 구현」) |
+| `x-file-uploader` | 클릭/드래그 업로드 | `:files`, `placeholder`, `multiple`, `append`, `checkbox`, `table-mode` (이 저장소는 표 형식만, 위 「이 저장소의 구현」) |
 | `file-upload` | 업무용 첨부 (그룹·확장자·용량 검사·이력 내장) | `v-model`, `attach-group-id`(필수), `:attach-document-id`, `multiple`, `readonly` |
 
 ### Grid (`x-real-grid`, RealGrid 기반)

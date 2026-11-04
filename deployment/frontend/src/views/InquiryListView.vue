@@ -7,6 +7,7 @@ import {
   INQUIRY_STATUSES,
   INQUIRY_TYPES,
   inquiryCategoryLabel,
+  inquiryMemberLabel,
   inquiryTypeLabel,
   listInquiries,
   type InquiryCategory,
@@ -277,7 +278,7 @@ function detailLink(row: InquirySummary) {
         />
         <span v-else class="x-fc--secondary">—</span>
       </template>
-      <template #cell-author="{ row }">{{ row.author.name }}</template>
+      <template #cell-author="{ row }">{{ inquiryMemberLabel(row.author) }}</template>
       <template #cell-status="{ row }">
         <x-status-badge
           size="small"

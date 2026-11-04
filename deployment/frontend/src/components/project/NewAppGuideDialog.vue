@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { downloadInstaller } from '@/api/plugin'
 import { clientName, planLaunchUrl, type LauncherClient } from '@/lib/launcher'
 import ManualPluginGuideDialog from './ManualPluginGuideDialog.vue'
@@ -28,7 +28,7 @@ function stopWatchingProgress() {
   stopProgress = undefined
   preparing.value = false
 }
-function startPlanning(event: MouseEvent) {
+function startPlanning(event: MouseEvent, resume = false) {
   if (preparing.value) {
     event.preventDefault()
     return
@@ -48,7 +48,7 @@ function startPlanning(event: MouseEvent) {
       progressPort.value,
       (state) => {
         progress.value = state
-        if (['requested', 'failed', 'startFailed', 'busy'].includes(state)) {
+        if (['requested', 'failed', 'startFailed', 'busy', 'cancelled'].includes(state)) {
           stopWatchingProgress()
           progressPort.value = readinessPort()
         }
@@ -59,6 +59,7 @@ function startPlanning(event: MouseEvent) {
         progressError.value =
           '상태 확인 시간이 지났어요. 이미 앱이 열렸는지 먼저 확인해 주세요. 열리지 않았다면 도우미를 최신 설치 파일로 갱신하고 다시 시도해 주세요.'
       },
+      resume,
     )
     preparing.value = true
     requested.value = true
@@ -102,18 +103,81 @@ watch(client, () => {
   supportsProgress.value = false
 })
 watch(open, (value) => {
-  stopWatchingProgress()
-  progress.value = null
-  progressError.value = ''
-  supportsProgress.value = false
-  legacyRequested.value = false
-  if (value) {
-    progressPort.value = readinessPort()
-    requestId.value = crypto.randomUUID()
-    requested.value = false
-    errorMessage.value = ''
+  if (value) errorMessage.value = ''
+})
+const storageKey = 'gscode.active-planning.v1'
+let restoring = false
+function savePlanning() {
+  if (restoring) return
+  try {
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        idea: appIdea.value,
+        client: client.value,
+        requestId: requestId.value,
+        port: progressPort.value,
+        preparing: preparing.value,
+        requested: requested.value,
+        progress: progress.value,
+        supportsProgress: supportsProgress.value,
+        error: progressError.value,
+        savedAt: Date.now(),
+      }),
+    )
+  } catch {
+    /* 저장이 제한되면 현재 화면에서 진행한다. */
+  }
+}
+watch(
+  [appIdea, client, preparing, requested, progress, progressError, supportsProgress],
+  savePlanning,
+)
+onMounted(async () => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null')
+    if (
+      !saved ||
+      !Number.isFinite(saved.savedAt) ||
+      saved.savedAt > Date.now() + 5000 ||
+      Date.now() - saved.savedAt > 600000 ||
+      typeof saved.idea !== 'string'
+    )
+      return
+    planLaunchUrl(saved.idea, saved.requestId, false, saved.client, saved.port)
+    restoring = true
+    appIdea.value = saved.idea
+    client.value = saved.client
+    await Promise.resolve()
+    requestId.value = saved.requestId
+    progressPort.value = saved.port
+    supportsProgress.value = saved.supportsProgress === true
+    requested.value = saved.requested === true
+    progressError.value = typeof saved.error === 'string' ? saved.error : ''
+    progress.value = saved.progress in launchProgressLabels ? saved.progress : null
+    if (saved.preparing) startPlanning(new MouseEvent('click'), true)
+  } catch {
+    /* 잘못된 복원 정보로 실행하지 않는다. */
+  } finally {
+    restoring = false
   }
 })
+async function cancelPlanning() {
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${progressPort.value}/check/${requestId.value}/cancel`,
+      {
+        method: 'POST',
+        credentials: 'omit',
+        redirect: 'error',
+      },
+    )
+    if (!response.ok) throw new Error('cancel failed')
+    // 종료 결과는 진행 상태 조회에서 확인한다.
+  } catch {
+    progressError.value = '취소를 확인하지 못했어요. 도우미의 진행 상태를 확인해 주세요.'
+  }
+}
 
 async function download() {
   if (downloading.value) return
@@ -257,6 +321,7 @@ async function download() {
       </div>
     </details>
     <template #action>
+      <x-button v-if="preparing" text="준비 취소" @click="cancelPlanning" />
       <x-button text="닫기" @click="open = false" />
     </template>
   </x-modal>

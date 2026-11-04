@@ -10,6 +10,14 @@
 - 비밀값은 코드에 넣지 않고 환경 변수 또는 Kubernetes Secret으로 주입합니다.
 - 죽은 코드와 주석 처리한 코드는 커밋하지 않습니다.
 
+## Windows Tray (C# / .NET)
+
+- 적용 경로는 `tools/tray-host/`이며 ADR 0045의 사용자 요청 구현 범위입니다. 웹·플랫폼 백엔드 스택 변경을 뜻하지 않습니다.
+- .NET 10, nullable·암시적 using을 켜고 경고를 빌드 오류로 처리합니다. 들여쓰기는 4칸이며 `dotnet format whitespace`로 확인합니다.
+- Mutex 소유권은 같은 스레드에서 해제하고, 자식은 생성 시점부터 Job Object로 소유합니다. PID·프로세스 이름만으로 외부 프로세스를 종료하지 않습니다.
+- 외부 요청은 프로젝트·프로파일 식별자만 받고 명령은 사용자 전용 로컬 설정에서 찾습니다. 기록·로그에 비밀 환경 값과 원문 명령을 넣지 않습니다.
+- Windows 실행 검증은 `tools/tray-host/README.md`를 따릅니다. 테스트는 격리 scope·상태 경로를 사용하고 실패 시 비정상 종료 코드와 결과 파일을 남깁니다.
+
 ## Backend (Kotlin / Spring Boot)
 
 - 포맷·Lint: **ktlint**

@@ -25,7 +25,7 @@ function summary(overrides: Partial<InquirySummary>): InquirySummary {
     status: 'RECEIVED',
     source: 'PORTAL',
     project: { projectId: 3, name: '채용 현황' },
-    author: { memberId: 1, name: '홍길동' },
+    author: { memberId: 1, name: '홍길동', employeeNo: '1546285', department: '회계팀' },
     replyCount: 0,
     lastRepliedAt: null,
     createdAt: '2026-11-03T10:00:00+09:00',
@@ -78,6 +78,7 @@ describe('InquiryListView', () => {
         status: 'ANSWERED',
         source: 'MCP',
         project: null,
+        author: { memberId: 2, name: '김철수', employeeNo: null, department: null },
       }),
     ])
     const wrapper = await mountList()
@@ -91,11 +92,14 @@ describe('InquiryListView', () => {
     expect(first!.text()).not.toContain('답 2')
     expect(first!.text()).toContain('접수')
     expect(first!.text()).toContain('포털')
+    expect(first!.text()).toContain('홍길동(1546285) / 회계팀')
     expect(first!.get('a').attributes('href')).toBe('/inquiries/12')
     expect(second!.text()).toContain('보안 검사 · 정책 질문')
     expect(second!.text()).toContain('답변 완료')
     expect(second!.text()).toContain('AI 도구')
     expect(second!.text()).toContain('—')
+    expect(second!.text()).toContain('김철수')
+    expect(second!.text()).not.toContain('김철수(')
   })
 
   it('내 문의로 바꾸면 mine=true로 다시 불러오고, 조건은 검색을 눌러야 주소와 쿼리에 들어간다', async () => {

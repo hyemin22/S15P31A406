@@ -3,7 +3,11 @@ package kr.co.gscode.deployment.global.error
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.NotBlank
+import kr.co.gscode.deployment.appdb.AppLifecyclePendingException
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
@@ -13,7 +17,10 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
+@ExtendWith(OutputCaptureExtension::class)
 class GlobalExceptionHandlerTest {
     private val mockMvc =
         MockMvcBuilders
@@ -30,6 +37,22 @@ class GlobalExceptionHandlerTest {
             jsonPath("$.error.fields") { doesNotExist() }
             jsonPath("$.error.traceId") { doesNotExist() }
         }
+    }
+
+    @Test
+    fun `다시 시도하면 되는 대기는 409 ERR-SVC-05와 이유로 응답하고 ERROR 대신 WARN 한 줄로 남긴다`(output: CapturedOutput) {
+        mockMvc.get("/test/pending").andExpect {
+            status { isConflict() }
+            jsonPath("$.error.code") { value("ERR-SVC-05") }
+            jsonPath("$.error.fields[0].field") { value("state") }
+            jsonPath("$.error.fields[0].reason") { value("실행 정지가 아직 반영되지 않았습니다") }
+            jsonPath("$.error.traceId") { doesNotExist() }
+        }
+
+        val line = output.out.lines().single { it.contains("다시 시도할 대기 상태입니다") }
+        assertTrue(line.contains("WARN") && line.contains("path=/test/pending") && line.contains("실행 정지가 아직 반영되지 않았습니다"))
+        assertFalse(output.out.contains("처리하지 못한 예외"))
+        assertFalse(output.out.contains("AppLifecyclePendingException"))
     }
 
     @Test
@@ -111,6 +134,9 @@ class GlobalExceptionHandlerTest {
         fun param(
             @RequestParam @Max(100) size: Int,
         ): Int = size
+
+        @GetMapping("/test/pending")
+        fun pending(): String = throw AppLifecyclePendingException("실행 정지가 아직 반영되지 않았습니다")
 
         @GetMapping("/test/unexpected")
         fun unexpected(): String = throw IllegalStateException("테스트용 예외")

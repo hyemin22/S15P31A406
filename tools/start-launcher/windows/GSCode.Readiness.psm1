@@ -56,7 +56,7 @@ function Read-GSCodeCheckHeaders($Stream) {
     $n = $bytes.Count
     if ($n -ge 4 -and $bytes[$n-4] -eq 13 -and $bytes[$n-3] -eq 10 -and $bytes[$n-2] -eq 13 -and $bytes[$n-1] -eq 10) {
       $lines = [Text.Encoding]::ASCII.GetString($bytes.ToArray()) -split "`r`n"
-      if ($lines[0] -notmatch '^(GET|OPTIONS) (/[^ ]*) HTTP/1\.[01]$') { throw 'Invalid request' }
+      if ($lines[0] -notmatch '^(GET|POST|OPTIONS) (/[^ ]*) HTTP/1\.[01]$') { throw 'Invalid request' }
       $method = $Matches[1]; $path = $Matches[2]
       $headers = @{}
       foreach ($line in $lines[1..($lines.Count-1)]) {
@@ -76,12 +76,30 @@ function Read-GSCodeCheckHeaders($Stream) {
 function Send-GSCodeCheckResponse($Stream, [int]$Status, [string]$Body, [string]$Origin = '') {
   $bodyBytes = [Text.Encoding]::UTF8.GetBytes($Body)
   $headers = "HTTP/1.1 $Status Result`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($bodyBytes.Length)`r`nConnection: close`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`n"
-  if ($Origin) { $headers += "Access-Control-Allow-Origin: $Origin`r`nVary: Origin`r`nAccess-Control-Allow-Methods: GET`r`nAccess-Control-Allow-Headers: Cache-Control, Pragma`r`nAccess-Control-Allow-Private-Network: true`r`n" }
+  if ($Origin) { $headers += "Access-Control-Allow-Origin: $Origin`r`nVary: Origin`r`nAccess-Control-Allow-Methods: GET, POST`r`nAccess-Control-Allow-Headers: Cache-Control, Pragma`r`nAccess-Control-Allow-Private-Network: true`r`n" }
   $headerBytes = [Text.Encoding]::ASCII.GetBytes($headers + "`r`n")
   $Stream.WriteTimeout = 1000
   $Stream.Write($headerBytes, 0, $headerBytes.Length)
   $Stream.Write($bodyBytes, 0, $bodyBytes.Length)
   $Stream.Flush()
+}
+
+function Stop-GSCodePlanningProcess([string]$StatusPath, $ExpectedProcess) {
+  $guard = [IO.File]::Open(($StatusPath + '.launch.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try {
+    $status = Get-Content -LiteralPath $StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($status.state -in @('opening', 'requested', 'failed', 'startFailed', 'cancelled')) { return }
+    $processPath = $StatusPath.Replace('.status.json', '.process.json')
+    if (-not (Test-Path -LiteralPath $processPath)) { throw 'Worker record unavailable' }
+    $record = Get-Content -LiteralPath $processPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($null -eq $ExpectedProcess -or $record.processId -ne $ExpectedProcess.processId -or $record.startedAt -ne $ExpectedProcess.startedAt) { return }
+    $worker = Get-Process -Id $record.processId -ErrorAction SilentlyContinue
+    if ($worker -and $worker.StartTime.ToUniversalTime().Ticks.ToString() -eq $record.startedAt) {
+      & taskkill.exe /PID $record.processId /T /F | Out-Null
+      if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $record.processId -ErrorAction SilentlyContinue)) { throw 'Worker cancellation failed' }
+    }
+    Write-GSCodeJson $StatusPath @{ state = 'cancelled'; updatedAt = [DateTime]::UtcNow.ToString('o') }
+  } finally { $guard.Dispose() }
 }
 
 function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [ValidateRange(1, 600)][int]$TimeoutSeconds = 90, [string]$StatusPath = '', [scriptblock]$OnStart) {
@@ -113,7 +131,18 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
         Write-GSCodeJson $StatusPath @{ state = 'startFailed'; updatedAt = [DateTime]::UtcNow.ToString('o'); message = $_.Exception.Message }
       }
     }
+    $ownedProcess = $null
+    if ($StatusPath -and -not $alreadyRunning) {
+      $ownedPath = $StatusPath.Replace('.status.json', '.process.json')
+      if (Test-Path -LiteralPath $ownedPath) { $ownedProcess = Get-Content -LiteralPath $ownedPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    }
+    $lastContact = 0.0
+    $contacted = $false
     while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+      if ($StatusPath -and -not $alreadyRunning -and $timer.Elapsed.TotalSeconds - $lastContact -gt $(if ($contacted) { 30 } else { 60 })) {
+        Stop-GSCodePlanningProcess $StatusPath $ownedProcess
+        return
+      }
       if (-not $listener.Pending()) { Start-Sleep -Milliseconds 40; continue }
       $connection = $listener.AcceptTcpClient()
       try {
@@ -122,28 +151,40 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
           try { Send-GSCodeCheckResponse $stream 400 '{}' } catch { }
           continue
         }
-        if ($http.headers['host'] -cne $hostHeader -or $http.headers['origin'] -cne $origin -or $http.path -cne $path) {
+        if ($http.headers['host'] -cne $hostHeader -or $http.headers['origin'] -cne $origin -or ($http.path -cne $path -and -not ($StatusPath -and $http.path -ceq ($path + '/cancel')))) {
           Send-GSCodeCheckResponse $stream 403 '{}'
           continue
         }
         if ($http.method -eq 'OPTIONS') {
           $requestedHeaders = @()
           if ($http.headers.ContainsKey('access-control-request-headers')) { $requestedHeaders = @($http.headers['access-control-request-headers'].ToLowerInvariant().Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -notin @('cache-control', 'pragma') }) }
-          if ($http.headers['access-control-request-method'] -cne 'GET' -or $requestedHeaders.Count -gt 0) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
+          $allowedMethod = if ($StatusPath -and $http.path -ceq ($path + '/cancel')) { 'POST' } else { 'GET' }
+          if ($http.headers['access-control-request-method'] -cne $allowedMethod -or $requestedHeaders.Count -gt 0) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
           Send-GSCodeCheckResponse $stream 204 '' $origin
           continue
         }
+        if ($StatusPath -and $http.method -eq 'POST' -and $http.path -ceq ($path + '/cancel') -and -not $alreadyRunning) {
+          Stop-GSCodePlanningProcess $StatusPath $ownedProcess
+          Send-GSCodeCheckResponse $stream 200 '{}' $origin
+          continue
+        }
+        if ($http.method -ne 'GET' -or $http.path -cne $path) { Send-GSCodeCheckResponse $stream 403 '{}'; continue }
+        $lastContact = $timer.Elapsed.TotalSeconds
+        $contacted = $true
         if ($StatusPath) {
           # 고정 세션 경로에서 허용된 상태만 전달한다. 오류 원문·경로·토큰은 내보내지 않는다.
           $status = if ($alreadyRunning) { [pscustomobject]@{ state = 'busy'; updatedAt = [DateTime]::UtcNow.ToString('o') } } else { Get-Content -LiteralPath $StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json }
-          if ($status.state -notin @('preparing', 'plugins', 'checking', 'connecting', 'opening', 'requested', 'failed', 'startFailed', 'busy')) { throw 'Unknown progress state' }
+          if ($status.state -notin @('preparing', 'plugins', 'checking', 'connecting', 'opening', 'requested', 'failed', 'startFailed', 'busy', 'cancelled')) { throw 'Unknown progress state' }
           $body = @{ requestId = $Request.requestId; client = $Request.client; state = $status.state; updatedAt = $status.updatedAt } | ConvertTo-Json -Compress
         }
         Send-GSCodeCheckResponse $stream 200 $body $origin
-        if (-not $StatusPath -or $status.state -in @('requested', 'failed', 'startFailed', 'busy')) { return }
+        if (-not $StatusPath -or $alreadyRunning) { return }
       } catch { continue } finally { $connection.Dispose() }
     }
-  } finally { $listener.Stop() }
+  } finally {
+    $listener.Stop()
+    if ($StatusPath -and (Get-Variable ownedProcess -ErrorAction SilentlyContinue) -and $ownedProcess) { Stop-GSCodePlanningProcess $StatusPath $ownedProcess }
+  }
 }
 
 Export-ModuleMember -Function Get-GSCodeCheckStatus, Test-GSCodeCheckCommand, Get-GSCodeCheckReport, Invoke-GSCodeCheckServer

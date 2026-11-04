@@ -71,6 +71,8 @@ class AppLifecycleServiceTest(
             override fun deleteAppJob(appJob: String) {
                 calls += "job $appJob"
             }
+
+            override fun stopAppPipelines(appJob: String) = Unit
         }
 
     private fun service() = AppLifecycleService(jdbc, apps, databases, provider, manifests, resources, gitLab, purge, jenkins)
@@ -122,6 +124,16 @@ class AppLifecycleServiceTest(
         assertNotNull(gitLab.findProject("apps/shared"))
         assertTrue(apps.existsById(next))
         assertTrue(calls.none { it.contains(" $next") })
+    }
+
+    @Test
+    fun `확인용 배포가 끝나기 전이면 쓰기를 막지 않고 다시 시도할 대기로 알린다`() {
+        val app = app("quiesce-wait")
+        jdbc.update("UPDATE app SET develop_deploy_status = 'BUILDING' WHERE app_id = ?", app)
+        val pending = assertFailsWith<AppLifecyclePendingException> { service().quiesce(app, operation(app, "STOP_STARTED")) }
+        assertEquals(ErrorCode.APP_LIFECYCLE_PENDING, pending.errorCode)
+        assertEquals("확인용 배포 종료를 기다립니다", pending.reason)
+        assertTrue(calls.isEmpty())
     }
 
     @Test

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:https": "vite --mode https",
+    "dev:prod": "vite --mode prod",
     "dev:app-shell": "vite --config vite.app-shell.config.ts",
     "build": "run-s build:error-pages \"build:app {@}\" --",
     "preview": "vite preview",
