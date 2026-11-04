@@ -23,29 +23,36 @@ class PlanReviewerTest {
         )
 
     @Test
-    fun `관심사나 정책 조각이 없는 기능은 PASS, 나머지는 판정을 검증해 기획서 순서로 돌려준다`() {
+    fun `관심사나 정책 조각이 없는 기능은 의견이 없고, 나머지는 의견을 검증해 기획서 순서로 돌려준다`() {
         var judged: List<FeatureEvidence> = emptyList()
         val llm =
             fakeLlm(features) { evidence ->
                 judged = evidence
-                listOf(Judgment("export", Verdict.FAIL, "명단 전체를 내려받습니다.", "필요한 열만 내려받게 합니다.", listOf(1)))
+                listOf(Judgment("export", DraftOpinion("명단 전체를 내려받습니다.", "필요한 열만 내려받게 합니다.", listOf(1))))
             }
 
         val outcome = PlanReviewer(llm, lookup).review("PLAN", "fullstack")
 
         assertEquals(listOf("export"), judged.map { it.feature.featureId })
         assertEquals(listOf("chart", "export", "log"), outcome.items.map { it.featureId })
-        assertEquals(listOf(Verdict.PASS, Verdict.FAIL, Verdict.PASS), outcome.items.map { it.verdict })
-        assertEquals(Verdict.FAIL, outcome.result)
+        assertEquals(listOf(null, "명단 전체를 내려받습니다.", null), outcome.items.map { it.opinion?.finding })
+        assertEquals(
+            listOf(1L),
+            outcome.items[1]
+                .opinion
+                ?.citations
+                ?.map { it.chunkId },
+        )
     }
 
     @Test
-    fun `모든 기능에 관심사가 없으면 판정 LLM을 부르지 않고 PASS다`() {
+    fun `모든 기능에 관심사가 없으면 판정 LLM을 부르지 않고 의견이 없다`() {
         val llm = fakeLlm(listOf(features[0])) { error("부르지 않아야 합니다.") }
 
         val outcome = PlanReviewer(llm, lookup).review("PLAN", "frontend")
 
-        assertEquals(Verdict.PASS, outcome.result)
+        assertEquals(listOf("chart"), outcome.items.map { it.featureId })
+        assertTrue(outcome.items.all { it.opinion == null })
     }
 
     @Test
@@ -76,10 +83,9 @@ class PlanReviewerTest {
     }
 
     @Test
-    fun `기능을 찾지 못하면 막을 근거가 없으므로 PASS다`() {
+    fun `기능을 찾지 못하면 빈 결과다`() {
         val outcome = PlanReviewer(fakeLlm(emptyList()) { emptyList() }, lookup).review("PLAN", "frontend")
 
-        assertEquals(Verdict.PASS, outcome.result)
         assertTrue(outcome.items.isEmpty())
     }
 

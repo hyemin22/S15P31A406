@@ -11,23 +11,23 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /**
- * 기획서(PLAN.md)를 기능별로 보안 검토합니다(ADR 0044 결정 3).
+ * 기획서(PLAN.md)를 기능별로 보안 검토해 참고 의견을 만듭니다(ADR 0044 결정 3, ADR 0046).
  *
  * ```text
  * ① 추출(LLM)    PLAN.md → 기능별 관심사
- *                 관심사 없는 기능 → PASS
+ *                 관심사 없는 기능 → 의견 없음
  * ② 검색(플랫폼) 관심사마다 질의 하나 → 정책 조각
- *                 조각 없는 기능 → PASS(근거 없이 막지 않음)
- * ③ 판정(LLM)    남은 기능의 사실과 조각 → 판정·근거·수정 제안
- * ④ 검증(플랫폼) VerdictValidator
+ *                 조각 없는 기능 → 의견 없음(근거 없는 의견을 남기지 않음)
+ * ③ 판정(LLM)    남은 기능의 사실과 조각 → 의견(설명·수정 제안·근거) 또는 없음
+ * ④ 검증(플랫폼) OpinionValidator
  * ```
  *
- * LLM이 없거나 실패·시간 초과(①부터 ③까지 [timeout])면 판정하지 못한 것이므로 결과 대신 [PlanReviewUnavailableException]을 던집니다.
+ * LLM이 없거나 실패·시간 초과(①부터 ③까지 [timeout])면 검토하지 못한 것이므로 결과 대신 [PlanReviewUnavailableException]을 던집니다.
  */
 class PlanReviewer(
     private val llm: PlanSecurityLlm,
     private val policies: PolicyLookup,
-    private val validator: VerdictValidator = VerdictValidator(),
+    private val validator: OpinionValidator = OpinionValidator(),
     private val timeout: Duration = Duration.ofSeconds(60),
     private val executor: ExecutorService = Executors.newVirtualThreadPerTaskExecutor(),
 ) {
@@ -38,21 +38,19 @@ class PlanReviewer(
         val deadline = System.nanoTime() + timeout.toNanos()
         try {
             val features = withDeadline(deadline) { llm.extract(planMarkdown, projectType) }.distinctBy { it.featureId }
-            val noConcern = features.filter { it.concerns.isEmpty() }.map(::passWithoutConcern)
             val searched = features.filter { it.concerns.isNotEmpty() }.map { FeatureEvidence(it, policies.find(it.concerns)) }
-            val noEvidence = searched.filter { it.chunks.isEmpty() }.map { noPolicy(it.feature) }
             val toJudge = searched.filter { it.chunks.isNotEmpty() }
             val judged = if (toJudge.isEmpty()) emptyList() else validator.apply(toJudge, withDeadline(deadline) { llm.judge(toJudge) })
-            val byId = (noConcern + noEvidence + judged).associateBy { it.featureId }
-            return PlanReviewOutcome.of(features.mapNotNull { byId[it.featureId] })
+            val byId = judged.associateBy { it.featureId }
+            return PlanReviewOutcome(features.map { byId[it.featureId] ?: FeatureResult(it.featureId, it.featureName, null) })
         } catch (e: PlanSecurityLlmUnavailableException) {
-            throw PlanReviewUnavailableException("판정 LLM이 연결되지 않아 보안 검사를 하지 못했습니다.", e)
+            throw PlanReviewUnavailableException("판정 LLM이 연결되지 않아 보안 검토를 하지 못했습니다.", e)
         } catch (e: TimeoutException) {
             log.warn("기획서 보안 검토 시간 초과({})", timeout)
-            throw PlanReviewUnavailableException("보안 검사가 ${timeout.seconds}초 안에 끝나지 않았습니다.", e)
+            throw PlanReviewUnavailableException("보안 검토가 ${timeout.seconds}초 안에 끝나지 않았습니다.", e)
         } catch (e: LlmCallException) {
             log.warn("기획서 보안 검토 LLM 호출 실패", e.cause)
-            throw PlanReviewUnavailableException("판정 LLM 호출이 실패해 보안 검사를 하지 못했습니다.", e.cause)
+            throw PlanReviewUnavailableException("판정 LLM 호출이 실패해 보안 검토를 하지 못했습니다.", e.cause)
         }
     }
 
@@ -75,19 +73,6 @@ class PlanReviewer(
             throw LlmCallException(cause ?: e)
         }
     }
-
-    private fun passWithoutConcern(feature: PlanFeature) =
-        FeatureResult(feature.featureId, feature.featureName, Verdict.PASS, "보안 검토가 필요한 내용이 없습니다.", null, emptyList())
-
-    private fun noPolicy(feature: PlanFeature) =
-        FeatureResult(
-            feature.featureId,
-            feature.featureName,
-            Verdict.PASS,
-            "관련 정책 문서를 찾지 못했습니다.",
-            null,
-            emptyList(),
-        )
 
     private class LlmCallException(
         cause: Throwable,

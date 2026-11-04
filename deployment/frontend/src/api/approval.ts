@@ -4,6 +4,7 @@
 import type { AccessScope } from './accessScope'
 import { ApiError, get, getPage, post } from './http'
 import type { PublishRequestMember, RequestedDataSource } from './publishRequest'
+import type { RagResult } from './ragResult'
 
 /**
  * 공개 배포 요청의 상태. PENDING·PROMOTING 말고는 끝난 상태입니다. 반려(REJECTED)는 없앤 판정이라 지난 기록에만 있습니다.
@@ -94,6 +95,8 @@ export interface ApprovalDetail {
   promotionStep?: PromotionStep | null
   /** 전환 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림) */
   promotionError?: string | null
+  /** 거버넌스 보안 검사 결과. FAIL이어도 승인할 수 있습니다. 보안 검사를 하지 않은 요청(RAG가 꺼진 서버)이면 null */
+  ragResult?: RagResult | null
 }
 
 /** 판정 결과(APR-03~05 응답) */

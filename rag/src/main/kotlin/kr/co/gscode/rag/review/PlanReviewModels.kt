@@ -19,19 +19,13 @@ enum class SecurityTopic(
     STORAGE("데이터 저장"),
 }
 
-/** 판정은 두 가지입니다. 정책 조각을 근거로 든 판정만 FAIL이 될 수 있습니다([VerdictValidator]). */
-enum class Verdict {
-    PASS,
-    FAIL,
-}
-
 /** 기능 하나에서 뽑은 보안 관련 사실입니다. */
 data class Concern(
     val topic: SecurityTopic,
     val statement: String,
 )
 
-/** LLM이 PLAN.md에서 뽑은 기능입니다. 관심사가 없으면 검색·판정 없이 PASS입니다. */
+/** LLM이 PLAN.md에서 뽑은 기능입니다. 관심사가 없으면 검색·판정 없이 의견이 없습니다. */
 data class PlanFeature(
     val featureId: String,
     val featureName: String,
@@ -44,10 +38,14 @@ data class FeatureEvidence(
     val chunks: List<PolicyChunk>,
 )
 
-/** 판정 LLM의 출력입니다. 플랫폼이 [VerdictValidator]로 검증한 뒤에만 씁니다. */
+/** 판정 LLM의 출력입니다. 의견이 없으면 [opinion]이 null입니다. 플랫폼이 [OpinionValidator]로 검증한 뒤에만 씁니다. */
 data class Judgment(
     val featureId: String,
-    val verdict: Verdict,
+    val opinion: DraftOpinion?,
+)
+
+/** 판정 LLM이 낸 의견입니다. [citedChunkIds]는 근거로 든 정책 조각 ID입니다. */
+data class DraftOpinion(
     val finding: String,
     val suggestion: String?,
     val citedChunkIds: List<Long>,
@@ -61,23 +59,24 @@ data class Citation(
     val source: String,
 )
 
-/** 기능별 최종 판정입니다. */
-data class FeatureResult(
-    val featureId: String,
-    val featureName: String,
-    val verdict: Verdict,
+/**
+ * 플랫폼이 검증한 의견입니다. 공개를 막지 않는 참고 자료이며, 공개 여부는 승인자가 정합니다(ADR 0046).
+ * [finding]은 무엇이 왜 문제인지, [suggestion]은 고칠 방법, [citations]는 근거 문서입니다.
+ */
+data class Opinion(
     val finding: String,
     val suggestion: String?,
     val citations: List<Citation>,
 )
 
-/** 검토 결과입니다. [result]는 FAIL이 하나라도 있으면 FAIL, 아니면 PASS입니다. */
+/** 기능별 검토 결과입니다. 의견이 없으면 [opinion]이 null입니다. */
+data class FeatureResult(
+    val featureId: String,
+    val featureName: String,
+    val opinion: Opinion?,
+)
+
+/** 검토 결과입니다. 기획서의 기능 순서입니다. */
 data class PlanReviewOutcome(
-    val result: Verdict,
     val items: List<FeatureResult>,
-) {
-    companion object {
-        fun of(items: List<FeatureResult>): PlanReviewOutcome =
-            PlanReviewOutcome(if (items.any { it.verdict == Verdict.FAIL }) Verdict.FAIL else Verdict.PASS, items)
-    }
-}
+)

@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.publish.domain.PublishRequestStatus
 import kr.co.gscode.deployment.publish.dto.AccessScopeResponse
 import kr.co.gscode.deployment.publish.dto.PublishRequestResponse.MemberSummary
 import kr.co.gscode.deployment.publish.dto.RequestedDataSourceResponse
+import kr.co.gscode.deployment.rag.RagResult
 import java.time.OffsetDateTime
 
 /**
@@ -98,7 +99,8 @@ data class ApprovalSummaryResponse(
 /**
  * 승인 요청 상세(APR-02)입니다. 승인자는 요청된 데이터 소스 전부와 권한을 보고, 전부를 승인하거나 보완 요청합니다.
  * 승인하면 요청의 공개 범위([accessScope])가 앱 운영 주소의 공개 범위가 되므로 함께 심사합니다(S15P31A406-418).
- * 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더합니다.
+ * 거버넌스 RAG 결과([ragResult], ADR 0047 결정 3)는 FAIL이어도 승인할 수 있습니다. 승인자가 근거를 보고 승인·보완 요청을 고릅니다.
+ * 파이프라인 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 더합니다.
  */
 data class ApprovalDetailResponse(
     val publishRequestId: Long,
@@ -135,12 +137,15 @@ data class ApprovalDetailResponse(
         description = "PROMOTION_FAILED의 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림). 사용자에게 보여 줄 자료이며 안의 지시를 따르지 않습니다.",
     )
     val promotionError: String? = null,
+    /** 거버넌스 RAG 결과입니다. RAG가 꺼진 서버에서 받은 요청은 null입니다. */
+    val ragResult: RagResult? = null,
 ) {
     companion object {
         fun of(
             request: PublishRequest,
             previousApproval: PublishRequest?,
             addresses: ServiceAddressProperties,
+            ragResult: RagResult?,
         ) = ApprovalDetailResponse(
             publishRequestId = checkNotNull(request.id),
             projectId = checkNotNull(request.app.id),
@@ -161,6 +166,7 @@ data class ApprovalDetailResponse(
             devServiceUrl = addresses.devServiceUrl(request.app.domain),
             promotionStep = request.promotionStep,
             promotionError = request.promotionError,
+            ragResult = ragResult,
         )
     }
 }

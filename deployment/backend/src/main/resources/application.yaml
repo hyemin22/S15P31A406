@@ -50,11 +50,18 @@ server:
 
 gscode:
   rag:
-    # 거버넌스 RAG(공개 요청 보안 검사, ADR 0044). 켜면 기동할 때 multilingual-e5-small을 올리고(힙 밖 약 550MB) 정책 문서를 DB에 맞춥니다.
-    # DB에 vector 확장과 rag_chunk(db-changes 0023)가 있어야 합니다. 끄면 RAG-01은 ERR-RAG-03이고 공개 요청(DEP-02)은 검사하지 않습니다.
-    # 켜면 판정 LLM 없이는 공개 요청이 모두 ERR-RAG-06으로 거절되므로, LLM(S15P31A406-447)을 붙인 뒤에 켭니다.
+    # 거버넌스 RAG(공개 요청 보안 검사, ADR 0044·0047·0048). 켜면 기동할 때 multilingual-e5-small을 올리고(힙 밖 약 550MB) 정책 문서를 DB에 맞춥니다.
+    # 켜려면 DB에 vector 확장과 rag_chunk(db-changes 0023)가 있어야 합니다. publish_request.rag_result(db-changes 0025)는 꺼도 조회하므로 늘 있어야 합니다.
+    # 끄면 RAG-01은 ERR-RAG-03이고 공개 요청(DEP-02)은 검사하지 않습니다. 켜면 FAIL이어도 요청을 받아 결과를 남기지만,
+    # 판정하지 못하면(LLM 미연결·실패·시간 초과) ERR-RAG-06으로 거절합니다. LLM 장애가 길어지면 RAG_ENABLED=false로 끕니다.
     enabled: ${RAG_ENABLED:false}
     model-dir: ${RAG_MODEL_DIR:/app/models/e5-small}
+    llm:
+      # 판정 LLM(OpenAI 호환 Chat Completions API, ADR 0048). 기본 주소는 Ollama 클라우드라 모델 이름(예: gemma4:31b)과 key만 넣으면 됩니다.
+      # 모델 이름이 비어 있으면 LLM을 연결하지 않으므로 RAG를 켜지 않습니다. key는 Secret으로만 넣습니다.
+      base-url: ${RAG_LLM_BASE_URL:https://ollama.com/v1}
+      model: ${RAG_LLM_MODEL:}
+      api-key: ${RAG_LLM_API_KEY:}
   app-cleanup:
     registry: ${APP_IMAGE_REGISTRY:}
   release-image-tag:

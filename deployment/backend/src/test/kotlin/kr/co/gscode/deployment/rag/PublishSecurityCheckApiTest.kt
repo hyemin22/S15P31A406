@@ -12,12 +12,13 @@ import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.rag.document.GovernanceDocumentLoader
 import kr.co.gscode.rag.ingest.GovernanceIngestor
 import kr.co.gscode.rag.review.Concern
+import kr.co.gscode.rag.review.DraftOpinion
 import kr.co.gscode.rag.review.FeatureEvidence
 import kr.co.gscode.rag.review.Judgment
 import kr.co.gscode.rag.review.PlanFeature
 import kr.co.gscode.rag.review.SecurityTopic
-import kr.co.gscode.rag.review.Verdict
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -28,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
@@ -35,7 +37,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * 공개 요청(DEP-02)의 보안 검사와 관리자 검색(RAG-01) 통합 테스트입니다(ADR 0044). 이 테스트만 RAG를 켭니다.
+ * 공개 요청(DEP-02)의 거버넌스 RAG 보안 검사와 관리자 검색(RAG-01) 통합 테스트입니다(ADR 0044·0047). 이 테스트만 RAG를 켭니다.
+ * 검사는 요청을 저장하기 전에 끝나고, FAIL이어도 요청을 저장해 결과를 `publish_request.rag_result`에 남깁니다.
  * 임베딩과 판정 LLM, GitLab·Jenkins·배포 정의 저장소는 가짜를 씁니다.
  */
 @IntegrationTest
@@ -111,50 +114,79 @@ class PublishSecurityCheckApiTest(
     }
 
     @Test
-    fun `근거를 든 FAIL이면 공개 요청을 저장하지 않고 기능별 수정 제안을 돌려준다`() {
+    fun `근거를 든 의견이 있으면 FAIL이어도 공개 요청을 저장하고, 결과를 응답과 공개 요청 상세와 승인 상세에서 보여 준다`() {
         var judged: List<FeatureEvidence> = emptyList()
         llm.features = listOf(chartFeature, exportFeature)
         llm.judge = { evidence ->
             judged = evidence
             evidence.map {
-                Judgment(it.feature.featureId, Verdict.FAIL, "명단 전체를 내려받습니다.", "필요한 열만 내려받게 합니다.", listOf(it.chunks.first().chunkId))
+                Judgment(
+                    it.feature.featureId,
+                    DraftOpinion("명단 전체를 내려받습니다.", "필요한 열만 내려받게 합니다.", listOf(it.chunks.first().chunkId)),
+                )
             }
         }
 
-        release().andExpect {
-            status { isConflict() }
-            jsonPath("$.error.code") { value("ERR-RAG-05") }
-            jsonPath("$.error.fields.length()") { value(1) }
-            jsonPath("$.error.fields[0].field") { value("고객 명단 내려받기") }
-            jsonPath("$.error.fields[0].reason") { value(containsString("수정 제안: 필요한 열만 내려받게 합니다.")) }
-            jsonPath("$.error.fields[0].reason") { value(containsString("근거: ")) }
-        }
+        val publishRequestId =
+            release(
+                "$.data.ragResult.status" to "FAIL",
+                "$.data.ragResult.commitSha" to HEAD_SHA,
+                "$.data.ragResult.features[1].verdict" to "FAIL",
+            )
 
         assertEquals(listOf("export"), judged.map { it.feature.featureId })
-        assertEquals(0L, publishRequests())
+        getPublishRequest(publishRequestId).andExpect {
+            status { isOk() }
+            jsonPath("$.data.status") { value("PENDING") }
+            jsonPath("$.data.ragResult.status") { value("FAIL") }
+            jsonPath("$.data.ragResult.checkedAt") { exists() }
+            jsonPath("$.data.ragResult.features.length()") { value(2) }
+            jsonPath("$.data.ragResult.features[0].name") { value("판매 차트") }
+            jsonPath("$.data.ragResult.features[0].verdict") { value("PASS") }
+            jsonPath("$.data.ragResult.features[0].description") { value(nullValue()) }
+            jsonPath("$.data.ragResult.features[1].name") { value("고객 명단 내려받기") }
+            jsonPath("$.data.ragResult.features[1].description") { value("명단 전체를 내려받습니다.") }
+            jsonPath("$.data.ragResult.features[1].suggestion") { value("필요한 열만 내려받게 합니다.") }
+            jsonPath("$.data.ragResult.features[1].citations[0]") { value(containsString(" - ")) }
+        }
+        mockMvc
+            .get("/api/v1/approvals/$publishRequestId") {
+                header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(adminId, setOf(PlatformRole.ADMIN)))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.data.ragResult.status") { value("FAIL") }
+                jsonPath("$.data.ragResult.features[1].description") { value("명단 전체를 내려받습니다.") }
+            }
     }
 
     @Test
-    fun `PASS면 공개 요청을 저장한다`() {
+    fun `의견이 없으면 PASS로 저장한다`() {
         llm.features = listOf(chartFeature, exportFeature)
-        llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, Verdict.PASS, "필요한 열만 내려받습니다.", null, emptyList()) } }
+        llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, null) } }
 
-        release().andExpect { status { isAccepted() } }
+        val publishRequestId = release("$.data.ragResult.status" to "PASS")
 
-        assertEquals(1L, publishRequests())
+        assertEquals(
+            "PASS",
+            jdbcTemplate.queryForObject(
+                "SELECT rag_result->>'status' FROM publish_request WHERE publish_request_id = ?",
+                String::class.java,
+                publishRequestId,
+            ),
+        )
     }
 
     @Test
-    fun `근거 없는 FAIL은 PASS로 낮춰 공개 요청을 받는다`() {
+    fun `근거 없는 의견은 버려 PASS로 저장한다`() {
         llm.features = listOf(exportFeature)
-        llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, Verdict.FAIL, "위반", null, listOf(999_999)) } }
+        llm.judge = { evidence -> evidence.map { Judgment(it.feature.featureId, DraftOpinion("위반", null, listOf(999_999))) } }
 
-        release().andExpect { status { isAccepted() } }
+        release("$.data.ragResult.status" to "PASS", "$.data.ragResult.features[0].verdict" to "PASS")
     }
 
     @Test
     fun `판정 LLM이 연결되지 않으면 503으로 거절하고 공개 요청을 저장하지 않는다`() {
-        release().andExpect {
+        releaseRequest().andExpect {
             status { isServiceUnavailable() }
             jsonPath("$.error.code") { value("ERR-RAG-06") }
         }
@@ -166,13 +198,13 @@ class PublishSecurityCheckApiTest(
     fun `공개할 버전에 PLAN_md가 없거나 너무 크면 검사하지 않고 거절한다`() {
         llm.features = listOf(chartFeature)
         gitLab.files.clear()
-        release().andExpect {
+        releaseRequest().andExpect {
             status { isConflict() }
             jsonPath("$.error.code") { value("ERR-RAG-04") }
         }
 
         gitLab.putFile(REPO, "PLAN.md", "가".repeat(22_000))
-        release().andExpect {
+        releaseRequest().andExpect {
             status { isBadRequest() }
             jsonPath("$.error.fields[0].field") { value("PLAN.md") }
         }
@@ -184,7 +216,7 @@ class PublishSecurityCheckApiTest(
         llm.features = listOf(chartFeature)
         jenkins.reset()
 
-        release().andExpect {
+        releaseRequest().andExpect {
             status { isNotFound() }
             jsonPath("$.error.code") { value("ERR-DEP-11") }
         }
@@ -193,11 +225,11 @@ class PublishSecurityCheckApiTest(
     @Test
     fun `공개 요청 규칙에 어긋나는 요청은 검사하지 않고 공개 요청 검증이 거절한다`() {
         // LLM이 연결되지 않았으므로 검사했다면 503입니다.
-        release(imageName = "registry/customer@sha256:${"b".repeat(64)}").andExpect {
+        releaseRequest(imageName = "registry/customer@sha256:${"b".repeat(64)}").andExpect {
             status { isConflict() }
             jsonPath("$.error.code") { value("ERR-DEP-09") }
         }
-        release(asMember = adminId, roles = setOf(PlatformRole.ADMIN)).andExpect { status { isForbidden() } }
+        releaseRequest(asMember = adminId, roles = setOf(PlatformRole.ADMIN)).andExpect { status { isForbidden() } }
     }
 
     @Test
@@ -222,7 +254,23 @@ class PublishSecurityCheckApiTest(
             }.andExpect { status { isForbidden() } }
     }
 
-    private fun release(
+    /** 공개 요청을 보내 202와 [expected] 값을 확인하고 요청 ID를 돌려줍니다. */
+    private fun release(vararg expected: Pair<String, String>): Long {
+        val body =
+            releaseRequest()
+                .andExpect {
+                    status { isAccepted() }
+                    expected.forEach { (path, expectedValue) -> jsonPath(path) { value(expectedValue) } }
+                }.andReturn()
+                .response.contentAsString
+        return json
+            .readTree(body)
+            .path("data")
+            .path("publishRequestId")
+            .asLong()
+    }
+
+    private fun releaseRequest(
         asMember: Long = ownerId,
         roles: Set<PlatformRole> = setOf(PlatformRole.DEVELOPER),
         imageName: String = DEV_IMAGE,
@@ -238,6 +286,11 @@ class PublishSecurityCheckApiTest(
                         "accessScope" to mapOf("companyWide" to true),
                     ),
                 )
+        }
+
+    private fun getPublishRequest(publishRequestId: Long): ResultActionsDsl =
+        mockMvc.get("/api/v1/publish-requests/$publishRequestId") {
+            header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(ownerId))
         }
 
     private fun publishRequests(): Long =
