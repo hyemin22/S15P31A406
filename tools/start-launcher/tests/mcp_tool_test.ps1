@@ -50,6 +50,9 @@ public class FakeCodex {
 $fakeExe = Join-Path $bin 'codex.exe'
 Add-Type -TypeDefinition $fakeSource -OutputAssembly $fakeExe -OutputType ConsoleApplication
 Copy-Item -Path (Join-Path $PSScriptRoot '../windows/*') -Destination (Join-Path $bundle 'windows')
+$appProbe=Join-Path $bundle 'windows/GSCode.Apps.psm1'
+$escapedEngine=$fakeExe.Replace("'", "''")
+[IO.File]::AppendAllText($appProbe, ("`nfunction Get-GSCodeChatGptEngine { return '" + $escapedEngine + "' }; Export-ModuleMember -Function *-GSCode*"), [Text.UTF8Encoding]::new($true))
 $hashes = @{}
 Get-ChildItem -LiteralPath (Join-Path $bundle 'windows') -File | ForEach-Object {
   $hashes['windows/' + $_.Name] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -68,6 +71,9 @@ function Invoke-Wrapper([string]$Tool = 'get_rules', [string]$InputFile = $argum
   $approvalArg = if ($Approved) { '-CreationApproved' } else { '' }
   $scriptText = "Set-Location -LiteralPath '$quotedWorkspace'; & '$scriptPath' -Tool '$Tool' -ArgumentsFile '$quotedInput' $approvalArg"
   $start = New-Object Diagnostics.ProcessStartInfo
+  $start.EnvironmentVariables['CODEX_HOME'] = Join-Path $testRoot 'codex-home'
+  $start.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = Join-Path $testRoot 'claude-home'
+  $start.EnvironmentVariables['CLAUDE_CODE_PLUGIN_CACHE_DIR'] = Join-Path $testRoot 'claude-home/plugins'
   $start.FileName = 'powershell.exe'
   $start.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
   $start.UseShellExecute = $false

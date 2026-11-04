@@ -4,7 +4,7 @@ Claude + Windows 전용이다. 시작 요청의 「시작 도우미 정보(JSON)
 
 ## 플랫폼 조회와 인증
 
-현재 Claude에 노출된 GSCode MCP 도구로 규칙과 템플릿을 실제 조회한다. 도우미는 gscode-start-claude라는 별도 연결을 등록한다. 연결이 없으면 /mcp에서 해당 연결의 브라우저 로그인·동의를 안내한다. 연결 상태 검사만으로 get_rules 성공을 대신하지 않는다. Codex app-server, Call-Mcp.ps1, Codex 인증 파일은 사용하지 않는다. 실제 조회 전에는 확정·생성을 진행하지 않는다.
+현재 Claude에 노출된 GSCode MCP 도구로 규칙과 템플릿을 실제 조회한다. 도우미는 gscode-start-claude라는 별도 연결을 등록한다. 연결이 없으면 Claude 앱의 MCP 연결 설정에서 해당 연결의 브라우저 로그인·동의를 안내한다. 독립 CLI 설치를 요구하지 않는다. 연결 상태 검사만으로 get_rules 성공을 대신하지 않는다. Codex app-server, Call-Mcp.ps1, Codex 인증 파일은 사용하지 않는다. 실제 조회 전에는 확정·생성을 진행하지 않는다.
 
 ## 기획서 전달
 

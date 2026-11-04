@@ -26,8 +26,8 @@ try {
   if ($Tool -eq 'create_project' -and -not $CreationApproved) { throw '기획 확인에서 이대로 만들기를 선택한 뒤 생성 요청을 실행해 주세요.' }
   Update-GSCodeToolPath
   Set-GSCodeLocalCa $root
-  # 설치용 plugin --help 검사는 하지 않는다. 호출에 필요한 CLI를 직접 찾고 출력을 격리한다.
-  $cli = (Get-Command codex -ErrorAction Stop).Source
+  # 앱에 포함된 엔진만 보완 호출에 사용한다. 독립 CLI를 탐지하거나 설치하지 않는다.
+  $cli = Get-GSCodeChatGptEngine
   $phase = 'CONFIG'
   if ((Get-GSCodeMcpServerUrl $cli).TrimEnd('/') -ne $config.mcpUrl.TrimEnd('/')) { throw 'Server mismatch' }
   $phase = 'CALL'

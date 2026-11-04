@@ -3,9 +3,18 @@ $ErrorActionPreference = 'Stop'
 $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('gscode-codex-setup-' + [Guid]::NewGuid().ToString('N'))
 $bundleRoot = Join-Path $fixtureRoot 'bundle'
 $fixtureConfig = Join-Path $fixtureRoot 'codex-config'
-$null = New-Item -ItemType Directory -Path $bundleRoot -Force
 $null = New-Item -ItemType Directory -Path $fixtureConfig -Force
-Expand-Archive -LiteralPath $BundlePath -DestinationPath $bundleRoot
+if (Test-Path -LiteralPath $BundlePath) { Expand-Archive -LiteralPath $BundlePath -DestinationPath $bundleRoot }
+else {
+  $payload=(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../build/latest-build.json') -Raw -Encoding UTF8 | ConvertFrom-Json).payload
+  Copy-Item -LiteralPath $payload -Destination $bundleRoot -Recurse -Force
+}
+$appModule=Join-Path $bundleRoot 'windows/GSCode.Apps.psm1'
+[IO.File]::AppendAllText($appModule,"`nfunction Test-GSCodeDesktopApp { return `$true }; function Get-GSCodeChatGptEngine { throw 'No independent CLI required' }; Export-ModuleMember -Function *-GSCode*",[Text.UTF8Encoding]::new($true))
+$configPath=Join-Path $bundleRoot 'bundle.json'
+$config=Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$config.files.'windows/GSCode.Apps.psm1'=(Get-FileHash -LiteralPath $appModule -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($configPath,($config | ConvertTo-Json -Depth 30),[Text.UTF8Encoding]::new($false))
 $childScript = Join-Path $fixtureRoot 'check.ps1'
 $body = @'
 param([string]$BundleRoot)
@@ -13,25 +22,21 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $BundleRoot 'windows/GSCode.Launcher.psm1') -Force
 $null = Assert-GSCodeBundle $BundleRoot
 [IO.File]::WriteAllText((Join-Path $env:CODEX_HOME 'config.toml'), '# preserve this comment' + [Environment]::NewLine + 'model_reasoning_effort = "low"' + [Environment]::NewLine)
-$null = codex mcp add unrelated-keep --url https://unrelated.example.invalid/mcp
-if ($LASTEXITCODE -ne 0) { throw 'Existing MCP fixture creation failed' }
+[IO.File]::AppendAllText((Join-Path $env:CODEX_HOME 'config.toml'), "`n[mcp_servers.unrelated-keep]`nurl = 'https://unrelated.example.invalid/mcp'`n")
 $null = Initialize-GSCodeCodex $BundleRoot
+$first = [IO.File]::ReadAllText((Join-Path $env:CODEX_HOME 'config.toml'))
 $null = Initialize-GSCodeCodex $BundleRoot
-$plugins = codex plugin list --json | Out-String | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw 'Plugin inspection failed' }
-$expectedVersion = (Get-GSCodeConfig $BundleRoot).version
-$installed = @($plugins.installed | Where-Object { $_.pluginId -eq 'gscode@gscode-start' -and $_.version -eq $expectedVersion })
-if ($installed.Count -ne 1) { throw 'Plugin not installed exactly once' }
-$markets = codex plugin marketplace list --json | Out-String | ConvertFrom-Json
-if (@($markets.marketplaces | Where-Object { $_.name -eq 'gscode-start' }).Count -ne 1) { throw 'Marketplace not installed exactly once' }
-$servers = @((codex mcp list --json | Out-String | ConvertFrom-Json))
-if (@($servers | Where-Object { $_.name -eq 'gscode-start' -and $_.transport.url -eq 'https://deploy.test.gscode/mcp' }).Count -ne 1) { throw 'MCP registration mismatch' }
-if (@($servers | Where-Object { $_.name -eq 'unrelated-keep' }).Count -ne 1) { throw 'Unrelated MCP configuration was changed' }
+$second = [IO.File]::ReadAllText((Join-Path $env:CODEX_HOME 'config.toml'))
+if ($first -cne $second) { throw 'Repeated app preparation changed settings' }
+$expectedUrl=(Get-GSCodeConfig $BundleRoot).mcpUrl
+if (-not $second.Contains($expectedUrl) -or -not $second.Contains('[marketplaces.gscode-start]') -or -not $second.Contains('[mcp_servers.unrelated-keep]')) { throw 'App declarations or unrelated MCP mismatch' }
+$ready=Get-Content -LiteralPath (Join-Path $BundleRoot 'ready.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($ready.preparation -ne 'settings' -or $ready.authentication -ne 'app') { throw 'Settings preparation was confused with authentication' }
 $settings = [IO.File]::ReadAllText((Join-Path $env:CODEX_HOME 'config.toml'))
 if (-not $settings.Contains('# preserve this comment') -or -not $settings.Contains('model_reasoning_effort = "low"')) { throw 'Unrelated settings or comments were changed' }
 if ($settings -notmatch '(?s)\[plugins\."gscode@gscode-start"\.mcp_servers\.gscode\]\s*enabled = false') { throw 'Desktop duplicate MCP policy missing' }
 if ($settings -notmatch '(?s)\[plugins\."gscode@gscode"\]\s*enabled = false') { throw 'Old GSCode plugin still enabled' }
-Write-Host 'PASS 실제 Codex CLI에서 플러그인 설치·MCP 등록·재설치 중복 방지·앱 설정 보존'
+Write-Host 'PASS CLI 없는 ChatGPT 앱 설정 준비·MCP 선언·재설치 중복 방지·다른 설정 보존'
 '@
 [IO.File]::WriteAllText($childScript, $body, [Text.UTF8Encoding]::new($true))
 $startInfo = New-Object Diagnostics.ProcessStartInfo
@@ -51,6 +56,6 @@ try {
   [IO.File]::WriteAllText((Join-Path $fixtureRoot 'setup.stdout.log'), $outputTask.Result)
   [IO.File]::WriteAllText((Join-Path $fixtureRoot 'setup.stderr.log'), $errorTask.Result)
   if ($process.ExitCode -ne 0) { Write-Host $outputTask.Result; Write-Host $errorTask.Result; throw 'Isolated Codex setup failed' }
-  Write-Host 'PASS actual Codex install, MCP registration, repeated setup, scoped policy'
+  Write-Host 'PASS ChatGPT app settings, MCP declarations, repeated setup, scoped policy'
   Write-Host ('1 Codex setup scenario passed; fixtures: ' + $fixtureRoot)
 } finally { $process.Dispose() }

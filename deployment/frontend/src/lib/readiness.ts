@@ -1,9 +1,7 @@
 import type { LauncherClient } from './launcher'
 
 export const readinessTools = {
-  codexCli: 'Codex CLI',
-  codexDesktop: 'Codex 데스크톱',
-  claudeCli: 'Claude Code CLI',
+  codexDesktop: 'ChatGPT 앱 (Codex)',
   claudeDesktop: 'Claude 데스크톱',
   git: 'Git',
   wsl: 'WSL2',
@@ -26,7 +24,7 @@ export function parseReadinessReport(text: string): ReadinessReport {
   const input = JSON.parse(text.replace(/^\uFEFF/, ''))
   if (
     !input ||
-    input.schemaVersion !== 1 ||
+    ![1, 2].includes(input.schemaVersion) ||
     typeof input.checkedAt !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T/.test(input.checkedAt) ||
     !Number.isFinite(Date.parse(input.checkedAt)) ||

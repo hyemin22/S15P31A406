@@ -1,5 +1,6 @@
 ﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Apps.psm1')
 Import-Module (Join-Path $PSScriptRoot 'GSCode.Wsl.psm1')
 
 # Read-only probes. The result listener binds only to IPv4 loopback for one request.
@@ -34,18 +35,11 @@ function Get-GSCodeCheckReport {
   $programs = $env:ProgramFiles
   $profileDirectory = $env:USERPROFILE
   $tools = [ordered]@{
-    codexCli = Get-GSCodeCheckStatus {
-      Test-GSCodeCheckCommand 'codex' @("$profileDirectory/.local/bin/codex.exe", "$local/Programs/OpenAI/Codex/bin/codex.exe")
-    }
     codexDesktop = Get-GSCodeCheckStatus {
-      @(Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop).Count -gt 0
-    }
-    claudeCli = Get-GSCodeCheckStatus {
-      Test-GSCodeCheckCommand 'claude' @("$profileDirectory/.local/bin/claude.exe")
+      Test-GSCodeDesktopApp 'codex'
     }
     claudeDesktop = Get-GSCodeCheckStatus {
-      if (Test-Path -LiteralPath "$local/AnthropicClaude/claude.exe" -PathType Leaf) { return $true }
-      @(Get-AppxPackage -ErrorAction Stop | Where-Object { $_.Name -match '^Claude$|^Anthropic\.Claude' }).Count -gt 0
+      Test-GSCodeDesktopApp 'claude'
     }
     git = Get-GSCodeCheckStatus {
       Test-GSCodeCheckCommand 'git' @("$local/Programs/Git/cmd/git.exe", "$programs/Git/cmd/git.exe")
@@ -55,7 +49,7 @@ function Get-GSCodeCheckReport {
       Test-GSCodeCheckCommand 'docker' @("$local/Programs/DockerDesktop/resources/bin/docker.exe", "$programs/Docker/Docker/resources/bin/docker.exe")
     }
   }
-  return [ordered]@{ schemaVersion = 1; checkedAt = [DateTimeOffset]::UtcNow.ToString('o'); tools = $tools; supportsPlanProgress = $true }
+  return [ordered]@{ schemaVersion = 2; checkedAt = [DateTimeOffset]::UtcNow.ToString('o'); tools = $tools; supportsPlanProgress = $true }
 }
 
 function Read-GSCodeCheckHeaders($Stream) {

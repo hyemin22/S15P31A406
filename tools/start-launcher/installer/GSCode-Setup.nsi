@@ -118,7 +118,7 @@ Page custom MaintenancePage MaintenanceLeave
 !insertmacro MUI_PAGE_COMPONENTS
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowProgress
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "선택한 프로그램과 GSCode 연결 설정을 준비했습니다.$\r$\n$\r$\n열려 있는 AI 앱을 완전히 종료한 뒤 포털에서 설치 여부 확인과 기획 시작을 진행하세요. 로그인·연결 동의가 필요할 수 있습니다."
+!define MUI_FINISHPAGE_TEXT "선택한 프로그램과 GSCode 연결 설정을 준비했습니다.$\r$\n$\r$\n열려 있는 AI 앱을 완전히 종료하고 포털을 새로고침한 뒤 설치 여부 확인과 기획 시작을 진행하세요. 로그인·연결 동의가 필요할 수 있습니다."
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowFinish
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -331,39 +331,25 @@ Section "!Git (필수)" SecGit
 git_done:
 SectionEnd
 
-Section "Codex (데스크톱 앱 + CLI)" SecCodex
+Section "ChatGPT (Codex 데스크톱 앱)" SecCodex
   StrCmp $SetupMode "remove" codex_done
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexCli"
-  ${If} $0 == "notDetected"
-    DetailPrint "Codex CLI 공식 설치 파일과 게시자 서명을 확인합니다."
-    !insertmacro Support "DownloadCodex" '-ResultPath "$PLUGINSDIR\codex-install.ps1"'
-    ${If} $ExitCode != "0"
-      MessageBox MB_OK|MB_ICONSTOP "Codex 공식 설치 파일을 검증하지 못해 실행하지 않았습니다. 인터넷 연결과 회사 PC 정책을 확인하세요." /SD IDOK
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
-    System::Call 'kernel32::SetEnvironmentVariable(t "CODEX_NON_INTERACTIVE", t "1")'
-    nsExec::ExecToStack '"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\codex-install.ps1" -Release 0.163.0'
-    Pop $ExitCode
-    Pop $Output
-    ${If} $ExitCode != "0"
-      MessageBox MB_OK|MB_ICONSTOP "Codex CLI 설치를 완료하지 못했습니다. 설치 파일을 다시 실행하세요." /SD IDOK
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
-  ${EndIf}
-  !insertmacro CheckTool "codexCli" "Codex CLI"
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
   ${If} $0 == "notDetected"
+    ClearErrors
     ExecShell "open" "ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS"
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONSTOP "Microsoft Store를 열지 못했습니다. Windows에서 Microsoft Store가 실행되는지 확인한 뒤 설치기를 다시 실행하세요." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
 codex_desktop_wait:
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "열린 Microsoft Store에서 Codex 앱을 설치하세요. 앱 이름이 ChatGPT로 표시될 수 있습니다.$\r$\n$\r$\n설치를 마친 뒤 확인을 누르면 설치 상태를 다시 확인합니다." /SD IDCANCEL IDOK +3
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "열린 Microsoft Store에서 ChatGPT 앱을 설치하세요.$\r$\n$\r$\n설치를 마친 뒤 확인을 누르면 설치 상태를 다시 확인합니다." /SD IDCANCEL IDOK +3
     SetErrorLevel 1
     Abort
     Call Probe
     ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
     ${If} $0 != "detected"
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Codex 앱을 아직 확인하지 못했습니다. Store 설치를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY codex_desktop_wait
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "ChatGPT 앱을 아직 확인하지 못했습니다. Store 설치를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY codex_desktop_wait
       SetErrorLevel 1
       Abort
     ${EndIf}
@@ -372,13 +358,8 @@ codex_desktop_wait:
 codex_done:
 SectionEnd
 
-Section "Claude (데스크톱 앱 + CLI)" SecClaude
+Section "Claude 데스크톱 앱" SecClaude
   StrCmp $SetupMode "remove" claude_done
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeCli"
-  ${If} $0 == "notDetected"
-    !insertmacro InstallWinget "Anthropic.ClaudeCode" "Claude Code CLI"
-  ${EndIf}
-  !insertmacro CheckTool "claudeCli" "Claude Code CLI"
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
   ${If} $0 == "notDetected"
     !insertmacro InstallWinget "Anthropic.Claude" "Claude 데스크톱 앱"
@@ -476,7 +457,7 @@ restore_registration:
     ${EndIf}
   ${EndIf}
   ${If} $AiRestoreFailed == "0"
-    MessageBox MB_OK|MB_ICONSTOP "$SetupStep 단계에서 설치를 완료하지 못해 이전 상태 복원을 시도했습니다.$\r$\n$\r$\n$ConnectionError$\r$\nAI 앱을 닫고 해당 단계의 CLI 버전·쓰기 권한·마켓 경로를 확인한 뒤 다시 실행하세요. 이미 설치한 외부 프로그램과 사용자 작업 폴더는 유지됩니다." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$SetupStep 단계에서 설치를 완료하지 못해 이전 상태 복원을 시도했습니다.$\r$\n$\r$\n$ConnectionError$\r$\nAI 앱을 닫고 해당 단계의 앱 설정 형식·쓰기 권한·GSCode 마켓 경로를 확인한 뒤 다시 실행하세요. 이미 설치한 외부 프로그램과 사용자 작업 폴더는 유지됩니다." /SD IDOK
   ${EndIf}
   SetErrorLevel 1
   Abort
@@ -680,14 +661,14 @@ Function PrepareComponents
   ${If} $0 == "detected"
     SectionSetText ${SecGit} "Git (설치 확인 · 재사용)"
   ${EndIf}
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexCli"
-  ReadINIStr $1 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
+  StrCpy $1 "detected"
   ${If} $0 == "detected"
   ${AndIf} $1 == "detected"
     SectionSetText ${SecCodex} "Codex (설치 확인 · 재사용)"
   ${EndIf}
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeCli"
-  ReadINIStr $1 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
+  StrCpy $1 "detected"
   ${If} $0 == "detected"
   ${AndIf} $1 == "detected"
     SectionSetText ${SecClaude} "Claude (설치 확인 · 재사용)"
@@ -698,6 +679,8 @@ Function ShowFinish
   ${If} $SetupMode == "remove"
     ${NSD_SetText} $mui.FinishPage.Title "GSCode 제거 완료"
     ${NSD_SetText} $mui.FinishPage.Text "GSCode 시작 도우미를 제거했습니다.$\r$\n$\r$\n프로젝트·PLAN·AI 설정·인증과 외부 프로그램은 유지했습니다. 다시 사용하려면 이 설치 파일을 실행하세요."
+  ${Else}
+    ${NSD_SetText} $mui.FinishPage.Text "앱과 GSCode 연결 설정을 준비했습니다.$\r$\n$\r$\nChatGPT 또는 Claude 앱이 열려 있다면 완전히 종료한 뒤 다시 여세요. 앱에서 플러그인과 로그인·연결 동의를 마친 뒤 포털에서 기획을 시작하세요."
   ${EndIf}
 FunctionEnd
 

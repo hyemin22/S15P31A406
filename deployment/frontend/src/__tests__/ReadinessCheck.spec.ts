@@ -11,9 +11,7 @@ afterEach(() => vi.resetAllMocks())
 const result: ReadinessReport = {
   checkedAt: new Date().toISOString(),
   tools: {
-    codexCli: 'detected',
     codexDesktop: 'detected',
-    claudeCli: 'notDetected',
     claudeDesktop: 'notDetected',
     git: 'detected',
     wsl: 'detected',
@@ -87,14 +85,14 @@ describe('도우미 설치 확인', () => {
     wrapper.unmount()
   })
   it.each(['codex', 'claude'] as const)(
-    '%s는 앱과 CLI가 모두 확인된 경우에만 설치 확인으로 표시한다',
+    '%s는 독립 CLI 상태와 관계없이 데스크톱 앱의 설치 상태를 표시한다',
     async (client) => {
       vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
       const wrapper = mount(ReadinessCheck, { props: { client } })
       for (const [cli, desktop, color] of [
-        ['notDetected', 'detected', 'error'],
+        ['notDetected', 'detected', 'success'],
         ['detected', 'notDetected', 'error'],
-        ['unknown', 'detected', 'neutral'],
+        ['unknown', 'detected', 'success'],
         ['detected', 'unknown', 'neutral'],
         ['detected', 'detected', 'success'],
       ] as const) {

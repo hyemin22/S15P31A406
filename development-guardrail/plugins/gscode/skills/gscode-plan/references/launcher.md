@@ -22,7 +22,7 @@ Windows에서 시작 요청의 「시작 도우미 정보(JSON)」에 root가 �
 
 허용 도구는 `list_projects`, `get_project`, `search_similar_projects`, `list_data_sources`, `list_templates`, `get_rules`, `get_rule`, `check_project_name`, `create_project`다. 도구별 인자는 실제 계약을 그대로 쓴다. `create_project`는 **규칙 확인과 기획 요약 뒤 사용자가 `이대로 만들기`를 실제로 선택한 후에만** `-CreationApproved`를 추가한다. 비동기 질문의 표시·추천값·사전 선택은 동의가 아니다. 이 스위치는 에이전트의 승인 확인 표시이며 서버의 승인 기록을 대신하지 않는다.
 
-도우미는 묶음 체크섬과 등록된 `gscode-start` 서버 주소를 검사한 뒤 공식 `codex app-server`의 `mcpServer/tool/call`을 호출한다. 기존 OAuth를 사용하며 인증 파일을 읽거나 토큰을 출력하지 않는다. 임시 API 컨텍스트만 만들고 AI 대화·다른 에이전트·`turn/start`를 실행하지 않는다.
+도우미는 묶음 체크섬과 등록된 `gscode-start` 서버 주소를 검사한 뒤 ChatGPT 앱 패키지에 포함된 엔진의 공식 `app-server` 프로토콜로 `mcpServer/tool/call`을 호출한다. 기존 OAuth를 사용하며 인증 파일을 읽거나 토큰을 출력하지 않는다. 독립 CLI를 탐지·설치하지 않는다. 이 보완 경로를 사용할 수 없으면 앱의 GSCode MCP 연결을 복구하며 별도 CLI 설치를 요구하지 않는다. 임시 API 컨텍스트만 만들고 AI 대화·다른 에이전트·`turn/start`를 실행하지 않는다.
 
 ## 생성 후 기획서 보존
 
