@@ -9,6 +9,7 @@ source "$(dirname "$0")/lib.sh"
 # 환경 변수나 주소 검증에서 실패해도 이전 검사 결과를 현재 실패로 보고하지 않습니다.
 mkdir -p "$CI_STATE"
 : >"$CI_STATE/failures.jsonl"
+: >"$CI_STATE/warnings.jsonl"
 
 : "${REPO_URL:?REPO_URL이 필요합니다}"
 : "${GIT_REF:?GIT_REF가 필요합니다}"

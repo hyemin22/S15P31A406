@@ -11,8 +11,8 @@
 | `get_my_dashboard` | PROJ-08 | 없음 | `projects[]`: `projectId`, `name`, `status`, `stage`, `repoUrl`(GitLab 경로), `devDeployed`, `devServiceUrl`, `serviceUrl`, `latestPublishRequest`(`publishRequestId`, `status`) | 아니요 |
 | `get_project` | PROJ-02 | `projectId` | `name`, `type`, `status`, `repoUrl`, `repoCloneUrl`, `devServiceUrl`, `serviceUrl`, `developImageName`, `deployImageName`, `dataSources[]`(`dataSourceId`, `displayName`), `thumbnailUrl`(대표 이미지 주소, 없으면 `null`), `thumbnailCaptureEnabled` | 아니요 |
 | `request_dev_deploy` | DEP-01 | `projectId`, `gitRef`(브랜치 이름 또는 커밋 SHA, 255자 이하) | `deploymentId`, `status`(`QUEUED`) | **예** (동의 뒤) |
-| `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber`, `platformFailure` | 아니요 |
-| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure` | 아니요 |
+| `get_pipeline_status` | DEP-06 | `deploymentId` | `status`, `failedStage`, `stages[]`(`name`, `status`, `durationMs`), `commitSha`, `buildNumber`, `platformFailure`, `warningCount` | 아니요 |
+| `get_failure_reason` | DEP-09 | `deploymentId` | `status`, `failedStage`, `failures[]`(`ruleId`, `title`, `location`, `detail`, `fixRequest`, `secretExposed`), `truncated`, `platformFailure`, `warnings[]`(`failures[]`와 같은 모양), `warningCount` | 아니요 |
 | `get_build_logs` | DEP-10 | `deploymentId` | `buildNumber`, `log`(빌드 전체 로그의 뒷부분 512KiB, 흔한 비밀값은 가려짐), `truncated` | 아니요 |
 | `get_rules` | RULE-01 | `projectType`(frontend 또는 fullstack) | `rules[]`(`ruleId`, `title`, `summary`, `severity`) | 아니요 |
 | `get_rule` | RULE-02 | `ruleId` | `ruleId`, `text`, `examples`, `remediation` | 아니요 |
@@ -36,13 +36,14 @@
 | --- | --- |
 | 배포 `status` | `QUEUED`(대기), `IN_PROGRESS`(진행 중), `SUCCEEDED`, `FAILED`, `CANCELED` |
 | 단계 `status` | `SUCCESS`, `FAILURE`, `ABORTED`(중단), `NOT_RUN`(실행 안 됨), `IN_PROGRESS` |
-| 단계 이름 | `Verify`, `Build`, `Test`, `Push Image`, `Deploy Dev` (이 순서). 플랫폼 쪽 실패면 마지막에 개발 배포 단계 대신 `Platform` |
+| 단계 이름 | `Verify`, `Build`, `Lint`, `Test`, `Push Image`, `Security Scan`, `Deploy Dev` (이 순서). 플랫폼 쪽 실패면 마지막에 개발 배포 단계 대신 `Platform` |
 | 공개 요청 `status` | `PENDING`(심사 중), `APPROVED`, `CHANGE_REQUIRED`(보완 요청), `CANCELED`. 앱 전용 DB를 쓰는 앱은 승인 뒤 `PROMOTING`(승인됨·공개 전환 중, 아직 심사 중으로 봄)을 거쳐 `APPROVED`나 `PROMOTION_FAILED`(승인되었으나 마이그레이션 등 전환 실패로 거부됨: 공개 중인 버전과 확인용 배포는 그대로이고, 원인을 고쳐 확인용 배포 뒤 공개 요청을 다시 한다)로 끝난다. 반려를 없애기 전 요청은 `REJECTED`(반려)일 수 있다 |
 | 앱 `type` | `gscode.yaml`의 `frontend` → `STATIC_WEBSITE`, `fullstack` → `FE_BE`. 예전에 만든 `FE_BE_DB` 앱도 `fullstack`으로 배포한다(새로 만들 수 없음). `FE_ONLY`는 표준 배포 절차가 지원하지 않는다 |
 | 앱 `status` | `DEVELOPING`, `OPERATING`, `STOPPED`, `ARCHIVED`, `DISPOSED` |
 
 - 단계별 결과는 파이프라인이 끝난 뒤에 채워진다. 진행 중에는 `stages`가 비어 있을 수 있다.
-- `Platform`은 앱 단계(`Verify`~`Push Image`)가 모두 성공했는데 그 뒤 플랫폼 쪽 처리에서 실패했을 때만 `FAILURE`로 붙고, 이때 `failedStage`도 `Platform`, `platformFailure`는 `true`다. 앱 코드 문제가 아니다([단계별 설명](failure-guide.md#1-단계별-설명)).
+- `warningCount`·`warnings[]`는 배포를 막지 않은 경고(Lint 경고, 고칠 버전이 없거나 심각도가 낮은 취약점, 개인정보일 수 있는 값)다. 성공한 배포에도 있을 수 있다. 실패로 말하지 않고, 사용자가 원할 때만 고친다. `warnings[]`는 최대 50개이고 전체 건수는 `warningCount`다.
+- `Platform`은 앱 단계(`Verify`~`Security Scan`)가 모두 성공했는데 그 뒤 플랫폼 쪽 처리에서 실패했을 때만 `FAILURE`로 붙고, 이때 `failedStage`도 `Platform`, `platformFailure`는 `true`다. 앱 코드 문제가 아니다([단계별 설명](failure-guide.md#1-단계별-설명)).
 - `SUCCEEDED`이고 `Deploy Dev`가 `SUCCESS`일 때만 확인용 주소에 반영된 것이다. `Deploy Dev`가 `NOT_RUN`인 성공은 빌드만 된 것이다.
 - 배포 기록은 플랫폼 DB가 아니라 빌드 기록에 있으므로, 배포 ID를 잃으면 다시 찾을 도구가 없다. 대화 안에서 보존한다.
 - `capture_thumbnail`은 지금 확인용 주소의 첫 화면을 찍는 작업을 시작만 하고 바로 돌아온다. 1~2분 뒤 결과가 오면 직접 올린 대표 이미지도 바뀌고, `get_project`의 `thumbnailUrl`이 달라진다. 찍는 작업이 실패하면 대표 이미지는 그대로다. 같은 앱은 1분 안에 다시 요청할 수 없다. 확인용 배포 뒤 대표 이미지는 플랫폼이 자동으로 찍으므로(직접 올린 이미지가 있으면 찍지 않음) 배포할 때마다 부를 필요는 없다.

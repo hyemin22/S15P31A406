@@ -262,6 +262,48 @@ class RestJenkinsClientTest {
     }
 
     @Test
+    fun `첨부 파일의 Lint·Security Scan 단계와 경고를 읽는다`() {
+        server.expect(path("/queue/api/json")).andRespond(json(queue()))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, "SUCCESS"))))
+        server.expect(path("$APP_JOB_PATH/12/artifact/pipeline-result.json")).andRespond(
+            json(
+                """
+                {
+                  "requestId": "$REQUEST_ID", "result": "SUCCESS", "commitSha": "abc1234", "imageName": "r/apps/a@sha256:1",
+                  "stages": [
+                    {"name": "Lint", "status": "SUCCESS", "durationMs": 1000},
+                    {"name": "Security Scan", "status": "SUCCESS", "durationMs": 2000}
+                  ],
+                  "failures": [],
+                  "warnings": [
+                    {"ruleId": "G-08", "title": "ESLint 경고: unused (no-unused-vars)", "location": {"path": "frontend/src/a.ts", "line": 2},
+                     "detail": "ESLint 경고: unused (no-unused-vars)", "fixRequest": null, "secretExposed": false}
+                  ],
+                  "warningCount": 7
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val report = checkNotNull(client.findRun(APP_JOB, REQUEST_ID)?.report)
+
+        assertEquals(listOf("Lint", "Security Scan"), report.stages.map { it.name })
+        assertEquals(
+            listOf(
+                PipelineFailure(
+                    "G-08",
+                    "ESLint 경고: unused (no-unused-vars)",
+                    FailureLocation("frontend/src/a.ts", 2),
+                    "ESLint 경고: unused (no-unused-vars)",
+                ),
+            ),
+            report.warnings,
+        )
+        assertEquals(7, report.warningCount)
+        server.verify()
+    }
+
+    @Test
     fun `Jenkins 빌드 결과를 배포 상태로 바꾸고, 첨부 파일이 없으면 단계별 결과를 비워 둔다`() {
         val expected =
             mapOf(

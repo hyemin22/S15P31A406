@@ -130,6 +130,10 @@ data class PipelineReport(
     val imageName: String? = null,
     val stages: List<StageReport> = emptyList(),
     val failures: List<PipelineFailure> = emptyList(),
+    /** 빌드를 막지 않은 경고(Lint 경고, MEDIUM 이하 취약점 등, ADR 0047)입니다. 항목은 [failures]와 같은 모양이고 앞 100건까지만 있습니다. */
+    val warnings: List<PipelineFailure> = emptyList(),
+    /** 자르기 전 경고 전체 건수입니다. 이 필드가 생기기 전 결과 파일이면 null입니다. */
+    val warningCount: Int? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
