@@ -352,7 +352,10 @@ function cellClass(column: XTableColumn) {
 </template>
 
 <style>
+/* 이 저장소 추가: position: relative로 칸 안의 절대 위치 요소(머리글의 .sr-only 등)가 표의 가로 스크롤 안에 머물게 합니다.
+   없으면 그 요소가 표 밖 페이지 기준으로 놓여 좁은 화면에서 페이지 전체에 가로 스크롤이 생깁니다. */
 .x-table {
+  position: relative;
   width: 100%;
   min-width: 0;
   overflow-x: auto;
