@@ -1,6 +1,8 @@
 package kr.co.gscode.deployment.thumbnail
 
 import kr.co.gscode.deployment.global.auth.CurrentMemberProvider
+import kr.co.gscode.deployment.global.error.BusinessException
+import kr.co.gscode.deployment.global.error.ErrorCode
 import kr.co.gscode.deployment.global.response.ApiResponse
 import kr.co.gscode.deployment.mcp.McpApi
 import kr.co.gscode.deployment.mcp.McpExcluded
@@ -77,6 +79,8 @@ class ThumbnailController(
         @RequestPart("file") file: MultipartFile,
     ): ApiResponse<ThumbnailResponse> {
         val memberId = currentMemberProvider.currentMemberId()
+        // 업로드 한도는 문의 첨부(100MB)에 맞춰 크므로, 2MB를 넘는 썸네일은 메모리로 읽기 전에 거절합니다.
+        if (file.size > ThumbnailService.MAX_BYTES) throw BusinessException(ErrorCode.THUMBNAIL_TOO_LARGE)
         return ApiResponse(thumbnailService.upload(memberId, projectId, file.bytes))
     }
 
