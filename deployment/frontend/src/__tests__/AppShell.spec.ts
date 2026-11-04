@@ -265,8 +265,9 @@ describe('AppShell', () => {
     // 포털 GNB와 같이 심벌을 흰 바탕 상자 없이 둡니다(S15P31A406-388).
     expect(logo.classes()).toContain('shell__logo')
     expect(wrapper.find('span.shell__logo').exists()).toBe(false)
-    expect(wrapper.text()).toContain('김현업')
-    expect(wrapper.text()).toContain('현업자')
+    // 이름 · 역할은 글자로 두지 않고 내 정보 아이콘의 이름(aria-label)으로 알립니다(S15P31A406-497).
+    expect(wrapper.text()).not.toContain('김현업')
+    expect(wrapper.get('#shell-account').attributes('aria-label')).toBe('내 정보(김현업 · 현업자)')
     expect(wrapper.get('a').attributes('href')).toBe('https://gscode.co.kr/')
     expect(document.title).toBe('유가 대시보드 | GS칼텍스')
 
@@ -367,6 +368,54 @@ describe('AppShell', () => {
     expect(publicHost.find('[data-testid="preview-badge"]').exists()).toBe(false)
     expect(document.title).toBe('유가 대시보드 | GS칼텍스')
     publicHost.unmount()
+  })
+
+  // S15P31A406-497: 포털 GNB와 같이 오른쪽은 글자 없는 32px 아이콘 버튼이고, 이름은 aria-label과 아래쪽 팝오버로 알린다
+  it('오른쪽 내 정보 · 로그아웃은 글자 없는 아이콘 버튼이고 호버 · 포커스하면 이름을 아래쪽 팝오버로 띄운다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json(SESSION)),
+    )
+    const wrapper = mount(AppShell, { attachTo: document.body })
+    await flushPromises()
+    const items = wrapper.get('header .shell__end').findAll(':scope > .shell__item')
+
+    expect(items.map((item) => item.attributes('aria-label'))).toEqual([
+      '내 정보(김현업 · 현업자)',
+      '로그아웃',
+    ])
+    // 내 정보는 누를 곳이 없어 링크 · 버튼이 아닌 정보 표시용이고, 키보드로도 이름을 볼 수 있게 포커스를 받습니다.
+    expect(items[0]!.element.tagName).toBe('SPAN')
+    expect(items[0]!.attributes('role')).toBe('img')
+    expect(items[0]!.attributes('tabindex')).toBe('0')
+    expect(items[1]!.element.tagName).toBe('BUTTON')
+    // 내 정보 아이콘은 포털 GNB와 같은 user-02이고, 예전의 둥근 배경(.shell__avatar)은 없습니다.
+    expect(items.map((item) => item.get(':scope > .x-icon').attributes('data-icon'))).toEqual([
+      'user-02',
+      'log-out-01',
+    ])
+    expect(wrapper.find('.shell__avatar').exists()).toBe(false)
+    for (const item of items) {
+      expect(item.text()).toBe('')
+      expect(item.attributes('title')).toBeUndefined()
+      expect(item.get(':scope > .x-icon').attributes('style')).toContain('--x-size-icon-sm-md')
+
+      const popover = document.getElementById(item.attributes('aria-describedby')!)!
+      expect(popover.getAttribute('role')).toBe('tooltip')
+      expect(popover.textContent?.trim()).toBe(item.attributes('aria-label'))
+      // 오른쪽 끝 버튼이라 팝오버 오른쪽 끝을 버튼에 맞춰 화면 밖으로 넘치지 않게 합니다.
+      expect(popover.classList).toContain('x-tooltip-float--bottom-end')
+      expect(popover.style.display).toBe('none')
+      await item.trigger('mouseenter')
+      expect(popover.style.display).toBe('')
+      await item.trigger('mouseleave')
+      expect(popover.style.display).toBe('none')
+      await item.trigger('focusin')
+      expect(popover.style.display).toBe('')
+      await item.trigger('focusout')
+      expect(popover.style.display).toBe('none')
+    }
+    wrapper.unmount()
   })
 
   it('세션을 읽지 못하면 사용자 영역 없이 앱만 띄운다', async () => {

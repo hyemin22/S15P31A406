@@ -344,6 +344,15 @@ describe('InquiryDetailView', () => {
     expect(wrapper.text()).toContain('첨부를 올리려면 답을 함께 써 주세요.')
   })
 
+  it('긴 앱 이름 · 오류 메시지 · 내용은 칸 안에서 줄을 바꾸도록 표시한다', async () => {
+    stubApi(inquiry())
+    const wrapper = await mountDetail('5')
+
+    // 좁은 화면에서 페이지 전체가 가로로 스크롤되지 않게 합니다(줄바꿈 계산은 화면 측정으로 확인).
+    expect(wrapper.find('a.inquiry-detail__project').text()).toBe('채용 현황')
+    expect(wrapper.find('.hp-break').text()).toBe('환경 변수 목록을 읽지 못했습니다')
+  })
+
   it('없거나 볼 수 없는 문의는 찾을 수 없다고 알린다', async () => {
     stubApi(null)
     const wrapper = await mountDetail('5')

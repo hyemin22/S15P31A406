@@ -12,6 +12,8 @@ const APP_DELETED_MESSAGE = 'gscode:app-deleted'
 const EMBED_HEIGHT_MESSAGE = 'gscode:embed-height'
 /** iframe 안에서 지금 보이는 영역을 포털에 알릴 때의 메시지 종류입니다. 포털 router/embed.ts가 같은 값을 받습니다. */
 const EMBED_VIEWPORT_MESSAGE = 'gscode:embed-viewport'
+/** iframe load 뒤 높이 알림이 이만큼 없으면 스피너를 걷습니다(포털이 알림을 보내지 못하는 경우). */
+const LOADING_FALLBACK_MS = 3000
 
 const props = defineProps<{ projectId: number; appName: string }>()
 
@@ -21,6 +23,9 @@ const portalOrigin = computed(() => (src.value ? new URL(src.value).origin : nul
 const frame = ref<HTMLIFrameElement | null>(null)
 /** 포털이 알려 준 문서 높이(px). 알려 주기 전에는 창 높이 정도의 기본 높이를 씁니다. */
 const contentHeight = ref<number | null>(null)
+/** 포털 앱 상세가 그려지기(첫 높이 알림) 전까지 iframe 가운데에 스피너를 띄웁니다. */
+const loading = ref(true)
+let loadingTimer: ReturnType<typeof setTimeout> | undefined
 const frameStyle = computed(() =>
   contentHeight.value === null ? undefined : { height: `${contentHeight.value}px`, minHeight: '0' },
 )
@@ -48,7 +53,20 @@ function onMessage(event: MessageEvent) {
     resized.height > 0
   ) {
     contentHeight.value = Math.ceil(resized.height)
+    stopLoading()
   }
+}
+
+function stopLoading() {
+  loading.value = false
+  clearTimeout(loadingTimer)
+}
+
+function onLoad() {
+  sendViewport()
+  if (!loading.value) return
+  clearTimeout(loadingTimer)
+  loadingTimer = setTimeout(stopLoading, LOADING_FALLBACK_MS)
 }
 
 /**
@@ -66,6 +84,14 @@ function sendViewport() {
 }
 
 watch(contentHeight, () => void nextTick(sendViewport))
+// 다른 앱으로 바뀌면 iframe이 새 주소를 다시 불러오므로 스피너를 다시 띄웁니다.
+watch(
+  () => props.projectId,
+  () => {
+    clearTimeout(loadingTimer)
+    loading.value = true
+  },
+)
 
 onMounted(() => {
   window.addEventListener('message', onMessage)
@@ -76,25 +102,33 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('scroll', sendViewport)
   window.removeEventListener('resize', sendViewport)
+  clearTimeout(loadingTimer)
 })
 </script>
 
 <template>
-  <iframe
-    v-if="src"
-    ref="frame"
-    :src="src"
-    :title="`${appName} 앱 상세`"
-    class="app-detail-frame"
-    :style="frameStyle"
-    @load="sendViewport"
-  />
+  <div v-if="src" class="app-detail-frame-wrap">
+    <iframe
+      ref="frame"
+      :src="src"
+      :title="`${appName} 앱 상세`"
+      class="app-detail-frame"
+      :style="frameStyle"
+      @load="onLoad"
+    />
+    <div v-if="loading" class="app-detail-frame__loading">
+      <x-spinner label="앱 상세를 불러오는 중" />
+    </div>
+  </div>
   <p v-else class="x-fc--secondary" role="status">
     배포 포털 주소(VITE_PORTAL_URL)가 없어 앱 상세를 보여 줄 수 없습니다.
   </p>
 </template>
 
 <style scoped>
+.app-detail-frame-wrap {
+  position: relative;
+}
 /* 포털이 문서 높이를 알려 주기 전의 기본 높이입니다. 알려 주면 그 높이로 바꿉니다. */
 .app-detail-frame {
   display: block;
@@ -102,5 +136,13 @@ onBeforeUnmount(() => {
   height: calc(100dvh - 160px);
   min-height: 640px;
   border: 0;
+}
+/* iframe 자리 위에 겹쳐 가운데에 스피너를 둡니다. iframe 조작은 막지 않습니다. */
+.app-detail-frame__loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 </style>

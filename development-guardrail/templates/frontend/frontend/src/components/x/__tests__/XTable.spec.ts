@@ -1,4 +1,6 @@
-// x-table: 빈 목록, 체크 선택, 셀 슬롯, 행 클릭, 정렬
+// x-table: 빈 목록, 체크 선택, 셀 슬롯, 행 클릭, 정렬, 가로 스크롤 상자
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { h } from 'vue'
 import { mount } from '@vue/test-utils'
@@ -172,5 +174,13 @@ describe('XTable', () => {
     expect(mount(XTable, { props: { columns, rows, grid: true } }).classes()).toContain(
       'x-table--grid',
     )
+  })
+
+  it('칸 안의 절대 위치 글자(.sr-only)가 표 밖 페이지를 넓히지 않게 표 상자를 기준으로 둔다', () => {
+    // jsdom은 레이아웃을 계산하지 않으므로 스타일 원본으로 확인합니다. 화면 측정은 MR의 측정 표로 대신합니다.
+    const source = readFileSync(join(import.meta.dirname, '../XTable.vue'), 'utf8')
+    const rule = source.match(/\n\.x-table \{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toMatch(/position: relative;/)
+    expect(rule).toMatch(/overflow-x: auto;/)
   })
 })
