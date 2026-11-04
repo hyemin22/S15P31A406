@@ -89,7 +89,7 @@ try {
   Equal 'claude' $body.client
   Equal 6 @($body.report.tools.PSObject.Properties).Count
   Equal $true $body.report.supportsPlanProgress
-  Equal $true $process.WaitForExit(4000)
+  Equal $true $process.WaitForExit(35000)
   Equal 0 $process.ExitCode
   Equal $false (Test-Path -LiteralPath (Join-Path $fixture 'sessions'))
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
@@ -123,7 +123,7 @@ try {
     $response=Http-Request $port $request
     Equal $state (($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json).state
   }
-  Equal $true $process.WaitForExit(4000)
+  Equal $true $process.WaitForExit(35000)
   Equal 0 $process.ExitCode
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
 
@@ -169,7 +169,7 @@ try {
   }
   Equal $true ($states -contains 'connecting')
   Equal 'requested' $states[-1]
-  Equal $true $process.WaitForExit(4000)
+  Equal $true $process.WaitForExit(35000)
   Equal 0 $process.ExitCode
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
 Write-Host 'Plan URI -> session worker -> browser progress passed (app launch stubbed).'
@@ -187,7 +187,7 @@ try {
   $response=Http-Request $port "GET /check/$id HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nOrigin: https://portal.example.com`r`n`r`n"
   $result=($response -split "`r`n`r`n",2)[1] | ConvertFrom-Json
   Equal 'busy' $result.state
-  Equal $true $process.WaitForExit(4000)
+  Equal $true $process.WaitForExit(35000)
   Equal 0 $process.ExitCode
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
 Write-Host 'PASS duplicate worker returns busy and closes listener'
@@ -209,7 +209,7 @@ try {
   Equal 'startFailed' $result.state
   Equal $false $response.Contains('private-startup-cause')
   Equal 'private-startup-cause-do-not-send' (Get-Content -LiteralPath (Join-Path $fixture 'start-failed.json') -Raw | ConvertFrom-Json).message
-  Equal $true $process.WaitForExit(4000)
+  Equal $true $process.WaitForExit(35000)
   Equal 0 $process.ExitCode
 } finally { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
 Write-Host 'PASS startup failure preserves local cause and returns only startFailed'

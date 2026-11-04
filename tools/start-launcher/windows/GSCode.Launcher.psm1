@@ -165,11 +165,43 @@ function Initialize-GSCodeCodex([string]$Root) {
   return $codexPath
 }
 
+function ConvertTo-GSCodeFolderName([string]$Name) {
+  $safeName = [regex]::Replace($Name, '[\x00-\x1F\x7F-\x9F<>:"/\\|?*]', '-')
+  $safeName = [regex]::Replace($safeName, '\s+', ' ').Trim().TrimEnd(' ', '.')
+  if ($safeName -match '^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:[ .]|$)' -or $safeName -in @('.git', 'GSCode.workspace.json', 'GSCode.request.json')) { $safeName = '_' + $safeName }
+  if ($safeName.Length -gt 60) {
+    $safeName = $safeName.Substring(0, 60)
+    if ([char]::IsHighSurrogate($safeName[$safeName.Length - 1])) { $safeName = $safeName.Substring(0, $safeName.Length - 1) }
+    $safeName = $safeName.TrimEnd(' ', '.')
+  }
+  if ([string]::IsNullOrWhiteSpace($safeName)) { return 'GSCode 앱' }
+  return $safeName
+}
+
+function Get-GSCodeNamedWorkspace([string]$Container, [string]$Name) {
+  $indexPath = Join-Path $Container 'GSCode.workspace.json'
+  if (Test-Path -LiteralPath $indexPath) {
+    if ((Get-Item -LiteralPath $indexPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '작업 폴더 정보가 연결 파일입니다.' }
+    $index = Get-Content -LiteralPath $indexPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $folderName = [string]$index.directoryName
+    if ($folderName -cne (ConvertTo-GSCodeFolderName $folderName)) { throw '저장된 작업 폴더 이름이 올바르지 않습니다.' }
+  } else {
+    $folderName = ConvertTo-GSCodeFolderName $Name
+    Write-GSCodeJson $indexPath @{ directoryName = $folderName }
+  }
+  return Get-GSCodeChildPath $Container $folderName
+}
+
 function Get-GSCodeSession([string]$Root, $Request) {
   $client = Get-GSCodeClient $Request
   $workspaces = Assert-GSCodeDirectory (Join-Path $Root 'workspaces')
   if ($client -eq 'claude') { $workspaces = Assert-GSCodeDirectory (Join-Path $workspaces 'claude') }
-  $workspace = Assert-GSCodeDirectory (Get-GSCodeChildPath $workspaces $Request.requestId)
+  $container = Assert-GSCodeDirectory (Get-GSCodeChildPath $workspaces $Request.requestId)
+  # 기존 대화의 경로는 유지하고, 새 대화만 읽을 수 있는 폴더 이름으로 연다.
+  $workspace = if (Test-Path -LiteralPath (Join-Path $container 'GSCode.request.json')) { $container } else {
+    $name = if ($Request.action -eq 'plan') { $Request.idea } else { '앱 개발 이어가기' }
+    Assert-GSCodeDirectory (Get-GSCodeNamedWorkspace $container $name)
+  }
   $requestFile = Join-Path $workspace 'GSCode.request.json'
   if (Test-Path -LiteralPath $requestFile) {
     $old = Get-Content -LiteralPath $requestFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -179,7 +211,7 @@ function Get-GSCodeSession([string]$Root, $Request) {
     $scope = if ($Request.saveOnly) { '프로젝트 생성 없이 기획만 저장해줘.' } else { '프로젝트는 기획을 확인하고 내 동의를 받은 뒤에만 만들어줘.' }
     'GSCode 기획 스킬로 기획을 시작해줘. GSCode.request.json의 idea는 만들고 싶은 앱 설명이야. 요청으로 기획 초안을 먼저 쓰고 추정과 미확인을 표시해줘. 데이터·보안 등 필요한 주의사항 한 문장과 기획을 함께 확인받아 저장소를 생성해줘. 기능·자료·이름별 설문은 하지 말고 디자인 시안 확인은 저장소 생성 후 개발 단계로 넘겨줘. ' + $scope
   } elseif ($Request.action -eq 'project') {
-    'GSCode 개발 이어가기를 진행해줘. GSCode.request.json의 projectId로 get_project를 실제 조회하고, GitLab 초대 수락을 확인한 뒤 사용자 Git 로그인으로 접근을 확인해줘. 이 실행은 저장소 다운로드와 Codex 열기 요청이야. 인증된 응답의 repoCloneUrl로 시작 도우미 정보(JSON)의 root(없으면 환경 변수 GSCODE_LAUNCHER_ROOT) 아래 windows/Open-Project.ps1을 PowerShell 인자로 호출해 저장소를 열어줘. 접근이 안 되면 초대 수락 또는 Git 로그인을 안내하고 멈춰줘. 임의 저장소 생성이나 코드 수정은 하지 마.'
+    'GSCode 개발 이어가기를 진행해줘. GSCode.request.json의 projectId로 get_project를 실제 조회하고, GitLab 초대 수락을 확인한 뒤 사용자 Git 로그인으로 접근을 확인해줘. 이 실행은 저장소 다운로드와 Codex 열기 요청이야. 인증된 응답의 repoCloneUrl과 name을 각각 -CloneUrl과 -ProjectName으로 전달해 시작 도우미 정보(JSON)의 root(없으면 환경 변수 GSCODE_LAUNCHER_ROOT) 아래 windows/Open-Project.ps1을 PowerShell 인자로 호출해 저장소를 열어줘. 접근이 안 되면 초대 수락 또는 Git 로그인을 안내하고 멈춰줘. 임의 저장소 생성이나 코드 수정은 하지 마.'
   } else { throw '지원하지 않는 작업입니다.' }
   if ($client -eq 'claude') { $prompt = $prompt.Replace('Codex 열기', 'Claude Code 열기') + ' 이 대화는 Claude Code야. Codex 도구나 인증을 사용하지 마. 시작 도우미로 저장소를 열 때 -Client claude를 전달해줘.' }
   return [pscustomobject]@{ workspace = $workspace; prompt = $prompt; requestFile = $requestFile; client = $client }
@@ -260,7 +292,7 @@ function Copy-GSCodePlan([string]$Source, [string]$Repository, [string]$Root) {
   return $target
 }
 
-function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]$CloneUrl, [string]$PlanPath) {
+function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]$CloneUrl, [string]$PlanPath, [string]$ProjectName) {
   if ($ProjectId -notmatch '^[1-9][0-9]{0,14}$') { throw '프로젝트 번호가 올바르지 않습니다.' }
   $config = Get-GSCodeConfig $Root
   $safeUrl = Get-GSCodeRepositoryUri $CloneUrl $config.gitlabUrl
@@ -269,10 +301,16 @@ function Initialize-GSCodeRepository([string]$Root, [string]$ProjectId, [string]
   & git ls-remote -- $safeUrl HEAD | Out-Null
   if ($LASTEXITCODE -ne 0) { throw '저장소에 접근하지 못했어요. GitLab 초대 수락과 Git 로그인을 확인해 주세요.' }
   $projectsRoot = Assert-GSCodeDirectory (Join-Path $Root 'projects')
-  $repository = Get-GSCodeChildPath $projectsRoot ('project-' + $ProjectId)
+  $container = Get-GSCodeChildPath $projectsRoot ('project-' + $ProjectId)
   $lock = $null
   try {
-    $lock = [IO.File]::Open(($repository + '.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $lock = [IO.File]::Open(($container + '.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    if ((Test-Path -LiteralPath $container) -and -not (Test-Path -LiteralPath (Join-Path $container '.git')) -and -not (Test-Path -LiteralPath (Join-Path $container 'GSCode.workspace.json'))) { throw '다운로드 위치에 다른 파일이 있어요. 기존 파일은 그대로 두었습니다.' }
+    $null = Assert-GSCodeDirectory $container
+    $repository = if (Test-Path -LiteralPath (Join-Path $container '.git')) { $container } else {
+      if ([string]::IsNullOrWhiteSpace($ProjectName)) { $ProjectName = [IO.Path]::GetFileNameWithoutExtension(([Uri]$safeUrl).AbsolutePath) }
+      Get-GSCodeNamedWorkspace $container $ProjectName
+    }
     if (Test-Path -LiteralPath $repository) {
       $null = Assert-GSCodeDirectory $repository
       if (-not (Test-Path -LiteralPath (Join-Path $repository '.git') -PathType Container)) { throw '다운로드 위치에 다른 파일이 있어요. 기존 파일은 그대로 두었습니다.' }
