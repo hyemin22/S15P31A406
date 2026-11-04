@@ -95,6 +95,11 @@ enum class ErrorCode(
         "ERR-SVC-01",
         "운영 관리 작업(중단·재시작·삭제 등)이 진행 중이거나 보관된 앱입니다. 작업이 끝난 뒤 다시 시도하고, 보관된 앱은 관리자에게 재시작을 요청해 주세요.",
     ),
+    APP_LIFECYCLE_PENDING(
+        HttpStatus.CONFLICT,
+        "ERR-SVC-05",
+        "앞 단계가 아직 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+    ),
     APPROVAL_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "ERR-APR-02", "사유를 입력해야 합니다."),
 
     DATA_SOURCE_NOT_REGISTERED(HttpStatus.NOT_FOUND, "ERR-DS-01", "요청한 데이터 소스를 찾을 수 없습니다."),

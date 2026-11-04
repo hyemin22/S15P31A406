@@ -180,7 +180,7 @@ class HttpDeploymentRuntimeClient(
         projectId: Long,
         backupKey: String?,
         operationId: Long,
-    ) {
+    ) = pendingAware {
         databaseClient
             .post()
             .uri("/internal/v1/projects/{projectId}/database/delete", projectId)
@@ -194,7 +194,7 @@ class HttpDeploymentRuntimeClient(
     override fun quiesceApp(
         projectId: Long,
         operationId: Long,
-    ) {
+    ) = pendingAware {
         restClient
             .post()
             .uri("/internal/v1/projects/{projectId}/quiesce", projectId)
@@ -207,7 +207,7 @@ class HttpDeploymentRuntimeClient(
         projectId: Long,
         backupKey: String,
         operationId: Long,
-    ) {
+    ) = pendingAware {
         databaseClient
             .post()
             .uri("/internal/v1/projects/{projectId}/database/restore", projectId)
@@ -221,7 +221,7 @@ class HttpDeploymentRuntimeClient(
     override fun purgeApp(
         projectId: Long,
         operationId: Long,
-    ) {
+    ) = pendingAware {
         databaseClient
             .delete()
             .uri("/internal/v1/projects/{projectId}/purge", projectId)
@@ -229,6 +229,28 @@ class HttpDeploymentRuntimeClient(
             .retrieve()
             .toBodilessEntity()
     }
+
+    /**
+     * 중단·최종 삭제 내부 계약(INT-09~12)을 부릅니다. 409 ERR-SVC-05는 앞 단계가 아직 반영되지 않은 대기라 [DeploymentPendingException]으로 바꿉니다.
+     * 늦게 도착한 이전 작업(409 ERR-SVC-01)과 그 밖의 실패는 예외를 그대로 던집니다.
+     */
+    private fun pendingAware(call: () -> Unit) {
+        try {
+            call()
+        } catch (e: HttpClientErrorException.Conflict) {
+            val error = runCatching { e.getResponseBodyAs(JsonNode::class.java) }.getOrNull()?.path("error") ?: throw e
+            if (error.path("code").text() != PENDING_CODE) throw e
+            val reason =
+                error
+                    .path("fields")
+                    .firstOrNull { it.path("field").text() == "state" }
+                    ?.path("reason")
+                    ?.text() ?: error.path("message").text()
+            throw DeploymentPendingException(reason ?: "배포 플랫폼의 앞 단계가 아직 반영되지 않았습니다")
+        }
+    }
+
+    private fun JsonNode.text(): String? = takeIf { it.isString }?.stringValue()
 
     /** 앱 차트에 데이터 볼륨이 없어 지울 것이 없습니다(10/28 확인, 기능 명세 미결 13). */
     override fun deleteDataVolume(projectId: Long) {
@@ -243,5 +265,6 @@ class HttpDeploymentRuntimeClient(
     private companion object {
         val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
         val READ_TIMEOUT: Duration = Duration.ofSeconds(30)
+        const val PENDING_CODE = "ERR-SVC-05"
     }
 }

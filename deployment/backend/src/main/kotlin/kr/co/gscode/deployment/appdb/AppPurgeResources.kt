@@ -103,14 +103,17 @@ class AppPurgeResources(
         }
     }
 
-    /** Argo CD의 앱 Application이 모두 사라진 다음 해당 앱 Namespace만 지운다. */
+    /**
+     * Argo CD의 앱 Application이 모두 사라진 다음 해당 앱 Namespace만 지운다.
+     * Application이 남아 있거나 Namespace가 아직 지워지는 중이면 409 ERR-SVC-05로 다시 시도하게 한다.
+     */
     fun removeNamespace(appId: Long) {
         require(appId > 0)
         val namespace = AppDbNames.namespace(appId)
         if (properties.kubeContext.isBlank()) {
             val (status, body) = clusterRequest("GET", "/apis/argoproj.io/v1alpha1/namespaces/argocd/applications")
             check(status == 200) { "Argo CD 자원 제거를 확인하지 못했습니다" }
-            check(
+            checkPending(
                 json.readTree(body).path("items").none {
                     it
                         .path("spec")
@@ -121,7 +124,7 @@ class AppPurgeResources(
             ) { "Argo CD가 앱 자원을 아직 제거하고 있습니다" }
             val deleted = clusterRequest("DELETE", "/api/v1/namespaces/$namespace").first
             check(deleted == 404 || deleted in 200..299) { "앱 Namespace 삭제 요청이 실패했습니다" }
-            check(clusterRequest("GET", "/api/v1/namespaces/$namespace").first == 404) { "앱 Namespace 삭제가 아직 끝나지 않았습니다" }
+            checkPending(clusterRequest("GET", "/api/v1/namespaces/$namespace").first == 404) { "앱 Namespace 삭제가 아직 끝나지 않았습니다" }
             return
         }
         val runner = ProcessKubectlRunner(properties.kubectl)
@@ -129,7 +132,7 @@ class AppPurgeResources(
         val result = runner.run(context + listOf("get", "applications.argoproj.io", "-n", "argocd", "-o", "json"), null)
         check(result.exitCode == 0) { "Argo CD 자원 제거를 확인하지 못했습니다" }
         val applications = json.readTree(result.stdout).path("items")
-        check(
+        checkPending(
             applications.none {
                 it
                     .path("spec")
