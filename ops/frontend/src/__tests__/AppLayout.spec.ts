@@ -57,7 +57,7 @@ async function mountLayout() {
         component: AppLayout,
         children: [
           { path: 'services', name: 'service-list', component: empty },
-          { path: 'notifications', name: 'notifications', component: empty },
+          { path: 'notifications/send', name: 'notification-send', component: empty },
         ],
       },
     ],
@@ -209,7 +209,7 @@ describe('운영 관리 헤더', () => {
 
     expect(wrapper.find('header .app-gnb__account').exists()).toBe(false)
     expect(wrapper.find('button[aria-label="로그아웃"]').exists()).toBe(false)
-    expect(wrapper.find('header a[href="/notifications"]').exists()).toBe(true)
+    expect(wrapper.find(`header a[href="${PORTAL}/notifications"]`).exists()).toBe(true)
   })
 
   it('로그인을 확인하지 않는 로컬 모드는 사용자 메뉴를 숨긴다', async () => {
@@ -234,7 +234,7 @@ describe('운영 관리 헤더', () => {
       '템플릿 관리',
       '사용자 · 역할',
       '개발 규칙',
-      '알림',
+      '알림 보내기',
     ])
     for (const link of links) {
       expect(link.classes()).toEqual(expect.arrayContaining(['app-lnb__item']))
@@ -252,16 +252,41 @@ describe('운영 관리 헤더', () => {
     stubAuth()
     getNotifications.mockResolvedValue(page(4))
     const wrapper = await mountLayout()
-    const bell = wrapper.get('header a[href="/notifications"]')
+    const bell = wrapper.get(`header a[href="${PORTAL}/notifications"]`)
     expect(bell.attributes('aria-label')).toBe('알림, 읽지 않은 알림 4개')
     expect(bell.text()).toBe('4')
-    // 주 메뉴의 알림에는 수를 띄우지 않습니다.
-    expect(wrapper.get('nav[aria-label="주 메뉴"] a[href="/notifications"]').text()).toBe('알림')
 
     getNotifications.mockRejectedValue(new Error('down'))
     const failed = await mountLayout()
-    expect(failed.get('header a[href="/notifications"]').attributes('aria-label')).toBe(
+    expect(failed.get(`header a[href="${PORTAL}/notifications"]`).attributes('aria-label')).toBe(
       '알림 (읽지 않은 알림 수를 불러오지 못했습니다)',
     )
+  })
+
+  // 내 알림은 배포 포털로 옮겼습니다. 운영 관리 주 메뉴에는 알림 보내기만 둡니다.
+  it('알림 버튼은 배포 포털의 내 알림으로 가고, 주 메뉴의 알림 보내기는 운영 관리 화면으로 간다', async () => {
+    stubAuth()
+    const wrapper = await mountLayout()
+
+    const bell = wrapper.get('header .app-gnb__bell')
+    expect(bell.element.tagName).toBe('A')
+    expect(bell.attributes('href')).toBe(`${PORTAL}/notifications`)
+    const send = wrapper.get('nav[aria-label="주 메뉴"] a[href="/notifications/send"]')
+    expect(send.text()).toBe('알림 보내기')
+    expect(send.find('.x-icon').exists()).toBe(true)
+  })
+
+  it('포털 주소가 없으면 알림 버튼은 링크 없이 읽지 않은 수만 보여 준다', async () => {
+    vi.stubEnv('VITE_PORTAL_URL', '')
+    stubAuth()
+    getNotifications.mockResolvedValue(page(2))
+    const wrapper = await mountLayout()
+
+    const bell = wrapper.get('header .app-gnb__bell')
+    expect(bell.element.tagName).toBe('SPAN')
+    expect(bell.attributes('href')).toBeUndefined()
+    expect(bell.attributes('role')).toBe('img')
+    expect(bell.attributes('aria-label')).toBe('알림, 읽지 않은 알림 2개')
+    expect(bell.text()).toBe('2')
   })
 })

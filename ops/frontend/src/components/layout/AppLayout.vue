@@ -47,8 +47,13 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'notification-text',
     routeNames: ['rules'],
   },
-  // 헤더 알림 버튼과 같은 화면입니다. 읽지 않은 수는 헤더 배지에만 보여 줍니다.
-  { label: '알림', to: '/notifications', icon: 'bell-01', routeNames: ['notifications'] },
+  // 관리자 알림 보내기(NOTI-05). 내 알림은 배포 포털에 있고 헤더 알림 버튼으로 갑니다.
+  {
+    label: '알림 보내기',
+    to: '/notifications/send',
+    icon: 'send-01',
+    routeNames: ['notification-send'],
+  },
 ]
 
 const route = useRoute()
@@ -80,6 +85,8 @@ const who = computed(() =>
   profile.value ? `${profile.value.name} · ${roleName(profile.value.role)}` : '',
 )
 const account = accountUrl()
+// 내 알림은 배포 포털 화면입니다. 포털 주소가 없으면(로컬 npm run dev) 링크 없이 읽지 않은 수만 보여 줍니다.
+const portalNotifications = portalPageUrl('/notifications')
 // 포털 전환(S15P31A406-388). 관리자는 헤더 오른쪽 버튼으로 배포 포털의 앱 스토어로 옮겨 갑니다(포털 주소가 있을 때만).
 const portalHome = computed(() => (profile.value?.role === 'ADMIN' ? portalPageUrl('/apps') : null))
 const loggingOut = ref(false)
@@ -128,19 +135,19 @@ watch(
         >
           <x-icon icon="switch-horizontal" size="sm" />
         </a>
-        <RouterLink
-          :to="{ name: 'notifications' }"
+        <component
+          :is="portalNotifications ? 'a' : 'span'"
+          :href="portalNotifications ?? undefined"
+          :role="portalNotifications ? undefined : 'img'"
           :aria-label="bellLabel"
           :title="bellLabel"
-          :aria-current="route.name === 'notifications' ? 'page' : undefined"
           class="app-gnb__item app-gnb__bell"
-          :class="{ 'app-gnb__item--current': route.name === 'notifications' }"
         >
           <x-icon icon="bell-01" size="sm-md" />
           <span v-if="unreadBadge" class="app-gnb__badge" aria-hidden="true">
             {{ unreadBadge }}
           </span>
-        </RouterLink>
+        </component>
         <template v-if="profile">
           <component
             :is="account ? 'a' : 'span'"
@@ -298,7 +305,8 @@ watch(
   min-width: 0;
   cursor: pointer;
 }
-span.app-gnb__account {
+span.app-gnb__account,
+span.app-gnb__bell {
   cursor: default;
 }
 

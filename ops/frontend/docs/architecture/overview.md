@@ -71,7 +71,7 @@ stores
 | OPS-01 | 운영 현황 | 관리자 | OPS-09, OPS-01 | `/services` (`/`는 여기로 이동) | `ServiceListView.vue` |
 | OPS-02 | 서비스 상세 | 관리자 | OPS-10, OPS-11, OPS-02~07, OPS-12, OPS-13 | `/services/:projectId` (앱 상세 탭은 `?view=app`) | `ServiceDetailView.vue` |
 | OPS-03 | ~~비활성 서비스~~ → 운영 현황에 합침 | 관리자 | LC-01(운영 현황의 중단 카드) | `/services/inactive` → `/services?stage=STOPPED` | — |
-| — | 알림 | 관리자 | NOTI-01~04 | `/notifications` (헤더의 알림 버튼) | `NotificationView.vue` |
+| — | 알림 보내기 | 관리자 | NOTI-05, OPS-13 | `/notifications/send` (예전 `/notifications`는 배포 포털 내 알림으로, 포털 주소가 없으면 여기로) | `NotificationSendView.vue` |
 | ADM-05 | ~~앱 관리~~ → 운영 현황에 합침 | 관리자 | 서비스 상세의 앱 상세 탭(배포 포털 앱 상세 iframe) | `/apps` → `/services` | — |
 | ADM-04 | 데이터 소스 | 관리자 | DS-01~05(배포 플랫폼) | `/data-sources` | `DataSourceView.vue` |
 | ADM-06 | 템플릿 관리 | 관리자 | TMPL-04·05(배포 플랫폼) | `/templates` | `TemplateManagementView.vue` |

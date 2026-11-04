@@ -877,6 +877,7 @@ AI로 해결하기 어려운 오류 · 정책 질문을 관리자에게 전달�
 | NOTI-01 | 알림 목록 | GET | `/api/v1/notifications?unreadOnly={}&page={}&size={}` | 로그인 | 선택 | | 내 알림(배포 요청·승인·완료·실패, 공개 심사 결과, 비활성 알림)을 조회한다. 공개 심사 결과 알림은 배포 플랫폼이 같은 `notification` 테이블에 남긴다(APR-03·04). NOTI-01~03은 운영 관리 백엔드가 응답하고, 포털 주소의 같은 경로도 Gateway(로컬은 개발 서버 프록시)가 운영 관리 백엔드로 보낸다(S15P31A406-266). |
 | NOTI-02 | 알림 읽음 처리 | PATCH | `/api/v1/notifications/{notificationId}/read` | 로그인 | 선택 | | 알림 하나를 읽음 처리한다. |
 | NOTI-03 | 알림 전체 읽음 | PATCH | `/api/v1/notifications/read-all` | 로그인 | 선택 | | 모든 알림을 읽음 처리한다. |
+| NOTI-05 | 관리자 알림 발송 | POST | `/api/v1/admin/notifications` | 관리자 | 선택 | | 운영 관리 「알림 보내기」. body: `{ "target": "ALL"\|"MEMBERS", "memberIds", "channels": ["PLATFORM","TEAMS","OUTLOOK"], "title", "content", "url"? }`. 고른 회원(최대 100명) 또는 퇴사자를 뺀 전체 회원에게 플랫폼 알림을 남기고 Teams(운영 채널 한 번) · Outlook(받는 사람마다)은 커밋 뒤 비동기로 보낸다. 응답은 받는 사람 수와 채널별 `status`(`SENT`·`QUEUED`·`FAILED`·`DISABLED`)·`sentCount`·`failedCount`. 없는 회원·퇴사자는 ERR-COMMON-01. 운영 관리 백엔드가 응답한다(운영 관리 API 명세서 NOTI-05, S15P31A406-497). |
 | RAG-01 | 가이드 질의응답 | POST | `/api/v1/rag/query` | 로그인 | 선택 | `ask_governance` | GSC 데이터·보안 가이드 질문에 답변과 근거 문서 목록을 반환한다. body: question |
 | RAG-02 | RAG 문서 목록 | GET | `/api/v1/rag/documents?page={}&size={}` | 관리자 | 선택 | | 등록된 정책·가이드 문서와 임베딩 상태를 조회한다. |
 | RAG-03 | RAG 문서 등록 | POST | `/api/v1/rag/documents` | 관리자 | 선택 | | 문서를 업로드(multipart)해 수집·임베딩을 시작한다. |

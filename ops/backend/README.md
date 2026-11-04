@@ -53,7 +53,7 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
 
 ## 알림 확인 (로컬)
 
-알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~04)를 로컬에서 확인하는 방법입니다. Teams·Outlook 발송 코드는 배포 플랫폼과 함께 쓰는 공통 모듈 [`common/notification-webhook`](../../common/notification-webhook/README.md)에 있습니다.
+알림 발송 모듈(기능 명세서 9.4.1)과 알림 API(NOTI-01~05)를 로컬에서 확인하는 방법입니다. Teams·Outlook 발송 코드는 배포 플랫폼과 함께 쓰는 공통 모듈 [`common/notification-webhook`](../../common/notification-webhook/README.md)에 있습니다.
 
 1. 앱을 한 번 실행해 DB 컨테이너(테이블 포함)를 만든 뒤, [`db/local-seed.sql`](db/local-seed.sql)을 DataGrip 등에서 실행합니다. 빈 DB면 관리자가 `member_id` 1입니다.
 2. Teams까지 확인하려면 Teams 채널의 **워크플로 → "웹훅 요청을 받으면 채널에 게시"**로 webhook URL을 만들고, IntelliJ 실행 설정의 환경 변수에 `TEAMS_WEBHOOK_URL`로 넣습니다.
@@ -65,9 +65,9 @@ IntelliJ에서는 상단 실행 설정 목록에서 **ops-backend**를 골라 �
    - 메일 칸은 **식(fx)**으로 채웁니다. 받는 사람 `triggerBody()?['to']`, 제목 `triggerBody()?['subject']`, 본문 `triggerBody()?['body']`(편집기를 `</>`로 바꾼 뒤). 칸에 직접 타이핑하면 글자로 들어가므로, 작업의 "코드 보기"에서 값이 `@`로 시작하는지 확인합니다.
    - 운영 관리는 `{"to": "a@example.com;b@example.com", "subject": "[종류] 앱", "body": "<p>…</p>"}`를 보내고, 메일은 흐름의 Outlook 연결 계정이 보냅니다.
    - 테스트 알림은 요청한 관리자의 `member.email`로 갑니다. 로컬 시드 관리자는 `ops-admin@example.com`이므로 받아 볼 주소로 바꿔 둡니다.
-4. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 헤더의 알림 버튼 → 맨 아래 "알림 채널 확인"의 **전체 알림 보내기**를 누릅니다(채널마다 "…만 보내기"로 따로 보낼 수도 있습니다). 채널별 결과가 보이고, 헤더 배지와 알림 목록에 테스트 알림이 생깁니다.
+4. 프론트엔드 `.env`에 `OPS_DEV_MEMBER_ID=1`을 넣고 `npm run dev`로 띄운 뒤, 왼쪽 메뉴의 「알림 보내기」에서 받는 사람 · 채널 · 제목 · 내용을 넣고 보냅니다(NOTI-05). 화면 위쪽에 채널별 결과가 보이고, 플랫폼 알림을 골랐으면 헤더 배지 수가 늘어납니다. 내 알림 목록은 배포 포털 `/notifications`에서 봅니다. Teams · Outlook은 커밋 뒤 비동기로 보내므로 실제 성공 여부는 백엔드 로그에서 확인합니다.
 
-API만 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더를 붙여 `POST /api/v1/admin/notifications/test`를 부릅니다.
+Teams · Outlook 연동을 결과와 함께 바로 확인하려면 Swagger(`/swagger-ui.html`)에서 `X-Member-Id: 1` 헤더를 붙여 테스트 알림 `POST /api/v1/admin/notifications/test`(NOTI-04, 재시도 없이 동기로 한 번)를 부릅니다. 운영 관리의 테스트 알림 화면은 없앴습니다.
 
 ## 공용 PostgreSQL 백업 (#126)
 

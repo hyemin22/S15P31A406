@@ -78,6 +78,31 @@ class NotificationSender(
         ),
     )
 
+    /**
+     * 관리자가 직접 쓴 알림(NOTI-05)을 외부 채널 하나로 보냅니다. [send]처럼 호출한 쪽 트랜잭션이 커밋된 뒤 비동기로 보내고, 실패하면 재시도합니다.
+     * 링크가 포털 화면 안의 경로면 포털 주소를 붙여 「포털에서 열기」로 보냅니다. `https://` 주소는 그대로 보냅니다.
+     *
+     * @param recipientNames Teams 본문의 받는 사람
+     * @param recipientEmails Outlook 받는 사람 메일 주소
+     * @param channel 채널 이름([TeamsWorkflowChannel.NAME] 또는 [OutlookWorkflowChannel.NAME])
+     */
+    fun publishExternal(
+        message: NotificationMessage,
+        recipientNames: List<String>,
+        recipientEmails: List<String>,
+        channel: String,
+    ) {
+        val portalPath = message.url?.takeIf { it.startsWith("/") }
+        val url = if (portalPath != null) portalLink(portalPath) else message.url
+        val label = if (portalPath != null) PORTAL_LINK_LABEL else null
+        eventPublisher.publishEvent(
+            NotificationSentEvent(
+                ExternalMessage(message.title, message.content, url, recipientNames, recipientEmails, label),
+                setOf(channel),
+            ),
+        )
+    }
+
     /** 메일은 운영 관리 주소를 앞에 붙이므로, 포털 링크는 절대 주소로 넘깁니다. */
     private fun portalLink(path: String?): String? {
         val base = portalBaseUrl.trimEnd('/')
