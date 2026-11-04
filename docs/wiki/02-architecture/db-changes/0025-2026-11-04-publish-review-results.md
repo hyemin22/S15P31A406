@@ -3,7 +3,7 @@
 - 날짜: 2026-11-04
 - 담당자: 정예준 (yejun614)
 - 관련 티켓: S15P31A406-76(공개 요청 검사 결과 기록과 승인 조건), 설계 S15P31A406-505([ADR 0047](../adr/0047-app-build-lint-trivy-and-publish-review-results.md))
-- 운영 적용 상태: 📅 계획(이 컬럼을 쓰는 배포 플랫폼을 릴리스하기 전에, 0024 다음)
+- 운영 적용 상태: ✅ 적용됨(2026-11-04, 정예준, `db-init.sh --seed`, 0024 다음 · 0023은 미적용)
 
 ## 무엇이 왜 바뀌나
 
@@ -59,4 +59,4 @@ WHERE table_name = 'publish_request' AND column_name IN ('trivy_result', 'rag_re
 
 ## 운영 적용 상태
 
-📅 계획: 이 컬럼을 쓰는 배포 플랫폼을 릴리스하기 전에 사람이 승인을 받아 위 up을 수동으로 적용합니다(0024 다음).
+✅ 적용됨: 2026-11-04, 정예준, `infra/k8s/eks/db-init.sh --seed`. 이 컬럼을 쓰는 배포 플랫폼을 릴리스(!443)하기 전에 먼저 적용했습니다. 거버넌스 RAG는 운영에서 꺼 둔 채 릴리스하므로 0023(pgvector, `rag_chunk`)은 적용하지 않았습니다. 이 up은 0023의 객체를 쓰지 않아 0024가 적용된 DB에 바로 적용했습니다. 적용 후 확인 쿼리로 `rag_result`·`trivy_result`가 jsonb, NULL 허용인 것을 확인했습니다.
