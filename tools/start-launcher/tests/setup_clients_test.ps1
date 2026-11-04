@@ -11,6 +11,12 @@ $codexHome = Join-Path $fixture 'codex-home'
 $claudeHome = Join-Path $fixture 'claude-home'
 $null = New-Item -ItemType Directory -Path $fixture, $codexHome, $claudeHome
 Copy-Item -LiteralPath $PayloadPath -Destination $root -Recurse
+$appModule = Join-Path $root 'windows/GSCode.Apps.psm1'
+[IO.File]::AppendAllText($appModule, "`nfunction Test-GSCodeDesktopApp { return `$true }; function Get-GSCodeChatGptEngine { throw 'Setup must not need an engine' }; Export-ModuleMember -Function *-GSCode*", [Text.UTF8Encoding]::new($true))
+$bundleConfigPath = Join-Path $root 'bundle.json'
+$bundleConfig = Get-Content -LiteralPath $bundleConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$bundleConfig.files.'windows/GSCode.Apps.psm1' = (Get-FileHash -LiteralPath $appModule -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($bundleConfigPath, ($bundleConfig | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $codexHome 'config.toml'), ('# preserve-fixture-comment' + [Environment]::NewLine + 'model_reasoning_effort = "low"' + [Environment]::NewLine))
 [IO.File]::WriteAllText((Join-Path $claudeHome 'settings.json'), '{"env":{"GSCODE_FIXTURE_SETTING":"preserve"}}')
 
@@ -25,6 +31,7 @@ function Run-IsolatedScript([string]$Script, [string]$Arguments) {
   $start.EnvironmentVariables['CODEX_HOME'] = $codexHome
   $start.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = $claudeHome
   $start.EnvironmentVariables['CLAUDE_CODE_PLUGIN_CACHE_DIR'] = Join-Path $claudeHome 'plugins'
+  $start.EnvironmentVariables['PATH'] = Join-Path $env:WINDIR 'System32'
   foreach ($name in @('CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN')) { $start.EnvironmentVariables[$name] = '' }
   $process = [Diagnostics.Process]::Start($start)
   $output = $process.StandardOutput.ReadToEndAsync()
@@ -51,22 +58,16 @@ $body = @'
 param([string]$Root)
 $ErrorActionPreference = 'Stop'
 $config = Get-Content -LiteralPath (Join-Path $Root 'bundle.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$servers = @((codex mcp list --json | Out-String | ConvertFrom-Json))
-if ($LASTEXITCODE -ne 0) { throw 'Codex list failed' }
-$server = @($servers | Where-Object { $_.name -eq 'gscode-start' -and $_.transport.url -eq $config.mcpUrl })
-if ($server.Count -ne 1) { throw 'Codex registration mismatch' }
-$plugins = codex plugin list --json | Out-String | ConvertFrom-Json
-if (@($plugins.installed | Where-Object { $_.pluginId -eq 'gscode@gscode-start' -and $_.version -eq $config.version }).Count -ne 1) { throw 'Codex plugin mismatch' }
 $settings = [IO.File]::ReadAllText((Join-Path $env:CODEX_HOME 'config.toml'))
 if (-not $settings.Contains('# preserve-fixture-comment') -or -not $settings.Contains('model_reasoning_effort = "low"')) { throw 'Codex settings lost' }
-$markets = @(claude plugin marketplace list --json | Out-String | ConvertFrom-Json)
-if ($LASTEXITCODE -ne 0 -or @($markets | Where-Object { $_.name -eq 'gscode-start-claude' }).Count -ne 1) { throw 'Claude marketplace mismatch' }
-$server = claude mcp get gscode-start-claude | Out-String
-if ($LASTEXITCODE -ne 0 -or -not $server.Contains($config.mcpUrl)) { throw 'Claude registration mismatch' }
+if (-not $settings.Contains('[marketplaces.gscode-start]') -or -not $settings.Contains('[plugins."gscode@gscode-start"]') -or -not $settings.Contains($config.mcpUrl)) { throw 'Codex app declaration mismatch' }
+$mcp = Get-Content -LiteralPath (Join-Path $env:CLAUDE_CONFIG_DIR '.claude.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($mcp.mcpServers.'gscode-start-claude'.url -ne $config.mcpUrl) { throw 'Claude app MCP declaration mismatch' }
 $settings = Get-Content -LiteralPath (Join-Path $env:CLAUDE_CONFIG_DIR 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($settings.env.GSCODE_FIXTURE_SETTING -ne 'preserve') { throw 'Claude settings lost' }
+if (-not $settings.enabledPlugins.'gscode@gscode-start-claude' -or $settings.extraKnownMarketplaces.'gscode-start-claude'.source.source -ne 'directory') { throw 'Claude app plugin declaration mismatch' }
 '@
 [IO.File]::WriteAllText($check, $body, [Text.UTF8Encoding]::new($true))
 Run-IsolatedScript $check ('-Root "' + $root + '"')
-Write-Host 'PASS actual Codex/Claude registration, repeated setup, and settings preservation'
+Write-Host 'PASS desktop app declarations, repeated setup and settings preservation without independent CLI'
 Write-Host ('5 isolated setup scenarios passed; fixtures: ' + $fixture)

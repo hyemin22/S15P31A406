@@ -6,6 +6,8 @@
 - 관련: S15P31A406-412·214·231·339, ADR 0027, 개발 가드레일의 AI 도구 연결·시작 안내
 - 변경 제안 범위: ADR 0027의 ZIP·CMD 배포와 포털에서 설치 항목을 선택하는 방식. 실제 기획·프로젝트 실행은 기존 도우미를 사용한다.
 
+> 2026-11-04 후속 변경: [ADR 0049](0049-wsl-docker-local-runtime.md)에 따라 NSIS 1.1.0부터 WSL2와 Docker Desktop은 필수 항목이다. 아래 Docker 선택 설계는 1.0.0의 기록이다.
+
 ## 배경
 
 현재 서버는 `PluginBundleService`에서 요청의 `client`·`includeDocker`와 서버 설정을 넣은 ZIP을 만든다. 사용자는 압축을 풀고 선택한 도구의 CMD를 실행한다. CMD는 `Install-GSCode.ps1`을 실행하고, 설치 스크립트가 Git·AI 앱·CLI·Docker를 준비하고 도우미와 플러그인·MCP 설정을 설치한다.

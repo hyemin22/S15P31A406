@@ -1,4 +1,4 @@
-// 앱 Job을 담는 폴더(apps)와, 배포 플랫폼이 부르는 입구 Job(gscode-dispatch)·썸네일 촬영 Job(gscode-thumbnail)입니다.
+// 앱 Job을 담는 폴더(apps)와, 배포 플랫폼이 부르는 입구 Job(gscode-dispatch)·썸네일 촬영 Job(gscode-thumbnail)·공개 요청 보안 검사 Job(gscode-security-scan)입니다.
 // 배포 플랫폼은 Job을 만들 권한 없이 입구 Job만 실행합니다. 입구 Job이 앱 Job(jobs/app_job.groovy)을 만들거나 갱신한 뒤 실행합니다.
 // 파라미터 이름은 deployment/backend의 RestJenkinsClient와 맞춥니다.
 folder('apps') {
@@ -64,6 +64,30 @@ pipelineJob('gscode-thumbnail') {
   definition {
     cps {
       script(new File('/opt/gscode/pipelines/thumbnail.Jenkinsfile').getText('UTF-8'))
+      sandbox()
+    }
+  }
+}
+
+// 공개 요청 때 공개할 산출물을 Trivy로 다시 검사하는 Job입니다(S15P31A406-76, ADR 0047 결정 2).
+// 배포 플랫폼이 공개 요청(DEP-02)을 저장한 뒤 실행하고, 결과는 보안 검사 웹훅(HOOK-05)으로 받습니다. 공개 요청을 막지 않습니다.
+pipelineJob('gscode-security-scan') {
+  description('배포 플랫폼이 실행하는 공개 요청 보안 검사 Job입니다. 공개할 산출물과 의존성 잠금 파일을 Trivy로 검사해 배포 플랫폼에 보냅니다.')
+  logRotator {
+    daysToKeep(90)
+  }
+  parameters {
+    stringParam('PUBLISH_REQUEST_ID', '', '공개 요청 ID. 결과와 함께 그대로 돌려줍니다.')
+    stringParam('PROJECT_ID', '', '프로젝트(앱) ID')
+    stringParam('SCAN_ID', '', '이 검사 실행의 ID(소문자 32자리 hex). 결과와 함께 그대로 돌려줍니다.')
+    stringParam('IMAGE_NAME', '', '공개할 산출물 참조(digest 고정). 컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트')
+    stringParam('APP_KIND', '', '산출물 종류(container, static)')
+    stringParam('REPO_URL', '', '의존성 잠금 파일을 읽을 GitLab 저장소 Clone 주소')
+    stringParam('GIT_REF', '', '공개할 커밋 SHA')
+  }
+  definition {
+    cps {
+      script(new File('/opt/gscode/pipelines/security-scan.Jenkinsfile').getText('UTF-8'))
       sandbox()
     }
   }

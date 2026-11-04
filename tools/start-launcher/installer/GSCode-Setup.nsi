@@ -55,7 +55,7 @@ Var SetupStep
 Var RegistryTool
 Var RegistrationTouched
 Var RegistryRestoreFailed
-Var ConnectionConsent
+Var ConnectionChangeArgs
 Var ConnectionError
 Var AiRestoreFailed
 
@@ -118,7 +118,7 @@ Page custom MaintenancePage MaintenanceLeave
 !insertmacro MUI_PAGE_COMPONENTS
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowProgress
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "선택한 프로그램과 GSCode 연결 설정을 준비했습니다.$\r$\n$\r$\n열려 있는 AI 앱을 완전히 종료한 뒤 포털에서 설치 여부 확인과 기획 시작을 진행하세요. 로그인·연결 동의가 필요할 수 있습니다."
+!define MUI_FINISHPAGE_TEXT "선택한 프로그램과 GSCode 연결 설정을 준비했습니다.$\r$\n$\r$\n열려 있는 AI 앱을 완전히 종료하고 포털을 새로고침한 뒤 설치 여부 확인과 기획 시작을 진행하세요. 로그인·연결 동의가 필요할 수 있습니다."
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowFinish
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -254,6 +254,68 @@ Section "!GSCode 시작 도우미 (필수)" SecCore
 core_done:
 SectionEnd
 
+Section "!WSL2 (필수 · 관리자 권한 필요)" SecWsl
+  SectionIn RO
+  StrCmp $SetupMode "remove" wsl_done
+  DetailPrint "WSL2를 확인합니다. 필요한 경우 Windows 관리자 권한 동의를 요청합니다."
+  ; 다운로드는 자체 제한 시간으로 관리한다. 일반 조회의 3분 제한을 적용하지 않는다.
+  nsExec::ExecToStack '"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\payload\windows\Setup-Support.ps1" -Action PrepareWsl'
+  Pop $ExitCode
+  Pop $Output
+  ${If} $ExitCode == "3010"
+    MessageBox MB_OK|MB_ICONINFORMATION "WSL2 준비 후 Windows 재시작이 필요합니다.$\r$\n$\r$\n작업을 저장하고 Windows를 재시작한 뒤 이 설치 파일을 다시 실행하세요. 기존 WSL 배포판·Docker 데이터와 AI 연결 설정은 유지됩니다." /SD IDOK
+    SetErrorLevel 3010
+    Abort
+  ${ElseIf} $ExitCode == "1223"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "WSL2 설치를 위한 관리자 권한 요청이 취소되었습니다. 설치를 다시 실행해 권한을 허용하거나 PC 관리자에게 문의하세요." /SD IDOK
+    SetErrorLevel 1223
+    Abort
+  ${ElseIf} $ExitCode != "0"
+    MessageBox MB_OK|MB_ICONSTOP "WSL2를 준비하지 못했습니다. 지원되는 64비트 Windows, 가상화 활성화, 관리자 권한과 인터넷 연결을 확인하세요. 다른 설치가 진행 중이면 완료 후 다시 실행하세요." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  Call Probe
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "wsl"
+  ${If} $0 != "ready"
+    MessageBox MB_OK|MB_ICONSTOP "WSL2 설치 후 준비 상태를 확인하지 못했습니다. Windows 재시작 및 PC 정책을 확인한 뒤 다시 실행하세요." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+wsl_done:
+SectionEnd
+
+Section "!Docker Desktop (필수 · WSL2)" SecDocker
+  SectionIn RO
+  StrCmp $SetupMode "remove" docker_done
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "docker"
+  ${If} $0 == "notDetected"
+    !insertmacro InstallWinget "Docker.DockerDesktop" "Docker Desktop"
+  ${EndIf}
+  !insertmacro CheckTool "docker" "Docker Desktop"
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "dockerEngine"
+  ${If} $0 != "running"
+    !insertmacro Support "StartDocker" ''
+    ${If} $ExitCode != "0"
+      MessageBox MB_OK|MB_ICONSTOP "Docker Desktop을 실행하지 못했습니다. 설치 상태와 PC 실행 정책을 확인한 뒤 다시 실행하세요." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+docker_wait:
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Docker Desktop에서 이용 조건을 확인하고 WSL2 기반 Linux 엔진을 시작하세요. Settings → General의 Use the WSL 2 based engine을 사용합니다.$\r$\n$\r$\n엔진이 시작되면 확인을 누르세요. Windows 재시작이 필요하면 취소한 뒤 재시작하고 이 설치 파일을 다시 실행하세요." /SD IDCANCEL IDOK +3
+    SetErrorLevel 1
+    Abort
+    Call Probe
+    ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "dockerEngine"
+    ${If} $0 != "running"
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "이 PC의 Docker Desktop WSL2 Linux 엔진을 아직 확인하지 못했습니다. Docker 화면의 안내를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY docker_wait
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
+docker_done:
+SectionEnd
+
 Section "!Git (필수)" SecGit
   SectionIn RO
   StrCmp $SetupMode "remove" git_done
@@ -269,39 +331,25 @@ Section "!Git (필수)" SecGit
 git_done:
 SectionEnd
 
-Section "Codex (데스크톱 앱 + CLI)" SecCodex
+Section "ChatGPT (Codex 데스크톱 앱)" SecCodex
   StrCmp $SetupMode "remove" codex_done
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexCli"
-  ${If} $0 == "notDetected"
-    DetailPrint "Codex CLI 공식 설치 파일과 게시자 서명을 확인합니다."
-    !insertmacro Support "DownloadCodex" '-ResultPath "$PLUGINSDIR\codex-install.ps1"'
-    ${If} $ExitCode != "0"
-      MessageBox MB_OK|MB_ICONSTOP "Codex 공식 설치 파일을 검증하지 못해 실행하지 않았습니다. 인터넷 연결과 회사 PC 정책을 확인하세요." /SD IDOK
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
-    System::Call 'kernel32::SetEnvironmentVariable(t "CODEX_NON_INTERACTIVE", t "1")'
-    nsExec::ExecToStack '"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PLUGINSDIR\codex-install.ps1" -Release 0.163.0'
-    Pop $ExitCode
-    Pop $Output
-    ${If} $ExitCode != "0"
-      MessageBox MB_OK|MB_ICONSTOP "Codex CLI 설치를 완료하지 못했습니다. 설치 파일을 다시 실행하세요." /SD IDOK
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
-  ${EndIf}
-  !insertmacro CheckTool "codexCli" "Codex CLI"
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
   ${If} $0 == "notDetected"
+    ClearErrors
     ExecShell "open" "ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS"
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONSTOP "Microsoft Store를 열지 못했습니다. Windows에서 Microsoft Store가 실행되는지 확인한 뒤 설치기를 다시 실행하세요." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
 codex_desktop_wait:
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "열린 Microsoft Store에서 Codex 앱을 설치하세요. 앱 이름이 ChatGPT로 표시될 수 있습니다.$\r$\n$\r$\n설치를 마친 뒤 확인을 누르면 설치 상태를 다시 확인합니다." /SD IDCANCEL IDOK +3
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "열린 Microsoft Store에서 ChatGPT 앱을 설치하세요.$\r$\n$\r$\n설치를 마친 뒤 확인을 누르면 설치 상태를 다시 확인합니다." /SD IDCANCEL IDOK +3
     SetErrorLevel 1
     Abort
     Call Probe
     ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
     ${If} $0 != "detected"
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Codex 앱을 아직 확인하지 못했습니다. Store 설치를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY codex_desktop_wait
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "ChatGPT 앱을 아직 확인하지 못했습니다. Store 설치를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY codex_desktop_wait
       SetErrorLevel 1
       Abort
     ${EndIf}
@@ -310,13 +358,8 @@ codex_desktop_wait:
 codex_done:
 SectionEnd
 
-Section "Claude (데스크톱 앱 + CLI)" SecClaude
+Section "Claude 데스크톱 앱" SecClaude
   StrCmp $SetupMode "remove" claude_done
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeCli"
-  ${If} $0 == "notDetected"
-    !insertmacro InstallWinget "Anthropic.ClaudeCode" "Claude Code CLI"
-  ${EndIf}
-  !insertmacro CheckTool "claudeCli" "Claude Code CLI"
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
   ${If} $0 == "notDetected"
     !insertmacro InstallWinget "Anthropic.Claude" "Claude 데스크톱 앱"
@@ -325,34 +368,6 @@ Section "Claude (데스크톱 앱 + CLI)" SecClaude
 claude_done:
 SectionEnd
 
-Section /o "Docker Desktop (앱 로컬 실행용)" SecDocker
-  StrCmp $SetupMode "remove" docker_done
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "docker"
-  ${If} $0 == "notDetected"
-    !insertmacro InstallWinget "Docker.DockerDesktop" "Docker Desktop"
-  ${EndIf}
-  !insertmacro CheckTool "docker" "Docker"
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "dockerEngine"
-  ${If} $0 != "running"
-    ${If} ${FileExists} "$LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"
-      ExecShell "open" "$LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"
-    ${ElseIf} ${FileExists} "$PROGRAMFILES64\Docker\Docker\Docker Desktop.exe"
-      ExecShell "open" "$PROGRAMFILES64\Docker\Docker\Docker Desktop.exe"
-    ${EndIf}
-docker_wait:
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Docker Desktop 화면에서 이용 조건·WSL·재시작 안내를 확인하세요.$\r$\n$\r$\n엔진이 시작되면 확인을 누르세요. Windows 재시작이 필요하면 취소한 뒤 재시작하고 이 설치 파일을 다시 실행하세요." /SD IDCANCEL IDOK +3
-    SetErrorLevel 1
-    Abort
-    Call Probe
-    ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "dockerEngine"
-    ${If} $0 != "running"
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Docker 엔진이 아직 실행되지 않았습니다. Docker 화면의 안내를 마친 뒤 다시 시도하세요." /SD IDCANCEL IDRETRY docker_wait
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
-  ${EndIf}
-docker_done:
-SectionEnd
 
 Section "-GSCode 연결 설정"
   StrCmp $SetupMode "remove" setup_done
@@ -362,7 +377,7 @@ Section "-GSCode 연결 설정"
   StrCpy $SetupStep "도우미 파일 설치"
   ClearErrors
   !include "backup.nsh"
-  !insertmacro Support "BeginConnection" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients" -Transaction "$PLUGINSDIR\ai-backup" -ResultPath "$PLUGINSDIR\connection.ini" $ConnectionConsent'
+  !insertmacro Support "BeginConnection" '-InstallRoot "$INSTDIR" -Clients "$SelectedClients" -Transaction "$PLUGINSDIR\ai-backup" -ResultPath "$PLUGINSDIR\connection.ini" $ConnectionChangeArgs'
   ${If} $ExitCode != "0"
     MessageBox MB_OK|MB_ICONSTOP "$Output" /SD IDOK
     Goto backup_failed
@@ -442,7 +457,7 @@ restore_registration:
     ${EndIf}
   ${EndIf}
   ${If} $AiRestoreFailed == "0"
-    MessageBox MB_OK|MB_ICONSTOP "$SetupStep 단계에서 설치를 완료하지 못해 이전 상태 복원을 시도했습니다.$\r$\n$\r$\n$ConnectionError$\r$\nAI 앱을 닫고 해당 단계의 CLI 버전·쓰기 권한·마켓 경로를 확인한 뒤 다시 실행하세요. 이미 설치한 외부 프로그램과 사용자 작업 폴더는 유지됩니다." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$SetupStep 단계에서 설치를 완료하지 못해 이전 상태 복원을 시도했습니다.$\r$\n$\r$\n$ConnectionError$\r$\nAI 앱을 닫고 해당 단계의 앱 설정 형식·쓰기 권한·GSCode 마켓 경로를 확인한 뒤 다시 실행하세요. 이미 설치한 외부 프로그램과 사용자 작업 폴더는 유지됩니다." /SD IDOK
   ${EndIf}
   SetErrorLevel 1
   Abort
@@ -467,17 +482,17 @@ Function CheckConnection
     SetErrorLevel 1
     Abort
   ${EndIf}
-  StrCpy $ConnectionConsent ""
+  StrCpy $ConnectionChangeArgs ""
   ReadINIStr $0 "$PLUGINSDIR\connection.ini" "connection" "required"
   ${If} $0 == "1"
     ReadINIStr $1 "$PLUGINSDIR\connection.ini" "connection" "previous"
     ReadINIStr $2 "$PLUGINSDIR\connection.ini" "connection" "next"
-    MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "GSCode 연결을 변경할까요?$\r$\n$\r$\n기존 연결: $1$\r$\n새 연결: $2$\r$\n$\r$\n선택한 AI의 GSCode 전용 MCP·마켓·플러그인을 변경합니다. 프로젝트·PLAN·로그인은 유지합니다. AI 앱을 완전히 종료한 뒤 진행하세요." /SD IDNO IDYES +3
-    SetErrorLevel 2
-    Abort
-    StrCpy $ConnectionConsent "-AllowConnectionChange"
+    DetailPrint "GSCode 연결을 설치 파일의 서버 설정으로 업데이트합니다."
+    DetailPrint "기존 연결: $1"
+    DetailPrint "새 연결: $2"
+    StrCpy $ConnectionChangeArgs "-AllowConnectionChange"
   ${EndIf}
-  !insertmacro Support "ValidateTarget" '-InstallRoot "$INSTDIR" $ConnectionConsent'
+  !insertmacro Support "ValidateTarget" '-InstallRoot "$INSTDIR" $ConnectionChangeArgs'
   ${If} $ExitCode != "0"
     MessageBox MB_OK|MB_ICONSTOP "$Output" /SD IDOK
     SetErrorLevel 1
@@ -634,18 +649,26 @@ Function PrepareComponents
     Abort
   ${EndIf}
   Call Probe
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "wsl"
+  ${If} $0 == "ready"
+    SectionSetText ${SecWsl} "WSL2 (설치 확인 · 재사용)"
+  ${EndIf}
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "dockerEngine"
+  ${If} $0 == "running"
+    SectionSetText ${SecDocker} "Docker Desktop (WSL2 Linux 엔진 확인 · 재사용)"
+  ${EndIf}
   ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "git"
   ${If} $0 == "detected"
     SectionSetText ${SecGit} "Git (설치 확인 · 재사용)"
   ${EndIf}
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexCli"
-  ReadINIStr $1 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "codexDesktop"
+  StrCpy $1 "detected"
   ${If} $0 == "detected"
   ${AndIf} $1 == "detected"
     SectionSetText ${SecCodex} "Codex (설치 확인 · 재사용)"
   ${EndIf}
-  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeCli"
-  ReadINIStr $1 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
+  ReadINIStr $0 "$PLUGINSDIR\status.ini" "tools" "claudeDesktop"
+  StrCpy $1 "detected"
   ${If} $0 == "detected"
   ${AndIf} $1 == "detected"
     SectionSetText ${SecClaude} "Claude (설치 확인 · 재사용)"
@@ -656,6 +679,8 @@ Function ShowFinish
   ${If} $SetupMode == "remove"
     ${NSD_SetText} $mui.FinishPage.Title "GSCode 제거 완료"
     ${NSD_SetText} $mui.FinishPage.Text "GSCode 시작 도우미를 제거했습니다.$\r$\n$\r$\n프로젝트·PLAN·AI 설정·인증과 외부 프로그램은 유지했습니다. 다시 사용하려면 이 설치 파일을 실행하세요."
+  ${Else}
+    ${NSD_SetText} $mui.FinishPage.Text "앱과 GSCode 연결 설정을 준비했습니다.$\r$\n$\r$\nChatGPT 또는 Claude 앱이 열려 있다면 완전히 종료한 뒤 다시 여세요. 앱에서 플러그인과 로그인·연결 동의를 마친 뒤 포털에서 기획을 시작하세요."
   ${EndIf}
 FunctionEnd
 

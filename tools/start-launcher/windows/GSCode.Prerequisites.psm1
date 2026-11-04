@@ -1,5 +1,6 @@
 ﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Apps.psm1')
 
 function Update-GSCodeToolPath {
   # 설치 직후에도 기존 브라우저가 가진 오래된 PATH 대신 새 사용자 PATH를 함께 읽는다.
@@ -12,8 +13,6 @@ function Update-GSCodeToolPath {
     }
   }
   $knownBins = @(
-    (Join-Path $env:USERPROFILE '.local/bin'),
-    (Join-Path $env:LOCALAPPDATA 'Programs/OpenAI/Codex/bin'),
     (Join-Path $env:LOCALAPPDATA 'Programs/Git/cmd'),
     (Join-Path $env:ProgramFiles 'Git/cmd'),
     (Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps'),
@@ -21,7 +20,9 @@ function Update-GSCodeToolPath {
     (Join-Path $env:ProgramFiles 'Docker/Docker/resources/bin')
   )
   foreach ($part in $knownBins) {
-    if ((Test-Path -LiteralPath $part -PathType Container) -and $parts -notcontains $part) { $parts += $part }
+    if ($parts -contains $part) { continue }
+    try { if (Test-Path -LiteralPath $part -PathType Container -ErrorAction Stop) { $parts += $part } }
+    catch { continue } # 선택적 PATH 보완 경로의 접근 제한으로 앱 실행을 막지 않는다.
   }
   $env:Path = $parts -join ';'
 }
@@ -29,9 +30,9 @@ function Update-GSCodeToolPath {
 function Get-GSCodeMissingTools([ValidateSet('codex', 'claude')][string]$Client = 'codex') {
   Update-GSCodeToolPath
   $missing = @()
-  foreach ($tool in @('git', $(if ($Client -eq 'claude') { 'claude' } else { 'codex' }))) {
-    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += $tool }
-  }
+  if (-not (Get-Command git -ErrorAction SilentlyContinue)) { $missing += 'git' }
+  $desktop = if ($Client -eq 'claude') { Test-GSCodeClaudeDesktopInstalled } else { Test-GSCodeDesktopInstalled }
+  if (-not $desktop) { $missing += $Client + 'Desktop' }
   return $missing
 }
 
@@ -55,13 +56,12 @@ function Invoke-GSCodeGitInstall {
 }
 
 function Test-GSCodeDesktopInstalled {
-  $packages = @(Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop)
-  return $packages.Count -gt 0
+  return Test-GSCodeDesktopApp 'codex'
 }
 
 function Open-GSCodeDesktopStore {
   try {
-    Start-Process -FilePath 'ms-windows-store://pdp/?ProductId=9PLM9XGG6VKS' -ErrorAction Stop
+    Start-Process -FilePath (Get-GSCodeChatGptStoreUri) -ErrorAction Stop
   } catch {
     throw 'Microsoft Store를 열지 못했어요. PC의 Store 사용 정책을 확인한 뒤 시작 도우미를 다시 실행해 주세요.'
   }
@@ -145,86 +145,26 @@ function Invoke-GSCodeDesktopInstall {
   if (-not (Wait-GSCodeDesktopInstall)) { throw '앱 설치를 중단했어요. 다시 준비하려면 시작 도우미를 실행해 주세요.' }
 }
 
-function Get-GSCodeCodexInstaller([string]$DownloadDirectory) {
-  $null = [IO.Directory]::CreateDirectory($DownloadDirectory)
-  $installer = Join-Path $DownloadDirectory ('codex-install-' + [Guid]::NewGuid().ToString('N') + '.ps1')
-  try {
-    Invoke-WebRequest -UseBasicParsing -Uri 'https://chatgpt.com/codex/install.ps1' -OutFile $installer -TimeoutSec 90
-    $signature = Get-AuthenticodeSignature -LiteralPath $installer
-    $publisher = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } else { '' }
-    if ($signature.Status -ne 'Valid' -or $publisher -notin @('OpenAI OpCo, LLC', 'OpenAI, Inc.')) {
-      throw 'Codex 설치 파일의 게시자를 확인하지 못해 실행하지 않았어요. 잠시 후 다시 시도해 주세요.'
-    }
-    return $installer
-  } catch {
-    if (Test-Path -LiteralPath $installer -PathType Leaf) { Remove-Item -LiteralPath $installer -Force }
-    throw
-  }
-}
-
-function Invoke-GSCodeCodexInstall([string]$DownloadDirectory) {
-  Write-Host 'Codex를 다운로드하고 설치하고 있어요.'
-  $installer = Get-GSCodeCodexInstaller $DownloadDirectory
-  $start = New-Object Diagnostics.ProcessStartInfo
-  $start.FileName = Join-Path $PSHOME 'powershell.exe'
-  $start.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $installer + '" -Release 0.163.0'
-  $start.UseShellExecute = $false
-  $start.CreateNoWindow = $true
-  $start.EnvironmentVariables['CODEX_NON_INTERACTIVE'] = '1'
-  $process = $null
-  try {
-    $process = [Diagnostics.Process]::Start($start)
-    $process.WaitForExit()
-    if ($process.ExitCode -ne 0) { throw 'Codex 설치를 완료하지 못했어요. 인터넷 연결과 PC 설치 정책을 확인한 뒤 다시 실행해 주세요.' }
-  } finally {
-    if ($null -ne $process) { $process.Dispose() }
-    if (Test-Path -LiteralPath $installer -PathType Leaf) { Remove-Item -LiteralPath $installer -Force }
-  }
-}
-
 function Install-GSCodePrerequisites([string]$DownloadDirectory, [switch]$IncludeDesktop, [ValidateSet('codex', 'claude')][string]$Client = 'codex', [switch]$IncludeDocker) {
   if ($Client -eq 'claude') {
-    Install-GSCodeClaudePrerequisites $DownloadDirectory -IncludeDesktop:$IncludeDesktop
+    Install-GSCodeClaudePrerequisites $DownloadDirectory -IncludeDesktop
     if ($IncludeDocker) { Initialize-GSCodeDocker }
     return
   }
-  $missing = @(Get-GSCodeMissingTools)
-  $desktopMissing = $IncludeDesktop -and -not (Test-GSCodeDesktopInstalled)
-  if ($missing.Count -eq 0 -and -not $desktopMissing) {
-    Write-Host 'Codex와 Git이 준비되어 있어요. 기존 설치를 그대로 사용할게요.'
-    if ($IncludeDocker) { Initialize-GSCodeDocker }
-    return
-  }
-  if ($missing -contains 'git') {
+  if (@(Get-GSCodeMissingTools) -contains 'git') {
     Invoke-GSCodeGitInstall
     if (@(Get-GSCodeMissingTools) -contains 'git') { throw 'Git 설치 후 실행 파일을 확인하지 못했어요. PC를 다시 로그인한 뒤 시작 도우미를 실행해 주세요.' }
   }
-  if (@(Get-GSCodeMissingTools) -contains 'codex') {
-    Invoke-GSCodeCodexInstall $DownloadDirectory
-    if (@(Get-GSCodeMissingTools) -contains 'codex') { throw 'Codex 설치 후 실행 파일을 확인하지 못했어요. 시작 도우미를 다시 실행해 주세요.' }
-  }
-  if ($desktopMissing) {
+  if (-not (Test-GSCodeDesktopInstalled)) {
     Invoke-GSCodeDesktopInstall
-    if (-not (Test-GSCodeDesktopInstalled)) { throw 'Codex 앱 설치 후 실행 파일을 확인하지 못했어요. 시작 도우미를 다시 실행해 주세요.' }
+    if (-not (Test-GSCodeDesktopInstalled)) { throw 'ChatGPT 앱 설치를 확인하지 못했어요. Microsoft Store 설치를 마친 뒤 다시 실행해 주세요.' }
   }
-  Write-Host '필요한 프로그램 준비를 마쳤어요. GSCode 설치를 이어갈게요.' -ForegroundColor Green
+  Write-Host 'ChatGPT 앱과 Git 준비를 마쳤어요. GSCode 설치를 이어갈게요.' -ForegroundColor Green
   if ($IncludeDocker) { Initialize-GSCodeDocker }
 }
 
-function Invoke-GSCodeClaudeInstall {
-  $winget = Get-GSCodeWinget
-  Write-Host 'Claude Code를 설치하고 있어요. 설치·동의 화면이 나오면 진행해 주세요.'
-  & $winget.Source install --id Anthropic.ClaudeCode --exact --source winget --scope user --interactive --no-upgrade
-  if ($LASTEXITCODE -ne 0) { throw 'Claude Code 설치를 마치지 못했어요. 취소·재시작 여부를 확인한 뒤 다시 실행해 주세요.' }
-}
-
 function Test-GSCodeClaudeDesktopInstalled {
-  $packages = @(Get-AppxPackage -ErrorAction Stop | Where-Object { $_.Name -match '^Claude$|^Anthropic\.Claude' })
-  if ($packages.Count) { return $true }
-  foreach ($path in @('Registry::HKEY_CLASSES_ROOT\claude\shell\open', 'HKCU:\Software\Classes\claude\shell\open')) {
-    if (Test-Path -LiteralPath $path) { return $true }
-  }
-  return $false
+  return Test-GSCodeDesktopApp 'claude'
 }
 
 function Invoke-GSCodeClaudeDesktopInstall {
@@ -239,11 +179,7 @@ function Install-GSCodeClaudePrerequisites([string]$DownloadDirectory, [switch]$
     Invoke-GSCodeGitInstall
     if (@(Get-GSCodeMissingTools -Client claude) -contains 'git') { throw 'Git 설치 후 실행 파일을 확인하지 못했어요. 다시 로그인한 뒤 시작 도우미를 실행해 주세요.' }
   }
-  if (@(Get-GSCodeMissingTools -Client claude) -contains 'claude') {
-    Invoke-GSCodeClaudeInstall
-    if (@(Get-GSCodeMissingTools -Client claude) -contains 'claude') { throw 'Claude Code 설치 후 실행 파일을 확인하지 못했어요. 다시 실행해 주세요.' }
-  }
-  if ($IncludeDesktop -and -not (Test-GSCodeClaudeDesktopInstalled)) {
+  if (-not (Test-GSCodeClaudeDesktopInstalled)) {
     Invoke-GSCodeClaudeDesktopInstall
     if (-not (Test-GSCodeClaudeDesktopInstalled)) { throw 'Claude 앱 설치 후 실행 등록을 확인하지 못했어요. 다시 로그인한 뒤 실행해 주세요.' }
   }

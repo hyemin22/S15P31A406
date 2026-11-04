@@ -11,11 +11,10 @@ afterEach(() => vi.resetAllMocks())
 const result: ReadinessReport = {
   checkedAt: new Date().toISOString(),
   tools: {
-    codexCli: 'detected',
     codexDesktop: 'detected',
-    claudeCli: 'notDetected',
     claudeDesktop: 'notDetected',
     git: 'detected',
+    wsl: 'detected',
     docker: 'unknown',
   },
 }
@@ -28,12 +27,13 @@ describe('도우미 설치 확인', () => {
       'Git',
       'Codex',
       'Claude',
+      'WSL2',
       'Docker',
     ])
     await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
     vi.mocked(listenForReadiness).mock.lastCall![2](result)
     await flushPromises()
-    expect(wrapper.findAll('.x-badge--success')).toHaveLength(2)
+    expect(wrapper.findAll('.x-badge--success')).toHaveLength(3)
     expect(wrapper.findAll('.x-badge--error')).toHaveLength(1)
     expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(1)
     wrapper.unmount()
@@ -58,31 +58,41 @@ describe('도우미 설치 확인', () => {
     vi.mocked(listenForReadiness).mockReturnValue(stop)
     const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })
     expect(wrapper.find('input[type="file"]').exists()).toBe(false)
-    expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(3)
-    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual(['Codex', 'Git', 'Docker'])
+    expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(4)
+    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual([
+      'Codex',
+      'Git',
+      'WSL2',
+      'Docker',
+    ])
     const link = wrapper.get('a[href^="gscode://check"]')
     expect(new URL(link.attributes('href')!).searchParams.get('client')).toBe('codex')
     await link.trigger('click.prevent')
     expect(wrapper.text()).toContain('설치 확인 중')
     vi.mocked(listenForReadiness).mock.calls[0]![2](result)
     await flushPromises()
-    expect(wrapper.findAll('.x-badge--success')).toHaveLength(2)
+    expect(wrapper.findAll('.x-badge--success')).toHaveLength(3)
     expect(stop).toHaveBeenCalledOnce()
     await wrapper.setProps({ client: 'claude' })
-    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual(['Claude', 'Git', 'Docker'])
+    expect(wrapper.findAll('dt').map((item) => item.text())).toEqual([
+      'Claude',
+      'Git',
+      'WSL2',
+      'Docker',
+    ])
     expect(wrapper.findAll('.x-badge--error')).toHaveLength(1)
     expect(wrapper.findAll('.x-badge--neutral')).toHaveLength(1)
     wrapper.unmount()
   })
   it.each(['codex', 'claude'] as const)(
-    '%s는 앱과 CLI가 모두 확인된 경우에만 설치 확인으로 표시한다',
+    '%s는 독립 CLI 상태와 관계없이 데스크톱 앱의 설치 상태를 표시한다',
     async (client) => {
       vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
       const wrapper = mount(ReadinessCheck, { props: { client } })
       for (const [cli, desktop, color] of [
-        ['notDetected', 'detected', 'error'],
+        ['notDetected', 'detected', 'success'],
         ['detected', 'notDetected', 'error'],
-        ['unknown', 'detected', 'neutral'],
+        ['unknown', 'detected', 'success'],
         ['detected', 'unknown', 'neutral'],
         ['detected', 'detected', 'success'],
       ] as const) {
@@ -94,11 +104,28 @@ describe('도우미 설치 확인', () => {
         })
         await flushPromises()
         expect(wrapper.findAll('dd')[0]!.find(`.x-badge--${color}`).exists()).toBe(true)
-        expect(wrapper.findAll('dt')).toHaveLength(3)
+        expect(wrapper.findAll('dt')).toHaveLength(4)
       }
       wrapper.unmount()
     },
   )
+  it.each([
+    ['detected', 'success'],
+    ['notDetected', 'error'],
+    ['unknown', 'neutral'],
+  ] as const)('WSL2 상태 %s를 별도 항목에 표시한다', async (status, color) => {
+    vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
+    const wrapper = mount(ReadinessCheck, { props: { client: 'codex', allTools: true } })
+    await wrapper.get('a[href^="gscode://check"]').trigger('click.prevent')
+    vi.mocked(listenForReadiness).mock.lastCall![2]({
+      ...result,
+      tools: { ...result.tools, wsl: status },
+    })
+    await flushPromises()
+    const row = wrapper.findAll('dt').findIndex((item) => item.text() === 'WSL2')
+    expect(wrapper.findAll('dd')[row]!.find(`.x-badge--${color}`).exists()).toBe(true)
+    wrapper.unmount()
+  })
   it('응답이 없으면 성공으로 표시하지 않고 도우미 준비·재시도를 안내한다', async () => {
     vi.mocked(listenForReadiness).mockReturnValue(vi.fn())
     const wrapper = mount(ReadinessCheck, { props: { client: 'codex' } })

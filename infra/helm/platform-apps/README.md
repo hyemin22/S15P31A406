@@ -27,6 +27,10 @@ ops:
   allowFakes: true
 ```
 
+## 설치기 다운로드 시간 제한
+
+GUIDE-05 다운로드의 S3 최초 읽기·검증과 파일 전송이 Envoy 기본 15초에 잘리지 않도록, 포털 HTTPRoute의 `download-tickets`는 65초, `installer`와 기존 `download`는 600초를 사용합니다(S15P31A406-500). 일반 `/api`와 다른 서비스의 제한·인증 정책은 바꾸지 않습니다. 포털·백엔드와 이 HTTPRoute 차트를 함께 반영해야 합니다. 실제 Envoy 재현 명령과 운영 확인 범위는 [다운로드 검증](../../../docs/wiki/03-conventions/launcher-download.md#운영-경계-추가-검증)을 참고하세요.
+
 ## API 문서 끔
 
 세 백엔드(인증·배포 플랫폼·운영 관리)에 `SPRINGDOC_APIDOCS_ENABLED=false`, `SPRINGDOC_SWAGGERUI_ENABLED=false`를 넣어 `/v3/api-docs`와 `/swagger-ui`를 끕니다(S15P31A406-324). 바깥에서는 Gateway 경로상 이미 닿지 않지만, 경로 설정이 바뀌어도 문서가 새지 않게 하는 이중 안전장치입니다. 이 차트는 운영에서만 쓰므로 로컬·테스트에서는 그대로 열립니다. 배포 플랫폼의 MCP 도구는 OpenAPI 문서를 읽지 않으므로 영향이 없습니다.
@@ -73,6 +77,25 @@ deploymentOpsInternal:
 
 인증 서버로 `DEPLOYMENT_OPS_INTERNAL` JWT를 발급해 `<global.ssmPrefix>/service-tokens/deployment-ops-internal`에 등록한 뒤(`publish-ops-internal-token.mjs --purpose DEPLOYMENT_OPS_INTERNAL`) 켭니다. 켜면 ExternalSecret이 그 경로로 `secretName`의 `token` 키를 만들고, ops와 배포 플랫폼에 `DEPLOYMENT_OPS_INTERNAL_TOKEN`으로 넣습니다. 배포 플랫폼은 클러스터 안 주소(`OPS_BASE_URL=http://ops-backend:8080`)로 부르므로 HTTPRoute를 더하지 않습니다. 운영 관리 주소의 `/internal`은 지표 수집 대상 목록만 ops-backend로 가고 그 밖의 경로는 운영 관리 화면으로 가서, 이 내부 API는 바깥에서 닿지 않습니다.
 
+## 거버넌스 RAG
+
+배포 플랫폼의 공개 요청 보안 검사([ADR 0044](../../../docs/wiki/02-architecture/adr/0044-governance-rag-plan-review-local-embedding.md)·[0047](../../../docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md)·[0048](../../../docs/wiki/02-architecture/adr/0048-governance-rag-openai-compatible-llm.md))는 기본값이 꺼짐입니다. 켜는 순서(DB 변경 0023·0025, SSM 등록, 노드 여유 확인)는 [운영 인프라 매뉴얼 10-14](../../../docs/wiki/03-conventions/aws-infra-setup.md#10-14-거버넌스-rag-켜기-s15p31a406-447)에 있습니다.
+
+```yaml
+secrets:
+  deployment:
+    ragLlmApiKey: true   # deployment-env에 RAG_LLM_API_KEY ← <global.ssmPrefix>/deployment/rag-llm-api-key
+rag:
+  enabled: true          # RAG_ENABLED
+  llm:
+    baseUrl: https://ollama.com/v1   # RAG_LLM_BASE_URL
+    model: gemma4:31b                # RAG_LLM_MODEL. 비우면 넣지 않아 RAG를 켜도 공개 요청이 ERR-RAG-06으로 거절됨
+```
+
+- 판정 LLM 주소·모델 이름은 비밀이 아니라 Deployment 환경 변수로, key는 Secret `deployment-env`로 넣습니다. 둘은 따로 켜므로 key 없이 주소만 바꿔 클러스터 안 LLM을 쓸 수도 있습니다.
+- `rag.enabled`를 켜면 배포 백엔드에만 `JAVA_TOOL_OPTIONS=-Xmx<rag.heap>`(기본 768m)과 `rag.resources`(요청 1200Mi, 한도 1600Mi)를 씁니다. 임베딩 모델·토크나이저가 힙 밖에서 약 550MB를 쓰기 때문입니다(ADR 0044 결정 9). 다른 백엔드는 그대로 `-XX:MaxRAMPercentage=75`와 `resources.backend`를 씁니다.
+- 켠 채 `rag.llm.baseUrl`이나 `rag.heap`을 비우면 렌더링을 멈춥니다.
+
 ## 검증
 
 Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클러스터·AWS에는 접근하지 않고 차트를 로컬 렌더링합니다. Helm 경로는 `HELM_BINARY`로 지정할 수 있습니다.
@@ -81,4 +104,4 @@ Helm·Node 24가 있는 환경에서 저장소 루트에서 실행합니다. 클
 node --test infra/helm/platform-apps/tests/*.test.mjs
 ```
 
-`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.
+`optional-secrets.test.mjs`는 비밀값 키를 켜고 끌 때의 ExternalSecret data와 `envFrom`, `service-token.test.mjs`는 기본 비활성화, SSM 경로, 양쪽의 동일 Secret 참조, 인증 서버 제외, Secret 이름·환경별 prefix 변경을 검사합니다. `ops-backend.test.mjs`는 운영 관리 pod 수와 `OPS_ALLOW_FAKES`·`SQL_INIT_MODE`, `rules-bucket.test.mjs`는 두 백엔드의 규칙 버킷, `api-docs.test.mjs`는 세 백엔드의 API 문서 끔을 검사합니다. `app-db.test.mjs`는 배포 플랫폼의 앱 전용 DB 설정(`APP_DB_*`, bootstrap 값이 없으면 그리지 않음)을 검사합니다. `rag.test.mjs`는 거버넌스 RAG의 환경 변수(`RAG_*`)와 켰을 때만 바뀌는 배포 백엔드의 힙·메모리를 검사합니다. 다른 테스트는 bootstrap 값 없이 그리도록 `appDb.enabled=false`로 렌더링합니다. `service-token-tools` CI 잡에서 발급·등록 도구 테스트와 함께 실행합니다.

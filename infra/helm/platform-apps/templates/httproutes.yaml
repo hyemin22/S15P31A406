@@ -18,6 +18,9 @@
 {{- $routes := list
   (dict "name" "portal" "host" $g.hosts.portal "rules" (list
     (dict "path" "/api/v1/notifications" "service" "ops-backend" "port" 8080)
+    (dict "path" "/api/v1/plugins/gscode/download-tickets" "service" "deployment-backend" "port" 8080 "timeout" "65s")
+    (dict "path" "/api/v1/plugins/gscode/installer" "service" "deployment-backend" "port" 8080 "timeout" "600s")
+    (dict "path" "/api/v1/plugins/gscode/download" "service" "deployment-backend" "port" 8080 "timeout" "600s")
     (dict "path" "/api/v1/inquiries" "service" "deployment-backend" "port" 8080 "timeout" "300s")
     (dict "path" "/api" "service" "deployment-backend" "port" 8080)
     (dict "path" "/mcp" "service" "deployment-backend" "port" 8080)

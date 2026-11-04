@@ -1,5 +1,7 @@
 ﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Apps.psm1')
+Import-Module (Join-Path $PSScriptRoot 'GSCode.Wsl.psm1')
 
 # Read-only probes. The result listener binds only to IPv4 loopback for one request.
 function Get-GSCodeCheckStatus([scriptblock]$Probe) {
@@ -17,32 +19,37 @@ function Test-GSCodeCheckCommand([string]$Name, [string[]]$Paths) {
   return $false
 }
 
+function Get-GSCodeCheckWslStatus {
+  try {
+    switch ((Get-GSCodeWslState).state) {
+      'ready' { return 'detected' }
+      'notReady' { return 'notDetected' }
+      'unsupported' { return 'notDetected' }
+      default { return 'unknown' }
+    }
+  } catch { return 'unknown' }
+}
+
 function Get-GSCodeCheckReport {
   $local = $env:LOCALAPPDATA
   $programs = $env:ProgramFiles
   $profileDirectory = $env:USERPROFILE
   $tools = [ordered]@{
-    codexCli = Get-GSCodeCheckStatus {
-      Test-GSCodeCheckCommand 'codex' @("$profileDirectory/.local/bin/codex.exe", "$local/Programs/OpenAI/Codex/bin/codex.exe")
-    }
     codexDesktop = Get-GSCodeCheckStatus {
-      @(Get-AppxPackage -Name OpenAI.Codex -ErrorAction Stop).Count -gt 0
-    }
-    claudeCli = Get-GSCodeCheckStatus {
-      Test-GSCodeCheckCommand 'claude' @("$profileDirectory/.local/bin/claude.exe")
+      Test-GSCodeDesktopApp 'codex'
     }
     claudeDesktop = Get-GSCodeCheckStatus {
-      if (Test-Path -LiteralPath "$local/AnthropicClaude/claude.exe" -PathType Leaf) { return $true }
-      @(Get-AppxPackage -ErrorAction Stop | Where-Object { $_.Name -match '^Claude$|^Anthropic\.Claude' }).Count -gt 0
+      Test-GSCodeDesktopApp 'claude'
     }
     git = Get-GSCodeCheckStatus {
       Test-GSCodeCheckCommand 'git' @("$local/Programs/Git/cmd/git.exe", "$programs/Git/cmd/git.exe")
     }
+    wsl = Get-GSCodeCheckWslStatus
     docker = Get-GSCodeCheckStatus {
       Test-GSCodeCheckCommand 'docker' @("$local/Programs/DockerDesktop/resources/bin/docker.exe", "$programs/Docker/Docker/resources/bin/docker.exe")
     }
   }
-  return [ordered]@{ schemaVersion = 1; checkedAt = [DateTimeOffset]::UtcNow.ToString('o'); tools = $tools; supportsPlanProgress = $true }
+  return [ordered]@{ schemaVersion = 2; checkedAt = [DateTimeOffset]::UtcNow.ToString('o'); tools = $tools; supportsPlanProgress = $true }
 }
 
 function Read-GSCodeCheckHeaders($Stream) {
@@ -107,7 +114,7 @@ function Test-GSCodeReadinessOrigin([string]$Origin) {
   $uri = $null
   if (-not [Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$uri)) { return $false }
   # PS 5.1의 Uri는 IPv6를 확장하므로 브라우저가 보내는 Origin의 정확한 형식도 검사한다.
-  return $Origin -ceq 'https://gscode.co.kr' -or $Origin -cmatch '^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$'
+  return $Origin -ceq 'https://gscode.co.kr' -or $Origin -cmatch '^https?://(?:localhost|gscode\.localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$'
 }
 
 function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [ValidateRange(1, 600)][int]$TimeoutSeconds = 90, [string]$StatusPath = '', [scriptblock]$OnStart, [switch]$InstallationCheck) {
@@ -199,4 +206,4 @@ function Invoke-GSCodeCheckServer([string]$PortalUrl, $Request, $Report, [Valida
   }
 }
 
-Export-ModuleMember -Function Get-GSCodeCheckStatus, Test-GSCodeCheckCommand, Get-GSCodeCheckReport, Test-GSCodeReadinessOrigin, Invoke-GSCodeCheckServer
+Export-ModuleMember -Function Get-GSCodeCheckStatus, Test-GSCodeCheckCommand, Get-GSCodeCheckWslStatus, Get-GSCodeCheckReport, Test-GSCodeReadinessOrigin, Invoke-GSCodeCheckServer

@@ -10,6 +10,7 @@ import kr.co.gscode.deployment.gitlab.FakeGitLabClient.Companion.branch
 import kr.co.gscode.deployment.jenkins.FakeJenkinsClient
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.manifest.ReleaseManifest
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData.passSecurityScan
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -143,6 +144,8 @@ class StoppedAppRedeployTest(
             jdbcTemplate.queryForList("SELECT recipient_id, title, url FROM notification"),
         )
         val commitsBefore = store.commits.size
+        jdbcTemplate.passSecurityScan(publishRequestId)
+        entityManager.clear()
         mockMvc
             .post("/api/v1/approvals/$publishRequestId/approve") {
                 header(HttpHeaders.AUTHORIZATION, TestPlatformJwts.bearer(reviewerId, setOf(PlatformRole.REVIEWER)))

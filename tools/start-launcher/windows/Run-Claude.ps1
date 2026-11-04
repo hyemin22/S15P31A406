@@ -14,14 +14,12 @@ try {
   $statusPath = [IO.Path]::ChangeExtension($expected, 'status.json')
   Write-GSCodeJson $statusPath @{ state = 'preparing'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o') }
   Set-GSCodeClaudeLocalCa $root
-  $null = Get-GSCodeClaude
   if (-not (Test-GSCodeClaudeDesktopInstalled)) { throw 'Claude 앱이 없어요. Claude용 설치 도우미를 실행해 주세요.' }
   Write-GSCodeJson $statusPath @{ state = 'plugins'; client = 'claude'; updatedAt = [DateTime]::UtcNow.ToString('o') }
   $config = Assert-GSCodeBundle $root
   $readyPath = Join-Path $root 'ready-claude.json'
   $ready = if (Test-Path -LiteralPath $readyPath) { Get-Content -Raw -Encoding UTF8 -LiteralPath $readyPath | ConvertFrom-Json } else { $null }
-  $claudePath = if ($null -eq $ready -or $ready.version -ne $config.version) { Initialize-GSCodeClaude $root } else { Get-GSCodeClaude }
-  Confirm-GSCodeClaudeConnection $claudePath $statusPath
+  if ($null -eq $ready -or $ready.version -ne $config.version -or -not $ready.PSObject.Properties['preparation']) { Initialize-GSCodeClaude $root }
   Set-Location -LiteralPath (Assert-GSCodeDirectory $session.workspace)
   Set-GSCodeClaudeWorkspace $root $session.workspace
   if (-not (Test-GSCodeClaudeDesktopInstalled)) { throw 'Claude 앱이 없어요. Claude용 설치 도우미를 실행해 주세요.' }

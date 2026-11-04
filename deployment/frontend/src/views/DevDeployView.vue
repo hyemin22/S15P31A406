@@ -164,8 +164,8 @@ onMounted(load)
               <span class="x-fc--secondary hp-fs--sm">{{ gitRef }}</span>
             </div>
             <p>
-              검사 › 빌드 › 테스트 › 이미지 저장 › 확인용 배포 순서로 진행합니다. 끝나면 아래
-              주소에서 확인하고 공개 요청을 보낼 수 있습니다.
+              검사 › 빌드 › Lint 검사 › 테스트 › 이미지 저장 › 보안 검사 › 확인용 배포 순서로
+              진행합니다. 끝나면 아래 주소에서 확인하고 공개 요청을 보낼 수 있습니다.
             </p>
             <RouterLink
               :to="{ name: 'app-detail', params: { projectId: project.projectId } }"

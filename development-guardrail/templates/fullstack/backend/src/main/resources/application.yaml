@@ -9,9 +9,9 @@ spring:
     hikari:
       # 제한 계정의 연결 한도가 3이라(pod 1 + 재시작 중 새 pod 1 + SQL 콘솔 1) pod마다 연결 하나만 씁니다.
       maximum-pool-size: 1
+      # 최대와 같아 크기가 고정된 풀입니다. 쉬는 연결을 닫는 시간은 쓰이지 않으므로 두지 않습니다(기동 경고, S15P31A406-508).
       minimum-idle: 1
-      # 밀리초 단위입니다(5분, 5초).
-      idle-timeout: 300000
+      # 밀리초 단위입니다(5초).
       connection-timeout: 5000
   jpa:
     open-in-view: false

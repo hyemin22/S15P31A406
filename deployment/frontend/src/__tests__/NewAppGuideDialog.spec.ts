@@ -12,7 +12,7 @@ vi.mock('../lib/launchProgress', async (original) => ({
 }))
 
 vi.mock('../api/plugin', () => ({
-  downloadInstaller: vi.fn<() => Promise<string>>(),
+  downloadInstaller: vi.fn<(onError?: (message: string) => void) => Promise<string>>(),
 }))
 import { downloadInstaller } from '../api/plugin'
 
@@ -181,6 +181,7 @@ describe('NewAppGuideDialog', () => {
       'Git',
       'Codex',
       'Claude',
+      'WSL2',
       'Docker',
     ])
     expect(view.find('.x-segment-button').exists()).toBe(false)
@@ -223,9 +224,28 @@ describe('NewAppGuideDialog', () => {
       .trigger('click')
     await flushPromises()
     expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
-    expect(downloadInstaller).toHaveBeenCalledExactlyOnceWith()
+    expect(downloadInstaller).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
     expect(view.text()).not.toContain('Install-GSCode.cmd')
     expect(view.text()).not.toContain('설치 완료')
+    expect(view.get('[role="status"]').text()).toContain('다운로드를 요청했어요')
+  })
+  it('브라우저 전송의 늦은 실패도 표시하고 새 요청은 이전 오류에 영향받지 않는다', async () => {
+    vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
+    const view = await openGuide()
+    const button = view.findAll('button').find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
+    await button.trigger('click')
+    await flushPromises()
+    const oldError = vi.mocked(downloadInstaller).mock.calls[0]?.[0]
+    oldError?.('다운로드 주소가 만료됐어요.')
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toBe('다운로드 주소가 만료됐어요.')
+    expect(view.find('[role="status"]').exists()).toBe(false)
+    await button.trigger('click')
+    await flushPromises()
+    oldError?.('이전 요청 오류')
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    expect(view.get('[role="status"]').text()).toContain('GSCode-Setup.exe')
   })
   it('기획할 AI를 바꿔도 공통 설치 파일을 유지하고 실행 요청만 분리한다', async () => {
     vi.mocked(downloadInstaller).mockResolvedValue('GSCode-Setup.exe')
@@ -253,7 +273,7 @@ describe('NewAppGuideDialog', () => {
       .find((b) => b.text() === 'GSCode 설치 프로그램 다운로드')!
       .trigger('click')
     await flushPromises()
-    expect(downloadInstaller).toHaveBeenLastCalledWith()
+    expect(downloadInstaller).toHaveBeenLastCalledWith(expect.any(Function))
   })
   it('다운로드 실패는 서버 오류와 재시도 버튼으로 안내한다', async () => {
     vi.mocked(downloadInstaller).mockRejectedValue(

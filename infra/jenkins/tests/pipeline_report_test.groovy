@@ -55,7 +55,8 @@ files["${current.env.CI_STATE}/failures.jsonl".toString()] = ''
 result = report(current, [[name: 'Verify', status: 'SUCCESS'], [name: 'Build', status: 'FAILURE']])
 assert !result.containsKey('policyRef')
 assert result.failures[0].title == 'Build 단계 실패'
-assert result.stages.size() == 4
+assert result.stages*.name == ['Verify', 'Build', 'Lint', 'Test', 'Push Image', 'Security Scan']
+assert result.warnings == [] && result.warningCount == 0
 
 result = report(current, [[name: 'Verify', status: 'FAILURE']])
 assert result.failures[0].title == 'Verify 단계 실패'
@@ -63,6 +64,16 @@ assert result.failures[0].title == 'Verify 단계 실패'
 result = report(current, [[name: 'Build', status: 'ABORTED']])
 assert result.failures[0].title == 'Build 단계 실패'
 
-result = report(current, [[name: 'Verify', status: 'SUCCESS'], [name: 'Build', status: 'SUCCESS'], [name: 'Test', status: 'SUCCESS'], [name: 'Push Image', status: 'SUCCESS']])
+def allStages = ['Verify', 'Build', 'Lint', 'Test', 'Push Image', 'Security Scan'].collect { [name: it, status: 'SUCCESS'] }
+result = report(current, allStages)
 assert result.failures.isEmpty()
-println '통과: 규칙 버전 없음, 빌드별 상태 분리, 이전 실패 배제, 빈 결과·중단·성공 처리'
+
+// 경고는 failures와 같은 모양으로 남기고, 100건까지만 담은 뒤 전체 건수를 warningCount에 남깁니다.
+def warning = { int i -> groovy.json.JsonOutput.toJson([ruleId: 'G-08', title: "경고 $i", location: [path: 'frontend/src/a.ts', line: i], detail: "경고 $i", fixRequest: null, secretExposed: false]) }
+files["${current.env.CI_STATE}/warnings.jsonl".toString()] = (1..130).collect(warning).join('\n')
+result = report(current, allStages)
+assert result.warningCount == 130
+assert result.warnings.size() == 100
+assert result.warnings[0].ruleId == 'G-08' && result.warnings[0].location.line == 1
+assert result.failures.isEmpty()
+println '통과: 규칙 버전 없음, 빌드별 상태 분리, 이전 실패 배제, 빈 결과·중단·성공 처리, 새 단계 목록, 경고 상한'

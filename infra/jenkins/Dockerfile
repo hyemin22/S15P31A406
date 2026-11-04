@@ -19,6 +19,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /v
 # Docker 엔진은 넣지 않고 CLI와 buildx 플러그인만 넣습니다. 소켓은 compose.yaml에서 붙입니다.
 COPY --from=docker:29.9.1-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:29.9.1-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+# 백엔드 Lint 단계가 쓰는 ktlint CLI입니다(ci/lib.sh의 KTLINT_VERSION과 같은 버전). Maven Central의 jar를 SHA-256으로 확인해 받습니다.
+ADD --checksum=sha256:a27854622198800f50971a049dcdba38f2105d47e7e7258786c7d28045c5735d \
+    https://repo1.maven.org/maven2/com/pinterest/ktlint/ktlint-cli/1.5.0/ktlint-cli-1.5.0-all.jar \
+    /opt/gscode/tools/ktlint-cli-1.5.0-all.jar
 COPY casc/ /opt/gscode/casc/
 COPY jobs/ /opt/gscode/jobs/
 COPY pipelines/ /opt/gscode/pipelines/

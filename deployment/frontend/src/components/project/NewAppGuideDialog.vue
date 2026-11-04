@@ -72,6 +72,7 @@ function startPlanning(event: MouseEvent, resume = false) {
 onBeforeUnmount(stopWatchingProgress)
 const downloading = ref(false)
 const downloadedFile = ref('')
+let downloadAttempt = 0
 const errorMessage = ref('')
 const manualOpen = ref(false)
 const client = ref<LauncherClient>('codex')
@@ -184,8 +185,13 @@ async function download() {
   errorMessage.value = ''
   downloadedFile.value = ''
   downloading.value = true
+  const attempt = ++downloadAttempt
   try {
-    downloadedFile.value = await downloadInstaller()
+    downloadedFile.value = await downloadInstaller((message) => {
+      if (attempt !== downloadAttempt) return
+      downloadedFile.value = ''
+      errorMessage.value = message
+    })
   } catch (error) {
     errorMessage.value =
       error instanceof Error
@@ -206,8 +212,8 @@ async function download() {
       </summary>
       <x-box contents-gap="medium" class="new-app__details">
         <p class="x-fc--secondary hp-fs--sm">
-          처음 한 번 설치해 주세요. 설치 프로그램에서 Git, Codex·Claude, Docker를 확인하고 필요한
-          프로그램을 선택해 설치해요.
+          처음 한 번 설치해 주세요. 설치 프로그램이 WSL2, Docker Desktop, Git을 준비하고 선택한
+          Codex·Claude를 설치해요. WSL2 준비 중 Windows 재시작이 필요할 수 있어요.
         </p>
         <x-button
           class="hp-fit"
@@ -217,8 +223,8 @@ async function download() {
           @click="download"
         />
         <p v-if="downloadedFile" role="status" class="hp-fs--sm">
-          <strong>{{ downloadedFile }}</strong> 파일을 받았어요. 파일을 실행해 설치한 뒤 아래에서
-          설치 여부를 확인해 주세요.
+          <strong>{{ downloadedFile }}</strong> 다운로드를 요청했어요. 브라우저에서 다운로드가
+          완료되면 파일을 실행해 설치한 뒤 아래에서 설치 여부를 확인해 주세요.
         </p>
         <p v-else class="x-fc--secondary hp-fs--sm">
           Windows용 설치 파일을 실행하고 안내에 따라 진행해 주세요. 이미 설치했다면 아래에서 확인해

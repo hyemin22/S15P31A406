@@ -9,6 +9,7 @@ import kr.co.gscode.deployment.manifest.DeployManifestService
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
 import kr.co.gscode.deployment.manifest.ReleaseDataLake
 import kr.co.gscode.deployment.manifest.ReleaseManifest
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData
 import kr.co.gscode.deployment.shareddata.SharedDataApprovalFlowTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -241,8 +242,8 @@ class DataLakeApprovalFlowTest(
     private fun insertPublishRequest(vararg dataSourceIds: Long): Long {
         val id =
             queryForId(
-                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log) " +
-                    "VALUES ($projectId, $ownerId, '$image', '첫 공개') RETURNING publish_request_id",
+                "INSERT INTO publish_request (app_id, requester_id, image_name, change_log, trivy_result) " +
+                    "VALUES ($projectId, $ownerId, '$image', '첫 공개', '${SecurityScanTestData.PASS_JSON}') RETURNING publish_request_id",
             )
         dataSourceIds.forEach {
             jdbcTemplate.update("INSERT INTO publish_request_data_source (publish_request_id, data_source_id) VALUES (?, ?)", id, it)

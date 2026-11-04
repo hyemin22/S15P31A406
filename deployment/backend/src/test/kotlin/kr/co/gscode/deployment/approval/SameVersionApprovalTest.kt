@@ -5,6 +5,7 @@ import kr.co.gscode.common.auth.PlatformRole
 import kr.co.gscode.common.auth.TestPlatformJwts
 import kr.co.gscode.deployment.IntegrationTest
 import kr.co.gscode.deployment.manifest.FakeDeployManifestStore
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData.passSecurityScan
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -165,12 +166,17 @@ class SameVersionApprovalTest(
                 """{"imageName": "$imageName", "changeLog": "공개 범위를 생산기획팀으로 좁힘", "dataSourceIds": $dataSourceIds, "accessScope": $accessScope}"""
         }
 
-    private fun approve(publishRequestId: Long): ResultActionsDsl =
-        mockMvc.post("/api/v1/approvals/$publishRequestId/approve") {
+    private fun approve(publishRequestId: Long): ResultActionsDsl {
+        // 영속성 컨텍스트의 요청을 SQL로 바꾼 결과로 다시 읽게 합니다.
+        entityManager.flush()
+        jdbcTemplate.passSecurityScan(publishRequestId)
+        entityManager.clear()
+        return mockMvc.post("/api/v1/approvals/$publishRequestId/approve") {
             auth(reviewerId, PlatformRole.REVIEWER)
             contentType = MediaType.APPLICATION_JSON
             content = "{}"
         }
+    }
 
     private fun MockHttpServletRequestDsl.auth(
         memberId: Long,

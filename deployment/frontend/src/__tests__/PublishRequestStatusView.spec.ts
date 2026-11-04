@@ -116,9 +116,9 @@ describe('PublishRequestStatusView', () => {
 
   it('공개된 버전과 같은 버전의 요청이면 공개 범위 · 사용 데이터만 심사한다고 알린다', async () => {
     const same = await mountStatus(
-      vi.fn<typeof fetch>().mockResolvedValue(
-        jsonResponse(200, { data: { ...PENDING, sameVersion: true } }),
-      ),
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(jsonResponse(200, { data: { ...PENDING, sameVersion: true } })),
     )
     const notice = same.find('[data-testid="same-version-notice"]')
     expect(notice.text()).toContain('코드는 공개된 버전과 같습니다')
@@ -128,6 +128,46 @@ describe('PublishRequestStatusView', () => {
       vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { data: PENDING })),
     )
     expect(updated.find('[data-testid="same-version-notice"]').exists()).toBe(false)
+  })
+
+  it('기획서 보안 검사가 FAIL이면 요청은 접수되었고 승인자가 함께 볼 기능이라고 알린다', async () => {
+    const failed = await mountStatus(
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(200, {
+          data: {
+            ...PENDING,
+            ragResult: {
+              status: 'FAIL',
+              failedFeatures: [
+                {
+                  name: '고객 명단 내려받기',
+                  verdict: 'FAIL',
+                  description: '명단 전체를 내려받습니다.',
+                  suggestion: '필요한 열만 내려받게 합니다.',
+                  citations: ['개인정보 처리 지침 - 내려받기 (governance/privacy.md)'],
+                },
+              ],
+            },
+          },
+        }),
+      ),
+    )
+    const notice = failed.find('[data-testid="rag-fail"]')
+    expect(notice.text()).toContain('승인자가 함께 볼 항목이 있습니다')
+    expect(notice.text()).toContain('공개 요청은 접수되었습니다.')
+    expect(notice.text()).toContain('고객 명단 내려받기')
+    expect(notice.text()).toContain('수정 제안: 필요한 열만 내려받게 합니다.')
+
+    const passed = await mountStatus(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse(200, {
+            data: { ...PENDING, ragResult: { status: 'PASS', failedFeatures: [] } },
+          }),
+        ),
+    )
+    expect(passed.find('[data-testid="rag-fail"]').exists()).toBe(false)
   })
 
   it('공개 범위가 없는 지난 요청과 사내 전체만 고른 요청은 「사내 전체」로 보여 준다', async () => {

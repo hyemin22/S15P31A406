@@ -190,6 +190,43 @@ class RestJenkinsClientTest {
     }
 
     @Test
+    fun `보안 검사 Job을 공개 요청·검사 ID·산출물·커밋 파라미터로 실행하고 실패 응답은 ERR-COMMON-07이다`() {
+        val trigger =
+            SecurityScanTrigger(
+                publishRequestId = 12,
+                projectId = 3,
+                scanId = "0123456789abcdef0123456789abcdef",
+                imageName = "registry/oil-stock@sha256:abc",
+                appKind = "static",
+                repoUrl = "https://gitlab.example.com/gscode-apps/oil-stock.git",
+                gitRef = "head000",
+            )
+        server
+            .expect(path("/job/gscode-security-scan/buildWithParameters"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            .andExpect(
+                content().formDataContains(
+                    mapOf(
+                        "PUBLISH_REQUEST_ID" to "12",
+                        "PROJECT_ID" to "3",
+                        "SCAN_ID" to "0123456789abcdef0123456789abcdef",
+                        "IMAGE_NAME" to "registry/oil-stock@sha256:abc",
+                        "APP_KIND" to "static",
+                        "REPO_URL" to "https://gitlab.example.com/gscode-apps/oil-stock.git",
+                        "GIT_REF" to "head000",
+                    ),
+                ),
+            ).andRespond(withStatus(HttpStatus.CREATED))
+        server.expect(path("/job/gscode-security-scan/buildWithParameters")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+
+        client.triggerSecurityScan("gscode-security-scan", trigger)
+        val error = assertFailsWith<BusinessException> { client.triggerSecurityScan("gscode-security-scan", trigger) }
+        assertEquals(ErrorCode.EXTERNAL_SYSTEM_ERROR, error.errorCode)
+        server.verify()
+    }
+
+    @Test
     fun `대기열 주소가 없어도 배포 ID는 돌려준다`() {
         server.expect(path("/job/$DISPATCH_JOB/buildWithParameters")).andRespond(withStatus(HttpStatus.CREATED))
 
@@ -258,6 +295,48 @@ class RestJenkinsClientTest {
             ),
             run.report,
         )
+        server.verify()
+    }
+
+    @Test
+    fun `첨부 파일의 Lint·Security Scan 단계와 경고를 읽는다`() {
+        server.expect(path("/queue/api/json")).andRespond(json(queue()))
+        server.expect(path("$APP_JOB_PATH/api/json")).andRespond(json(builds("allBuilds", build(12, "SUCCESS"))))
+        server.expect(path("$APP_JOB_PATH/12/artifact/pipeline-result.json")).andRespond(
+            json(
+                """
+                {
+                  "requestId": "$REQUEST_ID", "result": "SUCCESS", "commitSha": "abc1234", "imageName": "r/apps/a@sha256:1",
+                  "stages": [
+                    {"name": "Lint", "status": "SUCCESS", "durationMs": 1000},
+                    {"name": "Security Scan", "status": "SUCCESS", "durationMs": 2000}
+                  ],
+                  "failures": [],
+                  "warnings": [
+                    {"ruleId": "G-08", "title": "ESLint 경고: unused (no-unused-vars)", "location": {"path": "frontend/src/a.ts", "line": 2},
+                     "detail": "ESLint 경고: unused (no-unused-vars)", "fixRequest": null, "secretExposed": false}
+                  ],
+                  "warningCount": 7
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val report = checkNotNull(client.findRun(APP_JOB, REQUEST_ID)?.report)
+
+        assertEquals(listOf("Lint", "Security Scan"), report.stages.map { it.name })
+        assertEquals(
+            listOf(
+                PipelineFailure(
+                    "G-08",
+                    "ESLint 경고: unused (no-unused-vars)",
+                    FailureLocation("frontend/src/a.ts", 2),
+                    "ESLint 경고: unused (no-unused-vars)",
+                ),
+            ),
+            report.warnings,
+        )
+        assertEquals(7, report.warningCount)
         server.verify()
     }
 

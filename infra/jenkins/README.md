@@ -2,7 +2,7 @@
 
 GSCode CI Jenkins의 이미지, 설정(JCasC), 파이프라인 Job 정의입니다. SSAFY EC2에는 [Ansible](../ansible/README.md)이 이 폴더를 복사해 Docker Compose로 띄웁니다.
 
-모든 앱 Job은 같은 표준 파이프라인(**Verify → Build → Test → Push Image**)을 씁니다. 현업자는 표준 템플릿만 쓰므로 사용자 저장소에는 Jenkinsfile이 없고, 빌드·테스트 명령과 로그 정책도 이 파이프라인이 정합니다. 개발 배포는 웹훅을 받은 배포 플랫폼과 Argo CD가 하므로 Jenkins에는 배포 단계가 없습니다(S15P31A406-147). 산출물 규격(ECR 저장소·태그, `imageName`)도 그 작업에서 정한 것을 따릅니다. 단계별 동작은 아래 [표준 파이프라인](#표준-파이프라인)에 있습니다.
+모든 앱 Job은 같은 표준 파이프라인(**Verify → Build → Lint → Test → Push Image → Security Scan**)을 씁니다. 현업자는 표준 템플릿만 쓰므로 사용자 저장소에는 Jenkinsfile이 없고, 빌드·테스트 명령과 로그 정책도 이 파이프라인이 정합니다. 개발 배포는 웹훅을 받은 배포 플랫폼과 Argo CD가 하므로 Jenkins에는 배포 단계가 없습니다(S15P31A406-147). 산출물 규격(ECR 저장소·태그, `imageName`)도 그 작업에서 정한 것을 따릅니다. 단계별 동작은 아래 [표준 파이프라인](#표준-파이프라인)에 있습니다.
 
 ## 구조
 
@@ -13,23 +13,30 @@ infra/jenkins/
 ├── compose.yaml                        # 컨테이너 실행 정의. 값은 .env에서 읽습니다
 ├── .env.example                        # 로컬 확인용 환경 변수 예시
 ├── casc/jenkins.yaml                   # JCasC: 계정, 권한, 파이프라인 환경 변수, Credential(웹훅·GitLab·ECR), Job 등록
-├── jobs/apps.groovy                    # Job DSL(시작할 때): apps 폴더, 입구 Job(gscode-dispatch), 썸네일 촬영 Job(gscode-thumbnail)
+├── jobs/apps.groovy                    # Job DSL(시작할 때): apps 폴더, 입구 Job(gscode-dispatch), 썸네일 촬영 Job(gscode-thumbnail), 공개 요청 보안 검사 Job(gscode-security-scan)
 ├── jobs/app_job.groovy                 # Job DSL(배포할 때): 앱 Job(apps/<도메인>-<프로젝트 ID>)
 ├── pipelines/
 │   ├── dispatch.Jenkinsfile            # 입구 Job: 앱 Job을 만들거나 갱신하고 실행
 │   ├── gscode-pipeline.Jenkinsfile     # 앱 Job이 모두 함께 쓰는 표준 파이프라인
-│   └── thumbnail.Jenkinsfile           # 썸네일 촬영 Job: 확인용 주소의 첫 화면을 찍어 배포 플랫폼에 올림
+│   ├── thumbnail.Jenkinsfile           # 썸네일 촬영 Job: 확인용 주소의 첫 화면을 찍어 배포 플랫폼에 올림
+│   └── security-scan.Jenkinsfile       # 공개 요청 보안 검사 Job: 공개할 산출물을 Trivy로 검사해 배포 플랫폼에 보냄
 ├── ci/                                 # 표준 파이프라인의 단계 스크립트
 │   ├── lib.sh                          # 공통 설정(빌드 도구 이미지, 자원·로그 상한)과 일회용 컨테이너 실행 함수
 │   ├── checkout.sh, verify.sh          # Verify: 소스 받기, checks/의 검사 실행
-│   ├── checks/                         # Verify 검사: structure.sh(G-04 표준 템플릿 구조), migration.sh(G-14 앱 DB 마이그레이션)
-│   ├── build.sh, test.sh, push.sh      # Build, Test, Push Image
+│   ├── checks/                         # Verify 검사: structure.sh(G-04 표준 템플릿 구조), migration.sh(G-14 앱 DB 마이그레이션),
+│   │                                   #   lint-config.sh(G-04 Lint 설정 보호), secrets.sh(G-01 비밀정보·G-15 주민등록번호, Trivy)
+│   ├── build.sh, lint.sh, test.sh      # Build, Lint(oxlint·ESLint·ktlint), Test
+│   ├── push.sh, security-scan.sh       # Push Image, Security Scan(Trivy 취약점)
+│   ├── trivy.sh                        # Trivy 공통 함수(DB 캐시, 잠금 파일·이미지 검사, 결과 정리). 앱 Job과 공개 요청 Job이 함께 씀
+│   ├── trivy-secret.yaml               # 비밀정보 검사 설정(사용자 정의 규칙)
+│   ├── lint-config.sha256              # Lint 설정 보호의 허용 목록(템플릿 버전별 해시)
+│   ├── publish-scan.sh                 # 공개 요청 보안 검사 Job의 동작(입력 검사, 소스 받기, Trivy, HOOK-05 보내기)
 │   ├── cleanup.sh                      # 끝날 때 이 빌드의 컨테이너·볼륨 정리
 │   ├── thumbnail.sh                    # 썸네일 촬영 Job의 동작(입력 검사, 촬영 컨테이너 실행, HOOK-03 업로드)
 │   ├── thumbnail/                      # 촬영 컨테이너(Playwright 공식 이미지 + capture.mjs). 처음 촬영할 때 호스트에서 만듦
 │   ├── app.Dockerfile                  # 컨테이너 앱의 실행 이미지(사용자 저장소의 Dockerfile은 쓰지 않음)
 │   └── gscode.init.gradle              # 테스트 출력 설정을 덮어쓰는 Gradle init 스크립트
-└── tests/ci_test.sh                    # 단계 스크립트 테스트 (이미지에 넣지 않음)
+└── tests/                              # 단계 스크립트 테스트(ci_test.sh)와 결과 수집 테스트(pipeline_report_test.groovy). 이미지에 넣지 않음
 ```
 
 - 설정은 이미지에 넣습니다. 시작할 때마다 JCasC가 적용되므로 **화면에서 바꾼 설정은 재시작하면 되돌아갑니다.** 설정은 이 폴더에서 고칩니다.
@@ -50,7 +57,7 @@ sequenceDiagram
     D-->>P: 201 Created, Location: /queue/item/{id}/
     Note over D: Job DSL로 앱 Job을 만들거나<br/>지금 Jenkinsfile로 갱신
     D->>A: build(wait: false), 같은 파라미터
-    Note over A: Verify → Build → Test → Push Image<br/>끝나면 pipeline-result.json 첨부
+    Note over A: Verify → Build → Lint → Test → Push Image → Security Scan<br/>끝나면 pipeline-result.json 첨부
     A->>P: POST /api/v1/webhooks/jenkins (HOOK-01)<br/>X-GSCode-Webhook-Token 헤더
     P-->>A: 204 No Content
     P->>A: 진행 상황 조회(DEP-06): 대기열 → 앱 Job 빌드 → 입구 Job 빌드
@@ -96,15 +103,27 @@ sequenceDiagram
   "stages": [
     { "name": "Verify", "status": "SUCCESS", "durationMs": 1427 },
     { "name": "Build", "status": "SUCCESS", "durationMs": 63733 },
+    { "name": "Lint", "status": "SUCCESS", "durationMs": 9120 },
     { "name": "Test", "status": "FAILURE", "durationMs": 27610 },
-    { "name": "Push Image", "status": "NOT_RUN", "durationMs": null }
-  ]
+    { "name": "Push Image", "status": "NOT_RUN", "durationMs": null },
+    { "name": "Security Scan", "status": "NOT_RUN", "durationMs": null }
+  ],
+  "failures": [
+    { "ruleId": null, "title": "Test 단계 실패", "location": null, "detail": null, "secretExposed": false }
+  ],
+  "warnings": [
+    { "ruleId": "G-08", "title": "ESLint 경고: 'a' is assigned a value but never used. (@typescript-eslint/no-unused-vars)",
+      "location": { "path": "frontend/src/views/HomeView.vue", "line": 12 }, "detail": "…", "fixRequest": null, "secretExposed": false }
+  ],
+  "warningCount": 1
 }
 ```
 
 - `result`는 웹훅을 보내기 직전의 Jenkins 빌드 결과(`SUCCESS`, `UNSTABLE`, `FAILURE`, `NOT_BUILT`, `ABORTED`)입니다. 웹훅을 끝내 보내지 못하면 실제 빌드 결과는 실패로 바뀌므로, 플랫폼은 진행 상황을 볼 때 Jenkins 빌드 결과를 따릅니다.
 - `stages[].status`는 `SUCCESS`, `FAILURE`, `ABORTED`, `NOT_RUN`입니다. 앞 단계가 실패하거나 중단되면 뒤 단계는 `NOT_RUN`입니다.
 - `commitSha`는 Verify 단계에서 받은 커밋입니다. 소스를 받지 못했으면 null입니다.
+- `failures`는 빌드를 실패시킨 검사 결과(규칙 ID, 위치, 수정 요청)입니다. 구조화 결과 없이 실패한 단계는 단계 이름만 남깁니다.
+- `warnings`는 빌드를 막지 않은 경고(Lint 경고, 줄 단위 Lint 끄기 주석, MEDIUM 이하·고칠 버전이 없는 취약점, 확실하지 않은 개인정보 모양, 취약점 DB 갱신 실패)입니다. 항목은 `failures`와 같은 모양이고 앞 100건만 남기며, 자르기 전 전체 건수는 `warningCount`입니다(S15P31A406-76).
 - `imageName`은 digest로 고정한 산출물 참조(`<레지스트리>/apps/<앱 Job>@sha256:…`)입니다. 컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트입니다. Push Image 단계까지 가지 못했으면 null입니다. 이미지 저장소를 설정하지 않은 로컬 Jenkins는 레지스트리 자리에 `gscode-local`을 씁니다(올리지 않음).
 - 플랫폼은 성공한 빌드의 `imageName`을 앱의 개발 배포 이미지로 기록합니다. 토큰이 없거나 다르면 ERR-HOOK-01(401)로 응답합니다.
 - 실제 파이프라인(S15P31A406-52)의 `imageName`은 digest로 고정한 산출물 참조(`{레지스트리}/apps/{도메인}-{프로젝트 ID}@sha256:…`)입니다. 정적 앱은 ECR의 OCI 아티팩트 참조이고, 같은 빌드에서 S3 digest 경로에도 올립니다. 개발 배포는 플랫폼이 배포 정의 저장소에 커밋하면 Argo CD가 하므로 `Deploy Dev` 단계는 파이프라인에서 빠집니다([ADR 0014](../../docs/wiki/02-architecture/adr/0014-gitops-deploy-repo-argocd.md)).
@@ -113,10 +132,12 @@ sequenceDiagram
 
 | 단계 | 하는 일 |
 | --- | --- |
-| Verify | `GIT_REF`의 커밋을 받고(`checkout.sh`), 표준 템플릿 구조와 앱 DB 마이그레이션을 검사합니다(`verify.sh`). 위반이 있으면 뒤 단계를 실행하지 않습니다 |
+| Verify | `GIT_REF`의 커밋을 받고(`checkout.sh`), 표준 템플릿 구조, 앱 DB 마이그레이션, Lint 설정 보호, 비밀정보·주민등록번호를 검사합니다(`verify.sh`). 위반이 있으면 뒤 단계를 실행하지 않습니다 |
 | Build | 프론트엔드를 `npm ci` → `vue-tsc --build` → `vite build`로 빌드합니다. 컨테이너 앱은 그 결과를 백엔드 `src/main/resources/static/`에 넣고 `gradlew bootJar`로 실행 jar를 만듭니다 |
+| Lint | 빌드 볼륨의 node_modules로 oxlint·ESLint를, 컨테이너 앱은 Jenkins 이미지의 ktlint를 자동 수정 없이 돌립니다(`lint.sh`). 아래 [Lint·보안 검사](#lint보안-검사-s15p31a406-76) |
 | Test | 컨테이너 앱은 `gradlew test`, 모든 앱은 `vitest run --silent`. 한쪽이 실패해도 다른 쪽까지 실행해 결과를 함께 남깁니다 |
 | Push Image | 산출물을 ECR `apps/<앱 Job>`에 배포 ID 태그로 올립니다. 컨테이너 앱은 표준 Dockerfile(`ci/app.Dockerfile`)로 만든 ARM64 이미지, 정적 앱은 `frontend/dist`의 ORAS OCI 아티팩트입니다. 정적 앱은 같은 파일을 S3 `<앱 Job>/sha256-<digest>/`에도 올리고, 이미 있는 경로는 다시 올리지 않습니다 |
+| Security Scan | 프론트엔드 의존성 잠금 파일과, 컨테이너 앱은 올린 이미지(digest)를 Trivy로 검사합니다(`security-scan.sh`). 실패하면 배포 플랫폼이 그 이미지를 확인용 배포에 쓰지 않습니다(HOOK-01의 빌드 결과가 실패) |
 
 앱 타입별 처리는 다음과 같습니다. `FE_ONLY`는 표준 템플릿이 없어 Verify에서 실패합니다.
 
@@ -131,6 +152,7 @@ sequenceDiagram
 
 - 일회용 컨테이너에는 Docker 소켓과 Credential을 주지 않습니다. 이 빌드의 볼륨(`gscode-build-<앱 Job>-<빌드 번호>`)과 이 앱의 캐시 볼륨(`gscode-cache-<앱 Job>`, Gradle·npm 캐시)만 붙고, uid 1000·권한 없음(`--cap-drop ALL`)·CPU 2개·메모리 4GiB로 실행합니다.
 - 소스는 Jenkins 작업 공간에서 받아 볼륨에 복사합니다. 사용자 코드는 Jenkins 작업 공간과 `jenkins_home`을 볼 수 없습니다. 심볼릭 링크는 일반 파일로 받고(Verify에서 위반으로 막음), 빌드 결과에 심볼릭 링크가 있으면 실패합니다.
+- Trivy와 ktlint는 사용자 코드가 아니지만 같은 방식의 일회용 컨테이너로 실행합니다. Trivy 컨테이너에는 검사할 파일만 표준 입력으로 넘기고, 취약점 DB 볼륨(`gscode-trivy-cache`)은 사용자 코드 컨테이너에 붙이지 않습니다.
 - Push Image 단계는 사용자 코드가 모두 끝난 뒤 실행합니다. 이미지는 실행 jar와 표준 Dockerfile만 담은 컨텍스트로 만들고, 사용자 저장소의 Dockerfile은 쓰지 않습니다. ECR 키는 이 단계에서만 Credential로 꺼냅니다.
 - 빌드가 어떻게 끝나든(중단 포함) 마지막에 이 빌드의 컨테이너와 볼륨을 지웁니다. 캐시 볼륨은 남깁니다.
 
@@ -145,17 +167,40 @@ sequenceDiagram
 
 ### 테스트
 
-Docker 없이 확인할 수 있는 부분(Verify의 구조 검사와 앱 종류 판정, 로그 상한)은 다음으로 테스트합니다. 빌드·이미지 단계는 아래 [로컬에서 확인하기](#로컬에서-확인하기)처럼 로컬 Jenkins로 확인합니다.
+Docker 없이 확인할 수 있는 부분(Verify 검사와 앱 종류 판정, Lint·Security Scan의 판정, 공개 요청 보안 검사 Job의 HOOK-05 본문, 로그 상한)은 다음으로 테스트합니다. docker·curl은 가짜로 바꾸고 Trivy·Lint 도구의 결과는 고정한 JSON으로 줍니다. MR·develop 파이프라인의 `jenkins-ci-tests` 잡이 같은 명령을 돌립니다. 빌드·이미지 단계는 아래 [로컬에서 확인하기](#로컬에서-확인하기)처럼 로컬 Jenkins로 확인합니다.
 
 ```sh
 bash infra/jenkins/tests/ci_test.sh
-# Groovy가 있는 환경에서 실제 Jenkinsfile의 환경 설정·결과 수집 회귀 검증
+# Docker가 있으면 실제 Trivy로 템플릿 비밀정보 검사(오탐 없음)·비밀정보·주민등록번호·취약점 DB 받기까지 확인합니다(인터넷 필요).
+GSCODE_CI_TEST_DOCKER=1 bash infra/jenkins/tests/ci_test.sh
+# Groovy가 있는 환경에서 실제 Jenkinsfile의 환경 설정·결과 수집(단계 목록, warnings 상한) 회귀 검증
 groovy infra/jenkins/tests/pipeline_report_test.groovy infra/jenkins/pipelines/gscode-pipeline.Jenkinsfile
 ```
 
 ### 빌드 도구 버전
 
 빌드 도구 이미지는 `ci/lib.sh`에, 실행 이미지는 `ci/app.Dockerfile`에 고정합니다. 템플릿의 Node(`.nvmrc`), Java toolchain을 바꾸면 함께 올립니다.
+
+- Trivy 이미지(`IMAGE_TRIVY`)는 태그와 digest로 고정합니다. 올릴 때는 `GSCODE_CI_TEST_DOCKER=1`로 테스트를 돌려 템플릿에서 오탐이 없는지 봅니다.
+- ktlint는 `KTLINT_VERSION`(템플릿 `build.gradle.kts`의 `ktlint { version }`과 같은 값)의 CLI jar를 Jenkins `Dockerfile`이 SHA-256을 확인해 받습니다. 템플릿의 ktlint 버전을 바꾸면 세 곳(`lib.sh`, `Dockerfile`의 주소·해시, `lint-config.sha256`)을 함께 고칩니다. 테스트가 버전이 어긋나면 실패합니다.
+
+### Lint·보안 검사 (S15P31A406-76)
+
+결정과 이유는 [ADR 0047](../../docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md)에 있습니다. **확실한 위반만 빌드를 실패시키고, 나머지는 경고(`warnings`)로 남깁니다.** 실패는 다른 검사와 같은 형식(규칙 ID, 위치, AI에게 할 요청)이고, 찾은 비밀정보·주민등록번호 원문은 로그와 결과 파일에 남기지 않습니다.
+
+| 단계 | 검사 | 실패 | 경고 |
+| --- | --- | --- | --- |
+| Verify | Lint 설정 보호(`checks/lint-config.sh`) | `.editorconfig`, `frontend/.editorconfig`, `frontend/eslint.config.ts`, `frontend/.oxlintrc.json`, 컨테이너 앱의 `backend/build.gradle.kts` ktlint 설정이 템플릿 내용과 다르거나 없음, 하위 폴더에 `.editorconfig`·`.oxlintrc.json`을 더함(G-04) | |
+| Verify | 비밀정보·주민등록번호(`checks/secrets.sh`, Trivy) | Trivy 내장 규칙의 API 키·토큰·비밀 키(G-01, `secretExposed: true`), 날짜와 검증 숫자까지 맞는 주민등록번호·외국인등록번호(G-15) | 날짜는 맞지만 검증 숫자가 맞지 않는 주민등록번호 모양 |
+| Lint | oxlint, ESLint, ktlint(`lint.sh`) | Lint 오류, 파일 맨 위·파일 끝까지 Lint를 끄는 주석, 규칙을 끄는 설정 주석(`/* eslint 규칙: "off" */`), 파일 단위 ktlint 억제(`@file:Suppress`) (G-08) | Lint 경고, 줄 단위·다시 켜는 구간의 끄기 주석, 선언 단위 ktlint 억제 |
+| Security Scan | 취약점(`security-scan.sh`, Trivy) | 고칠 버전이 있는 CRITICAL·HIGH(G-07). 기반 이미지 OS 패키지도 같으며, 이때는 코드 대신 플랫폼 관리자에게 알리라고 안내합니다 | 고칠 버전이 없는 CRITICAL·HIGH와 MEDIUM(한 건씩), LOW·UNKNOWN(건수), 취약점 DB 갱신 실패 |
+
+- **사용자 설정을 쓰지 않습니다.** Trivy는 소스 밖에서 실행하고 설정을 인자로만 줘서 저장소의 `trivy.yaml`·`.trivyignore`·`trivy-secret.yaml`을 읽지 않습니다. oxlint는 `-c .oxlintrc.json --disable-nested-config --no-ignore`(`.eslintignore`로 파일을 빼지 못하게), ESLint는 `--config eslint.config.ts`로 실행합니다. 두 설정 파일은 Verify가 템플릿 내용인지 확인합니다. Trivy 비밀정보 검사는 테스트·예시·문서 파일을 건너뛰는 기본 허용 규칙을 끕니다(`ci/trivy-secret.yaml`).
+- **Lint 도구 실행**: oxlint·ESLint는 Build가 설치한 node_modules의 도구라 사용자 코드처럼 일회용 컨테이너에서 실행합니다(ADR 0013). ktlint는 사용자 Gradle 빌드(ktlint 플러그인) 대신 Jenkins 이미지의 CLI jar를 표준 입력으로 넘겨 JDK 일회용 컨테이너에서 실행합니다. 도구가 결과 JSON을 남기지 못하면 실패입니다. 도구마다 오류·경고를 50건까지 남기고 나머지는 건수로 알립니다. 템플릿이 주는 x- 컴포넌트(`frontend/src/components/x/`)의 줄 단위 끄기 주석은 경고하지 않습니다.
+- **Trivy 실행**: 고정 버전 이미지(`IMAGE_TRIVY`)를 일회용 컨테이너로 실행합니다. 사용자 코드가 아니므로 레지스트리 읽기 자격 증명을 줄 수 있고, 계정은 환경 변수로만 넘깁니다. 이미지 참조가 Jenkins에 설정된 레지스트리의 `apps/` 아래가 아니면 자격 증명을 넘기지 않고 실패합니다. 정적 앱은 이미지가 없어(OCI 아티팩트) 잠금 파일만 검사합니다. npm 개발 의존성은 배포되는 화면에 들어가지 않으므로 Trivy 기본값대로 검사하지 않습니다. 레지스트리를 쓰지 않는 로컬 확인은 로컬 Docker의 이미지를 `docker save`로 넘깁니다.
+- **취약점 DB**: Docker 볼륨 `gscode-trivy-cache`(사용자 코드 컨테이너에는 붙이지 않음)에 두고, 마지막으로 받은 지 하루가 지났으면 받습니다(취약점 DB·Java DB). 동시에 도는 빌드는 볼륨 안 잠금 파일로 차례를 지킵니다. 받지 못하면 있는 DB로 검사하고 경고를 남기며, DB가 하나도 없으면 Security Scan이 실패합니다. Jenkins 서버에서 DB 배포처(`mirror.gcr.io`, Java DB 포함)로 HTTPS가 나가야 합니다. 볼륨을 지우면 다음 빌드가 다시 받습니다(`docker volume rm gscode-trivy-cache`).
+- **Lint 설정 허용 목록**(`ci/lint-config.sha256`): 템플릿 버전별 Lint 설정 내용의 SHA-256입니다. 템플릿(`development-guardrail/templates`)의 Lint 설정을 바꾸면 같은 MR에서 `bash infra/jenkins/ci/checks/lint-config.sh digest <파일> <보호 파일 경로>`로 해시를 만들어 더하고, 지난 해시는 지우지 않습니다(그 템플릿으로 만든 저장소가 계속 통과). `tests/ci_test.sh`가 지금 템플릿의 내용이 목록에 있는지 확인하므로 빠뜨리면 테스트가 실패합니다. 템플릿에는 commit 전 Hook(`.githooks/pre-commit`)이 아직 없어 같은 확인을 commit 전에 하지 않습니다. 최종 판정은 Jenkins가 합니다.
+- **빌드 시간**: Lint와 Trivy만큼 늘어납니다. 처음 검사는 취약점 DB(약 수백 MB)를 받느라 몇 분 걸립니다.
 
 ## 계정과 권한
 
@@ -267,6 +312,58 @@ docker compose up -d --build    # http://localhost:8090
 
   다음 촬영의 빌드 로그에 `촬영 이미지를 만듭니다`(새 태그)와 `배포 플랫폼에 올립니다(image/webp, …바이트)`가 남으면 반영된 것입니다.
 
+## 공개 요청 보안 검사 Job (S15P31A406-76)
+
+공개 요청 때 공개할 산출물을 Trivy로 다시 검사해, 확인용 배포 뒤 새로 알려진 취약점을 승인자가 보게 합니다([ADR 0047](../../docs/wiki/02-architecture/adr/0047-app-build-lint-trivy-and-publish-review-results.md) 결정 2). 공개 요청을 막지 않고 결과만 보냅니다. Lint·비밀정보는 다시 검사하지 않습니다(코드가 확인용 배포 때와 같음).
+
+- **누가 실행하나**: 배포 플랫폼이 공개 요청(DEP-02)을 저장한 뒤, 그리고 승인자의 「보안 검사 다시 하기」 때 `POST /job/gscode-security-scan/buildWithParameters`로 실행합니다. `gscode-platform` 계정의 기존 Job/Build 권한으로 충분합니다.
+- **파라미터**(모두 문자열)
+
+| 이름 | 내용 |
+| --- | --- |
+| `PUBLISH_REQUEST_ID` | 공개 요청 ID(숫자). 결과와 함께 그대로 돌려줍니다 |
+| `PROJECT_ID` | 프로젝트(앱) ID(숫자) |
+| `SCAN_ID` | 이 검사 실행의 ID(소문자 32자리 hex). 결과와 함께 그대로 돌려줍니다 |
+| `IMAGE_NAME` | 공개할 산출물 참조(`publish_request.image_name`, digest 고정). 컨테이너 앱은 이미지, 정적 앱은 OCI 아티팩트 |
+| `APP_KIND` | `container` 또는 `static` |
+| `REPO_URL`, `GIT_REF` | 의존성 잠금 파일을 읽을 저장소와 커밋 SHA. 앱 Job과 같은 규칙(`checkout.sh`)으로 받습니다 |
+
+- **무엇을 하나**(`ci/publish-scan.sh`): 입력을 검사하고 커밋을 받은 뒤, 앱 Job의 Security Scan과 같은 Trivy 공통 함수(`ci/trivy.sh`)로 `frontend/package-lock.json`과 컨테이너 앱의 이미지를 검사합니다. 결과를 `PLATFORM_WEBHOOK_URL`과 같은 경로의 `…/api/v1/webhooks/security-scans`(HOOK-05)에 웹훅 토큰으로 `PUT`합니다(10초 간격 여섯 번 재시도). 토큰은 셸 변수로만 씁니다.
+- **본문**
+
+```json
+{
+  "publishRequestId": 12,
+  "scanId": "0123456789abcdef0123456789abcdef",
+  "result": {
+    "status": "WARN",
+    "scannedAt": "2026-11-04T15:00:00+09:00",
+    "trivyVersion": "0.76.1",
+    "dbUpdatedAt": "2026-11-04T06:00:00Z",
+    "summary": { "CRITICAL": 0, "HIGH": 1, "MEDIUM": 3, "LOW": 5, "UNKNOWN": 0 },
+    "findings": [
+      { "id": "CVE-2026-0001", "severity": "HIGH", "target": "frontend/package-lock.json", "package": "example-lib",
+        "installedVersion": "1.2.0", "fixedVersion": null, "title": "취약점 제목", "blocking": false }
+    ],
+    "buildUrl": "https://jenkins.example/job/gscode-security-scan/3/",
+    "error": null
+  }
+}
+```
+
+- `status`는 `PASS`(취약점 없음)·`WARN`(경고만)·`FAIL`(`blocking`이 하나라도 있음)·`ERROR`(검사하지 못함)입니다. `blocking`은 고칠 버전이 있는 CRITICAL·HIGH입니다. `findings`는 심각도 순 최대 200건이고, `summary`는 자르기 전 전체 건수입니다.
+- **검사하지 못하면**: 이유(`error`, 사람이 읽을 문구. 저장소 주소·토큰은 넣지 않음)와 함께 `status: "ERROR"`를 보내고 빌드는 실패로 끝납니다. 중단·시간 초과(20분)로 결과를 보내지 못하면 파이프라인의 `post`가 다시 부릅니다. 이미 보냈으면 아무것도 하지 않고, 만든 결과가 있으면 그 결과를, 없으면 `ERROR`를 보냅니다. 결과가 오지 않으면 공개 요청이 「검사 중」으로 남아 승인자가 「보안 검사 다시 하기」를 해야 하기 때문입니다. `PUBLISH_REQUEST_ID`·`SCAN_ID`가 형식에 맞지 않으면 보낼 곳을 몰라 보내지 않습니다.
+- **빌드 보관**: 90일(앱 Job과 같음). 승인자는 `buildUrl`로 Jenkins 로그를 볼 수 있습니다.
+
+### 반영 절차 (운영 Jenkins)
+
+Lint·Security Scan 단계, 새 Job, ktlint jar는 모두 Jenkins 이미지에 들어가므로 이미지를 다시 만들어야 반영됩니다. 사람이 진행합니다.
+
+1. 배포 플랫폼의 HOOK-05 수신과 Job 실행(워커 B, S15P31A406-76)이 함께 배포되어 있어야 공개 요청 검사 결과가 기록됩니다. Jenkins만 먼저 올려도 앱 Job은 동작하고, 새 Job은 실행되지 않을 뿐입니다.
+2. 진행 중인 빌드와 대기열이 없을 때(아래 [새 Job을 처음 추가한 뒤 404가 나면](#새-job을-처음-추가한-뒤-404가-나면)의 확인 명령) 라즈베리파이의 `~/gscode-infra`를 병합된 커밋으로 맞추고 `ansible-playbook jenkins.yml --check --diff` 뒤 `ansible-playbook jenkins.yml`을 실행합니다. 이미지 빌드에서 Maven Central(ktlint jar)로 HTTPS가 나가야 합니다.
+3. 새 Job(`gscode-security-scan`)이 처음 추가되므로, 뜬 뒤 `/job/gscode-security-scan/api/json`이 404면 위 절차대로 컨테이너를 한 번 더 재시작합니다.
+4. 첫 앱 빌드의 Security Scan이 취약점 DB를 받습니다. Jenkins 서버에서 `mirror.gcr.io`로 HTTPS가 나가는지 먼저 확인합니다. 새 비밀값이나 Credential은 없습니다(웹훅 토큰·Clone 토큰·ECR 키를 그대로 씀).
+
 ## 운영 주의사항 (SSAFY EC2)
 
 운영 Jenkins에서 직접 겪고 확인한 내용입니다.
@@ -310,11 +407,13 @@ Jenkins 검사는 개발 규칙과 완전히 별개입니다([ADR 0040](../../do
 | --- | --- | --- |
 | `checks/structure.sh` | G-04 | 표준 템플릿 구조(필수 파일, `gscode.yaml`의 type, 심볼릭 링크·서브모듈)와 앱 종류(`CI_STATE/app-kind`) |
 | `checks/migration.sh` | G-14 | 앱 DB 마이그레이션 정적 검사(ADR 0035 14). fullstack 앱에만 적용 |
+| `checks/lint-config.sh` | G-04 | Lint 설정 보호. 템플릿의 Lint 설정이 허용 목록(`lint-config.sha256`)의 내용인지([Lint·보안 검사](#lint보안-검사-s15p31a406-76)) |
+| `checks/secrets.sh` | G-01, G-15 | 비밀정보·주민등록번호·외국인등록번호(Trivy). 확실하지 않은 개인정보 모양은 경고 |
 
-구조 검사가 실패해도 마이그레이션 검사를 이어서 실행해 위반을 한 번에 알리고, 하나라도 실패하면 Verify를 실패시킵니다. G-05 테스트 실패는 Test 단계(`test.sh`)를 실패시킵니다. 검사를 더하거나 바꾸려면 `ci/checks/`와 `verify.sh`를 고치고 Jenkins 이미지를 다시 배포합니다. 규칙 문장(`development-guardrail/policies/`)도 함께 맞추는 것이 좋지만, Jenkins는 규칙 파일을 읽지 않습니다.
+구조 검사가 실패해도 나머지 검사를 이어서 실행해 위반을 한 번에 알리고, 하나라도 실패하면 Verify를 실패시킵니다. G-05 테스트 실패는 Test 단계(`test.sh`)를 실패시킵니다. 검사를 더하거나 바꾸려면 `ci/checks/`와 `verify.sh`를 고치고 Jenkins 이미지를 다시 배포합니다. 규칙 문장(`development-guardrail/policies/`)도 함께 맞추는 것이 좋지만, Jenkins는 규칙 파일을 읽지 않습니다.
 
 Job 파라미터(`jobs/apps.groovy`, `jobs/app_job.groovy`, `pipelines/dispatch.Jenkinsfile`)에서 `POLICY_REF`·`CHECK_REF`를 지웠으므로 master에 반영된 뒤 Ansible `jenkins.yml`을 다시 실행합니다.
 
-`CI_STATE`는 `<workspace>/.gscode/<빌드 번호>`로 빌드마다 분리합니다. 소스를 받기 전 검증 실패도 실패 결과 파일을 비우고, 보고서를 보관한 뒤 현재 빌드의 상태 폴더만 정리합니다. Verify는 Jenkins 전용 `CI_STATE/failures.jsonl`에 ruleId·title·location·detail·fixRequest·secretExposed를 남깁니다. 사용자 빌드 컨테이너는 이 경로를 마운트하지 않습니다. 파이프라인은 이 결과를 `pipeline-result.json.failures`에 포함하고, 구조화 결과가 없거나 비어 있는 단계 실패는 단계 이름만 남깁니다. API DEP-09가 이 정보를 읽고 플랫폼의 수정 안내를 생성합니다. G-01 상세 원문은 AI에게 보내지 않습니다.
+`CI_STATE`는 `<workspace>/.gscode/<빌드 번호>`로 빌드마다 분리합니다. 소스를 받기 전 검증 실패도 실패 결과 파일을 비우고, 보고서를 보관한 뒤 현재 빌드의 상태 폴더만 정리합니다. Verify·Lint·Security Scan은 Jenkins 전용 `CI_STATE/failures.jsonl`(실패)과 `CI_STATE/warnings.jsonl`(경고)에 ruleId·title·location·detail·fixRequest·secretExposed를 같은 모양으로 남깁니다(`lib.sh`의 `report_item`). 사용자 빌드 컨테이너는 이 경로를 마운트하지 않습니다. 파이프라인은 이 결과를 `pipeline-result.json`의 `failures`·`warnings`(앞 100건, 전체 건수는 `warningCount`)에 포함하고, 구조화 결과가 없거나 비어 있는 단계 실패는 단계 이름만 남깁니다. API DEP-09가 이 정보를 읽고 플랫폼의 수정 안내를 생성합니다(경고는 `warnings`로, 배포를 막지 않는다는 안내와 함께). G-01 상세 원문은 AI에게 보내지 않습니다.
 
 Jenkins 이미지에는 JSON 문자열을 안전하게 이스케이프하는 jq를 포함합니다. 기존 Jenkins에 적용할 때는 이미지를 다시 빌드합니다.

@@ -38,6 +38,7 @@ import kr.co.gscode.deployment.project.repository.AppRepository
 import kr.co.gscode.deployment.releasetag.ReleaseImageTagService
 import kr.co.gscode.deployment.releasetag.ReleaseImageTagger
 import kr.co.gscode.deployment.releasetag.ReleaseTagOutcome
+import kr.co.gscode.deployment.securityscan.SecurityScanTestData.passSecurityScan
 import kr.co.gscode.deployment.webhook.WebhookTokenInterceptor
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.AfterEach
@@ -246,6 +247,7 @@ class AppDatabasePromotionFlowTest(
         // 코드는 그대로 두고 공개 범위만 바꾸는 요청입니다(확인용 버전 = 공개된 버전).
         val second = requestPublish()
         mockMvc.get("/api/v1/approvals/$second") { auth(reviewerId) }.andExpect { jsonPath("$.data.sameVersion") { value(true) } }
+        jdbcTemplate.passSecurityScan(second)
         mockMvc
             .post("/api/v1/approvals/$second/approve") {
                 auth(reviewerId)
@@ -432,6 +434,7 @@ class AppDatabasePromotionFlowTest(
     }
 
     private fun approve(publishRequestId: Long) {
+        jdbcTemplate.passSecurityScan(publishRequestId)
         mockMvc
             .post("/api/v1/approvals/$publishRequestId/approve") {
                 auth(reviewerId)

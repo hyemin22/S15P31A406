@@ -1,9 +1,14 @@
-// 배포 승인(APR-01 목록, APR-02 상세, APR-03·04 판정) API. 백엔드가 구현되어 있어 바로 호출합니다.
-// 검사 결과와 AI 코드 검수 결과는 파이프라인 결과 연동(DEP-08) 뒤에 상세에 더합니다.
+// 배포 승인(APR-01 목록, APR-02 상세, APR-03·04 판정, APR-06 보안 검사 다시 하기) API. 백엔드가 구현되어 있어 바로 호출합니다.
+// 상세에는 공개 요청 때 다시 돌린 Trivy 결과와 거버넌스 RAG 결과가 있습니다(ADR 0047). AI 코드 검수 결과는 아직 없습니다.
 
 import type { AccessScope } from './accessScope'
 import { ApiError, get, getPage, post } from './http'
-import type { PublishRequestMember, RequestedDataSource } from './publishRequest'
+import type {
+  PublishRequestMember,
+  RagResult,
+  RagStatus,
+  RequestedDataSource,
+} from './publishRequest'
 
 /**
  * 공개 배포 요청의 상태. PENDING·PROMOTING 말고는 끝난 상태입니다. 반려(REJECTED)는 없앤 판정이라 지난 기록에만 있습니다.
@@ -40,6 +45,52 @@ export function promotionFailureLabel(step: PromotionStep | null | undefined): s
   return `승인되었으나 ${reason}로 거부됨`
 }
 
+/**
+ * 공개 요청 때 다시 돌린 Trivy 취약점 검사의 상태. FAIL은 실패 기준(고칠 버전이 있는 CRITICAL·HIGH)이 하나라도 있는 것,
+ * WARN은 경고만 있는 것, ERROR는 검사하지 못한 것입니다. 검사 중이면 결과가 없습니다(null).
+ */
+export type TrivyStatus = 'PASS' | 'WARN' | 'FAIL' | 'ERROR'
+
+/** Trivy가 찾은 취약점 하나. blocking은 실패 기준(고칠 버전이 있는 CRITICAL·HIGH)에 해당하는지입니다. */
+export interface TrivyFinding {
+  id: string
+  severity: string
+  target: string | null
+  package: string | null
+  installedVersion: string | null
+  fixedVersion: string | null
+  title: string | null
+  blocking: boolean
+}
+
+/** 공개 요청 때 다시 돌린 Trivy 결과(APR-02). findings는 심각도 순 최대 200건이고, summary는 자르기 전 전체 건수입니다. */
+export interface TrivyResult {
+  status: TrivyStatus
+  scanId: string | null
+  scannedAt: string | null
+  trivyVersion: string | null
+  /** 검사에 쓴 취약점 DB를 갱신한 일시 */
+  dbUpdatedAt: string | null
+  summary: Record<string, number>
+  findings: TrivyFinding[]
+  buildUrl: string | null
+  /** ERROR의 이유 */
+  error: string | null
+}
+
+/**
+ * 지금 승인할 수 없는 까닭(APR-02). TRIVY_RUNNING: 취약점 검사 중, TRIVY_ERROR: 검사하지 못함,
+ * RAG_MISSING: 기획서 보안 검사 결과 없음. 승인할 수 있거나 심사가 끝났으면 null입니다.
+ */
+export type ApprovalBlock = 'TRIVY_RUNNING' | 'TRIVY_ERROR' | 'RAG_MISSING'
+
+/** 승인 버튼을 막은 이유. 화면이 버튼 옆과 툴팁에 그대로 보여 줍니다. */
+export const APPROVAL_BLOCK_REASONS: Record<ApprovalBlock, string> = {
+  TRIVY_RUNNING: '보안 검사(Trivy)가 끝나야 승인할 수 있습니다.',
+  TRIVY_ERROR: '보안 검사(Trivy)를 하지 못해 승인할 수 없습니다. 다시 검사해 결과를 받아 주세요.',
+  RAG_MISSING: '거버넌스 보안 검사 결과가 없어 승인할 수 없습니다. 다시 검사해 결과를 받아 주세요.',
+}
+
 /** 승인자의 판정. 승인과 보완 요청 두 가지이고, 보완 요청은 사유(의견)가 반드시 있어야 합니다. */
 export type ReviewDecision = 'APPROVE' | 'REQUEST_CHANGES'
 
@@ -64,6 +115,10 @@ export interface ApprovalSummary {
   reviewer: Member | null
   reviewerComment: string | null
   closedAt: string | null
+  /** Trivy 검사 상태. 검사 중이면 null */
+  trivyStatus?: TrivyStatus | null
+  /** 거버넌스 보안 검사 상태. 꺼져 있었거나 이 기능 전의 요청은 null */
+  ragStatus?: RagStatus | null
 }
 
 /** 승인 요청 상세(APR-02) */
@@ -94,6 +149,20 @@ export interface ApprovalDetail {
   promotionStep?: PromotionStep | null
   /** 전환 실패 사유(마이그레이션 로그 끝부분, 비밀값 가림) */
   promotionError?: string | null
+  /** 공개 요청 때 다시 돌린 Trivy 결과. 검사 중이면 null */
+  trivyResult?: TrivyResult | null
+  /** 거버넌스 보안 검사(기획서) 결과. 꺼져 있었거나 이 기능 전의 요청은 null */
+  ragResult?: RagResult | null
+  /** 지금 승인할 수 없는 까닭. 승인할 수 있거나 심사가 끝났으면 null */
+  approvalBlock?: ApprovalBlock | null
+}
+
+/** APR-06 응답. 결과는 1~2분 뒤 상세(APR-02)로 봅니다. */
+export interface SecurityScanStarted {
+  publishRequestId: number
+  /** 검사 중이면 null, Jenkins를 부르지 못했으면 ERROR */
+  trivyResult: TrivyResult | null
+  ragResult: RagResult | null
 }
 
 /** 판정 결과(APR-03~05 응답) */
@@ -132,6 +201,14 @@ export async function getApproval(publishRequestId: number): Promise<ApprovalDet
     }
     throw error
   }
+}
+
+/**
+ * APR-06 보안 검사 다시 하기. Trivy 결과가 없거나(검사 중) ERROR면 다시 검사하고,
+ * 거버넌스 보안 검사 결과가 없으면 기획서도 다시 판정합니다(최대 1분).
+ */
+export function rescanSecurity(publishRequestId: number): Promise<SecurityScanStarted> {
+  return post<SecurityScanStarted>(`/approvals/${publishRequestId}/security-scan`)
 }
 
 const DECISION_PATHS: Record<ReviewDecision, string> = {

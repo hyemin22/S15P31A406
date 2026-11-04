@@ -1,11 +1,10 @@
 import type { LauncherClient } from './launcher'
 
 export const readinessTools = {
-  codexCli: 'Codex CLI',
-  codexDesktop: 'Codex 데스크톱',
-  claudeCli: 'Claude Code CLI',
+  codexDesktop: 'ChatGPT 앱 (Codex)',
   claudeDesktop: 'Claude 데스크톱',
   git: 'Git',
+  wsl: 'WSL2',
   docker: 'Docker CLI',
 } as const
 export type ReadinessStatus = 'detected' | 'notDetected' | 'unknown'
@@ -25,7 +24,7 @@ export function parseReadinessReport(text: string): ReadinessReport {
   const input = JSON.parse(text.replace(/^\uFEFF/, ''))
   if (
     !input ||
-    input.schemaVersion !== 1 ||
+    ![1, 2].includes(input.schemaVersion) ||
     typeof input.checkedAt !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T/.test(input.checkedAt) ||
     !Number.isFinite(Date.parse(input.checkedAt)) ||
@@ -38,6 +37,11 @@ export function parseReadinessReport(text: string): ReadinessReport {
   const tools = {} as ReadinessReport['tools']
   for (const key of Object.keys(readinessTools) as (keyof typeof readinessTools)[]) {
     const value = input.tools[key]
+    // 이전 도우미의 응답은 WSL 검사 결과가 없다. 준비 완료로 추정하지 않는다.
+    if (key === 'wsl' && value === undefined) {
+      tools.wsl = 'unknown'
+      continue
+    }
     if (value !== 'detected' && value !== 'notDetected' && value !== 'unknown') {
       throw new Error('확인 결과의 항목이 올바르지 않습니다.')
     }

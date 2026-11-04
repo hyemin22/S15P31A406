@@ -2,21 +2,30 @@
 
 사용법·서버 설정·실행 주소·검증 절차는 [시작 도우미 안내](../../docs/wiki/03-conventions/start-launcher.md)를 따릅니다. 관련 이슈: S15P31A406-214·107·109.
 
-- installer/GSCode-Setup.nsi: 공통 NSIS 설치기 원본입니다. 시작 시 기존 설치를 자동 확인하고 신규 설치 또는 복구·제거로 안내합니다. 두 AI와 Docker를 설치 단계에서 고르며 기존 외부 프로그램을 재사용합니다(S15P31A406-412).
+- installer/GSCode-Setup.nsi: 공통 NSIS 설치기 원본입니다. 기존 설치를 확인하고 신규 설치 또는 복구·제거로 안내합니다. 1.1.0은 WSL2·Docker Desktop·Git을 필수로 준비하고 Codex·Claude 중 하나 이상을 선택합니다. 기존 외부 프로그램을 재사용합니다(S15P31A406-470).
 - build-installer.ps1: NSIS 컴파일러와 백엔드 JAR·공개 연결 설정으로 사전 빌드 EXE와 검증 메타데이터를 만듭니다. 생성 결과·컴파일러는 build/에 두고 커밋하지 않습니다.
 - launcher.json: AI 플러그인과 분리한 도우미 버전·프로토콜·지원 기능의 원본입니다.
-- windows/GSCode.Setup.psm1·Setup-Support.ps1: NSIS가 호출하는 OS 조회·설치 위치 검증·기존 CLI 설정 연결입니다. 설치 순서와 화면은 NSIS가 관리합니다.
+- windows/GSCode.Setup.psm1·Setup-Support.ps1: NSIS가 호출하는 OS 조회·설치 위치 검증·데스크톱 앱 설정 연결입니다. 설치 순서와 화면은 NSIS가 관리합니다.
+- windows/GSCode.Wsl.psm1·Prepare-Wsl.ps1: 필요한 경우에만 UAC로 공식 WSL 설치·업데이트를 실행하고 재부팅 필요·권한 취소를 구분합니다. 배포판을 자동 설치하지 않습니다. GSCode.ContainerRuntime.psm1은 로컬 Docker Desktop WSL2 Linux 엔진을 검사합니다.
+- tests/wsl_runtime_test.ps1: OS 설치를 대체해 기존 WSL 재사용·설치·업데이트·재부팅·권한 취소·실패와 Docker 엔진 판정을 검사합니다.
+- 1.1.1: 486의 서버 전환 동의·선택한 AI의 설정 백업/복구·설치 확인 수정을 WSL 흐름에 통합했습니다. setup_connection_test.ps1·setup_state_test.ps1로 기존/새 서버·취소·복원·사용자 설정 보존을 검증합니다.
+- 1.1.2: 서버 변경 확인창 없이 설치 파일의 설정으로 업데이트하고, 로컬 포털 gscode.localhost의 설치 확인 응답을 허용합니다. nsis_test.ps1 -ConnectionOnly는 자동 전환·실패 복구·사용자 파일 보존만 집중 검사합니다.
+- 1.1.3: 웹 설치 확인에도 WSL2 항목을 추가했습니다. 설치기와 동일한 버전·Windows 기능 기준을 사용하며, 이전 도우미의 응답에 WSL이 없으면 해당 항목만 미확인으로 표시합니다.
 - tests/setup_test.ps1·nsis_test.ps1: 독립 버전·다중 도구 기록·경로 검증과 실제 NSIS의 격리 설치·실패 복구·재설치·제거를 검사합니다.
 - tests/nsis_ui_test.ps1: nsis_test가 출력한 fixture에서 자동 확인·신규 설치·복구 기본 선택·제거의 실제 화면 이동을 검사합니다. Windows 대화형 세션에서 실행합니다.
-- tests/setup_clients_test.ps1: 새 PowerShell의 실제 NSIS 설정 진입점과 Codex·Claude CLI로 설정·재실행·등록·기존 설정 보존을 검사합니다. nsis_test.ps1의 -RealClients는 실제 EXE까지 포함하며 두 검사 모두 임시 AI 설정을 사용합니다.
+- tests/setup_clients_test.ps1: 새 PowerShell의 실제 NSIS 설정 진입점으로 두 앱의 설정·재실행·등록·기존 설정 보존을 검사합니다. nsis_test.ps1의 -RealClients는 실제 설치 EXE와 설치된 앱 탐지까지 포함하며 두 검사 모두 임시 AI 설정을 사용합니다.
 
 - windows/: Windows PowerShell 5.1 설치·실행·기획서 전달·Clone. 한국어 문자열은 PowerShell 5.1이 읽도록 UTF-8 BOM을 유지합니다.
 - Install-GSCode-Claude.cmd / Install-GSCode-Codex.cmd: 설치 진입점 원본입니다. 다운로드 ZIP에는 선택한 도구의 파일 하나를 `GSCode-Claude-설치하기.cmd` 또는 `GSCode-Codex-설치하기.cmd`로 이름을 바꿔 담습니다. 포털의 도구·Docker 선택을 manifest로 받아 선택 창 없이 설치합니다.
 - tests/: 사용자 레지스트리·Codex 인증을 바꾸지 않는 자동 검증. 테스트 임시 폴더를 출력하고 보존합니다.
-- windows/Call-Mcp.ps1 (0.4.3): 대화에 GSCode 도구가 노출되지 않을 때 같은 OAuth·MCP를 공식 app-server로 호출합니다. 새 AI 대화는 실행하지 않습니다. `powershell -NoProfile -File tools/start-launcher/tests/mcp_tool_test.ps1`로 실제 격리 JSON-RPC·입력 경계·서버 주소 일치·생성 승인 전 차단·오류 출력 비노출을 검증합니다.
+- windows/Call-Mcp.ps1: 대화에 GSCode 도구가 노출되지 않을 때 ChatGPT 앱에 포함된 엔진의 app-server로 같은 OAuth·MCP를 호출합니다. 독립 CLI를 찾거나 설치하지 않습니다. `powershell -NoProfile -File tools/start-launcher/tests/mcp_tool_test.ps1`로 격리 JSON-RPC·입력 경계·서버 주소 일치·생성 승인 전 차단·오류 출력 비노출을 검증합니다.
 
 API의 다운로드 ZIP은 Gradle이 원본을 빌드 리소스로 포함해 만듭니다. 도우미 원본을 그대로 더블클릭하면 bundle.json이 없으므로 설치하지 않습니다. 배포 API의 ZIP으로 검사하세요.
 
-검사 순서: prerequisites_test.ps1 → 백엔드 PluginApiTest → launcher_test.ps1 → connection_test.ps1 → desktop_ca_test.ps1 → repository_test.ps1 → bundle_test.ps1 → codex_setup_test.ps1 → session_test.ps1. connection 검사는 격리된 실제 JSON-RPC 프로세스와 인증 복구 상태 전이를, desktop_ca 검사는 격리한 CODEX_HOME의 앱 CA 설정·보존을 확인합니다. codex_setup 검사는 별도 설정을 가진 자식 프로세스에서 실제 Codex CLI로 플러그인 설치와 MCP 등록·기존 설정 보존을 검증합니다. session 검사는 외부 CLI·설정 API·OAuth 전송·OS 앱 실행을 대체해 실제 Run-Codex.ps1의 연결 검사·데스크톱 URL·작업 위치·프롬프트·플러그인 언급 전달을 확인합니다. 준비 완료 상태뿐 아니라 첫 설치·버전 갱신으로 실제 Initialize-GSCodeCodex가 실행되는 상태에서도 앱 열기 요청이 이어지는지 검사하며, 실제 작업 프로세스의 콘솔 미생성·종료 후 같은 요청 3회 재실행도 확인합니다. 실제 사용자 로그인·LLM 호출·전역 레지스트리 변경은 하지 않습니다.
+검사 순서: prerequisites_test.ps1 → 백엔드 PluginApiTest → launcher_test.ps1 → connection_test.ps1 → desktop_ca_test.ps1 → repository_test.ps1 → bundle_test.ps1 → codex_setup_test.ps1 → session_test.ps1. connection 검사는 격리된 JSON-RPC 프로세스와 인증 복구 상태 전이를, desktop_ca 검사는 격리한 CODEX_HOME의 앱 CA 설정·보존을 확인합니다. codex_setup 검사는 독립 CLI 없이 앱용 플러그인·MCP 설정의 준비·반복 실행·기존 설정 보존을 검증합니다. session 검사는 OS 앱 실행을 대체해 실제 Run-Codex.ps1의 데스크톱 URL·작업 위치·프롬프트·플러그인 언급 전달을 확인합니다. 준비 완료 상태뿐 아니라 첫 설치·버전 갱신으로 실제 Initialize-GSCodeCodex가 실행되는 상태에서도 앱 열기 요청이 이어지는지 검사하며, 실제 작업 프로세스의 콘솔 미생성·종료 후 같은 요청 3회 재실행도 확인합니다. 실제 사용자 로그인·LLM 호출·전역 레지스트리 변경은 하지 않습니다.
 
 1.0.0 설치기는 [GitLab CI에서 빌드·검증하고 비공개 S3에 발행](ci/README.md)합니다. master의 관련 변경은 자동, 나머지는 수동 실행합니다. 설치기 전용 버킷의 버전/원본 ZIP 체크섬 경로에 저장하고 포털 API가 서버와 맞는 EXE를 검증해 전달합니다. 서버 재기동 때 빌드하지 않습니다.
+
+1.1.4 (509)의 AI 준비는 데스크톱 앱만 확인합니다. 독립 CLI 설치·탐지 대신 `GSCode.Apps.psm1`과 `GSCode.AppSettings.psm1`을 사용합니다. `desktop_apps_test.ps1`은 앱 설치/미설치·CLI 없음·Store 진입/취소를, `desktop_settings_test.ps1`은 설정 준비·보존·전환 롤백을 검사합니다. 실제 NSIS의 Store 제어 흐름은 `nsis_test.ps1 -MakensisPath <경로> -DesktopAppsOnly`로 검증합니다. Store 호출만 fixture 기록기로 바꾸며 실제 앱 설치·제거는 수행하지 않습니다. 470의 WSL2·Docker 필수 준비와 설치기의 주소로 자동 전환하는 정책을 유지합니다. 자세한 변경 계약은 [ADR 0050](../../docs/wiki/02-architecture/adr/0050-desktop-app-prerequisites-without-cli.md)을 참고하세요.
+
+`tests/status_file_test.ps1`은 상태 조회의 일시 잠금·원자적 교체·지속 잠금 실패와 원본 보존을 실제 파일 핸들로 검사합니다.

@@ -3,6 +3,7 @@ package kr.co.gscode.deployment.publish.domain
 import jakarta.persistence.CascadeType
 import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -20,6 +21,7 @@ import jakarta.persistence.Table
 import kr.co.gscode.deployment.datasource.domain.DataSource
 import kr.co.gscode.deployment.member.domain.Member
 import kr.co.gscode.deployment.project.domain.App
+import org.hibernate.annotations.ColumnTransformer
 import org.hibernate.annotations.Generated
 import org.hibernate.annotations.JdbcType
 import org.hibernate.dialect.type.PostgreSQLEnumJdbcType
@@ -120,11 +122,44 @@ class PublishRequest(
     )
     val accessMembers: MutableSet<Member> = mutableSetOf()
 
+    /**
+     * 공개 요청 때 다시 돌린 Trivy 취약점 검사 결과입니다(ADR 0047 결정 2). 비어 있으면 검사 중이고, 보안 검사 Job이 HOOK-05로 보낸
+     * 결과(먼저 온 것)를 남깁니다. 이 결정 전의 요청도 비어 있어 검사 중으로 보이고, 승인자가 다시 검사해 결과를 받습니다.
+     */
+    @Convert(converter = TrivyResultConverter::class)
+    @Column(name = "trivy_result", columnDefinition = "jsonb")
+    @ColumnTransformer(write = "?::jsonb")
+    var trivyResult: TrivyResult? = null
+        protected set
+
+    /** 공개 요청 때 거버넌스 RAG가 PLAN.md를 검사한 결과입니다(ADR 0047 결정 3). RAG가 꺼져 있었거나 이 결정 전의 요청은 비어 있습니다. */
+    @Convert(converter = RagResultConverter::class)
+    @Column(name = "rag_result", columnDefinition = "jsonb")
+    @ColumnTransformer(write = "?::jsonb")
+    var ragResult: RagResult? = null
+        protected set
+
     val requestedDataSources: List<DataSource>
         get() = dataSources.map { it.dataSource }
 
     fun addDataSource(dataSource: DataSource) {
         dataSources.add(PublishRequestDataSource(this, dataSource))
+    }
+
+    fun recordRagResult(result: RagResult) {
+        ragResult = result
+    }
+
+    /** 검사 결과를 기록합니다. 먼저 온 결과가 남으므로 이미 결과가 있으면 바꾸지 않고 false입니다. */
+    fun recordSecurityScan(result: TrivyResult): Boolean {
+        if (trivyResult != null) return false
+        trivyResult = result
+        return true
+    }
+
+    /** 검사를 다시 하려고 결과를 비웁니다(검사 중). 결과가 있는지는 호출하는 쪽에서 먼저 확인합니다. */
+    fun restartSecurityScan() {
+        trivyResult = null
     }
 
     val isPending: Boolean

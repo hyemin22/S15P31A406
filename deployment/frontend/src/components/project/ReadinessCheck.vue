@@ -15,30 +15,24 @@ const emit = defineEmits<{ 'progress-support': [supported: boolean] }>()
 const report = ref<ReadinessReport | null>(null)
 const visibleTools = computed(() => {
   const tools = report.value?.tools
-  // 도우미는 CLI로 연결을 준비하고 데스크톱 앱에서 대화를 시작한다.
+  // AI 준비 상태는 데스크톱 앱 설치 여부로 판단한다.
   function aiStatus(client: LauncherClient): ReadinessStatus | undefined {
     if (!tools) return undefined
-    const statuses =
-      client === 'claude'
-        ? [tools.claudeCli, tools.claudeDesktop]
-        : [tools.codexCli, tools.codexDesktop]
-    return statuses.includes('notDetected')
-      ? 'notDetected'
-      : statuses.every((status) => status === 'detected')
-        ? 'detected'
-        : 'unknown'
+    return client === 'claude' ? tools.claudeDesktop : tools.codexDesktop
   }
   if (props.allTools) {
     return [
       { label: 'Git', status: tools?.git },
       { label: 'Codex', status: aiStatus('codex') },
       { label: 'Claude', status: aiStatus('claude') },
+      { label: 'WSL2', status: tools?.wsl },
       { label: 'Docker', status: tools?.docker },
     ]
   }
   return [
     { label: props.client === 'claude' ? 'Claude' : 'Codex', status: aiStatus(props.client) },
     { label: 'Git', status: tools?.git },
+    { label: 'WSL2', status: tools?.wsl },
     { label: 'Docker', status: tools?.docker },
   ]
 })

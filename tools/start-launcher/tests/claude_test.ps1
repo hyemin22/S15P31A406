@@ -1,7 +1,11 @@
 ﻿param([string]$BundlePath = (Join-Path $PSScriptRoot '../../../deployment/backend/build/test-artifacts/GSCode-Start-Windows.zip'))
 $ErrorActionPreference = 'Stop'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('gscode-claude-test-' + [Guid]::NewGuid().ToString('N'))
-Expand-Archive -LiteralPath $BundlePath -DestinationPath $fixture
+if (Test-Path -LiteralPath $BundlePath) { Expand-Archive -LiteralPath $BundlePath -DestinationPath $fixture }
+else {
+  $payload=(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../build/latest-build.json') -Raw -Encoding UTF8 | ConvertFrom-Json).payload
+  Copy-Item -LiteralPath $payload -Destination $fixture -Recurse
+}
 Import-Module (Join-Path $fixture 'windows/GSCode.Launcher.psm1') -Force
 $modulePath = Join-Path $fixture 'windows/GSCode.Claude.psm1'
 $passed = 0
@@ -45,67 +49,6 @@ Check 'Claude 기획·재실행·기존 UUID 폴더의 이름과 PLAN 보존' {
   Equal ([IO.File]::ReadAllText((Join-Path $legacy 'PLAN.md'))) 'legacy claude plan'
 }
 
-foreach ($status in @('Connected', '✓ Connected', '√ Connected', 'Not Connected', 'Failed to connect', 'Needs authentication', 'Pending approval')) {
-  Check ('Claude 상태를 정확히 판정: ' + $status) {
-    $module = Import-Module $modulePath -Force -PassThru
-    $state = & $module {
-      param($Status)
-      $script:status = $Status
-      function script:Invoke-GSCodeClaudeCli { return [pscustomobject]@{ exitCode = 0; output = ('Status: ' + $script:status) } }
-      Get-GSCodeClaudeMcpState 'claude.exe'
-    } $status
-    $expected = if ($status -in @('Connected', '✓ Connected', '√ Connected')) { 'ready' } elseif ($status -eq 'Needs authentication') { 'reauth' } else { 'unavailable' }
-    Equal $state $expected
-  }
-}
-foreach ($success in @($true, $false)) {
-  Check ('Claude OAuth는 한 번만 요청하고 재검사: ' + $success) {
-    $module = Import-Module $modulePath -Force -PassThru
-    $result = & $module {
-      param($Success, $Path)
-      $script:success = $Success; $script:logins = 0; $script:checks = 0
-      function script:Get-GSCodeClaudeMcpState { $script:checks++; if ($script:checks -eq 1) { return 'reauth' }; return 'ready' }
-      function script:Invoke-GSCodeClaudeLogin {
-        param($ClaudePath)
-        $script:logins++
-        if (-not $script:success) { throw 'cancelled' }
-      }
-      $failed = $false; try { Confirm-GSCodeClaudeConnection 'claude.exe' $Path } catch { $failed = $true }
-      return [pscustomobject]@{ failed = $failed; logins = $script:logins; checks = $script:checks }
-    } $success (Join-Path $fixture 'status.json')
-    Equal $result.failed (-not $success); Equal $result.logins 1
-    Equal $result.checks $(if ($success) { 2 } else { 1 })
-  }
-}
-
-foreach ($mode in @('success', 'cancel', 'timeout')) {
-  Check ('Claude 로그인은 보이는 공식 CLI로 실행하고 취소·만료 시 중단: ' + $mode) {
-    $module = Import-Module $modulePath -Force -PassThru
-    $result = & $module {
-      param($Mode)
-      $script:mode=$Mode; $script:killed=$false; $script:disposed=$false; $script:launch=$null
-      function script:Start-Process {
-        param($FilePath, $ArgumentList, $WindowStyle, [switch]$PassThru, $ErrorAction)
-        $script:launch=[pscustomobject]@{ path=$FilePath; args=($ArgumentList -join ' '); style=$WindowStyle; passThru=$PassThru.IsPresent }
-        $p=[pscustomobject]@{Handle=1; ExitCode=$(if($script:mode -eq 'cancel'){1}else{0})}
-        $p | Add-Member ScriptMethod WaitForExit { param($Timeout); return $script:mode -ne 'timeout' }
-        $p | Add-Member ScriptMethod Kill { $script:killed=$true }
-        $p | Add-Member ScriptMethod Dispose { $script:disposed=$true }
-        return $p
-      }
-      $failed=$false; try { Invoke-GSCodeClaudeLogin 'C:\fixture path\claude.exe' 123 } catch { $failed=$true }
-      return [pscustomobject]@{failed=$failed;launch=$script:launch;killed=$script:killed;disposed=$script:disposed}
-    } $mode
-    Equal $result.failed ($mode -ne 'success')
-    Equal $result.launch.style 'Normal'
-    Equal $result.launch.path 'C:\fixture path\claude.exe'
-    Equal $result.launch.args 'mcp login gscode-start-claude'
-    Equal $result.launch.passThru $true
-    Equal $result.killed ($mode -eq 'timeout')
-    Equal $result.disposed $true
-  }
-}
-
 Check '공식 Claude 링크에 폴더·한글·특수문자를 데이터로 전달' {
   Import-Module $modulePath -Force
   $workspace = Assert-GSCodeDirectory (Join-Path $fixture 'workspaces/한글 공백')
@@ -120,60 +63,7 @@ Check '공식 Claude 링크에 폴더·한글·특수문자를 데이터로 전�
   Reject { Get-GSCodeClaudeDesktopUri 'relative' $prompt $fixture }
 }
 
-Check 'CLI 프로세스 인자의 따옴표·역슬래시·한글 보존' {
-  Import-Module $modulePath -Force
-  $executable = Join-Path $fixture 'echo.exe'
-  Add-Type -OutputAssembly $executable -OutputType ConsoleApplication -TypeDefinition 'using System; using System.Text; public class GSCodeArgEcho { public static void Main(string[] args) { Console.OutputEncoding = Encoding.UTF8; foreach(var a in args) Console.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(a))); } }'
-  $values = @('한글 & $()', 'quote"inside', 'C:\space name\')
-  $result = Invoke-GSCodeClaudeCli $executable $values
-  Equal $result.exitCode 0
-  $actual = @($result.output.Trim() -split "`r?`n" | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) })
-  Equal $actual.Count $values.Count
-  for ($i = 0; $i -lt $values.Count; $i++) { Equal $actual[$i] $values[$i] }
-}
-
-foreach ($scenario in @('fresh', 'existing', 'wrong-url', 'wrong-market')) {
-  Check ('Claude 전용 플러그인·MCP 준비와 충돌 보존: ' + $scenario) {
-    $module = Import-Module $modulePath -Force -PassThru
-    $result = & $module {
-      param($Root, $Scenario)
-      $script:scenario = $Scenario; $script:root = $Root; $script:calls = @()
-      function script:Get-GSCodeClaude { return 'claude.exe' }
-      function script:Invoke-GSCodeClaudeCli {
-        param($ClaudePath, $Arguments, $TimeoutMilliseconds)
-        $text = $Arguments -join ' '; $script:calls += $text
-        $output = ''; $code = 0
-        switch -Regex ($text) {
-          '^plugin marketplace list --json$' {
-            $output = if ($script:scenario -eq 'fresh') { '[]' } else {
-              $path = if ($script:scenario -eq 'wrong-market') { Join-Path $script:root 'other-market' } else { Join-Path $script:root 'claude/plugins' }
-              ConvertTo-Json -InputObject @(@{ name = 'gscode-start-claude'; installLocation = $path }) -Compress
-            }
-          }
-          '^mcp get ' {
-            if ($script:scenario -eq 'fresh') { $code = 1 } else {
-              $url = (Get-GSCodeConfig $script:root).mcpUrl
-              if ($script:scenario -eq 'wrong-url') { $url += '/other' }
-              $output = 'URL: ' + $url + "`nStatus: Connected"
-            }
-          }
-        }
-        return [pscustomobject]@{ exitCode = $code; output = $output }
-      }
-      $failed = $false; try { $null = Initialize-GSCodeClaude $Root } catch { $failed = $true }
-      return [pscustomobject]@{ failed = $failed; calls = $script:calls }
-    } $fixture $scenario
-    Equal $result.failed ($scenario -like 'wrong-*')
-    Equal (($result.calls -join ';') -match 'codex') $false
-    if ($scenario -eq 'fresh') { Equal (($result.calls -join ';') -match 'mcp add --transport http --scope user gscode-start-claude') $true }
-    if ($scenario -eq 'existing') { Equal (($result.calls -join ';') -match 'mcp add') $false }
-    $copy = Get-Content -Raw -Encoding UTF8 (Join-Path $fixture 'claude/plugins/gscode/.mcp.json') | ConvertFrom-Json
-    Equal @($copy.mcpServers.PSObject.Properties).Count 0
-    $source = Get-Content -Raw -Encoding UTF8 (Join-Path $fixture 'plugins/gscode/.mcp.json') | ConvertFrom-Json
-    Equal ($null -ne $source.mcpServers.PSObject.Properties['gscode']) $true
-    $null = Assert-GSCodeBundle $fixture
-  }
-}
+# 독립 CLI의 로그인·설치 검사는 desktop_apps_test와 desktop_settings_test의 앱 기반 경로로 대체한다.
 
 Check 'Claude 로컬 설정·기존 환경·Codex 환경은 보존' {
   Import-Module $modulePath -Force
@@ -201,21 +91,19 @@ Check 'Claude 작업 실행기가 Codex 잠금과 분리되어 준비·실행 �
     [IO.File]::AppendAllText($modulePath, @'
 
 function Set-GSCodeClaudeLocalCa { }
-function Get-GSCodeClaude { return 'fixture-claude.exe' }
-function Confirm-GSCodeClaudeConnection { }
 function Open-GSCodeClaudeDesktop([string]$Workspace, [string]$Prompt, [string]$Root) {
   [IO.File]::WriteAllText($env:GSCODE_TEST_CLAUDE_LINK, (Get-GSCodeClaudeDesktopUri $Workspace $Prompt $Root))
 }
 Export-ModuleMember -Function *-GSCode*
 '@, [Text.UTF8Encoding]::new($true))
     $prerequisitePath = Join-Path $fixture 'windows/GSCode.Prerequisites.psm1'
-    [IO.File]::AppendAllText($prerequisitePath, "`nfunction Test-GSCodeClaudeDesktopInstalled { return `$true }; Export-ModuleMember -Function *-GSCode*", [Text.UTF8Encoding]::new($true))
+    [IO.File]::AppendAllText($prerequisitePath, "`nfunction Test-GSCodeClaudeDesktopInstalled { return `$true }; function Update-GSCodeToolPath { }; Export-ModuleMember -Function *-GSCode*", [Text.UTF8Encoding]::new($true))
     $config = Get-GSCodeConfig $fixture
     foreach ($relative in @('windows/GSCode.Claude.psm1', 'windows/GSCode.Prerequisites.psm1')) {
       $config.files.PSObject.Properties[$relative].Value = (Get-FileHash -LiteralPath (Join-Path $fixture $relative) -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     Write-GSCodeJson (Join-Path $fixture 'bundle.json') $config
-    Write-GSCodeJson (Join-Path $fixture 'ready-claude.json') @{ version = $config.version; client = 'claude' }
+    Write-GSCodeJson (Join-Path $fixture 'ready-claude.json') @{ version = $config.version; client = 'claude'; preparation = 'settings' }
     $sessions = Assert-GSCodeDirectory (Join-Path $fixture 'sessions')
     $current = Get-Process -Id $PID
     Write-GSCodeJson (Join-Path $sessions 'shared.process.json') @{ processId = $PID; startedAt = $current.StartTime.ToUniversalTime().Ticks.ToString() }
@@ -225,7 +113,8 @@ Export-ModuleMember -Function *-GSCode*
     $statusPath = Join-Path $sessions 'shared-claude.status.json'
     do {
       Start-Sleep -Milliseconds 150
-      $state = if (Test-Path -LiteralPath $statusPath) { (Get-Content -Raw -Encoding UTF8 $statusPath | ConvertFrom-Json).state } else { '' }
+      $currentStatus = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+      $state = if ($currentStatus) { ($currentStatus | ConvertFrom-Json).state } else { '' }
     } while ($state -notin @('requested', 'failed') -and $timer.Elapsed.TotalSeconds -lt 15)
     Equal $state 'requested'
     Equal ([Uri][IO.File]::ReadAllText($record)).Scheme 'claude'
