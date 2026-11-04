@@ -1,5 +1,5 @@
 // 문의 쓰기(INQ-02 화면, S15P31A406-434): 필수 값 검사, 관련 앱 미리 고르기, 접수 뒤 상세 이동을 봅니다.
-// 같은 화면의 고치기 모드(INQ-07, S15P31A406-490)도 봅니다.
+// 같은 화면의 고치기 모드(INQ-07, S15P31A406-490)와 첨부 올리기 · 빼기(S15P31A406-491)도 봅니다.
 vi.mock('@/auth/runtime', () => ({
   getSession: () => ({
     ensure: async () => {},
@@ -44,6 +44,7 @@ function detail(overrides: Record<string, unknown> = {}) {
     errorMessage: null,
     closedAt: null,
     editedAt: null,
+    attachments: [],
     portalUrl: 'https://localhost:5173/inquiries/21',
     replies: [],
     ...overrides,
@@ -264,6 +265,75 @@ describe('InquiryNewView', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('#12')
     expect(router.currentRoute.value.fullPath).toBe('/inquiries/21/edit')
+  })
+
+  it('첨부를 고르거나 붙여 넣으면 접수한 뒤 그 문의에 하나씩 올린다', async () => {
+    stubApi()
+    const wrapper = await mountForm()
+
+    await wrapper.get('input[aria-label="제목"]').setValue('확인용 배포 실패')
+    choose(wrapper, '카테고리', 'PLATFORM')
+    await flushPromises()
+    choose(wrapper, '문의 유형', 'DEV_DEPLOY')
+    await wrapper.get('textarea').setValue('발생한 문제: 플랫폼 처리 실패')
+    const picker = wrapper.get('.x-file-uploader input[type="file"]')
+    Object.defineProperty(picker.element, 'files', {
+      value: [new File(['%PDF-1.7'], '보고서.pdf'), new File(['MZ'], 'setup.exe')],
+    })
+    await picker.trigger('change')
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { files: [new File(['png'], 'image.png', { type: 'image/png' })] },
+    })
+    wrapper.get('textarea').element.dispatchEvent(paste)
+    await flushPromises()
+    expect(paste.defaultPrevented).toBe(true)
+    expect(wrapper.text()).toContain('보고서.pdf')
+    expect(wrapper.text()).toMatch(/스크린샷-\d{8}-\d{6}\.png/)
+    expect(wrapper.text()).not.toContain('setup.exe')
+
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+    const uploads = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/inquiries/21/attachments'),
+    )
+    expect(uploads.map(([, init]) => ((init!.body as FormData).get('file') as File).name)).toEqual([
+      '보고서.pdf',
+      expect.stringMatching(/^스크린샷-/),
+    ])
+    expect(router.currentRoute.value.fullPath).toBe('/inquiries/21')
+  })
+
+  it('고치기에서 뺀 첨부는 저장할 때 뺀다', async () => {
+    stubEdit(
+      detail({
+        attachments: [
+          {
+            attachmentId: 5,
+            fileName: '이전.png',
+            contentType: 'image/png',
+            sizeBytes: 10,
+            createdAt: '2026-11-03T10:00:00+09:00',
+          },
+        ],
+      }),
+    )
+    const wrapper = await mountEdit()
+    expect(wrapper.text()).toContain('이전.png')
+
+    await wrapper.get('.x-file-uploader tbody input[type="checkbox"]').setValue(true)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '빼기')!
+      .trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '저장')!
+      .trigger('click')
+    await flushPromises()
+
+    const removed = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
+    expect(String(removed[0])).toBe('/api/v1/inquiries/21/attachments/5')
   })
 
   it('앱 상세에서 오면 관련 앱과 배포 플랫폼 카테고리가 골라져 있다', async () => {
